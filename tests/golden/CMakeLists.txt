@@ -33,7 +33,7 @@ add_library(${harness} STATIC
     harness/ModSubject.cpp
     harness/DelaySubject.cpp
     harness/RoutingSubject.cpp)
-target_link_libraries(${harness} PUBLIC app::engine app::core app::juce)
+target_link_libraries(${harness} PUBLIC app::juce)
 target_include_directories(${harness} PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 app_target_defaults(${harness})
 # Bit-exact parity with the float32 models: no fused multiply-add contraction in the harness, GainTest and the strip.

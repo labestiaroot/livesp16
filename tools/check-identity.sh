@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 eval "$(python3 tools/identity.py --shell)"
 
 status=0
-files=$(git ls-files -co --exclude-standard | grep -v -E '^(cmake/ProjectIdentity\.cmake|README\.md|CONTRIBUTING\.md|third_party/)' || true)
+files=$(git ls-files -co --exclude-standard | grep -v -E '^(cmake/ProjectIdentity\.cmake|README\.md|CONTRIBUTING\.md|CHANGELOG\.md|docs/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md|third_party/)' || true)
 
 check() { # label, grep flags, pattern
   hits=$(printf '%s\n' "$files" | while IFS= read -r f; do [ -f "$f" ] && grep -I -l $2 -e "$3" "$f" 2>/dev/null || true; done)

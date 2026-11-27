@@ -1,21 +1,21 @@
-# Contributing
+# Contributing to Live Sixteen (`livesp16`)
 
-Bug reports, ideas and pull requests are welcome. For bigger changes, or to ask how something works, open an issue
-or join the [Discord server](https://discord.gg/DedpwtE6EK) first.
+Contributions, bug reports, hardware diagnostics, and pull requests for the Live Sixteen (`livesp16`) rework are welcome at [labestiaroot/livesp16](https://github.com/labestiaroot/livesp16).
 
-- **Bugs:** [open an issue](https://github.com/freesp16/freesp16/issues/new) with the freesp16 version, whether it
-  runs on the instrument or on Linux, and how to reproduce it. On the instrument, attach `bootmenu.log` from the stick: it
-  holds the app's output too.
-- **Pull requests:** small, focused changes with tests are easiest to review. Every change passes
-  `ci/run-local.sh lint host`; changes that affect the hardware build also pass `ci/run-local.sh armel glibc`.
-- **Audio thread:** new audio-path code adds a benchmark under `tests/bench/` and stays within its time budget. No
-  allocation, locks or I/O on the audio thread: the tests and `tools/rt-lint.py` check this.
-- **Modules:** a module only depends on the modules below it (`tools/check-deps.py`). New screens, effects and
-  controllers register themselves instead of editing shared files.
-- **Commit messages:** an imperative subject of at most 72 characters; the body says why.
-- **Name:** the project's name, display name and id are written only in `cmake/ProjectIdentity.cmake`
-  (`tools/check-identity.sh`).
-- **No firmware:** never commit firmware, keys, update files, disk images, recordings of the instrument or anything
-  derived from disassembly. Test data is generated (`tools/check-no-firmware.sh`).
+## Fork vs. Upstream Guidelines
 
-By contributing you agree that your contribution is licensed under GPL-3.0-or-later, like the rest of the code.
+- **LiveSP16-specific features** (Track Machine #0 Nested Rack, standalone MC-707 live suite, Dual-Core RT & Vivante `-fb` optimizations, stage resilience) belong in [labestiaroot/livesp16](https://github.com/labestiaroot/livesp16).
+- **General baseline fixes** applicable to upstream `freesp16` should remain cleanly isolated so they can also be proposed upstream to [freesp16/freesp16](https://github.com/freesp16/freesp16) when appropriate. See [docs/FORK-STRATEGY.md](docs/FORK-STRATEGY.md).
+
+## Pull Request & Code Standards
+
+- **Bugs:** [Open an issue](https://github.com/labestiaroot/livesp16/issues/new/choose) with the `livesp16` version/commit, whether it runs on the instrument or Linux desktop, and reproduction steps. On hardware, attach `bootmenu.log` from the USB stick.
+- **Local CI gates:** Every change must pass `ci/run-local.sh lint host`. Changes touching hardware targets, toolchain, or platform drivers must also pass `ci/run-local.sh armel glibc`.
+- **Audio thread safety:** New audio-path code must add a benchmark under `tests/bench/` and stay within budget. Zero heap allocations, locks, sleeps, or blocking I/O are allowed on real-time audio threads (`tools/rt-lint.py` enforces this).
+- **Module boundaries:** A module may only depend on layers below it (`tools/check-deps.py`). Prefer self-registration patterns for screens, effects, and controllers.
+- **Single-source identity:** The project's machine name, display name, and reverse-DNS identifier live solely in `cmake/ProjectIdentity.cmake` (`tools/check-identity.sh`).
+- **Clean-room & no firmware:** Never commit firmware images, AES keys, update files (`.UPD`), disk images, proprietary binaries, disassembly, or recordings/assets extracted from official software (`tools/check-no-firmware.sh`). Keep LF (`\n`) line endings on all files.
+- **Changelog:** Update the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md) for notable changes.
+- **Commit messages:** Imperative subject line of at most 72 characters; use the commit body to explain why.
+
+By contributing, you agree that your contribution is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)), matching the rest of this repository.

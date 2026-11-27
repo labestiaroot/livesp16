@@ -12,7 +12,7 @@
 #               trademarks
 # ID            reverse-DNS identifier (config folder names, desktop metadata)
 # VERSION       semantic version of the app; the release tag is v<VERSION>
-set(PROJECT_IDENTITY_NAME "freesp16")
-set(PROJECT_IDENTITY_DISPLAY_NAME "Free Sixteen")
-set(PROJECT_IDENTITY_ID "org.freesp16.app")
+set(PROJECT_IDENTITY_NAME "livesp16")
+set(PROJECT_IDENTITY_DISPLAY_NAME "Live Sixteen")
+set(PROJECT_IDENTITY_ID "org.livesp16.app")
 set(PROJECT_IDENTITY_VERSION "0.1.0")

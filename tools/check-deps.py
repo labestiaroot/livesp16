@@ -75,7 +75,7 @@ def tracked_sources() -> list:
         out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.h", "*.hpp", "*.cpp", "*.inc"], cwd=ROOT,
                              capture_output=True, text=True, check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
-        out = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*") if p.suffix in (".h", ".hpp", ".cpp")]
+        out = [p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*") if p.suffix in (".h", ".hpp", ".cpp")]
     rel = [f[len("src/"):] if f.startswith("src/") else f for f in out]
     return [f for f in rel if f.split("/", 1)[0] in MODULES and full(f).is_file()]
 
@@ -90,7 +90,7 @@ def resolve(src: str, name: str):
         if candidate.is_file():
             for root in (SRC, ROOT):
                 try:
-                    return str(candidate.relative_to(root))
+                    return candidate.relative_to(root).as_posix()
                 except ValueError:
                     continue
             return None
