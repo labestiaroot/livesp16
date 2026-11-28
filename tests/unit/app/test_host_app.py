@@ -25,11 +25,12 @@ def main() -> int:
         env.update({f"{prefix}_PLATFORM": "host", f"{prefix}_RUN_FRAMES": "45", f"{prefix}_COMPARE": "1",
                     f"{prefix}_COMPARE_FRAMES": "30"})
         run = subprocess.run([exe], env=env, capture_output=True, text=True, timeout=120)
-    log = [l for l in run.stdout.splitlines() if l.startswith(f"[sp16-mod] {prefix} ")]
+    log = [l for l in run.stdout.splitlines() if f"[sp16-mod] {prefix} " in l]
     text = "\n".join(log)
     print(text)
-    expect = [r" START ", r" PLATFORM host selected", r" ATLAS \d+x\d+ for 800x480", r" FRAME compare backend=soft",
-              r" AUDIO ok offline:", r" RUN backend=soft", r" FRAME run backend=soft frames=45",
+    expect = [r"^\[\+\d{2}:\d{2}\.\d{3}\] \[INFO\] \[sp16-mod\] ", r" START ", r" PLATFORM host selected",
+              r" ATLAS \d+x\d+ for 800x480", r" FRAME compare backend=soft", r" AUDIO ok offline:",
+              r" RUN backend=soft", r" FRAME run backend=soft frames=45",
               r" AUDIO alsa_periods=0 xruns=0 juce_callbacks=0 engine_blocks=[1-9]\d* device=offline", r" STOP$"]
     missing = [e for e in expect if not re.search(e, text, re.M)]
     for e in missing:

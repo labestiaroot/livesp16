@@ -107,7 +107,7 @@ struct PluginListStorage
 ListRequest pluginList(ShellApi& shell, int scene, int track, std::optional<fx::Slot> slot)
 {
     auto& access = plugin::environment().pluginAccess();
-    access.rescan();
+    const bool dev = shell.state().devMode;
     auto storage = std::make_shared<PluginListStorage>();
     storage->plugins = access.catalogue();
 
@@ -121,20 +121,27 @@ ListRequest pluginList(ShellApi& shell, int scene, int track, std::optional<fx::
     storage->labels.emplace_back("NONE");
     for (const auto& entry : storage->plugins)
     {
-        const auto b = backendBadge(entry.backend);
-        const auto t = tierBadge(entry.cpuTier);
         const std::string baseName = entry.name.empty() ? entry.path : entry.name;
-        storage->labels.emplace_back("[" + std::string(b) + " " + std::string(t) + "] " + baseName);
+        if (dev)
+        {
+            const auto b = backendBadge(entry.backend);
+            const auto t = tierBadge(entry.cpuTier);
+            storage->labels.emplace_back("[" + std::string(b) + " " + std::string(t) + "] " + baseName);
+        }
+        else
+        {
+            storage->labels.emplace_back(baseName);
+        }
     }
 
     ListRequest req;
-    req.title = slot ? "SELECT EFFECT PLUGIN" : "SELECT PLUGIN (CLAP / LV2 / TIER S)";
+    req.title = dev ? (slot ? "SELECT EFFECT PLUGIN" : "SELECT PLUGIN (CLAP / LV2 / TIER S)")
+                    : (slot ? "SELECT EFFECT" : "SELECT INSTRUMENT");
     req.current = 0;
     req.items.push_back({storage->labels[0], {}, {}, -1, true});
     if (storage->plugins.empty())
     {
-        storage->labels.emplace_back(slot ? "NO COMPATIBLE EFFECTS IN Plugins/ OR LV2_PATH"
-                                          : "NO CLAP / LV2 / TIER-S PLUGINS FOUND");
+        storage->labels.emplace_back(slot ? "NO COMPATIBLE EFFECTS FOUND" : "NO INSTRUMENTS FOUND");
         req.items.push_back({storage->labels.back(), {}, {}, -2, false});
     }
     else
@@ -142,7 +149,10 @@ ListRequest pluginList(ShellApi& shell, int scene, int track, std::optional<fx::
         for (std::size_t i = 0; i < storage->plugins.size(); ++i)
         {
             const auto& e = storage->plugins[i];
-            req.items.push_back({storage->labels[i + 1], {}, {}, static_cast<int>(i), true});
+            const std::string_view tag =
+                dev ? std::string_view{}
+                    : (e.backend == "tier_s" ? std::string_view("BUILTIN") : backendBadge(e.backend));
+            req.items.push_back({storage->labels[i + 1], tag, {}, static_cast<int>(i), true});
             if (e.id == current.id && (current.path.empty() || e.path == current.path))
                 req.current = static_cast<int>(i + 1);
         }
@@ -151,6 +161,7 @@ ListRequest pluginList(ShellApi& shell, int scene, int track, std::optional<fx::
     req.onChoose = [storage, &shell, scene, track, slot](int, const ListItem& item)
     {
         auto& acc = plugin::environment().pluginAccess();
+        const bool devMode = shell.state().devMode;
         if (item.value < 0)
         {
             if (slot)
@@ -177,8 +188,12 @@ ListRequest pluginList(ShellApi& shell, int scene, int track, std::optional<fx::
             {
                 const auto err = acc.lastBudgetError();
                 ToastRequest toast;
-                toast.text = err != engine::DspBudgetError::Ok ? std::string(budgetErrorText(err))
-                                                               : std::string("Could not load effect");
+                if (devMode)
+                    toast.text = err != engine::DspBudgetError::Ok ? std::string(budgetErrorText(err))
+                                                                   : std::string("Could not load effect");
+                else
+                    toast.text = err != engine::DspBudgetError::Ok ? std::string("DSP limit reached")
+                                                                   : ("Unable to load " + chosen.name);
                 shell.showToast(std::move(toast));
             }
             return;
@@ -195,7 +210,11 @@ ListRequest pluginList(ShellApi& shell, int scene, int track, std::optional<fx::
         {
             const auto err = acc.lastBudgetError();
             ToastRequest toast;
-            toast.text = std::string(budgetErrorText(err));
+            if (devMode)
+                toast.text = std::string(budgetErrorText(err));
+            else
+                toast.text = err != engine::DspBudgetError::Ok ? std::string("DSP limit reached")
+                                                               : ("Unable to load " + chosen.name);
             shell.showToast(std::move(toast));
         }
     };
@@ -558,18 +577,20 @@ public:
         lastChanges_ = access.changes();
         syncBank();
 
+        const bool dev = state_->devMode;
         if (! access.hasLoaded(scene, track))
         {
             dl.fill(kBody, p.surface1, tk::radiusM);
             dl.stroke(kBody, colour, tk::borderTrackFrame, tk::radiusM);
             dl.text(kBody.x + kBody.w * 0.5f, 276.0f, Align::Centre, TextStyleId::Display, p.text2, "NO PLUGIN LOADED");
             dl.text(kBody.x + kBody.w * 0.5f, 326.0f, Align::Centre, TextStyleId::Body, p.text3,
-                    "Unified CLAP + LV2 + Tier-S Native Host. Select a plugin or import a .zss snapshot.");
+                    dev ? "Unified CLAP + LV2 + Tier-S Native Host. Select a plugin or import a .zss snapshot."
+                        : "Choose an instrument or effect for this track.");
             if (access.lastBudgetError() != engine::DspBudgetError::Ok)
             {
                 dl.fill({300.0f, 348.0f, 680.0f, 32.0f}, theme::withOpacity(p.warn, 0.18f), tk::radiusS);
                 dl.text(kBody.x + kBody.w * 0.5f, 364.0f, Align::Centre, TextStyleId::Label, p.warn,
-                        budgetErrorText(access.lastBudgetError()));
+                        dev ? budgetErrorText(access.lastBudgetError()) : std::string_view("DSP limit reached"));
             }
             Button::draw(dl, ctx, kEmptyPickBtn, {"SELECT PLUGIN", ButtonStyle::Primary, false, false, true});
             Button::draw(dl, ctx, kEmptyZssBtn, {"IMPORT .ZSS", ButtonStyle::Plain, false, false, false});
@@ -609,24 +630,32 @@ public:
         dl.text(kBody.x + 16, 178.0f, Align::Left, TextStyleId::Title, p.text1,
                 nameBuf_.view().empty() ? std::string_view("PLUGIN") : nameBuf_.view());
 
-        // Backend + cpuTier badges
-        const RectF rBackend{kBody.x + 16, 198.0f, 64.0f, 22.0f};
-        dl.fill(rBackend, p.surface3, tk::radiusXs);
-        dl.text(rBackend.x + rBackend.w * 0.5f, rBackend.y + 11.0f, Align::Centre, TextStyleId::Caption, p.text1,
-                backendBadge(backendBuf_.view()));
+        if (dev)
+        {
+            // Backend + cpuTier badges (Developer Mode only)
+            const RectF rBackend{kBody.x + 16, 198.0f, 64.0f, 22.0f};
+            dl.fill(rBackend, p.surface3, tk::radiusXs);
+            dl.text(rBackend.x + rBackend.w * 0.5f, rBackend.y + 11.0f, Align::Centre, TextStyleId::Caption, p.text1,
+                    backendBadge(backendBuf_.view()));
 
-        const RectF rTier{rBackend.right() + 6.0f, 198.0f, 64.0f, 22.0f};
-        const std::uint32_t tierCol = tierChar_ == 'B' ? p.warn : (tierChar_ == 'A' ? p.accent : p.play);
-        dl.fill(rTier, theme::withOpacity(tierCol, 0.22f), tk::radiusXs);
-        dl.stroke(rTier, tierCol, 1.0f, tk::radiusXs);
-        dl.text(rTier.x + rTier.w * 0.5f, rTier.y + 11.0f, Align::Centre, TextStyleId::Caption, tierCol,
-                tierBuf_.view());
+            const RectF rTier{rBackend.right() + 6.0f, 198.0f, 64.0f, 22.0f};
+            const std::uint32_t tierCol = tierChar_ == 'B' ? p.warn : (tierChar_ == 'A' ? p.accent : p.play);
+            dl.fill(rTier, theme::withOpacity(tierCol, 0.22f), tk::radiusXs);
+            dl.stroke(rTier, tierCol, 1.0f, tk::radiusXs);
+            dl.text(rTier.x + rTier.w * 0.5f, rTier.y + 11.0f, Align::Centre, TextStyleId::Caption, tierCol,
+                    tierBuf_.view());
 
-        subtitle_.format("%.*s%s%.*s", static_cast<int>(vendorBuf_.length), vendorBuf_.text,
-                         (! vendorBuf_.view().empty() && ! preset.empty()) ? " \xC2\xB7 " : "",
-                         static_cast<int>(preset.size()), preset.data());
-        if (! subtitle_.view().empty())
-            dl.text(rTier.right() + 10.0f, 209.0f, Align::Left, TextStyleId::Caption, p.text2, subtitle_.view());
+            subtitle_.format("%.*s%s%.*s", static_cast<int>(vendorBuf_.length), vendorBuf_.text,
+                             (! vendorBuf_.view().empty() && ! preset.empty()) ? " \xC2\xB7 " : "",
+                             static_cast<int>(preset.size()), preset.data());
+            if (! subtitle_.view().empty())
+                dl.text(rTier.right() + 10.0f, 209.0f, Align::Left, TextStyleId::Caption, p.text2, subtitle_.view());
+        }
+        else if (! preset.empty())
+        {
+            subtitle_.format("%.*s", static_cast<int>(preset.size()), preset.data());
+            dl.text(kBody.x + 16, 209.0f, Align::Left, TextStyleId::Caption, p.text2, subtitle_.view());
+        }
 
         // BAR 1..4 pagination + < / >
         const int pages = std::max(1, access.pageCount(scene, track));
@@ -674,7 +703,7 @@ public:
         else if (access.lastBudgetError() != engine::DspBudgetError::Ok)
         {
             dl.text(kBody.right() - 16, 234.0f, Align::Right, TextStyleId::Caption, p.warn,
-                    budgetErrorText(access.lastBudgetError()));
+                    dev ? budgetErrorText(access.lastBudgetError()) : std::string_view("DSP limit reached"));
         }
 
         // 6 Encoder cards (with MagneticDragLock support)
@@ -715,8 +744,7 @@ public:
                 dl.fill({bar.x, bar.y, std::max(4.0f, bar.w * norm), bar.h}, bypassed ? p.text3 : colour, 5.0f);
 
             dl.text(r.x + r.w * 0.5f, r.y + 286, Align::Centre, TextStyleId::Caption, p.text3,
-                    dragLock_.locked() && dragLock_.lockedId() == col && dragLock_.fineScrub() ? "FINE 0.25x"
-                                                                                               : "DRAG / ENC");
+                    dragLock_.locked() && dragLock_.lockedId() == col && dragLock_.fineScrub() ? "FINE" : "DRAG / ENC");
         }
     }
 

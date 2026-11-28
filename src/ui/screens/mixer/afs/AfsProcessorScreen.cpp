@@ -15,6 +15,7 @@
 #include "ui/shell/ParamAccess.h"
 #include "ui/shell/Popup.h"
 #include "ui/shell/ShellApi.h"
+#include "ui/shell/UiState.h"
 #include "ui/theme/Draw.h"
 #include "ui/widgets/Button.h"
 #include "ui/widgets/Toggle.h"
@@ -33,7 +34,7 @@ constexpr float kCaptionX = 48, kLatencyX = 240;
 class AfsProcessorPage final : public Widget
 {
 public:
-    explicit AfsProcessorPage(const WidgetArgs& a) noexcept : shell_(a.shell), bounds_(a.bounds)
+    explicit AfsProcessorPage(const WidgetArgs& a) noexcept : shell_(a.shell), state_(a.state), bounds_(a.bounds)
     {
         if (a.params != nullptr)
         {
@@ -65,16 +66,22 @@ public:
                 std::string_view(text_, static_cast<std::size_t>(textLen_)));
         Button::draw(dl, ctx, kMeasure, {"MEASURE", ButtonStyle::Plain, ! external});
 
-        const bool inv = invertActive();
-        dl.text(kCaptionX, kInvertReturn.y + kInvertReturn.h / 2, Align::Left, TextStyleId::Label, p.text2, "POLARITY");
-        formatPolarity(external, inv);
-        const std::uint32_t polCol = ! external ? p.text3 : (inv ? p.warn : p.text1);
-        dl.text(kLatencyX, kInvertReturn.y + kInvertReturn.h / 2, Align::Left, TextStyleId::BodyStrong, polCol,
-                std::string_view(polText_, static_cast<std::size_t>(polLen_)));
-        Toggle::draw(dl, ctx, kInvertReturn, {"INVERT 180\xC2\xB0", inv, ! external, false, false, p.warn});
+        const bool dev = state_ != nullptr && state_->devMode;
+        if (dev)
+        {
+            const bool inv = invertActive();
+            dl.text(kCaptionX, kInvertReturn.y + kInvertReturn.h / 2, Align::Left, TextStyleId::Label, p.text2,
+                    "POLARITY");
+            formatPolarity(external, inv);
+            const std::uint32_t polCol = ! external ? p.text3 : (inv ? p.warn : p.text1);
+            dl.text(kLatencyX, kInvertReturn.y + kInvertReturn.h / 2, Align::Left, TextStyleId::BodyStrong, polCol,
+                    std::string_view(polText_, static_cast<std::size_t>(polLen_)));
+            Toggle::draw(dl, ctx, kInvertReturn, {"INVERT 180\xC2\xB0", inv, ! external, false, false, p.warn});
+        }
 
         dl.text(kCaptionX, 564, Align::Left, TextStyleId::Body, p.text3,
-                "EXTERNAL sends on AFS SEND and returns from AFS RETURN; without them the model runs.");
+                dev ? "EXTERNAL sends on AFS SEND and returns from AFS RETURN; without them the model runs."
+                    : "Routes audio through the built-in Dave Smith analog filter.");
     }
 
     bool handle(const io::ControlEvent& e, UiContext&) override
@@ -92,7 +99,8 @@ public:
             const float next = value(ping_) + 1.0f;
             return set(ping_, next > ping_->maxValue ? 0.0f : next);
         }
-        if (external && contains(kInvertReturn, x, y))
+        const bool dev = state_ != nullptr && state_->devMode;
+        if (dev && external && contains(kInvertReturn, x, y))
         {
             if (invertReturn_ != nullptr)
                 return set(invertReturn_, invertActive() ? 0.0f : 1.0f);
@@ -175,6 +183,7 @@ private:
     }
 
     ShellApi* shell_ = nullptr;
+    const UiState* state_ = nullptr;
     RectF bounds_{};
     const core::ParamSpec* processor_ = nullptr;
     const core::ParamSpec* slope_ = nullptr;

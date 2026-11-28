@@ -163,7 +163,7 @@ void MagneticDragLock::drawHeaderBadge(DrawList& dl, const UiContext& ctx, RectF
     dl.fill(badgeRect, p.surface2, tk::radiusS);
     dl.stroke(badgeRect, accent, 1.5f, tk::radiusS);
     dl.text(badgeRect.x + 12.0f, badgeRect.y + badgeRect.h * 0.5f, Align::Left, TextStyleId::Caption, accent,
-            fineScrub ? std::string_view("FINE 0.25x") : std::string_view("MAG LOCK"));
+            fineScrub ? std::string_view("FINE") : std::string_view("LOCKED"));
     if (! label.empty())
         dl.text(badgeRect.x + badgeRect.w * 0.5f, badgeRect.y + badgeRect.h * 0.5f, Align::Centre,
                 TextStyleId::BodyStrong, p.text1, label);

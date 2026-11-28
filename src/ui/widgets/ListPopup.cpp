@@ -1,6 +1,7 @@
 #include "ui/widgets/ListPopup.h"
 
 #include "ui/shell/Layout.h"
+#include "ui/shell/ShellApi.h"
 #include "ui/shell/UiState.h"
 #include "ui/theme/Draw.h"
 #include "ui/widgets/ListRow.h"
@@ -136,14 +137,22 @@ void ListPopup::choose()
         return;
     chosen_ = true;
     closed = true;
+    if (shell != nullptr)
+        shell->logEvent("UI choose [" + std::string(req_.title) + "] -> " +
+                        std::string(req_.items[static_cast<std::size_t>(item)].label));
     if (req_.onChoose)
         req_.onChoose(item, req_.items[static_cast<std::size_t>(item)]);
 }
 
 void ListPopup::cancel()
 {
-    if (! closed && ! chosen_ && req_.onCancel)
-        req_.onCancel();
+    if (! closed && ! chosen_)
+    {
+        if (shell != nullptr)
+            shell->logEvent("POPUP close [" + std::string(req_.title) + "]");
+        if (req_.onCancel)
+            req_.onCancel();
+    }
     closed = true;
 }
 

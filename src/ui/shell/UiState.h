@@ -71,6 +71,7 @@ struct UiState
     std::array<TrackSummary, 16> tracks{};
     bool dark = true;          // UID-051 (SET preference), default dark
     bool reduceMotion = false; // UID-066
+    bool devMode = false;      // settings.devMode / dev_mode: unlocks developer diagnostics & technical labels
     // The SCENE | PATTERN context item is greyed (UI-206): set by the body each frame while switching is
     // blocked (SAMPLING/EDIT open, SMP-008; the song plays, ARR-007); the shell clears it on every screen entry.
     bool sceneLocked = false;

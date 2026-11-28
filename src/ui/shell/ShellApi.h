@@ -72,5 +72,6 @@ public:
         static const ScreenSpec none{};
         return none;
     }
+    virtual void logEvent(std::string_view line) { (void)line; }
 };
 } // namespace ui

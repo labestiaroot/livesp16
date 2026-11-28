@@ -233,18 +233,30 @@ TEST_CASE("shell: a fast panel encoder accelerates the column, slow stays exact"
 {
     uitest::Harness h;
     REQUIRE(h.shell->boundColumn(0)->id == "track.volume");
+    REQUIRE_FALSE(h.shell->state().devMode);
     // Slow: one step a detent.
     double t = h.now;
     for (int i = 0; i < 10; ++i)
         panelTurn(h, 1, -1, t += 150);
     CHECK(h.value("track.volume") == 90.0f);
-    // Fast: well over one step a detent, capped at ×4 for 0–127, and the log says so.
+    // Fast: well over one step a detent, capped at ×4 for 0–127 (verbose accel log gated on devMode).
+    t += 500;
+    for (int i = 0; i < 20; ++i)
+        panelTurn(h, 1, -1, t += 6);
+    CHECK(h.value("track.volume") < 90.0f - 20.0f);
+    CHECK(h.value("track.volume") >= 90.0f - 20.0f * 4);
+    CHECK_FALSE(logged(h, "accel -4"));
+
+    // Opt-in devMode emits the verbose accel trace when repeating the fast turn.
+    h.shell->state().devMode = true;
+    h.shell->values().set(*h.shell->boundColumn(0), h.shell->state().trackScope(0), 90.0f);
     t += 500;
     for (int i = 0; i < 20; ++i)
         panelTurn(h, 1, -1, t += 6);
     CHECK(h.value("track.volume") < 90.0f - 20.0f);
     CHECK(h.value("track.volume") >= 90.0f - 20.0f * 4);
     CHECK(logged(h, "accel -4"));
+
     // The same turn from the keyboard / desktop panel: one step a detent.
     const float before = h.value("track.volume");
     for (int i = 0; i < 20; ++i)

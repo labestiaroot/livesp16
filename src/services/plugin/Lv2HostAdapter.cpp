@@ -9,11 +9,16 @@
 #include <lv2/port-groups/port-groups.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
 
 #if defined(__linux__)
 #include <sched.h>
@@ -1204,6 +1209,586 @@ std::vector<std::string> Lv2AudioNode::advertisedFeatureUris() const
 
 // ---------------------------------------------------------------------------------------------- Lv2HostService
 
+namespace
+{
+namespace fs = std::filesystem;
+
+struct TtlToken
+{
+    enum class Kind
+    {
+        Iri,    // <...>
+        String, // "..."
+        Ident,  // prefix:local, @prefix, a, numbers, keywords
+        Punct   // [ ] ; , .
+    };
+    Kind kind = Kind::Ident;
+    std::string text{};
+};
+
+std::vector<TtlToken> tokenizeTtl(std::string_view src)
+{
+    std::vector<TtlToken> out;
+    const std::size_t n = src.size();
+    std::size_t i = 0;
+    while (i < n)
+    {
+        const char c = src[i];
+        if (std::isspace(static_cast<unsigned char>(c)))
+        {
+            ++i;
+            continue;
+        }
+        if (c == '#')
+        {
+            while (i < n && src[i] != '\n')
+                ++i;
+            continue;
+        }
+        if (c == '<')
+        {
+            std::size_t j = i + 1;
+            while (j < n && src[j] != '>')
+                ++j;
+            out.push_back({TtlToken::Kind::Iri, std::string(src.substr(i + 1, j - (i + 1)))});
+            i = j < n ? j + 1 : n;
+            continue;
+        }
+        if (c == '"')
+        {
+            const bool triple = (i + 2 < n && src[i + 1] == '"' && src[i + 2] == '"');
+            std::string val;
+            i += triple ? 3 : 1;
+            while (i < n)
+            {
+                if (triple)
+                {
+                    if (i + 2 < n && src[i] == '"' && src[i + 1] == '"' && src[i + 2] == '"')
+                    {
+                        i += 3;
+                        break;
+                    }
+                    val.push_back(src[i++]);
+                }
+                else
+                {
+                    if (src[i] == '\\' && i + 1 < n)
+                    {
+                        val.push_back(src[i + 1]);
+                        i += 2;
+                        continue;
+                    }
+                    if (src[i] == '"')
+                    {
+                        ++i;
+                        break;
+                    }
+                    val.push_back(src[i++]);
+                }
+            }
+            if (i < n && src[i] == '@')
+            {
+                while (i < n && ! std::isspace(static_cast<unsigned char>(src[i])) && src[i] != ';' && src[i] != ',' &&
+                       src[i] != '.' && src[i] != ']')
+                    ++i;
+            }
+            out.push_back({TtlToken::Kind::String, std::move(val)});
+            continue;
+        }
+        if (c == '[' || c == ']' || c == ';' || c == ',')
+        {
+            out.push_back({TtlToken::Kind::Punct, std::string(1, c)});
+            ++i;
+            continue;
+        }
+        if (c == '.' && (i + 1 >= n || std::isspace(static_cast<unsigned char>(src[i + 1])) || src[i + 1] == '#'))
+        {
+            out.push_back({TtlToken::Kind::Punct, "."});
+            ++i;
+            continue;
+        }
+        const std::size_t start = i;
+        while (i < n && ! std::isspace(static_cast<unsigned char>(src[i])) && src[i] != '[' && src[i] != ']' &&
+               src[i] != ';' && src[i] != ',' && src[i] != '#' && src[i] != '<' && src[i] != '"')
+        {
+            if (src[i] == '.' &&
+                (i + 1 >= n || std::isspace(static_cast<unsigned char>(src[i + 1])) || src[i + 1] == ';'))
+                break;
+            ++i;
+        }
+        if (i > start)
+            out.push_back({TtlToken::Kind::Ident, std::string(src.substr(start, i - start))});
+        else
+            ++i;
+    }
+    return out;
+}
+
+std::string expandCurie(const TtlToken& tok, const std::unordered_map<std::string, std::string>& prefixes)
+{
+    if (tok.kind == TtlToken::Kind::Iri)
+        return tok.text;
+    if (tok.kind != TtlToken::Kind::Ident)
+        return tok.text;
+    if (tok.text == "a")
+        return "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    const auto colon = tok.text.find(':');
+    if (colon == std::string::npos)
+        return tok.text;
+    const std::string pfx = tok.text.substr(0, colon);
+    const std::string local = tok.text.substr(colon + 1);
+    if (auto it = prefixes.find(pfx); it != prefixes.end())
+        return it->second + local;
+    return tok.text;
+}
+
+std::string readTextFileLimited(const fs::path& p, std::size_t maxBytes = 2u * 1024u * 1024u)
+{
+    std::error_code ec;
+    const auto sz = fs::file_size(p, ec);
+    if (ec || sz > maxBytes)
+        return {};
+    std::ifstream ifs(p, std::ios::in | std::ios::binary);
+    if (! ifs)
+        return {};
+    std::string data(static_cast<std::size_t>(sz), '\0');
+    ifs.read(data.data(), static_cast<std::streamsize>(sz));
+    data.resize(static_cast<std::size_t>(ifs.gcount()));
+    return data;
+}
+
+std::string makeShortLabel(std::string_view name, std::string_view symbol)
+{
+    std::string_view src = ! name.empty() ? name : symbol;
+    std::string out;
+    out.reserve(8);
+    for (char ch : src)
+    {
+        if (out.size() >= 8)
+            break;
+        if (std::isalnum(static_cast<unsigned char>(ch)))
+            out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+    }
+    if (out.empty())
+        out = "PARM";
+    return out;
+}
+
+bool isEffectRdfType(std::string_view typeUri) noexcept
+{
+    return typeUri == "http://lv2plug.in/ns/lv2core#EffectPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#CompressorPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#DynamicsPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#DelayPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#ReverbPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#FilterPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#DistortionPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#ModulatorPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#AmplifierPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#EQPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#PhaserPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#FlangerPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#ChorusPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#LimiterPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#GatePlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#UtilityPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#SpectralPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#SpatialPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#WaveshaperPlugin" ||
+           typeUri == "http://lv2plug.in/ns/lv2core#ConverterPlugin";
+}
+
+struct ParsedManifestEntry
+{
+    std::string uri{};
+    std::string binaryRel{};
+    std::vector<std::string> seeAlso{};
+};
+
+void parseManifestTtl(const fs::path& bundleDir, std::vector<ParsedManifestEntry>& entries)
+{
+    const std::string text = readTextFileLimited(bundleDir / "manifest.ttl");
+    if (text.empty())
+        return;
+    const auto toks = tokenizeTtl(text);
+    std::unordered_map<std::string, std::string> prefixes;
+    std::unordered_map<std::string, ParsedManifestEntry> byUri;
+
+    std::size_t i = 0;
+    const std::size_t n = toks.size();
+    while (i < n)
+    {
+        if (toks[i].kind == TtlToken::Kind::Ident && (toks[i].text == "@prefix" || toks[i].text == "PREFIX"))
+        {
+            if (i + 2 < n && toks[i + 2].kind == TtlToken::Kind::Iri)
+            {
+                std::string pfx = toks[i + 1].text;
+                if (! pfx.empty() && pfx.back() == ':')
+                    pfx.pop_back();
+                prefixes[pfx] = toks[i + 2].text;
+            }
+            i += 3;
+            if (i < n && toks[i].text == ".")
+                ++i;
+            continue;
+        }
+        const std::string subj = expandCurie(toks[i], prefixes);
+        ++i;
+        std::string curPred;
+        int depth = 0;
+        while (i < n)
+        {
+            if (toks[i].kind == TtlToken::Kind::Punct)
+            {
+                if (toks[i].text == "[")
+                    ++depth;
+                else if (toks[i].text == "]" && depth > 0)
+                    --depth;
+                else if (toks[i].text == "." && depth == 0)
+                {
+                    ++i;
+                    break;
+                }
+                else if (toks[i].text == ";" && depth == 0)
+                    curPred.clear();
+                ++i;
+                continue;
+            }
+            if (depth == 0)
+            {
+                if (curPred.empty())
+                {
+                    curPred = expandCurie(toks[i], prefixes);
+                }
+                else
+                {
+                    const std::string obj = expandCurie(toks[i], prefixes);
+                    if (curPred == "http://lv2plug.in/ns/lv2core#binary")
+                    {
+                        auto& e = byUri[subj];
+                        e.uri = subj;
+                        e.binaryRel = obj;
+                    }
+                    else if (curPred == "http://www.w3.org/2000/01/rdf-schema#seeAlso")
+                    {
+                        auto& e = byUri[subj];
+                        e.uri = subj;
+                        e.seeAlso.push_back(obj);
+                    }
+                }
+            }
+            ++i;
+        }
+    }
+    for (auto& [u, e] : byUri)
+        if (! e.binaryRel.empty() || ! e.seeAlso.empty())
+            entries.push_back(std::move(e));
+}
+
+struct ScannedPortRaw
+{
+    int index = -1;
+    bool isAudio = false;
+    bool isControl = false;
+    bool isAtom = false;
+    bool isInput = false;
+    bool isOutput = false;
+    bool isSidechain = false;
+    bool isLatency = false;
+    bool isLog = false;
+    bool isInt = false;
+    bool isToggle = false;
+    std::string symbol{};
+    std::string name{};
+    double defVal = 0.0;
+    double minVal = 0.0;
+    double maxVal = 1.0;
+    bool hasDef = false;
+};
+
+void parsePluginTtlInto(const fs::path& ttlPath, std::unordered_map<std::string, Lv2ScannedBundle>& bundles)
+{
+    const std::string text = readTextFileLimited(ttlPath);
+    if (text.empty())
+        return;
+    const auto toks = tokenizeTtl(text);
+    std::unordered_map<std::string, std::string> prefixes;
+    std::unordered_map<std::string, std::vector<ScannedPortRaw>> portsByUri;
+
+    std::size_t i = 0;
+    const std::size_t n = toks.size();
+    while (i < n)
+    {
+        if (toks[i].kind == TtlToken::Kind::Ident && (toks[i].text == "@prefix" || toks[i].text == "PREFIX"))
+        {
+            if (i + 2 < n && toks[i + 2].kind == TtlToken::Kind::Iri)
+            {
+                std::string pfx = toks[i + 1].text;
+                if (! pfx.empty() && pfx.back() == ':')
+                    pfx.pop_back();
+                prefixes[pfx] = toks[i + 2].text;
+            }
+            i += 3;
+            if (i < n && toks[i].text == ".")
+                ++i;
+            continue;
+        }
+        const std::string subj = expandCurie(toks[i], prefixes);
+        auto itBundle = bundles.find(subj);
+        const bool trackSubj = (itBundle != bundles.end());
+        ++i;
+
+        std::string curPred;
+        int depth = 0;
+        std::string portPred;
+        ScannedPortRaw curPort{};
+
+        while (i < n)
+        {
+            const auto& tk = toks[i];
+            if (tk.kind == TtlToken::Kind::Punct)
+            {
+                if (tk.text == "[")
+                {
+                    ++depth;
+                    if (trackSubj && depth == 1 && curPred == "http://lv2plug.in/ns/lv2core#port")
+                    {
+                        curPort = ScannedPortRaw{};
+                        portPred.clear();
+                    }
+                }
+                else if (tk.text == "]")
+                {
+                    if (trackSubj && depth == 1 && curPred == "http://lv2plug.in/ns/lv2core#port")
+                    {
+                        if (curPort.index >= 0)
+                            portsByUri[subj].push_back(std::move(curPort));
+                        curPort = ScannedPortRaw{};
+                        portPred.clear();
+                    }
+                    if (depth > 0)
+                        --depth;
+                }
+                else if (tk.text == "." && depth == 0)
+                {
+                    ++i;
+                    break;
+                }
+                else if (tk.text == ";" && depth == 0)
+                {
+                    curPred.clear();
+                }
+                else if (tk.text == ";" && depth == 1)
+                {
+                    portPred.clear();
+                }
+                ++i;
+                continue;
+            }
+
+            if (depth == 0)
+            {
+                if (curPred.empty())
+                {
+                    curPred = expandCurie(tk, prefixes);
+                }
+                else if (trackSubj)
+                {
+                    if (curPred == "http://usefulinc.com/ns/doap#name" && tk.kind == TtlToken::Kind::String)
+                    {
+                        if (itBundle->second.name.empty())
+                            itBundle->second.name = tk.text;
+                    }
+                    else if (curPred == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+                    {
+                        const std::string tUri = expandCurie(tk, prefixes);
+                        if (tUri == "http://lv2plug.in/ns/lv2core#InstrumentPlugin")
+                        {
+                            itBundle->second.isInstrument = true;
+                            if (itBundle->second.category.empty())
+                                itBundle->second.category = "Synth";
+                        }
+                        else if (tUri == "http://lv2plug.in/ns/lv2core#MIDIPlugin")
+                        {
+                            itBundle->second.isMidiFx = true;
+                            itBundle->second.category = "MidiFX";
+                        }
+                        else if (isEffectRdfType(tUri))
+                        {
+                            itBundle->second.isEffect = true;
+                            if (itBundle->second.category.empty())
+                                itBundle->second.category = "Effect";
+                        }
+                    }
+                }
+            }
+            else if (depth == 1 && trackSubj && curPred == "http://lv2plug.in/ns/lv2core#port")
+            {
+                if (portPred.empty())
+                {
+                    portPred = expandCurie(tk, prefixes);
+                }
+                else
+                {
+                    const std::string val = expandCurie(tk, prefixes);
+                    if (portPred == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+                    {
+                        if (val == "http://lv2plug.in/ns/lv2core#AudioPort")
+                            curPort.isAudio = true;
+                        else if (val == "http://lv2plug.in/ns/lv2core#ControlPort")
+                            curPort.isControl = true;
+                        else if (val == "http://lv2plug.in/ns/ext/atom#AtomPort" ||
+                                 val == "http://lv2plug.in/ns/ext/event#EventPort")
+                            curPort.isAtom = true;
+                        else if (val == "http://lv2plug.in/ns/lv2core#InputPort")
+                            curPort.isInput = true;
+                        else if (val == "http://lv2plug.in/ns/lv2core#OutputPort")
+                            curPort.isOutput = true;
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#index")
+                    {
+                        curPort.index = std::atoi(tk.text.c_str());
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#symbol")
+                    {
+                        curPort.symbol = tk.text;
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#name")
+                    {
+                        curPort.name = tk.text;
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#default")
+                    {
+                        curPort.defVal = std::strtod(tk.text.c_str(), nullptr);
+                        curPort.hasDef = true;
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#minimum")
+                    {
+                        curPort.minVal = std::strtod(tk.text.c_str(), nullptr);
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#maximum")
+                    {
+                        curPort.maxVal = std::strtod(tk.text.c_str(), nullptr);
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#portProperty")
+                    {
+                        if (val == "http://lv2plug.in/ns/lv2core#toggled")
+                            curPort.isToggle = true;
+                        else if (val == "http://lv2plug.in/ns/lv2core#integer")
+                            curPort.isInt = true;
+                        else if (val == "http://lv2plug.in/ns/ext/port-props#logarithmic")
+                            curPort.isLog = true;
+                        else if (val == "http://lv2plug.in/ns/ext/port-props#isSideChain")
+                            curPort.isSidechain = true;
+                    }
+                    else if (portPred == "http://lv2plug.in/ns/lv2core#designation" &&
+                             val == "http://lv2plug.in/ns/lv2core#latency")
+                    {
+                        curPort.isLatency = true;
+                    }
+                }
+            }
+            ++i;
+        }
+    }
+
+    for (auto& [uri, rawPorts] : portsByUri)
+    {
+        auto it = bundles.find(uri);
+        if (it == bundles.end() || rawPorts.empty())
+            continue;
+        auto& b = it->second;
+        b.portLayout = {};
+        b.controlPorts.clear();
+        std::sort(rawPorts.begin(), rawPorts.end(),
+                  [](const ScannedPortRaw& a, const ScannedPortRaw& c) { return a.index < c.index; });
+        for (const auto& rp : rawPorts)
+        {
+            if (rp.isAudio && rp.isInput)
+            {
+                if (rp.isSidechain)
+                    b.portLayout.sidechainInPorts.push_back(rp.index);
+                else
+                    b.portLayout.audioInPorts.push_back(rp.index);
+            }
+            else if (rp.isAudio && rp.isOutput)
+            {
+                b.portLayout.audioOutPorts.push_back(rp.index);
+            }
+            else if (rp.isAtom && rp.isInput && b.portLayout.atomInPort < 0)
+            {
+                b.portLayout.atomInPort = rp.index;
+            }
+            else if (rp.isAtom && rp.isOutput && b.portLayout.atomOutPort < 0)
+            {
+                b.portLayout.atomOutPort = rp.index;
+            }
+            else if (rp.isControl && rp.isOutput && rp.isLatency && b.portLayout.latencyOutPort < 0)
+            {
+                b.portLayout.latencyOutPort = rp.index;
+            }
+            else if (rp.isControl && rp.isInput)
+            {
+                ZynControlPort cp;
+                cp.index = rp.index;
+                cp.symbol = rp.symbol;
+                cp.name = rp.name.empty() ? rp.symbol : rp.name;
+                cp.shortLabel = makeShortLabel(cp.name, cp.symbol);
+                cp.minValue = rp.minVal;
+                cp.maxValue = rp.maxVal > rp.minVal ? rp.maxVal : (rp.minVal + 1.0);
+                cp.defaultValue = rp.hasDef ? std::clamp(rp.defVal, cp.minValue, cp.maxValue) : cp.minValue;
+                cp.isLog = rp.isLog;
+                cp.isInt = rp.isInt;
+                cp.isToggle = rp.isToggle;
+                b.controlPorts.push_back(std::move(cp));
+            }
+        }
+        if (! b.isInstrument && ! b.isEffect && ! b.isMidiFx)
+        {
+            if (b.portLayout.audioInPorts.empty() && ! b.portLayout.audioOutPorts.empty() &&
+                b.portLayout.atomInPort >= 0)
+                b.isInstrument = true;
+            else if (! b.portLayout.audioInPorts.empty() && ! b.portLayout.audioOutPorts.empty())
+                b.isEffect = true;
+            else if (b.portLayout.atomInPort >= 0 && b.portLayout.atomOutPort >= 0 &&
+                     b.portLayout.audioOutPorts.empty())
+                b.isMidiFx = true;
+        }
+    }
+}
+
+std::vector<ZynUiPage> buildDefaultPages(const std::vector<ZynControlPort>& ports)
+{
+    std::vector<ZynUiPage> pages;
+    for (std::size_t i = 0; i < ports.size(); i += 6)
+    {
+        ZynUiPage page;
+        page.pageIndex = static_cast<int>(i / 6);
+        page.bank = page.pageIndex / 4;
+        page.bar = (page.pageIndex % 4) + 1;
+        page.group = "PARAMS";
+        for (std::size_t col = 0; col < 6 && (i + col) < ports.size(); ++col)
+        {
+            const auto& cp = ports[i + col];
+            ZynEncoderSlot slot;
+            slot.slot = static_cast<int>(col);
+            slot.index = cp.index;
+            slot.symbol = cp.symbol;
+            slot.label = cp.shortLabel.empty() ? makeShortLabel(cp.name, cp.symbol) : cp.shortLabel;
+            slot.defaultValue = cp.defaultValue;
+            slot.minValue = cp.minValue;
+            slot.maxValue = cp.maxValue;
+            slot.isLog = cp.isLog;
+            slot.isInt = cp.isInt;
+            slot.isToggle = cp.isToggle;
+            page.encoders.push_back(std::move(slot));
+        }
+        pages.push_back(std::move(page));
+    }
+    return pages;
+}
+} // namespace
+
 Lv2HostService::Lv2HostService(engine::EngineBridge& bridge, ZynCatalog catalog, ZynthianPathResolver resolver,
                                double sampleRate, std::function<void(const std::string&)> log)
     : bridge_(&bridge), catalog_(std::move(catalog)), resolver_(std::move(resolver)),
@@ -1216,10 +1801,86 @@ Lv2HostService::~Lv2HostService()
     unmountAll();
 }
 
+std::size_t Lv2HostService::scanLv2Paths()
+{
+    scannedBundles_.clear();
+    std::error_code ec;
+    for (const auto& rootStr : resolver_.lv2Paths())
+    {
+        const fs::path root(rootStr);
+        if (! fs::is_directory(root, ec))
+            continue;
+        for (const auto& entry : fs::directory_iterator(root, ec))
+        {
+            if (ec || ! entry.is_directory(ec))
+                continue;
+            const fs::path bundleDir = entry.path();
+            if (bundleDir.extension() != ".lv2")
+                continue;
+            const fs::path manifest = bundleDir / "manifest.ttl";
+            if (! fs::is_regular_file(manifest, ec))
+                continue;
+
+            std::vector<ParsedManifestEntry> mEntries;
+            parseManifestTtl(bundleDir, mEntries);
+            std::unordered_map<std::string, Lv2ScannedBundle> bundlePlugins;
+            std::vector<fs::path> seeAlsoPaths;
+
+            for (const auto& me : mEntries)
+            {
+                if (me.uri.empty() || me.binaryRel.empty())
+                    continue;
+                if (me.binaryRel.find("..") != std::string::npos || me.binaryRel.find('\0') != std::string::npos)
+                    continue;
+                const fs::path soPath = (bundleDir / fs::path(me.binaryRel)).lexically_normal();
+                if (! fs::is_regular_file(soPath, ec))
+                    continue;
+                Lv2ScannedBundle sb;
+                sb.uri = me.uri;
+                sb.bundlePath = bundleDir.generic_string();
+                sb.soPath = soPath.generic_string();
+                bundlePlugins[me.uri] = std::move(sb);
+                for (const auto& sa : me.seeAlso)
+                {
+                    if (sa.find("..") != std::string::npos || sa.find('\0') != std::string::npos)
+                        continue;
+                    const fs::path ttl = (bundleDir / fs::path(sa)).lexically_normal();
+                    if (fs::is_regular_file(ttl, ec) &&
+                        std::find(seeAlsoPaths.begin(), seeAlsoPaths.end(), ttl) == seeAlsoPaths.end())
+                        seeAlsoPaths.push_back(ttl);
+                }
+            }
+            for (const auto& ttl : seeAlsoPaths)
+                parsePluginTtlInto(ttl, bundlePlugins);
+
+            for (auto& [uri, sb] : bundlePlugins)
+            {
+                if (sb.name.empty())
+                {
+                    const auto slash = uri.find_last_of('/');
+                    sb.name = slash != std::string::npos && slash + 1 < uri.size() ? uri.substr(slash + 1) : uri;
+                }
+                scannedBundles_[uri] = std::move(sb);
+            }
+        }
+    }
+    return scannedBundles_.size();
+}
+
+bool Lv2HostService::isBundleInstalled(std::string_view uri) const noexcept
+{
+    return scannedBundles_.find(std::string(uri)) != scannedBundles_.end();
+}
+
 std::string Lv2HostService::resolveBundleSo(std::string_view uriOrPath, std::string& bundleOut) const
 {
     if (uriOrPath.empty())
         return {};
+    if (const auto it = scannedBundles_.find(std::string(uriOrPath)); it != scannedBundles_.end())
+    {
+        bundleOut = it->second.bundlePath;
+        return it->second.soPath;
+    }
     if (auto res = resolver_.resolve(uriOrPath))
     {
         const juce::File f(res.value());
@@ -1279,23 +1940,37 @@ bool Lv2HostService::mountSlot(Slot& slot, engine::SwapSlot swapSlot, const core
 {
     const std::string targetUri = ! spec.uri.empty() ? spec.uri : spec.pluginId;
     const ZynPluginEntry* entry = catalog_.findByUri(targetUri);
+    const auto scannedIt = scannedBundles_.find(targetUri);
+    const Lv2ScannedBundle* scanned = scannedIt != scannedBundles_.end() ? &scannedIt->second : nullptr;
 
     Lv2CreateConfig cfg{};
     cfg.uri = targetUri;
     cfg.sampleRate = sampleRate_;
-    cfg.effect = effect;
-    cfg.midiEffect = midiFx;
+    cfg.effect = effect || (scanned != nullptr && scanned->isEffect);
+    cfg.midiEffect = midiFx || (scanned != nullptr && scanned->isMidiFx);
     cfg.pathResolver = resolver_;
     if (entry != nullptr)
         cfg.catalogEntry = *entry;
     else
     {
         cfg.catalogEntry.uri = targetUri;
-        cfg.catalogEntry.name = spec.name.empty() ? targetUri : spec.name;
+        cfg.catalogEntry.name = ! spec.name.empty()
+                                    ? spec.name
+                                    : (scanned != nullptr && ! scanned->name.empty() ? scanned->name : targetUri);
         cfg.catalogEntry.cpuTier = spec.cpuTier;
         cfg.catalogEntry.allowInRack64 = spec.allowInRack64;
-        cfg.catalogEntry.midiFxCapable = midiFx;
+        cfg.catalogEntry.midiFxCapable = cfg.midiEffect;
     }
+    if (scanned != nullptr)
+    {
+        cfg.portLayout = scanned->portLayout;
+        if (cfg.catalogEntry.controlPorts.empty() && ! scanned->controlPorts.empty())
+            cfg.catalogEntry.controlPorts = scanned->controlPorts;
+        if (cfg.catalogEntry.name.empty() || cfg.catalogEntry.name == targetUri)
+            cfg.catalogEntry.name = scanned->name;
+    }
+    if (cfg.catalogEntry.pages.empty() && ! cfg.catalogEntry.controlPorts.empty())
+        cfg.catalogEntry.pages = buildDefaultPages(cfg.catalogEntry.controlPorts);
 
     std::string bundlePath;
     cfg.soPath = resolveBundleSo(! spec.path.empty() ? spec.path : targetUri, bundlePath);

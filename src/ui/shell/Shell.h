@@ -120,6 +120,7 @@ public:
     PopupWidget* showPopup(std::unique_ptr<PopupWidget>) override;
     void dragColumn(int column0) override;
     const ScreenSpec& current() const override { return router_.current(); }
+    void logEvent(std::string_view line) override;
 
     // The feeds the shell polls (tests inject snapshots and events here), this frame's engine events, and the lamp
     // frame of the last frame() (UI-150; the composition root resolves it with io::apply into Platform::lamps()).

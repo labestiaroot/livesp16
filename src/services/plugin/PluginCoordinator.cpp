@@ -5,8 +5,10 @@
 #include "core/model/Project.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <unordered_set>
 
 namespace services::plugin
 {
@@ -56,6 +58,8 @@ PluginCoordinator::PluginCoordinator(engine::EngineBridge& bridge, PluginCoordin
       lv2_(bridge, ZynCatalog{}, config_.pathResolver, config_.sampleRate, config_.log)
 {
     trackSidechain_.fill(-1);
+    const auto t0 = std::chrono::steady_clock::now();
+    lv2_.scanLv2Paths();
     const juce::File zynDir(config_.pathResolver.zynDataDir());
     if (zynDir.isDirectory())
     {
@@ -65,6 +69,12 @@ PluginCoordinator::PluginCoordinator(engine::EngineBridge& bridge, PluginCoordin
             loadZynCatalog(catFile, pagesFile.existsAsFile() ? pagesFile : juce::File{});
     }
     rebuildCatalogue();
+    const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (config_.log)
+        config_.log("PLUGIN catalog ready count=" + std::to_string(unifiedCatalogue_.size()) +
+                    " lv2_installed=" + std::to_string(lv2_.scannedBundles().size()) +
+                    " lv2_catalog=" + std::to_string(lv2_.catalog().plugins().size()) + " clap=" +
+                    std::to_string(clap_.catalogue().size()) + " (" + std::to_string(static_cast<long>(ms)) + " ms)");
 }
 
 PluginCoordinator::~PluginCoordinator()
@@ -74,7 +84,9 @@ PluginCoordinator::~PluginCoordinator()
 
 void PluginCoordinator::rescan()
 {
+    const auto t0 = std::chrono::steady_clock::now();
     clap_.rescan();
+    lv2_.scanLv2Paths();
     const juce::File zynDir(config_.pathResolver.zynDataDir());
     if (zynDir.isDirectory())
     {
@@ -85,6 +97,11 @@ void PluginCoordinator::rescan()
     }
     rebuildCatalogue();
     ++changes_;
+    const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (config_.log)
+        config_.log("PLUGIN rescan count=" + std::to_string(unifiedCatalogue_.size()) +
+                    " lv2_installed=" + std::to_string(lv2_.scannedBundles().size()) + " (" +
+                    std::to_string(static_cast<long>(ms)) + " ms)");
 }
 
 bool PluginCoordinator::loadZynCatalog(const juce::File& catalogJson, const juce::File& pagesJson)
@@ -106,6 +123,64 @@ bool PluginCoordinator::loadZynCatalog(const juce::File& catalogJson, const juce
 void PluginCoordinator::rebuildCatalogue()
 {
     unifiedCatalogue_.clear();
+    std::unordered_set<std::string> seenLv2Uris;
+
+    // 1. Built-in Tier-S Native Engines first (only engines that are actually linked/available)
+    for (const auto& t : tierSNativeCatalogue())
+    {
+        if (! isTierSEngineAvailable(t.id))
+            continue;
+        UnifiedPluginEntry e;
+        e.id = std::string(t.slug);
+        e.name = std::string(t.name);
+        e.vendor = std::string(identity::displayName) + " Built-in";
+        e.path = std::string(t.slug);
+        e.backend = "tier_s";
+        e.cpuTier = "S";
+        e.allowInRack64 = t.allowInRack64;
+        e.trackCompatible = ! t.isEffect;
+        e.effectCompatible = t.isEffect;
+        unifiedCatalogue_.push_back(std::move(e));
+    }
+
+    // 2. Real installed LV2 bundles discovered on LV2_PATH (enriched by ZynCatalog when URI matches)
+    std::vector<const Lv2ScannedBundle*> installedLv2;
+    installedLv2.reserve(lv2_.scannedBundles().size());
+    for (const auto& [uri, sb] : lv2_.scannedBundles())
+        installedLv2.push_back(&sb);
+    std::sort(installedLv2.begin(), installedLv2.end(),
+              [](const Lv2ScannedBundle* a, const Lv2ScannedBundle* b) { return a->name < b->name; });
+
+    for (const auto* sb : installedLv2)
+    {
+        seenLv2Uris.insert(sb->uri);
+        const ZynPluginEntry* z = lv2_.catalog().findByUri(sb->uri);
+        UnifiedPluginEntry e;
+        e.id = sb->uri;
+        e.name = (z != nullptr && ! z->name.empty()) ? z->name : sb->name;
+        e.vendor = "LV2";
+        e.path = sb->uri;
+        e.backend = "lv2";
+        e.cpuTier = (z != nullptr && ! z->cpuTier.empty()) ? z->cpuTier : "A";
+        e.allowInRack64 = z != nullptr ? z->allowInRack64 : false;
+        const std::string& cat = (z != nullptr && ! z->category.empty()) ? z->category : sb->category;
+        const bool isMidiFxCategory =
+            sb->isMidiFx || (z != nullptr && z->midiFxCapable) || cat == "MidiFX" || cat == "MIDI FX";
+        const bool isEffectCategory =
+            ! isMidiFxCategory &&
+            (sb->isEffect || cat.find("FX") != std::string::npos || cat.find("Effect") != std::string::npos ||
+             cat.find("Reverb") != std::string::npos || cat.find("Delay") != std::string::npos ||
+             cat.find("Dynamics") != std::string::npos || cat.find("Filter") != std::string::npos ||
+             cat.find("Amp") != std::string::npos || cat.find("Utility") != std::string::npos ||
+             (z != nullptr && z->hasSidechain));
+        e.trackCompatible = ! isMidiFxCategory && (sb->isInstrument || ! isEffectCategory);
+        e.effectCompatible = isEffectCategory;
+        e.midiFxCapable = isMidiFxCategory;
+        e.hasSidechain = ! sb->portLayout.sidechainInPorts.empty() || (z != nullptr && z->hasSidechain);
+        unifiedCatalogue_.push_back(std::move(e));
+    }
+
+    // 3. Installed CLAP plugins
     for (const auto& c : clap_.catalogue())
     {
         UnifiedPluginEntry e;
@@ -121,46 +196,39 @@ void PluginCoordinator::rebuildCatalogue()
         e.effectCompatible = c.effectCompatible;
         unifiedCatalogue_.push_back(std::move(e));
     }
-    for (const auto& z : lv2_.catalog().plugins())
+
+    // 4. Optional uninstalled catalog entries (tests only; disabled in production)
+    if (config_.includeUninstalledCatalog)
     {
-        UnifiedPluginEntry e;
-        e.id = z.uri;
-        e.name = z.name;
-        e.vendor = "LV2";
-        e.path = z.uri;
-        e.backend = z.backend.empty() ? "lv2" : z.backend;
-        e.cpuTier = z.cpuTier;
-        e.allowInRack64 = z.allowInRack64;
-        const bool isMidiFxCategory = z.midiFxCapable || z.category == "MidiFX" || z.category == "MIDI FX";
-        const bool isEffectCategory =
-            ! isMidiFxCategory &&
-            (z.category.find("FX") != std::string::npos || z.category.find("Effect") != std::string::npos ||
-             z.category.find("Reverb") != std::string::npos || z.category.find("Delay") != std::string::npos ||
-             z.category.find("Dynamics") != std::string::npos || z.category.find("Filter") != std::string::npos ||
-             z.category.find("Amp") != std::string::npos || z.category.find("Utility") != std::string::npos ||
-             z.hasSidechain);
-        const bool isInstrumentCategory =
-            ! isMidiFxCategory && (z.category == "Synth" || z.category == "Drum" || z.category == "Sampler" ||
-                                   z.category == "Instrument" || ! isEffectCategory);
-        e.trackCompatible = isInstrumentCategory;
-        e.effectCompatible = isEffectCategory;
-        e.midiFxCapable = isMidiFxCategory;
-        e.hasSidechain = z.hasSidechain;
-        unifiedCatalogue_.push_back(std::move(e));
-    }
-    for (const auto& t : tierSNativeCatalogue())
-    {
-        UnifiedPluginEntry e;
-        e.id = std::string(t.slug);
-        e.name = std::string(t.name);
-        e.vendor = std::string(identity::displayName) + " Tier-S";
-        e.path = std::string(t.slug);
-        e.backend = "tier_s";
-        e.cpuTier = "S";
-        e.allowInRack64 = t.allowInRack64;
-        e.trackCompatible = ! t.isEffect;
-        e.effectCompatible = t.isEffect;
-        unifiedCatalogue_.push_back(std::move(e));
+        for (const auto& z : lv2_.catalog().plugins())
+        {
+            if (seenLv2Uris.count(z.uri) != 0)
+                continue;
+            UnifiedPluginEntry e;
+            e.id = z.uri;
+            e.name = z.name;
+            e.vendor = "LV2";
+            e.path = z.uri;
+            e.backend = z.backend.empty() ? "lv2" : z.backend;
+            e.cpuTier = z.cpuTier;
+            e.allowInRack64 = z.allowInRack64;
+            const bool isMidiFxCategory = z.midiFxCapable || z.category == "MidiFX" || z.category == "MIDI FX";
+            const bool isEffectCategory =
+                ! isMidiFxCategory &&
+                (z.category.find("FX") != std::string::npos || z.category.find("Effect") != std::string::npos ||
+                 z.category.find("Reverb") != std::string::npos || z.category.find("Delay") != std::string::npos ||
+                 z.category.find("Dynamics") != std::string::npos || z.category.find("Filter") != std::string::npos ||
+                 z.category.find("Amp") != std::string::npos || z.category.find("Utility") != std::string::npos ||
+                 z.hasSidechain);
+            const bool isInstrumentCategory =
+                ! isMidiFxCategory && (z.category == "Synth" || z.category == "Drum" || z.category == "Sampler" ||
+                                       z.category == "Instrument" || ! isEffectCategory);
+            e.trackCompatible = isInstrumentCategory;
+            e.effectCompatible = isEffectCategory;
+            e.midiFxCapable = isMidiFxCategory;
+            e.hasSidechain = z.hasSidechain;
+            unifiedCatalogue_.push_back(std::move(e));
+        }
     }
 }
 
@@ -244,6 +312,7 @@ bool PluginCoordinator::mount(int scene0, int track0, const core::model::PluginT
         return false;
     }
 
+    const auto t0 = std::chrono::steady_clock::now();
     bool ok = false;
     if (spec.backend == "lv2")
     {
@@ -264,12 +333,23 @@ bool PluginCoordinator::mount(int scene0, int track0, const core::model::PluginT
         ok = clap_.mount(scene0, track0, spec);
     }
 
+    const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const std::string label = ! spec.name.empty() ? spec.name : (! spec.uri.empty() ? spec.uri : spec.pluginId);
     if (ok)
     {
+        if (config_.log)
+            config_.log("PLUGIN load ok track=S" + std::to_string(scene0 + 1) + "T" + std::to_string(track0 + 1) +
+                        " name=" + label + " backend=" + spec.backend + " (" + std::to_string(static_cast<long>(ms)) +
+                        " ms)");
         setTrackSidechain(scene0, track0, spec.sidechainSourceTrack);
         for (int u = 0; u < engine::kMidiFxSlots; ++u)
             mountMidiFx(scene0, track0, u, spec.midiFxIds[static_cast<std::size_t>(u)]);
         ++changes_;
+    }
+    else if (config_.log)
+    {
+        config_.log("ERR PLUGIN load fail track=S" + std::to_string(scene0 + 1) + "T" + std::to_string(track0 + 1) +
+                    " name=" + label + " backend=" + spec.backend);
     }
     return ok;
 }
@@ -287,6 +367,7 @@ bool PluginCoordinator::mountEffect(int scene0, int slot, const core::model::Plu
         return false;
     }
 
+    const auto t0 = std::chrono::steady_clock::now();
     bool ok = false;
     if (spec.backend == "lv2")
     {
@@ -304,10 +385,20 @@ bool PluginCoordinator::mountEffect(int scene0, int slot, const core::model::Plu
         clearNative(scene0, 0, slot);
         ok = clap_.mountEffect(scene0, slot, spec);
     }
+    const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const std::string label = ! spec.name.empty() ? spec.name : (! spec.uri.empty() ? spec.uri : spec.pluginId);
     if (ok)
     {
+        if (config_.log)
+            config_.log("PLUGIN effect load ok slot=" + std::to_string(slot) + " name=" + label +
+                        " backend=" + spec.backend + " (" + std::to_string(static_cast<long>(ms)) + " ms)");
         setEffectSidechain(scene0, slot, spec.sidechainSourceTrack);
         ++changes_;
+    }
+    else if (config_.log)
+    {
+        config_.log("ERR PLUGIN effect load fail slot=" + std::to_string(slot) + " name=" + label +
+                    " backend=" + spec.backend);
     }
     return ok;
 }
@@ -364,10 +455,24 @@ bool PluginCoordinator::mountNative(int scene0, int track0, std::optional<int> e
     const std::string slug = ! spec.uri.empty() ? spec.uri : spec.pluginId;
     const TierSEngineDescriptor* desc = findTierSEngine(slug);
     if (desc == nullptr)
+    {
+        if (config_.log)
+            config_.log("ERR PLUGIN native mount failed: unknown engine slug=" + slug);
         return false;
+    }
+    if (! isTierSEngineAvailable(desc->id))
+    {
+        if (config_.log)
+            config_.log("ERR PLUGIN native mount failed: engine unavailable slug=" + slug);
+        return false;
+    }
     auto owned = createTierSNativeNode(desc->id, config_.sampleRate, spec.presetKey);
     if (! owned)
+    {
+        if (config_.log)
+            config_.log("ERR PLUGIN native mount failed: create returned null slug=" + slug);
         return false;
+    }
     auto* raw = owned.get();
     const bool transferOwnership = bridge_ != nullptr && bridge_->ownsObjectSwaps();
     if (transferOwnership)

@@ -61,6 +61,20 @@ struct Lv2PortLayout
     int latencyOutPort = -1;
 };
 
+struct Lv2ScannedBundle
+{
+    std::string uri{};
+    std::string name{};
+    std::string bundlePath{};
+    std::string soPath{};
+    std::string category{};
+    Lv2PortLayout portLayout{};
+    std::vector<ZynControlPort> controlPorts{};
+    bool isInstrument = false;
+    bool isEffect = false;
+    bool isMidiFx = false;
+};
+
 struct Lv2CreateConfig
 {
     std::string soPath{};
@@ -349,6 +363,9 @@ public:
     const ZynCatalog& catalog() const noexcept { return catalog_; }
     const ZynthianPathResolver& resolver() const noexcept { return resolver_; }
     void reloadCatalog(ZynCatalog catalog) { catalog_ = std::move(catalog); }
+    std::size_t scanLv2Paths();
+    const std::unordered_map<std::string, Lv2ScannedBundle>& scannedBundles() const noexcept { return scannedBundles_; }
+    bool isBundleInstalled(std::string_view uri) const noexcept;
 
     bool mount(int scene0, int track0, const core::model::PluginTrack& spec);
     bool mountEffect(int scene0, int slot, const core::model::PluginTrack& spec);
@@ -411,6 +428,7 @@ private:
     ZynthianPathResolver resolver_;
     double sampleRate_ = 44100.0;
     std::function<void(const std::string&)> log_;
+    std::unordered_map<std::string, Lv2ScannedBundle> scannedBundles_{};
     std::array<Slot, 256> slots_{};
     std::vector<Slot> effects_ = std::vector<Slot>(16 * engine::kPluginFxSlots);
     std::vector<Slot> midiFx_ = std::vector<Slot>(16 * 16 * engine::kMidiFxSlots);

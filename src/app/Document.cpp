@@ -1151,6 +1151,7 @@ std::function<void(ui::UiState&, double)> Document::summaries()
         for (int t = 0; t < 16; ++t) // the tiles' UNSAVED TAKE badge (a take played as RECORDED TEMP.)
             st.tracks[static_cast<std::size_t>(t)].unsavedTake =
                 d.samplingHost != nullptr && d.samplingHost->unsaved(p.settings.currentScene & 15, t);
+        st.devMode = d.config.devMode || d.prefs.get("settings.devMode") >= 0.5f;
         auto& t1 = st.tracks[0];
         if (d.config.testTone && ! t1.hasContent && p.scenes[0].tracks[0].mode == core::model::TrackMode::Sample)
         {
@@ -1165,8 +1166,11 @@ void Document::attach(ui::Root& root)
     impl_->selection.shell = root.shell();
     impl_->panelKeys.attach(root.shell());
     impl_->panelKeys.log = [this](const std::string& line) { impl_->log("%s", line.c_str()); };
-    if (auto* shell = root.shell()) // THEME (UID-051)
+    if (auto* shell = root.shell()) // THEME (UID-051) & devMode
+    {
         shell->state().dark = impl_->prefs.get("ui.theme") < 0.5f;
+        shell->state().devMode = impl_->config.devMode || impl_->prefs.get("settings.devMode") >= 0.5f;
+    }
 }
 
 void Document::startup()
@@ -2501,6 +2505,10 @@ void Document::Impl::loadPreferences(const juce::File& dataDir)
     const auto r = prefs.load(file);
     prefs.setProfilesFolder(dataDir.getChildFile("Controllers")); // the controllers' user profiles (SET-012 export)
     st::install(&prefs);
+    if (config.hasStageLock)
+        prefs.set("settings.stageLock", config.stageLock ? 1.0f : 0.0f);
+    if (config.devMode)
+        prefs.set("settings.devMode", 1.0f);
     // The unit: DIN is port 1 and USB port 2 now (they were in ALSA card order): the saved port settings follow once.
     if (config.device && st::migrateMidiPortLayout(prefs))
         log("PREFS midi ports: the settings of ports 1 and 2 swapped (DIN is port 1, USB port 2)");
@@ -2677,6 +2685,13 @@ void Document::Impl::watchPreferences()
                                       {
                                           if (selection.shell != nullptr)
                                               selection.shell->state().dark = prefs.get("ui.theme") < 0.5f;
+                                      }));
+    prefWatch.push_back(prefs.observe("settings.devMode",
+                                      [this](std::string_view)
+                                      {
+                                          if (selection.shell != nullptr)
+                                              selection.shell->state().devMode =
+                                                  config.devMode || prefs.get("settings.devMode") >= 0.5f;
                                       }));
     prefWatch.push_back(prefs.observe("library.locations", [this](std::string_view) { applyLibraryLocations(); }));
     prefWatch.push_back(prefs.observe("midi.portIn", [this](std::string_view) { applyMidiInputs(); }));

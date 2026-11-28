@@ -116,6 +116,7 @@ void addSettingsParams(ParamRegistry& r)
     // ---- Behaviour / Display ----
     r.add(pref("settings.autosave", "AUTOSAVE", "AUTOSAVE", "PROJECT", autosaveLabels, 1));
     r.add(pref("settings.stageLock", "STAGE LOCK", "STAGELCK", "PROJECT", offOnLabels, 0));
+    r.add(pref("settings.devMode", "DEVELOPER MODE", "DEVMODE", "SYSTEM", offOnLabels, 0));
     r.add(pref("ui.theme", "THEME", "THEME", "DISPLAY", themeLabels, 0));
     // AMP ENVELOPE's time axis re-fits itself (animated) after every change only when this is ON;
     // OFF (default) = fitted on entry / track change, widened at once only if the envelope outgrows it.

@@ -155,6 +155,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: docker/setup-buildx-action@v3
       - name: Toolchain image (cached; ~30 min cold)
         uses: docker/build-push-action@v6
@@ -168,9 +170,12 @@ jobs:
         run: |
           sh scripts/build-lv2-armel.sh --verify-env
           sh scripts/build-lv2-armel.sh --list
-      - name: Cross-check lv2-cross.cmake & check-glibc.sh --allow-shared-plugin
+      - name: Cross-check lv2-cross.cmake & build real armel LV2 bundles (mda-lv2 + darc.lv2)
         run: |
-          docker run --rm -v "$PWD":/work -w /work "${{ env.TOOLCHAIN_IMAGE }}" sh -ec '
+          rm -rf /tmp/lv2-src && mkdir -p /tmp/lv2-src out/armel/lv2
+          git clone --depth 1 https://gitlab.com/drobilla/mda-lv2.git /tmp/lv2-src/mda-lv2
+          git clone --depth 1 https://github.com/x42/darc.lv2.git /tmp/lv2-src/darc-lv2
+          docker run --rm -v "$PWD":/work -v /tmp/lv2-src:/lv2-src -w /work "${{ env.TOOLCHAIN_IMAGE }}" sh -ec '
             work_tmp=$(mktemp -d)
             trap "rm -rf $work_tmp" EXIT
             printf "%s\n" \
@@ -188,7 +193,65 @@ jobs:
             cmake -S "$work_tmp" -B "$work_tmp/build" -DCMAKE_TOOLCHAIN_FILE=/work/toolchain/lv2-cross/lv2-cross.cmake -DCMAKE_BUILD_TYPE=Release
             cmake --build "$work_tmp/build" -j"$(nproc)"
             sh /work/toolchain/check-glibc.sh --allow-shared-plugin "$work_tmp/build/lv2_abi_smoke.so"
+
+            LV2_H=$(find /work/third_party/lv2 -name lv2.h | head -n 1)
+            test -n "$LV2_H"
+            LV2_INC=$(dirname "$(dirname "$(dirname "$LV2_H")")")
+            echo "LV2_INC=$LV2_INC"
+
+            # 1. Cross-build mda.lv2 (36 classic synths & FX)
+            MDA=/lv2-src/mda-lv2
+            OUT_MDA=/work/out/armel/lv2/mda.lv2
+            mkdir -p "$OUT_MDA"
+            PLUGINS=$(python3 -c "
+          import re
+          txt = open(\"$MDA/mda.lv2/meson.build\").read()
+          m = re.search(r\"plugins\s*=\s*\[(.*?)\]\", txt, re.S)
+          print(\" \".join(re.findall(r\"\x27([^\x27]+)\x27\", m.group(1))))
+          ")
+            for p in $PLUGINS; do
+              arm-linux-gnueabi-g++ -std=c++11 \
+                -march=armv7-a -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp \
+                -O3 -fPIC -fvisibility=hidden -shared \
+                -DPLUGIN_CLASS="mda${p}" \
+                -DURI_PREFIX="\"http://drobilla.net/plugins/mda/\"" \
+                -DPLUGIN_URI_SUFFIX="\"${p}\"" \
+                -DPLUGIN_HEADER="\"../src/mda${p}.h\"" \
+                -I"$LV2_INC" -I"$MDA/lvz" -I"$MDA/src" \
+                "$MDA/lvz/wrapper.cpp" "$MDA/src/mda${p}.cpp" \
+                -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed -lm \
+                -o "$OUT_MDA/${p}.so"
+              arm-linux-gnueabi-strip --strip-unneeded "$OUT_MDA/${p}.so"
+            done
+            sed "s/@LIB_EXT@/.so/g" "$MDA/mda.lv2/manifest.ttl.in" > "$OUT_MDA/manifest.ttl"
+            cp "$MDA/mda.lv2/"*.ttl "$OUT_MDA/"
+
+            # 2. Cross-build darc.lv2 (x42-comp-SC headless)
+            DARC=/lv2-src/darc-lv2
+            mkdir -p "$work_tmp/pc"
+            printf "Name: lv2\nDescription: LV2\nVersion: 1.18.10\nCflags: -I%s\n" "$LV2_INC" > "$work_tmp/pc/lv2.pc"
+            PKG_CONFIG_PATH="$work_tmp/pc" PKG_CONFIG=pkg-config \
+              make -C "$DARC" -j"$(nproc)" \
+              BUILDOPENGL=no BUILDJACKAPP=no INLINEDISPLAY=no \
+              CC=arm-linux-gnueabi-gcc STRIP=arm-linux-gnueabi-strip \
+              CFLAGS="-march=armv7-a -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -fPIC -fvisibility=hidden -DNDEBUG -I$LV2_INC" \
+              LDFLAGS="-static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed" \
+              LV2DIR="" DESTDIR=/work/out/armel/lv2 install-bin
+
+            # 3. Enforce GLIBC_2.13 + zero forbidden deps on EVERY .so
+            SO_COUNT=0
+            for so in /work/out/armel/lv2/*/*.so; do
+              test -f "$so"
+              sh /work/toolchain/check-glibc.sh --allow-shared-plugin "$so"
+              SO_COUNT=$((SO_COUNT + 1))
+            done
+            echo "Verified $SO_COUNT armel LV2 plugin binaries"
+            test "$SO_COUNT" -ge 20
           '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lv2-bundles-armel
+          path: out/armel/lv2
 
   package:
     name: packaging

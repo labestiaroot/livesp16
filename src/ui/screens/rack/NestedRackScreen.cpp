@@ -199,6 +199,8 @@ public:
         dl.fill(kBannerRect, theme::withOpacity(bankCol, 0.22f), tk::radiusM);
         draw::hline(dl, kFrameRect.x + 2, kFrameRect.right() - 2, kBannerRect.bottom(), bankCol);
 
+        const bool dev = state_ != nullptr && state_->devMode;
+
         // Axis 4: Explicit breadcrumb + L2 banner context
         dl.text(28, 168, Align::Left, TextStyleId::Caption, bankCol, view_.breadcrumbText);
         dl.text(28, 190, Align::Left, TextStyleId::Title, p.text1, view_.bannerText);
@@ -209,10 +211,11 @@ public:
         dl.text(kLedBadgeRect.x + kLedBadgeRect.w / 2.0f, kLedBadgeRect.y + 15.0f, Align::Centre, TextStyleId::Caption,
                 p.text1, view_.ledModeBadge);
 
-        // Axis 5: Visible 1-tap Panic Exit button (>= 44 lpx)
-        Button::draw(dl, ctx, kPanicExitRect, {"PANIC EXIT -> L1", ButtonStyle::Destructive, false, false, false});
+        // Axis 5: Visible 1-tap Exit button (>= 44 lpx)
+        Button::draw(dl, ctx, kPanicExitRect,
+                     {dev ? "PANIC EXIT -> L1" : "EXIT RACK", ButtonStyle::Destructive, false, false, false});
 
-        // Bank selector tabs (SHIFT + BAR 1..4) + View mode + Cell machine + Pool48 / Idle-Sleep status
+        // Bank selector tabs (SHIFT + BAR 1..4) + View mode + Cell machine + VoicePool48 / Idle-Sleep status
         for (int b = 0; b < rack::kBanks; ++b)
         {
             const auto r = bankButtonRect(b);
@@ -224,8 +227,10 @@ public:
         }
 
         Button::draw(dl, ctx, kViewToggleRect,
-                     {panorama_ ? "VIEW: 16x4 ALL" : "VIEW: 4x4 BANK", ButtonStyle::Plain, false, false, false});
-        Button::draw(dl, ctx, kMachineBtnRect, {"CELL MACHINE", ButtonStyle::Primary, false, false, false});
+                     {panorama_ ? (dev ? "VIEW: 16x4 ALL" : "64 PADS") : (dev ? "VIEW: 4x4 BANK" : "16 PADS"),
+                      ButtonStyle::Plain, false, false, false});
+        Button::draw(dl, ctx, kMachineBtnRect,
+                     {dev ? "CELL MACHINE" : "PAD ENGINE", ButtonStyle::Primary, false, false, false});
 
         // VoicePool48 & Idle-Sleep count pill
         int idleCount = 0;
@@ -235,7 +240,11 @@ public:
         view_.idleSleepCells = idleCount;
         view_.activeVoices = tel.activeVoices;
 
-        poolBadge_.format("POOL %02d/48 · SLP %02d", std::clamp(tel.activeVoices, 0, rack::kMaxPoolVoices), idleCount);
+        if (dev)
+            poolBadge_.format("POOL %02d/48 · SLP %02d", std::clamp(tel.activeVoices, 0, rack::kMaxPoolVoices),
+                              idleCount);
+        else
+            poolBadge_.format("VOICES %02d/48", std::clamp(tel.activeVoices, 0, rack::kMaxPoolVoices));
         dl.fill(kPoolBadgeRect, p.surface2, tk::radiusS);
         dl.stroke(kPoolBadgeRect, tel.activeVoices >= 44 ? p.warn : p.border, 1.0f, tk::radiusS);
         dl.text(kPoolBadgeRect.x + kPoolBadgeRect.w / 2.0f, kPoolBadgeRect.y + 23.0f, Align::Centre,
@@ -244,14 +253,19 @@ public:
         const auto& selTel = tel.cells[static_cast<std::size_t>(selectedCell_ & 63)];
         const core::model::RackCell selModel =
             rackPtr != nullptr ? rackPtr->cell(selectedCell_) : core::model::RackCell{};
-        tierBadge_.format("C%02d · %.*s · TIER %.*s", selectedCell_ + 1,
-                          static_cast<int>(machineShortLabel(selModel.machineKind).size()),
-                          machineShortLabel(selModel.machineKind).data(),
-                          static_cast<int>(tierText(selTel.cpuTier).size()), tierText(selTel.cpuTier).data());
+        if (dev)
+            tierBadge_.format("C%02d · %.*s · TIER %.*s", selectedCell_ + 1,
+                              static_cast<int>(machineShortLabel(selModel.machineKind).size()),
+                              machineShortLabel(selModel.machineKind).data(),
+                              static_cast<int>(tierText(selTel.cpuTier).size()), tierText(selTel.cpuTier).data());
+        else
+            tierBadge_.format("PAD %02d · %.*s", selectedCell_ + 1,
+                              static_cast<int>(machineShortLabel(selModel.machineKind).size()),
+                              machineShortLabel(selModel.machineKind).data());
         dl.fill(kTierBadgeRect, p.surface2, tk::radiusS);
-        dl.stroke(kTierBadgeRect, selTel.allowInRack64 ? p.border : p.rec, 1.0f, tk::radiusS);
+        dl.stroke(kTierBadgeRect, (! dev || selTel.allowInRack64) ? p.border : p.rec, 1.0f, tk::radiusS);
         dl.text(kTierBadgeRect.x + kTierBadgeRect.w / 2.0f, kTierBadgeRect.y + 23.0f, Align::Centre,
-                TextStyleId::Caption, selTel.allowInRack64 ? p.text1 : p.rec, tierBadge_.view());
+                TextStyleId::Caption, (! dev || selTel.allowInRack64) ? p.text1 : p.rec, tierBadge_.view());
 
         // Matrix: 16x4 (64 cells) or 4x4 active bank
         if (panorama_)
@@ -263,7 +277,7 @@ public:
                     const int cellIdx = row * rack::kPadsPerBank + col;
                     drawCell(dl, ctx, cellRect16x4(col, row), cellIdx, row == bank,
                              rackPtr != nullptr ? rackPtr->cell(cellIdx) : core::model::RackCell{},
-                             tel.cells[static_cast<std::size_t>(cellIdx)], midnam, catalog, true);
+                             tel.cells[static_cast<std::size_t>(cellIdx)], midnam, catalog, true, dev);
                 }
             }
         }
@@ -274,7 +288,7 @@ public:
                 const int cellIdx = bank * rack::kPadsPerBank + pad;
                 drawCell(dl, ctx, cellRect4x4(pad), cellIdx, true,
                          rackPtr != nullptr ? rackPtr->cell(cellIdx) : core::model::RackCell{},
-                         tel.cells[static_cast<std::size_t>(cellIdx)], midnam, catalog, false);
+                         tel.cells[static_cast<std::size_t>(cellIdx)], midnam, catalog, false, dev);
             }
         }
 
@@ -283,8 +297,16 @@ public:
         {
             dl.fill(kErrorBannerRect, p.rec, tk::radiusS);
             dl.stroke(kErrorBannerRect, p.text1, 1.0f, tk::radiusS);
-            const auto code = engine::dspBudgetErrorCode(lastError_);
-            errText_.format("%.*s: heavy machine disallowed inside Rack64", static_cast<int>(code.size()), code.data());
+            if (dev)
+            {
+                const auto code = engine::dspBudgetErrorCode(lastError_);
+                errText_.format("%.*s: heavy machine disallowed inside Rack64", static_cast<int>(code.size()),
+                                code.data());
+            }
+            else
+            {
+                errText_.set("Not available in Drum Rack (DSP limit)");
+            }
             dl.text(kErrorBannerRect.x + 16.0f, kErrorBannerRect.y + 23.0f, Align::Left, TextStyleId::Label, p.onAccent,
                     errText_.view());
             Button::draw(dl, ctx, kErrorDismissRect, {"DISMISS", ButtonStyle::Plain, false, false, false});
@@ -456,11 +478,15 @@ private:
 
         if (err != engine::DspBudgetError::Ok)
         {
+            const bool dev = state_->devMode;
             lastError_ = err;
             const auto code = engine::dspBudgetErrorCode(err);
-            errText_.format("%.*s", static_cast<int>(code.size()), code.data());
+            if (dev)
+                errText_.format("%.*s", static_cast<int>(code.size()), code.data());
+            else
+                errText_.set("Not available in Drum Rack");
             ToastRequest toast;
-            toast.text = std::string(code);
+            toast.text = dev ? std::string(code) : std::string("Not available in Drum Rack");
             shell_->showToast(std::move(toast));
             syncViewState();
             return;
@@ -481,16 +507,28 @@ private:
     {
         if (shell_ == nullptr)
             return;
+        const bool dev = state_ != nullptr && state_->devMode;
         ListRequest r;
-        r.title = "CELL MACHINE";
-        r.items = {
-            {"CellSampler (Tier S)", "ALLOWED IN RACK64", {}, 0},
-            {"CellDrumSynth (Tier S)", "ALLOWED IN RACK64", {}, 1},
-            {"CellMidiLane (Tier S)", "ALLOWED IN RACK64", {}, 2},
-            {"WarpedStem (#3)", "GUARDED (INV-LTG-09)", {}, 3},
-            {"LiveLooper (#4)", "GUARDED (INV-LTG-09)", {}, 4},
-            {"Poly Synth / Tier B", "GUARDED (INV-LTG-09)", {}, 5},
-        };
+        r.title = dev ? "CELL MACHINE" : "PAD ENGINE";
+        if (dev)
+        {
+            r.items = {
+                {"CellSampler (Tier S)", "ALLOWED IN RACK64", {}, 0},
+                {"CellDrumSynth (Tier S)", "ALLOWED IN RACK64", {}, 1},
+                {"CellMidiLane (Tier S)", "ALLOWED IN RACK64", {}, 2},
+                {"WarpedStem (#3)", "GUARDED (INV-LTG-09)", {}, 3},
+                {"LiveLooper (#4)", "GUARDED (INV-LTG-09)", {}, 4},
+                {"Poly Synth / Tier B", "GUARDED (INV-LTG-09)", {}, 5},
+            };
+        }
+        else
+        {
+            r.items = {
+                {"Sampler", "Audio sample pad", {}, 0},
+                {"Drum Synth", "Built-in drum engine", {}, 1},
+                {"MIDI Out", "External MIDI note", {}, 2},
+            };
+        }
         r.onChoose = [this](int, const ListItem& item)
         {
             switch (item.value)
@@ -527,7 +565,7 @@ private:
     void drawCell(DrawList& dl, const UiContext& ctx, RectF r, int cellIdx, bool inActiveBank,
                   const core::model::RackCell& modelCell, const rack::RackCellTelemetry& tel,
                   const services::plugin::MidnamDocument* midnam, const services::plugin::ZynCatalog* catalog,
-                  bool compact) const
+                  bool compact, bool dev) const
     {
         const auto& p = ctx.palette;
         const int cellBank = (cellIdx / rack::kPadsPerBank) & 3;
@@ -554,14 +592,17 @@ private:
         dl.stroke(r, selected ? p.accent : (inActiveBank ? theme::withOpacity(bankCol, 0.75f) : p.border),
                   selected ? 2.0f : 1.0f, tk::radiusS);
 
-        // Top cell number & cpuTier badge
+        // Top cell number & optional dev tier badge
         char idBuf[8];
         std::snprintf(idBuf, sizeof idBuf, "%s%02d", kBankLetters[cellBank].data(), (cellIdx % 16) + 1);
         dl.text(r.x + 6.0f, r.y + 13.0f, Align::Left, TextStyleId::Caption, inActiveBank ? bankCol : p.text3, idBuf);
 
-        const auto tStr = tierText(tel.cpuTier);
-        dl.text(r.right() - 6.0f, r.y + 13.0f, Align::Right, TextStyleId::Caption, tel.allowInRack64 ? p.text3 : p.rec,
-                tStr);
+        if (dev)
+        {
+            const auto tStr = tierText(tel.cpuTier);
+            dl.text(r.right() - 6.0f, r.y + 13.0f, Align::Right, TextStyleId::Caption,
+                    tel.allowInRack64 ? p.text3 : p.rec, tStr);
+        }
 
         // Cell label (truncated safely inside fixed stack buffer)
         char nameBuf[24];
@@ -573,20 +614,24 @@ private:
         dl.text(r.x + 6.0f, r.y + 38.0f, Align::Left, compact ? TextStyleId::Caption : TextStyleId::BodyStrong,
                 populated ? p.text1 : p.text3, std::string_view(nameBuf, copyLen));
 
-        // Bottom status: Idle-Sleep (SLP) vs VoicePool48 active (ACT) + machine kind
+        // Bottom status: Idle vs active + machine kind
         if (compact)
         {
             dl.text(r.x + 6.0f, r.bottom() - 10.0f, Align::Left, TextStyleId::Caption,
                     tel.activeVoice ? p.play : (tel.idleSleeping ? p.text3 : p.text2),
-                    tel.activeVoice ? "ACT" : (tel.idleSleeping ? "SLP" : machineShortLabel(modelCell.machineKind)));
+                    tel.activeVoice
+                        ? "ACT"
+                        : (tel.idleSleeping ? (dev ? "SLP" : "IDLE") : machineShortLabel(modelCell.machineKind)));
         }
         else
         {
             char subBuf[48];
-            std::snprintf(subBuf, sizeof subBuf, "%.*s · %s · OUT:%.*s",
+            std::snprintf(subBuf, sizeof subBuf, "%.*s · %s · %s%.*s",
                           static_cast<int>(machineShortLabel(modelCell.machineKind).size()),
                           machineShortLabel(modelCell.machineKind).data(),
-                          tel.activeVoice ? "VOICE ACTIVE" : (tel.idleSleeping ? "IDLE-SLEEP" : "ARMED"),
+                          tel.activeVoice ? (dev ? "VOICE ACTIVE" : "ACTIVE")
+                                          : (tel.idleSleeping ? (dev ? "IDLE-SLEEP" : "IDLE") : "ARMED"),
+                          dev ? "OUT:" : "",
                           static_cast<int>(core::model::outputPairName(modelCell.outputOverride).size()),
                           core::model::outputPairName(modelCell.outputOverride).data());
             dl.text(r.x + 6.0f, r.bottom() - 12.0f, Align::Left, TextStyleId::Caption,
@@ -601,14 +646,25 @@ private:
     {
         const int t = state_ != nullptr ? state_->selectedTrack : 1;
         const int b = bank_ & 3;
+        const bool dev = state_ != nullptr && state_->devMode;
         view_.track = t;
         view_.bank = b;
         view_.selectedCell = selectedCell_;
         view_.panorama16x4 = panorama_;
         view_.lastError = lastError_;
-        view_.ledModeBadge = kLedModeBadges[b];
-        breadcrumb_.set("HOME > TRACK > L2 RACK");
-        banner_.format("L2 RACK · T%02d · BANK %s · CELL %02d/64", t, kBankLetters[b].data(), selectedCell_ + 1);
+        if (dev)
+        {
+            view_.ledModeBadge = kLedModeBadges[b];
+            breadcrumb_.set("HOME > TRACK > L2 RACK");
+            banner_.format("L2 RACK · T%02d · BANK %s · CELL %02d/64", t, kBankLetters[b].data(), selectedCell_ + 1);
+        }
+        else
+        {
+            ledBadge_.format("BANK %s · PADS %02d-%02d", kBankLetters[b].data(), b * 16 + 1, b * 16 + 16);
+            view_.ledModeBadge = ledBadge_.view();
+            breadcrumb_.set("HOME > TRACK > DRUM RACK");
+            banner_.format("DRUM RACK · T%02d · BANK %s · PAD %02d", t, kBankLetters[b].data(), selectedCell_ + 1);
+        }
         view_.breadcrumbText = breadcrumb_.view();
         view_.bannerText = banner_.view();
     }
@@ -624,6 +680,7 @@ private:
     mutable rack::NestedRackViewState view_{};
     mutable FixedText<48> breadcrumb_{};
     mutable FixedText<64> banner_{};
+    mutable FixedText<32> ledBadge_{};
     mutable FixedText<32> poolBadge_{};
     mutable FixedText<32> tierBadge_{};
     mutable FixedText<96> errText_{};
@@ -648,10 +705,10 @@ const NestedRackViewState* nestedRackViewState(const Widget* body) noexcept
 APP_REGISTER_WIDGET("NestedRackGrid", &ui::makeNestedRackBody)
 APP_REGISTER_SCREEN((ui::ScreenSpec{
     .id = "track.nestedRack",
-    .title = "L2 RACK",
+    .title = "DRUM RACK",
     .parent = "track.menu",
     .body = ui::BodyTemplate::Full,
     .contextBar = ui::ContextBarKind::TrackContext,
     .rail = {},
     .bodyComponent = "NestedRackGrid",
-    .strip = {"L2 RACK", {"track.volume", "track.pan", "track.chokeGroup", "track.triggerMode", "", ""}}}))
+    .strip = {"DRUM RACK", {"track.volume", "track.pan", "track.chokeGroup", "track.triggerMode", "", ""}}}))

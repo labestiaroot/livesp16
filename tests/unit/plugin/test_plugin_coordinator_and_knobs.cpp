@@ -14,12 +14,42 @@
 
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string>
 
 using namespace services::plugin;
+
+namespace
+{
+class ScopedEnvVar
+{
+public:
+    ScopedEnvVar(const char* name, const char* value) : name_(name)
+    {
+        if (const char* prev = std::getenv(name))
+            prev_ = std::string(prev);
+        if (value != nullptr)
+            ::setenv(name_.c_str(), value, 1);
+        else
+            ::unsetenv(name_.c_str());
+    }
+    ~ScopedEnvVar()
+    {
+        if (prev_.has_value())
+            ::setenv(name_.c_str(), prev_->c_str(), 1);
+        else
+            ::unsetenv(name_.c_str());
+    }
+
+private:
+    std::string name_;
+    std::optional<std::string> prev_;
+};
+} // namespace
 
 TEST_CASE("plugin: PluginCoordinator rebuildCatalogue classifies Synth/Drum/Sampler, Effect and MidiFX accurately",
           "[plugin][coordinator]")
@@ -46,6 +76,7 @@ TEST_CASE("plugin: PluginCoordinator rebuildCatalogue classifies Synth/Drum/Samp
     PluginCoordinatorConfig cfg;
     cfg.pluginsDir = tmpDir.getFullPathName().toStdString();
     cfg.sampleRate = 44100.0;
+    cfg.includeUninstalledCatalog = true;
     PluginCoordinator coord(bridge, std::move(cfg));
     REQUIRE(coord.loadZynCatalog(catFile));
 
@@ -476,4 +507,187 @@ TEST_CASE(
 
     coord.unmountAll();
     CHECK(coord.activePluginCount() == 0);
+}
+
+TEST_CASE("plugin: PluginCoordinator default includeUninstalledCatalog=false hides uninstalled LV2 and unlinked hooks",
+          "[plugin][coordinator][sealed]")
+{
+    const auto tmpDir =
+        juce::File(APP_ARTIFACT_DIR)
+            .getChildFile("plug-coord-sealed-" + juce::String(juce::Random::getSystemRandom().nextInt()));
+    tmpDir.deleteRecursively();
+    const auto emptyLv2 = tmpDir.getChildFile("lv2_empty");
+    REQUIRE(emptyLv2.createDirectory());
+
+    const auto catFile = tmpDir.getChildFile("zyn-catalog.json");
+    REQUIRE(catFile.replaceWithText(R"({
+      "schemaVersion": 1,
+      "plugins": [
+        {"uri": "urn:lv2:dexed", "name": "Dexed FM", "backend": "lv2", "category": "Synth", "cpuTier": "S", "allowInRack64": true}
+      ]
+    })"));
+
+    ScopedEnvVar lv2Env("LV2_PATH", emptyLv2.getFullPathName().toRawUTF8());
+
+    fakes::FakeEngineBridge bridge;
+    PluginCoordinatorConfig cfg;
+    cfg.pluginsDir = tmpDir.getFullPathName().toStdString();
+    cfg.sampleRate = 44100.0;
+    REQUIRE_FALSE(cfg.includeUninstalledCatalog);
+
+    PluginCoordinator coord(bridge, std::move(cfg));
+    REQUIRE(coord.loadZynCatalog(catFile));
+
+    auto findEntry = [&](std::string_view id) -> const UnifiedPluginEntry*
+    {
+        for (const auto& e : coord.catalogue())
+            if (e.id == id)
+                return &e;
+        return nullptr;
+    };
+
+    // Uninstalled LV2 catalog entries and unlinked SoundFont hooks MUST NOT be exposed
+    CHECK(findEntry("urn:lv2:dexed") == nullptr);
+    CHECK(findEntry("native.fluidsynth") == nullptr);
+    CHECK(findEntry("native.sfizz") == nullptr);
+
+    // Available built-in Tier-S native engines ARE exposed cleanly
+    for (const auto& [slug, name] : std::array<std::pair<const char*, const char*>, 4>{{
+             {"native.acid303", "Acid 303 Bass"},
+             {"native.macroosc", "Macro Osc Synth"},
+             {"native.drumsynth808909", "Drum Synth 808/909"},
+             {"native.airwindows", "Airwindows Core FX"},
+         }})
+    {
+        const auto* e = findEntry(slug);
+        REQUIRE(e != nullptr);
+        CHECK(e->name == name);
+        CHECK(e->backend == "tier_s");
+        CHECK(e->cpuTier == "S");
+    }
+
+    tmpDir.deleteRecursively();
+}
+
+TEST_CASE("plugin: Lv2HostService::scanLv2Paths scans manifest/plugin TTL bundles on LV2_PATH and populates "
+          "PluginCoordinator",
+          "[plugin][lv2][scan]")
+{
+    const auto tmpRoot = juce::File(APP_ARTIFACT_DIR)
+                             .getChildFile("lv2-scan-test-" + juce::String(juce::Random::getSystemRandom().nextInt()));
+    tmpRoot.deleteRecursively();
+    const auto bundleDir = tmpRoot.getChildFile("test_fx.lv2");
+    REQUIRE(bundleDir.createDirectory());
+
+    const std::filesystem::path srcSo = std::filesystem::path(LV2_FIXTURE_DIR) / "lv2_test_fixture.so";
+    REQUIRE(std::filesystem::exists(srcSo));
+    const std::filesystem::path dstSo =
+        std::filesystem::path(bundleDir.getFullPathName().toStdString()) / "lv2_test_fixture.so";
+    std::filesystem::copy_file(srcSo, dstSo, std::filesystem::copy_options::overwrite_existing);
+
+    REQUIRE(bundleDir.getChildFile("manifest.ttl").replaceWithText(R"(@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:host:test:lv2_fx>
+    a lv2:Plugin ;
+    lv2:binary <lv2_test_fixture.so> ;
+    rdfs:seeAlso <plugin.ttl> .
+)"));
+
+    REQUIRE(bundleDir.getChildFile("plugin.ttl").replaceWithText(R"(@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix doap: <http://usefulinc.com/ns/doap#> .
+@prefix atom: <http://lv2plug.in/ns/ext/atom#> .
+
+<urn:host:test:lv2_fx>
+    a lv2:Plugin , lv2:EffectPlugin ;
+    doap:name "Scanned LV2 Test FX" ;
+    lv2:port [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 0 ;
+        lv2:symbol "gain" ;
+        lv2:name "Gain" ;
+        lv2:default 0.5 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 2.0 ;
+    ] , [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 1 ;
+        lv2:symbol "workTrig" ;
+        lv2:name "Work" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+    ] , [
+        a lv2:InputPort , lv2:AudioPort ;
+        lv2:index 2 ;
+        lv2:symbol "in_l" ;
+        lv2:name "In L" ;
+    ] , [
+        a lv2:InputPort , lv2:AudioPort ;
+        lv2:index 3 ;
+        lv2:symbol "in_r" ;
+        lv2:name "In R" ;
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 4 ;
+        lv2:symbol "out_l" ;
+        lv2:name "Out L" ;
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 5 ;
+        lv2:symbol "out_r" ;
+        lv2:name "Out R" ;
+    ] , [
+        a lv2:InputPort , atom:AtomPort ;
+        lv2:index 7 ;
+        lv2:symbol "control" ;
+        lv2:name "Control" ;
+    ] .
+)"));
+
+    ScopedEnvVar lv2Env("LV2_PATH", tmpRoot.getFullPathName().toRawUTF8());
+
+    fakes::FakeEngineBridge bridge;
+
+    // 1. Direct Lv2HostService::scanLv2Paths() verification
+    Lv2HostService svc(bridge, ZynCatalog{}, ZynthianPathResolver::fromEnvironment(), 44100.0);
+    const std::size_t scanned = svc.scanLv2Paths();
+    CHECK(scanned == 1);
+    REQUIRE(svc.isBundleInstalled("urn:host:test:lv2_fx"));
+    const auto it = svc.scannedBundles().find("urn:host:test:lv2_fx");
+    REQUIRE(it != svc.scannedBundles().end());
+    CHECK(it->second.name == "Scanned LV2 Test FX");
+    CHECK(it->second.isEffect);
+    CHECK(it->second.portLayout.audioInPorts == std::vector<int>{2, 3});
+    CHECK(it->second.portLayout.audioOutPorts == std::vector<int>{4, 5});
+    CHECK(it->second.portLayout.atomInPort == 7);
+    REQUIRE(it->second.controlPorts.size() == 2);
+    CHECK(it->second.controlPorts[0].symbol == "gain");
+    CHECK(it->second.controlPorts[0].name == "Gain");
+    CHECK(it->second.controlPorts[0].defaultValue == 0.5);
+    CHECK(it->second.controlPorts[0].minValue == 0.0);
+    CHECK(it->second.controlPorts[0].maxValue == 2.0);
+    CHECK(it->second.controlPorts[1].symbol == "workTrig");
+
+    // 2. PluginCoordinator with default includeUninstalledCatalog=false includes the scanned LV2 bundle
+    PluginCoordinatorConfig cfg;
+    cfg.pluginsDir = tmpRoot.getFullPathName().toStdString();
+    cfg.sampleRate = 44100.0;
+    PluginCoordinator coord(bridge, std::move(cfg));
+    CHECK(coord.lv2().isBundleInstalled("urn:host:test:lv2_fx"));
+    const UnifiedPluginEntry* found = nullptr;
+    for (const auto& e : coord.catalogue())
+    {
+        if (e.id == "urn:host:test:lv2_fx")
+        {
+            found = &e;
+            break;
+        }
+    }
+    REQUIRE(found != nullptr);
+    CHECK(found->name == "Scanned LV2 Test FX");
+    CHECK(found->backend == "lv2");
+    CHECK(found->effectCompatible);
+
+    tmpRoot.deleteRecursively();
 }

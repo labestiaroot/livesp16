@@ -44,6 +44,9 @@ struct DocumentConfig
     std::function<void(const std::string&)> log; // one app log line
     std::string audioDevice;                     // the running audio device (UTILITY › AUDIO DEVICE), "" = none
     bool testTone = false; // test_tone: the engine's 440 Hz tone on an empty track 1 (HOME labels it)
+    bool devMode = false;  // dev_mode=1 startup override (default 0: production-sealed UI)
+    bool hasStageLock = false;
+    bool stageLock = false;
 };
 
 class Document

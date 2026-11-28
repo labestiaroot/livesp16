@@ -326,6 +326,20 @@ TEST_CASE(
     REQUIRE(app.shell->open("track.nestedRack"));
     app.settle();
 
+    // Default sealed mode (devMode == false) exposes user-facing Drum Rack labels and hides diagnostic text
+    REQUIRE_FALSE(app.shell->state().devMode);
+    CHECK(app.drewText("DRUM RACK"));
+    CHECK(app.drewText("EXIT RACK"));
+    CHECK(app.drewTextContains("VOICES"));
+    CHECK(app.drewText("PAD ENGINE"));
+    CHECK_FALSE(app.drewTextContains("PANIC EXIT -> L1"));
+    CHECK_FALSE(app.drewTextContains("LED: AMBER [BANK A]"));
+    CHECK_FALSE(app.drewTextContains("ERR_CELL_MACHINE_EXCEEDS_DSP_BUDGET"));
+
+    // Opt-in Dev Mode unlocks full L2 RACK diagnostics & badges
+    app.shell->state().devMode = true;
+    app.frame();
+
     const auto* vs = ui::rack::nestedRackViewState(app.shell->body());
     REQUIRE(vs != nullptr);
     CHECK(vs->panorama16x4);
@@ -333,6 +347,8 @@ TEST_CASE(
     CHECK(app.drewText("VIEW: 16x4 ALL"));
     CHECK(app.drewText("HOME > TRACK > L2 RACK"));
     CHECK(app.drewText("LED: AMBER [BANK A]"));
+    CHECK(app.drewText("CELL MACHINE"));
+    CHECK(app.drewText("PANIC EXIT -> L1"));
 
     // Toggle 16x4 ALL -> 4x4 BANK view (kViewToggleRect {492, 212, 144, 44})
     app.tap(560.0f, 234.0f);
@@ -415,15 +431,18 @@ TEST_CASE("ui.l3: PluginScreen & PluginSlots render empty state, mount Tier-S Ac
     REQUIRE(app.shell->open("track.plugin"));
     app.settle();
 
-    // 1. Empty state -> tapping SELECT PLUGIN button (kEmptyPickBtn {356, 396, 272, 56}) opens plugin.select popup
+    // 1. Default sealed mode (includeUninstalledCatalog == false, devMode == false):
+    //    tapping SELECT PLUGIN opens SELECT INSTRUMENT popup listing Acid 303 Bass and hiding uninstalled Dexed FM /
+    //    TIER S
     CHECK_FALSE(access.hasLoaded(1, 1));
+    REQUIRE_FALSE(app.shell->state().devMode);
     app.tap(480.0f, 424.0f);
     app.frame();
     REQUIRE(app.shell->topPopup() != nullptr);
-    CHECK(app.drewTextContains("SELECT PLUGIN"));
-    // Both LV2 synth and Tier-S Acid 303 Bass must appear in popup list
+    CHECK(app.drewTextContains("SELECT INSTRUMENT"));
     CHECK(app.drewTextContains("Acid 303 Bass"));
-    CHECK(app.drewTextContains("Dexed FM"));
+    CHECK_FALSE(app.drewTextContains("Dexed FM"));
+    CHECK_FALSE(app.drewTextContains("TIER S"));
 
     // 2. Mount Tier-S Acid303 via the ListPopup selection
     auto* popup = dynamic_cast<ui::ListPopup*>(app.shell->topPopup());
@@ -451,12 +470,13 @@ TEST_CASE("ui.l3: PluginScreen & PluginSlots render empty state, mount Tier-S Ac
     REQUIRE(access.hasLoaded(1, 1));
     CHECK(access.loadedId(1, 1) == "native.acid303");
 
-    // 3. Macro cards show REAL Acid303 parameter labels and values (NOT "--")
+    // 3. Macro cards show REAL Acid303 parameter labels and values (NOT "--") and hide TIER S badge in sealed mode
     CHECK(app.drewText("Acid 303 Bass"));
     CHECK(app.drewText("WAVE"));
     CHECK(app.drewText("CUTOFF"));
     CHECK(app.drewText("RESO"));
     CHECK(app.drewText("SAW")); // real formatted value for WAVE
+    CHECK_FALSE(app.drewText("TIER S"));
 
     // 4. Turn Knob 2 (CUTOFF) and verify value updates cleanly in both coordinator and DrawList
     ui::plugin::PluginKnobBank beforeBank{};
@@ -485,6 +505,31 @@ TEST_CASE("ui.l3: PluginScreen & PluginSlots render empty state, mount Tier-S Ac
     CHECK(app.drewTextContains("SIDECHAIN"));
     app.tapControl(io::Control::Back);
     app.frame();
+
+    // 6b. Enabling devMode reveals TIER S badge on mounted PluginScreen; includeUninstalledCatalog=true exposes Dexed
+    // FM
+    app.shell->state().devMode = true;
+    app.frame();
+    CHECK(app.drewText("TIER S"));
+    {
+        services::plugin::PluginCoordinator devCoord(bridge, {.pluginsDir = tmpDir.getFullPathName().toStdString(),
+                                                              .sampleRate = 44100.0,
+                                                              .includeUninstalledCatalog = true});
+        REQUIRE(devCoord.loadZynCatalog(catFile));
+        CoordinatorPluginAccess devAccess(devCoord);
+        ui::plugin::ScopedPluginEnvironment devScoped({&devAccess});
+
+        E2eShell devApp;
+        devApp.shell->state().devMode = true;
+        REQUIRE(devApp.shell->open("track.plugin"));
+        devApp.settle();
+        devApp.tap(480.0f, 424.0f);
+        devApp.frame();
+        REQUIRE(devApp.shell->topPopup() != nullptr);
+        CHECK(devApp.drewTextContains("SELECT PLUGIN"));
+        CHECK(devApp.drewTextContains("Acid 303 Bass"));
+        CHECK(devApp.drewTextContains("Dexed FM"));
+    }
 
     // 7. Exercise LocalPluginAccess directly (PluginSlots.cpp coverage)
     ui::plugin::LocalPluginAccess local;
@@ -746,4 +791,24 @@ TEST_CASE(
     app.frame();
     CHECK_FALSE(sweepActiveSeen);
     ui::diag::systemStatusEnv() = {};
+}
+
+TEST_CASE("ui.l3: AfsProcessorScreen hides POLARITY, RED-01 and INVERT 180° in sealed mode and shows them in devMode",
+          "[ui][afs][l3]")
+{
+    E2eShell app;
+    REQUIRE(app.shell->open("mixer.afs"));
+    app.settle();
+
+    REQUIRE_FALSE(app.shell->state().devMode);
+    CHECK(app.drewText("PROCESSOR"));
+    CHECK_FALSE(app.drewTextContains("POLARITY"));
+    CHECK_FALSE(app.drewTextContains("RED-01"));
+    CHECK_FALSE(app.drewTextContains("INVERT 180\xC2\xB0"));
+
+    app.shell->state().devMode = true;
+    app.frame();
+    CHECK(app.drewText("POLARITY"));
+    CHECK(app.drewTextContains("RED-01"));
+    CHECK(app.drewText("INVERT 180\xC2\xB0"));
 }

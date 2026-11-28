@@ -103,6 +103,12 @@ void Shell::log(const char* fmt, ...) const
     log_(line);
 }
 
+void Shell::logEvent(std::string_view line)
+{
+    if (! line.empty())
+        log("%.*s", static_cast<int>(line.size()), line.data());
+}
+
 UiContext Shell::context(const theme::tk::Palette& p, double nowMs)
 {
     return UiContext{p, measure_, nowMs, focus_};
@@ -272,7 +278,8 @@ void Shell::turnEncoder(int n0, int detents, double nowMs, bool accelerate)
             touchedMs_[n] = nowMs;
             strip_.lastTouchMs = nowMs;
             changedSinceFrame_ = true;
-            log("INPUT knob%d %+d (plugin)", n0 + 1, detents);
+            if (state_.devMode)
+                log("INPUT knob%d %+d (plugin)", n0 + 1, detents);
         }
         return;
     }
@@ -306,8 +313,9 @@ void Shell::turnEncoder(int n0, int detents, double nowMs, bool accelerate)
         touchedMs_[n] = nowMs;
         strip_.lastTouchMs = nowMs;
         changedSinceFrame_ = true;
-        log("INPUT knob%d %+d (%.*s, screen)%s", n0 + 1, detents, static_cast<int>(spec->id.size()), spec->id.data(),
-            accelText);
+        if (state_.devMode)
+            log("INPUT knob%d %+d (%.*s, screen)%s", n0 + 1, detents, static_cast<int>(spec->id.size()),
+                spec->id.data(), accelText);
         return; // the screen applied it (StripOwner)
     }
     accelText[0] = '\0';
@@ -328,8 +336,9 @@ void Shell::turnEncoder(int n0, int detents, double nowMs, bool accelerate)
     const float now =
         state_.stepHeld > 0 ? (values_->lockOf(*spec, scope, state_.stepHeld, v), v) : values_->get(*spec, scope);
     const int len = std::max(0, spec->formatValue(now, buf, sizeof buf));
-    log("INPUT knob%d %+d (%.*s = %.*s%s)%s", n0 + 1, detents, static_cast<int>(spec->id.size()), spec->id.data(), len,
-        buf, state_.stepHeld > 0 ? " lock" : "", accelText);
+    if (state_.devMode)
+        log("INPUT knob%d %+d (%.*s = %.*s%s)%s", n0 + 1, detents, static_cast<int>(spec->id.size()), spec->id.data(),
+            len, buf, state_.stepHeld > 0 ? " lock" : "", accelText);
 }
 
 void Shell::updateStripModel(double nowMs)
@@ -891,7 +900,7 @@ void Shell::handleTouch(const io::ControlEvent& e, UiContext& ctx)
     if (e.value == touch::kUp)
     {
         static constexpr const char* owners[] = {"none", "frame", "strip", "body"};
-        if (touchDrags_ > 0) // one trace line per dragged touch (no line per drag event)
+        if (state_.devMode && touchDrags_ > 0) // one trace line per dragged touch (dev mode only)
             log("INPUT touch up %.0f,%.0f (%s, %d drags%s)", static_cast<double>(x), static_cast<double>(y),
                 owners[static_cast<int>(touchOwner_)], touchDrags_, dragColumn_ >= 0 ? ", column" : "");
         touchDrags_ = 0;
@@ -1061,12 +1070,15 @@ void Shell::dispatch(const io::ControlEvent& e)
         if (! encoder && ! io::isPad(e.control) && e.control != io::Control::Play && e.control != io::Control::Stop &&
             e.control != io::Control::Rec)
         {
-            if (e.control == io::Control::Back && e.kind == Kind::Press)
-                log("INPUT back (popup)");
-            else if (e.control == io::Control::SelectorPush && e.kind == Kind::Press)
-                log("INPUT sel.push%s (popup)", state_.shift ? " shift" : "");
-            else if (e.control == io::Control::Selector && e.kind == Kind::Turn)
-                log("INPUT sel %+d (popup)", e.value);
+            if (state_.devMode)
+            {
+                if (e.control == io::Control::Back && e.kind == Kind::Press)
+                    log("INPUT back (popup)");
+                else if (e.control == io::Control::SelectorPush && e.kind == Kind::Press)
+                    log("INPUT sel.push%s (popup)", state_.shift ? " shift" : "");
+                else if (e.control == io::Control::Selector && e.kind == Kind::Turn)
+                    log("INPUT sel %+d (popup)", e.value);
+            }
             top->handle(e, ctx);
             eraseClosedPopups();
             return; // a modal popup takes every non-performance event
@@ -1080,7 +1092,8 @@ void Shell::dispatch(const io::ControlEvent& e)
         {
             const int n = io::indexOf(e.control);
             state_.tracks[static_cast<std::size_t>(n - 1)].lastHitMs = e.timeMs;
-            log("INPUT pad%d down velocity=%d", n, e.value);
+            if (state_.devMode)
+                log("INPUT pad%d down velocity=%d", n, e.value);
             if (! (body_ && body_->handle(e, ctx)))
                 selectTrack(n); // default pad mode: pads play and select (home.md)
             return;
@@ -1223,22 +1236,27 @@ PopupWidget* Shell::showPopup(std::unique_ptr<PopupWidget> p)
 
 void Shell::showList(ListRequest r)
 {
+    log("POPUP open [%.*s] (%zu items)", static_cast<int>(r.title.size()), r.title.data(), r.items.size());
     pushPopup(std::make_unique<ListPopup>(std::move(r)));
 }
 void Shell::showSetting(SettingRequest r)
 {
+    log("POPUP open [%.*s] (settings)", static_cast<int>(r.title.size()), r.title.data());
     pushPopup(std::make_unique<SettingPopup>(std::move(r)));
 }
 void Shell::showGrid(GridRequest r)
 {
+    log("POPUP open [%.*s] (grid)", static_cast<int>(r.title.size()), r.title.data());
     pushPopup(std::make_unique<GridPopup>(std::move(r)));
 }
 void Shell::showMessage(MessageRequest r)
 {
+    log("POPUP message [%.*s]", static_cast<int>(r.title.size()), r.title.data());
     pushPopup(std::make_unique<Message>(std::move(r)));
 }
 void Shell::showDialog(DialogRequest r)
 {
+    log("POPUP dialog [%.*s]", static_cast<int>(r.title.size()), r.title.data());
     pushPopup(std::make_unique<Dialog>(std::move(r)));
 }
 
@@ -1299,7 +1317,10 @@ bool Shell::present(const PopupSpec& spec)
     // A package's own popup widget for this id (PopupFactory.h: SELECT FX's populated grid).
     if (const auto make = PopupFactoryRegistry::builtin().find(spec.id))
         if (auto popup = make(spec, *this))
+        {
+            log("POPUP open %.*s", static_cast<int>(spec.id.size()), spec.id.data());
             return pushPopup(std::move(popup)) != nullptr;
+        }
     const auto* bound = spec.list != nullptr && ! spec.list->binds.empty() ? params_.find(spec.list->binds) : nullptr;
     auto fill = [&](std::vector<ListItem>& items)
     {

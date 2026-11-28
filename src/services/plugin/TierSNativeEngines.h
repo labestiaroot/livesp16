@@ -76,6 +76,7 @@ void registerFluidSynthHook(SoundFontNodeFactory factory) noexcept;
 void registerSfizzHook(SoundFontNodeFactory factory) noexcept;
 bool hasFluidSynthHook() noexcept;
 bool hasSfizzHook() noexcept;
+bool isTierSEngineAvailable(TierSEngineId id) noexcept;
 
 // Returns static metadata catalogue for all Tier S native engines & configurable SoundFont hooks.
 const std::vector<TierSEngineDescriptor>& tierSNativeCatalogue();

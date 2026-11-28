@@ -85,7 +85,7 @@ constexpr StripSpec kBrowseStrip{"BROWSE", {}}, kLiveStrip{"LIVE SAMPLING", {}},
     kMotionRecStrip{"MOTION RECORD", {"track.motionRec", "", "", "", "", ""}}, kMotionStrip{"MOTION", {}},
     kMuteModeStrip{"MUTE MODE", {"track.muteMode", "", "", "", "", ""}}, kPluginStrip{"PLUGIN", {}},
     kSelectPluginStrip{"SELECT PLUGIN", {}}, kPluginPresetsStrip{"PRESETS", {}},
-    kNestedRackStrip{"L2 RACK", {"track.volume", "track.pan", "track.chokeGroup", "track.triggerMode", "", ""}},
+    kNestedRackStrip{"DRUM RACK", {"track.volume", "track.pan", "track.chokeGroup", "track.triggerMode", "", ""}},
     kScatterStrip{"SCATTER", {"scatter.pattern", "scatter.depth", "scatter.hold", "scatter.quantize", "", ""}};
 
 // --- the six slots and four header actions per track type (track-menu.md "The six slots per track type") ---
@@ -131,7 +131,7 @@ const Card kNote{"note", "NOTE", Thumb::Keys, "track.note", &kNoteStrip};
 const Card kCc1{"cc1", "CC1", Thumb::Port, "track.cc1", &kCc1Strip, false, 1};
 const Card kCc2{"cc2", "CC2", Thumb::Port, "track.cc2", &kCc2Strip, false, 2};
 const Card kPlugin{"plugin", "PLUGIN : NONE", Thumb::Plugin, "track.plugin", &kPluginStrip};
-const Card kNestedRack{"nestedRack", "L2 RACK", Thumb::Keys, "track.nestedRack", &kNestedRackStrip};
+const Card kNestedRack{"nestedRack", "DRUM RACK", Thumb::Keys, "track.nestedRack", &kNestedRackStrip};
 
 const Chain kChains[9] = {
     // 0: Sample

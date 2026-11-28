@@ -97,10 +97,12 @@ public:
         service_->poll(now);
         publishPorts(); // UTILITY's port names
         drainUiEvents(hub_);
-        if (now - last_ >= 10000.0)
+        if (now - last_ >= 30000.0)
         {
             last_ = now;
-            report();
+            const auto s = service_->sender().stats();
+            if (service_->messagesIn() > 0 || s.sent > 0 || s.late > 0 || s.dropped > 0 || hub_.outDropped() > 0)
+                report();
         }
     }
 

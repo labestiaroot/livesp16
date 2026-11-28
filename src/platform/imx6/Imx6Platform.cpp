@@ -98,8 +98,8 @@ public:
     {
         if (auto it = settings.find("audio_device"); it != settings.end() && ! it->second.empty())
             audioDevice_ = it->second;
-        if (auto it = settings.find("input_trace"); it != settings.end()) // INPUT log lines, default on
-            inputTrace_ = it->second != "0";
+        if (auto it = settings.find("input_trace"); it != settings.end()) // raw SPI INPUT lines, opt-in (default off)
+            inputTrace_ = it->second == "1";
         // The POWER key's bit: low = 0 when pressed (the hardware, default), high = 1 when pressed (the emulator).
         if (auto it = settings.find("power_key"); it != settings.end())
             powerActiveLow_ = it->second != "high";
@@ -475,7 +475,7 @@ private:
     std::shared_ptr<panel::AnalogBoard> board_ = std::make_shared<panel::AnalogBoard>();
     common::AlsaPortMap map_ = kCodecMap;
     std::string mapNote_;
-    bool inputTrace_ = true;
+    bool inputTrace_ = false;
     bool powerActiveLow_ = true; // power_key=low|high
     bool lampLog_ = false;
     unsigned period_ = 0, periods_ = 0; // 0 = AudioConfig's (256 × 3)

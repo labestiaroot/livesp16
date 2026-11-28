@@ -69,6 +69,7 @@ struct PluginCoordinatorConfig
     std::function<double()> dspLoadPercent{}; // optional live DSP load callback for Pitfall #7
     double dspCeilingPercent = 80.0;
     int maxActivePlugins = 8;
+    bool includeUninstalledCatalog = false; // default false: only list installed LV2/CLAP & available Tier-S plugins
 };
 
 class PluginCoordinator

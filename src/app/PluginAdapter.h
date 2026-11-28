@@ -264,10 +264,10 @@ public:
             for (const auto& preset : factory)
                 entries.push_back({preset.key, preset.name, false});
             if (factory.empty() && clapNode->paramCount() > 0)
-                entries.push_back({"init", "INIT (parameter defaults)", false});
+                entries.push_back({"init", "Default", false});
         }
         else if (lv2EditorNode(scene, track, slot) != nullptr)
-            entries.push_back({"init", "INIT (LV2 TTL defaults)", false});
+            entries.push_back({"init", "Default", false});
         return entries;
     }
 

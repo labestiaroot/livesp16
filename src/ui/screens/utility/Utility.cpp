@@ -107,8 +107,9 @@ APP_REGISTER_SETTINGS((SettingsRowEntry{
 APP_REGISTER_SETTINGS((SettingsRowEntry{
     "utility", "machine", 112, {kAction, "TOUCH CALIBRATION", {}, "utility.touchCalibration", "touch.cal"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{
-    "utility", "machine", 114, {kValue, "TOUCH DEBOUNCE", "settings.touchDebounceFrames"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 116, {kValue, "DAC7811 CURVE", "settings.dacCurveMode"}}))
+    "utility", "machine", 114, {kValue, "TOUCH DEBOUNCE", "settings.touchDebounceFrames", {}, {}, "dev.mode"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "machine", 116, {kValue, "DAC7811 CURVE", "settings.dacCurveMode", {}, {}, "dev.mode"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 118, {kValue, "STAGE LOCK", "settings.stageLock"}}))
 // Sixteen rows, appended (UID-220).
 APP_REGISTER_SETTINGS((SettingsRowEntry{
@@ -125,14 +126,16 @@ APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 180, {kValue, "AUT
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 190, {kValue, "THEME", "ui.theme"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 200, {kValue, "UI SCALE", "ui.scale"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 205, {kValue, "AMP ENV AUTO ZOOM", "ui.envAutoZoom"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 207, {kValue, "CPU USAGE", "ui.showCpu"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "machine", 207, {kValue, "CPU USAGE", "ui.showCpu", {}, {}, "dev.mode"}}))
 // Further Sixteen preferences of settings.md (Behaviour) that no screen edits otherwise: appended.
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 210, {kValue, "PATTERN SWITCH", "scene.switchMode"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 220, {kValue, "SONG END", "arrangement.loop"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 230, {kValue, "STRIP ACTS ON", "ribbon.applyTo"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{
     "utility", "machine", 240, {kValue, "RESTART FX LFOS ON PLAY", "fx.restartLfoOnPlay"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "machine", 250, {kValue, "SIXTEEN EXTENSIONS", "ext.enabled"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "machine", 250, {kValue, "SIXTEEN EXTENSIONS", "ext.enabled", {}, {}, "dev.mode"}}))
 
 // ---- SYSTEM ----
 APP_REGISTER_SETTINGS((SettingsRowEntry{
@@ -141,7 +144,9 @@ APP_REGISTER_SETTINGS((SettingsRowEntry{
     "utility", "system", 20, {kAction, "USB MASS STORAGE MODE", {}, "action:usb.massStorage", "usb.mode"}}))
 APP_REGISTER_SETTINGS((SettingsRowEntry{
     "utility", "system", 30, {kAction, "RESCAN PLUGINS", {}, "action:plugins.rescan"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "system", 40, {kAction, "SYSTEM STATUS", {}, "utility.status"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "system", 40, {kAction, "SYSTEM STATUS", {}, "utility.status", {}, "dev.mode"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "system", 50, {kValue, "DEVELOPER MODE", "settings.devMode"}}))
 
 // ---- INFORMATION (UI-328, UID-887): focusable, push does nothing ----
 APP_REGISTER_SETTINGS((SettingsRowEntry{"utility", "information", 10, {kInfo, "Version No.", {}, {}, "version"}}))

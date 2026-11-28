@@ -134,8 +134,18 @@ void addRegistered(std::string_view page, std::vector<SettingsRow>& out, const c
         std::vector<SettingsRow> rows;
         for (const auto& spec : reg.rows(page, s.id))
         {
-            if (! spec.featureFlag.empty() && (prefs == nullptr || ! st::FeatureFlags(*prefs).isOn(spec.featureFlag)))
-                continue;
+            if (! spec.featureFlag.empty())
+            {
+                if (spec.featureFlag == "dev.mode")
+                {
+                    if (prefs == nullptr || prefs->get("settings.devMode") < 0.5f)
+                        continue;
+                }
+                else if (prefs == nullptr || ! st::FeatureFlags(*prefs).isOn(spec.featureFlag))
+                {
+                    continue;
+                }
+            }
             if (spec.infoSource == "needs:keyboard" && utilityEnv().keyboard && ! utilityEnv().keyboard())
                 continue; // KEYBOARD MAP on a platform without a keyboard (the hardware)
             SettingsRow r;
@@ -745,6 +755,26 @@ private:
                 prefs()->set(st::keyOf(*b.spec, b.scope), b.spec->clamp(v));
             if (b.spec->id == "ui.theme" && state_ != nullptr)
                 state_->dark = v < 0.5f; // UID-051: the palette follows at once
+            if (b.spec->id == "settings.devMode")
+            {
+                if (state_ != nullptr)
+                    state_->devMode = v >= 0.5f;
+                rows_ = buildRows(page_, *params_);
+                numberRows();
+                sections_ = 0;
+                if (page_ == "utility")
+                    for (const auto& r : rows_)
+                        sections_ += r.kind == SettingsRow::Kind::Header ? 1 : 0;
+                for (int idx = 0; idx < static_cast<int>(rows_.size()); ++idx)
+                    if (rows_[static_cast<std::size_t>(idx)].bind.spec != nullptr &&
+                        rows_[static_cast<std::size_t>(idx)].bind.spec->id == "settings.devMode")
+                    {
+                        focus_ = idx;
+                        break;
+                    }
+                scroll();
+                refreshInfo();
+            }
             if (! wrapped)
             {
                 if (b.spec->id == "settings.lcdBrightness" && utilityEnv().setLcdBrightness)

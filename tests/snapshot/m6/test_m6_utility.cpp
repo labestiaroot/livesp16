@@ -87,9 +87,28 @@ TEST_CASE("snapshot.m6.utility_channel_mapping: CHANNEL MAPPING (MIDI IN) matche
     CHECK(t.shell().stripTab() == "CHANNEL MAPPING");
 }
 
+TEST_CASE("m6.utility: default sealed mode (devMode=false) exposes 62 rows, DEVELOPER MODE=OFF and hides dev rows",
+          "[m6]")
+{
+    M6Fixture t;
+    REQUIRE_FALSE(t.shell().state().devMode);
+    REQUIRE(t.m.open("utility"));
+    const auto& rows = t.rows();
+    CHECK(rows.size() == 62);
+    const int devRow = t.rowOf("DEVELOPER MODE");
+    REQUIRE(devRow >= 0);
+    CHECK(t.value(devRow) == "OFF");
+    for (const char* hidden : {"TOUCH DEBOUNCE", "DAC7811 CURVE", "CPU USAGE", "SIXTEEN EXTENSIONS", "SYSTEM STATUS"})
+        CHECK(t.rowOf(hidden) == -1);
+}
+
 TEST_CASE("m6.utility: every row of utility.md §Rows is present in 1.60 order with its default", "[m6]")
 {
     M6Fixture t;
+    t.prefs.set("settings.devMode", 1.0f);
+    if (const auto* devSpec = t.shell().params().find("settings.devMode"))
+        t.shell().values().set(*devSpec, 0, 1.0f);
+    t.shell().state().devMode = true;
     REQUIRE(t.m.open("utility"));
     using K = ui::utility::SettingsRow::Kind;
     struct Want
@@ -164,6 +183,7 @@ TEST_CASE("m6.utility: every row of utility.md §Rows is present in 1.60 order w
         {"USB MASS STORAGE MODE", nullptr, K::Action},
         {"RESCAN PLUGINS", nullptr, K::Action},
         {"SYSTEM STATUS", nullptr, K::Action},
+        {"DEVELOPER MODE", "ON", K::Value},
         {"INFORMATION", nullptr, K::Header},
         {"Version No.", identity::version, K::Info},
         {"DISK SPACE", nullptr, K::Info},
@@ -683,6 +703,10 @@ TEST_CASE("m6.utility: SYSTEM STATUS opens utility.status and renders all 3 diag
     };
 
     M6Fixture t;
+    t.prefs.set("settings.devMode", 1.0f);
+    if (const auto* devSpec = t.shell().params().find("settings.devMode"))
+        t.shell().values().set(*devSpec, 0, 1.0f);
+    t.shell().state().devMode = true;
     REQUIRE(t.m.open("utility"));
     t.focusRow("SYSTEM STATUS");
     t.push();

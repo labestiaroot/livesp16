@@ -221,12 +221,21 @@ TEST_CASE("m4panel.bpm: SHIFT + ext.tap opens BPM/QUANTIZE; the selector edits i
 {
     M4Fixture m;
     auto& f = m.f;
+    REQUIRE_FALSE(m.shell().state().devMode);
     shiftKey(f, io::Control::ExtTap);
     REQUIRE(m.shell().popupDepth() == 1);
     CHECK(logged(f.log, "INPUT key shift+ext.tap -> bpmQuantize"));
     const auto* tempo = core::builtinParams().find("transport.tempo");
     const auto* metronome = core::builtinParams().find("transport.metronome");
     const float bpm = m.shell().values().get(*tempo, 0);
+    // Sealed mode (devMode == false) edits tempo without verbose popup selector trace
+    turn(f, 1);
+    CHECK(m.shell().values().get(*tempo, 0) == bpm + 1);
+    CHECK_FALSE(logged(f.log, "INPUT sel +1 (popup)"));
+    turn(f, -1);
+    CHECK(m.shell().values().get(*tempo, 0) == bpm);
+    // Opt-in devMode emits the verbose popup selector log
+    m.shell().state().devMode = true;
     turn(f, 2);
     CHECK(m.shell().values().get(*tempo, 0) == bpm + 2);
     CHECK(logged(f.log, "INPUT sel +2 (popup)"));

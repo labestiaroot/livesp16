@@ -106,12 +106,34 @@ residentKb() // VmRSS from /proc/self/status (Linux, the device); "n/a" without 
 
 void logLine(const char* fmt, ...)
 {
+    static const auto kLogStart = std::chrono::steady_clock::now();
     char buf[1200];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    std::printf("[sp16-mod] %s %s\n", identity::envPrefix, buf);
+
+    const auto elapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - kLogStart).count();
+    const long long totalS = elapsedMs / 1000;
+    const long long mins = totalS / 60;
+    const long long secs = totalS % 60;
+    const long long remMs = elapsedMs % 1000;
+
+    const char* level = "INFO";
+    if (std::strncmp(buf, "FATAL", 5) == 0 || std::strncmp(buf, "ERR ", 4) == 0 ||
+        std::strstr(buf, "FAILED") != nullptr || std::strstr(buf, "mount failed") != nullptr ||
+        std::strstr(buf, "load fail") != nullptr)
+    {
+        level = "ERR";
+    }
+    else if (std::strncmp(buf, "WARN", 4) == 0 || std::strstr(buf, "rejected") != nullptr)
+    {
+        level = "WARN";
+    }
+
+    std::printf("[+%02lld:%02lld.%03lld] [%-4s] [sp16-mod] %s %s\n", mins, secs, remMs, level, identity::envPrefix,
+                buf);
     std::fflush(stdout);
 }
 
@@ -131,17 +153,13 @@ std::string envName(std::string_view key)
 // The defaults; any other key may come from the settings file or the environment as well (app/SettingsFile.h).
 const platform::Settings& defaultSettings()
 {
-    static const platform::Settings s{{"platform", "auto"},
-                                      {"render", "auto"},
-                                      {"compare", "0"},
-                                      {"compare_frames", "300"},
-                                      {"audio", "1"},
-                                      {"audio_device", "hw:ak4458audio,0"},
-                                      {"run_frames", "0"},
-                                      {"dev_kit", ""},
-                                      {"dev_kit_scenes", "1"},
-                                      {"diag_interval", "10"},
-                                      {"internal_disk", "/mnt/emmc"},
+    static const platform::Settings s{{"platform", "auto"},    {"render", "auto"},
+                                      {"compare", "0"},        {"compare_frames", "300"},
+                                      {"audio", "1"},          {"audio_device", "hw:ak4458audio,0"},
+                                      {"run_frames", "0"},     {"dev_kit", ""},
+                                      {"dev_kit_scenes", "1"}, {"diag_interval", "30"},
+                                      {"dev_mode", "0"},       {"input_trace", "0"},
+                                      {"stage_lock", ""},      {"internal_disk", "/mnt/emmc"},
                                       {"test_tone", "0"}};
     return s;
 }
@@ -702,7 +720,7 @@ int run()
             diagLine(line);
         for (const auto& line : diagInput)
             diagLine(line);
-        diagLine("interval=" + std::to_string(diagIntervalS) + " s (FRAME / LOAD / AUDIO lines)");
+        diagLine("interval=" + std::to_string(diagIntervalS) + " s (compact STATS)");
         diagLine("END");
     }
 
@@ -721,7 +739,10 @@ int run()
                                .internalDisk = settings["internal_disk"],
                                .log = appLog,
                                .audioDevice = audio != nullptr ? std::string(audio->id()) : std::string(),
-                               .testTone = setup.testTone});
+                               .testTone = setup.testTone,
+                               .devMode = settings["dev_mode"] == "1",
+                               .hasStageLock = ! settings["stage_lock"].empty(),
+                               .stageLock = settings["stage_lock"] == "1"});
     {
         auto& uenv = ui::utility::utilityEnv();
         uenv.setLcdBrightness = [&display](int step)
@@ -852,6 +873,9 @@ int run()
     Screenshot screenshot(settings, [](const std::string& line) { logLine("%s", line.c_str()); });
     double next = nowMs(), lastReport = next;
     long frame = 0;
+    std::uint64_t prevReportXruns = 0;
+    std::uint64_t prevReportDrops = 0;
+    std::uint64_t prevReportOverruns = 0;
     // The display gives way to audio (app/UiThrottle.h): sampled every 250 ms; the thread table once the start-up's
     // threads exist (after 2 s), again with every `diag` command.
     UiThrottle throttle;
@@ -972,8 +996,34 @@ int run()
         const double now = nowMs();
         if (diagIntervalS > 0 && now - lastReport >= 1000.0 * static_cast<double>(diagIntervalS))
         {
-            stats.print("run", renderer->name());
-            reportAudio();
+            const double elapsedS = std::max(0.001, (now - lastReport) / 1000.0);
+            const auto st = audio != nullptr ? audio->stats() : platform::AudioStats{};
+            const auto load = engine->load();
+            loadMax = std::max(loadMax, load.maxCycles);
+            loadP95Max = std::max(loadP95Max, load.p95Cycles);
+            const double fps = static_cast<double>(stats.total.v.size()) / elapsedS;
+            const double frameAvg = stats.total.mean();
+            const double frameMax = stats.total.max();
+            const long rssMb = std::max(0L, diag::residentKb() / 1024L);
+            if (st.xruns > prevReportXruns || st.loopDrops > prevReportDrops || load.overruns > prevReportOverruns ||
+                frameMax > 50.0)
+            {
+                logLine("WARN perf frame_max=%.1fms xruns_delta=%llu drops_delta=%llu overruns_delta=%llu", frameMax,
+                        static_cast<unsigned long long>(st.xruns - prevReportXruns),
+                        static_cast<unsigned long long>(st.loopDrops - prevReportDrops),
+                        static_cast<unsigned long long>(load.overruns - prevReportOverruns));
+            }
+            prevReportXruns = st.xruns;
+            prevReportDrops = st.loopDrops;
+            prevReportOverruns = load.overruns;
+            logLine("STATS fps=%.1f frame_avg=%.2fms frame_max=%.2fms cpu=%.1f%% xruns=%llu drops=%llu rss=%ldMB", fps,
+                    frameAvg, frameMax, load.loadPercent, static_cast<unsigned long long>(st.xruns),
+                    static_cast<unsigned long long>(st.loopDrops), rssMb);
+            if (settings["dev_mode"] == "1")
+            {
+                stats.print("run", renderer->name());
+                reportAudio();
+            }
             stats = {};
             lastReport = now;
         }

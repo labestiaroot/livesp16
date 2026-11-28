@@ -28,7 +28,7 @@ public:
             transport_.emplace(*bridge_, &shell_.values(), ctx.params);
         // Without a model (beforeFrame unset), track 1 is the engine's 440 Hz test tone.
         auto& t1 = shell_.state().tracks[0];
-        t1.name = "Test tone 440 Hz";
+        t1.name = "Track 1";
         t1.hasContent = true;
     }
 

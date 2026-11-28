@@ -423,6 +423,23 @@ bool hasSfizzHook() noexcept
     return gSfizzHook.load(std::memory_order_acquire) != nullptr;
 }
 
+bool isTierSEngineAvailable(TierSEngineId id) noexcept
+{
+    switch (id)
+    {
+    case TierSEngineId::Acid303:
+    case TierSEngineId::MacroOsc:
+    case TierSEngineId::DrumSynth808909:
+    case TierSEngineId::AirwindowsCoreFx:
+        return true;
+    case TierSEngineId::FluidSynth:
+        return hasFluidSynthHook();
+    case TierSEngineId::Sfizz:
+        return hasSfizzHook();
+    }
+    return false;
+}
+
 const std::vector<TierSEngineDescriptor>& tierSNativeCatalogue()
 {
     static const std::vector<TierSEngineDescriptor> kCatalogue = {
