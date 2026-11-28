@@ -6,7 +6,7 @@
 //   display: offscreen memory surface (setting display=offscreen; default none)
 //   input:   a scripted panel (QueuedPanel::inject / tap)
 //   clock:   system, or virtual (setting clock=virtual)
-//   storage: one tree under data_root (default <temp>/freesp16-headless)
+//   storage: one tree under data_root (default <temp>/livesp16-headless)
 #pragma once
 
 #include "hal/Platform.h"

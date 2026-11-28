@@ -16,7 +16,7 @@ private:
     hal::StoragePaths paths_;
 };
 
-// XDG directories with a "freesp16" sub-directory each; `dataOverride` replaces the data root when not empty.
+// XDG directories with a "livesp16" sub-directory each; `dataOverride` replaces the data root when not empty.
 hal::StoragePaths xdgPaths(const std::string& dataOverride = {});
 // Everything under one root (headless): root/data, root/config, …
 hal::StoragePaths rootedPaths(const std::string& root);

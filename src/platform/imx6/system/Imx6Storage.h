@@ -4,7 +4,7 @@
 // unmount here (no udisks on the unit).
 //
 // Settings: data_dir=<dir> (default /root/data/<id>), internal_disk=<dir> (default /mnt/emmc). <id> is the boot menu's
-// id for the program file (BOOTMENU_APP_ID, its name on the stick without .bin/.elf/.app/.enc), else freesp16: the
+// id for the program file (BOOTMENU_APP_ID, its name on the stick without .bin/.elf/.app/.enc), else livesp16: the
 // folder the menu creates in <stick>/<id>-data/, which it binds over /root/data (github.com/freesp16/bootmenu,
 // docs/apps.md).
 #pragma once

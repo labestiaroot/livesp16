@@ -469,7 +469,7 @@ public:
         const int stride = w.width * 4;
         const std::size_t bytes = static_cast<std::size_t>(stride) * static_cast<std::size_t>(w.height);
         mapBytes_ = bytes * buffers_.size();
-        fd_ = ::memfd_create("freesp16-wayland", MFD_CLOEXEC);
+        fd_ = ::memfd_create("livesp16-wayland", MFD_CLOEXEC);
         if (fd_ < 0 || ::ftruncate(fd_, static_cast<off_t>(mapBytes_)) != 0)
             return R::failure("Cannot allocate the window's pixels", std::strerror(errno));
         map_ = ::mmap(nullptr, mapBytes_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);

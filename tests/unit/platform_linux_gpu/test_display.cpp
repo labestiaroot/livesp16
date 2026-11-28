@@ -21,7 +21,7 @@ std::unique_ptr<linux_x11::X11Window> openTestWindow()
     o.managed = true;
     o.width = 160;
     o.height = 96;
-    o.title = "freesp16 test";
+    o.title = "livesp16 test";
     auto w = linux_x11::X11Window::open(o);
     return w ? std::move(w.value()) : nullptr;
 }
@@ -81,7 +81,7 @@ TEST_CASE("gles2 renderer matches the soft rasteriser")
     o.managed = true;
     o.width = 800;
     o.height = 480;
-    o.title = "freesp16 gles test";
+    o.title = "livesp16 gles test";
     auto window = linux_x11::X11Window::open(o);
     if (! window)
         SKIP("no X window");

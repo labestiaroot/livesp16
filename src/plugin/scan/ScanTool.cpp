@@ -16,7 +16,7 @@ int scanMain(std::span<const char* const> args)
 {
     ScanOptions opt;
     opt.probeExe = base::os::executablePath();
-    const std::string cacheDir = base::os::cacheDirectory() + "/freesp16";
+    const std::string cacheDir = base::os::cacheDirectory() + "/livesp16";
     std::error_code ec;
     std::filesystem::create_directories(cacheDir, ec);
     opt.cacheFile = cacheDir + "/clap-cache.txt";

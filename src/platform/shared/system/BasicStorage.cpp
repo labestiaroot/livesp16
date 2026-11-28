@@ -29,11 +29,11 @@ std::vector<hal::Volume> BasicStorage::volumes()
 hal::StoragePaths xdgPaths(const std::string& dataOverride)
 {
     hal::StoragePaths p;
-    p.data = dataOverride.empty() ? base::os::dataDirectory() + "/freesp16" : dataOverride;
-    p.config = base::os::configDirectory() + "/freesp16";
-    p.cache = base::os::cacheDirectory() + "/freesp16";
-    p.logs = base::os::cacheDirectory() + "/freesp16/logs";
-    p.temp = base::os::tempDirectory() + "/freesp16";
+    p.data = dataOverride.empty() ? base::os::dataDirectory() + "/livesp16" : dataOverride;
+    p.config = base::os::configDirectory() + "/livesp16";
+    p.cache = base::os::cacheDirectory() + "/livesp16";
+    p.logs = base::os::cacheDirectory() + "/livesp16/logs";
+    p.temp = base::os::tempDirectory() + "/livesp16";
     return p;
 }
 

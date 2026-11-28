@@ -12,7 +12,7 @@ namespace platform::imx6::io
 {
 namespace
 {
-constexpr std::string_view kHeader = "freesp16-touch-calibration 1\n";
+constexpr std::string_view kHeader = "livesp16-touch-calibration 1\n";
 }
 
 std::string formatTouchCalibration(const hal::TouchCalibration& c)

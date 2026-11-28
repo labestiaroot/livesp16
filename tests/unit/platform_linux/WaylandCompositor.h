@@ -1,5 +1,5 @@
 // A Wayland compositor for tests: a private headless KWin (kwin_wayland --virtual, 1920 × 1200) when it is installed,
-// else the session's ($WAYLAND_DISPLAY), else none (ok = false). FREESP16_TEST_WAYLAND=session uses the session's even
+// else the session's ($WAYLAND_DISPLAY), else none (ok = false). LIVESP16_TEST_WAYLAND=session uses the session's even
 // when KWin is installed.
 #pragma once
 
@@ -25,10 +25,10 @@ struct Compositor
     Compositor()
     {
         const auto runtime = base::os::environment("XDG_RUNTIME_DIR");
-        const bool session = base::os::environment("FREESP16_TEST_WAYLAND").value_or("") == "session";
+        const bool session = base::os::environment("LIVESP16_TEST_WAYLAND").value_or("") == "session";
         if (runtime && ! session && ::access("/usr/bin/kwin_wayland", X_OK) == 0)
         {
-            const std::string name = "freesp16-test-" + std::to_string(base::os::processId());
+            const std::string name = "livesp16-test-" + std::to_string(base::os::processId());
             auto child = base::os::Child::spawn("/usr/bin/kwin_wayland",
                                                 {"--virtual", "--socket", name, "--width", "1920", "--height", "1200"},
                                                 "/dev/null");

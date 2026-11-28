@@ -52,8 +52,8 @@ TEST_CASE("The saved touch calibration round-trips and refuses damaged or imposs
 
     CHECK_FALSE(parseTouchCalibration(""));
     CHECK_FALSE(parseTouchCalibration("1 0 0 0 1 0\n"));                                  // no header
-    CHECK_FALSE(parseTouchCalibration("freesp16-touch-calibration 1\n1 0 0 0 1\n"));     // five numbers
-    CHECK_FALSE(parseTouchCalibration("freesp16-touch-calibration 1\n1 0 0 nan 1 0\n")); // not finite
-    CHECK_FALSE(parseTouchCalibration("freesp16-touch-calibration 1\n1 2 0 2 4 0\n"));   // folded flat
-    CHECK_FALSE(parseTouchCalibration("freesp16-touch-calibration 1\n1 0 5000 0 1 0\n")); // centre off the screen
+    CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 0 0 0 1\n"));     // five numbers
+    CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 0 0 nan 1 0\n")); // not finite
+    CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 2 0 2 4 0\n"));   // folded flat
+    CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 0 5000 0 1 0\n")); // centre off the screen
 }

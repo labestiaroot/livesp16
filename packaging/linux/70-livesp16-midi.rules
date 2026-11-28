@@ -1,9 +1,9 @@
-# Example udev rule for freesp16's raw MIDI ports (plan §13.2 "Packaging"). Copy it to /etc/udev/rules.d/, then run
+# Example udev rule for livesp16's raw MIDI ports (plan §13.2 "Packaging"). Copy it to /etc/udev/rules.d/, then run
 # "udevadm control --reload" and replug the interface.
 #
 # Desktops with systemd-logind already give the logged-in user the sound devices (the "uaccess" tag of the systemd
 # rules), so ALSA sequencer and raw MIDI work without this file. It is for systems without logind, for a user who runs
-# freesp16 over ssh or from a service, or for a board without a desktop session: the raw MIDI and sequencer nodes go
+# livesp16 over ssh or from a service, or for a board without a desktop session: the raw MIDI and sequencer nodes go
 # to the "audio" group (add the user with "usermod -aG audio <user>").
 
 # Raw MIDI (hw:x,y,z → /dev/snd/midiC<x>D<y>) and the ALSA sequencer.

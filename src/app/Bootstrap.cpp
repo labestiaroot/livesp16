@@ -100,7 +100,7 @@ std::string atlasDirectory(const hal::PlatformSettings& settings)
         auto dir = fs::path(exe).parent_path();
         for (int up = 0; up < 5 && ! dir.empty(); ++up, dir = dir.parent_path())
         {
-            for (const char* sub : {"resources/atlas", "share/freesp16/resources/atlas"})
+            for (const char* sub : {"resources/atlas", "share/livesp16/resources/atlas"})
                 if (fs::is_directory(dir / sub, ec))
                     return (dir / sub).string();
             if (dir == dir.parent_path())
@@ -118,16 +118,16 @@ int run(hal::PlatformSettings settings)
         std::fputs(usage(), stdout);
         return 0;
     }
-    // FREESP16_<KEY> variables (the boot menu's prefix for the app's id when it started us), under the command line.
+    // LIVESP16_<KEY> variables (the boot menu's prefix for the app's id when it started us), under the command line.
     {
         const auto appId = base::os::environment("BOOTMENU_APP_ID");
-        const auto prefix = environmentPrefix(appId && ! appId->empty() ? *appId : "freesp16");
+        const auto prefix = environmentPrefix(appId && ! appId->empty() ? *appId : "livesp16");
         mergeEnvironment(base::os::environmentWithPrefix(prefix), prefix, settings);
     }
     if (const auto config = get(settings, "config"); ! config.empty())
         if (auto r = mergeConfigFile(config, settings); ! r)
         {
-            std::fprintf(stderr, "freesp16: %s: %s\n", r.error().message.c_str(), config.c_str());
+            std::fprintf(stderr, "livesp16: %s: %s\n", r.error().message.c_str(), config.c_str());
             return 2;
         }
 
@@ -147,9 +147,9 @@ int run(hal::PlatformSettings settings)
     auto& platform = *created.value();
     const auto paths = platform.storage().paths();
     if (! paths.logs.empty() && settings.contains("log_file"))
-        log.openFile(get(settings, "log_file") == "1" ? paths.logs + "/freesp16.log" : get(settings, "log_file"));
+        log.openFile(get(settings, "log_file") == "1" ? paths.logs + "/livesp16.log" : get(settings, "log_file"));
 
-    APP_LOG_INFO("app", "freesp16 %s on %s: %s", APP_VERSION, base::os::osName(), platform.describe().c_str());
+    APP_LOG_INFO("app", "livesp16 %s on %s: %s", APP_VERSION, base::os::osName(), platform.describe().c_str());
     APP_LOG_INFO("app", "cpu: %s, %d cores, simd %s", base::os::cpuModel().c_str(), base::os::coreCount(),
                  base::simd::backendName());
 

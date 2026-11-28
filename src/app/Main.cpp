@@ -1,4 +1,4 @@
-// freesp16 entry point: settings from the command line, then app::run (plan §14); or the CLAP probe process.
+// livesp16 entry point: settings from the command line, then app::run (plan §14); or the CLAP probe process.
 #include "app/Bootstrap.h"
 #include "app/Settings.h"
 #include "plugin/scan/Probe.h"
@@ -18,7 +18,7 @@ int main(int argc, char** argv)
     auto settings = app::parseCommandLine(std::span<const char* const>(argv + 1, static_cast<std::size_t>(argc - 1)));
     if (! settings)
     {
-        std::fprintf(stderr, "freesp16: %s: %s\n%s", settings.error().message.c_str(), settings.error().detail.c_str(),
+        std::fprintf(stderr, "livesp16: %s: %s\n%s", settings.error().message.c_str(), settings.error().detail.c_str(),
                      app::usage());
         return 2;
     }

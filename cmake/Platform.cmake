@@ -25,4 +25,4 @@ else()
     set(APP_ARCH "other")
 endif()
 
-message(STATUS "freesp16: platform ${APP_PLATFORM}, os ${APP_OS}, arch ${APP_ARCH}")
+message(STATUS "livesp16: platform ${APP_PLATFORM}, os ${APP_OS}, arch ${APP_ARCH}")

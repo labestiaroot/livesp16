@@ -1,4 +1,4 @@
-# freesp16 v2 (docs/v2/integration-plan.md).
+# livesp16 (Live Sixteen) — downstream fork of freesp16 v2 (0.2.0, 0% JUCE).
 #
 # One target platform per build tree, chosen at configure time (plan §13, §15):
 #   APP_PLATFORM = imx6      the TORAIZ SP-16 (armel, glibc 2.13; toolchain/cross.cmake)
@@ -8,7 +8,7 @@
 # The platform implies the operating system (APP_OS) whose base/os implementation is compiled.
 cmake_minimum_required(VERSION 3.25)
 
-project(freesp16 VERSION 0.2.0 LANGUAGES C CXX)
+project(livesp16 VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

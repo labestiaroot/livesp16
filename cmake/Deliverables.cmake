@@ -9,7 +9,7 @@
 #
 # The copy is part of the default build (`cmake --build --preset <p>`, scripts/unit-build.sh) and is made again when the
 # program relinks or the copy is missing. The app finds resources/ up to five folders above itself, so
-# deliverables/<build>/freesp16 runs in place. APP_DELIVERABLES_DIR overrides the folder.
+# deliverables/<build>/livesp16 runs in place. APP_DELIVERABLES_DIR overrides the folder.
 get_filename_component(APP_BUILD_NAME "${CMAKE_BINARY_DIR}" NAME)
 set(APP_DELIVERABLES_DIR "${PROJECT_SOURCE_DIR}/deliverables/${APP_BUILD_NAME}"
     CACHE PATH "Where the build copies its programs (the app and the host tools)")

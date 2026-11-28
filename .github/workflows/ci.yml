@@ -50,7 +50,7 @@ jobs:
       - name: Unit tests
         run: ctest --preset ${{ matrix.preset }}
       - name: Boot smoke (2 s, tone into a WAV file)
-        run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/freesp16 --display=none
+        run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none
 
   sdk:
     name: CLAP SDK example
@@ -65,3 +65,33 @@ jobs:
           cmake --build build/sdk
       - name: Scanner checks (exports, ELF)
         run: sdk/sp16-clap/check-plugin.sh build/sdk/sp16_example_synth.clap
+
+  armel:
+    name: armel (unit-armel)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build SP-16 armel toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: toolchain
+          load: true
+          tags: sp16-toolchain:v2-gcc13
+          cache-from: type=gha,scope=toolchain-v2
+          cache-to: type=gha,mode=max,scope=toolchain-v2
+      - name: Cross-build unit-armel and verify glibc / app-info
+        run: |
+          docker run --rm -v "${{ github.workspace }}":/w -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables 2>/dev/null || true" EXIT
+            cmake --preset unit-armel
+            cmake --build --preset unit-armel -j"$(nproc)"
+            sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
+            python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
+      - name: Upload armel binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: armel-binary
+          path: deliverables/unit-armel/livesp16
+          if-no-files-found: error

@@ -1,9 +1,9 @@
 # Contributing
 
 Bug reports, ideas and pull requests are welcome. For bigger changes, or to ask how something works, open an issue
-or join the [Discord server](https://discord.gg/DedpwtE6EK) first.
+first.
 
-- **Bugs:** [open an issue](https://github.com/freesp16/freesp16/issues/new) with the freesp16 version, whether it
+- **Bugs:** [open an issue](https://github.com/labestiaroot/livesp16/issues/new) with the `livesp16` version, whether it
   runs on the instrument or on Linux, and how to reproduce it. On the instrument, attach `bootmenu.log` from the stick: it
   holds the app's output too.
 - **Pull requests:** small, focused changes with tests are easiest to review. Every change passes CI

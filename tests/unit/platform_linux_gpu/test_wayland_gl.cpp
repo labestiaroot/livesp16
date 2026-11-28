@@ -17,7 +17,7 @@ TEST_CASE("wayland egl surface clears, reads back and swaps paced", "[wayland]")
     WaylandWindowOptions o;
     o.width = 160;
     o.height = 96;
-    o.title = "freesp16 gl test";
+    o.title = "livesp16 gl test";
     o.socket = compositor.socket;
     auto window = WaylandWindow::open(o);
     REQUIRE(window);

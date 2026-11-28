@@ -1,6 +1,6 @@
 // ALSA sequencer MIDI ports (plan §13.2 "ALSA sequencer (default)"): the desktop's default MIDI path next to raw MIDI.
 //
-//   seq:virtual            our own client "freesp16" with two ports other programs connect to (DAWs, aconnect, the
+//   seq:virtual            our own client "livesp16" with two ports other programs connect to (DAWs, aconnect, the
 //                          PipeWire MIDI bridge): "IN" (they write, we read) and "OUT" (we write to its subscribers)
 //   seq:<client>:<port>    any other program's or card's sequencer port, keyed by names (client numbers change from
 //                          run to run): a private client of ours subscribes to it for input and sends to it directly
@@ -48,10 +48,10 @@ void seqDirections(unsigned capability, bool& input, bool& output) noexcept;
 std::vector<SeqEndpoint> listSequencer();
 hal::MidiPortInfo seqVirtualInfo();
 
-base::Result<std::unique_ptr<hal::MidiPort>> openSeqVirtual(const std::string& clientName = "freesp16");
+base::Result<std::unique_ptr<hal::MidiPort>> openSeqVirtual(const std::string& clientName = "livesp16");
 // Opens a port of another client in the directions target.info asks for.
 base::Result<std::unique_ptr<hal::MidiPort>> openSeqPort(const SeqEndpoint& target,
-                                                         const std::string& clientName = "freesp16");
+                                                         const std::string& clientName = "livesp16");
 
 // Counts System:Announce events (clients and ports appearing or going). Without a sequencer handle() is −1.
 class SeqAnnounceWatch

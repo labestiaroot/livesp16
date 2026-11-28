@@ -2,9 +2,9 @@
 # P1 exit check: the program boots, runs its UI loop and plays the diagnostic tone into a WAV file, which must hold
 # 440 Hz at −18 dBFS on both MAIN channels.
 #
-#   scripts/smoke-boot.sh <path to freesp16> [extra settings…]
+#   scripts/smoke-boot.sh <path to livesp16> [extra settings…]
 set -euo pipefail
-exe=${1:?usage: scripts/smoke-boot.sh <freesp16> [settings…]}
+exe=${1:?usage: scripts/smoke-boot.sh <livesp16> [settings…]}
 shift
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT

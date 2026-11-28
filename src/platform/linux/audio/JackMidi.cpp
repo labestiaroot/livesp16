@@ -105,7 +105,7 @@ hal::MidiPortInfo JackMidiPorts::portInfo()
 {
     hal::MidiPortInfo p;
     p.id = kJackMidiId;
-    p.name = "JACK MIDI (freesp16:midi_in / midi_out)";
+    p.name = "JACK MIDI (livesp16:midi_in / midi_out)";
     p.kind = hal::MidiPortKind::Jack;
     p.input = p.output = true;
     return p;

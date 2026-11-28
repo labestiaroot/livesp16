@@ -97,7 +97,7 @@ std::vector<hal::AudioDeviceInfo> LinuxAudioSystem::list()
     std::vector<hal::AudioDeviceInfo> out {systemDefault()};
 #if APP_LINUX_JACK
     if (const auto* api = jackApi())
-        if (auto j = probeJack(*api, shared::setting(settings_, "jack_client", "freesp16")))
+        if (auto j = probeJack(*api, shared::setting(settings_, "jack_client", "livesp16")))
             out.push_back(std::move(*j));
 #endif
     const auto cards = alsa::parseAlsaCards(alsa::readProcText("/proc/asound/cards"));
@@ -163,7 +163,7 @@ base::Result<std::unique_ptr<hal::AudioDevice>> LinuxAudioSystem::open(const hal
         if (api == nullptr)
             return R::failure("JACK is not available", "libjack.so.0 not found or jack=off");
         JackOptions o;
-        o.clientName = shared::setting(settings_, "jack_client", "freesp16");
+        o.clientName = shared::setting(settings_, "jack_client", "livesp16");
         o.autoConnect = shared::settingBool(settings_, "jack_connect", true);
         o.midi = shared::settingBool(settings_, "jack_midi", true);
         auto d = JackAudioDevice::open(*api, request, o);

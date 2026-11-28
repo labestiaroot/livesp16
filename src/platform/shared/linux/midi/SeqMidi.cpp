@@ -236,7 +236,7 @@ void seqDirections(unsigned capability, bool& input, bool& output) noexcept
 std::vector<SeqEndpoint> listSequencer()
 {
     std::vector<SeqEndpoint> out;
-    auto opened = openClient("freesp16 list");
+    auto opened = openClient("livesp16 list");
     if (! opened)
         return out;
     snd_seq_t* seq = opened.value();
@@ -289,7 +289,7 @@ hal::MidiPortInfo seqVirtualInfo()
 {
     hal::MidiPortInfo p;
     p.id = kSeqVirtualId;
-    p.name = "freesp16 (ALSA sequencer)";
+    p.name = "livesp16 (ALSA sequencer)";
     p.kind = hal::MidiPortKind::Sequencer;
     p.input = p.output = true;
     return p;
@@ -344,7 +344,7 @@ base::Result<std::unique_ptr<hal::MidiPort>> openSeqPort(const SeqEndpoint& targ
 
 SeqAnnounceWatch::SeqAnnounceWatch()
 {
-    auto opened = openClient("freesp16 watch");
+    auto opened = openClient("livesp16 watch");
     if (! opened)
         return;
     snd_seq_t* seq = opened.value();

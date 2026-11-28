@@ -116,7 +116,7 @@ base::Result<void> Document::open(const fs::path& bundle)
 base::Result<void> Document::save()
 {
     if (readOnly_)
-        return base::Result<void>::failure("This project is read-only (saved by a newer freesp16)");
+        return base::Result<void>::failure("This project is read-only (saved by a newer livesp16)");
     if (bundle_.empty())
     {
         auto path = projectsDir() / (name_ + ".sixteen");
@@ -142,7 +142,7 @@ base::Result<void> Document::save()
 base::Result<void> Document::saveAs(const fs::path& bundle)
 {
     if (readOnly_)
-        return base::Result<void>::failure("This project is read-only (saved by a newer freesp16)");
+        return base::Result<void>::failure("This project is read-only (saved by a newer livesp16)");
     const auto previous = bundle_;
     target(bundle);
     bus_.flush();

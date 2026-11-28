@@ -63,9 +63,9 @@ endif()
 # cross builds run it on the host too.
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 add_test(NAME "app: app-info note" COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/gen/gen_app_info.py --check
-                                           $<TARGET_FILE:freesp16>)
+                                           $<TARGET_FILE:livesp16>)
 set_tests_properties("app: app-info note" PROPERTIES LABELS "unit:app" PASS_REGULAR_EXPRESSION
-                     "app-info: freesp16 ${PROJECT_VERSION} \\(org.freesp16.app\\), icon 128 x 128")
+                     "app-info: Live Sixteen ${PROJECT_VERSION} \\(org\\.livesp16\\.app\\), icon 128 x 128")
 
 # CLAP host (src/plugin): the test plug-ins are built as .clap modules next to each other; the tests load them.
 set(APP_CLAP_FIXTURE_DIR ${CMAKE_CURRENT_BINARY_DIR}/clap-fixtures)
@@ -83,7 +83,7 @@ app_clap_fixture(clap_delay_fixture fixtures/clap/DelayFixture.cpp)
 app_clap_fixture(clap_crash_fixture fixtures/clap/BadFixture.cpp)
 target_compile_definitions(clap_crash_fixture PRIVATE FIXTURE_CRASH=1)
 app_clap_fixture(clap_hang_fixture fixtures/clap/BadFixture.cpp)
-# The scanner's probe process (as `freesp16 --clap-probe`), for tests/unit/plugin/test_clap_scanner.
+# The scanner's probe process (as `livesp16 --clap-probe`), for tests/unit/plugin/test_clap_scanner.
 add_executable(clap_probe_tool fixtures/clap/ProbeTool.cpp)
 target_link_libraries(clap_probe_tool PRIVATE app::plugin)
 app_target_defaults(clap_probe_tool)

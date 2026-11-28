@@ -101,8 +101,8 @@ base::Result<void> mergeConfigFile(const std::string& path, hal::PlatformSetting
 
 const char* usage() noexcept
 {
-    return "usage: freesp16 [--config=<file>] [--<key>=<value>] ...\n"
-           "  or FREESP16_<KEY>=<value> in the environment (the command line wins, then the environment, then the\n"
+    return "usage: livesp16 [--config=<file>] [--<key>=<value>] ...\n"
+           "  or LIVESP16_<KEY>=<value> in the environment (the command line wins, then the environment, then the\n"
            "  config file)\n"
            "\n"
            "  audio_device=<id>     null | offline | file:<out.wav> | jack | a device id from --list_audio\n"

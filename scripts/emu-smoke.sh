@@ -18,7 +18,7 @@ emu=$(cd "${1:?usage: scripts/emu-smoke.sh <djs1000-emulator checkout> [seconds]
 secs=${2:-20}
 image=${3:-sp16-toolchain:v2-gcc13}
 root=$(cd "$(dirname "$0")/.." && pwd)
-test -x "$root/build/unit-armel/src/app/freesp16" || { echo "no unit build: run scripts/unit-build.sh first" >&2; exit 1; }
+test -x "$root/build/unit-armel/src/app/livesp16" || { echo "no unit build: run scripts/unit-build.sh first" >&2; exit 1; }
 test -f "$emu/shim/djsdev.c" || { echo "no shim/djsdev.c in $emu" >&2; exit 1; }
 out="$root/build/emu-smoke"
 mkdir -p "$out"
@@ -43,7 +43,7 @@ docker run --rm -v "$root":/w:ro -v "$emu":/emu:ro -v "$out":/out -e SECS="$secs
     printf "tap 5 4\n" >&3; sleep 2 # POWER (byte 5 bit 4, held 150 ms): the app saves, sets the standby flag, quits
   ) &
   cd /tmp
-  qemu-arm -L $SYS -E LD_PRELOAD=/out/libdjsdev.so /w/build/unit-armel/src/app/freesp16 --run_seconds="$SECS" \
+  qemu-arm -L $SYS -E LD_PRELOAD=/out/libdjsdev.so /w/build/unit-armel/src/app/livesp16 --run_seconds="$SECS" \
     --log_level=debug $APP_ARGS >/out/run.log 2>&1 || echo "exit status $?" >>/out/run.log
   rm -f /out/Xvfb_screen0'
 log="$out/run.log"

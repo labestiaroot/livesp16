@@ -139,7 +139,7 @@ TEST_CASE("a Wayland window: fixed size, decorations, paced soft frames, close",
     WaylandWindowOptions o;
     o.width = 800;  // lint-ok: the logical screen
     o.height = 480; // lint-ok: the logical screen
-    o.title = "freesp16 test";
+    o.title = "livesp16 test";
     o.socket = compositor.socket;
     auto window = WaylandWindow::open(o, &seat);
     REQUIRE(window);
@@ -208,7 +208,7 @@ TEST_CASE("the platform opens a Wayland window when asked and falls back to X11 
         SKIP("needs a private headless KWin");
     const auto saved = base::os::environment("WAYLAND_DISPLAY");
     ::setenv("WAYLAND_DISPLAY", compositor.socket.c_str(), 1);
-    const auto data = std::filesystem::temp_directory_path() / ("freesp16-wl-" + std::to_string(base::os::processId()));
+    const auto data = std::filesystem::temp_directory_path() / ("livesp16-wl-" + std::to_string(base::os::processId()));
     {
         hal::PlatformSettings settings {{"display", "wayland"}, {"data_dir", data.string()}, {"rtkit", "0"},
                                         {"logind", "0"}, {"dbus_library", "off"}, {"jack", "off"}};
@@ -232,7 +232,7 @@ TEST_CASE("the platform opens a Wayland window when asked and falls back to X11 
     }
     {
         // A socket nobody serves: the window falls back to X11 (or none), never throws.
-        ::setenv("WAYLAND_DISPLAY", "freesp16-nobody-here", 1);
+        ::setenv("WAYLAND_DISPLAY", "livesp16-nobody-here", 1);
         hal::PlatformSettings settings {{"display", "wayland"}, {"data_dir", data.string()}, {"rtkit", "0"},
                                         {"logind", "0"}, {"dbus_library", "off"}, {"jack", "off"}};
         auto p = hal::createPlatform(settings);

@@ -28,7 +28,7 @@ class JackMidiPorts;
 
 struct JackOptions
 {
-    std::string clientName = "freesp16";
+    std::string clientName = "livesp16";
     bool autoConnect = true; // MAIN → the first two physical playback ports, in_1/in_2 ← the first two captures
     bool midi = false;       // register midi_in / midi_out
 };
@@ -38,7 +38,7 @@ std::string jackOutputName(int channel);
 std::string jackInputName(int channel);
 
 // The server as a device entry, when one runs (a short-lived probe client). Nothing without a server.
-std::optional<hal::AudioDeviceInfo> probeJack(const jack::JackApi& api, const std::string& clientName = "freesp16");
+std::optional<hal::AudioDeviceInfo> probeJack(const jack::JackApi& api, const std::string& clientName = "livesp16");
 
 class JackAudioDevice final : public hal::AudioDevice
 {
@@ -68,7 +68,7 @@ public:
     int bufferFrames() const noexcept { return bufferFrames_.load(std::memory_order_relaxed); }
     // The MIDI ports, when opened with options.midi (null otherwise); shared with the hal::MidiPort that serves them.
     std::shared_ptr<JackMidiPorts> midi() const noexcept { return midi_; }
-    // The full JACK names of our ports ("freesp16:main_L").
+    // The full JACK names of our ports ("livesp16:main_L").
     std::vector<std::string> portNames() const;
 
 private:

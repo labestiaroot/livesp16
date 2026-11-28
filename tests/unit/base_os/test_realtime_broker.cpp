@@ -30,7 +30,7 @@ bool fakeBroker(std::uint64_t tid, int prio, void* context)
 
 TEST_CASE(kName, "[base_os]")
 {
-    if (std::getenv("FREESP16_BROKER_CHILD") == nullptr)
+    if (std::getenv("LIVESP16_BROKER_CHILD") == nullptr)
     {
         const auto exe = base::os::executablePath();
         const pid_t child = ::fork();
@@ -39,11 +39,11 @@ TEST_CASE(kName, "[base_os]")
         {
             rlimit rl {0, 0};
             ::setrlimit(RLIMIT_RTPRIO, &rl);
-            ::setenv("FREESP16_BROKER_CHILD", "1", 1);
+            ::setenv("LIVESP16_BROKER_CHILD", "1", 1);
             // Under qemu-user (scripts/armel-check.sh) the test binary is not runnable by itself: exec it through qemu.
-            if (const char* qemu = std::getenv("FREESP16_QEMU"); qemu != nullptr && *qemu != '\0')
+            if (const char* qemu = std::getenv("LIVESP16_QEMU"); qemu != nullptr && *qemu != '\0')
             {
-                const char* sysroot = std::getenv("FREESP16_QEMU_SYSROOT");
+                const char* sysroot = std::getenv("LIVESP16_QEMU_SYSROOT");
                 ::execl(qemu, qemu, "-L", sysroot != nullptr ? sysroot : "/", exe.c_str(), kName,
                         static_cast<char*>(nullptr));
             }

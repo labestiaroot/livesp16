@@ -36,7 +36,7 @@ TEST_CASE("the X11 window selects XInput2 touch events", "[platform_linux][touch
     o.managed = true;
     o.width = 160;
     o.height = 96;
-    o.title = "freesp16 touch test";
+    o.title = "livesp16 touch test";
     auto window = platform::shared::linux_x11::X11Window::open(o);
     if (! window)
         SKIP("no X display: " + window.error().detail);

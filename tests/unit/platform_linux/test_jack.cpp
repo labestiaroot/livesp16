@@ -67,7 +67,7 @@ struct FakeServer
     FakePort* port(const std::string& shortName)
     {
         for (auto* p : ports)
-            if (p->name == "freesp16:" + shortName)
+            if (p->name == "livesp16:" + shortName)
                 return p;
         return nullptr;
     }
@@ -76,7 +76,7 @@ struct FakeServer
 
 FakeServer* g = nullptr;
 jk::client_t* const kClient = reinterpret_cast<jk::client_t*>(0x1234);
-char kName[] = "freesp16";
+char kName[] = "livesp16";
 
 jk::client_t* fOpen(const char*, int options, int* status, ...)
 {
@@ -99,7 +99,7 @@ jk::nframes_t fRate(jk::client_t*) { return g->rate; }
 jk::nframes_t fBuffer(jk::client_t*) { return g->buffer; }
 jk::port_t* fRegister(jk::client_t*, const char* name, const char* type, unsigned long flags, unsigned long)
 {
-    auto* p = new FakePort(std::string("freesp16:") + name, type, flags);
+    auto* p = new FakePort(std::string("livesp16:") + name, type, flags);
     g->ports.push_back(p);
     return reinterpret_cast<jk::port_t*>(p);
 }
@@ -284,18 +284,18 @@ TEST_CASE("the JACK device registers its ports, follows the server and connects 
     CHECK(d.outputs()[0].name == "main_L");
     CHECK(d.inputs()[1].name == "in_2");
     const auto names = d.portNames();
-    CHECK(names.front() == "freesp16:main_L");
-    CHECK(std::find(names.begin(), names.end(), "freesp16:out8") != names.end());
+    CHECK(names.front() == "livesp16:main_L");
+    CHECK(std::find(names.begin(), names.end(), "livesp16:out8") != names.end());
 
     Echo echo;
     REQUIRE(d.start(echo).ok());
     CHECK(f.server.active);
     CHECK(echo.format.rate == 48000.0);
     using C = std::pair<std::string, std::string>;
-    const std::vector<C> expected {{"freesp16:main_L", "system:playback_1"},
-                                   {"freesp16:main_R", "system:playback_2"},
-                                   {"system:capture_1", "freesp16:in_1"},
-                                   {"system:capture_2", "freesp16:in_2"}};
+    const std::vector<C> expected {{"livesp16:main_L", "system:playback_1"},
+                                   {"livesp16:main_R", "system:playback_2"},
+                                   {"system:capture_1", "livesp16:in_1"},
+                                   {"system:capture_2", "livesp16:in_2"}};
     CHECK(f.server.connections == expected);
 
     // One period: inputs through to the outputs.
@@ -492,7 +492,7 @@ TEST_CASE("jack=off keeps libjack unloaded; a live server is used when one runs"
         r.id = "jack";
         CHECK_FALSE(off.open(r).ok());
     }
-    pl::LinuxAudioSystem system(map, {{"jack_connect", "0"}, {"jack_client", "freesp16-test"}});
+    pl::LinuxAudioSystem system(map, {{"jack_connect", "0"}, {"jack_client", "livesp16-test"}});
     bool listed = false;
     for (const auto& d : system.list())
         listed = listed || d.id == "jack";

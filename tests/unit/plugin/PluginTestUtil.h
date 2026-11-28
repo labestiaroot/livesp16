@@ -24,13 +24,13 @@
 
 namespace plugintest
 {
-// The probe child the scanner runs. Under user-mode emulation (scripts/armel-check.sh sets FREESP16_QEMU and
-// FREESP16_QEMU_SYSROOT) a child cannot exec an ARM binary by itself: it runs through the emulator.
+// The probe child the scanner runs. Under user-mode emulation (scripts/armel-check.sh sets LIVESP16_QEMU and
+// LIVESP16_QEMU_SYSROOT) a child cannot exec an ARM binary by itself: it runs through the emulator.
 inline void setProbe(plugin::scan::ScanOptions& o, const char* tool)
 {
     o.probeExe = tool;
-    const char* qemu = std::getenv("FREESP16_QEMU");
-    const char* sysroot = std::getenv("FREESP16_QEMU_SYSROOT");
+    const char* qemu = std::getenv("LIVESP16_QEMU");
+    const char* sysroot = std::getenv("LIVESP16_QEMU_SYSROOT");
     if (qemu != nullptr && *qemu != 0 && sysroot != nullptr)
     {
         o.probeExe = qemu;

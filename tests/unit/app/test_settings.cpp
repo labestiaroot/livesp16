@@ -33,8 +33,8 @@ TEST_CASE("config text merges under the command line")
 
 TEST_CASE("environment prefix follows the boot menu's rule")
 {
-    REQUIRE(app::environmentPrefix("freesp16") == "FREESP16_");
-    REQUIRE(app::environmentPrefix("freesp16-v2") == "FREESP16_V2_");
+    REQUIRE(app::environmentPrefix("livesp16") == "LIVESP16_");
+    REQUIRE(app::environmentPrefix("livesp16-v2") == "LIVESP16_V2_");
     REQUIRE(app::environmentPrefix("My App.2") == "MY_APP_2_");
 }
 
@@ -42,9 +42,9 @@ TEST_CASE("environment merges under the command line and over the config file")
 {
     hal::PlatformSettings s {{"audio_rate", "48000"}};
     const std::vector<std::pair<std::string, std::string>> env {
-        {"FREESP16_AUDIO_RATE", "44100"}, {"FREESP16_AUDIO_DEVICE", "null"}, {"FREESP16_", "empty"},
-        {"FREESP16_V2_SCALE", "2"}, {"OTHER_KEY", "x"}};
-    app::mergeEnvironment(env, "FREESP16_", s);
+        {"LIVESP16_AUDIO_RATE", "44100"}, {"LIVESP16_AUDIO_DEVICE", "null"}, {"LIVESP16_", "empty"},
+        {"LIVESP16_V2_SCALE", "2"}, {"OTHER_KEY", "x"}};
+    app::mergeEnvironment(env, "LIVESP16_", s);
     REQUIRE(s.at("audio_rate") == "48000");
     REQUIRE(s.at("audio_device") == "null");
     REQUIRE(s.at("v2_scale") == "2"); // an unknown key, ignored like any other
@@ -54,7 +54,7 @@ TEST_CASE("environment merges under the command line and over the config file")
     REQUIRE(s.at("resume") == "0");
 
     hal::PlatformSettings v2;
-    app::mergeEnvironment(env, "FREESP16_V2_", v2);
+    app::mergeEnvironment(env, "LIVESP16_V2_", v2);
     REQUIRE(v2 == hal::PlatformSettings {{"scale", "2"}});
 }
 

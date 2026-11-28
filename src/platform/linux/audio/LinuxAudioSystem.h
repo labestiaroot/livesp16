@@ -4,7 +4,7 @@
 // uevents.
 //
 // Settings: jack=off (never load libjack), jack_library=<path> (e.g. PipeWire's libjack without pw-jack),
-// jack_client=<name> (default freesp16), jack_connect=0 (no auto-connection to the system ports), jack_midi=0.
+// jack_client=<name> (default livesp16), jack_connect=0 (no auto-connection to the system ports), jack_midi=0.
 #pragma once
 
 #include "base/os/DynLib.h"

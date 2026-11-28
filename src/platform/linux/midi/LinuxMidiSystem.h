@@ -1,5 +1,5 @@
 // MIDI ports of a Linux desktop (plan §13.2):
-//   seq:virtual             our ALSA sequencer client "freesp16" (ports IN / OUT) that other programs connect to
+//   seq:virtual             our ALSA sequencer client "livesp16" (ports IN / OUT) that other programs connect to
 //                           (aconnect, a DAW's MIDI settings, the PipeWire MIDI bridge) — the default port
 //   seq:<client>:<port>     any other sequencer port (hardware through the kernel's sequencer clients, programs)
 //   raw:hw:CARD=…           every raw MIDI device of the sound cards (USB interfaces, snd-virmidi, PCI cards), the

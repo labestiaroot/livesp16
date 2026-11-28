@@ -2,7 +2,7 @@
 # Builds the AppDir of the Linux desktop build (plan §13.2 "Packaging") and, when appimagetool is on PATH, the
 # AppImage from it:
 #   packaging/linux/make-appdir.sh <build dir> <AppDir> [<output .AppImage>]
-# Layout: usr/bin/freesp16, usr/share/freesp16/resources/{atlas,controllers,fonts,icons} (the program finds them
+# Layout: usr/bin/livesp16, usr/share/livesp16/resources/{atlas,controllers,fonts,icons} (the program finds them
 # from its own path, see app/Bootstrap.cpp), the .desktop file and the icon at the top and under usr/share, AppRun.
 # Nothing is bundled: besides the C and C++ runtimes the program links libasound, libX11 and (with APP_LINUX_WAYLAND)
 # libwayland-client + libxkbcommon, which every desktop distribution has; libjack and libdbus are loaded with dlopen.
@@ -18,27 +18,27 @@ build=$1
 appdir=$2
 here=$(cd "$(dirname "$0")" && pwd)
 source=$(cd "$here/../.." && pwd)
-program="$build/src/app/freesp16"
+program="$build/src/app/livesp16"
 if [ ! -x "$program" ]; then
     echo "$program not found: build the app first" >&2
     exit 1
 fi
 
 rm -rf "$appdir"
-mkdir -p "$appdir/usr/bin" "$appdir/usr/share/freesp16/resources" "$appdir/usr/share/applications" \
+mkdir -p "$appdir/usr/bin" "$appdir/usr/share/livesp16/resources" "$appdir/usr/share/applications" \
     "$appdir/usr/share/icons/hicolor/512x512/apps"
-cp "$program" "$appdir/usr/bin/freesp16"
+cp "$program" "$appdir/usr/bin/livesp16"
 for dir in atlas controllers fonts icons; do
-    cp -R "$source/resources/$dir" "$appdir/usr/share/freesp16/resources/"
+    cp -R "$source/resources/$dir" "$appdir/usr/share/livesp16/resources/"
 done
-cp "$here/freesp16.desktop" "$appdir/usr/share/applications/freesp16.desktop"
-cp "$here/freesp16.desktop" "$appdir/freesp16.desktop"
-cp "$source/resources/icons/app-icon.png" "$appdir/usr/share/icons/hicolor/512x512/apps/freesp16.png"
-cp "$source/resources/icons/app-icon.png" "$appdir/freesp16.png"
+cp "$here/livesp16.desktop" "$appdir/usr/share/applications/livesp16.desktop"
+cp "$here/livesp16.desktop" "$appdir/livesp16.desktop"
+cp "$source/resources/icons/app-icon.png" "$appdir/usr/share/icons/hicolor/512x512/apps/livesp16.png"
+cp "$source/resources/icons/app-icon.png" "$appdir/livesp16.png"
 cat > "$appdir/AppRun" <<'EOF'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
-exec "$here/usr/bin/freesp16" "$@"
+exec "$here/usr/bin/livesp16" "$@"
 EOF
 chmod +x "$appdir/AppRun"
 
