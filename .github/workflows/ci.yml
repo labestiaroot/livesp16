@@ -194,9 +194,8 @@ jobs:
             cmake --build "$work_tmp/build" -j"$(nproc)"
             sh /work/toolchain/check-glibc.sh --allow-shared-plugin "$work_tmp/build/lv2_abi_smoke.so"
 
-            LV2_H=$(find /work/third_party/lv2 -name lv2.h | head -n 1)
-            test -n "$LV2_H"
-            LV2_INC=$(dirname "$(dirname "$(dirname "$LV2_H")")")
+            LV2_INC=/work/third_party/lv2/include
+            test -f "$LV2_INC/lv2/atom/atom.h" && test -f "$LV2_INC/lv2/core/lv2.h"
             echo "LV2_INC=$LV2_INC"
 
             # 1. Cross-build mda.lv2 (36 classic synths & FX)
@@ -211,7 +210,7 @@ jobs:
           ")
             for p in $PLUGINS; do
               arm-linux-gnueabi-g++ -std=c++11 \
-                -march=armv7-a -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp \
+                -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp \
                 -O3 -fPIC -fvisibility=hidden -shared \
                 -DPLUGIN_CLASS="mda${p}" \
                 -DURI_PREFIX="\"http://drobilla.net/plugins/mda/\"" \
@@ -234,7 +233,7 @@ jobs:
               make -C "$DARC" -j"$(nproc)" \
               BUILDOPENGL=no BUILDJACKAPP=no INLINEDISPLAY=no \
               CC=arm-linux-gnueabi-gcc STRIP=arm-linux-gnueabi-strip \
-              CFLAGS="-march=armv7-a -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -fPIC -fvisibility=hidden -DNDEBUG -I$LV2_INC" \
+              CFLAGS="-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -fPIC -fvisibility=hidden -DNDEBUG -I$LV2_INC" \
               LDFLAGS="-static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed" \
               LV2DIR="" DESTDIR=/work/out/armel/lv2 install-bin
 
