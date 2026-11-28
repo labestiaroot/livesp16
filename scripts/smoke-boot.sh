@@ -8,7 +8,7 @@ exe=${1:?usage: scripts/smoke-boot.sh <livesp16> [settings…]}
 shift
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-"$exe" --run_seconds=2 --audio_device="file:$out/boot.wav" --test_tone=440 --realtime=off "$@"
+"$exe" --run_seconds=2 --audio_device="file:$out/boot.wav" --test_tone=440 --realtime=off --dbus_library=off --logind=0 "$@"
 python3 -I - "$out/boot.wav" <<'PY'
 import math, struct, sys, wave
 w = wave.open(sys.argv[1])
