@@ -73,13 +73,18 @@ void JsonWriter::beginObject(Layout layout)
 {
     beforeValue();
     const bool parentInline = depth_ > 0 && stack_[static_cast<std::size_t>(depth_)].inl;
-    stack_[static_cast<std::size_t>(++depth_)] = {layout == Layout::Inline || parentInline, true};
+    stack_.push_back({layout == Layout::Inline || parentInline, true});
+    depth_ = static_cast<int>(stack_.size()) - 1;
     out_.push_back('{');
 }
 
 void JsonWriter::endObject()
 {
-    const auto f = stack_[static_cast<std::size_t>(depth_--)];
+    if (depth_ <= 0)
+        return;
+    const auto f = stack_.back();
+    stack_.pop_back();
+    depth_ = static_cast<int>(stack_.size()) - 1;
     if (! f.first && ! compact_)
     {
         if (f.inl)
@@ -94,13 +99,18 @@ void JsonWriter::beginArray(Layout layout)
 {
     beforeValue();
     const bool parentInline = depth_ > 0 && stack_[static_cast<std::size_t>(depth_)].inl;
-    stack_[static_cast<std::size_t>(++depth_)] = {layout == Layout::Inline || parentInline, true};
+    stack_.push_back({layout == Layout::Inline || parentInline, true});
+    depth_ = static_cast<int>(stack_.size()) - 1;
     out_.push_back('[');
 }
 
 void JsonWriter::endArray()
 {
-    const auto f = stack_[static_cast<std::size_t>(depth_--)];
+    if (depth_ <= 0)
+        return;
+    const auto f = stack_.back();
+    stack_.pop_back();
+    depth_ = static_cast<int>(stack_.size()) - 1;
     if (! f.first && ! f.inl && ! compact_)
         newline(depth_);
     out_.push_back(']');
@@ -108,6 +118,8 @@ void JsonWriter::endArray()
 
 void JsonWriter::key(std::string_view k)
 {
+    if (depth_ <= 0)
+        return;
     auto& f = stack_[static_cast<std::size_t>(depth_)];
     if (! f.first)
         out_.push_back(',');
@@ -208,6 +220,11 @@ void JsonWriter::var(const juce::var& v)
         value(std::string_view(v.toString().toStdString()));
     else if (const auto* array = v.getArray())
     {
+        if (depth_ >= kMaxDepth)
+        {
+            null();
+            return;
+        }
         beginArray(Layout::Inline);
         for (const auto& item : *array)
             var(item);
@@ -215,6 +232,11 @@ void JsonWriter::var(const juce::var& v)
     }
     else if (const auto* object = v.getDynamicObject())
     {
+        if (depth_ >= kMaxDepth)
+        {
+            null();
+            return;
+        }
         beginObject(Layout::Inline);
         for (const auto& property : object->getProperties())
         {

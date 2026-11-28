@@ -4,6 +4,8 @@
 //   - Tier-S native engines (Acid303, MacroOsc, DrumSynth808909, AirwindowsCoreFx) mounted via PluginCoordinator:
 //     readKnobs() real non-empty labels/values, turnKnob()/pushKnob() mutation, loadedName()/loadedVendor()/bypass(),
 //     and DspBudgetGovernor rejection of Tier-C / Tier-B-in-Rack64 / over-budget mounts.
+#include "core/commands/Command.h"
+#include "core/model/ModelOps.h"
 #include "engine/DspBudgetGovernor.h"
 #include "services/plugin/PluginCoordinator.h"
 #include "tests/fakes/FakeEngineBridge.h"
@@ -13,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <string>
 
@@ -315,4 +318,162 @@ TEST_CASE(
     CHECK(gov.validatePluginInstantiation(engine::PluginCpuTier::S, false, false, true,
                                           std::numeric_limits<double>::infinity(),
                                           0) == engine::DspBudgetError::DspBudgetExceeded);
+}
+
+TEST_CASE("plugin: RT-03 ClapHostService enforces pluginsDir jail against /tmp/evil.so, ../escape.clap, non-.clap & "
+          "symlinks",
+          "[plugin][clap][security][rt03]")
+{
+    const auto tmpRoot = juce::File(APP_ARTIFACT_DIR)
+                             .getChildFile("clap-rt03-jail-" + juce::String(juce::Random::getSystemRandom().nextInt()));
+    tmpRoot.deleteRecursively();
+    const auto jailDir = tmpRoot.getChildFile("plugins");
+    const auto outsideDir = tmpRoot.getChildFile("outside");
+    REQUIRE(jailDir.createDirectory());
+    REQUIRE(outsideDir.createDirectory());
+
+    // Create a non-.clap file inside jailDir, and a real .clap binary outside jailDir + symlink escaping jailDir
+    const auto nonClapInside = jailDir.getChildFile("not_a_plugin.so");
+    REQUIRE(nonClapInside.replaceWithText("not-clap"));
+
+    const std::filesystem::path fixtureClap = std::filesystem::path(CLAP_FIXTURE_DIR) / "clap_effect_fixture.clap";
+    REQUIRE(std::filesystem::exists(fixtureClap));
+    const std::filesystem::path outsideClap =
+        std::filesystem::path(outsideDir.getFullPathName().toStdString()) / "escape.clap";
+    std::filesystem::copy_file(fixtureClap, outsideClap, std::filesystem::copy_options::overwrite_existing);
+
+    const std::filesystem::path symlinkInside =
+        std::filesystem::path(jailDir.getFullPathName().toStdString()) / "linked_escape.clap";
+    std::error_code ec;
+    std::filesystem::create_symlink(outsideClap, symlinkInside, ec);
+    REQUIRE(! ec);
+
+    fakes::FakeEngineBridge bridge;
+    ClapHostService host(bridge, jailDir.getFullPathName().toStdString(), 44100.0);
+    host.rescan();
+
+    // Symlink pointing outside pluginsDir MUST NOT appear in scanned catalogue
+    CHECK(host.catalogue().empty());
+
+    // 1. /tmp/evil.so rejected
+    {
+        core::model::PluginTrack spec;
+        spec.backend = "clap";
+        spec.path = "/tmp/evil.so";
+        spec.pluginId = "org.evil.test";
+        CHECK_FALSE(host.mount(0, 0, spec));
+        CHECK(host.mounted(0, 0) == nullptr);
+    }
+    // 2. ../outside/escape.clap traversal rejected
+    {
+        core::model::PluginTrack spec;
+        spec.backend = "clap";
+        spec.path = "../outside/escape.clap";
+        spec.pluginId = "org.test.gain";
+        CHECK_FALSE(host.mount(0, 0, spec));
+        CHECK(host.mounted(0, 0) == nullptr);
+    }
+    // 3. Absolute path outside jail rejected
+    {
+        core::model::PluginTrack spec;
+        spec.backend = "clap";
+        spec.path = outsideClap.string();
+        spec.pluginId = "org.test.gain";
+        CHECK_FALSE(host.mount(0, 0, spec));
+        CHECK(host.mounted(0, 0) == nullptr);
+    }
+    // 4. Non-.clap extension inside jail rejected
+    {
+        core::model::PluginTrack spec;
+        spec.backend = "clap";
+        spec.path = "not_a_plugin.so";
+        spec.pluginId = "org.evil.nonclap";
+        CHECK_FALSE(host.mount(0, 0, spec));
+        CHECK(host.mounted(0, 0) == nullptr);
+    }
+    // 5. Symlink inside jail pointing outside jail rejected
+    {
+        core::model::PluginTrack spec;
+        spec.backend = "clap";
+        spec.path = "linked_escape.clap";
+        spec.pluginId = "org.test.gain";
+        CHECK_FALSE(host.mount(0, 0, spec));
+        CHECK(host.mounted(0, 0) == nullptr);
+    }
+
+    tmpRoot.deleteRecursively();
+}
+
+TEST_CASE(
+    "plugin: RT-04 PluginCoordinator syncFromProject, syncChanges & recallPreset enforce Tier C & maxActivePlugins",
+    "[plugin][coordinator][security][rt04]")
+{
+    fakes::FakeEngineBridge bridge;
+    PluginCoordinatorConfig cfg;
+    cfg.sampleRate = 44100.0;
+    cfg.dspCeilingPercent = 80.0;
+    cfg.maxActivePlugins = 2;
+    PluginCoordinator coord(bridge, std::move(cfg));
+
+    auto makeSpec = [](const char* tier)
+    {
+        core::model::PluginTrack s;
+        s.backend = "tier_s";
+        s.cpuTier = tier;
+        s.uri = "native.acid303";
+        s.path = "native.acid303";
+        s.pluginId = "native.acid303";
+        return s;
+    };
+
+    // 1. syncFromProject rejects Tier-C plugin and refuses to exceed maxActivePlugins (2) for Tier-A plugins
+    {
+        auto proj = core::model::newDefaultProject();
+        // Track 0: Tier C -> MUST NOT mount
+        proj->scenes[0].tracks[0].mode = core::model::TrackMode::Plugin;
+        proj->scenes[0].tracks[0].plugin = makeSpec("C");
+        // Tracks 1..4: 4 Tier-A plugins -> at most 2 (maxActivePlugins) may mount
+        for (int t = 1; t <= 4; ++t)
+        {
+            proj->scenes[0].tracks[static_cast<std::size_t>(t)].mode = core::model::TrackMode::Plugin;
+            proj->scenes[0].tracks[static_cast<std::size_t>(t)].plugin = makeSpec("A");
+        }
+
+        coord.syncFromProject(*proj);
+        CHECK(coord.mountedNode(0, 0) == nullptr);
+        CHECK(coord.activePluginCount() == 2);
+        CHECK(coord.mountedNode(0, 1) != nullptr);
+        CHECK(coord.mountedNode(0, 2) != nullptr);
+        CHECK(coord.mountedNode(0, 3) == nullptr);
+        CHECK(coord.mountedNode(0, 4) == nullptr);
+
+        // 2. syncChanges rejects Tier-C plugin and refuses to exceed maxActivePlugins via incremental change path
+        proj->scenes[0].tracks[5].mode = core::model::TrackMode::Plugin;
+        proj->scenes[0].tracks[5].plugin = makeSpec("C");
+        proj->scenes[0].tracks[6].mode = core::model::TrackMode::Plugin;
+        proj->scenes[0].tracks[6].plugin = makeSpec("A");
+        core::ChangeSet changes;
+        changes.add("scene[0].track[5].plugin");
+        changes.add("scene[0].track[6].plugin");
+        coord.syncChanges(changes, *proj);
+
+        CHECK(coord.mountedNode(0, 5) == nullptr);
+        CHECK(coord.mountedNode(0, 6) == nullptr);
+        CHECK(coord.activePluginCount() == 2);
+    }
+
+    // 3. recallPreset rejects Tier-C plugin (even into occupied slot) and rejects Tier-A over maxActivePlugins
+    {
+        CHECK_FALSE(coord.recallPreset(0, 1, std::nullopt, makeSpec("C")));
+        CHECK(coord.lastBudgetError() == engine::DspBudgetError::DspBudgetExceeded);
+
+        // Active count is already 2 (tracks 1 & 2); recalling a Tier-A preset into unoccupied track 7 must fail
+        CHECK_FALSE(coord.recallPreset(0, 7, std::nullopt, makeSpec("A")));
+        CHECK(coord.lastBudgetError() == engine::DspBudgetError::DspBudgetExceeded);
+        CHECK(coord.mountedNode(0, 7) == nullptr);
+        CHECK(coord.activePluginCount() == 2);
+    }
+
+    coord.unmountAll();
+    CHECK(coord.activePluginCount() == 0);
 }

@@ -406,3 +406,131 @@ TEST_CASE("store: .sixteen fuzzing handles NaN/Inf, out-of-range indices, __prot
     CHECK(afterValid.files == beforeValid.files);
     CHECK(afterValid.tmpCount == 0);
 }
+
+TEST_CASE("store: RT-01 JsonWriter handles 48-level and >260-level nested unknown JSON keys without stack overflow",
+          "[store][fuzz][security][rt01]")
+{
+    storetest::ScratchFolder scratch("native-rt01-depth");
+
+    auto makeDeepJson = [](int depth)
+    {
+        std::string nested;
+        nested.reserve(static_cast<std::size_t>(depth) * 6 + 16);
+        for (int i = 0; i < depth; ++i)
+            nested += R"({"n":)";
+        nested += "1";
+        for (int i = 0; i < depth; ++i)
+            nested += "}";
+        return std::string(R"({"format":{"name":"sixteen-project","version":1},"x_deep":)") + nested + "}";
+    };
+
+    for (int depth : {48, 270})
+    {
+        const auto bundle = scratch / ("deep_" + std::to_string(depth) + ".sixteen").c_str();
+        bundle.deleteRecursively();
+        bundle.createDirectory();
+        REQUIRE(storetest::writeBytes(bundle.getChildFile("meta.json"),
+                                      R"({"format":{"name":"sixteen-project","version":1}})"));
+        REQUIRE(storetest::writeBytes(bundle.getChildFile("project.json"), makeDeepJson(depth)));
+
+        const auto before = snapshotDir(bundle);
+        auto dst = m::newDefaultProject();
+        ImportReport report;
+        const auto res = NativeCodec::readInto(bundle, *dst, report);
+        if (depth == 48)
+        {
+            REQUIRE(res.ok());
+            // Re-encoding 48-level nested unknown extras MUST NOT overflow stack in JsonWriter (previous cap was 32)
+            const auto encoded = NativeCodec::encode(*dst);
+            CHECK_FALSE(encoded.empty());
+        }
+        else if (res.ok())
+        {
+            const auto encoded = NativeCodec::encode(*dst);
+            CHECK_FALSE(encoded.empty());
+        }
+
+        const auto after = snapshotDir(bundle);
+        CHECK(after.files == before.files);
+        CHECK(after.tmpCount == 0);
+    }
+
+    // Directly exercise JsonWriter::var() beyond kMaxDepth (270 > 256) to prove bounded truncation with zero overflow
+    {
+        juce::var deep(1);
+        for (int i = 0; i < 270; ++i)
+        {
+            auto* obj = new juce::DynamicObject();
+            obj->setProperty("n", deep);
+            deep = juce::var(obj);
+        }
+        const std::string serialized = services::store::detail::canonicalJson(deep);
+        CHECK_FALSE(serialized.empty());
+        CHECK(serialized.find("null") != std::string::npos);
+    }
+}
+
+TEST_CASE("store: RT-02 rejects absolute path traversal and hard-rejects unsafe PluginTrack resetting out to default",
+          "[store][fuzz][security][rt02]")
+{
+    storetest::ScratchFolder scratch("native-rt02-reject");
+
+    // 1. Decoder::location() rejects "absolute" samplePool entry containing ".." traversal
+    {
+        const auto bundle = scratch / "abs_trav.sixteen";
+        bundle.createDirectory();
+        REQUIRE(storetest::writeBytes(
+            bundle.getChildFile("meta.json"),
+            R"({"format":{"name":"sixteen-project","version":1},"samplePool":{"entries":[{"id":"s0","location":"absolute","path":"/tmp/../../etc/passwd","name":"evil"}]}})"));
+        REQUIRE(storetest::writeBytes(bundle.getChildFile("project.json"),
+                                      R"({"format":{"name":"sixteen-project","version":1}})"));
+
+        const auto before = snapshotDir(bundle);
+        auto dst = m::newDefaultProject();
+        ImportReport report;
+        const auto res = NativeCodec::readInto(bundle, *dst, report);
+        REQUIRE(res.ok());
+        CHECK_FALSE(report.warnings.empty());
+        for (const auto& entry : dst->sampleRefs.entries)
+            CHECK(entry.path.find("..") == std::string::npos);
+        CHECK(snapshotDir(bundle).files == before.files);
+    }
+
+    // 2. NativeCodec::readInto() hard-rejects unsafe PluginTrack (.., cpuTier "C", Tier B + allowInRack64=true)
+    //    and resets `out` cleanly to default-initialised Project (detail::defaultProject())
+    const std::unique_ptr<m::Project> headerDefault(new m::Project);
+    const std::vector<std::pair<const char*, const char*>> unsafePlugins = {
+        {"trav_path", R"({"backend":"clap","cpuTier":"S","path":"../../etc/passwd"})"},
+        {"trav_uri", R"({"backend":"lv2","cpuTier":"S","uri":"file:///zynthian/../../etc/shadow"})"},
+        {"tier_c", R"({"backend":"lv2","cpuTier":"C","uri":"urn:heavy:c"})"},
+        {"tier_b_rack", R"({"backend":"lv2","cpuTier":"B","allowInRack64":true,"uri":"urn:heavy:b"})"},
+    };
+
+    for (const auto& [name, plugJson] : unsafePlugins)
+    {
+        const auto bundle = scratch / (std::string("unsafe_") + name + ".sixteen").c_str();
+        bundle.createDirectory();
+        REQUIRE(storetest::writeBytes(bundle.getChildFile("meta.json"),
+                                      R"({"format":{"name":"sixteen-project","version":1}})"));
+        REQUIRE(storetest::writeBytes(
+            bundle.getChildFile("project.json"),
+            std::string(
+                R"({"format":{"name":"sixteen-project","version":1},"scenes":[{"tracks":[{"mode":"Plugin","plugin":)") +
+                plugJson + "}]}]}"));
+
+        const auto before = snapshotDir(bundle);
+        // Pre-populate `dst` with non-default data to prove hard-reject resets `out` to default Project
+        auto dst = makeRichProject();
+        ImportReport report;
+        const auto res = NativeCodec::readInto(bundle, *dst, report);
+        CHECK_FALSE(res.ok());
+        CHECK(*dst == *headerDefault);
+        CHECK(dst->scenes[0].tracks[0].plugin.path.empty());
+        CHECK(dst->scenes[0].tracks[0].plugin.uri.empty());
+        CHECK(dst->scenes[0].tracks[0].plugin.cpuTier == "S");
+
+        const auto after = snapshotDir(bundle);
+        CHECK(after.files == before.files);
+        CHECK(after.tmpCount == 0);
+    }
+}

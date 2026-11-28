@@ -7,11 +7,13 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
+#include <filesystem>
 #include <limits>
 
 namespace services::plugin
@@ -23,6 +25,56 @@ constexpr int kIdleSilenceBlocks = 3450;
 constexpr float kSilencePeak = 1e-6f;
 // Characters outside the base64 alphabet distinguish parameter-only patches from opaque CLAP state.
 constexpr std::string_view kParamsPrefix = "params-v1:";
+
+bool hasNul(std::string_view s) noexcept
+{
+    return s.find('\0') != std::string_view::npos;
+}
+
+bool hasTraversalSegment(std::string_view s) noexcept
+{
+    std::size_t i = 0;
+    while (i <= s.size())
+    {
+        const std::size_t next = s.find_first_of("/\\", i);
+        const std::size_t len = (next == std::string_view::npos ? s.size() : next) - i;
+        if (s.substr(i, len) == "..")
+            return true;
+        if (next == std::string_view::npos)
+            break;
+        i = next + 1;
+    }
+    return false;
+}
+
+bool hasClapExtension(const std::filesystem::path& p)
+{
+    std::string ext = p.extension().string();
+    for (char& c : ext)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == ".clap";
+}
+
+bool isPathWithinJail(const std::filesystem::path& candidate, const std::filesystem::path& jailRoot,
+                      std::filesystem::path& canonicalOut)
+{
+    std::error_code ec;
+    const auto canonRoot = std::filesystem::canonical(jailRoot, ec);
+    if (ec || canonRoot.empty())
+        return false;
+    const auto canonCand = std::filesystem::canonical(candidate, ec);
+    if (ec || canonCand.empty())
+        return false;
+    auto rootIt = canonRoot.begin();
+    auto candIt = canonCand.begin();
+    for (; rootIt != canonRoot.end(); ++rootIt, ++candIt)
+    {
+        if (candIt == canonCand.end() || *rootIt != *candIt)
+            return false;
+    }
+    canonicalOut = canonCand;
+    return true;
+}
 
 std::string resolveClapBinary(const juce::File& item)
 {
@@ -180,19 +232,37 @@ std::vector<CatalogueEntry> scanPluginDirectory(const std::string& pluginsDir, d
     if (! root.isDirectory())
         return out;
 
-    // Collect *.clap files and *.clap bundle directories (avoid descending into macOS .clap bundles).
+    // Collect *.clap files and *.clap bundle directories (avoid descending into macOS .clap bundles,
+    // reject symlinks escaping the jail, and bound recursion depth & entry count).
+    constexpr int kMaxScanDepth = 8;
+    constexpr std::size_t kMaxScanCandidates = 1024;
+    const std::filesystem::path rootPath(root.getFullPathName().toStdString());
     std::vector<juce::File> candidates;
-    std::vector<juce::File> stack{root};
-    while (! stack.empty())
+    std::vector<std::pair<juce::File, int>> stack{{root, 0}};
+    while (! stack.empty() && candidates.size() < kMaxScanCandidates)
     {
-        const juce::File dir = stack.back();
+        const auto [dir, depth] = stack.back();
         stack.pop_back();
+        if (depth > kMaxScanDepth)
+            continue;
         for (const auto& entry : dir.findChildFiles(juce::File::findFilesAndDirectories, false))
         {
-            if (entry.hasFileExtension(".clap"))
-                candidates.push_back(entry);
-            else if (entry.isDirectory())
-                stack.push_back(entry);
+            const std::filesystem::path entryPath(entry.getFullPathName().toStdString());
+            std::error_code ec;
+            const auto st = std::filesystem::symlink_status(entryPath, ec);
+            if (ec || std::filesystem::is_symlink(st))
+                continue;
+            std::filesystem::path canonEntry;
+            if (! isPathWithinJail(entryPath, rootPath, canonEntry))
+                continue;
+            if (hasClapExtension(canonEntry))
+            {
+                candidates.push_back(juce::File(canonEntry.string()));
+                if (candidates.size() >= kMaxScanCandidates)
+                    break;
+            }
+            else if (entry.isDirectory() && depth < kMaxScanDepth)
+                stack.emplace_back(entry, depth + 1);
         }
     }
 
@@ -293,8 +363,31 @@ void ClapAudioNode::hostRequestCallback(const clap_host* host) noexcept
 ClapAudioNode* ClapAudioNode::create(const std::string& absPath, const std::string& pluginId, double sampleRate,
                                      std::string& errorOut, bool effect, bool stateOnly, std::string_view initialParams)
 {
+    if (absPath.empty() || hasNul(absPath) || hasTraversalSegment(absPath))
+    {
+        errorOut = "invalid CLAP plugin path";
+        return nullptr;
+    }
+    const std::filesystem::path requestedPath(absPath);
+    if (! hasClapExtension(requestedPath))
+    {
+        errorOut = "CLAP plugin path must have .clap extension";
+        return nullptr;
+    }
     const std::string bin = resolveClapBinary(juce::File(absPath));
-    const std::string target = bin.empty() ? absPath : bin;
+    if (bin.empty() || hasNul(bin) || hasTraversalSegment(bin))
+    {
+        errorOut = "CLAP plugin binary not found";
+        return nullptr;
+    }
+    std::error_code ec;
+    const auto canonBin = std::filesystem::canonical(std::filesystem::path(bin), ec);
+    if (ec || ! std::filesystem::is_regular_file(canonBin, ec) || ec)
+    {
+        errorOut = "CLAP plugin binary is not a regular file";
+        return nullptr;
+    }
+    const std::string target = canonBin.string();
     void* handle = dlopen(target.c_str(), RTLD_LOCAL | RTLD_NOW);
     if (handle == nullptr)
     {
@@ -1163,17 +1256,19 @@ void ClapHostService::rescan()
 
 std::string ClapHostService::resolvePath(const std::string& path) const
 {
-    if (path.empty())
+    if (path.empty() || pluginsDir_.empty() || hasNul(path) || hasTraversalSegment(path))
         return {};
-    if (juce::File::isAbsolutePath(path))
-    {
-        const juce::File f(path);
-        if (f.existsAsFile() || f.isDirectory())
-            return f.getFullPathName().toStdString();
-    }
-    if (! pluginsDir_.empty())
-        return juce::File(pluginsDir_).getChildFile(path).getFullPathName().toStdString();
-    return path;
+    const std::filesystem::path rootPath(pluginsDir_);
+    const std::filesystem::path candidate =
+        juce::File::isAbsolutePath(path) ? std::filesystem::path(path) : (rootPath / std::filesystem::path(path));
+    if (! hasClapExtension(candidate))
+        return {};
+    std::filesystem::path canonCand;
+    if (! isPathWithinJail(candidate, rootPath, canonCand))
+        return {};
+    if (! hasClapExtension(canonCand))
+        return {};
+    return canonCand.string();
 }
 
 bool ClapHostService::mount(int scene0, int track0, const core::model::PluginTrack& spec)
@@ -1243,13 +1338,23 @@ bool ClapHostService::mountSlot(Slot& slot, engine::SwapSlot swapSlot, const cor
         return true;
     }
 
-    std::string absPath = resolvePath(spec.path);
-    if (absPath.empty() && ! spec.pluginId.empty())
+    std::string absPath;
+    if (! spec.path.empty())
+    {
+        absPath = resolvePath(spec.path);
+        if (absPath.empty())
+        {
+            if (log_)
+                log_("PLUGIN path rejected outside pluginsDir jail: " + spec.path);
+            return false;
+        }
+    }
+    else if (! spec.pluginId.empty())
     {
         for (const auto& e : catalogue_)
             if (e.id == spec.pluginId)
             {
-                absPath = e.absPath;
+                absPath = resolvePath(e.absPath);
                 break;
             }
     }
@@ -1300,10 +1405,13 @@ bool ClapHostService::mountSlot(Slot& slot, engine::SwapSlot swapSlot, const cor
 bool ClapHostService::postMount(Slot& slot, engine::SwapSlot swapSlot, PendingMount& prepared)
 {
     auto* node = prepared.node.get();
-    node->retain(); // the swap table owns this reference once post succeeds
+    const bool transferOwnership = bridge_ != nullptr && bridge_->ownsObjectSwaps();
+    if (transferOwnership)
+        node->retain(); // the swap table owns this reference once post succeeds
     if (bridge_ == nullptr || ! bridge_->post(engine::ObjectSwap{swapSlot, node}))
     {
-        node->release();
+        if (transferOwnership)
+            node->release();
         return false;
     }
     if (slot.node)

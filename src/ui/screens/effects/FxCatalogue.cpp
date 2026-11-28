@@ -39,7 +39,8 @@ std::string_view join(char* buf, std::size_t n, std::string_view a, std::string_
     for (auto part : {a, b, c, d})
     {
         const auto k = std::min(part.size(), n - at);
-        std::memcpy(buf + at, part.data(), k);
+        if (k > 0)
+            std::memcpy(buf + at, part.data(), k);
         at += k;
     }
     return {buf, at};

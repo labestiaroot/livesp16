@@ -1123,8 +1123,13 @@ bool Lv2AudioNode::loadStateBase64(std::string_view b64)
             const auto* pair = item.getArray();
             if (pair == nullptr || pair->size() != 2)
                 return false;
-            const int portIdx = static_cast<int>((*pair)[0]);
-            const double val = static_cast<double>((*pair)[1]);
+            const auto& idxVar = (*pair)[0];
+            const auto& valVar = (*pair)[1];
+            if (idxVar.isBool() || ! (idxVar.isInt() || idxVar.isInt64()) || valVar.isBool() ||
+                ! (valVar.isDouble() || valVar.isInt() || valVar.isInt64()))
+                return false;
+            const int portIdx = static_cast<int>(idxVar);
+            const double val = static_cast<double>(valVar);
             if (! std::isfinite(val))
                 return false;
             setControlValue(portIdx, val);
@@ -1332,10 +1337,13 @@ bool Lv2HostService::mountSlot(Slot& slot, engine::SwapSlot swapSlot, const core
 bool Lv2HostService::postMount(Slot& slot, engine::SwapSlot swapSlot, PendingMount& prepared)
 {
     auto* node = prepared.node.get();
-    node->retain();
+    const bool transferOwnership = bridge_ != nullptr && bridge_->ownsObjectSwaps();
+    if (transferOwnership)
+        node->retain();
     if (bridge_ == nullptr || ! bridge_->post(engine::ObjectSwap{swapSlot, node}))
     {
-        node->release();
+        if (transferOwnership)
+            node->release();
         return false;
     }
     if (slot.node != nullptr)

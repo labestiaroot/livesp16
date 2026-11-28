@@ -105,12 +105,22 @@ public:
     void retirePending() override { inner_.retirePending(); }
     bool popEvent(engine::EngineEvent& out) override { return inner_.popEvent(out); }
     const engine::fx::FxMeterFeed* fxMeters() const override { return inner_.fxMeters(); }
+    bool ownsObjectSwaps() const noexcept override { return inner_.ownsObjectSwaps(); }
 
 private:
-    static void giveBack(const engine::EngineMessage& m)
+    void giveBack(const engine::EngineMessage& m) const
     {
         if (const auto* swap = std::get_if<engine::ObjectSwap>(&m))
+        {
+            if (! inner_.ownsObjectSwaps() &&
+                (swap->slot.kind == engine::SwapSlot::TrackPlugin || engine::pluginFxIndex(swap->slot) >= 0 ||
+                 swap->slot.kind == engine::SwapSlot::MidiFxPlugin1 ||
+                 swap->slot.kind == engine::SwapSlot::MidiFxPlugin2 ||
+                 swap->slot.kind == engine::SwapSlot::MidiFxPlugin3 ||
+                 swap->slot.kind == engine::SwapSlot::SidechainRoute))
+                return;
             giveBackSwap(*swap);
+        }
     }
 
     static void giveBackSwap(const engine::ObjectSwap& swap)
@@ -121,8 +131,12 @@ private:
             delete static_cast<const engine::TrackSwapBatch*>(swap.object);
         else if (swap.slot.kind == engine::SwapSlot::TrackSample || swap.slot.kind == engine::SwapSlot::Preview)
             core::audio::release(static_cast<const core::audio::SampleBuffer*>(swap.object));
-        else if (swap.slot.kind == engine::SwapSlot::TrackPlugin || engine::pluginFxIndex(swap.slot) >= 0)
+        else if (swap.slot.kind == engine::SwapSlot::TrackPlugin || engine::pluginFxIndex(swap.slot) >= 0 ||
+                 swap.slot.kind == engine::SwapSlot::MidiFxPlugin1 ||
+                 swap.slot.kind == engine::SwapSlot::MidiFxPlugin2 || swap.slot.kind == engine::SwapSlot::MidiFxPlugin3)
             core::audio::releasePluginNode(swap.object);
+        else if (swap.slot.kind == engine::SwapSlot::SidechainRoute)
+            delete static_cast<const engine::SidechainConfig*>(swap.object);
         else if (swap.slot.kind == engine::SwapSlot::Pattern && core::sequencer::patternCompiler().destroy != nullptr)
             core::sequencer::patternCompiler().destroy(swap.object);
         else if (swap.slot.kind == engine::SwapSlot::ProjectConfig) // the pattern chain

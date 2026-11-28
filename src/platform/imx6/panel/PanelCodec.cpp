@@ -404,9 +404,9 @@ void TxFrame::setRgb(int channel, std::uint8_t r, std::uint8_t g, std::uint8_t b
     if (channel < 0 || channel >= 32)
         return;
     auto* p = bytes_.data() + rgbOffset(channel);
-    p[0] = r;
-    p[1] = g;
-    p[2] = b;
+    p[0] = std::min<std::uint8_t>(r, static_cast<std::uint8_t>(kRgbFullScale));
+    p[1] = std::min<std::uint8_t>(g, static_cast<std::uint8_t>(kRgbFullScale));
+    p[2] = std::min<std::uint8_t>(b, static_cast<std::uint8_t>(kRgbFullScale));
 }
 
 void TxFrame::setMono(int channel, bool lit, bool dim) noexcept

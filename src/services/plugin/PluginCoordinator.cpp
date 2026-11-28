@@ -14,13 +14,13 @@ namespace
 {
 engine::PluginCpuTier toCpuTier(std::string_view s) noexcept
 {
+    if (s.empty() || s == "S" || s == "s")
+        return engine::PluginCpuTier::S;
     if (s == "A" || s == "a")
         return engine::PluginCpuTier::A;
     if (s == "B" || s == "b")
         return engine::PluginCpuTier::B;
-    if (s == "C" || s == "c")
-        return engine::PluginCpuTier::C;
-    return engine::PluginCpuTier::S;
+    return engine::PluginCpuTier::C; // explicit "C" or any unknown tier fails closed
 }
 
 template <class Project> auto& effectAt(Project& p, int scene, int slot)
@@ -179,14 +179,32 @@ int PluginCoordinator::activePluginCount() const noexcept
     return count;
 }
 
-engine::DspBudgetError PluginCoordinator::validateBudget(const core::model::PluginTrack& spec, bool inRackCell,
-                                                         bool isPolyphonic) const noexcept
+engine::DspBudgetError PluginCoordinator::validateBudgetForSlot(const core::model::PluginTrack& spec, bool inRackCell,
+                                                                bool isPolyphonic,
+                                                                bool replacingOccupiedSlot) const noexcept
 {
-    const auto tier = toCpuTier(spec.cpuTier);
+    auto tier = toCpuTier(spec.cpuTier);
+    bool allowInRack64 = spec.allowInRack64;
+    const std::string lookupKey = ! spec.uri.empty() ? spec.uri : spec.pluginId;
+    if (! lookupKey.empty())
+    {
+        if (const auto* zyn = lv2_.catalog().findByUri(lookupKey))
+        {
+            const auto catTier = toCpuTier(zyn->cpuTier);
+            if (static_cast<int>(catTier) > static_cast<int>(tier))
+                tier = catTier;
+            allowInRack64 = allowInRack64 && zyn->allowInRack64;
+        }
+    }
+    if (tier == engine::PluginCpuTier::C)
+    {
+        lastBudgetError_ = engine::DspBudgetError::DspBudgetExceeded;
+        return lastBudgetError_;
+    }
     if (inRackCell)
     {
         const auto err =
-            engine::validateRackCellMachine(engine::TrackMachine::SynthPlugin, isPolyphonic, tier, spec.allowInRack64);
+            engine::validateRackCellMachine(engine::TrackMachine::SynthPlugin, isPolyphonic, tier, allowInRack64);
         if (err != engine::DspBudgetError::Ok)
         {
             lastBudgetError_ = err;
@@ -194,13 +212,9 @@ engine::DspBudgetError PluginCoordinator::validateBudget(const core::model::Plug
         }
     }
     const double load = config_.dspLoadPercent ? config_.dspLoadPercent() : 0.0;
+    const int effectiveActive = activePluginCount() - (replacingOccupiedSlot ? 1 : 0);
     if (load >= config_.dspCeilingPercent ||
-        (activePluginCount() >= config_.maxActivePlugins && tier != engine::PluginCpuTier::S))
-    {
-        lastBudgetError_ = engine::DspBudgetError::DspBudgetExceeded;
-        return lastBudgetError_;
-    }
-    if (tier == engine::PluginCpuTier::C)
+        (effectiveActive >= config_.maxActivePlugins && tier != engine::PluginCpuTier::S))
     {
         lastBudgetError_ = engine::DspBudgetError::DspBudgetExceeded;
         return lastBudgetError_;
@@ -209,13 +223,20 @@ engine::DspBudgetError PluginCoordinator::validateBudget(const core::model::Plug
     return lastBudgetError_;
 }
 
+engine::DspBudgetError PluginCoordinator::validateBudget(const core::model::PluginTrack& spec, bool inRackCell,
+                                                         bool isPolyphonic) const noexcept
+{
+    return validateBudgetForSlot(spec, inRackCell, isPolyphonic, false);
+}
+
 bool PluginCoordinator::mount(int scene0, int track0, const core::model::PluginTrack& spec, bool inRackCell)
 {
     if (scene0 < 0 || scene0 >= 16 || track0 < 0 || track0 >= 16)
         return false;
     const ZynPluginEntry* zyn = lv2_.catalog().findByUri(! spec.uri.empty() ? spec.uri : spec.pluginId);
     const bool poly = zyn != nullptr ? (zyn->category.find("Mono") == std::string::npos) : true;
-    if (validateBudget(spec, inRackCell, poly) != engine::DspBudgetError::Ok)
+    const bool replacing = mountedNode(scene0, track0) != nullptr;
+    if (validateBudgetForSlot(spec, inRackCell, poly, replacing) != engine::DspBudgetError::Ok)
     {
         if (config_.log)
             config_.log("PLUGIN rejected by DspBudgetGovernor: " +
@@ -257,8 +278,14 @@ bool PluginCoordinator::mountEffect(int scene0, int slot, const core::model::Plu
 {
     if (scene0 < 0 || scene0 >= 16 || slot < 0 || slot >= engine::kPluginFxSlots)
         return false;
-    if (validateBudget(spec, false, false) != engine::DspBudgetError::Ok)
+    const bool replacing = mountedEffectNode(scene0, slot) != nullptr;
+    if (validateBudgetForSlot(spec, false, false, replacing) != engine::DspBudgetError::Ok)
+    {
+        if (config_.log)
+            config_.log("PLUGIN effect rejected by DspBudgetGovernor: " +
+                        std::string(engine::dspBudgetErrorCode(lastBudgetError_)));
         return false;
+    }
 
     bool ok = false;
     if (spec.backend == "lv2")
@@ -295,6 +322,11 @@ void PluginCoordinator::postSidechainSwap(engine::SwapSlot slot, int sourceTrack
     if (bridge_ == nullptr)
         return;
     const int normalized = (sourceTrack >= 0 && sourceTrack < engine::kTracks) ? sourceTrack : -1;
+    if (! bridge_->ownsObjectSwaps())
+    {
+        (void)bridge_->post(engine::ObjectSwap{slot, nullptr});
+        return;
+    }
     auto* cfg = new engine::SidechainConfig{static_cast<std::int8_t>(normalized)};
     if (! bridge_->post(engine::ObjectSwap{slot, cfg}))
         delete cfg;
@@ -337,13 +369,16 @@ bool PluginCoordinator::mountNative(int scene0, int track0, std::optional<int> e
     if (! owned)
         return false;
     auto* raw = owned.get();
-    raw->retain();
+    const bool transferOwnership = bridge_ != nullptr && bridge_->ownsObjectSwaps();
+    if (transferOwnership)
+        raw->retain();
     const auto swap = effectSlot ? engine::pluginFxSwap(scene0, *effectSlot)
                                  : engine::SwapSlot{engine::SwapSlot::TrackPlugin, static_cast<std::uint8_t>(scene0),
                                                     static_cast<std::uint8_t>(track0)};
     if (bridge_ == nullptr || ! bridge_->post(engine::ObjectSwap{swap, raw}))
     {
-        raw->release();
+        if (transferOwnership)
+            raw->release();
         return false;
     }
     auto& slot = effectSlot ? nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)]
@@ -857,6 +892,23 @@ std::string PluginCoordinator::saveStateBase64(int scene0, int track0, std::opti
 bool PluginCoordinator::recallPreset(int scene0, int track0, std::optional<int> effectSlot,
                                      const core::model::PluginTrack& spec)
 {
+    if (scene0 < 0 || scene0 >= 16)
+        return false;
+    if (effectSlot && (*effectSlot < 0 || *effectSlot >= engine::kPluginFxSlots))
+        return false;
+    if (! effectSlot && (track0 < 0 || track0 >= 16))
+        return false;
+    const ZynPluginEntry* zyn = lv2_.catalog().findByUri(! spec.uri.empty() ? spec.uri : spec.pluginId);
+    const bool poly = ! effectSlot && (zyn != nullptr ? (zyn->category.find("Mono") == std::string::npos) : true);
+    const bool replacing =
+        effectSlot ? (mountedEffectNode(scene0, *effectSlot) != nullptr) : (mountedNode(scene0, track0) != nullptr);
+    if (validateBudgetForSlot(spec, false, poly, replacing) != engine::DspBudgetError::Ok)
+    {
+        if (config_.log)
+            config_.log("PLUGIN preset recall rejected by DspBudgetGovernor: " +
+                        std::string(engine::dspBudgetErrorCode(lastBudgetError_)));
+        return false;
+    }
     if (spec.backend == "lv2")
         return effectSlot ? lv2_.mountEffect(scene0, *effectSlot, spec) : lv2_.mount(scene0, track0, spec);
     if (spec.backend == "tier_s")
@@ -901,7 +953,14 @@ void PluginCoordinator::syncNativeTrack(const core::model::Project& project, int
     {
         auto& slot = nativeTracks_[idx(s, t)];
         if (fresh || slot.node == nullptr || slot.spec != tr.plugin)
+        {
+            if (validateBudgetForSlot(tr.plugin, false, true, slot.node != nullptr) != engine::DspBudgetError::Ok)
+            {
+                clearNative(s, t, std::nullopt);
+                return;
+            }
             mountNative(s, t, std::nullopt, tr.plugin);
+        }
     }
     else
         clearNative(s, t, std::nullopt);
@@ -914,58 +973,78 @@ void PluginCoordinator::syncNativeEffect(const core::model::Project& project, in
     if (fx.type == core::model::EffectType::Plugin && fx.plugin.backend == "tier_s")
     {
         if (fresh || current.node == nullptr || current.spec != fx.plugin)
+        {
+            if (validateBudgetForSlot(fx.plugin, false, false, current.node != nullptr) != engine::DspBudgetError::Ok)
+            {
+                clearNative(s, 0, slot);
+                return;
+            }
             mountNative(s, 0, slot, fx.plugin);
+        }
     }
     else
         clearNative(s, 0, slot);
 }
 
+void PluginCoordinator::syncTrackSlot(const core::model::Project& project, int s, int t, bool fresh)
+{
+    const auto& tr = project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
+    const bool hasSpec = ! tr.plugin.path.empty() || ! tr.plugin.uri.empty() || ! tr.plugin.pluginId.empty();
+    if (tr.mode != core::model::TrackMode::Plugin || ! hasSpec)
+    {
+        unmount(s, t);
+        return;
+    }
+    if (! fresh && mountedNode(s, t) != nullptr && mountedSpec(s, t) == tr.plugin)
+    {
+        setTrackSidechain(s, t, tr.plugin.sidechainSourceTrack);
+        return;
+    }
+    if (! mount(s, t, tr.plugin))
+        unmount(s, t);
+}
+
+void PluginCoordinator::syncEffectSlot(const core::model::Project& project, int s, int slot, bool fresh)
+{
+    const auto& fx = effectAt(project, s, slot);
+    const bool hasSpec = ! fx.plugin.path.empty() || ! fx.plugin.uri.empty() || ! fx.plugin.pluginId.empty();
+    if (fx.type != core::model::EffectType::Plugin || ! hasSpec)
+    {
+        clap_.mountEffect(s, slot, core::model::PluginTrack{});
+        unmountEffect(s, slot);
+        return;
+    }
+    if (! fresh && mountedEffectNode(s, slot) != nullptr && mountedSpec(s, 0, slot) == fx.plugin)
+    {
+        setEffectSidechain(s, slot, fx.plugin.sidechainSourceTrack);
+        return;
+    }
+    if (! mountEffect(s, slot, fx.plugin))
+    {
+        clap_.mountEffect(s, slot, core::model::PluginTrack{});
+        unmountEffect(s, slot);
+    }
+}
+
 void PluginCoordinator::syncFromProject(const core::model::Project& project)
 {
-    clap_.syncFromProject(project);
-    lv2_.syncFromProject(project);
+    unmountAll();
     for (int s = 0; s < 16; ++s)
     {
         for (int i = 0; i < engine::kPluginFxSlots; ++i)
-        {
-            syncNativeEffect(project, s, i, true);
-            const auto& fx = effectAt(project, s, i);
-            setEffectSidechain(s, i, fx.type == core::model::EffectType::Plugin ? fx.plugin.sidechainSourceTrack : -1);
-        }
+            syncEffectSlot(project, s, i, true);
         for (int t = 0; t < 16; ++t)
-        {
-            syncNativeTrack(project, s, t, true);
-            const auto& tr = project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
-            setTrackSidechain(s, t, tr.mode == core::model::TrackMode::Plugin ? tr.plugin.sidechainSourceTrack : -1);
-        }
+            syncTrackSlot(project, s, t, true);
     }
 }
 
 void PluginCoordinator::syncChanges(const core::ChangeSet& changes, const core::model::Project& project)
 {
-    clap_.syncChanges(changes, project);
-    lv2_.syncChanges(changes, project);
     for (const auto& path : changes.paths())
     {
         if (path.empty() || path == "project")
         {
-            for (int s = 0; s < 16; ++s)
-            {
-                for (int i = 0; i < engine::kPluginFxSlots; ++i)
-                {
-                    syncNativeEffect(project, s, i, true);
-                    const auto& fx = effectAt(project, s, i);
-                    setEffectSidechain(
-                        s, i, fx.type == core::model::EffectType::Plugin ? fx.plugin.sidechainSourceTrack : -1);
-                }
-                for (int t = 0; t < 16; ++t)
-                {
-                    syncNativeTrack(project, s, t, true);
-                    const auto& tr = project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
-                    setTrackSidechain(s, t,
-                                      tr.mode == core::model::TrackMode::Plugin ? tr.plugin.sidechainSourceTrack : -1);
-                }
-            }
+            syncFromProject(project);
             return;
         }
         std::string_view rest(path);
@@ -975,28 +1054,15 @@ void PluginCoordinator::syncChanges(const core::ChangeSet& changes, const core::
         if (rest.empty())
         {
             for (int i = 0; i < engine::kPluginFxSlots; ++i)
-            {
-                syncNativeEffect(project, s, i, true);
-                const auto& fx = effectAt(project, s, i);
-                setEffectSidechain(s, i,
-                                   fx.type == core::model::EffectType::Plugin ? fx.plugin.sidechainSourceTrack : -1);
-            }
+                syncEffectSlot(project, s, i, true);
             for (int track = 0; track < 16; ++track)
-            {
-                syncNativeTrack(project, s, track, true);
-                const auto& tr = project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(track)];
-                setTrackSidechain(s, track,
-                                  tr.mode == core::model::TrackMode::Plugin ? tr.plugin.sidechainSourceTrack : -1);
-            }
+                syncTrackSlot(project, s, track, true);
             continue;
         }
         if (rest == ".sendFx" || rest == ".masterFx")
         {
             const int slot = 2 * engine::kTracks + (rest == ".masterFx" ? 1 : 0);
-            syncNativeEffect(project, s, slot, false);
-            const auto& fx = effectAt(project, s, slot);
-            setEffectSidechain(s, slot,
-                               fx.type == core::model::EffectType::Plugin ? fx.plugin.sidechainSourceTrack : -1);
+            syncEffectSlot(project, s, slot, false);
             continue;
         }
         if (! takeIndex(rest, ".track[", t))
@@ -1004,27 +1070,17 @@ void PluginCoordinator::syncChanges(const core::ChangeSet& changes, const core::
         if (takeIndex(rest, ".insertFx[", unit) && unit < 2)
         {
             const int slot = 2 * t + unit;
-            syncNativeEffect(project, s, slot, false);
-            const auto& fx = effectAt(project, s, slot);
-            setEffectSidechain(s, slot,
-                               fx.type == core::model::EffectType::Plugin ? fx.plugin.sidechainSourceTrack : -1);
+            syncEffectSlot(project, s, slot, false);
             continue;
         }
         if (rest.empty())
         {
             for (int u = 0; u < 2; ++u)
-            {
-                syncNativeEffect(project, s, 2 * t + u, false);
-                const auto& fx = effectAt(project, s, 2 * t + u);
-                setEffectSidechain(s, 2 * t + u,
-                                   fx.type == core::model::EffectType::Plugin ? fx.plugin.sidechainSourceTrack : -1);
-            }
+                syncEffectSlot(project, s, 2 * t + u, false);
         }
         else if (rest != ".plugin" && rest != ".mode")
             continue;
-        syncNativeTrack(project, s, t, false);
-        const auto& tr = project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
-        setTrackSidechain(s, t, tr.mode == core::model::TrackMode::Plugin ? tr.plugin.sidechainSourceTrack : -1);
+        syncTrackSlot(project, s, t, false);
     }
 }
 

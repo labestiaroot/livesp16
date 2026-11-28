@@ -157,8 +157,7 @@ Result<DecodedAudio> Decoder::decode(juce::InputStream& stream, double engineRat
     const bool overflow = scratch > std::numeric_limits<std::size_t>::max() - bytes;
     const std::size_t totalBytes = overflow ? std::numeric_limits<std::size_t>::max() : (bytes + scratch);
     constexpr std::size_t kFlacSanityCapBytes = 512ULL * 1024ULL * 1024ULL;
-    const bool flacBomb =
-        info.container == AudioContainer::Flac && totalBytes > kFlacSanityCapBytes && info.dataBytes < 1024LL * 1024LL;
+    const bool flacBomb = info.container == AudioContainer::Flac && totalBytes > kFlacSanityCapBytes;
     if (bytes == 0 || overflow || flacBomb ||
         (options.limitBytes > 0 && totalBytes > static_cast<std::size_t>(options.limitBytes)))
         return Result<DecodedAudio>::failure("Not enough memory for this sample",

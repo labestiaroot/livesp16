@@ -263,6 +263,9 @@ public:
     // The effect panels' feed (engine/fx/FxSlotState.h), triple-buffered like
     // meters(); null when the engine has no FX bank (fakes, the measuring bridge).
     virtual const fx::FxMeterFeed* fxMeters() const { return nullptr; }
+    // True when post(ObjectSwap) transfers ownership to an engine RetireQueue/SwapTable (RealtimeBridge and
+    // QueuedBridge over one). False for non-owning recording/stub bridges that never destroy posted ObjectSwaps.
+    virtual bool ownsObjectSwaps() const noexcept { return false; }
     // RED-08 (v1.0.1): UI-aware LoadMeter visibility (restores per-block sampling while CPU view is active).
     virtual void setCpuViewVisible(bool /*visible*/) noexcept {}
     virtual bool cpuViewVisible() const noexcept { return false; }

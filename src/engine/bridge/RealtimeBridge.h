@@ -57,6 +57,7 @@ public:
     void retirePending() override { retire_.collect(blocks_.load(std::memory_order_acquire)); }
     bool popEvent(EngineEvent& out) override { return feeds_.popEvent(out); }
     const fx::FxMeterFeed* fxMeters() const override { return &feeds_.fxSnapshot(); }
+    bool ownsObjectSwaps() const noexcept override { return true; }
     void setCpuViewVisible(bool visible) noexcept override
     {
         if (cpuViewFlag_ != nullptr)

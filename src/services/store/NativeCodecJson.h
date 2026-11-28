@@ -10,22 +10,28 @@
 
 #include <juce_core/juce_core.h>
 
-#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace services::store::detail
 {
 class JsonWriter
 {
 public:
+    static constexpr int kMaxDepth = 256;
+
     enum class Layout
     {
         Lines,
         Inline
     }; // Lines: one member per line; Inline: all on one line
-    explicit JsonWriter(std::string& out, bool compact = false) : out_(out), compact_(compact) {}
+    explicit JsonWriter(std::string& out, bool compact = false) : out_(out), compact_(compact)
+    {
+        stack_.reserve(32);
+        stack_.push_back({});
+    }
 
     void beginObject(Layout = Layout::Lines);
     void endObject();
@@ -53,7 +59,7 @@ private:
     };
     std::string& out_;
     bool compact_;
-    std::array<Frame, 32> stack_{};
+    std::vector<Frame> stack_;
     int depth_ = 0;
     bool afterKey_ = false;
 };

@@ -156,10 +156,14 @@ private:
     }
 
     void rebuildCatalogue();
+    engine::DspBudgetError validateBudgetForSlot(const core::model::PluginTrack& spec, bool inRackCell,
+                                                 bool isPolyphonic, bool replacingOccupiedSlot) const noexcept;
     bool mountNative(int scene0, int track0, std::optional<int> effectSlot, const core::model::PluginTrack& spec);
     void clearNative(int scene0, int track0, std::optional<int> effectSlot);
     void syncNativeTrack(const core::model::Project& project, int s, int t, bool fresh);
     void syncNativeEffect(const core::model::Project& project, int s, int slot, bool fresh);
+    void syncTrackSlot(const core::model::Project& project, int s, int t, bool fresh);
+    void syncEffectSlot(const core::model::Project& project, int s, int slot, bool fresh);
     void postSidechainSwap(engine::SwapSlot slot, int sourceTrack);
 
     engine::EngineBridge* bridge_;

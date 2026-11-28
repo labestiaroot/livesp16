@@ -513,6 +513,11 @@ void DecodeContext::unmapped(std::string text)
 
 bool Decoder::pushFrame(const juce::var& value, const std::string& where)
 {
+    if (frames_.size() >= 128)
+    {
+        ctx_.warn((path_.empty() ? where : path_ + "." + where) + ": JSON nesting depth exceeds limit");
+        return false;
+    }
     const auto* object = value.getDynamicObject();
     if (object == nullptr)
     {
@@ -847,14 +852,12 @@ void Decoder::location(std::string& modelPath)
     const auto tagText = tag != nullptr && tag->isString() ? tag->toString().toStdString() : std::string("absolute");
     if (hasNul(text) || hasNul(tagText))
         return warn("path", "path contains NUL byte");
-    if (tagText != "absolute" && hasTraversal(text))
-        return warn("path", "path traversal rejected in relative location");
+    if (hasTraversal(text))
+        return warn("path", "path traversal rejected");
     if (const auto loc = parseLocationTag(tagText, text))
         modelPath = joinLocation(*loc);
     else
     {
-        if (hasTraversal(text))
-            return warn("path", "path traversal rejected");
         warn("location", "unknown location '" + tagText + "' kept as a path");
         modelPath = tagText + "/" + text;
     }
@@ -1502,6 +1505,73 @@ Result<void> NativeCodec::readInto(const juce::File& file, model::Project& out, 
             report.warnings.push_back("converted from an older format: " + summary);
     }
     decode(root, out, report);
+    auto unsafePluginSpec = [](const model::PluginTrack& pl, std::string& detail) -> bool
+    {
+        auto hasBadPath = [](std::string_view s) noexcept
+        {
+            if (s.find('\0') != std::string_view::npos)
+                return true;
+            std::size_t i = 0;
+            while (i <= s.size())
+            {
+                const std::size_t next = s.find_first_of("/\\", i);
+                const std::size_t len = (next == std::string_view::npos ? s.size() : next) - i;
+                if (s.substr(i, len) == "..")
+                    return true;
+                if (next == std::string_view::npos)
+                    break;
+                i = next + 1;
+            }
+            return false;
+        };
+        if (hasBadPath(pl.path) || hasBadPath(pl.uri) || pl.pluginId.find('\0') != std::string::npos ||
+            pl.presetKey.find('\0') != std::string::npos)
+        {
+            detail = "path traversal or NUL byte in plugin specification";
+            return true;
+        }
+        for (const auto& mfx : pl.midiFxIds)
+            if (hasBadPath(mfx))
+            {
+                detail = "path traversal or NUL byte in plugin midiFxIds";
+                return true;
+            }
+        if (! pl.backend.empty() && pl.backend != "clap" && pl.backend != "lv2" && pl.backend != "tier_s")
+        {
+            detail = "unsupported plugin backend '" + pl.backend + "'";
+            return true;
+        }
+        if (! pl.cpuTier.empty() && pl.cpuTier != "S" && pl.cpuTier != "A" && pl.cpuTier != "B")
+        {
+            detail = "disallowed plugin cpuTier '" + pl.cpuTier + "'";
+            return true;
+        }
+        if (pl.cpuTier == "B" && pl.allowInRack64)
+        {
+            detail = "Tier B plugin disallowed in Rack64";
+            return true;
+        }
+        return false;
+    };
+    std::string securityDetail;
+    for (const auto& sc : out.scenes)
+    {
+        if (unsafePluginSpec(sc.sendFx.plugin, securityDetail) || unsafePluginSpec(sc.masterFx.plugin, securityDetail))
+        {
+            out = detail::defaultProject();
+            return Result<void>::failure("Project rejected: unsafe plugin specification", securityDetail);
+        }
+        for (const auto& tr : sc.tracks)
+        {
+            if (unsafePluginSpec(tr.plugin, securityDetail) ||
+                unsafePluginSpec(tr.insertFx[0].plugin, securityDetail) ||
+                unsafePluginSpec(tr.insertFx[1].plugin, securityDetail))
+            {
+                out = detail::defaultProject();
+                return Result<void>::failure("Project rejected: unsafe plugin specification", securityDetail);
+            }
+        }
+    }
     std::vector<std::string> problems;
     if (! model::validate(out, problems, 50))
         for (auto& p : problems)
