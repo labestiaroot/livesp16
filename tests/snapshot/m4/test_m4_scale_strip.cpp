@@ -102,8 +102,8 @@ TEST_CASE("m4ui.set_scale: the key last played from a pad is white and keeps its
         std::vector<int> out;
         for (int pd = 0; pd < 16; ++pd)
             for (const auto& c : m.f.dl.commands())
-                if (c.op == ui::DrawCmd::Op::Fill && c.argb == dark.text1 && c.rect.x == ui::PadMap::cell(pd).x
-                    && c.rect.y == ui::PadMap::cell(pd).y && c.rect.w == ui::PadMap::kCellW)
+                if (c.op == ui::DrawCmd::Op::Fill && c.argb == dark.text1 && c.rect.x == ui::PadMap::cell(pd).x &&
+                    c.rect.y == ui::PadMap::cell(pd).y && c.rect.w == ui::PadMap::kCellW)
                 {
                     out.push_back(pd);
                     break;
@@ -117,22 +117,22 @@ TEST_CASE("m4ui.set_scale: the key last played from a pad is white and keeps its
         m.shell().selectTrack(10);
         REQUIRE(m.open("track.setScaleMidi"));
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {0}); // the root until a pad is pressed
-        m.state().tracks[9].scaleKey = 64;           // a SCALE pad played E5 (pad 5, chromatic from C5)
+        CHECK(whitePads(m) == std::vector<int>{0}); // the root until a pad is pressed
+        m.state().tracks[9].scaleKey = 64;          // a SCALE pad played E5 (pad 5, chromatic from C5)
         CHECK(m.shell().body()->dirty(m.f.now));
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {4});
+        CHECK(whitePads(m) == std::vector<int>{4});
         m.set("scaleMidi.root", 10, 62); // ROOT D5: E5 is now pad 3
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {2});
+        CHECK(whitePads(m) == std::vector<int>{2});
         m.set("scaleMidi.type", 10, 1); // IONIAN from D: D E F# …, E5 = pad 2
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {1});
+        CHECK(whitePads(m) == std::vector<int>{1});
         m.set("scaleMidi.area", 10, 1); // the next 16 degrees: E5 is not on the pads
         m.f.settle();
         CHECK(whitePads(m).empty());
         m.set("scaleMidi.area", 10, 0);
-        m.set("scaleMidi.type", 10, 8); // MAJOR PENTATONIC from D: D E F# A B, E5 = pad 2 still
+        m.set("scaleMidi.type", 10, 8);    // MAJOR PENTATONIC from D: D E F# A B, E5 = pad 2 still
         m.state().tracks[9].scaleKey = 63; // D#5: not in the scale, nothing white
         m.f.settle();
         CHECK(whitePads(m).empty());
@@ -144,13 +144,13 @@ TEST_CASE("m4ui.set_scale: the key last played from a pad is white and keeps its
         REQUIRE(m.open("track.playback"));
         REQUIRE(m.open("track.playback.setScale"));
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {0});
+        CHECK(whitePads(m) == std::vector<int>{0});
         m.state().tracks[4].scaleKey = 7; // +7
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {7});
+        CHECK(whitePads(m) == std::vector<int>{7});
         m.set("scale.keyShift", 5, 2); // the root at +2: +7 is pad 6
         m.f.settle();
-        CHECK(whitePads(m) == std::vector<int> {5});
+        CHECK(whitePads(m) == std::vector<int>{5});
     }
 }
 
@@ -260,7 +260,8 @@ TEST_CASE("m4ui.touch_strip: the StripPreview follows the finger in any strip mo
     REQUIRE(m.open("utility.touchStrip.user1"));
     auto& live = ui::m4::stripLive();
     const auto& dark = ui::theme::palette(true);
-    auto playheadLine = [&] {
+    auto playheadLine = [&]
+    {
         for (const auto& c : m.f.dl.commands())
             if (c.op == ui::DrawCmd::Op::Fill && c.argb == dark.playhead && c.rect.x > 1048)
                 return true;

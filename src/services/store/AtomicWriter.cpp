@@ -19,9 +19,15 @@ namespace services::store
 {
 namespace
 {
-std::string path(const juce::File& f) { return f.getFullPathName().toStdString(); }
+std::string path(const juce::File& f)
+{
+    return f.getFullPathName().toStdString();
+}
 
-std::string osError(int error) { return error == 0 ? std::string("unknown error") : std::string(std::strerror(error)); }
+std::string osError(int error)
+{
+    return error == 0 ? std::string("unknown error") : std::string(std::strerror(error));
+}
 
 // fsync a file or folder by path; 0 or errno. Folders may refuse fsync on some file systems (EINVAL, ENOTSUP):
 // tolerated, there is nothing more the app can do there.
@@ -97,10 +103,14 @@ const char* stepName(AtomicWriter::Step s)
 {
     switch (s)
     {
-        case AtomicWriter::Step::Seal: return "seal";
-        case AtomicWriter::Step::MoveOld: return "move-old";
-        case AtomicWriter::Step::Install: return "install";
-        case AtomicWriter::Step::Clean: return "clean";
+    case AtomicWriter::Step::Seal:
+        return "seal";
+    case AtomicWriter::Step::MoveOld:
+        return "move-old";
+    case AtomicWriter::Step::Install:
+        return "install";
+    case AtomicWriter::Step::Clean:
+        return "clean";
     }
     return "?";
 }
@@ -266,9 +276,18 @@ AtomicWriter::~AtomicWriter()
         staging_.deleteRecursively();
 }
 
-juce::File AtomicWriter::sealedOf(const juce::File& b) { return b.getSiblingFile(b.getFileName() + ".new"); }
-juce::File AtomicWriter::backupOf(const juce::File& b) { return b.getSiblingFile(b.getFileName() + ".bak"); }
-juce::File AtomicWriter::journalOf(const juce::File& b) { return b.getSiblingFile(b.getFileName() + ".commit"); }
+juce::File AtomicWriter::sealedOf(const juce::File& b)
+{
+    return b.getSiblingFile(b.getFileName() + ".new");
+}
+juce::File AtomicWriter::backupOf(const juce::File& b)
+{
+    return b.getSiblingFile(b.getFileName() + ".bak");
+}
+juce::File AtomicWriter::journalOf(const juce::File& b)
+{
+    return b.getSiblingFile(b.getFileName() + ".commit");
+}
 
 juce::File AtomicWriter::stagingFile(const juce::String& relativePath)
 {
@@ -383,18 +402,19 @@ Result<void> AtomicWriter::commit()
     {
         switch (fault(step))
         {
-            case Fault::None: return false;
-            case Fault::Torn:
-                if (from.isDirectory())
-                    from.copyDirectoryTo(to);
-                [[fallthrough]];
-            case Fault::Crash:
-                crashed_ = true;
-                out = Result<void>::failure("simulated crash before " + std::string(stepName(step)));
-                return true;
-            case Fault::Fail:
-                out = fail(std::string(stepName(step)), from, EIO);
-                return true;
+        case Fault::None:
+            return false;
+        case Fault::Torn:
+            if (from.isDirectory())
+                from.copyDirectoryTo(to);
+            [[fallthrough]];
+        case Fault::Crash:
+            crashed_ = true;
+            out = Result<void>::failure("simulated crash before " + std::string(stepName(step)));
+            return true;
+        case Fault::Fail:
+            out = fail(std::string(stepName(step)), from, EIO);
+            return true;
         }
         return false;
     };
@@ -464,7 +484,10 @@ Result<void> AtomicWriter::commit()
     return {};
 }
 
-AtomicWriter::Recovery AtomicWriter::recover(const juce::File& bundle) { return Recoverer(bundle, {}).run(); }
+AtomicWriter::Recovery AtomicWriter::recover(const juce::File& bundle)
+{
+    return Recoverer(bundle, {}).run();
+}
 
 void AtomicWriter::recoverLeftovers(const juce::File& folder)
 {
@@ -520,7 +543,9 @@ Result<void> AtomicWriter::writeFileAtomically(const juce::File& target, const v
 
 AtomicWriter::Mode AtomicWriter::detectMode(const juce::File& folder)
 {
-    struct statfs info {};
+    struct statfs info
+    {
+    };
     if (::statfs(path(folder).c_str(), &info) != 0)
         return Mode::Posix;
 #if defined(__APPLE__)

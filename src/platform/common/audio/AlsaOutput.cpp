@@ -11,8 +11,8 @@
 #include <time.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -39,14 +39,14 @@ inline std::int32_t toS24(float x) noexcept
 
 inline std::uint64_t monotonicNs() noexcept
 {
-    timespec ts {};
+    timespec ts{};
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return static_cast<std::uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<std::uint64_t>(ts.tv_nsec);
 }
 
 inline void sleepMs(long ms) noexcept
 {
-    timespec ts {ms / 1000, (ms % 1000) * 1000000L};
+    timespec ts{ms / 1000, (ms % 1000) * 1000000L};
     while (nanosleep(&ts, &ts) == -1 && errno == EINTR)
     {
     }
@@ -54,8 +54,8 @@ inline void sleepMs(long ms) noexcept
 
 // A two-channel PCM at the main stream's rate and period, non-blocking, S24_LE when the codec has it (the AK4452's
 // format under the reference app) else S16_LE. Null and `info` on failure.
-snd_pcm_t* openStereo(const std::string& name, snd_pcm_stream_t stream, unsigned rate, unsigned period, unsigned periods,
-                      bool& s24, std::string& info)
+snd_pcm_t* openStereo(const std::string& name, snd_pcm_stream_t stream, unsigned rate, unsigned period,
+                      unsigned periods, bool& s24, std::string& info)
 {
     snd_pcm_t* pcm = nullptr;
     int err = snd_pcm_open(&pcm, name.c_str(), stream, SND_PCM_NONBLOCK);
@@ -70,13 +70,12 @@ snd_pcm_t* openStereo(const std::string& name, snd_pcm_stream_t stream, unsigned
     snd_pcm_uframes_t p = period, buffer = static_cast<snd_pcm_uframes_t>(period) * (periods > 1 ? periods : 2);
     int dir = 0;
     s24 = snd_pcm_hw_params_test_format(pcm, hw, SND_PCM_FORMAT_S24_LE) == 0;
-    if ((err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0
-        || (err = snd_pcm_hw_params_set_format(pcm, hw, s24 ? SND_PCM_FORMAT_S24_LE : SND_PCM_FORMAT_S16_LE)) < 0
-        || (err = snd_pcm_hw_params_set_channels(pcm, hw, 2)) < 0
-        || (err = snd_pcm_hw_params_set_rate(pcm, hw, rate, 0)) < 0
-        || (err = snd_pcm_hw_params_set_period_size_near(pcm, hw, &p, &dir)) < 0
-        || (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0
-        || (err = snd_pcm_hw_params(pcm, hw)) < 0)
+    if ((err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
+        (err = snd_pcm_hw_params_set_format(pcm, hw, s24 ? SND_PCM_FORMAT_S24_LE : SND_PCM_FORMAT_S16_LE)) < 0 ||
+        (err = snd_pcm_hw_params_set_channels(pcm, hw, 2)) < 0 ||
+        (err = snd_pcm_hw_params_set_rate(pcm, hw, rate, 0)) < 0 ||
+        (err = snd_pcm_hw_params_set_period_size_near(pcm, hw, &p, &dir)) < 0 ||
+        (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0 || (err = snd_pcm_hw_params(pcm, hw)) < 0)
     {
         info = "hw params on " + name + ": " + snd_strerror(err);
         snd_pcm_close(pcm);
@@ -128,7 +127,8 @@ bool parsePortMap(const std::string& text, AlsaPortMap& base)
         char* e2 = nullptr;
         const long l = std::strtol(field.c_str() + colon + 1, &e1, 10);
         const long r = std::strtol(field.c_str() + slash + 1, &e2, 10);
-        if (port < 0 || e1 != field.c_str() + slash || *e2 != 0 || l < -1 || l > 63 || r < -1 || r > 63 || (l < 0) != (r < 0))
+        if (port < 0 || e1 != field.c_str() + slash || *e2 != 0 || l < -1 || l > 63 || r < -1 || r > 63 ||
+            (l < 0) != (r < 0))
             return false;
         map[static_cast<std::size_t>(port)] = {static_cast<AudioPort>(port), static_cast<std::int8_t>(l),
                                                static_cast<std::int8_t>(r)};
@@ -149,19 +149,19 @@ bool AlsaOutput::openAux(std::string& info)
     snd_pcm_hw_params_t* hw = nullptr;
     snd_pcm_hw_params_alloca(&hw);
     snd_pcm_hw_params_any(pcm, hw);
-    snd_pcm_uframes_t period = period_, buffer = static_cast<snd_pcm_uframes_t>(period_) * (periods_ > 1 ? periods_ : 2);
+    snd_pcm_uframes_t period = period_,
+                      buffer = static_cast<snd_pcm_uframes_t>(period_) * (periods_ > 1 ? periods_ : 2);
     int dir = 0;
     // The AK4452 (PHONES) runs S24_LE under the stock app (sp16-emulator docs/architecture.md: "AK4452 ports … settle
     // on S24_LE"); its S16 path was never exercised and the unit's phones distorted badly on it. S16 stays the
     // fallback for codecs that lack S24_LE.
     auxS24_ = ! device_.auxS16 && snd_pcm_hw_params_test_format(pcm, hw, SND_PCM_FORMAT_S24_LE) == 0;
-    if ((err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0
-        || (err = snd_pcm_hw_params_set_format(pcm, hw, auxS24_ ? SND_PCM_FORMAT_S24_LE : SND_PCM_FORMAT_S16_LE)) < 0
-        || (err = snd_pcm_hw_params_set_channels(pcm, hw, device_.auxChannels)) < 0
-        || (err = snd_pcm_hw_params_set_rate(pcm, hw, rate_, 0)) < 0
-        || (err = snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir)) < 0
-        || (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0
-        || (err = snd_pcm_hw_params(pcm, hw)) < 0)
+    if ((err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
+        (err = snd_pcm_hw_params_set_format(pcm, hw, auxS24_ ? SND_PCM_FORMAT_S24_LE : SND_PCM_FORMAT_S16_LE)) < 0 ||
+        (err = snd_pcm_hw_params_set_channels(pcm, hw, device_.auxChannels)) < 0 ||
+        (err = snd_pcm_hw_params_set_rate(pcm, hw, rate_, 0)) < 0 ||
+        (err = snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir)) < 0 ||
+        (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0 || (err = snd_pcm_hw_params(pcm, hw)) < 0)
     {
         info = "hw params on " + device_.auxDevice + ": " + snd_strerror(err);
         snd_pcm_close(pcm);
@@ -172,13 +172,135 @@ bool AlsaOutput::openAux(std::string& info)
     snd_pcm_sw_params_current(pcm, sw);
     snd_pcm_sw_params_set_start_threshold(pcm, sw, period_);
     snd_pcm_sw_params(pcm, sw);
-    const bool linked = snd_pcm_link(static_cast<snd_pcm_t*>(pcm_), pcm) == 0; // best effort: one start for both
+    // Strictly unlinked on imx6 (RED-09): shared IC3502 22.5792 MHz clock avoids imx-ssi.c:384 deadlock.
+    const bool linked = device_.linkAux && pcm_ != nullptr && snd_pcm_link(static_cast<snd_pcm_t*>(pcm_), pcm) == 0;
     aux_ = pcm;
     snd_pcm_hw_params_get_period_size(hw, &period, &dir);
     snd_pcm_hw_params_get_buffer_size(hw, &buffer);
-    info = device_.auxDevice + (auxS24_ ? " S24_LE x" : " S16_LE x") + std::to_string(device_.auxChannels) + ", period " + std::to_string(period)
-         + ", buffer " + std::to_string(buffer) + (linked ? ", linked" : ", not linked");
+    info = device_.auxDevice + (auxS24_ ? " S24_LE x" : " S16_LE x") + std::to_string(device_.auxChannels) +
+           ", period " + std::to_string(period) + ", buffer " + std::to_string(buffer) +
+           (linked ? ", linked" : ", unlinked");
     return true;
+}
+
+void AlsaOutput::closeAux() noexcept
+{
+    if (aux_ != nullptr)
+    {
+        auto* aux = static_cast<snd_pcm_t*>(aux_);
+        if (device_.linkAux && pcm_ != nullptr)
+            snd_pcm_unlink(aux);
+        snd_pcm_drop(aux);
+        snd_pcm_close(aux);
+        aux_ = nullptr;
+    }
+}
+
+bool AlsaOutput::openCapture(std::string& info)
+{
+    std::string why;
+    auto* cap = openStereo(device_.inDevice, SND_PCM_STREAM_CAPTURE, rate_, period_, periods_, capS24_, why);
+    if (cap == nullptr)
+    {
+        info = why;
+        return false;
+    }
+    snd_pcm_prepare(cap);
+    snd_pcm_start(cap);
+    capIn_ = cap;
+    capPrefilled_ = false;
+    const auto n = static_cast<std::size_t>(period_) * 2;
+    capIn32_.assign(capS24_ ? n : 0, 0);
+    capIn16_.assign(capS24_ ? 0 : n, 0);
+    lineIn_.assign(n, 0.0f);
+    in_[0] = lineIn_.data();
+    in_[1] = lineIn_.data() + period_;
+    info = device_.inDevice + " capture " + (capS24_ ? "S24_LE" : "S16_LE") + " x2, unlinked";
+    return true;
+}
+
+void AlsaOutput::closeCapture() noexcept
+{
+    if (capIn_ != nullptr)
+    {
+        auto* pcm = static_cast<snd_pcm_t*>(capIn_);
+        snd_pcm_drop(pcm);
+        snd_pcm_close(pcm);
+        capIn_ = nullptr;
+    }
+    capPrefilled_ = false;
+    in_[0] = in_[1] = nullptr;
+}
+
+void AlsaOutput::readCapture() noexcept
+{
+    auto* pcm = static_cast<snd_pcm_t*>(capIn_);
+    if (pcm == nullptr)
+        return;
+    void* buf = capS24_ ? static_cast<void*>(capIn32_.data()) : static_cast<void*>(capIn16_.data());
+    const auto p = static_cast<snd_pcm_sframes_t>(period_);
+    auto avail = snd_pcm_avail_update(pcm);
+    if (avail < 0)
+    {
+        snd_pcm_recover(pcm, static_cast<int>(avail), 1);
+        snd_pcm_start(pcm);
+        capPrefilled_ = false;
+        avail = 0;
+    }
+    // RED-03 v1.0.1: IC3502 clocks SSI1 and SSI2 synchronously without drift, only an initial phase offset.
+    // Hold a 1-period pre-fill cushion in the capture ring before draining into in_[0..1] to prevent startup dropouts.
+    const snd_pcm_sframes_t prefillThreshold = buffer_ >= 3 * period_ ? 2 * p : p + p / 2;
+    if (! capPrefilled_)
+    {
+        if (avail < prefillThreshold)
+            return;
+        capPrefilled_ = true;
+    }
+    if (avail > 3 * p)
+    {
+        snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(avail - 2 * p));
+        avail = 2 * p;
+    }
+    snd_pcm_sframes_t n = 0;
+    if (avail >= p)
+    {
+        n = snd_pcm_readi(pcm, buf, period_);
+        if (n < 0)
+        {
+            if (n != -EAGAIN)
+            {
+                snd_pcm_recover(pcm, static_cast<int>(n), 1);
+                snd_pcm_start(pcm);
+                capPrefilled_ = false;
+            }
+            n = 0;
+        }
+    }
+    const auto got = static_cast<unsigned>(n);
+    if (got < period_)
+        capDrops_.fetch_add(1, std::memory_order_relaxed);
+    float* l = lineIn_.data();
+    float* r = l + period_;
+    constexpr float k24 = 1.0f / 8388608.0f, k16 = 1.0f / 32768.0f;
+    for (unsigned i = 0; i < got; ++i)
+    {
+        if (capS24_)
+        {
+            l[i] =
+                static_cast<float>(static_cast<std::int32_t>(static_cast<std::uint32_t>(capIn32_[2 * i]) << 8) >> 8) *
+                k24;
+            r[i] = static_cast<float>(static_cast<std::int32_t>(static_cast<std::uint32_t>(capIn32_[2 * i + 1]) << 8) >>
+                                      8) *
+                   k24;
+        }
+        else
+        {
+            l[i] = static_cast<float>(capIn16_[2 * i]) * k16;
+            r[i] = static_cast<float>(capIn16_[2 * i + 1]) * k16;
+        }
+    }
+    for (unsigned i = got; i < period_; ++i)
+        l[i] = r[i] = 0.0f;
 }
 
 void AlsaOutput::writeAux() noexcept
@@ -222,8 +344,8 @@ void AlsaOutput::writeAux() noexcept
 
 bool AlsaOutput::secondary(const PortInfo& p) const noexcept
 {
-    return (! device_.auxDevice.empty() && p.port == device_.auxPort)
-        || (! device_.loopDevice.empty() && p.port == AudioPort::FilterSend);
+    return (! device_.auxDevice.empty() && p.port == device_.auxPort) ||
+           (! device_.loopDevice.empty() && p.port == AudioPort::FilterSend);
 }
 
 bool AlsaOutput::openLoop(std::string& info)
@@ -231,8 +353,8 @@ bool AlsaOutput::openLoop(std::string& info)
     std::string why;
     auto* out = openStereo(device_.loopDevice, SND_PCM_STREAM_PLAYBACK, rate_, period_, periods_, loopOutS24_, why);
     auto* in = out != nullptr
-                 ? openStereo(device_.loopDevice, SND_PCM_STREAM_CAPTURE, rate_, period_, periods_, loopInS24_, why)
-                 : nullptr;
+                   ? openStereo(device_.loopDevice, SND_PCM_STREAM_CAPTURE, rate_, period_, periods_, loopInS24_, why)
+                   : nullptr;
     if (in == nullptr)
     {
         if (out != nullptr)
@@ -254,8 +376,8 @@ bool AlsaOutput::openLoop(std::string& info)
     loopIn32_.assign(loopInS24_ ? n : 0, 0);
     loopIn16_.assign(loopInS24_ ? 0 : n, 0);
     loopReturn_.assign(n, 0.0f);
-    info = device_.loopDevice + " send " + (loopOutS24_ ? "S24_LE" : "S16_LE") + " return "
-         + (loopInS24_ ? "S24_LE" : "S16_LE") + " x2, not linked";
+    info = device_.loopDevice + " send " + (loopOutS24_ ? "S24_LE" : "S16_LE") + " return " +
+           (loopInS24_ ? "S24_LE" : "S16_LE") + " x2, not linked";
     return true;
 }
 
@@ -316,8 +438,12 @@ void AlsaOutput::readLoop() noexcept
     {
         if (loopInS24_) // sign-extend the low 24 bits
         {
-            l[i] = static_cast<float>(static_cast<std::int32_t>(static_cast<std::uint32_t>(loopIn32_[2 * i]) << 8) >> 8) * k24;
-            r[i] = static_cast<float>(static_cast<std::int32_t>(static_cast<std::uint32_t>(loopIn32_[2 * i + 1]) << 8) >> 8) * k24;
+            l[i] =
+                static_cast<float>(static_cast<std::int32_t>(static_cast<std::uint32_t>(loopIn32_[2 * i]) << 8) >> 8) *
+                k24;
+            r[i] = static_cast<float>(
+                       static_cast<std::int32_t>(static_cast<std::uint32_t>(loopIn32_[2 * i + 1]) << 8) >> 8) *
+                   k24;
         }
         else
         {
@@ -410,14 +536,13 @@ bool AlsaOutput::open(unsigned wantPeriod, unsigned wantPeriods, bool exactPerio
     unsigned rate = config_.sampleRate;
     snd_pcm_uframes_t period = wantPeriod, buffer = static_cast<snd_pcm_uframes_t>(wantPeriod) * wantPeriods;
     int dir = 0;
-    if ((err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0
-        || (err = snd_pcm_hw_params_set_format(pcm, hw, SND_PCM_FORMAT_S16_LE)) < 0
-        || (err = snd_pcm_hw_params_set_channels(pcm, hw, device_.channels)) < 0
-        || (err = snd_pcm_hw_params_set_rate_near(pcm, hw, &rate, &dir)) < 0
-        || (err = exactPeriod ? snd_pcm_hw_params_set_period_size(pcm, hw, period, 0)
-                              : snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir)) < 0
-        || (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0
-        || (err = snd_pcm_hw_params(pcm, hw)) < 0)
+    if ((err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
+        (err = snd_pcm_hw_params_set_format(pcm, hw, SND_PCM_FORMAT_S16_LE)) < 0 ||
+        (err = snd_pcm_hw_params_set_channels(pcm, hw, device_.channels)) < 0 ||
+        (err = snd_pcm_hw_params_set_rate_near(pcm, hw, &rate, &dir)) < 0 ||
+        (err = exactPeriod ? snd_pcm_hw_params_set_period_size(pcm, hw, period, 0)
+                           : snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir)) < 0 ||
+        (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0 || (err = snd_pcm_hw_params(pcm, hw)) < 0)
     {
         info = "alsa: hw params on " + device_.device + ": " + snd_strerror(err);
         snd_pcm_close(pcm);
@@ -461,8 +586,10 @@ bool AlsaOutput::start(const AudioConfig& config, engine::AudioProcessor& proces
     stop();
     config_ = config;
     processor_ = &processor;
-    const unsigned wantPeriod = std::clamp(envUnsigned("_AUDIO_PERIOD", device_.periodFrames ? device_.periodFrames : config.periodFrames), 32u, 2048u);
-    const unsigned wantPeriods = std::clamp(envUnsigned("_AUDIO_PERIODS", device_.periods ? device_.periods : config.periods), 2u, 8u);
+    const unsigned wantPeriod = std::clamp(
+        envUnsigned("_AUDIO_PERIOD", device_.periodFrames ? device_.periodFrames : config.periodFrames), 32u, 2048u);
+    const unsigned wantPeriods =
+        std::clamp(envUnsigned("_AUDIO_PERIODS", device_.periods ? device_.periods : config.periods), 2u, 8u);
     if (! open(wantPeriod, wantPeriods, false, info))
         return false;
     // The second PCM (imx6 PHONES); its port is absent when it does not open.
@@ -473,21 +600,27 @@ bool AlsaOutput::start(const AudioConfig& config, engine::AudioProcessor& proces
     if (hasAux)
     {
         const bool ok = device_.auxChannels >= 2 && openAux(auxInfo);
-        ports_[auxIndex] = {device_.auxPort, static_cast<std::int8_t>(ok ? 0 : -1), static_cast<std::int8_t>(ok ? 1 : -1)};
+        ports_[auxIndex] = {device_.auxPort, static_cast<std::int8_t>(ok ? 0 : -1),
+                            static_cast<std::int8_t>(ok ? 1 : -1)};
         const std::size_t auxSamples = ok ? static_cast<std::size_t>(period_) * device_.auxChannels : 0;
         auxInterleaved_.assign(ok && ! auxS24_ ? auxSamples : 0, 0);
         auxInterleaved32_.assign(ok && auxS24_ ? auxSamples : 0, 0);
         if (! ok)
             auxInfo = "unavailable: " + auxInfo;
     }
+    std::string capInfo;
+    const bool hasCap = ! device_.inDevice.empty();
+    in_.fill(nullptr);
+    if (hasCap && ! openCapture(capInfo))
+        capInfo = "unavailable: " + capInfo;
     std::string loopInfo;
     const bool hasLoop = ! device_.loopDevice.empty();
     constexpr auto loopIndex = static_cast<std::size_t>(AudioPort::FilterSend);
-    in_.fill(nullptr);
     if (hasLoop)
     {
         const bool ok = openLoop(loopInfo);
-        ports_[loopIndex] = {AudioPort::FilterSend, static_cast<std::int8_t>(ok ? 0 : -1), static_cast<std::int8_t>(ok ? 1 : -1)};
+        ports_[loopIndex] = {AudioPort::FilterSend, static_cast<std::int8_t>(ok ? 0 : -1),
+                             static_cast<std::int8_t>(ok ? 1 : -1)};
         if (ok)
         {
             in_[2] = loopReturn_.data();
@@ -504,12 +637,13 @@ bool AlsaOutput::start(const AudioConfig& config, engine::AudioProcessor& proces
     // Everything the audio thread touches is sized here (no allocation in run()): the engine renders planar float
     // into one period per live port channel; absent ports get null pointers; silent channels stay zero.
     interleaved_.assign(static_cast<std::size_t>(period_) * device_.channels, 0);
-    const auto live = [&](const PortInfo& p) {
+    const auto live = [&](const PortInfo& p)
+    {
         if (hasLoop && p.port == AudioPort::FilterSend)
             return loopOut_ != nullptr;
         return isAux(p) ? aux_ != nullptr
-                        : p.left >= 0 && p.left < static_cast<int>(device_.channels) && p.right >= 0
-                              && p.right < static_cast<int>(device_.channels);
+                        : p.left >= 0 && p.left < static_cast<int>(device_.channels) && p.right >= 0 &&
+                              p.right < static_cast<int>(device_.channels);
     };
     int liveChannels = 0;
     for (const auto& p : ports_)
@@ -533,16 +667,19 @@ bool AlsaOutput::start(const AudioConfig& config, engine::AudioProcessor& proces
     const double latencyMs = 1000.0 * buffer_ / (rate_ > 0 ? rate_ : 1);
     char ms[16];
     std::snprintf(ms, sizeof ms, "%.1f", latencyMs);
-    info = "alsa: " + device_.device + " S16_LE x" + std::to_string(device_.channels) + " " + std::to_string(rate_) + " Hz, period "
-         + std::to_string(period_) + " frames, buffer " + std::to_string(buffer_) + " frames (" + std::to_string(periods_)
-         + " periods, " + ms + " ms), MAIN = ch " + std::to_string(ports_[0].left) + "/" + std::to_string(ports_[0].right);
+    info = "alsa: " + device_.device + " S16_LE x" + std::to_string(device_.channels) + " " + std::to_string(rate_) +
+           " Hz, period " + std::to_string(period_) + " frames, buffer " + std::to_string(buffer_) + " frames (" +
+           std::to_string(periods_) + " periods, " + ms + " ms), MAIN = ch " + std::to_string(ports_[0].left) + "/" +
+           std::to_string(ports_[0].right);
     static constexpr const char* kNames[] = {"MAIN", "OUT3-4", "OUT5-6", "OUT7-8", "PHONES", "FILTER SEND"};
     for (std::size_t p = 1; p < ports_.size(); ++p)
         if (! isAux(ports_[p]) && live(ports_[p]))
-            info += std::string(", ") + kNames[p] + " = ch " + std::to_string(ports_[p].left) + "/"
-                  + std::to_string(ports_[p].right);
+            info += std::string(", ") + kNames[p] + " = ch " + std::to_string(ports_[p].left) + "/" +
+                    std::to_string(ports_[p].right);
     if (hasAux)
         info += std::string(", ") + kNames[auxIndex] + " = " + auxInfo;
+    if (hasCap)
+        info += std::string(", LINE IN = ") + capInfo;
     if (hasLoop)
         info += std::string(", ") + kNames[loopIndex] + " + RETURN = " + loopInfo;
     return true;
@@ -553,23 +690,17 @@ void AlsaOutput::stop()
     quit_ = true;
     if (thread_.joinable())
         thread_.join();
-    if (aux_ != nullptr)
-    {
-        snd_pcm_t* aux = static_cast<snd_pcm_t*>(aux_);
-        if (pcm_ != nullptr)
-            snd_pcm_unlink(aux);
-        snd_pcm_drop(aux);
-        snd_pcm_close(aux);
-        aux_ = nullptr;
-    }
+    // RED-09: strictly tear down SSI3 slave (loop) -> SSI2 capture -> SSI2 master (aux) -> SSI1 (pcm).
     closeLoop();
+    closeCapture();
+    closeAux();
     close();
 }
 
 AudioStats AlsaOutput::stats() const noexcept
 {
-    AudioStats s {periodsDone_.load(std::memory_order_relaxed), xruns_.load(std::memory_order_relaxed), rate_, period_,
-                  realtime_.load(std::memory_order_relaxed)};
+    AudioStats s{periodsDone_.load(std::memory_order_relaxed), xruns_.load(std::memory_order_relaxed), rate_, period_,
+                 realtime_.load(std::memory_order_relaxed)};
     if (loopIn_ != nullptr)
     {
         s.loopFrames = static_cast<std::int64_t>(loopFrames_.load(std::memory_order_relaxed));
@@ -577,6 +708,21 @@ AudioStats AlsaOutput::stats() const noexcept
         s.loopLive = loopLive_.load(std::memory_order_relaxed);
         s.loopSendPeak = loopSendPeak_.exchange(0.0f, std::memory_order_relaxed);
         s.loopReturnPeak = loopReturnPeak_.exchange(0.0f, std::memory_order_relaxed);
+    }
+    return s;
+}
+
+AudioStats AlsaOutput::statsPeek() const noexcept
+{
+    AudioStats s{periodsDone_.load(std::memory_order_relaxed), xruns_.load(std::memory_order_relaxed), rate_, period_,
+                 realtime_.load(std::memory_order_relaxed)};
+    if (loopIn_ != nullptr)
+    {
+        s.loopFrames = static_cast<std::int64_t>(loopFrames_.load(std::memory_order_relaxed));
+        s.loopDrops = loopDrops_.load(std::memory_order_relaxed);
+        s.loopLive = loopLive_.load(std::memory_order_relaxed);
+        s.loopSendPeak = loopSendPeak_.load(std::memory_order_relaxed);
+        s.loopReturnPeak = loopReturnPeak_.load(std::memory_order_relaxed);
     }
     return s;
 }
@@ -607,7 +753,11 @@ bool AlsaOutput::reopen() noexcept
 {
     // Failure path only (the codec is gone or wedged): there is no audio to protect, so this thread may allocate
     // (snd_pcm_open), sleep and retry. Same period and rate, or keep trying: the engine's buffers stay as they are.
+    // RED-09: full teardown in slave-first order (loop -> capture -> aux -> main) before atomic reopen.
     core::rt::ScopedAllowAllocation allow;
+    closeLoop();
+    closeCapture();
+    closeAux();
     close();
     while (! quit_.load(std::memory_order_relaxed))
     {
@@ -615,8 +765,23 @@ bool AlsaOutput::reopen() noexcept
         std::string info;
         if (open(period_, periods_ > 1 ? periods_ : 2, true, info))
         {
+            if (! device_.auxDevice.empty() && device_.auxChannels >= 2)
+                (void)openAux(info);
+            if (! device_.inDevice.empty())
+                (void)openCapture(info);
+            if (! device_.loopDevice.empty() && openLoop(info))
+            {
+                in_[2] = loopReturn_.data();
+                in_[3] = loopReturn_.data() + period_;
+                returnLive_ = true;
+                loopStarved_ = 0;
+            }
             reopens_.fetch_add(1, std::memory_order_relaxed);
-            std::fill(interleaved_.begin(), interleaved_.end(), std::int16_t {0});
+            std::fill(interleaved_.begin(), interleaved_.end(), std::int16_t{0});
+            std::fill(auxInterleaved_.begin(), auxInterleaved_.end(), std::int16_t{0});
+            std::fill(auxInterleaved32_.begin(), auxInterleaved32_.end(), std::int32_t{0});
+            std::fill(lineIn_.begin(), lineIn_.end(), 0.0f);
+            std::fill(loopReturn_.begin(), loopReturn_.end(), 0.0f);
             return true;
         }
     }
@@ -630,14 +795,13 @@ void AlsaOutput::run()
     core::rt::enableFlushToZero();
     core::rt::ScopedRealtimeThread realtime;
     const unsigned ch = device_.channels;
-    const bool loop = loopIn_ != nullptr;
-    const engine::AudioIO io {out_.data(), static_cast<int>(AudioPort::Count), loop ? in_.data() : nullptr, loop ? 4 : 0,
-                              static_cast<int>(period_), 0};
     while (! quit_.load(std::memory_order_relaxed))
     {
-        engine::AudioIO now = io;
-        now.hostTimeNs = monotonicNs();
-        readLoop(); // the analog filter's return of the last period (no-op without the loop)
+        readCapture(); // physical LINE IN (IC5203) into in_[0..1]
+        readLoop();    // the analog filter's return of the last period into in_[2..3]
+        const bool hasInput = capIn_ != nullptr || loopIn_ != nullptr;
+        engine::AudioIO now{out_.data(),      static_cast<int>(AudioPort::Count), hasInput ? in_.data() : nullptr,
+                            hasInput ? 4 : 0, static_cast<int>(period_),          monotonicNs()};
         processor_->process(now);
         convert();
         snd_pcm_uframes_t done = 0;
@@ -656,9 +820,9 @@ void AlsaOutput::run()
                 xruns_.fetch_add(1, std::memory_order_relaxed);
             if (snd_pcm_recover(pcm, static_cast<int>(n), 1) < 0 && ! reopen())
                 return; // stop() was called while the device was gone
-            break; // drop the rest of this period: the stream restarts with the next one
+            break;      // drop the rest of this period: the stream restarts with the next one
         }
-        writeAux(); // PHONES on the second PCM, non-blocking
+        writeAux();  // PHONES on the second PCM, non-blocking
         writeLoop(); // the analog filter's send, non-blocking
         periodsDone_.fetch_add(1, std::memory_order_relaxed);
     }

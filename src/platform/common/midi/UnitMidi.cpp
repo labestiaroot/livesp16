@@ -16,19 +16,29 @@ UnitPort classify(std::string_view id, std::string_view name) noexcept
     return UnitPort::None;
 }
 
-int fixedSlot(UnitPort p) noexcept { return p == UnitPort::Din ? 0 : p == UnitPort::Usb ? 1 : -1; }
+int fixedSlot(UnitPort p) noexcept
+{
+    return p == UnitPort::Din ? 0 : p == UnitPort::Usb ? 1 : -1;
+}
 
 int realtimeCode(std::uint8_t status) noexcept
 {
     switch (status)
     {
-        case 0xF8: return 0; // timing clock
-        case 0xFA: return 1; // start
-        case 0xFB: return 2; // continue
-        case 0xFC: return 3; // stop
-        case 0xFE: return 4; // active sensing
-        case 0xFF: return 5; // system reset
-        default: return -1;
+    case 0xF8:
+        return 0; // timing clock
+    case 0xFA:
+        return 1; // start
+    case 0xFB:
+        return 2; // continue
+    case 0xFC:
+        return 3; // stop
+    case 0xFE:
+        return 4; // active sensing
+    case 0xFF:
+        return 5; // system reset
+    default:
+        return -1;
     }
 }
 

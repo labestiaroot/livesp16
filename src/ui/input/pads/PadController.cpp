@@ -19,11 +19,16 @@ io::PadMode lampMode(PadMode m) noexcept
 {
     switch (m)
     {
-        case PadMode::Play: return io::PadMode::None;
-        case PadMode::Track: return io::PadMode::Track;
-        case PadMode::Mute: return io::PadMode::Mute;
-        case PadMode::Slice: return io::PadMode::Slice;
-        case PadMode::Scale: return io::PadMode::Scale;
+    case PadMode::Play:
+        return io::PadMode::None;
+    case PadMode::Track:
+        return io::PadMode::Track;
+    case PadMode::Mute:
+        return io::PadMode::Mute;
+    case PadMode::Slice:
+        return io::PadMode::Slice;
+    case PadMode::Scale:
+        return io::PadMode::Scale;
     }
     return io::PadMode::None;
 }
@@ -49,7 +54,7 @@ int PadController::scene() const noexcept
 void PadController::post(std::string_view id, float value)
 {
     if (const auto pid = params_.idOf(id); pid && pid->valid())
-        bridge_.post(engine::ParamChange {*pid, 0xFFFF, value, 0});
+        bridge_.post(engine::ParamChange{*pid, 0xFFFF, value, 0});
 }
 
 void PadController::select(int track)
@@ -129,7 +134,7 @@ void PadController::onPad(int pad, int rawVelocity, bool shift, bool pressed, do
     if (! pressed)
     {
         // Releases always come from here (no source pushes them): the engine sends it to the track the press played.
-        bridge_.post(engine::TriggerNow {static_cast<std::uint8_t>(pad), 0, 60, static_cast<std::int8_t>(pad)});
+        bridge_.post(engine::TriggerNow{static_cast<std::uint8_t>(pad), 0, 60, static_cast<std::int8_t>(pad)});
         return;
     }
     onShift(shift);
@@ -157,29 +162,31 @@ void PadController::onPad(int pad, int rawVelocity, bool shift, bool pressed, do
     else
         switch (mode_)
         {
-            case PadMode::Play:
-                select(pad); // pad n plays and selects track n
-                sounds = true;
-                break;
-            case PadMode::Track: select(pad); break; // no sound (PAD-004; our choice)
-            case PadMode::Mute:
-                if (cmd::hasProject(bus_))
+        case PadMode::Play:
+            select(pad); // pad n plays and selects track n
+            sounds = true;
+            break;
+        case PadMode::Track:
+            select(pad);
+            break; // no sound (PAD-004; our choice)
+        case PadMode::Mute:
+            if (cmd::hasProject(bus_))
+            {
+                const auto& p = cmd::project(bus_);
+                if (shift)
                 {
-                    const auto& p = cmd::project(bus_);
-                    if (shift)
-                    {
-                        if (auto group = cmd::track::muteOthers(p, scene(), pad))
-                            bus_.execute(std::move(group));
-                    }
-                    else
-                        bus_.execute(cmd::track::toggleMute(p, scene(), pad));
+                    if (auto group = cmd::track::muteOthers(p, scene(), pad))
+                        bus_.execute(std::move(group));
                 }
-                break;
-            case PadMode::Slice:
-            case PadMode::Scale:
-                track = selection_.selected() & 15;
-                sounds = true;
-                break;
+                else
+                    bus_.execute(cmd::track::toggleMute(p, scene(), pad));
+            }
+            break;
+        case PadMode::Slice:
+        case PadMode::Scale:
+            track = selection_.selected() & 15;
+            sounds = true;
+            break;
         }
     if (! sounds)
         return;
@@ -189,8 +196,8 @@ void PadController::onPad(int pad, int rawVelocity, bool shift, bool pressed, do
     {
         const int v = applyVelocityCurve(rawVelocity, curve_, fixed_);
         if (v > 0)
-            bridge_.post(engine::TriggerNow {static_cast<std::uint8_t>(pad), static_cast<std::uint8_t>(v), 60,
-                                             static_cast<std::int8_t>(pad)});
+            bridge_.post(engine::TriggerNow{static_cast<std::uint8_t>(pad), static_cast<std::uint8_t>(v), 60,
+                                            static_cast<std::int8_t>(pad)});
     }
 }
 
@@ -228,7 +235,8 @@ bool PadController::handle(const io::ControlEvent& e)
         }
     if (io::isPad(e.control) && (e.kind == Kind::Press || e.kind == Kind::Release))
     {
-        const bool direct = e.source == io::kSourcePanel || e.source == io::kSourceKeyboard || e.source >= io::kSourceMidi;
+        const bool direct =
+            e.source == io::kSourcePanel || e.source == io::kSourceKeyboard || e.source >= io::kSourceMidi;
         onPad(io::indexOf(e.control) - 1, e.value, shift_, e.kind == Kind::Press, e.timeMs, direct);
         return true;
     }
@@ -311,7 +319,8 @@ void PadController::paintLamps(io::LampSink& sink, double nowMs, const engine::M
         }
         if (hasContent)
             lamp.hasContent = hasContent(t);
-        lamp.lastHitMs = onSelected ? lastPadHit_[static_cast<std::size_t>(pad)] : lastHit_[static_cast<std::size_t>(t)];
+        lamp.lastHitMs =
+            onSelected ? lastPadHit_[static_cast<std::size_t>(pad)] : lastHit_[static_cast<std::size_t>(t)];
         lamp.selected = t == selected;
         if (mode_ == PadMode::Slice) // UI-152: the pads holding a slice of the selected track
             lamp.inSlices = (slicePad ? slicePad(selected, pad) : pad) >= 0;
@@ -335,9 +344,12 @@ void PadController::paintLamps(io::LampSink& sink, double nowMs, const engine::M
 void forwardTrackChanges(const core::ChangeSet& changes, const core::model::Project& p, engine::EngineBridge& bridge,
                          const core::ParamRegistry& params)
 {
-    cmd::track::forEachTrackChange(changes, p, [&](int scene, int track, std::string_view id, float value) {
-        if (const auto pid = params.idOf(id); pid && pid->valid())
-            bridge.post(engine::ParamChange {*pid, static_cast<std::uint16_t>((scene << 4) | track), value, 0});
-    });
+    cmd::track::forEachTrackChange(
+        changes, p,
+        [&](int scene, int track, std::string_view id, float value)
+        {
+            if (const auto pid = params.idOf(id); pid && pid->valid())
+                bridge.post(engine::ParamChange{*pid, static_cast<std::uint16_t>((scene << 4) | track), value, 0});
+        });
 }
 } // namespace ui::input::pads

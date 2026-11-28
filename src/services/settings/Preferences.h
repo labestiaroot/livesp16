@@ -63,8 +63,8 @@ struct PrefSpec
     std::string_view key, label, section;
     core::ParamType type = core::ParamType::Integer;
     float minValue = 0, maxValue = 1, def = 0;
-    std::span<const std::string_view> values {};
-    std::string_view featureFlag {};
+    std::span<const std::string_view> values{};
+    std::string_view featureFlag{};
 };
 
 class PrefRegistry
@@ -100,7 +100,7 @@ public:
     explicit Preferences(const core::ParamRegistry& = core::builtinParams(), Executor = {});
     ~Preferences(); // waits for a write in flight (does not start one: call flush() first)
     Preferences(const Preferences&) = delete;
-    Preferences& operator= (const Preferences&) = delete;
+    Preferences& operator=(const Preferences&) = delete;
 
     // Reads `file` (and remembers it as the save target). Missing = the defaults (ok). Migrates older schemas; a
     // corrupt file is moved aside and reported (the defaults are used either way).
@@ -129,7 +129,7 @@ public:
     bool dirty() const noexcept { return dirty_; }
     bool writing() const noexcept { return inFlight_->load(); }
     int writes() const noexcept { return writes_->load(); } // completed writes
-    std::string lastError() const;                           // of the last write ("" = ok)
+    std::string lastError() const;                          // of the last write ("" = ok)
 
     // SET-012: the preferences plus every user controller profile (*.json of the profiles folder) in one file;
     // import applies the values (observers run) and writes the profiles back.
@@ -182,7 +182,7 @@ public:
     static constexpr std::string_view kMaster = "ext.enabled";
     explicit FeatureFlags(const Preferences& prefs) noexcept : prefs_(prefs) {}
     bool isOn(std::string_view flag) const noexcept; // "" = always on; "ext.x" or "x"
-    std::vector<std::string> enabled() const;         // the flags that are on (without "ext.")
+    std::vector<std::string> enabled() const;        // the flags that are on (without "ext.")
 
 private:
     const Preferences& prefs_;

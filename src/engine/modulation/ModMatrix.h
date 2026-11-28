@@ -22,7 +22,8 @@
 // "the LFO does nothing until that type returns"; stale() reports it). Every other id goes to the ParamStateSink.
 //
 // Threads: everything but prepare() runs on the audio thread, inside the engine block, in this order:
-//   step 6 sequencer/router (triggers, step locks)  →  sources call set()/clear()  →  applyBlock() once  →  step 8 voices
+//   step 6 sequencer/router (triggers, step locks)  →  sources call set()/clear()  →  applyBlock() once  →  step 8
+//   voices
 // so set() may be called any number of times per block (the last value wins) and applyBlock() turns the block's
 // values into at most one call per destination. Fixed arrays (16 tracks × 8 destination slots × 4 sources); nothing
 // allocates, locks or does I/O after prepare(). Dirty flags: a slot is applied when its value changed, when it was
@@ -63,8 +64,14 @@ constexpr int kModSources = static_cast<int>(ModSource::Count);
 // playback.pitch is −24…+24 st (core/params/catalogue/playback.cpp): a pitch offset in cents as a normalised Offset,
 // and back. Transpose ±24 st = ±0.5; the ribbon's +200 cents = 200 / 4800.
 constexpr float kPitchSpanCents = 4800.0f;
-constexpr float pitchOffset01(float cents) noexcept { return cents / kPitchSpanCents; }
-constexpr float pitchOffsetCents(float offset01) noexcept { return offset01 * kPitchSpanCents; }
+constexpr float pitchOffset01(float cents) noexcept
+{
+    return cents / kPitchSpanCents;
+}
+constexpr float pitchOffsetCents(float offset01) noexcept
+{
+    return offset01 * kPitchSpanCents;
+}
 
 // The block's modulation of one destination, as the destination applies it.
 struct ModValue
@@ -106,18 +113,19 @@ public:
     // Source `src`'s contribution to `dest` of `track` (replaces its previous one there). false = invalid track or
     // id, or no free destination slot on the track (the contribution is dropped).
     bool set(int track, core::ParamId dest, ModSource src, ModKind kind, float value01) noexcept;
-    void clear(int track, ModSource src) noexcept;                        // every destination of src on the track
-    void clear(int track, core::ParamId dest, ModSource src) noexcept;    // one destination
-    void clearAll(ModSource src) noexcept;                                // every track (e.g. ribbon release)
+    void clear(int track, ModSource src) noexcept;                     // every destination of src on the track
+    void clear(int track, core::ParamId dest, ModSource src) noexcept; // one destination
+    void clearAll(ModSource src) noexcept;                             // every track (e.g. ribbon release)
     void touch(int track) noexcept; // the track's bases changed: re-apply its active destinations this block
     void touchAll() noexcept;       // scene switch
+    void swapTracks(int a, int b) noexcept;
 
     // Once per block, after the step locks and before the voices (see above).
     void applyBlock(fx::FxSlotBank& fx, ParamStateSink& sink) noexcept;
 
     // ---- inspection (audio thread; tests and the stages) ----
-    ModValue value(int track, core::ParamId dest) const noexcept;                         // zero if not modulated
-    float contribution(int track, core::ParamId dest, ModSource src) const noexcept;      // 0 if none
+    ModValue value(int track, core::ParamId dest) const noexcept;                    // zero if not modulated
+    float contribution(int track, core::ParamId dest, ModSource src) const noexcept; // 0 if none
     bool modulated(int track, core::ParamId dest) const noexcept;
     int activeDestinations(int track) const noexcept;
     // An FX destination skipped by the last applyBlock() because its effect type is not in the slot (FX-085).
@@ -126,8 +134,8 @@ public:
 private:
     struct Slot
     {
-        core::ParamId dest {};
-        float value[kModSources] {};
+        core::ParamId dest{};
+        float value[kModSources]{};
         std::uint8_t sources = 0;   // bit s = source s contributes
         std::uint8_t overrides = 0; // bit s = source s is an Override
         bool dirty = false;         // apply in the next applyBlock()
@@ -136,14 +144,14 @@ private:
     };
     struct Track
     {
-        std::array<Slot, kModDestsPerTrack> slot {};
+        std::array<Slot, kModDestsPerTrack> slot{};
         std::uint8_t used = 0; // bit i = slot i has a destination (active or waiting for its release)
     };
     Slot* find(int track, core::ParamId dest) noexcept;
     const Slot* find(int track, core::ParamId dest) const noexcept;
     static ModValue sum(const Slot&) noexcept;
 
-    std::array<Track, kModTracks> tracks_ {};
+    std::array<Track, kModTracks> tracks_{};
     int numTracks_ = kModTracks, numDests_ = kModDestsPerTrack;
 };
 } // namespace engine::modulation

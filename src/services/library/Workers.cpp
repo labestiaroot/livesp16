@@ -12,7 +12,7 @@ Workers::Workers(int threads)
         threads_.emplace_back(
             [this]
             {
-                (void) core::threads::apply(core::threads::Role::Worker, "worker"); // below the UI (nice)
+                (void)core::threads::apply(core::threads::Role::Worker, "worker"); // below the UI (nice)
                 loop();
             });
 }

@@ -1,6 +1,6 @@
 // Helpers for the sampling tests: an Engine with a capture hub installed through the bridge (as the
-// sampling session does), a driver that feeds a synthetic input through AudioIO::in (the engine's block adapter adds its
-// 64-frame input latency, a simulated device latency can be added on top), and the parameter ids.
+// sampling session does), a driver that feeds a synthetic input through AudioIO::in (the engine's block adapter adds
+// its 64-frame input latency, a simulated device latency can be added on top), and the parameter ids.
 #pragma once
 
 #include "tests/unit/engine/EngineTestUtil.h"
@@ -19,11 +19,14 @@
 
 namespace smptest
 {
-inline core::ParamId id(std::string_view name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+inline core::ParamId id(std::string_view name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 inline bool param(engine::Engine& e, std::string_view name, float value, std::uint16_t scope = 0)
 {
-    return e.bridge().post(engine::ParamChange {id(name), scope, value, 0});
+    return e.bridge().post(engine::ParamChange{id(name), scope, value, 0});
 }
 
 // A hub with `seconds` of ring, installed in the engine (the engine holds one reference, the returned pointer is the
@@ -34,7 +37,7 @@ struct HubRef
     HubRef() = default;
     explicit HubRef(core::sampling::CaptureHub* h) : hub(h) {}
     HubRef(const HubRef&) = delete;
-    HubRef& operator= (const HubRef&) = delete;
+    HubRef& operator=(const HubRef&) = delete;
     HubRef(HubRef&& o) noexcept : hub(o.hub) { o.hub = nullptr; }
     ~HubRef()
     {
@@ -50,7 +53,7 @@ inline HubRef installHub(engine::Engine& e, double seconds = 30.0)
     h->sampleRate = e.sampleRate();
     REQUIRE(h->ring.allocate(static_cast<std::int64_t>(seconds * e.sampleRate())));
     h->retain(); // the engine's
-    REQUIRE(e.bridge().post(engine::ObjectSwap {engine::sampling::kCaptureHubSlot, h}));
+    REQUIRE(e.bridge().post(engine::ObjectSwap{engine::sampling::kCaptureHubSlot, h}));
     return HubRef(h);
 }
 
@@ -80,7 +83,7 @@ struct Driver
                 in(pos, n, inL.data(), inR.data());
             float* out[2] = {outL.data(), outR.data()};
             const float* ins[2] = {inL.data(), inR.data()};
-            e.process(engine::AudioIO {out, 1, in ? ins : nullptr, in ? 2 : 0, n, 0});
+            e.process(engine::AudioIO{out, 1, in ? ins : nullptr, in ? 2 : 0, n, 0});
             if (collect)
                 mainL.insert(mainL.end(), outL.begin(), outL.begin() + n);
             pos += n;
@@ -93,7 +96,8 @@ struct Driver
 // simulated device input latency), silence elsewhere.
 inline InputFn clicks(std::int64_t first, std::int64_t spacing, std::int64_t delay, float amp = 0.5f, int width = 1)
 {
-    return [=](std::int64_t pos, int n, float* l, float* r) {
+    return [=](std::int64_t pos, int n, float* l, float* r)
+    {
         for (int i = 0; i < n; ++i)
         {
             const std::int64_t t = pos + i - delay - first;

@@ -3,7 +3,7 @@
 #include <array>
 
 #if APP_SAMPLING_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 namespace engine::sampling
@@ -14,7 +14,7 @@ namespace
 // further step × 10^(1/20).
 constexpr std::array<float, 41> makeGains() noexcept
 {
-    std::array<float, 41> g {};
+    std::array<float, 41> g{};
     constexpr double step = 1.1220184543019633; // 10^(1/20)
     double v = 0.001;
     for (int i = 0; i < 41; ++i)
@@ -26,7 +26,10 @@ constexpr std::array<float, 41> makeGains() noexcept
 }
 constexpr auto kGains = makeGains();
 
-inline float absf(float x) noexcept { return x < 0.0f ? -x : x; }
+inline float absf(float x) noexcept
+{
+    return x < 0.0f ? -x : x;
+}
 } // namespace
 
 float thresholdGain(int index) noexcept

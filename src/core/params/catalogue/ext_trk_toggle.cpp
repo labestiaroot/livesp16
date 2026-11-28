@@ -19,9 +19,18 @@ constexpr std::string_view offOnLabels[] = {"OFF", "ON"};
 
 void addExtToggleParams(ParamRegistry& r)
 {
-    r.add({.id = "ext.toggle.track", .label = "TOGGLE", .shortLabel = "TOGGLE", .group = "TRACK",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels,
-           .featureFlag = "ext.trk.toggle", .scope = ParamScope::Track, .storage = {.key = "ext.toggle.track"}});
+    r.add({.id = "ext.toggle.track",
+           .label = "TOGGLE",
+           .shortLabel = "TOGGLE",
+           .group = "TRACK",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .featureFlag = "ext.trk.toggle",
+           .scope = ParamScope::Track,
+           .storage = {.key = "ext.toggle.track"}});
 }
 } // namespace
 } // namespace core

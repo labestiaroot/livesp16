@@ -59,7 +59,7 @@ TEST_CASE("slice.pads: SLICE lamps light the pads holding a slice and flash the 
         if (const auto* t = std::get_if<engine::TriggerNow>(&m); t != nullptr && t->pad == 2)
             posted = true;
     CHECK(posted); // the engine routes it to the selected track's slice
-    frames = 0; // no sample: the engine's default view (16 slices)
+    frames = 0;    // no sample: the engine's default view (16 slices)
     pads.paintLamps(lamps, 2000.0, meters);
     CHECK(lamps.lamps[io::pad(16)].second > 0);
 }

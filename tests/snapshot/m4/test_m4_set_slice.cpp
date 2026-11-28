@@ -27,12 +27,12 @@ constexpr std::int64_t kFrames = 176400;
 struct SliceFixture
 {
     M4Fixture m;
-    m1test::DemoSample beat {"beat"};
+    m1test::DemoSample beat{"beat"};
     SliceFixture()
     {
         ui::m1::SampleViews::instance().setProvider(
-            [this](int t) { return t == 5 ? beat.view("Beat_120bpm_2bar") : ui::m1::SampleView {}; });
-        ui::slice::sliceLive() = ui::slice::SliceLive {};
+            [this](int t) { return t == 5 ? beat.view("Beat_120bpm_2bar") : ui::m1::SampleView{}; });
+        ui::slice::sliceLive() = ui::slice::SliceLive{};
         auto& st = m.state();
         st.selectedTrack = 5;
         st.tracks[4].typeBadge = "SMPL";
@@ -43,7 +43,7 @@ struct SliceFixture
     ~SliceFixture()
     {
         ui::m1::SampleViews::instance().setProvider({});
-        ui::slice::sliceLive() = ui::slice::SliceLive {};
+        ui::slice::sliceLive() = ui::slice::SliceLive{};
     }
     const core::model::SliceSettings& slices() { return sc::settings(ui::m2::Session::instance().project(), 0, 4); }
     cs::SlicePoints points() { return cs::slicePoints(slices(), kFrames); }
@@ -140,7 +140,7 @@ TEST_CASE("m4ui.set_slice: ADD SLICE / DELETE SLICE (disabled in place for grid 
     s.push();     // ADD SLICE (focused): the mid-point of slice 3
     REQUIRE(s.points().count == 17);
     CHECK(s.points().start(3) == 2 * 11025 + 11025 / 2);
-    CHECK(s.m.hasText("4")); // the new slice is selected (slice 4)
+    CHECK(s.m.hasText("4"));              // the new slice is selected (slice 4)
     s.m.f.turn(io::Control::Selector, 1); // DELETE SLICE: enabled now
     s.m.f.settle();
     s.push();

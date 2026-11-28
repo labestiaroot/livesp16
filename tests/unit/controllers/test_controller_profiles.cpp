@@ -35,7 +35,8 @@ std::vector<std::string> profileFiles()
         while (const dirent* e = readdir(d))
         {
             const std::string n = e->d_name;
-            if (n.size() > 5 && n.compare(n.size() - 5, 5, ".json") == 0 && n != "panel.json") // panel.json: imx6 wiring
+            if (n.size() > 5 && n.compare(n.size() - 5, 5, ".json") == 0 &&
+                n != "panel.json") // panel.json: imx6 wiring
                 out.push_back(n);
         }
         closedir(d);
@@ -75,7 +76,8 @@ TEST_CASE("test_controller_profiles: every JSON profile in resources/controllers
     for (const auto& t : ctl::builtinProfileTexts())
     {
         INFO(t.file);
-        CHECK(std::string(t.json) == read(std::string(APP_SOURCE_DIR) + "/resources/controllers/" + std::string(t.file)));
+        CHECK(std::string(t.json) ==
+              read(std::string(APP_SOURCE_DIR) + "/resources/controllers/" + std::string(t.file)));
     }
     REQUIRE(ctl::builtinProfiles().size() == 2);
     CHECK(ctl::builtinProfiles()[0].builtin);
@@ -122,8 +124,7 @@ TEST_CASE("Generic 16 + 8 is UI-131 (pads 36-51 ch 10, encoders, transport, shif
     CHECK(g.lamps.size() == 19); // 16 pads + PLAY / STOP / REC
 }
 
-TEST_CASE("Reference sampler MIDI OUT is UI-134 (pads from 60, CC1 / CC2 pages, start / stop)",
-          "[controllers]")
+TEST_CASE("Reference sampler MIDI OUT is UI-134 (pads from 60, CC1 / CC2 pages, start / stop)", "[controllers]")
 {
     const auto& r = ctl::builtinProfiles()[1];
     REQUIRE(r.id == ctl::kReferenceProfileId);
@@ -149,29 +150,32 @@ TEST_CASE("Reference sampler MIDI OUT is UI-134 (pads from 60, CC1 / CC2 pages, 
 
 TEST_CASE("the validator names the problem", "[controllers]")
 {
-    auto bad = [](const std::string& text) {
+    auto bad = [](const std::string& text)
+    {
         const auto r = ctl::parseProfile(text);
         return r.ok() ? std::string() : r.error().detail;
     };
-    CHECK(bad("{") .find("json") == 0);
+    CHECK(bad("{").find("json") == 0);
     CHECK(bad(R"({"schema": 2, "id": "x", "in": []})").find("schema") == 0);
     CHECK(bad(R"({"schema": 1, "id": "a b", "in": []})").find("id") == 0);
     CHECK(bad(minimal(R"({"note": 36, "control": "pad.17"})")).find("unknown control") != std::string::npos);
-    CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"}, {"note": 36, "control": "pad.2"})"))
-              .find("same message") != std::string::npos);
-    CHECK(bad(minimal(R"({"note": 36, "count": 4, "control": "pad.14"})")).find("past the control group")
-          != std::string::npos);
+    CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"}, {"note": 36, "control": "pad.2"})")).find("same message") !=
+          std::string::npos);
+    CHECK(bad(minimal(R"({"note": 36, "count": 4, "control": "pad.14"})")).find("past the control group") !=
+          std::string::npos);
     CHECK(bad(minimal(R"({"note": 36, "control": "enc.1"})")).find("cannot drive") != std::string::npos);
     CHECK(bad(minimal(R"({"cc": 1, "enc": "twos", "control": "play"})")).find("cannot drive") != std::string::npos);
     CHECK(bad(minimal(R"({"note": 1, "enc": "twos", "control": "enc.1"})")).find("does not suit") != std::string::npos);
     CHECK(bad(minimal(R"({"note": 36, "cc": 3, "control": "pad.1"})")).find("exactly one") != std::string::npos);
     CHECK(bad(minimal(R"({"cc": 3, "aftertouch": true, "control": "pad.1"})")).find("aftertouch") != std::string::npos);
     CHECK(bad(minimal(R"({"note": 55, "control": "ext.steps"})")).find("padBank") == 0);
-    CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"})", R"(, "lamps": [{"control": "pad.1", "note": 36, "palette": "x"}])"))
-              .find("unknown palette") != std::string::npos);
     CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"})",
-                      R"(, "palettes": {"p": ["00000"]})")).find("RRGGBB") != std::string::npos);
-    CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"})", R"(, "palettes": {"p": ["000000"]}, "lamps": [{"control": "enc.1", "note": 1, "palette": "p"}])"))
+                      R"(, "lamps": [{"control": "pad.1", "note": 36, "palette": "x"}])"))
+              .find("unknown palette") != std::string::npos);
+    CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"})", R"(, "palettes": {"p": ["00000"]})")).find("RRGGBB") !=
+          std::string::npos);
+    CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"})",
+                      R"(, "palettes": {"p": ["000000"]}, "lamps": [{"control": "enc.1", "note": 1, "palette": "p"}])"))
               .find("has no lamp") != std::string::npos);
     CHECK(bad(minimal(R"({"note": 36, "control": "pad.1"})")).empty());
 }

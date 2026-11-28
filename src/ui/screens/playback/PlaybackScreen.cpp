@@ -184,8 +184,8 @@ private:
             return best;
         }
         const int n = std::max(1, m.gridCount);
-        const auto g = std::clamp<std::int64_t>(std::llround(static_cast<double>(f) * n / static_cast<double>(m.frames)),
-                                                end ? 1 : 0, end ? n : n - 1);
+        const auto g = std::clamp<std::int64_t>(
+            std::llround(static_cast<double>(f) * n / static_cast<double>(m.frames)), end ? 1 : 0, end ? n : n - 1);
         return g * m.frames / n;
     }
     float zoomLevel() const noexcept

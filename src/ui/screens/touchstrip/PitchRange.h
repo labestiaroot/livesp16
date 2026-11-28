@@ -16,7 +16,7 @@ struct RibbonSettings;
 namespace ui::m4
 {
 inline constexpr std::string_view kPitchRangePopup = "utility.touchStrip.pitchRange"; // the ListPopup's id
-inline constexpr std::string_view kPitchRangeInfo = "ribbon.pitchRange";               // the row's value source
+inline constexpr std::string_view kPitchRangeInfo = "ribbon.pitchRange";              // the row's value source
 
 // The row's value text of `r` into `out` ("2 Bipolar Semitones", "−200 / +700 cents"); returns its length.
 int pitchRangeText(const core::model::RibbonSettings& r, char* out, std::size_t size) noexcept;

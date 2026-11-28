@@ -27,7 +27,12 @@ target_compile_definitions(app_juce_config INTERFACE
     JUCE_USE_XRENDER=0
     JUCE_ALSA=1
     JUCE_JACK=0
-    JUCE_USE_MP3AUDIOFORMAT=0)
+    JUCE_USE_MP3AUDIOFORMAT=0
+    JUCE_USE_FLAC=1
+    JUCE_USE_OGGVORBIS=0
+    JUCE_USE_OPUS=0
+    JUCE_USE_LAME_AUDIO_FORMAT=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0)
 
 # One static library compiles the JUCE modules once; every target that needs JUCE links app::juce (JUCE's documented
 # pattern for sharing modules between targets). The definitions and include paths propagate to dependants.
@@ -43,11 +48,13 @@ function(app_add_juce_library name)
     app_release_o3(${name}) # JUCE's modules are compiled with -O3 in Release too
 endfunction()
 
-# Host and device: the modules the libraries need (font rasterisation for the glyph atlas, image codecs for snapshots).
-set(APP_JUCE_MODULES juce::juce_core juce::juce_events juce::juce_graphics juce::juce_data_structures)
+# Host and device: the modules the libraries need (font rasterisation for the glyph atlas, image codecs for snapshots,
+# and juce_audio_formats for read-only FLAC decoding).
+set(APP_JUCE_MODULES juce::juce_core juce::juce_events juce::juce_graphics juce::juce_data_structures
+                     juce::juce_audio_basics juce::juce_audio_formats)
 if(APP_BUILD_DEVICE_APP)
     # MODAL_LOOPS: the app's own frame loop pumps JUCE messages (runDispatchLoopUntil) for the juce-gl backend.
-    list(APPEND APP_JUCE_MODULES juce::juce_audio_basics juce::juce_audio_devices juce::juce_gui_basics juce::juce_opengl)
+    list(APPEND APP_JUCE_MODULES juce::juce_audio_devices juce::juce_gui_basics juce::juce_opengl)
     target_compile_definitions(app_juce_config INTERFACE JUCE_OPENGL_ES=1)
 else()
     # Host only: SVG rasterisation of the mockups for the snapshot tests (juce::Drawable).

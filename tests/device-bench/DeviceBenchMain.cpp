@@ -61,8 +61,7 @@ public:
         ++gCases;
         gFailed += ok ? 0 : 1;
         std::printf("BENCHCASE %s %s assertions=%llu failed=%llu ms=%.0f\n", ok ? "PASS" : "FAIL",
-                    stats.testInfo->name.c_str(),
-                    static_cast<unsigned long long>(stats.totals.assertions.total()),
+                    stats.testInfo->name.c_str(), static_cast<unsigned long long>(stats.totals.assertions.total()),
                     static_cast<unsigned long long>(stats.totals.assertions.failed), nowMs() - start_);
         std::fflush(stdout);
     }

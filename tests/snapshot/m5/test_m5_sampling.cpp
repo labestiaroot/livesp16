@@ -25,7 +25,7 @@ using core::sampling::RecState;
 
 namespace ui
 {
-int samplingFilledColumns(const Widget* body) noexcept; // ui/screens/sampling/SamplingScreen.cpp
+int samplingFilledColumns(const Widget* body) noexcept;  // ui/screens/sampling/SamplingScreen.cpp
 const RingView* liveRingOf(const Widget* body) noexcept; // ui/screens/livesampling/LiveSamplingScreen.cpp
 } // namespace ui
 
@@ -45,12 +45,12 @@ float peakAt(float fraction)
 struct SamplingFixture : M5Fixture
 {
     FakeSamplingHost host;
-    m1test::DemoSample beat {"beat", 176400, {280, 404, 70}};
+    m1test::DemoSample beat{"beat", 176400, {280, 404, 70}};
     bool withSample = true;
     SamplingFixture()
     {
         ui::m1::SampleViews::instance().setProvider(
-            [this](int t) { return t == 5 && withSample ? beat.view("Beat_120bpm_2bar") : ui::m1::SampleView {}; });
+            [this](int t) { return t == 5 && withSample ? beat.view("Beat_120bpm_2bar") : ui::m1::SampleView{}; });
         auto& st = state();
         st.selectedTrack = 5;
         auto& t5 = st.tracks[4];
@@ -82,8 +82,8 @@ TEST_CASE("snapshot.m5.sampling_edit: SAMPLING/EDIT (track 5 with a sample, stop
     const auto ours = m.f.image();
     CHECK(m.shell().current().parent == "track.menu");
     CHECK(m.shell().railFocus() == 0);
-    CHECK(m.state().sceneLocked); // UID-776
-    CHECK(m.hasText("176400"));   // SELECTION END = the whole take
+    CHECK(m.state().sceneLocked);                               // UID-776
+    CHECK(m.hasText("176400"));                                 // SELECTION END = the whole take
     CHECK(m.shell().column(3).spec->id == "sampling.quantize"); // REC QUANTIZE on knob 4 (ours)
     CHECK(m.shell().column(4).spec->id == "sampling.selStart");
     CHECK(m.shell().column(5).spec->id == "sampling.selEnd");
@@ -221,9 +221,9 @@ TEST_CASE("m5ui.sampling: REC states, EDIT list BAR ⇄ BPM, SAVE SELECTION, the
     CHECK(edit->row(0).label == "BAR");
     CHECK(edit->row(1).label == "BPM");
     CHECK(edit->row(5).label == "FADE OUT");
-    m.push();         // edit BAR
-    m.turnSel(2);     // 4
-    m.push();         // confirm
+    m.push();     // edit BAR
+    m.turnSel(2); // 4
+    m.push();     // confirm
     CHECK(m.host.tempoBars == 4.0);
     CHECK(std::fabs(m.host.tempoBpm - 240.0) < 1e-6);
     CHECK(std::fabs(edit->row(1).value - 240.0f) < 1e-3f);

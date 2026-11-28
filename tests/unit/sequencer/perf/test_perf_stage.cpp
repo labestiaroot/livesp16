@@ -23,14 +23,20 @@ static_assert(perf::TransposeMatrix<mod::ModMatrix>, "PerfStage::publishMods tak
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
-core::ParamId resolve(std::string_view s) { return core::builtinParams().idOf(s).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
+core::ParamId resolve(std::string_view s)
+{
+    return core::builtinParams().idOf(s).value_or(core::ParamId{});
+}
 
 struct FakeMatrix
 {
     std::map<int, float> value; // track → Offset
     int sets = 0, clears = 0, refuse = -1;
-    core::ParamId dest {};
+    core::ParamId dest{};
     bool set(int track, core::ParamId d, mod::ModSource src, mod::ModKind kind, float v) noexcept
     {
         if (track == refuse)
@@ -53,11 +59,12 @@ struct FakeMatrix
 
 engine::ParamChange change(const char* name, int scene, int track, float v)
 {
-    return engine::ParamChange {id(name), static_cast<std::uint16_t>((scene << 4) | track), v, 0};
+    return engine::ParamChange{id(name), static_cast<std::uint16_t>((scene << 4) | track), v, 0};
 }
 } // namespace
 
-TEST_CASE("perf.stage: seq.retrigCount / retrigSpeed / transpose are bound, per scene and track, clamped", "[perf][stage]")
+TEST_CASE("perf.stage: seq.retrigCount / retrigSpeed / transpose are bound, per scene and track, clamped",
+          "[perf][stage]")
 {
     perf::PerfStage s;
     engine::bridge::ParamBindings b;
@@ -68,10 +75,10 @@ TEST_CASE("perf.stage: seq.retrigCount / retrigSpeed / transpose are bound, per 
     CHECK(s.trackRetrig(0, 0).count == 1);
     CHECK(s.trackRetrig(0, 0).speedIndex == perf::kDefaultRetrigSpeed);
     CHECK(s.onParam(change("seq.retrigCount", 2, 5, 9.0f)));
-    CHECK(s.onParam(change("seq.retrigSpeed", 2, 5, 7.0f)));   // clamped to 5
-    CHECK(s.onParam(change("seq.transpose", 2, 5, -30.0f)));   // clamped to −24
-    CHECK(s.onParam(change("seq.retrigCount", 3, 5, 0.0f)));   // clamped to 1
-    CHECK_FALSE(s.onParam(change("seq.swing", 0, 0, 10.0f)));  // the sequencer's
+    CHECK(s.onParam(change("seq.retrigSpeed", 2, 5, 7.0f)));  // clamped to 5
+    CHECK(s.onParam(change("seq.transpose", 2, 5, -30.0f)));  // clamped to −24
+    CHECK(s.onParam(change("seq.retrigCount", 3, 5, 0.0f)));  // clamped to 1
+    CHECK_FALSE(s.onParam(change("seq.swing", 0, 0, 10.0f))); // the sequencer's
     CHECK(s.trackRetrig(2, 5).count == 9);
     CHECK(s.trackRetrig(2, 5).speedIndex == 5);
     CHECK(s.transpose(2, 5) == -24);
@@ -82,9 +89,9 @@ TEST_CASE("perf.stage: seq.retrigCount / retrigSpeed / transpose are bound, per 
     float values[35] = {};
     values[perf::kLockSlotRetrigCount] = 3.0f;
     values[perf::kLockSlotRetrigSpeed] = 0.0f;
-    const engine::trigger::LockSet set {1ull << perf::kLockSlotRetrigCount | 1ull << perf::kLockSlotRetrigSpeed, values,
-                                        nullptr};
-    engine::trigger::TriggerEvent e {};
+    const engine::trigger::LockSet set{1ull << perf::kLockSlotRetrigCount | 1ull << perf::kLockSlotRetrigSpeed, values,
+                                       nullptr};
+    engine::trigger::TriggerEvent e{};
     e.track = 5;
     CHECK(s.specOf(2, e).count == 9);
     e.locks = &set;
@@ -114,7 +121,7 @@ TEST_CASE("perf.stage: transpose reaches the matrix as one Offset of st/48 on pl
         CHECK(m.value[4] == mod::pitchOffset01(static_cast<float>(st) * 100.0f));
         CHECK(mod::pitchOffsetCents(m.value[4]) == Catch::Approx(st * 100.0).margin(1e-3));
         // The matrix's sum on a centred base (0 st, normalised 0.5) lands exactly st semitones away.
-        const mod::ModValue v {m.value[4], 0.0f, false};
+        const mod::ModValue v{m.value[4], 0.0f, false};
         const float semis = pitch->minValue + v.apply(pitch->normalised(0.0f)) * (pitch->maxValue - pitch->minValue);
         CHECK(semis == Catch::Approx(st).margin(1e-4));
     }
@@ -126,7 +133,8 @@ TEST_CASE("perf.stage: transpose reaches the matrix as one Offset of st/48 on pl
     CHECK(m.value.count(4) == 0u);
 }
 
-TEST_CASE("perf.stage: a scene switch publishes the new scene's transpose; a full matrix is retried", "[perf][stage][transpose]")
+TEST_CASE("perf.stage: a scene switch publishes the new scene's transpose; a full matrix is retried",
+          "[perf][stage][transpose]")
 {
     perf::PerfStage s;
     engine::bridge::ParamBindings b;
@@ -139,11 +147,11 @@ TEST_CASE("perf.stage: a scene switch publishes the new scene's transpose; a ful
     CHECK(m.value.empty());
 
     engine::trigger::TriggerRouter router;
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     ctx.sampleRate = 44100.0;
     ctx.frames = 64;
     ctx.bpm = 120.0;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     timing.scene = 1;
     s.process(ctx, timing, router); // stopped: nothing to ratchet, the scene is followed
     CHECK(s.transposeDirty() == 0xFFFF);
@@ -156,24 +164,25 @@ TEST_CASE("perf.stage: a scene switch publishes the new scene's transpose; a ful
     CHECK(s.transpose(2) == 12);
 }
 
-TEST_CASE("perf.stage: pending events in frame order — the previous step's repeats before the new step", "[perf][stage]")
+TEST_CASE("perf.stage: pending events in frame order — the previous step's repeats before the new step",
+          "[perf][stage]")
 {
     perf::PerfStage s;
     engine::bridge::ParamBindings b;
     s.bindParams(resolve, b);
     engine::trigger::TriggerRouter router;
     router.prepare(44100.0, 64);
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     ctx.sampleRate = 44100.0;
     ctx.frames = 64;
     ctx.bpm = 120.0;
     ctx.playing = true;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     REQUIRE(s.onParam(change("seq.retrigCount", 0, 1, 16.0f)));
     // A step at frame 0 with interval 10 frames (a fake tempo: 1/8 step = 10 frames → step = 80 frames).
     ctx.bpm = 15.0 * 44100.0 / 80.0;
     REQUIRE(s.onParam(change("seq.retrigSpeed", 0, 1, 0.0f)));
-    engine::trigger::TriggerEvent e {};
+    engine::trigger::TriggerEvent e{};
     e.track = 1;
     e.velocity = 100;
     e.kind = engine::trigger::TriggerKind::Full;
@@ -192,7 +201,7 @@ TEST_CASE("perf.stage: pending events in frame order — the previous step's rep
     for (const auto& ev : router.blockEvents())
         if (ev.source == engine::trigger::TriggerSource::Retrigger)
             frames.push_back(ev.frame);
-    CHECK(frames == std::vector<int> {6, 16, 35, 45, 55});
+    CHECK(frames == std::vector<int>{6, 16, 35, 45, 55});
 }
 
 TEST_CASE("perf.stage: one RETRIGGER default in catalogue, model and engine: CNT 1, SPD 1/4 step (SEQ-030, M p.40)",

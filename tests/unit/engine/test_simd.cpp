@@ -19,7 +19,10 @@ namespace
         x = d(rng);
     return v;
 }
-bool close(float a, float b, float rel = 1e-6f) { return std::fabs(a - b) <= rel * std::max(1.0f, std::fabs(b)); }
+bool close(float a, float b, float rel = 1e-6f)
+{
+    return std::fabs(a - b) <= rel * std::max(1.0f, std::fabs(b));
+}
 } // namespace
 
 TEST_CASE("simd: scalar references", "[engine][simd]")
@@ -52,7 +55,7 @@ TEST_CASE("simd: NEON kernels match the scalar references", "[engine][simd]")
             const float* gain = g.data() + offset;
 
             const auto a = s::peakSum(src, n), b = v::peakSum(src, n);
-            CHECK(a.peak == b.peak); // max/abs are exact
+            CHECK(a.peak == b.peak);                         // max/abs are exact
             CHECK(close(a.sumSquares, b.sumSquares, 1e-5f)); // summation order differs
             CHECK(s::peakAbs(src, n) == v::peakAbs(src, n));
 
@@ -81,7 +84,7 @@ TEST_CASE("simd: the dispatcher uses NEON where available", "[engine][simd]")
 #else
     STATIC_REQUIRE_FALSE(engine::simd::hasNeon());
 #endif
-    alignas(16) float block[64] {};
+    alignas(16) float block[64]{};
     block[37] = -0.9f;
     CHECK(engine::simd::peakAbs(block, 64) == 0.9f);
 }

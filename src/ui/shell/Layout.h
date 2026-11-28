@@ -75,8 +75,11 @@ constexpr BodyRects bodyRects(BodyTemplate t) noexcept
         return {rail, {224, contentTop, 1040, contentH}, {}, {}};
     case BodyTemplate::RailContentMeter:
         return {rail, {224, contentTop, 936, contentH}, meterR, {}};
-    case BodyTemplate::RailContentMeters2: // MIXER / OUTPUT SETTING: a narrow rail and a bars-only bus pair (by request)
-        return {{16, contentTop, railNarrowW, contentH}, {168, contentTop, 992, contentH}, {1168, contentTop, 48, contentH},
+    case BodyTemplate::RailContentMeters2: // MIXER / OUTPUT SETTING: a narrow rail and a bars-only bus pair (by
+                                           // request)
+        return {{16, contentTop, railNarrowW, contentH},
+                {168, contentTop, 992, contentH},
+                {1168, contentTop, 48, contentH},
                 {1216, contentTop, 48, contentH}};
     case BodyTemplate::RailMeterContent:
         return {rail, {328, contentTop, 936, contentH}, {224, contentTop, 88, contentH}, {}};

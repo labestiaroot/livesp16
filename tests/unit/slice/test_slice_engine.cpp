@@ -13,7 +13,10 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 const core::slice::SliceTable* post(engine::Engine& e, int scene, int track, int count, int window, std::int64_t frames)
 {
@@ -21,7 +24,7 @@ const core::slice::SliceTable* post(engine::Engine& e, int scene, int track, int
     s.gridCount = count;
     s.windowOffset = window;
     auto* t = new core::slice::SliceTable(core::slice::buildTable(s, frames));
-    if (! e.bridge().post(engine::ObjectSwap {engine::voice::sliceMapSlot(scene, track), t}))
+    if (! e.bridge().post(engine::ObjectSwap{engine::voice::sliceMapSlot(scene, track), t}))
     {
         core::slice::destroySliceTable(t);
         return nullptr;
@@ -36,9 +39,9 @@ TEST_CASE("slice.engine: the table swaps in at a block start; SLICE pad hits pla
     voicetest::TestBuffer buf(voicetest::sine(frames, 330.0, voicetest::kRate, 0.5f));
     auto e = enginetest::make(false);
     core::audio::retain(buf.get());
-    REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 2), buf.get()}));
-    REQUIRE(e->bridge().post(engine::ParamChange {id("pads.selected"), 0xFFFF, 2.0f, 0}));
-    REQUIRE(e->bridge().post(engine::ParamChange {id("pads.mode"), 0xFFFF, 3.0f, 0})); // SLICE
+    REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 2), buf.get()}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("pads.selected"), 0xFFFF, 2.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("pads.mode"), 0xFFFF, 3.0f, 0})); // SLICE
     const auto* table = post(*e, 0, 2, 64, 1, frames);
     REQUIRE(table != nullptr);
     CHECK(e->installed(engine::voice::sliceMapSlot(0, 2)) == nullptr); // nothing before the next block
@@ -61,7 +64,7 @@ TEST_CASE("slice.engine: the table swaps in at a block start; SLICE pad hits pla
     enginetest::render(*e, 64, 64);
     CHECK(e->installed(engine::voice::sliceMapSlot(0, 2)) == next);
     enginetest::render(*e, 256, 64);
-    e->bridge().retirePending(); // frees the 64-slice table (destroySliceTable)
+    e->bridge().retirePending();                    // frees the 64-slice table (destroySliceTable)
     REQUIRE(e->triggers().push({12, 127, 60, 12})); // pad 13: an 8-slice grid has none
     enginetest::render(*e, 128, 64);
     CHECK_FALSE(src.voice().active());
@@ -71,7 +74,8 @@ TEST_CASE("slice.engine: the table swaps in at a block start; SLICE pad hits pla
     CHECK(src.voice().position() >= 7 * frames / 8);
 }
 
-TEST_CASE("slice.engine: each scene × track has its own slot (tables of other scenes are kept for their scene)", "[slice][engine]")
+TEST_CASE("slice.engine: each scene × track has its own slot (tables of other scenes are kept for their scene)",
+          "[slice][engine]")
 {
     auto e = enginetest::make(false);
     const auto* other = post(*e, 5, 0, 32, 0, 1000);

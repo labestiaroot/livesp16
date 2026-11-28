@@ -72,7 +72,9 @@ std::vector<DirItem> readFolder(const juce::File& folder)
         bool dir = e->d_type == DT_DIR, file = e->d_type == DT_REG;
         if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK)
         {
-            struct stat st{};
+            struct stat st
+            {
+            };
             const juce::String full = base + "/" + juce::String::fromUTF8(e->d_name);
             // Symbolic links: a linked file is listed, a linked folder is not followed (no loops).
             if ((e->d_type == DT_LNK ? ::stat(full.toRawUTF8(), &st) : ::lstat(full.toRawUTF8(), &st)) != 0)
@@ -248,8 +250,8 @@ std::vector<juce::File> InternalDisk::projects(const juce::File& mount)
     for (const auto& f : folder.findChildFiles(juce::File::findFiles, false, "*", juce::File::FollowSymlinks::no))
         if (! f.getFileName().startsWithChar('.') && f.getFileExtension().equalsIgnoreCase(".prj"))
             out.push_back(f);
-    std::sort(out.begin(), out.end(),
-              [](const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural(b.getFileName()) < 0; });
+    std::sort(out.begin(), out.end(), [](const juce::File& a, const juce::File& b)
+              { return a.getFileName().compareNatural(b.getFileName()) < 0; });
     return out;
 }
 
@@ -307,8 +309,8 @@ std::vector<Location> ProcMountsProvider::parse(std::string_view text, std::stri
             continue; // the data directory's own mount (the launcher's bind mount of the stick's data folder)
         const juce::File f(decoded);
         Location l;
-        if (! internalMount.empty() && isSameOrParent(std::string(internalMount), decoded)
-            && isSameOrParent(decoded, std::string(internalMount)))
+        if (! internalMount.empty() && isSameOrParent(std::string(internalMount), decoded) &&
+            isSameOrParent(decoded, std::string(internalMount)))
         {
             l.alias = InternalDisk::kAlias;
             l.root = InternalDisk::samplesRoot(f);

@@ -119,10 +119,13 @@ public:
             {
                 float32x4_t p = vaddq_f32(vp0, vmulq_f32(kv, vstep));
                 p = vbslq_f32(vcltq_f32(p, zero), vaddq_f32(p, vlen), p);
+                p = vbslq_f32(vcgeq_f32(p, vlen), vsubq_f32(p, vlen), p);
+                p = vbslq_f32(vcgeq_f32(p, vlen), zero, p);
+                p = vbslq_f32(vcltq_f32(p, zero), zero, p);
                 const int32x4_t j = vcvtq_s32_f32(p);
                 const float32x4_t fr = vsubq_f32(p, vcvtq_f32_s32(j));
                 int32x4_t jn = vaddq_s32(j, one);
-                jn = vbslq_s32(vceqq_s32(jn, ilen), izero, jn);
+                jn = vbslq_s32(vcgeq_s32(jn, ilen), izero, jn);
                 vst1q_s32(j0, j);
                 vst1q_s32(j1, jn);
                 float32x4_t x0 = vdupq_n_f32(0.0f), x1 = vdupq_n_f32(0.0f);
@@ -143,10 +146,16 @@ public:
         {
             float p = p0 + static_cast<float>(k) * step;
             if (p < 0.0f)
-                p = p + lenf;
+                p += lenf;
+            if (p >= lenf)
+                p -= lenf;
+            if (p >= lenf)
+                p = 0.0f;
+            if (p < 0.0f)
+                p = 0.0f;
             const int j = static_cast<int>(p);
             const float fr = p - static_cast<float>(j);
-            const int jn = j + 1 == len_ ? 0 : j + 1;
+            const int jn = j + 1 >= len_ ? 0 : j + 1;
             out[k] = b[j] + (b[jn] - b[j]) * fr;
         }
     }

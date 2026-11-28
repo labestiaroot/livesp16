@@ -32,22 +32,56 @@ class Widget;
 // Widget factory (ui/widgets/Widget.h): resolves a ScreenSpec's bodyComponent to a widget.
 using WidgetFactory = std::function<std::unique_ptr<Widget>(const ScreenSpec&, const WidgetArgs&)>;
 
-enum class BodyTemplate : std::uint8_t { Full, ContentMeter, RailContent, RailContentMeter, RailContentMeters2,
-                                         RailMeterContent, Grid };                // 03-layout-grid.md
-enum class ContextBarKind : std::uint8_t { Menu, TrackContext, TrackTypeBypass, None };
-struct RailItemSpec { enum class Kind : std::uint8_t { Button, Toggle, Option } kind; std::string_view label;
-                      std::string_view opens {}; std::string_view binds {}; };
-struct StripSpec { std::string_view tab; std::array<std::string_view, 6> columns; std::uint8_t groupMask = 0; };
-struct ScreenSpec {
-    std::string_view id, title, parent;                   // parent → BACK + breadcrumb (UID-206)
-    BodyTemplate body; ContextBarKind contextBar;
-    std::span<const RailItemSpec> rail;                    // ≤ 4 (or 5 compact)
-    std::string_view bodyComponent;                        // WidgetFactory key, e.g. "WaveformEditor"
-    StripSpec strip; std::string_view meter {}; std::string_view featureFlag {};
+enum class BodyTemplate : std::uint8_t
+{
+    Full,
+    ContentMeter,
+    RailContent,
+    RailContentMeter,
+    RailContentMeters2,
+    RailMeterContent,
+    Grid
+}; // 03-layout-grid.md
+enum class ContextBarKind : std::uint8_t
+{
+    Menu,
+    TrackContext,
+    TrackTypeBypass,
+    None
 };
-class ScreenRegistry {                                     // validated at start-up and in a unit test (UID-207)
+struct RailItemSpec
+{
+    enum class Kind : std::uint8_t
+    {
+        Button,
+        Toggle,
+        Option
+    } kind;
+    std::string_view label;
+    std::string_view opens{};
+    std::string_view binds{};
+};
+struct StripSpec
+{
+    std::string_view tab;
+    std::array<std::string_view, 6> columns;
+    std::uint8_t groupMask = 0;
+};
+struct ScreenSpec
+{
+    std::string_view id, title, parent; // parent → BACK + breadcrumb (UID-206)
+    BodyTemplate body;
+    ContextBarKind contextBar;
+    std::span<const RailItemSpec> rail; // ≤ 4 (or 5 compact)
+    std::string_view bodyComponent;     // WidgetFactory key, e.g. "WaveformEditor"
+    StripSpec strip;
+    std::string_view meter{};
+    std::string_view featureFlag{};
+};
+class ScreenRegistry
+{ // validated at start-up and in a unit test (UID-207)
 public:
-    static ScreenRegistry& builtin() noexcept;             // filled by APP_REGISTER_SCREEN before main()
+    static ScreenRegistry& builtin() noexcept; // filled by APP_REGISTER_SCREEN before main()
     void add(const ScreenSpec&);
     const ScreenSpec* find(std::string_view id) const;
     const std::vector<ScreenSpec>& all() const noexcept { return screens_; }

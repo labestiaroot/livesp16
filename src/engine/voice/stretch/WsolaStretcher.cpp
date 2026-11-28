@@ -37,7 +37,10 @@ void WsolaStretcher::allocateCore(int)
     energyD_.assign(static_cast<std::size_t>(span / 2 + 1), 0.0);
 }
 
-void WsolaStretcher::resetCore() noexcept { prevActual_ = 0; }
+void WsolaStretcher::resetCore() noexcept
+{
+    prevActual_ = 0;
+}
 
 void WsolaStretcher::readMid(std::int64_t start, int n, float* mid) noexcept
 {
@@ -129,7 +132,10 @@ void WsolaStretcher::synthesise(std::int64_t anaStart, int anaHop) noexcept
 
 namespace
 {
-std::unique_ptr<TimeStretcher> makeWsola() { return WsolaStretcher::make(); }
+std::unique_ptr<TimeStretcher> makeWsola()
+{
+    return WsolaStretcher::make();
+}
 } // namespace
 } // namespace engine::voice::stretch
 

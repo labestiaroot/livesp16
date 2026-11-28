@@ -42,8 +42,14 @@ private:
     std::string key_;
 };
 
-bool validSlot(int set, int slot) noexcept { return set >= 0 && set < kSets && slot >= 0 && slot < kItems; }
-double clamp01(double v) noexcept { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
+bool validSlot(int set, int slot) noexcept
+{
+    return set >= 0 && set < kSets && slot >= 0 && slot < kItems;
+}
+double clamp01(double v) noexcept
+{
+    return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+}
 std::string slotKey(const char* what, int set, int slot)
 {
     return std::string(what) + "[" + std::to_string(set) + "][" + std::to_string(slot) + "]";
@@ -69,7 +75,8 @@ bool isStripTarget(const ParamRegistry& registry, std::string_view id) noexcept
 std::string targetName(const ParamSpec& spec)
 {
     std::string name(spec.shortLabel.empty() ? spec.label : spec.shortLabel);
-    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     if (const auto at = name.find("MIXRATIO"); at != std::string::npos)
         name.replace(at, 8, "MIX");
     const std::string_view id = spec.id;
@@ -92,7 +99,7 @@ std::unique_ptr<Command> assignItem(const model::Project& p, int set, int slot, 
     auto& item = r.user[static_cast<std::size_t>(set)][static_cast<std::size_t>(slot)];
     if (item.target == targetId)
         return nullptr;
-    item = model::RibbonItem {std::string(targetId), 1.0, 0.0};
+    item = model::RibbonItem{std::string(targetId), 1.0, 0.0};
     return std::make_unique<SetRibbon>(std::move(r), "ASSIGN", std::string());
 }
 
@@ -122,7 +129,7 @@ std::unique_ptr<Command> deleteItem(const model::Project& p, int set, int slot)
         return nullptr;
     for (int i = slot; i + 1 < kItems; ++i)
         items[static_cast<std::size_t>(i)] = std::move(items[static_cast<std::size_t>(i + 1)]);
-    items[kItems - 1] = model::RibbonItem {};
+    items[kItems - 1] = model::RibbonItem{};
     return std::make_unique<SetRibbon>(std::move(r), "DELETE", std::string());
 }
 

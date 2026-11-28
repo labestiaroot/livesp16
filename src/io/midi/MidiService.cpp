@@ -45,7 +45,10 @@ MidiService::MidiService(core::midi::MidiHub& hub, std::vector<std::unique_ptr<P
 {
 }
 
-MidiService::~MidiService() { stop(); }
+MidiService::~MidiService()
+{
+    stop();
+}
 
 bool MidiService::start(std::string& info)
 {
@@ -78,7 +81,8 @@ int MidiService::slotFor(std::array<Slot, kPorts>& slots, const std::string& pro
     for (int i = 0; i < kPorts; ++i)
         if (slots[static_cast<std::size_t>(i)].name == name && slots[static_cast<std::size_t>(i)].provider == provider)
             return i;
-    const auto claim = [&](int i) {
+    const auto claim = [&](int i)
+    {
         slots[static_cast<std::size_t>(i)].name = name;
         slots[static_cast<std::size_t>(i)].provider = provider;
         return i;
@@ -97,7 +101,7 @@ void MidiService::inputLoop(int slot, MidiInput* port, Input* state)
 {
     char name[16];
     std::snprintf(name, sizeof name, "midi-in-%d", slot);
-    (void) core::threads::apply(core::threads::Role::MidiIn, name); // best effort (refused: normal priority)
+    (void)core::threads::apply(core::threads::Role::MidiIn, name); // best effort (refused: normal priority)
     MidiParser parser;
     std::uint8_t buf[256];
     while (! state->quit.load(std::memory_order_relaxed))
@@ -111,7 +115,7 @@ void MidiService::inputLoop(int slot, MidiInput* port, Input* state)
         if (n == 0)
             continue;
         const std::int64_t stamp = core::midi::monotonicNs(); // arrival (threading.md: parse + timestamp only)
-        InputRouter* router = inputRouter(); // controller profiles consume their messages (UI-136)
+        InputRouter* router = inputRouter();                  // controller profiles consume their messages (UI-136)
         if (router != nullptr)
             router->rawBytes(slot, buf, n, stamp);
         core::midi::MidiEvent e;
@@ -198,7 +202,7 @@ void MidiService::refresh()
         reserved_ |= provider->reservedSlots() & ((1u << kPorts) - 1u);
     }
     std::stable_partition(listed.begin(), listed.end(), [](const Listed& l) { return l.info.slot >= 0; });
-    std::array<bool, kPorts> seenIn {}, seenOut {};
+    std::array<bool, kPorts> seenIn{}, seenOut{};
     for (const auto& entry : listed)
     {
         PortProvider* provider = entry.provider;

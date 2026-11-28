@@ -6,9 +6,9 @@
 //   ├─ project.json         { "format": {…}, "settings": {…}, "scenes": [16 × { name, colour, bpm, tracks: [16],
 //   │                         sendFx, masterFx, routing }], "arrangement", "ribbon", "midi" } — everything but steps
 //   ├─ patterns/scene-NN.json   { "scene": NN, "patterns": [ { "index", "length", "mutes", "solos",
-//   │                         "steps": [ { "track", "step", "trigger", "velocity", "type", "locks", "lockChange" } ] } ] }
-//   ├─ samples/             Collect & Save copies (FMT-012), carried over unchanged by every save (PRJ-014)
-//   └─ previews/ …          any other file of the bundle is carried over unchanged
+//   │                         "steps": [ { "track", "step", "trigger", "velocity", "type", "locks", "lockChange" } ] }
+//   ] } ├─ samples/             Collect & Save copies (FMT-012), carried over unchanged by every save (PRJ-014) └─
+//   previews/ …          any other file of the bundle is carried over unchanged
 //
 // Our decisions for v1 (the spec gives a sketch only):
 //   - Sparse (FMT-020): only patterns that differ from a default pattern and only non-default steps are written; every
@@ -46,17 +46,17 @@ inline constexpr std::string_view kNativeExtension = ".sixteen";
 
 struct SaveOptions
 {
-    bool collectSamples = false; // FMT-012 Collect & Save: copy every referenced sample into samples/
-    SampleRoots roots {};        // where $Lib / $Ext:<name> are (collect only)
-    bool writeDefaults = false;  // write every member (debugging, the defaults fixture); files stay readable
-    std::string timestamp {};    // ISO 8601 for meta.json created/modified; "" = now (tests pin it)
-    std::string appName {}, appVersion {}; // meta.json "app"; "" = this build's identity (fixtures pin it)
+    bool collectSamples = false;         // FMT-012 Collect & Save: copy every referenced sample into samples/
+    SampleRoots roots{};                 // where $Lib / $Ext:<name> are (collect only)
+    bool writeDefaults = false;          // write every member (debugging, the defaults fixture); files stay readable
+    std::string timestamp{};             // ISO 8601 for meta.json created/modified; "" = now (tests pin it)
+    std::string appName{}, appVersion{}; // meta.json "app"; "" = this build's identity (fixtures pin it)
 };
 
 struct SaveReport
 {
-    std::vector<std::string> warnings;    // e.g. a sample Collect & Save could not find
-    model::SamplePool pool;               // the pool as written (Collect & Save rewrites locations to $Bundle)
+    std::vector<std::string> warnings; // e.g. a sample Collect & Save could not find
+    model::SamplePool pool;            // the pool as written (Collect & Save rewrites locations to $Bundle)
     std::size_t bytesWritten = 0;
 };
 

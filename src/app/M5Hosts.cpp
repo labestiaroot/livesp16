@@ -270,10 +270,12 @@ public:
                        if (it != takes_.end())
                            it->second.saved = true;
                        if (replace)
-                           env_.loadToTrack(scene, track, file, [this, scene, track](bool loaded)
+                           env_.loadToTrack(scene, track, file,
+                                            [this, scene, track](bool loaded)
                                             {
                                                 if (loaded)
-                                                    takes_.erase(key(scene, track)); // SAVE & REPLACE: the file is the sample
+                                                    takes_.erase(
+                                                        key(scene, track)); // SAVE & REPLACE: the file is the sample
                                                 ++rev_;
                                             });
                        ++rev_;
@@ -308,7 +310,8 @@ public:
                            done(false, message);
                        return;
                    }
-                   env_.loadToTrack(scene, track, file, [this, done, file](bool loaded)
+                   env_.loadToTrack(scene, track, file,
+                                    [this, done, file](bool loaded)
                                     {
                                         ++rev_;
                                         if (done)
@@ -378,7 +381,8 @@ public:
                 break;
         }
         std::weak_ptr<bool> alive = alive_;
-        session_.saveLive(target, [this, alive, done](core::Result<juce::File> r)
+        session_.saveLive(target,
+                          [this, alive, done](core::Result<juce::File> r)
                           {
                               if (alive.expired())
                                   return;
@@ -389,8 +393,8 @@ public:
                                   log("LIVE SAVE ok file=%s (screen)", r.value().getFullPathName().toRawUTF8());
                               }
                               if (done)
-                                  done(static_cast<bool>(r), r ? r.value().getFullPathName().toStdString()
-                                                               : r.error().message);
+                                  done(static_cast<bool>(r),
+                                       r ? r.value().getFullPathName().toStdString() : r.error().message);
                           });
     }
     void unloadLive(int scene, int track) override
@@ -541,7 +545,8 @@ private:
                 core::audio::release(b);
                 if (alive.expired())
                     return;
-                log("SAMPLING SAVE %s %s", file.getFullPathName().toRawUTF8(), result->empty() ? "ok" : result->c_str());
+                log("SAMPLING SAVE %s %s", file.getFullPathName().toRawUTF8(),
+                    result->empty() ? "ok" : result->c_str());
                 if (done)
                     done(result->empty(), *result);
             });

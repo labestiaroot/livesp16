@@ -24,9 +24,11 @@ struct Rng
 
 std::string mutate(std::string s, Rng& r)
 {
-    static const char* tokens[] = {"null", "-1", "1e309", "-1e309", "999999999999", "\"x\"", "[]", "{}", "true", ",",
-                                   ":", "\"\\u0000\"", "-0", "NaN", "[[[[[[[[", "}}}}", "\"\\ud800\"", "0.5",
-                                   "4294967296", "-2147483649", "\"$Lib/../../etc/passwd\"", "\"sha256:zz\""};
+    static const char* tokens[] = {
+        "null",         "-1",   "1e309",       "-1e309", "999999999999", "\"x\"",       "[]",
+        "{}",           "true", ",",           ":",      "\"\\u0000\"",  "-0",          "NaN",
+        "[[[[[[[[",     "}}}}", "\"\\ud800\"", "0.5",    "4294967296",   "-2147483649", "\"$Lib/../../etc/passwd\"",
+        "\"sha256:zz\""};
     const int edits = 1 + static_cast<int>(r.below(4));
     for (int i = 0; i < edits; ++i)
     {
@@ -37,8 +39,12 @@ std::string mutate(std::string s, Rng& r)
             if (! s.empty())
                 s[r.below(s.size())] = static_cast<char>(r.next());
             break;
-        case 1: s.resize(at); break;
-        case 2: s.insert(at, tokens[r.below(std::size(tokens))]); break;
+        case 1:
+            s.resize(at);
+            break;
+        case 2:
+            s.insert(at, tokens[r.below(std::size(tokens))]);
+            break;
         case 3: // a number becomes an extreme
         {
             const auto d = s.find_first_of("0123456789", at);
@@ -46,12 +52,14 @@ std::string mutate(std::string s, Rng& r)
                 break;
             auto e = s.find_first_not_of("0123456789.eE+-", d);
             e = e == std::string::npos ? s.size() : e;
-            static const char* extremes[] = {"-2147483649", "4294967296", "1e308", "-1e308", "0.000001", "65", "-65",
-                                             "1000000", "17", "-1"};
+            static const char* extremes[] = {"-2147483649", "4294967296", "1e308",   "-1e308", "0.000001",
+                                             "65",          "-65",        "1000000", "17",     "-1"};
             s.replace(d, e - d, extremes[r.below(std::size(extremes))]);
             break;
         }
-        case 4: s.erase(at, r.below(64)); break;
+        case 4:
+            s.erase(at, r.below(64));
+            break;
         case 5:
             if (at < s.size())
                 s.insert(r.below(s.size()), s.substr(at, r.below(256)));
@@ -77,7 +85,10 @@ std::string mutate(std::string s, Rng& r)
     return s;
 }
 
-const std::uint8_t* bytes(const std::string& s) { return reinterpret_cast<const std::uint8_t*>(s.data()); }
+const std::uint8_t* bytes(const std::string& s)
+{
+    return reinterpret_cast<const std::uint8_t*>(s.data());
+}
 } // namespace
 
 TEST_CASE("project.fuzz: 2,000 mutated project inputs never crash", "[project][fuzz]")
@@ -101,7 +112,7 @@ TEST_CASE("project.fuzz: 2,000 mutated project inputs never crash", "[project][f
     if (richScene.size() < 200)
         richScene = projfuzz::defaultFile(BundleFile::Scene);
 
-    Rng rng {20261121};
+    Rng rng{20261121};
     int cases = 0;
     for (int i = 0; i < 1500; ++i, ++cases)
     {
@@ -155,7 +166,7 @@ TEST_CASE("project.fuzz: 2,000 mutated project inputs never crash", "[project][f
         if (r.ok())
         {
             std::vector<std::string> problems;
-            (void) m::validate(env.project(), problems, 10);
+            (void)m::validate(env.project(), problems, 10);
         }
         else
             CHECK_FALSE(r.error().message.empty());
@@ -168,7 +179,7 @@ TEST_CASE("project.fuzz: 2,000 mutated project inputs never crash", "[project][f
 
 TEST_CASE("project.fuzz: audio and sidecar entry points accept garbage", "[project][fuzz]")
 {
-    Rng rng {7};
+    Rng rng{7};
     for (int i = 0; i < 64; ++i)
     {
         std::string junk(rng.below(512), '\0');

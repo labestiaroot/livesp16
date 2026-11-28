@@ -41,7 +41,8 @@ cmd::LoadDefaults TrackLoader::defaultsFor(const core::audio::SampleBuffer& b, c
     auto d = cmd::classify(b.frames, b.sampleRate, bpm, bars, info.loopStart.has_value());
     // REN-024: the render analysis' classifier decides one-shot / loop (sidecar bars, the whole-bar length
     // rule at 70–180 BPM, a per-sample override); a sidecar BPM still marks a loop (the tempo is known, PLY-034).
-    const auto verdict = services::analysis::classify(b, info.hasMetadata ? info.metadata : core::model::SampleMetadata {});
+    const auto verdict =
+        services::analysis::classify(b, info.hasMetadata ? info.metadata : core::model::SampleMetadata{});
     d.loop = verdict == services::analysis::SampleClass::Loop || bpm.has_value();
     return d;
 }

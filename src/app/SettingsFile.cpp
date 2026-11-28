@@ -124,7 +124,8 @@ std::string settingsEnvironmentName(std::string_view prefix, std::string_view ke
 {
     std::string name = std::string(prefix) + "_";
     for (char c : key)
-        name += c == '.' ? std::string("__") : std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        name += c == '.' ? std::string("__")
+                         : std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
     return name;
 }
 
@@ -147,9 +148,9 @@ int exportSettingsToEnvironment(const Settings& effective, const Settings& defau
 
 std::string describeSettings(const Settings& effective, const Settings& defaults, const SettingsOrigin& origin)
 {
-    std::string out = "file=" + quoted(origin.file.empty() ? std::string("(none)") : origin.file)
-                    + (origin.fileFound ? " (read)" : " (missing)") + " file_keys=" + std::to_string(origin.fileKeys)
-                    + " env_keys=" + std::to_string(origin.envKeys) + " |";
+    std::string out = "file=" + quoted(origin.file.empty() ? std::string("(none)") : origin.file) +
+                      (origin.fileFound ? " (read)" : " (missing)") + " file_keys=" + std::to_string(origin.fileKeys) +
+                      " env_keys=" + std::to_string(origin.envKeys) + " |";
     int shown = 0;
     for (const auto& [key, value] : effective) // std::map: sorted
     {

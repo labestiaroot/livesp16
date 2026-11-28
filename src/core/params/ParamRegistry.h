@@ -19,7 +19,7 @@ public:
 
     const ParamSpec* find(std::string_view id) const noexcept;
     std::optional<ParamId> idOf(std::string_view id) const noexcept;
-    const ParamSpec& operator[] (ParamId id) const noexcept { return specs_[id.value]; }
+    const ParamSpec& operator[](ParamId id) const noexcept { return specs_[id.value]; }
     std::size_t size() const noexcept { return specs_.size(); }
     std::span<const ParamSpec> all() const noexcept { return specs_; }
     const std::vector<std::string_view>& errors() const noexcept { return errors_; }
@@ -50,7 +50,7 @@ struct ParamCatalogue
     ParamCatalogueFn add = nullptr;
 };
 void registerParamCatalogue(const ParamCatalogue&); // static registration only (APP_REGISTER_PARAMS)
-std::vector<ParamCatalogue> paramCatalogues();       // sorted by (order, area)
+std::vector<ParamCatalogue> paramCatalogues();      // sorted by (order, area)
 
 void registerBuiltinParams(ParamRegistry&); // runs every registered catalogue, sorted
 ParamRegistry& builtinParams();             // lazily built once, then immutable

@@ -200,10 +200,14 @@ std::string_view fieldLabel(RowField f) noexcept
 {
     switch (f)
     {
-        case RowField::Scene: return "SCENE";
-        case RowField::Pattern: return "PATTERN";
-        case RowField::Repeat: return "REPEAT";
-        case RowField::Bpm: return "BPM";
+    case RowField::Scene:
+        return "SCENE";
+    case RowField::Pattern:
+        return "PATTERN";
+    case RowField::Repeat:
+        return "REPEAT";
+    case RowField::Bpm:
+        return "BPM";
     }
     return "ROW";
 }
@@ -241,10 +245,14 @@ float rowValue(const Project& p, int row, RowField f) noexcept
     const Section* s = valid ? &p.arrangement.sections[at(row)] : nullptr;
     switch (f)
     {
-        case RowField::Scene: return s != nullptr ? static_cast<float>(s->scene & 15) : 0.0f;
-        case RowField::Pattern: return s != nullptr ? static_cast<float>(s->pattern & 15) : 0.0f;
-        case RowField::Repeat: return s != nullptr ? static_cast<float>(std::clamp(s->repeats, 1, kMaxRepeats)) : 1.0f;
-        case RowField::Bpm: return s != nullptr && s->fixedBpm ? static_cast<float>(*s->fixedBpm) : 0.0f;
+    case RowField::Scene:
+        return s != nullptr ? static_cast<float>(s->scene & 15) : 0.0f;
+    case RowField::Pattern:
+        return s != nullptr ? static_cast<float>(s->pattern & 15) : 0.0f;
+    case RowField::Repeat:
+        return s != nullptr ? static_cast<float>(std::clamp(s->repeats, 1, kMaxRepeats)) : 1.0f;
+    case RowField::Bpm:
+        return s != nullptr && s->fixedBpm ? static_cast<float>(*s->fixedBpm) : 0.0f;
     }
     return 0.0f;
 }
@@ -292,15 +300,21 @@ std::unique_ptr<Command> editRowField(const Project& p, int row, RowField f, dou
     const int i = static_cast<int>(std::lround(value));
     switch (f)
     {
-        case RowField::Scene: s.scene = static_cast<std::uint8_t>(std::clamp(i, 0, 15)); break;
-        case RowField::Pattern: s.pattern = static_cast<std::uint8_t>(std::clamp(i, 0, 15)); break;
-        case RowField::Repeat: s.repeats = std::clamp(i, 1, kMaxRepeats); break;
-        case RowField::Bpm:
-            if (value < model::kMinTempo)
-                s.fixedBpm.reset();
-            else
-                s.fixedBpm = value;
-            break;
+    case RowField::Scene:
+        s.scene = static_cast<std::uint8_t>(std::clamp(i, 0, 15));
+        break;
+    case RowField::Pattern:
+        s.pattern = static_cast<std::uint8_t>(std::clamp(i, 0, 15));
+        break;
+    case RowField::Repeat:
+        s.repeats = std::clamp(i, 1, kMaxRepeats);
+        break;
+    case RowField::Bpm:
+        if (value < model::kMinTempo)
+            s.fixedBpm.reset();
+        else
+            s.fixedBpm = value;
+        break;
     }
     s = normalised(std::move(s));
     const Section& old = p.arrangement.sections[at(row)];
@@ -334,7 +348,7 @@ std::unique_ptr<Command> clearArrangement(const Project& p)
 {
     if (p.arrangement.sections.empty())
         return nullptr;
-    return std::make_unique<ReplaceRows>(std::vector<Section> {}, "CLEAR ARRANGEMENT");
+    return std::make_unique<ReplaceRows>(std::vector<Section>{}, "CLEAR ARRANGEMENT");
 }
 
 std::unique_ptr<Command> setPlayArrangement(const Project& p, bool on)

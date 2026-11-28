@@ -37,20 +37,20 @@ namespace tk = ::theme::tokens;
 namespace L = layout;
 using Kind = io::ControlEvent::Kind;
 
-constexpr RectF kInfo {16, 270, L::railNarrowW, 102}; // rail slot 2 on the narrow rail
+constexpr RectF kInfo{16, 270, L::railNarrowW, 102}; // rail slot 2 on the narrow rail
 constexpr int kRailAssign = 2, kRailCue = 3;
 // OUT ASSIGN / HP CUE entries per ASSIGN MODE (03-ui/enumerations.md "Routing and outputs"; catalogue order).
 constexpr int kOutM6[] = {0, 2, 3, 4, 7, 8, 9, 10, 11, 12}, kOut8[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
 constexpr int kCueM6[] = {0, 2, 3, 4, 7, 8, 9, 10, 11, 12}, kCue8[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
 
-constexpr StripSpec kStrip {"TRACK {track}",
-                            {"track.volume", "track.pan", "routing.outAssign", "mixer.headphoneVolume", "",
-                             "mixer.masterVolume"},
-                            1u << 3};
-constexpr StripSpec kThruStrip {"TRACK {track}",
-                                {"track.volume", "track.pan", "routing.outAssign", "mixer.headphoneVolume",
-                                 "routing.thruBypass", "mixer.masterVolume"},
-                                1u << 3};
+constexpr StripSpec kStrip{
+    "TRACK {track}",
+    {"track.volume", "track.pan", "routing.outAssign", "mixer.headphoneVolume", "", "mixer.masterVolume"},
+    1u << 3};
+constexpr StripSpec kThruStrip{"TRACK {track}",
+                               {"track.volume", "track.pan", "routing.outAssign", "mixer.headphoneVolume",
+                                "routing.thruBypass", "mixer.masterVolume"},
+                               1u << 3};
 
 float volumeDb(float index) noexcept
 {
@@ -83,8 +83,7 @@ public:
         for (int t = 1; t <= 16; ++t)
             ChannelStrip::draw(dl, ctx, strip(t));
         // HP (as in HP CUE): HEADPHONES / PHONES do not fit the compact pair's 48 lpx pitch (bars only, no dB scale).
-        Meter::drawBusPair(dl, ctx, "HP", bus(ctx, "mixer.headphoneVolume"), "MASTER",
-                           bus(ctx, "mixer.masterVolume"));
+        Meter::drawBusPair(dl, ctx, "HP", bus(ctx, "mixer.headphoneVolume"), "MASTER", bus(ctx, "mixer.masterVolume"));
     }
 
     bool dirty(double) const override
@@ -181,7 +180,7 @@ private:
     std::string_view label(std::string_view id) const noexcept
     {
         return shell_ != nullptr ? m1::trackLabel(*shell_, id, state_ != nullptr ? state_->selectedTrack : 1)
-                                 : std::string_view {};
+                                 : std::string_view{};
     }
     void rebind() const
     {
@@ -212,8 +211,8 @@ private:
         m.midi = mode == 1 || mode == 3;
         // The badge carries the short form (`3-4`, `5`; mixer.md "ChannelStrip"), the knob the full one (`OUT3-4`).
         const int out = iv("routing.outAssign", t);
-        std::string_view l = assignMode() == 1 && out == 0 ? std::string_view("OUT1-2")
-                                                           : m1::trackLabel(sh, "routing.outAssign", t);
+        std::string_view l =
+            assignMode() == 1 && out == 0 ? std::string_view("OUT1-2") : m1::trackLabel(sh, "routing.outAssign", t);
         if (l.substr(0, 3) == "OUT")
             l.remove_prefix(3);
         m.outAssign = l.empty() ? std::string_view("--") : l;

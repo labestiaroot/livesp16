@@ -24,7 +24,10 @@ std::vector<float> noise(int n, unsigned seed, float scale = 1.0f)
         x = d(rng);
     return v;
 }
-bool close(double a, double b, double tol) { return std::fabs(a - b) <= tol * std::max(1.0, std::fabs(b)); }
+bool close(double a, double b, double tol)
+{
+    return std::fabs(a - b) <= tol * std::max(1.0, std::fabs(b));
+}
 } // namespace
 
 TEST_CASE("stretch kernels: scalar references", "[stretch][kernels]")
@@ -65,7 +68,8 @@ TEST_CASE("stretch kernels: scalar references", "[stretch][kernels]")
     for (std::size_t i = 0; i < ys.size(); ++i)
     {
         INFO("y " << ys[i] << " x " << xs[i]);
-        const double ref = (ys[i] == 0.0f && xs[i] == 0.0f) ? 0.0 : std::atan2(static_cast<double>(ys[i]), static_cast<double>(xs[i]));
+        const double ref =
+            (ys[i] == 0.0f && xs[i] == 0.0f) ? 0.0 : std::atan2(static_cast<double>(ys[i]), static_cast<double>(xs[i]));
         double d = std::fabs(static_cast<double>(out[i]) - ref);
         d = std::min(d, std::fabs(d - 2.0 * k::kPiD)); // ±π is the same angle
         CHECK(d < 1.0e-6);
@@ -103,8 +107,10 @@ TEST_CASE("stretch kernels: the FFT matches a direct DFT and inverts", "[stretch
             for (int t = 0; t < n; ++t)
             {
                 const double a = -2.0 * k::kPiD * kk * t / n;
-                sr += static_cast<double>(xr[static_cast<std::size_t>(t)]) * std::cos(a) - static_cast<double>(xi[static_cast<std::size_t>(t)]) * std::sin(a);
-                si += static_cast<double>(xr[static_cast<std::size_t>(t)]) * std::sin(a) + static_cast<double>(xi[static_cast<std::size_t>(t)]) * std::cos(a);
+                sr += static_cast<double>(xr[static_cast<std::size_t>(t)]) * std::cos(a) -
+                      static_cast<double>(xi[static_cast<std::size_t>(t)]) * std::sin(a);
+                si += static_cast<double>(xr[static_cast<std::size_t>(t)]) * std::sin(a) +
+                      static_cast<double>(xi[static_cast<std::size_t>(t)]) * std::cos(a);
             }
             worst = std::max({worst, std::fabs(sr - static_cast<double>(re[static_cast<std::size_t>(kk)])),
                               std::fabs(si - static_cast<double>(im[static_cast<std::size_t>(kk)]))});
@@ -113,8 +119,10 @@ TEST_CASE("stretch kernels: the FFT matches a direct DFT and inverts", "[stretch
         fft.inverse(re.data(), im.data());
         for (int t = 0; t < n; ++t)
         {
-            CHECK(std::fabs(re[static_cast<std::size_t>(t)] / static_cast<float>(n) - xr[static_cast<std::size_t>(t)]) < 1e-5f);
-            CHECK(std::fabs(im[static_cast<std::size_t>(t)] / static_cast<float>(n) - xi[static_cast<std::size_t>(t)]) < 1e-5f);
+            CHECK(std::fabs(re[static_cast<std::size_t>(t)] / static_cast<float>(n) - xr[static_cast<std::size_t>(t)]) <
+                  1e-5f);
+            CHECK(std::fabs(im[static_cast<std::size_t>(t)] / static_cast<float>(n) - xi[static_cast<std::size_t>(t)]) <
+                  1e-5f);
         }
     }
 }

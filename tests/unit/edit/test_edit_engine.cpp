@@ -22,16 +22,18 @@ TEST_CASE("edit.engine: a track pasted while playing is heard from the next bloc
     edittest::Bus b(false);
     b.project().scenes[0].tracks[1].mute = true; // the source: a muted track 2
     int hookCalls = 0;
-    core::commands::setBridge(b.bus, [&](const core::ChangeSet& changes, const core::model::Project& p) {
-        ++hookCalls;
-        ui::input::pads::forwardTrackChanges(changes, p, e->bridge());
-        ui::forwardModelChanges(changes, p, e->bridge());
-        ui::fx::forwardFxChanges(changes, p, e->bridge());
-    });
+    core::commands::setBridge(b.bus,
+                              [&](const core::ChangeSet& changes, const core::model::Project& p)
+                              {
+                                  ++hookCalls;
+                                  ui::input::pads::forwardTrackChanges(changes, p, e->bridge());
+                                  ui::forwardModelChanges(changes, p, e->bridge());
+                                  ui::fx::forwardFxChanges(changes, p, e->bridge());
+                              });
     ce::InlineWorkerPool pool;
     ce::SceneEditor editor(b.bus, pool);
     for (auto* x : {ref.get(), e.get()})
-        REQUIRE(x->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+        REQUIRE(x->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
 
     constexpr int kPaste = 64 * 300; // block-aligned: the paste lands between two blocks
     auto a = enginetest::render(*ref, kPaste, 64);
@@ -51,10 +53,10 @@ TEST_CASE("edit.engine: a track pasted while playing is heard from the next bloc
             firstDiff = i;
             break;
         }
-    CHECK(firstDiff <= 1);                         // from the first frame of the next block (mute fade, MIX-002)
-    CHECK(enginetest::peak(c2.l, 256) == 0.0f);    // silent after the fade
-    CHECK(enginetest::peak(a2.l, 256) > 0.2f);     // the reference keeps playing
-    CHECK(e->bridge().playhead().playing);         // the transport never stopped
+    CHECK(firstDiff <= 1);                      // from the first frame of the next block (mute fade, MIX-002)
+    CHECK(enginetest::peak(c2.l, 256) == 0.0f); // silent after the fade
+    CHECK(enginetest::peak(a2.l, 256) > 0.2f);  // the reference keeps playing
+    CHECK(e->bridge().playhead().playing);      // the transport never stopped
     CHECK(e->bridge().playhead().ppq > ref->bridge().playhead().ppq - 1e-9);
     // Wall-clock overruns on a loaded host without an RT kernel (ASan, parallel ctest): ≤ 1 % of the blocks, the
     // margin tests/unit/perf/test_load_meter.cpp uses; the device budget is checked on hardware.
@@ -82,11 +84,13 @@ TEST_CASE("edit.engine: a scene paste re-posts only what differs: scene BPM, cha
     fakes::FakeEngineBridge bridge;
     ui::input::scenes::SceneSync sync(core::builtinParams(), bridge);
     core::ChangeSet seen;
-    core::commands::setBridge(b.bus, [&](const core::ChangeSet& c, const core::model::Project& model) {
-        seen = c;
-        sync.onChange(c, model);
-        ui::forwardModelChanges(c, model, bridge);
-    });
+    core::commands::setBridge(b.bus,
+                              [&](const core::ChangeSet& c, const core::model::Project& model)
+                              {
+                                  seen = c;
+                                  sync.onChange(c, model);
+                                  ui::forwardModelChanges(c, model, bridge);
+                              });
     ce::InlineWorkerPool pool;
     ce::SceneEditor editor(b.bus, pool);
     editor.copy(ce::sceneRef(2));
@@ -95,11 +99,13 @@ TEST_CASE("edit.engine: a scene paste re-posts only what differs: scene BPM, cha
     CHECK_FALSE(seen.touches("scene[5].pattern[3]"));
     CHECK(seen.touches("scene[5].track[6].volume"));
     CHECK_FALSE(seen.touches("scene[5].track[5]"));
-    auto posted = [&bridge](const char* id, std::uint16_t scope) {
+    auto posted = [&bridge](const char* id, std::uint16_t scope)
+    {
         const auto pid = core::builtinParams().idOf(id).value();
         float v = -1.0f;
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == pid && c->scope == scope)
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c != nullptr && c->param == pid && c->scope == scope)
                 v = c->value;
         return v;
     };

@@ -12,9 +12,9 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <cstdlib>
 #include <string>
 #include <thread>
 
@@ -24,7 +24,10 @@ using Kind = io::ControlEvent::Kind;
 
 namespace
 {
-void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+void sleepMs(int ms)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
 
 std::string tempDir()
 {
@@ -45,8 +48,7 @@ core::midi::MidiEvent ev(std::uint8_t a, std::uint8_t b, std::uint8_t c, int siz
 }
 } // namespace
 
-TEST_CASE("consumed controller messages never reach the MIDI-track input, lamps go out (virtual port)",
-          "[controllers]")
+TEST_CASE("consumed controller messages never reach the MIDI-track input, lamps go out (virtual port)", "[controllers]")
 {
     core::midi::MidiHub hub;
     hub.setPortMode(0, 3); // THRU A on output 1: whatever is forwarded would be written back out
@@ -111,8 +113,7 @@ TEST_CASE("consumed controller messages never reach the MIDI-track input, lamps 
     h.uninstall();
 }
 
-TEST_CASE("roles — AUTO by profile pattern, CONTROLLER / INSTRUMENT by hand, settings persist",
-          "[controllers]")
+TEST_CASE("roles — AUTO by profile pattern, CONTROLLER / INSTRUMENT by hand, settings persist", "[controllers]")
 {
     const std::string dir = tempDir();
     {

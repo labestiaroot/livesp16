@@ -125,7 +125,7 @@ TEST_CASE("snapshot.m5.midi_popups: SELECT CH and BANK SELECT over TRACK MENU (M
         REQUIRE(list != nullptr);
         CHECK(list->rowCount() == 16);
         CHECK(list->focusedItem() == 9); // CH.10 (default channel n = track n)
-        m.turnSel(2); // the mockup's scroll position: CH.6 … CH.13, the focus back on CH.10
+        m.turnSel(2);                    // the mockup's scroll position: CH.6 … CH.13, the focus back on CH.10
         m.turnSel(-2);
         const auto ours = m.f.image();
         const auto& mock = m5test::m5mockup("midi-select-ch");
@@ -170,7 +170,7 @@ TEST_CASE("m5ui.midi: chord notes by SHIFT + tap, NOTE2 offsets, CC ACTIVE / CC 
         CHECK(m.get("midi.note2", 10) == 3.0f); // G = NOTE (E) + 3
         m.f.settle();
         CHECK(m.hasText("+3")); // NOTE2 drawn by its ParamSpec format: semitones from NOTE
-        m.knob(4, -3); // NOTE2 offset +3 → 0 = OFF
+        m.knob(4, -3);          // NOTE2 offset +3 → 0 = OFF
         CHECK(m.get("midi.note2", 10) == 0.0f);
     }
     m.turnSel(1); // the window one octave up
@@ -214,7 +214,7 @@ TEST_CASE("m5ui.midi: the keyboard names octaves C0…C9 (MIDI 0 = C0, 60 = C5, 
     CHECK(m.hasText("B9")); // the window follows NOTE up to the C8 / C9 bands
     CHECK(m.hasText("C8"));
     m.f.tap(ui::PianoKeyboard::whiteX(7) + 40, 300); // the right band's C
-    CHECK(m.get("midi.note1", 10) == 108.0f);         // C9
+    CHECK(m.get("midi.note1", 10) == 108.0f);        // C9
     m.knob(1, 20);
     CHECK(m.get("midi.note1", 10) == 119.0f); // NOTE stops at B9
 }
@@ -232,9 +232,19 @@ TEST_CASE("m5ui.midi: TRACK TYPE names the AS-1 type TORAIZ AS-1 (the manual, p.
     m.f.settle();
     auto* list = dynamic_cast<ui::ListPopup*>(m.shell().topPopup());
     REQUIRE(list != nullptr);
-    CHECK(list->rowCount() == 4);
+    constexpr const char* kExpectedModes[9] = {
+        "SAMPLE",           "THRU",   "MIDI", "TORAIZ AS-1", "NESTED RACK", "WARPED STEM", "LIVE LOOPER",
+        "IN-PROCESS SYNTH", "PLUGIN",
+    };
+    CHECK(list->rowCount() == 9);
     CHECK(list->focusedItem() == 3);
-    CHECK(m.hasText("TORAIZ AS-1"));
+    CHECK(m.hasText(kExpectedModes[3]));
+    for (int i = 0; i < 8; ++i)
+        CHECK(m.hasText(kExpectedModes[i]));
+    m.turnSel(5);
+    m.f.settle();
+    CHECK(list->focusedItem() == 8);
+    CHECK(m.hasText(kExpectedModes[8]));
 }
 
 TEST_CASE("m5ui.midi: an AS-1 track picks its bank U1…F5 and program P01…P99 per scene (the manual's 7.1)", "[m5]")
@@ -255,8 +265,8 @@ TEST_CASE("m5ui.midi: an AS-1 track picks its bank U1…F5 and program P01…P99
     CHECK(m.hasText("BANK SELECT \xC2\xB7 SCENE 01"));
     CHECK(m.hasText("U1"));
     CHECK(m.hasText("F1")); // the list's first rows (it scrolls to F5)
-    m.turnSel(6); // U1 → F2
-    m.push();     // the push fixes the bank
+    m.turnSel(6);           // U1 → F2
+    m.push();               // the push fixes the bank
     m.f.settle();
     CHECK(m.shell().popupDepth() == 0);
     CHECK(m.get("midi.bankMsb", 10) == 0.0f); // UNVERIFIED mapping: MSB 0, LSB 5–9 = F1–F5
@@ -351,7 +361,7 @@ TEST_CASE("m5ui.keyboard_only.midi_track: set up a MIDI track with the UI-120 ke
     m.push();
     m.f.settle();
     REQUIRE(m.shell().popupDepth() == 1);
-    m.push();     // BANK MSB: the nested list (--- … 127)
+    m.push(); // BANK MSB: the nested list (--- … 127)
     m.f.settle();
     m.turnSel(5); // --- → 004
     m.push();

@@ -43,7 +43,7 @@ template <typename T> bool number(std::string_view s, T& out) noexcept
     if (! s.empty() && s.front() == '+')
         s.remove_prefix(1);
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
-    return ec == std::errc {} && end == s.data() + s.size();
+    return ec == std::errc{} && end == s.data() + s.size();
 }
 
 bool time(std::string_view s, double& out) noexcept
@@ -90,8 +90,8 @@ std::optional<Control> scriptControl(std::string_view name) noexcept
     };
     constexpr Short shorts[] = {{"pad", "pad."}, {"step", "step."}, {"bar", "bar."}, {"knob", "enc."}, {"enc", "enc."}};
     for (const auto& s : shorts)
-        if (name.size() > s.prefix.size() && name.substr(0, s.prefix.size()) == s.prefix
-            && std::isdigit(static_cast<unsigned char>(name[s.prefix.size()])))
+        if (name.size() > s.prefix.size() && name.substr(0, s.prefix.size()) == s.prefix &&
+            std::isdigit(static_cast<unsigned char>(name[s.prefix.size()])))
         {
             char buf[24];
             const auto digits = name.substr(s.prefix.size());
@@ -113,7 +113,7 @@ ScriptParseResult parseInputScript(std::string_view text)
     {
         const auto eol = text.find('\n');
         std::string_view line = text.substr(0, eol);
-        text = eol == std::string_view::npos ? std::string_view {} : text.substr(eol + 1);
+        text = eol == std::string_view::npos ? std::string_view{} : text.substr(eol + 1);
         ++lineNo;
         if (const auto hash = line.find('#'); hash != std::string_view::npos)
             line = line.substr(0, hash);
@@ -190,9 +190,9 @@ ScriptParseResult parseInputScript(std::string_view text)
                 continue;
             }
             e.kind = cmd == "press"     ? Kind::Press
-                   : cmd == "release" ? Kind::Release
-                   : cmd == "turn"    ? Kind::Turn
-                                      : Kind::Value;
+                     : cmd == "release" ? Kind::Release
+                     : cmd == "turn"    ? Kind::Turn
+                                        : Kind::Value;
             if (cmd == "press")
                 v = std::clamp(v, 1, 127);
             e.control = *c;
@@ -247,8 +247,14 @@ ScriptParseResult parseInputScript(std::string_view text)
     return r;
 }
 
-void setInputScriptPath(const std::string& path) { scriptPath() = path; }
-const std::string& inputScriptPath() { return scriptPath(); }
+void setInputScriptPath(const std::string& path)
+{
+    scriptPath() = path;
+}
+const std::string& inputScriptPath()
+{
+    return scriptPath();
+}
 
 ScriptedInputSource::ScriptedInputSource(engine::TriggerSink* triggers, ScriptParseResult script, std::string origin)
     : triggers_(triggers), script_(std::move(script)), origin_(std::move(origin))
@@ -259,18 +265,21 @@ bool ScriptedInputSource::start(std::string& info)
 {
     if (! script_.errors.empty())
     {
-        info = origin_ + ": " + script_.errors.front()
-             + (script_.errors.size() > 1 ? " (+" + std::to_string(script_.errors.size() - 1) + " more)" : "");
+        info = origin_ + ": " + script_.errors.front() +
+               (script_.errors.size() > 1 ? " (+" + std::to_string(script_.errors.size() - 1) + " more)" : "");
         script_.steps.clear(); // a broken script replays nothing
         return false;
     }
     const double end = script_.steps.empty() ? 0 : script_.steps.back().atMs;
-    info = origin_ + ": " + std::to_string(script_.steps.size()) + " steps over "
-         + std::to_string(static_cast<long>(end)) + " ms (time 0 = first poll)";
+    info = origin_ + ": " + std::to_string(script_.steps.size()) + " steps over " +
+           std::to_string(static_cast<long>(end)) + " ms (time 0 = first poll)";
     return true;
 }
 
-void ScriptedInputSource::poll(std::vector<ControlEvent>& out) { pollAt(nowMs(), out); }
+void ScriptedInputSource::poll(std::vector<ControlEvent>& out)
+{
+    pollAt(nowMs(), out);
+}
 
 void ScriptedInputSource::pollAt(double now, std::vector<ControlEvent>& out)
 {
@@ -285,10 +294,18 @@ void ScriptedInputSource::pollAt(double now, std::vector<ControlEvent>& out)
         const auto& s = script_.steps[next_++];
         switch (s.op)
         {
-        case ScriptStep::Op::Quit: requestQuit(); break;
-        case ScriptStep::Op::Standby: requestStandby(); break;
-        case ScriptStep::Op::Screenshot: requestScreenshot(s.arg); break;
-        case ScriptStep::Op::Command: requestAppCommand(s.arg); break;
+        case ScriptStep::Op::Quit:
+            requestQuit();
+            break;
+        case ScriptStep::Op::Standby:
+            requestStandby();
+            break;
+        case ScriptStep::Op::Screenshot:
+            requestScreenshot(s.arg);
+            break;
+        case ScriptStep::Op::Command:
+            requestAppCommand(s.arg);
+            break;
         case ScriptStep::Op::Event:
         {
             ControlEvent e = s.event;

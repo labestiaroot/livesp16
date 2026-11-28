@@ -23,7 +23,7 @@ Result<std::vector<std::byte>> readAll(const juce::File& f, std::int64_t maxByte
     if (! f.existsAsFile())
         return R::failure("No file at " + f.getFullPathName().toStdString());
     const auto size = f.getSize();
-    if (size > maxBytes)
+    if (size < 0 || size > maxBytes)
         return R::failure(f.getFileName().toStdString() + " is larger than " + std::to_string(maxBytes) + " bytes");
     juce::FileInputStream in(f); // read-only (FMT-045)
     if (! in.openedOk())
@@ -51,8 +51,8 @@ public:
         // Every root once, the project's disk first (the by-name index walks them in this order).
         const auto add = [this](const juce::File& dir, const std::string& model)
         {
-            if (dir != juce::File() && std::none_of(roots_.begin(), roots_.end(),
-                                                    [&dir](const VolumeRoot& r) { return r.root == dir; }))
+            if (dir != juce::File() &&
+                std::none_of(roots_.begin(), roots_.end(), [&dir](const VolumeRoot& r) { return r.root == dir; }))
                 roots_.push_back({{}, dir, model});
         };
         add(root_, {});
@@ -192,7 +192,7 @@ private:
             log_.issue(Kind::Structure, "sample URL without a volume (looked up by name)", url);
         if (root_ != juce::File() && std::find(bases.begin(), bases.end(), root_) == bases.end())
             bases.push_back(root_);
-        std::vector<juce::String> aliases {""};
+        std::vector<juce::String> aliases{""};
         if (k < parts.size() && parts[k].startsWith("%"))
         {
             const auto alias = parts[k].toStdString();
@@ -298,8 +298,8 @@ private:
         using R = Result<std::pair<juce::File, std::string>>;
         // Keep the layout below the disk root (sanitised per component, FAT-safe), else just the file name.
         juce::StringArray rel;
-        const auto holder = std::find_if(roots_.begin(), roots_.end(),
-                                         [&src](const VolumeRoot& r) { return src.isAChildOf(r.root); });
+        const auto holder =
+            std::find_if(roots_.begin(), roots_.end(), [&src](const VolumeRoot& r) { return src.isAChildOf(r.root); });
         if (holder != roots_.end())
             rel.addTokens(src.getRelativePathFrom(holder->root).replaceCharacter('\\', '/'), "/", "");
         else
@@ -319,8 +319,8 @@ private:
             {
                 const auto a = services::store::contentId(dest), b = services::store::contentId(src);
                 if (a && b && a.value() == b.value())
-                    return std::make_pair(dest, opts_.copyModelPrefix.empty() ? dest.getFullPathName().toStdString()
-                                                                              : model);
+                    return std::make_pair(dest,
+                                          opts_.copyModelPrefix.empty() ? dest.getFullPathName().toStdString() : model);
             }
             return R::failure(dest.getFullPathName().toStdString() + " exists with other content");
         }
@@ -488,8 +488,8 @@ Result<std::unique_ptr<m::Project>> importProjectFile(const juce::File& file, co
     const auto map = activeParamIndexMap(mapNote);
     const juce::File root = opts.diskRoot != juce::File() ? opts.diskRoot : inferDiskRoot(file);
     log.line("file " + file.getFileName().toStdString() + " bytes=" + std::to_string(bytes.value().size()) +
-             " inflated=" + std::to_string(inflated) + " nodes=" + std::to_string(info.nodes) + " props=" +
-             std::to_string(info.props) + " depth=" + std::to_string(info.maxDepth));
+             " inflated=" + std::to_string(inflated) + " nodes=" + std::to_string(info.nodes) +
+             " props=" + std::to_string(info.props) + " depth=" + std::to_string(info.maxDepth));
     log.line("disk root " + root.getFullPathName().toStdString() +
              (opts.copyTo != juce::File() ? " (samples copied to " + opts.copyTo.getFullPathName().toStdString() + ")"
                                           : " (samples referenced in place)"));
@@ -508,16 +508,16 @@ Result<std::unique_ptr<m::Project>> importProjectFile(const juce::File& file, co
     project->origin.contentId = services::store::contentIdOf(bytes.value().data(), bytes.value().size());
 
     const auto& s = project->settings;
-    log.line("version versionNo=" + std::to_string(s.formatVersion) + " minorVersionNo=" +
-             std::to_string(s.formatMinorVersion) + " (the numbering is not documented); importer " +
-             std::to_string(kImporterVersion));
+    log.line("version versionNo=" + std::to_string(s.formatVersion) +
+             " minorVersionNo=" + std::to_string(s.formatMinorVersion) +
+             " (the numbering is not documented); importer " + std::to_string(kImporterVersion));
     std::string list;
     for (const auto& p : stats.patternList)
         list += (list.empty() ? "" : ",") + p;
     log.line("content scenes=" + std::to_string(stats.scenes) + " tracks=" + std::to_string(stats.tracks) +
-             " patterns=" + std::to_string(stats.patterns) + " [" + (list.empty() ? "-" : list) + "] triggers=" +
-             std::to_string(stats.triggers) + " lockCells=" + std::to_string(stats.lockCells) + " locks=" +
-             std::to_string(stats.locks) + " verbatimPatterns=" + std::to_string(stats.verbatimPatterns) +
+             " patterns=" + std::to_string(stats.patterns) + " [" + (list.empty() ? "-" : list) +
+             "] triggers=" + std::to_string(stats.triggers) + " lockCells=" + std::to_string(stats.lockCells) +
+             " locks=" + std::to_string(stats.locks) + " verbatimPatterns=" + std::to_string(stats.verbatimPatterns) +
              " coordinateMismatches=" + std::to_string(stats.coordinateMismatches));
     log.line("samples referenced=" + std::to_string(stats.samples) + " found=" + std::to_string(finder.found) +
              " missing=" + std::to_string(stats.samplesMissing) + " byName=" + std::to_string(finder.byName) +
@@ -532,15 +532,15 @@ Result<std::unique_ptr<m::Project>> importProjectFile(const juce::File& file, co
         else
         {
             const auto treeAgain = encodeTree(tree.value());
-            auto inner = inflateZlib(std::span(orig).subspan(kContainerMagic.size()), Limits {}.maxInflated);
+            auto inner = inflateZlib(std::span(orig).subspan(kContainerMagic.size()), Limits{}.maxInflated);
             const bool treeSame = inner && inner.value() == treeAgain;
             std::size_t at = 0;
             while (at < std::min(again.size(), orig.size()) && again[at] == orig[at])
                 ++at;
             log.line("roundtrip tree DIFFERS at byte " + std::to_string(at) + " (rebuilt " +
                      std::to_string(again.size()) + " vs " + std::to_string(orig.size()) + " bytes; inflated tree " +
-                     (treeSame ? "identical: only the zlib output differs" : "differs") +
-                     "; non-minimal ints " + std::to_string(info.nonMinimalInts) + ")");
+                     (treeSame ? "identical: only the zlib output differs" : "differs") + "; non-minimal ints " +
+                     std::to_string(info.nonMinimalInts) + ")");
         }
     }
     const double tEnd = juce::Time::getMillisecondCounterHiRes();
@@ -570,7 +570,7 @@ bool Sp16ProjectCodec::canRead(const juce::File& f) const
     if (! f.existsAsFile() || f.getSize() < 8)
         return false;
     juce::FileInputStream in(f);
-    char magic[8] {};
+    char magic[8]{};
     return in.openedOk() && in.read(magic, 8) == 8 && hasContainerMagic(asBytes(std::string_view(magic, 8)));
 }
 

@@ -142,7 +142,7 @@ TEST_CASE("quirk_chorus: F026 change trap — a first RATE of 0.5 keeps the cons
     collect(ref, 1, dl, dr);
     collect(six, 1, dl, dr);
     CHECK(ref.rateHz() == std::bit_cast<float>(0x3dcccccdu)); // 0.1 Hz
-    CHECK(six.rateHz() == 5.0f);                               // rint(1 + 49.5) = 50 → 5.0 Hz (FX-056)
+    CHECK(six.rateHz() == 5.0f);                              // rint(1 + 49.5) = 50 → 5.0 Hz (FX-056)
 }
 
 TEST_CASE("chorus: rate laws — free 0.1 Hz steps, SYNC divisions, the 64 Hz clamp, applied at the next block",
@@ -195,7 +195,7 @@ TEST_CASE("chorus: retrigger restarts the LFO at phase 0 at the next block; rese
     Chorus c;
     setup(c, 44100.0, kQuirkProfileReference, kDefaults);
     const auto inL = noise(100 * N, 5), inR = noise(100 * N, 6);
-    (void) runDirect(c, inL, inR, 44100.0);
+    (void)runDirect(c, inL, inR, 44100.0);
     const float counter = c.oscillator().counter(), g = c.outputGain();
     c.reset(); // activation: rings and LFO buffers zeroed only
     CHECK(c.oscillator().counter() == counter);

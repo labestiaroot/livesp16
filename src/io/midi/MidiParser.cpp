@@ -13,11 +13,16 @@ int MidiParser::dataBytes(std::uint8_t s) noexcept
     }
     switch (s)
     {
-        case 0xF1: return 1; // MTC quarter frame
-        case 0xF2: return 2; // song position
-        case 0xF3: return 1; // song select
-        case 0xF6: return 0; // tune request
-        default: return s >= 0xF8 ? 0 : -1;
+    case 0xF1:
+        return 1; // MTC quarter frame
+    case 0xF2:
+        return 2; // song position
+    case 0xF3:
+        return 1; // song select
+    case 0xF6:
+        return 0; // tune request
+    default:
+        return s >= 0xF8 ? 0 : -1;
     }
 }
 

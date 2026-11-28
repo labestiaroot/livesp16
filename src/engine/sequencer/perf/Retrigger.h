@@ -40,9 +40,9 @@ struct RetrigSpec
 
 constexpr int kRetrigSpeeds = 6;
 constexpr int kMaxRetrigCount = 16;
-constexpr std::uint8_t kDefaultRetrigSpeed = 2; // 1/4 step (SEQ-030, M p.40)
+constexpr std::uint8_t kDefaultRetrigSpeed = 2;                     // 1/4 step (SEQ-030, M p.40)
 constexpr int kLockSlotRetrigCount = 16, kLockSlotRetrigSpeed = 17; // sequencer.md "Lockable parameters" (OQ-01)
-constexpr int kLockSlots = 35;                                       // 23 track + 6 FX1 + 6 FX2
+constexpr int kLockSlots = 35;                                      // 23 track + 6 FX1 + 6 FX2
 
 // The speed index's interval as 1/divisor step, and as a fraction (= core::model::retriggerStepFraction, checked by
 // the tests). Repeat offsets are computed as k · stepSamples / divisor — one correctly rounded division of exact
@@ -52,7 +52,10 @@ constexpr int retrigDivisor(int speedIndex) noexcept
     constexpr int d[kRetrigSpeeds] = {8, 6, 4, 3, 2, 1};
     return d[speedIndex < 0 ? 0 : (speedIndex >= kRetrigSpeeds ? kRetrigSpeeds - 1 : speedIndex)];
 }
-constexpr double retrigFraction(int speedIndex) noexcept { return 1.0 / retrigDivisor(speedIndex); }
+constexpr double retrigFraction(int speedIndex) noexcept
+{
+    return 1.0 / retrigDivisor(speedIndex);
+}
 // The unswung step length in frames at `bpm` (a step = 1/16 note = 0.25 PPQ).
 constexpr double stepSamplesAt(double sampleRate, double bpm) noexcept
 {
@@ -76,7 +79,7 @@ public:
     // a count ≥ 2, schedules the new ones. The short form: a Full step without locks.
     void onStep(int track, int offsetInBlock, std::uint8_t velocity, RetrigSpec spec, double stepSamples) noexcept
     {
-        trigger::TriggerEvent e {};
+        trigger::TriggerEvent e{};
         e.track = static_cast<std::uint8_t>(track & 15);
         e.velocity = velocity;
         e.kind = trigger::TriggerKind::Full;
@@ -90,6 +93,7 @@ public:
 
     void cancel(int track) noexcept { active_ = static_cast<std::uint16_t>(active_ & ~(1u << (track & 15))); }
     void cancelAll() noexcept { active_ = 0; }
+    void swapTracks(int a, int b) noexcept;
 
     // Pushes the repeats of `track` due before `frameEnd` (0–64) of the current block into `sink` (any type with
     // `bool push(const trigger::TriggerEvent&)`, e.g. the TriggerRouter; a refused push drops that repeat). Returns
@@ -105,7 +109,7 @@ public:
         while (p.nextAt < end)
         {
             const std::int64_t rel = p.nextAt - blockStart_;
-            trigger::TriggerEvent e {};
+            trigger::TriggerEvent e{};
             e.track = static_cast<std::uint8_t>(t);
             e.velocity = p.velocity;
             e.semitones = p.semitones;
@@ -145,7 +149,10 @@ public:
         return pending(track) ? p.count - p.next : 0;
     }
     // Frame of the next repeat relative to the current block's start (meaningful while pending()).
-    std::int64_t nextFrame(int track) const noexcept { return pending_[static_cast<std::size_t>(track & 15)].nextAt - blockStart_; }
+    std::int64_t nextFrame(int track) const noexcept
+    {
+        return pending_[static_cast<std::size_t>(track & 15)].nextAt - blockStart_;
+    }
     std::int64_t clock() const noexcept { return blockStart_; }
 
 private:
@@ -161,8 +168,8 @@ private:
     };
     struct Locks // the step's lock values, owned here while its repeats are pending
     {
-        trigger::LockSet set {};
-        std::array<float, kLockSlots> values;       // written before read (onStep), no braces (GCC 11 build time)
+        trigger::LockSet set{};
+        std::array<float, kLockSlots> values;        // written before read (onStep), no braces (GCC 11 build time)
         std::array<std::uint8_t, kLockSlots> change; // idem
     };
 

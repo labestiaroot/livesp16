@@ -71,7 +71,8 @@ std::size_t PoolEdit::sizeBytes() const
 
 // ---- MissingMedia ----
 
-MissingMedia::MissingMedia(core::CommandBus& bus, services::library::Workers& workers, std::function<SampleRoots()> roots)
+MissingMedia::MissingMedia(core::CommandBus& bus, services::library::Workers& workers,
+                           std::function<SampleRoots()> roots)
     : bus_(bus), workers_(workers), roots_(std::move(roots))
 {
 }
@@ -117,7 +118,7 @@ int MissingMedia::refresh()
     if (! core::commands::hasProject(bus_))
         return 0;
     auto entries = core::commands::project(bus_).sampleRefs.entries;
-    const auto roots = roots_ ? roots_() : SampleRoots {};
+    const auto roots = roots_ ? roots_() : SampleRoots{};
     bool changed = false;
     int missingCount = 0;
     for (auto& e : entries)
@@ -129,13 +130,15 @@ int MissingMedia::refresh()
         missingCount += gone ? 1 : 0;
     }
     if (changed)
-        bus_.execute(std::make_unique<PoolEdit>("RESOLVE", std::move(entries), std::vector<PoolEdit::TrackKey> {}, false));
+        bus_.execute(
+            std::make_unique<PoolEdit>("RESOLVE", std::move(entries), std::vector<PoolEdit::TrackKey>{}, false));
     return missingCount;
 }
 
 std::string MissingMedia::modelPathOf(const juce::File& file, const SampleRoots& roots)
 {
-    const auto rel = [&file](const juce::File& root) { return file.getRelativePathFrom(root).replaceCharacter('\\', '/'); };
+    const auto rel = [&file](const juce::File& root)
+    { return file.getRelativePathFrom(root).replaceCharacter('\\', '/'); };
     if (roots.bundle != juce::File() && file.isAChildOf(roots.bundle.getChildFile("samples")))
         return joinLocation({LocationKind::Bundle, {}, rel(roots.bundle.getChildFile("samples")).toStdString()});
     if (roots.library != juce::File() && file.isAChildOf(roots.library))
@@ -182,8 +185,8 @@ std::vector<MissingMedia::Match> MissingMedia::search(const std::vector<model::S
         if (it != byName.end())
         {
             auto& files = it->second;
-            std::sort(files.begin(), files.end(),
-                      [](const juce::File& a, const juce::File& b) { return a.getFullPathName() < b.getFullPathName(); });
+            std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b)
+                      { return a.getFullPathName() < b.getFullPathName(); });
             for (const auto& f : files)
             {
                 if (! isContentId(m.id)) // an imported pool id: the name is all there is
@@ -244,7 +247,7 @@ void MissingMedia::relink(const juce::File& folder, std::function<void(RelinkRep
     };
     auto job = std::make_shared<Job>();
     std::weak_ptr<bool> alive = alive_;
-    workers_.run([job, list = std::move(list), folder, roots = roots_ ? roots_() : SampleRoots {}, cancel = cancel_]
+    workers_.run([job, list = std::move(list), folder, roots = roots_ ? roots_() : SampleRoots{}, cancel = cancel_]
                  { job->matches = search(list, folder, roots, *cancel, job->report); },
                  [this, alive, job, cancel = cancel_, done = std::move(done)]
                  {
@@ -272,14 +275,17 @@ void MissingMedia::relink(const juce::File& folder, std::function<void(RelinkRep
                              }
                      if (relinked > 0)
                          bus_.execute(std::make_unique<PoolEdit>("RELINK", std::move(entries),
-                                                                 std::vector<PoolEdit::TrackKey> {}));
+                                                                 std::vector<PoolEdit::TrackKey>{}));
                      report.relinked = relinked;
                      report.unmatched = missing();
                      done(std::move(report));
                  });
 }
 
-void MissingMedia::cancel() noexcept { cancel_->store(true); }
+void MissingMedia::cancel() noexcept
+{
+    cancel_->store(true);
+}
 
 void MissingMedia::leaveEmpty(const std::vector<std::string>& ids)
 {
@@ -297,7 +303,7 @@ void MissingMedia::leaveEmpty(const std::vector<std::string>& ids)
         {
             const auto& key = p.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].playback.sample;
             if (! key.empty() && drop.count(key.id) != 0)
-                keys.push_back({static_cast<std::uint8_t>(s), static_cast<std::uint8_t>(t), model::SampleKey {}});
+                keys.push_back({static_cast<std::uint8_t>(s), static_cast<std::uint8_t>(t), model::SampleKey{}});
         }
     if (entries.size() == p.sampleRefs.entries.size() && keys.empty())
         return;

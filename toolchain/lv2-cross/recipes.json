@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 1,
+  "targetAbi": "armel-cortex-a9-neon-softfp-glibc2.13",
+  "toolchainFile": "toolchain/lv2-cross/lv2-cross.cmake",
+  "dockerImage": "sp16-toolchain:gcc11-egl",
+  "forbiddenArchFlags": [
+    "-mfpu=neon-vfpv4",
+    "-mfloat-abi=hard",
+    "-msse",
+    "-msse2",
+    "-msse3",
+    "-mssse3",
+    "-msse4",
+    "-mavx",
+    "-mavx2"
+  ],
+  "forbiddenDeps": [
+    "libjack",
+    "libasound",
+    "libX11",
+    "libxcb",
+    "libgtk",
+    "libQt5",
+    "libQt6",
+    "libtk",
+    "libstdc++.so",
+    "libgcc_s.so"
+  ],
+  "recipes": [
+    {
+      "id": "synthv1",
+      "name": "synthv1-lv2",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "S",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DCONFIG_LV2=ON",
+        "-DCONFIG_LV2_UI=OFF",
+        "-DCONFIG_JACK=OFF",
+        "-DCONFIG_ALSA_MIDI=OFF",
+        "-DCONFIG_QT6=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "qt5",
+        "qt6"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "padthv1",
+      "name": "padthv1-lv2",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "S",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DCONFIG_LV2=ON",
+        "-DCONFIG_LV2_UI=OFF",
+        "-DCONFIG_JACK=OFF",
+        "-DCONFIG_ALSA_MIDI=OFF",
+        "-DCONFIG_QT6=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "qt5",
+        "qt6"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "samplv1",
+      "name": "samplv1-lv2",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "S",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DCONFIG_LV2=ON",
+        "-DCONFIG_LV2_UI=OFF",
+        "-DCONFIG_JACK=OFF",
+        "-DCONFIG_ALSA_MIDI=OFF",
+        "-DCONFIG_QT6=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "qt5",
+        "qt6"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "amsynth",
+      "name": "amsynth-lv2",
+      "format": "lv2",
+      "buildSystem": "autoconf",
+      "cpuTier": "S",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "configureFlags": [
+        "--host=arm-linux-gnueabi",
+        "--with-lv2=yes",
+        "--without-gui",
+        "--without-gtk",
+        "--without-jack",
+        "--without-alsa",
+        "--without-oss",
+        "--without-dssi"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "gtk2",
+        "gtk3"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "dexed",
+      "name": "dexed-clap-lv2",
+      "format": "clap",
+      "buildSystem": "cmake",
+      "cpuTier": "S",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DBUILD_HEADLESS=ON",
+        "-DJUCE_BUILD_EXTRAS=OFF",
+        "-DENABLE_GUI=OFF",
+        "-DUSE_JACK=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.clap"
+    },
+    {
+      "id": "obxd",
+      "name": "obxd-lv2",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "A",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DBUILD_LV2=ON",
+        "-DBUILD_GUI=OFF",
+        "-DUSE_JACK=OFF",
+        "-DENABLE_NEON=ON"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "odin2",
+      "name": "odin2-lv2",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "A",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DODIN2_HEADLESS=ON",
+        "-DBUILD_GUI=OFF",
+        "-DUSE_JACK=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "surge-xt",
+      "name": "surge-xt-headless",
+      "format": "clap",
+      "buildSystem": "cmake",
+      "cpuTier": "A",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DSURGE_SKIP_VST3=ON",
+        "-DSURGE_SKIP_AU=ON",
+        "-DSURGE_SKIP_STANDALONE=ON",
+        "-DSURGE_SKIP_JUCE_FOR_RACK=ON",
+        "-DSURGE_BUILD_LV2=OFF",
+        "-DBUILD_GUI=OFF",
+        "-DUSE_JACK=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.clap"
+    },
+    {
+      "id": "zynaddsubfx",
+      "name": "zynaddsubfx-lv2",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "A",
+      "allowInRack64": false,
+      "polyphonic": true,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DGuiModule=off",
+        "-DPluginEnable=ON",
+        "-DCompileTests=OFF",
+        "-DJackEnable=OFF",
+        "-DAlsaEnable=OFF",
+        "-DOssEnable=OFF",
+        "-DPaEnable=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "fltk",
+        "ntk"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "aether",
+      "name": "aether-lv2-reverb",
+      "format": "lv2",
+      "buildSystem": "cmake",
+      "cpuTier": "S",
+      "allowInRack64": true,
+      "polyphonic": false,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "cmakeFlags": [
+        "-DBUILD_UI=OFF",
+        "-DBUILD_GUI=OFF",
+        "-DUSE_JACK=OFF"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "gl"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "dragonfly-reverb",
+      "name": "dragonfly-reverb-lv2",
+      "format": "lv2",
+      "buildSystem": "make",
+      "cpuTier": "S",
+      "allowInRack64": true,
+      "polyphonic": false,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "makeFlags": [
+        "SKIP_STRIPPING=true",
+        "HAVE_DGL=false",
+        "HAVE_JACK=false",
+        "BUILD_JACK=false",
+        "BUILD_LV2=true",
+        "BUILD_VST2=false"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "gl"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "mda-lv2",
+      "name": "mda-lv2",
+      "format": "lv2",
+      "buildSystem": "meson",
+      "cpuTier": "S",
+      "allowInRack64": true,
+      "polyphonic": false,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "mesonFlags": [
+        "-Ddocs=disabled",
+        "-Dtests=disabled"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "tap-plugins",
+      "name": "tap-plugins-lv2",
+      "format": "lv2",
+      "buildSystem": "make",
+      "cpuTier": "S",
+      "allowInRack64": true,
+      "polyphonic": false,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "makeFlags": [
+        "BUILD_GUI=0",
+        "USE_JACK=0"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    },
+    {
+      "id": "calf-subset",
+      "name": "calf-dsp-subset-lv2",
+      "format": "lv2",
+      "buildSystem": "autoconf",
+      "cpuTier": "S",
+      "allowInRack64": true,
+      "polyphonic": false,
+      "guiDisabled": true,
+      "jackDisabled": true,
+      "configureFlags": [
+        "--host=arm-linux-gnueabi",
+        "--without-gui",
+        "--without-jack",
+        "--without-lash",
+        "--enable-lv2",
+        "--disable-experimental"
+      ],
+      "excludeLibs": [
+        "jack",
+        "asound",
+        "x11",
+        "gtk2",
+        "cairo",
+        "pango"
+      ],
+      "verifyFlags": [
+        "--allow-shared-plugin"
+      ],
+      "artifactGlob": "*.lv2/*.so"
+    }
+  ]
+}

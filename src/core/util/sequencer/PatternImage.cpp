@@ -11,6 +11,12 @@ PatternCompiler& compiler() noexcept
 }
 } // namespace
 
-void setPatternCompiler(PatternCompiler c) noexcept { compiler() = c; }
-PatternCompiler patternCompiler() noexcept { return compiler(); }
+void setPatternCompiler(PatternCompiler c) noexcept
+{
+    compiler() = c;
+}
+PatternCompiler patternCompiler() noexcept
+{
+    return compiler();
+}
 } // namespace core::sequencer

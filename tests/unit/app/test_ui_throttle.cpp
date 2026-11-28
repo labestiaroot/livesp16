@@ -20,7 +20,7 @@ TEST_CASE("ui throttle: the first sample is the baseline, start-up xruns do not 
 {
     UiThrottle t;
     double now = 0;
-    UiThrottle::Sample s {0.1, 5, 2};
+    UiThrottle::Sample s{0.1, 5, 2};
     CHECK(t.draw(now, &s));
     CHECK_FALSE(t.throttled());
     CHECK(t.takeChange() == UiThrottle::Change::None);
@@ -31,7 +31,7 @@ TEST_CASE("ui throttle: an xrun halves the frame rate until the hold has passed"
 {
     UiThrottle t(0.8, 3000.0);
     double now = 0;
-    UiThrottle::Sample s {0.1, 0, 0};
+    UiThrottle::Sample s{0.1, 0, 0};
     t.draw(now, &s);
     s.xruns = 2;
     now += 250;
@@ -56,7 +56,7 @@ TEST_CASE("ui throttle: engine overruns and a high p95 load trigger it too, and 
 {
     UiThrottle t(0.8, 1000.0);
     double now = 0;
-    UiThrottle::Sample s {0.5, 0, 0};
+    UiThrottle::Sample s{0.5, 0, 0};
     t.draw(now, &s);
     s.overruns = 1;
     t.draw(now += 250, &s);
@@ -72,7 +72,7 @@ TEST_CASE("ui throttle: engine overruns and a high p95 load trigger it too, and 
     t.draw(now += 1000, &s);
     CHECK_FALSE(t.throttled());
     UiThrottle load(0.8, 1000.0);
-    UiThrottle::Sample high {0.81, 0, 0};
+    UiThrottle::Sample high{0.81, 0, 0};
     load.draw(0, &high);
     load.draw(250, &high);
     CHECK(load.throttled());

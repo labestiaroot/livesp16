@@ -75,7 +75,8 @@ bool PanelKeys::handle(const io::ControlEvent& e, bool shift)
         }
         return true; // the SCALE mode stays on (without SHIFT the lit key ends it, UI-104)
     case io::Control::Rec:
-        if (! shift || shell_ == nullptr || shell_->current().id == kLiveSampling || shell_->current().id == kSamplingEdit)
+        if (! shift || shell_ == nullptr || shell_->current().id == kLiveSampling ||
+            shell_->current().id == kSamplingEdit)
             return false; // plain REC: the transport; on the recorders: their own REC
         trace("INPUT key shift+rec -> %.*s", static_cast<int>(kLiveSampling.size()), kLiveSampling.data());
         shell_->open(kTrackMenu); // the breadcrumb's parent first: BACK returns there

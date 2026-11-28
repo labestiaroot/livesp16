@@ -112,8 +112,8 @@ void MidiOutScheduler::allNotesOff(int port) noexcept
         for (int w = 0; w < 4; ++w)
             for (std::uint32_t m = words[static_cast<std::size_t>(w)], b = 0; m != 0; ++b, m >>= 1)
                 if (m & 1u)
-                    message(port, static_cast<std::uint8_t>(0x80 | ch), static_cast<std::uint8_t>(w * 32 + static_cast<int>(b)),
-                            0, 3, blockStart_);
+                    message(port, static_cast<std::uint8_t>(0x80 | ch),
+                            static_cast<std::uint8_t>(w * 32 + static_cast<int>(b)), 0, 3, blockStart_);
         words = {};
     }
 }

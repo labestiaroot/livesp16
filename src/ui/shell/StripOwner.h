@@ -21,13 +21,18 @@ class StripOwner
 {
 public:
     virtual ~StripOwner() = default;
-    virtual void stripColumn(int column0, ParamColumnModel& column) const
-    {
-        (void)column0, (void)column;
-    }
+    virtual void stripColumn(int column0, ParamColumnModel& column) const { (void)column0, (void)column; }
     virtual bool stripTurn(int column0, const core::ParamSpec& spec, int detents, bool fine)
     {
         (void)column0, (void)spec, (void)detents, (void)fine;
+        return false;
+    }
+    // Optional dynamic strip tab name override (empty keeps the StripSpec tab).
+    virtual std::string_view stripTab() const noexcept { return {}; }
+    // Optional encoder turn handler for columns not bound to a static ParamSpec (e.g. dynamic CLAP plugins).
+    virtual bool stripTurnUnbound(int column0, int detents, bool fine)
+    {
+        (void)column0, (void)detents, (void)fine;
         return false;
     }
     // The span, in detents at ×1, of this column's turn: it caps the panel encoder's acceleration

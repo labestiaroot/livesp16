@@ -35,18 +35,37 @@ int formatRelative(float, char* buf, int n) noexcept
     return std::snprintf(buf, static_cast<std::size_t>(n), "\xE2\x80\xB9 \xE2\x80\xBA"); // ‹ ›
 }
 
-ParamSpec view(std::string_view id, std::string_view label, std::string_view shortLabel, float lo, float hi,
-               float def, int (*format)(float, char*, int) noexcept, std::string_view key)
+ParamSpec view(std::string_view id, std::string_view label, std::string_view shortLabel, float lo, float hi, float def,
+               int (*format)(float, char*, int) noexcept, std::string_view key)
 {
-    return {.id = id, .label = label, .shortLabel = shortLabel, .group = "SLICE", .type = ParamType::Integer,
-            .minValue = lo, .maxValue = hi, .defaultValue = def, .coarseStep = 1, .fineStep = 1, .format = format,
-            .scope = ParamScope::Project, .storage = {.key = key}};
+    return {.id = id,
+            .label = label,
+            .shortLabel = shortLabel,
+            .group = "SLICE",
+            .type = ParamType::Integer,
+            .minValue = lo,
+            .maxValue = hi,
+            .defaultValue = def,
+            .coarseStep = 1,
+            .fineStep = 1,
+            .format = format,
+            .scope = ParamScope::Project,
+            .storage = {.key = key}};
 }
 
 void addSliceParams(ParamRegistry& r)
 {
-    r.add({.id = "slice.number", .label = "SLICE", .shortLabel = "SLICE", .group = "SLICE", .type = ParamType::Integer,
-           .minValue = 0, .maxValue = 63, .defaultValue = 0, .coarseStep = 1, .fineStep = 1, .format = formatSlice,
+    r.add({.id = "slice.number",
+           .label = "SLICE",
+           .shortLabel = "SLICE",
+           .group = "SLICE",
+           .type = ParamType::Integer,
+           .minValue = 0,
+           .maxValue = 63,
+           .defaultValue = 0,
+           .coarseStep = 1,
+           .fineStep = 1,
+           .format = formatSlice,
            .lockable = true, // ● ParamIndex 22 (SLC-005)
            .scope = ParamScope::Track});
     r.add(view("slice.selected", "SLICE No.", "SLICE No", 1, 64, 1, formatInt, "ui.slice.selected"));

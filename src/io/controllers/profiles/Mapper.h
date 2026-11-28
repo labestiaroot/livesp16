@@ -35,7 +35,7 @@ namespace io::controllers
 {
 struct MapResult
 {
-    std::array<ControlEvent, 4> events {};
+    std::array<ControlEvent, 4> events{};
     int count = 0;
     bool consumed = false;
     bool triggered = false; // a TriggerNow went out
@@ -74,9 +74,9 @@ public:
 private:
     struct State
     {
-        std::int16_t last = -1;  // absolute reference for detents by difference
-        std::int16_t acc = 512;  // relative → absolute accumulator
-        bool down = false;       // CC buttons: pressed
+        std::int16_t last = -1; // absolute reference for detents by difference
+        std::int16_t acc = 512; // relative → absolute accumulator
+        bool down = false;      // CC buttons: pressed
     };
     static constexpr std::size_t slot(int cls, int ch, int n) noexcept
     {
@@ -94,13 +94,13 @@ private:
 
     std::vector<MidiBinding> bindings_;
     std::vector<State> state_;
-    std::array<std::uint16_t, kClasses * kChannels * kNumbers> table_ {};
-    std::array<std::uint16_t, 3> realtime_ {}; // FA, FB, FC
-    std::array<std::uint16_t, 128> mmc_ {};
-    std::array<std::atomic<std::uint8_t>, 128> velocity_ {};
-    std::array<std::atomic<std::int8_t>, 16> trim_ {};
-    std::array<std::uint8_t, 16> padAs_ {}; // 0 up, 1 down as a pad, 2 down as a step (bank)
-    std::atomic<int> lastVelocity_ {0};
+    std::array<std::uint16_t, kClasses * kChannels * kNumbers> table_{};
+    std::array<std::uint16_t, 3> realtime_{}; // FA, FB, FC
+    std::array<std::uint16_t, 128> mmc_{};
+    std::array<std::atomic<std::uint8_t>, 128> velocity_{};
+    std::array<std::atomic<std::int8_t>, 16> trim_{};
+    std::array<std::uint8_t, 16> padAs_{}; // 0 up, 1 down as a pad, 2 down as a step (bank)
+    std::atomic<int> lastVelocity_{0};
     std::uint8_t source_;
     bool padBank_ = false, bankHeld_ = false;
     bool contact_ = false, touchCc_ = false;

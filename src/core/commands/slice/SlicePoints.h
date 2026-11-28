@@ -26,7 +26,7 @@ inline constexpr int kMaxSlices = 64;
 inline constexpr int kDefaultCount = 16;
 inline constexpr int kPadsPerArea = 16;
 inline constexpr std::int64_t kAddedTag = 64;
-inline constexpr std::array<int, 6> kGridCounts {2, 4, 8, 16, 32, 64}; // GRID SLICE popup rows (SLC-001)
+inline constexpr std::array<int, 6> kGridCounts{2, 4, 8, 16, 32, 64}; // GRID SLICE popup rows (SLC-001)
 
 struct SlicePoint
 {
@@ -37,7 +37,7 @@ struct SlicePoint
 
 struct SlicePoints
 {
-    std::array<SlicePoint, kMaxSlices> point {};
+    std::array<SlicePoint, kMaxSlices> point{};
     int count = 0;           // slices (= points); 0 without a sample
     std::int64_t frames = 0; // the sample end (point `count`)
 

@@ -23,6 +23,8 @@
 #include "core/util/Registrar.h"
 #include "ui/screens/effects/FxSlots.h"
 #include "ui/screens/effects/VisualModel.h"
+#include "ui/screens/plugin/PluginSlots.h"
+#include "ui/shell/StripOwner.h"
 #include "ui/shell/UiState.h"
 #include "ui/widgets/Widget.h"
 
@@ -95,7 +97,7 @@ private:
 // The default adapter of a visual kind (used when an effect registers none).
 VisualAdapter defaultVisualAdapter(std::string_view kind) noexcept;
 
-class EffectPanel final : public Widget
+class EffectPanel final : public Widget, public StripOwner
 {
 public:
     enum class Control : std::uint8_t
@@ -117,6 +119,7 @@ public:
         SelectFx,
         Bypass,
         BusPage,
+        Presets,
         OptionCell,
         Banner
     };
@@ -148,6 +151,9 @@ public:
     bool syncOn() const;
     bool mixHint() const;
     void openSelectFx();
+    std::string_view stripTab() const noexcept override;
+    void stripColumn(int, ParamColumnModel&) const override;
+    bool stripTurnUnbound(int, int, bool) override;
     void setFocus(int index) noexcept { focus_ = index; }
     int focusCount() const noexcept;
 
@@ -168,12 +174,14 @@ private:
         int scene, track;
         std::string_view effect;
         bool sync;
+        bool custom;
         std::uint32_t changes;
         bool operator==(const Key&) const = default;
     };
     Key currentKey() const;
     void refresh() const;          // rebinds when slot, track, scene, effect or SYNC changed (no allocation unless the
     void rebind(const Key&) const; // visual kind changes)
+    int headerCount() const noexcept { return (fx::isInsert(slot_) ? 2 : 3) + (key_.effect == "plugin" ? 1 : 0); }
     int scene() const noexcept;
     int track() const noexcept;
     float value(const core::ParamSpec&) const;
@@ -200,6 +208,12 @@ private:
 
     mutable Key key_{};
     mutable bool bound_ = false;
+    bool slotControls_ = false;
+    bool editorTouch_ = false;
+    mutable std::uint32_t paintedEditorSerial_ = 0;
+    bool editingPlugin() const noexcept { return key_.custom && ! slotControls_; }
+    mutable plugin::PluginKnobBank editorBank_{};
+    mutable std::array<core::ParamSpec, 6> editorSpecs_{};
     mutable const engine::fx::EffectDescriptor* effect_ = nullptr;
     mutable const EffectUiSpec* ui_ = nullptr;
     mutable const PanelHints* hints_ = nullptr;

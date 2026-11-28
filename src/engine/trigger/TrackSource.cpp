@@ -1,5 +1,6 @@
 #include "engine/trigger/TrackSource.h"
 
+#include "core/util/Realtime.h"
 #include "engine/dsp/simd/Kernels.h"
 
 #include <cmath>
@@ -49,12 +50,42 @@ void TrackSource::setMode(TrackMode m) noexcept
         return;
     voice_.stop(0, kFadeMs); // the sounding note fades out (the envelope keeps applying while it does)
     numStarts_ = 0;
+    midiBuf_.clear();
+    if (isPluginTrackMode(mode_))
+    {
+        for (auto* mfx : midiFx_)
+            if (mfx != nullptr)
+                mfx->allNotesOff(0);
+        if (plugin_ != nullptr)
+            plugin_->allNotesOff(0);
+    }
     if (mode_ == TrackMode::Thru && bank_ != nullptr && thruEnvelope_)
     {
         bank_->setThru(lane_, false); // back to an idle envelope; the input fades out below
         thruEnvelope_ = false;
     }
     mode_ = m;
+}
+
+void TrackSource::setPlugin(core::audio::PluginAudioNode* p) noexcept
+{
+    if (p == plugin_)
+        return;
+    if (plugin_ != nullptr)
+        plugin_->allNotesOff(0);
+    plugin_ = p;
+}
+
+void TrackSource::setMidiFx(int unit, core::audio::PluginAudioNode* p) noexcept
+{
+    if (unit < 0 || unit >= kMidiFxSlots)
+        return;
+    auto*& slot = midiFx_[static_cast<std::size_t>(unit)];
+    if (slot == p)
+        return;
+    if (slot != nullptr)
+        slot->allNotesOff(0);
+    slot = p;
 }
 
 void TrackSource::setPlayback(const voice::PlaybackParams& p) noexcept
@@ -70,7 +101,7 @@ void TrackSource::setPlayback(const voice::PlaybackParams& p) noexcept
 int TrackSource::resolveSlice(const TriggerEvent& e, std::uint64_t mask, const float* values,
                               const std::uint8_t* change) noexcept
 {
-    constexpr std::uint64_t bit = std::uint64_t {1} << voice::kLockSlotSlice;
+    constexpr std::uint64_t bit = std::uint64_t{1} << voice::kLockSlotSlice;
     int slice = heldSlice_;
     if (values != nullptr && (mask & bit) != 0)
     {
@@ -108,6 +139,32 @@ voice::PlaybackParams TrackSource::withNoteSlice(voice::PlaybackParams p) const 
 
 void TrackSource::onEvent(const TriggerEvent& e, TriggerMode triggerMode) noexcept
 {
+    if (isPluginTrackMode(mode_))
+    {
+        if (plugin_ == nullptr)
+            return;
+        const std::uint8_t frame = clampFrame(e.frame);
+        const int rawNote = 60 + static_cast<int>(e.semitones);
+        const std::uint8_t note = static_cast<std::uint8_t>(rawNote < 0 ? 0 : (rawNote > 127 ? 127 : rawNote));
+        const std::uint8_t vel = static_cast<std::uint8_t>(e.velocity > 127 ? 127 : e.velocity);
+        switch (e.kind)
+        {
+        case TriggerKind::Full:
+        case TriggerKind::Half:
+            midiBuf_.push(frame, 0x90u, note, vel);
+            return;
+        case TriggerKind::Release:
+            // The router retains the pitch from the pad press. Other notes on this track may still be held.
+            midiBuf_.push(frame, 0x80u, note, 0u);
+            return;
+        case TriggerKind::Stop:
+            midiBuf_.push(frame, 0x00u, 0u, 0u);
+            return;
+        case TriggerKind::LockOnly:
+            return;
+        }
+        return;
+    }
     if (mode_ != TrackMode::Sample || bank_ == nullptr)
         return; // Thru: no envelope; MIDI / Instrument: no audio source (the MIDI stage plays them)
     const int frame = clampFrame(e.frame);
@@ -121,58 +178,85 @@ void TrackSource::onEvent(const TriggerEvent& e, TriggerMode triggerMode) noexce
     const std::uint8_t* change = e.locks != nullptr ? e.locks->change : nullptr;
     switch (e.kind)
     {
-        case TriggerKind::Full:
+    case TriggerKind::Full:
+    {
+        voice::PlaybackParams params = locks_.resolve(base_, mask, values, change);
+        basePitch_ = params.pitchCents;
+        const int slice = resolveSlice(e, mask, values, change);
+        if (! applySlice(params, slice))
+            return; // the slice does not exist on this grid: no note
+        bank_->trigger(e, gate);
+        if (numStarts_ == kMaxStarts)
+            --numStarts_; // the last one is replaced (TrackVoice keeps 8 events per block too)
+        Start& s = starts_[static_cast<std::size_t>(numStarts_++)];
+        s.frame = static_cast<std::uint8_t>(frame);
+        s.cents = static_cast<float>(e.semitones) * voice::kPitchCentsPerUnit;
+        s.params = params;
+        s.slice = static_cast<std::int8_t>(slice);
+        return;
+    }
+    case TriggerKind::Half: // SEQ-011: the envelope restarts on the sounding voice, the sample continues
+        if (! voice_.mainActive() && numStarts_ == 0)
+            return;
+        bank_->trigger(e, gate);
+        if (mask != 0)
         {
-            voice::PlaybackParams params = locks_.resolve(base_, mask, values, change);
-            basePitch_ = params.pitchCents;
-            const int slice = resolveSlice(e, mask, values, change);
-            if (! applySlice(params, slice))
-                return; // the slice does not exist on this grid: no note
-            bank_->trigger(e, gate);
-            if (numStarts_ == kMaxStarts)
-                --numStarts_; // the last one is replaced (TrackVoice keeps 8 events per block too)
-            Start& s = starts_[static_cast<std::size_t>(numStarts_++)];
-            s.frame = static_cast<std::uint8_t>(frame);
-            s.cents = static_cast<float>(e.semitones) * voice::kPitchCentsPerUnit;
-            s.params = params;
-            s.slice = static_cast<std::int8_t>(slice);
-            return;
+            const auto resolved = locks_.resolve(base_, mask, values, change);
+            basePitch_ = resolved.pitchCents;
+            voice_.update(withNoteSlice(resolved));
         }
-        case TriggerKind::Half: // SEQ-011: the envelope restarts on the sounding voice, the sample continues
-            if (! voice_.mainActive() && numStarts_ == 0)
-                return;
-            bank_->trigger(e, gate);
-            if (mask != 0)
-            {
-                const auto resolved = locks_.resolve(base_, mask, values, change);
-                basePitch_ = resolved.pitchCents;
-                voice_.update(withNoteSlice(resolved));
-            }
-            return;
-        case TriggerKind::LockOnly:
-            bank_->trigger(e, false);
-            if (mask != 0)
-            {
-                const auto resolved = locks_.resolve(base_, mask, values, change);
-                basePitch_ = resolved.pitchCents;
-                voice_.update(withNoteSlice(resolved));
-            }
-            return;
-        case TriggerKind::Release:
-            bank_->release(lane_, frame); // ignored unless the running envelope was started gated
-            return;
-        case TriggerKind::Stop: choke(frame); return;
+        return;
+    case TriggerKind::LockOnly:
+        bank_->trigger(e, false);
+        if (mask != 0)
+        {
+            const auto resolved = locks_.resolve(base_, mask, values, change);
+            basePitch_ = resolved.pitchCents;
+            voice_.update(withNoteSlice(resolved));
+        }
+        return;
+    case TriggerKind::Release:
+        bank_->release(lane_, frame); // ignored unless the running envelope was started gated
+        return;
+    case TriggerKind::Stop:
+        choke(frame);
+        return;
     }
 }
 
 void TrackSource::stopPlayback(bool loopsOnly) noexcept
 {
     voice_.stopPlayback(loopsOnly);
+    if (! loopsOnly && isPluginTrackMode(mode_))
+    {
+        midiBuf_.clear();
+        for (auto* mfx : midiFx_)
+            if (mfx != nullptr)
+            {
+                mfx->allNotesOff(0);
+                mfx->resetEffect();
+            }
+        if (plugin_ != nullptr)
+        {
+            plugin_->allNotesOff(0);
+            plugin_->resetEffect(); // CLAP/LV2 reset also clears instrument release tails.
+        }
+    }
 }
 
 void TrackSource::choke(int frame) noexcept
 {
     const int f = clampFrame(frame);
+    if (isPluginTrackMode(mode_))
+    {
+        midiBuf_.clear();
+        for (auto* mfx : midiFx_)
+            if (mfx != nullptr)
+                mfx->allNotesOff(f);
+        if (plugin_ != nullptr)
+            plugin_->allNotesOff(f);
+        return;
+    }
     int kept = 0; // starts at or before the choke frame never sound; later ones (a re-hit) still do
     for (int i = 0; i < numStarts_; ++i)
         if (starts_[static_cast<std::size_t>(i)].frame > f)
@@ -196,10 +280,16 @@ bool TrackSource::renderThru(const float* inL, const float* inR, float* l, float
     const float* srcR = inR != nullptr ? inR : inL;
     switch (input_)
     {
-        case InputSource::Stereo: break;
-        case InputSource::Left: srcR = srcL; break;
-        case InputSource::Right: srcL = srcR; break;
-        case InputSource::Mono: break; // handled below
+    case InputSource::Stereo:
+        break;
+    case InputSource::Left:
+        srcR = srcL;
+        break;
+    case InputSource::Right:
+        srcL = srcR;
+        break;
+    case InputSource::Mono:
+        break; // handled below
     }
     const bool mono = input_ == InputSource::Mono;
     if (thruGain_ == target && ! mono && ! add)
@@ -225,7 +315,7 @@ bool TrackSource::renderThru(const float* inL, const float* inR, float* l, float
     return true;
 }
 
-bool TrackSource::render(const BlockContext&, const float* inL, const float* inR, float* l, float* r) noexcept
+bool TrackSource::render(const BlockContext& ctx, const float* inL, const float* inR, float* l, float* r) noexcept
 {
     if (numStarts_ != 0 && voice_.sample() == nullptr && ! voice_.active())
         numStarts_ = 0; // nothing to play (no sample): the track stays silent (and inactive) this block
@@ -276,6 +366,48 @@ bool TrackSource::render(const BlockContext&, const float* inL, const float* inR
     }
     if (renderThru(inL, inR, l, r, wrote))
         wrote = true;
+    if (isPluginTrackMode(mode_) && plugin_ != nullptr)
+    {
+        const core::audio::PluginProcessContext pctx{
+            ctx.sampleRate,       ctx.bpm,     ctx.ppqStart, ctx.ppqEnd, ctx.frames, ctx.playing, ctx.startedThisBlock,
+            ctx.stoppedThisBlock, sidechainL_, sidechainR_};
+        for (auto* mfx : midiFx_)
+        {
+            if (mfx != nullptr)
+            {
+                core::rt::ScopedVfpFtzGuard ftzGuard; // Pitfall #4: preserve FPSCR FZ|DN around MIDI FX
+                mfx->processMidi(pctx, midiBuf_);
+            }
+        }
+        for (int i = 0; i < midiBuf_.count; ++i)
+        {
+            const auto& ev = midiBuf_.events[static_cast<std::size_t>(i)];
+            if (ev.status == 0x90u && ev.data2 > 0)
+            {
+                const float vel = static_cast<float>(ev.data2) * (1.0f / 127.0f);
+                plugin_->noteOn(ev.frame, ev.data1, vel > 1.0f ? 1.0f : vel);
+            }
+            else if (ev.status == 0x80u || (ev.status == 0x90u && ev.data2 == 0))
+                plugin_->noteOff(ev.frame, ev.data1);
+            else if (ev.status == 0x00u)
+                plugin_->allNotesOff(ev.frame);
+        }
+        midiBuf_.clear();
+
+        core::rt::ScopedVfpFtzGuard ftzGuard; // Pitfall #4: preserve FPSCR FZ|DN around third-party DSP
+        if (wrote)
+        {
+            if (plugin_->process(pctx, tailL_, tailR_))
+            {
+                simd::add(l, tailL_, kBlockFrames);
+                simd::add(r, tailR_, kBlockFrames);
+            }
+        }
+        else if (plugin_->process(pctx, l, r))
+            wrote = true;
+    }
+    else
+        midiBuf_.clear();
     return wrote;
 }
 } // namespace engine::trigger

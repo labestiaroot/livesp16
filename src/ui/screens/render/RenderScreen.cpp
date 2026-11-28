@@ -70,7 +70,7 @@ constexpr std::string_view kDestinations[] = {"LIBRARY", "EXTERNAL", "TO TRACK"}
 constexpr std::string_view kBitDepths[] = {"16-bit", "24-bit", "32-bit float"};
 constexpr std::string_view kRepeatsText[] = {"1\xC3\x97", "2\xC3\x97", "4\xC3\x97", "8\xC3\x97"};
 constexpr int kRepeats[] = {1, 2, 4, 8};
-constexpr RectF kRender {1072, 520, 192, 88};
+constexpr RectF kRender{1072, 520, 192, 88};
 constexpr RectF mixToggle(int i) noexcept
 {
     return {32 + 188 * static_cast<float>(i), 212, 180, 60};
@@ -146,8 +146,8 @@ public:
         for (int k = 0; k < 3; ++k)
         {
             caption(dl, ctx, 808, kSegments[k].y - 16, 456, captions[k], p.bg);
-            SegmentedModel m {items[k], selected[k], k == 0 && ! arrangementAvailable() ? 2u : 0u, {}, 0,
-                              focus == kFocusMode + k};
+            SegmentedModel m{items[k], selected[k], k == 0 && ! arrangementAvailable() ? 2u : 0u,
+                             {},       0,           focus == kFocusMode + k};
             Segmented::draw(dl, ctx, kSegments[k], m);
         }
         const int files = targets();
@@ -169,7 +169,8 @@ public:
                             where.data());
         }
         dl.text(808, 492, Align::Left, TextStyleId::Body, ink, summary_.view());
-        Button::draw(dl, ctx, kRender, {"RENDER", ButtonStyle::Primary, blocked || busy(), false, focus == kFocusRender});
+        Button::draw(dl, ctx, kRender,
+                     {"RENDER", ButtonStyle::Primary, blocked || busy(), false, focus == kFocusRender});
     }
 
     bool dirty(double) const override { return busy() || progress_ != nullptr; }
@@ -492,17 +493,17 @@ int renderFocus(const Widget* body) noexcept
 }
 void resetRenderScreen() noexcept
 {
-    memory() = Memory {};
+    memory() = Memory{};
 }
 } // namespace ui
 
 APP_REGISTER_WIDGET("RenderAudio", &ui::makeRenderAudio)
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "project.renderAudio",
-                                     .title = "RENDER AUDIO",
-                                     .parent = "project",
-                                     .body = ui::BodyTemplate::Grid,
-                                     .contextBar = ui::ContextBarKind::Menu,
-                                     .rail = {},
-                                     .bodyComponent = "RenderAudio",
-                                     .strip = {"RENDER AUDIO", {"render.repeats", "render.bitDepth", "render.normalize"},
-                                               0}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{
+    .id = "project.renderAudio",
+    .title = "RENDER AUDIO",
+    .parent = "project",
+    .body = ui::BodyTemplate::Grid,
+    .contextBar = ui::ContextBarKind::Menu,
+    .rail = {},
+    .bodyComponent = "RenderAudio",
+    .strip = {"RENDER AUDIO", {"render.repeats", "render.bitDepth", "render.normalize"}, 0}}))

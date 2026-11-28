@@ -54,21 +54,20 @@ TEST_CASE("extras keep opaque round-trip data per entity", "[contracts][model]")
     CHECK(s.extras.find("sp16.record")->encoding == core::model::Extras::Encoding::Base64);
     // every entity has one (compile-time check of the extras rule)
     core::model::Project p0;
-    (void) p0.extras, (void) p0.settings.extras, (void) p0.scenes[0].extras, (void) p0.scenes[0].routing.extras,
-        (void) p0.scenes[0].sendFx.extras, (void) p0.scenes[0].patterns[0].extras, (void) t.playback.extras,
-        (void) t.ampEnv.extras, (void) t.seq.extras, (void) t.slices.extras, (void) t.padScale.extras,
-        (void) t.midiScale.extras, (void) t.send.extras, (void) t.lfo.extras, (void) t.midi.extras,
-        (void) t.routing.extras, (void) p0.arrangement.extras, (void) p0.ribbon.extras, (void) p0.midi.extras,
-        (void) p0.sampleRefs.extras;
+    (void)p0.extras, (void)p0.settings.extras, (void)p0.scenes[0].extras, (void)p0.scenes[0].routing.extras,
+        (void)p0.scenes[0].sendFx.extras, (void)p0.scenes[0].patterns[0].extras, (void)t.playback.extras,
+        (void)t.ampEnv.extras, (void)t.seq.extras, (void)t.slices.extras, (void)t.padScale.extras,
+        (void)t.midiScale.extras, (void)t.send.extras, (void)t.lfo.extras, (void)t.midi.extras, (void)t.routing.extras,
+        (void)p0.arrangement.extras, (void)p0.ribbon.extras, (void)p0.midi.extras, (void)p0.sampleRefs.extras;
 }
 
 TEST_CASE("paths map to engine scopes", "[contracts][model]")
 {
-    core::model::ParamPath track {core::model::Scope::Track, 3, 7, 0, 0, 0, {}};
+    core::model::ParamPath track{core::model::Scope::Track, 3, 7, 0, 0, 0, {}};
     CHECK(core::model::engineScope(track) == ((3 << 4) | 7));
-    core::model::ParamPath scene {core::model::Scope::SendFx, 5, 0, 0, 0, 0, {}};
+    core::model::ParamPath scene{core::model::Scope::SendFx, 5, 0, 0, 0, 0, {}};
     CHECK(core::model::engineScope(scene) == 5);
-    core::model::ParamPath project {core::model::Scope::Project, 0, 0, 0, 0, 0, {}};
+    core::model::ParamPath project{core::model::Scope::Project, 0, 0, 0, 0, 0, {}};
     CHECK(core::model::engineScope(project) == 0);
     CHECK_FALSE(project.param.valid());
 }

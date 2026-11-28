@@ -40,9 +40,9 @@ struct CellSet
     std::vector<Cell> cells;
     std::vector<model::StepLocks> locks;
     std::uint16_t flagTracks = 0;
-    std::array<bool, model::kTracks> mutes {}, solos {};
+    std::array<bool, model::kTracks> mutes{}, solos{};
     std::uint64_t stepMask = 0; // the source steps (Steps / Page: placement)
-    friend bool operator== (const CellSet&, const CellSet&) = default;
+    friend bool operator==(const CellSet&, const CellSet&) = default;
 };
 
 // The cells of the tracks in `trackMask` at the steps in `stepMask` (every cell, empty ones too: a paste overwrites).
@@ -103,8 +103,18 @@ private:
         std::unique_ptr<model::Scene> value;
         std::uint16_t changedPatterns = 0xFFFF, changedTracks = 0xFFFF;
     };
-    struct PatternSlot { int scene, pattern; std::unique_ptr<model::Pattern> value; bool changed = true; };
-    struct TrackSlot { int scene, track; std::unique_ptr<model::Track> value; bool changed = true; };
+    struct PatternSlot
+    {
+        int scene, pattern;
+        std::unique_ptr<model::Pattern> value;
+        bool changed = true;
+    };
+    struct TrackSlot
+    {
+        int scene, track;
+        std::unique_ptr<model::Track> value;
+        bool changed = true;
+    };
     std::vector<SceneSlot> scenes_;
     std::vector<PatternSlot> patterns_;
     std::vector<TrackSlot> tracks_;

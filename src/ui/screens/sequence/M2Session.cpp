@@ -134,10 +134,10 @@ float offsetScale() noexcept
 StepCellView Session::cell(int scene, int pattern, int track, int step)
 {
     StepCellView v;
-    if (step < 0 || step >= core::model::kSteps)
+    if (step < 0 || step >= core::model::kMaxSteps)
         return v;
     const auto& p = patternOf(project(), scene, pattern);
-    const auto& c = p.steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track & 15)];
+    const auto& c = p.stepAt(step, track & 15);
     if (c.trigger != core::model::Step::kEmpty)
         v.kind = c.triggerType == core::model::TriggerType::Full   ? StepKind::Full
                  : c.triggerType == core::model::TriggerType::Half ? StepKind::Half
@@ -145,10 +145,14 @@ StepCellView Session::cell(int scene, int pattern, int track, int step)
     v.locked = c.lockIndex != core::model::Step::kNoLocks;
     // An unlocked step plays the track's values (SEQ-030/038: the ×n badge and the repeat marks follow the
     // track's RETRIGGER CNT / SPD and OFF SET).
-    const auto& seq = project().scenes[static_cast<std::size_t>(scene & 15)].tracks[static_cast<std::size_t>(track & 15)].seq;
-    v.offset24 = static_cast<int>(std::lround(lockValue(p, c, kSlotOffset, static_cast<float>(seq.offset)) * offsetScale()));
-    v.retrigCount = static_cast<int>(std::lround(lockValue(p, c, kSlotRetrigCount, static_cast<float>(seq.retriggerCount))));
-    v.retrigSpeed = static_cast<int>(std::lround(lockValue(p, c, kSlotRetrigSpeed, static_cast<float>(seq.retriggerSpeed))));
+    const auto& seq =
+        project().scenes[static_cast<std::size_t>(scene & 15)].tracks[static_cast<std::size_t>(track & 15)].seq;
+    v.offset24 =
+        static_cast<int>(std::lround(lockValue(p, c, kSlotOffset, static_cast<float>(seq.offset)) * offsetScale()));
+    v.retrigCount =
+        static_cast<int>(std::lround(lockValue(p, c, kSlotRetrigCount, static_cast<float>(seq.retriggerCount))));
+    v.retrigSpeed =
+        static_cast<int>(std::lround(lockValue(p, c, kSlotRetrigSpeed, static_cast<float>(seq.retriggerSpeed))));
     return v;
 }
 
@@ -161,6 +165,9 @@ bool Session::trackHasTriggers(int scene, int pattern, int track)
 {
     const auto& p = patternOf(project(), scene, pattern);
     for (const auto& row : p.steps)
+        if (row[static_cast<std::size_t>(track & 15)].trigger != core::model::Step::kEmpty)
+            return true;
+    for (const auto& row : p.extendedSteps)
         if (row[static_cast<std::size_t>(track & 15)].trigger != core::model::Step::kEmpty)
             return true;
     return false;
@@ -190,6 +197,14 @@ std::uint16_t Session::patternContentMask(int scene)
                     if (any)
                         break;
                 }
+                if (! any)
+                    for (const auto& row : pat.extendedSteps)
+                    {
+                        for (const auto& c : row)
+                            any |= c.trigger != core::model::Step::kEmpty;
+                        if (any)
+                            break;
+                    }
                 if (any)
                     mask = static_cast<std::uint16_t>(mask | 1u << p);
             }

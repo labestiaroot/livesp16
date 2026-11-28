@@ -25,9 +25,9 @@ bool postPattern(engine::EngineBridge& bridge, const core::model::Project& proje
     const void* object = compiler.build(*image);
     if (object == nullptr)
         return false;
-    const engine::SwapSlot slot {engine::SwapSlot::Pattern, static_cast<std::uint8_t>(scene & 15),
-                                 static_cast<std::uint8_t>(pattern & 15)};
-    if (bridge.post(engine::ObjectSwap {slot, object}))
+    const engine::SwapSlot slot{engine::SwapSlot::Pattern, static_cast<std::uint8_t>(scene & 15),
+                                static_cast<std::uint8_t>(pattern & 15)};
+    if (bridge.post(engine::ObjectSwap{slot, object}))
         return true;
     if (compiler.destroy != nullptr)
         compiler.destroy(object); // refused: ownership stayed here
@@ -45,7 +45,7 @@ bool parseScene(std::string_view path, int& scene) noexcept
     const char* end = path.data() + path.size();
     int s = 0;
     const auto r = std::from_chars(path.data() + kScene.size(), end, s);
-    if (r.ec != std::errc {} || r.ptr == end || *r.ptr != ']' || s < 0 || s > 15)
+    if (r.ec != std::errc{} || r.ptr == end || *r.ptr != ']' || s < 0 || s > 15)
         return false;
     const std::string_view rest(r.ptr + 1, static_cast<std::size_t>(end - r.ptr - 1));
     if (! rest.empty() && rest.substr(0, 7) != ".track[")
@@ -81,15 +81,17 @@ void forwardAllSequencer(const core::model::Project& project, engine::EngineBrid
     for (int s = 0; s < 16; ++s)
         for (int p = 0; p < 16; ++p)
             postPattern(bridge, project, s, p);
-    const auto post = [&](std::string_view id, std::uint16_t scope, float v) {
+    const auto post = [&](std::string_view id, std::uint16_t scope, float v)
+    {
         if (const auto pid = params.idOf(id))
-            bridge.post(engine::ParamChange {*pid, scope, v, 0});
+            bridge.post(engine::ParamChange{*pid, scope, v, 0});
     };
     post("seq.swing", 0, swingShownFromStored(project.settings.swing));
     post("seq.padStartsSequence", 0, project.settings.padStartsSequence ? 1.0f : 0.0f);
     for (int s = 0; s < 16; ++s)
         for (int t = 0; t < 16; ++t)
             post("seq.offset", static_cast<std::uint16_t>(s << 4 | t),
-                 static_cast<float>(project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].seq.offset));
+                 static_cast<float>(
+                     project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].seq.offset));
 }
 } // namespace ui::input::steps

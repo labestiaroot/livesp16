@@ -35,10 +35,17 @@ namespace io
 {
 struct ScriptStep
 {
-    enum class Op : std::uint8_t { Event, Screenshot, Quit, Standby, Command } op = Op::Event;
+    enum class Op : std::uint8_t
+    {
+        Event,
+        Screenshot,
+        Quit,
+        Standby,
+        Command
+    } op = Op::Event;
     double atMs = 0;
-    ControlEvent event {ControlEvent::Kind::Press, Control::Pad1, 0, kSourceVirtual, 0};
-    std::string arg {}; // screenshot path / app command
+    ControlEvent event{ControlEvent::Kind::Press, Control::Pad1, 0, kSourceVirtual, 0};
+    std::string arg{}; // screenshot path / app command
 };
 
 struct ScriptParseResult

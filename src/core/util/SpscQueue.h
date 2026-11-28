@@ -9,8 +9,7 @@
 
 namespace core
 {
-template <typename T, std::size_t Capacity>
-class SpscQueue
+template <typename T, std::size_t Capacity> class SpscQueue
 {
     static_assert((Capacity & (Capacity - 1)) == 0 && Capacity >= 2, "capacity must be a power of two");
     static_assert(std::is_trivially_copyable_v<T>, "payloads cross threads by copy");
@@ -29,6 +28,15 @@ public:
         slots_[head & (Capacity - 1)] = value;
         head_.store(head + 1, std::memory_order_release);
         return true;
+    }
+
+    // Producer thread only. The consumer can only increase the space once checked.
+    bool canPush(std::size_t count) noexcept
+    {
+        const auto head = head_.load(std::memory_order_relaxed);
+        if (count > Capacity - (head - tailCache_))
+            tailCache_ = tail_.load(std::memory_order_acquire);
+        return count <= Capacity - (head - tailCache_);
     }
 
     // Consumer thread only.
@@ -50,10 +58,10 @@ public:
 
 private:
     // Producer and consumer indices on separate cache lines (Cortex-A9: 32-byte lines; 64 is safe everywhere).
-    alignas(64) std::atomic<std::size_t> head_ {0};
+    alignas(64) std::atomic<std::size_t> head_{0};
     std::size_t tailCache_ = 0; // producer's view of tail_
-    alignas(64) std::atomic<std::size_t> tail_ {0};
+    alignas(64) std::atomic<std::size_t> tail_{0};
     std::size_t headCache_ = 0; // consumer's view of head_
-    alignas(64) std::array<T, Capacity> slots_ {};
+    alignas(64) std::array<T, Capacity> slots_{};
 };
 } // namespace core

@@ -1,5 +1,6 @@
 // The composition root's half of the P3 extensions (E11 Toggle, E4 MIDI learn, E8 export for the reference). Message
-// thread. With every ext.* flag off (the default) nothing here posts, publishes, writes or logs — the app behaves as without the extensions.
+// thread. With every ext.* flag off (the default) nothing here posts, publishes, writes or logs — the app behaves as
+// without the extensions.
 //
 //   E11  the model's per-track TOGGLE (Track::extras "native.ext.trk.toggle") → ParamChange ext.trk.toggle, on project
 //        open, on edits and when the flag turns on (0 again when it turns off) → engine/trigger/ext/toggle
@@ -42,7 +43,7 @@ struct ExtEnv
     engine::EngineBridge* bridge = nullptr;
     std::function<void(const std::string&)> log;
     std::function<void(const core::ParamSpec&, std::uint16_t scope, float value)> setRemote; // model path of a CC
-    std::function<int()> selectedTrack;   // 0–15
+    std::function<int()> selectedTrack;                                                      // 0–15
     std::function<std::optional<juce::File>(const std::string&)> resolveSample;
     // The preferences (Preferences::get): the source of the ext.* flags (an environment value still wins,
     // tests and the smoke check); null = the environment only.
@@ -55,7 +56,7 @@ public:
     explicit Extensions(ExtEnv env);
     ~Extensions(); // the fixed CC table back on the hub
     Extensions(const Extensions&) = delete;
-    Extensions& operator= (const Extensions&) = delete;
+    Extensions& operator=(const Extensions&) = delete;
 
     void onChange(const core::ChangeSet&, const core::model::Project&); // the bus's bridge hook
     void onProjectReplaced(const core::model::Project&);
@@ -74,7 +75,7 @@ private:
 
     ExtEnv env_;
     bool toggleOn_ = false, learnOn_ = false;
-    std::array<std::uint16_t, 16> postedToggles_ {}; // [scene] bit t = ext.trk.toggle = 1 posted
+    std::array<std::uint16_t, 16> postedToggles_{}; // [scene] bit t = ext.trk.toggle = 1 posted
     services::midilearn::LearnMap learn_;
     services::midilearn::LearnSession session_;
     const core::midi::CcTable* fixed_ = nullptr; // the hub's table before the overlay

@@ -225,12 +225,13 @@ TEST_CASE("fx.bank: a bypassed Master passes the main bus dry, a bypassed Send t
     for (const char* slot : {"master", "send"}) // GainTest at index 0: the effect alone is silence
     {
         bank.onParamChange(fxtest::change(std::string(slot) + ".gainTest.gain", 0.0f, 0));
-        bank.onParamChange(fxtest::change(std::string(slot) + ".type",
-                                          static_cast<float>((slot[0] == 'm' ? mt : st) + 1), 0));
+        bank.onParamChange(
+            fxtest::change(std::string(slot) + ".type", static_cast<float>((slot[0] == 'm' ? mt : st) + 1), 0));
     }
     Block in, m, s;
     in.fill(0.4f, 0.7f);
-    auto blocks = [&](int n) {
+    auto blocks = [&](int n)
+    {
         core::rt::ScopedRealtimeThread rt;
         for (int k = 0; k < n; ++k)
         {
@@ -253,7 +254,7 @@ TEST_CASE("fx.bank: a bypassed Master passes the main bus dry, a bypassed Send t
     CHECK_FALSE(equal(m, in));
     CHECK(s.l[0] == 0.0f);
     CHECK_FALSE(equal(s, in));
-    blocks(3); // the ramp ends at frame 132: the last block (192…255) is dry
+    blocks(3);           // the ramp ends at frame 132: the last block (192…255) is dry
     CHECK(equal(m, in)); // bypassed: the dry bus, bit for bit
     CHECK(equal(s, in));
     CHECK(bank.slot(kMasterSlot).shell(mt)->running()); // the effects keep running behind the bypass

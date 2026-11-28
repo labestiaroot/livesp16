@@ -21,7 +21,7 @@ bool index(std::string_view& s, int& out) noexcept
     if (close == std::string_view::npos)
         return false;
     const auto [end, ec] = std::from_chars(s.data() + 1, s.data() + close, out);
-    if (ec != std::errc {} || end != s.data() + close || out < 0 || out > 15)
+    if (ec != std::errc{} || end != s.data() + close || out < 0 || out > 15)
         return false;
     s.remove_prefix(close + 1);
     return true;
@@ -34,13 +34,9 @@ bool startsWith(std::string_view s, std::string_view prefix) noexcept
 } // namespace
 
 SceneSync::SceneSync(const core::ParamRegistry& params, engine::EngineBridge& bridge)
-    : bridge_(bridge),
-      queue_(params.idOf("scene.queue")),
-      bpm_(params.idOf("scene.bpm")),
-      length_(params.idOf("pattern.length")),
-      mutes_(params.idOf("pattern.mutes")),
-      solos_(params.idOf("pattern.solos")),
-      quantize_(params.idOf("project.patternQuantize"))
+    : bridge_(bridge), queue_(params.idOf("scene.queue")), bpm_(params.idOf("scene.bpm")),
+      length_(params.idOf("pattern.length")), mutes_(params.idOf("pattern.mutes")),
+      solos_(params.idOf("pattern.solos")), quantize_(params.idOf("project.patternQuantize"))
 {
 }
 
@@ -66,18 +62,21 @@ int SceneSync::quantizeIndex(const m::Project& p) noexcept
 {
     switch (p.settings.patternQuantize)
     {
-        case m::QuantizeUnit::Bar: return 1;
-        case m::QuantizeUnit::Pattern: return 2;
-        case m::QuantizeUnit::Off:
-        case m::QuantizeUnit::Step:
-        case m::QuantizeUnit::Beat: break; // no OFF / BEAT unit in the engine yet: the nearest finer one
+    case m::QuantizeUnit::Bar:
+        return 1;
+    case m::QuantizeUnit::Pattern:
+        return 2;
+    case m::QuantizeUnit::Off:
+    case m::QuantizeUnit::Step:
+    case m::QuantizeUnit::Beat:
+        break; // no OFF / BEAT unit in the engine yet: the nearest finer one
     }
     return 0;
 }
 
 void SceneSync::post(const std::optional<core::ParamId>& id, std::uint16_t scope, float value)
 {
-    if (id && bridge_.post(engine::ParamChange {*id, scope, value, 0}))
+    if (id && bridge_.post(engine::ParamChange{*id, scope, value, 0}))
         ++posted_;
 }
 

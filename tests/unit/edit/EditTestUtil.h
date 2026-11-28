@@ -63,7 +63,7 @@ inline void putStep(m::Pattern& p, int step, int track, int velocity, int lockSl
     if (lockSlot >= 0)
     {
         m::StepLocks l;
-        l.mask = std::uint64_t {1} << lockSlot;
+        l.mask = std::uint64_t{1} << lockSlot;
         l.values[static_cast<std::size_t>(lockSlot)] = value;
         p.locks.push_back(l);
         cell.lockIndex = static_cast<std::uint16_t>(p.locks.size() - 1);
@@ -113,8 +113,14 @@ struct Bus
         }
     }
     m::Project& project() { return core::commands::project(bus); }
-    const m::Pattern& pattern(int s, int p) { return project().scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(p)]; }
-    const m::Track& track(int s, int t) { return project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)]; }
+    const m::Pattern& pattern(int s, int p)
+    {
+        return project().scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(p)];
+    }
+    const m::Track& track(int s, int t)
+    {
+        return project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
+    }
     std::size_t undoDepth() { return core::commands::history(bus).undoDepth(); }
 };
 
@@ -123,11 +129,12 @@ struct CellView
 {
     m::Step step;
     bool hasLocks = false;
-    m::StepLocks locks {};
-    friend bool operator== (const CellView& a, const CellView& b)
+    m::StepLocks locks{};
+    friend bool operator==(const CellView& a, const CellView& b)
     {
         return a.step.trigger == b.step.trigger && a.step.value2 == b.step.value2 &&
-               a.step.triggerType == b.step.triggerType && a.hasLocks == b.hasLocks && (! a.hasLocks || a.locks == b.locks);
+               a.step.triggerType == b.step.triggerType && a.hasLocks == b.hasLocks &&
+               (! a.hasLocks || a.locks == b.locks);
     }
 };
 inline CellView cell(const m::Pattern& p, int step, int track)

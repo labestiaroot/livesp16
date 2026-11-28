@@ -31,9 +31,9 @@ inline void drawRecItem(DrawList& dl, const UiContext& ctx, RectF r, RecLed led,
     const auto& p = ctx.palette;
     dl.fill(r, p.surface2, tk::radiusS);
     const bool blinkOn = std::fmod(nowMs, 1000.0) < 500.0;
-    const auto ledInk = led == RecLed::Recording                  ? p.rec
-                        : led == RecLed::Standby && blinkOn       ? theme::withOpacity(p.rec, 0.5f)
-                                                                  : p.borderStrong;
+    const auto ledInk = led == RecLed::Recording            ? p.rec
+                        : led == RecLed::Standby && blinkOn ? theme::withOpacity(p.rec, 0.5f)
+                                                            : p.borderStrong;
     dl.fill({r.x + 16, r.y + 8, r.w - 32, 4}, ledInk, 2);
     const float cx = r.x + r.w / 2, cy = r.y + r.h / 2 + 4;
     dl.fill({cx - 34, cy - 6, 12, 12}, led == RecLed::Off ? p.text3 : p.rec, 6);
@@ -73,8 +73,9 @@ struct InputLevel
     bool clipped(double nowMs) const noexcept { return nowMs - clipAtMs < 2000.0; }
 };
 
-// The INPUT meter column at x 224 (bars centred at 252 over y 184–600; Meter::drawColumn), the REC THRESHOLD line (warn, 1 lpx, when the
-// threshold is a level: −60 … −20 dB) and the OVER caption (warn) while the clip latch holds (sampling.md "States").
+// The INPUT meter column at x 224 (bars centred at 252 over y 184–600; Meter::drawColumn), the REC THRESHOLD line
+// (warn, 1 lpx, when the threshold is a level: −60 … −20 dB) and the OVER caption (warn) while the clip latch holds
+// (sampling.md "States").
 inline void drawInputMeter(DrawList& dl, const UiContext& ctx, const InputLevel& in, float thresholdDb)
 {
     MeterModel m;

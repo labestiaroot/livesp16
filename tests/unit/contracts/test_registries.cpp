@@ -27,10 +27,21 @@ namespace
 // parameters (§5.2)
 void addContractParams(core::ParamRegistry& r)
 {
-    r.add({.id = "contract.amount", .label = "AMOUNT", .shortLabel = "AMOUNT", .group = "CONTRACT", .minValue = 0,
-           .maxValue = 1, .lockable = true, .scope = core::ParamScope::Scene});
-    r.add({.id = "contract.pref", .label = "PREF", .shortLabel = "PREF", .group = "CONTRACT", .type = core::ParamType::Bool,
-           .scope = core::ParamScope::Global, .storage = {.key = "prefs.contract"}});
+    r.add({.id = "contract.amount",
+           .label = "AMOUNT",
+           .shortLabel = "AMOUNT",
+           .group = "CONTRACT",
+           .minValue = 0,
+           .maxValue = 1,
+           .lockable = true,
+           .scope = core::ParamScope::Scene});
+    r.add({.id = "contract.pref",
+           .label = "PREF",
+           .shortLabel = "PREF",
+           .group = "CONTRACT",
+           .type = core::ParamType::Bool,
+           .scope = core::ParamScope::Global,
+           .storage = {.key = "prefs.contract"}});
 }
 
 // screens + widgets (§5.1)
@@ -40,7 +51,10 @@ public:
     ui::RectF bounds() const noexcept override { return {0, 0, 10, 10}; }
     void build(ui::DrawList& dl, const ui::UiContext&) const override { dl.fill(bounds(), 0xFF000000u); }
 };
-std::unique_ptr<ui::Widget> makeBox(const ui::ScreenSpec&, const ui::WidgetArgs&) { return std::make_unique<Box>(); }
+std::unique_ptr<ui::Widget> makeBox(const ui::ScreenSpec&, const ui::WidgetArgs&)
+{
+    return std::make_unique<Box>();
+}
 constexpr ui::RailItemSpec contractRail[] = {{ui::RailItemSpec::Kind::Button, "CHILD", "contract.child"},
                                              {ui::RailItemSpec::Kind::Toggle, "PREF", {}, "contract.pref"}};
 
@@ -66,7 +80,10 @@ public:
 void migrateNothing(juce::var&) {}
 
 // control sources (§5.7)
-std::unique_ptr<io::ControlSource> makeVirtual(engine::TriggerSink* t) { return std::make_unique<fakes::FakeControlSource>(t, "contract-virtual"); }
+std::unique_ptr<io::ControlSource> makeVirtual(engine::TriggerSink* t)
+{
+    return std::make_unique<fakes::FakeControlSource>(t, "contract-virtual");
+}
 
 // renderers (§5.5)
 std::unique_ptr<ui::Renderer> makeNothing(const ui::RendererEnv&, std::string& error)
@@ -75,33 +92,54 @@ std::unique_ptr<ui::Renderer> makeNothing(const ui::RendererEnv&, std::string& e
     return nullptr;
 }
 
-std::unique_ptr<engine::voice::TimeStretcher> makeFakeStretcher() { return std::make_unique<fakes::FakeStretcher>(); }
+std::unique_ptr<engine::voice::TimeStretcher> makeFakeStretcher()
+{
+    return std::make_unique<fakes::FakeStretcher>();
+}
 
-void contractList(std::string_view, std::vector<ui::ListItem>& out) { out.push_back({"ONE", "G", {}, 1}); }
+void contractList(std::string_view, std::vector<ui::ListItem>& out)
+{
+    out.push_back({"ONE", "G", {}, 1});
+}
 } // namespace
 
 APP_REGISTER_PARAMS("zz_contract", 9000, &addContractParams)
 APP_REGISTER_WIDGET("ContractBox", &makeBox)
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "contract.parent", .title = "CONTRACT", .parent = "", .body = ui::BodyTemplate::Full,
-                                     .contextBar = ui::ContextBarKind::Menu, .rail = contractRail,
-                                     .bodyComponent = "ContractBox", .strip = {"CONTRACT", {"contract.amount"}}}))
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "contract.child", .title = "CHILD", .parent = "contract.parent",
-                                     .body = ui::BodyTemplate::RailContent, .contextBar = ui::ContextBarKind::None}))
-APP_REGISTER_EFFECT((engine::fx::EffectDescriptor {"contract-gain", "GAIN", engine::fx::SlotKind::Insert | engine::fx::SlotKind::Send,
-                                                   {"contract.amount", "", "", "", "", ""}, contractFxOptions, "meters",
-                                                   {}, &engine::fx::make<fakes::FakeEffect>}))
-APP_REGISTER_EFFECT_UI((ui::EffectUiSpec {"contract-gain", "gain", {}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "contract.parent",
+                                    .title = "CONTRACT",
+                                    .parent = "",
+                                    .body = ui::BodyTemplate::Full,
+                                    .contextBar = ui::ContextBarKind::Menu,
+                                    .rail = contractRail,
+                                    .bodyComponent = "ContractBox",
+                                    .strip = {"CONTRACT", {"contract.amount"}}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "contract.child",
+                                    .title = "CHILD",
+                                    .parent = "contract.parent",
+                                    .body = ui::BodyTemplate::RailContent,
+                                    .contextBar = ui::ContextBarKind::None}))
+APP_REGISTER_EFFECT((engine::fx::EffectDescriptor{"contract-gain",
+                                                  "GAIN",
+                                                  engine::fx::SlotKind::Insert | engine::fx::SlotKind::Send,
+                                                  {"contract.amount", "", "", "", "", ""},
+                                                  contractFxOptions,
+                                                  "meters",
+                                                  {},
+                                                  &engine::fx::make<fakes::FakeEffect>}))
+APP_REGISTER_EFFECT_UI((ui::EffectUiSpec{"contract-gain", "gain", {}}))
 APP_REGISTER_STRETCHER("contract-resample", &makeFakeStretcher)
 APP_REGISTER_CODEC(NullCodec)
 APP_REGISTER_MIGRATION({99, 100, &migrateNothing, "contract: no-op"}) // beyond kSchemaVersion: never in a chain
 APP_REGISTER_CONTROL_SOURCE("contract-virtual", &makeVirtual)
 APP_REGISTER_RENDERER("contract-null", &makeNothing, false)
-APP_REGISTER_MODULE((ui::ModuleSpec {"contract.module", "CONTRACT", "WaveformThumb", "contract.strip", "contract.child"}))
+APP_REGISTER_MODULE((ui::ModuleSpec{"contract.module", "CONTRACT", "WaveformThumb", "contract.strip",
+                                    "contract.child"}))
 APP_REGISTER_LIST_SOURCE("contract.list", &contractList)
-APP_REGISTER_POPUP((ui::PopupSpec {ui::PopupSpec::Kind::Toast, "contract.toast", "SAVED"}))
-APP_REGISTER_SETTINGS((ui::SettingsRowEntry {"utility", "contract", 10, {ui::SettingsRowSpec::Kind::Value, "PREF", "contract.pref"}}))
-APP_REGISTER_SETTINGS((ui::SettingsRowEntry {"utility", "contract", 5, {ui::SettingsRowSpec::Kind::Info, "VERSION"}}))
-APP_REGISTER_SETTINGS((ui::SettingsSectionSpec {"utility", "contract", "CONTRACT", 99}))
+APP_REGISTER_POPUP((ui::PopupSpec{ui::PopupSpec::Kind::Toast, "contract.toast", "SAVED"}))
+APP_REGISTER_SETTINGS((ui::SettingsRowEntry{
+    "utility", "contract", 10, {ui::SettingsRowSpec::Kind::Value, "PREF", "contract.pref"}}))
+APP_REGISTER_SETTINGS((ui::SettingsRowEntry{"utility", "contract", 5, {ui::SettingsRowSpec::Kind::Info, "VERSION"}}))
+APP_REGISTER_SETTINGS((ui::SettingsSectionSpec{"utility", "contract", "CONTRACT", 99}))
 
 TEST_CASE("APP_REGISTER_* registrars reach their registries", "[contracts][registry]")
 {
@@ -162,7 +200,7 @@ TEST_CASE("APP_REGISTER_* registrars reach their registries", "[contracts][regis
     CHECK(ui::PopupRegistry::builtin().find("contract.toast")->kind == ui::PopupSpec::Kind::Toast);
     const auto rows = ui::SettingsRegistry::builtin().rows("utility", "contract");
     REQUIRE(rows.size() == 2);
-    CHECK(rows[0].label == "VERSION"); // order key, not registration order
+    CHECK(rows[0].label == "VERSION");                                         // order key, not registration order
     const auto sections = ui::SettingsRegistry::builtin().sections("utility"); // + the screens' own
     CHECK(std::count_if(sections.begin(), sections.end(), [](const auto& s) { return s.id == "contract"; }) == 1);
 
@@ -179,10 +217,19 @@ TEST_CASE("ScreenRegistry::validate reports broken descriptors", "[contracts][re
                                                 {ui::RailItemSpec::Kind::Button, "C"},
                                                 {ui::RailItemSpec::Kind::Button, "D"},
                                                 {ui::RailItemSpec::Kind::Button, "E"}};
-    r.add({.id = "x", .title = "X", .parent = "nowhere", .body = ui::BodyTemplate::Full,
-           .contextBar = ui::ContextBarKind::Menu, .rail = rail, .bodyComponent = "NoSuchWidget",
+    r.add({.id = "x",
+           .title = "X",
+           .parent = "nowhere",
+           .body = ui::BodyTemplate::Full,
+           .contextBar = ui::ContextBarKind::Menu,
+           .rail = rail,
+           .bodyComponent = "NoSuchWidget",
            .strip = {"X", {"no.such.param"}}});
-    r.add({.id = "x", .title = "X2", .parent = "", .body = ui::BodyTemplate::Full, .contextBar = ui::ContextBarKind::Menu});
+    r.add({.id = "x",
+           .title = "X2",
+           .parent = "",
+           .body = ui::BodyTemplate::Full,
+           .contextBar = ui::ContextBarKind::Menu});
     const auto problems = r.validate(ui::WidgetRegistry::builtin().dispatcher(), core::builtinParams());
     CHECK(problems.size() == 6); // parent, rail > 4, opens, strip column, body component, duplicate id
 }

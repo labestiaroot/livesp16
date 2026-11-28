@@ -11,14 +11,16 @@ namespace engine::modulation
 namespace
 {
 constexpr double kOneShotHold = 1.0 - 1.0 / 1073741824.0; // the cycle's last instant (2^−30 before its end)
-constexpr std::int32_t kMaxRandomSteps = 64;             // a jump of more cycles (locate) steps once
+constexpr std::int32_t kMaxRandomSteps = 64;              // a jump of more cycles (locate) steps once
 constexpr double kMaxCycles = 1.0e9; // int32 conversions (one VFP instruction on the A9; int64 is a library call)
 
 // Cycle counts stay far below 2^31 in practice (40 Hz runs 1.7 years before 2^31; 24 h at 300 BPM of 1/32T is 5.2 M):
 // larger values are folded, which only shifts the Random sequence's cycle index.
 double fold(double x) noexcept
 {
-    return x < kMaxCycles && x > -kMaxCycles ? x : x - 2.0 * kMaxCycles * static_cast<double>(static_cast<std::int32_t>(x / (2.0 * kMaxCycles)));
+    return x < kMaxCycles && x > -kMaxCycles
+               ? x
+               : x - 2.0 * kMaxCycles * static_cast<double>(static_cast<std::int32_t>(x / (2.0 * kMaxCycles)));
 }
 std::int32_t floorToInt(double x) noexcept
 {
@@ -36,14 +38,20 @@ float lfoShapeValue(LfoShape shape, double phase) noexcept
     const double p = frac(fold(phase));
     switch (shape)
     {
-        case LfoShape::Sine: return sinTurns(p);
-        case LfoShape::Triangle:
-            return static_cast<float>(p < 0.25 ? 4.0 * p : (p < 0.75 ? 2.0 - 4.0 * p : 4.0 * p - 4.0));
-        case LfoShape::Saw: return static_cast<float>(1.0 - 2.0 * p);
-        case LfoShape::Pulse50: return p < 0.5 ? 1.0f : -1.0f;
-        case LfoShape::Pulse25: return p < 0.25 ? 1.0f : -1.0f;
-        case LfoShape::Pulse12: return p < 0.125 ? 1.0f : -1.0f;
-        case LfoShape::Random: break;
+    case LfoShape::Sine:
+        return sinTurns(p);
+    case LfoShape::Triangle:
+        return static_cast<float>(p < 0.25 ? 4.0 * p : (p < 0.75 ? 2.0 - 4.0 * p : 4.0 * p - 4.0));
+    case LfoShape::Saw:
+        return static_cast<float>(1.0 - 2.0 * p);
+    case LfoShape::Pulse50:
+        return p < 0.5 ? 1.0f : -1.0f;
+    case LfoShape::Pulse25:
+        return p < 0.25 ? 1.0f : -1.0f;
+    case LfoShape::Pulse12:
+        return p < 0.125 ? 1.0f : -1.0f;
+    case LfoShape::Random:
+        break;
     }
     return 0.0f;
 }
@@ -85,13 +93,25 @@ void Lfo::setSyncDivision(int d) noexcept
     }
 }
 
-void Lfo::setDepth(float d) noexcept { depth_ = ! (d >= 0.0f) ? 0.0f : (d > 1.0f ? 1.0f : d); }
+void Lfo::setDepth(float d) noexcept
+{
+    depth_ = ! (d >= 0.0f) ? 0.0f : (d > 1.0f ? 1.0f : d);
+}
 
-void Lfo::setPhaseOffset(float p) noexcept { offset_ = ! (p >= 0.0f) ? 0.0f : (p >= 1.0f ? 0.0f : p); }
+void Lfo::setPhaseOffset(float p) noexcept
+{
+    offset_ = ! (p >= 0.0f) ? 0.0f : (p >= 1.0f ? 0.0f : p);
+}
 
-void Lfo::setSeed(std::uint32_t s) noexcept { seed_ = s != 0 ? s : 0x6D2B79F5u; }
+void Lfo::setSeed(std::uint32_t s) noexcept
+{
+    seed_ = s != 0 ? s : 0x6D2B79F5u;
+}
 
-void Lfo::setOneShot(bool on) noexcept { oneShot_ = on; }
+void Lfo::setOneShot(bool on) noexcept
+{
+    oneShot_ = on;
+}
 
 void Lfo::restart() noexcept
 {

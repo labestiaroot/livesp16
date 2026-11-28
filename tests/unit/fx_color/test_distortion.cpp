@@ -91,8 +91,8 @@ TEST_CASE("quirk_distortion: FX-1082 constructor coefficients are 1 ulp off the 
     for (std::size_t i = a.size() / 2; i < c2.size(); ++i)
         worst2 = std::max(worst2, std::fabs(static_cast<double>(c2[i]) - static_cast<double>(d2[i])));
     CHECK(worst2 <= 1e-6);
-    (void) c;
-    (void) d;
+    (void)c;
+    (void)d;
 }
 
 TEST_CASE("distortion: stereo-linked auto-gain rises to 100 on quiet input and stays at 1 when loud (FX-1021)",
@@ -157,7 +157,7 @@ TEST_CASE("distortion: registration — page order, internal indices, defaults",
     CHECK(d->params[4] == "fx.distortion.tone");
     CHECK(d->options.empty());
     CHECK(d->shell.wetHighPass);
-    (void) core::builtinParams();
+    (void)core::builtinParams();
     const auto* set = core::fx::effectParams("distortion");
     REQUIRE(set != nullptr);
     const int ks[6] = {0, 2, 3, 4, 1, 5};

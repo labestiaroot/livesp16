@@ -9,7 +9,8 @@
 //                   track source: voice.render(l, r) → bank.process(t, l, r)  (64 frames, in place, NEON)
 //                                 bank.finished(t) → stop the voice (and leave the track inactive)
 //                                 the voice ended on its own (non-looping sample end) → bank.reset(t): HOLD = INF,
-//                                 RELEASE = INF and bypass never finish by themselves ("the voice ends with the sample")
+//                                 RELEASE = INF and bypass never finish by themselves ("the voice ends with the
+//                                 sample")
 //                   Thru tracks:  bank.setThru(t, true): no envelope; process() is then a no-op
 //
 // Events are sample-accurate: trigger()/release()/kill() of a block are queued per track (≤ kMaxEvents) and applied
@@ -39,9 +40,9 @@
 
 #include "engine/EngineApi.h"
 #include "engine/modulation/AmpEnvelopeKernels.h"
-#include "engine/modulation/ModMatrix.h"
 #include "engine/modulation/AmpEnvelopeParams.h"
 #include "engine/modulation/AmpEnvelopeTables.h"
+#include "engine/modulation/ModMatrix.h"
 #include "engine/trigger/TriggerEvent.h"
 
 #include <array>
@@ -137,28 +138,28 @@ private:
     void startRelease(int lane) noexcept;
     void bypassChanged(int lane) noexcept;
 
-    AmpEnvTables tables_ {};
+    AmpEnvTables tables_{};
     const envk::KernelSet* k_ = &envk::activeKernels();
-    std::array<float, 128> peakGain_ {}; // core::GainLaw::gain(i), copied in prepare()
+    std::array<float, 128> peakGain_{}; // core::GainLaw::gain(i), copied in prepare()
 
     // Segment state, one entry per lane (structure of arrays).
-    std::array<std::uint8_t, N> stage_ {}, shape_ {};
-    std::array<bool, N> snap_ {}, gated_ {};
-    std::array<float, N> a_ {}, d_ {}, target_ {}, level_ {}, peak_ {};
-    std::array<double, N> term_ {};
-    std::array<std::array<double, N>, 7> rhoPow_ {}; // ρ^(2^b), b = 0…6 (runs are ≤ 64 = 2^6 frames)
-    std::array<std::int32_t, N> pos_ {}, len_ {}, holdAfter_ {};
-    std::array<std::int16_t, N> lockedRelease_ {};
+    std::array<std::uint8_t, N> stage_{}, shape_{};
+    std::array<bool, N> snap_{}, gated_{};
+    std::array<float, N> a_{}, d_{}, target_{}, level_{}, peak_{};
+    std::array<double, N> term_{};
+    std::array<std::array<double, N>, 7> rhoPow_{}; // ρ^(2^b), b = 0…6 (runs are ≤ 64 = 2^6 frames)
+    std::array<std::int32_t, N> pos_{}, len_{}, holdAfter_{};
+    std::array<std::int16_t, N> lockedRelease_{};
     // Since the last restart, for a live BYPASS off: frames (block-exact, saturating), HOLD end (kInfinite = INF),
     // the note's gate mode (gated_ is cleared by the release).
-    std::array<std::int32_t, N> age_ {}, holdEnd_ {};
-    std::array<bool, N> gateNote_ {};
+    std::array<std::int32_t, N> age_{}, holdEnd_{};
+    std::array<bool, N> gateNote_{};
     // Parameters and the queued events of this block.
-    std::array<AmpEnvParams, N> base_ {};
-    std::array<std::array<ModValue, 4>, N> mod_ {}; // per lane: Velocity, Attack, Hold, Release
-    std::array<std::uint8_t, N> modMask_ {};         // bit f = field f is modulated
-    std::array<std::uint8_t, N> events_ {};
-    std::array<std::array<Event, kMaxEvents>, N> queue_ {};
+    std::array<AmpEnvParams, N> base_{};
+    std::array<std::array<ModValue, 4>, N> mod_{}; // per lane: Velocity, Attack, Hold, Release
+    std::array<std::uint8_t, N> modMask_{};        // bit f = field f is modulated
+    std::array<std::uint8_t, N> events_{};
+    std::array<std::array<Event, kMaxEvents>, N> queue_{};
 };
 
 using AmpEnvelopeBank = AmpEnvelopeLanes<kTracks>;

@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <cstdio>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace services::render
@@ -88,14 +88,14 @@ core::Result<std::unique_ptr<AudioFileWriter>> AudioFileWriter::create(const juc
                                                                        const AudioWriterSpec& spec)
 {
     if (spec.channels < 1 || spec.channels > 2 || spec.sampleRate < 1000 || spec.sampleRate > 384000)
-        return core::Error {"Cannot write this audio format", "channels/rate out of range"};
+        return core::Error{"Cannot write this audio format", "channels/rate out of range"};
     std::unique_ptr<AudioFileWriter> w(new AudioFileWriter(target, spec));
     if (! target.getParentDirectory().createDirectory())
-        return core::Error {"Cannot write the file", target.getParentDirectory().getFullPathName().toStdString()};
+        return core::Error{"Cannot write the file", target.getParentDirectory().getFullPathName().toStdString()};
     w->part_.deleteFile();
     w->out_ = std::make_unique<juce::FileOutputStream>(w->part_);
     if (! w->out_->openedOk() || ! w->writeHeader())
-        return core::Error {"Cannot write the file", w->part_.getFullPathName().toStdString()};
+        return core::Error{"Cannot write the file", w->part_.getFullPathName().toStdString()};
     return w;
 }
 
@@ -247,7 +247,7 @@ core::Result<void> AudioFileWriter::finish()
     const int bytes = bytesOf(spec_.format);
     const std::int64_t data = frames_ * bytes * spec_.channels;
     if (data > 0xFFFFFFF0ll - 128)
-        return core::Error {"The render is too long for one file", "> 4 GB"};
+        return core::Error{"The render is too long for one file", "> 4 GB"};
     if (spec_.aiff && (data & 1) != 0)
     {
         const unsigned char pad = 0;
@@ -269,7 +269,7 @@ core::Result<void> AudioFileWriter::finish()
     {
         part_.deleteFile();
         finished_ = true;
-        return core::Error {"Cannot write the file", target_.getFullPathName().toStdString()};
+        return core::Error{"Cannot write the file", target_.getFullPathName().toStdString()};
     }
     // NFR-010: flush() above fsync'ed the part file (JUCE FileOutputStream); rename() replaces an
     // existing render atomically (the old file stays complete until the new one carries its name — deleting it first
@@ -279,8 +279,8 @@ core::Result<void> AudioFileWriter::finish()
     {
         const int err = errno;
         part_.deleteFile();
-        return core::Error {"Cannot write the file",
-                            target_.getFullPathName().toStdString() + ": " + std::strerror(err)};
+        return core::Error{"Cannot write the file",
+                           target_.getFullPathName().toStdString() + ": " + std::strerror(err)};
     }
     library::fsyncPath(target_.getParentDirectory());
     return {};

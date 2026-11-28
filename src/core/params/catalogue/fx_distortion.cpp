@@ -39,7 +39,8 @@ int fmtPercent(float v, char* buf, int n) noexcept
     return put(buf, n, std::snprintf(buf, static_cast<std::size_t>(n), "%.0f %%", 100.0 * static_cast<double>(v)));
 }
 
-constexpr EffectParamDef kDistortionParams[] = { // page order (FX-067)
+constexpr EffectParamDef kDistortionParams[] = {
+    // page order (FX-067)
     {.key = "drive", .label = "DRIVE", .shortLabel = "DRIVE", .k = 0, .free = {0, 81}, .format = &fmtDrive},
     {.key = "loFreq", .label = "LO FREQ", .shortLabel = "LO FREQ", .k = 2, .free = {0, 1001}, .format = &fmtFreq},
     {.key = "hiFreq",
@@ -51,12 +52,7 @@ constexpr EffectParamDef kDistortionParams[] = { // page order (FX-067)
      .defSend = 1.0f,
      .defMaster = 1.0f,
      .format = &fmtFreq},
-    {.key = "dynamics",
-     .label = "DYNAMICS",
-     .shortLabel = "DYNAMIC",
-     .k = 4,
-     .free = {0, 101},
-     .format = &fmtDynamics},
+    {.key = "dynamics", .label = "DYNAMICS", .shortLabel = "DYNAMIC", .k = 4, .free = {0, 101}, .format = &fmtDynamics},
     {.key = "tone",
      .label = "TONE",
      .shortLabel = "TONE",

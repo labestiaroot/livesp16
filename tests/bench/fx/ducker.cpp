@@ -2,7 +2,8 @@
 // case "retrigger in release"). One iteration = one block through Ducker::process with the trigger slot in
 // the ProcessContext. Curved attack and release (a pow per 11-sample control point, ≤ 6 per block), a 1 ms attack,
 // a 4 s release and a hit every 2nd block, so every block runs the curved envelope and every hit re-enters the attack
-// from the release (two log10 for the phase). Desktop numbers are relative only (the A9 budget is confirmed on the device).
+// from the release (two log10 for the phase). Desktop numbers are relative only (the A9 budget is confirmed on the
+// device).
 #include "tests/bench/harness/Bench.h"
 
 #include "engine/fx/effects/Ducker.h"

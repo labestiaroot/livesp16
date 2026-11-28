@@ -1,13 +1,19 @@
 // HOME (07-ui-design/screens/home.md; 03-ui/screens.md UI-210…217; UID-500…504): template content+meter, context bar
-// menu, the TrackTile grid and the MASTER meter, knob strip VOLUME, PAN, PITCH, TIME STRETCH, LOOP, TRIGGER MODE of the
-// selected track (THRU: columns 3–5 empty; MIDI / AS-1: 3–6 empty, 1–2 only while CC1 volume/pan exist).
+// menu, the TrackTile grid (4x4 standard or Split 8+8 Tracks 1..8 + Clip/Control Lanes 9..16) and the MASTER meter,
+// knob strip VOLUME, PAN, PITCH, TIME STRETCH, LOOP, TRIGGER MODE of the selected track (THRU: columns 3–5 empty;
+// MIDI / AS-1 / PLUGIN: 3–6 empty; RACK: volume/pan/choke/trigger).
 // Replaces the shell's interim HOME (ui/shell/Fallbacks.cpp) by registering the id.
 #include "ui/screens/home/TrackGrid.h"
 
+#include "core/commands/Command.h"
+#include "core/model/Project.h"
 #include "ui/screens/home/TrackInfo.h"
 #include "ui/screens/sequence/M2Commands.h"
+#include "ui/screens/sequence/M2Session.h"
 #include "ui/shell/Layout.h"
 #include "ui/shell/Popup.h"
+#include "ui/theme/Draw.h"
+#include "ui/widgets/Button.h"
 #include "ui/widgets/Meter.h"
 
 #include <algorithm>
@@ -25,7 +31,51 @@ constexpr StripSpec kHomeStrip{
     "TRACK {track}",
     {"track.volume", "track.pan", "playback.pitch", "playback.timeStretch", "playback.loop", "track.triggerMode"}};
 constexpr StripSpec kHomeThruStrip{"TRACK {track}", {"track.volume", "track.pan", "", "", "", "track.triggerMode"}};
+constexpr StripSpec kHomeRackStrip{"TRACK {track}",
+                                   {"track.volume", "track.pan", "track.chokeGroup", "track.triggerMode", "", ""}};
 constexpr StripSpec kHomeMidiStrip{"TRACK {track}", {}};
+
+// 88 x 44 lpx Split 8+8 toggle button anchored at the bottom of the MASTER meter column (no overlap with TrackTiles).
+constexpr RectF kSplitToggleRect{1176, 564, 88, 44};
+constexpr RectF kSplitGroupAHeader{16, 152, 564, 36};
+constexpr RectF kSplitGroupBHeader{596, 152, 564, 36};
+
+constexpr RectF splitTileRect(int track1Based) noexcept
+{
+    const bool rightGroup = track1Based > 8;
+    const int idx = (track1Based - 1) & 7;
+    const int col = idx & 1;
+    const int row = 3 - (idx >> 1);
+    const float x0 = rightGroup ? 604.0f : 24.0f;
+    return {x0 + static_cast<float>(col) * 280.0f, 196.0f + static_cast<float>(row) * 104.0f, 272.0f, 96.0f};
+}
+
+class Split8x8ToggleCmd final : public core::Command
+{
+public:
+    Split8x8ToggleCmd(int scene0, bool enabled) : scene_(scene0), enabled_(enabled) {}
+    std::string_view label() const override { return "SPLIT 8+8"; }
+    void apply(core::model::Project& p) override
+    {
+        p.scenes[static_cast<std::size_t>(scene_ & 15)].split8x8.enabled = enabled_;
+    }
+    std::unique_ptr<core::Command> inverse(const core::model::Project& before) const override
+    {
+        return std::make_unique<Split8x8ToggleCmd>(
+            scene_, before.scenes[static_cast<std::size_t>(scene_ & 15)].split8x8.enabled);
+    }
+    void collectChanges(core::ChangeSet& c) const override
+    {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "scene[%d].split8x8", scene_);
+        c.add(buf);
+    }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    int scene_;
+    bool enabled_;
+};
 } // namespace
 
 TrackGrid::TrackGrid(const WidgetArgs& a, TrackTileModel::Variant v) noexcept
@@ -84,14 +134,118 @@ void TrackGrid::bindStripForMode() const
     if (mode == boundMode_)
         return;
     boundMode_ = mode;
-    shell_->bindStrip(mode == 2 ? &kHomeThruStrip : (mode == 0 ? nullptr : &kHomeMidiStrip));
+    if (mode == 0 || mode == 5 || mode == 6)
+        shell_->bindStrip(nullptr);
+    else if (mode == 2)
+        shell_->bindStrip(&kHomeThruStrip);
+    else if (mode == 4)
+        shell_->bindStrip(&kHomeRackStrip);
+    else
+        shell_->bindStrip(&kHomeMidiStrip);
+}
+
+void TrackGrid::drawSplit8x8(DrawList& dl, const UiContext& ctx) const
+{
+    const auto& p = ctx.palette;
+    const auto& proj = m2::Session::instance().project();
+    const int scene0 = state_ != nullptr ? ((state_->scene - 1) & 15) : 0;
+    const auto& sc = proj.scenes[static_cast<std::size_t>(scene0)];
+
+    // Group A (Tracks 1..8) and Group B (Clip / Control Lanes 9..16)
+    dl.fill({16, 152, 564, 456}, p.surface1, tk::radiusM);
+    dl.stroke({16, 152, 564, 456}, p.accent, 1.5f, tk::radiusM);
+    dl.fill(kSplitGroupAHeader, theme::withOpacity(p.accent, 0.18f), tk::radiusS);
+    dl.text(32, 171, Align::Left, TextStyleId::Label, p.text1, "GROUP A · TRACKS 1..8");
+
+    dl.fill({596, 152, 564, 456}, p.surface1, tk::radiusM);
+    dl.stroke({596, 152, 564, 456}, p.warn, 1.5f, tk::radiusM);
+    dl.fill(kSplitGroupBHeader, theme::withOpacity(p.warn, 0.18f), tk::radiusS);
+    dl.text(612, 171, Align::Left, TextStyleId::Label, p.text1, "GROUP B · CLIP / CTL LANES 9..16");
+
+    for (int t = 1; t <= 16; ++t)
+    {
+        const RectF r = splitTileRect(t);
+        const TrackTileModel m = model(t, ctx);
+        const auto& s = *m.summary;
+        const auto& trModel = sc.tracks[static_cast<std::size_t>(t - 1)];
+        const int mode = shell_ != nullptr ? m1::trackMode(*shell_, t) : 0;
+        const std::uint32_t col = theme::trackColour(m.colour > 0 ? m.colour : t);
+        const bool groupB = t > 8;
+
+        dl.fill(r, s.muted ? theme::withOpacity(p.surface2, 0.4f) : p.surface2, tk::radiusS);
+        if (m.flash > 0.0f)
+            dl.fill(r, theme::withOpacity(col, 0.3f * std::min(1.0f, m.flash)), tk::radiusS);
+        if (s.soloed)
+            dl.fill({r.x + 8, r.y, r.w - 16, 2}, p.warn, 1);
+
+        char num[4];
+        std::snprintf(num, sizeof num, "%d", t);
+        dl.fill({r.x + 10, r.y + 10, 30, 22}, s.hasContent ? col : theme::trackColour(t, true), tk::radiusXs);
+        dl.text(r.x + 25, r.y + 22, Align::Centre, TextStyleId::Caption, s.hasContent ? p.onAccent : p.text1, num);
+
+        const std::string_view badge = s.typeBadge.empty() ? m1::trackBadgeForMode(mode) : s.typeBadge;
+        dl.fill({r.x + 48, r.y + 10, 48, 22}, p.surface3, tk::radiusXs);
+        dl.text(r.x + 72, r.y + 22, Align::Centre, TextStyleId::Caption, p.text1, badge);
+
+        const bool clipOverride = trModel.clipSlot.soundSource == core::model::ClipSoundSource::Clip;
+        const std::string_view srcLabel = clipOverride ? "CLIP" : (groupB ? "LANE" : "TRK");
+        dl.fill({r.x + 102, r.y + 10, 46, 22}, clipOverride ? theme::withOpacity(p.warn, 0.25f) : p.surface1,
+                tk::radiusXs);
+        dl.text(r.x + 125, r.y + 22, Align::Centre, TextStyleId::Caption, clipOverride ? p.warn : p.text2, srcLabel);
+
+        const bool clipPlaying = trModel.clipSlot.active;
+        dl.fill({r.x + 154, r.y + 10, 56, 22}, clipPlaying ? theme::withOpacity(p.play, 0.25f) : p.surface1,
+                tk::radiusXs);
+        dl.text(r.x + 182, r.y + 22, Align::Centre, TextStyleId::Caption,
+                clipPlaying ? p.play : (s.muted ? p.rec : p.text3), clipPlaying ? "PLAY" : (s.muted ? "MUTE" : "STOP"));
+
+        const int segs = TrackTile::levelSegments(m.levelDb);
+        for (int k = 0; k < 5; ++k)
+            dl.fill({r.right() - 48 + 8.0f * static_cast<float>(k), r.y + 16, 5, 10}, k < segs ? col : p.surface3, 1);
+
+        char nameBuf[48];
+        const std::string_view rawName =
+            ! s.name.empty()
+                ? s.name
+                : (! trModel.clipSlot.name.empty() ? std::string_view(trModel.clipSlot.name)
+                                                   : std::string_view(groupB ? "Clip / Ctl Lane" : "Empty Track"));
+        const auto trunc = TrackTile::middleTruncate(rawName, r.w - 20.0f, TextStyleId::BodyStrong, ctx.measure,
+                                                     nameBuf, sizeof nameBuf);
+        dl.text(r.x + 10, r.y + 62, Align::Left, TextStyleId::BodyStrong, s.hasContent ? p.text1 : p.text2, trunc);
+
+        if (m.selected || m.focused)
+            dl.stroke({r.x + 0.8f, r.y + 0.8f, r.w - 1.6f, r.h - 1.6f}, m.selected ? col : p.accent, 1.6f, tk::radiusS);
+    }
+}
+
+int TrackGrid::splitTrackAt(float x, float y) const noexcept
+{
+    for (int t = 1; t <= 16; ++t)
+        if (contains(splitTileRect(t), x, y))
+            return t;
+    return 0;
+}
+
+void TrackGrid::toggleSplit8x8()
+{
+    split8x8_ = ! split8x8_;
+    if (state_ != nullptr)
+        m2::Session::instance().execute(std::make_unique<Split8x8ToggleCmd>((state_->scene - 1) & 15, split8x8_));
 }
 
 void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
 {
     bindStripForMode();
-    for (int t = 1; t <= 16; ++t)
-        TrackTile::draw(dl, ctx, L::trackTile(t), model(t, ctx));
+    if (variant_ == TrackTileModel::Variant::Home && split8x8_)
+        drawSplit8x8(dl, ctx);
+    else
+        for (int t = 1; t <= 16; ++t)
+            TrackTile::draw(dl, ctx, L::trackTile(t), model(t, ctx));
+
+    if (variant_ == TrackTileModel::Variant::Home)
+        Button::draw(dl, ctx, kSplitToggleRect,
+                     {split8x8_ ? "8+8 ON" : "SPLIT 8+8", split8x8_ ? ButtonStyle::Primary : ButtonStyle::Plain, false,
+                      false, false});
 }
 
 bool TrackGrid::dirty(double nowMs) const
@@ -153,27 +307,71 @@ bool TrackGrid::handle(const io::ControlEvent& e, UiContext&)
     }
     if (e.control == io::Control::SelectorPush && e.kind == Kind::Press)
     {
-        // push = TRACK MENU of the selected track (UI-401); SHIFT + push = its BROWSE (UI-403; a track without
-        // BROWSE — THRU, MIDI — opens its TRACK MENU)
+        // push = TRACK MENU of the selected track (UI-401); SHIFT + push = BROWSE (Sample), L2 RACK (NestedRack),
+        // or PLUGIN (Plugin/InProcessSynth).
         if (home)
-            shell_->open(state_->shift && m1::trackMode(*shell_, state_->selectedTrack) == 0 ? "track.browse"
-                                                                                           : "track.menu");
+        {
+            const int mode = m1::trackMode(*shell_, state_->selectedTrack);
+            if (state_->shift && mode == 0)
+                shell_->open("track.browse");
+            else if (state_->shift && m1::isNestedRackMode(mode))
+                shell_->open("track.nestedRack");
+            else if (state_->shift && m1::isPluginMode(mode))
+            {
+                if (! shell_->open("track.plugin"))
+                    shell_->open("track.menu");
+            }
+            else
+                shell_->open("track.menu");
+        }
         else
             swapSelection(state_->selectedTrack);
         return true;
     }
     if (touch::isTouch(e) && e.value == touch::kDown)
-        for (int t = 1; t <= 16; ++t)
-            if (contains(L::trackTile(t), touch::x(e), touch::y(e)))
+    {
+        const float x = touch::x(e), y = touch::y(e);
+        if (home && contains(kSplitToggleRect, x, y))
+        {
+            toggleSplit8x8();
+            return true;
+        }
+        if (home && split8x8_)
+        {
+            if (const int t = splitTrackAt(x, y); t > 0)
             {
-                if (! home)
-                    swapSelection(t);
-                else if (state_->selectedTrack == t)
-                    shell_->open("track.menu");
+                if (state_->selectedTrack == t)
+                {
+                    const int mode = m1::trackMode(*shell_, t);
+                    if (state_->shift && m1::isNestedRackMode(mode))
+                        shell_->open("track.nestedRack");
+                    else
+                        shell_->open("track.menu");
+                }
                 else
                     shell_->selectTrack(t);
                 return true;
             }
+            return false;
+        }
+        for (int t = 1; t <= 16; ++t)
+            if (contains(L::trackTile(t), x, y))
+            {
+                if (! home)
+                    swapSelection(t);
+                else if (state_->selectedTrack == t)
+                {
+                    const int mode = m1::trackMode(*shell_, t);
+                    if (state_->shift && m1::isNestedRackMode(mode))
+                        shell_->open("track.nestedRack");
+                    else
+                        shell_->open("track.menu");
+                }
+                else
+                    shell_->selectTrack(t);
+                return true;
+            }
+    }
     return false;
 }
 

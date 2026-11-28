@@ -14,8 +14,14 @@ using namespace smptest;
 
 namespace
 {
-RecState state(const HubRef& h) { return static_cast<RecState>(h->status.state.load()); }
-LiveState liveState(const HubRef& h) { return static_cast<LiveState>(h->status.liveState.load()); }
+RecState state(const HubRef& h)
+{
+    return static_cast<RecState>(h->status.state.load());
+}
+LiveState liveState(const HubRef& h)
+{
+    return static_cast<LiveState>(h->status.liveState.load());
+}
 // Ring index 0 = device frame 64 × k0 (the block that installed the hub).
 std::int64_t ringOrigin(engine::Engine& e, const HubRef& h)
 {
@@ -23,7 +29,8 @@ std::int64_t ringOrigin(engine::Engine& e, const HubRef& h)
 }
 InputFn noise(float amp = 0.05f)
 {
-    return [amp](std::int64_t pos, int n, float* l, float* r) {
+    return [amp](std::int64_t pos, int n, float* l, float* r)
+    {
         for (int i = 0; i < n; ++i)
         {
             std::uint32_t s = static_cast<std::uint32_t>(pos + i) * 2654435761u;
@@ -119,7 +126,8 @@ TEST_CASE("sampling.engine: REC THRESHOLD −40 dB starts at the first louder fr
         REQUIRE(param(*e, "sampling.preRoll", static_cast<float>(preRollMs)));
         REQUIRE(param(*e, "sampling.rec", 1.0f));
         const std::int64_t click = 12345;
-        auto in = [&](std::int64_t pos, int n, float* l, float* r) {
+        auto in = [&](std::int64_t pos, int n, float* l, float* r)
+        {
             for (int i = 0; i < n; ++i)
             {
                 l[i] = pos + i == click ? 0.02f : 0.001f; // −60 dB floor, one −34 dB frame
@@ -136,7 +144,8 @@ TEST_CASE("sampling.engine: REC THRESHOLD −40 dB starts at the first louder fr
     }
 }
 
-TEST_CASE("sampling.engine: REC THRESHOLD PLAY starts at the sequencer start, latency compensated", "[sampling][engine]")
+TEST_CASE("sampling.engine: REC THRESHOLD PLAY starts at the sequencer start, latency compensated",
+          "[sampling][engine]")
 {
     for (const int deviceLatency : {0, 300})
     {
@@ -151,7 +160,7 @@ TEST_CASE("sampling.engine: REC THRESHOLD PLAY starts at the sequencer start, la
         d.run(*e, 3072, noise());
         REQUIRE(state(hub) == RecState::Standby);
         const std::int64_t playAt = d.pos; // multiple of 256: the next block starts the transport
-        REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+        REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
         d.run(*e, 512, noise());
         REQUIRE(state(hub) == RecState::Recording);
         CHECK(hub->status.takeStart.load() == playAt - ringOrigin(*e, hub) + 64 + deviceLatency);
@@ -188,7 +197,8 @@ TEST_CASE("sampling.engine: SOURCE RESAMPLE captures the master exactly; LINE IN
 TEST_CASE("sampling.engine: the post-limiter input reaches the meters (not the raw input)", "[sampling][engine]")
 {
     auto e = make();
-    auto full = [](std::int64_t pos, int n, float* l, float* r) {
+    auto full = [](std::int64_t pos, int n, float* l, float* r)
+    {
         for (int i = 0; i < n; ++i)
             l[i] = r[i] = (pos + i) % 2 ? 1.0f : -1.0f;
     };
@@ -220,7 +230,7 @@ TEST_CASE("sampling.engine: live 2-bar take of a click track — first click at 
         // The external gear plays a click on every beat from the transport start; it arrives `deviceLatency` late.
         const InputFn in = clicks(playAt, beat, deviceLatency);
         d.run(*e, playAt - d.pos, in);
-        REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+        REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
         d.run(*e, 30000, in); // into bar 1
         REQUIRE(param(*e, "live.rec", 1.0f, (0 << 4) | 5));
         d.run(*e, 88200, in); // the take starts on bar 2
@@ -232,7 +242,7 @@ TEST_CASE("sampling.engine: live 2-bar take of a click track — first click at 
         d.run(*e, 2 * 88200 + deviceLatency + 512, in);
         REQUIRE(liveState(hub) == LiveState::Done);
 
-        services::sampling::TakeWindow w {start, 2 * 88200, hub->status.liveMargin.load(), 2, 44100.0};
+        services::sampling::TakeWindow w{start, 2 * 88200, hub->status.liveMargin.load(), 2, 44100.0};
         CHECK(w.margin == 22050);
         auto built = services::sampling::buildTake(hub->ring, w);
         REQUIRE(built.ok());
@@ -247,7 +257,8 @@ TEST_CASE("sampling.engine: live 2-bar take of a click track — first click at 
     }
 }
 
-TEST_CASE("sampling.engine: live arm while stopped waits for the start; disarm returns to idle", "[sampling][engine][live]")
+TEST_CASE("sampling.engine: live arm while stopped waits for the start; disarm returns to idle",
+          "[sampling][engine][live]")
 {
     auto e = make();
     auto hub = installHub(*e);
@@ -263,7 +274,7 @@ TEST_CASE("sampling.engine: live arm while stopped waits for the start; disarm r
     CHECK(liveState(hub) == LiveState::Idle);
     REQUIRE(param(*e, "live.rec", 1.0f, 2));
     d.run(*e, 256, noise());
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     d.run(*e, 512, noise());
     CHECK(liveState(hub) == LiveState::Recording);
     CHECK(hub->status.liveLength.load() == 22050); // 1/4 bar at 120 BPM
@@ -274,7 +285,7 @@ TEST_CASE("sampling.engine: REC QUANTIZE starts the take on the next 1 / 4-beat 
           "[sampling][engine][quantize]")
 {
     // 120 BPM: one beat = 22050 frames. REC arrives 1.36 beats into the pattern (30000 frames after PLAY).
-    for (const auto& [index, beats] : {std::pair {1, 1}, std::pair {3, 4}})
+    for (const auto& [index, beats] : {std::pair{1, 1}, std::pair{3, 4}})
     {
         INFO("REC QUANTIZE " << beats << " beats");
         auto e = make();
@@ -284,7 +295,7 @@ TEST_CASE("sampling.engine: REC QUANTIZE starts the take on the next 1 / 4-beat 
         REQUIRE(param(*e, "sampling.quantize", static_cast<float>(index)));
         REQUIRE(param(*e, "sampling.length", 1.0f));
         const std::int64_t playAt = d.pos;
-        REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+        REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
         d.run(*e, 30000, noise());
         REQUIRE(param(*e, "sampling.rec", 1.0f, 5));
         d.run(*e, 256, noise());
@@ -316,7 +327,7 @@ TEST_CASE("sampling.engine: REC QUANTIZE while stopped waits for PLAY (the patte
     REQUIRE(state(hub) == RecState::Standby);
     CHECK(hub->status.startInBeats.load() == -1.0f); // stopped: the UI shows WAITING FOR PLAY
     const std::int64_t playAt = d.pos;
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     d.run(*e, 512, noise());
     REQUIRE(state(hub) == RecState::Recording);
     CHECK(hub->status.takeStart.load() == playAt - ringOrigin(*e, hub) + 64);
@@ -331,7 +342,7 @@ TEST_CASE("sampling.engine: REC QUANTIZE 16 beats on a 1-bar pattern starts at t
     d.run(*e, 1024, noise());
     REQUIRE(param(*e, "sampling.quantize", 5.0f));
     const std::int64_t playAt = d.pos;
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     d.run(*e, 30000, noise());
     REQUIRE(param(*e, "sampling.rec", 1.0f));
     d.run(*e, 4 * 22050 - 30000 + 1024, noise()); // the default pattern is 16 steps = 4 beats
@@ -349,7 +360,7 @@ TEST_CASE("sampling.engine: drop throws the take away in standby or recording; a
     REQUIRE(param(*e, "sampling.quantize", 3.0f));
     REQUIRE(param(*e, "sampling.rec", 1.0f, (0 << 4) | 6));
     d.run(*e, 256, noise());
-    REQUIRE(state(hub) == RecState::Standby); // stopped: waits for PLAY
+    REQUIRE(state(hub) == RecState::Standby);                // stopped: waits for PLAY
     REQUIRE(param(*e, "sampling.drop", 1.0f, (0 << 4) | 7)); // pad 8: not this take
     d.run(*e, 256, noise());
     CHECK(state(hub) == RecState::Standby);

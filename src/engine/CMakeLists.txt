@@ -20,3 +20,7 @@ endif()
 if(APP_BUILD_DEVICE_APP)
     target_compile_definitions(${APP_TARGET_PREFIX}_engine PUBLIC APP_TEST_HOOKS=0) # PUBLIC: Reverb.h layout
 endif()
+
+if(APP_BUILD_TESTS AND NOT APP_BUILD_DEVICE_APP)
+    target_compile_definitions(${APP_TARGET_PREFIX}_engine PRIVATE APP_ENABLE_DEV_FX=1)
+endif()

@@ -66,7 +66,7 @@ public:
 
     Sequencer() noexcept;
     Sequencer(const Sequencer&) = delete;
-    Sequencer& operator= (const Sequencer&) = delete;
+    Sequencer& operator=(const Sequencer&) = delete;
 
     // ---- message thread (set-up) ----
     void prepare(double sampleRate) noexcept;
@@ -134,8 +134,8 @@ private:
               std::uint8_t origin = EngineEvent::kOriginLive, RecordPitch pitch = {}) noexcept;
 
     feeds::EngineFeeds* feeds_ = nullptr;
-    std::array<std::array<const PatternData*, kPatterns>, kScenes> patterns_ {};
-    std::array<std::array<std::int8_t, kTracks>, kScenes> trackOffset_ {};
+    std::array<std::array<const PatternData*, kPatterns>, kScenes> patterns_{};
+    std::array<std::array<std::int8_t, kTracks>, kScenes> trackOffset_{};
     double swing_ = 0.0; // in PPQ
     double sampleRate_ = 44100.0;
     RecordQuantize quantize_ = core::sequencer::kDefaultRecordQuantize;
@@ -143,7 +143,7 @@ private:
     std::uint16_t erase_ = 0;
     // "Recorded this pass": bit s = step s of the track must not sound again — for grid pass supBase_ (suppress_) and
     // the one after it (suppressNext_: a hit quantised onto the next pass's step 1).
-    std::array<std::uint64_t, kTracks> suppress_ {}, suppressNext_ {};
+    std::array<std::uint64_t, kTracks> suppress_{}, suppressNext_{};
     long long supBase_ = 0;
     void clearSuppress() noexcept;
     void advancePass(long long pass) noexcept;
@@ -152,7 +152,7 @@ private:
     bool playing_ = false, preCount_ = false, hasPrev_ = false, boundary_ = false;
     int boundaryFrame_ = 0;
     double p0_ = 0.0, ppf_ = 0.0;
-    Where cur_ {}, prev_ {};
+    Where cur_{}, prev_{};
     int playStep_ = 0, pushed_ = 0;
     std::uint64_t routerDropped_ = 0;
 };

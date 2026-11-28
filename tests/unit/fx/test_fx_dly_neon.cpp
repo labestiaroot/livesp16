@@ -92,10 +92,10 @@ template <typename E, typename Step>
         REQUIRE(same(ar, br, N));
     }
 #else
-    (void) quirks;
-    (void) hasSync;
-    (void) blocks;
-    (void) step;
+    (void)quirks;
+    (void)hasSync;
+    (void)blocks;
+    (void)step;
 #endif
 }
 } // namespace

@@ -24,7 +24,7 @@ public:
 
     explicit LampEncoder(const LoadedProfile&);
     LampEncoder(const LampEncoder&) = delete; // lamps point into palettes_
-    LampEncoder& operator= (const LampEncoder&) = delete;
+    LampEncoder& operator=(const LampEncoder&) = delete;
     bool empty() const noexcept { return lamps_.empty(); }
 
     void set(Control, std::uint32_t rgb, std::uint8_t level) noexcept;
@@ -48,7 +48,7 @@ private:
         std::int16_t sent = -1;
     };
     std::vector<Lamp> lamps_;
-    std::array<std::int16_t, kLampSlots> index_ {};
+    std::array<std::int16_t, kLampSlots> index_{};
     std::vector<std::vector<std::uint32_t>> palettes_;
     double lastFlushMs_ = -1.0e18;
 };

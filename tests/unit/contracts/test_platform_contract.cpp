@@ -10,7 +10,6 @@
 #include "tests/fakes/FakePlatform.h"
 #include "ui/render/GlyphAtlas.h"
 
-
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -43,7 +42,7 @@ public:
     }
     double rate = 0;
     int maxFrames = 0;
-    std::atomic<int> calls {0}, frames {0};
+    std::atomic<int> calls{0}, frames{0};
 };
 
 // `render`: create the CPU renderers of the display's order and draw (false: the platform's renderers need a display
@@ -77,7 +76,7 @@ void checkPlatform(platform::Platform& p, bool render = true)
         {
             CHECK(static_cast<int>(port.port) < static_cast<int>(platform::AudioPort::Count));
             CHECK(logical.insert(static_cast<int>(port.port)).second); // one entry per logical port
-            CHECK(((port.left < 0) == (port.right < 0)));               // both channels present or both absent
+            CHECK(((port.left < 0) == (port.right < 0)));              // both channels present or both absent
             if (port.left >= 0)
             {
                 CHECK(port.left != port.right);
@@ -93,7 +92,7 @@ void checkPlatform(platform::Platform& p, bool render = true)
     CountingProcessor processor;
     std::string info;
     auto& device = *devices.front();
-    REQUIRE(device.start(platform::AudioConfig {}, processor, info));
+    REQUIRE(device.start(platform::AudioConfig{}, processor, info));
     CHECK(processor.rate == 44100.0);
     CHECK(processor.maxFrames >= 64);
     if (auto* fake = dynamic_cast<fakes::FakeAudioDevice*>(&device))
@@ -125,7 +124,7 @@ void checkPlatform(platform::Platform& p, bool render = true)
         CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(5));
         source->stop();
     }
-    (void) p.lamps(); // null = no lamps: allowed
+    (void)p.lamps(); // null = no lamps: allowed
 
     std::string error;
     auto display = p.display(error);
@@ -206,8 +205,8 @@ TEST_CASE("platform contract: linux, headless (file audio, no window yet)", "[co
     CHECK(display->width() == 1600);
     CHECK(display->height() == 960);
     CHECK(display->sizeKnown());
-    CHECK(display->rendererOrder() == std::vector<std::string> {"soft"}); // gl-x11 only with gldispatch (the app)
-    CHECK(p->lamps() == nullptr);                                         // lamp_log off by default
+    CHECK(display->rendererOrder() == std::vector<std::string>{"soft"}); // gl-x11 only with gldispatch (the app)
+    CHECK(p->lamps() == nullptr);                                        // lamp_log off by default
     CHECK(p->describe().find("file " + wav) != std::string::npos);
 
     // ALSA: the app's built-in imx6 default means `default` on the desktop; other names pass through. Not started here.

@@ -1,7 +1,7 @@
 // Offline render with the live engine's code (REN-001…005). Generated projects only
-// (RenderTestSupport.h). The "live" engine in the parity case is a second engine::createEngine driven the way the device
-// drives the app's engine: 256-frame periods through AudioProcessor::process (the engine's FIFO adapter cuts them into
-// 64-frame blocks) and the app's paced QueuedBridge flushed once per period.
+// (RenderTestSupport.h). The "live" engine in the parity case is a second engine::createEngine driven the way the
+// device drives the app's engine: 256-frame periods through AudioProcessor::process (the engine's FIFO adapter cuts
+// them into 64-frame blocks) and the app's paced QueuedBridge flushed once per period.
 #include "services/library/AudioFile.h"
 #include "services/library/SidecarStore.h"
 #include "services/render/AudioWriter.h"
@@ -40,7 +40,7 @@ rnd::RenderJob pattern(int repeats = 1)
 
 core::ParamId id(std::string_view name)
 {
-    return core::builtinParams().idOf(name).value_or(core::ParamId {});
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
 }
 
 bool same(const std::vector<float>& a, const std::vector<float>& b, std::size_t n)
@@ -97,23 +97,23 @@ TEST_CASE("offline render: the offline render equals the live engine's output of
     for (int s = 0; s < 2; ++s)
     {
         core::audio::retain(f.samples.at(0, s));
-        REQUIRE(q.post(engine::ObjectSwap {{engine::SwapSlot::TrackSample, 0, static_cast<std::uint8_t>(s)},
-                                           f.samples.at(0, s)}));
+        REQUIRE(q.post(
+            engine::ObjectSwap{{engine::SwapSlot::TrackSample, 0, static_cast<std::uint8_t>(s)}, f.samples.at(0, s)}));
     }
-    q.post(engine::ParamChange {id("arrangement.loop"), 0, 0.0f, 0});
-    q.post(engine::ParamChange {id("arrangement.play"), 0, 0.0f, 0});
-    q.post(engine::ParamChange {id("scene.queue"), 0xFFFF, 0.0f, 0});
-    q.post(engine::TransportCmd {engine::TransportCmd::SetTempo, 120.0});
+    q.post(engine::ParamChange{id("arrangement.loop"), 0, 0.0f, 0});
+    q.post(engine::ParamChange{id("arrangement.play"), 0, 0.0f, 0});
+    q.post(engine::ParamChange{id("scene.queue"), 0xFFFF, 0.0f, 0});
+    q.post(engine::TransportCmd{engine::TransportCmd::SetTempo, 120.0});
     std::vector<float> l(256), r(256), outL, outR;
     float* const out[2] = {l.data(), r.data()};
-    const engine::AudioIO io {out, 1, nullptr, 0, 256, 0};
+    const engine::AudioIO io{out, 1, nullptr, 0, 256, 0};
     for (int period = 0, idle = 0; idle < 4; ++period) // until everything is posted and applied (stopped: silence)
     {
         idle = q.flush() ? idle + 1 : 0;
         live->process(io);
         REQUIRE(period < 10000);
     }
-    q.post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    q.post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     while (outL.size() < offline.left.size())
     {
         q.flush();
@@ -141,31 +141,31 @@ TEST_CASE("offline render: the live engine's resample tap equals the offline ren
     auto live = std::make_unique<engine::Engine>(rnd::builtinEngineSetup(), options);
     live->prepare(f.rate, 64);
     rnd::QueuedBridge q(live->bridge(), 512);
-    q.post(engine::ParamChange {id("render.offline"), 0, 1.0f, 0}); // as the offline engine (no test tone)
+    q.post(engine::ParamChange{id("render.offline"), 0, 1.0f, 0}); // as the offline engine (no test tone)
     app::feed::forwardAll(*f.project, q);
     app::feed::postPlan(*f.project, q, nullptr);
     app::feed::postSlices(*f.project, q, f.samples);
     for (int s = 0; s < 2; ++s)
     {
         core::audio::retain(f.samples.at(0, s));
-        REQUIRE(q.post(engine::ObjectSwap {{engine::SwapSlot::TrackSample, 0, static_cast<std::uint8_t>(s)},
-                                           f.samples.at(0, s)}));
+        REQUIRE(q.post(
+            engine::ObjectSwap{{engine::SwapSlot::TrackSample, 0, static_cast<std::uint8_t>(s)}, f.samples.at(0, s)}));
     }
-    q.post(engine::ParamChange {id("arrangement.loop"), 0, 0.0f, 0});
-    q.post(engine::ParamChange {id("arrangement.play"), 0, 0.0f, 0});
-    q.post(engine::ParamChange {id("scene.queue"), 0xFFFF, 0.0f, 0});
-    q.post(engine::TransportCmd {engine::TransportCmd::SetTempo, 120.0});
+    q.post(engine::ParamChange{id("arrangement.loop"), 0, 0.0f, 0});
+    q.post(engine::ParamChange{id("arrangement.play"), 0, 0.0f, 0});
+    q.post(engine::ParamChange{id("scene.queue"), 0xFFFF, 0.0f, 0});
+    q.post(engine::TransportCmd{engine::TransportCmd::SetTempo, 120.0});
     std::vector<float> l(64), r(64), tapL, tapR, mainL;
     float* const out[2] = {l.data(), r.data()};
-    const engine::AudioIO io {out, 1, nullptr, 0, 64, 0};
+    const engine::AudioIO io{out, 1, nullptr, 0, 64, 0};
     for (int block = 0, idle = 0; idle < 16; ++block)
     {
         idle = q.flush() ? idle + 1 : 0;
         live->process(io);
         REQUIRE(block < 100000);
     }
-    q.post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
-    q.post(engine::ParamChange {id("render.muteLive"), 0, 1.0f, 0});
+    q.post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
+    q.post(engine::ParamChange{id("render.muteLive"), 0, 1.0f, 0});
     while (tapL.size() < offline.left.size())
     {
         q.flush();
@@ -181,7 +181,7 @@ TEST_CASE("offline render: the live engine's resample tap equals the offline ren
         diff = std::max({diff, static_cast<double>(std::fabs(tapL[i] - offline.left[i])),
                          static_cast<double>(std::fabs(tapR[i] - offline.right[i]))});
     INFO("max difference " << diff);
-    CHECK(diff <= 1e-5); // within -100 dBFS (here: identical, the output trim is unity)
+    CHECK(diff <= 1e-5);                       // within -100 dBFS (here: identical, the output trim is unity)
     CHECK(rendertest::peak(mainL, 64) == 0.0); // MAIN silent after the 64-sample fade (REN-005)
     CHECK(rendertest::peak(tapL) > 0.05);
 }
@@ -227,7 +227,7 @@ TEST_CASE("offline render: REMAINDER LEAVE appends the tail until -90 dBFS, WRAP
     // The ring (1 s from step 16 = frame 82687.5) is the last sound: the tail ends with it (trimmed after the last
     // sample at or above -90 dBFS).
     CHECK(std::llabs(static_cast<long long>(tail.left.size()) - (82688 + 44100)) <= 64);
-    CHECK(rendertest::peak(tail.left, 88200, 88200 + 4410) > 0.01);           // the ring sounds past the end
+    CHECK(rendertest::peak(tail.left, 88200, 88200 + 4410) > 0.01); // the ring sounds past the end
 
     auto wrap = pattern();
     wrap.wrapTail = true;
@@ -272,7 +272,8 @@ TEST_CASE("offline render: files in 16 / 24 / 32f with the sidecar, normalized a
         auto job = pattern();
         job.bitDepth = bits;
         const auto file = rnd::renderFileFor(tmp.dir(), "Demo", job);
-        CHECK(file.getFileName() == juce::String("Demo_1_1_") + juce::String(bits == 16 ? 1 : (bits == 24 ? 2 : 3)) + ".wav");
+        CHECK(file.getFileName() ==
+              juce::String("Demo_1_1_") + juce::String(bits == 16 ? 1 : (bits == 24 ? 2 : 3)) + ".wav");
         const auto w = rnd::writeRendered(r, job, file);
         REQUIRE(w);
         CHECK(w.value().bars == 1.0);
@@ -314,7 +315,8 @@ TEST_CASE("offline render: the writer's WAV / AIFF files read back exactly")
     for (const auto fmt : {rnd::SampleFormat::Pcm16, rnd::SampleFormat::Pcm24, rnd::SampleFormat::Float32})
         for (const bool aiff : {false, true})
         {
-            const auto file = tmp.dir().getChildFile(juce::String("w") + juce::String(static_cast<int>(fmt)) + (aiff ? ".aif" : ".wav"));
+            const auto file = tmp.dir().getChildFile(juce::String("w") + juce::String(static_cast<int>(fmt)) +
+                                                     (aiff ? ".aif" : ".wav"));
             auto w = rnd::AudioFileWriter::create(file, {fmt, 2, 48000, aiff});
             REQUIRE(w);
             const float* ch[2] = {l.data(), r.data()};
@@ -325,7 +327,8 @@ TEST_CASE("offline render: the writer's WAV / AIFF files read back exactly")
             REQUIRE(info);
             CHECK(info.value().frames == 1000);
             CHECK(info.value().sampleRate == 48000);
-            CHECK(info.value().container == (aiff ? services::library::AudioContainer::Aiff : services::library::AudioContainer::Wav));
+            CHECK(info.value().container ==
+                  (aiff ? services::library::AudioContainer::Aiff : services::library::AudioContainer::Wav));
             juce::MemoryBlock mb;
             REQUIRE(file.loadFileAsData(mb));
             std::vector<float> dl(1000), dr(1000);
@@ -348,7 +351,8 @@ TEST_CASE("offline render: the writer's WAV / AIFF files read back exactly")
     CHECK_FALSE((tmp / "gone.wav.part").exists());
 }
 
-TEST_CASE("offline render: the service renders on its worker, mutes the live output and assigns to a track (REN-003…005)")
+TEST_CASE(
+    "offline render: the service renders on its worker, mutes the live output and assigns to a track (REN-003…005)")
 {
     libtest::TempDir tmp("render-service");
     auto f = makeFixture();
@@ -361,14 +365,16 @@ TEST_CASE("offline render: the service renders on its worker, mutes the live out
                                 .outputDir = tmp / "RenderedAudio",
                                 .projectName = [] { return std::string("My Song"); },
                                 .assignToTrack = [&](int s, int t, const juce::File&) { assigned.push_back({s, t}); }});
-    const auto mutes = [&] {
+    const auto mutes = [&]
+    {
         std::vector<float> v;
         for (const auto& m : live.posted)
             if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == id("render.muteLive"))
                 v.push_back(c->value);
         return v;
     };
-    auto runToEnd = [&](rnd::JobHandle h, std::optional<core::Result<rnd::RenderResult>>& out) {
+    auto runToEnd = [&](rnd::JobHandle h, std::optional<core::Result<rnd::RenderResult>>& out)
+    {
         REQUIRE(h != 0);
         for (int i = 0; i < 20000 && ! out; ++i)
         {
@@ -382,10 +388,11 @@ TEST_CASE("offline render: the service renders on its worker, mutes the live out
     float lastProgress = 0;
     auto job = pattern();
     job.toTrack = true;
-    const auto h = service.start(*f.project, job, [&](float x) { lastProgress = x; },
-                                 [&](core::Result<rnd::RenderResult> r) { done = std::move(r); });
+    const auto h = service.start(
+        *f.project, job, [&](float x) { lastProgress = x; },
+        [&](core::Result<rnd::RenderResult> r) { done = std::move(r); });
     CHECK(service.busy());
-    CHECK(mutes() == std::vector<float> {1.0f}); // REN-005: muted at the start
+    CHECK(mutes() == std::vector<float>{1.0f}); // REN-005: muted at the start
     // A second job while busy is refused at once.
     std::optional<core::Result<rnd::RenderResult>> refused;
     CHECK(service.start(*f.project, job, {}, [&](core::Result<rnd::RenderResult> r) { refused = std::move(r); }) == 0);
@@ -395,11 +402,11 @@ TEST_CASE("offline render: the service renders on its worker, mutes the live out
     REQUIRE(*done);
     CHECK_FALSE(service.busy());
     CHECK(lastProgress == 1.0f);
-    CHECK(mutes() == std::vector<float> {1.0f, 0.0f}); // restored on done
+    CHECK(mutes() == std::vector<float>{1.0f, 0.0f}); // restored on done
     CHECK(done->value().file.getFileName() == "My Song_1_1_1.wav");
     CHECK(done->value().file.existsAsFile());
     CHECK(done->value().frames == 88200);
-    CHECK(assigned == std::vector<std::pair<int, int>> {{0, 2}}); // REN-004: the first empty track (3)
+    CHECK(assigned == std::vector<std::pair<int, int>>{{0, 2}}); // REN-004: the first empty track (3)
     CHECK(done->value().assignedTrack == 2);
 
     // Cancel: the live output comes back, nothing is assigned, no file.
@@ -407,12 +414,13 @@ TEST_CASE("offline render: the service renders on its worker, mutes the live out
     rnd::RenderJob song;
     song.source = rnd::Source::Pattern;
     song.repeats = 64;
-    const auto h2 = service.start(*f.project, song, {}, [&](core::Result<rnd::RenderResult> r) { done = std::move(r); });
+    const auto h2 =
+        service.start(*f.project, song, {}, [&](core::Result<rnd::RenderResult> r) { done = std::move(r); });
     service.cancel(h2);
     runToEnd(h2, done);
     REQUIRE(*done);
     CHECK(done->value().cancelled);
-    CHECK(mutes() == std::vector<float> {1.0f, 0.0f, 1.0f, 0.0f});
+    CHECK(mutes() == std::vector<float>{1.0f, 0.0f, 1.0f, 0.0f});
     CHECK_FALSE((tmp / "RenderedAudio").getChildFile("My Song_1_1_2.wav").exists());
     CHECK(assigned.size() == 1);
 }
@@ -422,12 +430,18 @@ TEST_CASE("offline render: the job follows the render.* preferences; helpers")
     const auto j = rnd::jobFromPreferences(
         [](std::string_view k) -> float
         {
-            if (k == "render.source") return 3;
-            if (k == "render.repeats") return 4;
-            if (k == "render.remainder") return 1;
-            if (k == "render.bitDepth") return 2;
-            if (k == "render.destination") return 1;
-            if (k == "render.normalizeTarget") return -3;
+            if (k == "render.source")
+                return 3;
+            if (k == "render.repeats")
+                return 4;
+            if (k == "render.remainder")
+                return 1;
+            if (k == "render.bitDepth")
+                return 2;
+            if (k == "render.destination")
+                return 1;
+            if (k == "render.normalizeTarget")
+                return -3;
             return 0;
         },
         2, 5, 7);
@@ -442,9 +456,9 @@ TEST_CASE("offline render: the job follows the render.* preferences; helpers")
     CHECK(j.scene == 2);
     CHECK(j.pattern == 5);
     CHECK(j.track == 7);
-    for (const auto* k : {"render.source", "render.repeats", "render.bars", "render.remainder", "render.includeFx",
-                          "render.bitDepth", "render.normalize", "render.destination", "render.normalizeTarget",
-                          "render.muteLive"})
+    for (const auto* k :
+         {"render.source", "render.repeats", "render.bars", "render.remainder", "render.includeFx", "render.bitDepth",
+          "render.normalize", "render.destination", "render.normalizeTarget", "render.muteLive"})
         CHECK(core::builtinParams().find(k) != nullptr);
     const auto f = makeFixture();
     CHECK(rnd::firstEmptyTrack(*f.project, 0) == 2);

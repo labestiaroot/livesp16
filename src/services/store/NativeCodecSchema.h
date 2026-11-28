@@ -37,12 +37,12 @@ using Layout = JsonWriter::Layout;
 
 // Step-lock slot names (sequencer.md "Lockable parameters": the 23 ParamIndex slots, then FX1/FX2 parameters 1–6).
 // Format-owned (our choice): a slot is stored by name so a later slot order (OQ-01) does not change files.
-inline constexpr std::array<std::string_view, m::kLockSlots> kLockSlotNames {
-    "volume",  "start",   "loopStart", "length",  "pitch",          "pan",            "sendAmount",
-    "stretch", "loop",    "triggerMode", "mute",  "velocity",       "attack",         "hold",
-    "release", "offset",  "retriggerCount", "retriggerSpeed", "lfoSpeed", "lfoDepth", "lfoPhase",
-    "reverse", "slice",   "fx1.p1",    "fx1.p2",  "fx1.p3",         "fx1.p4",         "fx1.p5",
-    "fx1.p6",  "fx2.p1",  "fx2.p2",    "fx2.p3",  "fx2.p4",         "fx2.p5",         "fx2.p6"};
+inline constexpr std::array<std::string_view, m::kLockSlots> kLockSlotNames{
+    "volume",  "start",  "loopStart",      "length",         "pitch",    "pan",      "sendAmount",
+    "stretch", "loop",   "triggerMode",    "mute",           "velocity", "attack",   "hold",
+    "release", "offset", "retriggerCount", "retriggerSpeed", "lfoSpeed", "lfoDepth", "lfoPhase",
+    "reverse", "slice",  "fx1.p1",         "fx1.p2",         "fx1.p3",   "fx1.p4",   "fx1.p5",
+    "fx1.p6",  "fx2.p1", "fx2.p2",         "fx2.p3",         "fx2.p4",   "fx2.p5",   "fx2.p6"};
 
 int lockSlotOf(std::string_view name) noexcept; // -1 = unknown
 
@@ -50,8 +50,7 @@ int lockSlotOf(std::string_view name) noexcept; // -1 = unknown
 const m::Project& defaultProject();
 const m::Pattern& defaultPatternValue();
 
-template <typename T>
-inline constexpr bool isModelEnum = std::is_enum_v<T>;
+template <typename T> inline constexpr bool isModelEnum = std::is_enum_v<T>;
 
 // ---------------------------------------------------------------------------------------------------------- Encoder
 class Encoder
@@ -68,8 +67,7 @@ public:
     void begin() {}
     void end();
 
-    template <typename T>
-    void field(const char* name, const T& v, const T& d)
+    template <typename T> void field(const char* name, const T& v, const T& d)
     {
         known(name);
         const auto* textEnum = isModelEnum<T> ? unknownEnum(name) : nullptr;
@@ -81,15 +79,14 @@ public:
         else
             put(v);
     }
-    template <typename E>
-    void enumInt(const char* name, const int& v, const int& d)
+    template <typename E> void enumInt(const char* name, const int& v, const int& d)
     {
         known(name);
         const auto* textEnum = unknownEnum(name);
         if (textEnum == nullptr && ! full_ && v == d)
             return;
         w_.key(name);
-        const auto stored = v >= 0 && v < 256 ? m::storedName(static_cast<E>(v)) : std::string_view {};
+        const auto stored = v >= 0 && v < 256 ? m::storedName(static_cast<E>(v)) : std::string_view{};
         if (textEnum != nullptr)
             w_.value(std::string_view(textEnum->value));
         else if (stored.empty())
@@ -97,8 +94,15 @@ public:
         else
             w_.value(stored);
     }
-    template <typename T>
-    void object(const char* name, const T& v, const T& d, Layout layout = Layout::Inline)
+    template <typename T> void optionalField(const char* name, const T& v, const T& d)
+    {
+        known(name);
+        if (v == d)
+            return;
+        w_.key(name);
+        put(v);
+    }
+    template <typename T> void object(const char* name, const T& v, const T& d, Layout layout = Layout::Inline)
     {
         known(name);
         if (! full_ && v == d)
@@ -106,8 +110,15 @@ public:
         w_.key(name);
         entity(v, d, layout);
     }
-    template <typename T>
-    void entity(const T& v, const T& d, Layout layout);
+    template <typename T> void optionalObject(const char* name, const T& v, const T& d, Layout layout = Layout::Inline)
+    {
+        known(name);
+        if (v == d)
+            return;
+        w_.key(name);
+        entity(v, d, layout);
+    }
+    template <typename T> void entity(const T& v, const T& d, Layout layout);
     template <typename T, std::size_t N>
     void objects(const char* name, const std::array<T, N>& v, const std::array<T, N>& d, Layout elem = Layout::Inline)
     {
@@ -135,13 +146,12 @@ public:
             entity(e, d, elem);
         w_.endArray();
     }
-    template <typename T>
-    void objectVector(const char* name, const std::vector<T>& v, Layout elem = Layout::Inline)
+    template <typename T> void objectVector(const char* name, const std::vector<T>& v, Layout elem = Layout::Inline)
     {
         known(name);
         if (! full_ && v.empty())
             return;
-        static const T d {};
+        static const T d{};
         w_.key(name);
         w_.beginArray(Layout::Lines);
         for (const auto& e : v)
@@ -154,6 +164,8 @@ public:
     void location(const std::string& modelPath); // "location" + "path"
     void steps(const m::Pattern& p);
     void trackFlags(const char* name, const std::array<bool, m::kTracks>& flags);
+    void nestedRack(const char* name, const m::NestedRackPtr& rack);
+    void motionLanes(const char* name, const std::vector<m::MotionLane>& lanes);
 
 private:
     struct Frame
@@ -169,6 +181,9 @@ private:
     void put(std::int64_t v) { w_.value(v); }
     void put(double v) { w_.value(v); }
     void put(const std::string& v) { w_.value(std::string_view(v)); }
+    void put(m::ClipSoundSource v) { w_.value(m::clipSoundSourceName(v)); }
+    void put(m::ScatterKind v) { w_.value(m::scatterKindName(v)); }
+    void put(m::LooperQuantize v) { w_.value(m::looperQuantizeName(v)); }
     void put(const std::optional<double>& v)
     {
         if (v)
@@ -186,8 +201,7 @@ private:
         else
             w_.value(stored);
     }
-    template <typename T, std::size_t N>
-    void put(const std::array<T, N>& a)
+    template <typename T, std::size_t N> void put(const std::array<T, N>& a)
     {
         w_.beginArray(Layout::Inline);
         for (const auto& x : a)
@@ -231,14 +245,12 @@ public:
     void begin() {}
     void end();
 
-    template <typename T>
-    void field(const char* name, T& v, const T&)
+    template <typename T> void field(const char* name, T& v, const T&)
     {
         if (const auto* value = get(name))
             read(name, *value, v);
     }
-    template <typename E>
-    void enumInt(const char* name, int& v, const int&)
+    template <typename E> void enumInt(const char* name, int& v, const int&)
     {
         const auto* value = get(name);
         if (value == nullptr)
@@ -254,14 +266,17 @@ public:
         else
             read(name, *value, v);
     }
-    template <typename T>
-    void object(const char* name, T& v, const T& d, Layout = Layout::Inline)
+    template <typename T> void optionalField(const char* name, T& v, const T& d) { field(name, v, d); }
+    template <typename T> void object(const char* name, T& v, const T& d, Layout = Layout::Inline)
     {
         if (const auto* value = get(name))
             entity(*value, v, d, name);
     }
-    template <typename T>
-    void entity(const juce::var& value, T& v, const T& d, const std::string& where);
+    template <typename T> void optionalObject(const char* name, T& v, const T& d, Layout layout = Layout::Inline)
+    {
+        object(name, v, d, layout);
+    }
+    template <typename T> void entity(const juce::var& value, T& v, const T& d, const std::string& where);
     template <typename T, std::size_t N>
     void objects(const char* name, std::array<T, N>& v, const std::array<T, N>& d, Layout = Layout::Inline)
     {
@@ -270,20 +285,18 @@ public:
                 entity(a->getReference(i), v[static_cast<std::size_t>(i)], d[static_cast<std::size_t>(i)],
                        std::string(name) + "[" + std::to_string(i) + "]");
     }
-    template <typename T, std::size_t N>
-    void objectsUniform(const char* name, std::array<T, N>& v, const T& d, Layout)
+    template <typename T, std::size_t N> void objectsUniform(const char* name, std::array<T, N>& v, const T& d, Layout)
     {
         if (const auto* a = array(name, N))
             for (int i = 0; i < std::min<int>(static_cast<int>(N), a->size()); ++i)
                 entity(a->getReference(i), v[static_cast<std::size_t>(i)], d,
                        std::string(name) + "[" + std::to_string(i) + "]");
     }
-    template <typename T>
-    void objectVector(const char* name, std::vector<T>& v, Layout = Layout::Inline)
+    template <typename T> void objectVector(const char* name, std::vector<T>& v, Layout = Layout::Inline)
     {
         if (const auto* a = array(name, 0))
         {
-            static const T d {};
+            static const T d{};
             v.clear();
             v.reserve(static_cast<std::size_t>(a->size()));
             for (int i = 0; i < a->size(); ++i)
@@ -299,6 +312,8 @@ public:
     void location(std::string& modelPath);
     void steps(m::Pattern& p);
     void trackFlags(const char* name, std::array<bool, m::kTracks>& flags);
+    void nestedRack(const char* name, m::NestedRackPtr& rack);
+    void motionLanes(const char* name, std::vector<m::MotionLane>& lanes);
 
 private:
     struct Frame
@@ -322,6 +337,9 @@ private:
     void read(const char* name, const juce::var& value, std::string& v);
     void read(const char* name, const juce::var& value, std::optional<double>& v);
     void read(const char* name, const juce::var& value, std::vector<std::int64_t>& v);
+    void read(const char* name, const juce::var& value, m::ClipSoundSource& v);
+    void read(const char* name, const juce::var& value, m::ScatterKind& v);
+    void read(const char* name, const juce::var& value, m::LooperQuantize& v);
     template <typename E>
         requires std::is_enum_v<E>
     void read(const char* name, const juce::var& value, E& v)
@@ -342,8 +360,7 @@ private:
         else
             warn(name, "value " + std::to_string(raw) + " out of range");
     }
-    template <typename T, std::size_t N>
-    void read(const char* name, const juce::var& value, std::array<T, N>& v)
+    template <typename T, std::size_t N> void read(const char* name, const juce::var& value, std::array<T, N>& v)
     {
         const auto* a = value.getArray();
         if (a == nullptr)
@@ -361,8 +378,7 @@ private:
 
 // ----------------------------------------------------------------------------------------------------------- Schema
 // V = Encoder or Decoder; T = the entity type, const for the Encoder.
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Playback& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Playback& d)
 {
     v.begin(o.extras);
     v.field("sample", o.sample.id, d.sample.id);
@@ -377,8 +393,7 @@ void schema(V& v, T& o, const m::Playback& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::AmpEnvelope& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::AmpEnvelope& d)
 {
     v.begin(o.extras);
     v.field("attack", o.attack, d.attack);
@@ -394,8 +409,7 @@ void schema(V& v, T& o, const m::AmpEnvelope& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::TrackSequencerSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::TrackSequencerSettings& d)
 {
     v.begin(o.extras);
     v.field("retriggerCount", o.retriggerCount, d.retriggerCount);
@@ -406,8 +420,7 @@ void schema(V& v, T& o, const m::TrackSequencerSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::SliceSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::SliceSettings& d)
 {
     v.begin(o.extras);
     v.field("grids", o.grids, d.grids);
@@ -416,8 +429,7 @@ void schema(V& v, T& o, const m::SliceSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::PadScale& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::PadScale& d)
 {
     v.begin(o.extras);
     v.template enumInt<m::ScaleType>("scaleType", o.scaleType, d.scaleType);
@@ -426,8 +438,7 @@ void schema(V& v, T& o, const m::PadScale& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::MidiScale& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::MidiScale& d)
 {
     v.begin(o.extras);
     v.template enumInt<m::ScaleType>("scaleTypeMidi", o.scaleTypeMidi, d.scaleTypeMidi);
@@ -436,8 +447,7 @@ void schema(V& v, T& o, const m::MidiScale& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Send& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Send& d)
 {
     v.begin(o.extras);
     v.field("channel", o.channel, d.channel);
@@ -445,8 +455,7 @@ void schema(V& v, T& o, const m::Send& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Lfo& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Lfo& d)
 {
     v.begin(o.extras);
     v.field("speed", o.speed, d.speed);
@@ -462,8 +471,7 @@ void schema(V& v, T& o, const m::Lfo& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::MidiCcParam& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::MidiCcParam& d)
 {
     v.begin();
     v.field("cc", o.cc, d.cc);
@@ -472,8 +480,7 @@ void schema(V& v, T& o, const m::MidiCcParam& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::MidiTrack& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::MidiTrack& d)
 {
     v.begin(o.extras);
     v.field("notes", o.notes, d.notes);
@@ -495,17 +502,33 @@ void schema(V& v, T& o, const m::MidiTrack& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::TrackRouting& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::TrackRouting& d)
 {
     v.begin(o.extras);
     v.field("output", o.output, d.output);
     v.end();
 }
 
+template <typename V, typename T> void schema(V& v, T& o, const m::PluginTrack& d)
+{
+    v.begin(o.extras);
+    v.field("path", o.path, d.path);
+    v.field("pluginId", o.pluginId, d.pluginId);
+    v.field("name", o.name, d.name);
+    v.field("presetKey", o.presetKey, d.presetKey);
+    v.field("stateBase64", o.stateBase64, d.stateBase64);
+    v.field("bypass", o.bypass, d.bypass);
+    v.optionalField("backend", o.backend, d.backend);
+    v.optionalField("uri", o.uri, d.uri);
+    v.optionalField("cpuTier", o.cpuTier, d.cpuTier);
+    v.optionalField("allowInRack64", o.allowInRack64, d.allowInRack64);
+    v.optionalField("sidechainSourceTrack", o.sidechainSourceTrack, d.sidechainSourceTrack);
+    v.optionalField("midiFxIds", o.midiFxIds, d.midiFxIds);
+    v.end();
+}
+
 // One remembered type of a slot (FMT-014, "perType"): the type is the key.
-template <typename V, typename T>
-void schema(V& v, T& o, const m::EffectSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::EffectSettings& d)
 {
     v.begin();
     v.field("type1", o.type1, d.type1);
@@ -516,8 +539,7 @@ void schema(V& v, T& o, const m::EffectSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::EffectSlot& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::EffectSlot& d)
 {
     v.begin(o.extras);
     v.field("type", o.type, d.type);
@@ -527,12 +549,71 @@ void schema(V& v, T& o, const m::EffectSlot& d)
     v.field("type1", o.type1, d.type1);
     v.field("type2", o.type2, d.type2);
     v.field("params", o.params, d.params);
+    v.optionalObject("plugin", o.plugin, d.plugin);
     v.effectMemory("perType", o.typeMemory);
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Track& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::ClipSlot& d)
+{
+    v.begin(o.extras);
+    v.field("soundSource", o.soundSource, d.soundSource);
+    v.field("sample", o.sample.id, d.sample.id);
+    v.field("start", o.start, d.start);
+    v.field("length", o.length, d.length);
+    v.field("crossfadeMs", o.crossfadeMs, d.crossfadeMs);
+    v.field("loop", o.loop, d.loop);
+    v.field("active", o.active, d.active);
+    v.field("name", o.name, d.name);
+    v.end();
+}
+
+template <typename V, typename T> void schema(V& v, T& o, const m::LooperSlotConfig& d)
+{
+    v.begin(o.extras);
+    v.field("enabled", o.enabled, d.enabled);
+    v.field("qrec", o.qrec, d.qrec);
+    v.field("lengthBars", o.lengthBars, d.lengthBars);
+    v.field("feedback", o.feedback, d.feedback);
+    v.field("overdub", o.overdub, d.overdub);
+    v.field("syncToTransport", o.syncToTransport, d.syncToTransport);
+    v.field("inputGainDb", o.inputGainDb, d.inputGainDb);
+    v.end();
+}
+
+template <typename V, typename T> void schema(V& v, T& o, const m::Split8x8Zone& d)
+{
+    v.begin();
+    v.field("trackIndex", o.trackIndex, d.trackIndex);
+    v.field("rootNote", o.rootNote, d.rootNote);
+    v.template enumInt<m::ScaleType>("scaleType", o.scaleType, d.scaleType);
+    v.field("polyphonic", o.polyphonic, d.polyphonic);
+    v.end();
+}
+
+template <typename V, typename T> void schema(V& v, T& o, const m::Split8x8Config& d)
+{
+    v.begin(o.extras);
+    v.field("enabled", o.enabled, d.enabled);
+    v.field("splitPad", o.splitPad, d.splitPad);
+    v.object("lower", o.lower, d.lower);
+    v.object("upper", o.upper, d.upper);
+    v.end();
+}
+
+template <typename V, typename T> void schema(V& v, T& o, const m::ScatterPreset& d)
+{
+    v.begin(o.extras);
+    v.field("enabled", o.enabled, d.enabled);
+    v.field("kind", o.kind, d.kind);
+    v.field("divisionSteps", o.divisionSteps, d.divisionSteps);
+    v.field("depth", o.depth, d.depth);
+    v.field("feedback", o.feedback, d.feedback);
+    v.field("barLength", o.barLength, d.barLength);
+    v.end();
+}
+
+template <typename V, typename T> void schema(V& v, T& o, const m::Track& d)
 {
     v.begin(o.extras);
     v.field("mode", o.mode, d.mode);
@@ -555,12 +636,15 @@ void schema(V& v, T& o, const m::Track& d)
     v.object("send", o.send, d.send);
     v.object("lfo", o.lfo, d.lfo);
     v.object("midi", o.midi, d.midi);
+    v.optionalObject("plugin", o.plugin, d.plugin);
     v.object("routing", o.routing, d.routing);
+    v.nestedRack("nestedRack", o.nestedRack);
+    v.optionalObject("clipSlot", o.clipSlot, d.clipSlot);
+    v.optionalObject("looper", o.looper, d.looper);
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::SceneRouting& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::SceneRouting& d)
 {
     v.begin(o.extras);
     v.field("assignMode", o.assignMode, d.assignMode);
@@ -571,8 +655,7 @@ void schema(V& v, T& o, const m::SceneRouting& d)
 }
 
 // A scene in project.json (its patterns are in patterns/scene-NN.json).
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Scene& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Scene& d)
 {
     v.begin(o.extras);
     v.field("name", o.name, d.name);
@@ -582,22 +665,27 @@ void schema(V& v, T& o, const m::Scene& d)
     v.object("sendFx", o.sendFx, d.sendFx);
     v.object("masterFx", o.masterFx, d.masterFx);
     v.object("routing", o.routing, d.routing);
+    v.optionalObject("split8x8", o.split8x8, d.split8x8);
+    v.optionalObject("scatter", o.scatter, d.scatter);
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Pattern& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Pattern& d)
 {
     v.begin(o.extras);
     v.field("length", o.length, d.length);
+    v.optionalField("maxSteps", o.maxSteps, d.maxSteps);
+    if constexpr (! std::is_const_v<T>)
+        if (o.maxSteps == m::kMaxSteps)
+            o.enable128Steps();
     v.trackFlags("mutes", o.trackMutes);
     v.trackFlags("solos", o.trackSolos);
     v.steps(o);
+    v.motionLanes("motionLanes", o.motionLanes);
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::ProjectSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::ProjectSettings& d)
 {
     v.begin(o.extras);
     v.field("tempo", o.tempo, d.tempo);
@@ -622,8 +710,7 @@ void schema(V& v, T& o, const m::ProjectSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Section& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Section& d)
 {
     v.begin(o.extras);
     v.field("scene", o.scene, d.scene);
@@ -633,8 +720,7 @@ void schema(V& v, T& o, const m::Section& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Arrangement& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Arrangement& d)
 {
     v.begin(o.extras);
     v.field("length", o.length, d.length);
@@ -642,8 +728,7 @@ void schema(V& v, T& o, const m::Arrangement& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::RibbonItem& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::RibbonItem& d)
 {
     v.begin();
     v.field("target", o.target, d.target);
@@ -652,8 +737,7 @@ void schema(V& v, T& o, const m::RibbonItem& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::RibbonSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::RibbonSettings& d)
 {
     v.begin(o.extras);
     v.ribbonUser("user", o.user, d.user);
@@ -662,8 +746,7 @@ void schema(V& v, T& o, const m::RibbonSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::MidiPortSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::MidiPortSettings& d)
 {
     v.begin();
     v.field("clock", o.clock, d.clock);
@@ -674,8 +757,7 @@ void schema(V& v, T& o, const m::MidiPortSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::MidiSettings& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::MidiSettings& d)
 {
     v.begin(o.extras);
     v.object("input", o.input, d.input);
@@ -683,8 +765,7 @@ void schema(V& v, T& o, const m::MidiSettings& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::SampleRef& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::SampleRef& d)
 {
     v.begin(o.extras);
     v.field("id", o.id, d.id);
@@ -693,17 +774,15 @@ void schema(V& v, T& o, const m::SampleRef& d)
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::SamplePool& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::SamplePool& d)
 {
-    (void) d;
+    (void)d;
     v.begin(o.extras);
     v.objectVector("entries", o.entries);
     v.end();
 }
 
-template <typename V, typename T>
-void schema(V& v, T& o, const m::ProjectOrigin& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::ProjectOrigin& d)
 {
     v.begin();
     v.field("format", o.format, d.format);
@@ -717,8 +796,7 @@ void schema(V& v, T& o, const m::ProjectOrigin& d)
 
 // project.json below "format": everything but steps and the sample pool. "origin" (schema 3) only for an imported
 // project.
-template <typename V, typename T>
-void schema(V& v, T& o, const m::Project& d)
+template <typename V, typename T> void schema(V& v, T& o, const m::Project& d)
 {
     v.begin(o.extras);
     v.object("origin", o.origin, d.origin);
@@ -730,8 +808,7 @@ void schema(V& v, T& o, const m::Project& d)
     v.end();
 }
 
-template <typename T>
-void Encoder::entity(const T& v, const T& d, Layout layout)
+template <typename T> void Encoder::entity(const T& v, const T& d, Layout layout)
 {
     w_.beginObject(layout);
     pushFrame();
@@ -740,8 +817,7 @@ void Encoder::entity(const T& v, const T& d, Layout layout)
     w_.endObject();
 }
 
-template <typename T>
-void Decoder::entity(const juce::var& value, T& v, const T& d, const std::string& where)
+template <typename T> void Decoder::entity(const juce::var& value, T& v, const T& d, const std::string& where)
 {
     if (! pushFrame(value, where))
         return;

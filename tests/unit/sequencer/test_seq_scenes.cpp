@@ -25,7 +25,7 @@ voicetest::TestBuffer& level(int which)
 bool installSample(Rig& rig, int scene, int track, int which)
 {
     core::audio::retain(level(which).get());
-    return rig.e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(scene, track), level(which).get()});
+    return rig.e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(scene, track), level(which).get()});
 }
 
 float peak(const Rig& rig, long from, long to)
@@ -69,9 +69,10 @@ TEST_CASE("seq.scenes: after a scene switch track 1 plays scene 2's sample, befo
     CHECK(std::any_of(hits.begin(), hits.end(), [](const Hit& h) { return h.frame == 88200; }));
 }
 
-TEST_CASE("seq.scenes: scene 2's insert FX is resident and runs only while scene 2 is current", "[seq][engine][scene][fx]")
+TEST_CASE("seq.scenes: scene 2's insert FX is resident and runs only while scene 2 is current",
+          "[seq][engine][scene][fx]")
 {
-    Rig rig(Rig::Full {});
+    Rig rig(Rig::Full{});
     REQUIRE(installSample(rig, 0, 0, 0));
     REQUIRE(installSample(rig, 1, 0, 0));
     const auto list = engine::fx::engineTypes(engine::fx::EffectRegistry::builtin(), engine::fx::SlotKind::Insert);

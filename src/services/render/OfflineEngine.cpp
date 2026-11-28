@@ -2,7 +2,9 @@
 
 #include "core/params/ParamRegistry.h"
 #include "core/params/catalogue/fx.h"
+#include "core/util/Realtime.h"
 #include "services/library/TrackSampleSync.h"
+#include "services/plugin/ClapHost.h"
 
 #include <algorithm>
 
@@ -22,7 +24,7 @@ SampleSnapshot::SampleSnapshot(const SampleSnapshot& o) : slots_(o.slots_)
             core::audio::retain(h);
 }
 
-SampleSnapshot& SampleSnapshot::operator= (const SampleSnapshot& o)
+SampleSnapshot& SampleSnapshot::operator=(const SampleSnapshot& o)
 {
     if (this != &o)
     {
@@ -40,7 +42,7 @@ SampleSnapshot::SampleSnapshot(SampleSnapshot&& o) noexcept : slots_(o.slots_)
     o.slots_.fill(nullptr);
 }
 
-SampleSnapshot& SampleSnapshot::operator= (SampleSnapshot&& o) noexcept
+SampleSnapshot& SampleSnapshot::operator=(SampleSnapshot&& o) noexcept
 {
     if (this != &o)
     {
@@ -90,7 +92,7 @@ SampleSnapshot SampleSnapshot::of(const services::library::TrackSampleSync& sync
 engine::EngineSetup builtinEngineSetup()
 {
     const auto& params = core::builtinParams();
-    engine::EngineSetup setup {[&params](std::string_view id) { return params.idOf(id).value_or(core::ParamId {}); }};
+    engine::EngineSetup setup{[&params](std::string_view id) { return params.idOf(id).value_or(core::ParamId{}); }};
     for (const auto& spec : params.all())
         setup.paramIds.push_back(spec.id);
     setup.fxInternalIndex = core::fx::internalIndexTable(params);
@@ -105,7 +107,7 @@ std::unique_ptr<engine::AudioEngine> makeEngine(double rate)
     e->prepare(rate, 512);
     // No TEMPORARY test tone in an offline render (an empty track 1 would otherwise put 440 Hz into the file).
     if (const auto id = core::builtinParams().idOf("render.offline"))
-        e->bridge().post(engine::ParamChange {*id, 0, 1.0f, 0});
+        e->bridge().post(engine::ParamChange{*id, 0, 1.0f, 0});
     return e;
 }
 } // namespace
@@ -113,6 +115,7 @@ std::unique_ptr<engine::AudioEngine> makeEngine(double rate)
 OfflineEngine::OfflineEngine(Config c)
     : config_(c), engine_(makeEngine(c.sampleRate)), queue_(engine_->bridge(), 512) // the engine drains ≤ 512 per block
 {
+    core::rt::enableFlushToZero(); // RED-08: Linux preserves FPSCR per thread
     config_.outPorts = std::clamp(config_.outPorts, 1, static_cast<int>(engine::OutPort::Count));
     buffers_.resize(static_cast<std::size_t>(2 * config_.outPorts));
     for (auto& b : buffers_)
@@ -129,6 +132,10 @@ OfflineEngine::~OfflineEngine() = default;
 void OfflineEngine::begin(const core::model::Project& p, const SampleSnapshot& samples, const ProjectFeeder& feed,
                           core::arrangement::SongStatus* status)
 {
+    core::rt::enableFlushToZero();
+    plugins_ = std::make_unique<plugin::ClapHostService>(queue_, config_.pluginsDir, config_.sampleRate);
+    plugins_->syncFromProject(p);
+    plugins_->pollMainThread();
     if (feed)
         feed(p, queue_, status, samples);
     for (int sc = 0; sc < 16; ++sc)
@@ -136,15 +143,16 @@ void OfflineEngine::begin(const core::model::Project& p, const SampleSnapshot& s
             if (const auto h = samples.at(sc, t))
             {
                 core::audio::retain(h); // the engine's slot reference (its TrackSample destroy function releases it)
-                if (! queue_.post(engine::ObjectSwap {{engine::SwapSlot::TrackSample, static_cast<std::uint8_t>(sc),
-                                                       static_cast<std::uint8_t>(t)},
-                                                      h}))
+                if (! queue_.post(engine::ObjectSwap{
+                        {engine::SwapSlot::TrackSample, static_cast<std::uint8_t>(sc), static_cast<std::uint8_t>(t)},
+                        h}))
                     core::audio::release(h);
             }
 }
 
 int OfflineEngine::settle()
 {
+    core::rt::enableFlushToZero();
     int preroll = 0;
     // Stopped: each block drains the FIFO and installs the swaps. Bounded (a refusing engine cannot hang a render).
     while ((! queue_.flush() || preroll < 8) && preroll < 1000000)
@@ -164,6 +172,9 @@ int OfflineEngine::settle()
 
 void OfflineEngine::process() noexcept
 {
+    // This worker owns the offline CLAP instances. Give callbacks time between processing blocks.
+    if (plugins_ && blocks_ % 16 == 0)
+        plugins_->pollMainThread();
     queue_.flush();
     engine_->process({pointers_.data(), config_.outPorts, nullptr, 0, engine::kBlockFrames, 0});
     ++blocks_;

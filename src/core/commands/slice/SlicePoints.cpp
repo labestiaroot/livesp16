@@ -30,7 +30,7 @@ SlicePoints slicePoints(const model::SliceSettings& s, std::int64_t frames) noex
     const int n = gridCountOf(s);
 
     // Candidates: the grid with its moved points, then the added points (each pair of `grids` is one edit).
-    std::array<SlicePoint, 2 * kMaxSlices> cand {};
+    std::array<SlicePoint, 2 * kMaxSlices> cand{};
     int m = 0;
     for (int g = 0; g < n; ++g)
         cand[static_cast<std::size_t>(m++)] = {gridFrame(g, n, frames), static_cast<std::int8_t>(g), false};
@@ -71,7 +71,10 @@ SlicePoints slicePoints(const model::SliceSettings& s, std::int64_t frames) noex
     return out;
 }
 
-int areaCount(int slices) noexcept { return slices <= kPadsPerArea ? 1 : (slices + kPadsPerArea - 1) / kPadsPerArea; }
+int areaCount(int slices) noexcept
+{
+    return slices <= kPadsPerArea ? 1 : (slices + kPadsPerArea - 1) / kPadsPerArea;
+}
 
 int clampArea(int area, int slices) noexcept
 {
@@ -100,5 +103,8 @@ SliceTable buildTable(const model::SliceSettings& s, std::int64_t frames) noexce
     return t;
 }
 
-int editedPoints(const model::SliceSettings& s) noexcept { return static_cast<int>(s.grids.size() / 2); }
+int editedPoints(const model::SliceSettings& s) noexcept
+{
+    return static_cast<int>(s.grids.size() / 2);
+}
 } // namespace core::slice

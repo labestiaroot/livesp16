@@ -25,7 +25,7 @@ struct Poster
             return;
         if (! always && std::fabs(reg[*pid].defaultValue - value) < 1e-6f)
             return;
-        ok = bridge.post(engine::ParamChange {*pid, scope, value, 0}) && ok;
+        ok = bridge.post(engine::ParamChange{*pid, scope, value, 0}) && ok;
     }
 };
 
@@ -43,7 +43,7 @@ double& tempo()
 
 bool postMidiSettings(const core::model::Project& p, engine::EngineBridge& b, const core::ParamRegistry& reg)
 {
-    Poster s {b, reg};
+    Poster s{b, reg};
     const auto& in = p.midi.input;
     const auto& out = p.midi.output;
     // Every enable and channel, defaults too: the engine still holds the previous project's (manual p.45/46: the MIDI
@@ -123,7 +123,10 @@ SettingsMap& configured()
 }
 } // namespace
 
-void configure(const SettingsMap& settings) { configured() = settings; }
+void configure(const SettingsMap& settings)
+{
+    configured() = settings;
+}
 
 std::string setting(std::string_view key, std::string_view fallback)
 {
@@ -146,13 +149,19 @@ std::vector<std::string>& names()
 }
 std::array<std::atomic<bool>, 8>& enables()
 {
-    static std::array<std::atomic<bool>, 8> e {true, true, true, true, true, true, true, true};
+    static std::array<std::atomic<bool>, 8> e{true, true, true, true, true, true, true, true};
     return e;
 }
 } // namespace
 
-std::vector<std::string> portNames() { return names(); }
-void publishPortNames(std::vector<std::string> n) { names() = std::move(n); }
+std::vector<std::string> portNames()
+{
+    return names();
+}
+void publishPortNames(std::vector<std::string> n)
+{
+    names() = std::move(n);
+}
 void setInputEnabled(int slot, bool on) noexcept
 {
     if (slot >= 0 && slot < 8)
@@ -163,7 +172,10 @@ bool inputEnabled(int slot) noexcept
     return slot < 0 || slot >= 8 || enables()[static_cast<std::size_t>(slot)].load(std::memory_order_relaxed);
 }
 
-void setUiEventSink(UiEventSink s) { sink() = std::move(s); }
+void setUiEventSink(UiEventSink s)
+{
+    sink() = std::move(s);
+}
 
 int drainUiEvents(core::midi::MidiHub& hub, int max)
 {
@@ -180,5 +192,8 @@ int drainUiEvents(core::midi::MidiHub& hub, int max)
     return n;
 }
 
-double lastFollowedTempo() noexcept { return tempo(); }
+double lastFollowedTempo() noexcept
+{
+    return tempo();
+}
 } // namespace io::midi

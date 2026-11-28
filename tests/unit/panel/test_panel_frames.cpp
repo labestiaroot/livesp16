@@ -84,7 +84,7 @@ TEST_CASE("panel frames: system keys and inert bits produce nothing")
 {
     paneltest::RxFrame f;
     auto d = primed(f);
-    for (auto [byte, bit] : {std::pair {5, 6}, {5, 4}, {1, 0}, {5, 7}})
+    for (auto [byte, bit] : {std::pair{5, 6}, {5, 4}, {1, 0}, {5, 7}})
         f.button(byte, bit, true);
     CHECK(run(d, f).empty());
 }
@@ -223,9 +223,10 @@ TEST_CASE("panel frames: analog pots are absolute 0-1023, clockwise more, with a
 TEST_CASE("panel frames: LCD touch is Touch 1/2/0 on Screen in 800 x 480 points after a stable contact")
 {
     // The emulator's inverse calibration (panel_map.screen_to_touch_raw) of a few screen points.
-    auto raw = [](int x, int y) {
+    auto raw = [](int x, int y)
+    {
         const double rx = 940 - (x - 40) * (940.0 - 72.0) / 720.0, ry = 87 + (y - 29) * (866.0 - 87.0) / 405.0;
-        return std::pair {static_cast<int>(rx + 0.5), static_cast<int>(ry + 0.5)};
+        return std::pair{static_cast<int>(rx + 0.5), static_cast<int>(ry + 0.5)};
     };
     paneltest::RxFrame f;
     auto d = primed(f);
@@ -321,9 +322,9 @@ TEST_CASE("panel frames: the power key (active-low on the hardware, debounced) i
         frames(30);
         CHECK_FALSE(d.takePowerPress()); // not yet 50 ms down
         frames(30);
-        CHECK(d.takePowerPress()); // down for 50 ms: no need to let go
+        CHECK(d.takePowerPress());       // down for 50 ms: no need to let go
         CHECK_FALSE(d.takePowerPress()); // once
-        frames(300); // still held: no second request
+        frames(300);                     // still held: no second request
         CHECK_FALSE(d.takePowerPress());
         key(false);
         frames(100); // the release does nothing
@@ -342,7 +343,8 @@ TEST_CASE("panel frames: power key frames that read pressed when the link opens 
     paneltest::RxFrame f;
     PanelDecoder d; // the hardware's default: active-low
     double t = 0;
-    auto frames = [&](double ms) {
+    auto frames = [&](double ms)
+    {
         for (const double end = t + ms; t < end; t += 3)
             run(d, f, t);
     };

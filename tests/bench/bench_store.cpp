@@ -19,8 +19,7 @@ using namespace services::store;
 
 namespace
 {
-template <typename Fn>
-double medianMs(int runs, Fn&& fn)
+template <typename Fn> double medianMs(int runs, Fn&& fn)
 {
     std::vector<double> t;
     for (int i = 0; i < runs; ++i)
@@ -43,16 +42,18 @@ Measured measure(const char* label, const core::model::Project& p, const juce::F
 {
     SaveReport report;
     REQUIRE(saveProject(p, bundle, {}, &report).ok()); // warm-up; also creates the old bundle the timed saves replace
-    Measured m {};
+    Measured m{};
     m.bytes = report.bytesWritten;
     m.save = medianMs(9, [&] { REQUIRE(saveProject(p, bundle).ok()); });
     std::size_t sink = 0;
     m.encode = medianMs(9, [&] { sink += NativeCodec::encode(p).size(); });
     auto back = std::unique_ptr<core::model::Project>(new core::model::Project);
-    m.open = medianMs(5, [&] {
-        ImportReport r;
-        REQUIRE(openProjectInto(bundle, *back, r).ok());
-    });
+    m.open = medianMs(5,
+                      [&]
+                      {
+                          ImportReport r;
+                          REQUIRE(openProjectInto(bundle, *back, r).ok());
+                      });
     CHECK(*back == p);
     std::printf("BENCH store %s: save %.1f ms (encode %.1f ms), open %.1f ms, %zu bytes in 18 files\n", label, m.save,
                 m.encode, m.open, m.bytes);
@@ -77,7 +78,7 @@ TEST_CASE("store: save and open a full 16-scene project", "[bench][store]")
     const auto m = measure("full (25 % steps)", *full, dir / "Full.sixteen");
     bench::record("store_save_full", bench::msToCycles(150.0), bench::msToCycles(m.save));
     bench::record("store_open_full", bench::msToCycles(1000.0), bench::msToCycles(m.open)); // our figure, no budget
-    CHECK(m.save <= 150.0); // save budget
+    CHECK(m.save <= 150.0);                                                                 // save budget
 
     const auto def = core::model::newDefaultProject();
     measure("default", *def, dir / "Default.sixteen");

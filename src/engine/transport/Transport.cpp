@@ -99,52 +99,58 @@ void Transport::command(const TransportCmd& c) noexcept
     const double v = c.value == c.value ? c.value : 0.0; // NaN = 0
     switch (c.kind)
     {
-        case TransportCmd::Play:
-        {
-            if (state_ == State::Playing || state_ == State::PreCount)
-                break;
-            const int bars = v < 0.5 ? 0 : (v < 1.5 ? 1 : kMaxPreCountBars);
-            locate(-mt::kQuartersPerBar * bars);
-            locatedPending_ = true;
-            state_ = bars > 0 ? State::PreCount : State::Playing;
+    case TransportCmd::Play:
+    {
+        if (state_ == State::Playing || state_ == State::PreCount)
             break;
-        }
-        case TransportCmd::Continue:
-            if (state_ == State::Stopped || state_ == State::Paused)
-                state_ = State::Playing; // the anchor holds the paused / located position
-            break;
-        case TransportCmd::Pause: command({TransportCmd::Stop, 0.0}); break;
-        case TransportCmd::HardStop: command({TransportCmd::Stop, 2.0}); break;
-        case TransportCmd::Stop:
+        const int bars = v < 0.5 ? 0 : (v < 1.5 ? 1 : kMaxPreCountBars);
+        locate(-mt::kQuartersPerBar * bars);
+        locatedPending_ = true;
+        state_ = bars > 0 ? State::PreCount : State::Playing;
+        break;
+    }
+    case TransportCmd::Continue:
+        if (state_ == State::Stopped || state_ == State::Paused)
+            state_ = State::Playing; // the anchor holds the paused / located position
+        break;
+    case TransportCmd::Pause:
+        command({TransportCmd::Stop, 0.0});
+        break;
+    case TransportCmd::HardStop:
+        command({TransportCmd::Stop, 2.0});
+        break;
+    case TransportCmd::Stop:
+    {
+        const int kind = v < 0.5 ? 0 : (v < 1.5 ? 1 : 2);
+        if (kind == 0)
         {
-            const int kind = v < 0.5 ? 0 : (v < 1.5 ? 1 : 2);
-            if (kind == 0)
+            if (state_ == State::Playing)
             {
-                if (state_ == State::Playing)
-                {
-                    rebase(); // freeze the position: Continue resumes on exactly this PPQ
-                    state_ = State::Paused;
-                }
-                else if (state_ == State::PreCount)
-                    stopAtZero();
+                rebase(); // freeze the position: Continue resumes on exactly this PPQ
+                state_ = State::Paused;
             }
-            else
-            {
-                if (kind == 2 || state_ == State::Stopped)
-                    stopPending_ = StopAction::All;
-                else if (stopPending_ == StopAction::None)
-                    stopPending_ = StopAction::Loops;
+            else if (state_ == State::PreCount)
                 stopAtZero();
-            }
-            break;
         }
-        case TransportCmd::SetTempo: setTempo(v); break;
-        case TransportCmd::Locate:
-            if (state_ == State::PreCount)
-                break;
-            locate(v > 0.0 ? v : 0.0);
-            locatedPending_ = true;
+        else
+        {
+            if (kind == 2 || state_ == State::Stopped)
+                stopPending_ = StopAction::All;
+            else if (stopPending_ == StopAction::None)
+                stopPending_ = StopAction::Loops;
+            stopAtZero();
+        }
+        break;
+    }
+    case TransportCmd::SetTempo:
+        setTempo(v);
+        break;
+    case TransportCmd::Locate:
+        if (state_ == State::PreCount)
             break;
+        locate(v > 0.0 ? v : 0.0);
+        locatedPending_ = true;
+        break;
     }
 }
 

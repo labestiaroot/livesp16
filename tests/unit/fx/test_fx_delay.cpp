@@ -26,8 +26,9 @@ namespace
 {
 constexpr int N = engine::kBlockFrames;
 
-template <typename E> std::unique_ptr<E> make(double fs, std::initializer_list<std::pair<int, float>> knobs,
-                                             std::uint32_t quirks = kQuirkProfileSixteen, bool sync = false)
+template <typename E>
+std::unique_ptr<E> make(double fs, std::initializer_list<std::pair<int, float>> knobs,
+                        std::uint32_t quirks = kQuirkProfileSixteen, bool sync = false)
 {
     auto e = std::make_unique<E>();
     e->prepare(fs, N);
@@ -99,23 +100,23 @@ TEST_CASE("fx.delay: time, sync, feedback and hi-cut laws (FX-620…623)", "[fx]
     CHECK(InsertDelay::freeMs(0.0f) == 10.0f);
     CHECK(InsertDelay::freeMs(49.0f / 99.0f) == 500.0f);
     CHECK(InsertDelay::freeMs(1.0f) == 1000.0f);
-    CHECK(InsertDelay::syncMs(0.0f, 120.0f) == 62.5f);                       // 1/8 beat
-    CHECK(InsertDelay::syncMs(0.4f, 120.0f) == 250.0f);                      // 1/2 beat
-    CHECK(InsertDelay::syncMs(1.0f, 120.0f) == 1000.0f);                     // 2 beats
-    CHECK(InsertDelay::syncMs(1.0f, 60.0f) == 1000.0f);                      // 2 beats at 60 BPM clamp (FX-623)
-    CHECK(InsertDelay::syncMs(0.0f, 999.0f) == 10.0f);                       // 1/8 at 999 BPM: 7.5 ms → 10
-    CHECK(InsertDelay::syncMs(0.6f, 87.5f) == Catch::Approx(514.2857f));     // 3/4 beat
+    CHECK(InsertDelay::syncMs(0.0f, 120.0f) == 62.5f);                   // 1/8 beat
+    CHECK(InsertDelay::syncMs(0.4f, 120.0f) == 250.0f);                  // 1/2 beat
+    CHECK(InsertDelay::syncMs(1.0f, 120.0f) == 1000.0f);                 // 2 beats
+    CHECK(InsertDelay::syncMs(1.0f, 60.0f) == 1000.0f);                  // 2 beats at 60 BPM clamp (FX-623)
+    CHECK(InsertDelay::syncMs(0.0f, 999.0f) == 10.0f);                   // 1/8 at 999 BPM: 7.5 ms → 10
+    CHECK(InsertDelay::syncMs(0.6f, 87.5f) == Catch::Approx(514.2857f)); // 3/4 beat
     CHECK(InsertDelay::feedbackGain(0.7f) == Catch::Approx(0.7f));
-    CHECK(InsertDelay::feedbackGain(0.704f) == Catch::Approx(0.7f));        // 0.01 steps
+    CHECK(InsertDelay::feedbackGain(0.704f) == Catch::Approx(0.7f)); // 0.01 steps
     CHECK(InsertDelay::feedbackGain(1.0f) == 1.0f);
     CHECK(InsertDelay::hiCutStepOf(0.0f) == 1u);
     CHECK(InsertDelay::hiCutStepOf(1.0f) == 1000u);
     CHECK(SendDelay::freeMs(490.0f / 3990.0f) == 500.0f);
     CHECK(SendDelay::freeMs(1.0f) == 4000.0f);
-    CHECK(SendDelay::syncMs(1.0f, 120.0f) == 4000.0f);                       // 8 beats at 120 BPM
-    CHECK(SendDelay::syncMs(1.0f, 60.0f) == 4000.0f);                        // 8 beats below 120 BPM: clamped
-    CHECK(SendDelay::syncMs(6.0f / 7.0f, 60.0f) == 4000.0f);                 // 4 beats at 60 BPM
-    CHECK(SendDelay::syncMs(6.0f / 7.0f, 59.0f) == 4000.0f);                 // clamped (4067.8 ms)
+    CHECK(SendDelay::syncMs(1.0f, 120.0f) == 4000.0f);       // 8 beats at 120 BPM
+    CHECK(SendDelay::syncMs(1.0f, 60.0f) == 4000.0f);        // 8 beats below 120 BPM: clamped
+    CHECK(SendDelay::syncMs(6.0f / 7.0f, 60.0f) == 4000.0f); // 4 beats at 60 BPM
+    CHECK(SendDelay::syncMs(6.0f / 7.0f, 59.0f) == 4000.0f); // clamped (4067.8 ms)
     CHECK(SendDelay::syncMs(0.0f, 133.37f) == Catch::Approx(56.235f).epsilon(1e-4));
     CHECK(SendDelay::loCutStepOf(0.0f) == 1u);
     CHECK(SendDelay::loCutStepOf(1.0f) == 1000u);
@@ -160,7 +161,7 @@ TEST_CASE("fx.delay: Sixteen fixes vs the Reference profile (FX-680/681/682)", "
         {
             auto e = make<InsertDelay>(fs, {{0, 0.3f}, {1, 0.8f}, {2, 1.0f}}, q);
             const std::size_t n = 64 * 800;
-            (void) run(*e, noise(n, 3u, n), noise(n, 4u, n));
+            (void)run(*e, noise(n, 3u, n), noise(n, 4u, n));
             e->setParam(0, 0.95f);
             e->reset();
             const auto o = run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f));
@@ -181,14 +182,14 @@ TEST_CASE("fx.delay: SYNC follows the tempo (FX-623), the time change gates (FX-
 {
     auto e = make<InsertDelay>(44100.0, {{0, 0.4f}, {1, 0.0f}}, kQuirkProfileSixteen, true);
     const std::size_t n = 64 * 400;
-    (void) run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 120.0);
+    (void)run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 120.0);
     CHECK(e->delaySamples() == 11025); // 1/2 beat at 120 BPM
-    (void) run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 60.0);
+    (void)run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 60.0);
     CHECK(e->delaySamples() == 22050);
-    (void) run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 999.0);
+    (void)run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 999.0);
     CHECK(e->delayMs() == Catch::Approx(30.03003f));
     e->setOption(InsertDelay::kOptSync, 0);
-    (void) run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 999.0);
+    (void)run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f), 999.0);
     CHECK(e->delayMs() == InsertDelay::freeMs(0.4f));
 }
 
@@ -196,7 +197,7 @@ TEST_CASE("fx.delay: kClearState returns to the constructor state (FX-036)", "[f
 {
     auto a = make<InsertDelay>(44100.0, {{0, 0.1f}, {1, 0.9f}, {2, 0.3f}, {5, 1.0f}});
     const std::size_t n = 64 * 300;
-    (void) run(*a, noise(n, 9u, n), noise(n, 10u, n));
+    (void)run(*a, noise(n, 9u, n), noise(n, 10u, n));
     a->setOption(kClearState, 1);
     auto b = std::make_unique<InsertDelay>();
     b->prepare(44100.0, N);
@@ -255,10 +256,10 @@ TEST_CASE("fx.delayBus: feedback 1 sustains (FX-783), the filters stay in the lo
     CHECK(p1 > 0.45f);
     CHECK(p10 > 0.97f * p1); // lossless but for the 20 kHz LP and the 5 Hz-floor HP
     auto low = make<SendDelay>(fs, {{0, 0.0f}, {1, 1.0f}, {2, 0.3f}, {3, 0.5f}}); // hi cut 2.0 kHz glide, lo cut 647 Hz
-    (void) run(*low, std::vector<float>(64 * 400, 0.0f), std::vector<float>(64 * 400, 0.0f));
+    (void)run(*low, std::vector<float>(64 * 400, 0.0f), std::vector<float>(64 * 400, 0.0f));
     CHECK(low->hiCutHz() == Catch::Approx(2000.0 * std::pow(10.0, 299.0 / 999.0)).epsilon(1e-9));
-    CHECK(low->loCutHz() == Catch::Approx(std::pow(1000.0, static_cast<double>(SendDelay::loCutStepOf(0.5f) - 1) / 999.0))
-                                .epsilon(1e-9));
+    CHECK(low->loCutHz() ==
+          Catch::Approx(std::pow(1000.0, static_cast<double>(SendDelay::loCutStepOf(0.5f) - 1) / 999.0)).epsilon(1e-9));
 }
 
 TEST_CASE("fx.delayBus: Sixteen fixes vs the Reference profile (FX-780/781/782)", "[fx][delayBus]")
@@ -277,9 +278,9 @@ TEST_CASE("fx.delayBus: Sixteen fixes vs the Reference profile (FX-780/781/782)"
         {
             auto e = make<SendDelay>(fs, {{0, 0.05f}, {1, 0.8f}, {2, 1.0f}}, q);
             const std::size_t n = 64 * 800;
-            (void) run(*e, noise(n, 5u, n), noise(n, 6u, n));
+            (void)run(*e, noise(n, 5u, n), noise(n, 6u, n));
             e->setParam(0, 0.2f);
-            (void) run(*e, std::vector<float>(N, 0.0f), std::vector<float>(N, 0.0f)); // consumed before the reset
+            (void)run(*e, std::vector<float>(N, 0.0f), std::vector<float>(N, 0.0f)); // consumed before the reset
             e->reset();
             const auto o = run(*e, std::vector<float>(n, 0.0f), std::vector<float>(n, 0.0f));
             INFO("profile " << q);
@@ -349,10 +350,11 @@ TEST_CASE("fx.delay: memory per instance and of the 34-slot bank", "[fx][delay][
         rev.prepare(fs, N);
         // every type × slot pre-allocated (FX-005): 32 Insert Delays, a Send Delay and a Reverb on Send and Master
         const std::size_t total = 32 * ins.bytes() + 2 * bus.bytes() + 2 * rev.bytes();
-        std::printf("fx.delay: %.0f Hz: Insert Delay %zu B (ring %d frames), Send Delay %zu B, Reverb %zu B per instance; "
-                    "32 + 2 + 2 instances %.2f MiB\n",
-                    fs, ins.bytes(), 46600 * static_cast<int>(fs / 44100.0 + 0.5), bus.bytes(), rev.bytes(),
-                    static_cast<double>(total) / 1048576.0);
+        std::printf(
+            "fx.delay: %.0f Hz: Insert Delay %zu B (ring %d frames), Send Delay %zu B, Reverb %zu B per instance; "
+            "32 + 2 + 2 instances %.2f MiB\n",
+            fs, ins.bytes(), 46600 * static_cast<int>(fs / 44100.0 + 0.5), bus.bytes(), rev.bytes(),
+            static_cast<double>(total) / 1048576.0);
         if (fs == 48000.0)
             bank48 = total;
         const auto frames = static_cast<std::size_t>(static_cast<int>(1.0f * static_cast<float>(fs)) + 2500);

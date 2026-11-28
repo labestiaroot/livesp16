@@ -10,6 +10,7 @@
 // stop() logs one "CDC-STRIP frames=… events=… dropped=… engine_dropped=…" line (DIAG for a hardware check).
 #pragma once
 
+#include "core/util/PiMutex.h"
 #include "core/util/SpscQueue.h"
 #include "io/controllers/ControlSurface.h"
 #include "platform/imx6/panel/PanelLamps.h"
@@ -26,15 +27,24 @@ namespace platform::imx6
 class StripSource final : public io::ControlSource
 {
 public:
+    struct StripTarget
+    {
+        core::PiMutex mutex;
+        StripSource* source = nullptr;
+    };
+
     StripSource(std::shared_ptr<panel::LampBus> lamps, bool trace, engine::TriggerSink* engine = nullptr)
         : lamps_(std::move(lamps)), trace_(trace), engine_(engine)
     {
     }
     ~StripSource() override;
+    void bindTarget(std::shared_ptr<StripTarget> target) noexcept;
     std::string_view id() const override { return "cdc-strip"; }
     bool start(std::string& info) override;
     void stop() override;
     void poll(std::vector<io::ControlEvent>& out) override;
+    int lastPosition() const noexcept { return lastPos_.load(std::memory_order_relaxed); }
+    bool lastContact() const noexcept { return lastContact_.load(std::memory_order_relaxed); }
 
 private:
     void run();
@@ -46,7 +56,10 @@ private:
     core::SpscQueue<io::ControlEvent, 256> queue_;
     int fd_ = -1;
     std::thread thread_;
-    std::atomic<bool> quit_ {false};
-    std::atomic<long> frames_ {0}, dropped_ {0}, events_ {0}, engineDropped_ {0};
+    std::atomic<bool> quit_{false};
+    std::atomic<long> frames_{0}, dropped_{0}, events_{0}, engineDropped_{0};
+    std::atomic<int> lastPos_{-1};
+    std::atomic<bool> lastContact_{false};
+    std::shared_ptr<StripTarget> target_;
 };
 } // namespace platform::imx6

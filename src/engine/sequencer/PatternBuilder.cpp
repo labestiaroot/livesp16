@@ -16,12 +16,15 @@ namespace cs = ::core::sequencer;
 // The owner: PatternData first (what the slot points at), then the storage its LockSets point into.
 struct PatternObject final : PatternData
 {
-    std::vector<trigger::LockSet> sets;  // rt-ok: message-thread builder storage
-    std::vector<float> values;           // rt-ok: message-thread builder storage
-    std::vector<std::uint8_t> change;    // rt-ok: message-thread builder storage
+    std::vector<trigger::LockSet> sets; // rt-ok: message-thread builder storage
+    std::vector<float> values;          // rt-ok: message-thread builder storage
+    std::vector<std::uint8_t> change;   // rt-ok: message-thread builder storage
 };
 
-const void* buildErased(const cs::PatternImage& image) { return buildPattern(image); }
+const void* buildErased(const cs::PatternImage& image)
+{
+    return buildPattern(image);
+}
 } // namespace
 
 const PatternData* buildPattern(const cs::PatternImage& image)
@@ -34,9 +37,9 @@ const PatternData* buildPattern(const cs::PatternImage& image)
     std::memset(d.triggerMask, 0, sizeof d.triggerMask);
 
     const std::size_t numLocks = image.locks.size();
-    p->sets.resize(numLocks);                              // rt-ok: message-thread builder
-    p->values.resize(numLocks * cs::kImageLockSlots);      // rt-ok: message-thread builder
-    p->change.resize(numLocks * cs::kImageLockSlots);      // rt-ok: message-thread builder
+    p->sets.resize(numLocks);                         // rt-ok: message-thread builder
+    p->values.resize(numLocks * cs::kImageLockSlots); // rt-ok: message-thread builder
+    p->change.resize(numLocks * cs::kImageLockSlots); // rt-ok: message-thread builder
     for (std::size_t i = 0; i < numLocks; ++i)
     {
         const auto& src = image.locks[i];
@@ -44,7 +47,7 @@ const PatternData* buildPattern(const cs::PatternImage& image)
         std::uint8_t* c = p->change.data() + i * cs::kImageLockSlots;
         std::copy(src.values.begin(), src.values.end(), v);
         std::copy(src.change.begin(), src.change.end(), c);
-        p->sets[i] = trigger::LockSet {src.mask & ((std::uint64_t {1} << cs::kImageLockSlots) - 1), v, c};
+        p->sets[i] = trigger::LockSet{src.mask & ((std::uint64_t{1} << cs::kImageLockSlots) - 1), v, c};
     }
     d.locks = std::span<const trigger::LockSet>(p->sets.data(), p->sets.size());
 
@@ -54,7 +57,7 @@ const PatternData* buildPattern(const cs::PatternImage& image)
             const auto& in = image.cells[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
             StepCell& c = d.cells[s][t];
             c.velocity = in.velocity > 127 ? 127 : in.velocity;
-            c.kind = in.kind == 1 ? trigger::TriggerKind::Half
+            c.kind = in.kind == 1   ? trigger::TriggerKind::Half
                      : in.kind == 2 ? trigger::TriggerKind::LockOnly
                                     : trigger::TriggerKind::Full;
             c.offset24 = static_cast<std::int8_t>(std::clamp<int>(in.offset24, -24, 24));
@@ -62,7 +65,7 @@ const PatternData* buildPattern(const cs::PatternImage& image)
             c.retrigSpeed = in.retrigSpeed;
             c.lockIndex = in.lockIndex < numLocks ? in.lockIndex : kNoLockIndex;
             if (c.velocity != 0)
-                d.triggerMask[t] |= std::uint64_t {1} << s;
+                d.triggerMask[t] |= std::uint64_t{1} << s;
         }
     return p;
 }

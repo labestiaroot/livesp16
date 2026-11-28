@@ -22,8 +22,8 @@ bool OfflineAudioDevice::start(const AudioConfig& config, engine::AudioProcessor
     late_ = 0;
     quit_ = false;
     thread_ = std::thread([this] { run(); });
-    info = "offline: " + std::to_string(config.sampleRate) + " Hz, period " + std::to_string(config.periodFrames)
-         + " frames, paced, output discarded";
+    info = "offline: " + std::to_string(config.sampleRate) + " Hz, period " + std::to_string(config.periodFrames) +
+           " frames, paced, output discarded";
     return true;
 }
 
@@ -46,8 +46,8 @@ void OfflineAudioDevice::run()
     using clock = std::chrono::steady_clock;
     const auto period = std::chrono::duration<double>(static_cast<double>(config_.periodFrames) / config_.sampleRate);
     auto next = clock::now();
-    const engine::AudioIO io {out_.data(), static_cast<int>(AudioPort::Count), nullptr, 0,
-                              static_cast<int>(config_.periodFrames), 0};
+    const engine::AudioIO io{out_.data(), static_cast<int>(AudioPort::Count),     nullptr,
+                             0,           static_cast<int>(config_.periodFrames), 0};
     while (! quit_.load(std::memory_order_relaxed))
     {
         engine::AudioIO now = io;

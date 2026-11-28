@@ -1,14 +1,14 @@
 #include "engine/mixer/OutputRouterKernels.h"
 
 #if APP_ROUTING_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 // One rounding per operation, NEON = scalar bit for bit (OutputRouterKernels.h).
 #if defined(__clang__)
- #pragma clang fp contract(off)
+#pragma clang fp contract(off)
 #elif defined(__GNUC__)
- #pragma GCC optimize("fp-contract=off")
+#pragma GCC optimize("fp-contract=off")
 #endif
 
 namespace engine::mixer::routing

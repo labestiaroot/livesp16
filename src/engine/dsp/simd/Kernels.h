@@ -10,9 +10,9 @@
 #include <cstddef>
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
- #define APP_ENGINE_HAVE_NEON 1
+#define APP_ENGINE_HAVE_NEON 1
 #else
- #define APP_ENGINE_HAVE_NEON 0
+#define APP_ENGINE_HAVE_NEON 0
 #endif
 
 namespace engine::simd
@@ -28,10 +28,10 @@ namespace scalar
 {
 PeakSum peakSum(const float* x, int n) noexcept;
 float peakAbs(const float* x, int n) noexcept;
-void add(float* dst, const float* src, int n) noexcept;                      // dst += src
-void scale(float* dst, const float* src, float g, int n) noexcept;           // dst = src * g
-void mulAdd(float* dst, const float* src, const float* g, int n) noexcept;   // dst += src * g[i]
-void multiply(float* dst, const float* g, int n) noexcept;                   // dst *= g[i]
+void add(float* dst, const float* src, int n) noexcept;                    // dst += src
+void scale(float* dst, const float* src, float g, int n) noexcept;         // dst = src * g
+void mulAdd(float* dst, const float* src, const float* g, int n) noexcept; // dst += src * g[i]
+void multiply(float* dst, const float* g, int n) noexcept;                 // dst *= g[i]
 } // namespace scalar
 
 #if APP_ENGINE_HAVE_NEON
@@ -49,12 +49,33 @@ namespace active = neon;
 namespace active = scalar;
 #endif
 
-inline PeakSum peakSum(const float* x, int n) noexcept { return active::peakSum(x, n); }
-inline float peakAbs(const float* x, int n) noexcept { return active::peakAbs(x, n); }
-inline void add(float* dst, const float* src, int n) noexcept { active::add(dst, src, n); }
-inline void scale(float* dst, const float* src, float g, int n) noexcept { active::scale(dst, src, g, n); }
-inline void mulAdd(float* dst, const float* src, const float* g, int n) noexcept { active::mulAdd(dst, src, g, n); }
-inline void multiply(float* dst, const float* g, int n) noexcept { active::multiply(dst, g, n); }
+inline PeakSum peakSum(const float* x, int n) noexcept
+{
+    return active::peakSum(x, n);
+}
+inline float peakAbs(const float* x, int n) noexcept
+{
+    return active::peakAbs(x, n);
+}
+inline void add(float* dst, const float* src, int n) noexcept
+{
+    active::add(dst, src, n);
+}
+inline void scale(float* dst, const float* src, float g, int n) noexcept
+{
+    active::scale(dst, src, g, n);
+}
+inline void mulAdd(float* dst, const float* src, const float* g, int n) noexcept
+{
+    active::mulAdd(dst, src, g, n);
+}
+inline void multiply(float* dst, const float* g, int n) noexcept
+{
+    active::multiply(dst, g, n);
+}
 
-constexpr bool hasNeon() noexcept { return APP_ENGINE_HAVE_NEON != 0; }
+constexpr bool hasNeon() noexcept
+{
+    return APP_ENGINE_HAVE_NEON != 0;
+}
 } // namespace engine::simd

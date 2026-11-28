@@ -22,10 +22,14 @@ struct Named
     std::string_view name;
     Encoding enc;
 };
-constexpr Named kEncodings[] = {{"note", Encoding::Note},         {"absolute", Encoding::Absolute},
-                                {"twos", Encoding::TwosComplement}, {"offset", Encoding::BinaryOffset},
-                                {"signmag", Encoding::SignMagnitude}, {"pitchbend", Encoding::PitchBend14},
-                                {"mmc", Encoding::Mmc},           {"realtime", Encoding::Realtime},
+constexpr Named kEncodings[] = {{"note", Encoding::Note},
+                                {"absolute", Encoding::Absolute},
+                                {"twos", Encoding::TwosComplement},
+                                {"offset", Encoding::BinaryOffset},
+                                {"signmag", Encoding::SignMagnitude},
+                                {"pitchbend", Encoding::PitchBend14},
+                                {"mmc", Encoding::Mmc},
+                                {"realtime", Encoding::Realtime},
                                 {"contact", Encoding::Contact}};
 
 struct MmcName
@@ -33,8 +37,8 @@ struct MmcName
     std::string_view name;
     std::uint8_t command;
 };
-constexpr MmcName kMmc[] = {{"stop", 0x01}, {"play", 0x02}, {"deferredPlay", 0x03}, {"forward", 0x04},
-                            {"rewind", 0x05}, {"record", 0x06}, {"recordExit", 0x07}, {"pause", 0x09}};
+constexpr MmcName kMmc[] = {{"stop", 0x01},   {"play", 0x02},   {"deferredPlay", 0x03}, {"forward", 0x04},
+                            {"rewind", 0x05}, {"record", 0x06}, {"recordExit", 0x07},   {"pause", 0x09}};
 struct RealtimeName
 {
     std::string_view name;
@@ -55,7 +59,10 @@ std::pair<Control, int> groupOf(Control c) noexcept
         return {Control::Bar1, 4};
     return {c, 1};
 }
-Control offset(Control c, int k) noexcept { return static_cast<Control>(static_cast<int>(c) + k); }
+Control offset(Control c, int k) noexcept
+{
+    return static_cast<Control>(static_cast<int>(c) + k);
+}
 
 struct Parser
 {
@@ -81,7 +88,8 @@ struct Parser
         if (v == nullptr)
             return true;
         if (! integer(v, lo, hi, out))
-            return fail(where, std::string(key) + " must be an integer " + std::to_string(lo) + "…" + std::to_string(hi));
+            return fail(where,
+                        std::string(key) + " must be an integer " + std::to_string(lo) + "…" + std::to_string(hi));
         return true;
     }
     static bool hexColour(std::string_view s, std::uint32_t& out)
@@ -188,15 +196,16 @@ struct Parser
             }
         }
         if (keys != 1)
-            return fail(where, lamp ? "needs exactly one of note, cc" : "needs exactly one of note, cc, pitchbend, "
-                                                                        "pressure, mmc, realtime");
+            return fail(where, lamp ? "needs exactly one of note, cc"
+                                    : "needs exactly one of note, cc, pitchbend, "
+                                      "pressure, mmc, realtime");
         return true;
     }
 
     static bool compatible(const MidiBinding& b, ControlKind kind) noexcept
     {
-        const bool relative = b.enc == Encoding::TwosComplement || b.enc == Encoding::BinaryOffset
-                           || b.enc == Encoding::SignMagnitude;
+        const bool relative =
+            b.enc == Encoding::TwosComplement || b.enc == Encoding::BinaryOffset || b.enc == Encoding::SignMagnitude;
         if (b.function == Function::PadBank)
             return b.enc == Encoding::Note || (b.enc == Encoding::Absolute && b.status == status::cc);
         switch (kind)
@@ -204,15 +213,16 @@ struct Parser
         case ControlKind::Pad:
             return b.enc == Encoding::Note || (b.enc == Encoding::Absolute && b.status == status::cc);
         case ControlKind::Button:
-            return b.enc == Encoding::Note || b.enc == Encoding::Mmc || b.enc == Encoding::Realtime
-                || (b.enc == Encoding::Absolute && b.status == status::cc);
+            return b.enc == Encoding::Note || b.enc == Encoding::Mmc || b.enc == Encoding::Realtime ||
+                   (b.enc == Encoding::Absolute && b.status == status::cc);
         case ControlKind::Encoder:
         case ControlKind::Absolute:
             return relative || b.enc == Encoding::Absolute || b.enc == Encoding::PitchBend14;
         case ControlKind::Strip:
-            return b.enc == Encoding::PitchBend14 || b.enc == Encoding::Contact
-                || (b.enc == Encoding::Absolute && b.status == status::cc);
-        default: return false;
+            return b.enc == Encoding::PitchBend14 || b.enc == Encoding::Contact ||
+                   (b.enc == Encoding::Absolute && b.status == status::cc);
+        default:
+            return false;
         }
     }
 
@@ -239,13 +249,13 @@ struct Parser
                 return fail(where, "unknown enc");
         }
         // The encoding must suit the message.
-        const bool okMsg = (b.status == status::note && b.enc == Encoding::Note)
-                        || (b.status == status::cc && b.enc != Encoding::Note && b.enc != Encoding::PitchBend14
-                            && b.enc != Encoding::Mmc && b.enc != Encoding::Realtime)
-                        || (b.status == status::pitchBend && b.enc == Encoding::PitchBend14)
-                        || (b.status == status::pressure && b.enc == Encoding::Absolute)
-                        || (b.status == status::mmc && b.enc == Encoding::Mmc)
-                        || (b.status == status::realtime && b.enc == Encoding::Realtime);
+        const bool okMsg = (b.status == status::note && b.enc == Encoding::Note) ||
+                           (b.status == status::cc && b.enc != Encoding::Note && b.enc != Encoding::PitchBend14 &&
+                            b.enc != Encoding::Mmc && b.enc != Encoding::Realtime) ||
+                           (b.status == status::pitchBend && b.enc == Encoding::PitchBend14) ||
+                           (b.status == status::pressure && b.enc == Encoding::Absolute) ||
+                           (b.status == status::mmc && b.enc == Encoding::Mmc) ||
+                           (b.status == status::realtime && b.enc == Encoding::Realtime);
         if (! okMsg)
             return fail(where, "enc " + std::string(encodingName(b.enc)) + " does not suit the message");
         const Value* cv = o.get("control");
@@ -261,8 +271,8 @@ struct Parser
         else
             return fail(where, "unknown control '" + cv->string + "'");
         int ch = p.channel, count = 1, scale = 1;
-        if (! optInt(o, "channel", 0, 16, ch, where) || ! optInt(o, "count", 1, 16, count, where)
-            || ! optInt(o, "scale", -1000, 1000, scale, where))
+        if (! optInt(o, "channel", 0, 16, ch, where) || ! optInt(o, "count", 1, 16, count, where) ||
+            ! optInt(o, "scale", -1000, 1000, scale, where))
             return false;
         if (scale == 0)
             return fail(where, "scale must not be 0");
@@ -280,8 +290,8 @@ struct Parser
         {
             const auto info = controlInfo(b.control);
             if (! compatible(b, info.kind))
-                return fail(where, "enc " + std::string(encodingName(b.enc)) + " cannot drive "
-                                       + std::string(nameOf(b.control)));
+                return fail(where, "enc " + std::string(encodingName(b.enc)) + " cannot drive " +
+                                       std::string(nameOf(b.control)));
             if (b.aftertouch && info.kind != ControlKind::Pad)
                 return fail(where, "aftertouch needs a pad control");
         }
@@ -456,7 +466,10 @@ struct Parser
     }
 };
 
-char lower(char c) noexcept { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+char lower(char c) noexcept
+{
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+}
 
 bool glob(std::string_view pat, std::string_view s) noexcept
 {
@@ -506,7 +519,7 @@ Result<LoadedProfile> parseProfile(std::string_view text)
 {
     Parser parser;
     if (! parser.run(text))
-        return core::Error {"The controller profile is not valid.", parser.error};
+        return core::Error{"The controller profile is not valid.", parser.error};
     return std::move(parser.p);
 }
 
@@ -515,19 +528,29 @@ std::string toJson(const LoadedProfile& p)
     std::string s = "{\n  \"schema\": 1,\n  \"id\": " + json::quote(p.id) + ",\n  \"name\": " + json::quote(p.name);
     if (! p.portPattern.empty())
         s += ",\n  \"ports\": " + json::quote(p.portPattern);
-    s += ",\n  \"channel\": " + std::to_string(p.channel) + ",\n  \"padBank\": " + (p.padBank ? "true" : "false")
-       + ",\n  \"in\": [";
+    s += ",\n  \"channel\": " + std::to_string(p.channel) + ",\n  \"padBank\": " + (p.padBank ? "true" : "false") +
+         ",\n  \"in\": [";
     for (std::size_t k = 0; k < p.in.size(); ++k)
     {
         const auto& b = p.in[k];
         s += k == 0 ? "\n    {" : ",\n    {";
         switch (b.status)
         {
-        case status::note: s += "\"note\": " + std::to_string(b.number); break;
-        case status::cc: s += "\"cc\": " + std::to_string(b.number); break;
-        case status::pitchBend: s += "\"pitchbend\": true"; break;
-        case status::pressure: s += "\"pressure\": true"; break;
-        case status::mmc: s += "\"mmc\": " + std::to_string(b.number); break;
+        case status::note:
+            s += "\"note\": " + std::to_string(b.number);
+            break;
+        case status::cc:
+            s += "\"cc\": " + std::to_string(b.number);
+            break;
+        case status::pitchBend:
+            s += "\"pitchbend\": true";
+            break;
+        case status::pressure:
+            s += "\"pressure\": true";
+            break;
+        case status::mmc:
+            s += "\"mmc\": " + std::to_string(b.number);
+            break;
         default:
             for (const auto& r : kRealtime)
                 if (r.byte == b.number)
@@ -570,8 +593,8 @@ std::string toJson(const LoadedProfile& p)
             s += k == 0 ? "\n    {" : ",\n    {";
             s += "\"control\": " + json::quote(nameOf(l.control));
             s += (l.status == status::cc ? ", \"cc\": " : ", \"note\": ") + std::to_string(l.number);
-            s += ", \"channel\": " + std::to_string(l.channel) + ", \"palette\": " + json::quote(p.paletteNames[l.palette])
-               + "}";
+            s += ", \"channel\": " + std::to_string(l.channel) +
+                 ", \"palette\": " + json::quote(p.paletteNames[l.palette]) + "}";
         }
         s += "\n  ]";
     }
@@ -604,7 +627,8 @@ const LoadedProfile* profileForPort(std::span<const LoadedProfile> profiles, std
 
 const std::vector<LoadedProfile>& builtinProfiles()
 {
-    static const std::vector<LoadedProfile> parsed = [] {
+    static const std::vector<LoadedProfile> parsed = []
+    {
         std::vector<LoadedProfile> out;
         for (const auto& t : builtinProfileTexts())
             if (auto r = parseProfile(t.json))

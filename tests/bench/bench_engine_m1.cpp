@@ -20,8 +20,8 @@
 #include "engine/voice/VoiceSwaps.h"
 
 #include <cmath>
-#include <cstdlib>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -30,7 +30,10 @@ namespace
 constexpr int kTracks = engine::kTracks;
 constexpr int kFrames = 1 << 17; // ≈ 3 s per sample
 
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 // A stereo SampleBuffer over owned storage (pad zero frames on both sides, 16-byte aligned).
 struct Sample
@@ -75,7 +78,8 @@ struct Rig
         o.testTone = false;
         // The app's set-up: the FX slot bank is built and routed, every slot Off (the idle bank's cost is in
         // the number; FX budgets are bench_fx*).
-        engine::EngineSetup setup {[](std::string_view s) { return core::builtinParams().idOf(s).value_or(core::ParamId {}); }};
+        engine::EngineSetup setup{[](std::string_view s)
+                                  { return core::builtinParams().idOf(s).value_or(core::ParamId{}); }};
         for (const auto& spec : core::builtinParams().all())
             setup.paramIds.push_back(spec.id);
         setup.fxInternalIndex = core::fx::internalIndexTable(core::builtinParams());
@@ -86,20 +90,21 @@ struct Rig
         {
             const auto scope = static_cast<std::uint16_t>(t);
             core::audio::retain(&samples[static_cast<std::size_t>(t)]->buf);
-            b.post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, t), &samples[static_cast<std::size_t>(t)]->buf});
-            b.post(engine::ParamChange {id("playback.loop"), scope, 1.0f, 0});
-            b.post(engine::ParamChange {id("playback.pitch"), scope, 0.37f + 0.1f * static_cast<float>(t), 0});
-            b.post(engine::ParamChange {id("env.attack"), scope, 70.0f + static_cast<float>(t), 0});
-            b.post(engine::ParamChange {id("env.hold"), scope, 60.0f, 0});
-            b.post(engine::ParamChange {id("env.release"), scope, 80.0f + static_cast<float>(t), 0});
-            b.post(engine::ParamChange {id("env.attackCurve"), scope, static_cast<float>(t & 1), 0});
-            b.post(engine::ParamChange {id("env.releaseCurve"), scope, static_cast<float>(t & 1), 0});
-            b.post(engine::ParamChange {id("track.triggerMode"), scope, static_cast<float>(t & 1), 0});
-            b.post(engine::ParamChange {id("track.chokeGroup"), scope, t == 14 ? 1.0f : (t == 15 ? 2.0f : 0.0f), 0});
-            b.post(engine::ParamChange {id("track.pan"), scope, static_cast<float>(t * 8 - 64), 0});
-            b.post(engine::ParamChange {id("track.sendAmount"), scope, 40.0f, 0});
+            b.post(
+                engine::ObjectSwap{engine::voice::trackSampleSlot(0, t), &samples[static_cast<std::size_t>(t)]->buf});
+            b.post(engine::ParamChange{id("playback.loop"), scope, 1.0f, 0});
+            b.post(engine::ParamChange{id("playback.pitch"), scope, 0.37f + 0.1f * static_cast<float>(t), 0});
+            b.post(engine::ParamChange{id("env.attack"), scope, 70.0f + static_cast<float>(t), 0});
+            b.post(engine::ParamChange{id("env.hold"), scope, 60.0f, 0});
+            b.post(engine::ParamChange{id("env.release"), scope, 80.0f + static_cast<float>(t), 0});
+            b.post(engine::ParamChange{id("env.attackCurve"), scope, static_cast<float>(t & 1), 0});
+            b.post(engine::ParamChange{id("env.releaseCurve"), scope, static_cast<float>(t & 1), 0});
+            b.post(engine::ParamChange{id("track.triggerMode"), scope, static_cast<float>(t & 1), 0});
+            b.post(engine::ParamChange{id("track.chokeGroup"), scope, t == 14 ? 1.0f : (t == 15 ? 2.0f : 0.0f), 0});
+            b.post(engine::ParamChange{id("track.pan"), scope, static_cast<float>(t * 8 - 64), 0});
+            b.post(engine::ParamChange{id("track.sendAmount"), scope, 40.0f, 0});
         }
-        b.post(engine::ParamChange {id("mixer.masterLimiter"), 0xFFFF, 1.0f, 0});
+        b.post(engine::ParamChange{id("mixer.masterLimiter"), 0xFFFF, 1.0f, 0});
         for (int t = 0; t < kTracks; ++t) // everything sounding before the timed blocks
             engine->triggers().push({static_cast<std::uint8_t>(t), 120, 60, static_cast<std::int8_t>(t)});
         for (int i = 0; i < 400; ++i)
@@ -114,15 +119,15 @@ struct Rig
     {
         auto& b = engine->bridge();
         for (int t = 0; t < kTracks; ++t) // every fader ramps (100-sample ramps restarted every block)
-            b.post(engine::ParamChange {id("track.volume"), static_cast<std::uint16_t>(t),
-                                        static_cast<float>(80 + ((block + static_cast<std::uint32_t>(t)) & 15)), 0});
+            b.post(engine::ParamChange{id("track.volume"), static_cast<std::uint16_t>(t),
+                                       static_cast<float>(80 + ((block + static_cast<std::uint32_t>(t)) & 15)), 0});
         for (int k = 0; k < 2; ++k) // two hits per block, staggered over the 16 tracks
         {
             const int t = static_cast<int>((block * 2 + static_cast<std::uint32_t>(k)) % kTracks);
-            engine->triggers().push({static_cast<std::uint8_t>(t), static_cast<std::uint8_t>(90 + 2 * t), 60,
-                                     static_cast<std::int8_t>(t)});
+            engine->triggers().push(
+                {static_cast<std::uint8_t>(t), static_cast<std::uint8_t>(90 + 2 * t), 60, static_cast<std::int8_t>(t)});
             const int up = (t + 8) % kTracks; // GATE tracks: pad up a few blocks after their hit
-            b.post(engine::TriggerNow {static_cast<std::uint8_t>(up), 0, 60, static_cast<std::int8_t>(up)});
+            b.post(engine::TriggerNow{static_cast<std::uint8_t>(up), 0, 60, static_cast<std::int8_t>(up)});
         }
         float* out[2] = {l.data(), r.data()};
         engine->process(out, 2, engine::kBlockFrames);

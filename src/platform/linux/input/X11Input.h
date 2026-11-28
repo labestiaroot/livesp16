@@ -38,8 +38,8 @@ private:
 
     std::shared_ptr<LinuxWindow> window_;
     platform::host::KeyboardSource keyboard_;
-    void* attached_ = nullptr;       // the Display* auto-repeat detection was set on
-    std::array<int, 256> held_ {};   // X keycode → KeyMap code while the key is down (0 = up)
+    void* attached_ = nullptr;    // the Display* auto-repeat detection was set on
+    std::array<int, 256> held_{}; // X keycode → KeyMap code while the key is down (0 = up)
     unsigned mods_ = 0;
     bool touching_ = false;
     StripWheel strip_; // Ctrl + wheel = the touch strip

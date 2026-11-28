@@ -15,8 +15,8 @@ struct Clock
 {
     double sampleRate = 44100.0, bpm = 120.0;
     bool playing = false, startEdge = false, preCount = false;
-    std::int64_t block = 0;           // blocks rendered so far (the absolute frame of block b, frame f = b * 64 + f)
-    std::int64_t anchorBlock = 0;     // block of the last tempo change / start
+    std::int64_t block = 0;       // blocks rendered so far (the absolute frame of block b, frame f = b * 64 + f)
+    std::int64_t anchorBlock = 0; // block of the last tempo change / start
     double anchorPpq = 0.0, stoppedPpq = 0.0;
 
     double ppqPerFrame() const noexcept { return bpm / (60.0 * sampleRate); }
@@ -47,7 +47,7 @@ struct Clock
     // The next block's context (advances the clock).
     engine::BlockContext next()
     {
-        engine::BlockContext c {};
+        engine::BlockContext c{};
         c.sampleRate = sampleRate;
         c.frames = engine::kBlockFrames;
         c.bpm = bpm;
@@ -100,12 +100,12 @@ struct Rig
 {
     engine::scene::ScenePatternSwitcher sw;
     Clock clock;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     FakeTransport transport;
     FakeMixer mixer;
     FakeEvents events;
     std::int64_t lastSwitchFrame = -1; // absolute frame of the last switch
-    engine::scene::SwitchResult last {};
+    engine::scene::SwitchResult last{};
 
     engine::scene::SwitchResult step()
     {

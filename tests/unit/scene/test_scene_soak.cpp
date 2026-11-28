@@ -39,7 +39,7 @@ TEST_CASE("scene.soak: 1 h of blocks, a STEP-unit switch every bar, exact frames
     }
     scenetest::Clock clock;
     clock.play();
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     CountingTransport transport;
     CountingMixer mixer;
     CountingEvents events;

@@ -33,9 +33,10 @@ std::vector<std::array<std::uint8_t, 128>> frames()
     std::vector<std::array<std::uint8_t, 128>> out;
     for (int i = 0; i < 256; ++i)
     {
-        std::array<std::uint8_t, 128> f {};
+        std::array<std::uint8_t, 128> f{};
         f[0] = 1;
-        auto word = [&](int o, int v) {
+        auto word = [&](int o, int v)
+        {
             f[static_cast<std::size_t>(o)] = static_cast<std::uint8_t>(v >> 8);
             f[static_cast<std::size_t>(o + 1)] = static_cast<std::uint8_t>(v);
         };
@@ -98,7 +99,7 @@ TEST_CASE("bench panel: RX decode + TX lamp frame per panel frame within budget"
     {
         batch.count = 0;
         const auto& f = input[static_cast<std::size_t>(i) & 255];
-        (void) rxFrameOk(f.data());
+        (void)rxFrameOk(f.data());
         decoder.decode(f.data(), i * 3.0, batch);
     }
     const double nsDecode =

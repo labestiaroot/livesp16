@@ -102,7 +102,7 @@ HeadphoneRouter::Gate::Kind HeadphoneRouter::Gate::fill(float* out, int n) noexc
 
 HeadphoneRouter::HeadphoneRouter() noexcept
 {
-    (void) core::GainLaw::gain(0); // the lazy table, here (message thread)
+    (void)core::GainLaw::gain(0); // the lazy table, here (message thread)
     level_.reset(levelGain(100));
     gate_.reset(true);
 }

@@ -16,14 +16,14 @@ namespace ui::m1
 {
 struct BrowseEntry
 {
-    std::string name {}; // display name (file name with extension, folder name)
-    std::string path {}; // alias path ("$Ext:USB/Samples/loops/Beat_120bpm_2bar.wav"), the key for every call
+    std::string name{}; // display name (file name with extension, folder name)
+    std::string path{}; // alias path ("$Ext:USB/Samples/loops/Beat_120bpm_2bar.wav"), the key for every call
     bool folder = false;
     bool removable = false; // on a removable location (USB mark)
-    std::string badge {};   // roots: "INTERNAL", "USB", or the location's name
+    std::string badge{};    // roots: "INTERNAL", "USB", or the location's name
     std::int64_t frames = 0;
     double rate = 0;
-    std::optional<double> bpm {}, bars {};
+    std::optional<double> bpm{}, bars{};
 };
 
 enum class BrowseSort : std::uint8_t
@@ -38,11 +38,19 @@ public:
     virtual ~BrowseSource() = default;
     virtual std::vector<BrowseEntry> roots() = 0; // LIB-001/002
     virtual void list(const std::string& path, BrowseSort, std::function<void(std::vector<BrowseEntry>)> done) = 0;
-    // TEXT filter (LIB-014): a flat result list over every location.
+    // TEXT filter (LIB-014): a flat result list over every location (driven by SoftwareKeyboard Dialog).
     virtual void search(const std::string& text, std::function<void(std::vector<BrowseEntry>)> done)
     {
         (void)text;
         done({});
+    }
+    // Zero-allocation parent folder slice for TEXT filter result rows (ListTable value column).
+    static std::string_view folderLabel(std::string_view path) noexcept
+    {
+        const auto slash = path.rfind('/');
+        if (slash == std::string_view::npos || slash == 0)
+            return {};
+        return path.substr(0, slash);
     }
     virtual std::string freeSpace(const std::string& path) = 0; // "1.0 GB FREE" (LIB-004)
     // Path of the track's sample ("" = empty); a reference to storage the source keeps, so asking never allocates.

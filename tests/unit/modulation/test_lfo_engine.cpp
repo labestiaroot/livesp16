@@ -22,7 +22,7 @@ core::ParamId pid(std::string_view id)
 
 void post(engine::Engine& e, std::string_view id, float v, std::uint16_t scope = 0)
 {
-    REQUIRE(e.bridge().post(engine::ParamChange {pid(id), scope, v, 0}));
+    REQUIRE(e.bridge().post(engine::ParamChange{pid(id), scope, v, 0}));
 }
 
 float insertType(std::string_view effect)
@@ -45,6 +45,7 @@ std::vector<float> blockPeaks(const std::vector<float>& v, std::size_t from)
 std::unique_ptr<engine::Engine> makeEngine()
 {
     engine::EngineOptions o; // the TEMPORARY test tone on track 1 is the signal (−12 dBFS)
+    o.testTone = true;
     auto e = std::make_unique<engine::Engine>(enginetest::fullSetup(), o);
     e->prepare(44100.0, 512);
     return e;
@@ -123,7 +124,7 @@ TEST_CASE("lfo.engine: SYNC to the transport, scene values, every destination ki
         post(*e, "lfo.shape", static_cast<float>(t % 7), sc);
         post(*e, "lfo.speed", static_cast<float>(t * 8), sc);
     }
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     const auto out = enginetest::render(*e, 2 * 44100); // aborts on any allocation (APP_RT_CHECKS)
     CHECK(enginetest::peak(out.l) > 0.0f);
     for (int t = 0; t < 16; ++t)

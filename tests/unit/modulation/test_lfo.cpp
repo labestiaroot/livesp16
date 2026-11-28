@@ -24,13 +24,20 @@ double analytic(LfoShape s, double p)
 {
     switch (s)
     {
-        case LfoShape::Sine: return std::sin(kTwoPi * p);
-        case LfoShape::Triangle: return p < 0.25 ? 4 * p : (p < 0.75 ? 2 - 4 * p : 4 * p - 4);
-        case LfoShape::Saw: return 1 - 2 * p;
-        case LfoShape::Pulse50: return p < 0.5 ? 1 : -1;
-        case LfoShape::Pulse25: return p < 0.25 ? 1 : -1;
-        case LfoShape::Pulse12: return p < 0.125 ? 1 : -1;
-        case LfoShape::Random: break;
+    case LfoShape::Sine:
+        return std::sin(kTwoPi * p);
+    case LfoShape::Triangle:
+        return p < 0.25 ? 4 * p : (p < 0.75 ? 2 - 4 * p : 4 * p - 4);
+    case LfoShape::Saw:
+        return 1 - 2 * p;
+    case LfoShape::Pulse50:
+        return p < 0.5 ? 1 : -1;
+    case LfoShape::Pulse25:
+        return p < 0.25 ? 1 : -1;
+    case LfoShape::Pulse12:
+        return p < 0.125 ? 1 : -1;
+    case LfoShape::Random:
+        break;
     }
     return 0;
 }
@@ -48,8 +55,8 @@ Lfo makeLfo(LfoShape shape, double fs = 44100.0)
 
 TEST_CASE("lfo.shapes: every shape matches its analytic value at 1000 phases (<= 1e-6)", "[lfo]")
 {
-    for (const auto s : {LfoShape::Sine, LfoShape::Triangle, LfoShape::Saw, LfoShape::Pulse50, LfoShape::Pulse25,
-                         LfoShape::Pulse12})
+    for (const auto s :
+         {LfoShape::Sine, LfoShape::Triangle, LfoShape::Saw, LfoShape::Pulse50, LfoShape::Pulse25, LfoShape::Pulse12})
     {
         INFO("shape " << static_cast<int>(s));
         double worst = 0;
@@ -57,7 +64,8 @@ TEST_CASE("lfo.shapes: every shape matches its analytic value at 1000 phases (<=
         {
             const double p = (i + 0.37) / 1000.0; // off the pulse edges
             worst = std::fmax(worst, std::fabs(static_cast<double>(lfoShapeValue(s, p)) - analytic(s, p)));
-            worst = std::fmax(worst, std::fabs(static_cast<double>(lfoShapeValue(s, p + 3.0)) - analytic(s, p))); // reduction
+            worst = std::fmax(worst,
+                              std::fabs(static_cast<double>(lfoShapeValue(s, p + 3.0)) - analytic(s, p))); // reduction
         }
         CHECK(worst <= 1e-6);
     }
@@ -68,7 +76,7 @@ TEST_CASE("lfo.shapes: every shape matches its analytic value at 1000 phases (<=
     for (int b = 0; b < 1000; ++b)
     {
         const float v = l.advanceBlock(120.0, 0.0, false);
-        (void) v;
+        (void)v;
         const double expected = std::sin(kTwoPi * std::fmod(b * 64.0 / 44100.0, 1.0));
         worst = std::fmax(worst, std::fabs(static_cast<double>(l.rawValue()) - expected));
     }
@@ -124,7 +132,8 @@ TEST_CASE("lfo.sync: phase locked to the PPQ after 1000 bars at 133.37 BPM (erro
     constexpr double fs = 44100.0;
     const double quarters = core::lfo::kSyncDivisions[10].quarters; // 1/8: 0.5 quarter per cycle
     // Error of the LFO phase against the closed form from the sample count, in samples of the cycle.
-    auto errorSamples = [&](const Lfo& l, std::int64_t frames, double bpm) {
+    auto errorSamples = [&](const Lfo& l, std::int64_t frames, double bpm)
+    {
         const double samplesPerQuarter = fs * 60.0 / bpm;
         const double cycles = static_cast<double>(frames) / (samplesPerQuarter * quarters);
         double d = std::fabs(std::fmod(0.125 + cycles, 1.0) - l.phase());
@@ -163,7 +172,7 @@ TEST_CASE("lfo.sync: phase locked to the PPQ after 1000 bars at 133.37 BPM (erro
     Lfo l = makeLfo(LfoShape::Sine, fs);
     l.setSyncDivision(10);
     l.setPhaseOffset(0.125f);
-    engine::BlockContext c {};
+    engine::BlockContext c{};
     c.sampleRate = fs;
     c.frames = engine::kBlockFrames;
     double worst = 0;
@@ -225,7 +234,8 @@ TEST_CASE("lfo.sync: stopped runs at the tempo, start re-anchors, switches keep 
 
 TEST_CASE("lfo.random: the same seed renders the same sequence, restarts repeat it (LFO-008)", "[lfo]")
 {
-    auto run = [](std::uint32_t seed, int blocks) {
+    auto run = [](std::uint32_t seed, int blocks)
+    {
         Lfo l = makeLfo(LfoShape::Random);
         l.setSeed(seed);
         l.setSpeedHz(17.0f);

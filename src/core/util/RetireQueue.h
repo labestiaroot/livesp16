@@ -23,20 +23,20 @@ struct RetiredObject
     std::uint64_t retiredAtBlock = 0;
 };
 
-template <std::size_t Capacity = 1024>
-class RetireQueue
+template <std::size_t Capacity = 1024> class RetireQueue
 {
 public:
     static constexpr std::uint64_t kGraceBlocks = 2; // threading.md: ">= 2 blocks"
 
+    bool canRetire(std::size_t count) noexcept { return queue_.canPush(count); }
+
     // Audio thread. False when the queue is full: the caller keeps the object installed and retries next block.
     bool retire(const void* object, void (*destroy)(const void*) noexcept, std::uint64_t blockIndex) noexcept
     {
-        return object == nullptr || queue_.push(RetiredObject {object, destroy, blockIndex});
+        return object == nullptr || queue_.push(RetiredObject{object, destroy, blockIndex});
     }
 
-    template <typename T>
-    bool retireObject(const T* object, std::uint64_t blockIndex) noexcept
+    template <typename T> bool retireObject(const T* object, std::uint64_t blockIndex) noexcept
     {
         return retire(object, [](const void* p) noexcept { delete static_cast<const T*>(p); }, blockIndex);
     }

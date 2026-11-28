@@ -18,7 +18,7 @@ namespace
 {
 BlockContext block(Transport& t)
 {
-    BlockContext c {};
+    BlockContext c{};
     c.sampleRate = t.sampleRate();
     c.frames = engine::kBlockFrames;
     t.advance(c);
@@ -33,7 +33,7 @@ TEST_CASE("transport.drift: 24 h at 300 BPM equal the closed form within 1e-9 qu
     t.setTempo(300.0);
     t.command({TransportCmd::Play, 0});
     const std::int64_t blocks = 24LL * 3600 * 44100 / 64; // 59,535,000 blocks
-    BlockContext c {};
+    BlockContext c{};
     double worst = 0.0, previousEnd = 0.0;
     for (std::int64_t b = 0; b < blocks; ++b)
     {
@@ -60,7 +60,7 @@ TEST_CASE("transport.drift: a tempo change every block stays on the closed form 
     const double tempos[kTempos] = {120.0, 87.3, 300.0, 20.0, 133.7, 174.0, 99.9};
     std::int64_t count[kTempos] = {};
     const std::int64_t blocks = 3600LL * 48000 / 64;
-    BlockContext c {};
+    BlockContext c{};
     double previousEnd = 0.0;
     for (std::int64_t b = 0; b < blocks; ++b)
     {
@@ -104,7 +104,7 @@ TEST_CASE("transport.pause: Stop(0) keeps the position, Continue resumes on exac
     t.prepare(44100.0);
     t.setTempo(133.7);
     t.command({TransportCmd::Play, 0});
-    BlockContext last {};
+    BlockContext last{};
     for (int i = 0; i < 777; ++i)
         last = block(t);
     t.command({TransportCmd::Stop, 0});
@@ -239,7 +239,8 @@ TEST_CASE("transport.nudge: +3 % changes ppqPerFrame by exactly 3 % while held, 
     CHECK(c.bpm == 128.0);
 }
 
-TEST_CASE("transport.precount: a 2-bar pre-count at 120 BPM starts playback after exactly 176,400 frames", "[transport]")
+TEST_CASE("transport.precount: a 2-bar pre-count at 120 BPM starts playback after exactly 176,400 frames",
+          "[transport]")
 {
     Transport t;
     t.prepare(44100.0);

@@ -10,17 +10,19 @@ namespace core
 {
 struct Error
 {
-    std::string message; // shown to the user
-    std::string detail {}; // log only
+    std::string message;  // shown to the user
+    std::string detail{}; // log only
 };
 
-template <typename T>
-class [[nodiscard]] Result
+template <typename T> class [[nodiscard]] Result
 {
 public:
     Result(T value) : value_(std::move(value)) {}
     Result(Error error) : error_(std::move(error)) {}
-    static Result failure(std::string message, std::string detail = {}) { return Error {std::move(message), std::move(detail)}; }
+    static Result failure(std::string message, std::string detail = {})
+    {
+        return Error{std::move(message), std::move(detail)};
+    }
 
     bool ok() const noexcept { return value_.has_value(); }
     explicit operator bool() const noexcept { return ok(); }
@@ -31,16 +33,18 @@ public:
 
 private:
     std::optional<T> value_;
-    Error error_ {};
+    Error error_{};
 };
 
-template <>
-class [[nodiscard]] Result<void>
+template <> class [[nodiscard]] Result<void>
 {
 public:
     Result() = default;
     Result(Error error) : ok_(false), error_(std::move(error)) {}
-    static Result failure(std::string message, std::string detail = {}) { return Error {std::move(message), std::move(detail)}; }
+    static Result failure(std::string message, std::string detail = {})
+    {
+        return Error{std::move(message), std::move(detail)};
+    }
 
     bool ok() const noexcept { return ok_; }
     explicit operator bool() const noexcept { return ok_; }
@@ -48,6 +52,6 @@ public:
 
 private:
     bool ok_ = true;
-    Error error_ {};
+    Error error_{};
 };
 } // namespace core

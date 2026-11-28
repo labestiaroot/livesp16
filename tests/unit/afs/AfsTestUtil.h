@@ -109,7 +109,8 @@ inline double zeroCrossingHz(const Vec& x, std::size_t from, double fs = 44100.0
     for (std::size_t i = from + 1; i < x.size(); ++i)
         if (x[i - 1] < 0.0f && x[i] >= 0.0f)
         {
-            const double t = static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
+            const double t =
+                static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
             if (first < 0)
                 first = t;
             last = t;
@@ -123,11 +124,11 @@ inline double zeroCrossingHz(const Vec& x, std::size_t from, double fs = 44100.0
 struct SlotRig
 {
     AnalogFilterSlot slot;
-    bool loopPorts = false;                  // the device has FilterSend + return inputs 2/3
-    std::array<float, N> sendL {}, sendR {}; // what reached the FilterSend port this block (0 = none)
-    std::array<float, N> inL {}, inR {}, ret2 {}, ret3 {};
-    std::array<float, N> out[2 * engine::stages::kPorts] {};
-    engine::stages::BlockBuffers bb {};
+    bool loopPorts = false;                // the device has FilterSend + return inputs 2/3
+    std::array<float, N> sendL{}, sendR{}; // what reached the FilterSend port this block (0 = none)
+    std::array<float, N> inL{}, inR{}, ret2{}, ret3{};
+    std::array<float, N> out[2 * engine::stages::kPorts]{};
+    engine::stages::BlockBuffers bb{};
 
     double fs = 44100.0;
     explicit SlotRig(bool ports = false, double rate = 44100.0) : loopPorts(ports), fs(rate) { settle(); }
@@ -141,8 +142,8 @@ struct SlotRig
 
     engine::AudioIO io()
     {
-        static thread_local std::array<float*, 2 * engine::stages::kPorts> o {};
-        static thread_local std::array<const float*, 4> in {};
+        static thread_local std::array<float*, 2 * engine::stages::kPorts> o{};
+        static thread_local std::array<const float*, 4> in{};
         for (int c = 0; c < 2 * engine::stages::kPorts; ++c)
             o[static_cast<std::size_t>(c)] = (c < 2 || loopPorts) ? out[c].data() : nullptr;
         in = {inL.data(), inR.data(), ret2.data(), ret3.data()};
@@ -164,7 +165,7 @@ struct SlotRig
         begin(retNextL, retNextR, {}, 0.0f);
         bb.activeTracks = 1u << t;
         slot.claimTrack(bb);
-        engine::mixer::Hooks h {};
+        engine::mixer::Hooks h{};
         h.insert[static_cast<std::size_t>(t)] = inner;
         slot.wrapHooks(h);
         if (h.insert[static_cast<std::size_t>(t)] != nullptr)
@@ -218,5 +219,8 @@ inline void runMaster(SlotRig& rig, Vec& l, Vec& r)
         rig.master(l.data() + b, r.data() + b);
 }
 
-inline core::ParamId paramId(std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }
+inline core::ParamId paramId(std::string_view id)
+{
+    return core::builtinParams().idOf(id).value_or(core::ParamId{});
+}
 } // namespace afstest

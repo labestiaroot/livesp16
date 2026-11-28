@@ -24,8 +24,8 @@ TEST_CASE("project.hotplug: opening and closing MIDI ports while the engine runs
     const auto blocksBefore = engine->blocksRendered();
 
     constexpr int kPeriods = 2000;
-    std::atomic<bool> running {true};
-    std::atomic<int> rendered {0};
+    std::atomic<bool> running{true};
+    std::atomic<int> rendered{0};
     std::thread audio(
         [&]
         {
@@ -57,7 +57,8 @@ TEST_CASE("project.hotplug: opening and closing MIDI ports while the engine runs
     }
     audio.join();
     CHECK(rendered.load() == kPeriods);
-    CHECK(engine->blocksRendered() - blocksBefore == static_cast<std::uint64_t>(kPeriods) * (256 / engine::kBlockFrames));
+    CHECK(engine->blocksRendered() - blocksBefore ==
+          static_cast<std::uint64_t>(kPeriods) * (256 / engine::kBlockFrames));
     CHECK(opened > 0);
     INFO("ports opened and closed: " << opened << ", pad hits: " << hits);
 }

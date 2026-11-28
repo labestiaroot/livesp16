@@ -30,8 +30,8 @@ namespace services::store
 struct RelinkReport
 {
     int relinked = 0;
-    std::vector<core::model::SampleRef> unmatched;         // still missing
-    std::vector<std::string> notes;                         // e.g. "kick.wav: same name, different content"
+    std::vector<core::model::SampleRef> unmatched; // still missing
+    std::vector<std::string> notes;                // e.g. "kick.wav: same name, different content"
     std::size_t filesScanned = 0;
     bool cancelled = false;
 };
@@ -71,7 +71,7 @@ public:
     MissingMedia(core::CommandBus&, services::library::Workers&, std::function<SampleRoots()> roots);
     ~MissingMedia();
     MissingMedia(const MissingMedia&) = delete;
-    MissingMedia& operator= (const MissingMedia&) = delete;
+    MissingMedia& operator=(const MissingMedia&) = delete;
 
     std::vector<core::model::SampleRef> missing() const; // pool entries marked missing, pool order
     // Tracks (scene, track) that use a missing sample: the UI marks them (UID-504).

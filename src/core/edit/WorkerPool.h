@@ -35,8 +35,7 @@ public:
 };
 
 // Any object with run(std::function<void()>, std::function<void()>) (services::library::Workers).
-template <typename Workers>
-class WorkerPoolAdapter final : public WorkerPool
+template <typename Workers> class WorkerPoolAdapter final : public WorkerPool
 {
 public:
     explicit WorkerPoolAdapter(Workers& w) noexcept : workers_(w) {}

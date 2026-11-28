@@ -57,7 +57,12 @@ BENCH(bench_project_snapshot, 4000000) // 4 ms
 {
     const auto& full = fullProject();
     auto snapshot = std::make_shared<core::model::Project>(full);
-    state.run([&] { *snapshot = full; bench::doNotOptimize(snapshot->settings.tempo); });
+    state.run(
+        [&]
+        {
+            *snapshot = full;
+            bench::doNotOptimize(snapshot->settings.tempo);
+        });
 }
 
 BENCH(bench_project_save, 1500000000) // 1.5 s
@@ -101,7 +106,7 @@ BENCH(bench_project_list, 200000000) // 200 ms
         need(projects.getChildFile("P000.sixteen")
                  .copyDirectoryTo(projects.getChildFile(juce::String::formatted("P%03d.sixteen", i))),
              "copy");
-    services::library::Workers workers {1};
+    services::library::Workers workers{1};
     core::CommandBus bus;
     ProjectStore store(bus, workers, {.projectsDir = projects});
     need(store.list(SortBy::Name).size() == 200, "list");

@@ -43,8 +43,8 @@ bool MidiControlSource::onMidi(const std::uint8_t* msg, int len, double hostMs) 
     if (learnArmed_.load(std::memory_order_acquire))
     {
         const int hi = msg[0] & 0xF0;
-        const bool learnable = (hi == 0x90 && len > 2 && msg[2] > 0) || hi == 0xB0 || hi == 0xE0 || hi == 0xD0
-                            || (msg[0] >= 0xFA && msg[0] <= 0xFC) || msg[0] == 0xF0;
+        const bool learnable = (hi == 0x90 && len > 2 && msg[2] > 0) || hi == 0xB0 || hi == 0xE0 || hi == 0xD0 ||
+                               (msg[0] >= 0xFA && msg[0] <= 0xFC) || msg[0] == 0xF0;
         if (learnable)
         {
             learned_.status = msg[0] == 0xF0 && len > 4 ? 0xF0 : msg[0];

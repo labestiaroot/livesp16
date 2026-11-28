@@ -47,10 +47,9 @@ enum class RoutingParam : std::uint8_t
     MainKnob,
     Count
 };
-inline constexpr std::string_view kRoutingParamIds[] = {"routing.assignMode",   "routing.outAssign",
-                                                        "routing.headphoneCue", "routing.monitorLevel",
-                                                        "routing.monitor",      "routing.thruBypass",
-                                                        "routing.mainKnob"};
+inline constexpr std::string_view kRoutingParamIds[] = {
+    "routing.assignMode", "routing.outAssign",  "routing.headphoneCue", "routing.monitorLevel",
+    "routing.monitor",    "routing.thruBypass", "routing.mainKnob"};
 static_assert(std::size(kRoutingParamIds) == static_cast<std::size_t>(RoutingParam::Count));
 
 class OutputRouterStage
@@ -64,9 +63,11 @@ public:
     void prepare(double sampleRate) noexcept;
 
     // ---- audio thread ----
-    bool onParam(const ParamChange&) noexcept;      // true = a routing.* parameter (consumed)
-    bool set(RoutingParam, std::uint16_t scope, float value) noexcept; // the same without the ParamId (tests); true = applied
-    void setScene(int scene) noexcept;              // the scene's mode, cue and assignments (block start)
+    bool onParam(const ParamChange&) noexcept; // true = a routing.* parameter (consumed)
+    bool set(RoutingParam, std::uint16_t scope,
+             float value) noexcept;    // the same without the ParamId (tests); true = applied
+    void setScene(int scene) noexcept; // the scene's mode, cue and assignments (block start)
+    void swapAssignments(int scene, int a, int b) noexcept;
     void setPresent(std::uint8_t portMask) noexcept; // bit = engine::OutPort present on the device
     void setHeadphoneVolume(float index) noexcept { phones_.setLevel(index); }
     void setOutputTrim(float index1023) noexcept;
@@ -76,9 +77,9 @@ public:
         router_.setReferenceQuirk(on);
     }
 
-    void monitor(stages::BlockBuffers& b, Mixer& m) noexcept;                       // before step 11
+    void monitor(stages::BlockBuffers& b, Mixer& m) noexcept;                            // before step 11
     void process(const BlockContext&, stages::BlockBuffers& b, const Mixer& m) noexcept; // step 12
-    void output(const BlockContext&, stages::BlockBuffers& b) noexcept;              // step 13
+    void output(const BlockContext&, stages::BlockBuffers& b) noexcept;                  // step 13
 
     // Thru BYPASS of the current scene (bit t), for the engine's FX bypass override.
     std::uint16_t thruBypassMask() const noexcept { return thruBypass_[static_cast<std::size_t>(scene_)]; }
@@ -103,28 +104,28 @@ private:
     OutputRouter router_;
     HeadphoneRouter phones_;
     InputMonitor monitor_;
-    std::array<core::ParamId, static_cast<std::size_t>(RoutingParam::Count)> ids_ {};
+    std::array<core::ParamId, static_cast<std::size_t>(RoutingParam::Count)> ids_{};
 
     // Per scene (16) / scene × track.
-    std::array<std::uint8_t, kTracks> mode_ {};
-    std::array<std::uint8_t, kTracks> cue_ {};
-    std::array<std::array<std::uint8_t, kTracks>, kTracks> assign_ {};
-    std::array<std::uint16_t, kTracks> thruBypass_ {};
+    std::array<std::uint8_t, kTracks> mode_{};
+    std::array<std::uint8_t, kTracks> cue_{};
+    std::array<std::array<std::uint8_t, kTracks>, kTracks> assign_{};
+    std::array<std::uint16_t, kTracks> thruBypass_{};
     int scene_ = 0;
     bool bypassDirty_ = true;
     std::uint8_t present_ = 1; // OutPort bits
 
-    MonitorBuses buses_ {};
-    OutputBuffers outputs_ {};
+    MonitorBuses buses_{};
+    OutputBuffers outputs_{};
     GainRamp trim_;
     // The MAIN OUT pot (routing.mainKnob): PHONES and OUT3-8 × the trim law of the pot, MAIN × 0/1 (F113). Unity at
     // the default 1023, so the device-stage goldens are unchanged.
     GainRamp knob_, gate_;
-    alignas(16) float knobGain_[kBlockFrames] {};
-    alignas(16) float gateGain_[kBlockFrames] {};
-    alignas(16) float phones_l_[kBlockFrames] {};
-    alignas(16) float phones_r_[kBlockFrames] {};
-    alignas(16) float gain_[kBlockFrames] {};
-    alignas(16) float port_[kRouterPairs + 1][2][kBlockFrames] {}; // trimmed Main … Out78, Phones
+    alignas(16) float knobGain_[kBlockFrames]{};
+    alignas(16) float gateGain_[kBlockFrames]{};
+    alignas(16) float phones_l_[kBlockFrames]{};
+    alignas(16) float phones_r_[kBlockFrames]{};
+    alignas(16) float gain_[kBlockFrames]{};
+    alignas(16) float port_[kRouterPairs + 1][2][kBlockFrames]{}; // trimmed Main … Out78, Phones
 };
 } // namespace engine::mixer

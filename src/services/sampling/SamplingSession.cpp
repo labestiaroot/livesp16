@@ -61,7 +61,7 @@ SamplingSession::~SamplingSession()
     if (live_.buffer != nullptr)
         core::audio::release(live_.buffer);
     live_.buffer = nullptr;
-    collect(); // frees what the engine already gave back (the app destroys the engine first)
+    collect();             // frees what the engine already gave back (the app destroys the engine first)
     for (auto* b : owned_) // still installed or sounding: freed once the engine lets go (Orphans)
         orphans().adopt(b);
     owned_.clear();
@@ -91,7 +91,7 @@ bool SamplingSession::post(std::string_view id, std::uint16_t scope, float value
     if (! config_.resolveParam)
         return false;
     const core::ParamId p = config_.resolveParam(id);
-    return p.valid() && bridge_.post(engine::ParamChange {p, scope, value, 0});
+    return p.valid() && bridge_.post(engine::ParamChange{p, scope, value, 0});
 }
 
 bool SamplingSession::ensureCapture(double bpm)
@@ -109,9 +109,8 @@ bool SamplingSession::ensureCapture(double bpm)
         return false;
     }
     h->retain(); // the engine's reference (its LiveTake DestroyFn releases it)
-    if (! bridge_.post(engine::ObjectSwap {{engine::SwapSlot::LiveTake, core::sampling::kHubScene,
-                                            core::sampling::kHubIndex},
-                                           h}))
+    if (! bridge_.post(
+            engine::ObjectSwap{{engine::SwapSlot::LiveTake, core::sampling::kHubScene, core::sampling::kHubIndex}, h}))
     {
         h->release();
         h->release();
@@ -123,8 +122,8 @@ bool SamplingSession::ensureCapture(double bpm)
     hub_ = h;
     recorder_ = std::make_unique<Recorder>(*h);
     if (log)
-        log("SAMPLING ring frames=" + std::to_string(need) + " seconds=" +
-            std::to_string(static_cast<double>(need) / config_.sampleRate));
+        log("SAMPLING ring frames=" + std::to_string(need) +
+            " seconds=" + std::to_string(static_cast<double>(need) / config_.sampleRate));
     return true;
 }
 
@@ -143,12 +142,16 @@ core::Result<juce::File> SamplingSession::record(int scene, int track, int chann
     }
     auto alive = alive_;
     auto& workers = workers_;
-    recorder_->stop([this, alive, &workers](TakeInfo info) {
-        workers.post([this, alive, info = std::move(info)] {
-            if (*alive && onTake)
-                onTake(info);
+    recorder_->stop(
+        [this, alive, &workers](TakeInfo info)
+        {
+            workers.post(
+                [this, alive, info = std::move(info)]
+                {
+                    if (*alive && onTake)
+                        onTake(info);
+                });
         });
-    });
     return file;
 }
 
@@ -210,8 +213,7 @@ void SamplingSession::frame()
         live_.rebuildWanted = false;
         buildLive(false);
     }
-    else if (live_.rebuildWanted && ! live_.building &&
-             hub_->ring.head() >= live_.start + live_.length + live_.margin)
+    else if (live_.rebuildWanted && ! live_.building && hub_->ring.head() >= live_.start + live_.length + live_.margin)
     {
         live_.rebuildWanted = false;
         buildLive(true);
@@ -226,14 +228,15 @@ void SamplingSession::buildLive(bool /*full: the ring now holds the trailing mar
         std::string error;
     };
     auto out = std::make_shared<Out>();
-    const TakeWindow w {live_.start, live_.length, live_.margin, live_.channels, config_.sampleRate};
+    const TakeWindow w{live_.start, live_.length, live_.margin, live_.channels, config_.sampleRate};
     const auto* hub = hub_;
     hub->retain();
     live_.building = true;
     const std::uint32_t seq = live_.seq;
     auto alive = alive_;
     workers_.run(
-        [hub, w, out] {
+        [hub, w, out]
+        {
             auto r = buildTake(hub->ring, w);
             if (r)
                 out->take = std::move(r.value());
@@ -241,7 +244,8 @@ void SamplingSession::buildLive(bool /*full: the ring now holds the trailing mar
                 out->error = r.error().message + " (" + r.error().detail + ")";
             hub->release();
         },
-        [this, alive, out, seq] {
+        [this, alive, out, seq]
+        {
             if (! *alive)
                 return; // `out` frees the buffer
             live_.building = false;
@@ -257,9 +261,10 @@ void SamplingSession::buildLive(bool /*full: the ring now holds the trailing mar
             owned_.push_back(b);
             core::audio::retain(b); // ours (live_.buffer)
             core::audio::retain(b); // the engine's slot reference (released by the TrackSample DestroyFn)
-            if (! bridge_.post(engine::ObjectSwap {{engine::SwapSlot::TrackSample, static_cast<std::uint8_t>(live_.scene),
-                                                    static_cast<std::uint8_t>(live_.track)},
-                                                   b}))
+            if (! bridge_.post(
+                    engine::ObjectSwap{{engine::SwapSlot::TrackSample, static_cast<std::uint8_t>(live_.scene),
+                                        static_cast<std::uint8_t>(live_.track)},
+                                       b}))
             {
                 core::audio::release(b);
                 core::audio::release(b);
@@ -294,17 +299,19 @@ void SamplingSession::saveLive(const juce::File& target, std::function<void(core
     const std::int64_t from = live_.start + live_.nudge, frames = live_.length;
     const int ch = live_.channels;
     const double rate = config_.sampleRate;
-    core::model::SampleMetadata md {};
+    core::model::SampleMetadata md{};
     md.bpm = live_.bpm;
     md.bars = live_.bars;
     auto result = std::make_shared<std::optional<core::Result<juce::File>>>();
     auto alive = alive_;
     workers_.run(
-        [hub, from, frames, ch, rate, target, md, result] {
+        [hub, from, frames, ch, rate, target, md, result]
+        {
             result->emplace(saveRing(hub->ring, from, frames, ch, rate, target, md));
             hub->release();
         },
-        [alive, result, done = std::move(done)] {
+        [alive, result, done = std::move(done)]
+        {
             if (*alive && done && *result)
                 done(std::move(**result));
         });

@@ -24,7 +24,8 @@ bool patternHasSequence(const model::Pattern& p) noexcept
 
 bool sceneHasRecordedPattern(const model::Scene& s) noexcept
 {
-    return std::any_of(s.patterns.begin(), s.patterns.end(), [](const model::Pattern& p) { return patternHasSequence(p); });
+    return std::any_of(s.patterns.begin(), s.patterns.end(),
+                       [](const model::Pattern& p) { return patternHasSequence(p); });
 }
 
 void SceneManagerModel::open(int currentScene, int currentPattern) noexcept
@@ -52,7 +53,7 @@ std::optional<std::pair<int, int>> SceneManagerModel::push(int currentScene, int
 }
 
 std::optional<std::pair<int, int>> SceneManagerModel::tap(bool patternRow, int n, int currentScene,
-                                                         int currentPattern) noexcept
+                                                          int currentPattern) noexcept
 {
     const int i = (n - 1) & 15;
     if (! patternRow)
@@ -120,7 +121,8 @@ bool runSceneManagerAction(std::string_view id, SceneManagerModel& m, const Scen
 {
     const bool scene = m.level() == SceneManagerModel::Level::Scene;
     const int s = m.focusScene(), p = m.focusPattern();
-    auto toast = [&hooks](std::string t) {
+    auto toast = [&hooks](std::string t)
+    {
         if (hooks.toast)
             hooks.toast(std::move(t));
     };
@@ -136,21 +138,24 @@ bool runSceneManagerAction(std::string_view id, SceneManagerModel& m, const Scen
             return false;
         const auto* src = editor.clipboard().source();
         const int from = src != nullptr ? (scene ? src->scene : src->pattern) + 1 : 0;
-        editor.paste(m.focusRef(), [hooks, scene, s, p, from](Result r) {
-            if (! hooks.toast)
-                return;
-            if (! r.ok())
-                hooks.toast(r.error().message);
-            else
-                hooks.toast(scene ? text("Scene %d pasted to scene %d", from, s + 1)
-                                  : text("Pattern %d pasted to pattern %d", from, p + 1));
-        });
+        editor.paste(m.focusRef(),
+                     [hooks, scene, s, p, from](Result r)
+                     {
+                         if (! hooks.toast)
+                             return;
+                         if (! r.ok())
+                             hooks.toast(r.error().message);
+                         else
+                             hooks.toast(scene ? text("Scene %d pasted to scene %d", from, s + 1)
+                                               : text("Pattern %d pasted to pattern %d", from, p + 1));
+                     });
         return true;
     }
     if (id == kActionDelete)
     {
         const EditRef ref = m.focusRef();
-        auto run = [&editor, ref, hooks, scene, s, p] {
+        auto run = [&editor, ref, hooks, scene, s, p]
+        {
             editor.reset(ref); // EDT-012: the slot back to its empty default; undoable
             if (hooks.toast)
                 hooks.toast(scene ? text("Scene %d deleted", s + 1) : text("Pattern %d deleted", p + 1));

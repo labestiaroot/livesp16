@@ -83,8 +83,8 @@ void decodeRoot(juce::var root)
     auto& p = scratch();
     st::NativeCodec::decode(root, p, report);
     std::vector<std::string> problems;
-    (void) m::validate(p, problems, 20);
-    (void) st::NativeCodec::encode(p); // whatever decoded must encode again
+    (void)m::validate(p, problems, 20);
+    (void)st::NativeCodec::encode(p); // whatever decoded must encode again
 }
 } // namespace
 
@@ -110,33 +110,36 @@ int bundleFile(BundleFile which, const std::uint8_t* data, std::size_t size)
     return 0;
 }
 
-int projectJson(const std::uint8_t* data, std::size_t size) { return bundleFile(BundleFile::Project, data, size); }
+int projectJson(const std::uint8_t* data, std::size_t size)
+{
+    return bundleFile(BundleFile::Project, data, size);
+}
 
 int autosave(const std::uint8_t* data, std::size_t size)
 {
     st::ImportReport report;
     if (st::Autosave::decodeText(juce::String::fromUTF8(reinterpret_cast<const char*>(data), static_cast<int>(size)),
                                  scratch(), report))
-        (void) st::NativeCodec::encode(scratch());
+        (void)st::NativeCodec::encode(scratch());
     return 0;
 }
 
 int audio(const std::uint8_t* data, std::size_t size)
 {
     juce::MemoryInputStream in(data, size, false);
-    (void) services::library::probeAudio(in);
+    (void)services::library::probeAudio(in);
     in.setPosition(0);
     services::library::DecodeReport report;
     services::library::DecodeOptions options;
     options.limitBytes = 64 << 20;
-    (void) services::library::Decoder::decode(in, 44100.0, report, options);
+    (void)services::library::Decoder::decode(in, 44100.0, report, options);
     return 0;
 }
 
 int sidecar(const std::uint8_t* data, std::size_t size)
 {
-    (void) services::library::SidecarStore::parseReference(data, size);
-    (void) services::library::SidecarStore::parseJson(
+    (void)services::library::SidecarStore::parseReference(data, size);
+    (void)services::library::SidecarStore::parseJson(
         juce::String::fromUTF8(reinterpret_cast<const char*>(data), static_cast<int>(size)));
     return 0;
 }

@@ -4,6 +4,7 @@
 
 #include "app/LibraryAdapters.h"
 #include "app/M5Hosts.h"
+#include "app/PluginAdapter.h"
 #include "app/ProjectFeed.h"
 #include "app/QueuedBridge.h"
 #include "app/ext/Extensions.h"
@@ -13,18 +14,20 @@
 #include "core/commands/ribbon/RibbonCommands.h"
 #include "core/commands/scene/SceneCommands.h"
 #include "core/commands/sequencer/SequencerCommands.h"
-#include "core/util/scales/Scales.h"
 #include "core/commands/slice/SliceCommands.h"
 #include "core/commands/track/TrackCommands.h"
 #include "core/edit/PatternChainBuilder.h"
 #include "core/edit/SharedEditor.h"
 #include "core/edit/WorkerPool.h"
-#include "core/params/catalogue/fx.h"
 #include "core/model/Project.h"
 #include "core/params/ParamRegistry.h"
-#include "io/controllers/profiles/ControllerHub.h"
+#include "core/params/catalogue/fx.h"
+#include "core/util/scales/Scales.h"
+#include "io/controllers/PanelPads.h"
 #include "io/controllers/StripSource.h"
+#include "io/controllers/profiles/ControllerHub.h"
 #include "io/midi/MidiSettings.h"
+#include "services/analysis/Analysis.h"
 #include "services/ext/ExtFlags.h"
 #include "services/interop/sp16/Sp16Mapping.h"
 #include "services/interop/sp16/Sp16ProjectCodec.h"
@@ -35,15 +38,15 @@
 #include "services/library/TrackLoader.h"
 #include "services/library/TrackSampleSync.h"
 #include "services/library/Workers.h"
-#include "services/analysis/Analysis.h"
 #include "services/normalize/Normalizer.h"
+#include "services/plugin/MidnamParser.h"
+#include "services/plugin/ZynCatalog.h"
 #include "services/render/RenderService.h"
 #include "services/sampling/SamplingSession.h"
-#include "services/store/ProjectStoreSession.h"
 #include "services/settings/MidiPortLayout.h"
 #include "services/settings/Preferences.h"
 #include "services/settings/ProjectSettings.h"
-#include "io/controllers/PanelPads.h"
+#include "services/store/ProjectStoreSession.h"
 #include "ui/input/ext/striprecord/StripRecorder.h"
 #include "ui/input/pads/PadController.h"
 #include "ui/input/pads/PadLamps.h"
@@ -53,8 +56,12 @@
 #include "ui/input/steps/PadStepEntry.h"
 #include "ui/input/steps/PatternSync.h"
 #include "ui/input/steps/StepController.h"
+#include "ui/screens/bpmquantize/BpmQuantizeAccess.h"
+#include "ui/screens/diag/SystemStatusAccess.h"
 #include "ui/screens/effects/ModelFxSlots.h"
+#include "ui/screens/plugin/PluginSlots.h"
 #include "ui/screens/project/StoreProjectSource.h"
+#include "ui/screens/rack/NestedRackAccess.h"
 #include "ui/screens/sequence/M2Session.h"
 #include "ui/screens/setslice/SliceSync.h"
 #include "ui/screens/touchstrip/StripLive.h"
@@ -75,8 +82,17 @@
 #include <span>
 #include <sstream>
 #include <thread>
+#include <unordered_map>
 #if defined(__linux__)
 #include <malloc.h> // malloc_trim
+#include <sys/mount.h>
+#include <unistd.h>
+#endif
+#if __has_include("services/net/ProDjLinkService.h")
+#include "services/net/ProDjLinkService.h"
+#define APP_HAVE_PRODJLINK 1
+#else
+#define APP_HAVE_PRODJLINK 0
 #endif
 
 namespace app
@@ -93,10 +109,9 @@ int scalePadSemitones(const core::model::Track& tr, int pad) noexcept
     namespace sc = core::scales;
     if (tr.mode == core::model::TrackMode::Midi || tr.mode == core::model::TrackMode::Instrument)
         return sc::midiPadNote(pad, sc::scaleMask(tr.midiScale.scaleTypeMidi), tr.midiScale.rootNote,
-                               tr.midiScale.scalePosition)
-               - tr.midi.notes[0];
-    return sc::padSemitones(pad, sc::scaleMask(tr.padScale.scaleType), tr.padScale.keyShift,
-                            tr.padScale.windowOffset);
+                               tr.midiScale.scalePosition) -
+               tr.midi.notes[0];
+    return sc::padSemitones(pad, sc::scaleMask(tr.padScale.scaleType), tr.padScale.keyShift, tr.padScale.windowOffset);
 }
 
 // SET SCALE's selected key of SCALE pad `pad` on track `tr` (ui::TrackSummary::scaleKey): the MIDI note it plays on a
@@ -129,8 +144,8 @@ public:
     explicit FrameLampSink(io::LampFrame& f) : frame_(f) {}
     void setLamp(io::Control c, std::uint32_t rgb, std::uint8_t level) override
     {
-        frame_[c] = {level == 0     ? io::LampMode::Off
-                     : level >= 200 ? io::LampMode::On
+        frame_[c] = {level == 0                ? io::LampMode::Off
+                     : level >= 200            ? io::LampMode::On
                      : level > io::kFaintLevel ? io::LampMode::Dim
                                                : io::LampMode::Faint,
                      rgb, 0};
@@ -180,7 +195,8 @@ private:
 };
 
 // The PROJECT screens save through the installed ProjectSource; this decorator logs every save's result
-// ("SAVED <name> ok|FAILED <error>"), so a save made on the panel (PROJECT › SAVE) leaves the same trace as `cmd save-as`.
+// ("SAVED <name> ok|FAILED <error>"), so a save made on the panel (PROJECT › SAVE) leaves the same trace as `cmd
+// save-as`.
 class LoggingProjectSource final : public ui::m2::ProjectSource
 {
 public:
@@ -228,6 +244,15 @@ private:
     std::function<void(const std::string&)> log_;
 };
 
+// PNL-06: C++20 trait detection for io::Control::UsbStop so Document builds seamlessly before and after io/ lands.
+template <typename C> constexpr bool isUsbStopControl(C c) noexcept
+{
+    if constexpr (requires { C::UsbStop; })
+        return c == C::UsbStop;
+    else
+        return false;
+}
+
 // UTILITY › AUTOSAVE (settings.autosave: OFF / 1 min / 5 min, PRJ-030). 1 min is PRJ-030 itself (60 s while
 // stopped, 5 min while playing); 5 min autosaves every 5 min, stopped or playing. OFF disables autosave (elsewhere).
 double autosaveIdleMs(float choice) noexcept
@@ -239,12 +264,15 @@ double autosaveIdleMs(float choice) noexcept
 struct Document::Impl
 {
     Impl(engine::EngineBridge& b, DocumentConfig c)
-        : queued(b), bridge(queued), config(std::move(c)), pool(workers, [this](const std::string& p) { return resolve(p); },
-                                                 lib::SamplePool::Config{.engineRate = config.sampleRate}),
+        : queued(b), bridge(queued), config(std::move(c)),
+          pool(
+              workers, [this](const std::string& p) { return resolve(p); },
+              lib::SamplePool::Config{.engineRate = config.sampleRate}),
           sync(pool, bridge), preview(pool, workers, bridge), loader(library, pool, bus),
-          browse(library, loader, preview, bus, config.device), views(pool, sync, bus), fxSlots(bus, &bridge), fxMeters(bridge),
-          values(bus, &bridge), pads(bus, bridge, selection), sceneSync(core::builtinParams(), bridge), sceneKeys(bus),
-          steps(bus, &bridge, &values), lockValues(values, steps), recording(lockValues, steps, bridge, selection),
+          browse(library, loader, preview, bus, config.device), views(pool, sync, bus), fxSlots(bus, &bridge),
+          fxMeters(bridge), values(bus, &bridge), pads(bus, bridge, selection),
+          sceneSync(core::builtinParams(), bridge), sceneKeys(bus), steps(bus, &bridge, &values),
+          lockValues(values, steps), recording(lockValues, steps, bridge, selection),
           strip(bridge, core::builtinParams())
     {
         strip.log = [this](const std::string& line) { log("%s", line.c_str()); };
@@ -254,26 +282,36 @@ struct Document::Impl
             log("LIBRARY root %s: %s", config.dataDir.c_str(), r.error().message.c_str());
         // On the device the internal disk's stock Samples tree and every stick are read-only locations;
         // the data directory's own mount (the launcher's bind mount) is not listed.
-        library.setLocationProvider(config.device ? std::shared_ptr<lib::LocationProvider>(
-                                                        std::make_shared<lib::ProcMountsProvider>(
-                                                            juce::File("/proc/mounts"), config.internalDisk,
-                                                            std::vector<std::string> {config.dataDir}))
-                                                  : std::make_shared<lib::HostVolumesProvider>());
+        library.setLocationProvider(
+            config.device
+                ? std::shared_ptr<lib::LocationProvider>(std::make_shared<lib::ProcMountsProvider>(
+                      juce::File("/proc/mounts"), config.internalDisk, std::vector<std::string>{config.dataDir}))
+                : std::make_shared<lib::HostVolumesProvider>());
         library.setInUse([this](const juce::File& f) { return pool.uses(f); });
         // The offline render service (its own Engine on its own worker; REN-001…005). The live engine is
         // muted while a job runs; render to track loads the file with the undoable LOAD (TrackLoader, REN-004).
-        renderer.emplace(services::render::RenderService::Env {
+        renderer.emplace(services::render::RenderService::Env{
             .feed = feed::feeder(true),
             .samples = [this] { return services::render::SampleSnapshot::of(sync); },
             .live = &bridge,
             .sampleRate = config.sampleRate,
             .outputDir = dataDir.getChildFile("RenderedAudio"),
-            .projectName = [this] { return session ? session->store().name().toStdString() : std::string {}; },
-            .assignToTrack = [this](int scene, int track, const juce::File& file)
+            .projectName = [this] { return session ? session->store().name().toStdString() : std::string{}; },
+            .assignToTrack =
+                [this](int scene, int track, const juce::File& file)
             {
-                loader.load(scene, track, file, [this, scene, track](core::Result<void> r, const lib::LoadInfo&)
-                            { log("RENDER JOB assigned scene=%d track=%d %s", scene + 1, track + 1,
-                                  r ? "ok" : r.error().message.c_str()); });
+                loader.load(scene, track, file,
+                            [this, scene, track](core::Result<void> r, const lib::LoadInfo&) {
+                                log("RENDER JOB assigned scene=%d track=%d %s", scene + 1, track + 1,
+                                    r ? "ok" : r.error().message.c_str());
+                            });
+            },
+            .pluginsDir = dataDir.getChildFile("Plugins").getFullPathName().toStdString(),
+            .capturePluginStates =
+                [this](core::model::Project& snapshot)
+            {
+                if (plugins)
+                    plugins->snapshotStates(snapshot);
             }});
         pool.onReplaced = [this](lib::SamplePool::Handle from, lib::SamplePool::Handle to) { sync.replace(from, to); };
         sync.onError = [this](int s, int t, const core::Error& e)
@@ -283,6 +321,10 @@ struct Document::Impl
         core::commands::setBridge(bus,
                                   [this](const core::ChangeSet& changes, const core::model::Project& p)
                                   {
+                                      for (const auto& swap : changes.trackSwaps())
+                                          if (plugins && plugins->moveTrackPlugins(swap))
+                                              queued.stageTrackSwap(
+                                                  {swap.scene, swap.first, swap.second, swap.withSequences});
                                       ui::input::pads::forwardTrackChanges(changes, p, bridge);
                                       ui::forwardModelChanges(changes, p, bridge);
                                       ui::fx::forwardFxChanges(changes, p, bridge);
@@ -292,9 +334,12 @@ struct Document::Impl
                                       forwardArrangement(changes, p, bridge);
                                       sync.onChange(changes, p);
                                       slices.onChange(changes, p);
+                                      if (plugins)
+                                          plugins->syncChanges(changes, p);
                                       services::settings::forwardSettingsChanges(changes, p, bridge);
                                       if (extensions)
                                           extensions->onChange(changes, p); // nothing while ext.* is off
+                                      queued.finishTrackSwaps();
                                   });
         sync.onInstalled = [this](int s, int t, lib::TrackSampleSync::Handle sample) // re-slice it
         {
@@ -304,8 +349,8 @@ struct Document::Impl
         ui::slice::sliceLive().buffer = [this](int s, int t) { return sync.current(s, t); }; // SLC-006
         pads.hasContent = [this](int track) // the pad lamps: dark for an empty track, as the track tiles show it
         {
-            return selection.shell == nullptr
-                   || selection.shell->state().tracks[static_cast<std::size_t>(track & 15)].hasContent;
+            return selection.shell == nullptr ||
+                   selection.shell->state().tracks[static_cast<std::size_t>(track & 15)].hasContent;
         };
         pads.slicePad = [this](int track, int pad) // SLICE pad lamps (which pads hold a slice)
         {
@@ -317,77 +362,76 @@ struct Document::Impl
         };
 
         const auto& params = core::builtinParams();
-        auto pref = [&](std::string_view id) {
+        auto pref = [&](std::string_view id)
+        {
             const auto* spec = params.find(id);
             return spec == nullptr || values.get(*spec, 0) >= 0.5f; // the preferences, else the defaults
         };
         session.emplace(
             bus, workers, &bridge, &pool,
-            store::SessionConfig{.dataDir = dataDir,
-                                 .sampleRoots = [this] { return library.roots(); },
-                                 .externalFolders =
-                                     [this]
-                                 {
-                                     std::vector<juce::File> out;
-                                     for (const auto& l : library.locations())
-                                         if (l.removable)
-                                             out.push_back(l.root);
-                                     return out;
-                                 },
-                                 // The reference projects OPEN lists read-only and imports (hardware feedback):
-                                 // the internal disk's and every stick's PIONEER DJ SAMPLER/Projects (or a stick's
-                                 // TORAIZ/Projects). The same disks are the volumes the import resolves sample URLs
-                                 // against ("$Int0" the internal disk, "$Ext0" each stick), published here for its
-                                 // worker; a volume the library knows keeps "$Ext:" paths (another mount point).
-                                 .foreignFolders =
-                                     [this]
-                                 {
-                                     namespace sp16 = services::interop::sp16;
-                                     std::vector<store::ForeignFolder> out;
-                                     std::vector<sp16::VolumeRoot> volumes;
-                                     const auto volume = [&](const char* name, const juce::File& root)
-                                     {
-                                         const auto alias = library.aliasPathOf(root);
-                                         volumes.push_back({name, root,
-                                                            alias && alias->startsWith("$Ext:")
-                                                                ? alias->toStdString() : std::string()});
-                                     };
-                                     const juce::File mount(juce::String::fromUTF8(config.internalDisk.c_str()));
-                                     if (const auto r = lib::InternalDisk::stockRoot(mount); r.isDirectory())
-                                         volume("$Int0", r);
-                                     if (const auto f = lib::InternalDisk::projectsFolder(mount); f.isDirectory())
-                                         out.push_back({f, "INTERNAL"});
-                                     for (const auto& l : library.locations())
-                                     {
-                                         if (! l.removable)
-                                             continue;
-                                         juce::File stick = l.root; // a stick's location is its TORAIZ/Samples
-                                         if (stick.getFileName().equalsIgnoreCase("Samples")
-                                             && stick.getParentDirectory().getFileName().equalsIgnoreCase("TORAIZ"))
-                                             stick = stick.getParentDirectory().getParentDirectory();
-                                         for (const char* folder : {lib::InternalDisk::kStockFolder, "TORAIZ"})
-                                         {
-                                             const auto root = stick.getChildFile(folder);
-                                             const auto same = [&root](const sp16::VolumeRoot& v)
-                                             { return v.root == root; };
-                                             if (! root.isDirectory()
-                                                 || std::any_of(volumes.begin(), volumes.end(), same))
-                                                 continue;
-                                             volume("$Ext0", root);
-                                             if (const auto f = root.getChildFile("Projects"); f.isDirectory()
-                                                 && std::none_of(out.begin(), out.end(),
-                                                                 [&f](const store::ForeignFolder& x) { return x.folder == f; }))
-                                                 out.push_back({f, "USB"});
-                                         }
-                                     }
-                                     sp16::setVolumeRoots(std::move(volumes));
-                                     return out;
-                                 },
-                                 .selection = [this] { return currentSelection(); },
-                                 .useOsTrash = ! config.device,
-                                 .resumeEnabled = pref("project.resume"),
-                                 .autosaveEnabled = pref("project.autosave") &&
-                                                    prefs.get("settings.autosave") >= 0.5f});
+            store::SessionConfig{
+                .dataDir = dataDir,
+                .sampleRoots = [this] { return library.roots(); },
+                .externalFolders =
+                    [this]
+                {
+                    std::vector<juce::File> out;
+                    for (const auto& l : library.locations())
+                        if (l.removable)
+                            out.push_back(l.root);
+                    return out;
+                },
+                // The reference projects OPEN lists read-only and imports (hardware feedback):
+                // the internal disk's and every stick's PIONEER DJ SAMPLER/Projects (or a stick's
+                // TORAIZ/Projects). The same disks are the volumes the import resolves sample URLs
+                // against ("$Int0" the internal disk, "$Ext0" each stick), published here for its
+                // worker; a volume the library knows keeps "$Ext:" paths (another mount point).
+                .foreignFolders =
+                    [this]
+                {
+                    namespace sp16 = services::interop::sp16;
+                    std::vector<store::ForeignFolder> out;
+                    std::vector<sp16::VolumeRoot> volumes;
+                    const auto volume = [&](const char* name, const juce::File& root)
+                    {
+                        const auto alias = library.aliasPathOf(root);
+                        volumes.push_back(
+                            {name, root, alias && alias->startsWith("$Ext:") ? alias->toStdString() : std::string()});
+                    };
+                    const juce::File mount(juce::String::fromUTF8(config.internalDisk.c_str()));
+                    if (const auto r = lib::InternalDisk::stockRoot(mount); r.isDirectory())
+                        volume("$Int0", r);
+                    if (const auto f = lib::InternalDisk::projectsFolder(mount); f.isDirectory())
+                        out.push_back({f, "INTERNAL"});
+                    for (const auto& l : library.locations())
+                    {
+                        if (! l.removable)
+                            continue;
+                        juce::File stick = l.root; // a stick's location is its TORAIZ/Samples
+                        if (stick.getFileName().equalsIgnoreCase("Samples") &&
+                            stick.getParentDirectory().getFileName().equalsIgnoreCase("TORAIZ"))
+                            stick = stick.getParentDirectory().getParentDirectory();
+                        for (const char* folder : {lib::InternalDisk::kStockFolder, "TORAIZ"})
+                        {
+                            const auto root = stick.getChildFile(folder);
+                            const auto same = [&root](const sp16::VolumeRoot& v) { return v.root == root; };
+                            if (! root.isDirectory() || std::any_of(volumes.begin(), volumes.end(), same))
+                                continue;
+                            volume("$Ext0", root);
+                            if (const auto f = root.getChildFile("Projects");
+                                f.isDirectory() &&
+                                std::none_of(out.begin(), out.end(),
+                                             [&f](const store::ForeignFolder& x) { return x.folder == f; }))
+                                out.push_back({f, "USB"});
+                        }
+                    }
+                    sp16::setVolumeRoots(std::move(volumes));
+                    return out;
+                },
+                .selection = [this] { return currentSelection(); },
+                .useOsTrash = ! config.device,
+                .resumeEnabled = pref("project.resume"),
+                .autosaveEnabled = pref("project.autosave") && prefs.get("settings.autosave") >= 0.5f});
         session->setAutosaveIdleInterval(autosaveIdleMs(prefs.get("settings.autosave")));
         watchPreferences(); // RESUME / AUTOSAVE / library locations follow their preferences
         // Our choice: the user's copy of the reference lock-ordinal map (OQ-01) lives in the data folder's System/.
@@ -396,6 +440,8 @@ struct Document::Impl
         {
             sync.syncAll(p);
             slices.syncAll(p); // the samples still loading post theirs when installed
+            if (plugins)
+                plugins->syncFromProject(p);
             if (chain)
                 postChain(core::edit::PatternChainBuilder::clear()); // a chain belongs to the project it was built in
             forwardAll(p, bridge); // every scene (resident scenes), patterns, then the scene/pattern switch
@@ -418,16 +464,122 @@ struct Document::Impl
         views.install();
         // PROJECT over the session's store, SEQUENCE / SCENE MANAGER over the app's bus.
         ui::m2::installProjectSession(*session); // the screens' session gets the bus once it holds a project (startup)
-        projectLog.emplace(ui::m2::ProjectSource::current(), [this](const std::string& line) { log("%s", line.c_str()); });
+        projectLog.emplace(ui::m2::ProjectSource::current(),
+                           [this](const std::string& line) { log("%s", line.c_str()); });
         ui::m2::ProjectSource::install(&*projectLog); // every save logs SAVED (panel and `cmd save-as`)
         ui::fx::environment().slots = &fxSlots;
         fxMeters.install(ui::fx::environment());
+        services::plugin::PluginCoordinatorConfig pluginCfg{};
+        pluginCfg.pluginsDir = dataDir.getChildFile("Plugins").getFullPathName().toStdString();
+        pluginCfg.sampleRate = config.sampleRate;
+        pluginCfg.log = [this](const std::string& line) { log("%s", line.c_str()); };
+        plugins.emplace(bridge, std::move(pluginCfg));
+        const auto capturePluginStates = [this](core::model::Project& snapshot)
+        {
+            if (plugins)
+                plugins->snapshotStates(snapshot);
+        };
+        if constexpr (requires { session->store().captureRuntimeState; })
+            session->store().captureRuntimeState = capturePluginStates;
+        if constexpr (requires { session->autosave().captureRuntimeState; })
+            session->autosave().captureRuntimeState = capturePluginStates;
+        pluginAdapter.emplace(bus, *plugins);
+        ui::plugin::environment().access = &*pluginAdapter;
+        ui::rack::environment() = ui::rack::RackEnvironment{
+            .telemetryProvider = [this](int scene0, int track0) -> ui::rack::RackTelemetrySnapshot
+            {
+                ui::rack::RackTelemetrySnapshot snap{};
+                const auto& ph = bridge.playhead();
+                snap.activeVoices = static_cast<int>(ph.rackActiveVoices);
+                snap.maxVoices = ui::rack::kMaxPoolVoices;
+                snap.idleSleepCount = 0;
+                snap.cpuPercent = static_cast<float>(snap.activeVoices) * 1.5f;
+                const core::model::NestedRack* rack = nullptr;
+                if (core::commands::hasProject(bus))
+                {
+                    const auto& tr = core::commands::project(bus)
+                                         .scenes[static_cast<std::size_t>(scene0 & 15)]
+                                         .tracks[static_cast<std::size_t>(track0 & 15)];
+                    if (tr.nestedRack.hasValue())
+                        rack = tr.nestedRack.get();
+                }
+                for (int cell = 0; cell < ui::rack::kCells; ++cell)
+                {
+                    auto& cellTel = snap.cells[static_cast<std::size_t>(cell)];
+                    const bool active = (ph.rackActiveCellMask & (std::uint64_t{1} << cell)) != 0;
+                    cellTel.activeVoice = active;
+                    cellTel.idleSleeping = ! active;
+                    if (! active)
+                        ++snap.idleSleepCount;
+                    cellTel.peakDb = active ? -6.0f : -120.0f;
+                    if (rack != nullptr)
+                    {
+                        const auto& mc = rack->cell(cell);
+                        if (! mc.name.empty())
+                            cellTel.catalogName = mc.name;
+                    }
+                }
+                return snap;
+            },
+            .midnamProvider = [this](int scene0, int track0) -> const services::plugin::MidnamDocument*
+            { return midnamForTrack(scene0, track0); },
+            .catalogProvider = [this]() -> const services::plugin::ZynCatalog*
+            { return plugins ? &plugins->lv2().catalog() : nullptr; },
+            .assignCellMachine = [this](int scene0, int track0, int cell0, engine::TrackMachine machine,
+                                        bool isPolyphonic, engine::PluginCpuTier tier,
+                                        bool allowInRack64) -> engine::DspBudgetError
+            {
+                (void)scene0;
+                (void)track0;
+                (void)cell0;
+                const auto err = engine::validateRackCellMachine(machine, isPolyphonic, tier, allowInRack64);
+                if (err != engine::DspBudgetError::Ok)
+                {
+                    log("RACK MUTATION rejected: %.*s", static_cast<int>(engine::dspBudgetErrorCode(err).size()),
+                        engine::dspBudgetErrorCode(err).data());
+                    return err;
+                }
+                if (plugins)
+                {
+                    core::model::PluginTrack spec{};
+                    spec.cpuTier = tier == engine::PluginCpuTier::S   ? "S"
+                                   : tier == engine::PluginCpuTier::A ? "A"
+                                   : tier == engine::PluginCpuTier::B ? "B"
+                                                                      : "C";
+                    spec.allowInRack64 = allowInRack64;
+                    const auto hostErr = plugins->validateBudget(spec, true, isPolyphonic);
+                    if (hostErr != engine::DspBudgetError::Ok)
+                        return hostErr;
+                }
+                return engine::DspBudgetError::Ok;
+            },
+            .previewCell =
+                [this](int scene0, int track0, int cell0, int velocity)
+            {
+                std::uint8_t note = static_cast<std::uint8_t>(36 + (cell0 & 63));
+                if (core::commands::hasProject(bus))
+                {
+                    const auto& tr = core::commands::project(bus)
+                                         .scenes[static_cast<std::size_t>(scene0 & 15)]
+                                         .tracks[static_cast<std::size_t>(track0 & 15)];
+                    if (tr.nestedRack.hasValue())
+                        note = tr.nestedRack.get()->cell(cell0).cellMidiNote;
+                }
+                bridge.post(engine::TriggerNow{static_cast<std::uint8_t>(track0 & 15),
+                                               static_cast<std::uint8_t>(std::clamp(velocity, 1, 127)), note,
+                                               static_cast<std::int8_t>(cell0 & 15)});
+            }};
+        ui::audioBpmEnv().read = [this]() -> ui::AudioBpmReading
+        {
+            const auto& ph = bridge.playhead();
+            return {ph.inputBpm, ph.inputBpmConfidence, ph.inputSignalPresent, ph.inputBpmLock};
+        };
 
         // Takes go to <library>/Recordings (SMP-007); the ring is allocated on first use.
         sampling.emplace(bridge, workers,
-                         services::sampling::SessionConfig {
-                             dataDir.getChildFile("Recordings"), config.sampleRate,
-                             [](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }});
+                         services::sampling::SessionConfig{
+                             dataDir.getChildFile("Recordings"), config.sampleRate, [](std::string_view id)
+                             { return core::builtinParams().idOf(id).value_or(core::ParamId{}); }});
         sampling->log = [this](const std::string& line) { log("%s", line.c_str()); };
         sampling->onTake = [this](const services::sampling::TakeInfo& t)
         {
@@ -445,36 +597,41 @@ struct Document::Impl
 
         // The render and sampling screens' hosts (RENDER AUDIO over the render service; SAMPLING/EDIT and LIVE
         // SAMPLING over the sampling session and the take's document side), installed for the screens.
-        M5HostEnv env {bus, pool, workers, bridge, [this](const std::string& line) { log("%s", line.c_str()); },
-                       [this](int s, int t, const juce::File& f, std::function<void(bool)> done)
-                       {
-                           loader.load(s, t, f, [done](core::Result<void> r, const lib::LoadInfo&)
-                                       {
-                                           if (done)
-                                               done(static_cast<bool>(r));
-                                       });
-                       },
-                       dataDir.getChildFile("Recordings"),
-                       [this](std::string_view id)
-                       {
-                           const auto* spec = core::builtinParams().find(id);
-                           return spec != nullptr ? values.get(*spec, 0) : 0.0f;
-                       },
-                       [this](const std::string& path) { return this->resolve(path); },
-                       [this](int s, int t) { return sync.current(s, t); }};
+        M5HostEnv env{bus,
+                      pool,
+                      workers,
+                      bridge,
+                      [this](const std::string& line) { log("%s", line.c_str()); },
+                      [this](int s, int t, const juce::File& f, std::function<void(bool)> done)
+                      {
+                          loader.load(s, t, f,
+                                      [done](core::Result<void> r, const lib::LoadInfo&)
+                                      {
+                                          if (done)
+                                              done(static_cast<bool>(r));
+                                      });
+                      },
+                      dataDir.getChildFile("Recordings"),
+                      [this](std::string_view id)
+                      {
+                          const auto* spec = core::builtinParams().find(id);
+                          return spec != nullptr ? values.get(*spec, 0) : 0.0f;
+                      },
+                      [this](const std::string& path) { return this->resolve(path); },
+                      [this](int s, int t) { return sync.current(s, t); }};
         renderHost = makeRenderHost(env, *renderer);
         samplingHost = makeSamplingHost(env, *sampling);
         ui::m5::RenderHost::install(renderHost.get());
         ui::m5::SamplingHost::install(samplingHost.get());
         // The P3 extensions' glue (app/ext/Extensions.h); inert while every ext.* flag is off.
-        extensions.emplace(app::ext::ExtEnv {
-            .bus = &bus,
-            .bridge = &bridge,
-            .log = [this](const std::string& line) { log("%s", line.c_str()); },
-            .setRemote = [this](const core::ParamSpec& spec, std::uint16_t scope, float v) { values.setRemote(spec, scope, v); },
-            .selectedTrack = [this] { return selection.selected(); },
-            .resolveSample = [this](const std::string& path) { return resolve(path); },
-            .preference = [this](std::string_view key) { return prefs.get(key); }});
+        extensions.emplace(app::ext::ExtEnv{.bus = &bus,
+                                            .bridge = &bridge,
+                                            .log = [this](const std::string& line) { log("%s", line.c_str()); },
+                                            .setRemote = [this](const core::ParamSpec& spec, std::uint16_t scope,
+                                                                float v) { values.setRemote(spec, scope, v); },
+                                            .selectedTrack = [this] { return selection.selected(); },
+                                            .resolveSample = [this](const std::string& path) { return resolve(path); },
+                                            .preference = [this](std::string_view key) { return prefs.get(key); }});
     }
 
     ~Impl()
@@ -484,11 +641,17 @@ struct Document::Impl
         samplingHost.reset();
         renderHost.reset();
         ui::utility::utilityEnv() = {}; // its providers refer to this document
+        ui::diag::systemStatusEnv() = {};
+        ui::audioBpmEnv() = {};
+        ui::rack::environment() = {};
+        ui::plugin::environment().access = nullptr;
         services::settings::install(nullptr);
         ui::slice::sliceLive().buffer = nullptr;
         ui::fx::environment().slots = nullptr;
         ui::fx::environment().meters = nullptr;
         ui::fx::environment().metersUser = nullptr;
+        pluginAdapter.reset();
+        plugins.reset();
         ui::m1::BrowseSource::install(nullptr);
         ui::m2::ProjectSource::install(nullptr);
         ui::m2::Session::instance().install(nullptr);
@@ -505,9 +668,8 @@ struct Document::Impl
         if (plan.length == 0)
             chain.reset();
         auto* object = new core::chain::ChainPlan(plan);
-        if (! bridge.post(engine::ObjectSwap {{engine::SwapSlot::ProjectConfig, core::chain::kSwapScene,
-                                               core::chain::kSwapIndex},
-                                              object}))
+        if (! bridge.post(engine::ObjectSwap{
+                {engine::SwapSlot::ProjectConfig, core::chain::kSwapScene, core::chain::kSwapIndex}, object}))
             core::chain::destroyChainPlan(object);
         log("EDIT CHAIN scene=%d patterns=%s", plan.scene + 1, chainText(plan).c_str());
     }
@@ -640,8 +802,8 @@ struct Document::Impl
     void render(const std::string& file, double seconds, bool withChain = false, bool song = false);
     lib::Workers workers{2};
     core::edit::WorkerPoolAdapter<lib::Workers> editWorkers{workers}; // the SceneEditor's (EDT-004)
-    std::optional<core::chain::ChainPlan> chain; // the chain last posted (SCN-030)
-    core::commands::arrangement::RowClipboard rowClipboard; // ARR-012 (the ARRANGER screen's)
+    std::optional<core::chain::ChainPlan> chain;                      // the chain last posted (SCN-030)
+    core::commands::arrangement::RowClipboard rowClipboard;           // ARR-012 (the ARRANGER screen's)
     core::CommandBus bus;
     lib::SampleLibrary library{workers};
     lib::SamplePool pool;
@@ -653,6 +815,8 @@ struct Document::Impl
     SampleViewsAdapter views;
     ui::fx::ModelFxSlots fxSlots;
     ui::fx::EngineFxMeters fxMeters;
+    std::optional<services::plugin::PluginCoordinator> plugins;
+    std::optional<PluginUiAdapter> pluginAdapter;
     ui::ModelParamAccess values;
     ShellSelection selection;
     ui::input::pads::PadController pads;
@@ -665,36 +829,36 @@ struct Document::Impl
     RecordingAccess recording; // the shell's ParamAccess: lockValues + SEQ-023 encoder recording
     // SHIFT + SCENE, SHIFT + lit SCALE, ext.undo / ext.redo, ext.clear + held step (NFR-040); the pad
     // controller's lamps (pad modes, mode keys) over the shell's lamp frame.
-    ui::input::panel::PanelKeys panelKeys {bus, pads, steps};
+    ui::input::panel::PanelKeys panelKeys{bus, pads, steps};
     ui::input::pads::PadLamps padLamps;
     std::optional<LoggingProjectSource> projectLog;
-    io::StripRouter strip; // MODE / HOLD, the strip and pad pressure → engine, the strip lamps
+    io::StripRouter strip;                       // MODE / HOLD, the strip and pad pressure → engine, the strip lamps
     ui::input::ext::StripHeld stripHeld;         // the tracks the strip acts on (held pads, HOLD, ribbon.applyTo)
     ui::input::ext::StripRecorder stripRecorder; // its moves as motion locks (MOTION RECORD)
     std::vector<ui::input::ext::LockWrite> stripWrites;
     int stripLocks = 0; // logged "MOTION strip …" lines (the first 64)
     // The preferences (<data dir>/preferences.json, saved on a worker ≤ 1 s after a change) and the
     // shell's ParamAccess that saves every preference edit (ui/screens/utility/PrefAccess.h).
-    services::settings::Preferences prefs {core::builtinParams(),
-                                           [this](std::function<void()> job) { workers.run(std::move(job)); }};
-    ui::utility::PreferenceAccess prefAccess {recording, prefs};
+    services::settings::Preferences prefs{core::builtinParams(),
+                                          [this](std::function<void()> job) { workers.run(std::move(job)); }};
+    ui::utility::PreferenceAccess prefAccess{recording, prefs};
     std::vector<core::Subscription> prefWatch;
     void loadPreferences(const juce::File& dataDir);
     void watchPreferences();
     void applyLibraryLocations();
     void applyMidiInputs();
     void applyPadPrefs(); // PAD CURVE / THRESHOLD / SENSITIVITY / MODE SELECT RESPONSE
-    io::PanelPadPrefs padPrefs {};
+    io::PanelPadPrefs padPrefs{};
     bool padPrefsApplied = false, padModeHold = false;
     void prefsCommand(const std::string& cmd, std::istringstream& in);
     // The slice tables of the samples the tracks play (ObjectSwap SliceMap per edit / new sample).
-    ui::slice::SliceSync slices {bridge, [this](int s, int t) { return framesOf(sync, s, t); }};
+    ui::slice::SliceSync slices{bridge, [this](int s, int t) { return framesOf(sync, s, t); }};
     static std::int64_t framesOf(const lib::TrackSampleSync& from, int s, int t)
     {
         const auto* b = from.current(s, t);
         return b != nullptr ? b->frames : 0;
     }
-    bool slicePad(const io::ControlEvent& e);   // SLICE pad mode presses (SLC-003/005), UI-403
+    bool slicePad(const io::ControlEvent& e); // SLICE pad mode presses (SLC-003/005), UI-403
     // ANALOG FILTER: ACTIVE toggles afs.active; the absolute DRIVE / CUTOFF / RESONANCE / HP CUTOFF controls
     // (0–1023, the catalogue's units) set afs.drive / lpCutoff / resonance / hpCutoff.
     bool afsControl(const io::ControlEvent& e)
@@ -707,12 +871,23 @@ struct Document::Impl
                 if (const auto* spec = core::builtinParams().find("afs.active"))
                     values.set(*spec, 0, values.get(*spec, 0) >= 0.5f ? 0.0f : 1.0f);
             return e.kind == io::ControlEvent::Kind::Press || e.kind == io::ControlEvent::Kind::Release;
-        case io::Control::AfsDrive: id = "afs.drive"; break;
-        case io::Control::AfsCutoff: id = "afs.lpCutoff"; break;
-        case io::Control::AfsResonance: id = "afs.resonance"; break;
-        case io::Control::AfsHpCutoff: id = "afs.hpCutoff"; break;
-        case io::Control::MainVolume: id = "routing.mainKnob"; break; // PHONES + OUT3-8 level, MAIN gate (F113)
-        default: return false;
+        case io::Control::AfsDrive:
+            id = "afs.drive";
+            break;
+        case io::Control::AfsCutoff:
+            id = "afs.lpCutoff";
+            break;
+        case io::Control::AfsResonance:
+            id = "afs.resonance";
+            break;
+        case io::Control::AfsHpCutoff:
+            id = "afs.hpCutoff";
+            break;
+        case io::Control::MainVolume:
+            id = "routing.mainKnob";
+            break; // PHONES + OUT3-8 level, MAIN gate (F113)
+        default:
+            return false;
         }
         if (e.kind != io::ControlEvent::Kind::Value)
             return false;
@@ -732,17 +907,23 @@ struct Document::Impl
         const int length = p.scenes[static_cast<std::size_t>(scene)].patterns[static_cast<std::size_t>(pattern)].length;
         return std::clamp((length + 15) / 16, 1, 4);
     }
-    void sliceStepEntry(int step1to16);         // SLC-005: step entry writes the last-played slice
+    void sliceStepEntry(int step1to16); // SLC-005: step entry writes the last-played slice
     // SET SCALE "selected key" (the manual's 1.6 / 8.4): the pitch the SCALE pad last pressed per track played
     // (scaleKeyOf; kNoKey none), so a later AREA / SCALE / ROOT change keeps the key; a step key then programs a
     // trigger at its pitch (PITCH lock) — after the pad (release of the key) or while the key is held. SET SCALE draws
     // it white (the shell's TrackSummary::scaleKey, the same value).
     static constexpr int kNoKey = ui::TrackSummary::kNoKey;
-    std::array<int, 16> scaleKey = [] { std::array<int, 16> k {}; k.fill(kNoKey); return k; }();
+    std::array<int, 16> scaleKey = []
+    {
+        std::array<int, 16> k{};
+        k.fill(kNoKey);
+        return k;
+    }();
     float scalePitchLock(int track) const; // the selected key's PITCH lock; NaN = none (the root, no key, no project)
     void scaleStepEntry(int step1to16);    // a trigger entered after a SCALE pad: it gets the key's pitch
     void scaleStepHeld(int step1to16, int velocity); // SCALE pad hit while a step key is held: that step plays the key
-    void sliceCommand(std::istringstream& in);  // `cmd slice count N | move S FRAME | add FRAME | delete S | area A | state`
+    void
+    sliceCommand(std::istringstream& in); // `cmd slice count N | move S FRAME | add FRAME | delete S | area A | state`
     // Incoming CCs the engine applied (io::midi::setUiEventSink, drained by the "midi" control source
     // before frame()) → the model, non-undoable and coalesced to the last value per parameter and scope each frame.
     std::vector<core::midi::UiEvent> midiCcs;
@@ -768,7 +949,7 @@ struct Document::Impl
             for (const auto& e : midiCcs)
                 if (e.param < reg.size())
                 {
-                    const auto& spec = reg[core::ParamId {e.param}];
+                    const auto& spec = reg[core::ParamId{e.param}];
                     values.setRemote(spec, e.scope, e.value);
                     if (++midiModelWrites <= 16) // the first ones (diagnostics; a CC stream is not logged)
                         log("MIDI MODEL %.*s scope=%d value=%g", static_cast<int>(spec.id.size()), spec.id.data(),
@@ -791,18 +972,148 @@ struct Document::Impl
     void samplingCommand(const std::string& cmd, std::istringstream& in);
     bool shift = false;
     int recordedHits = 0;
-    std::uint64_t lastPoll = ~std::uint64_t {0};
+    std::uint64_t lastPoll = ~std::uint64_t{0};
     double lastPollMs = -1e12;
-    double lastTrimMs = 0;     // the last heap trim (Document::frame)
+    double lastTrimMs = 0; // the last heap trim (Document::frame)
     bool kitPending = false;
     double frameMs = 0; // the last frame()'s time (lamps)
     int kitScenes = 1;
     double kitStartMs = 0;
+    bool lastCpuViewVisible = false;
+    bool proDjLinkEnabled = false;
+    bool proDjLinkAbleton = false;
+    bool proDjLinkStageLock = true;
+#if APP_HAVE_PRODJLINK
+    std::optional<services::net::ProDjLinkService> proDjLink;
+#endif
+    std::unordered_map<std::string, services::plugin::MidnamDocument> midnamCache;
+
+    const services::plugin::MidnamDocument* midnamForTrack(int scene0, int track0)
+    {
+        if (! plugins || ! core::commands::hasProject(bus))
+            return nullptr;
+        const auto& tr = core::commands::project(bus)
+                             .scenes[static_cast<std::size_t>(scene0 & 15)]
+                             .tracks[static_cast<std::size_t>(track0 & 15)];
+        const std::string& key = ! tr.plugin.uri.empty() ? tr.plugin.uri : tr.plugin.pluginId;
+        if (key.empty())
+            return nullptr;
+        if (const auto it = midnamCache.find(key); it != midnamCache.end())
+            return &it->second;
+        const auto* entry = plugins->lv2().catalog().findByUri(key);
+        if (entry == nullptr || entry->midnam.empty())
+            return nullptr;
+        const auto resolved = plugins->lv2().resolver().resolve(entry->midnam);
+        if (! resolved)
+            return nullptr;
+        auto parsed = services::plugin::MidnamParser::parseFile(juce::File(resolved.value()));
+        if (! parsed)
+            return nullptr;
+        auto [it, _] = midnamCache.emplace(key, std::move(parsed.value()));
+        return &it->second;
+    }
+
+    void updateCpuViewVisibility()
+    {
+        bool visible = prefs.get("ui.showCpu") >= 0.5f;
+        if (! visible && selection.shell != nullptr)
+        {
+            const auto id = selection.shell->current().id;
+            visible = (id == "utility" || id == "utility.status" || id == "systemStatus");
+        }
+        if (visible != lastCpuViewVisible)
+        {
+            lastCpuViewVisible = visible;
+            bridge.setCpuViewVisible(visible);
+        }
+    }
+
+    void syncProDjLinkPreference()
+    {
+        const bool pdj = prefs.get("settings.proDjLinkEnabled") >= 0.5f;
+        const bool link = prefs.get("settings.linkStartStop") >= 0.5f;
+        const bool stageLock = prefs.get("settings.stageLock") >= 0.5f;
+        const bool enabled = pdj || link;
+        if (enabled == proDjLinkEnabled && link == proDjLinkAbleton && stageLock == proDjLinkStageLock)
+            return;
+        proDjLinkEnabled = enabled;
+        proDjLinkAbleton = link;
+        proDjLinkStageLock = stageLock;
+#if APP_HAVE_PRODJLINK
+        if (proDjLink)
+        {
+            proDjLink->setSyncEnabled(false);
+            proDjLink->stop();
+            proDjLink.reset();
+        }
+        if (enabled)
+        {
+            services::net::ProDjLinkConfig cfg{};
+            cfg.enableAbletonLink = link;
+            cfg.stageLock = stageLock;
+            proDjLink.emplace(cfg);
+            std::string info;
+            if (! proDjLink->start(info))
+                log("PRODJLINK start failed: %s", info.c_str());
+            else
+                log("PRODJLINK started: %s", info.c_str());
+            if (proDjLink)
+                proDjLink->setSyncEnabled(true);
+        }
+#endif
+        log("PRODJLINK %s (abletonLink=%d stageLock=%d)", enabled ? "enabled" : "disabled", link ? 1 : 0,
+            stageLock ? 1 : 0);
+    }
+
+    bool handleUsbStop()
+    {
+        if (sampling && sampling->recording())
+        {
+            log("USB STOP refused: ERR_USB_BUSY_RECORDING");
+            return false;
+        }
+        if (session)
+            session->shutdown(false);
+        prefs.flush();
+        std::vector<std::string> removableAliases;
+        std::vector<std::string> mountRoots;
+        for (const auto& loc : library.locations())
+        {
+            if (loc.removable && loc.alias != lib::InternalDisk::kAlias)
+            {
+                removableAliases.push_back(loc.alias);
+                mountRoots.push_back(loc.root.getFullPathName().toStdString());
+            }
+        }
+        for (const auto& alias : removableAliases)
+            library.removeLocation(alias);
+#if defined(__linux__)
+        ::sync();
+        if (config.device)
+        {
+            for (const auto& m : mountRoots)
+            {
+                if (! m.empty())
+                    ::umount2(m.c_str(), 0);
+            }
+        }
+#else
+        (void)mountRoots;
+#endif
+        log("USB STOP safe to remove unmounted=%zu", removableAliases.size());
+        return true;
+    }
 };
 
 Document::Document(engine::EngineBridge& bridge, DocumentConfig config)
     : impl_(std::make_unique<Impl>(bridge, std::move(config)))
 {
+}
+
+void Document::detachPluginHost()
+{
+    if (impl_->plugins)
+        impl_->plugins->detachFromEngine();
 }
 
 Document::~Document()
@@ -887,6 +1198,11 @@ bool Document::handle(const io::ControlEvent& e)
     const bool press = e.kind == Kind::Press, edge = press || e.kind == Kind::Release;
     if (e.control == io::Control::Shift && edge)
         d.shift = press;
+    if (press && isUsbStopControl(e.control)) // PNL-06: USB STOP
+    {
+        d.handleUsbStop();
+        return true;
+    }
     if (e.control == io::Control::ExtErase && edge)
         d.steps.setErase(press); // SEQ-046
     // EDT-005: held COPY / PASTE + step keys; on SCENE MANAGER the keys are its COPY / PASTE buttons,
@@ -896,7 +1212,7 @@ bool Document::handle(const io::ControlEvent& e)
         d.steps.setCopy(press);
     if (e.control == io::Control::ExtPaste && edge && (! sceneManager || ! press))
         d.steps.setPaste(press);
-    d.strip.handle(e); // never consumes
+    d.strip.handle(e);                // never consumes
     if (io::isPad(e.control) && edge) // the tracks the strip acts on, for its recorded moves
         d.stripHeld.onPad(io::indexOf(e.control) - 1, press, static_cast<int>(d.pads.effectiveMode()), d.shift,
                           d.selection.selected());
@@ -919,7 +1235,8 @@ bool Document::handle(const io::ControlEvent& e)
                 d.scaleStepEntry(io::indexOf(e.control));
             }
         }
-        if (press && e.control >= io::Control::Bar1 && e.control <= io::Control::Bar4 && core::commands::hasProject(d.bus))
+        if (press && e.control >= io::Control::Bar1 && e.control <= io::Control::Bar4 &&
+            core::commands::hasProject(d.bus))
         {
             const int bar0 = static_cast<int>(e.control) - static_cast<int>(io::Control::Bar1);
             if (bar0 < d.patternBars()) // a BAR key past the pattern length is dark and does nothing (UI-155)
@@ -934,8 +1251,8 @@ bool Document::handle(const io::ControlEvent& e)
     // mode the next pads would then play that track's sample. The selected track's tile flashes for a scale hit.
     using PadMode = ui::input::pads::PadMode;
     const auto mode = d.pads.effectiveMode(); // MUTE while the MUTE key is held (solo)
-    if (io::isPad(e.control) && edge && (mode == PadMode::Mute || (mode == PadMode::Scale && ! d.shift))
-        && d.selection.shell != nullptr && core::commands::hasProject(d.bus))
+    if (io::isPad(e.control) && edge && (mode == PadMode::Mute || (mode == PadMode::Scale && ! d.shift)) &&
+        d.selection.shell != nullptr && core::commands::hasProject(d.bus))
     {
         if (press)
         {
@@ -960,7 +1277,9 @@ bool Document::handle(const io::ControlEvent& e)
                     muted += core::commands::track::isMuted(p, p.settings.currentScene, t) ? 1 : 0,
                         soloed += tracks[static_cast<std::size_t>(t)].solo ? 1 : 0;
                 d.log("INPUT pad%d %s mute=%d solo=%d muted=%d soloed=%d", n,
-                      d.shift ? "mute-others" : d.pads.soloHeld() ? "solo" : "mute",
+                      d.shift             ? "mute-others"
+                      : d.pads.soloHeld() ? "solo"
+                                          : "mute",
                       core::commands::track::isMuted(p, p.settings.currentScene, n - 1) ? 1 : 0,
                       tracks[static_cast<std::size_t>(n - 1)].solo ? 1 : 0, muted, soloed);
             }
@@ -981,21 +1300,28 @@ void Document::frame(double nowMs)
     if (d.sampling)
         d.sampling->frame(); // live takes → the track (worker build, swap, take ready)
     d.session->frame(nowMs);
+    if (d.plugins)
+        d.plugins->pollMainThread();
     d.prefs.tick(nowMs); // the debounced preferences save
     d.pool.collect();
     d.preview.tick();
     d.pads.sync();
-    d.pads.tick(nowMs); // PAD MODE SELECT RESPONSE OVER 1sec (PAD-007)
+    d.pads.tick(nowMs);                             // PAD MODE SELECT RESPONSE OVER 1sec (PAD-007)
     d.pads.observeHits(d.bridge.playhead(), nowMs); // the engine's hits (sequencer, MIDI, repeat) flash the pads
-    if (d.selection.shell != nullptr) // the status row's MUTE / SOLO badge
+    if (d.selection.shell != nullptr)               // the status row's MUTE / SOLO badge
     {
         using View = ui::UiState::PadMuteView;
-        d.selection.shell->state().padMuteView = d.pads.soloHeld() ? View::Solo
+        d.selection.shell->state().padMuteView = d.pads.soloHeld()                                 ? View::Solo
                                                  : d.pads.mode() == ui::input::pads::PadMode::Mute ? View::Mute
-                                                                                                    : View::None;
+                                                                                                   : View::None;
     }
     d.syncSequencer(nowMs);
     d.recordStrip();
+    d.updateCpuViewVisibility();
+#if APP_HAVE_PRODJLINK
+    if (d.proDjLink)
+        d.proDjLink->pollTransport(d.bridge);
+#endif
     d.frameMs = nowMs;
     auto& live = ui::m4::stripLive(); // TOUCH STRIP SETTING's StripPreview
     live.mode = static_cast<int>(d.strip.mode());
@@ -1062,7 +1388,8 @@ void Document::lamps(io::LampFrame& frame) const
     // (AFS-011, the slot's own detector, held 0.5 s there), latched 2 s like the meters. As on the reference this is
     // the only source: the main DAC pair has a fixed −6 dB (F111), so the DAC's full scale is +6 dBFS in the engine and
     // a master peak at 0 dBFS is 6 dB below clipping. The detector watches the master output with ACTIVE off too.
-    const auto afsValue = [&](std::string_view id, float fallback) {
+    const auto afsValue = [&](std::string_view id, float fallback)
+    {
         const auto* spec = core::builtinParams().find(id);
         return spec != nullptr ? d.values.get(*spec, 0) : fallback;
     };
@@ -1081,6 +1408,13 @@ void Document::lamps(io::LampFrame& frame) const
 void Document::shutdown(bool powerOff)
 {
     io::midi::setUiEventSink(nullptr);
+#if APP_HAVE_PRODJLINK
+    if (impl_->proDjLink)
+    {
+        impl_->proDjLink->stop();
+        impl_->proDjLink.reset();
+    }
+#endif
     if (impl_->renderer) // a running render is cancelled, the live output unmuted (before the engine goes)
         impl_->renderer->stop();
     impl_->preview.stop();
@@ -1103,11 +1437,11 @@ void Document::Impl::syncSequencer(double nowMs)
     const auto& feeds = selection.shell->feeds();
     const bool fresh = feeds.frames() != lastPoll; // the shell polls once per drawn frame: each batch once
     lastPoll = feeds.frames();
-    for (const auto& e : fresh ? feeds.events() : std::span<const engine::EngineEvent> {})
+    for (const auto& e : fresh ? feeds.events() : std::span<const engine::EngineEvent>{})
     {
         if (e.kind == engine::EngineEvent::Kind::RecordedHit)
             ++recordedHits;
-        steps.onEngineEvent(e);    // RecordedHit / ErasedStep → recordHit / clearStep in the pass's group
+        steps.onEngineEvent(e); // RecordedHit / ErasedStep → recordHit / clearStep in the pass's group
         if (e.kind == engine::EngineEvent::Kind::RecordedHit && e.origin == engine::EngineEvent::kOriginRepeat)
         {
             // A touch strip REPEAT hit: it replays the held pad, so in SLICE pad mode it records that pad's slice (the
@@ -1209,8 +1543,8 @@ void Document::Impl::recordStrip()
 bool Document::Impl::slicePad(const io::ControlEvent& e)
 {
     using Kind = io::ControlEvent::Kind;
-    if (e.kind == Kind::Press && e.control == io::Control::PadModeSlice && shift
-        && pads.mode() == ui::input::pads::PadMode::Slice && selection.shell != nullptr)
+    if (e.kind == Kind::Press && e.control == io::Control::PadModeSlice && shift &&
+        pads.mode() == ui::input::pads::PadMode::Slice && selection.shell != nullptr)
     {
         if (selection.shell->current().id != "track.playback.setSlice")
         {
@@ -1221,8 +1555,8 @@ bool Document::Impl::slicePad(const io::ControlEvent& e)
     }
     if (io::isPad(e.control))
         pads.sync(); // a MIDI / AS-1 track selected since the last frame ends SLICE mode first (manual p.49)
-    if (! io::isPad(e.control) || (e.kind != Kind::Press && e.kind != Kind::Release) || shift
-        || pads.effectiveMode() != ui::input::pads::PadMode::Slice) // MUTE held: solo, not slices
+    if (! io::isPad(e.control) || (e.kind != Kind::Press && e.kind != Kind::Release) || shift ||
+        pads.effectiveMode() != ui::input::pads::PadMode::Slice) // MUTE held: solo, not slices
         return false;
     pads.handle(e); // the controller posts releases and the presses of indirect sources
     if (e.kind == Kind::Press && core::commands::hasProject(bus) && selection.shell != nullptr)
@@ -1292,7 +1626,8 @@ void Document::Impl::sliceCommand(std::istringstream& in)
     list += std::to_string(pts.frames);
     // The slice-number locks (slot 22) of the track in the current pattern: step:slice, 1-based.
     std::string locks;
-    const auto& pat = core::commands::project(bus).scenes[static_cast<std::size_t>(s)]
+    const auto& pat = core::commands::project(bus)
+                          .scenes[static_cast<std::size_t>(s)]
                           .patterns[static_cast<std::size_t>(p.settings.currentPattern & 15)];
     for (int step = 0; step < core::model::kSteps; ++step)
     {
@@ -1370,8 +1705,8 @@ void Document::Impl::command(const std::string& text)
         int scene = 0;
         double bpm = 0;
         in >> scene >> bpm;
-        bus.execute(core::commands::scene::setSceneBpm((scene - 1) & 15, bpm > 0 ? std::optional<double>(bpm)
-                                                                                 : std::nullopt));
+        bus.execute(
+            core::commands::scene::setSceneBpm((scene - 1) & 15, bpm > 0 ? std::optional<double>(bpm) : std::nullopt));
     }
     else if (cmd == "trigger-type")
     {
@@ -1397,15 +1732,29 @@ void Document::Impl::command(const std::string& text)
     {
         std::string name;
         in >> name;
-        ui::m2::ProjectSource::current().save(ui::m2::SaveTarget::SaveAs, name, [](float) {},
-                                              [this](bool ok, std::string)
-                                              {
-                                                  if (ok) // SAVED is logged by projectLog; then the state as saved
-                                                      logState();
-                                              });
+        ui::m2::ProjectSource::current().save(
+            ui::m2::SaveTarget::SaveAs, name, [](float) {},
+            [this](bool ok, std::string)
+            {
+                if (ok) // SAVED is logged by projectLog; then the state as saved
+                    logState();
+            });
     }
     else if (cmd == "state")
         logState();
+    else if (cmd == "usb-stop")
+        handleUsbStop();
+    else if (cmd == "rack-check")
+    {
+        int m = 0, poly = 0, tier = 0;
+        in >> m >> poly >> tier;
+        const auto machine = static_cast<engine::TrackMachine>(std::clamp(m, 0, 6));
+        const auto cpuTier = static_cast<engine::PluginCpuTier>(std::clamp(tier, 0, 3));
+        const auto err = engine::validateRackCellMachine(machine, poly != 0, cpuTier, true);
+        const auto code = engine::dspBudgetErrorCode(err);
+        log("RACK CHECK machine=%d poly=%d tier=%d %s", m, poly, tier,
+            err == engine::DspBudgetError::Ok ? "ok" : std::string(code).c_str());
+    }
     else if (cmd == "edit-copy" || cmd == "edit-paste")
     {
         // Diagnostics (the SCENE MANAGER's actions without its taps): scene S | pattern S P |
@@ -1434,9 +1783,11 @@ void Document::Impl::command(const std::string& text)
             log("EDIT copied %s", args.c_str());
             return;
         }
-        editor.paste(ref, [this, what = args](ed::Result r) {
-            log("EDIT pasted %s %s%s", what.c_str(), r.ok() ? "ok" : "FAILED ", r.ok() ? "" : r.error().message.c_str());
-        });
+        editor.paste(ref,
+                     [this, what = args](ed::Result r) {
+                         log("EDIT pasted %s %s%s", what.c_str(), r.ok() ? "ok" : "FAILED ",
+                             r.ok() ? "" : r.error().message.c_str());
+                     });
     }
     else if (cmd == "open") // diagnostics: open a screen by id (`cmd open track.lfo`), logs "UI OPEN id ok|refused"
     {
@@ -1508,7 +1859,7 @@ void Document::Impl::command(const std::string& text)
         float v = 0;
         in >> id >> scope >> v;
         const auto pid = params.idOf(id);
-        const bool ok = pid && bridge.post(engine::ParamChange {*pid, static_cast<std::uint16_t>(scope), v, 0});
+        const bool ok = pid && bridge.post(engine::ParamChange{*pid, static_cast<std::uint16_t>(scope), v, 0});
         log("PARAM %s scope=%d value=%g %s", id.c_str(), scope, static_cast<double>(v), ok ? "posted" : "REFUSED");
     }
     else if (cmd == "import-sp16")
@@ -1594,20 +1945,19 @@ void Document::Impl::importReference(std::string args)
     log("IMPORT begin file=%s as=%s samples=%s", file.getFullPathName().toRawUTF8(),
         identity.getFileNameWithoutExtension().toRawUTF8(), copy ? "copy" : "in-place");
     const double t0 = juce::Time::getMillisecondCounterHiRes();
-    session->store().openAs(file, identity, importProgress,
-                            [this, t0, name = identity.getFileNameWithoutExtension()](core::Result<void> r,
-                                                                                         store::LoadReport report)
-                            {
-                                services::interop::sp16::setCopyLibrary(juce::File());
-                                for (const auto& w : report.warnings)
-                                    log("IMPORT %s", w.c_str());
-                                log("IMPORT done %s project=%s samples=%d loaded=%d missing=%zu ms=%.0f%s%s",
-                                    r ? "ok" : "FAILED", name.toRawUTF8(), report.samples, report.samplesLoaded,
-                                    report.missing.size(), juce::Time::getMillisecondCounterHiRes() - t0,
-                                    r ? "" : " error=", r ? "" : r.error().message.c_str());
-                                if (r)
-                                    logState();
-                            });
+    session->store().openAs(
+        file, identity, importProgress,
+        [this, t0, name = identity.getFileNameWithoutExtension()](core::Result<void> r, store::LoadReport report)
+        {
+            services::interop::sp16::setCopyLibrary(juce::File());
+            for (const auto& w : report.warnings)
+                log("IMPORT %s", w.c_str());
+            log("IMPORT done %s project=%s samples=%d loaded=%d missing=%zu ms=%.0f%s%s", r ? "ok" : "FAILED",
+                name.toRawUTF8(), report.samples, report.samplesLoaded, report.missing.size(),
+                juce::Time::getMillisecondCounterHiRes() - t0, r ? "" : " error=", r ? "" : r.error().message.c_str());
+            if (r)
+                logState();
+        });
 }
 
 // One line per pattern with content: what the resume check compares (and what the render's onsets are derived from).
@@ -1689,23 +2039,25 @@ void Document::Impl::renderCommand(const std::string& cmd, std::istringstream& i
         std::string a;
         in >> a;
         const juce::File file(a);
-        pool.requestFile(file, false,
-                         [this, file](core::Result<lib::SamplePool::Handle> r, const lib::LoadInfo&)
-                         {
-                             if (! r)
-                             {
-                                 log("ANALYZE %s FAILED %s", file.getFullPathName().toRawUTF8(), r.error().message.c_str());
-                                 return;
-                             }
-                             const auto& b = *r.value();
-                             const auto meta = lib::SidecarStore().read(file);
-                             const auto o = services::analysis::peaks(b);
-                             const double seconds = static_cast<double>(b.frames) / b.sampleRate;
-                             const bool loop = services::analysis::classify(b, meta) == services::analysis::SampleClass::Loop;
-                             log("ANALYZE %s frames=%lld buckets=%zu class=%s bars=%.3f bpm=%.3f", file.getFullPathName().toRawUTF8(),
-                                 static_cast<long long>(b.frames), o.min.size(), loop ? "loop" : "oneshot", meta.bars,
-                                 meta.bpm > 0 ? meta.bpm : services::analysis::bpmFromBars(meta.bars, seconds));
-                         });
+        pool.requestFile(
+            file, false,
+            [this, file](core::Result<lib::SamplePool::Handle> r, const lib::LoadInfo&)
+            {
+                if (! r)
+                {
+                    log("ANALYZE %s FAILED %s", file.getFullPathName().toRawUTF8(), r.error().message.c_str());
+                    return;
+                }
+                const auto& b = *r.value();
+                const auto meta = lib::SidecarStore().read(file);
+                const auto o = services::analysis::peaks(b);
+                const double seconds = static_cast<double>(b.frames) / b.sampleRate;
+                const bool loop = services::analysis::classify(b, meta) == services::analysis::SampleClass::Loop;
+                log("ANALYZE %s frames=%lld buckets=%zu class=%s bars=%.3f bpm=%.3f",
+                    file.getFullPathName().toRawUTF8(), static_cast<long long>(b.frames), o.min.size(),
+                    loop ? "loop" : "oneshot", meta.bars,
+                    meta.bpm > 0 ? meta.bpm : services::analysis::bpmFromBars(meta.bars, seconds));
+            });
         return;
     }
     // render-job
@@ -1723,9 +2075,10 @@ void Document::Impl::renderCommand(const std::string& cmd, std::istringstream& i
             return spec != nullptr ? values.get(*spec, 0) : 0.0f;
         },
         p.settings.currentScene & 15, p.settings.currentPattern & 15, selected);
-    job.source = src == "track" ? rnd::Source::Track
-                                : (src == "scene" ? rnd::Source::Scene
-                                                  : (src == "arrangement" ? rnd::Source::Arrangement : rnd::Source::Pattern));
+    job.source = src == "track"
+                     ? rnd::Source::Track
+                     : (src == "scene" ? rnd::Source::Scene
+                                       : (src == "arrangement" ? rnd::Source::Arrangement : rnd::Source::Pattern));
     while (in >> kv)
     {
         const auto eq = kv.find('=');
@@ -1733,18 +2086,33 @@ void Document::Impl::renderCommand(const std::string& cmd, std::istringstream& i
             continue;
         const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
         const double x = std::atof(v.c_str());
-        if (k == "scene") job.scene = static_cast<int>(x) - 1;
-        else if (k == "pattern") job.pattern = static_cast<int>(x) - 1;
-        else if (k == "track") job.track = static_cast<int>(x) - 1;
-        else if (k == "repeats") job.repeats = static_cast<int>(x);
-        else if (k == "bars") job.bars = x;
-        else if (k == "bits") job.bitDepth = static_cast<int>(x);
-        else if (k == "remainder") { job.tails = v == "leave"; job.wrapTail = v == "wrap"; }
-        else if (k == "fx") job.includeBusFx = x >= 0.5;
-        else if (k == "normalize") job.normalize = x >= 0.5;
-        else if (k == "target") job.normalizeDbfs = x;
-        else if (k == "totrack") job.toTrack = x >= 0.5;
-        else if (k == "into") job.targetTrack = static_cast<int>(x) - 1;
+        if (k == "scene")
+            job.scene = static_cast<int>(x) - 1;
+        else if (k == "pattern")
+            job.pattern = static_cast<int>(x) - 1;
+        else if (k == "track")
+            job.track = static_cast<int>(x) - 1;
+        else if (k == "repeats")
+            job.repeats = static_cast<int>(x);
+        else if (k == "bars")
+            job.bars = x;
+        else if (k == "bits")
+            job.bitDepth = static_cast<int>(x);
+        else if (k == "remainder")
+        {
+            job.tails = v == "leave";
+            job.wrapTail = v == "wrap";
+        }
+        else if (k == "fx")
+            job.includeBusFx = x >= 0.5;
+        else if (k == "normalize")
+            job.normalize = x >= 0.5;
+        else if (k == "target")
+            job.normalizeDbfs = x;
+        else if (k == "totrack")
+            job.toTrack = x >= 0.5;
+        else if (k == "into")
+            job.targetTrack = static_cast<int>(x) - 1;
     }
     renderProgressLogged = -1;
     renderJob = renderer->start(
@@ -1811,7 +2179,7 @@ void Document::Impl::arrangementCommand(const std::string& cmd, std::istringstre
         std::string field;
         double v = 0;
         in >> field >> v;
-        const auto f = field == "scene" ? ar::RowField::Scene
+        const auto f = field == "scene"     ? ar::RowField::Scene
                        : field == "pattern" ? ar::RowField::Pattern
                        : field == "repeat"  ? ar::RowField::Repeat
                                             : ar::RowField::Bpm;
@@ -1834,7 +2202,7 @@ void Document::Impl::arrangementCommand(const std::string& cmd, std::istringstre
     else if (cmd == "arr-start" && (in >> row))
     {
         if (const auto id = core::builtinParams().idOf("arrangement.start"))
-            done = bridge.post(engine::ParamChange {*id, 0, static_cast<float>(row - 1), 0});
+            done = bridge.post(engine::ParamChange{*id, 0, static_cast<float>(row - 1), 0});
     }
     else if (cmd == "arr-state")
     {
@@ -1930,7 +2298,8 @@ void Document::Impl::render(const std::string& file, double seconds, bool withCh
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     // The document's samples, decoded (a load still running lands first, as the open's syncAll would wait for it).
-    auto loading = [&] {
+    auto loading = [&]
+    {
         for (int sc = 0; sc < 16; ++sc)
             for (int t = 0; t < 16; ++t)
                 if (sync.loading(sc, t))
@@ -1951,20 +2320,24 @@ void Document::Impl::render(const std::string& file, double seconds, bool withCh
     // reference. `song`: the arrangement plan too, song mode (stop at the end), its position logged per row.
     core::arrangement::SongStatus songStatus;
     {
-        services::render::OfflineEngine offline({rate, 1});
-        offline.begin(p, services::render::SampleSnapshot::of(sync), feed::feeder(song), song ? &songStatus : nullptr);
+        auto snapshot = std::make_unique<core::model::Project>(p);
+        if (plugins)
+            plugins->snapshotStates(*snapshot);
+        services::render::OfflineEngine offline({rate, 1, plugins ? plugins->pluginsDir() : std::string{}});
+        offline.begin(*snapshot, services::render::SampleSnapshot::of(sync), feed::feeder(song),
+                      song ? &songStatus : nullptr);
         auto& q = offline.bridge();
         if (song)
         {
             if (const auto id = params.idOf("arrangement.loop"))
-                q.post(engine::ParamChange {*id, 0, 0.0f, 0});
+                q.post(engine::ParamChange{*id, 0, 0.0f, 0});
             if (const auto id = params.idOf("arrangement.play"))
-                q.post(engine::ParamChange {*id, 0, 1.0f, 0});
+                q.post(engine::ParamChange{*id, 0, 1.0f, 0});
         }
-        const auto queueId = params.idOf("scene.queue").value_or(core::ParamId {});
-        q.post(engine::ParamChange {queueId, 0xFFFF, 0.0f, 0}); // scene 1 pattern 1 (stopped: immediate)
+        const auto queueId = params.idOf("scene.queue").value_or(core::ParamId{});
+        q.post(engine::ParamChange{queueId, 0xFFFF, 0.0f, 0}); // scene 1 pattern 1 (stopped: immediate)
         const auto& s1 = p.scenes[0];
-        q.post(engine::TransportCmd {engine::TransportCmd::SetTempo, s1.bpm ? *s1.bpm : p.settings.tempo});
+        q.post(engine::TransportCmd{engine::TransportCmd::SetTempo, s1.bpm ? *s1.bpm : p.settings.tempo});
         const int preroll = offline.settle();
 
         // withChain: the chain last built on the PATTERN keys plays instead of the scene queue below.
@@ -1972,13 +2345,12 @@ void Document::Impl::render(const std::string& file, double seconds, bool withCh
         if (chained)
         {
             auto* object = new core::chain::ChainPlan(*chain);
-            if (! q.post(engine::ObjectSwap {{engine::SwapSlot::ProjectConfig, core::chain::kSwapScene,
-                                              core::chain::kSwapIndex},
-                                             object}))
+            if (! q.post(engine::ObjectSwap{
+                    {engine::SwapSlot::ProjectConfig, core::chain::kSwapScene, core::chain::kSwapIndex}, object}))
                 core::chain::destroyChainPlan(object);
             log("RENDER chain=%s", chainText(*chain).c_str());
         }
-        q.post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        q.post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
         if (song)
             log("RENDER song rows=%d", core::commands::arrangement::rowCount(p));
         int songRow = -1;
@@ -1991,8 +2363,9 @@ void Document::Impl::render(const std::string& file, double seconds, bool withCh
         engine::EngineEvent ev;
         for (long done = 0; done < total; done += engine::kBlockFrames)
         {
-            if (done == engine::kBlockFrames && ! chained && ! song) // after the first block (at PPQ 0 a PATTERN switch would be immediate)
-                q.post(engine::ParamChange {queueId, 0xFFFF, 16.0f, 0}); // scene 2 pattern 1 at the end of the pass
+            if (done == engine::kBlockFrames && ! chained &&
+                ! song) // after the first block (at PPQ 0 a PATTERN switch would be immediate)
+                q.post(engine::ParamChange{queueId, 0xFFFF, 16.0f, 0}); // scene 2 pattern 1 at the end of the pass
             offline.process();
             const float* l = offline.out(0, 0);
             const float* r = offline.out(0, 1);
@@ -2024,7 +2397,7 @@ void Document::Impl::render(const std::string& file, double seconds, bool withCh
                     log("RENDER switch scene=%d pattern=%d frame=%ld", scene + 1, ev.value % 16 + 1,
                         done + static_cast<long>(ev.step));
                     if (scene < 3 && ! chained && ! song)
-                        q.post(engine::ParamChange {queueId, 0xFFFF, static_cast<float>((scene + 1) * 16), 0});
+                        q.post(engine::ParamChange{queueId, 0xFFFF, static_cast<float>((scene + 1) * 16), 0});
                 }
         }
         const bool written = writeWav16(file, mainL, mainR, static_cast<int>(rate));
@@ -2039,7 +2412,8 @@ void Document::Impl::render(const std::string& file, double seconds, bool withCh
 // Sampling diagnostics (host-smoke CHECK=sampling, scripts/smoke/91-sampling.sh), 1-based tracks; the settings
 // (sampling.source / threshold / length, live.*) go through `cmd param`:
 //   sample-rec <track> [1|2]   REC on the current scene's track (2 = stereo, 1 = mono source): "SAMPLING REC …"; the
-//                              finished take logs "SAMPLING TAKE ok file=… frames=… channels=… rate=… bpm=… bars=… peak=…"
+//                              finished take logs "SAMPLING TAKE ok file=… frames=… channels=… rate=… bpm=… bars=…
+//                              peak=…"
 //   sample-stop <track>        REC again (ends an OFF-length take; cancels standby)
 //   sample-state               "SAMPLING STATE state=… seq=… start=… end=… head=… peak=… clips=… latency=…"
 //   live-arm <track> / live-disarm <track> / live-nudge <frames> / live-save <file.wav>
@@ -2087,12 +2461,14 @@ void Document::Impl::samplingCommand(const std::string& cmd, std::istringstream&
     {
         std::string file;
         in >> file;
-        sampling->saveLive(juce::File(file), [this](core::Result<juce::File> r) {
-            if (r)
-                log("LIVE SAVE ok file=%s", r.value().getFullPathName().toRawUTF8());
-            else
-                log("LIVE SAVE failed: %s", r.error().message.c_str());
-        });
+        sampling->saveLive(juce::File(file),
+                           [this](core::Result<juce::File> r)
+                           {
+                               if (r)
+                                   log("LIVE SAVE ok file=%s", r.value().getFullPathName().toRawUTF8());
+                               else
+                                   log("LIVE SAVE failed: %s", r.error().message.c_str());
+                           });
     }
     else if (cmd == "sample-state")
     {
@@ -2154,7 +2530,11 @@ void Document::Impl::loadPreferences(const juce::File& dataDir)
         std::snprintf(buf, sizeof buf, "%.1f kHz", config.sampleRate / 1000.0);
         return std::string(buf);
     };
-    env.inputs = [] { return std::string("1\xE2\x80\x93" "2"); }; // the codec's stereo input
+    env.inputs = []
+    {
+        return std::string("1\xE2\x80\x93"
+                           "2");
+    }; // the codec's stereo input
     env.controllers = [] { return io::controllers::connectedControllers(); }; // UTILITY › CONTROLLERS
     env.keyboard = [device = config.device] { return ! device; }; // imx6 has no keyboard: no KEYBOARD MAP row
     env.libraryLocations = [this]
@@ -2174,13 +2554,112 @@ void Document::Impl::loadPreferences(const juce::File& dataDir)
     };
     env.libraryChanged = [this] { applyLibraryLocations(); };
     env.midiPorts = [] { return io::midi::portNames(); }; // MIDI PORTS, SYNC SOURCE
+    env.proDjLinkStatus = [this]() -> services::net::ProDjLinkStatus
+    {
+#if APP_HAVE_PRODJLINK
+        if (proDjLink)
+            return proDjLink->status();
+#endif
+        services::net::ProDjLinkStatus s{};
+        s.stageLock = prefs.get("settings.stageLock") >= 0.5f;
+        s.syncGuard = true;
+        return s;
+    };
+    env.abletonLinkInfo = [this]() -> ui::utility::AbletonLinkInfo
+    {
+        ui::utility::AbletonLinkInfo info{};
+#if APP_HAVE_PRODJLINK
+        if (proDjLink)
+        {
+            const auto s = proDjLink->status();
+            info.enabled = s.running && prefs.get("settings.linkStartStop") >= 0.5f;
+            info.active = s.abletonLinkActive;
+            for (std::size_t i = 0; i < s.peerCount && i < s.peers.size(); ++i)
+                if (s.peers[i].abletonLink)
+                    ++info.peers;
+            info.bpm = s.masterBpm;
+            info.beatInBar = static_cast<int>(s.beatInBar);
+            info.status = info.active ? "224.76.78.75:20808 (ACTIVE)" : "224.76.78.75:20808";
+            return info;
+        }
+#endif
+        info.enabled = prefs.get("settings.linkStartStop") >= 0.5f;
+        info.status = "224.76.78.75:20808";
+        return info;
+    };
+    env.rescanPlugins = [this]() -> ui::utility::PluginRescanResult
+    {
+        if (! plugins)
+            return {false, 0, "Plugin host unavailable"};
+        plugins->rescan();
+        const int total = static_cast<int>(plugins->catalogue().size());
+        return {true, total, "Rescanned " + std::to_string(total) + " plugins"};
+    };
+    ui::diag::systemStatusEnv().snapshot = [this]() -> ui::diag::SystemStatusSnapshot
+    {
+        ui::diag::SystemStatusSnapshot snap{};
+        snap.audioDevice = config.audioDevice;
+        snap.sampleRate = static_cast<unsigned>(std::lround(config.sampleRate));
+        if (plugins)
+        {
+            snap.totalCataloguePlugins = static_cast<int>(plugins->catalogue().size());
+            auto bumpBackend = [&snap](std::string_view b)
+            {
+                if (b == "clap")
+                    ++snap.activeClapPlugins;
+                else if (b == "lv2")
+                    ++snap.activeLv2Plugins;
+                else if (b == "tier_s")
+                    ++snap.activeTierSPlugins;
+            };
+            for (int s = 0; s < 16; ++s)
+            {
+                for (int t = 0; t < 16; ++t)
+                    if (plugins->mountedNode(s, t) != nullptr)
+                        bumpBackend(plugins->loadedBackend(s, t));
+                for (int i = 0; i < engine::kPluginFxSlots; ++i)
+                    if (plugins->mountedEffectNode(s, i) != nullptr)
+                        bumpBackend(plugins->loadedBackend(s, 0, i));
+            }
+        }
+        const auto& ph = bridge.playhead();
+        snap.rackActiveVoices = ph.rackActiveVoices;
+        snap.rackActiveCellMask = ph.rackActiveCellMask;
+#if APP_HAVE_PRODJLINK
+        if (proDjLink)
+        {
+            const auto st = proDjLink->status();
+            snap.proDjLinkRunning = st.running;
+            snap.ethUp = st.ethUp;
+            snap.autoIp = st.autoIp;
+            snap.proDjPeers = st.peerCount;
+            snap.proDjMasterBpm = st.masterBpm;
+            snap.abletonLinkActive = st.abletonLinkActive;
+            for (std::size_t i = 0; i < st.peerCount && i < st.peers.size(); ++i)
+                if (st.peers[i].abletonLink)
+                    ++snap.abletonLinkPeers;
+        }
+#endif
+        if (ui::diag::systemStatusEnv().platformOverlay)
+            ui::diag::systemStatusEnv().platformOverlay(snap);
+        return snap;
+    };
     applyMidiInputs();
     applyPadPrefs();
+    lastCpuViewVisible = prefs.get("ui.showCpu") >= 0.5f;
+    bridge.setCpuViewVisible(lastCpuViewVisible);
+    syncProDjLinkPreference();
 }
 
 void Document::Impl::watchPreferences()
 {
     applyLibraryLocations();
+    prefWatch.push_back(prefs.observe("ui.showCpu", [this](std::string_view) { updateCpuViewVisibility(); }));
+    prefWatch.push_back(
+        prefs.observe("settings.proDjLinkEnabled", [this](std::string_view) { syncProDjLinkPreference(); }));
+    prefWatch.push_back(prefs.observe("settings.stageLock", [this](std::string_view) { syncProDjLinkPreference(); }));
+    prefWatch.push_back(
+        prefs.observe("settings.linkStartStop", [this](std::string_view) { syncProDjLinkPreference(); }));
     prefWatch.push_back(prefs.observe("project.resume", [this](std::string_view)
                                       { session->setResumeEnabled(prefs.get("project.resume") >= 0.5f); }));
     prefWatch.push_back(prefs.observe("settings.autosave",
@@ -2188,7 +2667,8 @@ void Document::Impl::watchPreferences()
                                       {
                                           const bool on = prefs.get("settings.autosave") >= 0.5f;
                                           session->setAutosaveEnabled(on);
-                                          session->setAutosaveIdleInterval(autosaveIdleMs(prefs.get("settings.autosave")));
+                                          session->setAutosaveIdleInterval(
+                                              autosaveIdleMs(prefs.get("settings.autosave")));
                                           if (const auto* spec = core::builtinParams().find("project.autosave"))
                                               prefAccess.set(*spec, 0, on ? 1.0f : 0.0f);
                                       }));
@@ -2206,7 +2686,8 @@ void Document::Impl::watchPreferences()
 
 // UTILITY › MACHINE SETTING pad rows: the reference panel's decoder takes PAD CURVE / FIXED VELOCITY /
 // THRESHOLD / SENSITIVITY in its reader thread (io/controllers/PanelPads.h); sources that do not shape velocity
-// themselves (the virtual panel) get PAD CURVE here; PAD MODE SELECT RESPONSE OVER 1sec = hold a mode key 1 s (PAD-007).
+// themselves (the virtual panel) get PAD CURVE here; PAD MODE SELECT RESPONSE OVER 1sec = hold a mode key 1 s
+// (PAD-007).
 void Document::Impl::applyPadPrefs()
 {
     const auto value = [this](std::string_view id)
@@ -2216,11 +2697,11 @@ void Document::Impl::applyPadPrefs()
     };
     // PAD VELOCITY OFF (default): the FIXED curve at 127, so the strength never changes the sample's volume.
     const bool velocity = value("pads.velocity") >= 1;
-    const io::PanelPadPrefs p {.curve = velocity ? std::clamp(value("pads.velocityCurve"), 0, 7)
-                                                 : static_cast<int>(ui::input::pads::VelocityCurve::Fixed),
-                               .fixedVelocity = velocity ? value("pads.fixedVelocity") : 127,
-                               .threshold = value("pads.threshold"),
-                               .sensitivity = value("pads.sensitivity")};
+    const io::PanelPadPrefs p{.curve = velocity ? std::clamp(value("pads.velocityCurve"), 0, 7)
+                                                : static_cast<int>(ui::input::pads::VelocityCurve::Fixed),
+                              .fixedVelocity = velocity ? value("pads.fixedVelocity") : 127,
+                              .threshold = value("pads.threshold"),
+                              .sensitivity = value("pads.sensitivity")};
     const bool overOneSecond = value("pads.modeSelectResponse") >= 1;
     if (padPrefsApplied && p == padPrefs && overOneSecond == padModeHold)
         return;
@@ -2255,7 +2736,7 @@ void Document::Impl::applyLibraryLocations()
         library.removeLocation(alias);
     for (const auto& path : extra)
     {
-        const juce::File folder {juce::String(path)};
+        const juce::File folder{juce::String(path)};
         if (folder.isDirectory())
             library.addLocation({"$Ext:" + folder.getFileName().toStdString(), folder, false, false});
     }
@@ -2307,7 +2788,7 @@ void Document::Impl::prefsCommand(const std::string& cmd, std::istringstream& in
     {
         std::string path;
         in >> path;
-        const juce::File f {juce::String(path)};
+        const juce::File f{juce::String(path)};
         const auto r = cmd == "prefs-export" ? prefs.exportTo(f) : prefs.importFrom(f);
         if (r && cmd == "prefs-import")
             ui::utility::applyPreferences(prefs, recording);
@@ -2322,5 +2803,20 @@ io::LampBrightness Document::lampBrightness() const
 {
     const int v = static_cast<int>(std::lround(impl_->prefs.get("lamps.brightness")));
     return static_cast<io::LampBrightness>(std::clamp(v, 0, 3)); // UI-159, PAD/BUTTON BRIGHTNESS
+}
+
+bool Document::handleUsbStop()
+{
+    return impl_->handleUsbStop();
+}
+
+engine::DspBudgetError Document::validateRackCellMutation(engine::TrackMachine machine, bool isPolyphonicPlugin,
+                                                          engine::PluginCpuTier tier, bool allowInRack64) const noexcept
+{
+    const auto err = engine::validateRackCellMachine(machine, isPolyphonicPlugin, tier, allowInRack64);
+    if (err != engine::DspBudgetError::Ok)
+        impl_->log("RACK MUTATION rejected: %.*s", static_cast<int>(engine::dspBudgetErrorCode(err).size()),
+                   engine::dspBudgetErrorCode(err).data());
+    return err;
 }
 } // namespace app

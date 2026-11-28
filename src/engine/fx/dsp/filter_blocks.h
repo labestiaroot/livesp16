@@ -1,9 +1,9 @@
 // Building blocks of the Multi-mode filter and the 2-band EQ (spec 02-features/effects/{multimode-filter,
 // parametric-eq,lofi}.md; research docs/effects/{multimode-filter,parametric-eq,lofi}.md, CC BY 4.0). Operation for
 // operation equal to the shared-block models of the MIT research models tools/fx/lofi.py (LinearParameter, Smooth,
-// SignalGate, IirFilter biquad and its bilinear LP/HP/BP designs) and tools/fx/mmf.py / peq.py (GainRamp), pinned commit
-// 8901c97. Header-only, inline, no allocation; every block function takes n <= 64 samples (n = 0 allowed: a biquad
-// still re-seeds and clears its flag, as the reference's process call with an empty chunk does).
+// SignalGate, IirFilter biquad and its bilinear LP/HP/BP designs) and tools/fx/mmf.py / peq.py (GainRamp), pinned
+// commit 8901c97. Header-only, inline, no allocation; every block function takes n <= 64 samples (n = 0 allowed: a
+// biquad still re-seeds and clears its flag, as the reference's process call with an empty chunk does).
 //
 //   RefParam    the reference LinearParameter: float or choice kind, "last" vs "current" change detection
 //               (float: |last − cur| > FLT_MIN; choice: last != cur). `untrap()` makes the next changed() true
@@ -21,9 +21,10 @@
 //   bilinear    the shared LP / HP / BP coefficient routines (lofi.md "Filter", 0xe1ca0 / 0xe1bb8 / 0xe1d88), double
 //               maths, float32 stores.
 //
-// Scalar and NEON: iirRun<Neon> / iirRun2<Neon> (one or two cascaded biquads) run L/R in two float32x2 lanes on NEON and
-// lane after lane in the scalar reference, with the same operations in the same order, so both are bit-equal on normal
-// inputs (tests/unit/fx/test_fx_filter.cpp neon_vs_scalar_*). NEON flushes denormals; so does the app (FTZ, FX-055).
+// Scalar and NEON: iirRun<Neon> / iirRun2<Neon> (one or two cascaded biquads) run L/R in two float32x2 lanes on NEON
+// and lane after lane in the scalar reference, with the same operations in the same order, so both are bit-equal on
+// normal inputs (tests/unit/fx/test_fx_filter.cpp neon_vs_scalar_*). NEON flushes denormals; so does the app (FTZ,
+// FX-055).
 #pragma once
 
 #include "engine/fx/dsp/Numerics.h"

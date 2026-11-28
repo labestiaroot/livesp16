@@ -15,31 +15,36 @@ namespace ui
 {
 struct SettingsRowSpec
 {
-    enum class Kind : std::uint8_t { Value, Action, Info } kind;
+    enum class Kind : std::uint8_t
+    {
+        Value,
+        Action,
+        Info
+    } kind;
     std::string_view label;
-    std::string_view binds {};       // Value: ParamSpec id
-    std::string_view opens {};       // Action: ScreenSpec / PopupSpec id
-    std::string_view infoSource {};  // Info: data source key (version, storage, …)
-    std::string_view featureFlag {};
+    std::string_view binds{};      // Value: ParamSpec id
+    std::string_view opens{};      // Action: ScreenSpec / PopupSpec id
+    std::string_view infoSource{}; // Info: data source key (version, storage, …)
+    std::string_view featureFlag{};
 };
 
 struct SettingsSectionSpec
 {
     std::string_view settingsId; // the SettingsSpec it belongs to ("utility")
     std::string_view id, title;
-    int order = 0;               // section position (reference sections keep their spec order; extensions go last)
+    int order = 0; // section position (reference sections keep their spec order; extensions go last)
 };
 
 struct SettingsRowEntry
 {
     std::string_view settingsId, sectionId;
-    int order = 0;               // row position within its section
+    int order = 0; // row position within its section
     SettingsRowSpec row;
 };
 
 struct SettingsSpec
 {
-    std::string_view id, title;  // "utility", "UTILITY"
+    std::string_view id, title; // "utility", "UTILITY"
 };
 
 class SettingsRegistry
@@ -69,7 +74,8 @@ public:
         for (const auto& r : rows_)
             if (r.settingsId == settingsId && r.sectionId == sectionId)
                 entries.push_back(r);
-        std::stable_sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
+        std::stable_sort(entries.begin(), entries.end(),
+                         [](const auto& a, const auto& b) { return a.order < b.order; });
         std::vector<SettingsRowSpec> out;
         for (const auto& e : entries)
             out.push_back(e.row);

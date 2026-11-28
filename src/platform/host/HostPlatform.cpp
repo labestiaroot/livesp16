@@ -21,7 +21,8 @@ public:
     std::string_view id() const noexcept override { return "host"; }
     std::string describe() const override
     {
-        return "host (offline audio, offscreen " + std::to_string(800) + "x" + std::to_string(480) + " display, no lamps)";
+        return "host (offline audio, offscreen " + std::to_string(800) + "x" + std::to_string(480) +
+               " display, no lamps)";
     }
     bool detect() const override { return true; }
 
@@ -42,9 +43,18 @@ public:
     }
     std::unique_ptr<io::LampSink> lamps() override { return nullptr; }
     std::unique_ptr<DisplayDevice> display(std::string&) override { return makeOffscreenDisplay(); }
+    PlatformDiagnostics diagnosticsSnapshot() const override
+    {
+        PlatformDiagnostics d;
+        fillOsDiagnostics(d);
+        return d;
+    }
 };
 
-std::unique_ptr<Platform> makePlatform() { return std::make_unique<HostPlatform>(); }
+std::unique_ptr<Platform> makePlatform()
+{
+    return std::make_unique<HostPlatform>();
+}
 } // namespace
 } // namespace platform::host
 

@@ -19,7 +19,7 @@ public:
 private:
     void permute(float* re, float* im) const noexcept;
     int n_ = 0;
-    std::vector<int> swaps_;        // pairs (i, j), i < j, of the bit-reversal permutation
-    std::vector<float> wr_, wi_;    // stage h (h = 1, 2, 4, …): entries [h − 1, 2h − 1)
+    std::vector<int> swaps_;     // pairs (i, j), i < j, of the bit-reversal permutation
+    std::vector<float> wr_, wi_; // stage h (h = 1, 2, 4, …): entries [h − 1, 2h − 1)
 };
 } // namespace engine::voice::stretch

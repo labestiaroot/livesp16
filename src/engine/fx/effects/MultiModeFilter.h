@@ -1,6 +1,6 @@
-// Multi-mode filter ("filter"; spec 02-features/effects/multimode-filter.md FX-520…524, FX-560/561, FX-580…582; research
-// docs/effects/multimode-filter.md, CC BY 4.0). Operation for operation equal to the MIT research model tools/fx/mmf.py
-// (pinned commit 8901c97) in the Reference quirk profile; its goldens are tests/golden/filter{,_48k}.
+// Multi-mode filter ("filter"; spec 02-features/effects/multimode-filter.md FX-520…524, FX-560/561, FX-580…582;
+// research docs/effects/multimode-filter.md, CC BY 4.0). Operation for operation equal to the MIT research model
+// tools/fx/mmf.py (pinned commit 8901c97) in the Reference quirk profile; its goldens are tests/golden/filter{,_48k}.
 //
 //   per 64-frame block:  apply changed parameters (CUTOFF, Q, GAIN, GLIDE, then TYPE + SLOPE → filter kind)
 //                        → filter container: cutoff/Q glide (one multiplicative step per 44.1 samples, accumulated),
@@ -22,9 +22,10 @@
 // Both only matter for a freshly built (or kClearState-cleared) instance; setQuirkProfile() on such an instance
 // re-arms them (the shell sends the profile at every activation, before the parameters, FX-053).
 //
-// Real time: prepare() allocates nothing (all state is inline, ≈ 1.6 KB per instance); process() is noexcept, exactly 64 frames
-// (FX-561), no libm per sample (tan/pow only at glide steps and parameter changes, ≤ 2 per block). processScalar() is the
-// scalar reference of process() (NEON: L/R in two lanes, gains 4-wide), bit-equal on normal input.
+// Real time: prepare() allocates nothing (all state is inline, ≈ 1.6 KB per instance); process() is noexcept, exactly
+// 64 frames (FX-561), no libm per sample (tan/pow only at glide steps and parameter changes, ≤ 2 per block).
+// processScalar() is the scalar reference of process() (NEON: L/R in two lanes, gains 4-wide), bit-equal on normal
+// input.
 #pragma once
 
 #include "engine/EngineApi.h"

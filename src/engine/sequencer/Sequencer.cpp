@@ -13,8 +13,14 @@ namespace
 constexpr double kEpsPpq = 1e-9;
 constexpr int kMaxGridPerSegment = 16; // ≥ (block + early + late window) / step at any tempo up to 999 BPM
 
-int floorDiv(double x) noexcept { return static_cast<int>(std::floor(x)); }
-long long floorDiv(long long a, long long b) noexcept { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+int floorDiv(double x) noexcept
+{
+    return static_cast<int>(std::floor(x));
+}
+long long floorDiv(long long a, long long b) noexcept
+{
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
 int wrapStep(int n, int len) noexcept
 {
     const int s = n % len;
@@ -152,7 +158,7 @@ void Sequencer::collect(const BlockContext& ctx, const stages::BlockBuffers::Tim
 // backwards, a pass start that is not whole passes later (a length edit the switcher saw first) — begins a new run.
 Sequencer::Where Sequencer::follow(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing) const noexcept
 {
-    Where w {timing.scene & 15, timing.pattern & 15, timing.patternStartPpq, 0, true};
+    Where w{timing.scene & 15, timing.pattern & 15, timing.patternStartPpq, 0, true};
     if (! hasPrev_ || w.scene != cur_.scene || w.pattern != cur_.pattern || ctx.startedThisBlock)
         return w;
     if (w.start == cur_.start)
@@ -218,7 +224,7 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, trigger::
                                                    : noBits;
                 if ((rec >> s & 1u) != 0)
                 {
-                    rec &= ~(std::uint64_t {1} << s); // the live hit already sounded this pass
+                    rec &= ~(std::uint64_t{1} << s); // the live hit already sounded this pass
                     continue;
                 }
                 if ((erase_ >> t & 1u) != 0)
@@ -271,7 +277,7 @@ void Sequencer::onLiveHit(const trigger::TriggerEvent& e, bool pitched) noexcept
     {
         // SEQ-044 (our choice): a hit late in the count-in (closer to step 1 than to the count-in's last grid point) is
         // recorded onto step 1 of the first pass, which starts at PPQ 0.
-        const Where first {cur_.scene, cur_.pattern, 0.0, 0, true};
+        const Where first{cur_.scene, cur_.pattern, 0.0, 0, true};
         record(track, e.velocity, p0_ + e.frame * ppf_, first, true, EngineEvent::kOriginLive, pitch);
         return;
     }
@@ -291,8 +297,8 @@ void Sequencer::onLiveHit(const trigger::TriggerEvent& e, bool pitched) noexcept
     record(track, e.velocity, hit, before ? prev_ : cur_, ! before, EngineEvent::kOriginLive, pitch);
 }
 
-void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, bool current,
-                       std::uint8_t origin, RecordPitch pitch) noexcept
+void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, bool current, std::uint8_t origin,
+                       RecordPitch pitch) noexcept
 {
     const PatternData* pd = patterns_[static_cast<std::size_t>(w.scene)][static_cast<std::size_t>(w.pattern)];
     const int len = pd != nullptr && pd->length > 0 ? pd->length : 16;
@@ -318,7 +324,7 @@ void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, b
     {
         const long long n = static_cast<long long>(passBase) + q.step + (q.wrapped ? len : 0); // its grid index
         const long long pass = w.pass + floorDiv(n, len);
-        const auto bit = std::uint64_t {1} << q.step;
+        const auto bit = std::uint64_t{1} << q.step;
         if (pass == supBase_)
             suppress_[static_cast<std::size_t>(track)] |= bit;
         else if (pass == supBase_ + 1)

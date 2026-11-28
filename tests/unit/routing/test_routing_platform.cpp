@@ -23,8 +23,14 @@
 
 namespace
 {
-std::uint32_t le32(const unsigned char* p) { return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24; }
-std::uint16_t le16(const unsigned char* p) { return static_cast<std::uint16_t>(p[0] | p[1] << 8); }
+std::uint32_t le32(const unsigned char* p)
+{
+    return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24;
+}
+std::uint16_t le16(const unsigned char* p)
+{
+    return static_cast<std::uint16_t>(p[0] | p[1] << 8);
+}
 
 std::vector<unsigned char> readFile(const std::string& path)
 {
@@ -35,7 +41,7 @@ std::vector<unsigned char> readFile(const std::string& path)
 void runFor(platform::AudioDevice& device, engine::AudioProcessor& p, const std::function<bool()>& done)
 {
     std::string info;
-    REQUIRE(device.start(platform::AudioConfig {}, p, info));
+    REQUIRE(device.start(platform::AudioConfig{}, p, info));
     INFO(info);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (! done() && std::chrono::steady_clock::now() < deadline)
@@ -60,7 +66,7 @@ public:
     }
     std::vector<float> l, r;
     std::size_t got = 0;
-    std::atomic<int> calls {0};
+    std::atomic<int> calls{0};
 };
 } // namespace
 
@@ -99,8 +105,8 @@ TEST_CASE("routing.platform: the file device with every port — MAIN 0/1, OUT3-
     CHECK(device.ports()[4].left == 8);
 
     auto e = enginetest::make(); // the test tone on track 1
-    const auto assign = core::builtinParams().idOf("routing.outAssign").value_or(core::ParamId {});
-    REQUIRE(e->bridge().post(engine::ParamChange {assign, 0, 2.0f, 0})); // scene 1 track 1 → OUT3-4
+    const auto assign = core::builtinParams().idOf("routing.outAssign").value_or(core::ParamId{});
+    REQUIRE(e->bridge().post(engine::ParamChange{assign, 0, 2.0f, 0})); // scene 1 track 1 → OUT3-4
     const auto violations = core::rt::violationCount();
     core::rt::setAbortOnViolation(false);
     runFor(device, *e, [&] { return device.stats().periods >= 60; });
@@ -113,12 +119,13 @@ TEST_CASE("routing.platform: the file device with every port — MAIN 0/1, OUT3-
     CHECK(le16(&wav[32]) == 24);
     const std::size_t frames = le32(&wav[40]) / 24;
     REQUIRE(frames > 4096);
-    std::array<int, 12> peak {};
+    std::array<int, 12> peak{};
     for (std::size_t n = 2048; n < frames; ++n) // after the assignment fade
         for (int c = 0; c < 12; ++c)
-            peak[static_cast<std::size_t>(c)] = std::max(
-                peak[static_cast<std::size_t>(c)],
-                std::abs(static_cast<int>(static_cast<std::int16_t>(le16(&wav[44 + n * 24 + static_cast<std::size_t>(2 * c)])))));
+            peak[static_cast<std::size_t>(c)] =
+                std::max(peak[static_cast<std::size_t>(c)],
+                         std::abs(static_cast<int>(
+                             static_cast<std::int16_t>(le16(&wav[44 + n * 24 + static_cast<std::size_t>(2 * c)])))));
     CHECK(peak[0] > 7900); // −12 dBFS ≈ 8190 on MAIN
     CHECK(peak[1] > 7900);
     CHECK(peak[2] > 7900); // OUT3-4 carries the track too (M + 6CH)
@@ -126,7 +133,7 @@ TEST_CASE("routing.platform: the file device with every port — MAIN 0/1, OUT3-
     for (int c = 4; c < 8; ++c)
         CHECK(peak[static_cast<std::size_t>(c)] == 0);
     CHECK(std::abs(peak[8] - peak[0] / 2) <= 1); // PHONES: cue MASTER × HEADPHONES 100 (−6 dB)
-    CHECK(peak[10] == 0);                         // FILTER SEND: silent (written by the AFS slot only)
+    CHECK(peak[10] == 0);                        // FILTER SEND: silent (written by the AFS slot only)
     std::filesystem::remove(path);
 }
 
@@ -171,7 +178,7 @@ TEST_CASE("routing.platform: the file input stand-in reaches AudioIO::in, looped
     platform::linux_desktop::FileAudioDevice bad(out, 1.0, {false, (dir / "no-such-input.wav").string()});
     std::string info;
     InputRecorder none(1);
-    CHECK_FALSE(bad.start(platform::AudioConfig {}, none, info));
+    CHECK_FALSE(bad.start(platform::AudioConfig{}, none, info));
     CHECK(info.find("input") != std::string::npos);
     std::filesystem::remove(in);
     std::filesystem::remove(out);

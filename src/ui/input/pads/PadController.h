@@ -39,7 +39,14 @@
 
 namespace ui::input::pads
 {
-enum class PadMode : std::uint8_t { Play, Track, Mute, Slice, Scale }; // PAD-001 (none lit = Play); = pads.mode
+enum class PadMode : std::uint8_t
+{
+    Play,
+    Track,
+    Mute,
+    Slice,
+    Scale
+}; // PAD-001 (none lit = Play); = pads.mode
 
 // The one selected track (TRK-041: exactly one, default track 1). The shell's UI state implements it in the app;
 // SimpleSelection is the stand-alone one.
@@ -60,7 +67,10 @@ private:
     int track_ = 0;
 };
 // TRK-041: the rotary selector moves the selection, wrapping 16 → 1 and 1 → 16.
-constexpr int wrapTrack(int track, int detents) noexcept { return ((track + detents) % 16 + 16) % 16; }
+constexpr int wrapTrack(int track, int detents) noexcept
+{
+    return ((track + detents) % 16 + 16) % 16;
+}
 
 class PadController
 {
@@ -68,8 +78,8 @@ public:
     PadController(core::CommandBus&, engine::EngineBridge&, Selection&,
                   const core::ParamRegistry& params = core::builtinParams());
 
-    void onModeKey(PadMode);    // a mode key press: one-hot, the lit key turns its mode off
-    void onShift(bool held);    // SHIFT state (the engine needs it for pad hits from the reader thread)
+    void onModeKey(PadMode); // a mode key press: one-hot, the lit key turns its mode off
+    void onShift(bool held); // SHIFT state (the engine needs it for pad hits from the reader thread)
     void onPad(int pad, int rawVelocity, bool shift, bool pressed, double nowMs, bool sentDirect = true);
     // Convenience for the input dispatcher: pad, mode-key and SHIFT events; true when the event was consumed (SHIFT
     // is observed, never consumed). Panel and keyboard presses count as sent directly (UI-118).
@@ -125,16 +135,16 @@ private:
     bool shift_ = false;
     VelocityCurve curve_ = VelocityCurve::Linear;
     int fixed_ = 100;
-    double holdMs_ = 0;                 // PAD MODE SELECT RESPONSE (0 = IMMEDIATELY)
-    PadMode heldMode_ = PadMode::Play;  // the mode key held under OVER 1sec (Play = none)
-    double heldSinceMs_ = -1;           // the first frame that saw it held
+    double holdMs_ = 0;                        // PAD MODE SELECT RESPONSE (0 = IMMEDIATELY)
+    PadMode heldMode_ = PadMode::Play;         // the mode key held under OVER 1sec (Play = none)
+    double heldSinceMs_ = -1;                  // the first frame that saw it held
     bool muteDown_ = false, soloUsed_ = false; // the MUTE key is held; a pad was used meanwhile
     PadMode modeBeforeMute_ = PadMode::Play;   // the mode the MUTE press found (restored after a solo gesture)
     double muteDownMs_ = 0;
     int postedSelection_ = -1;
-    std::array<double, 16> lastHit_ {};    // per track (PLAY / TRACK / MUTE lamps)
-    std::array<double, 16> lastPadHit_ {}; // per pad (SLICE / SCALE lamps: all pads show the selected track)
-    std::array<std::uint16_t, 16> seenHits_ {}; // the engine's hit counts at the last observeHits
+    std::array<double, 16> lastHit_{};         // per track (PLAY / TRACK / MUTE lamps)
+    std::array<double, 16> lastPadHit_{};      // per pad (SLICE / SCALE lamps: all pads show the selected track)
+    std::array<std::uint16_t, 16> seenHits_{}; // the engine's hit counts at the last observeHits
     bool hitsSeen_ = false;
     mutable double lastPaintMs_ = -1e12;
 };

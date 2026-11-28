@@ -44,14 +44,14 @@ TEST_CASE("feeds: silence meters zero; the playhead counts blocks", "[engine][fe
 TEST_CASE("feeds: MeterAccumulator keeps the max of the period and resets after publishing", "[engine][feeds]")
 {
     engine::feeds::MeterAccumulator acc;
-    alignas(16) float a[64] {}, b[64] {};
+    alignas(16) float a[64]{}, b[64]{};
     a[10] = -0.5f;
     b[3] = 0.75f;
     acc.addMaster(a, b, 64);
     a[10] = 0.1f;
     acc.addMaster(a, b, 64);
     acc.addTrack(5, b, a, 64);
-    engine::MeterFeed m {};
+    engine::MeterFeed m{};
     acc.fill(m, 42);
     CHECK(m.blockIndex == 42);
     CHECK(m.masterPeak[0] == 0.5f);
@@ -59,7 +59,7 @@ TEST_CASE("feeds: MeterAccumulator keeps the max of the period and resets after 
     CHECK(m.masterRms[1] == Catch::Approx(std::sqrt(2 * 0.75 * 0.75 / 128.0)));
     CHECK(m.trackPeak[5][0] == 0.75f);
     CHECK(m.trackPeak[5][1] == 0.1f);
-    engine::MeterFeed n {};
+    engine::MeterFeed n{};
     acc.fill(n, 43);
     CHECK(n.masterPeak[0] == 0.0f);
     CHECK(n.masterRms[0] == 0.0f);
@@ -68,23 +68,25 @@ TEST_CASE("feeds: MeterAccumulator keeps the max of the period and resets after 
 TEST_CASE("feeds: a UI thread reads consistent snapshots while the audio thread publishes", "[engine][feeds]")
 {
     engine::feeds::EngineFeeds feeds;
-    std::atomic<bool> stop {false};
-    std::atomic<int> torn {0}, reads {0};
-    std::thread ui([&] {
-        std::uint64_t last = 0;
-        while (! stop.load())
+    std::atomic<bool> stop{false};
+    std::atomic<int> torn{0}, reads{0};
+    std::thread ui(
+        [&]
         {
-            const auto& p = feeds.playhead();
-            // the writer stores blockIndex in both places: a torn read would differ
-            if (static_cast<std::uint64_t>(p.ppq) != p.blockIndex || p.blockIndex < last)
-                torn.fetch_add(1);
-            last = p.blockIndex;
-            reads.fetch_add(1);
-        }
-    });
+            std::uint64_t last = 0;
+            while (! stop.load())
+            {
+                const auto& p = feeds.playhead();
+                // the writer stores blockIndex in both places: a torn read would differ
+                if (static_cast<std::uint64_t>(p.ppq) != p.blockIndex || p.blockIndex < last)
+                    torn.fetch_add(1);
+                last = p.blockIndex;
+                reads.fetch_add(1);
+            }
+        });
     while (reads.load() == 0) // Release builds publish 200k blocks in ~1 ms: make sure the reader really overlaps
         std::this_thread::yield();
-    engine::PlayheadFeed p {};
+    engine::PlayheadFeed p{};
     for (std::uint64_t i = 1; i <= 200000; ++i)
     {
         p.ppq = static_cast<double>(i);
@@ -105,7 +107,7 @@ TEST_CASE("feeds: engine events are lossless up to the queue size", "[engine][fe
                                  static_cast<std::int16_t>(i), 0}));
     CHECK_FALSE(feeds.pushEvent({engine::EngineEvent::Kind::Overload}));
     CHECK(feeds.droppedEvents() == 1);
-    engine::EngineEvent e {};
+    engine::EngineEvent e{};
     int n = 0;
     while (feeds.popEvent(e))
         CHECK(e.value == n++);

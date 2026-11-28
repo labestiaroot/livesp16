@@ -4,10 +4,11 @@
 // MODE, track.muteMode, between SOUND = STOP SOUND, the default, and STEPS = STOP STEPS; focused, the knob strip
 // binds it too), four header action slots, six fixed ModuleCard slots per
 // track type with connectors only between chain neighbours, the wide SEQUENCE card and under it the MOTION bar (the
-// track's recorded motion; a tap opens the MOTION page, ui/screens/motion). A SAMPLE track's first header action is MOTION RECORD (track.motionRec: knob turns
-// while recording write motion; red LED = enabled). Nothing moves when a later package registers its screen (UID-665): every
-// card is drawn at its fixed slot from the start; cards whose screen is not registered (FX1/FX2, LFO, SEQUENCE,
-// NOTE/CC) are focusable and bind their strip tab, and the second tap does nothing until the screen exists.
+// track's recorded motion; a tap opens the MOTION page, ui/screens/motion). A SAMPLE track's first header action is
+// MOTION RECORD (track.motionRec: knob turns while recording write motion; red LED = enabled). Nothing moves when a
+// later package registers its screen (UID-665): every card is drawn at its fixed slot from the start; cards whose
+// screen is not registered (FX1/FX2, LFO, SEQUENCE, NOTE/CC) are focusable and bind their strip tab, and the second tap
+// does nothing until the screen exists.
 //   - First tap / rotary focus binds the strip to the focused item (UI-223, UID-155), the second tap or a push opens
 //     it; BACK from a module page returns with the focus on that module (UI-009).
 //   - Opened: focus on BROWSE (SAMPLE, UI-222), SAMPLING/EDIT (THRU), SELECT CH (MIDI / AS-1).
@@ -27,6 +28,7 @@
 #include "ui/screens/miditrack/As1Popups.h"
 #include "ui/screens/motion/MotionLanes.h"
 #include "ui/screens/playback/SampleViews.h"
+#include "ui/screens/plugin/PluginSlots.h"
 #include "ui/shell/Layout.h"
 #include "ui/shell/Popup.h"
 #include "ui/theme/Draw.h"
@@ -81,7 +83,10 @@ constexpr StripSpec kBrowseStrip{"BROWSE", {}}, kLiveStrip{"LIVE SAMPLING", {}},
     kScaleStrip{"SET SCALE", {"scaleMidi.area", "", "scaleMidi.root", "", "", ""}},
     kLimiterStrip{"SOFT LIMITER", {"mixer.softLimiter", "", "", "", "", ""}},
     kMotionRecStrip{"MOTION RECORD", {"track.motionRec", "", "", "", "", ""}}, kMotionStrip{"MOTION", {}},
-    kMuteModeStrip{"MUTE MODE", {"track.muteMode", "", "", "", "", ""}};
+    kMuteModeStrip{"MUTE MODE", {"track.muteMode", "", "", "", "", ""}}, kPluginStrip{"PLUGIN", {}},
+    kSelectPluginStrip{"SELECT PLUGIN", {}}, kPluginPresetsStrip{"PRESETS", {}},
+    kNestedRackStrip{"L2 RACK", {"track.volume", "track.pan", "track.chokeGroup", "track.triggerMode", "", ""}},
+    kScatterStrip{"SCATTER", {"scatter.pattern", "scatter.depth", "scatter.hold", "scatter.quantize", "", ""}};
 
 // --- the six slots and four header actions per track type (track-menu.md "The six slots per track type") ---
 struct Card
@@ -125,9 +130,11 @@ const Card kLfo{"lfo", "LFO", Thumb::Lfo, "track.lfo", &kLfoStrip};
 const Card kNote{"note", "NOTE", Thumb::Keys, "track.note", &kNoteStrip};
 const Card kCc1{"cc1", "CC1", Thumb::Port, "track.cc1", &kCc1Strip, false, 1};
 const Card kCc2{"cc2", "CC2", Thumb::Port, "track.cc2", &kCc2Strip, false, 2};
+const Card kPlugin{"plugin", "PLUGIN : NONE", Thumb::Plugin, "track.plugin", &kPluginStrip};
+const Card kNestedRack{"nestedRack", "L2 RACK", Thumb::Keys, "track.nestedRack", &kNestedRackStrip};
 
-const Chain kChains[4] = {
-    // Sample
+const Chain kChains[9] = {
+    // 0: Sample
     {{kPlayback, kAmp, kFx1, kFx2, kMixer, kLfo},
      0b0111,
      true,
@@ -136,7 +143,7 @@ const Chain kChains[4] = {
       Action{AK::Button, "BROWSE", "track.browse", {}, &kBrowseStrip},
       Action{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}},
      2},
-    // Midi
+    // 1: Midi
     {{kNote, kCc1, kCc2, kNoCard, kMixer, kLfo},
      0b0011,
      true,
@@ -145,14 +152,14 @@ const Chain kChains[4] = {
       Action{AK::Value, "PROG CHANGE", "midi.progChange", "000", &kProgStrip},
       Action{AK::Button, "SET SCALE", "track.setScaleMidi", {}, &kScaleStrip}},
      0},
-    // Thru
+    // 2: Thru
     {{kNoCard, kNoCard, kFx1, kFx2, kMixer, kLfo},
      0b0100,
      false,
      {Action{}, Action{}, Action{AK::Toggle, "SOFT LIMITER", {}, {}, &kLimiterStrip, "mixer.softLimiter"},
       Action{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}},
      3},
-    // Instrument (AS-1 profile, MID-060)
+    // 3: Instrument (AS-1 profile, MID-060)
     {{kNote, kCc1, kCc2, kNoCard, kMixer, kLfo},
      0b0011,
      true,
@@ -161,8 +168,53 @@ const Chain kChains[4] = {
       Action{AK::Value, "PROG CHANGE", "as1.progChange", "P01", &kAs1ProgStrip},
       Action{AK::Button, "SET SCALE", "track.setScaleMidi", {}, &kScaleStrip}},
      0},
+    // 4: NestedRack (L2 48-slot nested rack)
+    {{kNestedRack, kFx1, kFx2, kNoCard, kMixer, kLfo},
+     0b0011,
+     true,
+     {Action{AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
+      Action{AK::Button, "L2 RACK", "track.nestedRack", {}, &kNestedRackStrip},
+      Action{AK::Button, "SCATTER", "scatter", {}, &kScatterStrip},
+      Action{AK::Button, "BROWSE", "track.browse", {}, &kBrowseStrip}},
+     1},
+    // 5: WarpedStem
+    {{kPlayback, kAmp, kFx1, kFx2, kMixer, kLfo},
+     0b0111,
+     true,
+     {Action{AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
+      Action{AK::Button, "SCATTER", "scatter", {}, &kScatterStrip},
+      Action{AK::Button, "BROWSE", "track.browse", {}, &kBrowseStrip},
+      Action{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}},
+     2},
+    // 6: LiveLooper
+    {{kPlayback, kAmp, kFx1, kFx2, kMixer, kLfo},
+     0b0111,
+     true,
+     {Action{AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
+      Action{AK::Button, "LIVE SAMPLING", "sampling.live", {}, &kLiveStrip},
+      Action{AK::Button, "SCATTER", "scatter", {}, &kScatterStrip},
+      Action{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}},
+     1},
+    // 7: InProcessSynth (internal DSP / Zyn synth host)
+    {{kPlugin, kFx1, kFx2, kNoCard, kMixer, kLfo},
+     0b0011,
+     true,
+     {Action{AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
+      Action{AK::Button, "PRESETS", "plugin.presets", {}, &kPluginPresetsStrip},
+      Action{AK::Button, "SELECT SYNTH", "plugin.select", {}, &kSelectPluginStrip},
+      Action{AK::Button, "SCATTER", "scatter", {}, &kScatterStrip}},
+     2},
+    // 8: Plugin (external LV2 / CLAP / custom-UI plugin host)
+    {{kPlugin, kFx1, kFx2, kNoCard, kMixer, kLfo},
+     0b0011,
+     true,
+     {Action{AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
+      Action{AK::Button, "PRESETS", "plugin.presets", {}, &kPluginPresetsStrip},
+      Action{AK::Button, "SELECT PLUGIN", "plugin.select", {}, &kSelectPluginStrip},
+      Action{AK::Button, "OPEN UI", "track.plugin", {}, &kPluginStrip}},
+     2},
 };
-constexpr std::string_view kTypeBadges[] = {"SMPL", "MIDI", "THRU", "AS-1"};
+constexpr std::string_view kTypeBadges[] = {"SMPL", "MIDI", "THRU", "AS-1", "RACK", "WARP", "LOOP", "SYNT", "PLUG"};
 
 // Focus items: 0–3 header actions, 4–9 cards, 10 SEQUENCE, 11 MOTION, 12 the MUTE MODE button. The rotary visits them
 // in screen order: the MUTE button (left of the header actions) first.
@@ -198,6 +250,7 @@ public:
         {
             mode_ = mode;
             focus_ = chain().openFocus;
+            boundFocus_ = -2;
         }
         bindFocused();
         const auto colour = theme::trackColour(m1::padColour(sh, t));
@@ -257,10 +310,10 @@ public:
     }
 
 private:
-    const Chain& chain() const noexcept { return kChains[mode_ & 3]; }
+    const Chain& chain() const noexcept { return kChains[std::clamp(mode_, 0, 8)]; }
     static RectF itemRect(int i) noexcept
     {
-        return i < kCard0       ? actionRect(i)
+        return i < kCard0         ? actionRect(i)
                : i == kSeqItem    ? kSequence
                : i == kMotionItem ? kMotion
                : i == kMuteItem   ? kMuteModeHit
@@ -329,7 +382,7 @@ private:
     {
         const auto& env = fx::environment();
         const auto& params = shell_->params();
-        FxKey k {env.slotAccess().effect(slot, state_->scene, state_->selectedTrack), false};
+        FxKey k{env.slotAccess().effect(slot, state_->scene, state_->selectedTrack), false};
         if (const auto* d = fx::findEffect(env.effectRegistry(), k.effect))
             if (const auto* sync = fx::syncOption(params, slot, *d))
                 k.sync = shell_->values().get(*sync, fx::scopeOf(*sync, state_->scene, state_->selectedTrack)) >= 0.5f;
@@ -354,14 +407,14 @@ private:
                 if (s != nullptr && k.sync)
                     if (const auto* div = fx::syncForm(params, *s))
                         s = div;
-                strip.columns[n] = s != nullptr ? s->id : std::string_view {};
+                strip.columns[n] = s != nullptr ? s->id : std::string_view{};
             }
         return &strip;
     }
     void bindFocused() const
     {
         // A FX card follows its slot: a new effect or a SYNC change rebinds the strip while the card stays focused.
-        FxKey key {};
+        FxKey key{};
         if (focus_ >= kCard0 && focus_ < kSeqItem)
         {
             const auto id = chain().cards[static_cast<std::size_t>(focus_ - kCard0)].id;
@@ -393,6 +446,8 @@ private:
             return "midi.cc1Bypass";
         if (id == "cc2")
             return "midi.cc2Bypass";
+        if (id == "plugin")
+            return "plugin";
         return {};
     }
     bool bypassedCard(int i) const
@@ -401,12 +456,14 @@ private:
         const int t = state_->selectedTrack;
         if (id == "fx1" || id == "fx2")
             return fx::environment().slotAccess().bypass(id == "fx1" ? fx::Slot::Fx1 : fx::Slot::Fx2, state_->scene, t);
+        if (id == "plugin")
+            return plugin::environment().pluginAccess().bypass(state_->scene, t);
         return ! id.empty() && m1::trackFlag(*shell_, id, t);
     }
     bool bypassable(int i) const
     {
         const auto id = bypassId(i);
-        return id == "fx1" || id == "fx2" || (! id.empty() && shell_->params().find(id) != nullptr);
+        return id == "fx1" || id == "fx2" || id == "plugin" || (! id.empty() && shell_->params().find(id) != nullptr);
     }
     bool toggleBypass(int i)
     {
@@ -417,6 +474,8 @@ private:
         if (id == "fx1" || id == "fx2")
             fx::environment().slotAccess().setBypass(id == "fx1" ? fx::Slot::Fx1 : fx::Slot::Fx2, state_->scene,
                                                      state_->selectedTrack, on);
+        else if (id == "plugin")
+            plugin::environment().pluginAccess().setBypass(state_->scene, state_->selectedTrack, on);
         else
             m1::setTrackParam(*shell_, id, state_->selectedTrack, on ? 1.0f : 0.0f);
         return true;
@@ -499,7 +558,17 @@ private:
             std::snprintf(buf.data(), buf.size(), "%.*s : %.*s", static_cast<int>(fx::tab(slot).size()),
                           fx::tab(slot).data(), static_cast<int>(name.size()), name.data());
             m.title = buf.data();
-            m.effect = d != nullptr ? d->id : std::string_view {};
+            m.effect = d != nullptr ? d->id : std::string_view{};
+        }
+        else if (cd.id == "plugin")
+        {
+            const auto& acc = plugin::environment().pluginAccess();
+            const bool loaded = acc.hasLoaded(state_->scene, state_->selectedTrack);
+            const auto pname = loaded ? acc.loadedName(state_->scene, state_->selectedTrack) : std::string_view("NONE");
+            std::snprintf(pluginTitle_.data(), pluginTitle_.size(), "PLUGIN : %.*s", static_cast<int>(pname.size()),
+                          pname.data());
+            m.title = pluginTitle_.data();
+            m.effect = loaded ? acc.loadedId(state_->scene, state_->selectedTrack) : std::string_view{};
         }
         m.thumb = cd.thumb;
         m.port = cd.port;
@@ -567,8 +636,8 @@ private:
         char number[4];
         std::snprintf(number, sizeof number, "%d", t);
         dl.text(48, 185, Align::Centre, TextStyleId::Label, s.hasContent ? p.onAccent : p.text1, number);
-        float x = badge(72, kTypeBadges[mode_ & 3], colour, p.onAccent, 0);
-        if (mode_ == 0 && s.hasContent)
+        float x = badge(72, kTypeBadges[std::clamp(mode_, 0, 8)], colour, p.onAccent, 0);
+        if ((mode_ == 0 || mode_ == 5 || mode_ == 6) && s.hasContent)
         {
             x = badge(x, s.stretchBadge, p.surface3, p.text2, 0);
             x = badge(x, s.loopGlyph, p.surface3, colour, 32);
@@ -670,7 +739,8 @@ private:
             return as1BankText(stored("midi.bankMsb"), stored("midi.bankLsb"));
         if (a.opens == "as1.progChange")
             return as1ProgramText(core::midi::as1::programShown(stored("midi.program")));
-        auto three = [](char* out, int v) { v < 0 ? std::snprintf(out, 4, "---") : std::snprintf(out, 4, "%03d", v & 127); };
+        auto three = [](char* out, int v)
+        { v < 0 ? std::snprintf(out, 4, "---") : std::snprintf(out, 4, "%03d", v & 127); };
         char m[4], l[4], pg[4];
         three(m, static_cast<int>(std::lround(m1::trackParam(*shell_, "midi.bankMsb", t, -1))));
         three(l, static_cast<int>(std::lround(m1::trackParam(*shell_, "midi.bankLsb", t, -1))));
@@ -738,7 +808,8 @@ private:
         if (params == 0)
             motionText_.set("NO MOTION");
         else
-            motionText_.format("%d PARAM%s \xC2\xB7 %d STEP%s", params, params == 1 ? "" : "S", steps, steps == 1 ? "" : "S");
+            motionText_.format("%d PARAM%s \xC2\xB7 %d STEP%s", params, params == 1 ? "" : "S", steps,
+                               steps == 1 ? "" : "S");
         dl.text(r.x + 128, cy, Align::Left, TextStyleId::Caption, params == 0 ? p.text3 : p.text2, motionText_.view());
         // The steps holding motion, across the pattern.
         const float x0 = r.x + 360, w = r.w - 360 - 200;
@@ -746,7 +817,7 @@ private:
         if (pat != nullptr)
             for (int s = 0; s < length; ++s)
             {
-                const auto& c = pat->steps[static_cast<std::size_t>(s)][static_cast<std::size_t>(t0 & 15)];
+                const auto& c = pat->stepAt(s, t0 & 15);
                 if (c.lockIndex == core::model::Step::kNoLocks || c.lockIndex >= pat->locks.size() ||
                     pat->locks[c.lockIndex].mask == 0)
                     continue;
@@ -768,10 +839,11 @@ private:
     ShellApi* shell_;
     UiState* state_;
     mutable int mode_ = 0, focus_ = 2, boundFocus_ = -2;
-    mutable FxKey boundFx_ {};
-    mutable std::array<StripSpec, 2> fxStrips_ {};
+    mutable FxKey boundFx_{};
+    mutable std::array<StripSpec, 2> fxStrips_{};
     mutable int fxStripIndex_ = 0;
-    mutable std::array<std::array<char, 40>, 2> fxTitle_ {};
+    mutable std::array<std::array<char, 40>, 2> fxTitle_{};
+    mutable std::array<char, 40> pluginTitle_{};
     mutable m1::SampleView view_{};
     mutable std::array<FixedText<16>, 4> values_{}; // BANK SELECT / PROG CHANGE value texts
     mutable FixedText<40> motionText_{};
@@ -790,6 +862,11 @@ void trackTypes(std::string_view, std::vector<ListItem>& out)
     out.push_back({"THRU", {}, {}, 2});
     out.push_back({"MIDI", {}, {}, 1});
     out.push_back({"TORAIZ AS-1", {}, {}, 3});
+    out.push_back({"NESTED RACK", {}, {}, 4});
+    out.push_back({"WARPED STEM", {}, {}, 5});
+    out.push_back({"LIVE LOOPER", {}, {}, 6});
+    out.push_back({"IN-PROCESS SYNTH", {}, {}, 7});
+    out.push_back({"PLUGIN", {}, {}, 8});
 }
 constexpr ListSpec kTrackTypeList{
     .id = "track.type", .title = "TRACK TYPE", .source = "trackTypes", .binds = "track.mode"};
@@ -814,6 +891,16 @@ APP_REGISTER_MODULE((ui::ModuleChainSpec{core::model::TrackMode::Thru, 0, {"", "
 APP_REGISTER_MODULE((ui::ModuleChainSpec{core::model::TrackMode::Midi, 0, {"note", "cc1", "cc2", "", "mixer", "lfo"}}))
 APP_REGISTER_MODULE((ui::ModuleChainSpec{
     core::model::TrackMode::Instrument, 0, {"note", "cc1", "cc2", "", "mixer", "lfo"}}))
+APP_REGISTER_MODULE((ui::ModuleChainSpec{
+    core::model::TrackMode::NestedRack, 0, {"nestedRack", "fx1", "fx2", "", "mixer", "lfo"}}))
+APP_REGISTER_MODULE((ui::ModuleChainSpec{
+    core::model::TrackMode::WarpedStem, 0, {"playback", "ampEnvelope", "fx1", "fx2", "mixer", "lfo"}}))
+APP_REGISTER_MODULE((ui::ModuleChainSpec{
+    core::model::TrackMode::LiveLooper, 0, {"playback", "ampEnvelope", "fx1", "fx2", "mixer", "lfo"}}))
+APP_REGISTER_MODULE((ui::ModuleChainSpec{
+    core::model::TrackMode::InProcessSynth, 0, {"plugin", "fx1", "fx2", "", "mixer", "lfo"}}))
+APP_REGISTER_MODULE((ui::ModuleChainSpec{
+    core::model::TrackMode::Plugin, 0, {"plugin", "fx1", "fx2", "", "mixer", "lfo"}}))
 APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "track.menu",
                                     .title = "TRACK MENU",
                                     .parent = "home",

@@ -21,16 +21,27 @@
 // frame, a write only on change); setEnabled / setLoop / setLimit happen before the sources start.
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <cstdint>
 
 namespace platform::imx6::panel
 {
 class AnalogBoard
 {
 public:
+    enum class DacCurveMode : std::uint8_t
+    {
+        Cubic,
+        ExponentialLut
+    };
+
     static constexpr int kSelectLine = 4 * 32 + 5; // GPIO5_IO05 SEL_xDSF/THRU
     static constexpr int kLimitLine = 4 * 32 + 6;  // GPIO5_IO06 LMT_xOFF/ON
     static constexpr int kDacMin = 4, kDacMax = 3276;
+    static constexpr float kSlewTauMs = 50.0f;
+    static constexpr float kMinStepMs = 3.0f;
+    static constexpr std::array<int, 5> kWriteOnlyPins{5, 93, 126, 133, 134};
 
     AnalogBoard() = default;
     ~AnalogBoard();
@@ -42,11 +53,14 @@ public:
     void setLoop(bool on) noexcept { loop_.store(on, std::memory_order_relaxed); } // the send/return loop is configured
     bool loop() const noexcept { return loop_.load(std::memory_order_relaxed); }
     void setLimit(bool on) noexcept { limit_.store(on, std::memory_order_relaxed); } // write LMT ON at the first switch
+    void setDacCurveMode(DacCurveMode mode) noexcept { curveMode_.store(mode, std::memory_order_relaxed); }
+    DacCurveMode dacCurveMode() const noexcept { return curveMode_.load(std::memory_order_relaxed); }
     void setFilterIn(bool in) noexcept;       // message thread: the select line (0 = filter in), on change only
-    void setHpCutoff(int value1023) noexcept; // message thread: the DAC code, on change only
+    void setHpCutoff(int value1023) noexcept; // message thread: 50 ms IIR slew + DAC code, on change only
+    int shadowPin(int line) const noexcept;   // H-05 write-only RAM shadow (-1 = unwritten)
 
     // The 12-bit DAC code of an afs.hpCutoff value 0–1023 (kDacMin…kDacMax; also for the tests).
-    static unsigned dacCode(int value1023) noexcept;
+    static unsigned dacCode(int value1023, DacCurveMode mode = DacCurveMode::ExponentialLut) noexcept;
     // The vendor driver's synchronous SPI write returns 0 on success, not the byte count (a generic driver would return
     // 2): both are a sent word, only −1 is an error.
     static constexpr bool dacWriteOk(long result) noexcept { return result == 0 || result == 2; }
@@ -56,11 +70,15 @@ public:
 
 private:
     bool writeLine(int line, unsigned char level, const char* what) noexcept;
-    std::atomic<bool> enabled_ {false}; // Imx6Platform::configure (setting filter_board, default on)
-    std::atomic<bool> loop_ {false};
-    std::atomic<bool> limit_ {true};
+    std::atomic<bool> enabled_{false}; // Imx6Platform::configure (setting filter_board, default on)
+    std::atomic<bool> loop_{false};
+    std::atomic<bool> limit_{true};
+    std::atomic<DacCurveMode> curveMode_{DacCurveMode::ExponentialLut};
     int gpioFd_ = -1, dacFd_ = -1;
     bool gpioFailed_ = false, dacFailed_ = false, limitDone_ = false;
     int lastIn_ = -1, lastCode_ = -1, dacErrors_ = 0;
+    float smoothedCode_ = static_cast<float>(kDacMin);
+    double lastCutoffMs_ = -1.0;
+    std::array<std::atomic<std::int8_t>, 5> shadowPins_{{-1, -1, -1, -1, -1}};
 };
 } // namespace platform::imx6::panel

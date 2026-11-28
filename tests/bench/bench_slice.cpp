@@ -22,7 +22,7 @@ namespace
 struct Buffer
 {
     std::vector<float> data;
-    core::audio::SampleBuffer buf {};
+    core::audio::SampleBuffer buf{};
     explicit Buffer(std::int64_t frames)
     {
         data.assign(static_cast<std::size_t>(frames + 16), 0.0f);
@@ -57,30 +57,34 @@ BENCH(bench_slice_pad_region, 1280)
     const auto table = core::slice::buildTable(s, 1 << 20);
     engine::voice::SlicePadLocks pads;
     pads.setMap(3, &table);
-    state.run([&] {
-        std::int64_t sum = 0;
-        for (int i = 0; i < 64; ++i)
+    state.run(
+        [&]
         {
-            const int slice = pads.slice(3, i & 15);
-            const auto* lock = pads.lock(slice);
-            float v = 0;
-            lock->get(engine::voice::kLockSlotSlice, v);
-            engine::voice::SliceRegion r;
-            if (engine::voice::sliceRegion(&table, 1 << 20, static_cast<int>(v), r))
-                sum += r.end - r.start;
-        }
-        pads.endBlock();
-        bench::doNotOptimize(sum);
-    });
+            std::int64_t sum = 0;
+            for (int i = 0; i < 64; ++i)
+            {
+                const int slice = pads.slice(3, i & 15);
+                const auto* lock = pads.lock(slice);
+                float v = 0;
+                lock->get(engine::voice::kLockSlotSlice, v);
+                engine::voice::SliceRegion r;
+                if (engine::voice::sliceRegion(&table, 1 << 20, static_cast<int>(v), r))
+                    sum += r.end - r.start;
+            }
+            pads.endBlock();
+            bench::doNotOptimize(sum);
+        });
 }
 
 BENCH(bench_slice_build, 10000)
 {
     const auto s = edited();
-    state.run([&] {
-        const auto t = core::slice::buildTable(s, 400000);
-        bench::doNotOptimize(t);
-    });
+    state.run(
+        [&]
+        {
+            const auto t = core::slice::buildTable(s, 400000);
+            bench::doNotOptimize(t);
+        });
 }
 
 BENCH(bench_slice_zero_cross, 100000)
@@ -88,11 +92,13 @@ BENCH(bench_slice_zero_cross, 100000)
     Buffer b(441000);
     const int window = services::analysis::windowFrames(b.buf);
     std::int64_t at = 1000;
-    state.run([&] {
-        const auto z = services::analysis::nearestZeroCrossing(b.buf, at, window);
-        at = (at + 99991) % 440000;
-        bench::doNotOptimize(z);
-    });
+    state.run(
+        [&]
+        {
+            const auto z = services::analysis::nearestZeroCrossing(b.buf, at, window);
+            at = (at + 99991) % 440000;
+            bench::doNotOptimize(z);
+        });
 }
 
 BENCH(bench_slice_block, 30000)
@@ -120,18 +126,20 @@ BENCH(bench_slice_block, 30000)
     (*sources)[0].setSample(&b.buf);
     (*sources)[0].setSliceMap(&table);
     pads.setMap(0, &table);
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     ctx.sampleRate = 44100.0;
     ctx.frames = engine::kBlockFrames;
     alignas(16) float l[engine::kBlockFrames], r[engine::kBlockFrames];
     int pad = 0;
-    state.run([&] {
-        for (int i = 0; i < 16; ++i)
-            router->pushLive(engine::TriggerNow {0, 100, 60, static_cast<std::int8_t>((pad + i) & 15)});
-        pad = (pad + 1) & 15;
-        router->process(ctx);
-        (*sources)[0].render(ctx, l, r);
-        bench::doNotOptimize(l);
-    });
+    state.run(
+        [&]
+        {
+            for (int i = 0; i < 16; ++i)
+                router->pushLive(engine::TriggerNow{0, 100, 60, static_cast<std::int8_t>((pad + i) & 15)});
+            pad = (pad + 1) & 15;
+            router->process(ctx);
+            (*sources)[0].render(ctx, l, r);
+            bench::doNotOptimize(l);
+        });
     (*sources)[0].setSample(nullptr);
 }

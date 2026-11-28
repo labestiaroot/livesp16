@@ -53,9 +53,12 @@ struct FileStamp
 {
     std::string bytes;
     juce::Time modified;
-    friend bool operator== (const FileStamp&, const FileStamp&) = default;
+    friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
-inline FileStamp stamp(const juce::File& f) { return {storetest::readBytes(f), f.getLastModificationTime()}; }
+inline FileStamp stamp(const juce::File& f)
+{
+    return {storetest::readBytes(f), f.getLastModificationTime()};
+}
 
 // Every file of a folder (relative path → bytes), to prove a tree was not touched.
 inline std::map<std::string, std::string> tree(const juce::File& folder)
@@ -94,7 +97,8 @@ struct Env
             lastReport = r;
             sync->syncAll(p);
         };
-        core::commands::setBridge(bus, [this](const core::ChangeSet& cs, const m::Project& p) { sync->onChange(cs, p); });
+        core::commands::setBridge(bus,
+                                  [this](const core::ChangeSet& cs, const m::Project& p) { sync->onChange(cs, p); });
     }
     ~Env()
     {
@@ -157,15 +161,15 @@ struct Env
     }
 
     std::shared_ptr<libtest::TempDir> tmp;
-    services::library::Workers workers {2};
+    services::library::Workers workers{2};
     services::library::SampleLibrary library;
     core::CommandBus bus;
-    services::library::SamplePool pool {workers, [this](const std::string& p) { return session->resolveSample(p); }};
+    services::library::SamplePool pool{workers, [this](const std::string& p) { return session->resolveSample(p); }};
     libtest::SwapEngine engine; // after the pool: releases its references before the pool frees the buffers
     std::unique_ptr<st::ProjectSession> session;
     std::unique_ptr<services::library::TrackSampleSync> sync;
-    st::Selection selection {};
+    st::Selection selection{};
     int replaced = 0;
-    st::LoadReport lastReport {};
+    st::LoadReport lastReport{};
 };
 } // namespace projtest

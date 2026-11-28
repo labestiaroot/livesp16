@@ -12,8 +12,8 @@ constexpr int kN = kBlockFrames;
 
 InputMonitor::InputMonitor() noexcept
 {
-    (void) core::GainLaw::gain(0); // the lazy table, here (message thread)
-    fade_.reset(true);             // off by default (the sampler switches it on, MIX-050)
+    (void)core::GainLaw::gain(0); // the lazy table, here (message thread)
+    fade_.reset(true);            // off by default (the sampler switches it on, MIX-050)
     level_.reset(core::GainLaw::gain(levelIndex_));
 }
 

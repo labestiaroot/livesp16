@@ -15,8 +15,8 @@
 // Values are the ParamSpecs transport.tempo, seq.swing, seq.recordQuantize, transport.metronome, transport.nudge; the
 // panel also writes the context bar's BPM / QUANTIZE texts (UiState) until the transport feeds them; the tap average
 // is core::musictime::TapTempo.
-#include "ui/screens/bpmquantize/BpmQuantizeAccess.h"
 #include "core/util/musictime/MusicTime.h"
+#include "ui/screens/bpmquantize/BpmQuantizeAccess.h"
 #include "ui/shell/Layout.h"
 #include "ui/shell/ParamAccess.h"
 #include "ui/shell/Popup.h"
@@ -30,8 +30,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
 
 namespace ui
 {
@@ -96,8 +96,39 @@ public:
         caption(dl, ctx, 120, 356, 336, "AUDIO INPUT BPM");
         caption(dl, ctx, 472, 356, 568, "NUDGE");
         dl.fill(kAudio, p.surface2, tk::radiusM);
-        dl.text(152, 420, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
-        Button::draw(dl, ctx, kSet, {"SET", ButtonStyle::Plain, true}); // P2/P3: no audio-input tempo yet (UID-633)
+        const bool hasAudioProvider = static_cast<bool>(audioBpmEnv().read);
+        const AudioBpmReading audio = hasAudioProvider ? audioBpmEnv().read() : AudioBpmReading{};
+        const bool inRange = std::isfinite(audio.bpm) && audio.bpm >= 40.0f && audio.bpm <= 220.0f;
+        const bool locked = audio.signalPresent && audio.hasLock && inRange;
+        const bool canSet = locked && ! external && tempo_ != nullptr;
+        if (hasAudioProvider)
+        {
+            dl.fill({kAudio.x + 16, kAudio.y + 8, 192, 4},
+                    locked ? p.accent : (audio.signalPresent ? p.text3 : p.borderStrong), 2);
+            if (locked)
+            {
+                audioBpmText_.format("%.1f", static_cast<double>(audio.bpm));
+                dl.text(152, 414, Align::Left, TextStyleId::ValueL, p.text1, audioBpmText_.view());
+                dl.text(152, 450, Align::Left, TextStyleId::Caption, p.accent, "LOCK");
+            }
+            else if (audio.signalPresent)
+            {
+                if (inRange)
+                    audioBpmText_.format("%.1f", static_cast<double>(audio.bpm));
+                else
+                    audioBpmText_.set("\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
+                dl.text(152, 414, Align::Left, TextStyleId::ValueL, p.text2, audioBpmText_.view());
+                dl.text(152, 450, Align::Left, TextStyleId::Caption, p.text3, "ANALYZING");
+            }
+            else
+            {
+                dl.text(152, 414, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
+                dl.text(152, 450, Align::Left, TextStyleId::Caption, p.text3, "NO SIGNAL");
+            }
+        }
+        else
+            dl.text(152, 420, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
+        Button::draw(dl, ctx, kSet, {"SET", canSet ? ButtonStyle::Primary : ButtonStyle::Plain, ! canSet});
         Button::draw(dl, ctx, kSlower, {"\xE2\x97\x80", ButtonStyle::Plain, external, held_ < 0});
         Button::draw(dl, ctx, kReset, {"RESET", ButtonStyle::Plain, true});
         Button::draw(dl, ctx, kFaster, {"\xE2\x96\xB6", ButtonStyle::Plain, external, held_ > 0});
@@ -119,7 +150,10 @@ public:
         dl.text(640, 664, Align::Centre, TextStyleId::Body, p.text3,
                 "Turn the selector to change the focused value \xC2\xB7 SHIFT + turn for 0.1 BPM \xC2\xB7 BACK closes");
     }
-    bool dirty(double nowMs) const override { return nowMs - tapAtMs_ < tk::motionFastMs + 20 || held_ != 0; }
+    bool dirty(double nowMs) const override
+    {
+        return static_cast<bool>(audioBpmEnv().read) || nowMs - tapAtMs_ < tk::motionFastMs + 20 || held_ != 0;
+    }
 
     bool handle(const io::ControlEvent& e, UiContext& ctx) override
     {
@@ -206,6 +240,29 @@ public:
             const int seg = std::clamp(static_cast<int>((x - kQuantize.x) / (kQuantize.w / 6)), 0, 5);
             shell_->values().set(*quantize_, 0, static_cast<float>(seg));
             focus_ = 2;
+            return true;
+        }
+        if (contains(kSet, x, y))
+        {
+            if (! external && tempo_ != nullptr && audioBpmEnv().read)
+            {
+                const auto r = audioBpmEnv().read();
+                const bool inRange = std::isfinite(r.bpm) && r.bpm >= 40.0f && r.bpm <= 220.0f;
+                if (r.signalPresent && r.hasLock && inRange)
+                {
+                    const float clamped =
+                        tempo_->clamp(static_cast<float>(std::round(static_cast<double>(r.bpm) * 10.0) / 10.0));
+                    shell_->values().set(*tempo_, 0, clamped);
+                    publish();
+                    char msg[48];
+                    std::snprintf(msg, sizeof msg, "BPM set to %.1f (Audio In)", static_cast<double>(clamped));
+                    ToastRequest toast;
+                    toast.text = msg;
+                    toast.hasGlyph = true;
+                    toast.glyph = glyph::Kind::Check;
+                    shell_->showToast(std::move(toast));
+                }
+            }
             return true;
         }
         if (contains(kSlower, x, y) || contains(kFaster, x, y))
@@ -295,6 +352,7 @@ private:
     double tapAtMs_ = -1e9;
     core::musictime::TapTempo tapTempo_;
     mutable FixedText<8> whole_, fraction_, swingText_;
+    mutable FixedText<16> audioBpmText_;
 };
 
 std::unique_ptr<Widget> makeBpmQuantize(const ScreenSpec&, const WidgetArgs& a)
@@ -302,6 +360,12 @@ std::unique_ptr<Widget> makeBpmQuantize(const ScreenSpec&, const WidgetArgs& a)
     return std::make_unique<BpmQuantizePanel>(a);
 }
 } // namespace
+
+AudioBpmEnv& audioBpmEnv() noexcept
+{
+    static AudioBpmEnv env;
+    return env;
+}
 
 int bpmQuantizeFocus(Widget* body)
 {

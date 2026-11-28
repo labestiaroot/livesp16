@@ -50,6 +50,7 @@ public:
     // ext.toggle.track (consumed), or track.triggerMode of a Toggle track (consumed: the router stays GATE); false =
     // not ours (the engine's own path applies it).
     bool onParam(const ParamChange&, TriggerRouter&) noexcept;
+    void swapTracks(int scene, int a, int b, TriggerRouter&) noexcept;
     // A live hit before TriggerRouter::pushLive; false = drop it. `hit` may be rewritten (a second press becomes the
     // release of the latching pad). Call only when the router can take the hit this block (pushLive would succeed).
     bool filter(TriggerNow& hit, const TriggerRouter&, std::uint64_t block) noexcept;
@@ -65,17 +66,17 @@ public:
 
 private:
     int trackOf(const TriggerNow& hit, const TriggerRouter& r) const noexcept; // −1 = the hit plays no track
-    void drop(int track) noexcept;                                            // latch → pending release
+    void drop(int track) noexcept;                                             // latch → pending release
 
-    core::ParamId toggleId_ {}, triggerModeId_ {};
-    std::array<std::uint16_t, 16> toggle_ {};                 // [scene] bit t = track t is TOGGLE
-    std::array<std::array<std::uint8_t, kTracks>, 16> mode_ {}; // [scene][track] the model's TRIGGER MODE (0/1)
-    std::uint16_t latched_ = 0;                               // current scene: bit t = track t's note is latched
-    std::uint16_t swallowPad_ = 0, swallowTrack_ = 0;         // the next release of pad p / posted track t is dropped
-    std::uint16_t pendingRelease_ = 0;                        // latched tracks whose release flush() posts
-    std::array<std::int8_t, kTracks> latchPad_ {};            // per track: the pad that latched it (−1 = posted hit)
-    std::array<std::uint8_t, kTracks> latchNote_ {};
-    std::array<std::uint64_t, kTracks> latchBlock_ {};        // the block the latch started in
+    core::ParamId toggleId_{}, triggerModeId_{};
+    std::array<std::uint16_t, 16> toggle_{};                   // [scene] bit t = track t is TOGGLE
+    std::array<std::array<std::uint8_t, kTracks>, 16> mode_{}; // [scene][track] the model's TRIGGER MODE (0/1)
+    std::uint16_t latched_ = 0;                                // current scene: bit t = track t's note is latched
+    std::uint16_t swallowPad_ = 0, swallowTrack_ = 0;          // the next release of pad p / posted track t is dropped
+    std::uint16_t pendingRelease_ = 0;                         // latched tracks whose release flush() posts
+    std::array<std::int8_t, kTracks> latchPad_{};              // per track: the pad that latched it (−1 = posted hit)
+    std::array<std::uint8_t, kTracks> latchNote_{};
+    std::array<std::uint64_t, kTracks> latchBlock_{}; // the block the latch started in
     int scene_ = 0;
     bool anyToggle_ = false;
 };

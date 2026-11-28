@@ -1,14 +1,14 @@
 #include "engine/mixer/MixerKernels.h"
 
 #if APP_MIXER_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 // Bit-exact parity with the float32 research model: no fused multiply-add anywhere in this file (MixerKernels.h).
 #if defined(__clang__)
- #pragma clang fp contract(off)
+#pragma clang fp contract(off)
 #elif defined(__GNUC__)
- #pragma GCC optimize("fp-contract=off")
+#pragma GCC optimize("fp-contract=off")
 #endif
 
 namespace engine::mixer::kernels
@@ -17,7 +17,10 @@ namespace scalar
 {
 namespace
 {
-inline float absf(float x) noexcept { return x < 0.0f ? -x : x; }
+inline float absf(float x) noexcept
+{
+    return x < 0.0f ? -x : x;
+}
 
 template <bool kRamp, bool kMute, bool kSend> StereoMeter stripT(const StripArgs& a, int n) noexcept
 {
@@ -151,7 +154,7 @@ struct MeterAcc
 template <bool kRamp, bool kMute, bool kSend> StereoMeter stripT(const StripArgs& a, int n) noexcept
 {
     MeterAcc m;
-    float32x4_t cpl {}, cpr {}, cs {}, cf {};
+    float32x4_t cpl{}, cpr{}, cs{}, cf{};
     if constexpr (! kRamp)
     {
         cpl = vdupq_n_f32(a.gains[PanL]);

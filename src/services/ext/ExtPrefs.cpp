@@ -12,11 +12,11 @@ constexpr std::string_view kOffOn[] = {"OFF", "ON"};
 } // namespace
 } // namespace services::ext
 
-APP_REGISTER_PREF((services::settings::PrefSpec {"ext.trk.toggle", "TOGGLE TRIGGER MODE", "Extensions",
-                                                 core::ParamType::Enum, 0, 1, 0, services::ext::kOffOn}))
-APP_REGISTER_PREF((services::settings::PrefSpec {"ext.midi.learn", "MIDI LEARN", "Extensions", core::ParamType::Enum,
-                                                 0, 1, 0, services::ext::kOffOn}))
-APP_REGISTER_PREF((services::settings::PrefSpec {"ext.interop.export", "PROJECT EXPORT (.PRJ)", "Extensions",
-                                                 core::ParamType::Enum, 0, 1, 0, services::ext::kOffOn}))
-APP_REGISTER_PREF((services::settings::PrefSpec {"ext.strip.record", "RECORD STRIP MOVES", "Extensions",
-                                                 core::ParamType::Enum, 0, 1, 0, services::ext::kOffOn}))
+APP_REGISTER_PREF((services::settings::PrefSpec{"ext.trk.toggle", "TOGGLE TRIGGER MODE", "Extensions",
+                                                core::ParamType::Enum, 0, 1, 0, services::ext::kOffOn}))
+APP_REGISTER_PREF((services::settings::PrefSpec{"ext.midi.learn", "MIDI LEARN", "Extensions", core::ParamType::Enum, 0,
+                                                1, 0, services::ext::kOffOn}))
+APP_REGISTER_PREF((services::settings::PrefSpec{"ext.interop.export", "PROJECT EXPORT (.PRJ)", "Extensions",
+                                                core::ParamType::Enum, 0, 1, 0, services::ext::kOffOn}))
+APP_REGISTER_PREF((services::settings::PrefSpec{"ext.strip.record", "RECORD STRIP MOVES", "Extensions",
+                                                core::ParamType::Enum, 0, 1, 0, services::ext::kOffOn}))

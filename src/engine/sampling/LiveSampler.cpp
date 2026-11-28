@@ -47,12 +47,16 @@ int boundaryFrame(const BlockContext& ctx, const stages::BlockBuffers::Timing& t
     double b = 0.0;
     switch (unit)
     {
-        case scene::SwitchUnit::Step: b = ceilTo(rel, scene::kQuartersPerStep); break;
-        case scene::SwitchUnit::Bar:
-            b = ceilTo(rel, scene::kQuartersPerBar);
-            b = b < pass ? b : pass;
-            break;
-        case scene::SwitchUnit::Pattern: b = rel <= kEps ? 0.0 : pass; break;
+    case scene::SwitchUnit::Step:
+        b = ceilTo(rel, scene::kQuartersPerStep);
+        break;
+    case scene::SwitchUnit::Bar:
+        b = ceilTo(rel, scene::kQuartersPerBar);
+        b = b < pass ? b : pass;
+        break;
+    case scene::SwitchUnit::Pattern:
+        b = rel <= kEps ? 0.0 : pass;
+        break;
     }
     return frameAt(ctx, ps + b);
 }
@@ -220,9 +224,14 @@ void LiveSampler::schedule(const BlockContext& ctx, int frame, std::int64_t head
                       (1ull << ls::TimeStretch) | (1ull << ls::Loop) | (1ull << ls::Reverse);
         locks_.values = lockValues_.data();
         locks_.change = lockChange_.data(); // Revert: the values belong to the loop note only
-        const trigger::TriggerEvent e {take_.track, 127, 0, trigger::TriggerKind::Full,
-                                       trigger::TriggerSource::Sequencer, static_cast<std::uint8_t>(frame), false,
-                                       &locks_};
+        const trigger::TriggerEvent e{take_.track,
+                                      127,
+                                      0,
+                                      trigger::TriggerKind::Full,
+                                      trigger::TriggerSource::Sequencer,
+                                      static_cast<std::uint8_t>(frame),
+                                      false,
+                                      &locks_};
         if (router->push(e))
         {
             loopFrame_ = head + frame;

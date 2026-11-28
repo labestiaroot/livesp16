@@ -12,7 +12,10 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 long lastAbove(const std::vector<float>& x, float level)
 {
@@ -29,9 +32,9 @@ TEST_CASE("stretch engine: a MASTER TEMPO pad hit follows the transport tempo at
     {
         auto e = enginetest::make(false);
         core::audio::retain(buf.get());
-        REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 0), buf.get()}));
-        REQUIRE(e->bridge().post(engine::ParamChange {id("playback.timeStretch"), 0, 2.0f, 0}));
-        REQUIRE(e->bridge().post(engine::ParamChange {id("transport.tempo"), 0, 60.0f, 0}));
+        REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 0), buf.get()}));
+        REQUIRE(e->bridge().post(engine::ParamChange{id("playback.timeStretch"), 0, 2.0f, 0}));
+        REQUIRE(e->bridge().post(engine::ParamChange{id("transport.tempo"), 0, 60.0f, 0}));
         e->stretchBank().setSampleTempo(0, 0, 120.0f);
         enginetest::render(*e, 1024, 256);
         REQUIRE(e->triggers().push({0, 127, 60, 0}));
@@ -49,7 +52,7 @@ TEST_CASE("stretch engine: a MASTER TEMPO pad hit follows the transport tempo at
         CHECK(e->trackSource(0).voice().stretching());
         CHECK(std::fabs(voicetest::frequency(again.l, 2048, 8192) - 440.0) <= 2.0);
         e->stretchBank().collect();
-        REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 0), nullptr}));
+        REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 0), nullptr}));
         enginetest::render(*e, 16384, 256);
         e->bridge().retirePending();
     }

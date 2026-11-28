@@ -80,7 +80,7 @@ protected:
 private:
     using Fixed = std::int64_t; // Q32.32
     static constexpr int kFrac = 32;
-    static constexpr Fixed kOne = Fixed {1} << kFrac;
+    static constexpr Fixed kOne = Fixed{1} << kFrac;
     static std::int64_t floorOf(Fixed x) noexcept { return x >> kFrac; } // arithmetic shift: floor for negatives
     static Fixed toFixed(double v) noexcept { return static_cast<Fixed>(v * 4294967296.0); }
 
@@ -92,7 +92,7 @@ private:
     double sampleRate_ = 44100.0;
     int channels_ = 2, maxBlock_ = 64, maxIn_ = 0;
     int tier_ = 0, pendingTier_ = 0, ahead_ = 0;
-    Geometry geo_ {};
+    Geometry geo_{};
     double timeRatio_ = 1.0, pitch_ = 1.0, ratio_ = 1.0;
     Fixed anaHop_ = 0, step_ = kOne; // Ha (core frames), resampler step (input frames per core frame)
 

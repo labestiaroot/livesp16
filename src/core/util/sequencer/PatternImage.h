@@ -10,7 +10,8 @@
 // as ObjectSwap{SwapSlot::Pattern, scene, pattern}, and destroys it itself when post() refuses it.
 //
 //   message thread:  PatternImage img; makePatternImage(model, img);  const void* obj = patternCompiler().build(img);
-//                    if (! bridge.post(ObjectSwap{{SwapSlot::Pattern, scene, pattern}, obj})) patternCompiler().destroy(obj);
+//                    if (! bridge.post(ObjectSwap{{SwapSlot::Pattern, scene, pattern}, obj}))
+//                    patternCompiler().destroy(obj);
 //
 // No engine linked (core-only tests, tools): patternCompiler().build is null.
 #pragma once
@@ -30,18 +31,18 @@ constexpr int kLockSlotOffset = 15, kLockSlotRetrigCount = 16, kLockSlotRetrigSp
 struct ImageCell // one track at one step; velocity 0 = no trigger (SEQ-010)
 {
     std::uint8_t velocity = 0;
-    std::uint8_t kind = 0;        // 0 FULL, 1 HALF, 2 PARAM (= model::TriggerType = engine::trigger::TriggerKind)
-    std::int8_t offset24 = 0;     // the step's OFF SET lock (slot 15), −24…+24; 0 without one
-    std::uint8_t retrigCount = 0; // slot 16 lock, 0 = none (the track value applies)
-    std::uint8_t retrigSpeed = 0; // slot 17 lock + 1, 0 = none
+    std::uint8_t kind = 0;              // 0 FULL, 1 HALF, 2 PARAM (= model::TriggerType = engine::trigger::TriggerKind)
+    std::int8_t offset24 = 0;           // the step's OFF SET lock (slot 15), −24…+24; 0 without one
+    std::uint8_t retrigCount = 0;       // slot 16 lock, 0 = none (the track value applies)
+    std::uint8_t retrigSpeed = 0;       // slot 17 lock + 1, 0 = none
     std::uint16_t lockIndex = kNoLocks; // into PatternImage::locks
 };
 
 struct ImageLocks // the p-locks of one cell, native units (frames, cents, 0–127, enum index; SEQ-024)
 {
     std::uint64_t mask = 0; // bit s = slot s locked
-    std::array<float, kImageLockSlots> values {};
-    std::array<std::uint8_t, kImageLockSlots> change {}; // 0 Revert, 1 Hold, 2 Glide (SEQ-021)
+    std::array<float, kImageLockSlots> values{};
+    std::array<std::uint8_t, kImageLockSlots> change{}; // 0 Revert, 1 Hold, 2 Glide (SEQ-021)
 };
 
 struct PatternImage

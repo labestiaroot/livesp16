@@ -110,7 +110,7 @@ TEST_CASE("phaser: the 192-sample ramps of the coefficient and the feedback (FX-
     CHECK(fb1 == Catch::Approx(0.396 + (0.99 - 0.396) / 3.0).margin(1e-4));
     run(p, 2);
     CHECK(p.feedbackNow() == 0.99f); // snapped to the target after 3 blocks
-    p.setParam(3, 0.2f); // a Frequency change: 192-sample coefficient ramp, then the snap
+    p.setParam(3, 0.2f);             // a Frequency change: 192-sample coefficient ramp, then the snap
     run(p, 2);
     CHECK(p.coefficient(0) != p.coefficientTarget(0));
     run(p, 1);

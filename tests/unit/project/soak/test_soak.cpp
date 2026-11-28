@@ -27,7 +27,7 @@ namespace
 std::int64_t residentBytes()
 {
 #if defined(__APPLE__)
-    mach_task_basic_info info {};
+    mach_task_basic_info info{};
     mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
     if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
         return 0;
@@ -51,14 +51,14 @@ TEST_CASE("project.soak: 24 h of scene switches and automated parameters (NFR-01
     const double seconds = soakSeconds != nullptr ? std::atof(soakSeconds) : 86400.0;
     auto& registry = core::builtinParams();
     engine::EngineSetup setup;
-    setup.resolveParam = [&registry](std::string_view id) { return registry.idOf(id).value_or(core::ParamId {}); };
+    setup.resolveParam = [&registry](std::string_view id) { return registry.idOf(id).value_or(core::ParamId{}); };
     auto engine = engine::createEngine(setup);
     fakes::FakeAudioDevice device;
     std::string info;
     platform::AudioConfig config;
     REQUIRE(device.start(config, *engine, info));
-    const auto params = std::vector<core::ParamId> {registry.idOf("track.volume").value_or(core::ParamId {}),
-                                                    registry.idOf("track.pan").value_or(core::ParamId {})};
+    const auto params = std::vector<core::ParamId>{registry.idOf("track.volume").value_or(core::ParamId{}),
+                                                   registry.idOf("track.pan").value_or(core::ParamId{})};
     const auto sceneQueue = registry.idOf("scene.queue");
 
     // The idle output before any hit (the fallback test tone of track 1 plays until the sample voices replace it).
@@ -89,11 +89,11 @@ TEST_CASE("project.soak: 24 h of scene switches and automated parameters (NFR-01
         if (p % 8 == 0)
             for (int t = 0; t < 16; ++t)
                 for (const auto id : params)
-                    if (id.valid() && ! bridge.post(engine::ParamChange {id, static_cast<std::uint16_t>(t),
-                                                                         static_cast<float>(rnd() % 128), 64}))
+                    if (id.valid() && ! bridge.post(engine::ParamChange{id, static_cast<std::uint16_t>(t),
+                                                                        static_cast<float>(rnd() % 128), 64}))
                         ++refused;
         if (p % 172 == 0 && sceneQueue) // ≈ every second: queue another scene/pattern
-            bridge.post(engine::ParamChange {*sceneQueue, 0xFFFF, static_cast<float>(rnd() % 256), 0});
+            bridge.post(engine::ParamChange{*sceneQueue, 0xFFFF, static_cast<float>(rnd() % 256), 0});
         if (p % 3 == 0)
             engine->triggers().push({static_cast<std::uint8_t>(rnd() % 16), 100, 60, -1});
         REQUIRE(device.runPeriods(1));
@@ -125,5 +125,5 @@ TEST_CASE("project.soak: 24 h of scene switches and automated parameters (NFR-01
     CHECK(engine->blocksRendered() >= totalPeriods * static_cast<std::uint64_t>(config.periodFrames / 64));
     CHECK(growth <= 10ll * 1024 * 1024);
     CHECK(peak <= idlePeak * 1.01f + 1.0e-4f); // back to the idle output: no voice left sounding
-    (void) load;
+    (void)load;
 }

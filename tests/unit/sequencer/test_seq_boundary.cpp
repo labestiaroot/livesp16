@@ -18,7 +18,10 @@ using core::model::TriggerType;
 
 namespace
 {
-long floorFrame(double steps, double st) { return static_cast<long>(std::floor(steps * st)); }
+long floorFrame(double steps, double st)
+{
+    return static_cast<long>(std::floor(steps * st));
+}
 
 // Every step of `track` holds a FULL trigger with velocity step + 1 (the hit names its pattern step).
 std::unique_ptr<core::model::Pattern> everyStep(int track, int length = 16)
@@ -239,7 +242,7 @@ TEST_CASE("seq.boundary: pause and CONTINUE keep the pattern phase", "[seq][engi
 TEST_CASE("seq.engine: every sequencer trigger sends the track's FX1 the six values, locked or stored (SEQ-026)",
           "[seq][engine][fx]")
 {
-    Rig rig(Rig::Full {});
+    Rig rig(Rig::Full{});
     const auto list = engine::fx::engineTypes(engine::fx::EffectRegistry::builtin(), engine::fx::SlotKind::Insert);
     const int type = engine::fx::typeIndexOf(list, "gainTest");
     REQUIRE(type >= 0);

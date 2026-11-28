@@ -26,19 +26,19 @@ struct LiveSamplingFeed
 {
     const core::sampling::CaptureRing* ring = nullptr; // null = no ring yet (empty view)
     double sampleRate = 44100;
-    double bpm = 120;       // the transport tempo (bar = 4 beats)
-    double ppq = 0;         // transport position in quarter notes at the ring's head
-    bool playing = false;   // stopped: the view is frozen, the chip reads STARTS WITH PLAY
-    int state = 0;          // core::sampling::LiveState
+    double bpm = 120;                            // the transport tempo (bar = 4 beats)
+    double ppq = 0;                              // transport position in quarter notes at the ring's head
+    bool playing = false;                        // stopped: the view is frozen, the chip reads STARTS WITH PLAY
+    int state = 0;                               // core::sampling::LiveState
     std::int64_t takeStart = -1, takeLength = 0; // ring frames of the take window (Recording … Looping)
-    float bars = 1;         // the record length (live.length) in bars
-    std::uint32_t colour = 0; // the target track's colour
+    float bars = 1;                              // the record length (live.length) in bars
+    std::uint32_t colour = 0;                    // the target track's colour
 };
 
 class RingView
 {
 public:
-    static constexpr RectF kRect {328, 152, 856, 360};
+    static constexpr RectF kRect{328, 152, 856, 360};
     static constexpr int kColumns = 280, kPast = 210; // 8 bars over 840 lpx at a 3 lpx pitch; NOW at 75 %
     static constexpr int kChunk = 2048;
 
@@ -68,9 +68,9 @@ private:
     void fold(std::int64_t from, std::int64_t to) noexcept;
     static constexpr int kCache = 512;
 
-    LiveSamplingFeed feed_ {};
-    std::array<Column, kCache> cache_ {};
-    std::array<float, kChunk> l_ {}, r_ {};
+    LiveSamplingFeed feed_{};
+    std::array<Column, kCache> cache_{};
+    std::array<float, kChunk> l_{}, r_{};
     std::int64_t now_ = 0, done_ = -1; // done_: frames folded up to (exclusive)
     double fpc_ = 0;
     int built_ = 0;
@@ -84,13 +84,13 @@ struct TakeStripModel
     bool hasTake = false;
     double take0 = 0, take1 = 0; // the take's window as fractions of the strip (0 = 8 bars before NOW, 1 = NOW)
     double nudge = 0;            // the nudge as a fraction of the strip
-    std::string_view caption {}; // "NUDGE +12 ms"
+    std::string_view caption{};  // "NUDGE +12 ms"
     std::uint32_t colour = 0;
 };
 class TakeStrip
 {
 public:
-    static constexpr RectF kRect {328, 528, 856, 64};
+    static constexpr RectF kRect{328, 528, 856, 64};
     static void draw(DrawList&, const UiContext&, const TakeStripModel&);
 };
 } // namespace ui

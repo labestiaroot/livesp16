@@ -32,7 +32,7 @@ class TriggerQueue final : public TriggerSink
 public:
     static constexpr std::size_t kCapacity = 256;
     bool push(const TriggerNow& t) noexcept override { return t.track < kTracks && queue_.push(t); } // any thread
-    bool pop(TriggerNow& out) noexcept { return queue_.pop(out); }                                    // audio thread
+    bool pop(TriggerNow& out) noexcept { return queue_.pop(out); }                                   // audio thread
 
 private:
     core::MpscQueue<TriggerNow, kCapacity> queue_;
@@ -57,6 +57,16 @@ public:
     void retirePending() override { retire_.collect(blocks_.load(std::memory_order_acquire)); }
     bool popEvent(EngineEvent& out) override { return feeds_.popEvent(out); }
     const fx::FxMeterFeed* fxMeters() const override { return &feeds_.fxSnapshot(); }
+    void setCpuViewVisible(bool visible) noexcept override
+    {
+        if (cpuViewFlag_ != nullptr)
+            cpuViewFlag_->store(visible, std::memory_order_relaxed);
+    }
+    bool cpuViewVisible() const noexcept override
+    {
+        return cpuViewFlag_ != nullptr && cpuViewFlag_->load(std::memory_order_relaxed);
+    }
+    void attachCpuViewFlag(std::atomic<bool>* flag) noexcept { cpuViewFlag_ = flag; }
 
     // Message thread (engine shutdown, the device stopped): frees every retired object regardless of age and every
     // ObjectSwap still queued (ownership passed to the engine when post() returned true).
@@ -70,6 +80,7 @@ public:
     {
         return retire_.retire(object, swaps_.destroyer(kind), blockIndex);
     }
+    bool canRetire(std::size_t count) noexcept { return retire_.canRetire(count); }
     void setBlocksRendered(std::uint64_t blocks) noexcept { blocks_.store(blocks, std::memory_order_release); }
 
 private:
@@ -78,6 +89,7 @@ private:
     feeds::EngineFeeds& feeds_;
     core::SpscQueue<EngineMessage, kMessageQueueSize> queue_;
     core::RetireQueue<kRetireCapacity> retire_;
-    std::atomic<std::uint64_t> blocks_ {0};
+    std::atomic<std::uint64_t> blocks_{0};
+    std::atomic<bool>* cpuViewFlag_ = nullptr;
 };
 } // namespace engine::bridge

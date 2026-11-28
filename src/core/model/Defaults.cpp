@@ -15,12 +15,12 @@ namespace
 // Applied on top of a default-constructed Track.
 void applyTrackDefaults(Track& t, int trackIndex)
 {
-    t.colour = trackIndex % kPaletteColours;    // TRK-031, enumerations.md "Colours": track n → index n − 1
-    t.ampEnv.volumeIndex = 127;                 // ENV-011: VELOCITY 127; 1.60 default 127 [OBS]
-    t.seq.retriggerCount = 1;                   // SEQ-030: RETRIGGER CNT 1 (a single trigger) [MAN]
+    t.colour = trackIndex % kPaletteColours; // TRK-031, enumerations.md "Colours": track n → index n − 1
+    t.ampEnv.volumeIndex = 127;              // ENV-011: VELOCITY 127; 1.60 default 127 [OBS]
+    t.seq.retriggerCount = 1;                // SEQ-030: RETRIGGER CNT 1 (a single trigger) [MAN]
     t.seq.retriggerSpeed = static_cast<int>(RetriggerSpeed::Quarter); // SEQ-030: 1/4 step [MAN] (M p.40)
     t.seq.stepShiftArea = static_cast<int>(StepShiftArea::All);       // SHIFT AREA ALL* [OBS]
-    t.lfo.depth = 63;                           // enumerations.md LFO depth: 1.60 default 63 [OBS]
+    t.lfo.depth = 63;                              // enumerations.md LFO depth: 1.60 default 63 [OBS]
     t.lfo.triggerMode = LfoTriggerMode::Retrigger; // LFO SETTING Mode: 1.60 default `Trigger` [OBS]
     // Header defaults already match the spec: mode Sample (TRK-001), OneShot (1.60), choke "--", volume 100 (0 dB,
     // MIX-001), pan C, attack 0 / hold INFINITY / release 0 / sync off / LINEAR curves (ENV-011, M p.37–38), pitch 0
@@ -40,9 +40,9 @@ void applySceneDefaults(Scene& s, int sceneIndex)
 
 void applyProjectDefaults(Project& p)
 {
-    p.settings.monitorVolume = 100;                  // MONITOR LEVEL default 100 [MAN] (M p.33)
-    p.settings.padQuantize = QuantizeUnit::Step;     // record QUANTIZE 1/16* [OBS] (SEQ-042)
-    p.ribbon.pitchTopCents = 200;                    // RIB-002: default −200…+200 cents [MAN] (M p.15)
+    p.settings.monitorVolume = 100;              // MONITOR LEVEL default 100 [MAN] (M p.33)
+    p.settings.padQuantize = QuantizeUnit::Step; // record QUANTIZE 1/16* [OBS] (SEQ-042)
+    p.ribbon.pitchTopCents = 200;                // RIB-002: default −200…+200 cents [MAN] (M p.15)
     p.ribbon.pitchBottomCents = -200;
     for (int s = 0; s < kScenes; ++s)
         applySceneDefaults(p.scenes[static_cast<std::size_t>(s)], s);
@@ -71,23 +71,31 @@ Track defaultTrack(int trackIndex)
     return t;
 }
 
-Pattern defaultPattern() { return Pattern {}; }
+Pattern defaultPattern()
+{
+    return Pattern{};
+}
 
 void resetTrack(Track& t, int trackIndex)
 {
-    t = Track {};
+    t = Track{};
     applyTrackDefaults(t, trackIndex);
 }
 
 void resetPattern(Pattern& p)
 {
-    p.length = Pattern {}.length;
+    p.length = Pattern{}.length;
+    p.maxSteps = Pattern{}.maxSteps;
     p.trackMutes.fill(false);
     p.trackSolos.fill(false);
     for (auto& row : p.steps)
-        row.fill(Step {});
+        row.fill(Step{});
+    p.extendedSteps.clear();
+    p.extendedSteps.shrink_to_fit();
     p.locks.clear();
     p.locks.shrink_to_fit();
+    p.motionLanes.clear();
+    p.motionLanes.shrink_to_fit();
     p.extras = {};
 }
 
@@ -96,12 +104,14 @@ void resetScene(Scene& s, int sceneIndex)
     s.name.clear();
     s.bpm.reset();
     for (auto& t : s.tracks)
-        t = Track {};
+        t = Track{};
     for (auto& pattern : s.patterns)
         resetPattern(pattern);
     s.sendFx = {};
     s.masterFx = {};
     s.routing = {};
+    s.split8x8 = {};
+    s.scatter = {};
     s.extras = {};
     applySceneDefaults(s, sceneIndex);
 }
@@ -109,18 +119,21 @@ void resetScene(Scene& s, int sceneIndex)
 void resetToDefaults(Project& p)
 {
     p.settings = {};
+    p.origin = {};
     for (int s = 0; s < kScenes; ++s)
     {
         auto& scene = p.scenes[static_cast<std::size_t>(s)];
         scene.name.clear();
         scene.bpm.reset();
         for (auto& t : scene.tracks)
-            t = Track {};
+            t = Track{};
         for (auto& pattern : scene.patterns)
             resetPattern(pattern);
         scene.sendFx = {};
         scene.masterFx = {};
         scene.routing = {};
+        scene.split8x8 = {};
+        scene.scatter = {};
         scene.extras = {};
     }
     p.arrangement = {};

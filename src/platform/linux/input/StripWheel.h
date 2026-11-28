@@ -34,8 +34,8 @@ public:
         if (! touching_)
             return std::nullopt;
         touching_ = false;
-        return io::ControlEvent {io::ControlEvent::Kind::Release, io::Control::Strip, static_cast<std::int16_t>(position_),
-                                 io::kSourceKeyboard, timeMs};
+        return io::ControlEvent{io::ControlEvent::Kind::Release, io::Control::Strip,
+                                static_cast<std::int16_t>(position_), io::kSourceKeyboard, timeMs};
     }
     bool touching() const noexcept { return touching_; }
     int position() const noexcept { return position_; }

@@ -38,10 +38,10 @@ struct Region // PLY-001: frame positions within the sample; end = start + lengt
 
 struct PlaybackParams // [scene][track] block, ParamChange target
 {
-    Region region {};
+    Region region{};
     float pitchCents = 0.0f;
-    bool bypass = false;                       // PLY-044: silent, settings kept
-    StretchMode stretch = StretchMode::Off;    // TIME STRETCH: OFF / RESAMPLE / MASTER TEMPO (stretch/StretchMode.h)
+    bool bypass = false;                    // PLY-044: silent, settings kept
+    StretchMode stretch = StretchMode::Off; // TIME STRETCH: OFF / RESAMPLE / MASTER TEMPO (stretch/StretchMode.h)
 };
 
 // The ParamSpec ids the voice implements, as one enum for the engine's ParamTarget switch.
@@ -107,6 +107,6 @@ public:
 
 private:
     std::uint64_t held_ = 0;
-    float heldValue_[32] {};
+    float heldValue_[32]{};
 };
 } // namespace engine::voice

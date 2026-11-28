@@ -47,5 +47,5 @@ bool inputEnabled(int slot) noexcept;
 using UiEventSink = std::function<void(const core::midi::UiEvent&)>;
 void setUiEventSink(UiEventSink sink); // message thread; null = events are only counted
 int drainUiEvents(core::midi::MidiHub& hub, int max = 256);
-double lastFollowedTempo() noexcept;  // the latest Tempo event (0 = none)
+double lastFollowedTempo() noexcept; // the latest Tempo event (0 = none)
 } // namespace io::midi

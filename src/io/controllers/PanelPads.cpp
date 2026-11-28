@@ -11,8 +11,8 @@ namespace
 {
 struct Shared
 {
-    std::atomic<std::uint32_t> generation {0};
-    std::atomic<int> curve {3}, fixedVelocity {100}, threshold {5}, sensitivity {5};
+    std::atomic<std::uint32_t> generation{0};
+    std::atomic<int> curve{3}, fixedVelocity{100}, threshold{5}, sensitivity{5};
 };
 Shared& shared() noexcept
 {

@@ -530,9 +530,9 @@ private:
     {
         auto& shell = *shell_;
         auto& src = ProjectSource::current();
-        std::vector<std::string> lines{entry.foreign ? "Import " + entry.name + " from " + entry.location
-                                                           + " as a new project?"
-                                                     : "Open " + entry.name + "?"};
+        std::vector<std::string> lines{entry.foreign
+                                           ? "Import " + entry.name + " from " + entry.location + " as a new project?"
+                                           : "Open " + entry.name + "?"};
         if (src.dirty())
             lines.push_back("Unsaved changes to " + src.currentName() + " will be lost.");
         message(shell, src.dirty() ? glyph::Kind::Caution : glyph::Kind::Info, "OPEN", std::move(lines),

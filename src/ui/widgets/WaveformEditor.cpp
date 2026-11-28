@@ -232,7 +232,7 @@ void WaveformEditor::drawEditor(DrawList& dl, const UiContext& ctx, RectF r, con
     const auto col = m.colour;
     const float y0 = r.y + 4, y1 = r.bottom() - 4;
     const bool points = ! m.slicePoints.empty(); // slice starts in frames (moved / added points)
-    if (points && m.slices == 0) // PLAYBACK: the grid at the slice points (SLC-011)
+    if (points && m.slices == 0)                 // PLAYBACK: the grid at the slice points (SLC-011)
         for (std::size_t g = 1; g + 1 < m.slicePoints.size(); ++g)
         {
             const float gx = xOf(m, plot, m.slicePoints[g]);
@@ -403,9 +403,12 @@ void WaveformEditor::drawOverview(DrawList& dl, const UiContext& ctx, RectF r, c
     draw::hline(dl, ix, ix + iw, r.y + r.h / 2, p.border);
     if (m.slices > 0 && ! m.slicePoints.empty()) // a tick per slice start at its frame
         for (int k = 0; k < m.slices && k + 1 < static_cast<int>(m.slicePoints.size()); ++k)
-            dl.fill({ix + iw * static_cast<float>(static_cast<double>(m.slicePoints[static_cast<std::size_t>(k)]) / frames) - 1,
-                     r.bottom() - 8, 3, 6},
-                    p.text1);
+            dl.fill(
+                {ix +
+                     iw * static_cast<float>(static_cast<double>(m.slicePoints[static_cast<std::size_t>(k)]) / frames) -
+                     1,
+                 r.bottom() - 8, 3, 6},
+                p.text1);
     else if (m.slices > 0)
         for (int k = 0; k < m.slices; ++k)
             dl.fill({ix + iw * static_cast<float>(k) / static_cast<float>(m.slices) - 1, r.bottom() - 8, 3, 6},

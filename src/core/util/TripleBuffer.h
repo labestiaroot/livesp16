@@ -15,8 +15,7 @@
 
 namespace core
 {
-template <typename T>
-class TripleBuffer
+template <typename T> class TripleBuffer
 {
     static_assert(std::is_trivially_copyable_v<T>, "snapshots are plain data");
 
@@ -47,9 +46,9 @@ public:
 
 private:
     static constexpr std::uint8_t kIndex = 3, kFresh = 4;
-    std::array<T, 3> buffers_ {};
-    std::uint8_t back_ = 0;                        // writer's buffer
-    mutable std::atomic<std::uint8_t> middle_ {1}; // exchanged buffer index | kFresh
-    mutable std::uint8_t front_ = 2;               // reader's buffer
+    std::array<T, 3> buffers_{};
+    std::uint8_t back_ = 0;                       // writer's buffer
+    mutable std::atomic<std::uint8_t> middle_{1}; // exchanged buffer index | kFresh
+    mutable std::uint8_t front_ = 2;              // reader's buffer
 };
 } // namespace core

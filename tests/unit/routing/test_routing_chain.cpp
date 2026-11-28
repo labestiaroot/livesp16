@@ -34,7 +34,10 @@ struct Doubler final : engine::mixer::BusInsert // a Master FX that changes the 
     }
 };
 
-void assign(ChainRig& c, int track, int index) { c.stage->set(RoutingParam::OutAssign, static_cast<std::uint16_t>(track), static_cast<float>(index)); }
+void assign(ChainRig& c, int track, int index)
+{
+    c.stage->set(RoutingParam::OutAssign, static_cast<std::uint16_t>(track), static_cast<float>(index));
+}
 } // namespace
 
 TEST_CASE("routing.chain: a reverb-only send gives silence on OUT 3-4; Send/Master FX stay in the master (FX-012)",
@@ -65,7 +68,8 @@ TEST_CASE("routing.chain: a reverb-only send gives silence on OUT 3-4; Send/Mast
     CHECK(c.port(OutPort::Main, 0)[9] == 0.5f * 2.0f + 0.3f);
 }
 
-TEST_CASE("routing.chain: the assign feed is post-pan and post-fader; a muted track feeds nothing (MIX-031)", "[routing]")
+TEST_CASE("routing.chain: the assign feed is post-pan and post-fader; a muted track feeds nothing (MIX-031)",
+          "[routing]")
 {
     ChainRig c;
     engine::mixer::StripParams p;
@@ -93,7 +97,7 @@ TEST_CASE("routing.chain: 8CH — OUT 1-2 carries only its tracks; M + 6CH — t
     ChainRig c;
     assign(c, 0, 2); // track 1 → OUT 3-4
     for (int b = 0; b < 5; ++b)
-        c.dc(0b11); // tracks 1 and 2
+        c.dc(0b11);                             // tracks 1 and 2
     CHECK(c.port(OutPort::Main, 0)[0] == 1.0f); // both in the master (M + 6CH)
     CHECK(c.port(OutPort::Out34, 0)[0] == 0.5f);
     c.stage->set(RoutingParam::AssignMode, 0, 1.0f);
@@ -144,10 +148,11 @@ TEST_CASE("routing.chain: absent ports are not rendered; the headphones skip the
     CHECK(c.port(OutPort::Main, 0)[0] == 0.5f);
 }
 
-TEST_CASE("routing.chain: the input monitor feeds the master (before the fader) and the headphones (MIX-050)", "[routing]")
+TEST_CASE("routing.chain: the input monitor feeds the master (before the fader) and the headphones (MIX-050)",
+          "[routing]")
 {
     ChainRig c;
-    engine::stages::StereoBlock in {};
+    engine::stages::StereoBlock in{};
     for (int i = 0; i < kN; ++i)
         in.l[i] = in.r[i] = 0.25f;
     c.b->inputL = in.l;

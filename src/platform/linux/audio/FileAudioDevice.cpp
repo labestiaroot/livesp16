@@ -124,8 +124,9 @@ bool FileAudioDevice::loadInput(std::string& info)
         inL_[i] = static_cast<float>(static_cast<std::int16_t>(get16(p))) / 32768.0f;
         inR_[i] = channels == 2 ? static_cast<float>(static_cast<std::int16_t>(get16(p + 2))) / 32768.0f : inL_[i];
     }
-    info = "input " + options_.inputPath + " (" + std::to_string(frames) + " frames, " + std::to_string(channels)
-         + " ch, " + std::to_string(rate) + " Hz" + (rate != config_.sampleRate ? ", RATE NOT CONVERTED" : "") + ", looped)";
+    info = "input " + options_.inputPath + " (" + std::to_string(frames) + " frames, " + std::to_string(channels) +
+           " ch, " + std::to_string(rate) + " Hz" + (rate != config_.sampleRate ? ", RATE NOT CONVERTED" : "") +
+           ", looped)";
     return true;
 }
 
@@ -179,11 +180,11 @@ bool FileAudioDevice::start(const AudioConfig& config, engine::AudioProcessor& p
     quitWriter_ = false;
     writer_ = std::thread([this] { runWriter(); });
     device_ = std::thread([this] { runDevice(); });
-    info = "file: " + path_ + " S16_LE x" + std::to_string(channels_) + " " + std::to_string(config.sampleRate)
-         + " Hz, period " + std::to_string(config.periodFrames) + " frames, paced in real time, ring "
-         + std::to_string(ringFrames_) + " frames, MAIN = ch 0/1"
-         + (options_.allPorts ? ", OUT3-4 = 2/3, OUT5-6 = 4/5, OUT7-8 = 6/7, PHONES = 8/9, FILTER SEND = 10/11" : "")
-         + (inputInfo.empty() ? "" : ", " + inputInfo);
+    info = "file: " + path_ + " S16_LE x" + std::to_string(channels_) + " " + std::to_string(config.sampleRate) +
+           " Hz, period " + std::to_string(config.periodFrames) + " frames, paced in real time, ring " +
+           std::to_string(ringFrames_) + " frames, MAIN = ch 0/1" +
+           (options_.allPorts ? ", OUT3-4 = 2/3, OUT5-6 = 4/5, OUT7-8 = 6/7, PHONES = 8/9, FILTER SEND = 10/11" : "") +
+           (inputInfo.empty() ? "" : ", " + inputInfo);
     return true;
 }
 
@@ -221,8 +222,8 @@ void FileAudioDevice::runDevice()
         std::chrono::duration<double>(static_cast<double>(config_.periodFrames) / config_.sampleRate));
     const std::size_t frames = config_.periodFrames;
     const bool input = ! inL_.empty();
-    const engine::AudioIO io {out_.data(), static_cast<int>(AudioPort::Count), input ? in_.data() : nullptr,
-                              input ? 2 : 0, static_cast<int>(frames), 0};
+    const engine::AudioIO io{out_.data(),   static_cast<int>(AudioPort::Count), input ? in_.data() : nullptr,
+                             input ? 2 : 0, static_cast<int>(frames),           0};
     const unsigned ch = channels_;
     auto next = clock::now();
     while (! quitDevice_.load(std::memory_order_relaxed))
@@ -268,7 +269,7 @@ void FileAudioDevice::runDevice()
 
 void FileAudioDevice::runWriter()
 {
-    (void) core::threads::apply(core::threads::Role::Recorder, "file-writer"); // drains the ring to the file
+    (void)core::threads::apply(core::threads::Role::Recorder, "file-writer"); // drains the ring to the file
     for (;;)
     {
         const bool last = quitWriter_.load(std::memory_order_acquire); // the device thread has stopped: drain all

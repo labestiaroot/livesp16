@@ -36,7 +36,7 @@ struct VirtualScript
     {
         double atMs, bpm, seconds, jitterMs;
     };
-    std::vector<Bytes> bytes;   // sorted by time
+    std::vector<Bytes> bytes; // sorted by time
     std::vector<Clock> clocks;
     std::vector<std::string> errors;
 };
@@ -70,7 +70,7 @@ public:
 
 private:
     std::shared_ptr<Shared> shared_;
-    std::atomic<bool> present_ {true};
+    std::atomic<bool> present_{true};
     std::string outFile_;
 };
 } // namespace io::midi

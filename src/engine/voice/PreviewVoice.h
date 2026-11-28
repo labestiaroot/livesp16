@@ -16,15 +16,15 @@ public:
     PreviewVoice() = default;
     ~PreviewVoice();
     PreviewVoice(const PreviewVoice&) = delete;
-    PreviewVoice& operator= (const PreviewVoice&) = delete;
+    PreviewVoice& operator=(const PreviewVoice&) = delete;
 
     void prepare(double sampleRate); // message thread
 
     // ---- audio thread, block start ----
     void install(const SampleBuffer*) noexcept;
     void stop() noexcept { fadeHead(head_, fadeFrames_); } // keep the installed identity until a new preview
-    void setGain(float) noexcept; // linear, ramped over the next block
-    void render(float* auxL, float* auxR) noexcept; // adds 64 frames
+    void setGain(float) noexcept;                          // linear, ramped over the next block
+    void render(float* auxL, float* auxR) noexcept;        // adds 64 frames
     bool active() const noexcept { return head_.active || fading_.active; }
     const SampleBuffer* installed() const noexcept { return installed_; }
 
@@ -34,7 +34,7 @@ private:
     const SampleBuffer* installed_ = nullptr; // identity only (the heads hold the references)
     Head head_, fading_;
     float gain_ = 1.0f, target_ = 1.0f;
-    alignas(16) float scratch_[2][kBlockFrames] {};
-    alignas(16) float seam_[2][kBlockFrames] {};
+    alignas(16) float scratch_[2][kBlockFrames]{};
+    alignas(16) float seam_[2][kBlockFrames]{};
 };
 } // namespace engine::voice

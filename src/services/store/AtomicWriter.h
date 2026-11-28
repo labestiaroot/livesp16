@@ -43,14 +43,25 @@ using ::core::Result;
 class AtomicWriter
 {
 public:
-    enum class Mode { Auto, Posix, Fat };
-    enum class Step { Seal, MoveOld, Install, Clean };
+    enum class Mode
+    {
+        Auto,
+        Posix,
+        Fat
+    };
+    enum class Step
+    {
+        Seal,
+        MoveOld,
+        Install,
+        Clean
+    };
 
     explicit AtomicWriter(juce::File bundle);
     AtomicWriter(juce::File bundle, Mode mode);
     ~AtomicWriter(); // an uncommitted (or failed) writer removes its staging folder
     AtomicWriter(const AtomicWriter&) = delete;
-    AtomicWriter& operator= (const AtomicWriter&) = delete;
+    AtomicWriter& operator=(const AtomicWriter&) = delete;
 
     const juce::File& bundle() const noexcept { return bundle_; }
     const juce::File& stagingFolder() const noexcept { return staging_; }
@@ -82,7 +93,13 @@ public:
     // Fault injection (tests): called before each step; Crash stops there as a killed process would (nothing undone,
     // the staging folder stays), Torn (rename steps, Fat mode) leaves both names of the rename (a copy) and then
     // crashes, Fail makes the step fail with an OS-like error (commit() undoes and reports).
-    enum class Fault { None, Crash, Torn, Fail };
+    enum class Fault
+    {
+        None,
+        Crash,
+        Torn,
+        Fail
+    };
     void setFaultHook(std::function<Fault(Step)> hook) { faultHook_ = std::move(hook); }
 
     // Sibling names of a bundle (also used by recovery and tests).

@@ -1,8 +1,8 @@
 // 2-band EQ bench (budget: eq2 ≤ 9k A9 cycles per 64-frame stereo block, worst
-// case two biquad bands with a glide every block). One iteration = one block through ParametricEq::process (the NEON path
-// on the device); both bands are peaks whose frequency, Q and gain are re-targeted every block (inside the glide limits,
-// so they glide instead of jumping): a glide step with its double-precision coefficient set-up and a gain ramp in both
-// bands in every block.
+// case two biquad bands with a glide every block). One iteration = one block through ParametricEq::process (the NEON
+// path on the device); both bands are peaks whose frequency, Q and gain are re-targeted every block (inside the glide
+// limits, so they glide instead of jumping): a glide step with its double-precision coefficient set-up and a gain ramp
+// in both bands in every block.
 //   fx_eq2          two peak bands, every parameter gliding                  ≤ 9000
 //   fx_eq2_steady   low shelf + high shelf, settled                          ≤ 4500
 // Desktop timings are relative only; the device numbers come from scripts/emulator-bench.sh fx_eq2.
@@ -73,8 +73,8 @@ BENCH(fx_eq2, 9000)
             for (int b = 0; b < 2; ++b)
             {
                 e.setParam(3 * b + 0, odd ? 0.50f : 0.55f + 0.1f * static_cast<float>(b)); // ≤ 38 frequency steps
-                e.setParam(3 * b + 1, odd ? 0.60f : 0.70f);                                  // 4.5 dB: 113 gain steps
-                e.setParam(3 * b + 2, odd ? 0.10f : 0.20f);                                  // ≤ 70 Q steps
+                e.setParam(3 * b + 1, odd ? 0.60f : 0.70f);                                // 4.5 dB: 113 gain steps
+                e.setParam(3 * b + 2, odd ? 0.10f : 0.20f);                                // ≤ 70 Q steps
             }
             ++n;
             e.process(io.l, io.r, ctx);

@@ -20,8 +20,8 @@ namespace
 std::map<std::string, std::string> snapshot(const juce::File& dir)
 {
     std::map<std::string, std::string> out;
-    for (const auto& e : juce::RangedDirectoryIterator(dir, true, "*", juce::File::findFilesAndDirectories |
-                                                                          juce::File::ignoreHiddenFiles))
+    for (const auto& e : juce::RangedDirectoryIterator(
+             dir, true, "*", juce::File::findFilesAndDirectories | juce::File::ignoreHiddenFiles))
     {
         const auto f = e.getFile();
         std::string v = e.isDirectory() ? "dir" : std::to_string(f.getSize());

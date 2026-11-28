@@ -69,9 +69,9 @@ struct Rig
 {
     Buffer buffer;
     std::array<TrackVoice, 16> voices;
-    std::array<Block, 16> dst {};
-    std::array<Block, 16> tail {};
-    engine::voice::PlaybackParams params {};
+    std::array<Block, 16> dst{};
+    std::array<Block, 16> tail{};
+    engine::voice::PlaybackParams params{};
     Rig(int channels, bool loop, std::int64_t loopLength) : buffer(200000, channels)
     {
         params.region = {1000, 1000, loop ? loopLength : 150000, loop, false};
@@ -92,18 +92,20 @@ void retriggering(bench::State& state, int voices, int channels, float cents, bo
     rig->params.region.reverse = reverse;
     for (auto& v : rig->voices)
         v.setQuality(quality);
-    state.run([&] {
-        for (int t = 0; t < voices; ++t)
+    state.run(
+        [&]
         {
-            auto& v = rig->voices[static_cast<std::size_t>(t)];
-            v.start(rig->params, cents, 0, 0.8f);
-            auto& d = rig->dst[static_cast<std::size_t>(t)];
-            auto& tl = rig->tail[static_cast<std::size_t>(t)];
-            v.render(d.l, d.r, tl.l, tl.r);
-        }
-        bench::doNotOptimize(rig->dst[0].l[17]);
-        bench::clobberMemory();
-    });
+            for (int t = 0; t < voices; ++t)
+            {
+                auto& v = rig->voices[static_cast<std::size_t>(t)];
+                v.start(rig->params, cents, 0, 0.8f);
+                auto& d = rig->dst[static_cast<std::size_t>(t)];
+                auto& tl = rig->tail[static_cast<std::size_t>(t)];
+                v.render(d.l, d.r, tl.l, tl.r);
+            }
+            bench::doNotOptimize(rig->dst[0].l[17]);
+            bench::clobberMemory();
+        });
 }
 
 // Looping voices that stay near their loop end: half of every block is the crossfaded seam (2 reads).
@@ -112,32 +114,64 @@ void seam(bench::State& state, int voices, int channels, float cents)
     auto rig = std::make_unique<Rig>(channels, true, 128);
     for (auto& v : rig->voices)
         v.start(rig->params, cents, 0, 1.0f);
-    state.run([&] {
-        for (int t = 0; t < voices; ++t)
+    state.run(
+        [&]
         {
-            auto& d = rig->dst[static_cast<std::size_t>(t)];
-            auto& tl = rig->tail[static_cast<std::size_t>(t)];
-            rig->voices[static_cast<std::size_t>(t)].render(d.l, d.r, tl.l, tl.r);
-        }
-        bench::doNotOptimize(rig->dst[0].l[17]);
-        bench::clobberMemory();
-    });
+            for (int t = 0; t < voices; ++t)
+            {
+                auto& d = rig->dst[static_cast<std::size_t>(t)];
+                auto& tl = rig->tail[static_cast<std::size_t>(t)];
+                rig->voices[static_cast<std::size_t>(t)].render(d.l, d.r, tl.l, tl.r);
+            }
+            bench::doNotOptimize(rig->dst[0].l[17]);
+            bench::clobberMemory();
+        });
 }
 } // namespace
 
 // ---- the 09 §0.5 budget: 16 voices + 16 tails, pitched, stereo ----
-BENCH(bench_voice_16_pitched_stereo, 120000) { retriggering(state, 16, 2, 100.0f, false); }
-BENCH(bench_voice_16_pitched_mono, 120000) { retriggering(state, 16, 1, 100.0f, false); }
-BENCH(bench_voice_16_octave_down_stereo, 120000) { retriggering(state, 16, 2, -1200.0f, false); }
-BENCH(bench_voice_16_pitched_reverse_stereo, 120000) { retriggering(state, 16, 2, 100.0f, true); }
-BENCH(bench_voice_16_seam_pitched_stereo, 120000) { seam(state, 16, 2, 100.0f); }
-BENCH(bench_voice_8_pitched_stereo, 60000) { retriggering(state, 8, 2, 100.0f, false); }
-BENCH(bench_voice_1_pitched_stereo, 7500) { retriggering(state, 1, 2, 100.0f, false); }
+BENCH(bench_voice_16_pitched_stereo, 120000)
+{
+    retriggering(state, 16, 2, 100.0f, false);
+}
+BENCH(bench_voice_16_pitched_mono, 120000)
+{
+    retriggering(state, 16, 1, 100.0f, false);
+}
+BENCH(bench_voice_16_octave_down_stereo, 120000)
+{
+    retriggering(state, 16, 2, -1200.0f, false);
+}
+BENCH(bench_voice_16_pitched_reverse_stereo, 120000)
+{
+    retriggering(state, 16, 2, 100.0f, true);
+}
+BENCH(bench_voice_16_seam_pitched_stereo, 120000)
+{
+    seam(state, 16, 2, 100.0f);
+}
+BENCH(bench_voice_8_pitched_stereo, 60000)
+{
+    retriggering(state, 8, 2, 100.0f, false);
+}
+BENCH(bench_voice_1_pitched_stereo, 7500)
+{
+    retriggering(state, 1, 2, 100.0f, false);
+}
 
 // ---- the unpitched fast path (copy): 16 voices ≤ 30 µs ----
-BENCH(bench_voice_16_unpitched_stereo, 30000) { retriggering(state, 16, 2, 0.0f, false); }
-BENCH(bench_voice_16_unpitched_mono, 30000) { retriggering(state, 16, 1, 0.0f, false); }
-BENCH(bench_voice_16_unpitched_reverse_stereo, 30000) { retriggering(state, 16, 2, 0.0f, true); }
+BENCH(bench_voice_16_unpitched_stereo, 30000)
+{
+    retriggering(state, 16, 2, 0.0f, false);
+}
+BENCH(bench_voice_16_unpitched_mono, 30000)
+{
+    retriggering(state, 16, 1, 0.0f, false);
+}
+BENCH(bench_voice_16_unpitched_reverse_stereo, 30000)
+{
+    retriggering(state, 16, 2, 0.0f, true);
+}
 
 // ---- render / quality mode (sinc16): not a live budget; the whole engine's share bounds it ----
 BENCH(bench_voice_16_sinc16_pitched_stereo, 700000)
@@ -154,16 +188,18 @@ BENCH(bench_voice_preview_stereo, 6000)
     pv->install(&buffer->sb);
     pv->setGain(0.7f);
     auto out = std::make_unique<Block>();
-    state.run([&] {
-        if (! pv->active()) // played to the end: start it again (a new install), so every block plays
+    state.run(
+        [&]
         {
-            pv->install(nullptr);
-            pv->install(&buffer->sb);
-        }
-        pv->render(out->l, out->r);
-        bench::doNotOptimize(out->l[3]);
-        bench::clobberMemory();
-    });
+            if (! pv->active()) // played to the end: start it again (a new install), so every block plays
+            {
+                pv->install(nullptr);
+                pv->install(&buffer->sb);
+            }
+            pv->render(out->l, out->r);
+            bench::doNotOptimize(out->l[3]);
+            bench::clobberMemory();
+        });
 }
 
 // ---- the Hermite kernel alone: 64 stereo frames, NEON vs the scalar reference ----
@@ -174,13 +210,15 @@ BENCH(bench_voice_hermite4_kernel_stereo, 3750)
     namespace k = engine::voice::kernels;
     const k::Fixed step = k::toFixed(1.0594630943592953);
     k::Fixed pos = k::toFixed(1000.25);
-    state.run([&] {
-        float* dst[2] = {out->l, out->r};
-        k::hermite4(buffer->sb.ch, 2, pos, step, dst, kBlockFrames);
-        pos = pos + step * kBlockFrames > k::toFixed(90000.0) ? k::toFixed(1000.25) : pos + step * kBlockFrames;
-        bench::doNotOptimize(out->l[5]);
-        bench::clobberMemory();
-    });
+    state.run(
+        [&]
+        {
+            float* dst[2] = {out->l, out->r};
+            k::hermite4(buffer->sb.ch, 2, pos, step, dst, kBlockFrames);
+            pos = pos + step * kBlockFrames > k::toFixed(90000.0) ? k::toFixed(1000.25) : pos + step * kBlockFrames;
+            bench::doNotOptimize(out->l[5]);
+            bench::clobberMemory();
+        });
 }
 
 BENCH(bench_voice_hermite4_kernel_stereo_scalar, 15000)
@@ -190,11 +228,13 @@ BENCH(bench_voice_hermite4_kernel_stereo_scalar, 15000)
     namespace k = engine::voice::kernels;
     const k::Fixed step = k::toFixed(1.0594630943592953);
     k::Fixed pos = k::toFixed(1000.25);
-    state.run([&] {
-        float* dst[2] = {out->l, out->r};
-        k::scalar::hermite4(buffer->sb.ch, 2, pos, step, dst, kBlockFrames);
-        pos = pos + step * kBlockFrames > k::toFixed(90000.0) ? k::toFixed(1000.25) : pos + step * kBlockFrames;
-        bench::doNotOptimize(out->l[5]);
-        bench::clobberMemory();
-    });
+    state.run(
+        [&]
+        {
+            float* dst[2] = {out->l, out->r};
+            k::scalar::hermite4(buffer->sb.ch, 2, pos, step, dst, kBlockFrames);
+            pos = pos + step * kBlockFrames > k::toFixed(90000.0) ? k::toFixed(1000.25) : pos + step * kBlockFrames;
+            bench::doNotOptimize(out->l[5]);
+            bench::clobberMemory();
+        });
 }

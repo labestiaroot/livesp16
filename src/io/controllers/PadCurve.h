@@ -29,14 +29,24 @@ struct PadCalibration
     std::uint16_t contactMin = 60; // contact word of a pad that is touched
 };
 
-enum class PadCurveShape : std::int8_t { Hard3 = -3, Hard2, Hard1, Linear, Soft1, Soft2, Soft3, Fixed = 100 };
+enum class PadCurveShape : std::int8_t
+{
+    Hard3 = -3,
+    Hard2,
+    Hard1,
+    Linear,
+    Soft1,
+    Soft2,
+    Soft3,
+    Fixed = 100
+};
 
 struct PadResponse
 {
     PadCurveShape shape = PadCurveShape::Linear;
-    int threshold = 1;          // PAD THRESHOLD 1…16
-    int sensitivity = 8;        // PAD SENSITIVITY 1…16 (8 = neutral)
-    int fixedVelocity = 100;    // FIXED 1…127
+    int threshold = 1;       // PAD THRESHOLD 1…16
+    int sensitivity = 8;     // PAD SENSITIVITY 1…16 (8 = neutral)
+    int fixedVelocity = 100; // FIXED 1…127
 };
 
 class PadCurve
@@ -64,8 +74,8 @@ private:
     {
         return static_cast<std::size_t>(w < 0 ? 0 : (w > kWordMax ? kWordMax : w));
     }
-    PadCalibration calibration_ {};
+    PadCalibration calibration_{};
     int release_ = 84;
-    std::array<std::uint8_t, kWordMax + 1> velocity_ {}, pressure_ {};
+    std::array<std::uint8_t, kWordMax + 1> velocity_{}, pressure_{};
 };
 } // namespace io

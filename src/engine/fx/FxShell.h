@@ -43,10 +43,10 @@ enum class GateMode : std::uint8_t
 // ShellPolicy::mixLaw (FX-030): how the shell derives dry/wet from the six stored parameters (k5 = Mix).
 enum class MixLaw : std::uint8_t
 {
-    WetOnly = 0,         // dry 0, wet 1 (2-band EQ, Ducker; also the ShellPolicy{} default, GainTest)
-    UnityDryK5 = 1,      // dry 1, wet = v (Chorus, Flanger)
-    CrossfadeK5 = 2,     // dry 1 − v, wet v (Phaser, Filter, LoFi, Distortion; Compressor with make-up in its wet)
-    DelayPiecewise = 3,  // v < 0.75: dry 1, wet 4v/3; else dry 1 − 4(v − 0.75), wet 1 (Insert and Send/Master Delay)
+    WetOnly = 0,        // dry 0, wet 1 (2-band EQ, Ducker; also the ShellPolicy{} default, GainTest)
+    UnityDryK5 = 1,     // dry 1, wet = v (Chorus, Flanger)
+    CrossfadeK5 = 2,    // dry 1 − v, wet v (Phaser, Filter, LoFi, Distortion; Compressor with make-up in its wet)
+    DelayPiecewise = 3, // v < 0.75: dry 1, wet 4v/3; else dry 1 − 4(v − 0.75), wet 1 (Insert and Send/Master Delay)
     ReverbPiecewise = 4, // the delays' law, wet × 0.70794 (Reverb)
     EffectDefined = 5,   // the effect reports dry/wet: telemetry(kTelemetryDry/kTelemetryWet), read every block
     Count

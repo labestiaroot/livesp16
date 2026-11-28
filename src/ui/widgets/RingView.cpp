@@ -49,7 +49,7 @@ float RingView::xOf(std::int64_t frame) const noexcept
 void RingView::reset() noexcept
 {
     for (auto& c : cache_)
-        c = Column {};
+        c = Column{};
     done_ = -1;
     built_ = 0;
 }
@@ -85,7 +85,7 @@ void RingView::fold(std::int64_t from, std::int64_t to) noexcept
             const int end = static_cast<int>(std::min<std::int64_t>(n, std::max<std::int64_t>(i + 1, next - from)));
             auto& c = column(index);
             if (c.index != index)
-                c = Column {index, 0, 0};
+                c = Column{index, 0, 0};
             float lo = c.lo, hi = c.hi;
             for (int k = i; k < end; ++k)
             {
@@ -188,7 +188,7 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
         const float x0 = std::max(kPlotX, xOf(r0)), x1 = std::min(kPlotX + kPlotW, xOf(r1));
         if (x1 > x0)
         {
-            const RectF region {x0, kRegionY, x1 - x0, kRegionH};
+            const RectF region{x0, kRegionY, x1 - x0, kRegionH};
             const bool looping = state == LiveState::Looping || state == LiveState::LoopPending;
             dl.fill(region, theme::withOpacity(looping ? feed_.colour : p.rec, 0.12f));
             if (! looping)
@@ -196,7 +196,8 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
             if (state == LiveState::Armed || state == LiveState::Idle)
             {
                 char cap[24];
-                std::snprintf(cap, sizeof cap, feed_.bars < 1 ? "%.2g BAR" : (feed_.bars == 1 ? "%.0f BAR" : "%.0f BARS"),
+                std::snprintf(cap, sizeof cap,
+                              feed_.bars < 1 ? "%.2g BAR" : (feed_.bars == 1 ? "%.0f BAR" : "%.0f BARS"),
                               static_cast<double>(feed_.bars));
                 dl.text(x0 + (x1 - x0) / 2, kWaveCy, Align::Centre, TextStyleId::Label, p.text2, cap);
             }
@@ -235,7 +236,8 @@ void TakeStrip::draw(DrawList& dl, const UiContext& ctx, const TakeStripModel& m
         return;
     const float x0 = r.x + 24, w = r.w - 48;
     const float tx = x0 + w * static_cast<float>(std::clamp(m.take0, 0.0, 1.0));
-    const float tw = std::max(4.0f, w * static_cast<float>(std::clamp(m.take1, 0.0, 1.0) - std::clamp(m.take0, 0.0, 1.0)));
+    const float tw =
+        std::max(4.0f, w * static_cast<float>(std::clamp(m.take1, 0.0, 1.0) - std::clamp(m.take0, 0.0, 1.0)));
     dl.fill({tx, r.y + 28, tw, 28}, theme::withOpacity(m.colour, 0.35f), tk::radiusXs);
     const float nx = tx + w * static_cast<float>(m.nudge);
     dl.stroke({nx, r.y + 28, tw, 28}, p.text1, 2, tk::radiusXs);

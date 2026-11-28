@@ -96,11 +96,12 @@ TEST_CASE("platform script: replay timing, pads to the trigger sink, quit and sc
 {
     io::clearQuitRequest();
     Sink sink;
-    io::ScriptedInputSource source(&sink, io::parseInputScript("0 press pad5 110\n"
-                                                               "100 release pad5\n"
-                                                               "250 turn knob1 3\n"
-                                                               "300 screenshot a.png\n"
-                                                               "400 quit\n"),
+    io::ScriptedInputSource source(&sink,
+                                   io::parseInputScript("0 press pad5 110\n"
+                                                        "100 release pad5\n"
+                                                        "250 turn knob1 3\n"
+                                                        "300 screenshot a.png\n"
+                                                        "400 quit\n"),
                                    "t");
     std::string info;
     REQUIRE(source.start(info));

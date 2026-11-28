@@ -35,8 +35,8 @@ namespace platform::linux_desktop
 {
 struct FileAudioOptions
 {
-    bool allPorts = false;  // 12 WAV channels (every logical port) instead of MAIN only
-    std::string inputPath;  // a 16-bit WAV played as the audio input (looped); empty = no input
+    bool allPorts = false; // 12 WAV channels (every logical port) instead of MAIN only
+    std::string inputPath; // a 16-bit WAV played as the audio input (looped); empty = no input
 };
 
 class FileAudioDevice final : public AudioDevice
@@ -80,23 +80,23 @@ private:
     double ringSeconds_;
     FileAudioOptions options_;
     unsigned channels_ = kChannels;
-    std::array<PortInfo, static_cast<int>(AudioPort::Count)> ports_ {{{AudioPort::Main, 0, 1}}};
-    std::vector<float> inL_, inR_;      // the whole input file (planar)
-    std::vector<float> inPeriod_;       // one period of input, L then R (AudioIO::in)
-    std::array<const float*, 2> in_ {};
+    std::array<PortInfo, static_cast<int>(AudioPort::Count)> ports_{{{AudioPort::Main, 0, 1}}};
+    std::vector<float> inL_, inR_; // the whole input file (planar)
+    std::vector<float> inPeriod_;  // one period of input, L then R (AudioIO::in)
+    std::array<const float*, 2> in_{};
     std::size_t inPos_ = 0;
-    AudioConfig config_ {};
+    AudioConfig config_{};
     engine::AudioProcessor* processor_ = nullptr;
     std::FILE* file_ = nullptr;
-    std::vector<float> planar_;                                         // one period per written channel
-    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_ {}; // AudioIO::out (null = absent port)
-    std::vector<std::int16_t> ring_;                                    // ringFrames_ interleaved frames
+    std::vector<float> planar_;                                        // one period per written channel
+    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_{}; // AudioIO::out (null = absent port)
+    std::vector<std::int16_t> ring_;                                   // ringFrames_ interleaved frames
     std::size_t ringFrames_ = 0;
-    alignas(64) std::atomic<std::uint64_t> head_ {0}; // frames produced (device thread)
-    alignas(64) std::atomic<std::uint64_t> tail_ {0}; // frames consumed (writer thread)
+    alignas(64) std::atomic<std::uint64_t> head_{0}; // frames produced (device thread)
+    alignas(64) std::atomic<std::uint64_t> tail_{0}; // frames consumed (writer thread)
     std::thread device_, writer_;
-    std::atomic<bool> quitDevice_ {false}, quitWriter_ {false}, realtime_ {false};
-    std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, late_ {0}, written_ {0};
+    std::atomic<bool> quitDevice_{false}, quitWriter_{false}, realtime_{false};
+    std::atomic<std::uint64_t> periods_{0}, xruns_{0}, late_{0}, written_{0};
     bool writeFailed_ = false;
 };
 } // namespace platform::linux_desktop

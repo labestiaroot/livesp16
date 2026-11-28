@@ -29,8 +29,8 @@ public:
     // Toolkit-independent entry (KeyMap codes and modifiers).
     bool key(int code, unsigned mods, bool down, bool repeat, double timeMs);
     void setModifiers(unsigned mods, double timeMs);
-    void setTextMode(bool on);       // UI-122
-    void setFixedVelocity(int v);    // UI-121, default 100
+    void setTextMode(bool on);    // UI-122
+    void setFixedVelocity(int v); // UI-121, default 100
 
     // juce::KeyListener: keyPressed = a key went down (or repeated); keyStateChanged = check which held keys let go.
     bool keyPressed(const juce::KeyPress&, juce::Component*) override;

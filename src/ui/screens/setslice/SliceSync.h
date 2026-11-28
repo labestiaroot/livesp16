@@ -50,16 +50,16 @@ struct SliceLive
     static constexpr int kPending = 16;
     static constexpr double kPairMs = 1000.0;
 
-    std::array<int, 16> lastSlice {};        // per track, −1 = none yet
-    std::array<double, 16> lastHitMs {};     // per track
-    std::array<double, 64> sliceHitMs {};    // the selected track's slice boxes (SET SLICE flashes the hit one)
+    std::array<int, 16> lastSlice{};     // per track, −1 = none yet
+    std::array<double, 16> lastHitMs{};  // per track
+    std::array<double, 64> sliceHitMs{}; // the selected track's slice boxes (SET SLICE flashes the hit one)
     int lastTrack = -1;
     struct Pending
     {
         std::int8_t track, slice;
         double ms;
     };
-    std::array<Pending, kPending> pending {};
+    std::array<Pending, kPending> pending{};
     int numPending = 0;
 
     // The buffer track (scene, track) plays (the app installs it: TrackSampleSync), for SET SLICE's zero-crossing

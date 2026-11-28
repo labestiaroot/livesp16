@@ -35,15 +35,15 @@ namespace app
 {
 struct DocumentConfig
 {
-    std::string dataDir;           // platform::Paths::dataDir
-    bool device = false;           // imx6: /proc/mounts volumes, in-app trash
-    double sampleRate = 44100;     // the engine's rate (SamplePool resamples to it)
-    std::string devKit;            // dev_kit setting ("" = none)
-    int devKitScenes = 1;          // dev_kit_scenes: the kit goes onto tracks 1–16 of scenes 1…N (scene/pattern check)
-    std::string internalDisk = "/mnt/emmc"; // internal_disk: the reference hardware's internal disk
+    std::string dataDir;       // platform::Paths::dataDir
+    bool device = false;       // imx6: /proc/mounts volumes, in-app trash
+    double sampleRate = 44100; // the engine's rate (SamplePool resamples to it)
+    std::string devKit;        // dev_kit setting ("" = none)
+    int devKitScenes = 1;      // dev_kit_scenes: the kit goes onto tracks 1–16 of scenes 1…N (scene/pattern check)
+    std::string internalDisk = "/mnt/emmc";      // internal_disk: the reference hardware's internal disk
     std::function<void(const std::string&)> log; // one app log line
-    std::string audioDevice;       // the running audio device (UTILITY › AUDIO DEVICE), "" = none
-    bool testTone = false;         // test_tone: the engine's 440 Hz tone on an empty track 1 (HOME labels it)
+    std::string audioDevice;                     // the running audio device (UTILITY › AUDIO DEVICE), "" = none
+    bool testTone = false; // test_tone: the engine's 440 Hz tone on an empty track 1 (HOME labels it)
 };
 
 class Document
@@ -51,6 +51,7 @@ class Document
 public:
     Document(engine::EngineBridge&, DocumentConfig);
     ~Document();
+    void detachPluginHost(); // called after audio stops and before the engine is destroyed
     Document(const Document&) = delete;
     Document& operator=(const Document&) = delete;
 
@@ -78,11 +79,11 @@ public:
     //                                         TOUCH STRIP SETTING's edits (core/commands/ribbon), 1-based
     //   sample-rec <track> [1|2] | sample-stop <track> | sample-state | live-arm <track> | live-disarm <track> |
     //   live-nudge <frames> | live-save <file.wav>  sampling (Document.cpp samplingCommand), logs "SAMPLING …"
-    // render: a second engine (no device; services::render::OfflineEngine), every value of the project posted as on an open, scene 1 pattern 1
-    // from the top at scene 1's BPM (else the project tempo), scenes 2, 3, 4 queued in turn (each at the previous
-    // one's SwitchDone, so each switch lands at the end of a pass); 16-bit stereo MAIN, FNV-1a 64 hash of the float
-    // output. Runs on the message thread (blocks it for the render).
-    // import-sp16 <file.prj | data.rsm> [copy]   opens a reference project through the sp16-prj codec
+    // render: a second engine (no device; services::render::OfflineEngine), every value of the project posted as on an
+    // open, scene 1 pattern 1 from the top at scene 1's BPM (else the project tempo), scenes 2, 3, 4 queued in turn
+    // (each at the previous one's SwitchDone, so each switch lands at the end of a pass); 16-bit stereo MAIN, FNV-1a 64
+    // hash of the float output. Runs on the message thread (blocks it for the render). import-sp16 <file.prj |
+    // data.rsm> [copy]   opens a reference project through the sp16-prj codec
     //   (ProjectStore::openAs, the file never written: the project becomes Projects/<name>.sixteen, saved on the next
     //   SAVE); `copy` copies its samples into $Lib/Samples/Imported/<name>/ first, else they are used in place. Logs
     //   one "IMPORT <line>" per report line (FMT-042), then "IMPORT done ok|FAILED …" and the M2 STATE lines.
@@ -98,6 +99,13 @@ public:
     // PAD/BUTTON BRIGHTNESS (UI-159) for io::apply. Commands (`cmd …`): prefs | pref <key> <value> |
     // prefs-flush | prefs-export <file> | prefs-import <file> (logged "PREFS …").
     io::LampBrightness lampBrightness() const;
+
+    // PNL-06: USB STOP request (ejects removable USB mounts if no recording is active).
+    bool handleUsbStop();
+    // INV-LTG-09: DspBudgetGovernor validation before mutating a NestedRack sub-cell.
+    engine::DspBudgetError validateRackCellMutation(engine::TrackMachine machine, bool isPolyphonicPlugin = false,
+                                                    engine::PluginCpuTier tier = engine::PluginCpuTier::S,
+                                                    bool allowInRack64 = true) const noexcept;
 
 private:
     struct Impl;

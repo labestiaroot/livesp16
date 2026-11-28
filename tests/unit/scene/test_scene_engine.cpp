@@ -1,6 +1,6 @@
-// The switcher inside engine::Engine (step 5): scene.queue and the scene parameters through the bridge, the PlayheadFeed
-// (current, pending, step), SwitchDone events, the pattern mute mask reaching the mixer on the exact boundary frame,
-// scene BPM through the transport, and scene isolation (scene 3 values never reach scene 4).
+// The switcher inside engine::Engine (step 5): scene.queue and the scene parameters through the bridge, the
+// PlayheadFeed (current, pending, step), SwitchDone events, the pattern mute mask reaching the mixer on the exact
+// boundary frame, scene BPM through the transport, and scene isolation (scene 3 values never reach scene 4).
 #include "tests/unit/engine/EngineTestUtil.h"
 
 #include <catch2/catch_approx.hpp>
@@ -12,17 +12,17 @@ namespace
 {
 core::ParamId id(const char* name)
 {
-    return core::builtinParams().idOf(name).value_or(core::ParamId {});
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
 }
 
 bool post(engine::Engine& e, const char* param, std::uint16_t scope, float value)
 {
-    return e.bridge().post(engine::ParamChange {id(param), scope, value, 0});
+    return e.bridge().post(engine::ParamChange{id(param), scope, value, 0});
 }
 
 bool play(engine::Engine& e)
 {
-    return e.bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    return e.bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
 }
 
 int switchEvents(engine::Engine& e, int& lastValue)
@@ -50,7 +50,7 @@ TEST_CASE("scene.engine: the scene ids are bound; a queued switch shows as pendi
         CHECK(id(p).valid());
     }
     REQUIRE(play(*e));
-    enginetest::render(*e, 64 * 20, 256); // ≈ 0.06 quarter: inside step 1
+    enginetest::render(*e, 64 * 20, 256);           // ≈ 0.06 quarter: inside step 1
     REQUIRE(post(*e, "scene.queue", 0xFFFF, 1.0f)); // scene 1 pattern 2
     enginetest::render(*e, 256, 256);
     const auto& ph = e->bridge().playhead();
@@ -102,7 +102,7 @@ TEST_CASE("scene.engine: the new pattern's mute mask silences track 1 from the b
 TEST_CASE("scene.engine: a scene BPM is applied at the switch; scene 3's values never reach scene 4", "[scene][engine]")
 {
     auto e = enginetest::make(false);
-    REQUIRE(post(*e, "scene.bpm", 2, 95.0f));             // scene 3 (index 2) has a BPM …
+    REQUIRE(post(*e, "scene.bpm", 2, 95.0f));               // scene 3 (index 2) has a BPM …
     REQUIRE(post(*e, "pattern.length", 2 << 4 | 0, 32.0f)); // … and a 2-bar pattern 1
     REQUIRE(post(*e, "project.patternQuantize", 0, 0.0f));  // STEP
     REQUIRE(post(*e, "scene.queue", 0xFFFF, 3 * 16 + 0));   // stopped: scene 4 at once

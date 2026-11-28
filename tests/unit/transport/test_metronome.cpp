@@ -38,7 +38,7 @@ struct Rig
         r.assign(l.size(), 0.0f);
         for (int b = 0; b < blocks; ++b)
         {
-            BlockContext c {};
+            BlockContext c{};
             c.sampleRate = transport.sampleRate();
             c.frames = 64;
             transport.advance(c);
@@ -169,9 +169,9 @@ TEST_CASE("transport.engine: metronome on + PLAY puts the click on MAIN at the b
 {
     auto e = enginetest::make(false); // no test tone
     const auto& reg = core::builtinParams();
-    const auto id = [&](const char* n) { return reg.idOf(n).value_or(core::ParamId {}); };
-    REQUIRE(e->bridge().post(engine::ParamChange {id("transport.metronome"), 0, 1.0f, 0}));
-    REQUIRE(e->bridge().post(engine::TransportCmd {TransportCmd::Play, 0}));
+    const auto id = [&](const char* n) { return reg.idOf(n).value_or(core::ParamId{}); };
+    REQUIRE(e->bridge().post(engine::ParamChange{id("transport.metronome"), 0, 1.0f, 0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{TransportCmd::Play, 0}));
     const auto out = enginetest::render(*e, 3 * 22050, 256);
     engine::transport::Metronome ref;
     ref.prepare(44100.0);
@@ -197,21 +197,22 @@ TEST_CASE("transport.engine: tempo, nudge and pre-count through the bridge; the 
 {
     auto e = enginetest::make(false);
     const auto& reg = core::builtinParams();
-    const auto id = [&](const char* n) { return reg.idOf(n).value_or(core::ParamId {}); };
-    REQUIRE(e->bridge().post(engine::ParamChange {id("transport.tempo"), 0, 150.0f, 0}));
-    REQUIRE(e->bridge().post(engine::TransportCmd {TransportCmd::Play, 1}));
+    const auto id = [&](const char* n) { return reg.idOf(n).value_or(core::ParamId{}); };
+    REQUIRE(e->bridge().post(engine::ParamChange{id("transport.tempo"), 0, 150.0f, 0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{TransportCmd::Play, 1}));
     enginetest::render(*e, 4096, 256);
     CHECK(e->bridge().playhead().preCount);
     CHECK_FALSE(e->bridge().playhead().playing);
     CHECK(e->bridge().playhead().bpm == 150.0);
     CHECK(e->bridge().playhead().ppq < 0.0);
-    // 1 bar at 150 BPM = 1.6 s = 70,560 frames: playing afterwards; the pre-count clicked although the metronome is off.
+    // 1 bar at 150 BPM = 1.6 s = 70,560 frames: playing afterwards; the pre-count clicked although the metronome is
+    // off.
     auto out = enginetest::render(*e, 70560, 256);
     CHECK(e->bridge().playhead().playing);
     CHECK_FALSE(e->bridge().playhead().preCount);
     CHECK(enginetest::peak(out.l) > 0.1f);
     // Nudge +3 %: the stored tempo (feed) stays, the position runs 3 % faster.
-    REQUIRE(e->bridge().post(engine::ParamChange {id("transport.nudge"), 0, 1.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("transport.nudge"), 0, 1.0f, 0}));
     enginetest::render(*e, 64, 64);
     const double a = e->bridge().playhead().ppq;
     enginetest::render(*e, 44100, 64);
@@ -219,7 +220,7 @@ TEST_CASE("transport.engine: tempo, nudge and pre-count through the bridge; the 
     CHECK(e->bridge().playhead().bpm == 150.0);
     CHECK(std::fabs((b - a) - 2.5 * 1.03) < 1e-3);
     // STOP: back to 0, not playing.
-    REQUIRE(e->bridge().post(engine::TransportCmd {TransportCmd::Stop, 1}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{TransportCmd::Stop, 1}));
     enginetest::render(*e, 256, 256);
     CHECK_FALSE(e->bridge().playhead().playing);
     CHECK(e->bridge().playhead().ppq == 0.0);

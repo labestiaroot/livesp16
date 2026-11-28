@@ -47,13 +47,14 @@ void buildCcTable(const core::ParamRegistry& registry, core::midi::CcTable& out)
             }
             else
             {
-                e.kind = core::midi::CcKind::Linear; // MID-031: linear over the full range
+                e.kind = core::midi::CcKind::Linear;                             // MID-031: linear over the full range
                 e.bipolar = s.bipolar && s.minValue < 0.0f && s.maxValue > 0.0f; // centred: 64 = 0
                 e.integral = s.type != core::ParamType::Continuous || e.bipolar; // PITCH: whole semitones
             }
         }
     }
-    // FX knob grids by ParamId: "fx1.<effect>.<key>[.div]" / "fx2.…" (Insert slots: the only ones with fixed CCs, FX-088).
+    // FX knob grids by ParamId: "fx1.<effect>.<key>[.div]" / "fx2.…" (Insert slots: the only ones with fixed CCs,
+    // FX-088).
     const auto all = registry.all();
     for (std::size_t i = 0; i < all.size() && i < core::midi::CcTable::kMaxParams; ++i)
     {

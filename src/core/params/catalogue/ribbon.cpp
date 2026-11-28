@@ -25,8 +25,16 @@ constexpr std::string_view applyLabels[] = {"HELD PADS", "SELECTED TRACK", "ALL 
 ParamSpec internal(std::string_view id, std::string_view label, ParamType type, float lo, float hi, float def,
                    std::string_view key, std::string_view shortLabel = {})
 {
-    return {.id = id, .label = label, .shortLabel = shortLabel.empty() ? label : shortLabel, .group = "TOUCH STRIP", .type = type, .minValue = lo,
-            .maxValue = hi, .defaultValue = def, .scope = ParamScope::Project, .storage = {.key = key}};
+    return {.id = id,
+            .label = label,
+            .shortLabel = shortLabel.empty() ? label : shortLabel,
+            .group = "TOUCH STRIP",
+            .type = type,
+            .minValue = lo,
+            .maxValue = hi,
+            .defaultValue = def,
+            .scope = ParamScope::Project,
+            .storage = {.key = key}};
 }
 
 void addRibbonParams(ParamRegistry& r)
@@ -40,15 +48,24 @@ void addRibbonParams(ParamRegistry& r)
     auto top = internal("ribbon.pitchTop", "TOP", ParamType::Integer, 0, 2400, 200, "internal.ribbon.pitchTop");
     top.unit = "cent";
     r.add(top);
-    auto bottom = internal("ribbon.pitchBottom", "BOTTOM", ParamType::Integer, -2400, 0, -200, "internal.ribbon.pitchBottom");
+    auto bottom =
+        internal("ribbon.pitchBottom", "BOTTOM", ParamType::Integer, -2400, 0, -200, "internal.ribbon.pitchBottom");
     bottom.unit = "cent";
     r.add(bottom);
     r.add(internal("ribbon.userTarget", "TARGET", ParamType::Integer, -1, 65534, -1, "internal.ribbon.userTarget"));
     r.add(internal("ribbon.userTop", "TOP VALUE", ParamType::Continuous, 0, 1, 1, "internal.ribbon.userTop", "TOP"));
-    r.add(internal("ribbon.userBottom", "BOTTOM VALUE", ParamType::Continuous, 0, 1, 0, "internal.ribbon.userBottom", "BOTTOM"));
+    r.add(internal("ribbon.userBottom", "BOTTOM VALUE", ParamType::Continuous, 0, 1, 0, "internal.ribbon.userBottom",
+                   "BOTTOM"));
 
-    r.add({.id = "ribbon.applyTo", .label = "STRIP ACTS ON", .shortLabel = "STRIP ON", .group = "TOUCH STRIP",
-           .type = ParamType::Enum, .minValue = 0, .maxValue = 2, .defaultValue = 0, .enumLabels = applyLabels,
+    r.add({.id = "ribbon.applyTo",
+           .label = "STRIP ACTS ON",
+           .shortLabel = "STRIP ON",
+           .group = "TOUCH STRIP",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 2,
+           .defaultValue = 0,
+           .enumLabels = applyLabels,
            .scope = ParamScope::Global});
 }
 } // namespace

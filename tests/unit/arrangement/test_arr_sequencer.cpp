@@ -16,12 +16,12 @@ using namespace arrtest;
 namespace
 {
 // The acceptance song: five rows, pattern lengths 16 / 8 / 64 / 16 / 8, repeats, fixed and "--" BPMs.
-const std::vector<Row> kSong {
-    {0, 0, 16, 2, 0.0f},   // 1.1 ×2  --   (120 BPM in force)
-    {0, 1, 8, 3, 140.0f},  // 1.2 ×3  140
-    {1, 0, 64, 1, 0.0f},   // 2.1 ×1  --   (stays 140)
-    {0, 2, 16, 1, 90.0f},  // 1.3 ×1  90
-    {1, 1, 8, 2, 0.0f},    // 2.2 ×2  --   (stays 90)
+const std::vector<Row> kSong{
+    {0, 0, 16, 2, 0.0f},  // 1.1 ×2  --   (120 BPM in force)
+    {0, 1, 8, 3, 140.0f}, // 1.2 ×3  140
+    {1, 0, 64, 1, 0.0f},  // 2.1 ×1  --   (stays 140)
+    {0, 2, 16, 1, 90.0f}, // 1.3 ×1  90
+    {1, 1, 8, 2, 0.0f},   // 2.2 ×2  --   (stays 90)
 };
 
 std::vector<std::pair<std::int64_t, int>> rowSwitches(const SongRig& rig, const std::vector<Row>& rows)
@@ -64,7 +64,7 @@ TEST_CASE("arr.sequencer: a 5-row song changes rows on the exact pattern-end fra
     // No switch other than the four row changes and, after the stop, the cue back to row 1 (immediate, block start).
     REQUIRE(rig.switches.size() == 5);
     const std::int64_t stopBlock = want.endFrame / 64 + 1; // the transport stops at the block after the end
-    CHECK(rig.switches.back() == Switch {stopBlock * 64, 0, 0});
+    CHECK(rig.switches.back() == Switch{stopBlock * 64, 0, 0});
     CHECK(rig.clock.stops() == 1);
     CHECK_FALSE(rig.seq.active());
     CHECK(rig.seq.playing().row == -1);
@@ -73,11 +73,12 @@ TEST_CASE("arr.sequencer: a 5-row song changes rows on the exact pattern-end fra
     for (const auto& c : rig.clock.commands)
         if (c.kind == engine::TransportCmd::SetTempo && (tempos.empty() || tempos.back() != c.value))
             tempos.push_back(c.value);
-    CHECK(tempos == std::vector<double> {140.0, 90.0});
+    CHECK(tempos == std::vector<double>{140.0, 90.0});
     CHECK(rig.clock.tempo == 90.0);
 }
 
-TEST_CASE("arr.sequencer: SPP out equals the start table at every row start and advances by sixteenths", "[arrangement]")
+TEST_CASE("arr.sequencer: SPP out equals the start table at every row start and advances by sixteenths",
+          "[arrangement]")
 {
     SongRig rig;
     setSong(rig, kSong);
@@ -105,16 +106,16 @@ TEST_CASE("arr.sequencer: loop plays row 1 again exactly at the end; repeats cou
 {
     SongRig rig;
     rig.seq.setLoop(true);
-    const std::vector<Row> rows {{0, 0, 8, 3, 0.0f}, {0, 5, 16, 1, 0.0f}};
+    const std::vector<Row> rows{{0, 0, 8, 3, 0.0f}, {0, 5, 16, 1, 0.0f}};
     setSong(rig, rows);
     playFromTop(rig);
     rig.run(3000); // > 2 loops (10 quarters each at 120 BPM = 220 500 frames ≈ 3 445 blocks per loop… run 3000 + more)
     rig.run(4000);
     // Row 2 at 3 × 2 quarters = 6 q (132 300 frames), row 1 again at 10 q (220 500), row 2 at 16 q (352 800), …
     REQUIRE(rig.switches.size() >= 3);
-    CHECK(rig.switches[0] == Switch {132300, 0, 5});
-    CHECK(rig.switches[1] == Switch {220500, 0, 0});
-    CHECK(rig.switches[2] == Switch {352800, 0, 5});
+    CHECK(rig.switches[0] == Switch{132300, 0, 5});
+    CHECK(rig.switches[1] == Switch{220500, 0, 0});
+    CHECK(rig.switches[2] == Switch{352800, 0, 5});
     CHECK(rig.clock.stops() == 0);
     CHECK(rig.seq.active());
 }
@@ -162,7 +163,7 @@ TEST_CASE("arr.sequencer: startFrom cues a row when stopped and jumps at the nex
     const auto it =
         std::find_if(rig.switches.begin(), rig.switches.end(), [&](const Switch& s) { return s.frame > playAt; });
     REQUIRE(it != rig.switches.end());
-    CHECK(*it == Switch {playAt + 352800, 0, 0});
+    CHECK(*it == Switch{playAt + 352800, 0, 0});
     // The cue returns to row 1 after a stop at the top.
     rig.clock.command({engine::TransportCmd::Stop, 1.0});
     rig.run(3);
@@ -240,7 +241,7 @@ TEST_CASE("arr.sequencer: song mode on while playing enters row 1 at the next pa
     rig.seq.setSongMode(true);
     rig.run(2000); // pattern 3.8 (16 steps) ends at 4 quarters = 88 200 frames
     REQUIRE(rig.switches.size() >= 2);
-    CHECK(rig.switches[1] == Switch {128 + 88200, 0, 0}); // PLAY at block 2
+    CHECK(rig.switches[1] == Switch{128 + 88200, 0, 0}); // PLAY at block 2
     CHECK(rig.seq.playing().row == 0);
 }
 

@@ -15,7 +15,10 @@ using core::sampling::CaptureRing;
 namespace
 {
 // Frame value of absolute index i (L) and its negative (R).
-float valueOf(std::int64_t i) { return static_cast<float>(i % 1000003) * 1e-6f; }
+float valueOf(std::int64_t i)
+{
+    return static_cast<float>(i % 1000003) * 1e-6f;
+}
 
 void writeFrames(CaptureRing& r, std::int64_t from, int n)
 {
@@ -95,16 +98,18 @@ TEST_CASE("sampling.ring: a concurrent reader never accepts a torn window", "[sa
 {
     CaptureRing r;
     REQUIRE(r.allocate(8192 + CaptureRing::kMaxWrite));
-    std::atomic<bool> stop {false};
-    std::thread writer([&] {
-        std::int64_t h = 0;
-        while (! stop.load(std::memory_order_relaxed) && h < 4'000'000)
+    std::atomic<bool> stop{false};
+    std::thread writer(
+        [&]
         {
-            writeFrames(r, h, 64);
-            h += 64;
-        }
-        stop = true;
-    });
+            std::int64_t h = 0;
+            while (! stop.load(std::memory_order_relaxed) && h < 4'000'000)
+            {
+                writeFrames(r, h, 64);
+                h += 64;
+            }
+            stop = true;
+        });
     std::vector<float> l(2048);
     std::uint64_t accepted = 0, refused = 0;
     std::int64_t torn = -1;

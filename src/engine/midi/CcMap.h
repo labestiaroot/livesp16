@@ -31,8 +31,8 @@ class FxCcContext
 {
 public:
     virtual ~FxCcContext() = default;
-    virtual int insertType(int track, int unit) const noexcept = 0;           // −1 = Off
-    virtual bool insertSync(int track, int unit, int type) const noexcept = 0; // the slot's SYNC option
+    virtual int insertType(int track, int unit) const noexcept = 0;               // −1 = Off
+    virtual bool insertSync(int track, int unit, int type) const noexcept = 0;    // the slot's SYNC option
     virtual std::int64_t sampleFrames(int /*track*/) const noexcept { return 0; } // 0 = no sample
 };
 
@@ -50,15 +50,23 @@ public:
     static constexpr int kMaxTypes = 32;
     struct FxPage
     {
-        core::ParamId free {}, div {}; // invalid = empty position
+        core::ParamId free{}, div{}; // invalid = empty position
     };
 
     // Message thread (set-up): the page-position table from the FX bank's insert types and the registry ids.
-    void build(const fx::FxSlotBank& bank, const std::function<core::ParamId(std::string_view)>& resolve); // rt-ok: set-up
+    void build(const fx::FxSlotBank& bank,
+               const std::function<core::ParamId(std::string_view)>& resolve); // rt-ok: set-up
     void setTable(const core::midi::CcTable* t) noexcept { table_ = t; }
     const core::midi::CcTable* table() const noexcept { return table_; }
 
-    enum class Result : std::uint8_t { Ignored, Applied, SceneSelect, PatternSelect, AllNotesOff };
+    enum class Result : std::uint8_t
+    {
+        Ignored,
+        Applied,
+        SceneSelect,
+        PatternSelect,
+        AllNotesOff
+    };
     // Audio thread: CC `cc` = `value` for `track` (scene = the current scene). `out` = the ParamChange applied.
     Result apply(int scene, int track, int cc, int value, const FxCcContext& fx, ParamSink& sink,
                  ParamChange& out) const noexcept;
@@ -70,7 +78,7 @@ public:
 
 private:
     const core::midi::CcTable* table_ = nullptr;
-    std::array<std::array<std::array<FxPage, 6>, kMaxTypes>, 2> pages_ {};
+    std::array<std::array<std::array<FxPage, 6>, kMaxTypes>, 2> pages_{};
     int types_ = 0;
 };
 } // namespace engine::midi

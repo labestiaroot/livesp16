@@ -39,14 +39,19 @@
 
 namespace io::controllers
 {
-enum class PortRole : std::uint8_t { Auto, Controller, Instrument };
+enum class PortRole : std::uint8_t
+{
+    Auto,
+    Controller,
+    Instrument
+};
 
 struct PortSettings
 {
     PortRole role = PortRole::Auto;
-    std::string profile;          // chosen profile id ("" = by port name)
-    PadResponse response {};
-    std::array<std::int8_t, 16> trim {};
+    std::string profile; // chosen profile id ("" = by port name)
+    PadResponse response{};
+    std::array<std::int8_t, 16> trim{};
 };
 
 // One port as the CONTROLLERS page shows it.
@@ -59,7 +64,12 @@ struct ControllerPort
     int lastVelocity = 0;
 };
 
-enum class LearnState : std::uint8_t { Idle, Waiting, Captured };
+enum class LearnState : std::uint8_t
+{
+    Idle,
+    Waiting,
+    Captured
+};
 
 class ControllerHub final : public midi::InputRouter
 {
@@ -69,23 +79,23 @@ public:
     ~ControllerHub() override;
 
     // ---- set-up (message thread) ----
-    void setDataDir(std::string dir);          // "" = nothing persisted (tests); loads user profiles + settings.json
+    void setDataDir(std::string dir); // "" = nothing persisted (tests); loads user profiles + settings.json
     const std::string& dataDir() const noexcept { return dataDir_; }
     void setTriggers(engine::TriggerSink* t) noexcept { triggers_ = t; }
-    void setOverride(std::string spec);        // `controllers=` setting
+    void setOverride(std::string spec);          // `controllers=` setting
     std::function<void(const std::string&)> log; // "CTRL …" lines (default: stdout with the app's prefix)
 
     // ---- the app's frame (message thread) ----
-    void install();   // as the MIDI InputRouter
+    void install(); // as the MIDI InputRouter
     void uninstall();
     void poll(std::vector<ControlEvent>& out);
     void setLamp(Control, std::uint32_t rgb, std::uint8_t level);
     void flush();
-    void report();    // the CTRL stats lines
+    void report(); // the CTRL stats lines
 
     // ---- the CONTROLLERS page (message thread) ----
-    std::vector<ControllerPort> ports() const;  // every port seen (connected or remembered in settings.json)
-    int connectedCount() const noexcept;        // connected controller ports (UTILITY's CONTROLLERS row)
+    std::vector<ControllerPort> ports() const;          // every port seen (connected or remembered in settings.json)
+    int connectedCount() const noexcept;                // connected controller ports (UTILITY's CONTROLLERS row)
     std::vector<const LoadedProfile*> profiles() const; // built-ins first, then user profiles
     const LoadedProfile* profile(std::string_view id) const;
     void setRole(std::string_view port, PortRole);
@@ -117,14 +127,14 @@ private:
         PortSettings settings;
         int inSlot = -1, outSlot = -1;
         midi::MidiSender* sender = nullptr;
-        std::unique_ptr<MidiControlSource> source;          // active (also in active_[inSlot])
+        std::unique_ptr<MidiControlSource> source;               // active (also in active_[inSlot])
         std::vector<std::unique_ptr<MidiControlSource>> retired; // replaced while the reader thread ran
     };
     Port& portNamed(std::string_view name);
     const Port* findPort(std::string_view name) const;
     bool isController(const Port&) const;
     const LoadedProfile& profileFor(const Port&) const;
-    void activate(Port&);    // (re)creates or removes the port's source for its role / profile
+    void activate(Port&); // (re)creates or removes the port's source for its role / profile
     void wireLamps(Port&);
     void loadFiles();
     void saveSettings();
@@ -136,9 +146,9 @@ private:
     std::vector<std::pair<std::string, std::string>> override_; // port glob, profile id
     std::vector<LoadedProfile> user_;
     std::vector<std::unique_ptr<Port>> ports_;
-    std::array<std::atomic<MidiControlSource*>, kPorts> active_ {};
+    std::array<std::atomic<MidiControlSource*>, kPorts> active_{};
     LearnState learn_ = LearnState::Idle;
-    LearnedMessage learned_ {};
+    LearnedMessage learned_{};
     std::string learnPort_;
     std::uint32_t keysSaved_ = 0;
     double lastReport_ = 0;

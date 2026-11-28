@@ -21,13 +21,14 @@ bool ToggleLatch::onParam(const ParamChange& c, TriggerRouter& router) noexcept
         const bool on = c.value >= 0.5f, was = enabled(s, t);
         if (on == was)
             return true;
-        toggle_[static_cast<std::size_t>(s)] =
-            static_cast<std::uint16_t>(on ? toggle_[static_cast<std::size_t>(s)] | bit : toggle_[static_cast<std::size_t>(s)] & ~bit);
+        toggle_[static_cast<std::size_t>(s)] = static_cast<std::uint16_t>(
+            on ? toggle_[static_cast<std::size_t>(s)] | bit : toggle_[static_cast<std::size_t>(s)] & ~bit);
         anyToggle_ = false;
         for (const auto m : toggle_)
             anyToggle_ = anyToggle_ || m != 0;
         router.setTrackParam(s, t, TrackField::TriggerMode,
-                             on ? 1.0f : static_cast<float>(mode_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]));
+                             on ? 1.0f
+                                : static_cast<float>(mode_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]));
         if (! on && s == scene_ && latched(t))
             drop(t);
         return true;
@@ -40,6 +41,27 @@ bool ToggleLatch::onParam(const ParamChange& c, TriggerRouter& router) noexcept
     return false;
 }
 
+void ToggleLatch::swapTracks(int scene, int a, int b, TriggerRouter& router) noexcept
+{
+    const auto swapBits = [a, b](std::uint16_t& mask)
+    {
+        const auto x = ((mask >> a) ^ (mask >> b)) & 1u;
+        mask ^= static_cast<std::uint16_t>((x << a) | (x << b));
+    };
+    swapBits(toggle_[scene]);
+    std::swap(mode_[scene][a], mode_[scene][b]);
+    for (const int t : {a, b})
+        router.setTrackParam(scene, t, TrackField::TriggerMode, enabled(scene, t) ? 1.0f : mode_[scene][t]);
+    if (scene == scene_)
+    {
+        swapBits(latched_);
+        swapBits(pendingRelease_);
+        std::swap(latchPad_[a], latchPad_[b]);
+        std::swap(latchNote_[a], latchNote_[b]);
+        std::swap(latchBlock_[a], latchBlock_[b]);
+    }
+}
+
 int ToggleLatch::trackOf(const TriggerNow& hit, const TriggerRouter& r) const noexcept
 {
     if (hit.pad < 0 || hit.pad >= kTracks)
@@ -49,11 +71,14 @@ int ToggleLatch::trackOf(const TriggerNow& hit, const TriggerRouter& r) const no
         return -1; // SHIFT + pad selects (PAD-004)
     switch (pads.mode)
     {
-        case PadMode::Play: return hit.track & 15;
-        case PadMode::Track:
-        case PadMode::Mute: return -1;
-        case PadMode::Slice:
-        case PadMode::Scale: return pads.selected & 15;
+    case PadMode::Play:
+        return hit.track & 15;
+    case PadMode::Track:
+    case PadMode::Mute:
+        return -1;
+    case PadMode::Slice:
+    case PadMode::Scale:
+        return pads.selected & 15;
     }
     return -1;
 }
@@ -100,8 +125,8 @@ bool ToggleLatch::filter(TriggerNow& hit, const TriggerRouter& r, std::uint64_t 
         // The second press stops the note: the release of whatever latched it.
         latched_ = static_cast<std::uint16_t>(latched_ & ~tbit);
         const int lp = latchPad_[static_cast<std::size_t>(t)];
-        hit = lp >= 0 ? TriggerNow {static_cast<std::uint8_t>(lp), 0, hit.note, static_cast<std::int8_t>(lp)}
-                      : TriggerNow {static_cast<std::uint8_t>(t), 0, latchNote_[static_cast<std::size_t>(t)], -1};
+        hit = lp >= 0 ? TriggerNow{static_cast<std::uint8_t>(lp), 0, hit.note, static_cast<std::int8_t>(lp)}
+                      : TriggerNow{static_cast<std::uint8_t>(t), 0, latchNote_[static_cast<std::size_t>(t)], -1};
         return true;
     }
     latched_ = static_cast<std::uint16_t>(latched_ | tbit);
@@ -128,8 +153,9 @@ void ToggleLatch::flush(TriggerRouter& router) noexcept
         if ((pendingRelease_ & bit) == 0)
             continue;
         const int lp = latchPad_[static_cast<std::size_t>(t)];
-        const TriggerNow rel = lp >= 0 ? TriggerNow {static_cast<std::uint8_t>(lp), 0, 60, static_cast<std::int8_t>(lp)}
-                                       : TriggerNow {static_cast<std::uint8_t>(t), 0, latchNote_[static_cast<std::size_t>(t)], -1};
+        const TriggerNow rel =
+            lp >= 0 ? TriggerNow{static_cast<std::uint8_t>(lp), 0, 60, static_cast<std::int8_t>(lp)}
+                    : TriggerNow{static_cast<std::uint8_t>(t), 0, latchNote_[static_cast<std::size_t>(t)], -1};
         if (! router.pushLive(rel))
             return; // the block is full: the rest next block
         pendingRelease_ = static_cast<std::uint16_t>(pendingRelease_ & ~bit);

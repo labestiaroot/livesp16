@@ -40,7 +40,7 @@ void DataTable::drawFrame(DrawList& dl, const UiContext& ctx, const DataTableMod
 RectF DataTable::drawRow(DrawList& dl, const UiContext& ctx, const DataTableModel& m, int row)
 {
     const auto& p = ctx.palette;
-    const RectF rr {m.panel.x, m.panel.y + m.headerH + m.rowH * static_cast<float>(row - m.first), m.panel.w, m.rowH};
+    const RectF rr{m.panel.x, m.panel.y + m.headerH + m.rowH * static_cast<float>(row - m.first), m.panel.w, m.rowH};
     dl.fill(rr, (row & 1) == 0 ? p.surface2 : p.surface1);
     if (row == m.focused)
         dl.fill(rr, p.accentWeak);
@@ -67,8 +67,7 @@ void DataTable::drawTerminal(DrawList& dl, const UiContext& ctx, const DataTable
     const float gapX = half + 28; // the rules stop 28 lpx short of the label
     dl.fill({cx - gapX - 80, cy - 0.5f, 80, 1}, p.borderStrong);
     dl.fill({cx + gapX, cy - 0.5f, 80, 1}, p.borderStrong);
-    dl.text(cx, cy, Align::Centre, TextStyleId::Label, p.text2,
-            m.terminalText);
+    dl.text(cx, cy, Align::Centre, TextStyleId::Label, p.text2, m.terminalText);
 }
 
 void DataTable::cell(DrawList& dl, const DataTableModel& m, const theme::tk::Palette& p, RectF rr, int c,

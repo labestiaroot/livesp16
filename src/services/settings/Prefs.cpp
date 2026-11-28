@@ -12,7 +12,7 @@ constexpr std::string_view kOffOn[] = {"OFF", "ON"};
 } // namespace
 } // namespace services::settings
 
-APP_REGISTER_PREF((services::settings::PrefSpec {"ext.enabled", "SIXTEEN EXTENSIONS", "Extensions",
-                                                 core::ParamType::Enum, 0, 1, 0, services::settings::kOffOn}))
-APP_REGISTER_PREF((services::settings::PrefSpec {"midi.portIn", "IN", "MIDI", core::ParamType::Enum, 0, 1, 1,
-                                                 services::settings::kOffOn}))
+APP_REGISTER_PREF((services::settings::PrefSpec{"ext.enabled", "SIXTEEN EXTENSIONS", "Extensions",
+                                                core::ParamType::Enum, 0, 1, 0, services::settings::kOffOn}))
+APP_REGISTER_PREF((services::settings::PrefSpec{"midi.portIn", "IN", "MIDI", core::ParamType::Enum, 0, 1, 1,
+                                                services::settings::kOffOn}))

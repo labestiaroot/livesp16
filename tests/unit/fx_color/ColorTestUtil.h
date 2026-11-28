@@ -86,7 +86,7 @@ struct ShellRig
     std::vector<float> run(const std::vector<float>& inL, const std::vector<float>& inR)
     {
         REQUIRE(inL.size() == inR.size()); // both channels are read for every block
-    const int blocks = static_cast<int>(inL.size()) / N;
+        const int blocks = static_cast<int>(inL.size()) / N;
         std::vector<float> out(inL.size());
         const auto ctx = context(fs);
         alignas(16) float l[N], r[N];

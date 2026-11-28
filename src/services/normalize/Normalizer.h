@@ -16,7 +16,8 @@
 //            before anything is written. The output has the input's encoding, channels and rate; its container
 //            follows `out`'s extension (.aif / .aiff = AIFF, else WAV). It is written to a temporary sibling and
 //            renamed into place, so a failed write leaves no partial file.
-//   REN-014  Keep / Discard: normalizedFileFor() names `<name>_norm.wav`; the caller repoints the track with an undoable
+//   REN-014  Keep / Discard: normalizedFileFor() names `<name>_norm.wav`; the caller repoints the track with an
+//   undoable
 //            load (services::library::TrackLoader) on Keep, or deletes the file on Discard.
 //
 // Two streaming passes of 64 k frames (peak, then gain + write): memory stays ≈ 1 MB for any length. Worker threads
@@ -32,7 +33,12 @@
 
 namespace services::normalize
 {
-enum class Encoding : std::uint8_t { Pcm16, Pcm24, Float32 };
+enum class Encoding : std::uint8_t
+{
+    Pcm16,
+    Pcm24,
+    Float32
+};
 
 struct NormalizeReport
 {
@@ -41,13 +47,13 @@ struct NormalizeReport
     double sampleRate = 0;
     std::int64_t frames = 0;
     double targetDbfs = -1.0;
-    double peakBefore = 0;      // max |x|: integer counts (PCM) or full-scale float
-    double peakAfter = 0;       // the same after the gain (= the ceiling / target when changed)
-    double gain = 1.0;          // the one gain applied
-    std::int64_t ceiling = 0;   // PCM: the integer target peak
-    bool silence = false;       // REN-012: every sample 0
-    bool atTarget = false;      // REN-012: the peak already equals the target
-    bool changed = false;       // true = `out` was written
+    double peakBefore = 0;    // max |x|: integer counts (PCM) or full-scale float
+    double peakAfter = 0;     // the same after the gain (= the ceiling / target when changed)
+    double gain = 1.0;        // the one gain applied
+    std::int64_t ceiling = 0; // PCM: the integer target peak
+    bool silence = false;     // REN-012: every sample 0
+    bool atTarget = false;    // REN-012: the peak already equals the target
+    bool changed = false;     // true = `out` was written
 };
 
 // REN-010…013. `out` must differ from `in`.

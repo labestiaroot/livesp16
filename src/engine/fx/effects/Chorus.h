@@ -59,7 +59,7 @@ public:
     };
 
     void prepare(double sampleRate, int maxBlock) override; // rings int(fs/10) + 64 per channel (and at 44.1 kHz)
-    void reset() noexcept override;                          // FX-161
+    void reset() noexcept override;                         // FX-161
     void setParam(int index, float value01) noexcept override;
     void setOption(int which, int value) noexcept override; // kOptSync, kRetrigger, kClearState
     void process(float* left, float* right, const ProcessContext&) noexcept override;

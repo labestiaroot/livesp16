@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -22,6 +23,13 @@ struct Project;
 
 namespace core
 {
+// Track moves carry their source and destination to the engine before forwarding the resulting model values.
+struct TrackSwap
+{
+    std::uint8_t scene, first, second;
+    bool withSequences;
+};
+
 // The model paths one command touched (data-model.md paths, e.g. "scene[0].track[3].volume"). Observers subscribe by
 // prefix; the EngineBridge turns the set into engine messages. Message thread only.
 class ChangeSet
@@ -29,19 +37,26 @@ class ChangeSet
 public:
     void add(std::string path) { paths_.push_back(std::move(path)); }
     void merge(const ChangeSet& other) { paths_.insert(paths_.end(), other.paths_.begin(), other.paths_.end()); }
-    void clear() noexcept { paths_.clear(); }
+    void clear() noexcept
+    {
+        paths_.clear();
+        trackSwaps_.clear();
+    }
+    void addTrackSwap(TrackSwap swap) { trackSwaps_.push_back(swap); }
+    const std::vector<TrackSwap>& trackSwaps() const noexcept { return trackSwaps_; }
     bool empty() const noexcept { return paths_.empty(); }
     std::size_t size() const noexcept { return paths_.size(); }
     const std::vector<std::string>& paths() const noexcept { return paths_; }
     // True when any path starts with `prefix` (an empty prefix matches everything).
     bool touches(std::string_view prefix) const noexcept
     {
-        return std::any_of(paths_.begin(), paths_.end(),
-                           [prefix](const std::string& p) { return std::string_view(p).substr(0, prefix.size()) == prefix; });
+        return std::any_of(paths_.begin(), paths_.end(), [prefix](const std::string& p)
+                           { return std::string_view(p).substr(0, prefix.size()) == prefix; });
     }
 
 private:
     std::vector<std::string> paths_;
+    std::vector<TrackSwap> trackSwaps_;
 };
 
 // RAII handle of an observer registration: destroying (or reset()) unsubscribes. Move-only.
@@ -51,7 +66,7 @@ public:
     Subscription() = default;
     explicit Subscription(std::function<void()> cancel) : cancel_(std::move(cancel)) {}
     Subscription(Subscription&& other) noexcept : cancel_(std::exchange(other.cancel_, {})) {}
-    Subscription& operator= (Subscription&& other) noexcept
+    Subscription& operator=(Subscription&& other) noexcept
     {
         if (this != &other)
         {
@@ -61,7 +76,7 @@ public:
         return *this;
     }
     Subscription(const Subscription&) = delete;
-    Subscription& operator= (const Subscription&) = delete;
+    Subscription& operator=(const Subscription&) = delete;
     ~Subscription() { reset(); }
     void reset()
     {
@@ -78,13 +93,17 @@ class Command
 {
 public:
     virtual ~Command() = default;
-    virtual std::string_view label() const = 0;            // undo label, from ParamSpec.label where it applies
-    virtual void apply(model::Project&) = 0;                // message thread only
+    virtual std::string_view label() const = 0; // undo label, from ParamSpec.label where it applies
+    virtual void apply(model::Project&) = 0;    // message thread only
     virtual std::unique_ptr<Command> inverse(const model::Project& before) const = 0;
     virtual bool undoable() const { return true; }
     // Coalescing (EDT-U2): a SetParam on the same path within 1 s merges into this command.
-    virtual bool mergeWith(const Command&, double nowMs) { (void) nowMs; return false; }
-    virtual void collectChanges(ChangeSet&) const = 0;      // paths touched → observers + EngineBridge
+    virtual bool mergeWith(const Command&, double nowMs)
+    {
+        (void)nowMs;
+        return false;
+    }
+    virtual void collectChanges(ChangeSet&) const = 0; // paths touched → observers + EngineBridge
     // Bytes of inverse data this command holds, for the UndoStack's 256 MB cap (EDT-U1).
     virtual std::size_t sizeBytes() const { return sizeof(*this); }
 };
@@ -95,15 +114,16 @@ public:
     CommandBus();
     ~CommandBus();
     CommandBus(const CommandBus&) = delete;
-    CommandBus& operator= (const CommandBus&) = delete;
+    CommandBus& operator=(const CommandBus&) = delete;
 
-    void execute(std::unique_ptr<Command>);                 // apply, record (UndoStack), notify, bridge
-    bool undo();  bool redo();
-    void checkpoint();                                      // on save (dirty tracking)
+    void execute(std::unique_ptr<Command>); // apply, record (UndoStack), notify, bridge
+    bool undo();
+    bool redo();
+    void checkpoint(); // on save (dirty tracking)
     Subscription observe(std::string_view pathPrefix, std::function<void(const ChangeSet&)>);
 
-    bool dirty() const;                                     // changed since the last checkpoint
-    void clearHistory();                                    // project open (EDT-U1: cleared on open)
+    bool dirty() const;  // changed since the last checkpoint
+    void clearHistory(); // project open (EDT-U1: cleared on open)
 
     struct Impl; // model, UndoStack, observers, bridge hook
     // Owner-side set-up (model, bridge hook, clock, notification flush, recording groups) lives in

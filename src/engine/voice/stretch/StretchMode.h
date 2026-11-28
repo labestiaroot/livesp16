@@ -18,8 +18,8 @@ namespace engine::voice::stretch
 {
 using core::model::StretchMode;
 
-constexpr float kOffMaxCents = 2400.0f;          // PLY-020, OFF
-constexpr float kMasterTempoMaxCents = 1200.0f;  // PLY-020, MASTER TEMPO
+constexpr float kOffMaxCents = 2400.0f;         // PLY-020, OFF
+constexpr float kMasterTempoMaxCents = 1200.0f; // PLY-020, MASTER TEMPO
 constexpr double kDefaultBpm = 120.0;
 
 StretchMode modeFromCc(int value) noexcept; // PLY-033: equal thirds of 0–127
@@ -38,7 +38,7 @@ StretchPlan planFor(StretchMode mode, double projectBpm, double sampleBpm, float
 
 struct SampleTempo
 {
-    double bpm = 0.0;       // 0 = cannot be known (no length)
+    double bpm = 0.0; // 0 = cannot be known (no length)
     double bars = 0.0;
     bool estimated = false; // PLY-031: neither bpm nor bars known — show the estimate for confirmation
 };

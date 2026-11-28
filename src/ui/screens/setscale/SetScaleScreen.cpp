@@ -91,8 +91,8 @@ public:
     }
     bool dirty(double) const override // a SCALE pad press selects another key (the pads bypass the shell)
     {
-        return state_ != nullptr && state_->tracks[static_cast<std::size_t>((state_->selectedTrack - 1) & 15)].scaleKey
-                                        != drawnKey_;
+        return state_ != nullptr &&
+               state_->tracks[static_cast<std::size_t>((state_->selectedTrack - 1) & 15)].scaleKey != drawnKey_;
     }
 
     bool railActivate(int index, const RailItemSpec&, float, float) override

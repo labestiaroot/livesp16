@@ -26,31 +26,41 @@ constexpr ControlInfo infoFor(Control c) noexcept
     case Control::Bar1:
     case Control::Bar2:
     case Control::Bar3:
-    case Control::Bar4: return {K::Button, L::Mono, 0, 0, true};
+    case Control::Bar4:
+        return {K::Button, L::Mono, 0, 0, true};
     case Control::PadModeTrack:
     case Control::PadModeMute:
     case Control::PadModeSlice:
-    case Control::PadModeScale: return {K::Button, L::Mono, 0, 1, true};
+    case Control::PadModeScale:
+        return {K::Button, L::Mono, 0, 1, true};
     case Control::Scene:
     case Control::Pattern:
     case Control::Rec:
     case Control::Stop: // STOP has no lamp in the manual; the panel has a channel for it (panel_map.py E8)
     case Control::Play:
     case Control::StripHold:
-    case Control::AfsActive: return {K::Button, L::Mono, 0, 0, true};
+    case Control::AfsActive:
+        return {K::Button, L::Mono, 0, 0, true};
     case Control::Shift:
     case Control::SelectorPush:
     case Control::Back:
     case Control::Home:
-    case Control::StripMode: return {K::Button, L::None, 0, 0, true};
-    case Control::Selector: return {K::Encoder, L::None, 0, 0, true};
+    case Control::StripMode:
+        return {K::Button, L::None, 0, 0, true};
+    case Control::Selector:
+        return {K::Encoder, L::None, 0, 0, true};
     case Control::AfsDrive:
     case Control::AfsCutoff:
     case Control::AfsResonance:
     case Control::AfsHpCutoff:
-    case Control::MainVolume: return {K::Absolute, L::None, 1023, 0, true};
-    case Control::Strip: return {K::Strip, L::None, 127, 0, true};
-    case Control::Screen: return {K::Screen, L::None, 2, 0, true};
+    case Control::MainVolume:
+        return {K::Absolute, L::None, 1023, 0, true};
+    case Control::Strip:
+        return {K::Strip, L::None, 127, 0, true};
+    case Control::Screen:
+        return {K::Screen, L::None, 2, 0, true};
+    case Control::UsbStop:
+        return {K::Button, L::None, 0, 0, false};
     case Control::StripLed1:
     case Control::StripLed2:
     case Control::StripLed3:
@@ -59,12 +69,15 @@ constexpr ControlInfo infoFor(Control c) noexcept
     case Control::StripLed6:
     case Control::StripLed7:
     case Control::StripLed8:
-    case Control::AfsOver: return {K::LampOnly, L::Mono, 0, 0, true};
+    case Control::AfsOver:
+        return {K::LampOnly, L::Mono, 0, 0, true};
     case Control::StripModePitch:
     case Control::StripModeRepeat:
     case Control::StripModeUser1:
-    case Control::StripModeUser2: return {K::LampOnly, L::Mono, 0, 2, true};
-    default: break;
+    case Control::StripModeUser2:
+        return {K::LampOnly, L::Mono, 0, 2, true};
+    default:
+        break;
     }
     if (c >= Control::ExtCopy && c <= Control::ExtProject)
         return {K::Button, L::None, 0, 0, false};
@@ -73,7 +86,7 @@ constexpr ControlInfo infoFor(Control c) noexcept
 
 constexpr auto buildInputs() noexcept
 {
-    std::array<Control, 70> list {};
+    std::array<Control, 70> list{};
     std::size_t k = 0;
     for (int i = 1; i <= 16; ++i)
         list[k++] = pad(i);
@@ -89,26 +102,35 @@ constexpr auto buildInputs() noexcept
                    Control::StripMode, Control::StripHold, Control::AfsActive, Control::AfsDrive, Control::AfsCutoff,
                    Control::AfsResonance, Control::AfsHpCutoff, Control::MainVolume, Control::Screen})
         list[k++] = c;
-    return std::pair {list, k};
+    return std::pair{list, k};
 }
 constexpr auto inputs = buildInputs();
 
 constexpr auto buildLamps() noexcept
 {
-    std::array<Control, kLampSlots> list {};
+    std::array<Control, kLampSlots> list{};
     std::size_t k = 0;
     for (int i = 0; i < kLampSlots; ++i)
         if (infoFor(static_cast<Control>(i)).lamp != LampKind::None)
             list[k++] = static_cast<Control>(i);
-    return std::pair {list, k};
+    return std::pair{list, k};
 }
 constexpr auto lamps = buildLamps();
 } // namespace
 
-ControlInfo controlInfo(Control c) noexcept { return infoFor(c); }
+ControlInfo controlInfo(Control c) noexcept
+{
+    return infoFor(c);
+}
 
-std::span<const Control> referenceInputControls() noexcept { return {inputs.first.data(), inputs.second}; }
-std::span<const Control> lampControls() noexcept { return {lamps.first.data(), lamps.second}; }
+std::span<const Control> referenceInputControls() noexcept
+{
+    return {inputs.first.data(), inputs.second};
+}
+std::span<const Control> lampControls() noexcept
+{
+    return {lamps.first.data(), lamps.second};
+}
 
 std::string_view lampName(Control c) noexcept
 {
@@ -123,12 +145,18 @@ std::string_view kindName(ControlEvent::Kind k) noexcept
 {
     switch (k)
     {
-    case ControlEvent::Kind::Press: return "press";
-    case ControlEvent::Kind::Release: return "release";
-    case ControlEvent::Kind::Turn: return "turn";
-    case ControlEvent::Kind::Value: return "value";
-    case ControlEvent::Kind::Touch: return "touch";
-    case ControlEvent::Kind::Pressure: return "pressure";
+    case ControlEvent::Kind::Press:
+        return "press";
+    case ControlEvent::Kind::Release:
+        return "release";
+    case ControlEvent::Kind::Turn:
+        return "turn";
+    case ControlEvent::Kind::Value:
+        return "value";
+    case ControlEvent::Kind::Touch:
+        return "touch";
+    case ControlEvent::Kind::Pressure:
+        return "pressure";
     }
     return "?";
 }

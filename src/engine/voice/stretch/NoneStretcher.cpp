@@ -91,7 +91,7 @@ public:
 private:
     int channels_ = 2, capacity_ = 0;
     std::vector<float> stage_[2];
-    std::int64_t base_ = -2, written_ = 0, pos_ = 0, step_ = std::int64_t {1} << 32;
+    std::int64_t base_ = -2, written_ = 0, pos_ = 0, step_ = std::int64_t{1} << 32;
 };
 
 std::unique_ptr<TimeStretcher> makeNone()

@@ -8,7 +8,8 @@
 //                          recording armed with 4 live hits captured per block (quantise 1/16T, "recorded this pass",
 //                          EngineEvents), and each block placed on a step so all 16 tracks fire in it (12–16 events:
 //                          the recorded hits suppress up to 4 of the next block's); plus the trigger
-//                          router's sort of those 16 events (unattached: no track sources, their cost is bench_trigger's)
+//                          router's sort of those 16 events (unattached: no track sources, their cost is
+//                          bench_trigger's)
 //   bench_sequencer_idle   the same pattern in a block between steps: the scan alone (the common case)
 #include "tests/bench/harness/Bench.h"
 
@@ -32,8 +33,8 @@ struct Rig
     std::unique_ptr<Sequencer> seq = std::make_unique<Sequencer>();
     std::unique_ptr<engine::trigger::TriggerRouter> router = std::make_unique<engine::trigger::TriggerRouter>();
     const engine::sequencer::PatternData* pattern = nullptr;
-    engine::BlockContext ctx {};
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::BlockContext ctx{};
+    engine::stages::BlockBuffers::Timing timing{};
     double ppf = 0.0;
     int i = 0;
 
@@ -51,7 +52,7 @@ struct Rig
                 c.offset24 = static_cast<std::int8_t>((s & 1) ? 24 : -24);
                 c.lockIndex = static_cast<std::uint16_t>(s * 16 + t);
                 auto& l = img->locks[static_cast<std::size_t>(s * 16 + t)];
-                l.mask = (std::uint64_t {1} << 35) - 1; // all 35 slots, offset (15) included
+                l.mask = (std::uint64_t{1} << 35) - 1; // all 35 slots, offset (15) included
                 for (int k = 0; k < 35; ++k)
                     l.values[static_cast<std::size_t>(k)] = static_cast<float>(k);
                 l.values[15] = c.offset24;
@@ -77,7 +78,7 @@ struct Rig
         const long pass = 16 + i / 64;
         const double grid = static_cast<double>(pass * 64 + s) * 0.25;
         const double fires = grid + ((s & 1) ? 0.125 + 0.25 : -0.25); // swing 50 % on odd steps, offset ±1 step
-        ctx.ppqStart = onStep ? fires - ppf : grid + 0.1;               // between steps: no final time lands there
+        ctx.ppqStart = onStep ? fires - ppf : grid + 0.1;             // between steps: no final time lands there
         ctx.ppqEnd = ctx.ppqStart + ppf * engine::kBlockFrames;
     }
 
@@ -88,7 +89,7 @@ struct Rig
         if (onStep)
             for (int h = 0; h < 4; ++h)
             {
-                engine::trigger::TriggerEvent e {};
+                engine::trigger::TriggerEvent e{};
                 e.track = static_cast<std::uint8_t>((i + h * 5) & 15);
                 e.velocity = 100;
                 e.kind = engine::trigger::TriggerKind::Full;
@@ -132,5 +133,11 @@ void run(bench::State& state, bool onStep)
 }
 } // namespace
 
-BENCH(bench_sequencer, 15000) { run(state, true); }
-BENCH(bench_sequencer_idle, 15000) { run(state, false); }
+BENCH(bench_sequencer, 15000)
+{
+    run(state, true);
+}
+BENCH(bench_sequencer_idle, 15000)
+{
+    run(state, false);
+}

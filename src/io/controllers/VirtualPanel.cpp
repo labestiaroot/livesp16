@@ -35,8 +35,8 @@ std::vector<PanelItem> layout()
     // Drawer bar buttons (before the bar: the first hit wins).
     v.push_back({K::PanelButton, C::Count, {1048, 4, 64, 24}, {}, "KEYS", {}, LampStyle::None, PanelButton::Keys});
     v.push_back({K::PanelButton, C::Count, {1120, 4, 64, 24}, {}, "FLOAT", {}, LampStyle::None, PanelButton::Float});
-    v.push_back({K::PanelButton, C::Count, {1192, 4, 64, 24}, {}, "HIDE \xE2\x96\xBE", {}, LampStyle::None,
-                 PanelButton::Hide});
+    v.push_back(
+        {K::PanelButton, C::Count, {1192, 4, 64, 24}, {}, "HIDE \xE2\x96\xBE", {}, LampStyle::None, PanelButton::Hide});
     // Encoders under the knob strip columns.
     static constexpr std::string_view encNames[] = {"1", "2", "3", "4", "5", "6"};
     for (int n = 1; n <= 6; ++n)
@@ -53,13 +53,18 @@ std::vector<PanelItem> layout()
                              {94, 182 + 22.0f * static_cast<float>(i), 8, 8}, modeNames[i]));
     v.push_back(key(C::StripHold, 88, 352, 88, 40, "HOLD", LampStyle::Bar));
     // Pads 4 × 4 in pad order (13–16 top … 1–4 bottom).
-    static constexpr std::string_view padNames[] = {"1", "2", "3", "4", "5", "6", "7", "8",
+    static constexpr std::string_view padNames[] = {"1", "2",  "3",  "4",  "5",  "6",  "7",  "8",
                                                     "9", "10", "11", "12", "13", "14", "15", "16"};
     for (int n = 1; n <= 16; ++n)
     {
         const int row = (n - 1) / 4, col = (n - 1) % 4;
-        v.push_back({K::Pad, pad(n), {192.0f + 100.0f * static_cast<float>(col), 292.0f - 56.0f * static_cast<float>(row), 92, 48},
-                     {}, padNames[n - 1], {}, LampStyle::Fill});
+        v.push_back({K::Pad,
+                     pad(n),
+                     {192.0f + 100.0f * static_cast<float>(col), 292.0f - 56.0f * static_cast<float>(row), 92, 48},
+                     {},
+                     padNames[n - 1],
+                     {},
+                     LampStyle::Fill});
     }
     // Function row.
     v.push_back(key(C::PadModeTrack, 192, 352, 92, 40, "TRACK", LampStyle::Bar));
@@ -67,9 +72,9 @@ std::vector<PanelItem> layout()
     v.push_back(key(C::PadModeSlice, 392, 352, 92, 40, "SLICE", LampStyle::Bar));
     v.push_back(key(C::PadModeScale, 492, 352, 92, 40, "SCALE", LampStyle::Bar));
     v.push_back(key(C::Shift, 608, 352, 72, 40, "SHIFT"));
-    v.push_back(key(C::Rec, 688, 352, 72, 40, "\xE2\x97\x8F REC", LampStyle::Bar));    // ●
-    v.push_back(key(C::Stop, 768, 352, 72, 40, "\xE2\x96\xA0 STOP", LampStyle::Bar));   // ■
-    v.push_back(key(C::Play, 848, 352, 72, 40, "\xE2\x96\xB6 PLAY", LampStyle::Bar));   // ▶
+    v.push_back(key(C::Rec, 688, 352, 72, 40, "\xE2\x97\x8F REC", LampStyle::Bar));   // ●
+    v.push_back(key(C::Stop, 768, 352, 72, 40, "\xE2\x96\xA0 STOP", LampStyle::Bar)); // ■
+    v.push_back(key(C::Play, 848, 352, 72, 40, "\xE2\x96\xB6 PLAY", LampStyle::Bar)); // ▶
     v.push_back(key(C::Scene, 936, 352, 88, 40, "SCENE", LampStyle::Bar));
     v.push_back(key(C::Pattern, 1032, 352, 88, 40, "PATTERN", LampStyle::Bar, "LENGTH"));
     // MAIN OUT and the analog filter.
@@ -89,24 +94,31 @@ std::vector<PanelItem> layout()
                                                         {"ACCENT", "MIXER", "BROWSE", "UTILITY", "PROJECT"}};
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 5; ++c)
-            v.push_back(key(ext[r][c], 608.0f + 86.0f * static_cast<float>(c), 216.0f + 44.0f * static_cast<float>(r), 80,
-                            40, extNames[r][c]));
-    v.push_back(key(C::Back, 1048, 216, 96, 40, "\xE2\x86\xB6 BACK"));                    // ↶
+            v.push_back(key(ext[r][c], 608.0f + 86.0f * static_cast<float>(c), 216.0f + 44.0f * static_cast<float>(r),
+                            80, 40, extNames[r][c]));
+    v.push_back(key(C::Back, 1048, 216, 96, 40, "\xE2\x86\xB6 BACK"));                             // ↶
     v.push_back(key(C::Home, 1048, 260, 96, 40, "\xE2\x8C\x82 HOME", LampStyle::None, "UTILITY")); // ⌂
     v.push_back(round(K::Rotary, C::Selector, 1204, 296, 104, "PUSH"));
     // Step keys and BAR keys.
     for (int n = 1; n <= 16; ++n)
-        v.push_back({K::Step, step(n), {16.0f + 60.0f * static_cast<float>(n - 1), 424, 52, 44}, {}, padNames[n - 1], {},
+        v.push_back({K::Step,
+                     step(n),
+                     {16.0f + 60.0f * static_cast<float>(n - 1), 424, 52, 44},
+                     {},
+                     padNames[n - 1],
+                     {},
                      LampStyle::Fill});
     static constexpr std::string_view barNames[] = {"BAR 1", "BAR 2", "BAR 3", "BAR 4"};
     for (int n = 1; n <= 4; ++n)
     {
         const float x = 1000.0f + 66.0f * static_cast<float>(n - 1);
         v.push_back(lampItem(barPositionLamp(n), {x, 412, 56, 4}));
-        v.push_back(key(static_cast<C>(static_cast<int>(C::Bar1) + n - 1), x, 424, 56, 44, barNames[n - 1], LampStyle::Fill));
+        v.push_back(
+            key(static_cast<C>(static_cast<int>(C::Bar1) + n - 1), x, 424, 56, 44, barNames[n - 1], LampStyle::Fill));
     }
     // The drawer bar itself last (its buttons above win).
-    v.push_back({K::PanelButton, C::Count, {0, 0, 1280, 32}, {}, "CONTROL PANEL", {}, LampStyle::None, PanelButton::None});
+    v.push_back(
+        {K::PanelButton, C::Count, {0, 0, 1280, 32}, {}, "CONTROL PANEL", {}, LampStyle::None, PanelButton::None});
 
     // Hit areas: grown to 44 × 44, kept inside the panel, never into a neighbour (UID-935).
     for (auto& it : v)
@@ -138,8 +150,8 @@ std::vector<PanelItem> layout()
         {
             auto& A = v[a];
             auto& B = v[b];
-            if (A.kind == K::Lamp || B.kind == K::Lamp || (A.kind == K::PanelButton && A.button == PanelButton::None)
-                || (B.kind == K::PanelButton && B.button == PanelButton::None))
+            if (A.kind == K::Lamp || B.kind == K::Lamp || (A.kind == K::PanelButton && A.button == PanelButton::None) ||
+                (B.kind == K::PanelButton && B.button == PanelButton::None))
                 continue;
             auto& ha = A.hit;
             auto& hb = B.hit;
@@ -149,7 +161,8 @@ std::vector<PanelItem> layout()
             const auto& ra = A.rect;
             const auto& rb = B.rect;
             // Split at the middle of the gap between the drawn rects, along the axis they are apart on.
-            auto split = [](float& lo0, float& lo1, float& hi0, float& hi1, float edgeLo, float edgeHi) {
+            auto split = [](float& lo0, float& lo1, float& hi0, float& hi1, float edgeLo, float edgeHi)
+            {
                 const float mid = (edgeLo + edgeHi) * 0.5f;
                 lo1 = std::min(lo0 + lo1, mid) - lo0; // width of the lower one
                 const float hiEnd = hi0 + hi1;
@@ -168,7 +181,10 @@ std::vector<PanelItem> layout()
     return v;
 }
 
-bool holdable(K k) noexcept { return k == K::Key || k == K::Pad || k == K::Step; }
+bool holdable(K k) noexcept
+{
+    return k == K::Key || k == K::Pad || k == K::Step;
+}
 } // namespace
 
 int knobDefault(Control c) noexcept
@@ -221,7 +237,7 @@ const PanelItem* VirtualPanel::item(Control c) const noexcept
 VirtualPanel::Lamp VirtualPanel::lamp(Control c) const noexcept
 {
     const auto s = slotOf(c);
-    return s < lamps_.size() ? lamps_[s] : Lamp {};
+    return s < lamps_.size() ? lamps_[s] : Lamp{};
 }
 
 bool VirtualPanel::pressed(Control c) const noexcept
@@ -236,9 +252,18 @@ bool VirtualPanel::latched(Control c) const noexcept
     return s < latched_.size() && latched_[s];
 }
 
-int VirtualPanel::knobValue(Control c) const noexcept { return knob_[slotOf(c)]; }
-double VirtualPanel::lastTurnMs(Control c) const noexcept { return turned_[slotOf(c)]; }
-int VirtualPanel::encoderAngle(Control c) const noexcept { return angle_[slotOf(c)]; }
+int VirtualPanel::knobValue(Control c) const noexcept
+{
+    return knob_[slotOf(c)];
+}
+double VirtualPanel::lastTurnMs(Control c) const noexcept
+{
+    return turned_[slotOf(c)];
+}
+int VirtualPanel::encoderAngle(Control c) const noexcept
+{
+    return angle_[slotOf(c)];
+}
 
 void VirtualPanel::toggle() noexcept
 {
@@ -333,13 +358,15 @@ bool VirtualPanel::pointerDown(int id, float x, float y, Mods mods, double t)
         return true;
     case K::Key:
     case K::Pad:
-    case K::Step: press(p, *it, mods, t); return true;
+    case K::Step:
+        press(p, *it, mods, t);
+        return true;
     case K::Rotary:
     {
         const float dx = x - it->rect.cx(), dy = y - it->rect.cy();
         if (dx * dx + dy * dy <= 26.0f * 26.0f) // the centre = sel.push
         {
-            static const PanelItem push {K::Key, Control::SelectorPush, {}, {}, "PUSH"};
+            static const PanelItem push{K::Key, Control::SelectorPush, {}, {}, "PUSH"};
             p.item = &push;
             press(p, push, mods, t);
         }
@@ -368,7 +395,8 @@ bool VirtualPanel::pointerDown(int id, float x, float y, Mods mods, double t)
         emit(ControlEvent::Kind::Touch, Control::Strip, stripPos_, t);
         return true;
     }
-    default: return true;
+    default:
+        return true;
     }
 }
 
@@ -448,7 +476,8 @@ bool VirtualPanel::pointerMove(int id, float x, float y, double t)
         }
         break;
     }
-    default: break;
+    default:
+        break;
     }
     (void)dx;
     return true;
@@ -469,12 +498,15 @@ bool VirtualPanel::pointerUp(int id, float x, float y, double t)
     {
     case K::Key:
     case K::Pad:
-    case K::Step: release(p, t); break;
+    case K::Step:
+        release(p, t);
+        break;
     case K::Strip:
         emit(ControlEvent::Kind::Release, Control::Strip, stripPos_, t);
         stripPos_ = -1;
         break;
-    default: break;
+    default:
+        break;
     }
     p.item = nullptr;
     return true;
@@ -502,8 +534,8 @@ bool VirtualPanel::wheel(float x, float y, int notches, Mods mods, double t)
 void VirtualPanel::tick(double t)
 {
     for (auto& p : pointers_)
-        if (p.active && p.item != nullptr && ! p.latchedNow && ! p.moved && holdable(p.item->kind)
-            && t - p.t0 >= kLatchMs)
+        if (p.active && p.item != nullptr && ! p.latchedNow && ! p.moved && holdable(p.item->kind) &&
+            t - p.t0 >= kLatchMs)
         {
             latched_[slotOf(p.item->control)] = true; // a 500 ms hold latches (UID-931)
             p.latchedNow = true;
@@ -546,7 +578,9 @@ public:
     {
         const std::string s = midi::setting("virtual_panel", "hidden");
         auto& p = virtualPanel();
-        p.setState(s == "expanded" ? PanelState::Expanded : s == "collapsed" ? PanelState::Collapsed : PanelState::Hidden);
+        p.setState(s == "expanded"    ? PanelState::Expanded
+                   : s == "collapsed" ? PanelState::Collapsed
+                                      : PanelState::Hidden);
         info = "1280x480 lpx, " + std::to_string(p.items().size()) + " items, " + s + " (Ctrl+\\ toggles)";
         return true;
     }

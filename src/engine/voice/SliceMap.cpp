@@ -4,7 +4,10 @@
 
 namespace engine::voice
 {
-void acceptSliceSwaps(Engine& engine) noexcept { engine.acceptSwaps(SwapSlot::SliceMap, &core::slice::destroySliceTable); }
+void acceptSliceSwaps(Engine& engine) noexcept
+{
+    engine.acceptSwaps(SwapSlot::SliceMap, &core::slice::destroySliceTable);
+}
 
 bool sliceRegion(const SliceMap* map, std::int64_t frames, int slice, SliceRegion& out) noexcept
 {

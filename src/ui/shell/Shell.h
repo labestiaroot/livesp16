@@ -88,7 +88,13 @@ public:
         return strip_.model().columns[static_cast<std::size_t>(n0)];
     }
     const core::ParamSpec* boundColumn(int n0) const noexcept { return bound_[static_cast<std::size_t>(n0)]; }
-    std::string_view stripTab() const noexcept { return tab_.view(); }
+    std::string_view stripTab() const noexcept
+    {
+        if (! popupStrip_ && stripOwner_ != nullptr)
+            if (const auto custom = stripOwner_->stripTab(); ! custom.empty())
+                return custom;
+        return tab_.view();
+    }
     int railFocus() const noexcept { return focus_.focused; }
 
     // ShellApi
@@ -146,8 +152,8 @@ private:
     RectF railRect(int index) const noexcept;
     static int padColourOf(const void* self, int track1Based);
     void moveRailFocus(int detents);
-    bool jumpKey(io::Control);  // ext.mixer / ext.browse / ext.utility / ext.project (UI-102, UI-403)
-    bool toggleRailFocus();     // SHIFT + sel.push: body <-> rail (our choice)
+    bool jumpKey(io::Control); // ext.mixer / ext.browse / ext.utility / ext.project (UI-102, UI-403)
+    bool toggleRailFocus();    // SHIFT + sel.push: body <-> rail (our choice)
     void contextAction(ContextBar::Item);
     void handleTouch(const io::ControlEvent&, UiContext&);
     void interruptAnimations() noexcept;
@@ -180,7 +186,7 @@ private:
     const StripSpec* stripOverride_ = nullptr;
     std::array<const core::ParamSpec*, 6> bound_{};
     std::array<double, 6> touchedMs_{};
-    EncoderAccel accel_;                               // the panel encoders' runs
+    EncoderAccel accel_;                                // the panel encoders' runs
     std::array<const core::ParamSpec*, 6> accelSpec_{}; // a run ends when its column's parameter or SHIFT changes
     std::array<bool, 6> accelFine_{};
     std::uint8_t groupMask_ = 0;
@@ -211,7 +217,7 @@ private:
     };
     TouchOwner touchOwner_ = TouchOwner::None;
     float touchY_ = 0;
-    int touchDrags_ = 0; // drag events of the running touch (trace line on release)
+    int touchDrags_ = 0;                     // drag events of the running touch (trace line on release)
     RailOwner* railOwner_ = nullptr;         // the body, when it takes part in its rail
     StripOwner* stripOwner_ = nullptr;       // the body, when it refines its knob-strip columns
     bool popupStrip_ = false;                // the strip is bound to a popup's bindings (not the screen's)
@@ -226,9 +232,9 @@ private:
     const core::ParamSpec* muteModeSpec_ = nullptr;  // track.muteMode (the status row's MUTE badge detail)
     FixedText<24> muteModeText_;
     UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
-    core::CpuUsage cpu_;                             // sampled once a second while CPU USAGE is ON
+    core::CpuUsage cpu_; // sampled once a second while CPU USAGE is ON
     double cpuSampledMs_ = -1e18;
-    FixedText<8> cpuText_;                           // "37%", the status row's readout
+    FixedText<8> cpuText_; // "37%", the status row's readout
     double nowMs_ = 0;
     bool changedSinceFrame_ = true;
 };

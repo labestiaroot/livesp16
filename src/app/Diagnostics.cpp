@@ -167,12 +167,18 @@ const char* signalName(int sig) noexcept
 {
     switch (sig)
     {
-    case SIGSEGV: return "SIGSEGV";
-    case SIGBUS: return "SIGBUS";
-    case SIGILL: return "SIGILL";
-    case SIGFPE: return "SIGFPE";
-    case SIGABRT: return "SIGABRT";
-    default: return "signal";
+    case SIGSEGV:
+        return "SIGSEGV";
+    case SIGBUS:
+        return "SIGBUS";
+    case SIGILL:
+        return "SIGILL";
+    case SIGFPE:
+        return "SIGFPE";
+    case SIGABRT:
+        return "SIGABRT";
+    default:
+        return "signal";
     }
 }
 
@@ -282,7 +288,9 @@ void onFatalSignal(int sig, siginfo_t* info, void* context) noexcept
 
 std::int64_t freeBytes(const std::string& path)
 {
-    struct statvfs v {};
+    struct statvfs v
+    {
+    };
     if (::statvfs(path.c_str(), &v) != 0)
         return -1;
     return static_cast<std::int64_t>(v.f_bavail) * static_cast<std::int64_t>(v.f_frsize);
@@ -315,9 +323,9 @@ std::string mountOf(const std::string& path)
     const auto all = mounts();
     for (const auto& m : all)
     {
-        const bool under = path == m.point || m.point == "/"
-                        || (path.compare(0, m.point.size(), m.point) == 0 && path.size() > m.point.size()
-                            && path[m.point.size()] == '/');
+        const bool under = path == m.point || m.point == "/" ||
+                           (path.compare(0, m.point.size(), m.point) == 0 && path.size() > m.point.size() &&
+                            path[m.point.size()] == '/');
         if (under && (best == nullptr || m.point.size() >= best->point.size()))
             best = &m;
     }
@@ -351,7 +359,8 @@ void threadLines(const Log& log)
             for (std::string t; in >> t;)
                 f.push_back(t);
         }
-        const auto field = [&](int k) { return k - 3 < static_cast<int>(f.size()) ? f[static_cast<std::size_t>(k - 3)] : "?"; };
+        const auto field = [&](int k)
+        { return k - 3 < static_cast<int>(f.size()) ? f[static_cast<std::size_t>(k - 3)] : "?"; };
         const int policy = std::atoi(field(41).c_str());
         std::string cpus;
         {
@@ -363,12 +372,12 @@ void threadLines(const Log& log)
                     v >> cpus;
                 }
         }
-        log("thread " + (name.empty() ? std::string("?") : name) + " tid=" + std::to_string(tid) + " policy="
-            + (policy >= 0 && policy < 7 ? policies[policy] : field(41)) + " prio=" + field(40) + " nice=" + field(19)
-            + " cpus=" + (cpus.empty() ? std::string("?") : cpus));
+        log("thread " + (name.empty() ? std::string("?") : name) + " tid=" + std::to_string(tid) +
+            " policy=" + (policy >= 0 && policy < 7 ? policies[policy] : field(41)) + " prio=" + field(40) +
+            " nice=" + field(19) + " cpus=" + (cpus.empty() ? std::string("?") : cpus));
     }
 #else
-    (void) log;
+    (void)log;
 #endif
 }
 
@@ -428,16 +437,18 @@ void irqLines(const Log& log)
     for (const auto& n : named)
         log(n);
 #else
-    (void) log;
+    (void)log;
 #endif
 }
 
 void systemLines(const platform::Paths& paths, const Log& log)
 {
-    struct utsname u {};
+    struct utsname u
+    {
+    };
     if (::uname(&u) == 0)
-        log(std::string("kernel ") + u.sysname + " " + u.release + " " + u.machine + " (" + u.version + ") host="
-            + u.nodename);
+        log(std::string("kernel ") + u.sysname + " " + u.release + " " + u.machine + " (" + u.version +
+            ") host=" + u.nodename);
     std::string cpuinfo;
     {
         std::ifstream in("/proc/cpuinfo");
@@ -448,20 +459,20 @@ void systemLines(const platform::Paths& paths, const Log& log)
     std::string model = cpuinfoValue(cpuinfo, "model name");
     if (model.empty())
         model = cpuinfoValue(cpuinfo, "Processor");
-    const std::string features = cpuinfoValue(cpuinfo, "Features").empty() ? cpuinfoValue(cpuinfo, "flags")
-                                                                            : cpuinfoValue(cpuinfo, "Features");
+    const std::string features =
+        cpuinfoValue(cpuinfo, "Features").empty() ? cpuinfoValue(cpuinfo, "flags") : cpuinfoValue(cpuinfo, "Features");
     const bool neon = (" " + features + " ").find(" neon ") != std::string::npos;
     const std::string freq = readFirstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
     const std::string maxFreq = readFirstLine("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
     const std::string governor = readFirstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
-    log("cpu online=" + std::to_string(::sysconf(_SC_NPROCESSORS_ONLN))
-        + " configured=" + std::to_string(::sysconf(_SC_NPROCESSORS_CONF)) + " model=\"" + model + "\" hardware=\""
-        + cpuinfoValue(cpuinfo, "Hardware") + "\" neon=" + (neon ? "yes" : "no") + " freq_khz="
-        + (freq.empty() ? "n/a" : freq) + " max_khz=" + (maxFreq.empty() ? "n/a" : maxFreq)
-        + " governor=" + (governor.empty() ? "n/a" : governor));
+    log("cpu online=" + std::to_string(::sysconf(_SC_NPROCESSORS_ONLN)) +
+        " configured=" + std::to_string(::sysconf(_SC_NPROCESSORS_CONF)) + " model=\"" + model + "\" hardware=\"" +
+        cpuinfoValue(cpuinfo, "Hardware") + "\" neon=" + (neon ? "yes" : "no") +
+        " freq_khz=" + (freq.empty() ? "n/a" : freq) + " max_khz=" + (maxFreq.empty() ? "n/a" : maxFreq) +
+        " governor=" + (governor.empty() ? "n/a" : governor));
 #if defined(__GLIBC__)
-    log(std::string("libc glibc ") + gnu_get_libc_version() + " (" + gnu_get_libc_release() + "; built against "
-        + std::to_string(__GLIBC__) + "." + std::to_string(__GLIBC_MINOR__) + ") compiler " + __VERSION__);
+    log(std::string("libc glibc ") + gnu_get_libc_version() + " (" + gnu_get_libc_release() + "; built against " +
+        std::to_string(__GLIBC__) + "." + std::to_string(__GLIBC_MINOR__) + ") compiler " + __VERSION__);
 #else
     log(std::string("libc not glibc; compiler ") + __VERSION__);
 #endif
@@ -478,14 +489,14 @@ void systemLines(const platform::Paths& paths, const Log& log)
                 }
         log(text + " rss=" + std::to_string(residentKb()) + "kB");
     }
-    for (const auto& [label, dir] : {std::pair<const char*, std::string> {"data", paths.dataDir},
-                                     std::pair<const char*, std::string> {"cache", paths.cacheDir}})
+    for (const auto& [label, dir] : {std::pair<const char*, std::string>{"data", paths.dataDir},
+                                     std::pair<const char*, std::string>{"cache", paths.cacheDir}})
     {
         const bool exists = ::access(dir.c_str(), F_OK) == 0;
         const bool writable = exists && ::access(dir.c_str(), W_OK) == 0;
         const std::string mount = mountOf(dir);
-        log(std::string(label) + " dir=" + dir + (exists ? (writable ? " writable" : " READ-ONLY") : " missing")
-            + " free=" + mb(freeBytes(exists ? dir : "/")) + " mount=" + (mount.empty() ? "n/a" : mount));
+        log(std::string(label) + " dir=" + dir + (exists ? (writable ? " writable" : " READ-ONLY") : " missing") +
+            " free=" + mb(freeBytes(exists ? dir : "/")) + " mount=" + (mount.empty() ? "n/a" : mount));
     }
     {
         std::string text;
@@ -517,16 +528,16 @@ void systemLines(const platform::Paths& paths, const Log& log)
         for (const auto& name : listDir("/dev/snd", "midiC"))
             ports += (ports.empty() ? "" : ",") + name;
         std::string seq = ::access("/dev/snd/seq", F_OK) == 0 ? "present" : "absent";
-        log("midi rawmidi=" + (ports.empty() ? std::string("none") : ports) + " seq=" + seq
-            + " (names only; the MIDI sources log their own lines)");
+        log("midi rawmidi=" + (ports.empty() ? std::string("none") : ports) + " seq=" + seq +
+            " (names only; the MIDI sources log their own lines)");
         // The reference unit's MIDI kernel interfaces (platform/common/midi/UnitMidi.h): the DIN priority queue, the
         // OUT/THRU switch, and which USB-B gadget is loaded (USB MIDI and USB storage exclude each other).
         const auto there = [](const char* path) { return ::access(path, F_OK) == 0 ? "present" : "absent"; };
         const char* gadget = ::access("/sys/module/g_midi2", F_OK) == 0           ? "midi"
                              : ::access("/sys/module/g_mass_storage2", F_OK) == 0 ? "storage"
                                                                                   : "none";
-        log(std::string("midi unit din_midi=") + there("/dev/din_midi") + " midi_through=" + there("/proc/midi_through")
-            + " usb_gadget=" + gadget);
+        log(std::string("midi unit din_midi=") + there("/dev/din_midi") +
+            " midi_through=" + there("/proc/midi_through") + " usb_gadget=" + gadget);
     }
 }
 
@@ -541,8 +552,8 @@ std::string describePorts(const platform::AudioDevice& device)
         if (i >= std::size(kNames))
             continue;
         seen[i] = true;
-        out += std::string(out.empty() ? "" : " ") + kNames[i] + "="
-             + (p.left < 0 || p.right < 0 ? std::string("absent")
+        out += std::string(out.empty() ? "" : " ") + kNames[i] + "=" +
+               (p.left < 0 || p.right < 0 ? std::string("absent")
                                           : std::to_string(p.left) + "/" + std::to_string(p.right));
     }
     for (std::size_t i = 0; i < std::size(kNames); ++i)
@@ -563,12 +574,14 @@ void installCrashHandler(const char* tag)
     void* warm[4];
     (void)::backtrace(warm, 4); // loads the unwinder now: the first call may allocate, which a handler must not
 #endif
-    stack_t ss {};
+    stack_t ss{};
     ss.ss_sp = gAltStack;
     ss.ss_size = sizeof gAltStack;
     ss.ss_flags = 0;
     ::sigaltstack(&ss, nullptr);
-    struct sigaction sa {};
+    struct sigaction sa
+    {
+    };
     sa.sa_sigaction = &onFatalSignal;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;

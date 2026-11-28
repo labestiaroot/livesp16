@@ -14,9 +14,16 @@ namespace
 {
 void addExtMidiLearnParams(ParamRegistry& r)
 {
-    r.add({.id = "ext.midi.learn.cc", .label = "MIDI LEARN CC", .shortLabel = "LEARN CC", .group = "MIDI",
-           .type = ParamType::Integer, .minValue = 0, .maxValue = 16383, .defaultValue = 0,
-           .featureFlag = "ext.midi.learn", .scope = ParamScope::Track,
+    r.add({.id = "ext.midi.learn.cc",
+           .label = "MIDI LEARN CC",
+           .shortLabel = "LEARN CC",
+           .group = "MIDI",
+           .type = ParamType::Integer,
+           .minValue = 0,
+           .maxValue = 16383,
+           .defaultValue = 0,
+           .featureFlag = "ext.midi.learn",
+           .scope = ParamScope::Track,
            .storage = {.key = "internal.ext.midi.learn.cc"}});
 }
 } // namespace

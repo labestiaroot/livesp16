@@ -31,8 +31,8 @@ bool isGenerated(const juce::String& rel)
 {
     if (rel == "meta.json" || rel == "project.json")
         return true;
-    return rel.startsWith("patterns/scene-") && rel.endsWith(".json") && ! rel.fromFirstOccurrenceOf("/", false, false)
-                                                                               .containsChar('/');
+    return rel.startsWith("patterns/scene-") && rel.endsWith(".json") &&
+           ! rel.fromFirstOccurrenceOf("/", false, false).containsChar('/');
 }
 
 bool looksLikeBundle(const juce::File& f)
@@ -44,7 +44,8 @@ bool looksLikeBundle(const juce::File& f)
 std::string timestampName()
 {
     const auto t = juce::Time::getCurrentTime();
-    return t.formatted("%Y%m%d-%H%M%S").toStdString() + "-" + juce::String(t.getMilliseconds()).paddedLeft('0', 3).toStdString();
+    return t.formatted("%Y%m%d-%H%M%S").toStdString() + "-" +
+           juce::String(t.getMilliseconds()).paddedLeft('0', 3).toStdString();
 }
 
 juce::File uniqueChild(const juce::File& folder, const std::string& stem, const char* ext)
@@ -87,18 +88,22 @@ std::string readHead(const juce::File& f, int bytes)
 // True when two bundles hold the same JSON files (hard links of one version share inodes; copies compare bytes).
 bool sameVersion(const juce::File& a, const juce::File& b)
 {
-    std::vector<juce::String> names {"meta.json", "project.json"};
-    for (const auto& e : juce::RangedDirectoryIterator(a.getChildFile("patterns"), false, "*.json", juce::File::findFiles))
+    std::vector<juce::String> names{"meta.json", "project.json"};
+    for (const auto& e :
+         juce::RangedDirectoryIterator(a.getChildFile("patterns"), false, "*.json", juce::File::findFiles))
         names.push_back("patterns/" + e.getFile().getFileName());
     int countB = 0;
-    for (const auto& e : juce::RangedDirectoryIterator(b.getChildFile("patterns"), false, "*.json", juce::File::findFiles))
+    for (const auto& e :
+         juce::RangedDirectoryIterator(b.getChildFile("patterns"), false, "*.json", juce::File::findFiles))
         countB += e.getFile().exists() ? 1 : 0;
     if (static_cast<int>(names.size()) - 2 != countB)
         return false;
     for (const auto& n : names)
     {
         const auto fa = a.getChildFile(n), fb = b.getChildFile(n);
-        struct stat sa {}, sb {};
+        struct stat sa
+        {
+        }, sb{};
         if (::stat(fa.getFullPathName().toRawUTF8(), &sa) != 0 || ::stat(fb.getFullPathName().toRawUTF8(), &sb) != 0)
             return false;
         if (sa.st_ino == sb.st_ino && sa.st_dev == sb.st_dev)
@@ -115,7 +120,7 @@ bool sameVersion(const juce::File& a, const juce::File& b)
 // Sizes of the pattern files of a default project (a scene without content), per scene index.
 const std::array<std::int64_t, model::kScenes>& emptySceneSizes()
 {
-    static std::array<std::int64_t, model::kScenes> sizes {};
+    static std::array<std::int64_t, model::kScenes> sizes{};
     static std::once_flag once;
     std::call_once(once,
                    []
@@ -123,8 +128,8 @@ const std::array<std::int64_t, model::kScenes>& emptySceneSizes()
                        const auto d = model::newDefaultProject();
                        for (const auto& f : NativeCodec::encode(*d))
                            for (int s = 0; s < model::kScenes; ++s)
-                               if (f.name == "patterns/scene-" + juce::String(s + 1).paddedLeft('0', 2).toStdString() +
-                                                  ".json")
+                               if (f.name ==
+                                   "patterns/scene-" + juce::String(s + 1).paddedLeft('0', 2).toStdString() + ".json")
                                    sizes[static_cast<std::size_t>(s)] = static_cast<std::int64_t>(f.text.size());
                    });
     return sizes;
@@ -145,9 +150,15 @@ void keepCreated(std::string& meta, const std::string& created)
     meta.replace(open + 1, close - open - 1, created);
 }
 
-std::string errnoText(int e) { return e == 0 ? std::string("unknown error") : std::string(std::strerror(e)); }
+std::string errnoText(int e)
+{
+    return e == 0 ? std::string("unknown error") : std::string(std::strerror(e));
+}
 
-Result<void> busyError() { return Result<void>::failure("Another save or load is running: try again when it ends"); }
+Result<void> busyError()
+{
+    return Result<void>::failure("Another save or load is running: try again when it ends");
+}
 
 void setFraction(Progress* p, float f)
 {
@@ -224,7 +235,7 @@ bool jsonNestingWithin(std::string_view text, int maxDepth) noexcept
 
 Result<void> checkBundleInputs(const juce::File& bundle)
 {
-    std::vector<juce::File> files {bundle.getChildFile("meta.json"), bundle.getChildFile("project.json")};
+    std::vector<juce::File> files{bundle.getChildFile("meta.json"), bundle.getChildFile("project.json")};
     for (const auto& e :
          juce::RangedDirectoryIterator(bundle.getChildFile("patterns"), false, "*.json", juce::File::findFiles))
         files.push_back(e.getFile());
@@ -232,7 +243,8 @@ Result<void> checkBundleInputs(const juce::File& bundle)
     {
         if (! f.existsAsFile())
             continue; // the codec reports a missing required file
-        if (f.getSize() > kMaxProjectFileBytes)
+        const auto fileSize = f.getSize();
+        if (fileSize < 0 || fileSize > kMaxProjectFileBytes)
             return Result<void>::failure("The project file " + f.getFullPathName().toStdString() + " is too large");
         juce::MemoryBlock data;
         if (! f.loadFileAsData(data))
@@ -254,7 +266,9 @@ std::optional<ProjectInfo> readProjectInfo(const juce::File& bundle, bool extern
     const auto name = bundle.getFileName();
     if (! name.endsWithIgnoreCase(kNativeExtension.data()) || name.contains(".tmp-"))
         return std::nullopt;
-    struct stat st {};
+    struct stat st
+    {
+    };
     if (::stat((dir + "/project.json").c_str(), &st) != 0 || ! S_ISREG(st.st_mode))
         return std::nullopt;
     ProjectInfo info;
@@ -262,7 +276,9 @@ std::optional<ProjectInfo> readProjectInfo(const juce::File& bundle, bool extern
     info.name = bundle.getFileNameWithoutExtension();
     info.external = external;
     std::string head;
-    struct stat metaStat {};
+    struct stat metaStat
+    {
+    };
     const bool hasMeta = ::stat((dir + "/meta.json").c_str(), &metaStat) == 0;
     if (const int fd = hasMeta ? ::open((dir + "/meta.json").c_str(), O_RDONLY) : -1; fd >= 0)
     {
@@ -285,7 +301,9 @@ std::optional<ProjectInfo> readProjectInfo(const juce::File& bundle, bool extern
             if (std::sscanf(e->d_name, "scene-%2d.%5s", &s, tail) != 2 || std::strcmp(tail, "json") != 0 || s < 1 ||
                 s > model::kScenes)
                 continue;
-            struct stat fs {};
+            struct stat fs
+            {
+            };
             if (::fstatat(::dirfd(d), e->d_name, &fs, 0) == 0 && fs.st_size > empty[static_cast<std::size_t>(s - 1)])
                 ++info.scenesWithContent;
         }
@@ -321,7 +339,7 @@ Result<WriteReport> writeProjectVersion(const model::Project& project, const juc
         if (! options.backupFolder.createDirectory())
             r = Result<void>::failure("cannot create " + options.backupFolder.getFullPathName().toStdString(),
                                       errnoText(errno));
-        auto all = r ? listBackups(options.backupFolder) : std::vector<juce::File> {};
+        auto all = r ? listBackups(options.backupFolder) : std::vector<juce::File>{};
         const bool already = ! all.empty() && sameVersion(all.back(), bundle);
         if (r && ! already)
         {
@@ -350,8 +368,8 @@ Result<WriteReport> writeProjectVersion(const model::Project& project, const juc
     if (const auto meta = bundle.getChildFile("meta.json"); meta.existsAsFile())
         created = scanString(readHead(meta, 2048), "created");
     SaveOptions so;
-    so.timestamp = options.timestamp.empty() ? juce::Time::getCurrentTime().toISO8601(true).toStdString()
-                                             : options.timestamp;
+    so.timestamp =
+        options.timestamp.empty() ? juce::Time::getCurrentTime().toISO8601(true).toStdString() : options.timestamp;
     AtomicWriter writer(bundle);
     if (options.fault)
         writer.setFaultHook(options.fault);
@@ -404,13 +422,19 @@ ProjectStore::ProjectStore(core::CommandBus& bus, services::library::Workers& wo
     external_ = false;
 }
 
-ProjectStore::~ProjectStore() { *alive_ = false; }
+ProjectStore::~ProjectStore()
+{
+    *alive_ = false;
+}
 
-bool ProjectStore::dirty() const noexcept { return bus_.dirty(); }
+bool ProjectStore::dirty() const noexcept
+{
+    return bus_.dirty();
+}
 
 SampleRoots ProjectStore::roots() const
 {
-    SampleRoots r = config_.sampleRoots ? config_.sampleRoots() : SampleRoots {};
+    SampleRoots r = config_.sampleRoots ? config_.sampleRoots() : SampleRoots{};
     r.bundle = file_;
     return r;
 }
@@ -420,7 +444,10 @@ bool ProjectStore::isExternal(const juce::File& f) const
     return f.getParentDirectory() != config_.projectsDir;
 }
 
-bool ProjectStore::isOpen(const juce::File& f) const { return hasFile_ && f == file_; }
+bool ProjectStore::isOpen(const juce::File& f) const
+{
+    return hasFile_ && f == file_;
+}
 
 void ProjectStore::adopt(const juce::File& file, bool hasFile, bool readOnly)
 {
@@ -436,7 +463,7 @@ void ProjectStore::adopt(const juce::File& file, bool hasFile, bool readOnly)
 void ProjectStore::stopTransport()
 {
     if (bridge_ != nullptr) // PRJ-050: Stop(1) = stop, back to step 1; the engine fades
-        bridge_->post(engine::TransportCmd {engine::TransportCmd::Stop, 1.0});
+        bridge_->post(engine::TransportCmd{engine::TransportCmd::Stop, 1.0});
 }
 
 std::vector<ProjectInfo> ProjectStore::list(SortBy sort) const
@@ -475,7 +502,9 @@ std::vector<ProjectInfo> ProjectStore::list(SortBy sort) const
                 const juce::String name = juce::String::fromUTF8(e->d_name);
                 if (e->d_name[0] == '.' || ! name.endsWithIgnoreCase(".prj"))
                     continue;
-                struct stat st {};
+                struct stat st
+                {
+                };
                 if (::stat((dir + "/" + e->d_name).c_str(), &st) != 0 || ! S_ISREG(st.st_mode))
                     continue;
                 ProjectInfo info;
@@ -529,7 +558,7 @@ void ProjectStore::createUntitled()
     auto old = core::commands::replaceProject(bus_, model::newDefaultProject());
     adopt(bundleFor(config_.projectsDir, kUntitledName), false, false);
     if (onReplaced)
-        onReplaced(core::commands::project(bus_), LoadReport {});
+        onReplaced(core::commands::project(bus_), LoadReport{});
 }
 
 Result<void> ProjectStore::create(const juce::String& name)
@@ -545,11 +574,12 @@ Result<void> ProjectStore::create(const juce::String& name)
     auto old = core::commands::replaceProject(bus_, model::newDefaultProject());
     adopt(target, false, false);
     if (onReplaced)
-        onReplaced(core::commands::project(bus_), LoadReport {});
+        onReplaced(core::commands::project(bus_), LoadReport{});
     return {};
 }
 
-void ProjectStore::open(const juce::File& bundle, Progress& progress, std::function<void(Result<void>, LoadReport)> done)
+void ProjectStore::open(const juce::File& bundle, Progress& progress,
+                        std::function<void(Result<void>, LoadReport)> done)
 {
     const auto b = nativeBundleOf(bundle);
     startOpen(b, b, progress, std::move(done));
@@ -566,7 +596,7 @@ void ProjectStore::startOpen(const juce::File& source, const juce::File& identit
 {
     if (busy_)
     {
-        done(busyError(), LoadReport {});
+        done(busyError(), LoadReport{});
         return;
     }
     busy_ = true;
@@ -579,7 +609,7 @@ void ProjectStore::startOpen(const juce::File& source, const juce::File& identit
     job->done = std::move(done);
     job->writeFirst = writeFirst;
     job->report.foreign = writeFirst;
-    job->roots = config_.sampleRoots ? config_.sampleRoots() : SampleRoots {};
+    job->roots = config_.sampleRoots ? config_.sampleRoots() : SampleRoots{};
     job->roots.bundle = identity.isDirectory() ? identity : source;
     std::weak_ptr<bool> alive = alive_;
     workers_.run(
@@ -590,7 +620,8 @@ void ProjectStore::startOpen(const juce::File& source, const juce::File& identit
             Result<void> r;
             if (job->source.getFileName().endsWithIgnoreCase(kNativeExtension.data()))
             {
-                AtomicWriter::recover(job->source); // an interrupted save first (openProjectInto would, after the guard)
+                AtomicWriter::recover(
+                    job->source); // an interrupted save first (openProjectInto would, after the guard)
                 r = checkBundleInputs(job->source);
             }
             if (r)
@@ -603,7 +634,7 @@ void ProjectStore::startOpen(const juce::File& source, const juce::File& identit
             if (r && job->writeFirst && ! job->cancelled())
             {
                 // A failed write does not fail the import: it opens unsaved and the next SAVE asks for a name.
-                if (auto w = writeProjectVersion(*job->project, job->identity, WriteOptions {}))
+                if (auto w = writeProjectVersion(*job->project, job->identity, WriteOptions{}))
                     job->written = true;
                 else
                     ir.warnings.push_back("not saved: " + w.error().message);
@@ -714,8 +745,8 @@ void ProjectStore::finishOpen(std::shared_ptr<OpenJob> job)
     workers_.run([old] {}); // the previous model is freed off the message thread
     if (config_.resume && ! job->report.readOnly && hasFile)
     {
-        const Selection sel = config_.selection ? config_.selection() : Selection {};
-        workers_.run([resume = config_.resume, file = job->identity, sel] { (void) resume->markLoaded(file, sel); });
+        const Selection sel = config_.selection ? config_.selection() : Selection{};
+        workers_.run([resume = config_.resume, file = job->identity, sel] { (void)resume->markLoaded(file, sel); });
     }
     job->done({}, std::move(job->report));
 }
@@ -758,6 +789,8 @@ void ProjectStore::save(SaveKind kind, const juce::String& requestedName, const 
     if (! snapshot_)
         snapshot_ = std::make_shared<model::Project>();
     *snapshot_ = core::commands::project(bus_); // the only message-thread cost of a save (bench `snapshot`)
+    if (captureRuntimeState)
+        captureRuntimeState(*snapshot_);
 
     WriteOptions options;
     options.carryFrom = hasFile_ ? file_ : juce::File();
@@ -767,7 +800,7 @@ void ProjectStore::save(SaveKind kind, const juce::String& requestedName, const 
     options.fault = writeFault_;
     options.progress = &progress;
     const bool exportCopy = kind == SaveKind::SaveTo; // Save to… writes a copy; the open project stays put
-    const Selection sel = config_.selection ? config_.selection() : Selection {};
+    const Selection sel = config_.selection ? config_.selection() : Selection{};
     auto result = std::make_shared<std::optional<Result<WriteReport>>>();
     std::weak_ptr<bool> alive = alive_;
     workers_.run(
@@ -775,7 +808,7 @@ void ProjectStore::save(SaveKind kind, const juce::String& requestedName, const 
         {
             *result = writeProjectVersion(*snapshot, target, options);
             if (result->value() && ! exportCopy && resume)
-                (void) resume->markLoaded(target, sel);
+                (void)resume->markLoaded(target, sel);
         },
         [this, alive, result, target, changesAtSnapshot, exportCopy, &progress, done = std::move(done)]
         {
@@ -829,8 +862,8 @@ Result<void> ProjectStore::remove(const ProjectInfo& info)
             return Result<void>::failure("Could not delete: cannot create " +
                                              config_.trashDir.getFullPathName().toStdString(),
                                          errnoText(errno));
-        const auto dest = uniqueChild(config_.trashDir, info.name.toStdString() + "-" + timestampName(),
-                                      kNativeExtension.data());
+        const auto dest =
+            uniqueChild(config_.trashDir, info.name.toStdString() + "-" + timestampName(), kNativeExtension.data());
         if (! info.path.moveFileTo(dest))
             return Result<void>::failure("Could not delete: cannot move " + info.path.getFullPathName().toStdString() +
                                              " (" + errnoText(errno) + ")",
@@ -865,8 +898,8 @@ Result<void> ProjectStore::rename(const ProjectInfo& info, const juce::String& n
         adopt(dest, true, readOnly_);
         if (config_.resume)
         {
-            const Selection sel = config_.selection ? config_.selection() : Selection {};
-            workers_.run([resume = config_.resume, dest, sel] { (void) resume->markLoaded(dest, sel); });
+            const Selection sel = config_.selection ? config_.selection() : Selection{};
+            workers_.run([resume = config_.resume, dest, sel] { (void)resume->markLoaded(dest, sel); });
         }
     }
     return {};
@@ -905,7 +938,7 @@ Result<void> ProjectStore::restoreBackup(const ProjectInfo& backup, const Projec
     {
         AtomicWriter keep(uniqueChild(folder, timestampName(), kNativeExtension.data()));
         if (keep.carryOver(project.path, [](const juce::String& rel) { return ! isGenerated(rel); }))
-            (void) keep.commit();
+            (void)keep.commit();
     }
     AtomicWriter writer(project.path);
     if (auto r = writer.carryOver(backup.path, [](const juce::String& rel) { return ! isGenerated(rel); }); ! r)

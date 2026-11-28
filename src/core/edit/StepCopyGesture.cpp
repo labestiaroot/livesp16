@@ -47,10 +47,10 @@ bool StepCopyGesture::stepKey(int key)
     const int step = page_ * 16 + key - 1;
     if (copyHeld_)
     {
-        mask_ |= std::uint64_t {1} << step;
+        mask_ |= std::uint64_t{1} << step;
         return true;
     }
-    const EditRef dst = stepsRef(scene_, pattern_, track_, std::uint64_t {1} << step);
+    const EditRef dst = stepsRef(scene_, pattern_, track_, std::uint64_t{1} << step);
     if (editor_->canPaste(dst))
         editor_->paste(dst);
     return true; // consumed even when the clipboard cannot paste here (PASTE held)

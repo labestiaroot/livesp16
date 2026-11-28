@@ -56,9 +56,10 @@ int pitchRangeText(const core::model::RibbonSettings& r, char* out, std::size_t 
     if (out == nullptr || size == 0)
         return 0;
     const int i = pitchRangeIndex(r);
-    const int n = i >= 0 ? std::snprintf(out, size, "%.*s", static_cast<int>(kLabels[static_cast<std::size_t>(i)].size()),
-                                         kLabels[static_cast<std::size_t>(i)].data())
-                         : std::snprintf(out, size, "\xE2\x88\x92%d / +%d cents", -r.pitchBottomCents, r.pitchTopCents);
+    const int n = i >= 0
+                      ? std::snprintf(out, size, "%.*s", static_cast<int>(kLabels[static_cast<std::size_t>(i)].size()),
+                                      kLabels[static_cast<std::size_t>(i)].data())
+                      : std::snprintf(out, size, "\xE2\x88\x92%d / +%d cents", -r.pitchBottomCents, r.pitchTopCents);
     return n < 0 ? 0 : (n < static_cast<int>(size) ? n : static_cast<int>(size) - 1);
 }
 
@@ -68,9 +69,8 @@ int pitchRangeText(char* out, std::size_t size) noexcept
 }
 } // namespace ui::m4
 
-APP_REGISTER_POPUP((ui::PopupSpec{.kind = ui::PopupSpec::Kind::List,
-                                  .id = ui::m4::kPitchRangePopup,
-                                  .title = "TOUCH STRIP SETTING (PITCH RANGE)"}))
+APP_REGISTER_POPUP((ui::PopupSpec{
+    .kind = ui::PopupSpec::Kind::List, .id = ui::m4::kPitchRangePopup, .title = "TOUCH STRIP SETTING (PITCH RANGE)"}))
 APP_REGISTER_POPUP_FACTORY(ui::m4::kPitchRangePopup, &ui::m4::makePitchRange)
 // The UTILITY row itself is the settings list's (ui/screens/utility/Utility.cpp, "settings.pitchRange": its 13 values
 // open a ListPopup there, UID-878); this popup stays registered for screens that open it by id.

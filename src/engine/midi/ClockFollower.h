@@ -29,8 +29,8 @@ namespace engine::midi
 class ClockFollower
 {
 public:
-    static constexpr double kLostSeconds = 0.5;     // SYN-013
-    static constexpr double kHysteresisBpm = 0.07;  // display
+    static constexpr double kLostSeconds = 0.5;    // SYN-013
+    static constexpr double kHysteresisBpm = 0.07; // display
     static constexpr double kHysteresisSeconds = 0.5;
     static constexpr double kWindowSeconds = 2.0;
     static constexpr int kMaxTicks = 256;
@@ -51,12 +51,12 @@ public:
     void clearPosition() noexcept { hasPosition_ = false; }
 
     // ---- reads ----
-    double tempo() const noexcept;        // BPM of the estimate, 0 = none yet
+    double tempo() const noexcept;                            // BPM of the estimate, 0 = none yet
     double displayTempo() const noexcept { return display_; } // 0.1 BPM grid, 0 = nothing to show yet
     bool lost(std::int64_t now) const noexcept;               // > 500 ms without a tick (or never a tick)
     bool locked() const noexcept { return count_ >= 2 && period_ > 0.0; }
     double framesPerTick() const noexcept { return period_; }
-    double lastTickTime() const noexcept { return last_; }    // fitted
+    double lastTickTime() const noexcept { return last_; } // fitted
     std::int64_t ticks() const noexcept { return ticks_; }
     std::uint64_t reacquisitions() const noexcept { return reacquire_; }
     bool hasPosition() const noexcept { return hasPosition_ && lastHasPosition_ && locked(); }
@@ -68,10 +68,10 @@ private:
     void fit() noexcept;
 
     double sampleRate_ = 44100.0;
-    std::array<double, kMaxTicks> t_ {}; // tick times (frames), ring
-    std::array<double, kMaxTicks> x_ {}; // tick index (ticks since the window's origin)
-    int head_ = 0, count_ = 0;           // ring: oldest at head_
-    double index_ = 0.0;                 // index of the newest tick
+    std::array<double, kMaxTicks> t_{}; // tick times (frames), ring
+    std::array<double, kMaxTicks> x_{}; // tick index (ticks since the window's origin)
+    int head_ = 0, count_ = 0;          // ring: oldest at head_
+    double index_ = 0.0;                // index of the newest tick
     double lastRaw_ = 0.0, last_ = 0.0, period_ = 0.0;
     double residualAvg_ = 0.0;
     std::int64_t ticks_ = 0;

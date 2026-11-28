@@ -77,13 +77,12 @@ void setClassOverride(Sidecar& m, std::optional<SampleClass> c)
     auto& entries = m.extras.entries;
     if (! c)
     {
-        entries.erase(std::remove_if(entries.begin(), entries.end(),
-                                     [](const auto& e) { return e.key == kClassOverrideKey; }),
-                      entries.end());
+        entries.erase(
+            std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.key == kClassOverrideKey; }),
+            entries.end());
         return;
     }
-    m.extras.set(kClassOverrideKey, *c == SampleClass::Loop ? "loop" : "oneshot",
-                 core::model::Extras::Encoding::Text);
+    m.extras.set(kClassOverrideKey, *c == SampleClass::Loop ? "loop" : "oneshot", core::model::Extras::Encoding::Text);
 }
 
 SampleClass classify(std::int64_t frames, double sampleRate, const Sidecar& m) noexcept
@@ -159,7 +158,7 @@ std::optional<PeakOverview> PeakCache::read(const juce::File& file)
     const int count = in.readInt();
     // NFR-011: frames is bounded before the arithmetic (frames + bucket - 1 overflowed for a frames
     // field near INT64_MAX, signed overflow), and non-finite peaks are refused below (the waveform drawing casts them).
-    if (o.bucket < 1 || o.frames < 0 || o.frames > (std::int64_t {1} << 40) || count < 0 ||
+    if (o.bucket < 1 || o.frames < 0 || o.frames > (std::int64_t{1} << 40) || count < 0 ||
         static_cast<std::int64_t>(count) != (o.frames + o.bucket - 1) / o.bucket ||
         static_cast<std::size_t>(count) * 8 + 20 != b.getSize())
         return std::nullopt;

@@ -62,7 +62,7 @@ struct AlsaOutputConfig
     // it, so it can never stall the main stream (a full buffer drops that period, counted in auxDrops()); the two
     // PCMs are linked (snd_pcm_link, best effort) to start together — both run off the codec's one clock.
     // Empty = none. When it does not open, the port is absent (logged in start()'s info).
-    std::string auxDevice {};
+    std::string auxDevice{};
     unsigned auxChannels = 2;
     AudioPort auxPort = AudioPort::Phones;
     // A fixed gain on the aux PCM's samples (imx6 PHONES: 0.5, the reference's FixedAttenuator −6 dB of every DAC pair,
@@ -72,10 +72,10 @@ struct AlsaOutputConfig
     // An optional send/return loop (imx6: the analog filter on hw:ak4452audio,1, "Send & Return"): its playback plays
     // the FilterSend port on channels 0/1 and its capture becomes the engine's input channels 2/3, the AFS return
     // (AnalogFilterSlot: the EXTERNAL processor). Both non-blocking and NOT linked to the main PCM. The capture runs
-    // from the open and is read one period behind (a period it cannot fill is silence, counted in loopDrops()); a return
-    // that brings no frame for 0.5 s is reported absent (input 2/3 null: the AFS falls back to its MODEL) until frames
-    // come back. Empty = none; when either direction does not open, FilterSend and the return are absent.
-    std::string loopDevice {};
+    // from the open and is read one period behind (a period it cannot fill is silence, counted in loopDrops()); a
+    // return that brings no frame for 0.5 s is reported absent (input 2/3 null: the AFS falls back to its MODEL) until
+    // frames come back. Empty = none; when either direction does not open, FilterSend and the return are absent.
+    std::string loopDevice{};
     // A fixed gain on the loop's send (imx6: 0.5, the reference's FixedAttenuator −6 dB, which is also on its filter
     // send pair, F111): the drive's +5.1 dBFS OVER threshold then sits just under the send DAC's full scale.
     float loopGain = 1.0f;
@@ -83,6 +83,11 @@ struct AlsaOutputConfig
     // assignable DAC pairs, F111; setting main_gain). The engine's float full scale is then +6 dBFS: a track at
     // VELOCITY 127 (×2) with a full-scale sample reaches the DAC's full scale instead of clipping it.
     float mainGain = 1.0f;
+    // Optional physical LINE IN capture PCM (imx6: IC5203 AK5386VT on hw:ak4452audio,0, S24_LE, 2 ch).
+    // Opened unlinked in this process; drives AudioIO::in[0..1] even when loopDevice is absent (RED-03 v1.0.1).
+    std::string inDevice{};
+    // Keep aux_ strictly unlinked on imx6 (RED-09) to avoid SSI2/SSI3 clock/trigger teardown deadlocks.
+    bool linkAux = false;
 };
 
 class AlsaOutput final : public AudioDevice
@@ -96,11 +101,14 @@ public:
     bool start(const AudioConfig&, engine::AudioProcessor&, std::string& info) override; // message thread
     void stop() override;
     AudioStats stats() const noexcept override;
+    AudioStats statsPeek() const noexcept override;
     std::uint64_t xruns() const noexcept override { return xruns_.load(std::memory_order_relaxed); }
     std::uint64_t reopens() const noexcept { return reopens_.load(std::memory_order_relaxed); }
     std::uint64_t auxDrops() const noexcept { return auxDrops_.load(std::memory_order_relaxed); }
+    std::uint64_t captureDrops() const noexcept { return capDrops_.load(std::memory_order_relaxed); }
     std::uint64_t loopDrops() const noexcept { return loopDrops_.load(std::memory_order_relaxed); }
     bool auxOpen() const noexcept { return aux_ != nullptr; }
+    bool captureOpen() const noexcept { return capIn_ != nullptr; }
 
 private:
     // Opens and configures the PCM; `exactPeriod` (on reopen) refuses any period other than period_.
@@ -110,7 +118,11 @@ private:
     void run();
     void convert() noexcept;
     bool openAux(std::string& info);
+    void closeAux() noexcept;
     void writeAux() noexcept; // audio thread: one period, non-blocking
+    bool openCapture(std::string& info);
+    void closeCapture() noexcept;
+    void readCapture() noexcept; // audio thread: LINE IN period with 1-period pre-fill threshold
     bool openLoop(std::string& info);
     void closeLoop() noexcept;
     void readLoop() noexcept;  // audio thread: the return's period (silence where it fell short), non-blocking
@@ -118,32 +130,37 @@ private:
     bool secondary(const PortInfo& p) const noexcept; // a port on aux_ / the loop, not in interleaved_
 
     AlsaOutputConfig device_;
-    AudioConfig config_ {};
+    AudioConfig config_{};
     AlsaPortMap ports_;
     engine::AudioProcessor* processor_ = nullptr;
     void* pcm_ = nullptr; // snd_pcm_t*
     unsigned period_ = 0, periods_ = 0, rate_ = 0, buffer_ = 0;
     std::vector<std::int16_t> interleaved_;
-    void* aux_ = nullptr;                    // snd_pcm_t* of AlsaOutputConfig::auxDevice (null = none)
+    void* aux_ = nullptr; // snd_pcm_t* of AlsaOutputConfig::auxDevice (null = none)
     std::vector<std::int16_t> auxInterleaved_;
     std::vector<std::int32_t> auxInterleaved32_; // S24_LE (auxS24_)
     bool auxS24_ = false;                        // the aux PCM runs S24_LE (else S16_LE)
-    void* loopOut_ = nullptr;                    // snd_pcm_t* playback of loopDevice (null = no loop)
-    void* loopIn_ = nullptr;                     // snd_pcm_t* capture of loopDevice
+    void* capIn_ = nullptr;                      // snd_pcm_t* capture of AlsaOutputConfig::inDevice (LINE IN)
+    bool capS24_ = false, capPrefilled_ = false;
+    std::vector<std::int32_t> capIn32_;
+    std::vector<std::int16_t> capIn16_;
+    std::vector<float> lineIn_; // planar L then R, one period each
+    void* loopOut_ = nullptr;   // snd_pcm_t* playback of loopDevice (null = no loop)
+    void* loopIn_ = nullptr;    // snd_pcm_t* capture of loopDevice
     bool loopOutS24_ = false, loopInS24_ = false;
     std::vector<std::int32_t> loopOut32_, loopIn32_;
     std::vector<std::int16_t> loopOut16_, loopIn16_;
-    std::vector<float> loopReturn_;                     // L then R, one period each
-    std::array<const float*, 4> in_ {};                 // AudioIO::in: 0/1 none (LINE IN), 2/3 the loop return
-    unsigned loopStarved_ = 0, loopDeadPeriods_ = 1;   // audio thread: periods without return frames, the limit
-    bool returnLive_ = false;                          // audio thread: in_[2]/[3] point at loopReturn_
-    std::atomic<std::uint64_t> loopFrames_ {0};
-    std::atomic<bool> loopLive_ {false};
-    mutable std::atomic<float> loopSendPeak_ {0.0f}, loopReturnPeak_ {0.0f};
-    std::vector<float> planar_;                                         // one period per live port channel
-    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_ {}; // AudioIO::out (null = absent port)
+    std::vector<float> loopReturn_;                  // L then R, one period each
+    std::array<const float*, 4> in_{};               // AudioIO::in: 0/1 LINE IN (IC5203), 2/3 loop return (IC6001)
+    unsigned loopStarved_ = 0, loopDeadPeriods_ = 1; // audio thread: periods without return frames, the limit
+    bool returnLive_ = false;                        // audio thread: in_[2]/[3] point at loopReturn_
+    std::atomic<std::uint64_t> loopFrames_{0};
+    std::atomic<bool> loopLive_{false};
+    mutable std::atomic<float> loopSendPeak_{0.0f}, loopReturnPeak_{0.0f};
+    std::vector<float> planar_;                                        // one period per live port channel
+    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_{}; // AudioIO::out (null = absent port)
     std::thread thread_;
-    std::atomic<bool> quit_ {false}, realtime_ {false};
-    std::atomic<std::uint64_t> periodsDone_ {0}, xruns_ {0}, reopens_ {0}, auxDrops_ {0}, loopDrops_ {0};
+    std::atomic<bool> quit_{false}, realtime_{false};
+    std::atomic<std::uint64_t> periodsDone_{0}, xruns_{0}, reopens_{0}, auxDrops_{0}, capDrops_{0}, loopDrops_{0};
 };
 } // namespace platform::common

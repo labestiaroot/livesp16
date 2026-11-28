@@ -6,7 +6,7 @@ namespace services::store
 {
 namespace
 {
-constexpr std::array<std::uint32_t, 64> kRound {
+constexpr std::array<std::uint32_t, 64> kRound{
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
     0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -16,7 +16,10 @@ constexpr std::array<std::uint32_t, 64> kRound {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
-constexpr std::uint32_t rotr(std::uint32_t x, int n) noexcept { return (x >> n) | (x << (32 - n)); }
+constexpr std::uint32_t rotr(std::uint32_t x, int n) noexcept
+{
+    return (x >> n) | (x << (32 - n));
+}
 
 constexpr std::string_view kLib = "$Lib", kBundle = "$Bundle", kExt = "$Ext:", kAbsoluteTag = "absolute";
 
@@ -114,10 +117,11 @@ std::array<std::uint8_t, 32> Sha256::finish() noexcept
     for (int i = 0; i < 8; ++i)
         len[i] = static_cast<std::uint8_t>(bits >> (56 - 8 * i));
     update(len, 8);
-    std::array<std::uint8_t, 32> out {};
+    std::array<std::uint8_t, 32> out{};
     for (int i = 0; i < 8; ++i)
         for (int j = 0; j < 4; ++j)
-            out[static_cast<std::size_t>(4 * i + j)] = static_cast<std::uint8_t>(h_[static_cast<std::size_t>(i)] >> (24 - 8 * j));
+            out[static_cast<std::size_t>(4 * i + j)] =
+                static_cast<std::uint8_t>(h_[static_cast<std::size_t>(i)] >> (24 - 8 * j));
     reset();
     return out;
 }
@@ -177,7 +181,7 @@ SampleLocation splitLocation(std::string_view s)
     {
         if (s.size() <= prefix.size() + 1 || s.substr(0, prefix.size()) != prefix || s[prefix.size()] != '/')
             return std::nullopt;
-        return SampleLocation {kind, {}, std::string(s.substr(prefix.size() + 1))};
+        return SampleLocation{kind, {}, std::string(s.substr(prefix.size() + 1))};
     };
     if (auto lib = prefixed(kLib, LocationKind::Library))
         return *lib;
@@ -197,10 +201,14 @@ std::string joinLocation(const SampleLocation& l)
 {
     switch (l.kind)
     {
-        case LocationKind::Library: return std::string(kLib) + "/" + l.path;
-        case LocationKind::Bundle: return std::string(kBundle) + "/" + l.path;
-        case LocationKind::External: return std::string(kExt) + l.volume + "/" + l.path;
-        case LocationKind::Absolute: break;
+    case LocationKind::Library:
+        return std::string(kLib) + "/" + l.path;
+    case LocationKind::Bundle:
+        return std::string(kBundle) + "/" + l.path;
+    case LocationKind::External:
+        return std::string(kExt) + l.volume + "/" + l.path;
+    case LocationKind::Absolute:
+        break;
     }
     return l.path;
 }
@@ -209,10 +217,14 @@ std::string locationTag(const SampleLocation& l)
 {
     switch (l.kind)
     {
-        case LocationKind::Library: return std::string(kLib);
-        case LocationKind::Bundle: return std::string(kBundle);
-        case LocationKind::External: return std::string(kExt) + l.volume;
-        case LocationKind::Absolute: break;
+    case LocationKind::Library:
+        return std::string(kLib);
+    case LocationKind::Bundle:
+        return std::string(kBundle);
+    case LocationKind::External:
+        return std::string(kExt) + l.volume;
+    case LocationKind::Absolute:
+        break;
     }
     return std::string(kAbsoluteTag);
 }
@@ -241,25 +253,25 @@ std::optional<juce::File> resolveLocation(const SampleLocation& l, const SampleR
 {
     switch (l.kind)
     {
-        case LocationKind::Library:
-            if (roots.library == juce::File() || ! safeRelative(l.path))
-                return std::nullopt;
-            return child(roots.library, l.path);
-        case LocationKind::Bundle:
-            if (roots.bundle == juce::File() || ! safeRelative(l.path))
-                return std::nullopt;
-            return child(roots.bundle.getChildFile("samples"), l.path);
-        case LocationKind::External:
-        {
-            const auto it = roots.externals.find(l.volume);
-            if (it == roots.externals.end() || ! safeRelative(l.path))
-                return std::nullopt;
-            return child(it->second, l.path);
-        }
-        case LocationKind::Absolute:
-            if (! juce::File::isAbsolutePath(juce::String::fromUTF8(l.path.c_str())))
-                return std::nullopt;
-            return juce::File(juce::String::fromUTF8(l.path.c_str()));
+    case LocationKind::Library:
+        if (roots.library == juce::File() || ! safeRelative(l.path))
+            return std::nullopt;
+        return child(roots.library, l.path);
+    case LocationKind::Bundle:
+        if (roots.bundle == juce::File() || ! safeRelative(l.path))
+            return std::nullopt;
+        return child(roots.bundle.getChildFile("samples"), l.path);
+    case LocationKind::External:
+    {
+        const auto it = roots.externals.find(l.volume);
+        if (it == roots.externals.end() || ! safeRelative(l.path))
+            return std::nullopt;
+        return child(it->second, l.path);
+    }
+    case LocationKind::Absolute:
+        if (! juce::File::isAbsolutePath(juce::String::fromUTF8(l.path.c_str())))
+            return std::nullopt;
+        return juce::File(juce::String::fromUTF8(l.path.c_str()));
     }
     return std::nullopt;
 }

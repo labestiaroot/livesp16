@@ -22,9 +22,9 @@ namespace core
 namespace
 {
 constexpr std::string_view offOnLabels[] = {"OFF", "ON"};
-constexpr std::string_view insertTrackLabels[] = {"MASTER",   "TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",
-                                                  "TRACK 6",  "TRACK 7",  "TRACK 8",  "TRACK 9",  "TRACK 10", "TRACK 11",
-                                                  "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
+constexpr std::string_view insertTrackLabels[] = {
+    "MASTER",  "TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",  "TRACK 6",  "TRACK 7", "TRACK 8",
+    "TRACK 9", "TRACK 10", "TRACK 11", "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
 constexpr std::string_view insertOrderLabels[] = {"PRE FX", "POST FX"};
 constexpr std::string_view processorLabels[] = {"MODEL", "EXTERNAL"};
 constexpr std::string_view slopeLabels[] = {"24 dB", "12 dB"};
@@ -84,11 +84,20 @@ int formatLatency(float v, char* buf, int n) noexcept
     return std::snprintf(buf, static_cast<std::size_t>(n), "%ld smp", i);
 }
 
-ParamSpec afs(std::string_view id, std::string_view label, std::string_view shortLabel, ParamType type, float lo, float hi,
-              float def, std::string_view key, std::string_view reference = {})
+ParamSpec afs(std::string_view id, std::string_view label, std::string_view shortLabel, ParamType type, float lo,
+              float hi, float def, std::string_view key, std::string_view reference = {})
 {
-    return {.id = id, .label = label, .shortLabel = shortLabel, .group = "ANALOG FILTER", .type = type, .minValue = lo,
-            .maxValue = hi, .defaultValue = def, .coarseStep = 1, .fineStep = 1, .scope = ParamScope::Project,
+    return {.id = id,
+            .label = label,
+            .shortLabel = shortLabel,
+            .group = "ANALOG FILTER",
+            .type = type,
+            .minValue = lo,
+            .maxValue = hi,
+            .defaultValue = def,
+            .coarseStep = 1,
+            .fineStep = 1,
+            .scope = ParamScope::Project,
             .storage = {.key = key, .reference = reference}};
 }
 
@@ -98,12 +107,10 @@ void addAfsParams(ParamRegistry& r)
     auto active = afs("afs.active", "ACTIVE", "ACTIVE", ParamType::Bool, 0, 1, 0, {}, "bDaveSmithFilter");
     active.enumLabels = offOnLabels;
     r.add(active);
-    auto track = afs("afs.insertTrack", "INSERT TRACK", "TRACK", ParamType::Enum, 0, 16, 0, {},
-                     "daveSmithSendTrack");
+    auto track = afs("afs.insertTrack", "INSERT TRACK", "TRACK", ParamType::Enum, 0, 16, 0, {}, "daveSmithSendTrack");
     track.enumLabels = insertTrackLabels;
     r.add(track);
-    auto order = afs("afs.insertOrder", "INSERT ORDER", "ORDER", ParamType::Enum, 0, 1, 0, {},
-                     "daveSmithSendMode");
+    auto order = afs("afs.insertOrder", "INSERT ORDER", "ORDER", ParamType::Enum, 0, 1, 0, {}, "daveSmithSendMode");
     order.enumLabels = insertOrderLabels;
     r.add(order);
     // Default EXTERNAL: the unit's own analog filter (its LP CUTOFF / RESONANCE pots are analog only) whenever the

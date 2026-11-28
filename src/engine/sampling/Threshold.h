@@ -10,9 +10,9 @@
 #include <cstdint>
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
- #define APP_SAMPLING_HAVE_NEON 1
+#define APP_SAMPLING_HAVE_NEON 1
 #else
- #define APP_SAMPLING_HAVE_NEON 0
+#define APP_SAMPLING_HAVE_NEON 0
 #endif
 
 namespace engine::sampling
@@ -23,7 +23,10 @@ constexpr int kThresholdMinDb = -60, kThresholdMaxDb = -20;
 // Linear amplitude of threshold index 1…41 (−60…−20 dB); 0 for OFF / PLAY.
 float thresholdGain(int index) noexcept;
 // The threshold in dB of index 1…41 (tests, UI); 0 otherwise.
-constexpr int thresholdDb(int index) noexcept { return index >= 1 && index <= 41 ? index - 61 : 0; }
+constexpr int thresholdDb(int index) noexcept
+{
+    return index >= 1 && index <= 41 ? index - 61 : 0;
+}
 
 namespace scalar
 {

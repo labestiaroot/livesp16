@@ -22,7 +22,7 @@ int toIndex(float v, int lo, int hi) noexcept
 
 OutputRouterStage::OutputRouterStage() noexcept
 {
-    (void) outputTrimGain(0); // the lazy table, here (message thread)
+    (void)outputTrimGain(0); // the lazy table, here (message thread)
     trim_.reset(outputTrimGain(1023));
     knob_.reset(outputTrimGain(1023));
     gate_.reset(1.0f);
@@ -72,58 +72,72 @@ bool OutputRouterStage::set(RoutingParam p, std::uint16_t scope, float value) no
     const auto track = static_cast<std::size_t>(scope & 15);
     switch (p)
     {
-        case RoutingParam::AssignMode:
-            if (scope >= kTracks)
-                return false;
-            mode_[scope] = static_cast<std::uint8_t>(toIndex(value, 0, 1));
-            if (scope == scene_)
-            {
-                const auto m = static_cast<AssignMode>(mode_[scope]);
-                router_.setMode(m);
-                phones_.setMode(m);
-            }
-            return true;
-        case RoutingParam::OutAssign:
-            if (scope > 0xFF)
-                return false;
-            assign_[trackScene][track] = static_cast<std::uint8_t>(toIndex(value, 0, 12));
-            if (static_cast<int>(trackScene) == scene_)
-                applyTrackAssign(static_cast<int>(track));
-            return true;
-        case RoutingParam::HeadphoneCue:
-            if (scope >= kTracks)
-                return false;
-            cue_[scope] = static_cast<std::uint8_t>(toIndex(value, 0, kCues - 1));
-            if (scope == scene_)
-                phones_.setCue(cue_[scope]);
-            return true;
-        case RoutingParam::MonitorLevel: monitor_.setLevel(value); return true;
-        case RoutingParam::Monitor: monitor_.setOn(value >= 0.5f); return true;
-        case RoutingParam::ThruBypass:
+    case RoutingParam::AssignMode:
+        if (scope >= kTracks)
+            return false;
+        mode_[scope] = static_cast<std::uint8_t>(toIndex(value, 0, 1));
+        if (scope == scene_)
         {
-            if (scope > 0xFF)
-                return false;
-            auto& m = thruBypass_[trackScene];
-            const auto bit = static_cast<std::uint16_t>(1u << track);
-            m = static_cast<std::uint16_t>(value >= 0.5f ? (m | bit) : (m & ~bit));
-            bypassDirty_ = bypassDirty_ || static_cast<int>(trackScene) == scene_;
-            return true;
+            const auto m = static_cast<AssignMode>(mode_[scope]);
+            router_.setMode(m);
+            phones_.setMode(m);
         }
-        case RoutingParam::MainKnob:
-        {
-            const int i = toIndex(value, 0, 1023);
-            knob_.setTarget(outputTrimGain(i), 0);
-            gate_.setTarget(i == 0 ? 0.0f : 1.0f, 0);
-            return true;
-        }
-        case RoutingParam::Count: break;
+        return true;
+    case RoutingParam::OutAssign:
+        if (scope > 0xFF)
+            return false;
+        assign_[trackScene][track] = static_cast<std::uint8_t>(toIndex(value, 0, 12));
+        if (static_cast<int>(trackScene) == scene_)
+            applyTrackAssign(static_cast<int>(track));
+        return true;
+    case RoutingParam::HeadphoneCue:
+        if (scope >= kTracks)
+            return false;
+        cue_[scope] = static_cast<std::uint8_t>(toIndex(value, 0, kCues - 1));
+        if (scope == scene_)
+            phones_.setCue(cue_[scope]);
+        return true;
+    case RoutingParam::MonitorLevel:
+        monitor_.setLevel(value);
+        return true;
+    case RoutingParam::Monitor:
+        monitor_.setOn(value >= 0.5f);
+        return true;
+    case RoutingParam::ThruBypass:
+    {
+        if (scope > 0xFF)
+            return false;
+        auto& m = thruBypass_[trackScene];
+        const auto bit = static_cast<std::uint16_t>(1u << track);
+        m = static_cast<std::uint16_t>(value >= 0.5f ? (m | bit) : (m & ~bit));
+        bypassDirty_ = bypassDirty_ || static_cast<int>(trackScene) == scene_;
+        return true;
+    }
+    case RoutingParam::MainKnob:
+    {
+        const int i = toIndex(value, 0, 1023);
+        knob_.setTarget(outputTrimGain(i), 0);
+        gate_.setTarget(i == 0 ? 0.0f : 1.0f, 0);
+        return true;
+    }
+    case RoutingParam::Count:
+        break;
     }
     return false;
 }
 
+void OutputRouterStage::swapAssignments(int scene, int a, int b) noexcept
+{
+    const auto s = static_cast<std::size_t>(scene & 15);
+    std::swap(assign_[s][static_cast<std::size_t>(a)], assign_[s][static_cast<std::size_t>(b)]);
+    if ((scene & 15) == scene_)
+        router_.swapAssignments(a, b);
+}
+
 void OutputRouterStage::applyTrackAssign(int track) noexcept
 {
-    router_.setAssign(track, outAssignFromIndex(assign_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(track)]));
+    router_.setAssign(track,
+                      outAssignFromIndex(assign_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(track)]));
 }
 
 void OutputRouterStage::setScene(int scene) noexcept
@@ -163,7 +177,7 @@ void OutputRouterStage::monitor(stages::BlockBuffers& b, Mixer& m) noexcept
 
 void OutputRouterStage::process(const BlockContext&, stages::BlockBuffers& b, const Mixer& m) noexcept
 {
-    const TrackOutputs tracks {b.track.data(), m.stripOutputMask()};
+    const TrackOutputs tracks{b.track.data(), m.stripOutputMask()};
     const float* master[2] = {b.master.l, b.master.r};
     router_.process(tracks, master, outputs_);
     if (((present_ >> kPhonesBit) & 1u) == 0)
@@ -196,7 +210,8 @@ void OutputRouterStage::output(const BlockContext&, stages::BlockBuffers& b) noe
     const bool unity = trimIdle && tv == 1.0f && mute == nullptr;
     if (! trimIdle)
         trim_.fill(gain_, kN);
-    const auto emit = [&](int port, const float* l, const float* r, float* dl, float* dr) noexcept {
+    const auto emit = [&](int port, const float* l, const float* r, float* dl, float* dr) noexcept
+    {
         if (l == nullptr || r == nullptr || ((present_ >> port) & 1u) == 0)
             return;
         // The MAIN OUT pot's factor of this port (1 = none): a constant, or a ramp (knobGain_ / gateGain_).

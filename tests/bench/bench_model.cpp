@@ -18,8 +18,7 @@ using namespace core::model;
 
 namespace
 {
-template <typename Fn>
-double medianMs(int runs, Fn&& fn)
+template <typename Fn> double medianMs(int runs, Fn&& fn)
 {
     std::vector<double> t;
     t.reserve(static_cast<std::size_t>(runs));
@@ -43,22 +42,28 @@ TEST_CASE("model default construction, copy, validate", "[bench][model]")
                 "sizeof(Step)=%zu\n",
                 sizeof(Project), sizeof(Scene), sizeof(Pattern), sizeof(Track), sizeof(Step));
 
-    const double construct = medianMs(31, [] {
-        auto p = newDefaultProject();
-        sink = sink + static_cast<std::size_t>(p->scenes[15].tracks[15].colour);
-    });
+    const double construct = medianMs(31,
+                                      []
+                                      {
+                                          auto p = newDefaultProject();
+                                          sink = sink + static_cast<std::size_t>(p->scenes[15].tracks[15].colour);
+                                      });
     auto base = newDefaultProject();
-    const double copy = medianMs(31, [&] {
-        auto c = std::make_unique<Project>(*base);
-        sink = sink + c->scenes[0].patterns[0].steps.size();
-    });
+    const double copy = medianMs(31,
+                                 [&]
+                                 {
+                                     auto c = std::make_unique<Project>(*base);
+                                     sink = sink + c->scenes[0].patterns[0].steps.size();
+                                 });
     const double reset = medianMs(31, [&] { resetToDefaults(*base); });
     std::vector<std::string> problems;
     bool ok = true;
-    const double check = medianMs(31, [&] {
-        problems.clear();
-        ok = validate(*base, problems) && ok;
-    });
+    const double check = medianMs(31,
+                                  [&]
+                                  {
+                                      problems.clear();
+                                      ok = validate(*base, problems) && ok;
+                                  });
     std::printf("BENCH model newDefaultProject=%.3f ms copy=%.3f ms resetToDefaults=%.3f ms validate=%.3f ms\n",
                 construct, copy, reset, check);
     bench::record("model_new_default_project", bench::msToCycles(5.0), bench::msToCycles(construct));
@@ -77,28 +82,39 @@ TEST_CASE("model paths and enum lookups", "[bench][model]")
     std::vector<std::string> texts;
     for (std::size_t i = 0; i < r.size(); ++i)
     {
-        const ParamPath p {r.all()[i].scope == core::ParamScope::Track ? Scope::Track : Scope::Scene, 3, 7, 0, 0, 0,
-                           core::ParamId {static_cast<std::uint16_t>(i)}};
+        const ParamPath p{r.all()[i].scope == core::ParamScope::Track ? Scope::Track : Scope::Scene,
+                          3,
+                          7,
+                          0,
+                          0,
+                          0,
+                          core::ParamId{static_cast<std::uint16_t>(i)}};
         auto t = formatPath(p, r);
         if (! t.empty())
             texts.push_back(std::move(t));
     }
     REQUIRE_FALSE(texts.empty());
     constexpr int kReps = 2000;
-    const double parse = medianMs(9, [&] {
-        for (int k = 0; k < kReps; ++k)
-            for (const auto& t : texts)
-                sink = sink + parsePath(t, r)->param.value;
-    });
+    const double parse = medianMs(9,
+                                  [&]
+                                  {
+                                      for (int k = 0; k < kReps; ++k)
+                                          for (const auto& t : texts)
+                                              sink = sink + parsePath(t, r)->param.value;
+                                  });
     const auto first = *parsePath(texts.front(), r);
-    const double format = medianMs(9, [&] {
-        for (int k = 0; k < kReps; ++k)
-            sink = sink + formatPath(first, r).size();
-    });
-    const double display = medianMs(9, [&] {
-        for (int k = 0; k < kReps * 100; ++k)
-            sink = sink + displayName(static_cast<EffectType>(k % 13)).size();
-    });
+    const double format = medianMs(9,
+                                   [&]
+                                   {
+                                       for (int k = 0; k < kReps; ++k)
+                                           sink = sink + formatPath(first, r).size();
+                                   });
+    const double display = medianMs(9,
+                                    [&]
+                                    {
+                                        for (int k = 0; k < kReps * 100; ++k)
+                                            sink = sink + displayName(static_cast<EffectType>(k % 13)).size();
+                                    });
     const double perParse = parse * 1e6 / (kReps * static_cast<double>(texts.size()));
     std::printf("BENCH model parsePath=%.0f ns (%zu specs) formatPath=%.0f ns displayName=%.1f ns\n", perParse,
                 r.size(), format * 1e6 / kReps, display * 1e6 / (kReps * 100));

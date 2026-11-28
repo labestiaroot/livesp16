@@ -28,8 +28,8 @@ struct EnumEntry
     std::uint8_t value;
     std::string_view stored;
     std::string_view display;
-    std::string_view shortDisplay {}; // "" = display
-    std::string_view alias {};        // another accepted stored spelling on read, "" = none
+    std::string_view shortDisplay{}; // "" = display
+    std::string_view alias{};        // another accepted stored spelling on read, "" = none
 
     constexpr std::string_view shortOrDisplay() const noexcept { return shortDisplay.empty() ? display : shortDisplay; }
 };
@@ -43,8 +43,9 @@ struct EnumTable
 
     const EnumEntry* byValue(int value) const noexcept
     {
-        return value >= 0 && static_cast<std::size_t>(value) < entries.size() ? &entries[static_cast<std::size_t>(value)]
-                                                                               : nullptr;
+        return value >= 0 && static_cast<std::size_t>(value) < entries.size()
+                   ? &entries[static_cast<std::size_t>(value)]
+                   : nullptr;
     }
     // Exact stored string first, then an alias.
     const EnumEntry* byStored(std::string_view stored) const noexcept;
@@ -77,8 +78,7 @@ struct EnumTable
     X(AfsSendMode)                                                                                                     \
     X(PaletteColour)
 
-template <typename E>
-const EnumTable& enumTable() noexcept; // specialised for every enum of APP_MODEL_ENUMS only
+template <typename E> const EnumTable& enumTable() noexcept; // specialised for every enum of APP_MODEL_ENUMS only
 
 #define APP_DETAIL_DECLARE_ENUM_TABLE(E) template <> const EnumTable& enumTable<E>() noexcept;
 APP_MODEL_ENUMS(APP_DETAIL_DECLARE_ENUM_TABLE)
@@ -86,48 +86,40 @@ APP_MODEL_ENUMS(APP_DETAIL_DECLARE_ENUM_TABLE)
 
 std::span<const EnumTable* const> allEnumTables() noexcept; // every table, in APP_MODEL_ENUMS order
 
-template <typename E>
-std::size_t enumCount() noexcept
+template <typename E> std::size_t enumCount() noexcept
 {
     return enumTable<E>().entries.size();
 }
-template <typename E>
-bool isValidEnum(E v) noexcept
+template <typename E> bool isValidEnum(E v) noexcept
 {
     return static_cast<std::size_t>(v) < enumCount<E>();
 }
 // "" for a value outside the table.
-template <typename E>
-std::string_view storedName(E v) noexcept
+template <typename E> std::string_view storedName(E v) noexcept
 {
     const auto* e = enumTable<E>().byValue(static_cast<int>(v));
-    return e != nullptr ? e->stored : std::string_view {};
+    return e != nullptr ? e->stored : std::string_view{};
 }
 // "?" for a value outside the table (UI-501 shows an unknown imported value as `?<stored>` via formatUnknownEnum).
-template <typename E>
-std::string_view displayName(E v) noexcept
+template <typename E> std::string_view displayName(E v) noexcept
 {
     const auto* e = enumTable<E>().byValue(static_cast<int>(v));
-    return e != nullptr ? e->display : std::string_view {"?"};
+    return e != nullptr ? e->display : std::string_view{"?"};
 }
-template <typename E>
-std::string_view shortDisplayName(E v) noexcept
+template <typename E> std::string_view shortDisplayName(E v) noexcept
 {
     const auto* e = enumTable<E>().byValue(static_cast<int>(v));
-    return e != nullptr ? e->shortOrDisplay() : std::string_view {"?"};
+    return e != nullptr ? e->shortOrDisplay() : std::string_view{"?"};
 }
-template <typename E>
-std::optional<E> enumFromStored(std::string_view stored) noexcept
+template <typename E> std::optional<E> enumFromStored(std::string_view stored) noexcept
 {
     const auto* e = enumTable<E>().byStored(stored);
-    return e != nullptr ? std::optional<E> {static_cast<E>(e->value)} : std::nullopt;
+    return e != nullptr ? std::optional<E>{static_cast<E>(e->value)} : std::nullopt;
 }
 // For the int-typed model fields (ScaleType in PadScale::scaleType, …): the enum, or nullopt when out of range.
-template <typename E>
-std::optional<E> enumFromInt(int v) noexcept
+template <typename E> std::optional<E> enumFromInt(int v) noexcept
 {
-    return v >= 0 && static_cast<std::size_t>(v) < enumCount<E>() ? std::optional<E> {static_cast<E>(v)}
-                                                                    : std::nullopt;
+    return v >= 0 && static_cast<std::size_t>(v) < enumCount<E>() ? std::optional<E>{static_cast<E>(v)} : std::nullopt;
 }
 
 // UI-501: writes "?<stored>" into buf (NUL-terminated, truncated to bufSize); returns the length written.

@@ -47,7 +47,7 @@ TEST_CASE("controls: describe() is the INPUT log form")
     CHECK(std::string(text) == "play press 0");
     io::describe({Kind::Turn, io::knob(3), -2, io::kSourcePanel, 0}, text, sizeof text);
     CHECK(std::string(text) == "enc.3 turn -2");
-    io::ControlEvent touch {Kind::Touch, io::Control::Screen, 1, io::kSourcePanel, 0};
+    io::ControlEvent touch{Kind::Touch, io::Control::Screen, 1, io::kSourcePanel, 0};
     touch.x = 412;
     touch.y = 96;
     io::describe(touch, text, sizeof text);
@@ -110,14 +110,14 @@ TEST_CASE("controls lamp rules: states, flash, blinks and brightness (UI-150, 15
     CHECK(io::resolve({LampMode::On, 0xFF0000, 0}, 0).level == 255);
     CHECK(io::resolve({LampMode::Dim, 0xFF0000, 0}, 0).level == io::kDimLevel);
     CHECK(io::resolve({LampMode::On, 0, 0}, 0).level == 0); // black is off
-    const io::LampState slow {LampMode::BlinkSlow, 0xFFFFFF, 1000};
+    const io::LampState slow{LampMode::BlinkSlow, 0xFFFFFF, 1000};
     CHECK(io::resolve(slow, 1100).level == 255);
     CHECK(io::resolve(slow, 1300).level == 0);
     CHECK(io::resolve(slow, 1500).level == 255);
-    const io::LampState fast {LampMode::BlinkFast, 0xFFFFFF, 0};
+    const io::LampState fast{LampMode::BlinkFast, 0xFFFFFF, 0};
     CHECK(io::resolve(fast, 50).level == 255);
     CHECK(io::resolve(fast, 100).level == 0);
-    const io::LampState flash {LampMode::Flash, 0x0000FF, 0};
+    const io::LampState flash{LampMode::Flash, 0x0000FF, 0};
     CHECK(io::resolve(flash, 0).rgb == 0xFFFFFF);
     const auto early = io::resolve(flash, 125).rgb; // ease-out: still mostly white an eighth in
     CHECK(((early >> 16) > 0x80 && (early >> 16) < 0xFF && (early & 0xFF) == 0xFF));
@@ -126,14 +126,14 @@ TEST_CASE("controls lamp rules: states, flash, blinks and brightness (UI-150, 15
     CHECK(io::resolve(flash, 1000).rgb == 0x0000FF);
     CHECK(io::resolve(flash, 1000).level == 255); // settles at On by default
     // A flash settling at Dim fades its level too: full at the hit, dim when done.
-    const io::LampState toDim {LampMode::Flash, 0x0000FF, 0, 255, LampMode::Dim};
+    const io::LampState toDim{LampMode::Flash, 0x0000FF, 0, 255, LampMode::Dim};
     CHECK(io::resolve(toDim, 0).level == 255);
     CHECK(io::resolve(toDim, 250).level > io::kDimLevel);
     CHECK(io::resolve(toDim, 250).level < 255);
     CHECK((io::resolve(toDim, 1000).level == io::kDimLevel && io::resolve(toDim, 1000).rgb == 0x0000FF));
     // Level keeps its level exactly; Pulse breathes between its level and full, in phase for every lamp.
     CHECK(io::resolve({LampMode::Level, 0xFF0000, 0, 123}, 0).level == 123);
-    const io::LampState breath {LampMode::Pulse, 0xFF0000, 777, io::kDimLevel};
+    const io::LampState breath{LampMode::Pulse, 0xFF0000, 777, io::kDimLevel};
     CHECK(io::resolve(breath, 0).level == io::kDimLevel);
     CHECK(io::resolve(breath, io::kPulseMs / 2).level == 255);
     CHECK(io::resolve(breath, io::kPulseMs).level == io::kDimLevel);
@@ -146,7 +146,7 @@ TEST_CASE("controls lamp rules: states, flash, blinks and brightness (UI-150, 15
 TEST_CASE("controls lamp rules: mode, strip, pad, step and bar rules (UI-152…161)")
 {
     io::LampFrame f;
-    io::ModeLamps m {io::PadMode::Mute, true, false, true, false, false, true, true, true, false, io::StripMode::User1};
+    io::ModeLamps m{io::PadMode::Mute, true, false, true, false, false, true, true, true, false, io::StripMode::User1};
     io::modeLamps(m, f);
     CHECK(f[io::Control::PadModeMute].mode == io::LampMode::On);
     CHECK(f[io::Control::PadModeTrack].mode == io::LampMode::Off);
@@ -170,12 +170,12 @@ TEST_CASE("controls lamp rules: mode, strip, pad, step and bar rules (UI-152…1
     io::stripLamps(70, false, false, io::StripMode::Pitch, f);
     CHECK(f[io::Control::StripLed1].mode == io::LampMode::Off);
 
-    io::PadLamp pad {true, 0xFF7E72};
+    io::PadLamp pad{true, 0xFF7E72};
     CHECK(io::padLamp(io::PadMode::None, pad).mode == io::LampMode::Dim);
     CHECK(io::padLamp(io::PadMode::None, {}).mode == io::LampMode::Off); // empty track dark
     pad.muted = true;
     CHECK(io::padLamp(io::PadMode::Mute, pad).mode == io::LampMode::Faint); // just a small light (hardware feedback)
-    CHECK(io::padLamp(io::PadMode::None, pad).mode == io::LampMode::Faint);  // in every mode that shows the tracks
+    CHECK(io::padLamp(io::PadMode::None, pad).mode == io::LampMode::Faint); // in every mode that shows the tracks
     CHECK(io::resolve(io::padLamp(io::PadMode::Mute, pad), 0).level == io::kFaintLevel);
     CHECK(io::resolve(io::padLamp(io::PadMode::Mute, pad), 0, io::LampBrightness::Dimmed3).level >= 1);
     pad.muted = false;
@@ -183,7 +183,7 @@ TEST_CASE("controls lamp rules: mode, strip, pad, step and bar rules (UI-152…1
     CHECK(io::padLamp(io::PadMode::None, pad).mode == io::LampMode::Flash);
     CHECK(io::padLamp(io::PadMode::Track, pad).mode == io::LampMode::Flash); // a dim pad flashes too
 
-    std::array<std::uint8_t, 16> trig {};
+    std::array<std::uint8_t, 16> trig{};
     trig[0] = 1;
     trig[1] = 2;
     trig[2] = 3;
@@ -194,8 +194,8 @@ TEST_CASE("controls lamp rules: mode, strip, pad, step and bar rules (UI-152…1
     CHECK((f[io::step(4)].mode == io::LampMode::On && f[io::step(4)].rgb == io::lampcolour::white)); // playhead
     CHECK(f[io::step(5)].mode == io::LampMode::Off);
 
-    std::array<io::SlotState, 16> slots {};
-    std::array<std::uint32_t, 16> colours {};
+    std::array<io::SlotState, 16> slots{};
+    std::array<std::uint32_t, 16> colours{};
     colours.fill(0x8040FF);
     slots[0] = io::SlotState::Current;
     slots[1] = io::SlotState::Recorded;
@@ -257,7 +257,7 @@ TEST_CASE("controls lamp rules: one pad ladder in every pad mode (UI-151, 152)")
     for (const auto mode : {PadMode::None, PadMode::Track, PadMode::Mute, PadMode::Solo})
     {
         CAPTURE(static_cast<int>(mode));
-        io::PadLamp p {true, 0x30A0FF};
+        io::PadLamp p{true, 0x30A0FF};
         CHECK(io::padLamp(mode, p).mode == LampMode::Dim); // unselected
         p.selected = true;
         CHECK(io::padLamp(mode, p).mode == LampMode::On); // selected
@@ -286,14 +286,14 @@ TEST_CASE("controls lamp rules: one pad ladder in every pad mode (UI-151, 152)")
         p.muted = true; // muted wins over soloed (the engine: audible = unmuted and soloed)
         CHECK(io::padLamp(mode, p).mode == LampMode::Faint);
     }
-    io::PadLamp s {true, 0x30A0FF};
+    io::PadLamp s{true, 0x30A0FF};
     CHECK(io::padLamp(PadMode::Slice, s).mode == LampMode::Dim); // a slice
     s.inSlices = false;
     CHECK(io::padLamp(PadMode::Slice, s).mode == LampMode::Off); // no slice on the pad
     s.inSlices = true;
     s.lastHitMs = 0;
     CHECK(io::padLamp(PadMode::Slice, s).mode == LampMode::Flash);
-    io::PadLamp n {true, 0x30A0FF};
+    io::PadLamp n{true, 0x30A0FF};
     CHECK(io::padLamp(PadMode::Scale, n).mode == LampMode::On); // a root note
     n.root = false;
     CHECK(io::padLamp(PadMode::Scale, n).mode == LampMode::Dim);

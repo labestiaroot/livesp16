@@ -1,5 +1,10 @@
 #include "platform/common/display/X11Window.h"
 
+#ifndef APP_LINK_X11
+#define APP_LINK_X11 1
+#endif
+
+#if APP_LINK_X11
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <netinet/in.h>
@@ -56,7 +61,7 @@ void waitMapped(Display* dpy, Window win)
     {
         if (XCheckTypedWindowEvent(dpy, win, MapNotify, &ev))
             return;
-        pollfd fd {ConnectionNumber(dpy), POLLIN, 0};
+        pollfd fd{ConnectionNumber(dpy), POLLIN, 0};
         ::poll(&fd, 1, 10);
     }
 }
@@ -97,8 +102,8 @@ std::shared_ptr<X11Window> openX11Window(const X11WindowOptions& o, std::string&
             x->w = o.width, x->h = o.height;
         XSetWindowAttributes a;
         std::memset(&a, 0, sizeof a);
-        a.event_mask = KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | ButtonMotionMask
-                     | ExposureMask | StructureNotifyMask | FocusChangeMask;
+        a.event_mask = KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | ButtonMotionMask |
+                       ExposureMask | StructureNotifyMask | FocusChangeMask;
         a.background_pixmap = None; // X never paints over a frame
         x->win = XCreateWindow(x->dpy, root, 0, 0, static_cast<unsigned>(x->w), static_cast<unsigned>(x->h), 0,
                                inputOnly ? 0 : x->depth, inputOnly ? InputOnly : InputOutput,
@@ -295,4 +300,54 @@ std::unique_ptr<PixelPresenter> makeX11Presenter(std::shared_ptr<X11Window> x, s
         return nullptr;
     return p;
 }
+#else
+using ui::PixelPresenter;
+
+struct X11Window
+{
+};
+
+bool x11ScreenSize(int&, int&)
+{
+    return false;
+}
+
+std::shared_ptr<X11Window> openX11Window(bool, std::string& error)
+{
+    error = "X11 fallback disabled in gl-fb production build";
+    return nullptr;
+}
+
+std::shared_ptr<X11Window> openX11Window(const X11WindowOptions&, std::string& error)
+{
+    error = "X11 fallback disabled in gl-fb production build";
+    return nullptr;
+}
+
+void x11Size(const X11Window&, int& w, int& h)
+{
+    w = 0;
+    h = 0;
+}
+
+void* x11Display(const X11Window&)
+{
+    return nullptr;
+}
+unsigned long x11Drawable(const X11Window&)
+{
+    return 0;
+}
+unsigned long x11WmDeleteAtom(const X11Window&)
+{
+    return 0;
+}
+void x11RequestFullPresent(X11Window&) noexcept {}
+
+std::unique_ptr<PixelPresenter> makeX11Presenter(std::shared_ptr<X11Window>, std::string& error)
+{
+    error = "X11 fallback disabled in gl-fb production build";
+    return nullptr;
+}
+#endif
 } // namespace platform::common

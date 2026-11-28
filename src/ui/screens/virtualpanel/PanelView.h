@@ -18,8 +18,8 @@
 namespace ui::virtualpanel
 {
 // Draws `panel` with its top-left corner at (ox, oy).
-void drawPanel(DrawList& dl, const io::controllers::VirtualPanel& panel, const theme::tk::Palette& p, float ox, float oy,
-               double nowMs);
+void drawPanel(DrawList& dl, const io::controllers::VirtualPanel& panel, const theme::tk::Palette& p, float ox,
+               float oy, double nowMs);
 
 class PanelHost
 {

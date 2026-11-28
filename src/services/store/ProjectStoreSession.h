@@ -43,21 +43,25 @@ struct SessionConfig
     std::function<std::vector<juce::File>()> externalFolders;   // mounted volumes listed in OPEN (PRJ-005/060)
     std::function<std::vector<ForeignFolder>()> foreignFolders; // reference projects listed in OPEN (read-only)
     std::function<Selection()> selection;                       // the UI's scene/pattern/track/screen (PRJ-023)
-    bool useOsTrash = true;    // host: delete → OS trash; device (false): <data>/System/trash
-    bool resumeEnabled = true; // preference project.resume (PRJ-022)
-    bool autosaveEnabled = true; // preference project.autosave
+    bool useOsTrash = true;                // host: delete → OS trash; device (false): <data>/System/trash
+    bool resumeEnabled = true;             // preference project.resume (PRJ-022)
+    bool autosaveEnabled = true;           // preference project.autosave
     bool resumePlaybackOnReconnect = true; // NFR-012: continue where it stopped when the device returns
 };
 
 struct StartupResult
 {
-    bool resumed = false;      // the last project was reopened
-    Selection selection {};    // restore it (PRJ-023)
-    juce::String message;      // show when not empty (crash guard, fallback, load error)
-    LoadReport report {};      // missing samples etc. of the resumed project
+    bool resumed = false;  // the last project was reopened
+    Selection selection{}; // restore it (PRJ-023)
+    juce::String message;  // show when not empty (crash guard, fallback, load error)
+    LoadReport report{};   // missing samples etc. of the resumed project
 };
 
-enum class DeviceState : std::uint8_t { Running, Lost };
+enum class DeviceState : std::uint8_t
+{
+    Running,
+    Lost
+};
 
 class ProjectSession
 {
@@ -66,7 +70,7 @@ public:
                    services::library::SamplePool*, SessionConfig);
     ~ProjectSession();
     ProjectSession(const ProjectSession&) = delete;
-    ProjectSession& operator= (const ProjectSession&) = delete;
+    ProjectSession& operator=(const ProjectSession&) = delete;
 
     // Recovers interrupted writes, decides (Resume::atStartup), opens the last project or creates a new one; `done`
     // runs on the message thread once the bus holds a project. A newer autosave of the resumed project (or of an
@@ -74,7 +78,7 @@ public:
     // asking when the last session ended with the power key (System/poweroff), so the unit comes back where it was
     // switched off, as the stock software does (the project file stays untouched and the project dirty).
     void startup(std::function<void(const StartupResult&)> done);
-    void frame(double nowMs); // autosave tick (playing from the engine's playhead), resume settle
+    void frame(double nowMs);             // autosave tick (playing from the engine's playhead), resume settle
     void shutdown(bool powerOff = false); // clean exit: ends the early-exit watch, keeps the selection; waits for no
                                           // worker. powerOff (the power key): unsaved changes are autosaved first
                                           // and System/poweroff marks the next start-up's restore as automatic

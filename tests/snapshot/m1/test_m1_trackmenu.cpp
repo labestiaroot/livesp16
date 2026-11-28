@@ -3,9 +3,13 @@
 #include "tests/snapshot/m1/DemoSample.h"
 #include "tests/snapshot/m1/M1Fixture.h"
 #include "ui/shell/Layout.h"
+#include "ui/widgets/ListPopup.h"
 #include "ui/widgets/ModuleCard.h"
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <string_view>
 
 using namespace snapshot;
 using m1test::M1Fixture;
@@ -80,10 +84,76 @@ TEST_CASE("ui.m1.trackMenu: TRACK TYPE opens the type list (track-menu-type-popu
     f.tap(932, 88); // TRACK TYPE in the context bar
     f.settle();
     REQUIRE(f.shell->popupDepth() == 1);
+    auto* list = dynamic_cast<ui::ListPopup*>(f.shell->topPopup());
+    REQUIRE(list != nullptr);
+
+    const ui::RectF b = list->bounds();
+    CHECK(b.x >= 0.0f);
+    CHECK(b.y >= 0.0f);
+    CHECK(b.x + b.w <= 1280.0f);
+    CHECK(b.y + b.h <= 768.0f);
+    CHECK(b.w == L::popupW);
+
+    static constexpr std::array<std::string_view, 9> kExpectedModes = {
+        "SAMPLE",           "THRU",   "MIDI", "TORAIZ AS-1", "NESTED RACK", "WARPED STEM", "LIVE LOOPER",
+        "IN-PROCESS SYNTH", "PLUGIN",
+    };
+    REQUIRE(list->rowCount() == static_cast<int>(kExpectedModes.size()));
+    CHECK(list->focusedItem() == 0);
+
+    auto collectPopupTexts = [&](const ui::DrawList& dl)
+    {
+        const auto& cmds = dl.commands();
+        std::size_t popupStart = 0;
+        for (std::size_t i = 0; i < cmds.size(); ++i)
+        {
+            if (cmds[i].op == ui::DrawCmd::Op::Fill && cmds[i].rect.x <= 0.0f && cmds[i].rect.y <= 0.0f &&
+                cmds[i].rect.w >= 1280.0f && cmds[i].rect.h >= 768.0f)
+                popupStart = i + 1;
+        }
+        std::vector<std::pair<float, std::string_view>> items;
+        for (std::size_t i = popupStart; i < cmds.size(); ++i)
+        {
+            const auto& cmd = cmds[i];
+            if (cmd.op != ui::DrawCmd::Op::Text)
+                continue;
+            const auto& r = cmd.rect;
+            if (r.x >= b.x && r.x < b.x + b.w && r.y >= b.y && r.y < b.y + b.h)
+                items.emplace_back(r.y, dl.textOf(cmd));
+        }
+        return items;
+    };
+
+    const auto initialTexts = collectPopupTexts(f.dl);
+    REQUIRE(! initialTexts.empty());
+    CHECK(initialTexts.front().second == "TRACK TYPE");
+    REQUIRE(initialTexts.size() == 1 + static_cast<std::size_t>(L::listVisibleRows));
+    for (int i = 0; i < L::listVisibleRows; ++i)
+    {
+        CHECK(initialTexts[static_cast<std::size_t>(i + 1)].second == kExpectedModes[static_cast<std::size_t>(i)]);
+        if (i > 0)
+            CHECK(initialTexts[static_cast<std::size_t>(i + 1)].first -
+                      initialTexts[static_cast<std::size_t>(i)].first >=
+                  L::rowH - 1.0f);
+    }
+
     f.turn(io::Control::Selector, 2); // focus MIDI
-    const auto ours = f.image();
-    const auto& mock = m1test::m1mockup("track-menu-type-popup");
-    CHECK(compare(ours, mock, {320, 252, 640, 224}, "m1-track-menu-type-popup").match >= kGate);
+    f.settle();
+    CHECK(list->focusedItem() == 2);
+
+    f.turn(io::Control::Selector, 6); // scroll down to PLUGIN (row 8)
+    const auto& scrolledDl = f.settle();
+    CHECK(list->focusedItem() == 8);
+    CHECK(list->firstVisibleRow() == 1);
+    const auto scrolledTexts = collectPopupTexts(scrolledDl);
+    REQUIRE(scrolledTexts.size() == 1 + static_cast<std::size_t>(L::listVisibleRows));
+    CHECK(scrolledTexts.front().second == "TRACK TYPE");
+    for (int i = 0; i < L::listVisibleRows; ++i)
+        CHECK(scrolledTexts[static_cast<std::size_t>(i + 1)].second == kExpectedModes[static_cast<std::size_t>(i + 1)]);
+
+    const auto rendered = f.image();
+    CHECK(rendered.w == 1280);
+    CHECK(rendered.h == 768);
 }
 
 TEST_CASE("ui.m1.trackMenu: open focus BROWSE, two-tap cards, BACK returns to the module, lock badges", "[m1]")

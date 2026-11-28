@@ -27,55 +27,102 @@ Control plainControl(int code) noexcept
 {
     switch (code)
     {
-    case '1': return io::pad(13);
-    case '2': return io::pad(14);
-    case '3': return io::pad(15);
-    case '4': return io::pad(16);
-    case 'q': return io::pad(9);
-    case 'w': return io::pad(10);
-    case 'e': return io::pad(11);
-    case 'r': return io::pad(12);
-    case 'a': return io::pad(5);
-    case 's': return io::pad(6);
-    case 'd': return io::pad(7);
-    case 'f': return io::pad(8);
-    case 'z': return io::pad(1);
-    case 'x': return io::pad(2);
-    case 'c': return io::pad(3);
-    case 'v': return io::pad(4);
-    case '5': return io::step(1);
-    case '6': return io::step(2);
-    case '7': return io::step(3);
-    case '8': return io::step(4);
-    case '9': return io::step(5);
-    case '0': return io::step(6);
-    case '-': return io::step(7);
-    case '=': return io::step(8);
-    case 't': return io::step(9);
-    case 'y': return io::step(10);
-    case 'u': return io::step(11);
-    case 'i': return io::step(12);
-    case 'o': return io::step(13);
-    case 'p': return io::step(14);
-    case '[': return io::step(15);
-    case ']': return io::step(16);
-    case ' ': return Control::Play;
-    case 'b': return Control::Stop;
-    case 'g': return Control::Rec;
-    case 'n': return Control::ExtTap;
-    case 'm': return Control::ExtCue;
-    case 'j': return Control::ExtErase;
-    case 'k': return Control::ExtAccent;
+    case '1':
+        return io::pad(13);
+    case '2':
+        return io::pad(14);
+    case '3':
+        return io::pad(15);
+    case '4':
+        return io::pad(16);
+    case 'q':
+        return io::pad(9);
+    case 'w':
+        return io::pad(10);
+    case 'e':
+        return io::pad(11);
+    case 'r':
+        return io::pad(12);
+    case 'a':
+        return io::pad(5);
+    case 's':
+        return io::pad(6);
+    case 'd':
+        return io::pad(7);
+    case 'f':
+        return io::pad(8);
+    case 'z':
+        return io::pad(1);
+    case 'x':
+        return io::pad(2);
+    case 'c':
+        return io::pad(3);
+    case 'v':
+        return io::pad(4);
+    case '5':
+        return io::step(1);
+    case '6':
+        return io::step(2);
+    case '7':
+        return io::step(3);
+    case '8':
+        return io::step(4);
+    case '9':
+        return io::step(5);
+    case '0':
+        return io::step(6);
+    case '-':
+        return io::step(7);
+    case '=':
+        return io::step(8);
+    case 't':
+        return io::step(9);
+    case 'y':
+        return io::step(10);
+    case 'u':
+        return io::step(11);
+    case 'i':
+        return io::step(12);
+    case 'o':
+        return io::step(13);
+    case 'p':
+        return io::step(14);
+    case '[':
+        return io::step(15);
+    case ']':
+        return io::step(16);
+    case ' ':
+        return Control::Play;
+    case 'b':
+        return Control::Stop;
+    case 'g':
+        return Control::Rec;
+    case 'n':
+        return Control::ExtTap;
+    case 'm':
+        return Control::ExtCue;
+    case 'j':
+        return Control::ExtErase;
+    case 'k':
+        return Control::ExtAccent;
     // Ours: NUDGE (SYN-005, held) has no key in UI-120; the two keys right of L (US layout).
-    case ';': return Control::ExtNudgeDown;
-    case '\'': return Control::ExtNudgeUp;
-    case '`': return Control::Home;
-    case kKeyHome: return Control::Home;
-    case kKeyEscape: return Control::Back;
-    case kKeyReturn: return Control::SelectorPush;
+    case ';':
+        return Control::ExtNudgeDown;
+    case '\'':
+        return Control::ExtNudgeUp;
+    case '`':
+        return Control::Home;
+    case kKeyHome:
+        return Control::Home;
+    case kKeyEscape:
+        return Control::Back;
+    case kKeyReturn:
+        return Control::SelectorPush;
     case kKeyDelete:
-    case kKeyBackspace: return Control::ExtClear;
-    default: break;
+    case kKeyBackspace:
+        return Control::ExtClear;
+    default:
+        break;
     }
     if (code >= kKeyF1 && code < kKeyF1 + 12)
     {
@@ -92,14 +139,22 @@ Control commandControl(int code, unsigned mods) noexcept
 {
     switch (code)
     {
-    case '1': return Control::ExtMixer;
-    case '2': return Control::ExtBrowse;
-    case '3': return Control::ExtUtility;
-    case '4': return Control::ExtProject;
-    case 'c': return Control::ExtCopy;
-    case 'v': return Control::ExtPaste;
-    case 'z': return (mods & kModShift) != 0 ? Control::ExtRedo : Control::ExtUndo;
-    default: return Control::Count;
+    case '1':
+        return Control::ExtMixer;
+    case '2':
+        return Control::ExtBrowse;
+    case '3':
+        return Control::ExtUtility;
+    case '4':
+        return Control::ExtProject;
+    case 'c':
+        return Control::ExtCopy;
+    case 'v':
+        return Control::ExtPaste;
+    case 'z':
+        return (mods & kModShift) != 0 ? Control::ExtRedo : Control::ExtUndo;
+    default:
+        return Control::Count;
     }
 }
 } // namespace
@@ -192,9 +247,9 @@ bool KeyMap::key(int code, unsigned mods, bool down, bool repeat, double t, engi
         return true;
     }
 
-    Control c = (mods & kModCmd) != 0 ? commandControl(code, mods)
-              : (mods & kModCtrl) != 0 ? Control::Count
-                                       : plainControl(code);
+    Control c = (mods & kModCmd) != 0    ? commandControl(code, mods)
+                : (mods & kModCtrl) != 0 ? Control::Count
+                                         : plainControl(code);
     if (remap_ != nullptr && io::controllers::keyClass(mods) >= 0) // the user's key map
         c = remap_->resolve(code, io::controllers::keyClass(mods), c);
     if (c == Control::Count)

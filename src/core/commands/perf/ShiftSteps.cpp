@@ -17,7 +17,8 @@ namespace
 using model::Pattern;
 using model::Step;
 
-constexpr float kNeverRemove = -1.0e30f; // setLocks' removeAt: outside every ParamSpec range, so a lock is always written
+constexpr float kNeverRemove =
+    -1.0e30f; // setLocks' removeAt: outside every ParamSpec range, so a lock is always written
 
 Pattern& patternOf(model::Project& p, int scene, int pattern) noexcept
 {
@@ -80,18 +81,21 @@ public:
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
-    ShiftRange rangeIn(const Pattern& p) const noexcept { return resolved_ ? range_ : shiftRange(p.length, area_, bar_); }
+    ShiftRange rangeIn(const Pattern& p) const noexcept
+    {
+        return resolved_ ? range_ : shiftRange(p.length, area_, bar_);
+    }
 
     int scene_, pattern_, track_;
     bool resolved_ = false;
     ShiftArea area_ = ShiftArea::All;
     int bar_ = 0;
-    ShiftRange range_ {};
+    ShiftRange range_{};
     int delta_;
 };
 
 // The track-level SEQUENCE values (TrackSequencerSettings) by ParamSpec id.
-using Field = int& (*) (model::Project&, const model::ParamPath&);
+using Field = int& (*)(model::Project&, const model::ParamPath&);
 model::TrackSequencerSettings& seqOf(model::Project& p, const model::ParamPath& at) noexcept
 {
     return p.scenes[at.scene & 15].tracks[at.track & 15].seq;
@@ -103,8 +107,10 @@ struct TrackField
 };
 const TrackField kTrackFields[] = {
     {"seq.offset", [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).offset; }},
-    {"seq.retrigCount", [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).retriggerCount; }},
-    {"seq.retrigSpeed", [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).retriggerSpeed; }},
+    {"seq.retrigCount",
+     [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).retriggerCount; }},
+    {"seq.retrigSpeed",
+     [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).retriggerSpeed; }},
     {"seq.transpose", [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).transpose; }},
     {"seq.shiftArea", [](model::Project& p, const model::ParamPath& at) -> int& { return seqOf(p, at).stepShiftArea; }},
 };
@@ -130,8 +136,13 @@ std::unique_ptr<Command> setStepsParam(int scene, int pattern, int track, std::u
                 char path[64];
                 std::snprintf(path, sizeof path, "scene[%d].track[%d].%.*s", scene & 15, track & 15,
                               static_cast<int>(spec.id.size()), spec.id.data());
-                const model::ParamPath at {model::Scope::Track, static_cast<std::uint8_t>(scene & 15),
-                                           static_cast<std::uint8_t>(track & 15), 0, 0, 0, param};
+                const model::ParamPath at{model::Scope::Track,
+                                          static_cast<std::uint8_t>(scene & 15),
+                                          static_cast<std::uint8_t>(track & 15),
+                                          0,
+                                          0,
+                                          0,
+                                          param};
                 return makeSetParam<int>(path, spec.label, f.field, at, static_cast<int>(std::lround(v)));
             }
         return nullptr;

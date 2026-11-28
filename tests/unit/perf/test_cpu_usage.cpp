@@ -28,7 +28,7 @@ TEST_CASE("cpu usage: busy share between two samples", "[perf][cpu]")
     CHECK(core::CpuUsage::share(100, 1000, 350, 2000) == Catch::Approx(25.0));
     CHECK(core::CpuUsage::share(100, 1000, 1100, 2000) == Catch::Approx(100.0));
     CHECK(core::CpuUsage::share(100, 1000, 100, 2000) == Catch::Approx(0.0));
-    CHECK(core::CpuUsage::share(100, 1000, 90, 2000) == Catch::Approx(0.0));   // busy stepped back: 0
+    CHECK(core::CpuUsage::share(100, 1000, 90, 2000) == Catch::Approx(0.0));     // busy stepped back: 0
     CHECK(core::CpuUsage::share(100, 1000, 5000, 2000) == Catch::Approx(100.0)); // more busy than elapsed: 100
     CHECK(core::CpuUsage::share(100, 1000, 200, 1000) < 0);                      // no tick elapsed
 }

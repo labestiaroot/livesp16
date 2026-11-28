@@ -1,5 +1,6 @@
 #include "ui/shell/Shell.h"
 
+#include "ui/screens/plugin/PluginSlots.h"
 #include "ui/shell/ColumnRules.h"
 #include "ui/shell/Layout.h"
 #include "ui/shell/PopupFactory.h"
@@ -39,7 +40,7 @@ ScreenRegistry& prepare(const ShellConfig& cfg)
 constexpr std::string_view kMenuTargets[] = {"trackSetting", "mixer", "arranger", "utility"};
 constexpr std::string_view kProject = "project", kSceneManager = "sceneManager", kBpmQuantize = "bpmQuantize",
                            kTrackType = "track.type", kUtility = "utility";
-constexpr int kMaxPopupDepth = 2; // UID-914 (a Message may stack above, errors only)
+constexpr int kMaxPopupDepth = 2;       // UID-914 (a Message may stack above, errors only)
 constexpr double kCpuIntervalMs = 1000; // CPU USAGE refresh: one kernel accounting interval per readout
 constexpr float kCpuHighPercent = 85;   // the readout turns `warn` at or above this
 
@@ -140,8 +141,8 @@ void Shell::enterScreen(double nowMs)
             meter_ = make(s, WidgetArgs{rects.meter, s.meter, &params_, this, &state_, &feeds_});
     touchOwner_ = TouchOwner::None;
     dragColumn_ = -1;
-    closing_.clear();          // a fading popup may draw state of the screen it belonged to
-    state_.bypassMode = false; // the BYPASS mode ends with its screen (our choice, UI-221)
+    closing_.clear();           // a fading popup may draw state of the screen it belonged to
+    state_.bypassMode = false;  // the BYPASS mode ends with its screen (our choice, UI-221)
     state_.sceneLocked = false; // the next body says whether SCENE | PATTERN stays greyed
     state_.samplerRec = false;  // … and whether the status-row REC shows the sampler
     // Focus: the remembered one (UI-009), else the body when it has one, else the first rail item (holes skipped).
@@ -262,11 +263,22 @@ void Shell::turnEncoder(int n0, int detents, double nowMs, bool accelerate)
     const auto n = static_cast<std::size_t>(n0);
     const auto* spec = bound_[n];
     const auto& col = strip_.model().columns[n];
-    if (spec == nullptr || col.disabled || col.readOnly || detents == 0)
+    if (col.disabled || col.readOnly || detents == 0)
         return; // an empty or disabled column ignores its encoder (UI-002/003)
+    if (spec == nullptr)
+    {
+        if (stripOwner_ != nullptr && ! popupStrip_ && stripOwner_->stripTurnUnbound(n0, detents, state_.shift))
+        {
+            touchedMs_[n] = nowMs;
+            strip_.lastTouchMs = nowMs;
+            changedSinceFrame_ = true;
+            log("INPUT knob%d %+d (plugin)", n0 + 1, detents);
+        }
+        return;
+    }
     // Acceleration (EncoderAccel.h): the run belongs to this column's parameter at this SHIFT state; `turn` scales
     // by the cap of whatever applies the detents (the screen's own span, or the parameter's).
-    EncoderTurn turn {detents, 0, 0};
+    EncoderTurn turn{detents, 0, 0};
     if (accelerate)
     {
         if (accelSpec_[n] != spec || accelFine_[n] != state_.shift)
@@ -278,7 +290,8 @@ void Shell::turnEncoder(int n0, int detents, double nowMs, bool accelerate)
         turn = accel_.turn(n0, detents, nowMs);
     }
     char accelText[16] = "";
-    auto scaled = [&](long long steps) {
+    auto scaled = [&](long long steps)
+    {
         const int d = turn.scaled(EncoderAccel::maxMultiplier(steps));
         if (d != detents)
             std::snprintf(accelText, sizeof accelText, " accel %+d", d);
@@ -335,13 +348,27 @@ void Shell::updateStripModel(double nowMs)
     }
     else
         m.tab = t;
+    if (stripOwner_ != nullptr && ! popupStrip_)
+        if (const auto customTab = stripOwner_->stripTab(); ! customTab.empty())
+        {
+            tabShown_.set(customTab);
+            m.tab = tabShown_.view();
+        }
     for (std::size_t n = 0; n < 6; ++n)
     {
         auto& c = m.columns[n];
         c = {};
         const auto* spec = bound_[n];
         if (spec == nullptr || ! flags_.enabled(spec->featureFlag))
+        {
+            if (spec == nullptr && stripOwner_ != nullptr && ! popupStrip_)
+            {
+                c.touched = nowMs - touchedMs_[n] < timing::recentlyTouchedMs;
+                c.fine = state_.shift;
+                stripOwner_->stripColumn(static_cast<int>(n), c);
+            }
             continue;
+        }
         const auto scope = scopeOf(*spec);
         c.spec = spec;
         c.value = values_->get(*spec, scope);
@@ -455,12 +482,25 @@ void Shell::updateFrameModels(double nowMs)
     cb.track = state_.selectedTrack;
     cb.trackName = tr.name;
     cb.typeBadge = tr.typeBadge;
-    // TRACK MENU (UI-225): the type's full name (the manual's TORAIZ AS-1, p.40); the badges stay short.
-    cb.trackType = tr.typeBadge == "SMPL"   ? std::string_view("SAMPLE")
-                   : tr.typeBadge == "AS-1" ? std::string_view("TORAIZ AS-1")
-                                            : tr.typeBadge;
     cb.stretchBadge = tr.hasContent ? tr.stretchBadge : std::string_view{};
     cb.loopGlyph = tr.hasContent ? tr.loopGlyph : std::string_view{};
+    static constexpr std::string_view kTrackTypeNames[] = {"SAMPLE", "MIDI",   "THRU",  "TORAIZ AS-1", "RACK",
+                                                           "WARP",   "LOOPER", "SYNTH", "PLUGIN"};
+    const auto* modeSpec = params_.find("track.mode");
+    const int modeVal = modeSpec != nullptr
+                            ? static_cast<int>(std::lround(values_->get(*modeSpec, state_.trackScope())))
+                            : (tr.typeBadge == "MIDI"                               ? 1
+                               : tr.typeBadge == "THRU"                             ? 2
+                               : (tr.typeBadge == "AS-1" || tr.typeBadge == "INST") ? 3
+                               : tr.typeBadge == "RACK"                             ? 4
+                               : tr.typeBadge == "WARP"                             ? 5
+                               : tr.typeBadge == "LOOP"                             ? 6
+                               : tr.typeBadge == "SYNT"                             ? 7
+                               : tr.typeBadge == "PLUG"                             ? 8
+                                                                                    : 0);
+    cb.trackType = kTrackTypeNames[modeVal >= 0 && modeVal < 9 ? modeVal : 0];
+    cb.pluginPresets = s.id == "track.plugin" &&
+                       plugin::environment().pluginAccess().hasCustomScreen(state_.scene, state_.selectedTrack);
     cb.missing = tr.missing;
     cb.bypass = state_.bypassMode;
     if (nowMs - pressedAtMs_ > tk::motionFastMs)
@@ -564,6 +604,8 @@ void Shell::frame(DrawList& dl, double nowMs)
                 dl.fill(r, c.argb, c.radius);
             else if (c.op == DrawCmd::Op::Stroke)
                 dl.stroke(r, c.argb, c.strokeWidth, c.radius);
+            else if (c.op == DrawCmd::Op::Blit)
+                dl.blit(r, c.pixels, c.srcW, c.srcH, c.srcStride, c.textOffset, c.argb);
             else
                 dl.text(r.x, r.y, c.align, c.style, c.argb, slideList_.textOf(c));
         }
@@ -810,6 +852,9 @@ void Shell::contextAction(ContextBar::Item item)
             open(target);
         break;
     }
+    case ContextBar::PluginPresets:
+        open("plugin.presets");
+        break;
     case ContextBar::TrackType:
         open(kTrackType);
         break;
@@ -908,10 +953,14 @@ bool Shell::jumpKey(io::Control c)
     std::string_view target = jumpTarget(c, state_.shift);
     if (c == io::Control::ExtBrowse)
     {
-        // BROWSE of the selected track (UI-403); a track that has no BROWSE (THRU, MIDI) opens its TRACK MENU.
+        // BROWSE of the selected track (UI-403); PLUGIN/SYNTH opens SELECT PLUGIN; RACK opens L2 RACK; others open
+        // TRACK MENU.
         const auto* mode = params_.find("track.mode");
-        const bool sample = mode == nullptr || std::lround(values_->get(*mode, state_.trackScope())) == 0;
-        target = sample ? std::string_view("track.browse") : std::string_view("track.menu");
+        const int m = mode == nullptr ? 0 : static_cast<int>(std::lround(values_->get(*mode, state_.trackScope())));
+        target = m == 0               ? std::string_view("track.browse")
+                 : m == 4             ? std::string_view("track.nestedRack")
+                 : (m == 7 || m == 8) ? std::string_view("plugin.select")
+                                      : std::string_view("track.menu");
     }
     if (target.empty())
         return false;
@@ -1200,7 +1249,7 @@ Progress* Shell::showProgress(ProgressRequest r)
 
 Toast* Shell::showToast(ToastRequest r)
 {
-    log("TOAST %s", r.text.c_str()); // one trace line per toast (the live set's evidence of a result)
+    log("TOAST %s", r.text.c_str());                // one trace line per toast (the live set's evidence of a result)
     toast_ = std::make_unique<Toast>(std::move(r)); // a new toast replaces the current one
     toast_->openedMs = nowMs_;
     toast_->state = &state_;

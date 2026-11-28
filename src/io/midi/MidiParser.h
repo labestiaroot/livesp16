@@ -25,7 +25,7 @@ public:
 
 private:
     std::uint8_t status_ = 0; // running status (channel messages) or the pending system common status
-    std::uint8_t data_[2] {};
+    std::uint8_t data_[2]{};
     int have_ = 0;
     bool sysex_ = false;
 };

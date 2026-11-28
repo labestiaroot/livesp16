@@ -43,7 +43,13 @@ std::vector<std::unique_ptr<io::ControlSource>> FakePlatform::controlSources(con
     return sources;
 }
 
-std::unique_ptr<platform::DisplayDevice> FakePlatform::display(std::string&) { return std::make_unique<FakeDisplay>(); }
+std::unique_ptr<platform::DisplayDevice> FakePlatform::display(std::string&)
+{
+    return std::make_unique<FakeDisplay>();
+}
 
-std::unique_ptr<platform::Platform> makeFakePlatform() { return std::make_unique<FakePlatform>(); }
+std::unique_ptr<platform::Platform> makeFakePlatform()
+{
+    return std::make_unique<FakePlatform>();
+}
 } // namespace fakes

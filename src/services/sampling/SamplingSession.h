@@ -45,7 +45,7 @@ namespace services::sampling
 {
 struct SessionConfig
 {
-    juce::File recordings;   // <library>/Recordings (SMP-007)
+    juce::File recordings; // <library>/Recordings (SMP-007)
     double sampleRate = 44100.0;
     std::function<core::ParamId(std::string_view)> resolveParam; // ParamSpec id → ParamId (the engine's bindings)
 };
@@ -77,7 +77,7 @@ public:
     std::function<void(const TakeInfo&)> onTake; // message thread
 
     // ---- live sampling (SMP-020…027) ----
-    void liveArm(int scene, int track);   // live.rec = 1 (live.mode must be on)
+    void liveArm(int scene, int track); // live.rec = 1 (live.mode must be on)
     void liveDisarm(int scene, int track);
     void setNudge(std::int32_t frames);
     void frame();
@@ -105,7 +105,7 @@ private:
 
     struct Live
     {
-        std::uint32_t seq = 0;      // the take handled last (CaptureStatus::liveSeq)
+        std::uint32_t seq = 0; // the take handled last (CaptureStatus::liveSeq)
         std::int64_t start = 0, length = 0;
         std::int32_t margin = 0, nudge = 0;
         std::int64_t postCaptured = 0;

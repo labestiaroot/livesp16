@@ -18,10 +18,10 @@ namespace
 struct HpRig
 {
     HeadphoneRouter hp;
-    engine::stages::StereoBlock master {}, aux {}, pairs[4] {};
-    engine::mixer::OutputBuffers out {};
-    MonitorBuses mon {};
-    alignas(16) float l[kN] {}, r[kN] {};
+    engine::stages::StereoBlock master{}, aux{}, pairs[4]{};
+    engine::mixer::OutputBuffers out{};
+    MonitorBuses mon{};
+    alignas(16) float l[kN]{}, r[kN]{};
 
     HpRig()
     {
@@ -195,7 +195,7 @@ TEST_CASE("routing.headphones: preview/metronome and the input monitor are added
           "[routing]")
 {
     HpRig h;
-    engine::stages::StereoBlock aux {}, in {};
+    engine::stages::StereoBlock aux{}, in{};
     for (int i = 0; i < kN; ++i)
     {
         aux.l[i] = aux.r[i] = 0.25f;
@@ -222,7 +222,8 @@ TEST_CASE("routing.headphones: preview/metronome and the input monitor are added
     CHECK(h.l[5] == 0.2f + 0.25f + 0.125f);
 }
 
-TEST_CASE("routing.headphones: the HEADPHONES level is the fader law x 0.5 with a 100-sample ramp (MIX-041)", "[routing]")
+TEST_CASE("routing.headphones: the HEADPHONES level is the fader law x 0.5 with a 100-sample ramp (MIX-041)",
+          "[routing]")
 {
     HpRig h;
     h.hp.setLevel(100.0f);
@@ -241,10 +242,10 @@ TEST_CASE("routing.monitor: off by default; on fades in over 128 samples; level 
 {
     engine::mixer::InputMonitor m;
     m.prepare(44100.0);
-    engine::stages::StereoBlock in {};
+    engine::stages::StereoBlock in{};
     for (int i = 0; i < kN; ++i)
         in.l[i] = in.r[i] = 0.5f;
-    MonitorBuses mb {};
+    MonitorBuses mb{};
     m.process(in.l, in.r, mb);
     CHECK(mb.inputL == nullptr);
     m.setOn(true);
@@ -255,9 +256,9 @@ TEST_CASE("routing.monitor: off by default; on fades in over 128 samples; level 
         REQUIRE(mb.inputL != nullptr);
         x.insert(x.end(), mb.inputL, mb.inputL + kN);
     }
-    CHECK(x[0] == 0.0f);          // the mute ramp's first gain (MuteSmoother)
+    CHECK(x[0] == 0.0f); // the mute ramp's first gain (MuteSmoother)
     CHECK(x[127] < 0.5f);
-    m.process(in.l, in.r, mb);    // the ramp lands (MuteRamp: the block after the 128 frames is still a buffer of 1)
+    m.process(in.l, in.r, mb); // the ramp lands (MuteRamp: the block after the 128 frames is still a buffer of 1)
     CHECK(mb.inputL[0] == 0.5f);
     m.process(in.l, in.r, mb);
     CHECK(mb.inputL == in.l); // unity: no copy

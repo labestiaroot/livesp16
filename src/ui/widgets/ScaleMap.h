@@ -21,24 +21,24 @@ namespace ui
 {
 struct ScaleMapModel
 {
-    std::uint16_t mask = 0xFFF;   // core::scales::scaleMask(scale.type)
-    int area = 0;                 // window (scale.area / scaleMidi.area), −2…+2 pages of 16 degrees
-    std::uint32_t colour = 0;     // track colour
-    int flashDegree = -1000;      // degree hit, flashing since flashSinceMs
+    std::uint16_t mask = 0xFFF; // core::scales::scaleMask(scale.type)
+    int area = 0;               // window (scale.area / scaleMidi.area), −2…+2 pages of 16 degrees
+    std::uint32_t colour = 0;   // track colour
+    int flashDegree = -1000;    // degree hit, flashing since flashSinceMs
     double flashSinceMs = -1e9;
-    int selectedDegree = 0;       // the selected key's degree (core::scales::degreeOf; kNoDegree = none shown)
+    int selectedDegree = 0; // the selected key's degree (core::scales::degreeOf; kNoDegree = none shown)
 };
 
 struct PadMapModel
 {
     std::uint16_t mask = 0xFFF;
     int area = 0, keyShift = 0;
-    bool midi = false;            // note names from rootNote (SET SCALE (MIDI))
+    bool midi = false; // note names from rootNote (SET SCALE (MIDI))
     int rootNote = 60;
     std::uint32_t colour = 0;
-    int flashPad = -1;            // 0–15
+    int flashPad = -1; // 0–15
     double flashSinceMs = -1e9;
-    int selectedDegree = 0;       // the selected key's degree (core::scales::degreeOf; kNoDegree = none shown)
+    int selectedDegree = 0; // the selected key's degree (core::scales::degreeOf; kNoDegree = none shown)
 };
 
 class ScaleMap
@@ -57,7 +57,7 @@ public:
     static constexpr RectF kPanel{544, 152, 720, 448};
     static constexpr float kCellW = 168, kCellH = 100, kGap = 16;
     static void draw(DrawList&, const UiContext&, const PadMapModel&);
-    static RectF cell(int pad) noexcept; // pad 0 bottom-left
+    static RectF cell(int pad) noexcept;         // pad 0 bottom-left
     static int padAt(float x, float y) noexcept; // −1 outside
 };
 } // namespace ui

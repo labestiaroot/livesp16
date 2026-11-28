@@ -39,8 +39,8 @@ TEST_CASE("prj steps: the lock word layout [vct:2 | value:22 | idx:8] and the no
 TEST_CASE("prj steps: 16 x 64 x 152-byte track-major records round-trip at level 6", "[interop]")
 {
     CHECK(recordIndex(0, 0) == 0);
-    CHECK(recordIndex(4, 0) == 4);    // track 1 step 5: right after track 1 step 4
-    CHECK(recordIndex(0, 1) == 64);   // track 2 step 1: after the 64 steps of track 1
+    CHECK(recordIndex(4, 0) == 4);  // track 1 step 5: right after track 1 step 4
+    CHECK(recordIndex(0, 1) == 64); // track 2 step 1: after the 64 steps of track 1
     CHECK(recordIndex(63, 15) == 1023);
     for (std::size_t k = 0; k < 1024; ++k)
         CHECK(recordIndex(stepOfRecord(k), trackOfRecord(k)) == k);
@@ -74,7 +74,7 @@ TEST_CASE("prj steps: 16 x 64 x 152-byte track-major records round-trip at level
     CHECK_FALSE(decodeStepsRaw(std::span(raw).first(raw.size() - 1)));
     CHECK_FALSE(decodeSteps(deflateZlib(std::span(raw).first(1000), 6)));
     std::vector<std::byte> bigger(raw);
-    bigger.push_back(std::byte {0});
+    bigger.push_back(std::byte{0});
     CHECK_FALSE(decodeSteps(deflateZlib(bigger, 6))); // inflates beyond 155,648 bytes
 }
 

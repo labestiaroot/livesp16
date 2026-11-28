@@ -40,7 +40,8 @@ TEST_CASE("validate: every track sample resolves to a pool entry", "[model]")
     CHECK(problems.empty());
 
     expectProblem(
-        [](Project& q) {
+        [](Project& q)
+        {
             q.sampleRefs.entries.push_back({"a", "x", "", false, {}});
             q.sampleRefs.entries.push_back({"a", "y", "", false, {}});
         },
@@ -88,14 +89,16 @@ TEST_CASE("validate: effect slots", "[model]")
     expectProblem([](Project& q) { q.scenes[0].masterFx.params[5] = 1.01; }, "masterFx.params[5]");
     expectProblem([](Project& q) { q.scenes[0].tracks[0].insertFx[0].lookAhead = true; }, "lookAhead");
     expectProblem(
-        [](Project& q) {
+        [](Project& q)
+        {
             auto& slot = q.scenes[0].tracks[0].insertFx[0];
             slot.type = EffectType::Chorus;
             slot.typeMemory.push_back({EffectType::Chorus, 0, 0, {}, false, false});
         },
         "remembers the slot's current type");
     expectProblem(
-        [](Project& q) {
+        [](Project& q)
+        {
             auto& slot = q.scenes[0].tracks[0].insertFx[0];
             slot.typeMemory.push_back({EffectType::Flanger, 0, 0, {}, false, false});
             slot.typeMemory.push_back({EffectType::Flanger, 0, 0, {}, false, false});
@@ -132,7 +135,8 @@ TEST_CASE("validate: steps and sparse locks", "[model]")
     CHECK(validate(*good, problems));
     CHECK(problems.empty());
 
-    const auto withLocks = [](Project& q) {
+    const auto withLocks = [](Project& q)
+    {
         auto& p = q.scenes[2].patterns[3];
         p.steps[8][5].trigger = 0;
         p.steps[8][5].lockIndex = 0;
@@ -141,31 +145,36 @@ TEST_CASE("validate: steps and sparse locks", "[model]")
         p.locks.push_back(l);
     };
     expectProblem(
-        [&](Project& q) {
+        [&](Project& q)
+        {
             withLocks(q);
             q.scenes[2].patterns[3].steps[8][5].lockIndex = 1;
         },
         "scene[2].pattern[3].step[8].track[5].lockIndex: 1 but the pattern has 1", 2); // + the orphaned entry
     expectProblem(
-        [&](Project& q) {
+        [&](Project& q)
+        {
             withLocks(q);
             q.scenes[2].patterns[3].steps[9][5].lockIndex = 0;
         },
         "shared with another cell");
     expectProblem(
-        [&](Project& q) {
+        [&](Project& q)
+        {
             withLocks(q);
             q.scenes[2].patterns[3].locks.push_back(q.scenes[2].patterns[3].locks[0]);
         },
         "locks[1]: not referenced");
     expectProblem(
-        [&](Project& q) {
+        [&](Project& q)
+        {
             withLocks(q);
             q.scenes[2].patterns[3].locks[0].mask = 1ull << 35;
         },
         "slots beyond 34");
     expectProblem(
-        [&](Project& q) {
+        [&](Project& q)
+        {
             withLocks(q);
             q.scenes[2].patterns[3].locks[0].values[0] = std::numeric_limits<float>::quiet_NaN();
         },

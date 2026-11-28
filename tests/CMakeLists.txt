@@ -117,6 +117,24 @@ foreach(script IN LISTS APP_PY_TESTS)
         ENVIRONMENT "APP_SOURCE_DIR=${CMAKE_SOURCE_DIR};APP_BINARY_DIR=${CMAKE_BINARY_DIR};APP_EXECUTABLE=${APP_HOST_EXECUTABLE}")
 endforeach()
 
+# Real dynamic CLAP & LV2 fixture shared libraries for plugin host tests (SPEC-ZYN-01, SPEC-LV2-PIT-05/06).
+add_library(clap_effect_fixture MODULE fixtures/clap/EffectFixture.cpp)
+target_include_directories(clap_effect_fixture PRIVATE ${CMAKE_SOURCE_DIR}/third_party/clap/include)
+set_target_properties(clap_effect_fixture PROPERTIES PREFIX "" SUFFIX ".clap"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture-plugins")
+
+add_library(lv2_test_fixture MODULE fixtures/lv2/Lv2Fixture.cpp)
+target_include_directories(lv2_test_fixture PRIVATE ${CMAKE_SOURCE_DIR}/third_party/lv2/include)
+set_target_properties(lv2_test_fixture PROPERTIES PREFIX "" SUFFIX ".so"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture-plugins")
+
+if(TARGET ${APP_TARGET_PREFIX}_tests_plugin)
+    add_dependencies(${APP_TARGET_PREFIX}_tests_plugin clap_effect_fixture lv2_test_fixture)
+    target_compile_definitions(${APP_TARGET_PREFIX}_tests_plugin PRIVATE
+        CLAP_FIXTURE_DIR="$<TARGET_FILE_DIR:clap_effect_fixture>"
+        LV2_FIXTURE_DIR="$<TARGET_FILE_DIR:lv2_test_fixture>")
+endif()
+
 # Snapshot tests.
 file(GLOB_RECURSE APP_SNAPSHOT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/*.cpp)
 if(APP_SNAPSHOT_SOURCES)

@@ -18,7 +18,16 @@
 
 namespace core::edit
 {
-enum class ObjectKind : std::uint8_t { Track, TrackWithSequences, Sequence, Pattern, Scene, Steps, Page };
+enum class ObjectKind : std::uint8_t
+{
+    Track,
+    TrackWithSequences,
+    Sequence,
+    Pattern,
+    Scene,
+    Steps,
+    Page
+};
 
 inline constexpr std::uint8_t kAllTracks = 0xFF;
 
@@ -27,21 +36,33 @@ struct EditRef
     ObjectKind kind = ObjectKind::Scene;
     std::uint8_t scene = 0, pattern = 0, track = 0;
     std::uint64_t stepMask = 0;
-    friend bool operator== (const EditRef&, const EditRef&) = default;
+    friend bool operator==(const EditRef&, const EditRef&) = default;
 };
 
-enum class Family : std::uint8_t { Track, Sequence, Pattern, Scene, Steps };
+enum class Family : std::uint8_t
+{
+    Track,
+    Sequence,
+    Pattern,
+    Scene,
+    Steps
+};
 constexpr Family familyOf(ObjectKind k) noexcept
 {
     switch (k)
     {
-        case ObjectKind::Track:
-        case ObjectKind::TrackWithSequences: return Family::Track;
-        case ObjectKind::Sequence: return Family::Sequence;
-        case ObjectKind::Pattern: return Family::Pattern;
-        case ObjectKind::Scene: return Family::Scene;
-        case ObjectKind::Steps:
-        case ObjectKind::Page: break;
+    case ObjectKind::Track:
+    case ObjectKind::TrackWithSequences:
+        return Family::Track;
+    case ObjectKind::Sequence:
+        return Family::Sequence;
+    case ObjectKind::Pattern:
+        return Family::Pattern;
+    case ObjectKind::Scene:
+        return Family::Scene;
+    case ObjectKind::Steps:
+    case ObjectKind::Page:
+        break;
     }
     return Family::Steps;
 }
@@ -49,14 +70,14 @@ constexpr Family familyOf(ObjectKind k) noexcept
 // Bits of steps [16 n, 16 n + 16) (page n = 0…3).
 constexpr std::uint64_t pageMask(int page) noexcept
 {
-    return page < 0 || page > 3 ? 0 : std::uint64_t {0xFFFF} << (16 * page);
+    return page < 0 || page > 3 ? 0 : std::uint64_t{0xFFFF} << (16 * page);
 }
 // Bits of steps [first, first + count), clipped to 0…63.
 constexpr std::uint64_t stepRange(int first, int count) noexcept
 {
     std::uint64_t m = 0;
     for (int s = first < 0 ? 0 : first; s < first + count && s < 64; ++s)
-        m |= std::uint64_t {1} << s;
+        m |= std::uint64_t{1} << s;
     return m;
 }
 
@@ -70,8 +91,8 @@ constexpr EditRef patternRef(int scene, int pattern) noexcept
 }
 constexpr EditRef trackRef(int scene, int track, bool withSequences) noexcept
 {
-    return {withSequences ? ObjectKind::TrackWithSequences : ObjectKind::Track, static_cast<std::uint8_t>(scene & 15), 0,
-            static_cast<std::uint8_t>(track & 15), 0};
+    return {withSequences ? ObjectKind::TrackWithSequences : ObjectKind::Track, static_cast<std::uint8_t>(scene & 15),
+            0, static_cast<std::uint8_t>(track & 15), 0};
 }
 constexpr EditRef sequenceRef(int scene, int pattern, int track) noexcept
 {

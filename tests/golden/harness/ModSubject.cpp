@@ -58,7 +58,7 @@ public:
         if (! p["bpm"].isVoid())
             ctx_.bpm = FxProcessor::clampTempo(static_cast<double>(p["bpm"]));
         float init[6]{};
-        (void) core::builtinParams(); // runs the catalogues, so effectParams() knows the effect
+        (void)core::builtinParams(); // runs the catalogues, so effectParams() knows the effect
         if (const auto* set = core::fx::effectParams(id))
             for (const auto& def : set->params)
                 if (def.k >= 0 && def.k < 6)

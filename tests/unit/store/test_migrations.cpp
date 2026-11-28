@@ -39,7 +39,10 @@ juce::var sampleRoot()
         "patterns": [] })");
 }
 
-juce::File fixtureRoot() { return juce::File(APP_SOURCE_DIR).getChildFile("tests/fixtures/native"); }
+juce::File fixtureRoot()
+{
+    return juce::File(APP_SOURCE_DIR).getChildFile("tests/fixtures/native");
+}
 
 // The generators behind the fixtures (named by the fixture's bundle name).
 std::unique_ptr<core::model::Project> generateFixture(const juce::String& name)
@@ -282,7 +285,9 @@ TEST_CASE("migration: every fixture version migrates to the current one", "[stor
                     auto migrated = std::unique_ptr<core::model::Project>(new core::model::Project);
                     ImportReport report;
                     REQUIRE(openProjectInto(bundle, *migrated, report).ok());
-                    const auto out = fixtureRoot().getChildFile("expected").getChildFile(versionDir.getFileName())
+                    const auto out = fixtureRoot()
+                                         .getChildFile("expected")
+                                         .getChildFile(versionDir.getFileName())
                                          .getChildFile(bundle.getFileName());
                     out.getParentDirectory().createDirectory();
                     out.deleteRecursively();
@@ -304,7 +309,9 @@ TEST_CASE("migration: every fixture version migrates to the current one", "[stor
             CHECK(core::model::validate(*migrated, problems));
 
             // expected/v<N>/<name>.sixteen when the fixture is older than the current version, else the fixture itself
-            auto expectedBundle = fixtureRoot().getChildFile("expected").getChildFile(versionDir.getFileName())
+            auto expectedBundle = fixtureRoot()
+                                      .getChildFile("expected")
+                                      .getChildFile(versionDir.getFileName())
                                       .getChildFile(bundle.getFileName());
             if (versionDir == current || ! expectedBundle.isDirectory())
             {

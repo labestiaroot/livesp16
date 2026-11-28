@@ -13,8 +13,8 @@
 
 #include "core/commands/Command.h"
 #include "core/commands/library/LibraryCommands.h"
-#include "core/model/enums/Enums.h"
 #include "core/model/Sample.h"
+#include "core/model/enums/Enums.h"
 
 #include <cstdint>
 #include <memory>

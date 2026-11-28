@@ -30,8 +30,8 @@
 
 namespace
 {
-using engine::voice::TimeStretcher;
 using engine::voice::StretcherRegistry;
+using engine::voice::TimeStretcher;
 using engine::voice::stretch::GrainStretcher;
 constexpr int N = engine::kBlockFrames;
 constexpr double kRate = 44100.0;
@@ -52,8 +52,10 @@ struct Feed
             seed = seed * 1664525u + 1013904223u;
             const float noise = (i % 22050) < 400 ? (static_cast<float>(seed >> 9) / 4194304.0f - 1.0f) * 0.5f : 0.0f;
             const double t = i / kRate;
-            l[static_cast<std::size_t>(i)] = static_cast<float>(0.3 * std::sin(2 * M_PI * 220.0 * t) + 0.2 * std::sin(2 * M_PI * 331.0 * t)) + noise;
-            r[static_cast<std::size_t>(i)] = static_cast<float>(0.3 * std::sin(2 * M_PI * 221.5 * t) + 0.2 * std::sin(2 * M_PI * 440.0 * t)) + noise;
+            l[static_cast<std::size_t>(i)] =
+                static_cast<float>(0.3 * std::sin(2 * M_PI * 220.0 * t) + 0.2 * std::sin(2 * M_PI * 331.0 * t)) + noise;
+            r[static_cast<std::size_t>(i)] =
+                static_cast<float>(0.3 * std::sin(2 * M_PI * 221.5 * t) + 0.2 * std::sin(2 * M_PI * 440.0 * t)) + noise;
         }
     }
     void block(TimeStretcher& s)
@@ -92,10 +94,22 @@ void benchVoice(bench::State& state, const char* backend, int tier)
 }
 } // namespace
 
-BENCH(bench_stretch_pvoc_t0, 16000) { benchVoice(state, "pvoc", 0); }
-BENCH(bench_stretch_pvoc_t1, 16000) { benchVoice(state, "pvoc", 1); }
-BENCH(bench_stretch_wsola_t0, 16000) { benchVoice(state, "wsola", 0); }
-BENCH(bench_stretch_wsola_t1, 16000) { benchVoice(state, "wsola", 1); }
+BENCH(bench_stretch_pvoc_t0, 16000)
+{
+    benchVoice(state, "pvoc", 0);
+}
+BENCH(bench_stretch_pvoc_t1, 16000)
+{
+    benchVoice(state, "pvoc", 1);
+}
+BENCH(bench_stretch_wsola_t0, 16000)
+{
+    benchVoice(state, "wsola", 0);
+}
+BENCH(bench_stretch_wsola_t1, 16000)
+{
+    benchVoice(state, "wsola", 1);
+}
 
 BENCH(bench_stretch_kernel_dot512, 600)
 {
@@ -181,8 +195,8 @@ TEST_CASE("bench_stretch_table", "[bench]")
                     for (int i = 0; i < 64; ++i)
                         f.block(*s);
                     const Stats r = timeBlocks(*s, f, 4000);
-                    std::printf("%-7s %-4d %-6.2f %+-6d %10.0f %10.0f %10.0f\n", backend, tier, ratio, st, r.mean, r.p99,
-                                r.worst);
+                    std::printf("%-7s %-4d %-6.2f %+-6d %10.0f %10.0f %10.0f\n", backend, tier, ratio, st, r.mean,
+                                r.p99, r.worst);
                     char name[96];
                     std::snprintf(name, sizeof name, "stretch_%s_t%d_r%03d_p%d_mean", backend, tier,
                                   static_cast<int>(ratio * 100 + 0.5), st);
@@ -220,8 +234,9 @@ TEST_CASE("bench_stretch_table", "[bench]")
             sum += v;
         std::sort(t16.begin(), t16.end());
         const double p99 = t16[t16.size() * 99 / 100], worst = t16.back();
-        std::printf("16 voices %-6s: mean %.0f p99 %.0f worst %.0f per block; first block (16 primes) %.0f; one prime %.0f\n",
-                    backend, sum / static_cast<double>(t16.size()), p99, worst, firstBlock, firstBlock / 16);
+        std::printf(
+            "16 voices %-6s: mean %.0f p99 %.0f worst %.0f per block; first block (16 primes) %.0f; one prime %.0f\n",
+            backend, sum / static_cast<double>(t16.size()), p99, worst, firstBlock, firstBlock / 16);
         char name[96];
         // Gate: p99 (the worst single block on a shared desktop is scheduler noise; it is printed and recorded as p95).
         std::snprintf(name, sizeof name, "stretch_%s_16voices_p99", backend);

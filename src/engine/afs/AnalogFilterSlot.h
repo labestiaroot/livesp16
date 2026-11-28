@@ -6,7 +6,8 @@
 //   Master       after the master out (step 11: master fader, limiter, meter, trim) — "MASTER → master meter →
 //                ANALOG FILTER → MAIN OUT" (audio-engine.md, M p.46)
 //   TrackPreFx   track t: source → AFS → FX1 → FX2 → pan (AFS-002 PRE FX)
-//   TrackPostFx  track t: source → FX1 → FX2 → AFS → pan (AFS-002 POST FX, "return replaces the track's path before pan")
+//   TrackPostFx  track t: source → FX1 → FX2 → AFS → pan (AFS-002 POST FX, "return replaces the track's path before
+//   pan")
 // Track points are reached through a wrapper around the mixer's insert hook of that track (wrapHooks): pre point →
 // the FX bank's insert → post point, one virtual call per block.
 //
@@ -21,11 +22,11 @@
 //             for the MASTER route as for a track; a device without that port, or without return inputs — the Linux
 //             desktop — runs the Model instead (our choice).
 // ACTIVE off bypasses every stage, bit-transparent (AFS-012, NFR-030), except the DRIVE gain, which stays on the main
-// output as on the reference (F107; unity at DRIVE 0, so still bit-transparent there; hardware feedback). A change of route, insert order, ACTIVE or the
-// processor in use dips the signal 128 samples down and 128 up (AFS-006, F187: "a 256-sample dip, not an overlapping
-// crossfade"): gain c/128, c = 127 … 0 then 1 … 128, applied at every path the change touches (the old and the new
-// point: the master, or the track's path after its inserts); the switch happens at the block boundary where the gain
-// reached 0, the processors restart from silence there.
+// output as on the reference (F107; unity at DRIVE 0, so still bit-transparent there; hardware feedback). A change of
+// route, insert order, ACTIVE or the processor in use dips the signal 128 samples down and 128 up (AFS-006, F187: "a
+// 256-sample dip, not an overlapping crossfade"): gain c/128, c = 127 … 0 then 1 … 128, applied at every path the
+// change touches (the old and the new point: the master, or the track's path after its inserts); the switch happens at
+// the block boundary where the gain reached 0, the processors restart from silence there.
 //
 // Modulation (AFS-004): an AD envelope (2 ms attack, afs.envDecay) triggered by the Full triggers of the
 // assigned track (Master route: of every track), afs.envAmount ±6 octaves on the low-pass cutoff; the assigned
@@ -60,8 +61,17 @@
 
 namespace engine::afs
 {
-enum class Route : std::uint8_t { Master, TrackPreFx, TrackPostFx };
-enum class Processor : std::uint8_t { Model, External };
+enum class Route : std::uint8_t
+{
+    Master,
+    TrackPreFx,
+    TrackPostFx
+};
+enum class Processor : std::uint8_t
+{
+    Model,
+    External
+};
 
 // Per-block control of a processor (normalised knob values; the modulation already in octaves).
 struct AfsControl
@@ -70,7 +80,7 @@ struct AfsControl
     float envAmount = 0.0f; // octaves at full envelope (afs.envAmount × 6)
     float lfo = 0.0f;       // octaves this block (LFO value × afs.lfoAmount × 4)
     bool twoPole = false;
-    std::uint8_t trig = 0;  // 0 = no trigger this block, else the envelope restarts at frame trig − 1
+    std::uint8_t trig = 0;     // 0 = no trigger this block, else the envelope restarts at frame trig − 1
     float envDecayMs = 200.0f; // the envelope's decay time (our addition)
 };
 
@@ -88,10 +98,10 @@ public:
 class ModelProcessor final : public AfsProcessor
 {
 public:
-    static constexpr int kTable = 1024;          // cutoff positions 0…1023 (+1 guard)
-    static constexpr float kEnvOctaves = 6.0f;   // afs.envAmount ±100 %
-    static constexpr float kLfoOctaves = 4.0f;   // afs.lfoAmount ±100 %
-    static constexpr float kFeedbackMax = 4.6f;  // resonance 100 % (self-oscillation from 95 %: k = 4)
+    static constexpr int kTable = 1024;         // cutoff positions 0…1023 (+1 guard)
+    static constexpr float kEnvOctaves = 6.0f;  // afs.envAmount ±100 %
+    static constexpr float kLfoOctaves = 4.0f;  // afs.lfoAmount ±100 %
+    static constexpr float kFeedbackMax = 4.6f; // resonance 100 % (self-oscillation from 95 %: k = 4)
 
     void prepare(double sampleRate, int maxBlock) override;
     void reset() noexcept override;
@@ -100,9 +110,9 @@ public:
 
     void useScalarKernels(bool on) noexcept { scalar_ = on; } // tests: the scalar reference path
     // Laws (tests, UI formatters use the same numbers through the catalogue).
-    static double cutoffHz(double pos1023) noexcept;    // 20 · 1000^(pos/1023)
-    static double hpCutoffHz(int index1023) noexcept;   // 0 = off, 1…1023 → 20 · 100^((i − 1)/1022)
-    static float feedback(float resonance01) noexcept;  // k: 4·r/0.95 to 95 %, then linear to 4.6
+    static double cutoffHz(double pos1023) noexcept;   // 20 · 1000^(pos/1023)
+    static double hpCutoffHz(int index1023) noexcept;  // 0 = off, 1…1023 → 20 · 100^((i − 1)/1022)
+    static float feedback(float resonance01) noexcept; // k: 4·r/0.95 to 95 %, then linear to 4.6
     // State after the last block (tests).
     float smoothedPosition() const noexcept { return pos_; }
     float smoothedFeedback() const noexcept { return kSm_; }
@@ -113,17 +123,17 @@ private:
 
     double fs_ = 44100.0;
     bool scalar_ = false;
-    alignas(16) float table_[kTable + 1] {};            // G = g/(1 + g) at position j
-    alignas(16) fx::dsp::afs::LadderCoefs coefs_ {};
-    alignas(16) float over_[2 * fx::dsp::afs::kOver] {}; // interleaved L/R internal frames
-    alignas(16) float ladderOut_[2 * fx::dsp::afs::kOver] {};
-    alignas(16) float noise_[2 * fx::dsp::afs::kOver * 8] {}; // 8 blocks of −120 dBFS seed, cycled
+    alignas(16) float table_[kTable + 1]{}; // G = g/(1 + g) at position j
+    alignas(16) fx::dsp::afs::LadderCoefs coefs_{};
+    alignas(16) float over_[2 * fx::dsp::afs::kOver]{}; // interleaved L/R internal frames
+    alignas(16) float ladderOut_[2 * fx::dsp::afs::kOver]{};
+    alignas(16) float noise_[2 * fx::dsp::afs::kOver * 8]{}; // 8 blocks of −120 dBFS seed, cycled
     int noisePos_ = 0;
-    fx::dsp::afs::HalfbandState hb_ {};
-    fx::dsp::afs::LadderState ladder_ {};
-    fx::dsp::afs::HighPass hp_ {};
-    float hpPos_ = -1.0f;       // smoothed HP index (block rate), −1 = off
-    float hpSet_ = -2.0f;       // the index the coefficients were computed for
+    fx::dsp::afs::HalfbandState hb_{};
+    fx::dsp::afs::LadderState ladder_{};
+    fx::dsp::afs::HighPass hp_{};
+    float hpPos_ = -1.0f; // smoothed HP index (block rate), −1 = off
+    float hpSet_ = -2.0f; // the index the coefficients were computed for
     float pos_ = 1023.0f, kSm_ = 0.0f, smooth_ = 0.0f;
     float env_ = 0.0f, envAttack_ = 0.0f;
     bool attacking_ = false, primed_ = false;
@@ -143,7 +153,10 @@ public:
     void reset() noexcept override;
     // l/r: the driven signal in, the return out (silence when no return this block).
     void process(float* l, float* r, int frames, const AfsControl&) noexcept override;
-    int latencySamples() const noexcept override { return latency_.load(std::memory_order_relaxed) > 0 ? latency_.load(std::memory_order_relaxed) : 0; }
+    int latencySamples() const noexcept override
+    {
+        return latency_.load(std::memory_order_relaxed) > 0 ? latency_.load(std::memory_order_relaxed) : 0;
+    }
 
     void setReturn(const float* l, const float* r) noexcept // this block's return (null = none); re-arms the tick
     {
@@ -153,31 +166,49 @@ public:
     }
     const float* sendL() const noexcept { return send_.l; }
     const float* sendR() const noexcept { return send_.r; }
-    void startPing() noexcept;   // audio thread
-    void failPing() noexcept;    // no loop available: the result is −1
+    void startPing() noexcept; // audio thread
+    void failPing() noexcept;  // no loop available: the result is −1
     bool pinging() const noexcept { return ping_ != Ping::Idle; }
     void advanceIdle() noexcept; // once per block (process() calls it): the ping keeps time / captures / analyses
     int measuredLatency() const noexcept { return latency_.load(std::memory_order_acquire); } // −1 failed, 0 none
+    int measuredPolarity() const noexcept
+    {
+        return polarity_.load(std::memory_order_acquire);
+    } // -1 inverted, 0 unknown, +1 positive
+    float measuredCorrelation() const noexcept { return correlation_.load(std::memory_order_acquire); }
     std::uint32_t pingCount() const noexcept { return pings_.load(std::memory_order_acquire); }
+
+    // RED-01: physical DSF hardware loop (imx6 hw:ak4452audio,1) inverts return polarity 180 deg.
+    bool invertReturn = false;
 
     // The cross-correlation lag of `click` in `captured` (frames), or −1 when nothing above −60 dBFS came back.
     static int correlate(const float* captured, int n, const float* click, int clickLen, int fromLag, int toLag,
                          float& bestValue, int& bestLag) noexcept;
+    static int correlate(const float* captured, int n, const float* click, int clickLen, int fromLag, int toLag,
+                         float& bestValue, int& bestLag, float& signedPeak) noexcept;
     static const float* click() noexcept;
 
 private:
-    enum class Ping : std::uint8_t { Idle, Flush, Capture, Analyse };
+    enum class Ping : std::uint8_t
+    {
+        Idle,
+        Flush,
+        Capture,
+        Analyse
+    };
     void finishAnalysis() noexcept;
-    stages::StereoBlock send_ {};
+    stages::StereoBlock send_{};
     const float* retL_ = nullptr;
     const float* retR_ = nullptr;
     Ping ping_ = Ping::Idle;
     int flushed_ = 0, captured_ = 0, nextLag_ = 0, bestLag_ = -1, sendRamp_ = 0;
-    float best_ = 0.0f;
+    float best_ = 0.0f, signedPeak_ = 0.0f;
     bool clickSent_ = false, ticked_ = false;
-    alignas(16) float capture_[kPingFrames] {};
-    std::atomic<int> latency_ {0};
-    std::atomic<std::uint32_t> pings_ {0};
+    alignas(16) float capture_[kPingFrames]{};
+    std::atomic<int> latency_{0};
+    std::atomic<int> polarity_{0};
+    std::atomic<float> correlation_{0.0f};
+    std::atomic<std::uint32_t> pings_{0};
 };
 
 // The afs.* parameters the slot implements (core/params/catalogue/afs.cpp), in field order.
@@ -198,9 +229,9 @@ enum class AfsField : std::uint8_t
     Ping,        // "afs.ping"         any value = measure the loop latency now (internal)
     Count
 };
-inline constexpr std::string_view kAfsParamIds[] = {"afs.active",    "afs.insertTrack", "afs.insertOrder", "afs.processor",
-                                                    "afs.drive",     "afs.lpCutoff",    "afs.resonance",   "afs.hpCutoff",
-                                                    "afs.slope",     "afs.envAmount",   "afs.envDecay",    "afs.lfoAmount",
+inline constexpr std::string_view kAfsParamIds[] = {"afs.active", "afs.insertTrack", "afs.insertOrder", "afs.processor",
+                                                    "afs.drive",  "afs.lpCutoff",    "afs.resonance",   "afs.hpCutoff",
+                                                    "afs.slope",  "afs.envAmount",   "afs.envDecay",    "afs.lfoAmount",
                                                     "afs.ping"};
 static_assert(std::size(kAfsParamIds) == static_cast<std::size_t>(AfsField::Count));
 
@@ -213,7 +244,7 @@ inline float driveGain(int index1023) noexcept
     return 1.0f + 3.0f * (x * x);
 }
 constexpr float kOverThreshold = kAfsOverThreshold; // +5.1 dBFS on the drive output (AFS-011 [OBS])
-constexpr int kDipSamples = 128;             // AFS-006
+constexpr int kDipSamples = 128;                    // AFS-006
 
 class AnalogFilterSlot
 {
@@ -227,9 +258,13 @@ public:
     static constexpr int kParams = static_cast<int>(AfsField::Count);
     // Lock-free reads for the UI / app (any thread).
     float overLevel() const noexcept { return overLevel_.load(std::memory_order_relaxed); } // held drive-out peak
-    bool over() const noexcept { return overLevel() >= kOverThreshold; }                      // the OVER lamp
+    bool over() const noexcept { return overLevel() >= kOverThreshold; }                    // the OVER lamp
     int measuredLatency() const noexcept { return external_.measuredLatency(); }
+    int measuredPolarity() const noexcept { return external_.measuredPolarity(); }
+    float measuredCorrelation() const noexcept { return external_.measuredCorrelation(); }
     std::uint32_t pingCount() const noexcept { return external_.pingCount(); }
+    void setInvertReturn(bool on) noexcept { external_.invertReturn = on; }
+    bool invertReturn() const noexcept { return external_.invertReturn; }
 
     // ---- audio thread ----
     // The contract setters: each one is a change with the AFS-006 dip when the point, ACTIVE or the processor
@@ -249,13 +284,16 @@ public:
     std::uint32_t claimTrack(stages::BlockBuffers& b) noexcept; // the assigned track keeps rendering while ACTIVE
     void wrapHooks(mixer::Hooks& h) noexcept;
     void processAt(Route, int track, float* l, float* r, int frames) noexcept; // called at the matching point
-    void processMaster(stages::BlockBuffers& b) noexcept { processAt(Route::Master, -1, b.master.l, b.master.r, kBlockFrames); }
+    void processMaster(stages::BlockBuffers& b) noexcept
+    {
+        processAt(Route::Master, -1, b.master.l, b.master.r, kBlockFrames);
+    }
     void routeOutputs(stages::BlockBuffers& b) noexcept; // the FilterSend port while the external loop runs
     void endBlock() noexcept;
 
     // ---- inspection (tests; audio thread or device stopped) ----
     Route route() const noexcept { return cur_.route; }
-    int track() const noexcept { return cur_.track; }       // −1 on Master
+    int track() const noexcept { return cur_.track; } // −1 on Master
     bool active() const noexcept { return cur_.active; }
     Processor processorInUse() const noexcept { return cur_.proc; }
     bool externalAvailable() const noexcept { return sendPort_ && returnPort_; }
@@ -274,9 +312,14 @@ private:
         bool active = false;
         Processor proc = Processor::Model; // the processor in use (External only while the loop exists)
         bool samePoint(const Config& o) const noexcept { return route == o.route && track == o.track; }
-        bool operator== (const Config&) const = default;
+        bool operator==(const Config&) const = default;
     };
-    enum class Dip : std::uint8_t { None, Down, Up };
+    enum class Dip : std::uint8_t
+    {
+        None,
+        Down,
+        Up
+    };
     static constexpr int kMasterPath = 16; // dip path bits: 0…15 tracks (after their inserts), 16 the master
 
     class TrackHook final : public mixer::BusInsert
@@ -291,25 +334,28 @@ private:
     Config wanted() const noexcept; // the configuration the parameters ask for
     void request() noexcept;        // compare wanted() with the target; start or extend the dip
     void switchConfig() noexcept;
-    static std::uint32_t pathBit(const Config& c) noexcept { return c.route == Route::Master ? 1u << kMasterPath : 1u << (c.track & 15); }
-    void run(float* l, float* r) noexcept; // drive → OVER → processor, at the current point
-    void drive(float* l, float* r) noexcept; // the drive gain and its ramp (sets driveRan_)
+    static std::uint32_t pathBit(const Config& c) noexcept
+    {
+        return c.route == Route::Master ? 1u << kMasterPath : 1u << (c.track & 15);
+    }
+    void run(float* l, float* r) noexcept;                   // drive → OVER → processor, at the current point
+    void drive(float* l, float* r) noexcept;                 // the drive gain and its ramp (sets driveRan_)
     void meterOver(const float* l, const float* r) noexcept; // OVER: the drive output's peak held 0.5 s (overRan_)
-    void warm(const float* l, const float* r) noexcept; // the target's model on a copy (the dip's last block down)
+    void warm(const float* l, const float* r) noexcept;      // the target's model on a copy (the dip's last block down)
     void applyDip(float* l, float* r) const noexcept;
 
     double fs_ = 44100.0;
     // Two model instances: the live one, and the one warmed during the last block of a dip's way down at the target
     // point, so that the model enters the way up with its 31-sample half-band delay and its ladder already filled
     // (a cold start would put a step through the up-ramp). Swapped at the switch; one extra model block per dip.
-    std::array<ModelProcessor, 2> models_ {};
+    std::array<ModelProcessor, 2> models_{};
     int live_ = 0;
     bool warmBlock_ = false, warmed_ = false;
-    stages::StereoBlock warm_ {};
+    stages::StereoBlock warm_{};
     ExternalProcessor external_;
-    AfsControl control_ {};
-    std::array<core::ParamId, kParams> ids_ {};
-    std::array<TrackHook, kTracks> hooks_ {};
+    AfsControl control_{};
+    std::array<core::ParamId, kParams> ids_{};
+    std::array<TrackHook, kTracks> hooks_{};
 
     // Parameter state (native units).
     bool active_ = false; // off until afs.active arrives (the model's afsEnabled default; the reference starts on)
@@ -318,27 +364,27 @@ private:
     float envAmount_ = 0.0f, lfoAmount_ = 0.0f;
 
     // Configuration and the AFS-006 dip.
-    Config cur_ {}, target_ {};
+    Config cur_{}, target_{};
     Dip phase_ = Dip::None;
-    int count_ = kDipSamples;           // gain = count/128
-    std::uint32_t dipPaths_ = 0;        // the paths the running dip applies to
-    alignas(16) float dipGain_[kBlockFrames] {};
-    bool dipBlock_ = false;             // this block's dip gain is not all 1
+    int count_ = kDipSamples;    // gain = count/128
+    std::uint32_t dipPaths_ = 0; // the paths the running dip applies to
+    alignas(16) float dipGain_[kBlockFrames]{};
+    bool dipBlock_ = false; // this block's dip gain is not all 1
 
     // Drive (F107) and OVER (AFS-011).
     float driveCur_ = 1.0f, driveStep_ = 0.0f, driveTarget_ = 1.0f;
     int driveLeft_ = 0;
-    alignas(16) float driveGain_[kBlockFrames] {};
+    alignas(16) float driveGain_[kBlockFrames]{};
     float overPeak_ = 0.0f;
     int overHold_ = 0, overHoldSamples_ = 22050;
     bool overRan_ = false;
-    std::atomic<float> overLevel_ {0.0f};
+    std::atomic<float> overLevel_{0.0f};
 
     // External loop: ports of this period, the return adapter (one block late, like the engine's input).
     bool sendPort_ = false, returnPort_ = false;
     const float* retInL_ = nullptr;
     const float* retInR_ = nullptr;
-    std::array<stages::StereoBlock, 2> ret_ {};
+    std::array<stages::StereoBlock, 2> ret_{};
     int retFill_ = 0;
     bool retSeen_ = false, retValid_ = false;
     const float* retBlockL_ = nullptr;

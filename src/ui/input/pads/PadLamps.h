@@ -25,12 +25,15 @@ public:
     // the shell's PLAY-mode pads do not see the sequencer's hits). Nothing before the first paint.
     void overlay(io::LampFrame&) const noexcept;
     bool painted() const noexcept { return painted_; }
-    const io::LampState& pad(int pad1to16) const noexcept { return pads_[static_cast<std::size_t>((pad1to16 - 1) & 15)]; }
+    const io::LampState& pad(int pad1to16) const noexcept
+    {
+        return pads_[static_cast<std::size_t>((pad1to16 - 1) & 15)];
+    }
     const io::LampState& modeKey(int i0to3) const noexcept { return keys_[static_cast<std::size_t>(i0to3 & 3)]; }
 
 private:
-    std::array<io::LampState, 16> pads_ {};
-    std::array<io::LampState, 4> keys_ {};
+    std::array<io::LampState, 16> pads_{};
+    std::array<io::LampState, 4> keys_{};
     bool painted_ = false;
 };
 } // namespace ui::input::pads

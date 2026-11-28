@@ -17,7 +17,10 @@ namespace
 constexpr std::string_view kMachineIds[] = {"transport.metronomeMonitor", "transport.metronomeVolume",
                                             "transport.preCount"};
 
-bool startsWith(std::string_view s, std::string_view p) noexcept { return s.substr(0, p.size()) == p; }
+bool startsWith(std::string_view s, std::string_view p) noexcept
+{
+    return s.substr(0, p.size()) == p;
+}
 
 // "midi.portMode#2" → "midi.portMode"
 std::string_view baseOf(std::string_view key) noexcept
@@ -26,7 +29,10 @@ std::string_view baseOf(std::string_view key) noexcept
     return hash == std::string_view::npos ? key : key.substr(0, hash);
 }
 
-std::string formatName() { return std::string(identity::name) + "-preferences"; }
+std::string formatName()
+{
+    return std::string(identity::name) + "-preferences";
+}
 
 Preferences*& installedSlot() noexcept
 {
@@ -87,7 +93,10 @@ std::vector<const PrefSpec*> PrefRegistry::all() const
 }
 
 // --- keys ------------------------------------------------------------------------------------------------------------
-std::span<const std::string_view> machineSettingIds() noexcept { return kMachineIds; }
+std::span<const std::string_view> machineSettingIds() noexcept
+{
+    return kMachineIds;
+}
 
 bool persists(const core::ParamSpec& spec) noexcept
 {
@@ -144,7 +153,10 @@ float Preferences::get(std::string_view key) const
     return spec != nullptr ? spec->defaultValue : 0.0f;
 }
 
-bool Preferences::has(std::string_view key) const { return values_.find(key) != values_.end(); }
+bool Preferences::has(std::string_view key) const
+{
+    return values_.find(key) != values_.end();
+}
 
 void Preferences::set(std::string_view key, float value)
 {
@@ -194,7 +206,7 @@ void Preferences::reset(std::string_view key)
 std::string Preferences::getString(std::string_view key) const
 {
     auto it = strings_.find(key);
-    return it != strings_.end() ? it->second : std::string {};
+    return it != strings_.end() ? it->second : std::string{};
 }
 
 void Preferences::setString(std::string_view key, std::string value)
@@ -209,7 +221,7 @@ void Preferences::setString(std::string_view key, std::string value)
 std::vector<std::string> Preferences::getList(std::string_view key) const
 {
     auto it = lists_.find(key);
-    return it != lists_.end() ? it->second : std::vector<std::string> {};
+    return it != lists_.end() ? it->second : std::vector<std::string>{};
 }
 
 void Preferences::setList(std::string_view key, std::vector<std::string> v)
@@ -225,10 +237,13 @@ core::Subscription Preferences::observe(std::string_view prefix, std::function<v
 {
     const int id = nextObserver_++;
     observers_.push_back({id, std::string(prefix), std::move(fn)});
-    return core::Subscription([this, id] {
-        observers_.erase(std::remove_if(observers_.begin(), observers_.end(), [id](const Observer& o) { return o.id == id; }),
-                         observers_.end());
-    });
+    return core::Subscription(
+        [this, id]
+        {
+            observers_.erase(
+                std::remove_if(observers_.begin(), observers_.end(), [id](const Observer& o) { return o.id == id; }),
+                observers_.end());
+        });
 }
 
 void Preferences::changed(std::string_view key)
@@ -264,7 +279,7 @@ void Preferences::startWrite()
         const auto r = store::AtomicWriter::writeFileAtomically(target, text->data(), text->size());
         {
             std::lock_guard<std::mutex> lock(error->mutex);
-            error->text = r ? std::string {} : r.error().message;
+            error->text = r ? std::string{} : r.error().message;
         }
         if (r)
             writes->fetch_add(1);
@@ -294,7 +309,7 @@ void Preferences::flush()
     const auto r = store::AtomicWriter::writeFileAtomically(file_, text.data(), text.size());
     {
         std::lock_guard<std::mutex> lock(error_->mutex);
-        error_->text = r ? std::string {} : r.error().message;
+        error_->text = r ? std::string{} : r.error().message;
     }
     if (r)
         writes_->fetch_add(1);
@@ -342,9 +357,10 @@ std::string Preferences::toJson() const
         lists->setProperty(juce::Identifier(juce::String(k)), items);
     }
     root->setProperty("lists", juce::var(lists));
-    return juce::JSON::toString(rootVar, juce::JSON::FormatOptions {}.withSpacing(juce::JSON::Spacing::multiLine).withMaxDecimalPlaces(6))
-               .toStdString()
-           + "\n";
+    return juce::JSON::toString(
+               rootVar, juce::JSON::FormatOptions{}.withSpacing(juce::JSON::Spacing::multiLine).withMaxDecimalPlaces(6))
+               .toStdString() +
+           "\n";
 }
 
 Result<void> Preferences::fromJson(const juce::String& text)
@@ -434,8 +450,8 @@ Result<void> Preferences::load(const juce::File& file)
 {
     file_ = file;
     // A crash during a save may leave <file>.tmp-<pid>-<n> (the rename never happened): the target is intact.
-    for (const auto& f : file.getParentDirectory().findChildFiles(juce::File::findFiles, false,
-                                                                   file.getFileName() + ".tmp-*"))
+    for (const auto& f :
+         file.getParentDirectory().findChildFiles(juce::File::findFiles, false, file.getFileName() + ".tmp-*"))
         f.deleteFile();
     values_.clear();
     strings_.clear();
@@ -453,8 +469,8 @@ Result<void> Preferences::load(const juce::File& file)
         values_.clear();
         strings_.clear();
         lists_.clear();
-        return Result<void>::failure(r.error().message, r.error().detail + " (moved to " +
-                                                            aside.getFileName().toStdString() + ")");
+        return Result<void>::failure(r.error().message,
+                                     r.error().detail + " (moved to " + aside.getFileName().toStdString() + ")");
     }
     return {};
 }
@@ -483,9 +499,11 @@ Result<void> Preferences::exportTo(const juce::File& target) const
         }
     }
     root->setProperty("controllers", juce::var(profiles));
-    const auto text = juce::JSON::toString(rootVar, juce::JSON::FormatOptions {}.withSpacing(juce::JSON::Spacing::multiLine).withMaxDecimalPlaces(6))
-                          .toStdString()
-                      + "\n";
+    const auto text =
+        juce::JSON::toString(
+            rootVar, juce::JSON::FormatOptions{}.withSpacing(juce::JSON::Spacing::multiLine).withMaxDecimalPlaces(6))
+            .toStdString() +
+        "\n";
     target.getParentDirectory().createDirectory();
     return store::AtomicWriter::writeFileAtomically(target, text.data(), text.size());
 }
@@ -514,7 +532,8 @@ Result<void> Preferences::importFrom(const juce::File& source)
         setString(k, v);
     for (const auto& [k, v] : incoming.lists_)
         setList(k, v);
-    if (auto* profiles = root.getProperty("controllers", {}).getDynamicObject(); profiles != nullptr && profiles_ != juce::File())
+    if (auto* profiles = root.getProperty("controllers", {}).getDynamicObject();
+        profiles != nullptr && profiles_ != juce::File())
     {
         profiles_.createDirectory();
         for (const auto& p : profiles->getProperties())
@@ -523,7 +542,9 @@ Result<void> Preferences::importFrom(const juce::File& source)
             if (! name.endsWithIgnoreCase(".json"))
                 continue;
             const auto text = juce::JSON::toString(p.value).toStdString() + "\n";
-            if (auto r = store::AtomicWriter::writeFileAtomically(profiles_.getChildFile(name), text.data(), text.size()); ! r)
+            if (auto r =
+                    store::AtomicWriter::writeFileAtomically(profiles_.getChildFile(name), text.data(), text.size());
+                ! r)
                 return r;
         }
     }
@@ -560,6 +581,12 @@ std::vector<std::string> FeatureFlags::enabled() const
     return out;
 }
 
-Preferences* installed() noexcept { return installedSlot(); }
-void install(Preferences* p) noexcept { installedSlot() = p; }
+Preferences* installed() noexcept
+{
+    return installedSlot();
+}
+void install(Preferences* p) noexcept
+{
+    installedSlot() = p;
+}
 } // namespace services::settings

@@ -14,7 +14,15 @@ namespace io::controllers::json
 {
 struct Value
 {
-    enum class Type : std::uint8_t { Null, Bool, Number, String, Array, Object };
+    enum class Type : std::uint8_t
+    {
+        Null,
+        Bool,
+        Number,
+        String,
+        Array,
+        Object
+    };
     Type type = Type::Null;
     bool boolean = false;
     double number = 0;

@@ -24,11 +24,12 @@ namespace m4test
 struct M4Fixture
 {
     ui::fx::LocalFxSlots slots;
-    ui::fx::ScopedFxEnvironment env{[this] {
-        ui::fx::FxEnvironment e;
-        e.slots = &slots;
-        return e;
-    }()};
+    ui::fx::ScopedFxEnvironment env{[this]
+                                    {
+                                        ui::fx::FxEnvironment e;
+                                        e.slots = &slots;
+                                        return e;
+                                    }()};
     m1test::M1Fixture f;
 
     explicit M4Fixture(bool logging = true) : f(true, logging) { ui::m2::Session::instance().reset(); }
@@ -36,10 +37,7 @@ struct M4Fixture
 
     ui::Shell& shell() { return *f.shell; }
     ui::UiState& state() { return f.shell->state(); }
-    float get(std::string_view id, int track)
-    {
-        return ui::m1::trackParam(*f.shell, id, track);
-    }
+    float get(std::string_view id, int track) { return ui::m1::trackParam(*f.shell, id, track); }
     void set(std::string_view id, int track, float v) { f.set(id, track, v); }
     float paramId(std::string_view id) { return static_cast<float>(core::builtinParams().idOf(id)->value); }
     bool open(std::string_view id)

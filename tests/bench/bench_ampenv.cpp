@@ -22,8 +22,8 @@ constexpr int kTracks = engine::kTracks, kFrames = engine::kBlockFrames;
 struct Rig
 {
     AmpEnvelopeBank bank;
-    std::array<AmpEnvParams, kTracks> params {};
-    alignas(16) std::array<std::array<float, kFrames>, kTracks> l {}, r {};
+    std::array<AmpEnvParams, kTracks> params{};
+    alignas(16) std::array<std::array<float, kFrames>, kTracks> l{}, r{};
     std::uint64_t block = 0;
 
     void setUp(bool sync)
@@ -56,7 +56,7 @@ struct Rig
             const auto phase = (block + static_cast<std::uint64_t>(t) * 37) % 160;
             if (phase == 0)
             {
-                engine::trigger::TriggerEvent e {};
+                engine::trigger::TriggerEvent e{};
                 e.track = static_cast<std::uint8_t>(t);
                 e.velocity = 100;
                 e.frame = static_cast<std::uint8_t>((t * 5) & 63);

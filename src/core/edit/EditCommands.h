@@ -20,12 +20,12 @@ namespace core::edit
 // worker that prepares a paste.
 struct ClipPayload
 {
-    EditRef source {};
-    const void* project = nullptr;            // identity of the source project (sample references, EDT-008)
-    std::unique_ptr<model::Scene> scene;      // Scene
-    std::unique_ptr<model::Pattern> pattern;  // Pattern
-    std::unique_ptr<model::Track> track;      // Track, TrackWithSequences
-    std::vector<CellSet> cells;               // TrackWithSequences: 16 (pattern p); Sequence, Steps, Page: 1
+    EditRef source{};
+    const void* project = nullptr;           // identity of the source project (sample references, EDT-008)
+    std::unique_ptr<model::Scene> scene;     // Scene
+    std::unique_ptr<model::Pattern> pattern; // Pattern
+    std::unique_ptr<model::Track> track;     // Track, TrackWithSequences
+    std::vector<CellSet> cells;              // TrackWithSequences: 16 (pattern p); Sequence, Steps, Page: 1
 };
 
 // Message thread: the value copy of `src` in `project` (the source state at COPY time). Null for an invalid ref.

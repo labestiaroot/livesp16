@@ -48,7 +48,10 @@ constexpr int kSteps = 64, kTracks = 16, kCells = kSteps * kTracks;
 constexpr const char* kValue2Key = "sp16.PatternData.value2";
 constexpr int kK127 = 16513;
 
-juce::DynamicObject* obj(const juce::var& v) { return v.getDynamicObject(); }
+juce::DynamicObject* obj(const juce::var& v)
+{
+    return v.getDynamicObject();
+}
 
 std::optional<int> intOf(const juce::var& v)
 {
@@ -78,7 +81,10 @@ bool parseCellKey(const juce::String& key, int& s, int& t)
     return std::sscanf(key.toRawUTF8(), "sp16.step[%d].track[%d]", &s, &t) == 2 && s >= 0 && s < kSteps && t >= 0 &&
            t < kTracks && key == juce::String("sp16.step[") + juce::String(s) + "].track[" + juce::String(t) + "]";
 }
-juce::String cellKey(int s, int t) { return "sp16.step[" + juce::String(s) + "].track[" + juce::String(t) + "]"; }
+juce::String cellKey(int s, int t)
+{
+    return "sp16.step[" + juce::String(s) + "].track[" + juce::String(t) + "]";
+}
 
 // The reference trigger code a fresh import gives a cell of this stored type (core ValueLists referenceTriggerCode).
 int triggerCodeOf(const juce::var& type)
@@ -107,7 +113,7 @@ void repairEnvLocks(juce::DynamicObject& step, const juce::String* extrasJson)
     auto* locks = obj(step.getProperty("locks"));
     if (locks == nullptr || extrasJson == nullptr)
         return;
-    for (const auto& [name, ordinal] : {std::pair {"hold", 6}, std::pair {"release", 7}})
+    for (const auto& [name, ordinal] : {std::pair{"hold", 6}, std::pair{"release", 7}})
     {
         if (! locks->hasProperty(name))
             continue;
@@ -186,7 +192,8 @@ std::optional<PatternResult> unscramblePattern(juce::DynamicObject& pattern)
             const int k = (*step - 1) * kTracks + (*track - 1);
             withEntry.insert(k);
             const auto trigger = intOf(o->getProperty("trigger"));
-            const bool imported = trigger && *trigger == k / kSteps && (*blob)[static_cast<std::size_t>(k)] == k % kSteps;
+            const bool imported =
+                trigger && *trigger == k / kSteps && (*blob)[static_cast<std::size_t>(k)] == k % kSteps;
             if (imported)
             {
                 move.push_back(e);
@@ -262,11 +269,13 @@ std::optional<PatternResult> unscramblePattern(juce::DynamicObject& pattern)
     if (extras->isEmpty())
         pattern.removeProperty("_extras");
     // Entries in model order (step, then track), as the writer emits them.
-    std::stable_sort(out.begin(), out.end(), [](const juce::var& a, const juce::var& b) {
-        const auto ka = std::pair(intOf(a["step"]).value_or(0), intOf(a["track"]).value_or(0));
-        const auto kb = std::pair(intOf(b["step"]).value_or(0), intOf(b["track"]).value_or(0));
-        return ka < kb;
-    });
+    std::stable_sort(out.begin(), out.end(),
+                     [](const juce::var& a, const juce::var& b)
+                     {
+                         const auto ka = std::pair(intOf(a["step"]).value_or(0), intOf(a["track"]).value_or(0));
+                         const auto kb = std::pair(intOf(b["step"]).value_or(0), intOf(b["track"]).value_or(0));
+                         return ka < kb;
+                     });
     pattern.setProperty("steps", out);
     return result;
 }
@@ -275,9 +284,9 @@ std::optional<PatternResult> unscramblePattern(juce::DynamicObject& pattern)
 int repairEnvelopeNorms(juce::DynamicObject& ampEnv)
 {
     int changed = 0;
-    for (const auto& [name, stage] : {std::pair {"attack", core::ampenv::EnvStage::Attack},
-                                      std::pair {"hold", core::ampenv::EnvStage::Hold},
-                                      std::pair {"release", core::ampenv::EnvStage::Release}})
+    for (const auto& [name, stage] :
+         {std::pair{"attack", core::ampenv::EnvStage::Attack}, std::pair{"hold", core::ampenv::EnvStage::Hold},
+          std::pair{"release", core::ampenv::EnvStage::Release}})
     {
         const auto& v = ampEnv.getProperty(name);
         if (! (v.isDouble() || v.isInt() || v.isInt64()))
@@ -351,13 +360,14 @@ void toSchema3(juce::var& root)
         project->setProperty("origin", juce::var(origin));
     }
     if (patterns > 0)
-        appendMigrationNote(root, "SP-16 import: " + std::to_string(moved) + " step(s) in " + std::to_string(patterns) +
-                                      " pattern(s) moved to their track and step" +
-                                      (dropped > 0 ? ", " + std::to_string(dropped) +
-                                                         " dropped where a step made in the app now sits"
-                                                   : std::string()));
+        appendMigrationNote(
+            root, "SP-16 import: " + std::to_string(moved) + " step(s) in " + std::to_string(patterns) +
+                      " pattern(s) moved to their track and step" +
+                      (dropped > 0 ? ", " + std::to_string(dropped) + " dropped where a step made in the app now sits"
+                                   : std::string()));
     if (norms > 0)
-        appendMigrationNote(root, "SP-16 import: " + std::to_string(norms) + " envelope time(s) rescaled (k/127 → k/128)");
+        appendMigrationNote(root,
+                            "SP-16 import: " + std::to_string(norms) + " envelope time(s) rescaled (k/127 → k/128)");
 }
 } // namespace
 } // namespace services::store

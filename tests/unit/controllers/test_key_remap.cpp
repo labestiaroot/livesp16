@@ -101,7 +101,7 @@ TEST_CASE("a remapped control moves to its new key, a key drives one control", "
     remap.reset(Control::Play);
     CHECK(press(map, ' ', 0) == Control::Play);
     CHECK(press(map, 'x', 0) == io::pad(2));
-    remap.assign(io::pad(1), 'z', 0); // its own default = no override
+    remap.assign(io::pad(1), 'z', 0);          // its own default = no override
     CHECK(remap.overrides().empty() == false); // ExtUndo's stays
     CHECK(press(map, 'z', 0) == io::pad(1));
     // Reserved keys are not remapped.
@@ -115,8 +115,7 @@ TEST_CASE("a remapped control moves to its new key, a key drives one control", "
     CHECK(ctl::keyName(ctl::keys::f1 + 4, 0) == "F5");
 }
 
-TEST_CASE("KEYBOARD MAP capture takes the next key, Esc cancels, Ctrl + backslash toggles the panel",
-          "[controllers]")
+TEST_CASE("KEYBOARD MAP capture takes the next key, Esc cancels, Ctrl + backslash toggles the panel", "[controllers]")
 {
     ctl::KeyRemap remap;
     host::KeyMap map;

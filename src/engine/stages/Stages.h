@@ -29,7 +29,7 @@
 #include "engine/dsp/simd/Kernels.h"
 #include "engine/mixer/Mixer.h"
 #include "engine/mixer/OutputRouterStage.h" // 12–13
-#include "engine/scene/SceneSwitchStage.h" // 5
+#include "engine/scene/SceneSwitchStage.h"  // 5
 #include "engine/sequencer/SequencerStage.h"
 #include "engine/transport/TransportStage.h"
 #include "engine/trigger/TriggerRouter.h"

@@ -109,10 +109,7 @@ public:
         return std::make_unique<PatternSet>(
             scene_, pattern_, std::make_unique<Pattern>(before.scenes[at(scene_)].patterns[at(pattern_)]), label_);
     }
-    void collectChanges(core::ChangeSet& c) const override
-    {
-        c.add(path("scene[%d].pattern[%d]", scene_, pattern_));
-    }
+    void collectChanges(core::ChangeSet& c) const override { c.add(path("scene[%d].pattern[%d]", scene_, pattern_)); }
     std::size_t sizeBytes() const override
     {
         return sizeof(*this) + sizeof(Pattern) + next_->locks.size() * sizeof(model::StepLocks);
@@ -124,25 +121,23 @@ private:
     std::string_view label_;
 };
 
-constexpr auto kLength = [](Project& p, const ParamPath& a) -> int& {
-    return p.scenes[at(a.scene)].patterns[at(a.pattern)].length;
-};
+constexpr auto kLength = [](Project& p, const ParamPath& a) -> int&
+{ return p.scenes[at(a.scene)].patterns[at(a.pattern)].length; };
 constexpr auto kName = [](Project& p, const ParamPath& a) -> std::string& { return p.scenes[at(a.scene)].name; };
 constexpr auto kColour = [](Project& p, const ParamPath& a) -> int& { return p.scenes[at(a.scene)].colour; };
-constexpr auto kBpm = [](Project& p, const ParamPath& a) -> std::optional<double>& {
-    return p.scenes[at(a.scene)].bpm;
-};
+constexpr auto kBpm = [](Project& p, const ParamPath& a) -> std::optional<double>&
+{ return p.scenes[at(a.scene)].bpm; };
 
 ParamPath scenePath(int scene, model::Scope scope = model::Scope::Scene, int pattern = 0)
 {
-    ParamPath p {};
+    ParamPath p{};
     p.scope = scope;
     p.scene = static_cast<std::uint8_t>(scene & 15);
     p.pattern = static_cast<std::uint8_t>(pattern & 15);
     return p;
 }
 
-std::array<char, 64> nameText {};
+std::array<char, 64> nameText{};
 std::size_t nameLength = 0;
 } // namespace
 
@@ -159,7 +154,7 @@ std::optional<int> queueValueOf(std::string_view p) noexcept
     const auto digits = p.substr(prefix.size(), p.size() - prefix.size() - 1);
     int v = 0;
     const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), v);
-    if (ec != std::errc {} || end != digits.data() + digits.size())
+    if (ec != std::errc{} || end != digits.data() + digits.size())
         return std::nullopt;
     return v;
 }

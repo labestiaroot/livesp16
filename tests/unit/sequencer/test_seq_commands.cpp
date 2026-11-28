@@ -26,7 +26,10 @@ struct Bus
     core::CommandBus bus;
     Bus() { core::commands::replaceProject(bus, core::model::newDefaultProject()); }
     core::model::Project& p() { return core::commands::project(bus); }
-    core::model::Pattern& pat(int s = 0, int q = 0) { return p().scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(q)]; }
+    core::model::Pattern& pat(int s = 0, int q = 0)
+    {
+        return p().scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(q)];
+    }
     const core::model::Step& cell(int step, int track, int s = 0, int q = 0)
     {
         return pat(s, q).steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)];
@@ -240,8 +243,8 @@ TEST_CASE("seq.commands: paths, the lock slot table and the pattern image", "[se
 
 TEST_CASE("seq.quantize: record grids in 1/24 steps (SEQ-042)", "[seq][record]")
 {
-    using core::sequencer::RecordQuantize;
     using core::sequencer::quantizeHit;
+    using core::sequencer::RecordQuantize;
     auto q = quantizeHit(0.66, 16, RecordQuantize::SixteenthTriplet, 0.0);
     CHECK((q.step == 0 && q.offset24 == 16));
     q = quantizeHit(1.40, 16, RecordQuantize::SixteenthTriplet, 0.0);
@@ -307,10 +310,10 @@ TEST_CASE("seq.commands: editMotion writes and removes motion, clearMotion clear
     CHECK(cmd::lockOf(b.pat(), 6, 3, 5, v)); // the other slot's lock stays
     CHECK_FALSE(b.cell(6, 3).empty());
 
-    b.bus.execute(cmd::clearMotion(0, 0, 3, std::uint64_t {1} << 5));
+    b.bus.execute(cmd::clearMotion(0, 0, 3, std::uint64_t{1} << 5));
     CHECK(b.cell(6, 3).empty());
     CHECK(cmd::lockOf(b.pat(), 2, 3, 0, v));
-    b.bus.execute(cmd::clearMotion(0, 0, 3, ~std::uint64_t {0}));
+    b.bus.execute(cmd::clearMotion(0, 0, 3, ~std::uint64_t{0}));
     CHECK(b.cell(2, 3).empty());
     CHECK(b.cell(4, 3).trigger != core::model::Step::kEmpty); // the hit stays, without locks
     CHECK(b.cell(4, 3).lockIndex == core::model::Step::kNoLocks);

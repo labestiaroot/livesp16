@@ -17,14 +17,20 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
-double dbfs(float peak) { return 20.0 * std::log10(static_cast<double>(peak)); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
+double dbfs(float peak)
+{
+    return 20.0 * std::log10(static_cast<double>(peak));
+}
 
 // Posts a buffer into a slot the way the library's pool does (one reference for the slot).
 bool install(engine::Engine& e, const voicetest::TestBuffer& b, engine::SwapSlot slot)
 {
     core::audio::retain(b.get());
-    return e.bridge().post(engine::ObjectSwap {slot, b.get()});
+    return e.bridge().post(engine::ObjectSwap{slot, b.get()});
 }
 } // namespace
 
@@ -60,20 +66,20 @@ TEST_CASE("trigger.engine: a sample on track 1 replaces the test tone; pads play
         CHECK(e->bridge().playhead().trackPosition[0] > 0.0f);
 
         // TRACK pad mode: the same hit selects (message thread) and does not sound.
-        REQUIRE(e->bridge().post(engine::ParamChange {id("pads.mode"), 0xFFFF, 1.0f, 0}));
+        REQUIRE(e->bridge().post(engine::ParamChange{id("pads.mode"), 0xFFFF, 1.0f, 0}));
         REQUIRE(e->triggers().push({0, 127, 60, 0}));
         enginetest::render(*e, 1024, 256);
         CHECK(e->voiceStarts() == 1);
         // SCALE mode plays the selected track (pads.selected) from any pad.
-        REQUIRE(e->bridge().post(engine::ParamChange {id("pads.mode"), 0xFFFF, 4.0f, 0}));
-        REQUIRE(e->bridge().post(engine::ParamChange {id("pads.selected"), 0xFFFF, 0.0f, 0}));
-        REQUIRE(e->bridge().post(engine::TriggerNow {9, 100, 60, 9})); // a posted hit (virtual panel)
+        REQUIRE(e->bridge().post(engine::ParamChange{id("pads.mode"), 0xFFFF, 4.0f, 0}));
+        REQUIRE(e->bridge().post(engine::ParamChange{id("pads.selected"), 0xFFFF, 0.0f, 0}));
+        REQUIRE(e->bridge().post(engine::TriggerNow{9, 100, 60, 9})); // a posted hit (virtual panel)
         enginetest::render(*e, 1024, 256);
         CHECK(e->voiceStarts() == 2);
-        REQUIRE(e->bridge().post(engine::ParamChange {id("pads.mode"), 0xFFFF, 0.0f, 0}));
+        REQUIRE(e->bridge().post(engine::ParamChange{id("pads.mode"), 0xFFFF, 0.0f, 0}));
 
         // Removing the sample brings the tone back.
-        REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 0), nullptr}));
+        REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 0), nullptr}));
         const auto back = enginetest::render(*e, 16384, 256);
         CHECK(dbfs(enginetest::peak(back.l, 8192)) == Catch::Approx(-12.04).margin(0.1));
     }
@@ -83,21 +89,22 @@ TEST_CASE("trigger.engine: a sample on track 1 replaces the test tone; pads play
 TEST_CASE("trigger.engine: playback, envelope, track, scale and pad parameters are bound", "[trigger][engine]")
 {
     auto e = enginetest::make();
-    for (const char* p : {"playback.pitch", "playback.start", "playback.loopStart", "playback.length", "playback.loop",
-                          "playback.timeStretch", "playback.reverse", "playback.bypass", "env.velocity", "env.attack",
-                          "env.hold", "env.release", "env.sync", "env.attackCurve", "env.releaseCurve",
-                          "env.retrigger", "env.bypass", "track.padVelocity", "track.mode", "track.triggerMode",
-                          "track.chokeGroup", "track.inputSource", "scale.type", "scale.keyShift", "scale.area",
-                          "scaleMidi.type", "scaleMidi.root", "scaleMidi.area"})
+    for (const char* p : {"playback.pitch",   "playback.start",       "playback.loopStart", "playback.length",
+                          "playback.loop",    "playback.timeStretch", "playback.reverse",   "playback.bypass",
+                          "env.velocity",     "env.attack",           "env.hold",           "env.release",
+                          "env.sync",         "env.attackCurve",      "env.releaseCurve",   "env.retrigger",
+                          "env.bypass",       "track.padVelocity",    "track.mode",         "track.triggerMode",
+                          "track.chokeGroup", "track.inputSource",    "scale.type",         "scale.keyShift",
+                          "scale.area",       "scaleMidi.type",       "scaleMidi.root",     "scaleMidi.area"})
     {
         INFO(p);
-        CHECK(e->bridge().post(engine::ParamChange {id(p), 0x21, 1.0f, 0}));
+        CHECK(e->bridge().post(engine::ParamChange{id(p), 0x21, 1.0f, 0}));
     }
     for (const char* p : {"pads.mode", "pads.selected", "pads.shift"})
-        CHECK(e->bridge().post(engine::ParamChange {id(p), 0xFFFF, 0.0f, 0}));
+        CHECK(e->bridge().post(engine::ParamChange{id(p), 0xFFFF, 0.0f, 0}));
     // Message-thread-only ids are refused (the engine does not implement them).
     for (const char* p : {"track.padColor", "pads.velocityCurve", "pads.fixedVelocity"})
-        CHECK_FALSE(e->bridge().post(engine::ParamChange {id(p), 0, 1.0f, 0}));
+        CHECK_FALSE(e->bridge().post(engine::ParamChange{id(p), 0, 1.0f, 0}));
     enginetest::render(*e, 1024, 256);
     const auto& r = e->triggerRouter();
     CHECK(r.settings(2, 1).chokeGroup == 1);
@@ -113,10 +120,10 @@ TEST_CASE("trigger.engine: choke and gate through the engine, voice × envelope 
     for (int t = 0; t < 2; ++t)
     {
         REQUIRE(install(*e, buf, engine::voice::trackSampleSlot(0, t)));
-        REQUIRE(e->bridge().post(engine::ParamChange {id("track.chokeGroup"), static_cast<std::uint16_t>(t), 3.0f, 0}));
+        REQUIRE(e->bridge().post(engine::ParamChange{id("track.chokeGroup"), static_cast<std::uint16_t>(t), 3.0f, 0}));
     }
-    REQUIRE(e->bridge().post(engine::ParamChange {id("track.triggerMode"), 1, 1.0f, 0})); // track 2 GATE
-    REQUIRE(e->bridge().post(engine::ParamChange {id("env.release"), 1, 0.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("track.triggerMode"), 1, 1.0f, 0})); // track 2 GATE
+    REQUIRE(e->bridge().post(engine::ParamChange{id("env.release"), 1, 0.0f, 0}));
     enginetest::render(*e, 256, 64);
     REQUIRE(e->triggers().push({0, 127, 60, 0}));
     enginetest::render(*e, 1024, 64);
@@ -125,7 +132,7 @@ TEST_CASE("trigger.engine: choke and gate through the engine, voice × envelope 
     enginetest::render(*e, 1024, 64);
     CHECK_FALSE(e->trackSource(0).voice().active()); // choked
     CHECK(e->trackSource(1).voice().mainActive());
-    REQUIRE(e->bridge().post(engine::TriggerNow {1, 0, 60, 1})); // pad up: GATE release
+    REQUIRE(e->bridge().post(engine::TriggerNow{1, 0, 60, 1})); // pad up: GATE release
     const auto tail = enginetest::render(*e, 4096, 64);
     CHECK(enginetest::peak(tail.l, 2048) == 0.0f);
     CHECK_FALSE(e->trackSource(1).voice().active());
@@ -135,7 +142,7 @@ TEST_CASE("trigger.engine: the BROWSE preview plays once into MAIN through aux",
 {
     voicetest::TestBuffer buf(std::vector<float>(2000, 0.5f));
     auto e = enginetest::make(false);
-    REQUIRE(e->bridge().post(engine::ParamChange {id("mixer.masterVolume"), 0xFFFF, 100.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("mixer.masterVolume"), 0xFFFF, 100.0f, 0}));
     REQUIRE(install(*e, buf, engine::voice::previewSlot()));
     const auto out = enginetest::render(*e, 4096, 256);
     CHECK(enginetest::peak(out.l, 256, 1500) == Catch::Approx(0.5f * core::GainLaw::gain(50)).epsilon(0.02));
@@ -145,7 +152,7 @@ TEST_CASE("trigger.engine: the BROWSE preview plays once into MAIN through aux",
 TEST_CASE("trigger.engine: a Thru track passes the audio input to MAIN (no envelope)", "[trigger][engine]")
 {
     auto e = enginetest::make(false);
-    REQUIRE(e->bridge().post(engine::ParamChange {id("track.mode"), 4, 2.0f, 0})); // track 5 THRU
+    REQUIRE(e->bridge().post(engine::ParamChange{id("track.mode"), 4, 2.0f, 0})); // track 5 THRU
     std::vector<float> in(8192), outL(8192), outR(8192);
     for (std::size_t i = 0; i < in.size(); ++i)
         in[i] = 0.3f * std::sin(0.05f * static_cast<float>(i));
@@ -156,12 +163,13 @@ TEST_CASE("trigger.engine: a Thru track passes the audio input to MAIN (no envel
     {
         const float* ip[2] = {inputs[0] + done, inputs[1] + done};
         float* op[2] = {outs[0] + done, outs[1] + done};
-        e->process(engine::AudioIO {op, 1, ip, 2, 256, 0});
+        e->process(engine::AudioIO{op, 1, ip, 2, 256, 0});
     }
     // One block of input latency (Engine::inputLatencyFrames) + the strip at unity.
     float worst = 0.0f;
     for (std::size_t i = 2048; i < 8192; ++i)
-        worst = std::max(worst, std::fabs(outL[i] - in[i - static_cast<std::size_t>(engine::Engine::inputLatencyFrames())]));
+        worst = std::max(worst,
+                         std::fabs(outL[i] - in[i - static_cast<std::size_t>(engine::Engine::inputLatencyFrames())]));
     CHECK(worst < 1e-6f);
 }
 
@@ -179,14 +187,22 @@ TEST_CASE("trigger.params: track.cpp's ids, ranges, defaults, CC and lock flags"
     };
     using S = core::ParamScope;
     const Row rows[] = {
-        {"track.mode", 0, 3, 0, -1, false, S::Track},           {"track.triggerMode", 0, 1, 0, 16, true, S::Track},
-        {"track.chokeGroup", 0, 8, 0, -1, false, S::Track},     {"track.padColor", 0, 15, 0, -1, false, S::Track},
-        {"track.padVelocity", 0, 1, 1, -1, false, S::Track},    {"track.inputSource", 0, 3, 0, -1, false, S::Track},
-        {"pads.velocityCurve", 0, 7, 3, -1, false, S::Global},  {"pads.fixedVelocity", 1, 127, 100, -1, false, S::Global},
-        {"scale.type", 0, 21, 0, -1, false, S::Track},          {"scale.keyShift", -12, 12, 0, -1, false, S::Track},
-        {"scale.area", -2, 2, 0, -1, false, S::Track},          {"scaleMidi.type", 0, 21, 0, -1, false, S::Track},
-        {"scaleMidi.root", 0, 119, 60, -1, false, S::Track},    {"scaleMidi.area", -2, 2, 0, -1, false, S::Track},
-        {"pads.mode", 0, 4, 0, -1, false, S::Global},           {"pads.selected", 0, 15, 0, -1, false, S::Global},
+        {"track.mode", 0, 8, 0, -1, false, S::Track},
+        {"track.triggerMode", 0, 1, 0, 16, true, S::Track},
+        {"track.chokeGroup", 0, 8, 0, -1, false, S::Track},
+        {"track.padColor", 0, 15, 0, -1, false, S::Track},
+        {"track.padVelocity", 0, 1, 1, -1, false, S::Track},
+        {"track.inputSource", 0, 3, 0, -1, false, S::Track},
+        {"pads.velocityCurve", 0, 7, 3, -1, false, S::Global},
+        {"pads.fixedVelocity", 1, 127, 100, -1, false, S::Global},
+        {"scale.type", 0, 21, 0, -1, false, S::Track},
+        {"scale.keyShift", -12, 12, 0, -1, false, S::Track},
+        {"scale.area", -2, 2, 0, -1, false, S::Track},
+        {"scaleMidi.type", 0, 21, 0, -1, false, S::Track},
+        {"scaleMidi.root", 0, 119, 60, -1, false, S::Track},
+        {"scaleMidi.area", -2, 2, 0, -1, false, S::Track},
+        {"pads.mode", 0, 4, 0, -1, false, S::Global},
+        {"pads.selected", 0, 15, 0, -1, false, S::Global},
         {"pads.shift", 0, 1, 0, -1, false, S::Global},
     };
     for (const auto& row : rows)
@@ -202,7 +218,8 @@ TEST_CASE("trigger.params: track.cpp's ids, ranges, defaults, CC and lock flags"
         CHECK(s->scope == row.scope);
     }
     char buf[32];
-    auto fmt = [&](const char* name, float v) {
+    auto fmt = [&](const char* name, float v)
+    {
         const int n = r.find(name)->formatValue(v, buf, sizeof buf);
         return std::string(buf, static_cast<std::size_t>(n));
     };

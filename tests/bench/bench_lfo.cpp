@@ -24,7 +24,7 @@ using namespace engine::modulation;
 
 struct StoreSink final : ParamStateSink
 {
-    std::array<float, engine::kTracks> value {};
+    std::array<float, engine::kTracks> value{};
     bool modulate(int track, core::ParamId, const ModValue& v) noexcept override
     {
         value[static_cast<std::size_t>(track)] = v.apply(0.5f);
@@ -39,8 +39,8 @@ struct Rig
     LfoStage stage;
     ModMatrix matrix;
     StoreSink sink;
-    std::array<engine::trigger::TriggerEvent, 4> events {};
-    engine::BlockContext ctx {44100.0, 64, 0, 0, 120, true, false, false, 0, {}, 0};
+    std::array<engine::trigger::TriggerEvent, 4> events{};
+    engine::BlockContext ctx{44100.0, 64, 0, 0, 120, true, false, false, 0, {}, 0};
 
     void setUp()
     {

@@ -62,7 +62,7 @@ struct M5Fixture
         ph.ppq = ppq;
         ph.bpm = bpm;
         ph.playing = playing;
-        f.shell->feeds().inject(engine::MeterFeed {}, ph);
+        f.shell->feeds().inject(engine::MeterFeed{}, ph);
         f.shell->state().playing = playing;
     }
     void click(io::Control c)
@@ -76,7 +76,11 @@ struct M5Fixture
         click(c);
         f.release(io::Control::Shift);
     }
-    void key(io::Control c) { click(c); f.settle(1); }
+    void key(io::Control c)
+    {
+        click(c);
+        f.settle(1);
+    }
     void turnSel(int d) { f.turn(io::Control::Selector, d); }
     void push() { click(io::Control::SelectorPush); }
     void knob(int n1, int d) { f.turn(io::knob(n1), d); }

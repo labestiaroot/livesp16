@@ -64,9 +64,10 @@ bool AudioOut::start(const AudioConfig& config, engine::AudioProcessor& processo
     }
     manager.addAudioCallback(this);
     started_ = true;
-    info += " opened " + device->getName().toStdString() + " " + std::to_string(static_cast<int>(device->getCurrentSampleRate()))
-          + " Hz, " + std::to_string(device->getCurrentBufferSizeSamples()) + " frames, "
-          + std::to_string(device->getActiveOutputChannels().countNumberOfSetBits()) + " out channels";
+    info += " opened " + device->getName().toStdString() + " " +
+            std::to_string(static_cast<int>(device->getCurrentSampleRate())) + " Hz, " +
+            std::to_string(device->getCurrentBufferSizeSamples()) + " frames, " +
+            std::to_string(device->getActiveOutputChannels().countNumberOfSetBits()) + " out channels";
     return true;
 }
 
@@ -106,13 +107,13 @@ void AudioOut::audioDeviceIOCallbackWithContext(const float* const*, int, float*
 {
     // JUCE starts its ALSA thread at Priority::high, which is SCHED_OTHER on Linux: the first callback on each thread
     // takes the audio role (its core and SCHED_FIFO, best effort), before the thread is marked real-time.
-    static thread_local bool role = (realtime_.store(core::threads::apply(core::threads::Role::Audio, "audio").realtime,
-                                                     std::memory_order_relaxed),
-                                     true);
-    (void) role;
+    static thread_local bool role =
+        (realtime_.store(core::threads::apply(core::threads::Role::Audio, "audio").realtime, std::memory_order_relaxed),
+         true);
+    (void)role;
     core::rt::ScopedRealtimeThread realtime;
     static thread_local bool ftz = (core::rt::enableFlushToZero(), true);
-    (void) ftz;
+    (void)ftz;
     for (int ch = 0; ch < numOut; ++ch)
         if (out[ch] != nullptr)
             std::memset(out[ch], 0, sizeof(float) * static_cast<std::size_t>(numSamples));

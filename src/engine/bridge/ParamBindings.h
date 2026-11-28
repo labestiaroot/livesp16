@@ -18,18 +18,18 @@ enum class ParamTarget : std::uint8_t
     None = 0,
     TrackVolume, // "track.volume" (0–127 index, GainLaw) → mixer fader
     // The track strip ((scene << 4) | track scope) and the project-wide mixer values.
-    TrackPan,          // "track.pan" −64…64
-    TrackSendAmount,   // "track.sendAmount" 0–127
-    TrackMute,         // "track.mute" 0/1
-    TrackSolo,         // "track.solo" 0/1
-    TrackSendChannel,  // "track.sendChannel" 0/1
-    TrackMuteMode,     // "track.muteMode" 0 STOP SOUND / 1 STOP STEPS
-    MasterVolume,      // "mixer.masterVolume" 0–127
-    SendReturnVolume,  // "mixer.sendReturnVolume" 0–127
-    HeadphoneVolume,   // "mixer.headphoneVolume" 0–127
-    InputSoftLimiter,  // "mixer.softLimiter" 0/1
-    MasterLimiter,     // "mixer.masterLimiter" 0/1
-    OutputTrim,        // "mixer.outputTrim" 0–1023
+    TrackPan,         // "track.pan" −64…64
+    TrackSendAmount,  // "track.sendAmount" 0–127
+    TrackMute,        // "track.mute" 0/1
+    TrackSolo,        // "track.solo" 0/1
+    TrackSendChannel, // "track.sendChannel" 0/1
+    TrackMuteMode,    // "track.muteMode" 0 STOP SOUND / 1 STOP STEPS
+    MasterVolume,     // "mixer.masterVolume" 0–127
+    SendReturnVolume, // "mixer.sendReturnVolume" 0–127
+    HeadphoneVolume,  // "mixer.headphoneVolume" 0–127
+    InputSoftLimiter, // "mixer.softLimiter" 0/1
+    MasterLimiter,    // "mixer.masterLimiter" 0/1
+    OutputTrim,       // "mixer.outputTrim" 0–1023
     // The voice, envelope, track/scale and pad-routing ids (bound in engine/Engine.cpp). Each family is
     // contiguous in its field enum's order, so field = target − first (static_asserts in Engine.cpp).
     PlaybackFirst,                // engine::voice::PlaybackField (playback.pitch … playback.bypass), 8
@@ -38,7 +38,8 @@ enum class ParamTarget : std::uint8_t
     PadFirst = TrackFirst + 10,   // engine::trigger::PadField (pads.mode, pads.selected, pads.shift), 3
     PreviewVolume = PadFirst + 3, // "browse.previewVolume" 0–127 (GainLaw) → PreviewVoice gain
     // Every id the FX slot bank routes (engine::fx::FxSlotRoutes: <slot>.type,
-    // <slot>.bypass, <slot>.<effect>.<key>[.div], fx.mode, fx.quirkProfile, fx.meteredSlot) → FxSlotBank::onParamChange.
+    // <slot>.bypass, <slot>.<effect>.<key>[.div], fx.mode, fx.quirkProfile, fx.meteredSlot) →
+    // FxSlotBank::onParamChange.
     Fx,
     // seq.swing / recordQuantize / padStartsSequence / offset / record / erase → engine/sequencer/SequencerStage.h
     Sequencer,
@@ -51,14 +52,14 @@ enum class ParamTarget : std::uint8_t
     // sampling.* / live.* (core/params/catalogue/sampling.cpp) → engine/sampling/SamplingStage.h onParam.
     Sampling,
     // scene.* / pattern.* (core/params/catalogue/scene.cpp) → stages::SceneSwitchStage::param.
-    SceneQueue,        // "scene.queue" (internal) scene × 16 + pattern (+256 apply BPM), −1 cancel, −2/−3 block/unblock
-    PatternQuantize,   // "project.patternQuantize" 0 STEP, 1 BAR, 2 PATTERN
-    SceneSwitchMode,   // "scene.switchMode" 0 RESTART, 1 CONTINUE
-    SceneBpm,          // "scene.bpm" (scope = scene) 0 = none, else BPM
-    SceneBpmPolicy,    // "scene.bpmPolicy" 0 APPLY, 1 ASK, 2 IGNORE
-    PatternLength,     // "pattern.length" (scope = (scene << 4) | pattern) steps
-    PatternMutes,      // "pattern.mutes" (internal, scope = (scene << 4) | pattern) bit t = track t muted
-    PatternSolos,      // "pattern.solos" (internal, same scope) bit t = track t soloed
+    SceneQueue, // "scene.queue" (internal) scene × 16 + pattern (+256 apply BPM), −1 cancel, −2/−3 block/unblock
+    PatternQuantize, // "project.patternQuantize" 0 STEP, 1 BAR, 2 PATTERN
+    SceneSwitchMode, // "scene.switchMode" 0 RESTART, 1 CONTINUE
+    SceneBpm,        // "scene.bpm" (scope = scene) 0 = none, else BPM
+    SceneBpmPolicy,  // "scene.bpmPolicy" 0 APPLY, 1 ASK, 2 IGNORE
+    PatternLength,   // "pattern.length" (scope = (scene << 4) | pattern) steps
+    PatternMutes,    // "pattern.mutes" (internal, scope = (scene << 4) | pattern) bit t = track t muted
+    PatternSolos,    // "pattern.solos" (internal, same scope) bit t = track t soloed
     // engine::transport::TransportParam order (kParamIds), → TransportStage::setParam.
     TransportTempo,           // "transport.tempo" 20.0–300.0 BPM
     TransportMetronome,       // "transport.metronome" 0/1
@@ -67,7 +68,7 @@ enum class ParamTarget : std::uint8_t
     TransportNudgeAmount,     // "transport.nudgeAmount" 1–10 %
     // engine::modulation::LfoField order (lfo.speed … lfo.bypass, kLfoParamIds), → LfoStage::setParam.
     LfoFirst,
-    LfoLast = LfoFirst + 9,   // lfo.bypass
+    LfoLast = LfoFirst + 9, // lfo.bypass
     // midi.* (core/params/catalogue/midi.cpp) → engine/midi/MidiEngine.h onParam.
     Midi,
     // The P3 extensions' engine parameters (ext.*: ext.toggle.track → engine/trigger/ext/toggle), consumed
@@ -94,6 +95,6 @@ public:
     }
 
 private:
-    std::array<ParamTarget, kMaxParams> targets_ {};
+    std::array<ParamTarget, kMaxParams> targets_{};
 };
 } // namespace engine::bridge

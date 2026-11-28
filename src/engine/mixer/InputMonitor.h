@@ -37,9 +37,9 @@ private:
     MuteRamp fade_;
     GainRamp level_;
     int levelIndex_ = 100;
-    alignas(16) float l_[kBlockFrames] {};
-    alignas(16) float r_[kBlockFrames] {};
-    alignas(16) float gain_[kBlockFrames] {};
-    alignas(16) float levelGain_[kBlockFrames] {};
+    alignas(16) float l_[kBlockFrames]{};
+    alignas(16) float r_[kBlockFrames]{};
+    alignas(16) float gain_[kBlockFrames]{};
+    alignas(16) float levelGain_[kBlockFrames]{};
 };
 } // namespace engine::mixer

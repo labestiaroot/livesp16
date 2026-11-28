@@ -31,7 +31,8 @@ std::string text(const m::Project& p, std::string_view id, float v, int index = 
 TEST_CASE("settings: project fields read the model, defaults as the model's", "[settings]")
 {
     m::Project p;
-    const auto value = [&](std::string_view id, int i = 0) { return st::projectValue(p, *st::findProjectField(id), i); };
+    const auto value = [&](std::string_view id, int i = 0)
+    { return st::projectValue(p, *st::findProjectField(id), i); };
     CHECK(value("project.patternQuantize") == 2.0f); // PATTERN (M p.42)
     CHECK(text(p, "project.patternQuantize", 2) == "PATTERN");
     CHECK(value("seq.padStartsSequence") == 0.0f);
@@ -52,7 +53,8 @@ TEST_CASE("settings: project fields read the model, defaults as the model's", "[
     CHECK(text(p, "settings.pitchRange", 12) == "24 Bipolar Semitones");
     p.ribbon.pitchTopCents = 700;
     CHECK(value("settings.pitchRange") == -1.0f);
-    CHECK(text(p, "settings.pitchRange", -1) == "\xE2\x88\x92" "200 / +700 cents");
+    CHECK(text(p, "settings.pitchRange", -1) == "\xE2\x88\x92"
+                                                "200 / +700 cents");
 }
 
 TEST_CASE("settings: a project setting commit is one undo step and marks the project edited", "[settings]")
@@ -139,7 +141,7 @@ TEST_CASE("settings: changes reach the engine under the registered ids only", "[
     core::ChangeSet changes;
     bus.execute(st::setProjectValue(p, *st::findProjectField("seq.padStartsSequence"), 0, 1));
     changes.add("settings.padStartsSequence");
-    changes.add("midi.input.clock");          // a MIDI catalogue id: posted when that catalogue is built in
+    changes.add("midi.input.clock"); // a MIDI catalogue id: posted when that catalogue is built in
     changes.add("midi.output.channels[3]");
     st::forwardSettingsChanges(changes, p, bridge, reg);
     int pad = 0, midi = 0;
@@ -191,6 +193,6 @@ TEST_CASE("settings: the spec's defaults (requested) and the v1 to v2 migration 
     CHECK_FALSE(static_cast<bool>(in["startStop"]));
     CHECK_FALSE(static_cast<bool>(in["songPosition"]));
     CHECK_FALSE(in.getDynamicObject()->hasProperty("noteCc")); // unchanged default (true in both schemas)
-    CHECK(static_cast<bool>(out["clock"]));                     // saved on: kept
+    CHECK(static_cast<bool>(out["clock"]));                    // saved on: kept
     CHECK_FALSE(static_cast<bool>(out["startStop"]));
 }

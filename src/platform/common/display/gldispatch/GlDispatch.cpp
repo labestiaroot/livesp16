@@ -51,14 +51,16 @@ struct Driver
     EGLSurface (*createPlatformWindowSurfaceExt)(EGLDisplay, EGLConfig, void*, const EGLint*) = nullptr;
 } driver;
 
-template <typename Fn>
-void bind(Fn& fn, const char* name)
+template <typename Fn> void bind(Fn& fn, const char* name)
 {
     void* p = dlsym(driver.egl, name);
     std::memcpy(&fn, &p, sizeof p);
 }
 
-bool isX11Platform(EGLenum platform) { return platform == EGL_PLATFORM_X11_KHR || platform == EGL_PLATFORM_X11_EXT; }
+bool isX11Platform(EGLenum platform)
+{
+    return platform == EGL_PLATFORM_X11_KHR || platform == EGL_PLATFORM_X11_EXT;
+}
 
 std::vector<EGLint> toIntAttribs(const EGLAttrib* attribs)
 {
@@ -73,9 +75,11 @@ std::vector<EGLint> toIntAttribs(const EGLAttrib* attribs)
 }
 } // namespace
 
-extern "C" {
-// The table the generated stubs jump through. Every slot starts at missingSymbol, so a call before load() is harmless.
-void* gldispatch_table[symbolCount > 0 ? symbolCount : 1];
+extern "C"
+{
+    // The table the generated stubs jump through. Every slot starts at missingSymbol, so a call before load() is
+    // harmless.
+    void* gldispatch_table[symbolCount > 0 ? symbolCount : 1];
 }
 
 namespace
@@ -135,8 +139,8 @@ bool loadLibraries(const char* flavour, const Libraries& libs, std::string& erro
     bind(driver.getPlatformDisplayExt, "eglGetPlatformDisplayEXT");
     bind(driver.createPlatformWindowSurface, "eglCreatePlatformWindowSurface");
     bind(driver.createPlatformWindowSurfaceExt, "eglCreatePlatformWindowSurfaceEXT");
-    if (driver.getDisplay == nullptr || driver.createWindowSurface == nullptr || driver.queryString == nullptr
-        || driver.createContext == nullptr)
+    if (driver.getDisplay == nullptr || driver.createWindowSurface == nullptr || driver.queryString == nullptr ||
+        driver.createContext == nullptr)
         return error = std::string(egl) + " lacks core EGL 1.4 entry points", false;
 
     driver.missing = 0;
@@ -155,8 +159,14 @@ bool loadLibraries(const char* flavour, const Libraries& libs, std::string& erro
     return true;
 }
 
-const char* loadedFlavour() noexcept { return driver.flavour[0] != 0 ? driver.flavour : nullptr; }
-int missingCount() noexcept { return driver.missing; }
+const char* loadedFlavour() noexcept
+{
+    return driver.flavour[0] != 0 ? driver.flavour : nullptr;
+}
+int missingCount() noexcept
+{
+    return driver.missing;
+}
 
 std::string report()
 {
@@ -164,8 +174,9 @@ std::string report()
     std::snprintf(buf, sizeof buf,
                   "gldispatch flavour=%s symbols=%zu missing=%d fallbacks: platformDisplay=%d platformSurface=%d "
                   "clientExtensions=%d contextRetry=%d",
-                  driver.flavour[0] != 0 ? driver.flavour : "none", symbolCount, driver.missing, driver.fallbackPlatformDisplay,
-                  driver.fallbackPlatformSurface, driver.extendedClientExtensions, driver.retriedContext);
+                  driver.flavour[0] != 0 ? driver.flavour : "none", symbolCount, driver.missing,
+                  driver.fallbackPlatformDisplay, driver.fallbackPlatformSurface, driver.extendedClientExtensions,
+                  driver.retriedContext);
     return buf;
 }
 } // namespace gldispatch
@@ -175,122 +186,125 @@ std::string report()
 APP_STATIC_REGISTRAR(platform::common::setGlBinding({&gldispatch::loadLibraries, &gldispatch::report}))
 
 // ---- EGL overrides (real signatures; everything else goes through the generated stubs) ------------------------------
-extern "C" {
-EGLAPI const char* EGLAPIENTRY eglQueryString(EGLDisplay dpy, EGLint name)
+extern "C"
 {
-    if (driver.queryString == nullptr)
-        return nullptr;
-    const char* r = driver.queryString(dpy, name);
-    if (dpy != EGL_NO_DISPLAY || name != EGL_EXTENSIONS)
-        return r;
-    if (r != nullptr && std::strstr(r, "EGL_EXT_platform_x11") != nullptr && driver.getPlatformDisplay != nullptr)
-        return r;
-    // EGL 1.4 driver: advertise the X11 platform we emulate below (needed by JUCE 9's Linux OpenGLContext).
-    static std::string extended;
-    extended = std::string(r != nullptr ? r : "") + " EGL_EXT_client_extensions EGL_EXT_platform_base EGL_EXT_platform_x11"
-                                                    " EGL_KHR_platform_x11";
-    driver.extendedClientExtensions = true;
-    return extended.c_str();
-}
+    EGLAPI const char* EGLAPIENTRY eglQueryString(EGLDisplay dpy, EGLint name)
+    {
+        if (driver.queryString == nullptr)
+            return nullptr;
+        const char* r = driver.queryString(dpy, name);
+        if (dpy != EGL_NO_DISPLAY || name != EGL_EXTENSIONS)
+            return r;
+        if (r != nullptr && std::strstr(r, "EGL_EXT_platform_x11") != nullptr && driver.getPlatformDisplay != nullptr)
+            return r;
+        // EGL 1.4 driver: advertise the X11 platform we emulate below (needed by JUCE 9's Linux OpenGLContext).
+        static std::string extended;
+        extended = std::string(r != nullptr ? r : "") +
+                   " EGL_EXT_client_extensions EGL_EXT_platform_base EGL_EXT_platform_x11"
+                   " EGL_KHR_platform_x11";
+        driver.extendedClientExtensions = true;
+        return extended.c_str();
+    }
 
 #if defined(__x86_64__)
-// The Linux desktop: GlesRenderer calls eglGetDisplay(X11 Display*). libglvnd guesses the platform of a native display
-// pointer and, with WAYLAND_DISPLAY set (a Wayland session with XWayland), may take it for a wl_display and crash.
-// The display always comes from the X11 window here, so ask for the X11 platform explicitly (EGL 1.5 / EXT entry);
-// EGL_DEFAULT_DISPLAY and drivers without the entry points keep the plain call. Not on the device (ARM): there the
-// generated stub binds eglGetDisplay straight to the Vivante driver.
-EGLAPI EGLDisplay EGLAPIENTRY eglGetDisplay(EGLNativeDisplayType nativeDisplay)
-{
-    void* native = reinterpret_cast<void*>(nativeDisplay);
-    if (native != nullptr && driver.getPlatformDisplay != nullptr)
-        return driver.getPlatformDisplay(EGL_PLATFORM_X11_KHR, native, nullptr);
-    if (native != nullptr && driver.getPlatformDisplayExt != nullptr)
-        return driver.getPlatformDisplayExt(EGL_PLATFORM_X11_EXT, native, nullptr);
-    return driver.getDisplay != nullptr ? driver.getDisplay(nativeDisplay) : EGL_NO_DISPLAY;
-}
+    // The Linux desktop: GlesRenderer calls eglGetDisplay(X11 Display*). libglvnd guesses the platform of a native
+    // display pointer and, with WAYLAND_DISPLAY set (a Wayland session with XWayland), may take it for a wl_display and
+    // crash. The display always comes from the X11 window here, so ask for the X11 platform explicitly (EGL 1.5 / EXT
+    // entry); EGL_DEFAULT_DISPLAY and drivers without the entry points keep the plain call. Not on the device (ARM):
+    // there the generated stub binds eglGetDisplay straight to the Vivante driver.
+    EGLAPI EGLDisplay EGLAPIENTRY eglGetDisplay(EGLNativeDisplayType nativeDisplay)
+    {
+        void* native = reinterpret_cast<void*>(nativeDisplay);
+        if (native != nullptr && driver.getPlatformDisplay != nullptr)
+            return driver.getPlatformDisplay(EGL_PLATFORM_X11_KHR, native, nullptr);
+        if (native != nullptr && driver.getPlatformDisplayExt != nullptr)
+            return driver.getPlatformDisplayExt(EGL_PLATFORM_X11_EXT, native, nullptr);
+        return driver.getDisplay != nullptr ? driver.getDisplay(nativeDisplay) : EGL_NO_DISPLAY;
+    }
 #endif
 
-EGLAPI EGLDisplay EGLAPIENTRY eglGetPlatformDisplay(EGLenum platform, void* nativeDisplay, const EGLAttrib* attribs)
-{
-    if (driver.getPlatformDisplay != nullptr)
-        return driver.getPlatformDisplay(platform, nativeDisplay, attribs);
-    if (driver.getPlatformDisplayExt != nullptr)
+    EGLAPI EGLDisplay EGLAPIENTRY eglGetPlatformDisplay(EGLenum platform, void* nativeDisplay, const EGLAttrib* attribs)
     {
-        const auto a = toIntAttribs(attribs);
-        return driver.getPlatformDisplayExt(platform, nativeDisplay, a.data());
+        if (driver.getPlatformDisplay != nullptr)
+            return driver.getPlatformDisplay(platform, nativeDisplay, attribs);
+        if (driver.getPlatformDisplayExt != nullptr)
+        {
+            const auto a = toIntAttribs(attribs);
+            return driver.getPlatformDisplayExt(platform, nativeDisplay, a.data());
+        }
+        if (! isX11Platform(platform) || driver.getDisplay == nullptr)
+            return EGL_NO_DISPLAY;
+        driver.fallbackPlatformDisplay = true;
+        return driver.getDisplay(reinterpret_cast<EGLNativeDisplayType>(nativeDisplay));
     }
-    if (! isX11Platform(platform) || driver.getDisplay == nullptr)
-        return EGL_NO_DISPLAY;
-    driver.fallbackPlatformDisplay = true;
-    return driver.getDisplay(reinterpret_cast<EGLNativeDisplayType>(nativeDisplay));
-}
 
-EGLAPI EGLDisplay EGLAPIENTRY eglGetPlatformDisplayEXT(EGLenum platform, void* nativeDisplay, const EGLint* attribs)
-{
-    if (driver.getPlatformDisplayExt != nullptr)
-        return driver.getPlatformDisplayExt(platform, nativeDisplay, attribs);
-    return eglGetPlatformDisplay(platform, nativeDisplay, nullptr);
-}
+    EGLAPI EGLDisplay EGLAPIENTRY eglGetPlatformDisplayEXT(EGLenum platform, void* nativeDisplay, const EGLint* attribs)
+    {
+        if (driver.getPlatformDisplayExt != nullptr)
+            return driver.getPlatformDisplayExt(platform, nativeDisplay, attribs);
+        return eglGetPlatformDisplay(platform, nativeDisplay, nullptr);
+    }
 
-EGLAPI EGLSurface EGLAPIENTRY eglCreatePlatformWindowSurface(EGLDisplay dpy, EGLConfig config, void* nativeWindow,
-                                                              const EGLAttrib* attribs)
-{
-    if (driver.createPlatformWindowSurface != nullptr)
-        return driver.createPlatformWindowSurface(dpy, config, nativeWindow, attribs);
-    const auto a = toIntAttribs(attribs);
-    if (driver.createPlatformWindowSurfaceExt != nullptr)
-        return driver.createPlatformWindowSurfaceExt(dpy, config, nativeWindow, a.data());
-    // X11 platform: native_window points at the X Window id; EGL 1.4 takes the id itself.
-    driver.fallbackPlatformSurface = true;
-    const auto window = *static_cast<const unsigned long*>(nativeWindow);
-    return driver.createWindowSurface(dpy, config, reinterpret_cast<EGLNativeWindowType>(window), a.data());
-}
+    EGLAPI EGLSurface EGLAPIENTRY eglCreatePlatformWindowSurface(EGLDisplay dpy, EGLConfig config, void* nativeWindow,
+                                                                 const EGLAttrib* attribs)
+    {
+        if (driver.createPlatformWindowSurface != nullptr)
+            return driver.createPlatformWindowSurface(dpy, config, nativeWindow, attribs);
+        const auto a = toIntAttribs(attribs);
+        if (driver.createPlatformWindowSurfaceExt != nullptr)
+            return driver.createPlatformWindowSurfaceExt(dpy, config, nativeWindow, a.data());
+        // X11 platform: native_window points at the X Window id; EGL 1.4 takes the id itself.
+        driver.fallbackPlatformSurface = true;
+        const auto window = *static_cast<const unsigned long*>(nativeWindow);
+        return driver.createWindowSurface(dpy, config, reinterpret_cast<EGLNativeWindowType>(window), a.data());
+    }
 
-EGLAPI EGLSurface EGLAPIENTRY eglCreatePlatformWindowSurfaceEXT(EGLDisplay dpy, EGLConfig config, void* nativeWindow,
-                                                                 const EGLint* attribs)
-{
-    if (driver.createPlatformWindowSurfaceExt != nullptr)
-        return driver.createPlatformWindowSurfaceExt(dpy, config, nativeWindow, attribs);
-    std::vector<EGLAttrib> a;
-    for (; attribs != nullptr && *attribs != EGL_NONE; attribs += 2)
-        a.insert(a.end(), {attribs[0], attribs[1]});
-    a.push_back(EGL_NONE);
-    return eglCreatePlatformWindowSurface(dpy, config, nativeWindow, a.data());
-}
+    EGLAPI EGLSurface EGLAPIENTRY eglCreatePlatformWindowSurfaceEXT(EGLDisplay dpy, EGLConfig config,
+                                                                    void* nativeWindow, const EGLint* attribs)
+    {
+        if (driver.createPlatformWindowSurfaceExt != nullptr)
+            return driver.createPlatformWindowSurfaceExt(dpy, config, nativeWindow, attribs);
+        std::vector<EGLAttrib> a;
+        for (; attribs != nullptr && *attribs != EGL_NONE; attribs += 2)
+            a.insert(a.end(), {attribs[0], attribs[1]});
+        a.push_back(EGL_NONE);
+        return eglCreatePlatformWindowSurface(dpy, config, nativeWindow, a.data());
+    }
 
-EGLAPI EGLContext EGLAPIENTRY eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share, const EGLint* attribs)
-{
-    if (driver.createContext == nullptr)
-        return EGL_NO_CONTEXT;
-    EGLContext ctx = driver.createContext(dpy, config, share, attribs);
-    if (ctx != EGL_NO_CONTEXT || attribs == nullptr)
-        return ctx;
-    // EGL 1.4 without EGL_KHR_create_context rejects MINOR_VERSION / FLAGS. EGL_CONTEXT_MAJOR_VERSION has the value of
-    // EGL_CONTEXT_CLIENT_VERSION (0x3098), so keeping only that attribute asks for the same ES major version.
-    std::vector<EGLint> reduced;
-    for (const EGLint* a = attribs; *a != EGL_NONE; a += 2)
-        if (a[0] == EGL_CONTEXT_CLIENT_VERSION)
-            reduced.insert(reduced.end(), {a[0], a[1]});
-    reduced.push_back(EGL_NONE);
-    driver.retriedContext = true;
-    return driver.createContext(dpy, config, share, reduced.data());
-}
+    EGLAPI EGLContext EGLAPIENTRY eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share,
+                                                   const EGLint* attribs)
+    {
+        if (driver.createContext == nullptr)
+            return EGL_NO_CONTEXT;
+        EGLContext ctx = driver.createContext(dpy, config, share, attribs);
+        if (ctx != EGL_NO_CONTEXT || attribs == nullptr)
+            return ctx;
+        // EGL 1.4 without EGL_KHR_create_context rejects MINOR_VERSION / FLAGS. EGL_CONTEXT_MAJOR_VERSION has the value
+        // of EGL_CONTEXT_CLIENT_VERSION (0x3098), so keeping only that attribute asks for the same ES major version.
+        std::vector<EGLint> reduced;
+        for (const EGLint* a = attribs; *a != EGL_NONE; a += 2)
+            if (a[0] == EGL_CONTEXT_CLIENT_VERSION)
+                reduced.insert(reduced.end(), {a[0], a[1]});
+        reduced.push_back(EGL_NONE);
+        driver.retriedContext = true;
+        return driver.createContext(dpy, config, share, reduced.data());
+    }
 
-EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(const char* name)
-{
-    void* p = nullptr;
-    if (std::strcmp(name, "eglGetPlatformDisplay") == 0)
-        p = reinterpret_cast<void*>(&eglGetPlatformDisplay);
-    else if (std::strcmp(name, "eglCreatePlatformWindowSurface") == 0)
-        p = reinterpret_cast<void*>(&eglCreatePlatformWindowSurface);
-    else if (driver.getProcAddress != nullptr)
-        p = driver.getProcAddress(name);
-    if (p == nullptr && driver.gles != nullptr)
-        p = dlsym(driver.gles, name);
-    if (p == nullptr && driver.egl != nullptr)
-        p = dlsym(driver.egl, name);
-    __eglMustCastToProperFunctionPointerType fn = nullptr;
-    std::memcpy(&fn, &p, sizeof p);
-    return fn;
-}
+    EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(const char* name)
+    {
+        void* p = nullptr;
+        if (std::strcmp(name, "eglGetPlatformDisplay") == 0)
+            p = reinterpret_cast<void*>(&eglGetPlatformDisplay);
+        else if (std::strcmp(name, "eglCreatePlatformWindowSurface") == 0)
+            p = reinterpret_cast<void*>(&eglCreatePlatformWindowSurface);
+        else if (driver.getProcAddress != nullptr)
+            p = driver.getProcAddress(name);
+        if (p == nullptr && driver.gles != nullptr)
+            p = dlsym(driver.gles, name);
+        if (p == nullptr && driver.egl != nullptr)
+            p = dlsym(driver.egl, name);
+        __eglMustCastToProperFunctionPointerType fn = nullptr;
+        std::memcpy(&fn, &p, sizeof p);
+        return fn;
+    }
 } // extern "C"

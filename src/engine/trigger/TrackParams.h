@@ -4,7 +4,7 @@
 // applyPadParam; real-time safe, no allocation.
 //
 // Wire units (ParamChange::value = the ParamSpec units of core/params/catalogue/track.cpp):
-//   track.mode         0 SAMPLE, 1 MIDI, 2 THRU, 3 INSTRUMENT (core::model::TrackMode)
+//   track.mode         0 SAMPLE, 1 MIDI, 2 THRU, 3 INSTRUMENT, ... (core::model::TrackMode)
 //   track.triggerMode  0 ONE SHOT, 1 GATE (core::model::TriggerMode)
 //   track.chokeGroup   0 = none ("--"), 1–8
 //   track.inputSource  0 STEREO, 1 L, 2 R, 3 MONO (Thru tracks; the sampling input stage owns the input)
@@ -28,8 +28,47 @@ namespace engine::trigger
 using core::model::TrackMode;
 using core::model::TriggerMode;
 
-enum class PadMode : std::uint8_t { Play, Track, Mute, Slice, Scale }; // = ui::input::pads::PadMode, pads.mode
-enum class InputSource : std::uint8_t { Stereo, Left, Right, Mono };
+constexpr bool isPluginTrackMode(TrackMode mode) noexcept
+{
+    if constexpr (requires { TrackMode::Plugin; })
+    {
+        if (mode == TrackMode::Plugin)
+            return true;
+    }
+    if constexpr (requires { TrackMode::InProcessSynth; })
+    {
+        if (mode == TrackMode::InProcessSynth)
+            return true;
+    }
+    return false;
+}
+
+constexpr int maxTrackModeIndex() noexcept
+{
+    int maxVal = 7;
+    if constexpr (requires { TrackMode::Plugin; })
+    {
+        if (static_cast<int>(TrackMode::Plugin) > maxVal)
+            maxVal = static_cast<int>(TrackMode::Plugin);
+    }
+    return maxVal;
+}
+
+enum class PadMode : std::uint8_t
+{
+    Play,
+    Track,
+    Mute,
+    Slice,
+    Scale
+}; // = ui::input::pads::PadMode, pads.mode
+enum class InputSource : std::uint8_t
+{
+    Stereo,
+    Left,
+    Right,
+    Mono
+};
 
 inline constexpr std::array<std::int8_t, core::scales::kPads> kChromaticPads =
     core::scales::padTable(core::scales::kScaleMasks[0], 0, 0);
@@ -68,10 +107,25 @@ struct PadState // the surface (one for all scenes)
 
 enum class TrackField : std::uint8_t
 {
-    Mode, TriggerMode, ChokeGroup, InputSource, ScaleType, KeyShift, ScaleArea, MidiScaleType, MidiScaleRoot,
-    MidiScaleArea, Count
+    Mode,
+    TriggerMode,
+    ChokeGroup,
+    InputSource,
+    ScaleType,
+    KeyShift,
+    ScaleArea,
+    MidiScaleType,
+    MidiScaleRoot,
+    MidiScaleArea,
+    Count
 };
-enum class PadField : std::uint8_t { Mode, Selected, Shift, Count };
+enum class PadField : std::uint8_t
+{
+    Mode,
+    Selected,
+    Shift,
+    Count
+};
 
 struct TrackParamId
 {
@@ -85,7 +139,7 @@ struct PadParamId
 };
 // Set-up only (string ids never reach the audio thread). Every other id of track.cpp (padColor, velocity curve …) is
 // message-thread state the engine does not implement.
-inline constexpr std::array<TrackParamId, static_cast<std::size_t>(TrackField::Count)> kTrackParamIds {{
+inline constexpr std::array<TrackParamId, static_cast<std::size_t>(TrackField::Count)> kTrackParamIds{{
     {"track.mode", TrackField::Mode},
     {"track.triggerMode", TrackField::TriggerMode},
     {"track.chokeGroup", TrackField::ChokeGroup},
@@ -97,7 +151,7 @@ inline constexpr std::array<TrackParamId, static_cast<std::size_t>(TrackField::C
     {"scaleMidi.root", TrackField::MidiScaleRoot},
     {"scaleMidi.area", TrackField::MidiScaleArea},
 }};
-inline constexpr std::array<PadParamId, static_cast<std::size_t>(PadField::Count)> kPadParamIds {{
+inline constexpr std::array<PadParamId, static_cast<std::size_t>(PadField::Count)> kPadParamIds{{
     {"pads.mode", PadField::Mode},
     {"pads.selected", PadField::Selected},
     {"pads.shift", PadField::Shift},

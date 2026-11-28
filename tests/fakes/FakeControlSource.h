@@ -13,7 +13,10 @@ namespace fakes
 class FakeControlSource final : public io::ControlSource
 {
 public:
-    explicit FakeControlSource(engine::TriggerSink* triggers = nullptr, std::string id = "fake") : triggers_(triggers), id_(std::move(id)) {}
+    explicit FakeControlSource(engine::TriggerSink* triggers = nullptr, std::string id = "fake")
+        : triggers_(triggers), id_(std::move(id))
+    {
+    }
     std::string_view id() const override { return id_; }
     bool start(std::string& info) override
     {

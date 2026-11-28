@@ -64,7 +64,7 @@ TEST_CASE("slice.points: AREA pages 16 slices; pad 0 is the bottom-left = slice 
     CHECK(cs::sliceForPad(15, 0, 16) == 15);
     CHECK(cs::sliceForPad(0, 3, 64) == 48);
     CHECK(cs::sliceForPad(15, 3, 64) == 63);
-    CHECK(cs::sliceForPad(9, 0, 8) == -1); // 8 slices: pads 9–16 are empty
+    CHECK(cs::sliceForPad(9, 0, 8) == -1);  // 8 slices: pads 9–16 are empty
     CHECK(cs::sliceForPad(0, 9, 64) == 48); // area clamped
 }
 
@@ -78,9 +78,9 @@ TEST_CASE("slice.table: the engine table holds ≤ 65 offsets; pad → region is
     CHECK(t.windowOffset() == 2);
     CHECK(t.points[64] == 6400);
     CHECK(t.sliceForPad(0, t.windowOffset()) == 32);
-    CHECK(t.region(32) == cs::SliceRegion {3200, 3300});
-    CHECK(t.region(63) == cs::SliceRegion {6300, 6400});
-    CHECK(t.region(64) == cs::SliceRegion {});
+    CHECK(t.region(32) == cs::SliceRegion{3200, 3300});
+    CHECK(t.region(63) == cs::SliceRegion{6300, 6400});
+    CHECK(t.region(64) == cs::SliceRegion{});
     CHECK(t.snap(3249) == 3200);
     CHECK(t.snap(3250) == 3200); // tie → the earlier point
     CHECK(t.snap(3251) == 3300);
@@ -92,9 +92,9 @@ TEST_CASE("slice.table: the engine table holds ≤ 65 offsets; pad → region is
     // The engine's view: the table built for this buffer, else the default 16 equal slices.
     engine::voice::SliceRegion r;
     REQUIRE(engine::voice::sliceRegion(&t, 6400, 5, r));
-    CHECK(r == cs::SliceRegion {500, 600});
+    CHECK(r == cs::SliceRegion{500, 600});
     REQUIRE(engine::voice::sliceRegion(&t, 1600, 5, r)); // stale table (another sample): 16 equal slices
-    CHECK(r == cs::SliceRegion {500, 600});
+    CHECK(r == cs::SliceRegion{500, 600});
     CHECK_FALSE(engine::voice::sliceRegion(&t, 1600, 16, r));
     CHECK_FALSE(engine::voice::sliceRegion(nullptr, 0, 0, r));
 }

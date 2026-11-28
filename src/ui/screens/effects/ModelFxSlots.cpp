@@ -17,29 +17,33 @@
 
 namespace ui::fx
 {
-namespace
+core::model::ParamPath pathOf(Slot s, int scene, int track) noexcept
 {
-using core::model::ParamPath;
-using core::model::Scope;
-namespace efx = engine::fx;
-
-ParamPath pathOf(Slot s, int scene, int track) noexcept
-{
-    ParamPath p{};
+    core::model::ParamPath p{};
     p.scene = static_cast<std::uint8_t>((scene - 1) & 15);
     switch (s)
     {
     case Slot::Fx1:
     case Slot::Fx2:
-        p.scope = Scope::InsertFx;
+        p.scope = core::model::Scope::InsertFx;
         p.track = static_cast<std::uint8_t>((track - 1) & 15);
         p.slot = s == Slot::Fx2 ? 1 : 0;
         break;
-    case Slot::Send: p.scope = Scope::SendFx; break;
-    case Slot::Master: p.scope = Scope::MasterFx; break;
+    case Slot::Send:
+        p.scope = core::model::Scope::SendFx;
+        break;
+    case Slot::Master:
+        p.scope = core::model::Scope::MasterFx;
+        break;
     }
     return p;
 }
+
+namespace
+{
+using core::model::ParamPath;
+using core::model::Scope;
+namespace efx = engine::fx;
 
 std::uint16_t scopeOf(Slot s, int scene0, int track0) noexcept
 {
@@ -212,8 +216,8 @@ FxMode ModelFxSlots::mode(int scene) const
 void ModelFxSlots::setMode(int scene, FxMode m)
 {
     if (core::commands::hasProject(bus_))
-        bus_.execute(core::makeSetFxMode(static_cast<std::uint8_t>((scene - 1) & 15),
-                                         static_cast<core::model::FxMode>(m)));
+        bus_.execute(
+            core::makeSetFxMode(static_cast<std::uint8_t>((scene - 1) & 15), static_cast<core::model::FxMode>(m)));
     else
         local_.setMode(scene, m);
     ++changes_;
@@ -236,7 +240,8 @@ void forwardFxChanges(const core::ChangeSet& changes, const core::model::Project
             if (seen.test(key))
                 continue;
             seen.set(key);
-            postSlot(p.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)]
+            postSlot(p.scenes[static_cast<std::size_t>(s)]
+                         .tracks[static_cast<std::size_t>(t)]
                          .insertFx[static_cast<std::size_t>(u)],
                      u == 0 ? Slot::Fx1 : Slot::Fx2, s, t, bridge, params);
             continue;
@@ -246,7 +251,8 @@ void forwardFxChanges(const core::ChangeSet& changes, const core::model::Project
             continue;
         const std::string_view rest = std::string_view(path).substr(static_cast<std::size_t>(n));
         const auto& scene = p.scenes[static_cast<std::size_t>(s)];
-        auto once = [&](std::size_t key) {
+        auto once = [&](std::size_t key)
+        {
             if (seen.test(key))
                 return false;
             seen.set(key);
@@ -288,10 +294,14 @@ int EngineFxMeters::slotIndex(Slot s, int track) noexcept
 {
     switch (s)
     {
-    case Slot::Fx1: return efx::insertSlot((track - 1) & 15, 0);
-    case Slot::Fx2: return efx::insertSlot((track - 1) & 15, 1);
-    case Slot::Send: return efx::kSendSlot;
-    case Slot::Master: return efx::kMasterSlot;
+    case Slot::Fx1:
+        return efx::insertSlot((track - 1) & 15, 0);
+    case Slot::Fx2:
+        return efx::insertSlot((track - 1) & 15, 1);
+    case Slot::Send:
+        return efx::kSendSlot;
+    case Slot::Master:
+        return efx::kMasterSlot;
     }
     return -1;
 }

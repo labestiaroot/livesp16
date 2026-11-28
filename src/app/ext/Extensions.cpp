@@ -18,10 +18,16 @@ namespace ml = services::midilearn;
 constexpr const char* kToggleKey = "native.ext.trk.toggle";
 constexpr std::string_view kToggleParam = "ext.toggle.track"; // = engine::trigger::ext::ToggleLatch::kParamId
 
-core::ParamId paramId(std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }
+core::ParamId paramId(std::string_view id)
+{
+    return core::builtinParams().idOf(id).value_or(core::ParamId{});
+}
 
 // The live engine's hub (the first engine constructed claims it, core/util/midi), null without one.
-core::midi::MidiHub* hub() { return core::midi::liveHub(); }
+core::midi::MidiHub* hub()
+{
+    return core::midi::liveHub();
+}
 
 // The overlay lives as long as the process: the engine may still read it after this object is gone.
 core::midi::CcTable& overlayTable()
@@ -47,11 +53,13 @@ std::string num(double v)
 Extensions::Extensions(ExtEnv env) : env_(std::move(env))
 {
     if (env_.preference) // the flags from the preferences (UTILITY's SIXTEEN EXTENSIONS and EXTENSIONS rows)
-        flags::flags().setSource([pref = env_.preference](std::string_view key) -> std::optional<float> {
-            if (auto v = flags::environmentValue(key))
-                return v;
-            return pref(key);
-        });
+        flags::flags().setSource(
+            [pref = env_.preference](std::string_view key) -> std::optional<float>
+            {
+                if (auto v = flags::environmentValue(key))
+                    return v;
+                return pref(key);
+            });
 }
 
 Extensions::~Extensions()
@@ -61,8 +69,14 @@ Extensions::~Extensions()
         flags::flags().setSource(&flags::environmentValue);
 }
 
-bool Extensions::hasProject() const { return env_.bus != nullptr && core::commands::hasProject(*env_.bus); }
-const core::model::Project& Extensions::project() const { return core::commands::project(*env_.bus); }
+bool Extensions::hasProject() const
+{
+    return env_.bus != nullptr && core::commands::hasProject(*env_.bus);
+}
+const core::model::Project& Extensions::project() const
+{
+    return core::commands::project(*env_.bus);
+}
 
 void Extensions::log(const std::string& line) const
 {
@@ -81,13 +95,14 @@ void Extensions::syncToggles(const core::model::Project& p)
     for (int s = 0; s < 16; ++s)
         for (int t = 0; t < 16; ++t)
         {
-            const bool want = toggleOn_ && toggleOf(p.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)]);
+            const bool want =
+                toggleOn_ && toggleOf(p.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)]);
             const auto bit = static_cast<std::uint16_t>(1u << t);
             const bool posted = (postedToggles_[static_cast<std::size_t>(s)] & bit) != 0;
             if (want == posted)
                 continue;
             const auto scope = static_cast<std::uint16_t>((s << 4) | t);
-            if (! env_.bridge->post(engine::ParamChange {id, scope, want ? 1.0f : 0.0f, 0}))
+            if (! env_.bridge->post(engine::ParamChange{id, scope, want ? 1.0f : 0.0f, 0}))
                 continue; // the FIFO is full: tried again at the next change / frame
             postedToggles_[static_cast<std::size_t>(s)] =
                 static_cast<std::uint16_t>(want ? postedToggles_[static_cast<std::size_t>(s)] | bit
@@ -157,8 +172,8 @@ bool Extensions::onMidiUi(const core::midi::UiEvent& e)
                 storeLearnMap();
             const auto id = reg[b->target].id;
             log(std::string(ok ? "EXT LEARN bound" : "EXT LEARN refused") + " ch=" + std::to_string(b->channel) +
-                " cc=" + std::to_string(b->number) + " param=" + std::string(id) + " scope=" + std::to_string(b->scope) +
-                (ok ? std::string() : " (" + ok.error().message + ")"));
+                " cc=" + std::to_string(b->number) + " param=" + std::string(id) +
+                " scope=" + std::to_string(b->scope) + (ok ? std::string() : " (" + ok.error().message + ")"));
         }
         return true;
     }
@@ -170,8 +185,8 @@ bool Extensions::onMidiUi(const core::midi::UiEvent& e)
             env_.setRemote(*a.spec, a.scope, a.value);
         if (++learnApplied_ <= 16)
             log("EXT MIDI " + std::string(a.spec->id) + " scope=" + std::to_string(a.scope) + " value=" + num(a.value) +
-                " ch=" + std::to_string(m->channel) + " cc=" + std::to_string(m->number) + " cc_value=" +
-                std::to_string(m->value));
+                " ch=" + std::to_string(m->channel) + " cc=" + std::to_string(m->number) +
+                " cc_value=" + std::to_string(m->value));
     }
     return true;
 }
@@ -234,7 +249,8 @@ bool Extensions::command(const std::string& cmd, std::istringstream& in)
         std::string flag, value;
         in >> flag >> value;
         f.set(flag, onOff(value));
-        log("EXT FLAG " + flag + " " + (onOff(value) ? "on" : "off") + " (effective " + (f.isOn(flag) ? "on" : "off") + ")");
+        log("EXT FLAG " + flag + " " + (onOff(value) ? "on" : "off") + " (effective " + (f.isOn(flag) ? "on" : "off") +
+            ")");
         return true;
     }
     if (cmd == "ext-state")
@@ -245,8 +261,8 @@ bool Extensions::command(const std::string& cmd, std::istringstream& in)
                 for (int t = 0; t < 16; ++t)
                     if (toggleOf(project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)]))
                         toggles += (toggles.empty() ? "" : ",") + std::to_string(s + 1) + "." + std::to_string(t + 1);
-        log(std::string("EXT STATE enabled=") + (f.isOn(flags::kMaster) ? "1" : "0") + " toggle=" +
-            (f.isOn(flags::kToggle) ? "1" : "0") + " learn=" + (f.isOn(flags::kMidiLearn) ? "1" : "0") +
+        log(std::string("EXT STATE enabled=") + (f.isOn(flags::kMaster) ? "1" : "0") +
+            " toggle=" + (f.isOn(flags::kToggle) ? "1" : "0") + " learn=" + (f.isOn(flags::kMidiLearn) ? "1" : "0") +
             " export=" + (f.isOn(flags::kExport) ? "1" : "0") + " strip=" + (f.isOn(flags::kStripRecord) ? "1" : "0") +
             " toggles=" + (toggles.empty() ? "-" : toggles) + " bindings=" + std::to_string(learn_.bindings().size()) +
             " overlay=" + (fixed_ != nullptr ? "1" : "0"));
@@ -264,9 +280,10 @@ bool Extensions::command(const std::string& cmd, std::istringstream& in)
         }
         const int scene = project().settings.currentScene & 15;
         const bool on = onOff(value);
-        env_.bus->execute(core::commands::ext::setExtra(scene, track - 1, kToggleKey,
-                                                        on ? std::optional<std::string>("true") : std::nullopt, "TOGGLE"));
-        log("EXT TOGGLE scene=" + std::to_string(scene + 1) + " track=" + std::to_string(track) + " " + (on ? "on" : "off"));
+        env_.bus->execute(core::commands::ext::setExtra(
+            scene, track - 1, kToggleKey, on ? std::optional<std::string>("true") : std::nullopt, "TOGGLE"));
+        log("EXT TOGGLE scene=" + std::to_string(scene + 1) + " track=" + std::to_string(track) + " " +
+            (on ? "on" : "off"));
         return true;
     }
     if (cmd == "ext-learn")
@@ -298,7 +315,8 @@ bool Extensions::command(const std::string& cmd, std::istringstream& in)
     {
         int channel = 0, number = 0;
         in >> channel >> number;
-        const bool ok = learn_.remove(static_cast<std::uint8_t>(channel), ml::kStatusCc, static_cast<std::uint8_t>(number));
+        const bool ok =
+            learn_.remove(static_cast<std::uint8_t>(channel), ml::kStatusCc, static_cast<std::uint8_t>(number));
         if (ok)
             storeLearnMap();
         log("EXT UNLEARN ch=" + std::to_string(channel) + " cc=" + std::to_string(number) + (ok ? " ok" : " none"));
@@ -315,7 +333,8 @@ bool Extensions::command(const std::string& cmd, std::istringstream& in)
         }
         services::interop::sp16::ExportOptions o;
         o.name = name;
-        o.locate = [this](const core::model::SampleRef& ref) {
+        o.locate = [this](const core::model::SampleRef& ref)
+        {
             if (juce::File::isAbsolutePath(ref.path))
                 return juce::File(ref.path);
             if (env_.resolveSample)
@@ -328,8 +347,8 @@ bool Extensions::command(const std::string& cmd, std::istringstream& in)
         auto r = services::interop::sp16::exportProject(project(), juce::File(folder), o, report);
         for (const auto& line : report.lines())
             log("EXPORT " + line);
-        log(std::string("EXPORT ") + (r ? "ok file=" + report.projectFile.getFullPathName().toStdString()
-                                         : "FAILED " + r.error().message) +
+        log(std::string("EXPORT ") +
+            (r ? "ok file=" + report.projectFile.getFullPathName().toStdString() : "FAILED " + r.error().message) +
             " ms=" + std::to_string(static_cast<long>(juce::Time::getMillisecondCounterHiRes() - t0)));
         return true;
     }

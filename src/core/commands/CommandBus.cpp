@@ -176,8 +176,14 @@ struct CommandBus::Impl
 // ---- the adapter (CommandBusAccess.h) ------------------------------------------------------------------------------
 namespace
 {
-CommandBus::Impl& impl(CommandBus& bus) noexcept { return bus.impl(); }
-const CommandBus::Impl& impl(const CommandBus& bus) noexcept { return bus.impl(); }
+CommandBus::Impl& impl(CommandBus& bus) noexcept
+{
+    return bus.impl();
+}
+const CommandBus::Impl& impl(const CommandBus& bus) noexcept
+{
+    return bus.impl();
+}
 } // namespace
 
 // ---- CommandBus ---------------------------------------------------------------------------------------------------

@@ -30,7 +30,7 @@ void PreviewVoice::install(const SampleBuffer* buffer) noexcept
     {
         endHead(fading_);
         fading_ = head_;
-        head_ = Head {};
+        head_ = Head{};
         fadeHead(fading_, fadeFrames_);
     }
     if (buffer == nullptr || buffer->frames <= 0)
@@ -38,10 +38,13 @@ void PreviewVoice::install(const SampleBuffer* buffer) noexcept
     const double rate = buffer->sampleRate > 0.0 ? buffer->sampleRate / engineRate_ : 1.0; // 1 after LIB resampled
     Fixed step = kernels::toFixed(rate);
     step = step < 1 ? 1 : step;
-    beginHead(head_, buffer, Region {0, 0, buffer->frames, false, false}, step, InterpolatorKind::Hermite4);
+    beginHead(head_, buffer, Region{0, 0, buffer->frames, false, false}, step, InterpolatorKind::Hermite4);
 }
 
-void PreviewVoice::setGain(float g) noexcept { target_ = g < 0.0f ? 0.0f : g; }
+void PreviewVoice::setGain(float g) noexcept
+{
+    target_ = g < 0.0f ? 0.0f : g;
+}
 
 void PreviewVoice::render(float* auxL, float* auxR) noexcept
 {

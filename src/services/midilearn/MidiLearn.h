@@ -39,25 +39,25 @@
 
 namespace services::midilearn
 {
-inline constexpr std::string_view kCarrierId = "ext.midi.learn.cc";   // internal ParamSpec (catalogue ext_midi_learn)
+inline constexpr std::string_view kCarrierId = "ext.midi.learn.cc";     // internal ParamSpec (catalogue ext_midi_learn)
 inline constexpr std::string_view kExtrasKey = "native.ext.midi.learn"; // Project::extras
 inline constexpr std::uint8_t kStatusCc = 0xB0, kStatusNote = 0x90;
 
 // A learned source and its target, plus the scope that makes a parameter id a parameter *path* (scene / track).
 struct LearnBinding
 {
-    std::uint8_t channel = 1;          // 1–16
-    std::uint8_t status = kStatusCc;   // 0xB0 CC, 0x90 note
-    std::uint8_t number = 0;           // CC or note number 0–127
-    core::ParamId target {};
-    std::uint16_t scope = 0;           // the ParamChange scope of the path ((scene << 4) | track, scene, 0xFFFF …)
-    float lo = 0, hi = 1;              // 0–1 of the target's range
-    friend bool operator== (const LearnBinding&, const LearnBinding&) = default;
+    std::uint8_t channel = 1;        // 1–16
+    std::uint8_t status = kStatusCc; // 0xB0 CC, 0x90 note
+    std::uint8_t number = 0;         // CC or note number 0–127
+    core::ParamId target{};
+    std::uint16_t scope = 0; // the ParamChange scope of the path ((scene << 4) | track, scene, 0xFFFF …)
+    float lo = 0, hi = 1;    // 0–1 of the target's range
+    friend bool operator==(const LearnBinding&, const LearnBinding&) = default;
 };
 
 struct Message
 {
-    std::uint8_t channel = 1; // 1–16
+    std::uint8_t channel = 1;        // 1–16
     std::uint8_t status = kStatusCc; // 0xB0, 0x90 (velocity 0 = off), 0x80
     std::uint8_t number = 0, value = 0;
 };
@@ -88,11 +88,13 @@ public:
     // The bindings of `m` (appended to out); returns how many applied.
     int apply(const Message& m, const core::ParamRegistry&, std::vector<Applied>& out) const;
 
-    std::string toJson(const core::ParamRegistry&) const; // [{"ch":1,"st":176,"no":20,"param":"…","scope":0,"lo":0,"hi":1}]
-    static core::Result<LearnMap> fromJson(std::string_view, const core::ParamRegistry&, std::string* warnings = nullptr);
+    std::string
+    toJson(const core::ParamRegistry&) const; // [{"ch":1,"st":176,"no":20,"param":"…","scope":0,"lo":0,"hi":1}]
+    static core::Result<LearnMap> fromJson(std::string_view, const core::ParamRegistry&,
+                                           std::string* warnings = nullptr);
     static LearnMap load(const core::model::Project&, const core::ParamRegistry&, std::string* warnings = nullptr);
 
-    friend bool operator== (const LearnMap&, const LearnMap&) = default;
+    friend bool operator==(const LearnMap&, const LearnMap&) = default;
 
 private:
     std::vector<LearnBinding> bindings_;
@@ -110,7 +112,7 @@ public:
 
 private:
     bool armed_ = false;
-    core::ParamId target_ {};
+    core::ParamId target_{};
     std::uint16_t scope_ = 0;
     float lo_ = 0, hi_ = 1;
 };
@@ -119,5 +121,6 @@ private:
 void buildOverlay(const core::midi::CcTable& fixed, core::ParamId carrier, core::midi::CcTable& out) noexcept;
 bool fixedCc(const core::midi::CcTable& fixed, int cc) noexcept; // the fixed map owns this CC number
 // A carrier UiEvent back to the message: the channel is the receive channel of the event's track.
-std::optional<Message> decodeCarrier(const core::midi::UiEvent&, core::ParamId carrier, const core::model::MidiSettings&);
+std::optional<Message> decodeCarrier(const core::midi::UiEvent&, core::ParamId carrier,
+                                     const core::model::MidiSettings&);
 } // namespace services::midilearn

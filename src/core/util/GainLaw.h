@@ -38,8 +38,9 @@ public:
     // Table lookup, safe on the audio thread (no libm call per sample or per block).
     static float gain(int index) noexcept
     {
-        static const std::array<float, maxIndex + 1> table = [] {
-            std::array<float, maxIndex + 1> t {};
+        static const std::array<float, maxIndex + 1> table = []
+        {
+            std::array<float, maxIndex + 1> t{};
             for (int i = 0; i <= maxIndex; ++i)
                 t[static_cast<std::size_t>(i)] = static_cast<float>(gainExact(i));
             return t;

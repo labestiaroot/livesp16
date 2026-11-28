@@ -23,7 +23,7 @@ void LampModel::update(const UiState& s, double nowMs, PadColourFn padColour, co
         pad.hasContent = tr.hasContent;
         const int colour = padColour != nullptr ? padColour(context, t) : t;
         pad.rgb = theme::ledColour(theme::trackColour(colour)) & 0x00FFFFFFu; // blended in LED colours (a flash)
-        pad.lastHitMs = tr.lastHitMs > -1e8 ? tr.lastHitMs : -1e12; // never hit: steady colour, no flash
+        pad.lastHitMs = tr.lastHitMs > -1e8 ? tr.lastHitMs : -1e12;           // never hit: steady colour, no flash
         pad.selected = t == s.selectedTrack;
         pad.muted = tr.muted;
         pad.soloed = tr.soloed;

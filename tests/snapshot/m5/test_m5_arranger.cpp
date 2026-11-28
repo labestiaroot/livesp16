@@ -1,6 +1,6 @@
 // ARRANGER (arranger.md UID-575…583, screens.md UI-300…306): the mockup's song (5 rows, row 2 playing on its
-// first of 2 passes, row 4 focused) against arranger.svg; the table's computed POSITION / LENGTH; knobs 1–4 bound to the
-// focused row and END OF ARRANGEMENT appending; COPY / PASTE / DELETE + undo; SHIFT + DELETE confirmation; the
+// first of 2 passes, row 4 focused) against arranger.svg; the table's computed POSITION / LENGTH; knobs 1–4 bound to
+// the focused row and END OF ARRANGEMENT appending; COPY / PASTE / DELETE + undo; SHIFT + DELETE confirmation; the
 // follow-the-song rule; the keyboard-only workflow W10 (UI-420).
 #include "core/commands/arrangement/ArrangementCommands.h"
 #include "core/commands/scene/SceneCommands.h"
@@ -72,8 +72,7 @@ TEST_CASE("snapshot.m5.arranger: ARRANGER (song playing, row 4 focused) matches 
     CHECK(compare(ours, mock, L::canvas, "m5-arranger").match >= kGate);
 }
 
-TEST_CASE("m5ui.arranger: knobs edit the focused row, END appends, COPY / PASTE / DELETE are single undo steps",
-          "[m5]")
+TEST_CASE("m5ui.arranger: knobs edit the focused row, END appends, COPY / PASTE / DELETE are single undo steps", "[m5]")
 {
     M5Fixture m;
     REQUIRE(m.open("arranger"));
@@ -195,9 +194,9 @@ TEST_CASE("m5ui.keyboard_only.arranger: build and play a song with the UI-120 ke
     m.push();
     m.f.settle();
     REQUIRE(rows(m) == 2);
-    m.turnSel(-1);    // ',' → row 2
-    m.knob(2, 1);     // Ctrl+2, ↑: PATTERN 2
-    m.knob(3, 3);     // Ctrl+3, ↑↑↑: REPEAT 4
+    m.turnSel(-1); // ',' → row 2
+    m.knob(2, 1);  // Ctrl+2, ↑: PATTERN 2
+    m.knob(3, 3);  // Ctrl+3, ↑↑↑: REPEAT 4
     m.f.settle();
     CHECK(m.project().arrangement.sections[1].pattern == 1);
     CHECK(m.project().arrangement.sections[1].repeats == 4);
@@ -223,13 +222,13 @@ TEST_CASE("m5ui.keyboard_only.arranger: build and play a song with the UI-120 ke
     m.turnSel(-1); // ARRANGEMENT (rail)
     while (m.shell().railFocus() != 0)
         m.turnSel(-1);
-    m.push();      // off
-    m.turnSel(4);  // row 1
+    m.push();     // off
+    m.turnSel(4); // row 1
     m.f.press(io::Control::Shift);
-    m.push();      // off: the rail toggle
+    m.push(); // off: the rail toggle
     m.f.release(io::Control::Shift);
     CHECK(m.shell().railFocus() == 0);
-    m.push();      // ARRANGEMENT on again
+    m.push();                      // ARRANGEMENT on again
     m.click(io::Control::ExtUndo); // ⌘Z undoes the toggle, ⇧⌘Z redoes it — single steps
     CHECK_FALSE(m.project().settings.playArrangement);
     m.click(io::Control::ExtRedo);

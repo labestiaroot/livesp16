@@ -40,7 +40,7 @@ struct Signal
 void setUp(Compressor& c, bool rms, bool lookAhead)
 {
     c.prepare(44100.0, N);
-    c.setParam(0, 22.0f / 52.0f); // −30 dB
+    c.setParam(0, 22.0f / 52.0f);  // −30 dB
     c.setParam(1, 70.0f / 290.0f); // 8:1
     c.setParam(2, 0.004f);
     c.setParam(3, 0.02f);

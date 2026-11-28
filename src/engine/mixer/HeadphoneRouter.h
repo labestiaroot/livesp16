@@ -37,7 +37,22 @@
 namespace engine::mixer
 {
 // core::model::HeadphoneCue order (stored CueMaster, Cue12 … Cue78, Cue1 … Cue8).
-enum class Cue : std::uint8_t { Master, Out12, Out34, Out56, Out78, Mono1, Mono2, Mono3, Mono4, Mono5, Mono6, Mono7, Mono8 };
+enum class Cue : std::uint8_t
+{
+    Master,
+    Out12,
+    Out34,
+    Out56,
+    Out78,
+    Mono1,
+    Mono2,
+    Mono3,
+    Mono4,
+    Mono5,
+    Mono6,
+    Mono7,
+    Mono8
+};
 constexpr int kCues = 13;
 
 // What the headphones add on top of the cue (null = silent this block).
@@ -67,8 +82,8 @@ public:
     void prepare(double sampleRate) noexcept; // message thread: every fade and ramp settles on its target
 
     // ---- audio thread (block start) ----
-    void setCue(int cueIndex) noexcept;     // core::model::HeadphoneCue index 0–12
-    void setMode(AssignMode) noexcept;      // corrects an invalid cue (and restores it)
+    void setCue(int cueIndex) noexcept; // core::model::HeadphoneCue index 0–12
+    void setMode(AssignMode) noexcept;  // corrects an invalid cue (and restores it)
     void setLevel(float index0to127) noexcept;
     void setReferenceQuirk(bool on) noexcept { quirk_ = on; }
 
@@ -92,7 +107,12 @@ public:
     class Gate
     {
     public:
-        enum class Kind : std::uint8_t { Open, Closed, Buffer };
+        enum class Kind : std::uint8_t
+        {
+            Open,
+            Closed,
+            Buffer
+        };
         void reset(bool muted) noexcept;
         void set(bool muted) noexcept;
         Kind fill(float* out, int n) noexcept; // Buffer: out[0, n) written
@@ -115,8 +135,8 @@ private:
     routing::SelectorFade sel_;
     Gate gate_;
     GainRamp level_;
-    alignas(16) float selGain_[kBlockFrames] {};
-    alignas(16) float gateGain_[kBlockFrames] {};
-    alignas(16) float levelGain_[kBlockFrames] {};
+    alignas(16) float selGain_[kBlockFrames]{};
+    alignas(16) float gateGain_[kBlockFrames]{};
+    alignas(16) float levelGain_[kBlockFrames]{};
 };
 } // namespace engine::mixer

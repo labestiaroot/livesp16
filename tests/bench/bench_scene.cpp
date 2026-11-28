@@ -1,7 +1,7 @@
 // Scene/pattern switcher benchmarks (budget: "scene/pattern switcher ≤ 2 µs per block on
-// the A9" (2 000 cycles at 1 GHz). One iteration = one 64-frame block of step 5 (advance + the side effects into the real
-// engine::mixer::Mixer, a counting transport and event sink). The host is far faster than the A9: the gate is the A9
-// budget, the numbers rank and guard regressions; device-relative numbers come from scripts/emulator-bench.sh
+// the A9" (2 000 cycles at 1 GHz). One iteration = one 64-frame block of step 5 (advance + the side effects into the
+// real engine::mixer::Mixer, a counting transport and event sink). The host is far faster than the A9: the gate is the
+// A9 budget, the numbers rank and guard regressions; device-relative numbers come from scripts/emulator-bench.sh
 // bench_scene, hardware numbers are open.
 //
 //   bench_scene          the budget scenario: 120 BPM, a switch requested every bar with the STEP unit, cycling through
@@ -38,10 +38,10 @@ struct Rig
 {
     std::unique_ptr<engine::mixer::Mixer> mixer = std::make_unique<engine::mixer::Mixer>();
     engine::scene::ScenePatternSwitcher sw;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     CountingTransport transport;
     CountingEvents events;
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     std::int64_t block = 0;
     double ppqPerBlock = 0.0, nextRequest = 0.0, requestEvery = 4.0;
     int requested = 0;

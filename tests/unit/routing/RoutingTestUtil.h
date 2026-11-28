@@ -20,8 +20,14 @@ constexpr int kN = engine::kBlockFrames;
 using engine::mixer::AssignMode;
 using engine::mixer::OutAssign;
 
-inline constexpr OutAssign pair(int p) { return {static_cast<std::int8_t>(p), -1}; }
-inline constexpr OutAssign mono(int ch) { return {-1, static_cast<std::int8_t>(ch)}; }
+inline constexpr OutAssign pair(int p)
+{
+    return {static_cast<std::int8_t>(p), -1};
+}
+inline constexpr OutAssign mono(int ch)
+{
+    return {-1, static_cast<std::int8_t>(ch)};
+}
 
 // A bare OutputRouter fed with 16 track blocks (filled by the test) and a master block.
 struct RouterRig
@@ -29,8 +35,8 @@ struct RouterRig
     engine::mixer::OutputRouter router;
     std::unique_ptr<std::array<engine::stages::StereoBlock, engine::kTracks>> tracks =
         std::make_unique<std::array<engine::stages::StereoBlock, engine::kTracks>>();
-    engine::stages::StereoBlock master {};
-    engine::mixer::OutputBuffers out {};
+    engine::stages::StereoBlock master{};
+    engine::mixer::OutputBuffers out{};
     std::uint32_t valid = 0xFFFF;
 
     RouterRig() { router.prepare(44100.0, {}); }
@@ -69,8 +75,8 @@ struct ChainRig
     std::unique_ptr<engine::mixer::Mixer> mixer = std::make_unique<engine::mixer::Mixer>();
     std::unique_ptr<engine::mixer::OutputRouterStage> stage = std::make_unique<engine::mixer::OutputRouterStage>();
     std::unique_ptr<engine::stages::BlockBuffers> b = std::make_unique<engine::stages::BlockBuffers>();
-    engine::mixer::Hooks hooks {};
-    engine::BlockContext ctx {};
+    engine::mixer::Hooks hooks{};
+    engine::BlockContext ctx{};
 
     ChainRig()
     {

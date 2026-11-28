@@ -80,7 +80,7 @@ TEST_CASE("fx.compressor: the neutral defaults pass the signal within 1e-6 throu
     alignas(16) float sl[N], sr[N];
     engine::fx::FxShell shell;
     shell.prepare(*e, d->shell, 44100.0, engine::fx::SlotKind::Send, sl, sr);
-    (void) core::builtinParams(); // the catalogues record their defs when the registry is built
+    (void)core::builtinParams(); // the catalogues record their defs when the registry is built
     const auto* set = core::fx::effectParams("compressor");
     REQUIRE(set != nullptr);
     for (const auto& p : set->params)

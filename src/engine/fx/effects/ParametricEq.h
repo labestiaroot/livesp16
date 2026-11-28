@@ -3,7 +3,8 @@
 // (pinned commit 8901c97) in the Reference quirk profile; its goldens are tests/golden/eq2{,_48k}.
 //
 //   per 64-frame block: apply changed parameters (B1F, B1G, B1Q, B2F, B2G, B2Q, TYPE1, TYPE2) → band 1 → band 2
-//   one band:  ramp setup → stepped glide (one step per 44.1 samples: frequency ×1000^(1/250), Q ×10^0.02, gain ±0.04 dB)
+//   one band:  ramp setup → stepped glide (one step per 44.1 samples: frequency ×1000^(1/250), Q ×10^0.02, gain ±0.04
+//   dB)
 //              → the current stage's filter → the band's 44-sample GainRamp → the band's 132-sample gate (type
 //              switches and gated jumps above 38 frequency / 70 Q / 250 gain steps, FX-425/426)
 //   stages:    0 low shelf (+g), 1 low shelf (−g) then ×10^(g/20) = high shelf, 2 peak (+g), 3 LP 12 dB then
@@ -14,8 +15,8 @@
 // Parameters (stored step fractions v): k0/k3 frequency f = f32(powf(1000, v) · 20), k1/k4 gain dB = 45v − 30, k2/k5
 // Q = 0.1 + 9.9v. The frequency law calls the reference's single-precision powf: default builds use std::pow in double
 // rounded to float (≤ 6 ulp from it, FX-054: goldens at 1e-4); with parity maths (setOption(kOptParityMaths, 1), a
-// test-build hook) the fdlibm powf port of dsp/filter_fdlibm.h (goldens bit-exact). Options (descriptor options[i] → i):
-// 0 = type1 band 1 type, 1 = type2 band 2 type, both the app enum in the UI order of FX-069 {HPF 0, LPF 1, PEAK 2,
+// test-build hook) the fdlibm powf port of dsp/filter_fdlibm.h (goldens bit-exact). Options (descriptor options[i] →
+// i): 0 = type1 band 1 type, 1 = type2 band 2 type, both the app enum in the UI order of FX-069 {HPF 0, LPF 1, PEAK 2,
 // HI-SHELF 3, LO-SHELF 4} (FX-070), mapped to the reference's band type (BandType below) as 4 − v; values
 // outside 0…4 are clamped (FX-057, so the reference's type 5 null read, FX-481, is unreachable).
 //
@@ -100,8 +101,8 @@ private:
     struct Stage // 0x10-byte stage: the shelf/peak filter (types 0–2) or the bilinear biquad (3/4) + the band's gain
     {
         int kind = 0;
-        dsp::eq2::Shelf shelf{};     // types 0, 1 (low shelf), 2 (peak)
-        dsp::filt::Iir biquad{};     // types 3 (LP), 4 (HP)
+        dsp::eq2::Shelf shelf{}; // types 0, 1 (low shelf), 2 (peak)
+        dsp::filt::Iir biquad{}; // types 3 (LP), 4 (HP)
         float nyq = 22050.0f;
         double Q = 0.7071067811865476; // the biquad's
         float fc = 11027.5f;

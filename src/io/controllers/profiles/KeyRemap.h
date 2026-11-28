@@ -58,7 +58,13 @@ public:
     std::uint32_t version() const noexcept { return version_; } // bumps on every change (save, redraw)
 
     // KEYBOARD MAP capture: arm(); the next key down is captured (Esc cancels) instead of reaching the map.
-    void arm() noexcept { armed_ = true; captured_ = {}; cancelled_ = false; ready_ = false; }
+    void arm() noexcept
+    {
+        armed_ = true;
+        captured_ = {};
+        cancelled_ = false;
+        ready_ = false;
+    }
     void disarm() noexcept { armed_ = false; }
     bool armed() const noexcept { return armed_; }
     // True when a capture finished: `out` = the key (code 0 when cancelled or reserved: `cancelled`).
@@ -72,7 +78,7 @@ private:
     std::vector<KeyBinding> overrides_;
     std::uint32_t version_ = 0;
     bool armed_ = false, ready_ = false, cancelled_ = false;
-    KeyBinding captured_ {};
+    KeyBinding captured_{};
     int panelToggles_ = 0;
 };
 

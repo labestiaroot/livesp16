@@ -1,7 +1,7 @@
 // Distortion (spec 02-features/effects/distortion.md FX-1020…1024, FX-1060/1061, quirks FX-1080…1082; research
 // docs/effects/distortion.md F069–F074, CC BY 4.0). Operation for operation as the MIT model tools/fx/distortion.py
-// (classes Kernel = the reference's c_distortion, Distortion) in the Reference quirk profile, so tests/golden/distortion
-// matches it through the shell.
+// (classes Kernel = the reference's c_distortion, Distortion) in the Reference quirk profile, so
+// tests/golden/distortion matches it through the shell.
 //
 //   in → [1 HPF lo freq] → [2 LPF hi freq] → [3 stereo-linked auto-gain] → [4 drive + soft clip] → [5 ×0.7]
 //      → [6 LPF tone] → wet            (each stage over the whole block; the shell crossfades and adds the 10 Hz HPF)
@@ -26,7 +26,8 @@
 // unreachable (the shell always sends the parameters first, FX-056).
 //
 // NEON: the three one-poles run L/R in two lanes, the clipper 4 samples per vector; the auto-gain is scalar
-// and branchy. Budget 14k cycles / 64-frame block on the A9, the dearest insert (FX-051; tests/bench/fx/distortion.cpp).
+// and branchy. Budget 14k cycles / 64-frame block on the A9, the dearest insert (FX-051;
+// tests/bench/fx/distortion.cpp).
 #pragma once
 
 #include "engine/fx/EffectBase.h"
@@ -74,9 +75,9 @@ private:
     void clipStage(float* x) noexcept;
 
     double fs_ = 44100.0;
-    int kfs_ = 44100;      // the kernel's rate (44,100 in the Reference profile)
+    int kfs_ = 44100; // the kernel's rate (44,100 in the Reference profile)
     std::uint32_t quirks_ = 0;
-    float stored_[6]{};    // the six stored slot-14 values (FX-1060)
+    float stored_[6]{}; // the six stored slot-14 values (FX-1060)
     float invFs_ = 0.0f;
     float pDrive_ = 0.0f, drive_ = 1.0f, blend_ = 0.0f;
     float pThr_ = 0.1f, hi_ = 0.1f, lo_ = 0.0f;

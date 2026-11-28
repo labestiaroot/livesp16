@@ -42,8 +42,8 @@ TEST_CASE("mixer.laws: linear balance pan, fader and send gain law", "[mixer]")
         int pan;
         float l, r;
     };
-    for (const Case c : {Case {-64, 1.0f, 0.0f}, Case {-32, 1.0f, 0.5f}, Case {0, 1.0f, 1.0f}, Case {32, 0.5f, 1.0f},
-                         Case {64, 0.0f, 1.0f}, Case {-1, 1.0f, 63.0f / 64.0f}})
+    for (const Case c : {Case{-64, 1.0f, 0.0f}, Case{-32, 1.0f, 0.5f}, Case{0, 1.0f, 1.0f}, Case{32, 0.5f, 1.0f},
+                         Case{64, 0.0f, 1.0f}, Case{-1, 1.0f, 63.0f / 64.0f}})
     {
         INFO("pan " << c.pan);
         mixertest::Rig rig;
@@ -179,13 +179,13 @@ TEST_CASE("mixer.send: pre-fader, post-mute tap; Send FX Off returns silence; th
     rig.m().setStrip(0, 0, strip(0, -32, 127), 0);
     rig.m().prepare(44100.0, kN);
     rig.dc(1u);
-    CHECK(rig.b->mainBus.l[3] == 0.0f);                                  // fader 0
-    CHECK(rig.b->sendBus.l[3] == core::GainLaw::gain(127) * 0.5f);       // pre-fader
+    CHECK(rig.b->mainBus.l[3] == 0.0f);                                     // fader 0
+    CHECK(rig.b->sendBus.l[3] == core::GainLaw::gain(127) * 0.5f);          // pre-fader
     CHECK(rig.b->sendBus.r[3] == 0.5f * (core::GainLaw::gain(127) * 0.5f)); // post-pan
-    CHECK(rig.b->master.l[3] == 0.0f);                                   // Send FX Off: no return
+    CHECK(rig.b->master.l[3] == 0.0f);                                      // Send FX Off: no return
     CHECK_FALSE(rig.m().sendReturnActive());
 
-    Scale sendFx {0.5f}, masterFx {0.0f};
+    Scale sendFx{0.5f}, masterFx{0.0f};
     rig.hooks.sendFx = &sendFx;
     rig.hooks.masterFx = &masterFx; // kills the main bus: what is left on the master is the return alone
     rig.m().setStrip(0, 0, strip(100, 0, 127), 0);
@@ -212,7 +212,7 @@ TEST_CASE("mixer.master: master fader, return level, aux after the master fader,
     for (int i = 0; i < kN; ++i)
         rig.b->aux.l[i] = rig.b->aux.r[i] = 0.25f;
     rig.dc(1u);
-    const float master = core::GainLaw::gain(50) + 0.25f; // aux is not scaled by the master fader
+    const float master = core::GainLaw::gain(50) + 0.25f;                   // aux is not scaled by the master fader
     CHECK(rig.m().meters().peak[engine::mixer::kMeterMaster][0] == master); // metered before the trim
     CHECK(rig.b->master.l[9] == master * engine::mixer::outputTrimGain(512));
     CHECK(rig.m().global(GlobalParam::MasterVolume) == 50);
@@ -270,7 +270,8 @@ TEST_CASE("mixer.limiter: transparent at -3.1 dBFS, never above -0.3 dBFS, monot
     rig.m().setGlobal(GlobalParam::MasterLimiter, 1.0f);
     rig.dc(1u, 2.0f);
     CHECK(static_cast<double>(rig.b->master.l[0]) <= ceiling);
-    CHECK((rig.m().meters().clip >> engine::mixer::kMeterMaster & 1u) == 0u); // track 1 itself still clips (pre-limiter)
+    CHECK((rig.m().meters().clip >> engine::mixer::kMeterMaster & 1u) ==
+          0u); // track 1 itself still clips (pre-limiter)
 }
 
 TEST_CASE("mixer.trim: MIX-060 output trim 0 = mute, 1 = -60.0 dB, linear in dB to 1023 = 0 dB", "[mixer]")
@@ -313,8 +314,8 @@ TEST_CASE("mixer.hardMute: cuts at once (no ramp, tails included), fades back in
 TEST_CASE("mixer.locks: volume/pan/send/mute locks apply from their frame, revert, or hold", "[mixer]")
 {
     mixertest::Rig rig;
-    float values[35] {};
-    std::uint8_t change[35] {};
+    float values[35]{};
+    std::uint8_t change[35]{};
     mixertest::FakeLockSet locks;
     locks.values = values;
     locks.change = change;
@@ -382,7 +383,7 @@ TEST_CASE("mixer.silent: a silent track skips the strip but keeps its ramps exac
 TEST_CASE("mixer.realtime: 16 strips with ramps, hooks, limiter and meters never allocate", "[mixer][realtime]")
 {
     mixertest::Rig rig;
-    Scale fx {0.7f};
+    Scale fx{0.7f};
     rig.hooks.sendFx = &fx;
     rig.hooks.masterFx = &fx;
     rig.m().setGlobal(GlobalParam::MasterLimiter, 1.0f);

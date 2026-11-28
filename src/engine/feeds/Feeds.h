@@ -64,7 +64,10 @@ public:
         frames_ += frames;
     }
     void addSendPeak(float l, float r) noexcept { maxInto(sendPeak_, l, r); }
-    void addTrackPeak(int track, float l, float r) noexcept { maxInto(trackPeak_[static_cast<std::size_t>(track)], l, r); }
+    void addTrackPeak(int track, float l, float r) noexcept
+    {
+        maxInto(trackPeak_[static_cast<std::size_t>(track)], l, r);
+    }
 
     void setAfsOverLevel(float v) noexcept { afsOverLevel_ = v; } // already held by the slot: the latest value
 
@@ -74,7 +77,8 @@ public:
         m.blockIndex = blockIndex;
         m.masterPeak = masterPeak_;
         const float inv = frames_ > 0 ? 1.0f / static_cast<float>(frames_) : 0.0f;
-        m.masterRms = {std::sqrt(masterSum_[0] * inv), std::sqrt(masterSum_[1] * inv)}; // once per period, not per sample
+        m.masterRms = {std::sqrt(masterSum_[0] * inv),
+                       std::sqrt(masterSum_[1] * inv)}; // once per period, not per sample
         m.sendPeak = sendPeak_;
         m.inputPeak = inputPeak_;
         m.trackPeak = trackPeak_;
@@ -95,8 +99,8 @@ private:
         p[1] = b > p[1] ? b : p[1];
     }
 
-    std::array<float, 2> masterPeak_ {}, masterSum_ {}, sendPeak_ {}, inputPeak_ {};
-    std::array<std::array<float, 2>, kTracks> trackPeak_ {};
+    std::array<float, 2> masterPeak_{}, masterSum_{}, sendPeak_{}, inputPeak_{};
+    std::array<std::array<float, 2>, kTracks> trackPeak_{};
     float afsOverLevel_ = 0.0f;
     int frames_ = 0;
 };

@@ -83,8 +83,8 @@ int KeyboardSource::codeFor(const juce::KeyPress& k) noexcept
 
 unsigned KeyboardSource::modsFor(const juce::ModifierKeys& m) noexcept
 {
-    return (m.isShiftDown() ? kModShift : 0u) | (m.isCtrlDown() ? kModCtrl : 0u) | (m.isAltDown() ? kModAlt : 0u)
-         | (m.isCommandDown() && ! m.isCtrlDown() ? kModCmd : 0u);
+    return (m.isShiftDown() ? kModShift : 0u) | (m.isCtrlDown() ? kModCtrl : 0u) | (m.isAltDown() ? kModAlt : 0u) |
+           (m.isCommandDown() && ! m.isCtrlDown() ? kModCmd : 0u);
 }
 
 bool KeyboardSource::keyPressed(const juce::KeyPress& k, juce::Component*)

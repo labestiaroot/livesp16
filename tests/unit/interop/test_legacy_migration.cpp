@@ -150,7 +150,10 @@ std::vector<std::string> migrate(juce::var& root, int from = 2)
     return applied;
 }
 
-const juce::var& firstPattern(const juce::var& root) { return root["patterns"][0]["patterns"][0]; }
+const juce::var& firstPattern(const juce::var& root)
+{
+    return root["patterns"][0]["patterns"][0];
+}
 } // namespace
 
 // ------------------------------------------------------------------------------------------------ stock → sixteen
@@ -181,9 +184,9 @@ TEST_CASE("sp16 import: every step lands on its own track and step (track-major 
     CHECK(lockValue(p, 1, 1, 3, 3, "playback.pitch") == -5.0f);
     CHECK(lockValue(p, 1, 1, 7, 3, "playback.pitch") == 12.0f);
     CHECK(lockValue(p, 1, 1, 7, 3, "track.pan") == -29.0f);
-    CHECK(lockValue(p, 1, 1, 1, 4, "env.attack") == 70.0f);   // k/127 on the device = index k in the model
+    CHECK(lockValue(p, 1, 1, 1, 4, "env.attack") == 70.0f); // k/127 on the device = index k in the model
     CHECK(lockValue(p, 1, 1, 1, 4, "env.hold") == 100.0f);
-    CHECK(lockValue(p, 1, 1, 1, 4, "env.release") == 92.0f);  // importer 1 made 93 of it (round(92 × 128 / 127))
+    CHECK(lockValue(p, 1, 1, 1, 4, "env.release") == 92.0f); // importer 1 made 93 of it (round(92 × 128 / 127))
     CHECK(lockValue(p, 1, 1, 9, 4, "env.release") == 18.0f);
     CHECK(lockValue(p, 1, 1, 9, 4, "track.volume") == 90.0f);
     CHECK(lockValue(p, 1, 1, 9, 4, "track.sendAmount") == 61.0f);
@@ -263,7 +266,8 @@ TEST_CASE("sp16 import: the records it writes back name their own track and step
                 continue;
             const auto stored = decodeSteps(pn.prop("Steps")->bin);
             REQUIRE(stored);
-            const auto written = encodePattern(sc.patterns[static_cast<std::size_t>(*q % 16)], ParamIndexMap::builtin(), &fx);
+            const auto written =
+                encodePattern(sc.patterns[static_cast<std::size_t>(*q % 16)], ParamIndexMap::builtin(), &fx);
             CHECK(written == stored.value());
             for (std::size_t k = 0; k < written.size(); ++k)
                 if (written[k].programmed())
@@ -394,7 +398,8 @@ TEST_CASE("migration v2 → v3: unit cases on the migration root", "[interop][mi
             { "track": 2, "step": 1, "trigger": 0, "velocity": 127 },
             { "track": 1, "step": 2, "trigger": 15, "velocity": 80 },
             { "track": 1, "step": 3, "trigger": 11, "velocity": 70, "type": "Half" } ],
-            "_extras": [ { "key": "sp16.PatternData.value2", "encoding": "base64", "value": ")" + blob + R"(" },
+            "_extras": [ { "key": "sp16.PatternData.value2", "encoding": "base64", "value": ")" +
+                           blob + R"(" },
                          { "key": "sp16.step[0].track[4]", "encoding": "json", "value": "{\"vct\":{\"3\":1}}" },
                          { "key": "sp16.step[0].track[1]", "encoding": "json", "value": "{\"vct\":{\"4\":1}}" },
                          { "key": "sp16.step[0].track[6]", "encoding": "json", "value": "{\"words\":{\"9\":5}}" } ] })");
@@ -428,17 +433,20 @@ TEST_CASE("migration v2 → v3: unit cases on the migration root", "[interop][mi
     SECTION("HOLD / RELEASE locks of moved cells: round(k·128/127) back to k, 127 to INFINITY; edited ones stay")
     {
         constexpr int kK127 = 16513;
-        const auto word = [&](int k, int ordinal) { return juce::String(static_cast<juce::int64>(k * kK127) << 8 | ordinal); };
+        const auto word = [&](int k, int ordinal)
+        { return juce::String(static_cast<juce::int64>(k * kK127) << 8 | ordinal); };
         const auto blob = value2Blob({{16, 16}, {32, 32}});
         // k = 16: old (step 2, track 1) holds track 1 step 17; k = 32: old (step 3, track 1) holds track 1 step 33.
         auto root = rootV2(R"({ "index": 1, "steps": [
             { "track": 1, "step": 2, "trigger": 0, "velocity": 127, "locks": { "hold": 93, "release": 128 } },
             { "track": 1, "step": 3, "trigger": 0, "velocity": 127, "locks": { "release": 50 } } ],
-            "_extras": [ { "key": "sp16.PatternData.value2", "encoding": "base64", "value": ")" + blob + R"(" },
+            "_extras": [ { "key": "sp16.PatternData.value2", "encoding": "base64", "value": ")" +
+                           blob + R"(" },
                 { "key": "sp16.step[1].track[0]", "encoding": "json",
-                  "value": "{\"words\":{\"6\":)" + word(92, 6) + R"(,\"7\":)" + word(127, 7) + R"(}}" },
-                { "key": "sp16.step[2].track[0]", "encoding": "json", "value": "{\"words\":{\"7\":)" + word(40, 7) +
-                           R"(}}" } ] })");
+                  "value": "{\"words\":{\"6\":)" +
+                           word(92, 6) + R"(,\"7\":)" + word(127, 7) + R"(}}" },
+                { "key": "sp16.step[2].track[0]", "encoding": "json", "value": "{\"words\":{\"7\":)" +
+                           word(40, 7) + R"(}}" } ] })");
         migrate(root);
         const auto* steps = firstPattern(root)["steps"].getArray();
         REQUIRE(steps->size() == 2);
@@ -452,8 +460,9 @@ TEST_CASE("migration v2 → v3: unit cases on the migration root", "[interop][mi
     }
     SECTION("envelope norms of an import: k/127 → k/128; 0, 1 and k/128 values stay")
     {
-        auto root = rootV2(R"({ "index": 1 })", R"([ { "key": "sp16.ProjectData.x", "encoding": "text", "value": "1" } ])",
-                           R"({ "attack": 0.07874015718698502, "hold": 1.0, "release": 0.5 })");
+        auto root =
+            rootV2(R"({ "index": 1 })", R"([ { "key": "sp16.ProjectData.x", "encoding": "text", "value": "1" } ])",
+                   R"({ "attack": 0.07874015718698502, "hold": 1.0, "release": 0.5 })");
         const auto notes = migrate(root);
         const auto& env = root["project"]["scenes"][0]["tracks"][0]["ampEnv"];
         CHECK(static_cast<double>(env["attack"]) == static_cast<double>(core::ampenv::storedFromIndex(10)));
@@ -481,7 +490,8 @@ TEST_CASE("migration v2 → v3: unit cases on the migration root", "[interop][mi
     }
 }
 
-TEST_CASE("migration: v1 bundles chain through v2, v3 and v4 to v5; a newer bundle opens read-only", "[interop][migration]")
+TEST_CASE("migration: v1 bundles chain through v2, v3 and v4 to v5; a newer bundle opens read-only",
+          "[interop][migration]")
 {
     for (const char* name : {"default.sixteen", "beat.sixteen", "random-42.sixteen"})
     {
@@ -518,7 +528,8 @@ TEST_CASE("migration: v1 bundles chain through v2, v3 and v4 to v5; a newer bund
         const auto text = file.loadFileAsString();
         const auto from = "\"version\": " + juce::String(store::kSchemaVersion) + " }";
         REQUIRE(text.contains(from));
-        REQUIRE(file.replaceWithText(text.replace(from, "\"version\": " + juce::String(store::kSchemaVersion + 1) + " }")));
+        REQUIRE(
+            file.replaceWithText(text.replace(from, "\"version\": " + juce::String(store::kSchemaVersion + 1) + " }")));
     }
     const auto o = openNative(dir);
     CHECK(o.report.readOnly);

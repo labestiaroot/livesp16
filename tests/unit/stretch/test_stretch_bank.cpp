@@ -26,7 +26,8 @@ TEST_CASE("stretch bank: prepare builds the default backend", "[stretch][bank]")
     CHECK(bank.scratch(1) != nullptr);
 }
 
-TEST_CASE("stretch bank: select queues a set, the audio thread installs it, collect frees the old one", "[stretch][bank]")
+TEST_CASE("stretch bank: select queues a set, the audio thread installs it, collect frees the old one",
+          "[stretch][bank]")
 {
     StretcherBank bank;
     bank.prepare(44100.0, 64);
@@ -97,7 +98,7 @@ TEST_CASE("stretch bank: the governor sees last block's players", "[stretch][ban
 
 TEST_CASE("stretch bank: the engine prepares one bank and installs a selected backend", "[stretch][bank]")
 {
-    engine::Engine e({}, engine::EngineOptions {.testTone = false});
+    engine::Engine e({}, engine::EngineOptions{.testTone = false});
     e.prepare(44100.0, 256);
     CHECK(e.stretchBank().installedName() == StretcherBank::kDefaultBackend);
     REQUIRE(e.stretchBank().select("pvoc"));

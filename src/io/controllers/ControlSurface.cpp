@@ -17,31 +17,54 @@ struct Named
 
 // Single controls (groups pad/step/bar/enc/strip.led are parsed by prefix below).
 constexpr Named singles[] = {
-    {Control::PadModeTrack, "padmode.track", "PadModeTrack"}, {Control::PadModeMute, "padmode.mute", "PadModeMute"},
-    {Control::PadModeSlice, "padmode.slice", "PadModeSlice"}, {Control::PadModeScale, "padmode.scale", "PadModeScale"},
-    {Control::Scene, "scene", "Scene"}, {Control::Pattern, "pattern", "Pattern"},
-    {Control::Selector, "sel", "Selector"}, {Control::SelectorPush, "sel.push", "SelectorPush"},
-    {Control::Play, "play", "Play"}, {Control::Stop, "stop", "Stop"}, {Control::Rec, "rec", "Rec"},
-    {Control::Shift, "shift", "Shift"}, {Control::Back, "back", "Back"}, {Control::Home, "home", "Home"},
-    {Control::StripMode, "strip.mode", "StripMode"}, {Control::StripHold, "strip.hold", "StripHold"},
-    {Control::AfsActive, "afs.active", "AfsActive"}, {Control::AfsDrive, "afs.drive", "AfsDrive"},
-    {Control::AfsCutoff, "afs.cutoff", "AfsCutoff"}, {Control::AfsResonance, "afs.resonance", "AfsResonance"},
-    {Control::AfsHpCutoff, "afs.hpCutoff", "AfsHpCutoff"}, {Control::MainVolume, "main.volume", "MainVolume"},
+    {Control::PadModeTrack, "padmode.track", "PadModeTrack"},
+    {Control::PadModeMute, "padmode.mute", "PadModeMute"},
+    {Control::PadModeSlice, "padmode.slice", "PadModeSlice"},
+    {Control::PadModeScale, "padmode.scale", "PadModeScale"},
+    {Control::Scene, "scene", "Scene"},
+    {Control::Pattern, "pattern", "Pattern"},
+    {Control::Selector, "sel", "Selector"},
+    {Control::SelectorPush, "sel.push", "SelectorPush"},
+    {Control::Play, "play", "Play"},
+    {Control::Stop, "stop", "Stop"},
+    {Control::Rec, "rec", "Rec"},
+    {Control::Shift, "shift", "Shift"},
+    {Control::Back, "back", "Back"},
+    {Control::Home, "home", "Home"},
+    {Control::StripMode, "strip.mode", "StripMode"},
+    {Control::StripHold, "strip.hold", "StripHold"},
+    {Control::AfsActive, "afs.active", "AfsActive"},
+    {Control::AfsDrive, "afs.drive", "AfsDrive"},
+    {Control::AfsCutoff, "afs.cutoff", "AfsCutoff"},
+    {Control::AfsResonance, "afs.resonance", "AfsResonance"},
+    {Control::AfsHpCutoff, "afs.hpCutoff", "AfsHpCutoff"},
+    {Control::MainVolume, "main.volume", "MainVolume"},
     {Control::StripModePitch, "stripmode.pitch", "StripModePitch"},
     {Control::StripModeRepeat, "stripmode.repeat", "StripModeRepeat"},
     {Control::StripModeUser1, "stripmode.user1", "StripModeUser1"},
-    {Control::StripModeUser2, "stripmode.user2", "StripModeUser2"}, {Control::AfsOver, "afs.over", "AfsOver"},
-    {Control::ExtCopy, "ext.copy", "ExtCopy"}, {Control::ExtPaste, "ext.paste", "ExtPaste"},
-    {Control::ExtClear, "ext.clear", "ExtClear"}, {Control::ExtUndo, "ext.undo", "ExtUndo"},
-    {Control::ExtRedo, "ext.redo", "ExtRedo"}, {Control::ExtCue, "ext.cue", "ExtCue"},
-    {Control::ExtErase, "ext.erase", "ExtErase"}, {Control::ExtTap, "ext.tap", "ExtTap"},
-    {Control::ExtNudgeDown, "ext.nudgeDown", "ExtNudgeDown"}, {Control::ExtNudgeUp, "ext.nudgeUp", "ExtNudgeUp"},
-    {Control::ExtAccent, "ext.accent", "ExtAccent"}, {Control::ExtMixer, "ext.mixer", "ExtMixer"},
-    {Control::ExtBrowse, "ext.browse", "ExtBrowse"}, {Control::ExtUtility, "ext.utility", "ExtUtility"},
-    {Control::ExtProject, "ext.project", "ExtProject"}, {Control::Strip, "strip", "Strip"},
+    {Control::StripModeUser2, "stripmode.user2", "StripModeUser2"},
+    {Control::AfsOver, "afs.over", "AfsOver"},
+    {Control::ExtCopy, "ext.copy", "ExtCopy"},
+    {Control::ExtPaste, "ext.paste", "ExtPaste"},
+    {Control::ExtClear, "ext.clear", "ExtClear"},
+    {Control::ExtUndo, "ext.undo", "ExtUndo"},
+    {Control::ExtRedo, "ext.redo", "ExtRedo"},
+    {Control::ExtCue, "ext.cue", "ExtCue"},
+    {Control::ExtErase, "ext.erase", "ExtErase"},
+    {Control::ExtTap, "ext.tap", "ExtTap"},
+    {Control::ExtNudgeDown, "ext.nudgeDown", "ExtNudgeDown"},
+    {Control::ExtNudgeUp, "ext.nudgeUp", "ExtNudgeUp"},
+    {Control::ExtAccent, "ext.accent", "ExtAccent"},
+    {Control::ExtMixer, "ext.mixer", "ExtMixer"},
+    {Control::ExtBrowse, "ext.browse", "ExtBrowse"},
+    {Control::ExtUtility, "ext.utility", "ExtUtility"},
+    {Control::ExtProject, "ext.project", "ExtProject"},
+    {Control::Strip, "strip", "Strip"},
     {Control::Screen, "screen", "Screen"},
+    {Control::UsbStop, "usb.stop", "UsbStop"},
     // aliases accepted on input only (nameOf never returns them)
-    {Control::Selector, "selector", "Sel"}, {Control::SelectorPush, "selector.push", "SelPush"},
+    {Control::Selector, "selector", "Sel"},
+    {Control::SelectorPush, "selector.push", "SelPush"},
 };
 
 struct Group
@@ -61,8 +84,8 @@ constexpr Group groups[] = {
 // Spec names of every group member, built once (nameOf returns views into this table).
 struct GroupNames
 {
-    std::array<std::array<char, 16>, 50> text {};
-    std::array<std::uint8_t, 50> length {};
+    std::array<std::array<char, 16>, 50> text{};
+    std::array<std::uint8_t, 50> length{};
     GroupNames()
     {
         int k = 0;
@@ -88,7 +111,7 @@ std::optional<int> numberAfter(std::string_view name, std::string_view prefix) n
     const auto digits = name.substr(prefix.size());
     int n = 0;
     const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), n);
-    if (ec != std::errc {} || end != digits.data() + digits.size())
+    if (ec != std::errc{} || end != digits.data() + digits.size())
         return std::nullopt;
     return n;
 }

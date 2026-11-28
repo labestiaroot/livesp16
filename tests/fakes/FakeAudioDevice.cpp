@@ -39,8 +39,8 @@ bool FakeAudioDevice::runPeriods(int periods, int frames)
     {
         {
             core::rt::ScopedRealtimeThread realtime; // the processor runs under the real-time contract
-            processor_->process({out_.data(), static_cast<int>(platform::AudioPort::Count), nullptr, 0, frames,
-                                 periods_ * 1000000ull});
+            processor_->process(
+                {out_.data(), static_cast<int>(platform::AudioPort::Count), nullptr, 0, frames, periods_ * 1000000ull});
         }
         capturedL_.insert(capturedL_.end(), out_[0], out_[0] + frames);
         capturedR_.insert(capturedR_.end(), out_[1], out_[1] + frames);

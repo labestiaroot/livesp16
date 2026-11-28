@@ -16,9 +16,9 @@
 #include <cstdint>
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
- #define APP_MIXER_HAVE_NEON 1
+#define APP_MIXER_HAVE_NEON 1
 #else
- #define APP_MIXER_HAVE_NEON 0
+#define APP_MIXER_HAVE_NEON 0
 #endif
 
 namespace engine::mixer::kernels
@@ -41,14 +41,14 @@ struct StereoMeter
 // One strip (pan → mute → send tap → fader → buses). n is a multiple of 4 (the engine block is 64).
 struct StripArgs
 {
-    float* l = nullptr;            // the track block, in place: holds the post-fader signal afterwards
+    float* l = nullptr; // the track block, in place: holds the post-fader signal afterwards
     float* r = nullptr;
-    float* mainL = nullptr;        // main bus (+=)
+    float* mainL = nullptr; // main bus (+=)
     float* mainR = nullptr;
-    float* sendL = nullptr;        // send bus (+=), tapped post-mute and pre-fader; null = no send tap this block
+    float* sendL = nullptr; // send bus (+=), tapped post-mute and pre-fader; null = no send tap this block
     float* sendR = nullptr;
-    const float* gains = nullptr;  // rampGains: 4 × n interleaved per frame; else the 4 constant gains
-    const float* mute = nullptr;   // n per-frame mute gains; null = open (gain 1, no multiply)
+    const float* gains = nullptr; // rampGains: 4 × n interleaved per frame; else the 4 constant gains
+    const float* mute = nullptr;  // n per-frame mute gains; null = open (gain 1, no multiply)
     bool rampGains = false;
 };
 
@@ -87,13 +87,25 @@ namespace active = neon;
 namespace active = scalar;
 #endif
 
-inline StereoMeter strip(const StripArgs& a, int n) noexcept { return active::strip(a, n); }
+inline StereoMeter strip(const StripArgs& a, int n) noexcept
+{
+    return active::strip(a, n);
+}
 inline StereoMeter unity(const float* l, const float* r, float* mainL, float* mainR, int n) noexcept
 {
     return active::unity(l, r, mainL, mainR, n);
 }
-inline void rampFill(const Ramp4& s, float* out, float* accOut, int n) noexcept { active::rampFill(s, out, accOut, n); }
-inline StereoMeter meter(const float* l, const float* r, int n) noexcept { return active::meter(l, r, n); }
+inline void rampFill(const Ramp4& s, float* out, float* accOut, int n) noexcept
+{
+    active::rampFill(s, out, accOut, n);
+}
+inline StereoMeter meter(const float* l, const float* r, int n) noexcept
+{
+    return active::meter(l, r, n);
+}
 
-constexpr bool hasNeon() noexcept { return APP_MIXER_HAVE_NEON != 0; }
+constexpr bool hasNeon() noexcept
+{
+    return APP_MIXER_HAVE_NEON != 0;
+}
 } // namespace engine::mixer::kernels

@@ -55,7 +55,12 @@ public:
     double sampleBpm(const SampleBuffer* b) noexcept; // the known or estimated BPM of `b` (0 without a buffer)
     StretchPlan plan(StretchMode mode, float cents, const SampleBuffer* b) noexcept;
 
-    enum class Start : std::uint8_t { Stretched, Resample, Deferred };
+    enum class Start : std::uint8_t
+    {
+        Stretched,
+        Resample,
+        Deferred
+    };
     // Resample: no lane ("none" backend, no bank) or the governor holds new MASTER TEMPO notes; Deferred: this
     // block's priming budget is spent (try again at the next block).
     Start begin(const StretchPlan& p) noexcept;
@@ -86,7 +91,7 @@ private:
     double timeRatio_ = 1.0, pitch_ = 1.0;
     double inValid_ = 0.0, inMapped_ = 0.0; // head frames fed before the region end / input covered by the output
 
-    alignas(16) float tail_[2][kMaxTail] {};
+    alignas(16) float tail_[2][kMaxTail]{};
     int tailLen_ = 0, tailPos_ = 0;
 };
 } // namespace engine::voice::stretch

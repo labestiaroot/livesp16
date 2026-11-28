@@ -42,14 +42,28 @@ namespace engine::mixer
 {
 // The logical outputs: the first six are engine::OutPort / platform::AudioPort in the same order; Resample
 // is the internal copy of the master for the sampler (never a device port).
-enum class LogicalOut : std::uint8_t { Main, Out34, Out56, Out78, Headphones, AfsSend, Resample, Count };
+enum class LogicalOut : std::uint8_t
+{
+    Main,
+    Out34,
+    Out56,
+    Out78,
+    Headphones,
+    AfsSend,
+    Resample,
+    Count
+};
 static_assert(static_cast<int>(LogicalOut::Main) == static_cast<int>(OutPort::Main) &&
                   static_cast<int>(LogicalOut::Headphones) == static_cast<int>(OutPort::Phones) &&
                   static_cast<int>(LogicalOut::AfsSend) == static_cast<int>(OutPort::FilterSend) &&
                   static_cast<int>(LogicalOut::Resample) == static_cast<int>(OutPort::Count),
               "LogicalOut extends engine::OutPort");
 
-enum class AssignMode : std::uint8_t { MasterPlus6, EightChannel }; // MIX-030 (core::model::AssignMode order)
+enum class AssignMode : std::uint8_t
+{
+    MasterPlus6,
+    EightChannel
+}; // MIX-030 (core::model::AssignMode order)
 
 // OUT ASSIGN of one track (MIX-031): pair 0…3 = OUT 1-2…7-8, or mono 0…7 = channel 1…8; both −1 = "--" (master only;
 // OUT 1-2 in 8CH). pair wins when both are set.
@@ -57,7 +71,7 @@ struct OutAssign
 {
     std::int8_t pair = -1;
     std::int8_t mono = -1;
-    friend bool operator== (const OutAssign&, const OutAssign&) = default;
+    friend bool operator==(const OutAssign&, const OutAssign&) = default;
 };
 // core::model::OutputAssign order: 0 Master, 1 Out12 … 4 Out78, 5 Mono1 … 12 Mono8.
 constexpr OutAssign outAssignFromIndex(int index) noexcept
@@ -92,16 +106,19 @@ struct TrackOutputs
 // case, in BlockBuffers::master). channel(n) = one of the eight mono channels (n = 0…7), null = silent.
 struct OutputBuffers
 {
-    std::array<const float*, 2 * kRouterPairs> ch {};
-    const float* channel(int n) const noexcept { return n >= 0 && n < 2 * kRouterPairs ? ch[static_cast<std::size_t>(n)] : nullptr; }
+    std::array<const float*, 2 * kRouterPairs> ch{};
+    const float* channel(int n) const noexcept
+    {
+        return n >= 0 && n < 2 * kRouterPairs ? ch[static_cast<std::size_t>(n)] : nullptr;
+    }
     bool pairActive(int p) const noexcept { return ch[static_cast<std::size_t>(2 * p)] != nullptr; }
 };
 
 class OutputRouter
 {
 public:
-    static constexpr int kFadeFrames = 128;    // MIX-033 / assignment changes: 128 out + 128 in
-    static constexpr int kMuteAllFrames = 64;  // research BulkMute
+    static constexpr int kFadeFrames = 128;   // MIX-033 / assignment changes: 128 out + 128 in
+    static constexpr int kMuteAllFrames = 64; // research BulkMute
 
     OutputRouter() noexcept;
 
@@ -109,10 +126,11 @@ public:
     void prepare(double sampleRate, std::span<const ChannelMapEntry> map) noexcept;
 
     // ---- audio thread (block start) ----
-    void setMode(AssignMode) noexcept;               // MIX-030 (per scene): 128 + 128-sample dip (MIX-033)
-    void setAssign(int track, OutAssign) noexcept;   // MIX-031 (per scene and track, the current scene's)
-    void setPresent(std::uint8_t pairMask) noexcept; // bit p = OUT pair p exists on the device (bit 0 always)
-    void setMuteAll(bool) noexcept;                  // 64-sample fade (REN-005, panic)
+    void setMode(AssignMode) noexcept; // MIX-030 (per scene): 128 + 128-sample dip (MIX-033)
+    void swapAssignments(int a, int b) noexcept;
+    void setAssign(int track, OutAssign) noexcept;            // MIX-031 (per scene and track, the current scene's)
+    void setPresent(std::uint8_t pairMask) noexcept;          // bit p = OUT pair p exists on the device (bit 0 always)
+    void setMuteAll(bool) noexcept;                           // 64-sample fade (REN-005, panic)
     void setReferenceQuirk(bool on) noexcept { quirk_ = on; } // FX-052 reference profile: the F209 mode re-select quirk
 
     // Step 12. master = the mixer's master (BlockBuffers::master: post master fader, pre trim), two channels.
@@ -130,7 +148,10 @@ public:
     // ---- inspection (tests, UI) ----
     AssignMode mode() const noexcept { return mode_; }
     AssignMode pendingMode() const noexcept { return pendingMode_; }
-    OutAssign assign(int track) const noexcept { return assign_[static_cast<std::size_t>(track & (kTracks - 1))].current; }
+    OutAssign assign(int track) const noexcept
+    {
+        return assign_[static_cast<std::size_t>(track & (kTracks - 1))].current;
+    }
     bool fading() const noexcept { return mode_ != pendingMode_ || ! modeFade_.idle() || trackFades_ != 0; }
     // The reference quirk's state: the mode was re-selected during its fade-out, every output stays silent.
     bool stuck() const noexcept { return mode_ == pendingMode_ && modeFade_.idle() && modeFade_.current() == 0.0f; }
@@ -140,7 +161,7 @@ public:
 private:
     struct TrackAssign
     {
-        OutAssign current {}, pending {}; // the selection playing / selected (research Selector cur / target)
+        OutAssign current{}, pending{}; // the selection playing / selected (research Selector cur / target)
         routing::SelectorFade fade;
     };
     void addTrack(int track, const stages::StereoBlock& b, const float* gain) noexcept;
@@ -153,19 +174,19 @@ private:
     AssignMode mode_ = AssignMode::MasterPlus6, pendingMode_ = AssignMode::MasterPlus6;
     routing::SelectorFade modeFade_;
     bool quirk_ = false;
-    std::array<TrackAssign, kTracks> assign_ {};
-    std::uint32_t trackFades_ = 0;     // bit t = track t's assignment is changing or fading
-    std::uint32_t routed_ = 0;         // bit t = track t reaches a direct output (or is fading)
-    bool dirty_ = true;                // routed_ needs a recount (mode, assignment or presence changed)
-    std::uint8_t present_ = 1;         // bit p = pair p exists
-    std::uint8_t used_ = 0;            // bit p = pair p received a track this block
+    std::array<TrackAssign, kTracks> assign_{};
+    std::uint32_t trackFades_ = 0; // bit t = track t's assignment is changing or fading
+    std::uint32_t routed_ = 0;     // bit t = track t reaches a direct output (or is fading)
+    bool dirty_ = true;            // routed_ needs a recount (mode, assignment or presence changed)
+    std::uint8_t present_ = 1;     // bit p = pair p exists
+    std::uint8_t used_ = 0;        // bit p = pair p received a track this block
     bool muteAll_ = false, muteRamping_ = false, muteSilent_ = false;
-    int mutePos_ = kMuteAllFrames;     // 0 … 64: frames into the current mute-all fade (64 = settled)
+    int mutePos_ = kMuteAllFrames; // 0 … 64: frames into the current mute-all fade (64 = settled)
     const float* tapL_ = nullptr;
     const float* tapR_ = nullptr;
-    alignas(16) float pairBuf_[kRouterPairs][2][kBlockFrames] {};
-    alignas(16) float modeGain_[kBlockFrames] {};
-    alignas(16) float trackGain_[kBlockFrames] {};
-    alignas(16) float muteGain_[kBlockFrames] {};
+    alignas(16) float pairBuf_[kRouterPairs][2][kBlockFrames]{};
+    alignas(16) float modeGain_[kBlockFrames]{};
+    alignas(16) float trackGain_[kBlockFrames]{};
+    alignas(16) float muteGain_[kBlockFrames]{};
 };
 } // namespace engine::mixer

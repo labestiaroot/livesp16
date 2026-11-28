@@ -27,9 +27,9 @@ struct Rig
     std::unique_ptr<engine::mixer::Mixer> mixer = std::make_unique<engine::mixer::Mixer>();
     std::unique_ptr<engine::mixer::OutputRouterStage> stage = std::make_unique<engine::mixer::OutputRouterStage>();
     std::unique_ptr<engine::stages::BlockBuffers> b = std::make_unique<engine::stages::BlockBuffers>();
-    engine::mixer::Hooks hooks {};
-    engine::BlockContext ctx {};
-    engine::stages::StereoBlock input {};
+    engine::mixer::Hooks hooks{};
+    engine::BlockContext ctx{};
+    engine::stages::StereoBlock input{};
 
     explicit Rig(std::uint8_t ports)
     {
@@ -61,24 +61,28 @@ BENCH(bench_routing_common, 300)
 {
     Rig rig(0x01);
     auto& st = *rig.stage;
-    state.run([&] {
-        st.monitor(*rig.b, *rig.mixer);
-        st.process(rig.ctx, *rig.b, *rig.mixer);
-        st.output(rig.ctx, *rig.b);
-        bench::doNotOptimize(rig.b->port[0]);
-    });
+    state.run(
+        [&]
+        {
+            st.monitor(*rig.b, *rig.mixer);
+            st.process(rig.ctx, *rig.b, *rig.mixer);
+            st.output(rig.ctx, *rig.b);
+            bench::doNotOptimize(rig.b->port[0]);
+        });
 }
 
 BENCH(bench_routing_common_phones, 700)
 {
     Rig rig(0x11);
     auto& st = *rig.stage;
-    state.run([&] {
-        st.monitor(*rig.b, *rig.mixer);
-        st.process(rig.ctx, *rig.b, *rig.mixer);
-        st.output(rig.ctx, *rig.b);
-        bench::doNotOptimize(rig.b->port[8]);
-    });
+    state.run(
+        [&]
+        {
+            st.monitor(*rig.b, *rig.mixer);
+            st.process(rig.ctx, *rig.b, *rig.mixer);
+            st.output(rig.ctx, *rig.b);
+            bench::doNotOptimize(rig.b->port[8]);
+        });
 }
 
 BENCH(bench_routing, 4000)
@@ -89,27 +93,29 @@ BENCH(bench_routing, 4000)
     rig.b->inputR = rig.input.r;
     rig.b->auxActive = true;
     st.set(RoutingParam::Monitor, 0, 1.0f);
-    st.set(RoutingParam::AssignMode, 0, 1.0f); // 8CH: every track has an output
+    st.set(RoutingParam::AssignMode, 0, 1.0f);   // 8CH: every track has an output
     st.set(RoutingParam::HeadphoneCue, 0, 3.0f); // OUT 5-6
     std::uint32_t n = 0;
-    state.run([&] {
-        ++n;
-        const bool odd = (n & 1u) != 0;
-        // Keep every fade running: new assignments, mode, trim, monitor level and mute-all each block.
-        for (int t = 0; t < engine::kTracks; ++t)
+    state.run(
+        [&]
         {
-            const int idx = t < 8 ? 1 + ((t + (odd ? 1 : 0)) & 3) : 5 + ((t + (odd ? 3 : 0)) & 7);
-            st.set(RoutingParam::OutAssign, static_cast<std::uint16_t>(t), static_cast<float>(idx));
-        }
-        if ((n & 3u) == 0)
-            st.set(RoutingParam::AssignMode, 0, odd ? 1.0f : 0.0f);
-        st.set(RoutingParam::MonitorLevel, 0, odd ? 90.0f : 110.0f);
-        st.setOutputTrim(odd ? 900.0f : 1000.0f);
-        st.router().setMuteAll(odd); // a 64-sample fade every block
-        st.monitor(*rig.b, *rig.mixer);
-        st.process(rig.ctx, *rig.b, *rig.mixer);
-        st.output(rig.ctx, *rig.b);
-        bench::doNotOptimize(rig.b->port[2]);
-        bench::doNotOptimize(rig.b->port[8]);
-    });
+            ++n;
+            const bool odd = (n & 1u) != 0;
+            // Keep every fade running: new assignments, mode, trim, monitor level and mute-all each block.
+            for (int t = 0; t < engine::kTracks; ++t)
+            {
+                const int idx = t < 8 ? 1 + ((t + (odd ? 1 : 0)) & 3) : 5 + ((t + (odd ? 3 : 0)) & 7);
+                st.set(RoutingParam::OutAssign, static_cast<std::uint16_t>(t), static_cast<float>(idx));
+            }
+            if ((n & 3u) == 0)
+                st.set(RoutingParam::AssignMode, 0, odd ? 1.0f : 0.0f);
+            st.set(RoutingParam::MonitorLevel, 0, odd ? 90.0f : 110.0f);
+            st.setOutputTrim(odd ? 900.0f : 1000.0f);
+            st.router().setMuteAll(odd); // a 64-sample fade every block
+            st.monitor(*rig.b, *rig.mixer);
+            st.process(rig.ctx, *rig.b, *rig.mixer);
+            st.output(rig.ctx, *rig.b);
+            bench::doNotOptimize(rig.b->port[2]);
+            bench::doNotOptimize(rig.b->port[8]);
+        });
 }

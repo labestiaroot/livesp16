@@ -45,8 +45,17 @@
 #include <string_view>
 #include <vector>
 
+namespace core::audio
+{
+class PluginAudioNode;
+}
+
 namespace engine::fx
 {
+namespace effects
+{
+class Plugin;
+}
 class EffectRegistry;
 
 class FxSlotBank
@@ -85,25 +94,29 @@ public:
                slots_[static_cast<std::size_t>(2 * track + 1)]->idle();
     }
     bool sendIdle() const noexcept { return slots_[kSendSlot]->idle(); }
+    void swapInserts(int a, int b) noexcept;
+    void setPlugin(int slot, core::audio::PluginAudioNode* node) noexcept;
+    void setSidechainSource(int slot, int sourceTrack) noexcept;
+    void captureSidechain(const stages::BlockBuffers& b) noexcept;
     void processInsert(int track, float* l, float* r, const ProcessContext& ctx) noexcept
     {
         auto& a = *slots_[static_cast<std::size_t>(2 * track)];
         auto& b = *slots_[static_cast<std::size_t>(2 * track + 1)];
         if (! a.idle())
-            a.process(l, r, ctx);
+            a.process(l, r, withSidechain(2 * track, ctx));
         if (! b.idle())
-            b.process(l, r, ctx);
+            b.process(l, r, withSidechain(2 * track + 1, ctx));
     }
     bool processSend(float* l, float* r, const ProcessContext& ctx) noexcept
     {
         auto& s = *slots_[kSendSlot];
-        return s.idle() ? false : s.process(l, r, ctx);
+        return s.idle() ? false : s.process(l, r, withSidechain(kSendSlot, ctx));
     }
     void processMaster(float* l, float* r, const ProcessContext& ctx) noexcept
     {
         auto& m = *slots_[kMasterSlot];
         if (! m.idle())
-            m.process(l, r, ctx);
+            m.process(l, r, withSidechain(kMasterSlot, ctx));
     }
     void publish(FxMeterFeed&) const noexcept;
 
@@ -150,8 +163,16 @@ private:
         int which = 0; // track 0…15, kSendSlot, kMasterSlot
     };
 
+    ProcessContext withSidechain(int slot, ProcessContext ctx) const noexcept;
+
     std::array<std::unique_ptr<FxProcessor>, kFxSlots> slots_{};
     std::array<Hook, kTracks + 2> hooks_{};
+    std::array<effects::Plugin*, kFxSlots> plugins_{};
+    std::array<std::int8_t, kFxSlots> sidechainSource_{};
+    std::array<std::array<float, kBlockFrames>, kTracks> sidechainL_{};
+    std::array<std::array<float, kBlockFrames>, kTracks> sidechainR_{};
+    std::uint32_t sidechainValid_ = 0;
+    std::uint32_t sidechainRequestedMask_ = 0;
     ProcessContext ctx_{44100.0, 120.0, false, 0u, {}, 0};
     std::array<SlotParams, kFxSlots> state_{};
     std::vector<const EffectDescriptor*> insertTypes_, sendTypes_, masterTypes_;

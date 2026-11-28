@@ -22,7 +22,7 @@ struct ModuleSpec
     std::string_view opens;        // ScreenSpec id opened on the second tap: "track.fx1"
     std::uint8_t enabledFor = 0xF; // bit per core::model::TrackMode (Sample, Midi, Thru, Instrument)
     bool connector = true;         // draws the chain line to the next module
-    std::string_view featureFlag {};
+    std::string_view featureFlag{};
 };
 
 // The chain row of one track type: module ids per slot ("" = empty slot), page 0 = the reference row (UID-210).

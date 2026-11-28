@@ -45,7 +45,7 @@ std::vector<core::ParamId> learnTargets(const core::ParamRegistry& r)
     std::vector<core::ParamId> out;
     for (std::size_t i = 0; i < r.size(); ++i)
         if (learnable(r.all()[i]))
-            out.push_back(core::ParamId {static_cast<std::uint16_t>(i)});
+            out.push_back(core::ParamId{static_cast<std::uint16_t>(i)});
     return out;
 }
 
@@ -103,7 +103,8 @@ int LearnMap::apply(const Message& m, const core::ParamRegistry& r, std::vector<
     return n;
 }
 
-// The native codec's canonical JSON (services/store/NativeCodecJson.h), so the key is written as plain JSON in the file.
+// The native codec's canonical JSON (services/store/NativeCodecJson.h), so the key is written as plain JSON in the
+// file.
 std::string LearnMap::toJson(const core::ParamRegistry& r) const
 {
     juce::Array<juce::var> list;
@@ -143,7 +144,7 @@ core::Result<LearnMap> LearnMap::fromJson(std::string_view text, const core::Par
         b.scope = static_cast<std::uint16_t>(static_cast<int>(e["scope"]));
         b.lo = static_cast<float>(static_cast<double>(e["lo"]));
         b.hi = static_cast<float>(static_cast<double>(e["hi"]));
-        b.target = r.idOf(id).value_or(core::ParamId {});
+        b.target = r.idOf(id).value_or(core::ParamId{});
         if (auto ok = map.add(b, r); ! ok)
         {
             if (warnings != nullptr)

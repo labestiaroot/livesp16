@@ -101,7 +101,7 @@ public:
     bool cstr(std::string& out)
     {
         const std::size_t n = std::min(left(), limits_.maxString + 1);
-        const auto* nul = std::find(p_, p_ + n, std::byte {0});
+        const auto* nul = std::find(p_, p_ + n, std::byte{0});
         if (nul == p_ + n)
             return fail(n > limits_.maxString ? "name longer than the limit" : "unterminated name");
         out.assign(reinterpret_cast<const char*>(p_), static_cast<std::size_t>(nul - p_));
@@ -114,7 +114,7 @@ public:
         std::int64_t n = 0;
         if (! compressed(n))
             return false;
-        v = Var {};
+        v = Var{};
         if (n == 0)
             return true;
         if (n < 0)
@@ -125,77 +125,79 @@ public:
         if (! u8(marker))
             return false;
         const std::size_t payload = static_cast<std::size_t>(n - 1);
-        auto exact = [&](std::size_t want) { return payload == want ? true : fail("value size does not fit its type"); };
+        auto exact = [&](std::size_t want)
+        { return payload == want ? true : fail("value size does not fit its type"); };
         std::uint64_t raw = 0;
         switch (marker)
         {
-            case kInt:
-                if (! exact(4) || ! le(raw, 4))
-                    return false;
-                v.t = Var::T::Int;
-                v.i = static_cast<std::int32_t>(static_cast<std::uint32_t>(raw));
-                return true;
-            case kTrue:
-            case kFalse:
-                if (! exact(0))
-                    return false;
-                v.t = marker == kTrue ? Var::T::True : Var::T::False;
-                return true;
-            case kDouble:
-                if (! exact(8) || ! le(raw, 8))
-                    return false;
-                v.t = Var::T::Double;
-                std::memcpy(&v.d, &raw, sizeof v.d);
-                return true;
-            case kInt64:
-                if (! exact(8) || ! le(raw, 8))
-                    return false;
-                v.t = Var::T::Int64;
-                v.i = static_cast<std::int64_t>(raw);
-                return true;
-            case kUndefined:
-                if (! exact(0))
-                    return false;
-                v.t = Var::T::Undefined;
-                return true;
-            case kString:
-                if (payload > limits_.maxString + 1)
-                    return fail("string longer than the limit");
-                v.t = Var::T::String;
-                if (payload > 0 && p_[payload - 1] == std::byte {0})
-                    v.s.assign(reinterpret_cast<const char*>(p_), payload - 1);
-                else
-                {
-                    v.s.assign(reinterpret_cast<const char*>(p_), payload);
-                    v.unterminated = true;
-                }
-                p_ += payload;
-                return true;
-            case kBinary:
-                v.t = Var::T::Binary;
-                v.bin.assign(p_, p_ + payload);
-                p_ += payload;
-                return true;
-            case kArray:
+        case kInt:
+            if (! exact(4) || ! le(raw, 4))
+                return false;
+            v.t = Var::T::Int;
+            v.i = static_cast<std::int32_t>(static_cast<std::uint32_t>(raw));
+            return true;
+        case kTrue:
+        case kFalse:
+            if (! exact(0))
+                return false;
+            v.t = marker == kTrue ? Var::T::True : Var::T::False;
+            return true;
+        case kDouble:
+            if (! exact(8) || ! le(raw, 8))
+                return false;
+            v.t = Var::T::Double;
+            std::memcpy(&v.d, &raw, sizeof v.d);
+            return true;
+        case kInt64:
+            if (! exact(8) || ! le(raw, 8))
+                return false;
+            v.t = Var::T::Int64;
+            v.i = static_cast<std::int64_t>(raw);
+            return true;
+        case kUndefined:
+            if (! exact(0))
+                return false;
+            v.t = Var::T::Undefined;
+            return true;
+        case kString:
+            if (payload > limits_.maxString + 1)
+                return fail("string longer than the limit");
+            v.t = Var::T::String;
+            if (payload > 0 && p_[payload - 1] == std::byte{0})
+                v.s.assign(reinterpret_cast<const char*>(p_), payload - 1);
+            else
             {
-                if (depth + 1 > limits_.maxDepth)
-                    return fail("arrays nested deeper than the limit");
-                info_.maxDepth = std::max(info_.maxDepth, depth + 1);
-                Reader sub(p_, p_ + payload, limits_, info_, base_);
-                std::size_t items = 0;
-                if (! sub.count(items, 1, "array"))
-                    return adopt(sub);
-                v.t = Var::T::Array;
-                v.a.resize(items);
-                for (auto& e : v.a)
-                    if (! sub.var(e, depth + 1))
-                        return adopt(sub);
-                if (! sub.atEnd())
-                    return adopt(sub, "array size does not match its elements");
-                p_ += payload;
-                return true;
+                v.s.assign(reinterpret_cast<const char*>(p_), payload);
+                v.unterminated = true;
             }
-            default: break;
+            p_ += payload;
+            return true;
+        case kBinary:
+            v.t = Var::T::Binary;
+            v.bin.assign(p_, p_ + payload);
+            p_ += payload;
+            return true;
+        case kArray:
+        {
+            if (depth + 1 > limits_.maxDepth)
+                return fail("arrays nested deeper than the limit");
+            info_.maxDepth = std::max(info_.maxDepth, depth + 1);
+            Reader sub(p_, p_ + payload, limits_, info_, base_);
+            std::size_t items = 0;
+            if (! sub.count(items, 1, "array"))
+                return adopt(sub);
+            v.t = Var::T::Array;
+            v.a.resize(items);
+            for (auto& e : v.a)
+                if (! sub.var(e, depth + 1))
+                    return adopt(sub);
+            if (! sub.atEnd())
+                return adopt(sub, "array size does not match its elements");
+            p_ += payload;
+            return true;
+        }
+        default:
+            break;
         }
         return fail("unknown value type marker " + std::to_string(marker));
     }
@@ -272,45 +274,64 @@ public:
     {
         switch (v.t)
         {
-            case Var::T::Void: compressed(0); return;
-            case Var::T::Int: compressed(5); byte(kInt); le(static_cast<std::uint32_t>(v.i), 4); return;
-            case Var::T::True: compressed(1); byte(kTrue); return;
-            case Var::T::False: compressed(1); byte(kFalse); return;
-            case Var::T::Undefined: compressed(1); byte(kUndefined); return;
-            case Var::T::Double:
-            {
-                std::uint64_t raw = 0;
-                std::memcpy(&raw, &v.d, sizeof raw);
-                compressed(9);
-                byte(kDouble);
-                le(raw, 8);
-                return;
-            }
-            case Var::T::Int64: compressed(9); byte(kInt64); le(static_cast<std::uint64_t>(v.i), 8); return;
-            case Var::T::String:
-                compressed(static_cast<std::int64_t>(v.s.size()) + (v.unterminated ? 1 : 2));
-                byte(kString);
-                for (const char c : v.s)
-                    byte(static_cast<std::uint8_t>(c));
-                if (! v.unterminated)
-                    byte(0);
-                return;
-            case Var::T::Binary:
-                compressed(static_cast<std::int64_t>(v.bin.size()) + 1);
-                byte(kBinary);
-                out.insert(out.end(), v.bin.begin(), v.bin.end());
-                return;
-            case Var::T::Array:
-            {
-                Writer body;
-                body.compressed(static_cast<std::int64_t>(v.a.size()));
-                for (const auto& e : v.a)
-                    body.var(e);
-                compressed(static_cast<std::int64_t>(body.out.size()) + 1);
-                byte(kArray);
-                out.insert(out.end(), body.out.begin(), body.out.end());
-                return;
-            }
+        case Var::T::Void:
+            compressed(0);
+            return;
+        case Var::T::Int:
+            compressed(5);
+            byte(kInt);
+            le(static_cast<std::uint32_t>(v.i), 4);
+            return;
+        case Var::T::True:
+            compressed(1);
+            byte(kTrue);
+            return;
+        case Var::T::False:
+            compressed(1);
+            byte(kFalse);
+            return;
+        case Var::T::Undefined:
+            compressed(1);
+            byte(kUndefined);
+            return;
+        case Var::T::Double:
+        {
+            std::uint64_t raw = 0;
+            std::memcpy(&raw, &v.d, sizeof raw);
+            compressed(9);
+            byte(kDouble);
+            le(raw, 8);
+            return;
+        }
+        case Var::T::Int64:
+            compressed(9);
+            byte(kInt64);
+            le(static_cast<std::uint64_t>(v.i), 8);
+            return;
+        case Var::T::String:
+            compressed(static_cast<std::int64_t>(v.s.size()) + (v.unterminated ? 1 : 2));
+            byte(kString);
+            for (const char c : v.s)
+                byte(static_cast<std::uint8_t>(c));
+            if (! v.unterminated)
+                byte(0);
+            return;
+        case Var::T::Binary:
+            compressed(static_cast<std::int64_t>(v.bin.size()) + 1);
+            byte(kBinary);
+            out.insert(out.end(), v.bin.begin(), v.bin.end());
+            return;
+        case Var::T::Array:
+        {
+            Writer body;
+            body.compressed(static_cast<std::int64_t>(v.a.size()));
+            for (const auto& e : v.a)
+                body.var(e);
+            compressed(static_cast<std::int64_t>(body.out.size()) + 1);
+            byte(kArray);
+            out.insert(out.end(), body.out.begin(), body.out.end());
+            return;
+        }
         }
     }
     void node(const Node& n)
@@ -356,36 +377,48 @@ void varJson(std::string& out, const Var& v)
     char buf[40];
     switch (v.t)
     {
-        case Var::T::Void: out += "{\"void\":null}"; return;
-        case Var::T::Undefined: out += "{\"undefined\":null}"; return;
-        case Var::T::Int: out += "{\"int\":" + std::to_string(v.i) + "}"; return;
-        case Var::T::Int64: out += "{\"int64\":\"" + std::to_string(v.i) + "\"}"; return;
-        case Var::T::True: out += "{\"bool\":true}"; return;
-        case Var::T::False: out += "{\"bool\":false}"; return;
-        case Var::T::Double:
-            std::snprintf(buf, sizeof buf, "%.17g", v.d);
-            out += "{\"double\":";
-            out += (std::isfinite(v.d) ? std::string(buf) : "\"" + std::string(buf) + "\"");
-            out += "}";
-            return;
-        case Var::T::String:
-            out += v.unterminated ? "{\"rawString\":" : "{\"string\":";
-            jsonString(out, v.s);
-            out += "}";
-            return;
-        case Var::T::Binary:
-            out += "{\"binary\":\"" + toBase64(v.bin) + "\"}";
-            return;
-        case Var::T::Array:
-            out += "{\"array\":[";
-            for (std::size_t k = 0; k < v.a.size(); ++k)
-            {
-                if (k)
-                    out += ',';
-                varJson(out, v.a[k]);
-            }
-            out += "]}";
-            return;
+    case Var::T::Void:
+        out += "{\"void\":null}";
+        return;
+    case Var::T::Undefined:
+        out += "{\"undefined\":null}";
+        return;
+    case Var::T::Int:
+        out += "{\"int\":" + std::to_string(v.i) + "}";
+        return;
+    case Var::T::Int64:
+        out += "{\"int64\":\"" + std::to_string(v.i) + "\"}";
+        return;
+    case Var::T::True:
+        out += "{\"bool\":true}";
+        return;
+    case Var::T::False:
+        out += "{\"bool\":false}";
+        return;
+    case Var::T::Double:
+        std::snprintf(buf, sizeof buf, "%.17g", v.d);
+        out += "{\"double\":";
+        out += (std::isfinite(v.d) ? std::string(buf) : "\"" + std::string(buf) + "\"");
+        out += "}";
+        return;
+    case Var::T::String:
+        out += v.unterminated ? "{\"rawString\":" : "{\"string\":";
+        jsonString(out, v.s);
+        out += "}";
+        return;
+    case Var::T::Binary:
+        out += "{\"binary\":\"" + toBase64(v.bin) + "\"}";
+        return;
+    case Var::T::Array:
+        out += "{\"array\":[";
+        for (std::size_t k = 0; k < v.a.size(); ++k)
+        {
+            if (k)
+                out += ',';
+            varJson(out, v.a[k]);
+        }
+        out += "]}";
+        return;
     }
 }
 } // namespace
@@ -394,16 +427,25 @@ std::string_view typeName(Var::T t) noexcept
 {
     switch (t)
     {
-        case Var::T::Void: return "void";
-        case Var::T::Int: return "int";
-        case Var::T::True:
-        case Var::T::False: return "bool";
-        case Var::T::Double: return "double";
-        case Var::T::String: return "string";
-        case Var::T::Int64: return "int64";
-        case Var::T::Array: return "array";
-        case Var::T::Binary: return "binary";
-        case Var::T::Undefined: return "undefined";
+    case Var::T::Void:
+        return "void";
+    case Var::T::Int:
+        return "int";
+    case Var::T::True:
+    case Var::T::False:
+        return "bool";
+    case Var::T::Double:
+        return "double";
+    case Var::T::String:
+        return "string";
+    case Var::T::Int64:
+        return "int64";
+    case Var::T::Array:
+        return "array";
+    case Var::T::Binary:
+        return "binary";
+    case Var::T::Undefined:
+        return "undefined";
     }
     return "?";
 }

@@ -12,10 +12,11 @@
 
 namespace engine::voice
 {
-class TimeStretcher {                                 // MASTER TEMPO mode (PLY-030…034)
+class TimeStretcher
+{ // MASTER TEMPO mode (PLY-030…034)
 public:
     virtual ~TimeStretcher() = default;
-    virtual void prepare(double sampleRate, int maxBlock, int channels) = 0;   // allocates
+    virtual void prepare(double sampleRate, int maxBlock, int channels) = 0; // allocates
     virtual void reset() noexcept = 0;
     // timeRatio: output duration / input duration (2 = twice as long); pitchScale: frequency factor (1 = unchanged).
     virtual void setRatios(double timeRatio, double pitchScale) noexcept = 0;

@@ -24,18 +24,18 @@ std::string text(const mt::Position& p)
 
 TEST_CASE("transport.musictime: toPosition gives 1-based BAR:BEAT:STEP from the pattern PPQ", "[transport]")
 {
-    static_assert(mt::toPosition(0.0) == mt::Position {1, 1, 1});
-    static_assert(mt::toPosition(0.25) == mt::Position {1, 1, 2});
-    static_assert(mt::toPosition(1.0) == mt::Position {1, 2, 1});
-    static_assert(mt::toPosition(3.75) == mt::Position {1, 4, 4});
-    static_assert(mt::toPosition(4.0) == mt::Position {2, 1, 1});
-    static_assert(mt::toPosition(63.99) == mt::Position {16, 4, 4});
-    CHECK(mt::toPosition(0.9999999999) == mt::Position {1, 2, 1}); // rounding of a computed PPQ
-    CHECK(mt::toPosition(0.2499) == mt::Position {1, 1, 1});
+    static_assert(mt::toPosition(0.0) == mt::Position{1, 1, 1});
+    static_assert(mt::toPosition(0.25) == mt::Position{1, 1, 2});
+    static_assert(mt::toPosition(1.0) == mt::Position{1, 2, 1});
+    static_assert(mt::toPosition(3.75) == mt::Position{1, 4, 4});
+    static_assert(mt::toPosition(4.0) == mt::Position{2, 1, 1});
+    static_assert(mt::toPosition(63.99) == mt::Position{16, 4, 4});
+    CHECK(mt::toPosition(0.9999999999) == mt::Position{1, 2, 1}); // rounding of a computed PPQ
+    CHECK(mt::toPosition(0.2499) == mt::Position{1, 1, 1});
     // Pre-count (negative PPQ): bars left, counted −N … −1.
-    CHECK(mt::toPosition(-8.0) == mt::Position {-2, 1, 1});
-    CHECK(mt::toPosition(-4.0) == mt::Position {-1, 1, 1});
-    CHECK(mt::toPosition(-0.25) == mt::Position {-1, 4, 4});
+    CHECK(mt::toPosition(-8.0) == mt::Position{-2, 1, 1});
+    CHECK(mt::toPosition(-4.0) == mt::Position{-1, 1, 1});
+    CHECK(mt::toPosition(-0.25) == mt::Position{-1, 4, 4});
     CHECK(text(mt::toPosition(0.0)) == "001:01:01");
     CHECK(text(mt::toPosition(16.5)) == "005:01:03");
     CHECK(text(mt::toPosition(-8.0)) == "-02:01:01");
@@ -56,11 +56,11 @@ TEST_CASE("transport.musictime: ppqPerFrame and the BPM grid", "[transport]")
 TEST_CASE("transport.musictime: frameOf rounds up to the first frame at or after the event", "[transport]")
 {
     const double ppf = mt::ppqPerFrame(120.0, 44100.0);
-    CHECK(mt::frameOf(1.0, 1.0 - 34 * ppf, ppf) == 34);        // exactly on a frame
-    CHECK(mt::frameOf(1.0, 1.0 - 34.5 * ppf, ppf) == 35);      // between frames: the next one
-    CHECK(mt::frameOf(1.0, 1.0 + ppf, ppf) == 0);              // before the block: clamped
-    CHECK_FALSE(mt::inBlock(1.0, 1.0 + 1.5 * ppf, ppf, 64));  // … and it belongs to an earlier block
-    CHECK(mt::inBlock(1.0, 1.0 + 0.5 * ppf, ppf, 64));        // between this block's frame −1 and 0: frame 0
+    CHECK(mt::frameOf(1.0, 1.0 - 34 * ppf, ppf) == 34);      // exactly on a frame
+    CHECK(mt::frameOf(1.0, 1.0 - 34.5 * ppf, ppf) == 35);    // between frames: the next one
+    CHECK(mt::frameOf(1.0, 1.0 + ppf, ppf) == 0);            // before the block: clamped
+    CHECK_FALSE(mt::inBlock(1.0, 1.0 + 1.5 * ppf, ppf, 64)); // … and it belongs to an earlier block
+    CHECK(mt::inBlock(1.0, 1.0 + 0.5 * ppf, ppf, 64));       // between this block's frame −1 and 0: frame 0
     CHECK(mt::inBlock(1.0, 1.0 - 63 * ppf, ppf, 64));
     CHECK_FALSE(mt::inBlock(1.0, 1.0 - 64 * ppf, ppf, 64));
 }

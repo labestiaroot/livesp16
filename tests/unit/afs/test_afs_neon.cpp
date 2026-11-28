@@ -17,9 +17,9 @@ namespace k = engine::fx::dsp::afs;
 TEST_CASE("neon_vs_scalar_afs: each kernel equals its scalar reference bit for bit", "[afs][simd]")
 {
     const auto inL = noise(16 * N, 41), inR = noise(16 * N, 42, 0.9f);
-    k::HalfbandState a {}, b {};
-    k::LadderState la {}, lb {};
-    k::LadderCoefs cf {};
+    k::HalfbandState a{}, b{};
+    k::LadderState la{}, lb{};
+    k::LadderCoefs cf{};
     for (int i = 0; i < k::kOver; ++i)
     {
         const float G = 0.05f + 0.6f * static_cast<float>(i) / k::kOver;

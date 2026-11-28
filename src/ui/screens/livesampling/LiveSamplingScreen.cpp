@@ -85,7 +85,8 @@ public:
             return;
         const auto& p = ctx.palette;
         const auto ls = liveState();
-        state_->samplerRec = ls == LiveState::Recording || (ls == LiveState::Armed && std::fmod(ctx.nowMs, 1000.0) < 500.0);
+        state_->samplerRec =
+            ls == LiveState::Recording || (ls == LiveState::Armed && std::fmod(ctx.nowMs, 1000.0) < 500.0);
         const auto* hb = hub();
         input_.update(hb, ctx.nowMs);
         m5::drawInputMeter(dl, ctx, input_, -120.0f);
@@ -112,7 +113,7 @@ public:
         ring_.build(dl, ctx);
         if (const auto* h = m5::SamplingHost::current(); h != nullptr && h->liveUnsaved())
         {
-            constexpr RectF badge {1052, 164, 120, 24};
+            constexpr RectF badge{1052, 164, 120, 24};
             dl.fill(badge, theme::withOpacity(p.warn, 0.16f), tk::radiusXs);
             dl.text(badge.x + badge.w / 2, badge.y + 12, Align::Centre, TextStyleId::Caption, p.warn, "UNSAVED TAKE");
         }
@@ -216,7 +217,7 @@ public:
     long long stripSteps(int column0, const core::ParamSpec& spec, bool fine) const override
     {
         if (column0 == 0)
-            return 0; // the target track, one by one
+            return 0;                                                 // the target track, one by one
         return column0 == 3 ? EncoderAccel::stepsOf(spec, fine) : -1; // NUDGE
     }
     bool stripTurn(int column0, const core::ParamSpec& spec, int detents, bool fine) override
@@ -228,7 +229,8 @@ public:
         }
         if (column0 != 3)
             return false;
-        const float v = spec.clamp(get("live.nudge") + static_cast<float>(detents) * (fine ? spec.fineStep : spec.coarseStep));
+        const float v =
+            spec.clamp(get("live.nudge") + static_cast<float>(detents) * (fine ? spec.fineStep : spec.coarseStep));
         set("live.nudge", v);
         if (auto* h = m5::SamplingHost::current())
             h->setNudge(static_cast<std::int32_t>(v)); // SMP-024: the window slides, the loop follows
@@ -281,7 +283,7 @@ private:
     ShellApi* shell_;
     UiState* state_;
     mutable RingView ring_;
-    mutable m5::InputLevel input_ {};
+    mutable m5::InputLevel input_{};
     mutable FixedText<24> nudge_, caption_;
 };
 
@@ -305,13 +307,13 @@ const RingView* liveRingOf(const Widget* body) noexcept
 } // namespace ui
 
 APP_REGISTER_WIDGET("RingView", &ui::makeLiveSampling)
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "sampling.live",
-                                     .title = "LIVE SAMPLING",
-                                     .parent = "track.menu",
-                                     .body = ui::BodyTemplate::RailMeterContent,
-                                     .contextBar = ui::ContextBarKind::TrackContext,
-                                     .rail = ui::kRail,
-                                     .bodyComponent = "RingView",
-                                     .strip = {"LIVE SAMPLING",
-                                               {"live.track", "live.length", "live.loopAfterRec", "live.nudge",
-                                                "live.saveTo", "routing.monitorLevel"}}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "sampling.live",
+                                    .title = "LIVE SAMPLING",
+                                    .parent = "track.menu",
+                                    .body = ui::BodyTemplate::RailMeterContent,
+                                    .contextBar = ui::ContextBarKind::TrackContext,
+                                    .rail = ui::kRail,
+                                    .bodyComponent = "RingView",
+                                    .strip = {"LIVE SAMPLING",
+                                              {"live.track", "live.length", "live.loopAfterRec", "live.nudge",
+                                               "live.saveTo", "routing.monitorLevel"}}}))

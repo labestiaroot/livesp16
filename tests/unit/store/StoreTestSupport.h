@@ -24,8 +24,9 @@ class ScratchFolder
 {
 public:
     explicit ScratchFolder(const juce::String& name)
-        : folder_(juce::File(APP_ARTIFACT_DIR).getChildFile("store-tests").getChildFile(name + "-" +
-                                                                                      juce::String(juce::Random::getSystemRandom().nextInt())))
+        : folder_(juce::File(APP_ARTIFACT_DIR)
+                      .getChildFile("store-tests")
+                      .getChildFile(name + "-" + juce::String(juce::Random::getSystemRandom().nextInt())))
     {
         folder_.deleteRecursively();
         folder_.createDirectory();
@@ -60,15 +61,11 @@ public:
     bool chance(double p) { return std::uniform_real_distribution<double>(0, 1)(g_) < p; }
     double real(double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(g_); }
     float realf(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(g_); }
-    template <typename E>
-    E pick()
-    {
-        return static_cast<E>(range(0, static_cast<int>(m::enumCount<E>()) - 1));
-    }
+    template <typename E> E pick() { return static_cast<E>(range(0, static_cast<int>(m::enumCount<E>()) - 1)); }
     std::string text()
     {
-        static const char* parts[] = {"Intro", "Drop", "\"q\"", "back\\slash", "tab\tx", "Größe", "日本", "a/b", "",
-                                      "x\ny", "\001ctl"};
+        static const char* parts[] = {"Intro", "Drop", "\"q\"", "back\\slash", "tab\tx", "Größe",
+                                      "日本",  "a/b",  "",      "x\ny",        "\001ctl"};
         std::string s;
         for (int i = range(0, 3); i > 0; --i)
             s += parts[range(0, static_cast<int>(std::size(parts)) - 1)];
@@ -90,17 +87,23 @@ inline void randomExtras(Rng& r, m::Extras& x)
         juce::var value;
         switch (r.range(0, 3))
         {
-            case 0: value = r.range(-1000, 1000); break;
-            case 1: value = juce::String::fromUTF8(r.text().c_str()); break;
-            case 2:
-            {
-                auto* o = new juce::DynamicObject();
-                o->setProperty("k", r.real(-1, 1));
-                o->setProperty("list", juce::Array<juce::var> {true, juce::var(), 3});
-                value = juce::var(o);
-                break;
-            }
-            default: value = r.real(-1e9, 1e9); break;
+        case 0:
+            value = r.range(-1000, 1000);
+            break;
+        case 1:
+            value = juce::String::fromUTF8(r.text().c_str());
+            break;
+        case 2:
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty("k", r.real(-1, 1));
+            o->setProperty("list", juce::Array<juce::var>{true, juce::var(), 3});
+            value = juce::var(o);
+            break;
+        }
+        default:
+            value = r.real(-1e9, 1e9);
+            break;
         }
         x.entries.push_back({"native.x_future" + std::to_string(i), m::Extras::Encoding::Json,
                              services::store::detail::canonicalJson(value)});
@@ -153,7 +156,7 @@ inline void randomTrack(Rng& r, m::Track& t, const m::SamplePool& pool, bool for
     t.name = r.text();
     auto& pb = t.playback;
     pb.start = r.range(0, 1 << 20);
-    pb.length = r.chance(0.1) ? std::int64_t {5'000'000'000} : r.range(0, 1 << 22);
+    pb.length = r.chance(0.1) ? std::int64_t{5'000'000'000} : r.range(0, 1 << 22);
     pb.loopStart = pb.start + (pb.length > 0 ? r.range(0, 1000) % (pb.length + 1) : 0);
     pb.loop = r.chance(0.4);
     pb.reverse = r.chance(0.2);
@@ -231,9 +234,9 @@ inline void randomPattern(Rng& r, m::Pattern& p, double density)
                 for (int k = r.range(1, 4); k > 0; --k)
                 {
                     const int slot = r.range(0, m::kLockSlots - 1);
-                    l.mask |= std::uint64_t {1} << slot;
-                    l.values[static_cast<std::size_t>(slot)] = r.chance(0.5) ? static_cast<float>(r.range(-2400, 2400))
-                                                                             : r.realf(0, 1);
+                    l.mask |= std::uint64_t{1} << slot;
+                    l.values[static_cast<std::size_t>(slot)] =
+                        r.chance(0.5) ? static_cast<float>(r.range(-2400, 2400)) : r.realf(0, 1);
                     l.change[static_cast<std::size_t>(slot)] = r.pick<m::LockChange>();
                 }
                 cell.lockIndex = static_cast<std::uint16_t>(p.locks.size());
@@ -271,8 +274,9 @@ inline std::unique_ptr<m::Project> randomProject(std::uint32_t seed, double dens
         m::SampleRef ref;
         const auto content = "sample-" + std::to_string(seed) + "-" + std::to_string(i);
         ref.id = services::store::contentIdOf(content.data(), content.size());
-        static const char* paths[] = {"$Lib/Drums/kick.wav", "$Bundle/snare 2.wav", "$Ext:USB1/loops/a.wav",
-                                      "/abs/path/x.wav", "$Lib", "$Ext:/x.wav", "relative.wav"};
+        static const char* paths[] = {
+            "$Lib/Drums/kick.wav", "$Bundle/snare 2.wav", "$Ext:USB1/loops/a.wav", "/abs/path/x.wav", "$Lib",
+            "$Ext:/x.wav",         "relative.wav"};
         ref.path = paths[r.range(0, static_cast<int>(std::size(paths)) - 1)];
         ref.displayName = r.text();
         randomExtras(r, ref.extras);

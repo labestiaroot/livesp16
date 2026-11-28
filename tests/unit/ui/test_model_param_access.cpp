@@ -29,10 +29,12 @@ struct World
     World()
     {
         cmd::replaceProject(bus, std::make_unique<core::model::Project>());
-        cmd::setBridge(bus, [this](const core::ChangeSet& c, const core::model::Project& p) {
-            ui::input::pads::forwardTrackChanges(c, p, bridge);
-            ui::forwardModelChanges(c, p, bridge);
-        });
+        cmd::setBridge(bus,
+                       [this](const core::ChangeSet& c, const core::model::Project& p)
+                       {
+                           ui::input::pads::forwardTrackChanges(c, p, bridge);
+                           ui::forwardModelChanges(c, p, bridge);
+                       });
         values = std::make_unique<ui::ModelParamAccess>(bus, &bridge);
     }
     const core::ParamSpec& spec(const char* id) { return *core::builtinParams().find(id); }
@@ -42,7 +44,8 @@ struct World
         const auto pid = core::builtinParams().idOf(id).value_or(core::ParamId{});
         int n = 0;
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == pid && c->scope == scope)
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c != nullptr && c->param == pid && c->scope == scope)
             {
                 ++n;
                 if (last != nullptr)

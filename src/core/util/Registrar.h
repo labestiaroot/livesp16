@@ -13,8 +13,8 @@
 #define APP_DETAIL_CONCAT(a, b) APP_DETAIL_CONCAT2(a, b)
 
 // APP_STATIC_REGISTRAR(expression): evaluates `expression` once during static initialisation of this translation unit.
-#define APP_STATIC_REGISTRAR(...)                                                                                       \
-    namespace                                                                                                           \
-    {                                                                                                                   \
-    [[maybe_unused]] const bool APP_DETAIL_CONCAT(appStaticRegistrar_, __COUNTER__) = ((__VA_ARGS__), true);            \
+#define APP_STATIC_REGISTRAR(...)                                                                                      \
+    namespace                                                                                                          \
+    {                                                                                                                  \
+    [[maybe_unused]] const bool APP_DETAIL_CONCAT(appStaticRegistrar_, __COUNTER__) = ((__VA_ARGS__), true);           \
     }

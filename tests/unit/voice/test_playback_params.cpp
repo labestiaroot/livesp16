@@ -23,9 +23,9 @@ TEST_CASE("voice.params: the PLAYBACK catalogue has every id of 09 §0.4 with it
     {
         const char* id;
         int cc;
-    } ids[] = {{"playback.pitch", 20},   {"playback.start", 21},       {"playback.loopStart", 22},
-               {"playback.length", 23},  {"playback.loop", 15},        {"playback.timeStretch", 14},
-               {"playback.reverse", -1}, {"playback.gridSnap", -1},    {"playback.bypass", -1}};
+    } ids[] = {{"playback.pitch", 20},   {"playback.start", 21},    {"playback.loopStart", 22},
+               {"playback.length", 23},  {"playback.loop", 15},     {"playback.timeStretch", 14},
+               {"playback.reverse", -1}, {"playback.gridSnap", -1}, {"playback.bypass", -1}};
     for (const auto& e : ids)
     {
         INFO(e.id);
@@ -38,8 +38,8 @@ TEST_CASE("voice.params: the PLAYBACK catalogue has every id of 09 §0.4 with it
         CHECK(s->lockable == (id != "playback.gridSnap" && id != "playback.bypass")); // ● of 09 §0.4
         if (e.cc >= 0)
             CHECK(r[*r.byMidiCc(e.cc)].id == e.id);
-        CHECK((engine::voice::playbackFieldOf(e.id) == PlaybackField::Count)
-              == (std::string(e.id) == "playback.gridSnap")); // GRID SNAP is an editing mode, not an engine value
+        CHECK((engine::voice::playbackFieldOf(e.id) == PlaybackField::Count) ==
+              (std::string(e.id) == "playback.gridSnap")); // GRID SNAP is an editing mode, not an engine value
     }
     CHECK(engine::voice::playbackFieldOf("track.volume") == PlaybackField::Count);
     char buf[32];
@@ -83,8 +83,8 @@ TEST_CASE("voice.locks: locked values apply to one note and revert, Hold keeps t
     engine::voice::PlaybackParams base;
     base.region.start = 10;
     base.pitchCents = 100;
-    float values[35] {};
-    std::uint8_t change[35] {};
+    float values[35]{};
+    std::uint8_t change[35]{};
     values[slot::Start] = 500;
     values[slot::Pitch] = -12; // semitones (the ParamSpec unit)
     values[slot::Reverse] = 1;
@@ -145,18 +145,18 @@ TEST_CASE("voice.swaps: the engine accepts TrackSample and Preview swaps and rel
     {
         engine::EngineOptions o;
         o.testTone = false;
-        auto e = std::make_unique<engine::Engine>(engine::EngineSetup {}, o);
+        auto e = std::make_unique<engine::Engine>(engine::EngineSetup{}, o);
         engine::voice::acceptVoiceSwaps(*e); // the engine already does it; a second call is harmless
-        core::audio::retain(a.get()); // the sender's reference for the slot
-        REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 3), a.get()}));
+        core::audio::retain(a.get());        // the sender's reference for the slot
+        REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 3), a.get()}));
         std::vector<float> l(256), r(256);
         float* out[2] = {l.data(), r.data()};
         e->process(out, 2, 64);
         CHECK(engine::voice::asSampleBuffer(e->installed(engine::voice::trackSampleSlot(0, 3))) == a.get());
         core::audio::retain(b.get());
-        REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 3), b.get()}));
+        REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 3), b.get()}));
         core::audio::retain(a.get());
-        REQUIRE(e->bridge().post(engine::ObjectSwap {engine::voice::previewSlot(), a.get()}));
+        REQUIRE(e->bridge().post(engine::ObjectSwap{engine::voice::previewSlot(), a.get()}));
         for (int i = 0; i < 4; ++i)
         {
             e->process(out, 2, 64);

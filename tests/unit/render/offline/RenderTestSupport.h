@@ -36,14 +36,16 @@ inline Buffer makeBuffer(std::int64_t frames, double rate, std::uint64_t id, flo
 inline float kick(std::int64_t i, double rate)
 {
     const double t = static_cast<double>(i) / rate;
-    return static_cast<float>(0.8 * std::exp(-t * 12.0) * std::sin(2 * 3.141592653589793 * (55.0 + 80.0 * std::exp(-t * 30.0)) * t));
+    return static_cast<float>(0.8 * std::exp(-t * 12.0) *
+                              std::sin(2 * 3.141592653589793 * (55.0 + 80.0 * std::exp(-t * 30.0)) * t));
 }
 
 inline float hat(std::int64_t i, double)
 {
     std::uint32_t x = static_cast<std::uint32_t>(i) * 2654435761u + 12345u;
     x ^= x << 13, x ^= x >> 17, x ^= x << 5;
-    return static_cast<float>(0.4 * std::exp(-static_cast<double>(i) / 800.0) * (static_cast<double>(x) / 4294967295.0 * 2 - 1));
+    return static_cast<float>(0.4 * std::exp(-static_cast<double>(i) / 800.0) *
+                              (static_cast<double>(x) / 4294967295.0 * 2 - 1));
 }
 
 inline float ring(std::int64_t i, double rate)
@@ -107,7 +109,7 @@ inline Fixture makeFixture(bool ringAtEnd = false, double rate = 44100)
     return f;
 }
 
-inline double peak(const std::vector<float>& v, std::size_t from = 0, std::size_t to = ~std::size_t {0})
+inline double peak(const std::vector<float>& v, std::size_t from = 0, std::size_t to = ~std::size_t{0})
 {
     double m = 0;
     for (std::size_t i = from; i < std::min(to, v.size()); ++i)

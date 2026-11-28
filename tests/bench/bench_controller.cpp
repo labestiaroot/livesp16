@@ -53,8 +53,8 @@ TEST_CASE("bench_controller_parse: one message through the controller source", "
         out.clear();
         src.poll(out); // the UI side drains the queue between bursts (≤ 512 events)
     }
-    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count()
-                    / static_cast<double>(messages);
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() /
+                      static_cast<double>(messages);
     std::printf("BENCH controller_parse %.3f us/message (%llu messages, %llu triggers; limit 2 us host)\n", us,
                 static_cast<unsigned long long>(messages), static_cast<unsigned long long>(sink.n));
     CHECK(us <= 2.0);
@@ -62,7 +62,8 @@ TEST_CASE("bench_controller_parse: one message through the controller source", "
 
     // A full pad refresh: 16 colour changes → 16 note-ons, every flush ≥ 15 ms apart.
     std::uint64_t sent = 0;
-    auto send = [&](const std::uint8_t*, int) {
+    auto send = [&](const std::uint8_t*, int)
+    {
         ++sent;
         return true;
     };
@@ -74,7 +75,8 @@ TEST_CASE("bench_controller_parse: one message through the controller source", "
             src.setLamp(io::pad(p), (f + p) % 2 ? 0xFF7E72u : 0x3FB3FFu, 255);
         src.flushAt(f * 16.7);
     }
-    const double lampUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - l0).count() / 1000;
+    const double lampUs =
+        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - l0).count() / 1000;
     std::printf("BENCH controller_lamps %.2f us per 16-pad refresh (%llu messages)\n", lampUs,
                 static_cast<unsigned long long>(sent));
     CHECK(sent >= 16000);

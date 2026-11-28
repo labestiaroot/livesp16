@@ -10,13 +10,13 @@ namespace ui::slice
 {
 bool postTable(engine::EngineBridge& bridge, const core::model::Project& p, int scene, int track, std::int64_t frames)
 {
-    const engine::SwapSlot slot {engine::SwapSlot::SliceMap, static_cast<std::uint8_t>(scene & 15),
-                                 static_cast<std::uint8_t>(track & 15)};
+    const engine::SwapSlot slot{engine::SwapSlot::SliceMap, static_cast<std::uint8_t>(scene & 15),
+                                static_cast<std::uint8_t>(track & 15)};
     if (frames <= 0)
-        return bridge.post(engine::ObjectSwap {slot, nullptr}); // no sample: the engine's default view
-    auto* table = new core::slice::SliceTable(
-        core::slice::buildTable(core::commands::slice::settings(p, scene, track), frames));
-    if (bridge.post(engine::ObjectSwap {slot, table}))
+        return bridge.post(engine::ObjectSwap{slot, nullptr}); // no sample: the engine's default view
+    auto* table =
+        new core::slice::SliceTable(core::slice::buildTable(core::commands::slice::settings(p, scene, track), frames));
+    if (bridge.post(engine::ObjectSwap{slot, table}))
         return true;
     core::slice::destroySliceTable(table);
     return false;
@@ -64,7 +64,8 @@ void SliceLive::onHit(int track, int slice, double nowMs, bool recording) noexce
             pending[static_cast<std::size_t>(i - 1)] = pending[static_cast<std::size_t>(i)];
         --numPending;
     }
-    pending[static_cast<std::size_t>(numPending++)] = {static_cast<std::int8_t>(track), static_cast<std::int8_t>(slice), nowMs};
+    pending[static_cast<std::size_t>(numPending++)] = {static_cast<std::int8_t>(track), static_cast<std::int8_t>(slice),
+                                                       nowMs};
 }
 
 std::optional<int> SliceLive::takeRecorded(int track, double nowMs) noexcept

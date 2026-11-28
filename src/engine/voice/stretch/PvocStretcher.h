@@ -40,8 +40,8 @@ private:
     int n_ = 1024, bins_ = 513;
     std::vector<float> anaWin_, synWin_, identWin_; // [tier][N]
     std::vector<float> re_, im_, frame_[2];
-    std::vector<float> xr_[2], xi_[2];          // channel spectra, bins 0…N/2
-    std::vector<float> mr_, mi_, mag_, phase_;  // mid spectrum
+    std::vector<float> xr_[2], xi_[2];         // channel spectra, bins 0…N/2
+    std::vector<float> mr_, mi_, mag_, phase_; // mid spectrum
     std::vector<float> prevPhase_, prevTheta_, theta_, rotC_, rotS_;
     std::vector<int> peaks_;
 };

@@ -31,7 +31,7 @@ class EngineFeeds;
 // Focus and two-tap state of the current screen (UID-150…181). The shell owns the behaviour and may add members.
 struct FocusState
 {
-    std::string_view screen {};
+    std::string_view screen{};
     int focused = -1;        // focus ring index, -1 = none
     bool stripBound = false; // first tap bound the knob strip (two-tap model)
 };
@@ -39,22 +39,33 @@ struct FocusState
 // What a factory gets to build a widget for a screen (the shell may add members).
 struct WidgetArgs
 {
-    RectF bounds {};                             // canvas lpx, inside the screen's body template
-    std::string_view binds {};                   // the model path or ParamSpec id the widget shows
+    RectF bounds{};           // canvas lpx, inside the screen's body template
+    std::string_view binds{}; // the model path or ParamSpec id the widget shows
     const core::ParamRegistry* params = nullptr;
-    ShellApi* shell = nullptr;                   // navigation, popups, strip binding (ui/shell/ShellApi.h)
-    UiState* state = nullptr;                    // selection, transport, SHIFT/step hold (ui/shell/UiState.h)
-    const EngineFeeds* feeds = nullptr;          // meters, playhead, engine events (ui/shell/Feeds.h)
+    ShellApi* shell = nullptr;          // navigation, popups, strip binding (ui/shell/ShellApi.h)
+    UiState* state = nullptr;           // selection, transport, SHIFT/step hold (ui/shell/UiState.h)
+    const EngineFeeds* feeds = nullptr; // meters, playhead, engine events (ui/shell/Feeds.h)
 };
 
-struct UiContext { const theme::tk::Palette& palette; const TextMeasure& measure; double nowMs; FocusState& focus; };
-class Widget {
+struct UiContext
+{
+    const theme::tk::Palette& palette;
+    const TextMeasure& measure;
+    double nowMs;
+    FocusState& focus;
+};
+class Widget
+{
 public:
     virtual ~Widget() = default;
     virtual RectF bounds() const noexcept = 0;
-    virtual void build(DrawList&, const UiContext&) const = 0;            // append only; no allocation after warm-up
-    virtual bool handle(const io::ControlEvent&, UiContext&) { return false; }  // encoder, push, touch
-    virtual bool dirty(double nowMs) const { (void) nowMs; return false; }             // animations / feeds → DamageTracker
+    virtual void build(DrawList&, const UiContext&) const = 0; // append only; no allocation after warm-up
+    virtual bool handle(const io::ControlEvent&, UiContext&) { return false; } // encoder, push, touch
+    virtual bool dirty(double nowMs) const
+    {
+        (void)nowMs;
+        return false;
+    } // animations / feeds → DamageTracker
 };
 using WidgetFactory = std::function<std::unique_ptr<Widget>(const ScreenSpec&, const WidgetArgs&)>;
 
@@ -83,7 +94,8 @@ public:
     // A WidgetFactory that builds a screen's bodyComponent from this registry (null when it is not registered).
     WidgetFactory dispatcher() const
     {
-        return [this](const ScreenSpec& spec, const WidgetArgs& args) -> std::unique_ptr<Widget> {
+        return [this](const ScreenSpec& spec, const WidgetArgs& args) -> std::unique_ptr<Widget>
+        {
             const auto create = find(spec.bodyComponent);
             return create != nullptr ? create(spec, args) : nullptr;
         };

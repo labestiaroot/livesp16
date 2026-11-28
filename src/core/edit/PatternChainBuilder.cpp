@@ -4,7 +4,7 @@ namespace core::edit
 {
 void PatternChainBuilder::begin(int scene, int currentPattern) noexcept
 {
-    plan_ = ChainPlan {};
+    plan_ = ChainPlan{};
     plan_.scene = static_cast<std::uint8_t>(scene & 15);
     plan_.patterns[0] = static_cast<std::uint8_t>(currentPattern & 15);
     plan_.length = 1;

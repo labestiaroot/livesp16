@@ -40,7 +40,7 @@ struct WavDat // SampleAdjunctData (research "SampleAdjunctData (.wav.dat) — c
     double bar = 0, bpm = 0;
     int sampleNum = 0;
 };
-Result<WavDat> readWavDat(const juce::File&);            // ≤ 64 KB, uncompressed tree, root SampleAdjunctData
+Result<WavDat> readWavDat(const juce::File&); // ≤ 64 KB, uncompressed tree, root SampleAdjunctData
 Result<WavDat> parseWavDat(std::span<const std::byte>);
 
 constexpr std::int64_t kMaxProjectBytes = 64ll << 20;
@@ -85,7 +85,8 @@ class Sp16ProjectCodec final : public services::store::ProjectCodec
 public:
     services::store::CodecInfo info() const override; // {"sp16-prj", "Reference project", {".prj", ".rsm"}, false}
     bool canRead(const juce::File&) const override;   // a file whose first 8 bytes are "vltrgzip"
-    Result<std::unique_ptr<core::model::Project>> read(const juce::File&, services::store::ImportReport&) const override;
+    Result<std::unique_ptr<core::model::Project>> read(const juce::File&,
+                                                       services::store::ImportReport&) const override;
     Result<void> write(const core::model::Project&, const juce::File&) const override; // not supported (FMT-044: P3)
 };
 

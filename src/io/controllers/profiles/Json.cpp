@@ -102,14 +102,30 @@ struct Reader
             const char e = s[i++];
             switch (e)
             {
-            case '"': out += '"'; break;
-            case '\\': out += '\\'; break;
-            case '/': out += '/'; break;
-            case 'b': out += '\b'; break;
-            case 'f': out += '\f'; break;
-            case 'n': out += '\n'; break;
-            case 'r': out += '\r'; break;
-            case 't': out += '\t'; break;
+            case '"':
+                out += '"';
+                break;
+            case '\\':
+                out += '\\';
+                break;
+            case '/':
+                out += '/';
+                break;
+            case 'b':
+                out += '\b';
+                break;
+            case 'f':
+                out += '\f';
+                break;
+            case 'n':
+                out += '\n';
+                break;
+            case 'r':
+                out += '\r';
+                break;
+            case 't':
+                out += '\t';
+                break;
             case 'u':
             {
                 std::uint32_t cp = 0;
@@ -129,7 +145,8 @@ struct Reader
                 utf8(out, cp);
                 break;
             }
-            default: return fail("bad escape");
+            default:
+                return fail("bad escape");
             }
         }
         return fail("unterminated string");
@@ -140,8 +157,8 @@ struct Reader
         if (i < s.size() && s[i] == '-')
             ++i;
         bool digits = false;
-        while (i < s.size() && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+'
-                                || s[i] == '-'))
+        while (i < s.size() && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == 'e' || s[i] == 'E' ||
+                                s[i] == '+' || s[i] == '-'))
         {
             digits = true;
             ++i;
@@ -276,15 +293,15 @@ const Value* Value::get(std::string_view key) const noexcept
 
 core::Result<Value> parse(std::string_view text)
 {
-    Reader r {text, 0, {}};
+    Reader r{text, 0, {}};
     Value v;
     if (! r.value(v, 0))
-        return core::Error {"The file is not valid JSON.", r.error};
+        return core::Error{"The file is not valid JSON.", r.error};
     r.ws();
     if (r.i != text.size())
     {
         r.fail("text after the value");
-        return core::Error {"The file is not valid JSON.", r.error};
+        return core::Error{"The file is not valid JSON.", r.error};
     }
     return v;
 }
@@ -296,11 +313,21 @@ std::string quote(std::string_view text)
     {
         switch (c)
         {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
         default:
             if (static_cast<unsigned char>(c) < 0x20)
             {

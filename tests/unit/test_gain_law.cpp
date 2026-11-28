@@ -9,7 +9,7 @@ using core::GainLaw;
 TEST_CASE("gain law anchors", "[gainlaw]")
 {
     CHECK(GainLaw::gainExact(0) == 0.0);
-    CHECK(GainLaw::gainExact(100) == Catch::Approx(1.0));         // index 100 = 0 dB (default)
+    CHECK(GainLaw::gainExact(100) == Catch::Approx(1.0));               // index 100 = 0 dB (default)
     CHECK(GainLaw::gainExact(127) == Catch::Approx(2.0).epsilon(1e-9)); // 127 = x2 (+6.02 dB)
     CHECK(GainLaw::decibels(1) == Catch::Approx(-54.0));
     CHECK(GainLaw::decibels(9) == Catch::Approx(-41.0));

@@ -15,13 +15,19 @@ namespace
 {
 void post(engine::Engine& e, std::string_view id, float v)
 {
-    REQUIRE(e.bridge().post(engine::ParamChange {paramId(id), 0, v, 0}));
+    REQUIRE(e.bridge().post(engine::ParamChange{paramId(id), 0, v, 0}));
 }
 
 // MAIN of `frames` frames (the TEMPORARY 440 Hz −12 dBFS test tone on track 1 is the source).
-enginetest::Stereo renderMain(engine::Engine& e, int frames, int period = 64) { return enginetest::render(e, frames, period); }
+enginetest::Stereo renderMain(engine::Engine& e, int frames, int period = 64)
+{
+    return enginetest::render(e, frames, period);
+}
 
-double toneRms(const enginetest::Stereo& s) { return rms(s.l, s.l.size() / 2, s.l.size()); }
+double toneRms(const enginetest::Stereo& s)
+{
+    return rms(s.l, s.l.size() / 2, s.l.size());
+}
 } // namespace
 
 TEST_CASE("afs.engine: every afs.* id is registered, bound and accepted", "[afs][engine]")
@@ -33,7 +39,7 @@ TEST_CASE("afs.engine: every afs.* id is registered, bound and accepted", "[afs]
         INFO(id);
         REQUIRE(paramId(id).valid());
         CHECK(e->afs().paramId(f) == paramId(id));
-        CHECK(e->bridge().post(engine::ParamChange {paramId(id), 0, 0.0f, 0}));
+        CHECK(e->bridge().post(engine::ParamChange{paramId(id), 0, 0.0f, 0}));
     }
     CHECK(paramId("afs.latency").valid()); // the app's per-device preference (not an engine id)
 }
@@ -98,8 +104,8 @@ TEST_CASE("afs.engine: switching route, order and ACTIVE is click-free on MAIN (
     renderMain(*e, 4096);
     const auto steady = renderMain(*e, 4096);
     const float toneStep = enginetest::maxStep(steady.l);
-    const char* const ids[] = {"afs.active", "afs.insertTrack", "afs.insertOrder", "afs.insertTrack", "afs.active",
-                               "afs.processor", "afs.active"};
+    const char* const ids[] = {"afs.active", "afs.insertTrack", "afs.insertOrder", "afs.insertTrack",
+                               "afs.active", "afs.processor",   "afs.active"};
     const float values[] = {1, 1, 1, 0, 0, 1, 1};
     for (std::size_t i = 0; i < std::size(ids); ++i)
     {
@@ -148,11 +154,11 @@ struct Loopback
             lineL.pop_front();
             lineR.pop_front();
         }
-        std::array<float*, 2 * engine::stages::kPorts> o {};
+        std::array<float*, 2 * engine::stages::kPorts> o{};
         for (std::size_t c = 0; c < o.size(); ++c)
             o[c] = out[c].data();
-        const std::array<const float*, 4> in {in0.data(), in1.data(), in2.data(), in3.data()};
-        e.process(engine::AudioIO {o.data(), engine::stages::kPorts, in.data(), 4, period, 0});
+        const std::array<const float*, 4> in{in0.data(), in1.data(), in2.data(), in3.data()};
+        e.process(engine::AudioIO{o.data(), engine::stages::kPorts, in.data(), 4, period, 0});
         for (int i = 0; i < period; ++i)
         {
             lineL.push_back(out[2 * fs][static_cast<std::size_t>(i)]);
@@ -165,7 +171,7 @@ struct Loopback
 TEST_CASE("afs.engine: the external loop on a loopback — FilterSend out, return in, latency to the sample (AFS-005)",
           "[afs][engine][external][ping]")
 {
-    for (auto [delay, period] : {std::pair {64, 64}, std::pair {300, 256}, std::pair {517, 128}, std::pair {1500, 512}})
+    for (auto [delay, period] : {std::pair{64, 64}, std::pair{300, 256}, std::pair{517, 128}, std::pair{1500, 512}})
     {
         auto e = enginetest::make(true);
         Loopback dev(delay, period);
@@ -183,7 +189,8 @@ TEST_CASE("afs.engine: the external loop on a loopback — FilterSend out, retur
             dev.run(*e);
             for (int i = 0; i < period; ++i)
             {
-                sendSum += std::fabs(static_cast<double>(dev.out[2 * static_cast<int>(engine::OutPort::FilterSend)][static_cast<std::size_t>(i)]));
+                sendSum += std::fabs(static_cast<double>(
+                    dev.out[2 * static_cast<int>(engine::OutPort::FilterSend)][static_cast<std::size_t>(i)]));
                 mainSum += std::fabs(static_cast<double>(dev.out[0][static_cast<std::size_t>(i)]));
             }
         }

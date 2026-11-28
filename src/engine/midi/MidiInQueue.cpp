@@ -107,7 +107,7 @@ void MidiInScheduler::collect(core::midi::MidiHub& hub, std::uint32_t portMask, 
         }
         int f = static_cast<int>(std::floor(at - start + 1e-3));
         f = f < 0 ? 0 : (f > kBlockFrames - 1 ? kBlockFrames - 1 : f);
-        DueEvent d {p.event, p.at, f}; // exactFrame unclamped: a late tick keeps its real time (the follower)
+        DueEvent d{p.event, p.at, f}; // exactFrame unclamped: a late tick keeps its real time (the follower)
         int j = numDue_++;
         while (j > 0 && due_[static_cast<std::size_t>(j - 1)].exactFrame > p.at)
         {

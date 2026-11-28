@@ -3,18 +3,19 @@
 #include "core/util/GainLaw.h"
 #include "engine/dsp/simd/Kernels.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
 #if APP_MIXER_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 // Bit-exact parity with the float32 research model (MixerKernels.h): no FMA contraction in the mixer.
 #if defined(__clang__)
- #pragma clang fp contract(off)
+#pragma clang fp contract(off)
 #elif defined(__GNUC__)
- #pragma GCC optimize("fp-contract=off")
+#pragma GCC optimize("fp-contract=off")
 #endif
 
 namespace engine::mixer
@@ -30,7 +31,10 @@ int roundIndex(float v) noexcept
     return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
 }
 
-int clampi(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
+int clampi(int v, int lo, int hi) noexcept
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
 // Linear balance (track_mix.pan_gains, F097): 0 dB in the centre, no cross-feed.
 void panGains(int p, float& l, float& r) noexcept
@@ -42,8 +46,14 @@ void panGains(int p, float& l, float& r) noexcept
         l = static_cast<float>(64 - p) * 0.015625f;
 }
 
-float faderGain(int index) noexcept { return core::GainLaw::gain(index); }
-float sendGain(int index) noexcept { return core::GainLaw::gain(index) * 0.5f; } // 127 → 1.0, 100 → 0.5
+float faderGain(int index) noexcept
+{
+    return core::GainLaw::gain(index);
+}
+float sendGain(int index) noexcept
+{
+    return core::GainLaw::gain(index) * 0.5f;
+} // 127 → 1.0, 100 → 0.5
 
 StripParams sanitise(StripParams p) noexcept
 {
@@ -181,8 +191,9 @@ void SoftLimiter::process(float* l, float* r, int n) noexcept
 
 float outputTrimGain(int index) noexcept
 {
-    static const std::array<float, 1024> table = [] {
-        std::array<float, 1024> t {};
+    static const std::array<float, 1024> table = []
+    {
+        std::array<float, 1024> t{};
         for (int i = 1; i < 1024; ++i)
             t[static_cast<std::size_t>(i)] =
                 static_cast<float>(std::pow(10.0, (-60.0 + (i - 1) * (60.0 / 1022.0)) / 20.0));
@@ -195,8 +206,8 @@ float outputTrimGain(int index) noexcept
 
 Mixer::Mixer() noexcept
 {
-    (void) core::GainLaw::gain(0); // build the lazy tables here (message thread), never first on the audio thread
-    (void) outputTrimGain(0);
+    (void)core::GainLaw::gain(0); // build the lazy tables here (message thread), never first on the audio thread
+    (void)outputTrimGain(0);
     for (int t = 0; t < kTracks; ++t)
         retarget(t, 0);
     updateGates(0);
@@ -221,6 +232,26 @@ void Mixer::prepare(double, int)
     return_.clear();
     returnActive_ = false;
     meters_ = {};
+    // RED-01: Pre-allocate PDC stereo delay ring on message thread (capacity 4096 >= 2048 + kBlockFrames).
+    pdcL_.assign(static_cast<std::size_t>(kPdcRingCapacity), 0.0f);
+    pdcR_.assign(static_cast<std::size_t>(kPdcRingCapacity), 0.0f);
+    pdcWet_.clear();
+    pdcWrite_ = 0;
+    pdcTrack_ = -1;
+    pdcDelay_ = 0;
+    pdcWasActive_ = false;
+}
+
+void Mixer::setParallelDelayCompensation(int afsTrack, int delaySamples) noexcept
+{
+    if (afsTrack < 0 || afsTrack >= kTracks || delaySamples <= 0)
+    {
+        pdcTrack_ = -1;
+        pdcDelay_ = 0;
+        return;
+    }
+    pdcTrack_ = afsTrack;
+    pdcDelay_ = clampi(delaySamples, 0, kMaxPdcDelayFrames);
 }
 
 const StripParams& Mixer::strip(int scene, int track) const noexcept
@@ -246,7 +277,8 @@ StripParams Mixer::effective(int track) const noexcept
     const auto& m = mod_[ti];
     const auto& o = override_[ti];
     const std::uint8_t ov = overridden_[ti];
-    const auto modded = [&](int w, int base, int lo, int hi) noexcept {
+    const auto modded = [&](int w, int base, int lo, int hi) noexcept
+    {
         const auto wi = static_cast<std::size_t>(w);
         if ((ov >> w) & 1u)
             return clampi(roundIndex(o[wi] + m[wi]), lo, hi);
@@ -320,6 +352,38 @@ void Mixer::updateGates(int frame) noexcept
     audible_ = audible;
 }
 
+void Mixer::swapStrips(int scene, int a, int b, bool withSequences) noexcept
+{
+    if (scene < 0 || scene >= kScenes || a < 0 || a >= kTracks || b < 0 || b >= kTracks || a == b)
+        return;
+    const auto sc = static_cast<std::size_t>(scene);
+    const auto ta = static_cast<std::size_t>(a);
+    const auto tb = static_cast<std::size_t>(b);
+    std::swap(params_[sc][ta], params_[sc][tb]);
+    if (scene != scene_)
+        return;
+    std::swap(locks_[ta], locks_[tb]);
+    std::swap(mod_[ta], mod_[tb]);
+    std::swap(override_[ta], override_[tb]);
+    std::swap(overridden_[ta], overridden_[tb]);
+    std::swap(ramps_[ta], ramps_[tb]);
+    std::swap(mute_[ta], mute_[tb]);
+    const auto swapBits = [a, b](auto& mask)
+    {
+        const auto x = ((static_cast<unsigned>(mask) >> a) ^ (static_cast<unsigned>(mask) >> b)) & 1u;
+        mask ^= static_cast<std::remove_reference_t<decltype(mask)>>((x << a) | (x << b));
+    };
+    swapBits(busyRamps_);
+    swapBits(audible_);
+    swapBits(hardCut_);
+    if (withSequences)
+    {
+        swapBits(patternMute_);
+        swapBits(patternSolo_);
+    }
+    updateGates(0);
+}
+
 void Mixer::setStrip(int scene, int track, const StripParams& p, int frame) noexcept
 {
     if (scene < 0 || scene >= kScenes || track < 0 || track >= kTracks)
@@ -339,21 +403,25 @@ void Mixer::setGlobal(GlobalParam p, float value, int frame) noexcept
     const int v = roundIndex(value);
     switch (p)
     {
-        case GlobalParam::MasterVolume:
-            globals_[i] = clampi(v, 0, 127);
-            masterRamp_.setTarget(faderGain(globals_[i]), frame);
-            break;
-        case GlobalParam::SendReturnVolume:
-            globals_[i] = clampi(v, 0, 127);
-            returnRamp_.setTarget(faderGain(globals_[i]), frame);
-            break;
-        case GlobalParam::HeadphoneVolume: globals_[i] = clampi(v, 0, 127); break;
-        case GlobalParam::SoftLimiter:
-        case GlobalParam::MasterLimiter: globals_[i] = value >= 0.5f ? 1 : 0; break;
-        case GlobalParam::OutputTrim:
-            globals_[i] = clampi(v, 0, 1023);
-            trimRamp_.setTarget(outputTrimGain(globals_[i]), frame);
-            break;
+    case GlobalParam::MasterVolume:
+        globals_[i] = clampi(v, 0, 127);
+        masterRamp_.setTarget(faderGain(globals_[i]), frame);
+        break;
+    case GlobalParam::SendReturnVolume:
+        globals_[i] = clampi(v, 0, 127);
+        returnRamp_.setTarget(faderGain(globals_[i]), frame);
+        break;
+    case GlobalParam::HeadphoneVolume:
+        globals_[i] = clampi(v, 0, 127);
+        break;
+    case GlobalParam::SoftLimiter:
+    case GlobalParam::MasterLimiter:
+        globals_[i] = value >= 0.5f ? 1 : 0;
+        break;
+    case GlobalParam::OutputTrim:
+        globals_[i] = clampi(v, 0, 1023);
+        trimRamp_.setTarget(outputTrimGain(globals_[i]), frame);
+        break;
     }
 }
 
@@ -384,10 +452,18 @@ void Mixer::applyLockValues(int track, std::uint8_t mask, std::uint8_t hold, con
         {
             switch (k)
             {
-                case 0: l.volume = values[0]; break;
-                case 1: l.pan = values[1]; break;
-                case 2: l.send = values[2]; break;
-                default: l.mute = values[3] >= 0.5f; break;
+            case 0:
+                l.volume = values[0];
+                break;
+            case 1:
+                l.pan = values[1];
+                break;
+            case 2:
+                l.send = values[2];
+                break;
+            default:
+                l.mute = values[3] >= 0.5f;
+                break;
             }
             l.mask = static_cast<std::uint8_t>(l.mask | bit);
             l.hold = static_cast<std::uint8_t>((l.hold & ~bit) | (hold & bit));
@@ -426,6 +502,24 @@ void Mixer::processTracks(stages::BlockBuffers& b, const Hooks& h) noexcept
     sendUsed_ = false; // the send bus is cleared by its first tap (or by processSend): most blocks have no send
     stripOut_ = 0;
     std::memset(&meters_, 0, sizeof meters_);
+
+    const bool pdcActive = pdcTrack_ >= 0 && pdcTrack_ < kTracks && pdcDelay_ > 0 &&
+                           pdcL_.size() >= static_cast<std::size_t>(kPdcRingCapacity) &&
+                           pdcR_.size() >= static_cast<std::size_t>(kPdcRingCapacity);
+    if (pdcActive)
+    {
+        if (! pdcWasActive_)
+        {
+            std::fill(pdcL_.begin(), pdcL_.end(), 0.0f);
+            std::fill(pdcR_.begin(), pdcR_.end(), 0.0f);
+            pdcWrite_ = 0;
+        }
+        pdcWet_.clear();
+        pdcWasActive_ = true;
+    }
+    else
+        pdcWasActive_ = false;
+
     for (int t = 0; t < kTracks; ++t)
     {
         const auto ti = static_cast<std::size_t>(t);
@@ -461,11 +555,14 @@ void Mixer::processTracks(stages::BlockBuffers& b, const Hooks& h) noexcept
         if (h.insert[ti] != nullptr)
             h.insert[ti]->process(blk.l, blk.r);
 
+        float* const targetMainL = (pdcActive && t == pdcTrack_) ? pdcWet_.l : b.mainBus.l;
+        float* const targetMainR = (pdcActive && t == pdcTrack_) ? pdcWet_.r : b.mainBus.r;
+
         kernels::StripArgs a;
         a.l = blk.l;
         a.r = blk.r;
-        a.mainL = b.mainBus.l;
-        a.mainR = b.mainBus.r;
+        a.mainL = targetMainL;
+        a.mainR = targetMainR;
         a.mute = mk == MuteRamp::Kind::Buffer ? muteGain_ : nullptr;
         alignas(16) float constant[kernels::kLanes];
         const auto& sendLane = r[kernels::Send];
@@ -494,12 +591,28 @@ void Mixer::processTracks(stages::BlockBuffers& b, const Hooks& h) noexcept
             a.gains = constant;
             if (a.mute == nullptr && ! sendOn && constant[kernels::PanL] == 1.0f && constant[kernels::PanR] == 1.0f &&
                 constant[kernels::Fader] == 1.0f)
-                m = kernels::unity(blk.l, blk.r, b.mainBus.l, b.mainBus.r, kN); // NFR-030: bit-transparent
+                m = kernels::unity(blk.l, blk.r, targetMainL, targetMainR, kN); // NFR-030: bit-transparent
             else
                 m = kernels::strip(a, kN);
         }
         storeMeter(meters_, t, m);
         stripOut_ = static_cast<std::uint16_t>(stripOut_ | 1u << t); // the assign feed is valid
+    }
+    if (pdcActive)
+    {
+        const std::size_t mask = static_cast<std::size_t>(kPdcRingCapacity - 1);
+        const std::size_t d = static_cast<std::size_t>(pdcDelay_);
+        for (int i = 0; i < kN; ++i)
+        {
+            const std::size_t w = (pdcWrite_ + static_cast<std::size_t>(i)) & mask;
+            const std::size_t r =
+                (pdcWrite_ + static_cast<std::size_t>(i) + static_cast<std::size_t>(kPdcRingCapacity) - d) & mask;
+            pdcL_[w] = b.mainBus.l[i];
+            pdcR_[w] = b.mainBus.r[i];
+            b.mainBus.l[i] = pdcL_[r] + pdcWet_.l[i];
+            b.mainBus.r[i] = pdcR_[r] + pdcWet_.r[i];
+        }
+        pdcWrite_ = (pdcWrite_ + static_cast<std::size_t>(kN)) & mask;
     }
     // A hard-muted track that is still audible fades back in from the next block.
     for (std::uint32_t cut = hardCut_, t = 0; cut != 0; ++t, cut >>= 1)

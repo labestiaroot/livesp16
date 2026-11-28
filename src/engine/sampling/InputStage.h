@@ -39,8 +39,8 @@ private:
     mixer::SoftLimiter limiter_; // builds its table in the constructor (message thread, with the engine)
     bool limiter_on_ = false;
     bool clip_ = false;
-    float peak_[2] {};
-    alignas(16) float l_[kBlockFrames] {};
-    alignas(16) float r_[kBlockFrames] {};
+    float peak_[2]{};
+    alignas(16) float l_[kBlockFrames]{};
+    alignas(16) float r_[kBlockFrames]{};
 };
 } // namespace engine::sampling

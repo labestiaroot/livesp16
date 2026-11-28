@@ -21,10 +21,10 @@
 namespace services::ext
 {
 inline constexpr std::string_view kMaster = "ext.enabled";
-inline constexpr std::string_view kToggle = "ext.trk.toggle";         // E11 TRK-012
-inline constexpr std::string_view kMidiLearn = "ext.midi.learn";      // E4 MID-034 / FX-088
-inline constexpr std::string_view kExport = "ext.interop.export";     // E8 FMT-044 / LIB-041
-inline constexpr std::string_view kStripRecord = "ext.strip.record";  // E12 RIB-008
+inline constexpr std::string_view kToggle = "ext.trk.toggle";        // E11 TRK-012
+inline constexpr std::string_view kMidiLearn = "ext.midi.learn";     // E4 MID-034 / FX-088
+inline constexpr std::string_view kExport = "ext.interop.export";    // E8 FMT-044 / LIB-041
+inline constexpr std::string_view kStripRecord = "ext.strip.record"; // E12 RIB-008
 
 class Flags
 {
@@ -36,7 +36,7 @@ public:
     std::optional<float> value(std::string_view key) const; // overrides first, then the source
     void set(std::string_view key, bool on);                // override (tests, `cmd ext-flag`)
     void clearOverrides() { overrides_.clear(); }
-    void setSource(Source s) { source_ = std::move(s); }    // null = no source (overrides only)
+    void setSource(Source s) { source_ = std::move(s); } // null = no source (overrides only)
 
 private:
     std::map<std::string, float, std::less<>> overrides_;

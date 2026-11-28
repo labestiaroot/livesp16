@@ -17,5 +17,5 @@ namespace core::edit
 SceneEditor& sharedEditor(CommandBus& bus);
 // nullptr = inline (synchronous). The pool must outlive the pastes submitted to it (drain it before destroying it).
 void setSharedWorkers(WorkerPool* workers);
-void resetSharedEditor();                   // tests: drop the editor and its clipboard
+void resetSharedEditor(); // tests: drop the editor and its clipboard
 } // namespace core::edit

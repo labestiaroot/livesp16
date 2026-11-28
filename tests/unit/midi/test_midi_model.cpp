@@ -18,9 +18,8 @@ TEST_CASE("midi.model: an incoming CC updates the model without an undo step", "
     core::CommandBus bus;
     fakes::FakeEngineBridge bridge;
     core::commands::replaceProject(bus, std::make_unique<core::model::Project>());
-    core::commands::setBridge(bus, [&](const core::ChangeSet& c, const core::model::Project& p) {
-        ui::forwardModelChanges(c, p, bridge);
-    });
+    core::commands::setBridge(bus, [&](const core::ChangeSet& c, const core::model::Project& p)
+                              { ui::forwardModelChanges(c, p, bridge); });
     ui::ModelParamAccess values(bus, &bridge);
     const auto& vol = *core::builtinParams().find("track.volume");
     values.setRemote(vol, (1 << 4) | 2, 80.0f); // scene 2, track 3 (CC 7 on channel 3)
@@ -36,15 +35,17 @@ TEST_CASE("midi.model: an incoming CC updates the model without an undo step", "
 TEST_CASE("midi.model: the project's MIDI values reach the engine (MIDI track values: non-default only)", "[midi]")
 {
     core::model::Project p;
-    p.midi.input.clock = false; // the default is ENABLE (utility.md; schema 2)
+    p.midi.input.clock = false;   // the default is ENABLE (utility.md; schema 2)
     p.midi.input.channels[4] = 0; // track 5 receive OFF
     p.scenes[2].tracks[7].midi.notes[1] = 64;
     p.scenes[2].tracks[7].midi.program = 12;
     fakes::FakeEngineBridge bridge;
     REQUIRE(io::midi::postMidiSettings(p, bridge, core::builtinParams()));
-    auto value = [&](std::string_view id, std::uint16_t scope, float& v) {
+    auto value = [&](std::string_view id, std::uint16_t scope, float& v)
+    {
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c && c->param == miditest::id(id) && c->scope == scope)
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c && c->param == miditest::id(id) && c->scope == scope)
             {
                 v = c->value;
                 return true;
@@ -65,7 +66,7 @@ TEST_CASE("midi.model: the project's MIDI values reach the engine (MIDI track va
     // And the engine takes them (a MIDI-mode track 8 of scene 3 then has the chord and program).
     auto e = miditest::make();
     REQUIRE(io::midi::postMidiSettings(p, e->bridge(), core::builtinParams()));
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     d.blocks(2);
     CHECK(e->midi().track(2, 7).notes[1] == 64);
     CHECK(e->midi().track(2, 7).program == 12);

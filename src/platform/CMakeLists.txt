@@ -10,17 +10,25 @@
 #   common/display/gldispatch/** EXCLUDE   compiled into the app executable (app/CMakeLists.txt): it includes the
 #                                          stub list generated from the libraries, this one included
 # A new platform (e.g. rpi/) is a new sub-folder; give it its own DEVICE_ONLY/HOST_ONLY line when it needs a sysroot.
+option(APP_LINK_X11 "Link X11 libraries for gl-x11/soft fallbacks" ON)
 app_add_module(platform DEVICE_ONLY imx6 HOST_ONLY host linux LINUX_ONLY common linux EXCLUDE common/display/gldispatch)
 find_package(Threads REQUIRED)
 target_link_libraries(${APP_TARGET_PREFIX}_platform PUBLIC app::ui app::io app::core Threads::Threads)
 if(APP_BUILD_DEVICE_APP)
     find_package(ALSA REQUIRED)
-    find_package(X11 REQUIRED)
-    target_link_libraries(${APP_TARGET_PREFIX}_platform PUBLIC app::juce ALSA::ALSA X11::X11 ${CMAKE_DL_LIBS})
+    target_link_libraries(${APP_TARGET_PREFIX}_platform PUBLIC app::juce ALSA::ALSA ${CMAKE_DL_LIBS})
+    if(APP_LINK_X11)
+        find_package(X11 REQUIRED)
+        target_link_libraries(${APP_TARGET_PREFIX}_platform PUBLIC X11::X11)
+        target_compile_definitions(${APP_TARGET_PREFIX}_platform PUBLIC APP_LINK_X11=1)
+    else()
+        target_compile_definitions(${APP_TARGET_PREFIX}_platform PUBLIC APP_LINK_X11=0)
+    endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The linux platform: libasound + libX11 (system packages libasound2-dev, libx11-dev). No GL library:
     # the app executable carries the x86-64 gldispatch stubs and loads Mesa at run time.
     find_package(ALSA REQUIRED)
     find_package(X11 REQUIRED)
     target_link_libraries(${APP_TARGET_PREFIX}_platform PUBLIC ALSA::ALSA X11::X11 ${CMAKE_DL_LIBS})
+    target_compile_definitions(${APP_TARGET_PREFIX}_platform PUBLIC APP_LINK_X11=1)
 endif()

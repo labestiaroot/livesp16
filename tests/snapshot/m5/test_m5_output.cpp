@@ -49,7 +49,7 @@ int volumeAt(float fraction)
 void outputDemo(M5Fixture& m)
 {
     auto lin = [](float db) { return std::pow(10.0f, db / 20.0f); };
-    engine::MeterFeed feed {};
+    engine::MeterFeed feed{};
     const struct
     {
         int t;
@@ -172,7 +172,7 @@ TEST_CASE("m5ui.output: routing values live in the document model: undoable, sce
     CHECK(values.modelBacked(*mode));
     CHECK(values.modelBacked(*out));
     CHECK(values.modelBacked(*level));
-    values.set(*mode, 3, 1.0f);                            // scene 4: 8CH
+    values.set(*mode, 3, 1.0f);                                     // scene 4: 8CH
     values.set(*out, static_cast<std::uint16_t>(3 << 4 | 6), 4.0f); // scene 4 track 7: OUT7-8
     values.set(*level, 0, 90.0f);
     const auto& p = session.project();

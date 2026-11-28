@@ -47,7 +47,7 @@ std::vector<core::midi::UiEvent> drainUi(engine::Engine& e)
 TEST_CASE("midi.engine: incoming notes 0-15 land at arrival + one block exactly (MID-020)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     d.blocks(10);
     REQUIRE(e->midi().inputLatency() == 64);
     std::vector<std::int64_t> arrivals;
@@ -55,7 +55,8 @@ TEST_CASE("midi.engine: incoming notes 0-15 land at arrival + one block exactly 
     {
         const double a = static_cast<double>(d.frame()) - 64 + (i * 23) % 64; // arrived during the previous period
         arrivals.push_back(static_cast<std::int64_t>(a));
-        push(*e, static_cast<std::uint8_t>(0x90 | (i % 16)), static_cast<std::uint8_t>(i % 16), static_cast<std::uint8_t>(1 + i), a);
+        push(*e, static_cast<std::uint8_t>(0x90 | (i % 16)), static_cast<std::uint8_t>(i % 16),
+             static_cast<std::uint8_t>(1 + i), a);
         d.blocks(1);
         push(*e, static_cast<std::uint8_t>(0x80 | (i % 16)), static_cast<std::uint8_t>(i % 16), 0,
              static_cast<double>(d.frame()) - 10); // Note Off (its note on's channel)
@@ -74,7 +75,8 @@ TEST_CASE("midi.engine: incoming notes 0-15 land at arrival + one block exactly 
         CHECK(on[i].velocity == static_cast<int>(1 + i));
         CHECK(on[i].semitones == 0);
     }
-    const auto releases = std::count_if(d.hits.begin(), d.hits.end(), [](const auto& h) { return h.kind == TriggerKind::Release; });
+    const auto releases =
+        std::count_if(d.hits.begin(), d.hits.end(), [](const auto& h) { return h.kind == TriggerKind::Release; });
     CHECK(releases == static_cast<long>(arrivals.size()));
     CHECK(e->midi().stats().late == 0);
 
@@ -96,8 +98,8 @@ TEST_CASE("midi.engine: incoming notes 0-15 land at arrival + one block exactly 
 TEST_CASE("midi.engine: notes 24-72 play the receive channel's tracks chromatically (MID-021)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
-    d.param("midi.in.channel", 5, 1.0f); // track 6 shares channel 1 with track 1 (1.60 rule)
+    miditest::Driver d{*e, 64};
+    d.param("midi.in.channel", 5, 1.0f);      // track 6 shares channel 1 with track 1 (1.60 rule)
     d.param("playback.timeStretch", 5, 2.0f); // track 6: MASTER TEMPO → ±12
     for (int note : {24, 47, 48, 60, 72, 23, 73})
         push(*e, 0x90, static_cast<std::uint8_t>(note), 90, static_cast<double>(d.frame()) - 1);
@@ -105,8 +107,8 @@ TEST_CASE("midi.engine: notes 24-72 play the receive channel's tracks chromatica
     std::vector<std::pair<int, int>> got;
     for (const auto& h : d.hits)
         got.emplace_back(h.track, h.semitones);
-    const std::vector<std::pair<int, int>> want {{0, -24}, {5, -12}, {0, -1}, {5, -1}, {0, 0}, {5, 0}, {0, 12},
-                                                 {5, 12},  {0, 24}, {5, 12}};
+    const std::vector<std::pair<int, int>> want{{0, -24}, {5, -12}, {0, -1}, {5, -1}, {0, 0},
+                                                {5, 0},   {0, 12},  {5, 12}, {0, 24}, {5, 12}};
     CHECK(got == want);
 }
 
@@ -114,14 +116,17 @@ TEST_CASE("midi.engine: a note recorded while REC is armed keeps its semitones; 
           "[midi][record]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     d.param("seq.record", 0, 1.0f);
-    e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     d.blocks(4);
     engine::EngineEvent ev;
-    while (e->bridge().popEvent(ev)) {}
+    while (e->bridge().popEvent(ev))
+    {
+    }
     std::vector<engine::EngineEvent> got;
-    auto drain = [&] {
+    auto drain = [&]
+    {
         while (e->bridge().popEvent(ev))
             if (ev.kind == engine::EngineEvent::Kind::RecordedHit)
                 got.push_back(ev);
@@ -183,10 +188,11 @@ TEST_CASE("midi.engine: a Note Off releases only the note that started the track
     CHECK(send(0x81, 0, 0) == V{{0, TriggerKind::Release}});
 }
 
-TEST_CASE("midi.engine: CC 46 at 0/64/127 hits the start, middle (half-even) and end of the FX1 grid (FX-086)", "[midi]")
+TEST_CASE("midi.engine: CC 46 at 0/64/127 hits the start, middle (half-even) and end of the FX1 grid (FX-086)",
+          "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     const int chorus = insertTypeIndex(*e, "chorus");
     REQUIRE(chorus >= 0);
     const auto rateId = miditest::id("fx1.chorus.rate");
@@ -194,7 +200,8 @@ TEST_CASE("midi.engine: CC 46 at 0/64/127 hits the start, middle (half-even) and
     const auto& t = miditest::table();
     const auto g = t.fxGrid[rateId.value], gs = t.fxGrid[miditest::id("fx1.chorus.rate.div").value];
     auto stored = [&] { return e->fxBank().stored(engine::fx::insertSlot(0, 0), chorus, k); };
-    auto cc = [&](int c, int v) {
+    auto cc = [&](int c, int v)
+    {
         push(*e, 0xB0, static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(v), static_cast<double>(d.frame()) - 1);
         d.blocks(2);
     };
@@ -209,18 +216,20 @@ TEST_CASE("midi.engine: CC 46 at 0/64/127 hits the start, middle (half-even) and
     CHECK(stored() == 1.0f);
     cc(46, 64);
     const float mid = stored();
-    CHECK(mid == core::fx::ccToValue(64, core::fx::Grid {g.lo, g.hi}));
+    CHECK(mid == core::fx::ccToValue(64, core::fx::Grid{g.lo, g.hi}));
     const int span = g.hi - 1 - g.lo;
     CHECK(std::fabs(mid - 0.5f) <= 0.5f / static_cast<float>(span) + 1e-6f); // the middle step (half to even)
     // SYNC on: the same position addresses the knob's sync grid (the `.div` form).
     d.param("fx1.chorus.sync", 0, 1.0f);
     cc(46, 64);
-    CHECK(stored() == core::fx::ccToValue(64, core::fx::Grid {gs.lo, gs.hi}));
+    CHECK(stored() == core::fx::ccToValue(64, core::fx::Grid{gs.lo, gs.hi}));
     // An empty page position (chorus page position 5 is "") is ignored; FX2 Off is ignored.
     const auto ui = drainUi(*e);
-    CHECK(std::any_of(ui.begin(), ui.end(), [&](const auto& u) {
-        return u.kind == core::midi::UiEvent::Kind::Param && u.param == miditest::id("fx1.chorus.rate.div").value;
-    }));
+    CHECK(std::any_of(ui.begin(), ui.end(),
+                      [&](const auto& u) {
+                          return u.kind == core::midi::UiEvent::Kind::Param &&
+                                 u.param == miditest::id("fx1.chorus.rate.div").value;
+                      }));
     cc(50, 99);
     cc(63, 99);
     for (const auto& u : drainUi(*e))
@@ -230,7 +239,7 @@ TEST_CASE("midi.engine: CC 46 at 0/64/127 hits the start, middle (half-even) and
 TEST_CASE("midi.engine: fixed CC map, scene/pattern select, all notes off (MID-023/030, SCN-050/051)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     drainUi(*e);
     push(*e, 0xB2, 7, 127, static_cast<double>(d.frame()) - 1); // channel 3 = track 3's volume
     d.blocks(2);
@@ -253,7 +262,8 @@ TEST_CASE("midi.engine: fixed CC map, scene/pattern select, all notes off (MID-0
     ph = e->bridge().playhead(); // stopped: the switch may land at once
     CHECK((static_cast<int>(ph.pendingScene) == 2 || static_cast<int>(ph.scene) == 2));
     ui = drainUi(*e);
-    CHECK(std::any_of(ui.begin(), ui.end(), [](const auto& u) { return u.kind == core::midi::UiEvent::Kind::SceneSelect && u.scope == 2 * 16; }));
+    CHECK(std::any_of(ui.begin(), ui.end(), [](const auto& u)
+                      { return u.kind == core::midi::UiEvent::Kind::SceneSelect && u.scope == 2 * 16; }));
     // SCN-051: blocked while SAMPLING/EDIT is open; 0 is ignored.
     d.param("midi.remoteSelectBlocked", 0, 1.0f);
     push(*e, 0xB0, 0, 5, static_cast<double>(d.frame()) - 1);
@@ -273,7 +283,7 @@ TEST_CASE("midi.engine: fixed CC map, scene/pattern select, all notes off (MID-0
     for (const auto& h : d.hits)
         if (h.kind == TriggerKind::Stop)
             stopped.push_back(h.track);
-    CHECK(stopped == std::vector<int> {3, 9});
+    CHECK(stopped == std::vector<int>{3, 9});
 }
 
 TEST_CASE("midi.engine: CC 123 ALL NOTE OFF stops at its own frame (MID-023)", "[midi]")
@@ -439,20 +449,21 @@ TEST_CASE("midi.engine: CC 0 holds the scene, CC 32 switches; other messages wai
 TEST_CASE("midi.engine: MIDI tracks send chords, and the hanging-note guard ends them (MID-040/047/050)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     auto& hub = e->midi().hub();
     hub.setOutputConnected(0, true);
-    d.param("track.mode", 0, 1.0f);         // track 1 → MIDI
-    d.param("midi.out.channel", 0, 5.0f);   // sends on channel 5
-    d.param("midi.note2", 0, 4.0f);         // a chord: NOTE 60 and NOTE2 +4 = 64
-    d.param("midi.velocity", 0, 0.0f);      // OFF: the pad's velocity
-    d.param("midi.length", 0, 64.0f);       // long: still sounding when the guard runs
-    d.param("seq.transpose", 0, 2.0f);      // performance transpose +2
+    d.param("track.mode", 0, 1.0f);       // track 1 → MIDI
+    d.param("midi.out.channel", 0, 5.0f); // sends on channel 5
+    d.param("midi.note2", 0, 4.0f);       // a chord: NOTE 60 and NOTE2 +4 = 64
+    d.param("midi.velocity", 0, 0.0f);    // OFF: the pad's velocity
+    d.param("midi.length", 0, 64.0f);     // long: still sounding when the guard runs
+    d.param("seq.transpose", 0, 2.0f);    // performance transpose +2
     miditest::drainOut(*e);
-    auto hit = [&] {
-        e->triggers().push(engine::TriggerNow {0, 77, 60, 0}); // pad 1 (PLAY mode → track 1)
+    auto hit = [&]
+    {
+        e->triggers().push(engine::TriggerNow{0, 77, 60, 0}); // pad 1 (PLAY mode → track 1)
         d.blocks(2);
-        e->triggers().push(engine::TriggerNow {0, 0, 60, 0});  // pad up
+        e->triggers().push(engine::TriggerNow{0, 0, 60, 0}); // pad up
         d.blocks(1);
     };
     hit();
@@ -462,9 +473,9 @@ TEST_CASE("midi.engine: MIDI tracks send chords, and the hanging-note guard ends
     CHECK((out[1].bytes[0] == 0x94 && out[1].bytes[1] == 66 && out[1].bytes[2] == 77));
     CHECK(e->midi().out().soundingCount() == 2);
     // Stop (play, then stop): every sounding note ends.
-    e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     d.blocks(2);
-    e->bridge().post(engine::TransportCmd {engine::TransportCmd::Stop, 1.0});
+    e->bridge().post(engine::TransportCmd{engine::TransportCmd::Stop, 1.0});
     d.blocks(2);
     out = miditest::drainOut(*e);
     CHECK(e->midi().out().soundingCount() == 0);
@@ -484,7 +495,7 @@ TEST_CASE("midi.engine: MIDI tracks send chords, and the hanging-note guard ends
     // A short note ends by itself after `length` (0.25 step at 120 BPM = 0.25 × 5512.5 = 1378.125 frames).
     d.param("track.mode", 0, 1.0f);
     d.param("midi.length", 0, 0.25f);
-    d.param("midi.note2", 0, 0.0f);         // NOTE2 OFF
+    d.param("midi.note2", 0, 0.0f); // NOTE2 OFF
     miditest::drainOut(*e);
     hit();
     d.blocks(60);
@@ -498,7 +509,7 @@ TEST_CASE("midi.engine: MIDI tracks send chords, and the hanging-note guard ends
     d.param("midi.program", 1 << 4, 5.0f);
     d.param("track.mode", 1 << 4, 1.0f);
     miditest::drainOut(*e);
-    e->bridge().post(engine::ParamChange {miditest::id("scene.queue"), 0, 16.0f, 0}); // scene 2 (stopped: at once)
+    e->bridge().post(engine::ParamChange{miditest::id("scene.queue"), 0, 16.0f, 0}); // scene 2 (stopped: at once)
     d.blocks(3);
     out = miditest::drainOut(*e);
     REQUIRE(out.size() == 3);
@@ -511,33 +522,33 @@ TEST_CASE("midi.engine: SCALE pads of a MIDI track send SET SCALE (MIDI)'s notes
           "[midi][record]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     e->midi().hub().setOutputConnected(0, true);
-    d.param("track.mode", 2, 1.0f);       // track 3 → MIDI
+    d.param("track.mode", 2, 1.0f); // track 3 → MIDI
     d.param("midi.out.channel", 2, 1.0f);
-    d.param("midi.note1", 2, 57.0f);      // NOTE 1 = A4
-    d.param("midi.note2", 2, 4.0f);       // NOTE2 +4: a major third over NOTE
+    d.param("midi.note1", 2, 57.0f); // NOTE 1 = A4
+    d.param("midi.note2", 2, 4.0f);  // NOTE2 +4: a major third over NOTE
     d.param("midi.velocity", 2, 100.0f);
-    d.param("scaleMidi.type", 2, 1.0f);   // IONIAN (major)
-    d.param("scaleMidi.root", 2, 62.0f);  // root D5
+    d.param("scaleMidi.type", 2, 1.0f);  // IONIAN (major)
+    d.param("scaleMidi.root", 2, 62.0f); // root D5
     d.param("pads.selected", 0xFFFF, 2.0f);
-    d.param("pads.mode", 0xFFFF, 4.0f);   // SCALE
+    d.param("pads.mode", 0xFFFF, 4.0f); // SCALE
     d.blocks(1);
     miditest::drainOut(*e);
-    e->triggers().push(engine::TriggerNow {2, 90, 60, 2}); // pad 3 = degree 2 = F#5 (66)
+    e->triggers().push(engine::TriggerNow{2, 90, 60, 2}); // pad 3 = degree 2 = F#5 (66)
     d.blocks(2);
     auto out = miditest::drainOut(*e);
     REQUIRE(out.size() == 2);
     CHECK((out[0].bytes[0] == 0x90 && out[0].bytes[1] == 66)); // NOTE 1 plays the pad's note (PAD-020)
     CHECK((out[1].bytes[0] == 0x90 && out[1].bytes[1] == 70)); // the harmony note keeps its interval
-    e->triggers().push(engine::TriggerNow {2, 0, 60, 2});
+    e->triggers().push(engine::TriggerNow{2, 0, 60, 2});
     d.blocks(1);
 
     // A recorded step: its PITCH lock (slot 4, semitones) transposes the track's notes.
-    std::array<float, 35> values {};
+    std::array<float, 35> values{};
     values[4] = 9.0f;
-    const engine::trigger::LockSet locks {1ull << 4, values.data(), nullptr};
-    engine::trigger::TriggerEvent step {};
+    const engine::trigger::LockSet locks{1ull << 4, values.data(), nullptr};
+    engine::trigger::TriggerEvent step{};
     step.track = 2;
     step.velocity = 100;
     step.kind = engine::trigger::TriggerKind::Full;
@@ -551,85 +562,85 @@ TEST_CASE("midi.engine: SCALE pads of a MIDI track send SET SCALE (MIDI)'s notes
     for (const auto& o : out)
         if (o.bytes[0] == 0x90)
             on.push_back(o.bytes[1]);
-    CHECK(on == std::vector<int> {57 + 9, 61 + 9});
+    CHECK(on == std::vector<int>{57 + 9, 61 + 9});
 }
 
 TEST_CASE("midi.engine: a TORAIZ AS-1 track sends NOTE alone; its SCALE pads use SET SCALE (MIDI)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     e->midi().hub().setOutputConnected(0, true);
-    d.param("track.mode", 4, 3.0f);       // track 5 → TORAIZ AS-1
-    d.param("midi.note1", 4, 48.0f);      // C4
-    d.param("midi.note2", 4, 7.0f);       // a fifth: the AS-1 plays no chords
+    d.param("track.mode", 4, 3.0f);  // track 5 → TORAIZ AS-1
+    d.param("midi.note1", 4, 48.0f); // C4
+    d.param("midi.note2", 4, 7.0f);  // a fifth: the AS-1 plays no chords
     d.param("midi.velocity", 4, 100.0f);
     d.blocks(1);
     miditest::drainOut(*e);
-    e->triggers().push(engine::TriggerNow {4, 90, 60, 4}); // pad 5 (PLAY)
+    e->triggers().push(engine::TriggerNow{4, 90, 60, 4}); // pad 5 (PLAY)
     d.blocks(2);
     auto out = miditest::drainOut(*e);
     std::vector<int> on;
     for (const auto& o : out)
         if ((o.bytes[0] & 0xF0) == 0x90)
             on.push_back(o.bytes[1]);
-    CHECK(on == std::vector<int> {48}); // NOTE only, on the track's channel
+    CHECK(on == std::vector<int>{48});                   // NOTE only, on the track's channel
     CHECK((out.size() >= 1 && out[0].bytes[0] == 0x94)); // channel 5
-    e->triggers().push(engine::TriggerNow {4, 0, 60, 4});
+    e->triggers().push(engine::TriggerNow{4, 0, 60, 4});
     d.blocks(1);
 
-    d.param("scaleMidi.root", 4, 50.0f);  // ROOT NOTE D4: the AS-1's SCALE pads play from it (the manual's 1.4)
+    d.param("scaleMidi.root", 4, 50.0f); // ROOT NOTE D4: the AS-1's SCALE pads play from it (the manual's 1.4)
     d.param("pads.selected", 0xFFFF, 4.0f);
-    d.param("pads.mode", 0xFFFF, 4.0f);   // SCALE (CHROMATIC)
+    d.param("pads.mode", 0xFFFF, 4.0f); // SCALE (CHROMATIC)
     d.blocks(1);
     miditest::drainOut(*e);
-    e->triggers().push(engine::TriggerNow {2, 90, 60, 2}); // pad 3 = root + 2 = E4
+    e->triggers().push(engine::TriggerNow{2, 90, 60, 2}); // pad 3 = root + 2 = E4
     d.blocks(2);
     on.clear();
     for (const auto& o : miditest::drainOut(*e))
         if ((o.bytes[0] & 0xF0) == 0x90)
             on.push_back(o.bytes[1]);
-    CHECK(on == std::vector<int> {52});
+    CHECK(on == std::vector<int>{52});
 }
 
 TEST_CASE("midi.engine: NOTE…NOTE4 on one note number send it once", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     e->midi().hub().setOutputConnected(0, true);
-    d.param("track.mode", 1, 1.0f);   // track 2 → MIDI
+    d.param("track.mode", 1, 1.0f); // track 2 → MIDI
     d.param("midi.note2", 1, 12.0f);
-    d.param("midi.note3", 1, 12.0f);  // the same as NOTE2
+    d.param("midi.note3", 1, 12.0f); // the same as NOTE2
     d.param("midi.note4", 1, 7.0f);
     d.blocks(1);
     miditest::drainOut(*e);
-    e->triggers().push(engine::TriggerNow {1, 90, 60, 1});
+    e->triggers().push(engine::TriggerNow{1, 90, 60, 1});
     d.blocks(2);
     std::vector<int> on;
     for (const auto& o : miditest::drainOut(*e))
         if ((o.bytes[0] & 0xF0) == 0x90)
             on.push_back(o.bytes[1]);
-    CHECK(on == std::vector<int> {60, 72, 67});
+    CHECK(on == std::vector<int>{60, 72, 67});
     CHECK(e->midi().out().soundingCount() == 3);
     // A stored NOTE bypass (an older project, an import) does not silence the track: NOTE is not bypassable.
     d.param("midi.noteBypass", 1, 1.0f);
-    e->triggers().push(engine::TriggerNow {1, 0, 60, 1});
+    e->triggers().push(engine::TriggerNow{1, 0, 60, 1});
     d.blocks(1);
     miditest::drainOut(*e);
-    e->triggers().push(engine::TriggerNow {1, 90, 60, 1});
+    e->triggers().push(engine::TriggerNow{1, 90, 60, 1});
     d.blocks(2);
     on.clear();
     for (const auto& o : miditest::drainOut(*e))
         if ((o.bytes[0] & 0xF0) == 0x90)
             on.push_back(o.bytes[1]);
-    CHECK(on == std::vector<int> {60, 72, 67});
+    CHECK(on == std::vector<int>{60, 72, 67});
 }
 
 TEST_CASE("midi.engine: Active CC1 / CC2 values go out just before each trigger's notes (the manual's 2.4)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     e->midi().hub().setOutputConnected(0, true);
-    d.param("track.mode", 2, 1.0f);       // track 3 → MIDI, channel 3
+    d.param("track.mode", 2, 1.0f); // track 3 → MIDI, channel 3
     d.param("midi.velocity", 2, 100.0f);
     d.param("midi.cc2.value1", 2, 33.0f); // CC2 PARAMETER 1 (CC 71), not Active yet
     d.param("midi.cc1.value3", 2, 20.0f); // CC1 PARAMETER 3 (CC 7)
@@ -641,10 +652,11 @@ TEST_CASE("midi.engine: Active CC1 / CC2 values go out just before each trigger'
     d.param("midi.aftertouch", 2, 90.0f); // aftertouch not Active: never sent
     d.blocks(2);
     CHECK(miditest::drainOut(*e).empty()); // a changed value alone sends nothing
-    auto hit = [&] {
-        e->triggers().push(engine::TriggerNow {2, 90, 60, 2}); // pad 3 (PLAY)
+    auto hit = [&]
+    {
+        e->triggers().push(engine::TriggerNow{2, 90, 60, 2}); // pad 3 (PLAY)
         d.blocks(2);
-        e->triggers().push(engine::TriggerNow {2, 0, 60, 2});
+        e->triggers().push(engine::TriggerNow{2, 0, 60, 2});
         d.blocks(1);
         std::vector<std::vector<int>> v;
         for (const auto& o : miditest::drainOut(*e))
@@ -654,9 +666,9 @@ TEST_CASE("midi.engine: Active CC1 / CC2 values go out just before each trigger'
     };
     auto out = hit();
     REQUIRE(out.size() == 4);
-    CHECK(out[0] == std::vector<int> {0xE2, 0, 0, out[3][3]});    // pitch bend −8192, at the note's frame
-    CHECK(out[1] == std::vector<int> {0xB2, 7, 20, out[3][3]});   // CC1 PARAMETER 3
-    CHECK(out[2] == std::vector<int> {0xB2, 71, 34, out[3][3]});  // CC2 PARAMETER 1
+    CHECK(out[0] == std::vector<int>{0xE2, 0, 0, out[3][3]});   // pitch bend −8192, at the note's frame
+    CHECK(out[1] == std::vector<int>{0xB2, 7, 20, out[3][3]});  // CC1 PARAMETER 3
+    CHECK(out[2] == std::vector<int>{0xB2, 71, 34, out[3][3]}); // CC2 PARAMETER 1
     CHECK((out[3][0] == 0x92 && out[3][1] == 60 && out[3][2] == 100));
     // Every trigger sends them again; a bypassed module does not.
     d.param("midi.cc2Bypass", 2, 1.0f);
@@ -671,7 +683,7 @@ TEST_CASE("midi.engine: Active CC1 / CC2 values go out just before each trigger'
     d.param("midi.cc2Bypass", 2, 0.0f);
 
     // A sequence trigger: the values at the step's frame, before its notes.
-    engine::trigger::TriggerEvent step {};
+    engine::trigger::TriggerEvent step{};
     step.track = 2;
     step.velocity = 100;
     step.frame = 17;
@@ -697,7 +709,7 @@ TEST_CASE("midi.engine: Active CC1 / CC2 values go out just before each trigger'
     d.param("midi.cc2.active2", 4, 1.0f);
     d.param("midi.cc2.value2", 4, 5.0f);
     miditest::drainOut(*e);
-    e->triggers().push(engine::TriggerNow {4, 90, 60, 4});
+    e->triggers().push(engine::TriggerNow{4, 90, 60, 4});
     d.blocks(2);
     auto as1 = miditest::drainOut(*e);
     std::erase_if(as1, [](const auto& o) { return (o.bytes[0] & 0xF0) == 0x80; });
@@ -718,11 +730,11 @@ struct PhaseResult
 PhaseResult followClock(double jitterMs, int bars)
 {
     auto e = miditest::make(kRate);
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     d.param("midi.syncSource", 0, 1.0f);
     d.param("midi.in.clock", 0, 1.0f);
     d.param("midi.in.startStop", 0, 1.0f);
-    const double P = 60.0 * kRate / (24.0 * 120.0); // 918.75 frames per tick
+    const double P = 60.0 * kRate / (24.0 * 120.0);                       // 918.75 frames per tick
     const double t0 = static_cast<double>(d.frame()) + 48.0 * P + 5000.0; // the pre-roll clock starts after frame 0
     std::mt19937 rng(3);
     std::uniform_real_distribution<double> jit(-jitterMs, jitterMs);
@@ -808,11 +820,11 @@ struct FollowResult
 FollowResult followAt(double clockBpm, double internalBpm, bool clockStart, bool playFirst = false)
 {
     auto e = miditest::make(kRate);
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     d.param("transport.tempo", 0, static_cast<float>(internalBpm));
     d.param("midi.syncSource", 0, 1.0f);
     if (playFirst)
-        e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     d.blocks(4);
     const double P = 60.0 * kRate / (24.0 * clockBpm);
     const double t0 = static_cast<double>(d.frame()) + 2000.0;
@@ -829,7 +841,7 @@ FollowResult followAt(double clockBpm, double internalBpm, bool clockStart, bool
             if (clockStart)
                 push(*e, 0xFA, 0, 0, t0 - P / 2);
             else if (! playFirst)
-                e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+                e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
             started = true;
         }
         while (next < ticks && t0 + next * P < now)

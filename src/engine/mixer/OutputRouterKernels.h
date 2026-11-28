@@ -11,22 +11,22 @@
 #pragma once
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
- #define APP_ROUTING_HAVE_NEON 1
+#define APP_ROUTING_HAVE_NEON 1
 #else
- #define APP_ROUTING_HAVE_NEON 0
+#define APP_ROUTING_HAVE_NEON 0
 #endif
 
 namespace engine::mixer::routing
 {
 namespace scalar
 {
-void add(float* dst, const float* src, int n) noexcept;                                  // dst += src
-void addGain(float* dst, const float* src, const float* g, int n) noexcept;              // dst += src × g[i]
-void addMono(float* dst, const float* l, const float* r, int n) noexcept;                // dst += (l + r) × 0.5
+void add(float* dst, const float* src, int n) noexcept;                                       // dst += src
+void addGain(float* dst, const float* src, const float* g, int n) noexcept;                   // dst += src × g[i]
+void addMono(float* dst, const float* l, const float* r, int n) noexcept;                     // dst += (l + r) × 0.5
 void addMonoGain(float* dst, const float* l, const float* r, const float* g, int n) noexcept; // … × g[i]
-void copyGain(float* dst, const float* src, const float* g, int n) noexcept;             // dst = src × g[i]
-void copyScale(float* dst, const float* src, float g, int n) noexcept;                   // dst = src × g
-void multiply(float* dst, const float* g, int n) noexcept;                               // dst ×= g[i]
+void copyGain(float* dst, const float* src, const float* g, int n) noexcept;                  // dst = src × g[i]
+void copyScale(float* dst, const float* src, float g, int n) noexcept;                        // dst = src × g
+void multiply(float* dst, const float* g, int n) noexcept;                                    // dst ×= g[i]
 } // namespace scalar
 
 #if APP_ROUTING_HAVE_NEON
@@ -45,21 +45,42 @@ namespace active = neon;
 namespace active = scalar;
 #endif
 
-inline void add(float* d, const float* s, int n) noexcept { active::add(d, s, n); }
-inline void addGain(float* d, const float* s, const float* g, int n) noexcept { active::addGain(d, s, g, n); }
-inline void addMono(float* d, const float* l, const float* r, int n) noexcept { active::addMono(d, l, r, n); }
+inline void add(float* d, const float* s, int n) noexcept
+{
+    active::add(d, s, n);
+}
+inline void addGain(float* d, const float* s, const float* g, int n) noexcept
+{
+    active::addGain(d, s, g, n);
+}
+inline void addMono(float* d, const float* l, const float* r, int n) noexcept
+{
+    active::addMono(d, l, r, n);
+}
 inline void addMonoGain(float* d, const float* l, const float* r, const float* g, int n) noexcept
 {
     active::addMonoGain(d, l, r, g, n);
 }
-inline void copyGain(float* d, const float* s, const float* g, int n) noexcept { active::copyGain(d, s, g, n); }
-inline void copyScale(float* d, const float* s, float g, int n) noexcept { active::copyScale(d, s, g, n); }
-inline void multiply(float* d, const float* g, int n) noexcept { active::multiply(d, g, n); }
-constexpr bool hasNeon() noexcept { return APP_ROUTING_HAVE_NEON != 0; }
+inline void copyGain(float* d, const float* s, const float* g, int n) noexcept
+{
+    active::copyGain(d, s, g, n);
+}
+inline void copyScale(float* d, const float* s, float g, int n) noexcept
+{
+    active::copyScale(d, s, g, n);
+}
+inline void multiply(float* d, const float* g, int n) noexcept
+{
+    active::multiply(d, g, n);
+}
+constexpr bool hasNeon() noexcept
+{
+    return APP_ROUTING_HAVE_NEON != 0;
+}
 
 // The 128-sample selector fade of MIX-033 / MIX-042: the research Selector's GainSmoother (tools/fx/headphone_mix.py
-// Selector = track_mix.Smoother(128, 1.0), F209/F212), operation for operation. setTarget() starts a linear ramp from the
-// gain reached to the target over 128 frames (step = (target − gain) × (1/128), gain += step per frame); the same
+// Selector = track_mix.Smoother(128, 1.0), F209/F212), operation for operation. setTarget() starts a linear ramp from
+// the gain reached to the target over 128 frames (step = (target − gain) × (1/128), gain += step per frame); the same
 // target again changes nothing. From 1, the fade-out frames are (128 − k) / 128 (the last one 1/128); from 0, the
 // fade-in frames are k / 128 (the first one 0); both exact in float. fill() writes the block's gains (null: advance).
 class SelectorFade

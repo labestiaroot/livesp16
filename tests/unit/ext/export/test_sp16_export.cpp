@@ -173,10 +173,10 @@ ExportReport exportTo(const m::Project& p, const juce::File& folder, const std::
 
 bool prjDumpRoundTrip(const juce::File& prj, juce::String& out)
 {
-    return interop_test::runTool({"python3",
-                                  interop_test::sourceDir().getChildFile("tools/prj-dump/prj-dump.py").getFullPathName(),
-                                  prj.getFullPathName(), "--roundtrip"},
-                                 &out);
+    return interop_test::runTool(
+        {"python3", interop_test::sourceDir().getChildFile("tools/prj-dump/prj-dump.py").getFullPathName(),
+         prj.getFullPathName(), "--roundtrip"},
+        &out);
 }
 
 struct FlagsOn
@@ -312,7 +312,7 @@ TEST_CASE("ext export: a native project exports, samples become 44.1 kHz WAV <= 
     const int pitchSlot = core::commands::sequencer::lockSlotOf(*core::builtinParams().find("playback.pitch"));
     REQUIRE(pitchSlot >= 0);
     m::StepLocks l;
-    l.mask = std::uint64_t {1} << pitchSlot; // ordinal 0 (raw × 0.01) in the built-in map
+    l.mask = std::uint64_t{1} << pitchSlot; // ordinal 0 (raw × 0.01) in the built-in map
     l.values[static_cast<std::size_t>(pitchSlot)] = -7.0f;
     l.change[static_cast<std::size_t>(pitchSlot)] = m::LockChange::Hold;
     pat.locks.push_back(l);

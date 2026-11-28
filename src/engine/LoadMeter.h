@@ -25,9 +25,24 @@ namespace engine
 class LoadMeter
 {
 public:
+    static constexpr int kDefaultBackgroundStride = 16;
+
     void prepare(double sampleRate, int blockFrames);
     void begin() noexcept;
     void end(int frames) noexcept;
+
+    // RED-08 (v1.0.1): UI-aware decimation of CLOCK_MONOTONIC_RAW syscalls on Linux 3.0.101 (no ARM vDSO).
+    void setCpuViewVisible(bool visible) noexcept { cpuViewVisible_.store(visible, std::memory_order_relaxed); }
+    bool cpuViewVisible() const noexcept { return cpuViewVisible_.load(std::memory_order_relaxed); }
+    std::atomic<bool>& cpuViewVisibleFlag() noexcept { return cpuViewVisible_; }
+    void setBackgroundDecimation(bool enabled, int stride = kDefaultBackgroundStride) noexcept
+    {
+        backgroundDecimation_ = enabled;
+        stride_ = stride > 1 ? stride : 1;
+    }
+    bool backgroundDecimation() const noexcept { return backgroundDecimation_; }
+    int stride() const noexcept { return stride_; }
+    std::uint64_t samples() const noexcept { return samples_.load(std::memory_order_relaxed); }
 
     struct Stats
     {
@@ -68,12 +83,22 @@ private:
     // Audio thread only.
     std::uint64_t startNs_ = 0;
     std::int64_t framesInWindow_ = 0;
+    int decimatePhase_ = 0;
+    bool sampledThisBlock_ = false;
+#if defined(__arm__) || defined(NDEBUG)
+    bool backgroundDecimation_ = true;
+#else
+    bool backgroundDecimation_ = false;
+#endif
+    int stride_ = kDefaultBackgroundStride;
 
     // Written by the audio thread (single writer: relaxed load + store), read by snapshot().
     std::array<Bank, 2> banks_{};
     std::atomic<std::uint32_t> current_{0};    // bank being filled
     std::atomic<std::uint32_t> generation_{0}; // odd while rotate() clears a bank (seqlock for snapshot)
     std::atomic<std::uint64_t> blocks_{0};
+    std::atomic<std::uint64_t> samples_{0};
     std::atomic<std::uint64_t> overruns_{0};
+    std::atomic<bool> cpuViewVisible_{false};
 };
 } // namespace engine

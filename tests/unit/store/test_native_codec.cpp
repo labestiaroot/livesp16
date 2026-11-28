@@ -138,7 +138,7 @@ TEST_CASE("store: sparse steps keep a one-pattern beat under 4 KB", "[store][cod
     hit(14, 3, 90);
     // two p-locks
     core::model::StepLocks locks;
-    locks.mask = (1u << 4) | (std::uint64_t {1} << 24);
+    locks.mask = (1u << 4) | (std::uint64_t{1} << 24);
     locks.values[4] = 300.0f;
     locks.values[24] = 0.42f;
     locks.change[4] = core::model::LockChange::Glide;
@@ -184,7 +184,7 @@ TEST_CASE("store: the file layout follows the spec's sketch", "[store][codec]")
     CHECK(project.find("\"type\": \"Reverb\"") != std::string::npos);
     CHECK(project.find("\"params\": [0.3, 0.5, 0.6, 0.4, 0.5, 0.35]") != std::string::npos);
     CHECK(project.find("\"perType\": { \"Chorus\": { \"type1\": 1, \"params\": [0.25, 0, 0, 0, 0, 0] } }") !=
-          std::string::npos); // FMT-014
+          std::string::npos);                                                                      // FMT-014
     CHECK(meta.find("\"location\": \"$Lib\", \"path\": \"Drums/kick.wav\"") != std::string::npos); // FMT-011
     CHECK(meta.find("\"created\": \"2026-01-01T00:00:00Z\"") != std::string::npos);
     CHECK(project.find("samplePool") == std::string::npos); // the pool index is meta.json's
@@ -265,8 +265,8 @@ TEST_CASE("store: a newer format opens read-only, damaged and foreign files fail
     REQUIRE(saveProject(*p, bundle).ok());
     const auto meta = bundle.getChildFile("meta.json");
 
-    meta.replaceWithText(meta.loadFileAsString().replace("\"version\": " + juce::String(kSchemaVersion),
-                                                         "\"version\": 99"));
+    meta.replaceWithText(
+        meta.loadFileAsString().replace("\"version\": " + juce::String(kSchemaVersion), "\"version\": 99"));
     ImportReport report;
     const auto newer = readBack(bundle, report);
     CHECK(report.readOnly); // PRJ-052
@@ -311,8 +311,9 @@ TEST_CASE("store: the current schema's header defaults are pinned by a fixture",
 {
     // Omitted members read as these defaults: a change here needs a migration (Migrations.h), never a silent edit.
     // v<N>-defaults.json per schema version (v1-defaults.json stays: what a v1 writer omitted).
-    static const auto fixture = juce::File(APP_SOURCE_DIR)
-                                    .getChildFile("tests/fixtures/native/v" + juce::String(kSchemaVersion) + "-defaults.json");
+    static const auto fixture =
+        juce::File(APP_SOURCE_DIR)
+            .getChildFile("tests/fixtures/native/v" + juce::String(kSchemaVersion) + "-defaults.json");
     std::string text;
     {
         detail::JsonWriter w(text);
@@ -323,12 +324,12 @@ TEST_CASE("store: the current schema's header defaults are pinned by a fixture",
         enc.object("settings", d.settings, d.settings, detail::Layout::Lines);
         enc.object("scene", d.scenes[0], d.scenes[0], detail::Layout::Lines); // its 16 tracks too
         enc.object("arrangement", d.arrangement, d.arrangement, detail::Layout::Lines);
-        enc.object("section", core::model::Section {}, core::model::Section {}, detail::Layout::Lines);
+        enc.object("section", core::model::Section{}, core::model::Section{}, detail::Layout::Lines);
         enc.object("ribbon", d.ribbon, d.ribbon, detail::Layout::Lines);
         enc.object("midi", d.midi, d.midi, detail::Layout::Lines);
         enc.object("origin", d.origin, d.origin, detail::Layout::Lines);
         enc.object("pattern", detail::defaultPatternValue(), detail::defaultPatternValue(), detail::Layout::Lines);
-        enc.object("sampleRef", core::model::SampleRef {}, core::model::SampleRef {}, detail::Layout::Lines);
+        enc.object("sampleRef", core::model::SampleRef{}, core::model::SampleRef{}, detail::Layout::Lines);
         enc.popFrame();
         w.endObject();
         text += '\n';

@@ -29,8 +29,8 @@ X11InputSource::X11InputSource(engine::TriggerSink* triggers, std::shared_ptr<Li
 
 bool X11InputSource::start(std::string& info)
 {
-    info = "x11: keyboard (UI-120 map), mouse button 1 = LCD touch (800x480 points, window / "
-         + std::to_string(window_->scale) + "), wheel = selector, Ctrl + wheel = touch strip, close = quit";
+    info = "x11: keyboard (UI-120 map), mouse button 1 = LCD touch (800x480 points, window / " +
+           std::to_string(window_->scale) + "), wheel = selector, Ctrl + wheel = touch strip, close = quit";
     return true;
 }
 
@@ -50,7 +50,7 @@ void X11InputSource::releaseAll(double t, std::vector<io::ControlEvent>& out)
         out.push_back(*lift);
     if (touching_)
     {
-        io::ControlEvent e {io::ControlEvent::Kind::Touch, io::Control::Screen, 0, io::kSourceKeyboard, t};
+        io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen, 0, io::kSourceKeyboard, t};
         e.x = lastX_;
         e.y = lastY_;
         out.push_back(e);
@@ -124,8 +124,8 @@ void X11InputSource::poll(std::vector<io::ControlEvent>& out)
                 if (down == touching_)
                     break;
                 touching_ = down;
-                io::ControlEvent e {io::ControlEvent::Kind::Touch, io::Control::Screen,
-                                    static_cast<std::int16_t>(down ? 1 : 0), io::kSourceKeyboard, t};
+                io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen,
+                                   static_cast<std::int16_t>(down ? 1 : 0), io::kSourceKeyboard, t};
                 e.x = lastX_ = p.x;
                 e.y = lastY_ = p.y;
                 out.push_back(e);
@@ -136,7 +136,8 @@ void X11InputSource::poll(std::vector<io::ControlEvent>& out)
                 if ((ev.xbutton.state & ControlMask) != 0) // Ctrl + wheel = the touch strip (StripWheel.h)
                     out.push_back(strip_.wheel(detents, t));
                 else
-                    out.push_back({io::ControlEvent::Kind::Turn, io::Control::Selector, detents, io::kSourceKeyboard, t});
+                    out.push_back(
+                        {io::ControlEvent::Kind::Turn, io::Control::Selector, detents, io::kSourceKeyboard, t});
             }
             break;
         }
@@ -147,13 +148,15 @@ void X11InputSource::poll(std::vector<io::ControlEvent>& out)
             const auto p = toLogicalPoint(ev.xmotion.x, ev.xmotion.y, scale);
             if (p.x == lastX_ && p.y == lastY_)
                 break;
-            io::ControlEvent e {io::ControlEvent::Kind::Touch, io::Control::Screen, 2, io::kSourceKeyboard, t};
+            io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen, 2, io::kSourceKeyboard, t};
             e.x = lastX_ = p.x;
             e.y = lastY_ = p.y;
             out.push_back(e);
             break;
         }
-        case FocusOut: releaseAll(t, out); break;
+        case FocusOut:
+            releaseAll(t, out);
+            break;
         case Expose:
             if (ev.xexpose.count == 0)
                 common::x11RequestFullPresent(*window_->x);
@@ -162,8 +165,11 @@ void X11InputSource::poll(std::vector<io::ControlEvent>& out)
             if (wmDelete != 0 && static_cast<Atom>(ev.xclient.data.l[0]) == wmDelete)
                 io::requestQuit();
             break;
-        case DestroyNotify: io::requestQuit(); break;
-        default: break;
+        case DestroyNotify:
+            io::requestQuit();
+            break;
+        default:
+            break;
         }
         keyboard_.poll(out); // keep the keyboard's events in order with the mouse's
     }

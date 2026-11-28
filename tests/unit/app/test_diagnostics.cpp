@@ -56,8 +56,8 @@ std::string crashChild(void (*crash)(), int& status)
 TEST_CASE("app diag: the audio port map line", "[app][diag]")
 {
     fakes::FakeAudioDevice device; // MAIN 0/1, PHONES 2/3, the rest absent
-    CHECK(app::diag::describePorts(device)
-          == "MAIN=0/1 PHONES=2/3 OUT3-4=absent OUT5-6=absent OUT7-8=absent FILTERSEND=absent");
+    CHECK(app::diag::describePorts(device) ==
+          "MAIN=0/1 PHONES=2/3 OUT3-4=absent OUT5-6=absent OUT7-8=absent FILTERSEND=absent");
 }
 
 TEST_CASE("app diag: system lines, mounts, memory", "[app][diag]")
@@ -67,7 +67,8 @@ TEST_CASE("app diag: system lines, mounts, memory", "[app][diag]")
     paths.dataDir = "/tmp";
     paths.cacheDir = "/nonexistent-cache-dir";
     app::diag::systemLines(paths, [&](const std::string& l) { lines.push_back(l); });
-    auto has = [&](const char* prefix) {
+    auto has = [&](const char* prefix)
+    {
         for (const auto& l : lines)
             if (l.rfind(prefix, 0) == 0)
                 return true;
@@ -119,7 +120,7 @@ TEST_CASE("app diag: a fatal signal writes the CRASH report and still kills the 
 #if defined(__linux__)
 TEST_CASE("app diag: one thread line per thread, with its policy, nice value and cores", "[app][diag]")
 {
-    std::atomic<bool> ready {false}, done {false};
+    std::atomic<bool> ready{false}, done{false};
     std::thread worker(
         [&]
         {

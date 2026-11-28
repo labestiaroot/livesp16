@@ -23,14 +23,23 @@ struct PopupBinding
 
 struct PopupSpec
 {
-    enum class Kind : std::uint8_t { List, Setting, Grid, Modal, Dialog, Message, Toast } kind;
+    enum class Kind : std::uint8_t
+    {
+        List,
+        Setting,
+        Grid,
+        Modal,
+        Dialog,
+        Message,
+        Toast
+    } kind;
     std::string_view id, title;
     const ListSpec* list = nullptr;         // List / Grid
     const SettingsSpec* settings = nullptr; // Setting
-    std::span<const PopupBinding> bindings {};
-    std::string_view bodyComponent {};      // Modal / Dialog body widget key (e.g. "SoftwareKeyboard")
-    double autoDismissMs = 0;               // Toast / Message: 0 = until dismissed
-    std::string_view featureFlag {};
+    std::span<const PopupBinding> bindings{};
+    std::string_view bodyComponent{}; // Modal / Dialog body widget key (e.g. "SoftwareKeyboard")
+    double autoDismissMs = 0;         // Toast / Message: 0 = until dismissed
+    std::string_view featureFlag{};
 };
 
 class PopupRegistry

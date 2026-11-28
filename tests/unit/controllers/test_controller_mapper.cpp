@@ -33,8 +33,14 @@ struct Sink final : engine::TriggerSink
     }
 };
 
-const ctl::LoadedProfile& generic() { return ctl::builtinProfiles()[0]; }
-const ctl::LoadedProfile& reference() { return ctl::builtinProfiles()[1]; }
+const ctl::LoadedProfile& generic()
+{
+    return ctl::builtinProfiles()[0];
+}
+const ctl::LoadedProfile& reference()
+{
+    return ctl::builtinProfiles()[1];
+}
 
 ctl::LoadedProfile parse(const std::string& in, const std::string& extra = "")
 {
@@ -65,8 +71,7 @@ bool is(const io::ControlEvent& e, Kind k, Control c, int v)
 }
 } // namespace
 
-TEST_CASE("a synthetic Generic 16 + 8 stream yields the expected events, triggers and consumption",
-          "[controllers]")
+TEST_CASE("a synthetic Generic 16 + 8 stream yields the expected events, triggers and consumption", "[controllers]")
 {
     Feed f(generic());
     auto e = f(0x99, 36, 100); // pad 1, channel 10
@@ -88,8 +93,8 @@ TEST_CASE("a synthetic Generic 16 + 8 stream yields the expected events, trigger
     CHECK(f.consumed);
     CHECK(f.sink.pushed.size() == 1); // releases never trigger
 
-    CHECK(is(f(0xB9, 72, 0x02)[0], Kind::Turn, io::knob(3), 2));   // two's complement up
-    CHECK(is(f(0xB9, 75, 0x7E)[0], Kind::Turn, io::knob(6), -2));  // … and down
+    CHECK(is(f(0xB9, 72, 0x02)[0], Kind::Turn, io::knob(3), 2));  // two's complement up
+    CHECK(is(f(0xB9, 75, 0x7E)[0], Kind::Turn, io::knob(6), -2)); // … and down
     CHECK(is(f(0xB9, 76, 0x01)[0], Kind::Turn, Control::Selector, 1));
     CHECK(is(f(0xB9, 77, 0x01)[0], Kind::Value, Control::MainVolume, 520)); // 512 + 8 per detent
     CHECK(is(f(0xB9, 77, 0x7F)[0], Kind::Value, Control::MainVolume, 512));
@@ -204,7 +209,7 @@ TEST_CASE("the pad bank turns the pads into step keys while ext.steps is held", 
     auto e = f(0x99, 40, 100);
     REQUIRE(e.size() == 1);
     CHECK(is(e[0], Kind::Press, io::step(5), 0));
-    CHECK(f.sink.pushed.empty()); // a step key never triggers
+    CHECK(f.sink.pushed.empty());  // a step key never triggers
     CHECK(f(0x89, 55, 0).empty()); // ext.steps up while the pad is still down …
     e = f(0x89, 40, 0);
     CHECK(is(e[0], Kind::Release, io::step(5), 0)); // … the pad releases what it pressed
@@ -218,8 +223,8 @@ TEST_CASE("the device's pad response (curve, threshold, sensitivity, fixed) and 
     auto t = ctl::velocityTable(lin);
     for (int v = 1; v < 128; ++v)
         CHECK(t[static_cast<std::size_t>(v)] == v); // Linear, threshold 1, sensitivity 8 = identity
-    io::PadResponse hard {io::PadCurveShape::Hard3, 1, 8, 100};
-    io::PadResponse soft {io::PadCurveShape::Soft3, 1, 8, 100};
+    io::PadResponse hard{io::PadCurveShape::Hard3, 1, 8, 100};
+    io::PadResponse soft{io::PadCurveShape::Soft3, 1, 8, 100};
     const auto h = ctl::velocityTable(hard), s = ctl::velocityTable(soft);
     CHECK(h[64] < 64);
     CHECK(s[64] > 64);
@@ -257,7 +262,7 @@ TEST_CASE("MIDI learn captures the next message instead of mapping it", "[contro
     CHECK(m.status == 0xB3);
     CHECK(m.number == 21);
     CHECK_FALSE(src.learning());
-    CHECK_FALSE(src.takeLearned(m)); // once
+    CHECK_FALSE(src.takeLearned(m));     // once
     CHECK_FALSE(src.onMidi(cc, 3, 3.0)); // learning over: unbound again
 }
 
@@ -266,25 +271,26 @@ TEST_CASE("lamps — nearest palette colour, levels, diffs and at most one send 
     const auto& g = generic();
     ctl::LampEncoder lamps(g);
     std::vector<std::vector<std::uint8_t>> sent;
-    auto send = [&](const std::uint8_t* b, int n) {
+    auto send = [&](const std::uint8_t* b, int n)
+    {
         sent.emplace_back(b, b + n);
         return true;
     };
     // First flush: every lamp once (unknown device state), off.
     CHECK(lamps.flush(0.0, send) == 19);
-    CHECK(sent[0] == std::vector<std::uint8_t> {0x99, 36, 0});
+    CHECK(sent[0] == std::vector<std::uint8_t>{0x99, 36, 0});
     sent.clear();
-    lamps.set(io::pad(1), 0xFF7E72, 255); // track 1's colour → palette entry 1
-    lamps.set(io::pad(2), 0x3FB3FF, 255); // track 11 → 11
-    lamps.set(io::pad(3), 0xFFFFFF, 255); // white → 17
-    lamps.set(io::pad(4), 0xFF7E72, 0);   // level 0 → off
+    lamps.set(io::pad(1), 0xFF7E72, 255);    // track 1's colour → palette entry 1
+    lamps.set(io::pad(2), 0x3FB3FF, 255);    // track 11 → 11
+    lamps.set(io::pad(3), 0xFFFFFF, 255);    // white → 17
+    lamps.set(io::pad(4), 0xFF7E72, 0);      // level 0 → off
     lamps.set(Control::Play, 0x28F03C, 255); // mono lamp: lit → value 127
-    CHECK(lamps.flush(5.0, send) == 0); // within 15 ms of the last send: waits
-    CHECK(lamps.flush(20.0, send) == 4);  // pad 4 stayed off: not sent again
-    CHECK(sent[0] == std::vector<std::uint8_t> {0x99, 36, 1});
-    CHECK(sent[1] == std::vector<std::uint8_t> {0x99, 37, 11});
-    CHECK(sent[2] == std::vector<std::uint8_t> {0x99, 38, 17});
-    CHECK(sent[3] == std::vector<std::uint8_t> {0xB9, 115, 127});
+    CHECK(lamps.flush(5.0, send) == 0);      // within 15 ms of the last send: waits
+    CHECK(lamps.flush(20.0, send) == 4);     // pad 4 stayed off: not sent again
+    CHECK(sent[0] == std::vector<std::uint8_t>{0x99, 36, 1});
+    CHECK(sent[1] == std::vector<std::uint8_t>{0x99, 37, 11});
+    CHECK(sent[2] == std::vector<std::uint8_t>{0x99, 38, 17});
+    CHECK(sent[3] == std::vector<std::uint8_t>{0xB9, 115, 127});
     sent.clear();
     CHECK(lamps.flush(100.0, send) == 0); // nothing changed: nothing sent
     lamps.set(io::pad(1), 0xFF7E72, 10);  // very dim → nearest is off
@@ -295,8 +301,7 @@ TEST_CASE("lamps — nearest palette colour, levels, diffs and at most one send 
     CHECK(lamps.flush(200.0, send) == 19);
 }
 
-TEST_CASE("a pad note reaches the engine's trigger queue within the same audio block (UI-118)",
-          "[controllers]")
+TEST_CASE("a pad note reaches the engine's trigger queue within the same audio block (UI-118)", "[controllers]")
 {
     voicetest::TestBuffer sample(voicetest::sine(4410, 440.0, voicetest::kRate, 0.5f));
     {
@@ -305,12 +310,12 @@ TEST_CASE("a pad note reaches the engine's trigger queue within the same audio b
         engine::Engine e(enginetest::fullSetup(), o);
         e.prepare(44100.0, 64);
         core::audio::retain(sample.get());
-        REQUIRE(e.bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 0), sample.get()}));
+        REQUIRE(e.bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 0), sample.get()}));
         enginetest::render(e, 1024, 64); // installs the sample
         REQUIRE(e.voiceStarts() == 0);
         ctl::MidiControlSource src(generic(), 0, "PADS", &e.triggers());
         const std::uint8_t hit[] = {0x99, 36, 110};
-        REQUIRE(src.onMidi(hit, 3, 0.0)); // the reader thread's call: pushes TriggerNow before it returns
+        REQUIRE(src.onMidi(hit, 3, 0.0));               // the reader thread's call: pushes TriggerNow before it returns
         const auto out = enginetest::render(e, 64, 64); // the very next 64-frame block
         CHECK(e.voiceStarts() == 1);
         CHECK(enginetest::peak(out.l, 0, 64) > 0.0f);

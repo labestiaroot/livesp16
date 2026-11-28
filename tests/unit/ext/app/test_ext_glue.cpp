@@ -18,7 +18,10 @@
 
 namespace
 {
-core::ParamId id(std::string_view name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(std::string_view name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 struct Rig
 {
@@ -34,18 +37,20 @@ struct Rig
         auto p = core::model::newDefaultProject();
         p->scenes[0].tracks[0].extras.set("native.ext.trk.toggle", "true");
         core::commands::replaceProject(bus, std::move(p));
-        core::commands::setBridge(bus, [this](const core::ChangeSet& c, const core::model::Project& pr) {
-            if (ext)
-                ext->onChange(c, pr);
-        });
-        ext.emplace(app::ext::ExtEnv {
-            .bus = &bus,
-            .bridge = &bridge,
-            .log = [this](const std::string& l) { logs.push_back(l); },
-            .setRemote = [this](const core::ParamSpec& s, std::uint16_t, float v) { remote.emplace_back(std::string(s.id), v); },
-            .selectedTrack = [] { return 2; },
-            .resolveSample = [](const std::string&) { return std::optional<juce::File>(); },
-            .preference = {}});
+        core::commands::setBridge(bus,
+                                  [this](const core::ChangeSet& c, const core::model::Project& pr)
+                                  {
+                                      if (ext)
+                                          ext->onChange(c, pr);
+                                  });
+        ext.emplace(app::ext::ExtEnv{.bus = &bus,
+                                     .bridge = &bridge,
+                                     .log = [this](const std::string& l) { logs.push_back(l); },
+                                     .setRemote = [this](const core::ParamSpec& s, std::uint16_t, float v)
+                                     { remote.emplace_back(std::string(s.id), v); },
+                                     .selectedTrack = [] { return 2; },
+                                     .resolveSample = [](const std::string&) { return std::optional<juce::File>(); },
+                                     .preference = {}});
     }
     ~Rig()
     {
@@ -158,13 +163,15 @@ TEST_CASE("ext glue: the flags come from the preferences (UTILITY rows), an envi
     {
         Rig r; // no preference source: environment only
         r.ext.reset();
-        r.ext.emplace(app::ext::ExtEnv {.bus = &r.bus,
-                                        .bridge = &r.bridge,
-                                        .log = [&](const std::string& l) { r.logs.push_back(l); },
-                                        .preference = [&](std::string_view key) {
-                                            const auto it = prefs.find(key);
-                                            return it != prefs.end() ? it->second : 0.0f;
-                                        }});
+        r.ext.emplace(app::ext::ExtEnv{.bus = &r.bus,
+                                       .bridge = &r.bridge,
+                                       .log = [&](const std::string& l) { r.logs.push_back(l); },
+                                       .preference =
+                                           [&](std::string_view key)
+                                       {
+                                           const auto it = prefs.find(key);
+                                           return it != prefs.end() ? it->second : 0.0f;
+                                       }});
         r.frame();
         CHECK(r.bridge.posted.empty()); // preferences at their defaults: off
         prefs["ext.enabled"] = 1.0f;

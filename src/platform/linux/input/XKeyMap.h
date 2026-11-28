@@ -5,7 +5,7 @@
 
 namespace platform::linux_desktop
 {
-int keyCodeForKeysym(unsigned long keysym) noexcept;      // 0 = unmapped
-unsigned modsForState(unsigned state) noexcept;           // X event state (ShiftMask, ControlMask, Mod1, Mod4) → kMod*
+int keyCodeForKeysym(unsigned long keysym) noexcept; // 0 = unmapped
+unsigned modsForState(unsigned state) noexcept;      // X event state (ShiftMask, ControlMask, Mod1, Mod4) → kMod*
 unsigned modifierForKeysym(unsigned long keysym) noexcept; // Shift_L → kModShift, …; 0 for other keys
 } // namespace platform::linux_desktop

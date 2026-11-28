@@ -1,6 +1,6 @@
 // RailItem (components/controls.md "RailItem"; UID-004, 03-layout-grid.md "Rail"): a Button, Toggle or OptionSelector
-// at rail size 192 × 102 (compact rail: 192 × 80; a narrower template rail: its width), placed from a ScreenSpec's RailItemSpec. Fewer items leave the
-// bottom empty; nothing stretches.
+// at rail size 192 × 102 (compact rail: 192 × 80; a narrower template rail: its width), placed from a ScreenSpec's
+// RailItemSpec. Fewer items leave the bottom empty; nothing stretches.
 #pragma once
 
 #include "ui/descriptors/ScreenSpec.h"

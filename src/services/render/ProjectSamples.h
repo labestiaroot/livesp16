@@ -22,7 +22,7 @@ public:
     LoadedSamples();
     ~LoadedSamples(); // releases the snapshot, then frees the pool's buffers
     LoadedSamples(const LoadedSamples&) = delete;
-    LoadedSamples& operator= (const LoadedSamples&) = delete;
+    LoadedSamples& operator=(const LoadedSamples&) = delete;
 
     const SampleSnapshot& snapshot() const noexcept;
     const std::vector<std::string>& errors() const noexcept; // per slot: "scene S track T: message"

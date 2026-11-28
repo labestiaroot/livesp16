@@ -29,13 +29,13 @@ public:
     bool holding() const noexcept { return holding_; }
     int size() const noexcept { return plan_.length; }
 
-    static ChainPlan clear() noexcept { return ChainPlan {}; } // length 0 = no chain
+    static ChainPlan clear() noexcept { return ChainPlan{}; } // length 0 = no chain
     // The engine object (message thread): post it as ObjectSwap{SwapSlot::ProjectConfig, kSwapScene, kSwapIndex};
     // on refusal free it with core::chain::destroyChainPlan.
     static std::unique_ptr<ChainPlan> object(const ChainPlan& p) { return std::make_unique<ChainPlan>(p); }
 
 private:
-    ChainPlan plan_ {};
+    ChainPlan plan_{};
     bool holding_ = false;
 };
 } // namespace core::edit

@@ -80,7 +80,7 @@ constexpr int degreeSemitones(int degree, std::uint16_t mask) noexcept
     mask = static_cast<std::uint16_t>((mask & 0xFFFu) | 1u);
     const int n = degreeCount(mask);
     int octave = degree >= 0 ? degree / n : -((-degree + n - 1) / n); // floor division
-    int k = degree - octave * n;                                       // 0 … n−1
+    int k = degree - octave * n;                                      // 0 … n−1
     for (int i = 0; i < 12; ++i)
         if ((mask >> i) & 1u)
         {
@@ -91,7 +91,10 @@ constexpr int degreeSemitones(int degree, std::uint16_t mask) noexcept
     return octave * 12; // unreachable
 }
 
-constexpr int clampInt(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
+constexpr int clampInt(int v, int lo, int hi) noexcept
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
 // PAD-011…013: the semitone offset pad `pad` (0–15) plays in SCALE pad mode.
 constexpr int padSemitones(int pad, std::uint16_t scaleMask, int keyShift, int windowOffset) noexcept
@@ -114,7 +117,7 @@ constexpr int degreeOf(int semitones, std::uint16_t mask) noexcept
 {
     mask = static_cast<std::uint16_t>((mask & 0xFFFu) | 1u);
     const int octave = semitones >= 0 ? semitones / 12 : -((-semitones + 11) / 12); // floor division
-    const int within = semitones - octave * 12;                                      // 0 … 11
+    const int within = semitones - octave * 12;                                     // 0 … 11
     if (((mask >> within) & 1u) == 0)
         return kNoDegree;
     int index = 0;
@@ -133,16 +136,19 @@ constexpr int midiPadNote(int pad, std::uint16_t scaleMask, int rootNote, int sc
 // The 16 pads' semitone offsets of one scale setting (the engine keeps one table per [scene][track]).
 constexpr std::array<std::int8_t, kPads> padTable(std::uint16_t scaleMask, int keyShift, int windowOffset) noexcept
 {
-    std::array<std::int8_t, kPads> t {};
+    std::array<std::int8_t, kPads> t{};
     for (int p = 0; p < kPads; ++p)
-        t[static_cast<std::size_t>(p)] = static_cast<std::int8_t>(clampInt(padSemitones(p, scaleMask, keyShift, windowOffset), -127, 127));
+        t[static_cast<std::size_t>(p)] =
+            static_cast<std::int8_t>(clampInt(padSemitones(p, scaleMask, keyShift, windowOffset), -127, 127));
     return t;
 }
 
 static_assert(degreeCount(kScaleMasks[0]) == 12 && degreeCount(kScaleMasks[1]) == 7 &&
               degreeCount(kScaleMasks[8]) == 5 && degreeCount(kScaleMasks[11]) == 8 &&
               kScaleMasks[19] == maskOf({0, 2, 3, 5, 7, 9, 11}));
-static_assert(degreeOf(12, kScaleMasks[1]) == 7 && degreeOf(-1, kScaleMasks[1]) == -1 && degreeOf(1, kScaleMasks[1]) == kNoDegree);
+static_assert(degreeOf(12, kScaleMasks[1]) == 7 && degreeOf(-1, kScaleMasks[1]) == -1 &&
+              degreeOf(1, kScaleMasks[1]) == kNoDegree);
 static_assert(padSemitones(0, kScaleMasks[0], 0, 0) == 0 && padSemitones(15, kScaleMasks[0], 0, 0) == 15);
-static_assert(padSemitones(7, kScaleMasks[1], 0, 0) == 12 && padSemitones(0, kScaleMasks[1], 0, -1) == -27); // degree −16 = 3 octaves down + 6th
+static_assert(padSemitones(7, kScaleMasks[1], 0, 0) == 12 &&
+              padSemitones(0, kScaleMasks[1], 0, -1) == -27); // degree −16 = 3 octaves down + 6th
 } // namespace core::scales

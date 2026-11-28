@@ -23,8 +23,10 @@
 #include "ui/theme/Draw.h"
 #include "ui/widgets/Button.h"
 #include "ui/widgets/ChannelStrip.h"
+#include "ui/widgets/MagneticDragLock.h"
 #include "ui/widgets/Meter.h"
 #include "ui/widgets/OptionSelector.h"
+#include "ui/widgets/Toggle.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,12 +47,12 @@ constexpr std::string_view kFxModes[] = {"BOTH", "SEND", "MASTER"};
 constexpr std::string_view kAnalogValues[] = {"MASTER",   "TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",
                                               "TRACK 6",  "TRACK 7",  "TRACK 8",  "TRACK 9",  "TRACK 10", "TRACK 11",
                                               "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
-constexpr std::string_view kAnalogOff[] = {
-    "MASTER \xC2\xB7 OFF",   "TRACK 1 \xC2\xB7 OFF",  "TRACK 2 \xC2\xB7 OFF",  "TRACK 3 \xC2\xB7 OFF",
-    "TRACK 4 \xC2\xB7 OFF",  "TRACK 5 \xC2\xB7 OFF",  "TRACK 6 \xC2\xB7 OFF",  "TRACK 7 \xC2\xB7 OFF",
-    "TRACK 8 \xC2\xB7 OFF",  "TRACK 9 \xC2\xB7 OFF",  "TRACK 10 \xC2\xB7 OFF", "TRACK 11 \xC2\xB7 OFF",
-    "TRACK 12 \xC2\xB7 OFF", "TRACK 13 \xC2\xB7 OFF", "TRACK 14 \xC2\xB7 OFF", "TRACK 15 \xC2\xB7 OFF",
-    "TRACK 16 \xC2\xB7 OFF"};
+constexpr std::string_view kAnalogOff[] = {"MASTER \xC2\xB7 OFF",   "TRACK 1 \xC2\xB7 OFF",  "TRACK 2 \xC2\xB7 OFF",
+                                           "TRACK 3 \xC2\xB7 OFF",  "TRACK 4 \xC2\xB7 OFF",  "TRACK 5 \xC2\xB7 OFF",
+                                           "TRACK 6 \xC2\xB7 OFF",  "TRACK 7 \xC2\xB7 OFF",  "TRACK 8 \xC2\xB7 OFF",
+                                           "TRACK 9 \xC2\xB7 OFF",  "TRACK 10 \xC2\xB7 OFF", "TRACK 11 \xC2\xB7 OFF",
+                                           "TRACK 12 \xC2\xB7 OFF", "TRACK 13 \xC2\xB7 OFF", "TRACK 14 \xC2\xB7 OFF",
+                                           "TRACK 15 \xC2\xB7 OFF", "TRACK 16 \xC2\xB7 OFF"};
 enum Zone : int
 {
     AnalogFilter = 0,
@@ -68,6 +70,37 @@ float volumeDb(float index) noexcept
 
 // Rail indices (the descriptor below).
 constexpr int kRailAnalog = 0, kRailMode = 1, kRailType = 2, kRailOutput = 3;
+
+// Mutant FaderMatrix toggle and header controls (all >= 44 lpx touch targets, standalone MC-707).
+constexpr RectF kMatrixToggleBtn{1168, 560, 96, 48};
+constexpr RectF kMatrixVolBtn{172, 154, 92, 44};
+constexpr RectF kMatrixSendBtn{270, 154, 92, 44};
+constexpr RectF kMatrixCueBtn{368, 154, 92, 44};
+constexpr RectF kMatrixReadoutBadge{468, 154, 588, 44};
+constexpr RectF kMatrixStripsBtn{1064, 154, 92, 44};
+
+constexpr RectF matrixLaneRect(int t1Based) noexcept
+{
+    return {ChannelStrip::kX0 + ChannelStrip::kPitch * static_cast<float>(t1Based - 1), 208.0f, ChannelStrip::kW,
+            268.0f};
+}
+constexpr RectF matrixMuteRect(int t1Based) noexcept
+{
+    return {ChannelStrip::kX0 + ChannelStrip::kPitch * static_cast<float>(t1Based - 1), 480.0f, ChannelStrip::kW,
+            44.0f};
+}
+constexpr RectF matrixCueRect(int t1Based) noexcept
+{
+    return {ChannelStrip::kX0 + ChannelStrip::kPitch * static_cast<float>(t1Based - 1), 528.0f, ChannelStrip::kW,
+            44.0f};
+}
+
+enum class MatrixParam : std::uint8_t
+{
+    Volume = 0,
+    Send = 1,
+    CuePan = 2
+};
 
 class MixerBody final : public Widget, public RailOwner
 {
@@ -117,10 +150,18 @@ public:
             for (int t = 1; t <= 16; ++t)
                 anySolo_ |=
                     m1::trackFlag(*shell_, "track.solo", t) || state_->tracks[static_cast<std::size_t>(t - 1)].soloed;
-        for (int t = 1; t <= 16; ++t)
-            ChannelStrip::draw(dl, ctx, strip(t));
+        if (matrixMode_)
+            buildMatrix(dl, ctx);
+        else
+        {
+            for (int t = 1; t <= 16; ++t)
+                ChannelStrip::draw(dl, ctx, strip(t));
+        }
         Meter::drawBusPair(dl, ctx, "SEND", bus(ctx, "send", "mixer.sendReturnVolume"), "MASTER",
                            bus(ctx, "master", "mixer.masterVolume"));
+        Button::draw(dl, ctx, kMatrixToggleBtn,
+                     {matrixMode_ ? "STRIPS" : "MATRIX", matrixMode_ ? ButtonStyle::Primary : ButtonStyle::Plain, false,
+                      false, false});
     }
 
     bool dirty(double nowMs) const override
@@ -147,6 +188,13 @@ public:
             if (t < 1)
                 return false;
             shell_->selectTrack(std::min(t, 16));
+            return true;
+        }
+        if (e.control == io::Control::Bar4 && e.kind == Kind::Press)
+        {
+            matrixMode_ = ! matrixMode_;
+            dragLock_.reset();
+            dragTrack_ = 0;
             return true;
         }
         if (e.control == io::Control::SelectorPush && e.kind == Kind::Press)
@@ -247,10 +295,7 @@ public:
     }
 
 private:
-    float afs(std::string_view id) const noexcept
-    {
-        return shell_ != nullptr ? m1::trackParam(*shell_, id, 1) : 0.0f;
-    }
+    float afs(std::string_view id) const noexcept { return shell_ != nullptr ? m1::trackParam(*shell_, id, 1) : 0.0f; }
     int zoneOf(int railIndex) const noexcept
     {
         switch (railIndex)
@@ -351,9 +396,7 @@ private:
                 req.items.push_back({kFxModes[i], {}, {}, i});
             req.current = fxMode();
             req.onChoose = [this](int, const ListItem& it) // SetFxMode (FX-008): the project's FX mode, undoable
-            {
-                fx::environment().slotAccess().setMode(state_->scene, static_cast<fx::FxMode>(it.value));
-            };
+            { fx::environment().slotAccess().setMode(state_->scene, static_cast<fx::FxMode>(it.value)); };
             shell_->showList(std::move(req));
             break;
         }
@@ -420,21 +463,267 @@ private:
         shell_->showSetting(std::move(req));
     }
 
+    void buildMatrix(DrawList& dl, const UiContext& ctx) const
+    {
+        if (shell_ == nullptr || state_ == nullptr)
+            return;
+        const auto& p = ctx.palette;
+        Button::draw(dl, ctx, kMatrixVolBtn,
+                     {"VOLUME", matrixParam_ == MatrixParam::Volume ? ButtonStyle::Primary : ButtonStyle::Plain});
+        Button::draw(dl, ctx, kMatrixSendBtn,
+                     {"SEND", matrixParam_ == MatrixParam::Send ? ButtonStyle::Primary : ButtonStyle::Plain});
+        Button::draw(dl, ctx, kMatrixCueBtn,
+                     {"CUE/PAN", matrixParam_ == MatrixParam::CuePan ? ButtonStyle::Primary : ButtonStyle::Plain});
+        Button::draw(dl, ctx, kMatrixStripsBtn, {"STRIPS", ButtonStyle::Plain});
+
+        const int activeT = dragLock_.locked() ? dragLock_.lockedId() : state_->selectedTrack;
+        const auto activeCol = theme::trackColour(m1::padColour(*shell_, activeT));
+        formatMatrixValue(activeT, matrixReadout_);
+        matrixChip_.format("TR %d", activeT);
+        MagneticDragLock::drawHeaderBadge(dl, ctx, kMatrixReadoutBadge, activeCol, matrixChip_.view(),
+                                          matrixReadout_.view(), dragLock_.fineScrub());
+
+        for (int t = 1; t <= 16; ++t)
+        {
+            const auto lane = matrixLaneRect(t);
+            const auto& s = state_->tracks[static_cast<std::size_t>(t - 1)];
+            const auto colour = theme::trackColour(m1::padColour(*shell_, t));
+            const auto colourDim = theme::trackColour(m1::padColour(*shell_, t), true);
+            const bool muted = m1::trackFlag(*shell_, "track.mute", t) || s.muted;
+            const bool soloed = m1::trackFlag(*shell_, "track.solo", t) || s.soloed;
+            const bool selected = t == state_->selectedTrack;
+            const bool locked = dragLock_.locked() && dragLock_.lockedId() == t;
+
+            dl.fill(lane, p.surface2, tk::radiusS);
+            if (selected)
+                dl.stroke(lane, colour, 1.5f, tk::radiusS);
+
+            const float norm = matrixNorm(t);
+            const RectF trackBar{lane.x + 12.0f, lane.y + 34.0f, lane.w - 24.0f, lane.h - 46.0f};
+            dl.fill(trackBar, p.surface1, tk::radiusXs);
+
+            if (matrixParam_ == MatrixParam::CuePan)
+            {
+                const float midY = trackBar.y + trackBar.h * 0.5f;
+                const float posY = trackBar.bottom() - norm * trackBar.h;
+                const float topY = std::min(midY, posY);
+                const float botY = std::max(midY, posY);
+                dl.fill({trackBar.x, topY, trackBar.w, std::max(4.0f, botY - topY)},
+                        muted ? theme::withOpacity(colour, 0.4f) : colour, tk::radiusXs);
+            }
+            else
+            {
+                const float fillH = std::max(4.0f, norm * trackBar.h);
+                dl.fill({trackBar.x, trackBar.bottom() - fillH, trackBar.w, fillH},
+                        muted ? theme::withOpacity(colour, 0.4f) : colour, tk::radiusXs);
+            }
+
+            const float capY =
+                std::clamp(trackBar.bottom() - norm * trackBar.h - 3.0f, trackBar.y, trackBar.bottom() - 6.0f);
+            dl.fill({lane.x + 6.0f, capY, lane.w - 12.0f, 6.0f}, p.text1, 2.0f);
+
+            FixedText<24> valTxt{};
+            formatMatrixShortValue(t, valTxt);
+            dl.text(lane.x + lane.w * 0.5f, lane.y + 18.0f, Align::Centre, TextStyleId::Caption,
+                    locked ? p.text1 : p.text2, valTxt.view());
+
+            if (locked)
+                MagneticDragLock::drawLockOverlay(dl, ctx, lane, colour, dragLock_.fineScrub());
+
+            Toggle::draw(dl, ctx, matrixMuteRect(t), {"M", muted, false, false, false, p.accent});
+            Toggle::draw(dl, ctx, matrixCueRect(t), {"CUE", soloed, false, false, false, p.warn});
+
+            const auto chipCol = s.hasContent ? colour : colourDim;
+            dl.fill({lane.x + 4.0f, 576.0f, lane.w - 8.0f, 28.0f}, muted ? theme::withOpacity(chipCol, 0.45f) : chipCol,
+                    tk::radiusXs);
+            matrixChip_.format("%d", t);
+            dl.text(lane.x + lane.w * 0.5f, 590.0f, Align::Centre, TextStyleId::BodyStrong,
+                    s.hasContent ? p.onAccent : p.text1, matrixChip_.view());
+        }
+    }
+
+    float matrixNorm(int t) const noexcept
+    {
+        if (shell_ == nullptr)
+            return 0.0f;
+        switch (matrixParam_)
+        {
+        case MatrixParam::Volume:
+            return std::clamp(m1::trackParam(*shell_, "track.volume", t, 100.0f) / 127.0f, 0.0f, 1.0f);
+        case MatrixParam::Send:
+            return std::clamp(m1::trackParam(*shell_, "track.sendAmount", t, 0.0f) / 127.0f, 0.0f, 1.0f);
+        case MatrixParam::CuePan:
+            return std::clamp((m1::trackParam(*shell_, "track.pan", t, 0.0f) + 64.0f) / 128.0f, 0.0f, 1.0f);
+        }
+        return 0.0f;
+    }
+
+    void applyMatrixNorm(int t, float norm01) noexcept
+    {
+        if (shell_ == nullptr)
+            return;
+        const float n = std::clamp(norm01, 0.0f, 1.0f);
+        switch (matrixParam_)
+        {
+        case MatrixParam::Volume:
+            m1::setTrackParam(*shell_, "track.volume", t, std::round(n * 127.0f));
+            break;
+        case MatrixParam::Send:
+            m1::setTrackParam(*shell_, "track.sendAmount", t, std::round(n * 127.0f));
+            break;
+        case MatrixParam::CuePan:
+            m1::setTrackParam(*shell_, "track.pan", t, std::round(n * 128.0f - 64.0f));
+            break;
+        }
+    }
+
+    void formatMatrixValue(int t, FixedText<24>& out) const noexcept
+    {
+        if (shell_ == nullptr)
+        {
+            out.set("--");
+            return;
+        }
+        switch (matrixParam_)
+        {
+        case MatrixParam::Volume:
+        {
+            const float db = volumeDb(m1::trackParam(*shell_, "track.volume", t, 100.0f));
+            if (db <= -119.0f)
+                out.set("-INF dB");
+            else
+                out.format("%+.1f dB", static_cast<double>(db));
+            break;
+        }
+        case MatrixParam::Send:
+        {
+            const int pct =
+                static_cast<int>(std::lround(m1::trackParam(*shell_, "track.sendAmount", t, 0.0f) * 100.0f / 127.0f));
+            out.format("SND %d%%", pct);
+            break;
+        }
+        case MatrixParam::CuePan:
+        {
+            const int pan = static_cast<int>(std::lround(m1::trackParam(*shell_, "track.pan", t, 0.0f)));
+            if (pan == 0)
+                out.set("PAN C");
+            else
+                out.format("PAN %c%d", pan < 0 ? 'L' : 'R', pan < 0 ? -pan : pan);
+            break;
+        }
+        }
+    }
+
+    void formatMatrixShortValue(int t, FixedText<24>& out) const noexcept
+    {
+        if (shell_ == nullptr)
+        {
+            out.set("--");
+            return;
+        }
+        switch (matrixParam_)
+        {
+        case MatrixParam::Volume:
+            out.format("%d", static_cast<int>(std::lround(m1::trackParam(*shell_, "track.volume", t, 100.0f))));
+            break;
+        case MatrixParam::Send:
+            out.format("%d", static_cast<int>(std::lround(m1::trackParam(*shell_, "track.sendAmount", t, 0.0f))));
+            break;
+        case MatrixParam::CuePan:
+        {
+            const int pan = static_cast<int>(std::lround(m1::trackParam(*shell_, "track.pan", t, 0.0f)));
+            if (pan == 0)
+                out.set("C");
+            else
+                out.format("%c%d", pan < 0 ? 'L' : 'R', pan < 0 ? -pan : pan);
+            break;
+        }
+        }
+    }
+
     bool touchAt(const io::ControlEvent& e)
     {
         const float x = touch::x(e), y = touch::y(e);
         if (e.value == touch::kUp)
         {
+            dragLock_.end(x, y);
             dragTrack_ = 0;
             return true;
         }
         if (e.value == touch::kDrag && dragTrack_ > 0)
         {
-            setFaderFromY(dragTrack_, y);
+            dragLock_.drag(x, y, state_->shift);
+            if (matrixMode_)
+            {
+                applyMatrixNorm(dragTrack_, dragLock_.value01());
+                return true;
+            }
+            if (dragLock_.fineScrub())
+                m1::setTrackParam(*shell_, "track.volume", dragTrack_, std::round(dragLock_.value01() * 127.0f));
+            else
+                setFaderFromY(dragTrack_, y);
             return true;
         }
         if (e.value != touch::kDown)
             return false;
+
+        if (contains(kMatrixToggleBtn, x, y))
+        {
+            matrixMode_ = ! matrixMode_;
+            dragLock_.reset();
+            dragTrack_ = 0;
+            return true;
+        }
+
+        if (matrixMode_)
+        {
+            if (contains(kMatrixStripsBtn, x, y))
+            {
+                matrixMode_ = false;
+                dragLock_.reset();
+                dragTrack_ = 0;
+                return true;
+            }
+            if (contains(kMatrixVolBtn, x, y))
+            {
+                matrixParam_ = MatrixParam::Volume;
+                return true;
+            }
+            if (contains(kMatrixSendBtn, x, y))
+            {
+                matrixParam_ = MatrixParam::Send;
+                return true;
+            }
+            if (contains(kMatrixCueBtn, x, y))
+            {
+                matrixParam_ = MatrixParam::CuePan;
+                return true;
+            }
+            for (int t = 1; t <= 16; ++t)
+            {
+                const auto lane = matrixLaneRect(t);
+                const auto mute = matrixMuteRect(t);
+                const auto cue = matrixCueRect(t);
+                if (contains({lane.x - 2, 208.0f, ChannelStrip::kPitch, 400.0f}, x, y))
+                {
+                    shell_->selectTrack(t);
+                    if (contains(mute, x, y))
+                        m1::setTrackParam(*shell_, "track.mute", t,
+                                          m1::trackFlag(*shell_, "track.mute", t) ? 0.0f : 1.0f);
+                    else if (contains(cue, x, y))
+                        m1::setTrackParam(*shell_, "track.solo", t,
+                                          m1::trackFlag(*shell_, "track.solo", t) ? 0.0f : 1.0f);
+                    else if (contains(lane, x, y))
+                    {
+                        dragTrack_ = t;
+                        dragLock_.begin(t, DragAxis::Vertical, x, y, matrixNorm(t), lane.h - 46.0f);
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
+
         for (int t = 1; t <= 16; ++t)
         {
             const auto r = ChannelStrip::rect(t);
@@ -447,7 +736,10 @@ private:
                 m1::setTrackParam(*shell_, "track.solo", t, m1::trackFlag(*shell_, "track.solo", t) ? 0.0f : 1.0f);
             else if (contains(ChannelStrip::meterRect(t), x, y))
             {
-                dragTrack_ = t; // the fader follows the finger (UID-561)
+                dragTrack_ = t; // the fader follows the finger (UID-561) + MagneticDragLock fine-scrub
+                dragLock_.begin(t, DragAxis::Vertical, x, y,
+                                std::clamp(m1::trackParam(*shell_, "track.volume", t, 100.0f) / 127.0f, 0.0f, 1.0f),
+                                ChannelStrip::kMeterBottom - ChannelStrip::kMeterTop);
                 setFaderFromY(t, y);
             }
             return true;
@@ -475,6 +767,11 @@ private:
     ShellApi* shell_;
     UiState* state_;
     int dragTrack_ = 0;
+    bool matrixMode_ = false;
+    MatrixParam matrixParam_ = MatrixParam::Volume;
+    MagneticDragLock dragLock_{};
+    mutable FixedText<24> matrixReadout_{};
+    mutable FixedText<12> matrixChip_{};
     mutable bool anySolo_ = false;
 };
 

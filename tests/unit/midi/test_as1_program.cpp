@@ -34,7 +34,7 @@ TEST_CASE("midi.as1: banks U1–U5 / F1–F5 are Bank Select MSB 0, LSB 0–9; p
 TEST_CASE("midi.as1: the scene's bank and program go out when the scene becomes current (MID-050)", "[midi]")
 {
     auto e = miditest::make();
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     e->midi().hub().setOutputConnected(0, true);
     const std::uint16_t scene2 = 1 << 4 | 4; // scene 2, track 5
     d.param("track.mode", scene2, 3.0f);     // TORAIZ AS-1
@@ -42,7 +42,7 @@ TEST_CASE("midi.as1: the scene's bank and program go out when the scene becomes 
     d.param("midi.bankLsb", scene2, static_cast<float>(as1::bankLsb(7))); // F3
     d.param("midi.program", scene2, static_cast<float>(as1::programChange(42)));
     miditest::drainOut(*e);
-    e->bridge().post(engine::ParamChange {miditest::id("scene.queue"), 0, 16.0f, 0}); // scene 2 (stopped: at once)
+    e->bridge().post(engine::ParamChange{miditest::id("scene.queue"), 0, 16.0f, 0}); // scene 2 (stopped: at once)
     d.blocks(3);
     const auto out = miditest::drainOut(*e);
     REQUIRE(out.size() == 3);

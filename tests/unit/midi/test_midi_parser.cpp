@@ -24,18 +24,18 @@ std::vector<core::midi::MidiEvent> parse(std::initializer_list<int> bytes)
 
 TEST_CASE("midi.parser: running status, real time inside a message, SysEx skipped", "[midi]")
 {
-    const auto v = parse({0x90, 60, 100, 62, 101, 0xF8, 0x80, 60, 0xF8, 0, 0xF0, 1, 2, 0xF8, 3, 0xF7, 0xB0, 7, 127,
-                          0xC5, 9, 10, 0xF2, 0x10, 0x01, 0x33});
+    const auto v = parse({0x90, 60, 100,  62,   101, 0xF8, 0x80, 60, 0xF8, 0,    0xF0, 1,    2,
+                          0xF8, 3,  0xF7, 0xB0, 7,   127,  0xC5, 9,  10,   0xF2, 0x10, 0x01, 0x33});
     REQUIRE(v.size() == 10);
     CHECK((v[0].bytes[0] == 0x90 && v[0].bytes[1] == 60 && v[0].bytes[2] == 100 && v[0].size == 3));
     CHECK((v[1].bytes[0] == 0x90 && v[1].bytes[1] == 62 && v[1].bytes[2] == 101)); // running status
-    CHECK((v[2].bytes[0] == 0xF8 && v[2].size == 1));                               // real time between messages
-    CHECK((v[3].bytes[0] == 0xF8));                                                 // real time inside Note Off
+    CHECK((v[2].bytes[0] == 0xF8 && v[2].size == 1));                              // real time between messages
+    CHECK((v[3].bytes[0] == 0xF8));                                                // real time inside Note Off
     CHECK((v[4].bytes[0] == 0x80 && v[4].bytes[1] == 60 && v[4].bytes[2] == 0));
     CHECK((v[5].bytes[0] == 0xF8)); // real time inside SysEx; the SysEx data is dropped
     CHECK((v[6].bytes[0] == 0xB0 && v[6].bytes[1] == 7 && v[6].bytes[2] == 127));
     CHECK((v[7].bytes[0] == 0xC5 && v[7].bytes[1] == 9 && v[7].size == 2));
-    CHECK((v[8].bytes[0] == 0xC5 && v[8].bytes[1] == 10)); // running status, one data byte
+    CHECK((v[8].bytes[0] == 0xC5 && v[8].bytes[1] == 10));                            // running status, one data byte
     CHECK((v[9].bytes[0] == 0xF2 && v[9].bytes[1] == 0x10 && v[9].bytes[2] == 0x01)); // SPP; 0x33 has no status now
 }
 
@@ -150,7 +150,7 @@ TEST_CASE("midi.cctable: FX grids and the CC arithmetic equal core::fx (FX-086)"
             continue;
         ++knobs;
         for (int cc = 0; cc < 128; ++cc)
-            REQUIRE(core::midi::ccFxValue(cc, g) == core::fx::ccToValue(cc, core::fx::Grid {g.lo, g.hi}));
+            REQUIRE(core::midi::ccFxValue(cc, g) == core::fx::ccToValue(cc, core::fx::Grid{g.lo, g.hi}));
     }
     CHECK(knobs > 40); // every insert effect's knobs, both slots, plus the SYNC (.div) forms
     const auto rate = t.fxGrid[miditest::id("fx1.chorus.rate").value];

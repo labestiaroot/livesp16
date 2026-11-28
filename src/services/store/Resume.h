@@ -36,16 +36,20 @@ using ::core::Result;
 struct Selection // PRJ-023
 {
     int scene = 0, pattern = 0, track = 0;
-    std::string screen {}; // the UI's screen id ("" = home)
-    friend bool operator== (const Selection&, const Selection&) = default;
+    std::string screen{}; // the UI's screen id ("" = home)
+    friend bool operator==(const Selection&, const Selection&) = default;
 };
 
 struct StartupDecision
 {
-    enum class Kind : std::uint8_t { NewProject, Resume } kind = Kind::NewProject;
+    enum class Kind : std::uint8_t
+    {
+        NewProject,
+        Resume
+    } kind = Kind::NewProject;
     juce::File source;   // the bundle to open (the project, or System/resume.sixteen when it is gone)
     juce::File identity; // the bundle it is saved to
-    Selection selection {};
+    Selection selection{};
     std::optional<juce::File> newerAutosave; // ask "Restore unsaved changes?"
     juce::String message;                    // shown when not empty (resume skipped or fell back)
     bool crashed = false;                    // the guard or the early-exit watch tripped
@@ -77,7 +81,7 @@ public:
     struct Record
     {
         juce::File project;
-        Selection selection {};
+        Selection selection{};
         int earlyExits = 0;
     };
     std::optional<Record> read() const;

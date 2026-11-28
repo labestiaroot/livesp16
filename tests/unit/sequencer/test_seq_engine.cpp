@@ -35,7 +35,7 @@ TEST_CASE("seq.engine: a 16-step FULL pattern at 120 BPM / 44.1 kHz triggers at 
         CHECK(hits[n].kind == TriggerKind::Full);
         CHECK(hits[n].velocity == 127);
     }
-    CHECK(hits[0].frame == 0); // step 1 on start, once
+    CHECK(hits[0].frame == 0);        // step 1 on start, once
     CHECK(rig.e->voiceStarts() == 0); // no sample: the router applied them, nothing sounded
 }
 
@@ -91,19 +91,21 @@ namespace
 // A linear ramp, long enough for 16 steps: the voice position shows the playback rate (pitch).
 voicetest::TestBuffer& ramp()
 {
-    static voicetest::TestBuffer b([] {
-        std::vector<float> v(400000);
-        for (std::size_t i = 0; i < v.size(); ++i)
-            v[i] = 0.1f;
-        return v;
-    }());
+    static voicetest::TestBuffer b(
+        []
+        {
+            std::vector<float> v(400000);
+            for (std::size_t i = 0; i < v.size(); ++i)
+                v[i] = 0.1f;
+            return v;
+        }());
     return b;
 }
 
 bool installSample(Rig& rig, int track)
 {
     core::audio::retain(ramp().get());
-    return rig.e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, track), ramp().get()});
+    return rig.e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, track), ramp().get()});
 }
 
 // Voice frames advanced per output frame over [from, to) (absolute frames, block-aligned reads).
@@ -132,8 +134,10 @@ TEST_CASE("seq.engine: a pitch lock on step 3 applies on step 3 and reverts on s
         REQUIRE(rig.install(*p));
         REQUIRE(rig.play());
         const double st = stepFrames();
-        CHECK(rate(rig, 0, static_cast<long>(1.2 * st), static_cast<long>(1.8 * st)) == Catch::Approx(1.0).margin(0.02));
-        CHECK(rate(rig, 0, static_cast<long>(2.2 * st), static_cast<long>(2.8 * st)) == Catch::Approx(2.0).margin(0.02));
+        CHECK(rate(rig, 0, static_cast<long>(1.2 * st), static_cast<long>(1.8 * st)) ==
+              Catch::Approx(1.0).margin(0.02));
+        CHECK(rate(rig, 0, static_cast<long>(2.2 * st), static_cast<long>(2.8 * st)) ==
+              Catch::Approx(2.0).margin(0.02));
         const double after = rate(rig, 0, static_cast<long>(3.2 * st), static_cast<long>(3.8 * st));
         CHECK(after == Catch::Approx(change == LockChange::Hold ? 2.0 : 1.0).margin(0.02));
         CHECK(rig.e->voiceStarts() >= 4);
@@ -145,11 +149,11 @@ TEST_CASE("seq.engine: HALF continues the sounding voice, PARAM changes only the
     Rig rig;
     REQUIRE(installSample(rig, 0));
     auto p = pattern(16);
-    put(*p, 0, 0);                         // FULL
-    put(*p, 2, 0, TriggerType::Half);      // HALF: the voice continues
-    put(*p, 4, 0, TriggerType::LockOnly);  // PARAM with a pitch lock
+    put(*p, 0, 0);                        // FULL
+    put(*p, 2, 0, TriggerType::Half);     // HALF: the voice continues
+    put(*p, 4, 0, TriggerType::LockOnly); // PARAM with a pitch lock
     lock(*p, 4, 0, 4, 12.0f);
-    put(*p, 8, 1, TriggerType::Half);      // HALF on a silent track: nothing starts
+    put(*p, 8, 1, TriggerType::Half); // HALF on a silent track: nothing starts
     REQUIRE(rig.install(*p));
     REQUIRE(rig.play());
     const double st = stepFrames();
@@ -245,7 +249,8 @@ TEST_CASE("seq.engine: a recorded MIDI note carries its semitones; a PLAY pad hi
     CHECK(ev[0].semitones == 0);
 }
 
-TEST_CASE("seq.engine: quantize OFF stores the exact timing; nothing is recorded while not armed", "[seq][engine][record]")
+TEST_CASE("seq.engine: quantize OFF stores the exact timing; nothing is recorded while not armed",
+          "[seq][engine][record]")
 {
     Rig rig;
     auto p = pattern(16);
@@ -351,8 +356,8 @@ int repeatsRecorded(const std::vector<engine::EngineEvent>& ev, int track)
 {
     int n = 0;
     for (const auto& e : ev)
-        n += e.kind == engine::EngineEvent::Kind::RecordedHit && e.origin == engine::EngineEvent::kOriginRepeat
-                     && e.track == track
+        n += e.kind == engine::EngineEvent::Kind::RecordedHit && e.origin == engine::EngineEvent::kOriginRepeat &&
+                     e.track == track
                  ? 1
                  : 0;
     return n;
@@ -365,7 +370,7 @@ TEST_CASE("seq.engine: touch strip REPEAT hits are recorded on the steps while R
     Rig rig;
     auto p = pattern(16);
     REQUIRE(rig.install(*p));
-    REQUIRE(rig.param("ribbon.mode", 1.0f)); // REPEAT
+    REQUIRE(rig.param("ribbon.mode", 1.0f));        // REPEAT
     REQUIRE(rig.param("seq.recordQuantize", 3.0f)); // 1/16
     REQUIRE(rig.param("seq.record", 1.0f));
     REQUIRE(rig.play());
@@ -440,7 +445,7 @@ TEST_CASE("seq.engine: REPEAT hits never start the transport or fill a count-in"
     auto p = pattern(16);
     REQUIRE(rig.install(*p));
     REQUIRE(rig.param("ribbon.mode", 1.0f));
-    REQUIRE(rig.e->triggers().push({2, 90, 60, 2})); // held before REC is armed: it starts nothing
+    REQUIRE(rig.e->triggers().push({2, 90, 60, 2}));   // held before REC is armed: it starts nothing
     REQUIRE(rig.e->triggers().push(strip(127, true))); // 1/32, free-running while stopped
     rig.blocks(4);
     REQUIRE(rig.param("seq.record", 1.0f));

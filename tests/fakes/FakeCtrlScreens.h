@@ -11,22 +11,22 @@ namespace fakes
 inline void registerCtrlScreensIfMissing()
 {
     auto& reg = ui::ScreenRegistry::builtin();
-    static constexpr ui::ScreenSpec controllers {.id = "utility.controllers",
-                                                 .title = "CONTROLLERS",
-                                                 .parent = "utility",
-                                                 .body = ui::BodyTemplate::Full,
-                                                 .contextBar = ui::ContextBarKind::Menu,
-                                                 .rail = {},
-                                                 .bodyComponent = "SettingsList",
-                                                 .strip = {"CONTROLLERS", {}}};
-    static constexpr ui::ScreenSpec keyboard {.id = "utility.keyboardMap",
-                                              .title = "KEYBOARD MAP",
-                                              .parent = "utility",
-                                              .body = ui::BodyTemplate::Full,
-                                              .contextBar = ui::ContextBarKind::Menu,
-                                              .rail = {},
-                                              .bodyComponent = "SettingsList",
-                                              .strip = {"KEYBOARD MAP", {}}};
+    static constexpr ui::ScreenSpec controllers{.id = "utility.controllers",
+                                                .title = "CONTROLLERS",
+                                                .parent = "utility",
+                                                .body = ui::BodyTemplate::Full,
+                                                .contextBar = ui::ContextBarKind::Menu,
+                                                .rail = {},
+                                                .bodyComponent = "SettingsList",
+                                                .strip = {"CONTROLLERS", {}}};
+    static constexpr ui::ScreenSpec keyboard{.id = "utility.keyboardMap",
+                                             .title = "KEYBOARD MAP",
+                                             .parent = "utility",
+                                             .body = ui::BodyTemplate::Full,
+                                             .contextBar = ui::ContextBarKind::Menu,
+                                             .rail = {},
+                                             .bodyComponent = "SettingsList",
+                                             .strip = {"KEYBOARD MAP", {}}};
     if (reg.find(controllers.id) == nullptr)
         reg.add(controllers);
     if (reg.find(keyboard.id) == nullptr)

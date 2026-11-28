@@ -37,24 +37,24 @@ enum class CcKind : std::uint8_t
 struct CcEntry
 {
     CcKind kind = CcKind::None;
-    std::uint8_t bands = 0;    // Bands: number of values; Fx1/Fx2: page position 0–5
-    bool integral = false;     // Linear: round to an integer
-    bool bipolar = false;      // Linear: 64 = 0 (lo < 0 < hi)
-    core::ParamId param {};    // Linear / Bands: the track-scoped parameter
+    std::uint8_t bands = 0; // Bands: number of values; Fx1/Fx2: page position 0–5
+    bool integral = false;  // Linear: round to an integer
+    bool bipolar = false;   // Linear: 64 = 0 (lo < 0 < hi)
+    core::ParamId param{};  // Linear / Bands: the track-scoped parameter
     float lo = 0.0f, hi = 1.0f;
 };
 
 struct FxGrid // [lo, hi) of one FX knob ParamSpec (free grid, or the sync grid of a `.div` id)
 {
     std::int32_t lo = 0, hi = 0; // hi <= lo = no grid (not an FX knob)
-    friend constexpr bool operator== (FxGrid, FxGrid) = default;
+    friend constexpr bool operator==(FxGrid, FxGrid) = default;
 };
 
 struct CcTable
 {
     static constexpr std::size_t kMaxParams = 2048; // = engine::bridge::ParamBindings::kMaxParams
-    std::array<CcEntry, 128> cc {};
-    std::array<FxGrid, kMaxParams> fxGrid {}; // by ParamId.value
+    std::array<CcEntry, 128> cc{};
+    std::array<FxGrid, kMaxParams> fxGrid{}; // by ParamId.value
 };
 
 // ---- the arithmetic (any thread, noexcept) ----
@@ -102,5 +102,8 @@ inline float ccFxValue(int cc, FxGrid g) noexcept
 }
 
 // CC 0 / CC 32: 1–16 select 0–15, ≥ 16 → 15, 0 → −1 (ignored, SCN-050).
-inline int ccSelect(int cc) noexcept { return cc <= 0 ? -1 : (cc >= 16 ? 15 : cc - 1); }
+inline int ccSelect(int cc) noexcept
+{
+    return cc <= 0 ? -1 : (cc >= 16 ? 15 : cc - 1);
+}
 } // namespace core::midi

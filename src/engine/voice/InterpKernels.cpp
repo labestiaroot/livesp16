@@ -4,7 +4,7 @@
 #include <cstring>
 
 #if APP_ENGINE_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 namespace engine::voice::kernels
@@ -159,8 +159,8 @@ template <typename Fast, typename Slow>
 void splitRuns(std::int64_t srcFrames, int pad, int lo, int hi, Fixed pos, Fixed step, int frames, Fast&& fast,
                Slow&& slow) noexcept
 {
-    const std::int64_t first = -static_cast<std::int64_t>(pad) - lo;   // smallest idx with idx + lo >= −pad
-    const std::int64_t last = srcFrames + pad - 1 - hi;                // largest idx with idx + hi < srcFrames + pad
+    const std::int64_t first = -static_cast<std::int64_t>(pad) - lo; // smallest idx with idx + lo >= −pad
+    const std::int64_t last = srcFrames + pad - 1 - hi;              // largest idx with idx + hi < srcFrames + pad
     int k = 0;
     Fixed p = pos;
     while (k < frames)
@@ -201,16 +201,18 @@ void hermite4Checked(const float* const* src, int channels, std::int64_t srcFram
 {
     splitRuns(
         srcFrames, pad, -1, 2, pos, step, frames,
-        [&](int k, Fixed p, int m) {
+        [&](int k, Fixed p, int m)
+        {
             float* d[2] = {dst[0] + k, channels == 2 ? dst[1] + k : nullptr};
             hermite4(src, channels, p, step, d, m);
         },
-        [&](int k, Fixed p) {
+        [&](int k, Fixed p)
+        {
             const std::int64_t i = indexOf(p);
             const HermiteWeights w = hermiteWeights(fractionOf(p));
             for (int c = 0; c < channels; ++c)
-                dst[c][k] = tapAt(src[c], i - 1, srcFrames, pad) * w.wm1 + tapAt(src[c], i, srcFrames, pad) * w.w0
-                    + tapAt(src[c], i + 1, srcFrames, pad) * w.w1 + tapAt(src[c], i + 2, srcFrames, pad) * w.w2;
+                dst[c][k] = tapAt(src[c], i - 1, srcFrames, pad) * w.wm1 + tapAt(src[c], i, srcFrames, pad) * w.w0 +
+                            tapAt(src[c], i + 1, srcFrames, pad) * w.w1 + tapAt(src[c], i + 2, srcFrames, pad) * w.w2;
         });
 }
 
@@ -219,11 +221,13 @@ void linearChecked(const float* const* src, int channels, std::int64_t srcFrames
 {
     splitRuns(
         srcFrames, pad, 0, 1, pos, step, frames,
-        [&](int k, Fixed p, int m) {
+        [&](int k, Fixed p, int m)
+        {
             float* d[2] = {dst[0] + k, channels == 2 ? dst[1] + k : nullptr};
             scalar::linear(src, channels, p, step, d, m);
         },
-        [&](int k, Fixed p) {
+        [&](int k, Fixed p)
+        {
             const std::int64_t i = indexOf(p);
             const float x = fractionOf(p);
             for (int c = 0; c < channels; ++c)
@@ -310,14 +314,16 @@ void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames
 {
     const auto& table = gSinc.coef[sincBand(step)];
     constexpr int lo = -(kSincTaps / 2 - 1), hi = kSincTaps / 2;
-    const auto phaseOf = [](Fixed p, int& ph, float& f) noexcept {
+    const auto phaseOf = [](Fixed p, int& ph, float& f) noexcept
+    {
         const std::uint32_t low = static_cast<std::uint32_t>(p);
         ph = static_cast<int>(low >> 24); // 256 phases = the top 8 bits of the fraction
         f = static_cast<float>(low & 0xFFFFFFu) * (1.0f / 16777216.0f);
     };
     splitRuns(
         srcFrames, pad, lo, hi, pos, step, frames,
-        [&](int k, Fixed p, int m) {
+        [&](int k, Fixed p, int m)
+        {
             for (int i = 0; i < m; ++i, p += step)
             {
                 int ph;
@@ -328,7 +334,8 @@ void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames
                     dst[c][k + i] = sincDot(src[c] + idx + lo, table[ph], table[ph + 1], f);
             }
         },
-        [&](int k, Fixed p) {
+        [&](int k, Fixed p)
+        {
             int ph;
             float f;
             phaseOf(p, ph, f);

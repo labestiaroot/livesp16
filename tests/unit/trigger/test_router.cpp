@@ -23,7 +23,7 @@ float at(const Rig& r, int track, int block, int frame)
 struct Sink final : LiveHitSink
 {
     int hits = 0;
-    TriggerEvent last {};
+    TriggerEvent last{};
     bool pitched = false;
     void onLiveHit(const TriggerEvent& e, bool p) noexcept override
     {
@@ -39,7 +39,7 @@ TEST_CASE("trigger.router: pad 5 in PLAY mode starts track 5 at the block's fram
     TestBuffer buf(dc(20000));
     auto r = makeRig();
     r->src[4].setSample(buf.get());
-    REQUIRE(r->router.pushLive(TriggerNow {4, 100, 60, 4}));
+    REQUIRE(r->router.pushLive(TriggerNow{4, 100, 60, 4}));
     const auto active = r->block();
     CHECK(active == 1u << 4);
     CHECK(at(*r, 4, 0, 0) > 0.0f); // sounding from frame 0
@@ -95,11 +95,11 @@ TEST_CASE("trigger.router: choke group 1 on tracks 1-3 leaves exactly one soundi
     REQUIRE(level > 0.0f);
     r->router.push(Rig::event(1, TriggerKind::Full, 10)); // block 2, frame 10
     r->blocks(3);
-    CHECK(at(*r, 0, 2, 9) == Catch::Approx(level));          // untouched before the choke frame
-    CHECK(at(*r, 0, 2, 10 + kFade / 2) < 0.75f * level);       // fading …
-    CHECK(at(*r, 0, 2, 10 + kFade / 2) > 0.25f * level);       // … linearly, not cut
-    CHECK(at(*r, 0, 3, 10 + kFade - kBlockFrames) == 0.0f);    // silent 2 ms after the choke
-    CHECK(at(*r, 1, 2, 10) > 0.0f);                            // the new hit sounds from its frame
+    CHECK(at(*r, 0, 2, 9) == Catch::Approx(level));         // untouched before the choke frame
+    CHECK(at(*r, 0, 2, 10 + kFade / 2) < 0.75f * level);    // fading …
+    CHECK(at(*r, 0, 2, 10 + kFade / 2) > 0.25f * level);    // … linearly, not cut
+    CHECK(at(*r, 0, 3, 10 + kFade - kBlockFrames) == 0.0f); // silent 2 ms after the choke
+    CHECK(at(*r, 1, 2, 10) > 0.0f);                         // the new hit sounds from its frame
     CHECK(at(*r, 1, 2, 9) == 0.0f);
     r->router.push(Rig::event(2, TriggerKind::Full, 0));
     r->blocks(4);
@@ -131,7 +131,7 @@ TEST_CASE("trigger.router: GATE release enters the envelope's release at the eve
     p.release = 80; // ≈ 0.1 s
     r->env(0, p);
     r->param(0, TrackField::TriggerMode, 1.0f); // GATE
-    REQUIRE(r->router.pushLive(TriggerNow {0, 127, 60, 0}));
+    REQUIRE(r->router.pushLive(TriggerNow{0, 127, 60, 0}));
     r->blocks(3);
     const float held = at(*r, 0, 2, 63);
     REQUIRE(held > 0.0f);
@@ -161,14 +161,15 @@ TEST_CASE("trigger.router: a sequencer-sourced event ignores GATE (SEQ-015)", "[
     CHECK(at(*r, 0, 2, 40) == Catch::Approx(held)); // One Shot: the hold (INFINITY) continues
     CHECK(r->bank.stage(0) == engine::modulation::AmpEnvStage::Hold);
     // The same track's pad hit is gated.
-    r->router.pushLive(TriggerNow {0, 127, 60, 0});
+    r->router.pushLive(TriggerNow{0, 127, 60, 0});
     r->blocks(2);
-    r->router.pushLive(TriggerNow {0, 0, 60, 0});
+    r->router.pushLive(TriggerNow{0, 0, 60, 0});
     r->block();
     CHECK(r->bank.stage(0) == engine::modulation::AmpEnvStage::Release);
 }
 
-TEST_CASE("trigger.router: HALF restarts the envelope only on a sounding voice and never restarts the sample", "[trigger]")
+TEST_CASE("trigger.router: HALF restarts the envelope only on a sounding voice and never restarts the sample",
+          "[trigger]")
 {
     TestBuffer buf(voicetest::ramp(100000, 0.0f, 1e-5f));
     auto r = makeRig();
@@ -192,17 +193,17 @@ TEST_CASE("trigger.router: pad modes route pad hits (PAD-001/004), releases foll
     r->router.setPadParam(PadField::Selected, 6.0f);
 
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Track));
-    r->router.pushLive(TriggerNow {2, 100, 60, 2});
+    r->router.pushLive(TriggerNow{2, 100, 60, 2});
     r->block();
     CHECK(r->router.blockEvents().empty()); // TRACK: select only
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Mute));
-    r->router.pushLive(TriggerNow {2, 100, 60, 2});
+    r->router.pushLive(TriggerNow{2, 100, 60, 2});
     r->block();
     CHECK(r->router.blockEvents().empty()); // MUTE: no sound
 
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Scale));
-    r->param(6, TrackField::ScaleType, 1.0f);      // IONIAN (major) on the selected track
-    r->router.pushLive(TriggerNow {7, 90, 60, 7}); // pad 8 = degree 7 = the octave
+    r->param(6, TrackField::ScaleType, 1.0f);     // IONIAN (major) on the selected track
+    r->router.pushLive(TriggerNow{7, 90, 60, 7}); // pad 8 = degree 7 = the octave
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].track == 6);
@@ -213,25 +214,25 @@ TEST_CASE("trigger.router: pad modes route pad hits (PAD-001/004), releases foll
 
     // The mode changes while pad 8 is held: its release still goes to track 7 (index 6), with its pitch.
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Play));
-    r->router.pushLive(TriggerNow {7, 0, 60, 7});
+    r->router.pushLive(TriggerNow{7, 0, 60, 7});
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].kind == TriggerKind::Release);
     CHECK(r->router.blockEvents()[0].track == 6);
-    CHECK(sink.hits == 1); // releases are not live hits
-    r->router.pushLive(TriggerNow {7, 0, 60, 7}); // a second release (no press held): nothing
+    CHECK(sink.hits == 1);                       // releases are not live hits
+    r->router.pushLive(TriggerNow{7, 0, 60, 7}); // a second release (no press held): nothing
     r->block();
     CHECK(r->router.blockEvents().empty());
 
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Slice));
-    r->router.pushLive(TriggerNow {3, 90, 60, 3});
+    r->router.pushLive(TriggerNow{3, 90, 60, 3});
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].track == 6); // SLICE plays the selected track (the slice lock picks the slice)
 
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Play));
     r->router.setPadParam(PadField::Shift, 1.0f);
-    r->router.pushLive(TriggerNow {3, 90, 60, 3});
+    r->router.pushLive(TriggerNow{3, 90, 60, 3});
     r->block();
     CHECK(r->router.blockEvents().empty()); // SHIFT + pad selects, no sound
 }
@@ -244,26 +245,26 @@ TEST_CASE("trigger.router: SCALE pads of a MIDI track play SET SCALE (MIDI) from
     r->router.setLiveHitSink(&sink);
     r->router.setPadParam(PadField::Selected, 3.0f);
     r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Scale));
-    r->param(3, TrackField::ScaleType, 1.0f);       // SET SCALE (Sample) IONIAN: not used by a MIDI track
-    r->param(3, TrackField::Mode, 1.0f);            // MIDI
-    r->param(3, TrackField::MidiScaleType, 6.0f);   // AEOLIAN (C D Eb F G Ab Bb)
-    r->param(3, TrackField::MidiScaleRoot, 62.0f);  // D4
-    r->router.setMidiNote1(0, 3, 60);               // NOTE 1 = C4
-    r->router.pushLive(TriggerNow {2, 100, 60, 2}); // pad 3 = degree 2 = a minor third over the root: F4 (65)
+    r->param(3, TrackField::ScaleType, 1.0f);      // SET SCALE (Sample) IONIAN: not used by a MIDI track
+    r->param(3, TrackField::Mode, 1.0f);           // MIDI
+    r->param(3, TrackField::MidiScaleType, 6.0f);  // AEOLIAN (C D Eb F G Ab Bb)
+    r->param(3, TrackField::MidiScaleRoot, 62.0f); // D4
+    r->router.setMidiNote1(0, 3, 60);              // NOTE 1 = C4
+    r->router.pushLive(TriggerNow{2, 100, 60, 2}); // pad 3 = degree 2 = a minor third over the root: F4 (65)
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].track == 3);
     CHECK(r->router.blockEvents()[0].semitones == 65 - 60); // NOTE 1 (C4) + 5 = F4; harmony notes follow
     CHECK(sink.pitched);
 
-    r->param(3, TrackField::MidiScaleArea, 1.0f);   // window 1: pad 1 = degree 16 = two octaves + a 3rd
-    r->router.pushLive(TriggerNow {0, 100, 60, 0});
+    r->param(3, TrackField::MidiScaleArea, 1.0f); // window 1: pad 1 = degree 16 = two octaves + a 3rd
+    r->router.pushLive(TriggerNow{0, 100, 60, 0});
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].semitones == 62 + 24 + 3 - 60);
 
-    r->param(3, TrackField::Mode, 0.0f);            // back to SAMPLE: SET SCALE (Sample) again
-    r->router.pushLive(TriggerNow {7, 100, 60, 7}); // MAJOR, pad 8 = the octave
+    r->param(3, TrackField::Mode, 0.0f);           // back to SAMPLE: SET SCALE (Sample) again
+    r->router.pushLive(TriggerNow{7, 100, 60, 7}); // MAJOR, pad 8 = the octave
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].semitones == 12);
@@ -278,12 +279,12 @@ TEST_CASE("trigger.router: SLICE pads are silent on a MIDI or AS-1 track (the ma
     for (const float mode : {1.0f, 3.0f})
     {
         r->param(5, TrackField::Mode, mode);
-        r->router.pushLive(TriggerNow {1, 100, 60, 1});
+        r->router.pushLive(TriggerNow{1, 100, 60, 1});
         r->block();
         CHECK(r->router.blockEvents().empty());
     }
     r->param(5, TrackField::Mode, 0.0f); // a Sample track plays its slices
-    r->router.pushLive(TriggerNow {1, 100, 60, 1});
+    r->router.pushLive(TriggerNow{1, 100, 60, 1});
     r->block();
     CHECK(r->router.blockEvents().size() == 1);
 }
@@ -293,7 +294,7 @@ TEST_CASE("trigger.router: MIDI notes (pad -1) play their track; note offset and
     auto r = makeRig();
     Sink sink;
     r->router.setLiveHitSink(&sink);
-    r->router.pushLive(TriggerNow {9, 80, 67, -1});
+    r->router.pushLive(TriggerNow{9, 80, 67, -1});
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     const auto e = r->router.blockEvents()[0];
@@ -303,7 +304,7 @@ TEST_CASE("trigger.router: MIDI notes (pad -1) play their track; note offset and
     CHECK(e.velocity == 80);
     CHECK(sink.hits == 1);
     CHECK(sink.pitched); // a MIDI note: the recorder keeps its semitones
-    r->router.pushLive(TriggerNow {9, 0, 67, -1});
+    r->router.pushLive(TriggerNow{9, 0, 67, -1});
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].kind == TriggerKind::Release);
@@ -336,7 +337,7 @@ TEST_CASE("trigger.source: Thru passes the input through bit-exactly with no env
         inR[i] = -0.2f;
     }
     r->param(2, TrackField::Mode, 2.0f); // THRU
-    r->block(inL, inR); // fade in (2 ms)
+    r->block(inL, inR);                  // fade in (2 ms)
     r->block(inL, inR);
     r->block(inL, inR);
     REQUIRE((r->active & 4u) != 0);
@@ -417,7 +418,7 @@ TEST_CASE("trigger.router: MUTE MODE STOP STEPS skips a muted track's steps; pad
     CHECK((r->mixer.audibleMask() & 1u) != 0);
     r->router.push(Rig::event(0, TriggerKind::Full, 0, TriggerSource::Sequencer));
     CHECK((r->block() & 1u) == 0);
-    r->router.pushLive(TriggerNow {0, 127, 60, 0});
+    r->router.pushLive(TriggerNow{0, 127, 60, 0});
     CHECK((r->block() & 1u) != 0);
     // Unmuted: the steps play again.
     engine::mixer::StripParams open;
@@ -441,10 +442,10 @@ TEST_CASE("trigger.router: hits(t) counts each track's applied hits for the pad 
     r->block();
     CHECK(r->router.hits(0) == 2);
     CHECK(r->router.hits(1) == 0);
-    REQUIRE(r->router.pushLive(TriggerNow {1, 100, 60, 1})); // a pad
+    REQUIRE(r->router.pushLive(TriggerNow{1, 100, 60, 1})); // a pad
     r->block();
     CHECK(r->router.hits(1) == 1);
-    REQUIRE(r->router.pushLive(TriggerNow {1, 0, 60, 1})); // its release
+    REQUIRE(r->router.pushLive(TriggerNow{1, 0, 60, 1})); // its release
     r->block();
     CHECK(r->router.hits(1) == 1);
     engine::mixer::StripParams muted;

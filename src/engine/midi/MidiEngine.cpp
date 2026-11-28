@@ -16,18 +16,24 @@ namespace engine::midi
 namespace
 {
 using F = MidiField;
-constexpr int kSteerFrames = 2048;   // the phase error is steered out over ~46 ms of the clock's tempo
-constexpr double kMaxSteer = 0.05;   // ±5 % rate while steering
+constexpr int kSteerFrames = 2048; // the phase error is steered out over ~46 ms of the clock's tempo
+constexpr double kMaxSteer = 0.05; // ±5 % rate while steering
 constexpr std::uint8_t kNotOurs = static_cast<std::uint8_t>(MidiField::Count);
-constexpr int kPitchLockSlot = 4; // PITCH (core::ParamIndex 4, engine::voice::lockslot::Pitch), semitones
+constexpr int kPitchLockSlot = 4;         // PITCH (core::ParamIndex 4, engine::voice::lockslot::Pitch), semitones
 constexpr double kRemoteSelectWait = 1.0; // s: how long a CC 0 waits for its CC 32 (our choice; manual p.88 is silent)
 
-inline int toInt(float v) noexcept { return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f); }
-inline int clampi(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
+inline int toInt(float v) noexcept
+{
+    return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
+}
+inline int clampi(int v, int lo, int hi) noexcept
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
 trigger::TriggerEvent hit(int track, int velocity, int semis, trigger::TriggerKind kind, int frame) noexcept
 {
-    trigger::TriggerEvent e {};
+    trigger::TriggerEvent e{};
     e.track = static_cast<std::uint8_t>(track & 15);
     e.velocity = static_cast<std::uint8_t>(velocity);
     e.semitones = static_cast<std::int8_t>(semis);
@@ -38,12 +44,19 @@ trigger::TriggerEvent hit(int track, int velocity, int semis, trigger::TriggerKi
     e.locks = nullptr;
     return e;
 }
+
+constexpr int pluginModeInt() noexcept
+{
+    if constexpr (requires { trigger::TrackMode::Plugin; })
+        return static_cast<int>(trigger::TrackMode::Plugin);
+    else
+        return static_cast<int>(trigger::TrackMode::InProcessSynth);
+}
 } // namespace
 
 MidiEngine::MidiEngine() noexcept
 {
     field_.fill(kNotOurs);
-    heldNote_.fill(-1);
     out_.attach(&hub_);
     hubClaimed_ = core::midi::claimLiveHub(&hub_);
 }
@@ -82,7 +95,7 @@ void MidiEngine::prepare(double sampleRate) noexcept
     lostHandled_ = false;
     blockStart_ = 0;
     midiMask_ = 0;
-    heldNote_.fill(-1);
+    heldNote_.fill({});
     remoteScene_ = -1;
     for (int p = 0; p < core::midi::kMaxPorts; ++p)
         generation_[static_cast<std::size_t>(p)] = hub_.generation(p);
@@ -118,25 +131,42 @@ bool MidiEngine::onParam(const ParamChange& c) noexcept
     }
     switch (field)
     {
-        case F::InChannel: rxChannel_[c.scope & 15] = static_cast<std::int8_t>(clampi(iv, 0, 16)); return true;
-        case F::OutChannel: txChannel_[c.scope & 15] = static_cast<std::int8_t>(clampi(iv, 0, 16)); return true; // 0 = OFF
-        case F::SyncSource: syncSource_ = clampi(iv, 0, 1); return true;
-        case F::SyncPort: syncPort_ = clampi(iv, 1, core::midi::kMaxPorts) - 1; return true;
-        case F::ClockLoss: clockLoss_ = clampi(iv, 0, 1); return true;
-        case F::ClockWhileStopped: clockWhileStopped_ = on; return true;
-        case F::OutLatency: hub_.setOutputLatencyMs(clampi(iv, 0, 100)); return true;
-        case F::PortMode:
-            portMode_[c.scope & 7] = static_cast<std::int8_t>(core::midi::legalPortMode(c.scope & 7, iv));
-            hub_.setPortMode(c.scope & 7, portMode_[c.scope & 7]);
-            hub_.bumpGeneration(c.scope & 7); // MID-047: a mode change ends the port's sounding notes
-            return true;
-        case F::PortOffset: hub_.setPortOffsetMs(c.scope & 7, clampi(iv, -50, 50)); return true;
-        case F::RemoteSelectBlocked:
-            remoteBlocked_ = on;
-            if (on)
-                remoteScene_ = -1; // SCN-051: a CC 0 waiting for its CC 32 is dropped
-            return true;
-        default: break;
+    case F::InChannel:
+        rxChannel_[c.scope & 15] = static_cast<std::int8_t>(clampi(iv, 0, 16));
+        return true;
+    case F::OutChannel:
+        txChannel_[c.scope & 15] = static_cast<std::int8_t>(clampi(iv, 0, 16));
+        return true; // 0 = OFF
+    case F::SyncSource:
+        syncSource_ = clampi(iv, 0, 1);
+        return true;
+    case F::SyncPort:
+        syncPort_ = clampi(iv, 1, core::midi::kMaxPorts) - 1;
+        return true;
+    case F::ClockLoss:
+        clockLoss_ = clampi(iv, 0, 1);
+        return true;
+    case F::ClockWhileStopped:
+        clockWhileStopped_ = on;
+        return true;
+    case F::OutLatency:
+        hub_.setOutputLatencyMs(clampi(iv, 0, 100));
+        return true;
+    case F::PortMode:
+        portMode_[c.scope & 7] = static_cast<std::int8_t>(core::midi::legalPortMode(c.scope & 7, iv));
+        hub_.setPortMode(c.scope & 7, portMode_[c.scope & 7]);
+        hub_.bumpGeneration(c.scope & 7); // MID-047: a mode change ends the port's sounding notes
+        return true;
+    case F::PortOffset:
+        hub_.setPortOffsetMs(c.scope & 7, clampi(iv, -50, 50));
+        return true;
+    case F::RemoteSelectBlocked:
+        remoteBlocked_ = on;
+        if (on)
+            remoteScene_ = -1; // SCN-051: a CC 0 waiting for its CC 32 is dropped
+        return true;
+    default:
+        break;
     }
     if (c.scope == core::midi::kProjectOpenScope) // a project opens: its MIDI track values start from the defaults
     {
@@ -152,70 +182,91 @@ bool MidiEngine::onParam(const ParamChange& c) noexcept
     MidiTrackState& s = tracks_[scene][track];
     switch (field)
     {
-        case F::Note1:
-            s.notes[0] = static_cast<std::int8_t>(clampi(iv, 0, 119)); // C0…B9
-            if (w_.router != nullptr) // the reference of the track's SCALE pads (SET SCALE (MIDI), PAD-020)
-                w_.router->setMidiNote1(scene, track, s.notes[0]);
-            break;
-        case F::Note2:
-        case F::Note3:
-        case F::Note4:
-            s.notes[static_cast<std::size_t>(index - static_cast<int>(F::Note1))] =
-                static_cast<std::int8_t>(clampi(iv, -127, 127)); // semitones from NOTE, 0 = off
-            break;
-        case F::Velocity: s.velocity = static_cast<std::uint8_t>(clampi(iv, 0, 127)); break;
-        case F::Length: s.length = c.value < 0.25f ? 0.25f : (c.value > 64.0f ? 64.0f : c.value); break;
-        case F::NoteBypass: s.noteBypass = on; break;
-        case F::PitchBend:
-            s.pitchBend = static_cast<std::int16_t>(clampi(iv, -8192, 8191));
-            break;
-        case F::PitchBendActive:
-            s.pitchBendActive = on;
-            break;
-        case F::Aftertouch:
-            s.aftertouch = static_cast<std::uint8_t>(clampi(iv, 0, 127));
-            break;
-        case F::AftertouchActive:
-            s.aftertouchActive = on;
-            break;
-        case F::Cc1Bypass: s.cc1Bypass = on; break;
-        case F::Cc2Bypass: s.cc2Bypass = on; break;
-        case F::BankMsb: s.bankMsb = static_cast<std::int8_t>(clampi(iv, -1, 127)); break;
-        case F::BankLsb: s.bankLsb = static_cast<std::int8_t>(clampi(iv, -1, 127)); break;
-        case F::Program: s.program = static_cast<std::int8_t>(clampi(iv, -1, 127)); break;
-        case F::Mode: s.mode = static_cast<std::uint8_t>(clampi(iv, 0, 1)); break;
-        default:
+    case F::Note1:
+        s.notes[0] = static_cast<std::int8_t>(clampi(iv, 0, 119)); // C0…B9
+        if (w_.router != nullptr) // the reference of the track's SCALE pads (SET SCALE (MIDI), PAD-020)
+            w_.router->setMidiNote1(scene, track, s.notes[0]);
+        break;
+    case F::Note2:
+    case F::Note3:
+    case F::Note4:
+        s.notes[static_cast<std::size_t>(index - static_cast<int>(F::Note1))] =
+            static_cast<std::int8_t>(clampi(iv, -127, 127)); // semitones from NOTE, 0 = off
+        break;
+    case F::Velocity:
+        s.velocity = static_cast<std::uint8_t>(clampi(iv, 0, 127));
+        break;
+    case F::Length:
+        s.length = c.value < 0.25f ? 0.25f : (c.value > 64.0f ? 64.0f : c.value);
+        break;
+    case F::NoteBypass:
+        s.noteBypass = on;
+        break;
+    case F::PitchBend:
+        s.pitchBend = static_cast<std::int16_t>(clampi(iv, -8192, 8191));
+        break;
+    case F::PitchBendActive:
+        s.pitchBendActive = on;
+        break;
+    case F::Aftertouch:
+        s.aftertouch = static_cast<std::uint8_t>(clampi(iv, 0, 127));
+        break;
+    case F::AftertouchActive:
+        s.aftertouchActive = on;
+        break;
+    case F::Cc1Bypass:
+        s.cc1Bypass = on;
+        break;
+    case F::Cc2Bypass:
+        s.cc2Bypass = on;
+        break;
+    case F::BankMsb:
+        s.bankMsb = static_cast<std::int8_t>(clampi(iv, -1, 127));
+        break;
+    case F::BankLsb:
+        s.bankLsb = static_cast<std::int8_t>(clampi(iv, -1, 127));
+        break;
+    case F::Program:
+        s.program = static_cast<std::int8_t>(clampi(iv, -1, 127));
+        break;
+    case F::Mode:
+        s.mode = static_cast<std::uint8_t>(clampi(iv, 0, 1));
+        break;
+    default:
+    {
+        // The CC1 (params 3–6 → slots 0–3) and CC2 (params 1–6 → slots 4–9) numbers, values, Active flags.
+        int slot = -1, what = 0; // 0 number, 1 value, 2 active
+        if (field >= F::Cc1Num3 && field <= F::Cc1Act6)
         {
-            // The CC1 (params 3–6 → slots 0–3) and CC2 (params 1–6 → slots 4–9) numbers, values, Active flags.
-            int slot = -1, what = 0; // 0 number, 1 value, 2 active
-            if (field >= F::Cc1Num3 && field <= F::Cc1Act6)
-            {
-                const int k = index - static_cast<int>(F::Cc1Num3);
-                slot = k % 4;
-                what = k / 4;
-            }
-            else if (field >= F::Cc2Num1 && field <= F::Cc2Act6)
-            {
-                const int k = index - static_cast<int>(F::Cc2Num1);
-                slot = 4 + k % 6;
-                what = k / 6;
-            }
-            if (slot < 0)
-                break;
-            const auto i = static_cast<std::size_t>(slot);
-            if (what == 0)
-                s.ccNumber[i] = static_cast<std::uint8_t>(clampi(iv, 0, 127));
-            else if (what == 1)
-                s.ccValue[i] = static_cast<std::uint8_t>(clampi(iv, 0, 127));
-            else
-                s.ccActive[i] = on;
-            break;
+            const int k = index - static_cast<int>(F::Cc1Num3);
+            slot = k % 4;
+            what = k / 4;
         }
+        else if (field >= F::Cc2Num1 && field <= F::Cc2Act6)
+        {
+            const int k = index - static_cast<int>(F::Cc2Num1);
+            slot = 4 + k % 6;
+            what = k / 6;
+        }
+        if (slot < 0)
+            break;
+        const auto i = static_cast<std::size_t>(slot);
+        if (what == 0)
+            s.ccNumber[i] = static_cast<std::uint8_t>(clampi(iv, 0, 127));
+        else if (what == 1)
+            s.ccValue[i] = static_cast<std::uint8_t>(clampi(iv, 0, 127));
+        else
+            s.ccActive[i] = on;
+        break;
+    }
     }
     return true;
 }
 
-int MidiEngine::currentScene() const noexcept { return w_.router != nullptr ? w_.router->scene() : 0; }
+int MidiEngine::currentScene() const noexcept
+{
+    return w_.router != nullptr ? w_.router->scene() : 0;
+}
 
 bool MidiEngine::trackIs(int track, int mode) const noexcept
 {
@@ -296,7 +347,7 @@ void MidiEngine::select(int scene, int pattern) noexcept
     }
     s = s < 0 ? 0 : s;
     p = p < 0 ? 0 : p;
-    w_.sink->applyParam(ParamChange {sceneQueue_, 0, static_cast<float>(s * 16 + p), 0});
+    w_.sink->applyParam(ParamChange{sceneQueue_, 0, static_cast<float>(s * 16 + p), 0});
     core::midi::UiEvent u;
     u.kind = core::midi::UiEvent::Kind::SceneSelect;
     u.scope = static_cast<std::uint16_t>(s * 16 + p);
@@ -333,23 +384,34 @@ void MidiEngine::controlChange(int ch, int cc, int value, int frame) noexcept
         select(scene, sel);
         return;
     }
+    if (kind == core::midi::CcKind::AllNotesOff) // MID-023
+    {
+        for (int t = 0; t < kTracks; ++t)
+        {
+            auto& held = heldNote_[static_cast<std::size_t>(t)];
+            // A MIDI-held plugin note retains its original channel when the track moves.
+            const int channel = held.key >= 0 && trackIs(t, pluginModeInt())
+                                    ? (held.key >> 7) & 15
+                                    : rxChannel_[static_cast<std::size_t>(t)] - 1;
+            if (channel != ch)
+                continue;
+            if (w_.router != nullptr)
+                w_.router->push(hit(t, 0, 0, trigger::TriggerKind::Stop, frame));
+            held = {};
+        }
+        return;
+    }
     const int scene = currentScene();
     for (int t = 0; t < kTracks; ++t)
     {
         if (rxChannel_[static_cast<std::size_t>(t)] != ch + 1)
             continue;
-        if (kind == core::midi::CcKind::AllNotesOff) // MID-023: the voices of every track on the channel, at its frame
-        {
-            if (w_.router != nullptr)
-                w_.router->push(hit(t, 0, 0, trigger::TriggerKind::Stop, frame));
-            heldNote_[static_cast<std::size_t>(t)] = -1;
-            continue;
-        }
-        if (! (trackIsSample(t) || trackIs(t, static_cast<int>(trigger::TrackMode::Thru))))
-            continue; // MID-030: Sample / Thru tracks only
+        if (! (trackIsSample(t) || trackIs(t, static_cast<int>(trigger::TrackMode::Thru)) ||
+               trackIs(t, pluginModeInt())))
+            continue; // MID-030: Sample / Thru / Plugin audio tracks only
         if (w_.fx == nullptr || w_.sink == nullptr)
             continue;
-        ParamChange applied {};
+        ParamChange applied{};
         if (cc_.apply(scene, t, cc, value, *w_.fx, *w_.sink, applied) == CcMap::Result::Applied)
         {
             core::midi::UiEvent u;
@@ -360,6 +422,11 @@ void MidiEngine::controlChange(int ch, int cc, int value, int frame) noexcept
             hub_.pushUi(u);
         }
     }
+}
+
+void MidiEngine::moveHeldTracks(int a, int b) noexcept
+{
+    std::swap(heldNote_[static_cast<std::size_t>(a)], heldNote_[static_cast<std::size_t>(b)]);
 }
 
 void MidiEngine::channelMessage(const MidiEvent& e, int frame) noexcept
@@ -381,62 +448,67 @@ void MidiEngine::channelMessage(const MidiEvent& e, int frame) noexcept
     }
     switch (type)
     {
-        case 0x90:
-        case 0x80:
-        {
-            const bool on = type == 0x90 && d2 > 0;
-            if (w_.router == nullptr)
-                return;
-            // The note that started a track's sounding voice (port, channel, note); only its Note Off releases it.
-            const auto key = static_cast<std::int16_t>((e.port & 7) << 11 | ch << 7 | d1);
-            if (! on)
-            {
-                for (int t = 0; t < kTracks; ++t)
-                    if (heldNote_[static_cast<std::size_t>(t)] == key)
-                    {
-                        w_.router->push(hit(t, 0, 0, trigger::TriggerKind::Release, frame));
-                        heldNote_[static_cast<std::size_t>(t)] = -1;
-                    }
-                return;
-            }
-            if (d1 <= 15) // MID-020: notes 0–15, any channel → track n + 1
-            {
-                if (! trackIsSample(d1)) // MID-022
-                    return;
-                w_.router->push(hit(d1, d2, 0, trigger::TriggerKind::Full, frame));
-                heldNote_[static_cast<std::size_t>(d1)] = key;
-                ++notesIn_;
-                return;
-            }
-            if (d1 < 24 || d1 > 72)
-                return;
-            for (int t = 0; t < kTracks; ++t) // MID-021: notes 24–72 on the track's receive channel, note − 48
-            {
-                if (rxChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIsSample(t))
-                    continue;
-                int semis = d1 - 48;
-                if (w_.pitchPreserving != nullptr && w_.pitchPreserving(w_.user, t))
-                    semis = clampi(semis, -12, 12);
-                w_.router->push(hit(t, d2, semis, trigger::TriggerKind::Full, frame));
-                heldNote_[static_cast<std::size_t>(t)] = key;
-                ++notesIn_;
-            }
+    case 0x90:
+    case 0x80:
+    {
+        const bool on = type == 0x90 && d2 > 0;
+        if (w_.router == nullptr)
             return;
-        }
-        case 0xB0:
-            controlChange(ch, d1, d2, frame);
-            return;
-        case 0xE0: // MID-032
+        // The note that started a track's sounding voice (port, channel, note); only its Note Off releases it.
+        const auto key = static_cast<std::int16_t>((e.port & 7) << 11 | ch << 7 | d1);
+        if (! on)
         {
-            if (w_.ribbon == nullptr)
-                return;
-            const int v14 = d1 | (d2 << 7);
             for (int t = 0; t < kTracks; ++t)
-                if (rxChannel_[static_cast<std::size_t>(t)] == ch + 1)
-                    w_.ribbon->onPitchBend(t, v14);
+            {
+                auto& held = heldNote_[static_cast<std::size_t>(t)];
+                if (held.key != key)
+                    continue;
+                const int semis = trackIs(t, pluginModeInt()) ? held.semitones : 0;
+                w_.router->push(hit(t, 0, semis, trigger::TriggerKind::Release, frame));
+                held = {};
+            }
             return;
         }
-        default: return; // program change, pressure: not received (research docs/midi-implementation.md)
+        if (d1 <= 15) // MID-020: notes 0–15, any channel → track n + 1
+        {
+            if (! trackIsSample(d1) && ! trackIs(d1, pluginModeInt())) // MID-022
+                return;
+            w_.router->push(hit(d1, d2, 0, trigger::TriggerKind::Full, frame));
+            heldNote_[static_cast<std::size_t>(d1)] = {key, 0};
+            ++notesIn_;
+            return;
+        }
+        if (d1 < 24 || d1 > 72)
+            return;
+        for (int t = 0; t < kTracks; ++t) // MID-021: notes 24–72 on the track's receive channel, note − 48
+        {
+            if (rxChannel_[static_cast<std::size_t>(t)] != ch + 1 ||
+                (! trackIsSample(t) && ! trackIs(t, pluginModeInt())))
+                continue;
+            int semis = d1 - 48;
+            if (w_.pitchPreserving != nullptr && w_.pitchPreserving(w_.user, t))
+                semis = clampi(semis, -12, 12);
+            w_.router->push(hit(t, d2, semis, trigger::TriggerKind::Full, frame));
+            heldNote_[static_cast<std::size_t>(t)] = {key, static_cast<std::int8_t>(semis)};
+            ++notesIn_;
+        }
+        return;
+    }
+    case 0xB0:
+        controlChange(ch, d1, d2, frame);
+        return;
+    case 0xE0: // MID-032
+    {
+        if (w_.ribbon == nullptr)
+            return;
+        const int v14 = d1 | (d2 << 7);
+        for (int t = 0; t < kTracks; ++t)
+            if (rxChannel_[static_cast<std::size_t>(t)] == ch + 1)
+                w_.ribbon->onPitchBend(t, v14);
+        return;
+    }
+    default:
+        return; // program change, pressure: not received (research docs/midi-implementation.md)
     }
 }
 
@@ -454,58 +526,60 @@ void MidiEngine::handle(const DueEvent& d, BlockContext&) noexcept
     auto* tr = w_.transport;
     switch (status)
     {
-        case 0xF8: // timing clock
-            if (! following_ || e.port != syncPort_)
-                return;
-            follower_.onTick(d.exactFrame);
-            ++ticksIn_;
-            lostHandled_ = false;
-            if (pendingStart_ != Pending::None && tr != nullptr)
-            {
-                tr->command(TransportCmd {pendingStart_ == Pending::Start ? TransportCmd::Play : TransportCmd::Continue, 0.0});
-                pendingStart_ = Pending::None;
-            }
+    case 0xF8: // timing clock
+        if (! following_ || e.port != syncPort_)
             return;
-        case 0xFA: // Start
-            if (! inEnable_[1] || ! fromSync || tr == nullptr)
-                return;
-            if (tr->playing())
-                tr->command(TransportCmd {TransportCmd::Stop, 1.0});
-            follower_.setNextTickPosition(0.0);
-            if (following_)
-                pendingStart_ = Pending::Start; // the next tick is beat 0
-            else
-                tr->command(TransportCmd {TransportCmd::Play, 0.0});
-            return;
-        case 0xFB: // Continue
-            if (! inEnable_[1] || ! fromSync || tr == nullptr)
-                return;
-            follower_.setNextTickPosition(tr->ppq());
-            if (following_)
-                pendingStart_ = Pending::Continue;
-            else
-                tr->command(TransportCmd {TransportCmd::Continue, 0.0});
-            return;
-        case 0xFC: // Stop: pause (a later Continue resumes here, Start restarts from 0)
-            if (! inEnable_[1] || ! fromSync || tr == nullptr)
-                return;
-            pendingStart_ = Pending::None;
-            follower_.clearPosition();
-            tr->command(TransportCmd {TransportCmd::Stop, 0.0});
-            return;
-        case 0xF2: // Song Position Pointer (sixteenths), obeyed while stopped
+        follower_.onTick(d.exactFrame);
+        ++ticksIn_;
+        lostHandled_ = false;
+        if (pendingStart_ != Pending::None && tr != nullptr)
         {
-            if (! inEnable_[3] || ! fromSync || tr == nullptr || tr->playing())
-                return;
-            const int pos16 = (e.bytes[1] & 127) | ((e.bytes[2] & 127) << 7);
-            if (w_.arrangement != nullptr && w_.arrangement->engaged())
-                w_.arrangement->locate16th(pos16); // ARR-008
-            else
-                tr->command(TransportCmd {TransportCmd::Locate, pos16 / 4.0});
-            follower_.setNextTickPosition(pos16 / 4.0);
-            return;
+            tr->command(
+                TransportCmd{pendingStart_ == Pending::Start ? TransportCmd::Play : TransportCmd::Continue, 0.0});
+            pendingStart_ = Pending::None;
         }
-        default: return;
+        return;
+    case 0xFA: // Start
+        if (! inEnable_[1] || ! fromSync || tr == nullptr)
+            return;
+        if (tr->playing())
+            tr->command(TransportCmd{TransportCmd::Stop, 1.0});
+        follower_.setNextTickPosition(0.0);
+        if (following_)
+            pendingStart_ = Pending::Start; // the next tick is beat 0
+        else
+            tr->command(TransportCmd{TransportCmd::Play, 0.0});
+        return;
+    case 0xFB: // Continue
+        if (! inEnable_[1] || ! fromSync || tr == nullptr)
+            return;
+        follower_.setNextTickPosition(tr->ppq());
+        if (following_)
+            pendingStart_ = Pending::Continue;
+        else
+            tr->command(TransportCmd{TransportCmd::Continue, 0.0});
+        return;
+    case 0xFC: // Stop: pause (a later Continue resumes here, Start restarts from 0)
+        if (! inEnable_[1] || ! fromSync || tr == nullptr)
+            return;
+        pendingStart_ = Pending::None;
+        follower_.clearPosition();
+        tr->command(TransportCmd{TransportCmd::Stop, 0.0});
+        return;
+    case 0xF2: // Song Position Pointer (sixteenths), obeyed while stopped
+    {
+        if (! inEnable_[3] || ! fromSync || tr == nullptr || tr->playing())
+            return;
+        const int pos16 = (e.bytes[1] & 127) | ((e.bytes[2] & 127) << 7);
+        if (w_.arrangement != nullptr && w_.arrangement->engaged())
+            w_.arrangement->locate16th(pos16); // ARR-008
+        else
+            tr->command(TransportCmd{TransportCmd::Locate, pos16 / 4.0});
+        follower_.setNextTickPosition(pos16 / 4.0);
+        return;
+    }
+    default:
+        return;
     }
 }
 
@@ -543,7 +617,7 @@ void MidiEngine::processIn(BlockContext& ctx) noexcept
     {
         lostHandled_ = true; // SYN-013: keep the last tempo (default) or stop
         if (clockLoss_ == 1 && w_.transport != nullptr && w_.transport->playing())
-            w_.transport->command(TransportCmd {TransportCmd::Stop, 1.0});
+            w_.transport->command(TransportCmd{TransportCmd::Stop, 1.0});
     }
 }
 
@@ -568,7 +642,8 @@ void MidiEngine::trackOut(const BlockContext& ctx, const stages::BlockBuffers& b
     midiMask_ = mask;
     if (! outEnable_[2] || ports == 0 || mask == 0) // OUT NOTE/CC (MID-012)
         return;
-    const auto send = [&](std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int size, std::int64_t t) {
+    const auto send = [&](std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int size, std::int64_t t)
+    {
         for (std::uint32_t m = ports, p = 0; m != 0; ++p, m >>= 1)
             if (m & 1u)
                 out_.message(static_cast<int>(p), b0, b1, b2, size, t);
@@ -628,7 +703,7 @@ void MidiEngine::trackOut(const BlockContext& ctx, const stages::BlockBuffers& b
                 send(static_cast<std::uint8_t>(0xB0 | ch), s.ccNumber[static_cast<std::size_t>(i)],
                      s.ccValue[static_cast<std::size_t>(i)], 3, at);
         const int chord = (mono >> t & 1u) ? 1 : 4;
-        std::array<int, 4> played {-1, -1, -1, -1};
+        std::array<int, 4> played{-1, -1, -1, -1};
         for (int i = 0; i < chord; ++i)
         {
             const int offset = s.notes[static_cast<std::size_t>(i)];
@@ -667,7 +742,7 @@ void MidiEngine::processOut(const BlockContext& ctx, const stages::BlockBuffers&
     trackOut(ctx, b, ports);
     if (w_.transport != nullptr)
     {
-        const ClockOutSettings s {outEnable_[0], outEnable_[1], outEnable_[3], clockWhileStopped_};
+        const ClockOutSettings s{outEnable_[0], outEnable_[1], outEnable_[3], clockWhileStopped_};
         const std::int64_t spp16 = w_.arrangement != nullptr && w_.arrangement->engaged()
                                        ? w_.arrangement->songPositionAt(ctx.ppqStart)
                                        : static_cast<std::int64_t>(std::llround(ctx.ppqStart * 4.0));

@@ -53,9 +53,12 @@ namespace engine::scene
 {
 using Section = core::arrangement::Section;
 using ArrangementPlan = core::arrangement::ArrangementPlan;
-inline constexpr SwapSlot kArrangementSlot {SwapSlot::SceneConfig, core::arrangement::kSwapScene,
-                                            core::arrangement::kSwapIndex};
-inline void destroyArrangementPlan(const void* plan) noexcept { core::arrangement::destroyArrangementPlan(plan); }
+inline constexpr SwapSlot kArrangementSlot{SwapSlot::SceneConfig, core::arrangement::kSwapScene,
+                                           core::arrangement::kSwapIndex};
+inline void destroyArrangementPlan(const void* plan) noexcept
+{
+    core::arrangement::destroyArrangementPlan(plan);
+}
 
 // ParamSpec ids the sequencer takes (core/params/catalogue/arrangement.cpp; bound to ParamTarget::Sequencer like the
 // perf stage's, Engine::apply offers them to onParam first).
@@ -65,10 +68,10 @@ inline constexpr std::string_view kStartId = "arrangement.start"; // internal: r
 
 struct RowState
 {
-    std::int16_t row = -1;        // the playing row, −1 = the song does not play
-    std::uint8_t remaining = 0;   // passes left in it, the current one included (ARR-007: "1 / 2" = remaining / repeats)
+    std::int16_t row = -1;      // the playing row, −1 = the song does not play
+    std::uint8_t remaining = 0; // passes left in it, the current one included (ARR-007: "1 / 2" = remaining / repeats)
     std::uint8_t repeats = 0;
-    std::int16_t cued = 0;        // the row PLAY starts from while the song does not play
+    std::int16_t cued = 0; // the row PLAY starts from while the song does not play
 };
 
 class SectionSequencer
@@ -82,13 +85,13 @@ public:
                     bridge::ParamBindings& bindings) noexcept;
 
     // ---- step 1 (FIFO drain) ----
-    bool onParam(const ParamChange&) noexcept;                // arrangement.*: applied, true
-    bool refusesSwitch(float queueValue) const noexcept;      // a manual scene.queue request while song mode is on
-    void install(const ArrangementPlan*) noexcept;            // installed in kArrangementSlot (process() calls it)
-    void setSongMode(bool) noexcept;                          // ARR-004
-    void setLoop(bool) noexcept;                              // ARR-005
-    void startFrom(int row) noexcept;                         // SHIFT + push (ARR-004)
-    void locate16th(std::int64_t pos) noexcept;               // incoming SPP in song mode (ARR-008)
+    bool onParam(const ParamChange&) noexcept;           // arrangement.*: applied, true
+    bool refusesSwitch(float queueValue) const noexcept; // a manual scene.queue request while song mode is on
+    void install(const ArrangementPlan*) noexcept;       // installed in kArrangementSlot (process() calls it)
+    void setSongMode(bool) noexcept;                     // ARR-004
+    void setLoop(bool) noexcept;                         // ARR-005
+    void startFrom(int row) noexcept;                    // SHIFT + push (ARR-004)
+    void locate16th(std::int64_t pos) noexcept;          // incoming SPP in song mode (ARR-008)
 
     // ---- step 5 ----
     // Transport: command(const TransportCmd&), bpm() (the stored tempo). Templates so tests can pass fakes.
@@ -99,7 +102,7 @@ public:
         if (plan != plan_)
             install(plan);
         if (advance(ctx, timing, sw))
-            transport.command(TransportCmd {TransportCmd::Stop, 1.0}); // the end of the song (ARR-005 stop)
+            transport.command(TransportCmd{TransportCmd::Stop, 1.0}); // the end of the song (ARR-005 stop)
     }
     // ARR-006: the switcher's pass ended at `at` (this block): count it, queue the next row for that boundary.
     // Returns true when the song ended (stop). Called by process(); public for tests.
@@ -110,7 +113,7 @@ public:
     {
         double tempo = 0.0;
         if (settle(ctx, timing, tempoBefore, transport.bpm(), tempo))
-            transport.command(TransportCmd {TransportCmd::SetTempo, tempo});
+            transport.command(TransportCmd{TransportCmd::SetTempo, tempo});
     }
 
     // ---- reads (audio thread; tests after the device stopped) ----
@@ -120,16 +123,17 @@ public:
     bool active() const noexcept { return active_; }          // the song plays (a row is entered)
     bool loops() const noexcept { return loop_; }
     const ArrangementPlan* plan() const noexcept { return plan_; }
-    RowState playing() const noexcept;                         // ARR-007
+    RowState playing() const noexcept;                                                  // ARR-007
     std::int64_t songPosition16th() const noexcept { return songPositionAt(lastPpq_); } // at the next block start
-    std::int64_t songPositionAt(double ppq) const noexcept;    // SPP out (ARR-008), any PPQ of this block
+    std::int64_t songPositionAt(double ppq) const noexcept;           // SPP out (ARR-008), any PPQ of this block
     std::uint32_t rowChanges() const noexcept { return rowChanges_; } // rows entered so far (diagnostics, tests)
 
 private:
-    bool advance(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing, ScenePatternSwitcher& sw) noexcept;
+    bool advance(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing,
+                 ScenePatternSwitcher& sw) noexcept;
     bool settle(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing, double tempoBefore,
                 double tempoNow, double& tempo) noexcept;
-    void cue(ScenePatternSwitcher& sw) noexcept;              // stopped: the cued row's scene/pattern now
+    void cue(ScenePatternSwitcher& sw) noexcept; // stopped: the cued row's scene/pattern now
     void enterRow(ScenePatternSwitcher& sw, int row, int remaining, double at) noexcept;
     bool needsSwitch(const ScenePatternSwitcher& sw, int row) const noexcept;
     void publish() const noexcept;
@@ -137,17 +141,17 @@ private:
     void resetCue() noexcept;
 
     const ArrangementPlan* plan_ = nullptr; // the installed plan last seen (owned by the swap table)
-    core::ParamId playId_ {}, loopId_ {}, startId_ {};
+    core::ParamId playId_{}, loopId_{}, startId_{};
     bool songMode_ = false, loop_ = false, active_ = false;
-    bool playing_ = false;                   // the transport played the last block (startFrom / locate: jump or cue)
-    int row_ = 0, remaining_ = 0;            // the playing row and its passes left (current included)
-    int cueRow_ = 0, cueRemaining_ = 0;      // what PLAY starts from (0 = the row's repeats)
-    int jumpRow_ = -1, jumpRemaining_ = 0;   // startFrom / locate while playing: taken at the next pattern end
-    double passStart_ = 0.0;                 // PPQ where the current pass of the row began
-    double lastPpq_ = 0.0;                   // the next block's p0 (songPosition16th)
-    bool rowBegan_ = false;                  // a row began this block (afterSwitch sets its tempo)
-    bool startEdge_ = false;                 // the song started this block (afterSwitch reads the pass start)
-    bool passEnded_ = false;                 // a pass end was handled this block
+    bool playing_ = false;                 // the transport played the last block (startFrom / locate: jump or cue)
+    int row_ = 0, remaining_ = 0;          // the playing row and its passes left (current included)
+    int cueRow_ = 0, cueRemaining_ = 0;    // what PLAY starts from (0 = the row's repeats)
+    int jumpRow_ = -1, jumpRemaining_ = 0; // startFrom / locate while playing: taken at the next pattern end
+    double passStart_ = 0.0;               // PPQ where the current pass of the row began
+    double lastPpq_ = 0.0;                 // the next block's p0 (songPosition16th)
+    bool rowBegan_ = false;                // a row began this block (afterSwitch sets its tempo)
+    bool startEdge_ = false;               // the song started this block (afterSwitch reads the pass start)
+    bool passEnded_ = false;               // a pass end was handled this block
     std::uint32_t rowChanges_ = 0;
 };
 } // namespace engine::scene

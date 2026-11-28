@@ -28,27 +28,36 @@ struct SceneSwitchStage
         const int scene = (c.scope >> 4) & 15, index = c.scope & 15; // (scene << 4) | pattern
         switch (target)
         {
-            case T::SceneQueue: switcher.applyQueue(v); break;
-            case T::PatternQuantize:
-                switcher.setUnit(i <= 0 ? scene::SwitchUnit::Step
-                                        : (i == 1 ? scene::SwitchUnit::Bar : scene::SwitchUnit::Pattern));
-                break;
-            case T::SceneSwitchMode: switcher.setContinue(i == 1); break;
-            case T::SceneBpm:
-                if (c.scope < scene::kScenes)
-                    switcher.setSceneBpm(c.scope, v);
-                break;
-            case T::SceneBpmPolicy: switcher.setFollowSceneBpm(i == 0); break; // ASK: the UI asks first (+256)
-            case T::PatternLength: switcher.setPatternLength(scene, index, i); break;
-            case T::PatternMutes:
-                switcher.setPatternMuteSolo(scene, index, static_cast<std::uint16_t>(i & 0xFFFF),
-                                            switcher.patternSolo(scene, index));
-                break;
-            case T::PatternSolos:
-                switcher.setPatternMuteSolo(scene, index, switcher.patternMute(scene, index),
-                                            static_cast<std::uint16_t>(i & 0xFFFF));
-                break;
-            default: break;
+        case T::SceneQueue:
+            switcher.applyQueue(v);
+            break;
+        case T::PatternQuantize:
+            switcher.setUnit(i <= 0 ? scene::SwitchUnit::Step
+                                    : (i == 1 ? scene::SwitchUnit::Bar : scene::SwitchUnit::Pattern));
+            break;
+        case T::SceneSwitchMode:
+            switcher.setContinue(i == 1);
+            break;
+        case T::SceneBpm:
+            if (c.scope < scene::kScenes)
+                switcher.setSceneBpm(c.scope, v);
+            break;
+        case T::SceneBpmPolicy:
+            switcher.setFollowSceneBpm(i == 0);
+            break; // ASK: the UI asks first (+256)
+        case T::PatternLength:
+            switcher.setPatternLength(scene, index, i);
+            break;
+        case T::PatternMutes:
+            switcher.setPatternMuteSolo(scene, index, static_cast<std::uint16_t>(i & 0xFFFF),
+                                        switcher.patternSolo(scene, index));
+            break;
+        case T::PatternSolos:
+            switcher.setPatternMuteSolo(scene, index, switcher.patternMute(scene, index),
+                                        static_cast<std::uint16_t>(i & 0xFFFF));
+            break;
+        default:
+            break;
         }
     }
 

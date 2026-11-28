@@ -21,8 +21,8 @@ public:
 
 private:
     static constexpr std::size_t kCount = static_cast<std::size_t>(io::kLampSlots); // + the bar position lamps
-    std::array<std::uint32_t, kCount> rgb_ {}, shownRgb_ {};
-    std::array<std::uint8_t, kCount> level_ {}, shownLevel_ {};
+    std::array<std::uint32_t, kCount> rgb_{}, shownRgb_{};
+    std::array<std::uint8_t, kCount> level_{}, shownLevel_{};
     double lastMs_ = -1e9;
 };
 

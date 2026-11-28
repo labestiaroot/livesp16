@@ -18,12 +18,12 @@ using core::ParamType;
 
 constexpr std::string_view kEnable[] = {"DISABLE", "ENABLE"}; // utility.md MIDI rows
 constexpr std::string_view kOffOn[] = {"OFF", "ON"};
-constexpr std::string_view kQuantize[] = {"STEP", "BAR", "PATTERN"}; // UI-327
+constexpr std::string_view kQuantize[] = {"STEP", "BAR", "PATTERN"};         // UI-327
 constexpr int kPitchOptions[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 24}; // RIB-002: N Bipolar Semitones
 
 constexpr core::ParamSpec boolSpec(std::string_view id, std::string_view label, std::span<const std::string_view> l)
 {
-    core::ParamSpec s {};
+    core::ParamSpec s{};
     s.id = id;
     s.label = label;
     s.shortLabel = label;
@@ -45,7 +45,7 @@ constexpr core::ParamSpec enumSpec(std::string_view id, std::string_view label, 
 }
 constexpr core::ParamSpec intSpec(std::string_view id, std::string_view label, float lo, float hi, float def)
 {
-    core::ParamSpec s {};
+    core::ParamSpec s{};
     s.id = id;
     s.label = label;
     s.shortLabel = label;
@@ -59,12 +59,18 @@ constexpr core::ParamSpec intSpec(std::string_view id, std::string_view label, f
 }
 
 const ProjectField kFields[] = {
-    {"settings.pitchRange", "TOUCH STRIP SETTING (PITCH RANGE)", intSpec("settings.pitchRange", "PITCH RANGE", 0, 12, 1),
-     1, {}},
-    {"project.patternQuantize", "PATTERN QUANTIZE", enumSpec("project.patternQuantize", "PATTERN QUANTIZE", kQuantize, 2),
-     1, {}},
-    {"seq.padStartsSequence", "PAD STARTS SEQUENCE", boolSpec("seq.padStartsSequence", "PAD STARTS SEQUENCE", kOffOn), 1,
-     "seq.padStartsSequence"},
+    {"settings.pitchRange",
+     "TOUCH STRIP SETTING (PITCH RANGE)",
+     intSpec("settings.pitchRange", "PITCH RANGE", 0, 12, 1),
+     1,
+     {}},
+    {"project.patternQuantize",
+     "PATTERN QUANTIZE",
+     enumSpec("project.patternQuantize", "PATTERN QUANTIZE", kQuantize, 2),
+     1,
+     {}},
+    {"seq.padStartsSequence", "PAD STARTS SEQUENCE", boolSpec("seq.padStartsSequence", "PAD STARTS SEQUENCE", kOffOn),
+     1, "seq.padStartsSequence"},
     {"midi.in.clock", "CLOCK", boolSpec("midi.in.clock", "CLOCK", kEnable), 1, "midi.in.clock"},
     {"midi.in.startStop", "START/STOP/CONTINUE", boolSpec("midi.in.startStop", "START/STOP/CONTINUE", kEnable), 1,
      "midi.in.startStop"},
@@ -81,7 +87,10 @@ const ProjectField kFields[] = {
     {"midi.out.channel", "SEND CH", intSpec("midi.out.channel", "SEND CH", 0, 16, 1), 16, "midi.out.channel"},
 };
 
-bool startsWith(std::string_view s, std::string_view p) noexcept { return s.substr(0, p.size()) == p; }
+bool startsWith(std::string_view s, std::string_view p) noexcept
+{
+    return s.substr(0, p.size()) == p;
+}
 
 // The four switches of one direction: index 0–3 = clock, startStop, noteCc, songPosition.
 int switchIndex(std::string_view id) noexcept
@@ -94,10 +103,14 @@ bool& switchOf(m::MidiPortSettings& s, int i) noexcept
 {
     switch (i)
     {
-        case 0: return s.clock;
-        case 1: return s.startStop;
-        case 2: return s.noteCc;
-        default: return s.songPosition;
+    case 0:
+        return s.clock;
+    case 1:
+        return s.startStop;
+    case 2:
+        return s.noteCc;
+    default:
+        return s.songPosition;
     }
 }
 constexpr std::string_view kSwitchNames[] = {"clock", "startStop", "noteCc", "songPosition"};
@@ -114,8 +127,14 @@ template <int Dir> std::array<int, 16>& midiChannels(m::Project& p, const m::Par
 {
     return (Dir == 0 ? p.midi.input : p.midi.output).channels;
 }
-bool& padStarts(m::Project& p, const m::ParamPath&) { return p.settings.padStartsSequence; }
-m::QuantizeUnit& patternQuantize(m::Project& p, const m::ParamPath&) { return p.settings.patternQuantize; }
+bool& padStarts(m::Project& p, const m::ParamPath&)
+{
+    return p.settings.padStartsSequence;
+}
+m::QuantizeUnit& patternQuantize(m::Project& p, const m::ParamPath&)
+{
+    return p.settings.patternQuantize;
+}
 
 using SwitchAccessor = bool& (*)(m::Project&, const m::ParamPath&);
 constexpr SwitchAccessor kSwitches[2][4] = {
@@ -126,9 +145,12 @@ int quantizeOption(m::QuantizeUnit u) noexcept
 {
     switch (u)
     {
-        case m::QuantizeUnit::Bar: return 1;
-        case m::QuantizeUnit::Pattern: return 2;
-        default: return 0; // Off / Step / Beat: shown as STEP (as SceneSync maps them)
+    case m::QuantizeUnit::Bar:
+        return 1;
+    case m::QuantizeUnit::Pattern:
+        return 2;
+    default:
+        return 0; // Off / Step / Beat: shown as STEP (as SceneSync maps them)
     }
 }
 
@@ -159,7 +181,10 @@ std::string pathOf(const ProjectField& f, int index)
 }
 } // namespace
 
-std::span<const ProjectField> projectFields() noexcept { return kFields; }
+std::span<const ProjectField> projectFields() noexcept
+{
+    return kFields;
+}
 
 const ProjectField* findProjectField(std::string_view id) noexcept
 {
@@ -194,7 +219,7 @@ std::unique_ptr<core::Command> setProjectValue(const m::Project& p, const Projec
     const int v = static_cast<int>(std::lround(f.spec.clamp(value)));
     if (static_cast<float>(v) == projectValue(p, f, index))
         return nullptr;
-    const m::ParamPath at {m::Scope::Project, 0, static_cast<std::uint8_t>(index & 15), 0, 0, 0, core::ParamId {}};
+    const m::ParamPath at{m::Scope::Project, 0, static_cast<std::uint8_t>(index & 15), 0, 0, 0, core::ParamId{}};
     if (f.id == "settings.pitchRange")
     {
         const int cents = pitchRangeSemitones(v) * 100;
@@ -202,12 +227,15 @@ std::unique_ptr<core::Command> setProjectValue(const m::Project& p, const Projec
     }
     if (f.id == "project.patternQuantize")
     {
-        static constexpr m::QuantizeUnit units[] = {m::QuantizeUnit::Step, m::QuantizeUnit::Bar, m::QuantizeUnit::Pattern};
+        static constexpr m::QuantizeUnit units[] = {m::QuantizeUnit::Step, m::QuantizeUnit::Bar,
+                                                    m::QuantizeUnit::Pattern};
         return core::makeSetParam<m::QuantizeUnit>(pathOf(f, 0), f.label, &patternQuantize, at,
-                                                   units[std::clamp(v, 0, 2)], core::SetParam<m::QuantizeUnit>::Coalesce::No);
+                                                   units[std::clamp(v, 0, 2)],
+                                                   core::SetParam<m::QuantizeUnit>::Coalesce::No);
     }
     if (f.id == "seq.padStartsSequence")
-        return core::makeSetParam<bool>(pathOf(f, 0), f.label, &padStarts, at, v != 0, core::SetParam<bool>::Coalesce::No);
+        return core::makeSetParam<bool>(pathOf(f, 0), f.label, &padStarts, at, v != 0,
+                                        core::SetParam<bool>::Coalesce::No);
     const int dir = startsWith(f.id, "midi.in.") ? 0 : 1;
     if (f.count > 1)
         return core::makeSetParam<int>(pathOf(f, index), dir == 0 ? "RECEIVE CH" : "SEND CH",
@@ -219,14 +247,14 @@ std::unique_ptr<core::Command> setProjectValue(const m::Project& p, const Projec
 
 std::unique_ptr<core::Command> resetChannelMapping(const m::Project& p, bool input)
 {
-    std::array<int, 16> identity {};
+    std::array<int, 16> identity{};
     for (int t = 0; t < 16; ++t)
         identity[static_cast<std::size_t>(t)] = t + 1;
     if ((input ? p.midi.input : p.midi.output).channels == identity)
         return nullptr;
     return core::makeSetParam<std::array<int, 16>>(input ? "midi.input.channels" : "midi.output.channels",
                                                    "CHANNEL MAPPING RESET", input ? &midiChannels<0> : &midiChannels<1>,
-                                                   {m::Scope::Project, 0, 0, 0, 0, 0, core::ParamId {}}, identity,
+                                                   {m::Scope::Project, 0, 0, 0, 0, 0, core::ParamId{}}, identity,
                                                    core::SetParam<std::array<int, 16>>::Coalesce::No);
 }
 
@@ -238,10 +266,12 @@ int formatProjectValue(const m::Project& p, const ProjectField& f, int index, fl
     if (f.id == "settings.pitchRange")
     {
         if (v >= 0)
-            return std::snprintf(buf, size, pitchRangeSemitones(v) == 1 ? "%d Bipolar Semitone" : "%d Bipolar Semitones",
+            return std::snprintf(buf, size,
+                                 pitchRangeSemitones(v) == 1 ? "%d Bipolar Semitone" : "%d Bipolar Semitones",
                                  pitchRangeSemitones(v));
         // An imported asymmetric range (utility.md): "−200 / +700 cents".
-        return std::snprintf(buf, size, "\xE2\x88\x92%d / +%d cents", -p.ribbon.pitchBottomCents, p.ribbon.pitchTopCents);
+        return std::snprintf(buf, size, "\xE2\x88\x92%d / +%d cents", -p.ribbon.pitchBottomCents,
+                             p.ribbon.pitchTopCents);
     }
     if (f.count > 1)
         return v <= 0 ? std::snprintf(buf, size, "OFF") : std::snprintf(buf, size, "CH %d", v);
@@ -254,7 +284,7 @@ void forwardSettingsChanges(const core::ChangeSet& changes, const m::Project& p,
     auto post = [&](std::string_view id, std::uint16_t scope, float v)
     {
         if (const auto pid = reg.idOf(id))
-            bridge.post(engine::ParamChange {*pid, scope, v, 0});
+            bridge.post(engine::ParamChange{*pid, scope, v, 0});
     };
     for (const auto& path : changes.paths())
     {
@@ -267,7 +297,7 @@ void forwardSettingsChanges(const core::ChangeSet& changes, const m::Project& p,
             const std::string_view ids = dir == 0 ? "midi.in." : "midi.out.";
             if (! startsWith(s, lead) && s != "midi")
                 continue;
-            const auto rest = s == "midi" ? std::string_view {} : s.substr(lead.size());
+            const auto rest = s == "midi" ? std::string_view{} : s.substr(lead.size());
             const auto& port = dir == 0 ? p.midi.input : p.midi.output;
             auto copy = port;
             for (int i = 0; i < 4; ++i)

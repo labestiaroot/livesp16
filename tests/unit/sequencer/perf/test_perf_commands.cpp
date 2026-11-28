@@ -26,14 +26,20 @@ struct Bus
     core::CommandBus bus;
     Bus() { core::commands::replaceProject(bus, core::model::newDefaultProject()); }
     core::model::Project& p() { return core::commands::project(bus); }
-    Pattern& pat(int s = 0, int q = 0) { return p().scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(q)]; }
+    Pattern& pat(int s = 0, int q = 0)
+    {
+        return p().scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(q)];
+    }
     const core::model::Step& cell(int step, int track, int s = 0, int q = 0)
     {
         return pat(s, q).steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)];
     }
     std::size_t depth() const { return core::commands::history(bus).undoDepth(); }
 };
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 // A dense random pattern on track 6 (and a neighbour track that must not move): triggers, kinds, velocities and up to
 // 35 locks per cell.
@@ -48,8 +54,9 @@ void fill(Pattern& p, int length, unsigned seed)
             if (rng() % 3 == 0)
                 continue;
             const int kind = static_cast<int>(rng() % 3);
-            c.triggerType = kind == 0 ? core::model::TriggerType::Full
-                                      : (kind == 1 ? core::model::TriggerType::Half : core::model::TriggerType::LockOnly);
+            c.triggerType = kind == 0
+                                ? core::model::TriggerType::Full
+                                : (kind == 1 ? core::model::TriggerType::Half : core::model::TriggerType::LockOnly);
             c.trigger = static_cast<std::int16_t>(kind == 0 ? 15 : (kind == 1 ? 11 : 8));
             c.value2 = static_cast<std::int16_t>(1 + rng() % 127);
             if (rng() % 2 == 0)
@@ -58,7 +65,7 @@ void fill(Pattern& p, int length, unsigned seed)
                 for (int k = 0; k < 35; ++k)
                     if (rng() % 2 == 0)
                     {
-                        l.mask |= std::uint64_t {1} << k;
+                        l.mask |= std::uint64_t{1} << k;
                         l.values[static_cast<std::size_t>(k)] = static_cast<float>(rng() % 100);
                     }
                 p.locks.push_back(l);
@@ -101,8 +108,7 @@ TEST_CASE("perf.shift: ALL rotates the track's triggers and locks circularly; ot
         CHECK(seqcmd::lockOf(before, s, 6, 4, v0) == seqcmd::lockOf(after, (s + 3) % 32, 6, 4, v1));
 }
 
-TEST_CASE("perf.shift: BAR / ALL round-trip, +n then -n is the identity (locks included) for every n",
-          "[perf][shift]")
+TEST_CASE("perf.shift: BAR / ALL round-trip, +n then -n is the identity (locks included) for every n", "[perf][shift]")
 {
     for (const auto area : {ShiftArea::Bar, ShiftArea::All})
         for (const int length : {16, 24, 64})
@@ -205,7 +211,7 @@ TEST_CASE("perf.target: no step selected sets the track value; selected steps ge
     // Nothing to target: transpose has no lock slot, swing no track field, an invalid id nothing.
     CHECK(core::perf::setStepsParam(0, 0, 0, 1, id("seq.transpose"), 3.0f) == nullptr);
     CHECK(core::perf::setStepsParam(0, 0, 0, 0, id("seq.swing"), 3.0f) == nullptr);
-    CHECK(core::perf::setStepsParam(0, 0, 0, 0, core::ParamId {}, 3.0f) == nullptr);
+    CHECK(core::perf::setStepsParam(0, 0, 0, 0, core::ParamId{}, 3.0f) == nullptr);
     // Any other lockable parameter on selected steps (a pitch lock).
     REQUIRE(core::perf::setStepsParam(0, 1, 0, 2, id("playback.pitch"), 7.0f) != nullptr);
 }

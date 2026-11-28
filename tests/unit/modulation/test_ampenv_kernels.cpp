@@ -27,7 +27,7 @@ bool close(float a, float b)
 
 void compare(const envk::KernelSet& x, const envk::KernelSet& y)
 {
-    const envk::GeoSeed seed {{-0.9f * 0.999f, -0.9f * 0.999f * 0.999f, -0.9f * 0.997003f, -0.9f * 0.996006f},
+    const envk::GeoSeed seed{{-0.9f * 0.999f, -0.9f * 0.999f * 0.999f, -0.9f * 0.997003f, -0.9f * 0.996006f},
                              0.996006f};
     for (int n = 0; n <= 67; ++n)
         for (int off = 0; off < 2; ++off)
@@ -67,7 +67,7 @@ TEST_CASE("ampenv.kernels: scalar references compute the documented formulas", "
     CHECK(g[0] == 1.5f);
     CHECK(g[8] == 5.5f);
     const double rho = 0.9;
-    const envk::GeoSeed s {{0.9f, 0.81f, 0.729f, 0.6561f}, static_cast<float>(rho * rho * rho * rho)};
+    const envk::GeoSeed s{{0.9f, 0.81f, 0.729f, 0.6561f}, static_cast<float>(rho * rho * rho * rho)};
     k.fillGeometric(g, 9, 0.0f, s);
     for (int i = 0; i < 9; ++i)
         CHECK(std::fabs(static_cast<double>(g[i]) - std::pow(rho, i + 1)) < 1e-6);

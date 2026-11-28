@@ -35,10 +35,25 @@ inline constexpr std::uint8_t kHubScene = 15, kHubIndex = 15; // SwapSlot::LiveT
 // Sampler states (SMP-002): Standby = REC flashing (waiting for the threshold / PLAY / boundary); Recording = REC lit;
 // Done = the take's end is known (the ring may still be filling up to it); Cancelled = REC left before the start, or
 // the take dropped (sampling.drop: a pad hit again during the take) — the recorder deletes its part file.
-enum class RecState : std::int32_t { Idle, Standby, Recording, Done, Cancelled };
+enum class RecState : std::int32_t
+{
+    Idle,
+    Standby,
+    Recording,
+    Done,
+    Cancelled
+};
 // Live sampling (SMP-020…023): Armed = waits for the next pattern-quantize boundary; Recording; Done = the window is
 // complete in the ring (end ≤ head); LoopPending = the take buffer is installed, waits for the next boundary; Looping.
-enum class LiveState : std::int32_t { Idle, Armed, Recording, Done, LoopPending, Looping };
+enum class LiveState : std::int32_t
+{
+    Idle,
+    Armed,
+    Recording,
+    Done,
+    LoopPending,
+    Looping
+};
 
 class CaptureRing
 {
@@ -47,7 +62,7 @@ public:
 
     CaptureRing() = default;
     CaptureRing(const CaptureRing&) = delete;
-    CaptureRing& operator= (const CaptureRing&) = delete;
+    CaptureRing& operator=(const CaptureRing&) = delete;
 
     // Message thread, before the hub is handed to the engine. false = out of memory.
     bool allocate(std::int64_t frames, int /*channels: always stored as planar stereo*/ = 2)
@@ -96,7 +111,8 @@ public:
         return o > 0 ? o : 0;
     }
 
-    // Any thread: copies [from, from + frames) into l / r (either may be null). false = not written yet, or overwritten.
+    // Any thread: copies [from, from + frames) into l / r (either may be null). false = not written yet, or
+    // overwritten.
     bool read(std::int64_t from, int frames, float* l, float* r) const noexcept
     {
         if (capacity_ == 0 || frames < 0 || from < 0)
@@ -133,40 +149,40 @@ private:
 
     std::unique_ptr<float[]> l_, r_;
     std::int64_t capacity_ = 0;
-    alignas(64) std::atomic<std::int64_t> head_ {0};
+    alignas(64) std::atomic<std::int64_t> head_{0};
 };
 
 struct CaptureStatus
 {
     // ---- sampling (SMP-001…005) ----
-    std::atomic<std::uint32_t> takeSeq {0};          // +1 at every REC press that enters standby
-    std::atomic<std::int32_t> state {0};             // RecState
-    std::atomic<std::int64_t> takeStart {-1};        // ring frame of the take's first frame (−1 = not started)
-    std::atomic<std::int64_t> takeEnd {-1};          // exclusive end (−1 = still open)
-    std::atomic<std::int32_t> takeChannels {2};      // 1 = mono source (LINE IN L or R), 2 = stereo
-    std::atomic<std::int32_t> takeTrack {0};         // the target track 0–15 (scope of sampling.rec)
-    std::atomic<std::int32_t> takeScene {0};
-    std::atomic<float> takeBpm {120.0f};             // the sequencer BPM at the start (sidecar bpm, SMP-007)
-    std::atomic<std::int32_t> takeBars {0};          // REC LENGTH bars (0 = OFF: not synced)
-    std::atomic<std::int32_t> takeQuantize {0};      // REC QUANTIZE of the take in beats (0 = OFF)
-    std::atomic<float> startInBeats {-1.0f};         // standby with REC QUANTIZE: beats to the start (−1 = stopped)
+    std::atomic<std::uint32_t> takeSeq{0};     // +1 at every REC press that enters standby
+    std::atomic<std::int32_t> state{0};        // RecState
+    std::atomic<std::int64_t> takeStart{-1};   // ring frame of the take's first frame (−1 = not started)
+    std::atomic<std::int64_t> takeEnd{-1};     // exclusive end (−1 = still open)
+    std::atomic<std::int32_t> takeChannels{2}; // 1 = mono source (LINE IN L or R), 2 = stereo
+    std::atomic<std::int32_t> takeTrack{0};    // the target track 0–15 (scope of sampling.rec)
+    std::atomic<std::int32_t> takeScene{0};
+    std::atomic<float> takeBpm{120.0f};        // the sequencer BPM at the start (sidecar bpm, SMP-007)
+    std::atomic<std::int32_t> takeBars{0};     // REC LENGTH bars (0 = OFF: not synced)
+    std::atomic<std::int32_t> takeQuantize{0}; // REC QUANTIZE of the take in beats (0 = OFF)
+    std::atomic<float> startInBeats{-1.0f};    // standby with REC QUANTIZE: beats to the start (−1 = stopped)
     // ---- live sampling (SMP-020…027) ----
-    std::atomic<std::uint32_t> liveSeq {0};          // +1 at every take that starts recording
-    std::atomic<std::int32_t> liveState {0};         // LiveState
-    std::atomic<std::int64_t> liveStart {-1};        // ring frame of the take window (latency compensated, no nudge)
-    std::atomic<std::int64_t> liveLength {0};        // frames (exactly the record length)
-    std::atomic<std::int32_t> liveTrack {0}, liveScene {0};
-    std::atomic<std::int32_t> liveNudge {0};         // frames, clamped to ±liveMargin (SMP-024)
-    std::atomic<std::int32_t> liveMargin {0};        // one beat at the take's tempo (frames)
-    std::atomic<float> liveBpm {120.0f};
-    std::atomic<float> liveBars {1.0f};              // the record length in bars (1/4 … 8)
-    std::atomic<std::int64_t> loopStartFrame {-1};   // ring frame (transport) of the last loop-after-rec trigger
+    std::atomic<std::uint32_t> liveSeq{0};   // +1 at every take that starts recording
+    std::atomic<std::int32_t> liveState{0};  // LiveState
+    std::atomic<std::int64_t> liveStart{-1}; // ring frame of the take window (latency compensated, no nudge)
+    std::atomic<std::int64_t> liveLength{0}; // frames (exactly the record length)
+    std::atomic<std::int32_t> liveTrack{0}, liveScene{0};
+    std::atomic<std::int32_t> liveNudge{0};  // frames, clamped to ±liveMargin (SMP-024)
+    std::atomic<std::int32_t> liveMargin{0}; // one beat at the take's tempo (frames)
+    std::atomic<float> liveBpm{120.0f};
+    std::atomic<float> liveBars{1.0f};            // the record length in bars (1/4 … 8)
+    std::atomic<std::int64_t> loopStartFrame{-1}; // ring frame (transport) of the last loop-after-rec trigger
     // ---- input meter (SMP-003): post-limiter peak of the last block, clip = raw input ≥ full scale ----
-    std::atomic<float> peakL {0.0f}, peakR {0.0f};
-    std::atomic<std::uint32_t> clips {0};            // blocks with a clipped input since the hub was installed
-    std::atomic<std::int32_t> latency {0};           // what the ring's source lags the transport (frames)
-    std::atomic<std::int32_t> ringChannels {2};      // 1 = the ring holds a mono source (LINE IN L / R) on both sides
-    std::atomic<std::uint64_t> blocks {0};           // engine blocks captured (liveness)
+    std::atomic<float> peakL{0.0f}, peakR{0.0f};
+    std::atomic<std::uint32_t> clips{0};       // blocks with a clipped input since the hub was installed
+    std::atomic<std::int32_t> latency{0};      // what the ring's source lags the transport (frames)
+    std::atomic<std::int32_t> ringChannels{2}; // 1 = the ring holds a mono source (LINE IN L / R) on both sides
+    std::atomic<std::uint64_t> blocks{0};      // engine blocks captured (liveness)
 };
 static_assert(std::atomic<std::int64_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free,
               "the capture status must not need libatomic");
@@ -176,7 +192,7 @@ struct CaptureHub
     CaptureRing ring;
     CaptureStatus status;
     double sampleRate = 44100.0;
-    mutable std::atomic<std::uint32_t> refs {1}; // the creator's reference
+    mutable std::atomic<std::uint32_t> refs{1}; // the creator's reference
 
     void retain() const noexcept { refs.fetch_add(1, std::memory_order_relaxed); }
     // Non-real-time threads only: the last release deletes the hub.

@@ -32,9 +32,15 @@ std::uint32_t lampColour(const VirtualPanel::Lamp& l, std::uint32_t off) noexcep
     return theme::mix(off, opaque(l.rgb), static_cast<float>(l.level) / 255.0f);
 }
 
-bool lit(const VirtualPanel::Lamp& l) noexcept { return l.level > 40; }
+bool lit(const VirtualPanel::Lamp& l) noexcept
+{
+    return l.level > 40;
+}
 
-RectF at(const io::controllers::PanelRect& r, float ox, float oy) noexcept { return {r.x + ox, r.y + oy, r.w, r.h}; }
+RectF at(const io::controllers::PanelRect& r, float ox, float oy) noexcept
+{
+    return {r.x + ox, r.y + oy, r.w, r.h};
+}
 
 // The keycap of a control with KEYS on (UID-934; virtual-panel-keys.svg): a 18 lpx cap, 8 lpx per character + 10.
 void keycap(DrawList& dl, const tk::Palette& p, const PanelItem& it, float ox, float oy)
@@ -43,9 +49,9 @@ void keycap(DrawList& dl, const tk::Palette& p, const PanelItem& it, float ox, f
     if (it.kind == PanelItemKind::Encoder)
         name = "\xE2\x86\x91\xE2\x86\x93"; // ↑↓ on the focused column (←/→ or Control + 1…6 focus it)
     else if (it.kind == PanelItemKind::Rotary)
-        name = ", . \xE2\x8F\x8E";           // , . ⏎
+        name = ", . \xE2\x8F\x8E"; // , . ⏎
     else if (it.control == Control::Shift)
-        name = "\xE2\x87\xA7";                 // ⇧
+        name = "\xE2\x87\xA7"; // ⇧
     else if (it.kind == PanelItemKind::Knob || it.kind == PanelItemKind::Strip)
         return; // no keyboard map (UI-124)
     else
@@ -63,16 +69,27 @@ void keycap(DrawList& dl, const tk::Palette& p, const PanelItem& it, float ox, f
     float x = r.cx() - w / 2, y = r.y + 20;
     switch (it.kind)
     {
-    case PanelItemKind::Pad: x = r.x + r.w - 6 - w; y = r.y + 26; break;
-    case PanelItemKind::Step: y = r.y + 14; break;
-    case PanelItemKind::Encoder: x = r.cx() - 20; y = 94; break;
-    case PanelItemKind::Rotary: x = r.cx() - 44; y = r.cy() + 40; break;
+    case PanelItemKind::Pad:
+        x = r.x + r.w - 6 - w;
+        y = r.y + 26;
+        break;
+    case PanelItemKind::Step:
+        y = r.y + 14;
+        break;
+    case PanelItemKind::Encoder:
+        x = r.cx() - 20;
+        y = 94;
+        break;
+    case PanelItemKind::Rotary:
+        x = r.cx() - 44;
+        y = r.cy() + 40;
+        break;
     default:
         if (it.lamp == LampStyle::Fill) // BAR keys
             y = r.y + 22;
         break;
     }
-    const RectF cap {x + ox, y + oy, w, 18};
+    const RectF cap{x + ox, y + oy, w, 18};
     dl.fill(cap, p.surface3, tk::radiusXs);
     dl.stroke(cap, p.borderStrong, 1, tk::radiusXs);
     dl.text(cap.x + w / 2, cap.y + 10, Align::Centre, TextStyleId::Caption, p.text1, name);
@@ -128,9 +145,9 @@ void drawPanel(DrawList& dl, const VirtualPanel& panel, const tk::Palette& p, fl
         const RectF r = at(it.rect, ox, oy);
         const float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
         const bool down = it.control != Control::Count && panel.pressed(it.control);
-        const auto lamp = it.control != Control::Count ? panel.lamp(it.control) : VirtualPanel::Lamp {};
-        const bool recent = it.control != Control::Count && panel.lastTurnMs(it.control) > 0
-                         && nowMs - panel.lastTurnMs(it.control) < VirtualPanel::kRingMs;
+        const auto lamp = it.control != Control::Count ? panel.lamp(it.control) : VirtualPanel::Lamp{};
+        const bool recent = it.control != Control::Count && panel.lastTurnMs(it.control) > 0 &&
+                            nowMs - panel.lastTurnMs(it.control) < VirtualPanel::kRingMs;
         switch (it.kind)
         {
         case PanelItemKind::Encoder:
@@ -146,7 +163,7 @@ void drawPanel(DrawList& dl, const VirtualPanel& panel, const tk::Palette& p, fl
         {
             dl.fill(r, p.surface3, r.w / 2);
             dl.stroke(r, recent ? p.accent : p.borderStrong, 2, r.w / 2);
-            const RectF in {cx - 26, cy - 26, 52, 52};
+            const RectF in{cx - 26, cy - 26, 52, 52};
             dl.fill(in, panel.pressed(Control::SelectorPush) ? p.surface3 : p.surface2, 26);
             dl.text(cx, cy + 1, Align::Centre, TextStyleId::Caption, p.text3, it.label);
             break;
@@ -209,8 +226,8 @@ void drawPanel(DrawList& dl, const VirtualPanel& panel, const tk::Palette& p, fl
                 dl.text(cx, cy + 1, Align::Centre, TextStyleId::Caption, lit(lamp) ? p.onAccent : p.text2, it.label);
             else
             {
-                const bool legend = ! it.shiftLegend.empty() && (it.control == Control::Pattern || shift)
-                                 && ! panel.keycaps();
+                const bool legend =
+                    ! it.shiftLegend.empty() && (it.control == Control::Pattern || shift) && ! panel.keycaps();
                 if (panel.keycaps()) // labels move to the top, the keycap takes the bottom (virtual-panel-keys.svg)
                     dl.text(cx, r.y + 15, Align::Centre, TextStyleId::Caption, p.text2, it.label);
                 else
@@ -223,7 +240,8 @@ void drawPanel(DrawList& dl, const VirtualPanel& panel, const tk::Palette& p, fl
                 dl.fill({r.x + 12, r.y + 5, r.w - 24, 3}, lampColour(lamp, p.borderStrong), 1.5f);
             break;
         }
-        default: break;
+        default:
+            break;
         }
         if (panel.keycaps() && it.kind != PanelItemKind::Lamp && it.kind != PanelItemKind::PanelButton)
             keycap(dl, p, it, ox, oy);

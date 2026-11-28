@@ -16,7 +16,7 @@ namespace enginetest
 {
 inline engine::EngineSetup setup()
 {
-    return {[](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }};
+    return {[](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId{}); }};
 }
 
 // The composition root's set-up: ids for the parameter bindings and the FX slot bank's route table.
@@ -38,7 +38,10 @@ inline std::unique_ptr<engine::Engine> make(bool testTone = true, double rate = 
     return e;
 }
 
-inline core::ParamId volumeId() { return core::builtinParams().idOf("track.volume").value_or(core::ParamId {}); }
+inline core::ParamId volumeId()
+{
+    return core::builtinParams().idOf("track.volume").value_or(core::ParamId{});
+}
 
 struct Stereo
 {
@@ -48,7 +51,8 @@ struct Stereo
 // Renders `frames` frames of Main in periods of `period` frames.
 inline Stereo render(engine::Engine& e, int frames, int period = 256)
 {
-    Stereo s {std::vector<float>(static_cast<std::size_t>(frames)), std::vector<float>(static_cast<std::size_t>(frames))};
+    Stereo s{std::vector<float>(static_cast<std::size_t>(frames)),
+             std::vector<float>(static_cast<std::size_t>(frames))};
     float* const out[2] = {s.l.data(), s.r.data()};
     engine::OfflineDriver d;
     d.periodFrames = period;
@@ -56,7 +60,7 @@ inline Stereo render(engine::Engine& e, int frames, int period = 256)
     return s;
 }
 
-inline float peak(const std::vector<float>& v, std::size_t from = 0, std::size_t to = ~std::size_t {0})
+inline float peak(const std::vector<float>& v, std::size_t from = 0, std::size_t to = ~std::size_t{0})
 {
     float p = 0;
     for (std::size_t i = from; i < std::min(to, v.size()); ++i)
@@ -64,7 +68,7 @@ inline float peak(const std::vector<float>& v, std::size_t from = 0, std::size_t
     return p;
 }
 
-inline float maxStep(const std::vector<float>& v, std::size_t from = 1, std::size_t to = ~std::size_t {0})
+inline float maxStep(const std::vector<float>& v, std::size_t from = 1, std::size_t to = ~std::size_t{0})
 {
     float m = 0;
     for (std::size_t i = std::max<std::size_t>(from, 1); i < std::min(to, v.size()); ++i)

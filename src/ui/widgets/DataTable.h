@@ -16,17 +16,17 @@ namespace ui
 {
 struct DataColumn
 {
-    float x = 0, w = 0;            // relative to the panel
-    std::string_view header {}, sub {};
+    float x = 0, w = 0; // relative to the panel
+    std::string_view header{}, sub{};
 };
 
 struct DataTableModel
 {
-    RectF panel {224, 152, 936, 456};
-    std::span<const DataColumn> columns {};
+    RectF panel{224, 152, 936, 456};
+    std::span<const DataColumn> columns{};
     int rows = 0;          // data rows (the terminal row, when present, is row `rows`)
     bool terminal = false; // a terminal row after the data rows
-    std::string_view terminalText {};
+    std::string_view terminalText{};
     float terminalCentre = 0; // x of the terminal label (0 = the panel's centre)
     int first = 0;            // first visible row (absolute)
     int focused = -1, playing = -1;

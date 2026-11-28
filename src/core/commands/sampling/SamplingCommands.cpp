@@ -18,16 +18,35 @@ using model::Scope;
 using model::StretchMode;
 constexpr std::string_view kDiscard = "DISCARD";
 
-model::Track& trackAt(Project& p, const ParamPath& at) { return p.scenes[at.scene].tracks[at.track]; }
-std::int64_t& start(Project& p, const ParamPath& at) { return trackAt(p, at).playback.start; }
-std::int64_t& loopStart(Project& p, const ParamPath& at) { return trackAt(p, at).playback.loopStart; }
-std::int64_t& length(Project& p, const ParamPath& at) { return trackAt(p, at).playback.length; }
-StretchMode& stretch(Project& p, const ParamPath& at) { return trackAt(p, at).playback.stretchMode; }
-bool& velocity(Project& p, const ParamPath& at) { return trackAt(p, at).ampEnv.velocitySensitive; }
+model::Track& trackAt(Project& p, const ParamPath& at)
+{
+    return p.scenes[at.scene].tracks[at.track];
+}
+std::int64_t& start(Project& p, const ParamPath& at)
+{
+    return trackAt(p, at).playback.start;
+}
+std::int64_t& loopStart(Project& p, const ParamPath& at)
+{
+    return trackAt(p, at).playback.loopStart;
+}
+std::int64_t& length(Project& p, const ParamPath& at)
+{
+    return trackAt(p, at).playback.length;
+}
+StretchMode& stretch(Project& p, const ParamPath& at)
+{
+    return trackAt(p, at).playback.stretchMode;
+}
+bool& velocity(Project& p, const ParamPath& at)
+{
+    return trackAt(p, at).ampEnv.velocitySensitive;
+}
 
 ParamPath at(int scene, int track, std::string_view id)
 {
-    ParamPath p {Scope::Track, static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(track & 15), 0, 0, 0, {}};
+    ParamPath p{
+        Scope::Track, static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(track & 15), 0, 0, 0, {}};
     if (auto pid = core::builtinParams().idOf(id))
         p.param = *pid;
     return p;
@@ -95,7 +114,7 @@ std::unique_ptr<core::Command> discardTake(int scene, int track, const ReplacedT
 {
     auto g = std::make_unique<CommandGroup>(std::string(kDiscard));
     g->add(std::make_unique<AssignSample>(static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(track & 15),
-                                          r.ref ? *r.ref : model::SampleRef {}));
+                                          r.ref ? *r.ref : model::SampleRef{}));
     set<std::int64_t>(*g, scene, track, "playback.start", "playback.start", &start, r.start);
     set<std::int64_t>(*g, scene, track, "playback.loopStart", "playback.loopStart", &loopStart, r.loopStart);
     set<std::int64_t>(*g, scene, track, "playback.length", "playback.length", &length, r.length);

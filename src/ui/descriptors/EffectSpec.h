@@ -18,8 +18,13 @@ namespace ui
 {
 struct EffectOptionUi
 {
-    enum class Control : std::uint8_t { Selector, Segmented, Toggle } control; // option row control (UID-215)
-    std::string_view param;                                                    // ParamSpec id (enum/bool)
+    enum class Control : std::uint8_t
+    {
+        Selector,
+        Segmented,
+        Toggle
+    } control;              // option row control (UID-215)
+    std::string_view param; // ParamSpec id (enum/bool)
 };
 
 struct EffectUiSpec
@@ -27,7 +32,7 @@ struct EffectUiSpec
     std::string_view effectId;               // engine::fx::EffectDescriptor::id
     std::string_view icon;                   // resources/icons/fx/<icon>.svg (24/48 lpx family)
     std::span<const EffectOptionUi> options; // in option-row order; empty = selectors for every option
-    std::string_view visualWidget {};        // widget key, default "fxvisual.<descriptor.visual>"
+    std::string_view visualWidget{};         // widget key, default "fxvisual.<descriptor.visual>"
 };
 
 class EffectUiRegistry

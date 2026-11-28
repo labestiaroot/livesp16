@@ -16,7 +16,7 @@ namespace
 // An insert that records the block it receives and then scales it (FX1/FX2 stand-in).
 struct RecordingInsert final : engine::mixer::BusInsert
 {
-    std::array<float, N> seenL {}, seenR {};
+    std::array<float, N> seenL{}, seenR{};
     float gain = 0.5f;
     void process(float* l, float* r) noexcept override
     {
@@ -80,8 +80,9 @@ TEST_CASE("afs.over: the lamp lights above +5.1 dBFS on the drive output and hol
     SlotRig rig;
     rig.set(AfsField::Active, 1);
     rig.settle();
-    auto blockAt = [&](float peak) {
-        std::array<float, N> l {}, r {};
+    auto blockAt = [&](float peak)
+    {
+        std::array<float, N> l{}, r{};
         l[10] = peak;
         rig.master(l.data(), r.data());
     };
@@ -109,7 +110,8 @@ TEST_CASE("afs.over: the lamp lights above +5.1 dBFS on the drive output and hol
 
 TEST_CASE("afs.dip: route, order, ACTIVE and processor changes dip 128 samples down and 128 up (AFS-006)", "[afs][dip]")
 {
-    const auto expectDip = [](const std::vector<float>& g) {
+    const auto expectDip = [](const std::vector<float>& g)
+    {
         REQUIRE(g.size() >= 320);
         for (int i = 0; i < 128; ++i)
             CHECK(g[static_cast<std::size_t>(i)] == static_cast<float>(127 - i) / 128.0f);
@@ -167,7 +169,7 @@ TEST_CASE("afs.dip: route, order, ACTIVE and processor changes dip 128 samples d
         CHECK_FALSE(rig.slot.dipping());
         rig.set(AfsField::Active, 1);
         CHECK(rig.slot.dipping());
-        std::array<float, N> l {}, r {};
+        std::array<float, N> l{}, r{};
         for (int b = 0; b < 5; ++b)
             rig.master(l.data(), r.data());
         CHECK_FALSE(rig.slot.dipping());
@@ -216,8 +218,9 @@ TEST_CASE("afs.bypass: ACTIVE off passes every point bit for bit (AFS-012, NFR-0
     }
 }
 
-TEST_CASE("afs.points: PRE FX sends the source and returns into the inserts; POST FX sends the inserts' output (AFS-002)",
-          "[afs][route]")
+TEST_CASE(
+    "afs.points: PRE FX sends the source and returns into the inserts; POST FX sends the inserts' output (AFS-002)",
+    "[afs][route]")
 {
     for (int order : {0, 1})
     {
@@ -247,15 +250,15 @@ TEST_CASE("afs.points: PRE FX sends the source and returns into the inserts; POS
                 const auto k = static_cast<std::size_t>(i);
                 if (order == 0)
                 {
-                    CHECK(rig.sendL[k] == src[k]);           // the send carries the source
-                    CHECK(fx.seenL[k] == pattern[k]);        // the inserts process the return
+                    CHECK(rig.sendL[k] == src[k]);    // the send carries the source
+                    CHECK(fx.seenL[k] == pattern[k]); // the inserts process the return
                     CHECK(l[k] == pattern[k] * 0.5f);
                 }
                 else
                 {
-                    CHECK(fx.seenL[k] == src[k]);            // the inserts process the source
-                    CHECK(rig.sendL[k] == src[k] * 0.5f);    // the send carries their output
-                    CHECK(l[k] == pattern[k]);               // the return replaces the path before pan
+                    CHECK(fx.seenL[k] == src[k]);         // the inserts process the source
+                    CHECK(rig.sendL[k] == src[k] * 0.5f); // the send carries their output
+                    CHECK(l[k] == pattern[k]);            // the return replaces the path before pan
                 }
             }
         }
@@ -268,7 +271,7 @@ TEST_CASE("afs.points: an ACTIVE track route claims its silent track; the master
     rig.set(AfsField::InsertTrack, 2);
     rig.set(AfsField::Active, 1);
     rig.settle();
-    engine::stages::BlockBuffers bb {};
+    engine::stages::BlockBuffers bb{};
     bb.activeTracks = 0;
     bb.track[1].l[3] = 9.0f; // stale content of a silent track
     CHECK(rig.slot.claimTrack(bb) == 2u);
@@ -291,7 +294,7 @@ TEST_CASE("afs.external: without the FilterSend port and return inputs the model
     CHECK_FALSE(rig.slot.externalAvailable());
     CHECK(rig.slot.processorInUse() == Processor::Model);
     CHECK(rig.slot.latencySamples() == engine::fx::dsp::afs::kLatency);
-    std::array<float, N> l {}, r {};
+    std::array<float, N> l{}, r{};
     rig.master(l.data(), r.data());
     CHECK(rig.sendL[0] == 0.0f);
     // A ping without a loop fails at once.
@@ -318,7 +321,7 @@ TEST_CASE("afs.ping: the external loop measures its latency on a loopback exactl
         std::deque<float> line(static_cast<std::size_t>(delay), 0.0f); // the analog loop: send → return after `delay`
         const auto before = rig.slot.pingCount();
         rig.set(AfsField::Ping, 1);
-        std::array<float, N> ret {};
+        std::array<float, N> ret{};
         for (int b = 0; b < 200 && rig.slot.pingCount() == before; ++b)
         {
             for (int i = 0; i < N; ++i) // this period's return = the send `delay` frames ago
@@ -347,7 +350,7 @@ TEST_CASE("afs.over: with ACTIVE off the drive still reaches the main output, an
     rig.set(AfsField::Drive, 1023);
     rig.settle(); // the drive settled at ×4
     REQUIRE_FALSE(rig.slot.active());
-    std::array<float, N> l {}, r {};
+    std::array<float, N> l{}, r{};
     l[3] = 0.5f; // +6 dBFS after ×4: over the +5.1 dBFS threshold
     rig.master(l.data(), r.data());
     CHECK(l[3] == 2.0f);
@@ -355,7 +358,7 @@ TEST_CASE("afs.over: with ACTIVE off the drive still reaches the main output, an
     int lit = 0;
     for (int b = 0; b < 400; ++b)
     {
-        std::array<float, N> z {}, zr {};
+        std::array<float, N> z{}, zr{};
         rig.master(z.data(), zr.data());
         lit += rig.slot.over() ? 1 : 0;
     }

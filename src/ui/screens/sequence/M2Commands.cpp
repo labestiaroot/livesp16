@@ -34,7 +34,8 @@ void compactLocks(Pattern& p)
 {
     std::vector<StepLocks> kept;
     kept.reserve(p.locks.size());
-    for (auto& row : p.steps)
+    auto keepRow = [&](auto& row)
+    {
         for (auto& cell : row)
         {
             if (cell.lockIndex == Step::kNoLocks)
@@ -47,6 +48,11 @@ void compactLocks(Pattern& p)
             kept.push_back(p.locks[cell.lockIndex]);
             cell.lockIndex = static_cast<std::uint16_t>(kept.size() - 1);
         }
+    };
+    for (auto& row : p.steps)
+        keepRow(row);
+    for (auto& row : p.extendedSteps)
+        keepRow(row);
     p.locks = std::move(kept);
 }
 
@@ -60,7 +66,7 @@ void clearCell(Step& cell)
 
 bool validStep(int step) noexcept
 {
-    return step >= 0 && step < core::model::kSteps;
+    return step >= 0 && step < core::model::kMaxSteps;
 }
 
 // Replaces scene[s].pattern[p] (the new value computed by the factory) — inverse = the previous pattern.
@@ -150,7 +156,7 @@ std::unique_ptr<Pattern> copyOf(const Project& p, int scene, int pattern)
 
 Step& cellOf(Pattern& p, int step, int track)
 {
-    return p.steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track & 15)];
+    return p.mutableStepAt(step, track & 15);
 }
 } // namespace
 
@@ -184,7 +190,7 @@ std::unique_ptr<core::Command> pasteSteps(const Project& project, int scene, int
             clearCell(cell);
             if (source == nullptr || ! validStep(from))
                 continue;
-            const auto& src = source->steps[static_cast<std::size_t>(from)][static_cast<std::size_t>(t)];
+            const auto& src = source->stepAt(from, t);
             cell = src;
             cell.lockIndex = Step::kNoLocks;
             if (src.lockIndex != Step::kNoLocks && src.lockIndex < source->locks.size())
@@ -251,9 +257,9 @@ std::unique_ptr<core::Command> replaceTrack(const Project& project, int scene, i
         {
             auto& dst = (*patterns)[p];
             const auto& src = sequenceFrom->patterns[p];
-            for (int s = 0; s < core::model::kSteps; ++s)
+            for (int s = 0; s < core::model::kMaxSteps; ++s)
             {
-                const auto& from = src.steps[static_cast<std::size_t>(s)][static_cast<std::size_t>(sourceTrack & 15)];
+                const auto& from = src.stepAt(s, sourceTrack & 15);
                 auto& to = cellOf(dst, s, track);
                 to = from;
                 to.lockIndex = Step::kNoLocks;
@@ -279,7 +285,7 @@ std::unique_ptr<core::Command> resetTrack(const Project& project, int scene, int
             project.scenes[static_cast<std::size_t>(scene)].patterns);
         for (auto& p : *patterns)
         {
-            for (int s = 0; s < core::model::kSteps; ++s)
+            for (int s = 0; s < core::model::kMaxSteps; ++s)
                 clearCell(cellOf(p, s, track));
             compactLocks(p);
         }

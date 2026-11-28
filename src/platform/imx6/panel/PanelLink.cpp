@@ -12,11 +12,14 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <mutex>
 
 namespace platform::imx6
 {
@@ -41,16 +44,121 @@ double nowMs() noexcept
 }
 } // namespace
 
-PanelLink::PanelLink(engine::TriggerSink* triggers, std::shared_ptr<panel::LampBus> lamps, bool trace, bool powerActiveLow)
+PanelLink::PanelLink(engine::TriggerSink* triggers, std::shared_ptr<panel::LampBus> lamps, bool trace,
+                     bool powerActiveLow, int touchDebounceFrames)
     : triggers_(triggers), lamps_(std::move(lamps)), trace_(trace), powerActiveLow_(powerActiveLow)
 {
+    for (auto& p : padAdcRaw_)
+        p.store(-1, std::memory_order_relaxed);
     auto config = decoder_.config();
     config.powerActiveLow = powerActiveLow;
+    config.touch = loadDefaultTouchCalibration();
+    config.touchStableFrames = std::clamp(touchDebounceFrames, 3, 4);
+    pendingTouch_ = config.touch;
+    pendingDebounce_ = config.touchStableFrames;
     decoder_.configure(config);
     decoder_.setTriggers(triggers_);
 }
 
-PanelLink::~PanelLink() { stop(); }
+bool PanelLink::loadTouchCalibrationFile(const char* path, panel::TouchCalibration& out) noexcept
+{
+    if (path == nullptr || *path == 0)
+        return false;
+    const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    struct stat st
+    {
+    };
+    if (::fstat(fd, &st) != 0 || ! S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 4096)
+    {
+        ::close(fd);
+        return false;
+    }
+    char buf[4096];
+    std::size_t total = 0;
+    while (total < static_cast<std::size_t>(st.st_size))
+    {
+        const ssize_t n = ::read(fd, buf + total, sizeof(buf) - total);
+        if (n < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            ::close(fd);
+            return false;
+        }
+        if (n == 0)
+            break;
+        total += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    return panel::parseTouchCalibration(std::string_view(buf, total), out);
+}
+
+panel::TouchCalibration PanelLink::loadDefaultTouchCalibration() noexcept
+{
+    panel::TouchCalibration cal;
+    for (const char* path :
+         {"/root/data/userTouchCalibration", "/root/data/userTouchCalibration.xml", "/root/data/touchcalibration"})
+    {
+        if (loadTouchCalibrationFile(path, cal))
+            return cal;
+    }
+    return panel::TouchCalibration{}; // deterministic fallback: 940/72/87/866
+}
+
+bool PanelLink::setTouchCalibration(const panel::TouchCalibration& cal) noexcept
+{
+    if (! panel::isValidTouchCalibration(cal))
+        return false;
+    {
+        std::lock_guard<core::PiMutex> lock(touchMutex_);
+        pendingTouch_ = cal;
+        if (! running_.load(std::memory_order_relaxed))
+            (void)decoder_.setTouchCalibration(cal);
+    }
+    touchDirty_.store(true, std::memory_order_release);
+    return true;
+}
+
+void PanelLink::setTouchDebounceFrames(int frames) noexcept
+{
+    const int clamped = std::clamp(frames, 3, 4);
+    {
+        std::lock_guard<core::PiMutex> lock(touchMutex_);
+        pendingDebounce_ = clamped;
+        if (! running_.load(std::memory_order_relaxed))
+            decoder_.setTouchDebounceFrames(clamped);
+    }
+    touchDirty_.store(true, std::memory_order_release);
+}
+
+panel::TouchCalibration PanelLink::touchCalibration() const noexcept
+{
+    std::lock_guard<core::PiMutex> lock(touchMutex_);
+    return pendingTouch_;
+}
+
+PanelLink::~PanelLink()
+{
+    if (touchTarget_)
+    {
+        std::lock_guard<core::PiMutex> lock(touchTarget_->mutex);
+        if (touchTarget_->link == this)
+            touchTarget_->link = nullptr;
+    }
+    stop();
+}
+
+void PanelLink::bindTouchTarget(std::shared_ptr<TouchTarget> target) noexcept
+{
+    touchTarget_ = std::move(target);
+    if (touchTarget_)
+    {
+        std::lock_guard<core::PiMutex> lock(touchTarget_->mutex);
+        touchTarget_->link = this;
+    }
+}
 
 bool PanelLink::start(std::string& info)
 {
@@ -64,12 +172,12 @@ bool PanelLink::start(std::string& info)
     std::uint16_t bits = 32;
     std::uint8_t endian = 1, timerOff = 0, timerOn = 1;
     std::uint32_t bytes = panel::kFrameBytes, interval = 3;
-    if (! driverIoctl(fd_, "panel", "timer off", reqSetTimer, &timerOff, info)
-        || ! driverIoctl(fd_, "panel", "set bits", reqSetBits, &bits, info)
-        || ! driverIoctl(fd_, "panel", "set endian", reqSetEndian, &endian, info)
-        || ! driverIoctl(fd_, "panel", "set bytes", reqSetBytes, &bytes, info)
-        || ! driverIoctl(fd_, "panel", "set interval", reqSetInterval, &interval, info)
-        || ! driverIoctl(fd_, "panel", "timer on", reqSetTimer, &timerOn, info))
+    if (! driverIoctl(fd_, "panel", "timer off", reqSetTimer, &timerOff, info) ||
+        ! driverIoctl(fd_, "panel", "set bits", reqSetBits, &bits, info) ||
+        ! driverIoctl(fd_, "panel", "set endian", reqSetEndian, &endian, info) ||
+        ! driverIoctl(fd_, "panel", "set bytes", reqSetBytes, &bytes, info) ||
+        ! driverIoctl(fd_, "panel", "set interval", reqSetInterval, &interval, info) ||
+        ! driverIoctl(fd_, "panel", "timer on", reqSetTimer, &timerOn, info))
     {
         ::close(fd_);
         fd_ = -1;
@@ -91,8 +199,8 @@ bool PanelLink::start(std::string& info)
     quit_ = false;
     running_ = true;
     thread_ = std::thread([this] { run(); });
-    info = std::string("panel: 128-byte RX frames from ") + panelPath + ", TX lamp frames on change + 4 Hz heartbeat"
-         + (lamps_ ? "" : " (no lamps)");
+    info = std::string("panel: 128-byte RX frames from ") + panelPath + ", TX lamp frames on change + 4 Hz heartbeat" +
+           (lamps_ ? "" : " (no lamps)");
     return true;
 }
 
@@ -121,7 +229,7 @@ void PanelLink::wake(void* self)
     if (link->wakeWrite_ >= 0)
     {
         const char b = 1;
-        (void) ! ::write(link->wakeWrite_, &b, 1);
+        (void)! ::write(link->wakeWrite_, &b, 1);
     }
 }
 
@@ -133,7 +241,7 @@ void PanelLink::sendDue(double now, double& waitMs)
     panel::TxFrame frame;
     if (! lamps_->take(now, frame, waitMs))
         return;
-    SpiTransfer t {0, 0, 0, 1, panel::kFrameBytes, reinterpret_cast<std::uintptr_t>(frame.data())};
+    SpiTransfer t{0, 0, 0, 1, panel::kFrameBytes, reinterpret_cast<std::uintptr_t>(frame.data())};
     if (ioctl(fd_, reqTransfer, &t) == 0)
         txFrames_.fetch_add(1, std::memory_order_relaxed);
     else
@@ -143,7 +251,7 @@ void PanelLink::sendDue(double now, double& waitMs)
 void PanelLink::run()
 {
     // Pad hits leave this thread for the engine (UI-118): real-time, on the control core (core/util/ThreadRole.h).
-    (void) core::threads::apply(core::threads::Role::Panel, "panel");
+    (void)core::threads::apply(core::threads::Role::Panel, "panel");
     std::uint8_t frame[panel::kFrameBytes];
     double waitMs = 0;
     sendDue(nowMs(), waitMs);
@@ -178,13 +286,44 @@ void PanelLink::run()
                     io::applyPanelPadPrefs(prefs, padBase_, c, resp);
                     decoder_.setPads(c, resp);
                 }
+                if (touchDirty_.exchange(false, std::memory_order_acquire))
+                {
+                    panel::TouchCalibration cal;
+                    int debounce = 3;
+                    {
+                        std::lock_guard<core::PiMutex> lock(touchMutex_);
+                        cal = pendingTouch_;
+                        debounce = pendingDebounce_;
+                    }
+                    (void)decoder_.setTouchCalibration(cal);
+                    decoder_.setTouchDebounceFrames(debounce);
+                }
                 batch_.count = 0;
                 const double t = nowMs();
                 decoder_.decode(frame, t, batch_); // pad hits reach the TriggerSink inside (UI-118)
+                for (int i = 0; i < 16; ++i)
+                    padAdcRaw_[static_cast<std::size_t>(i)].store(decoder_.padRawPressure(i),
+                                                                  std::memory_order_relaxed);
+                touchRawX_.store(decoder_.touchRawX(), std::memory_order_relaxed);
+                touchRawY_.store(decoder_.touchRawY(), std::memory_order_relaxed);
+                touchPressed_.store(decoder_.touchPressed(), std::memory_order_relaxed);
+                potDriveRaw_.store(decoder_.potRaw(0), std::memory_order_relaxed);
+                potMasterRaw_.store(decoder_.potRaw(1), std::memory_order_relaxed);
+                potHpfRaw_.store(decoder_.potRaw(2), std::memory_order_relaxed);
                 frames_.fetch_add(1, std::memory_order_relaxed);
                 powerLevel_.store(decoder_.powerLevel(), std::memory_order_relaxed);
                 if (decoder_.takePowerPress()) // the POWER/STANDBY key on the back: the app powers off
                     io::requestStandby();
+                if (const int usbEdge = decoder_.takeUsbStopEdge(); usbEdge != 0)
+                {
+                    const io::ControlEvent usbEvent{usbEdge > 0 ? io::ControlEvent::Kind::Press
+                                                                : io::ControlEvent::Kind::Release,
+                                                    io::Control::UsbStop, 0, io::kSourcePanel, t};
+                    if (! queue_.push(usbEvent))
+                        dropped_.fetch_add(1, std::memory_order_relaxed);
+                    if (lamps_)
+                        lamps_->echo(usbEvent);
+                }
                 for (int i = 0; i < batch_.count; ++i)
                 {
                     const auto& e = batch_.events[static_cast<std::size_t>(i)];
@@ -230,5 +369,22 @@ PanelStats PanelLink::stats() const
     s.dropped = dropped_.load();
     s.running = running_.load();
     return s;
+}
+
+PanelLiveTelemetry PanelLink::liveTelemetry() const noexcept
+{
+    PanelLiveTelemetry t;
+    for (int i = 0; i < 16; ++i)
+        t.padAdcRaw[static_cast<std::size_t>(i)] =
+            padAdcRaw_[static_cast<std::size_t>(i)].load(std::memory_order_relaxed);
+    t.touchRawX = touchRawX_.load(std::memory_order_relaxed);
+    t.touchRawY = touchRawY_.load(std::memory_order_relaxed);
+    t.touchPressed = touchPressed_.load(std::memory_order_relaxed);
+    auto normPot = [](int raw) noexcept
+    { return raw >= 0 ? static_cast<float>(raw) / static_cast<float>(panel::kAnalogFullScale) : -1.0f; };
+    t.potDrive = normPot(potDriveRaw_.load(std::memory_order_relaxed));
+    t.potMaster = normPot(potMasterRaw_.load(std::memory_order_relaxed));
+    t.potHpf = normPot(potHpfRaw_.load(std::memory_order_relaxed));
+    return t;
 }
 } // namespace platform::imx6

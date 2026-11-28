@@ -18,11 +18,13 @@ public:
         env.height = h_;
         const int w = w_, h = h_;
         env.windowPresenter = [w, h](std::string&) { return ui::makeMemoryPresenter(w, h); };
-        env.nativeWindow = [](std::string_view kind, std::string& error) -> std::optional<ui::NativeWindow> {
+        env.nativeWindow = [](std::string_view kind, std::string& error) -> std::optional<ui::NativeWindow>
+        {
             error = "host: no native window of kind " + std::string(kind) + " (offscreen display)";
             return std::nullopt;
         };
-        env.loadGl = [](std::string_view, std::string& error) {
+        env.loadGl = [](std::string_view, std::string& error)
+        {
             error = "host: no GL driver (offscreen display)";
             return false;
         };

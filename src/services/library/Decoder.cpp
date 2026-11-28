@@ -3,9 +3,12 @@
 #include "services/library/Hash.h"
 #include "services/library/Resampler.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <new>
 
 namespace services::library
@@ -45,6 +48,67 @@ std::string format(const char* fmt, double a, double b = 0)
     char buf[160];
     std::snprintf(buf, sizeof buf, fmt, a, b);
     return buf;
+}
+
+// Non-owning InputStream wrapper so juce::AudioFormatReader can own/delete the wrapper without deleting caller's
+// stream.
+class BorrowingInputStream final : public juce::InputStream
+{
+public:
+    explicit BorrowingInputStream(juce::InputStream& inner) noexcept : inner_(inner) {}
+    juce::int64 getTotalLength() override { return inner_.getTotalLength(); }
+    bool isExhausted() override { return inner_.isExhausted(); }
+    juce::int64 getPosition() override { return inner_.getPosition(); }
+    bool setPosition(juce::int64 p) override { return inner_.setPosition(p); }
+    int read(void* dest, int numBytes) override { return inner_.read(dest, numBytes); }
+
+private:
+    juce::InputStream& inner_;
+};
+
+Result<void> decodeFlacStream(juce::InputStream& stream, const AudioFileInfo& info, std::int64_t frames, int channels,
+                              float* const* dst, const DecodeOptions& options, Xxh64& hash, bool resample)
+{
+    if (! stream.setPosition(0))
+        return Result<void>::failure("Damaged file", "cannot seek FLAC stream");
+    juce::FlacAudioFormat flac;
+    std::unique_ptr<juce::AudioFormatReader> reader(flac.createReaderFor(new BorrowingInputStream(stream), true));
+    if (reader == nullptr)
+        return Result<void>::failure("Damaged file", "cannot open FLAC stream");
+    if (reader->numChannels != static_cast<unsigned int>(info.channels) ||
+        (reader->bitsPerSample != 16 && reader->bitsPerSample != 24) ||
+        reader->bitsPerSample != static_cast<unsigned int>(info.bitsPerSample) || reader->sampleRate < 1000.0 ||
+        reader->sampleRate > 192000.0 || std::llround(reader->sampleRate) != std::llround(info.sampleRate))
+        return Result<void>::failure("Unsupported format (or copy-protected)", "FLAC stream parameters out of range");
+
+    constexpr std::int64_t kFlacChunkFrames = 16384;
+    std::vector<int> pcm[2];
+    for (int c = 0; c < channels; ++c)
+        pcm[c].resize(static_cast<std::size_t>(std::min(kFlacChunkFrames, std::max<std::int64_t>(frames, 1))));
+
+    std::int64_t done = 0;
+    while (done < frames)
+    {
+        if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed))
+            return Result<void>::failure("Cancelled");
+        const std::int64_t want = std::min(kFlacChunkFrames, frames - done);
+        int* chans[2] = {pcm[0].data(), channels > 1 ? pcm[1].data() : nullptr};
+        if (! reader->read(chans, channels, done, static_cast<int>(want), true))
+            return Result<void>::failure("Damaged file", "FLAC decode failed");
+        for (int c = 0; c < channels; ++c)
+        {
+            hash.update(pcm[c].data(), static_cast<std::size_t>(want) * sizeof(int));
+            float* out = dst[c] + done;
+            const int* in = pcm[c].data();
+            for (std::int64_t i = 0; i < want; ++i)
+                out[i] = static_cast<float>(static_cast<double>(in[i]) * (1.0 / 2147483648.0));
+        }
+        done += want;
+        if (options.progress != nullptr)
+            options.progress->store(static_cast<float>(done) / static_cast<float>(frames) * (resample ? 0.5f : 1.0f),
+                                    std::memory_order_relaxed);
+    }
+    return {};
 }
 } // namespace
 
@@ -142,31 +206,40 @@ Result<DecodedAudio> Decoder::decode(juce::InputStream& stream, double engineRat
                               static_cast<std::uint64_t>(frames)};
     Xxh64 hash(Xxh64::of(&seedFields, sizeof seedFields));
 
-    const int frameBytes = info.bytesPerFrame;
-    const std::int64_t chunkFrames = std::max<std::int64_t>(1, static_cast<std::int64_t>(kChunkBytes) / frameBytes);
-    std::vector<unsigned char> chunk(static_cast<std::size_t>(chunkFrames * frameBytes));
-    if (! stream.setPosition(info.dataOffset))
-        return Result<DecodedAudio>::failure("Damaged file", "cannot seek to the audio data");
-    std::int64_t done = 0;
-    while (done < frames)
+    if (info.container == AudioContainer::Flac)
     {
-        if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed))
-            return Result<DecodedAudio>::failure("Cancelled");
-        const std::int64_t want = std::min(chunkFrames, frames - done);
-        const int got = stream.read(chunk.data(), static_cast<int>(want * frameBytes));
-        const std::int64_t gotFrames = got > 0 ? got / frameBytes : 0;
-        if (gotFrames <= 0)
+        if (auto r = decodeFlacStream(stream, info, frames, channels, dst, options, hash, resample); ! r)
+            return r.error();
+    }
+    else
+    {
+        const int frameBytes = info.bytesPerFrame;
+        const std::int64_t chunkFrames = std::max<std::int64_t>(1, static_cast<std::int64_t>(kChunkBytes) / frameBytes);
+        std::vector<unsigned char> chunk(static_cast<std::size_t>(chunkFrames * frameBytes));
+        if (! stream.setPosition(info.dataOffset))
+            return Result<DecodedAudio>::failure("Damaged file", "cannot seek to the audio data");
+        std::int64_t done = 0;
+        while (done < frames)
         {
-            report.truncated = true; // the rest stays silent (the buffer is zero-filled)
-            break;
+            if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed))
+                return Result<DecodedAudio>::failure("Cancelled");
+            const std::int64_t want = std::min(chunkFrames, frames - done);
+            const int got = stream.read(chunk.data(), static_cast<int>(want * frameBytes));
+            const std::int64_t gotFrames = got > 0 ? got / frameBytes : 0;
+            if (gotFrames <= 0)
+            {
+                report.truncated = true; // the rest stays silent (the buffer is zero-filled)
+                break;
+            }
+            hash.update(chunk.data(), static_cast<std::size_t>(gotFrames * frameBytes));
+            float* out[2] = {dst[0] + done, channels > 1 ? dst[1] + done : nullptr};
+            convertPcm(chunk.data(), info.encoding, info.bigEndian, srcChannels, gotFrames, out, channels);
+            done += gotFrames;
+            if (options.progress != nullptr)
+                options.progress->store(static_cast<float>(done) / static_cast<float>(frames) *
+                                            (resample ? 0.5f : 1.0f),
+                                        std::memory_order_relaxed);
         }
-        hash.update(chunk.data(), static_cast<std::size_t>(gotFrames * frameBytes));
-        float* out[2] = {dst[0] + done, channels > 1 ? dst[1] + done : nullptr};
-        convertPcm(chunk.data(), info.encoding, info.bigEndian, srcChannels, gotFrames, out, channels);
-        done += gotFrames;
-        if (options.progress != nullptr)
-            options.progress->store(static_cast<float>(done) / static_cast<float>(frames) * (resample ? 0.5f : 1.0f),
-                                    std::memory_order_relaxed);
     }
 
     if (resample)

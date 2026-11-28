@@ -40,31 +40,35 @@ void mutate(std::vector<std::byte>& d, juce::Random& rnd)
     const auto at = static_cast<std::size_t>(rnd.nextInt(static_cast<int>(d.size())));
     switch (kind)
     {
-        case 0: // flip a few bits
-            for (int k = 0, n = 1 + rnd.nextInt(8); k < n; ++k)
-                d[static_cast<std::size_t>(rnd.nextInt(static_cast<int>(d.size())))] ^=
-                    static_cast<std::byte>(1 << rnd.nextInt(8));
-            break;
-        case 1: d.resize(at); break; // truncate
-        case 2: // insert random bytes
-            for (int k = 0, n = 1 + rnd.nextInt(16); k < n; ++k)
-                d.insert(d.begin() + static_cast<std::ptrdiff_t>(at), static_cast<std::byte>(rnd.nextInt(256)));
-            break;
-        case 3: // an extreme compressed int / length byte
-            d[at] = static_cast<std::byte>(rnd.nextBool() ? 0x84 : (rnd.nextBool() ? 0x04 : 0xff));
-            if (at + 4 < d.size())
-                for (int k = 1; k <= 4; ++k)
-                    d[at + static_cast<std::size_t>(k)] = std::byte {0xff};
-            break;
-        case 4: // duplicate a chunk
-        {
-            const auto n = std::min<std::size_t>(d.size() - at, 1 + static_cast<std::size_t>(rnd.nextInt(64)));
-            std::vector<std::byte> chunk(d.begin() + static_cast<std::ptrdiff_t>(at),
-                                         d.begin() + static_cast<std::ptrdiff_t>(at + n));
-            d.insert(d.begin() + static_cast<std::ptrdiff_t>(at), chunk.begin(), chunk.end());
-            break;
-        }
-        default: d[at] = std::byte {0}; break; // a NUL where a name was
+    case 0: // flip a few bits
+        for (int k = 0, n = 1 + rnd.nextInt(8); k < n; ++k)
+            d[static_cast<std::size_t>(rnd.nextInt(static_cast<int>(d.size())))] ^=
+                static_cast<std::byte>(1 << rnd.nextInt(8));
+        break;
+    case 1:
+        d.resize(at);
+        break; // truncate
+    case 2:    // insert random bytes
+        for (int k = 0, n = 1 + rnd.nextInt(16); k < n; ++k)
+            d.insert(d.begin() + static_cast<std::ptrdiff_t>(at), static_cast<std::byte>(rnd.nextInt(256)));
+        break;
+    case 3: // an extreme compressed int / length byte
+        d[at] = static_cast<std::byte>(rnd.nextBool() ? 0x84 : (rnd.nextBool() ? 0x04 : 0xff));
+        if (at + 4 < d.size())
+            for (int k = 1; k <= 4; ++k)
+                d[at + static_cast<std::size_t>(k)] = std::byte{0xff};
+        break;
+    case 4: // duplicate a chunk
+    {
+        const auto n = std::min<std::size_t>(d.size() - at, 1 + static_cast<std::size_t>(rnd.nextInt(64)));
+        std::vector<std::byte> chunk(d.begin() + static_cast<std::ptrdiff_t>(at),
+                                     d.begin() + static_cast<std::ptrdiff_t>(at + n));
+        d.insert(d.begin() + static_cast<std::ptrdiff_t>(at), chunk.begin(), chunk.end());
+        break;
+    }
+    default:
+        d[at] = std::byte{0};
+        break; // a NUL where a name was
     }
 }
 
@@ -76,13 +80,27 @@ void mutateTree(Node& n, juce::Random& rnd, int depth = 0)
         auto& v = n.props[static_cast<std::size_t>(rnd.nextInt(static_cast<int>(n.props.size())))].second;
         switch (rnd.nextInt(7))
         {
-            case 0: v = Var::ofString("?" + std::to_string(rnd.nextInt())); break;
-            case 1: v = Var::ofInt(rnd.nextInt()); break;
-            case 2: v = Var::ofDouble(rnd.nextBool() ? 1e300 : -1e300); break;
-            case 3: v = Var {}; break;
-            case 4: v = Var::ofArray({Var::ofInt(1), Var::ofArray({})}); break;
-            case 5: v = Var::ofBinary(std::vector<std::byte>(static_cast<std::size_t>(rnd.nextInt(64)))); break;
-            default: v = Var::ofInt64(static_cast<std::int64_t>(rnd.nextInt64())); break;
+        case 0:
+            v = Var::ofString("?" + std::to_string(rnd.nextInt()));
+            break;
+        case 1:
+            v = Var::ofInt(rnd.nextInt());
+            break;
+        case 2:
+            v = Var::ofDouble(rnd.nextBool() ? 1e300 : -1e300);
+            break;
+        case 3:
+            v = Var{};
+            break;
+        case 4:
+            v = Var::ofArray({Var::ofInt(1), Var::ofArray({})});
+            break;
+        case 5:
+            v = Var::ofBinary(std::vector<std::byte>(static_cast<std::size_t>(rnd.nextInt(64))));
+            break;
+        default:
+            v = Var::ofInt64(static_cast<std::int64_t>(rnd.nextInt64()));
+            break;
         }
     }
     if (! n.children.empty() && rnd.nextInt(16) == 0)
@@ -90,9 +108,15 @@ void mutateTree(Node& n, juce::Random& rnd, int depth = 0)
         const auto k = static_cast<std::size_t>(rnd.nextInt(static_cast<int>(n.children.size())));
         switch (rnd.nextInt(3))
         {
-            case 0: n.children.erase(n.children.begin() + static_cast<std::ptrdiff_t>(k)); break;
-            case 1: n.children.push_back(n.children[k]); break;
-            default: n.children[k].type += std::to_string(rnd.nextInt(300)); break;
+        case 0:
+            n.children.erase(n.children.begin() + static_cast<std::ptrdiff_t>(k));
+            break;
+        case 1:
+            n.children.push_back(n.children[k]);
+            break;
+        default:
+            n.children[k].type += std::to_string(rnd.nextInt(300));
+            break;
         }
     }
     if (depth < 6)
@@ -193,10 +217,10 @@ TEST_CASE("fuzz prj_steps: damaged step matrices and sections", "[interop][fuzz]
         root.children = {scene};
         CHECK(mapOne(root) == 1);
         auto sections = decodeSections(deflateZlib(std::span(d).first(std::min<std::size_t>(d.size(), 7992)), 6));
-        (void) sections;
+        (void)sections;
         auto bad = deflateZlib(d, 6);
         mutate(bad, rnd);
-        (void) decodeSteps(bad);
+        (void)decodeSteps(bad);
         ++runs;
     }
     CHECK(runs >= 100);
@@ -215,7 +239,7 @@ TEST_CASE("fuzz prj_wavdat: damaged sidecars", "[interop][fuzz]")
         auto d = seed;
         for (int k = 0, n = 1 + rnd.nextInt(4); k < n; ++k)
             mutate(d, rnd);
-        (void) parseWavDat(d);
+        (void)parseWavDat(d);
         ++runs;
     }
     CHECK(runs >= 1000);

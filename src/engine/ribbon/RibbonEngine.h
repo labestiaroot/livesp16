@@ -2,7 +2,8 @@
 // the four modes PITCH → REPEAT → USER1 → USER2, HOLD, the pad rule and the
 // LED mask, on the audio thread, inside the engine block (engine::Engine):
 //
-//   step 1   onParam(ribbon.*)          mode / hold from the panel, the project's ribbon settings (catalogue/ribbon.cpp)
+//   step 1   onParam(ribbon.*)          mode / hold from the panel, the project's ribbon settings
+//   (catalogue/ribbon.cpp)
 //            onLive(TriggerNow)          the strip stream: position + contact, pad pressure (core/util/ribbon/Ribbon.h
 //                                        pad codes; the device's reader thread pushes them into the TriggerSink)
 //   step 6   collect(ctx, router)        REPEAT hits for the held pads → the trigger router, before it sorts the block
@@ -55,7 +56,7 @@ using ApplyTo = core::ribbon::ApplyTo;
 
 struct UserItem
 {
-    core::ParamId target {}; // invalid = empty slot
+    core::ParamId target{}; // invalid = empty slot
     float bottom01 = 0.0f, top01 = 1.0f;
 };
 
@@ -67,21 +68,31 @@ public:
 
     // ---- message thread (engine set-up) ----
     // Resolves ribbon.* and playback.pitch (an unknown id stays invalid: that message is never consumed).
-    void bindParams(const std::function<core::ParamId(std::string_view)>& resolve); // rt-ok: set-up only
+    void bindParams(const std::function<core::ParamId(std::string_view)>& resolve);           // rt-ok: set-up only
     core::ParamId paramId(int i) const noexcept { return ids_[static_cast<std::size_t>(i)]; } // ParamIndex order
-    enum ParamIndex : int { kMode, kHold, kPitchTop, kPitchBottom, kUserTarget, kUserTop, kUserBottom, kApplyTo,
-                            kParams };
+    enum ParamIndex : int
+    {
+        kMode,
+        kHold,
+        kPitchTop,
+        kPitchBottom,
+        kUserTarget,
+        kUserTop,
+        kUserBottom,
+        kApplyTo,
+        kParams
+    };
     void prepare(double sampleRate) noexcept;
 
     // ---- audio thread ----
     bool onParam(const ParamChange&) noexcept; // a ribbon.* message (consumed) or false
     // The strip / pressure stream (TriggerNow with a core::ribbon pad code); false = an ordinary trigger. `pads` maps
     // a pad's pressure to its track like the router does.
-    bool onLive(const TriggerNow&, const trigger::PadState& pads) noexcept;
+    bool onLive(const TriggerNow&, const trigger::PadState& pads, int heldTrack = -1) noexcept;
     void onStrip(int position, bool contact) noexcept;
     void onPressure(int track, int pressure) noexcept;
     void onPitchBend(int track, int value14) noexcept; // RIB-007, MID-032; 8192 = centre
-    void setMode(Mode) noexcept;                        // a change cancels HOLD (RIB-005)
+    void setMode(Mode) noexcept;                       // a change cancels HOLD (RIB-005)
     void setHold(bool) noexcept;
     void setApplyTo(ApplyTo) noexcept;
     void setPitchRange(int bottomCents, int topCents) noexcept;
@@ -89,6 +100,7 @@ public:
 
     // Step 6, before the router: this block's REPEAT hits (frame-accurate), at most kMaxHits; returns the count.
     void stopRepeats() noexcept;
+    void swapTracks(int a, int b) noexcept;
     int collectHits(const BlockContext&, std::span<trigger::TriggerEvent, kMaxHits> out) noexcept;
     template <class Sink> // TriggerRouter (push(const TriggerEvent&) → bool) or a test sink
     void collect(const BlockContext& ctx, Sink& sink) noexcept
@@ -103,8 +115,7 @@ public:
     void observe(std::span<const trigger::TriggerEvent> events, const trigger::PadState& pads) noexcept;
     // Before ModMatrix::applyBlock: the changes of the ribbon's contributions (set / clear of the Ribbon and PitchBend
     // sources). Matrix = modulation::ModMatrix (or a test double with the same set / clear signatures).
-    template <class Matrix>
-    void publish(Matrix& matrix) noexcept;
+    template <class Matrix> void publish(Matrix& matrix) noexcept;
 
     // ---- inspection (audio thread; tests, benches, the LED mask for a LampSink) ----
     Mode mode() const noexcept { return mode_; }
@@ -114,10 +125,10 @@ public:
     int effectivePosition() const noexcept; // touched, or latched under HOLD; −1 = none
     std::uint16_t heldTracks() const noexcept { return held_; }
     std::uint16_t targetTracks() const noexcept { return targets_; } // PITCH / USER act on these
-    std::uint8_t ledMask() const noexcept;                            // RIB-006 (core::ribbon::ledMask)
+    std::uint8_t ledMask() const noexcept;                           // RIB-006 (core::ribbon::ledMask)
     bool repeating() const noexcept { return repeatActive_; }
     double repeatIntervalFrames(double bpm) const noexcept; // the current zone's interval (0 = not REPEAT)
-    float pitchCents() const noexcept;                       // the PITCH law at the effective position
+    float pitchCents() const noexcept;                      // the PITCH law at the effective position
     const UserItem& item(int set, int item) const noexcept { return items_[set & 1][item & 7]; }
     std::uint64_t droppedHits() const noexcept { return dropped_; }
     std::uint64_t matrixRefusals() const noexcept { return refused_; } // set() refused (no free destination slot)
@@ -125,7 +136,7 @@ public:
 private:
     struct Out
     {
-        core::ParamId dest {};
+        core::ParamId dest{};
         float value = 0.0f;
         bool override = false;
     };
@@ -134,8 +145,8 @@ private:
     void changed() noexcept { dirty_ = true; }
     void releaseAll() noexcept; // HOLD off / mode change: nothing latched, nothing sticky
 
-    std::array<core::ParamId, kParams> ids_ {};
-    core::ParamId pitchId_ {};
+    std::array<core::ParamId, kParams> ids_{};
+    core::ParamId pitchId_{};
     double sampleRate_ = 44100.0;
 
     Mode mode_ = Mode::Pitch;
@@ -143,14 +154,14 @@ private:
     bool hold_ = false, contact_ = false, latched_ = false;
     int position_ = core::ribbon::kCentre, latchedPosition_ = core::ribbon::kCentre;
     int bottomCents_ = -200, topCents_ = 200;
-    UserItem items_[core::ribbon::kUserSets][core::ribbon::kUserItems] {};
+    UserItem items_[core::ribbon::kUserSets][core::ribbon::kUserItems]{};
 
     // Pads (observe): presses minus releases per track, the hit velocity, the last pressure (−1 = none yet).
-    std::array<std::uint8_t, kTracks> heldCount_ {};
-    std::array<std::uint8_t, kTracks> velocity_ {};
-    std::array<std::int8_t, kTracks> semitones_ {}; // the held pad's note (SCALE pad mode): the repeats play it too
-    std::array<std::int16_t, kTracks> pressure_ {};
-    std::array<double, kTracks> sincePress_ {}; // frames since the pad's own hit (REPEAT no-flam rule)
+    std::array<std::uint8_t, kTracks> heldCount_{};
+    std::array<std::uint8_t, kTracks> velocity_{};
+    std::array<std::int8_t, kTracks> semitones_{}; // the held pad's note (SCALE pad mode): the repeats play it too
+    std::array<std::int16_t, kTracks> pressure_{};
+    std::array<double, kTracks> sincePress_{}; // frames since the pad's own hit (REPEAT no-flam rule)
     std::uint16_t held_ = 0, sticky_ = 0, targets_ = 0;
     std::uint8_t selected_ = 0;
 
@@ -161,17 +172,16 @@ private:
     std::uint64_t dropped_ = 0;
 
     // Published contributions (publish's diff).
-    std::array<std::array<Out, kMaxOut>, kTracks> pub_ {};
-    std::array<std::uint8_t, kTracks> pubCount_ {};
+    std::array<std::array<Out, kMaxOut>, kTracks> pub_{};
+    std::array<std::uint8_t, kTracks> pubCount_{};
     std::uint16_t pubMask_ = 0, retry_ = 0;
-    std::array<float, kTracks> bend_ {}, bendPub_ {}; // pitch bend offsets (normalised) wanted / published
+    std::array<float, kTracks> bend_{}, bendPub_{}; // pitch bend offsets (normalised) wanted / published
     std::uint16_t bendMask_ = 0, bendPubMask_ = 0;
     bool dirty_ = true, bendDirty_ = false;
     std::uint64_t refused_ = 0;
 };
 
-template <class Matrix>
-void RibbonEngine::publish(Matrix& matrix) noexcept
+template <class Matrix> void RibbonEngine::publish(Matrix& matrix) noexcept
 {
     using modulation::ModKind;
     using modulation::ModSource;
@@ -206,13 +216,15 @@ void RibbonEngine::publish(Matrix& matrix) noexcept
                 const Out& w = want[static_cast<std::size_t>(j)];
                 bool same = false;
                 if (sameDests)
-                    same = pub[static_cast<std::size_t>(j)].value == w.value && pub[static_cast<std::size_t>(j)].override == w.override;
+                    same = pub[static_cast<std::size_t>(j)].value == w.value &&
+                           pub[static_cast<std::size_t>(j)].override == w.override;
                 else
                     for (int i = 0; i < had && ! same; ++i)
-                        same = pub[static_cast<std::size_t>(i)].dest == w.dest && pub[static_cast<std::size_t>(i)].value == w.value
-                               && pub[static_cast<std::size_t>(i)].override == w.override;
-                if ((! same || again)
-                    && ! matrix.set(t, w.dest, ModSource::Ribbon, w.override ? ModKind::Override : ModKind::Offset, w.value))
+                        same = pub[static_cast<std::size_t>(i)].dest == w.dest &&
+                               pub[static_cast<std::size_t>(i)].value == w.value &&
+                               pub[static_cast<std::size_t>(i)].override == w.override;
+                if ((! same || again) && ! matrix.set(t, w.dest, ModSource::Ribbon,
+                                                      w.override ? ModKind::Override : ModKind::Offset, w.value))
                 {
                     ++refused_;
                     retry = static_cast<std::uint16_t>(retry | bit);

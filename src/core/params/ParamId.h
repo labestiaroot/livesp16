@@ -12,6 +12,6 @@ struct ParamId
 {
     std::uint16_t value = 0xffff;
     constexpr bool valid() const noexcept { return value != 0xffff; }
-    friend constexpr bool operator== (ParamId, ParamId) = default;
+    friend constexpr bool operator==(ParamId, ParamId) = default;
 };
 } // namespace core

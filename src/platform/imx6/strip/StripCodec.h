@@ -31,7 +31,11 @@ class StripDecoder
 public:
     // At most one event per frame. False = no change.
     bool decode(const std::uint8_t* frame, double timeMs, io::ControlEvent& out) noexcept;
-    void reset() noexcept { contact_ = false; position_ = -1; }
+    void reset() noexcept
+    {
+        contact_ = false;
+        position_ = -1;
+    }
 
 private:
     bool contact_ = false;

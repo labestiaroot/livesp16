@@ -72,7 +72,7 @@ void StretchFft::forward(float* re, float* im) const noexcept
         im[b + 2] = ai - bi;
         ar = re[b + 1];
         ai = im[b + 1];
-        br = im[b + 3];  // (br + i·bi)·(−i) = bi − i·br
+        br = im[b + 3]; // (br + i·bi)·(−i) = bi − i·br
         bi = -re[b + 3];
         re[b + 1] = ar + br;
         im[b + 1] = ai + bi;

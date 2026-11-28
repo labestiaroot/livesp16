@@ -43,9 +43,9 @@ TEST_CASE("panel pads: the default preferences keep the calibration and the line
     io::PadCalibration c;
     io::PadResponse r;
     io::applyPanelPadPrefs({}, {}, c, r);
-    CHECK(c.threshold == io::PadCalibration {}.threshold);
-    CHECK(c.floor == io::PadCalibration {}.floor);
-    CHECK(c.ceiling == io::PadCalibration {}.ceiling);
+    CHECK(c.threshold == io::PadCalibration{}.threshold);
+    CHECK(c.floor == io::PadCalibration{}.floor);
+    CHECK(c.ceiling == io::PadCalibration{}.ceiling);
     CHECK(r.shape == io::PadCurveShape::Linear);
     CHECK(r.threshold == 1);
     CHECK(r.sensitivity == 8);
@@ -110,6 +110,6 @@ TEST_CASE("panel pads: the message thread's publish reaches the reader once per 
     CHECK_FALSE(io::takePanelPads(seen, out));
     io::publishPanelPads({.curve = 2, .fixedVelocity = 77, .threshold = 9, .sensitivity = 3});
     REQUIRE(io::takePanelPads(seen, out));
-    CHECK(out == io::PanelPadPrefs {.curve = 2, .fixedVelocity = 77, .threshold = 9, .sensitivity = 3});
+    CHECK(out == io::PanelPadPrefs{.curve = 2, .fixedVelocity = 77, .threshold = 9, .sensitivity = 3});
     CHECK_FALSE(io::takePanelPads(seen, out));
 }

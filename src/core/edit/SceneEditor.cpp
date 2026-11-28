@@ -12,7 +12,7 @@ namespace core::edit
 struct SceneEditor::Job
 {
     std::uint64_t id = 0;
-    EditRef dst {};
+    EditRef dst{};
     const void* project = nullptr;
     double startMs = 0;
     Done done;
@@ -22,7 +22,8 @@ struct SceneEditor::Job
 };
 
 SceneEditor::SceneEditor(CommandBus& bus, WorkerPool& workers, const Clock* clock)
-    : bus_(bus), workers_(&workers), clock_(clock != nullptr ? clock : &steady_), self_(std::make_shared<SceneEditor*>(this))
+    : bus_(bus), workers_(&workers), clock_(clock != nullptr ? clock : &steady_),
+      self_(std::make_shared<SceneEditor*>(this))
 {
 }
 
@@ -57,11 +58,16 @@ bool SceneEditor::isCopied(const EditRef& ref) const noexcept
         return false;
     switch (familyOf(ref.kind))
     {
-        case Family::Scene: return s->scene == ref.scene;
-        case Family::Pattern: return s->scene == ref.scene && s->pattern == ref.pattern;
-        case Family::Track: return s->scene == ref.scene && s->track == ref.track;
-        case Family::Sequence: return s->scene == ref.scene && s->pattern == ref.pattern && s->track == ref.track;
-        case Family::Steps: break;
+    case Family::Scene:
+        return s->scene == ref.scene;
+    case Family::Pattern:
+        return s->scene == ref.scene && s->pattern == ref.pattern;
+    case Family::Track:
+        return s->scene == ref.scene && s->track == ref.track;
+    case Family::Sequence:
+        return s->scene == ref.scene && s->pattern == ref.pattern && s->track == ref.track;
+    case Family::Steps:
+        break;
     }
     return s->scene == ref.scene && s->pattern == ref.pattern && s->track == ref.track && s->stepMask == ref.stepMask;
 }
@@ -85,10 +91,11 @@ void SceneEditor::paste(const EditRef& dst, Done done)
     const std::uint64_t id = job->id;
     // The worker sees only the Job (the immutable payload and the destination); the model stays on this thread.
     workers_->run([job] { job->cmd = preparePaste(job->clip, job->dst); },
-                 [weak = std::weak_ptr<SceneEditor*>(self_), id] {
-                     if (auto alive = weak.lock())
-                         (*alive)->finished(id);
-                 });
+                  [weak = std::weak_ptr<SceneEditor*>(self_), id]
+                  {
+                      if (auto alive = weak.lock())
+                          (*alive)->finished(id);
+                  });
 }
 
 void SceneEditor::finished(std::uint64_t id)

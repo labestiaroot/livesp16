@@ -1,7 +1,7 @@
 #include "engine/dsp/simd/Kernels.h"
 
 #if APP_ENGINE_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 namespace engine::simd
@@ -94,7 +94,7 @@ PeakSum peakSum(const float* x, int n) noexcept
         peak0 = vmaxq_f32(peak0, vabsq_f32(a));
         sum0 = vmlaq_f32(sum0, a, a);
     }
-    PeakSum r {hmax(vmaxq_f32(peak0, peak1)), hsum(vaddq_f32(sum0, sum1))};
+    PeakSum r{hmax(vmaxq_f32(peak0, peak1)), hsum(vaddq_f32(sum0, sum1))};
     const PeakSum tail = scalar::peakSum(x + i, n - i);
     r.peak = tail.peak > r.peak ? tail.peak : r.peak;
     r.sumSquares += tail.sumSquares;

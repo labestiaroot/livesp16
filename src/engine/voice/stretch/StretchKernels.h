@@ -38,10 +38,22 @@ inline void sinCos(float theta, float& s, float& c) noexcept
     const float cr = 1.0f + r2 * (-0.5f + r2 * (1.0f / 24.0f + r2 * (-1.0f / 720.0f + r2 * (1.0f / 40320.0f))));
     switch (q & 3)
     {
-        case 0: s = sr; c = cr; break;
-        case 1: s = cr; c = -sr; break;
-        case 2: s = -sr; c = -cr; break;
-        default: s = -cr; c = sr; break;
+    case 0:
+        s = sr;
+        c = cr;
+        break;
+    case 1:
+        s = cr;
+        c = -sr;
+        break;
+    case 2:
+        s = -sr;
+        c = -cr;
+        break;
+    default:
+        s = -cr;
+        c = sr;
+        break;
     }
 }
 
@@ -49,12 +61,12 @@ namespace scalar
 {
 void mulWindow(float* dst, const float* src, const float* win, int n) noexcept;   // dst = src · win
 void addWindowed(float* acc, const float* src, const float* win, int n) noexcept; // acc += src · win
-float dot(const float* a, const float* b, int n) noexcept;                       // Σ a·b (lane order, see top)
+float dot(const float* a, const float* b, int n) noexcept;                        // Σ a·b (lane order, see top)
 // One radix-2 stage of an in-place complex FFT (structure of arrays): for every block of 2·half points,
 // t = x[j + half]·w[j]; x[j + half] = x[j] − t; x[j] += t. w (wr, wi) holds `half` twiddles; n = total points.
 void butterflies(float* re, float* im, const float* wr, const float* wi, int half, int n) noexcept;
-void magSq(float* out, const float* re, const float* im, int n) noexcept;          // re² + im²
-void atan2(float* out, const float* y, const float* x, int n) noexcept;            // |error| < 1e-6 rad; (0, 0) → 0
+void magSq(float* out, const float* re, const float* im, int n) noexcept;            // re² + im²
+void atan2(float* out, const float* y, const float* x, int n) noexcept;              // |error| < 1e-6 rad; (0, 0) → 0
 void rotate(float* re, float* im, const float* cr, const float* ci, int n) noexcept; // (re, im) ·= (cr, ci)
 } // namespace scalar
 
@@ -74,15 +86,30 @@ namespace active = neon;
 namespace active = scalar;
 #endif
 
-inline void mulWindow(float* d, const float* s, const float* w, int n) noexcept { active::mulWindow(d, s, w, n); }
-inline void addWindowed(float* a, const float* s, const float* w, int n) noexcept { active::addWindowed(a, s, w, n); }
-inline float dot(const float* a, const float* b, int n) noexcept { return active::dot(a, b, n); }
+inline void mulWindow(float* d, const float* s, const float* w, int n) noexcept
+{
+    active::mulWindow(d, s, w, n);
+}
+inline void addWindowed(float* a, const float* s, const float* w, int n) noexcept
+{
+    active::addWindowed(a, s, w, n);
+}
+inline float dot(const float* a, const float* b, int n) noexcept
+{
+    return active::dot(a, b, n);
+}
 inline void butterflies(float* re, float* im, const float* wr, const float* wi, int half, int n) noexcept
 {
     active::butterflies(re, im, wr, wi, half, n);
 }
-inline void magSq(float* o, const float* re, const float* im, int n) noexcept { active::magSq(o, re, im, n); }
-inline void atan2(float* o, const float* y, const float* x, int n) noexcept { active::atan2(o, y, x, n); }
+inline void magSq(float* o, const float* re, const float* im, int n) noexcept
+{
+    active::magSq(o, re, im, n);
+}
+inline void atan2(float* o, const float* y, const float* x, int n) noexcept
+{
+    active::atan2(o, y, x, n);
+}
 inline void rotate(float* re, float* im, const float* cr, const float* ci, int n) noexcept
 {
     active::rotate(re, im, cr, ci, n);

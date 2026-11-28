@@ -35,36 +35,102 @@ ParamSpec frames(std::string_view id, std::string_view label, std::string_view s
                  std::int16_t cc, std::string_view reference)
 {
     // Lockable (ParamIndex 1–3, frames).
-    return {.id = id, .label = label, .shortLabel = shortLabel, .group = "PLAYBACK", .type = ParamType::Integer,
-            .minValue = 0, .maxValue = kMaxExactFrames, .defaultValue = defaultValue, .coarseStep = 128,
-            .fineStep = 1, .format = formatFrames, .lockable = true, .midiCc = cc, .scope = ParamScope::Track,
+    return {.id = id,
+            .label = label,
+            .shortLabel = shortLabel,
+            .group = "PLAYBACK",
+            .type = ParamType::Integer,
+            .minValue = 0,
+            .maxValue = kMaxExactFrames,
+            .defaultValue = defaultValue,
+            .coarseStep = 128,
+            .fineStep = 1,
+            .format = formatFrames,
+            .lockable = true,
+            .midiCc = cc,
+            .scope = ParamScope::Track,
             .storage = {.reference = reference}};
 }
 
 void addPlaybackParams(ParamRegistry& r)
 {
-    r.add({.id = "playback.pitch", .label = "PITCH", .shortLabel = "PITCH", .group = "PLAYBACK",
-           .type = ParamType::Continuous, .minValue = -24, .maxValue = 24, .defaultValue = 0, .coarseStep = 1,
-           .fineStep = 0.1f, .unit = "st", .format = formatPitch, .lockable = true, .lfoTarget = true,
-           .stripTarget = true, .bipolar = true, .midiCc = 20, .scope = ParamScope::Track,
+    r.add({.id = "playback.pitch",
+           .label = "PITCH",
+           .shortLabel = "PITCH",
+           .group = "PLAYBACK",
+           .type = ParamType::Continuous,
+           .minValue = -24,
+           .maxValue = 24,
+           .defaultValue = 0,
+           .coarseStep = 1,
+           .fineStep = 0.1f,
+           .unit = "st",
+           .format = formatPitch,
+           .lockable = true,
+           .lfoTarget = true,
+           .stripTarget = true,
+           .bipolar = true,
+           .midiCc = 20,
+           .scope = ParamScope::Track,
            .storage = {.reference = "pitchCent"}});
-    r.add({.id = "playback.timeStretch", .label = "TIME STRETCH", .shortLabel = "STRETCH", .group = "PLAYBACK",
-           .type = ParamType::Enum, .minValue = 0, .maxValue = 2, .defaultValue = 0, .enumLabels = stretchLabels,
-           .lockable = true, .midiCc = 14, .scope = ParamScope::Track, .storage = {.reference = "stretchMode"}});
-    r.add({.id = "playback.loop", .label = "LOOP", .shortLabel = "LOOP", .group = "PLAYBACK", .type = ParamType::Enum,
-           .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels, .lockable = true, .midiCc = 15,
-           .scope = ParamScope::Track, .storage = {.reference = "loop"}});
+    r.add({.id = "playback.timeStretch",
+           .label = "TIME STRETCH",
+           .shortLabel = "STRETCH",
+           .group = "PLAYBACK",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 2,
+           .defaultValue = 0,
+           .enumLabels = stretchLabels,
+           .lockable = true,
+           .midiCc = 14,
+           .scope = ParamScope::Track,
+           .storage = {.reference = "stretchMode"}});
+    r.add({.id = "playback.loop",
+           .label = "LOOP",
+           .shortLabel = "LOOP",
+           .group = "PLAYBACK",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .lockable = true,
+           .midiCc = 15,
+           .scope = ParamScope::Track,
+           .storage = {.reference = "loop"}});
     r.add(frames("playback.start", "START", "START", 0, 21, "startSample"));
     r.add(frames("playback.loopStart", "LOOP START", "LP START", 0, 22, "loopStartSample"));
     r.add(frames("playback.length", "LENGTH", "LENGTH", kMaxExactFrames, 23, "lengthSample")); // whole sample
-    r.add({.id = "playback.reverse", .label = "REVERSE", .shortLabel = "REVERSE", .group = "PLAYBACK",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0,
+    r.add({.id = "playback.reverse",
+           .label = "REVERSE",
+           .shortLabel = "REVERSE",
+           .group = "PLAYBACK",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
            .lockable = true, // ● ParamIndex 21
-           .scope = ParamScope::Track, .storage = {.reference = "bReverse"}});
-    r.add({.id = "playback.gridSnap", .label = "GRID SNAP", .shortLabel = "GRIDSNAP", .group = "PLAYBACK",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .scope = ParamScope::Track});
-    r.add({.id = "playback.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "PLAYBACK",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .scope = ParamScope::Track,
+           .scope = ParamScope::Track,
+           .storage = {.reference = "bReverse"}});
+    r.add({.id = "playback.gridSnap",
+           .label = "GRID SNAP",
+           .shortLabel = "GRIDSNAP",
+           .group = "PLAYBACK",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .scope = ParamScope::Track});
+    r.add({.id = "playback.bypass",
+           .label = "BYPASS",
+           .shortLabel = "BYPASS",
+           .group = "PLAYBACK",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .scope = ParamScope::Track,
            .storage = {.reference = "bBypass"}});
 }
 } // namespace

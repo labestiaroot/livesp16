@@ -101,9 +101,9 @@ public:
         seq.collect(ctx, b.timing, router);
     }
 
-    // Bank: FxSlotBank (applyStepLocks, slot(s).pending()); a template so the stage does not depend on the bank's header.
-    template <class Bank>
-    void applyFxLocks(const trigger::TriggerRouter& router, Bank& bank) noexcept
+    // Bank: FxSlotBank (applyStepLocks, slot(s).pending()); a template so the stage does not depend on the bank's
+    // header.
+    template <class Bank> void applyFxLocks(const trigger::TriggerRouter& router, Bank& bank) noexcept
     {
         for (const auto& e : router.blockEvents())
         {
@@ -127,13 +127,13 @@ private:
     static constexpr int kFxLockSlot = 23; // FX1 k0 (FX2 k0 = 29; sequencer.md "Lockable parameters")
     void mirror(int scene, int pattern) noexcept
     {
-        const SwapSlot slot {SwapSlot::Pattern, static_cast<std::uint8_t>(scene & 15),
-                             static_cast<std::uint8_t>(pattern & 15)};
+        const SwapSlot slot{SwapSlot::Pattern, static_cast<std::uint8_t>(scene & 15),
+                            static_cast<std::uint8_t>(pattern & 15)};
         seq.install(scene, pattern, static_cast<const PatternData*>(swaps_->get(slot)));
     }
 
     const bridge::SwapTable* swaps_ = nullptr;
-    core::ParamId swing_ {}, quantize_ {}, padStarts_ {}, offset_ {}, record_ {}, erase_ {};
+    core::ParamId swing_{}, quantize_{}, padStarts_{}, offset_{}, record_{}, erase_{};
     std::uint8_t lastScene_ = 0, lastPattern_ = 0;
 };
 } // namespace engine::sequencer

@@ -49,7 +49,7 @@ public:
         }
     }
     TestBuffer(const TestBuffer&) = delete;
-    TestBuffer& operator= (const TestBuffer&) = delete;
+    TestBuffer& operator=(const TestBuffer&) = delete;
 
     const SampleBuffer* get() const noexcept { return &buf_; }
     std::uint32_t refs() const noexcept { return buf_.refs.load(); }
@@ -130,7 +130,8 @@ inline double frequency(const std::vector<float>& x, std::size_t from, std::size
     for (std::size_t i = from + 1; i < to; ++i)
         if (x[i - 1] < 0.0f && x[i] >= 0.0f)
         {
-            const double t = static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
+            const double t =
+                static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
             if (first < 0)
                 first = t;
             last = t;

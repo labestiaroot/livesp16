@@ -1,6 +1,7 @@
 #include "services/render/RenderService.h"
 
 #include "core/params/ParamRegistry.h"
+#include "core/util/Realtime.h"
 #include "core/util/chain/ChainPlan.h"
 #include "services/analysis/Analysis.h"
 #include "services/library/SidecarStore.h"
@@ -23,7 +24,7 @@ constexpr double kSongMaxSeconds = 3600.0;           // a song render never runs
 
 core::ParamId idOf(std::string_view id)
 {
-    return core::builtinParams().idOf(id).value_or(core::ParamId {});
+    return core::builtinParams().idOf(id).value_or(core::ParamId{});
 }
 
 bool hasContent(const model::Pattern& p) noexcept
@@ -101,10 +102,9 @@ int firstEmptyTrack(const model::Project& p, int scene) noexcept
 juce::File renderFileFor(const juce::File& dir, const std::string& project, const RenderJob& job)
 {
     const juce::String base = juce::File::createLegalFileName(juce::String(project.empty() ? "Untitled" : project));
-    const juce::String stem = job.source == Source::Arrangement
-                                  ? base + "_ARR_"
-                                  : base + "_" + juce::String((job.scene & 15) + 1) + "_" +
-                                        juce::String((job.pattern & 15) + 1) + "_";
+    const juce::String stem = job.source == Source::Arrangement ? base + "_ARR_"
+                                                                : base + "_" + juce::String((job.scene & 15) + 1) +
+                                                                      "_" + juce::String((job.pattern & 15) + 1) + "_";
     for (int n = 1;; ++n)
     {
         const auto f = dir.getChildFile(stem + juce::String(n) + ".wav");
@@ -114,7 +114,8 @@ juce::File renderFileFor(const juce::File& dir, const std::string& project, cons
 }
 
 Rendered render(const model::Project& source, const RenderJob& job, const SampleSnapshot& samples,
-                const ProjectFeeder& feed, double rate, const std::atomic<bool>* cancel, std::atomic<float>* progress)
+                const ProjectFeeder& feed, double rate, const std::atomic<bool>* cancel, std::atomic<float>* progress,
+                const std::string& pluginsDir)
 {
     Rendered out;
     out.sampleRate = rate;
@@ -174,26 +175,25 @@ Rendered render(const model::Project& source, const RenderJob& job, const Sample
     const double expected = fixedLength ? static_cast<double>(nominal) : songSeconds * rate;
 
     // The engine, the project, the set-up.
-    OfflineEngine e({rate, direct ? 2 : 1});
+    OfflineEngine e({rate, direct ? 2 : 1, pluginsDir});
     core::arrangement::SongStatus status;
     e.begin(*p, samples, feed, song ? &status : nullptr);
     auto& q = e.bridge();
-    q.post(engine::ParamChange {idOf("arrangement.loop"), 0, 0.0f, 0});
-    q.post(engine::ParamChange {idOf("arrangement.play"), 0, song ? 1.0f : 0.0f, 0});
+    q.post(engine::ParamChange{idOf("arrangement.loop"), 0, 0.0f, 0});
+    q.post(engine::ParamChange{idOf("arrangement.play"), 0, song ? 1.0f : 0.0f, 0});
     if (! song && job.source != Source::Scene) // stopped: the switch is immediate
-        q.post(engine::ParamChange {idOf("scene.queue"), 0xFFFF, static_cast<float>(sc * 16 + pat), 0});
+        q.post(engine::ParamChange{idOf("scene.queue"), 0xFFFF, static_cast<float>(sc * 16 + pat), 0});
     if (job.source == Source::Scene) // the chain's first pattern, then the chain (it plays while the scene is current)
     {
-        q.post(engine::ParamChange {idOf("scene.queue"), 0xFFFF, static_cast<float>(sc * 16 + chain.patterns[0]), 0});
+        q.post(engine::ParamChange{idOf("scene.queue"), 0xFFFF, static_cast<float>(sc * 16 + chain.patterns[0]), 0});
         auto* object = new core::chain::ChainPlan(chain);
-        if (! q.post(engine::ObjectSwap {{engine::SwapSlot::ProjectConfig, core::chain::kSwapScene,
-                                          core::chain::kSwapIndex},
-                                         object}))
+        if (! q.post(engine::ObjectSwap{
+                {engine::SwapSlot::ProjectConfig, core::chain::kSwapScene, core::chain::kSwapIndex}, object}))
             core::chain::destroyChainPlan(object);
     }
-    q.post(engine::TransportCmd {engine::TransportCmd::SetTempo, tempo});
+    q.post(engine::TransportCmd{engine::TransportCmd::SetTempo, tempo});
     out.preroll = e.settle();
-    q.post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    q.post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
 
     const int port = direct ? 1 : 0;
     const bool tails = job.tails || job.wrapTail;
@@ -228,7 +228,7 @@ Rendered render(const model::Project& source, const RenderJob& job, const Sample
         // LEAVE / WRAP: pause in the block that contains the end (no trigger of the next pass reaches the tail).
         if (fixedLength && tails && ! paused && done + engine::kBlockFrames > nominal)
         {
-            q.post(engine::TransportCmd {engine::TransportCmd::Stop, 0.0}); // Stop 0 = pause: voices ring on
+            q.post(engine::TransportCmd{engine::TransportCmd::Stop, 0.0}); // Stop 0 = pause: voices ring on
             paused = true;
         }
         e.process();
@@ -311,20 +311,20 @@ core::Result<RenderResult> writeRendered(const Rendered& r, const RenderJob& job
         {
             const float* ch[2] = {r.left.data() + at, r.right.data() + at};
             if (! w.value()->writePlanar(ch, static_cast<int>(std::min(kChunk, r.left.size() - at))))
-                return core::Error {"Cannot write the file", file.getFullPathName().toStdString()};
+                return core::Error{"Cannot write the file", file.getFullPathName().toStdString()};
         }
         if (auto f = w.value()->finish(); ! f)
             return f.error();
     }
     if (job.normalize) // REN-002 → REN-010: the written file, in place
     {
-        const juce::File tmp = file.getSiblingFile(file.getFileNameWithoutExtension() + ".normalizing" +
-                                                   file.getFileExtension());
+        const juce::File tmp =
+            file.getSiblingFile(file.getFileNameWithoutExtension() + ".normalizing" + file.getFileExtension());
         auto n = services::normalize::normalize(file, tmp, job.normalizeDbfs);
         if (! n)
             return n.error();
         if (n.value().changed && ! (file.deleteFile() && tmp.moveFileTo(file)))
-            return core::Error {"Cannot write the file", file.getFullPathName().toStdString()};
+            return core::Error{"Cannot write the file", file.getFullPathName().toStdString()};
         res.normalized = n.value();
     }
     core::model::SampleMetadata meta; // REN-003 / REN-021
@@ -345,8 +345,8 @@ struct RenderService::Job
     RenderJob spec;
     juce::File file;
     int assignScene = -1, assignTrack = -1;
-    std::atomic<bool> cancel {false};
-    std::atomic<float> fraction {0.0f};
+    std::atomic<bool> cancel{false};
+    std::atomic<float> fraction{0.0f};
     bool abandoned = false; // message thread: stop() / the destructor — the completion does nothing
     std::optional<core::Result<RenderResult>> result;
     ProgressFn progress;
@@ -379,7 +379,7 @@ void RenderService::stop()
 void RenderService::setLiveMute(bool on)
 {
     if (env_.live != nullptr)
-        env_.live->post(engine::ParamChange {idOf("render.muteLive"), 0, on ? 1.0f : 0.0f, 0});
+        env_.live->post(engine::ParamChange{idOf("render.muteLive"), 0, on ? 1.0f : 0.0f, 0});
 }
 
 float RenderService::progress() const noexcept
@@ -392,19 +392,21 @@ JobHandle RenderService::start(const model::Project& p, const RenderJob& spec, P
     if (job_)
     {
         if (done)
-            done(core::Error {"A render is already running", "busy"});
+            done(core::Error{"A render is already running", "busy"});
         return 0;
     }
     auto job = std::make_shared<Job>();
     job->handle = next_++;
     job->project = std::make_unique<model::Project>(p); // REN-001: the copy (message thread)
+    if (env_.capturePluginStates)
+        env_.capturePluginStates(*job->project);
     if (env_.samples)
         job->samples = env_.samples();
     job->spec = spec;
     job->spec.repeats = std::max(1, spec.repeats);
     job->progress = std::move(progress);
     job->done = std::move(done);
-    job->file = renderFileFor(env_.outputDir, env_.projectName ? env_.projectName() : std::string {}, spec);
+    job->file = renderFileFor(env_.outputDir, env_.projectName ? env_.projectName() : std::string{}, spec);
     if (spec.toTrack) // REN-004: an empty track, else (Track) the source track
     {
         job->assignScene = spec.scene & 15;
@@ -414,7 +416,7 @@ JobHandle RenderService::start(const model::Project& p, const RenderJob& spec, P
         if (job->assignTrack < 0)
         {
             if (job->done)
-                job->done(core::Error {"No empty track for the render", "render to track"});
+                job->done(core::Error{"No empty track for the render", "render to track"});
             return 0;
         }
     }
@@ -423,9 +425,11 @@ JobHandle RenderService::start(const model::Project& p, const RenderJob& spec, P
     const auto feed = env_.feed;
     const double rate = env_.sampleRate;
     worker_.run(
-        [job, feed, rate]
+        [job, feed, rate, pluginsDir = env_.pluginsDir]
         {
-            auto r = render(*job->project, job->spec, job->samples, feed, rate, &job->cancel, &job->fraction);
+            core::rt::enableFlushToZero(); // RED-08: ensure worker thread runs with FPSCR FZ|DN
+            auto r =
+                render(*job->project, job->spec, job->samples, feed, rate, &job->cancel, &job->fraction, pluginsDir);
             job->samples = {}; // the references go as soon as the audio is rendered
             if (r.cancelled)
             {
@@ -443,7 +447,8 @@ JobHandle RenderService::start(const model::Project& p, const RenderJob& spec, P
             if (job_ == job)
                 job_.reset();
             setLiveMute(false); // REN-005: restored on done or cancel
-            auto result = job->result ? std::move(*job->result) : core::Result<RenderResult>(core::Error {"Render failed"});
+            auto result =
+                job->result ? std::move(*job->result) : core::Result<RenderResult>(core::Error{"Render failed"});
             if (result && ! result.value().cancelled && job->assignTrack >= 0)
             {
                 result.value().assignedScene = job->assignScene;

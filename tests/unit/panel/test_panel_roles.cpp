@@ -142,7 +142,7 @@ TEST_CASE("controls: every §2.1 input control has a source on the imx6 platform
     std::set<io::Control> noField;
     for (const auto& v : *table["no_wire_field"].getArray())
         noField.insert(*io::controlFromName(v.toString().toStdString()));
-    CHECK(noField == std::set {io::Control::AfsCutoff, io::Control::AfsResonance});
+    CHECK(noField == std::set{io::Control::AfsCutoff, io::Control::AfsResonance});
     for (const auto c : io::referenceInputControls())
     {
         INFO(io::nameOf(c));

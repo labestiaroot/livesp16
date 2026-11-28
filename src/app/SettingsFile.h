@@ -1,6 +1,6 @@
-// The app's settings (platform::Settings, platform/Platform.h): defaults, then the key=value lines of the platform's settings
-// file, then every <PREFIX>_<KEY> environment variable. Keys are normalised to lower case, so any key the
-// app or a platform reads can come from either source — not only the keys of the defaults table:
+// The app's settings (platform::Settings, platform/Platform.h): defaults, then the key=value lines of the platform's
+// settings file, then every <PREFIX>_<KEY> environment variable. Keys are normalised to lower case, so any key the app
+// or a platform reads can come from either source — not only the keys of the defaults table:
 //   file line   `Input_Trace = 0`            → input_trace=0   (key trimmed + lower case, value trimmed, '#' comments)
 //   environment `<PREFIX>_LAMP_LOG=1`        → lamp_log=1
 //   environment `<PREFIX>_LIVE__INPUTLATENCY=96` → live.inputlatency=96   ("__" = "."; a shell variable name
@@ -20,10 +20,10 @@ using Settings = platform::Settings;
 
 struct SettingsOrigin
 {
-    std::string file;          // the settings file that was looked at
-    bool fileFound = false;    // it existed and was read
-    int fileKeys = 0;          // keys set by it
-    int envKeys = 0;           // keys set by <PREFIX>_<KEY> variables
+    std::string file;       // the settings file that was looked at
+    bool fileFound = false; // it existed and was read
+    int fileKeys = 0;       // keys set by it
+    int envKeys = 0;        // keys set by <PREFIX>_<KEY> variables
 };
 
 std::string normaliseSettingsKey(std::string_view raw); // trim, lower case, "__" → "."

@@ -24,8 +24,8 @@ BENCH(afs_model, 45000)
     slot.setField(AfsField::EnvAmount, 60);
     slot.setField(AfsField::EnvDecay, 40);
     slot.prepare(44100.0, N);
-    const engine::trigger::TriggerEvent ev {0, 100, 0, engine::trigger::TriggerKind::Full,
-                                            engine::trigger::TriggerSource::Sequencer, 7, false, nullptr};
+    const engine::trigger::TriggerEvent ev{
+        0, 100, 0, engine::trigger::TriggerKind::Full, engine::trigger::TriggerSource::Sequencer, 7, false, nullptr};
     int iter = 0;
     state.run(
         [&]

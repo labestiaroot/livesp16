@@ -4,10 +4,10 @@
 // i.e. the A9 budget with a 10× host/A9 speed ratio (our assumption; the device number comes from the emulator /
 // hardware FRAME lines, emulator timings are relative only).
 #include "core/params/ParamRegistry.h"
+#include "tests/bench/harness/Bench.h"
 #include "tests/fakes/FakeEngineBridge.h"
 #include "tests/fakes/OffscreenRenderer.h"
 #include "ui/shell/Shell.h"
-#include "tests/bench/harness/Bench.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -92,7 +92,8 @@ TEST_CASE("ui_frame: full frame build of HOME through the Shell", "[bench][ui]")
     const auto popup = measure(5000, frame);
     std::printf("BENCH ui_frame home+list+toast: p50 %.4f ms p95 %.4f ms max %.4f ms, %zu commands\n", popup.p50,
                 popup.p95, popup.max, dl.commands().size());
-    bench::record("ui_frame_home", bench::msToCycles(kHostGateMs), bench::msToCycles(home.p50), bench::msToCycles(home.p95));
+    bench::record("ui_frame_home", bench::msToCycles(kHostGateMs), bench::msToCycles(home.p50),
+                  bench::msToCycles(home.p95));
     bench::record("ui_frame_home_popup", bench::msToCycles(kHostGateMs), bench::msToCycles(popup.p50),
                   bench::msToCycles(popup.p95));
     CHECK(home.p95 <= kHostGateMs);

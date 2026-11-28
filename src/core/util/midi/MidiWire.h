@@ -2,7 +2,8 @@
 // 02-features/midi.md MID-001/070, sync-and-transport.md SYN-011/020).
 //
 //   MIDI port thread (io/midi, one per input) ──pushIn (SPSC per port)──────▶ audio thread (engine/midi)
-//                                             ──pushForward (SPSC per port)─▶ MIDI sender thread (merge / thru, MID-002)
+//                                             ──pushForward (SPSC per port)─▶ MIDI sender thread (merge / thru,
+//                                             MID-002)
 //   audio thread ──pushOut (SPSC, sample-stamped)──────────────────────────▶ MIDI sender thread (io/midi/MidiSender)
 //   audio thread ──publishAnchor (seqlock, once per device period)─────────▶ sender (sample time → monotonic time)
 //   audio thread ──pushUi (SPSC)───────────────────────────────────────────▶ message thread (CC → model, activity)
@@ -24,10 +25,10 @@
 
 namespace core::midi
 {
-constexpr int kMaxPorts = 8;               // input ports and output ports, each (DIN + USB on the device; 8 is ours)
-constexpr std::size_t kInQueue = 512;      // per input port: ≥ 160 ms of a saturated 31.25 kbit/s DIN stream
-constexpr std::size_t kOutQueue = 2048;    // engine → sender (all ports)
-constexpr std::size_t kUiQueue = 1024;     // engine → message thread
+constexpr int kMaxPorts = 8;            // input ports and output ports, each (DIN + USB on the device; 8 is ours)
+constexpr std::size_t kInQueue = 512;   // per input port: ≥ 160 ms of a saturated 31.25 kbit/s DIN stream
+constexpr std::size_t kOutQueue = 2048; // engine → sender (all ports)
+constexpr std::size_t kUiQueue = 1024;  // engine → message thread
 // ParamChange scope of the project-open marker (io::midi::postMidiSettings → engine::midi::MidiEngine): a MIDI track
 // value (midi.note1 … midi.mode) posted with it resets every scene's MIDI track values to their defaults (the
 // ParamSpec defaults), so only the new project's differences follow.
@@ -51,7 +52,7 @@ constexpr int legalPortMode(int port, int mode) noexcept
 struct MidiEvent
 {
     std::uint8_t port = 0, size = 0;
-    std::uint8_t bytes[3] {};
+    std::uint8_t bytes[3]{};
     std::int64_t hostTimeNs = 0; // CLOCK_MONOTONIC at arrival
 };
 
@@ -59,7 +60,7 @@ struct MidiEvent
 struct MidiOutEvent
 {
     std::uint8_t port = 0, size = 0;
-    std::uint8_t bytes[3] {};
+    std::uint8_t bytes[3]{};
     std::int64_t sampleTime = 0; // engine frame index (frames rendered since prepare)
 };
 
@@ -72,18 +73,27 @@ struct ClockAnchor
     double nsPerFrame = 1.0e9 / 44100.0;
     bool valid = false;
     // Monotonic time of engine frame `f` (fractional frames allowed).
-    double timeOf(double f) const noexcept { return static_cast<double>(hostNs) + (f - static_cast<double>(frame)) * nsPerFrame; }
+    double timeOf(double f) const noexcept
+    {
+        return static_cast<double>(hostNs) + (f - static_cast<double>(frame)) * nsPerFrame;
+    }
 };
 
 // Engine → message thread: an incoming CC the engine applied (the UI writes the model with a non-undoable, coalesced
 // command), MIDI activity per port (LEDs), and the followed tempo.
 struct UiEvent
 {
-    enum class Kind : std::uint8_t { Param, Activity, Tempo, SceneSelect } kind = Kind::Param;
+    enum class Kind : std::uint8_t
+    {
+        Param,
+        Activity,
+        Tempo,
+        SceneSelect
+    } kind = Kind::Param;
     std::uint8_t port = 0;
-    std::uint16_t scope = 0;  // Param: the ParamChange scope; SceneSelect: scene × 16 + pattern
-    std::uint16_t param = 0;  // Param: ParamId.value
-    float value = 0.0f;       // Param: the applied value; Tempo: BPM (display, rounded with hysteresis)
+    std::uint16_t scope = 0; // Param: the ParamChange scope; SceneSelect: scene × 16 + pattern
+    std::uint16_t param = 0; // Param: ParamId.value
+    float value = 0.0f;      // Param: the applied value; Tempo: BPM (display, rounded with hysteresis)
 };
 
 struct CcTable; // core/util/midi/CcTable.h
@@ -193,7 +203,10 @@ public:
         if (valid(port))
             offset_[static_cast<std::size_t>(port)].store(static_cast<std::int16_t>(ms), std::memory_order_relaxed);
     }
-    void setOutputLatencyMs(int ms) noexcept { latency_.store(static_cast<std::int16_t>(ms), std::memory_order_relaxed); }
+    void setOutputLatencyMs(int ms) noexcept
+    {
+        latency_.store(static_cast<std::int16_t>(ms), std::memory_order_relaxed);
+    }
 
     // ---- any thread ----
     int portMode(int port) const noexcept
@@ -225,21 +238,21 @@ private:
         return false;
     }
 
-    std::array<SpscQueue<MidiEvent, kInQueue>, kMaxPorts> in_ {};
-    std::array<SpscQueue<MidiEvent, kInQueue>, kMaxPorts> forward_ {};
-    SpscQueue<MidiOutEvent, kOutQueue> out_ {};
-    SpscQueue<UiEvent, kUiQueue> ui_ {};
-    std::atomic<std::uint32_t> seq_ {0};
-    std::atomic<std::int64_t> frame_ {0}, hostNs_ {0};
-    std::atomic<double> nsPerFrame_ {1.0e9 / 44100.0};
-    std::atomic<bool> valid_ {false};
-    std::atomic<const CcTable*> cc_ {nullptr};
-    std::atomic<std::uint32_t> outputs_ {0}, inputs_ {0};
-    std::array<std::atomic<std::uint32_t>, kMaxPorts> generation_ {};
-    std::array<std::atomic<std::int8_t>, kMaxPorts> mode_ {};
-    std::array<std::atomic<std::int16_t>, kMaxPorts> offset_ {};
-    std::atomic<std::int16_t> latency_ {12};
-    std::atomic<std::uint64_t> inDropped_ {0}, outDropped_ {0}, uiDropped_ {0}, forwardDropped_ {0};
+    std::array<SpscQueue<MidiEvent, kInQueue>, kMaxPorts> in_{};
+    std::array<SpscQueue<MidiEvent, kInQueue>, kMaxPorts> forward_{};
+    SpscQueue<MidiOutEvent, kOutQueue> out_{};
+    SpscQueue<UiEvent, kUiQueue> ui_{};
+    std::atomic<std::uint32_t> seq_{0};
+    std::atomic<std::int64_t> frame_{0}, hostNs_{0};
+    std::atomic<double> nsPerFrame_{1.0e9 / 44100.0};
+    std::atomic<bool> valid_{false};
+    std::atomic<const CcTable*> cc_{nullptr};
+    std::atomic<std::uint32_t> outputs_{0}, inputs_{0};
+    std::array<std::atomic<std::uint32_t>, kMaxPorts> generation_{};
+    std::array<std::atomic<std::int8_t>, kMaxPorts> mode_{};
+    std::array<std::atomic<std::int16_t>, kMaxPorts> offset_{};
+    std::atomic<std::int16_t> latency_{12};
+    std::atomic<std::uint64_t> inDropped_{0}, outDropped_{0}, uiDropped_{0}, forwardDropped_{0};
 };
 
 // The process's live hub (the engine the app runs). claimLiveHub succeeds only when none is claimed (first wins: the

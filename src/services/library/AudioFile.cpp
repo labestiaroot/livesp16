@@ -319,6 +319,61 @@ Result<AudioFileInfo> probeAiff(juce::InputStream& s, std::int64_t fileSize, boo
     return r;
 }
 
+// Fast header-only FLAC STREAMINFO probe (fits within HeadStream's 4 KB initial read, preserving LIB-010 budget).
+Result<AudioFileInfo> probeFlac(juce::InputStream& s, std::int64_t fileSize)
+{
+    constexpr std::int64_t kMinFlacHeaderBytes = 42; // 4 ("fLaC") + 4 (metadata header) + 34 (STREAMINFO)
+    if (fileSize < kMinFlacHeaderBytes)
+        return damaged("FLAC header too short");
+    unsigned char hdr[4];
+    if (! s.setPosition(4) || ! readExact(s, hdr, 4))
+        return damaged("FLAC metadata header");
+    const std::uint8_t blockType = hdr[0] & 0x7Fu;
+    const std::uint32_t blockLen =
+        (static_cast<std::uint32_t>(hdr[1]) << 16) | (static_cast<std::uint32_t>(hdr[2]) << 8) | hdr[3];
+    if (blockType != 0 || blockLen < 34 || static_cast<std::int64_t>(8 + blockLen) > fileSize)
+        return damaged("FLAC STREAMINFO");
+
+    unsigned char si[34];
+    if (! readExact(s, si, 34))
+        return damaged("FLAC STREAMINFO payload");
+    const int minBlock = be16(si);
+    const int maxBlock = be16(si + 2);
+    if (minBlock < 16 || maxBlock < minBlock || maxBlock > 65535)
+        return damaged("FLAC block size");
+
+    const std::uint32_t rate = (static_cast<std::uint32_t>(si[10]) << 12) | (static_cast<std::uint32_t>(si[11]) << 4) |
+                               (static_cast<std::uint32_t>(si[12]) >> 4);
+    const int channels = ((si[12] >> 1) & 0x07) + 1;
+    const int bits = (((si[12] & 0x01) << 4) | ((si[13] >> 4) & 0x0F)) + 1;
+    const std::int64_t totalSamples = (static_cast<std::int64_t>(si[13] & 0x0F) << 32) |
+                                      (static_cast<std::int64_t>(si[14]) << 24) |
+                                      (static_cast<std::int64_t>(si[15]) << 16) |
+                                      (static_cast<std::int64_t>(si[16]) << 8) | static_cast<std::int64_t>(si[17]);
+
+    if (channels < 1 || channels > 2)
+        return unsupported("FLAC channel count (1-2 ch only)");
+    if (bits != 16 && bits != 24)
+        return unsupported("FLAC bit depth (16/24-bit only)");
+    if (rate < 1000 || rate > 192000)
+        return unsupported("FLAC sample rate (<= 192 kHz only)");
+    if (totalSamples <= 0 || totalSamples > 0x7FFFFFFFLL)
+        return damaged("FLAC frame count");
+
+    AudioFileInfo info;
+    info.container = AudioContainer::Flac;
+    info.encoding = bits == 16 ? PcmEncoding::S16 : PcmEncoding::S24;
+    info.bigEndian = false;
+    info.channels = channels;
+    info.sampleRate = static_cast<double>(rate);
+    info.bitsPerSample = bits;
+    info.bytesPerFrame = (bits / 8) * channels;
+    info.frames = totalSamples;
+    info.dataOffset = 4;
+    info.dataBytes = fileSize - 4;
+    return info;
+}
+
 template <typename Load>
 void convertWith(const unsigned char* src, int stride, int srcChannels, std::int64_t frames, float* const* out,
                  int outChannels, Load load) noexcept
@@ -407,9 +462,11 @@ Result<AudioFileInfo> probeAudio(juce::InputStream& s)
         return probeWav(s, fileSize);
     if (tagIs(h, "FORM") && (tagIs(h + 8, "AIFF") || tagIs(h + 8, "AIFC")))
         return probeAiff(s, fileSize, tagIs(h + 8, "AIFC"));
+    if (tagIs(h, "fLaC"))
+        return probeFlac(s, fileSize);
     if (tagIs(h, "RIFX") || tagIs(h, "RF64"))
         return unsupported("RIFX/RF64");
-    return unsupported("not a WAV or AIFF file");
+    return unsupported("not a WAV, AIFF or FLAC file");
 }
 
 namespace
@@ -424,7 +481,9 @@ public:
         const int fd = ::open(f.getFullPathName().toRawUTF8(), O_RDONLY);
         if (fd < 0)
             return;
-        struct stat st{};
+        struct stat st
+        {
+        };
         if (::fstat(fd, &st) == 0)
         {
             size_ = static_cast<std::int64_t>(st.st_size);
@@ -489,7 +548,7 @@ bool isAudioFileName(const juce::String& name)
     if (name.startsWithChar('.'))
         return false;
     const auto ext = juce::File::createFileWithoutCheckingPath(name).getFileExtension().toLowerCase();
-    return ext == ".wav" || ext == ".wave" || ext == ".aif" || ext == ".aiff" || ext == ".aifc";
+    return ext == ".wav" || ext == ".wave" || ext == ".aif" || ext == ".aiff" || ext == ".aifc" || ext == ".flac";
 }
 
 void convertPcm(const unsigned char* src, PcmEncoding enc, bool be, int srcChannels, std::int64_t frames,

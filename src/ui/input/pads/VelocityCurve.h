@@ -11,7 +11,17 @@
 
 namespace ui::input::pads
 {
-enum class VelocityCurve : std::uint8_t { Hard3, Hard2, Hard1, Linear, Soft1, Soft2, Soft3, Fixed }; // pads.velocityCurve
+enum class VelocityCurve : std::uint8_t
+{
+    Hard3,
+    Hard2,
+    Hard1,
+    Linear,
+    Soft1,
+    Soft2,
+    Soft3,
+    Fixed
+}; // pads.velocityCurve
 
 int applyVelocityCurve(int raw, VelocityCurve, int fixed) noexcept;
 } // namespace ui::input::pads

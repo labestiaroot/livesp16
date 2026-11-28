@@ -43,6 +43,6 @@ constexpr ShiftRange shiftRange(int length, ShiftArea area, int bar) noexcept
     if (area == ShiftArea::All)
         return {0, len};
     const int first = (bar < 0 ? 0 : (bar > 3 ? 3 : bar)) * 16;
-    return first >= len ? ShiftRange {first, 0} : ShiftRange {first, len - first < 16 ? len - first : 16};
+    return first >= len ? ShiftRange{first, 0} : ShiftRange{first, len - first < 16 ? len - first : 16};
 }
 } // namespace core::perf

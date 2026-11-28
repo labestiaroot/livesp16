@@ -20,7 +20,8 @@ bool Flags::isOn(std::string_view flag) const
 {
     if (flag.empty())
         return true;
-    auto on = [this](std::string_view key) {
+    auto on = [this](std::string_view key)
+    {
         const auto v = value(key);
         return v.has_value() && *v >= 0.5f;
     };
@@ -60,7 +61,8 @@ std::optional<float> environmentValue(std::string_view key)
 
 Flags& flags()
 {
-    static Flags f = [] {
+    static Flags f = []
+    {
         Flags x;
         x.setSource(&environmentValue);
         return x;

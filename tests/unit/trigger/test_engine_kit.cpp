@@ -17,10 +17,13 @@
 
 namespace
 {
-constexpr int kHitFrames = 11025;  // 250 ms at 44.1 kHz (the check's spacing)
+constexpr int kHitFrames = 11025;   // 250 ms at 44.1 kHz (the check's spacing)
 constexpr int kSampleFrames = 4410; // 100 ms one-shots (tools/gen-test-kit.py)
 
-double hz(int pad) { return 220.0 * std::pow(2.0, pad / 12.0); } // 16 semitones from A3: one pitch per pad
+double hz(int pad)
+{
+    return 220.0 * std::pow(2.0, pad / 12.0);
+} // 16 semitones from A3: one pitch per pad
 
 std::vector<float> oneShot(int pad)
 {
@@ -39,7 +42,10 @@ std::vector<float> oneShot(int pad)
     return s;
 }
 
-double dbfs(float v) { return 20.0 * std::log10(static_cast<double>(v)); }
+double dbfs(float v)
+{
+    return 20.0 * std::log10(static_cast<double>(v));
+}
 } // namespace
 
 TEST_CASE("trigger.engine: 16 pads play a 16-sample kit with clean levels (pad/kit check, in-process)",
@@ -56,8 +62,8 @@ TEST_CASE("trigger.engine: 16 pads play a 16-sample kit with clean levels (pad/k
         for (int t = 0; t < 16; ++t)
         {
             core::audio::retain(kit[static_cast<std::size_t>(t)]->get());
-            REQUIRE(e.bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, t),
-                                                         kit[static_cast<std::size_t>(t)]->get()}));
+            REQUIRE(e.bridge().post(
+                engine::ObjectSwap{engine::voice::trackSampleSlot(0, t), kit[static_cast<std::size_t>(t)]->get()}));
         }
         enginetest::render(e, 4096, 256); // installs the kit; the test tone stops
         std::vector<float> l, r;
@@ -76,7 +82,7 @@ TEST_CASE("trigger.engine: 16 pads play a 16-sample kit with clean levels (pad/k
             INFO("pad " << p + 1);
             const auto h0 = static_cast<std::size_t>(p * kHitFrames);
             const std::size_t sounding = h0 + kSampleFrames + 512; // the sample + one period of trigger latency
-            CHECK(enginetest::peak(l, h0, sounding) > 0.05f); // it sounds…
+            CHECK(enginetest::peak(l, h0, sounding) > 0.05f);      // it sounds…
             CHECK(std::fabs(voicetest::frequency(l, h0 + 1024, h0 + 3584) / hz(p) - 1.0) < 0.01); // …its own sample
             CHECK(enginetest::peak(l, sounding, h0 + kHitFrames) < 1e-4f); // and stops before the next hit
             for (const auto* ch : {&l, &r})

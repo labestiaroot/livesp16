@@ -50,10 +50,10 @@ private:
     static constexpr int kIndices = core::ampenv::kInfinityIndex + 1;
     double sampleRate_ = 0.0, bpm_ = 0.0;
     int bypassFrames_ = 88;
-    Segment declickAttack_ {};
-    std::array<Segment, kIndices> attack_ {}, release_ {};
-    std::array<std::int32_t, kIndices> hold_ {};
-    std::array<Segment, core::ampenv::kSyncSteps> syncAttack_ {}, syncRelease_ {};
-    std::array<std::int32_t, core::ampenv::kSyncSteps> syncHold_ {};
+    Segment declickAttack_{};
+    std::array<Segment, kIndices> attack_{}, release_{};
+    std::array<std::int32_t, kIndices> hold_{};
+    std::array<Segment, core::ampenv::kSyncSteps> syncAttack_{}, syncRelease_{};
+    std::array<std::int32_t, core::ampenv::kSyncSteps> syncHold_{};
 };
 } // namespace engine::modulation

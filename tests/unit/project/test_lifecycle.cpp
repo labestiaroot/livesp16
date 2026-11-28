@@ -3,8 +3,8 @@
 #include "ProjectTestSupport.h"
 
 #include "services/library/SidecarStore.h"
-#include "tests/fakes/FakeEngineBridge.h"
 #include "services/store/CodecRegistry.h"
+#include "tests/fakes/FakeEngineBridge.h"
 
 #include "services/store/Migrations.h"
 
@@ -42,7 +42,7 @@ TEST_CASE("project.lifecycle: create, save, edit, save, open round trip with dir
     CHECK_FALSE(env.store().dirty());
     CHECK_FALSE(env.store().hasFile());
     CHECK(env.project().settings.tempo == 120.0); // PRJ-002
-    CHECK(env.store().create("Beat").ok()); // not on disk yet: the name is free
+    CHECK(env.store().create("Beat").ok());       // not on disk yet: the name is free
     setTempo(env.bus, 99.0);
     CHECK(env.store().dirty());
     REQUIRE(env.save(SaveKind::Save, {}).ok());
@@ -66,7 +66,7 @@ TEST_CASE("project.lifecycle: create, save, edit, save, open round trip with dir
 TEST_CASE("project.lifecycle: a load posts Stop(1) before anything else", "[project]")
 {
     fakes::FakeEngineBridge bridge;
-    services::library::Workers workers {1};
+    services::library::Workers workers{1};
     core::CommandBus bus;
     libtest::TempDir tmp("stop");
     st::ProjectStore store(bus, workers, {.projectsDir = tmp.dir().getChildFile("Projects")});
@@ -138,8 +138,8 @@ TEST_CASE("project.lifecycle: save as and save to", "[project]")
     CHECK(usb.getChildFile("Two.sixteen/samples/snare.wav").existsAsFile());
     st::StoreConfig cfg; // a store that lists the volume
     cfg.projectsDir = env.projects();
-    cfg.externalFolders = [usb] { return std::vector<juce::File> {usb}; };
-    services::library::Workers w {1};
+    cfg.externalFolders = [usb] { return std::vector<juce::File>{usb}; };
+    services::library::Workers w{1};
     core::CommandBus b2;
     st::ProjectStore lister(b2, w, cfg);
     const auto all = lister.list(st::SortBy::Name);
@@ -210,7 +210,8 @@ TEST_CASE("project.atomic: a failed rename keeps the old project and reports the
         CHECK(tree(bundle) == before);         // PRJ-011: the old project is intact
         CHECK(env.store().dirty());
         // No temp / sealed / backup leftovers next to it.
-        for (const auto& e : juce::RangedDirectoryIterator(env.projects(), false, "*", juce::File::findFilesAndDirectories))
+        for (const auto& e :
+             juce::RangedDirectoryIterator(env.projects(), false, "*", juce::File::findFilesAndDirectories))
             CHECK(e.getFile() == bundle);
         auto back = st::openProject(bundle);
         REQUIRE(back.ok());
@@ -342,7 +343,8 @@ TEST_CASE("project.load: a newer format opens read-only and Save refuses it (PRJ
     env.projects().createDirectory();
     REQUIRE(st::saveProject(*p, bundle).ok());
     auto meta = bundle.getChildFile("meta.json").loadFileAsString();
-    meta = meta.replaceFirstOccurrenceOf("\"version\": " + juce::String(services::store::kSchemaVersion), "\"version\": 99");
+    meta = meta.replaceFirstOccurrenceOf("\"version\": " + juce::String(services::store::kSchemaVersion),
+                                         "\"version\": 99");
     REQUIRE(bundle.getChildFile("meta.json").replaceWithText(meta));
     st::LoadReport report;
     REQUIRE(env.open(bundle, &report).ok());

@@ -67,7 +67,7 @@ TEST_CASE("edit.steps: compactLocks orders records by first use and drops unrefe
     m::Pattern p = m::defaultPattern();
     edittest::putStep(p, 10, 0, 1, 1, 1.0f);
     edittest::putStep(p, 2, 0, 1, 2, 2.0f);
-    p.locks.push_back({}); // orphan
+    p.locks.push_back({});          // orphan
     p.steps[20][4].lockIndex = 999; // out of range
     ce::compactLocks(p);
     REQUIRE(p.locks.size() == 2);
@@ -88,7 +88,8 @@ TEST_CASE("edit.steps: the change paths name the slots and expand tracks into th
     CHECK(c.touches("scene[2].track[7].mute"));
     CHECK(c.touches("scene[2].track[7].insertFx[0]"));
     CHECK(c.touches("scene[2].track[7].insertFx[1]"));
-    CHECK(std::none_of(c.paths().begin(), c.paths().end(), [](const std::string& p) { return p == "scene[2].track[7]"; }));
+    CHECK(std::none_of(c.paths().begin(), c.paths().end(),
+                       [](const std::string& p) { return p == "scene[2].track[7]"; }));
     CHECK(std::none_of(c.paths().begin(), c.paths().end(),
                        [](const std::string& p) { return p.find("queue") != std::string::npos; }));
     core::ChangeSet s;
@@ -113,7 +114,7 @@ TEST_CASE("edit.steps: hold COPY + steps, release, hold PASTE + a step: the pane
     ce::StepCopyGesture g(editor);
     b.project().scenes[0].patterns[0].length = 32;
     const m::Pattern src = b.pattern(0, 0);
-    g.setTarget(0, 0, 2, 1); // track 3, page 2 shown (steps 17…32)
+    g.setTarget(0, 0, 2, 1);   // track 3, page 2 shown (steps 17…32)
     CHECK_FALSE(g.stepKey(1)); // nothing held: the step keys belong to the sequencer
     g.copyPressed();
     CHECK(g.active());

@@ -34,7 +34,8 @@ int rankOf(std::string_view group) noexcept
 std::string upper(std::string_view s)
 {
     std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     return out;
 }
 
@@ -129,8 +130,9 @@ std::string_view targetPath(const core::ParamRegistry& reg, core::ParamId id)
         const std::string_view module = slot >= 0 ? (slot == 0 ? "FX1" : "FX2")
                                                   : (rankOf(spec.group) == 4 ? std::string_view("MIXER") : spec.group);
         // FX targets name their effect (utility.md: "FX1 › FILTER CUT OFF"), by its id upper-cased.
-        it = paths.emplace(id.value, std::string(module) + " \xE2\x80\xBA " +
-                                         (slot >= 0 ? upper(effect) + " " : std::string()) + upper(spec.label))
+        it = paths
+                 .emplace(id.value, std::string(module) + " \xE2\x80\xBA " +
+                                        (slot >= 0 ? upper(effect) + " " : std::string()) + upper(spec.label))
                  .first;
     }
     return it->second;
@@ -145,6 +147,6 @@ bool targetStale(const core::ParamRegistry& reg, core::ParamId id, int scene0, i
     if (slot < 0)
         return false;
     return ui::fx::environment().slotAccess().effect(slot == 0 ? ui::fx::Slot::Fx1 : ui::fx::Slot::Fx2, scene0 & 15,
-                                                    track0 & 15) != effect;
+                                                     track0 & 15) != effect;
 }
 } // namespace ui::m4

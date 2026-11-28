@@ -38,7 +38,7 @@ TrackVoice::~TrackVoice()
 
 void TrackVoice::prepare(double sampleRate, int maxBlock)
 {
-    (void) maxBlock; // the engine block is fixed at 64 frames
+    (void)maxBlock; // the engine block is fixed at 64 frames
     engineRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
     fadeFrames_ = msToFrames(kFadeMs, engineRate_);
     endHead(main_);
@@ -112,7 +112,10 @@ void TrackVoice::update(const PlaybackParams& params) noexcept
     setHeadRegion(main_, note_.region);
 }
 
-void TrackVoice::setQuality(InterpolatorKind kind) noexcept { quality_ = kind; }
+void TrackVoice::setQuality(InterpolatorKind kind) noexcept
+{
+    quality_ = kind;
+}
 
 float TrackVoice::totalCents() const noexcept
 {
@@ -144,30 +147,30 @@ void TrackVoice::updateRate() noexcept
     const float c = totalCents();
     switch (playMode_)
     {
-        case StretchMode::Off:
-            if (c != appliedCents_)
-            {
-                appliedCents_ = c;
-                main_.step = stepFor(c);
-            }
-            break;
-        case StretchMode::MasterTempo:
-            stretch_.blockStart(stretch_.plan(StretchMode::MasterTempo, c, main_.buf));
-            if (stretch_.active())
-                break;
-            playMode_ = StretchMode::Resample; // the backend became "none": the note continues resampled
-            appliedRate_ = 0.0;
-            [[fallthrough]];
-        case StretchMode::Resample:
+    case StretchMode::Off:
+        if (c != appliedCents_)
         {
-            const double rate = stretch_.plan(StretchMode::Resample, c, main_.buf).rate;
-            if (rate != appliedRate_)
-            {
-                appliedRate_ = rate;
-                main_.step = stepForRate(rate);
-            }
-            break;
+            appliedCents_ = c;
+            main_.step = stepFor(c);
         }
+        break;
+    case StretchMode::MasterTempo:
+        stretch_.blockStart(stretch_.plan(StretchMode::MasterTempo, c, main_.buf));
+        if (stretch_.active())
+            break;
+        playMode_ = StretchMode::Resample; // the backend became "none": the note continues resampled
+        appliedRate_ = 0.0;
+        [[fallthrough]];
+    case StretchMode::Resample:
+    {
+        const double rate = stretch_.plan(StretchMode::Resample, c, main_.buf).rate;
+        if (rate != appliedRate_)
+        {
+            appliedRate_ = rate;
+            main_.step = stepForRate(rate);
+        }
+        break;
+    }
     }
 }
 
@@ -188,12 +191,12 @@ void TrackVoice::handOffToTail(float gainScale) noexcept
     {
         endHead(cut_);
         cut_ = tail_;
-        tail_ = Head {};
+        tail_ = Head{};
         fadeHead(cut_, kSeamFrames);
     }
     const int left = main_.fadeLeft;
     tail_ = main_; // the buffer reference moves with the head
-    main_ = Head {};
+    main_ = Head{};
     tail_.gain *= gainScale > 0.0f ? gainScale : 0.0f;
     tail_.fadeLeft = 0;
     if (tail_.gain <= 0.0f)
@@ -226,13 +229,17 @@ void TrackVoice::apply(const Event& e) noexcept
     {
         switch (stretch_.begin(stretch_.plan(StretchMode::MasterTempo, appliedCents_, sample_)))
         {
-            case stretch::VoiceStretch::Start::Stretched: step = stepForRate(1.0); break;
-            case stretch::VoiceStretch::Start::Deferred: // the priming budget is spent: frame 0 of the next block
-                deferred_ = true;
-                deferredEvent_ = e;
-                deferredEvent_.frame = 0;
-                return;
-            case stretch::VoiceStretch::Start::Resample: playMode_ = StretchMode::Resample; break;
+        case stretch::VoiceStretch::Start::Stretched:
+            step = stepForRate(1.0);
+            break;
+        case stretch::VoiceStretch::Start::Deferred: // the priming budget is spent: frame 0 of the next block
+            deferred_ = true;
+            deferredEvent_ = e;
+            deferredEvent_.frame = 0;
+            return;
+        case stretch::VoiceStretch::Start::Resample:
+            playMode_ = StretchMode::Resample;
+            break;
         }
     }
     if (playMode_ == StretchMode::Resample)

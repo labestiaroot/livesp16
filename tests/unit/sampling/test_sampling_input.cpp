@@ -27,7 +27,7 @@ TEST_CASE("sampling.threshold: −60…−20 dB in 1 dB steps, OFF and PLAY have
 
 TEST_CASE("sampling.threshold: first frame strictly above the threshold on either channel", "[sampling][threshold]")
 {
-    float l[64] {}, r[64] {};
+    float l[64]{}, r[64]{};
     const float thr = thresholdGain(21); // −40 dB
     CHECK(scalar::firstAbove(l, r, 64, thr) == -1);
     l[37] = thr; // equal is not above
@@ -66,7 +66,7 @@ TEST_CASE("sampling.threshold: NEON first-crossing equals the scalar reference",
 
 TEST_CASE("sampling.input: limiter OFF passes the raw input; ON shapes only above −3 dBFS", "[sampling][input]")
 {
-    engine::stages::BlockBuffers b {};
+    engine::stages::BlockBuffers b{};
     alignas(16) float inL[64], inR[64];
     for (int i = 0; i < 64; ++i)
     {

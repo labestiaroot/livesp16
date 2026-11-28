@@ -5,9 +5,9 @@
 //   the state is advanced before each value), value = (x >> 8) · 2^-23 − 1 (exact in float32).
 //
 // The table is compiled in (constant-initialised, read-only) and rebuildable from the formula alone: the unit test
-// tests/unit/fx_color/test_oscillator.cpp regenerates it bit for bit, and tools/golden-gen/goldenlib/models/oscillator.py
-// rebuilds the same values for the research model osc.py (passed through its `table=` argument, with table[0] as the
-// 8193rd word the model's index wrap can reach, our choice).
+// tests/unit/fx_color/test_oscillator.cpp regenerates it bit for bit, and
+// tools/golden-gen/goldenlib/models/oscillator.py rebuilds the same values for the research model osc.py (passed
+// through its `table=` argument, with table[0] as the 8193rd word the model's index wrap can reach, our choice).
 #pragma once
 
 #include <array>

@@ -70,10 +70,11 @@ TEST_CASE("block adapter: input arrives with a constant 64-frame latency", "[eng
     constexpr int period = 100;
     std::vector<float> in(period, 0.0f), l(period), r(period);
     const float* inputs[2] = {in.data(), in.data()};
-    std::array<float*, 12> out {};
+    std::array<float*, 12> out{};
     out[0] = l.data();
     out[1] = r.data();
-    auto run = [&](bool impulseAt30) {
+    auto run = [&](bool impulseAt30)
+    {
         std::fill(in.begin(), in.end(), 0.0f);
         if (impulseAt30)
             in[30] = 0.5f;
@@ -94,7 +95,8 @@ TEST_CASE("block adapter: input arrives with a constant 64-frame latency", "[eng
     auto a = enginetest::make(false);
     std::vector<float> in64(64, 0.0f);
     const float* in2[2] = {in64.data(), in64.data()};
-    auto step = [&](float last) {
+    auto step = [&](float last)
+    {
         in64[63] = last;
         core::rt::ScopedRealtimeThread realtime;
         a->process({out.data(), 1, in2, 2, 64, 0});
@@ -109,7 +111,7 @@ TEST_CASE("block adapter: absent ports are skipped, present silent ports are zer
 {
     auto e = enginetest::make();
     std::vector<float> main(512, 1.0f), out34(512, 1.0f);
-    std::array<float*, 12> out {};
+    std::array<float*, 12> out{};
     out[0] = main.data();
     out[1] = main.data() + 256;
     out[2] = out34.data();

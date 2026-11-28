@@ -128,8 +128,8 @@ bool ControllerHub::writeFile(const std::string& path, const std::string& text)
     FILE* f = std::fopen(tmp.c_str(), "wb");
     if (f == nullptr)
         return false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size() && std::fflush(f) == 0
-                 && ::fsync(fileno(f)) == 0;
+    const bool ok =
+        std::fwrite(text.data(), 1, text.size(), f) == text.size() && std::fflush(f) == 0 && ::fsync(fileno(f)) == 0;
     std::fclose(f);
     if (! ok || std::rename(tmp.c_str(), path.c_str()) != 0)
     {
@@ -175,14 +175,15 @@ void ControllerHub::loadFiles()
                     const auto& o = ports->items[k];
                     auto& port = portNamed(ports->keys[k]);
                     auto& s = port.settings;
-                    auto num = [&](std::string_view key, int def) {
+                    auto num = [&](std::string_view key, int def)
+                    {
                         const auto* v = o.get(key);
                         return v != nullptr && v->isNumber() ? static_cast<int>(v->number) : def;
                     };
                     if (const auto* r = o.get("role"); r != nullptr && r->isString())
-                        s.role = r->string == "controller" ? PortRole::Controller
-                               : r->string == "instrument" ? PortRole::Instrument
-                                                           : PortRole::Auto;
+                        s.role = r->string == "controller"   ? PortRole::Controller
+                                 : r->string == "instrument" ? PortRole::Instrument
+                                                             : PortRole::Auto;
                     if (const auto* p = o.get("profile"); p != nullptr && p->isString())
                         s.profile = p->string;
                     s.response.shape = static_cast<PadCurveShape>(std::clamp(num("curve", 0), -3, 100));
@@ -194,14 +195,15 @@ void ControllerHub::loadFiles()
                     if (const auto* t = o.get("trim"); t != nullptr && t->isArray())
                         for (std::size_t i = 0; i < t->items.size() && i < 16; ++i)
                             if (t->items[i].isNumber())
-                                s.trim[i] = static_cast<std::int8_t>(std::clamp(static_cast<int>(t->items[i].number), -20, 20));
+                                s.trim[i] =
+                                    static_cast<std::int8_t>(std::clamp(static_cast<int>(t->items[i].number), -20, 20));
                 }
             if (const auto* k = root.get("keys"); k != nullptr && k->isArray())
             {
                 std::vector<KeyBinding> keysOut;
                 for (const auto& e : k->items)
-                    if (e.isArray() && e.items.size() == 3 && e.items[0].isNumber() && e.items[1].isNumber()
-                        && e.items[2].isString())
+                    if (e.isArray() && e.items.size() == 3 && e.items[0].isNumber() && e.items[1].isNumber() &&
+                        e.items[2].isString())
                         if (const auto c = controlFromName(e.items[2].string))
                             keysOut.push_back({static_cast<int>(e.items[0].number),
                                                static_cast<std::uint8_t>(e.items[1].number), *c});
@@ -238,11 +240,12 @@ void ControllerHub::saveSettings()
         const auto& st = p->settings;
         s += first ? "\n    " : ",\n    ";
         first = false;
-        s += json::quote(p->name) + ": {\"role\": " + json::quote(roleName(st.role)) + ", \"profile\": "
-           + json::quote(st.profile) + ", \"curve\": " + std::to_string(static_cast<int>(st.response.shape))
-           + ", \"threshold\": " + std::to_string(st.response.threshold)
-           + ", \"sensitivity\": " + std::to_string(st.response.sensitivity)
-           + ", \"fixed\": " + std::to_string(st.response.fixedVelocity) + ", \"trim\": [";
+        s += json::quote(p->name) + ": {\"role\": " + json::quote(roleName(st.role)) +
+             ", \"profile\": " + json::quote(st.profile) +
+             ", \"curve\": " + std::to_string(static_cast<int>(st.response.shape)) +
+             ", \"threshold\": " + std::to_string(st.response.threshold) +
+             ", \"sensitivity\": " + std::to_string(st.response.sensitivity) +
+             ", \"fixed\": " + std::to_string(st.response.fixedVelocity) + ", \"trim\": [";
         for (int i = 0; i < 16; ++i)
             s += (i == 0 ? "" : ", ") + std::to_string(st.trim[static_cast<std::size_t>(i)]);
         s += "]}";
@@ -251,8 +254,8 @@ void ControllerHub::saveSettings()
     first = true;
     for (const auto& k : keyRemap().overrides())
     {
-        s += (first ? "" : ", ") + std::string("[") + std::to_string(k.code) + ", " + std::to_string(k.cls) + ", "
-           + json::quote(nameOf(k.control)) + "]";
+        s += (first ? "" : ", ") + std::string("[") + std::to_string(k.code) + ", " + std::to_string(k.cls) + ", " +
+             json::quote(nameOf(k.control)) + "]";
         first = false;
     }
     s += "]\n}\n";
@@ -359,9 +362,10 @@ void ControllerHub::activate(Port& p)
     p.source = std::move(src);
     wireLamps(p);
     slot.store(p.source.get(), std::memory_order_release);
-    say("CTRL port " + std::to_string(p.inSlot + 1) + " " + p.name + " controller profile=" + prof.id
-        + (p.source->hasLamps() ? " lamps=" + std::string(p.outSlot >= 0 ? "out " + std::to_string(p.outSlot + 1) : "no-output")
-                                : " lamps=none"));
+    say("CTRL port " + std::to_string(p.inSlot + 1) + " " + p.name + " controller profile=" + prof.id +
+        (p.source->hasLamps()
+             ? " lamps=" + std::string(p.outSlot >= 0 ? "out " + std::to_string(p.outSlot + 1) : "no-output")
+             : " lamps=none"));
 }
 
 void ControllerHub::wireLamps(Port& p)
@@ -656,8 +660,8 @@ bool ControllerHub::assignLearned(Control c, std::string& why)
         // two's complement, 49–79 but not 64 … = binary offset); anything else is absolute.
         const int v = learned_.value;
         b.enc = kind == ControlKind::Encoder && ((v >= 1 && v <= 15) || v >= 113) ? Encoding::TwosComplement
-              : kind == ControlKind::Encoder && v >= 49 && v <= 79 && v != 64 ? Encoding::BinaryOffset
-                                                                              : Encoding::Absolute;
+                : kind == ControlKind::Encoder && v >= 49 && v <= 79 && v != 64   ? Encoding::BinaryOffset
+                                                                                  : Encoding::Absolute;
     }
     else if (hi == 0xE0)
     {
@@ -676,9 +680,10 @@ bool ControllerHub::assignLearned(Control c, std::string& why)
     }
     // Replace any binding of the same message (and, for poly-AT pads, of the same note).
     user.in.erase(std::remove_if(user.in.begin(), user.in.end(),
-                                 [&](const MidiBinding& o) {
-                                     return o.status == b.status && o.number == b.number
-                                         && (o.channel == b.channel || o.channel == 0 || b.channel == 0);
+                                 [&](const MidiBinding& o)
+                                 {
+                                     return o.status == b.status && o.number == b.number &&
+                                            (o.channel == b.channel || o.channel == 0 || b.channel == 0);
                                  }),
                   user.in.end());
     user.in.push_back(b);
@@ -744,8 +749,8 @@ public:
         h.setTriggers(triggers_);
         h.setOverride(midi::setting("controllers"));
         h.install();
-        info = std::to_string(h.profiles().size()) + " profiles (" + std::to_string(builtinProfiles().size())
-             + " built-in), data " + (h.dataDir().empty() ? std::string("none") : h.dataDir() + "/Controllers");
+        info = std::to_string(h.profiles().size()) + " profiles (" + std::to_string(builtinProfiles().size()) +
+               " built-in), data " + (h.dataDir().empty() ? std::string("none") : h.dataDir() + "/Controllers");
         return true;
     }
     void stop() override

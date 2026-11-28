@@ -77,8 +77,8 @@ void addLoad(CommandGroup& g, int scene, int track, const model::SampleRef& ref,
                      d.loop ? StretchMode::MasterTempo : StretchMode::Off);
     // pad VELOCITY = the envelope's velocity sensitivity (TRK-032): ParamSpec "track.padVelocity", model path
     // "scene[s].track[t].padVelocity" (ParamPath grammar: "track." is dropped), as core/commands/track writes it.
-    g.add(makeSetParam<bool>(path(scene, track, "padVelocity"), kLabel, &velocity, at(scene, track, "track.padVelocity"),
-                             ! d.loop, SetParam<bool>::Coalesce::No));
+    g.add(makeSetParam<bool>(path(scene, track, "padVelocity"), kLabel, &velocity,
+                             at(scene, track, "track.padVelocity"), ! d.loop, SetParam<bool>::Coalesce::No));
 }
 } // namespace
 

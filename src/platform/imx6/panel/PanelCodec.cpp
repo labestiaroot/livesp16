@@ -2,17 +2,24 @@
 #include "platform/imx6/panel/PanelCodec.h"
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace platform::imx6::panel
 {
 namespace
 {
-inline std::uint16_t be16(const std::uint8_t* p) noexcept { return static_cast<std::uint16_t>(p[0] << 8 | p[1]); }
+inline std::uint16_t be16(const std::uint8_t* p) noexcept
+{
+    return static_cast<std::uint16_t>(p[0] << 8 | p[1]);
+}
 
-constexpr auto crcTable = [] {
-    std::array<std::uint16_t, 256> t {};
+constexpr auto crcTable = []
+{
+    std::array<std::uint16_t, 256> t{};
     for (int b = 0; b < 256; ++b)
     {
         std::uint16_t crc = static_cast<std::uint16_t>(b);
@@ -24,8 +31,9 @@ constexpr auto crcTable = [] {
 }();
 
 // Logical lamp → index into kLamps, -1 = no lamp on this panel.
-constexpr auto lampIndex = [] {
-    std::array<std::int8_t, io::kLampSlots> t {};
+constexpr auto lampIndex = []
+{
+    std::array<std::int8_t, io::kLampSlots> t{};
     t.fill(-1);
     for (std::size_t i = 0; i < kLamps.size(); ++i)
         t[static_cast<std::size_t>(io::lampSlot(kLamps[i].control))] = static_cast<std::int8_t>(i);
@@ -47,9 +55,113 @@ bool rxFrameOk(const std::uint8_t* f) noexcept
     return f[0] == kRxHeader && crcX25(f, kCrcOffset) == stored;
 }
 
+bool isValidTouchCalibration(const TouchCalibration& c) noexcept
+{
+    auto in10 = [](int v) noexcept { return v >= 0 && v <= kAnalogFullScale; };
+    if (! in10(c.rawLeft) || ! in10(c.rawRight) || ! in10(c.rawTop) || ! in10(c.rawBottom))
+        return false;
+    if (std::abs(c.rawLeft - c.rawRight) < 200 || std::abs(c.rawBottom - c.rawTop) < 200)
+        return false;
+    if (! in10(c.minX) || ! in10(c.maxX) || ! in10(c.minY) || ! in10(c.maxY))
+        return false;
+    if (c.minX >= c.maxX || c.minY >= c.maxY || c.spanX <= 0 || c.spanY <= 0)
+        return false;
+    return true;
+}
+
+bool parseTouchCalibration(std::string_view text, TouchCalibration& out) noexcept
+{
+    if (text.empty() || text.size() > 4096)
+        return false;
+
+    TouchCalibration cal;
+    auto parseInt = [](std::string_view s, int& v) noexcept -> bool
+    {
+        if (s.empty())
+            return false;
+        const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+        return ec == std::errc{} && end == s.data() + s.size();
+    };
+
+    auto extractNamed = [&](std::initializer_list<std::string_view> keys, int& dst) noexcept -> bool
+    {
+        for (const auto key : keys)
+        {
+            const std::size_t pos = text.find(key);
+            if (pos == std::string_view::npos)
+                continue;
+            std::size_t cur = pos + key.size();
+            while (cur < text.size() && (text[cur] == ' ' || text[cur] == '\t' || text[cur] == '=' ||
+                                         text[cur] == ':' || text[cur] == '"' || text[cur] == '\'' || text[cur] == '>'))
+                ++cur;
+            std::size_t end = cur;
+            if (end < text.size() && text[end] == '-')
+                ++end;
+            while (end < text.size() && std::isdigit(static_cast<unsigned char>(text[end])))
+                ++end;
+            if (end > cur && parseInt(text.substr(cur, end - cur), dst))
+                return true;
+        }
+        return false;
+    };
+
+    bool found = extractNamed({"rawLeft", "x_left", "left"}, cal.rawLeft) &&
+                 extractNamed({"rawRight", "x_right", "right"}, cal.rawRight) &&
+                 extractNamed({"rawTop", "y_top", "top"}, cal.rawTop) &&
+                 extractNamed({"rawBottom", "y_bottom", "bottom"}, cal.rawBottom);
+
+    if (! found)
+    {
+        // Plain whitespace / comma-separated integer list: rawLeft rawRight rawTop rawBottom [minX maxX minY maxY]
+        std::array<int, 8> nums{};
+        std::size_t count = 0;
+        std::size_t i = 0;
+        while (i < text.size() && count < nums.size())
+        {
+            while (i < text.size() && ! std::isdigit(static_cast<unsigned char>(text[i])) && text[i] != '-')
+                ++i;
+            if (i >= text.size())
+                break;
+            std::size_t j = i + (text[i] == '-' ? 1 : 0);
+            while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j])))
+                ++j;
+            if (j == i || (j == i + 1 && text[i] == '-'))
+            {
+                i = j + 1;
+                continue;
+            }
+            if (! parseInt(text.substr(i, j - i), nums[count]))
+                return false;
+            ++count;
+            i = j;
+        }
+        if (count < 4)
+            return false;
+        cal.rawLeft = nums[0];
+        cal.rawRight = nums[1];
+        cal.rawTop = nums[2];
+        cal.rawBottom = nums[3];
+        if (count >= 8)
+        {
+            cal.minX = nums[4];
+            cal.maxX = nums[5];
+            cal.minY = nums[6];
+            cal.maxY = nums[7];
+        }
+    }
+
+    if (! isValidTouchCalibration(cal))
+        return false;
+    out = cal;
+    return true;
+}
+
 // ---- RX ----
 
-PanelDecoder::PanelDecoder(const DecoderConfig& c) { configure(c); }
+PanelDecoder::PanelDecoder(const DecoderConfig& c)
+{
+    configure(c);
+}
 
 void PanelDecoder::configure(const DecoderConfig& c)
 {
@@ -64,6 +176,22 @@ void PanelDecoder::setPads(const io::PadCalibration& c, const io::PadResponse& r
     curve_.configure(c, r);
 }
 
+bool PanelDecoder::setTouchCalibration(const TouchCalibration& cal) noexcept
+{
+    if (! isValidTouchCalibration(cal))
+        return false;
+    config_.touch = cal;
+    touchDown_ = false;
+    touchCandidate_ = 0;
+    touchOut_ = 0;
+    return true;
+}
+
+void PanelDecoder::setTouchDebounceFrames(int frames) noexcept
+{
+    config_.touchStableFrames = std::clamp(frames, 3, 4);
+}
+
 void PanelDecoder::reset() noexcept
 {
     haveFrame_ = false;
@@ -71,17 +199,29 @@ void PanelDecoder::reset() noexcept
     powerLevel_ = -1;
     powerSinceMs_ = 0;
     powerUpSeen_ = powerRequest_ = false;
+    usbStopDown_ = false;
+    usbStopEdge_ = 0;
     padDown_ = {};
     padPressure_ = {};
+    padRawPressure_.fill(-1);
     analog_ = {-1, -1, -1};
+    potRaw_ = {-1, -1, -1};
     touchDown_ = false;
     touchCandidate_ = touchOut_ = 0;
 }
 
 void PanelDecoder::touchToScreen(const TouchCalibration& c, int rawX, int rawY, int& x, int& y) noexcept
 {
-    const double sx = (c.rawLeft - rawX) * static_cast<double>(c.spanX) / (c.rawLeft - c.rawRight) + c.offsetX;
-    const double sy = (rawY - c.rawTop) * static_cast<double>(c.spanY) / (c.rawBottom - c.rawTop) + c.offsetY;
+    const int dx = c.rawLeft - c.rawRight;
+    const int dy = c.rawBottom - c.rawTop;
+    if (dx == 0 || dy == 0)
+    {
+        x = 400;
+        y = 240;
+        return;
+    }
+    const double sx = (c.rawLeft - rawX) * static_cast<double>(c.spanX) / dx + c.offsetX;
+    const double sy = (rawY - c.rawTop) * static_cast<double>(c.spanY) / dy + c.offsetY;
     x = std::clamp(static_cast<int>(std::lround(sx)), 0, 799);
     y = std::clamp(static_cast<int>(std::lround(sy)), 0, 479);
 }
@@ -96,6 +236,7 @@ void PanelDecoder::decode(const std::uint8_t* f, double t, EventBatch& out) noex
     for (int i = 0; i < 16; ++i)
     {
         const int pressure = be16(f + kPadPressureOffset + 2 * i), contact = be16(f + kPadContactOffset + 2 * i);
+        padRawPressure_[static_cast<std::size_t>(i)] = pressure;
         auto& down = padDown_[static_cast<std::size_t>(i)];
         if (! down)
         {
@@ -134,6 +275,13 @@ void PanelDecoder::decode(const std::uint8_t* f, double t, EventBatch& out) noex
                 out.push({(f[b] >> bit) & 1 ? Kind::Press : Kind::Release, c, 0, src, t});
         }
         buttons_[static_cast<std::size_t>(b)] = f[b];
+    }
+
+    // The USB STOP system key (RX[5] bit 6): tracked separately from EventBatch for PanelLink dispatch (PNL-06).
+    if (const bool usbStopDown = ((f[5] >> 6) & 1) != 0; usbStopDown != usbStopDown_)
+    {
+        usbStopDown_ = usbStopDown;
+        usbStopEdge_ = usbStopDown ? 1 : -1;
     }
 
     // The power key (debounced): a level counts once it held kPowerDebounceMs; a press fires once, after the key was
@@ -175,9 +323,10 @@ void PanelDecoder::decode(const std::uint8_t* f, double t, EventBatch& out) noex
             v = 0;
         else if (v >= kAnalogFullScale - config_.analogEndZone)
             v = kAnalogFullScale;
+        potRaw_[i] = v;
         const int last = analog_[i];
-        if (last < 0
-            || (v != last && (std::abs(v - last) >= config_.analogDeadband || v == 0 || v == kAnalogFullScale)))
+        if (last < 0 ||
+            (v != last && (std::abs(v - last) >= config_.analogDeadband || v == 0 || v == kAnalogFullScale)))
         {
             analog_[i] = v;
             out.push({Kind::Value, a.control, static_cast<std::int16_t>(v), src, t});
@@ -200,8 +349,9 @@ void PanelDecoder::decodeTouch(const std::uint8_t* f, double t, EventBatch& out)
     const bool steady = jump <= config_.touchJumpMax;
     lastRawX_ = rx;
     lastRawY_ = ry;
-    auto touch = [&](std::int16_t phase) {
-        io::ControlEvent e {io::ControlEvent::Kind::Touch, io::Control::Screen, phase, io::kSourcePanel, t};
+    auto touch = [&](std::int16_t phase)
+    {
+        io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen, phase, io::kSourcePanel, t};
         e.x = touchX_;
         e.y = touchY_;
         out.push(e);
@@ -280,7 +430,8 @@ bool TxFrame::setLamp(io::Control c, std::uint32_t rgb, std::uint8_t level) noex
     if (role.rgb)
     {
         // colour × level, scaled to the panel's full scale (0x4a): integer, rounded.
-        auto chan = [&](int shift) {
+        auto chan = [&](int shift)
+        {
             const unsigned v = (rgb >> shift) & 0xFF;
             const unsigned out = (v * level * kRgbFullScale + 255u * 255u / 2) / (255u * 255u);
             return static_cast<std::uint8_t>(out == 0 && v != 0 && level != 0 ? 1u : out); // a lit channel stays lit

@@ -45,7 +45,7 @@ public:
     Autosave(core::CommandBus&, services::library::Workers&, Config);
     ~Autosave();
     Autosave(const Autosave&) = delete;
-    Autosave& operator= (const Autosave&) = delete;
+    Autosave& operator=(const Autosave&) = delete;
 
     void setEnabled(bool on) noexcept { enabled_ = on; } // preference project.autosave (default on)
     bool enabled() const noexcept { return enabled_; }
@@ -65,6 +65,8 @@ public:
     int writes() const noexcept { return writes_; } // completed writes (tests, log)
     juce::File file() const { return fileFor(config_.folder, name_); }
     std::function<void(Result<void>)> onWritten; // message thread, after each write
+    std::function<void(core::model::Project&)>
+        captureRuntimeState; // message thread, before sending the copy to the worker
 
     // ---- the file (any thread but audio) ----
     static juce::File fileFor(const juce::File& folder, const juce::String& name);

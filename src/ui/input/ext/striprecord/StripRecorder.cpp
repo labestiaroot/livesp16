@@ -34,8 +34,10 @@ void StripHeld::onPad(int pad, bool pressed, int padMode, bool shift, int select
     }
     // The track the press plays (the router's pad routing): PLAY = pad n, SLICE / SCALE = the selected track;
     // TRACK / MUTE pads and SHIFT + pad make no sound.
-    t = shift ? -1 : padMode == 0 ? static_cast<std::int8_t>(pad)
-                   : (padMode == 3 || padMode == 4) ? static_cast<std::int8_t>(selected & 15) : std::int8_t {-1};
+    t = shift                            ? -1
+        : padMode == 0                   ? static_cast<std::int8_t>(pad)
+        : (padMode == 3 || padMode == 4) ? static_cast<std::int8_t>(selected & 15)
+                                         : std::int8_t{-1};
 }
 
 std::uint16_t StripHeld::tracks(int applyTo, int selected, bool holding) noexcept
@@ -122,7 +124,8 @@ void StripRecorder::frame(const StripRecordState& s, const core::model::RibbonSe
         const auto* spec = registry_.find(item.target);
         if (spec == nullptr)
             continue;
-        const float v01 = core::ribbon::userValue(s.position, static_cast<float>(item.bottom), static_cast<float>(item.top));
+        const float v01 =
+            core::ribbon::userValue(s.position, static_cast<float>(item.bottom), static_cast<float>(item.top));
         emit(s, *spec, spec->minValue + v01 * (spec->maxValue - spec->minValue), false, out);
     }
 }

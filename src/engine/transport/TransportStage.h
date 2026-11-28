@@ -53,21 +53,26 @@ public:
     {
         switch (p)
         {
-            case TransportParam::Tempo: transport_.setTempo(static_cast<double>(v)); break;
-            case TransportParam::Metronome: metronomeOn_ = v >= 0.5f; break;
-            case TransportParam::MetronomeVolume:
-                volume_ = static_cast<int>((v < 0.0f ? 0.0f : (v > 127.0f ? 127.0f : v)) + 0.5f);
-                clickGain_ = core::GainLaw::gain(volume_) * Metronome::kPeak;
-                break;
-            case TransportParam::Nudge:
-                nudge_ = v > 0.5f ? 1 : (v < -0.5f ? -1 : 0);
-                transport_.setNudge(nudge_, nudgeAmount_);
-                break;
-            case TransportParam::NudgeAmount:
-                nudgeAmount_ = (v < 0.0f ? 0.0f : (v > 50.0f ? 50.0f : v)) / 100.0f;
-                transport_.setNudge(nudge_, nudgeAmount_);
-                break;
-            case TransportParam::Count: break;
+        case TransportParam::Tempo:
+            transport_.setTempo(static_cast<double>(v));
+            break;
+        case TransportParam::Metronome:
+            metronomeOn_ = v >= 0.5f;
+            break;
+        case TransportParam::MetronomeVolume:
+            volume_ = static_cast<int>((v < 0.0f ? 0.0f : (v > 127.0f ? 127.0f : v)) + 0.5f);
+            clickGain_ = core::GainLaw::gain(volume_) * Metronome::kPeak;
+            break;
+        case TransportParam::Nudge:
+            nudge_ = v > 0.5f ? 1 : (v < -0.5f ? -1 : 0);
+            transport_.setNudge(nudge_, nudgeAmount_);
+            break;
+        case TransportParam::NudgeAmount:
+            nudgeAmount_ = (v < 0.0f ? 0.0f : (v > 50.0f ? 50.0f : v)) / 100.0f;
+            transport_.setNudge(nudge_, nudgeAmount_);
+            break;
+        case TransportParam::Count:
+            break;
         }
     }
 

@@ -25,23 +25,24 @@ inline constexpr int kTableSlices = 64;
 struct SliceRegion // end = the next slice's start (SLC-004)
 {
     std::int64_t start = 0, end = 0;
-    friend constexpr bool operator== (const SliceRegion&, const SliceRegion&) = default;
+    friend constexpr bool operator==(const SliceRegion&, const SliceRegion&) = default;
 };
 
 struct SliceTable
 {
-    std::int32_t slices = 0;  // 0 (no sample) … 64
-    std::int32_t window = 0;  // AREA: the pads play slices 16·window … 16·window + 15 (windowOffset)
-    std::int64_t frames = 0;  // the sample's frame count the table was built for (points[slices] = frames)
-    std::array<std::int64_t, kTableSlices + 1> points {};
+    std::int32_t slices = 0; // 0 (no sample) … 64
+    std::int32_t window = 0; // AREA: the pads play slices 16·window … 16·window + 15 (windowOffset)
+    std::int64_t frames = 0; // the sample's frame count the table was built for (points[slices] = frames)
+    std::array<std::int64_t, kTableSlices + 1> points{};
 
     constexpr int count() const noexcept { return slices; }
     constexpr int windowOffset() const noexcept { return window; }
     // Region of slice `s` (0-based); an empty region for a slice that does not exist.
     constexpr SliceRegion region(int s) const noexcept
     {
-        return s >= 0 && s < slices && s < kTableSlices ? SliceRegion {points[static_cast<std::size_t>(s)], points[static_cast<std::size_t>(s + 1)]}
-                                    : SliceRegion {};
+        return s >= 0 && s < slices && s < kTableSlices
+                   ? SliceRegion{points[static_cast<std::size_t>(s)], points[static_cast<std::size_t>(s + 1)]}
+                   : SliceRegion{};
     }
     // Pad 0–15 → slice 16·windowOffset + pad, −1 when the grid has no such slice.
     constexpr int sliceForPad(int pad, int windowOffset) const noexcept

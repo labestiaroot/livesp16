@@ -25,15 +25,21 @@ namespace engine::voice::kernels
 {
 using Fixed = std::int64_t; // Q32.32 frames
 constexpr int kFracBits = 32;
-constexpr Fixed kOne = Fixed {1} << kFracBits;
+constexpr Fixed kOne = Fixed{1} << kFracBits;
 
 inline Fixed toFixed(double frames) noexcept
 {
     const double v = frames * 4294967296.0;
     return static_cast<Fixed>(v < 0.0 ? v - 0.5 : v + 0.5);
 }
-inline double fromFixed(Fixed p) noexcept { return static_cast<double>(p) * (1.0 / 4294967296.0); }
-inline std::int64_t indexOf(Fixed p) noexcept { return p >> kFracBits; } // floor
+inline double fromFixed(Fixed p) noexcept
+{
+    return static_cast<double>(p) * (1.0 / 4294967296.0);
+}
+inline std::int64_t indexOf(Fixed p) noexcept
+{
+    return p >> kFracBits;
+} // floor
 inline float fractionOf(Fixed p) noexcept
 {
     return static_cast<float>(static_cast<std::uint32_t>(p)) * (1.0f / 4294967296.0f);

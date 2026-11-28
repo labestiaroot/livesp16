@@ -27,7 +27,18 @@ namespace io
 {
 // Level: a steady `level` (a resolved state kept exactly, e.g. a flash caught mid-fade). Pulse: breathes between
 // `level` and full over kPulseMs, in phase for every lamp (the phase comes from the clock, not sinceMs).
-enum class LampMode : std::uint8_t { Off, On, Dim, BlinkSlow, BlinkFast, Flash, Faint, Level, Pulse };
+enum class LampMode : std::uint8_t
+{
+    Off,
+    On,
+    Dim,
+    BlinkSlow,
+    BlinkFast,
+    Flash,
+    Faint,
+    Level,
+    Pulse
+};
 
 struct LampState
 {
@@ -44,7 +55,13 @@ struct LampOutput
     std::uint8_t level; // 0 = off … 255 = full (LampSink::setLamp's level)
 };
 
-enum class LampBrightness : std::uint8_t { Normal, Dimmed1, Dimmed2, Dimmed3 }; // UI-159: ≈ 100, 50, 33, 25 %
+enum class LampBrightness : std::uint8_t
+{
+    Normal,
+    Dimmed1,
+    Dimmed2,
+    Dimmed3
+}; // UI-159: ≈ 100, 50, 33, 25 %
 
 namespace lampcolour // UI-160 fixed signal colours (our values; the reference's were not recovered)
 {
@@ -68,7 +85,7 @@ LampOutput resolve(const LampState&, double nowMs, LampBrightness = LampBrightne
 // One state per lamp id (controls + bar position lamps).
 struct LampFrame
 {
-    std::array<LampState, kLampSlots> lamps {};
+    std::array<LampState, kLampSlots> lamps{};
     struct AnalogFilter
     {
         bool inUse = false; // afs.active on with afs.processor EXTERNAL (the unit's own filter, not the model)
@@ -83,8 +100,22 @@ void apply(const LampFrame&, double nowMs, LampBrightness, LampSink&);
 
 // ---- rules ----
 
-enum class PadMode : std::uint8_t { None, Track, Mute, Slice, Scale, Solo }; // Solo: MUTE held (no mode key of its own)
-enum class StripMode : std::uint8_t { Pitch, Repeat, User1, User2 };
+enum class PadMode : std::uint8_t
+{
+    None,
+    Track,
+    Mute,
+    Slice,
+    Scale,
+    Solo
+}; // Solo: MUTE held (no mode key of its own)
+enum class StripMode : std::uint8_t
+{
+    Pitch,
+    Repeat,
+    User1,
+    User2
+};
 
 // UI-156: pad-mode keys white while on (one-hot or none); REC red while armed, blinking while waiting for the
 // pre-count; PLAY green while running, blinking while paused; SCENE/PATTERN white while on; HOLD lit; ACTIVE red;
@@ -125,7 +156,13 @@ LampState padLamp(PadMode, const PadLamp&) noexcept;
 void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint32_t trackRgb, int playStep,
                        LampFrame&) noexcept;
 // UI-154/161: PATTERN mode (patterns of the current scene) and SCENE mode (scenes): item state per key.
-enum class SlotState : std::uint8_t { Empty, Recorded, Current, Pending };
+enum class SlotState : std::uint8_t
+{
+    Empty,
+    Recorded,
+    Current,
+    Pending
+};
 void slotStepLamps(std::span<const SlotState, 16> slots, std::span<const std::uint32_t, 16> rgb, double pendingSinceMs,
                    LampFrame&) noexcept;
 // UI-154 pattern-length mode: every step key white, BAR keys 1…bars blue.

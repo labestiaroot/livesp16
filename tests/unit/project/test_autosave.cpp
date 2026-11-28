@@ -106,7 +106,8 @@ TEST_CASE("project.autosave: never writes the user's project and reads back to t
     const auto beforeTime = bundle.getChildFile("project.json").getLastModificationTime();
     // A rich edit: a random project's content as the "unsaved" state.
     auto rich = storetest::randomProject(11, 0.2, true);
-    env.bus.execute(std::make_unique<st::PoolEdit>("POOL", rich->sampleRefs.entries, std::vector<st::PoolEdit::TrackKey> {}));
+    env.bus.execute(
+        std::make_unique<st::PoolEdit>("POOL", rich->sampleRefs.entries, std::vector<st::PoolEdit::TrackKey>{}));
     setTempo(env.bus, 133.5);
     for (int i = 0; i < 5; ++i)
     {
@@ -117,7 +118,8 @@ TEST_CASE("project.autosave: never writes the user's project and reads back to t
     CHECK(tree(bundle) == before); // PRJ-031
     CHECK(bundle.getChildFile("project.json").getLastModificationTime() == beforeTime);
     CHECK(env.store().dirty());
-    for (const auto& e : juce::RangedDirectoryIterator(env.system().getChildFile("autosave"), false, "*", juce::File::findFiles))
+    for (const auto& e :
+         juce::RangedDirectoryIterator(env.system().getChildFile("autosave"), false, "*", juce::File::findFiles))
         CHECK(e.getFile().getFileName() == "Mine.json"); // one file, no temp leftovers
 
     auto back = std::make_unique<m::Project>();
@@ -144,7 +146,7 @@ TEST_CASE("project.device: losing the audio device pauses, autosaves at once and
 {
     fakes::FakeEngineBridge bridge;
     auto disk = std::make_shared<libtest::TempDir>("device");
-    services::library::Workers workers {1};
+    services::library::Workers workers{1};
     core::CommandBus bus;
     st::ProjectSession session(bus, workers, &bridge, nullptr,
                                {.dataDir = disk->dir().getChildFile("data"), .useOsTrash = false});
@@ -167,7 +169,7 @@ TEST_CASE("project.device: losing the audio device pauses, autosaves at once and
     REQUIRE(bridge.posted.size() == 1);
     CHECK(std::get<engine::TransportCmd>(bridge.posted[0]).kind == engine::TransportCmd::Stop);
     CHECK(std::get<engine::TransportCmd>(bridge.posted[0]).value == 0.0); // pause: position kept
-    session.frame(1e9); // no autosave tick logic breaks while lost
+    session.frame(1e9);                                                   // no autosave tick logic breaks while lost
     workers.drain();
 
     bridge.posted.clear();
@@ -177,7 +179,7 @@ TEST_CASE("project.device: losing the audio device pauses, autosaves at once and
     CHECK(std::get<engine::TransportCmd>(bridge.posted[0]).kind == engine::TransportCmd::Locate);
     CHECK(std::get<engine::TransportCmd>(bridge.posted[0]).value == 37.25);
     CHECK(std::get<engine::TransportCmd>(bridge.posted[1]).kind == engine::TransportCmd::Continue);
-    CHECK(states == std::vector<st::DeviceState> {st::DeviceState::Lost, st::DeviceState::Running});
+    CHECK(states == std::vector<st::DeviceState>{st::DeviceState::Lost, st::DeviceState::Running});
     session.shutdown();
 }
 
@@ -188,14 +190,14 @@ TEST_CASE("project.power: a power-off shutdown autosaves unsaved changes, a plai
         INFO("powerOff " << powerOff);
         fakes::FakeEngineBridge bridge;
         auto disk = std::make_shared<libtest::TempDir>("power");
-        services::library::Workers workers {1};
+        services::library::Workers workers{1};
         core::CommandBus bus;
         st::ProjectSession session(bus, workers, &bridge, nullptr,
                                    {.dataDir = disk->dir().getChildFile("data"), .useOsTrash = false});
         session.startup([](const st::StartupResult&) {});
         workers.drain();
         REQUIRE(session.store().create("Gig").ok());
-        setTempo(bus, 128.0); // unsaved, younger than the autosave interval
+        setTempo(bus, 128.0);       // unsaved, younger than the autosave interval
         session.shutdown(powerOff); // the write completes inside: shutdown drains the workers
         CHECK(session.autosave().writes() == (powerOff ? 1 : 0));
         CHECK(session.autosave().file().existsAsFile() == powerOff);
@@ -213,7 +215,7 @@ TEST_CASE("project.device: an audio drop-out stops the real engine cleanly and t
     CHECK(blocks > 0);
 
     auto disk = std::make_shared<libtest::TempDir>("dropout");
-    services::library::Workers workers {1};
+    services::library::Workers workers{1};
     core::CommandBus bus;
     st::ProjectSession session(bus, workers, &engine->bridge(), nullptr,
                                {.dataDir = disk->dir().getChildFile("data"), .useOsTrash = false});

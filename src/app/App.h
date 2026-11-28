@@ -10,4 +10,4 @@ namespace app
 {
 // Runs the app until SIGTERM/SIGINT (or `run_frames` frames). Returns the process exit code.
 int run();
-}
+} // namespace app

@@ -26,7 +26,8 @@ struct Doc
     Doc()
     {
         core::commands::replaceProject(bus, core::model::newDefaultProject());
-        sub = bus.observe("", [this](const core::ChangeSet& c) { paths.insert(paths.end(), c.paths().begin(), c.paths().end()); });
+        sub = bus.observe("", [this](const core::ChangeSet& c)
+                          { paths.insert(paths.end(), c.paths().begin(), c.paths().end()); });
     }
     const core::model::Project& p() const { return core::commands::project(bus); }
     const core::model::SliceSettings& s(int scene = 1, int track = 4) const { return sc::settings(p(), scene, track); }
@@ -65,11 +66,12 @@ TEST_CASE("slice.commands: GRID SLICE sets N equal slices and discards edits; on
     CHECK(sc::setCount(d.p(), 1, 4, 64) == nullptr); // nothing to change
     REQUIRE(d.bus.undo());
     CHECK(d.s().gridCount == 16);
-    CHECK(cs::editedPoints(d.s()) == 2); // the moved / added points are back
+    CHECK(cs::editedPoints(d.s()) == 2);            // the moved / added points are back
     CHECK(sc::setCount(d.p(), 1, 4, 5) != nullptr); // → 4 (the nearest valid count)
 }
 
-TEST_CASE("slice.commands: POSITION moves a point strictly between its neighbours; back on the grid = unmoved", "[slice]")
+TEST_CASE("slice.commands: POSITION moves a point strictly between its neighbours; back on the grid = unmoved",
+          "[slice]")
 {
     Doc d;
     REQUIRE(d.run(sc::movePoint(d.p(), 1, 4, 2, 25000, kFrames)));
@@ -114,8 +116,8 @@ TEST_CASE("slice.commands: ADD SLICE and DELETE SLICE (grid points and slice 1 c
     const auto& s0 = d.s();
     CHECK(sc::canAdd(s0, kFrames));
     CHECK_FALSE(sc::canDelete(s0, 0, kFrames));
-    CHECK_FALSE(sc::canDelete(s0, 3, kFrames)); // only the grid: DELETE disabled
-    CHECK(sc::addFrame(s0, 3, -1, kFrames) == 35000);   // the slice's mid-point
+    CHECK_FALSE(sc::canDelete(s0, 3, kFrames));          // only the grid: DELETE disabled
+    CHECK(sc::addFrame(s0, 3, -1, kFrames) == 35000);    // the slice's mid-point
     CHECK(sc::addFrame(s0, 3, 31234, kFrames) == 31234); // the playhead inside it
     REQUIRE(d.run(sc::addPoint(d.p(), 1, 4, 35000, kFrames)));
     auto pts = cs::slicePoints(d.s(), kFrames);
@@ -154,7 +156,8 @@ TEST_CASE("slice.commands: slices are a view — no edit changes the sample buff
     for (std::size_t i = 0; i < audio.size(); ++i)
         audio[i] = static_cast<float>((i * 2654435761u) % 1000u) / 1000.0f - 0.5f;
     voicetest::TestBuffer buf(audio);
-    const auto hash = [&buf] {
+    const auto hash = [&buf]
+    {
         std::uint64_t h = 1469598103934665603ull;
         for (std::int64_t i = 0; i < buf.frames(); ++i)
         {

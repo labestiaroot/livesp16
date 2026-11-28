@@ -12,10 +12,14 @@ constexpr std::uint8_t brightnessScale(LampBrightness b) noexcept // UI-159, out
 {
     switch (b)
     {
-    case LampBrightness::Normal: return 255;
-    case LampBrightness::Dimmed1: return 128;
-    case LampBrightness::Dimmed2: return 84;
-    case LampBrightness::Dimmed3: return 64;
+    case LampBrightness::Normal:
+        return 255;
+    case LampBrightness::Dimmed1:
+        return 128;
+    case LampBrightness::Dimmed2:
+        return 84;
+    case LampBrightness::Dimmed3:
+        return 64;
     }
     return 255;
 }
@@ -42,20 +46,37 @@ constexpr Control padModeKey(PadMode m) noexcept
 {
     switch (m)
     {
-    case PadMode::Track: return Control::PadModeTrack;
-    case PadMode::Mute: return Control::PadModeMute;
-    case PadMode::Slice: return Control::PadModeSlice;
-    case PadMode::Scale: return Control::PadModeScale;
+    case PadMode::Track:
+        return Control::PadModeTrack;
+    case PadMode::Mute:
+        return Control::PadModeMute;
+    case PadMode::Slice:
+        return Control::PadModeSlice;
+    case PadMode::Scale:
+        return Control::PadModeScale;
     case PadMode::None:
-    case PadMode::Solo: break;
+    case PadMode::Solo:
+        break;
     }
     return Control::Count;
 }
 
-LampState on(std::uint32_t rgb) noexcept { return {LampMode::On, rgb, 0}; }
-LampState dim(std::uint32_t rgb) noexcept { return {LampMode::Dim, rgb, 0}; }
-LampState faint(std::uint32_t rgb) noexcept { return {LampMode::Faint, rgb, 0}; }
-LampState lit(bool b, std::uint32_t rgb) noexcept { return b ? on(rgb) : LampState {}; }
+LampState on(std::uint32_t rgb) noexcept
+{
+    return {LampMode::On, rgb, 0};
+}
+LampState dim(std::uint32_t rgb) noexcept
+{
+    return {LampMode::Dim, rgb, 0};
+}
+LampState faint(std::uint32_t rgb) noexcept
+{
+    return {LampMode::Faint, rgb, 0};
+}
+LampState lit(bool b, std::uint32_t rgb) noexcept
+{
+    return b ? on(rgb) : LampState{};
+}
 } // namespace
 
 namespace
@@ -70,15 +91,24 @@ int steadyLevel(const LampState& s, double nowMs) noexcept // the unscaled level
 {
     switch (s.mode)
     {
-    case LampMode::Off: return 0;
-    case LampMode::On: return 255;
-    case LampMode::Dim: return kDimLevel;
-    case LampMode::Faint: return kFaintLevel;
-    case LampMode::Level: return s.level;
-    case LampMode::Pulse: return static_cast<int>(std::lround(s.level + (255 - s.level) * pulse(nowMs)));
-    case LampMode::BlinkSlow: return blinkOn(nowMs, s.sinceMs, kBlinkSlowHz) ? 255 : 0;
-    case LampMode::BlinkFast: return blinkOn(nowMs, s.sinceMs, kBlinkFastHz) ? 255 : 0;
-    case LampMode::Flash: break;
+    case LampMode::Off:
+        return 0;
+    case LampMode::On:
+        return 255;
+    case LampMode::Dim:
+        return kDimLevel;
+    case LampMode::Faint:
+        return kFaintLevel;
+    case LampMode::Level:
+        return s.level;
+    case LampMode::Pulse:
+        return static_cast<int>(std::lround(s.level + (255 - s.level) * pulse(nowMs)));
+    case LampMode::BlinkSlow:
+        return blinkOn(nowMs, s.sinceMs, kBlinkSlowHz) ? 255 : 0;
+    case LampMode::BlinkFast:
+        return blinkOn(nowMs, s.sinceMs, kBlinkFastHz) ? 255 : 0;
+    case LampMode::Flash:
+        break;
     }
     return 255;
 }
@@ -94,7 +124,7 @@ LampOutput resolve(const LampState& s, double nowMs, LampBrightness b) noexcept
         // Full white at the hit, eased back to the settle state: e = (1 − t)⁴ of the hit's light is left.
         const double t = std::clamp((nowMs - s.sinceMs) / kFlashMs, 0.0, 1.0);
         const double e = (1.0 - t) * (1.0 - t) * (1.0 - t) * (1.0 - t);
-        const LampState base {s.settle == LampMode::Flash ? LampMode::On : s.settle, s.rgb, s.sinceMs, s.level};
+        const LampState base{s.settle == LampMode::Flash ? LampMode::On : s.settle, s.rgb, s.sinceMs, s.level};
         const int settled = s.rgb == 0 ? 0 : steadyLevel(base, nowMs);
         rgb = blend(s.rgb, lampcolour::white, e);
         level = static_cast<int>(std::lround(settled + (255 - settled) * e));
@@ -105,7 +135,7 @@ LampOutput resolve(const LampState& s, double nowMs, LampBrightness b) noexcept
     if (rgb == 0)
         level = 0;
     level = shape == LampMode::Faint && level > 0 ? std::max(1, level * brightnessScale(b) / 255)
-                                                   : level * brightnessScale(b) / 255;
+                                                  : level * brightnessScale(b) / 255;
     return {level == 0 ? 0u : rgb, static_cast<std::uint8_t>(level)};
 }
 
@@ -124,7 +154,8 @@ void modeLamps(const ModeLamps& m, LampFrame& f) noexcept
 {
     for (auto mode : {PadMode::Track, PadMode::Mute, PadMode::Slice, PadMode::Scale})
         f[padModeKey(mode)] = lit(m.padMode == mode, lampcolour::white);
-    const LampState recBlink {LampMode::BlinkSlow, lampcolour::red, 0}, playBlink {LampMode::BlinkSlow, lampcolour::green, 0};
+    const LampState recBlink{LampMode::BlinkSlow, lampcolour::red, 0},
+        playBlink{LampMode::BlinkSlow, lampcolour::green, 0};
     f[Control::Rec] = m.recWaiting ? recBlink : lit(m.recArmed, lampcolour::red);
     f[Control::Play] = m.paused ? playBlink : lit(m.playing, lampcolour::green);
     f[Control::Stop] = {};
@@ -139,7 +170,10 @@ void modeLamps(const ModeLamps& m, LampFrame& f) noexcept
         f[modes[i]] = lit(static_cast<int>(m.stripMode) == i, lampcolour::white);
 }
 
-int stripSegment(int position) noexcept { return std::clamp(position, 0, 127) * 8 / 128; }
+int stripSegment(int position) noexcept
+{
+    return std::clamp(position, 0, 127) * 8 / 128;
+}
 
 void stripLamps(int position, bool contact, bool hold, StripMode mode, LampFrame& f) noexcept
 {
@@ -156,8 +190,8 @@ LampState padLamp(PadMode mode, const PadLamp& p) noexcept
 {
     // Nothing to play: an empty track; SLICE: a pad without a slice (the slice map decides, an empty track shows
     // the default grid); SCALE shows the layout of the selected track whatever it holds.
-    if ((! p.hasContent && mode != PadMode::Slice && mode != PadMode::Scale)
-        || (mode == PadMode::Slice && ! p.inSlices))
+    if ((! p.hasContent && mode != PadMode::Slice && mode != PadMode::Scale) ||
+        (mode == PadMode::Slice && ! p.inSlices))
         return {};
     // Silent: muted, or another track holds the solo (the engine's audible = unmuted and, when any solo is set,
     // soloed). The smallest light, and no hit flash: the pad does not sound.
@@ -170,15 +204,21 @@ LampState padLamp(PadMode mode, const PadLamp& p) noexcept
     case PadMode::None:
     case PadMode::Track:
     case PadMode::Mute:
-    case PadMode::Solo: base = p.selected ? on(p.rgb) : dim(p.rgb); break;
-    case PadMode::Slice: base = dim(p.rgb); break;                      // every slice of the selected track
-    case PadMode::Scale: base = p.root ? on(p.rgb) : dim(p.rgb); break; // the selected track's notes
+    case PadMode::Solo:
+        base = p.selected ? on(p.rgb) : dim(p.rgb);
+        break;
+    case PadMode::Slice:
+        base = dim(p.rgb);
+        break; // every slice of the selected track
+    case PadMode::Scale:
+        base = p.root ? on(p.rgb) : dim(p.rgb);
+        break; // the selected track's notes
     }
     const bool tracks = mode != PadMode::Slice && mode != PadMode::Scale;
     if (tracks && p.soloed) // breathes from its own level (a selected pad stays near full) up to full
         base = {LampMode::Pulse, p.rgb, 0, base.mode == LampMode::On ? kPulseSelectedLevel : kDimLevel};
     if (p.lastHitMs > -1e11) // resolve() eases the white hit back to the base state within kFlashMs
-        return {LampMode::Flash, p.rgb, p.lastHitMs, base.mode == LampMode::Pulse ? base.level : std::uint8_t {255},
+        return {LampMode::Flash, p.rgb, p.lastHitMs, base.mode == LampMode::Pulse ? base.level : std::uint8_t{255},
                 base.mode};
     return base;
 }
@@ -191,10 +231,17 @@ void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint32_t tra
         LampState s;
         switch (trig[static_cast<std::size_t>(i)])
         {
-        case 1: s = on(trackRgb); break;
-        case 2: s = dim(trackRgb); break;
-        case 3: s = dim(lampcolour::white); break;
-        default: break;
+        case 1:
+            s = on(trackRgb);
+            break;
+        case 2:
+            s = dim(trackRgb);
+            break;
+        case 3:
+            s = dim(lampcolour::white);
+            break;
+        default:
+            break;
         }
         if (playStep == i + 1)
             s = on(lampcolour::white);
@@ -210,10 +257,17 @@ void slotStepLamps(std::span<const SlotState, 16> slots, std::span<const std::ui
         LampState s;
         switch (slots[i])
         {
-        case SlotState::Empty: break;
-        case SlotState::Recorded: s = dim(rgb[i]); break;
-        case SlotState::Current: s = on(rgb[i]); break;
-        case SlotState::Pending: s = {LampMode::BlinkFast, rgb[i], pendingSinceMs}; break;
+        case SlotState::Empty:
+            break;
+        case SlotState::Recorded:
+            s = dim(rgb[i]);
+            break;
+        case SlotState::Current:
+            s = on(rgb[i]);
+            break;
+        case SlotState::Pending:
+            s = {LampMode::BlinkFast, rgb[i], pendingSinceMs};
+            break;
         }
         f[step(static_cast<int>(i) + 1)] = s;
     }
@@ -235,7 +289,7 @@ void barLamps(int lengthBars, int shownBar, int playingBar, bool playing, double
     {
         const int bar = i + 1;
         const LampState key = bar == shownBar ? on(lampcolour::white) : dim(lampcolour::white);
-        f[keys[i]] = bar > lengthBars ? LampState {} : key;
+        f[keys[i]] = bar > lengthBars ? LampState{} : key;
         f[barPositionLamp(bar)] = lit(playing && bar == playingBar && beatPhase < 0.5, lampcolour::green);
     }
 }

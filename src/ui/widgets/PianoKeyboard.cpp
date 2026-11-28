@@ -65,8 +65,9 @@ void PianoKeyboard::draw(DrawList& dl, const UiContext& ctx, const PianoKeyboard
             for (int k = 0; k < 4; ++k)
                 if (m.notes[static_cast<std::size_t>(k)] == note && mark < 0)
                     mark = k;
-            const RectF r {ox + 88 * static_cast<float>(i + 1) - 26, kKeyY, kBlackW, kBlackH};
-            dl.fill(r, mark < 0 ? p.surface3 : (mark == 0 ? m.colour : theme::withOpacity(m.colour, 0.6f)), tk::radiusXs);
+            const RectF r{ox + 88 * static_cast<float>(i + 1) - 26, kKeyY, kBlackW, kBlackH};
+            dl.fill(r, mark < 0 ? p.surface3 : (mark == 0 ? m.colour : theme::withOpacity(m.colour, 0.6f)),
+                    tk::radiusXs);
             if (mark >= 0)
             {
                 std::snprintf(text, sizeof text, "%d", mark + 1);
@@ -90,7 +91,8 @@ void PianoKeyboard::draw(DrawList& dl, const UiContext& ctx, const PianoKeyboard
     for (int i = 0; i < 70; ++i)
         if (const int w = i % 7; w == 0 || w == 1 || w == 3 || w == 4 || w == 5)
         {
-            const bool current = note >= 0 && kWhiteOf[note % 12] < 0 && octaveOf(note) * 7 + kWhiteOf[(note - 1) % 12] == i;
+            const bool current =
+                note >= 0 && kWhiteOf[note % 12] < 0 && octaveOf(note) * 7 + kWhiteOf[(note - 1) % 12] == i;
             dl.fill({kOvX + static_cast<float>(i + 1) * kOvKey - 6, kOvY, 10, 26}, current ? m.colour : p.surface3, 1);
         }
     const float fx = kOvX + static_cast<float>(m.firstOctave * 7) * kOvKey;

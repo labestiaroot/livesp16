@@ -27,15 +27,15 @@ public:
     bool popEvent(engine::EngineEvent&) override { return false; }
 
 private:
-    engine::PlayheadFeed playhead_ {};
-    engine::MeterFeed meters_ {};
+    engine::PlayheadFeed playhead_{};
+    engine::MeterFeed meters_{};
 };
 } // namespace
 
 struct LoadedSamples::Impl
 {
     store::SampleRoots roots;
-    lib::Workers workers {2};
+    lib::Workers workers{2};
     std::unique_ptr<lib::SamplePool> pool;
     SampleSnapshot snapshot;
     std::vector<std::string> errors;
@@ -60,17 +60,17 @@ const std::vector<std::string>& LoadedSamples::errors() const noexcept
     return impl_->errors;
 }
 
-core::Result<std::unique_ptr<LoadedSamples>> LoadedSamples::load(core::model::Project& p,
-                                                                  const store::SampleRoots& roots, double rate,
-                                                                  double timeoutSeconds)
+core::Result<std::unique_ptr<LoadedSamples>>
+LoadedSamples::load(core::model::Project& p, const store::SampleRoots& roots, double rate, double timeoutSeconds)
 {
     std::unique_ptr<LoadedSamples> out(new LoadedSamples());
     auto& d = *out->impl_;
     d.roots = roots;
     store::resolvePool(p.sampleRefs, d.roots);
     d.pool = std::make_unique<lib::SamplePool>(
-        d.workers, [&d](const std::string& path) { return store::resolveLocation(store::splitLocation(path), d.roots); },
-        lib::SamplePool::Config {.engineRate = rate});
+        d.workers,
+        [&d](const std::string& path) { return store::resolveLocation(store::splitLocation(path), d.roots); },
+        lib::SamplePool::Config{.engineRate = rate});
     NullBridge none;
     lib::TrackSampleSync sync(*d.pool, none);
     sync.onError = [&d](int s, int t, const core::Error& e)
@@ -87,7 +87,7 @@ core::Result<std::unique_ptr<LoadedSamples>> LoadedSamples::load(core::model::Pr
         if (! loading)
             break;
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > timeoutSeconds)
-            return core::Error {"Timed out loading the samples", "LoadedSamples::load"};
+            return core::Error{"Timed out loading the samples", "LoadedSamples::load"};
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     d.snapshot = SampleSnapshot::of(sync);

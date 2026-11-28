@@ -39,8 +39,8 @@
 
 namespace engine::fx
 {
-constexpr std::uint32_t kFlangerQuirkFixed44k = 1u << 0;  // FX-280 / FX-1380
-constexpr std::uint32_t kFlangerQuirkPhase380 = 1u << 1;  // FX-281
+constexpr std::uint32_t kFlangerQuirkFixed44k = 1u << 0;   // FX-280 / FX-1380
+constexpr std::uint32_t kFlangerQuirkPhase380 = 1u << 1;   // FX-281
 constexpr std::uint32_t kFlangerQuirkChangeTrap = 1u << 2; // research F026 (our quirk bit)
 
 inline constexpr std::string_view kFlangerOptions[] = {"fx.flanger.sync"};
@@ -54,7 +54,7 @@ public:
     };
 
     void prepare(double sampleRate, int maxBlock) override; // rings 7·fs/1000 + 64 per channel (and at 44.1 kHz)
-    void reset() noexcept override;                          // FX-261
+    void reset() noexcept override;                         // FX-261
     void setParam(int index, float value01) noexcept override;
     void setOption(int which, int value) noexcept override; // kOptSync, kRetrigger, kClearState
     void process(float* left, float* right, const ProcessContext&) noexcept override;
@@ -83,7 +83,7 @@ private:
     void setPhase(float v) noexcept;
     void setFeedback(float v) noexcept;
     void zeroBuffers() noexcept;
-    void prepass() noexcept;     // integer taps, fractions, gains of the block (both kernels)
+    void prepass() noexcept; // integer taps, fractions, gains of the block (both kernels)
     void loopScalar(float* l, float* r) noexcept;
     void loopNeon(float* l, float* r) noexcept;
     void gainStage(float* l, float* r) noexcept;

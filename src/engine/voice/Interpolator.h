@@ -7,13 +7,14 @@
 
 namespace engine::voice
 {
-class Interpolator {                                  // pitch playback + sample-rate conversion
+class Interpolator
+{ // pitch playback + sample-rate conversion
 public:
     virtual ~Interpolator() = default;
     // Reads `frames` output frames from src starting at position `pos` (frames, fractional) with increment `rate`,
     // mono or stereo planar; returns the new position. No allocation; vectorisable inner loop.
     virtual double render(const float* const* src, int channels, std::int64_t srcFrames, double pos, double rate,
                           float* const* dst, int frames) noexcept = 0;
-    virtual int taps() const noexcept = 0;            // for loop/edge padding
+    virtual int taps() const noexcept = 0; // for loop/edge padding
 };
 } // namespace engine::voice

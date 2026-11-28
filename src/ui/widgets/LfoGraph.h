@@ -23,12 +23,12 @@ namespace ui
 // the division's quarters per cycle).
 struct LfoView
 {
-    int shape = 0;             // lfo.shape 0–6: SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, RANDOM
-    float depth01 = 0.5f;      // lfo.depth / 127
-    float phase01 = 0;         // lfo.phase / 128
-    float cycles = 1;          // cycles in the window
-    std::uint32_t seed = 1;    // Random: core::lfo::seedOf(lfo.randomStart)
-    bool oneShot = false;      // ONE SHOT: holds the end value after one cycle
+    int shape = 0;          // lfo.shape 0–6: SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, RANDOM
+    float depth01 = 0.5f;   // lfo.depth / 127
+    float phase01 = 0;      // lfo.phase / 128
+    float cycles = 1;       // cycles in the window
+    std::uint32_t seed = 1; // Random: core::lfo::seedOf(lfo.randomStart)
+    bool oneShot = false;   // ONE SHOT: holds the end value after one cycle
     friend bool operator==(const LfoView&, const LfoView&) = default;
 };
 
@@ -36,7 +36,7 @@ class LfoGraph final : public Widget
 {
 public:
     static constexpr RectF kPanel{224, 152, 1040, 456}, kPlot{248, 176, 992, 392};
-    static constexpr int kColumns = 496; // 2 lpx columns across the plot
+    static constexpr int kColumns = 496;                                  // 2 lpx columns across the plot
     static constexpr float kWindowSeconds = 4.0f, kWindowQuarters = 8.0f; // free 4 s, SYNC 2 bars
 
     // The engine's shape at `phase` (turns, any value) for cycle `cycle` of a Random sequence from `seed`.
@@ -46,8 +46,8 @@ public:
     void build(DrawList&, const UiContext&) const override;
 
     // The graph's API, with the window's cycles and the Random seed added.
-    void setShape(int shape, float depth01, float phase01, bool sync, double bpm, float cycles,
-                  std::uint32_t seed = 1, bool oneShot = false) noexcept;
+    void setShape(int shape, float depth01, float phase01, bool sync, double bpm, float cycles, std::uint32_t seed = 1,
+                  bool oneShot = false) noexcept;
     void setLocked(const LfoView* locked) noexcept; // null = no overlay
     // The live value: x01 = position in the window, value = the LFO's output −1…+1 (before DEPTH).
     void setLive(float x01, float value, bool on) noexcept;

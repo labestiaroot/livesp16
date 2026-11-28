@@ -60,6 +60,8 @@ void LoadMeter::prepare(double sampleRate, int blockFrames)
     windowFrames_ = std::max<std::int64_t>(1, std::llround(windowSeconds * rate));
     startNs_ = 0;
     framesInWindow_ = 0;
+    decimatePhase_ = 0;
+    sampledThisBlock_ = false;
     for (auto& bank : banks_)
     {
         for (auto& bin : bank.bins)
@@ -70,18 +72,35 @@ void LoadMeter::prepare(double sampleRate, int blockFrames)
     }
     current_.store(0, relaxed);
     blocks_.store(0, relaxed);
+    samples_.store(0, relaxed);
     overruns_.store(0, relaxed);
     generation_.store(generation_.load(relaxed) + 2, std::memory_order_release);
 }
 
 void LoadMeter::begin() noexcept
 {
-    startNs_ = nowNs();
+    const bool sample = ! backgroundDecimation_ || cpuViewVisible_.load(relaxed) || (decimatePhase_ == 0);
+    sampledThisBlock_ = sample;
+    if (sample)
+        startNs_ = nowNs();
 }
 
 void LoadMeter::end(int frames) noexcept
 {
-    record(nowNs() - startNs_, frames);
+    if (sampledThisBlock_)
+    {
+        record(nowNs() - startNs_, frames);
+        sampledThisBlock_ = false;
+    }
+    else if (frames > 0)
+    {
+        add(blocks_, 1);
+        framesInWindow_ += frames;
+        if (framesInWindow_ >= windowFrames_)
+            rotate();
+    }
+    if (++decimatePhase_ >= stride_)
+        decimatePhase_ = 0;
 }
 
 int LoadMeter::binOf(std::uint32_t cycles) noexcept
@@ -122,6 +141,7 @@ void LoadMeter::record(std::uint64_t elapsedNs, int frames) noexcept
     if (cycles > bank.max.load(relaxed))
         bank.max.store(cycles, relaxed);
     add(blocks_, 1);
+    add(samples_, 1);
     if (ns > framesF * nsPerFrame_)
         add(overruns_, 1);
 

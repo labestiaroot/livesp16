@@ -158,7 +158,7 @@ struct ExactWave
             l[static_cast<std::size_t>(i)] = static_cast<float>(0.5 * std::sin(t * 0.013) * std::exp(-t / 60000.0));
             r[static_cast<std::size_t>(i)] = static_cast<float>(((seed >> 8) & 0xffff) / 65535.0 * 0.2 - 0.1);
         }
-        l[77777] = 0.97f;  // one-sample spikes: only the column holding them may reach them
+        l[77777] = 0.97f; // one-sample spikes: only the column holding them may reach them
         r[150001] = -0.93f;
         std::vector<float> lo, hi;
         for (std::int64_t b = 0; b * 64 < f; ++b)
@@ -166,7 +166,8 @@ struct ExactWave
             float mn = 1e9f, mx = -1e9f;
             for (std::int64_t i = b * 64; i < std::min(f, b * 64 + 64); ++i)
                 for (const auto* c : {&l, &r})
-                    mn = std::min(mn, (*c)[static_cast<std::size_t>(i)]), mx = std::max(mx, (*c)[static_cast<std::size_t>(i)]);
+                    mn = std::min(mn, (*c)[static_cast<std::size_t>(i)]),
+                    mx = std::max(mx, (*c)[static_cast<std::size_t>(i)]);
             lo.push_back(mn), hi.push_back(mx);
         }
         mins.push_back(lo), maxs.push_back(hi);
@@ -178,8 +179,10 @@ struct ExactWave
             for (std::size_t i = 0; i < pl.size(); i += 4)
             {
                 const auto e = std::min(pl.size(), i + 4);
-                a.push_back(*std::min_element(pl.begin() + static_cast<std::ptrdiff_t>(i), pl.begin() + static_cast<std::ptrdiff_t>(e)));
-                b.push_back(*std::max_element(ph.begin() + static_cast<std::ptrdiff_t>(i), ph.begin() + static_cast<std::ptrdiff_t>(e)));
+                a.push_back(*std::min_element(pl.begin() + static_cast<std::ptrdiff_t>(i),
+                                              pl.begin() + static_cast<std::ptrdiff_t>(e)));
+                b.push_back(*std::max_element(ph.begin() + static_cast<std::ptrdiff_t>(i),
+                                              ph.begin() + static_cast<std::ptrdiff_t>(e)));
             }
             mins.push_back(std::move(a)), maxs.push_back(std::move(b));
         }
@@ -206,8 +209,10 @@ struct ExactWave
         {
             for (double t : {a, b})
                 mn = std::min(mn, at(*c, t)), mx = std::max(mx, at(*c, t));
-            for (auto i = static_cast<std::int64_t>(std::ceil(a)); i < std::min(frames, static_cast<std::int64_t>(std::ceil(b))); ++i)
-                mn = std::min(mn, (*c)[static_cast<std::size_t>(i)]), mx = std::max(mx, (*c)[static_cast<std::size_t>(i)]);
+            for (auto i = static_cast<std::int64_t>(std::ceil(a));
+                 i < std::min(frames, static_cast<std::int64_t>(std::ceil(b))); ++i)
+                mn = std::min(mn, (*c)[static_cast<std::size_t>(i)]),
+                mx = std::max(mx, (*c)[static_cast<std::size_t>(i)]);
         }
     }
 };

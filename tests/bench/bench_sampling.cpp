@@ -35,9 +35,10 @@ struct Rig
     std::unique_ptr<core::sampling::CaptureHub> hub = std::make_unique<core::sampling::CaptureHub>();
     std::unique_ptr<engine::sampling::SamplingStage> stage = std::make_unique<engine::sampling::SamplingStage>();
     std::unique_ptr<engine::stages::BlockBuffers> b = std::make_unique<engine::stages::BlockBuffers>();
-    std::unique_ptr<engine::scene::ScenePatternSwitcher> switcher = std::make_unique<engine::scene::ScenePatternSwitcher>();
-    engine::BlockContext ctx {};
-    alignas(16) float inL[kN] {}, inR[kN] {}, tap[kN] {};
+    std::unique_ptr<engine::scene::ScenePatternSwitcher> switcher =
+        std::make_unique<engine::scene::ScenePatternSwitcher>();
+    engine::BlockContext ctx{};
+    alignas(16) float inL[kN]{}, inR[kN]{}, tap[kN]{};
 
     explicit Rig(float amp)
     {
@@ -70,10 +71,12 @@ struct Rig
 BENCH(bench_sampling_common, 400)
 {
     Rig rig(0.05f);
-    state.run([&] {
-        rig.block();
-        bench::doNotOptimize(rig.hub->ring.head());
-    });
+    state.run(
+        [&]
+        {
+            rig.block();
+            bench::doNotOptimize(rig.hub->ring.head());
+        });
 }
 
 BENCH(bench_sampling, 2500)
@@ -84,10 +87,12 @@ BENCH(bench_sampling, 2500)
     st.set(SamplingParam::Rec, 3, 1.0f); // threshold OFF: records at once, REC LENGTH OFF (open take)
     st.set(SamplingParam::LiveMode, 0, 1.0f);
     st.set(SamplingParam::LiveRec, 4, 1.0f); // armed (stopped: no boundary)
-    state.run([&] {
-        rig.block();
-        bench::doNotOptimize(rig.b->inputL);
-    });
+    state.run(
+        [&]
+        {
+            rig.block();
+            bench::doNotOptimize(rig.b->inputL);
+        });
 }
 
 BENCH(bench_sampling_threshold, 300)
@@ -95,32 +100,36 @@ BENCH(bench_sampling_threshold, 300)
     Rig rig(0.05f); // −26 dBFS peaks: below −20 dB, the scan runs every block
     rig.stage->set(SamplingParam::Threshold, 0, 41.0f);
     rig.stage->set(SamplingParam::Rec, 0, 1.0f);
-    state.run([&] {
-        const int f = engine::sampling::firstAbove(rig.inL, rig.inR, kN, engine::sampling::thresholdGain(41));
-        bench::doNotOptimize(f);
-    });
+    state.run(
+        [&]
+        {
+            const int f = engine::sampling::firstAbove(rig.inL, rig.inR, kN, engine::sampling::thresholdGain(41));
+            bench::doNotOptimize(f);
+        });
 }
 
 BENCH(bench_sampling_recorder, 2790000)
 {
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("bench_sampling.wav");
     services::sampling::WavWriter w;
-    (void) w.open(file, 44100.0, 2);
+    (void)w.open(file, 44100.0, 2);
     std::vector<float> l(4096), r(4096);
     for (int i = 0; i < 4096; ++i)
         l[static_cast<std::size_t>(i)] = r[static_cast<std::size_t>(i)] = 0.3f * static_cast<float>(i % 97) / 97.0f;
     std::int64_t frames = 0;
-    state.run([&] {
-        if (frames > 44100 * 60) // keep the file small: restart every minute of audio
+    state.run(
+        [&]
         {
-            w.abandon();
-            (void) w.open(file, 44100.0, 2);
-            frames = 0;
-        }
-        (void) w.write(l.data(), r.data(), 4096);
-        frames += 4096;
-        bench::doNotOptimize(frames);
-    });
+            if (frames > 44100 * 60) // keep the file small: restart every minute of audio
+            {
+                w.abandon();
+                (void)w.open(file, 44100.0, 2);
+                frames = 0;
+            }
+            (void)w.write(l.data(), r.data(), 4096);
+            frames += 4096;
+            bench::doNotOptimize(frames);
+        });
     w.abandon();
 }
 
@@ -133,9 +142,11 @@ BENCH(bench_sampling_take, 10000000)
         x[static_cast<std::size_t>(i)] = 0.001f * static_cast<float>(i);
     for (int b = 0; b < 30 * 44100 / kN - 64; ++b)
         hub.ring.write(x.data(), x.data(), kN);
-    const services::sampling::TakeWindow w {hub.ring.head() - 705600 - 22050, 705600, 22050, 2, 44100.0};
-    state.run([&] {
-        auto t = services::sampling::buildTake(hub.ring, w);
-        bench::doNotOptimize(t.ok());
-    });
+    const services::sampling::TakeWindow w{hub.ring.head() - 705600 - 22050, 705600, 22050, 2, 44100.0};
+    state.run(
+        [&]
+        {
+            auto t = services::sampling::buildTake(hub.ring, w);
+            bench::doNotOptimize(t.ok());
+        });
 }

@@ -37,7 +37,7 @@ struct SliceRig
 {
     std::unique_ptr<Rig> r = makeRig();
     engine::voice::SlicePadLocks pads;
-    core::slice::SliceTable table {};
+    core::slice::SliceTable table{};
 
     explicit SliceRig(int track = 3)
     {
@@ -57,7 +57,10 @@ struct SliceRig
         r->src[static_cast<std::size_t>(track)].setSliceMap(&table);
         pads.setMap(track, &table);
     }
-    void hitPad(int pad) { REQUIRE(r->router.pushLive(TriggerNow {static_cast<std::uint8_t>(pad), 127, 60, static_cast<std::int8_t>(pad)})); }
+    void hitPad(int pad)
+    {
+        REQUIRE(r->router.pushLive(TriggerNow{static_cast<std::uint8_t>(pad), 127, 60, static_cast<std::int8_t>(pad)}));
+    }
 };
 } // namespace
 
@@ -67,7 +70,7 @@ TEST_CASE("slice.playback: 16 pads in SLICE mode play the sample's equal sixteen
     TestBuffer buf(audio);
     SliceRig s;
     s.r->src[3].setSample(buf.get());
-    s.install(3, core::model::SliceSettings {}, kFrames); // a new sample: 16 equal slices
+    s.install(3, core::model::SliceSettings{}, kFrames); // a new sample: 16 equal slices
     // Pads in reverse order, each hit when the previous slice has just ended.
     for (int n = 0; n < 16; ++n)
     {
@@ -80,7 +83,8 @@ TEST_CASE("slice.playback: 16 pads in SLICE mode play the sample's equal sixteen
     int mismatches = 0;
     for (int n = 0; n < 16; ++n)
         for (int i = 0; i < kSliceFrames; ++i)
-            if (out[static_cast<std::size_t>(n * kSliceFrames + i)] != audio[static_cast<std::size_t>((15 - n) * kSliceFrames + i)])
+            if (out[static_cast<std::size_t>(n * kSliceFrames + i)] !=
+                audio[static_cast<std::size_t>((15 - n) * kSliceFrames + i)])
                 ++mismatches;
     CHECK(mismatches == 0);
     for (std::size_t i = kFrames; i < out.size(); ++i)
@@ -102,7 +106,7 @@ TEST_CASE("slice.playback: without a table the pads play 16 equal slices; a hit 
     for (int i = 0; i < kSliceFrames; ++i)
         REQUIRE(out[static_cast<std::size_t>(i)] == audio[static_cast<std::size_t>(4 * kSliceFrames + i)]);
     CHECK(out[static_cast<std::size_t>(kSliceFrames + 5)] == 0.0f); // the region ends at slice 6's start
-    CHECK_FALSE(s.r->src[4].voice().active()); // the pad's own track stays silent
+    CHECK_FALSE(s.r->src[4].voice().active());                      // the pad's own track stays silent
 }
 
 TEST_CASE("slice.playback: N = 64 pages with the window; pads beyond an 8-slice grid are silent", "[slice]")
@@ -137,7 +141,7 @@ TEST_CASE("slice.playback: a moved point moves the slice's region; loop runs ins
     TestBuffer buf(audio);
     SliceRig s;
     s.r->src[3].setSample(buf.get());
-    core::model::SliceSettings set; // 16 × 640
+    core::model::SliceSettings set;         // 16 × 640
     set.grids = {2, 2 * kSliceFrames + 64}; // slice 3 starts 64 frames later; slice 2 is 64 frames longer
     s.install(3, set, kFrames);
     s.hitPad(1);
@@ -173,10 +177,10 @@ TEST_CASE("slice.playback: a sequencer step's slice lock plays that slice at its
     SliceRig s;
     s.r->router.setPadParam(PadField::Mode, static_cast<float>(PadMode::Play)); // SLICE mode is not needed to replay
     s.r->src[3].setSample(buf.get());
-    float values[35] {};
-    std::uint8_t change[35] {};
+    float values[35]{};
+    std::uint8_t change[35]{};
     values[22] = 9.0f;
-    LockSet locks {std::uint64_t {1} << 22, values, change};
+    LockSet locks{std::uint64_t{1} << 22, values, change};
     auto e = Rig::event(3, TriggerKind::Full, 17);
     e.locks = &locks;
     REQUIRE(s.r->router.push(e));
@@ -221,16 +225,16 @@ TEST_CASE("slice.playback: the live hit carries the slice lock the recorder sees
     SliceRig s;
     s.r->router.setLiveHitSink(&sink);
     s.r->src[3].setSample(buf.get());
-    s.install(3, core::model::SliceSettings {}, kFrames);
+    s.install(3, core::model::SliceSettings{}, kFrames);
     s.hitPad(12);
     s.r->block();
     CHECK(sink.hits == 1);
     CHECK(sink.slice == 12.0f);
     s.r->blocks(12);
     // Replay as a recorded step: the slice-number lock the recorder wrote.
-    float values[35] {};
+    float values[35]{};
     values[22] = sink.slice;
-    const LockSet locks {std::uint64_t {1} << 22, values, nullptr};
+    const LockSet locks{std::uint64_t{1} << 22, values, nullptr};
     auto e = Rig::event(3, TriggerKind::Full, 0);
     e.locks = &locks;
     const std::size_t from = s.r->history[3].size();

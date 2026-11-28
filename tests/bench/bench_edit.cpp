@@ -83,9 +83,9 @@ struct ChainRig
 {
     es::ScenePatternSwitcher sw;
     es::PatternChainPlayer player;
-    es::ChainPlan plan {};
-    engine::stages::BlockBuffers::Timing timing {};
-    engine::BlockContext ctx {};
+    es::ChainPlan plan{};
+    engine::stages::BlockBuffers::Timing timing{};
+    engine::BlockContext ctx{};
     std::int64_t block = 0;
     double ppqPerBlock = 0;
     ChainRig()
@@ -130,10 +130,12 @@ BENCH(bench_edit_chain_pattern_end, 50)
     r.plan.patterns = {0, 0, 0, 0};
     r.step(); // installs the plan
     core::rt::ScopedRealtimeThread rt;
-    state.run([&] {
-        r.player.onPatternEnd(r.sw);
-        bench::doNotOptimize(r.player.index());
-    });
+    state.run(
+        [&]
+        {
+            r.player.onPatternEnd(r.sw);
+            bench::doNotOptimize(r.player.index());
+        });
 #if ! defined(BENCH_STANDALONE)
     CHECK(r.player.active());
 #endif
@@ -147,10 +149,12 @@ BENCH(bench_edit_chain_pattern_end_switch, 400)
     engine::BlockContext stopped = r.ctx;
     stopped.playing = false;
     core::rt::ScopedRealtimeThread rt;
-    state.run([&] {
-        r.player.onPatternEnd(r.sw);
-        bench::doNotOptimize(r.sw.advance(stopped, r.timing));
-    });
+    state.run(
+        [&]
+        {
+            r.player.onPatternEnd(r.sw);
+            bench::doNotOptimize(r.sw.advance(stopped, r.timing));
+        });
 #if ! defined(BENCH_STANDALONE)
     CHECK(r.player.active());
 #endif
@@ -168,20 +172,23 @@ struct EngineRig
     {
         engine::EngineOptions o;
         o.testTone = false;
-        engine::EngineSetup setup {[](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }};
+        engine::EngineSetup setup{[](std::string_view id)
+                                  { return core::builtinParams().idOf(id).value_or(core::ParamId{}); }};
         engine = std::make_unique<engine::Engine>(setup, o);
         engine->prepare(44100.0, 64);
         Doc d;
         fakes::FakeEngineBridge fake;
-        core::commands::setBridge(d.bus, [&fake](const core::ChangeSet& c, const m::Project& p) {
-            ui::input::pads::forwardTrackChanges(c, p, fake);
-            ui::forwardModelChanges(c, p, fake);
-            ui::fx::forwardFxChanges(c, p, fake);
-        });
+        core::commands::setBridge(d.bus,
+                                  [&fake](const core::ChangeSet& c, const m::Project& p)
+                                  {
+                                      ui::input::pads::forwardTrackChanges(c, p, fake);
+                                      ui::forwardModelChanges(c, p, fake);
+                                      ui::fx::forwardFxChanges(c, p, fake);
+                                  });
         d.editor->copy(ce::trackRef(0, 3, false));
         d.editor->paste(ce::trackRef(0, 4, false));
         paste = fake.posted;
-        engine->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        engine->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     }
     void block() noexcept
     {
@@ -203,11 +210,13 @@ BENCH(bench_edit_apply_track_paste, 200000)
     EngineRig e;
     INFO("messages " << e.paste.size());
     CHECK(e.paste.size() > 10);
-    state.run([&] {
-        for (const auto& msg : e.paste)
-            e.engine->bridge().post(msg);
-        e.block();
-    });
+    state.run(
+        [&]
+        {
+            for (const auto& msg : e.paste)
+                e.engine->bridge().post(msg);
+            e.block();
+        });
 }
 #endif
 
@@ -215,12 +224,14 @@ BENCH(bench_edit_scene_prepare, 60000000)
 {
     Doc d;
     const auto clip = ce::snapshot(core::commands::project(d.bus), ce::sceneRef(0));
-    state.run([&] {
-        auto cmd = ce::preparePaste(clip, ce::sceneRef(1));
-        bench::doNotOptimize(cmd.get());
-        // The command owns the prepared 2 MB scene until it is installed; dropping it here frees it (worker-side cost,
-        // like the allocation of the copy).
-    });
+    state.run(
+        [&]
+        {
+            auto cmd = ce::preparePaste(clip, ce::sceneRef(1));
+            bench::doNotOptimize(cmd.get());
+            // The command owns the prepared 2 MB scene until it is installed; dropping it here frees it (worker-side
+            // cost, like the allocation of the copy).
+        });
 }
 
 BENCH(bench_edit_scene_copy, 2000000)
@@ -234,11 +245,13 @@ BENCH(bench_edit_scene_install, 4000000)
     Doc d;
     d.editor->copy(ce::sceneRef(0));
     d.editor->paste(ce::sceneRef(1));
-    state.run([&] {
-        d.bus.undo();
-        d.bus.redo();
-        core::commands::flushNotifications(d.bus); // the once-per-loop observer batch (sort + dedupe of the paths)
-    });
+    state.run(
+        [&]
+        {
+            d.bus.undo();
+            d.bus.redo();
+            core::commands::flushNotifications(d.bus); // the once-per-loop observer batch (sort + dedupe of the paths)
+        });
 #if ! defined(BENCH_STANDALONE)
     CHECK(core::commands::project(d.bus).scenes[1] == core::commands::project(d.bus).scenes[0]);
 #endif
@@ -249,9 +262,11 @@ BENCH(bench_edit_track_seq_install, 4000000)
     Doc d;
     d.editor->copy(ce::trackRef(0, 2, true));
     d.editor->paste(ce::trackRef(0, 9, true));
-    state.run([&] {
-        d.bus.undo();
-        d.bus.redo();
-        core::commands::flushNotifications(d.bus); // the once-per-loop observer batch (sort + dedupe of the paths)
-    });
+    state.run(
+        [&]
+        {
+            d.bus.undo();
+            d.bus.redo();
+            core::commands::flushNotifications(d.bus); // the once-per-loop observer batch (sort + dedupe of the paths)
+        });
 }

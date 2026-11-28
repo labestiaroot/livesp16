@@ -27,7 +27,7 @@ struct PanelPadPrefs
     int fixedVelocity = 100; // pads.fixedVelocity 1…127
     int threshold = 5;       // pads.threshold 1…16
     int sensitivity = 5;     // pads.sensitivity 1…16
-    friend bool operator== (const PanelPadPrefs&, const PanelPadPrefs&) = default;
+    friend bool operator==(const PanelPadPrefs&, const PanelPadPrefs&) = default;
 };
 
 // The decoder's calibration and response for `prefs` over `base` (the panel's calibration).

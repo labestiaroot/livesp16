@@ -32,35 +32,38 @@ struct SongClock
         commands.push_back(c);
         switch (c.kind)
         {
-            case engine::TransportCmd::SetTempo:
+        case engine::TransportCmd::SetTempo:
+            anchor = pos();
+            frames = 0;
+            tempo = c.value;
+            break;
+        case engine::TransportCmd::Stop:
+            if (c.value < 0.5) // pause
+            {
                 anchor = pos();
                 frames = 0;
-                tempo = c.value;
-                break;
-            case engine::TransportCmd::Stop:
-                if (c.value < 0.5) // pause
-                {
-                    anchor = pos();
-                    frames = 0;
-                }
-                else
-                {
-                    anchor = 0.0;
-                    frames = 0;
-                }
-                playing = false;
-                break;
-            case engine::TransportCmd::Play:
+            }
+            else
+            {
                 anchor = 0.0;
                 frames = 0;
-                playing = true;
-                break;
-            case engine::TransportCmd::Continue: playing = true; break;
-            case engine::TransportCmd::Locate:
-                anchor = c.value;
-                frames = 0;
-                break;
-            default: break;
+            }
+            playing = false;
+            break;
+        case engine::TransportCmd::Play:
+            anchor = 0.0;
+            frames = 0;
+            playing = true;
+            break;
+        case engine::TransportCmd::Continue:
+            playing = true;
+            break;
+        case engine::TransportCmd::Locate:
+            anchor = c.value;
+            frames = 0;
+            break;
+        default:
+            break;
         }
     }
     int stops() const
@@ -72,7 +75,7 @@ struct SongClock
     }
     engine::BlockContext next()
     {
-        engine::BlockContext c {};
+        engine::BlockContext c{};
         c.sampleRate = rate;
         c.frames = engine::kBlockFrames;
         c.ppqStart = pos();
@@ -94,8 +97,8 @@ struct Switch
 {
     std::int64_t frame;
     int scene, pattern;
-    friend bool operator== (const Switch&, const Switch&) = default;
-    friend std::ostream& operator<< (std::ostream& o, const Switch& s)
+    friend bool operator==(const Switch&, const Switch&) = default;
+    friend std::ostream& operator<<(std::ostream& o, const Switch& s)
     {
         return o << "{" << s.frame << " " << s.scene << "." << s.pattern << "}";
     }
@@ -106,7 +109,7 @@ struct SongRig
     es::ScenePatternSwitcher sw;
     es::SectionSequencer seq;
     SongClock clock;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     scenetest::FakeMixer mixer;
     scenetest::FakeEvents events;
     std::unique_ptr<es::ArrangementPlan> plan = std::make_unique<es::ArrangementPlan>();

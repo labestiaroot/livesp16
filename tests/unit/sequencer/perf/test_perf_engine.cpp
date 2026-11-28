@@ -19,7 +19,10 @@ namespace perf = engine::sequencer::perf;
 
 namespace
 {
-std::uint16_t scope(int track, int scene = 0) { return static_cast<std::uint16_t>((scene << 4) | track); }
+std::uint16_t scope(int track, int scene = 0)
+{
+    return static_cast<std::uint16_t>((scene << 4) | track);
+}
 
 std::vector<Hit> repeats(const Rig& rig, int track)
 {
@@ -47,17 +50,19 @@ voicetest::TestBuffer& dc()
 }
 voicetest::TestBuffer& impulse()
 {
-    static voicetest::TestBuffer b([] {
-        std::vector<float> v(64, 0.0f);
-        v[0] = 1.0f;
-        return v;
-    }());
+    static voicetest::TestBuffer b(
+        []
+        {
+            std::vector<float> v(64, 0.0f);
+            v[0] = 1.0f;
+            return v;
+        }());
     return b;
 }
 bool installSample(Rig& rig, int track, voicetest::TestBuffer& b)
 {
     core::audio::retain(b.get());
-    return rig.e->bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, track), b.get()});
+    return rig.e->bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, track), b.get()});
 }
 double rate(Rig& rig, int track, long from, long to)
 {
@@ -88,7 +93,7 @@ TEST_CASE("perf.engine: every ratchet onset at the exact frame, counts 1-16 x 6 
                     if ((t & 1) != 0)
                         REQUIRE(rig.param("seq.offset", 6.0f, scope(t))); // a later start (track offset)
                 }
-                lock(*p, 1, 14, 15, -12.0f); // an OFF SET lock: earlier
+                lock(*p, 1, 14, 15, -12.0f);                       // an OFF SET lock: earlier
                 lock(*p, 1, 15, perf::kLockSlotRetrigCount, 7.0f); // a count lock overrides the track's 16
                 REQUIRE(rig.install(*p));
                 REQUIRE(rig.param("pattern.length", 32.0f, 0)); // the switcher's pass length (scene 1 pattern 1)
@@ -108,7 +113,8 @@ TEST_CASE("perf.engine: every ratchet onset at the exact frame, counts 1-16 x 6 
                     REQUIRE(r.size() == static_cast<std::size_t>(count - 1));
                     for (int k = 1; k < count; ++k)
                     {
-                        CHECK(r[static_cast<std::size_t>(k - 1)].frame == expectedRepeat(steps[0].frame, k, speed, bpm));
+                        CHECK(r[static_cast<std::size_t>(k - 1)].frame ==
+                              expectedRepeat(steps[0].frame, k, speed, bpm));
                         CHECK(r[static_cast<std::size_t>(k - 1)].kind == TriggerKind::Full);
                         CHECK(r[static_cast<std::size_t>(k - 1)].velocity == 100);
                         CHECK(r[static_cast<std::size_t>(k - 1)].locked); // the step's locks, copied
@@ -222,10 +228,10 @@ TEST_CASE("perf.engine: repeats sound with the step's locks; the next step rever
     REQUIRE(installSample(rig, 0, dc()));
     auto p = pattern(16);
     put(*p, 0, 0);
-    lock(*p, 0, 0, 4, 12.0f);                                // PITCH +12 on step 1 (Revert)
-    lock(*p, 0, 0, perf::kLockSlotRetrigCount, 4.0f);        // 3 repeats, one step apart
+    lock(*p, 0, 0, 4, 12.0f);                         // PITCH +12 on step 1 (Revert)
+    lock(*p, 0, 0, perf::kLockSlotRetrigCount, 4.0f); // 3 repeats, one step apart
     lock(*p, 0, 0, perf::kLockSlotRetrigSpeed, 5.0f);
-    put(*p, 4, 0);                                           // step 5, no lock
+    put(*p, 4, 0); // step 5, no lock
     REQUIRE(rig.install(*p));
     REQUIRE(rig.play());
     const double st = stepFrames();
@@ -242,7 +248,8 @@ TEST_CASE("perf.engine: ratchets restart the envelope with RETRIGGER on (golden:
 {
     const double st = stepFrames();
     // Attack 0, HOLD ≈ 307 ms, RELEASE ≈ 50 ms; a DC sample, so the output is the envelope.
-    auto render = [&](int count, bool retrigger, std::vector<float>& out, long& t0) {
+    auto render = [&](int count, bool retrigger, std::vector<float>& out, long& t0)
+    {
         Rig rig;
         REQUIRE(installSample(rig, 0, dc()));
         REQUIRE(rig.param("env.attack", 0.0f, scope(0)));
@@ -275,18 +282,21 @@ TEST_CASE("perf.engine: ratchets restart the envelope with RETRIGGER on (golden:
     for (long i = fade; i < len; ++i)
     {
         // RETRIGGER on: after the last repeat the envelope replays the single trigger's shape from its start.
-        REQUIRE(on.at(static_cast<std::size_t>(last + i)) == Catch::Approx(ref.at(static_cast<std::size_t>(t0 + i))).margin(1e-6));
+        REQUIRE(on.at(static_cast<std::size_t>(last + i)) ==
+                Catch::Approx(ref.at(static_cast<std::size_t>(t0 + i))).margin(1e-6));
         peakRef = std::max(peakRef, ref[static_cast<std::size_t>(t0 + i)]);
     }
     // RETRIGGER off: the envelope started at the step runs on (the release begins ≈ 307 ms after the step).
     for (long i = last - t0 + fade; i < len; ++i)
-        REQUIRE(off.at(static_cast<std::size_t>(t0 + i)) == Catch::Approx(ref.at(static_cast<std::size_t>(t0 + i))).margin(1e-6));
+        REQUIRE(off.at(static_cast<std::size_t>(t0 + i)) ==
+                Catch::Approx(ref.at(static_cast<std::size_t>(t0 + i))).margin(1e-6));
     const auto at = static_cast<std::size_t>(t0 + static_cast<long>(0.33 * 44100.0)); // in the reference's release
     CHECK(off[at] < 0.8f * peakRef);
     CHECK(on[at] == Catch::Approx(peakRef).margin(1e-6)); // still holding
 }
 
-TEST_CASE("perf.engine: transpose moves the voice by exactly its semitones, per scene and track", "[perf][engine][transpose]")
+TEST_CASE("perf.engine: transpose moves the voice by exactly its semitones, per scene and track",
+          "[perf][engine][transpose]")
 {
     const double st = stepFrames();
     for (const int semis : {-24, -7, 0, 1, 7, 12, 24})
@@ -307,7 +317,8 @@ TEST_CASE("perf.engine: transpose moves the voice by exactly its semitones, per 
     }
 }
 
-TEST_CASE("perf.engine: transpose changes the sounding note at the next block and clamps to +-24", "[perf][engine][transpose]")
+TEST_CASE("perf.engine: transpose changes the sounding note at the next block and clamps to +-24",
+          "[perf][engine][transpose]")
 {
     Rig rig;
     REQUIRE(installSample(rig, 0, dc()));
@@ -361,7 +372,7 @@ TEST_CASE("perf.engine: through the ModMatrix, stored pitch + transpose clamps t
         int transpose;
         double want; // semitones sounding
     };
-    for (const Case c : {Case {12.0f, 7, 19.0}, Case {12.0f, 24, 24.0}, Case {-12.0f, -24, -24.0}, Case {-5.0f, 5, 0.0}})
+    for (const Case c : {Case{12.0f, 7, 19.0}, Case{12.0f, 24, 24.0}, Case{-12.0f, -24, -24.0}, Case{-5.0f, 5, 0.0}})
     {
         INFO("pitch " << c.pitch << " transpose " << c.transpose);
         Rig rig;

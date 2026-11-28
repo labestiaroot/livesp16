@@ -197,7 +197,8 @@ TEST_CASE("fx.ducker: quirk_ducker FX-1280 — the reference misses a trigger in
     }
 }
 
-TEST_CASE("fx.ducker: quirk_ducker FX-1225 — Sixteen clamps the gain at 0, the reference may dip below", "[fx][ducker][quirk]")
+TEST_CASE("fx.ducker: quirk_ducker FX-1225 — Sixteen clamps the gain at 0, the reference may dip below",
+          "[fx][ducker][quirk]")
 {
     // Depth 100 %, the default curves, a hit and a retrigger during the release (the golden ducker/defaults): the
     // reference's linear attack from the release ends at about −1e−10; Sixteen never goes below 0.
@@ -206,8 +207,8 @@ TEST_CASE("fx.ducker: quirk_ducker FX-1225 — Sixteen clamps the gain at 0, the
         Rig r(reference ? Ducker::kQuirkNoClamp : 0u);
         float lowest = 1.0f;
         for (int b = 0; b < 80; ++b)
-            lowest = std::min(lowest, minOf(r.block(b == 2 ? ctxFor(120.0, 0, 0) : (b == 40 ? ctxFor(120.0, 0, 17)
-                                                                                                : ctxFor()))));
+            lowest = std::min(
+                lowest, minOf(r.block(b == 2 ? ctxFor(120.0, 0, 0) : (b == 40 ? ctxFor(120.0, 0, 17) : ctxFor()))));
         INFO((reference ? "reference" : "sixteen") << " lowest " << lowest);
         if (reference)
             CHECK(lowest < 0.0f);
@@ -216,7 +217,8 @@ TEST_CASE("fx.ducker: quirk_ducker FX-1225 — Sixteen clamps the gain at 0, the
     }
 }
 
-TEST_CASE("fx.ducker: a MIDI-track Source never ducks unless Follow MIDI track is on (FX-1241, FX-1263)", "[fx][ducker]")
+TEST_CASE("fx.ducker: a MIDI-track Source never ducks unless Follow MIDI track is on (FX-1241, FX-1263)",
+          "[fx][ducker]")
 {
     Rig r;
     r.d.setOption(Ducker::kOptSource, 6);
@@ -316,9 +318,9 @@ TEST_CASE("fx.ducker: ducker_trigger_path — 16-track schedule, 6 Duckers, duck
         Unit u{s, std::make_unique<Ducker>(), {}};
         u.d->prepare(44100.0, N);
         u.d->setOption(Ducker::kOptSource, s);
-        u.d->setParam(0, 0.0f);              // one-sample attack: the gain is 0 exactly at the trigger sample
+        u.d->setParam(0, 0.0f); // one-sample attack: the gain is 0 exactly at the trigger sample
         u.d->setParam(1, 0.5f);
-        u.d->setParam(2, 9.0f / 79999.0f);   // 1 ms release
+        u.d->setParam(2, 9.0f / 79999.0f); // 1 ms release
         u.d->setParam(3, 0.5f);
         u.d->setParam(5, 1.0f);
         u.d->reset();
@@ -333,14 +335,17 @@ TEST_CASE("fx.ducker: ducker_trigger_path — 16-track schedule, 6 Duckers, duck
         TriggerSource src = TriggerSource::Sequencer;
     };
     const std::vector<Ev> schedule = {
-        {1, 0, TriggerKind::Full, 0},     {1, 3, TriggerKind::Half, 17},     {1, 7, TriggerKind::Full, 5},
-        {1, 9, TriggerKind::Full, 5},     {1, 15, TriggerKind::LockOnly, 9}, {2, 4, TriggerKind::Full, 30},
-        {4, 0, TriggerKind::Full, 12},    {4, 0, TriggerKind::Half, 40},     {4, 15, TriggerKind::Full, 63},
-        {5, 3, TriggerKind::LockOnly, 2}, {7, 3, TriggerKind::Full, 62},     {7, 0, TriggerKind::LockOnly, 50},
-        {8, 15, TriggerKind::Half, 1},    {10, 0, TriggerKind::Full, 33, TriggerSource::Pad},
-        {10, 7, TriggerKind::Half, 0},    {11, 15, TriggerKind::Full, 0, TriggerSource::Retrigger},
-        {13, 3, TriggerKind::Full, 8},    {13, 3, TriggerKind::Full, 4},     {13, 9, TriggerKind::Half, 60},
-        {16, 0, TriggerKind::Full, 63},   {16, 15, TriggerKind::Full, 20},   {17, 11, TriggerKind::Full, 0},
+        {1, 0, TriggerKind::Full, 0},      {1, 3, TriggerKind::Half, 17},
+        {1, 7, TriggerKind::Full, 5},      {1, 9, TriggerKind::Full, 5},
+        {1, 15, TriggerKind::LockOnly, 9}, {2, 4, TriggerKind::Full, 30},
+        {4, 0, TriggerKind::Full, 12},     {4, 0, TriggerKind::Half, 40},
+        {4, 15, TriggerKind::Full, 63},    {5, 3, TriggerKind::LockOnly, 2},
+        {7, 3, TriggerKind::Full, 62},     {7, 0, TriggerKind::LockOnly, 50},
+        {8, 15, TriggerKind::Half, 1},     {10, 0, TriggerKind::Full, 33, TriggerSource::Pad},
+        {10, 7, TriggerKind::Half, 0},     {11, 15, TriggerKind::Full, 0, TriggerSource::Retrigger},
+        {13, 3, TriggerKind::Full, 8},     {13, 3, TriggerKind::Full, 4},
+        {13, 9, TriggerKind::Half, 60},    {16, 0, TriggerKind::Full, 63},
+        {16, 15, TriggerKind::Full, 20},   {17, 11, TriggerKind::Full, 0},
     };
     const int blocks = 20;
     for (int b = 0; b < blocks; ++b)

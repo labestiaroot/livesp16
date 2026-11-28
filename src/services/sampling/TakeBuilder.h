@@ -39,8 +39,8 @@ struct TakeWindow
 struct BuiltTake
 {
     TakeBuffer buffer;
-    std::int32_t margin = 0;      // the buffer's layout margin (= TakeWindow::margin)
-    std::int64_t preCaptured = 0; // frames of the leading margin that hold audio (the rest is zero)
+    std::int32_t margin = 0;       // the buffer's layout margin (= TakeWindow::margin)
+    std::int64_t preCaptured = 0;  // frames of the leading margin that hold audio (the rest is zero)
     std::int64_t postCaptured = 0; // frames of the trailing margin that hold audio
 };
 

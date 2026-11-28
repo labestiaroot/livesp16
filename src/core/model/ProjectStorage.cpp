@@ -8,5 +8,8 @@
 
 namespace core::model::detail
 {
-std::unique_ptr<Project> allocateProject() { return std::make_unique<Project>(); }
+std::unique_ptr<Project> allocateProject()
+{
+    return std::make_unique<Project>();
+}
 } // namespace core::model::detail

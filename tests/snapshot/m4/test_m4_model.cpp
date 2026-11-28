@@ -35,15 +35,22 @@ struct Doc
     ~Doc() { core::commands::setBridge(bus, {}); }
     const core::ParamSpec& spec(std::string_view id) { return *core::builtinParams().find(id); }
     float get(std::string_view id, int track = 0) { return values.get(spec(id), static_cast<std::uint16_t>(track)); }
-    void set(std::string_view id, float v, int track = 0) { values.set(spec(id), static_cast<std::uint16_t>(track), v); }
-    const core::model::Track& track(int t = 0) { return core::commands::project(bus).scenes[0].tracks[static_cast<std::size_t>(t)]; }
+    void set(std::string_view id, float v, int track = 0)
+    {
+        values.set(spec(id), static_cast<std::uint16_t>(track), v);
+    }
+    const core::model::Track& track(int t = 0)
+    {
+        return core::commands::project(bus).scenes[0].tracks[static_cast<std::size_t>(t)];
+    }
     // The last ParamChange posted for `id` (NaN = none).
     float posted(std::string_view id, std::uint16_t scope = 0)
     {
         const auto pid = core::builtinParams().idOf(id);
         float v = std::nanf("");
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == *pid && c->scope == scope)
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c != nullptr && c->param == *pid && c->scope == scope)
                 v = c->value;
         return v;
     }
@@ -53,8 +60,8 @@ struct Doc
 TEST_CASE("m4ui.model: every lfo.* parameter lives in the model, is undoable and reaches the engine", "[m4]")
 {
     Doc d;
-    const char* ids[] = {"lfo.speed", "lfo.depth", "lfo.phase", "lfo.shape", "lfo.destination", "lfo.sync",
-                         "lfo.triggerMode", "lfo.triggerOn", "lfo.randomStart", "lfo.bypass"};
+    const char* ids[] = {"lfo.speed", "lfo.depth",       "lfo.phase",     "lfo.shape",       "lfo.destination",
+                         "lfo.sync",  "lfo.triggerMode", "lfo.triggerOn", "lfo.randomStart", "lfo.bypass"};
     for (const auto* id : ids)
         CHECK(d.values.modelBacked(d.spec(id)));
     d.set("lfo.speed", 40);
@@ -122,7 +129,8 @@ TEST_CASE("m4ui.model: seq.* are model-backed at setStepsParam's paths; mask 0 e
     CHECK(d.posted("seq.transpose", 2) == -5);
 }
 
-TEST_CASE("m4ui.sequence: targets turn through setStepsParam, SHIFT through perf::shiftSteps; ×n from the track", "[m4]")
+TEST_CASE("m4ui.sequence: targets turn through setStepsParam, SHIFT through perf::shiftSteps; ×n from the track",
+          "[m4]")
 {
     m4test::M4Fixture m;
     auto& s = ui::m2::Session::instance();

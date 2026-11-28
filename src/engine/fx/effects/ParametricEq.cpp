@@ -16,7 +16,7 @@ using dsp::filt::rnd;
 
 // Constructor "last" values (0x10baec): the six floats 0.5, both types 5.
 constexpr float kCtorValues[8] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 5.0f, 5.0f};
-constexpr float kMinFc = 5.0f;          // IirFilter stages only
+constexpr float kMinFc = 5.0f;           // IirFilter stages only
 constexpr int kTypeDefaults[2] = {0, 1}; // band 1 low shelf, band 2 high shelf
 
 int clampType(int t) noexcept
@@ -30,8 +30,8 @@ int clampType(int t) noexcept
 float ParametricEq::freqOf(float v, bool parityMaths) noexcept
 {
     APP_FX_NOFUSE
-    const float p = parityMaths ? dsp::fdlibm::powf(1000.0f, v)
-                                : static_cast<float>(std::pow(1000.0, static_cast<double>(v)));
+    const float p =
+        parityMaths ? dsp::fdlibm::powf(1000.0f, v) : static_cast<float>(std::pow(1000.0, static_cast<double>(v)));
     return p * 20.0f;
 }
 float ParametricEq::gainDbOf(float v) noexcept
@@ -54,7 +54,7 @@ float ParametricEq::gainOf(float gdb) noexcept
 
 void ParametricEq::prepare(double sampleRate, int maxBlock)
 {
-    (void) maxBlock; // the engine block (64) is the only size process() handles
+    (void)maxBlock; // the engine block (64) is the only size process() handles
     fs_ = sampleRate;
     clear();
 }

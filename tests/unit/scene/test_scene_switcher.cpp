@@ -70,8 +70,7 @@ TEST_CASE("scene.switch.bar: BAR unit switches at the next bar of the pass; a sh
     CHECK(s.lastSwitchFrame == frameOf(3.0, 120.0));
 }
 
-TEST_CASE("scene.switch.step: STEP unit switches at the next step; RESTART starts the new pattern at step 1",
-          "[scene]")
+TEST_CASE("scene.switch.step: STEP unit switches at the next step; RESTART starts the new pattern at step 1", "[scene]")
 {
     Rig r;
     r.sw.setUnit(SwitchUnit::Step);
@@ -110,7 +109,8 @@ TEST_CASE("scene.switch.continue: CONTINUE keeps the step position modulo the ne
     CHECK(p.timing.patternStartPpq == Catch::Approx(4.0).margin(1e-12));
 }
 
-TEST_CASE("scene.switch.cancel: cancel, or the current pattern again, before the boundary leaves the pattern", "[scene]")
+TEST_CASE("scene.switch.cancel: cancel, or the current pattern again, before the boundary leaves the pattern",
+          "[scene]")
 {
     Rig r;
     r.clock.play();
@@ -281,7 +281,7 @@ TEST_CASE("scene.switch.wrap: passes wrap without a boundary; a shortened patter
     r.step();
     CHECK(r.timing.patternStartPpq == Catch::Approx(4.0).margin(1e-12));
     // The PlayheadFeed fields.
-    engine::PlayheadFeed f {};
+    engine::PlayheadFeed f{};
     r.sw.request(0, 3);
     r.sw.publish(f, 5.3);
     CHECK(f.scene == 0);

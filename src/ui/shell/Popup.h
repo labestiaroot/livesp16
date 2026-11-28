@@ -80,7 +80,7 @@ public:
     {
         (void)nowMs;
         return true;
-    }                                        // Progress: nothing for 300 ms
+    } // Progress: nothing for 300 ms
     virtual void cancel() { closed = true; } // BACK / HOME / click outside (when allowed)
     virtual bool text(std::string_view utf8)
     {
@@ -183,10 +183,10 @@ struct GridItem
 // What GridRequest::drawCell gets for one visible cell (after the cell background and outline, before the label).
 struct GridCell
 {
-    int item = -1;               // index into GridRequest::items
-    std::string_view icon;       // the item's icon id
-    RectF cell, icon48, popup;   // cell 208 × 152, its 48 lpx icon square, the popup panel (follows its animation)
-    std::uint32_t ink = 0;       // accent for the current entry, else text-1
+    int item = -1;             // index into GridRequest::items
+    std::string_view icon;     // the item's icon id
+    RectF cell, icon48, popup; // cell 208 × 152, its 48 lpx icon square, the popup panel (follows its animation)
+    std::uint32_t ink = 0;     // accent for the current entry, else text-1
     const theme::tk::Palette* palette = nullptr; // the frame's palette (dark / light, faded while opening)
     int slotOnPage = 0, page = 0, pages = 1;
     bool focused = false, current = false;

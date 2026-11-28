@@ -61,7 +61,8 @@ std::optional<std::string> lfoDestinationId(int id)
     const auto* def = set != nullptr ? ::core::fx::paramByK(*set, kModTargets[row].k) : nullptr;
     if (def == nullptr)
         return std::nullopt;
-    std::string pid = (slot == 1 ? "fx1." : "fx2.") + std::string(kModTargets[row].effect) + "." + std::string(def->key);
+    std::string pid =
+        (slot == 1 ? "fx1." : "fx2.") + std::string(kModTargets[row].effect) + "." + std::string(def->key);
     const auto* spec = reg.find(pid);
     return spec != nullptr && spec->lfoTarget ? std::optional<std::string>(std::move(pid)) : std::nullopt;
 }
@@ -112,7 +113,7 @@ public:
     }
     ~Props() { finish(); }
     Props(const Props&) = delete;
-    Props& operator= (const Props&) = delete;
+    Props& operator=(const Props&) = delete;
 
     struct Hit
     {
@@ -210,8 +211,7 @@ public:
     }
 
     // An int field with the model's range: out-of-range values are clamped, the original kept.
-    template <typename Int>
-    void intIn(Names names, Int& field, std::int64_t lo, std::int64_t hi, bool guessed = false)
+    template <typename Int> void intIn(Names names, Int& field, std::int64_t lo, std::int64_t hi, bool guessed = false)
     {
         std::int64_t v = 0;
         auto h = peek(names);
@@ -335,8 +335,7 @@ public:
     }
     // An int model field whose values an enum names (data-model.md: these are ints in the reference too): an int is
     // taken as is (range-checked), a string by the enum's stored names.
-    template <typename E>
-    void enumInt(Names names, int& field, Names prefixes = {}, bool guessed = false)
+    template <typename E> void enumInt(Names names, int& field, Names prefixes = {}, bool guessed = false)
     {
         if (auto h = peek(names); h && h.v->t == Var::T::Int)
         {
@@ -427,8 +426,8 @@ struct Ctx
     MapStats& stats;
     m::Project& project;
     std::map<std::string, std::string> urlToId;
-    std::array<const core::ParamSpec*, 23> specs {}; // per ordinal (registry lookups are linear: done once)
-    std::array<int, 23> slots {};
+    std::array<const core::ParamSpec*, 23> specs{}; // per ordinal (registry lookups are linear: done once)
+    std::array<int, 23> slots{};
 };
 
 // ---------------------------------------------------------------------------------------------- lock values
@@ -465,16 +464,18 @@ double decodeValue(const OrdinalMap& o, const core::ParamSpec& spec, std::int32_
     const double lo = spec.minValue, hi = spec.maxValue;
     switch (o.cls)
     {
-        case ValueClass::Raw: return value22 * o.scale;
-        case ValueClass::NormOrIndex:
-            if (value22 < 0 || value22 % kK127 != 0) // an index (12-step form), not a 0–127 value
-                return value22;
-            [[fallthrough]];
-        case ValueClass::Norm:
-            if (const auto stage = envStageOf(spec); stage && value22 >= 0)
-                return envIndexFromReference(*stage, static_cast<double>(value22) / kValueFull);
-            return lo + static_cast<double>(value22) / kValueFull * (hi - lo);
-        case ValueClass::Frames: break;
+    case ValueClass::Raw:
+        return value22 * o.scale;
+    case ValueClass::NormOrIndex:
+        if (value22 < 0 || value22 % kK127 != 0) // an index (12-step form), not a 0–127 value
+            return value22;
+        [[fallthrough]];
+    case ValueClass::Norm:
+        if (const auto stage = envStageOf(spec); stage && value22 >= 0)
+            return envIndexFromReference(*stage, static_cast<double>(value22) / kValueFull);
+        return lo + static_cast<double>(value22) / kValueFull * (hi - lo);
+    case ValueClass::Frames:
+        break;
     }
     return value22;
 }
@@ -484,18 +485,22 @@ int encodeValue(const OrdinalMap& o, const core::ParamSpec& spec, float nativeF)
     double v = 0;
     switch (o.cls)
     {
-        case ValueClass::Raw: v = native / o.scale; break;
-        case ValueClass::Norm:
-        case ValueClass::NormOrIndex:
-            if (const auto stage = envStageOf(spec))
-            {
-                const auto index = static_cast<std::uint8_t>(std::clamp(std::round(native), 0.0, 128.0));
-                v = std::round(envReferenceFromIndex(*stage, index) * 127.0) * kK127;
-                break;
-            }
-            v = range > 0 ? (native - lo) / range * kValueFull : 0.0;
+    case ValueClass::Raw:
+        v = native / o.scale;
+        break;
+    case ValueClass::Norm:
+    case ValueClass::NormOrIndex:
+        if (const auto stage = envStageOf(spec))
+        {
+            const auto index = static_cast<std::uint8_t>(std::clamp(std::round(native), 0.0, 128.0));
+            v = std::round(envReferenceFromIndex(*stage, index) * 127.0) * kK127;
             break;
-        case ValueClass::Frames: v = native; break;
+        }
+        v = range > 0 ? (native - lo) / range * kValueFull : 0.0;
+        break;
+    case ValueClass::Frames:
+        v = native;
+        break;
     }
     return static_cast<int>(std::clamp<double>(std::round(v), -(1 << 21), (1 << 21) - 1));
 }
@@ -509,7 +514,8 @@ struct CellRaw
     std::string json() const
     {
         std::string s = "{";
-        auto sep = [&] {
+        auto sep = [&]
+        {
             if (s.size() > 1)
                 s += ",";
         };
@@ -558,7 +564,8 @@ struct CellRaw
     static CellRaw parse(std::string_view text)
     {
         CellRaw r;
-        auto number = [&](std::size_t& i, long long& v) {
+        auto number = [&](std::size_t& i, long long& v)
+        {
             std::size_t j = i;
             bool neg = j < text.size() && text[j] == '-';
             if (neg)
@@ -572,7 +579,8 @@ struct CellRaw
             i = j;
             return true;
         };
-        auto scalar = [&](std::string_view key) -> std::optional<std::int32_t> {
+        auto scalar = [&](std::string_view key) -> std::optional<std::int32_t>
+        {
             const auto at = text.find("\"" + std::string(key) + "\":");
             if (at == std::string_view::npos)
                 return std::nullopt;
@@ -582,7 +590,8 @@ struct CellRaw
                 return std::nullopt;
             return static_cast<std::int32_t>(v);
         };
-        auto object = [&](std::string_view key, auto&& put) {
+        auto object = [&](std::string_view key, auto&& put)
+        {
             const auto at = text.find("\"" + std::string(key) + "\":{");
             if (at == std::string_view::npos)
                 return;
@@ -663,8 +672,8 @@ void mapSteps(const std::vector<StepRecord>& records, m::Pattern& pat, Ctx& c, c
             }
 
             m::StepLocks locks;
-            std::array<bool, kLockWords> consumed {};
-            std::array<bool, m::kLockSlots> taken {};
+            std::array<bool, kLockWords> consumed{};
+            std::array<bool, m::kLockSlots> taken{};
             // Empty words with an unexpected index byte, and every vct bit, are kept for the round trip.
             for (int k = 0; k < kLockWords; ++k)
             {
@@ -676,7 +685,8 @@ void mapSteps(const std::vector<StepRecord>& records, m::Pattern& pat, Ctx& c, c
             }
             if (! raw.vct.empty())
                 c.log.issue(Kind::Opaque, "lock vct bits (imported as Revert, raw kept)", at);
-            auto put = [&](int appSlot, float value, int word) {
+            auto put = [&](int appSlot, float value, int word)
+            {
                 if (appSlot < 0 || appSlot >= m::kLockSlots || taken[static_cast<std::size_t>(appSlot)])
                 {
                     raw.words[word] = rec.slots[static_cast<std::size_t>(word)].pack();
@@ -684,7 +694,7 @@ void mapSteps(const std::vector<StepRecord>& records, m::Pattern& pat, Ctx& c, c
                     return;
                 }
                 taken[static_cast<std::size_t>(appSlot)] = true;
-                locks.mask |= std::uint64_t {1} << appSlot;
+                locks.mask |= std::uint64_t{1} << appSlot;
                 locks.values[static_cast<std::size_t>(appSlot)] = value;
                 locks.change[static_cast<std::size_t>(appSlot)] = m::LockChange::Revert;
             };
@@ -790,7 +800,8 @@ std::string firstDifference(const std::vector<StepRecord>& a, const std::vector<
     {
         if (a[k] == b[k])
             continue;
-        std::string at = "step " + std::to_string(stepOfRecord(k) + 1) + " track " + std::to_string(trackOfRecord(k) + 1);
+        std::string at =
+            "step " + std::to_string(stepOfRecord(k) + 1) + " track " + std::to_string(trackOfRecord(k) + 1);
         if (a[k].trigger != b[k].trigger || a[k].value2 != b[k].value2 || a[k].typeFlags != b[k].typeFlags)
             return at + " header";
         for (int s = 0; s < kLockWords; ++s)
@@ -809,12 +820,15 @@ std::string firstDifference(const std::vector<StepRecord>& a, const std::vector<
 std::optional<int> optionIndex(m::EffectType t, int which, std::string_view s)
 {
     using E = m::EffectType;
-    auto after = [&](std::string_view prefix) -> std::optional<std::string_view> {
+    auto after = [&](std::string_view prefix) -> std::optional<std::string_view>
+    {
         if (s.substr(0, prefix.size()) != prefix)
             return std::nullopt;
         return s.substr(prefix.size());
     };
-    auto pick = [](std::string_view v, std::initializer_list<std::pair<std::string_view, int>> table) -> std::optional<int> {
+    auto pick = [](std::string_view v,
+                   std::initializer_list<std::pair<std::string_view, int>> table) -> std::optional<int>
+    {
         for (const auto& [name, index] : table)
             if (v == name)
                 return index;
@@ -822,39 +836,44 @@ std::optional<int> optionIndex(m::EffectType t, int which, std::string_view s)
     };
     switch (t)
     {
-        case E::MultiModeFilter: // type1 LPF, HPF, BPF, OFF; type2 12 / 24 dB/Oct (order 2 = 12 dB, 4 = 24 dB)
-            if (which == 1)
-                if (auto v = after("FilterType"))
-                    return pick(*v, {{"LowPass", 0}, {"HighPass", 1}, {"BandPass", 2}, {"Off", 3}});
-            if (which == 2)
-                if (auto v = after("FilterOrder"))
-                    return pick(*v, {{"2", 0}, {"4", 1}});
-            return std::nullopt;
-        case E::LoFi: // type1 HP, LP, BP, OFF; type2 PRE, POST
-            if (which == 1)
-                if (auto v = after("FilterType"))
-                    return pick(*v, {{"HighPass", 0}, {"LowPass", 1}, {"BandPass", 2}, {"Off", 3}});
-            if (which == 2)
-                if (auto v = after("FilterPosition"))
-                    return pick(*v, {{"Pre", 0}, {"Post", 1}});
-            return std::nullopt;
-        case E::ParametricEq2: // band types HPF, LPF, PEAK, HI-SHELF, LO-SHELF
+    case E::MultiModeFilter: // type1 LPF, HPF, BPF, OFF; type2 12 / 24 dB/Oct (order 2 = 12 dB, 4 = 24 dB)
+        if (which == 1)
             if (auto v = after("FilterType"))
-                return pick(*v, {{"HighPass", 0}, {"LowPass", 1}, {"Peaking", 2}, {"Peak", 2}, {"HighShelving", 3},
-                                 {"LowShelving", 4}});
-            return std::nullopt;
-        case E::Ducker: // type1 SOURCE TRACK 1 … 16
-            if (which == 1)
-                if (auto v = after("SourceTrack"))
-                {
-                    int n = 0;
-                    for (const char ch : *v)
-                        n = ch >= '0' && ch <= '9' && n < 100 ? n * 10 + (ch - '0') : 1000;
-                    if (! v->empty() && n >= 1 && n <= 16)
-                        return n - 1;
-                }
-            return std::nullopt;
-        default: break; // Compressor's option strings were never seen; the others have none
+                return pick(*v, {{"LowPass", 0}, {"HighPass", 1}, {"BandPass", 2}, {"Off", 3}});
+        if (which == 2)
+            if (auto v = after("FilterOrder"))
+                return pick(*v, {{"2", 0}, {"4", 1}});
+        return std::nullopt;
+    case E::LoFi: // type1 HP, LP, BP, OFF; type2 PRE, POST
+        if (which == 1)
+            if (auto v = after("FilterType"))
+                return pick(*v, {{"HighPass", 0}, {"LowPass", 1}, {"BandPass", 2}, {"Off", 3}});
+        if (which == 2)
+            if (auto v = after("FilterPosition"))
+                return pick(*v, {{"Pre", 0}, {"Post", 1}});
+        return std::nullopt;
+    case E::ParametricEq2: // band types HPF, LPF, PEAK, HI-SHELF, LO-SHELF
+        if (auto v = after("FilterType"))
+            return pick(*v, {{"HighPass", 0},
+                             {"LowPass", 1},
+                             {"Peaking", 2},
+                             {"Peak", 2},
+                             {"HighShelving", 3},
+                             {"LowShelving", 4}});
+        return std::nullopt;
+    case E::Ducker: // type1 SOURCE TRACK 1 … 16
+        if (which == 1)
+            if (auto v = after("SourceTrack"))
+            {
+                int n = 0;
+                for (const char ch : *v)
+                    n = ch >= '0' && ch <= '9' && n < 100 ? n * 10 + (ch - '0') : 1000;
+                if (! v->empty() && n >= 1 && n <= 16)
+                    return n - 1;
+            }
+        return std::nullopt;
+    default:
+        break; // Compressor's option strings were never seen; the others have none
     }
     return std::nullopt;
 }
@@ -864,12 +883,14 @@ void mapEffect(const Node& n, std::string_view base, m::EffectSlot& fx, Ctx& c, 
     Props p(n, base, fx.extras, c.log, at);
     // [D] effectType, params; [S] sync, lookAhead, bypass, type1, type2 (data-model.md "EffectSlot"); [G] variants.
     // effectType: the stored names, also with the observed prefix "FxType_" (FxType_InsertDelay, FxType_LoFi, …).
-    if (p.enumeration<m::EffectType>({"effectType"}, fx.type, {"FxType_", "EffectType_"}, {{"None", m::EffectType::Off}}))
+    if (p.enumeration<m::EffectType>({"effectType"}, fx.type, {"FxType_", "EffectType_"},
+                                     {{"None", m::EffectType::Off}}))
     {
         const bool allowed = insert ? m::effectAllowedOnInsert(fx.type) : m::effectAllowedOnBus(fx.type);
         if (! allowed)
-            c.log.issue(Kind::Structure, std::string(base) + " effect " + std::string(m::storedName(fx.type)) +
-                                             " not offered on this slot (kept)",
+            c.log.issue(Kind::Structure,
+                        std::string(base) + " effect " + std::string(m::storedName(fx.type)) +
+                            " not offered on this slot (kept)",
                         at);
     }
     if (auto h = p.take({"params"}))
@@ -970,7 +991,7 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
             auto& pb = tr.playback;
             Props p(cn, "PlaybackData", pb.extras, c.log, at);
             // [D] all nine.
-            constexpr std::int64_t kMaxFrames = std::int64_t {1} << 40;
+            constexpr std::int64_t kMaxFrames = std::int64_t{1} << 40;
             p.intIn({"startSample"}, pb.start, 0, kMaxFrames);
             p.intIn({"loopStartSample"}, pb.loopStart, 0, kMaxFrames);
             p.intIn({"lengthSample"}, pb.length, 0, kMaxFrames);
@@ -1008,7 +1029,7 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
                         c.log.issue(Kind::SampleMissing, url, at);
                     }
                     it = c.urlToId.emplace(url, ref.id).first;
-                    if (c.project.sampleRefs.find(m::SampleKey {ref.id}) == nullptr)
+                    if (c.project.sampleRefs.find(m::SampleKey{ref.id}) == nullptr)
                         c.project.sampleRefs.entries.push_back(std::move(ref));
                 }
                 pb.sample.id = it->second;
@@ -1023,7 +1044,8 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
             // Observed names first (attackNorm …, bVelocityEffective, bRetriggerMode, *CurveType, bSync, bBypass), then
             // the spec data model's [S] names.
             // The reference's k/127 → the model's k/128 form (Sp16Mapping.h envIndexFromReference; ENV-001).
-            auto envNorm = [&p](Names names, double& field, core::ampenv::EnvStage stage) {
+            auto envNorm = [&p](Names names, double& field, core::ampenv::EnvStage stage)
+            {
                 double norm = std::numeric_limits<double>::quiet_NaN();
                 p.doubleIn(names, norm, 0.0, 1.0);
                 if (! std::isnan(norm))
@@ -1036,7 +1058,8 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
             p.flag({"bSync", "sync"}, e.sync);
             p.flag({"bVelocityEffective", "velocitySensitive"}, e.velocitySensitive);
             p.flag({"bRetriggerMode", "retrigger"}, e.retrigger);
-            p.enumeration<m::EnvelopeCurve>({"attackCurveType", "attackCurve"}, e.attackCurve, {"EnvelopeCurve_", "Curve_"});
+            p.enumeration<m::EnvelopeCurve>({"attackCurveType", "attackCurve"}, e.attackCurve,
+                                            {"EnvelopeCurve_", "Curve_"});
             p.enumeration<m::EnvelopeCurve>({"releaseCurveType", "releaseCurve"}, e.releaseCurve,
                                             {"EnvelopeCurve_", "Curve_"});
             p.flag({"bBypass", "bypass"}, e.bypass);
@@ -1062,7 +1085,8 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
                         found = true;
                     }
                 c.log.issue(found ? Kind::Guessed : Kind::EnumUnmapped,
-                            "SequencerData.retriggerSpeed packed hi/lo " + std::to_string(hi) + "/" + std::to_string(lo) +
+                            "SequencerData.retriggerSpeed packed hi/lo " + std::to_string(hi) + "/" +
+                                std::to_string(lo) +
                                 (found ? " read as that fraction of a step" : " (no such retrigger speed)"),
                             at);
             }
@@ -1154,8 +1178,8 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
             p.enumeration<m::LfoTriggerMode>({"triggerMode"}, l.triggerMode, {"LfoTriggerMode_"});
             // Observed "Full" (the 1.60 list FULL / FULL & HALF): the model's enum lacks them — nearest model value
             // (FULL → Step, FULL & HALF → Both) and the string kept.
-            if (auto h = p.peekHit({"triggerOn"}); h && h.v->t == Var::T::String &&
-                                                   (h.v->s == "Full" || h.v->s == "FullAndHalf" || h.v->s == "FullHalf"))
+            if (auto h = p.peekHit({"triggerOn"});
+                h && h.v->t == Var::T::String && (h.v->s == "Full" || h.v->s == "FullAndHalf" || h.v->s == "FullHalf"))
             {
                 p.take({"triggerOn"});
                 l.triggerOn = h.v->s == "Full" ? m::LfoTriggerOn::Step : m::LfoTriggerOn::Both;
@@ -1204,8 +1228,8 @@ void mapTrack(const Node& n, m::Track& tr, Ctx& c, int scene, int track)
                 }
                 else if (g.base == "MidiCc1Data" || g.base == "MidiCc2Data")
                 {
-                    // Observed names: pitchBend / afterTouch Value + Active (Cc1), param<k>CcNo / Value / Active (Cc1: 3–6
-                    // → cc1[0..3], Cc2: 1–6 → cc2[0..5]), MidiBypassFlg; Active / bypass stored as ints 0 / 1.
+                    // Observed names: pitchBend / afterTouch Value + Active (Cc1), param<k>CcNo / Value / Active (Cc1:
+                    // 3–6 → cc1[0..3], Cc2: 1–6 → cc2[0..5]), MidiBypassFlg; Active / bypass stored as ints 0 / 1.
                     Props p(gn, g.base, mt.extras, c.log, at);
                     const bool one = g.base == "MidiCc1Data";
                     p.flag({"MidiBypassFlg"}, one ? mt.cc1Bypass : mt.cc2Bypass);
@@ -1286,8 +1310,8 @@ void mapPattern(const Node& n, m::Pattern& pat, Ctx& c, int scene, int index, co
         if (const auto diff = firstDifference(again, records.value()); ! diff.empty())
         {
             pat.extras.set("sp16.PatternData.Steps", toBase64(h.v->bin), m::Extras::Encoding::Base64);
-            c.log.issue(Kind::Opaque, "PatternData.Steps kept verbatim (not reproducible from the model at " + diff + ")",
-                        at);
+            c.log.issue(Kind::Opaque,
+                        "PatternData.Steps kept verbatim (not reproducible from the model at " + diff + ")", at);
             ++c.stats.verbatimPatterns;
         }
     }
@@ -1329,15 +1353,20 @@ void mapRouting(const Node& n, m::Scene& sc, Ctx& c, int scene)
         Props p(*ch.node, "TrackRoutingData", tr.extras, c.log, where(scene, t));
         // Observed assignableOutCh "AssignToNull" (--), "AssignTo34" …; mono "AssignTo1" … by analogy [G].
         p.enumeration<m::OutputAssign>({"assignableOutCh"}, tr.output, {},
-                                       {{"AssignToNull", m::OutputAssign::Master}, {"AssignTo12", m::OutputAssign::Out12},
-                                        {"AssignTo34", m::OutputAssign::Out34}, {"AssignTo56", m::OutputAssign::Out56},
-                                        {"AssignTo78", m::OutputAssign::Out78}, {"AssignTo1", m::OutputAssign::Mono1},
-                                        {"AssignTo2", m::OutputAssign::Mono2}, {"AssignTo3", m::OutputAssign::Mono3},
-                                        {"AssignTo4", m::OutputAssign::Mono4}, {"AssignTo5", m::OutputAssign::Mono5},
-                                        {"AssignTo6", m::OutputAssign::Mono6}, {"AssignTo7", m::OutputAssign::Mono7},
+                                       {{"AssignToNull", m::OutputAssign::Master},
+                                        {"AssignTo12", m::OutputAssign::Out12},
+                                        {"AssignTo34", m::OutputAssign::Out34},
+                                        {"AssignTo56", m::OutputAssign::Out56},
+                                        {"AssignTo78", m::OutputAssign::Out78},
+                                        {"AssignTo1", m::OutputAssign::Mono1},
+                                        {"AssignTo2", m::OutputAssign::Mono2},
+                                        {"AssignTo3", m::OutputAssign::Mono3},
+                                        {"AssignTo4", m::OutputAssign::Mono4},
+                                        {"AssignTo5", m::OutputAssign::Mono5},
+                                        {"AssignTo6", m::OutputAssign::Mono6},
+                                        {"AssignTo7", m::OutputAssign::Mono7},
                                         {"AssignTo8", m::OutputAssign::Mono8}});
-        p.enumeration<m::OutputAssign>({"outputAssign", "outAssign", "assign"}, tr.output, {"OutputAssign_"}, {},
-                                       true);
+        p.enumeration<m::OutputAssign>({"outputAssign", "outAssign", "assign"}, tr.output, {"OutputAssign_"}, {}, true);
     }
 }
 
@@ -1347,9 +1376,9 @@ void mapScene(const Node& n, m::Scene& sc, Ctx& c, int scene)
     {
         Props p(n, "SceneData", sc.extras, c.log, at);
         p.intOrNone({"colourIndex"}, sc.colour, 0, m::kPaletteColours - 1); // [D]; −1 = none (default colour)
-        p.string({"name"}, sc.name);                                    // [D]
+        p.string({"name"}, sc.name);                                        // [D]
         double bpm = 0;
-        auto h = p.take({"bpm"});                                       // [D]; 0 = no scene BPM (data-model.md)
+        auto h = p.take({"bpm"}); // [D]; 0 = no scene BPM (data-model.md)
         if (h && h.v->isNumber())
         {
             bpm = h.v->number();
@@ -1366,7 +1395,7 @@ void mapScene(const Node& n, m::Scene& sc, Ctx& c, int scene)
         else if (h && h.v->t != Var::T::Void)
             p.keep(h, Kind::TypeMismatch);
     }
-    std::array<bool, 16> trackSeen {}, patternSeen {};
+    std::array<bool, 16> trackSeen{}, patternSeen{};
     int trackRunning = 0, patternRunning = 0;
     bool send = false, master = false, routing = false;
     for (const auto& ch : children(n))
@@ -1424,9 +1453,9 @@ void mapScene(const Node& n, m::Scene& sc, Ctx& c, int scene)
             mapRouting(cn, sc, c, scene);
         }
         else
-            keepNode(cn, sc.extras, c.log, at, ch.base == "SendFx" || ch.base == "MasterFx" || ch.base == "RoutingData"
-                                                   ? Kind::Structure
-                                                   : Kind::UnknownNode);
+            keepNode(cn, sc.extras, c.log, at,
+                     ch.base == "SendFx" || ch.base == "MasterFx" || ch.base == "RoutingData" ? Kind::Structure
+                                                                                              : Kind::UnknownNode);
     }
     const int missingTracks = static_cast<int>(std::count(trackSeen.begin(), trackSeen.end(), false));
     if (missingTracks > 0)
@@ -1458,12 +1487,12 @@ void mapArrangement(const Node& n, m::Arrangement& arr, Ctx& c)
             if (r.size() != static_cast<std::size_t>(kSectionCount))
                 c.log.issue(Kind::Structure, "Sections has " + std::to_string(r.size()) + " records, expected 999",
                             "arrangement");
-            if (! allDefault || r.size() != static_cast<std::size_t>(kSectionCount) ||
-                encodeSections(r) != h.v->bin)
+            if (! allDefault || r.size() != static_cast<std::size_t>(kSectionCount) || encodeSections(r) != h.v->bin)
             {
                 arr.extras.set("sp16.ArrangementData.Sections", toBase64(h.v->bin), m::Extras::Encoding::Base64);
-                c.log.issue(Kind::Opaque, allDefault ? "ArrangementData.Sections (non-canonical bytes kept)"
-                                                     : "ArrangementData.Sections: arrangement not imported (OQ-02)",
+                c.log.issue(Kind::Opaque,
+                            allDefault ? "ArrangementData.Sections (non-canonical bytes kept)"
+                                       : "ArrangementData.Sections: arrangement not imported (OQ-02)",
                             "arrangement");
             }
         }
@@ -1584,9 +1613,9 @@ void mapSettings(const Node& n, m::ProjectSettings& s, Ctx& c)
     p.enumeration<m::AfsRouteMode>({"daveSmithRouteMode"}, s.afsRouteMode, {"DaveSmithRouteMode_"});
     {
         m::AfsSendMode mode = static_cast<m::AfsSendMode>(s.afsSendMode);
-        if (p.enumeration<m::AfsSendMode>({"daveSmithSendMode"}, mode, {"DaveSmithSendMode_"},
-                                          {{"DaveSmithSendMode_Pre", m::AfsSendMode::PreFx},
-                                           {"DaveSmithSendMode_Post", m::AfsSendMode::PostFx}}))
+        if (p.enumeration<m::AfsSendMode>(
+                {"daveSmithSendMode"}, mode, {"DaveSmithSendMode_"},
+                {{"DaveSmithSendMode_Pre", m::AfsSendMode::PreFx}, {"DaveSmithSendMode_Post", m::AfsSendMode::PostFx}}))
             s.afsSendMode = static_cast<int>(mode);
     }
     p.intIn({"daveSmithSendTrack"}, s.afsSendTrack, -1, 15);
@@ -1665,8 +1694,7 @@ void mapSettings(const Node& n, m::ProjectSettings& s, Ctx& c)
         c.log.issue(Kind::ModelLacks, "ProjectData.projectFilePath (kept)", "project");
     }
     p.intIn({"versionNo"}, s.formatVersion, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
-    p.intIn({"minorVersionNo"}, s.formatMinorVersion, std::numeric_limits<int>::min(),
-            std::numeric_limits<int>::max());
+    p.intIn({"minorVersionNo"}, s.formatMinorVersion, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
 }
 } // namespace
 
@@ -1678,14 +1706,14 @@ Result<void> mapProject(const Node& root, m::Project& out, const MapOptions& opt
     m::resetToDefaults(out);
     MapStats stats;
     const ParamIndexMap& map = opts.map != nullptr ? *opts.map : ParamIndexMap::builtin();
-    Ctx c {map, opts, log, stats, out, {}, {}, {}};
+    Ctx c{map, opts, log, stats, out, {}, {}, {}};
     for (const auto& o : map.ordinals)
     {
         c.specs[static_cast<std::size_t>(o.ordinal)] = specOf(o.param);
         c.slots[static_cast<std::size_t>(o.ordinal)] = appSlotOf(c.specs[static_cast<std::size_t>(o.ordinal)]);
     }
     mapSettings(root, out.settings, c);
-    std::array<bool, 16> sceneSeen {};
+    std::array<bool, 16> sceneSeen{};
     int running = 0;
     bool arrangement = false, ribbon = false, midi = false;
     for (const auto& ch : children(root))
@@ -1746,7 +1774,7 @@ Result<void> mapProject(const Node& root, m::Project& out, const MapOptions& opt
 // The insert effect types of a scene's tracks: the FX lock words' index bytes depend on them (fxLockIndex).
 FxLockTypes insertTypesOf(const core::model::Scene& sc)
 {
-    FxLockTypes out {};
+    FxLockTypes out{};
     for (int t = 0; t < kTrackCount; ++t)
         for (int u = 0; u < 2; ++u)
             out[static_cast<std::size_t>(t)][static_cast<std::size_t>(u)] =
@@ -1757,14 +1785,15 @@ FxLockTypes insertTypesOf(const core::model::Scene& sc)
 std::vector<StepRecord> encodePattern(const m::Pattern& pat, const ParamIndexMap& map, const FxLockTypes* fxTypes)
 {
     std::vector<StepRecord> out(static_cast<std::size_t>(kStepCount * kTrackCount), StepRecord::emptyRecord());
-    std::array<const core::ParamSpec*, 23> specs {};
-    std::array<int, 23> slots {};
+    std::array<const core::ParamSpec*, 23> specs{};
+    std::array<int, 23> slots{};
     for (const auto& o : map.ordinals)
     {
         specs[static_cast<std::size_t>(o.ordinal)] = specOf(o.param);
         slots[static_cast<std::size_t>(o.ordinal)] = appSlotOf(specs[static_cast<std::size_t>(o.ordinal)]);
     }
-    auto word = [](int value, int idx) {
+    auto word = [](int value, int idx)
+    {
         LockWord w;
         w.vct = 0;
         w.value22 = std::clamp(value, -(1 << 21), (1 << 21) - 1);
@@ -1793,21 +1822,21 @@ std::vector<StepRecord> encodePattern(const m::Pattern& pat, const ParamIndexMap
                 const double native = l.values[static_cast<std::size_t>(slot)];
                 switch (o.cls)
                 {
-                    case ValueClass::Raw:
-                    case ValueClass::Norm:
-                    case ValueClass::NormOrIndex:
-                        r.slots[static_cast<std::size_t>(o.ordinal)] =
-                            word(encodeValue(o, *spec, static_cast<float>(native)), o.ordinal);
-                        break;
-                    case ValueClass::Frames:
-                    {
-                        const std::int64_t f = std::max<std::int64_t>(0, std::llround(native));
-                        r.slots[static_cast<std::size_t>(o.ordinal)] = word(static_cast<int>(f % kFrameBase), o.ordinal);
-                        if (f >= kFrameBase && o.highSlot >= 0 && o.highSlot < 23)
-                            r.slots[static_cast<std::size_t>(o.highSlot)] =
-                                word(static_cast<int>(f / kFrameBase), o.highSlot);
-                        break;
-                    }
+                case ValueClass::Raw:
+                case ValueClass::Norm:
+                case ValueClass::NormOrIndex:
+                    r.slots[static_cast<std::size_t>(o.ordinal)] =
+                        word(encodeValue(o, *spec, static_cast<float>(native)), o.ordinal);
+                    break;
+                case ValueClass::Frames:
+                {
+                    const std::int64_t f = std::max<std::int64_t>(0, std::llround(native));
+                    r.slots[static_cast<std::size_t>(o.ordinal)] = word(static_cast<int>(f % kFrameBase), o.ordinal);
+                    if (f >= kFrameBase && o.highSlot >= 0 && o.highSlot < 23)
+                        r.slots[static_cast<std::size_t>(o.highSlot)] =
+                            word(static_cast<int>(f / kFrameBase), o.highSlot);
+                    break;
+                }
                 }
             }
             for (int k = 23; k < kLockWords; ++k)
@@ -1817,8 +1846,9 @@ std::vector<StepRecord> encodePattern(const m::Pattern& pat, const ParamIndexMap
                 // The index byte is the FxParamIndex of the track's effect (Sp16Mapping.h); without one the lock cannot
                 // be written (the exporter reports it, fxLockExportable).
                 const int unit = (k - 23) / 6, sub = (k - 23) % 6;
-                const auto type = fxTypes != nullptr ? (*fxTypes)[static_cast<std::size_t>(t)][static_cast<std::size_t>(unit)]
-                                                     : m::EffectType::Off;
+                const auto type = fxTypes != nullptr
+                                      ? (*fxTypes)[static_cast<std::size_t>(t)][static_cast<std::size_t>(unit)]
+                                      : m::EffectType::Off;
                 const int idx = fxLockIndex(type, sub);
                 if (idx < 0)
                     continue;
@@ -1840,8 +1870,9 @@ std::vector<StepRecord> encodePattern(const m::Pattern& pat, const ParamIndexMap
             continue;
         auto& r = out[recordIndex(s, t)];
         const auto& cell = pat.steps[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
-        const m::StepLocks* l =
-            cell.lockIndex != m::Step::kNoLocks && cell.lockIndex < pat.locks.size() ? &pat.locks[cell.lockIndex] : nullptr;
+        const m::StepLocks* l = cell.lockIndex != m::Step::kNoLocks && cell.lockIndex < pat.locks.size()
+                                    ? &pat.locks[cell.lockIndex]
+                                    : nullptr;
         const auto raw = CellRaw::parse(e.value);
         // An override applies only while the model still holds what the import made of it (an edited cell is
         // written from the model): the odd first / second fields of a programmed record while the cell is programmed,
@@ -1867,8 +1898,8 @@ std::vector<StepRecord> encodePattern(const m::Pattern& pat, const ParamIndexMap
             {
                 const int slot = slots[static_cast<std::size_t>(k)];
                 const auto& spec = *specs[static_cast<std::size_t>(k)];
-                double v = static_cast<double>(spec.clamp(static_cast<float>(
-                    decodeValue(map.ordinals[static_cast<std::size_t>(k)], spec, lw.value22))));
+                double v = static_cast<double>(spec.clamp(
+                    static_cast<float>(decodeValue(map.ordinals[static_cast<std::size_t>(k)], spec, lw.value22))));
                 if (integral(spec))
                     v = std::round(v);
                 if (l == nullptr || (l->mask >> slot & 1u) == 0 ||

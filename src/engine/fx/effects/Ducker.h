@@ -93,7 +93,7 @@ private:
 
     template <bool Neon> void run(float* left, float* right, float bpm, bool trigger, int offset) noexcept;
     void update() noexcept;
-    int attackSeg(int pos, int n) noexcept;  // returns the new pos (n consumed through n_)
+    int attackSeg(int pos, int n) noexcept; // returns the new pos (n consumed through n_)
     int releaseSeg(int pos, int n) noexcept;
     void retriggerPhase() noexcept;
     void clear() noexcept;

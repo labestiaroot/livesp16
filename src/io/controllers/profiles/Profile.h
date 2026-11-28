@@ -41,10 +41,24 @@ namespace io::controllers
 {
 using core::Result;
 
-enum class Encoding : std::uint8_t { Note, Absolute, TwosComplement, BinaryOffset, SignMagnitude, PitchBend14, Mmc,
-                                     Realtime, Contact };
+enum class Encoding : std::uint8_t
+{
+    Note,
+    Absolute,
+    TwosComplement,
+    BinaryOffset,
+    SignMagnitude,
+    PitchBend14,
+    Mmc,
+    Realtime,
+    Contact
+};
 // A binding's job besides producing its control's events (`ext.steps` is not an io::Control).
-enum class Function : std::uint8_t { Control, PadBank };
+enum class Function : std::uint8_t
+{
+    Control,
+    PadBank
+};
 
 // MIDI status classes used by bindings and lamps (the high nibble of a channel message, or a system byte).
 namespace status
@@ -69,7 +83,7 @@ struct LampMap
 {
     Control control = Control::Count;
     std::uint8_t status = status::note, channel = 0, number = 0; // channel 0 = the profile channel (1 when that is any)
-    std::uint8_t palette = 0;                                     // index into LoadedProfile::palettes
+    std::uint8_t palette = 0;                                    // index into LoadedProfile::palettes
 };
 
 struct LoadedProfile
@@ -81,7 +95,7 @@ struct LoadedProfile
     std::vector<std::vector<std::uint32_t>> palettes; // value sent << 24 | 0xRRGGBB
     std::vector<std::string> paletteNames;
     bool padBank = false;
-    bool builtin = false;                             // compiled in (never written)
+    bool builtin = false; // compiled in (never written)
     bool fallback() const noexcept { return portPattern == "*"; }
 };
 

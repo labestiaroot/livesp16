@@ -28,11 +28,11 @@ public:
     bool started() const noexcept { return processor_ != nullptr; }
 
 private:
-    std::array<platform::PortInfo, 2> ports_ {{{platform::AudioPort::Main, 0, 1}, {platform::AudioPort::Phones, 2, 3}}};
-    platform::AudioConfig config_ {};
+    std::array<platform::PortInfo, 2> ports_{{{platform::AudioPort::Main, 0, 1}, {platform::AudioPort::Phones, 2, 3}}};
+    platform::AudioConfig config_{};
     engine::AudioProcessor* processor_ = nullptr;
     std::vector<float> buffers_;
-    std::array<float*, 2 * static_cast<int>(platform::AudioPort::Count)> out_ {};
+    std::array<float*, 2 * static_cast<int>(platform::AudioPort::Count)> out_{};
     std::vector<float> capturedL_, capturedR_;
     std::uint64_t periods_ = 0;
 };

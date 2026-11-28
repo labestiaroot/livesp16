@@ -84,8 +84,8 @@ public:
     void saveSelection(int, int track, std::int64_t start, std::int64_t end, const std::string& name, bool replace,
                        ui::m5::HostDone done) override
     {
-        calls.push_back("save " + std::to_string(track) + " " + std::to_string(start) + " " + std::to_string(end) + " " +
-                        name + (replace ? " replace" : " keep"));
+        calls.push_back("save " + std::to_string(track) + " " + std::to_string(start) + " " + std::to_string(end) +
+                        " " + name + (replace ? " replace" : " keep"));
         unsavedTrack = -1;
         if (done)
             done(true, {});

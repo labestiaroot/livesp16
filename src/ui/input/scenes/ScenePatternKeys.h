@@ -5,21 +5,22 @@
 //                      scene colour (content dim, empty off, current full, pending blinking 2 Hz, SCN-022); a key
 //                      selects that pattern — queued to the PATTERN QUANTIZE boundary while playing (SCN-020), the
 //                      current one again cancels (SCN-021), empty ones too (SCN-026).
-//   SCENE              toggles SCENE mode (SCENE white): the keys show the 16 scenes (same rule); a scene key shows that
+//   SCENE              toggles SCENE mode (SCENE white): the keys show the 16 scenes (same rule); a scene key shows
+//   that
 //                      scene's patterns, a pattern key commits scene + pattern (the keys keep showing that scene);
 //                      leaving without a pattern key restores the previous scene (nothing was sent, SCN-027).
 //   SHIFT + PATTERN    pattern-length mode (PATTERN white, step keys white, BAR keys 1…n blue): BAR key n = n bars;
 //                      step key k = the length (bars − 1) × 16 + k in the last bar of the current length, 8–64
 //                      (SCN-011); PATTERN leaves.
 //   chains (SCN-030) in PATTERN mode, with a chain sink installed: hold the current pattern's key and
-//                      press others → on its release the chain [current, pressed…] goes to the sink (the engine loops it,
-//                      advancing exactly at pattern ends, SCN-031); the current key pressed and released alone cancels a
-//                      pending switch as before; any plain selection clears a chain this posted.
+//                      press others → on its release the chain [current, pressed…] goes to the sink (the engine loops
+//                      it, advancing exactly at pattern ends, SCN-031); the current key pressed and released alone
+//                      cancels a pending switch as before; any plain selection clears a chain this posted.
 // While a mode is on ownsStepKeys() is true: the sequencer's step handler and lamp painter do nothing.
 //
 // Scene BPM policy ASK (SCN-005): a switch to another scene that has a BPM first calls askBpm (the shell's popup); the
-// answer is sent with the request (kQueueApplyBpm). Message thread only; the key handlers allocate only for the commands
-// they execute, the lamp painters never.
+// answer is sent with the request (kQueueApplyBpm). Message thread only; the key handlers allocate only for the
+// commands they execute, the lamp painters never.
 #pragma once
 
 #include "core/commands/Command.h"
@@ -38,8 +39,20 @@ struct Project;
 
 namespace ui::input::scenes
 {
-enum class KeyMode : std::uint8_t { Off, Pattern, Scene, ScenePatterns, Length };
-enum class BpmPolicy : std::uint8_t { Apply, Ask, Ignore }; // scene.bpmPolicy
+enum class KeyMode : std::uint8_t
+{
+    Off,
+    Pattern,
+    Scene,
+    ScenePatterns,
+    Length
+};
+enum class BpmPolicy : std::uint8_t
+{
+    Apply,
+    Ask,
+    Ignore
+}; // scene.bpmPolicy
 
 class ScenePatternKeys
 {
@@ -102,11 +115,11 @@ private:
     AskBpm askBpm_;
     ChainSink chainSink_;
     core::edit::PatternChainBuilder chain_;
-    int chainKey_ = 0;          // the held current-pattern key (1–16), 0 = none
-    bool chainPosted_ = false;  // a chain this posted may be playing
-    engine::PlayheadFeed feed_ {};
+    int chainKey_ = 0;         // the held current-pattern key (1–16), 0 = none
+    bool chainPosted_ = false; // a chain this posted may be playing
+    engine::PlayheadFeed feed_{};
     mutable bool contentDirty_ = true;
-    mutable std::array<std::uint16_t, 16> patternContent_ {}; // bit p = pattern p has a trigger
-    mutable std::uint16_t sceneContent_ = 0;                  // bit s = scene s has content
+    mutable std::array<std::uint16_t, 16> patternContent_{}; // bit p = pattern p has a trigger
+    mutable std::uint16_t sceneContent_ = 0;                 // bit s = scene s has content
 };
 } // namespace ui::input::scenes

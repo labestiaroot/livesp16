@@ -48,11 +48,11 @@ struct Rig
     std::unique_ptr<engine::scene::ArrangementPlan> plan = std::make_unique<engine::scene::ArrangementPlan>();
     engine::scene::ScenePatternSwitcher sw;
     engine::scene::SectionSequencer seq;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     Transport transport;
     Mixer mixer;
     Events events;
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     std::int64_t block = 0;
     double ppqPerBlock = 0.0;
 
@@ -61,8 +61,8 @@ struct Rig
         plan->count = 999;
         for (int i = 0; i < 999; ++i)
         {
-            plan->rows[static_cast<std::size_t>(i)] = {static_cast<std::uint8_t>(i % 3 == 2), static_cast<std::uint8_t>(i % 2),
-                                                       1, i % 5 == 0 ? 300.0f : 0.0f};
+            plan->rows[static_cast<std::size_t>(i)] = {static_cast<std::uint8_t>(i % 3 == 2),
+                                                       static_cast<std::uint8_t>(i % 2), 1, i % 5 == 0 ? 300.0f : 0.0f};
             plan->startPpq16[static_cast<std::size_t>(i)] = 8 * i;
         }
         plan->startPpq16[999] = 8 * 999;

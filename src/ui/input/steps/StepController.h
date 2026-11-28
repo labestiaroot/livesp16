@@ -4,7 +4,8 @@
 //   step entry   a short press of step key n toggles a trigger of the selected track on step (bar × 16 + n) of the
 //                current pattern, with `seq.triggerType` and velocity 127 (SEQ-040); holding the key and turning a
 //                lockable parameter writes a lock on that step instead (SEQ-022), and its release does not toggle
-//   recording    REC armed → `seq.record` to the engine; the engine's RecordedHit / ErasedStep events become recordHit /
+//   recording    REC armed → `seq.record` to the engine; the engine's RecordedHit / ErasedStep events become recordHit
+//   /
 //                clearStep commands in one CommandGroup per recording pass (EDT-U3: one undo step), closed on stop or
 //                when REC goes off; encoder turns on a playing track while recording write a lock on the playing step,
 //                in the same group, coalesced per step (SEQ-023) — only while the track's MOTION REC is ON
@@ -125,7 +126,7 @@ private:
     engine::EngineBridge* bridge_;
     const ParamAccess* values_;
     const core::ParamRegistry& params_;
-    core::ParamId recordId_ {}, eraseId_ {};
+    core::ParamId recordId_{}, eraseId_{};
     int scene_ = 0, pattern_ = 0, track_ = 0;
     core::model::TriggerType entryType_ = core::model::TriggerType::Full;
     bool scenesOwn_ = false, playing_ = false, armed_ = false, erase_ = false, groupOpen_ = false;
@@ -134,9 +135,9 @@ private:
     bool turned_ = false;
     double nowMs_ = 0;
     std::unique_ptr<core::edit::StepCopyGesture> copyGesture_;
-    std::array<double, 64> recordedAt_ {}; // per pattern step of the selected track: last recorded hit (flash)
-    std::array<double, core::model::kLockSlots> moveAt_ {}; // per lock slot: the last recorded knob move
-    std::array<int, core::model::kLockSlots> moveStep_ {};  // per lock slot: the step it wrote
+    std::array<double, 64> recordedAt_{}; // per pattern step of the selected track: last recorded hit (flash)
+    std::array<double, core::model::kLockSlots> moveAt_{}; // per lock slot: the last recorded knob move
+    std::array<int, core::model::kLockSlots> moveStep_{};  // per lock slot: the step it wrote
 };
 
 class StepLockAccess final : public ParamAccess

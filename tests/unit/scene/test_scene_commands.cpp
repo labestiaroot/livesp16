@@ -22,7 +22,7 @@ struct Bus
 {
     core::CommandBus bus;
     fakes::FakeEngineBridge bridge;
-    ui::input::scenes::SceneSync sync {core::builtinParams(), bridge};
+    ui::input::scenes::SceneSync sync{core::builtinParams(), bridge};
     Bus()
     {
         core::commands::replaceProject(bus, m::newDefaultProject());
@@ -138,7 +138,7 @@ TEST_CASE("scene.sync: model edits reach the engine as scene / pattern ParamChan
     pattern->trackMutes[0] = pattern->trackMutes[15] = true;
     pattern->trackSolos[2] = true;
     b.bus.execute(sc::replacePattern(3, 7, *pattern));
-    b.bus.undo();     // back to the length-24 pattern
+    b.bus.undo(); // back to the length-24 pattern
     b.bus.execute(sc::setSceneBpm(3, std::nullopt));
     const auto bpm = b.posted("scene.bpm");
     REQUIRE(bpm.size() == 2);
@@ -185,15 +185,13 @@ TEST_CASE("scene.params: the scene.cpp ids, ranges, defaults and scopes", "[scen
         core::ParamScope scope;
     };
     using S = core::ParamScope;
-    for (const Expect& e : {Expect {"scene.name", -1e6f, 1e6f, 0, S::Scene}, Expect {"scene.color", 0, 15, 0, S::Scene},
-                            Expect {"scene.bpm", 0, 300, 0, S::SceneOverrideElseProject},
-                            Expect {"scene.queue", -3, 511, -1, S::Project},
-                            Expect {"pattern.length", 8, 64, 16, S::Scene},
-                            Expect {"pattern.mutes", 0, 65535, 0, S::Scene},
-                            Expect {"pattern.solos", 0, 65535, 0, S::Scene},
-                            Expect {"project.patternQuantize", 0, 2, 2, S::Project},
-                            Expect {"scene.bpmPolicy", 0, 2, 1, S::Global}, // ASK (utility.md)
-                            Expect {"scene.switchMode", 0, 1, 0, S::Global}})
+    for (const Expect& e :
+         {Expect{"scene.name", -1e6f, 1e6f, 0, S::Scene}, Expect{"scene.color", 0, 15, 0, S::Scene},
+          Expect{"scene.bpm", 0, 300, 0, S::SceneOverrideElseProject}, Expect{"scene.queue", -3, 511, -1, S::Project},
+          Expect{"pattern.length", 8, 64, 16, S::Scene}, Expect{"pattern.mutes", 0, 65535, 0, S::Scene},
+          Expect{"pattern.solos", 0, 65535, 0, S::Scene}, Expect{"project.patternQuantize", 0, 2, 2, S::Project},
+          Expect{"scene.bpmPolicy", 0, 2, 1, S::Global}, // ASK (utility.md)
+          Expect{"scene.switchMode", 0, 1, 0, S::Global}})
     {
         INFO(e.id);
         const auto* s = r.find(e.id);
@@ -219,7 +217,8 @@ TEST_CASE("scene.params: the scene.cpp ids, ranges, defaults and scopes", "[scen
     CHECK(std::string_view(buf, static_cast<std::size_t>(q->formatValue(2.0f, buf, 32))) == "PATTERN");
 }
 
-TEST_CASE("scene.commands: a longer pattern repeats its bars into the new steps (hardware feedback)", "[scene][commands]")
+TEST_CASE("scene.commands: a longer pattern repeats its bars into the new steps (hardware feedback)",
+          "[scene][commands]")
 {
     Bus b;
     auto& p = b.project();

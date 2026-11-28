@@ -36,7 +36,8 @@ void StripPreview::draw(DrawList& dl, const UiContext& ctx, const StripPreviewMo
         if (live >= 0) // touched: the LEDs' bar graph up to the touched zone, strongest at the BOTTOM end
             a = k <= live ? std::min(1.0f, 0.25f * static_cast<float>(live - k + 1)) : 0.0f;
         else // the value the zone's centre maps to, as a share of the target's range
-            a = std::clamp(m.bottom01 + (m.top01 - m.bottom01) * (static_cast<float>(k) + 0.5f) / 8.0f, 0.0f, 1.0f) * 0.8f;
+            a = std::clamp(m.bottom01 + (m.top01 - m.bottom01) * (static_cast<float>(k) + 0.5f) / 8.0f, 0.0f, 1.0f) *
+                0.8f;
         if (a > 0.02f)
             dl.fill(z, theme::withOpacity(p.accent, a), tk::radiusXs);
     }

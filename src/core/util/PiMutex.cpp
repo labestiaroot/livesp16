@@ -1,10 +1,10 @@
 #include "core/util/PiMutex.h"
 
 #if defined(__linux__)
- #include <cerrno>
- #include <linux/futex.h>
- #include <sys/syscall.h>
- #include <unistd.h>
+#include <cerrno>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 namespace core
@@ -43,16 +43,40 @@ PiMutex::PiMutex() noexcept
     pthread_mutexattr_destroy(&attr);
 }
 
-PiMutex::~PiMutex() { pthread_mutex_destroy(&mutex_); }
-void PiMutex::lock() noexcept { pthread_mutex_lock(&mutex_); }
-bool PiMutex::try_lock() noexcept { return pthread_mutex_trylock(&mutex_) == 0; }
-void PiMutex::unlock() noexcept { pthread_mutex_unlock(&mutex_); }
+PiMutex::~PiMutex()
+{
+    pthread_mutex_destroy(&mutex_);
+}
+void PiMutex::lock() noexcept
+{
+    pthread_mutex_lock(&mutex_);
+}
+bool PiMutex::try_lock() noexcept
+{
+    return pthread_mutex_trylock(&mutex_) == 0;
+}
+void PiMutex::unlock() noexcept
+{
+    pthread_mutex_unlock(&mutex_);
+}
 #else
-bool PiMutex::inheritanceAvailable() noexcept { return false; }
+bool PiMutex::inheritanceAvailable() noexcept
+{
+    return false;
+}
 PiMutex::PiMutex() noexcept = default;
 PiMutex::~PiMutex() = default;
-void PiMutex::lock() noexcept { mutex_.lock(); }
-bool PiMutex::try_lock() noexcept { return mutex_.try_lock(); }
-void PiMutex::unlock() noexcept { mutex_.unlock(); }
+void PiMutex::lock() noexcept
+{
+    mutex_.lock();
+}
+bool PiMutex::try_lock() noexcept
+{
+    return mutex_.try_lock();
+}
+void PiMutex::unlock() noexcept
+{
+    mutex_.unlock();
+}
 #endif
 } // namespace core

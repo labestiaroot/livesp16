@@ -8,8 +8,8 @@
 //     item does while the screen is open (the transport leaves it to the screen).
 //   - Editor: recording — the take grows left to right in the track colour (incremental: only the ring frames written
 //     since the last frame are folded into the 280 column buckets), a 2 lpx `rec` write head, the elapsed chip
-//     `● REC 0:02.140 / 2 BARS`, with REC LENGTH the editor spans that length and its end is marked `rec` 60 %; standby —
-//     the chip `WAITING FOR THRESHOLD` / `WAITING FOR PLAY` / `STARTS IN 3 BEATS` (REC QUANTIZE, the engine's
+//     `● REC 0:02.140 / 2 BARS`, with REC LENGTH the editor spans that length and its end is marked `rec` 60 %; standby
+//     — the chip `WAITING FOR THRESHOLD` / `WAITING FOR PLAY` / `STARTS IN 3 BEATS` (REC QUANTIZE, the engine's
 //     countdown); afterwards the track's take in the PLAYBACK editor with the S / E flags (SELECTION START / END);
 //     empty — `Press REC or hit a pad to record` (UID-783).
 //   - Knobs SOURCE, REC THRESHOLD (a warn line on the INPUT meter; inactive while REC QUANTIZE is on, which replaces
@@ -32,8 +32,8 @@
 #include "ui/screens/project/ProjectSource.h"
 #include "ui/screens/sampling/SamplingHost.h"
 #include "ui/screens/sampling/SamplingParts.h"
-#include "ui/shell/LeaveGuard.h"
 #include "ui/shell/Layout.h"
+#include "ui/shell/LeaveGuard.h"
 #include "ui/shell/ParamAccess.h"
 #include "ui/shell/Popup.h"
 #include "ui/shell/RailOwner.h"
@@ -79,10 +79,10 @@ namespace L = layout;
 using Kind = io::ControlEvent::Kind;
 using core::sampling::RecState;
 
-constexpr RectF kEditor {328, 152, 856, 360}, kOverview {328, 528, 856, 64};
+constexpr RectF kEditor{328, 152, 856, 360}, kOverview{328, 528, 856, 64};
 constexpr int kRailRec = 0, kRailLimiter = 1, kRailEdit = 2, kRailSave = 3;
 constexpr int kColThreshold = 1, kColQuantize = 3, kColSelStart = 4, kColSelEnd = 5; // the knob strip
-constexpr int kColumns = 280; // 840 lpx at a 3 lpx pitch
+constexpr int kColumns = 280;                                                        // 840 lpx at a 3 lpx pitch
 constexpr float kPlotX = 336, kPlotW = 840;
 
 int asInt(float v) noexcept
@@ -95,8 +95,8 @@ class SamplingEdit final : public Widget, public RailOwner, public StripOwner, p
 public:
     explicit SamplingEdit(const WidgetArgs& a) : shell_(a.shell), state_(a.state)
     {
-        setParam("sampling.screenOpen", 1); // SMP-008 / SCN-051: scene switching blocked (engine, MIDI)
-        setParam("routing.monitor", 1);     // the input monitor follows the screen
+        setParam("sampling.screenOpen", 1);      // SMP-008 / SCN-051: scene switching blocked (engine, MIDI)
+        setParam("routing.monitor", 1);          // the input monitor follows the screen
         setParam("midi.remoteSelectBlocked", 1); // SCN-051: remote CC 0/32 selection ignored
     }
     ~SamplingEdit() override
@@ -109,7 +109,8 @@ public:
     }
     RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
 
-    // --- state ---------------------------------------------------------------------------------------------------------
+    // --- state
+    // ---------------------------------------------------------------------------------------------------------
     int scene() const noexcept { return state_ != nullptr ? (state_->scene - 1) & 15 : 0; }
     int track() const noexcept { return state_ != nullptr ? (state_->selectedTrack - 1) & 15 : 0; }
     const core::sampling::CaptureHub* hub() const noexcept
@@ -143,14 +144,15 @@ public:
             return;
         state_->sceneLocked = true; // UID-776
         const auto rs = recState();
-        state_->samplerRec = rs == RecState::Recording || (rs == RecState::Standby && std::fmod(ctx.nowMs, 1000.0) < 500.0);
+        state_->samplerRec =
+            rs == RecState::Recording || (rs == RecState::Standby && std::fmod(ctx.nowMs, 1000.0) < 500.0);
         input_.update(hub(), ctx.nowMs);
         m5::drawInputMeter(dl, ctx, input_, quantized() ? -120.0f : m5::thresholdDb(param("sampling.threshold")));
         if (rs == RecState::Standby || rs == RecState::Recording)
         {
             grow(rs);
             drawRecording(dl, ctx, rs);
-            WaveformEditor::drawOverview(dl, ctx, kOverview, WaveformModel {});
+            WaveformEditor::drawOverview(dl, ctx, kOverview, WaveformModel{});
             WaveformEditor::drawZoomGauge(dl, ctx, WaveformEditor::kGaugeX, WaveformEditor::kGaugeY, 0);
             return;
         }
@@ -261,9 +263,10 @@ public:
             else
                 t.format("%lld", static_cast<long long>(first ? start : end));
             c.valueText = t.view();
-            c.value = s.empty() ? 0.0f
-                                : static_cast<float>(static_cast<double>(first ? start : end) /
-                                                     static_cast<double>(s.frames) * static_cast<double>(c.spec->maxValue));
+            c.value = s.empty()
+                          ? 0.0f
+                          : static_cast<float>(static_cast<double>(first ? start : end) /
+                                               static_cast<double>(s.frames) * static_cast<double>(c.spec->maxValue));
         }
     }
     long long stripSteps(int column0, const core::ParamSpec&, bool fine) const override
@@ -287,9 +290,9 @@ public:
         std::int64_t start = 0, end = 0;
         selection(start, end);
         // One editor column per detent (zoom-aware), one frame with SHIFT.
-        const auto step = fine ? std::int64_t {1}
-                               : std::max<std::int64_t>(1, static_cast<std::int64_t>(
-                                                               static_cast<double>(s.frames) / zoomX_ / kColumns));
+        const auto step = fine ? std::int64_t{1}
+                               : std::max<std::int64_t>(
+                                     1, static_cast<std::int64_t>(static_cast<double>(s.frames) / zoomX_ / kColumns));
         if (column0 == kColSelStart)
             start = std::clamp<std::int64_t>(start + detents * step, 0, end - 1);
         else
@@ -310,7 +313,9 @@ public:
         req.icon = glyph::Kind::Caution;
         req.title = "Unsaved recording";
         req.lines = {"Discard the recording?"};
-        req.buttons = {{"CANCEL", ButtonStyle::Plain}, {"DISCARD", ButtonStyle::Destructive}, {"SAVE\xE2\x80\xA6", ButtonStyle::Primary}};
+        req.buttons = {{"CANCEL", ButtonStyle::Plain},
+                       {"DISCARD", ButtonStyle::Destructive},
+                       {"SAVE\xE2\x80\xA6", ButtonStyle::Primary}};
         req.defaultButton = 0;
         req.onResult = [this, to](int b)
         {
@@ -346,7 +351,8 @@ private:
     void selection(std::int64_t& start, std::int64_t& end) const
     {
         const auto s = sample();
-        start = std::clamp<std::int64_t>(static_cast<std::int64_t>(param("playback.start")), 0, std::max<std::int64_t>(0, s.frames - 1));
+        start = std::clamp<std::int64_t>(static_cast<std::int64_t>(param("playback.start")), 0,
+                                         std::max<std::int64_t>(0, s.frames - 1));
         const auto len = static_cast<std::int64_t>(param("playback.length"));
         end = len > 0 ? std::min<std::int64_t>(s.frames, start + len) : s.frames;
         if (end <= start)
@@ -488,8 +494,14 @@ private:
             for (int i = 0; i < kColumns; ++i)
             {
                 const int a = 2 * i, b = 2 * i + 1;
-                lo_[static_cast<std::size_t>(i)] = a < kColumns ? std::min(lo_[static_cast<std::size_t>(a)], b < kColumns ? lo_[static_cast<std::size_t>(b)] : 0.0f) : 0.0f;
-                hi_[static_cast<std::size_t>(i)] = a < kColumns ? std::max(hi_[static_cast<std::size_t>(a)], b < kColumns ? hi_[static_cast<std::size_t>(b)] : 0.0f) : 0.0f;
+                lo_[static_cast<std::size_t>(i)] =
+                    a < kColumns ? std::min(lo_[static_cast<std::size_t>(a)],
+                                            b < kColumns ? lo_[static_cast<std::size_t>(b)] : 0.0f)
+                                 : 0.0f;
+                hi_[static_cast<std::size_t>(i)] =
+                    a < kColumns ? std::max(hi_[static_cast<std::size_t>(a)],
+                                            b < kColumns ? hi_[static_cast<std::size_t>(b)] : 0.0f)
+                                 : 0.0f;
             }
         span_ = span;
         const double fpc = span / kColumns;
@@ -545,7 +557,8 @@ private:
             const double sec = static_cast<double>(elapsed) / hb->sampleRate;
             const int minutes = static_cast<int>(sec / 60);
             if (bars > 0)
-                chip_.format("\xE2\x97\x8F REC  %d:%06.3f / %d BAR%s", minutes, sec - minutes * 60, bars, bars == 1 ? "" : "S");
+                chip_.format("\xE2\x97\x8F REC  %d:%06.3f / %d BAR%s", minutes, sec - minutes * 60, bars,
+                             bars == 1 ? "" : "S");
             else
                 chip_.format("\xE2\x97\x8F REC  %d:%06.3f", minutes, sec - minutes * 60);
         }
@@ -662,7 +675,9 @@ private:
         MessageRequest req;
         req.icon = glyph::Kind::Info;
         req.title = "NORMALIZE";
-        req.lines = {"Raise the selection's peak to \xE2\x88\x92" "1.0 dBFS.", "The take is saved as a new file."};
+        req.lines = {"Raise the selection's peak to \xE2\x88\x92"
+                     "1.0 dBFS.",
+                     "The take is saved as a new file."};
         req.buttons = {{"CANCEL", ButtonStyle::Plain}, {"APPLY", ButtonStyle::Primary}};
         req.onResult = [this](int b)
         {
@@ -692,13 +707,14 @@ private:
         req.title = "SAVE SELECTION";
         req.prompt = "Save selection as:";
         req.text = h->proposedName(scene(), track());
-        req.buttons = {{"CANCEL", ButtonStyle::Plain}, {"SAVE & REPLACE", ButtonStyle::Primary}, {"SAVE", ButtonStyle::Plain}};
+        req.buttons = {
+            {"CANCEL", ButtonStyle::Plain}, {"SAVE & REPLACE", ButtonStyle::Primary}, {"SAVE", ButtonStyle::Plain}};
         req.primary = 1;
         req.cancel = 0;
         req.validate = [](std::string_view name)
         {
             const auto why = m2::validateProjectName(name); // the same file-name rules (PRJ-004)
-            return why ? std::string(*why) : std::string {};
+            return why ? std::string(*why) : std::string{};
         };
         req.onResult = [this](int button, std::string_view text)
         {
@@ -740,7 +756,7 @@ private:
             return true;
         }
         const auto m = editorModel();
-        const RectF plot {kPlotX, kEditor.y, kPlotW, kEditor.h};
+        const RectF plot{kPlotX, kEditor.y, kPlotW, kEditor.h};
         if (e.value == touch::kDrag && drag_ >= 0 && m.frames > 0 && ! recording())
         {
             std::int64_t start = 0, end = 0;
@@ -773,13 +789,13 @@ private:
     int drag_ = -1, active_ = 0;
     bool leaving_ = false;
     SettingPopup* editPopup_ = nullptr;
-    mutable m5::InputLevel input_ {};
-    mutable m1::SampleView view_ {};
-    mutable std::array<FixedText<24>, 2> text_ {};
+    mutable m5::InputLevel input_{};
+    mutable m1::SampleView view_{};
+    mutable std::array<FixedText<24>, 2> text_{};
     mutable FixedText<48> chip_, end_, hint_;
     // the growing take
-    mutable std::array<float, kColumns> lo_ {}, hi_ {};
-    mutable std::array<float, 1024> l_ {}, r_ {};
+    mutable std::array<float, kColumns> lo_{}, hi_{};
+    mutable std::array<float, 1024> l_{}, r_{};
     mutable std::uint32_t seq_ = 0;
     mutable std::int64_t folded_ = -1;
     mutable double span_ = 0;
@@ -806,13 +822,13 @@ int samplingFilledColumns(const Widget* body) noexcept
 } // namespace ui
 
 APP_REGISTER_WIDGET("SamplingEditor", &ui::makeSamplingEdit)
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "sampling.edit",
-                                     .title = "SAMPLING/EDIT",
-                                     .parent = "track.menu",
-                                     .body = ui::BodyTemplate::RailMeterContent,
-                                     .contextBar = ui::ContextBarKind::TrackContext,
-                                     .rail = ui::kRail,
-                                     .bodyComponent = "SamplingEditor",
-                                     .strip = {"SAMPLING/EDIT",
-                                               {"sampling.source", "sampling.threshold", "sampling.length",
-                                                "sampling.quantize", "sampling.selStart", "sampling.selEnd"}}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "sampling.edit",
+                                    .title = "SAMPLING/EDIT",
+                                    .parent = "track.menu",
+                                    .body = ui::BodyTemplate::RailMeterContent,
+                                    .contextBar = ui::ContextBarKind::TrackContext,
+                                    .rail = ui::kRail,
+                                    .bodyComponent = "SamplingEditor",
+                                    .strip = {"SAMPLING/EDIT",
+                                              {"sampling.source", "sampling.threshold", "sampling.length",
+                                               "sampling.quantize", "sampling.selStart", "sampling.selEnd"}}}))

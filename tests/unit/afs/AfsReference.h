@@ -155,13 +155,13 @@ private:
     }
 
     double fs_;
-    double h_[kTaps] {};
+    double h_[kTaps]{};
     std::vector<double> upL_, upR_, dOddL_, dOddR_, dEvenL_, dEvenR_;
-    double s_[2][4] {};
-    double hp_[2][4] {};
+    double s_[2][4]{};
+    double hp_[2][4]{};
     double pos_ = 0, k_ = 0;
     bool primed_ = false;
-    float noise_[2 * engine::fx::dsp::afs::kOver * 8] {};
+    float noise_[2 * engine::fx::dsp::afs::kOver * 8]{};
     int noisePos_ = 0;
 };
 } // namespace afstest

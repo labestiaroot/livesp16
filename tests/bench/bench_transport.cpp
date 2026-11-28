@@ -31,8 +31,8 @@ constexpr double kTempo[kTempos] = {120.0, 300.0, 87.3, 174.0, 133.7, 20.0, 99.9
 struct Rig
 {
     tr::TransportStage stage;
-    engine::stages::BlockBuffers buffers {};
-    BlockContext ctx {};
+    engine::stages::BlockBuffers buffers{};
+    BlockContext ctx{};
     std::uint64_t block = 0;
 
     void setUp(double rate)
@@ -62,7 +62,7 @@ double hourError(std::int64_t& blocksOut)
     t.command({TransportCmd::Play, 0});
     const std::int64_t blocks = 3600LL * 44100 / 64;
     std::int64_t count[kTempos] = {};
-    BlockContext c {};
+    BlockContext c{};
     bool contiguous = true;
     double previous = 0.0;
     for (std::int64_t b = 0; b < blocks; ++b)

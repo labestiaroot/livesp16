@@ -22,7 +22,7 @@ core::Result<BuiltTake> buildTake(const core::sampling::CaptureRing& ring, const
         return R::failure("Not enough memory for the take", "allocateSampleBuffer");
     // What the ring holds of [start − m, end + m): the window itself is required.
     const std::int64_t lo = w.start - m, hi = w.start + w.length + m;
-    const std::int64_t from = std::max({lo, ring.oldest(), std::int64_t {0}});
+    const std::int64_t from = std::max({lo, ring.oldest(), std::int64_t{0}});
     const std::int64_t to = std::min(hi, ring.head());
     if (from > w.start || to < w.start + w.length)
         return R::failure("The take is no longer in the capture ring", "window outside [oldest, head)");

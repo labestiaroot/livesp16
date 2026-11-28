@@ -13,20 +13,27 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 bool install(engine::Engine& e, const voicetest::TestBuffer& b, int track)
 {
     core::audio::retain(b.get());
-    return e.bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, track), b.get()});
+    return e.bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, track), b.get()});
 }
 
 bool toggle(engine::Engine& e, int track, bool on)
 {
-    return e.bridge().post(engine::ParamChange {id("ext.toggle.track"), static_cast<std::uint16_t>(track), on ? 1.0f : 0.0f, 0});
+    return e.bridge().post(
+        engine::ParamChange{id("ext.toggle.track"), static_cast<std::uint16_t>(track), on ? 1.0f : 0.0f, 0});
 }
 
-bool sounding(engine::Engine& e, int track) { return e.trackSource(track).voice().active(); }
+bool sounding(engine::Engine& e, int track)
+{
+    return e.trackSource(track).voice().active();
+}
 } // namespace
 
 TEST_CASE("ext toggle: the ParamSpec is a flagged, non-lockable track value after every base id", "[ext][toggle]")
@@ -52,8 +59,8 @@ TEST_CASE("ext toggle: first hit latches (pad up does nothing), second hit stops
     voicetest::TestBuffer buf(std::vector<float>(60000, 0.25f));
     auto e = enginetest::make(false);
     REQUIRE(install(*e, buf, 0));
-    REQUIRE(e->bridge().post(engine::ParamChange {id("playback.loop"), 0, 1.0f, 0})); // LOOP on: the note sustains
-    REQUIRE(e->bridge().post(engine::ParamChange {id("env.release"), 0, 0.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("playback.loop"), 0, 1.0f, 0})); // LOOP on: the note sustains
+    REQUIRE(e->bridge().post(engine::ParamChange{id("env.release"), 0, 0.0f, 0}));
     REQUIRE(toggle(*e, 0, true));
     enginetest::render(*e, 256, 64);
     CHECK(e->toggleLatch().enabled(0, 0));
@@ -63,7 +70,7 @@ TEST_CASE("ext toggle: first hit latches (pad up does nothing), second hit stops
     enginetest::render(*e, 1024, 64);
     CHECK(sounding(*e, 0));
     CHECK(e->toggleLatch().latched(0));
-    REQUIRE(e->triggers().push({0, 0, 60, 0})); // pad up: swallowed
+    REQUIRE(e->triggers().push({0, 0, 60, 0}));           // pad up: swallowed
     const auto held = enginetest::render(*e, 88200, 256); // 2 s, longer than the sample: LOOP keeps it going
     CHECK(sounding(*e, 0));
     CHECK(enginetest::peak(held.l, 80000) > 0.1f);
@@ -75,7 +82,7 @@ TEST_CASE("ext toggle: first hit latches (pad up does nothing), second hit stops
     CHECK(enginetest::peak(stop.l, 4096) == 0.0f);
     CHECK_FALSE(sounding(*e, 0));
     CHECK_FALSE(e->toggleLatch().latched(0));
-    CHECK(e->voiceStarts() == 1); // the stop is a release, not a new note
+    CHECK(e->voiceStarts() == 1);               // the stop is a release, not a new note
     REQUIRE(e->triggers().push({0, 0, 60, 0})); // its pad up: swallowed, nothing happens
     enginetest::render(*e, 1024, 64);
     CHECK(e->voiceStarts() == 1);
@@ -92,11 +99,11 @@ TEST_CASE("ext toggle: TOGGLE off releases a latched note and restores the model
     voicetest::TestBuffer buf(std::vector<float>(60000, 0.25f));
     auto e = enginetest::make(false);
     REQUIRE(install(*e, buf, 2));
-    REQUIRE(e->bridge().post(engine::ParamChange {id("playback.loop"), 2, 1.0f, 0}));
-    REQUIRE(e->bridge().post(engine::ParamChange {id("env.release"), 2, 0.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("playback.loop"), 2, 1.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("env.release"), 2, 0.0f, 0}));
     REQUIRE(toggle(*e, 2, true));
     // The model's TRIGGER MODE changes while TOGGLE is on: remembered, the router stays GATE.
-    REQUIRE(e->bridge().post(engine::ParamChange {id("track.triggerMode"), 2, 0.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("track.triggerMode"), 2, 0.0f, 0}));
     REQUIRE(e->triggers().push({2, 127, 60, 2}));
     REQUIRE(e->triggers().push({2, 0, 60, 2}));
     enginetest::render(*e, 4096, 64);
@@ -133,13 +140,13 @@ TEST_CASE("ext toggle: a one-shot sample that ends clears the latch; posted hits
     // A posted hit without a pad (virtual panel / MIDI-style, pad −1) latches by track.
     voicetest::TestBuffer loop(std::vector<float>(60000, 0.25f));
     REQUIRE(install(*e, loop, 3));
-    REQUIRE(e->bridge().post(engine::ParamChange {id("playback.loop"), 3, 1.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("playback.loop"), 3, 1.0f, 0}));
     REQUIRE(toggle(*e, 3, true));
-    REQUIRE(e->bridge().post(engine::TriggerNow {3, 100, 60, -1}));
-    REQUIRE(e->bridge().post(engine::TriggerNow {3, 0, 60, -1})); // note off: swallowed
+    REQUIRE(e->bridge().post(engine::TriggerNow{3, 100, 60, -1}));
+    REQUIRE(e->bridge().post(engine::TriggerNow{3, 0, 60, -1})); // note off: swallowed
     enginetest::render(*e, 8192, 64);
     CHECK(sounding(*e, 3));
-    REQUIRE(e->bridge().post(engine::TriggerNow {3, 100, 60, -1})); // second note on: stop
+    REQUIRE(e->bridge().post(engine::TriggerNow{3, 100, 60, -1})); // second note on: stop
     enginetest::render(*e, 8192, 64);
     CHECK_FALSE(sounding(*e, 3));
 }
@@ -147,7 +154,8 @@ TEST_CASE("ext toggle: a one-shot sample that ends clears the latch; posted hits
 TEST_CASE("ext toggle: with no ext.toggle.track message the engine output is bit-identical", "[ext][toggle][parity]")
 {
     voicetest::TestBuffer buf(voicetest::sine(30000, 220.0, voicetest::kRate, 0.5f));
-    auto run = [&](bool touchToggle) {
+    auto run = [&](bool touchToggle)
+    {
         auto e = enginetest::make(false);
         REQUIRE(install(*e, buf, 0));
         if (touchToggle)

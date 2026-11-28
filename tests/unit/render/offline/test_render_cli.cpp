@@ -44,8 +44,10 @@ std::string config()
 
 juce::File cli()
 {
-    return juce::File(APP_ARTIFACT_DIR).getParentDirectory().getChildFile("bin").getChildFile(
-        juce::String(identity::name) + "_render_cli");
+    return juce::File(APP_ARTIFACT_DIR)
+        .getParentDirectory()
+        .getChildFile("bin")
+        .getChildFile(juce::String(identity::name) + "_render_cli");
 }
 
 // The generated bundle: the RenderTestSupport project with its samples written as 16-bit WAVs into samples/.
@@ -84,7 +86,8 @@ std::map<std::string, std::string> fields(const juce::String& line)
 {
     std::map<std::string, std::string> kv;
     for (const auto& tok : juce::StringArray::fromTokens(line.fromFirstOccurrenceOf("RENDER ", false, false), " ", ""))
-        kv[tok.upToFirstOccurrenceOf("=", false, false).toStdString()] = tok.fromFirstOccurrenceOf("=", false, false).toStdString();
+        kv[tok.upToFirstOccurrenceOf("=", false, false).toStdString()] =
+            tok.fromFirstOccurrenceOf("=", false, false).toStdString();
     return kv;
 }
 
@@ -135,17 +138,34 @@ TEST_CASE("offline render: the render CLI renders whole projects, equal to the s
     std::vector<Case> cases;
     auto add = [&](const char* name, std::vector<const char*> args, auto edit, bool reference = false)
     {
-        Case c {name, std::move(args), {}, reference};
+        Case c{name, std::move(args), {}, reference};
         edit(c.job);
         cases.push_back(std::move(c));
     };
     add("pattern-2bars", {"--bars", "2"}, [](rnd::RenderJob& j) { j.bars = 2; });
-    add("pattern-leave", {"--remainder", "leave", "--bits", "16"}, [](rnd::RenderJob& j) { j.tails = true; j.bitDepth = 16; });
-    add("scene", {"--source", "scene", "--scene", "2"}, [](rnd::RenderJob& j) { j.source = rnd::Source::Scene; j.scene = 1; });
+    add("pattern-leave", {"--remainder", "leave", "--bits", "16"},
+        [](rnd::RenderJob& j)
+        {
+            j.tails = true;
+            j.bitDepth = 16;
+        });
+    add("scene", {"--source", "scene", "--scene", "2"},
+        [](rnd::RenderJob& j)
+        {
+            j.source = rnd::Source::Scene;
+            j.scene = 1;
+        });
     add("arrangement", {"--source", "arrangement"}, [](rnd::RenderJob& j) { j.source = rnd::Source::Arrangement; });
     add("track-direct", {"--source", "track", "--track", "2", "--fx", "0"},
-        [](rnd::RenderJob& j) { j.source = rnd::Source::Track; j.track = 1; j.includeBusFx = false; });
-    add("reference-quirks", {"--quirks", "reference", "--bits", "32"}, [](rnd::RenderJob& j) { j.bitDepth = 32; }, true);
+        [](rnd::RenderJob& j)
+        {
+            j.source = rnd::Source::Track;
+            j.track = 1;
+            j.includeBusFx = false;
+        });
+    add(
+        "reference-quirks", {"--quirks", "reference", "--bits", "32"}, [](rnd::RenderJob& j) { j.bitDepth = 32; },
+        true);
 
     // In process: the same bundle, the same sample loading, the CLI's feeder.
     auto opened = services::store::openProject(bundle);
@@ -164,7 +184,8 @@ TEST_CASE("offline render: the render CLI renders whole projects, equal to the s
     {
         INFO("case " << c.name);
         const auto out = tmp.dir().getChildFile(juce::String(c.name) + ".wav");
-        juce::StringArray args {exe.getFullPathName(), "--project", bundle.getFullPathName(), "--out", out.getFullPathName()};
+        juce::StringArray args{exe.getFullPathName(), "--project", bundle.getFullPathName(), "--out",
+                               out.getFullPathName()};
         for (const auto* a : c.args)
             args.add(a);
         int code = -1;
@@ -186,7 +207,8 @@ TEST_CASE("offline render: the render CLI renders whole projects, equal to the s
                                                              const rnd::SampleSnapshot& samples)
         {
             feed(p, to, s, samples);
-            to.post(engine::ParamChange {core::builtinParams().idOf("fx.quirkProfile").value(), 0, reference ? 1.0f : 0.0f, 0});
+            to.post(engine::ParamChange{core::builtinParams().idOf("fx.quirkProfile").value(), 0,
+                                        reference ? 1.0f : 0.0f, 0});
         };
         const auto r = rnd::render(project, c.job, loaded.value()->snapshot(), feeder, 44100);
         char hex[17];

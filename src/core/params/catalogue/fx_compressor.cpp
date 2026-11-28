@@ -51,12 +51,7 @@ int formatMix(float v, char* b, int n) noexcept
 constexpr EffectParamDef kParams[] = {
     {.key = "ratio", .label = "RATIO", .shortLabel = "RATIO", .k = 1, .free = kRatio, .format = &formatRatio},
     {.key = "attack", .label = "ATTACK", .shortLabel = "ATTACK", .k = 2, .free = kAttack, .format = &formatAttack},
-    {.key = "release",
-     .label = "RELEASE",
-     .shortLabel = "RELEASE",
-     .k = 3,
-     .free = kRelease,
-     .format = &formatRelease},
+    {.key = "release", .label = "RELEASE", .shortLabel = "RELEASE", .k = 3, .free = kRelease, .format = &formatRelease},
     {.key = "threshold",
      .label = "THRESHOLD",
      .shortLabel = "THRESH",
@@ -80,7 +75,8 @@ constexpr EffectParamDef kParams[] = {
 
 constexpr std::string_view kDetectLabels[] = {"PEAK", "RMS"};
 constexpr EffectOptionDef kLookAhead{.key = "lookAhead", .label = "LOOK AHEAD", .shortLabel = "LOOK AHD"};
-constexpr EffectOptionDef kDetect{.key = "type2", .label = "DETECT", .shortLabel = "DETECT", .enumLabels = kDetectLabels};
+constexpr EffectOptionDef kDetect{
+    .key = "type2", .label = "DETECT", .shortLabel = "DETECT", .enumLabels = kDetectLabels};
 constexpr EffectOptionDef kKnee{.key = "type1", .label = "SOFT KNEE", .shortLabel = "KNEE"};
 constexpr EffectOptionDef kBusOptions[] = {kLookAhead, kDetect, kKnee}; // UID-827 cell order
 constexpr EffectOptionDef kInsertOptions[] = {kDetect, kKnee};

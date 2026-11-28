@@ -1,7 +1,7 @@
 #include "engine/voice/stretch/StretchKernels.h"
 
 #if APP_ENGINE_HAVE_NEON
- #include <arm_neon.h>
+#include <arm_neon.h>
 #endif
 
 namespace engine::voice::stretch::kernels

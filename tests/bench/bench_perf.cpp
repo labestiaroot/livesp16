@@ -47,7 +47,8 @@ BENCH(bench_perf_repeats, 480)
     auto s = std::make_unique<perf::RetriggerScheduler>();
     Counter c;
     int block = 0;
-    auto arm = [&] {
+    auto arm = [&]
+    {
         for (int t = 0; t < 16; ++t)
             s->onStep(t, t, 100, {16, 0}, 512.0); // 1/8 step = 64 frames: one repeat per track per block
     };
@@ -93,13 +94,13 @@ BENCH(bench_perf_stage, 2000)
     auto router = std::make_unique<engine::trigger::TriggerRouter>();
     router->prepare(44100.0, engine::kBlockFrames);
     stage->prepare(44100.0);
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     ctx.sampleRate = 44100.0;
     ctx.frames = engine::kBlockFrames;
     ctx.bpm = 120.0;
     ctx.playing = true;
-    engine::stages::BlockBuffers::Timing timing {};
-    engine::trigger::TriggerEvent e {};
+    engine::stages::BlockBuffers::Timing timing{};
+    engine::trigger::TriggerEvent e{};
     e.velocity = 100;
     e.kind = engine::trigger::TriggerKind::Full;
     e.source = engine::trigger::TriggerSource::Sequencer;
@@ -130,7 +131,7 @@ BENCH(bench_perf_shift, 50000)
         c.trigger = 15;
         c.value2 = 100;
         core::model::StepLocks l;
-        l.mask = (std::uint64_t {1} << 35) - 1;
+        l.mask = (std::uint64_t{1} << 35) - 1;
         for (int k = 0; k < 35; ++k)
             l.values[static_cast<std::size_t>(k)] = static_cast<float>(k + s);
         pat.locks.push_back(l);

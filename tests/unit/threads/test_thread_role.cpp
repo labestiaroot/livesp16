@@ -1,4 +1,5 @@
-// Thread roles (core/util/ThreadRole.h): the map syntax, the defaults, and apply() on a real thread (nice, cores, name).
+// Thread roles (core/util/ThreadRole.h): the map syntax, the defaults, and apply() on a real thread (nice, cores,
+// name).
 #include "core/util/ThreadRole.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -7,11 +8,11 @@
 #include <thread>
 
 #if defined(__linux__)
- #include <pthread.h>
- #include <sched.h>
- #include <sys/resource.h>
- #include <sys/syscall.h>
- #include <unistd.h>
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 using namespace core::threads;
@@ -123,7 +124,7 @@ TEST_CASE("thread roles: a real-time role is best effort and leaves unmapped cor
         {
             ::sched_getaffinity(0, sizeof before, &before);
             applied = apply(Role::Recorder, "rec-under-test");
-            sched_param p {};
+            sched_param p{};
             pthread_getschedparam(pthread_self(), &policy, &p);
             ::sched_getaffinity(0, sizeof after, &after);
         });

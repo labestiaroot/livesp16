@@ -23,7 +23,8 @@ public:
 #if defined(__GNUC__)
     __attribute__((format(printf, 2, 3)))
 #endif
-    void fail(const char* fmt, ...)
+    void
+    fail(const char* fmt, ...)
     {
         ++failures_;
         if (failures_ > max_)
@@ -51,15 +52,13 @@ public:
         if (! std::isfinite(v) || v < lo || v > hi)
             fail("%s.%s: %g not in %g…%g", where, field, v, lo, hi);
     }
-    template <typename En>
-    void enumValue(const char* where, const char* field, En v)
+    template <typename En> void enumValue(const char* where, const char* field, En v)
     {
         if (! isValidEnum(v))
             fail("%s.%s: %d is not a %.*s value", where, field, static_cast<int>(v),
                  static_cast<int>(enumTable<En>().name.size()), enumTable<En>().name.data());
     }
-    template <typename En>
-    void enumInt(const char* where, const char* field, int v)
+    template <typename En> void enumInt(const char* where, const char* field, int v)
     {
         if (! enumFromInt<En>(v))
             fail("%s.%s: %d is not a %.*s value", where, field, v, static_cast<int>(enumTable<En>().name.size()),
@@ -79,7 +78,11 @@ private:
     std::size_t failures_ = 0;
 };
 
-enum class SlotKind { Insert, Bus };
+enum class SlotKind
+{
+    Insert,
+    Bus
+};
 
 void checkEffectSettings(Checker& c, const char* where, EffectType type, const std::array<double, 6>& params,
                          SlotKind kind)
@@ -93,9 +96,19 @@ void checkEffectSettings(Checker& c, const char* where, EffectType type, const s
             c.fail("%s.params[%zu]: %g not in 0…1 (step fraction, FMT-013)", where, i, params[i]);
 }
 
+void checkPlugin(Checker& c, const char* where, const PluginTrack& plugin)
+{
+    c.rangeOrOff(where, "plugin.sidechainSourceTrack", plugin.sidechainSourceTrack, -1, 0, kTracks - 1);
+    if (! plugin.backend.empty() && plugin.backend != "clap" && plugin.backend != "lv2" && plugin.backend != "tier_s")
+        c.fail("%s.plugin.backend: '%s' is not clap|lv2|tier_s", where, plugin.backend.c_str());
+    if (! plugin.cpuTier.empty() && plugin.cpuTier != "S" && plugin.cpuTier != "A" && plugin.cpuTier != "B")
+        c.fail("%s.plugin.cpuTier: '%s' is not S|A|B", where, plugin.cpuTier.c_str());
+}
+
 void checkSlot(Checker& c, const char* where, const EffectSlot& slot, SlotKind kind)
 {
     checkEffectSettings(c, where, slot.type, slot.params, kind);
+    checkPlugin(c, where, slot.plugin);
     if (kind == SlotKind::Insert && slot.lookAhead)
         c.fail("%s.lookAhead: only Send/Master compressors have look-ahead (OQ-15)", where);
     // FX-007 / FMT-014: one remembered setting per other type the slot has held.
@@ -206,21 +219,61 @@ void checkTrack(Checker& c, const char* w, const Track& t, const SamplePool& poo
     c.enumInt<MidiTrackMode>(w, "midi.mode", m.mode);
 
     c.enumValue(w, "routing.output", t.routing.output);
+
+    if (t.nestedRack.hasValue())
+    {
+        const auto& cells = t.nestedRack.get()->cells();
+        for (std::size_t i = 0; i < cells.size(); ++i)
+        {
+            const auto& cell = cells[i];
+            if (const auto err = validateRackCell(cell); err != CellValidationError::None)
+            {
+                const auto msg = cellValidationMessage(err);
+                c.fail("%s.nestedRack.cell[%zu]: %.*s", w, i, static_cast<int>(msg.size()), msg.data());
+            }
+            if (cell.machineKind == CellMachineKind::CellSampler && ! cell.sampleId.empty() &&
+                pool.find(SampleKey{cell.sampleId}) == nullptr)
+                c.fail("%s.nestedRack.cell[%zu].sampleId: '%s' is not in the sample pool", w, i, cell.sampleId.c_str());
+        }
+    }
+
+    if (t.clipSlot.soundSource != ClipSoundSource::Track && t.clipSlot.soundSource != ClipSoundSource::Clip)
+        c.fail("%s.clipSlot.soundSource: %d is not a ClipSoundSource", w, static_cast<int>(t.clipSlot.soundSource));
+    c.real(w, "clipSlot.start", t.clipSlot.start, 0.0, 1e12);
+    c.real(w, "clipSlot.length", t.clipSlot.length, 0.0, 1e12);
+    c.real(w, "clipSlot.crossfadeMs", t.clipSlot.crossfadeMs, 2.0, 10.0);
+    if (t.clipSlot.soundSource == ClipSoundSource::Clip && ! t.clipSlot.sample.empty() &&
+        pool.find(t.clipSlot.sample) == nullptr)
+        c.fail("%s.clipSlot.sample: '%s' is not in the sample pool", w, t.clipSlot.sample.id.c_str());
+
+    if (static_cast<std::uint8_t>(t.looper.qrec) > static_cast<std::uint8_t>(LooperQuantize::FourBars))
+        c.fail("%s.looper.qrec: %d is not a LooperQuantize", w, static_cast<int>(t.looper.qrec));
+    c.range(w, "looper.lengthBars", t.looper.lengthBars, 1, 16);
+    c.range(w, "looper.feedback", t.looper.feedback, 0, 100);
+    c.real(w, "looper.inputGainDb", t.looper.inputGainDb, -60.0, 24.0);
+
+    checkPlugin(c, w, t.plugin);
 }
 
 void checkPattern(Checker& c, int scene, int index, const Pattern& p)
 {
     char w[48];
     std::snprintf(w, sizeof w, "scene[%d].pattern[%d]", scene, index);
-    c.range(w, "length", p.length, 1, kSteps); // files may hold 1–64 (SEQ-001)
+    if (p.maxSteps != kSteps && p.maxSteps != kMaxSteps)
+        c.fail("%s.maxSteps: %d must be 64 or 128", w, p.maxSteps);
+    const int stepCap = p.maxSteps == kMaxSteps ? kMaxSteps : kSteps;
+    c.range(w, "length", p.length, 1, stepCap); // 1–64 (SEQ-001) or 1–128 when maxSteps == 128
+    if (p.extendedSteps.size() > static_cast<std::size_t>(kMaxSteps - kSteps))
+        c.fail("%s.extendedSteps: %zu rows exceeds 64", w, p.extendedSteps.size());
 
     std::vector<std::uint8_t> refs; // allocated only when the pattern has locks
     if (! p.locks.empty())
         refs.assign(p.locks.size(), 0);
-    for (int s = 0; s < kSteps; ++s)
+    const int totalRows = kSteps + static_cast<int>(std::min<std::size_t>(p.extendedSteps.size(), kMaxSteps - kSteps));
+    for (int s = 0; s < totalRows; ++s)
         for (int t = 0; t < kTracks; ++t)
         {
-            const Step& cell = p.steps[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
+            const Step& cell = p.stepAt(s, t);
             if (cell.trigger == Step::kEmpty && cell.lockIndex == Step::kNoLocks && cell.value2 == Step::kNoValue2 &&
                 cell.triggerType == TriggerType::Full)
                 continue; // the common empty cell
@@ -240,7 +293,7 @@ void checkPattern(Checker& c, int scene, int index, const Pattern& p)
             }
         }
 
-    constexpr std::uint64_t kValidMask = (std::uint64_t {1} << kLockSlots) - 1;
+    constexpr std::uint64_t kValidMask = (std::uint64_t{1} << kLockSlots) - 1;
     for (std::size_t i = 0; i < p.locks.size(); ++i)
     {
         const auto& l = p.locks[i];
@@ -252,13 +305,34 @@ void checkPattern(Checker& c, int scene, int index, const Pattern& p)
             c.fail("%s.locks[%zu].mask: slots beyond %d set", w, i, kLockSlots - 1);
         for (int s = 0; s < kLockSlots; ++s)
         {
-            if ((l.mask & (std::uint64_t {1} << s)) == 0)
+            if ((l.mask & (std::uint64_t{1} << s)) == 0)
                 continue;
             if (! std::isfinite(l.values[static_cast<std::size_t>(s)]))
                 c.fail("%s.locks[%zu].values[%d]: not finite", w, i, s);
             if (! isValidEnum(l.change[static_cast<std::size_t>(s)]))
                 c.fail("%s.locks[%zu].change[%d]: %d is not a LockChange value", w, i, s,
                        static_cast<int>(l.change[static_cast<std::size_t>(s)]));
+        }
+    }
+
+    if (p.motionLanes.size() > static_cast<std::size_t>(kMaxMotionLanes))
+        c.fail("%s.motionLanes: %zu exceeds max %d", w, p.motionLanes.size(), kMaxMotionLanes);
+    for (std::size_t i = 0; i < p.motionLanes.size(); ++i)
+    {
+        const auto& lane = p.motionLanes[i];
+        char mw[96];
+        std::snprintf(mw, sizeof mw, "%s.motionLanes[%zu]", w, i);
+        c.range(mw, "trackIndex", lane.trackIndex, -1, kTracks - 1);
+        c.real(mw, "smoothingMs", lane.smoothingMs, 0.0, 500.0);
+        for (int s = 0; s < kMaxMotionSteps; ++s)
+        {
+            if (! lane.hasStep(s))
+                continue;
+            if (! std::isfinite(lane.values[static_cast<std::size_t>(s)]))
+                c.fail("%s.values[%d]: not finite", mw, s);
+            if (! isValidEnum(lane.change[static_cast<std::size_t>(s)]))
+                c.fail("%s.change[%d]: %d is not a LockChange value", mw, s,
+                       static_cast<int>(lane.change[static_cast<std::size_t>(s)]));
         }
     }
 }
@@ -274,6 +348,21 @@ void checkScene(Checker& c, int index, const Scene& s, const SamplePool& pool)
     c.enumInt<HeadphoneCue>(w, "routing.headphoneSource", s.routing.headphoneSource);
     c.enumValue(w, "routing.fxMode", s.routing.fxMode);
     c.range(w, "routing.afsAssignment", s.routing.afsAssignment, -1, kTracks - 1);
+
+    c.range(w, "split8x8.splitPad", s.split8x8.splitPad, 1, 15);
+    c.range(w, "split8x8.lower.trackIndex", s.split8x8.lower.trackIndex, 0, kTracks - 1);
+    c.range(w, "split8x8.lower.rootNote", s.split8x8.lower.rootNote, 0, 119);
+    c.enumInt<ScaleType>(w, "split8x8.lower.scaleType", s.split8x8.lower.scaleType);
+    c.range(w, "split8x8.upper.trackIndex", s.split8x8.upper.trackIndex, 0, kTracks - 1);
+    c.range(w, "split8x8.upper.rootNote", s.split8x8.upper.rootNote, 0, 119);
+    c.enumInt<ScaleType>(w, "split8x8.upper.scaleType", s.split8x8.upper.scaleType);
+
+    if (static_cast<std::uint8_t>(s.scatter.kind) > static_cast<std::uint8_t>(ScatterKind::Roll))
+        c.fail("%s.scatter.kind: %d is not a ScatterKind", w, static_cast<int>(s.scatter.kind));
+    c.range(w, "scatter.divisionSteps", s.scatter.divisionSteps, 1, 16);
+    c.range(w, "scatter.depth", s.scatter.depth, 0, 100);
+    c.range(w, "scatter.feedback", s.scatter.feedback, 0, 100);
+    c.range(w, "scatter.barLength", s.scatter.barLength, 1, 2);
 
     char sub[64];
     std::snprintf(sub, sizeof sub, "%s.sendFx", w);

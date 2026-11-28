@@ -50,25 +50,25 @@ TEST_CASE("panel lamps: pads and steps are RGB channels scaled to 0x4a, mono lam
     REQUIRE(f.setLamp(io::step(1), 0xFFFFFF, 128));
     REQUIRE(f.setLamp(io::step(16), 0x0000FF, 255));
     f.finish();
-    CHECK(rgbAt(f.data(), 0x10) == std::array {74, 0, 0});
-    CHECK(rgbAt(f.data(), 0x1f) == std::array {0, 74, 37});
-    CHECK(rgbAt(f.data(), 0) == std::array {37, 37, 37});
-    CHECK(rgbAt(f.data(), 15) == std::array {0, 0, 74});
+    CHECK(rgbAt(f.data(), 0x10) == std::array{74, 0, 0});
+    CHECK(rgbAt(f.data(), 0x1f) == std::array{0, 74, 37});
+    CHECK(rgbAt(f.data(), 0) == std::array{37, 37, 37});
+    CHECK(rgbAt(f.data(), 15) == std::array{0, 0, 74});
 
-    REQUIRE(f.setLamp(io::Control::Play, 0x00FF00, 255));     // mono 7, full
+    REQUIRE(f.setLamp(io::Control::Play, 0x00FF00, 255));                  // mono 7, full
     REQUIRE(f.setLamp(io::Control::PadModeMute, 0xFFFFFF, io::kDimLevel)); // mono 1, dim flag
-    REQUIRE(f.setLamp(io::Control::AfsOver, 0xFFB020, 255));  // mono 34, no flag
-    REQUIRE(f.setLamp(io::barPositionLamp(2), 0x00FF00, 255)); // mono 31
-    REQUIRE(f.setLamp(io::Control::StripLed8, 0xFFFFFF, 255)); // mono 22
+    REQUIRE(f.setLamp(io::Control::AfsOver, 0xFFB020, 255));               // mono 34, no flag
+    REQUIRE(f.setLamp(io::barPositionLamp(2), 0x00FF00, 255));             // mono 31
+    REQUIRE(f.setLamp(io::Control::StripLed8, 0xFFFFFF, 255));             // mono 22
     f.finish();
-    CHECK(monoAt(f.data(), 7) == std::pair {1, 0});
-    CHECK(monoAt(f.data(), 1) == std::pair {1, 1});
-    CHECK(monoAt(f.data(), 34) == std::pair {1, -1});
-    CHECK(monoAt(f.data(), 31) == std::pair {1, 0});
-    CHECK(monoAt(f.data(), 22) == std::pair {1, -1});
+    CHECK(monoAt(f.data(), 7) == std::pair{1, 0});
+    CHECK(monoAt(f.data(), 1) == std::pair{1, 1});
+    CHECK(monoAt(f.data(), 34) == std::pair{1, -1});
+    CHECK(monoAt(f.data(), 31) == std::pair{1, 0});
+    CHECK(monoAt(f.data(), 22) == std::pair{1, -1});
     REQUIRE(f.setLamp(io::Control::Play, 0x00FF00, 0)); // off clears bit and flag
     f.finish();
-    CHECK(monoAt(f.data(), 7) == std::pair {0, 0});
+    CHECK(monoAt(f.data(), 7) == std::pair{0, 0});
 
     CHECK_FALSE(f.setLamp(io::Control::Shift, 0xFFFFFF, 255)); // SHIFT has no lamp
     CHECK_FALSE(f.setLamp(io::knob(1), 0xFFFFFF, 255));
@@ -126,13 +126,13 @@ TEST_CASE("panel lamps: the local echo flashes pads, lights held keys and the st
 
     bus->echo({io::ControlEvent::Kind::Press, io::pad(5), 100, io::kSourcePanel, 100});
     REQUIRE(bus->take(100, out, wait));
-    CHECK(rgbAt(out.data(), 0x10 + 4) == std::array {74, 74, 74}); // white
+    CHECK(rgbAt(out.data(), 0x10 + 4) == std::array{74, 74, 74}); // white
     CHECK(wait <= LampBus::kEchoTickMs);
     REQUIRE(bus->take(600, out, wait));
     const auto half = rgbAt(out.data(), 0x14);
     CHECK((half[0] > 0 && half[0] < 74));
     bus->take(1200, out, wait);
-    CHECK(rgbAt(out.data(), 0x14) == std::array {0, 0, 0}); // faded out after ~1 s
+    CHECK(rgbAt(out.data(), 0x14) == std::array{0, 0, 0}); // faded out after ~1 s
 
     bus->echo({io::ControlEvent::Kind::Press, io::Control::Play, 0, io::kSourcePanel, 1300});
     bus->echo({io::ControlEvent::Kind::Touch, io::Control::Strip, 127, io::kSourceStrip, 1300});
@@ -231,7 +231,7 @@ TEST_CASE("panel lamps: HardMute, then standby sends one dark frame with the 0x6
     CHECK(crcX25(b, 124) == static_cast<std::uint16_t>(b[124] | b[125] << 8));
     CHECK(monoAt(b, 7).first == 0); // every lamp dark
     for (int ch = 0; ch < 32; ++ch)
-        CHECK(rgbAt(b, ch) == std::array {0, 0, 0});
+        CHECK(rgbAt(b, ch) == std::array{0, 0, 0});
 
     // A late LampModel flush or input echo never replaces it; the heartbeat keeps sending it.
     lamps.flush();
@@ -240,5 +240,5 @@ TEST_CASE("panel lamps: HardMute, then standby sends one dark frame with the 0x6
     REQUIRE(bus->take(1300 + LampBus::kHeartbeatMs, out, wait));
     CHECK(out.standby());
     CHECK(monoAt(out.data(), 7).first == 0);
-    CHECK(rgbAt(out.data(), 0x10) == std::array {0, 0, 0});
+    CHECK(rgbAt(out.data(), 0x10) == std::array{0, 0, 0});
 }

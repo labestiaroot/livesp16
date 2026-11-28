@@ -15,8 +15,8 @@
 #include <cstring>
 #include <vector>
 
-using engine::fx::effects::MultiModeFilter;
 using Catch::Approx;
+using engine::fx::effects::MultiModeFilter;
 
 namespace
 {
@@ -213,14 +213,14 @@ TEST_CASE("fx.filter: glide step counts equal the research model exactly (FX-521
         CHECK(f.qSteps() == row.qSteps);
         CHECK(f.cutoffHz() == row.cutoff);
         CHECK(f.kind() == 0);
-        (void) row.gated; // the gated jump is visible in the goldens (jump_above) and below
+        (void)row.gated; // the gated jump is visible in the goldens (jump_above) and below
     }
 }
 
 TEST_CASE("fx.filter: quirk_filter start-up gate (FX-580) and change-detection trap (FX-581)", "[fx][filter][quirk]")
 {
-    // FX-580: at the defaults on a 1 kHz sine the reference's first four blocks are 0.183, 0.491, 0.700, 0.714 RMS gain;
-    // Sixteen starts open; from sample 132 (block 3 on) both are bit-equal.
+    // FX-580: at the defaults on a 1 kHz sine the reference's first four blocks are 0.183, 0.491, 0.700, 0.714 RMS
+    // gain; Sixteen starts open; from sample 132 (block 3 on) both are bit-equal.
     const auto in = sine(12);
     MultiModeFilter ref, six;
     for (auto* f : {&ref, &six})
@@ -314,7 +314,8 @@ TEST_CASE("fx.filter: reset applies pending changes and keeps the glide (FX-560)
     CHECK(sameBits(a.r, b.r));
 }
 
-TEST_CASE("fx.filter: neon_vs_scalar_filter — the NEON path equals the scalar reference bit for bit", "[fx][filter][simd]")
+TEST_CASE("fx.filter: neon_vs_scalar_filter — the NEON path equals the scalar reference bit for bit",
+          "[fx][filter][simd]")
 {
 #if ! APP_FX_HAVE_NEON
     SKIP("no NEON on this host (scripts/neon-tests.sh runs this under qemu-arm)");

@@ -37,7 +37,10 @@ bool is(const TransportCmd* c, TransportCmd::Kind k, double v)
 {
     return c != nullptr && c->kind == k && c->value == v;
 }
-io::ControlEvent press(io::Control c, double t = 0) { return {io::ControlEvent::Kind::Press, c, 100, io::kSourcePanel, t}; }
+io::ControlEvent press(io::Control c, double t = 0)
+{
+    return {io::ControlEvent::Kind::Press, c, 100, io::kSourcePanel, t};
+}
 io::ControlEvent release(io::Control c, double t = 0)
 {
     return {io::ControlEvent::Kind::Release, c, 0, io::kSourcePanel, t};
@@ -168,7 +171,7 @@ TEST_CASE("transport.controller: follows the engine's playhead and writes the sh
 {
     fakes::FakeEngineBridge bridge;
     TransportController t(bridge);
-    engine::PlayheadFeed feed {};
+    engine::PlayheadFeed feed{};
     feed.blockIndex = 100;
     t.sync(feed);
     t.onPlay();
@@ -226,7 +229,7 @@ TEST_CASE("transport.controller: under MIDI clock the followed BPM, the MIDI bad
     TransportController t(bridge, &values);
     const auto* tempo = core::builtinParams().find("transport.tempo");
     values.set(*tempo, 0, 120.0f);
-    engine::PlayheadFeed feed {};
+    engine::PlayheadFeed feed{};
     feed.blockIndex = 100;
     feed.bpm = 120.0;
     t.sync(feed);

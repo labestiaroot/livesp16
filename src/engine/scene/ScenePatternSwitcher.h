@@ -13,7 +13,8 @@
 //   state()                    → PlayheadFeed {scene, pattern, step, pendingScene, pendingPattern} (SCN-022 blink)
 //
 // Boundary contract (read by the sequencer for its split):
-//   - A pattern "pass" is [patternStartPpq, patternStartPpq + length × 0.25). timing.patternStartPpq is the start of the
+//   - A pattern "pass" is [patternStartPpq, patternStartPpq + length × 0.25). timing.patternStartPpq is the start of
+//   the
 //     pass that contains the block start p0 (wraps without a switch are not boundaries: step s of the pass sits at
 //     patternStartPpq + s × 0.25, the sequencer wraps at `length`).
 //   - Next boundary B ≥ p0 (all relative to the current pass, never absolute PPQ): STEP = next multiple of 0.25,
@@ -46,8 +47,18 @@
 
 namespace engine::scene
 {
-enum class SwitchUnit : std::uint8_t { Step, Bar, Pattern };            // patternQuantize, default Pattern (SCN-020)
-struct SwitchState { std::uint8_t scene, pattern; std::int8_t pendingScene, pendingPattern; double patternStartPpq; };
+enum class SwitchUnit : std::uint8_t
+{
+    Step,
+    Bar,
+    Pattern
+}; // patternQuantize, default Pattern (SCN-020)
+struct SwitchState
+{
+    std::uint8_t scene, pattern;
+    std::int8_t pendingScene, pendingPattern;
+    double patternStartPpq;
+};
 
 constexpr int kScenes = 16, kPatterns = 16, kMaxSteps = 64;
 constexpr double kQuartersPerStep = 0.25, kQuartersPerBar = 4.0; // 4/4 only (SEQ-002)
@@ -69,11 +80,11 @@ constexpr int frameAt(double t, double p0, double ppqPerFrame) noexcept
 // What one block's process() changed (for the side effects and for tests).
 struct SwitchResult
 {
-    bool switched = false;      // a switch happened this block (at `frame`)
-    bool sceneChanged = false;  // … and it changed the scene
-    bool masksChanged = false;  // the pattern mute/solo masks to send to the mixer (at `frame`)
+    bool switched = false;     // a switch happened this block (at `frame`)
+    bool sceneChanged = false; // … and it changed the scene
+    bool masksChanged = false; // the pattern mute/solo masks to send to the mixer (at `frame`)
     int frame = 0;
-    float tempo = 0.0f;         // > 0: SetTempo to send (scene BPM, SCN-004)
+    float tempo = 0.0f; // > 0: SetTempo to send (scene BPM, SCN-004)
 };
 
 class ScenePatternSwitcher
@@ -89,9 +100,9 @@ public:
     void applyQueue(float value) noexcept;                        // a scene.queue value (kQueue*)
     void setSwitchable(bool) noexcept;                            // SCN-023: false while SAMPLING/EDIT is open
     void setUnit(SwitchUnit) noexcept;
-    void setContinue(bool) noexcept;                              // SCN-025: false = RESTART (default)
-    void setSceneBpm(int scene, float bpmOrZero) noexcept;        // SCN-004: 0 = the scene has no BPM
-    void setFollowSceneBpm(bool) noexcept;                        // policy APPLY (ASK / IGNORE: false)
+    void setContinue(bool) noexcept;                                   // SCN-025: false = RESTART (default)
+    void setSceneBpm(int scene, float bpmOrZero) noexcept;             // SCN-004: 0 = the scene has no BPM
+    void setFollowSceneBpm(bool) noexcept;                             // policy APPLY (ASK / IGNORE: false)
     void setPatternLength(int scene, int pattern, int steps) noexcept; // 1–64 (the UI enforces 8–64)
     void setPatternMuteSolo(int scene, int pattern, std::uint16_t mute, std::uint16_t solo) noexcept; // SCN-011/012
 
@@ -113,10 +124,10 @@ public:
         if (r.masksChanged)
             mixer.setPatternMuteSolo(mute_[state_.scene][state_.pattern], solo_[state_.scene][state_.pattern], r.frame);
         if (r.tempo > 0.0f)
-            transport.command(TransportCmd {TransportCmd::SetTempo, static_cast<double>(r.tempo)});
+            transport.command(TransportCmd{TransportCmd::SetTempo, static_cast<double>(r.tempo)});
         if (r.switched)
         {
-            EngineEvent e {};
+            EngineEvent e{};
             e.kind = EngineEvent::Kind::SwitchDone;
             e.step = static_cast<std::uint8_t>(r.frame);
             e.value = static_cast<std::int16_t>(state_.scene * kPatterns + state_.pattern);
@@ -150,13 +161,13 @@ private:
         return static_cast<double>(length_[scene][pattern]) * kQuartersPerStep;
     }
 
-    SwitchState state_ {}, previous_ {};
-    bool applyBpm_ = false;          // the pending request carries kQueueApplyBpm
+    SwitchState state_{}, previous_{};
+    bool applyBpm_ = false; // the pending request carries kQueueApplyBpm
     bool switchable_ = true, continue_ = false, followBpm_ = true;
-    bool masksDirty_ = true;         // the current pattern's masks changed (or never sent): send at the next block
+    bool masksDirty_ = true; // the current pattern's masks changed (or never sent): send at the next block
     SwitchUnit unit_ = SwitchUnit::Pattern;
-    std::array<float, kScenes> sceneBpm_ {};
-    std::uint8_t length_[kScenes][kPatterns] {};
-    std::uint16_t mute_[kScenes][kPatterns] {}, solo_[kScenes][kPatterns] {};
+    std::array<float, kScenes> sceneBpm_{};
+    std::uint8_t length_[kScenes][kPatterns]{};
+    std::uint16_t mute_[kScenes][kPatterns]{}, solo_[kScenes][kPatterns]{};
 };
 } // namespace engine::scene

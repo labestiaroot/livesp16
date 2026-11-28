@@ -55,7 +55,8 @@ void shapeIcon(DrawList& dl, int shape, float x, float y, std::uint32_t ink)
     float prev = 0;
     for (int i = 0; i <= 12; ++i)
     {
-        const double phase = shape == 6 ? static_cast<double>(i) / 3.0 : static_cast<double>(i) / 12.0; // RANDOM: 4 steps
+        const double phase =
+            shape == 6 ? static_cast<double>(i) / 3.0 : static_cast<double>(i) / 12.0; // RANDOM: 4 steps
         const float v = LfoGraph::shapeValue(shape, phase, shape == 6 ? 7u : 1u);
         const float yy = y + 12 - v * 9;
         if (i > 0)
@@ -153,8 +154,8 @@ public:
         if (column == kColSpeed && sync())
         {
             const int i = lfo::syncDivisionIndex(m1::trackParam(*shell_, spec.id, t, spec.defaultValue));
-            m1::setTrackParam(*shell_, spec.id, t, lfo::syncDivisionKnob(std::clamp(i + detents, 0,
-                                                                                    lfo::kNumSyncDivisions - 1)));
+            m1::setTrackParam(*shell_, spec.id, t,
+                              lfo::syncDivisionKnob(std::clamp(i + detents, 0, lfo::kNumSyncDivisions - 1)));
             return true;
         }
         if (column == kColDestination)
@@ -200,9 +201,9 @@ private:
         v.shape = shape;
         v.depth01 = lfo::depth01(depth);
         v.phase01 = lfo::phase01(phase);
-        v.cycles = syncOn ? static_cast<float>(static_cast<double>(LfoGraph::kWindowQuarters) /
-                                               lfo::kSyncDivisions[static_cast<std::size_t>(lfo::syncDivisionIndex(speed))]
-                                                   .quarters)
+        v.cycles = syncOn ? static_cast<float>(
+                                static_cast<double>(LfoGraph::kWindowQuarters) /
+                                lfo::kSyncDivisions[static_cast<std::size_t>(lfo::syncDivisionIndex(speed))].quarters)
                           : lfo::speedHz(speed) * LfoGraph::kWindowSeconds;
         v.seed = lfo::seedOf(randomStart);
         v.oneShot = mode == kModeOneShot;
@@ -248,8 +249,7 @@ private:
         const auto& feeds = m1::feedsOf(shell_);
         const auto& ph = feeds.playhead();
         const bool playing = feeds.live() ? ph.playing : state_->playing;
-        const double quarters =
-            lfo::kSyncDivisions[static_cast<std::size_t>(lfo::syncDivisionIndex(speed))].quarters;
+        const double quarters = lfo::kSyncDivisions[static_cast<std::size_t>(lfo::syncDivisionIndex(speed))].quarters;
         const double b = bpm();
         if (playing && ! wasPlaying_)
         {
@@ -286,8 +286,7 @@ private:
         const int key = (state_->scene - 1) * 16 + state_->selectedTrack - 1;
         if (! targets_.empty() && key == targetsKey_ && changes == targetsChanges_)
             return;
-        m4::buildTargets(shell_->params(), m4::TargetKind::Lfo, state_->scene - 1, state_->selectedTrack - 1,
-                         targets_);
+        m4::buildTargets(shell_->params(), m4::TargetKind::Lfo, state_->scene - 1, state_->selectedTrack - 1, targets_);
         targetsKey_ = key;
         targetsChanges_ = changes;
     }
@@ -329,8 +328,8 @@ private:
         req.onChoose = [this, t](int, const ListItem& it)
         { m1::setTrackParam(*shell_, "lfo.shape", t, static_cast<float>(it.value)); };
         shell_->showPopup(std::make_unique<m4::IconListPopup>(
-            std::move(req), [](DrawList& dl, int item, float x, float y, std::uint32_t ink)
-            { shapeIcon(dl, item, x, y, ink); }));
+            std::move(req),
+            [](DrawList& dl, int item, float x, float y, std::uint32_t ink) { shapeIcon(dl, item, x, y, ink); }));
     }
 
     void openSetting()

@@ -40,8 +40,8 @@ public:
     std::unique_ptr<Command> inverse(const model::Project& before) const override
     {
         const auto* old = extrasOf(before, scene_, track_).find(key_);
-        return std::make_unique<SetExtra>(scene_, track_, key_,
-                                          old != nullptr ? std::optional<std::string>(old->value) : std::nullopt, label_);
+        return std::make_unique<SetExtra>(
+            scene_, track_, key_, old != nullptr ? std::optional<std::string>(old->value) : std::nullopt, label_);
     }
     void collectChanges(ChangeSet& c) const override { c.add(extraPath(scene_, track_, key_)); }
     std::size_t sizeBytes() const override { return sizeof(*this) + key_.size() + (value_ ? value_->size() : 0); }

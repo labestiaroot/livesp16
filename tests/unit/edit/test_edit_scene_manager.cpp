@@ -23,12 +23,13 @@ struct Rig
 {
     edittest::Bus b;
     ce::InlineWorkerPool pool;
-    ce::SceneEditor editor {b.bus, pool};
+    ce::SceneEditor editor{b.bus, pool};
     ce::SceneManagerModel model;
     std::vector<std::string> toasts, asked;
     std::function<void()> pendingConfirm;
-    ce::SceneManagerHooks hooks {
-        [this](std::string_view title, std::string line, std::string_view, std::function<void()> run) {
+    ce::SceneManagerHooks hooks{
+        [this](std::string_view title, std::string line, std::string_view, std::function<void()> run)
+        {
             asked.push_back(std::string(title) + ": " + line);
             pendingConfirm = std::move(run);
         },
@@ -52,11 +53,13 @@ TEST_CASE("edit.sceneManager: scene → push → pattern → push commits as a q
 {
     Rig r;
     std::vector<int> queued;
-    auto sub = r.b.bus.observe("queue[", [&queued](const core::ChangeSet& c) {
-        for (const auto& p : c.paths())
-            if (auto v = sc::queueValueOf(p))
-                queued.push_back(*v);
-    });
+    auto sub = r.b.bus.observe("queue[",
+                               [&queued](const core::ChangeSet& c)
+                               {
+                                   for (const auto& p : c.paths())
+                                       if (auto v = sc::queueValueOf(p))
+                                           queued.push_back(*v);
+                               });
     r.model.open(0, 2);
     CHECK(r.model.level() == ce::SceneManagerModel::Level::Scene);
     CHECK(r.model.focusScene() == 0);
@@ -73,8 +76,8 @@ TEST_CASE("edit.sceneManager: scene → push → pattern → push commits as a q
     r.model.turn(4);
     CHECK(r.run(ce::kActionCommit));
     core::commands::flushNotifications(r.b.bus);
-    CHECK(queued == std::vector<int> {1 * 16 + 4});
-    CHECK(r.b.undoDepth() == 0);     // a switch is not an edit
+    CHECK(queued == std::vector<int>{1 * 16 + 4});
+    CHECK(r.b.undoDepth() == 0); // a switch is not an edit
     CHECK_FALSE(r.b.bus.dirty());
     // Push commit returns the pair too; the current scene's pattern row focuses the current pattern.
     r.model.open(0, 2);
@@ -133,8 +136,7 @@ TEST_CASE("edit.sceneManager: button states: focus, current, pending, content in
     CHECK_FALSE(r.model.sceneButton(0, in, r.editor).copied);
 }
 
-TEST_CASE("edit.sceneManager: COPY / PASTE / DELETE handlers, PASTE greyed for the other kind (EDT-010…012)",
-          "[edit]")
+TEST_CASE("edit.sceneManager: COPY / PASTE / DELETE handlers, PASTE greyed for the other kind (EDT-010…012)", "[edit]")
 {
     Rig r;
     r.model.open(0, 2);

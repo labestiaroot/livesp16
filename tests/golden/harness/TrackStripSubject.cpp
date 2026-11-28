@@ -75,14 +75,12 @@ public:
         if (hasBus_)
         {
             using G = engine::mixer::GlobalParam;
-            const auto index = [&](const char* key) {
-                return busVar.hasProperty(key) ? static_cast<float>(static_cast<int>(busVar[key])) : 100.0f;
-            };
+            const auto index = [&](const char* key)
+            { return busVar.hasProperty(key) ? static_cast<float>(static_cast<int>(busVar[key])) : 100.0f; };
             mixer_->setGlobal(G::MasterVolume, index("master"));
             mixer_->setGlobal(G::SendReturnVolume, index("return"));
-            const auto text = [&](const char* key, const char* fallback) {
-                return busVar.hasProperty(key) ? busVar[key].toString() : juce::String(fallback);
-            };
+            const auto text = [&](const char* key, const char* fallback)
+            { return busVar.hasProperty(key) ? busVar[key].toString() : juce::String(fallback); };
             const auto sendFx = text("send_fx", "off");
             const auto masterFx = text("master_fx", "none");
             if (sendFx == "half")
@@ -111,7 +109,7 @@ public:
                 {
                     const char* name;
                     Key key;
-                } kKeys[] = {{"fader", Key::Fader}, {"pan", Key::Pan},       {"send", Key::Send},
+                } kKeys[] = {{"fader", Key::Fader},  {"pan", Key::Pan},       {"send", Key::Send},
                              {"main_on", Key::Main}, {"master", Key::Master}, {"return", Key::Return}};
                 for (const auto& k : kKeys)
                     if (e.hasProperty(k.name))
@@ -124,7 +122,8 @@ public:
                         events_.push_back(x);
                     }
             }
-        std::stable_sort(events_.begin(), events_.end(), [](const Event& a, const Event& b) { return a.block < b.block; });
+        std::stable_sort(events_.begin(), events_.end(),
+                         [](const Event& a, const Event& b) { return a.block < b.block; });
         return {};
     }
     bool injectFault(Fault f) noexcept override
@@ -149,10 +148,18 @@ public:
             auto s = m.strip(0, e.track);
             switch (e.key)
             {
-                case Key::Fader: s.volume = static_cast<std::uint8_t>(e.value); break;
-                case Key::Pan: s.pan = static_cast<std::int8_t>(e.value); break;
-                case Key::Send: s.send = static_cast<std::uint8_t>(e.value); break;
-                default: s.mute = e.value == 0; break;
+            case Key::Fader:
+                s.volume = static_cast<std::uint8_t>(e.value);
+                break;
+            case Key::Pan:
+                s.pan = static_cast<std::int8_t>(e.value);
+                break;
+            case Key::Send:
+                s.send = static_cast<std::uint8_t>(e.value);
+                break;
+            default:
+                s.mute = e.value == 0;
+                break;
             }
             m.setStrip(0, e.track, s, e.offset);
         }
@@ -200,7 +207,7 @@ private:
 
     std::unique_ptr<engine::mixer::Mixer> mixer_;
     std::unique_ptr<engine::stages::BlockBuffers> buffers_;
-    engine::mixer::Hooks hooks_ {};
+    engine::mixer::Hooks hooks_{};
     Half half_;
     Swap swap_;
     std::vector<Event> events_;

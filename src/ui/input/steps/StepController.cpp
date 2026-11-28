@@ -20,7 +20,10 @@ using core::model::Step;
 namespace
 {
 int gShownBar = 0;
-core::ParamId idOf(const core::ParamRegistry& r, std::string_view id) { return r.idOf(id).value_or(core::ParamId {}); }
+core::ParamId idOf(const core::ParamRegistry& r, std::string_view id)
+{
+    return r.idOf(id).value_or(core::ParamId{});
+}
 
 const Step* cellAt(const core::model::Project& p, int scene, int pattern, int track, int step) noexcept
 {
@@ -32,8 +35,14 @@ const Step* cellAt(const core::model::Project& p, int scene, int pattern, int tr
 }
 } // namespace
 
-int shownBar() noexcept { return gShownBar; }
-void setShownBar(int bar0) noexcept { gShownBar = std::clamp(bar0, 0, 3); }
+int shownBar() noexcept
+{
+    return gShownBar;
+}
+void setShownBar(int bar0) noexcept
+{
+    gShownBar = std::clamp(bar0, 0, 3);
+}
 
 StepController::StepController(core::CommandBus& bus, engine::EngineBridge* bridge, const ParamAccess* values,
                                const core::ParamRegistry& params)
@@ -56,7 +65,7 @@ void StepController::setContext(int scene, int pattern, int track) noexcept
     if (track != track_ || pattern != pattern_ || scene != scene_)
     {
         recordedAt_.fill(-1e12);
-            moveAt_.fill(-1e12);
+        moveAt_.fill(-1e12);
     }
     scene_ = scene & 15;
     pattern_ = pattern & 15;
@@ -66,7 +75,7 @@ void StepController::setContext(int scene, int pattern, int track) noexcept
 void StepController::post(core::ParamId id, std::uint16_t scope, float v)
 {
     if (bridge_ != nullptr && id.valid())
-        bridge_->post(engine::ParamChange {id, scope, v, 0});
+        bridge_->post(engine::ParamChange{id, scope, v, 0});
 }
 
 void StepController::openGroup()
@@ -207,7 +216,8 @@ bool StepController::interceptEncoder(const core::ParamSpec& spec, int detents, 
         return true; // greyed while a step is held (UI-204): consumed, nothing changes
     float v = 0.0f;
     if (! lockOf(spec, held_, v))
-        v = values_ != nullptr ? values_->get(spec, static_cast<std::uint16_t>(scene_ << 4 | track_)) : spec.defaultValue;
+        v = values_ != nullptr ? values_->get(spec, static_cast<std::uint16_t>(scene_ << 4 | track_))
+                               : spec.defaultValue;
     setLock(spec, held_, spec.step(v, detents, fine));
     turned_ = true;
     return true;
@@ -223,12 +233,13 @@ bool StepController::recordEncoder(const core::ParamSpec& spec, float value, int
     // The steps the playhead entered since this knob's previous move, when the knob kept turning: they get the new
     // value too (the motion is overwritten, not left with the old locks between two moves).
     const auto* p = project();
-    const int length = p != nullptr ? std::clamp(p->scenes[static_cast<std::size_t>(scene_)]
-                                                     .patterns[static_cast<std::size_t>(pattern_)]
-                                                     .length,
-                                                 1, core::model::kSteps)
-                                    : core::model::kSteps;
-    std::array<int, 16> steps {};
+    const int length =
+        p != nullptr
+            ? std::clamp(
+                  p->scenes[static_cast<std::size_t>(scene_)].patterns[static_cast<std::size_t>(pattern_)].length, 1,
+                  core::model::kSteps)
+            : core::model::kSteps;
+    std::array<int, 16> steps{};
     int n = 0;
     const auto s = static_cast<std::size_t>(slot);
     if (nowMs_ - moveAt_[s] < kMotionHoldMs && moveStep_[s] != playStep)
@@ -242,7 +253,8 @@ bool StepController::recordEncoder(const core::ParamSpec& spec, float value, int
     moveAt_[s] = nowMs_;
     moveStep_[s] = playStep;
     openGroup(); // the encoder turns of a pass join its group: one pattern copy per pass (SEQ-023, EDT-U3)
-    bus_.execute(seqcmd::recordLocks(scene_, pattern_, track_, std::span<const int>(steps.data(), static_cast<std::size_t>(n)),
+    bus_.execute(seqcmd::recordLocks(scene_, pattern_, track_,
+                                     std::span<const int>(steps.data(), static_cast<std::size_t>(n)),
                                      static_cast<core::model::LockSlot>(slot), spec.clamp(value)));
     return true;
 }
@@ -300,7 +312,8 @@ void StepController::paintStepLamps(io::LampSink& sink, const engine::PlayheadFe
     const auto* p = project();
     const int bar = shownBar();
     const int colourIndex =
-        p != nullptr ? p->scenes[static_cast<std::size_t>(scene_)].tracks[static_cast<std::size_t>(track_)].colour : track_;
+        p != nullptr ? p->scenes[static_cast<std::size_t>(scene_)].tracks[static_cast<std::size_t>(track_)].colour
+                     : track_;
     const std::uint32_t colour = theme::trackColour((colourIndex & 15) + 1) & 0xFFFFFFu;
     const bool here = ph.playing && ph.scene == scene_ && ph.pattern == pattern_;
     for (int n = 1; n <= 16; ++n)

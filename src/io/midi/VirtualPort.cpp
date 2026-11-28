@@ -16,7 +16,7 @@ namespace
 {
 void sleepUntilNs(std::int64_t t) noexcept
 {
-    timespec ts {};
+    timespec ts{};
     ts.tv_sec = static_cast<time_t>(t / 1000000000LL);
     ts.tv_nsec = static_cast<long>(t % 1000000000LL);
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr) != 0)
@@ -61,12 +61,11 @@ VirtualScript parseVirtualScript(std::string_view text)
             s.errors.push_back("line " + std::to_string(lineNo) + ": expected <ms> <step>");
             continue;
         }
-        auto add = [&](std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int n) {
-            s.bytes.push_back({at, {b0, b1, b2}, n});
-        };
+        auto add = [&](std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int n)
+        { s.bytes.push_back({at, {b0, b1, b2}, n}); };
         if (word == "clock")
         {
-            VirtualScript::Clock c {at, 120.0, 1.0, 0.0};
+            VirtualScript::Clock c{at, 120.0, 1.0, 0.0};
             in >> c.bpm >> c.seconds;
             if (! (in >> c.jitterMs))
                 c.jitterMs = 0.0;
@@ -227,7 +226,7 @@ public:
     {
         if (! s_->present->load())
             return false;
-        VirtualRecord r {core::midi::monotonicNs(), {0, 0, 0}, static_cast<std::uint8_t>(size)};
+        VirtualRecord r{core::midi::monotonicNs(), {0, 0, 0}, static_cast<std::uint8_t>(size)};
         for (int i = 0; i < size && i < 3; ++i)
             r.bytes[i] = bytes[i];
         std::lock_guard<std::mutex> lock(s_->mutex);
@@ -257,7 +256,7 @@ std::vector<PortInfo> VirtualProvider::list()
 {
     if (! present_.load())
         return {};
-    return {PortInfo {"virtual:0", "VIRTUAL", true, true}};
+    return {PortInfo{"virtual:0", "VIRTUAL", true, true}};
 }
 
 std::unique_ptr<MidiInput> VirtualProvider::openInput(const PortInfo&, std::string& error)

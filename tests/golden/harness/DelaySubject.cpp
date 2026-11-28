@@ -70,7 +70,7 @@ public:
         ctx_ = ProcessContext{fs, p["bpm"].isVoid() ? 120.0 : static_cast<double>(p["bpm"]), false, 0u, {}, 0};
         ctx_.triggerOffset.fill(-1);
         float init[6]{};
-        (void) core::builtinParams();
+        (void)core::builtinParams();
         if (const auto* set = core::fx::effectParams(id))
             for (const auto& def : set->params)
                 if (def.k >= 0 && def.k < 6)

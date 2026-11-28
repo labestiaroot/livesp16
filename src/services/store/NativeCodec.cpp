@@ -45,9 +45,12 @@ std::string_view encodingName(m::Extras::Encoding e)
 {
     switch (e)
     {
-        case m::Extras::Encoding::Json: return "json";
-        case m::Extras::Encoding::Text: return "text";
-        case m::Extras::Encoding::Base64: return "base64";
+    case m::Extras::Encoding::Json:
+        return "json";
+    case m::Extras::Encoding::Text:
+        return "text";
+    case m::Extras::Encoding::Base64:
+        return "base64";
     }
     return "text";
 }
@@ -94,7 +97,7 @@ bool parseStepKey(std::string_view k, int& s, int& t, std::string_view& rest)
     if (std::sscanf(copy.c_str(), "step[%d].track[%d].%n", &s, &t, &consumed) != 2 || consumed <= 0)
         return false;
     rest = k.substr(static_cast<std::size_t>(consumed));
-    return ! rest.empty() && s >= 0 && s < m::kSteps && t >= 0 && t < m::kTracks;
+    return ! rest.empty() && s >= 0 && s < m::kMaxSteps && t >= 0 && t < m::kTracks;
 }
 } // namespace
 
@@ -163,7 +166,7 @@ void Encoder::effectMemory(const char* name, const std::vector<m::EffectSettings
     known(name);
     if (! full_ && memory.empty())
         return;
-    static const m::EffectSettings d {};
+    static const m::EffectSettings d{};
     w_.key(name);
     w_.beginObject(Layout::Inline);
     for (const auto& e : memory)
@@ -233,6 +236,7 @@ void Encoder::steps(const m::Pattern& p)
         std::string_view key;
         const m::Extras::Entry* entry;
     };
+    const int stepCap = p.stepCapacity();
     std::vector<StepExtra> stepExtras;
     auto& f = frames_.back();
     if (f.extras != nullptr)
@@ -241,27 +245,28 @@ void Encoder::steps(const m::Pattern& p)
             int s = 0, t = 0;
             std::string_view rest;
             if (e.encoding == m::Extras::Encoding::Json && e.key.compare(0, kNative.size(), kNative) == 0 &&
-                parseStepKey(std::string_view(e.key).substr(kNative.size()), s, t, rest) && isCanonicalJson(e.value))
+                parseStepKey(std::string_view(e.key).substr(kNative.size()), s, t, rest) && s < stepCap &&
+                isCanonicalJson(e.value))
             {
                 stepExtras.push_back({s, t, rest, &e});
                 f.consumed.push_back(&e);
             }
         }
 
-    static const m::Step empty {};
+    static const m::Step empty{};
     bool any = ! stepExtras.empty();
-    for (const auto& row : p.steps)
-        for (const auto& cell : row)
-            any = any || ! (cell == empty);
+    for (int s = 0; s < stepCap && ! any; ++s)
+        for (int t = 0; t < m::kTracks; ++t)
+            any = any || ! (p.stepAt(s, t) == empty);
     if (! any)
         return;
 
     w_.key("steps");
     w_.beginArray(Layout::Lines);
-    for (int s = 0; s < m::kSteps; ++s)
+    for (int s = 0; s < stepCap; ++s)
         for (int t = 0; t < m::kTracks; ++t)
         {
-            const auto& cell = p.steps[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
+            const auto& cell = p.stepAt(s, t);
             const bool hasExtras = std::any_of(stepExtras.begin(), stepExtras.end(),
                                                [&](const StepExtra& x) { return x.s == s && x.t == t; });
             if (cell == empty && ! hasExtras)
@@ -310,7 +315,8 @@ void Encoder::steps(const m::Pattern& p)
                     w_.key("lockChange");
                     w_.beginObject(Layout::Inline);
                     for (int slot = 0; slot < m::kLockSlots; ++slot)
-                        if (((l.mask >> slot) & 1u) && l.change[static_cast<std::size_t>(slot)] != m::LockChange::Revert)
+                        if (((l.mask >> slot) & 1u) &&
+                            l.change[static_cast<std::size_t>(slot)] != m::LockChange::Revert)
                         {
                             w_.key(kLockSlotNames[static_cast<std::size_t>(slot)]);
                             put(l.change[static_cast<std::size_t>(slot)]);
@@ -326,6 +332,137 @@ void Encoder::steps(const m::Pattern& p)
                 }
             w_.endObject();
         }
+    w_.endArray();
+}
+
+void Encoder::nestedRack(const char* name, const m::NestedRackPtr& rack)
+{
+    known(name);
+    if (rack.empty())
+        return;
+    const auto& r = *rack.get();
+    static const m::RackCell d{};
+    w_.key(name);
+    w_.beginObject(Layout::Lines);
+    pushFrame();
+    begin(r.extras);
+    known("cells");
+    bool anyCell = false;
+    for (const auto& c : r.cells())
+        if (! (c == d))
+        {
+            anyCell = true;
+            break;
+        }
+    if (anyCell)
+    {
+        w_.key("cells");
+        w_.beginArray(Layout::Lines);
+        for (int i = 0; i < m::kRackCells; ++i)
+        {
+            const auto& c = r.cells()[static_cast<std::size_t>(i)];
+            if (c == d)
+                continue;
+            w_.beginObject(Layout::Inline);
+            pushFrame();
+            begin(c.extras);
+            known("index");
+            w_.key("index");
+            w_.value(i);
+            known("machineKind");
+            if (c.machineKind != d.machineKind)
+            {
+                w_.key("machineKind");
+                w_.value(m::cellMachineKindName(c.machineKind));
+            }
+            field("perCellStepCount", c.perCellStepCount, d.perCellStepCount);
+            known("outputOverride");
+            if (c.outputOverride != d.outputOverride)
+            {
+                w_.key("outputOverride");
+                w_.value(m::outputPairName(c.outputOverride));
+            }
+            known("cellMidiChannel");
+            if (c.cellMidiChannel != d.cellMidiChannel)
+            {
+                w_.key("cellMidiChannel");
+                w_.value(static_cast<int>(c.cellMidiChannel));
+            }
+            known("cellMidiNote");
+            if (c.cellMidiNote != d.cellMidiNote)
+            {
+                w_.key("cellMidiNote");
+                w_.value(static_cast<int>(c.cellMidiNote));
+            }
+            field("sampleId", c.sampleId, d.sampleId);
+            field("name", c.name, d.name);
+            field("volume", c.volume, d.volume);
+            field("pan", c.pan, d.pan);
+            field("mute", c.mute, d.mute);
+            field("solo", c.solo, d.solo);
+            end();
+            popFrame();
+            w_.endObject();
+        }
+        w_.endArray();
+    }
+    end();
+    popFrame();
+    w_.endObject();
+}
+
+void Encoder::motionLanes(const char* name, const std::vector<m::MotionLane>& lanes)
+{
+    known(name);
+    if (lanes.empty())
+        return;
+    static const m::MotionLane d{};
+    w_.key(name);
+    w_.beginArray(Layout::Lines);
+    for (const auto& lane : lanes)
+    {
+        w_.beginObject(Layout::Lines);
+        pushFrame();
+        begin(lane.extras);
+        field("enabled", lane.enabled, d.enabled);
+        field("targetParam", lane.targetParam, d.targetParam);
+        field("trackIndex", lane.trackIndex, d.trackIndex);
+        field("smoothingMs", lane.smoothingMs, d.smoothingMs);
+        field("bipolar", lane.bipolar, d.bipolar);
+        known("steps");
+        bool anyStep = false;
+        for (int s = 0; s < m::kMaxMotionSteps; ++s)
+            if (lane.hasStep(s))
+            {
+                anyStep = true;
+                break;
+            }
+        if (anyStep)
+        {
+            w_.key("steps");
+            w_.beginArray(Layout::Inline);
+            for (int s = 0; s < m::kMaxMotionSteps; ++s)
+            {
+                if (! lane.hasStep(s))
+                    continue;
+                w_.beginObject(Layout::Inline);
+                w_.key("step");
+                w_.value(s + 1);
+                w_.key("value");
+                w_.value(lane.values[static_cast<std::size_t>(s)]);
+                if (lane.change[static_cast<std::size_t>(s)] != m::LockChange::Revert)
+                {
+                    w_.key("change");
+                    put(lane.change[static_cast<std::size_t>(s)]);
+                }
+                w_.endObject();
+            }
+            w_.endArray();
+        }
+        end();
+        popFrame();
+        w_.endObject();
+    }
     w_.endArray();
 }
 
@@ -381,7 +518,7 @@ const juce::var* Decoder::get(const char* name)
         if (props.getName(i) == juce::StringRef(name))
         {
             if (i < 64)
-                f.usedLow |= std::uint64_t {1} << i;
+                f.usedLow |= std::uint64_t{1} << i;
             else
                 f.usedHigh.push_back(i);
             return nv;
@@ -437,7 +574,10 @@ void Decoder::end()
     f.object = nullptr; // end() runs once per frame
 }
 
-void Decoder::warn(const char* name, const std::string& what) { ctx_.warn(path_ + "." + name + ": " + what); }
+void Decoder::warn(const char* name, const std::string& what)
+{
+    ctx_.warn(path_ + "." + name + ": " + what);
+}
 
 void Decoder::unknownEnum(const char* name, const std::string& text)
 {
@@ -548,6 +688,54 @@ void Decoder::read(const char* name, const juce::var& value, std::vector<std::in
     }
 }
 
+void Decoder::read(const char* name, const juce::var& value, m::ClipSoundSource& v)
+{
+    if (value.isString())
+    {
+        if (const auto parsed = m::clipSoundSourceFromName(value.toString().toStdString()))
+            v = *parsed;
+        else
+            warn(name, "unknown ClipSoundSource '" + value.toString().toStdString() + "'");
+        return;
+    }
+    if (const auto i = integerOf(value); i && (*i == 0 || *i == 1))
+        v = static_cast<m::ClipSoundSource>(*i);
+    else
+        warn(name, "expected ClipSoundSource");
+}
+
+void Decoder::read(const char* name, const juce::var& value, m::ScatterKind& v)
+{
+    if (value.isString())
+    {
+        if (const auto parsed = m::scatterKindFromName(value.toString().toStdString()))
+            v = *parsed;
+        else
+            warn(name, "unknown ScatterKind '" + value.toString().toStdString() + "'");
+        return;
+    }
+    if (const auto i = integerOf(value); i && *i >= 0 && *i <= static_cast<int>(m::ScatterKind::Roll))
+        v = static_cast<m::ScatterKind>(*i);
+    else
+        warn(name, "expected ScatterKind");
+}
+
+void Decoder::read(const char* name, const juce::var& value, m::LooperQuantize& v)
+{
+    if (value.isString())
+    {
+        if (const auto parsed = m::looperQuantizeFromName(value.toString().toStdString()))
+            v = *parsed;
+        else
+            warn(name, "unknown LooperQuantize '" + value.toString().toStdString() + "'");
+        return;
+    }
+    if (const auto i = integerOf(value); i && *i >= 0 && *i <= static_cast<int>(m::LooperQuantize::FourBars))
+        v = static_cast<m::LooperQuantize>(*i);
+    else
+        warn(name, "expected LooperQuantize");
+}
+
 void Decoder::effectMemory(const char* name, std::vector<m::EffectSettings>& memory)
 {
     const auto* value = get(name);
@@ -556,7 +744,7 @@ void Decoder::effectMemory(const char* name, std::vector<m::EffectSettings>& mem
     const auto* object = value->getDynamicObject();
     if (object == nullptr)
         return warn(name, "expected an object");
-    static const m::EffectSettings d {};
+    static const m::EffectSettings d{};
     memory.clear();
     for (const auto& property : object->getProperties())
     {
@@ -670,15 +858,15 @@ void Decoder::steps(m::Pattern& p)
         }
         const auto t = track != nullptr ? integerOf(*track) : std::nullopt;
         const auto s = step != nullptr ? integerOf(*step) : std::nullopt;
-        if (! t || ! s || *t < 1 || *t > m::kTracks || *s < 1 || *s > m::kSteps)
+        if (! t || ! s || *t < 1 || *t > m::kTracks || *s < 1 || *s > m::kMaxSteps)
         {
-            warn("steps", "entry " + std::to_string(i + 1) + " has no valid track 1-16 and step 1-64");
+            warn("steps", "entry " + std::to_string(i + 1) + " has no valid track 1-16 and step 1-128");
             continue;
         }
         const int si = static_cast<int>(*s - 1), ti = static_cast<int>(*t - 1);
         const std::string where = "step[" + std::to_string(si) + "].track[" + std::to_string(ti) + "]";
-        auto& cell = p.steps[static_cast<std::size_t>(si)][static_cast<std::size_t>(ti)];
-        if (! (cell == m::Step {}))
+        auto& cell = p.mutableStepAt(si, ti);
+        if (! (cell == m::Step{}))
             warn("steps", where + " appears twice (the last one wins)");
         const auto int16 = [&](const juce::var* v, std::int16_t& out, const char* what)
         {
@@ -694,8 +882,8 @@ void Decoder::steps(m::Pattern& p)
             int16(velocity, cell.value2, "velocity");
         if (type != nullptr)
         {
-            if (const auto e = type->isString() ? m::enumFromStored<m::TriggerType>(type->toString().toStdString())
-                                                : std::nullopt)
+            if (const auto e =
+                    type->isString() ? m::enumFromStored<m::TriggerType>(type->toString().toStdString()) : std::nullopt)
                 cell.triggerType = *e;
             else
                 warn("steps", where + ".type: unknown trigger type");
@@ -732,7 +920,7 @@ void Decoder::steps(m::Pattern& p)
                         warn("steps", where + ".locks." + slotName + ": expected a number");
                         continue;
                     }
-                    l.mask |= std::uint64_t {1} << slot;
+                    l.mask |= std::uint64_t{1} << slot;
                     l.values[static_cast<std::size_t>(slot)] = static_cast<float>(static_cast<double>(property.value));
                 }
                 if (lockChange != nullptr)
@@ -740,9 +928,10 @@ void Decoder::steps(m::Pattern& p)
                         for (const auto& property : changeObject->getProperties())
                         {
                             const int slot = lockSlotOf(property.name.toString().toStdString());
-                            const auto e = property.value.isString()
-                                               ? m::enumFromStored<m::LockChange>(property.value.toString().toStdString())
-                                               : std::nullopt;
+                            const auto e =
+                                property.value.isString()
+                                    ? m::enumFromStored<m::LockChange>(property.value.toString().toStdString())
+                                    : std::nullopt;
                             if (slot >= 0 && e)
                                 l.change[static_cast<std::size_t>(slot)] = *e;
                             else
@@ -760,10 +949,169 @@ void Decoder::steps(m::Pattern& p)
                 continue;
             const auto key = std::string(kNative) + where + "." + id.toString().toStdString();
             if (frame.extras != nullptr)
-                frame.unknownEnums.push_back({key, m::Extras::Encoding::Json, canonicalJson(*props.getVarPointerAt(k))});
+                frame.unknownEnums.push_back(
+                    {key, m::Extras::Encoding::Json, canonicalJson(*props.getVarPointerAt(k))});
             else
                 ctx_.unmapped(path_ + "." + key);
         }
+    }
+}
+
+void Decoder::nestedRack(const char* name, m::NestedRackPtr& rack)
+{
+    const auto* value = get(name);
+    if (value == nullptr || value->isVoid())
+    {
+        rack.reset();
+        return;
+    }
+    if (! pushFrame(*value, name))
+        return;
+    m::NestedRack parsed;
+    begin(parsed.extras);
+    static const m::RackCell d{};
+    if (const auto* cells = array("cells", 0))
+    {
+        for (int i = 0; i < cells->size(); ++i)
+        {
+            if (! pushFrame(cells->getReference(i), "cells[" + std::to_string(i) + "]"))
+                continue;
+            const auto* idxVar = get("index");
+            const auto idx = idxVar != nullptr ? integerOf(*idxVar) : std::nullopt;
+            if (! idx || *idx < 0 || *idx >= m::kRackCells)
+            {
+                warn("index", "expected cell index 0-63");
+                popFrame();
+                continue;
+            }
+            m::RackCell cell;
+            begin(cell.extras);
+            if (const auto* mk = get("machineKind"))
+            {
+                if (mk->isString())
+                {
+                    const auto text = mk->toString().toStdString();
+                    if (const auto kind = m::cellMachineKindFromName(text))
+                        cell.machineKind = *kind;
+                    else
+                        warn("machineKind", "ERR_CELL_MACHINE_EXCEEDS_DSP_BUDGET: disallowed machine '" + text + "'");
+                }
+                else if (const auto raw = integerOf(*mk);
+                         raw && m::validateRawCellMachine(static_cast<int>(*raw)) == m::CellValidationError::None)
+                    cell.machineKind = static_cast<m::CellMachineKind>(*raw);
+                else
+                    warn("machineKind", "ERR_CELL_MACHINE_EXCEEDS_DSP_BUDGET: disallowed machine kind");
+            }
+            field("perCellStepCount", cell.perCellStepCount, d.perCellStepCount);
+            if (cell.perCellStepCount < m::kMinCellStepCount || cell.perCellStepCount > m::kMaxCellStepCount)
+            {
+                warn("perCellStepCount", "clamped to 1-128");
+                cell.perCellStepCount = std::clamp(cell.perCellStepCount, m::kMinCellStepCount, m::kMaxCellStepCount);
+            }
+            if (const auto* outVar = get("outputOverride"))
+            {
+                if (outVar->isString())
+                {
+                    const auto text = outVar->toString().toStdString();
+                    if (const auto pair = m::outputPairFromName(text))
+                        cell.outputOverride = *pair;
+                    else
+                        warn("outputOverride", "unknown OutputPair '" + text + "'");
+                }
+                else if (const auto raw = integerOf(*outVar);
+                         raw && *raw >= 0 && *raw <= static_cast<int>(m::OutputPair::PflCue))
+                    cell.outputOverride = static_cast<m::OutputPair>(*raw);
+                else
+                    warn("outputOverride", "invalid OutputPair");
+            }
+            if (const auto* chVar = get("cellMidiChannel"))
+            {
+                if (const auto ch = integerOf(*chVar); ch && *ch >= 0 && *ch <= 16)
+                    cell.cellMidiChannel = static_cast<std::uint8_t>(*ch);
+                else
+                    warn("cellMidiChannel", "expected 0-16");
+            }
+            if (const auto* noteVar = get("cellMidiNote"))
+            {
+                if (const auto nt = integerOf(*noteVar); nt && *nt >= 0 && *nt <= 127)
+                    cell.cellMidiNote = static_cast<std::uint8_t>(*nt);
+                else
+                    warn("cellMidiNote", "expected 0-127");
+            }
+            field("sampleId", cell.sampleId, d.sampleId);
+            field("name", cell.name, d.name);
+            field("volume", cell.volume, d.volume);
+            field("pan", cell.pan, d.pan);
+            field("mute", cell.mute, d.mute);
+            field("solo", cell.solo, d.solo);
+            popFrame();
+            const auto updated = parsed.withCell(static_cast<int>(*idx), std::move(cell));
+            if (! updated)
+                warn("cells", updated.error().message);
+            else
+                parsed = std::move(updated.value());
+        }
+    }
+    popFrame();
+    if (parsed.isDefault())
+        rack.reset();
+    else
+        rack = m::NestedRackPtr(std::move(parsed));
+}
+
+void Decoder::motionLanes(const char* name, std::vector<m::MotionLane>& lanes)
+{
+    const auto* a = array(name, 0);
+    if (a == nullptr)
+        return;
+    lanes.clear();
+    static const m::MotionLane d{};
+    const int limit = std::min<int>(a->size(), m::kMaxMotionLanes);
+    if (a->size() > m::kMaxMotionLanes)
+        warn(name, "truncated to 8 motion lanes");
+    for (int i = 0; i < limit; ++i)
+    {
+        if (! pushFrame(a->getReference(i), std::string(name) + "[" + std::to_string(i) + "]"))
+            continue;
+        lanes.emplace_back();
+        auto& lane = lanes.back();
+        begin(lane.extras);
+        field("enabled", lane.enabled, d.enabled);
+        field("targetParam", lane.targetParam, d.targetParam);
+        field("trackIndex", lane.trackIndex, d.trackIndex);
+        field("smoothingMs", lane.smoothingMs, d.smoothingMs);
+        field("bipolar", lane.bipolar, d.bipolar);
+        if (const auto* steps = array("steps", 0))
+        {
+            for (int k = 0; k < steps->size(); ++k)
+            {
+                const auto* obj = steps->getReference(k).getDynamicObject();
+                if (obj == nullptr)
+                {
+                    warn("steps", "entry is not an object");
+                    continue;
+                }
+                const auto s = integerOf(obj->getProperty("step"));
+                const auto& valVar = obj->getProperty("value");
+                if (! s || *s < 1 || *s > m::kMaxMotionSteps ||
+                    ! (valVar.isDouble() || valVar.isInt() || valVar.isInt64()))
+                {
+                    warn("steps", "invalid motion step entry");
+                    continue;
+                }
+                m::LockChange ch = m::LockChange::Revert;
+                const auto& chVar = obj->getProperty("change");
+                if (chVar.isString())
+                {
+                    if (const auto parsed = m::enumFromStored<m::LockChange>(chVar.toString().toStdString()))
+                        ch = *parsed;
+                    else
+                        warn("steps", "unknown LockChange in motion lane");
+                }
+                lane.setStep(static_cast<int>(*s - 1), static_cast<float>(static_cast<double>(valVar)), ch);
+            }
+        }
+        popFrame();
     }
 }
 } // namespace detail
@@ -797,8 +1145,8 @@ std::vector<NativeCodec::EncodedFile> encodeFiles(const model::Project& p, const
 {
     std::vector<NativeCodec::EncodedFile> files;
     const auto& d = detail::defaultProject();
-    const auto now = options.timestamp.empty() ? juce::Time::getCurrentTime().toISO8601(true).toStdString()
-                                               : options.timestamp;
+    const auto now =
+        options.timestamp.empty() ? juce::Time::getCurrentTime().toISO8601(true).toStdString() : options.timestamp;
     {
         std::string text;
         JsonWriter w(text);
@@ -884,9 +1232,8 @@ Result<juce::var> parseFile(const juce::File& f, bool required)
     if (! f.loadFileAsData(data))
         return Result<juce::var>::failure("Cannot read " + f.getFullPathName().toStdString());
     juce::var parsed;
-    const auto r = juce::JSON::parse(juce::String::fromUTF8(static_cast<const char*>(data.getData()),
-                                                            static_cast<int>(data.getSize())),
-                                     parsed);
+    const auto r = juce::JSON::parse(
+        juce::String::fromUTF8(static_cast<const char*>(data.getData()), static_cast<int>(data.getSize())), parsed);
     if (r.failed() || ! parsed.isObject())
         return Result<juce::var>::failure("The project file " + f.getFullPathName().toStdString() + " is damaged",
                                           r.getErrorMessage().toStdString());
@@ -932,7 +1279,8 @@ juce::File nativeBundleOf(const juce::File& f)
 bool NativeCodec::canRead(const juce::File& file) const
 {
     const auto b = nativeBundleOf(file);
-    return b.isDirectory() && (b.getChildFile("meta.json").existsAsFile() || b.getChildFile("project.json").existsAsFile());
+    return b.isDirectory() &&
+           (b.getChildFile("meta.json").existsAsFile() || b.getChildFile("project.json").existsAsFile());
 }
 
 Result<juce::var> NativeCodec::load(const juce::File& file)
@@ -967,7 +1315,7 @@ void NativeCodec::decode(const juce::var& root, model::Project& out, ImportRepor
 {
     const auto& d = detail::defaultProject();
     out = d;
-    detail::DecodeContext ctx {report};
+    detail::DecodeContext ctx{report};
     detail::Decoder dec(ctx);
 
     if (dec.pushFrame(root["project"], "project.json"))
@@ -1004,8 +1352,8 @@ void NativeCodec::decode(const juce::var& root, model::Project& out, ImportRepor
                     ctx.warn(sceneFileName(s).toStdString() + ": pattern entry " + std::to_string(i + 1) +
                              " has no index 1-16 (skipped)");
                 else
-                    detail::schema(dec, out.scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(idx - 1)],
-                                   dp);
+                    detail::schema(
+                        dec, out.scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(idx - 1)], dp);
                 dec.popFrame();
             }
         dec.popFrame();
@@ -1108,7 +1456,10 @@ Result<void> NativeCodec::save(const model::Project& p, const juce::File& bundle
     return writer.commit();
 }
 
-Result<void> NativeCodec::write(const model::Project& p, const juce::File& bundle) const { return save(p, bundle); }
+Result<void> NativeCodec::write(const model::Project& p, const juce::File& bundle) const
+{
+    return save(p, bundle);
+}
 } // namespace services::store
 
 APP_REGISTER_CODEC(::services::store::NativeCodec)

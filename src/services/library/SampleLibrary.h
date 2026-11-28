@@ -12,7 +12,8 @@
 //
 // Removable volumes come from a LocationProvider: host = the mounted volumes (/Volumes on macOS, /media and /run/media
 // on Linux), device = /proc/mounts polled once per second on a worker (vfat/msdos/exfat mounts); a stick's
-// `TORAIZ/Samples` folder is used as its root when present and it has no PIONEER DJ SAMPLER folder (M p.41). Message thread API; work runs on Workers.
+// `TORAIZ/Samples` folder is used as its root when present and it has no PIONEER DJ SAMPLER folder (M p.41). Message
+// thread API; work runs on Workers.
 #pragma once
 
 #include "core/util/Result.h"
@@ -162,7 +163,8 @@ public:
     // Listing (worker) — `done` runs on the message thread.
     void list(const juce::String& aliasPath, SortOrder, std::function<void(std::vector<Entry>)> done);
     void search(const juce::String& text, std::function<void(std::vector<Entry>)> done); // LIB-014, all locations
-    // The same, only below `scopes` (alias paths of folders, "$Ext:INTERNAL" or "$Ext:sda1/PIONEER DJ SAMPLER/Samples").
+    // The same, only below `scopes` (alias paths of folders, "$Ext:INTERNAL" or "$Ext:sda1/PIONEER DJ
+    // SAMPLER/Samples").
     void search(const juce::String& text, std::vector<juce::String> scopes,
                 std::function<void(std::vector<Entry>)> done);
     // The same work, synchronously (worker threads, tests, bench).

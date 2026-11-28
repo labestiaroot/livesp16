@@ -17,7 +17,9 @@ TEST_CASE("lib.hw: /proc/mounts on the device — internal disk, sticks, the dat
     const juce::File emmc = tmp / "emmc";
     emmc.getChildFile(InternalDisk::kStockFolder).getChildFile("Samples").getChildFile("Drums").createDirectory();
     const std::string text = "/dev/root / ext4 rw 0 0\n"
-                             "/dev/mmcblk0p1 " + emmc.getFullPathName().toStdString() + " vfat rw,noatime 0 0\n"
+                             "/dev/mmcblk0p1 " +
+                             emmc.getFullPathName().toStdString() +
+                             " vfat rw,noatime 0 0\n"
                              "/dev/sda1 /media/usb0 vfat rw 0 0\n"
                              "/dev/sda1 /root/data vfat rw 0 0\n" // the launcher's bind mount of the stick's data
                              "ubi0:data /root/data2 ubifs rw 0 0\n";
@@ -32,9 +34,9 @@ TEST_CASE("lib.hw: /proc/mounts on the device — internal disk, sticks, the dat
 
     // Without the stock folder the whole mount is the root; the UI name is the alias's tail, never the folder name.
     libtest::TempDir bare("hwbare");
-    const auto plain = ProcMountsProvider::parse("/dev/mmcblk0p1 " + bare.dir().getFullPathName().toStdString()
-                                                     + " vfat rw 0 0\n",
-                                                 bare.dir().getFullPathName().toStdString());
+    const auto plain =
+        ProcMountsProvider::parse("/dev/mmcblk0p1 " + bare.dir().getFullPathName().toStdString() + " vfat rw 0 0\n",
+                                  bare.dir().getFullPathName().toStdString());
     REQUIRE(plain.size() == 1);
     CHECK(plain[0].root == bare.dir());
     CHECK(juce::String(InternalDisk::kAlias).fromFirstOccurrenceOf(":", false, false) == "INTERNAL");
@@ -49,8 +51,7 @@ TEST_CASE("lib.hw: nothing is written into a read-only location", "[library][hw]
     const juce::File unitKick = libtest::writeSample(stockSamples.getChildFile("Drums/kick.wav"), 100);
     const juce::File mounts = f.tmp / "mounts";
     REQUIRE(mounts.replaceWithText("/dev/mmcblk0p1 " + mount.getFullPathName() + " vfat rw 0 0\n"));
-    f.library.setLocationProvider(
-        std::make_shared<ProcMountsProvider>(mounts, mount.getFullPathName().toStdString()));
+    f.library.setLocationProvider(std::make_shared<ProcMountsProvider>(mounts, mount.getFullPathName().toStdString()));
     f.library.pollLocations();
     f.workers.drain();
     REQUIRE(f.library.findLocation(InternalDisk::kAlias) != nullptr);

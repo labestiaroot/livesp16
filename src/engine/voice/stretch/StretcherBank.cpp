@@ -1,5 +1,6 @@
 #include "engine/voice/stretch/StretcherBank.h"
 
+#include "engine/dsp/ElasticStretch.h"
 #include "engine/voice/stretch/GrainStretcher.h"
 
 #include <algorithm>
@@ -9,24 +10,26 @@ namespace engine::voice::stretch
 {
 struct StretcherBank::Set
 {
-    std::string name; // rt-ok: built on the message thread, only read (installedName) on the audio thread
+    std::string name;  // rt-ok: built on the message thread, only read (installedName) on the audio thread
     bool none = false; // "none": MASTER TEMPO plays as RESAMPLE, no lane is used
     std::array<std::unique_ptr<TimeStretcher>, kLanes> lanes;
-    std::array<GrainStretcher*, kLanes> grain {}; // the own backends' quality tier switch (null for others)
+    std::array<GrainStretcher*, kLanes> grain{}; // the own backends' quality tier switch (null for others)
     std::vector<float> scratch[2];
     int scratchFrames = 0;
 };
 
 StretcherBank::~StretcherBank()
 {
-    delete current_;                    // rt-ok: destructor, message thread (device stopped)
-    delete pending_.exchange(nullptr);  // rt-ok: destructor, message thread
-    delete retired_.exchange(nullptr);  // rt-ok: destructor, message thread
+    delete current_;                   // rt-ok: destructor, message thread (device stopped)
+    delete pending_.exchange(nullptr); // rt-ok: destructor, message thread
+    delete retired_.exchange(nullptr); // rt-ok: destructor, message thread
 }
 
 std::unique_ptr<StretcherBank::Set> StretcherBank::build(std::string_view backend) const
 {
-    const auto create = StretcherRegistry::builtin().find(backend);
+    auto create = StretcherRegistry::builtin().find(backend);
+    if (create == nullptr && backend == kElasticBackend)
+        create = &engine::dsp::ElasticStretch::make;
     if (create == nullptr)
         return nullptr;
     auto set = std::make_unique<Set>(); // rt-ok: build(), message thread
@@ -90,7 +93,10 @@ void StretcherBank::prepare(double sampleRate, int maxBlock)
 
 bool StretcherBank::select(std::string_view backend, const Log& log)
 {
-    if (StretcherRegistry::builtin().find(backend) == nullptr)
+    auto create = StretcherRegistry::builtin().find(backend);
+    if (create == nullptr && backend == kElasticBackend)
+        create = &engine::dsp::ElasticStretch::make;
+    if (create == nullptr)
     {
         if (log)
             log("STRETCH backend=" + std::string(backend) + " unknown, keeping " + selected_); // rt-ok: message thread
@@ -125,7 +131,7 @@ void StretcherBank::collect() noexcept
 void StretcherBank::setSampleTempo(int scene, int track, float bpm) noexcept
 {
     tempo_[static_cast<std::size_t>((scene & 15) * kLanes + (track & 15))].store(bpm > 0.0f ? bpm : 0.0f,
-                                                                               std::memory_order_relaxed);
+                                                                                 std::memory_order_relaxed);
 }
 
 void StretcherBank::install(Set* s) noexcept

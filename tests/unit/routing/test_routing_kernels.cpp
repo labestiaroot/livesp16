@@ -30,7 +30,10 @@ void fill(Buf& x, routingtest::Noise& n)
     }
 }
 
-[[maybe_unused]] bool same(const float* a, const float* b) { return std::memcmp(a, b, sizeof(float) * kN) == 0; }
+[[maybe_unused]] bool same(const float* a, const float* b)
+{
+    return std::memcmp(a, b, sizeof(float) * kN) == 0;
+}
 } // namespace
 
 TEST_CASE("routing.kernels: the scalar references compute their definitions (one rounding per operation)", "[routing]")
@@ -109,7 +112,8 @@ TEST_CASE("routing.kernels: NEON = scalar bit for bit (__ARM_NEON)", "[routing][
         Buf x;
         fill(x, n);
         float s[kN], v[kN];
-        const auto check = [&](auto scalarFn, auto neonFn) {
+        const auto check = [&](auto scalarFn, auto neonFn)
+        {
             std::memcpy(s, x.d, sizeof s);
             std::memcpy(v, x.d, sizeof v);
             scalarFn(s);
@@ -117,12 +121,16 @@ TEST_CASE("routing.kernels: NEON = scalar bit for bit (__ARM_NEON)", "[routing][
             CHECK(same(s, v));
         };
         check([&](float* d) { k::scalar::add(d, x.a, kN); }, [&](float* d) { k::neon::add(d, x.a, kN); });
-        check([&](float* d) { k::scalar::addGain(d, x.a, x.g, kN); }, [&](float* d) { k::neon::addGain(d, x.a, x.g, kN); });
-        check([&](float* d) { k::scalar::addMono(d, x.a, x.b, kN); }, [&](float* d) { k::neon::addMono(d, x.a, x.b, kN); });
+        check([&](float* d) { k::scalar::addGain(d, x.a, x.g, kN); },
+              [&](float* d) { k::neon::addGain(d, x.a, x.g, kN); });
+        check([&](float* d) { k::scalar::addMono(d, x.a, x.b, kN); },
+              [&](float* d) { k::neon::addMono(d, x.a, x.b, kN); });
         check([&](float* d) { k::scalar::addMonoGain(d, x.a, x.b, x.g, kN); },
               [&](float* d) { k::neon::addMonoGain(d, x.a, x.b, x.g, kN); });
-        check([&](float* d) { k::scalar::copyGain(d, x.a, x.g, kN); }, [&](float* d) { k::neon::copyGain(d, x.a, x.g, kN); });
-        check([&](float* d) { k::scalar::copyScale(d, x.a, 0.3f, kN); }, [&](float* d) { k::neon::copyScale(d, x.a, 0.3f, kN); });
+        check([&](float* d) { k::scalar::copyGain(d, x.a, x.g, kN); },
+              [&](float* d) { k::neon::copyGain(d, x.a, x.g, kN); });
+        check([&](float* d) { k::scalar::copyScale(d, x.a, 0.3f, kN); },
+              [&](float* d) { k::neon::copyScale(d, x.a, 0.3f, kN); });
         check([&](float* d) { k::scalar::multiply(d, x.g, kN); }, [&](float* d) { k::neon::multiply(d, x.g, kN); });
     }
 #else

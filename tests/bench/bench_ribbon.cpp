@@ -26,12 +26,12 @@ struct SlotMatrix // ModMatrix::set / clear's shape: per track 8 destination slo
 {
     struct Slot
     {
-        core::ParamId dest {};
-        float value[4] {};
+        core::ParamId dest{};
+        float value[4]{};
         std::uint8_t sources = 0, overrides = 0;
         bool dirty = false;
     };
-    std::array<std::array<Slot, 8>, 16> slots {};
+    std::array<std::array<Slot, 8>, 16> slots{};
     bool set(int track, core::ParamId dest, ModSource src, ModKind kind, float v) noexcept
     {
         auto& t = slots[static_cast<std::size_t>(track & 15)];
@@ -52,7 +52,8 @@ struct SlotMatrix // ModMatrix::set / clear's shape: per track 8 destination slo
         free->dest = dest;
         free->value[static_cast<int>(src)] = v;
         free->sources |= bit;
-        free->overrides = static_cast<std::uint8_t>(kind == ModKind::Override ? (free->overrides | bit) : (free->overrides & ~bit));
+        free->overrides =
+            static_cast<std::uint8_t>(kind == ModKind::Override ? (free->overrides | bit) : (free->overrides & ~bit));
         free->dirty = true;
         return true;
     }
@@ -69,14 +70,17 @@ struct SlotMatrix // ModMatrix::set / clear's shape: per track 8 destination slo
     }
 };
 
-core::ParamId id(std::string_view s) { return core::builtinParams().idOf(s).value_or(core::ParamId {}); }
+core::ParamId id(std::string_view s)
+{
+    return core::builtinParams().idOf(s).value_or(core::ParamId{});
+}
 
 struct Rig
 {
     engine::ribbon::RibbonEngine ribbon;
     SlotMatrix matrix;
-    engine::BlockContext ctx {};
-    std::array<engine::trigger::TriggerEvent, 4> presses {};
+    engine::BlockContext ctx{};
+    std::array<engine::trigger::TriggerEvent, 4> presses{};
     struct Sink
     {
         int n = 0;
@@ -93,7 +97,8 @@ struct Rig
         // 8 USER1 items on distinct targets (any registered ids: the matrix stand-in does not care which)
         const auto& all = core::builtinParams().all();
         for (int i = 0; i < 8; ++i)
-            ribbon.setItem(0, i, {core::ParamId {static_cast<std::uint16_t>(i * 3 % all.size())}, 0.1f * i, 1.0f - 0.1f * i});
+            ribbon.setItem(0, i,
+                           {core::ParamId{static_cast<std::uint16_t>(i * 3 % all.size())}, 0.1f * i, 1.0f - 0.1f * i});
         for (int t = 0; t < 4; ++t)
         {
             auto& e = presses[static_cast<std::size_t>(t)];
@@ -137,6 +142,15 @@ void run(bench::State& state, engine::ribbon::Mode mode)
 }
 } // namespace
 
-BENCH(bench_ribbon, 1500) { run(state, engine::ribbon::Mode::User1); }
-BENCH(bench_ribbon_pitch, 1500) { run(state, engine::ribbon::Mode::Pitch); }
-BENCH(bench_ribbon_repeat, 1500) { run(state, engine::ribbon::Mode::Repeat); }
+BENCH(bench_ribbon, 1500)
+{
+    run(state, engine::ribbon::Mode::User1);
+}
+BENCH(bench_ribbon_pitch, 1500)
+{
+    run(state, engine::ribbon::Mode::Pitch);
+}
+BENCH(bench_ribbon_repeat, 1500)
+{
+    run(state, engine::ribbon::Mode::Repeat);
+}

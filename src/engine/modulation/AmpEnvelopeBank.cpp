@@ -36,7 +36,7 @@ template <int N> void AmpEnvelopeLanes<N>::prepare(double sampleRate) noexcept
         peakGain_[static_cast<std::size_t>(i)] = core::GainLaw::gain(i);
     for (int lane = 0; lane < N; ++lane)
     {
-        base_[static_cast<std::size_t>(lane)] = AmpEnvParams {};
+        base_[static_cast<std::size_t>(lane)] = AmpEnvParams{};
         reset(lane);
     }
 }
@@ -157,25 +157,25 @@ template <int N> void AmpEnvelopeLanes<N>::trigger(const trigger::TriggerEvent& 
     e.frame = static_cast<std::uint8_t>(t.frame < kFrames ? t.frame : kFrames - 1);
     switch (t.kind)
     {
-        case trigger::TriggerKind::Release:
-            e.type = EvRelease;
-            break;
-        case trigger::TriggerKind::Stop:
-            e.type = EvKill;
-            break;
-        case trigger::TriggerKind::Full:
-        case trigger::TriggerKind::Half:
-        case trigger::TriggerKind::LockOnly:
-            e.type = EvTrigger;
-            e.kind = t.kind;
-            e.source = t.source;
-            e.gate = gate;
-            e.velocity = static_cast<std::uint8_t>(t.velocity < 1 ? 1 : (t.velocity > 127 ? 127 : t.velocity));
-            e.lockVelocity = lockVelocity(t.locks);
-            e.lockAttack = lockIndex(t.locks, kLockSlotAttack, EnvStage::Attack);
-            e.lockHold = lockIndex(t.locks, kLockSlotHold, EnvStage::Hold);
-            e.lockRelease = lockIndex(t.locks, kLockSlotRelease, EnvStage::Release);
-            break;
+    case trigger::TriggerKind::Release:
+        e.type = EvRelease;
+        break;
+    case trigger::TriggerKind::Stop:
+        e.type = EvKill;
+        break;
+    case trigger::TriggerKind::Full:
+    case trigger::TriggerKind::Half:
+    case trigger::TriggerKind::LockOnly:
+        e.type = EvTrigger;
+        e.kind = t.kind;
+        e.source = t.source;
+        e.gate = gate;
+        e.velocity = static_cast<std::uint8_t>(t.velocity < 1 ? 1 : (t.velocity > 127 ? 127 : t.velocity));
+        e.lockVelocity = lockVelocity(t.locks);
+        e.lockAttack = lockIndex(t.locks, kLockSlotAttack, EnvStage::Attack);
+        e.lockHold = lockIndex(t.locks, kLockSlotHold, EnvStage::Hold);
+        e.lockRelease = lockIndex(t.locks, kLockSlotRelease, EnvStage::Release);
+        break;
     }
     enqueue(lane, e);
 }
@@ -207,36 +207,36 @@ template <int N> void AmpEnvelopeLanes<N>::applyEvent(int lane, const Event& e) 
     const bool active = st != AmpEnvStage::Idle;
     switch (e.type)
     {
-        case EvKill:
-            if (active && level_[i] > 0.0f)
-                setLinear(lane, AmpEnvStage::Kill, level_[i], 0.0f, AmpEnvTables::kKillFrames);
-            else if (active)
-                reset(lane);
+    case EvKill:
+        if (active && level_[i] > 0.0f)
+            setLinear(lane, AmpEnvStage::Kill, level_[i], 0.0f, AmpEnvTables::kKillFrames);
+        else if (active)
+            reset(lane);
+        return;
+    case EvRelease: // GATE pad up (ENV-008); One Shot envelopes ignore it
+        if (! gated_[i])
             return;
-        case EvRelease: // GATE pad up (ENV-008); One Shot envelopes ignore it
-            if (! gated_[i])
-                return;
-            gated_[i] = false;
-            if (st == AmpEnvStage::Attack || st == AmpEnvStage::Hold)
-                startRelease(lane);
-            else if (st == AmpEnvStage::BypassIn || st == AmpEnvStage::Bypass)
-                setLinear(lane, AmpEnvStage::BypassOut, level_[i], 0.0f, tables_.bypassRampFrames());
-            return;
-        default:
-            break;
+        gated_[i] = false;
+        if (st == AmpEnvStage::Attack || st == AmpEnvStage::Hold)
+            startRelease(lane);
+        else if (st == AmpEnvStage::BypassIn || st == AmpEnvStage::Bypass)
+            setLinear(lane, AmpEnvStage::BypassOut, level_[i], 0.0f, tables_.bypassRampFrames());
+        return;
+    default:
+        break;
     }
     const auto& p = base_[i];
     bool restarts = false;
     switch (e.kind)
     {
-        case trigger::TriggerKind::Full: // ENV-007: FULL always restarts; sequencer retrigger repeats only with Retrigger
-            restarts = e.source != trigger::TriggerSource::Retrigger || p.retrigger || ! active;
-            break;
-        case trigger::TriggerKind::Half:
-            restarts = active && p.retrigger;
-            break; // idle track: nothing starts (SEQ-011)
-        default:
-            break;
+    case trigger::TriggerKind::Full: // ENV-007: FULL always restarts; sequencer retrigger repeats only with Retrigger
+        restarts = e.source != trigger::TriggerSource::Retrigger || p.retrigger || ! active;
+        break;
+    case trigger::TriggerKind::Half:
+        restarts = active && p.retrigger;
+        break; // idle track: nothing starts (SEQ-011)
+    default:
+        break;
     }
     if (restarts)
     {
@@ -252,7 +252,7 @@ template <int N> void AmpEnvelopeLanes<N>::restart(int lane, const Event& e) noe
     const auto i = static_cast<std::size_t>(lane);
     const auto& p = base_[i];
     gated_[i] = gateNote_[i] = e.gate;
-    lockedRelease_[i] = e.lockRelease; // locks apply at this trigger and revert at the next (ENV-010)
+    lockedRelease_[i] = e.lockRelease;             // locks apply at this trigger and revert at the next (ENV-010)
     age_[i] = -static_cast<std::int32_t>(e.frame); // the block's end adds kFrames
     // The stored or locked values, with the matrix's modulation on top (FX-084).
     const int velIndex = modulated(lane, AmpEnvField::Velocity, e.lockVelocity >= 0 ? e.lockVelocity : p.velocity);
@@ -402,28 +402,28 @@ template <int N> void AmpEnvelopeLanes<N>::enterNext(int lane) noexcept
     const auto i = static_cast<std::size_t>(lane);
     switch (static_cast<AmpEnvStage>(stage_[i]))
     {
-        case AmpEnvStage::Attack:
-            if (holdAfter_[i] == kNoHold || holdAfter_[i] == 0)
-                startRelease(lane);
-            else
-                setConst(lane, AmpEnvStage::Hold, peak_[i], holdAfter_[i]);
-            return;
-        case AmpEnvStage::Hold:
+    case AmpEnvStage::Attack:
+        if (holdAfter_[i] == kNoHold || holdAfter_[i] == 0)
             startRelease(lane);
-            return;
-        case AmpEnvStage::BypassIn:
-            setConst(lane, AmpEnvStage::Bypass, 1.0f, AmpEnvTables::kInfinite);
-            return;
-        case AmpEnvStage::Release:
-        case AmpEnvStage::Kill:
-        case AmpEnvStage::BypassOut:
-            gated_[i] = false;
-            setConst(lane, AmpEnvStage::Idle, 0.0f, AmpEnvTables::kInfinite);
-            return;
-        case AmpEnvStage::Idle:
-        case AmpEnvStage::Bypass:
-        case AmpEnvStage::Thru:
-            return; // infinite segments
+        else
+            setConst(lane, AmpEnvStage::Hold, peak_[i], holdAfter_[i]);
+        return;
+    case AmpEnvStage::Hold:
+        startRelease(lane);
+        return;
+    case AmpEnvStage::BypassIn:
+        setConst(lane, AmpEnvStage::Bypass, 1.0f, AmpEnvTables::kInfinite);
+        return;
+    case AmpEnvStage::Release:
+    case AmpEnvStage::Kill:
+    case AmpEnvStage::BypassOut:
+        gated_[i] = false;
+        setConst(lane, AmpEnvStage::Idle, 0.0f, AmpEnvTables::kInfinite);
+        return;
+    case AmpEnvStage::Idle:
+    case AmpEnvStage::Bypass:
+    case AmpEnvStage::Thru:
+        return; // infinite segments
     }
 }
 
@@ -449,27 +449,27 @@ template <int N> void AmpEnvelopeLanes<N>::renderRun(int lane, float* g, int n) 
         {
             switch (shape_[i])
             {
-                case Const:
-                    k_->fillConstant(g, m, a_[i]);
-                    break;
-                case Linear:
-                    k_->fillLinear(g, m, a_[i], d_[i], static_cast<float>(pos_[i] + 1));
-                    break;
-                default:
-                {
-                    // Lanes t·ρ^1…4 from the double state; step ρ^4. Then advance the state by ρ^m (binary powering).
-                    const double t = term_[i], r1 = rhoPow_[0][i], r2 = rhoPow_[1][i], r4 = rhoPow_[2][i];
-                    const envk::GeoSeed seed {{static_cast<float>(t * r1), static_cast<float>(t * r2),
-                                              static_cast<float>(t * r2 * r1), static_cast<float>(t * r4)},
-                                             static_cast<float>(r4)};
-                    k_->fillGeometric(g, m, a_[i], seed);
-                    double f = 1.0;
-                    for (int b = 0, mm = m; mm != 0; ++b, mm >>= 1)
-                        if (mm & 1)
-                            f *= rhoPow_[static_cast<std::size_t>(b)][i];
-                    term_[i] = t * f;
-                    break;
-                }
+            case Const:
+                k_->fillConstant(g, m, a_[i]);
+                break;
+            case Linear:
+                k_->fillLinear(g, m, a_[i], d_[i], static_cast<float>(pos_[i] + 1));
+                break;
+            default:
+            {
+                // Lanes t·ρ^1…4 from the double state; step ρ^4. Then advance the state by ρ^m (binary powering).
+                const double t = term_[i], r1 = rhoPow_[0][i], r2 = rhoPow_[1][i], r4 = rhoPow_[2][i];
+                const envk::GeoSeed seed{{static_cast<float>(t * r1), static_cast<float>(t * r2),
+                                          static_cast<float>(t * r2 * r1), static_cast<float>(t * r4)},
+                                         static_cast<float>(r4)};
+                k_->fillGeometric(g, m, a_[i], seed);
+                double f = 1.0;
+                for (int b = 0, mm = m; mm != 0; ++b, mm >>= 1)
+                    if (mm & 1)
+                        f *= rhoPow_[static_cast<std::size_t>(b)][i];
+                term_[i] = t * f;
+                break;
+            }
             }
             pos_[i] += m;
             if (ends && snap_[i])

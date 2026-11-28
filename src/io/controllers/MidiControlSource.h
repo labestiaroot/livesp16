@@ -51,7 +51,11 @@ public:
     void onRawBytes(const std::uint8_t* bytes, int n, double hostMs) noexcept;
 
     // UI thread.
-    void setSend(LampEncoder::Send send) { send_ = std::move(send); encoder_.resend(); }
+    void setSend(LampEncoder::Send send)
+    {
+        send_ = std::move(send);
+        encoder_.resend();
+    }
     bool hasLamps() const noexcept { return ! encoder_.empty(); }
     void setResponse(const PadResponse& r) noexcept { mapper_.setResponse(r); }
     void setTrim(int pad0, int trim) noexcept { mapper_.setTrim(pad0, trim); }
@@ -80,13 +84,13 @@ private:
     ControllerMapper mapper_;
     LampEncoder encoder_;
     LampEncoder::Send send_;
-    core::SpscQueue<ControlEvent, kQueue> queue_ {};
+    core::SpscQueue<ControlEvent, kQueue> queue_{};
     // MMC scanner (reader thread): F0 7F dd 06 cc F7.
-    std::uint8_t sysex_[6] {};
+    std::uint8_t sysex_[6]{};
     int sysexLen_ = -1;
-    std::atomic<bool> learnArmed_ {false}, learnReady_ {false};
-    LearnedMessage learned_ {};
-    std::atomic<std::uint64_t> messages_ {0}, consumed_ {0}, events_ {0}, triggered_ {0}, dropped_ {0};
+    std::atomic<bool> learnArmed_{false}, learnReady_{false};
+    LearnedMessage learned_{};
+    std::atomic<std::uint64_t> messages_{0}, consumed_{0}, events_{0}, triggered_{0}, dropped_{0};
     std::uint64_t lampsSent_ = 0;
 };
 } // namespace io::controllers

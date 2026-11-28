@@ -1,7 +1,7 @@
-// Configuration ioctls on the reference hardware's SPI input drivers (panel /dev/subucom_spi0.1, CDC strip /dev/cdc_spi2.0). Device
-// only. The drivers keep one transfer timer per device, not per fd, and refuse bits/bytes with EBUSY while it runs;
-// the stock app leaves it on when it exits. So start() turns it off before configuring and on last, and stop() turns
-// it off again before close() so the device is idle for whoever opens it next.
+// Configuration ioctls on the reference hardware's SPI input drivers (panel /dev/subucom_spi0.1, CDC strip
+// /dev/cdc_spi2.0). Device only. The drivers keep one transfer timer per device, not per fd, and refuse bits/bytes with
+// EBUSY while it runs; the stock app leaves it on when it exits. So start() turns it off before configuring and on
+// last, and stop() turns it off again before close() so the device is idle for whoever opens it next.
 #pragma once
 
 #include <sys/ioctl.h>
@@ -33,6 +33,6 @@ inline bool driverIoctl(int fd, const char* dev, const char* step, unsigned long
 inline void driverTimerOff(int fd) noexcept
 {
     std::uint8_t off = 0;
-    (void) ::ioctl(fd, reqSetTimer, &off);
+    (void)::ioctl(fd, reqSetTimer, &off);
 }
 } // namespace platform::imx6

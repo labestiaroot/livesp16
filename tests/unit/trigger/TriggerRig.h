@@ -23,7 +23,10 @@ using engine::kBlockFrames;
 using engine::kTracks;
 using voicetest::TestBuffer;
 
-inline std::vector<float> dc(int frames, float v = 0.5f) { return std::vector<float>(static_cast<std::size_t>(frames), v); }
+inline std::vector<float> dc(int frames, float v = 0.5f)
+{
+    return std::vector<float>(static_cast<std::size_t>(frames), v);
+}
 
 struct Rig
 {
@@ -31,8 +34,8 @@ struct Rig
     std::array<TrackSource, kTracks> src;
     engine::mixer::Mixer mixer;
     TriggerRouter router;
-    engine::BlockContext ctx {};
-    std::array<engine::stages::StereoBlock, kTracks> out {};
+    engine::BlockContext ctx{};
+    std::array<engine::stages::StereoBlock, kTracks> out{};
     std::uint32_t active = 0;
     // Per track: every rendered frame of the left channel (0 for silent blocks), for frame-exact checks.
     std::array<std::vector<float>, kTracks> history;
@@ -91,7 +94,7 @@ struct Rig
     static TriggerEvent event(int track, TriggerKind kind, int frame, TriggerSource source = TriggerSource::Sequencer,
                               int velocity = 127)
     {
-        TriggerEvent e {};
+        TriggerEvent e{};
         e.track = static_cast<std::uint8_t>(track);
         e.velocity = static_cast<std::uint8_t>(velocity);
         e.kind = kind;
@@ -102,5 +105,8 @@ struct Rig
     }
 };
 
-inline std::unique_ptr<Rig> makeRig() { return std::make_unique<Rig>(); }
+inline std::unique_ptr<Rig> makeRig()
+{
+    return std::make_unique<Rig>();
+}
 } // namespace trigtest

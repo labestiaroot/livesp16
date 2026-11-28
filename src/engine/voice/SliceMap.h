@@ -29,7 +29,10 @@ inline SwapSlot sliceMapSlot(int scene, int track) noexcept
 {
     return {SwapSlot::SliceMap, static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(track & 15)};
 }
-inline const SliceMap* asSliceMap(const void* installed) noexcept { return static_cast<const SliceMap*>(installed); }
+inline const SliceMap* asSliceMap(const void* installed) noexcept
+{
+    return static_cast<const SliceMap*>(installed);
+}
 
 // engine.acceptSwaps(SwapSlot::SliceMap, core::slice::destroySliceTable) (engine set-up, message thread).
 void acceptSliceSwaps(Engine& engine) noexcept;

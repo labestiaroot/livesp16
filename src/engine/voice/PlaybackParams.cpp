@@ -15,14 +15,22 @@ PlaybackField fieldOfSlot(int slot) noexcept
 {
     switch (slot)
     {
-        case lockslot::Start: return PlaybackField::Start;
-        case lockslot::LoopStart: return PlaybackField::LoopStart;
-        case lockslot::Length: return PlaybackField::Length;
-        case lockslot::Pitch: return PlaybackField::Pitch;
-        case lockslot::TimeStretch: return PlaybackField::TimeStretch;
-        case lockslot::Loop: return PlaybackField::Loop;
-        case lockslot::Reverse: return PlaybackField::Reverse;
-        default: return PlaybackField::Count;
+    case lockslot::Start:
+        return PlaybackField::Start;
+    case lockslot::LoopStart:
+        return PlaybackField::LoopStart;
+    case lockslot::Length:
+        return PlaybackField::Length;
+    case lockslot::Pitch:
+        return PlaybackField::Pitch;
+    case lockslot::TimeStretch:
+        return PlaybackField::TimeStretch;
+    case lockslot::Loop:
+        return PlaybackField::Loop;
+    case lockslot::Reverse:
+        return PlaybackField::Reverse;
+    default:
+        return PlaybackField::Count;
     }
 }
 } // namespace
@@ -52,25 +60,38 @@ void setField(PlaybackParams& p, PlaybackField field, float value) noexcept
 {
     switch (field)
     {
-        case PlaybackField::Pitch:
-        {
-            const float c = value * kPitchCentsPerUnit;
-            p.pitchCents = c < -kMaxPitchCents ? -kMaxPitchCents : (c > kMaxPitchCents ? kMaxPitchCents : c);
-            break;
-        }
-        case PlaybackField::Start: p.region.start = toFrames(value); break;
-        case PlaybackField::LoopStart: p.region.loopStart = toFrames(value); break;
-        case PlaybackField::Length: p.region.length = toFrames(value); break;
-        case PlaybackField::Loop: p.region.loop = value >= 0.5f; break;
-        case PlaybackField::Reverse: p.region.reverse = value >= 0.5f; break;
-        case PlaybackField::Bypass: p.bypass = value >= 0.5f; break;
-        case PlaybackField::TimeStretch:
-        {
-            const long m = std::lround(value);
-            p.stretch = m <= 0 ? StretchMode::Off : (m == 1 ? StretchMode::Resample : StretchMode::MasterTempo);
-            break;
-        }
-        case PlaybackField::Count: break;
+    case PlaybackField::Pitch:
+    {
+        const float c = value * kPitchCentsPerUnit;
+        p.pitchCents = c < -kMaxPitchCents ? -kMaxPitchCents : (c > kMaxPitchCents ? kMaxPitchCents : c);
+        break;
+    }
+    case PlaybackField::Start:
+        p.region.start = toFrames(value);
+        break;
+    case PlaybackField::LoopStart:
+        p.region.loopStart = toFrames(value);
+        break;
+    case PlaybackField::Length:
+        p.region.length = toFrames(value);
+        break;
+    case PlaybackField::Loop:
+        p.region.loop = value >= 0.5f;
+        break;
+    case PlaybackField::Reverse:
+        p.region.reverse = value >= 0.5f;
+        break;
+    case PlaybackField::Bypass:
+        p.bypass = value >= 0.5f;
+        break;
+    case PlaybackField::TimeStretch:
+    {
+        const long m = std::lround(value);
+        p.stretch = m <= 0 ? StretchMode::Off : (m == 1 ? StretchMode::Resample : StretchMode::MasterTempo);
+        break;
+    }
+    case PlaybackField::Count:
+        break;
     }
 }
 
@@ -90,7 +111,7 @@ PlaybackParams PlaybackLocks::resolve(const PlaybackParams& base, std::uint64_t 
         mask = 0;
     for (const int slot : lockslot::kPlaybackSlots)
     {
-        const std::uint64_t bit = std::uint64_t {1} << slot;
+        const std::uint64_t bit = std::uint64_t{1} << slot;
         if (mask & bit)
         {
             const float v = values[slot];

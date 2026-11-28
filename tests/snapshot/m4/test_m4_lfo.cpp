@@ -5,8 +5,8 @@
 #include "tests/snapshot/m4/M4Fixture.h"
 #include "ui/screens/lfo/Targets.h"
 #include "ui/shell/Layout.h"
-#include "ui/widgets/ListPopup.h"
 #include "ui/widgets/LfoGraph.h"
+#include "ui/widgets/ListPopup.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -169,7 +169,8 @@ TEST_CASE("m4ui.lfo: a destination whose effect left its slot shows text-3 with 
     CHECK(m.shell().column(3).inactive);
     bool warn = false; // the ⚠ glyph is drawn in `warn` beside the value box
     for (const auto& c : m.f.dl.commands())
-        warn |= c.op == ui::DrawCmd::Op::Fill && c.argb == dark.warn && c.rect.x < 208 && c.rect.y > 152 && c.rect.y < 254;
+        warn |=
+            c.op == ui::DrawCmd::Op::Fill && c.argb == dark.warn && c.rect.x < 208 && c.rect.y > 152 && c.rect.y < 254;
     CHECK(warn);
 }
 
@@ -212,14 +213,14 @@ TEST_CASE("m4ui.lfo: rail, popups and columns are reachable by panel; SYNC steps
     CHECK(m.get("lfo.destination", kTrack) == static_cast<float>(items[2].value)); // PITCH → the next target
     CHECK(m.get("lfo.shape", kTrack) == 2);
     CHECK(m.shell().column(3).stepped);
-    CHECK(m.shell().column(3).valueText == ui::m4::targetName(core::builtinParams(),
-                                                               core::ParamId{static_cast<std::uint16_t>(items[2].value)}));
+    CHECK(m.shell().column(3).valueText ==
+          ui::m4::targetName(core::builtinParams(), core::ParamId{static_cast<std::uint16_t>(items[2].value)}));
     // SETTING: Mode, Trigger On, Random Start (push cycles the focused row's value).
     m.f.turn(io::Control::Selector, -1); // SYNC → SETTING
     m.f.press(io::Control::SelectorPush);
     REQUIRE(m.shell().popupDepth() == 1);
     m.f.press(io::Control::SelectorPush); // Mode: the value side
-    m.f.turn(io::Control::Selector, 1);  // TRIGGER → ONE SHOT
+    m.f.turn(io::Control::Selector, 1);   // TRIGGER → ONE SHOT
     m.f.press(io::Control::SelectorPush); // confirm
     m.f.press(io::Control::Back);
     m.f.settle();

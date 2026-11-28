@@ -12,8 +12,7 @@ using namespace core::model;
 
 namespace
 {
-template <typename En>
-void checkRoundTrip()
+template <typename En> void checkRoundTrip()
 {
     const auto& table = enumTable<En>();
     INFO(std::string(table.name));
@@ -67,8 +66,43 @@ TEST_CASE("every model enum round-trips through its stored string", "[model][enu
 
 TEST_CASE("enum display names follow enumerations.md", "[model][enum]")
 {
+    REQUIRE(enumCount<TrackMode>() == 9);
+    CHECK(static_cast<int>(TrackMode::Sample) == 0);
+    CHECK(static_cast<int>(TrackMode::Midi) == 1);
+    CHECK(static_cast<int>(TrackMode::Thru) == 2);
+    CHECK(static_cast<int>(TrackMode::Instrument) == 3);
+    CHECK(static_cast<int>(TrackMode::NestedRack) == 4);
+    CHECK(static_cast<int>(TrackMode::WarpedStem) == 5);
+    CHECK(static_cast<int>(TrackMode::LiveLooper) == 6);
+    CHECK(static_cast<int>(TrackMode::InProcessSynth) == 7);
+    CHECK(static_cast<int>(TrackMode::Plugin) == 8);
+    CHECK(storedName(TrackMode::Sample) == "Sample");
     CHECK(displayName(TrackMode::Sample) == "SAMPLE");
     CHECK(shortDisplayName(TrackMode::Sample) == "SMPL");
+    CHECK(storedName(TrackMode::Midi) == "Midi");
+    CHECK(displayName(TrackMode::Midi) == "MIDI");
+    CHECK(shortDisplayName(TrackMode::Midi) == "MIDI");
+    CHECK(storedName(TrackMode::Thru) == "Thru");
+    CHECK(displayName(TrackMode::Thru) == "THRU");
+    CHECK(shortDisplayName(TrackMode::Thru) == "THRU");
+    CHECK(storedName(TrackMode::Instrument) == "Instrument");
+    CHECK(displayName(TrackMode::Instrument) == "INSTRUMENT");
+    CHECK(shortDisplayName(TrackMode::Instrument) == "INST");
+    CHECK(storedName(TrackMode::NestedRack) == "NestedRack");
+    CHECK(displayName(TrackMode::NestedRack) == "RACK");
+    CHECK(shortDisplayName(TrackMode::NestedRack) == "RACK");
+    CHECK(storedName(TrackMode::WarpedStem) == "WarpedStem");
+    CHECK(displayName(TrackMode::WarpedStem) == "WARP");
+    CHECK(shortDisplayName(TrackMode::WarpedStem) == "WARP");
+    CHECK(storedName(TrackMode::LiveLooper) == "LiveLooper");
+    CHECK(displayName(TrackMode::LiveLooper) == "LOOPER");
+    CHECK(shortDisplayName(TrackMode::LiveLooper) == "LOOP");
+    CHECK(storedName(TrackMode::InProcessSynth) == "InProcessSynth");
+    CHECK(displayName(TrackMode::InProcessSynth) == "SYNTH");
+    CHECK(shortDisplayName(TrackMode::InProcessSynth) == "SYNT");
+    CHECK(storedName(TrackMode::Plugin) == "Plugin");
+    CHECK(displayName(TrackMode::Plugin) == "PLUGIN");
+    CHECK(shortDisplayName(TrackMode::Plugin) == "PLUG");
     CHECK(displayName(TriggerMode::OneShot) == "ONE SHOT");
     CHECK(storedName(TriggerMode::OneShot) == "OneShot"); // 1.60 form [OBS]
     CHECK(displayName(StretchMode::MasterTempo) == "MASTER TEMPO");
@@ -120,7 +154,7 @@ TEST_CASE("value lists: scales, retrigger, trigger codes, outputs, FX slot lists
 {
     CHECK(scaleIntervals(ScaleType::Chromatic).size() == 12);
     const auto major = scaleIntervals(ScaleType::Ionian);
-    CHECK(std::vector<int>(major.begin(), major.end()) == std::vector<int> {0, 2, 4, 5, 7, 9, 11});
+    CHECK(std::vector<int>(major.begin(), major.end()) == std::vector<int>{0, 2, 4, 5, 7, 9, 11});
     CHECK(scaleIntervals(ScaleType::MinorPentatonic).size() == 5);
     for (std::size_t i = 0; i < enumCount<ScaleType>(); ++i)
     {
@@ -156,12 +190,13 @@ TEST_CASE("value lists: scales, retrigger, trigger codes, outputs, FX slot lists
     CHECK(headphoneCueAvailable(HeadphoneCue::Out12, AssignMode::EightChannel));
 
     // FX-040 slot lists, SELECT FX grid order, NONE first; DELAY means the insert delay on inserts, the send delay on
-    // buses; REVERB on both (on the inserts it is ours, after the reference types), DUCKER only on inserts; VINTAGE
-    // PITCH (ours) last on both.
-    REQUIRE(insertEffectTypes().size() == 13);
-    REQUIRE(busEffectTypes().size() == 12);
-    CHECK(insertEffectTypes().back() == EffectType::VintagePitch);
-    CHECK(busEffectTypes().back() == EffectType::VintagePitch);
+    // buses; DUCKER only on inserts. The plugin picker follows VINTAGE PITCH in both lists.
+    REQUIRE(insertEffectTypes().size() == 14);
+    REQUIRE(busEffectTypes().size() == 13);
+    CHECK(insertEffectTypes()[12] == EffectType::VintagePitch);
+    CHECK(busEffectTypes()[11] == EffectType::VintagePitch);
+    CHECK(insertEffectTypes().back() == EffectType::Plugin);
+    CHECK(busEffectTypes().back() == EffectType::Plugin);
     CHECK(insertEffectTypes()[0] == EffectType::Off);
     CHECK(busEffectTypes()[1] == EffectType::SendDelay);
     CHECK(effectAllowedOnInsert(EffectType::InsertDelay));

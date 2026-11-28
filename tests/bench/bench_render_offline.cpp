@@ -51,7 +51,7 @@ rendertest::Fixture nfr001()
 
 core::ParamId idOf(std::string_view n)
 {
-    return core::builtinParams().idOf(n).value_or(core::ParamId {});
+    return core::builtinParams().idOf(n).value_or(core::ParamId{});
 }
 
 template <typename Fn> double medianMs(int runs, Fn&& fn)
@@ -73,17 +73,19 @@ BENCH(bench_render_offline, 806000)
     const auto f = nfr001();
     rnd::OfflineEngine e({44100.0, 1});
     e.begin(*f.project, f.samples, app::feed::feeder(true), nullptr);
-    e.bridge().post(engine::ParamChange {idOf("arrangement.play"), 0, 0.0f, 0});
-    e.bridge().post(engine::ParamChange {idOf("scene.queue"), 0xFFFF, 0.0f, 0});
-    e.bridge().post(engine::TransportCmd {engine::TransportCmd::SetTempo, 140.0});
+    e.bridge().post(engine::ParamChange{idOf("arrangement.play"), 0, 0.0f, 0});
+    e.bridge().post(engine::ParamChange{idOf("scene.queue"), 0xFFFF, 0.0f, 0});
+    e.bridge().post(engine::TransportCmd{engine::TransportCmd::SetTempo, 140.0});
     e.settle();
-    e.bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    e.bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     for (int i = 0; i < 100; ++i)
         e.process();
-    state.run([&] {
-        e.process();
-        bench::doNotOptimize(e.out(0, 0)[0]);
-    });
+    state.run(
+        [&]
+        {
+            e.process();
+            bench::doNotOptimize(e.out(0, 0)[0]);
+        });
 }
 
 TEST_CASE("bench_render_normalize", "[bench]")
@@ -93,16 +95,18 @@ TEST_CASE("bench_render_normalize", "[bench]")
     s.encoding = services::library::PcmEncoding::S24;
     s.channels = 2;
     const std::int64_t frames = 60 * 44100;
-    std::vector<std::vector<float>> planar {libtest::noise(frames, 1, 0.5), libtest::noise(frames, 2, 0.5)};
+    std::vector<std::vector<float>> planar{libtest::noise(frames, 1, 0.5), libtest::noise(frames, 2, 0.5)};
     REQUIRE(libtest::writeFile(tmp / "minute.wav", libtest::encode(s, planar)));
     int n = 0;
-    const double ms = medianMs(5, [&] {
-        const auto out = tmp.dir().getChildFile("out" + juce::String(n++) + ".wav");
-        const auto r = services::normalize::normalize(tmp / "minute.wav", out, -1.0);
-        REQUIRE(r);
-        REQUIRE(r.value().changed);
-        out.deleteFile();
-    });
+    const double ms = medianMs(5,
+                               [&]
+                               {
+                                   const auto out = tmp.dir().getChildFile("out" + juce::String(n++) + ".wav");
+                                   const auto r = services::normalize::normalize(tmp / "minute.wav", out, -1.0);
+                                   REQUIRE(r);
+                                   REQUIRE(r.value().changed);
+                                   out.deleteFile();
+                               });
     bench::record("bench_render_normalize", bench::msToCycles(1000.0), bench::msToCycles(ms));
     CHECK(ms <= 1000.0);
 }

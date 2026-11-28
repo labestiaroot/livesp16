@@ -43,16 +43,16 @@ inline constexpr double kExportMaxSeconds = 64.0;    // FMT-044
 
 struct ExportSample
 {
-    std::string id;          // SampleKey id (pool entry)
-    std::string url;         // audioSourceUrl written into PlaybackData
-    std::string relPath;     // below the disk root ("Samples/Kit/kick.wav")
+    std::string id;      // SampleKey id (pool entry)
+    std::string url;     // audioSourceUrl written into PlaybackData
+    std::string relPath; // below the disk root ("Samples/Kit/kick.wav")
     core::model::SampleRef ref;
 };
 
 struct ExportOptions
 {
-    std::string name;                     // project name ("" = the folder's name)
-    const ParamIndexMap* map = nullptr;   // null = the active map (user file or built-in)
+    std::string name;                   // project name ("" = the folder's name)
+    const ParamIndexMap* map = nullptr; // null = the active map (user file or built-in)
     // Where a pool entry's audio is (null = SampleRef::path when it is an absolute path of an existing file).
     std::function<juce::File(const core::model::SampleRef&)> locate;
     bool writeSamples = true;
@@ -62,7 +62,7 @@ class ExportReport
 {
 public:
     void drop(const std::string& what, const std::string& where); // aggregated by `what`
-    std::vector<std::string> lines() const;                         // "dropped <what> x<n> (first: <where>)", stats
+    std::vector<std::string> lines() const;                       // "dropped <what> x<n> (first: <where>)", stats
 
     juce::File projectFile, diskRoot;
     int scenes = 0, patterns = 0, samples = 0, samplesCopied = 0, samplesConverted = 0, samplesTruncated = 0,
@@ -92,9 +92,11 @@ Result<void> exportProject(const core::model::Project&, const juce::File& folder
 class Sp16ExportCodec final : public services::store::ProjectCodec
 {
 public:
-    services::store::CodecInfo info() const override; // {"sp16-prj-export", "Reference project (export)", {".prj"}, true}
+    services::store::CodecInfo
+    info() const override; // {"sp16-prj-export", "Reference project (export)", {".prj"}, true}
     bool canRead(const juce::File&) const override { return false; }
-    Result<std::unique_ptr<core::model::Project>> read(const juce::File&, services::store::ImportReport&) const override;
+    Result<std::unique_ptr<core::model::Project>> read(const juce::File&,
+                                                       services::store::ImportReport&) const override;
     Result<void> write(const core::model::Project&, const juce::File& folder) const override;
 };
 } // namespace services::interop::sp16

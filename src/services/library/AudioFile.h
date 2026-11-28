@@ -23,7 +23,8 @@ namespace services::library
 enum class AudioContainer : std::uint8_t
 {
     Wav,
-    Aiff
+    Aiff,
+    Flac
 };
 enum class PcmEncoding : std::uint8_t
 {
@@ -57,7 +58,7 @@ struct AudioFileInfo
 core::Result<AudioFileInfo> probeAudio(juce::InputStream& stream);
 core::Result<AudioFileInfo> probeAudioFile(const juce::File& file);
 
-// The library's audio file names (LIB-010): .wav .wave .aif .aiff .aifc, any case.
+// The library's audio file names (LIB-010, DSP-03): .wav .wave .aif .aiff .aifc .flac, any case.
 bool isAudioFileName(const juce::String& name);
 
 int bytesPerSample(PcmEncoding) noexcept;

@@ -26,7 +26,7 @@ std::string_view as1ProgramText(int shown) noexcept
 {
     static const auto table = []
     {
-        std::array<std::array<char, 4>, as1::kPrograms + 1> t {};
+        std::array<std::array<char, 4>, as1::kPrograms + 1> t{};
         std::snprintf(t[0].data(), 4, "---");
         for (int p = 1; p <= as1::kPrograms; ++p)
             std::snprintf(t[static_cast<std::size_t>(p)].data(), 4, "P%02d", p);
@@ -99,7 +99,7 @@ std::unique_ptr<PopupWidget> makeAs1Program(const PopupSpec&, ShellApi& sh)
 } // namespace
 } // namespace ui
 
-APP_REGISTER_POPUP((ui::PopupSpec {.kind = ui::PopupSpec::Kind::List, .id = "as1.bankSelect", .title = "BANK SELECT"}))
-APP_REGISTER_POPUP((ui::PopupSpec {.kind = ui::PopupSpec::Kind::List, .id = "as1.progChange", .title = "PROG CHANGE"}))
+APP_REGISTER_POPUP((ui::PopupSpec{.kind = ui::PopupSpec::Kind::List, .id = "as1.bankSelect", .title = "BANK SELECT"}))
+APP_REGISTER_POPUP((ui::PopupSpec{.kind = ui::PopupSpec::Kind::List, .id = "as1.progChange", .title = "PROG CHANGE"}))
 APP_REGISTER_POPUP_FACTORY("as1.bankSelect", &ui::makeAs1Bank)
 APP_REGISTER_POPUP_FACTORY("as1.progChange", &ui::makeAs1Program)

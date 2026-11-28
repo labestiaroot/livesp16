@@ -47,8 +47,7 @@ float Phaser::frequencyHz(float v, bool parity) noexcept // Frequency 0x34c8a8/0
     APP_FX_NOFUSE
     const int idx = dsp::mod::rintIdx(0, 257, v);
     const float e = static_cast<float>(idx) * 0.00390625f;
-    const float p = parity ? dsp::fdlibm::powf(60.0f, e)
-                           : static_cast<float>(std::pow(60.0, static_cast<double>(e)));
+    const float p = parity ? dsp::fdlibm::powf(60.0f, e) : static_cast<float>(std::pow(60.0, static_cast<double>(e)));
     return p * 300.0f;
 }
 

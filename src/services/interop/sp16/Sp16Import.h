@@ -8,8 +8,9 @@
 // are kept in the entity's Extras ("sp16.<Node>.<prop>", step cells "sp16.step[s].track[t]", whole unknown subtrees
 // "sp16.node.<type>" as base64 tree bytes) and listed in the ImportLog (FMT-042). Patterns are placed by their node
 // suffix, never by position (OQ-03); absent patterns stay default. Step records are read track-major and a programmed
-// record becomes a model cell with the trigger code of its type and full velocity (StepMatrix.h). A step matrix that the
-// model cannot reproduce byte for byte (encodePattern) is also kept verbatim ("sp16.PatternData.Steps") and reported.
+// record becomes a model cell with the trigger code of its type and full velocity (StepMatrix.h). A step matrix that
+// the model cannot reproduce byte for byte (encodePattern) is also kept verbatim ("sp16.PatternData.Steps") and
+// reported.
 //
 // Pure: no file access (samples are resolved by the caller's resolver). Worker threads only.
 #pragma once
@@ -50,7 +51,8 @@ struct MapStats
 Result<void> mapProject(const Node& root, core::model::Project& out, const MapOptions&, ImportLog&,
                         MapStats* stats = nullptr);
 
-// The insert effect types per track (16 × FX1 / FX2) of the pattern's scene: they decide the FX lock words' index bytes.
+// The insert effect types per track (16 × FX1 / FX2) of the pattern's scene: they decide the FX lock words' index
+// bytes.
 using FxLockTypes = std::array<std::array<core::model::EffectType, 2>, 16>;
 FxLockTypes insertTypesOf(const core::model::Scene&);
 

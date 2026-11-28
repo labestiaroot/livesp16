@@ -17,6 +17,7 @@
 #include "ui/shell/ShellApi.h"
 #include "ui/theme/Draw.h"
 #include "ui/widgets/Button.h"
+#include "ui/widgets/Toggle.h"
 
 #include <cmath>
 #include <cstdio>
@@ -26,7 +27,7 @@ namespace ui
 namespace
 {
 constexpr RectF kModel{240, 184, 240, 72}, kExternal{496, 184, 240, 72}, kSteep{240, 288, 240, 72},
-    kGentle{496, 288, 240, 72}, kMeasure{752, 392, 240, 72};
+    kGentle{496, 288, 240, 72}, kMeasure{752, 392, 240, 72}, kInvertReturn{752, 476, 240, 52};
 constexpr float kCaptionX = 48, kLatencyX = 240;
 
 class AfsProcessorPage final : public Widget
@@ -40,6 +41,8 @@ public:
             slope_ = a.params->find("afs.slope");
             ping_ = a.params->find("afs.ping");
             latency_ = a.params->find("afs.latency");
+            invertReturn_ = a.params->find("afs.invertReturn");
+            polarity_ = a.params->find("afs.polarity");
         }
     }
     RectF bounds() const noexcept override { return bounds_; }
@@ -61,7 +64,16 @@ public:
         dl.text(kLatencyX, kMeasure.y + kMeasure.h / 2, Align::Left, TextStyleId::Value, external ? p.text1 : p.text3,
                 std::string_view(text_, static_cast<std::size_t>(textLen_)));
         Button::draw(dl, ctx, kMeasure, {"MEASURE", ButtonStyle::Plain, ! external});
-        dl.text(kCaptionX, 520, Align::Left, TextStyleId::Body, p.text3,
+
+        const bool inv = invertActive();
+        dl.text(kCaptionX, kInvertReturn.y + kInvertReturn.h / 2, Align::Left, TextStyleId::Label, p.text2, "POLARITY");
+        formatPolarity(external, inv);
+        const std::uint32_t polCol = ! external ? p.text3 : (inv ? p.warn : p.text1);
+        dl.text(kLatencyX, kInvertReturn.y + kInvertReturn.h / 2, Align::Left, TextStyleId::BodyStrong, polCol,
+                std::string_view(polText_, static_cast<std::size_t>(polLen_)));
+        Toggle::draw(dl, ctx, kInvertReturn, {"INVERT 180\xC2\xB0", inv, ! external, false, false, p.warn});
+
+        dl.text(kCaptionX, 564, Align::Left, TextStyleId::Body, p.text3,
                 "EXTERNAL sends on AFS SEND and returns from AFS RETURN; without them the model runs.");
     }
 
@@ -80,14 +92,25 @@ public:
             const float next = value(ping_) + 1.0f;
             return set(ping_, next > ping_->maxValue ? 0.0f : next);
         }
+        if (external && contains(kInvertReturn, x, y))
+        {
+            if (invertReturn_ != nullptr)
+                return set(invertReturn_, invertActive() ? 0.0f : 1.0f);
+            localInvertReturn_ = ! localInvertReturn_;
+            return true;
+        }
         return false;
     }
 
     bool dirty(double) const override
     {
         const float v = value(latency_);
-        const bool d = v != shown_;
+        const float p = polarity_ != nullptr ? value(polarity_) : 0.0f;
+        const bool inv = invertActive();
+        const bool d = v != shown_ || p != shownPolarity_ || inv != shownInvert_;
         shown_ = v;
+        shownPolarity_ = p;
+        shownInvert_ = inv;
         return d;
     }
 
@@ -111,20 +134,62 @@ private:
         else if (n == 0)
             textLen_ = std::snprintf(text_, sizeof text_, "--");
         else
-            textLen_ = std::snprintf(text_, sizeof text_, "%ld smp  %.1f ms", n, static_cast<double>(n) * 1000.0 / 44100.0);
+            textLen_ =
+                std::snprintf(text_, sizeof text_, "%ld smp  %.1f ms", n, static_cast<double>(n) * 1000.0 / 44100.0);
         if (textLen_ < 0)
             textLen_ = 0;
     }
 
+    bool invertActive() const { return invertReturn_ != nullptr ? value(invertReturn_) >= 0.5f : localInvertReturn_; }
+    void formatPolarity(bool external, bool inv) const
+    {
+        if (! external)
+        {
+            polLen_ = std::snprintf(polText_, sizeof polText_, "MODEL (0\xC2\xB0)");
+        }
+        else if (polarity_ != nullptr)
+        {
+            const long pol = std::lround(value(polarity_));
+            if (pol < 0)
+                polLen_ = std::snprintf(polText_, sizeof polText_, "RED-01: INVERTED (-180\xC2\xB0) %s",
+                                        inv ? "[FIXED]" : "[ENABLE INVERT]");
+            else if (pol > 0)
+                polLen_ =
+                    std::snprintf(polText_, sizeof polText_, "IN-PHASE (+0\xC2\xB0) %s", inv ? "[INVERT ON]" : "[OK]");
+            else
+                polLen_ = std::snprintf(polText_, sizeof polText_, "RED-01: %s (MEASURE TO VERIFY)",
+                                        inv ? "INVERT 180\xC2\xB0 ON" : "NORMAL 0\xC2\xB0");
+        }
+        else if (std::lround(value(latency_)) < 0)
+        {
+            polLen_ = std::snprintf(polText_, sizeof polText_, "LOOP FAILED · %s",
+                                    inv ? "INVERT 180\xC2\xB0 ON" : "INVERT OFF");
+        }
+        else
+        {
+            polLen_ = std::snprintf(polText_, sizeof polText_, "RED-01: %s",
+                                    inv ? "180\xC2\xB0 RETURN INVERT ON" : "NORMAL 0\xC2\xB0 (DSF CHECK)");
+        }
+        if (polLen_ < 0)
+            polLen_ = 0;
+    }
+
     ShellApi* shell_ = nullptr;
-    RectF bounds_ {};
+    RectF bounds_{};
     const core::ParamSpec* processor_ = nullptr;
     const core::ParamSpec* slope_ = nullptr;
     const core::ParamSpec* ping_ = nullptr;
     const core::ParamSpec* latency_ = nullptr;
-    mutable char text_[48] {};
+    const core::ParamSpec* invertReturn_ = nullptr;
+    const core::ParamSpec* polarity_ = nullptr;
+    bool localInvertReturn_ = false;
+    mutable char text_[48]{};
     mutable int textLen_ = 0;
+    mutable char polText_[64]{};
+    mutable int polLen_ = 0;
     mutable float shown_ = -2.0f;
+    mutable float shownPolarity_ = -2.0f;
+    mutable bool shownInvert_ = false;
 };
 
 std::unique_ptr<Widget> makeAfsProcessorPage(const ScreenSpec&, const WidgetArgs& a)
@@ -132,9 +197,8 @@ std::unique_ptr<Widget> makeAfsProcessorPage(const ScreenSpec&, const WidgetArgs
     return std::make_unique<AfsProcessorPage>(a);
 }
 
-constexpr StripSpec kAfsStrip {"ANALOG FILTER",
-                               {"afs.drive", "afs.lpCutoff", "afs.resonance", "afs.hpCutoff", "afs.envAmount",
-                                "afs.lfoAmount"}};
+constexpr StripSpec kAfsStrip{
+    "ANALOG FILTER", {"afs.drive", "afs.lpCutoff", "afs.resonance", "afs.hpCutoff", "afs.envAmount", "afs.lfoAmount"}};
 } // namespace
 } // namespace ui
 

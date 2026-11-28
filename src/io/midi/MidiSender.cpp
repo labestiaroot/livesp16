@@ -14,7 +14,7 @@ namespace
 {
 void sleepUntil(std::int64_t t) noexcept
 {
-    timespec ts {};
+    timespec ts{};
     ts.tv_sec = static_cast<time_t>(t / 1000000000LL);
     ts.tv_nsec = static_cast<long>(t % 1000000000LL);
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr) != 0)
@@ -38,11 +38,13 @@ bool MidiSender::start(std::string& info)
     if (thread_.joinable())
         return true;
     quit_ = false;
-    std::atomic<int> rt {-1};
-    thread_ = std::thread([this, &rt] {
-        rt = core::threads::apply(core::threads::Role::MidiOut, "midi-out").realtime ? 1 : 0; // best effort
-        run();
-    });
+    std::atomic<int> rt{-1};
+    thread_ = std::thread(
+        [this, &rt]
+        {
+            rt = core::threads::apply(core::threads::Role::MidiOut, "midi-out").realtime ? 1 : 0; // best effort
+            run();
+        });
     while (rt.load() < 0) // the thread reports its priority at once (no atomic wait: GCC 11 / glibc 2.13 device)
         sched_yield();
     char buf[96];
@@ -134,8 +136,8 @@ void MidiSender::run()
                 dropped_.fetch_add(1, std::memory_order_relaxed);
                 continue;
             }
-            ring_[static_cast<std::size_t>(p)][static_cast<std::size_t>((head_[static_cast<std::size_t>(p)] +
-                                                                         count_[static_cast<std::size_t>(p)]) % kRing)] = e;
+            ring_[static_cast<std::size_t>(p)][static_cast<std::size_t>(
+                (head_[static_cast<std::size_t>(p)] + count_[static_cast<std::size_t>(p)]) % kRing)] = e;
             ++count_[static_cast<std::size_t>(p)];
         }
         forward();
@@ -150,7 +152,8 @@ void MidiSender::run()
         for (int p = 0; p < kPorts; ++p)
             if (count_[static_cast<std::size_t>(p)] > 0)
             {
-                const auto& h = ring_[static_cast<std::size_t>(p)][static_cast<std::size_t>(head_[static_cast<std::size_t>(p)])];
+                const auto& h =
+                    ring_[static_cast<std::size_t>(p)][static_cast<std::size_t>(head_[static_cast<std::size_t>(p)])];
                 const double d = deadlineNs(h, anchor, latency, hub_.portOffsetMs(p));
                 if (best < 0 || d < bestNs)
                 {
@@ -174,7 +177,8 @@ void MidiSender::run()
         while (core::midi::monotonicNs() < deadline) // the last stretch: busy wait to the deadline
         {
         }
-        const auto& h = ring_[static_cast<std::size_t>(best)][static_cast<std::size_t>(head_[static_cast<std::size_t>(best)])];
+        const auto& h =
+            ring_[static_cast<std::size_t>(best)][static_cast<std::size_t>(head_[static_cast<std::size_t>(best)])];
         const bool ok = (hub_.outputMask() >> best & 1u) && write(best, h.bytes, h.size);
         const std::int64_t done = core::midi::monotonicNs();
         if (ok)
@@ -205,7 +209,7 @@ SenderStats MidiSender::stats() const
     s.samples = samples_.load();
     s.maxUs = maxNs_.load() / 1000.0;
     std::uint64_t total = 0;
-    std::array<std::uint32_t, kBins + 1> h {};
+    std::array<std::uint32_t, kBins + 1> h{};
     for (int i = 0; i <= kBins; ++i)
     {
         h[static_cast<std::size_t>(i)] = hist_[static_cast<std::size_t>(i)].load(std::memory_order_relaxed);

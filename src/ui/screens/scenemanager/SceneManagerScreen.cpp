@@ -374,8 +374,8 @@ public:
         }
         // COPY / PASTE / DELETE from the keyboard (UI-102: ext.copy, ext.paste, ext.clear = Cmd+C, Cmd+V, Delete), as
         // the buttons: disabled buttons do nothing; SHIFT + PASTE swaps.
-        if (e.kind == Kind::Press
-            && (e.control == io::Control::ExtCopy || e.control == io::Control::ExtPaste || e.control == io::Control::ExtClear))
+        if (e.kind == Kind::Press && (e.control == io::Control::ExtCopy || e.control == io::Control::ExtPaste ||
+                                      e.control == io::Control::ExtClear))
         {
             const auto b = buttons();
             if (e.control == io::Control::ExtCopy && b[0])
@@ -481,11 +481,13 @@ private:
     // not).
     void pasteTo(const core::edit::EditRef& dst, std::string text)
     {
-        editor().paste(dst, [shell = shell_, text = std::move(text)](core::edit::Result r) {
-            settle();
-            if (shell != nullptr)
-                toast(*shell, r.ok() ? text : r.error().message);
-        });
+        editor().paste(dst,
+                       [shell = shell_, text = std::move(text)](core::edit::Result r)
+                       {
+                           settle();
+                           if (shell != nullptr)
+                               toast(*shell, r.ok() ? text : r.error().message);
+                       });
     }
     float param(std::string_view id) const
     {

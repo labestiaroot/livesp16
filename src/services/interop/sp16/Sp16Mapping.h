@@ -48,10 +48,10 @@ std::string_view className(ValueClass) noexcept;
 struct OrdinalMap
 {
     int ordinal = 0;
-    std::string param;    // lockable ParamSpec id ("" = not imported: locks reported, kept raw)
+    std::string param; // lockable ParamSpec id ("" = not imported: locks reported, kept raw)
     ValueClass cls = ValueClass::Raw;
-    int highSlot = -1;    // Frames: the companion slot holding the high part
-    double scale = 1.0;   // Raw: parameter value = stored integer × scale
+    int highSlot = -1;  // Frames: the companion slot holding the high part
+    double scale = 1.0; // Raw: parameter value = stored integer × scale
     bool guess = true;
     std::string basis = "guess"; // "research" (class + parameter documented), "observed" (value ranges seen), "guess"
 };
@@ -59,7 +59,7 @@ struct OrdinalMap
 struct ParamIndexMap
 {
     int version = 1;
-    std::array<OrdinalMap, 23> ordinals {};
+    std::array<OrdinalMap, 23> ordinals{};
     // Folder alias → candidate sub-folders of the disk root, tried in order ("" = the root itself).
     std::map<std::string, std::vector<std::string>> pathAliases;
     // Volume token → sub-folder of the disk root ("" = the root itself). Unknown volumes resolve to the root, reported.

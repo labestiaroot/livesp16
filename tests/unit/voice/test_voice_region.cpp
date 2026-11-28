@@ -98,10 +98,12 @@ void compare(const TestBuffer& b, const engine::voice::PlaybackParams& p, double
     const float cents = static_cast<float>(1200.0 * std::log2(rate));
     namespace k = engine::voice::kernels;
     const double actual = k::fromFixed(k::toFixed(static_cast<double>(std::exp2(cents * (1.0f / 1200.0f)))));
-    const auto out = run(v, blocks, [&](int block) {
-        if (block == 0)
-            v.start(p, cents - p.pitchCents, 0, 1.0f);
-    });
+    const auto out = run(v, blocks,
+                         [&](int block)
+                         {
+                             if (block == 0)
+                                 v.start(p, cents - p.pitchCents, 0, 1.0f);
+                         });
     for (int c = 0; c < b.get()->channels; ++c)
     {
         const auto ref = reference(b, c, p.region, actual, blocks * kBlockFrames);
@@ -131,7 +133,7 @@ TEST_CASE("voice.region: clamp enforces PLY-001 for any input", "[voice][region]
     for (int i = 0; i < 2000; ++i)
     {
         const std::int64_t frames = 1 + i % 1500;
-        const Region r = Region {any(rng), any(rng), any(rng), true, false}.clamp(frames);
+        const Region r = Region{any(rng), any(rng), any(rng), true, false}.clamp(frames);
         INFO(r.start << " " << r.loopStart << " " << r.length << " / " << frames);
         REQUIRE(r.start >= 0);
         REQUIRE(r.start < r.end());
@@ -139,11 +141,11 @@ TEST_CASE("voice.region: clamp enforces PLY-001 for any input", "[voice][region]
         REQUIRE(r.loopStart >= r.start);
         REQUIRE(r.loopStart < r.end());
     }
-    const Region whole = Region {}.clamp(1000);
+    const Region whole = Region{}.clamp(1000);
     CHECK(whole.start == 0);
     CHECK(whole.loopStart == 0);
     CHECK(whole.length == 1000); // the default LENGTH is the whole sample
-    CHECK(Region {}.clamp(0).length == 0);
+    CHECK(Region{}.clamp(0).length == 0);
 }
 
 TEST_CASE("voice.region: one-shot, reverse, loop and loop-in-reverse are frame-exact (unpitched)", "[voice][region]")
@@ -194,11 +196,14 @@ TEST_CASE("voice.region: a one-shot ends, publishes its position and goes idle",
     std::int64_t posAfterFirst = -2;
     float normAfterFirst = -2;
     const auto out = run(
-        v, 20, [&](int block) {
+        v, 20,
+        [&](int block)
+        {
             if (block == 0)
                 v.start(params(100, 300), 0.0f, 0, 1.0f);
         },
-        [&](int block) {
+        [&](int block)
+        {
             if (block == 1)
             {
                 posAfterFirst = v.position();
@@ -221,10 +226,12 @@ TEST_CASE("voice.region: a looping note keeps playing and does not end", "[voice
     TrackVoice v;
     v.prepare(kRate, 64);
     v.setSample(b.get());
-    const auto out = run(v, 100, [&](int block) {
-        if (block == 0)
-            v.start(params(0, 200, true, 100), 0.0f, 0, 1.0f);
-    });
+    const auto out = run(v, 100,
+                         [&](int block)
+                         {
+                             if (block == 0)
+                                 v.start(params(0, 200, true, 100), 0.0f, 0, 1.0f);
+                         });
     CHECK_FALSE(v.ended());
     CHECK(v.mainActive());
     const auto pos = v.position();

@@ -297,10 +297,10 @@ bool SectionSequencer::onPatternEnd(ScenePatternSwitcher& sw, double at) noexcep
     return false;
 }
 
-bool SectionSequencer::settle(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing,
-                              double tempoBefore, double tempoNow, double& tempo) noexcept
+bool SectionSequencer::settle(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing, double tempoBefore,
+                              double tempoNow, double& tempo) noexcept
 {
-    (void) ctx;
+    (void)ctx;
     if (startEdge_ && ! passEnded_)
         passStart_ = timing.patternStartPpq; // the pass the switcher started on the start edge
     publish();

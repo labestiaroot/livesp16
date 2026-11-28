@@ -48,13 +48,14 @@ namespace io
 // or from the message thread through EngineBridge::post.
 constexpr engine::TriggerNow stripTrigger(int position, bool contact) noexcept
 {
-    return {0, static_cast<std::uint8_t>(core::ribbon::clampPosition(position)), static_cast<std::uint8_t>(contact ? 1 : 0),
-            core::ribbon::kStripPad};
+    return {0, static_cast<std::uint8_t>(core::ribbon::clampPosition(position)),
+            static_cast<std::uint8_t>(contact ? 1 : 0), core::ribbon::kStripPad};
 }
 constexpr engine::TriggerNow pressureTrigger(int pad0, int pressure) noexcept
 {
     return {static_cast<std::uint8_t>(pad0 & 15),
-            static_cast<std::uint8_t>(pressure < 0 ? 0 : (pressure > 127 ? 127 : pressure)), 0, core::ribbon::kPressurePad};
+            static_cast<std::uint8_t>(pressure < 0 ? 0 : (pressure > 127 ? 127 : pressure)), 0,
+            core::ribbon::kPressurePad};
 }
 
 // The project's ribbon settings as engine messages (a project open, the offline render). False = a post was refused.
@@ -87,7 +88,7 @@ private:
 
     engine::EngineBridge& bridge_;
     const core::ParamRegistry& params_;
-    core::ParamId modeId_ {}, holdId_ {};
+    core::ParamId modeId_{}, holdId_{};
     core::ribbon::Mode mode_ = core::ribbon::Mode::Pitch;
     bool hold_ = false, contact_ = false, latched_ = false;
     int position_ = core::ribbon::kCentre, latchedPosition_ = core::ribbon::kCentre;

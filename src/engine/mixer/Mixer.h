@@ -27,7 +27,9 @@
 #include "engine/stages/BlockBuffers.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace engine::mixer
 {
@@ -48,9 +50,9 @@ public:
 
 struct Hooks // null = no FX; the FX slot bank installs them (virtual per block only)
 {
-    std::array<BusInsert*, kTracks> insert {}; // track: source → insert → pan
-    BusInsert* sendFx = nullptr;               // null = Send FX Off = the return is silence (audio-engine.md)
-    BusInsert* masterFx = nullptr;             // null = pass-through
+    std::array<BusInsert*, kTracks> insert{}; // track: source → insert → pan
+    BusInsert* sendFx = nullptr;              // null = Send FX Off = the return is silence (audio-engine.md)
+    BusInsert* masterFx = nullptr;            // null = pass-through
 };
 
 struct StripParams // per [scene][track]
@@ -89,7 +91,7 @@ enum class GlobalParam : std::uint8_t
 class SoftLimiter
 {
 public:
-    static constexpr int kTable = 256;   // intervals
+    static constexpr int kTable = 256;    // intervals
     static constexpr float kRange = 8.0f; // tanh argument covered by the table (tanh 8 ≈ 1 − 2e−7)
     SoftLimiter() noexcept;               // builds the table (libm; message thread)
     void process(float* l, float* r, int n) noexcept;
@@ -100,7 +102,7 @@ public:
 private:
     void processChannel(float* x, int n) const noexcept;
     float threshold_ = 0.0f, ceiling_ = 0.0f, scale_ = 0.0f;
-    alignas(16) float table_[kTable + 1] {};
+    alignas(16) float table_[kTable + 1]{};
 };
 
 // MIX-060 output trim: 0 = mute, 1 = −60 dB, linear in dB to 1023 = 0 dB.
@@ -112,6 +114,7 @@ public:
     Mixer() noexcept;
 
     void prepare(double sampleRate, int maxBlock); // message thread: settles every ramp at its current target
+    void swapStrips(int scene, int a, int b, bool withSequences) noexcept;
     void setStrip(int scene, int track, const StripParams&, int frame) noexcept; // ramps start at `frame`
     void setGlobal(GlobalParam p, float value) noexcept { setGlobal(p, value, 0); }
     void setGlobal(GlobalParam, float value, int frame) noexcept;
@@ -126,15 +129,21 @@ public:
     // the value's index units added to the stored or locked value and clamped to its range (FX-084 law); ramps from
     // frame 0 over MIX-002's lengths. 0 = unmodulated. With `hasOverride`, `override` (index units) replaces the stored
     // or locked value before the offset is added (a touch strip USER item), so it lands on its value on a locked step.
-    enum class StripMod : std::uint8_t { Volume, Pan, Send };
-    void setModulation(int track, StripMod which, float offset, bool hasOverride = false, float override = 0.0f) noexcept;
+    enum class StripMod : std::uint8_t
+    {
+        Volume,
+        Pan,
+        Send
+    };
+    void setModulation(int track, StripMod which, float offset, bool hasOverride = false,
+                       float override = 0.0f) noexcept;
     // Cuts the track at once (tails included, no ramp) for the current block; it fades back in over 128 samples from
     // the next block if it is still audible (audio-engine.md "Hard mute"). For choke / mode changes.
     void hardMute(int track) noexcept;
 
     // The whole mixer for one block: processTracks + processSend + processMaster. Reads b.track[] / b.activeTracks /
-    // b.aux, writes b.mainBus, b.sendBus, b.master (and the strips' post-fader signal back into b.track[]). b.sendBus is
-    // valid after processTracks only when sendBusUsed() (no track tapped it: not cleared, to save the pass).
+    // b.aux, writes b.mainBus, b.sendBus, b.master (and the strips' post-fader signal back into b.track[]). b.sendBus
+    // is valid after processTracks only when sendBusUsed() (no track tapped it: not cleared, to save the pass).
     void process(const BlockContext&, stages::BlockBuffers& b, const Hooks& h) noexcept
     {
         processTracks(b, h);
@@ -172,6 +181,15 @@ public:
     bool sendReturnActive() const noexcept { return returnActive_; }
     bool sendBusUsed() const noexcept { return sendUsed_; }
 
+    // RED-01: Pre-allocated parallel delay compensation (PDC) for dry tracks when ExternalProcessor runs on
+    // Route::TrackPreFx / TrackPostFx. Capacity >= 2048 + kBlockFrames (pre-allocated in prepare(), zero RT allocs).
+    static constexpr int kPdcRingCapacity = 4096;
+    static constexpr int kMaxPdcDelayFrames = kPdcRingCapacity - kBlockFrames;
+    void setParallelDelayCompensation(int afsTrack, int delaySamples) noexcept;
+    int parallelDelayTrack() const noexcept { return pdcTrack_; }
+    int parallelDelayCompensation() const noexcept { return pdcDelay_; }
+    std::size_t pdcRingCapacity() const noexcept { return pdcL_.size(); }
+
 private:
     struct LockState
     {
@@ -185,37 +203,46 @@ private:
     StripParams effective(int track) const noexcept;
     void finishLanes(int track, const float* acc) noexcept;
 
-    std::array<std::array<StripParams, kTracks>, kScenes> params_ {};
-    std::array<LockState, kTracks> locks_ {};
-    std::array<std::array<float, 3>, kTracks> mod_ {}; // StripMod offsets (index units)
-    std::array<std::array<float, 3>, kTracks> override_ {}; // StripMod overrides (index units), when overridden_
-    std::array<std::uint8_t, kTracks> overridden_ {};        // bit w = StripMod w has an override
+    std::array<std::array<StripParams, kTracks>, kScenes> params_{};
+    std::array<LockState, kTracks> locks_{};
+    std::array<std::array<float, 3>, kTracks> mod_{};      // StripMod offsets (index units)
+    std::array<std::array<float, 3>, kTracks> override_{}; // StripMod overrides (index units), when overridden_
+    std::array<std::uint8_t, kTracks> overridden_{};       // bit w = StripMod w has an override
     int scene_ = 0;
 
     // Strip state, structure of arrays: lane k of track t = ramps_[t][k] (PanL, PanR, Send, Fader).
-    std::array<std::array<GainRamp, kernels::kLanes>, kTracks> ramps_ {};
+    std::array<std::array<GainRamp, kernels::kLanes>, kTracks> ramps_{};
     std::uint32_t busyRamps_ = 0; // bit t = a lane of track t is ramping or waiting for its frame
-    std::array<MuteRamp, kTracks> mute_ {};
+    std::array<MuteRamp, kTracks> mute_{};
     std::uint16_t audible_ = 0xFFFF, patternMute_ = 0, patternSolo_ = 0, hardCut_ = 0;
 
     // Buses.
-    std::array<int, 6> globals_ {100, 100, 100, 0, 0, 1023};
+    std::array<int, 6> globals_{100, 100, 100, 0, 0, 1023};
     std::uint16_t stepMuted_ = 0; // STOP STEPS tracks that mute / solo would silence: their steps are skipped
     GainRamp returnRamp_, masterRamp_, trimRamp_;
     SoftLimiter limiter_;
-    stages::StereoBlock return_ {};
+    stages::StereoBlock return_{};
     bool returnActive_ = false;
-    bool sendUsed_ = false; // the send bus holds this block's taps (else its content is stale)
-    std::uint16_t stripOut_ = 0;             // tracks whose post-fader block is valid
-    const float* monitorL_ = nullptr;        // input monitor (step 11)
+    bool sendUsed_ = false;           // the send bus holds this block's taps (else its content is stale)
+    std::uint16_t stripOut_ = 0;      // tracks whose post-fader block is valid
+    const float* monitorL_ = nullptr; // input monitor (step 11)
     const float* monitorR_ = nullptr;
-    bool trimInMaster_ = true;               // false = the output stage trims
+    bool trimInMaster_ = true; // false = the output stage trims
 
-    MeterBlock meters_ {};
-    alignas(16) float gains_[kernels::kLanes * kBlockFrames] {};
-    alignas(16) float muteGain_[kBlockFrames] {};
-    alignas(16) float busGain_[kBlockFrames] {};
-    alignas(16) float busGain2_[kBlockFrames] {};
+    MeterBlock meters_{};
+    alignas(16) float gains_[kernels::kLanes * kBlockFrames]{};
+    alignas(16) float muteGain_[kBlockFrames]{};
+    alignas(16) float busGain_[kBlockFrames]{};
+    alignas(16) float busGain2_[kBlockFrames]{};
+
+    // RED-01 parallel delay ring (pre-allocated in prepare(), 0 RT allocs).
+    std::vector<float> pdcL_{};
+    std::vector<float> pdcR_{};
+    stages::StereoBlock pdcWet_{};
+    std::size_t pdcWrite_ = 0;
+    int pdcTrack_ = -1;
+    int pdcDelay_ = 0;
+    bool pdcWasActive_ = false;
 };
 
 template <class LockSet> void Mixer::applyLocks(int track, const LockSet* locks, int frame) noexcept
@@ -224,7 +251,7 @@ template <class LockSet> void Mixer::applyLocks(int track, const LockSet* locks,
         return;
     static constexpr int kSlots[4] = {kLockVolume, kLockPan, kLockSend, kLockMute};
     std::uint8_t mask = 0, hold = 0;
-    float values[4] {};
+    float values[4]{};
     if (locks != nullptr)
         for (int k = 0; k < 4; ++k)
         {

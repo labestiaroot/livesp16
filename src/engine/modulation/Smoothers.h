@@ -25,8 +25,10 @@ inline float sinTurns(double phase) noexcept
     const float u = f * 1.57079632679489662f;
     const float u2 = u * u;
     // u − u³/3! + u⁵/5! − u⁷/7! + u⁹/9! − u¹¹/11!
-    const float s = u * (1.0f + u2 * (-1.66666667e-1f + u2 * (8.33333333e-3f + u2 * (-1.98412698e-4f +
-                                                                                     u2 * (2.75573192e-6f + u2 * -2.50521084e-8f)))));
+    const float s =
+        u *
+        (1.0f + u2 * (-1.66666667e-1f +
+                      u2 * (8.33333333e-3f + u2 * (-1.98412698e-4f + u2 * (2.75573192e-6f + u2 * -2.50521084e-8f)))));
     return q >= 2 ? -s : s;
 }
 

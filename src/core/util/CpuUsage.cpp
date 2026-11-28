@@ -30,12 +30,12 @@ bool readCounters(std::uint64_t& busy, std::uint64_t& total) noexcept
 bool readCounters(std::uint64_t& busy, std::uint64_t& total) noexcept
 {
     static const mach_port_t host = mach_host_self(); // one send right for the process, not one per sample
-    host_cpu_load_info_data_t info {};
+    host_cpu_load_info_data_t info{};
     mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
     if (host_statistics(host, HOST_CPU_LOAD_INFO, reinterpret_cast<host_info_t>(&info), &count) != KERN_SUCCESS)
         return false;
-    busy = std::uint64_t {info.cpu_ticks[CPU_STATE_USER]} + info.cpu_ticks[CPU_STATE_NICE]
-           + info.cpu_ticks[CPU_STATE_SYSTEM];
+    busy = std::uint64_t{info.cpu_ticks[CPU_STATE_USER]} + info.cpu_ticks[CPU_STATE_NICE] +
+           info.cpu_ticks[CPU_STATE_SYSTEM];
     total = busy + info.cpu_ticks[CPU_STATE_IDLE];
     return true;
 }
@@ -53,7 +53,7 @@ bool CpuUsage::parseProcStat(const char* text, std::uint64_t& busy, std::uint64_
         return false;
     const char* p = text + 3;
     // user nice system idle iowait irq softirq steal. guest / guest_nice are already counted in user / nice.
-    std::uint64_t field[8] {};
+    std::uint64_t field[8]{};
     int fields = 0;
     while (fields < 8)
     {

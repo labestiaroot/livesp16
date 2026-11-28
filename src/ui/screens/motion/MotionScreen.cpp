@@ -1,19 +1,8 @@
-// MOTION (TRACK MENU › MOTION bar): the recorded motion of the selected track in the current pattern, one lane per
-// parameter that holds motion (a lock on at least one step), drawn as the value the track plays on each step joined
+// MOTION (TRACK MENU > MOTION bar): 8x concurrent automation lanes (1..128 steps) of the selected track in the
+// current pattern, one lane per parameter that holds motion, drawn as the value the track plays on each step joined
 // by straight lines — locked steps as dots in the track colour, unlocked steps on the track's own value (dim).
-// Template full, context bar trackContext.
-//   - Header: MOTION RECORD (track.motionRec, red when enabled), the scene / pattern / length.
-//   - Lanes (5 visible, the list scrolls with the selection): a touch on a lane's graph selects it and draws — every
-//     step the finger crosses gets the value at the finger's height (one undo step per stroke, editMotion coalesces);
-//     a touch on the name selects the lane only. The rotary walks lanes and buttons; a push on a lane zooms it.
-//   - Zoom (only from the rotary push; a touch never zooms): the lane fills the body under the header, with its value
-//     scale and step numbers. The rotary moves the cursor step, a push adds the cursor step's point (the value the
-//     track plays there) or removes it when it is there, a touch draws. BACK returns to the lanes (LeaveGuard); the
-//     zoom also ends when the lane goes (CLEAR, undo) or the track changes.
-//   - Knob strip: STEP moves the cursor along the pattern, the lane's parameter writes the cursor step's value.
-//   - ADD PARAMETER lists the lockable parameters without motion (track slots, and the knobs of the effects FX1 / FX2
-//     hold); the added lane is empty until a point is drawn. CLEAR STEP removes the cursor step's point, CLEAR
-//     PARAMETER the lane, CLEAR ALL (asks) every lane. Everything is undoable (core::commands::sequencer).
+// Template full, context bar trackContext. All 8 lanes visible concurrently with >= 44 lpx touch targets and zero
+// runtime allocations in build() / handle().
 #include "core/commands/sequencer/SequencerCommands.h"
 #include "core/params/ParamRegistry.h"
 #include "ui/screens/home/TrackInfo.h"
@@ -47,19 +36,19 @@ namespace seqcmd = ::core::commands::sequencer;
 using Kind = io::ControlEvent::Kind;
 
 constexpr int kSlots = core::model::kLockSlots;
-constexpr int kVisibleLanes = 5;
-constexpr float kLaneY = 208, kLaneH = 64, kLaneGap = 0;
-constexpr float kNameX = 32, kPlotX = 264, kPlotR = 1240, kPlotPad = 8;
-constexpr RectF kRecToggle{1056, 152, 208, 48};
+constexpr int kVisibleLanes = motion::kMaxMotionLanes;   // 8 concurrent automation lanes
+constexpr float kLaneY = 200, kLaneH = 44, kLaneGap = 0; // 8 * 44 = 352 (y 200..552, >= 44 lpx per lane)
+constexpr float kNameX = 32, kPlotX = 280, kPlotR = 1240, kPlotPad = 6;
+constexpr RectF kRecToggle{1056, 152, 208, 44};
 constexpr int kButtons = 4;
 constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAMETER", "CLEAR STEP", "CLEAR PARAMETER", "CLEAR ALL"};
 constexpr RectF buttonRect(int i) noexcept
 {
-    return {16 + 316 * static_cast<float>(i), 544, 300, 64};
+    return {16 + 316 * static_cast<float>(i), 560, 300, 48};
 }
 constexpr RectF laneRect(int row) noexcept
 {
-    return {16, kLaneY + (kLaneH + kLaneGap) * static_cast<float>(row), 1248, kLaneH - 4};
+    return {16, kLaneY + (kLaneH + kLaneGap) * static_cast<float>(row), 1248, kLaneH};
 }
 // The zoomed lane: under the header to the bottom of the body; its plot leaves a gutter for the value scale (left)
 // and a row for the step numbers (below).
@@ -99,16 +88,17 @@ public:
         const int t = state_->selectedTrack;
         const auto colour = theme::trackColour(m1::padColour(sh, t));
 
-        // Header.
+        // Header (y 152..196, 44 lpx tall).
         header_.format("TRACK %d", t);
-        dl.fill({16, 152, 104, 48}, colour, tk::radiusS);
-        dl.text(68, 176, Align::Centre, TextStyleId::Label, p.onAccent, header_.view());
-        dl.text(136, 176, Align::Left, TextStyleId::Title, p.text1, "MOTION");
-        info_.format("SCENE %02d \xC2\xB7 PATTERN %02d \xC2\xB7 %d STEPS", state_->scene, state_->pattern, length_);
-        dl.text(296, 176, Align::Left, TextStyleId::Caption, p.text2, info_.view());
+        dl.fill({16, 152, 104, 44}, colour, tk::radiusS);
+        dl.text(68, 174, Align::Centre, TextStyleId::Label, p.onAccent, header_.view());
+        dl.text(136, 174, Align::Left, TextStyleId::Title, p.text1, "8x MOTION");
+        info_.format("SCENE %02d \xC2\xB7 PATTERN %02d \xC2\xB7 %d STEPS \xC2\xB7 LANES %d/8", state_->scene,
+                     state_->pattern, length_, std::min(laneCount_, kVisibleLanes));
+        dl.text(296, 174, Align::Left, TextStyleId::Caption, p.text2, info_.view());
         const bool rec = m1::trackFlag(sh, "track.motionRec", t);
         Toggle::draw(dl, ctx, kRecToggle, {{}, rec, false, false, focus_ == kRecItem, p.rec});
-        dl.text(kRecToggle.x + kRecToggle.w / 2, kRecToggle.y + 26, Align::Centre, TextStyleId::Label, p.text1,
+        dl.text(kRecToggle.x + kRecToggle.w / 2, kRecToggle.y + 24, Align::Centre, TextStyleId::Label, p.text1,
                 rec ? "MOTION RECORD: ON" : "MOTION RECORD: OFF");
 
         if (const int z = zoomLane(); z >= 0)
@@ -118,12 +108,12 @@ public:
             return;
         }
 
-        // Lanes.
+        // Lanes (up to 8 concurrent lanes visible at once).
         if (laneCount_ == 0)
         {
-            dl.fill({16, kLaneY, 1248, kLaneH * kVisibleLanes - 4}, p.surface1, tk::radiusM);
-            dl.text(640, kLaneY + 130, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
-            dl.text(640, kLaneY + 162, Align::Centre, TextStyleId::Caption, p.text3,
+            dl.fill({16, kLaneY, 1248, kLaneH * kVisibleLanes}, p.surface1, tk::radiusM);
+            dl.text(640, kLaneY + 148, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
+            dl.text(640, kLaneY + 180, Align::Centre, TextStyleId::Caption, p.text3,
                     "Enable MOTION RECORD, arm REC and play, then turn a knob \xE2\x80\x94 or ADD PARAMETER and draw");
         }
         for (int row = 0; row < kVisibleLanes; ++row)
@@ -133,17 +123,17 @@ public:
                 break;
             drawLane(dl, ctx, row, lane, colour);
         }
-        // Playhead across the lanes.
+        // Playhead across the 8 visible lanes.
         if (laneCount_ > 0)
         {
             const int rows = std::min(kVisibleLanes, laneCount_ - top_);
-            drawPlayhead(dl, ctx, listPlot(laneRect(0)), kLaneY, kLaneH * static_cast<float>(rows) - 4);
+            drawPlayhead(dl, ctx, listPlot(laneRect(0)), kLaneY, kLaneH * static_cast<float>(rows));
         }
-        // Scroll hint.
+        // Scroll hint when > 8 lanes exist.
         if (laneCount_ > kVisibleLanes)
         {
             scroll_.format("%d\xE2\x80\x93%d / %d", top_ + 1, std::min(laneCount_, top_ + kVisibleLanes), laneCount_);
-            dl.text(1040, 176, Align::Right, TextStyleId::Caption, p.text3, scroll_.view());
+            dl.text(1040, 174, Align::Right, TextStyleId::Caption, p.text3, scroll_.view());
         }
 
         // Buttons.
@@ -226,6 +216,7 @@ public:
                 continue;
             const int lane = top_ + row;
             focus_ = lane;
+            lastLane_ = lane;
             if (x >= kPlotX)
             {
                 drawing_ = true;
@@ -281,6 +272,7 @@ public:
     }
 
     int laneCount() const noexcept { return laneCount_; }
+    int visibleLanes() const noexcept { return kVisibleLanes; }
 
     // ---- LeaveGuard: BACK on the zoomed lane returns to the lanes (HOME and the other screens leave) ----
     bool mayLeave(std::string_view target) override
@@ -304,7 +296,11 @@ private:
                 return i;
         return -1;
     }
-    int selectedLane() const noexcept { return focus_ >= 0 && focus_ < laneCount_ ? focus_ : (laneCount_ > 0 ? std::min(lastLane_, laneCount_ - 1) : -1); }
+    int selectedLane() const noexcept
+    {
+        return focus_ >= 0 && focus_ < laneCount_ ? focus_
+                                                  : (laneCount_ > 0 ? std::min(lastLane_, laneCount_ - 1) : -1);
+    }
 
     // Lanes (recorded slots + added ones), the pattern length, the strip binding; also keeps the focus valid.
     void refresh() const
@@ -379,8 +375,10 @@ private:
         bound_ = true;
         stripIndex_ ^= 1;
         auto& strip = strips_[static_cast<std::size_t>(stripIndex_)];
-        strip = {"MOTION", {stepSpec_ != nullptr ? stepSpec_->id : std::string_view {},
-                            spec != nullptr ? spec->id : std::string_view {}, "", "", "", ""}, 0};
+        strip = {"MOTION",
+                 {stepSpec_ != nullptr ? stepSpec_->id : std::string_view{},
+                  spec != nullptr ? spec->id : std::string_view{}, "", "", "", ""},
+                 0};
         shell_->bindStrip(&strip);
     }
 
@@ -414,7 +412,8 @@ private:
         auto& sh = *shell_;
         if (item == kRecItem)
         {
-            m1::setTrackParam(sh, "track.motionRec", track_, m1::trackFlag(sh, "track.motionRec", track_) ? 0.0f : 1.0f);
+            m1::setTrackParam(sh, "track.motionRec", track_,
+                              m1::trackFlag(sh, "track.motionRec", track_) ? 0.0f : 1.0f);
             return;
         }
         if (item >= 0 && item < laneCount_) // a push on a lane zooms it
@@ -441,9 +440,9 @@ private:
             if (lane >= 0)
             {
                 const int slot = laneSlot_[static_cast<std::size_t>(lane)];
-                added_ &= ~(std::uint64_t {1} << slot);
-                m2::Session::instance().execute(seqcmd::clearMotion(state_->scene - 1, state_->pattern - 1,
-                                                                    track_ - 1, std::uint64_t {1} << slot));
+                added_ &= ~(std::uint64_t{1} << slot);
+                m2::Session::instance().execute(
+                    seqcmd::clearMotion(state_->scene - 1, state_->pattern - 1, track_ - 1, std::uint64_t{1} << slot));
                 toast(sh, "MOTION CLEARED");
             }
             return;
@@ -472,7 +471,7 @@ private:
         auto& sh = *shell_;
         std::uint64_t present = 0;
         for (int i = 0; i < laneCount_; ++i)
-            present |= std::uint64_t {1} << laneSlot_[static_cast<std::size_t>(i)];
+            present |= std::uint64_t{1} << laneSlot_[static_cast<std::size_t>(i)];
         ListRequest r;
         r.title = "ADD PARAMETER";
         r.grouped = true;
@@ -495,7 +494,7 @@ private:
                          [](const ListItem& a, const ListItem& b) { return a.group < b.group; });
         r.onChoose = [this](int, const ListItem& item)
         {
-            added_ |= std::uint64_t {1} << item.value;
+            added_ |= std::uint64_t{1} << item.value;
             refresh();
             for (int i = 0; i < laneCount_; ++i)
                 if (laneSlot_[static_cast<std::size_t>(i)] == item.value)
@@ -523,7 +522,7 @@ private:
                 return;
             added_ = 0;
             m2::Session::instance().execute(
-                seqcmd::clearMotion(scene, pattern, track, (std::uint64_t {1} << kSlots) - 1));
+                seqcmd::clearMotion(scene, pattern, track, (std::uint64_t{1} << kSlots) - 1));
         };
         shell_->showMessage(std::move(r));
     }
@@ -534,10 +533,7 @@ private:
         const auto* pat = motion::pattern(*shell_);
         return pat != nullptr && seqcmd::lockOf(*pat, step, track_ - 1, static_cast<core::model::LockSlot>(slot), v);
     }
-    float base(const core::ParamSpec& spec) const
-    {
-        return shell_->values().get(spec, motion::scopeOf(*shell_, spec));
-    }
+    float base(const core::ParamSpec& spec) const { return shell_->values().get(spec, motion::scopeOf(*shell_, spec)); }
     void write(int slot, int step, float value) const
     {
         const int steps[1] = {step};
@@ -547,8 +543,6 @@ private:
     }
 
     // ---- geometry ----
-    // A lane's plot in the list (right of its name), the zoomed lane's plot (between the value scale and the step
-    // numbers), and the plot the finger draws on.
     static constexpr RectF listPlot(const RectF& r) noexcept
     {
         return {kPlotX, r.y + kPlotPad, kPlotR - kPlotX, r.h - 2 * kPlotPad};
@@ -570,9 +564,7 @@ private:
         return std::clamp(static_cast<int>((x - plot.x - kPlotPad) / w * static_cast<float>(length_)), 0, length_ - 1);
     }
 
-    // ---- drawing (finger) ----
-    // The finger at (x, y) on a lane: that step gets the value at the finger's height, and the steps a fast swipe
-    // jumped over since the last point get the values on the straight line between the two (one command).
+    // ---- drawing (finger, 0 allocations up to 128 steps) ----
     void drawAt(int lane, float x, float y)
     {
         if (lane < 0 || lane >= laneCount_)
@@ -584,8 +576,8 @@ private:
         const int step = stepAtX(plot, x);
         const auto& spec = *laneSpec_[static_cast<std::size_t>(lane)];
         const int slot = laneSlot_[static_cast<std::size_t>(lane)];
-        std::array<int, core::model::kSteps> steps {};
-        std::array<float, core::model::kSteps> values {};
+        std::array<int, motion::kMaxMotionSteps> steps{};
+        std::array<float, motion::kMaxMotionSteps> values{};
         int n = 0;
         const int from = lastDrawStep_ >= 0 && lastDrawStep_ != step ? lastDrawStep_ : step;
         const int dir = step >= from ? 1 : -1;
@@ -594,7 +586,7 @@ private:
             const float t = step == from ? 1.0f : static_cast<float>(s - from) / static_cast<float>(step - from);
             const float v = motion::valueAt(spec, lastDrawY_ + (y01 - lastDrawY_) * (lastDrawStep_ >= 0 ? t : 1.0f));
             float old = 0;
-            if (! lockAt(slot, s, old) || old != v) // the same value: nothing to write there
+            if (! lockAt(slot, s, old) || old != v)
             {
                 steps[static_cast<std::size_t>(n)] = s;
                 values[static_cast<std::size_t>(n++)] = v;
@@ -606,10 +598,11 @@ private:
         lastDrawStep_ = step;
         lastDrawY_ = y01;
         if (n > 0)
-            m2::Session::instance().execute(seqcmd::editMotion(
-                state_->scene - 1, state_->pattern - 1, track_ - 1,
-                std::span<const int>(steps.data(), static_cast<std::size_t>(n)), static_cast<core::model::LockSlot>(slot),
-                std::span<const float>(values.data(), static_cast<std::size_t>(n))));
+            m2::Session::instance().execute(
+                seqcmd::editMotion(state_->scene - 1, state_->pattern - 1, track_ - 1,
+                                   std::span<const int>(steps.data(), static_cast<std::size_t>(n)),
+                                   static_cast<core::model::LockSlot>(slot),
+                                   std::span<const float>(values.data(), static_cast<std::size_t>(n))));
     }
 
     void drawLane(DrawList& dl, const UiContext& ctx, int row, int lane, std::uint32_t colour) const
@@ -618,17 +611,22 @@ private:
         const auto r = laneRect(row);
         const auto& spec = *laneSpec_[static_cast<std::size_t>(lane)];
         const bool selected = lane == selectedLane();
-        dl.fill(r, selected ? p.surface2 : p.surface1, tk::radiusS);
+        dl.fill({r.x, r.y, r.w, r.h - 2}, selected ? p.surface2 : p.surface1, tk::radiusS);
 
-        // Name and the cursor step's value.
-        dl.text(kNameX, r.y + 20, Align::Left, TextStyleId::Label, p.text1, spec.label);
+        // Lane badge M1..M8 + Name + Cursor step value
+        char tag[16];
+        std::snprintf(tag, sizeof tag, "M%d", lane + 1);
+        dl.fill({kNameX - 8, r.y + 8, 28, 26}, selected ? colour : p.surface3, tk::radiusXs);
+        dl.text(kNameX + 6, r.y + 22, Align::Centre, TextStyleId::Caption, selected ? p.onAccent : p.text2, tag);
+
+        dl.text(kNameX + 28, r.y + 15, Align::Left, TextStyleId::Label, p.text1, spec.label);
         const bool locked = cursorText(lane, valueText_[static_cast<std::size_t>(row)], "%d: %.*s");
-        dl.text(kNameX, r.y + 42, Align::Left, TextStyleId::Caption, locked ? colour : p.text3,
+        dl.text(kNameX + 28, r.y + 33, Align::Left, TextStyleId::Caption, locked ? colour : p.text3,
                 valueText_[static_cast<std::size_t>(row)].view());
 
         drawPlot(dl, ctx, listPlot(r), lane, colour, selected, false);
         if (lane == focus_)
-            draw::focusRing(dl, p, r, tk::radiusS);
+            draw::focusRing(dl, p, {r.x, r.y, r.w, r.h - 2}, tk::radiusS);
     }
 
     // The zoomed lane: name and cursor value above, the value scale left, the step numbers below the plot.
@@ -650,7 +648,6 @@ private:
         dl.text(r.right() - 16, r.y + 24, Align::Right, TextStyleId::Caption, p.text3, "BACK: ALL PARAMETERS");
 
         const auto plot = zoomPlot();
-        // Value scale: top, middle, bottom of the parameter's range, level with the grid lines of drawPlot.
         for (int i = 0; i < 3; ++i)
         {
             const float y01 = 1.0f - 0.5f * static_cast<float>(i);
@@ -660,8 +657,7 @@ private:
             dl.text(plot.x - 12, plot.bottom() - y01 * plot.h, Align::Right, TextStyleId::Caption, p.text2,
                     scaleText_[static_cast<std::size_t>(i)].view());
         }
-        // Step numbers: every step up to 16 steps, else every 4th (the beats).
-        const int every = length_ <= 16 ? 1 : 4;
+        const int every = length_ <= 16 ? 1 : (length_ <= 64 ? 4 : 8);
         for (int s = 0; s < length_; s += every)
         {
             stepNumbers_[static_cast<std::size_t>(s)].format("%d", s + 1);
@@ -672,7 +668,6 @@ private:
         draw::focusRing(dl, p, r, tk::radiusS);
     }
 
-    // "<format>" of the cursor step: its point's value, else the track's own (returns whether the step has a point).
     bool cursorText(int lane, FixedText<40>& text, const char* format) const
     {
         const auto& spec = *laneSpec_[static_cast<std::size_t>(lane)];
@@ -684,8 +679,6 @@ private:
         return locked;
     }
 
-    // A lane's plot: bar lines (zoomed: beat lines and a value grid too), the cursor column, the track's own value
-    // and the motion.
     void drawPlot(DrawList& dl, const UiContext& ctx, const RectF& plot, int lane, std::uint32_t colour, bool cursor,
                   bool zoom) const
     {
@@ -712,25 +705,24 @@ private:
         const float baseY = yOf(base(spec));
         dl.fill({x0, baseY - 0.5f, w, 1}, theme::withOpacity(p.text3, 0.6f));
 
-        // The value each step plays, joined by straight lines (columns of 2 lpx where the line slopes).
-        std::array<float, core::model::kSteps> ys {};
-        std::array<bool, core::model::kSteps> lk {};
+        std::array<float, motion::kMaxMotionSteps> ys{};
+        std::array<bool, motion::kMaxMotionSteps> lk{};
         const auto* pat = motion::pattern(*shell_);
         for (int s = 0; s < length_; ++s)
         {
             float lv = 0;
-            lk[static_cast<std::size_t>(s)] = pat != nullptr && seqcmd::lockOf(*pat, s, track_ - 1,
-                                                                                static_cast<core::model::LockSlot>(slot), lv);
+            lk[static_cast<std::size_t>(s)] =
+                pat != nullptr && seqcmd::lockOf(*pat, s, track_ - 1, static_cast<core::model::LockSlot>(slot), lv);
             ys[static_cast<std::size_t>(s)] = lk[static_cast<std::size_t>(s)] ? yOf(lv) : baseY;
         }
         const auto dim = theme::withOpacity(p.text3, 0.8f);
-        const float thick = zoom ? 3.0f : 2.0f, dot = zoom ? 14.0f : 8.0f;
+        const float thick = zoom ? 3.0f : 2.0f, dot = zoom ? 14.0f : 6.0f;
         for (int s = 0; s + 1 < length_; ++s)
         {
             const bool both = lk[static_cast<std::size_t>(s)] && lk[static_cast<std::size_t>(s + 1)];
             const bool any = lk[static_cast<std::size_t>(s)] || lk[static_cast<std::size_t>(s + 1)];
             if (! any)
-                continue; // the track's own value: already the base line
+                continue;
             segment(dl, stepX(plot, s), ys[static_cast<std::size_t>(s)], stepX(plot, s + 1),
                     ys[static_cast<std::size_t>(s + 1)], both ? colour : dim, thick);
         }
@@ -742,18 +734,15 @@ private:
             }
     }
 
-    // The playhead over `plot`'s steps, from y0 down h (the list: across the visible lanes).
     void drawPlayhead(DrawList& dl, const UiContext& ctx, const RectF& plot, float y0, float h) const
     {
         const auto& feeds = shell_->feeds();
         const auto& ph = feeds.playhead();
         if (state_->playing && feeds.live() && ph.scene == state_->scene - 1 && ph.pattern == state_->pattern - 1 &&
-            ph.step >= 0 && ph.step < length_)
+            ph.step < length_)
             dl.fill({stepX(plot, ph.step) - 1, y0, 2, h}, theme::withOpacity(ctx.palette.playhead, 0.7f));
     }
 
-    // A straight line from (xa, ya) to (xb, yb), t lpx thick: one fill when flat, else one column per 2 lpx of rise
-    // (bounded by the width), so a slope costs a few fills, not one per pixel.
     static void segment(DrawList& dl, float xa, float ya, float xb, float yb, std::uint32_t c, float t)
     {
         const float dx = xb - xa, dy = yb - ya;
@@ -762,7 +751,8 @@ private:
             dl.fill({xa, std::min(ya, yb) - t / 2, dx, t}, c);
             return;
         }
-        const int n = std::clamp(static_cast<int>(std::fabs(dy) / 2.0f) + 1, 1, std::max(1, static_cast<int>(dx / 2.0f)));
+        const int n =
+            std::clamp(static_cast<int>(std::fabs(dy) / 2.0f) + 1, 1, std::max(1, static_cast<int>(dx / 2.0f)));
         const float cw = dx / static_cast<float>(n);
         for (int i = 0; i < n; ++i)
         {
@@ -778,22 +768,22 @@ private:
     mutable int track_ = 1, length_ = 16, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
     mutable int laneCount_ = 0;
     mutable bool fresh_ = true;
-    mutable std::array<int, kSlots> laneSlot_ {};
-    mutable std::array<const core::ParamSpec*, kSlots> laneSpec_ {};
-    mutable std::uint64_t added_ = 0; // lanes added with ADD PARAMETER that hold no point yet
+    mutable std::array<int, kSlots> laneSlot_{};
+    mutable std::array<const core::ParamSpec*, kSlots> laneSpec_{};
+    mutable std::uint64_t added_ = 0;
     mutable const core::ParamSpec* boundSpec_ = nullptr;
     mutable bool bound_ = false;
-    mutable std::array<StripSpec, 2> strips_ {};
+    mutable std::array<StripSpec, 2> strips_{};
     mutable int stripIndex_ = 0;
     bool drawing_ = false;
     int drawLane_ = -1, lastDrawStep_ = -1;
     float lastDrawY_ = 0;
-    mutable FixedText<16> header_ {}, scroll_ {}, stepText_ {};
-    mutable FixedText<64> info_ {};
-    mutable std::array<FixedText<40>, kVisibleLanes> valueText_ {};
-    mutable std::array<FixedText<24>, 3> scaleText_ {};
-    mutable std::array<FixedText<4>, core::model::kSteps> stepNumbers_ {};
-    mutable int zoomSlot_ = -1; // the zoomed lane's lock slot, -1 on the lanes
+    mutable FixedText<16> header_{}, scroll_{}, stepText_{};
+    mutable FixedText<64> info_{};
+    mutable std::array<FixedText<40>, kVisibleLanes> valueText_{};
+    mutable std::array<FixedText<24>, 3> scaleText_{};
+    mutable std::array<FixedText<4>, motion::kMaxMotionSteps> stepNumbers_{};
+    mutable int zoomSlot_ = -1;
 };
 
 std::unique_ptr<Widget> makeMotionBody(const ScreenSpec&, const WidgetArgs& a)
@@ -801,14 +791,29 @@ std::unique_ptr<Widget> makeMotionBody(const ScreenSpec&, const WidgetArgs& a)
     return std::make_unique<MotionBody>(a);
 }
 
-// The cursor column of the MOTION strip (never saved, never sent: the page handles its turns).
 void addMotionParams(core::ParamRegistry& r)
 {
-    r.add({.id = "motion.step", .label = "STEP", .shortLabel = "STEP", .group = "MOTION",
-           .type = core::ParamType::Integer, .minValue = 1, .maxValue = 64, .defaultValue = 1,
-           .scope = core::ParamScope::Global, .storage = {.key = "session.motion.step"}});
+    r.add({.id = "motion.step",
+           .label = "STEP",
+           .shortLabel = "STEP",
+           .group = "MOTION",
+           .type = core::ParamType::Integer,
+           .minValue = 1,
+           .maxValue = 128,
+           .defaultValue = 1,
+           .scope = core::ParamScope::Global,
+           .storage = {.key = "session.motion.step"}});
 }
 } // namespace
+
+namespace motion
+{
+int visibleMotionLanes(const Widget* body) noexcept
+{
+    const auto* b = dynamic_cast<const MotionBody*>(body);
+    return b != nullptr ? b->visibleLanes() : 0;
+}
+} // namespace motion
 } // namespace ui
 
 APP_REGISTER_PARAMS("ui_motion", 9920, &ui::addMotionParams)

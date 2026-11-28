@@ -11,14 +11,16 @@ TEST_CASE("built-in catalogue holds the HOME strip parameters", "[params]")
 {
     const auto& r = core::builtinParams();
     CHECK(r.errors().empty());
-    for (auto id : {"track.volume", "track.pan", "playback.pitch", "playback.timeStretch", "playback.loop", "track.triggerMode"})
+    for (auto id :
+         {"track.volume", "track.pan", "playback.pitch", "playback.timeStretch", "playback.loop", "track.triggerMode"})
         CHECK(r.find(id) != nullptr);
     CHECK(r.find("track.volume")->label == "VOLUME");
     REQUIRE(r.byMidiCc(14).has_value());
     CHECK(r[*r.byMidiCc(14)].id == "playback.timeStretch");
     // The catalogue grows with every feature; the six HOME parameters are always lockable.
     const auto locks = r.lockable();
-    for (auto id : {"track.volume", "track.pan", "playback.pitch", "playback.timeStretch", "playback.loop", "track.triggerMode"})
+    for (auto id :
+         {"track.volume", "track.pan", "playback.pitch", "playback.timeStretch", "playback.loop", "track.triggerMode"})
         CHECK(std::find(locks.begin(), locks.end(), *r.idOf(id)) != locks.end());
     CHECK(r.lfoTargets().size() >= 3);
 }
@@ -27,7 +29,8 @@ TEST_CASE("formatting follows the spec wording", "[params]")
 {
     const auto& r = core::builtinParams();
     char buf[32];
-    auto fmt = [&](const char* id, float v) {
+    auto fmt = [&](const char* id, float v)
+    {
         const int n = r.find(id)->formatValue(v, buf, sizeof buf);
         return std::string(buf, static_cast<std::size_t>(n));
     };
@@ -57,7 +60,8 @@ TEST_CASE("registry rejects bad descriptors", "[params]")
     core::ParamRegistry r;
     CHECK(r.add({.id = "a.b", .label = "AB"}).valid());
     CHECK_FALSE(r.add({.id = "a.b", .label = "AB again"}).valid()); // duplicate id
-    CHECK_FALSE(r.add({.id = "a.c", .label = ""}).valid());          // no caption
-    CHECK_FALSE(r.add({.id = "a.d", .label = "D", .type = core::ParamType::Enum, .minValue = 0, .maxValue = 2}).valid());
+    CHECK_FALSE(r.add({.id = "a.c", .label = ""}).valid());         // no caption
+    CHECK_FALSE(
+        r.add({.id = "a.d", .label = "D", .type = core::ParamType::Enum, .minValue = 0, .maxValue = 2}).valid());
     CHECK(r.errors().size() == 3);
 }

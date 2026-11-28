@@ -43,7 +43,7 @@ public:
     explicit MidiSender(core::midi::MidiHub& hub) : hub_(hub) {}
     ~MidiSender() { stop(); }
     MidiSender(const MidiSender&) = delete;
-    MidiSender& operator= (const MidiSender&) = delete;
+    MidiSender& operator=(const MidiSender&) = delete;
 
     // Message thread: the output port of slot `port` (null = none). The pointer stays owned by the caller, who must
     // clear it here before destroying the port.
@@ -87,19 +87,19 @@ private:
 
     core::midi::MidiHub& hub_;
     std::thread thread_;
-    std::atomic<bool> quit_ {false};
-    std::atomic<int> spinUs_ {100};
-    std::atomic<std::uint32_t> failed_ {0}, hardwareThru_ {0};
+    std::atomic<bool> quit_{false};
+    std::atomic<int> spinUs_{100};
+    std::atomic<std::uint32_t> failed_{0}, hardwareThru_{0};
     core::PiMutex portsMutex_; // message thread ↔ sender only (never the audio thread); priority inheritance
-    std::array<MidiOutput*, kPorts> outputs_ {};
+    std::array<MidiOutput*, kPorts> outputs_{};
     // Sender-thread state.
-    std::array<std::array<core::midi::MidiOutEvent, kRing>, kPorts> ring_ {};
-    std::array<int, kPorts> head_ {}, count_ {};
+    std::array<std::array<core::midi::MidiOutEvent, kRing>, kPorts> ring_{};
+    std::array<int, kPorts> head_{}, count_{};
     // Stats (sender writes, any thread reads; relaxed counters, histogram read racily for a report).
-    std::array<std::atomic<std::uint32_t>, kBins + 1> hist_ {};
-    std::atomic<std::uint64_t> sent_ {0}, late_ {0}, forwarded_ {0}, clocks_ {0}, dropped_ {0}, samples_ {0};
-    std::atomic<double> maxNs_ {0.0};
-    core::SpscQueue<core::midi::MidiOutEvent, 512> now_ {}; // sendNow (message thread → sender)
-    std::atomic<std::uint64_t> sentNow_ {0};
+    std::array<std::atomic<std::uint32_t>, kBins + 1> hist_{};
+    std::atomic<std::uint64_t> sent_{0}, late_{0}, forwarded_{0}, clocks_{0}, dropped_{0}, samples_{0};
+    std::atomic<double> maxNs_{0.0};
+    core::SpscQueue<core::midi::MidiOutEvent, 512> now_{}; // sendNow (message thread → sender)
+    std::atomic<std::uint64_t> sentNow_{0};
 };
 } // namespace io::midi

@@ -22,14 +22,14 @@
 
 namespace engine::midi
 {
-using MidiEvent = core::midi::MidiEvent;       // engine::midi::MidiEvent
+using MidiEvent = core::midi::MidiEvent; // engine::midi::MidiEvent
 using MidiOutEvent = core::midi::MidiOutEvent;
 
 // Host time ↔ engine sample time (audio thread; the sender reads the published anchor).
 class AudioClock
 {
 public:
-    static constexpr double kBandwidthHz = 0.25; // DLL bandwidth: callback jitter filtered, ppm drift followed
+    static constexpr double kBandwidthHz = 0.25;        // DLL bandwidth: callback jitter filtered, ppm drift followed
     static constexpr std::int64_t kResyncNs = 20000000; // a 20 ms error (xrun, device restart) re-anchors
 
     void prepare(double sampleRate) noexcept;
@@ -39,8 +39,7 @@ public:
     core::midi::ClockAnchor anchor() const noexcept { return anchor_; }
     double frameOf(std::int64_t hostNs) const noexcept
     {
-        return static_cast<double>(anchor_.frame) +
-               static_cast<double>(hostNs - anchor_.hostNs) / anchor_.nsPerFrame;
+        return static_cast<double>(anchor_.frame) + static_cast<double>(hostNs - anchor_.hostNs) / anchor_.nsPerFrame;
     }
     int periodFrames() const noexcept { return periodFrames_; }
     bool synthetic() const noexcept { return synthetic_; }
@@ -48,8 +47,8 @@ public:
 private:
     double sampleRate_ = 44100.0;
     double nominalNsPerFrame_ = 1.0e9 / 44100.0;
-    core::midi::ClockAnchor anchor_ {};
-    double predictedNs_ = 0.0;      // DLL: filtered time of anchor_.frame
+    core::midi::ClockAnchor anchor_{};
+    double predictedNs_ = 0.0; // DLL: filtered time of anchor_.frame
     bool init_ = false, synthetic_ = true;
     int periodFrames_ = kBlockFrames;
 };
@@ -65,8 +64,8 @@ struct DueEvent
 class MidiInScheduler
 {
 public:
-    static constexpr int kMaxPending = 512;  // events scheduled for later blocks (≥ 2 periods of a busy stream)
-    static constexpr int kMaxDue = 256;      // events handed out per block; the rest waits for the next block
+    static constexpr int kMaxPending = 512; // events scheduled for later blocks (≥ 2 periods of a busy stream)
+    static constexpr int kMaxDue = 256;     // events handed out per block; the rest waits for the next block
 
     void prepare() noexcept { numPending_ = numDue_ = 0; }
     static int latencyFor(int periodFrames) noexcept

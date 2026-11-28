@@ -16,7 +16,10 @@ namespace ribbontest
 using engine::modulation::ModKind;
 using engine::modulation::ModSource;
 
-inline core::ParamId id(std::string_view name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+inline core::ParamId id(std::string_view name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 struct FakeMatrix
 {
@@ -77,7 +80,7 @@ inline engine::ribbon::RibbonEngine makeRibbon(double rate = 44100.0)
 // A pad event as the router applies it (source Pad).
 inline engine::trigger::TriggerEvent padEvent(int track, bool press, int velocity = 100, int frame = 0)
 {
-    engine::trigger::TriggerEvent e {};
+    engine::trigger::TriggerEvent e{};
     e.track = static_cast<std::uint8_t>(track);
     e.velocity = static_cast<std::uint8_t>(press ? velocity : 0);
     e.kind = press ? engine::trigger::TriggerKind::Full : engine::trigger::TriggerKind::Release;
@@ -92,12 +95,15 @@ inline void press(engine::ribbon::RibbonEngine& r, int track, bool down, int vel
     r.observe(std::span<const engine::trigger::TriggerEvent>(&e, 1), {});
 }
 
-inline void idle(engine::ribbon::RibbonEngine& r) { r.observe({}, {}); }
+inline void idle(engine::ribbon::RibbonEngine& r)
+{
+    r.observe({}, {});
+}
 
 // Block n of a transport running from PPQ 0 at `bpm` (stopped: ppq stays put).
 inline engine::BlockContext block(long n, double bpm, bool playing, double rate = 44100.0)
 {
-    engine::BlockContext c {};
+    engine::BlockContext c{};
     c.sampleRate = rate;
     c.frames = engine::kBlockFrames;
     c.bpm = bpm;

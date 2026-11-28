@@ -20,7 +20,7 @@ struct AmpEnvParams // [scene][track] block; ParamChange target
     std::uint8_t velocity = 127;
     bool velocitySensitive = true, retrigger = false, sync = false, bypass = false;
     EnvCurve attackCurve = EnvCurve::Linear, releaseCurve = EnvCurve::Linear;
-    friend bool operator== (const AmpEnvParams&, const AmpEnvParams&) = default;
+    friend bool operator==(const AmpEnvParams&, const AmpEnvParams&) = default;
 };
 
 enum class AmpEnvField : std::uint8_t
@@ -44,7 +44,7 @@ struct AmpEnvParamId
     AmpEnvField field;
 };
 // Set-up only (string ids never reach the audio thread).
-inline constexpr std::array<AmpEnvParamId, static_cast<std::size_t>(AmpEnvField::Count)> kAmpEnvParamIds {{
+inline constexpr std::array<AmpEnvParamId, static_cast<std::size_t>(AmpEnvField::Count)> kAmpEnvParamIds{{
     {"env.velocity", AmpEnvField::Velocity},
     {"env.attack", AmpEnvField::Attack},
     {"env.hold", AmpEnvField::Hold},

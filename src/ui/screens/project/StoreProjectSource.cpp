@@ -47,8 +47,8 @@ std::optional<st::ProjectInfo> find(st::ProjectStore& store, const ProjectEntry&
 
 core::Result<void> readOnly(const st::ProjectInfo& info)
 {
-    return core::Result<void>::failure(info.name.toStdString() + " is on " + info.location.toStdString()
-                                       + " (read-only): OPEN imports it as a new project");
+    return core::Result<void>::failure(info.name.toStdString() + " is on " + info.location.toStdString() +
+                                       " (read-only): OPEN imports it as a new project");
 }
 
 std::string why(const core::Result<void>& r)
@@ -139,18 +139,18 @@ void StoreProjectSource::open(const ProjectEntry& entry, std::function<void(floa
     job->onProgress = std::move(progress);
     job_ = job;
     auto finished = [this, job, done = std::move(done)](core::Result<void> r, st::LoadReport report)
-                {
-                    if (job_ == job)
-                        job_.reset();
-                    Session::instance().touch();
-                    std::vector<std::string> missing;
-                    for (const auto& ref : report.missing)
-                        missing.push_back(ref.displayName.empty() ? ref.path : ref.displayName);
-                    if (report.cancelled)
-                        done(false, "Loading cancelled", {});
-                    else
-                        done(r.ok(), why(r), std::move(missing));
-                };
+    {
+        if (job_ == job)
+            job_.reset();
+        Session::instance().touch();
+        std::vector<std::string> missing;
+        for (const auto& ref : report.missing)
+            missing.push_back(ref.displayName.empty() ? ref.path : ref.displayName);
+        if (report.cancelled)
+            done(false, "Loading cancelled", {});
+        else
+            done(r.ok(), why(r), std::move(missing));
+    };
     if (info->foreign) // a reference project: imported as a new native project (its file is never written)
         store_.importForeign(*info, job->progress, std::move(finished));
     else
@@ -189,7 +189,7 @@ void StoreProjectSource::save(SaveTarget target, const std::string& name, std::f
 bool StoreProjectSource::remove(const ProjectEntry& entry, std::string& error)
 {
     const auto info = find(store_, entry);
-    const auto r = ! info         ? core::Result<void>::failure("Project not found: " + entry.name)
+    const auto r = ! info          ? core::Result<void>::failure("Project not found: " + entry.name)
                    : info->foreign ? readOnly(*info)
                                    : store_.remove(*info);
     error = why(r);
@@ -199,7 +199,7 @@ bool StoreProjectSource::remove(const ProjectEntry& entry, std::string& error)
 bool StoreProjectSource::rename(const ProjectEntry& entry, const std::string& name, std::string& error)
 {
     const auto info = find(store_, entry);
-    const auto r = ! info         ? core::Result<void>::failure("Project not found: " + entry.name)
+    const auto r = ! info          ? core::Result<void>::failure("Project not found: " + entry.name)
                    : info->foreign ? readOnly(*info)
                                    : store_.rename(*info, toJuce(name));
     error = why(r);

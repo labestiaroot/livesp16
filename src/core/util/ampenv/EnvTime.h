@@ -39,12 +39,12 @@ constexpr StageRange stageRange(EnvStage s) noexcept
 {
     switch (s)
     {
-        case EnvStage::Attack:
-            return {0.0005, 32.0};
-        case EnvStage::Hold:
-            return {0.001, 10.0};
-        case EnvStage::Release:
-            break;
+    case EnvStage::Attack:
+        return {0.0005, 32.0};
+    case EnvStage::Hold:
+        return {0.001, 10.0};
+    case EnvStage::Release:
+        break;
     }
     return {0.001, 20.0};
 }

@@ -25,9 +25,9 @@ struct Rig
 {
     core::CommandBus bus;
     fakes::FakeEngineBridge bridge;
-    ui::input::scenes::SceneSync sync {core::builtinParams(), bridge};
+    ui::input::scenes::SceneSync sync{core::builtinParams(), bridge};
     std::unique_ptr<ui::input::scenes::ScenePatternKeys> keys;
-    engine::PlayheadFeed feed {};
+    engine::PlayheadFeed feed{};
     Rig()
     {
         core::commands::replaceProject(bus, m::newDefaultProject());
@@ -48,7 +48,7 @@ struct Rig
     }
     bool press(io::Control c, bool shift = false)
     {
-        return keys->handle(io::ControlEvent {io::ControlEvent::Kind::Press, c, 127, 0, 0.0}, shift);
+        return keys->handle(io::ControlEvent{io::ControlEvent::Kind::Press, c, 127, 0, 0.0}, shift);
     }
     io::LampFrame lamps(double nowMs = 0.0)
     {
@@ -85,8 +85,7 @@ TEST_CASE("scene.keys: PATTERN mode selects (queued) patterns of the current sce
     CHECK_FALSE(r.press(io::Control::Bar2)); // bar keys stay the sequencer's outside length mode
 }
 
-TEST_CASE("scene.keys: SCENE mode is two-stage; leaving without a pattern restores the previous scene",
-          "[scene][keys]")
+TEST_CASE("scene.keys: SCENE mode is two-stage; leaving without a pattern restores the previous scene", "[scene][keys]")
 {
     Rig r;
     r.feed.scene = 1;
@@ -110,7 +109,7 @@ TEST_CASE("scene.keys: SCENE mode is two-stage; leaving without a pattern restor
     CHECK(r.queued()[0] == 5 * 16 + 8);
     CHECK(r.keys->mode() == KeyMode::ScenePatterns);
     // The engine switched: SwitchDone updates the model's current scene/pattern.
-    engine::EngineEvent done {};
+    engine::EngineEvent done{};
     done.kind = engine::EngineEvent::Kind::SwitchDone;
     done.value = 5 * 16 + 8;
     r.keys->onEngineEvent(done);

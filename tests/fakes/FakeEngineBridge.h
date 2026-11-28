@@ -22,8 +22,8 @@ public:
     // Test side.
     std::vector<engine::EngineMessage> posted;
     std::deque<engine::EngineEvent> events;
-    engine::PlayheadFeed playheadFeed {};
-    engine::MeterFeed meterFeed {};
+    engine::PlayheadFeed playheadFeed{};
+    engine::MeterFeed meterFeed{};
     int applied = 0, retireCalls = 0;
     bool accept = true; // post() result
 };

@@ -33,7 +33,7 @@ public:
 
     std::vector<std::string> rendererOrder() const override
     {
-        std::vector<std::string> order {"soft"};
+        std::vector<std::string> order{"soft"};
         // gl-x11 exists where gldispatch does: the app on a Linux host with EGL/GLES2 headers links both the GLES2
         // renderer library and GlDispatch.cpp (app/CMakeLists.txt); the test executables link neither.
         if (common::glBinding().load != nullptr)
@@ -46,7 +46,8 @@ public:
         ui::RendererEnv env;
         env.width = width();
         env.height = height();
-        env.loadGl = [](std::string_view flavour, std::string& error) {
+        env.loadGl = [](std::string_view flavour, std::string& error)
+        {
             if (flavour != "x11")
             {
                 error = "linux: no GL flavour '" + std::string(flavour) + "' (only x11: EGL on the window)";
@@ -58,12 +59,14 @@ public:
             setenv("EGL_PLATFORM", "x11", 0); // Mesa: the native display is an X11 Display* (a user value wins)
             return gl.load("mesa", gldispatch::kMesa, error);
         };
-        env.glReport = [] {
+        env.glReport = []
+        {
             const auto& gl = common::glBinding();
             return gl.report != nullptr ? gl.report() : std::string("no gldispatch");
         };
         auto window = window_;
-        env.nativeWindow = [window](std::string_view kind, std::string& error) -> std::optional<ui::NativeWindow> {
+        env.nativeWindow = [window](std::string_view kind, std::string& error) -> std::optional<ui::NativeWindow>
+        {
             if (kind != "x11")
                 return error = "linux: no native window of kind " + std::string(kind), std::nullopt;
             auto x = window->open(error);
@@ -77,7 +80,8 @@ public:
             nw.owner = x;
             return nw;
         };
-        env.windowPresenter = [window](std::string& error) -> std::unique_ptr<ui::PixelPresenter> {
+        env.windowPresenter = [window](std::string& error) -> std::unique_ptr<ui::PixelPresenter>
+        {
             auto x = window->open(error);
             if (! x)
                 return nullptr;

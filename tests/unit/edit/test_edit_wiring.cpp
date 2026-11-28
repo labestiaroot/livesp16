@@ -22,7 +22,7 @@ namespace
 {
 io::ControlEvent ev(io::ControlEvent::Kind k, io::Control c)
 {
-    return io::ControlEvent {k, c, 127, 0, 0.0};
+    return io::ControlEvent{k, c, 127, 0, 0.0};
 }
 void tap(ui::input::scenes::ScenePatternKeys& keys, io::Control c)
 {
@@ -38,11 +38,13 @@ TEST_CASE("edit.wiring: hold the current pattern key and press others: the chain
     std::vector<core::chain::ChainPlan> posted;
     keys.setChainSink([&posted](const core::chain::ChainPlan& p) { posted.push_back(p); });
     std::vector<int> queued;
-    auto sub = b.bus.observe("queue[", [&queued](const core::ChangeSet& c) {
-        for (const auto& p : c.paths())
-            if (auto v = sc::queueValueOf(p))
-                queued.push_back(*v);
-    });
+    auto sub = b.bus.observe("queue[",
+                             [&queued](const core::ChangeSet& c)
+                             {
+                                 for (const auto& p : c.paths())
+                                     if (auto v = sc::queueValueOf(p))
+                                         queued.push_back(*v);
+                             });
     tap(keys, io::Control::Pattern); // PATTERN mode; current = pattern 1
     using K = io::ControlEvent::Kind;
     keys.handle(ev(K::Press, io::step(1)), false);
@@ -53,14 +55,14 @@ TEST_CASE("edit.wiring: hold the current pattern key and press others: the chain
     core::commands::flushNotifications(b.bus);
     REQUIRE(posted.size() == 1);
     CHECK(posted[0].length == 4);
-    CHECK(std::vector<int>(posted[0].patterns.begin(), posted[0].patterns.begin() + 4) == std::vector<int> {0, 1, 1, 3});
+    CHECK(std::vector<int>(posted[0].patterns.begin(), posted[0].patterns.begin() + 4) == std::vector<int>{0, 1, 1, 3});
     CHECK(queued.empty()); // building a chain selects nothing
     // The current key alone: the plain press (SCN-021 cancel) and the chain is cleared.
     tap(keys, io::step(1));
     core::commands::flushNotifications(b.bus);
     REQUIRE(posted.size() == 2);
     CHECK(posted[1].length == 0);
-    CHECK(queued == std::vector<int> {0});
+    CHECK(queued == std::vector<int>{0});
     // A plain selection of another pattern: selected at once, no chain to clear.
     tap(keys, io::step(3));
     core::commands::flushNotifications(b.bus);

@@ -12,7 +12,7 @@
 
 namespace
 {
-const platform::Settings kDefaults {{"render", "auto"}, {"audio", "1"}, {"dev_kit", ""}, {"diag_interval", "10"}};
+const platform::Settings kDefaults{{"render", "auto"}, {"audio", "1"}, {"dev_kit", ""}, {"diag_interval", "10"}};
 
 std::filesystem::path tempFile(const char* name, const std::string& text)
 {
@@ -96,8 +96,9 @@ TEST_CASE("app settings: defaults, then the file, then the environment", "[app][
     CHECK(origin.fileKeys == 3);
     CHECK(origin.envKeys == 2);
     const std::string line = app::describeSettings(s, kDefaults, origin);
-    CHECK(line == "file=" + file.string() + " (read) file_keys=3 env_keys=2 | dev_kit=Samples/TestKit diag_interval=5 "
-                                            "render=soft scale=3");
+    CHECK(line == "file=" + file.string() +
+                      " (read) file_keys=3 env_keys=2 | dev_kit=Samples/TestKit diag_interval=5 "
+                      "render=soft scale=3");
     std::filesystem::remove(file);
 
     app::SettingsOrigin none;
@@ -105,8 +106,9 @@ TEST_CASE("app settings: defaults, then the file, then the environment", "[app][
     const auto d = app::loadSettings(kDefaults, "/nonexistent/dir/x.conf", "APPX", noEnv, &none);
     CHECK(d == kDefaults);
     CHECK_FALSE(none.fileFound);
-    CHECK(app::describeSettings(d, kDefaults, none) == "file=/nonexistent/dir/x.conf (missing) file_keys=0 env_keys=0 | "
-                                                       "(defaults)");
+    CHECK(app::describeSettings(d, kDefaults, none) ==
+          "file=/nonexistent/dir/x.conf (missing) file_keys=0 env_keys=0 | "
+          "(defaults)");
 }
 
 TEST_CASE("app settings: the SETTINGS line quotes values with blanks", "[app][settings]")
@@ -117,8 +119,8 @@ TEST_CASE("app settings: the SETTINGS line quotes values with blanks", "[app][se
     s["render"] = ""; // differs from the default "auto": shown as ""
     app::SettingsOrigin o;
     o.file = "/f.conf";
-    CHECK(app::describeSettings(s, kDefaults, o)
-          == "file=/f.conf (missing) file_keys=0 env_keys=0 | dev_kit=x input_script=\"/a b/c.txt\" render=\"\"");
+    CHECK(app::describeSettings(s, kDefaults, o) ==
+          "file=/f.conf (missing) file_keys=0 env_keys=0 | dev_kit=x input_script=\"/a b/c.txt\" render=\"\"");
 }
 
 TEST_CASE("app settings: file keys are exported for code that reads its own variables", "[app][settings]")

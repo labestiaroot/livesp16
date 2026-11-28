@@ -19,11 +19,15 @@
 
 namespace miditest
 {
-inline core::ParamId id(std::string_view name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+inline core::ParamId id(std::string_view name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 inline const core::midi::CcTable& table()
 {
-    static const core::midi::CcTable t = [] {
+    static const core::midi::CcTable t = []
+    {
         core::midi::CcTable x;
         io::midi::buildCcTable(core::builtinParams(), x);
         return x;
@@ -33,7 +37,7 @@ inline const core::midi::CcTable& table()
 
 inline std::unique_ptr<engine::Engine> make(double rate = 44100.0)
 {
-    engine::EngineSetup s {[](std::string_view i) { return core::builtinParams().idOf(i).value_or(core::ParamId {}); }};
+    engine::EngineSetup s{[](std::string_view i) { return core::builtinParams().idOf(i).value_or(core::ParamId{}); }};
     for (const auto& spec : core::builtinParams().all())
         s.paramIds.push_back(spec.id);
     s.fxInternalIndex = core::fx::internalIndexTable(core::builtinParams());
@@ -95,7 +99,7 @@ struct Driver
     void runDevicePeriod(std::int64_t hostTime = 0)
     {
         float* out[12] = {l.data(), r.data()};
-        e.process(engine::AudioIO {out, 1, nullptr, 0, period, static_cast<std::uint64_t>(hostTime)});
+        e.process(engine::AudioIO{out, 1, nullptr, 0, period, static_cast<std::uint64_t>(hostTime)});
     }
     void collect()
     {
@@ -111,7 +115,7 @@ struct Driver
     }
     void param(std::string_view name, std::uint16_t scope, float value)
     {
-        e.bridge().post(engine::ParamChange {id(name), scope, value, 0});
+        e.bridge().post(engine::ParamChange{id(name), scope, value, 0});
         runPeriod();
     }
 };

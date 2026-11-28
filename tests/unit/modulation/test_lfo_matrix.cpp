@@ -48,11 +48,20 @@ struct RecordingSink final : engine::modulation::ParamStateSink
     void release(int track, core::ParamId dest) noexcept override { calls.push_back({track, dest, {}, true}); }
 };
 
-core::ParamId id(std::string_view s) { return fxtest::idOf(s); }
+core::ParamId id(std::string_view s)
+{
+    return fxtest::idOf(s);
+}
 
-int typeOf(const FxSlotBank& bank, std::string_view effect) { return engine::fx::typeIndexOf(bank.insertTypes(), effect); }
+int typeOf(const FxSlotBank& bank, std::string_view effect)
+{
+    return engine::fx::typeIndexOf(bank.insertTypes(), effect);
+}
 
-constexpr std::uint16_t scope(int scene, int track) { return static_cast<std::uint16_t>((scene << 4) | track); }
+constexpr std::uint16_t scope(int scene, int track)
+{
+    return static_cast<std::uint16_t>((scene << 4) | track);
+}
 } // namespace
 
 TEST_CASE("modulation.matrix: offsets sum, Override replaces the base, the clamp holds (FX-084)", "[modulation]")
@@ -116,17 +125,17 @@ TEST_CASE("modulation.matrix: offsets sum, Override replaces the base, the clamp
     CHECK(sink.calls.size() == 1);
     // Fixed slots: 8 destinations per track, the 9th is refused; invalid input is refused.
     for (std::uint16_t i = 0; i < 8; ++i)
-        CHECK(m.set(0, core::ParamId {i}, ModSource::Ribbon, ModKind::Override, 0.5f));
-    CHECK_FALSE(m.set(0, core::ParamId {8}, ModSource::Ribbon, ModKind::Override, 0.5f));
+        CHECK(m.set(0, core::ParamId{i}, ModSource::Ribbon, ModKind::Override, 0.5f));
+    CHECK_FALSE(m.set(0, core::ParamId{8}, ModSource::Ribbon, ModKind::Override, 0.5f));
     CHECK_FALSE(m.set(16, pitch, ModSource::Lfo, ModKind::Offset, 0.1f));
-    CHECK_FALSE(m.set(1, core::ParamId {}, ModSource::Lfo, ModKind::Offset, 0.1f));
+    CHECK_FALSE(m.set(1, core::ParamId{}, ModSource::Lfo, ModKind::Offset, 0.1f));
     m.clearAll(ModSource::Ribbon);
     m.applyBlock(bank, sink);
     CHECK(m.activeDestinations(0) == 0);
     // A destination the sink does not know is kept (nothing applied) and never released.
     sink.known = false;
     sink.calls.clear();
-    m.set(5, core::ParamId {1}, ModSource::Lfo, ModKind::Offset, 0.3f);
+    m.set(5, core::ParamId{1}, ModSource::Lfo, ModKind::Offset, 0.3f);
     m.applyBlock(bank, sink);
     m.clear(5, ModSource::Lfo);
     m.applyBlock(bank, sink);
@@ -208,7 +217,8 @@ TEST_CASE("modulation.fx: an FX destination of another effect type changes nothi
                 la[i] = lb[i] = core::lfo::bipolar(noise) * 0.5f;
                 ra[i] = rb[i] = -la[i];
             }
-            const engine::BlockContext bc {44100.0, 64, 0, 0, 120, false, false, false, 0, {}, static_cast<std::uint64_t>(block)};
+            const engine::BlockContext bc{
+                44100.0, 64, 0, 0, 120, false, false, false, 0, {}, static_cast<std::uint64_t>(block)};
             const auto pa = a->beginBlock(bc, 0);
             const auto pb = b->beginBlock(bc, 0);
             a->processInsert(2, la, ra, pa);
@@ -231,7 +241,8 @@ TEST_CASE("modulation.fx: an FX destination of another effect type changes nothi
     CHECK(m.modulated(2, stale));
 }
 
-TEST_CASE("modulation.sink: the engine's track destinations (pitch, envelope, strip) with the clamp", "[modulation][lfo]")
+TEST_CASE("modulation.sink: the engine's track destinations (pitch, envelope, strip) with the clamp",
+          "[modulation][lfo]")
 {
     engine::bridge::ParamBindings bindings;
     using T = engine::bridge::ParamTarget;
@@ -263,14 +274,14 @@ TEST_CASE("modulation.sink: the engine's track destinations (pitch, envelope, st
     using engine::modulation::AmpEnvField;
     auto& env = sources->env;
     CHECK(sink.modulate(1, id("env.attack"), up));
-    CHECK(env.params(1).attack == 100);                          // the stored value stays unmodulated
-    CHECK(env.modulated(1, AmpEnvField::Attack, 100) == 127);    // clamp(100/127 + 1) · 127
-    CHECK(env.modulated(1, AmpEnvField::Attack, 20) == 127);     // a step's lock is modulated too (FX-084)
+    CHECK(env.params(1).attack == 100);                       // the stored value stays unmodulated
+    CHECK(env.modulated(1, AmpEnvField::Attack, 100) == 127); // clamp(100/127 + 1) · 127
+    CHECK(env.modulated(1, AmpEnvField::Attack, 20) == 127);  // a step's lock is modulated too (FX-084)
     ModValue down;
     down.offset01 = -0.25f;
     CHECK(sink.modulate(1, id("env.release"), down));
-    CHECK(env.modulated(1, AmpEnvField::Release, 120) == 88);   // 120 − 0.25 · 128
-    CHECK(env.modulated(1, AmpEnvField::Release, 64) == 32);    // on a locked RELEASE of 64
+    CHECK(env.modulated(1, AmpEnvField::Release, 120) == 88); // 120 − 0.25 · 128
+    CHECK(env.modulated(1, AmpEnvField::Release, 64) == 32);  // on a locked RELEASE of 64
     sink.release(1, id("env.release"));
     CHECK(env.modulated(1, AmpEnvField::Release, 120) == 120);
     CHECK(env.params(1).release == 120);
@@ -305,9 +316,9 @@ TEST_CASE("lfo.stage: restarts per Mode / Trigger On, bypass, destination change
     stage->setParam(LfoField::Destination, scope(0, 0), static_cast<float>(pitch.value));
     stage->setParam(LfoField::Shape, scope(0, 0), static_cast<float>(engine::modulation::LfoShape::Saw));
     stage->setParam(LfoField::Depth, scope(0, 0), 127.0f);
-    stage->setParam(LfoField::Speed, scope(0, 0), 127.0f); // 40 Hz
+    stage->setParam(LfoField::Speed, scope(0, 0), 127.0f);     // 40 Hz
     stage->setParam(LfoField::TriggerMode, scope(0, 0), 1.0f); // TRIGGER
-    engine::BlockContext ctx {44100.0, 64, 0, 0, 120, false, false, false, 0, {}, 0};
+    engine::BlockContext ctx{44100.0, 64, 0, 0, 120, false, false, false, 0, {}, 0};
     {
         core::rt::ScopedRealtimeThread rt;
         for (int b = 0; b < 10; ++b)
@@ -319,13 +330,13 @@ TEST_CASE("lfo.stage: restarts per Mode / Trigger On, bypass, destination change
     CHECK(before > 0.5);
 
     // A Half step does not restart in FULL mode; a Full one does.
-    TriggerEvent half {0, 100, 0, TriggerKind::Half, TriggerSource::Sequencer, 10, true, nullptr};
-    TriggerEvent full {0, 100, 0, TriggerKind::Full, TriggerSource::Pad, 10, true, nullptr};
+    TriggerEvent half{0, 100, 0, TriggerKind::Half, TriggerSource::Sequencer, 10, true, nullptr};
+    TriggerEvent full{0, 100, 0, TriggerKind::Full, TriggerSource::Pad, 10, true, nullptr};
     stage->process(ctx, 0, {&half, 1}, m);
     CHECK(stage->lfo(0).elapsed() > before);
     stage->process(ctx, 0, {&full, 1}, m);
     CHECK(stage->lfo(0).elapsed() == 0.0);
-    CHECK(stage->lfo(0).rawValue() == 1.0f); // saw at phase offset 0
+    CHECK(stage->lfo(0).rawValue() == 1.0f);                 // saw at phase offset 0
     stage->setParam(LfoField::TriggerOn, scope(0, 0), 1.0f); // FULL & HALF
     stage->process(ctx, 0, {}, m);
     stage->process(ctx, 0, {&half, 1}, m);
@@ -362,12 +373,12 @@ TEST_CASE("lfo.stage: restarts per Mode / Trigger On, bypass, destination change
     CHECK(m.modulated(0, volume));
 
     // Step locks (slots 18–20): depth locked to 0 on one step clears the contribution; the next step reverts it.
-    float values[35] {};
-    std::uint8_t change[35] {};
+    float values[35]{};
+    std::uint8_t change[35]{};
     values[engine::modulation::kLockSlotLfoDepth] = 0.0f;
-    engine::trigger::LockSet locks {1ull << engine::modulation::kLockSlotLfoDepth, values, change};
-    TriggerEvent locked {0, 100, 0, TriggerKind::Full, TriggerSource::Sequencer, 0, true, &locks};
-    TriggerEvent plain {0, 100, 0, TriggerKind::Full, TriggerSource::Sequencer, 0, true, nullptr};
+    engine::trigger::LockSet locks{1ull << engine::modulation::kLockSlotLfoDepth, values, change};
+    TriggerEvent locked{0, 100, 0, TriggerKind::Full, TriggerSource::Sequencer, 0, true, &locks};
+    TriggerEvent plain{0, 100, 0, TriggerKind::Full, TriggerSource::Sequencer, 0, true, nullptr};
     stage->process(ctx, 3, {&locked, 1}, m);
     CHECK(stage->lfo(0).depth() == 0.0f);
     CHECK_FALSE(m.modulated(0, volume));
@@ -397,7 +408,7 @@ struct MotionStep // track 2 with a motion step locking VOLUME 40 and PITCH +12 
     std::unique_ptr<engine::trigger::SourceSet> sources = std::make_unique<engine::trigger::SourceSet>();
     std::unique_ptr<engine::mixer::Mixer> mixer = std::make_unique<engine::mixer::Mixer>();
     engine::modulation::TrackModSink sink;
-    std::array<float, 64> values {};
+    std::array<float, 64> values{};
     engine::trigger::LockSet locks;
     MotionStep()
     {
@@ -411,11 +422,13 @@ struct MotionStep // track 2 with a motion step locking VOLUME 40 and PITCH +12 
         sink.beginBlock(0, 120.0);
         values[engine::mixer::kLockVolume] = 40.0f;
         values[engine::voice::lockslot::Pitch] = 12.0f;
-        locks.mask = std::uint64_t {1} << engine::mixer::kLockVolume | std::uint64_t {1} << engine::voice::lockslot::Pitch;
+        locks.mask = std::uint64_t{1} << engine::mixer::kLockVolume | std::uint64_t{1}
+                                                                          << engine::voice::lockslot::Pitch;
         locks.values = values.data();
         mixer->applyLocks(track, &locks, 0);
-        engine::trigger::TriggerEvent e {static_cast<std::uint8_t>(track), 100, 0, engine::trigger::TriggerKind::LockOnly,
-                                         engine::trigger::TriggerSource::Sequencer, 0, false, &locks};
+        engine::trigger::TriggerEvent e{
+            static_cast<std::uint8_t>(track),          100, 0,     engine::trigger::TriggerKind::LockOnly,
+            engine::trigger::TriggerSource::Sequencer, 0,   false, &locks};
         source().onEvent(e, core::model::TriggerMode::OneShot);
     }
     engine::trigger::TrackSource& source() { return sources->sources[static_cast<std::size_t>(track)]; }
@@ -431,7 +444,7 @@ TEST_CASE("modulation.sink: a strip value with a step lock, an LFO and a touch s
     lfo.offset01 = 10.0f / 127.0f;
     f.sink.modulate(track, id("track.volume"), lfo);
     CHECK(f.mixer->applied(track).volume == 50); // around the lock, not the stored 100
-    ModValue user = lfo; // + a USER item at the middle: absolute, then the LFO on top
+    ModValue user = lfo;                         // + a USER item at the middle: absolute, then the LFO on top
     user.hasOverride = true;
     user.override01 = 0.5f;
     f.sink.modulate(track, id("track.volume"), user);

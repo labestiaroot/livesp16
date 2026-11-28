@@ -69,17 +69,17 @@ public:
     SceneEditor(CommandBus& bus, WorkerPool& workers, const Clock* clock = nullptr);
     ~SceneEditor();
     SceneEditor(const SceneEditor&) = delete;
-    SceneEditor& operator= (const SceneEditor&) = delete;
+    SceneEditor& operator=(const SceneEditor&) = delete;
 
-    void copy(const EditRef& src);                       // EDT-001/010: one clipboard, overwritten
-    bool canPaste(const EditRef& dst) const noexcept;    // EDT-011: clipboard not empty, the kind matches
-    void paste(const EditRef& dst, Done done = {});      // async (EDT-004), one undo step
+    void copy(const EditRef& src);                                // EDT-001/010: one clipboard, overwritten
+    bool canPaste(const EditRef& dst) const noexcept;             // EDT-011: clipboard not empty, the kind matches
+    void paste(const EditRef& dst, Done done = {});               // async (EDT-004), one undo step
     void swapTracks(int scene, int a, int b, bool withSequences); // EDT-002
-    bool swap(const EditRef& a, const EditRef& b);       // same family (Scene / Pattern / Track / Sequence)
-    void reset(const EditRef& target);                   // EDT-003 / EDT-012
+    bool swap(const EditRef& a, const EditRef& b);                // same family (Scene / Pattern / Track / Sequence)
+    void reset(const EditRef& target);                            // EDT-003 / EDT-012
 
     bool busy() const noexcept { return ! jobs_.empty(); }
-    bool busyIndicator(double nowMs) const noexcept;     // busy for more than kBusyAfterMs
+    bool busyIndicator(double nowMs) const noexcept; // busy for more than kBusyAfterMs
     bool busyIndicator() const noexcept { return busyIndicator(clock_->nowMs()); }
     int pending() const noexcept { return static_cast<int>(jobs_.size()); }
 

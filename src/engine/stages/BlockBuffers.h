@@ -31,30 +31,30 @@ constexpr int kInsertsPerTrack = 2; // InsertFx1 → InsertFx2 (audio-engine.md 
 
 struct BlockBuffers
 {
-    std::array<StereoBlock, kTracks> track {}; // step 8: one planar stereo block per track
-    std::uint32_t activeTracks = 0;            // bit t = track t produced audio this block
-    StereoBlock mainBus {}, sendBus {}, aux {}, master {};
+    std::array<StereoBlock, kTracks> track{}; // step 8: one planar stereo block per track
+    std::uint32_t activeTracks = 0;           // bit t = track t produced audio this block
+    StereoBlock mainBus{}, sendBus{}, aux{}, master{};
     bool sendActive = false, auxActive = false;
     const float* inputL = nullptr; // audio input (Thru tracks, input monitor), one block late; null = no input
     const float* inputR = nullptr;
     // Step 12: the block each logical output port plays this block; null = silent (the adapter writes zeros).
-    std::array<const float*, 2 * kPorts> port {};
+    std::array<const float*, 2 * kPorts> port{};
 
     // The fields BlockContext (frozen) cannot carry. Filled by step 3 (transport: preCount),
     // step 5 (scene/pattern switcher: scene, pattern, patternStartPpq, boundary, sceneChanged); read by step 6
     // (sequencer), the mixer (pattern mute/solo) and step 14 (PlayheadFeed). One writer per field.
     struct Timing
     {
-        std::uint8_t scene = 0, pattern = 0;   // current scene / pattern this block
-        double patternStartPpq = 0.0;          // PPQ at which the current pattern's step 1 started
+        std::uint8_t scene = 0, pattern = 0; // current scene / pattern this block
+        double patternStartPpq = 0.0;        // PPQ at which the current pattern's step 1 started
         struct Boundary
         {
-            bool has = false;                  // a queued switch lands inside this block
-            std::uint8_t frame = 0;            // 0–63
+            bool has = false;       // a queued switch lands inside this block
+            std::uint8_t frame = 0; // 0–63
             double ppq = 0.0;
         } boundary;
-        bool preCount = false;                 // recording pre-count running (transport plays no pattern)
-        bool sceneChanged = false;             // the scene changed at the start or at the boundary of this block
+        bool preCount = false;     // recording pre-count running (transport plays no pattern)
+        bool sceneChanged = false; // the scene changed at the start or at the boundary of this block
     } timing;
 };
 } // namespace engine::stages

@@ -5,8 +5,8 @@
 #include "core/commands/SetParam.h"
 #include "core/commands/UndoStack.h"
 #include "core/model/Project.h"
-#include "tests/fakes/FakeClock.h"
 #include "tests/bench/harness/Bench.h"
+#include "tests/fakes/FakeClock.h"
 
 #include <catch2/catch_test_macros.hpp>
 

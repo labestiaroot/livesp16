@@ -134,7 +134,7 @@ private:
     }
 
     core::midi::MidiHub& hub_;
-    core::midi::CcTable table_ {};
+    core::midi::CcTable table_{};
     // The slot names for UTILITY (io::midi::portNames), republished only when one changed (no allocation per frame).
     void publishPorts()
     {
@@ -156,7 +156,7 @@ private:
             names.pop_back();
         publishPortNames(std::move(names));
     }
-    std::array<std::string, MidiService::kPorts> published_ {};
+    std::array<std::string, MidiService::kPorts> published_{};
     std::unique_ptr<MidiService> service_;
     double last_ = 0;
 };

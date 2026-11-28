@@ -22,7 +22,7 @@ struct RegionFrames
 {
     std::int64_t start = 0, loopStart = 0, length = kWholeSample;
     constexpr std::int64_t end() const noexcept { return start + length; }
-    friend constexpr bool operator== (const RegionFrames&, const RegionFrames&) = default;
+    friend constexpr bool operator==(const RegionFrames&, const RegionFrames&) = default;
 };
 
 constexpr std::int64_t clampFrame(std::int64_t v, std::int64_t lo, std::int64_t hi) noexcept
@@ -44,8 +44,8 @@ constexpr RegionFrames clampRegion(RegionFrames r, std::int64_t frames) noexcept
 
 constexpr bool validRegion(const RegionFrames& r, std::int64_t frames) noexcept
 {
-    return frames > 0 && r.start >= 0 && r.length >= 1 && r.end() <= frames && r.loopStart >= r.start
-        && r.loopStart < r.end();
+    return frames > 0 && r.start >= 0 && r.length >= 1 && r.end() <= frames && r.loopStart >= r.start &&
+           r.loopStart < r.end();
 }
 
 // Frames per coarse encoder detent (PLY-002).

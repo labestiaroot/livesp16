@@ -6,13 +6,13 @@
 //   kernels        NEON vs scalar blend kernels (bit-exact, tests/unit/render/test_blend.cpp)
 //   atlas          build from the embedded fonts vs load from the cache
 #include "core/params/ParamRegistry.h"
+#include "tests/bench/harness/Bench.h"
 #include "tests/fakes/FakeEngineBridge.h"
 #include "tests/unit/render/RenderFixtures.h"
 #include "ui/render/GlyphAtlas.h"
 #include "ui/render/OffscreenRenderer.h"
 #include "ui/render/simd/Blend.h"
 #include "ui/shell/Root.h"
-#include "tests/bench/harness/Bench.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
@@ -102,7 +102,8 @@ TEST_CASE("bench render: idle HOME with damage tracking vs full redraw (soft, 80
                   bench::msToCycles(still.p95));
     bench::record("render_idle_home_meters", bench::msToCycles(1.0), bench::msToCycles(meters.avg),
                   bench::msToCycles(meters.p95));
-    bench::record("render_full_home", bench::msToCycles(16.7), bench::msToCycles(full.avg), bench::msToCycles(full.p95));
+    bench::record("render_full_home", bench::msToCycles(16.7), bench::msToCycles(full.avg),
+                  bench::msToCycles(full.p95));
     CHECK(meters.avg <= 1.0);               // redraw budget (the host is faster than the A9: this only guards)
     CHECK(meters.damagedShare < 0.05);      // meters only
     CHECK(meters.raster * 4 < full.raster); // damage pays

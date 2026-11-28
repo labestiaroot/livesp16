@@ -7,6 +7,7 @@
 #include "ui/descriptors/ScreenSpec.h"
 #include "ui/descriptors/SettingsSpec.h"
 #include "ui/screens/sequence/M2Session.h"
+#include "ui/screens/utility/PrefAccess.h"
 #include "ui/screens/utility/UtilityEnv.h"
 #include "ui/shell/Layout.h"
 #include "ui/shell/ParamAccess.h"
@@ -40,7 +41,10 @@ constexpr float kX = 16, kW = 1240, kTitleW = 1248, kListY = 200, kListBottom = 
 constexpr float kValueX = 664, kDividerX = 640, kCellX = 648, kCellW = 600;
 constexpr int kInlineMax = 8; // UID-878: more values than this open a ListPopup
 
-bool startsWith(std::string_view s, std::string_view p) noexcept { return s.substr(0, p.size()) == p; }
+bool startsWith(std::string_view s, std::string_view p) noexcept
+{
+    return s.substr(0, p.size()) == p;
+}
 
 // MIDI OUT MODE (DIN) / (USB), manual 1.60 p.12 (core::midi::legalPortMode: A = the DIN input "MIDI IN", B = USB IN).
 constexpr ValueChoice kDinOutModes[] = {
@@ -138,25 +142,25 @@ void addRegistered(std::string_view page, std::vector<SettingsRow>& out, const c
             r.label = std::string(spec.label);
             switch (spec.kind)
             {
-                case SettingsRowSpec::Kind::Value:
-                    r.kind = SettingsRow::Kind::Value;
-                    r.bind = resolve(spec.binds, params);
-                    if (spec.infoSource == "needs:sync.link")
-                        r.needs = "sync.link";
-                    break;
-                case SettingsRowSpec::Kind::Action:
-                    r.kind = SettingsRow::Kind::Action;
-                    if (startsWith(spec.opens, "action:"))
-                        r.action = std::string(spec.opens.substr(7));
-                    else
-                        r.opens = std::string(spec.opens);
-                    if (! startsWith(spec.infoSource, "needs:")) // a condition, not a value to show
-                        r.info = std::string(spec.infoSource);
-                    break;
-                case SettingsRowSpec::Kind::Info:
-                    r.kind = SettingsRow::Kind::Info;
+            case SettingsRowSpec::Kind::Value:
+                r.kind = SettingsRow::Kind::Value;
+                r.bind = resolve(spec.binds, params);
+                if (spec.infoSource == "needs:sync.link")
+                    r.needs = "sync.link";
+                break;
+            case SettingsRowSpec::Kind::Action:
+                r.kind = SettingsRow::Kind::Action;
+                if (startsWith(spec.opens, "action:"))
+                    r.action = std::string(spec.opens.substr(7));
+                else
+                    r.opens = std::string(spec.opens);
+                if (! startsWith(spec.infoSource, "needs:")) // a condition, not a value to show
                     r.info = std::string(spec.infoSource);
-                    break;
+                break;
+            case SettingsRowSpec::Kind::Info:
+                r.kind = SettingsRow::Kind::Info;
+                r.info = std::string(spec.infoSource);
+                break;
             }
             rows.push_back(std::move(r));
         }
@@ -169,7 +173,8 @@ void addRegistered(std::string_view page, std::vector<SettingsRow>& out, const c
     }
 }
 
-// ---- the remembered focus (UI-009, UID-879), per shell state and page ------------------------------------------------
+// ---- the remembered focus (UI-009, UID-879), per shell state and page
+// ------------------------------------------------
 std::map<std::pair<const void*, std::string>, int>& memory()
 {
     static std::map<std::pair<const void*, std::string>, int> m;
@@ -231,11 +236,23 @@ public:
     }
 
     RectF bounds() const noexcept override { return {kX, L::contentTop, kTitleW, L::contentH}; }
-    bool dirty(double) const override { return diskArrived_; }
+    bool dirty(double nowMs) const override
+    {
+        if (diskArrived_)
+            return true;
+        if (page_ == "utility.proDjLink" && (nowMs - lastNetRefreshMs_ >= 150.0 || lastNetRefreshMs_ < 0.0))
+            return true;
+        return false;
+    }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         diskArrived_ = false;
+        if (page_ == "utility.proDjLink" && (ctx.nowMs - lastNetRefreshMs_ >= 150.0 || lastNetRefreshMs_ < 0.0))
+        {
+            lastNetRefreshMs_ = ctx.nowMs;
+            refreshInfo();
+        }
         const auto& p = ctx.palette;
         // PanelTitle (project.md): the page name; right: "n sections" (UTILITY) or the page's note.
         dl.fill({kX, 152, kTitleW, 48}, p.surface2, tk::radiusM);
@@ -256,7 +273,7 @@ public:
             const float h = head ? kHeaderH : kRowH;
             if (y + h > kListBottom + 0.5f)
                 break;
-            const RectF r {kX, y, kW, h};
+            const RectF r{kX, y, kW, h};
             ListRowModel m;
             m.label = row.label;
             m.header = head;
@@ -424,18 +441,23 @@ private:
     {
         switch (row.kind)
         {
-            case SettingsRow::Kind::Header: return false;
-            case SettingsRow::Kind::Info: return true;
-            case SettingsRow::Kind::Action:
-                if (! row.opens.empty())
-                    return ScreenRegistry::builtin().find(row.opens) != nullptr;
-                return ! row.action.empty();
-            case SettingsRow::Kind::Value:
-                if (row.bind.store == Store::None || row.bind.spec == nullptr)
-                    return false;
-                if (row.needs == "sync.link")
-                    return false; // SYNC SOURCE has no LINK option yet (SYN-014, P2)
-                return true;
+        case SettingsRow::Kind::Header:
+            return false;
+        case SettingsRow::Kind::Info:
+            return true;
+        case SettingsRow::Kind::Action:
+            if (! row.opens.empty())
+                return ScreenRegistry::builtin().find(row.opens) != nullptr;
+            return ! row.action.empty();
+        case SettingsRow::Kind::Value:
+            if (row.bind.store == Store::None || row.bind.spec == nullptr)
+                return false;
+            if (row.needs == "sync.link")
+            {
+                const auto* linkParam = params_ != nullptr ? params_->find("settings.proDjLinkEnabled") : nullptr;
+                return linkParam != nullptr && shell_ != nullptr && shell_->values().get(*linkParam, 0) >= 0.5f;
+            }
+            return true;
         }
         return false;
     }
@@ -451,42 +473,45 @@ private:
         const auto& b = row.bind;
         switch (b.store)
         {
-            case Store::None: return 0;
-            case Store::Param:
-                // A per-port preference (midi.portMode#p): the shell keeps one global value per ParamSpec, the
-                // preferences one per port.
-                if (b.scope != 0 && prefs() != nullptr && st::persists(*b.spec))
-                    return prefs()->get(st::keyOf(*b.spec, b.scope));
-                return shell_ != nullptr ? shell_->values().get(*b.spec, b.scope) : b.spec->defaultValue;
-            case Store::Choice:
-            {
-                // The preferences hold one value per port (the shell one per ParamSpec).
-                float raw = b.spec->defaultValue;
-                if (prefs() != nullptr && st::persists(*b.spec))
-                    raw = prefs()->get(st::keyOf(*b.spec, b.scope));
-                else if (shell_ != nullptr)
-                    raw = shell_->values().get(*b.spec, b.scope);
-                int v = static_cast<int>(std::lround(raw));
-                if (b.spec->id == "midi.portMode") // a value the port cannot take shows as what it means
-                    v = core::midi::legalPortMode(b.scope, v);
-                for (std::size_t o = 0; o < b.choices.size(); ++o)
-                    if (b.choices[o].value == v)
-                        return static_cast<float>(o);
+        case Store::None:
+            return 0;
+        case Store::Param:
+            // A per-port preference (midi.portMode#p): the shell keeps one global value per ParamSpec, the
+            // preferences one per port.
+            if (b.scope != 0 && prefs() != nullptr && st::persists(*b.spec))
+                return prefs()->get(st::keyOf(*b.spec, b.scope));
+            return shell_ != nullptr ? shell_->values().get(*b.spec, b.scope) : b.spec->defaultValue;
+        case Store::Choice:
+        {
+            // The preferences hold one value per port (the shell one per ParamSpec).
+            float raw = b.spec->defaultValue;
+            if (prefs() != nullptr && st::persists(*b.spec))
+                raw = prefs()->get(st::keyOf(*b.spec, b.scope));
+            else if (shell_ != nullptr)
+                raw = shell_->values().get(*b.spec, b.scope);
+            int v = static_cast<int>(std::lround(raw));
+            if (b.spec->id == "midi.portMode") // a value the port cannot take shows as what it means
+                v = core::midi::legalPortMode(b.scope, v);
+            for (std::size_t o = 0; o < b.choices.size(); ++o)
+                if (b.choices[o].value == v)
+                    return static_cast<float>(o);
+            return 0;
+        }
+        case Store::Pref:
+            return prefs() != nullptr ? prefs()->get(b.key) : b.spec->defaultValue;
+        case Store::Project:
+            return st::projectValue(project(), *b.field, b.scope);
+        case Store::Sync:
+        {
+            if (shell_ == nullptr)
                 return 0;
-            }
-            case Store::Pref: return prefs() != nullptr ? prefs()->get(b.key) : b.spec->defaultValue;
-            case Store::Project: return st::projectValue(project(), *b.field, b.scope);
-            case Store::Sync:
-            {
-                if (shell_ == nullptr)
-                    return 0;
-                if (shell_->values().get(*b.spec, 0) < 0.5f)
-                    return 0;
-                const auto* port = params_->find("midi.syncPort");
-                const int pi = port != nullptr ? static_cast<int>(std::lround(shell_->values().get(*port, 0))) : 1;
-                const auto it = std::find(syncPorts_.begin(), syncPorts_.end(), pi);
-                return it != syncPorts_.end() ? static_cast<float>(it - syncPorts_.begin()) : 1.0f;
-            }
+            if (shell_->values().get(*b.spec, 0) < 0.5f)
+                return 0;
+            const auto* port = params_->find("midi.syncPort");
+            const int pi = port != nullptr ? static_cast<int>(std::lround(shell_->values().get(*port, 0))) : 1;
+            const auto it = std::find(syncPorts_.begin(), syncPorts_.end(), pi);
+            return it != syncPorts_.end() ? static_cast<float>(it - syncPorts_.begin()) : 1.0f;
+        }
         }
         return 0;
     }
@@ -541,8 +566,8 @@ private:
         if (b.store == Store::Sync)
         {
             const auto& options = syncOptions();
-            const auto i = static_cast<std::size_t>(std::clamp(static_cast<int>(std::lround(v)), 0,
-                                                               static_cast<int>(options.size()) - 1));
+            const auto i = static_cast<std::size_t>(
+                std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(options.size()) - 1));
             return std::snprintf(buf, static_cast<std::size_t>(n), "%s", options[i].c_str());
         }
         if (b.store == Store::Choice)
@@ -587,13 +612,118 @@ private:
         }
         if (source == "library.count")
         {
-            const auto l = env.libraryLocations ? env.libraryLocations() : std::vector<LibraryLocation> {};
+            const auto l = env.libraryLocations ? env.libraryLocations() : std::vector<LibraryLocation>{};
             return std::snprintf(buf, size, "%zu location%s", l.size(), l.size() == 1 ? "" : "s");
         }
         if (source == "midi.count")
         {
-            const auto l = env.midiPorts ? env.midiPorts() : std::vector<std::string> {};
+            const auto l = env.midiPorts ? env.midiPorts() : std::vector<std::string>{};
             return std::snprintf(buf, size, "%zu port%s", l.size(), l.size() == 1 ? "" : "s");
+        }
+        if (source == "touch.cal")
+            return put(env.applyTouchCalibration ? "4-CORNER" : "\xE2\x80\x94");
+        if (source == "usb.mode")
+        {
+            if (! env.usbMassStorageActive)
+                return put("\xE2\x80\x94");
+            return put(env.usbMassStorageActive() ? "MASS STORAGE" : "USB MIDI");
+        }
+        if (source == "net.status")
+        {
+            if (env.proDjLinkStatus)
+            {
+                const auto s = env.proDjLinkStatus();
+                if (! s.running)
+                {
+                    if (env.abletonLinkInfo && env.abletonLinkInfo().active)
+                        return put("LINK ACTIVE");
+                    return put("OFF");
+                }
+                if (s.peerCount > 0 && s.masterBpm > 0.0)
+                    return std::snprintf(buf, size, "%zu peer%s \xC2\xB7 %.1f BPM", s.peerCount,
+                                         s.peerCount == 1 ? "" : "s", s.masterBpm);
+                if (s.ethUp)
+                    return std::snprintf(buf, size, "%zu peer%s \xC2\xB7 eth0 UP", s.peerCount,
+                                         s.peerCount == 1 ? "" : "s");
+                return put("eth0 DOWN");
+            }
+            if (env.abletonLinkInfo)
+                return put(env.abletonLinkInfo().active ? "LINK ACTIVE" : "OFF");
+            return put("\xE2\x80\x94");
+        }
+        if (startsWith(source, "net."))
+        {
+            const auto s = env.proDjLinkStatus ? env.proDjLinkStatus() : services::net::ProDjLinkStatus{};
+            const auto link = env.abletonLinkInfo ? env.abletonLinkInfo() : AbletonLinkInfo{};
+            if (source == "net.service")
+            {
+                if (! env.proDjLinkStatus)
+                    return put("UNAVAILABLE");
+                return put(s.running ? "RUNNING" : "STOPPED");
+            }
+            if (source == "net.iface")
+            {
+                if (! env.proDjLinkStatus)
+                    return put("\xE2\x80\x94");
+                if (! s.ethUp)
+                    return put("eth0 DOWN");
+                const auto ip = s.localIpv4 != 0 ? services::net::ProDjLinkService::formatIpv4(s.localIpv4)
+                                                 : std::string("0.0.0.0");
+                return std::snprintf(buf, size, "eth0 UP (%s%s)", ip.c_str(), s.autoIp ? " AutoIP" : "");
+            }
+            if (source == "net.stageLock")
+            {
+                const bool locked = prefs() != nullptr ? prefs()->get("settings.stageLock") >= 0.5f : s.stageLock;
+                return put(locked ? "ON (0 admin/TCP ports)" : "OFF");
+            }
+            if (source == "net.syncGuard")
+                return put(s.syncGuard ? "ON (+/-15%)" : "OFF");
+            if (source == "net.masterPlayer")
+                return s.masterPeerId > 0 ? std::snprintf(buf, size, "PLAYER #%u", s.masterPeerId) : put("NONE");
+            if (source == "net.masterBpm")
+                return s.masterBpm > 0.0 ? std::snprintf(buf, size, "%.1f BPM", s.masterBpm) : put("\xE2\x80\x94");
+            if (source == "net.beatPhase")
+            {
+                if (s.beatInBar < 1 || s.beatInBar > 4)
+                    return std::snprintf(buf, size, "\xE2\x80\x94 (beats %llu)",
+                                         static_cast<unsigned long long>(s.beatCount));
+                const int b = static_cast<int>(s.beatInBar);
+                return std::snprintf(buf, size, "%s %s %s %s  (%llu)", b == 1 ? "[1]" : "1", b == 2 ? "[2]" : "2",
+                                     b == 3 ? "[3]" : "3", b == 4 ? "[4]" : "4",
+                                     static_cast<unsigned long long>(s.beatCount));
+            }
+            if (source == "net.linkStatus")
+            {
+                if (! env.abletonLinkInfo)
+                    return put(s.abletonLinkActive ? "ACTIVE" : "OFF");
+                return put(link.active ? "ACTIVE" : (link.enabled ? "STANDBY" : "OFF"));
+            }
+            if (source == "net.linkPeers")
+            {
+                if (link.active && link.bpm > 0.0)
+                    return std::snprintf(buf, size, "%d peer%s \xC2\xB7 %.1f BPM \xC2\xB7 B%d", link.peers,
+                                         link.peers == 1 ? "" : "s", link.bpm, link.beatInBar);
+                return std::snprintf(buf, size, "%d peer%s", link.peers, link.peers == 1 ? "" : "s");
+            }
+            if (source == "net.linkEndpoint")
+                return put(link.status.empty() ? std::string("224.76.78.75:20808") : link.status);
+            if (source == "net.traffic")
+                return std::snprintf(buf, size, "RX %llu \xC2\xB7 DROP %llu \xC2\xB7 GUARD %llu",
+                                     static_cast<unsigned long long>(s.rxPackets),
+                                     static_cast<unsigned long long>(s.droppedPackets),
+                                     static_cast<unsigned long long>(s.syncGuardRejects));
+            if (startsWith(source, "net.peer"))
+            {
+                const int idx = std::atoi(source.c_str() + 8);
+                if (idx < 0 || static_cast<std::size_t>(idx) >= s.peerCount ||
+                    static_cast<std::size_t>(idx) >= s.peers.size())
+                    return put("\xE2\x80\x94");
+                const auto& peer = s.peers[static_cast<std::size_t>(idx)];
+                const auto ip = services::net::ProDjLinkService::formatIpv4(peer.ipv4);
+                return std::snprintf(buf, size, "#%u %s (%s) \xC2\xB7 %.1f BPM B%u%s", peer.deviceId,
+                                     peer.name.empty() ? "CDJ" : peer.name.c_str(), ip.c_str(), peer.bpm,
+                                     peer.beatInBar, peer.isMaster ? " [M]" : "");
+            }
         }
         return 0;
     }
@@ -603,45 +733,59 @@ private:
         const auto& b = row.bind;
         switch (b.store)
         {
-            case Store::None:
-            case Store::Project: return;
-            case Store::Param:
-                shell_->values().set(*b.spec, b.scope, b.spec->clamp(v));
-                if (prefs() != nullptr && st::persists(*b.spec)) // the app's PreferenceAccess does it too
-                    prefs()->set(st::keyOf(*b.spec, b.scope), b.spec->clamp(v));
-                if (b.spec->id == "ui.theme" && state_ != nullptr)
-                    state_->dark = v < 0.5f; // UID-051: the palette follows at once
-                return;
-            case Store::Choice:
+        case Store::None:
+        case Store::Project:
+            return;
+        case Store::Param:
+        {
+            const bool wrapped =
+                shell_ != nullptr && dynamic_cast<const PreferenceAccess*>(&shell_->values()) != nullptr;
+            shell_->values().set(*b.spec, b.scope, b.spec->clamp(v));
+            if (prefs() != nullptr && st::persists(*b.spec)) // the app's PreferenceAccess does it too
+                prefs()->set(st::keyOf(*b.spec, b.scope), b.spec->clamp(v));
+            if (b.spec->id == "ui.theme" && state_ != nullptr)
+                state_->dark = v < 0.5f; // UID-051: the palette follows at once
+            if (! wrapped)
             {
-                const auto o = static_cast<std::size_t>(
-                    std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(b.choices.size()) - 1));
-                const auto value = static_cast<float>(b.choices[o].value);
-                shell_->values().set(*b.spec, b.scope, value);
-                if (prefs() != nullptr && st::persists(*b.spec))
-                    prefs()->set(st::keyOf(*b.spec, b.scope), value);
-                return;
+                if (b.spec->id == "settings.lcdBrightness" && utilityEnv().setLcdBrightness)
+                    utilityEnv().setLcdBrightness(std::clamp(static_cast<int>(std::lround(b.spec->clamp(v))), 1, 5));
+                else if (b.spec->id == "settings.touchDebounceFrames" && utilityEnv().setTouchDebounce)
+                    utilityEnv().setTouchDebounce(std::clamp(static_cast<int>(std::lround(b.spec->clamp(v))), 3, 4));
             }
-            case Store::Pref:
-                if (prefs() != nullptr)
-                    prefs()->set(b.key, v);
-                return;
-            case Store::Sync:
+            if (b.spec->id == "settings.proDjLinkEnabled" || b.spec->id == "settings.stageLock")
+                refreshInfo();
+            return;
+        }
+        case Store::Choice:
+        {
+            const auto o = static_cast<std::size_t>(
+                std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(b.choices.size()) - 1));
+            const auto value = static_cast<float>(b.choices[o].value);
+            shell_->values().set(*b.spec, b.scope, value);
+            if (prefs() != nullptr && st::persists(*b.spec))
+                prefs()->set(st::keyOf(*b.spec, b.scope), value);
+            return;
+        }
+        case Store::Pref:
+            if (prefs() != nullptr)
+                prefs()->set(b.key, v);
+            return;
+        case Store::Sync:
+        {
+            const int option = static_cast<int>(std::lround(v));
+            shell_->values().set(*b.spec, 0, option > 0 ? 1.0f : 0.0f);
+            if (prefs() != nullptr)
+                prefs()->set(st::keyOf(*b.spec, 0), option > 0 ? 1.0f : 0.0f);
+            if (const auto* port = params_->find("midi.syncPort");
+                port != nullptr && option > 0 && option < static_cast<int>(syncPorts_.size()))
             {
-                const int option = static_cast<int>(std::lround(v));
-                shell_->values().set(*b.spec, 0, option > 0 ? 1.0f : 0.0f);
+                const auto p = static_cast<float>(syncPorts_[static_cast<std::size_t>(option)]);
+                shell_->values().set(*port, 0, p);
                 if (prefs() != nullptr)
-                    prefs()->set(st::keyOf(*b.spec, 0), option > 0 ? 1.0f : 0.0f);
-                if (const auto* port = params_->find("midi.syncPort");
-                    port != nullptr && option > 0 && option < static_cast<int>(syncPorts_.size()))
-                {
-                    const auto p = static_cast<float>(syncPorts_[static_cast<std::size_t>(option)]);
-                    shell_->values().set(*port, 0, p);
-                    if (prefs() != nullptr)
-                        prefs()->set(st::keyOf(*port, 0), p);
-                }
-                return;
+                    prefs()->set(st::keyOf(*port, 0), p);
             }
+            return;
+        }
         }
     }
     void commitProject(const SettingsRow& row, float v)
@@ -698,7 +842,8 @@ private:
             else
             {
                 ++h;
-                while (h < static_cast<int>(rows_.size()) && rows_[static_cast<std::size_t>(h)].kind != SettingsRow::Kind::Header)
+                while (h < static_cast<int>(rows_.size()) &&
+                       rows_[static_cast<std::size_t>(h)].kind != SettingsRow::Kind::Header)
                     ++h;
                 const int n = next(h, 1);
                 if (n >= 0)
@@ -725,7 +870,8 @@ private:
             return;
         if (focus_ < first_)
             first_ = focus_;
-        if (first_ > 0 && first_ == focus_ && rows_[static_cast<std::size_t>(first_ - 1)].kind == SettingsRow::Kind::Header)
+        if (first_ > 0 && first_ == focus_ &&
+            rows_[static_cast<std::size_t>(first_ - 1)].kind == SettingsRow::Kind::Header)
             --first_;
         for (;;)
         {
@@ -759,17 +905,20 @@ private:
         if (page_ != "utility" || ! utilityEnv().diskSpace)
             return;
         auto alive = alive_;
-        utilityEnv().diskSpace([this, alive](double bytes) {
-            if (! *alive)
-                return;
-            disk_ = bytes;
-            refreshInfo();
-            diskArrived_ = true;
-        });
+        utilityEnv().diskSpace(
+            [this, alive](double bytes)
+            {
+                if (! *alive)
+                    return;
+                disk_ = bytes;
+                refreshInfo();
+                diskArrived_ = true;
+            });
     }
-    void refreshInfo()
+    void refreshInfo() const
     {
-        info_.assign(rows_.size(), std::string());
+        if (info_.size() != rows_.size())
+            info_.assign(rows_.size(), std::string());
         char buf[kTextN];
         for (std::size_t i = 0; i < rows_.size(); ++i)
             if (rows_[i].kind == SettingsRow::Kind::Info || rows_[i].kind == SettingsRow::Kind::Action)
@@ -788,17 +937,19 @@ private:
     const core::ParamRegistry* params_ = nullptr;
     std::string page_, title_;
     std::vector<SettingsRow> rows_;
-    std::vector<int> zebra_; // the zebra index of each row within its section
-    std::vector<std::string> info_, syncOptions_; // provider texts (per row) and SYNC SOURCE values, read on entry
-    std::vector<int> syncPorts_;                  // the SYNC PORT of each SYNC SOURCE value (0 = INTERNAL)
+    std::vector<int> zebra_;                // the zebra index of each row within its section
+    mutable std::vector<std::string> info_; // provider texts (per row), read on entry / live net poll
+    std::vector<std::string> syncOptions_;  // SYNC SOURCE values, read on entry
+    std::vector<int> syncPorts_;            // the SYNC PORT of each SYNC SOURCE value (0 = INTERNAL)
     int sections_ = 0, focus_ = -1, first_ = 0;
     bool editing_ = false;
     float editValue_ = 0, savedValue_ = 0;
     double disk_ = -1;
     mutable bool diskArrived_ = false;
+    mutable double lastNetRefreshMs_ = -1e9;
     std::shared_ptr<Editor> editor_;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
-    mutable char text_[kMaxShown][kTextN] {};
+    mutable char text_[kMaxShown][kTextN]{};
     mutable FixedText<48> note_;
 };
 
@@ -851,18 +1002,20 @@ void SettingsBody::push()
     const auto& row = rows_[static_cast<std::size_t>(focus_)];
     switch (row.kind)
     {
-        case SettingsRow::Kind::Header:
-        case SettingsRow::Kind::Info: return; // info rows: push does nothing (utility.md)
-        case SettingsRow::Kind::Action:
-            if (! row.opens.empty())
-            {
-                memory()[{state_, page_}] = focus_;
-                shell_->open(row.opens);
-            }
-            else
-                runAction(row);
-            return;
-        case SettingsRow::Kind::Value: break;
+    case SettingsRow::Kind::Header:
+    case SettingsRow::Kind::Info:
+        return; // info rows: push does nothing (utility.md)
+    case SettingsRow::Kind::Action:
+        if (! row.opens.empty())
+        {
+            memory()[{state_, page_}] = focus_;
+            shell_->open(row.opens);
+        }
+        else
+            runAction(row);
+        return;
+    case SettingsRow::Kind::Value:
+        break;
     }
     const int options = optionCount(row);
     if (options > kInlineMax) // UID-878: a long list opens a ListPopup
@@ -887,7 +1040,8 @@ void SettingsBody::push()
         }
         const int at = focus_;
         auto alive = alive_;
-        req.onChoose = [this, at, alive, labels](int, const ListItem& it) {
+        req.onChoose = [this, at, alive, labels](int, const ListItem& it)
+        {
             if (! *alive)
                 return;
             const auto& r = rows_[static_cast<std::size_t>(at)];
@@ -924,7 +1078,8 @@ void SettingsBody::runAction(const SettingsRow& row)
                       : "Reset the MIDI OUT channel mapping? Track n will send on channel n."};
         r.buttons = {{"CANCEL", ButtonStyle::Plain}, {"RESET", ButtonStyle::Primary}};
         r.defaultButton = 0;
-        r.onResult = [in](int button) {
+        r.onResult = [in](int button)
+        {
             if (button != 1)
                 return;
             auto& s = m2::Session::instance();
@@ -941,7 +1096,8 @@ void SettingsBody::runAction(const SettingsRow& row)
         d.prompt = "Folder to add to the library";
         d.hint = "/media/usb/Samples";
         d.buttons = {{"CANCEL", ButtonStyle::Plain}, {"ADD", ButtonStyle::Primary}};
-        d.validate = [](std::string_view text) -> std::string {
+        d.validate = [](std::string_view text) -> std::string
+        {
             if (text.empty())
                 return "Type a folder";
             return juce::File::isAbsolutePath(juce::String(std::string(text))) &&
@@ -950,7 +1106,8 @@ void SettingsBody::runAction(const SettingsRow& row)
                        : std::string("No such folder");
         };
         auto alive = alive_;
-        d.onResult = [this, alive](int button, std::string_view text) {
+        d.onResult = [this, alive](int button, std::string_view text)
+        {
             if (button != 1 || prefs() == nullptr)
                 return;
             auto list = prefs()->getList("library.locations");
@@ -980,7 +1137,8 @@ void SettingsBody::runAction(const SettingsRow& row)
         r.buttons = {{"CANCEL", ButtonStyle::Plain}, {"REMOVE", ButtonStyle::Destructive}};
         r.defaultButton = 0;
         auto alive = alive_;
-        r.onResult = [this, alive, path](int button) {
+        r.onResult = [this, alive, path](int button)
+        {
             if (button != 1 || prefs() == nullptr)
                 return;
             auto list = prefs()->getList("library.locations");
@@ -1000,6 +1158,73 @@ void SettingsBody::runAction(const SettingsRow& row)
             }
         };
         shell_->showMessage(std::move(r));
+        return;
+    }
+    if (row.action == "usb.massStorage")
+    {
+        const bool currentlyStorage = utilityEnv().usbMassStorageActive && utilityEnv().usbMassStorageActive();
+        const bool targetStorage = ! currentlyStorage;
+        MessageRequest r;
+        r.icon = glyph::Kind::Caution;
+        r.title = "USB MASS STORAGE MODE";
+        if (targetStorage)
+            r.lines = {"Switch USB-B port to Mass Storage (g_mass_storage2)?",
+                       "USB MIDI pauses while internal storage is exported to host."};
+        else
+            r.lines = {"Return USB-B port to USB MIDI mode (g_midi2)?",
+                       "Safely eject the drive from your computer first."};
+        r.buttons = {{"CANCEL", ButtonStyle::Plain},
+                     {targetStorage ? "ENABLE" : "SWITCH TO MIDI",
+                      targetStorage ? ButtonStyle::Destructive : ButtonStyle::Primary}};
+        r.defaultButton = 0;
+        auto alive = alive_;
+        r.onResult = [this, alive, targetStorage](int button)
+        {
+            if (button != 1 || ! *alive)
+                return;
+            std::string message;
+            bool ok = false;
+            if (utilityEnv().setUsbMassStorageMode)
+                ok = utilityEnv().setUsbMassStorageMode(targetStorage, message);
+            else
+                message = "USB gadget control unavailable";
+            refreshInfo();
+            ToastRequest toast;
+            toast.text = message.empty() ? (ok ? (targetStorage ? "USB Mass Storage enabled" : "USB MIDI mode restored")
+                                               : "USB mode switch failed")
+                                         : message;
+            toast.hasGlyph = true;
+            toast.glyph = ok ? glyph::Kind::Check : glyph::Kind::Caution;
+            shell_->showToast(std::move(toast));
+        };
+        shell_->showMessage(std::move(r));
+        return;
+    }
+    if (row.action == "plugins.rescan")
+    {
+        ToastRequest toast;
+        toast.hasGlyph = true;
+        if (! utilityEnv().rescanPlugins)
+        {
+            toast.text = "Plugin host unavailable";
+            toast.glyph = glyph::Kind::Caution;
+        }
+        else
+        {
+            const auto res = utilityEnv().rescanPlugins();
+            toast.glyph = res.ok ? glyph::Kind::Check : glyph::Kind::Caution;
+            if (! res.message.empty())
+                toast.text = res.message;
+            else if (res.ok)
+            {
+                char msg[64];
+                std::snprintf(msg, sizeof msg, "Plugin rescan complete (%d found)", res.totalPlugins);
+                toast.text = msg;
+            }
+            else
+                toast.text = "Plugin rescan failed";
+        }
+        shell_->showToast(std::move(toast));
     }
 }
 
@@ -1064,7 +1289,8 @@ std::vector<SettingsRow> buildRows(std::string_view page, const core::ParamRegis
         for (const auto& l : locations)
         {
             SettingsRow r;
-            r.label = n == 0 ? std::string("LIBRARY ROOT") : (l.label.empty() ? "LOCATION " + std::to_string(n) : l.label);
+            r.label =
+                n == 0 ? std::string("LIBRARY ROOT") : (l.label.empty() ? "LOCATION " + std::to_string(n) : l.label);
             r.info = "=" + l.path;
             if (l.removable)
             {
@@ -1087,7 +1313,8 @@ std::vector<SettingsRow> buildRows(std::string_view page, const core::ParamRegis
         // Extra locations of the preference list that the provider did not list (not mounted now).
         if (const auto* prefs = st::installed())
             for (const auto& path : prefs->getList("library.locations"))
-                if (std::none_of(locations.begin(), locations.end(), [&](const LibraryLocation& l) { return l.path == path; }))
+                if (std::none_of(locations.begin(), locations.end(),
+                                 [&](const LibraryLocation& l) { return l.path == path; }))
                 {
                     SettingsRow r;
                     r.kind = SettingsRow::Kind::Action;
@@ -1103,6 +1330,37 @@ std::vector<SettingsRow> buildRows(std::string_view page, const core::ParamRegis
         out.push_back(std::move(add));
         return out;
     }
+    if (page == "utility.proDjLink")
+    {
+        auto infoRow = [](std::string label, std::string source)
+        {
+            SettingsRow r;
+            r.kind = SettingsRow::Kind::Info;
+            r.label = std::move(label);
+            r.info = std::move(source);
+            return r;
+        };
+        out.push_back(header("PRO DJ LINK (LS_L_250_1)"));
+        out.push_back(infoRow("SERVICE", "net.service"));
+        out.push_back(infoRow("INTERFACE", "net.iface"));
+        out.push_back(infoRow("STAGE LOCK", "net.stageLock"));
+        out.push_back(infoRow("SYNC GUARD", "net.syncGuard"));
+        out.push_back(header("MASTER PLAYER & BEAT PHASE"));
+        out.push_back(infoRow("MASTER PLAYER", "net.masterPlayer"));
+        out.push_back(infoRow("MASTER BPM", "net.masterBpm"));
+        out.push_back(infoRow("BEAT PHASE", "net.beatPhase"));
+        out.push_back(header("ABLETON LINK"));
+        out.push_back(infoRow("STATUS", "net.linkStatus"));
+        out.push_back(infoRow("PEERS / BPM", "net.linkPeers"));
+        out.push_back(infoRow("MULTICAST", "net.linkEndpoint"));
+        out.push_back(header("CDJ PEERS & TRAFFIC"));
+        out.push_back(infoRow("PEER 1", "net.peer0"));
+        out.push_back(infoRow("PEER 2", "net.peer1"));
+        out.push_back(infoRow("PEER 3", "net.peer2"));
+        out.push_back(infoRow("PEER 4", "net.peer3"));
+        out.push_back(infoRow("PACKETS", "net.traffic"));
+        return out;
+    }
     addRegistered(page, out, params);
     return out;
 }
@@ -1115,13 +1373,18 @@ std::string_view pageNote(std::string_view page)
         return "track \xE2\x86\x92 send channel";
     if (page == "utility.outputMap")
         return "interface channel pairs";
+    if (page == "utility.proDjLink")
+        return "LS_L_250_1 read-only status";
     return {};
 }
 
 // ---- test access ----------------------------------------------------------------------------------------------------
 namespace
 {
-const SettingsBody* asBody(const Widget* w) noexcept { return dynamic_cast<const SettingsBody*>(w); }
+const SettingsBody* asBody(const Widget* w) noexcept
+{
+    return dynamic_cast<const SettingsBody*>(w);
+}
 } // namespace
 int settingsFocus(const Widget* body) noexcept
 {
@@ -1141,9 +1404,12 @@ const std::vector<SettingsRow>* settingsRows(const Widget* body) noexcept
 std::string settingsValueText(const Widget* body, int row)
 {
     const auto* b = asBody(body);
-    return b != nullptr ? b->valueOf(row) : std::string {};
+    return b != nullptr ? b->valueOf(row) : std::string{};
 }
-void forgetUtilityFocus() noexcept { memory().clear(); }
+void forgetUtilityFocus() noexcept
+{
+    memory().clear();
+}
 } // namespace ui::utility
 
 APP_REGISTER_WIDGET("SettingsList", &ui::utility::makeSettingsList)

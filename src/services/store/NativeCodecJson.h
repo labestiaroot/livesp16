@@ -20,7 +20,11 @@ namespace services::store::detail
 class JsonWriter
 {
 public:
-    enum class Layout { Lines, Inline }; // Lines: one member per line; Inline: all on one line
+    enum class Layout
+    {
+        Lines,
+        Inline
+    }; // Lines: one member per line; Inline: all on one line
     explicit JsonWriter(std::string& out, bool compact = false) : out_(out), compact_(compact) {}
 
     void beginObject(Layout = Layout::Lines);
@@ -49,7 +53,7 @@ private:
     };
     std::string& out_;
     bool compact_;
-    std::array<Frame, 32> stack_ {};
+    std::array<Frame, 32> stack_{};
     int depth_ = 0;
     bool afterKey_ = false;
 };

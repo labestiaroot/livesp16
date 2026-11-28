@@ -30,7 +30,8 @@ namespace core::commands::sequencer
 namespace model = ::core::model;
 
 // SEQ-040: empty → a trigger of `type` with `velocity`; a trigger (or a lock-only cell) → empty, with its locks.
-std::unique_ptr<core::Command> toggleStep(int scene, int pattern, int track, int step, model::TriggerType, int velocity);
+std::unique_ptr<core::Command> toggleStep(int scene, int pattern, int track, int step, model::TriggerType,
+                                          int velocity);
 // SEQ-012: the step's trigger and all its locks.
 std::unique_ptr<core::Command> clearStep(int scene, int pattern, int track, int step);
 // SEQ-022: one lock (value in the slot's ParamSpec units). Locking an empty step makes it a PARAM step (it
@@ -53,9 +54,8 @@ std::unique_ptr<core::Command> quantizeOffsets(int scene, int pattern, int track
                                                float strength);
 // The SEQUENCE strip on target steps (UID-755): values[i] on steps[i]; a value equal to `removeAt` removes the lock
 // (OFF SET 0, RETRIGGER CNT 1, …). Consecutive turns of one slot coalesce.
-std::unique_ptr<core::Command> setLocks(int scene, int pattern, int track, std::span<const int> steps,
-                                        model::LockSlot, std::span<const float> values, float removeAt,
-                                        std::string_view label);
+std::unique_ptr<core::Command> setLocks(int scene, int pattern, int track, std::span<const int> steps, model::LockSlot,
+                                        std::span<const float> values, float removeAt, std::string_view label);
 // MOTION (TRACK MENU › MOTION): the motion of one slot on `steps` — values[i] on steps[i], NaN removes the lock there.
 // A lock on an empty step makes it a PARAM step; a PARAM step left without locks becomes empty again. Consecutive
 // edits of one track and slot coalesce (a finger drawing a lane is one undo step).

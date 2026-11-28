@@ -9,6 +9,7 @@
 
 #include "core/commands/Command.h"
 #include "core/commands/CommandGroup.h"
+#include "core/model/Track.h"
 #include "core/model/enums/Enums.h"
 
 #include <cstdint>
@@ -23,12 +24,13 @@ struct Project;
 
 namespace core::commands::track
 {
-std::unique_ptr<Command> setMute(int scene, int track, bool mute);                    // "track.mute"
-std::unique_ptr<Command> setMode(int scene, int track, model::TrackMode mode);        // "track.mode", TRK-002
-std::unique_ptr<Command> setTriggerMode(int scene, int track, model::TriggerMode m); // "track.triggerMode"
-std::unique_ptr<Command> setChokeGroup(int scene, int track, int group);              // "track.chokeGroup" 0–8
-std::unique_ptr<Command> setPadColour(int scene, int track, int colour);              // "track.padColor" 0–15
+std::unique_ptr<Command> setMute(int scene, int track, bool mute);                     // "track.mute"
+std::unique_ptr<Command> setMode(int scene, int track, model::TrackMode mode);         // "track.mode", TRK-002
+std::unique_ptr<Command> setTriggerMode(int scene, int track, model::TriggerMode m);   // "track.triggerMode"
+std::unique_ptr<Command> setChokeGroup(int scene, int track, int group);               // "track.chokeGroup" 0–8
+std::unique_ptr<Command> setPadColour(int scene, int track, int colour);               // "track.padColor" 0–15
 std::unique_ptr<Command> setPadVelocity(int scene, int track, bool velocitySensitive); // "track.padVelocity"
+std::unique_ptr<Command> setPlugin(int scene, int track, model::PluginTrack plugin);   // "track.plugin"
 
 // Per-pattern mute: the user's mutes (MUTE pads, MIXER) live in the current pattern's `trackMutes`
 // ("scene[s].pattern[p].mutes", saved with the pattern), so every pattern keeps its own set and the engine swaps it

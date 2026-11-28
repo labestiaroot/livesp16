@@ -10,8 +10,8 @@
 // destination kept in the LFO's extras where the frozen model has no field, see the .cpp) and the SEQUENCE track
 // values seq.offset / retrigCount / retrigSpeed / transpose / shiftArea (core::perf::setStepsParam's paths).
 // Then the routing: routing.outAssign (track), routing.assignMode / headphoneCue (scene fields:
-// path "scene[s].<id>", engine scope = the scene) and routing.monitorLevel (project). Values are the ParamSpec's units (the
-// engine's wire units); the model conversions are here (pitch cents ↔ semitones; envelope index ↔ normalised
+// path "scene[s].<id>", engine scope = the scene) and routing.monitorLevel (project). Values are the ParamSpec's units
+// (the engine's wire units); the model conversions are here (pitch cents ↔ semitones; envelope index ↔ normalised
 // storage, ENV-001).
 //
 // Model paths follow the ParamPath grammar (core/model/paths): "scene[s].track[t].<id without track.>" for track ids,

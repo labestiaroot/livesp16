@@ -29,8 +29,11 @@
 namespace engine::scene
 {
 using ChainPlan = core::chain::ChainPlan;
-inline constexpr SwapSlot kChainSlot {SwapSlot::ProjectConfig, core::chain::kSwapScene, core::chain::kSwapIndex};
-inline void destroyChainPlan(const void* plan) noexcept { core::chain::destroyChainPlan(plan); }
+inline constexpr SwapSlot kChainSlot{SwapSlot::ProjectConfig, core::chain::kSwapScene, core::chain::kSwapIndex};
+inline void destroyChainPlan(const void* plan) noexcept
+{
+    core::chain::destroyChainPlan(plan);
+}
 
 class PatternChainPlayer
 {
@@ -57,7 +60,7 @@ public:
                                   int& frame, double& ppq) noexcept;
 
     bool active() const noexcept { return active_ && plan_ != nullptr; }
-    int index() const noexcept { return index_; } // the entry now playing, −1 = not entered yet
+    int index() const noexcept { return index_; }                 // the entry now playing, −1 = not entered yet
     std::uint32_t advances() const noexcept { return advances_; } // pattern ends handled (diagnostics, tests)
 
 private:

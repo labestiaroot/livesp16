@@ -21,20 +21,26 @@ int relative(Encoding e, int v) noexcept
 {
     switch (e)
     {
-    case Encoding::TwosComplement: return v < 64 ? v : v - 128;
-    case Encoding::BinaryOffset: return v - 64;
-    case Encoding::SignMagnitude: return (v & 64) != 0 ? -(v & 63) : (v & 63);
-    default: return 0;
+    case Encoding::TwosComplement:
+        return v < 64 ? v : v - 128;
+    case Encoding::BinaryOffset:
+        return v - 64;
+    case Encoding::SignMagnitude:
+        return (v & 64) != 0 ? -(v & 63) : (v & 63);
+    default:
+        return 0;
     }
 }
 } // namespace
 
 std::array<std::uint8_t, 128> velocityTable(const PadResponse& r) noexcept
 {
-    std::array<std::uint8_t, 128> t {};
+    std::array<std::uint8_t, 128> t{};
     const int threshold = std::clamp(r.threshold, 1, 16), sensitivity = std::clamp(r.sensitivity, 1, 16);
     const int shape = static_cast<int>(r.shape);
-    const double exponent = shape < 0 ? 1.0 + (-shape) / 2.0 : shape > 0 && shape <= 3 ? 1.0 / (1.0 + shape / 2.0) : 1.0;
+    const double exponent = shape < 0                 ? 1.0 + (-shape) / 2.0
+                            : shape > 0 && shape <= 3 ? 1.0 / (1.0 + shape / 2.0)
+                                                      : 1.0;
     for (int v = 1; v < 128; ++v)
     {
         if (v < (threshold - 1) * 4)
@@ -74,9 +80,9 @@ ControllerMapper::ControllerMapper(const LoadedProfile& p, std::uint8_t source)
                 continue;
             }
             const int cls = classOf(b.status);
-            const int number = b.status == status::pitchBend ? kPitchBendNumber
-                             : b.status == status::pressure ? kPressureNumber
-                                                            : b.number;
+            const int number = b.status == status::pitchBend  ? kPitchBendNumber
+                               : b.status == status::pressure ? kPressureNumber
+                                                              : b.number;
             if (b.channel == 0)
                 for (int ch = 0; ch < kChannels; ++ch)
                     put(cls, ch, number, index);
@@ -152,7 +158,8 @@ void ControllerMapper::pad(const MidiBinding& b, int velocity, double t, MapResu
     lastVelocity_.store(v, std::memory_order_relaxed);
     if (triggers != nullptr) // UI-118: straight into the engine from this thread
     {
-        triggers->push({static_cast<std::uint8_t>(pad0), static_cast<std::uint8_t>(v), 60, static_cast<std::int8_t>(pad0)});
+        triggers->push(
+            {static_cast<std::uint8_t>(pad0), static_cast<std::uint8_t>(v), 60, static_cast<std::int8_t>(pad0)});
         out.triggered = true;
     }
     out.add(event(ControlEvent::Kind::Press, b.control, v, t));
@@ -271,7 +278,8 @@ void ControllerMapper::control(const MidiBinding& b, State& s, int value, int bi
             }
         }
         return;
-    default: return;
+    default:
+        return;
     }
 }
 
@@ -337,7 +345,8 @@ bool ControllerMapper::map(const std::uint8_t* msg, int len, double t, MapResult
             value = d1 | d2 << 7;
             bits = 14;
             break;
-        default: return false; // program change: never bound
+        default:
+            return false; // program change: never bound
         }
     }
     if (index == 0)

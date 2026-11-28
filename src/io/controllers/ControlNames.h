@@ -27,15 +27,20 @@ enum class ControlKind : std::uint8_t
     Screen,   // Touch on Control::Screen: value 1 = down, 2 = drag, 0 = up; x, y in 800 × 480 points (ui/shell)
     LampOnly, // produces no events
 };
-enum class LampKind : std::uint8_t { None, Mono, Rgb };
+enum class LampKind : std::uint8_t
+{
+    None,
+    Mono,
+    Rgb
+};
 
 struct ControlInfo
 {
     ControlKind kind;
     LampKind lamp;
-    std::int16_t maxValue;  // largest event value (velocity 127, absolute 1023, strip 127), 0 = unbounded / n.a.
-    std::uint8_t group;     // one-hot lamp group: 1 = pad modes, 2 = strip mode indicators, 0 = none
-    bool reference;         // part of the reference set of UI-101 (false: extension controls of UI-102)
+    std::int16_t maxValue; // largest event value (velocity 127, absolute 1023, strip 127), 0 = unbounded / n.a.
+    std::uint8_t group;    // one-hot lamp group: 1 = pad modes, 2 = strip mode indicators, 0 = none
+    bool reference;        // part of the reference set of UI-101 (false: extension controls of UI-102)
 };
 
 constexpr int kBarPositionLamps = 4;
@@ -49,7 +54,10 @@ constexpr bool isBarPositionLamp(Control c) noexcept
 }
 // Every lamp id: the controls plus the bar position lamps (array size for per-lamp state).
 constexpr int kLampSlots = static_cast<int>(Control::Count) + kBarPositionLamps;
-constexpr int lampSlot(Control c) noexcept { return static_cast<int>(c); }
+constexpr int lampSlot(Control c) noexcept
+{
+    return static_cast<int>(c);
+}
 
 ControlInfo controlInfo(Control) noexcept;
 // The input controls of UI-101 (every reference control that produces events), in §2.1 table order.

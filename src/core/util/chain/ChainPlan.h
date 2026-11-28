@@ -27,7 +27,7 @@ struct ChainPlan
 {
     std::uint8_t scene = 0;  // 0-based scene the chain belongs to (it plays only while that scene is current)
     std::uint8_t length = 0; // 0…64 entries; 0 = no chain
-    std::array<std::uint8_t, kMaxChain> patterns {}; // 0-based patterns, in play order
+    std::array<std::uint8_t, kMaxChain> patterns{}; // 0-based patterns, in play order
 };
 static_assert(std::is_trivially_copyable_v<ChainPlan>, "the chain plan is a plain value");
 

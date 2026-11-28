@@ -25,8 +25,7 @@ struct Set
     int sync;
 };
 
-template <typename E>
-void compareKernels(const Set* sets, int nSets)
+template <typename E> void compareKernels(const Set* sets, int nSets)
 {
     const auto inL = noise(160 * N, 31), inR = noise(160 * N, 32, 0.5f);
     for (int s = 0; s < nSets; ++s)
@@ -77,10 +76,10 @@ void compareKernels(const Set* sets, int nSets)
 TEST_CASE("neon_vs_scalar_chorus: NEON taps and interpolation equal the scalar reference bit for bit",
           "[fx_mod][chorus][simd]")
 {
-    const Set sets[] = {{{19.0f / 99, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f}, 0},     // defaults (ring wrap at block 69)
-                        {{1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f}, 0},           // 10 Hz, the widest sweep, 180°
-                        {{7.0f / 9, 0.5f, 0.3f, 0.6f, 0.0f, 1.0f}, 1},       // SYNC 1/4 beat
-                        {{0.02f, 0.01f, 0.9f, 0.0f, 0.0f, 1.0f}, 0}};        // shallow, slow
+    const Set sets[] = {{{19.0f / 99, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f}, 0}, // defaults (ring wrap at block 69)
+                        {{1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f}, 0},       // 10 Hz, the widest sweep, 180°
+                        {{7.0f / 9, 0.5f, 0.3f, 0.6f, 0.0f, 1.0f}, 1},   // SYNC 1/4 beat
+                        {{0.02f, 0.01f, 0.9f, 0.0f, 0.0f, 1.0f}, 0}};    // shallow, slow
     compareKernels<Chorus>(sets, 4);
 }
 
@@ -88,19 +87,19 @@ TEST_CASE("neon_vs_scalar_flanger: the L/R-lane feedback loop and the vector gai
           "[fx_mod][flanger][simd]")
 {
     const Set sets[] = {{{19.0f / 99, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f}, 0},
-                        {{0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f}, 0},           // 7 ms, feedback 0.99, 180°
-                        {{0.9f, 1.0f, 0.2f, 14.0f / 69, 0.6f, 1.0f}, 0},     // straddling the knee
-                        {{1.0f, 0.7f, 0.5f, 0.5f, 0.8f, 1.0f}, 1}};          // SYNC 1 beat
+                        {{0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f}, 0},       // 7 ms, feedback 0.99, 180°
+                        {{0.9f, 1.0f, 0.2f, 14.0f / 69, 0.6f, 1.0f}, 0}, // straddling the knee
+                        {{1.0f, 0.7f, 0.5f, 0.5f, 0.8f, 1.0f}, 1}};      // SYNC 1 beat
     compareKernels<Flanger>(sets, 4);
 }
 
 TEST_CASE("neon_vs_scalar_phaser: the L/R-lane all-pass chain equals the scalar reference bit for bit",
           "[fx_mod][phaser][simd]")
 {
-    const Set sets[] = {{{199.0f / 999, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f}, 0},   // defaults
-                        {{0.05f, 0.5f, 1.0f, 0.8f, 1.0f, 1.0f}, 0},          // feedback 0.99, 180°
-                        {{0.0f, 0.0f, 0.3f, 204.0f / 256, 0.4f, 1.0f}, 0},   // width 0
-                        {{5.0f / 11, 0.8f, 0.6f, 0.3f, 0.7f, 1.0f}, 1}};     // SYNC
+    const Set sets[] = {{{199.0f / 999, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f}, 0}, // defaults
+                        {{0.05f, 0.5f, 1.0f, 0.8f, 1.0f, 1.0f}, 0},        // feedback 0.99, 180°
+                        {{0.0f, 0.0f, 0.3f, 204.0f / 256, 0.4f, 1.0f}, 0}, // width 0
+                        {{5.0f / 11, 0.8f, 0.6f, 0.3f, 0.7f, 1.0f}, 1}};   // SYNC
     compareKernels<Phaser>(sets, 4);
 }
 #else

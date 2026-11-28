@@ -15,7 +15,7 @@ TEST_CASE("panel strip: E5 decoding and Touch / Value / Release events")
     using platform::imx6::strip::decodeFrame;
     // The emulator's frames: contact = (0x7f - position, 0x80, 0, 0), idle = (0x7f - 64, 0, 0, 0).
     const std::uint8_t idle[] = {0x7f - 64, 0, 0, 0};
-    auto touched = [](int position) { return std::array<std::uint8_t, 4> {std::uint8_t(0x7f - position), 0x80, 0, 0}; };
+    auto touched = [](int position) { return std::array<std::uint8_t, 4>{std::uint8_t(0x7f - position), 0x80, 0, 0}; };
     CHECK(decodeFrame(idle).contact == false);
     CHECK(decodeFrame(idle).position == 64);
     CHECK(decodeFrame(touched(0).data()).position == 0);
@@ -23,7 +23,7 @@ TEST_CASE("panel strip: E5 decoding and Touch / Value / Release events")
     CHECK(decodeFrame(touched(11).data()).contact);
 
     platform::imx6::strip::StripDecoder d;
-    io::ControlEvent e {};
+    io::ControlEvent e{};
     CHECK_FALSE(d.decode(idle, 0, e));
     // `./sp16 ctl event strip value 90` → position round(90 · 127 / 1000) = 11
     REQUIRE(d.decode(touched(11).data(), 1, e));
@@ -71,22 +71,49 @@ TEST_CASE("controls keyboard: the UI-120 default map")
         io::Control control;
     };
     const Case cases[] = {
-        {'1', 0, io::pad(13)}, {'4', 0, io::pad(16)}, {'q', 0, io::pad(9)}, {'r', 0, io::pad(12)},
-        {'a', 0, io::pad(5)}, {'f', 0, io::pad(8)}, {'z', 0, io::pad(1)}, {'v', 0, io::pad(4)},
-        {'5', 0, io::step(1)}, {'=', 0, io::step(8)}, {'t', 0, io::step(9)}, {']', 0, io::step(16)},
-        {kKeyF1, 0, io::Control::Bar1}, {kKeyF1 + 3, 0, io::Control::Bar4}, {kKeyF1 + 4, 0, io::Control::PadModeTrack},
-        {kKeyF1 + 7, 0, io::Control::PadModeScale}, {kKeyF1 + 8, 0, io::Control::Scene},
-        {kKeyF1 + 9, 0, io::Control::Pattern}, {kKeyF1 + 10, 0, io::Control::StripMode},
-        {kKeyF1 + 11, 0, io::Control::StripHold}, {' ', 0, io::Control::Play}, {'b', 0, io::Control::Stop},
-        {'g', 0, io::Control::Rec}, {kKeyReturn, 0, io::Control::SelectorPush}, {kKeyEscape, 0, io::Control::Back},
-        {kKeyHome, 0, io::Control::Home}, {'`', 0, io::Control::Home}, {'c', kModCmd, io::Control::ExtCopy},
-        {'v', kModCmd, io::Control::ExtPaste}, {'z', kModCmd, io::Control::ExtUndo},
-        {kKeyDelete, 0, io::Control::ExtClear}, {'n', 0, io::Control::ExtTap}, {'m', 0, io::Control::ExtCue},
-        {'j', 0, io::Control::ExtErase}, {'k', 0, io::Control::ExtAccent}, {'1', kModCmd, io::Control::ExtMixer},
-        {'4', kModCmd, io::Control::ExtProject}, {'2', kModCmd, io::Control::ExtBrowse},
+        {'1', 0, io::pad(13)},
+        {'4', 0, io::pad(16)},
+        {'q', 0, io::pad(9)},
+        {'r', 0, io::pad(12)},
+        {'a', 0, io::pad(5)},
+        {'f', 0, io::pad(8)},
+        {'z', 0, io::pad(1)},
+        {'v', 0, io::pad(4)},
+        {'5', 0, io::step(1)},
+        {'=', 0, io::step(8)},
+        {'t', 0, io::step(9)},
+        {']', 0, io::step(16)},
+        {kKeyF1, 0, io::Control::Bar1},
+        {kKeyF1 + 3, 0, io::Control::Bar4},
+        {kKeyF1 + 4, 0, io::Control::PadModeTrack},
+        {kKeyF1 + 7, 0, io::Control::PadModeScale},
+        {kKeyF1 + 8, 0, io::Control::Scene},
+        {kKeyF1 + 9, 0, io::Control::Pattern},
+        {kKeyF1 + 10, 0, io::Control::StripMode},
+        {kKeyF1 + 11, 0, io::Control::StripHold},
+        {' ', 0, io::Control::Play},
+        {'b', 0, io::Control::Stop},
+        {'g', 0, io::Control::Rec},
+        {kKeyReturn, 0, io::Control::SelectorPush},
+        {kKeyEscape, 0, io::Control::Back},
+        {kKeyHome, 0, io::Control::Home},
+        {'`', 0, io::Control::Home},
+        {'c', kModCmd, io::Control::ExtCopy},
+        {'v', kModCmd, io::Control::ExtPaste},
+        {'z', kModCmd, io::Control::ExtUndo},
+        {kKeyDelete, 0, io::Control::ExtClear},
+        {'n', 0, io::Control::ExtTap},
+        {'m', 0, io::Control::ExtCue},
+        {'j', 0, io::Control::ExtErase},
+        {'k', 0, io::Control::ExtAccent},
+        {'1', kModCmd, io::Control::ExtMixer},
+        {'4', kModCmd, io::Control::ExtProject},
+        {'2', kModCmd, io::Control::ExtBrowse},
         {'3', kModCmd, io::Control::ExtUtility},
         // Our choice: NUDGE has no UI-120 key; `;` / `'` (also their shifted forms) hold it
-        {';', 0, io::Control::ExtNudgeDown}, {'\'', 0, io::Control::ExtNudgeUp}, {':', 0, io::Control::ExtNudgeDown},
+        {';', 0, io::Control::ExtNudgeDown},
+        {'\'', 0, io::Control::ExtNudgeUp},
+        {':', 0, io::Control::ExtNudgeDown},
     };
     for (const auto& c : cases)
     {

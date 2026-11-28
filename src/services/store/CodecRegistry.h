@@ -14,10 +14,10 @@
 
 namespace services::store
 {
-std::vector<const ProjectCodec*> codecs();                     // sorted as above
-const ProjectCodec* findCodec(std::string_view id);            // by CodecInfo::id
-const ProjectCodec* codecForExtension(std::string_view ext);   // ".sixteen", ".prj" (case-insensitive)
-const ProjectCodec* codecFor(const juce::File&);               // the first whose canRead() sniff accepts the file
+std::vector<const ProjectCodec*> codecs();                   // sorted as above
+const ProjectCodec* findCodec(std::string_view id);          // by CodecInfo::id
+const ProjectCodec* codecForExtension(std::string_view ext); // ".sixteen", ".prj" (case-insensitive)
+const ProjectCodec* codecFor(const juce::File&);             // the first whose canRead() sniff accepts the file
 
 // Opens any project a registered codec reads. A native bundle whose last save was interrupted is recovered first
 // (AtomicWriter::recover; never call it while a save of the same bundle runs). The returned Project is ≈ 2.3 MB:

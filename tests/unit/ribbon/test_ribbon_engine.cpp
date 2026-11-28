@@ -26,7 +26,10 @@ float cents(const FakeMatrix& m, int track)
     return e == nullptr ? 0.0f : engine::modulation::pitchOffsetCents(e->value);
 }
 
-engine::ParamChange param(std::string_view name, float v, std::uint16_t scope = 0) { return {id(name), scope, v, 0}; }
+engine::ParamChange param(std::string_view name, float v, std::uint16_t scope = 0)
+{
+    return {id(name), scope, v, 0};
+}
 
 void assign(engine::ribbon::RibbonEngine& r, int set, int item, std::string_view target, float bottom, float top)
 {

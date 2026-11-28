@@ -33,7 +33,7 @@ struct Libraries
     const char* egl;
     const char* gles;
 };
-inline constexpr Libraries kMesa {nullptr, "libEGL.so.1", "libGLESv2.so.2"};
+inline constexpr Libraries kMesa{nullptr, "libEGL.so.1", "libGLESv2.so.2"};
 // Loads the given libraries under the name `flavour` (≤ 7 characters, e.g. "mesa"). Same one-flavour rule as load().
 bool loadLibraries(const char* flavour, const Libraries&, std::string& error);
 const char* loadedFlavour() noexcept; // nullptr until load() succeeded

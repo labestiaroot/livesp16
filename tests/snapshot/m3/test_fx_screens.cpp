@@ -127,8 +127,7 @@ TEST_CASE("snapshot.m3.fx_select_master_send: SELECT FX on SEND, REVERB current,
     CHECK(t.check("fx-select-master-send", "m3-fx-select-master-send") >= kGate);
 }
 
-TEST_CASE("snapshot.m3.trackmenu_fx: the TRACK MENU's FX card names its effect and binds its knobs",
-          "[snapshot][m3]")
+TEST_CASE("snapshot.m3.trackmenu_fx: the TRACK MENU's FX card names its effect and binds its knobs", "[snapshot][m3]")
 {
     Session session;
     Fx t;

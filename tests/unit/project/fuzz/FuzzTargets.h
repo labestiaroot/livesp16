@@ -11,7 +11,12 @@
 namespace projfuzz
 {
 // Which bundle file the bytes replace; the others are a default project's files.
-enum class BundleFile : int { Project, Meta, Scene };
+enum class BundleFile : int
+{
+    Project,
+    Meta,
+    Scene
+};
 // The native-format pipeline from memory: parse → migrate → decode → validate → re-encode.
 int bundleFile(BundleFile, const std::uint8_t* data, std::size_t size);
 int projectJson(const std::uint8_t* data, std::size_t size); // = bundleFile(Project, …)

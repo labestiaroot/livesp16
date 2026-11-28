@@ -86,9 +86,10 @@ bool parseSlicesPath(std::string_view path, int& scene, int& track) noexcept
     if (path.substr(0, a.size()) != a)
         return false;
     path.remove_prefix(a.size());
-    const auto num = [&path](int& out) {
+    const auto num = [&path](int& out)
+    {
         const auto r = std::from_chars(path.data(), path.data() + path.size(), out);
-        if (r.ec != std::errc {} || out < 0 || out > 15)
+        if (r.ec != std::errc{} || out < 0 || out > 15)
             return false;
         path.remove_prefix(static_cast<std::size_t>(r.ptr - path.data()));
         return true;
@@ -136,7 +137,8 @@ std::unique_ptr<Command> movePoint(const model::Project& p, int scene, int track
         erasePair(s, pair);
     if (pt.grid >= 0)
     {
-        if (frame != core::slice::gridFrame(pt.grid, core::slice::gridCountOf(s), frames)) // back on the grid = not moved
+        if (frame !=
+            core::slice::gridFrame(pt.grid, core::slice::gridCountOf(s), frames)) // back on the grid = not moved
             s.grids.insert(s.grids.end(), {static_cast<std::int64_t>(pt.grid), frame});
     }
     else
@@ -178,7 +180,8 @@ std::int64_t addFrame(const model::SliceSettings& s, int slice, std::int64_t pla
     return a + (b - a) / 2;
 }
 
-std::unique_ptr<Command> addPoint(const model::Project& p, int scene, int track, std::int64_t frame, std::int64_t frames)
+std::unique_ptr<Command> addPoint(const model::Project& p, int scene, int track, std::int64_t frame,
+                                  std::int64_t frames)
 {
     const model::SliceSettings& cur = settings(p, scene, track);
     if (! canAdd(cur, frames) || frame <= 0 || frame >= frames)

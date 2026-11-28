@@ -40,66 +40,192 @@ int formatThreshold(float v, char* buf, int n) noexcept
 
 void addSamplingParams(ParamRegistry& r)
 {
-    r.add({.id = "sampling.source", .label = "SOURCE", .shortLabel = "SOURCE", .group = "SAMPLING",
-           .type = ParamType::Enum, .minValue = 0, .maxValue = 3, .defaultValue = 0, .enumLabels = sourceLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.sampling.source"}});
-    r.add({.id = "sampling.threshold", .label = "REC THRESHOLD", .shortLabel = "THRESH", .group = "SAMPLING",
-           .type = ParamType::Integer, .minValue = 0, .maxValue = 42, .defaultValue = 0, .coarseStep = 1,
-           .fineStep = 1, .format = formatThreshold, .scope = ParamScope::Global,
+    r.add({.id = "sampling.source",
+           .label = "SOURCE",
+           .shortLabel = "SOURCE",
+           .group = "SAMPLING",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 3,
+           .defaultValue = 0,
+           .enumLabels = sourceLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.sampling.source"}});
+    r.add({.id = "sampling.threshold",
+           .label = "REC THRESHOLD",
+           .shortLabel = "THRESH",
+           .group = "SAMPLING",
+           .type = ParamType::Integer,
+           .minValue = 0,
+           .maxValue = 42,
+           .defaultValue = 0,
+           .coarseStep = 1,
+           .fineStep = 1,
+           .format = formatThreshold,
+           .scope = ParamScope::Global,
            .storage = {.key = "session.sampling.threshold"}});
-    r.add({.id = "sampling.length", .label = "REC LENGTH", .shortLabel = "LENGTH", .group = "SAMPLING",
-           .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .defaultValue = 0, .enumLabels = lengthLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.sampling.length"}});
+    r.add({.id = "sampling.length",
+           .label = "REC LENGTH",
+           .shortLabel = "LENGTH",
+           .group = "SAMPLING",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 4,
+           .defaultValue = 0,
+           .enumLabels = lengthLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.sampling.length"}});
     // REC: 1 = standby (REC flashing, then lit once recording starts), 0 = stop / leave standby. Scope = target track.
-    r.add({.id = "sampling.rec", .label = "REC", .shortLabel = "REC", .group = "SAMPLING", .type = ParamType::Bool,
-           .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels, .scope = ParamScope::Track,
+    r.add({.id = "sampling.rec",
+           .label = "REC",
+           .shortLabel = "REC",
+           .group = "SAMPLING",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .scope = ParamScope::Track,
            .storage = {.key = "session.sampling.rec"}});
     // REC QUANTIZE (ours): a take starts on the next 1 / 2 / 4 / 8 / 16-beat boundary of the pattern instead of at once
     // (stopped: at PLAY). It replaces the THRESHOLD rule while on. Fixed at REC, like THRESHOLD and LENGTH.
-    r.add({.id = "sampling.quantize", .label = "REC QUANTIZE", .shortLabel = "REC QNTZ", .group = "SAMPLING",
-           .type = ParamType::Enum, .minValue = 0, .maxValue = 5, .defaultValue = 0, .enumLabels = quantizeLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.sampling.quantize"}});
+    r.add({.id = "sampling.quantize",
+           .label = "REC QUANTIZE",
+           .shortLabel = "REC QNTZ",
+           .group = "SAMPLING",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 5,
+           .defaultValue = 0,
+           .enumLabels = quantizeLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.sampling.quantize"}});
     // Drop (ours): 1 = the take of the target track (scope) is thrown away — standby or recording → Cancelled, the
     // recorder deletes its part file. A pad hit again during its own take posts it (SAMPLING/EDIT).
-    r.add({.id = "sampling.drop", .label = "DROP TAKE", .shortLabel = "DROP", .group = "SAMPLING",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels,
-           .scope = ParamScope::Track, .storage = {.key = "session.sampling.drop"}});
+    r.add({.id = "sampling.drop",
+           .label = "DROP TAKE",
+           .shortLabel = "DROP",
+           .group = "SAMPLING",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .scope = ParamScope::Track,
+           .storage = {.key = "session.sampling.drop"}});
     // PRE-ROLL (ours): a threshold start keeps this much of the input before the crossing (0 = the crossing frame).
-    r.add({.id = "sampling.preRoll", .label = "PRE-ROLL", .shortLabel = "PREROLL", .group = "SAMPLING",
-           .type = ParamType::Integer, .minValue = 0, .maxValue = 100, .defaultValue = 0, .coarseStep = 1,
-           .fineStep = 1, .unit = "ms", .scope = ParamScope::Global, .storage = {.key = "session.sampling.preRoll"}});
+    r.add({.id = "sampling.preRoll",
+           .label = "PRE-ROLL",
+           .shortLabel = "PREROLL",
+           .group = "SAMPLING",
+           .type = ParamType::Integer,
+           .minValue = 0,
+           .maxValue = 100,
+           .defaultValue = 0,
+           .coarseStep = 1,
+           .fineStep = 1,
+           .unit = "ms",
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.sampling.preRoll"}});
     // SMP-008 / SCN-051: the SAMPLING/EDIT screen is open (the UI sets it; MIDI then ignores remote scene selection).
-    r.add({.id = "sampling.screenOpen", .label = "SAMPLING OPEN", .shortLabel = "SMP OPEN", .group = "SAMPLING",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.sampling.screenOpen"}});
+    r.add({.id = "sampling.screenOpen",
+           .label = "SAMPLING OPEN",
+           .shortLabel = "SMP OPEN",
+           .group = "SAMPLING",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.sampling.screenOpen"}});
 
-    r.add({.id = "live.mode", .label = "LIVE SAMPLING", .shortLabel = "LIVE", .group = "LIVE SAMPLING",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.live.mode"}});
-    r.add({.id = "live.length", .label = "REC LENGTH", .shortLabel = "LENGTH", .group = "LIVE SAMPLING",
-           .type = ParamType::Enum, .minValue = 0, .maxValue = 5, .defaultValue = 2, .enumLabels = liveLengthLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.live.length"}});
-    r.add({.id = "live.loopAfterRec", .label = "LOOP AFTER REC", .shortLabel = "LOOP REC", .group = "LIVE SAMPLING",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels,
-           .scope = ParamScope::Global, .storage = {.key = "session.live.loopAfterRec"}});
+    r.add({.id = "live.mode",
+           .label = "LIVE SAMPLING",
+           .shortLabel = "LIVE",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.live.mode"}});
+    r.add({.id = "live.length",
+           .label = "REC LENGTH",
+           .shortLabel = "LENGTH",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Enum,
+           .minValue = 0,
+           .maxValue = 5,
+           .defaultValue = 2,
+           .enumLabels = liveLengthLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.live.length"}});
+    r.add({.id = "live.loopAfterRec",
+           .label = "LOOP AFTER REC",
+           .shortLabel = "LOOP REC",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .scope = ParamScope::Global,
+           .storage = {.key = "session.live.loopAfterRec"}});
     // Arm the track (scope): 1 = start at the next pattern-quantize boundary (SMP-022), 0 = disarm / abort.
-    r.add({.id = "live.rec", .label = "LIVE REC", .shortLabel = "LIVE REC", .group = "LIVE SAMPLING",
-           .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = offOnLabels,
-           .scope = ParamScope::Track, .storage = {.key = "session.live.rec"}});
+    r.add({.id = "live.rec",
+           .label = "LIVE REC",
+           .shortLabel = "LIVE REC",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Bool,
+           .minValue = 0,
+           .maxValue = 1,
+           .defaultValue = 0,
+           .enumLabels = offOnLabels,
+           .scope = ParamScope::Track,
+           .storage = {.key = "session.live.rec"}});
     // NUDGE (SMP-024): frames, the engine clamps to ±1 beat at the take's tempo.
-    r.add({.id = "live.nudge", .label = "NUDGE", .shortLabel = "NUDGE", .group = "LIVE SAMPLING",
-           .type = ParamType::Integer, .minValue = -200000, .maxValue = 200000, .defaultValue = 0, .coarseStep = 64,
-           .fineStep = 1, .unit = "smp", .bipolar = true, .scope = ParamScope::Global,
+    r.add({.id = "live.nudge",
+           .label = "NUDGE",
+           .shortLabel = "NUDGE",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Integer,
+           .minValue = -200000,
+           .maxValue = 200000,
+           .defaultValue = 0,
+           .coarseStep = 64,
+           .fineStep = 1,
+           .unit = "smp",
+           .bipolar = true,
+           .scope = ParamScope::Global,
            .storage = {.key = "session.live.nudge"}});
     // Internal: the take buffer of take `value` (liveSeq) is installed on the track (scope): loop-after-rec may start.
-    r.add({.id = "live.takeReady", .label = "TAKE READY", .shortLabel = "TAKE RDY", .group = "LIVE SAMPLING",
-           .type = ParamType::Integer, .minValue = 0, .maxValue = 16777215, .defaultValue = 0,
-           .scope = ParamScope::Track, .storage = {.key = "session.live.takeReady"}});
+    r.add({.id = "live.takeReady",
+           .label = "TAKE READY",
+           .shortLabel = "TAKE RDY",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Integer,
+           .minValue = 0,
+           .maxValue = 16777215,
+           .defaultValue = 0,
+           .scope = ParamScope::Track,
+           .storage = {.key = "session.live.takeReady"}});
     // SMP-027: the device's input latency (frames), subtracted from LINE IN takes (+ the engine's own 64-frame input
     // block). A device preference; the platform layer reports none yet, so it is set per unit.
-    r.add({.id = "live.inputLatency", .label = "INPUT LATENCY", .shortLabel = "IN LAT", .group = "LIVE SAMPLING",
-           .type = ParamType::Integer, .minValue = 0, .maxValue = 8192, .defaultValue = 0, .coarseStep = 1,
-           .fineStep = 1, .unit = "smp", .scope = ParamScope::Global, .storage = {.key = "audio.inputLatency"}});
+    r.add({.id = "live.inputLatency",
+           .label = "INPUT LATENCY",
+           .shortLabel = "IN LAT",
+           .group = "LIVE SAMPLING",
+           .type = ParamType::Integer,
+           .minValue = 0,
+           .maxValue = 8192,
+           .defaultValue = 0,
+           .coarseStep = 1,
+           .fineStep = 1,
+           .unit = "smp",
+           .scope = ParamScope::Global,
+           .storage = {.key = "audio.inputLatency"}});
 }
 } // namespace
 } // namespace core

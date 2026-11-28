@@ -47,12 +47,12 @@ public:
     MidiService(core::midi::MidiHub& hub, std::vector<std::unique_ptr<PortProvider>> providers);
     ~MidiService();
     MidiService(const MidiService&) = delete;
-    MidiService& operator= (const MidiService&) = delete;
+    MidiService& operator=(const MidiService&) = delete;
 
     bool start(std::string& info); // opens the ports present now, starts the sender
     void stop();
-    void poll(double nowMs);       // message thread, every frame: a refresh every kRefreshMs
-    void refresh();                // message thread: list, close vanished ports, (re)open present ones by name
+    void poll(double nowMs); // message thread, every frame: a refresh every kRefreshMs
+    void refresh();          // message thread: list, close vanished ports, (re)open present ones by name
 
     struct Slot
     {
@@ -79,7 +79,7 @@ private:
     {
         std::unique_ptr<MidiInput> port;
         std::thread thread;
-        std::atomic<bool> quit {false}, gone {false};
+        std::atomic<bool> quit{false}, gone{false};
     };
     void closeInput(int slot);
     void closeOutput(int slot);
@@ -89,18 +89,18 @@ private:
 
     core::midi::MidiHub& hub_;
     std::vector<std::unique_ptr<PortProvider>> providers_;
-    std::array<Slot, kPorts> inSlots_ {}, outSlots_ {};
-    std::array<Input, kPorts> inputs_ {};
-    std::array<std::unique_ptr<MidiOutput>, kPorts> outputs_ {};
-    std::array<bool, kPorts> thruAsked_ {};    // the switch state asked of each open output
-    std::array<bool, kPorts> hardwareThru_ {}; // … and whether the port did it
-    std::array<double, kPorts> thruAtMs_{};    // a THRU waiting for the port's queue: when it may switch (poll's clock)
+    std::array<Slot, kPorts> inSlots_{}, outSlots_{};
+    std::array<Input, kPorts> inputs_{};
+    std::array<std::unique_ptr<MidiOutput>, kPorts> outputs_{};
+    std::array<bool, kPorts> thruAsked_{};    // the switch state asked of each open output
+    std::array<bool, kPorts> hardwareThru_{}; // … and whether the port did it
+    std::array<double, kPorts> thruAtMs_{};   // a THRU waiting for the port's queue: when it may switch (poll's clock)
     std::array<bool, kPorts> thruWaiting_{};
-    std::uint32_t reserved_ = 0;               // slots kept for fixed-slot ports (sticky)
+    std::uint32_t reserved_ = 0; // slots kept for fixed-slot ports (sticky)
     MidiSender sender_;
     double lastRefreshMs_ = -1.0e18;
     InputRouter* notified_ = nullptr; // the router told about the open ports
-    std::atomic<std::uint64_t> messagesIn_ {0};
+    std::atomic<std::uint64_t> messagesIn_{0};
     std::uint64_t reconnects_ = 0;
     bool started_ = false;
 };

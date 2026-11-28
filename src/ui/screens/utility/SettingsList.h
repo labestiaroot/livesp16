@@ -57,21 +57,27 @@ struct Binding
     } store = Store::None;
     const core::ParamSpec* spec = nullptr; // range, labels, format (Project: the field's)
     const services::settings::ProjectField* field = nullptr;
-    std::uint16_t scope = 0; // ParamChange scope (Param) / field index (Project)
-    std::string key;         // Pref: the preference key ("midi.portIn#2")
+    std::uint16_t scope = 0;                // ParamChange scope (Param) / field index (Project)
+    std::string key;                        // Pref: the preference key ("midi.portIn#2")
     std::span<const ValueChoice> choices{}; // Choice: the values offered, in order (option i = choices[i])
 };
 
 struct SettingsRow
 {
-    enum class Kind : std::uint8_t { Header, Value, Action, Info } kind = Kind::Info;
+    enum class Kind : std::uint8_t
+    {
+        Header,
+        Value,
+        Action,
+        Info
+    } kind = Kind::Info;
     std::string label;
-    Binding bind {};
+    Binding bind{};
     std::string opens;  // Action: the screen it opens
     std::string action; // Action without a screen: "reset.midiIn" / "reset.midiOut" / "library.add" / "library.remove"
-    std::string info;   // Info / Action value source: "version", "diskSpace", "audio.device", … or a fixed text "=…"
-    std::string needs {};    // "sync.link": disabled unless SYNC SOURCE = LINK
-    int track = 0;      // CHANNEL MAPPING: the track colour tick
+    std::string info; // Info / Action value source: "version", "diskSpace", "audio.device", … or a fixed text "=…"
+    std::string needs{}; // "sync.link": disabled unless SYNC SOURCE = LINK
+    int track = 0;       // CHANNEL MAPPING: the track colour tick
 };
 
 // The rows of a page (UTILITY: "utility"), headers included. `params` resolves ParamSpec bindings.
@@ -79,7 +85,7 @@ std::vector<SettingsRow> buildRows(std::string_view page, const core::ParamRegis
 std::string_view pageNote(std::string_view page); // the title band's right text ("" = none; UTILITY: computed)
 
 // Test access (the body of a SettingsList screen; null / −1 / "" for another body).
-int settingsFocus(const Widget* body) noexcept;       // index into the page's rows
+int settingsFocus(const Widget* body) noexcept; // index into the page's rows
 bool settingsEditing(const Widget* body) noexcept;
 const std::vector<SettingsRow>* settingsRows(const Widget* body) noexcept;
 std::string settingsValueText(const Widget* body, int row); // what the value column shows

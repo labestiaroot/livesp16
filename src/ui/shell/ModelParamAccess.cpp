@@ -18,7 +18,7 @@ namespace ui
 struct ModelField
 {
     std::string_view id;
-    bool track;          // Track scope (else Project)
+    bool track;           // Track scope (else Project)
     bool forwardedByTrig; // core/commands/track's six: ui::input::pads::forwardTrackChanges posts them
     float (*get)(const core::model::Project&, int scene, int track) noexcept;
     void (*set)(core::model::Project&, int scene, int track, float v) noexcept;
@@ -47,44 +47,53 @@ std::uint8_t envIndex(core::ampenv::EnvStage stage, float v) noexcept
     return core::ampenv::clampIndex(stage, v);
 }
 
-#define APP_TRACK_FIELD(ID, TRIG, EXPR, ASSIGN)                                                                       \
+#define APP_TRACK_FIELD(ID, TRIG, EXPR, ASSIGN)                                                                        \
     ModelField                                                                                                         \
     {                                                                                                                  \
-        ID, true, TRIG, [](const Project& p, int s, int t) noexcept -> float {                                       \
+        ID, true, TRIG,                                                                                                \
+            [](const Project& p, int s, int t) noexcept -> float                                                       \
+        {                                                                                                              \
             const auto& x = tr(p, s, t);                                                                               \
             return static_cast<float>(EXPR);                                                                           \
         },                                                                                                             \
-            [](Project& p, int s, int t, float v) noexcept {                                                           \
-                auto& x = tr(p, s, t);                                                                                 \
-                ASSIGN;                                                                                                \
-            },                                                                                                         \
+            [](Project& p, int s, int t, float v) noexcept                                                             \
+        {                                                                                                              \
+            auto& x = tr(p, s, t);                                                                                     \
+            ASSIGN;                                                                                                    \
+        },                                                                                                             \
             false                                                                                                      \
     }
-#define APP_PROJECT_FIELD(ID, EXPR, ASSIGN)                                                                           \
+#define APP_PROJECT_FIELD(ID, EXPR, ASSIGN)                                                                            \
     ModelField                                                                                                         \
     {                                                                                                                  \
-        ID, false, false, [](const Project& p, int, int) noexcept -> float {                                         \
+        ID, false, false,                                                                                              \
+            [](const Project& p, int, int) noexcept -> float                                                           \
+        {                                                                                                              \
             const auto& x = p.settings;                                                                                \
             return static_cast<float>(EXPR);                                                                           \
         },                                                                                                             \
-            [](Project& p, int, int, float v) noexcept {                                                               \
-                auto& x = p.settings;                                                                                  \
-                ASSIGN;                                                                                                \
-            },                                                                                                         \
+            [](Project& p, int, int, float v) noexcept                                                                 \
+        {                                                                                                              \
+            auto& x = p.settings;                                                                                      \
+            ASSIGN;                                                                                                    \
+        },                                                                                                             \
             false                                                                                                      \
     }
 // A scene field (ParamScope::Scene, engine scope = the scene): x = scenes[s].
-#define APP_SCENE_FIELD(ID, EXPR, ASSIGN)                                                                             \
+#define APP_SCENE_FIELD(ID, EXPR, ASSIGN)                                                                              \
     ModelField                                                                                                         \
     {                                                                                                                  \
-        ID, false, false, [](const Project& p, int s, int) noexcept -> float {                                       \
+        ID, false, false,                                                                                              \
+            [](const Project& p, int s, int) noexcept -> float                                                         \
+        {                                                                                                              \
             const auto& x = p.scenes[static_cast<std::size_t>(s & 15)];                                                \
             return static_cast<float>(EXPR);                                                                           \
         },                                                                                                             \
-            [](Project& p, int s, int, float v) noexcept {                                                             \
-                auto& x = p.scenes[static_cast<std::size_t>(s & 15)];                                                  \
-                ASSIGN;                                                                                                \
-            },                                                                                                         \
+            [](Project& p, int s, int, float v) noexcept                                                               \
+        {                                                                                                              \
+            auto& x = p.scenes[static_cast<std::size_t>(s & 15)];                                                      \
+            ASSIGN;                                                                                                    \
+        },                                                                                                             \
             true                                                                                                       \
     }
 
@@ -201,7 +210,7 @@ float lfoDestinationOf(const core::model::Lfo& l) noexcept
     if (e == nullptr || e->value.size() < 3 || e->value.front() != '"')
         return -1;
     const std::string_view id(e->value.data() + 1, e->value.size() - 2); // the JSON string without its quotes
-    static std::string lastId;                                         // per-frame reads: one lookup per change
+    static std::string lastId;                                           // per-frame reads: one lookup per change
     static float lastValue = -1;
     if (id != lastId)
     {
@@ -220,7 +229,8 @@ void setLfoDestination(core::model::Lfo& l, float v) noexcept
         eraseExtra(l, kDestKey);
         return;
     }
-    l.extras.set(std::string(kDestKey), "\"" + std::string(reg[core::ParamId{static_cast<std::uint16_t>(k)}].id) + "\"");
+    l.extras.set(std::string(kDestKey),
+                 "\"" + std::string(reg[core::ParamId{static_cast<std::uint16_t>(k)}].id) + "\"");
 }
 
 using core::ampenv::EnvStage;
@@ -232,6 +242,10 @@ using core::model::TriggerMode;
 constexpr int kPitchCentsPerUnit = 100; // playback.pitch is in semitones
 
 const ModelField kFields[] = {
+    APP_TRACK_FIELD("fx1.plugin.mix", false, x.insertFx[0].params[5], x.insertFx[0].params[5] = v),
+    APP_TRACK_FIELD("fx2.plugin.mix", false, x.insertFx[1].params[5], x.insertFx[1].params[5] = v),
+    APP_SCENE_FIELD("send.plugin.mix", x.sendFx.params[5], x.sendFx.params[5] = v),
+    APP_SCENE_FIELD("master.plugin.mix", x.masterFx.params[5], x.masterFx.params[5] = v),
     // MIXER strip
     APP_TRACK_FIELD("track.volume", false, x.volume, x.volume = toInt(v)),
     APP_TRACK_FIELD("track.pan", false, x.pan, x.pan = toInt(v)),
@@ -240,7 +254,8 @@ const ModelField kFields[] = {
     APP_TRACK_FIELD("track.sendChannel", false, x.send.channel, x.send.channel = toInt(v)),
     // TRACK (forwarded by forwardTrackChanges)
     APP_TRACK_FIELD("track.mute", true, x.mute ? 1 : 0, x.mute = v >= 0.5f),
-    APP_TRACK_FIELD("track.mode", true, static_cast<int>(x.mode), x.mode = static_cast<TrackMode>(toInt(v) & 3)),
+    APP_TRACK_FIELD("track.mode", true, static_cast<int>(x.mode),
+                    x.mode = static_cast<TrackMode>(std::clamp(toInt(v), 0, 8))),
     APP_TRACK_FIELD("track.triggerMode", true, static_cast<int>(x.triggerMode),
                     x.triggerMode = static_cast<TriggerMode>(toInt(v) & 1)),
     APP_TRACK_FIELD("track.chokeGroup", true, x.chokeGroup, x.chokeGroup = toInt(v)),
@@ -258,7 +273,8 @@ const ModelField kFields[] = {
     APP_TRACK_FIELD("playback.pitch", false, static_cast<double>(x.playback.pitchCents) / kPitchCentsPerUnit,
                     x.playback.pitchCents = static_cast<int>(std::lround(v * kPitchCentsPerUnit))),
     APP_TRACK_FIELD("playback.timeStretch", false, static_cast<int>(x.playback.stretchMode),
-                    x.playback.stretchMode = static_cast<StretchMode>(toInt(v) < 0 ? 0 : (toInt(v) > 2 ? 2 : toInt(v)))),
+                    x.playback.stretchMode =
+                        static_cast<StretchMode>(toInt(v) < 0 ? 0 : (toInt(v) > 2 ? 2 : toInt(v)))),
     APP_TRACK_FIELD("playback.loop", false, x.playback.loop ? 1 : 0, x.playback.loop = v >= 0.5f),
     APP_TRACK_FIELD("playback.reverse", false, x.playback.reverse ? 1 : 0, x.playback.reverse = v >= 0.5f),
     APP_TRACK_FIELD("playback.bypass", false, x.playback.bypass ? 1 : 0, x.playback.bypass = v >= 0.5f),
@@ -267,14 +283,15 @@ const ModelField kFields[] = {
     APP_TRACK_FIELD("playback.length", false, x.playback.length, x.playback.length = std::llround(v)),
     // AMP ENVELOPE: display index ↔ normalised storage (ENV-001)
     APP_TRACK_FIELD("env.velocity", false, x.ampEnv.volumeIndex, x.ampEnv.volumeIndex = toInt(v)),
-    APP_TRACK_FIELD("env.attack", false,
-                    core::ampenv::clampIndex(EnvStage::Attack,
-                                             core::ampenv::indexFromStored(static_cast<float>(x.ampEnv.attack))),
-                    x.ampEnv.attack = static_cast<double>(core::ampenv::storedFromIndex(envIndex(EnvStage::Attack, v)))),
+    APP_TRACK_FIELD(
+        "env.attack", false,
+        core::ampenv::clampIndex(EnvStage::Attack, core::ampenv::indexFromStored(static_cast<float>(x.ampEnv.attack))),
+        x.ampEnv.attack = static_cast<double>(core::ampenv::storedFromIndex(envIndex(EnvStage::Attack, v)))),
     APP_TRACK_FIELD("env.hold", false, core::ampenv::indexFromStored(static_cast<float>(x.ampEnv.hold)),
                     x.ampEnv.hold = static_cast<double>(core::ampenv::storedFromIndex(envIndex(EnvStage::Hold, v)))),
     APP_TRACK_FIELD("env.release", false, core::ampenv::indexFromStored(static_cast<float>(x.ampEnv.release)),
-                    x.ampEnv.release = static_cast<double>(core::ampenv::storedFromIndex(envIndex(EnvStage::Release, v)))),
+                    x.ampEnv.release =
+                        static_cast<double>(core::ampenv::storedFromIndex(envIndex(EnvStage::Release, v)))),
     APP_TRACK_FIELD("env.sync", false, x.ampEnv.sync ? 1 : 0, x.ampEnv.sync = v >= 0.5f),
     APP_TRACK_FIELD("env.attackCurve", false, static_cast<int>(x.ampEnv.attackCurve),
                     x.ampEnv.attackCurve = static_cast<EnvelopeCurve>(toInt(v) & 1)),
@@ -294,7 +311,8 @@ const ModelField kFields[] = {
                     x.lfo.triggerMode = static_cast<LfoTriggerMode>(std::clamp(toInt(v), 0, 2))),
     APP_TRACK_FIELD("lfo.triggerOn", false, x.lfo.triggerOn == LfoTriggerOn::Both ? 1 : 0,
                     x.lfo.triggerOn = v >= 0.5f ? LfoTriggerOn::Both : LfoTriggerOn::Pad),
-    APP_TRACK_FIELD("lfo.randomStart", false, x.lfo.randomSeedCount, x.lfo.randomSeedCount = std::clamp(toInt(v), 0, 127)),
+    APP_TRACK_FIELD("lfo.randomStart", false, x.lfo.randomSeedCount,
+                    x.lfo.randomSeedCount = std::clamp(toInt(v), 0, 127)),
     APP_TRACK_FIELD("lfo.bypass", false, x.lfo.bypass ? 1 : 0, x.lfo.bypass = v >= 0.5f),
     // MIDI / AS-1 tracks (MIDI NOTE, CC1, CC2, BANK SELECT, PROG CHANGE; per scene and track): saved with the project,
     // undoable, re-posted after an open. NOTE2–4 are semitones from NOTE (0 = OFF).
@@ -372,7 +390,7 @@ const ModelField kFields[] = {
                     x.routing.output = static_cast<core::model::OutputAssign>(std::clamp(toInt(v), 0, 12))),
     APP_TRACK_FIELD("routing.thruBypass", false, thruBypassOf(x.routing), setThruBypass(x.routing, v)),
     APP_TRACK_FIELD("track.motionRec", true, motionRecOf(x), setMotionRec(x, v)), // never posted: the UI's alone
-    APP_TRACK_FIELD("track.muteMode", false, muteModeOf(x), setMuteMode(x, v)), // the mixer's strip (STOP STEPS)
+    APP_TRACK_FIELD("track.muteMode", false, muteModeOf(x), setMuteMode(x, v)),   // the mixer's strip (STOP STEPS)
     APP_SCENE_FIELD("routing.assignMode", static_cast<int>(x.routing.assignMode),
                     x.routing.assignMode = static_cast<core::model::AssignMode>(std::clamp(toInt(v), 0, 1))),
     APP_SCENE_FIELD("routing.headphoneCue", x.routing.headphoneSource,
@@ -399,8 +417,8 @@ std::string pathOf(const ModelField& f, int scene, int track)
     if (f.scene)
     {
         char buf[96];
-        const int n = std::snprintf(buf, sizeof buf, "scene[%d].%.*s", scene & 15, static_cast<int>(f.id.size()),
-                                    f.id.data());
+        const int n =
+            std::snprintf(buf, sizeof buf, "scene[%d].%.*s", scene & 15, static_cast<int>(f.id.size()), f.id.data());
         return std::string(buf, static_cast<std::size_t>(n > 0 ? n : 0));
     }
     if (! f.track)
@@ -421,7 +439,8 @@ const ModelField* parse(std::string_view path, int& scene, int& track) noexcept
     if (path.substr(0, 6) != "scene[")
         return fieldById(path); // a project id; nullptr for anything else
     std::string_view s = path.substr(6);
-    auto number = [&s](int& out) {
+    auto number = [&s](int& out)
+    {
         const auto r = std::from_chars(s.data(), s.data() + s.size(), out);
         if (r.ec != std::errc{} || r.ptr == s.data() + s.size() || *r.ptr != ']')
             return false;
@@ -443,7 +462,8 @@ const ModelField* parse(std::string_view path, int& scene, int& track) noexcept
     s.remove_prefix(1);
     if (scene < 0 || scene > 15 || track < 0 || track > 15)
         return nullptr;
-    auto match = [s](const ModelField& f) {
+    auto match = [s](const ModelField& f)
+    {
         if (! f.track)
             return false;
         std::string_view id = f.id;
@@ -495,9 +515,10 @@ void post(engine::EngineBridge& bridge, const core::ParamRegistry& params, const
           int scene, int track)
 {
     if (const auto id = params.idOf(f.id); id && id->valid())
-        bridge.post(engine::ParamChange{*id, f.track   ? static_cast<std::uint16_t>((scene << 4) | track)
-                                             : f.scene ? static_cast<std::uint16_t>(scene & 15)
-                                                       : std::uint16_t{0},
+        bridge.post(engine::ParamChange{*id,
+                                        f.track   ? static_cast<std::uint16_t>((scene << 4) | track)
+                                        : f.scene ? static_cast<std::uint16_t>(scene & 15)
+                                                  : std::uint16_t{0},
                                         f.get(p, scene, track), engine::kBlockFrames});
 }
 } // namespace
@@ -509,9 +530,9 @@ ModelParamAccess::ModelParamAccess(core::CommandBus& bus, engine::EngineBridge* 
     const auto all = params_.all();
     byIndex_.resize(all.size());
     for (std::size_t i = 0; i < all.size(); ++i)
-        if (const auto* f = fieldById(all[i].id);
-            f != nullptr && (all[i].scope == core::ParamScope::Track) == f->track &&
-            (all[i].scope == core::ParamScope::Scene) == f->scene)
+        if (const auto* f = fieldById(all[i].id); f != nullptr &&
+                                                  (all[i].scope == core::ParamScope::Track) == f->track &&
+                                                  (all[i].scope == core::ParamScope::Scene) == f->scene)
             byIndex_[i] = f;
 }
 
@@ -541,7 +562,7 @@ float ModelParamAccess::get(const core::ParamSpec& s, std::uint16_t scope) const
         return f->get(core::commands::project(bus_), scope & 15, 0);
     if (f == muteField_) // the per-pattern mute the user sees (track-level or the current pattern's)
         return core::commands::track::isMuted(core::commands::project(bus_), (scope >> 4) & 15, scope & 15) ? 1.0f
-                                                                                                             : 0.0f;
+                                                                                                            : 0.0f;
     return f->get(core::commands::project(bus_), (scope >> 4) & 15, scope & 15);
 }
 
@@ -611,7 +632,8 @@ void forwardModelChanges(const core::ChangeSet& changes, const Project& p, engin
     }
 }
 
-void forwardAllModel(const Project& p, engine::EngineBridge& bridge, const core::ParamRegistry& params, int sceneOrCurrent)
+void forwardAllModel(const Project& p, engine::EngineBridge& bridge, const core::ParamRegistry& params,
+                     int sceneOrCurrent)
 {
     const int scene = (sceneOrCurrent >= 0 ? sceneOrCurrent : p.settings.currentScene) & 15;
     for (int t = 0; t < 16; ++t)
@@ -628,14 +650,15 @@ void forwardAllModel(const Project& p, engine::EngineBridge& bridge, const core:
 
 void fillTrackSummaries(UiState& st, const Project& p, bool (*loading)(const void*, int), const void* ctx) noexcept
 {
-    static constexpr std::string_view kTypes[] = {"SMPL", "MIDI", "THRU", "AS-1"};
+    static constexpr std::string_view kTypes[] = {"SMPL", "MIDI", "THRU", "AS-1", "RACK",
+                                                  "WARP", "LOOP", "SYNT", "PLUG"};
     static constexpr std::string_view kStretch[] = {"OFF", "RSMPL", "M.TMP"};
     const auto& scene = p.scenes[static_cast<std::size_t>(p.settings.currentScene & 15)];
     for (int t = 0; t < 16; ++t)
     {
         const auto& x = scene.tracks[static_cast<std::size_t>(t)];
         auto& s = st.tracks[static_cast<std::size_t>(t)];
-        s.typeBadge = kTypes[static_cast<int>(x.mode) & 3];
+        s.typeBadge = kTypes[std::clamp(static_cast<int>(x.mode), 0, 8)];
         s.muted = core::commands::track::isMuted(p, p.settings.currentScene, t);
         s.soloed = x.solo;
         s.missing = false;

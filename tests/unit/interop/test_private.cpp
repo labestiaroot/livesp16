@@ -6,8 +6,8 @@
 // and the records the exporter writes. Hidden ([.private]): skipped when the folder is empty.
 #include "services/interop/sp16/Sp16Import.h"
 #include "services/interop/sp16/Sp16ProjectCodec.h"
-#include "services/store/CodecRegistry.h"
 #include "services/interop/sp16/ValueTreeCodec.h"
+#include "services/store/CodecRegistry.h"
 #include "services/store/SampleRefs.h"
 #include "tests/unit/interop/Fixtures.h"
 
@@ -73,7 +73,8 @@ TEST_CASE("prj private: your own project files", "[.private]")
             }
         CHECK_FALSE(mismatch);
         CHECK_FALSE(verbatim);
-        if (const auto bundle = f.getSiblingFile(f.getFileNameWithoutExtension() + ".sixteen"); p && bundle.isDirectory())
+        if (const auto bundle = f.getSiblingFile(f.getFileNameWithoutExtension() + ".sixteen");
+            p && bundle.isDirectory())
         {
             INFO(bundle.getFullPathName().toStdString());
             core::model::Project old;
@@ -95,7 +96,8 @@ TEST_CASE("prj private: your own project files", "[.private]")
                     const auto& b = old.scenes[s].patterns[q];
                     CHECK(a.steps == b.steps);
                     CHECK(a.locks == b.locks);
-                    CHECK(encodePattern(a, ParamIndexMap::builtin(), &fx) == encodePattern(b, ParamIndexMap::builtin(), &fx));
+                    CHECK(encodePattern(a, ParamIndexMap::builtin(), &fx) ==
+                          encodePattern(b, ParamIndexMap::builtin(), &fx));
                     for (const auto& row : b.steps)
                         for (const auto& c : row)
                             cells += c.trigger != core::model::Step::kEmpty ? 1 : 0;

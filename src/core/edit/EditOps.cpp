@@ -45,7 +45,8 @@ bool startsWith(std::string_view s, std::string_view p) noexcept
 
 const Tails& tails()
 {
-    static const Tails t = [] {
+    static const Tails t = []
+    {
         Tails out;
         out.track.emplace_back("playback.sample"); // sample assignment is an edit path, not a knob parameter
         for (const auto& spec : core::builtinParams().all())
@@ -55,18 +56,19 @@ const Tails& tails()
                 continue;
             switch (spec.scope)
             {
-                case ParamScope::Track:
-                    if (startsWith(id, "fx1.") || startsWith(id, "fx2."))
-                        break;
-                    out.track.emplace_back(startsWith(id, "track.") ? id.substr(6) : id);
+            case ParamScope::Track:
+                if (startsWith(id, "fx1.") || startsWith(id, "fx2."))
                     break;
-                case ParamScope::Scene:
-                case ParamScope::SceneOverrideElseProject:
-                    if (startsWith(id, "send.") || startsWith(id, "master.") || startsWith(id, "pattern."))
-                        break;
-                    out.scene.emplace_back(startsWith(id, "scene.") ? id.substr(6) : id);
+                out.track.emplace_back(startsWith(id, "track.") ? id.substr(6) : id);
+                break;
+            case ParamScope::Scene:
+            case ParamScope::SceneOverrideElseProject:
+                if (startsWith(id, "send.") || startsWith(id, "master.") || startsWith(id, "pattern."))
                     break;
-                default: break;
+                out.scene.emplace_back(startsWith(id, "scene.") ? id.substr(6) : id);
+                break;
+            default:
+                break;
             }
         }
         return out;
@@ -88,7 +90,8 @@ CellSet extractCells(const Pattern& p, std::uint16_t trackMask, std::uint64_t st
 {
     CellSet out;
     out.stepMask = stepMask;
-    out.cells.reserve(static_cast<std::size_t>(std::popcount(stepMask)) * static_cast<std::size_t>(std::popcount(trackMask)));
+    out.cells.reserve(static_cast<std::size_t>(std::popcount(stepMask)) *
+                      static_cast<std::size_t>(std::popcount(trackMask)));
     for (int s = 0; s < model::kSteps; ++s)
     {
         if ((stepMask >> s & 1u) == 0)
@@ -155,7 +158,7 @@ void clearCells(Pattern& p, std::uint16_t trackMask, std::uint64_t stepMask, boo
         if ((stepMask >> s & 1u) != 0)
             for (int t = 0; t < model::kTracks; ++t)
                 if ((trackMask >> t & 1u) != 0)
-                    p.steps[static_cast<std::size_t>(s)][at(t)] = Step {};
+                    p.steps[static_cast<std::size_t>(s)][at(t)] = Step{};
     if (flags)
         for (int t = 0; t < model::kTracks; ++t)
             if ((trackMask >> t & 1u) != 0)
@@ -369,7 +372,9 @@ namespace
 class ExchangeBack final : public Command
 {
 public:
-    ExchangeBack(std::string_view label, std::shared_ptr<Subtrees> holder) : label_(label), holder_(std::move(holder)) {}
+    ExchangeBack(std::string_view label, std::shared_ptr<Subtrees> holder) : label_(label), holder_(std::move(holder))
+    {
+    }
     std::string_view label() const override { return label_; }
     void apply(Project& p) override { holder_->exchange(p); }
     std::unique_ptr<Command> inverse(const Project&) const override
@@ -418,6 +423,9 @@ void SwapTracksCommand::apply(Project& p)
 
 void SwapTracksCommand::collectChanges(ChangeSet& c) const
 {
+    if (a_ != b_)
+        c.addTrackSwap({static_cast<std::uint8_t>(scene_), static_cast<std::uint8_t>(a_), static_cast<std::uint8_t>(b_),
+                        withSequences_});
     addTrackPaths(c, scene_, a_);
     addTrackPaths(c, scene_, b_);
     if (withSequences_)

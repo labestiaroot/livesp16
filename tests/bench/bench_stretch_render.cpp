@@ -40,7 +40,7 @@ double env(double t, double attack, double decay)
 
 Stereo drums()
 {
-    Stereo s {std::vector<float>(kFrames), std::vector<float>(kFrames)};
+    Stereo s{std::vector<float>(kFrames), std::vector<float>(kFrames)};
     std::mt19937 rng(7);
     std::uniform_real_distribution<float> u(-1.0f, 1.0f);
     float hp = 0.0f, prev = 0.0f;
@@ -48,9 +48,13 @@ Stereo drums()
     {
         const double t = i / kRate, beat = std::fmod(t, 0.5), eighth = std::fmod(t, 0.25);
         const int beatIndex = static_cast<int>(t / 0.5);
-        const double kick = env(beat, 0.002, 0.12) * std::sin(2 * M_PI * (50.0 * beat + 70.0 * 0.04 * (1 - std::exp(-beat / 0.04))));
+        const double kick =
+            env(beat, 0.002, 0.12) * std::sin(2 * M_PI * (50.0 * beat + 70.0 * 0.04 * (1 - std::exp(-beat / 0.04))));
         const float n = u(rng);
-        const double snare = (beatIndex % 2 == 1) ? env(beat, 0.001, 0.08) * (0.6 * static_cast<double>(n) + 0.4 * std::sin(2 * M_PI * 185.0 * beat)) : 0.0;
+        const double snare =
+            (beatIndex % 2 == 1)
+                ? env(beat, 0.001, 0.08) * (0.6 * static_cast<double>(n) + 0.4 * std::sin(2 * M_PI * 185.0 * beat))
+                : 0.0;
         hp = 0.7f * (hp + n - prev); // a crude high-pass for the hats
         prev = n;
         const double hat = env(eighth, 0.0005, 0.025) * static_cast<double>(hp) * 0.35;
@@ -82,7 +86,7 @@ struct Reson
 
 Stereo vocal()
 {
-    Stereo s {std::vector<float>(kFrames), std::vector<float>(kFrames)};
+    Stereo s{std::vector<float>(kFrames), std::vector<float>(kFrames)};
     const double vowels[4][3] = {{730, 1090, 2440}, {270, 2290, 3010}, {300, 870, 2240}, {530, 1840, 2480}}; // a i u e
     Reson f[3];
     double phase = 0;
@@ -97,7 +101,8 @@ Stereo vocal()
         phase += hz / kRate;
         phase -= std::floor(phase);
         const double saw = 2 * phase - 1;
-        const double y = (f[0].run(saw) + 0.6 * f[1].run(saw) + 0.3 * f[2].run(saw)) * env(std::fmod(t, 0.5), 0.03, 0.6) * 2.5;
+        const double y =
+            (f[0].run(saw) + 0.6 * f[1].run(saw) + 0.3 * f[2].run(saw)) * env(std::fmod(t, 0.5), 0.03, 0.6) * 2.5;
         s.l[static_cast<std::size_t>(i)] = s.r[static_cast<std::size_t>(i)] = static_cast<float>(y);
     }
     return s;
@@ -105,7 +110,7 @@ Stereo vocal()
 
 Stereo pad()
 {
-    Stereo s {std::vector<float>(kFrames), std::vector<float>(kFrames)};
+    Stereo s{std::vector<float>(kFrames), std::vector<float>(kFrames)};
     const double notes[3] = {220.0, 277.18, 329.63};
     double ph[3][3][2] = {};
     double lpL = 0, lpR = 0;
@@ -134,7 +139,7 @@ Stereo pad()
 
 Stereo bass()
 {
-    Stereo s {std::vector<float>(kFrames), std::vector<float>(kFrames)};
+    Stereo s{std::vector<float>(kFrames), std::vector<float>(kFrames)};
     const double riff[16] = {55, 55, 82.41, 55, 73.42, 55, 65.41, 73.42, 55, 55, 82.41, 98, 73.42, 65.41, 55, 49};
     double ph = 0;
     for (int i = 0; i < kFrames; ++i)
@@ -181,7 +186,8 @@ void writeWav(const std::filesystem::path& p, const std::vector<float>& l, const
     u32(frames * 4);
     for (std::uint32_t i = 0; i < frames; ++i)
         for (const float v : {l[i], r[i]})
-            u16(static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f))));
+            u16(static_cast<std::uint16_t>(
+                static_cast<std::int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f))));
 }
 
 Stereo stretch(const Stereo& in, const char* backend, int tier, double timeRatio, double pitch)
@@ -194,7 +200,7 @@ Stereo stretch(const Stereo& in, const char* backend, int tier, double timeRatio
     s->reset();
     // Two passes of the loop, as a looping track would play it.
     const auto outFrames = static_cast<std::size_t>(2 * kFrames * timeRatio);
-    Stereo o {std::vector<float>(outFrames), std::vector<float>(outFrames)};
+    Stereo o{std::vector<float>(outFrames), std::vector<float>(outFrames)};
     std::vector<float> a(1 << 15), b(1 << 15);
     std::size_t pos = 0;
     for (std::size_t at = 0; at < outFrames; at += 64)
@@ -224,8 +230,10 @@ TEST_CASE("bench_stretch_render: listening set for the backend decision", "[.lis
         const char* name;
         Stereo s;
     };
-    const Stimulus stimuli[] = {{"drums", normalised(drums())}, {"vocal", normalised(vocal())},
-                                  {"pad", normalised(pad())}, {"bass", normalised(bass())}};
+    const Stimulus stimuli[] = {{"drums", normalised(drums())},
+                                {"vocal", normalised(vocal())},
+                                {"pad", normalised(pad())},
+                                {"bass", normalised(bass())}};
     struct Case
     {
         const char* name;
@@ -249,7 +257,7 @@ TEST_CASE("bench_stretch_render: listening set for the backend decision", "[.lis
         writeWav(dir / (std::string(st.name) + "_original.wav"), st.s.l, st.s.r);
         for (const auto& c : cases)
         {
-            std::vector<int> order {0, 1, 2, 3, 4};
+            std::vector<int> order{0, 1, 2, 3, 4};
             std::shuffle(order.begin(), order.end(), rng);
             for (int slot = 0; slot < 5; ++slot)
             {
@@ -258,7 +266,8 @@ TEST_CASE("bench_stretch_render: listening set for the backend decision", "[.lis
                     continue;
                 const double t = 120.0 / c.projectBpm;
                 const Stereo out = stretch(st.s, b.name, b.tier, t, std::exp2(c.semitones / 12.0));
-                const std::string file = std::string(st.name) + "_" + c.name + "_" + static_cast<char>('A' + slot) + ".wav";
+                const std::string file =
+                    std::string(st.name) + "_" + c.name + "_" + static_cast<char>('A' + slot) + ".wav";
                 writeWav(dir / file, out.l, out.r);
                 key << file << "," << b.name << "," << b.tier << "," << c.projectBpm << ",120," << c.semitones << "\n";
                 ++files;

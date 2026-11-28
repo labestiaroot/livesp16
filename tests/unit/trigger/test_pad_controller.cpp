@@ -33,19 +33,19 @@ struct World
     {
         cmd::replaceProject(bus, std::make_unique<core::model::Project>());
         // The composition root's bridge hook: model changes of the track commands → engine ParamChanges.
-        cmd::setBridge(bus, [this](const core::ChangeSet& c, const core::model::Project& p) {
-            ui::input::pads::forwardTrackChanges(c, p, bridge);
-        });
+        cmd::setBridge(bus, [this](const core::ChangeSet& c, const core::model::Project& p)
+                       { ui::input::pads::forwardTrackChanges(c, p, bridge); });
         pads = std::make_unique<PadController>(bus, bridge, selection);
     }
     const core::model::Project& project() { return cmd::project(bus); }
     // The last value posted for a parameter (ParamChange) and the TriggerNows posted.
     float lastParam(const char* name, std::uint16_t scope = 0xFFFF)
     {
-        const auto pid = core::builtinParams().idOf(name).value_or(core::ParamId {});
+        const auto pid = core::builtinParams().idOf(name).value_or(core::ParamId{});
         float v = -999.0f;
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == pid && c->scope == scope)
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c != nullptr && c->param == pid && c->scope == scope)
                 v = c->value;
         return v;
     }
@@ -257,7 +257,7 @@ TEST_CASE("trigger.pads: each pattern keeps its own mutes; switching patterns re
     p.onModeKey(PadMode::Mute);
     p.onPad(2, 100, false, true, 0.0); // pattern 1: track 3 muted
     w.bus.execute(cmd::scene::setCurrentScenePattern(0, 1));
-    CHECK_FALSE(isMuted(2)); // pattern 2 does not inherit pattern 1's mutes
+    CHECK_FALSE(isMuted(2));           // pattern 2 does not inherit pattern 1's mutes
     p.onPad(5, 100, false, true, 0.0); // pattern 2: track 6 muted
     CHECK(isMuted(5));
     w.bus.execute(cmd::scene::setCurrentScenePattern(0, 0));
@@ -290,7 +290,7 @@ TEST_CASE("trigger.pads: unmuting a track-level mute unmutes only the current pa
     CHECK(w.lastParam("track.mute", 4) == 0.0f); // the engine drops the track-level mute …
     for (int q = 0; q < 16; ++q)
         CHECK(s.patterns[static_cast<std::size_t>(q)].trackMutes[4] == (q != 3)); // … the other patterns keep it
-    REQUIRE(w.bus.undo()); // one undo step
+    REQUIRE(w.bus.undo());                                                        // one undo step
     CHECK(s.tracks[4].mute);
     for (const auto& pat : s.patterns)
         CHECK_FALSE(pat.trackMutes[4]);
@@ -329,7 +329,7 @@ TEST_CASE("trigger.pads: lamps show colour, flash, mute dimming and mode keys at
     World w;
     auto& p = *w.pads;
     Lamps lamps;
-    const engine::MeterFeed meters {};
+    const engine::MeterFeed meters{};
     p.paintLamps(lamps, 0.0, meters);
     REQUIRE(lamps.flushes == 1);
     CHECK(lamps.lamps[io::pad(1)].second == 0); // empty tracks are dark (UI-151)
@@ -360,9 +360,8 @@ TEST_CASE("trigger.pads: MUTE held + pad toggles SOLO, SHIFT mutes the others, t
     World w;
     auto& p = *w.pads;
     using Kind = io::ControlEvent::Kind;
-    const auto key = [&](bool press) {
-        p.handle({press ? Kind::Press : Kind::Release, io::Control::PadModeMute, 0, io::kSourcePanel, 0.0});
-    };
+    const auto key = [&](bool press)
+    { p.handle({press ? Kind::Press : Kind::Release, io::Control::PadModeMute, 0, io::kSourcePanel, 0.0}); };
     const auto& tracks = [&]() -> const auto& { return w.project().scenes[0].tracks; };
     for (auto& t : cmd::project(w.bus).scenes[0].tracks)
         t.playback.sample.id = "abc"; // pads with content light
@@ -428,7 +427,7 @@ TEST_CASE("trigger.pads: the engine's hits (sequencer steps) flash the pads like
     auto& p = *w.pads;
     for (auto& t : cmd::project(w.bus).scenes[0].tracks)
         t.playback.sample.id = "abc";
-    engine::PlayheadFeed ph {};
+    engine::PlayheadFeed ph{};
     ph.trackHits[3] = 41; // counts from before: no flash
     p.observeHits(ph, 0.0);
     Lamps lamps;

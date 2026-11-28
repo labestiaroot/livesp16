@@ -12,8 +12,8 @@ namespace engine::fx::effects
 {
 namespace
 {
-using dsp::filt::rnd;
 using dsp::nearlyEqual;
+using dsp::filt::rnd;
 
 // Constructor "last" values of the eight LinearParameters (0x109e8c): floats 0…5, choices FILTERTYPE 6, FILTERDB 0.
 constexpr float kCtorValues[8] = {0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 6.0f, 0.0f};
@@ -71,7 +71,7 @@ int MultiModeFilter::kindOf(int t, int db) noexcept
 
 void MultiModeFilter::prepare(double sampleRate, int maxBlock)
 {
-    (void) maxBlock; // FX-561: the engine block (64) is the only size process() handles
+    (void)maxBlock; // FX-561: the engine block (64) is the only size process() handles
     fs_ = sampleRate;
     clear();
 }
@@ -223,8 +223,8 @@ void MultiModeFilter::applyParams() noexcept
     const bool c7 = p_[7].changed();
     if (c6 || c7)
         setKind(kindOf(rnd(p_[6].get()), rnd(p_[7].get())));
-    (void) p_[4].changed(); // NONE: registered, never read by the DSP (FX-062)
-    (void) p_[5].changed(); // MIXRATIO: the shell's dry/wet (FX-524)
+    (void)p_[4].changed(); // NONE: registered, never read by the DSP (FX-062)
+    (void)p_[5].changed(); // MIXRATIO: the shell's dry/wet (FX-524)
 }
 
 // 0x108608

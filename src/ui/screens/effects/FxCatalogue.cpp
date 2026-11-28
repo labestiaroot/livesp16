@@ -13,9 +13,8 @@ namespace
 // UID-831 [OBS] 1.60 (screens/effects.md "SELECT FX"); "delay" is the insert delay, "delayBus" the Send/Master delay
 // (both labelled DELAY). Ours, after the 1.60 grid: REVERB on the track inserts, then "vpitch" (VINTAGE PITCH) last
 // in both grids.
-constexpr std::string_view kInsertOrder[] = {"none",       "chorus",     "flanger", "eq2",    "filter",
-                                             "delay",      "lofi",       "compressor", "distortion", "phaser",
-                                             "ducker",     "reverb",     "vpitch"};
+constexpr std::string_view kInsertOrder[] = {"none",       "chorus",     "flanger", "eq2",    "filter", "delay", "lofi",
+                                             "compressor", "distortion", "phaser",  "ducker", "reverb", "vpitch"};
 constexpr std::string_view kBusOrder[] = {"none",   "delayBus", "delay",      "reverb",     "chorus", "flanger", "eq2",
                                           "filter", "lofi",     "compressor", "distortion", "phaser", "vpitch"};
 constexpr std::string_view kExtensions[] = {"limiter", "ringmod",    "tremolo", "autopan",
@@ -105,7 +104,8 @@ void listFor(const engine::fx::EffectRegistry& registry, engine::fx::SlotKind k,
             on.push_back(d.featureFlag);
     auto members = engine::fx::listFor(registry, k, on);
     const auto order = ui::fx::referenceOrder(k); // not ADL's engine::fx::referenceOrder (FX-040 processor order)
-    auto key = [&](const engine::fx::EffectDescriptor* d) {
+    auto key = [&](const engine::fx::EffectDescriptor* d)
+    {
         if (const int r = rank(order, d->id); r >= 0)
             return r;
         if (const int e = rank(kExtensions, d->id); e >= 0)

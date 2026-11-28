@@ -20,7 +20,7 @@ namespace
 m::RibbonSettings ribbon()
 {
     m::RibbonSettings r;
-    r.user[0][0] = {"track.pan", 1.0, 0.0};      // full range, bottom → top
+    r.user[0][0] = {"track.pan", 1.0, 0.0}; // full range, bottom → top
     r.user[0][1] = {"playback.pitch", 0.75, 0.25};
     for (const auto& s : core::builtinParams().all())
         if (s.id.substr(0, 5) == "send." && s.type == core::ParamType::Continuous)
@@ -47,7 +47,10 @@ ext::StripRecordState state(int step, int mode, int position, std::uint16_t trac
     return s;
 }
 
-int slotOf(const char* id) { return core::commands::sequencer::lockSlotOf(*core::builtinParams().find(id)); }
+int slotOf(const char* id)
+{
+    return core::commands::sequencer::lockSlotOf(*core::builtinParams().find(id));
+}
 } // namespace
 
 TEST_CASE("ext striprecord: USER moves lock their targets on the playing step, once per step and value",
@@ -57,7 +60,7 @@ TEST_CASE("ext striprecord: USER moves lock their targets on the playing step, o
     const auto rib = ribbon();
     std::vector<ext::LockWrite> out;
     rec.frame(state(4, 2, 127), rib, out); // USER1, top
-    REQUIRE(out.size() == 2);               // pan + pitch; the Send FX item is skipped
+    REQUIRE(out.size() == 2);              // pan + pitch; the Send FX item is skipped
     CHECK(out[0].scene == 1);
     CHECK(out[0].pattern == 3);
     CHECK(out[0].track == 2);

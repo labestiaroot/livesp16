@@ -38,7 +38,7 @@ void TransportController::setParam(const core::ParamSpec* spec, float value)
         return;
     }
     if (const auto id = params_.idOf(spec->id))
-        bridge_.post(engine::ParamChange {*id, 0, value, 0});
+        bridge_.post(engine::ParamChange{*id, 0, value, 0});
 }
 
 int TransportController::preCountBars() const
@@ -62,25 +62,25 @@ void TransportController::onPlay()
 {
     switch (state_)
     {
-        case State::Stopped:
-        {
-            const int bars = recArmed_ ? preCountBars() : 0; // SEQ-044: the pre-count runs when recording from stop
-            post({TransportCmd::Play, static_cast<double>(bars)});
-            state_ = bars > 0 ? State::PreCount : State::Playing;
-            break;
-        }
-        case State::Playing:
-            post({TransportCmd::Stop, 0.0}); // PLAY while playing pauses (SEQ-006)
-            state_ = State::Paused;
-            break;
-        case State::Paused:
-            post({TransportCmd::Continue, 0.0});
-            state_ = State::Playing;
-            break;
-        case State::PreCount: // PLAY during the count-in cancels it
-            post({TransportCmd::Stop, 1.0});
-            state_ = State::Stopped;
-            break;
+    case State::Stopped:
+    {
+        const int bars = recArmed_ ? preCountBars() : 0; // SEQ-044: the pre-count runs when recording from stop
+        post({TransportCmd::Play, static_cast<double>(bars)});
+        state_ = bars > 0 ? State::PreCount : State::Playing;
+        break;
+    }
+    case State::Playing:
+        post({TransportCmd::Stop, 0.0}); // PLAY while playing pauses (SEQ-006)
+        state_ = State::Paused;
+        break;
+    case State::Paused:
+        post({TransportCmd::Continue, 0.0});
+        state_ = State::Playing;
+        break;
+    case State::PreCount: // PLAY during the count-in cancels it
+        post({TransportCmd::Stop, 1.0});
+        state_ = State::Stopped;
+        break;
     }
 }
 
@@ -113,7 +113,7 @@ void TransportController::onTap(double nowMs)
     if (values_ != nullptr && tempo_ != nullptr)
         values_->set(*tempo_, 0, static_cast<float>(b));
     else
-        bridge_.post(TransportCmd {TransportCmd::SetTempo, b});
+        bridge_.post(TransportCmd{TransportCmd::SetTempo, b});
 }
 
 void TransportController::onNudge(int direction, bool held)
@@ -138,28 +138,29 @@ bool TransportController::handle(const io::ControlEvent& e)
     const bool press = e.kind == Kind::Press, release = e.kind == Kind::Release;
     switch (e.control)
     {
-        case io::Control::Play:
-            if (press)
-                onPlay();
-            return press || release;
-        case io::Control::Stop:
-            if (press)
-                onStop();
-            return press || release;
-        case io::Control::Rec:
-            if (press)
-                onRec();
-            return press || release;
-        case io::Control::ExtTap:
-            if (press)
-                onTap(e.timeMs);
-            return press || release;
-        case io::Control::ExtNudgeDown:
-        case io::Control::ExtNudgeUp:
-            if (press || release)
-                onNudge(e.control == io::Control::ExtNudgeUp ? 1 : -1, press);
-            return press || release;
-        default: return false;
+    case io::Control::Play:
+        if (press)
+            onPlay();
+        return press || release;
+    case io::Control::Stop:
+        if (press)
+            onStop();
+        return press || release;
+    case io::Control::Rec:
+        if (press)
+            onRec();
+        return press || release;
+    case io::Control::ExtTap:
+        if (press)
+            onTap(e.timeMs);
+        return press || release;
+    case io::Control::ExtNudgeDown:
+    case io::Control::ExtNudgeUp:
+        if (press || release)
+            onNudge(e.control == io::Control::ExtNudgeUp ? 1 : -1, press);
+        return press || release;
+    default:
+        return false;
     }
 }
 
@@ -190,10 +191,10 @@ void TransportController::publish(UiState& s, double patternStartPpq) const
     s.playing = state_ == State::Playing || state_ == State::PreCount;
     s.recArmed = recArmed_;
     s.bpm.format("%.1f", tempo());
-    s.syncBadge = external_ ? std::string_view("MIDI") : std::string_view {}; // the status row, BPM/QUANTIZE
+    s.syncBadge = external_ ? std::string_view("MIDI") : std::string_view{}; // the status row, BPM/QUANTIZE
     s.syncLost = external_ && clockLost_;
     char text[16];
-    const auto p = state_ == State::Stopped ? mt::Position {1, 1, 1}
+    const auto p = state_ == State::Stopped ? mt::Position{1, 1, 1}
                                             : mt::toPosition(feedPpq_ - (feedPpq_ < 0.0 ? 0.0 : patternStartPpq));
     mt::formatPosition(p, text, static_cast<int>(sizeof(text)));
     s.position.format("%s", text);

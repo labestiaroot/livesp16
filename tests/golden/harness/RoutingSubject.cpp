@@ -195,7 +195,7 @@ public:
         engine::mixer::OutputBuffers ob;
         for (int n = 0; n < 8; ++n)
             ob.ch[static_cast<std::size_t>(n)] = in[n];
-        const engine::mixer::MonitorBuses mon {in[8], in[9], in[10], in[11]};
+        const engine::mixer::MonitorBuses mon{in[8], in[9], in[10], in[11]};
         h.process(ob, nullptr, mon, l_, r_);
         emit(out[0], l_, scale_);
         emit(out[1], r_, scale_);
@@ -204,8 +204,8 @@ public:
 private:
     std::unique_ptr<engine::mixer::HeadphoneRouter> hp_;
     std::vector<Event> events_;
-    alignas(16) float l_[kN] {};
-    alignas(16) float r_[kN] {};
+    alignas(16) float l_[kN]{};
+    alignas(16) float r_[kN]{};
 };
 
 // ---- routing.device ----
@@ -256,9 +256,8 @@ public:
         b.auxActive = true;
         s.process(ctx_, b, *mixer_);
         s.output(ctx_, b);
-        const auto port = [&](engine::OutPort p, int side) {
-            return b.port[static_cast<std::size_t>(2 * static_cast<int>(p) + side)];
-        };
+        const auto port = [&](engine::OutPort p, int side)
+        { return b.port[static_cast<std::size_t>(2 * static_cast<int>(p) + side)]; };
         emit(out[0], port(engine::OutPort::Main, 0), scale_);
         emit(out[1], port(engine::OutPort::Main, 1), scale_);
         emit(out[2], port(engine::OutPort::Phones, 0), scale_);
@@ -269,7 +268,7 @@ private:
     std::unique_ptr<engine::mixer::Mixer> mixer_;
     std::unique_ptr<engine::mixer::OutputRouterStage> stage_;
     std::unique_ptr<engine::stages::BlockBuffers> b_;
-    engine::BlockContext ctx_ {};
+    engine::BlockContext ctx_{};
     std::vector<Event> events_;
 };
 } // namespace

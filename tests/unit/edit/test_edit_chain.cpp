@@ -19,7 +19,7 @@ namespace
 {
 es::ChainPlan plan(int scene, std::initializer_list<int> patterns)
 {
-    es::ChainPlan p {};
+    es::ChainPlan p{};
     p.scene = static_cast<std::uint8_t>(scene);
     for (const int x : patterns)
         p.patterns[p.length++] = static_cast<std::uint8_t>(x);
@@ -32,7 +32,7 @@ struct ChainRig
     es::ScenePatternSwitcher sw;
     es::PatternChainPlayer player;
     scenetest::Clock clock;
-    engine::stages::BlockBuffers::Timing timing {};
+    engine::stages::BlockBuffers::Timing timing{};
     scenetest::FakeTransport transport;
     scenetest::FakeMixer mixer;
     scenetest::FakeEvents events;
@@ -79,7 +79,7 @@ TEST_CASE("edit.chain: holding the current pattern and pressing others builds th
     REQUIRE(p.has_value());
     CHECK(p->scene == 2);
     CHECK(p->length == 4);
-    CHECK(std::vector<int>(p->patterns.begin(), p->patterns.begin() + 4) == std::vector<int> {0, 1, 1, 3});
+    CHECK(std::vector<int>(p->patterns.begin(), p->patterns.begin() + 4) == std::vector<int>{0, 1, 1, 3});
     CHECK_FALSE(b.holding());
     b.begin(0, 5);
     CHECK_FALSE(b.end().has_value()); // only the held key: a plain press (select / cancel)
@@ -113,7 +113,7 @@ TEST_CASE("edit.chain: 1→2→2→4 advances exactly at each pattern end for ST
             CHECK(std::fabs(r.passes[static_cast<std::size_t>(i)].startPpq - starts[i]) < 1e-9);
         }
         // Switch frames: PPQ × 22 050 frames per quarter (120 BPM, 44.1 kHz); the 2→2 repeat is a wrap, no switch.
-        CHECK(r.switchFrames == std::vector<std::int64_t> {4 * 22050, 10 * 22050, 16 * 22050, 20 * 22050});
+        CHECK(r.switchFrames == std::vector<std::int64_t>{4 * 22050, 10 * 22050, 16 * 22050, 20 * 22050});
         CHECK(r.player.active());
     }
 }
@@ -122,7 +122,8 @@ TEST_CASE("edit.chain: fuzz: the chain never repeats or skips an entry and switc
 {
     scenetest::Clock seedClock;
     std::uint32_t s = 0x9e3779b9u;
-    auto rnd = [&s](int n) {
+    auto rnd = [&s](int n)
+    {
         s ^= s << 13;
         s ^= s >> 17;
         s ^= s << 5;
@@ -134,7 +135,7 @@ TEST_CASE("edit.chain: fuzz: the chain never repeats or skips an entry and switc
         r.clock.sampleRate = run % 2 ? 48000.0 : 44100.0;
         r.clock.bpm = 40.0 + rnd(261); // 40…300 BPM
         r.sw.setUnit(static_cast<es::SwitchUnit>(rnd(3)));
-        es::ChainPlan p {};
+        es::ChainPlan p{};
         p.length = static_cast<std::uint8_t>(2 + rnd(6));
         for (int i = 0; i < p.length; ++i)
             p.patterns[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(rnd(4));
@@ -160,7 +161,7 @@ TEST_CASE("edit.chain: fuzz: the chain never repeats or skips an entry and switc
             expect += r.sw.patternLength(0, pat) * 0.25;
         }
     }
-    (void) seedClock;
+    (void)seedClock;
 }
 
 TEST_CASE("edit.chain: a manual switch, another scene, a cleared plan or song mode end / stop the chain", "[edit]")
@@ -190,7 +191,7 @@ TEST_CASE("edit.chain: a manual switch, another scene, a cleared plan or song mo
         r.installed = &mine;
         r.runUntilPpq(13);
         CHECK(r.sw.state().pattern == 2);
-        const es::ChainPlan none {};
+        const es::ChainPlan none{};
         r.installed = &none;
         r.runUntilPpq(30);
         CHECK(r.sw.state().pattern == 2);
@@ -212,7 +213,7 @@ TEST_CASE("edit.chain: a manual switch, another scene, a cleared plan or song mo
         r.sw.setSwitchable(true);
         r.runUntilPpq(17);
         CHECK(r.sw.state().pattern == 5); // entered at the chain's first entry, on the pass end
-        CHECK(r.switchFrames == std::vector<std::int64_t> {16 * 22050});
+        CHECK(r.switchFrames == std::vector<std::int64_t>{16 * 22050});
     }
     SECTION("stopped: no pattern end")
     {
@@ -229,7 +230,7 @@ namespace
 {
 core::ParamId id(const char* name)
 {
-    return core::builtinParams().idOf(name).value_or(core::ParamId {});
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
 }
 
 // Renders block by block and returns the SwitchDone events as (absolute frame, pattern).
@@ -250,7 +251,7 @@ std::vector<std::pair<std::int64_t, int>> renderSwitches(engine::Engine& e, std:
 bool postPlan(engine::Engine& e, const es::ChainPlan& p)
 {
     auto* obj = new es::ChainPlan(p);
-    if (e.bridge().post(engine::ObjectSwap {es::kChainSlot, obj}))
+    if (e.bridge().post(engine::ObjectSwap{es::kChainSlot, obj}))
         return true;
     es::destroyChainPlan(obj);
     return false;
@@ -261,18 +262,18 @@ TEST_CASE("edit.chain: in the engine a chain 1→2→2→4 switches at the exact
           "[edit][engine]")
 {
     auto e = enginetest::make(false);
-    REQUIRE(e->bridge().post(engine::ParamChange {id("pattern.length"), 0 << 4 | 1, 12.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("pattern.length"), 0 << 4 | 1, 12.0f, 0}));
     REQUIRE(postPlan(*e, plan(0, {0, 1, 1, 3})));
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     const auto sw = renderSwitches(*e, 400000);
     // Pattern 1: 88 200 frames (16 steps at 120 BPM); pattern 2: 66 150 (12 steps) twice; pattern 4: 88 200.
-    const std::vector<std::pair<std::int64_t, int>> want {{88200, 1}, {220500, 3}, {308700, 0}, {396900, 1}};
+    const std::vector<std::pair<std::int64_t, int>> want{{88200, 1}, {220500, 3}, {308700, 0}, {396900, 1}};
     CHECK(sw == want);
     // Wall-clock overruns on a loaded host without an RT kernel (ASan, parallel ctest): ≤ 1 % of the blocks, the
     // margin tests/unit/perf/test_load_meter.cpp uses; the device budget is checked on hardware.
     CHECK(e->load().overruns <= 1 + e->load().blocks / 100);
     // A manual selection while the chain plays ends it: pattern 6 from the next pattern end, then it stays.
-    REQUIRE(e->bridge().post(engine::ParamChange {id("scene.queue"), 0xFFFF, 5.0f, 0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("scene.queue"), 0xFFFF, 5.0f, 0}));
     const auto after = renderSwitches(*e, 400000);
     REQUIRE_FALSE(after.empty());
     CHECK(after.front().second == 5);

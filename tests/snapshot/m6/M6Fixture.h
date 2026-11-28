@@ -64,9 +64,21 @@ struct M6Fixture
             m.f.turn(io::Control::Selector, focus() < want ? 1 : -1);
         REQUIRE(focus() == want);
     }
-    void push() { m.click(io::Control::SelectorPush); m.f.settle(); }
-    void back() { m.click(io::Control::Back); m.f.settle(); }
-    void turn(int d) { m.f.turn(io::Control::Selector, d); m.f.settle(); }
+    void push()
+    {
+        m.click(io::Control::SelectorPush);
+        m.f.settle();
+    }
+    void back()
+    {
+        m.click(io::Control::Back);
+        m.f.settle();
+    }
+    void turn(int d)
+    {
+        m.f.turn(io::Control::Selector, d);
+        m.f.settle();
+    }
 };
 
 inline const snapshot::Image& m6mockup(std::string_view name)

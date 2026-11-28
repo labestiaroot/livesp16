@@ -25,9 +25,23 @@ namespace platform::host
 enum KeyCode : int
 {
     kKeyF1 = 0x10001, // … kKeyF1 + 11 = F12
-    kKeyLeft = 0x10020, kKeyRight, kKeyUp, kKeyDown, kKeyReturn, kKeyEscape, kKeyHome, kKeyDelete, kKeyBackspace,
+    kKeyLeft = 0x10020,
+    kKeyRight,
+    kKeyUp,
+    kKeyDown,
+    kKeyReturn,
+    kKeyEscape,
+    kKeyHome,
+    kKeyDelete,
+    kKeyBackspace,
 };
-enum KeyModifier : unsigned { kModShift = 1, kModCtrl = 2, kModAlt = 4, kModCmd = 8 };
+enum KeyModifier : unsigned
+{
+    kModShift = 1,
+    kModCtrl = 2,
+    kModAlt = 4,
+    kModCmd = 8
+};
 
 class KeyMap
 {
@@ -55,7 +69,7 @@ private:
     void press(int code, io::Control c, std::int16_t value, double t, std::vector<io::ControlEvent>& out);
     void turn(io::Control c, int detents, bool fine, double t, std::vector<io::ControlEvent>& out);
 
-    std::array<Held, 32> held_ {};
+    std::array<Held, 32> held_{};
     int heldCount_ = 0;
     bool shift_ = false, accent_ = false, textMode_ = false;
     int velocity_ = 100, column_ = 1;

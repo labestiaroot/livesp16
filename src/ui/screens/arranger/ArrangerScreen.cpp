@@ -23,12 +23,12 @@
 #include "core/util/arrangement/ArrangementPlan.h"
 #include "ui/screens/sequence/M2Session.h"
 #include "ui/shell/Layout.h"
+#include "ui/shell/ParamAccess.h"
 #include "ui/shell/Popup.h"
 #include "ui/shell/RailOwner.h"
-#include "ui/shell/ParamAccess.h"
 #include "ui/shell/ShellApi.h"
-#include "ui/shell/UiState.h"
 #include "ui/shell/StripOwner.h"
+#include "ui/shell/UiState.h"
 #include "ui/theme/Draw.h"
 #include "ui/widgets/DataTable.h"
 
@@ -47,10 +47,10 @@ namespace L = layout;
 namespace ar = ::core::commands::arrangement;
 using Kind = io::ControlEvent::Kind;
 
-constexpr DataColumn kColumns[] = {{0, 80, "NO.", {}},          {80, 152, "POSITION", "BAR.STEP"},
-                                   {232, 152, "LENGTH", "BAR.STEP"}, {384, 136, "SCENE", {}},
-                                   {520, 136, "PATTERN", {}},   {656, 136, "REPEAT", {}},
-                                   {792, 144, "BPM", {}}};
+constexpr DataColumn kColumns[] = {
+    {0, 80, "NO.", {}},      {80, 152, "POSITION", "BAR.STEP"}, {232, 152, "LENGTH", "BAR.STEP"},
+    {384, 136, "SCENE", {}}, {520, 136, "PATTERN", {}},         {656, 136, "REPEAT", {}},
+    {792, 144, "BPM", {}}};
 constexpr double kFollowAfterMs = 4000; // UID-583
 constexpr int kRailPlay = 0, kRailCopy = 1, kRailPaste = 2, kRailDelete = 3;
 
@@ -70,22 +70,19 @@ int& rememberedFocus()
 // its binding on the spec's address) takes the new tab text — `ROW 004`, `END`.
 struct RowStrip
 {
-    std::array<char, 20> text {};
+    std::array<char, 20> text{};
     StripSpec spec;
 };
 std::array<RowStrip, 2>& rowStrips()
 {
-    static std::array<RowStrip, 2> s {};
+    static std::array<RowStrip, 2> s{};
     return s;
 }
 
 class ArrangerBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
-    explicit ArrangerBody(const WidgetArgs& a) : shell_(a.shell), state_(a.state)
-    {
-        focus_ = rememberedFocus();
-    }
+    explicit ArrangerBody(const WidgetArgs& a) : shell_(a.shell), state_(a.state) { focus_ = rememberedFocus(); }
     ~ArrangerBody() override { rememberedFocus() = focus_; }
     RectF bounds() const noexcept override { return {224, L::contentTop, 936, L::contentH}; }
     int focusRow() const noexcept { return focus_; }
@@ -278,10 +275,10 @@ public:
             break;
         }
     }
-    // SHIFT + push = play from the focused row while ARRANGEMENT is on (UI-305; control-surface.md SHIFT table, M p.26);
-    // with it off the shell's SHIFT + push rail toggle applies (our choice).
+    // SHIFT + push = play from the focused row while ARRANGEMENT is on (UI-305; control-surface.md SHIFT table, M
+    // p.26); with it off the shell's SHIFT + push rail toggle applies (our choice).
     bool ownsShiftPush() const override { return m2::Session::instance().project().settings.playArrangement; }
-        bool railFocusEnter(int detents) override
+    bool railFocusEnter(int detents) override
     {
         focus_ = std::max(0, detents - 1); // past DELETE: row 1, then on
         focusMovedMs_ = lastNowMs_;
@@ -350,7 +347,8 @@ public:
         const double v = stepped(field, now, detents, fine, p, spec);
         if (end)
         {
-            auto row = ar::currentRow(p); // UI-302: the current scene/pattern, REPEAT 1, BPM "--", then the turned value
+            auto row =
+                ar::currentRow(p); // UI-302: the current scene/pattern, REPEAT 1, BPM "--", then the turned value
             apply(row, field, v);
             if (auto c = ar::appendRow(p, row))
             {
@@ -541,8 +539,8 @@ private:
     UiState* state_;
     mutable int focus_ = 0, first_ = 0;
     double focusMovedMs_ = -1e12, lastNowMs_ = 0;
-    mutable std::array<FixedText<16>, 7> cells_ {};
-    mutable std::array<FixedText<12>, 4> strip_ {};
+    mutable std::array<FixedText<16>, 7> cells_{};
+    mutable std::array<FixedText<12>, 4> strip_{};
     mutable int tabShown_ = -1, tabSlot_ = 0;
 };
 
@@ -576,16 +574,16 @@ void resetArranger() noexcept
 } // namespace ui
 
 APP_REGISTER_WIDGET("DataTable", &ui::makeArranger)
-APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "arranger",
-                                    .title = "ARRANGER",
-                                    .parent = "home",
-                                    .body = ui::BodyTemplate::RailContentMeter,
-                                    .contextBar = ui::ContextBarKind::Menu,
-                                    .rail = ui::kRail,
-                                    .bodyComponent = "DataTable",
-                                    .strip = {"ROW 001",
-                                              {"arrangement.row.scene", "arrangement.row.pattern",
-                                               "arrangement.row.repeat", "arrangement.row.bpm",
-                                               "mixer.headphoneVolume", "mixer.masterVolume"},
-                                              1u << 4},
-                                    .meter = "master"}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{
+    .id = "arranger",
+    .title = "ARRANGER",
+    .parent = "home",
+    .body = ui::BodyTemplate::RailContentMeter,
+    .contextBar = ui::ContextBarKind::Menu,
+    .rail = ui::kRail,
+    .bodyComponent = "DataTable",
+    .strip = {"ROW 001",
+              {"arrangement.row.scene", "arrangement.row.pattern", "arrangement.row.repeat", "arrangement.row.bpm",
+               "mixer.headphoneVolume", "mixer.masterVolume"},
+              1u << 4},
+    .meter = "master"}))

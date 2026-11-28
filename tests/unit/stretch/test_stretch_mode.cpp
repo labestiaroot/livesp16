@@ -37,7 +37,7 @@ TEST_CASE("stretch mode: RESAMPLE follows the tempo, ignores PITCH", "[stretch]"
     CHECK_THAT(p.rate, WithinRel(1.25, 1e-12));
     CHECK(p.timeRatio == 1.0);
     CHECK(p.pitchScale == 1.0);
-    CHECK(planFor(StretchMode::Resample, 150.0, 0.0, 0).rate == 1.0); // unknown sample BPM
+    CHECK(planFor(StretchMode::Resample, 150.0, 0.0, 0).rate == 1.0);                     // unknown sample BPM
     CHECK_THAT(planFor(StretchMode::Resample, 0.0, 60.0, 0).rate, WithinRel(2.0, 1e-12)); // project 0 → 120
 }
 

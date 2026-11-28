@@ -39,6 +39,6 @@ public:
     void useScalarKernels(bool scalar) noexcept { lane_.useScalarKernels(scalar); }
 
 private:
-    AmpEnvelopeLanes<1> lane_ {};
+    AmpEnvelopeLanes<1> lane_{};
 };
 } // namespace engine::modulation

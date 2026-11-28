@@ -40,11 +40,11 @@ struct Rig
     engine::mixer::Mixer mixer;
     TriggerRouter router;
     Hits hits;
-    engine::BlockContext ctx {};
-    std::array<float, 64> lockValues {};
-    std::array<std::uint8_t, 64> lockChange {};
-    LockSet locks {};
-    alignas(16) float l[engine::kBlockFrames] {}, r[engine::kBlockFrames] {};
+    engine::BlockContext ctx{};
+    std::array<float, 64> lockValues{};
+    std::array<std::uint8_t, 64> lockChange{};
+    LockSet locks{};
+    alignas(16) float l[engine::kBlockFrames]{}, r[engine::kBlockFrames]{};
     std::uint32_t block = 0;
     bool withLocks = false;
 
@@ -84,17 +84,17 @@ struct Rig
         if (! worst)
         {
             for (int t = 0; t < kTracks; ++t)
-                router.pushLive(engine::TriggerNow {static_cast<std::uint8_t>(t), 100, 60, static_cast<std::int8_t>(t)});
+                router.pushLive(engine::TriggerNow{static_cast<std::uint8_t>(t), 100, 60, static_cast<std::int8_t>(t)});
             return;
         }
         router.setPadParam(PadField::Selected, static_cast<float>(block & 15)); // live hits first (frame 0, step 1)
         for (int p = 0; p < kTracks; ++p)
-            router.pushLive(engine::TriggerNow {static_cast<std::uint8_t>(p), 110, 60, static_cast<std::int8_t>(p)});
+            router.pushLive(engine::TriggerNow{static_cast<std::uint8_t>(p), 110, 60, static_cast<std::int8_t>(p)});
         static constexpr TriggerKind kinds[3] = {TriggerKind::Full, TriggerKind::Half, TriggerKind::Release};
         for (int k = 0; k < 3; ++k)
             for (int t = 0; t < kTracks; ++t)
             {
-                TriggerEvent e {};
+                TriggerEvent e{};
                 e.track = static_cast<std::uint8_t>(t);
                 e.velocity = 100;
                 e.kind = (k == 2 && (t & 3) == 0) ? TriggerKind::LockOnly : kinds[k];
@@ -134,6 +134,15 @@ void run(bench::State& state, bool worst, bool locks = false)
 }
 } // namespace
 
-BENCH(bench_trigger, 6000) { run(state, true); }
-BENCH(bench_trigger_locks, 6000) { run(state, true, true); }
-BENCH(bench_trigger_play, 6000) { run(state, false); }
+BENCH(bench_trigger, 6000)
+{
+    run(state, true);
+}
+BENCH(bench_trigger_locks, 6000)
+{
+    run(state, true, true);
+}
+BENCH(bench_trigger_play, 6000)
+{
+    run(state, false);
+}

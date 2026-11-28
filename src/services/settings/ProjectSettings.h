@@ -47,7 +47,8 @@ const ProjectField* findProjectField(std::string_view id) noexcept;
 // imported asymmetric range), 0/1 for switches, the channel 0–16.
 float projectValue(const core::model::Project&, const ProjectField&, int index = 0);
 // The undoable command that sets it (null when the value is unchanged or out of range).
-std::unique_ptr<core::Command> setProjectValue(const core::model::Project&, const ProjectField&, int index, float value);
+std::unique_ptr<core::Command> setProjectValue(const core::model::Project&, const ProjectField&, int index,
+                                               float value);
 // SET-002: track n ↔ channel n for the MIDI IN (input = true) or OUT mapping, one undo step (null when already so).
 std::unique_ptr<core::Command> resetChannelMapping(const core::model::Project&, bool input);
 // The text of the value (PITCH RANGE "2 Bipolar Semitones" / "−200 / +700 cents"; channels "OFF" / "CH 3").

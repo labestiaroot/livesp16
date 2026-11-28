@@ -8,4 +8,6 @@
 namespace platform::imx6
 {
 std::unique_ptr<DisplayDevice> makeDisplay(std::string& error);
-}
+bool setHardwareBacklight(float normalized) noexcept;
+bool resetHardwareFramebuffer(int index = -1) noexcept;
+} // namespace platform::imx6

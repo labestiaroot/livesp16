@@ -18,7 +18,7 @@ namespace
 // desktop) it stays normal.
 void raisePriority()
 {
-    (void) core::threads::apply(core::threads::Role::Recorder, "recorder");
+    (void)core::threads::apply(core::threads::Role::Recorder, "recorder");
 }
 } // namespace
 
@@ -114,8 +114,7 @@ void Recorder::run()
     {
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            wake_.wait_for(lock, std::chrono::milliseconds(kPollMs),
-                           [this] { return quit_; });
+            wake_.wait_for(lock, std::chrono::milliseconds(kPollMs), [this] { return quit_; });
             if (quit_)
                 return;
             if (! armed_.load(std::memory_order_acquire))
@@ -202,7 +201,7 @@ bool Recorder::drain()
     info_.frames = writer_.frames();
     if (auto ok = writer_.finish(); ! ok)
         return fail(ok.error().message + ": " + ok.error().detail);
-    core::model::SampleMetadata md {};
+    core::model::SampleMetadata md{};
     md.bpm = info_.bpm;
     md.bars = info_.bars;
     md.peak = info_.peak;

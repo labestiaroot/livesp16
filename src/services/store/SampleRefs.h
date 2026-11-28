@@ -42,8 +42,8 @@ public:
 
 private:
     void block(const std::uint8_t* p) noexcept;
-    std::array<std::uint32_t, 8> h_ {};
-    std::array<std::uint8_t, 64> buffer_ {};
+    std::array<std::uint32_t, 8> h_{};
+    std::array<std::uint8_t, 64> buffer_{};
     std::uint64_t length_ = 0;
     std::size_t used_ = 0;
 };
@@ -55,14 +55,20 @@ core::Result<std::string> contentId(const juce::File& file);
 std::string contentIdOf(const void* data, std::size_t size);
 bool isContentId(std::string_view id) noexcept;
 
-enum class LocationKind : std::uint8_t { Library, Bundle, External, Absolute };
+enum class LocationKind : std::uint8_t
+{
+    Library,
+    Bundle,
+    External,
+    Absolute
+};
 
 struct SampleLocation
 {
     LocationKind kind = LocationKind::Absolute;
     std::string volume; // External only: the volume name
     std::string path;   // relative to the root (Absolute: the whole string)
-    friend bool operator== (const SampleLocation&, const SampleLocation&) = default;
+    friend bool operator==(const SampleLocation&, const SampleLocation&) = default;
 };
 
 SampleLocation splitLocation(std::string_view modelPath);

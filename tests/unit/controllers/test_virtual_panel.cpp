@@ -66,8 +66,8 @@ TEST_CASE("the virtual panel draws every UI-101 / UI-102 control, hit areas >= 4
             const auto& B = items[b];
             if (B.kind == K::Lamp || (B.kind == K::PanelButton && B.button == ctl::PanelButton::None))
                 continue;
-            const bool overlap = A.hit.x < B.hit.x + B.hit.w - 0.01f && B.hit.x < A.hit.x + A.hit.w - 0.01f
-                              && A.hit.y < B.hit.y + B.hit.h - 0.01f && B.hit.y < A.hit.y + A.hit.h - 0.01f;
+            const bool overlap = A.hit.x < B.hit.x + B.hit.w - 0.01f && B.hit.x < A.hit.x + A.hit.w - 0.01f &&
+                                 A.hit.y < B.hit.y + B.hit.h - 0.01f && B.hit.y < A.hit.y + A.hit.h - 0.01f;
             INFO(B.label);
             CHECK_FALSE(overlap);
         }
@@ -99,7 +99,7 @@ TEST_CASE("every control is operable with the mouse alone", "[controllers][virtu
             p.pointerDown(0, x, y, {}, t); // the centre = sel.push
             p.pointerUp(0, x, y, t + 10);
             p.pointerDown(1, x + 45, y, {}, t + 20); // the rim: circular drag
-            p.pointerMove(1, x, y + 45, t + 30);      // a quarter turn clockwise
+            p.pointerMove(1, x, y + 45, t + 30);     // a quarter turn clockwise
             p.pointerUp(1, x, y + 45, t + 40);
         }
         else
@@ -152,8 +152,7 @@ TEST_CASE("pad velocity by position, Option = 127, pressure by drag", "[controll
     CHECK(drain(p)[0].value == 127);
 }
 
-TEST_CASE("right-click, Control-click and a 500 ms hold latch, a second click lets go",
-          "[controllers][virtualpanel]")
+TEST_CASE("right-click, Control-click and a 500 ms hold latch, a second click lets go", "[controllers][virtualpanel]")
 {
     auto p = expanded();
     const auto& step = *p.item(io::step(3));

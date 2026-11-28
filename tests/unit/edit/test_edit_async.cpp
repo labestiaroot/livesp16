@@ -62,7 +62,7 @@ TEST_CASE("edit.async: pastes install in the order they were made, whatever orde
     CHECK(order.empty());
     CHECK(editor.pending() == 2);
     pool.finish(0);
-    CHECK(order == std::vector<int> {1, 2});
+    CHECK(order == std::vector<int>{1, 2});
     CHECK(b.pattern(3, 0) == p2); // the later paste wins
     CHECK(b.undoDepth() == 2);
     REQUIRE(b.bus.undo());
@@ -174,7 +174,7 @@ public:
             d();
         return static_cast<int>(done.size());
     }
-    std::atomic<std::thread::id> workerId {};
+    std::atomic<std::thread::id> workerId{};
 
 private:
     void loop()

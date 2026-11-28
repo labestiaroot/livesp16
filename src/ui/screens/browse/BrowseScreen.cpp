@@ -3,7 +3,8 @@
 // a folder expands / collapses, push on a file loads it onto the selected track (inline progress, never blocking,
 // UID-686); SHIFT + turn jumps folder to folder (LIB-017); PREVIEW on plays the focused file (UI-313); the assigned
 // file is accent with ✓; USB marks removable files; UNLOAD acts at once with a toast, undoable (UID-683). FILTER TYPE
-// = TEXT opens the shell's text dialog (typed with a hardware / host keyboard until the on-screen keyboard).
+// = TEXT opens the shell's text Dialog with the docked SoftwareKeyboard (100% touch operation without a physical
+// keyboard).
 // The compact rail is the shell's; every item runs this screen's action (RailOwner: FILTER TYPE list, PREVIEW,
 // SETTING popup, ASSIGNED SAMPLE, UNLOAD) and its state (value, on, disabled). Library access goes through
 // m1::BrowseSource (adapter over services::library).
@@ -62,7 +63,8 @@ public:
         const bool text = filterText();
         auto& sh = *shell_;
         ListTableModel m;
-        m.title = text ? std::string_view(textTitle_) : std::string_view("FOLDER");
+        m.title = text ? (textTitle_.empty() ? std::string_view("TEXT (TAP TO SEARCH)") : std::string_view(textTitle_))
+                       : std::string_view("FOLDER");
         m.sort = m1::trackParam(sh, "browse.sort", t) >= 0.5f ? "Z\xE2\x86\x92"
                                                                 "A"
                                                               : "A\xE2\x86\x92Z";
@@ -111,6 +113,11 @@ public:
         if (! touch::isTouch(e) || e.value != touch::kDown)
             return false;
         const float x = touch::x(e), y = touch::y(e);
+        if (filterText() && contains({ListTable::kPanel.x, ListTable::kPanel.y, ListTable::kPanel.w, 48.0f}, x, y))
+        {
+            openSearch(); // 48 lpx header tap re-opens SoftwareKeyboard search dialog in TEXT mode
+            return true;
+        }
         if (contains({ListTable::kPanel.x, ListTable::kRowY0, ListTable::kPanel.w, ListTable::kRowH * 9}, x, y))
         {
             const int row = first_ + static_cast<int>((y - ListTable::kRowY0) / ListTable::kRowH);
@@ -163,6 +170,7 @@ private:
             assignedEmpty_ = true;
             return;
         }
+        const bool text = filterText();
         const auto& assigned = src->assigned(state_->selectedTrack);
         assignedEmpty_ = assigned.empty();
         for (const auto& n : rows_)
@@ -170,9 +178,11 @@ private:
             TreeRowModel m;
             m.level = n.level;
             m.kind = n.e.folder ? (n.open ? TreeRowModel::Kind::OpenFolder : TreeRowModel::Kind::ClosedFolder)
-                                : TreeRowModel::Kind::File;
+                                : (n.e.path.empty() ? TreeRowModel::Kind::Message : TreeRowModel::Kind::File);
             m.name = n.e.name;
             m.badge = n.level == 0 ? std::string_view(n.e.badge) : std::string_view{};
+            if (text && ! n.e.folder && ! n.e.path.empty())
+                m.value = BrowseSource::folderLabel(n.e.path);
             m.usb = ! n.e.folder && n.e.removable;
             m.assigned = ! n.e.folder && n.e.path == assigned;
             models_.push_back(m);
@@ -284,7 +294,11 @@ private:
             return;
         }
         if (n.e.path.empty() || n.e.name == "Empty")
+        {
+            if (filterText() && n.e.path.empty())
+                openSearch(); // tapping "No samples match" opens SoftwareKeyboard search again
             return;
+        }
         load(i);
     }
 
@@ -371,7 +385,10 @@ private:
                 if (it.value == 1)
                     openSearch();
                 else
+                {
+                    textTitle_.clear();
                     reload();
+                }
             };
             sh.showList(std::move(req));
             break;
@@ -437,20 +454,33 @@ private:
     {
         DialogRequest req;
         req.title = "Search samples";
+        req.prompt = "Filter samples by name";
         req.text = query_;
-        req.buttons = {{"CANCEL"}, {"GO", ButtonStyle::Primary}};
+        req.hint = "Type text with the on-screen keyboard, then tap GO or DONE";
+        req.buttons = {{"CANCEL", ButtonStyle::Plain}, {"GO", ButtonStyle::Primary}};
+        req.primary = 1;
+        req.cancel = 0;
         std::weak_ptr<bool> alive = alive_;
         req.onResult = [this, alive](int button, std::string_view text)
         {
-            if (alive.expired() || button != 1)
+            if (alive.expired() || ! *alive.lock())
                 return;
+            if (button != 1)
+            {
+                if (textTitle_.empty())
+                {
+                    m1::setTrackParam(*shell_, "browse.filterType", state_->selectedTrack, 0.0f);
+                    reload();
+                }
+                return;
+            }
             query_.assign(text);
             textTitle_ = "TEXT: \"" + query_ + "\"";
             if (auto* src = BrowseSource::installed())
                 src->search(query_,
                             [this, alive](std::vector<BrowseEntry> hits)
                             {
-                                if (alive.expired())
+                                if (alive.expired() || ! *alive.lock())
                                     return;
                                 rows_.clear();
                                 for (auto& h : hits)

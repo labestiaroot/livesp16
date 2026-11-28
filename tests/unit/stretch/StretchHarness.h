@@ -34,7 +34,8 @@ struct Output
 // Streams `in` (planar, zeros past its end) through `s` until `outFrames` frames came out. `block` frames per call;
 // `perBlock(b, s)` may change ratios before block b (not real-time).
 inline Output run(engine::voice::TimeStretcher& s, const std::vector<float>& inL, const std::vector<float>& inR,
-                  int outFrames, int block = 64, const std::function<void(int, engine::voice::TimeStretcher&)>& perBlock = {})
+                  int outFrames, int block = 64,
+                  const std::function<void(int, engine::voice::TimeStretcher&)>& perBlock = {})
 {
     Output o;
     o.l.assign(static_cast<std::size_t>(outFrames), 0.0f);
@@ -80,7 +81,8 @@ inline double frequency(const std::vector<float>& x, std::size_t from, std::size
     for (std::size_t i = from + 1; i < to && i < x.size(); ++i)
         if (x[i - 1] < 0.0f && x[i] >= 0.0f)
         {
-            const double t = static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
+            const double t =
+                static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
             if (first < 0)
                 first = t;
             last = t;

@@ -74,14 +74,14 @@ TEST_CASE("osc_random_stats: the table is uniform over -1 to 1, unbiased and unc
     }
     const double n = kOscRandomTableSize;
     const double mean = sum / n, var = sum2 / n - mean * mean;
-    CHECK(std::fabs(mean) < 0.02);                    // 3σ of the mean of 8192 uniforms ≈ 0.019
-    CHECK(std::fabs(var - 1.0 / 3.0) < 0.02);          // uniform on [-1, 1): variance 1/3
+    CHECK(std::fabs(mean) < 0.02);            // 3σ of the mean of 8192 uniforms ≈ 0.019
+    CHECK(std::fabs(var - 1.0 / 3.0) < 0.02); // uniform on [-1, 1): variance 1/3
     const double r1 = (lag / (n - 1.0) - mean * mean) / var;
-    CHECK(std::fabs(r1) < 0.04);                       // lag-1 correlation, σ ≈ 0.011
+    CHECK(std::fabs(r1) < 0.04); // lag-1 correlation, σ ≈ 0.011
     double chi2 = 0.0;
     for (int b : bins)
         chi2 += (b - n / 16.0) * (b - n / 16.0) / (n / 16.0);
-    CHECK(chi2 < 37.7);                                // 15 degrees of freedom, p = 0.001
+    CHECK(chi2 < 37.7); // 15 degrees of freedom, p = 0.001
     // Every value of waveform 6 comes from the table.
     std::set<std::uint32_t> table;
     for (float v : kOscRandomTable)
@@ -96,7 +96,8 @@ TEST_CASE("osc_random_stats: the table is uniform over -1 to 1, unbiased and unc
     {
         o.process(l, r, N);
         for (int i = 0; i < N; ++i)
-            outside += (table.count(std::bit_cast<std::uint32_t>(l[i])) == 0) + (table.count(std::bit_cast<std::uint32_t>(r[i])) == 0);
+            outside += (table.count(std::bit_cast<std::uint32_t>(l[i])) == 0) +
+                       (table.count(std::bit_cast<std::uint32_t>(r[i])) == 0);
     }
     CHECK(outside == 0);
 }

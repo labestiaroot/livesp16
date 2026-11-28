@@ -6,7 +6,8 @@
 //  3. GL backends (registered with needsChildProbe), each in a forked child: bind the driver flavour, create the
 //     backend, draw one HOME frame (compare=1: `compare_frames` frames and frame-time statistics). A crash, hang or
 //     missing GPU only rules that backend out, and the parent never loads a driver flavour it does not run with.
-//  4. CPU backends (soft = custom rasteriser, juce = JUCE software Graphics) are measured in the parent (compare=1 only).
+//  4. CPU backends (soft = custom rasteriser, juce = JUCE software Graphics) are measured in the parent (compare=1
+//  only).
 //  5. Run with the first working backend of `render`: engine::createEngine() on the first platform audio device that
 //     starts; the platform's control sources (pad hits go straight to the engine, UI-118) → ui::createRoot() (HOME) →
 //     DrawList → renderer, once per frame.
@@ -16,18 +17,20 @@
 // Settings (environment <PREFIX>_<KEY>, or key=value lines in the platform's settings file — on imx6
 // /opt/sp16/dev-share/<name>.conf of a dev overlay):
 //   platform=auto|imx6|host          (default auto; the environment variable wins over the file)
-//   render=auto|gl-fb|gl-x11|juce-gl|soft|juce[,...]  order to try (auto = the display's order; imx6: gl-fb,gl-x11,juce-gl,soft)
-//   compare=0|1       benchmark every backend first (default 0: GL backends are still probed in a child, one frame,
-//                     but nothing is measured; the emulator smoke passes compare=1)      compare_frames=N   (default 300)
+//   render=auto|gl-fb|gl-x11|juce-gl|soft|juce[,...]  order to try (auto = the display's order; imx6:
+//   gl-fb,gl-x11,juce-gl,soft) compare=0|1       benchmark every backend first (default 0: GL backends are still probed
+//   in a child, one frame,
+//                     but nothing is measured; the emulator smoke passes compare=1)      compare_frames=N   (default
+//                     300)
 //   audio=0|1         (default 1)       audio_device=hw:ak4458audio,0 (imx6: direct ALSA; falls back to JUCE ALSA)
 //   run_frames=N      stop after N frames (default 0 = until SIGTERM/SIGINT; the host smoke test uses it)
 //   dev_kit=<folder>  development: load the folder's first 16 audio files onto tracks 1–16 at start-up (relative =
 //                     under the data directory; the emulator smoke's generated kit), "KIT ready" once installed
 //   dev_kit_scenes=N  … onto scenes 1–N (default 1; the scene/pattern check uses 4)
 //   input_script=FILE  screenshot=FILE.png  screenshot_frame=N   diagnostics (app/Screenshot.h)
-//   midi=0|1  midi_providers=a,b  midi_virtual=FILE  midi_virtual_out=FILE  midi_spin_us=N   MIDI (io/midi/MidiSource.cpp)
-//   diag_interval=S   seconds between the FRAME / LOAD / AUDIO lines (default 10; 0 = only at STOP)
-//   internal_disk=DIR the reference hardware's internal disk mount (default /mnt/emmc; a read-only library
+//   midi=0|1  midi_providers=a,b  midi_virtual=FILE  midi_virtual_out=FILE  midi_spin_us=N   MIDI
+//   (io/midi/MidiSource.cpp) diag_interval=S   seconds between the FRAME / LOAD / AUDIO lines (default 10; 0 = only at
+//   STOP) internal_disk=DIR the reference hardware's internal disk mount (default /mnt/emmc; a read-only library
 //                     location, `cmd import-sp16 internal:…`)
 // Every <PREFIX>_<KEY> variable and every settings-file line reaches the settings (app/SettingsFile.h:
 // keys lower case, "__" = "."), not only the keys above; one `SETTINGS …` line after START lists what differs from
@@ -39,8 +42,9 @@
 // Diagnostic commands (scripted input `cmd …`, handled here): `mark <label>` logs "MARK <label> t=<s>" (the phases of
 // the hardware-test scripts, tools/hw-test-bundle.py); `diag` prints the periodic lines now; `diag-crash segv|abort`
 // crashes on purpose (to check the CRASH report on a unit).
-//   controllers=<port glob>[:<profile>],…  ports that are MIDI pad controllers (io/controllers/profiles/ControllerHub.h)
-//   virtual_panel=hidden|collapsed|expanded   the on-screen panel's start state (io/controllers/VirtualPanel.h)
+//   controllers=<port glob>[:<profile>],…  ports that are MIDI pad controllers
+//   (io/controllers/profiles/ControllerHub.h) virtual_panel=hidden|collapsed|expanded   the on-screen panel's start
+//   state (io/controllers/VirtualPanel.h)
 // Every log line starts with "[sp16-mod] <PREFIX>": the emulator copies those lines into the session's console.txt.
 #include "app/App.h"
 #include "app/Diagnostics.h"
@@ -49,12 +53,11 @@
 #include "app/SystemTuning.h"
 #include "app/UiThrottle.h"
 
-#include "app/Document.h"
-#include "core/params/catalogue/fx.h"
 #include "ProjectIdentity.h"
+#include "app/Document.h"
 #include "core/params/ParamRegistry.h"
+#include "core/params/catalogue/fx.h"
 #include "core/util/ThreadRole.h"
-#include "services/library/SampleLibrary.h"
 #include "engine/EngineApi.h"
 #include "io/controllers/AppRequests.h"
 #include "io/controllers/LampRules.h"
@@ -62,14 +65,18 @@
 #include "io/controllers/profiles/ControllerHub.h"
 #include "io/midi/MidiSettings.h"
 #include "platform/Platform.h"
+#include "services/library/SampleLibrary.h"
 #include "services/settings/Preferences.h"
 #include "ui/render/GlyphAtlas.h"
 #include "ui/render/RendererRegistry.h"
+#include "ui/screens/diag/SystemStatusAccess.h"
+#include "ui/screens/utility/UtilityEnv.h"
 #include "ui/screens/virtualpanel/PanelView.h"
 #include "ui/shell/Root.h"
 
 #include <juce_events/juce_events.h>
 
+#include <csignal>
 #include <signal.h>
 #include <unistd.h>
 
@@ -88,9 +95,10 @@ namespace app
 {
 namespace
 {
-std::atomic<bool> quitRequested {false};
+volatile std::sig_atomic_t quitRequested = 0; // async-signal-safe (RED-02 clean SIGTERM/SIGINT teardown)
 
-std::string residentKb() // VmRSS from /proc/self/status (Linux, the device); "n/a" without /proc (host, emulator chroot)
+std::string
+residentKb() // VmRSS from /proc/self/status (Linux, the device); "n/a" without /proc (host, emulator chroot)
 {
     const long kb = diag::residentKb();
     return kb < 0 ? std::string("n/a") : std::to_string(kb) + " kB";
@@ -123,11 +131,18 @@ std::string envName(std::string_view key)
 // The defaults; any other key may come from the settings file or the environment as well (app/SettingsFile.h).
 const platform::Settings& defaultSettings()
 {
-    static const platform::Settings s {{"platform", "auto"}, {"render", "auto"}, {"compare", "0"},
-                                       {"compare_frames", "300"}, {"audio", "1"}, {"audio_device", "hw:ak4458audio,0"},
-                                       {"run_frames", "0"}, {"dev_kit", ""}, {"dev_kit_scenes", "1"},
-                                       {"diag_interval", "10"}, {"internal_disk", "/mnt/emmc"},
-                                       {"test_tone", "0"}};
+    static const platform::Settings s{{"platform", "auto"},
+                                      {"render", "auto"},
+                                      {"compare", "0"},
+                                      {"compare_frames", "300"},
+                                      {"audio", "1"},
+                                      {"audio_device", "hw:ak4458audio,0"},
+                                      {"run_frames", "0"},
+                                      {"dev_kit", ""},
+                                      {"dev_kit_scenes", "1"},
+                                      {"diag_interval", "10"},
+                                      {"internal_disk", "/mnt/emmc"},
+                                      {"test_tone", "0"}};
     return s;
 }
 
@@ -144,14 +159,17 @@ platform::Settings readSettings(const std::string& file, SettingsOrigin* origin 
 //   UI SCALE 100 … 200 %                  → linux window scale (rounded to a whole factor: 100/125 → 1, ≥ 150 → 2)
 //   OUTPUT CHANNEL MAP (MIX-032)          → linux audio_map + audio_channels (pair n = channels 2n−2 / 2n−1, OFF =
 //                                           absent). Not on imx6: its codec channels are wired jacks (12/14, 8/10,
-//                                           …), not the interface pairs the page lists. AFS RETURN (an input)
-//                                           has no device mapping yet.
+//                                           …). AudioIO::in exposes 4 channels: 0/1 = Line In (IC5203 AK5386VT,
+//                                           hw:ak4452audio,0) and 2/3 = DSF Return (IC6001 AK4452, hw:ak4452audio,1);
+//                                           linux may map audio.in.afsReturn via audio_in_map + audio_in_channels.
 struct StartPrefs
 {
     unsigned periodFrames = 0; // 0 = not set
     int windowScale = 0;       // 0 = not set
     std::string audioMap;      // "" = not set
     unsigned channels = 0;
+    std::string audioInMap; // "" = not set (4 channels: 0/1 Line In IC5203, 2/3 DSF Return IC6001)
+    unsigned inChannels = 4;
     std::string note;
 };
 
@@ -183,7 +201,7 @@ StartPrefs readStartPrefs(const std::string& dataDir)
     if (prefs.has(key("ui.scale")))
         out.windowScale = std::clamp((value("ui.scale") + 50) / 100, 1, 2);
     static constexpr std::pair<std::string_view, std::string_view> kPorts[] = {
-        {"audio.out.main", "main"},     {"audio.out.assign34", "out34"}, {"audio.out.assign56", "out56"},
+        {"audio.out.main", "main"},      {"audio.out.assign34", "out34"}, {"audio.out.assign56", "out56"},
         {"audio.out.assign78", "out78"}, {"audio.out.phones", "phones"},  {"audio.out.afsSend", "filtersend"}};
     bool mapSet = false;
     for (const auto& [id, port] : kPorts)
@@ -195,10 +213,17 @@ StartPrefs readStartPrefs(const std::string& dataDir)
         {
             const int pair = std::clamp(value(id), 0, 8); // 0 = OFF, n = channels 2n−2 / 2n−1
             pairs = std::max(pairs, pair);
-            out.audioMap += (out.audioMap.empty() ? "" : ",") + std::string(port) + ":"
-                          + (pair > 0 ? std::to_string(2 * pair - 2) + "/" + std::to_string(2 * pair - 1) : "-1/-1");
+            out.audioMap += (out.audioMap.empty() ? "" : ",") + std::string(port) + ":" +
+                            (pair > 0 ? std::to_string(2 * pair - 2) + "/" + std::to_string(2 * pair - 1) : "-1/-1");
         }
         out.channels = static_cast<unsigned>(2 * pairs);
+    }
+    if (prefs.has(key("audio.in.afsReturn")))
+    {
+        const int pair = std::clamp(value("audio.in.afsReturn"), 0, 8);
+        out.audioInMap = "linein:0/1,afsreturn:" +
+                         (pair > 0 ? std::to_string(2 * pair - 2) + "/" + std::to_string(2 * pair - 1) : "-1/-1");
+        out.inChannels = static_cast<unsigned>(std::max(4, 2 * pair));
     }
     return out;
 }
@@ -221,7 +246,8 @@ struct Stats
         if (v.empty())
             return 0;
         auto s = v;
-        const auto k = static_cast<std::size_t>(std::min<double>(static_cast<double>(s.size() - 1), p * static_cast<double>(s.size())));
+        const auto k = static_cast<std::size_t>(
+            std::min<double>(static_cast<double>(s.size() - 1), p * static_cast<double>(s.size())));
         std::nth_element(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(k), s.end());
         return s[k];
     }
@@ -247,11 +273,12 @@ struct FrameStats
     }
     void print(const char* label, std::string_view backend) const
     {
-        logLine("FRAME %s backend=%.*s frames=%zu build_ms avg=%.2f p95=%.2f | raster_ms avg=%.2f p95=%.2f | present_ms "
-                "avg=%.2f p95=%.2f | total_ms avg=%.2f p50=%.2f p95=%.2f max=%.2f",
-                label, static_cast<int>(backend.size()), backend.data(), total.v.size(), build.mean(), build.pct(0.95),
-                raster.mean(), raster.pct(0.95), present.mean(), present.pct(0.95), total.mean(), total.pct(0.5),
-                total.pct(0.95), total.max());
+        logLine(
+            "FRAME %s backend=%.*s frames=%zu build_ms avg=%.2f p95=%.2f | raster_ms avg=%.2f p95=%.2f | present_ms "
+            "avg=%.2f p95=%.2f | total_ms avg=%.2f p50=%.2f p95=%.2f max=%.2f",
+            label, static_cast<int>(backend.size()), backend.data(), total.v.size(), build.mean(), build.pct(0.95),
+            raster.mean(), raster.pct(0.95), present.mean(), present.pct(0.95), total.mean(), total.pct(0.5),
+            total.pct(0.95), total.max());
     }
 };
 
@@ -273,8 +300,8 @@ public:
     bool popEvent(engine::EngineEvent&) override { return false; }
 
 private:
-    engine::PlayheadFeed playhead_ {};
-    engine::MeterFeed meters_ {};
+    engine::PlayheadFeed playhead_{};
+    engine::MeterFeed meters_{};
 };
 
 // Draws `frames` HOME frames without input (pads flash in turn so the frame is not static); used by the comparison.
@@ -301,10 +328,11 @@ bool measureFrames(ui::Renderer& r, const ui::GlyphAtlas& atlas, int frames, Fra
 }
 
 // Power off (the panel's POWER/STANDBY key, io::requestStandby): unsaved changes are autosaved, the resume state and
-// the preferences written (Document::shutdown(true)) and the audio has stopped. Flush the file systems (the data is on the USB stick), then hand the machine to its power
-// controller and wait with the control sources still running: on the imx6 the panel link keeps sending the standby
-// flag until the unit's M1 cuts the power, as after the stock app's standby. If the power stays on (no power controller,
-// e.g. the host or the emulator, or the flag was ignored), the app quits as usual and the boot menu comes back.
+// the preferences written (Document::shutdown(true)) and the audio has stopped. Flush the file systems (the data is on
+// the USB stick), then hand the machine to its power controller and wait with the control sources still running: on the
+// imx6 the panel link keeps sending the standby flag until the unit's M1 cuts the power, as after the stock app's
+// standby. If the power stays on (no power controller, e.g. the host or the emulator, or the flag was ignored), the app
+// quits as usual and the boot menu comes back.
 constexpr double kStandbyWaitMs = 20000.0;
 
 void powerOff(platform::Platform& machine)
@@ -341,8 +369,14 @@ int run()
         std::snprintf(tag, sizeof tag, "[sp16-mod] %s", identity::envPrefix);
         diag::installCrashHandler(tag);
     }
-    signal(SIGTERM, [](int) { quitRequested = true; });
-    signal(SIGINT, [](int) { quitRequested = true; });
+    struct sigaction sa
+    {
+    };
+    sa.sa_handler = [](int) { quitRequested = 1; };
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0; // no SA_RESTART: ensures clean exit to renderer.reset() (RED-02)
+    sigaction(SIGTERM, &sa, nullptr);
+    sigaction(SIGINT, &sa, nullptr);
     const double runStart = nowMs();
 
     // 1. Platform, settings, display.
@@ -366,7 +400,8 @@ int run()
             settings = readSettings(machine->paths().settingsFile, &origin);
         }
     }
-    const platform::Settings started = settings; // before configureDiagnostics adds its keys: what the SETTINGS line shows
+    const platform::Settings started =
+        settings; // before configureDiagnostics adds its keys: what the SETTINGS line shows
     // File keys reach code that reads its own <PREFIX>_<KEY> variables too (AlsaOutput's period, the MIDI sources).
     app::exportSettingsToEnvironment(started, defaultSettings(), identity::envPrefix);
     // UTILITY preferences the devices need before they open (readStartPrefs); explicit settings win.
@@ -381,13 +416,19 @@ int run()
             const bool explicitSetting = settings.count(key) != 0 || std::getenv(envName(key).c_str()) != nullptr;
             if (platformOk && ! explicitSetting)
                 settings[key] = v;
-            startPrefsLine += std::string(" ") + key + "=" + v
-                            + (explicitSetting ? " (setting wins)" : platformOk ? "" : " (not on this platform)");
+            startPrefsLine += std::string(" ") + key + "=" + v +
+                              (explicitSetting ? " (setting wins)"
+                               : platformOk    ? ""
+                                               : " (not on this platform)");
         };
-        fromPrefs("scale", startPrefs.windowScale > 0 ? std::to_string(startPrefs.windowScale) : std::string(), onLinux);
+        fromPrefs("scale", startPrefs.windowScale > 0 ? std::to_string(startPrefs.windowScale) : std::string(),
+                  onLinux);
         fromPrefs("audio_map", startPrefs.audioMap, onLinux);
         if (onLinux && ! startPrefs.audioMap.empty() && settings["audio_map"] == startPrefs.audioMap)
             settings["audio_channels"] = std::to_string(startPrefs.channels);
+        fromPrefs("audio_in_map", startPrefs.audioInMap, onLinux);
+        if (onLinux && ! startPrefs.audioInMap.empty() && settings["audio_in_map"] == startPrefs.audioInMap)
+            settings["audio_in_channels"] = std::to_string(startPrefs.inChannels);
         if (startPrefs.periodFrames > 0)
             startPrefsLine += " buffer=" + std::to_string(startPrefs.periodFrames);
         if (! startPrefs.note.empty())
@@ -413,19 +454,19 @@ int run()
         core::threads::configure(setting("thread_map"), threadNote);
     }
     const auto uiRole = core::threads::apply(core::threads::Role::Ui);
-    const std::string threadMapLine = "threads map " + core::threads::describe() + " origin="
-                                    + (setting("thread_map") == "none" ? std::string("none (thread_map=none)")
+    const std::string threadMapLine = "threads map " + core::threads::describe() + " origin=" +
+                                      (setting("thread_map") == "none" ? std::string("none (thread_map=none)")
                                        : setting("thread_map").empty() ? std::string("platform")
-                                                                       : "thread_map " + setting("thread_map"))
-                                    + " ui_pinned=" + (uiRole.pinned ? "yes" : "no")
-                                    + (threadNote.empty() ? "" : " IGNORED " + threadNote);
-    const std::string governorWanted = setting("cpu_governor").empty() ? tuning.governor
-                                     : setting("cpu_governor") == "keep" ? std::string()
-                                                                         : setting("cpu_governor");
+                                                                       : "thread_map " + setting("thread_map")) +
+                                      " ui_pinned=" + (uiRole.pinned ? "yes" : "no") +
+                                      (threadNote.empty() ? "" : " IGNORED " + threadNote);
+    const std::string governorWanted = setting("cpu_governor").empty()     ? tuning.governor
+                                       : setting("cpu_governor") == "keep" ? std::string()
+                                                                           : setting("cpu_governor");
     const auto governor = app::tuning::setGovernor(governorWanted);
-    const std::string rtRuntimeWanted = setting("rt_runtime_us").empty() ? tuning.rtRuntime
-                                      : setting("rt_runtime_us") == "keep" ? std::string()
-                                                                           : setting("rt_runtime_us");
+    const std::string rtRuntimeWanted = setting("rt_runtime_us").empty()     ? tuning.rtRuntime
+                                        : setting("rt_runtime_us") == "keep" ? std::string()
+                                                                             : setting("rt_runtime_us");
     const auto rtRuntime = app::tuning::setRtRuntime(rtRuntimeWanted);
     struct RestoreTuning // the previous governor and real-time limit come back on every way out of this function
     {
@@ -436,7 +477,7 @@ int run()
             app::tuning::restore(rt);
             app::tuning::restore(g);
         }
-    } restoreTuning {governor, rtRuntime};
+    } restoreTuning{governor, rtRuntime};
     const bool lockCode = setting("mem_lock").empty() ? tuning.lockCode : setting("mem_lock") == "1";
     logLine("START %s %s (%s) JUCE %s render=%s compare=%s pid=%d", identity::displayName, identity::version,
             identity::id, juce::SystemStats::getJUCEVersion().toRawUTF8(), settings["render"].c_str(),
@@ -448,8 +489,8 @@ int run()
     const auto diagLine = [](const std::string& line) { logLine("DIAG %s", line.c_str()); };
     const platform::Paths paths = machine->paths();
     diagLine("platform " + std::string(machine->id()) + " reason: " + platformLog + " | " + machine->describe());
-    diagLine("settings file=" + origin.file + (origin.fileFound ? " (read, " : " (missing, ")
-             + std::to_string(origin.fileKeys) + " keys) env_keys=" + std::to_string(origin.envKeys));
+    diagLine("settings file=" + origin.file + (origin.fileFound ? " (read, " : " (missing, ") +
+             std::to_string(origin.fileKeys) + " keys) env_keys=" + std::to_string(origin.envKeys));
     diag::systemLines(paths, diagLine);
     diagLine(threadMapLine);
     diagLine(app::tuning::describe(governor, governorWanted));
@@ -458,11 +499,11 @@ int run()
     {
         const juce::File internal(juce::String::fromUTF8(settings["internal_disk"].c_str()));
         if (internal.isDirectory())
-            diagLine("storage internal=" + settings["internal_disk"] + " samples="
-                     + services::library::InternalDisk::samplesRoot(internal).getFullPathName().toStdString()
-                     + " projects=" + std::to_string(services::library::InternalDisk::projects(internal).size())
-                     + " free=" + std::to_string(diag::freeBytes(settings["internal_disk"]) / (1024 * 1024))
-                     + " MB (read-only library location " + services::library::InternalDisk::kAlias + ")");
+            diagLine("storage internal=" + settings["internal_disk"] + " samples=" +
+                     services::library::InternalDisk::samplesRoot(internal).getFullPathName().toStdString() +
+                     " projects=" + std::to_string(services::library::InternalDisk::projects(internal).size()) +
+                     " free=" + std::to_string(diag::freeBytes(settings["internal_disk"]) / (1024 * 1024)) +
+                     " MB (read-only library location " + services::library::InternalDisk::kAlias + ")");
         else
             diagLine("storage internal=" + settings["internal_disk"] + " absent");
     }
@@ -498,17 +539,18 @@ int run()
     env.atlas = &atlas; // the JUCE backends draw with the atlas's embedded Inter faces (env.fontData stays null)
 
     // 3./4. Probe and compare.
-    const std::vector<std::string> order = settings["render"] == "auto" ? display->rendererOrder() : split(settings["render"]);
+    const std::vector<std::string> order =
+        settings["render"] == "auto" ? display->rendererOrder() : split(settings["render"]);
     const bool compare = settings["compare"] == "1";
     const int frames = compare ? std::max(30, std::atoi(settings["compare_frames"].c_str())) : 1;
     std::vector<std::string> candidates = order;
     if (compare)
         for (const char* extra : {"gl-fb", "gl-x11", "juce-gl", "soft", "juce"})
-            if (ui::render::findRenderer(extra) != nullptr
-                && std::find(candidates.begin(), candidates.end(), extra) == candidates.end())
+            if (ui::render::findRenderer(extra) != nullptr &&
+                std::find(candidates.begin(), candidates.end(), extra) == candidates.end())
                 candidates.push_back(extra);
     std::vector<std::string> working;
-    std::string probeFailures; // for the DIAG display line
+    std::string probeFailures;          // for the DIAG display line
     for (const auto& name : candidates) // GL first, all in children, before the parent opens X or JUCE's GUI
     {
         if (! ui::render::needsChildProbe(name))
@@ -516,7 +558,8 @@ int run()
         std::string why;
         const bool ok = ui::render::probeInChild(
             name, env,
-            [&](ui::Renderer& r) {
+            [&](ui::Renderer& r)
+            {
                 logLine("COMPARE %s: %s", name.c_str(), r.describe().c_str());
                 FrameStats stats;
                 const bool drawn = measureFrames(r, atlas, frames, stats);
@@ -524,7 +567,8 @@ int run()
                     stats.print("compare", r.name());
                 return drawn;
             },
-            10000.0 + frames * 100.0, why, [&](const std::string& e) { logLine("PROBE %s: %s", name.c_str(), e.c_str()); });
+            10000.0 + frames * 100.0, why,
+            [&](const std::string& e) { logLine("PROBE %s: %s", name.c_str(), e.c_str()); });
         if (ok)
             working.push_back(name);
         else
@@ -556,11 +600,14 @@ int run()
 
     // 5. Engine, audio, controls, run.
     // The engine binds every ParamSpec it knows by id; the FX bank routes the FX ids.
-    engine::EngineSetup setup {[](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }};
+    engine::EngineSetup setup{[](std::string_view id)
+                              { return core::builtinParams().idOf(id).value_or(core::ParamId{}); }};
     for (const auto& spec : core::builtinParams().all())
         setup.paramIds.push_back(spec.id);
     setup.fxInternalIndex = core::fx::internalIndexTable(core::builtinParams());
     setup.testTone = settings["test_tone"] == "1"; // the 440 Hz tone on an empty track 1: smoke checks only
+    setup.afsInvertReturn =
+        (machine->id() == "imx6" && setting("filter_loop") != "0" && setting("filter_loop") != "none");
     auto engine = engine::createEngine(setup);
     juce::MessageManager::getInstance(); // JUCE's message thread = this thread (JUCE audio devices, juce-gl)
     std::vector<std::unique_ptr<platform::AudioDevice>> audioDevices;
@@ -573,7 +620,7 @@ int run()
         {
             std::string info;
             const std::string id(device->id());
-            platform::AudioConfig audioConfig {};
+            platform::AudioConfig audioConfig{};
             if (startPrefs.periodFrames > 0) // UTILITY › BUFFER SIZE (audio_period / <PREFIX>_AUDIO_PERIOD still win)
                 audioConfig.periodFrames = startPrefs.periodFrames;
             if (device->start(audioConfig, *engine, info))
@@ -581,13 +628,14 @@ int run()
                 logLine("AUDIO ok %s", info.c_str());
                 audio = device.get();
                 const auto st = device->stats();
-                diagAudio.push_back("audio device=" + id + " ok rate=" + std::to_string(st.sampleRate) + " period="
-                                    + std::to_string(st.periodFrames) + " realtime=" + (st.realtime ? "yes" : "pending/no")
-                                    + " ports " + diag::describePorts(*device));
+                diagAudio.push_back("audio device=" + id + " ok rate=" + std::to_string(st.sampleRate) +
+                                    " period=" + std::to_string(st.periodFrames) + " realtime=" +
+                                    (st.realtime ? "yes" : "pending/no") + " ports " + diag::describePorts(*device));
                 diagAudio.push_back("audio info " + info);
                 break;
             }
-            logLine("AUDIO %.*s unavailable: %s", static_cast<int>(device->id().size()), device->id().data(), info.c_str());
+            logLine("AUDIO %.*s unavailable: %s", static_cast<int>(device->id().size()), device->id().data(),
+                    info.c_str());
             diagAudio.push_back("audio device=" + id + " FAILED " + info);
         }
         if (audio == nullptr)
@@ -612,8 +660,9 @@ int run()
         logLine("%s %s %s", upper(source->id()).c_str(), ok ? "ok" : "FAILED", info.c_str());
         diagInput.push_back("input " + std::string(source->id()) + (ok ? " ok " : " FAILED ") + info);
     }
-    diagInput.push_back("input summary script=" + (settings["input_script"].empty() ? std::string("none") : settings["input_script"])
-                        + " sources=" + std::to_string(sources.size()));
+    diagInput.push_back(
+        "input summary script=" + (settings["input_script"].empty() ? std::string("none") : settings["input_script"]) +
+        " sources=" + std::to_string(sources.size()));
     auto lamps = machine->lamps(); // null when the platform has no lamps (host)
     diagInput.push_back(std::string("lamps ") + (lamps ? "present" : "none"));
     // UI-117: lamp output goes to every device that can show it — the platform's panel and every source that is also
@@ -628,7 +677,8 @@ int run()
 
     std::unique_ptr<ui::Renderer> renderer;
     for (const auto& name : order)
-        if (std::find(working.begin(), working.end(), name) != working.end() && (renderer = ui::render::create(name, env, error)))
+        if (std::find(working.begin(), working.end(), name) != working.end() &&
+            (renderer = ui::render::create(name, env, error)))
             break;
     if (! renderer)
     {
@@ -643,10 +693,9 @@ int run()
         std::string ok;
         for (const auto& w : working)
             ok += (ok.empty() ? "" : ",") + w;
-        diagLine("display backend=" + std::string(renderer->name()) + " size=" + std::to_string(screenW) + "x"
-                 + std::to_string(screenH) + (display->sizeKnown() ? "" : " (assumed)") + " order="
-                 + settings["render"] + " working=" + (ok.empty() ? std::string("none") : ok) + " | "
-                 + renderer->describe());
+        diagLine("display backend=" + std::string(renderer->name()) + " size=" + std::to_string(screenW) + "x" +
+                 std::to_string(screenH) + (display->sizeKnown() ? "" : " (assumed)") + " order=" + settings["render"] +
+                 " working=" + (ok.empty() ? std::string("none") : ok) + " | " + renderer->describe());
         if (! probeFailures.empty())
             diagLine("display probes failed: " + probeFailures);
         for (const auto& line : diagAudio)
@@ -660,21 +709,101 @@ int run()
     // 6. The document: model + CommandBus, sample library, project session, pads (app/Document.h).
     auto& bridge = engine->bridge();
     const double engineRate = audio != nullptr && audio->stats().sampleRate != 0
-                                ? static_cast<double>(audio->stats().sampleRate)
-                                : static_cast<double>(platform::AudioConfig {}.sampleRate);
+                                  ? static_cast<double>(audio->stats().sampleRate)
+                                  : static_cast<double>(platform::AudioConfig{}.sampleRate);
     auto appLog = [](const std::string& line) { logLine("%s", line.c_str()); };
     auto document = std::make_unique<Document>(
-        bridge, DocumentConfig {.dataDir = machine->paths().dataDir,
-                                .device = machine->id() == "imx6",
-                                .sampleRate = engineRate,
-                                .devKit = settings["dev_kit"],
-                                .devKitScenes = std::max(1, std::atoi(settings["dev_kit_scenes"].c_str())),
-                                .internalDisk = settings["internal_disk"],
-                                .log = appLog,
-                                .audioDevice = audio != nullptr ? std::string(audio->id()) : std::string(),
-                                .testTone = setup.testTone});
-    auto root = ui::createRoot({core::builtinParams(), measureWith(atlas), &bridge, appLog, &document->values(),
-                                document->summaries()});
+        bridge, DocumentConfig{.dataDir = machine->paths().dataDir,
+                               .device = machine->id() == "imx6",
+                               .sampleRate = engineRate,
+                               .devKit = settings["dev_kit"],
+                               .devKitScenes = std::max(1, std::atoi(settings["dev_kit_scenes"].c_str())),
+                               .internalDisk = settings["internal_disk"],
+                               .log = appLog,
+                               .audioDevice = audio != nullptr ? std::string(audio->id()) : std::string(),
+                               .testTone = setup.testTone});
+    {
+        auto& uenv = ui::utility::utilityEnv();
+        uenv.setLcdBrightness = [&display](int step)
+        { display->setBacklight(static_cast<float>(std::clamp(step, 1, 5) - 1) / 4.0f); };
+        uenv.applyTouchCalibration = [&machine](const std::array<ui::utility::TouchCalPoint, 4>& pts, std::string& msg)
+        {
+            const float tx[4] = {pts[0].targetX, pts[1].targetX, pts[2].targetX, pts[3].targetX};
+            const float ty[4] = {pts[0].targetY, pts[1].targetY, pts[2].targetY, pts[3].targetY};
+            const float mx[4] = {pts[0].measuredX, pts[1].measuredX, pts[2].measuredX, pts[3].measuredX};
+            const float my[4] = {pts[0].measuredY, pts[1].measuredY, pts[2].measuredY, pts[3].measuredY};
+            return machine->applyTouchCalibrationPoints(tx, ty, mx, my, msg);
+        };
+        uenv.setTouchDebounce = [&machine](int debounceFrames)
+        { machine->setTouchDebounceFrames(std::clamp(debounceFrames, 3, 4)); };
+        uenv.usbMassStorageActive = [&machine]() { return machine->usbMassStorageActive(); };
+        uenv.setUsbMassStorageMode = [&machine](bool enabled, std::string& msg)
+        { return machine->setUsbMassStorageMode(enabled, msg); };
+        if (const auto* spec = core::builtinParams().find("settings.lcdBrightness"))
+            uenv.setLcdBrightness(static_cast<int>(std::lround(document->values().get(*spec, 0))));
+        if (const auto* spec = core::builtinParams().find("settings.touchDebounceFrames"))
+            uenv.setTouchDebounce(static_cast<int>(std::lround(document->values().get(*spec, 0))));
+
+        auto& denv = ui::diag::systemStatusEnv();
+        denv.platformOverlay = [&machine, &audio, &engine](ui::diag::SystemStatusSnapshot& snap)
+        {
+            const auto load = engine->load();
+            snap.engineLoadPercent = load.loadPercent;
+            snap.engineAvgCycles = load.avgCycles;
+            snap.engineP95Cycles = load.p95Cycles;
+            snap.engineMaxCycles = load.maxCycles;
+            snap.engineBlocks = load.blocks;
+            snap.engineOverruns = load.overruns;
+            snap.rssKb = diag::residentKb();
+            snap.peakRssKb = diag::peakResidentKb();
+            if (audio != nullptr)
+            {
+                const auto st = audio->statsPeek();
+                snap.audioDevice = std::string(audio->id());
+                snap.sampleRate = st.sampleRate;
+                snap.periodFrames = st.periodFrames;
+                snap.audioPeriods = st.periods;
+                snap.audioXruns = st.xruns;
+                snap.audioRealtime = st.realtime;
+                snap.afsLoopFrames = st.loopFrames;
+                snap.afsLoopDrops = st.loopDrops;
+                snap.afsLoopLive = st.loopLive;
+                snap.afsSendPeak = st.loopSendPeak;
+                snap.afsReturnPeak = st.loopReturnPeak;
+            }
+            const auto pd = machine->diagnosticsSnapshot();
+            snap.halAvailable = pd.available;
+            snap.padAdcRaw = pd.padAdcRaw;
+            snap.touchRawX = pd.touchRawX;
+            snap.touchRawY = pd.touchRawY;
+            snap.touchPressed = pd.touchPressed;
+            snap.potMaster = pd.potMaster;
+            snap.potDrive = pd.potDrive;
+            snap.potHpf = pd.potHpf;
+            snap.stripPos = pd.stripPos;
+            snap.stripTouched = pd.stripTouched;
+            snap.panelFrames = pd.panelFrames;
+            snap.panelBadCrc = pd.panelBadCrc;
+            snap.panelDropped = pd.panelDropped;
+            snap.panelRunning = pd.panelRunning;
+            snap.gpio134LmtShadow = pd.gpio134LmtShadow;
+            snap.gpio133SelShadow = pd.gpio133SelShadow;
+            snap.memTotalKb = pd.memTotalKb;
+            snap.memAvailKb = pd.memAvailKb;
+            snap.thermalC = pd.thermalC;
+            snap.cpuFreqKhz = pd.cpuFreqKhz;
+            if (! pd.netInterface.empty())
+                snap.netInterface = pd.netInterface;
+            if (! pd.netIp.empty())
+                snap.netIp = pd.netIp;
+            if (! pd.netMac.empty())
+                snap.netMac = pd.netMac;
+        };
+        denv.setLedSweep = [&machine](bool enabled, std::string& info)
+        { return machine->setLedSweepDiagnostic(enabled, info); };
+    }
+    auto root = ui::createRoot(
+        {core::builtinParams(), measureWith(atlas), &bridge, appLog, &document->values(), document->summaries()});
     document->attach(*root);
     document->startup();
     // Every library is loaded now (the GL driver with the renderer): lock the code in RAM (platform::Tuning).
@@ -693,11 +822,13 @@ int run()
     double vsyncCheckStart = 0;
     const long runFrames = std::atol(settings["run_frames"].c_str());
     double loadMax = 0, loadP95Max = 0; // over every LOAD line, for DIAG STOP
-    auto reportAudio = [&] {
-        const auto s = audio != nullptr ? audio->stats() : platform::AudioStats {};
+    auto reportAudio = [&]
+    {
+        const auto s = audio != nullptr ? audio->stats() : platform::AudioStats{};
         const std::string_view id = audio != nullptr ? audio->id() : std::string_view("none");
         logLine("AUDIO alsa_periods=%llu xruns=%llu juce_callbacks=%llu engine_blocks=%llu device=%.*s",
-                static_cast<unsigned long long>(id == "alsa-direct" ? s.periods : 0), static_cast<unsigned long long>(s.xruns),
+                static_cast<unsigned long long>(id == "alsa-direct" ? s.periods : 0),
+                static_cast<unsigned long long>(s.xruns),
                 static_cast<unsigned long long>(id == "juce-alsa" ? s.periods : 0),
                 static_cast<unsigned long long>(engine->blocksRendered()), static_cast<int>(id.size()), id.data());
         if (s.loopFrames >= 0) // the analog filter's send/return loop: is the return alive, does signal come back
@@ -736,8 +867,11 @@ int run()
         const double t0 = nowMs();
         eventCount += events.size();
         for (const auto& e : events)
+        {
+            ui::diag::recordInputTelemetry(e);
             if (! panelHost.route(e, t0) && ! document->handle(e)) // a touch on the virtual panel is the panel's;
                 root->handle(e, t0); // pads, pad modes, SHIFT, SCENE / PATTERN modes, step keys
+        }
         for (std::string cmd; io::takeAppCommand(cmd);) // the scripted input's `cmd …` (app/Document.h)
         {
             logLine("CMD %s", cmd.c_str());
@@ -776,15 +910,15 @@ int run()
         const bool draw = throttle.draw(t0, sampled);
         switch (throttle.takeChange())
         {
-            case UiThrottle::Change::On:
-                logLine("UI throttle on: 30 Hz (%s)", throttle.reason().c_str());
-                break;
-            case UiThrottle::Change::Off:
-                logLine("UI throttle off after %.1f s (%llu frames skipped so far)", (t0 - throttle.sinceMs()) / 1000.0,
-                        static_cast<unsigned long long>(skippedFrames));
-                break;
-            case UiThrottle::Change::None:
-                break;
+        case UiThrottle::Change::On:
+            logLine("UI throttle on: 30 Hz (%s)", throttle.reason().c_str());
+            break;
+        case UiThrottle::Change::Off:
+            logLine("UI throttle off after %.1f s (%llu frames skipped so far)", (t0 - throttle.sinceMs()) / 1000.0,
+                    static_cast<unsigned long long>(skippedFrames));
+            break;
+        case UiThrottle::Change::None:
+            break;
         }
         if (draw)
         {
@@ -792,11 +926,12 @@ int run()
             root->frame(dl, t0); // the Shell drains the engine's event queue itself (≤ 256 per frame)
             panelHost.frame(dl, ui::theme::palette(), t0); // the virtual panel drawer (hidden: nothing)
             const double built = nowMs() - t0;
-            if (! lampSinks.empty()) // UI-150: the Shell's lamp model → every LampSink (on change + heartbeat in the sink)
+            if (! lampSinks
+                      .empty()) // UI-150: the Shell's lamp model → every LampSink (on change + heartbeat in the sink)
                 if (const auto* lampFrame = root->lamps())
                 {
                     io::LampFrame shown = *lampFrame;
-                    document->lamps(shown); // strip LEDs, MODE indicators, HOLD (UI-156/157)
+                    document->lamps(shown);     // strip LEDs, MODE indicators, HOLD (UI-156/157)
                     for (auto& l : shown.lamps) // track colours → distinct saturated LED colours (ui::theme::ledColour)
                         l.rgb = ui::theme::ledColour(l.rgb);
                     for (auto* sink : lampSinks)
@@ -862,14 +997,17 @@ int run()
                 next = nowMs();
         }
     }
-    const char* why = rendererLost ? "renderer-lost" : quitRequested ? "signal" : io::standbyRequested() ? "standby" : (runFrames > 0 && frame >= runFrames ? "run_frames" : "quit");
+    const char* why = rendererLost             ? "renderer-lost"
+                      : quitRequested          ? "signal"
+                      : io::standbyRequested() ? "standby"
+                                               : (runFrames > 0 && frame >= runFrames ? "run_frames" : "quit");
     if (! stats.total.v.empty())
     {
         stats.print("run", renderer->name());
         reportAudio();
     }
     {
-        const auto st = audio != nullptr ? audio->stats() : platform::AudioStats {};
+        const auto st = audio != nullptr ? audio->stats() : platform::AudioStats{};
         const auto load = engine->load();
         const double upS = (nowMs() - runStart) / 1000.0;
         logLine("DIAG STOP reason=%s uptime_s=%.1f frames=%ld fps=%.1f frame_ms_max=%.2f events=%llu commands=%llu "
@@ -897,8 +1035,10 @@ int run()
     audioDevices.clear();
     renderer.reset();
     root.reset();
-    engine.reset();   // its destroy functions give back the buffer references first …
-    document.reset(); // … so the pool frees every buffer
+    ui::diag::systemStatusEnv().platformOverlay = {};
+    ui::diag::systemStatusEnv().setLedSweep = {};
+    engine.reset();                       // its destroy functions give back the buffer references first …
+    document.reset();                     // … so the pool frees every buffer
     juce::DeletedAtShutdown::deleteAll(); // JUCE singletons (font cache, message manager) before static destruction
     juce::MessageManager::deleteInstance();
     return 0;

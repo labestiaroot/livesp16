@@ -1,10 +1,11 @@
 // The 2-band EQ's shelf and peak filter family (spec 02-features/effects/parametric-eq.md FX-421…423,
-// FX-427; research docs/effects/parametric-eq.md "Shelf and peak (IirFilter2, F040)", CC BY 4.0). Operation for operation
-// equal to IirFilter2 of the MIT research model tools/fx/peq.py (pinned commit 8901c97): Zölzer's boost forms with 1/Q
-// in place of √2, used unchanged for cuts, coefficients in double stored as float32; K = (tan(π·fc/fs)·(1/2π))·2π
-// (the reference's extra steps matter for bit-exactness). configure() keeps fc / Q / gain only inside the limits
-// (fc 1 Hz…Nyquist, Q 0.01…20, gain −80…+40 dB, V − 1 in −1…100); out-of-range or NaN values keep the previous one
-// (FX-423). The filter itself is the shared DF-I biquad filt::Iir (filter_blocks.h) with its FX-427 re-seed.
+// FX-427; research docs/effects/parametric-eq.md "Shelf and peak (IirFilter2, F040)", CC BY 4.0). Operation for
+// operation equal to IirFilter2 of the MIT research model tools/fx/peq.py (pinned commit 8901c97): Zölzer's boost forms
+// with 1/Q in place of √2, used unchanged for cuts, coefficients in double stored as float32; K =
+// (tan(π·fc/fs)·(1/2π))·2π (the reference's extra steps matter for bit-exactness). configure() keeps fc / Q / gain only
+// inside the limits (fc 1 Hz…Nyquist, Q 0.01…20, gain −80…+40 dB, V − 1 in −1…100); out-of-range or NaN values keep the
+// previous one (FX-423). The filter itself is the shared DF-I biquad filt::Iir (filter_blocks.h) with its FX-427
+// re-seed.
 #pragma once
 
 #include "engine/fx/dsp/filter_blocks.h"

@@ -27,20 +27,21 @@ namespace
 {
 struct TempDir
 {
-    juce::File dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile("smp-test", "", false);
+    juce::File dir =
+        juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("smp-test", "", false);
     TempDir() { dir.createDirectory(); }
     ~TempDir() { dir.deleteRecursively(); }
 };
 
 std::function<core::ParamId(std::string_view)> resolver()
 {
-    return [](std::string_view s) { return core::builtinParams().idOf(s).value_or(core::ParamId {}); };
+    return [](std::string_view s) { return core::builtinParams().idOf(s).value_or(core::ParamId{}); };
 }
 
 InputFn ramp()
 {
-    return [](std::int64_t pos, int n, float* l, float* r) {
+    return [](std::int64_t pos, int n, float* l, float* r)
+    {
         for (int i = 0; i < n; ++i)
         {
             const auto k = static_cast<std::uint32_t>(pos + i);
@@ -53,7 +54,7 @@ InputFn ramp()
 // Reads a 24-bit PCM WAV's samples (planar float, /2^23).
 struct Wav
 {
-    services::library::AudioFileInfo info {};
+    services::library::AudioFileInfo info{};
     std::vector<float> l, r;
 };
 Wav readWav(const juce::File& f)
@@ -71,7 +72,8 @@ Wav readWav(const juce::File& f)
         {
             const unsigned char* s = p + (i * ch + c) * 3;
             const auto v = static_cast<std::int32_t>(std::uint32_t(s[2]) << 24 | std::uint32_t(s[1]) << 16 |
-                                                     std::uint32_t(s[0]) << 8) >> 8;
+                                                     std::uint32_t(s[0]) << 8) >>
+                           8;
             (c == 0 ? w.l : w.r).push_back(static_cast<float>(v) / 8388608.0f);
         }
     return w;
@@ -124,12 +126,14 @@ TEST_CASE("sampling.wav: S24 conversion rounds, clamps and reads back exactly", 
     CHECK(wav.l[1] == -0.5f);
 }
 
-TEST_CASE("sampling.recorder: REC LENGTH 2 bars → a 24-bit WAV at the engine rate with its sidecar", "[sampling][recorder]")
+TEST_CASE("sampling.recorder: REC LENGTH 2 bars → a 24-bit WAV at the engine rate with its sidecar",
+          "[sampling][recorder]")
 {
     TempDir t;
     auto e = make(48000.0);
     services::library::Workers workers(1);
-    services::sampling::SamplingSession s(e->bridge(), workers, {t.dir.getChildFile("Recordings"), 48000.0, resolver()});
+    services::sampling::SamplingSession s(e->bridge(), workers,
+                                          {t.dir.getChildFile("Recordings"), 48000.0, resolver()});
     REQUIRE(s.ensureCapture(120.0));
     Driver d;
     d.run(*e, 1024, ramp());
@@ -157,8 +161,10 @@ TEST_CASE("sampling.recorder: REC LENGTH 2 bars → a 24-bit WAV at the engine r
     REQUIRE(s.hub()->ring.read(got->ringStart + 50000, 4096, l.data(), r.data()));
     for (int i = 0; i < 4096; ++i)
     {
-        REQUIRE(std::fabs(wav.l[static_cast<std::size_t>(50000 + i)] - l[static_cast<std::size_t>(i)]) <= 0.6f / 8388608.0f);
-        REQUIRE(std::fabs(wav.r[static_cast<std::size_t>(50000 + i)] - r[static_cast<std::size_t>(i)]) <= 0.6f / 8388608.0f);
+        REQUIRE(std::fabs(wav.l[static_cast<std::size_t>(50000 + i)] - l[static_cast<std::size_t>(i)]) <=
+                0.6f / 8388608.0f);
+        REQUIRE(std::fabs(wav.r[static_cast<std::size_t>(50000 + i)] - r[static_cast<std::size_t>(i)]) <=
+                0.6f / 8388608.0f);
     }
     core::model::SampleMetadata md;
     REQUIRE(services::library::SidecarStore().tryRead(got->file, md));
@@ -189,7 +195,7 @@ TEST_CASE("sampling.recorder: LINE IN L records a mono take; REC in standby canc
     CHECK(readWav(got->file).info.channels == 1);
 
     got.reset();
-    d.run(*e, 256, {}); // silence from here (the adapter's last input block first)
+    d.run(*e, 256, {});                              // silence from here (the adapter's last input block first)
     REQUIRE(param(*e, "sampling.threshold", 30.0f)); // −31 dB: silence keeps the take in standby
     auto f2 = s.record(0, 0, 2);
     REQUIRE(f2.ok());
@@ -238,11 +244,13 @@ TEST_CASE("sampling.recorder: a 10-minute recording keeps RAM flat (≤ 1 MB gro
     REQUIRE(rec.start(t.dir.getChildFile("long.wav"), 44100.0, 2).ok());
     REQUIRE(param(*e, "sampling.rec", 1.0f));
     std::optional<TakeInfo> got;
-    std::atomic<bool> done {false};
-    rec.stop([&](TakeInfo i) {
-        got = std::move(i);
-        done = true;
-    });
+    std::atomic<bool> done{false};
+    rec.stop(
+        [&](TakeInfo i)
+        {
+            got = std::move(i);
+            done = true;
+        });
     const std::int64_t total = 10 * 60 * 44100;
     std::int64_t produced = 0, baseline = 0, peak = 0;
     while (produced < total)
@@ -270,7 +278,7 @@ TEST_CASE("sampling.recorder: a 10-minute recording keeps RAM flat (≤ 1 MB gro
     CHECK(got->file.getSize() == 44 + got->frames * 6);
     INFO("RSS growth after 30 s: " << (peak - baseline) << " bytes");
 #if defined(__SANITIZE_ADDRESS__)
-    (void) peak;
+    (void)peak;
     SKIP("RSS flatness needs a build without sanitizers (ASan's allocator quarantine inflates RSS); the 10-minute take "
          "itself was checked above");
 #else
@@ -295,7 +303,7 @@ TEST_CASE("sampling.session: live take with LOOP AFTER REC — installed on the 
     Driver d;
     d.collect = true;
     d.run(*e, playAt, in);
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     d.run(*e, 30000, in);
     s.liveArm(0, 5);
     d.run(*e, 2 * bar - 30000 + 2048, in); // bar 2 recorded, into bar 3
@@ -311,11 +319,12 @@ TEST_CASE("sampling.session: live take with LOOP AFTER REC — installed on the 
     const std::int64_t origin = 64 * static_cast<std::int64_t>(e->blocksRendered() - hub->status.blocks.load());
     const std::int64_t loopRing = hub->status.loopStartFrame.load();
     const std::int64_t startT = hub->status.liveStart.load() - 64; // the transport frame the take started on (ring)
-    CHECK((loopRing - startT) % bar == 0); // on a bar line
-    CHECK(loopRing - startT >= bar);        // after the take
+    CHECK((loopRing - startT) % bar == 0);                         // on a bar line
+    CHECK(loopRing - startT >= bar);                               // after the take
     // MAIN plays the take from the loop start: its first burst (window frame 0) at the boundary.
     const std::int64_t loopDevice = loopRing + origin;
-    const std::int64_t onset = firstAbove(d.mainL.data(), static_cast<std::int64_t>(d.mainL.size()), 0.05f, loopDevice - 2000);
+    const std::int64_t onset =
+        firstAbove(d.mainL.data(), static_cast<std::int64_t>(d.mainL.size()), 0.05f, loopDevice - 2000);
     CHECK(std::llabs(onset - loopDevice) <= 2);
 
     // NUDGE −1000: the window moves 1000 frames earlier; the loop restarts on the next bar, the burst 1000 frames later
@@ -327,7 +336,8 @@ TEST_CASE("sampling.session: live take with LOOP AFTER REC — installed on the 
     const std::int64_t loop2 = hub->status.loopStartFrame.load() + origin;
     CHECK(loop2 > loopDevice);
     CHECK((loop2 - loopDevice) % bar == 0);
-    const std::int64_t onset2 = firstAbove(d.mainL.data(), static_cast<std::int64_t>(d.mainL.size()), 0.05f, loop2 + 400);
+    const std::int64_t onset2 =
+        firstAbove(d.mainL.data(), static_cast<std::int64_t>(d.mainL.size()), 0.05f, loop2 + 400);
     CHECK(std::llabs(onset2 - (loop2 + 1000)) <= 2);
 
     REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Stop, 1.0}));
@@ -355,7 +365,7 @@ TEST_CASE("sampling.session: NUDGE ±1 frame … ±1 beat moves the saved window
     const InputFn in = clicks(playAt, beat, 0); // 1-frame clicks on every beat
     Driver d;
     d.run(*e, playAt, in);
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     d.run(*e, 30000, in);
     s.liveArm(0, 1);
     d.run(*e, 2 * bar - 30000 + beat + 2048, in); // the take and its trailing margin are in the ring
@@ -392,5 +402,5 @@ TEST_CASE("sampling.session: ring size — ≥ 30 s, 8 bars + margins when longe
     CHECK(S::ringFramesFor(20.0, 44100.0) == 64 * 44100);
     CHECK(S::liveLengthFits(5, 120.0, 44100.0, S::ringFramesFor(120.0, 44100.0)));
     CHECK_FALSE(S::liveLengthFits(5, 20.0, 44100.0, S::ringFramesFor(20.0, 44100.0))); // 8 bars at 20 BPM: 96 s
-    CHECK(S::liveLengthFits(3, 20.0, 44100.0, S::ringFramesFor(20.0, 44100.0)));      // 2 bars: 24 s
+    CHECK(S::liveLengthFits(3, 20.0, 44100.0, S::ringFramesFor(20.0, 44100.0)));       // 2 bars: 24 s
 }

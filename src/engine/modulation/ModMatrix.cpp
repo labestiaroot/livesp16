@@ -2,17 +2,23 @@
 
 #include "engine/fx/FxSlotBank.h"
 
+#include <utility>
+
 namespace engine::modulation
 {
 namespace
 {
-constexpr bool validTrack(int track, int n) noexcept { return track >= 0 && track < n; }
+constexpr bool validTrack(int track, int n) noexcept
+{
+    return track >= 0 && track < n;
+}
 } // namespace
 
 void ModMatrix::prepare(int tracks, int maxDestsPerTrack) noexcept
 {
     numTracks_ = tracks < 1 ? 1 : (tracks > kModTracks ? kModTracks : tracks);
-    numDests_ = maxDestsPerTrack < 1 ? 1 : (maxDestsPerTrack > kModDestsPerTrack ? kModDestsPerTrack : maxDestsPerTrack);
+    numDests_ =
+        maxDestsPerTrack < 1 ? 1 : (maxDestsPerTrack > kModDestsPerTrack ? kModDestsPerTrack : maxDestsPerTrack);
     tracks_ = {};
 }
 
@@ -45,7 +51,7 @@ bool ModMatrix::set(int track, core::ParamId dest, ModSource src, ModKind kind, 
             if (((t.used >> i) & 1u) == 0)
             {
                 slot = &t.slot[static_cast<std::size_t>(i)];
-                *slot = Slot {};
+                *slot = Slot{};
                 slot->dest = dest;
                 t.used = static_cast<std::uint8_t>(t.used | (1u << i));
             }
@@ -119,6 +125,13 @@ void ModMatrix::touchAll() noexcept
         touch(t);
 }
 
+void ModMatrix::swapTracks(int a, int b) noexcept
+{
+    std::swap(tracks_[static_cast<std::size_t>(a)], tracks_[static_cast<std::size_t>(b)]);
+    touch(a);
+    touch(b);
+}
+
 ModValue ModMatrix::sum(const Slot& slot) noexcept
 {
     ModValue v;
@@ -175,7 +188,8 @@ void ModMatrix::applyBlock(fx::FxSlotBank& fx, ParamStateSink& sink) noexcept
                 {
                     const ModValue v = sum(slot);
                     // Override: the amount moves the effective value to the override (the bank clamps the sum).
-                    const float amount = v.hasOverride ? v.override01 - fx.effective(s, r.index) + v.offset01 : v.offset01;
+                    const float amount =
+                        v.hasOverride ? v.override01 - fx.effective(s, r.index) + v.offset01 : v.offset01;
                     fx.setModulation(track, r.unit, r.type, r.index, amount);
                     slot.applied = true;
                     // An Override follows the effective value (locks at triggers): re-applied every block.
@@ -202,7 +216,7 @@ ModValue ModMatrix::value(int track, core::ParamId dest) const noexcept
     if (! validTrack(track, numTracks_))
         return {};
     const Slot* slot = find(track, dest);
-    return slot != nullptr ? sum(*slot) : ModValue {};
+    return slot != nullptr ? sum(*slot) : ModValue{};
 }
 
 float ModMatrix::contribution(int track, core::ParamId dest, ModSource src) const noexcept

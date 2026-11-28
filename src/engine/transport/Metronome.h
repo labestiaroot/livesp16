@@ -19,12 +19,12 @@ namespace engine::transport
 class Metronome
 {
 public:
-    static constexpr int kMaxClickFrames = 1152;  // 12 ms at 96 kHz; longer rates keep 1152 frames
+    static constexpr int kMaxClickFrames = 1152; // 12 ms at 96 kHz; longer rates keep 1152 frames
     static constexpr double kClickSeconds = 0.012;
-    static constexpr float kPeak = 0.5f;          // click peak at metronome volume 100 (0 dB), −6 dBFS
-    static constexpr float kBeatLevel = 0.7f;     // the beat click relative to the accent
+    static constexpr float kPeak = 0.5f;      // click peak at metronome volume 100 (0 dB), −6 dBFS
+    static constexpr float kBeatLevel = 0.7f; // the beat click relative to the accent
 
-    void prepare(double sampleRate) noexcept;   // synthesises the two clicks (message thread; no allocation)
+    void prepare(double sampleRate) noexcept; // synthesises the two clicks (message thread; no allocation)
     // on: the metronome may sound; gain: linear (GainLaw of transport.metronomeVolume × kPeak); onlyPreCount: only the
     // pre-count beats click (the recording pre-count with the metronome off).
     void set(bool on, float gain, bool onlyPreCount) noexcept;
@@ -48,8 +48,8 @@ public:
 private:
     void play(int from, int to) noexcept; // adds the sounding click's frames [from, to) into block_
 
-    alignas(16) std::array<float, kMaxClickFrames> accent_ {}, beat_ {};
-    alignas(16) std::array<float, kBlockFrames> block_ {};
+    alignas(16) std::array<float, kMaxClickFrames> accent_{}, beat_{};
+    alignas(16) std::array<float, kBlockFrames> block_{};
     const float* table_ = beat_.data();
     int len_ = 0, pos_ = 0;
     bool on_ = false, onlyPreCount_ = false;

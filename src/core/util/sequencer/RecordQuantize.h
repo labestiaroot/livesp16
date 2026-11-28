@@ -15,7 +15,15 @@
 
 namespace core::sequencer
 {
-enum class RecordQuantize : std::uint8_t { Off, ThirtySecond, SixteenthTriplet, Sixteenth, EighthTriplet, Eighth };
+enum class RecordQuantize : std::uint8_t
+{
+    Off,
+    ThirtySecond,
+    SixteenthTriplet,
+    Sixteenth,
+    EighthTriplet,
+    Eighth
+};
 constexpr int kRecordQuantizeCount = 6;
 constexpr RecordQuantize kDefaultRecordQuantize = RecordQuantize::Sixteenth; // SEQ-042 default 1/16
 
@@ -24,27 +32,34 @@ constexpr int gridIn24ths(RecordQuantize q) noexcept
 {
     switch (q)
     {
-        case RecordQuantize::ThirtySecond: return 12;
-        case RecordQuantize::SixteenthTriplet: return 16;
-        case RecordQuantize::Sixteenth: return 24;
-        case RecordQuantize::EighthTriplet: return 32;
-        case RecordQuantize::Eighth: return 48;
-        case RecordQuantize::Off: break;
+    case RecordQuantize::ThirtySecond:
+        return 12;
+    case RecordQuantize::SixteenthTriplet:
+        return 16;
+    case RecordQuantize::Sixteenth:
+        return 24;
+    case RecordQuantize::EighthTriplet:
+        return 32;
+    case RecordQuantize::Eighth:
+        return 48;
+    case RecordQuantize::Off:
+        break;
     }
     return 1;
 }
 
 constexpr RecordQuantize recordQuantizeOf(int index) noexcept
 {
-    return index <= 0 ? RecordQuantize::Off
-                      : (index >= kRecordQuantizeCount - 1 ? RecordQuantize::Eighth : static_cast<RecordQuantize>(index));
+    return index <= 0
+               ? RecordQuantize::Off
+               : (index >= kRecordQuantizeCount - 1 ? RecordQuantize::Eighth : static_cast<RecordQuantize>(index));
 }
 
 // Where a recorded hit is stored: step 0…length−1 of the pass the quantised point falls in, plus its offset.
 struct RecordedPosition
 {
     int step = 0;
-    int offset24 = 0;  // −24…+24
+    int offset24 = 0;     // −24…+24
     bool wrapped = false; // the quantised point is the next pass's step 1
 };
 

@@ -118,8 +118,8 @@ TEST_CASE("trigger.scales: every scale x key shift x window matches the referenc
                 for (int pad = 0; pad < 16; ++pad, ++cases)
                 {
                     const int want = reference(s, pad, k, w);
-                    if (sc::padSemitones(pad, sc::scaleMask(s), k, w) != want
-                        || table[static_cast<std::size_t>(pad)] != want)
+                    if (sc::padSemitones(pad, sc::scaleMask(s), k, w) != want ||
+                        table[static_cast<std::size_t>(pad)] != want)
                     {
                         INFO("scale " << s << " key " << k << " window " << w << " pad " << pad);
                         CHECK(sc::padSemitones(pad, sc::scaleMask(s), k, w) == want);
@@ -130,9 +130,9 @@ TEST_CASE("trigger.scales: every scale x key shift x window matches the referenc
     // Pad 1 (bottom-left) is the root = the sample's pitch; chromatic rises a semitone per pad (M p.13).
     for (int pad = 0; pad < 16; ++pad)
         CHECK(sc::padSemitones(pad, sc::kScaleMasks[0], 0, 0) == pad);
-    CHECK(sc::padSemitones(7, sc::kScaleMasks[1], 0, 0) == 12);  // major: pad 8 = the octave
-    CHECK(sc::padSemitones(0, sc::kScaleMasks[1], 3, 0) == 3);   // key shift moves the root
-    CHECK(sc::padSemitones(0, sc::kScaleMasks[0], 0, 1) == 16);  // next window: 16 degrees up
+    CHECK(sc::padSemitones(7, sc::kScaleMasks[1], 0, 0) == 12); // major: pad 8 = the octave
+    CHECK(sc::padSemitones(0, sc::kScaleMasks[1], 3, 0) == 3);  // key shift moves the root
+    CHECK(sc::padSemitones(0, sc::kScaleMasks[0], 0, 1) == 16); // next window: 16 degrees up
     CHECK(sc::padSemitones(15, sc::kScaleMasks[0], 0, -1) == -1);
     // Out-of-range inputs are clamped, never undefined.
     CHECK(sc::padSemitones(99, sc::kScaleMasks[0], 99, 99) == sc::padSemitones(15, sc::kScaleMasks[0], 12, 2));
@@ -160,8 +160,8 @@ TEST_CASE("trigger.scales: root pads and MIDI-track notes (PAD-013, PAD-020)", "
 
 TEST_CASE("trigger.velocity: curves are monotonic, LINEAR is the identity, FIXED is fixed (PAD-002)", "[trigger]")
 {
-    using ui::input::pads::VelocityCurve;
     using ui::input::pads::applyVelocityCurve;
+    using ui::input::pads::VelocityCurve;
     for (int raw = 1; raw <= 127; ++raw)
         CHECK(applyVelocityCurve(raw, VelocityCurve::Linear, 0) == raw);
     for (int c = 0; c < 7; ++c)
@@ -181,8 +181,8 @@ TEST_CASE("trigger.velocity: curves are monotonic, LINEAR is the identity, FIXED
     }
     // Harder curves need harder hits, softer ones less (at mid velocity, strictly ordered).
     for (int c = 1; c < 7; ++c)
-        CHECK(applyVelocityCurve(64, static_cast<VelocityCurve>(c), 0)
-              > applyVelocityCurve(64, static_cast<VelocityCurve>(c - 1), 0));
+        CHECK(applyVelocityCurve(64, static_cast<VelocityCurve>(c), 0) >
+              applyVelocityCurve(64, static_cast<VelocityCurve>(c - 1), 0));
     CHECK(applyVelocityCurve(5, VelocityCurve::Fixed, 100) == 100);
     CHECK(applyVelocityCurve(127, VelocityCurve::Fixed, 0) == 1);
     CHECK(applyVelocityCurve(0, VelocityCurve::Fixed, 100) == 0);

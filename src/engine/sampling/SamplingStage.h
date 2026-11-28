@@ -11,8 +11,8 @@
 //
 // The capture ring lives in the CaptureHub the sampling session installs with ObjectSwap{SwapSlot::LiveTake, 15, 15}
 // (core/util/sampling/CaptureHub.h). Without a hub nothing is captured: a REC waits in standby (the session posts the
-// hub and the REC in one go, so both can arrive in the same drain); a replaced hub cancels the running take. The ring is
-// written every block from its installation on (live sampling needs the past, SMP-024/028), whatever the state.
+// hub and the REC in one go, so both can arrive in the same drain); a replaced hub cancels the running take. The ring
+// is written every block from its installation on (live sampling needs the past, SMP-024/028), whatever the state.
 //
 // Sampling state machine (SMP-002/005; sampling.rec scope = (scene << 4) | track):
 //   rec 1        Idle/Done → Standby (takeSeq + 1; SOURCE, THRESHOLD, LENGTH, QUANTIZE are fixed from here,
@@ -74,16 +74,22 @@ enum class SamplingParam : std::uint8_t
     Count
 };
 inline constexpr std::string_view kSamplingParamIds[] = {
-    "sampling.source",  "sampling.threshold", "sampling.length", "sampling.rec",       "sampling.preRoll",
-    "sampling.screenOpen", "live.mode",       "live.length",     "live.loopAfterRec", "live.rec",
-    "live.nudge",       "live.takeReady",     "live.inputLatency", "sampling.quantize", "sampling.drop"};
+    "sampling.source",     "sampling.threshold", "sampling.length",   "sampling.rec",      "sampling.preRoll",
+    "sampling.screenOpen", "live.mode",          "live.length",       "live.loopAfterRec", "live.rec",
+    "live.nudge",          "live.takeReady",     "live.inputLatency", "sampling.quantize", "sampling.drop"};
 static_assert(std::size(kSamplingParamIds) == static_cast<std::size_t>(SamplingParam::Count));
 
-enum class Source : std::uint8_t { LineIn, LineInL, LineInR, Resample }; // sampling.source order (SMP-001)
+enum class Source : std::uint8_t
+{
+    LineIn,
+    LineInL,
+    LineInR,
+    Resample
+}; // sampling.source order (SMP-001)
 // REC QUANTIZE (sampling.quantize): the wait of each index in beats (quarter notes); 0 = OFF.
 inline constexpr int kQuantizeBeats[] = {0, 1, 2, 4, 8, 16};
 
-inline constexpr SwapSlot kCaptureHubSlot {SwapSlot::LiveTake, core::sampling::kHubScene, core::sampling::kHubIndex};
+inline constexpr SwapSlot kCaptureHubSlot{SwapSlot::LiveTake, core::sampling::kHubScene, core::sampling::kHubIndex};
 
 class SamplingStage
 {
@@ -132,13 +138,13 @@ private:
     InputStage input_;
     LiveSampler live_;
     CaptureHub* hub_ = nullptr; // the slot's object; the audio thread is its only writer (ring + status)
-    std::array<core::ParamId, static_cast<std::size_t>(SamplingParam::Count)> ids_ {};
-    core::ParamId softLimiterId_ {};
+    std::array<core::ParamId, static_cast<std::size_t>(SamplingParam::Count)> ids_{};
+    core::ParamId softLimiterId_{};
     double sampleRate_ = 44100.0;
 
     // Settings (SMP-001/002/005).
     Source source_ = Source::LineIn;
-    int threshold_ = 0; // 0 OFF, 1…41 −60…−20 dB, 42 PLAY
+    int threshold_ = 0;  // 0 OFF, 1…41 −60…−20 dB, 42 PLAY
     int lengthBars_ = 0; // 0 OFF, 1–4
     int preRollMs_ = 0;
     int quantize_ = 0; // sampling.quantize index
@@ -151,13 +157,13 @@ private:
     RecState state_ = RecState::Idle;
     Source takeSource_ = Source::LineIn;
     int takeThreshold_ = 0, takeBars_ = 0, takeScene_ = 0, takeTrack_ = 0;
-    int takeBeats_ = 0;     // REC QUANTIZE in beats (0 = OFF)
-    int gridFrame_ = -1;    // schedule(): this block's REC QUANTIZE boundary frame (−1 = none)
+    int takeBeats_ = 0;  // REC QUANTIZE in beats (0 = OFF)
+    int gridFrame_ = -1; // schedule(): this block's REC QUANTIZE boundary frame (−1 = none)
     std::int64_t start_ = -1, end_ = -1;
     std::uint32_t seq_ = 0;
     bool stopRequested_ = false;
     bool statusDirty_ = false;
 
-    alignas(16) float zeros_[kBlockFrames] {};
+    alignas(16) float zeros_[kBlockFrames]{};
 };
 } // namespace engine::sampling

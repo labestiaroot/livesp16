@@ -59,12 +59,14 @@ TEST_CASE("stretch voice: RESAMPLE plays at project / sample BPM and ignores PIT
     const TestBuffer buf(sine(44100, 440.0)); // 1 s
     Rig rig;
     rig.voice.setSample(buf.get());
-    const auto out = run(rig.voice, 900, [&](int b) {
-        rig.bank.beginBlock({});
-        rig.voice.setTempo(150.0, 120.0f);
-        if (b == 0)
-            rig.voice.start(stretchParams(StretchMode::Resample, 700.0f), 0.0f, 0, 1.0f);
-    });
+    const auto out = run(rig.voice, 900,
+                         [&](int b)
+                         {
+                             rig.bank.beginBlock({});
+                             rig.voice.setTempo(150.0, 120.0f);
+                             if (b == 0)
+                                 rig.voice.start(stretchParams(StretchMode::Resample, 700.0f), 0.0f, 0, 1.0f);
+                         });
     CHECK(rig.voice.playMode() == StretchMode::Resample);
     CHECK(std::fabs(frequency(out.mainL, 2000, 30000) - 550.0) <= 1.0);
     CHECK(std::fabs(lastAbove(out.mainL, 0.1f) - 35280.0) <= 64.0); // 0.8 s
@@ -79,18 +81,20 @@ TEST_CASE("stretch voice: MASTER TEMPO keeps the pitch and follows the tempo", "
         Rig rig(backend);
         rig.voice.setSample(buf.get());
         // Sample at 120 BPM in a 60 BPM project: twice as long, same pitch.
-        const auto out = run(rig.voice, 1500, [&](int b) {
-            rig.bank.beginBlock({});
-            rig.voice.setTempo(60.0, 120.0f);
-            if (b == 0)
-                rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
-        });
+        const auto out = run(rig.voice, 1500,
+                             [&](int b)
+                             {
+                                 rig.bank.beginBlock({});
+                                 rig.voice.setTempo(60.0, 120.0f);
+                                 if (b == 0)
+                                     rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
+                             });
         CHECK(std::fabs(frequency(out.mainL, 4410, 80000) - 440.0) <= 1.0);
         CHECK(std::fabs(frequency(out.mainR, 4410, 80000) - 440.0) <= 1.0);
         const long end = lastAbove(out.mainL, 0.1f);
         INFO("end " << end);
         CHECK(std::fabs(end - 88200.0) <= 882.0); // within 1 %
-        CHECK(firstAbove(out.mainL, 0.1f) < 441);  // the onset is not late (< 10 ms)
+        CHECK(firstAbove(out.mainL, 0.1f) < 441); // the onset is not late (< 10 ms)
         CHECK(rig.voice.ended());
         CHECK_FALSE(rig.voice.mainActive());
     }
@@ -101,23 +105,27 @@ TEST_CASE("stretch voice: MASTER TEMPO pitch moves the frequency only (+-12 st)"
     const TestBuffer buf(sine(44100, 440.0));
     Rig rig("pvoc");
     rig.voice.setSample(buf.get());
-    const auto out = run(rig.voice, 800, [&](int b) {
-        rig.bank.beginBlock({});
-        rig.voice.setTempo(120.0, 120.0f);
-        if (b == 0)
-            rig.voice.start(stretchParams(StretchMode::MasterTempo, 700.0f), 0.0f, 0, 1.0f);
-    });
+    const auto out = run(rig.voice, 800,
+                         [&](int b)
+                         {
+                             rig.bank.beginBlock({});
+                             rig.voice.setTempo(120.0, 120.0f);
+                             if (b == 0)
+                                 rig.voice.start(stretchParams(StretchMode::MasterTempo, 700.0f), 0.0f, 0, 1.0f);
+                         });
     CHECK(std::fabs(frequency(out.mainL, 4410, 40000) - 440.0 * std::exp2(7.0 / 12.0)) <= 1.0);
     CHECK(std::fabs(lastAbove(out.mainL, 0.1f) - 44100.0) <= 441.0);
     // +24 st is limited to +12 st in MASTER TEMPO (PLY-020).
     Rig rig2("pvoc");
     rig2.voice.setSample(buf.get());
-    const auto out2 = run(rig2.voice, 400, [&](int b) {
-        rig2.bank.beginBlock({});
-        rig2.voice.setTempo(120.0, 120.0f);
-        if (b == 0)
-            rig2.voice.start(stretchParams(StretchMode::MasterTempo, 2400.0f), 0.0f, 0, 1.0f);
-    });
+    const auto out2 = run(rig2.voice, 400,
+                          [&](int b)
+                          {
+                              rig2.bank.beginBlock({});
+                              rig2.voice.setTempo(120.0, 120.0f);
+                              if (b == 0)
+                                  rig2.voice.start(stretchParams(StretchMode::MasterTempo, 2400.0f), 0.0f, 0, 1.0f);
+                          });
     CHECK(std::fabs(frequency(out2.mainL, 4410, 20000) - 880.0) <= 1.0);
 }
 
@@ -163,15 +171,18 @@ TEST_CASE("stretch voice: governor hold and the none backend play MASTER TEMPO a
         for (int i = 0; i < 16; ++i)
             rig.bank.countPlayer();
         rig.voice.setSample(buf.get());
-        const auto out = run(rig.voice, 100, [&](int b) {
-            rig.bank.beginBlock({1, 33, b == 0 ? 0 : 16}); // FX-051-class load: new MASTER TEMPO notes are held
-            rig.voice.setTempo(150.0, 120.0f);
-            if (b == 0)
-            {
-                REQUIRE(rig.bank.holdNew());
-                rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
-            }
-        });
+        const auto out =
+            run(rig.voice, 100,
+                [&](int b)
+                {
+                    rig.bank.beginBlock({1, 33, b == 0 ? 0 : 16}); // FX-051-class load: new MASTER TEMPO notes are held
+                    rig.voice.setTempo(150.0, 120.0f);
+                    if (b == 0)
+                    {
+                        REQUIRE(rig.bank.holdNew());
+                        rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
+                    }
+                });
         CHECK(rig.voice.playMode() == StretchMode::Resample);
         CHECK_FALSE(rig.voice.stretching());
         CHECK(std::fabs(frequency(out.mainL, 1000, 6000) - 550.0) <= 2.0);
@@ -179,23 +190,27 @@ TEST_CASE("stretch voice: governor hold and the none backend play MASTER TEMPO a
     {
         Rig rig("none");
         rig.voice.setSample(buf.get());
-        run(rig.voice, 4, [&](int b) {
-            rig.bank.beginBlock({});
-            rig.voice.setTempo(150.0, 120.0f);
-            if (b == 0)
-                rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
-        });
+        run(rig.voice, 4,
+            [&](int b)
+            {
+                rig.bank.beginBlock({});
+                rig.voice.setTempo(150.0, 120.0f);
+                if (b == 0)
+                    rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
+            });
         CHECK(rig.voice.playMode() == StretchMode::Resample);
     }
     {
         TrackVoice lone; // no bank at all
         lone.prepare(kRate, kBlockFrames);
         lone.setSample(buf.get());
-        run(lone, 2, [&](int b) {
-            lone.setTempo(150.0, 120.0f);
-            if (b == 0)
-                lone.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
-        });
+        run(lone, 2,
+            [&](int b)
+            {
+                lone.setTempo(150.0, 120.0f);
+                if (b == 0)
+                    lone.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
+            });
         CHECK(lone.playMode() == StretchMode::Resample);
     }
 }
@@ -207,12 +222,14 @@ TEST_CASE("stretch voice: unknown sample BPM uses the PLY-031 estimate, then fol
     const TestBuffer buf(sine(88200, 440.0));
     Rig rig;
     rig.voice.setSample(buf.get());
-    const auto out = run(rig.voice, 2900, [&](int b) {
-        rig.bank.beginBlock({});
-        rig.voice.setTempo(b == 0 ? 110.0 : 60.0, 0.0f);
-        if (b == 0)
-            rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
-    });
+    const auto out = run(rig.voice, 2900,
+                         [&](int b)
+                         {
+                             rig.bank.beginBlock({});
+                             rig.voice.setTempo(b == 0 ? 110.0 : 60.0, 0.0f);
+                             if (b == 0)
+                                 rig.voice.start(stretchParams(StretchMode::MasterTempo), 0.0f, 0, 1.0f);
+                         });
     CHECK(std::fabs(lastAbove(out.mainL, 0.1f) - 176400.0) <= 1764.0);
 }
 
@@ -224,12 +241,15 @@ TEST_CASE("stretch voice: a retrigger of a stretched loop is click-free", "[stre
         INFO("backend " << backend);
         Rig rig(backend);
         rig.voice.setSample(buf.get());
-        const auto out = run(rig.voice, 300, [&](int b) {
-            rig.bank.beginBlock({});
-            rig.voice.setTempo(100.0, 120.0f);
-            if (b == 0 || b == 150)
-                rig.voice.start(stretchParams(StretchMode::MasterTempo, 0.0f, true), 0.0f, b == 0 ? 0 : 17, 1.0f);
-        });
+        const auto out = run(rig.voice, 300,
+                             [&](int b)
+                             {
+                                 rig.bank.beginBlock({});
+                                 rig.voice.setTempo(100.0, 120.0f);
+                                 if (b == 0 || b == 150)
+                                     rig.voice.start(stretchParams(StretchMode::MasterTempo, 0.0f, true), 0.0f,
+                                                     b == 0 ? 0 : 17, 1.0f);
+                             });
         // Around the retrigger the sum of main + tail moves smoothly: a 0.5 amplitude 220 Hz sine moves ≤ 0.016 per
         // frame; the old note fades over 2 ms in the stretch tail, the new one starts with the 32-frame fade-in.
         const std::size_t at = 150 * kBlockFrames + 17;

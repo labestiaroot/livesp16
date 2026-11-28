@@ -51,10 +51,10 @@ std::vector<double> decodeAll(const juce::File& f, services::library::AudioFileI
         else
         {
             const unsigned char* q = p + 4 * i;
-            const std::uint32_t u = info.bigEndian ? (std::uint32_t(q[0]) << 24 | std::uint32_t(q[1]) << 16 |
-                                                      std::uint32_t(q[2]) << 8 | q[3])
-                                                   : (std::uint32_t(q[3]) << 24 | std::uint32_t(q[2]) << 16 |
-                                                      std::uint32_t(q[1]) << 8 | q[0]);
+            const std::uint32_t u =
+                info.bigEndian
+                    ? (std::uint32_t(q[0]) << 24 | std::uint32_t(q[1]) << 16 | std::uint32_t(q[2]) << 8 | q[3])
+                    : (std::uint32_t(q[3]) << 24 | std::uint32_t(q[2]) << 16 | std::uint32_t(q[1]) << 8 | q[0]);
             float v;
             std::memcpy(&v, &u, 4);
             out[i] = v;
@@ -98,8 +98,8 @@ juce::File writeFixture(const juce::File& f, const libtest::Spec& s, const std::
     const double m = s.encoding == PcmEncoding::F32 ? 1.0 : fullScale(s.encoding);
     for (std::size_t i = 0; i < frames; ++i)
         for (int c = 0; c < s.channels; ++c)
-            planar[static_cast<std::size_t>(c)][i] =
-                static_cast<float>(interleaved[i * static_cast<std::size_t>(s.channels) + static_cast<std::size_t>(c)] / m);
+            planar[static_cast<std::size_t>(c)][i] = static_cast<float>(
+                interleaved[i * static_cast<std::size_t>(s.channels) + static_cast<std::size_t>(c)] / m);
     REQUIRE(libtest::writeFile(f, libtest::encode(s, planar)));
     return f;
 }
@@ -122,7 +122,9 @@ int checkFile(const libtest::Spec& s, double target, std::int64_t peak, std::siz
     else
         for (const auto v : countsWithPeak(peak, ceiling, frames * static_cast<std::size_t>(s.channels), seed))
             in.push_back(static_cast<double>(v));
-    const auto src = writeFixture(dir.getChildFile("in" + juce::String(seed) + (s.container == libtest::Container::Wav ? ".wav" : ".aif")), s, in);
+    const auto src = writeFixture(
+        dir.getChildFile("in" + juce::String(seed) + (s.container == libtest::Container::Wav ? ".wav" : ".aif")), s,
+        in);
     const auto dst = dir.getChildFile("out" + juce::String(seed) + ".wav");
     const auto r = nz::normalize(src, dst, target);
     REQUIRE(r);
@@ -141,7 +143,7 @@ int checkFile(const libtest::Spec& s, double target, std::int64_t peak, std::siz
         {
             const auto x = static_cast<std::int64_t>(in[i]), y = static_cast<std::int64_t>(out[i]);
             const std::int64_t twice = 2 * (y * peak - x * ceiling); // exact: 2^24 · 2^23 fits in 64 bits
-            REQUIRE(std::llabs(twice) <= peak); // within ½ LSB of the exact target (REN-016)
+            REQUIRE(std::llabs(twice) <= peak);                      // within ½ LSB of the exact target (REN-016)
             if (std::llabs(twice) == peak)
             {
                 REQUIRE(y % 2 == 0); // ties to even
@@ -209,8 +211,8 @@ TEST_CASE("offline render: normalize passes the half-LSB oracle on every generat
                         s.channels = channels;
                         s.rate = rate;
                         // Peaks below and above the ceiling (gain > 1 and < 1); an even peak gives ties.
-                        const std::int64_t peak = enc == PcmEncoding::S16 ? (seed % 2 ? 12000 : 32766)
-                                                                          : (seed % 2 ? 3000000 : 8388606);
+                        const std::int64_t peak =
+                            enc == PcmEncoding::S16 ? (seed % 2 ? 12000 : 32766) : (seed % 2 ? 3000000 : 8388606);
                         checks += checkFile(s, target, peak, 1500, seed++, tmp.dir(), ties);
                         ++files;
                     }
@@ -270,7 +272,7 @@ TEST_CASE("offline render: unsupported encodings are refused and write nothing (
         int channels;
         double rate;
     };
-    const Case cases[] = {{PcmEncoding::U8, 1, 44100}, {PcmEncoding::S32, 2, 44100}, {PcmEncoding::F64, 1, 48000},
+    const Case cases[] = {{PcmEncoding::U8, 1, 44100},  {PcmEncoding::S32, 2, 44100}, {PcmEncoding::F64, 1, 48000},
                           {PcmEncoding::S16, 3, 44100}, {PcmEncoding::S16, 1, 22050}, {PcmEncoding::S24, 2, 32000},
                           {PcmEncoding::F32, 2, 88200}};
     int n = 0;
@@ -280,7 +282,8 @@ TEST_CASE("offline render: unsupported encodings are refused and write nothing (
         s.encoding = c.enc;
         s.channels = c.channels;
         s.rate = c.rate;
-        std::vector<std::vector<float>> planar(static_cast<std::size_t>(c.channels), libtest::sine(1000, 440, c.rate, 0.3));
+        std::vector<std::vector<float>> planar(static_cast<std::size_t>(c.channels),
+                                               libtest::sine(1000, 440, c.rate, 0.3));
         const auto in = tmp.dir().getChildFile("in" + juce::String(n) + ".wav");
         REQUIRE(libtest::writeFile(in, libtest::encode(s, planar)));
         const auto out = tmp.dir().getChildFile("out" + juce::String(n) + ".wav");

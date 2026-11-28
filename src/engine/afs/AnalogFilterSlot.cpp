@@ -47,7 +47,7 @@ void ModelProcessor::prepare(double sampleRate, int)
         table_[j] = static_cast<float>(g / (1.0 + g));
     }
     smooth_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.001 * fs2))); // 1 ms one-poles on cutoff and feedback
-    envAttack_ = static_cast<float>(1.0 / (0.002 * fs2));                // 2 ms linear attack
+    envAttack_ = static_cast<float>(1.0 / (0.002 * fs2));               // 2 ms linear attack
     // −120 dBFS seed (xorshift32, fixed seed): starts self-oscillation from silence like the circuit's noise, and
     // keeps the ladder's states out of the denormal range.
     std::uint32_t x = 0x5EED0AF5u;
@@ -79,7 +79,8 @@ void ModelProcessor::coefficients(const AfsControl& c) noexcept
     constexpr float kPerOctave = 102.65133f; // 1023 / log2(1000): cutoff positions per octave
     const float knob = std::clamp(c.lpCutoff01, 0.0f, 1.0f) * 1023.0f;
     const float kT = feedback(c.resonance01);
-    const auto target = [&](float env) {
+    const auto target = [&](float env)
+    {
         const float p = knob + (c.envAmount * env + c.lfo) * kPerOctave;
         return p < 0.0f ? 0.0f : (p > 1023.0f ? 1023.0f : p);
     };
@@ -89,7 +90,8 @@ void ModelProcessor::coefficients(const AfsControl& c) noexcept
         kSm_ = kT;
         primed_ = true;
     }
-    const float decay = static_cast<float>(std::exp(-6.907755278982137 / (static_cast<double>(c.envDecayMs) * 0.002 * fs_))); // −60 dB
+    const float decay =
+        static_cast<float>(std::exp(-6.907755278982137 / (static_cast<double>(c.envDecayMs) * 0.002 * fs_))); // −60 dB
     const int trigAt = c.trig != 0 ? 2 * (c.trig - 1) : -1;
 
     // Fast path: no envelope, the smoothers settled — one coefficient set for the whole block.
@@ -209,7 +211,7 @@ struct Click
     {
         for (int j = 0; j < ExternalProcessor::kClickLength; ++j)
             v[j] = static_cast<float>(0.1 * (0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * (j + 1) /
-                                                                 (ExternalProcessor::kClickLength + 1))));
+                                                                  (ExternalProcessor::kClickLength + 1))));
     }
 };
 const Click kClick;
@@ -245,6 +247,8 @@ void ExternalProcessor::startPing() noexcept
 void ExternalProcessor::failPing() noexcept
 {
     ping_ = Ping::Idle;
+    correlation_.store(0.0f, std::memory_order_release);
+    polarity_.store(0, std::memory_order_release);
     latency_.store(-1, std::memory_order_release);
     pings_.store(pings_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 }
@@ -282,8 +286,19 @@ void ExternalProcessor::process(float* l, float* r, int frames, const AfsControl
     }
     if (retL_ != nullptr)
     {
-        std::memcpy(l, retL_, bytes);
-        std::memcpy(r, retR_, bytes);
+        if (invertReturn)
+        {
+            for (int i = 0; i < kBlockFrames; ++i)
+            {
+                l[i] = -retL_[i];
+                r[i] = -retR_[i];
+            }
+        }
+        else
+        {
+            std::memcpy(l, retL_, bytes);
+            std::memcpy(r, retR_, bytes);
+        }
     }
     else
     {
@@ -302,46 +317,63 @@ void ExternalProcessor::advanceIdle() noexcept
     ticked_ = true;
     switch (ping_)
     {
-        case Ping::Idle: break;
-        case Ping::Flush:
-            flushed_ += kBlockFrames;
-            if (flushed_ >= kFlushFrames)
-                ping_ = Ping::Capture; // the click goes out with the next processed block
+    case Ping::Idle:
+        break;
+    case Ping::Flush:
+        flushed_ += kBlockFrames;
+        if (flushed_ >= kFlushFrames)
+            ping_ = Ping::Capture; // the click goes out with the next processed block
+        break;
+    case Ping::Capture:
+        if (! clickSent_)
             break;
-        case Ping::Capture:
-            if (! clickSent_)
-                break;
-            if (captured_ + kBlockFrames <= kPingFrames)
-            {
-                if (retL_ != nullptr)
-                    std::memcpy(capture_ + captured_, retL_, sizeof(float) * kBlockFrames);
-                else
-                    std::memset(capture_ + captured_, 0, sizeof(float) * kBlockFrames);
-                captured_ += kBlockFrames;
-            }
-            if (captured_ >= kPingFrames)
-            {
-                ping_ = Ping::Analyse;
-                nextLag_ = 0;
-                best_ = 0.0f;
-                bestLag_ = -1;
-            }
-            break;
-        case Ping::Analyse:
+        if (captured_ + kBlockFrames <= kPingFrames)
         {
-            const int last = kPingFrames - kClickLength; // inclusive
-            const int to = std::min(nextLag_ + kLagsPerBlock, last + 1);
-            correlate(capture_, kPingFrames, kClick.v, kClickLength, nextLag_, to, best_, bestLag_);
-            nextLag_ = to;
-            if (nextLag_ > last)
-                finishAnalysis();
-            break;
+            if (retL_ != nullptr)
+            {
+                if (invertReturn)
+                {
+                    for (int i = 0; i < kBlockFrames; ++i)
+                        capture_[captured_ + i] = -retL_[i];
+                }
+                else
+                    std::memcpy(capture_ + captured_, retL_, sizeof(float) * kBlockFrames);
+            }
+            else
+                std::memset(capture_ + captured_, 0, sizeof(float) * kBlockFrames);
+            captured_ += kBlockFrames;
         }
+        if (captured_ >= kPingFrames)
+        {
+            ping_ = Ping::Analyse;
+            nextLag_ = 0;
+            best_ = 0.0f;
+            signedPeak_ = 0.0f;
+            bestLag_ = -1;
+        }
+        break;
+    case Ping::Analyse:
+    {
+        const int last = kPingFrames - kClickLength; // inclusive
+        const int to = std::min(nextLag_ + kLagsPerBlock, last + 1);
+        correlate(capture_, kPingFrames, kClick.v, kClickLength, nextLag_, to, best_, bestLag_, signedPeak_);
+        nextLag_ = to;
+        if (nextLag_ > last)
+            finishAnalysis();
+        break;
+    }
     }
 }
 
 int ExternalProcessor::correlate(const float* captured, int n, const float* clk, int clickLen, int fromLag, int toLag,
                                  float& bestValue, int& bestLag) noexcept
+{
+    float signedPeak = 0.0f;
+    return correlate(captured, n, clk, clickLen, fromLag, toLag, bestValue, bestLag, signedPeak);
+}
+
+int ExternalProcessor::correlate(const float* captured, int n, const float* clk, int clickLen, int fromLag, int toLag,
+                                 float& bestValue, int& bestLag, float& signedPeak) noexcept
 {
     for (int lag = fromLag; lag < toLag && lag + clickLen <= n; ++lag)
     {
@@ -353,6 +385,7 @@ int ExternalProcessor::correlate(const float* captured, int n, const float* clk,
         {
             bestValue = a;
             bestLag = lag;
+            signedPeak = acc;
         }
     }
     return bestLag;
@@ -363,8 +396,13 @@ void ExternalProcessor::finishAnalysis() noexcept
     float energy = 0.0f;
     for (float v : kClick.v)
         energy += v * v;
-    const int result = best_ >= 1.0e-3f * energy && bestLag_ >= 0 ? bestLag_ : -1; // nothing above −60 dB: failed
+    const bool ok = best_ >= 1.0e-3f * energy && bestLag_ >= 0 && energy > 0.0f;
+    const int result = ok ? bestLag_ : -1; // nothing above −60 dB: failed
+    const float normCorr = ok ? (signedPeak_ / energy) : 0.0f;
+    const int pol = ok ? (signedPeak_ >= 0.0f ? 1 : -1) : 0;
     ping_ = Ping::Idle;
+    correlation_.store(normCorr, std::memory_order_release);
+    polarity_.store(pol, std::memory_order_release);
     latency_.store(result, std::memory_order_release);
     pings_.store(pings_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 }
@@ -409,10 +447,11 @@ void AnalogFilterSlot::prepare(double sampleRate, int maxBlock)
     sent_ = visited_ = false;
 }
 
-void AnalogFilterSlot::bindParams(const std::function<core::ParamId(std::string_view)>& resolve) noexcept // rt-ok: set-up only
+void AnalogFilterSlot::bindParams(
+    const std::function<core::ParamId(std::string_view)>& resolve) noexcept // rt-ok: set-up only
 {
     for (int f = 0; f < kParams; ++f)
-        ids_[static_cast<std::size_t>(f)] = resolve ? resolve(kAfsParamIds[f]) : core::ParamId {};
+        ids_[static_cast<std::size_t>(f)] = resolve ? resolve(kAfsParamIds[f]) : core::ParamId{};
 }
 
 bool AnalogFilterSlot::onParam(const ParamChange& c) noexcept
@@ -433,45 +472,60 @@ void AnalogFilterSlot::setField(AfsField f, float v) noexcept
     const int i = static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
     switch (f)
     {
-        case AfsField::Active:
-            active_ = v >= 0.5f;
-            request();
-            break;
-        case AfsField::InsertTrack:
-            insertTrack_ = std::clamp(i, 0, kTracks);
-            request();
-            break;
-        case AfsField::InsertOrder:
-            insertOrder_ = std::clamp(i, 0, 1);
-            request();
-            break;
-        case AfsField::Processor:
-            processor_ = std::clamp(i, 0, 1);
-            request();
-            break;
-        case AfsField::Drive:
-        {
-            drive_ = std::clamp(i, 0, 1023);
-            control_.drive01 = static_cast<float>(drive_) / 1023.0f;
-            driveTarget_ = driveGain(drive_);
-            driveStep_ = (driveTarget_ - driveCur_) / 100.0f; // F107: the 100-sample linear ramp
-            driveLeft_ = 100;
-            break;
-        }
-        case AfsField::LpCutoff: control_.lpCutoff01 = static_cast<float>(std::clamp(i, 0, 1023)) / 1023.0f; break;
-        case AfsField::Resonance: control_.resonance01 = static_cast<float>(std::clamp(i, 0, 1023)) / 1023.0f; break;
-        case AfsField::HpCutoff: control_.hpCutoff01 = static_cast<float>(std::clamp(i, 0, 1023)) / 1023.0f; break;
-        case AfsField::Slope: control_.twoPole = i != 0; break;
-        case AfsField::EnvAmount: envAmount_ = static_cast<float>(std::clamp(i, -100, 100)) / 100.0f; break;
-        case AfsField::EnvDecay: envDecay_ = std::clamp(i, 0, 127); break;
-        case AfsField::LfoAmount: lfoAmount_ = static_cast<float>(std::clamp(i, -100, 100)) / 100.0f; break;
-        case AfsField::Ping:
-            if (cur_.active && cur_.proc == Processor::External && phase_ == Dip::None)
-                external_.startPing();
-            else
-                external_.failPing();
-            break;
-        case AfsField::Count: break;
+    case AfsField::Active:
+        active_ = v >= 0.5f;
+        request();
+        break;
+    case AfsField::InsertTrack:
+        insertTrack_ = std::clamp(i, 0, kTracks);
+        request();
+        break;
+    case AfsField::InsertOrder:
+        insertOrder_ = std::clamp(i, 0, 1);
+        request();
+        break;
+    case AfsField::Processor:
+        processor_ = std::clamp(i, 0, 1);
+        request();
+        break;
+    case AfsField::Drive:
+    {
+        drive_ = std::clamp(i, 0, 1023);
+        control_.drive01 = static_cast<float>(drive_) / 1023.0f;
+        driveTarget_ = driveGain(drive_);
+        driveStep_ = (driveTarget_ - driveCur_) / 100.0f; // F107: the 100-sample linear ramp
+        driveLeft_ = 100;
+        break;
+    }
+    case AfsField::LpCutoff:
+        control_.lpCutoff01 = static_cast<float>(std::clamp(i, 0, 1023)) / 1023.0f;
+        break;
+    case AfsField::Resonance:
+        control_.resonance01 = static_cast<float>(std::clamp(i, 0, 1023)) / 1023.0f;
+        break;
+    case AfsField::HpCutoff:
+        control_.hpCutoff01 = static_cast<float>(std::clamp(i, 0, 1023)) / 1023.0f;
+        break;
+    case AfsField::Slope:
+        control_.twoPole = i != 0;
+        break;
+    case AfsField::EnvAmount:
+        envAmount_ = static_cast<float>(std::clamp(i, -100, 100)) / 100.0f;
+        break;
+    case AfsField::EnvDecay:
+        envDecay_ = std::clamp(i, 0, 127);
+        break;
+    case AfsField::LfoAmount:
+        lfoAmount_ = static_cast<float>(std::clamp(i, -100, 100)) / 100.0f;
+        break;
+    case AfsField::Ping:
+        if (cur_.active && cur_.proc == Processor::External && phase_ == Dip::None)
+            external_.startPing();
+        else
+            external_.failPing();
+        break;
+    case AfsField::Count:
+        break;
     }
 }
 
@@ -525,17 +579,19 @@ void AnalogFilterSlot::request() noexcept
     target_ = w;
     switch (phase_)
     {
-        case Dip::None:
-            if (w == cur_)
-                return;
-            phase_ = Dip::Down;
-            dipPaths_ = pathBit(cur_) | pathBit(w);
-            break;
-        case Dip::Down: dipPaths_ |= pathBit(w); break;
-        case Dip::Up:
-            phase_ = Dip::Down; // from the gain reached so far
-            dipPaths_ |= pathBit(cur_) | pathBit(w);
-            break;
+    case Dip::None:
+        if (w == cur_)
+            return;
+        phase_ = Dip::Down;
+        dipPaths_ = pathBit(cur_) | pathBit(w);
+        break;
+    case Dip::Down:
+        dipPaths_ |= pathBit(w);
+        break;
+    case Dip::Up:
+        phase_ = Dip::Down; // from the gain reached so far
+        dipPaths_ |= pathBit(cur_) | pathBit(w);
+        break;
     }
 }
 
@@ -647,7 +703,9 @@ void AnalogFilterSlot::beginBlock(std::span<const trigger::TriggerEvent> events,
     control_.trig = trig;
     control_.envAmount = envAmount_ * ModelProcessor::kEnvOctaves;
     control_.envDecayMs = static_cast<float>(envDecayMs(envDecay_));
-    control_.lfo = cur_.route == Route::Master ? 0.0f : std::clamp(lfoValue, -1.0f, 1.0f) * lfoAmount_ * ModelProcessor::kLfoOctaves;
+    control_.lfo = cur_.route == Route::Master
+                       ? 0.0f
+                       : std::clamp(lfoValue, -1.0f, 1.0f) * lfoAmount_ * ModelProcessor::kLfoOctaves;
 }
 
 std::uint32_t AnalogFilterSlot::claimTrack(stages::BlockBuffers& b) noexcept

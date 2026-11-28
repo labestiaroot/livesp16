@@ -8,6 +8,7 @@
 #include "core/util/Realtime.h"
 #include "services/settings/ProjectSettings.h"
 #include "tests/snapshot/m6/M6Fixture.h"
+#include "ui/screens/diag/SystemStatusAccess.h"
 #include "ui/shell/Layout.h"
 #include "ui/widgets/ListPopup.h"
 #include "ui/widgets/Message.h"
@@ -33,7 +34,10 @@ void mockupProject()
         s.execute(std::move(c));
 }
 // Is the MIDI catalogue built in? (a function: the registry must not be built during static initialisation)
-bool midiMerged() { return core::builtinParams().find("midi.syncSource") != nullptr; }
+bool midiMerged()
+{
+    return core::builtinParams().find("midi.syncSource") != nullptr;
+}
 } // namespace
 
 TEST_CASE("snapshot.m6.utility: UTILITY editing PATTERN QUANTIZE matches utility.svg", "[snapshot][m6]")
@@ -122,6 +126,8 @@ TEST_CASE("m6.utility: every row of utility.md §Rows is present in 1.60 order w
         {"MIDI OUT MODE (USB)", "OUT", K::Value},
         {"MIDI PORTS", nullptr, K::Action},
         {"LINK SETTING", "START/STOP SYNC OFF", K::Value},
+        {"PRO DJ LINK", "OFF", K::Value},
+        {"PRO DJ LINK / ABLETON LINK", nullptr, K::Action},
         {"PAD VELOCITY", "OFF", K::Value}, // requested default: strength → volume off
         {"PAD CURVE", "LINEAR", K::Value},
         {"PAD THRESHOLD", "5 (Default)", K::Value},
@@ -130,7 +136,12 @@ TEST_CASE("m6.utility: every row of utility.md §Rows is present in 1.60 order w
         {"METRONOME MONITOR", "Master + Headphones", K::Value},
         {"METRONOME VOLUME", "100", K::Value},
         {"COUNT IN", "OFF", K::Value},
+        {"LCD BRIGHTNESS", "5", K::Value},
         {"PAD/BUTTON BRIGHTNESS", "NORMAL", K::Value},
+        {"TOUCH CALIBRATION", nullptr, K::Action},
+        {"TOUCH DEBOUNCE", "4 FRAMES", K::Value},
+        {"DAC7811 CURVE", "STOCK LUT", K::Value},
+        {"STAGE LOCK", "OFF", K::Value},
         {"AUDIO DEVICE", nullptr, K::Action},
         {"OUTPUT CHANNEL MAP", nullptr, K::Action},
         {"CONTROLLERS", nullptr, K::Action},
@@ -150,6 +161,9 @@ TEST_CASE("m6.utility: every row of utility.md §Rows is present in 1.60 order w
         {"SIXTEEN EXTENSIONS", "OFF", K::Value},
         {"SYSTEM", nullptr, K::Header},
         {"LIBRARY LOCATIONS", nullptr, K::Action},
+        {"USB MASS STORAGE MODE", nullptr, K::Action},
+        {"RESCAN PLUGINS", nullptr, K::Action},
+        {"SYSTEM STATUS", nullptr, K::Action},
         {"INFORMATION", nullptr, K::Header},
         {"Version No.", identity::version, K::Info},
         {"DISK SPACE", nullptr, K::Info},
@@ -239,7 +253,7 @@ TEST_CASE("m6.utility: a list of more than eight values opens a ListPopup (UID-8
     t.push();
     auto* list = dynamic_cast<ui::ListPopup*>(t.shell().topPopup());
     REQUIRE(list != nullptr);
-    CHECK(list->rowCount() == 17); // OFF, CH 1 … CH 16
+    CHECK(list->rowCount() == 17);   // OFF, CH 1 … CH 16
     CHECK(list->focusedItem() == 3); // the current value (CH 3)
     t.turn(4);
     t.push();
@@ -309,7 +323,7 @@ TEST_CASE("m6.utility: SHIFT + turn jumps by section, headers and disabled rows 
     // LINK SETTING is disabled (SYNC SOURCE ≠ LINK): the rotary steps over it.
     t.focusRow("MIDI PORTS");
     t.turn(1);
-    CHECK(t.focusedLabel() == "PAD VELOCITY");
+    CHECK(t.focusedLabel() == "PRO DJ LINK");
     // The end: the rotary reaches the info rows; push there does nothing.
     t.turn(200);
     CHECK(t.focusedLabel() == "DISK SPACE");
@@ -374,10 +388,9 @@ TEST_CASE("m6.utility: information rows and the providers (UI-328, UID-887)", "[
     env.diskSpace = [](std::function<void(double)> done) { done(212.4e9); };
     env.audioDevice = [] { return std::string("file:/tmp/main.wav"); };
     env.controllers = [] { return 2; };
-    env.midiPorts = [] { return std::vector<std::string> {"DIN", "USB"}; };
-    env.libraryLocations = [] {
-        return std::vector<ui::utility::LibraryLocation> {{"LIBRARY ROOT", "/data", false}, {{}, "/media/usb", true}};
-    };
+    env.midiPorts = [] { return std::vector<std::string>{"DIN", "USB"}; };
+    env.libraryLocations = []
+    { return std::vector<ui::utility::LibraryLocation>{{"LIBRARY ROOT", "/data", false}, {{}, "/media/usb", true}}; };
     REQUIRE(t.m.open("utility"));
     CHECK(t.value(t.rowOf("DISK SPACE")) == "212.4 GB");
     CHECK(t.value(t.rowOf("AUDIO DEVICE")) == "file:/tmp/main.wav");
@@ -533,8 +546,8 @@ TEST_CASE("m6.utility: touch — tap focuses, a tap on the focused row edits, �
 TEST_CASE("m6.utility: the UTILITY screens validate (parents, bodies) and HOME cancels an edit", "[m6]")
 {
     M6Fixture t;
-    const auto problems = ui::ScreenRegistry::builtin().validate(ui::WidgetRegistry::builtin().dispatcher(),
-                                                                 core::builtinParams());
+    const auto problems =
+        ui::ScreenRegistry::builtin().validate(ui::WidgetRegistry::builtin().dispatcher(), core::builtinParams());
     for (const auto& p : problems)
         CHECK((p.find("utility") == std::string::npos ? std::string() : p) == "");
     for (const char* id : {"utility", "utility.channelMapIn", "utility.channelMapOut", "utility.midiPorts",
@@ -569,7 +582,7 @@ TEST_CASE("m6.utility: drawing UTILITY and moving its focus allocate nothing aft
     M6Fixture t(false); // no log sink (log lines are strings)
     auto& env = ui::utility::utilityEnv();
     env.diskSpace = [](std::function<void(double)> done) { done(1.5e9); };
-    env.libraryLocations = [] { return std::vector<ui::utility::LibraryLocation> {{"LIBRARY ROOT", "/data", false}}; };
+    env.libraryLocations = [] { return std::vector<ui::utility::LibraryLocation>{{"LIBRARY ROOT", "/data", false}}; };
     REQUIRE(t.m.open("utility"));
     for (int i = 0; i < 3; ++i)
         t.m.f.frame(16);
@@ -586,4 +599,146 @@ TEST_CASE("m6.utility: drawing UTILITY and moving its focus allocate nothing aft
     core::rt::setAbortOnViolation(true);
     CHECK(core::rt::violationCount() - before == 0);
     CHECK(t.value(t.rowOf("DISK SPACE")) == "1.5 GB");
+}
+
+TEST_CASE("m6.utility: SYSTEM STATUS opens utility.status and renders all 3 diagnostic sub-views", "[m6]")
+{
+    struct StatusEnvGuard
+    {
+        ui::diag::SystemStatusEnv prev;
+        StatusEnvGuard() : prev(ui::diag::systemStatusEnv()) { ui::diag::resetInputTelemetry(); }
+        ~StatusEnvGuard()
+        {
+            ui::diag::systemStatusEnv() = std::move(prev);
+            ui::diag::resetInputTelemetry();
+        }
+    } guard;
+
+    ui::diag::SystemStatusSnapshot snap;
+    snap.systemCpuPercent = 42.5f;
+    snap.cpuFreqKhz = 1200000;
+    snap.engineLoadPercent = 31.4;
+    snap.engineAvgCycles = 120000;
+    snap.engineP95Cycles = 180000;
+    snap.engineMaxCycles = 240000;
+    snap.engineBlocks = 1024;
+    snap.engineOverruns = 0;
+    snap.rssKb = 65536;
+    snap.peakRssKb = 81920;
+    snap.memTotalKb = 1048576;
+    snap.memAvailKb = 524288;
+    snap.thermalC = 51.2f;
+    snap.audioDevice = "plughw:0,0";
+    snap.sampleRate = 44100;
+    snap.periodFrames = 128;
+    snap.audioPeriods = 500;
+    snap.audioXruns = 0;
+    snap.audioRealtime = true;
+    snap.afsLoopFrames = 48;
+    snap.afsLoopDrops = 0;
+    snap.afsLoopLive = true;
+    snap.afsSendPeak = 0.5f;
+    snap.afsReturnPeak = 0.25f;
+    snap.activeClapPlugins = 2;
+    snap.activeLv2Plugins = 1;
+    snap.activeTierSPlugins = 1;
+    snap.totalCataloguePlugins = 64;
+    snap.rackActiveVoices = 6;
+    snap.rackActiveCellMask = 0x0000000000000005ULL;
+    snap.proDjLinkRunning = true;
+    snap.ethUp = true;
+    snap.proDjPeers = 2;
+    snap.proDjMasterBpm = 128.0;
+    snap.abletonLinkActive = true;
+    snap.abletonLinkPeers = 1;
+    snap.netInterface = "eth0";
+    snap.netIp = "192.0.2.10";
+    snap.netMac = "02:00:00:00:00:01";
+    snap.halAvailable = true;
+    snap.padAdcRaw[0] = 256;
+    snap.padAdcRaw[15] = 480;
+    snap.touchRawX = 400;
+    snap.touchRawY = 240;
+    snap.touchPressed = true;
+    snap.potMaster = 0.75f;
+    snap.potDrive = 0.50f;
+    snap.potHpf = 0.25f;
+    snap.stripPos = 0.60f;
+    snap.stripTouched = true;
+    snap.panelRunning = true;
+    snap.panelFrames = 1234;
+    snap.panelBadCrc = 0;
+    snap.panelDropped = 0;
+    snap.gpio134LmtShadow = 1;
+    snap.gpio133SelShadow = 0;
+
+    std::vector<bool> sweepCalls;
+    auto& env = ui::diag::systemStatusEnv();
+    env.snapshot = [&] { return snap; };
+    env.setLedSweep = [&](bool enabled, std::string& info)
+    {
+        sweepCalls.push_back(enabled);
+        info = enabled ? "SWEEP 0..74 ON" : "SWEEP OFF";
+        return true;
+    };
+
+    M6Fixture t;
+    REQUIRE(t.m.open("utility"));
+    t.focusRow("SYSTEM STATUS");
+    t.push();
+    REQUIRE(t.shell().current().id == "utility.status");
+    CHECK(t.shell().current().title == "SYSTEM STATUS");
+    CHECK(t.shell().current().strip.tab == "SYSTEM STATUS");
+
+    // Sub-view 1: SYSTEM & AUDIO + afs.ping trigger via PING LOOP button
+    CHECK(t.m.hasText("COMPUTE & MEMORY"));
+    CHECK(t.m.hasText("42.5%  @ 1200 MHz"));
+    CHECK(t.m.hasText("AUDIO & AFS LOOP"));
+    CHECK(t.m.hasText("PLUGINS & NESTEDRACK64"));
+    CHECK(t.m.hasText("NETWORK & SYNC (LS_L_250_1)"));
+    CHECK(t.m.hasText("PING LOOP"));
+
+    const auto* afsPing = t.shell().params().find("afs.ping");
+    REQUIRE(afsPing != nullptr);
+    const float pingBefore = t.shell().values().get(*afsPing, 0);
+    t.m.f.tap(552.0f, 578.0f); // kAfsPingBtn center
+    t.m.f.settle();
+    CHECK(t.shell().values().get(*afsPing, 0) != pingBefore);
+
+    // Sub-view 2: PAD, TOUCH & HAL (H-05 RO RAM SHADOW) via BAR 2
+    t.m.click(io::Control::Bar2);
+    t.m.f.settle();
+    CHECK(t.m.hasText("16 PADS RAW ADC"));
+    CHECK(t.m.hasText("256"));
+    CHECK(t.m.hasText("480"));
+    CHECK(t.m.hasText("TOUCH RX[0x2C..0x2F] & POTS"));
+    CHECK(t.m.hasText("HAL SHADOW (H-05 RO) & SPI"));
+    CHECK(t.m.hasText("[RAM SHADOW RO] ON (1)"));
+    CHECK(t.m.hasText("[RAM SHADOW RO] FILTER (0)"));
+    CHECK(t.m.hasText("H-05 NO GPIO READ()"));
+
+    // Sub-view 3: LED & ENCODER TEST via touch on Tab 3 segment
+    t.m.f.tap(749.0f, 174.0f);
+    t.m.f.settle();
+    t.m.f.turn(io::Control::Knob1, 3);
+    t.m.f.turn(io::Control::Selector, 2);
+    t.m.f.settle();
+    CHECK(t.m.hasText("ENCODER DELTAS (P1..P6 + SELECTOR)"));
+    CHECK(t.m.hasText("+3"));
+    CHECK(t.m.hasText("+2"));
+    CHECK(t.m.hasText("LAST BUTTON / NOTE / CONTROL"));
+
+    // Trigger LED SWEEP (0..74) via button tap and verify callback + lamp output
+    t.m.f.tap(904.0f, 568.0f); // kSweepBtn center
+    t.m.f.settle();
+    REQUIRE(sweepCalls.size() == 1);
+    CHECK(sweepCalls.front() == true);
+    CHECK(t.m.hasText("SWEEP 0..74 ON"));
+
+    // Returning to UTILITY dismounts SystemStatusView and cleanly turns LED sweep off
+    t.back();
+    CHECK(t.shell().current().id == "utility");
+    CHECK(t.focusedLabel() == "SYSTEM STATUS");
+    REQUIRE(sweepCalls.size() == 2);
+    CHECK(sweepCalls.back() == false);
 }

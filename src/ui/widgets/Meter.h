@@ -27,9 +27,9 @@ struct MeterModel
     std::string_view caption = "MASTER";
     float db[2] = {-120.0f, -120.0f}, peakDb[2] = {-120.0f, -120.0f};
     bool clip[2] = {false, false};
-    float faderDb = 0.0f; // fader marker position; < −119 = no marker
-    bool scale = true;    // dB labels right of the bars
-    bool dim = false;     // 40 % (muted strip, non-soloed strip while a solo is on)
+    float faderDb = 0.0f;    // fader marker position; < −119 = no marker
+    bool scale = true;       // dB labels right of the bars
+    bool dim = false;        // 40 % (muted strip, non-soloed strip while a solo is on)
     bool markerOver = false; // fader marker as a cap across the bars instead of a triangle right of them
 };
 

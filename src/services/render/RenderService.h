@@ -47,7 +47,13 @@
 
 namespace services::render
 {
-enum class Source : std::uint8_t { Track, Pattern, Scene, Arrangement };
+enum class Source : std::uint8_t
+{
+    Track,
+    Pattern,
+    Scene,
+    Arrangement
+};
 
 struct RenderJob
 {
@@ -59,14 +65,13 @@ struct RenderJob
     bool toTrack = false;
     int targetTrack = -1; // REN-004: -1 = the first empty track of the scene (none: the source track for Track)
     // Our additions to the spec's request:
-    double bars = 0;              // > 0: the length in bars instead of the source's own
-    bool wrapTail = false;        // REMAINDER WRAP
-    double normalizeDbfs = -1.0;  // REN-011 target
+    double bars = 0;             // > 0: the length in bars instead of the source's own
+    bool wrapTail = false;       // REMAINDER WRAP
+    double normalizeDbfs = -1.0; // REN-011 target
 };
 
 // The job from the render.* preferences (core/params/catalogue/render.cpp): value(id) returns a preference's value.
-RenderJob jobFromPreferences(const std::function<float(std::string_view id)>& value, int scene, int pattern,
-                             int track);
+RenderJob jobFromPreferences(const std::function<float(std::string_view id)>& value, int scene, int pattern, int track);
 
 struct Rendered // render()'s output, before the file
 {
@@ -77,7 +82,7 @@ struct Rendered // render()'s output, before the file
     double bpm = 0;                 // REN-021 from bars and the nominal length
     double tempo = 120;             // the tempo the render started with
     int preroll = 0;
-    std::uint64_t hash = 0;         // FNV-1a 64 over the float blocks (L then R per block), the nominal + tail output
+    std::uint64_t hash = 0; // FNV-1a 64 over the float blocks (L then R per block), the nominal + tail output
     bool cancelled = false;
 };
 
@@ -98,7 +103,8 @@ using DoneFn = std::function<void(core::Result<RenderResult>)>;
 
 // The synchronous render. `cancel` / `progress` (may be null) are polled / written once per block.
 Rendered render(const core::model::Project&, const RenderJob&, const SampleSnapshot&, const ProjectFeeder&,
-                double sampleRate, const std::atomic<bool>* cancel = nullptr, std::atomic<float>* progress = nullptr);
+                double sampleRate, const std::atomic<bool>* cancel = nullptr, std::atomic<float>* progress = nullptr,
+                const std::string& pluginsDir = {});
 
 // Writes `r` (REN-002 bit depth) to `file`, then normalizes it in place when job.normalize (REN-010), then the
 // sidecar (REN-003). Worker thread.
@@ -114,19 +120,21 @@ class RenderService
 public:
     struct Env
     {
-        ProjectFeeder feed;                                  // the composition root's project forwarding
-        std::function<SampleSnapshot()> samples;             // message thread: the document's buffers now
-        engine::EngineBridge* live = nullptr;                // muted during a job (render.muteLive); null = none
+        ProjectFeeder feed;                      // the composition root's project forwarding
+        std::function<SampleSnapshot()> samples; // message thread: the document's buffers now
+        engine::EngineBridge* live = nullptr;    // muted during a job (render.muteLive); null = none
         double sampleRate = 44100;
-        juce::File outputDir;                                // RenderedAudio/
-        std::function<std::string()> projectName;            // for the file name
+        juce::File outputDir;                                                       // RenderedAudio/
+        std::function<std::string()> projectName;                                   // for the file name
         std::function<void(int scene, int track, const juce::File&)> assignToTrack; // REN-004 (undoable load)
+        std::string pluginsDir{};
+        std::function<void(core::model::Project&)> capturePluginStates{};
     };
 
     explicit RenderService(Env);
     ~RenderService(); // cancels a running job and waits for it; its done is not called; posts nothing
     RenderService(const RenderService&) = delete;
-    RenderService& operator= (const RenderService&) = delete;
+    RenderService& operator=(const RenderService&) = delete;
 
     // Message thread. One job at a time: a start while busy fails at once (done with an error, handle 0).
     JobHandle start(const core::model::Project&, const RenderJob&, ProgressFn, DoneFn);
@@ -144,7 +152,7 @@ private:
     void setLiveMute(bool on);
 
     Env env_;
-    services::library::Workers worker_ {1};
+    services::library::Workers worker_{1};
     std::shared_ptr<Job> job_;
     JobHandle next_ = 1;
 };

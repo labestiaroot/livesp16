@@ -238,7 +238,10 @@ void PvocStretcher::synthesise(std::int64_t anaStart, int anaHop) noexcept
 
 namespace
 {
-std::unique_ptr<TimeStretcher> makePvoc() { return PvocStretcher::make(); }
+std::unique_ptr<TimeStretcher> makePvoc()
+{
+    return PvocStretcher::make();
+}
 } // namespace
 } // namespace engine::voice::stretch
 

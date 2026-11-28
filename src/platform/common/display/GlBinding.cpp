@@ -11,6 +11,12 @@ GlBinding& binding() noexcept
 }
 } // namespace
 
-void setGlBinding(GlBinding b) noexcept { binding() = b; }
-const GlBinding& glBinding() noexcept { return binding(); }
+void setGlBinding(GlBinding b) noexcept
+{
+    binding() = b;
+}
+const GlBinding& glBinding() noexcept
+{
+    return binding();
+}
 } // namespace platform::common

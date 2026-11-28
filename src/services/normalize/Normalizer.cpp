@@ -87,10 +87,9 @@ void toFloats(const unsigned char* p, std::size_t n, bool big, float* out) noexc
 {
     for (std::size_t i = 0; i < n; ++i, p += 4)
     {
-        const std::uint32_t u = big ? (std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 |
-                                       std::uint32_t(p[2]) << 8 | p[3])
-                                    : (std::uint32_t(p[3]) << 24 | std::uint32_t(p[2]) << 16 |
-                                       std::uint32_t(p[1]) << 8 | p[0]);
+        const std::uint32_t u =
+            big ? (std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 | std::uint32_t(p[2]) << 8 | p[3])
+                : (std::uint32_t(p[3]) << 24 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[1]) << 8 | p[0]);
         std::memcpy(&out[i], &u, 4);
     }
 }
@@ -118,7 +117,7 @@ template <typename Fn> bool forEachChunk(const juce::File& file, const lib::Audi
 core::Result<NormalizeReport> normalize(const juce::File& in, const juce::File& out, double targetDbfs)
 {
     if (in == out)
-        return core::Error {"Normalize needs a new file name", in.getFullPathName().toStdString()};
+        return core::Error{"Normalize needs a new file name", in.getFullPathName().toStdString()};
     auto probed = lib::probeAudioFile(in);
     if (! probed)
         return probed.error();
@@ -131,18 +130,26 @@ core::Result<NormalizeReport> normalize(const juce::File& in, const juce::File& 
     // REN-013: refused before anything is written.
     switch (info.encoding)
     {
-        case lib::PcmEncoding::S16: r.encoding = Encoding::Pcm16; break;
-        case lib::PcmEncoding::S24: r.encoding = Encoding::Pcm24; break;
-        case lib::PcmEncoding::F32: r.encoding = Encoding::Float32; break;
-        default: return core::Error {"Normalize supports PCM 16/24-bit and 32-bit float only", "encoding"};
+    case lib::PcmEncoding::S16:
+        r.encoding = Encoding::Pcm16;
+        break;
+    case lib::PcmEncoding::S24:
+        r.encoding = Encoding::Pcm24;
+        break;
+    case lib::PcmEncoding::F32:
+        r.encoding = Encoding::Float32;
+        break;
+    default:
+        return core::Error{"Normalize supports PCM 16/24-bit and 32-bit float only", "encoding"};
     }
     if (info.channels < 1 || info.channels > 2)
-        return core::Error {"Normalize supports mono and stereo files only", "channels"};
+        return core::Error{"Normalize supports mono and stereo files only", "channels"};
     const auto rate = std::lround(info.sampleRate);
-    if (std::fabs(info.sampleRate - static_cast<double>(rate)) > 1e-6 || (rate != 44100 && rate != 48000 && rate != 96000))
-        return core::Error {"Normalize supports 44.1, 48 and 96 kHz files only", "rate"};
+    if (std::fabs(info.sampleRate - static_cast<double>(rate)) > 1e-6 ||
+        (rate != 44100 && rate != 48000 && rate != 96000))
+        return core::Error{"Normalize supports 44.1, 48 and 96 kHz files only", "rate"};
     if (info.bytesPerFrame != info.channels * lib::bytesPerSample(info.encoding) || info.truncated)
-        return core::Error {"This file cannot be normalized", info.truncated ? "truncated" : "frame layout"};
+        return core::Error{"This file cannot be normalized", info.truncated ? "truncated" : "frame layout"};
 
     const std::size_t maxSamples = static_cast<std::size_t>(kChunkFrames * info.channels);
     const bool isFloat = r.encoding == Encoding::Float32;
@@ -152,23 +159,26 @@ core::Result<NormalizeReport> normalize(const juce::File& in, const juce::File& 
     // Pass 1: the peak.
     std::int64_t peakCounts = 0;
     float peakFloat = 0;
-    const bool read1 = forEachChunk(in, info, [&](const unsigned char* raw, int frames) {
-        const auto n = static_cast<std::size_t>(frames * info.channels);
-        if (isFloat)
-        {
-            toFloats(raw, n, info.bigEndian, floats.data());
-            peakFloat = std::max(peakFloat, peakOf(std::span<const float>(floats.data(), n)));
-        }
-        else
-        {
-            toCounts(raw, n, info.encoding, info.bigEndian, counts.data());
-            peakCounts = std::max(peakCounts, peakOf(std::span<const std::int32_t>(counts.data(), n)));
-        }
-    });
+    const bool read1 =
+        forEachChunk(in, info,
+                     [&](const unsigned char* raw, int frames)
+                     {
+                         const auto n = static_cast<std::size_t>(frames * info.channels);
+                         if (isFloat)
+                         {
+                             toFloats(raw, n, info.bigEndian, floats.data());
+                             peakFloat = std::max(peakFloat, peakOf(std::span<const float>(floats.data(), n)));
+                         }
+                         else
+                         {
+                             toCounts(raw, n, info.encoding, info.bigEndian, counts.data());
+                             peakCounts = std::max(peakCounts, peakOf(std::span<const std::int32_t>(counts.data(), n)));
+                         }
+                     });
     if (! read1)
-        return core::Error {"Cannot read the file", in.getFullPathName().toStdString()};
+        return core::Error{"Cannot read the file", in.getFullPathName().toStdString()};
     if (isFloat && ! std::isfinite(peakFloat))
-        return core::Error {"This file cannot be normalized", "non-finite samples"};
+        return core::Error{"This file cannot be normalized", "non-finite samples"};
 
     const float floatTarget = static_cast<float>(std::pow(10.0, r.targetDbfs / 20.0));
     if (isFloat)
@@ -194,37 +204,40 @@ core::Result<NormalizeReport> normalize(const juce::File& in, const juce::File& 
     }
 
     // Pass 2: one gain, written through a part file.
-    rnd::AudioWriterSpec spec {isFloat ? rnd::SampleFormat::Float32
-                                       : (r.encoding == Encoding::Pcm16 ? rnd::SampleFormat::Pcm16
-                                                                        : rnd::SampleFormat::Pcm24),
-                               info.channels, info.sampleRate, rnd::isAiffName(out)};
+    rnd::AudioWriterSpec spec{
+        isFloat ? rnd::SampleFormat::Float32
+                : (r.encoding == Encoding::Pcm16 ? rnd::SampleFormat::Pcm16 : rnd::SampleFormat::Pcm24),
+        info.channels, info.sampleRate, rnd::isAiffName(out)};
     auto writer = rnd::AudioFileWriter::create(out, spec);
     if (! writer)
         return writer.error();
     auto& w = *writer.value();
     double after = 0;
     bool wrote = true;
-    const bool read2 = forEachChunk(in, info, [&](const unsigned char* raw, int frames) {
-        const auto n = static_cast<std::size_t>(frames * info.channels);
-        if (isFloat)
+    const bool read2 = forEachChunk(
+        in, info,
+        [&](const unsigned char* raw, int frames)
         {
-            toFloats(raw, n, info.bigEndian, floats.data());
-            for (std::size_t i = 0; i < n; ++i)
-                floats[i] = static_cast<float>(static_cast<double>(floats[i]) * r.gain);
-            after = std::max(after, static_cast<double>(peakOf(std::span<const float>(floats.data(), n))));
-            wrote = w.writeFloats(floats.data(), frames) && wrote;
-        }
-        else
-        {
-            toCounts(raw, n, info.encoding, info.bigEndian, counts.data());
-            scalePcmBlock(std::span<std::int32_t>(counts.data(), n), r.ceiling, peakCounts);
-            after = std::max(after, static_cast<double>(peakOf(std::span<const std::int32_t>(counts.data(), n))));
-            wrote = w.writeCounts(counts.data(), frames) && wrote;
-        }
-    });
+            const auto n = static_cast<std::size_t>(frames * info.channels);
+            if (isFloat)
+            {
+                toFloats(raw, n, info.bigEndian, floats.data());
+                for (std::size_t i = 0; i < n; ++i)
+                    floats[i] = static_cast<float>(static_cast<double>(floats[i]) * r.gain);
+                after = std::max(after, static_cast<double>(peakOf(std::span<const float>(floats.data(), n))));
+                wrote = w.writeFloats(floats.data(), frames) && wrote;
+            }
+            else
+            {
+                toCounts(raw, n, info.encoding, info.bigEndian, counts.data());
+                scalePcmBlock(std::span<std::int32_t>(counts.data(), n), r.ceiling, peakCounts);
+                after = std::max(after, static_cast<double>(peakOf(std::span<const std::int32_t>(counts.data(), n))));
+                wrote = w.writeCounts(counts.data(), frames) && wrote;
+            }
+        });
     if (! read2 || ! wrote)
-        return core::Error {read2 ? "Cannot write the file" : "Cannot read the file",
-                            (read2 ? out : in).getFullPathName().toStdString()}; // the writer deletes its part file
+        return core::Error{read2 ? "Cannot write the file" : "Cannot read the file",
+                           (read2 ? out : in).getFullPathName().toStdString()}; // the writer deletes its part file
     if (auto done = w.finish(); ! done)
         return done.error();
     r.peakAfter = after;

@@ -29,7 +29,8 @@ double percentile(std::vector<double> v, double p)
     if (v.empty())
         return 0.0;
     std::sort(v.begin(), v.end());
-    const auto i = static_cast<std::size_t>(std::min<double>(static_cast<double>(v.size() - 1), p * static_cast<double>(v.size())));
+    const auto i = static_cast<std::size_t>(
+        std::min<double>(static_cast<double>(v.size() - 1), p * static_cast<double>(v.size())));
     return v[i];
 }
 } // namespace
@@ -76,7 +77,8 @@ TEST_CASE("midi.follower: tempo change re-locks, loss after 500 ms (SYN-013)", "
     f.prepare(kRate);
     double t = 0.0;
     std::int64_t now = 0;
-    auto run = [&](double bpm, double seconds) {
+    auto run = [&](double bpm, double seconds)
+    {
         const double p = 60.0 * kRate / (24.0 * bpm);
         const double end = t + seconds * kRate;
         for (; t < end; t += p)
@@ -103,14 +105,15 @@ TEST_CASE("midi.clockout: 24 PPQN ticks on exact frames, transport messages (SYN
     engine::midi::MidiOutScheduler sched;
     core::midi::MidiHub hub;
     sched.attach(&hub);
-    engine::midi::ClockOutSettings s {true, true, true, false};
+    engine::midi::ClockOutSettings s{true, true, true, false};
     const double bpm = 120.0, ppf = bpm / (60.0 * kRate);
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     ctx.sampleRate = kRate;
     ctx.frames = 64;
     ctx.bpm = bpm;
     std::vector<core::midi::MidiOutEvent> got;
-    auto drain = [&] {
+    auto drain = [&]
+    {
         core::midi::MidiOutEvent e;
         while (hub.popOut(e))
             got.push_back(e);
@@ -226,12 +229,12 @@ TEST_CASE("midi.jitter: clock-out timestamps stay within 0.5 ms under 2 ms callb
     // audio clock (DLL) filters the anchor; the sender's deadline for every clock tick = anchor.timeOf(stamp). The
     // deadline's deviation from the ideal DAC time of that frame is the jitter the sender cannot remove.
     auto e = miditest::make(kRate);
-    miditest::Driver d {*e, 256};
+    miditest::Driver d{*e, 256};
     e->midi().hub().setOutputConnected(0, true);
     d.param("midi.out.clock", 0, 1.0f);
     d.param("midi.out.startStop", 0, 1.0f);
     miditest::drainOut(*e);
-    e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     std::mt19937 rng(11);
     std::uniform_real_distribution<double> late(0.0, 2.0e6);
     const double trueNsPerFrame = 1.0e9 / (kRate * (1.0 + 60e-6));
@@ -271,7 +274,7 @@ TEST_CASE("midi.sender: deadlines on this host (live thread, virtual output)", "
     // Host only: the sender's own wake-up jitter on this machine (the 0.5 ms acceptance is the device's, measured on
     // hardware); here a loose sanity bound so a loaded build machine does not fail the suite.
     core::midi::MidiHub hub;
-    io::midi::VirtualProvider provider(io::midi::VirtualScript {});
+    io::midi::VirtualProvider provider(io::midi::VirtualScript{});
     std::string err;
     auto out = provider.openOutput({"virtual:0", "VIRTUAL", true, true}, err);
     REQUIRE(out);
@@ -304,7 +307,8 @@ TEST_CASE("midi.sender: deadlines on this host (live thread, virtual output)", "
     REQUIRE(rec.size() == static_cast<std::size_t>(ticks));
     std::vector<double> late;
     for (int n = 0; n < ticks; ++n)
-        late.push_back(static_cast<double>(rec[static_cast<std::size_t>(n)].atNs - due[static_cast<std::size_t>(n)]) / 1.0e6);
+        late.push_back(static_cast<double>(rec[static_cast<std::size_t>(n)].atNs - due[static_cast<std::size_t>(n)]) /
+                       1.0e6);
     const double p99 = percentile(late, 0.99);
     std::printf("midi.sender: %s, %d ticks, lateness p50 = %.3f ms p99 = %.3f ms max = %.3f ms (stats p99 %.0f us)\n",
                 info.c_str(), ticks, percentile(late, 0.5), p99, *std::max_element(late.begin(), late.end()), s.p99Us);

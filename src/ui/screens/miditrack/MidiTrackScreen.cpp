@@ -45,15 +45,15 @@ namespace
 namespace L = layout;
 using Kind = io::ControlEvent::Kind;
 
-constexpr StripSpec kNoteStrip {
+constexpr StripSpec kNoteStrip{
     "NOTE", {"midi.note1", "midi.velocity", "midi.length", "midi.note2", "midi.note3", "midi.note4"}};
 constexpr StripSpec kAs1NoteStrip{"NOTE", {"midi.note1", "midi.velocity", "midi.length", "", "", ""}};
-constexpr StripSpec kCc1Strip {"CC1",
-                               {"midi.pitchBend", "midi.aftertouch", "midi.cc1.value3", "midi.cc1.value4",
-                                "midi.cc1.value5", "midi.cc1.value6"}};
-constexpr StripSpec kCc2Strip {"CC2",
-                               {"midi.cc2.value1", "midi.cc2.value2", "midi.cc2.value3", "midi.cc2.value4",
-                                "midi.cc2.value5", "midi.cc2.value6"}};
+constexpr StripSpec kCc1Strip{
+    "CC1",
+    {"midi.pitchBend", "midi.aftertouch", "midi.cc1.value3", "midi.cc1.value4", "midi.cc1.value5", "midi.cc1.value6"}};
+constexpr StripSpec kCc2Strip{
+    "CC2",
+    {"midi.cc2.value1", "midi.cc2.value2", "midi.cc2.value3", "midi.cc2.value4", "midi.cc2.value5", "midi.cc2.value6"}};
 constexpr std::string_view kCc1Num[6] = {{}, {}, "midi.cc1.cc3", "midi.cc1.cc4", "midi.cc1.cc5", "midi.cc1.cc6"};
 constexpr std::string_view kCc1Act[6] = {"midi.pitchBendActive", "midi.aftertouchActive", "midi.cc1.active3",
                                          "midi.cc1.active4",     "midi.cc1.active5",      "midi.cc1.active6"};
@@ -61,8 +61,8 @@ constexpr std::string_view kCc2Num[6] = {"midi.cc2.cc1", "midi.cc2.cc2", "midi.c
                                          "midi.cc2.cc4", "midi.cc2.cc5", "midi.cc2.cc6"};
 constexpr std::string_view kCc2Act[6] = {"midi.cc2.active1", "midi.cc2.active2", "midi.cc2.active3",
                                          "midi.cc2.active4", "midi.cc2.active5", "midi.cc2.active6"};
-constexpr int kCc1Defaults[6] = {-1, -2, 7, 1, 2, 10};          // MID-041 (−1 Pitch Bend, −2 After Touch)
-constexpr int kCc2Defaults[6] = {71, 72, 73, 74, 75, 76};       // MID-042
+constexpr int kCc1Defaults[6] = {-1, -2, 7, 1, 2, 10};    // MID-041 (−1 Pitch Bend, −2 After Touch)
+constexpr int kCc2Defaults[6] = {71, 72, 73, 74, 75, 76}; // MID-042
 constexpr std::string_view kNoteIds[4] = {"midi.note1", "midi.note2", "midi.note3", "midi.note4"};
 
 // The value of a track parameter of the selected track, `fallback` while it is not registered.
@@ -92,7 +92,7 @@ public:
             const int note = m.notes[0] + offset;
             m.notes[static_cast<std::size_t>(k)] = offset != 0 && note >= 0 && note <= 127 ? note : -1;
         }
-        const int octave = m.notes[0] / 12; // C0 = 0
+        const int octave = m.notes[0] / 12;                          // C0 = 0
         if (window_ < 0 || octave < window_ || octave > window_ + 1) // the window follows NOTE
             window_ = std::clamp(octave - 1, 0, 8);
         m.firstOctave = window_;
@@ -247,10 +247,7 @@ public:
     }
 
 private:
-    void toggleActive(int i)
-    {
-        setValue(*shell_, (page_ == 1 ? kCc1Act : kCc2Act)[i], activeOf(i) ? 0.0f : 1.0f);
-    }
+    void toggleActive(int i) { setValue(*shell_, (page_ == 1 ? kCc1Act : kCc2Act)[i], activeOf(i) ? 0.0f : 1.0f); }
     void ccList(int i)
     {
         const auto& ids = page_ == 1 ? kCc1Num : kCc2Num;
@@ -350,7 +347,7 @@ const std::vector<std::string_view>& byteOptions()
 {
     static const auto table = []
     {
-        static std::array<char[4], 129> text {};
+        static std::array<char[4], 129> text{};
         std::vector<std::string_view> out;
         std::snprintf(text[0], 4, "---");
         out.emplace_back(text[0]);
@@ -368,11 +365,12 @@ std::unique_ptr<PopupWidget> settingFor(ShellApi& sh, bool bank)
 {
     const int scene = (sh.state().scene - 1) & 15;
     SettingRequest req;
-    req.title = bank ? titles().bank[static_cast<std::size_t>(scene)] : titles().program[static_cast<std::size_t>(scene)];
+    req.title =
+        bank ? titles().bank[static_cast<std::size_t>(scene)] : titles().program[static_cast<std::size_t>(scene)];
     static constexpr std::string_view kBank[] = {"midi.bankMsb", "midi.bankLsb"}, kProg[] = {"midi.program"};
     static constexpr std::string_view kBankLabels[] = {"BANK MSB", "BANK LSB"}, kProgLabels[] = {"PROG CHANGE"};
-    const std::span<const std::string_view> ids = bank ? std::span<const std::string_view>(kBank)
-                                                       : std::span<const std::string_view>(kProg);
+    const std::span<const std::string_view> ids =
+        bank ? std::span<const std::string_view>(kBank) : std::span<const std::string_view>(kProg);
     for (std::size_t i = 0; i < ids.size(); ++i)
     {
         SettingRow r;
@@ -409,33 +407,35 @@ int midiCcFocus(const Widget* body) noexcept
 
 APP_REGISTER_WIDGET("PianoKeyboard", &ui::makeNote)
 APP_REGISTER_WIDGET("CcCards", &ui::makeCc)
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "track.note",
-                                     .title = "MIDI NOTE",
-                                     .parent = "track.menu",
-                                     .body = ui::BodyTemplate::Full,
-                                     .contextBar = ui::ContextBarKind::TrackContext,
-                                     .rail = {},
-                                     .bodyComponent = "PianoKeyboard",
-                                     .strip = {"NOTE", {}}}))
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "track.cc1",
-                                     .title = "MIDI CC1",
-                                     .parent = "track.menu",
-                                     .body = ui::BodyTemplate::Full,
-                                     .contextBar = ui::ContextBarKind::TrackContext,
-                                     .rail = {},
-                                     .bodyComponent = "CcCards",
-                                     .strip = {"CC1", {}}}))
-APP_REGISTER_SCREEN((ui::ScreenSpec {.id = "track.cc2",
-                                     .title = "MIDI CC2",
-                                     .parent = "track.menu",
-                                     .body = ui::BodyTemplate::Full,
-                                     .contextBar = ui::ContextBarKind::TrackContext,
-                                     .rail = {},
-                                     .bodyComponent = "CcCards",
-                                     .strip = {"CC2", {}}}))
-APP_REGISTER_POPUP((ui::PopupSpec {.kind = ui::PopupSpec::Kind::List, .id = "track.midiChannel", .title = "SELECT CH"}))
-APP_REGISTER_POPUP((ui::PopupSpec {.kind = ui::PopupSpec::Kind::Setting, .id = "midi.bankSelect", .title = "BANK SELECT"}))
-APP_REGISTER_POPUP((ui::PopupSpec {.kind = ui::PopupSpec::Kind::Setting, .id = "midi.progChange", .title = "PROG CHANGE"}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "track.note",
+                                    .title = "MIDI NOTE",
+                                    .parent = "track.menu",
+                                    .body = ui::BodyTemplate::Full,
+                                    .contextBar = ui::ContextBarKind::TrackContext,
+                                    .rail = {},
+                                    .bodyComponent = "PianoKeyboard",
+                                    .strip = {"NOTE", {}}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "track.cc1",
+                                    .title = "MIDI CC1",
+                                    .parent = "track.menu",
+                                    .body = ui::BodyTemplate::Full,
+                                    .contextBar = ui::ContextBarKind::TrackContext,
+                                    .rail = {},
+                                    .bodyComponent = "CcCards",
+                                    .strip = {"CC1", {}}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "track.cc2",
+                                    .title = "MIDI CC2",
+                                    .parent = "track.menu",
+                                    .body = ui::BodyTemplate::Full,
+                                    .contextBar = ui::ContextBarKind::TrackContext,
+                                    .rail = {},
+                                    .bodyComponent = "CcCards",
+                                    .strip = {"CC2", {}}}))
+APP_REGISTER_POPUP((ui::PopupSpec{.kind = ui::PopupSpec::Kind::List, .id = "track.midiChannel", .title = "SELECT CH"}))
+APP_REGISTER_POPUP((ui::PopupSpec{
+    .kind = ui::PopupSpec::Kind::Setting, .id = "midi.bankSelect", .title = "BANK SELECT"}))
+APP_REGISTER_POPUP((ui::PopupSpec{
+    .kind = ui::PopupSpec::Kind::Setting, .id = "midi.progChange", .title = "PROG CHANGE"}))
 APP_REGISTER_POPUP_FACTORY("track.midiChannel", &ui::makeSelectCh)
 APP_REGISTER_POPUP_FACTORY("midi.bankSelect", &ui::makeBankSelect)
 APP_REGISTER_POPUP_FACTORY("midi.progChange", &ui::makeProgChange)

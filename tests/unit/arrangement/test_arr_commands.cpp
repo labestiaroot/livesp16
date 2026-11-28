@@ -84,30 +84,30 @@ TEST_CASE("arr.commands: insert, append, paste, delete, move, duplicate, edit an
     Doc d;
     oneStep(d, ar::appendRow(d.p(), row(0, 0, 2)));
     oneStep(d, ar::appendRow(d.p(), row(1, 3, 1, 140)));
-    CHECK(patterns(d) == std::vector<int> {0, 19});
+    CHECK(patterns(d) == std::vector<int>{0, 19});
     // Selector push: the current scene / pattern before the focused row (UI-303), REPEAT 1, BPM "--".
     d.run(core::commands::scene::setCurrentScenePattern(2, 5));
     oneStep(d, ar::insertCurrentBefore(d.p(), 1));
-    CHECK(patterns(d) == std::vector<int> {0, 37, 19});
+    CHECK(patterns(d) == std::vector<int>{0, 37, 19});
     CHECK(d.rows()[1].repeats == 1);
     CHECK_FALSE(d.rows()[1].fixedBpm.has_value());
     // Insert before END OF ARRANGEMENT (row = count) appends.
     oneStep(d, ar::insertRowBefore(d.p(), 3, row(4, 4)));
-    CHECK(patterns(d) == std::vector<int> {0, 37, 19, 68});
+    CHECK(patterns(d) == std::vector<int>{0, 37, 19, 68});
     // COPY + PASTE (always inserts before the focused row, ARR-012).
     ar::RowClipboard clip;
     CHECK_FALSE(clip.copy(d.p(), 4)); // END: nothing to copy
     CHECK(clip.pasteBefore(d.p(), 0) == nullptr);
     REQUIRE(clip.copy(d.p(), 2));
     oneStep(d, clip.pasteBefore(d.p(), 0));
-    CHECK(patterns(d) == std::vector<int> {19, 0, 37, 19, 68});
+    CHECK(patterns(d) == std::vector<int>{19, 0, 37, 19, 68});
     CHECK(d.rows()[0].fixedBpm == std::optional<double>(140.0));
     oneStep(d, ar::deleteRow(d.p(), 1));
-    CHECK(patterns(d) == std::vector<int> {19, 37, 19, 68});
+    CHECK(patterns(d) == std::vector<int>{19, 37, 19, 68});
     oneStep(d, ar::moveRow(d.p(), 0, 3));
-    CHECK(patterns(d) == std::vector<int> {37, 19, 68, 19});
+    CHECK(patterns(d) == std::vector<int>{37, 19, 68, 19});
     oneStep(d, ar::duplicateRow(d.p(), 1));
-    CHECK(patterns(d) == std::vector<int> {37, 19, 19, 68, 19});
+    CHECK(patterns(d) == std::vector<int>{37, 19, 19, 68, 19});
     oneStep(d, ar::editRow(d.p(), 0, row(15, 15, 99, 300)));
     CHECK(d.rows()[0].repeats == 99);
     oneStep(d, ar::clearArrangement(d.p()));
@@ -172,8 +172,8 @@ TEST_CASE("arr.commands: 999 rows at most; song mode toggles undoably", "[arrang
     Doc d;
     std::vector<m::Section> many(998, row(0, 0));
     d.bus.execute(ar::appendRow(d.p(), row(1, 1)));
-    core::commands::project(d.bus).arrangement.sections.insert(core::commands::project(d.bus).arrangement.sections.end(),
-                                                               many.begin(), many.end());
+    core::commands::project(d.bus).arrangement.sections.insert(
+        core::commands::project(d.bus).arrangement.sections.end(), many.begin(), many.end());
     REQUIRE(ar::rowCount(d.p()) == 999);
     CHECK(ar::appendRow(d.p(), row(0, 0)) == nullptr);
     CHECK(ar::insertCurrentBefore(d.p(), 0) == nullptr);

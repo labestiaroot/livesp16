@@ -43,7 +43,7 @@ namespace cs = core::slice;
 using Kind = io::ControlEvent::Kind;
 
 constexpr std::string_view kCountLabels[] = {"2", "4", "8", "16", "32", "64"};
-constexpr RectF kPlot {232, 152, 944, 360};
+constexpr RectF kPlot{232, 152, 944, 360};
 
 class SetSliceBody final : public Widget, public RailOwner, public StripOwner
 {
@@ -70,8 +70,8 @@ public:
         if (state_ == nullptr)
             return false;
         const auto& live = ui::slice::sliceLive();
-        return m1::feedsOf(shell_).position(state_->selectedTrack) >= 0
-               || live.lastHitMs[static_cast<std::size_t>((state_->selectedTrack - 1) & 15)] != seenHit_;
+        return m1::feedsOf(shell_).position(state_->selectedTrack) >= 0 ||
+               live.lastHitMs[static_cast<std::size_t>((state_->selectedTrack - 1) & 15)] != seenHit_;
     }
 
     bool handle(const io::ControlEvent& e, UiContext&) override
@@ -151,29 +151,30 @@ public:
         const std::int64_t a = v.pts.start(v.selected), b = v.pts.end(v.selected);
         switch (column)
         {
-            case 0:
-                std::snprintf(text_[0].data(), text_[0].size(), "%d", v.selected + 1);
-                c.value = static_cast<float>(v.selected + 1);
-                c.valueText = text_[0].data();
-                break;
-            case 1:
-            case 4:
-                c.valueText = "\xE2\x80\xB9 \xE2\x80\xBA"; // ‹ › (relative)
-                c.stepped = true;
-                break;
-            case 2:
-            case 3:
-            {
-                const std::int64_t f = column == 2 ? a : b;
-                const auto k = static_cast<std::size_t>(column);
-                std::snprintf(text_[k].data(), text_[k].size(), "%lld", static_cast<long long>(f));
-                c.value = static_cast<float>(f);
-                c.valueText = text_[k].data();
-                c.subReadout = timeText(f, v.rate, sub_[k - 2]);
-                c.readOnly = true;
-                break;
-            }
-            default: break;
+        case 0:
+            std::snprintf(text_[0].data(), text_[0].size(), "%d", v.selected + 1);
+            c.value = static_cast<float>(v.selected + 1);
+            c.valueText = text_[0].data();
+            break;
+        case 1:
+        case 4:
+            c.valueText = "\xE2\x80\xB9 \xE2\x80\xBA"; // ‹ › (relative)
+            c.stepped = true;
+            break;
+        case 2:
+        case 3:
+        {
+            const std::int64_t f = column == 2 ? a : b;
+            const auto k = static_cast<std::size_t>(column);
+            std::snprintf(text_[k].data(), text_[k].size(), "%lld", static_cast<long long>(f));
+            c.value = static_cast<float>(f);
+            c.valueText = text_[k].data();
+            c.subReadout = timeText(f, v.rate, sub_[k - 2]);
+            c.readOnly = true;
+            break;
+        }
+        default:
+            break;
         }
     }
     long long stripSteps(int column, const core::ParamSpec&, bool fine) const override
@@ -191,35 +192,38 @@ public:
         auto& session = m2::Session::instance();
         switch (column)
         {
-            case 0: selected_ = std::clamp(v.selected + detents, 0, std::max(0, v.pts.count - 1)); return true;
-            case 1:
-            {
-                if (v.frames <= 0)
-                    return true;
-                std::int64_t target = v.pts.start(v.selected) + (fine ? 1 : core::playback::coarseStep(v.frames)) * detents;
-                const auto& live = ui::slice::sliceLive();
-                if (! fine && live.buffer) // SLC-006: coarse moves land on a zero crossing within ±5 ms
-                    if (const auto* buf = live.buffer(v.scene, v.track); buf != nullptr && buf->frames == v.frames)
-                    {
-                        const auto z = services::analysis::nearestZeroCrossing(*buf, target,
-                                                                               services::analysis::windowFrames(*buf));
-                        if (z != v.pts.start(v.selected))
-                            target = z;
-                    }
-                session.execute(sc::movePoint(session.project(), v.scene, v.track, v.selected, target, v.frames));
+        case 0:
+            selected_ = std::clamp(v.selected + detents, 0, std::max(0, v.pts.count - 1));
+            return true;
+        case 1:
+        {
+            if (v.frames <= 0)
                 return true;
-            }
-            case 4:
-            {
-                const int area = cs::clampArea(v.settings->windowOffset + detents, v.pts.count);
-                if (area != v.settings->windowOffset)
+            std::int64_t target = v.pts.start(v.selected) + (fine ? 1 : core::playback::coarseStep(v.frames)) * detents;
+            const auto& live = ui::slice::sliceLive();
+            if (! fine && live.buffer) // SLC-006: coarse moves land on a zero crossing within ±5 ms
+                if (const auto* buf = live.buffer(v.scene, v.track); buf != nullptr && buf->frames == v.frames)
                 {
-                    session.execute(sc::setArea(session.project(), v.scene, v.track, area, v.frames));
-                    selected_ = area * cs::kPadsPerArea; // the AREA's first slice
+                    const auto z =
+                        services::analysis::nearestZeroCrossing(*buf, target, services::analysis::windowFrames(*buf));
+                    if (z != v.pts.start(v.selected))
+                        target = z;
                 }
-                return true;
+            session.execute(sc::movePoint(session.project(), v.scene, v.track, v.selected, target, v.frames));
+            return true;
+        }
+        case 4:
+        {
+            const int area = cs::clampArea(v.settings->windowOffset + detents, v.pts.count);
+            if (area != v.settings->windowOffset)
+            {
+                session.execute(sc::setArea(session.project(), v.scene, v.track, area, v.frames));
+                selected_ = area * cs::kPadsPerArea; // the AREA's first slice
             }
-            default: return true; // START / END are readouts
+            return true;
+        }
+        default:
+            return true; // START / END are readouts
         }
     }
 
@@ -243,7 +247,7 @@ public:
             points_[static_cast<std::size_t>(k)] = v.pts.start(k);
             const auto& pt = v.pts.point[static_cast<std::size_t>(k)];
             if (pt.moved || pt.grid < 0)
-                m.slicesEdited |= std::uint64_t {1} << k;
+                m.slicesEdited |= std::uint64_t{1} << k;
         }
         points_[static_cast<std::size_t>(v.pts.count)] = v.frames;
         if (v.pts.count > 0)
@@ -261,11 +265,11 @@ private:
     struct View
     {
         int scene = 0, track = 0; // 0-based
-        m1::SampleView sample {};
+        m1::SampleView sample{};
         std::int64_t frames = 0;
         double rate = 44100;
         const core::model::SliceSettings* settings = nullptr;
-        cs::SlicePoints pts {};
+        cs::SlicePoints pts{};
         int selected = 0;
     };
 
@@ -401,12 +405,15 @@ private:
     mutable int selected_ = 0, seenTrack_ = -1;
     mutable double seenHit_ = 0;
     mutable bool focusSet_ = false;
-    mutable std::array<std::int64_t, cs::kMaxSlices + 1> points_ {};
-    mutable std::array<std::array<char, 24>, 4> text_ {};
-    mutable std::array<std::array<char, 24>, 2> sub_ {};
+    mutable std::array<std::int64_t, cs::kMaxSlices + 1> points_{};
+    mutable std::array<std::array<char, 24>, 4> text_{};
+    mutable std::array<std::array<char, 24>, 2> sub_{};
 };
 
-std::unique_ptr<Widget> makeSliceEditor(const ScreenSpec&, const WidgetArgs& a) { return std::make_unique<SetSliceBody>(a); }
+std::unique_ptr<Widget> makeSliceEditor(const ScreenSpec&, const WidgetArgs& a)
+{
+    return std::make_unique<SetSliceBody>(a);
+}
 
 constexpr RailItemSpec kSliceRail[] = {{RailItemSpec::Kind::Button, "ADD SLICE"},
                                        {RailItemSpec::Kind::Button, "DELETE SLICE"},
@@ -415,14 +422,13 @@ constexpr RailItemSpec kSliceRail[] = {{RailItemSpec::Kind::Button, "ADD SLICE"}
 } // namespace ui
 
 APP_REGISTER_WIDGET("SliceEditor", &ui::makeSliceEditor)
-APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "track.playback.setSlice",
-                                    .title = "SET SLICE",
-                                    .parent = "track.playback",
-                                    .body = ui::BodyTemplate::RailContent,
-                                    .contextBar = ui::ContextBarKind::TrackContext,
-                                    .rail = ui::kSliceRail,
-                                    .bodyComponent = "SliceEditor",
-                                    .strip = {"SET SLICE",
-                                              {"slice.selected", "slice.position", "slice.start", "slice.end",
-                                               "slice.area", ""}},
-                                    .meter = {}}))
+APP_REGISTER_SCREEN((ui::ScreenSpec{
+    .id = "track.playback.setSlice",
+    .title = "SET SLICE",
+    .parent = "track.playback",
+    .body = ui::BodyTemplate::RailContent,
+    .contextBar = ui::ContextBarKind::TrackContext,
+    .rail = ui::kSliceRail,
+    .bodyComponent = "SliceEditor",
+    .strip = {"SET SLICE", {"slice.selected", "slice.position", "slice.start", "slice.end", "slice.area", ""}},
+    .meter = {}}))

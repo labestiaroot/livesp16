@@ -11,12 +11,19 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
-double dbfs(float peak) { return 20.0 * std::log10(static_cast<double>(peak)); }
+double dbfs(float peak)
+{
+    return 20.0 * std::log10(static_cast<double>(peak));
+}
 } // namespace
 
-TEST_CASE("mixer.engine: the test tone stays at -12 dBFS on MAIN at the default track and master levels", "[mixer][engine]")
+TEST_CASE("mixer.engine: the test tone stays at -12 dBFS on MAIN at the default track and master levels",
+          "[mixer][engine]")
 {
     auto e = enginetest::make();
     const auto out = enginetest::render(*e, 44100, 256);
@@ -33,34 +40,35 @@ TEST_CASE("mixer.engine: track and mixer parameters reach the strip, the master 
     auto e = enginetest::make();
     auto& b = e->bridge();
     enginetest::render(*e, 640, 64);
-    auto level = [&] {
+    auto level = [&]
+    {
         const auto out = enginetest::render(*e, 64 * 40, 64);
-        return std::pair {enginetest::peak(out.l, out.l.size() - 1024), enginetest::peak(out.r, out.l.size() - 1024)};
+        return std::pair{enginetest::peak(out.l, out.l.size() - 1024), enginetest::peak(out.r, out.l.size() - 1024)};
     };
-    REQUIRE(b.post(engine::ParamChange {id("track.pan"), 0, 32.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("track.pan"), 0, 32.0f, 0}));
     auto lr = level();
     CHECK(lr.first == Catch::Approx(0.125).epsilon(0.01));
     CHECK(lr.second == Catch::Approx(0.25).epsilon(0.01));
-    REQUIRE(b.post(engine::ParamChange {id("track.pan"), 0, 0.0f, 0}));
-    REQUIRE(b.post(engine::ParamChange {id("mixer.masterVolume"), 0xFFFF, 50.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("track.pan"), 0, 0.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("mixer.masterVolume"), 0xFFFF, 50.0f, 0}));
     CHECK(level().first == Catch::Approx(0.25 * static_cast<double>(core::GainLaw::gain(50))).epsilon(0.01));
-    REQUIRE(b.post(engine::ParamChange {id("mixer.masterVolume"), 0xFFFF, 100.0f, 0}));
-    REQUIRE(b.post(engine::ParamChange {id("mixer.outputTrim"), 0xFFFF, 1.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("mixer.masterVolume"), 0xFFFF, 100.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("mixer.outputTrim"), 0xFFFF, 1.0f, 0}));
     CHECK(dbfs(level().first) == Catch::Approx(-72.04).margin(0.1));
-    REQUIRE(b.post(engine::ParamChange {id("mixer.outputTrim"), 0xFFFF, 1023.0f, 0}));
-    REQUIRE(b.post(engine::ParamChange {id("track.mute"), 0, 1.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("mixer.outputTrim"), 0xFFFF, 1023.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("track.mute"), 0, 1.0f, 0}));
     CHECK(level().first == 0.0f);
-    REQUIRE(b.post(engine::ParamChange {id("track.mute"), 0, 0.0f, 0}));
-    REQUIRE(b.post(engine::ParamChange {id("track.solo"), 1, 1.0f, 0})); // track 2 soloed: track 1 drops out
+    REQUIRE(b.post(engine::ParamChange{id("track.mute"), 0, 0.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("track.solo"), 1, 1.0f, 0})); // track 2 soloed: track 1 drops out
     CHECK(level().first == 0.0f);
-    REQUIRE(b.post(engine::ParamChange {id("track.solo"), 1, 0.0f, 0}));
-    REQUIRE(b.post(engine::ParamChange {id("track.volume"), 1 << 4, 0.0f, 0})); // scene 2: not the current scene
+    REQUIRE(b.post(engine::ParamChange{id("track.solo"), 1, 0.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("track.volume"), 1 << 4, 0.0f, 0})); // scene 2: not the current scene
     CHECK(level().first == Catch::Approx(0.25).epsilon(0.01));
     for (const char* p : {"track.sendAmount", "track.sendChannel", "mixer.sendReturnVolume", "mixer.headphoneVolume",
                           "mixer.softLimiter", "mixer.masterLimiter"})
     {
         INFO(p);
-        CHECK(b.post(engine::ParamChange {id(p), 0, 1.0f, 0})); // bound: accepted
+        CHECK(b.post(engine::ParamChange{id(p), 0, 1.0f, 0})); // bound: accepted
     }
     enginetest::render(*e, 640, 64);
 }
@@ -78,18 +86,16 @@ TEST_CASE("mixer.params: the catalogue's ids, ranges, defaults, CCs and lock fla
         core::ParamScope scope;
     };
     using S = core::ParamScope;
-    for (const Row row : {Row {"track.volume", 0, 127, 100, 7, true, S::Track},
-                          Row {"track.pan", -64, 64, 0, 10, true, S::Track},
-                          Row {"track.sendAmount", 0, 127, 0, 17, true, S::Track},
-                          Row {"track.mute", 0, 1, 0, 18, true, S::Track},
-                          Row {"track.solo", 0, 1, 0, -1, false, S::Track},
-                          Row {"track.sendChannel", 0, 1, 0, -1, false, S::Track},
-                          Row {"mixer.masterVolume", 0, 127, 100, -1, false, S::Project},
-                          Row {"mixer.sendReturnVolume", 0, 127, 100, -1, false, S::Project},
-                          Row {"mixer.headphoneVolume", 0, 127, 100, -1, false, S::Project},
-                          Row {"mixer.softLimiter", 0, 1, 0, -1, false, S::Project},
-                          Row {"mixer.masterLimiter", 0, 1, 0, -1, false, S::Global},
-                          Row {"mixer.outputTrim", 0, 1023, 1023, -1, false, S::Global}})
+    for (const Row row :
+         {Row{"track.volume", 0, 127, 100, 7, true, S::Track}, Row{"track.pan", -64, 64, 0, 10, true, S::Track},
+          Row{"track.sendAmount", 0, 127, 0, 17, true, S::Track}, Row{"track.mute", 0, 1, 0, 18, true, S::Track},
+          Row{"track.solo", 0, 1, 0, -1, false, S::Track}, Row{"track.sendChannel", 0, 1, 0, -1, false, S::Track},
+          Row{"mixer.masterVolume", 0, 127, 100, -1, false, S::Project},
+          Row{"mixer.sendReturnVolume", 0, 127, 100, -1, false, S::Project},
+          Row{"mixer.headphoneVolume", 0, 127, 100, -1, false, S::Project},
+          Row{"mixer.softLimiter", 0, 1, 0, -1, false, S::Project},
+          Row{"mixer.masterLimiter", 0, 1, 0, -1, false, S::Global},
+          Row{"mixer.outputTrim", 0, 1023, 1023, -1, false, S::Global}})
     {
         INFO(row.id);
         const auto* s = r.find(row.id);
@@ -102,7 +108,8 @@ TEST_CASE("mixer.params: the catalogue's ids, ranges, defaults, CCs and lock fla
         CHECK(s->scope == row.scope);
     }
     char buf[32];
-    auto fmt = [&](const char* p, float v) {
+    auto fmt = [&](const char* p, float v)
+    {
         const int n = r.find(p)->formatValue(v, buf, sizeof buf);
         return std::string(buf, static_cast<std::size_t>(n));
     };

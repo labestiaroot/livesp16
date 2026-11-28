@@ -1,6 +1,7 @@
 // Flanger behaviour and quirks (spec flanger.md FX-220…224, FX-260…263, FX-280…282). The bit-exact
 // comparison with the research model is tests/golden/flanger (Reference profile); these tests pin the documented
-// differences of the Sixteen profile (one per quirk flag), the delay-dependent gain, the lifecycle and the registration.
+// differences of the Sixteen profile (one per quirk flag), the delay-dependent gain, the lifecycle and the
+// registration.
 #include "tests/unit/fx_mod/ModTestUtil.h"
 
 #include "core/params/ParamRegistry.h"
@@ -101,7 +102,7 @@ TEST_CASE("quirk_flanger: F026 change trap — a first RATE of 0.5 keeps the con
     collect(ref, 1, dl, dr);
     collect(six, 1, dl, dr);
     CHECK(ref.rateHz() == std::bit_cast<float>(0x3dcccccdu)); // 0.1 Hz
-    CHECK(six.rateHz() == 50.0f * 0.01f);                      // rint(50.5) = 50 → 0.50 Hz (FX-056)
+    CHECK(six.rateHz() == 50.0f * 0.01f);                     // rint(50.5) = 50 → 0.50 Hz (FX-056)
 }
 
 TEST_CASE("flanger: the delay-dependent gain has a strict 48-sample knee (FX-223)", "[fx_mod][flanger]")
@@ -136,7 +137,7 @@ TEST_CASE("flanger: no start-up mute, rates, feedback law, reset keeps y_prev an
     f.setParam(4, 1.0f);
     CHECK(f.feedback() == std::bit_cast<float>(0x3f7d70a3u)); // the 0.99 literal, at once
     const auto inL = noise(40 * N, 7), inR = noise(40 * N, 8);
-    (void) runDirect(f, inL, inR, 44100.0);
+    (void)runDirect(f, inL, inR, 44100.0);
     const float fb = f.feedback(), counter = f.oscillator().counter();
     f.reset();
     CHECK(f.feedback() == fb);

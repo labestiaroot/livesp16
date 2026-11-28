@@ -37,7 +37,10 @@ struct Buffers
         b.gains[i] = 1.0f + n.next();
 }
 
-[[maybe_unused]] bool same(const float* a, const float* b) { return std::memcmp(a, b, sizeof(float) * kN) == 0; }
+[[maybe_unused]] bool same(const float* a, const float* b)
+{
+    return std::memcmp(a, b, sizeof(float) * kN) == 0;
+}
 
 [[maybe_unused]] void checkMeter(const k::StereoMeter& a, const k::StereoMeter& b)
 {
@@ -60,7 +63,8 @@ TEST_CASE("mixer.kernels: the strip kernel's 8 variants match the scalar referen
         auto a = std::make_unique<Buffers>(), b = std::make_unique<Buffers>();
         fill(*a, noise);
         *b = *a;
-        auto args = [&](Buffers& x) {
+        auto args = [&](Buffers& x)
+        {
             k::StripArgs s;
             s.l = x.l;
             s.r = x.r;
@@ -95,14 +99,15 @@ TEST_CASE("mixer.kernels: unity sum, ramp fill and meters match the scalar refer
     auto a = std::make_unique<Buffers>(), b = std::make_unique<Buffers>();
     fill(*a, noise);
     *b = *a;
-    checkMeter(k::scalar::unity(a->l, a->r, a->mainL, a->mainR, kN), k::neon::unity(b->l, b->r, b->mainL, b->mainR, kN));
+    checkMeter(k::scalar::unity(a->l, a->r, a->mainL, a->mainR, kN),
+               k::neon::unity(b->l, b->r, b->mainL, b->mainR, kN));
     CHECK(same(a->mainL, b->mainL));
     CHECK(same(a->mainR, b->mainR));
     checkMeter(k::scalar::meter(a->l, a->r, kN), k::neon::meter(a->l, a->r, kN));
 
     // Ramp lanes: idle, ramping through the block, starting mid-block, ending mid-block, waiting past the block.
-    k::Ramp4 s {};
-    const std::array<std::array<int, 2>, 4> spans {{{0, 0}, {0, 65}, {20, 65}, {5, 37}}};
+    k::Ramp4 s{};
+    const std::array<std::array<int, 2>, 4> spans{{{0, 0}, {0, 65}, {20, 65}, {5, 37}}};
     for (int lane = 0; lane < 4; ++lane)
     {
         s.cur[lane] = 1.0f - 0.1f * static_cast<float>(lane);

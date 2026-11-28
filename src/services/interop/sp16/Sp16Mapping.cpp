@@ -87,10 +87,14 @@ std::string_view className(ValueClass c) noexcept
 {
     switch (c)
     {
-        case ValueClass::Raw: return "raw";
-        case ValueClass::Norm: return "norm";
-        case ValueClass::Frames: return "frames";
-        case ValueClass::NormOrIndex: return "normOrIndex";
+    case ValueClass::Raw:
+        return "raw";
+    case ValueClass::Norm:
+        return "norm";
+    case ValueClass::Frames:
+        return "frames";
+    case ValueClass::NormOrIndex:
+        return "normOrIndex";
     }
     return "raw";
 }
@@ -101,8 +105,8 @@ const ParamIndexMap& ParamIndexMap::builtin()
     {
         ParamIndexMap m;
         for (int k = 0; k < 23; ++k)
-            m.ordinals[static_cast<std::size_t>(k)] = {k, kBuiltin[k].param, kBuiltin[k].cls, kBuiltin[k].high,
-                                                        kBuiltin[k].scale, true, kBuiltin[k].basis};
+            m.ordinals[static_cast<std::size_t>(k)] = {
+                k, kBuiltin[k].param, kBuiltin[k].cls, kBuiltin[k].high, kBuiltin[k].scale, true, kBuiltin[k].basis};
         m.pathAliases["%Smp"] = {"Samples"};                           // observed (every sample of a real project)
         m.pathAliases["%Tmp"] = {"Samples", "Samples/Tmp", "Tmp", ""}; // guess: the alias's folder is not documented
         m.volumes["$Int0"] = "";                                       // the chosen disk root (research)
@@ -188,7 +192,7 @@ Result<ParamIndexMap> ParamIndexMap::parse(std::string_view json)
     const auto* list = root.getProperty("ordinals", juce::var()).getArray();
     if (list == nullptr)
         return R::failure("\"ordinals\" is not an array");
-    std::array<bool, 23> seen {};
+    std::array<bool, 23> seen{};
     for (const auto& e : *list)
     {
         if (! e.isObject() || ! e.hasProperty("ordinal"))
@@ -272,7 +276,7 @@ struct FxRow
     core::model::EffectType type;
     std::array<int, 6> idx;
 };
-constexpr std::array<int, 6> kGenericFx {11, 12, 13, -1, -1, 16};
+constexpr std::array<int, 6> kGenericFx{11, 12, 13, -1, -1, 16};
 constexpr FxRow kFxRows[] = {
     {core::model::EffectType::Chorus, {0, 1, 2, 3, -1, 4}}, // observed: sub-slot 5 is stored as 4
     {core::model::EffectType::Flanger, {5, 6, 7, 8, 9, 10}},
@@ -350,17 +354,28 @@ std::string_view ImportLog::kindName(Kind k) noexcept
 {
     switch (k)
     {
-        case Kind::EnumUnmapped: return "enum-unmapped";
-        case Kind::OrdinalUnmapped: return "ordinal-unmapped";
-        case Kind::Opaque: return "opaque-kept";
-        case Kind::SampleMissing: return "sample-missing";
-        case Kind::ModelLacks: return "model-lacks";
-        case Kind::UnknownNode: return "unknown-node";
-        case Kind::UnknownProp: return "unknown-prop";
-        case Kind::TypeMismatch: return "type-mismatch";
-        case Kind::Clamped: return "clamped";
-        case Kind::Guessed: return "guessed";
-        case Kind::Structure: return "structure";
+    case Kind::EnumUnmapped:
+        return "enum-unmapped";
+    case Kind::OrdinalUnmapped:
+        return "ordinal-unmapped";
+    case Kind::Opaque:
+        return "opaque-kept";
+    case Kind::SampleMissing:
+        return "sample-missing";
+    case Kind::ModelLacks:
+        return "model-lacks";
+    case Kind::UnknownNode:
+        return "unknown-node";
+    case Kind::UnknownProp:
+        return "unknown-prop";
+    case Kind::TypeMismatch:
+        return "type-mismatch";
+    case Kind::Clamped:
+        return "clamped";
+    case Kind::Guessed:
+        return "guessed";
+    case Kind::Structure:
+        return "structure";
     }
     return "?";
 }

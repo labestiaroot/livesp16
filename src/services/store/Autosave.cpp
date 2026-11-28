@@ -39,7 +39,10 @@ Autosave::Autosave(core::CommandBus& bus, services::library::Workers& workers, C
     changesSub_ = bus_.observe("", [this](const core::ChangeSet&) { ++changes_; });
 }
 
-Autosave::~Autosave() { *alive_ = false; }
+Autosave::~Autosave()
+{
+    *alive_ = false;
+}
 
 juce::File Autosave::fileFor(const juce::File& folder, const juce::String& name)
 {
@@ -73,7 +76,8 @@ void Autosave::tick(double nowMs, bool playing)
     }
     if (! pendingSinceMs_)
         pendingSinceMs_ = nowMs; // the oldest change not autosaved yet
-    const double interval = playing ? std::max(config_.playingIntervalMs, config_.idleIntervalMs) : config_.idleIntervalMs;
+    const double interval =
+        playing ? std::max(config_.playingIntervalMs, config_.idleIntervalMs) : config_.idleIntervalMs;
     if (nowMs - *pendingSinceMs_ >= interval)
         start();
 }
@@ -104,6 +108,8 @@ void Autosave::start()
     if (! snapshot_)
         snapshot_ = std::make_shared<model::Project>();
     *snapshot_ = core::commands::project(bus_); // the message-thread cost (bench_project `snapshot`)
+    if (captureRuntimeState)
+        captureRuntimeState(*snapshot_);
 
     const auto target = file();
     // PRJ-031: never the user's project (the folder is System/autosave; refuse a target inside the bundle anyway).
@@ -137,7 +143,7 @@ void Autosave::start()
                 ++writes_;
             else
             {
-                writtenAt_ = ~std::uint64_t {0}; // still unsaved: retry after another interval
+                writtenAt_ = ~std::uint64_t{0}; // still unsaved: retry after another interval
                 pendingSinceMs_ = lastNowMs_;
             }
             if (staleAfterWrite_) // the user saved while it was written
@@ -181,7 +187,7 @@ std::string Autosave::encode(const model::Project& project, const juce::String& 
     out += ",\n\"root\": {";
     const std::string* meta = nullptr;
     const std::string* proj = nullptr;
-    std::array<const std::string*, model::kScenes> scenes {};
+    std::array<const std::string*, model::kScenes> scenes{};
     for (const auto& f : files)
     {
         if (f.name == "meta.json")

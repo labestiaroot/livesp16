@@ -21,12 +21,18 @@ public:
     bool dirty(double nowMs) const override;
     // The tile model of track t at nowMs (also used by the tests).
     TrackTileModel model(int track, const UiContext&) const noexcept;
+    bool split8x8() const noexcept { return split8x8_; }
+    void setSplit8x8(bool on) noexcept { split8x8_ = on; }
 
 private:
     void bindStripForMode() const;
     void swapSelection(int picked);
+    void toggleSplit8x8();
+    void drawSplit8x8(DrawList&, const UiContext&) const;
+    int splitTrackAt(float x, float y) const noexcept;
     int sourceScene_ = -1;
     int sourceTrack_ = 0;
+    bool split8x8_ = false;
     ShellApi* shell_;
     UiState* state_;
     TrackTileModel::Variant variant_;

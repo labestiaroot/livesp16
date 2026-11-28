@@ -39,10 +39,10 @@
 
 namespace engine::fx::dsp::afs
 {
-constexpr int kBlock = 64;            // base-rate frames per call (engine block)
-constexpr int kOver = 2 * kBlock;     // internal frames per block
-constexpr int kHalfK = 16;            // half-band: 2K odd taps per phase, 4K − 1 = 63 taps
-constexpr int kPhaseTaps = 2 * kHalfK; // 32
+constexpr int kBlock = 64;               // base-rate frames per call (engine block)
+constexpr int kOver = 2 * kBlock;        // internal frames per block
+constexpr int kHalfK = 16;               // half-band: 2K odd taps per phase, 4K − 1 = 63 taps
+constexpr int kPhaseTaps = 2 * kHalfK;   // 32
 constexpr int kLatency = 2 * kHalfK - 1; // up (K) + down (K − 1) base-rate samples = 31
 
 // The odd-phase taps of the half-band: kHalfbandOdd[j] = h[2j] of the 63-tap prototype (symmetric, Σ = 0.5); the
@@ -51,9 +51,9 @@ extern const float kHalfbandOdd[kPhaseTaps];
 
 // Saturator constants (see the file comment).
 constexpr float kSatClamp = 2.25f;
-constexpr float kSatA = 0.13168724f;  // 2 / (3 c²)
+constexpr float kSatA = 0.13168724f;   // 2 / (3 c²)
 constexpr float kSatB = 0.0078036881f; // 1 / (5 c⁴)
-constexpr float kSatMax = 1.2f;         // sat(±c)
+constexpr float kSatMax = 1.2f;        // sat(±c)
 
 // Scalar saturators (the reference; the NEON lanes do the same operations in the same order). saturateInner: for
 // |v| ≤ c only (the inputs of stages 2–4, see the file comment).
@@ -73,17 +73,17 @@ inline float saturate(float v) noexcept
 // Per-internal-sample coefficients of one block (written by the coefficient pass, read by the ladder kernels).
 struct alignas(16) LadderCoefs
 {
-    float g[kOver];     // G = g/(1 + g), g = tan(π·fc/fs2)
-    float g2[kOver];    // G²
-    float g3[kOver];    // G³
-    float inv[kOver];   // 1/(1 + k·G⁴), k = feedback 0 … 4.6
-    float kio[kOver];   // k·inv·(1 − G)
+    float g[kOver];   // G = g/(1 + g), g = tan(π·fc/fs2)
+    float g2[kOver];  // G²
+    float g3[kOver];  // G³
+    float inv[kOver]; // 1/(1 + k·G⁴), k = feedback 0 … 4.6
+    float kio[kOver]; // k·inv·(1 − G)
 };
 
 // Ladder state, L/R: s[stage][channel].
 struct LadderState
 {
-    float s[4][2] {};
+    float s[4][2]{};
     void clear() noexcept
     {
         for (auto& st : s)
@@ -95,9 +95,9 @@ struct LadderState
 // odd-phase history (2K − 1 + kBlock) and the even-phase delay line (K − 1 + kBlock).
 struct alignas(16) HalfbandState
 {
-    float up[2][kPhaseTaps - 1 + kBlock] {};
-    float downOdd[2][kPhaseTaps - 1 + kBlock] {};
-    float downEven[2][kHalfK - 1 + kBlock] {};
+    float up[2][kPhaseTaps - 1 + kBlock]{};
+    float downOdd[2][kPhaseTaps - 1 + kBlock]{};
+    float downEven[2][kHalfK - 1 + kBlock]{};
     void clear() noexcept;
 };
 
@@ -106,7 +106,7 @@ struct alignas(16) HalfbandState
 struct HighPass
 {
     float g = 0, r2g = 0, h = 1;
-    float s1[2] {}, s2[2] {};
+    float s1[2]{}, s2[2]{};
     void setCutoff(double hz, double sampleRate) noexcept; // message or audio thread, once per block (libm, double)
     void clear() noexcept;
 };
@@ -117,7 +117,8 @@ namespace scalar
 void upsample(HalfbandState& st, const float* inL, const float* inR, float* out) noexcept;
 // in/out: kOver interleaved L/R frames; noise[2i + c] is added to the ladder input (−120 dBFS seed, kick-starts
 // self-oscillation and keeps the states out of the denormal range).
-void ladder(LadderState& st, const LadderCoefs& c, const float* in, const float* noise, float* out, bool twoPole) noexcept;
+void ladder(LadderState& st, const LadderCoefs& c, const float* in, const float* noise, float* out,
+            bool twoPole) noexcept;
 // in: kOver interleaved L/R frames; out: kBlock frames per channel.
 void downsample(HalfbandState& st, const float* in, float* outL, float* outR) noexcept;
 void highPass(HighPass& hp, float* l, float* r, int n) noexcept;
@@ -127,7 +128,8 @@ void highPass(HighPass& hp, float* l, float* r, int n) noexcept;
 namespace neon
 {
 void upsample(HalfbandState& st, const float* inL, const float* inR, float* out) noexcept;
-void ladder(LadderState& st, const LadderCoefs& c, const float* in, const float* noise, float* out, bool twoPole) noexcept;
+void ladder(LadderState& st, const LadderCoefs& c, const float* in, const float* noise, float* out,
+            bool twoPole) noexcept;
 void downsample(HalfbandState& st, const float* in, float* outL, float* outR) noexcept;
 void highPass(HighPass& hp, float* l, float* r, int n) noexcept;
 } // namespace neon

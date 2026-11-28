@@ -183,8 +183,8 @@ void listDirection(snd_ctl_t* ctl, int card, int device, const std::string& card
             }
         if (! merged)
         {
-            io::midi::PortInfo p {id, name, stream == SND_RAWMIDI_STREAM_INPUT, stream == SND_RAWMIDI_STREAM_OUTPUT,
-                                  first ? unitmidi::fixedSlot(unit) : -1};
+            io::midi::PortInfo p{id, name, stream == SND_RAWMIDI_STREAM_INPUT, stream == SND_RAWMIDI_STREAM_OUTPUT,
+                                 first ? unitmidi::fixedSlot(unit) : -1};
             out.push_back(p);
         }
     }
@@ -232,9 +232,12 @@ public:
             usbMode_->tick();
         }
         // The unit's ports first (DIN, then USB), whatever their card numbers.
-        std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
-            return static_cast<unsigned>(a.slot) < static_cast<unsigned>(b.slot); // −1 (any other port) sorts last
-        });
+        std::stable_sort(out.begin(), out.end(),
+                         [](const auto& a, const auto& b)
+                         {
+                             return static_cast<unsigned>(a.slot) <
+                                    static_cast<unsigned>(b.slot); // −1 (any other port) sorts last
+                         });
         return out;
     }
     // On the unit (its DIN card is there for good): slots 0 and 1 stay DIN's and USB's, the gadget in storage mode too.
@@ -285,7 +288,10 @@ private:
     std::unique_ptr<unitmidi::UsbMidiMode> usbMode_; // the unit only
 };
 
-std::unique_ptr<io::midi::PortProvider> makeAlsaRawMidi() { return std::make_unique<AlsaRawMidiProvider>(); }
+std::unique_ptr<io::midi::PortProvider> makeAlsaRawMidi()
+{
+    return std::make_unique<AlsaRawMidiProvider>();
+}
 } // namespace
 } // namespace platform
 

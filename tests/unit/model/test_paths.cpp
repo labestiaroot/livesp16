@@ -30,7 +30,8 @@ ParamSpec spec(std::string_view id, ParamScope scope, bool lockable = false)
 // A registry with one spec of every path form.
 ParamRegistry& formsRegistry()
 {
-    static ParamRegistry r = [] {
+    static ParamRegistry r = []
+    {
         ParamRegistry reg;
         reg.add(spec("track.volume", ParamScope::Track, true));
         reg.add(spec("playback.pitch", ParamScope::Track, true));
@@ -67,14 +68,14 @@ std::map<std::string, std::size_t> roundTripAll(const ParamRegistry& r)
     const auto all = r.all();
     for (std::size_t i = 0; i < all.size(); ++i)
     {
-        const core::ParamId id {static_cast<std::uint16_t>(i)};
+        const core::ParamId id{static_cast<std::uint16_t>(i)};
         int formatted = 0;
         for (auto scope : {Scope::Project, Scope::Scene, Scope::Track, Scope::Pattern, Scope::Step, Scope::InsertFx,
                            Scope::SendFx, Scope::MasterFx})
             for (const auto& ix : idx)
                 for (std::uint8_t slot : {0, 1})
                 {
-                    const ParamPath p {scope, ix[0], ix[1], ix[2], ix[3], slot, id};
+                    const ParamPath p{scope, ix[0], ix[1], ix[2], ix[3], slot, id};
                     const auto text = formatPath(p, r);
                     if (text.empty())
                         continue;
@@ -185,13 +186,28 @@ TEST_CASE("paths of every scope form parse and format", "[model][path]")
 TEST_CASE("malformed or mismatched paths are rejected", "[model][path]")
 {
     const auto& r = formsRegistry();
-    for (std::string_view bad : {"", "scene[16].colour", "scene[3].track[16].volume", "scene[-1].colour",
-                                 "scene[03].colour", "scene[3]colour", "scene[3].colour.", "scene[].colour",
-                                 "scene[3].track[7].volume.x", "scene[3].track[7].insertFx[2].chorus.rate",
-                                 "scene[3].track[7].insertFx[0].params[2]", "scene[3].pattern[1].step[64].track[0].volume",
-                                 "scene[3].pattern[1].step[1].volume", "tempo", "project.tempo", "settings.padCurve",
-                                 "preferences.padCurve", "track.volume", "scene[3].track[7].Volume",
-                                 "scene[3 ].colour", "scene[1000].colour", "scene[3].sendFx.compressor.ratio"})
+    for (std::string_view bad : {"",
+                                 "scene[16].colour",
+                                 "scene[3].track[16].volume",
+                                 "scene[-1].colour",
+                                 "scene[03].colour",
+                                 "scene[3]colour",
+                                 "scene[3].colour.",
+                                 "scene[].colour",
+                                 "scene[3].track[7].volume.x",
+                                 "scene[3].track[7].insertFx[2].chorus.rate",
+                                 "scene[3].track[7].insertFx[0].params[2]",
+                                 "scene[3].pattern[1].step[64].track[0].volume",
+                                 "scene[3].pattern[1].step[1].volume",
+                                 "tempo",
+                                 "project.tempo",
+                                 "settings.padCurve",
+                                 "preferences.padCurve",
+                                 "track.volume",
+                                 "scene[3].track[7].Volume",
+                                 "scene[3 ].colour",
+                                 "scene[1000].colour",
+                                 "scene[3].sendFx.compressor.ratio"})
     {
         INFO(std::string(bad));
         CHECK_FALSE(parsePath(bad, r).has_value());
@@ -205,7 +221,7 @@ TEST_CASE("malformed or mismatched paths are rejected", "[model][path]")
     CHECK(formatPath({Scope::Track, 16, 0, 0, 0, 0, vol}, r).empty());
     CHECK(formatPath({Scope::Step, 0, 0, 0, 64, 0, vol}, r).empty());
     CHECK(formatPath({Scope::Track, 0, 0, 0, 0, 0, {}}, r).empty());
-    CHECK(formatPath({Scope::Track, 0, 0, 0, 0, 0, core::ParamId {999}}, r).empty());
+    CHECK(formatPath({Scope::Track, 0, 0, 0, 0, 0, core::ParamId{999}}, r).empty());
 }
 
 TEST_CASE("every path form round-trips and no two specs share a path", "[model][path]")

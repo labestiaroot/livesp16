@@ -15,15 +15,43 @@ using model::ParamPath;
 using model::Project;
 using model::Scope;
 
-model::Track& at(Project& p, const ParamPath& a) { return p.scenes[a.scene & 15].tracks[a.track & 15]; }
+model::Track& at(Project& p, const ParamPath& a)
+{
+    return p.scenes[a.scene & 15].tracks[a.track & 15];
+}
 
-bool& muteField(Project& p, const ParamPath& a) { return at(p, a).mute; }
-bool& soloField(Project& p, const ParamPath& a) { return at(p, a).solo; }
-model::TrackMode& modeField(Project& p, const ParamPath& a) { return at(p, a).mode; }
-model::TriggerMode& triggerField(Project& p, const ParamPath& a) { return at(p, a).triggerMode; }
-int& chokeField(Project& p, const ParamPath& a) { return at(p, a).chokeGroup; }
-int& colourField(Project& p, const ParamPath& a) { return at(p, a).colour; }
-bool& velocityField(Project& p, const ParamPath& a) { return at(p, a).ampEnv.velocitySensitive; }
+bool& muteField(Project& p, const ParamPath& a)
+{
+    return at(p, a).mute;
+}
+bool& soloField(Project& p, const ParamPath& a)
+{
+    return at(p, a).solo;
+}
+model::TrackMode& modeField(Project& p, const ParamPath& a)
+{
+    return at(p, a).mode;
+}
+model::TriggerMode& triggerField(Project& p, const ParamPath& a)
+{
+    return at(p, a).triggerMode;
+}
+int& chokeField(Project& p, const ParamPath& a)
+{
+    return at(p, a).chokeGroup;
+}
+int& colourField(Project& p, const ParamPath& a)
+{
+    return at(p, a).colour;
+}
+bool& velocityField(Project& p, const ParamPath& a)
+{
+    return at(p, a).ampEnv.velocitySensitive;
+}
+model::PluginTrack& pluginField(Project& p, const ParamPath& a)
+{
+    return at(p, a).plugin;
+}
 bool& patternMuteField(Project& p, const ParamPath& a)
 {
     return p.scenes[a.scene & 15].patterns[a.pattern & 15].trackMutes[a.track & 15];
@@ -34,13 +62,14 @@ struct Field
 {
     std::string_view tail, id, label;
 };
-constexpr Field kMute {"mute", "track.mute", "MUTE"};
-constexpr Field kMode {"mode", "track.mode", "TRACK TYPE"};
-constexpr Field kTrigger {"triggerMode", "track.triggerMode", "TRIGGER MODE"};
-constexpr Field kChoke {"chokeGroup", "track.chokeGroup", "CHOKE"};
-constexpr Field kColour {"padColor", "track.padColor", "PAD COLOR"};
-constexpr Field kVelocity {"padVelocity", "track.padVelocity", "VELOCITY"};
-constexpr Field kSolo {"solo", "track.solo", "SOLO"}; // not in kFields: ui::forwardModelChanges posts it
+constexpr Field kMute{"mute", "track.mute", "MUTE"};
+constexpr Field kMode{"mode", "track.mode", "TRACK TYPE"};
+constexpr Field kTrigger{"triggerMode", "track.triggerMode", "TRIGGER MODE"};
+constexpr Field kChoke{"chokeGroup", "track.chokeGroup", "CHOKE"};
+constexpr Field kColour{"padColor", "track.padColor", "PAD COLOR"};
+constexpr Field kVelocity{"padVelocity", "track.padVelocity", "VELOCITY"};
+constexpr Field kSolo{"solo", "track.solo", "SOLO"};                // not in kFields: ui::forwardModelChanges posts it
+constexpr Field kPlugin{"plugin", "track.plugin", "SELECT PLUGIN"}; // not in kFields: plugin host swaps audio node
 constexpr const Field* kFields[] = {&kMute, &kMode, &kTrigger, &kChoke, &kColour, &kVelocity};
 
 std::string pathOf(int scene, int track, std::string_view tail)
@@ -53,7 +82,7 @@ std::string pathOf(int scene, int track, std::string_view tail)
 
 ParamPath trackAt(int scene, int track)
 {
-    ParamPath p {};
+    ParamPath p{};
     p.scope = Scope::Track;
     p.scene = static_cast<std::uint8_t>(scene & 15);
     p.track = static_cast<std::uint8_t>(track & 15);
@@ -70,12 +99,13 @@ std::unique_ptr<Command> make(const Field& f, int scene, int track, typename Set
 // "scene[3].track[7].mute" → 3, 7, "mute"; false for any other shape.
 bool parseTrackPath(std::string_view s, int& scene, int& track, std::string_view& tail) noexcept
 {
-    auto number = [&s](std::string_view prefix, int& out) {
+    auto number = [&s](std::string_view prefix, int& out)
+    {
         if (s.substr(0, prefix.size()) != prefix)
             return false;
         s.remove_prefix(prefix.size());
         const auto r = std::from_chars(s.data(), s.data() + s.size(), out);
-        if (r.ec != std::errc {} || r.ptr == s.data() || r.ptr == s.data() + s.size() || *r.ptr != ']')
+        if (r.ec != std::errc{} || r.ptr == s.data() || r.ptr == s.data() + s.size() || *r.ptr != ']')
             return false;
         s.remove_prefix(static_cast<std::size_t>(r.ptr - s.data()) + 1);
         return true;
@@ -111,6 +141,10 @@ std::unique_ptr<Command> setPadVelocity(int scene, int track, bool velocitySensi
 {
     return make<bool>(kVelocity, scene, track, &velocityField, velocitySensitive);
 }
+std::unique_ptr<Command> setPlugin(int scene, int track, model::PluginTrack plugin)
+{
+    return make<model::PluginTrack>(kPlugin, scene, track, &pluginField, std::move(plugin));
+}
 
 bool isMuted(const Project& p, int scene, int track) noexcept
 {
@@ -122,7 +156,7 @@ std::unique_ptr<Command> setPatternMute(int scene, int pattern, int track, bool 
 {
     char buf[48];
     const int n = std::snprintf(buf, sizeof buf, "scene[%d].pattern[%d].mutes", scene & 15, pattern & 15);
-    ParamPath a {};
+    ParamPath a{};
     a.scope = Scope::Pattern;
     a.scene = static_cast<std::uint8_t>(scene & 15);
     a.pattern = static_cast<std::uint8_t>(pattern & 15);

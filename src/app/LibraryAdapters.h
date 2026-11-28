@@ -1,7 +1,8 @@
 // The BROWSE / PLAYBACK screens' local views (ui/screens/browse/BrowseSource.h, ui/screens/playback/SampleViews.h)
 // over the real sample library (services/library) and the document model. Only the composition root sees
 // both sides (ui and services never include each other), so the adapters live in app/. Message thread only.
-//   LibraryBrowseSource  BROWSE: roots/list/search/free space from SampleLibrary, LOAD through TrackLoader (one undoable
+//   LibraryBrowseSource  BROWSE: roots/list/search/free space from SampleLibrary, LOAD through TrackLoader (one
+//   undoable
 //                        loadSample command; TrackSampleSync swaps the buffer in), preview through PreviewService.
 //                        On the device BROWSE shows only the sampler's sample folders, as the stock firmware does:
 //                        "Samples [INTERNAL]" (the internal disk's stock Samples, "$Ext:INTERNAL") and "Samples [USB]"

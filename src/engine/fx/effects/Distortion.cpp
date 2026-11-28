@@ -18,16 +18,16 @@ namespace engine::fx
 {
 namespace
 {
-const float kTenth = 0.1f;                               // 0x3dcccccd
-const float kLo0 = std::bit_cast<float>(0x3d90fcbfu);     // 0.1 · 0.70794576 (init)
-const float kM3dB = std::bit_cast<float>(0x3f353befu);    // 0.70794576 = 10^(−3/20)
-const float k3ms = std::bit_cast<float>(0x3b449ba6u);     // 0.003
-const float kW20k = std::bit_cast<float>(0xc7f56fdbu);    // −2π·20000 (init only)
-const float kW50 = std::bit_cast<float>(0xc39d1463u);     // −2π·50 (init only)
-const float kM2Pi = std::bit_cast<float>(0xc0c90fdbu);    // −6.2831855 (setters)
+const float kTenth = 0.1f;                             // 0x3dcccccd
+const float kLo0 = std::bit_cast<float>(0x3d90fcbfu);  // 0.1 · 0.70794576 (init)
+const float kM3dB = std::bit_cast<float>(0x3f353befu); // 0.70794576 = 10^(−3/20)
+const float k3ms = std::bit_cast<float>(0x3b449ba6u);  // 0.003
+const float kW20k = std::bit_cast<float>(0xc7f56fdbu); // −2π·20000 (init only)
+const float kW50 = std::bit_cast<float>(0xc39d1463u);  // −2π·50 (init only)
+const float kM2Pi = std::bit_cast<float>(0xc0c90fdbu); // −6.2831855 (setters)
 constexpr float kFMin = 50.0f, kFMax = 20000.0f, kGMax = 100.0f;
-const float k07 = std::bit_cast<float>(0x3f333333u);      // 0.7
-const float k005 = std::bit_cast<float>(0x3d4ccccdu);     // 0.05
+const float k07 = std::bit_cast<float>(0x3f333333u);  // 0.7
+const float k005 = std::bit_cast<float>(0x3d4ccccdu); // 0.05
 
 float expf32(float x) noexcept // glibc expf in the reference; exp in double rounded once here (crmath.expf)
 {

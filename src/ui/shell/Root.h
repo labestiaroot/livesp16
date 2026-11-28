@@ -31,7 +31,7 @@ struct RootContext
     engine::EngineBridge* bridge = nullptr;        // parameter changes out, meters/playhead in
     std::function<void(const std::string&)> log{}; // one app log line (input tracing)
     // Added for the model-backed document (members may be added):
-    ParamAccess* values = nullptr;                  // the model-backed values (ModelParamAccess); null = local values
+    ParamAccess* values = nullptr; // the model-backed values (ModelParamAccess); null = local values
     std::function<void(UiState&, double nowMs)> beforeFrame{}; // fills the state from the model before each frame
 };
 

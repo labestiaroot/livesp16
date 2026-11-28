@@ -58,12 +58,15 @@ Stats timeBlocks(engine::Engine& e, int blocks, int period)
 
 void report(const char* name, double budget, const Stats& s)
 {
-    std::printf("BENCH %s budget=%.0f cycles/block measured avg=%.0f p50=%.0f p95=%.0f max=%.0f (host ns @ 1 GHz)\n", name,
-                budget, s.avg, s.p50, s.p95, s.max);
+    std::printf("BENCH %s budget=%.0f cycles/block measured avg=%.0f p50=%.0f p95=%.0f max=%.0f (host ns @ 1 GHz)\n",
+                name, budget, s.avg, s.p50, s.p95, s.max);
     bench::record(name, budget, s.p50, s.p95); // standard line + regression baseline
 }
 
-engine::EngineSetup noParams() { return {}; }
+engine::EngineSetup noParams()
+{
+    return {};
+}
 } // namespace
 
 TEST_CASE("engine_empty: 16 silent tracks, 2 idle inserts each, per 64-frame block", "[bench][engine]")
@@ -103,7 +106,8 @@ TEST_CASE("engine_meters: NEON peak + sum of squares vs scalar, 2 × 64 frames",
         sink = sink + engine::simd::peakSum(block[0], 64).peak + engine::simd::peakSum(block[1], 64).sumSquares;
     auto t1 = clock::now();
     for (int i = 0; i < reps; ++i)
-        sink = sink + engine::simd::scalar::peakSum(block[0], 64).peak + engine::simd::scalar::peakSum(block[1], 64).sumSquares;
+        sink = sink + engine::simd::scalar::peakSum(block[0], 64).peak +
+               engine::simd::scalar::peakSum(block[1], 64).sumSquares;
     auto t2 = clock::now();
     const double active = std::chrono::duration<double, std::nano>(t1 - t0).count() / reps;
     const double scalar = std::chrono::duration<double, std::nano>(t2 - t1).count() / reps;

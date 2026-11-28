@@ -30,12 +30,18 @@ constexpr int kPositions = 128;              // 0 bottom … 127 top
 constexpr int kCentre = 64;                  // PITCH: no bend
 constexpr int kLeds = 8;
 
-constexpr Mode nextMode(Mode m) noexcept { return static_cast<Mode>((static_cast<int>(m) + 1) % kModes); }
+constexpr Mode nextMode(Mode m) noexcept
+{
+    return static_cast<Mode>((static_cast<int>(m) + 1) % kModes);
+}
 constexpr const char* modeName(Mode m) noexcept
 {
     return m == Mode::Pitch ? "PITCH" : m == Mode::Repeat ? "REPEAT" : m == Mode::User1 ? "USER1" : "USER2";
 }
-constexpr int clampPosition(int p) noexcept { return p < 0 ? 0 : (p > kPositions - 1 ? kPositions - 1 : p); }
+constexpr int clampPosition(int p) noexcept
+{
+    return p < 0 ? 0 : (p > kPositions - 1 ? kPositions - 1 : p);
+}
 
 // TriggerNow pad codes of the strip stream (see above).
 constexpr std::int8_t kStripPad = -16, kPressurePad = -17;
@@ -56,7 +62,10 @@ constexpr float bendCents(int value14, int bottomCents, int topCents) noexcept
 }
 
 // RIB-003 / OQ-21 (our choice): four equal zones from the bottom, 0 = 1/4 … 3 = 1/32 note.
-constexpr int repeatZone(int position) noexcept { return clampPosition(position) / 32; }
+constexpr int repeatZone(int position) noexcept
+{
+    return clampPosition(position) / 32;
+}
 constexpr double repeatQuarters(int zone) noexcept // the interval in quarter notes
 {
     return zone <= 0 ? 1.0 : zone == 1 ? 0.5 : zone == 2 ? 0.25 : 0.125;
@@ -74,7 +83,10 @@ constexpr float userValue(int position, float bottom01, float top01) noexcept
 
 // RIB-006 / UI-157: bit i = LED i (bottom → top). PITCH and USER light up to the touched segment (position / 16);
 // REPEAT lights its rate zone (two LEDs). shown = touched, or HOLD keeps a value.
-constexpr int ledSegment(int position) noexcept { return clampPosition(position) * kLeds / kPositions; }
+constexpr int ledSegment(int position) noexcept
+{
+    return clampPosition(position) * kLeds / kPositions;
+}
 constexpr std::uint8_t ledMask(Mode m, int position, bool shown) noexcept
 {
     if (! shown)

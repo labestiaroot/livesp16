@@ -41,8 +41,8 @@ enum class ParamScope : std::uint8_t
 // empty = no reference field (Sixteen-only parameter).
 struct StorageKey
 {
-    std::string_view key {};
-    std::string_view reference {};
+    std::string_view key{};
+    std::string_view reference{};
     constexpr std::string_view resolve(std::string_view id) const noexcept { return key.empty() ? id : key; }
 };
 
@@ -59,19 +59,19 @@ struct ParamSpec
     float minValue = 0.0f;
     float maxValue = 1.0f;
     float defaultValue = 0.0f;
-    float coarseStep = 1.0f; // per encoder detent
-    float fineStep = 1.0f;   // per detent with SHIFT
-    std::span<const std::string_view> enumLabels {}; // Enum: one label per integer value from minValue
-    std::string_view unit {};                         // appended in caption style
-    ParamFormatter format = nullptr;                  // null: default formatting by type
+    float coarseStep = 1.0f;                        // per encoder detent
+    float fineStep = 1.0f;                          // per detent with SHIFT
+    std::span<const std::string_view> enumLabels{}; // Enum: one label per integer value from minValue
+    std::string_view unit{};                        // appended in caption style
+    ParamFormatter format = nullptr;                // null: default formatting by type
     bool lockable = false;
     bool lfoTarget = false;
     bool stripTarget = false;
-    bool bipolar = false;          // value track fills from the centre
-    std::int16_t midiCc = -1;      // fixed reference CC, -1 = none
-    std::string_view featureFlag {}; // P3 extensions only
+    bool bipolar = false;                 // value track fills from the centre
+    std::int16_t midiCc = -1;             // fixed reference CC, -1 = none
+    std::string_view featureFlag{};       // P3 extensions only
     ParamScope scope = ParamScope::Track; // where the value lives (Global = preference, SET)
-    StorageKey storage {};                // file key (empty key = id)
+    StorageKey storage{};                 // file key (empty key = id)
 
     constexpr std::string_view storageKey() const noexcept { return storage.resolve(id); }
     constexpr bool isPreference() const noexcept { return scope == ParamScope::Global; }

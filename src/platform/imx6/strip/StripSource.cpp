@@ -6,8 +6,8 @@
 
 #include "io/controllers/StripSource.h"
 
-#include "core/util/ThreadRole.h"
 #include "ProjectIdentity.h"
+#include "core/util/ThreadRole.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 namespace platform::imx6
 {
@@ -32,7 +33,26 @@ double nowMs() noexcept
 }
 } // namespace
 
-StripSource::~StripSource() { stop(); }
+StripSource::~StripSource()
+{
+    if (target_)
+    {
+        std::lock_guard<core::PiMutex> lock(target_->mutex);
+        if (target_->source == this)
+            target_->source = nullptr;
+    }
+    stop();
+}
+
+void StripSource::bindTarget(std::shared_ptr<StripTarget> target) noexcept
+{
+    target_ = std::move(target);
+    if (target_)
+    {
+        std::lock_guard<core::PiMutex> lock(target_->mutex);
+        target_->source = this;
+    }
+}
 
 bool StripSource::start(std::string& info)
 {
@@ -45,11 +65,11 @@ bool StripSource::start(std::string& info)
     // Timer off first: the driver refuses bytes while it runs, and the stock app leaves it on (DriverIoctl.h).
     std::uint8_t reset = 1, timerOff = 0, timerOn = 1;
     std::uint32_t bytes = strip::kFrameBytes, interval = 3;
-    if (! driverIoctl(fd_, "cdc-strip", "timer off", reqSetTimer, &timerOff, info)
-        || ! driverIoctl(fd_, "cdc-strip", "strip reset", reqReset, &reset, info)
-        || ! driverIoctl(fd_, "cdc-strip", "set bytes", reqSetBytes, &bytes, info)
-        || ! driverIoctl(fd_, "cdc-strip", "set interval", reqSetInterval, &interval, info)
-        || ! driverIoctl(fd_, "cdc-strip", "timer on", reqSetTimer, &timerOn, info))
+    if (! driverIoctl(fd_, "cdc-strip", "timer off", reqSetTimer, &timerOff, info) ||
+        ! driverIoctl(fd_, "cdc-strip", "strip reset", reqReset, &reset, info) ||
+        ! driverIoctl(fd_, "cdc-strip", "set bytes", reqSetBytes, &bytes, info) ||
+        ! driverIoctl(fd_, "cdc-strip", "set interval", reqSetInterval, &interval, info) ||
+        ! driverIoctl(fd_, "cdc-strip", "timer on", reqSetTimer, &timerOn, info))
     {
         ::close(fd_);
         fd_ = -1;
@@ -83,11 +103,11 @@ void StripSource::stop()
 
 void StripSource::run()
 {
-    (void) core::threads::apply(core::threads::Role::Strip, "strip"); // core/util/ThreadRole.h
+    (void)core::threads::apply(core::threads::Role::Strip, "strip"); // core/util/ThreadRole.h
     std::uint8_t frame[strip::kFrameBytes];
     while (! quit_)
     {
-        pollfd p {fd_, POLLIN, 0};
+        pollfd p{fd_, POLLIN, 0};
         if (::poll(&p, 1, 100) <= 0)
             continue;
         const auto n = ::read(fd_, frame, sizeof frame);
@@ -98,13 +118,15 @@ void StripSource::run()
             continue;
         }
         frames_.fetch_add(1, std::memory_order_relaxed);
+        const auto sample = strip::decodeFrame(frame);
+        lastPos_.store(sample.position, std::memory_order_relaxed);
+        lastContact_.store(sample.contact, std::memory_order_relaxed);
         io::ControlEvent e;
         if (! decoder_.decode(frame, nowMs(), e))
             continue;
         events_.fetch_add(1, std::memory_order_relaxed);
         // The engine first (UI-118 latency path): Touch / Value = contact at the position, Release = lifted.
-        if (engine_ != nullptr
-            && ! engine_->push(io::stripTrigger(e.value, e.kind != io::ControlEvent::Kind::Release)))
+        if (engine_ != nullptr && ! engine_->push(io::stripTrigger(e.value, e.kind != io::ControlEvent::Kind::Release)))
             engineDropped_.fetch_add(1, std::memory_order_relaxed);
         if (! queue_.push(e))
             dropped_.fetch_add(1, std::memory_order_relaxed);

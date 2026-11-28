@@ -14,9 +14,9 @@ namespace ui
 struct ListItem
 {
     std::string_view label;
-    std::string_view group {};   // grouping header ("PLAYBACK"); empty = ungrouped
-    std::string_view icon {};    // icon id for the icon column
-    int value = 0;               // what selecting the row sets (enum index, ParamId, …)
+    std::string_view group{}; // grouping header ("PLAYBACK"); empty = ungrouped
+    std::string_view icon{};  // icon id for the icon column
+    int value = 0;            // what selecting the row sets (enum index, ParamId, …)
     bool enabled = true;
 };
 
@@ -26,11 +26,11 @@ using ListSourceFn = void (*)(std::string_view argument, std::vector<ListItem>& 
 struct ListSpec
 {
     std::string_view id, title;
-    std::string_view source;     // ListSourceRegistry key
-    std::string_view argument {};
+    std::string_view source; // ListSourceRegistry key
+    std::string_view argument{};
     bool grouped = false;
     bool iconColumn = false;
-    std::string_view binds {};   // ParamSpec id the selection writes, if any
+    std::string_view binds{}; // ParamSpec id the selection writes, if any
 };
 
 class ListSourceRegistry

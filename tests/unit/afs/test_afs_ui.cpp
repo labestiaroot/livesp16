@@ -21,7 +21,7 @@ TEST_CASE("afs.ui: the PROCESSOR page — buttons, MEASURE and the latency reado
     REQUIRE(h.shell->open("mixer.afs"));
     h.frame();
     CHECK(h.drewText("PROCESSOR"));
-    CHECK(h.drewText("--")); // not measured yet
+    CHECK(h.drewText("--"));                 // not measured yet
     CHECK(h.value("afs.processor") == 1.0f); // default EXTERNAL (the unit's own filter; MODEL without the loop)
 
     h.touch(240 + 120, 184 + 36); // MODEL

@@ -98,7 +98,8 @@ TEST_CASE("compressor_behaviour: the settled gain follows the static curve (FX-1
                         {
                             for (int i = 0; i < N; ++i, ++n)
                             {
-                                const double s = detect == 1 ? std::sin(2.0 * kPi * 1000.0 * static_cast<double>(n) / 44100.0) : 1.0;
+                                const double s =
+                                    detect == 1 ? std::sin(2.0 * kPi * 1000.0 * static_cast<double>(n) / 44100.0) : 1.0;
                                 l[i] = rr[i] = static_cast<float>(level * s);
                             }
                             r.block(l, rr, ol, orr);

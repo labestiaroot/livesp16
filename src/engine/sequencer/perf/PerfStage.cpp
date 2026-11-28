@@ -1,5 +1,7 @@
 #include "engine/sequencer/perf/PerfStage.h"
 
+#include <utility>
+
 namespace engine::sequencer::perf
 {
 namespace
@@ -76,7 +78,8 @@ void PerfStage::process(const BlockContext& ctx, const stages::BlockBuffers::Tim
     for (std::size_t i = 0; i < events.size(); ++i)
     {
         const auto& e = events[i];
-        const bool step = e.source == TriggerSource::Sequencer && (e.kind == TriggerKind::Full || e.kind == TriggerKind::Half);
+        const bool step =
+            e.source == TriggerSource::Sequencer && (e.kind == TriggerKind::Full || e.kind == TriggerKind::Half);
         if (! step && e.kind != TriggerKind::Full && e.kind != TriggerKind::Stop)
             continue;
         if (! step && retrig.pendingMask() == 0)
@@ -92,7 +95,8 @@ void PerfStage::process(const BlockContext& ctx, const stages::BlockBuffers::Tim
 
     const double stepSamples = stepSamplesAt(ctx.sampleRate > 0.0 ? ctx.sampleRate : sampleRate_, ctx.bpm);
     const int routerScene = router.scene();
-    auto cutScene = [&] {
+    auto cutScene = [&]
+    {
         for (std::uint32_t m = retrig.pendingMask(); m != 0; m &= m - 1)
             emitted_ += retrig.emitUntil(__builtin_ctz(m), sceneCut, router);
         retrig.cancelAll();
@@ -130,6 +134,19 @@ void PerfStage::process(const BlockContext& ctx, const stages::BlockBuffers::Tim
     if (sceneCut >= 0)
         cutScene();
     emitted_ += retrig.emitBlock(router);
+}
+
+void PerfStage::swapTracks(int scene, int a, int b) noexcept
+{
+    if (scene < 0 || scene >= kScenes || a < 0 || a >= kTracks || b < 0 || b >= kTracks || a == b)
+        return;
+    std::swap(tracks_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(a)],
+              tracks_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(b)]);
+    if (scene == scene_)
+    {
+        retrig.swapTracks(a, b);
+        dirty_ = static_cast<std::uint16_t>(dirty_ | (1u << a) | (1u << b));
+    }
 }
 
 void PerfStage::afterRouter(const trigger::TriggerRouter& router) noexcept

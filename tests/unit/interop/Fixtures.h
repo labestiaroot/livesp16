@@ -15,7 +15,10 @@
 
 namespace interop_test
 {
-inline juce::File sourceDir() { return juce::File(APP_SOURCE_DIR); }
+inline juce::File sourceDir()
+{
+    return juce::File(APP_SOURCE_DIR);
+}
 
 class TempRoot
 {
@@ -105,6 +108,6 @@ inline std::vector<std::byte> bytesOf(const juce::File& f)
 #define INTEROP_FIXTURE(var, name)                                                                                     \
     const auto var##Opt = ::interop_test::fixture(name);                                                               \
     if (! var##Opt)                                                                                                    \
-        SKIP("python3 not available: the synthetic fixtures cannot be generated");                                    \
+        SKIP("python3 not available: the synthetic fixtures cannot be generated");                                     \
     const auto& var = *var##Opt
 } // namespace interop_test

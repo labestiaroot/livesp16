@@ -22,7 +22,7 @@ public:
 
     void setEnabled(bool on) noexcept { toneEnabled_ = on; } // message thread, before start
     bool enabled() const noexcept { return toneEnabled_; }
-    void prepare(double sampleRate) noexcept;               // message thread (libm allowed)
+    void prepare(double sampleRate) noexcept; // message thread (libm allowed)
     void setVolumeIndex(float index, int rampSamples) noexcept;
     void trigger(std::uint8_t velocity) noexcept;
     // True when it wrote the block (tone on or a ping ringing); false = the track stays silent.
@@ -40,6 +40,6 @@ private:
     ParamSmoother gain_;
     float pingEnv_ = 0.0f, pingDecay_ = 0.0f;
     bool toneEnabled_ = true;
-    alignas(16) float gainBuf_[kBlockFrames] {};
+    alignas(16) float gainBuf_[kBlockFrames]{};
 };
 } // namespace engine::stages

@@ -24,10 +24,10 @@ struct Extras
     };
     struct Entry
     {
-        std::string key;   // codec-qualified: "native.<key>", "sp16.<node>"
+        std::string key; // codec-qualified: "native.<key>", "sp16.<node>"
         Encoding encoding = Encoding::Json;
         std::string value;
-        friend bool operator== (const Entry&, const Entry&) = default;
+        friend bool operator==(const Entry&, const Entry&) = default;
     };
     std::vector<Entry> entries;
 
@@ -50,6 +50,6 @@ struct Extras
             }
         entries.push_back({std::move(key), encoding, std::move(value)});
     }
-    friend bool operator== (const Extras&, const Extras&) = default;
+    friend bool operator==(const Extras&, const Extras&) = default;
 };
 } // namespace core::model

@@ -21,14 +21,15 @@ namespace
 constexpr int N = kBlockFrames;
 const float kRateMin = std::bit_cast<float>(0x3a8888a5u); // 0.00104167 (kernel slot 3 clamp)
 constexpr float kRateMax = 64.0f;
-const float kTenth = std::bit_cast<float>(0x3dcccccdu);   // 0.1
+const float kTenth = std::bit_cast<float>(0x3dcccccdu);     // 0.1
 const float kHundredth = std::bit_cast<float>(0x3c23d70au); // 0.01
-const float kMilli = std::bit_cast<float>(0x3a83126fu);   // 0.001
-const float kOff = std::bit_cast<float>(0x3e4ccccdu);     // 0.2
-const float kPh380 = std::bit_cast<float>(0x3b2c7692u);   // 1/380 (phase degrees → cycles)
-const float kPhMax380 = std::bit_cast<float>(0x3ef286bdu); // 180/380
-const float kRamp = std::bit_cast<float>(0x3b5844d0u);    // 0.0033
-// Sync fractions (a, b): one LFO cycle = a/b beats (16, 8, 4, 2, 1, 3/4, 1/2, 1/4, 1/8, 1/16), chorus.py SYNC_FRACTIONS.
+const float kMilli = std::bit_cast<float>(0x3a83126fu);     // 0.001
+const float kOff = std::bit_cast<float>(0x3e4ccccdu);       // 0.2
+const float kPh380 = std::bit_cast<float>(0x3b2c7692u);     // 1/380 (phase degrees → cycles)
+const float kPhMax380 = std::bit_cast<float>(0x3ef286bdu);  // 180/380
+const float kRamp = std::bit_cast<float>(0x3b5844d0u);      // 0.0033
+// Sync fractions (a, b): one LFO cycle = a/b beats (16, 8, 4, 2, 1, 3/4, 1/2, 1/4, 1/8, 1/16), chorus.py
+// SYNC_FRACTIONS.
 constexpr int kFrac[10][2] = {{16, 1}, {8, 1}, {4, 1}, {2, 1}, {1, 1}, {3, 4}, {1, 2}, {1, 4}, {1, 8}, {1, 16}};
 
 // One interpolated read of FX-122, the model's branches (Kernel.process).

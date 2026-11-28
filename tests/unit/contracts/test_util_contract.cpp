@@ -4,8 +4,8 @@
 #include "core/util/MpscQueue.h"
 #include "core/util/Realtime.h"
 #include "core/util/Registrar.h"
-#include "core/util/RetireQueue.h"
 #include "core/util/Result.h"
+#include "core/util/RetireQueue.h"
 #include "core/util/TripleBuffer.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,13 +18,19 @@
 namespace
 {
 int registrarRuns = 0;
-void countRegistration(int n) { registrarRuns += n; }
+void countRegistration(int n)
+{
+    registrarRuns += n;
+}
 } // namespace
 
 APP_STATIC_REGISTRAR(countRegistration(1))
 APP_STATIC_REGISTRAR(countRegistration(2))
 
-TEST_CASE("static registrars run before main", "[contracts][util]") { CHECK(registrarRuns == 3); }
+TEST_CASE("static registrars run before main", "[contracts][util]")
+{
+    CHECK(registrarRuns == 3);
+}
 
 TEST_CASE("TripleBuffer: newest snapshot wins, reader never sees a torn one", "[contracts][util]")
 {
@@ -44,18 +50,20 @@ TEST_CASE("TripleBuffer: newest snapshot wins, reader never sees a torn one", "[
     CHECK(tb.read().a == 2); // stable without a new publish
     CHECK_FALSE(tb.fresh());
 
-    std::atomic<bool> done {false};
-    std::thread writer([&] {
-        core::rt::ScopedRealtimeThread realtime;
-        for (std::uint64_t i = 3; i < 200000; ++i)
+    std::atomic<bool> done{false};
+    std::thread writer(
+        [&]
         {
-            auto& s = tb.write();
-            s.a = i;
-            s.b = i;
-            tb.publish();
-        }
-        done = true;
-    });
+            core::rt::ScopedRealtimeThread realtime;
+            for (std::uint64_t i = 3; i < 200000; ++i)
+            {
+                auto& s = tb.write();
+                s.a = i;
+                s.b = i;
+                tb.publish();
+            }
+            done = true;
+        });
     std::uint64_t last = 0;
     bool ordered = true, consistent = true;
     while (! done)
@@ -77,11 +85,13 @@ TEST_CASE("MpscQueue: several producers, one consumer, nothing lost or duplicate
     constexpr int producers = 4, each = 20000;
     std::vector<std::thread> threads;
     for (int p = 0; p < producers; ++p)
-        threads.emplace_back([&q, p] {
-            for (int i = 0; i < each; ++i)
-                while (! q.push(static_cast<std::uint32_t>(p * each + i)))
-                    std::this_thread::yield();
-        });
+        threads.emplace_back(
+            [&q, p]
+            {
+                for (int i = 0; i < each; ++i)
+                    while (! q.push(static_cast<std::uint32_t>(p * each + i)))
+                        std::this_thread::yield();
+            });
     std::vector<int> seen(producers * each, 0);
     int received = 0;
     {

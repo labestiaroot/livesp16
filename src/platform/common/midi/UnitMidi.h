@@ -21,7 +21,12 @@
 
 namespace platform::unitmidi
 {
-enum class UnitPort : std::uint8_t { None, Din, Usb };
+enum class UnitPort : std::uint8_t
+{
+    None,
+    Din,
+    Usb
+};
 
 // Which of the unit's ports an ALSA card is, by its id ("snddinmidi", "gmidi") or its name ("snd-din-midi", "g_midi").
 UnitPort classify(std::string_view cardId, std::string_view cardName) noexcept;

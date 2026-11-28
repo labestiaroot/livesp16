@@ -18,7 +18,8 @@ namespace
 {
 std::unique_ptr<engine::AudioEngine> makeEngine()
 {
-    return engine::createEngine({[](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId {}); }});
+    return engine::createEngine(
+        {[](std::string_view id) { return core::builtinParams().idOf(id).value_or(core::ParamId{}); }});
 }
 
 float peak(const std::vector<float>& v, std::size_t from = 0)
@@ -41,7 +42,8 @@ TEST_CASE("engine messages are plain data", "[contracts][engine]")
     STATIC_REQUIRE(sizeof(engine::EngineMessage) <= 32); // a 4096-entry FIFO stays small
 }
 
-TEST_CASE("createEngine: the AudioProcessor renders the test tone on Main under the RT hook", "[contracts][engine][realtime]")
+TEST_CASE("createEngine: the AudioProcessor renders the test tone on Main under the RT hook",
+          "[contracts][engine][realtime]")
 {
     auto engine = makeEngine();
     REQUIRE(engine != nullptr);
@@ -72,34 +74,34 @@ TEST_CASE("createEngine: bridge posts and live triggers reach the audio thread",
     auto engine = makeEngine();
     fakes::FakeAudioDevice device;
     std::string info;
-    REQUIRE(device.start(platform::AudioConfig {}, *engine, info));
+    REQUIRE(device.start(platform::AudioConfig{}, *engine, info));
     auto& bridge = engine->bridge();
     const auto volume = core::builtinParams().idOf("track.volume");
     REQUIRE(volume.has_value());
     // track.volume of track 1 → 0 silences the tone after the fader's 100-sample ramp (MIX-002)
-    REQUIRE(bridge.post(engine::ParamChange {*volume, 0, 0.0f, 64}));
+    REQUIRE(bridge.post(engine::ParamChange{*volume, 0, 0.0f, 64}));
     REQUIRE(device.runPeriods(8));
     CHECK(peak(device.mainLeft(), 100) == 0.0f);
     // an unknown parameter or an object swap of a kind no consumer accepts is refused (the sender keeps ownership);
     // TrackSample / Preview are taken by the voices (voice::acceptVoiceSwaps), Pattern by the sequencer stage, LiveTake
     // by the capture hub, SliceMap by the slice tracks: every kind has a consumer, so a kind value outside the enum
     // stands for "no consumer"
-    CHECK_FALSE(bridge.post(engine::ParamChange {core::ParamId {999}, 0, 1.0f, 0}));
+    CHECK_FALSE(bridge.post(engine::ParamChange{core::ParamId{999}, 0, 1.0f, 0}));
     int object = 0;
     const auto noKind = static_cast<engine::SwapSlot::Kind>(0xFF); // far outside the enum (kinds get appended)
-    CHECK_FALSE(bridge.post(engine::ObjectSwap {{noKind, 0, 0}, &object}));
-    CHECK(bridge.post(engine::TransportCmd {engine::TransportCmd::Play, 0}));
+    CHECK_FALSE(bridge.post(engine::ObjectSwap{{noKind, 0, 0}, &object}));
+    CHECK(bridge.post(engine::TransportCmd{engine::TransportCmd::Play, 0}));
 
-    // A pad hit from another thread (UI-118) is heard in the next period (the test ping plays on track 1: fader back up;
-    // the tone alone peaks at 0.25).
-    REQUIRE(bridge.post(engine::ParamChange {*volume, 0, 100.0f, 64}));
+    // A pad hit from another thread (UI-118) is heard in the next period (the test ping plays on track 1: fader back
+    // up; the tone alone peaks at 0.25).
+    REQUIRE(bridge.post(engine::ParamChange{*volume, 0, 100.0f, 64}));
     REQUIRE(device.runPeriods(2));
     device.clearCapture();
     std::thread reader([&] { CHECK(engine->triggers().push({0, 127, 60, 0})); });
     reader.join();
     REQUIRE(device.runPeriods(4));
     CHECK(peak(device.mainLeft()) > 0.3f);
-    engine::EngineEvent e {};
+    engine::EngineEvent e{};
     CHECK_FALSE(bridge.popEvent(e));
     bridge.retirePending();
 }
@@ -109,7 +111,7 @@ TEST_CASE("AudioIO: absent ports are skipped, other ports silent", "[contracts][
     auto engine = makeEngine();
     engine->prepare(44100.0, 256);
     std::vector<float> main(512, 1.0f), phones(512, 1.0f);
-    std::array<float*, 2 * static_cast<int>(engine::OutPort::Count)> out {};
+    std::array<float*, 2 * static_cast<int>(engine::OutPort::Count)> out{};
     out[0] = main.data();
     out[1] = main.data() + 256;
     out[2 * static_cast<int>(engine::OutPort::Phones)] = phones.data();
@@ -123,7 +125,7 @@ TEST_CASE("AudioIO: absent ports are skipped, other ports silent", "[contracts][
     // (MIX-040/041); the absent pairs (OUT 3-4 … 7-8, FilterSend) are not touched.
     CHECK(peak(phones) == peak(main) * 0.5f);
     // no Main pair at all: still renders (time runs), writes nothing
-    std::array<float*, 2 * static_cast<int>(engine::OutPort::Count)> none {};
+    std::array<float*, 2 * static_cast<int>(engine::OutPort::Count)> none{};
     const auto before = engine->blocksRendered();
     {
         core::rt::ScopedRealtimeThread realtime;

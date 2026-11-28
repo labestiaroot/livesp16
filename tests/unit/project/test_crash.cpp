@@ -10,16 +10,16 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
-#include <fcntl.h>
-#include <spawn.h>
-#include <vector>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <map>
-#include <csignal>
+#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 
 extern char** environ;
 
@@ -42,7 +42,10 @@ Files expectedFiles(const m::Project& p, const std::string& timestamp)
 constexpr std::uint32_t kSeedA = 101, kSeedB = 202;
 const std::string kStamp = "2026-11-21T12:00:00.000Z";
 
-std::unique_ptr<m::Project> version(std::uint32_t seed) { return storetest::randomProject(seed, 0.05); }
+std::unique_ptr<m::Project> version(std::uint32_t seed)
+{
+    return storetest::randomProject(seed, 0.05);
+}
 
 st::WriteOptions writeOptions(const juce::File& backups)
 {
@@ -181,7 +184,7 @@ TEST_CASE("project.crash: 1,000 fork-and-kill saves leave the old or the new ver
             REQUIRE((WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL));
 
         // What the next open does first (openProjectInto runs the same recovery).
-        (void) st::AtomicWriter::recover(bundle);
+        (void)st::AtomicWriter::recover(bundle);
         const auto files = tree(bundle);
         const bool isNew = files == (nextIsA ? filesA : filesB);
         const bool isOld = files == (currentIsA ? filesA : filesB);
@@ -209,8 +212,8 @@ TEST_CASE("project.crash: 1,000 fork-and-kill saves leave the old or the new ver
         if (i % 50 == 0) // backups stay complete bundles and bounded (+1 when a kill hit before the rotation)
             REQUIRE(st::listBackups(backups).size() <= 11);
     }
-    std::printf("project.crash: kept the old version %d times, got the new one %d times, %d saves finished\n",
-                keptOld, gotNew, finished);
+    std::printf("project.crash: kept the old version %d times, got the new one %d times, %d saves finished\n", keptOld,
+                gotNew, finished);
     CHECK(keptOld > 50);
     CHECK(gotNew > 50);
     for (const auto& backup : st::listBackups(backups))

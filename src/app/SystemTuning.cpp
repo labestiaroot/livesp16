@@ -8,8 +8,8 @@
 #include <sstream>
 
 #if defined(__linux__)
- #include <sys/mman.h>
- #include <unistd.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 namespace app::tuning
@@ -163,13 +163,13 @@ RtRuntime setRtRuntime(const std::string& value)
 void restore(const RtRuntime& r)
 {
     if (r.changed)
-        (void) writeLine(kRtRuntime, r.before);
+        (void)writeLine(kRtRuntime, r.before);
 }
 
 std::string describe(const RtRuntime& r, const std::string& wanted)
 {
-    std::string s = "rt_runtime_us before=" + (r.before.empty() ? std::string("n/a") : r.before)
-                  + " wanted=" + (wanted.empty() ? std::string("keep") : wanted) + " now=" + firstLine(kRtRuntime);
+    std::string s = "rt_runtime_us before=" + (r.before.empty() ? std::string("n/a") : r.before) +
+                    " wanted=" + (wanted.empty() ? std::string("keep") : wanted) + " now=" + firstLine(kRtRuntime);
     if (! r.note.empty())
         s += " (" + r.note + ")";
     return s;
@@ -178,15 +178,15 @@ std::string describe(const RtRuntime& r, const std::string& wanted)
 void restore(const Governor& g)
 {
     for (auto it = g.previous.rbegin(); it != g.previous.rend(); ++it)
-        (void) writeLine(it->first, it->second);
+        (void)writeLine(it->first, it->second);
 }
 
 std::string describe(const Governor& g, const std::string& wanted)
 {
-    std::string s = "governor before=" + (g.before.empty() ? std::string("n/a") : g.before) + " wanted="
-                  + (wanted.empty() ? std::string("keep") : wanted)
-                  + " now=" + firstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-                  + " written=" + std::to_string(g.written) + " failed=" + std::to_string(g.failed);
+    std::string s = "governor before=" + (g.before.empty() ? std::string("n/a") : g.before) +
+                    " wanted=" + (wanted.empty() ? std::string("keep") : wanted) +
+                    " now=" + firstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") +
+                    " written=" + std::to_string(g.written) + " failed=" + std::to_string(g.failed);
     if (! g.note.empty())
         s += " (" + g.note + ")";
     return s;

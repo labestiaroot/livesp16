@@ -22,14 +22,19 @@
 
 namespace services::render
 {
-enum class SampleFormat : std::uint8_t { Pcm16, Pcm24, Float32 };
+enum class SampleFormat : std::uint8_t
+{
+    Pcm16,
+    Pcm24,
+    Float32
+};
 
 struct AudioWriterSpec
 {
     SampleFormat format = SampleFormat::Pcm24;
-    int channels = 2;          // 1 or 2
+    int channels = 2; // 1 or 2
     double sampleRate = 44100;
-    bool aiff = false;         // false = WAV
+    bool aiff = false; // false = WAV
 };
 
 // 16 → Pcm16, 24 → Pcm24, 32 → Float32 (REN-002 "bit depth 16/24/32f"); anything else → Pcm24.
@@ -43,7 +48,7 @@ public:
     static core::Result<std::unique_ptr<AudioFileWriter>> create(const juce::File& target, const AudioWriterSpec&);
     ~AudioFileWriter(); // without finish(): the part file is deleted
     AudioFileWriter(const AudioFileWriter&) = delete;
-    AudioFileWriter& operator= (const AudioFileWriter&) = delete;
+    AudioFileWriter& operator=(const AudioFileWriter&) = delete;
 
     // Interleaved integer counts (PCM formats; not left-justified: −32768…32767 for PCM16).
     bool writeCounts(const std::int32_t* interleaved, int frames);

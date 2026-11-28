@@ -10,7 +10,7 @@ namespace paneltest
 {
 struct RxFrame
 {
-    std::array<std::uint8_t, 128> b {};
+    std::array<std::uint8_t, 128> b{};
     RxFrame()
     {
         b[0] = 1;

@@ -6,11 +6,11 @@
 #include <cstring>
 
 #if defined(__linux__)
- #include <pthread.h>
- #include <sched.h>
- #include <sys/resource.h>
- #include <sys/syscall.h>
- #include <unistd.h>
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 namespace core::threads
@@ -19,24 +19,24 @@ namespace
 {
 constexpr int kRoles = static_cast<int>(Role::Count);
 
-constexpr std::array<const char*, kRoles> kNames {"audio",    "clock", "midi_in",  "panel", "midi_out",
-                                                  "strip",    "recorder", "ui",    "worker"};
-constexpr std::array<RoleSpec, kRoles> kDefaults {{{true, 70, 0},
-                                                   {true, 80, 0},
-                                                   {true, 75, 0},
-                                                   {true, 72, 0},
-                                                   {true, 65, 0},
-                                                   {true, 60, 0},
-                                                   {true, 40, 0},
-                                                   {false, 0, 0},
-                                                   {false, 10, 0}}};
+constexpr std::array<const char*, kRoles> kNames{"audio", "clock",    "midi_in", "panel", "midi_out",
+                                                 "strip", "recorder", "ui",      "worker"};
+constexpr std::array<RoleSpec, kRoles> kDefaults{{{true, 70, 0},
+                                                  {true, 80, 0},
+                                                  {true, 75, 0},
+                                                  {true, 72, 0},
+                                                  {true, 65, 0},
+                                                  {true, 60, 0},
+                                                  {true, 40, 0},
+                                                  {false, 0, 0},
+                                                  {false, 10, 0}}};
 
 // One word per role (apply() reads it from any thread): cores in bits 0…31, priority + 128 in bits 32…39, realtime
 // in bit 40.
 std::uint64_t pack(const RoleSpec& s) noexcept
 {
-    return static_cast<std::uint64_t>(s.cores) | static_cast<std::uint64_t>((s.priority + 128) & 0xFF) << 32
-         | (s.realtime ? 1ull << 40 : 0ull);
+    return static_cast<std::uint64_t>(s.cores) | static_cast<std::uint64_t>((s.priority + 128) & 0xFF) << 32 |
+           (s.realtime ? 1ull << 40 : 0ull);
 }
 
 RoleSpec unpack(std::uint64_t w) noexcept
@@ -45,10 +45,10 @@ RoleSpec unpack(std::uint64_t w) noexcept
 }
 
 // 0 = the role's default (a packed spec is never 0: its priority field is ≥ 108).
-std::array<std::atomic<std::uint64_t>, kRoles> table {};
+std::array<std::atomic<std::uint64_t>, kRoles> table{};
 
 // The cores the system has (read on the message thread in reset(): sysconf may allocate).
-std::atomic<int> systemCores {0};
+std::atomic<int> systemCores{0};
 
 int countCores() noexcept
 {
@@ -141,7 +141,7 @@ const char* roleName(Role role) noexcept
 RoleSpec defaultSpec(Role role) noexcept
 {
     const int i = static_cast<int>(role);
-    return i >= 0 && i < kRoles ? kDefaults[static_cast<std::size_t>(i)] : RoleSpec {};
+    return i >= 0 && i < kRoles ? kDefaults[static_cast<std::size_t>(i)] : RoleSpec{};
 }
 
 RoleSpec spec(Role role) noexcept
@@ -184,12 +184,12 @@ bool configure(const std::string& map, std::string& note)
             value = trim(cores.substr(at + 1));
             cores = trim(cores.substr(0, at));
         }
-        RoleSpec s = role >= 0 ? spec(static_cast<Role>(role)) : RoleSpec {};
+        RoleSpec s = role >= 0 ? spec(static_cast<Role>(role)) : RoleSpec{};
         std::uint32_t mask = 0;
         int priority = s.priority;
-        const bool good = role >= 0 && parseCores(cores, mask)
-                       && (value.empty()
-                           || (s.realtime ? parseInt(value, 1, 99, priority) : parseInt(value, -20, 19, priority)));
+        const bool good =
+            role >= 0 && parseCores(cores, mask) &&
+            (value.empty() || (s.realtime ? parseInt(value, 1, 99, priority) : parseInt(value, -20, 19, priority)));
         if (! good)
         {
             note += (note.empty() ? "" : ", ") + entry;
@@ -209,8 +209,8 @@ std::string describe()
     for (int i = 0; i < kRoles; ++i)
     {
         const auto s = spec(static_cast<Role>(i));
-        out += (out.empty() ? "" : " ") + std::string(kNames[static_cast<std::size_t>(i)]) + ":" + describeCores(s.cores)
-             + (s.realtime ? "@" : "@nice") + std::to_string(s.priority);
+        out += (out.empty() ? "" : " ") + std::string(kNames[static_cast<std::size_t>(i)]) + ":" +
+               describeCores(s.cores) + (s.realtime ? "@" : "@nice") + std::to_string(s.priority);
     }
     return out;
 }
@@ -228,7 +228,7 @@ Applied apply(Role role, const char* name) noexcept
         char shortName[16];
         std::strncpy(shortName, name, sizeof shortName - 1);
         shortName[sizeof shortName - 1] = 0;
-        (void) pthread_setname_np(pthread_self(), shortName);
+        (void)pthread_setname_np(pthread_self(), shortName);
     }
     if (s.cores != 0)
     {
@@ -243,26 +243,26 @@ Applied apply(Role role, const char* name) noexcept
     }
     if (s.realtime)
     {
-        sched_param p {};
+        sched_param p{};
         p.sched_priority = s.priority;
         out.realtime = pthread_setschedparam(pthread_self(), SCHED_FIFO, &p) == 0; // best effort
     }
     else
     {
         int policy = 0;
-        sched_param p {};
+        sched_param p{};
         if (pthread_getschedparam(pthread_self(), &policy, &p) == 0 && policy != SCHED_OTHER)
         {
             p.sched_priority = 0; // created by a real-time thread: back to the normal class first
-            (void) pthread_setschedparam(pthread_self(), SCHED_OTHER, &p);
+            (void)pthread_setschedparam(pthread_self(), SCHED_OTHER, &p);
         }
         // Per thread on Linux: setpriority on the thread id. Raising the nice value needs no right; lowering it does.
         const auto tid = static_cast<id_t>(::syscall(SYS_gettid));
         out.niced = ::setpriority(PRIO_PROCESS, tid, s.priority) == 0;
     }
 #else
-    (void) name;
-    (void) s;
+    (void)name;
+    (void)s;
 #endif
     return out;
 }

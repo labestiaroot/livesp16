@@ -66,7 +66,7 @@ struct LfoParamId
     LfoField field;
 };
 // Set-up only (string ids never reach the audio thread); the engine binds them to ParamTarget::LfoFirst + field.
-inline constexpr std::array<LfoParamId, static_cast<std::size_t>(LfoField::Count)> kLfoParamIds {{
+inline constexpr std::array<LfoParamId, static_cast<std::size_t>(LfoField::Count)> kLfoParamIds{{
     {"lfo.speed", LfoField::Speed},
     {"lfo.depth", LfoField::Depth},
     {"lfo.phase", LfoField::Phase},
@@ -82,8 +82,17 @@ inline constexpr std::array<LfoParamId, static_cast<std::size_t>(LfoField::Count
 // Lock slots (core::ParamIndex, sequencer.md "Lockable parameters").
 constexpr int kLockSlotLfoSpeed = 18, kLockSlotLfoDepth = 19, kLockSlotLfoPhase = 20;
 
-enum class LfoTriggerMode : std::uint8_t { Free, Trigger, OneShot };
-enum class LfoTriggerOn : std::uint8_t { Full, FullAndHalf };
+enum class LfoTriggerMode : std::uint8_t
+{
+    Free,
+    Trigger,
+    OneShot
+};
+enum class LfoTriggerOn : std::uint8_t
+{
+    Full,
+    FullAndHalf
+};
 
 struct LfoParams // [scene][track]; the defaults of the catalogue (lfo.cpp)
 {
@@ -93,7 +102,7 @@ struct LfoParams // [scene][track]; the defaults of the catalogue (lfo.cpp)
     LfoTriggerMode mode = LfoTriggerMode::Trigger;
     LfoTriggerOn triggerOn = LfoTriggerOn::Full;
     bool sync = false, bypass = false;
-    core::ParamId destination {}; // invalid = NONE
+    core::ParamId destination{}; // invalid = NONE
 };
 
 // Writes one ParamChange value (native units) into a parameter block; false = nothing changed.
@@ -109,6 +118,7 @@ public:
     // ---- audio thread ----
     // A ParamChange of an lfo.* id (scope = (scene << 4) | track); takes effect at this block's process().
     void setParam(LfoField field, std::uint16_t scope, float value) noexcept;
+    void swapTracks(int scene, int a, int b) noexcept;
     // Restarts, locks, one value per LFO → the matrix (see the file comment).
     void process(const BlockContext& ctx, int scene, std::span<const trigger::TriggerEvent> events,
                  ModMatrix& matrix) noexcept;
@@ -116,25 +126,28 @@ public:
     // ---- inspection (audio thread / tests) ----
     const Lfo& lfo(int track) const noexcept { return lfo_[static_cast<std::size_t>(track & 15)]; }
     const LfoParams& params(int scene, int track) const noexcept { return params_[scene & 15][track & 15]; }
-    core::ParamId appliedDestination(int track) const noexcept { return applied_[static_cast<std::size_t>(track & 15)]; }
+    core::ParamId appliedDestination(int track) const noexcept
+    {
+        return applied_[static_cast<std::size_t>(track & 15)];
+    }
     float amount(int track) const noexcept { return amount_[static_cast<std::size_t>(track & 15)]; } // 0 = not applied
 
 private:
     struct Locks
     {
         std::uint8_t mask = 0, hold = 0; // bit 0 speed, 1 depth, 2 phase
-        float value[3] {};
+        float value[3]{};
     };
     void configure(int track, const LfoParams& p) noexcept; // shape, speed, sync, depth, phase, seed, one-shot
     void applyLocks(int track, const trigger::LockSet* locks) noexcept;
 
     LfoParams params_[kScenes][kTracks]; // default-initialised (no braces: GCC 11 expands them element-wise)
-    std::array<Lfo, kTracks> lfo_ {};
-    std::array<Locks, kTracks> locks_ {};
-    std::array<core::ParamId, kTracks> applied_ {}; // the destination the matrix holds for each LFO
-    std::array<float, kTracks> amount_ {};
-    std::array<float, kTracks> speedSet_ {};        // the speed knob value last converted (exp2 only on change)
-    std::uint16_t dirty_ = 0xFFFF;                   // bit t = reconfigure LFO t at the next process()
+    std::array<Lfo, kTracks> lfo_{};
+    std::array<Locks, kTracks> locks_{};
+    std::array<core::ParamId, kTracks> applied_{}; // the destination the matrix holds for each LFO
+    std::array<float, kTracks> amount_{};
+    std::array<float, kTracks> speedSet_{}; // the speed knob value last converted (exp2 only on change)
+    std::uint16_t dirty_ = 0xFFFF;          // bit t = reconfigure LFO t at the next process()
     int scene_ = -1;
 };
 
@@ -164,6 +177,7 @@ public:
     }
     bool modulate(int track, core::ParamId dest, const ModValue& v) noexcept override;
     void release(int track, core::ParamId dest) noexcept override;
+    void clearVoiceModulation(int track) noexcept;
 
 private:
     bool apply(int track, core::ParamId dest, const ModValue* v) noexcept; // null = release

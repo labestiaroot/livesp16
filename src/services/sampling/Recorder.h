@@ -10,9 +10,9 @@
 //                   has published the end and the file reached it; then finish (fsync, rename into place) + sidecar
 //                   (SidecarStore: bpm = the BPM at the start, bars = REC LENGTH when synced, SMP-007)
 //   any thread      stop(done)   "tell me when the take is complete": done(TakeInfo) runs on the recorder thread when
-//                                the take finishes (or at once, on the caller's thread, when it already has). The engine
-//                                decides the end (REC LENGTH, or sampling.rec = 0 — the session posts it); stop() does
-//                                not end the take by itself.
+//                                the take finishes (or at once, on the caller's thread, when it already has). The
+//                                engine decides the end (REC LENGTH, or sampling.rec = 0 — the session posts it);
+//                                stop() does not end the take by itself.
 //   cancel()        abandons the current take (the part file is deleted); a take the engine cancelled (REC left in
 //                   standby, RecState::Cancelled) ends the same way, done(TakeInfo{cancelled}).
 //
@@ -46,17 +46,17 @@ namespace services::sampling
 struct TakeInfo
 {
     bool ok = false, cancelled = false, lowDisk = false;
-    std::string error;          // ok == false && ! cancelled: why (user message + detail)
-    juce::File file;            // the finished WAV (in place, with its sidecar)
+    std::string error; // ok == false && ! cancelled: why (user message + detail)
+    juce::File file;   // the finished WAV (in place, with its sidecar)
     std::int64_t frames = 0;
     std::int64_t ringStart = -1; // where the take started in the ring (TakeBuilder / SaveSelection read from there)
     int channels = 2;
     double sampleRate = 44100.0;
-    float bpm = 0.0f;           // the sidecar's bpm (the sequencer BPM at the start)
-    int bars = 0;               // REC LENGTH (0 = OFF: not synced)
+    float bpm = 0.0f; // the sidecar's bpm (the sequencer BPM at the start)
+    int bars = 0;     // REC LENGTH (0 = OFF: not synced)
     int scene = 0, track = 0;
     std::uint32_t takeSeq = 0;
-    float peak = 0.0f;          // max |x| of the take (linear)
+    float peak = 0.0f; // max |x| of the take (linear)
 };
 
 class Recorder
@@ -92,18 +92,18 @@ private:
     std::condition_variable wake_;
     std::thread thread_;
     bool quit_ = false;
-    std::atomic<bool> armed_ {false};
-    std::atomic<bool> cancel_ {false};
+    std::atomic<bool> armed_{false};
+    std::atomic<bool> cancel_{false};
     std::function<void(TakeInfo)> done_;
-    bool finished_ = false;   // the take completed before stop() gave a callback
-    TakeInfo result_ {};
+    bool finished_ = false; // the take completed before stop() gave a callback
+    TakeInfo result_{};
 
     // The take being written (recorder thread while armed).
     std::uint32_t armSeq_ = 0, seq_ = 0;
     bool haveTake_ = false;
     std::int64_t pos_ = -1;
-    TakeInfo info_ {};
-    std::atomic<std::int64_t> written_ {0};
-    std::atomic<std::uint64_t> drains_ {0};
+    TakeInfo info_{};
+    std::atomic<std::int64_t> written_{0};
+    std::atomic<std::uint64_t> drains_{0};
 };
 } // namespace services::sampling

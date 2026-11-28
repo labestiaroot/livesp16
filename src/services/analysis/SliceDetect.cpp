@@ -71,8 +71,10 @@ std::int64_t nearestZeroCrossingNeon(const SampleBuffer& b, std::int64_t frame, 
     std::int64_t f = r.lo;
     for (; f + 3 <= r.hi; f += 4) // 4 sign comparisons per step: bit 31 of (x[f−1] XOR x[f])
     {
-        uint32x4_t prev = vreinterpretq_u32_f32(stereo ? vaddq_f32(vld1q_f32(l + f - 1), vld1q_f32(rr + f - 1)) : vld1q_f32(l + f - 1));
-        uint32x4_t cur = vreinterpretq_u32_f32(stereo ? vaddq_f32(vld1q_f32(l + f), vld1q_f32(rr + f)) : vld1q_f32(l + f));
+        uint32x4_t prev = vreinterpretq_u32_f32(stereo ? vaddq_f32(vld1q_f32(l + f - 1), vld1q_f32(rr + f - 1))
+                                                       : vld1q_f32(l + f - 1));
+        uint32x4_t cur =
+            vreinterpretq_u32_f32(stereo ? vaddq_f32(vld1q_f32(l + f), vld1q_f32(rr + f)) : vld1q_f32(l + f));
         const uint32x4_t x = vshrq_n_u32(veorq_u32(prev, cur), 31);
         const uint32x2_t any = vorr_u32(vget_low_u32(x), vget_high_u32(x));
         if ((vget_lane_u32(any, 0) | vget_lane_u32(any, 1)) == 0)

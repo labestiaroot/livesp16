@@ -48,7 +48,7 @@ public:
         ctx_ = ProcessContext{fs, 120.0, false, 0u, {}, 0};
         ctx_.triggerOffset.fill(-1);
         float init[6]{};
-        (void) core::builtinParams(); // runs the catalogues, so effectParams() knows the effect
+        (void)core::builtinParams(); // runs the catalogues, so effectParams() knows the effect
         if (const auto* set = core::fx::effectParams(id))
             for (const auto& def : set->params)
                 if (def.k >= 0 && def.k < 6)

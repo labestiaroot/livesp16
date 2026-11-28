@@ -11,12 +11,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     using projfuzz::BundleFile;
     switch (APP_LIBFUZZER_TARGET)
     {
-    case 1: return projfuzz::bundleFile(BundleFile::Project, data, size);
-    case 2: return projfuzz::bundleFile(BundleFile::Meta, data, size);
-    case 3: return projfuzz::bundleFile(BundleFile::Scene, data, size);
-    case 4: return projfuzz::autosave(data, size);
-    case 5: return projfuzz::audio(data, size);
-    default: return projfuzz::sidecar(data, size);
+    case 1:
+        return projfuzz::bundleFile(BundleFile::Project, data, size);
+    case 2:
+        return projfuzz::bundleFile(BundleFile::Meta, data, size);
+    case 3:
+        return projfuzz::bundleFile(BundleFile::Scene, data, size);
+    case 4:
+        return projfuzz::autosave(data, size);
+    case 5:
+        return projfuzz::audio(data, size);
+    default:
+        return projfuzz::sidecar(data, size);
     }
 }
 #endif

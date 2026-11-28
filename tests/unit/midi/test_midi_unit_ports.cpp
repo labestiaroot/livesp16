@@ -32,7 +32,10 @@ namespace
 {
 namespace um = platform::unitmidi;
 
-void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+void sleepMs(int ms)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
 
 // A scripted port pair: the input hands out `pending` once, the output records writes and THRU switches.
 struct FakePort
@@ -200,7 +203,8 @@ TEST_CASE("midi.unit: the unit's cards, real-time codes and the OUT/THRU switch"
 
     const auto path = std::filesystem::temp_directory_path() / ("midi-through-test-" + std::to_string(::getpid()));
     std::ofstream(path).put('x');
-    const auto content = [&] {
+    const auto content = [&]
+    {
         std::ifstream in(path);
         std::string s;
         std::getline(in, s);
@@ -217,12 +221,12 @@ TEST_CASE("midi.unit: the unit's cards, real-time codes and the OUT/THRU switch"
 TEST_CASE("midi.unit: DIN = slot 0, USB = slot 1 in card order, kept in storage mode; THRU A in hardware", "[midi]")
 {
     auto hub = std::make_unique<core::midi::MidiHub>();
-    FakePort usb {.name = "MIDI USB", .slot = 1}, din {.name = "MIDI DIN", .slot = 0, .hasThru = true};
-    FakePort keys {.name = "KEYS"}, pad {.name = "PAD"}, later {.name = "LATER", .present = false};
+    FakePort usb{.name = "MIDI USB", .slot = 1}, din{.name = "MIDI DIN", .slot = 0, .hasThru = true};
+    FakePort keys{.name = "KEYS"}, pad{.name = "PAD"}, later{.name = "LATER", .present = false};
     std::vector<std::unique_ptr<io::midi::PortProvider>> providers;
     // A provider listed first with a port of its own, then the unit's cards in ALSA order (the gadget's card first).
-    providers.push_back(std::make_unique<FakeProvider>("a-other", std::vector<FakePort*> {&pad, &later}, 0u));
-    providers.push_back(std::make_unique<FakeProvider>("b-unit", std::vector<FakePort*> {&usb, &din, &keys}, 0b11u));
+    providers.push_back(std::make_unique<FakeProvider>("a-other", std::vector<FakePort*>{&pad, &later}, 0u));
+    providers.push_back(std::make_unique<FakeProvider>("b-unit", std::vector<FakePort*>{&usb, &din, &keys}, 0b11u));
     io::midi::MidiService service(*hub, std::move(providers));
     std::string info;
     REQUIRE(service.start(info));
@@ -290,7 +294,7 @@ TEST_CASE("midi.unit: DIN = slot 0, USB = slot 1 in card order, kept in storage 
     }
     for (int i = 0; i < 200 && writtenOf(pad).size() < 3; ++i)
         sleepMs(5);
-    CHECK(writtenOf(pad) == std::vector<std::uint8_t> {0x90, 0x24, 0x64});
+    CHECK(writtenOf(pad) == std::vector<std::uint8_t>{0x90, 0x24, 0x64});
     sleepMs(20);
     CHECK(writtenOf(din).empty()); // the hardware passed it on; the UART is not on the socket
 
@@ -334,7 +338,7 @@ TEST_CASE("midi.unit: DIN = slot 0, USB = slot 1 in card order, kept in storage 
     }
     for (int i = 0; i < 200 && writtenOf(usb).size() < 3; ++i)
         sleepMs(5);
-    CHECK(writtenOf(usb) == std::vector<std::uint8_t> {0xB0, 0x07, 0x40});
+    CHECK(writtenOf(usb) == std::vector<std::uint8_t>{0xB0, 0x07, 0x40});
     service.stop();
 }
 
@@ -352,9 +356,9 @@ TEST_CASE("midi.unit: USB-B into MIDI mode — the gadget, the command, the runn
 
     CHECK(um::midiModeCommand(um::UsbGadget::Midi, true).empty());
     CHECK(um::midiModeCommand(um::UsbGadget::Storage, true) ==
-          std::vector<std::string> {"/root/pdj/usb_gadget.sh", "midi", "probe"});
+          std::vector<std::string>{"/root/pdj/usb_gadget.sh", "midi", "probe"});
     CHECK(um::midiModeCommand(um::UsbGadget::Storage, false).empty()); // only the unit's script remounts the disk
-    CHECK(um::midiModeCommand(um::UsbGadget::None, false) == std::vector<std::string> {"modprobe", "g_midi2"});
+    CHECK(um::midiModeCommand(um::UsbGadget::None, false) == std::vector<std::string>{"modprobe", "g_midi2"});
 
     CHECK(um::runCommand({"sh", "-c", "exit 3"}, "/", 5000) == 3);
     CHECK(um::runCommand({"sh", "-c", "test \"$(pwd)\" = /tmp"}, "/tmp", 5000) == 0); // in cwd
@@ -425,7 +429,8 @@ struct FakeUnit
     um::UsbMidiMode::Env env()
     {
         um::UsbMidiMode::Env e;
-        e.probe = [this] {
+        e.probe = [this]
+        {
             std::lock_guard<std::mutex> lock(m);
             return gadget;
         };
@@ -447,7 +452,8 @@ struct FakeUnit
             gadget = um::UsbGadget::Midi;
             return 0;
         };
-        e.log = [this](const std::string& t) {
+        e.log = [this](const std::string& t)
+        {
             std::lock_guard<std::mutex> lock(m);
             logs.push_back(t);
         };
@@ -469,7 +475,7 @@ TEST_CASE("midi.unit: USB-B into MIDI mode once, after the grace period", "[midi
         mode.wait();
         CHECK(mode.settled());
         REQUIRE(u.runs.size() == 1);
-        CHECK(u.runs[0] == std::vector<std::string> {"/root/pdj/usb_gadget.sh", "midi", "probe"});
+        CHECK(u.runs[0] == std::vector<std::string>{"/root/pdj/usb_gadget.sh", "midi", "probe"});
         CHECK(u.logs.back().find(" ok") != std::string::npos);
         u.gadget = um::UsbGadget::Storage; // switched by hand afterwards
         for (int i = 0; i < 10; ++i)
@@ -486,7 +492,7 @@ TEST_CASE("midi.unit: USB-B into MIDI mode once, after the grace period", "[midi
         mode.tick();
         mode.wait();
         REQUIRE(u.runs.size() == 1);
-        CHECK(u.runs[0] == std::vector<std::string> {"modprobe", "g_midi2"});
+        CHECK(u.runs[0] == std::vector<std::string>{"modprobe", "g_midi2"});
     }
     SECTION("the gadget shows up during the grace period: nothing runs")
     {

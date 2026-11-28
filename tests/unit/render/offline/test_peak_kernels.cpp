@@ -31,7 +31,7 @@ namespace
 
 TEST_CASE("offline render: the scalar min/max kernel finds the extremes", "[analysis][kernels]")
 {
-    const std::vector<float> v {0.25f, -0.5f, 0.75f, -0.0f, 0.0f, -1.0f, 0.5f};
+    const std::vector<float> v{0.25f, -0.5f, 0.75f, -0.0f, 0.0f, -1.0f, 0.5f};
     float mn = std::numeric_limits<float>::infinity(), mx = -mn;
     k::minMaxScalar(v.data(), static_cast<int>(v.size()), mn, mx);
     CHECK(mn == -1.0f);

@@ -58,10 +58,17 @@ void ScenePatternSwitcher::applyQueue(float value) noexcept
     const int v = static_cast<int>(value < 0.0f ? value - 0.5f : value + 0.5f);
     switch (v)
     {
-        case kQueueCancel: cancel(); return;
-        case kQueueBlock: setSwitchable(false); return;
-        case kQueueUnblock: setSwitchable(true); return;
-        default: break;
+    case kQueueCancel:
+        cancel();
+        return;
+    case kQueueBlock:
+        setSwitchable(false);
+        return;
+    case kQueueUnblock:
+        setSwitchable(true);
+        return;
+    default:
+        break;
     }
     if (v < 0 || v >= 2 * kQueueApplyBpm)
         return;
@@ -118,7 +125,8 @@ double ScenePatternSwitcher::nextBoundary(double p0) const noexcept
 {
     const double start = state_.patternStartPpq;
     const double lenQ = lengthQuarters(state_.scene, state_.pattern);
-    const double unit = unit_ == SwitchUnit::Step ? kQuartersPerStep : (unit_ == SwitchUnit::Bar ? kQuartersPerBar : lenQ);
+    const double unit =
+        unit_ == SwitchUnit::Step ? kQuartersPerStep : (unit_ == SwitchUnit::Bar ? kQuartersPerBar : lenQ);
     double k = std::ceil((p0 - start) / unit - kEps);
     if (k < 0.0)
         k = 0.0;

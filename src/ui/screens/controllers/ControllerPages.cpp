@@ -40,8 +40,8 @@ struct Row
 {
     std::string label, value;
     bool header = false, opens = false, info = false;
-    int id = 0;       // what the row does (page-specific)
-    int port = -1;    // CONTROLLERS: the port index
+    int id = 0;    // what the row does (page-specific)
+    int port = -1; // CONTROLLERS: the port index
     int arg = 0;
 };
 
@@ -49,7 +49,10 @@ struct Row
 class ListPage : public Widget
 {
 public:
-    explicit ListPage(const WidgetArgs& a, std::string title) : shell_(a.shell), state_(a.state), title_(std::move(title)) {}
+    explicit ListPage(const WidgetArgs& a, std::string title)
+        : shell_(a.shell), state_(a.state), title_(std::move(title))
+    {
+    }
     RectF bounds() const noexcept override { return {kX, L::contentTop, kW, L::contentH}; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
@@ -80,8 +83,8 @@ public:
         if (static_cast<int>(rows_.size()) > kVisible)
         {
             const float h = 400.0f * kVisible / static_cast<float>(rows_.size());
-            const float y = 204 + (400.0f - h) * static_cast<float>(first_)
-                                      / static_cast<float>(std::max(1, static_cast<int>(rows_.size()) - kVisible));
+            const float y = 204 + (400.0f - h) * static_cast<float>(first_) /
+                                      static_cast<float>(std::max(1, static_cast<int>(rows_.size()) - kVisible));
             dl.fill({1256, 204, 4, 400}, p.surface2, 2);
             dl.fill({1256, y, 4, h}, p.surface3, 2);
         }
@@ -134,7 +137,7 @@ public:
 protected:
     // Rebuilds rows_ (keeps the focus on the same row index when possible). Called every frame and before input.
     virtual void refresh(double nowMs) const = 0;
-    virtual void activate(Row& row, bool shift) = 0;  // push on a non-value row (or a value row when no editing)
+    virtual void activate(Row& row, bool shift) = 0; // push on a non-value row (or a value row when no editing)
     virtual bool editable(const Row&) const { return false; }
     virtual void step(Row&, int) {}
     virtual bool back() { return false; } // the "‹ …" row of a sub-mode (BACK itself is the shell's: leaves the page)
@@ -209,8 +212,23 @@ io::PadCurveShape curveOf(int i) noexcept
     return i >= 7 ? io::PadCurveShape::Fixed : static_cast<io::PadCurveShape>(std::clamp(i, 0, 6) - 3);
 }
 
-enum RowId { kReturn = 100, kRole = 1, kProfile, kCurve, kThreshold, kSensitivity, kFixed, kVelocity, kTrim, kLearn, kTrimPad, kLearnInfo,
-             kLearnPick, kNone };
+enum RowId
+{
+    kReturn = 100,
+    kRole = 1,
+    kProfile,
+    kCurve,
+    kThreshold,
+    kSensitivity,
+    kFixed,
+    kVelocity,
+    kTrim,
+    kLearn,
+    kTrimPad,
+    kLearnInfo,
+    kLearnPick,
+    kNone
+};
 
 class ControllersBody final : public ListPage
 {
@@ -260,10 +278,13 @@ protected:
                 else
                 {
                     std::snprintf(buf, sizeof buf, "%s %d  CH %d",
-                                  hi == 0x90 ? "NOTE" : hi == 0xB0 ? "CC" : hi == 0xE0 ? "PITCH BEND" : "PRESSURE",
+                                  hi == 0x90   ? "NOTE"
+                                  : hi == 0xB0 ? "CC"
+                                  : hi == 0xE0 ? "PITCH BEND"
+                                               : "PRESSURE",
                                   m.number, (m.status & 15) + 1);
-                    what = hi == 0xE0 || hi == 0xD0 ? std::string(hi == 0xE0 ? "PITCH BEND" : "PRESSURE") + "  CH "
-                                                          + std::to_string((m.status & 15) + 1)
+                    what = hi == 0xE0 || hi == 0xD0 ? std::string(hi == 0xE0 ? "PITCH BEND" : "PRESSURE") + "  CH " +
+                                                          std::to_string((m.status & 15) + 1)
                                                     : std::string(buf);
                 }
             }
@@ -288,12 +309,13 @@ protected:
             const int pi = static_cast<int>(i);
             rows_.push_back({pt.name + (pt.connected ? "" : "  (not connected)"), "", true, false, false, kNone, pi});
             const auto role = pt.settings.role;
-            rows_.push_back({"ROLE",
-                             std::string(role == ctl::PortRole::Auto ? "AUTO" : role == ctl::PortRole::Controller
-                                                                                    ? "CONTROLLER"
-                                                                                    : "INSTRUMENT")
-                                 + (role == ctl::PortRole::Auto ? (pt.controller ? " (CONTROLLER)" : " (INSTRUMENT)") : ""),
-                             false, false, false, kRole, pi});
+            rows_.push_back(
+                {"ROLE",
+                 std::string(role == ctl::PortRole::Auto         ? "AUTO"
+                             : role == ctl::PortRole::Controller ? "CONTROLLER"
+                                                                 : "INSTRUMENT") +
+                     (role == ctl::PortRole::Auto ? (pt.controller ? " (CONTROLLER)" : " (INSTRUMENT)") : ""),
+                 false, false, false, kRole, pi});
             rows_.push_back({"PROFILE", pt.profileName + (pt.settings.profile.empty() ? " (AUTO)" : ""), false, false,
                              false, kProfile, pi});
             const auto& r = pt.settings.response;
@@ -301,9 +323,10 @@ protected:
             rows_.push_back({"PAD THRESHOLD", std::to_string(r.threshold), false, false, false, kThreshold, pi});
             rows_.push_back({"PAD SENSITIVITY", std::to_string(r.sensitivity), false, false, false, kSensitivity, pi});
             rows_.push_back({"FIXED VELOCITY", std::to_string(r.fixedVelocity), false, false, false, kFixed, pi});
-            rows_.push_back({"VELOCITY TEST", pt.controller && pt.lastVelocity > 0 ? std::to_string(pt.lastVelocity)
-                                                                                   : std::string("\xE2\x80\x94"),
-                             false, false, true, kVelocity, pi});
+            rows_.push_back(
+                {"VELOCITY TEST",
+                 pt.controller && pt.lastVelocity > 0 ? std::to_string(pt.lastVelocity) : std::string("\xE2\x80\x94"),
+                 false, false, true, kVelocity, pi});
             rows_.push_back({"PAD TRIM", "", false, true, false, kTrim, pi});
             rows_.push_back({"MIDI LEARN", pt.connected && pt.controller ? "" : "connect as a controller", false, true,
                              false, kLearn, pi});
@@ -324,14 +347,23 @@ protected:
         auto r = pt.settings.response;
         switch (row.id)
         {
-        case kCurve: r.shape = curveOf(std::clamp(curveIndex(r.shape) + d, 0, 7)); break;
-        case kThreshold: r.threshold = std::clamp(r.threshold + d, 1, 16); break;
-        case kSensitivity: r.sensitivity = std::clamp(r.sensitivity + d, 1, 16); break;
-        case kFixed: r.fixedVelocity = std::clamp(r.fixedVelocity + d, 1, 127); break;
+        case kCurve:
+            r.shape = curveOf(std::clamp(curveIndex(r.shape) + d, 0, 7));
+            break;
+        case kThreshold:
+            r.threshold = std::clamp(r.threshold + d, 1, 16);
+            break;
+        case kSensitivity:
+            r.sensitivity = std::clamp(r.sensitivity + d, 1, 16);
+            break;
+        case kFixed:
+            r.fixedVelocity = std::clamp(r.fixedVelocity + d, 1, 127);
+            break;
         case kTrimPad:
             ctl::hub().setTrim(pt.name, row.arg, pt.settings.trim[static_cast<std::size_t>(row.arg)] + d);
             return;
-        default: return;
+        default:
+            return;
         }
         ctl::hub().setResponse(pt.name, r);
     }
@@ -356,11 +388,13 @@ protected:
         switch (row.id)
         {
         case kRole:
-            h.setRole(name, pt.settings.role == ctl::PortRole::Auto        ? ctl::PortRole::Controller
+            h.setRole(name, pt.settings.role == ctl::PortRole::Auto         ? ctl::PortRole::Controller
                             : pt.settings.role == ctl::PortRole::Controller ? ctl::PortRole::Instrument
                                                                             : ctl::PortRole::Auto);
             break;
-        case kProfile: pickProfile(name, pt.settings.profile); break;
+        case kProfile:
+            pickProfile(name, pt.settings.profile);
+            break;
         case kTrim:
             mode_ = Mode::Trim;
             trimPort_ = row.port;
@@ -376,7 +410,8 @@ protected:
                 first_ = 0;
             }
             break;
-        default: break;
+        default:
+            break;
         }
     }
 
@@ -393,7 +428,12 @@ protected:
     }
 
 private:
-    enum class Mode { List, Trim, Learn };
+    enum class Mode
+    {
+        List,
+        Trim,
+        Learn
+    };
     void pickProfile(const std::string& port, const std::string& current)
     {
         if (shell_ == nullptr)
@@ -415,7 +455,8 @@ private:
             if (profileIds_[i] == current)
                 req.current = static_cast<int>(i);
         }
-        req.onChoose = [this, port](int index, const ListItem&) {
+        req.onChoose = [this, port](int index, const ListItem&)
+        {
             if (index >= 0 && index < static_cast<int>(profileIds_.size()))
                 ctl::hub().setProfile(port, profileIds_[static_cast<std::size_t>(index)]);
         };
@@ -435,14 +476,15 @@ private:
         req.title = "LOGICAL CONTROL";
         for (std::size_t i = 0; i < controls_.size(); ++i)
             req.items.push_back({io::nameOf(controls_[i]), {}, {}, static_cast<int>(i)});
-        req.onChoose = [this](int index, const ListItem&) {
+        req.onChoose = [this](int index, const ListItem&)
+        {
             if (index < 0 || index >= static_cast<int>(controls_.size()))
                 return;
             std::string why;
             if (ctl::hub().assignLearned(controls_[static_cast<std::size_t>(index)], why))
             {
-                note_ = "Saved: " + std::string(io::nameOf(controls_[static_cast<std::size_t>(index)]))
-                      + ". Move another control.";
+                note_ = "Saved: " + std::string(io::nameOf(controls_[static_cast<std::size_t>(index)])) +
+                        ". Move another control.";
                 ctl::hub().startLearn(ctl::hub().learnPort()); // keep learning on the same port
             }
             else

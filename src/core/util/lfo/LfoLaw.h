@@ -33,11 +33,24 @@ struct SyncDivision
     double quarters;
     std::string_view label;
 };
-inline constexpr std::array<SyncDivision, 17> kSyncDivisions {{
-    {64.0, "16 BARS"},      {32.0, "8 BARS"},     {16.0, "4 BARS"},       {8.0, "2 BARS"}, {4.0, "1 BAR"},
-    {2.0, "1/2"},           {1.5, "1/4."},        {1.0, "1/4"},           {0.75, "1/8."},  {2.0 / 3.0, "1/4T"},
-    {0.5, "1/8"},           {0.375, "1/16."},     {1.0 / 3.0, "1/8T"},    {0.25, "1/16"},  {1.0 / 6.0, "1/16T"},
-    {0.125, "1/32"},        {1.0 / 12.0, "1/32T"},
+inline constexpr std::array<SyncDivision, 17> kSyncDivisions{{
+    {64.0, "16 BARS"},
+    {32.0, "8 BARS"},
+    {16.0, "4 BARS"},
+    {8.0, "2 BARS"},
+    {4.0, "1 BAR"},
+    {2.0, "1/2"},
+    {1.5, "1/4."},
+    {1.0, "1/4"},
+    {0.75, "1/8."},
+    {2.0 / 3.0, "1/4T"},
+    {0.5, "1/8"},
+    {0.375, "1/16."},
+    {1.0 / 3.0, "1/8T"},
+    {0.25, "1/16"},
+    {1.0 / 6.0, "1/16T"},
+    {0.125, "1/32"},
+    {1.0 / 12.0, "1/32T"},
 }};
 constexpr int kNumSyncDivisions = static_cast<int>(kSyncDivisions.size());
 
@@ -56,8 +69,14 @@ constexpr float syncDivisionKnob(int index) noexcept
     return static_cast<float>(k);
 }
 
-constexpr float depth01(float v) noexcept { return (v < 0.0f ? 0.0f : (v > kKnobMax ? kKnobMax : v)) / kKnobMax; }
-constexpr float phase01(float v) noexcept { return (v < 0.0f ? 0.0f : (v > kKnobMax ? kKnobMax : v)) / 128.0f; }
+constexpr float depth01(float v) noexcept
+{
+    return (v < 0.0f ? 0.0f : (v > kKnobMax ? kKnobMax : v)) / kKnobMax;
+}
+constexpr float phase01(float v) noexcept
+{
+    return (v < 0.0f ? 0.0f : (v > kKnobMax ? kKnobMax : v)) / 128.0f;
+}
 
 // A non-zero xorshift32 state for a Random Start number (splitmix-style scramble, so neighbouring numbers differ).
 constexpr std::uint32_t seedOf(int randomStart) noexcept

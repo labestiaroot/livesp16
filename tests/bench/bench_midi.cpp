@@ -35,18 +35,17 @@ struct Rig
     engine::transport::TransportStage transport;
     engine::scene::ScenePatternSwitcher switcher;
     engine::midi::MidiEngine midi;
-    engine::stages::BlockBuffers buffers {};
-    engine::BlockContext ctx {};
-    core::midi::CcTable table {};
+    engine::stages::BlockBuffers buffers{};
+    engine::BlockContext ctx{};
+    core::midi::CcTable table{};
     Sink sink;
     std::int64_t block = 0;
 
     void setUp()
     {
         engine::bridge::ParamBindings bindings;
-        const auto resolve = [](std::string_view id) {
-            return core::builtinParams().idOf(id).value_or(core::ParamId {});
-        };
+        const auto resolve = [](std::string_view id)
+        { return core::builtinParams().idOf(id).value_or(core::ParamId{}); };
         midi.bindParams(resolve, bindings);
         midi.attach({&router, &transport, &switcher, nullptr, nullptr, nullptr, &sink, &sink, nullptr, nullptr});
         transport.prepare(44100.0);
@@ -91,7 +90,7 @@ struct Rig
         if (block % 4 == 0)
             for (int t = 0; t < chords; ++t)
             {
-                engine::trigger::TriggerEvent e {};
+                engine::trigger::TriggerEvent e{};
                 e.track = static_cast<std::uint8_t>(t);
                 e.velocity = 90;
                 e.kind = engine::trigger::TriggerKind::Full;
@@ -113,18 +112,22 @@ BENCH(bench_midi, 3000)
 {
     auto rig = std::make_unique<Rig>();
     rig->setUp();
-    state.run([&] {
-        rig->runBlock(32, 32, 8);
-        bench::doNotOptimize(rig->sink.applied);
-    });
+    state.run(
+        [&]
+        {
+            rig->runBlock(32, 32, 8);
+            bench::doNotOptimize(rig->sink.applied);
+        });
 }
 
 BENCH(bench_midi_burst, 8000)
 {
     auto rig = std::make_unique<Rig>();
     rig->setUp();
-    state.run([&] {
-        rig->runBlock(0, 128, 8);
-        bench::doNotOptimize(rig->sink.applied);
-    });
+    state.run(
+        [&]
+        {
+            rig->runBlock(0, 128, 8);
+            bench::doNotOptimize(rig->sink.applied);
+        });
 }

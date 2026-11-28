@@ -24,10 +24,10 @@
 // No JUCE ALSA fallback: the host JUCE library has no juce_audio_devices (cmake/Juce.cmake).
 #include "platform/Platform.h"
 
+#include "platform/common/LogLamps.h"
 #include "platform/common/audio/AlsaOutput.h"
 #include "platform/host/HostPaths.h"
 #include "platform/host/audio/OfflineAudioDevice.h"
-#include "platform/common/LogLamps.h"
 #include "platform/linux/audio/FileAudioDevice.h"
 #include "platform/linux/display/LinuxDisplay.h"
 #include "platform/linux/input/X11Input.h"
@@ -79,16 +79,17 @@ public:
     std::string describe() const override
     {
         const char* display = std::getenv("DISPLAY");
-        return "linux desktop (DISPLAY=" + std::string(display != nullptr ? display : "") + "), audio "
-             + (filePath_.empty() ? "alsa " + alsaDevice_
-                                        + (channels_ != 2 || ! mapNote_.empty()
-                                               ? " (" + std::to_string(channels_) + " ch, " + mapNote_ + ", else MAIN = ch 0/1 of 2)"
-                                               : " (MAIN = ch 0/1 of 2)")
-                                  : "file " + filePath_ + (fileOptions_.allPorts ? " (every port, 12 ch)" : "")
-                                        + (fileOptions_.inputPath.empty() ? "" : ", input " + fileOptions_.inputPath))
-             + " then offline, X11 window " + std::to_string(800 * window_->scale) + "x"
-             + std::to_string(480 * window_->scale) + " (scale " + std::to_string(window_->scale)
-             + "), keyboard + mouse touch, lamps " + (lampLog_ ? "logged" : "off");
+        return "linux desktop (DISPLAY=" + std::string(display != nullptr ? display : "") + "), audio " +
+               (filePath_.empty()
+                    ? "alsa " + alsaDevice_ +
+                          (channels_ != 2 || ! mapNote_.empty()
+                               ? " (" + std::to_string(channels_) + " ch, " + mapNote_ + ", else MAIN = ch 0/1 of 2)"
+                               : " (MAIN = ch 0/1 of 2)")
+                    : "file " + filePath_ + (fileOptions_.allPorts ? " (every port, 12 ch)" : "") +
+                          (fileOptions_.inputPath.empty() ? "" : ", input " + fileOptions_.inputPath)) +
+               " then offline, X11 window " + std::to_string(800 * window_->scale) + "x" +
+               std::to_string(480 * window_->scale) + " (scale " + std::to_string(window_->scale) +
+               "), keyboard + mouse touch, lamps " + (lampLog_ ? "logged" : "off");
     }
 
     Paths paths() const override { return host::xdgPaths(); }
@@ -106,11 +107,13 @@ public:
         const std::string input = setting(settings, "audio_input", "");
         fileOptions_.inputPath = input.rfind("file:", 0) == 0 ? input.substr(5) : std::string();
         window_->scale = std::clamp(std::atoi(setting(settings, "scale", "1").c_str()), 1, 4);
-        channels_ = static_cast<unsigned>(std::clamp(std::atoi(setting(settings, "audio_channels", "2").c_str()), 2, 32));
+        channels_ =
+            static_cast<unsigned>(std::clamp(std::atoi(setting(settings, "audio_channels", "2").c_str()), 2, 32));
         map_ = common::mainOnly(0, 1);
         mapNote_.clear();
         if (const std::string map = setting(settings, "audio_map", ""); ! map.empty())
-            mapNote_ = common::parsePortMap(map, map_) ? "audio_map " + map : "audio_map " + map + " IGNORED (bad syntax)";
+            mapNote_ =
+                common::parsePortMap(map, map_) ? "audio_map " + map : "audio_map " + map + " IGNORED (bad syntax)";
         lampLog_ = setting(settings, "lamp_log", "0") == "1";
     }
 
@@ -122,10 +125,10 @@ public:
         else
         {
             if (channels_ != 2 || ! mapNote_.empty()) // OUTPUT CHANNEL MAP (MIX-032), then stereo if it fails
-                devices.push_back(std::make_unique<common::AlsaOutput>(
-                    common::AlsaOutputConfig {alsaDevice_, channels_, 0, 0, map_}));
+                devices.push_back(
+                    std::make_unique<common::AlsaOutput>(common::AlsaOutputConfig{alsaDevice_, channels_, 0, 0, map_}));
             devices.push_back(std::make_unique<common::AlsaOutput>(
-                common::AlsaOutputConfig {alsaDevice_, 2, 0, 0, common::mainOnly(0, 1)}));
+                common::AlsaOutputConfig{alsaDevice_, 2, 0, 0, common::mainOnly(0, 1)}));
         }
         devices.push_back(std::make_unique<host::OfflineAudioDevice>()); // nothing else started: keep the app running
         return devices;
@@ -138,12 +141,16 @@ public:
         return sources;
     }
 
-    std::unique_ptr<io::LampSink> lamps() override
-    {
-        return lampLog_ ? std::make_unique<common::LogLamps>() : nullptr;
-    }
+    std::unique_ptr<io::LampSink> lamps() override { return lampLog_ ? std::make_unique<common::LogLamps>() : nullptr; }
 
     std::unique_ptr<DisplayDevice> display(std::string&) override { return makeLinuxDisplay(window_); }
+
+    PlatformDiagnostics diagnosticsSnapshot() const override
+    {
+        PlatformDiagnostics d;
+        fillOsDiagnostics(d);
+        return d;
+    }
 
 private:
     std::shared_ptr<LinuxWindow> window_ = std::make_shared<LinuxWindow>();
@@ -151,11 +158,14 @@ private:
     unsigned channels_ = 2;
     common::AlsaPortMap map_ = common::mainOnly(0, 1);
     std::string mapNote_;
-    FileAudioOptions fileOptions_ {};
+    FileAudioOptions fileOptions_{};
     bool lampLog_ = false;
 };
 
-std::unique_ptr<Platform> makePlatform() { return std::make_unique<LinuxPlatform>(); }
+std::unique_ptr<Platform> makePlatform()
+{
+    return std::make_unique<LinuxPlatform>();
+}
 } // namespace
 } // namespace platform::linux_desktop
 

@@ -16,7 +16,10 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 // One 64-frame block (one device period of 64 frames).
 void block(engine::Engine& e)
@@ -44,13 +47,12 @@ std::vector<long> repeatFrames(engine::Engine& e, long blocks, long& at)
 // PITCH on MAIN through the LFO ModMatrix: only when Engine has modMatrix() (otherwise the discarded branch is not
 // instantiated; everything but the matrix accessor is compiled here regardless).
 // `buf` must outlive the engine: the engine's swap table still holds it and releases it when it is destroyed.
-template <class E>
-bool pitchEndToEnd(E& e, voicetest::TestBuffer& buf)
+template <class E> bool pitchEndToEnd(E& e, voicetest::TestBuffer& buf)
 {
     if constexpr (requires { e.modMatrix(); })
     {
         core::audio::retain(buf.get());
-        REQUIRE(e.bridge().post(engine::ObjectSwap {engine::voice::trackSampleSlot(0, 0), buf.get()}));
+        REQUIRE(e.bridge().post(engine::ObjectSwap{engine::voice::trackSampleSlot(0, 0), buf.get()}));
         enginetest::render(e, 1024, 256);
         REQUIRE(e.triggers().push({0, 127, 60, 0})); // pad 1 held
         REQUIRE(e.triggers().push(io::stripTrigger(127, true)));
@@ -81,16 +83,16 @@ TEST_CASE("ribbon.engine: ribbon.* are bound; the strip stream arrives through t
                              "ribbon.userTop", "ribbon.userBottom", "ribbon.applyTo"})
     {
         INFO(name);
-        CHECK(bridge.post(engine::ParamChange {id(name), 0, 0.0f, 0}));
+        CHECK(bridge.post(engine::ParamChange{id(name), 0, 0.0f, 0}));
     }
-    REQUIRE(bridge.post(engine::ParamChange {id("ribbon.mode"), 0, 3.0f, 0}));
+    REQUIRE(bridge.post(engine::ParamChange{id("ribbon.mode"), 0, 3.0f, 0}));
     REQUIRE(e->triggers().push(io::stripTrigger(96, true))); // the reader thread's path (UI-118)
     block(*e);
     CHECK(e->ribbon().mode() == engine::ribbon::Mode::User2);
     CHECK(e->ribbon().contact());
     CHECK(e->ribbon().position() == 96);
     CHECK(e->ribbon().ledMask() == core::ribbon::ledMask(engine::ribbon::Mode::User2, 96, true));
-    CHECK(e->triggersReceived() == 0); // never a trigger
+    CHECK(e->triggersReceived() == 0);                 // never a trigger
     REQUIRE(bridge.post(io::stripTrigger(96, false))); // the message thread's path (keyboard, script)
     block(*e);
     CHECK_FALSE(e->ribbon().contact());
@@ -100,8 +102,8 @@ TEST_CASE("ribbon.engine: REPEAT hits a held pad on the 1/8 grid of the running 
           "[ribbon][engine]")
 {
     auto e = enginetest::make(false);
-    REQUIRE(e->bridge().post(engine::ParamChange {id("ribbon.mode"), 0, 1.0f, 0}));
-    REQUIRE(e->bridge().post(engine::TransportCmd {engine::TransportCmd::Play, 0.0}));
+    REQUIRE(e->bridge().post(engine::ParamChange{id("ribbon.mode"), 0, 1.0f, 0}));
+    REQUIRE(e->bridge().post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
     long at = 0;
     repeatFrames(*e, 10, at);
     REQUIRE(e->triggers().push({4, 100, 60, 4}));            // pad 5 held (PLAY mode: track 5)

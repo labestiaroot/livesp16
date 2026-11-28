@@ -46,7 +46,7 @@ public:
             return nullptr;
         Entry& e = bank_[bank_index_][static_cast<std::size_t>(used_++)];
         e.values[kLockSlotSlice] = static_cast<float>(slice);
-        e.set.mask = std::uint64_t {1} << kLockSlotSlice;
+        e.set.mask = std::uint64_t{1} << kLockSlotSlice;
         e.set.values = e.values.data();
         e.set.change = nullptr;
         return &e.set;
@@ -63,7 +63,7 @@ private:
         trigger::LockSet set;
         std::array<float, kSlots> values;
     };
-    std::array<const SliceMap*, kTracks> maps_ {};
+    std::array<const SliceMap*, kTracks> maps_{};
     Entry bank_[2][kPerBlock]; // written before read (no braces: GCC 11 build time)
     int bank_index_ = 0, used_ = 0;
 };

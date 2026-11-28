@@ -1,8 +1,8 @@
 // Parameter catalogue of the Chorus (spec 02-features/effects/chorus.md "Parameters", FX-100, FX-163:
 // the same defaults in every slot type, Mix 0). ParamSpecs fx1|fx2|send|master.chorus.<key> through
-// core::fx::registerEffect; the engine side is engine/fx/effects/Chorus.cpp (descriptor "chorus", knobs fx.chorus.<key>,
-// k = internal index; k4 unused). RATE has the Chorus family's SYNC form (`<id>.div`, 16 … 1/16 beats per cycle).
-// Our units (FX-100): WIDTH in %, DELAY in ms (s = the maximum sweep in ms at WIDTH 100), PHASE in degrees.
+// core::fx::registerEffect; the engine side is engine/fx/effects/Chorus.cpp (descriptor "chorus", knobs
+// fx.chorus.<key>, k = internal index; k4 unused). RATE has the Chorus family's SYNC form (`<id>.div`, 16 … 1/16 beats
+// per cycle). Our units (FX-100): WIDTH in %, DELAY in ms (s = the maximum sweep in ms at WIDTH 100), PHASE in degrees.
 #include "core/params/catalogue/fx.h"
 
 #include <cstdio>

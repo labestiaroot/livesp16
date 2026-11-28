@@ -14,9 +14,9 @@ namespace ui
 {
 struct CcCardModel
 {
-    int index = 0;                    // 0–5 (the knob column)
-    int cc = -1;                      // the CC number, −1 = a fixed message (Pitch Bend, After Touch)
-    std::string_view name1 {}, name2 {}; // the controller's name lines
+    int index = 0;                     // 0–5 (the knob column)
+    int cc = -1;                       // the CC number, −1 = a fixed message (Pitch Bend, After Touch)
+    std::string_view name1{}, name2{}; // the controller's name lines
     bool active = false, focused = false, locked = false;
 };
 

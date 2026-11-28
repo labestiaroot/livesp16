@@ -10,10 +10,10 @@
 #include "core/model/ModelOps.h"
 #include "core/model/Project.h"
 #include "engine/sequencer/PatternBuilder.h"
+#include "io/controllers/LampRules.h"
 #include "ui/input/steps/PadStepEntry.h"
 #include "ui/input/steps/PatternSync.h"
 #include "ui/input/steps/StepController.h"
-#include "io/controllers/LampRules.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -36,7 +36,7 @@ struct Fixture
 {
     core::CommandBus bus;
     fakes::FakeEngineBridge bridge;
-    steps::StepController sc {bus, &bridge};
+    steps::StepController sc{bus, &bridge};
     Fixture()
     {
         core::commands::replaceProject(bus, core::model::newDefaultProject());
@@ -46,26 +46,33 @@ struct Fixture
     ~Fixture()
     {
         for (const auto& m : bridge.posted) // the fake keeps what the sync posted: free the pattern objects
-            if (const auto* s = std::get_if<engine::ObjectSwap>(&m); s != nullptr && s->slot.kind == engine::SwapSlot::Pattern)
+            if (const auto* s = std::get_if<engine::ObjectSwap>(&m);
+                s != nullptr && s->slot.kind == engine::SwapSlot::Pattern)
                 engine::sequencer::destroyPattern(s->object);
     }
     core::model::Pattern& pat(int s = 0, int q = 0)
     {
         return core::commands::project(bus).scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(q)];
     }
-    const core::model::Step& cell(int step, int track) { return pat().steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)]; }
+    const core::model::Step& cell(int step, int track)
+    {
+        return pat().steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)];
+    }
     float posted(const char* id, std::uint16_t scope = 0xFFFF) const
     {
         const auto want = seqtest::id(id);
         float v = -1;
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == want &&
-                                                                       (scope == 0xFFFF || c->scope == scope))
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c != nullptr && c->param == want && (scope == 0xFFFF || c->scope == scope))
                 v = c->value;
         return v;
     }
 };
-const core::ParamSpec& spec(const char* id) { return *core::builtinParams().find(id); }
+const core::ParamSpec& spec(const char* id)
+{
+    return *core::builtinParams().find(id);
+}
 } // namespace
 
 TEST_CASE("seq.steps: a short step-key press toggles a trigger of the selected track on the shown bar", "[seq][steps]")
@@ -101,9 +108,9 @@ TEST_CASE("seq.steps: hold + turn writes a lock on the held step, the release do
     f.sc.onStepKey(3, false, 400);
     float v = 0;
     REQUIRE(f.sc.lockOf(spec("playback.pitch"), 3, v));
-    CHECK(v == 5.0f); // 5 coarse detents from the track's 0
+    CHECK(v == 5.0f);                                         // 5 coarse detents from the track's 0
     CHECK(f.cell(2, 2).triggerType == TriggerType::LockOnly); // our choice: the empty step became a PARAM step
-    CHECK(core::commands::history(f.bus).undoDepth() == 1u); // the turn coalesced
+    CHECK(core::commands::history(f.bus).undoDepth() == 1u);  // the turn coalesced
     CHECK_FALSE(f.sc.interceptEncoder(spec("playback.pitch"), 1, false)); // no step held: the normal path
 
     // The decorator gives the shell's hold + turn the same model.
@@ -159,13 +166,13 @@ TEST_CASE("seq.steps: a recorded MIDI note or SCALE pad keeps the pitch it playe
     Fixture f;
     ui::LocalParamValues values(core::builtinParams());
     values.set(spec("playback.pitch"), 0x02, 2.0f); // track 3 is tuned +2 st
-    steps::StepController sc {f.bus, &f.bridge, &values};
+    steps::StepController sc{f.bus, &f.bridge, &values};
     sc.setContext(0, 0, 2);
     sc.setTransport(true, true);
     using E = engine::EngineEvent;
     namespace seqcmd = core::commands::sequencer;
     constexpr int kPitch = 4; // PITCH's lock slot
-    E hit {E::Kind::RecordedHit, 2, 4, 100, 0};
+    E hit{E::Kind::RecordedHit, 2, 4, 100, 0};
     hit.pitched = true;
     hit.semitones = 7; // MIDI note 55 (G3) on a Sample track
     sc.onEngineEvent(hit);
@@ -183,7 +190,7 @@ TEST_CASE("seq.steps: a recorded MIDI note or SCALE pad keeps the pitch it playe
     REQUIRE(seqcmd::lockOf(f.pat(), 4, 2, kPitch, v));
     CHECK(v == 24.0f);
 
-    E pad {E::Kind::RecordedHit, 2, 4, 90, 0}; // an unpitched pad hit (PLAY / TRACK mode) leaves the lock alone
+    E pad{E::Kind::RecordedHit, 2, 4, 90, 0}; // an unpitched pad hit (PLAY / TRACK mode) leaves the lock alone
     sc.onEngineEvent(pad);
     REQUIRE(seqcmd::lockOf(f.pat(), 4, 2, kPitch, v));
     CHECK(v == 24.0f);
@@ -192,7 +199,7 @@ TEST_CASE("seq.steps: a recorded MIDI note or SCALE pad keeps the pitch it playe
     // A MIDI track: the lock is the transposition of its notes, whatever its (unused) sample pitch says.
     core::commands::project(f.bus).scenes[0].tracks[5].mode = core::model::TrackMode::Midi;
     values.set(spec("playback.pitch"), 0x05, 3.0f);
-    E midi {E::Kind::RecordedHit, 5, 8, 110, 0};
+    E midi{E::Kind::RecordedHit, 5, 8, 110, 0};
     midi.pitched = true;
     midi.semitones = -5; // a SCALE pad a fourth under NOTE 1
     sc.onEngineEvent(midi);
@@ -457,9 +464,8 @@ TEST_CASE("seq.steps: step entry through the bus and the bridge hook is heard by
     seqtest::Rig rig;
     core::CommandBus bus;
     core::commands::replaceProject(bus, core::model::newDefaultProject());
-    core::commands::setBridge(bus, [&](const core::ChangeSet& c, const core::model::Project& p) {
-        steps::forwardPatternChanges(c, p, rig.e->bridge());
-    });
+    core::commands::setBridge(bus, [&](const core::ChangeSet& c, const core::model::Project& p)
+                              { steps::forwardPatternChanges(c, p, rig.e->bridge()); });
     steps::StepController sc(bus, &rig.e->bridge());
     steps::setShownBar(0);
     sc.setContext(0, 0, 4);

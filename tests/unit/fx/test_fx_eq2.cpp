@@ -1,6 +1,6 @@
 // 2-band EQ (spec 02-features/effects/parametric-eq.md): parameter laws and the app enum, the Zölzer
-// boost forms (FX-421/422: a cut is narrower than a boost), the shelf/peak limits (FX-423), glide step counts against the
-// research model peq.py, the type swap's output gain (FX-426), the quirk profile (quirk_eq2: FX-480 start-up dip,
+// boost forms (FX-421/422: a cut is narrower than a boost), the shelf/peak limits (FX-423), glide step counts against
+// the research model peq.py, the type swap's output gain (FX-426), the quirk profile (quirk_eq2: FX-480 start-up dip,
 // FX-056 trap) and the NEON path against its scalar reference (neon_vs_scalar_eq2: bit for bit; skipped without NEON —
 // scripts/neon-tests.sh runs it under qemu-arm). The goldens are tests/golden/eq2{,_48k}.
 #include "core/util/Realtime.h"
@@ -17,8 +17,8 @@
 #include <cstring>
 #include <vector>
 
-using engine::fx::effects::ParametricEq;
 using Catch::Approx;
+using engine::fx::effects::ParametricEq;
 
 namespace
 {
@@ -124,8 +124,8 @@ double halfGainOctaves(const engine::fx::dsp::filt::Coefs& c, double fc, double 
     return std::log2(edge(fc, fs * 0.49) / edge(10.0, fc));
 }
 
-engine::fx::FxShell* makeShell(engine::fx::FxShell& shell, ParametricEq& e, double fs, std::uint32_t profile,
-                               float* sl, float* sr)
+engine::fx::FxShell* makeShell(engine::fx::FxShell& shell, ParametricEq& e, double fs, std::uint32_t profile, float* sl,
+                               float* sr)
 {
     const auto* d = engine::fx::EffectRegistry::builtin().find("eq2");
     REQUIRE(d != nullptr);
@@ -272,7 +272,7 @@ TEST_CASE("fx.eq2: glide step counts equal the research model exactly; gated jum
         CHECK(v.gSteps == row.gs);
         CHECK(v.fc == row.fc);
         CHECK(v.gc == row.gc);
-        (void) row.gated; // the gated jumps are compared sample by sample in the goldens (freq_jumps, gain_jumps)
+        (void)row.gated; // the gated jumps are compared sample by sample in the goldens (freq_jumps, gain_jumps)
     }
 }
 

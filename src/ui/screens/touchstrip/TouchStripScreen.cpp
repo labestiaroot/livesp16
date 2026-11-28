@@ -25,8 +25,8 @@
 #include "ui/shell/Popup.h"
 #include "ui/shell/RailOwner.h"
 #include "ui/shell/ShellApi.h"
-#include "ui/shell/UiState.h"
 #include "ui/shell/StripOwner.h"
+#include "ui/shell/UiState.h"
 #include "ui/theme/Draw.h"
 #include "ui/widgets/StripPreview.h"
 
@@ -46,21 +46,24 @@ using Kind = io::ControlEvent::Kind;
 
 constexpr float kListX = 224, kListW = 808, kRowsY = 236, kRowH = 44;
 
-#define APP_PLACE(SET, N) StripSpec{"USER" #SET " \xC2\xB7 " #N, {"ribbon.userBottom", "ribbon.userTop", "", "", "", ""}}
-constexpr StripSpec kPlaceStrips[2][8] = {
-    {APP_PLACE(1, 1), APP_PLACE(1, 2), APP_PLACE(1, 3), APP_PLACE(1, 4), APP_PLACE(1, 5), APP_PLACE(1, 6),
-     APP_PLACE(1, 7), APP_PLACE(1, 8)},
-    {APP_PLACE(2, 1), APP_PLACE(2, 2), APP_PLACE(2, 3), APP_PLACE(2, 4), APP_PLACE(2, 5), APP_PLACE(2, 6),
-     APP_PLACE(2, 7), APP_PLACE(2, 8)}};
+#define APP_PLACE(SET, N)                                                                                              \
+    StripSpec                                                                                                          \
+    {                                                                                                                  \
+        "USER" #SET " \xC2\xB7 " #N,                                                                                   \
+        {                                                                                                              \
+            "ribbon.userBottom", "ribbon.userTop", "", "", "", ""                                                      \
+        }                                                                                                              \
+    }
+constexpr StripSpec kPlaceStrips[2][8] = {{APP_PLACE(1, 1), APP_PLACE(1, 2), APP_PLACE(1, 3), APP_PLACE(1, 4),
+                                           APP_PLACE(1, 5), APP_PLACE(1, 6), APP_PLACE(1, 7), APP_PLACE(1, 8)},
+                                          {APP_PLACE(2, 1), APP_PLACE(2, 2), APP_PLACE(2, 3), APP_PLACE(2, 4),
+                                           APP_PLACE(2, 5), APP_PLACE(2, 6), APP_PLACE(2, 7), APP_PLACE(2, 8)}};
 #undef APP_PLACE
 
 class TouchStripBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
-    TouchStripBody(const WidgetArgs& a, int set) noexcept : shell_(a.shell), state_(a.state), set_(set)
-    {
-        bind();
-    }
+    TouchStripBody(const WidgetArgs& a, int set) noexcept : shell_(a.shell), state_(a.state), set_(set) { bind(); }
     RectF bounds() const noexcept override { return {kListX, L::contentTop, 1040, L::contentH}; }
     int focusedPlace() const noexcept { return place_; }
     int set() const noexcept { return set_; }
@@ -178,7 +181,10 @@ public:
     {
         return true; // past DELETE: the places
     }
-    void railState(int, const RailItemSpec&, RailItemState& st) const override { st.disabled = targetOf(place_) == nullptr; }
+    void railState(int, const RailItemSpec&, RailItemState& st) const override
+    {
+        st.disabled = targetOf(place_) == nullptr;
+    }
     bool railActivate(int, const RailItemSpec&, float, float) override
     {
         const auto* spec = targetOf(place_);
@@ -319,7 +325,7 @@ private:
     ShellApi* shell_;
     UiState* state_;
     int set_ = 0, place_ = 0, focusRow_ = -1;
-    mutable char colText_[2][24] {};
+    mutable char colText_[2][24]{};
     mutable bool shownContact_ = false; // the last frame drew a finger (one more frame after release clears it)
 };
 
@@ -358,9 +364,13 @@ APP_REGISTER_SCREEN((ui::ScreenSpec{.id = "utility.touchStrip.user2",
                                     .strip = {"USER2", {"ribbon.userBottom", "ribbon.userTop", "", "", "", ""}}}))
 // UTILITY rows (SettingsSpec, UID-220; utility.md: section PROJECT SETTING (COMMON), rows 1–2 open the pages). The
 // UTILITY list itself is ui/screens/utility's; until it draws these rows the pages are reached from the shell's router.
-APP_REGISTER_SETTINGS((ui::SettingsRowEntry{"utility", "projectCommon", 10,
-                                            {ui::SettingsRowSpec::Kind::Action, "TOUCH STRIP SETTING (USER1)", {},
-                                             "utility.touchStrip.user1"}}))
-APP_REGISTER_SETTINGS((ui::SettingsRowEntry{"utility", "projectCommon", 20,
-                                            {ui::SettingsRowSpec::Kind::Action, "TOUCH STRIP SETTING (USER2)", {},
-                                             "utility.touchStrip.user2"}}))
+APP_REGISTER_SETTINGS((ui::SettingsRowEntry{
+    "utility",
+    "projectCommon",
+    10,
+    {ui::SettingsRowSpec::Kind::Action, "TOUCH STRIP SETTING (USER1)", {}, "utility.touchStrip.user1"}}))
+APP_REGISTER_SETTINGS((ui::SettingsRowEntry{
+    "utility",
+    "projectCommon",
+    20,
+    {ui::SettingsRowSpec::Kind::Action, "TOUCH STRIP SETTING (USER2)", {}, "utility.touchStrip.user2"}}))

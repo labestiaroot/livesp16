@@ -14,13 +14,13 @@ using ui::SettingsSectionSpec;
 constexpr auto kValue = ui::SettingsRowSpec::Kind::Value;
 } // namespace
 
-APP_REGISTER_SETTINGS((SettingsSectionSpec {"utility", "extensions", "EXTENSIONS", 900}))
-APP_REGISTER_SETTINGS((SettingsSectionSpec {"utility", "midiLearn", "MIDI LEARN", 910}))
-APP_REGISTER_SETTINGS((SettingsRowEntry {"utility", "extensions", 10,
-                                         {kValue, "TOGGLE TRIGGER MODE", "ext.trk.toggle", {}, {}, "ext.enabled"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry {"utility", "extensions", 20,
-                                         {kValue, "PROJECT EXPORT (.PRJ)", "ext.interop.export", {}, {}, "ext.enabled"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry {"utility", "extensions", 30,
-                                         {kValue, "RECORD STRIP MOVES", "ext.strip.record", {}, {}, "ext.enabled"}}))
-APP_REGISTER_SETTINGS((SettingsRowEntry {"utility", "midiLearn", 10,
-                                         {kValue, "MIDI LEARN", "ext.midi.learn", {}, {}, "ext.enabled"}}))
+APP_REGISTER_SETTINGS((SettingsSectionSpec{"utility", "extensions", "EXTENSIONS", 900}))
+APP_REGISTER_SETTINGS((SettingsSectionSpec{"utility", "midiLearn", "MIDI LEARN", 910}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "extensions", 10, {kValue, "TOGGLE TRIGGER MODE", "ext.trk.toggle", {}, {}, "ext.enabled"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "extensions", 20, {kValue, "PROJECT EXPORT (.PRJ)", "ext.interop.export", {}, {}, "ext.enabled"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "extensions", 30, {kValue, "RECORD STRIP MOVES", "ext.strip.record", {}, {}, "ext.enabled"}}))
+APP_REGISTER_SETTINGS((SettingsRowEntry{
+    "utility", "midiLearn", 10, {kValue, "MIDI LEARN", "ext.midi.learn", {}, {}, "ext.enabled"}}))

@@ -7,8 +7,14 @@ namespace engine::sampling
 {
 namespace
 {
-int roundi(float v) noexcept { return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f); }
-int clampi(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
+int roundi(float v) noexcept
+{
+    return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
+}
+int clampi(int v, int lo, int hi) noexcept
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 constexpr auto rx = std::memory_order_relaxed;
 } // namespace
 
@@ -53,37 +59,61 @@ bool SamplingStage::set(SamplingParam p, std::uint16_t scope, float value) noexc
     const bool busy = state_ == RecState::Standby || state_ == RecState::Recording;
     switch (p)
     {
-        case SamplingParam::Source:
-            if (! busy && live_.state() != LiveState::Recording) // SMP-001: locked while recording
-                source_ = static_cast<Source>(clampi(v, 0, 3));
-            return true;
-        case SamplingParam::Threshold: threshold_ = clampi(v, 0, kThresholdPlay); return true; // the take keeps its copy
-        case SamplingParam::Length: lengthBars_ = clampi(v, 0, 4); return true;
-        case SamplingParam::Rec: rec(value >= 0.5f, scope); return true;
-        case SamplingParam::PreRoll: preRollMs_ = clampi(v, 0, 100); return true;
-        case SamplingParam::ScreenOpen: screenOpen_ = value >= 0.5f; return true;
-        case SamplingParam::LiveMode: live_.setMode(value >= 0.5f); return true;
-        case SamplingParam::LiveLength: live_.setLengthIndex(v); return true;
-        case SamplingParam::LiveLoopAfterRec: live_.setLoopAfterRec(value >= 0.5f); liveLoop_ = value >= 0.5f; return true;
-        case SamplingParam::LiveRec:
-            if (value >= 0.5f)
-            {
-                live_.arm(scope >> 4 & 15, scope & 15, 0, liveLoop_); // the hub may arrive in this block's drain
-            }
-            else
-                live_.disarm();
-            return true;
-        case SamplingParam::LiveNudge: live_.setNudge(v); return true;
-        case SamplingParam::LiveTakeReady:
-            live_.takeReady(scope & 15, static_cast<std::uint32_t>(v < 0 ? 0 : v));
-            return true;
-        case SamplingParam::InputLatency: inputLatency_ = clampi(v, 0, 8192); return true;
-        case SamplingParam::Quantize: quantize_ = clampi(v, 0, 5); return true; // the take keeps its copy
-        case SamplingParam::Drop:
-            if (value >= 0.5f)
-                drop(scope);
-            return true;
-        case SamplingParam::Count: break;
+    case SamplingParam::Source:
+        if (! busy && live_.state() != LiveState::Recording) // SMP-001: locked while recording
+            source_ = static_cast<Source>(clampi(v, 0, 3));
+        return true;
+    case SamplingParam::Threshold:
+        threshold_ = clampi(v, 0, kThresholdPlay);
+        return true; // the take keeps its copy
+    case SamplingParam::Length:
+        lengthBars_ = clampi(v, 0, 4);
+        return true;
+    case SamplingParam::Rec:
+        rec(value >= 0.5f, scope);
+        return true;
+    case SamplingParam::PreRoll:
+        preRollMs_ = clampi(v, 0, 100);
+        return true;
+    case SamplingParam::ScreenOpen:
+        screenOpen_ = value >= 0.5f;
+        return true;
+    case SamplingParam::LiveMode:
+        live_.setMode(value >= 0.5f);
+        return true;
+    case SamplingParam::LiveLength:
+        live_.setLengthIndex(v);
+        return true;
+    case SamplingParam::LiveLoopAfterRec:
+        live_.setLoopAfterRec(value >= 0.5f);
+        liveLoop_ = value >= 0.5f;
+        return true;
+    case SamplingParam::LiveRec:
+        if (value >= 0.5f)
+        {
+            live_.arm(scope >> 4 & 15, scope & 15, 0, liveLoop_); // the hub may arrive in this block's drain
+        }
+        else
+            live_.disarm();
+        return true;
+    case SamplingParam::LiveNudge:
+        live_.setNudge(v);
+        return true;
+    case SamplingParam::LiveTakeReady:
+        live_.takeReady(scope & 15, static_cast<std::uint32_t>(v < 0 ? 0 : v));
+        return true;
+    case SamplingParam::InputLatency:
+        inputLatency_ = clampi(v, 0, 8192);
+        return true;
+    case SamplingParam::Quantize:
+        quantize_ = clampi(v, 0, 5);
+        return true; // the take keeps its copy
+    case SamplingParam::Drop:
+        if (value >= 0.5f)
+            drop(scope);
+        return true;
+    case SamplingParam::Count:
+        break;
     }
     return false;
 }
@@ -197,28 +227,28 @@ void SamplingStage::capture(const BlockContext& ctx, const stages::BlockBuffers&
     const float* r = zeros_;
     switch (ringSource_)
     {
-        case Source::LineIn:
-            if (b.inputL != nullptr)
-            {
-                l = b.inputL;
-                r = b.inputR != nullptr ? b.inputR : b.inputL;
-            }
-            break;
-        case Source::LineInL:
-            if (b.inputL != nullptr)
-                l = r = b.inputL;
-            break;
-        case Source::LineInR:
-            if (b.inputL != nullptr)
-                l = r = b.inputR != nullptr ? b.inputR : b.inputL;
-            break;
-        case Source::Resample:
-            if (tapL != nullptr)
-            {
-                l = tapL;
-                r = tapR != nullptr ? tapR : tapL;
-            }
-            break;
+    case Source::LineIn:
+        if (b.inputL != nullptr)
+        {
+            l = b.inputL;
+            r = b.inputR != nullptr ? b.inputR : b.inputL;
+        }
+        break;
+    case Source::LineInL:
+        if (b.inputL != nullptr)
+            l = r = b.inputL;
+        break;
+    case Source::LineInR:
+        if (b.inputL != nullptr)
+            l = r = b.inputR != nullptr ? b.inputR : b.inputL;
+        break;
+    case Source::Resample:
+        if (tapL != nullptr)
+        {
+            l = tapL;
+            r = tapR != nullptr ? tapR : tapL;
+        }
+        break;
     }
     auto& ring = hub_->ring;
     const std::int64_t head = ring.head(); // ring index of this block's frame 0

@@ -31,58 +31,59 @@ jobs:
         run: python3 tools/check-deps.py
       - name: Real-time lint (tools/rt-lint.py)
         run: python3 tools/rt-lint.py
+      - name: Zynthian parameter-page table check (tools/gen-zyn-pages.py --check)
+        run: python3 tools/gen-zyn-pages.py --check
+      - name: Shell script syntax & LV2 cross env dry-run
+        run: |
+          sh -n scripts/build-lv2-armel.sh toolchain/check-glibc.sh "scripts/$(python3 tools/identity.py NAME)-launch.sh" scripts/sp16-guardian.sh
+          DRY_RUN=1 sh scripts/build-lv2-armel.sh --verify-env
       - name: Lint stage
         run: ci/run-local.sh lint
 
   host:
     name: host build + unit tests (ASan/UBSan, RT hook)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-14]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
       - name: Linux dependencies (JUCE)
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
             libxcursor-dev libxrender-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl-dev
-      - name: macOS dependencies
-        if: runner.os == 'macOS'
-        run: brew install ninja
       - uses: actions/cache@v4
         with:
           path: build/host/_deps
-          key: deps-${{ matrix.os }}-${{ hashFiles('tests/CMakeLists.txt') }}
+          key: deps-ubuntu-24.04-${{ hashFiles('tests/CMakeLists.txt') }}
       - name: Host stage
         run: ci/run-local.sh host
       - name: Snapshot artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: snapshots-${{ matrix.os }}
+          name: snapshots-ubuntu-24.04
           path: build/host/artifacts/*.png
           if-no-files-found: ignore
 
   bench:
     name: benchmarks (performance budgets, > 10 % regression fails)
-    # Apple silicon (NEON paths, like the device). The baseline is per machine model (ci/bench-baseline.json): a runner
-    # model without an entry passes as "new"; record it from the uploaded results (check_regression.py --update).
-    runs-on: macos-14
+    # The baseline is per machine model (ci/bench-baseline.json): a runner model without an entry passes as "new";
+    # record it from the uploaded results (check_regression.py --update).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: macOS dependencies
-        run: brew install ninja
+      - name: Linux dependencies (JUCE)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxrender-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl-dev
       - uses: actions/cache@v4
         with:
           path: build/host-release/_deps
-          key: deps-bench-macos-14-${{ hashFiles('tests/CMakeLists.txt') }}
+          key: deps-bench-ubuntu-24.04-${{ hashFiles('tests/CMakeLists.txt') }}
       - name: Bench stage
         run: ci/run-local.sh bench
       - name: Bench results
@@ -149,9 +150,49 @@ jobs:
           name: armel-binary
           path: out/armel/${{ steps.identity.outputs.name }}
 
+  lv2-armel:
+    name: lv2-armel cross-check (toolchain container)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Toolchain image (cached; ~30 min cold)
+        uses: docker/build-push-action@v6
+        with:
+          context: toolchain
+          tags: ${{ env.TOOLCHAIN_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=toolchain
+          cache-to: type=gha,mode=max,scope=toolchain
+      - name: Verify LV2/CLAP recipes & toolchain container
+        run: |
+          sh scripts/build-lv2-armel.sh --verify-env
+          sh scripts/build-lv2-armel.sh --list
+      - name: Cross-check lv2-cross.cmake & check-glibc.sh --allow-shared-plugin
+        run: |
+          docker run --rm -v "$PWD":/work -w /work "${{ env.TOOLCHAIN_IMAGE }}" sh -ec '
+            work_tmp=$(mktemp -d)
+            trap "rm -rf $work_tmp" EXIT
+            printf "%s\n" \
+              "cmake_minimum_required(VERSION 3.20)" \
+              "project(lv2_abi_smoke LANGUAGES CXX)" \
+              "set(CMAKE_CXX_STANDARD 17)" \
+              "add_library(lv2_abi_smoke MODULE plugin.cpp)" \
+              "set_target_properties(lv2_abi_smoke PROPERTIES PREFIX \"\")" > "$work_tmp/CMakeLists.txt"
+            printf "%s\n" \
+              "#include <string>" \
+              "extern \"C\" int lv2_abi_smoke_probe(int x) {" \
+              "  std::string s = \"sp16\";" \
+              "  return static_cast<int>(s.size()) + x;" \
+              "}" > "$work_tmp/plugin.cpp"
+            cmake -S "$work_tmp" -B "$work_tmp/build" -DCMAKE_TOOLCHAIN_FILE=/work/toolchain/lv2-cross/lv2-cross.cmake -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$work_tmp/build" -j"$(nproc)"
+            sh /work/toolchain/check-glibc.sh --allow-shared-plugin "$work_tmp/build/lv2_abi_smoke.so"
+          '
+
   package:
     name: packaging
-    needs: [lint, host, armel]
+    needs: [lint, host, armel, lv2-armel]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

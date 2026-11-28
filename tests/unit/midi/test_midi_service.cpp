@@ -11,34 +11,39 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <set>
-#include <chrono>
 #include <thread>
 
 namespace
 {
-void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+void sleepMs(int ms)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
 } // namespace
 
 TEST_CASE("midi.service: virtual port end to end, THRU forwarding, hot-plug by name with the engine running", "[midi]")
 {
     auto e = miditest::make();
     auto& hub = e->midi().hub();
-    std::atomic<bool> quit {false};
-    std::atomic<std::uint64_t> periods {0};
-    std::thread audio([&] {
-        std::vector<float> l(256), r(256);
-        float* out[2] = {l.data(), r.data()};
-        while (! quit.load())
+    std::atomic<bool> quit{false};
+    std::atomic<std::uint64_t> periods{0};
+    std::thread audio(
+        [&]
         {
-            engine::OfflineDriver drv;
-            drv.periodFrames = 256;
-            drv.run(*e, 256, out); // real-time contract: an allocation here aborts the test
-            periods.fetch_add(1);
-            std::this_thread::sleep_for(std::chrono::microseconds(500));
-        }
-    });
+            std::vector<float> l(256), r(256);
+            float* out[2] = {l.data(), r.data()};
+            while (! quit.load())
+            {
+                engine::OfflineDriver drv;
+                drv.periodFrames = 256;
+                drv.run(*e, 256, out); // real-time contract: an allocation here aborts the test
+                periods.fetch_add(1);
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+        });
 
     auto script = io::midi::parseVirtualScript("50 90 05 64\n100 80 05 00\n150 B0 07 7F\n");
     REQUIRE(script.errors.empty());

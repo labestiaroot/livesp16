@@ -8,6 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 image=${TOOLCHAIN_IMAGE:-sp16-toolchain:gcc11-egl}
+link_x11=${APP_LINK_X11:-OFF}
 name=$(python3 tools/identity.py NAME)
 [ -f third_party/JUCE/CMakeLists.txt ] || { echo "JUCE is missing: git submodule update --init --depth 1" >&2; exit 1; }
 docker image inspect "$image" >/dev/null 2>&1 || {
@@ -20,14 +21,24 @@ mkdir -p out/armel
 # maps ownership itself). HOME points into the build folder for tools that want a writable home.
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/work/build/armel/.home -v "$PWD":/work -w /work "$image" sh -c "
   set -e
-  [ -f build/armel/CMakeCache.txt ] || cmake --preset armel
+  if [ ! -f build/armel/CMakeCache.txt ]; then
+    cmake --preset armel -DAPP_LINK_X11=$link_x11
+  else
+    cmake -B build/armel -DAPP_LINK_X11=$link_x11 >/dev/null
+  fi
   cmake --build --preset armel -j${JOBS:-\$(nproc)}
   cp build/armel/bin/$name out/armel/$name
   arm-linux-gnueabi-strip out/armel/$name
   file out/armel/$name
-  sp16-check-glibc out/armel/$name
-  if arm-linux-gnueabi-readelf -d out/armel/$name | grep -E 'NEEDED.*(EGL|GLES|GAL)'; then
-    echo 'error: the binary links a GL library; it must bind the driver at run time (gldispatch)' >&2; exit 1
+  sh toolchain/check-glibc.sh out/armel/$name
+  if [ \"$link_x11\" = OFF ]; then
+    if arm-linux-gnueabi-readelf -d out/armel/$name | grep -E 'NEEDED.*(EGL|GLES|GAL|X11|libstdc\+\+)'; then
+      echo 'error: forbidden dynamic dependency (EGL/GLES/GAL/X11/libstdc++) in out/armel binary' >&2; exit 1
+    fi
+  else
+    if arm-linux-gnueabi-readelf -d out/armel/$name | grep -E 'NEEDED.*(EGL|GLES|GAL|libstdc\+\+)'; then
+      echo 'error: the binary links a GL or libstdc++ library; it must bind the driver at run time (gldispatch)' >&2; exit 1
+    fi
   fi
 "
 ls -l "out/armel/$name"

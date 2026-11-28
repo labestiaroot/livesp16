@@ -12,7 +12,10 @@ using engine::afs::ModelProcessor;
 
 namespace
 {
-int positionFor(double hz) { return static_cast<int>(std::lround(1023.0 * std::log(hz / 20.0) / std::log(1000.0))); }
+int positionFor(double hz)
+{
+    return static_cast<int>(std::lround(1023.0 * std::log(hz / 20.0) / std::log(1000.0)));
+}
 
 // Gain (dB) of the slot's model at `hz` for a −20 dBFS sine, from the DFT bin of the settled output.
 double gainDb(int lp, int res, double hz, bool twoPole = false, int hp = 0, double fs = 44100.0)
@@ -148,7 +151,8 @@ TEST_CASE("afs.model: a 5 kHz sine at full drive aliases ≤ −60 dB (2× overs
             }
         }
         const double db = 20.0 * std::log10(worst / fund);
-        INFO("input " << 20 * std::log10(amp) << " dBFS ×4: worst non-harmonic " << db << " dB at " << worstHz << " Hz");
+        INFO("input " << 20 * std::log10(amp) << " dBFS ×4: worst non-harmonic " << db << " dB at " << worstHz
+                      << " Hz");
         CHECK(db <= -60.0);
     }
 }
@@ -209,17 +213,17 @@ TEST_CASE("afs.model: the envelope (assigned track's triggers) and the track LFO
     rig.set(AfsField::EnvAmount, 100);
     rig.set(AfsField::EnvDecay, 64); // ≈ 205 ms to −60 dB
     rig.settle();
-    std::array<float, N> l {}, r {};
+    std::array<float, N> l{}, r{};
     rig.master(l.data(), r.data());
     CHECK(std::fabs(rig.slot.model().smoothedPosition() - 200.0f) < 1e-3f);
-    engine::trigger::TriggerEvent ev {3, 100, 0, engine::trigger::TriggerKind::Full, engine::trigger::TriggerSource::Pad,
-                                      0, false, nullptr};
+    engine::trigger::TriggerEvent ev{
+        3, 100, 0, engine::trigger::TriggerKind::Full, engine::trigger::TriggerSource::Pad, 0, false, nullptr};
     rig.master(l.data(), r.data(), nullptr, nullptr, std::span(&ev, 1)); // Master route: any track's trigger
     rig.master(l.data(), r.data());
     const float peak = rig.slot.model().smoothedPosition();
     INFO("position after the attack: " << peak);
     CHECK(peak > 200.0f + 4.0f * 102.65f); // most of +6 octaves after 2 ms attack and 1 ms smoothing
-    for (int b = 0; b < 100; ++b) // ≈ 145 ms: about −40 dB
+    for (int b = 0; b < 100; ++b)          // ≈ 145 ms: about −40 dB
         rig.master(l.data(), r.data());
     const float mid = rig.slot.model().smoothedPosition();
     CHECK(mid < 200.0f + 0.03f * 6.0f * 102.65f);
@@ -237,7 +241,7 @@ TEST_CASE("afs.model: the envelope (assigned track's triggers) and the track LFO
     t.settle();
     for (int b = 0; b < 20; ++b)
     {
-        std::array<float, N> bl {}, br {};
+        std::array<float, N> bl{}, br{};
         t.slot.beginPeriod(t.io());
         t.slot.beginBlock({}, 1.0f);
         t.slot.processAt(Route::TrackPreFx, 3, bl.data(), br.data(), N);
@@ -247,7 +251,8 @@ TEST_CASE("afs.model: the envelope (assigned track's triggers) and the track LFO
     CHECK(t.slot.control().lfo == 4.0f);
 }
 
-TEST_CASE("afs.model: golden — within 1e-5 of peak (or −100 dBFS) of the double-precision reference", "[afs][model][golden]")
+TEST_CASE("afs.model: golden — within 1e-5 of peak (or −100 dBFS) of the double-precision reference",
+          "[afs][model][golden]")
 {
     struct Case
     {
@@ -281,7 +286,8 @@ TEST_CASE("afs.model: golden — within 1e-5 of peak (or −100 dBFS) of the dou
             for (std::size_t i = 0; i < a.size(); ++i)
             {
                 peak = std::max({peak, std::fabs(static_cast<double>(x[i])), std::fabs(static_cast<double>(y[i]))});
-                err = std::max({err, std::fabs(static_cast<double>(a[i]) - static_cast<double>(x[i])), std::fabs(static_cast<double>(b[i]) - static_cast<double>(y[i]))});
+                err = std::max({err, std::fabs(static_cast<double>(a[i]) - static_cast<double>(x[i])),
+                                std::fabs(static_cast<double>(b[i]) - static_cast<double>(y[i]))});
             }
             INFO("fs " << fs << " lp " << c.lp << " res " << c.res << " hp " << c.hp << " 2p " << c.twoPole
                        << ": max error " << err << " of peak " << peak << " (" << 20 * std::log10(err / peak + 1e-30)

@@ -4,7 +4,10 @@
 
 namespace engine::voice
 {
-void releaseSlotBuffer(const void* object) noexcept { core::audio::release(asSampleBuffer(object)); }
+void releaseSlotBuffer(const void* object) noexcept
+{
+    core::audio::release(asSampleBuffer(object));
+}
 
 void acceptVoiceSwaps(Engine& engine) noexcept
 {

@@ -8,24 +8,73 @@ namespace
 {
 using C = Control;
 constexpr KeyBinding kDefaults[] = {
-    {'z', 0, C::Pad1},   {'x', 0, C::Pad2},   {'c', 0, C::Pad3},   {'v', 0, C::Pad4},   {'a', 0, C::Pad5},
-    {'s', 0, C::Pad6},   {'d', 0, C::Pad7},   {'f', 0, C::Pad8},   {'q', 0, C::Pad9},   {'w', 0, C::Pad10},
-    {'e', 0, C::Pad11},  {'r', 0, C::Pad12},  {'1', 0, C::Pad13},  {'2', 0, C::Pad14},  {'3', 0, C::Pad15},
-    {'4', 0, C::Pad16},  {'5', 0, C::Step1},  {'6', 0, C::Step2},  {'7', 0, C::Step3},  {'8', 0, C::Step4},
-    {'9', 0, C::Step5},  {'0', 0, C::Step6},  {'-', 0, C::Step7},  {'=', 0, C::Step8},  {'t', 0, C::Step9},
-    {'y', 0, C::Step10}, {'u', 0, C::Step11}, {'i', 0, C::Step12}, {'o', 0, C::Step13}, {'p', 0, C::Step14},
-    {'[', 0, C::Step15}, {']', 0, C::Step16},
-    {keys::f1, 0, C::Bar1}, {keys::f1 + 1, 0, C::Bar2}, {keys::f1 + 2, 0, C::Bar3}, {keys::f1 + 3, 0, C::Bar4},
-    {keys::f1 + 4, 0, C::PadModeTrack}, {keys::f1 + 5, 0, C::PadModeMute}, {keys::f1 + 6, 0, C::PadModeSlice},
-    {keys::f1 + 7, 0, C::PadModeScale}, {keys::f1 + 8, 0, C::Scene}, {keys::f1 + 9, 0, C::Pattern},
-    {keys::f1 + 10, 0, C::StripMode}, {keys::f1 + 11, 0, C::StripHold},
-    {' ', 0, C::Play},   {'b', 0, C::Stop},   {'g', 0, C::Rec},
-    {keys::ret, 0, C::SelectorPush}, {keys::escape, 0, C::Back}, {'`', 0, C::Home}, {keys::home, 0, C::Home},
-    {keys::del, 0, C::ExtClear}, {keys::backspace, 0, C::ExtClear},
-    {'n', 0, C::ExtTap}, {'m', 0, C::ExtCue}, {'j', 0, C::ExtErase}, {'k', 0, C::ExtAccent},
-    {';', 0, C::ExtNudgeDown}, {'\'', 0, C::ExtNudgeUp}, // our NUDGE keys
-    {'c', 1, C::ExtCopy}, {'v', 1, C::ExtPaste}, {'z', 1, C::ExtUndo}, {'z', 2, C::ExtRedo},
-    {'1', 1, C::ExtMixer}, {'2', 1, C::ExtBrowse}, {'3', 1, C::ExtUtility}, {'4', 1, C::ExtProject},
+    {'z', 0, C::Pad1},
+    {'x', 0, C::Pad2},
+    {'c', 0, C::Pad3},
+    {'v', 0, C::Pad4},
+    {'a', 0, C::Pad5},
+    {'s', 0, C::Pad6},
+    {'d', 0, C::Pad7},
+    {'f', 0, C::Pad8},
+    {'q', 0, C::Pad9},
+    {'w', 0, C::Pad10},
+    {'e', 0, C::Pad11},
+    {'r', 0, C::Pad12},
+    {'1', 0, C::Pad13},
+    {'2', 0, C::Pad14},
+    {'3', 0, C::Pad15},
+    {'4', 0, C::Pad16},
+    {'5', 0, C::Step1},
+    {'6', 0, C::Step2},
+    {'7', 0, C::Step3},
+    {'8', 0, C::Step4},
+    {'9', 0, C::Step5},
+    {'0', 0, C::Step6},
+    {'-', 0, C::Step7},
+    {'=', 0, C::Step8},
+    {'t', 0, C::Step9},
+    {'y', 0, C::Step10},
+    {'u', 0, C::Step11},
+    {'i', 0, C::Step12},
+    {'o', 0, C::Step13},
+    {'p', 0, C::Step14},
+    {'[', 0, C::Step15},
+    {']', 0, C::Step16},
+    {keys::f1, 0, C::Bar1},
+    {keys::f1 + 1, 0, C::Bar2},
+    {keys::f1 + 2, 0, C::Bar3},
+    {keys::f1 + 3, 0, C::Bar4},
+    {keys::f1 + 4, 0, C::PadModeTrack},
+    {keys::f1 + 5, 0, C::PadModeMute},
+    {keys::f1 + 6, 0, C::PadModeSlice},
+    {keys::f1 + 7, 0, C::PadModeScale},
+    {keys::f1 + 8, 0, C::Scene},
+    {keys::f1 + 9, 0, C::Pattern},
+    {keys::f1 + 10, 0, C::StripMode},
+    {keys::f1 + 11, 0, C::StripHold},
+    {' ', 0, C::Play},
+    {'b', 0, C::Stop},
+    {'g', 0, C::Rec},
+    {keys::ret, 0, C::SelectorPush},
+    {keys::escape, 0, C::Back},
+    {'`', 0, C::Home},
+    {keys::home, 0, C::Home},
+    {keys::del, 0, C::ExtClear},
+    {keys::backspace, 0, C::ExtClear},
+    {'n', 0, C::ExtTap},
+    {'m', 0, C::ExtCue},
+    {'j', 0, C::ExtErase},
+    {'k', 0, C::ExtAccent},
+    {';', 0, C::ExtNudgeDown},
+    {'\'', 0, C::ExtNudgeUp}, // our NUDGE keys
+    {'c', 1, C::ExtCopy},
+    {'v', 1, C::ExtPaste},
+    {'z', 1, C::ExtUndo},
+    {'z', 2, C::ExtRedo},
+    {'1', 1, C::ExtMixer},
+    {'2', 1, C::ExtBrowse},
+    {'3', 1, C::ExtUtility},
+    {'4', 1, C::ExtProject},
 };
 } // namespace
 
@@ -46,23 +95,34 @@ int keyClass(unsigned mods) noexcept
 std::string keyName(int code, int cls)
 {
     if (code == 0)
-        return "\xE2\x80\x94"; // —
+        return "\xE2\x80\x94";                                                                   // —
     std::string prefix = cls == 2 ? "\xE2\x87\xA7\xE2\x8C\x98" : cls == 1 ? "\xE2\x8C\x98" : ""; // ⇧⌘ / ⌘
     if (code >= keys::f1 && code < keys::f1 + 12)
         return prefix + "F" + std::to_string(code - keys::f1 + 1);
     switch (code)
     {
-    case ' ': return prefix + "SPACE";
-    case keys::ret: return prefix + "RETURN";
-    case keys::escape: return prefix + "ESC";
-    case keys::home: return prefix + "HOME";
-    case keys::del: return prefix + "DEL";
-    case keys::backspace: return prefix + "BKSP";
-    case keys::left: return prefix + "\xE2\x86\x90";
-    case keys::right: return prefix + "\xE2\x86\x92";
-    case keys::up: return prefix + "\xE2\x86\x91";
-    case keys::down: return prefix + "\xE2\x86\x93";
-    default: break;
+    case ' ':
+        return prefix + "SPACE";
+    case keys::ret:
+        return prefix + "RETURN";
+    case keys::escape:
+        return prefix + "ESC";
+    case keys::home:
+        return prefix + "HOME";
+    case keys::del:
+        return prefix + "DEL";
+    case keys::backspace:
+        return prefix + "BKSP";
+    case keys::left:
+        return prefix + "\xE2\x86\x90";
+    case keys::right:
+        return prefix + "\xE2\x86\x92";
+    case keys::up:
+        return prefix + "\xE2\x86\x91";
+    case keys::down:
+        return prefix + "\xE2\x86\x93";
+    default:
+        break;
     }
     if (code > 32 && code < 127)
     {
@@ -117,8 +177,8 @@ void KeyRemap::assign(Control c, int code, int cls)
 {
     if (! remappable(code, cls))
         return;
-    overrides_.erase(std::remove_if(overrides_.begin(), overrides_.end(),
-                                    [&](const KeyBinding& o) { return o.control == c || (o.code == code && o.cls == cls); }),
+    overrides_.erase(std::remove_if(overrides_.begin(), overrides_.end(), [&](const KeyBinding& o)
+                                    { return o.control == c || (o.code == code && o.cls == cls); }),
                      overrides_.end());
     // Assigning a control its own default key is the same as no override.
     bool isDefault = false;
@@ -131,8 +191,9 @@ void KeyRemap::assign(Control c, int code, int cls)
 
 void KeyRemap::reset(Control c)
 {
-    overrides_.erase(std::remove_if(overrides_.begin(), overrides_.end(), [&](const KeyBinding& o) { return o.control == c; }),
-                     overrides_.end());
+    overrides_.erase(
+        std::remove_if(overrides_.begin(), overrides_.end(), [&](const KeyBinding& o) { return o.control == c; }),
+        overrides_.end());
     ++version_;
 }
 

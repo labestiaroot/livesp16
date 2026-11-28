@@ -29,11 +29,17 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace core::model
 {
 struct Project;
+}
+
+namespace services::plugin
+{
+class ClapHostService;
 }
 
 namespace services::library
@@ -53,13 +59,13 @@ public:
     SampleSnapshot() = default;
     ~SampleSnapshot();
     SampleSnapshot(const SampleSnapshot&);
-    SampleSnapshot& operator= (const SampleSnapshot&);
+    SampleSnapshot& operator=(const SampleSnapshot&);
     SampleSnapshot(SampleSnapshot&&) noexcept;
-    SampleSnapshot& operator= (SampleSnapshot&&) noexcept;
+    SampleSnapshot& operator=(SampleSnapshot&&) noexcept;
 
     void set(int scene, int track, SampleHandle) noexcept; // retains the new buffer, releases the old one
     SampleHandle at(int scene, int track) const noexcept { return slots_[index(scene, track)]; }
-    int count() const noexcept;                            // slots holding a buffer
+    int count() const noexcept; // slots holding a buffer
 
     // Message thread: the buffers the document uses now (TrackSampleSync::current).
     static SampleSnapshot of(const services::library::TrackSampleSync&);
@@ -67,7 +73,7 @@ public:
 private:
     static std::size_t index(int s, int t) noexcept { return static_cast<std::size_t>((s & 15) * 16 + (t & 15)); }
     void releaseAll() noexcept;
-    std::array<SampleHandle, kSlots> slots_ {};
+    std::array<SampleHandle, kSlots> slots_{};
 };
 
 class SampleSnapshot;
@@ -88,11 +94,12 @@ public:
     {
         double sampleRate = 44100.0;
         int outPorts = 1; // logical ports rendered (engine::OutPort order): 1 = Main, 2 = Main + OUT 3-4, …
+        std::string pluginsDir{};
     };
     explicit OfflineEngine(Config);
     ~OfflineEngine();
     OfflineEngine(const OfflineEngine&) = delete;
-    OfflineEngine& operator= (const OfflineEngine&) = delete;
+    OfflineEngine& operator=(const OfflineEngine&) = delete;
 
     // Queues every value of `project` (feeder) and the snapshot's samples. Nothing runs yet.
     void begin(const core::model::Project&, const SampleSnapshot&, const ProjectFeeder&,
@@ -120,6 +127,7 @@ private:
     Config config_;
     std::unique_ptr<engine::AudioEngine> engine_;
     QueuedBridge queue_;
+    std::unique_ptr<plugin::ClapHostService> plugins_;
     std::vector<std::array<float, engine::kBlockFrames>> buffers_;
     std::vector<float*> pointers_;
     std::uint64_t blocks_ = 0;

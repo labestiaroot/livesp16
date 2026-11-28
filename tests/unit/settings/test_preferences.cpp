@@ -28,7 +28,8 @@ struct TempDir
     TempDir()
     {
         dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                  .getChildFile("settings-test-" + juce::String(::getpid()) + "-" + juce::String(juce::Random::getSystemRandom().nextInt64()));
+                  .getChildFile("settings-test-" + juce::String(::getpid()) + "-" +
+                                juce::String(juce::Random::getSystemRandom().nextInt64()));
         dir.createDirectory();
     }
     ~TempDir() { dir.deleteRecursively(); }
@@ -49,12 +50,12 @@ TEST_CASE("settings: a missing file is the defaults, get() falls back to the spe
     st::Preferences p;
     REQUIRE(p.load(t.file()));
     CHECK(p.values().empty());
-    CHECK(p.get("project.resume") == 1.0f);            // PRJ-022 default ON
-    CHECK(p.get("prefs.pads.velocityCurve") == 3.0f);  // pads.velocityCurve's storage key: LINEAR
-    CHECK(p.get("audio.inputLatency") == 0.0f);        // live.inputLatency's storage key
+    CHECK(p.get("project.resume") == 1.0f);           // PRJ-022 default ON
+    CHECK(p.get("prefs.pads.velocityCurve") == 3.0f); // pads.velocityCurve's storage key: LINEAR
+    CHECK(p.get("audio.inputLatency") == 0.0f);       // live.inputLatency's storage key
     CHECK(p.get("ribbon.applyTo") == 0.0f);
-    CHECK(p.get("settings.autosave") == 1.0f);         // 1 min
-    CHECK(p.get("ext.enabled") == 0.0f);               // PrefSpec
+    CHECK(p.get("settings.autosave") == 1.0f); // 1 min
+    CHECK(p.get("ext.enabled") == 0.0f);       // PrefSpec
     CHECK(p.get("no.such.key") == 0.0f);
     CHECK_FALSE(p.dirty());
 }
@@ -67,9 +68,9 @@ TEST_CASE("settings: set / flush / load round-trips, the file is version 1, sort
         REQUIRE(p.load(t.file()));
         p.set("project.resume", 0);
         p.set("prefs.pads.velocityCurve", 5);
-        p.set("midi.portMode#2", 3);           // an unknown key is kept as is
-        p.set("audio.inputLatency", 12.6f);    // integer spec: rounded
-        p.set("ui.scale", 900);                // clamped to 200
+        p.set("midi.portMode#2", 3);        // an unknown key is kept as is
+        p.set("audio.inputLatency", 12.6f); // integer spec: rounded
+        p.set("ui.scale", 900);             // clamped to 200
         p.setString("audio.deviceName", "hw:0");
         p.setList("library.locations", {"/media/a", "/media/b"});
         CHECK(p.dirty());
@@ -92,7 +93,7 @@ TEST_CASE("settings: set / flush / load round-trips, the file is version 1, sort
     CHECK(q.get("prefs.pads.velocityCurve") == 5.0f);
     CHECK(q.get("midi.portMode#2") == 3.0f);
     CHECK(q.getString("audio.deviceName") == "hw:0");
-    CHECK(q.getList("library.locations") == std::vector<std::string> {"/media/a", "/media/b"});
+    CHECK(q.getList("library.locations") == std::vector<std::string>{"/media/a", "/media/b"});
     CHECK_FALSE(q.dirty()); // a current-version file is not rewritten
     // The same values give the same bytes (reproducible saves).
     CHECK(q.toJson() == t.file().loadFileAsString().toStdString());
@@ -185,15 +186,19 @@ TEST_CASE("settings: the write runs on the executor (a worker), one at a time", 
 {
     TempDir t;
     std::vector<std::thread> threads;
-    std::atomic<int> jobs {0};
+    std::atomic<int> jobs{0};
     {
-        st::Preferences p(core::builtinParams(), [&](std::function<void()> job) {
-            ++jobs;
-            threads.emplace_back([job = std::move(job)] {
-                std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                job();
-            });
-        });
+        st::Preferences p(core::builtinParams(),
+                          [&](std::function<void()> job)
+                          {
+                              ++jobs;
+                              threads.emplace_back(
+                                  [job = std::move(job)]
+                                  {
+                                      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                                      job();
+                                  });
+                          });
         REQUIRE(p.load(t.file()));
         p.tick(0);
         p.set("ui.theme", 1);
@@ -201,8 +206,8 @@ TEST_CASE("settings: the write runs on the executor (a worker), one at a time", 
         CHECK(p.writing());
         p.set("ui.theme", 0); // during the write: stays dirty, written by the next tick
         p.tick(600);
-        CHECK(jobs == 1);     // never two in flight
-        p.flush();            // waits for the job, then writes synchronously
+        CHECK(jobs == 1); // never two in flight
+        p.flush();        // waits for the job, then writes synchronously
         CHECK_FALSE(p.writing());
         CHECK(p.writes() == 2);
     }
@@ -261,7 +266,7 @@ TEST_CASE("settings: observers see changes under their prefix", "[settings]")
     p.set("ui.theme", 1);
     p.set("project.resume", 0);
     p.set("ui.theme", 1); // unchanged
-    CHECK(seen == std::vector<std::string> {"ui.theme"});
+    CHECK(seen == std::vector<std::string>{"ui.theme"});
     sub.reset();
     p.set("ui.theme", 0);
     CHECK(seen.size() == 1);
@@ -315,29 +320,30 @@ TEST_CASE("settings: feature flags follow ext.* under the ext.enabled master swi
     CHECK(f.isOn("tremolo"));
     CHECK(f.isOn("ext.tremolo"));
     CHECK_FALSE(f.isOn("vinylBrake"));
-    CHECK(f.enabled() == std::vector<std::string> {"tremolo"});
+    CHECK(f.enabled() == std::vector<std::string>{"tremolo"});
 }
 
 TEST_CASE("settings: what is a preference — Global, not session./internal., not a display, machine settings",
           "[settings]")
 {
     const auto& reg = core::builtinParams();
-    auto persists = [&](std::string_view id) {
+    auto persists = [&](std::string_view id)
+    {
         const auto* s = reg.find(id);
         REQUIRE(s != nullptr);
         return st::persists(*s);
     };
     CHECK(persists("project.resume"));
     CHECK(persists("project.autosave"));
-    CHECK(persists("pads.velocityCurve"));     // Global
-    CHECK(persists("live.inputLatency"));      // Global
+    CHECK(persists("pads.velocityCurve")); // Global
+    CHECK(persists("live.inputLatency"));  // Global
     CHECK(persists("ribbon.applyTo"));
-    CHECK(persists("audio.stretchBackend"));   // Global
+    CHECK(persists("audio.stretchBackend"));      // Global
     CHECK(persists("transport.metronomeVolume")); // machine setting (Project scope, no model field)
-    CHECK_FALSE(persists("pads.mode"));        // session.
-    CHECK_FALSE(persists("render.muteLive"));  // internal.
-    CHECK_FALSE(persists("browse.info"));      // display only
-    CHECK_FALSE(persists("transport.tempo"));  // a project value
+    CHECK_FALSE(persists("pads.mode"));           // session.
+    CHECK_FALSE(persists("render.muteLive"));     // internal.
+    CHECK_FALSE(persists("browse.info"));         // display only
+    CHECK_FALSE(persists("transport.tempo"));     // a project value
     CHECK(st::keyOf(*reg.find("pads.velocityCurve")) == "prefs.pads.velocityCurve");
     CHECK(st::keyOf(*reg.find("ui.theme"), 3) == "ui.theme#3");
     // Every persisted ParamSpec's key is unique (two specs never share a file entry).
@@ -357,8 +363,8 @@ TEST_CASE("settings: PreferenceAccess saves every preference edit, applyPreferen
     ui::utility::PreferenceAccess access(local, prefs);
     access.set(*reg.find("pads.velocityCurve"), 0, 6);
     access.set(*reg.find("browse.previewVolume"), 0, 80);
-    access.set(*reg.find("pads.mode"), 0, 2);         // session state: not saved
-    access.set(*reg.find("transport.tempo"), 0, 99);  // project value: not a preference
+    access.set(*reg.find("pads.mode"), 0, 2);        // session state: not saved
+    access.set(*reg.find("transport.tempo"), 0, 99); // project value: not a preference
     CHECK(prefs.get("prefs.pads.velocityCurve") == 6.0f);
     CHECK(prefs.get("browse.previewVolume") == 80.0f);
     CHECK_FALSE(prefs.has("session.pads.mode"));

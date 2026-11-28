@@ -14,10 +14,10 @@
 #include "ui/screens/sampling/SamplingHost.h"
 
 #include <functional>
-#include <optional>
-#include <string_view>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace app
 {
@@ -30,9 +30,9 @@ struct M5HostEnv
     std::function<void(const std::string&)> log;
     // REN-004 / SMP-009 / SMP-025: put a file on a track with the undoable LOAD (TrackLoader).
     std::function<void(int scene, int track, const juce::File&, std::function<void(bool ok)>)> loadToTrack;
-    juce::File recordings; // <library>/Recordings (SMP-007)
-    std::function<float(std::string_view id)> value;                              // a parameter's value (shell's)
-    std::function<std::optional<juce::File>(const std::string& path)> resolve;    // a model path → its file
+    juce::File recordings;                                                         // <library>/Recordings (SMP-007)
+    std::function<float(std::string_view id)> value;                               // a parameter's value (shell's)
+    std::function<std::optional<juce::File>(const std::string& path)> resolve;     // a model path → its file
     std::function<const core::audio::SampleBuffer*(int scene, int track)> current; // the buffer a track plays
 };
 

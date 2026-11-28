@@ -22,7 +22,10 @@ using core::ribbon::Mode;
 
 namespace
 {
-std::array<std::uint8_t, 4> frame(int b0, bool contact) { return {std::uint8_t(b0), std::uint8_t(contact ? 0x80 : 0), 0, 0}; }
+std::array<std::uint8_t, 4> frame(int b0, bool contact)
+{
+    return {std::uint8_t(b0), std::uint8_t(contact ? 0x80 : 0), 0, 0};
+}
 
 std::vector<engine::ParamChange> params(const fakes::FakeEngineBridge& b, std::string_view name)
 {
@@ -71,7 +74,7 @@ TEST_CASE("ribbon.frames: the decode table b0 = 0…0x7f, contact on / off, into
     int events = 0;
     for (int b0 = 0x7f; b0 >= 0; b0 -= 3) // a sweep bottom → top
     {
-        io::ControlEvent e {};
+        io::ControlEvent e{};
         const auto f = frame(b0, true);
         if (! d.decode(f.data(), 0, e))
             continue;
@@ -82,7 +85,7 @@ TEST_CASE("ribbon.frames: the decode table b0 = 0…0x7f, contact on / off, into
         CHECK(r.contact());
         CHECK(r.ledMask() == core::ribbon::ledMask(Mode::Pitch, 0x7f - b0, true)); // LEDs follow the position
     }
-    io::ControlEvent e {};
+    io::ControlEvent e{};
     const auto lift = frame(0x7f - 64, false);
     REQUIRE(d.decode(lift.data(), 0, e));
     CHECK(e.kind == Kind::Release);
@@ -136,7 +139,8 @@ TEST_CASE("ribbon.router: strips from other sources are posted, the device strip
     io::LampFrame f;
     s.lamps(f);
     for (int i = 0; i < 8; ++i) // PITCH: lit up to segment 30 / 16 = 1
-        CHECK((f[static_cast<io::Control>(static_cast<int>(io::Control::StripLed1) + i)].mode == io::LampMode::On) == (i <= 1));
+        CHECK((f[static_cast<io::Control>(static_cast<int>(io::Control::StripLed1) + i)].mode == io::LampMode::On) ==
+              (i <= 1));
     s.handle(ev(Kind::Release, io::Control::Strip, 30, io::kSourceStrip));
     CHECK(s.ledMask() == 0);
 

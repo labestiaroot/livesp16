@@ -83,15 +83,15 @@ TEST_CASE("smoothing: engine volume steps never click (NFR-031)", "[engine][smoo
         float from, to;
         std::uint16_t ramp;
     };
-    for (const Case c : {Case {100, 0, 0}, Case {100, 0, 64}, Case {100, 0, 100}, Case {0, 100, 0}, Case {100, 127, 100},
-                         Case {127, 10, 1}, Case {10, 127, 5}})
+    for (const Case c : {Case{100, 0, 0}, Case{100, 0, 64}, Case{100, 0, 100}, Case{0, 100, 0}, Case{100, 127, 100},
+                         Case{127, 10, 1}, Case{10, 127, 5}})
     {
         INFO("volume " << c.from << " -> " << c.to << ", ramp " << c.ramp);
         auto e = enginetest::make();
         auto& b = e->bridge();
-        REQUIRE(b.post(engine::ParamChange {enginetest::volumeId(), 0, c.from, 0}));
+        REQUIRE(b.post(engine::ParamChange{enginetest::volumeId(), 0, c.from, 0}));
         enginetest::render(*e, 64 * 20, 64); // settle at `from`
-        REQUIRE(b.post(engine::ParamChange {enginetest::volumeId(), 0, c.to, c.ramp}));
+        REQUIRE(b.post(engine::ParamChange{enginetest::volumeId(), 0, c.to, c.ramp}));
         const auto out = enginetest::render(*e, 64 * 10, 100); // the change lands at the next block start
         const float levelFrom = 0.25f * core::GainLaw::gain(static_cast<int>(c.from));
         const float levelTo = 0.25f * core::GainLaw::gain(static_cast<int>(c.to));
@@ -117,7 +117,7 @@ TEST_CASE("smoothing: a unity track reaches the master bit-exactly (NFR-030)", "
     // stage's own output sample for sample.
     engine::stages::TestToneStage tone;
     tone.prepare(44100.0);
-    engine::stages::StereoBlock block {};
+    engine::stages::StereoBlock block{};
     std::vector<float> expected;
     for (int b = 0; b < 100; ++b)
     {

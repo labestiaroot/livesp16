@@ -30,16 +30,16 @@ struct World
     World()
     {
         cmd::replaceProject(bus, std::make_unique<core::model::Project>());
-        cmd::setBridge(bus, [this](const core::ChangeSet& c, const core::model::Project& p) {
-            fx::forwardFxChanges(c, p, bridge);
-        });
+        cmd::setBridge(bus, [this](const core::ChangeSet& c, const core::model::Project& p)
+                       { fx::forwardFxChanges(c, p, bridge); });
     }
     float last(std::string_view id, std::uint16_t scope)
     {
         const auto pid = core::builtinParams().idOf(id).value_or(core::ParamId{});
         float v = -999.0f;
         for (const auto& m : bridge.posted)
-            if (const auto* c = std::get_if<engine::ParamChange>(&m); c != nullptr && c->param == pid && c->scope == scope)
+            if (const auto* c = std::get_if<engine::ParamChange>(&m);
+                c != nullptr && c->param == pid && c->scope == scope)
                 v = c->value;
         return v;
     }
@@ -143,11 +143,12 @@ TEST_CASE("fxui.model_engine: ModelFxSlots drives the engine's bank end to end",
 {
     core::CommandBus bus;
     cmd::replaceProject(bus, std::make_unique<core::model::Project>());
-    auto e = std::make_unique<engine::Engine>(enginetest::fullSetup(), engine::EngineOptions{});
+    engine::EngineOptions opts;
+    opts.testTone = true;
+    auto e = std::make_unique<engine::Engine>(enginetest::fullSetup(), opts);
     e->prepare(44100.0, 512);
-    cmd::setBridge(bus, [&](const core::ChangeSet& c, const core::model::Project& p) {
-        fx::forwardFxChanges(c, p, e->bridge());
-    });
+    cmd::setBridge(bus, [&](const core::ChangeSet& c, const core::model::Project& p)
+                   { fx::forwardFxChanges(c, p, e->bridge()); });
     fx::forwardAllFx(cmd::project(bus), e->bridge());
     fx::ModelFxSlots slots(bus, &e->bridge());
     fx::EngineFxMeters meters(e->bridge());
@@ -195,33 +196,58 @@ TEST_CASE("fxui.format: FX-068 value texts reach the panel through the framework
           "[fxui]")
 {
     using namespace core::fx;
-    static constexpr EffectParamDef kDefs[] = {
-        {.key = "rate", .label = "RATE", .shortLabel = "RATE", .k = 0, .free = {1, 101}, .sync = {0, 10},
-         .family = Family::Chorus},
-        {.key = "time", .label = "TIME", .shortLabel = "TIME", .k = 1, .free = {10, 4001}, .sync = {0, 8},
-         .family = Family::SendDelay},
-        {.key = "attack", .label = "ATTACK", .shortLabel = "ATTACK", .k = 2, .free = {0, 10001}, .sync = {0, 128},
-         .family = Family::DuckerAttack},
-        {.key = "release", .label = "RELEASE", .shortLabel = "RELEASE", .k = 3, .free = {1, 80001},
-         .sync = {0, 128}, .family = Family::DuckerRelease},
-        {.key = "rateF", .label = "RATE", .shortLabel = "RATE", .k = 4, .free = {1, 101}, .sync = {0, 7},
-         .family = Family::Flanger}};
+    static constexpr EffectParamDef kDefs[] = {{.key = "rate",
+                                                .label = "RATE",
+                                                .shortLabel = "RATE",
+                                                .k = 0,
+                                                .free = {1, 101},
+                                                .sync = {0, 10},
+                                                .family = Family::Chorus},
+                                               {.key = "time",
+                                                .label = "TIME",
+                                                .shortLabel = "TIME",
+                                                .k = 1,
+                                                .free = {10, 4001},
+                                                .sync = {0, 8},
+                                                .family = Family::SendDelay},
+                                               {.key = "attack",
+                                                .label = "ATTACK",
+                                                .shortLabel = "ATTACK",
+                                                .k = 2,
+                                                .free = {0, 10001},
+                                                .sync = {0, 128},
+                                                .family = Family::DuckerAttack},
+                                               {.key = "release",
+                                                .label = "RELEASE",
+                                                .shortLabel = "RELEASE",
+                                                .k = 3,
+                                                .free = {1, 80001},
+                                                .sync = {0, 128},
+                                                .family = Family::DuckerRelease},
+                                               {.key = "rateF",
+                                                .label = "RATE",
+                                                .shortLabel = "RATE",
+                                                .k = 4,
+                                                .free = {1, 101},
+                                                .sync = {0, 7},
+                                                .family = Family::Flanger}};
     static constexpr EffectOptionDef kOpts[] = {{.key = "sync", .label = "SYNC", .shortLabel = "SYNC"}};
     static constexpr std::string_view kOptionIds[] = {"fx.fx068.sync"};
     core::ParamRegistry r;
     registerEffect(r, "fx068", kDefs, kSlotInsert | kSlotSend, {}, kOpts);
     REQUIRE(r.errors().empty());
-    const efx::EffectDescriptor d{.id = "fx068",
-                                  .name = "FX068",
-                                  .slots = static_cast<std::uint8_t>(efx::SlotKind::Insert | efx::SlotKind::Send),
-                                  .params = {"fx.fx068.rate", "fx.fx068.time", "fx.fx068.attack", "fx.fx068.release",
-                                             "fx.fx068.rateF", ""},
-                                  .options = kOptionIds,
-                                  .visual = {},
-                                  .shell = {},
-                                  .create = nullptr};
+    const efx::EffectDescriptor d{
+        .id = "fx068",
+        .name = "FX068",
+        .slots = static_cast<std::uint8_t>(efx::SlotKind::Insert | efx::SlotKind::Send),
+        .params = {"fx.fx068.rate", "fx.fx068.time", "fx.fx068.attack", "fx.fx068.release", "fx.fx068.rateF", ""},
+        .options = kOptionIds,
+        .visual = {},
+        .shell = {},
+        .create = nullptr};
     char b[32];
-    auto text = [&](const core::ParamSpec* s, float v) {
+    auto text = [&](const core::ParamSpec* s, float v)
+    {
         REQUIRE(s != nullptr);
         s->formatValue(v, b, sizeof b);
         return std::string(b);

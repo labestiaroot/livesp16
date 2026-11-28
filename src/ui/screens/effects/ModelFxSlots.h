@@ -23,6 +23,7 @@
 #pragma once
 
 #include "core/commands/Command.h"
+#include "core/model/paths/ParamPath.h"
 #include "core/params/ParamRegistry.h"
 #include "engine/EngineApi.h"
 #include "engine/fx/FxSlotState.h"
@@ -38,6 +39,8 @@ struct Project;
 
 namespace ui::fx
 {
+core::model::ParamPath pathOf(Slot, int scene, int track) noexcept;
+
 class ModelFxSlots final : public FxSlotAccess
 {
 public:

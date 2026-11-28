@@ -355,8 +355,7 @@ int Ducker::releaseSeg(int pos, int n) noexcept // 0xf6c6c
                 {
                     const double pw = std::pow(dc, static_cast<double>(y));
                     const double d18 = (pw - 1.0) / static_cast<double>(c - 1.0f);
-                    const float tgt =
-                        static_cast<float>(static_cast<double>(1.0f - D) + d18 * static_cast<double>(D));
+                    const float tgt = static_cast<float>(static_cast<double>(1.0f - D) + d18 * static_cast<double>(D));
                     inc = (tgt - g) / static_cast<float>(cnt);
                 }
                 else
@@ -479,9 +478,9 @@ bool Ducker::computeTrace() noexcept // slot 25 0xf6ef4 after the update
 
 template <bool Neon> void Ducker::run(float* left, float* right, float bpm, bool trigger, int offset) noexcept
 {
-    bpmP_.cur = bpm;           // set_param(7, bpm)
+    bpmP_.cur = bpm;            // set_param(7, bpm)
     trigCur_ = trigger ? 1 : 0; // set_param(8, flag)
-    offsetCur_ = offset;       // set_param(9, offset)
+    offsetCur_ = offset;        // set_param(9, offset)
     update();
     if (state_ == 0 && trig_ == 0)
         return; // FX-1260: an idle Ducker passes its input unchanged
@@ -531,13 +530,13 @@ void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexc
 } // namespace engine::fx::effects
 
 // Registration: Insert only (FX-1244), shell gate 0, no wet high-pass, dry 0 / wet 1 (FX-1260).
-APP_REGISTER_EFFECT((engine::fx::EffectDescriptor{
-    .id = "ducker",
-    .name = "DUCKER",
-    .slots = static_cast<std::uint8_t>(engine::fx::SlotKind::Insert),
-    .params = {"fx.ducker.attack", "fx.ducker.attackCurve", "fx.ducker.release", "fx.ducker.releaseCurve", "",
-               "fx.ducker.depth"},
-    .options = engine::fx::effects::kDuckerOptions,
-    .visual = "duckEnvelope",
-    .shell = {},
-    .create = &engine::fx::make<engine::fx::effects::Ducker>}))
+APP_REGISTER_EFFECT((engine::fx::EffectDescriptor{.id = "ducker",
+                                                  .name = "DUCKER",
+                                                  .slots = static_cast<std::uint8_t>(engine::fx::SlotKind::Insert),
+                                                  .params = {"fx.ducker.attack", "fx.ducker.attackCurve",
+                                                             "fx.ducker.release", "fx.ducker.releaseCurve", "",
+                                                             "fx.ducker.depth"},
+                                                  .options = engine::fx::effects::kDuckerOptions,
+                                                  .visual = "duckEnvelope",
+                                                  .shell = {},
+                                                  .create = &engine::fx::make<engine::fx::effects::Ducker>}))

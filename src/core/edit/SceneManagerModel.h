@@ -39,21 +39,28 @@ struct SceneManagerInputs
 class SceneManagerModel
 {
 public:
-    enum class Level : std::uint8_t { Scene, Pattern };
+    enum class Level : std::uint8_t
+    {
+        Scene,
+        Pattern
+    };
 
     void open(int currentScene, int currentPattern) noexcept; // focus the current scene in the scene row
-    void turn(int detents) noexcept;                           // within the row, clamped to 1…16
+    void turn(int detents) noexcept;                          // within the row, clamped to 1…16
     // Push: the scene row → its pattern row; the pattern row → commit. Returns the commit (scene, pattern).
     std::optional<std::pair<int, int>> push(int currentScene, int currentPattern) noexcept;
     // A tap on scene n (patternRow false) or pattern n of the focused scene: focus, or enter / commit when focused.
     std::optional<std::pair<int, int>> tap(bool patternRow, int n, int currentScene, int currentPattern) noexcept;
     void back() noexcept { level_ = Level::Scene; } // pattern row → scene row
-    void close() noexcept {}                         // nothing was committed: nothing changes (SCN-043)
+    void close() noexcept {}                        // nothing was committed: nothing changes (SCN-043)
 
     Level level() const noexcept { return level_; }
     int focusScene() const noexcept { return scene_; }
     int focusPattern() const noexcept { return pattern_; }
-    EditRef focusRef() const noexcept { return level_ == Level::Scene ? sceneRef(scene_) : patternRef(scene_, pattern_); }
+    EditRef focusRef() const noexcept
+    {
+        return level_ == Level::Scene ? sceneRef(scene_) : patternRef(scene_, pattern_);
+    }
 
     SceneManagerButton sceneButton(int scene, const SceneManagerInputs&, const SceneEditor&) const noexcept;
     SceneManagerButton patternButton(int pattern, const SceneManagerInputs&, const SceneEditor&) const noexcept;
@@ -93,11 +100,14 @@ constexpr bool clearNeedsConfirm(ObjectKind k, bool confirmPreference) noexcept
 {
     switch (k)
     {
-        case ObjectKind::Scene: return true;
-        case ObjectKind::Pattern:
-        case ObjectKind::Sequence:
-        case ObjectKind::TrackWithSequences: return confirmPreference;
-        default: return false;
+    case ObjectKind::Scene:
+        return true;
+    case ObjectKind::Pattern:
+    case ObjectKind::Sequence:
+    case ObjectKind::TrackWithSequences:
+        return confirmPreference;
+    default:
+        return false;
     }
 }
 

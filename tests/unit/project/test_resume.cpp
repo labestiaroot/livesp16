@@ -11,7 +11,10 @@ using services::store::SaveKind;
 
 namespace
 {
-std::shared_ptr<libtest::TempDir> disk(const char* name) { return std::make_shared<libtest::TempDir>(name); }
+std::shared_ptr<libtest::TempDir> disk(const char* name)
+{
+    return std::make_shared<libtest::TempDir>(name);
+}
 } // namespace
 
 TEST_CASE("project.resume: the last project and its selection reopen", "[project]")
@@ -36,7 +39,7 @@ TEST_CASE("project.resume: the last project and its selection reopen", "[project
     const auto result = env.startup();
     CHECK(result.resumed);
     CHECK(result.message.isEmpty());
-    CHECK(result.selection == st::Selection {4, 6, 8, "MIXER"});
+    CHECK(result.selection == st::Selection{4, 6, 8, "MIXER"});
     CHECK(env.store().file() == bundle);
     CHECK(env.store().hasFile());
     CHECK(env.project().settings.tempo == 128.0);
@@ -136,7 +139,7 @@ TEST_CASE("project.resume: resume off starts a new project; a missing project re
         env.session->shutdown();
     }
     {
-        Env off(d, st::SessionConfig {.resumeEnabled = false}); // PRJ-022
+        Env off(d, st::SessionConfig{.resumeEnabled = false}); // PRJ-022
         CHECK_FALSE(off.startup().resumed);
         CHECK(off.store().name() == st::kUntitledName);
         off.session->shutdown();
@@ -203,7 +206,7 @@ TEST_CASE("project.resume: a newer autosave is offered and restored as an undoab
         CHECK(result.resumed);
         CHECK(asked == 1);
         CHECK(env.project().settings.tempo == 150.0);
-        CHECK(env.store().dirty()); // restored changes are unsaved
+        CHECK(env.store().dirty());                                                  // restored changes are unsaved
         CHECK(st::openProject(env.store().file()).value()->settings.tempo == 100.0); // the user's file is untouched
         REQUIRE(env.bus.undo());
         CHECK(env.project().settings.tempo == 100.0);
@@ -257,11 +260,11 @@ TEST_CASE("project.resume: after the power key the last project reopens with its
         CHECK(result.resumed);
         CHECK(result.message.isEmpty());
         CHECK(asked == 0); // no question: back where the unit was switched off
-        CHECK(result.selection == st::Selection {2, 0, 5, "SEQUENCE"});
+        CHECK(result.selection == st::Selection{2, 0, 5, "SEQUENCE"});
         CHECK(env.project().settings.tempo == 140.0);
         CHECK(env.store().dirty()); // still unsaved: SAVE writes it, UNDO returns to the saved version
         CHECK(st::openProject(env.store().file()).value()->settings.tempo == 100.0); // the user's file is untouched
-        CHECK_FALSE(env.session->powerOffMarker().exists()); // used once
+        CHECK_FALSE(env.session->powerOffMarker().exists());                         // used once
     } // a crash this time (no shutdown): the next start asks again
     Env env(d);
     env.session->askRestore = [&](const juce::File&, std::function<void(bool)> answer)

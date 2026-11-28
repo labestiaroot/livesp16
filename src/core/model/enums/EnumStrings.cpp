@@ -14,10 +14,15 @@ using E = EnumEntry;
 
 // Tracks (enumerations.md "Track type", "Trigger mode").
 constexpr E kTrackMode[] = {
-    {0, "Sample", "SAMPLE", "SMPL"}, // [FMT/MAN]
-    {1, "Midi", "MIDI", "MIDI"},     // [FMT/OBS]
-    {2, "Thru", "THRU", "THRU"},     // [FMT/MAN]
+    {0, "Sample", "SAMPLE", "SMPL"},         // [FMT/MAN]
+    {1, "Midi", "MIDI", "MIDI"},             // [FMT/OBS]
+    {2, "Thru", "THRU", "THRU"},             // [FMT/MAN]
     {3, "Instrument", "INSTRUMENT", "INST"}, // [OBS] fourth mode; the UI shows the profile's name (MID-060, ours)
+    {4, "NestedRack", "RACK", "RACK"},       // Groovebox Track Machine #0 (64-cell nested rack)
+    {5, "WarpedStem", "WARP", "WARP"},       // Groovebox Track Machine #3 (warped audio stem)
+    {6, "LiveLooper", "LOOPER", "LOOP"},     // Groovebox Track Machine #4 (live looper)
+    {7, "InProcessSynth", "SYNTH", "SYNT"},  // Groovebox Track Machine #5 (in-process synth / plugin)
+    {8, "Plugin", "PLUGIN", "PLUG"},         // dynamic CLAP / LV2 plugin track (ours)
 };
 constexpr E kTriggerMode[] = {
     {0, "OneShot", "ONE SHOT"}, // [FMT/OBS/MAN]; 1.60 writes `OneShot`
@@ -51,16 +56,17 @@ constexpr E kEffectType[] = {
     {11, "Compressor", "COMPRESSOR", "COMP"},
     {12, "Ducker", "DUCKER"},
     {13, "VintagePitch", "VINTAGE PITCH"}, // ours: not an SP-16 effect (the SP-16 export writes Off)
+    {14, "Plugin", "PLUGIN"},
 };
 // LFO shapes: only `Sine` was seen stored [FMT]; the others are ours. The enum has SawUp/SawDown and lacks
 // PULSE25/PULSE12 of the 1.60 list: SawDown is the falling SAW of LFO-001.
 constexpr E kLfoShape[] = {
     {0, "Sine", "SINE"},
     {1, "Triangle", "TRIANGLE", "TRI"},
-    {2, "SawUp", "SAW UP", "SAW UP"},          // ours (not in the 1.60 list)
-    {3, "SawDown", "SAW", "SAW", "Saw"},       // falling saw (LFO-001)
-    {4, "Square", "SQUARE", "SQUARE"},         // pulse 50 %
-    {5, "Random", "RANDOM", "RANDOM"},         // sample & hold
+    {2, "SawUp", "SAW UP", "SAW UP"},    // ours (not in the 1.60 list)
+    {3, "SawDown", "SAW", "SAW", "Saw"}, // falling saw (LFO-001)
+    {4, "Square", "SQUARE", "SQUARE"},   // pulse 50 %
+    {5, "Random", "RANDOM", "RANDOM"},   // sample & hold
 };
 // LFO SETTING Mode: 1.60 shows `Trigger` (default) [OBS]; FREE is ours; ONE SHOT is Sixteen's (LFO-007).
 constexpr E kLfoTriggerMode[] = {
@@ -110,10 +116,9 @@ constexpr E kAssignMode[] = {
 };
 // OUT ASSIGN per track: reference values unknown, stored names ours; display [MAN] (M p.23, p.46).
 constexpr E kOutputAssign[] = {
-    {0, "Master", "--"},     {1, "Out12", "OUT1-2"}, {2, "Out34", "OUT3-4"}, {3, "Out56", "OUT5-6"},
-    {4, "Out78", "OUT7-8"},  {5, "Mono1", "1"},      {6, "Mono2", "2"},      {7, "Mono3", "3"},
-    {8, "Mono4", "4"},       {9, "Mono5", "5"},      {10, "Mono6", "6"},     {11, "Mono7", "7"},
-    {12, "Mono8", "8"},
+    {0, "Master", "--"}, {1, "Out12", "OUT1-2"}, {2, "Out34", "OUT3-4"}, {3, "Out56", "OUT5-6"}, {4, "Out78", "OUT7-8"},
+    {5, "Mono1", "1"},   {6, "Mono2", "2"},      {7, "Mono3", "3"},      {8, "Mono4", "4"},      {9, "Mono5", "5"},
+    {10, "Mono6", "6"},  {11, "Mono7", "7"},     {12, "Mono8", "8"},
 };
 // AFS route mode: the enum merges the reference's route (MASTER / TRACK n) and order (PRE / POST FX), our choice
 // (the order also lives in afsSendMode, AfsSendMode below).
@@ -157,7 +162,8 @@ constexpr E kStepShiftArea[] = {
 };
 // RETRIGGER SPD (SEQ-030, our list): stored as the step fraction, displayed as the note value (1 step = 1/16).
 constexpr E kRetriggerSpeed[] = {
-    {0, "1/8", "1/128"}, {1, "1/6", "1/96"}, {2, "1/4", "1/64"}, {3, "1/3", "1/48"}, {4, "1/2", "1/32"}, {5, "1", "1/16"},
+    {0, "1/8", "1/128"}, {1, "1/6", "1/96"}, {2, "1/4", "1/64"},
+    {3, "1/3", "1/48"},  {4, "1/2", "1/32"}, {5, "1", "1/16"},
 };
 // MIDI mode (`midimode` int [FMT]; values our fill-in, MID-045).
 constexpr E kMidiTrackMode[] = {
@@ -178,17 +184,16 @@ constexpr E kAfsSendMode[] = {
 };
 // Palette (enumerations.md "Colours", our palette); the UI shows pad colours as #01 … #16.
 constexpr E kPaletteColour[] = {
-    {0, "Red", "RED", "#01"},           {1, "Vermilion", "VERMILION", "#02"}, {2, "Orange", "ORANGE", "#03"},
-    {3, "Amber", "AMBER", "#04"},       {4, "Gold", "GOLD", "#05"},           {5, "Yellow", "YELLOW", "#06"},
-    {6, "Lime", "LIME", "#07"},         {7, "Green", "GREEN", "#08"},         {8, "Jade", "JADE", "#09"},
-    {9, "Cyan", "CYAN", "#10"},         {10, "SkyBlue", "SKY BLUE", "#11"},   {11, "Periwinkle", "PERIWINKLE", "#12"},
-    {12, "Violet", "VIOLET", "#13"},    {13, "Orchid", "ORCHID", "#14"},      {14, "Pink", "PINK", "#15"},
+    {0, "Red", "RED", "#01"},        {1, "Vermilion", "VERMILION", "#02"}, {2, "Orange", "ORANGE", "#03"},
+    {3, "Amber", "AMBER", "#04"},    {4, "Gold", "GOLD", "#05"},           {5, "Yellow", "YELLOW", "#06"},
+    {6, "Lime", "LIME", "#07"},      {7, "Green", "GREEN", "#08"},         {8, "Jade", "JADE", "#09"},
+    {9, "Cyan", "CYAN", "#10"},      {10, "SkyBlue", "SKY BLUE", "#11"},   {11, "Periwinkle", "PERIWINKLE", "#12"},
+    {12, "Violet", "VIOLET", "#13"}, {13, "Orchid", "ORCHID", "#14"},      {14, "Pink", "PINK", "#15"},
     {15, "Rose", "ROSE", "#16"},
 };
 
 // Table metadata: name, version (UI-502), fill-in flag.
-#define APP_DETAIL_TABLE(Type, version, fillIn)                                                                        \
-    constexpr EnumTable kTable##Type {#Type, version, fillIn, k##Type};
+#define APP_DETAIL_TABLE(Type, version, fillIn) constexpr EnumTable kTable##Type{#Type, version, fillIn, k##Type};
 
 APP_DETAIL_TABLE(TrackMode, 1, true)
 APP_DETAIL_TABLE(TriggerMode, 1, true)
@@ -216,8 +221,7 @@ APP_DETAIL_TABLE(PaletteColour, 1, true)
 
 // Compile-time checks: entries are in value order, and every table has as many entries as its enum has values
 // (the last enumerator + 1).
-template <std::size_t N>
-constexpr bool inValueOrder(const E (&entries)[N])
+template <std::size_t N> constexpr bool inValueOrder(const E (&entries)[N])
 {
     for (std::size_t i = 0; i < N; ++i)
         if (entries[i].value != i || entries[i].stored.empty() || entries[i].display.empty())
@@ -227,11 +231,11 @@ constexpr bool inValueOrder(const E (&entries)[N])
 #define APP_DETAIL_CHECK(Type, Last)                                                                                   \
     static_assert(inValueOrder(k##Type), #Type ": entries out of value order or empty");                               \
     static_assert(std::size(k##Type) == static_cast<std::size_t>(Type::Last) + 1, #Type ": table size");
-APP_DETAIL_CHECK(TrackMode, Instrument)
+APP_DETAIL_CHECK(TrackMode, Plugin)
 APP_DETAIL_CHECK(TriggerMode, Gate)
 APP_DETAIL_CHECK(StretchMode, MasterTempo)
 APP_DETAIL_CHECK(EnvelopeCurve, Curve)
-APP_DETAIL_CHECK(EffectType, VintagePitch)
+APP_DETAIL_CHECK(EffectType, Plugin)
 APP_DETAIL_CHECK(LfoShape, Random)
 APP_DETAIL_CHECK(LfoTriggerMode, OneShot)
 APP_DETAIL_CHECK(LfoTriggerOn, Both)
@@ -305,16 +309,16 @@ static_assert(std::size(kScales) == std::size(kScaleType));
 
 // SELECT FX grid order (enumerations.md "Effects", FX-040). Ours, after the reference types so those keep their grid
 // positions: Reverb on the track inserts, then VINTAGE PITCH last on both.
-constexpr EffectType kInsertTypes[] = {
-    EffectType::Off,           EffectType::Chorus,          EffectType::Flanger,
-    EffectType::ParametricEq2, EffectType::MultiModeFilter, EffectType::InsertDelay,
-    EffectType::LoFi,          EffectType::Compressor,      EffectType::Distortion,
-    EffectType::Phaser,        EffectType::Ducker,          EffectType::Reverb,
-    EffectType::VintagePitch};
+constexpr EffectType kInsertTypes[] = {EffectType::Off,           EffectType::Chorus,          EffectType::Flanger,
+                                       EffectType::ParametricEq2, EffectType::MultiModeFilter, EffectType::InsertDelay,
+                                       EffectType::LoFi,          EffectType::Compressor,      EffectType::Distortion,
+                                       EffectType::Phaser,        EffectType::Ducker,          EffectType::Reverb,
+                                       EffectType::VintagePitch,  EffectType::Plugin};
 constexpr EffectType kBusTypes[] = {
     EffectType::Off,        EffectType::SendDelay,     EffectType::Reverb,          EffectType::Chorus,
     EffectType::Flanger,    EffectType::ParametricEq2, EffectType::MultiModeFilter, EffectType::LoFi,
-    EffectType::Compressor, EffectType::Distortion,    EffectType::Phaser,          EffectType::VintagePitch};
+    EffectType::Compressor, EffectType::Distortion,    EffectType::Phaser,          EffectType::VintagePitch,
+    EffectType::Plugin};
 
 template <std::size_t N> constexpr bool contains(const EffectType (&list)[N], EffectType t) noexcept
 {
@@ -346,22 +350,24 @@ const EnumEntry* EnumTable::byDisplay(std::string_view display) const noexcept
 }
 
 #define APP_DETAIL_DEFINE_ENUM_TABLE(Type)                                                                             \
-    template <>                                                                                                        \
-    const EnumTable& enumTable<Type>() noexcept                                                                        \
+    template <> const EnumTable& enumTable<Type>() noexcept                                                            \
     {                                                                                                                  \
         return kTable##Type;                                                                                           \
     }
 APP_MODEL_ENUMS(APP_DETAIL_DEFINE_ENUM_TABLE)
 #undef APP_DETAIL_DEFINE_ENUM_TABLE
 
-std::span<const EnumTable* const> allEnumTables() noexcept { return kAllTables; }
+std::span<const EnumTable* const> allEnumTables() noexcept
+{
+    return kAllTables;
+}
 
 int formatUnknownEnum(std::string_view stored, char* buf, int bufSize) noexcept
 {
     if (buf == nullptr || bufSize <= 0)
         return 0;
-    const int n = std::snprintf(buf, static_cast<std::size_t>(bufSize), "?%.*s", static_cast<int>(stored.size()),
-                                stored.data());
+    const int n =
+        std::snprintf(buf, static_cast<std::size_t>(bufSize), "?%.*s", static_cast<int>(stored.size()), stored.data());
     return std::clamp(n, 0, bufSize - 1);
 }
 
@@ -371,13 +377,25 @@ std::span<const std::uint8_t> scaleIntervals(ScaleType s) noexcept
     return i < std::size(kScales) ? kScales[i] : kScales[0];
 }
 
-std::span<const EffectType> insertEffectTypes() noexcept { return kInsertTypes; }
-std::span<const EffectType> busEffectTypes() noexcept { return kBusTypes; }
-bool effectAllowedOnInsert(EffectType t) noexcept { return contains(kInsertTypes, t); }
-bool effectAllowedOnBus(EffectType t) noexcept { return contains(kBusTypes, t); }
+std::span<const EffectType> insertEffectTypes() noexcept
+{
+    return kInsertTypes;
+}
+std::span<const EffectType> busEffectTypes() noexcept
+{
+    return kBusTypes;
+}
+bool effectAllowedOnInsert(EffectType t) noexcept
+{
+    return contains(kInsertTypes, t);
+}
+bool effectAllowedOnBus(EffectType t) noexcept
+{
+    return contains(kBusTypes, t);
+}
 
 std::string_view effectHeaderName(EffectType t) noexcept
 {
-    return t == EffectType::MultiModeFilter ? std::string_view {"MULTI MODE FILTER"} : displayName(t);
+    return t == EffectType::MultiModeFilter ? std::string_view{"MULTI MODE FILTER"} : displayName(t);
 }
 } // namespace core::model

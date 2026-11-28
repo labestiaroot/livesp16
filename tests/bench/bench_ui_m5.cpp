@@ -1,7 +1,7 @@
 // Sampling and sync screen benchmarks: the Shell builds each such screen's full frame into
-// a reserved DrawList 1,000 times with a running playhead and live meters, glyph-atlas metrics at the device's 800 × 480
-// scale — ARRANGER (999 rows, the song playing), OUTPUT SETTING, SAMPLING/EDIT (a take recording: 735 new ring frames
-// per frame), LIVE SAMPLING (the ring scrolling), MIDI NOTE, MIDI CC1, RENDER AUDIO — and the components alone:
+// a reserved DrawList 1,000 times with a running playhead and live meters, glyph-atlas metrics at the device's 800 ×
+// 480 scale — ARRANGER (999 rows, the song playing), OUTPUT SETTING, SAMPLING/EDIT (a take recording: 735 new ring
+// frames per frame), LIVE SAMPLING (the ring scrolling), MIDI NOTE, MIDI CC1, RENDER AUDIO — and the components alone:
 // RingView (incremental scroll: fold the new frames + build), the live take fill, PianoKeyboard, six CcCards, DataTable
 // with 9 visible of 999 rows.
 // A9 budgets: UI core ≤ 8 ms per frame; RingView ≤ 1.0 ms, live take fill ≤ 0.3 ms, PianoKeyboard ≤ 0.2 ms,
@@ -94,7 +94,7 @@ TEST_CASE("bench_ui_m5: frame build of every sampling and sync screen with a run
         session.execute(core::commands::arrangement::appendRow(session.project(), s));
     }
 
-    ui::ShellConfig cfg {core::builtinParams(), offscreen.measure(), &bridge};
+    ui::ShellConfig cfg{core::builtinParams(), offscreen.measure(), &bridge};
     ui::Shell shell(std::move(cfg));
     auto& st = shell.state();
     for (int t = 0; t < 16; ++t)
@@ -208,7 +208,7 @@ TEST_CASE("bench_ui_m5: RingView scroll, PianoKeyboard, six CcCards, DataTable (
     REQUIRE(offscreen.open(800, 480, error));
     const auto& palette = ui::theme::palette(true);
     ui::FocusState focus;
-    ui::UiContext ctx {palette, offscreen.measure(), 0, focus};
+    ui::UiContext ctx{palette, offscreen.measure(), 0, focus};
     ui::DrawList dl;
     dl.reserve(4096, 16384);
 
@@ -274,10 +274,10 @@ TEST_CASE("bench_ui_m5: RingView scroll, PianoKeyboard, six CcCards, DataTable (
     report("ccCards6", cards, 0.05, dl.commands().size());
     CHECK(cards.p95 <= 0.05);
 
-    static constexpr ui::DataColumn cols[] = {{0, 80, "NO.", {}},        {80, 152, "POSITION", "BAR.STEP"},
-                                              {232, 152, "LENGTH", "BAR.STEP"}, {384, 136, "SCENE", {}},
-                                              {520, 136, "PATTERN", {}}, {656, 136, "REPEAT", {}},
-                                              {792, 144, "BPM", {}}};
+    static constexpr ui::DataColumn cols[] = {
+        {0, 80, "NO.", {}},      {80, 152, "POSITION", "BAR.STEP"}, {232, 152, "LENGTH", "BAR.STEP"},
+        {384, 136, "SCENE", {}}, {520, 136, "PATTERN", {}},         {656, 136, "REPEAT", {}},
+        {792, 144, "BPM", {}}};
     ui::DataTableModel tm;
     tm.columns = cols;
     tm.rows = 999;

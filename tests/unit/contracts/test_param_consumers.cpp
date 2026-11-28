@@ -16,7 +16,7 @@ TEST_CASE("generated consumer lists agree with the ParamSpec flags", "[contracts
     std::size_t lockable = 0, lfo = 0, strip = 0;
     for (std::uint16_t i = 0; i < r.size(); ++i)
     {
-        const auto& s = r[core::ParamId {i}];
+        const auto& s = r[core::ParamId{i}];
         INFO(s.id);
         lockable += s.lockable;
         lfo += s.lfoTarget;
@@ -69,7 +69,8 @@ TEST_CASE("every format produces text across the range; storage keys are unique"
 TEST_CASE("HOME strip parameters keep their catalogue areas and scopes", "[contracts][params]")
 {
     const auto& r = core::builtinParams();
-    for (auto id : {"track.volume", "track.pan", "track.triggerMode", "playback.pitch", "playback.timeStretch", "playback.loop"})
+    for (auto id :
+         {"track.volume", "track.pan", "track.triggerMode", "playback.pitch", "playback.timeStretch", "playback.loop"})
     {
         INFO(id);
         REQUIRE(r.find(id) != nullptr);

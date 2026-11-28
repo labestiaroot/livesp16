@@ -59,7 +59,8 @@ TEST_CASE("offline render: peaks are min / max over all channels per 256-frame b
     {
         float mn = 1e9f, mx = -1e9f;
         for (int c = 0; c < 2; ++c)
-            for (std::int64_t i = static_cast<std::int64_t>(k) * 256; i < std::min<std::int64_t>(1000, (k + 1) * 256); ++i)
+            for (std::int64_t i = static_cast<std::int64_t>(k) * 256; i < std::min<std::int64_t>(1000, (k + 1) * 256);
+                 ++i)
             {
                 mn = std::min(mn, b->ch[c][i]);
                 mx = std::max(mx, b->ch[c][i]);
@@ -104,8 +105,8 @@ TEST_CASE("offline render: loop / one-shot classification matches the rule on a 
         const bool expect = bruteLoop(s);
         INFO("seconds " << s);
         CHECK(an::loopLength(s) == expect);
-        CHECK((an::classify(static_cast<std::int64_t>(std::llround(s * 44100.0)), 44100.0, {}) == an::SampleClass::Loop) ==
-              an::loopLength(std::llround(s * 44100.0) / 44100.0));
+        CHECK((an::classify(static_cast<std::int64_t>(std::llround(s * 44100.0)), 44100.0, {}) ==
+               an::SampleClass::Loop) == an::loopLength(std::llround(s * 44100.0) / 44100.0));
         (expect ? loops : shots)++;
     }
     CHECK(loops > 0);

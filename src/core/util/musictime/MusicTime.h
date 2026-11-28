@@ -25,7 +25,7 @@ constexpr double kMinBpm = 20.0, kMaxBpm = 300.0; // SYN-002 range (ours), 0.1 B
 struct Position // 1-based, BAR:BEAT:STEP (SYN-006)
 {
     int bar, beat, step;
-    friend constexpr bool operator== (const Position&, const Position&) = default;
+    friend constexpr bool operator==(const Position&, const Position&) = default;
 };
 
 namespace detail
@@ -53,7 +53,10 @@ constexpr Position toPosition(double ppqInPattern) noexcept
             static_cast<int>(inBar % kStepsPerBeat) + 1};
 }
 
-constexpr double ppqPerFrame(double bpm, double sampleRate) noexcept { return bpm / (60.0 * sampleRate); }
+constexpr double ppqPerFrame(double bpm, double sampleRate) noexcept
+{
+    return bpm / (60.0 * sampleRate);
+}
 
 // A BPM on the 0.1 grid inside 20.0–300.0 (SYN-002); NaN gives the default 120.
 constexpr double clampBpm(double bpm) noexcept
@@ -68,9 +71,9 @@ constexpr double clampBpm(double bpm) noexcept
 // one frame, so an event that lands exactly on a frame (a beat at 120 BPM, 44.1 kHz) is on that frame, not the next.
 constexpr double kFrameEpsilon = 1e-4;
 
-// The frame of an event at `ppq` in a block that starts at PPQ p0: the first frame f whose position p0 + f · ppqPerFrame
-// reaches it, f = ⌈(ppq − p0) / ppqPerFrame − kFrameEpsilon⌉. Clamped to 0 for an event before p0 (it belongs to this
-// block only when inBlock() says so) and capped at 1 << 30. ppqPerFrame must be > 0.
+// The frame of an event at `ppq` in a block that starts at PPQ p0: the first frame f whose position p0 + f ·
+// ppqPerFrame reaches it, f = ⌈(ppq − p0) / ppqPerFrame − kFrameEpsilon⌉. Clamped to 0 for an event before p0 (it
+// belongs to this block only when inBlock() says so) and capped at 1 << 30. ppqPerFrame must be > 0.
 constexpr int frameOf(double ppq, double p0, double ppqPerFrame) noexcept
 {
     const double x = (ppq - p0) / ppqPerFrame - kFrameEpsilon;
@@ -120,8 +123,7 @@ inline int formatPosition(const Position& p, char* buf, int size) noexcept
     const auto clamp = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
     const int beat = clamp(p.beat, 0, 99), step = clamp(p.step, 0, 99);
     if (p.bar < 0)
-        return std::snprintf(buf, static_cast<std::size_t>(size), "-%02d:%02d:%02d", clamp(-p.bar, 0, 999), beat,
-                             step);
+        return std::snprintf(buf, static_cast<std::size_t>(size), "-%02d:%02d:%02d", clamp(-p.bar, 0, 999), beat, step);
     return std::snprintf(buf, static_cast<std::size_t>(size), "%03d:%02d:%02d", clamp(p.bar, 0, 99999), beat, step);
 }
 
@@ -159,7 +161,7 @@ public:
     int taps() const noexcept { return count_; } // taps in the current series
 
 private:
-    std::array<double, kIntervals> intervals_ {};
+    std::array<double, kIntervals> intervals_{};
     int next_ = 0, filled_ = 0, count_ = 0;
     double last_ = 0.0;
 };

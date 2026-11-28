@@ -12,12 +12,12 @@ namespace
 {
 core::ParamId idOf(const core::ParamRegistry& r, std::string_view id) noexcept
 {
-    return r.idOf(id).value_or(core::ParamId {});
+    return r.idOf(id).value_or(core::ParamId{});
 }
 
 bool postParam(engine::EngineBridge& b, core::ParamId id, std::uint16_t scope, float value)
 {
-    return ! id.valid() || b.post(engine::ParamChange {id, scope, value, 0});
+    return ! id.valid() || b.post(engine::ParamChange{id, scope, value, 0});
 }
 } // namespace
 
@@ -32,7 +32,7 @@ bool postRibbonSettings(const core::model::RibbonSettings& r, engine::EngineBrid
         {
             const auto& it = r.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(i)];
             const auto scope = static_cast<std::uint16_t>(s * core::ribbon::kUserItems + i);
-            const auto id = it.target.empty() ? std::optional<core::ParamId> {} : reg.idOf(it.target);
+            const auto id = it.target.empty() ? std::optional<core::ParamId>{} : reg.idOf(it.target);
             // A target the registry does not know (a project from a newer build) is an empty slot.
             ok = postParam(b, target, scope, id ? static_cast<float>(id->value) : -1.0f) && ok;
             ok = postParam(b, top, scope, static_cast<float>(it.top)) && ok;
@@ -57,7 +57,7 @@ void StripRouter::post(const engine::EngineMessage& m)
 void StripRouter::postParam(core::ParamId id, std::uint16_t scope, float value)
 {
     if (id.valid())
-        post(engine::ParamChange {id, scope, value, 0});
+        post(engine::ParamChange{id, scope, value, 0});
 }
 
 void StripRouter::say(const char* what, int value, std::uint8_t source)
@@ -80,7 +80,7 @@ void StripRouter::handle(const ControlEvent& e)
     if (e.control == Control::StripMode && e.kind == Kind::Press)
     {
         mode_ = core::ribbon::nextMode(mode_); // RIB-001
-        hold_ = latched_ = false;             // RIB-005: MODE cancels HOLD
+        hold_ = latched_ = false;              // RIB-005: MODE cancels HOLD
         postParam(modeId_, 0, static_cast<float>(mode_));
         postParam(holdId_, 0, 0.0f);
         say("mode");
@@ -146,11 +146,11 @@ void StripRouter::lamps(LampFrame& f) const noexcept
     const std::uint8_t mask = ledMask();
     for (int i = 0; i < core::ribbon::kLeds; ++i)
         f[static_cast<Control>(static_cast<int>(Control::StripLed1) + i)] =
-            (mask >> i & 1u) != 0 ? LampState {LampMode::On, lampcolour::white, 0} : LampState {};
+            (mask >> i & 1u) != 0 ? LampState{LampMode::On, lampcolour::white, 0} : LampState{};
     const Control modes[] = {Control::StripModePitch, Control::StripModeRepeat, Control::StripModeUser1,
                              Control::StripModeUser2};
     for (int i = 0; i < core::ribbon::kModes; ++i)
-        f[modes[i]] = static_cast<int>(mode_) == i ? LampState {LampMode::On, lampcolour::white, 0} : LampState {};
-    f[Control::StripHold] = hold_ ? LampState {LampMode::On, lampcolour::white, 0} : LampState {};
+        f[modes[i]] = static_cast<int>(mode_) == i ? LampState{LampMode::On, lampcolour::white, 0} : LampState{};
+    f[Control::StripHold] = hold_ ? LampState{LampMode::On, lampcolour::white, 0} : LampState{};
 }
 } // namespace io

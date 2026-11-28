@@ -248,11 +248,11 @@ TEST_CASE("routing.router: mute-all fades every output over 64 samples and back"
 TEST_CASE("routing.router: OUT ASSIGN indices follow core::model::OutputAssign", "[routing]")
 {
     using engine::mixer::outAssignFromIndex;
-    CHECK(outAssignFromIndex(0) == OutAssign {});
+    CHECK(outAssignFromIndex(0) == OutAssign{});
     CHECK(outAssignFromIndex(1) == pair(0));
     CHECK(outAssignFromIndex(4) == pair(3));
     CHECK(outAssignFromIndex(5) == mono(0));
     CHECK(outAssignFromIndex(12) == mono(7));
-    CHECK(outAssignFromIndex(13) == OutAssign {});
-    CHECK(outAssignFromIndex(-1) == OutAssign {});
+    CHECK(outAssignFromIndex(13) == OutAssign{});
+    CHECK(outAssignFromIndex(-1) == OutAssign{});
 }

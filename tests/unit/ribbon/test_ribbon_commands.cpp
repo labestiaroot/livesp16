@@ -50,8 +50,8 @@ TEST_CASE("ribbon.commands: assign appends to the list, edits the range, deletes
 
     CHECK_FALSE(b.run(rb::assignItem(b.project(), 0, 3, "transport.tempo"))); // not a strip target
     CHECK_FALSE(b.run(rb::assignItem(b.project(), 0, 3, "no.such.param")));
-    CHECK_FALSE(b.run(rb::assignItem(b.project(), 2, 0, "track.pan")));      // no USER3
-    CHECK_FALSE(b.run(rb::setItemRange(b.project(), 0, 6, 0.2, 0.8)));       // empty slot
+    CHECK_FALSE(b.run(rb::assignItem(b.project(), 2, 0, "track.pan"))); // no USER3
+    CHECK_FALSE(b.run(rb::setItemRange(b.project(), 0, 6, 0.2, 0.8)));  // empty slot
 
     CHECK(b.run(rb::setItemRange(b.project(), 0, 1, 0.75, 0.25)));
     CHECK(b.run(rb::setItemRange(b.project(), 0, 1, 1.5, -1.0))); // clamped

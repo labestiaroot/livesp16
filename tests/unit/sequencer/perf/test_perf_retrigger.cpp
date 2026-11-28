@@ -71,8 +71,9 @@ TEST_CASE("perf.retrig: the speed table equals the model's RETRIGGER SPD fractio
     CHECK(perf::stepSamplesAt(44100.0, 120.0) == 5512.5);
 }
 
-TEST_CASE("perf.retrig: every ratchet onset lands on t0 + round(k * speed * step), counts 1-16, all speeds, 60/120/300 BPM",
-          "[perf][retrig]")
+TEST_CASE(
+    "perf.retrig: every ratchet onset lands on t0 + round(k * speed * step), counts 1-16, all speeds, 60/120/300 BPM",
+    "[perf][retrig]")
 {
     for (const double rate : {44100.0, 48000.0})
         for (const double bpm : {60.0, 120.0, 300.0})
@@ -88,8 +89,8 @@ TEST_CASE("perf.retrig: every ratchet onset lands on t0 + round(k * speed * step
                         const long long t0 = s.clock() + offset;
                         const double step = perf::stepSamplesAt(rate, bpm);
                         Recorder r;
-                        s.onStep(5, offset, 99, RetrigSpec {static_cast<std::uint8_t>(count), static_cast<std::uint8_t>(speed)},
-                                 step);
+                        s.onStep(5, offset, 99,
+                                 RetrigSpec{static_cast<std::uint8_t>(count), static_cast<std::uint8_t>(speed)}, step);
                         CHECK(s.remaining(5) == (count >= 2 ? count - 1 : 0));
                         drain(s, r);
                         REQUIRE(r.events.size() == static_cast<std::size_t>(count - 1));
@@ -110,7 +111,8 @@ TEST_CASE("perf.retrig: every ratchet onset lands on t0 + round(k * speed * step
                     }
 }
 
-TEST_CASE("perf.retrig: a new step of the track cancels its pending repeats; other tracks keep theirs", "[perf][retrig]")
+TEST_CASE("perf.retrig: a new step of the track cancels its pending repeats; other tracks keep theirs",
+          "[perf][retrig]")
 {
     RetriggerScheduler s;
     const double step = perf::stepSamplesAt(44100.0, 120.0);
@@ -129,7 +131,7 @@ TEST_CASE("perf.retrig: a new step of the track cancels its pending repeats; oth
     s.onStep(1, 20, 80, {3, 4}, step); // a new ratchet replaces the old one
     CHECK(s.remaining(1) == 2);
     const long long t0 = s.clock() + 20;
-    r = Recorder {};
+    r = Recorder{};
     drain(s, r);
     REQUIRE(r.events.size() == 2u);
     CHECK(r.abs[0] == t0 + static_cast<long long>(std::floor(0.5 * step + 0.5)));
@@ -143,7 +145,7 @@ TEST_CASE("perf.retrig: a new step of the track cancels its pending repeats; oth
 TEST_CASE("perf.retrig: HALF ratchets stay HALF, PARAM steps never ratchet; the note offset is kept", "[perf][retrig]")
 {
     RetriggerScheduler s;
-    TriggerEvent e {};
+    TriggerEvent e{};
     e.track = 3;
     e.velocity = 64;
     e.semitones = -5;
@@ -171,8 +173,8 @@ TEST_CASE("perf.retrig: the step's locks are copied, so repeats outlive the patt
     values[4] = 12.0f; // PITCH
     values[16] = 4.0f; // RETRIGGER CNT
     change[4] = 1;     // Hold
-    const engine::trigger::LockSet set {(1ull << 4) | (1ull << 16), values.data(), change.data()};
-    TriggerEvent e {};
+    const engine::trigger::LockSet set{(1ull << 4) | (1ull << 16), values.data(), change.data()};
+    TriggerEvent e{};
     e.track = 9;
     e.velocity = 127;
     e.kind = TriggerKind::Full;

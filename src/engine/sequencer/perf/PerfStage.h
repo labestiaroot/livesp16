@@ -104,6 +104,7 @@ public:
     void process(const BlockContext& ctx, const stages::BlockBuffers::Timing& timing,
                  trigger::TriggerRouter& router) noexcept;
     void afterRouter(const trigger::TriggerRouter& router) noexcept;
+    void swapTracks(int scene, int a, int b) noexcept;
 
     template <class Matrix>
         requires TransposeMatrix<Matrix>
@@ -144,16 +145,16 @@ private:
     void resetValues() noexcept
     {
         for (auto& s : tracks_)
-            s.fill(TrackValues {});
+            s.fill(TrackValues{});
     }
     void cutGroup(const trigger::TriggerRouter& router, int scene, const trigger::TriggerEvent& e) noexcept;
 
-    core::ParamId count_ {}, speed_ {}, transpose_ {}, pitch_ {};
+    core::ParamId count_{}, speed_{}, transpose_{}, pitch_{};
     double sampleRate_ = 44100.0;
     std::array<std::array<TrackValues, kTracks>, kScenes> tracks_;
     int scene_ = 0;
     std::uint16_t dirty_ = 0xFFFF;
-    std::array<std::int8_t, kTracks> armedAt_ {}; // this block's arm frame per track (−1 none)
+    std::array<std::int8_t, kTracks> armedAt_{}; // this block's arm frame per track (−1 none)
     int emitted_ = 0;
 };
 } // namespace engine::sequencer::perf

@@ -25,13 +25,14 @@ bool post(engine::Engine& e, std::string_view id, float v, std::uint16_t scope)
 {
     const auto pid = core::builtinParams().idOf(id);
     REQUIRE(pid.has_value());
-    return e.bridge().post(engine::ParamChange {*pid, scope, v, 0});
+    return e.bridge().post(engine::ParamChange{*pid, scope, v, 0});
 }
 } // namespace
 
 TEST_CASE("fx.engine: the bank is routed and the Master FX runs as the mixer's hook", "[fx][engine]")
 {
     engine::EngineOptions o; // the test tone on track 1 is the signal (−12 dBFS)
+    o.testTone = true;
     auto e = std::make_unique<engine::Engine>(enginetest::fullSetup(), o);
     e->prepare(44100.0, 512);
     CHECK(e->fxBank().routes().routed() > 0);
@@ -51,7 +52,7 @@ TEST_CASE("fx.engine: the bank is routed and the Master FX runs as the mixer's h
     CHECK(feed->meteredSlot == engine::fx::kMasterSlot);
     CHECK(feed->current[engine::fx::kMasterSlot] == static_cast<int>(typeValue(SlotKind::Master, "gainTest")) - 1);
     CHECK(((feed->runningMask >> engine::fx::kMasterSlot) & 1u) == 1u);
-    CHECK(feed->inPeak > 0.1f);  // the tone reaches the slot
+    CHECK(feed->inPeak > 0.1f);   // the tone reaches the slot
     CHECK(feed->outPeak < 1e-3f); // and leaves it silenced
 
     // Off again (type 0): the master passes the tone unchanged.
@@ -63,6 +64,7 @@ TEST_CASE("fx.engine: the bank is routed and the Master FX runs as the mixer's h
 TEST_CASE("fx.engine: a track insert runs on its track only, in the current scene (FX-004)", "[fx][engine]")
 {
     engine::EngineOptions o;
+    o.testTone = true;
     auto e = std::make_unique<engine::Engine>(enginetest::fullSetup(), o);
     e->prepare(44100.0, 512);
     const float before = enginetest::peak(enginetest::render(*e, 4096).l, 2048);
@@ -80,7 +82,7 @@ TEST_CASE("fx.engine: a track insert runs on its track only, in the current scen
     // An id the bank does not route is refused at post (unbound), not silently dropped.
     const auto other = core::builtinParams().idOf("fx.restartLfoOnPlay");
     REQUIRE(other.has_value());
-    CHECK_FALSE(e->bridge().post(engine::ParamChange {*other, 0, 1.0f, 0}));
+    CHECK_FALSE(e->bridge().post(engine::ParamChange{*other, 0, 1.0f, 0}));
 }
 
 TEST_CASE("fx.engine: without set-up ids the bank is empty and every slot idle", "[fx][engine]")
@@ -97,8 +99,8 @@ TEST_CASE("fx.engine: STOP while stopped is the second STOP (FX-036)", "[fx][eng
 {
     engine::stages::TransportStage t;
     t.prepare(44100.0);
-    engine::BlockContext ctx {};
-    engine::stages::BlockBuffers b {};
+    engine::BlockContext ctx{};
+    engine::stages::BlockBuffers b{};
     t.command({engine::TransportCmd::Play, 0});
     t.process(ctx, b);
     // Stop(1) = STOP (Stop(0) is a pause; ui::input::transport::TransportController posts 1).

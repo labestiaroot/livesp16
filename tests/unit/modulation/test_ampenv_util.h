@@ -16,7 +16,7 @@ inline engine::trigger::TriggerEvent hit(int frame, int velocity = 127,
                                          engine::trigger::TriggerSource source = engine::trigger::TriggerSource::Pad,
                                          int track = 0, const engine::trigger::LockSet* locks = nullptr)
 {
-    engine::trigger::TriggerEvent e {};
+    engine::trigger::TriggerEvent e{};
     e.track = static_cast<std::uint8_t>(track);
     e.velocity = static_cast<std::uint8_t>(velocity);
     e.semitones = 0;

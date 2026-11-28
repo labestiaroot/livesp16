@@ -1,7 +1,7 @@
 // The on-screen virtual panel's behaviour (control-surface.md §2.5 UI-140…144, 07-ui-design/screens/
 // virtual-panel.md UID-925…937): the 1280 × 480 lpx layout of every UI-101 / UI-102 control in the reference grouping,
-// hit areas grown to ≥ 44 × 44 lpx without overlapping a neighbour (UID-935), the pointer gestures → the ControlEvents a
-// hardware controller sends, and the lamp mirror (a LampSink fed by the same LampModel frame as every controller, so
+// hit areas grown to ≥ 44 × 44 lpx without overlapping a neighbour (UID-935), the pointer gestures → the ControlEvents
+// a hardware controller sends, and the lamp mirror (a LampSink fed by the same LampModel frame as every controller, so
 // it shows exactly what a lamp-capable controller shows, UID-929). Drawing is ui/screens/virtualpanel/ (DrawList).
 //
 // Gestures (virtual-panel.md "Interactions"):
@@ -39,22 +39,50 @@ struct PanelRect
     float cy() const noexcept { return y + h * 0.5f; }
 };
 
-enum class PanelItemKind : std::uint8_t { Key, Pad, Step, Encoder, Rotary, Knob, Strip, Lamp, PanelButton };
-enum class LampStyle : std::uint8_t { None, Fill, Bar, Dot };
-enum class PanelButton : std::uint8_t { None, Keys, Float, Hide };
+enum class PanelItemKind : std::uint8_t
+{
+    Key,
+    Pad,
+    Step,
+    Encoder,
+    Rotary,
+    Knob,
+    Strip,
+    Lamp,
+    PanelButton
+};
+enum class LampStyle : std::uint8_t
+{
+    None,
+    Fill,
+    Bar,
+    Dot
+};
+enum class PanelButton : std::uint8_t
+{
+    None,
+    Keys,
+    Float,
+    Hide
+};
 
 struct PanelItem
 {
     PanelItemKind kind = PanelItemKind::Key;
     Control control = Control::Count; // lamp id for Lamp items (strip LEDs, indicators, bar position lamps)
-    PanelRect rect {};                // drawn
-    PanelRect hit {};                 // input (≥ 44 × 44, no overlap); empty for Lamp items
-    std::string_view label {}, shiftLegend {};
+    PanelRect rect{};                 // drawn
+    PanelRect hit{};                  // input (≥ 44 × 44, no overlap); empty for Lamp items
+    std::string_view label{}, shiftLegend{};
     LampStyle lamp = LampStyle::None;
     PanelButton button = PanelButton::None;
 };
 
-enum class PanelState : std::uint8_t { Hidden, Collapsed, Expanded };
+enum class PanelState : std::uint8_t
+{
+    Hidden,
+    Collapsed,
+    Expanded
+};
 
 class VirtualPanel final : public ControlSource, public LampSink
 {
@@ -87,7 +115,10 @@ public:
     void toggle() noexcept; // Hidden → Expanded → Hidden (Ctrl + \ / ⌘\)
     bool keycaps() const noexcept { return keycaps_; }
     void setKeycaps(bool on) noexcept { keycaps_ = on; }
-    float height() const noexcept { return state_ == PanelState::Expanded ? kHeight : state_ == PanelState::Collapsed ? kBarHeight : 0; }
+    float height() const noexcept
+    {
+        return state_ == PanelState::Expanded ? kHeight : state_ == PanelState::Collapsed ? kBarHeight : 0;
+    }
 
     std::span<const PanelItem> items() const noexcept { return items_; }
     const PanelItem* itemAt(float x, float y) const noexcept; // by hit area
@@ -124,14 +155,14 @@ private:
 
     std::vector<PanelItem> items_;
     std::vector<ControlEvent> pending_;
-    std::array<Pointer, kPointers> pointers_ {};
-    std::array<Lamp, kLampSlots> lamps_ {};
-    std::array<std::uint8_t, kLampSlots> held_ {};    // pointers holding the control
-    std::array<bool, kLampSlots> latched_ {}, external_ {};
-    std::array<std::int16_t, kLampSlots> knob_ {};
-    std::array<double, kLampSlots> turned_ {};
-    std::array<int, kLampSlots> angle_ {};
-    std::array<double, kLampSlots> lastClick_ {};
+    std::array<Pointer, kPointers> pointers_{};
+    std::array<Lamp, kLampSlots> lamps_{};
+    std::array<std::uint8_t, kLampSlots> held_{}; // pointers holding the control
+    std::array<bool, kLampSlots> latched_{}, external_{};
+    std::array<std::int16_t, kLampSlots> knob_{};
+    std::array<double, kLampSlots> turned_{};
+    std::array<int, kLampSlots> angle_{};
+    std::array<double, kLampSlots> lastClick_{};
     PanelState state_ = PanelState::Hidden;
     bool keycaps_ = false;
     int stripPos_ = -1;

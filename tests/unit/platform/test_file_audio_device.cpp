@@ -40,14 +40,17 @@ public:
     double rate = 44100;
     long frame = 0;
     bool realtime = true;
-    std::atomic<int> calls {0};
+    std::atomic<int> calls{0};
 };
 
 std::uint32_t le32(const unsigned char* p)
 {
     return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24;
 }
-std::uint16_t le16(const unsigned char* p) { return static_cast<std::uint16_t>(p[0] | p[1] << 8); }
+std::uint16_t le16(const unsigned char* p)
+{
+    return static_cast<std::uint16_t>(p[0] | p[1] << 8);
+}
 std::int16_t expected(double amp, long n)
 {
     const double w = 2.0 * 3.14159265358979323846 * 440.0 / 44100.0;
@@ -72,7 +75,7 @@ TEST_CASE("platform file device: WAV header, MAIN content, real-time thread, sta
     std::string info;
     const auto violations = core::rt::violationCount();
     core::rt::setAbortOnViolation(false); // count instead of abort, so a failure is reported here
-    REQUIRE(device.start(platform::AudioConfig {}, tone, info));
+    REQUIRE(device.start(platform::AudioConfig{}, tone, info));
     INFO(info);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (tone.calls.load() < 40 && std::chrono::steady_clock::now() < deadline) // ≈ 0.23 s of audio
@@ -80,7 +83,7 @@ TEST_CASE("platform file device: WAV header, MAIN content, real-time thread, sta
     device.stop();
     core::rt::setAbortOnViolation(true);
     CHECK(core::rt::violationCount() == violations); // no allocation on the device thread
-    CHECK(tone.realtime);                           // process() ran on a real-time-marked thread
+    CHECK(tone.realtime);                            // process() ran on a real-time-marked thread
 
     const auto stats = device.stats();
     CHECK(stats.periods >= 40);
@@ -129,7 +132,7 @@ TEST_CASE("platform file device: an unwritable path fails start() with a reason"
     platform::linux_desktop::FileAudioDevice device("/nonexistent-dir/x.wav");
     ToneProcessor tone;
     std::string info;
-    CHECK_FALSE(device.start(platform::AudioConfig {}, tone, info));
+    CHECK_FALSE(device.start(platform::AudioConfig{}, tone, info));
     CHECK(info.find("cannot create") != std::string::npos);
     device.stop(); // harmless
 }

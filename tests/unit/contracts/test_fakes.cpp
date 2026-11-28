@@ -33,15 +33,15 @@ TEST_CASE("FakeEngineBridge records posts and serves feeds and events", "[contra
 {
     fakes::FakeEngineBridge bridge;
     engine::EngineBridge& b = bridge;
-    CHECK(b.post(engine::TriggerNow {2, 100, 60, 2}));
+    CHECK(b.post(engine::TriggerNow{2, 100, 60, 2}));
     bridge.accept = false;
-    CHECK_FALSE(b.post(engine::TransportCmd {engine::TransportCmd::Stop, 0}));
+    CHECK_FALSE(b.post(engine::TransportCmd{engine::TransportCmd::Stop, 0}));
     REQUIRE(bridge.posted.size() == 1);
     CHECK(std::get<engine::TriggerNow>(bridge.posted[0]).track == 2);
     bridge.meterFeed.masterPeak = {0.5f, 0.25f};
     CHECK(b.meters().masterPeak[1] == 0.25f);
     bridge.events.push_back({engine::EngineEvent::Kind::RecordedHit, 3, 7, 100, -2});
-    engine::EngineEvent e {};
+    engine::EngineEvent e{};
     REQUIRE(b.popEvent(e));
     CHECK((e.kind == engine::EngineEvent::Kind::RecordedHit && e.step == 7 && e.offset24 == -2));
     CHECK_FALSE(b.popEvent(e));
@@ -116,7 +116,7 @@ TEST_CASE("OffscreenRenderer renders the root HOME screen deterministically", "[
     root->frame(dl, 0.0);
     const auto a = offscreen.draw(dl);
     REQUIRE(a.size() == 1280u * 768u);
-    CHECK(a[2 * 1280 + 2] == 0x0B0D10u);   // bg (status row), as test_home_snapshot
+    CHECK(a[2 * 1280 + 2] == 0x0B0D10u);    // bg (status row), as test_home_snapshot
     CHECK(a[520 * 1280 + 44] == 0xFF7E72u); // track 1 chip
     const auto b = offscreen.draw(dl);
     CHECK(a == b);
@@ -140,7 +140,7 @@ TEST_CASE("FakeEffect is a gain and keeps the effect contract", "[contracts][fak
     float l[64], r[64];
     for (int i = 0; i < 64; ++i)
         l[i] = r[i] = 1.0f;
-    engine::fx::ProcessContext ctx {44100.0, 120.0, false, 0, {}, 0};
+    engine::fx::ProcessContext ctx{44100.0, 120.0, false, 0, {}, 0};
     {
         core::rt::ScopedRealtimeThread realtime;
         e.process(l, r, ctx);

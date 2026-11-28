@@ -221,7 +221,7 @@ public:
             return;
         }
 #endif
-        (void) scalar;
+        (void)scalar;
         processScalar(l, r, n);
     }
 

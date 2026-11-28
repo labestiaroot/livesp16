@@ -17,17 +17,16 @@ struct Name
 };
 // The MIDI 1.0 control change names the cards show (a subset; others read `Controller`; instrument profiles
 // replace them later, UID-810).
-constexpr Name kNames[] = {{0, "Bank", "Select"},        {1, "Modulation", {}},       {2, "Breath", "Controller"},
-                           {4, "Foot", "Controller"},    {5, "Portamento", "Time"},   {6, "Data", "Entry"},
-                           {7, "Channel", "Volume"},     {8, "Balance", {}},          {10, "Pan", {}},
-                           {11, "Expression", {}},       {12, "Effect", "Control 1"}, {13, "Effect", "Control 2"},
-                           {64, "Sustain", "Pedal"},     {65, "Portamento", {}},      {66, "Sostenuto", {}},
-                           {67, "Soft", "Pedal"},        {68, "Legato", {}},          {69, "Hold 2", {}},
-                           {70, "Sound", "Variation"},   {71, "Harmonic", "Intensity"}, {72, "Release", "Time"},
-                           {73, "Attack", "Time"},       {74, "Brightness", {}},      {75, "Decay", "Time"},
-                           {76, "Vibrato", "Rate"},      {77, "Vibrato", "Depth"},    {78, "Vibrato", "Delay"},
-                           {84, "Portamento", "Control"}, {91, "Reverb", "Send"},     {92, "Tremolo", "Depth"},
-                           {93, "Chorus", "Send"},       {94, "Detune", {}},          {95, "Phaser", "Depth"}};
+constexpr Name kNames[] = {
+    {0, "Bank", "Select"},     {1, "Modulation", {}},    {2, "Breath", "Controller"}, {4, "Foot", "Controller"},
+    {5, "Portamento", "Time"}, {6, "Data", "Entry"},     {7, "Channel", "Volume"},    {8, "Balance", {}},
+    {10, "Pan", {}},           {11, "Expression", {}},   {12, "Effect", "Control 1"}, {13, "Effect", "Control 2"},
+    {64, "Sustain", "Pedal"},  {65, "Portamento", {}},   {66, "Sostenuto", {}},       {67, "Soft", "Pedal"},
+    {68, "Legato", {}},        {69, "Hold 2", {}},       {70, "Sound", "Variation"},  {71, "Harmonic", "Intensity"},
+    {72, "Release", "Time"},   {73, "Attack", "Time"},   {74, "Brightness", {}},      {75, "Decay", "Time"},
+    {76, "Vibrato", "Rate"},   {77, "Vibrato", "Depth"}, {78, "Vibrato", "Delay"},    {84, "Portamento", "Control"},
+    {91, "Reverb", "Send"},    {92, "Tremolo", "Depth"}, {93, "Chorus", "Send"},      {94, "Detune", {}},
+    {95, "Phaser", "Depth"}};
 } // namespace
 
 void CcCard::nameOf(int cc, std::string_view& line1, std::string_view& line2) noexcept

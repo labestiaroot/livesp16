@@ -12,7 +12,6 @@
 #include "services/library/Decoder.h"
 #include "services/render/AudioWriter.h"
 
-
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -32,7 +31,8 @@ constexpr const char* kDiskRootNames[] = {"PIONEER DJ SAMPLER", "TORAIZ"};
 
 const m::Project& defaults()
 {
-    static const auto p = [] {
+    static const auto p = []
+    {
         auto d = std::make_unique<m::Project>();
         m::resetToDefaults(*d);
         return d;
@@ -98,33 +98,45 @@ private:
             c = s_[i_++];
             switch (c)
             {
-                case 'n': out += '\n'; break;
-                case 't': out += '\t'; break;
-                case 'r': out += '\r'; break;
-                case 'b': out += '\b'; break;
-                case 'f': out += '\f'; break;
-                case 'u':
+            case 'n':
+                out += '\n';
+                break;
+            case 't':
+                out += '\t';
+                break;
+            case 'r':
+                out += '\r';
+                break;
+            case 'b':
+                out += '\b';
+                break;
+            case 'f':
+                out += '\f';
+                break;
+            case 'u':
+            {
+                if (i_ + 4 > s_.size())
+                    return std::nullopt;
+                const unsigned long cp = std::strtoul(std::string(s_.substr(i_, 4)).c_str(), nullptr, 16);
+                i_ += 4;
+                if (cp < 0x80)
+                    out += static_cast<char>(cp);
+                else if (cp < 0x800)
                 {
-                    if (i_ + 4 > s_.size())
-                        return std::nullopt;
-                    const unsigned long cp = std::strtoul(std::string(s_.substr(i_, 4)).c_str(), nullptr, 16);
-                    i_ += 4;
-                    if (cp < 0x80)
-                        out += static_cast<char>(cp);
-                    else if (cp < 0x800)
-                    {
-                        out += static_cast<char>(0xC0 | (cp >> 6));
-                        out += static_cast<char>(0x80 | (cp & 0x3F));
-                    }
-                    else
-                    {
-                        out += static_cast<char>(0xE0 | (cp >> 12));
-                        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-                        out += static_cast<char>(0x80 | (cp & 0x3F));
-                    }
-                    break;
+                    out += static_cast<char>(0xC0 | (cp >> 6));
+                    out += static_cast<char>(0x80 | (cp & 0x3F));
                 }
-                default: out += c; break; // \" \\ \/
+                else
+                {
+                    out += static_cast<char>(0xE0 | (cp >> 12));
+                    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                    out += static_cast<char>(0x80 | (cp & 0x3F));
+                }
+                break;
+            }
+            default:
+                out += c;
+                break; // \" \\ \/
             }
         }
         if (i_ >= s_.size())
@@ -256,18 +268,39 @@ Var I(std::int64_t v)
                ? Var::ofInt(static_cast<std::int32_t>(v))
                : Var::ofInt64(v);
 }
-Var B(bool v) { return Var::ofBool(v); }
-Var D(double v) { return Var::ofDouble(v); }
-Var S(std::string_view v) { return Var::ofString(std::string(v)); }
-Var I01(bool v) { return Var::ofInt(v ? 1 : 0); }
-std::int32_t packed(int hi, int lo) { return (hi << 16) | lo; }
+Var B(bool v)
+{
+    return Var::ofBool(v);
+}
+Var D(double v)
+{
+    return Var::ofDouble(v);
+}
+Var S(std::string_view v)
+{
+    return Var::ofString(std::string(v));
+}
+Var I01(bool v)
+{
+    return Var::ofInt(v ? 1 : 0);
+}
+std::int32_t packed(int hi, int lo)
+{
+    return (hi << 16) | lo;
+}
 
-bool isInt(const Var& v) noexcept { return v.t == T::Int || v.t == T::Int64; }
+bool isInt(const Var& v) noexcept
+{
+    return v.t == T::Int || v.t == T::Int64;
+}
 bool isIntegral(const Var& v) noexcept
 {
     return isInt(v) || (v.t == T::Double && std::isfinite(v.d) && std::nearbyint(v.d) == v.d && std::fabs(v.d) < 9e15);
 }
-std::int64_t intOf(const Var& v) noexcept { return v.t == T::Double ? static_cast<std::int64_t>(v.d) : v.i; }
+std::int64_t intOf(const Var& v) noexcept
+{
+    return v.t == T::Double ? static_cast<std::int64_t>(v.d) : v.i;
+}
 
 // The importer's packed hi16/lo16 reading (Props::packedRatio).
 std::optional<std::pair<int, int>> packedRatio(const Var& v) noexcept
@@ -281,16 +314,14 @@ std::optional<std::pair<int, int>> packedRatio(const Var& v) noexcept
 }
 
 // What Props::intIn would make of `kept` for a field with range [lo, hi], or `def` when it would not take it.
-template <typename Int>
-bool sameInt(const Var& kept, Int field, std::int64_t lo, std::int64_t hi, Int def)
+template <typename Int> bool sameInt(const Var& kept, Int field, std::int64_t lo, std::int64_t hi, Int def)
 {
     if (kept.t == T::Void || ! isIntegral(kept))
         return field == def;
     return static_cast<std::int64_t>(field) == std::clamp(intOf(kept), lo, hi);
 }
 // Props::intOrNone: a stored −1 ("none") leaves the model's default.
-template <typename Int>
-bool sameIntOrNone(const Var& kept, Int field, std::int64_t lo, std::int64_t hi, Int def)
+template <typename Int> bool sameIntOrNone(const Var& kept, Int field, std::int64_t lo, std::int64_t hi, Int def)
 {
     if (isInt(kept) && kept.i == -1)
         return field == def;
@@ -302,8 +333,7 @@ bool sameDouble(const Var& kept, double field, double lo, double hi, double def)
         return field == def;
     return field == std::clamp(kept.number(), lo, hi);
 }
-template <typename E>
-bool sameEnum(const Var& kept, E field, E def, std::string_view prefix = {})
+template <typename E> bool sameEnum(const Var& kept, E field, E def, std::string_view prefix = {})
 {
     if (kept.t == T::String)
     {
@@ -330,7 +360,7 @@ public:
     }
     ~Props() { finish(); }
     Props(const Props&) = delete;
-    Props& operator= (const Props&) = delete;
+    Props& operator=(const Props&) = delete;
 
     std::optional<Var> kept(std::string_view name)
     {
@@ -350,8 +380,7 @@ public:
         used_.insert(std::string(name));
         n_.props.emplace_back(std::string(name), std::move(v));
     }
-    template <typename Same>
-    void put(std::string_view name, Var model, Same same)
+    template <typename Same> void put(std::string_view name, Var model, Same same)
     {
         if (auto k = kept(name); k && same(*k))
             put(name, std::move(*k));
@@ -433,7 +462,7 @@ std::string urlFor(const m::Project& p, const m::SampleKey& key, const std::map<
         return {};
     if (auto it = samples.find(key.id); it != samples.end())
         return it->second.url;
-    (void) p;
+    (void)p;
     return {};
 }
 
@@ -454,9 +483,12 @@ std::string stretchCode(m::StretchMode s)
 {
     switch (s)
     {
-        case m::StretchMode::Off: return "Off";
-        case m::StretchMode::MasterTempo: return "MT"; // observed
-        case m::StretchMode::Resample: return "RS";    // by analogy [G] (the importer's reading)
+    case m::StretchMode::Off:
+        return "Off";
+    case m::StretchMode::MasterTempo:
+        return "MT"; // observed
+    case m::StretchMode::Resample:
+        return "RS"; // by analogy [G] (the importer's reading)
     }
     return "Off";
 }
@@ -466,27 +498,29 @@ std::string stretchCode(m::StretchMode s)
 std::optional<std::string> optionString(m::EffectType t, int which, int index)
 {
     using E = m::EffectType;
-    auto pick = [&](std::initializer_list<std::string_view> names) -> std::optional<std::string> {
+    auto pick = [&](std::initializer_list<std::string_view> names) -> std::optional<std::string>
+    {
         if (index < 0 || index >= static_cast<int>(names.size()))
             return std::nullopt;
         return std::string(*(names.begin() + index));
     };
     switch (t)
     {
-        case E::MultiModeFilter:
-            return which == 1 ? pick({"FilterTypeLowPass", "FilterTypeHighPass", "FilterTypeBandPass", "FilterTypeOff"})
-                              : pick({"FilterOrder2", "FilterOrder4"});
-        case E::LoFi:
-            return which == 1 ? pick({"FilterTypeHighPass", "FilterTypeLowPass", "FilterTypeBandPass", "FilterTypeOff"})
-                              : pick({"FilterPositionPre", "FilterPositionPost"});
-        case E::ParametricEq2:
-            return pick({"FilterTypeHighPass", "FilterTypeLowPass", "FilterTypePeaking", "FilterTypeHighShelving",
-                         "FilterTypeLowShelving"});
-        case E::Ducker:
-            if (which == 1 && index >= 0 && index < 16)
-                return "SourceTrack" + std::to_string(index + 1);
-            return std::nullopt;
-        default: return std::nullopt;
+    case E::MultiModeFilter:
+        return which == 1 ? pick({"FilterTypeLowPass", "FilterTypeHighPass", "FilterTypeBandPass", "FilterTypeOff"})
+                          : pick({"FilterOrder2", "FilterOrder4"});
+    case E::LoFi:
+        return which == 1 ? pick({"FilterTypeHighPass", "FilterTypeLowPass", "FilterTypeBandPass", "FilterTypeOff"})
+                          : pick({"FilterPositionPre", "FilterPositionPost"});
+    case E::ParametricEq2:
+        return pick({"FilterTypeHighPass", "FilterTypeLowPass", "FilterTypePeaking", "FilterTypeHighShelving",
+                     "FilterTypeLowShelving"});
+    case E::Ducker:
+        if (which == 1 && index >= 0 && index < 16)
+            return "SourceTrack" + std::to_string(index + 1);
+        return std::nullopt;
+    default:
+        return std::nullopt;
     }
 }
 bool hasOptions(m::EffectType t, int which)
@@ -505,8 +539,11 @@ void writeEffect(Node& n, std::string_view base, const m::EffectSlot& in, Ctx& c
         fx.type = m::EffectType::Off;
     }
     Props p(n, std::string(base), &fx.extras, c.report, at);
-    p.put("effectType", S("FxType_" + std::string(m::storedName(fx.type))),
-          [&](const Var& k) { return sameEnum<m::EffectType>(k, fx.type, m::EffectType::Off, "FxType_"); });
+    const auto type = fx.type == m::EffectType::Plugin ? m::EffectType::Off : fx.type;
+    if (type != fx.type)
+        c.report.drop("CLAP effect " + fx.plugin.name, at);
+    p.put("effectType", S("FxType_" + std::string(m::storedName(type))),
+          [&](const Var& k) { return sameEnum<m::EffectType>(k, type, m::EffectType::Off, "FxType_"); });
     std::vector<Var> params;
     const auto keptParams = p.kept("params");
     for (std::size_t k = 0; k < 6; ++k)
@@ -530,9 +567,8 @@ void writeEffect(Node& n, std::string_view base, const m::EffectSlot& in, Ctx& c
             c.report.drop("effect option values of " + std::string(m::storedName(fx.type)) + " (no reference string)",
                           at);
         // A string the import kept (an option of another type, carried over) stays while the field is the default.
-        p.put(name, S(s ? *s : "FilterTypeOff"), [&](const Var& k) {
-            return k.t == T::String && field == 0 && (! hasOptions(fx.type, which) || ! s || k.s != *s);
-        });
+        p.put(name, S(s ? *s : "FilterTypeOff"), [&](const Var& k)
+              { return k.t == T::String && field == 0 && (! hasOptions(fx.type, which) || ! s || k.s != *s); });
     }
     if (fx.lookAhead)
         p.put("bLookAhead", B(true));
@@ -549,11 +585,16 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
     n.type = "TrackData" + std::to_string(t);
     {
         Props p(n, "TrackData", &tr.extras, c.report, at);
-        p.put("trackMode", S(m::storedName(tr.mode)),
-              [&](const Var& k) { return sameEnum<m::TrackMode>(k, tr.mode, def.mode, "TrackMode_"); });
-        p.put("triggerMode", S(m::storedName(tr.triggerMode)), [&](const Var& k) {
-            return sameEnum<m::TriggerMode>(k, tr.triggerMode, def.triggerMode, "TriggerMode_");
-        });
+        const bool liveOnlyMode = static_cast<int>(tr.mode) >= static_cast<int>(m::TrackMode::NestedRack);
+        const auto exportMode = liveOnlyMode ? m::TrackMode::Sample : tr.mode;
+        if (tr.mode == m::TrackMode::Plugin)
+            c.report.drop("plugin track type", at);
+        else if (liveOnlyMode)
+            c.report.drop("extended track mode " + std::string(m::storedName(tr.mode)), at);
+        p.put("trackMode", S(m::storedName(exportMode)),
+              [&](const Var& k) { return sameEnum<m::TrackMode>(k, exportMode, def.mode, "TrackMode_"); });
+        p.put("triggerMode", S(m::storedName(tr.triggerMode)), [&](const Var& k)
+              { return sameEnum<m::TriggerMode>(k, tr.triggerMode, def.triggerMode, "TriggerMode_"); });
         p.put("chokeGroup", I(tr.chokeGroup == 0 ? -1 : tr.chokeGroup),
               [&](const Var& k) { return sameIntOrNone(k, tr.chokeGroup, 0, m::kChokeGroups, def.chokeGroup); });
         p.put("volume", I(tr.volume), [&](const Var& k) { return sameInt(k, tr.volume, 0, 127, def.volume); });
@@ -566,6 +607,8 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
               [&](const Var& k) { return k.t == T::String && k.s != "Off" && tr.instrument == def.instrument; });
         if (! tr.name.empty())
             c.report.drop("track names", at);
+        if (! tr.plugin.path.empty() || ! tr.plugin.pluginId.empty() || ! tr.plugin.uri.empty())
+            c.report.drop("plugin assignment", at);
     }
     // PlaybackData
     {
@@ -575,7 +618,7 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         ch.type = "PlaybackData";
         {
             Props p(ch, "PlaybackData", &pb.extras, c.report, at);
-            constexpr std::int64_t kMax = std::int64_t {1} << 40;
+            constexpr std::int64_t kMax = std::int64_t{1} << 40;
             p.put("startSample", I(pb.start), [&](const Var& k) { return sameInt(k, pb.start, 0, kMax, d.start); });
             p.put("loopStartSample", I(pb.loopStart),
                   [&](const Var& k) { return sameInt(k, pb.loopStart, 0, kMax, d.loopStart); });
@@ -584,10 +627,12 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
             p.put("bReverse", B(pb.reverse));
             p.put("pitchCent", I(pb.pitchCents),
                   [&](const Var& k) { return sameInt(k, pb.pitchCents, -9600, 9600, d.pitchCents); });
-            p.put("stretchMode", S(stretchCode(pb.stretchMode)), [&](const Var& k) {
-                return k.t == T::String && k.s != "MT" && k.s != "RS" && k.s != "Off" &&
-                       sameEnum<m::StretchMode>(k, pb.stretchMode, d.stretchMode, "StretchMode_");
-            });
+            p.put("stretchMode", S(stretchCode(pb.stretchMode)),
+                  [&](const Var& k)
+                  {
+                      return k.t == T::String && k.s != "MT" && k.s != "RS" && k.s != "Off" &&
+                             sameEnum<m::StretchMode>(k, pb.stretchMode, d.stretchMode, "StretchMode_");
+                  });
             p.put("audioSourceUrl", S(urlFor(c.project, pb.sample, c.samples)));
             p.put("bBypass", B(pb.bypass));
         }
@@ -603,21 +648,23 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         Props p(ch, "AmpEnvelopeData", &e.extras, c.report, at);
         // The model's k/128 → the reference's k/127 (Sp16Mapping.h); a kept original that reads back as the same
         // model value is written verbatim.
-        auto env = [&](const char* name, double field, double def, core::ampenv::EnvStage stage) {
+        auto env = [&](const char* name, double field, double def, core::ampenv::EnvStage stage)
+        {
             bool lossy = false;
             const auto index = core::ampenv::indexFromStored(static_cast<float>(field));
-            const double ref = envReferenceFromIndex(stage, stage == core::ampenv::EnvStage::Attack
-                                                                ? std::min(index, core::ampenv::kMaxFiniteIndex)
-                                                                : index,
-                                                     &lossy);
+            const double ref = envReferenceFromIndex(
+                stage, stage == core::ampenv::EnvStage::Attack ? std::min(index, core::ampenv::kMaxFiniteIndex) : index,
+                &lossy);
             if (lossy)
                 c.report.drop("HOLD / RELEASE 127 (written as 126: the format's 127 is INFINITY)", at);
-            p.put(name, D(ref), [&](const Var& k) {
-                if (! k.isNumber() || ! std::isfinite(k.number()))
-                    return field == def;
-                return static_cast<double>(core::ampenv::storedFromIndex(
-                           envIndexFromReference(stage, std::clamp(k.number(), 0.0, 1.0)))) == field;
-            });
+            p.put(name, D(ref),
+                  [&](const Var& k)
+                  {
+                      if (! k.isNumber() || ! std::isfinite(k.number()))
+                          return field == def;
+                      return static_cast<double>(core::ampenv::storedFromIndex(
+                                 envIndexFromReference(stage, std::clamp(k.number(), 0.0, 1.0)))) == field;
+                  });
         };
         env("attackNorm", e.attack, d.attack, core::ampenv::EnvStage::Attack);
         env("holdNorm", e.hold, d.hold, core::ampenv::EnvStage::Hold);
@@ -627,12 +674,10 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         p.put("bSync", B(e.sync));
         p.put("bVelocityEffective", B(e.velocitySensitive));
         p.put("bRetriggerMode", B(e.retrigger));
-        p.put("attackCurveType", S(m::storedName(e.attackCurve)), [&](const Var& k) {
-            return sameEnum<m::EnvelopeCurve>(k, e.attackCurve, d.attackCurve, "EnvelopeCurve_");
-        });
-        p.put("releaseCurveType", S(m::storedName(e.releaseCurve)), [&](const Var& k) {
-            return sameEnum<m::EnvelopeCurve>(k, e.releaseCurve, d.releaseCurve, "EnvelopeCurve_");
-        });
+        p.put("attackCurveType", S(m::storedName(e.attackCurve)), [&](const Var& k)
+              { return sameEnum<m::EnvelopeCurve>(k, e.attackCurve, d.attackCurve, "EnvelopeCurve_"); });
+        p.put("releaseCurveType", S(m::storedName(e.releaseCurve)), [&](const Var& k)
+              { return sameEnum<m::EnvelopeCurve>(k, e.releaseCurve, d.releaseCurve, "EnvelopeCurve_"); });
         p.put("bBypass", B(e.bypass));
         p.finish();
         n.children.push_back(std::move(ch));
@@ -649,21 +694,22 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         int lo = 1;
         if (auto e = m::enumFromInt<m::RetriggerSpeed>(s.retriggerSpeed))
             lo = std::max(1, static_cast<int>(std::lround(1.0 / m::retriggerStepFraction(*e))));
-        p.put("retriggerSpeed", I(packed(1, lo)), [&](const Var& k) {
-            if (auto r = packedRatio(k))
-            {
-                for (int i = 0; i < static_cast<int>(m::enumCount<m::RetriggerSpeed>()); ++i)
-                    if (std::fabs(m::retriggerStepFraction(static_cast<m::RetriggerSpeed>(i)) -
-                                  static_cast<double>(r->first) / r->second) < 1e-9)
-                        return s.retriggerSpeed == i;
-                return s.retriggerSpeed == d.retriggerSpeed;
-            }
-            return false; // a plain int: written from the model
-        });
+        p.put("retriggerSpeed", I(packed(1, lo)),
+              [&](const Var& k)
+              {
+                  if (auto r = packedRatio(k))
+                  {
+                      for (int i = 0; i < static_cast<int>(m::enumCount<m::RetriggerSpeed>()); ++i)
+                          if (std::fabs(m::retriggerStepFraction(static_cast<m::RetriggerSpeed>(i)) -
+                                        static_cast<double>(r->first) / r->second) < 1e-9)
+                              return s.retriggerSpeed == i;
+                      return s.retriggerSpeed == d.retriggerSpeed;
+                  }
+                  return false; // a plain int: written from the model
+              });
         p.put("offset", I(s.offset), [&](const Var& k) { return sameInt(k, s.offset, -24, 24, d.offset); });
-        p.put("stepShiftArea", I(s.stepShiftArea), [&](const Var& k) {
-            return isInt(k) && k.i == -1 ? s.stepShiftArea == d.stepShiftArea : false;
-        });
+        p.put("stepShiftArea", I(s.stepShiftArea),
+              [&](const Var& k) { return isInt(k) && k.i == -1 ? s.stepShiftArea == d.stepShiftArea : false; });
         p.put("transpose", I(s.transpose), [&](const Var& k) { return sameInt(k, s.transpose, -48, 48, d.transpose); });
         p.finish();
         n.children.push_back(std::move(ch));
@@ -678,19 +724,21 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         std::vector<Var> grids;
         for (const auto g : s.grids)
             grids.push_back(I(g));
-        p.put("grids", Var::ofArray(std::move(grids)), [&](const Var& k) {
-            // The kept original (layout unknown, OQ-04) stays while the model holds what the import read from it.
-            if (k.t != T::Array)
-                return s.grids == d.grids;
-            std::vector<std::int64_t> pairs;
-            for (const auto& e : k.a)
-            {
-                if (! isInt(e))
-                    return s.grids == d.grids;
-                pairs.push_back(e.i);
-            }
-            return s.grids == pairs || s.grids == d.grids;
-        });
+        p.put("grids", Var::ofArray(std::move(grids)),
+              [&](const Var& k)
+              {
+                  // The kept original (layout unknown, OQ-04) stays while the model holds what the import read from it.
+                  if (k.t != T::Array)
+                      return s.grids == d.grids;
+                  std::vector<std::int64_t> pairs;
+                  for (const auto& e : k.a)
+                  {
+                      if (! isInt(e))
+                          return s.grids == d.grids;
+                      pairs.push_back(e.i);
+                  }
+                  return s.grids == pairs || s.grids == d.grids;
+              });
         p.put("nGrids", I(s.gridCount), [&](const Var& k) { return sameInt(k, s.gridCount, 0, 64, d.gridCount); });
         p.put("windowOffset", I(s.windowOffset),
               [&](const Var& k) { return sameInt(k, s.windowOffset, -100000, 100000, d.windowOffset); });
@@ -703,7 +751,7 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         Node ch;
         ch.type = "ScaleSetting";
         Props p(ch, "ScaleSetting", &s.extras, c.report, at);
-        const auto st = m::enumFromInt<m::ScaleType>(s.scaleType).value_or(m::ScaleType {});
+        const auto st = m::enumFromInt<m::ScaleType>(s.scaleType).value_or(m::ScaleType{});
         p.put("scaleType", S(m::storedName(st)),
               [&](const Var& k) { return k.t != T::Int && s.scaleType == def.padScale.scaleType; });
         p.put("keyShift", I(s.keyShift),
@@ -718,13 +766,13 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
         Node ch;
         ch.type = "ScaleSettingMidi";
         Props p(ch, "ScaleSettingMidi", &s.extras, c.report, at);
-        const auto st = m::enumFromInt<m::ScaleType>(s.scaleTypeMidi).value_or(m::ScaleType {});
+        const auto st = m::enumFromInt<m::ScaleType>(s.scaleTypeMidi).value_or(m::ScaleType{});
         p.put("scaleTypeMidi", S(m::storedName(st)),
               [&](const Var& k) { return k.t != T::Int && s.scaleTypeMidi == def.midiScale.scaleTypeMidi; });
-        p.put("scalePosition", I(s.scalePosition), [&](const Var& k) {
-            return sameInt(k, s.scalePosition, -100000, 100000, def.midiScale.scalePosition);
-        });
-        p.put("rootNote", I(s.rootNote), [&](const Var& k) { return sameInt(k, s.rootNote, 0, 127, def.midiScale.rootNote); });
+        p.put("scalePosition", I(s.scalePosition),
+              [&](const Var& k) { return sameInt(k, s.scalePosition, -100000, 100000, def.midiScale.scalePosition); });
+        p.put("rootNote", I(s.rootNote),
+              [&](const Var& k) { return sameInt(k, s.rootNote, 0, 127, def.midiScale.rootNote); });
         p.finish();
         n.children.push_back(std::move(ch));
     }
@@ -761,22 +809,23 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
               [&](const Var& k) { return sameInt(k, l.destination, -100000, 100000, d.destination); });
         p.put("type", S(m::storedName(l.shape)),
               [&](const Var& k) { return sameEnum<m::LfoShape>(k, l.shape, d.shape, "LfoType_"); });
-        p.put("triggerMode", S(m::storedName(l.triggerMode)), [&](const Var& k) {
-            return sameEnum<m::LfoTriggerMode>(k, l.triggerMode, d.triggerMode, "LfoTriggerMode_");
-        });
+        p.put("triggerMode", S(m::storedName(l.triggerMode)), [&](const Var& k)
+              { return sameEnum<m::LfoTriggerMode>(k, l.triggerMode, d.triggerMode, "LfoTriggerMode_"); });
         // 1.60 strings FULL / FULL & HALF for the model's nearest values (the importer's reading).
         std::string on = l.triggerOn == m::LfoTriggerOn::Step   ? "Full"
                          : l.triggerOn == m::LfoTriggerOn::Both ? "FullAndHalf"
                                                                 : std::string(m::storedName(l.triggerOn));
-        p.put("triggerOn", S(on), [&](const Var& k) {
-            if (k.t != T::String)
-                return false;
-            if (k.s == "Full")
-                return l.triggerOn == m::LfoTriggerOn::Step;
-            if (k.s == "FullAndHalf" || k.s == "FullHalf")
-                return l.triggerOn == m::LfoTriggerOn::Both;
-            return sameEnum<m::LfoTriggerOn>(k, l.triggerOn, d.triggerOn, "LfoTriggerOn_");
-        });
+        p.put("triggerOn", S(on),
+              [&](const Var& k)
+              {
+                  if (k.t != T::String)
+                      return false;
+                  if (k.s == "Full")
+                      return l.triggerOn == m::LfoTriggerOn::Step;
+                  if (k.s == "FullAndHalf" || k.s == "FullHalf")
+                      return l.triggerOn == m::LfoTriggerOn::Both;
+                  return sameEnum<m::LfoTriggerOn>(k, l.triggerOn, d.triggerOn, "LfoTriggerOn_");
+              });
         p.put("sync", B(l.sync));
         p.put("randStartNum", I(l.randomSeedCount),
               [&](const Var& k) { return sameInt(k, l.randomSeedCount, 0, 127, d.randomSeedCount); });
@@ -802,14 +851,13 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
                 const std::string name = "note" + std::to_string(k + 1);
                 // note1 the base note; note2–4 semitones from it, 0 = off (the model's own encoding).
                 const int note = mt.notes[static_cast<std::size_t>(k)];
-                p.put(name, I(note), [&](const Var& kv) {
-                    return sameInt(kv, note, k == 0 ? 0 : -127, 127, d.notes[static_cast<std::size_t>(k)]);
-                });
+                p.put(name, I(note), [&](const Var& kv)
+                      { return sameInt(kv, note, k == 0 ? 0 : -127, 127, d.notes[static_cast<std::size_t>(k)]); });
             }
-            p.put("velocity", I(mt.velocity), [&](const Var& k) { return sameInt(k, mt.velocity, 0, 127, d.velocity); });
-            p.put("length", I(std::lround(mt.length * 4.0)), [&](const Var& k) {
-                return isInt(k) && std::clamp(static_cast<double>(k.i) / 4.0, 0.25, 64.0) == mt.length;
-            });
+            p.put("velocity", I(mt.velocity),
+                  [&](const Var& k) { return sameInt(k, mt.velocity, 0, 127, d.velocity); });
+            p.put("length", I(std::lround(mt.length * 4.0)), [&](const Var& k)
+                  { return isInt(k) && std::clamp(static_cast<double>(k.i) / 4.0, 0.25, 64.0) == mt.length; });
             if (mt.noteBypass)
                 p.put("MidiBypassFlg", B(true));
             p.finish();
@@ -838,7 +886,8 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
                 const auto& dc = one ? d.cc1[static_cast<std::size_t>(k)] : d.cc2[static_cast<std::size_t>(k)];
                 const std::string stem = "param" + std::to_string(first + k);
                 p.put(stem + "CcNo", I(cc.cc), [&](const Var& kv) { return sameInt(kv, cc.cc, 0, 127, dc.cc); });
-                p.put(stem + "Value", I(cc.value), [&](const Var& kv) { return sameInt(kv, cc.value, 0, 127, dc.value); });
+                p.put(stem + "Value", I(cc.value),
+                      [&](const Var& kv) { return sameInt(kv, cc.value, 0, 127, dc.value); });
                 p.put(stem + "Active", I01(cc.active));
             }
             p.finish();
@@ -848,8 +897,10 @@ Node trackNode(const m::Track& tr, const m::Track& def, Ctx& c, int scene, int t
             Node g;
             g.type = "MidiOtherData";
             Props p(g, "MidiOtherData", &mt.extras, c.report, at);
-            p.put("bankselmsb", I(mt.bankMsb), [&](const Var& k) { return sameInt(k, mt.bankMsb, -1, 127, d.bankMsb); });
-            p.put("banksellsb", I(mt.bankLsb), [&](const Var& k) { return sameInt(k, mt.bankLsb, -1, 127, d.bankLsb); });
+            p.put("bankselmsb", I(mt.bankMsb),
+                  [&](const Var& k) { return sameInt(k, mt.bankMsb, -1, 127, d.bankMsb); });
+            p.put("banksellsb", I(mt.bankLsb),
+                  [&](const Var& k) { return sameInt(k, mt.bankLsb, -1, 127, d.bankLsb); });
             p.put("programchange", I(mt.program),
                   [&](const Var& k) { return sameInt(k, mt.program, -1, 127, d.program); });
             p.finish();
@@ -886,9 +937,9 @@ Node patternNode(const m::Pattern& pat, const m::Scene& sc, Ctx& c, int scene, i
     for (const auto& o : c.map.ordinals)
         if (const auto* spec = o.param.empty() ? nullptr : core::builtinParams().find(o.param))
             if (const int slot = core::commands::sequencer::lockSlotOf(*spec); slot >= 0 && slot < 64)
-                exported |= std::uint64_t {1} << slot;
+                exported |= std::uint64_t{1} << slot;
     for (int s = 23; s < kLockWords; ++s)
-        exported |= std::uint64_t {1} << s;
+        exported |= std::uint64_t{1} << s;
     for (const auto& l : pat.locks)
     {
         if ((l.mask & ~exported) != 0)
@@ -902,7 +953,7 @@ Node patternNode(const m::Pattern& pat, const m::Scene& sc, Ctx& c, int scene, i
     }
     // FX lock index bytes follow the track's insert effects (Sp16Mapping.h fxLockIndex); a sub-slot without an index
     // for that effect cannot be written.
-    FxLockTypes fxTypes {};
+    FxLockTypes fxTypes{};
     for (int t = 0; t < 16; ++t)
         for (int u = 0; u < 2; ++u)
             fxTypes[static_cast<std::size_t>(t)][static_cast<std::size_t>(u)] =
@@ -927,7 +978,26 @@ Node patternNode(const m::Pattern& pat, const m::Scene& sc, Ctx& c, int scene, i
         c.emptyBlob = encodeSteps(c.emptyRecords);
     }
     p.put("Steps", Var::ofBinary(records == c.emptyRecords ? c.emptyBlob : encodeSteps(records)));
-    p.put("Length", I(pat.length));
+    const int exportLength = std::clamp(pat.length, 1, m::kSteps);
+    if (pat.length > m::kSteps)
+        c.report.drop("pattern length > 64 steps", at);
+    if (! pat.extendedSteps.empty())
+    {
+        const m::Step emptyStep{};
+        bool anyExt = false;
+        for (const auto& row : pat.extendedSteps)
+            for (const auto& cell : row)
+                if (! (cell == emptyStep))
+                {
+                    anyExt = true;
+                    break;
+                }
+        if (anyExt)
+            c.report.drop("pattern steps 65-128", at);
+    }
+    if (! pat.motionLanes.empty())
+        c.report.drop("motion lanes", at);
+    p.put("Length", I(exportLength));
     std::vector<Var> mutes, solos;
     for (int t = 0; t < 16; ++t)
     {
@@ -956,9 +1026,8 @@ Node routingNode(const m::Scene& sc, const m::Scene& def, Ctx& c, int scene)
     n.type = "RoutingData";
     {
         Props p(n, "RoutingData", &r.extras, c.report, at);
-        p.put("assignMode", S(m::storedName(r.assignMode)), [&](const Var& k) {
-            return sameEnum<m::AssignMode>(k, r.assignMode, def.routing.assignMode, "AssignMode_");
-        });
+        p.put("assignMode", S(m::storedName(r.assignMode)), [&](const Var& k)
+              { return sameEnum<m::AssignMode>(k, r.assignMode, def.routing.assignMode, "AssignMode_"); });
         // The per-scene AFS copy (observed; the model holds the project's values only): kept, else the project's.
         p.put("bDaveSmithFilter", B(s.afsEnabled), [](const Var&) { return true; });
         p.put("daveSmithRouteMode", S("DaveSmithRouteMode_" + std::string(m::storedName(s.afsRouteMode))),
@@ -969,10 +1038,9 @@ Node routingNode(const m::Scene& sc, const m::Scene& def, Ctx& c, int scene)
         p.put("daveSmithSendTrack", I(s.afsSendTrack), [](const Var&) { return true; });
         p.put("effectMode", S("EffectMode" + std::string(m::storedName(r.fxMode))),
               [&](const Var& k) { return sameEnum<m::FxMode>(k, r.fxMode, def.routing.fxMode, "EffectMode"); });
-        const auto cue = m::enumFromInt<m::HeadphoneCue>(r.headphoneSource).value_or(m::HeadphoneCue {});
-        p.put("headphoneOutCh", S(m::storedName(cue)), [&](const Var& k) {
-            return k.t != T::Int && r.headphoneSource == def.routing.headphoneSource;
-        });
+        const auto cue = m::enumFromInt<m::HeadphoneCue>(r.headphoneSource).value_or(m::HeadphoneCue{});
+        p.put("headphoneOutCh", S(m::storedName(cue)),
+              [&](const Var& k) { return k.t != T::Int && r.headphoneSource == def.routing.headphoneSource; });
         if (r.afsAssignment != def.routing.afsAssignment)
             p.put("daveSmithAssignTrack", I(r.afsAssignment)); // [G] name (the importer's first guess)
         else
@@ -988,8 +1056,8 @@ Node routingNode(const m::Scene& sc, const m::Scene& def, Ctx& c, int scene)
         ch.type = "TrackRoutingData" + std::to_string(t);
         Props p(ch, "TrackRoutingData", &tr.extras, c.report, where(scene, t));
         const auto o = static_cast<std::size_t>(tr.output);
-        p.put("assignableOutCh", S(o < std::size(kAssign) ? kAssign[o] : "AssignToNull"),
-              [&](const Var& k) { return k.t == T::String && k.s.rfind("AssignTo", 0) != 0 && tr.output == m::OutputAssign::Master; });
+        p.put("assignableOutCh", S(o < std::size(kAssign) ? kAssign[o] : "AssignToNull"), [&](const Var& k)
+              { return k.t == T::String && k.s.rfind("AssignTo", 0) != 0 && tr.output == m::OutputAssign::Master; });
         p.finish();
         n.children.push_back(std::move(ch));
     }
@@ -1008,16 +1076,18 @@ Node sceneNode(const m::Scene& sc, Ctx& c, int s)
         p.put("colourIndex", I(sc.colour),
               [&](const Var& k) { return sameIntOrNone(k, sc.colour, 0, m::kPaletteColours - 1, def.colour); });
         p.put("name", S(sc.name), [&](const Var& k) { return k.t != T::String && sc.name == def.name; });
-        p.put("bpm", D(sc.bpm ? *sc.bpm : 0.0), [&](const Var& k) {
-            if (! k.isNumber())
-                return ! sc.bpm.has_value();
-            const double v = k.number();
-            return sc.bpm.has_value() && std::isfinite(v) && *sc.bpm == std::clamp(v, m::kMinTempo, m::kMaxTempo);
-        });
+        p.put("bpm", D(sc.bpm ? *sc.bpm : 0.0),
+              [&](const Var& k)
+              {
+                  if (! k.isNumber())
+                      return ! sc.bpm.has_value();
+                  const double v = k.number();
+                  return sc.bpm.has_value() && std::isfinite(v) && *sc.bpm == std::clamp(v, m::kMinTempo, m::kMaxTempo);
+              });
     }
     for (int t = 0; t < 16; ++t)
-        n.children.push_back(trackNode(sc.tracks[static_cast<std::size_t>(t)], def.tracks[static_cast<std::size_t>(t)],
-                                       c, s, t));
+        n.children.push_back(
+            trackNode(sc.tracks[static_cast<std::size_t>(t)], def.tracks[static_cast<std::size_t>(t)], c, s, t));
     for (int k = 0; k < 16; ++k)
     {
         n.children.push_back(patternNode(sc.patterns[static_cast<std::size_t>(k)], sc, c, s, k));
@@ -1050,8 +1120,8 @@ Node arrangementNode(const m::Arrangement& arr, Ctx& c)
     std::optional<Var> sections;
     if (auto k = p.kept("Sections"); k && k->t == T::Binary)
         sections = std::move(*k);
-    p.put("Sections", sections ? std::move(*sections)
-                               : Var::ofBinary(encodeSections(std::vector<SectionRecord>(kSectionCount))));
+    p.put("Sections",
+          sections ? std::move(*sections) : Var::ofBinary(encodeSections(std::vector<SectionRecord>(kSectionCount))));
     p.finish();
     restoreNodes(n, arr.extras, c.report, "arrangement");
     return n;
@@ -1140,7 +1210,8 @@ void settingsProps(Node& root, const m::Project& project, const std::string& nam
     const auto& s = project.settings;
     const auto& d = defaults().settings;
     Props p(root, "ProjectData", &s.extras, c.report, "project");
-    p.put("masterVolume", I(s.masterVolume), [&](const Var& k) { return sameInt(k, s.masterVolume, 0, 127, d.masterVolume); });
+    p.put("masterVolume", I(s.masterVolume),
+          [&](const Var& k) { return sameInt(k, s.masterVolume, 0, 127, d.masterVolume); });
     p.put("headphoneVolume", I(s.headphoneVolume),
           [&](const Var& k) { return sameInt(k, s.headphoneVolume, 0, 127, d.headphoneVolume); });
     p.put("sendTrackVolume", I(s.sendTrackVolume),
@@ -1148,25 +1219,31 @@ void settingsProps(Node& root, const m::Project& project, const std::string& nam
     p.put("monitorVolume", I(s.monitorVolume),
           [&](const Var& k) { return sameInt(k, s.monitorVolume, 0, 127, d.monitorVolume); });
     p.put("bDaveSmithFilter", B(s.afsEnabled));
-    p.put("daveSmithRouteMode", S("DaveSmithRouteMode_" + std::string(m::storedName(s.afsRouteMode))),
-          [&](const Var& k) { return sameEnum<m::AfsRouteMode>(k, s.afsRouteMode, d.afsRouteMode, "DaveSmithRouteMode_"); });
+    p.put("daveSmithRouteMode", S("DaveSmithRouteMode_" + std::string(m::storedName(s.afsRouteMode))), [&](const Var& k)
+          { return sameEnum<m::AfsRouteMode>(k, s.afsRouteMode, d.afsRouteMode, "DaveSmithRouteMode_"); });
     const auto sendMode = m::enumFromInt<m::AfsSendMode>(s.afsSendMode).value_or(m::AfsSendMode::PreFx);
-    p.put("daveSmithSendMode", S("DaveSmithSendMode_" + std::string(m::storedName(sendMode))), [&](const Var& k) {
-        if (k.t == T::String && (k.s == "DaveSmithSendMode_Pre" || k.s == "DaveSmithSendMode_Post"))
-            return s.afsSendMode == (k.s == "DaveSmithSendMode_Pre" ? 0 : 1);
-        return sameEnum<m::AfsSendMode>(k, sendMode, static_cast<m::AfsSendMode>(d.afsSendMode), "DaveSmithSendMode_");
-    });
+    p.put("daveSmithSendMode", S("DaveSmithSendMode_" + std::string(m::storedName(sendMode))),
+          [&](const Var& k)
+          {
+              if (k.t == T::String && (k.s == "DaveSmithSendMode_Pre" || k.s == "DaveSmithSendMode_Post"))
+                  return s.afsSendMode == (k.s == "DaveSmithSendMode_Pre" ? 0 : 1);
+              return sameEnum<m::AfsSendMode>(k, sendMode, static_cast<m::AfsSendMode>(d.afsSendMode),
+                                              "DaveSmithSendMode_");
+          });
     p.put("daveSmithSendTrack", I(s.afsSendTrack),
           [&](const Var& k) { return sameInt(k, s.afsSendTrack, -1, 15, d.afsSendTrack); });
     p.put("bSoftLimitter", B(s.softLimiter));
     p.put("bPlayArrangement", B(s.playArrangement));
     // Observed: the shown 0–50 % as an int; the model stores 50–75 (shown = 2 × (stored − 50)).
-    p.put("swingRate", I(std::clamp(2 * (s.swing - 50), 0, 50)), [&](const Var& k) {
-        if (! k.isNumber() || ! std::isfinite(k.number()) || k.number() < 0 || k.number() > 50)
-            return false;
-        return s.swing == static_cast<int>(std::lround(50.0 + k.number() / 2.0));
-    });
-    p.put("projectBpm", D(s.tempo), [&](const Var& k) { return sameDouble(k, s.tempo, m::kMinTempo, m::kMaxTempo, d.tempo); });
+    p.put("swingRate", I(std::clamp(2 * (s.swing - 50), 0, 50)),
+          [&](const Var& k)
+          {
+              if (! k.isNumber() || ! std::isfinite(k.number()) || k.number() < 0 || k.number() > 50)
+                  return false;
+              return s.swing == static_cast<int>(std::lround(50.0 + k.number() / 2.0));
+          });
+    p.put("projectBpm", D(s.tempo),
+          [&](const Var& k) { return sameDouble(k, s.tempo, m::kMinTempo, m::kMaxTempo, d.tempo); });
     for (const auto* unit : {"patternQuantizeUnit", "padQuantizeUnit"})
     {
         const auto field = std::string_view(unit) == "patternQuantizeUnit" ? s.patternQuantize : s.padQuantize;
@@ -1174,31 +1251,44 @@ void settingsProps(Node& root, const m::Project& project, const std::string& nam
         Var model = I(0);
         switch (field)
         {
-            case m::QuantizeUnit::Off: model = I(0); break;
-            case m::QuantizeUnit::Step: model = I(packed(1, 16)); break;
-            case m::QuantizeUnit::Beat: model = I(packed(1, 4)); break;
-            case m::QuantizeUnit::Bar: model = I(packed(1, 1)); break;
-            case m::QuantizeUnit::Pattern: model = I(packed(4, 1)); break; // any length > 1 bar reads PATTERN
+        case m::QuantizeUnit::Off:
+            model = I(0);
+            break;
+        case m::QuantizeUnit::Step:
+            model = I(packed(1, 16));
+            break;
+        case m::QuantizeUnit::Beat:
+            model = I(packed(1, 4));
+            break;
+        case m::QuantizeUnit::Bar:
+            model = I(packed(1, 1));
+            break;
+        case m::QuantizeUnit::Pattern:
+            model = I(packed(4, 1));
+            break; // any length > 1 bar reads PATTERN
         }
-        p.put(unit, std::move(model), [&](const Var& k) {
-            const auto r = packedRatio(k);
-            if (! r)
-                return false;
-            const double x = static_cast<double>(r->first) / r->second;
-            std::optional<m::QuantizeUnit> q;
-            if (std::fabs(x - 1.0 / 16) < 1e-9)
-                q = m::QuantizeUnit::Step;
-            else if (std::fabs(x - 0.25) < 1e-9)
-                q = m::QuantizeUnit::Beat;
-            else if (std::fabs(x - 1.0) < 1e-9)
-                q = m::QuantizeUnit::Bar;
-            else if (x > 1.0)
-                q = m::QuantizeUnit::Pattern;
-            return field == q.value_or(def);
-        });
+        p.put(unit, std::move(model),
+              [&](const Var& k)
+              {
+                  const auto r = packedRatio(k);
+                  if (! r)
+                      return false;
+                  const double x = static_cast<double>(r->first) / r->second;
+                  std::optional<m::QuantizeUnit> q;
+                  if (std::fabs(x - 1.0 / 16) < 1e-9)
+                      q = m::QuantizeUnit::Step;
+                  else if (std::fabs(x - 0.25) < 1e-9)
+                      q = m::QuantizeUnit::Beat;
+                  else if (std::fabs(x - 1.0) < 1e-9)
+                      q = m::QuantizeUnit::Bar;
+                  else if (x > 1.0)
+                      q = m::QuantizeUnit::Pattern;
+                  return field == q.value_or(def);
+              });
     }
     p.put("padSequenceStart", B(s.padStartsSequence));
-    p.put("sceneIndex", I(s.currentScene), [&](const Var& k) { return sameInt(k, s.currentScene, 0, 15, d.currentScene); });
+    p.put("sceneIndex", I(s.currentScene),
+          [&](const Var& k) { return sameInt(k, s.currentScene, 0, 15, d.currentScene); });
     p.put("patternIndex", I(s.currentPattern),
           [&](const Var& k) { return sameInt(k, s.currentPattern, 0, 15, d.currentPattern); });
     p.put("projectFilePath", S("/mnt/emmc/" + std::string(kRootFolder) + "/Projects/" + name + ".prj"));
@@ -1207,18 +1297,21 @@ void settingsProps(Node& root, const m::Project& project, const std::string& nam
 }
 
 // The samples the tracks use, with the URL and file each gets in the export.
-std::map<std::string, ExportSample> planSamples(const m::Project& project, const ParamIndexMap& map, ExportReport& report)
+std::map<std::string, ExportSample> planSamples(const m::Project& project, const ParamIndexMap& map,
+                                                ExportReport& report)
 {
     std::map<std::string, ExportSample> out;
     std::set<std::string> taken; // relPath, lower case
-    auto safe = [](const std::string& part) {
+    auto safe = [](const std::string& part)
+    {
         return ! part.empty() && part != "." && part != ".." && part.find('\\') == std::string::npos &&
                part.find(':') == std::string::npos;
     };
     for (int s = 0; s < 16; ++s)
         for (int t = 0; t < 16; ++t)
         {
-            const auto& key = project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].playback.sample;
+            const auto& key =
+                project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].playback.sample;
             if (key.empty() || out.count(key.id) != 0)
                 continue;
             ExportSample e;
@@ -1308,7 +1401,8 @@ Result<void> writeNewFile(const juce::File& f, const void* data, std::size_t siz
     if (! out.openedOk() || ! out.write(data, size))
         return Result<void>::failure("cannot write " + f.getFullPathName().toStdString());
     out.flush();
-    return out.getStatus().wasOk() ? Result<void> {} : Result<void>::failure(out.getStatus().getErrorMessage().toStdString());
+    return out.getStatus().wasOk() ? Result<void>{}
+                                   : Result<void>::failure(out.getStatus().getErrorMessage().toStdString());
 }
 
 // 44.1 kHz WAV ≤ 64 s: a byte copy when the source already is a 16- or 24-bit PCM WAV at 44.1 kHz of at most 64 s,
@@ -1321,7 +1415,8 @@ Result<void> writeSample(const juce::File& src, const juce::File& dst, ExportRep
         return Result<void>::failure("unreadable audio " + src.getFullPathName().toStdString() + ": " +
                                      info.error().message);
     const auto& i = info.value();
-    const bool pcm = i.encoding == services::library::PcmEncoding::S16 || i.encoding == services::library::PcmEncoding::S24;
+    const bool pcm =
+        i.encoding == services::library::PcmEncoding::S16 || i.encoding == services::library::PcmEncoding::S24;
     if (i.container == services::library::AudioContainer::Wav && pcm && i.sampleRate == kExportSampleRate &&
         i.seconds() <= kExportMaxSeconds && ! i.truncated && i.channels <= 2)
     {
@@ -1349,14 +1444,15 @@ Result<void> writeSample(const juce::File& src, const juce::File& dst, ExportRep
     dst.getParentDirectory().createDirectory();
     services::render::AudioWriterSpec spec;
     spec.format = i.encoding == services::library::PcmEncoding::S16 ? services::render::SampleFormat::Pcm16
-                                                                     : services::render::SampleFormat::Pcm24;
+                                                                    : services::render::SampleFormat::Pcm24;
     spec.channels = buf.channels >= 2 ? 2 : 1;
     spec.sampleRate = kExportSampleRate;
     auto writer = services::render::AudioFileWriter::create(dst, spec);
     if (! writer)
         return Result<void>::failure("cannot write " + dst.getFullPathName().toStdString() + ": " +
                                      writer.error().message);
-    const auto frames = std::min<std::int64_t>(buf.frames, static_cast<std::int64_t>(kExportMaxSeconds * kExportSampleRate));
+    const auto frames =
+        std::min<std::int64_t>(buf.frames, static_cast<std::int64_t>(kExportMaxSeconds * kExportSampleRate));
     constexpr std::int64_t kChunk = 1 << 15;
     for (std::int64_t f = 0; f < frames; f += kChunk)
     {
@@ -1409,7 +1505,7 @@ Node buildExportTree(const m::Project& project, const ExportOptions& o, ExportRe
 {
     std::string note;
     const ParamIndexMap active = o.map != nullptr ? *o.map : activeParamIndexMap(note);
-    Ctx c {project, active, report, {}, {}, {}};
+    Ctx c{project, active, report, {}, {}, {}};
     c.samples = planSamples(project, active, report);
     const std::string name = o.name.empty() ? std::string("Export") : o.name;
 
@@ -1427,13 +1523,14 @@ Node buildExportTree(const m::Project& project, const ExportOptions& o, ExportRe
     samples.clear();
     for (auto& [id, e] : c.samples)
         samples.push_back(std::move(e));
-    std::sort(samples.begin(), samples.end(), [](const ExportSample& a, const ExportSample& b) { return a.relPath < b.relPath; });
+    std::sort(samples.begin(), samples.end(),
+              [](const ExportSample& a, const ExportSample& b) { return a.relPath < b.relPath; });
     return root;
 }
 
 bool isInstrumentDisk(const juce::File& folder)
 {
-    for (auto d = folder; ; d = d.getParentDirectory())
+    for (auto d = folder;; d = d.getParentDirectory())
     {
         for (const auto* name : kDiskRootNames)
             if (d.getFileName().equalsIgnoreCase(name))
@@ -1482,7 +1579,8 @@ Result<void> exportProject(const m::Project& project, const juce::File& folder, 
     if (fileName.isEmpty() || fileName == "." || fileName == "..")
         fileName = "Export";
     const juce::File prj = disk.getChildFile("Projects").getChildFile(fileName + ".prj");
-    auto fail = [&](const std::string& why) {
+    auto fail = [&](const std::string& why)
+    {
         partial.deleteRecursively();
         return R::failure(why);
     };
@@ -1513,7 +1611,8 @@ Result<void> exportProject(const m::Project& project, const juce::File& folder, 
             std::vector<std::byte> dat;
             if (srcDat.existsAsFile() && srcDat.getSize() <= 64 * 1024 && srcDat.loadFileAsData(mb) &&
                 parseWavDat(std::span(static_cast<const std::byte*>(mb.getData()), mb.getSize())))
-                dat.assign(static_cast<const std::byte*>(mb.getData()), static_cast<const std::byte*>(mb.getData()) + mb.getSize());
+                dat.assign(static_cast<const std::byte*>(mb.getData()),
+                           static_cast<const std::byte*>(mb.getData()) + mb.getSize());
             else
                 dat = wavDatBytes(0.0, 0.0, number);
             if (auto r = writeNewFile(dstDat, dat.data(), dat.size()); ! r)

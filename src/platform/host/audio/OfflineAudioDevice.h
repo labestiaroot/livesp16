@@ -28,13 +28,13 @@ public:
 private:
     void run();
 
-    std::array<PortInfo, 1> ports_ {{{AudioPort::Main, 0, 1}}};
-    AudioConfig config_ {};
+    std::array<PortInfo, 1> ports_{{{AudioPort::Main, 0, 1}}};
+    AudioConfig config_{};
     engine::AudioProcessor* processor_ = nullptr;
     std::vector<float> buffer_;
-    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_ {};
+    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_{};
     std::thread thread_;
-    std::atomic<bool> quit_ {false};
-    std::atomic<std::uint64_t> periods_ {0}, late_ {0};
+    std::atomic<bool> quit_{false};
+    std::atomic<std::uint64_t> periods_{0}, late_{0};
 };
 } // namespace platform::host

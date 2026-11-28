@@ -1,5 +1,6 @@
 // FxSlotBank — see FxSlotBank.h.
 #include "engine/fx/FxSlotBank.h"
+#include "engine/fx/effects/Plugin.h"
 
 #include "engine/fx/EffectRegistryOrder.h"
 
@@ -86,11 +87,94 @@ void FxSlotBank::build(const EffectRegistry& registry, std::span<const std::stri
         const SlotKind k = kindOf(s);
         const auto& list = k == SlotKind::Insert ? insertTypes_ : (k == SlotKind::Send ? sendTypes_ : masterTypes_);
         slots_[static_cast<std::size_t>(s)]->build(k, list);
+        const int pluginIdx = typeIndexOf(list, "plugin");
+        auto* plugin = pluginIdx >= 0
+                           ? dynamic_cast<effects::Plugin*>(slots_[static_cast<std::size_t>(s)]->effect(pluginIdx))
+                           : nullptr;
+        plugins_[static_cast<std::size_t>(s)] = plugin;
+        if (plugin)
+            plugin->send = k == SlotKind::Send;
         auto& st = state_[static_cast<std::size_t>(s)];
         st = SlotParams{};
         st.stored.assign(list.size() * 6, 0.0f); // rt-ok: message thread, build()
     }
+    sidechainSource_.fill(-1);
+    sidechainValid_ = 0;
+    sidechainRequestedMask_ = 0;
     routes_.build(insertTypes_, sendTypes_, masterTypes_, paramIds, internalIndex);
+}
+
+void FxSlotBank::swapInserts(int a, int b) noexcept
+{
+    for (int unit = 0; unit < 2; ++unit)
+    {
+        const int first = insertSlot(a, unit), second = insertSlot(b, unit);
+        slots_[static_cast<std::size_t>(first)].swap(slots_[static_cast<std::size_t>(second)]);
+        std::swap(state_[static_cast<std::size_t>(first)], state_[static_cast<std::size_t>(second)]);
+        std::swap(plugins_[static_cast<std::size_t>(first)], plugins_[static_cast<std::size_t>(second)]);
+        std::swap(sidechainSource_[static_cast<std::size_t>(first)],
+                  sidechainSource_[static_cast<std::size_t>(second)]);
+        slots_[static_cast<std::size_t>(first)]->setMetered(first == metered_);
+        slots_[static_cast<std::size_t>(second)]->setMetered(second == metered_);
+    }
+}
+
+void FxSlotBank::setPlugin(int slot, core::audio::PluginAudioNode* node) noexcept
+{
+    if (slot >= 0 && slot < kFxSlots && plugins_[static_cast<std::size_t>(slot)])
+        plugins_[static_cast<std::size_t>(slot)]->node = node;
+}
+
+void FxSlotBank::setSidechainSource(int slot, int sourceTrack) noexcept
+{
+    if (slot < 0 || slot >= kFxSlots)
+        return;
+    const std::int8_t next = (sourceTrack >= 0 && sourceTrack < kTracks) ? static_cast<std::int8_t>(sourceTrack) : -1;
+    sidechainSource_[static_cast<std::size_t>(slot)] = next;
+    std::uint32_t mask = 0;
+    for (int s = 0; s < kFxSlots; ++s)
+        if (sidechainSource_[static_cast<std::size_t>(s)] >= 0)
+            mask |= 1u << sidechainSource_[static_cast<std::size_t>(s)];
+    sidechainRequestedMask_ = mask;
+}
+
+void FxSlotBank::captureSidechain(const stages::BlockBuffers& b) noexcept
+{
+    sidechainValid_ = 0;
+    if (sidechainRequestedMask_ == 0)
+        return;
+    for (int t = 0; t < kTracks; ++t)
+    {
+        if (((sidechainRequestedMask_ >> t) & 1u) == 0)
+            continue;
+        if (((b.activeTracks >> t) & 1u) != 0)
+        {
+            std::memcpy(sidechainL_[static_cast<std::size_t>(t)].data(), b.track[static_cast<std::size_t>(t)].l,
+                        sizeof(float) * kBlockFrames);
+            std::memcpy(sidechainR_[static_cast<std::size_t>(t)].data(), b.track[static_cast<std::size_t>(t)].r,
+                        sizeof(float) * kBlockFrames);
+        }
+        else
+        {
+            sidechainL_[static_cast<std::size_t>(t)].fill(0.0f);
+            sidechainR_[static_cast<std::size_t>(t)].fill(0.0f);
+        }
+        sidechainValid_ |= 1u << t;
+    }
+}
+
+ProcessContext FxSlotBank::withSidechain(int slot, ProcessContext ctx) const noexcept
+{
+    if (slot >= 0 && slot < kFxSlots)
+    {
+        const int src = sidechainSource_[static_cast<std::size_t>(slot)];
+        if (src >= 0 && src < kTracks && ((sidechainValid_ >> src) & 1u) != 0)
+        {
+            ctx.sidechainL = sidechainL_[static_cast<std::size_t>(src)].data();
+            ctx.sidechainR = sidechainR_[static_cast<std::size_t>(src)].data();
+        }
+    }
+    return ctx;
 }
 
 bool FxSlotBank::prepare(double sampleRate, int maxBlock)
@@ -356,7 +440,8 @@ ProcessContext FxSlotBank::beginBlock(const BlockContext& ctx, std::uint16_t mid
             }
         midiMask_ = midiTrackMask;
     }
-    ctx_ = ProcessContext{ctx.sampleRate, ctx.bpm, ctx.playing, ctx.triggerMask, ctx.triggerOffset, midiTrackMask};
+    ctx_ = ProcessContext{ctx.sampleRate, ctx.bpm,      ctx.playing, ctx.triggerMask, ctx.triggerOffset,
+                          midiTrackMask,  ctx.ppqStart, nullptr,     nullptr};
     return ctx_;
 }
 

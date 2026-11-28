@@ -66,7 +66,12 @@ int fmtDamping(float v, char* buf, int n) noexcept // step = trunc(1 + 99(1 − 
 constexpr float kHalf = 49.0f / 99.0f; // room 50, 8.70 s
 
 constexpr EffectParamDef kParams[] = {
-    {.key = "preDelay", .label = "PRE DELAY", .shortLabel = "PRE DLY", .k = 0, .free = {0, 101}, .format = &fmtPreDelay},
+    {.key = "preDelay",
+     .label = "PRE DELAY",
+     .shortLabel = "PRE DLY",
+     .k = 0,
+     .free = {0, 101},
+     .format = &fmtPreDelay},
     {.key = "room",
      .label = "ROOM SIZE",
      .shortLabel = "ROOM",

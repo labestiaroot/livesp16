@@ -1,6 +1,7 @@
 #include "engine/ribbon/RibbonEngine.h"
 
 #include <cmath>
+#include <utility>
 
 namespace engine::ribbon
 {
@@ -8,9 +9,9 @@ namespace
 {
 constexpr double kEpsPpq = 1e-9; // the sequencer's window epsilon (engine/sequencer/Sequencer.cpp)
 
-constexpr std::string_view kIds[RibbonEngine::kParams] = {"ribbon.mode",       "ribbon.hold",       "ribbon.pitchTop",
+constexpr std::string_view kIds[RibbonEngine::kParams] = {"ribbon.mode",        "ribbon.hold",       "ribbon.pitchTop",
                                                           "ribbon.pitchBottom", "ribbon.userTarget", "ribbon.userTop",
-                                                          "ribbon.userBottom", "ribbon.applyTo"};
+                                                          "ribbon.userBottom",  "ribbon.applyTo"};
 
 // The sequencer's / scene switcher's frame of a PPQ t in the block (engine/scene/ScenePatternSwitcher.h frameAt).
 int frameAt(double t, double p0, double ppqPerFrame) noexcept
@@ -22,7 +23,10 @@ int frameAt(double t, double p0, double ppqPerFrame) noexcept
     return i > kBlockFrames - 1 ? kBlockFrames - 1 : i;
 }
 
-int roundInt(float v) noexcept { return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f); }
+int roundInt(float v) noexcept
+{
+    return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
+}
 } // namespace
 
 void RibbonEngine::bindParams(const std::function<core::ParamId(std::string_view)>& resolve) // rt-ok: set-up only
@@ -59,35 +63,45 @@ bool RibbonEngine::onParam(const ParamChange& c) noexcept
     UserItem it = items_[set][item];
     switch (which)
     {
-        case kMode: setMode(static_cast<Mode>(roundInt(c.value) & 3)); break;
-        case kHold: setHold(c.value >= 0.5f); break;
-        case kPitchTop: setPitchRange(bottomCents_, roundInt(c.value)); break;
-        case kPitchBottom: setPitchRange(roundInt(c.value), topCents_); break;
-        case kUserTarget:
-            it.target = c.value < 0.0f || c.value >= 65535.0f ? core::ParamId {}
-                                                               : core::ParamId {static_cast<std::uint16_t>(roundInt(c.value))};
-            setItem(set, item, it);
-            break;
-        case kUserTop:
-            it.top01 = c.value;
-            setItem(set, item, it);
-            break;
-        case kUserBottom:
-            it.bottom01 = c.value;
-            setItem(set, item, it);
-            break;
-        case kApplyTo:
-        {
-            const int a = roundInt(c.value);
-            setApplyTo(a <= 0 ? ApplyTo::HeldPads : a == 1 ? ApplyTo::SelectedTrack : ApplyTo::AllTracks);
-            break;
-        }
-        default: break;
+    case kMode:
+        setMode(static_cast<Mode>(roundInt(c.value) & 3));
+        break;
+    case kHold:
+        setHold(c.value >= 0.5f);
+        break;
+    case kPitchTop:
+        setPitchRange(bottomCents_, roundInt(c.value));
+        break;
+    case kPitchBottom:
+        setPitchRange(roundInt(c.value), topCents_);
+        break;
+    case kUserTarget:
+        it.target = c.value < 0.0f || c.value >= 65535.0f
+                        ? core::ParamId{}
+                        : core::ParamId{static_cast<std::uint16_t>(roundInt(c.value))};
+        setItem(set, item, it);
+        break;
+    case kUserTop:
+        it.top01 = c.value;
+        setItem(set, item, it);
+        break;
+    case kUserBottom:
+        it.bottom01 = c.value;
+        setItem(set, item, it);
+        break;
+    case kApplyTo:
+    {
+        const int a = roundInt(c.value);
+        setApplyTo(a <= 0 ? ApplyTo::HeldPads : a == 1 ? ApplyTo::SelectedTrack : ApplyTo::AllTracks);
+        break;
+    }
+    default:
+        break;
     }
     return true;
 }
 
-bool RibbonEngine::onLive(const TriggerNow& t, const trigger::PadState& pads) noexcept
+bool RibbonEngine::onLive(const TriggerNow& t, const trigger::PadState& pads, int heldTrack) noexcept
 {
     if (t.pad == core::ribbon::kStripPad)
     {
@@ -101,10 +115,15 @@ bool RibbonEngine::onLive(const TriggerNow& t, const trigger::PadState& pads) no
         const int pad = t.track & 15;
         switch (pads.mode)
         {
-            case trigger::PadMode::Play: onPressure(pad, t.velocity); break;
-            case trigger::PadMode::Slice:
-            case trigger::PadMode::Scale: onPressure(pads.selected & 15, t.velocity); break;
-            default: break;
+        case trigger::PadMode::Play:
+            onPressure(heldTrack >= 0 ? heldTrack : pad, t.velocity);
+            break;
+        case trigger::PadMode::Slice:
+        case trigger::PadMode::Scale:
+            onPressure(heldTrack >= 0 ? heldTrack : pads.selected & 15, t.velocity);
+            break;
+        default:
+            break;
         }
         return true;
     }
@@ -243,6 +262,34 @@ void RibbonEngine::stopRepeats() noexcept
     }
 }
 
+void RibbonEngine::swapTracks(int a, int b) noexcept
+{
+    const auto swapBits = [a, b](std::uint16_t& mask)
+    {
+        const auto difference = ((mask >> a) ^ (mask >> b)) & 1u;
+        mask ^= static_cast<std::uint16_t>((difference << a) | (difference << b));
+    };
+    std::swap(heldCount_[static_cast<std::size_t>(a)], heldCount_[static_cast<std::size_t>(b)]);
+    std::swap(velocity_[static_cast<std::size_t>(a)], velocity_[static_cast<std::size_t>(b)]);
+    std::swap(semitones_[static_cast<std::size_t>(a)], semitones_[static_cast<std::size_t>(b)]);
+    std::swap(pressure_[static_cast<std::size_t>(a)], pressure_[static_cast<std::size_t>(b)]);
+    std::swap(sincePress_[static_cast<std::size_t>(a)], sincePress_[static_cast<std::size_t>(b)]);
+    swapBits(held_);
+    swapBits(sticky_);
+    swapBits(targets_);
+    swapBits(stoppedRepeats_);
+
+    // The ModMatrix rows move with their producers' cached contributions.
+    std::swap(pub_[static_cast<std::size_t>(a)], pub_[static_cast<std::size_t>(b)]);
+    std::swap(pubCount_[static_cast<std::size_t>(a)], pubCount_[static_cast<std::size_t>(b)]);
+    std::swap(bend_[static_cast<std::size_t>(a)], bend_[static_cast<std::size_t>(b)]);
+    std::swap(bendPub_[static_cast<std::size_t>(a)], bendPub_[static_cast<std::size_t>(b)]);
+    swapBits(pubMask_);
+    swapBits(retry_);
+    swapBits(bendMask_);
+    swapBits(bendPubMask_);
+}
+
 int RibbonEngine::collectHits(const BlockContext& ctx, std::span<trigger::TriggerEvent, kMaxHits> out) noexcept
 {
     const int p = effectivePosition();
@@ -342,13 +389,17 @@ void RibbonEngine::observe(std::span<const trigger::TriggerEvent> events, const 
     {
         switch (applyTo_)
         {
-            case ApplyTo::HeldPads:
-                if (hold_)
-                    sticky_ = static_cast<std::uint16_t>(sticky_ | held_); // they keep the value under HOLD
-                targets = static_cast<std::uint16_t>(held_ | (hold_ ? sticky_ : 0));
-                break;
-            case ApplyTo::SelectedTrack: targets = static_cast<std::uint16_t>(1u << selected_); break;
-            case ApplyTo::AllTracks: targets = 0xFFFF; break;
+        case ApplyTo::HeldPads:
+            if (hold_)
+                sticky_ = static_cast<std::uint16_t>(sticky_ | held_); // they keep the value under HOLD
+            targets = static_cast<std::uint16_t>(held_ | (hold_ ? sticky_ : 0));
+            break;
+        case ApplyTo::SelectedTrack:
+            targets = static_cast<std::uint16_t>(1u << selected_);
+            break;
+        case ApplyTo::AllTracks:
+            targets = 0xFFFF;
+            break;
         }
     }
     if (targets != targets_)

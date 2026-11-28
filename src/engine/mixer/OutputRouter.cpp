@@ -31,7 +31,10 @@ template <class T> bool stepSelector(T& current, const T& selected, routing::Sel
 }
 } // namespace
 
-OutputRouter::OutputRouter() noexcept { updateRouted(); }
+OutputRouter::OutputRouter() noexcept
+{
+    updateRouted();
+}
 
 void OutputRouter::prepare(double, std::span<const ChannelMapEntry> map) noexcept
 {
@@ -66,6 +69,14 @@ void OutputRouter::prepare(double, std::span<const ChannelMapEntry> map) noexcep
 void OutputRouter::setMode(AssignMode m) noexcept
 {
     pendingMode_ = m; // the Selector's target; process() fades (research Output12Router 0x1b28f8 stores the selection)
+}
+
+void OutputRouter::swapAssignments(int a, int b) noexcept
+{
+    std::swap(assign_[static_cast<std::size_t>(a)], assign_[static_cast<std::size_t>(b)]);
+    const auto x = ((trackFades_ >> a) ^ (trackFades_ >> b)) & 1u;
+    trackFades_ ^= (x << a) | (x << b);
+    dirty_ = true;
 }
 
 void OutputRouter::setAssign(int track, OutAssign a) noexcept

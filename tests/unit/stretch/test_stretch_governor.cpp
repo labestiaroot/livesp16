@@ -20,7 +20,7 @@ TEST_CASE("stretch governor: 8 MASTER TEMPO voices with a typical FX load fit", 
     // Typical: Reverb on the send, 6 inserts, 8 stretched voices.
     const auto d = govern({1, 6, 8});
     CHECK_FALSE(d.holdNew);
-    CHECK(d.predictedCycles < GovernorConfig {}.deadlineCycles);
+    CHECK(d.predictedCycles < GovernorConfig{}.deadlineCycles);
 }
 
 TEST_CASE("stretch governor: FX-051 worst case holds new MASTER TEMPO voices under the deadline", "[stretch][governor]")
@@ -28,7 +28,7 @@ TEST_CASE("stretch governor: FX-051 worst case holds new MASTER TEMPO voices und
     // 32 inserts on Distortion, Reverb, Send Delay (counted as the send — the Reverb is the send here, so the delay
     // runs as an insert-class load) and a Master Compressor: 8 + 32 + 1 = 41 → tier 1.
     const GovernorConfig cfg;
-    GovernorInput in {1, 33, 0};
+    GovernorInput in{1, 33, 0};
     int admitted = 0;
     // Sixteen notes start one after the other; each asks the governor whether one more fits.
     for (int v = 0; v < 16; ++v)
@@ -45,7 +45,7 @@ TEST_CASE("stretch governor: FX-051 worst case holds new MASTER TEMPO voices und
     CHECK(admitted < 16);
     CHECK(d.predictedCycles <= cfg.deadlineCycles);
     // Without the FX the governor admits all 16 and switches to the cheaper tier (score 32 + … ≥ 33 at 16 voices +).
-    GovernorInput light {0, 2, 0};
+    GovernorInput light{0, 2, 0};
     int all = 0;
     for (int v = 0; v < 16; ++v)
     {

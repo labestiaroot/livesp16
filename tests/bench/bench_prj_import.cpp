@@ -44,7 +44,8 @@ TEST_CASE("bench prj_import: decode + map a full-size synthetic project", "[benc
         map.push_back(t3 - t2);
         roundTrip.push_back(t4 - t3);
     }
-    auto median = [](std::vector<double> v) {
+    auto median = [](std::vector<double> v)
+    {
         std::sort(v.begin(), v.end());
         return v[v.size() / 2];
     };

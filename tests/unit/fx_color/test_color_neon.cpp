@@ -24,8 +24,10 @@ TEST_CASE("neon_vs_scalar_lofi: NEON kernels equal the scalar references bit for
         float k[6];
         int type, pos;
     };
-    const Set sets[] = {{{0.3f, 0.7f, 0.5f, 0.45f, 0.4f, 1.0f}, 0, 0}, {{0.5f, 0.1f, 3.0f / 17, 0.6f, 0.2f, 1.0f}, 1, 1},
-                        {{1.0f, 0.5f, 15.0f / 17, 0.3f, 0.9f, 1.0f}, 2, 0}, {{0.0f, 1.0f, 1.0f, 0.566f, 0.05f, 1.0f}, 3, 1},
+    const Set sets[] = {{{0.3f, 0.7f, 0.5f, 0.45f, 0.4f, 1.0f}, 0, 0},
+                        {{0.5f, 0.1f, 3.0f / 17, 0.6f, 0.2f, 1.0f}, 1, 1},
+                        {{1.0f, 0.5f, 15.0f / 17, 0.3f, 0.9f, 1.0f}, 2, 0},
+                        {{0.0f, 1.0f, 1.0f, 0.566f, 0.05f, 1.0f}, 3, 1},
                         {{0.2f, 0.9f, 16.0f / 17, 0.8f, 1.0f, 1.0f}, 1, 0}};
     for (const auto& s : sets)
         for (std::uint32_t q : {kQuirkProfileReference, kQuirkProfileSixteen})

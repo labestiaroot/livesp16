@@ -33,7 +33,8 @@ const snapshot::Image& panelMockup(std::string_view name)
 
 std::uint32_t mixWhite(std::uint32_t rgb, float f)
 {
-    auto ch = [&](int s) {
+    auto ch = [&](int s)
+    {
         const float c = static_cast<float>(rgb >> s & 255u);
         return static_cast<std::uint32_t>(c + (255.0f - c) * f + 0.5f) << s;
     };
@@ -44,8 +45,9 @@ std::uint32_t mixWhite(std::uint32_t rgb, float f)
 void playing(ctl::VirtualPanel& p, double now)
 {
     p.setState(ctl::PanelState::Expanded);
-    const std::pair<int, std::uint32_t> pads[] = {{1, 0xFFFFFF}, {2, 0xFD8358}, {3, 0xF68C36}, {5, mixWhite(0xD9A100, 0.35f)},
-                                                  {6, 0xC3AC00}, {10, 0x00C7D2}, {11, 0x3FB3FF}};
+    const std::pair<int, std::uint32_t> pads[] = {
+        {1, 0xFFFFFF}, {2, 0xFD8358},  {3, 0xF68C36}, {5, mixWhite(0xD9A100, 0.35f)},
+        {6, 0xC3AC00}, {10, 0x00C7D2}, {11, 0x3FB3FF}};
     for (const auto& [n, c] : pads)
         p.setLamp(io::pad(n), c, 255);
     for (int n : {1, 5, 9, 13})
@@ -58,8 +60,10 @@ void playing(ctl::VirtualPanel& p, double now)
     p.setLamp(Control::StripModePitch, 0xE8ECF2, 255);
     p.setLamp(Control::Play, 0x4ADD8C, 255);
     p.setLamp(Control::AfsActive, 0xF53C41, 255);
-    const std::pair<Control, int> knobs[] = {{Control::MainVolume, 767}, {Control::AfsDrive, 307},
-                                             {Control::AfsCutoff, 870}, {Control::AfsResonance, 205},
+    const std::pair<Control, int> knobs[] = {{Control::MainVolume, 767},
+                                             {Control::AfsDrive, 307},
+                                             {Control::AfsCutoff, 870},
+                                             {Control::AfsResonance, 205},
                                              {Control::AfsHpCutoff, 0}};
     for (const auto& [c, v] : knobs)
         p.observe({io::ControlEvent::Kind::Value, c, static_cast<std::int16_t>(v), io::kSourcePanel, 0});
@@ -103,7 +107,7 @@ TEST_CASE("virtualpanel: the drawer while playing matches virtual-panel.svg", "[
         {"vp-strip", {8, 118, 176, 280}, kGate},
         {"vp-active", {1128, 126, 96, 52}, kGate},
         {"vp-encoders", {0, 36, 1280, 76}, kGate}, // knurl ticks (24 lines per encoder) are not drawn: blurred away
-        {"vp-knobs", {600, 118, 528, 80}, kGate},    // 270° arcs and pointer lines drawn as dots here
+        {"vp-knobs", {600, 118, 528, 80}, kGate},  // 270° arcs and pointer lines drawn as dots here
         {"vp-rotary", {1148, 240, 112, 112}, kGate},
         {"vp-whole", {0, 0, 1280, 480}, kGate},
     };

@@ -102,7 +102,8 @@ std::vector<ui::m1::BrowseEntry> LibraryBrowseSource::roots()
 void LibraryBrowseSource::list(const std::string& path, ui::m1::BrowseSort sort,
                                std::function<void(std::vector<ui::m1::BrowseEntry>)> done)
 {
-    library_.list(juce::String(path), sort == ui::m1::BrowseSort::NameDown ? lib::SortOrder::ZToA : lib::SortOrder::AToZ,
+    library_.list(juce::String(path),
+                  sort == ui::m1::BrowseSort::NameDown ? lib::SortOrder::ZToA : lib::SortOrder::AToZ,
                   [done = std::move(done)](std::vector<lib::Entry> entries) { done(toBrowse(entries)); });
 }
 

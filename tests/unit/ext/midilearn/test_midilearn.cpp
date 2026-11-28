@@ -49,9 +49,8 @@ TEST_CASE("ext midilearn: any user parameter path is a target, Send / Master FX 
 {
     const auto& r = core::builtinParams();
     const auto targets = ml::learnTargets(r);
-    auto has = [&](const core::ParamSpec* s) {
-        return s != nullptr && std::find(targets.begin(), targets.end(), *r.idOf(s->id)) != targets.end();
-    };
+    auto has = [&](const core::ParamSpec* s)
+    { return s != nullptr && std::find(targets.begin(), targets.end(), *r.idOf(s->id)) != targets.end(); };
     const auto* send = firstWithPrefix("send.");
     const auto* master = firstWithPrefix("master.");
     REQUIRE(send != nullptr);
@@ -166,8 +165,8 @@ TEST_CASE("ext midilearn: bindings are stored per project and survive the native
     CHECK(q.value()->extras == p->extras);
     // An unknown target in a stored map is dropped with a warning, the rest kept.
     std::string warn;
-    auto partial = ml::LearnMap::fromJson(R"([{"ch":1,"st":176,"no":90,"param":"no.such","scope":0,"lo":0,"hi":1}])",
-                                          r, &warn);
+    auto partial =
+        ml::LearnMap::fromJson(R"([{"ch":1,"st":176,"no":90,"param":"no.such","scope":0,"lo":0,"hi":1}])", r, &warn);
     REQUIRE(partial);
     CHECK(partial.value().empty());
     CHECK_FALSE(warn.empty());
@@ -187,7 +186,7 @@ TEST_CASE("ext midilearn: a learned CC goes through the engine's CC overlay to t
         if (ml::fixedCc(fixed, c))
             CHECK(overlay.cc[static_cast<std::size_t>(c)].param == fixed.cc[static_cast<std::size_t>(c)].param);
     e->midi().hub().setCcTable(&overlay);
-    miditest::Driver d {*e, 64};
+    miditest::Driver d{*e, 64};
     core::midi::UiEvent u;
     while (e->midi().hub().popUi(u))
     {

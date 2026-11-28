@@ -59,7 +59,7 @@ TEST_CASE("project.missing: 3 missing samples load, play silent, are listed, rel
     auto& mm = env.session->missingMedia();
     CHECK(mm.missing().size() == 3);
     const auto silent = mm.silentTracks();
-    CHECK(silent == std::vector<std::pair<int, int>> {{0, 2}, {0, 3}, {0, 4}});
+    CHECK(silent == std::vector<std::pair<int, int>>{{0, 2}, {0, 3}, {0, 4}});
     // PRJ-041: the project plays — the present samples are installed in the engine, the missing tracks are silent.
     env.workers.drain();
     CHECK(env.engine.track(0, 0) != nullptr);
@@ -86,7 +86,7 @@ TEST_CASE("project.missing: 3 missing samples load, play silent, are listed, rel
     env.workers.drain();
     CHECK(env.engine.track(0, 2) != nullptr); // relinked tracks load (TrackSampleSync)
     CHECK(env.engine.track(0, 3) != nullptr);
-    const auto* hat = env.project().sampleRefs.find(m::SampleKey {refs[2].id});
+    const auto* hat = env.project().sampleRefs.find(m::SampleKey{refs[2].id});
     REQUIRE(hat != nullptr);
     CHECK(hat->path == moved.getChildFile("a/hat.wav").getFullPathName().toStdString()); // outside every root
 
@@ -94,7 +94,7 @@ TEST_CASE("project.missing: 3 missing samples load, play silent, are listed, rel
     mm.leaveEmpty({refs[4].id});
     CHECK(mm.missing().empty());
     CHECK(env.project().scenes[0].tracks[4].playback.sample.empty());
-    CHECK(env.project().sampleRefs.find(m::SampleKey {refs[4].id}) == nullptr);
+    CHECK(env.project().sampleRefs.find(m::SampleKey{refs[4].id}) == nullptr);
     REQUIRE(env.bus.undo());
     CHECK(mm.missing().size() == 1);
     CHECK(env.project().scenes[0].tracks[4].playback.sample.id == refs[4].id);
@@ -109,7 +109,8 @@ TEST_CASE("project.missing: 3 missing samples load, play silent, are listed, rel
     CHECK(report.missing.size() == 1);
 }
 
-TEST_CASE("project.missing: a file that comes back is found by refresh; relink under the library uses $Lib", "[project]")
+TEST_CASE("project.missing: a file that comes back is found by refresh; relink under the library uses $Lib",
+          "[project]")
 {
     Env env("refresh");
     env.startup();

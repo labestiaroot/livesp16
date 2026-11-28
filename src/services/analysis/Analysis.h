@@ -36,7 +36,7 @@ struct PeakOverview
     int bucket = 256;
     std::int64_t frames = 0;
     std::vector<float> min, max; // one entry per bucket (the last may be partial); over all channels
-    friend bool operator== (const PeakOverview&, const PeakOverview&) = default;
+    friend bool operator==(const PeakOverview&, const PeakOverview&) = default;
 };
 
 PeakOverview peaks(const core::audio::SampleBuffer&, int bucket = 256);
@@ -46,7 +46,11 @@ PeakOverview peaks(const float* const* ch, int channels, std::int64_t frames, in
 double bpmFromBars(double bars, double seconds) noexcept; // REN-021: 240·bars / seconds (0 when seconds ≤ 0)
 double barsFromBpm(double bpm, double seconds) noexcept;  // REN-021: bpm · seconds / 240
 
-enum class SampleClass : std::uint8_t { OneShot, Loop };
+enum class SampleClass : std::uint8_t
+{
+    OneShot,
+    Loop
+};
 
 SampleClass classify(const core::audio::SampleBuffer&, const Sidecar&) noexcept; // REN-024
 SampleClass classify(std::int64_t frames, double sampleRate, const Sidecar&) noexcept;

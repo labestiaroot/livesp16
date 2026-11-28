@@ -17,8 +17,8 @@ struct Rig
 {
     std::unique_ptr<engine::mixer::Mixer> mixer = std::make_unique<engine::mixer::Mixer>();
     std::unique_ptr<engine::stages::BlockBuffers> b = std::make_unique<engine::stages::BlockBuffers>();
-    engine::mixer::Hooks hooks {};
-    engine::BlockContext ctx {};
+    engine::mixer::Hooks hooks{};
+    engine::BlockContext ctx{};
 
     engine::mixer::Mixer& m() { return *mixer; }
     // One block; every track in `active` gets `value(track, frame)` on both channels.
@@ -65,7 +65,8 @@ struct FakeLockSet // engine::trigger::LockSet's shape
     }
 };
 
-inline engine::mixer::StripParams strip(int volume = 100, int pan = 0, int send = 0, bool mute = false, bool solo = false)
+inline engine::mixer::StripParams strip(int volume = 100, int pan = 0, int send = 0, bool mute = false,
+                                        bool solo = false)
 {
     engine::mixer::StripParams p;
     p.volume = static_cast<std::uint8_t>(volume);

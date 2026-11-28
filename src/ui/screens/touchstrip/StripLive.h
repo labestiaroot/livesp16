@@ -7,9 +7,9 @@ namespace ui::m4
 {
 struct StripLive
 {
-    int mode = 0;          // core::ribbon::Mode: 0 PITCH, 1 REPEAT, 2 USER1, 3 USER2
-    bool contact = false;  // a finger on the strip
-    int position = 0;      // 0 (bottom) … 127 (top)
+    int mode = 0;         // core::ribbon::Mode: 0 PITCH, 1 REPEAT, 2 USER1, 3 USER2
+    bool contact = false; // a finger on the strip
+    int position = 0;     // 0 (bottom) … 127 (top)
 };
 inline StripLive& stripLive() noexcept
 {

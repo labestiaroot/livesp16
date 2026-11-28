@@ -43,17 +43,17 @@ private:
 ProjectSession::ProjectSession(core::CommandBus& bus, services::library::Workers& workers, engine::EngineBridge* bridge,
                                services::library::SamplePool* pool, SessionConfig config)
     : bus_(bus), workers_(workers), bridge_(bridge), config_(std::move(config)),
-      resume_(std::make_shared<Resume>(Resume::Config {systemDir(), systemDir().getChildFile("autosave")})),
+      resume_(std::make_shared<Resume>(Resume::Config{systemDir(), systemDir().getChildFile("autosave")})),
       store_(bus, workers,
-             StoreConfig {.projectsDir = projectsDir(),
-                          .backupsDir = backupsDir(),
-                          .trashDir = config_.useOsTrash ? juce::File() : systemDir().getChildFile("trash"),
-                          .externalFolders = config_.externalFolders,
-                          .foreignFolders = config_.foreignFolders,
-                          .sampleRoots = config_.sampleRoots,
-                          .selection = config_.selection,
-                          .resume = resume_}),
-      autosave_(bus, workers, Autosave::Config {.folder = systemDir().getChildFile("autosave")}),
+             StoreConfig{.projectsDir = projectsDir(),
+                         .backupsDir = backupsDir(),
+                         .trashDir = config_.useOsTrash ? juce::File() : systemDir().getChildFile("trash"),
+                         .externalFolders = config_.externalFolders,
+                         .foreignFolders = config_.foreignFolders,
+                         .sampleRoots = config_.sampleRoots,
+                         .selection = config_.selection,
+                         .resume = resume_}),
+      autosave_(bus, workers, Autosave::Config{.folder = systemDir().getChildFile("autosave")}),
       missing_(bus, workers, [this] { return store_.roots(); })
 {
     store_.setEngine(bridge_);
@@ -68,7 +68,10 @@ ProjectSession::ProjectSession(core::CommandBus& bus, services::library::Workers
     };
 }
 
-ProjectSession::~ProjectSession() { *alive_ = false; }
+ProjectSession::~ProjectSession()
+{
+    *alive_ = false;
+}
 
 std::optional<juce::File> ProjectSession::resolveSample(const std::string& modelPath) const
 {
@@ -106,7 +109,7 @@ void ProjectSession::startNew(StartupResult result, std::function<void(const Sta
 
 void ProjectSession::startupOpen(const StartupDecision& decision, std::function<void(const StartupResult&)> done)
 {
-    (void) resume_->beginLoad(); // PRJ-021 guard
+    (void)resume_->beginLoad(); // PRJ-021 guard
     std::weak_ptr<bool> alive = alive_;
     store_.openAs(decision.source, decision.identity, startupProgress_,
                   [this, alive, decision, done = std::move(done)](Result<void> r, LoadReport report) mutable
@@ -238,7 +241,7 @@ void ProjectSession::shutdown(bool powerOff)
 {
     if (powerOff)
         autosave_.onDeviceLost(); // the power goes next: unsaved work on disk, as for a lost device (NFR-012)
-    workers_.drain(); // a save or autosave in flight completes; nothing is dropped
+    workers_.drain();             // a save or autosave in flight completes; nothing is dropped
     if (powerOff)
         powerOffMarker().create(); // the next start-up restores the autosave without asking
     resume_->settle();
@@ -256,7 +259,7 @@ void ProjectSession::onAudioDeviceLost()
         const auto& ph = bridge_->playhead();
         wasPlaying_ = ph.playing;
         lostPpq_ = ph.ppq;
-        bridge_->post(engine::TransportCmd {engine::TransportCmd::Stop, 0.0}); // pause, keep the position
+        bridge_->post(engine::TransportCmd{engine::TransportCmd::Stop, 0.0}); // pause, keep the position
     }
     autosave_.onDeviceLost(); // NFR-012: the unsaved work is on disk before anything else can fail
     if (onDeviceState)
@@ -270,8 +273,8 @@ void ProjectSession::onAudioDeviceRestored()
     deviceState_ = DeviceState::Running;
     if (bridge_ != nullptr && wasPlaying_ && config_.resumePlaybackOnReconnect)
     {
-        bridge_->post(engine::TransportCmd {engine::TransportCmd::Locate, lostPpq_});
-        bridge_->post(engine::TransportCmd {engine::TransportCmd::Continue, 0.0});
+        bridge_->post(engine::TransportCmd{engine::TransportCmd::Locate, lostPpq_});
+        bridge_->post(engine::TransportCmd{engine::TransportCmd::Continue, 0.0});
     }
     wasPlaying_ = false;
     if (onDeviceState)

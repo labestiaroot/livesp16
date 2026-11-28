@@ -14,7 +14,10 @@
 
 namespace
 {
-core::ParamId id(const char* name) { return core::builtinParams().idOf(name).value_or(core::ParamId {}); }
+core::ParamId id(const char* name)
+{
+    return core::builtinParams().idOf(name).value_or(core::ParamId{});
+}
 
 constexpr int kPorts = static_cast<int>(engine::OutPort::Count);
 
@@ -34,7 +37,7 @@ struct Ports
 Ports render(engine::Engine& e, int frames, int presentPairs = kPorts)
 {
     Ports p;
-    std::array<float*, 2 * kPorts> out {};
+    std::array<float*, 2 * kPorts> out{};
     for (int c = 0; c < 2 * presentPairs; ++c)
     {
         p.ch[static_cast<std::size_t>(c)].assign(static_cast<std::size_t>(frames), 0.0f);
@@ -55,14 +58,14 @@ TEST_CASE("routing.engine: track 1 → OUT 3-4 keeps MAIN in M + 6CH; 8CH plays 
     auto before = render(*e, 2048);
     CHECK(before.peak(engine::OutPort::Main) > 0.24f);
     CHECK(before.peak(engine::OutPort::Out34) == 0.0f);
-    REQUIRE(b.post(engine::ParamChange {id("routing.outAssign"), 0, 2.0f, 0})); // scene 1 track 1 → OUT3-4
+    REQUIRE(b.post(engine::ParamChange{id("routing.outAssign"), 0, 2.0f, 0})); // scene 1 track 1 → OUT3-4
     render(*e, 1024);
     auto m6 = render(*e, 2048);
     CHECK(m6.peak(engine::OutPort::Main) > 0.24f);
     CHECK(m6.peak(engine::OutPort::Out34) > 0.24f);
     CHECK(m6.peak(engine::OutPort::Out56) == 0.0f);
     CHECK(m6.peak(engine::OutPort::Phones) > 0.12f); // cue MASTER at HEADPHONES 100 (−6 dB)
-    REQUIRE(b.post(engine::ParamChange {id("routing.assignMode"), 0, 1.0f, 0})); // 8CH
+    REQUIRE(b.post(engine::ParamChange{id("routing.assignMode"), 0, 1.0f, 0})); // 8CH
     render(*e, 1024);
     auto c8 = render(*e, 2048);
     CHECK(c8.peak(engine::OutPort::Main) == 0.0f);
@@ -79,16 +82,17 @@ TEST_CASE("routing.engine: a mode change dips MAIN over 128 + 128 samples, nothi
     auto e = enginetest::make();
     auto& b = e->bridge();
     render(*e, 2048);
-    REQUIRE(b.post(engine::ParamChange {id("routing.outAssign"), 0, 1.0f, 0})); // OUT1-2: master only in M + 6CH
+    REQUIRE(b.post(engine::ParamChange{id("routing.outAssign"), 0, 1.0f, 0})); // OUT1-2: master only in M + 6CH
     render(*e, 1024);
-    REQUIRE(b.post(engine::ParamChange {id("routing.assignMode"), 0, 1.0f, 0}));
-    REQUIRE(b.post(engine::ParamChange {id("routing.assignMode"), 0, 0.0f, 0})); // the same block: re-selected
+    REQUIRE(b.post(engine::ParamChange{id("routing.assignMode"), 0, 1.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("routing.assignMode"), 0, 0.0f, 0})); // the same block: re-selected
     auto p = render(*e, 1024);
     CHECK(p.peak(engine::OutPort::Main) > 0.24f); // the dip turned round: no stuck silence
     CHECK_FALSE(e->routing().router().fading());
 }
 
-TEST_CASE("routing.engine: the routing parameters are bound and the catalogue matches the spec lists", "[routing][params]")
+TEST_CASE("routing.engine: the routing parameters are bound and the catalogue matches the spec lists",
+          "[routing][params]")
 {
     auto e = enginetest::make();
     for (const char* p : {"routing.assignMode", "routing.outAssign", "routing.headphoneCue", "routing.monitorLevel",
@@ -96,7 +100,7 @@ TEST_CASE("routing.engine: the routing parameters are bound and the catalogue ma
     {
         INFO(p);
         CHECK(id(p).valid());
-        CHECK(e->bridge().post(engine::ParamChange {id(p), 0, 0.0f, 0}));
+        CHECK(e->bridge().post(engine::ParamChange{id(p), 0, 0.0f, 0}));
     }
     render(*e, 256);
     const auto& r = core::builtinParams();
@@ -131,19 +135,19 @@ TEST_CASE("routing.engine: Thru BYPASS bypasses both inserts of a Thru track and
     e->prepare(44100.0, 512);
     auto& b = e->bridge();
     const int s0 = engine::fx::insertSlot(2, 0), s1 = engine::fx::insertSlot(2, 1);
-    REQUIRE(b.post(engine::ParamChange {id("routing.thruBypass"), 2, 1.0f, 0})); // scene 1 track 3
+    REQUIRE(b.post(engine::ParamChange{id("routing.thruBypass"), 2, 1.0f, 0})); // scene 1 track 3
     render(*e, 256);
     CHECK_FALSE(e->fxBank().slot(s0).bypassed()); // a Sample track: the switch only acts on Thru tracks
-    REQUIRE(b.post(engine::ParamChange {id("track.mode"), 2, 2.0f, 0})); // THRU
+    REQUIRE(b.post(engine::ParamChange{id("track.mode"), 2, 2.0f, 0})); // THRU
     render(*e, 256);
     CHECK(e->fxBank().slot(s0).bypassed());
     CHECK(e->fxBank().slot(s1).bypassed());
     CHECK_FALSE(e->fxBank().slot(engine::fx::insertSlot(3, 0)).bypassed());
-    REQUIRE(b.post(engine::ParamChange {id("fx1.bypass"), 2, 0.0f, 0})); // the stored FX1 bypass: still held by Thru
+    REQUIRE(b.post(engine::ParamChange{id("fx1.bypass"), 2, 0.0f, 0})); // the stored FX1 bypass: still held by Thru
     render(*e, 256);
     CHECK(e->fxBank().slot(s0).bypassed());
-    REQUIRE(b.post(engine::ParamChange {id("fx2.bypass"), 2, 1.0f, 0})); // stored FX2 bypass on
-    REQUIRE(b.post(engine::ParamChange {id("routing.thruBypass"), 2, 0.0f, 0}));
+    REQUIRE(b.post(engine::ParamChange{id("fx2.bypass"), 2, 1.0f, 0})); // stored FX2 bypass on
+    REQUIRE(b.post(engine::ParamChange{id("routing.thruBypass"), 2, 0.0f, 0}));
     render(*e, 256);
     CHECK_FALSE(e->fxBank().slot(s0).bypassed()); // back to the stored states
     CHECK(e->fxBank().slot(s1).bypassed());

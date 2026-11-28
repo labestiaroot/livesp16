@@ -43,14 +43,30 @@ enum class ScaleType : std::uint8_t
 };
 
 // TrackSequencerSettings::stepShiftArea (enumerations.md "Timing and record values": SHIFT AREA BAR, ALL*).
-enum class StepShiftArea : std::uint8_t { Bar, All };
+enum class StepShiftArea : std::uint8_t
+{
+    Bar,
+    All
+};
 
 // TrackSequencerSettings::retriggerSpeed: the interval between repeats as a fraction of a step (SEQ-030, our list,
 // ascending; default 1/4 step, M p.40). Displayed as note values (a step is a 1/16 note).
-enum class RetriggerSpeed : std::uint8_t { Eighth, Sixth, Quarter, Third, Half, Whole };
+enum class RetriggerSpeed : std::uint8_t
+{
+    Eighth,
+    Sixth,
+    Quarter,
+    Third,
+    Half,
+    Whole
+};
 
 // MidiTrack::mode (enumerations.md "MIDI and sync": MIDI mode NOTES, DRUM MAP; our fill-in, MID-045).
-enum class MidiTrackMode : std::uint8_t { Notes, DrumMap };
+enum class MidiTrackMode : std::uint8_t
+{
+    Notes,
+    DrumMap
+};
 
 // SceneRouting::headphoneSource (enumerations.md "Routing and outputs": HP CUE; stored CueMaster, Cue12 … Cue8 [DSP]).
 enum class HeadphoneCue : std::uint8_t
@@ -71,7 +87,11 @@ enum class HeadphoneCue : std::uint8_t
 };
 
 // ProjectSettings::afsSendMode (enumerations.md AFS order "Insert Order": PRE FX*, POST FX).
-enum class AfsSendMode : std::uint8_t { PreFx, PostFx };
+enum class AfsSendMode : std::uint8_t
+{
+    PreFx,
+    PostFx
+};
 
 // Track and scene colours (enumerations.md "Colours", our palette; track n and scene n default to index n − 1).
 enum class PaletteColour : std::uint8_t
@@ -95,11 +115,11 @@ enum class PaletteColour : std::uint8_t
 };
 
 constexpr int kPaletteColours = 16;
-constexpr int kChokeGroups = 8;        // 0 = none ("--"), 1–8 (TRK-020)
-constexpr double kMinTempo = 20.0;     // SYN-002
+constexpr int kChokeGroups = 8;    // 0 = none ("--"), 1–8 (TRK-020)
+constexpr double kMinTempo = 20.0; // SYN-002
 constexpr double kMaxTempo = 300.0;
 constexpr int kMinSwing = 50, kMaxSwing = 75; // stored 50–75 %, shown 0–50 % (SEQ-004)
-constexpr int kMaxRetriggerCount = 16;  // RETRIGGER CNT 1–16 (SEQ-030)
+constexpr int kMaxRetriggerCount = 16;        // RETRIGGER CNT 1–16 (SEQ-030)
 
 // Semitone intervals of a scale from its root (enumerations.md "Scales"); Chromatic = all twelve.
 std::span<const std::uint8_t> scaleIntervals(ScaleType) noexcept;
@@ -109,12 +129,18 @@ constexpr double retriggerStepFraction(RetriggerSpeed s) noexcept
 {
     switch (s)
     {
-        case RetriggerSpeed::Eighth: return 1.0 / 8.0;
-        case RetriggerSpeed::Sixth: return 1.0 / 6.0;
-        case RetriggerSpeed::Quarter: return 0.25;
-        case RetriggerSpeed::Third: return 1.0 / 3.0;
-        case RetriggerSpeed::Half: return 0.5;
-        case RetriggerSpeed::Whole: break;
+    case RetriggerSpeed::Eighth:
+        return 1.0 / 8.0;
+    case RetriggerSpeed::Sixth:
+        return 1.0 / 6.0;
+    case RetriggerSpeed::Quarter:
+        return 0.25;
+    case RetriggerSpeed::Third:
+        return 1.0 / 3.0;
+    case RetriggerSpeed::Half:
+        return 0.5;
+    case RetriggerSpeed::Whole:
+        break;
     }
     return 1.0;
 }
@@ -125,9 +151,12 @@ constexpr int referenceTriggerCode(TriggerType t) noexcept
 {
     switch (t)
     {
-        case TriggerType::Full: return 15;
-        case TriggerType::Half: return 11;
-        case TriggerType::LockOnly: break;
+    case TriggerType::Full:
+        return 15;
+    case TriggerType::Half:
+        return 11;
+    case TriggerType::LockOnly:
+        break;
     }
     return 8;
 }
@@ -135,10 +164,14 @@ constexpr std::optional<TriggerType> triggerTypeFromReferenceCode(int code) noex
 {
     switch (code)
     {
-        case 15: return TriggerType::Full;
-        case 11: return TriggerType::Half;
-        case 8: return TriggerType::LockOnly;
-        default: break;
+    case 15:
+        return TriggerType::Full;
+    case 11:
+        return TriggerType::Half;
+    case 8:
+        return TriggerType::LockOnly;
+    default:
+        break;
     }
     return std::nullopt;
 }

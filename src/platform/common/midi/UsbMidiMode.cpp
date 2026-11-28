@@ -55,11 +55,26 @@ std::vector<std::string> midiModeCommand(UsbGadget now, bool scriptPresent)
 {
     switch (now)
     {
-        case UsbGadget::Midi: return {};
-        case UsbGadget::Storage: // the disk goes back to /mnt/emmc: the unit's own script knows how
-            return scriptPresent ? std::vector<std::string> {kUsbGadgetScript, "midi", "probe"}
-                                 : std::vector<std::string> {};
-        case UsbGadget::None: return {"modprobe", "g_midi2"};
+    case UsbGadget::Midi:
+        return {};
+    case UsbGadget::Storage: // the disk goes back to /mnt/emmc: the unit's own script knows how
+        return scriptPresent ? std::vector<std::string>{kUsbGadgetScript, "midi", "probe"} : std::vector<std::string>{};
+    case UsbGadget::None:
+        return {"modprobe", "g_midi2"};
+    }
+    return {};
+}
+
+std::vector<std::string> storageModeCommand(UsbGadget now, bool scriptPresent)
+{
+    switch (now)
+    {
+    case UsbGadget::Storage:
+        return {};
+    case UsbGadget::Midi:
+    case UsbGadget::None:
+        return scriptPresent ? std::vector<std::string>{kUsbGadgetScript, "mass_storage", "probe"}
+                             : std::vector<std::string>{};
     }
     return {};
 }
@@ -88,7 +103,7 @@ int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeou
     if (argv.empty())
         return -1;
     // posix_spawn has no working-directory attribute on glibc 2.13: through sh, which also does the PATH lookup.
-    std::vector<std::string> shArgv {"/bin/sh", "-c", "cd \"$0\" && exec \"$@\"", cwd != nullptr ? cwd : "/"};
+    std::vector<std::string> shArgv{"/bin/sh", "-c", "cd \"$0\" && exec \"$@\"", cwd != nullptr ? cwd : "/"};
     shArgv.insert(shArgv.end(), argv.begin(), argv.end());
     std::vector<char*> sh;
     for (auto& a : shArgv)
@@ -124,7 +139,7 @@ int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeou
             ::waitpid(pid, &status, 0);
             return -1;
         }
-        const timespec ts {0, 20 * 1000000L};
+        const timespec ts{0, 20 * 1000000L};
         ::nanosleep(&ts, nullptr);
     }
 }
@@ -137,7 +152,8 @@ UsbMidiMode::Env UsbMidiMode::unitEnv()
     e.hostAttached = [] { return hostConfigured(); };
     e.run = [](const std::vector<std::string>& argv, const std::atomic<bool>& abandon)
     { return runCommand(argv, "/root/pdj", 30000, &abandon); };
-    e.log = [](const std::string& text) {
+    e.log = [](const std::string& text)
+    {
         std::printf("[sp16-mod] %s MIDI USB %s\n", identity::envPrefix, text.c_str());
         std::fflush(stdout);
     };
@@ -203,5 +219,102 @@ void UsbMidiMode::tick()
                      (after == UsbGadget::Midi ? " ok" : " FAILED"));
             settled_ = true;
         });
+}
+
+bool UsbMidiMode::startSwitch(UsbGadget target, const std::vector<std::string>& argv, const char* label,
+                              std::string& reason)
+{
+    if (worker_.joinable())
+    {
+        if (! settled_.load())
+        {
+            reason = "USB gadget switch already in progress";
+            return false;
+        }
+        worker_.join();
+    }
+    if (argv.empty())
+    {
+        reason = std::string(kUsbGadgetScript) + " missing";
+        env_.log(std::string("switch to ") + label + " impossible (" + reason + ")");
+        return false;
+    }
+    if (env_.hostAttached && env_.hostAttached())
+    {
+        reason = "ERR_USB_HOST_MOUNTED: USB host is configured";
+        env_.log(std::string("switch to ") + label + " blocked (" + reason + ")");
+        return false;
+    }
+    std::string line;
+    for (const auto& a : argv)
+        line += (line.empty() ? "" : " ") + a;
+    if (target == UsbGadget::Storage)
+        ::sync();
+    decided_ = true;
+    settled_ = false;
+    env_.log(std::string("switching to ") + label + ": " + line);
+    worker_ = std::thread(
+        [this, target, argv, line, label]
+        {
+            const int status = env_.run(argv, abandon_);
+            if (status == kAbandoned)
+            {
+                env_.log(std::string("switch abandoned (quitting): ") + line + " left to finish");
+                settled_ = true;
+                return;
+            }
+            const UsbGadget after = env_.probe();
+            env_.log(std::string("switch to ") + label + " status=" + std::to_string(status) +
+                     " gadget=" + toString(after) + (after == target ? " ok" : " FAILED"));
+            settled_ = true;
+        });
+    reason = "switching to " + std::string(label);
+    return true;
+}
+
+bool UsbMidiMode::switchToMassStorage()
+{
+    std::string unused;
+    return switchToMassStorage(unused);
+}
+
+bool UsbMidiMode::switchToMassStorage(std::string& reason)
+{
+    const UsbGadget now = env_.probe();
+    if (now == UsbGadget::Storage)
+    {
+        reason = "already in storage mode";
+        return true;
+    }
+    if (env_.hostAttached && env_.hostAttached())
+    {
+        reason = "ERR_USB_HOST_MOUNTED: USB host is configured";
+        return false;
+    }
+    const auto argv = storageModeCommand(now, env_.exists(kUsbGadgetScript));
+    return startSwitch(UsbGadget::Storage, argv, "storage", reason);
+}
+
+bool UsbMidiMode::switchToMidi()
+{
+    std::string unused;
+    return switchToMidi(unused);
+}
+
+bool UsbMidiMode::switchToMidi(std::string& reason)
+{
+    const UsbGadget now = env_.probe();
+    if (now == UsbGadget::Midi)
+    {
+        reason = "already in midi mode";
+        return true;
+    }
+    if (env_.hostAttached && env_.hostAttached())
+    {
+        reason = "ERR_USB_HOST_MOUNTED: USB host is configured";
+        return false;
+    }
+    const auto argv = midiModeCommand(now, env_.exists(kUsbGadgetScript));
+    return startSwitch(UsbGadget::Midi, argv, "midi", reason);
 }
 } // namespace platform::unitmidi

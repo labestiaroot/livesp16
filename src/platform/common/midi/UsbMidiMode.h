@@ -29,7 +29,12 @@
 
 namespace platform::unitmidi
 {
-enum class UsbGadget : std::uint8_t { None, Midi, Storage };
+enum class UsbGadget : std::uint8_t
+{
+    None,
+    Midi,
+    Storage
+};
 
 inline constexpr const char* kSysModules = "/sys/module";
 inline constexpr const char* kUsbGadgetScript = "/root/pdj/usb_gadget.sh";
@@ -44,6 +49,8 @@ bool hostConfigured(const std::string& udcClass = kUdcClass);
 
 // The command that puts the port into MIDI mode from `now` (empty: nothing to do, or no way to do it).
 std::vector<std::string> midiModeCommand(UsbGadget now, bool scriptPresent);
+// The command that puts the port into USB Mass Storage mode (g_mass_storage2) from `now`.
+std::vector<std::string> storageModeCommand(UsbGadget now, bool scriptPresent);
 
 // Runs argv (PATH lookup) in `cwd`, in a process group of its own, with none of this process's descriptors above 2
 // (they are marked close-on-exec first); waits at most timeoutMs (then kills the group). Its exit status; −1 when it
@@ -72,14 +79,20 @@ public:
     explicit UsbMidiMode(Env env, int graceTicks = 3) : env_(std::move(env)), grace_(graceTicks) {}
     ~UsbMidiMode(); // stops waiting for the command (bounded), does not kill it
     UsbMidiMode(const UsbMidiMode&) = delete;
-    UsbMidiMode& operator= (const UsbMidiMode&) = delete;
+    UsbMidiMode& operator=(const UsbMidiMode&) = delete;
 
     // Message thread, once per hot-plug pass on the unit.
     void tick();
+    // Explicit runtime transitions (MID-02), enforcing !hostConfigured() before switching gadgets.
+    bool switchToMassStorage();
+    bool switchToMassStorage(std::string& reason);
+    bool switchToMidi();
+    bool switchToMidi(std::string& reason);
     bool settled() const noexcept { return settled_.load(); } // decided, and the command (if any) finished
-    void wait();                                               // joins the command's thread (tests)
+    void wait();                                              // joins the command's thread (tests)
 
 private:
+    bool startSwitch(UsbGadget target, const std::vector<std::string>& argv, const char* label, std::string& reason);
     Env env_;
     int grace_, ticks_ = 0;
     bool decided_ = false;

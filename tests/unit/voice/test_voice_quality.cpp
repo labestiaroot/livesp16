@@ -9,8 +9,8 @@
 #include <cmath>
 
 using namespace voicetest;
-using engine::voice::TrackVoice;
 using Catch::Matchers::WithinAbs;
+using engine::voice::TrackVoice;
 
 namespace
 {
@@ -26,7 +26,10 @@ std::vector<float> saw(int frames, double period, double phase = 0.0)
     return v;
 }
 
-double db(double energyRatio) { return 10.0 * std::log10(energyRatio > 1e-30 ? energyRatio : 1e-30); }
+double db(double energyRatio)
+{
+    return 10.0 * std::log10(energyRatio > 1e-30 ? energyRatio : 1e-30);
+}
 } // namespace
 
 TEST_CASE("voice.pitch: a 440 Hz sine at +1200 cents measures 880 Hz ± 0.5 Hz", "[voice][pitch]")
@@ -39,10 +42,13 @@ TEST_CASE("voice.pitch: a 440 Hz sine at +1200 cents measures 880 Hz ± 0.5 Hz",
         v.setSample(b.get());
         v.setQuality(quality);
         const int blocks = 44100 / 64; // 1 s of output = 2 s of the sample
-        const auto out = run(v, blocks, [&](int block) {
-            if (block == 0)
-                v.start(params(0, engine::voice::kWholeSample, false, 0, false, 1200.0f), 0.0f, 0, 1.0f);
-        });
+        const auto out =
+            run(v, blocks,
+                [&](int block)
+                {
+                    if (block == 0)
+                        v.start(params(0, engine::voice::kWholeSample, false, 0, false, 1200.0f), 0.0f, 0, 1.0f);
+                });
         const double hz = frequency(out.mainL, 0, out.size());
         INFO(engine::voice::interpolatorName(quality) << ": " << hz << " Hz");
         CHECK_THAT(static_cast<double>(hz), WithinAbs(880.0, 0.5));
@@ -53,10 +59,12 @@ TEST_CASE("voice.pitch: a 440 Hz sine at +1200 cents measures 880 Hz ± 0.5 Hz",
         TrackVoice v;
         v.prepare(kRate, 64);
         v.setSample(b.get());
-        const auto out = run(v, 44100 / 64, [&](int block) {
-            if (block == 0)
-                v.start(params(), cents, 0, 1.0f);
-        });
+        const auto out = run(v, 44100 / 64,
+                             [&](int block)
+                             {
+                                 if (block == 0)
+                                     v.start(params(), cents, 0, 1.0f);
+                             });
         const double want = 440.0 * std::exp2(static_cast<double>(cents) / 1200.0);
         CHECK_THAT(static_cast<double>(frequency(out.mainL, 0, out.size())), WithinAbs(want, 0.5));
     }
@@ -68,10 +76,12 @@ TEST_CASE("voice.pitch: a buffer at another rate plays at its own pitch", "[voic
     TrackVoice v;
     v.prepare(kRate, 64);
     v.setSample(b.get());
-    const auto out = run(v, 44100 / 64, [&](int block) {
-        if (block == 0)
-            v.start(params(), 0.0f, 0, 1.0f);
-    });
+    const auto out = run(v, 44100 / 64,
+                         [&](int block)
+                         {
+                             if (block == 0)
+                                 v.start(params(), 0.0f, 0, 1.0f);
+                         });
     CHECK_THAT(static_cast<double>(frequency(out.mainL, 0, out.size())), WithinAbs(1000.0, 0.5));
 }
 
@@ -89,10 +99,12 @@ TEST_CASE("voice.loop: a periodic loop seam on a sawtooth stays below -60 dBFS o
             v.prepare(kRate, 64);
             v.setSample(b.get());
             const float cents = static_cast<float>(1200.0 * std::log2(rate));
-            const auto out = run(v, 120, [&](int block) {
-                if (block == 0)
-                    v.start(params(1037, 800, true, 1037, reverse), cents, 0, 1.0f);
-            });
+            const auto out = run(v, 120,
+                                 [&](int block)
+                                 {
+                                     if (block == 0)
+                                         v.start(params(1037, 800, true, 1037, reverse), cents, 0, 1.0f);
+                                 });
             // Ideal: the endless sawtooth at the played positions (the loop is periodic, so it is continuous).
             // Compare a window over several seams, away from the interpolator's own error at the saw's resets:
             // the error is measured as energy relative to full scale.
@@ -126,10 +138,12 @@ TEST_CASE("voice.loop: a misaligned loop's jump is spread over the crossfade", "
     TrackVoice v;
     v.prepare(kRate, 64);
     v.setSample(b.get());
-    const auto out = run(v, 60, [&](int block) {
-        if (block == 0)
-            v.start(params(1045, 725, true, 1045), 0.0f, 0, 1.0f);
-    });
+    const auto out = run(v, 60,
+                         [&](int block)
+                         {
+                             if (block == 0)
+                                 v.start(params(1045, 725, true, 1045), 0.0f, 0, 1.0f);
+                         });
     // Away from the sawtooth's own resets (every 100 frames), steps stay near its slope 0.02 plus the crossfade's
     // spread of the 0.5 offset over 64 frames.
     float worst = 0;

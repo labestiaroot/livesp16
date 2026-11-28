@@ -9,7 +9,8 @@
 
 using namespace projtest;
 
-TEST_CASE("store.foreign: reference projects are listed read-only and open as a new native project", "[project][foreign]")
+TEST_CASE("store.foreign: reference projects are listed read-only and open as a new native project",
+          "[project][foreign]")
 {
     const auto g = interop_test::fixture("basic");
     if (! g)
@@ -18,7 +19,7 @@ TEST_CASE("store.foreign: reference projects are listed read-only and open as a 
     const auto before = projtest::tree(g->diskRoot);
 
     st::SessionConfig extra;
-    extra.foreignFolders = [folder] { return std::vector<st::ForeignFolder> {{folder, "INTERNAL"}}; };
+    extra.foreignFolders = [folder] { return std::vector<st::ForeignFolder>{{folder, "INTERNAL"}}; };
     Env env("foreign", extra);
 
     const auto list = env.store().list(st::SortBy::Name);
@@ -67,7 +68,7 @@ TEST_CASE("store.foreign: an import is saved at once; the next start resumes it,
         SKIP("python3 is needed to generate the reference project");
     const auto folder = g->prj.getParentDirectory();
     st::SessionConfig extra;
-    extra.foreignFolders = [folder] { return std::vector<st::ForeignFolder> {{folder, "INTERNAL"}}; };
+    extra.foreignFolders = [folder] { return std::vector<st::ForeignFolder>{{folder, "INTERNAL"}}; };
     auto d = std::make_shared<libtest::TempDir>("foreign-resume");
     juce::File imported;
     {

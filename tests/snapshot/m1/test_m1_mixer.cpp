@@ -88,7 +88,7 @@ TEST_CASE("ui.m1.mixer: MIXER matches mixer.svg", "[snapshot][m1]")
     // The strips (58 on a 62 pitch, meter centred, fader marker across the bars), the 144-wide rail and the bars-only
     // SEND / MASTER pair depart from mixer.svg by request (hardware feedback: more room for the strips): their
     // geometry is checked below instead, the rest of the screen against the mockup.
-    compare(ours, mock, L::canvas, "m1-mixer"); // artifacts only
+    compare(ours, mock, L::canvas, "m1-mixer");                // artifacts only
     compare(ours, mock, {16, 152, 192, 456}, "m1-mixer-rail"); // artifacts only
     // The strip's level values read 0–127 instead of the mockup's dB text (by request): a few glyphs differ.
     CHECK(compare(ours, mock, L::knobStrip, "m1-mixer-strip").match >= kGate - 0.01);
@@ -106,12 +106,14 @@ TEST_CASE("ui.m1.mixer: OUTPUT SETTING matches output-setting.svg", "[snapshot][
     f.shell->state().selectedTrack = 5;
     const auto ours = f.image();
     const auto& mock = m1test::m1mockup("output-setting");
-    compare(ours, mock, {216, 140, 1048, 472}, "m1-output-strips"); // artifacts only: the layout departs from the mockup
+    compare(ours, mock, {216, 140, 1048, 472},
+            "m1-output-strips");                                // artifacts only: the layout departs from the mockup
     compare(ours, mock, {16, 152, 192, 456}, "m1-output-rail"); // artifacts only: the narrow rail
     CHECK(compare(ours, mock, L::statusRow, "m1-output-breadcrumb").match >= kGate);
 }
 
-TEST_CASE("ui.m1.mixer: the narrow rail, the strips and the compact bus pair share the content width without overlap", "[snapshot][m1]")
+TEST_CASE("ui.m1.mixer: the narrow rail, the strips and the compact bus pair share the content width without overlap",
+          "[snapshot][m1]")
 {
     using ui::ChannelStrip;
     using ui::Meter;

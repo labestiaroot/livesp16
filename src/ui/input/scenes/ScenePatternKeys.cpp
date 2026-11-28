@@ -220,7 +220,7 @@ void ScenePatternKeys::refreshContent() const noexcept
 
 void ScenePatternKeys::lamps(io::LampFrame& f, const engine::PlayheadFeed& feed, double nowMs) const noexcept
 {
-    (void) nowMs; // blinks run from time 0 (2 Hz, UI-150), like the SCENE MANAGER's pending key
+    (void)nowMs; // blinks run from time 0 (2 Hz, UI-150), like the SCENE MANAGER's pending key
     if (mode_ == KeyMode::Off)
         return;
     refreshContent();
@@ -228,7 +228,8 @@ void ScenePatternKeys::lamps(io::LampFrame& f, const engine::PlayheadFeed& feed,
     const bool live = feed.blockIndex > 0;
     const int curScene = live ? feed.scene & 15 : (p != nullptr ? p->settings.currentScene & 15 : 0);
     const int curPattern = live ? feed.pattern & 15 : (p != nullptr ? p->settings.currentPattern & 15 : 0);
-    const int pendScene = live && feed.pendingPattern >= 0 ? (feed.pendingScene >= 0 ? feed.pendingScene : curScene) : -1;
+    const int pendScene =
+        live && feed.pendingPattern >= 0 ? (feed.pendingScene >= 0 ? feed.pendingScene : curScene) : -1;
     const int pendPattern = live ? feed.pendingPattern : -1;
     const auto colour = [p](int scene) -> std::uint32_t
     {
@@ -242,24 +243,25 @@ void ScenePatternKeys::lamps(io::LampFrame& f, const engine::PlayheadFeed& feed,
 
     if (mode_ == KeyMode::Length)
     {
-        const int length = p != nullptr
-                               ? p->scenes[static_cast<std::size_t>(curScene)].patterns[static_cast<std::size_t>(curPattern)].length
-                               : 16;
+        const int length =
+            p != nullptr
+                ? p->scenes[static_cast<std::size_t>(curScene)].patterns[static_cast<std::size_t>(curPattern)].length
+                : 16;
         io::lengthModeLamps(std::clamp((length + 15) / 16, 1, 4), f);
         return;
     }
 
-    std::array<io::SlotState, 16> slots {};
-    std::array<std::uint32_t, 16> rgb {};
+    std::array<io::SlotState, 16> slots{};
+    std::array<std::uint32_t, 16> rgb{};
     if (mode_ == KeyMode::Scene)
         for (int s = 0; s < 16; ++s)
         {
             const auto i = static_cast<std::size_t>(s);
             rgb[i] = colour(s);
-            slots[i] = s == curScene                          ? io::SlotState::Current
-                       : s == pendScene                       ? io::SlotState::Pending
-                       : (sceneContent_ >> s & 1u) != 0       ? io::SlotState::Recorded
-                                                              : io::SlotState::Empty;
+            slots[i] = s == curScene                    ? io::SlotState::Current
+                       : s == pendScene                 ? io::SlotState::Pending
+                       : (sceneContent_ >> s & 1u) != 0 ? io::SlotState::Recorded
+                                                        : io::SlotState::Empty;
         }
     else
     {
@@ -269,10 +271,10 @@ void ScenePatternKeys::lamps(io::LampFrame& f, const engine::PlayheadFeed& feed,
             const auto i = static_cast<std::size_t>(q);
             rgb[i] = colour(shown);
             const bool content = (patternContent_[static_cast<std::size_t>(shown)] >> q & 1u) != 0;
-            slots[i] = shown == curScene && q == curPattern          ? io::SlotState::Current
-                       : shown == pendScene && q == pendPattern      ? io::SlotState::Pending
-                       : content                                     ? io::SlotState::Recorded
-                                                                     : io::SlotState::Empty;
+            slots[i] = shown == curScene && q == curPattern     ? io::SlotState::Current
+                       : shown == pendScene && q == pendPattern ? io::SlotState::Pending
+                       : content                                ? io::SlotState::Recorded
+                                                                : io::SlotState::Empty;
         }
     }
     io::slotStepLamps(slots, rgb, 0.0, f);

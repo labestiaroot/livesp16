@@ -46,7 +46,7 @@ bool TriggerRouter::pushLive(const TriggerNow& t) noexcept
 {
     if (numEvents_ >= kMaxLiveEvents)
         return false; // not dropped: the engine keeps it queued for the next block
-    TriggerEvent e {};
+    TriggerEvent e{};
     e.frame = 0; // live triggers play at the next block's start (threading.md: one block of latency)
     e.locks = nullptr;
     e.velocity = t.velocity;
@@ -69,26 +69,29 @@ bool TriggerRouter::pushLive(const TriggerNow& t) noexcept
         int semis = static_cast<int>(t.note) - 60;
         switch (pads_.mode)
         {
-            case PadMode::Play: e.track = static_cast<std::uint8_t>(t.track & 15); break;
-            case PadMode::Track:
-            case PadMode::Mute: return true; // select / mute, no sound (PAD-004, PAD-006)
-            case PadMode::Slice: // the pad's slice as a slice-number lock (SliceMapPads)
-                e.track = pads_.selected;
-                if (const auto m = settings_[scene_][pads_.selected].mode;
-                    m == TrackMode::Midi || m == TrackMode::Instrument)
-                    return true; // SLICE mode cannot be used for MIDI / AS-1 tracks (the manual): silent
-                if (slicePads_ != nullptr)
-                {
-                    const int slice = slicePads_->slice(e.track, pad);
-                    if (slice < 0)
-                        return true; // the grid has no slice on this pad: silent
-                    e.locks = slicePads_->lock(slice);
-                }
-                break;
-            case PadMode::Scale:
-                e.track = pads_.selected;
-                semis += scalePadSemitones(settings_[scene_][pads_.selected], pad);
-                break;
+        case PadMode::Play:
+            e.track = static_cast<std::uint8_t>(t.track & 15);
+            break;
+        case PadMode::Track:
+        case PadMode::Mute:
+            return true;     // select / mute, no sound (PAD-004, PAD-006)
+        case PadMode::Slice: // the pad's slice as a slice-number lock (SliceMapPads)
+            e.track = pads_.selected;
+            if (const auto m = settings_[scene_][pads_.selected].mode;
+                m == TrackMode::Midi || m == TrackMode::Instrument)
+                return true; // SLICE mode cannot be used for MIDI / AS-1 tracks (the manual): silent
+            if (slicePads_ != nullptr)
+            {
+                const int slice = slicePads_->slice(e.track, pad);
+                if (slice < 0)
+                    return true; // the grid has no slice on this pad: silent
+                e.locks = slicePads_->lock(slice);
+            }
+            break;
+        case PadMode::Scale:
+            e.track = pads_.selected;
+            semis += scalePadSemitones(settings_[scene_][pads_.selected], pad);
+            break;
         }
         e.semitones = clampSemis(semis);
         heldTrack_[static_cast<std::size_t>(pad)] = static_cast<std::int8_t>(e.track);
@@ -100,6 +103,18 @@ bool TriggerRouter::pushLive(const TriggerNow& t) noexcept
     e.track = static_cast<std::uint8_t>(t.track & 15);
     e.semitones = clampSemis(static_cast<int>(t.note) - 60);
     return push(e);
+}
+
+void TriggerRouter::moveHeldTracks(int a, int b) noexcept
+{
+    const auto remap = [a, b](int t) { return t == a ? b : (t == b ? a : t); };
+    for (auto& track : heldTrack_)
+        track = static_cast<std::int8_t>(remap(track));
+    for (int i = 0; i < numEvents_; ++i)
+        events_[static_cast<std::size_t>(i)].track =
+            static_cast<std::uint8_t>(remap(events_[static_cast<std::size_t>(i)].track));
+    const auto x = ((mixerLocked_ >> a) ^ (mixerLocked_ >> b)) & 1u;
+    mixerLocked_ ^= (x << a) | (x << b);
 }
 
 void TriggerRouter::setChoke(int scene, int track, std::uint8_t group) noexcept
@@ -132,7 +147,10 @@ void TriggerRouter::setTrackParam(int scene, int track, TrackField field, float 
         sources_[t].setInputSource(ts.input);
 }
 
-void TriggerRouter::setPadParam(PadField field, float value) noexcept { applyPadParam(pads_, field, value); }
+void TriggerRouter::setPadParam(PadField field, float value) noexcept
+{
+    applyPadParam(pads_, field, value);
+}
 
 void TriggerRouter::setScene(int scene) noexcept
 {
@@ -152,11 +170,12 @@ void TriggerRouter::process(BlockContext& ctx) noexcept
     // already ordered sequencer events cost the same as a shuffled block).
     if (numEvents_ > 1)
     {
-        std::array<std::uint8_t, kBlockFrames + 1> start {};
+        std::array<std::uint8_t, kBlockFrames + 1> start{};
         for (int i = 0; i < numEvents_; ++i)
             ++start[static_cast<std::size_t>(events_[static_cast<std::size_t>(i)].frame) + 1];
         for (int f = 1; f <= kBlockFrames; ++f)
-            start[static_cast<std::size_t>(f)] = static_cast<std::uint8_t>(start[static_cast<std::size_t>(f)] + start[static_cast<std::size_t>(f - 1)]);
+            start[static_cast<std::size_t>(f)] =
+                static_cast<std::uint8_t>(start[static_cast<std::size_t>(f)] + start[static_cast<std::size_t>(f - 1)]);
         for (int i = 0; i < numEvents_; ++i)
         {
             const TriggerEvent& e = events_[static_cast<std::size_t>(i)];
@@ -176,15 +195,15 @@ void TriggerRouter::process(BlockContext& ctx) noexcept
         const TrackSettings& ts = settings_[scene_][t];
         // MUTE MODE = STOP STEPS (Mixer::stepsMuted): a muted track's sequencer step does nothing — a lock-only event
         // without locks, so no stage (voice, choke, LFO, AFS, MIDI out, ducker) sees a hit; live hits still play.
-        if (e.source == TriggerSource::Sequencer && (e.kind == TriggerKind::Full || e.kind == TriggerKind::Half)
-            && mixer_ != nullptr && mixer_->stepsMuted(t))
+        if (e.source == TriggerSource::Sequencer && (e.kind == TriggerKind::Full || e.kind == TriggerKind::Half) &&
+            mixer_ != nullptr && mixer_->stepsMuted(t))
         {
             e.kind = TriggerKind::LockOnly;
             e.locks = nullptr;
         }
         const bool hit = e.kind == TriggerKind::Full || e.kind == TriggerKind::Half;
         if (hit)
-            ++hits_[static_cast<std::size_t>(t)]; // the pad-flash feed (wraps)
+            ++hits_[static_cast<std::size_t>(t)];                                    // the pad-flash feed (wraps)
         if (e.kind == TriggerKind::Full && ts.chokeGroup > 0 && sources_ != nullptr) // TRK-020
             for (std::uint32_t m = groups[static_cast<std::size_t>(ts.chokeGroup - 1)] & ~(1u << t), u = 0; m != 0;
                  ++u, m >>= 1)
@@ -203,7 +222,8 @@ void TriggerRouter::process(BlockContext& ctx) noexcept
             // Mixer::applyLocks retargets the strip and re-evaluates the mute/solo gates: only when this trigger
             // locks a mixer slot or a previous trigger of the track did (whose Revert this one is), else a no-op.
             const auto bit = 1u << t;
-            const bool locks = e.locks != nullptr && e.locks->values != nullptr && (e.locks->mask & kMixerLockSlots) != 0;
+            const bool locks =
+                e.locks != nullptr && e.locks->values != nullptr && (e.locks->mask & kMixerLockSlots) != 0;
             if (locks || (mixerLocked_ & bit) != 0)
             {
                 mixer_->applyLocks(t, e.locks, e.frame);
@@ -218,8 +238,8 @@ void TriggerRouter::process(BlockContext& ctx) noexcept
         }
         if (sources_ != nullptr)
             sources_[t].onEvent(e, ts.triggerMode);
-        if (liveHits_ != nullptr && e.kind == TriggerKind::Full
-            && (e.source == TriggerSource::Pad || e.source == TriggerSource::Midi || e.source == TriggerSource::Repeat))
+        if (liveHits_ != nullptr && e.kind == TriggerKind::Full &&
+            (e.source == TriggerSource::Pad || e.source == TriggerSource::Midi || e.source == TriggerSource::Repeat))
             liveHits_->onLiveHit(e, e.source == TriggerSource::Midi ||
                                         ((e.source == TriggerSource::Pad || e.source == TriggerSource::Repeat) &&
                                          pads_.mode == PadMode::Scale)); // a repeat: the held pad's key

@@ -37,26 +37,26 @@ public:
     AudioStats stats() const noexcept override;
 
 private:
-    void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
-                                          const juce::AudioIODeviceCallbackContext&) override;
+    void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut,
+                                          int numSamples, const juce::AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override;
     void audioDeviceStopped() override {}
 
     JuceAudioConfig device_;
-    AudioConfig config_ {};
-    std::array<PortInfo, 6> ports_ {{{AudioPort::Main, 12, 14},
-                                     {AudioPort::Out34, -1, -1},
-                                     {AudioPort::Out56, -1, -1},
-                                     {AudioPort::Out78, -1, -1},
-                                     {AudioPort::Phones, -1, -1},
-                                     {AudioPort::FilterSend, -1, -1}}};
+    AudioConfig config_{};
+    std::array<PortInfo, 6> ports_{{{AudioPort::Main, 12, 14},
+                                    {AudioPort::Out34, -1, -1},
+                                    {AudioPort::Out56, -1, -1},
+                                    {AudioPort::Out78, -1, -1},
+                                    {AudioPort::Phones, -1, -1},
+                                    {AudioPort::FilterSend, -1, -1}}};
     engine::AudioProcessor* processor_ = nullptr;
     std::unique_ptr<juce::AudioDeviceManager> manager_;
     std::vector<float> scratch_; // MAIN pair when the device's buffers cannot be used directly
-    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_ {};
-    std::atomic<std::uint64_t> callbacks_ {0};
-    std::atomic<unsigned> rate_ {0}, period_ {0};
-    std::atomic<bool> realtime_ {false}; // SCHED_FIFO granted to the callback thread
+    std::array<float*, 2 * static_cast<int>(AudioPort::Count)> out_{};
+    std::atomic<std::uint64_t> callbacks_{0};
+    std::atomic<unsigned> rate_{0}, period_{0};
+    std::atomic<bool> realtime_{false}; // SCHED_FIFO granted to the callback thread
     int maxFrames_ = 0;
     bool started_ = false;
 };

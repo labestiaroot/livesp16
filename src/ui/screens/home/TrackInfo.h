@@ -74,18 +74,71 @@ inline int padColour(ShellApi& shell, int track) noexcept
     return (v & 15) + 1;
 }
 
-// Track mode (core::model::TrackMode order: Sample, Midi, Thru, Instrument), from track.mode, else from the HOME
-// summary's type badge.
+// Track mode (core::model::TrackMode order: Sample=0, Midi=1, Thru=2, Instrument=3, NestedRack=4, WarpedStem=5,
+// LiveLooper=6, InProcessSynth=7, Plugin=8), from track.mode, else from the HOME summary's type badge (incl. 7a18247).
+inline constexpr bool isNestedRackMode(int mode) noexcept
+{
+    return mode == 4;
+}
+
+inline constexpr bool isPluginMode(int mode) noexcept
+{
+    return mode == 7 || mode == 8;
+}
+
+inline constexpr std::string_view trackBadgeForMode(int mode) noexcept
+{
+    switch (mode)
+    {
+    case 0:
+        return "SMPL";
+    case 1:
+        return "MIDI";
+    case 2:
+        return "THRU";
+    case 3:
+        return "INST";
+    case 4:
+        return "RACK";
+    case 5:
+        return "WARP";
+    case 6:
+        return "LOOP";
+    case 7:
+        return "SYNT";
+    case 8:
+        return "PLUG";
+    default:
+        return "SMPL";
+    }
+}
+
 inline int trackMode(ShellApi& shell, int track) noexcept
 {
     if (shell.params().find("track.mode") != nullptr)
     {
         const int m = static_cast<int>(std::lround(trackParam(shell, "track.mode", track)));
-        if (m != 0)
-            return m & 3;
+        if (m > 0 && m <= 8)
+            return m;
     }
     const auto badge = shell.state().tracks[static_cast<std::size_t>((track - 1) & 15)].typeBadge;
-    return badge == "MIDI" ? 1 : badge == "THRU" ? 2 : badge == "AS-1" ? 3 : 0;
+    if (badge == "MIDI")
+        return 1;
+    if (badge == "THRU")
+        return 2;
+    if (badge == "AS-1" || badge == "INST")
+        return 3;
+    if (badge == "RACK")
+        return 4;
+    if (badge == "WARP")
+        return 5;
+    if (badge == "LOOP")
+        return 6;
+    if (badge == "SYNT")
+        return 7;
+    if (badge == "PLUG")
+        return 8;
+    return 0;
 }
 } // namespace ui::m1
 

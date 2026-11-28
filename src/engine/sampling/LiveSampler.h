@@ -8,8 +8,8 @@
 //                              after the transport frame it belongs to; 0 for RESAMPLE), end = start + length exactly
 //                              (length = bars × 4 × 60 / BPM × fs, rounded once). LoopPending + a boundary → one Full
 //                              trigger of the track at that frame with locks START = LOOP START = margin + nudge,
-//                              LENGTH = the take, LOOP on, pitch 0, stretch OFF, reverse off (the take buffer starts one
-//                              beat — `margin` — before the window, services::sampling::TakeBuilder) → Looping.
+//                              LENGTH = the take, LOOP on, pitch 0, stretch OFF, reverse off (the take buffer starts
+//                              one beat — `margin` — before the window, services::sampling::TakeBuilder) → Looping.
 //   afterWrite(head)           step 13, after the ring write: Recording and head ≥ end → Done (the window is complete;
 //                              the session builds the take buffer on a worker).
 //   takeReady(track, seq)      live.takeReady: the take buffer of take `seq` is installed in the track's TrackSample
@@ -63,18 +63,21 @@ public:
     void reset() noexcept; // Idle (a new hub)
 
     // ---- audio thread, step 1 ----
-    void setMode(bool on) noexcept;            // SMP-020; off disarms an armed track (a running take completes)
+    void setMode(bool on) noexcept; // SMP-020; off disarms an armed track (a running take completes)
     bool mode() const noexcept { return mode_; }
-    void setLengthIndex(int index) noexcept;   // live.length 0–5
+    void setLengthIndex(int index) noexcept; // live.length 0–5
     void setLoopAfterRec(bool on) noexcept { loopAfterRec_ = on; }
     // Arm `track` (scene for the take buffer slot); lengthFrames ≤ 0 = from live.length at the start tempo.
     void arm(int scene, int track, std::int64_t lengthFrames, bool loopAfterRec) noexcept;
-    void arm(int track, std::int64_t lengthFrames, bool loopAfterRec) noexcept { arm(scene_, track, lengthFrames, loopAfterRec); }
-    void disarm() noexcept;                    // live.rec = 0: Armed → Idle; Recording → stops at once (shorter take)
-    void stopPlayback() noexcept;              // restart a playing take on the next transport boundary
+    void arm(int track, std::int64_t lengthFrames, bool loopAfterRec) noexcept
+    {
+        arm(scene_, track, lengthFrames, loopAfterRec);
+    }
+    void disarm() noexcept;       // live.rec = 0: Armed → Idle; Recording → stops at once (shorter take)
+    void stopPlayback() noexcept; // restart a playing take on the next transport boundary
     void setNudge(std::int32_t frames) noexcept;
     void takeReady(int track, std::uint32_t seq) noexcept;
-    void unload(int track) noexcept;           // the take's track was unloaded / replaced: no more loop triggers
+    void unload(int track) noexcept; // the take's track was unloaded / replaced: no more loop triggers
 
     // ---- step 6 (before TriggerRouter::process) ----
     // frame = boundaryFrame() of this block (−1 none); head = ring head at the block start; latency = frames the
@@ -98,12 +101,12 @@ private:
     bool mode_ = false, loopAfterRec_ = false;
     int lengthIndex_ = 2;
     LiveState state_ = LiveState::Idle;
-    LiveTake take_ {};
+    LiveTake take_{};
     int scene_ = 0;
-    std::int64_t armedLength_ = 0;   // frames requested by arm() (0 = from the tempo)
+    std::int64_t armedLength_ = 0; // frames requested by arm() (0 = from the tempo)
     bool armedLoop_ = false;
-    std::int32_t margin_ = 0;        // one beat at the take's tempo
-    std::int32_t pendingNudge_ = 0;  // the last setNudge (applies to the next or running take)
+    std::int32_t margin_ = 0;       // one beat at the take's tempo
+    std::int32_t pendingNudge_ = 0; // the last setNudge (applies to the next or running take)
     double bpm_ = 120.0;
     float bars_ = 1.0f;
     std::uint32_t seq_ = 0;
@@ -111,8 +114,8 @@ private:
     std::int64_t loopFrame_ = -1;
     bool statusDirty_ = true;
     // The loop note's locks (TriggerEvent::locks; the LockSet stays valid while the router uses it: this block).
-    trigger::LockSet locks_ {};
-    std::array<float, 35> lockValues_ {};
-    std::array<std::uint8_t, 35> lockChange_ {};
+    trigger::LockSet locks_{};
+    std::array<float, 35> lockValues_{};
+    std::array<std::uint8_t, 35> lockChange_{};
 };
 } // namespace engine::sampling

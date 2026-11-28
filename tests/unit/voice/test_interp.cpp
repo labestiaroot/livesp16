@@ -91,8 +91,8 @@ TEST_CASE("voice.hermite: NEON matches the scalar reference within 1e-6", "[voic
             for (int i = 0; i < frames; ++i)
                 for (int c = 0; c < channels; ++c)
                 {
-                    const double e = std::fabs(static_cast<double>((c ? v1 : v0)[static_cast<std::size_t>(i)])
-                                               - static_cast<double>((c ? s1 : s0)[static_cast<std::size_t>(i)]));
+                    const double e = std::fabs(static_cast<double>((c ? v1 : v0)[static_cast<std::size_t>(i)]) -
+                                               static_cast<double>((c ? s1 : s0)[static_cast<std::size_t>(i)]));
                     worst = e > worst ? e : worst;
                 }
         }
@@ -136,14 +136,14 @@ TEST_CASE("voice.interp: Interpolator::render returns the new position and reads
     const float* src[1] = {data.data()};
     std::vector<float> out(100);
     float* dst[1] = {out.data()};
-    for (engine::voice::Interpolator* ip : {static_cast<engine::voice::Interpolator*>(&h),
-                                             static_cast<engine::voice::Interpolator*>(&s),
-                                             static_cast<engine::voice::Interpolator*>(&lin)})
+    for (engine::voice::Interpolator* ip :
+         {static_cast<engine::voice::Interpolator*>(&h), static_cast<engine::voice::Interpolator*>(&s),
+          static_cast<engine::voice::Interpolator*>(&lin)})
     {
         const double end = ip->render(src, 1, 32, -10.25, 0.5, dst, 100);
         CHECK_THAT(static_cast<double>(end), WithinAbs(-10.25 + 50.0, 1e-9));
-        CHECK(out[0] == 0.0f);                                      // far before the start: silence
-        CHECK_THAT(static_cast<double>(out[50]), WithinAbs(1.0, 0.02));                  // inside (position 14.75): the DC value
+        CHECK(out[0] == 0.0f);                                          // far before the start: silence
+        CHECK_THAT(static_cast<double>(out[50]), WithinAbs(1.0, 0.02)); // inside (position 14.75): the DC value
         const double back = ip->render(src, 1, 32, 40.0, -1.5, dst, 40);
         CHECK_THAT(static_cast<double>(back), WithinAbs(-20.0, 1e-9));
         CHECK(out[0] == 0.0f);
@@ -157,7 +157,8 @@ TEST_CASE("voice.sinc16: transposition up keeps aliasing far below hermite4", "[
     const int n = 8192;
     voicetest::TestBuffer b(voicetest::sine(n, 18000.0));
     const float* src[1] = {b.get()->ch[0]};
-    auto energy = [&](engine::voice::Interpolator& ip) {
+    auto energy = [&](engine::voice::Interpolator& ip)
+    {
         std::vector<float> out(2048);
         float* dst[1] = {out.data()};
         ip.render(src, 1, n, 1000.0, 1.5, dst, 2048);
@@ -187,7 +188,8 @@ TEST_CASE("voice.sinc16: a low tone is reproduced accurately at fractional posit
     for (int i = 0; i < 1000; ++i)
     {
         const double p = 500.3 + 0.77 * i;
-        worst = std::max(worst, std::fabs(static_cast<double>(out[static_cast<std::size_t>(i)]) - std::sin(2 * M_PI * 1000.0 * p / 44100.0)));
+        worst = std::max(worst, std::fabs(static_cast<double>(out[static_cast<std::size_t>(i)]) -
+                                          std::sin(2 * M_PI * 1000.0 * p / 44100.0)));
     }
     INFO("worst error " << 20 * std::log10(worst) << " dBFS");
     CHECK(worst < 1e-3); // < −60 dBFS

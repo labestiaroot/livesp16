@@ -47,7 +47,8 @@ enum class State : std::uint8_t
 };
 
 // External tempo/phase correction (SYN-012): called once per block before the position advances; it may change
-// the effective BPM (`bpm`, in and out) and request a phase jump in quarters (`phase`, 0 = none). Null = internal clock.
+// the effective BPM (`bpm`, in and out) and request a phase jump in quarters (`phase`, 0 = none). Null = internal
+// clock.
 using CorrectionFn = void (*)(void* user, double ppq, double& bpm, double& phase) noexcept;
 
 class Transport
@@ -55,10 +56,10 @@ class Transport
 public:
     static constexpr int kMaxPreCountBars = 2;
 
-    void prepare(double sampleRate) noexcept;              // Stopped at 0; tempo, nudge and the hook are kept
-    void command(const TransportCmd&) noexcept;            // from the FIFO drain
-    void setTempo(double bpm) noexcept;                    // = SetTempo (ParamChange transport.tempo)
-    void setNudge(int direction, float amount) noexcept;   // SYN-005: tempo × (1 + direction · amount) while ≠ 0
+    void prepare(double sampleRate) noexcept;            // Stopped at 0; tempo, nudge and the hook are kept
+    void command(const TransportCmd&) noexcept;          // from the FIFO drain
+    void setTempo(double bpm) noexcept;                  // = SetTempo (ParamChange transport.tempo)
+    void setNudge(int direction, float amount) noexcept; // SYN-005: tempo × (1 + direction · amount) while ≠ 0
     void setCorrection(CorrectionFn fn, void* user) noexcept
     {
         correction_ = fn;
@@ -67,31 +68,31 @@ public:
         syncBpm_ = 0.0;
         updateRate();
     }
-    void advance(BlockContext&) noexcept;                  // fills ctx (ppqStart, ppqEnd, bpm, playing, edges)
+    void advance(BlockContext&) noexcept; // fills ctx (ppqStart, ppqEnd, bpm, playing, edges)
 
     State state() const noexcept { return state_; }
-    double ppq() const noexcept { return position(0); }     // the next block's p0
-    double bpm() const noexcept { return bpm_; }            // the stored tempo (the display)
+    double ppq() const noexcept { return position(0); } // the next block's p0
+    double bpm() const noexcept { return bpm_; }        // the stored tempo (the display)
     double effectiveBpm() const noexcept
     {
         return (syncBpm_ > 0.0 ? syncBpm_ : bpm_) * (1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_));
     }
-    double ppqPerFrame() const noexcept { return ppf_; }    // effective, quarters per frame
+    double ppqPerFrame() const noexcept { return ppf_; } // effective, quarters per frame
     double sampleRate() const noexcept { return sampleRate_; }
     int nudge() const noexcept { return nudgeDir_; }
 
     // Edges of the last advance() (one block each).
     StopAction stopAction() const noexcept { return stopEdge_; }
     bool hardStopThisBlock() const noexcept { return stopEdge_ == StopAction::All; }
-    bool locatedThisBlock() const noexcept { return locatedEdge_; } // the position jumped (Locate, Stop to 0, Play)
+    bool locatedThisBlock() const noexcept { return locatedEdge_; }    // the position jumped (Locate, Stop to 0, Play)
     bool preCountThisBlock() const noexcept { return preCountBlock_; } // the block was (entirely) pre-count
-    int startFrame() const noexcept { return startFrame_; }          // frame of the start edge (0 unless pre-count)
+    int startFrame() const noexcept { return startFrame_; }            // frame of the start edge (0 unless pre-count)
 
 private:
     double position(std::int64_t extraFrames) const noexcept; // anchor + frames · ppqPerFrame (Transport.cpp)
-    void rebase() noexcept;                   // fold the frames into the anchor (before a rate change)
-    void locate(double ppq) noexcept;         // anchor = ppq exactly
-    void updateRate() noexcept;               // ppf_ from bpm_, nudge, sample rate (after rebase)
+    void rebase() noexcept;                                   // fold the frames into the anchor (before a rate change)
+    void locate(double ppq) noexcept;                         // anchor = ppq exactly
+    void updateRate() noexcept;                               // ppf_ from bpm_, nudge, sample rate (after rebase)
     void stopAtZero() noexcept;
 
     double sampleRate_ = 44100.0;
@@ -100,10 +101,10 @@ private:
     int nudgeDir_ = 0;
     float nudgeAmount_ = 0.03f;
     double ppf_ = 120.0 / (60.0 * 44100.0);
-    double anchorHi_ = 0.0, anchorLo_ = 0.0;   // anchor PPQ as an unevaluated sum hi + lo
-    std::int64_t frames_ = 0;                  // frames advanced since the anchor
+    double anchorHi_ = 0.0, anchorLo_ = 0.0; // anchor PPQ as an unevaluated sum hi + lo
+    std::int64_t frames_ = 0;                // frames advanced since the anchor
     State state_ = State::Stopped;
-    bool wasPlaying_ = false;                  // state_ was Playing at the end of the previous block
+    bool wasPlaying_ = false; // state_ was Playing at the end of the previous block
     StopAction stopPending_ = StopAction::None, stopEdge_ = StopAction::None;
     bool locatedPending_ = false, locatedEdge_ = false, preCountBlock_ = false;
     int startFrame_ = 0;

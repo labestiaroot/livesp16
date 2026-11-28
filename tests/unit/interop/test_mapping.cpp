@@ -52,7 +52,10 @@ const m::StepLocks* locksOf(const m::Pattern& p, int step, int track)
     const auto& c = p.steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)];
     return c.lockIndex == m::Step::kNoLocks ? nullptr : &p.locks[c.lockIndex];
 }
-bool locked(const m::StepLocks* l, int slot) { return l != nullptr && (l->mask >> slot & 1u) != 0; }
+bool locked(const m::StepLocks* l, int slot)
+{
+    return l != nullptr && (l->mask >> slot & 1u) != 0;
+}
 int slotOf(std::string_view id)
 {
     return core::commands::sequencer::lockSlotOf(*core::builtinParams().find(id));
@@ -106,7 +109,7 @@ TEST_CASE("prj import: basic project — scene, samples, triggers and a lock", "
     {
         CHECK_FALSE(e.missing);
         CHECK(e.id.rfind("sp16:$Ext0/%Smp/", 0) == 0); // in place: the URL is the pool id (no hashing on import)
-        CHECK(juce::File(e.path).existsAsFile());       // referenced in place (codec open path)
+        CHECK(juce::File(e.path).existsAsFile());      // referenced in place (codec open path)
     }
     CHECK(p.sampleRefs.find(s0.tracks[0].playback.sample) != nullptr);
     CHECK(p.sampleRefs.find(s0.tracks[0].playback.sample)->displayName == "kick.wav");
@@ -119,12 +122,11 @@ TEST_CASE("prj import: basic project — scene, samples, triggers and a lock", "
         CHECK(c.trigger == 15); // the model's code for a Full trigger (the record holds its own coordinates)
         CHECK(c.value2 == 127); // no velocity in the record: full
         CHECK(c.triggerType == m::TriggerType::Full);
-
     }
     CHECK(pat.steps[2][1].trigger == 15);
     CHECK(pat.steps[1][0].trigger == m::Step::kEmpty);
     CHECK(pat.extras.find("sp16.PatternData.value2") == nullptr); // importer 1's blob is gone
-    CHECK(pat.extras.entries.empty());                           // every record names its own position
+    CHECK(pat.extras.entries.empty());                            // every record names its own position
     CHECK(im.project->origin.format == "sp16-prj");
     CHECK(im.project->origin.importer == kImporterVersion);
     const auto* l = locksOf(pat, 8, 0);
@@ -191,19 +193,19 @@ TEST_CASE("prj import: full project — settings, tracks, FX, unknown strings ke
     CHECK(t0.ampEnv.release == 0.5);
     CHECK(t0.ampEnv.attackCurve == m::EnvelopeCurve::Curve);
     CHECK(t0.insertFx[0].type == m::EffectType::ParametricEq2);
-    CHECK(t0.insertFx[0].params == std::array<double, 6> {0.5, 0.25, 1.0, 0.0, 0.75, 0.125});
+    CHECK(t0.insertFx[0].params == std::array<double, 6>{0.5, 0.25, 1.0, 0.0, 0.75, 0.125});
     CHECK(t0.insertFx[1].type == m::EffectType::Off);
     REQUIRE(t0.insertFx[1].extras.find("sp16.InsertFx.effectType") != nullptr);
     CHECK(t0.insertFx[1].extras.find("sp16.InsertFx.effectType")->value == "SuperFx");
     CHECK(t0.send.channel == 1);
     CHECK(t0.send.amount == 64);
     CHECK(t0.lfo.depth == 30);
-    CHECK(t0.lfo.extras.find("sp16.LfoData.type") != nullptr); // Pulse25: not in the model's LfoShape
+    CHECK(t0.lfo.extras.find("sp16.LfoData.type") != nullptr);       // Pulse25: not in the model's LfoShape
     CHECK(t0.slices.extras.find("sp16.SliceData.grids") != nullptr); // odd length: not pairs, kept only
     CHECK(t0.slices.grids.empty());
-    CHECK(s0.tracks[1].slices.grids == std::vector<std::int64_t> {3, 5000, 64, 7000}); // pair-shaped: read [G]
+    CHECK(s0.tracks[1].slices.grids == std::vector<std::int64_t>{3, 5000, 64, 7000}); // pair-shaped: read [G]
     CHECK(s0.tracks[1].slices.gridCount == 32);
-    CHECK(s0.tracks[1].slices.extras.find("sp16.SliceData.grids") != nullptr);       // … and kept
+    CHECK(s0.tracks[1].slices.extras.find("sp16.SliceData.grids") != nullptr); // … and kept
     CHECK(im.has("guessed SliceData.grids read as (tag, frame) pairs"));
 
     const auto& t1 = s0.tracks[1];
@@ -214,11 +216,12 @@ TEST_CASE("prj import: full project — settings, tracks, FX, unknown strings ke
     REQUIRE(missing != nullptr);
     CHECK(missing->missing);
     CHECK(missing->id == "sp16:$Int0/%Tmp/missing.wav");
-    const auto pathOf = [&](int t) { return p.sampleRefs.find(s0.tracks[static_cast<std::size_t>(t)].playback.sample)->path; };
-    CHECK(s0.tracks[2].playback.sample == t0.playback.sample);        // the same URL: one pool entry
-    CHECK(pathOf(6) == pathOf(0));                                    // found by name (the same file)
-    CHECK(p.sampleRefs.find(s0.tracks[7].playback.sample)->missing);  // "../.." refused
-    CHECK(pathOf(8) == pathOf(0));                                    // unknown alias: Samples/ tried
+    const auto pathOf = [&](int t)
+    { return p.sampleRefs.find(s0.tracks[static_cast<std::size_t>(t)].playback.sample)->path; };
+    CHECK(s0.tracks[2].playback.sample == t0.playback.sample);       // the same URL: one pool entry
+    CHECK(pathOf(6) == pathOf(0));                                   // found by name (the same file)
+    CHECK(p.sampleRefs.find(s0.tracks[7].playback.sample)->missing); // "../.." refused
+    CHECK(pathOf(8) == pathOf(0));                                   // unknown alias: Samples/ tried
     CHECK(s0.tracks[3].mode == m::TrackMode::Midi);
     CHECK(s0.tracks[3].midi.notes[0] == 48);
     CHECK(s0.tracks[3].midi.velocity == 90);
@@ -226,15 +229,15 @@ TEST_CASE("prj import: full project — settings, tracks, FX, unknown strings ke
     CHECK(p.extras.find("sp16.node.MysteryData") != nullptr);
 
     // Report (FMT-042): every class of issue the fixture holds.
-    for (const char* line : {"enum-unmapped InsertFx.effectType='SuperFx'", "enum-unmapped LfoData.type='Pulse25'",
-                             "enum-unmapped TrackData.trackMode='Granular'", "sample-missing $Int0/%Tmp/missing.wav",
-                             "enum-unmapped step type code 9 (OQ-09)", "opaque-kept SliceData.grids",
-                             "opaque-kept ArrangementData.Sections: arrangement not imported (OQ-02)",
-                             "opaque-kept lock vct bits", "opaque-kept FX lock index byte", "unknown-node MysteryData",
-                             "unknown-prop TrackData.futureField", "clamped ProjectData.monitorVolume 300",
-                             "unsafe sample path refused", "sample found by file name only",
-                             "path alias %Other unknown", "unknown-prop MidiCc1Data.bPitchBend",
-                             "samples referenced=5 found=3 missing=2 byName=1"})
+    for (const char* line :
+         {"enum-unmapped InsertFx.effectType='SuperFx'", "enum-unmapped LfoData.type='Pulse25'",
+          "enum-unmapped TrackData.trackMode='Granular'", "sample-missing $Int0/%Tmp/missing.wav",
+          "enum-unmapped step type code 9 (OQ-09)", "opaque-kept SliceData.grids",
+          "opaque-kept ArrangementData.Sections: arrangement not imported (OQ-02)", "opaque-kept lock vct bits",
+          "opaque-kept FX lock index byte", "unknown-node MysteryData", "unknown-prop TrackData.futureField",
+          "clamped ProjectData.monitorVolume 300", "unsafe sample path refused", "sample found by file name only",
+          "path alias %Other unknown", "unknown-prop MidiCc1Data.bPitchBend",
+          "samples referenced=5 found=3 missing=2 byName=1"})
     {
         INFO(line);
         CHECK(im.has(line));
@@ -269,9 +272,9 @@ TEST_CASE("prj import: step types, every lock value class, FX locks, vct bits", 
 
     const auto* l = locksOf(pat, 4, 0);
     REQUIRE(l != nullptr);
-    CHECK(l->values[static_cast<std::size_t>(slotOf("track.volume"))] == 64.0f);       // raw (ordinal 15)
+    CHECK(l->values[static_cast<std::size_t>(slotOf("track.volume"))] == 64.0f);        // raw (ordinal 15)
     CHECK(l->values[static_cast<std::size_t>(slotOf("playback.start"))] == 1500000.0f); // frames, high part in 16
-    CHECK_FALSE(locked(l, slotOf("seq.retrigCount")));                                 // slot 16 consumed
+    CHECK_FALSE(locked(l, slotOf("seq.retrigCount")));                                  // slot 16 consumed
     CHECK(l->values[static_cast<std::size_t>(slotOf("env.attack"))] == 96.0f);          // k/127 (ordinal 5)
     CHECK(l->values[static_cast<std::size_t>(slotOf("playback.loop"))] == 1.0f);        // 127/127 → on
     CHECK(l->values[23] == Approx(0.5).margin(1e-6));                                   // FX1 k0
@@ -285,7 +288,7 @@ TEST_CASE("prj import: step types, every lock value class, FX locks, vct bits", 
 
     const auto* l2 = locksOf(pat, 5, 1);
     REQUIRE(l2 != nullptr);
-    CHECK(l2->values[static_cast<std::size_t>(slotOf("playback.loop"))] == 1.0f); // index form 5 clamped to on
+    CHECK(l2->values[static_cast<std::size_t>(slotOf("playback.loop"))] == 1.0f);     // index form 5 clamped to on
     CHECK(l2->values[static_cast<std::size_t>(slotOf("track.sendAmount"))] == 70.0f); // ordinal 13
     CHECK(pat.extras.find("sp16.step[5].track[1]")->value.find("\"vct\":{\"13\":2}") != std::string::npos);
 
@@ -299,8 +302,7 @@ TEST_CASE("prj import: step types, every lock value class, FX locks, vct bits", 
     stepRoundTrip(g, *im.project);
 }
 
-TEST_CASE("prj import: patterns by node suffix with gaps; absent scenes and patterns stay default (OQ-03)",
-          "[interop]")
+TEST_CASE("prj import: patterns by node suffix with gaps; absent scenes and patterns stay default (OQ-03)", "[interop]")
 {
     {
         INTEROP_FIXTURE(g, "full");
@@ -320,8 +322,8 @@ TEST_CASE("prj import: patterns by node suffix with gaps; absent scenes and patt
         auto im = import(g);
         const auto& p = *im.project;
         CHECK(p.scenes[0].patterns[1].steps[1][0].trigger == 15); // PatternData1 (scene × 16 + pattern)
-        CHECK(p.scenes[4].patterns[0].length == 16);               // PatternData64
-        CHECK(p.scenes[4].patterns[11].length == 12);              // PatternData75
+        CHECK(p.scenes[4].patterns[0].length == 16);              // PatternData64
+        CHECK(p.scenes[4].patterns[11].length == 12);             // PatternData75
         CHECK(p.scenes[0].patterns[0] == m::defaultPattern());
         CHECK(im.has("patterns=3 [1.2,5.1,5.12]"));
         CHECK(im.has("guessed PatternData suffix read as scene*16+pattern"));

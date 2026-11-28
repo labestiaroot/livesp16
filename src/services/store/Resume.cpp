@@ -15,7 +15,10 @@ bool isProjectJson(const juce::String& rel)
     return rel == "meta.json" || rel == "project.json" || (rel.startsWith("patterns/") && rel.endsWith(".json"));
 }
 
-bool hasProject(const juce::File& bundle) { return bundle.getChildFile("project.json").existsAsFile(); }
+bool hasProject(const juce::File& bundle)
+{
+    return bundle.getChildFile("project.json").existsAsFile();
+}
 
 void replaceMove(const juce::File& from, const juce::File& to)
 {
@@ -116,7 +119,7 @@ StartupDecision Resume::atStartup(bool resumeEnabled)
                             "resume copy was moved to System/crashed. A new project was started.";
                 return d;
             }
-            (void) write(*rec);
+            (void)write(*rec);
         }
     }
     if (! resumeEnabled || ! rec) // PRJ-022
@@ -137,7 +140,8 @@ StartupDecision Resume::atStartup(bool resumeEnabled)
         return d;
     }
     d.kind = StartupDecision::Kind::Resume;
-    d.newerAutosave = Autosave::newerThan(config_.autosaveDir, rec->project.getFileNameWithoutExtension(), rec->project);
+    d.newerAutosave =
+        Autosave::newerThan(config_.autosaveDir, rec->project.getFileNameWithoutExtension(), rec->project);
     return d;
 }
 
@@ -167,7 +171,7 @@ void Resume::settle()
     if (auto rec = read(); rec && rec->earlyExits != 0)
     {
         rec->earlyExits = 0;
-        (void) write(*rec);
+        (void)write(*rec);
     }
 }
 
@@ -206,7 +210,7 @@ void Resume::updateSelection(const Selection& selection)
     if (auto rec = read())
     {
         rec->selection = selection;
-        (void) write(*rec);
+        (void)write(*rec);
     }
 }
 

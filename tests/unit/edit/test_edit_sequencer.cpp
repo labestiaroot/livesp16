@@ -16,7 +16,8 @@
 
 namespace ce = core::edit;
 
-TEST_CASE("edit.sequencer: patterns pasted while playing are sequenced and chained at the exact frames", "[edit][engine]")
+TEST_CASE("edit.sequencer: patterns pasted while playing are sequenced and chained at the exact frames",
+          "[edit][engine]")
 {
     seqtest::Rig rig;
     edittest::Bus b(false);
@@ -25,16 +26,18 @@ TEST_CASE("edit.sequencer: patterns pasted while playing are sequenced and chain
     seqtest::put(p1, 4, 0);
     seqtest::put(p1, 9, 0);
     ui::input::scenes::SceneSync sceneSync(core::builtinParams(), rig.e->bridge());
-    core::commands::setBridge(b.bus, [&](const core::ChangeSet& c, const core::model::Project& p) {
-        ui::input::steps::forwardPatternChanges(c, p, rig.e->bridge());
-        sceneSync.onChange(c, p);
-    });
+    core::commands::setBridge(b.bus,
+                              [&](const core::ChangeSet& c, const core::model::Project& p)
+                              {
+                                  ui::input::steps::forwardPatternChanges(c, p, rig.e->bridge());
+                                  sceneSync.onChange(c, p);
+                              });
     ui::input::steps::forwardAllSequencer(b.project(), rig.e->bridge());
     rig.blocks(4);
-    auto* plan = new engine::scene::ChainPlan {};
+    auto* plan = new engine::scene::ChainPlan{};
     plan->length = 4;
     plan->patterns = {0, 1, 1, 3};
-    REQUIRE(rig.e->bridge().post(engine::ObjectSwap {engine::scene::kChainSlot, plan}));
+    REQUIRE(rig.e->bridge().post(engine::ObjectSwap{engine::scene::kChainSlot, plan}));
     REQUIRE(rig.play());
     rig.until(30000); // inside pattern 1's first pass (88 200 frames)
     ce::InlineWorkerPool pool;
@@ -51,7 +54,7 @@ TEST_CASE("edit.sequencer: patterns pasted while playing are sequenced and chain
     for (int pass = 0; pass < 5; ++pass)
     {
         const double start = 16 * step * pass; // 16 steps a pass
-        const std::vector<int> steps = passes[pass] == 3 ? std::vector<int> {2, 6} : std::vector<int> {0, 4, 9};
+        const std::vector<int> steps = passes[pass] == 3 ? std::vector<int>{2, 6} : std::vector<int>{0, 4, 9};
         for (const int s : steps)
             want.push_back(std::lround(start + s * step)); // from the first step's frame
     }

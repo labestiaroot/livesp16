@@ -104,7 +104,7 @@ TEST_CASE("m4panel.playback: SHIFT + push gives the rail the focus; SET SCALE, R
     f.settle();
     REQUIRE(m.shell().current().id == "track.playback");
     CHECK(m.shell().railFocus() == 1); // the remembered focus (UI-009)
-    turn(f, 5); // past GRID SNAP: the body gets the rotary back
+    turn(f, 5);                        // past GRID SNAP: the body gets the rotary back
     CHECK(m.shell().railFocus() == -1);
     turn(f, 2); // zoom: the focus stays on the body
     CHECK(m.shell().railFocus() == -1);
@@ -137,8 +137,7 @@ TEST_CASE("m4panel.amp: AMP ENVELOPE's SYNC toggle is reachable by SHIFT + push 
     CHECK(m.shell().popupDepth() == 1);
 }
 
-TEST_CASE("m4panel.set_slice: ADD / DELETE / GRID SLICE by the selector; past the rail the rotary zooms",
-          "[m4][panel]")
+TEST_CASE("m4panel.set_slice: ADD / DELETE / GRID SLICE by the selector; past the rail the rotary zooms", "[m4][panel]")
 {
     snapshot::Session session;
     M4Fixture m;
@@ -151,9 +150,8 @@ TEST_CASE("m4panel.set_slice: ADD / DELETE / GRID SLICE by the selector; past th
     REQUIRE(m.open("track.playback"));
     REQUIRE(m.open("track.playback.setSlice"));
     auto& f = m.f;
-    auto points = [] {
-        return cs::slicePoints(sc::settings(ui::m2::Session::instance().project(), 0, 4), 176400).count;
-    };
+    auto points = []
+    { return cs::slicePoints(sc::settings(ui::m2::Session::instance().project(), 0, 4), 176400).count; };
     REQUIRE(m.shell().railFocus() == 0); // ADD SLICE holds the focus on entry
     push(f);
     CHECK(points() == 17);
@@ -262,8 +260,8 @@ TEST_CASE("m4panel.pitch_range: UTILITY › TOUCH STRIP SETTING (PITCH RANGE) by
     const auto* list = dynamic_cast<const ui::ListPopup*>(m.shell().topPopup());
     REQUIRE(list != nullptr);
     CHECK(list->focusedItem() == ui::m4::pitchRangeIndex(session.project().ribbon)); // the current value ✓
-    turn(f, -20); // 1
-    turn(f, 2);   // 3
+    turn(f, -20);                                                                    // 1
+    turn(f, 2);                                                                      // 3
     push(f);
     CHECK(m.shell().popupDepth() == 0);
     CHECK(session.project().ribbon.pitchTopCents == 300);
@@ -276,7 +274,8 @@ TEST_CASE("m4panel.pitch_range: UTILITY › TOUCH STRIP SETTING (PITCH RANGE) by
     odd.pitchBottomCents = -200;
     odd.pitchTopCents = 700;
     ui::m4::pitchRangeText(odd, text, sizeof text);
-    CHECK(std::string_view(text) == "\xE2\x88\x92" "200 / +700 cents");
+    CHECK(std::string_view(text) == "\xE2\x88\x92"
+                                    "200 / +700 cents");
     CHECK(ui::m4::pitchRangeIndex(odd) == -1);
 }
 
@@ -316,7 +315,7 @@ TEST_CASE("m4panel.project: PROJECT › SAVE by the selector and push (the name 
     f.press(io::Control::SelectorPush);
     f.settle();
     REQUIRE(f.shell->popupDepth() == 1); // the first save asks for a name
-    f.press(io::Control::SelectorPush);   // the dialog's primary: SAVE
+    f.press(io::Control::SelectorPush);  // the dialog's primary: SAVE
     f.settle(4);
     CHECK(m2test::FakeProjectSource::instance().hasFile());
     CHECK(logged(f.log, "TOAST Saved"));
@@ -360,7 +359,7 @@ struct Document
     const core::model::Step& cell(int step0, int track0)
     {
         return core::commands::project(bus).scenes[0].patterns[0].steps[static_cast<std::size_t>(step0)]
-                                                                          [static_cast<std::size_t>(track0)];
+                                                                       [static_cast<std::size_t>(track0)];
     }
 };
 } // namespace

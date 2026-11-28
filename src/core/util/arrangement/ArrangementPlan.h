@@ -30,8 +30,8 @@
 
 namespace core::arrangement
 {
-inline constexpr int kMaxRows = 999;   // ARR-001
-inline constexpr int kMaxRepeats = 99; // ARR-002
+inline constexpr int kMaxRows = 999;                           // ARR-001
+inline constexpr int kMaxRepeats = 99;                         // ARR-002
 inline constexpr std::uint8_t kSwapScene = 0, kSwapIndex = 15; // SwapSlot::SceneConfig 0/15
 
 // One arranger row: 0-based scene and pattern, repeats 1–99, bpm > 0 = a fixed BPM, ≤ 0 = "--" (keep the tempo).
@@ -45,10 +45,10 @@ struct Section
 // always valid set: each field is checked on its own). position16 = sixteenths from the arrangement's start.
 struct SongStatus
 {
-    std::atomic<std::int32_t> row {-1};       // the playing row (0-based), −1 = the song does not play
-    std::atomic<std::int32_t> remaining {0};  // passes left in that row, the current one included (1 = last pass)
-    std::atomic<std::int32_t> position16 {0}; // song position in sixteenths (the SPP value, ARR-008)
-    std::atomic<std::int32_t> cued {0};       // the row Play starts from while stopped (SHIFT + push, ARR-004)
+    std::atomic<std::int32_t> row{-1};       // the playing row (0-based), −1 = the song does not play
+    std::atomic<std::int32_t> remaining{0};  // passes left in that row, the current one included (1 = last pass)
+    std::atomic<std::int32_t> position16{0}; // song position in sixteenths (the SPP value, ARR-008)
+    std::atomic<std::int32_t> cued{0};       // the row Play starts from while stopped (SHIFT + push, ARR-004)
 };
 static_assert(std::atomic<std::int32_t>::is_always_lock_free, "the song status must not need libatomic");
 
@@ -62,18 +62,19 @@ inline SongStatus& liveSongStatus() noexcept
 
 struct ArrangementPlan
 {
-    std::uint16_t count = 0;                // rows 0…999; 0 = no arrangement (song mode does nothing)
-    std::array<Section, kMaxRows> rows {};
+    std::uint16_t count = 0; // rows 0…999; 0 = no arrangement (song mode does nothing)
+    std::array<Section, kMaxRows> rows{};
     // startPpq16[i] = the sixteenth at which row i starts (from the pattern lengths when this plan was built);
     // startPpq16[count] = the song length. A step is a sixteenth (SEQ-002), so a row lasts repeats × length.
-    std::array<std::int64_t, kMaxRows + 1> startPpq16 {};
-    SongStatus* status = nullptr;           // where the engine publishes the song position (null = nowhere)
+    std::array<std::int64_t, kMaxRows + 1> startPpq16{};
+    SongStatus* status = nullptr; // where the engine publishes the song position (null = nowhere)
 
     // Row length of one pass, in sixteenths (the pattern length when this plan was built).
     std::int64_t passLength16(int row) const noexcept
     {
         const auto& r = rows[static_cast<std::size_t>(row)];
-        const std::int64_t span = startPpq16[static_cast<std::size_t>(row) + 1] - startPpq16[static_cast<std::size_t>(row)];
+        const std::int64_t span =
+            startPpq16[static_cast<std::size_t>(row) + 1] - startPpq16[static_cast<std::size_t>(row)];
         return r.repeats > 0 ? span / r.repeats : span;
     }
     // The row that contains sixteenth `pos` (binary search, ≤ 10 steps; −1 when outside the song).
@@ -98,6 +99,7 @@ static_assert(std::is_trivially_copyable_v<ArrangementPlan>, "the arrangement pl
 // SwapTable DestroyFn of the slot (message thread only: the retire queue calls it).
 inline void destroyArrangementPlan(const void* plan) noexcept
 {
-    delete static_cast<const ArrangementPlan*>(plan); // rt-ok: message thread only (the retire queue frees retired plans)
+    delete static_cast<const ArrangementPlan*>(
+        plan); // rt-ok: message thread only (the retire queue frees retired plans)
 }
 } // namespace core::arrangement

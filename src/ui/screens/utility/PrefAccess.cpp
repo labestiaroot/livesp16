@@ -2,6 +2,8 @@
 
 #include "ui/screens/utility/UtilityEnv.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -12,9 +14,14 @@ namespace st = services::settings;
 
 void PreferenceAccess::set(const core::ParamSpec& s, std::uint16_t scope, float v)
 {
-    inner_.set(s, scope, v);
+    const float clamped = s.clamp(v);
+    inner_.set(s, scope, clamped);
     if (st::persists(s))
-        prefs_.set(st::keyOf(s, scope), s.clamp(v));
+        prefs_.set(st::keyOf(s, scope), clamped);
+    if (s.id == "settings.lcdBrightness" && utilityEnv().setLcdBrightness)
+        utilityEnv().setLcdBrightness(std::clamp(static_cast<int>(std::lround(clamped)), 1, 5));
+    else if (s.id == "settings.touchDebounceFrames" && utilityEnv().setTouchDebounce)
+        utilityEnv().setTouchDebounce(std::clamp(static_cast<int>(std::lround(clamped)), 3, 4));
 }
 
 int applyPreferences(const st::Preferences& prefs, ParamAccess& values, const core::ParamRegistry& reg)

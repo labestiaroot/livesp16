@@ -8,9 +8,9 @@
 #pragma once
 
 #if defined(__linux__)
- #include <pthread.h>
+#include <pthread.h>
 #else
- #include <mutex>
+#include <mutex>
 #endif
 
 namespace core
@@ -21,7 +21,7 @@ public:
     PiMutex() noexcept;
     ~PiMutex();
     PiMutex(const PiMutex&) = delete;
-    PiMutex& operator= (const PiMutex&) = delete;
+    PiMutex& operator=(const PiMutex&) = delete;
 
     void lock() noexcept;
     bool try_lock() noexcept;

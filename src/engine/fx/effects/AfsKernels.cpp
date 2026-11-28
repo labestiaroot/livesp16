@@ -15,17 +15,17 @@ namespace engine::fx::dsp::afs
 // Odd-phase taps h[2j] of the 63-tap half-band prototype: 0.5·sinc(n/2)·kaiser(63, β = 8)(n), n = 2j − 31, normalised
 // so that Σ = 0.5 (generated with numpy, printed to 10 digits; the even phase is the centre tap 0.5).
 const float kHalfbandOdd[kPhaseTaps] = {
-    -2.401525086e-05f, 1.090362234e-04f, -2.935600618e-04f, 6.381063336e-04f, -1.222075923e-03f, 2.145908431e-03f,
-    -3.534414071e-03f, 5.543646654e-03f, -8.376209881e-03f, 1.231558223e-02f, -1.780469905e-02f, 2.563768360e-02f,
-    -3.748937911e-02f, 5.772404061e-02f, -1.024425021e-01f, 3.170728513e-01f, 3.170728513e-01f, -1.024425021e-01f,
-    5.772404061e-02f, -3.748937911e-02f, 2.563768360e-02f, -1.780469905e-02f, 1.231558223e-02f, -8.376209881e-03f,
-    5.543646654e-03f, -3.534414071e-03f, 2.145908431e-03f, -1.222075923e-03f, 6.381063336e-04f, -2.935600618e-04f,
-    1.090362234e-04f, -2.401525086e-05f};
+    -2.401525086e-05f, 1.090362234e-04f,  -2.935600618e-04f, 6.381063336e-04f,  -1.222075923e-03f, 2.145908431e-03f,
+    -3.534414071e-03f, 5.543646654e-03f,  -8.376209881e-03f, 1.231558223e-02f,  -1.780469905e-02f, 2.563768360e-02f,
+    -3.748937911e-02f, 5.772404061e-02f,  -1.024425021e-01f, 3.170728513e-01f,  3.170728513e-01f,  -1.024425021e-01f,
+    5.772404061e-02f,  -3.748937911e-02f, 2.563768360e-02f,  -1.780469905e-02f, 1.231558223e-02f,  -8.376209881e-03f,
+    5.543646654e-03f,  -3.534414071e-03f, 2.145908431e-03f,  -1.222075923e-03f, 6.381063336e-04f,  -2.935600618e-04f,
+    1.090362234e-04f,  -2.401525086e-05f};
 
 namespace
 {
-constexpr int kUpHist = kPhaseTaps - 1;  // 31
-constexpr int kEvenHist = kHalfK - 1;    // 15
+constexpr int kUpHist = kPhaseTaps - 1; // 31
+constexpr int kEvenHist = kHalfK - 1;   // 15
 
 struct Taps2 // the upsampler's taps 2·h (exact doubling)
 {
@@ -100,7 +100,8 @@ void upsample(HalfbandState& st, const float* inL, const float* inR, float* out)
     shiftHistory(st.up[1], kUpHist);
 }
 
-void ladder(LadderState& st, const LadderCoefs& cf, const float* in, const float* noise, float* out, bool twoPole) noexcept
+void ladder(LadderState& st, const LadderCoefs& cf, const float* in, const float* noise, float* out,
+            bool twoPole) noexcept
 {
     APP_FX_NOFUSE
     // L and R in the same sample loop (two independent chains, like the NEON lanes); per channel the operations and
@@ -259,7 +260,8 @@ void upsample(HalfbandState& st, const float* inL, const float* inR, float* out)
     shiftHistory(st.up[1], kUpHist);
 }
 
-void ladder(LadderState& st, const LadderCoefs& cf, const float* in, const float* noise, float* out, bool twoPole) noexcept
+void ladder(LadderState& st, const LadderCoefs& cf, const float* in, const float* noise, float* out,
+            bool twoPole) noexcept
 {
     float32x2_t s0 = {st.s[0][0], st.s[0][1]}, s1 = {st.s[1][0], st.s[1][1]}, s2 = {st.s[2][0], st.s[2][1]},
                 s3 = {st.s[3][0], st.s[3][1]};

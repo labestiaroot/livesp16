@@ -43,7 +43,7 @@ struct StripRecordState
     int position = 0;              // 0 (bottom) … 127 (top)
     std::uint16_t tracks = 0;      // bit t = the strip acts on track t
     std::uint16_t record = 0xFFFF; // bit t = track t records (its MOTION RECORD, or the extension switch)
-    std::array<float, 16> pitch {}; // each track's stored playback.pitch (semitones): PITCH locks are this + bend
+    std::array<float, 16> pitch{}; // each track's stored playback.pitch (semitones): PITCH locks are this + bend
 };
 
 struct LockWrite
@@ -52,7 +52,7 @@ struct LockWrite
     core::model::LockSlot slot = 0;
     float value = 0; // the slot's parameter units
     const core::ParamSpec* spec = nullptr;
-    friend bool operator== (const LockWrite&, const LockWrite&) = default;
+    friend bool operator==(const LockWrite&, const LockWrite&) = default;
 };
 
 class StripHeld
@@ -71,7 +71,7 @@ private:
     std::uint16_t sticky_ = 0;
     static constexpr std::array<std::int8_t, 16> filled() noexcept
     {
-        std::array<std::int8_t, 16> a {};
+        std::array<std::int8_t, 16> a{};
         a.fill(-1);
         return a;
     }
@@ -96,7 +96,7 @@ private:
 
     const core::ParamRegistry& registry_;
     const core::ParamSpec* pitch_ = nullptr;
-    std::array<std::array<Last, core::model::kLockSlots>, core::model::kTracks> last_ {};
+    std::array<std::array<Last, core::model::kLockSlots>, core::model::kTracks> last_{};
     bool touching_ = false;
 };
 } // namespace ui::input::ext

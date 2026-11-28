@@ -23,11 +23,13 @@ TEST_CASE("SPSC queue across two threads", "[spsc]")
 {
     core::SpscQueue<std::uint32_t, 256> q;
     constexpr std::uint32_t count = 200000;
-    std::thread producer([&] {
-        for (std::uint32_t i = 0; i < count;)
-            if (q.push(i))
-                ++i;
-    });
+    std::thread producer(
+        [&]
+        {
+            for (std::uint32_t i = 0; i < count;)
+                if (q.push(i))
+                    ++i;
+        });
     std::uint32_t expected = 0, v = 0;
     bool inOrder = true;
     while (expected < count)

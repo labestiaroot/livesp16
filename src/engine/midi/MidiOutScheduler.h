@@ -34,9 +34,10 @@ public:
               int owner = -1) noexcept;
     void noteOff(int port, int ch, int note, std::int64_t sampleTime) noexcept;
     void cc(int port, int ch, int cc, int value, std::int64_t sampleTime) noexcept;
-    void message(int port, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int size, std::int64_t sampleTime) noexcept;
-    void allNotesOff(int port) noexcept;   // hanging-note guard: every sounding note of the port, at the block start
-    void allNotesOff() noexcept;           // every port
+    void message(int port, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int size,
+                 std::int64_t sampleTime) noexcept;
+    void allNotesOff(int port) noexcept;    // hanging-note guard: every sounding note of the port, at the block start
+    void allNotesOff() noexcept;            // every port
     void trackNotesOff(int track) noexcept; // the sounding notes a track started (its mode left MIDI)
     // The pending Note Offs due in this block, then the block's messages sorted by time → the hub.
     void endBlock() noexcept;
@@ -71,7 +72,7 @@ private:
     std::array<core::midi::MidiOutEvent, kMaxBlockEvents> events_;
     std::array<PendingOff, kMaxPendingOffs> offs_;
     int numEvents_ = 0, numOffs_ = 0;
-    std::array<std::array<std::uint32_t, 4>, kPorts * 16> sounding_ {};
+    std::array<std::array<std::uint32_t, 4>, kPorts * 16> sounding_{};
     std::uint64_t dropped_ = 0, sent_ = 0;
 };
 } // namespace engine::midi

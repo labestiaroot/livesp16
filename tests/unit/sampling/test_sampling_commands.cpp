@@ -24,7 +24,7 @@ TEST_CASE("sampling.commands: a take replaces the track as RECORDED TEMP.; disca
 {
     core::CommandBus bus;
     core::commands::replaceProject(bus, core::model::newDefaultProject());
-    const SampleRef kick {"sha256:k", "$Lib/Samples/kick.wav", "kick", false, {}};
+    const SampleRef kick{"sha256:k", "$Lib/Samples/kick.wav", "kick", false, {}};
     bus.execute(core::commands::library::loadSample(2, 7, kick, {30000, false}));
     auto& t = track(bus, 2, 7);
     t.playback.start = 100;
@@ -34,7 +34,7 @@ TEST_CASE("sampling.commands: a take replaces the track as RECORDED TEMP.; disca
     CHECK(replaced.ref->id == "sha256:k");
     CHECK(replaced.start == 100);
 
-    const SampleRef take {"sha256:t", "$Lib/Recordings/REC 001.wav", "REC 001.wav", false, {}};
+    const SampleRef take{"sha256:t", "$Lib/Recordings/REC 001.wav", "REC 001.wav", false, {}};
     bus.execute(sc::assignTake(2, 7, take, {176400, true}));
     CHECK(track(bus, 2, 7).playback.sample.id == "sha256:t");
     CHECK(track(bus, 2, 7).playback.length == 176400);
@@ -50,16 +50,17 @@ TEST_CASE("sampling.commands: a take replaces the track as RECORDED TEMP.; disca
     CHECK(track(bus, 2, 7).playback.sample.id == "sha256:t");
 }
 
-TEST_CASE("sampling.commands: save & replace assigns the saved file; unload clears the track; discard on an empty track",
-          "[sampling][commands]")
+TEST_CASE(
+    "sampling.commands: save & replace assigns the saved file; unload clears the track; discard on an empty track",
+    "[sampling][commands]")
 {
     core::CommandBus bus;
     core::commands::replaceProject(bus, core::model::newDefaultProject());
     const auto empty = sc::replacedOf(core::commands::project(bus), 0, 0);
     CHECK_FALSE(empty.ref.has_value());
-    const SampleRef take {"sha256:t", "$Lib/Recordings/REC 001.wav", "REC 001.wav", false, {}};
+    const SampleRef take{"sha256:t", "$Lib/Recordings/REC 001.wav", "REC 001.wav", false, {}};
     bus.execute(sc::assignTake(0, 0, take, {1000, false}));
-    const SampleRef saved {"sha256:s", "$Lib/Samples/REC 001 cut.wav", "REC 001 cut.wav", false, {}};
+    const SampleRef saved{"sha256:s", "$Lib/Samples/REC 001 cut.wav", "REC 001 cut.wav", false, {}};
     bus.execute(sc::saveAndReplace(0, 0, saved, {500, false}));
     CHECK(track(bus, 0, 0).playback.sample.id == "sha256:s");
     CHECK_FALSE(sc::isRecordedTemp(core::commands::project(bus), 0, 0));

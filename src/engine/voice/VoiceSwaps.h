@@ -28,7 +28,10 @@ inline SwapSlot trackSampleSlot(int scene, int track) noexcept
 {
     return {SwapSlot::TrackSample, static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(track & 15)};
 }
-inline SwapSlot previewSlot() noexcept { return {SwapSlot::Preview, 0, 0}; }
+inline SwapSlot previewSlot() noexcept
+{
+    return {SwapSlot::Preview, 0, 0};
+}
 
 // The SampleBuffer behind an installed slot pointer (Engine::installed / SwapTable::get), null when none.
 inline const core::audio::SampleBuffer* asSampleBuffer(const void* installed) noexcept

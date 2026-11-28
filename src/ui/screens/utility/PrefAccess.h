@@ -14,8 +14,7 @@ namespace ui::utility
 class PreferenceAccess final : public ParamAccess
 {
 public:
-    PreferenceAccess(ParamAccess& inner, services::settings::Preferences& prefs) noexcept
-        : inner_(inner), prefs_(prefs)
+    PreferenceAccess(ParamAccess& inner, services::settings::Preferences& prefs) noexcept : inner_(inner), prefs_(prefs)
     {
     }
     float get(const core::ParamSpec& s, std::uint16_t scope) const override { return inner_.get(s, scope); }

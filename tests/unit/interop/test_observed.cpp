@@ -21,7 +21,10 @@ using Catch::Approx;
 
 namespace
 {
-int slotOf(std::string_view id) { return core::commands::sequencer::lockSlotOf(*core::builtinParams().find(id)); }
+int slotOf(std::string_view id)
+{
+    return core::commands::sequencer::lockSlotOf(*core::builtinParams().find(id));
+}
 bool has(const services::store::ImportReport& r, std::string_view text)
 {
     for (const auto* list : {&r.warnings, &r.unmapped})
@@ -47,7 +50,16 @@ TEST_CASE("prj observed: the encodings of a real 1.6x project map without unknow
     auto r = importProjectFile(g.prj, {}, report);
     REQUIRE(r);
     const auto& p = *r.value();
-    INFO([&] { std::string all; for (const auto& l : report.warnings) all += l + "\n"; for (const auto& l : report.unmapped) all += l + "\n"; return all; }());
+    INFO(
+        [&]
+        {
+            std::string all;
+            for (const auto& l : report.warnings)
+                all += l + "\n";
+            for (const auto& l : report.unmapped)
+                all += l + "\n";
+            return all;
+        }());
 
     // Nothing unknown, nothing out of range, no validate problem, no per-sample path guess.
     CHECK_FALSE(anyStartsWith(report, "unknown-prop "));
@@ -69,10 +81,10 @@ TEST_CASE("prj observed: the encodings of a real 1.6x project map without unknow
     CHECK(has(report, "guessed ProjectData.padQuantizeUnit packed hi/lo 1/16"));
 
     const auto& s0 = p.scenes[0];
-    CHECK(s0.colour == 0);                                        // −1 = none: the default colour
+    CHECK(s0.colour == 0);                                          // −1 = none: the default colour
     CHECK(s0.extras.find("sp16.SceneData.colourIndex") != nullptr); // … the stored −1 kept for the exporter
     const auto& t0 = s0.tracks[0];
-    CHECK(t0.chokeGroup == 0); // −1 = none
+    CHECK(t0.chokeGroup == 0);                                     // −1 = none
     CHECK(t0.playback.stretchMode == m::StretchMode::MasterTempo); // "MT"
     // Stored k/127 (float32 widened): the model's own k/128 form of index k.
     CHECK(t0.ampEnv.attack == core::ampenv::storedFromIndex(10));
@@ -85,17 +97,17 @@ TEST_CASE("prj observed: the encodings of a real 1.6x project map without unknow
     CHECK(t0.insertFx[1].type == m::EffectType::LoFi);
     CHECK(t0.insertFx[1].type1 == 1); // LP
     CHECK(t0.insertFx[1].type2 == 0); // PRE
-    CHECK_FALSE(s0.masterFx.bypass); // FX-046: the stored bBypass = true loads off, kept silently for the exporter
+    CHECK_FALSE(s0.masterFx.bypass);  // FX-046: the stored bBypass = true loads off, kept silently for the exporter
     CHECK(s0.masterFx.extras.find("sp16.MasterFx.bBypass") != nullptr);
     CHECK_FALSE(has(report, "MasterFx.bBypass"));
     CHECK(t0.lfo.triggerOn == m::LfoTriggerOn::Step);
     CHECK(t0.lfo.extras.find("sp16.LfoData.triggerOn")->value == "Full");
     CHECK(t0.seq.retriggerSpeed == static_cast<int>(m::RetriggerSpeed::Quarter)); // 1/4
     const auto def = m::defaultTrack(0);
-    CHECK(t0.seq.stepShiftArea == def.seq.stepShiftArea);                        // −1 = none: the default
-    CHECK(t0.midi.mode == def.midi.mode);                                        // −1 = none: the default
-    CHECK(t0.midi.notes[1] == 0);                                                // 0 = off
-    CHECK(t0.midi.length == 1.0);                                                // 4 quarter steps
+    CHECK(t0.seq.stepShiftArea == def.seq.stepShiftArea); // −1 = none: the default
+    CHECK(t0.midi.mode == def.midi.mode);                 // −1 = none: the default
+    CHECK(t0.midi.notes[1] == 0);                         // 0 = off
+    CHECK(t0.midi.length == 1.0);                         // 4 quarter steps
 
     const auto& t1 = s0.tracks[1];
     CHECK(t1.playback.stretchMode == m::StretchMode::Resample); // "RS" by analogy
@@ -118,7 +130,7 @@ TEST_CASE("prj observed: the encodings of a real 1.6x project map without unknow
     const auto& t3 = s0.tracks[3];
     CHECK(t3.chokeGroup == 3);
     CHECK(t3.mode == m::TrackMode::Midi);
-    CHECK(t3.midi.cc1[0] == m::MidiCcParam {20, 64, true});
+    CHECK(t3.midi.cc1[0] == m::MidiCcParam{20, 64, true});
     CHECK(t3.midi.pitchBendActive);
     CHECK(t3.midi.cc2[5].active);
     CHECK(t3.midi.cc2[0].cc == 71);
@@ -136,9 +148,10 @@ TEST_CASE("prj observed: the encodings of a real 1.6x project map without unknow
 
     // Steps: full velocity (the record has none), the observed lock ordinals.
     const auto& pat = s0.patterns[0];
-    for (const auto [step, track] : {std::pair {0, 0}, {4, 0}, {8, 0}, {12, 0}, {2, 1}, {10, 1}})
+    for (const auto [step, track] : {std::pair{0, 0}, {4, 0}, {8, 0}, {12, 0}, {2, 1}, {10, 1}})
         CHECK(pat.steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)].value2 == 127);
-    auto lock = [&](int step, int track, std::string_view id) {
+    auto lock = [&](int step, int track, std::string_view id)
+    {
         const auto& c = pat.steps[static_cast<std::size_t>(step)][static_cast<std::size_t>(track)];
         REQUIRE(c.lockIndex != m::Step::kNoLocks);
         const auto& l = pat.locks[c.lockIndex];
@@ -170,6 +183,6 @@ TEST_CASE("prj observed: the encodings of a real 1.6x project map without unknow
     CHECK(pat.extras.find("sp16.PatternData.value2") == nullptr);
     for (int k = 0; k < 1024; ++k)
         if (records.value()[static_cast<std::size_t>(k)].programmed())
-            CHECK(records.value()[static_cast<std::size_t>(k)].namesPosition(stepOfRecord(static_cast<std::size_t>(k)),
-                                                                             trackOfRecord(static_cast<std::size_t>(k))));
+            CHECK(records.value()[static_cast<std::size_t>(k)].namesPosition(
+                stepOfRecord(static_cast<std::size_t>(k)), trackOfRecord(static_cast<std::size_t>(k))));
 }
