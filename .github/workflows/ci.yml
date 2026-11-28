@@ -198,6 +198,12 @@ jobs:
             test -f "$LV2_INC/lv2/atom/atom.h" && test -f "$LV2_INC/lv2/core/lv2.h"
             echo "LV2_INC=$LV2_INC"
 
+            printf "%s\n" \
+              "#include <lv2/atom/atom.h>" \
+              "#ifndef LV2_ATOM_BODY_CONST" \
+              "#define LV2_ATOM_BODY_CONST(atom) ((const void*)((const uint8_t*)(atom) + sizeof(LV2_Atom)))" \
+              "#endif" > "$work_tmp/mda_compat.h"
+
             # 1. Cross-build mda.lv2 (36 classic synths & FX)
             MDA=/lv2-src/mda-lv2
             OUT_MDA=/work/out/armel/lv2/mda.lv2
@@ -217,6 +223,7 @@ jobs:
                 -DPLUGIN_URI_SUFFIX="\"${p}\"" \
                 -DPLUGIN_HEADER="\"../src/mda${p}.h\"" \
                 -I"$LV2_INC" -I"$MDA/lvz" -I"$MDA/src" \
+                -include "$work_tmp/mda_compat.h" \
                 "$MDA/lvz/wrapper.cpp" "$MDA/src/mda${p}.cpp" \
                 -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed -lm \
                 -o "$OUT_MDA/${p}.so"
@@ -233,6 +240,7 @@ jobs:
               make -C "$DARC" -j"$(nproc)" \
               BUILDOPENGL=no BUILDJACKAPP=no INLINEDISPLAY=no \
               CC=arm-linux-gnueabi-gcc STRIP=arm-linux-gnueabi-strip \
+              OPTIMIZATIONS="-fomit-frame-pointer -O3 -fno-finite-math-only -DNDEBUG" \
               CFLAGS="-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -fPIC -fvisibility=hidden -DNDEBUG -I$LV2_INC" \
               LDFLAGS="-static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed" \
               LV2DIR="" DESTDIR=/work/out/armel/lv2 install-bin
