@@ -331,7 +331,7 @@ Result<AudioFileInfo> probeFlac(juce::InputStream& s, std::int64_t fileSize)
     const std::uint8_t blockType = hdr[0] & 0x7Fu;
     const std::uint32_t blockLen =
         (static_cast<std::uint32_t>(hdr[1]) << 16) | (static_cast<std::uint32_t>(hdr[2]) << 8) | hdr[3];
-    if (blockType != 0 || blockLen < 34 || static_cast<std::int64_t>(8 + blockLen) > fileSize)
+    if (blockType != 0 || blockLen != 34 || static_cast<std::int64_t>(8 + blockLen) > fileSize)
         return damaged("FLAC STREAMINFO");
 
     unsigned char si[34];
@@ -341,6 +341,12 @@ Result<AudioFileInfo> probeFlac(juce::InputStream& s, std::int64_t fileSize)
     const int maxBlock = be16(si + 2);
     if (minBlock < 16 || maxBlock < minBlock || maxBlock > 65535)
         return damaged("FLAC block size");
+    const std::uint32_t minFrame =
+        (static_cast<std::uint32_t>(si[4]) << 16) | (static_cast<std::uint32_t>(si[5]) << 8) | si[6];
+    const std::uint32_t maxFrame =
+        (static_cast<std::uint32_t>(si[7]) << 16) | (static_cast<std::uint32_t>(si[8]) << 8) | si[9];
+    if (minFrame > 0 && maxFrame > 0 && maxFrame < minFrame)
+        return damaged("FLAC frame size");
 
     const std::uint32_t rate = (static_cast<std::uint32_t>(si[10]) << 12) | (static_cast<std::uint32_t>(si[11]) << 4) |
                                (static_cast<std::uint32_t>(si[12]) >> 4);

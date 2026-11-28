@@ -78,7 +78,8 @@ Result<void> decodeFlacStream(juce::InputStream& stream, const AudioFileInfo& in
     if (reader->numChannels != static_cast<unsigned int>(info.channels) ||
         (reader->bitsPerSample != 16 && reader->bitsPerSample != 24) ||
         reader->bitsPerSample != static_cast<unsigned int>(info.bitsPerSample) || reader->sampleRate < 1000.0 ||
-        reader->sampleRate > 192000.0 || std::llround(reader->sampleRate) != std::llround(info.sampleRate))
+        reader->sampleRate > 192000.0 || std::llround(reader->sampleRate) != std::llround(info.sampleRate) ||
+        reader->lengthInSamples <= 0 || frames > static_cast<std::int64_t>(reader->lengthInSamples))
         return Result<void>::failure("Unsupported format (or copy-protected)", "FLAC stream parameters out of range");
 
     constexpr std::int64_t kFlacChunkFrames = 16384;
@@ -153,9 +154,15 @@ Result<DecodedAudio> Decoder::decode(juce::InputStream& stream, double engineRat
     const std::int64_t outFrames = outFramesFor(info, frames, engineRate);
     const std::size_t bytes = core::audio::sampleBufferBytesFor(outFrames, channels);
     const std::size_t scratch = resample ? static_cast<std::size_t>(frames) * sizeof(float) * channels : 0;
-    if (bytes == 0 || (options.limitBytes > 0 && bytes + scratch > static_cast<std::size_t>(options.limitBytes)))
+    const bool overflow = scratch > std::numeric_limits<std::size_t>::max() - bytes;
+    const std::size_t totalBytes = overflow ? std::numeric_limits<std::size_t>::max() : (bytes + scratch);
+    constexpr std::size_t kFlacSanityCapBytes = 512ULL * 1024ULL * 1024ULL;
+    const bool flacBomb =
+        info.container == AudioContainer::Flac && totalBytes > kFlacSanityCapBytes && info.dataBytes < 1024LL * 1024LL;
+    if (bytes == 0 || overflow || flacBomb ||
+        (options.limitBytes > 0 && totalBytes > static_cast<std::size_t>(options.limitBytes)))
         return Result<DecodedAudio>::failure("Not enough memory for this sample",
-                                             std::to_string(bytes + scratch) + " bytes needed");
+                                             std::to_string(totalBytes) + " bytes needed");
 
     report.partial = frames < info.frames;
     report.truncated = info.truncated;

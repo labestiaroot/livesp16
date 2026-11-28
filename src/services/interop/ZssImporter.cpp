@@ -32,6 +32,21 @@ bool hasTraversal(std::string_view s) noexcept
     return false;
 }
 
+bool isUnsafeAbsolutePath(std::string_view s) noexcept
+{
+    if (s.empty())
+        return false;
+    if (s.rfind("/zynthian/", 0) == 0 || s.rfind("file:///zynthian/", 0) == 0)
+        return false;
+    if (s[0] == '/' || s[0] == '\\')
+        return true;
+    if (s.size() >= 2 && std::isalpha(static_cast<unsigned char>(s[0])) && s[1] == ':')
+        return true;
+    if (s.rfind("file://", 0) == 0)
+        return true;
+    return false;
+}
+
 bool hasForbiddenKeys(const juce::DynamicObject& obj)
 {
     const auto& props = obj.getProperties();
@@ -165,7 +180,7 @@ core::Result<ZssImportResult> ZssImporter::importFromFile(const juce::File& file
         return core::Result<ZssImportResult>::failure("ZSS snapshot exceeds 4 MiB limit",
                                                       file.getFullPathName().toStdString());
     juce::MemoryBlock mb;
-    if (! file.loadFileAsData(mb))
+    if (! file.loadFileAsData(mb) || mb.getSize() > kMaxBytes)
         return core::Result<ZssImportResult>::failure("Failed to read ZSS snapshot",
                                                       file.getFullPathName().toStdString());
     std::string text(static_cast<const char*>(mb.getData()), mb.getSize());
@@ -199,7 +214,7 @@ core::Result<ZssImportResult> ZssImporter::importFromJson(std::string_view jsonT
             return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
                                                           "last_snapshot_fpath must be string");
         const std::string snapPath = rprops["last_snapshot_fpath"].toString().toStdString();
-        if (hasNul(snapPath) || hasTraversal(snapPath))
+        if (hasNul(snapPath) || hasTraversal(snapPath) || isUnsafeAbsolutePath(snapPath))
             return core::Result<ZssImportResult>::failure("Path traversal rejected in last_snapshot_fpath", snapPath);
         if (resolver_ != nullptr && ! resolver_->zynDataDir().empty())
         {
@@ -329,13 +344,16 @@ core::Result<ZssImportResult> ZssImporter::importFromJson(std::string_view jsonT
                         if (psp.contains("preset_info") && ! psp["preset_info"].isVoid())
                         {
                             const auto* pInfo = psp["preset_info"].getArray();
-                            if (pInfo == nullptr)
+                            if (pInfo == nullptr || pInfo->size() > 32)
                                 return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
                                                                               "preset_info must be array or null");
-                            if (pInfo->size() >= 1 && (*pInfo)[0].isString())
+                            if (pInfo->size() >= 1 && ! (*pInfo)[0].isVoid())
                             {
+                                if (! (*pInfo)[0].isString())
+                                    return core::Result<ZssImportResult>::failure(
+                                        "ERR_INVALID_ZSS_SNAPSHOT", "preset_info[0] must be string or null");
                                 const std::string pUri = (*pInfo)[0].toString().toStdString();
-                                if (hasNul(pUri) || hasTraversal(pUri))
+                                if (hasNul(pUri) || hasTraversal(pUri) || isUnsafeAbsolutePath(pUri))
                                     return core::Result<ZssImportResult>::failure(
                                         "Path traversal rejected in preset_info", pUri);
                                 if (resolver_ != nullptr && ! resolver_->zynDataDir().empty() &&
@@ -350,12 +368,15 @@ core::Result<ZssImportResult> ZssImporter::importFromJson(std::string_view jsonT
                                 else
                                     presetUri = pUri;
                             }
-                            if (pInfo->size() >= 3 && (*pInfo)[2].isString())
+                            if (pInfo->size() >= 3 && ! (*pInfo)[2].isVoid())
                             {
+                                if (! (*pInfo)[2].isString())
+                                    return core::Result<ZssImportResult>::failure(
+                                        "ERR_INVALID_ZSS_SNAPSHOT", "preset_info[2] must be string or null");
                                 plug.presetKey = (*pInfo)[2].toString().toStdString();
-                                if (hasNul(plug.presetKey))
+                                if (hasNul(plug.presetKey) || hasTraversal(plug.presetKey))
                                     return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
-                                                                                  "NUL in presetKey");
+                                                                                  "Unsafe presetKey");
                             }
                         }
 
@@ -366,11 +387,15 @@ core::Result<ZssImportResult> ZssImporter::importFromJson(std::string_view jsonT
                                 return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
                                                                               "controllers must be object");
                             const auto& cprops = ctrlObj->getProperties();
+                            if (cprops.size() > 512)
+                                return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
+                                                                              "Too many controller entries");
                             for (int c = 0; c < cprops.size(); ++c)
                             {
                                 const std::string cname = cprops.getName(c).toString().toStdString();
                                 if (cname.empty() || hasNul(cname))
-                                    continue;
+                                    return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
+                                                                                  "Invalid controller key");
                                 const auto* cvalObj = cprops.getValueAt(c).getDynamicObject();
                                 if (cvalObj == nullptr || hasForbiddenKeys(*cvalObj))
                                     return core::Result<ZssImportResult>::failure("ERR_INVALID_ZSS_SNAPSHOT",
@@ -388,10 +413,13 @@ core::Result<ZssImportResult> ZssImporter::importFromJson(std::string_view jsonT
                     // Authoritative cpuTier / allowInRack64 / URI verification against ZynCatalog
                     if (const auto* cat = lookupCatalogEntry(catalog_, rawName, presetUri))
                     {
+                        if (cat->cpuTier != "S" && cat->cpuTier != "A" && cat->cpuTier != "B")
+                            return core::Result<ZssImportResult>::failure("ERR_CELL_MACHINE_EXCEEDS_DSP_BUDGET",
+                                                                          cat->uri);
                         plug.uri = cat->uri;
                         plug.backend = cat->backend;
                         plug.cpuTier = cat->cpuTier;
-                        plug.allowInRack64 = cat->allowInRack64;
+                        plug.allowInRack64 = cat->allowInRack64 && (cat->cpuTier != "B");
                     }
                     else if (! presetUri.empty() && plug.uri.empty())
                     {

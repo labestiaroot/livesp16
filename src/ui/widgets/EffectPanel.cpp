@@ -366,13 +366,17 @@ void EffectPanel::paintHeader(DrawList& dl, const UiContext& ctx) const
     EffectIcon::draw(dl, iconIdFor(effect_->id), 40, 168, 40, p.text1);
     auto caption = caption_.view();
     auto name = effect_->name;
+    std::string loadedNameStorage;
     char shortened[512];
     if (effect_->id == "plugin")
     {
         const auto loaded = plugin::environment().pluginAccess().effectPlugin(slot_, scene(), track());
         if (! loaded.name.empty())
-            name = TrackTile::middleTruncate(loaded.name, kPresets.x - 108, TextStyleId::Title, ctx.measure, shortened,
-                                             sizeof shortened);
+        {
+            loadedNameStorage = loaded.name;
+            name = TrackTile::middleTruncate(loadedNameStorage, kPresets.x - 108, TextStyleId::Title, ctx.measure,
+                                             shortened, sizeof shortened);
+        }
         if (! loaded.loaded)
             caption = "PLUGIN UNAVAILABLE";
     }

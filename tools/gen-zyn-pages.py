@@ -101,24 +101,16 @@ CURATED_META: Dict[str, Dict[str, Any]] = {
 
 
 # Standalone curated definitions used when dist/re-workspace/zynthian-upstream is absent (e.g. CI).
-try:
-    import identity as _project_identity
-except ImportError:
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-    import identity as _project_identity
-
-_PROJECT_NAME = _project_identity.read()["NAME"]
-
 EMBEDDED_PLUGINS: List[Dict[str, Any]] = [
     {
-        "uri": f"urn:{_PROJECT_NAME}:tier_s:sfizz",
+        "uri": "urn:tier_s:sfizz",
         "name": "Sfizz SFZ",
         "backend": "tier_s",
         "category": "Sampler",
         "cpuTier": "S",
         "allowInRack64": True,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "midnam": "SFZ-TR808",
         "controlPorts": [
             {"index": 0, "symbol": "volume", "name": "Volume", "group": "MAIN", "displayPriority": 300,
@@ -132,14 +124,14 @@ EMBEDDED_PLUGINS: List[Dict[str, Any]] = [
         ],
     },
     {
-        "uri": f"urn:{_PROJECT_NAME}:tier_s:fluidsynth",
+        "uri": "urn:tier_s:fluidsynth",
         "name": "FluidSynth SF2",
         "backend": "tier_s",
         "category": "Sampler",
         "cpuTier": "S",
         "allowInRack64": True,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "midnam": "GM-Drumkits",
         "controlPorts": [
             {"index": 0, "symbol": "gain", "name": "Gain", "group": "MAIN", "displayPriority": 300,
@@ -153,14 +145,14 @@ EMBEDDED_PLUGINS: List[Dict[str, Any]] = [
         ],
     },
     {
-        "uri": f"urn:{_PROJECT_NAME}:tier_s:aeolus",
+        "uri": "urn:tier_s:aeolus",
         "name": "Aeolus Organ",
         "backend": "tier_s",
         "category": "Synth",
         "cpuTier": "S",
         "allowInRack64": False,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "controlPorts": [
             {"index": 0, "symbol": "volume", "name": "Volume", "group": "MAIN", "displayPriority": 300,
              "default": 0.8, "min": 0.0, "max": 1.0, "isLog": False, "isInt": False, "isToggle": False},
@@ -171,14 +163,14 @@ EMBEDDED_PLUGINS: List[Dict[str, Any]] = [
         ],
     },
     {
-        "uri": f"urn:{_PROJECT_NAME}:tier_s:libpd",
+        "uri": "urn:tier_s:libpd",
         "name": "PureData Patch",
         "backend": "tier_s",
         "category": "Synth",
         "cpuTier": "S",
         "allowInRack64": True,
         "hasSidechain": True,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "controlPorts": [
             {"index": 0, "symbol": "macro_1", "name": "Macro 1", "group": "MACROS", "displayPriority": 300,
              "default": 0.5, "min": 0.0, "max": 1.0, "isLog": False, "isInt": False, "isToggle": False},
@@ -229,7 +221,7 @@ EMBEDDED_LV2_FALLBACK: List[Dict[str, Any]] = [
         "cpuTier": "S",
         "allowInRack64": True,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "controlPorts": [
             {"index": 0, "symbol": "waveform", "name": "Waveform", "group": "Main - Filter", "displayPriority": 299,
              "default": 1.0, "min": 0.0, "max": 1.0, "isLog": False, "isInt": False, "isToggle": False},
@@ -265,7 +257,7 @@ EMBEDDED_LV2_FALLBACK: List[Dict[str, Any]] = [
         "cpuTier": "S",
         "allowInRack64": True,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "controlPorts": [
             {"index": 2, "symbol": "cutoff", "name": "Cutoff", "group": "GENERAL", "displayPriority": 100,
              "default": 1.0, "min": 0.0, "max": 1.0, "isLog": False, "isInt": False, "isToggle": False},
@@ -285,7 +277,7 @@ EMBEDDED_LV2_FALLBACK: List[Dict[str, Any]] = [
         "cpuTier": "A",
         "allowInRack64": False,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "controlPorts": [
             {"index": 0, "symbol": "volume", "name": "Volume", "group": "MAIN", "displayPriority": 100,
              "default": 0.5, "min": 0.0, "max": 1.0, "isLog": False, "isInt": False, "isToggle": False},
@@ -303,7 +295,7 @@ EMBEDDED_LV2_FALLBACK: List[Dict[str, Any]] = [
         "cpuTier": "A",
         "allowInRack64": True,
         "hasSidechain": False,
-        "midiFxCapable": True,
+        "midiFxCapable": False,
         "midnam": "AVL-Drumkits",
         "controlPorts": [
             {"index": 0, "symbol": "gain", "name": "Gain", "group": "MAIN", "displayPriority": 100,
@@ -357,7 +349,7 @@ def short_label(name: str) -> str:
     no_space = compact.replace(" ", "")
     if len(no_space) <= MAX_LABEL_LEN:
         return no_space
-    # Remove vowels from the middle if still > 8, keeping first char
+    # Remove vowels from the middle if still > 8, keeping first cha
     words = compact.split()
     if len(words) >= 2:
         merged = words[0][:4] + words[1][:4]
@@ -755,7 +747,7 @@ def extract_bundle_plugins(bundle_dir: pathlib.Path) -> List[Dict[str, Any]]:
         cpu_tier = str(meta.get("cpuTier", "A"))
         allow_rack = bool(meta.get("allowInRack64", cpu_tier == "S"))
         has_sidechain = bool(meta.get("hasSidechain", False))
-        midi_fx = bool(meta.get("midiFxCapable", cat in ("Synth", "Drum", "Sampler")))
+        midi_fx = bool(meta.get("midiFxCapable", cat in ("MidiFX", "MIDI FX")))
         entry: Dict[str, Any] = {
             "uri": subj,
             "name": name,
@@ -779,7 +771,7 @@ def pack_six_encoder_pages(plugin: Dict[str, Any]) -> Dict[str, Any]:
         # Ensure at least one minimal empty-safe page metadata if a utility plugin has 0 controls
         return {"name": plugin["name"], "pages": []}
 
-    # Group controls while preserving sorted group order
+    # Group controls while preserving sorted group orde
     grouped: List[Tuple[str, List[Dict[str, Any]]]] = []
     group_map: Dict[str, List[Dict[str, Any]]] = {}
     for p in ports:
@@ -821,6 +813,36 @@ def pack_six_encoder_pages(plugin: Dict[str, Any]) -> Dict[str, Any]:
     return {"name": plugin["name"], "pages": pages}
 
 
+def canonical_resources_dir() -> pathlib.Path:
+    return pathlib.Path(__file__).resolve().parent.parent / "resources" / "plugins"
+
+
+def _load_canonical_fallback() -> List[Dict[str, Any]]:
+    cat_path = canonical_resources_dir() / "zyn-catalog.json"
+    if not cat_path.is_file():
+        return []
+    try:
+        data = json.loads(cat_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    plugins = data.get("plugins")
+    if not isinstance(plugins, list) or not plugins:
+        return []
+    out: List[Dict[str, Any]] = []
+    for p in plugins:
+        if not isinstance(p, dict) or not isinstance(p.get("uri"), str):
+            continue
+        entry = dict(p)
+        cports = entry.get("controlPorts")
+        if isinstance(cports, list):
+            norm_ports = [_normalize_port(cp) for cp in cports if isinstance(cp, dict)]
+            entry["controlPorts"] = [{k: v for k, v in cp.items() if k != "groupIndex"} for cp in norm_ports]
+        else:
+            entry["controlPorts"] = []
+        out.append(entry)
+    return out
+
+
 def build_artifacts(ttl_dir: Optional[pathlib.Path]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     by_uri: Dict[str, Dict[str, Any]] = {}
 
@@ -836,6 +858,9 @@ def build_artifacts(ttl_dir: Optional[pathlib.Path]) -> Tuple[Dict[str, Any], Di
         for bundle in sorted(ttl_dir.iterdir()):
             if bundle.is_dir() and bundle.suffix == ".lv2":
                 parsed_lv2.extend(extract_bundle_plugins(bundle))
+
+    if not parsed_lv2:
+        parsed_lv2 = _load_canonical_fallback()
 
     if not parsed_lv2:
         for p in EMBEDDED_LV2_FALLBACK:

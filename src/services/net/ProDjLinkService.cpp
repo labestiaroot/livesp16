@@ -301,7 +301,7 @@ void ProDjLinkService::refreshInterfaceState() noexcept
 
 bool ProDjLinkService::rateLimitAllow(double nowMs) noexcept
 {
-    if (windowStartMs_ < 0.0 || nowMs - windowStartMs_ >= kRateWindowMs)
+    if (windowStartMs_ < 0.0 || nowMs < windowStartMs_ || nowMs - windowStartMs_ >= kRateWindowMs)
     {
         windowStartMs_ = nowMs;
         windowPackets_ = 0;
@@ -336,9 +336,33 @@ void ProDjLinkService::prunePeers(double nowMs) noexcept
 }
 
 bool ProDjLinkService::updatePeerBpm(std::uint32_t srcIpv4, std::uint8_t deviceId, const char* name,
-                                     std::size_t nameLen, bool isMaster, bool abletonLink, double bpm,
+                                     std::size_t nameLen, bool isMaster, bool abletonLink, bool hasBpm, double bpm,
                                      std::uint8_t beatInBar, bool isBeatPacket, double nowMs) noexcept
 {
+    // Validate payload semantics BEFORE mutating peer table or master ownership.
+    if (hasBpm)
+    {
+        if (! isValidBpm(bpm))
+        {
+            ++malformedPackets_;
+            return false;
+        }
+        if (config_.syncGuard && lockedBpm_ > 0.0)
+        {
+            const double deltaRatio = std::fabs(bpm - lockedBpm_) / lockedBpm_;
+            if (deltaRatio > kSyncGuardRatio)
+            {
+                ++syncGuardRejects_;
+                return false;
+            }
+        }
+    }
+    if (isBeatPacket && (beatInBar < 1 || beatInBar > 4))
+    {
+        ++malformedPackets_;
+        return false;
+    }
+
     prunePeers(nowMs);
     PeerInfo* slot = nullptr;
     for (std::size_t i = 0; i < peerCount_; ++i)
@@ -371,22 +395,8 @@ bool ProDjLinkService::updatePeerBpm(std::uint32_t srcIpv4, std::uint8_t deviceI
         masterPeerId_ = deviceId;
     }
 
-    if (bpm > 0.0)
+    if (hasBpm)
     {
-        if (! isValidBpm(bpm))
-        {
-            ++malformedPackets_;
-            return false;
-        }
-        if (config_.syncGuard && lockedBpm_ > 0.0)
-        {
-            const double deltaRatio = std::fabs(bpm - lockedBpm_) / lockedBpm_;
-            if (deltaRatio > kSyncGuardRatio)
-            {
-                ++syncGuardRejects_;
-                return false;
-            }
-        }
         slot->bpm = bpm;
         if (isMaster || masterPeerId_ == 0 || masterPeerId_ == deviceId)
         {
@@ -395,7 +405,7 @@ bool ProDjLinkService::updatePeerBpm(std::uint32_t srcIpv4, std::uint8_t deviceI
             tempoPending_.store(true, std::memory_order_release);
         }
     }
-    if (isBeatPacket && beatInBar >= 1 && beatInBar <= 4)
+    if (isBeatPacket)
     {
         slot->beatInBar = beatInBar;
         beatInBar_ = beatInBar;
@@ -409,9 +419,14 @@ bool ProDjLinkService::processDatagram(std::uint16_t port, std::uint32_t srcIpv4
 {
     std::lock_guard<std::mutex> lock(mutex_);
     ++rxPackets_;
+    if (! std::isfinite(nowMs))
+    {
+        ++malformedPackets_;
+        return false;
+    }
     if (! rateLimitAllow(nowMs))
         return false;
-    if (data == nullptr || len == 0 || len > kMaxDatagramBytes)
+    if (data == nullptr || len == 0 || len > kMaxDatagramBytes || srcIpv4HostOrder == 0)
     {
         ++malformedPackets_;
         return false;
@@ -432,9 +447,18 @@ bool ProDjLinkService::processDatagram(std::uint16_t port, std::uint32_t srcIpv4
             return false;
         }
         const double bpm = readBe64Double(data + 16);
-        const std::uint8_t beat = len > 24 ? static_cast<std::uint8_t>(std::clamp<int>(data[24], 1, 4)) : 1;
+        std::uint8_t beat = 1;
+        if (len > 24)
+        {
+            beat = data[24];
+            if (beat < 1 || beat > 4)
+            {
+                ++malformedPackets_;
+                return false;
+            }
+        }
         return updatePeerBpm(srcIpv4HostOrder, static_cast<std::uint8_t>(srcIpv4HostOrder & 0xFFu), "AbletonLink", 11,
-                             true, true, bpm, beat, true, nowMs);
+                             true, true, true, bpm, beat, true, nowMs);
     }
 
     // Standard Pro DJ Link header: 10-byte magic "Qspt1WmJOL" + packet type byte at index 10.
@@ -453,8 +477,8 @@ bool ProDjLinkService::processDatagram(std::uint16_t port, std::uint32_t srcIpv4
             return false;
         }
         const std::uint8_t devId = data[0x24];
-        return updatePeerBpm(srcIpv4HostOrder, devId, reinterpret_cast<const char*>(data + 0x0c), 20, false, false, 0.0,
-                             0, false, nowMs);
+        return updatePeerBpm(srcIpv4HostOrder, devId, reinterpret_cast<const char*>(data + 0x0c), 20, false, false,
+                             false, 0.0, 0, false, nowMs);
     }
 
     if (port == kPortBeat && type == 0x28)
@@ -468,14 +492,14 @@ bool ProDjLinkService::processDatagram(std::uint16_t port, std::uint32_t srcIpv4
         const std::uint32_t pitchRaw = readBe32(data + 0x54);
         const std::uint16_t trackBpm100 = readBe16(data + 0x5a);
         const std::uint8_t beat = data[0x5c];
-        if (pitchRaw == 0 || trackBpm100 == 0)
+        if (pitchRaw == 0 || pitchRaw > 0x400000u || trackBpm100 == 0 || trackBpm100 == 0xFFFFu || beat < 1 || beat > 4)
         {
             ++malformedPackets_;
             return false;
         }
         const double bpm = (static_cast<double>(trackBpm100) / 100.0) * (static_cast<double>(pitchRaw) / 1048576.0);
-        return updatePeerBpm(srcIpv4HostOrder, devId, reinterpret_cast<const char*>(data + 0x0b), 20, false, false, bpm,
-                             beat, true, nowMs);
+        return updatePeerBpm(srcIpv4HostOrder, devId, reinterpret_cast<const char*>(data + 0x0b), 20, false, false,
+                             true, bpm, beat, true, nowMs);
     }
 
     if (port == kPortStatus && type == 0x0a)
@@ -491,14 +515,14 @@ bool ProDjLinkService::processDatagram(std::uint16_t port, std::uint32_t srcIpv4
         const std::uint32_t pitchRaw = readBe32(data + 0x8c);
         const std::uint16_t trackBpm100 = readBe16(data + 0x92);
         const std::uint8_t beat = data[0xa6];
-        if (pitchRaw == 0 || trackBpm100 == 0)
+        if (pitchRaw == 0 || pitchRaw > 0x400000u || trackBpm100 == 0 || trackBpm100 == 0xFFFFu || beat > 4)
         {
             ++malformedPackets_;
             return false;
         }
         const double bpm = (static_cast<double>(trackBpm100) / 100.0) * (static_cast<double>(pitchRaw) / 1048576.0);
         return updatePeerBpm(srcIpv4HostOrder, devId, reinterpret_cast<const char*>(data + 0x0b), 20, isMaster, false,
-                             bpm, beat, false, nowMs);
+                             true, bpm, beat, false, nowMs);
     }
 
     ++malformedPackets_;

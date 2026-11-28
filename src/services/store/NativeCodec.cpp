@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 namespace services::store
@@ -78,6 +79,8 @@ bool isCanonicalJson(const std::string& text)
 
 std::optional<std::int64_t> integerOf(const juce::var& v)
 {
+    if (v.isBool())
+        return std::nullopt;
     if (v.isInt() || v.isInt64())
         return static_cast<juce::int64>(v);
     if (v.isDouble())
@@ -87,6 +90,32 @@ std::optional<std::int64_t> integerOf(const juce::var& v)
             return static_cast<std::int64_t>(d);
     }
     return std::nullopt;
+}
+
+bool isForbiddenKey(std::string_view k) noexcept
+{
+    return k == "__proto__" || k == "constructor" || k == "prototype";
+}
+
+bool hasNul(std::string_view s) noexcept
+{
+    return s.find('\0') != std::string_view::npos;
+}
+
+bool hasTraversal(std::string_view s) noexcept
+{
+    std::size_t i = 0;
+    while (i <= s.size())
+    {
+        std::size_t next = s.find_first_of("/\\", i);
+        const std::size_t len = (next == std::string_view::npos ? s.size() : next) - i;
+        if (s.substr(i, len) == "..")
+            return true;
+        if (next == std::string_view::npos)
+            break;
+        i = next + 1;
+    }
+    return false;
 }
 
 // "step[s].track[t].<key>" → s, t, key.
@@ -541,6 +570,11 @@ void Decoder::end()
         if (used)
             continue;
         const auto name = props.getName(i).toString().toStdString();
+        if (isForbiddenKey(name))
+        {
+            ctx_.warn(path_ + "." + name + ": forbidden key ignored");
+            continue;
+        }
         const auto& value = *props.getVarPointerAt(i);
         if (f.extras == nullptr)
         {
@@ -643,8 +677,14 @@ void Decoder::read(const char* name, const juce::var& value, std::int64_t& v)
 
 void Decoder::read(const char* name, const juce::var& value, double& v)
 {
-    if (value.isDouble() || value.isInt() || value.isInt64())
-        v = static_cast<double>(value);
+    if (! value.isBool() && (value.isDouble() || value.isInt() || value.isInt64()))
+    {
+        const double d = static_cast<double>(value);
+        if (std::isfinite(d))
+            v = d;
+        else
+            warn(name, "expected a finite number");
+    }
     else
         warn(name, "expected a number");
 }
@@ -652,7 +692,13 @@ void Decoder::read(const char* name, const juce::var& value, double& v)
 void Decoder::read(const char* name, const juce::var& value, std::string& v)
 {
     if (value.isString())
-        v = value.toString().toStdString();
+    {
+        const auto s = value.toString().toStdString();
+        if (hasNul(s))
+            warn(name, "string contains NUL byte");
+        else
+            v = s;
+    }
     else
         warn(name, "expected a string");
 }
@@ -661,10 +707,12 @@ void Decoder::read(const char* name, const juce::var& value, std::optional<doubl
 {
     if (value.isVoid())
         v.reset();
-    else if (value.isDouble() || value.isInt() || value.isInt64())
+    else if (! value.isBool() && (value.isDouble() || value.isInt() || value.isInt64()))
     {
-        const double d = value;
-        if (d == 0.0)
+        const double d = static_cast<double>(value);
+        if (! std::isfinite(d))
+            warn(name, "expected a finite number");
+        else if (d == 0.0)
             v.reset(); // data-model.md: 0 = no BPM
         else
             v = d;
@@ -678,10 +726,15 @@ void Decoder::read(const char* name, const juce::var& value, std::vector<std::in
     const auto* a = value.getArray();
     if (a == nullptr)
         return warn(name, "expected an array");
+    constexpr int kMaxGridEntries = 4096;
+    const int limit = std::min<int>(a->size(), kMaxGridEntries);
+    if (a->size() > kMaxGridEntries)
+        warn(name, "array truncated to 4096 entries");
     v.clear();
-    for (const auto& item : *a)
+    v.reserve(static_cast<std::size_t>(limit));
+    for (int idx = 0; idx < limit; ++idx)
     {
-        if (const auto i = integerOf(item))
+        if (const auto i = integerOf(a->getReference(idx)))
             v.push_back(*i);
         else
             warn(name, "expected integers");
@@ -792,10 +845,16 @@ void Decoder::location(std::string& modelPath)
         return warn("path", "expected a string");
     const auto text = path->toString().toStdString();
     const auto tagText = tag != nullptr && tag->isString() ? tag->toString().toStdString() : std::string("absolute");
+    if (hasNul(text) || hasNul(tagText))
+        return warn("path", "path contains NUL byte");
+    if (tagText != "absolute" && hasTraversal(text))
+        return warn("path", "path traversal rejected in relative location");
     if (const auto loc = parseLocationTag(tagText, text))
         modelPath = joinLocation(*loc);
     else
     {
+        if (hasTraversal(text))
+            return warn("path", "path traversal rejected");
         warn("location", "unknown location '" + tagText + "' kept as a path");
         modelPath = tagText + "/" + text;
     }
@@ -806,9 +865,12 @@ void Decoder::trackFlags(const char* name, std::array<bool, m::kTracks>& flags)
     const auto* a = array(name, 0);
     if (a == nullptr)
         return;
-    for (const auto& item : *a)
+    const int limit = std::min<int>(a->size(), 64);
+    if (a->size() > 64)
+        warn(name, "array truncated to 64 entries");
+    for (int i = 0; i < limit; ++i)
     {
-        const auto t = integerOf(item);
+        const auto t = integerOf(a->getReference(i));
         if (t && *t >= 1 && *t <= m::kTracks)
             flags[static_cast<std::size_t>(*t - 1)] = true;
         else
@@ -824,7 +886,11 @@ void Decoder::steps(m::Pattern& p)
     static const juce::Identifier kTrack("track"), kStep("step"), kTrigger("trigger"), kVelocity("velocity"),
         kType("type"), kReserved("reserved"), kLocks("locks"), kLockChange("lockChange");
     auto& frame = frames_.back();
-    for (int i = 0; i < a->size(); ++i)
+    constexpr int kMaxStepEntries = m::kMaxSteps * m::kTracks * 4;
+    const int stepLimit = std::min<int>(a->size(), kMaxStepEntries);
+    if (a->size() > kMaxStepEntries)
+        warn("steps", "truncated to 8192 step entries");
+    for (int i = 0; i < stepLimit; ++i)
     {
         const auto* cellObject = a->getReference(i).getDynamicObject();
         if (cellObject == nullptr)
@@ -900,6 +966,11 @@ void Decoder::steps(m::Pattern& p)
             {
                 if (cell.lockIndex == m::Step::kNoLocks || cell.lockIndex >= p.locks.size())
                 {
+                    if (p.locks.size() >= m::Step::kNoLocks)
+                    {
+                        warn("steps", where + ".locks: lock table full");
+                        continue;
+                    }
                     cell.lockIndex = static_cast<std::uint16_t>(p.locks.size());
                     p.locks.emplace_back();
                 }
@@ -915,13 +986,21 @@ void Decoder::steps(m::Pattern& p)
                         ctx_.unmapped(path_ + "." + where + ".locks." + slotName);
                         continue;
                     }
-                    if (! (property.value.isDouble() || property.value.isInt() || property.value.isInt64()))
+                    if (property.value.isBool() ||
+                        ! (property.value.isDouble() || property.value.isInt() || property.value.isInt64()))
                     {
                         warn("steps", where + ".locks." + slotName + ": expected a number");
                         continue;
                     }
+                    const double dv = static_cast<double>(property.value);
+                    const float fv = static_cast<float>(dv);
+                    if (! std::isfinite(dv) || ! std::isfinite(fv))
+                    {
+                        warn("steps", where + ".locks." + slotName + ": expected a finite number");
+                        continue;
+                    }
                     l.mask |= std::uint64_t{1} << slot;
-                    l.values[static_cast<std::size_t>(slot)] = static_cast<float>(static_cast<double>(property.value));
+                    l.values[static_cast<std::size_t>(slot)] = fv;
                 }
                 if (lockChange != nullptr)
                     if (const auto* changeObject = lockChange->getDynamicObject())
@@ -972,7 +1051,11 @@ void Decoder::nestedRack(const char* name, m::NestedRackPtr& rack)
     static const m::RackCell d{};
     if (const auto* cells = array("cells", 0))
     {
-        for (int i = 0; i < cells->size(); ++i)
+        constexpr int kMaxRackCellEntries = m::kRackCells * 4;
+        const int cellLimit = std::min<int>(cells->size(), kMaxRackCellEntries);
+        if (cells->size() > kMaxRackCellEntries)
+            warn("cells", "truncated to 256 cell entries");
+        for (int i = 0; i < cellLimit; ++i)
         {
             if (! pushFrame(cells->getReference(i), "cells[" + std::to_string(i) + "]"))
                 continue;
@@ -1083,7 +1166,11 @@ void Decoder::motionLanes(const char* name, std::vector<m::MotionLane>& lanes)
         field("bipolar", lane.bipolar, d.bipolar);
         if (const auto* steps = array("steps", 0))
         {
-            for (int k = 0; k < steps->size(); ++k)
+            constexpr int kMaxMotionStepEntries = m::kMaxMotionSteps * 4;
+            const int stepLimit = std::min<int>(steps->size(), kMaxMotionStepEntries);
+            if (steps->size() > kMaxMotionStepEntries)
+                warn("steps", "truncated motion step array");
+            for (int k = 0; k < stepLimit; ++k)
             {
                 const auto* obj = steps->getReference(k).getDynamicObject();
                 if (obj == nullptr)
@@ -1093,10 +1180,17 @@ void Decoder::motionLanes(const char* name, std::vector<m::MotionLane>& lanes)
                 }
                 const auto s = integerOf(obj->getProperty("step"));
                 const auto& valVar = obj->getProperty("value");
-                if (! s || *s < 1 || *s > m::kMaxMotionSteps ||
+                if (! s || *s < 1 || *s > m::kMaxMotionSteps || valVar.isBool() ||
                     ! (valVar.isDouble() || valVar.isInt() || valVar.isInt64()))
                 {
                     warn("steps", "invalid motion step entry");
+                    continue;
+                }
+                const double dv = static_cast<double>(valVar);
+                const float fv = static_cast<float>(dv);
+                if (! std::isfinite(dv) || ! std::isfinite(fv))
+                {
+                    warn("steps", "non-finite motion step value");
                     continue;
                 }
                 m::LockChange ch = m::LockChange::Revert;
@@ -1108,7 +1202,7 @@ void Decoder::motionLanes(const char* name, std::vector<m::MotionLane>& lanes)
                     else
                         warn("steps", "unknown LockChange in motion lane");
                 }
-                lane.setStep(static_cast<int>(*s - 1), static_cast<float>(static_cast<double>(valVar)), ch);
+                lane.setStep(static_cast<int>(*s - 1), fv, ch);
             }
         }
         popFrame();
@@ -1228,9 +1322,17 @@ Result<juce::var> parseFile(const juce::File& f, bool required)
                                               " is missing");
         return juce::var();
     }
+    constexpr juce::int64 kMaxJsonBytes = 64LL * 1024LL * 1024LL;
+    const juce::int64 sz = f.getSize();
+    if (sz < 0 || sz > kMaxJsonBytes)
+        return Result<juce::var>::failure("The project file " + f.getFullPathName().toStdString() +
+                                          " exceeds size limit");
     juce::MemoryBlock data;
-    if (! f.loadFileAsData(data))
+    if (! f.loadFileAsData(data) || static_cast<juce::int64>(data.getSize()) > kMaxJsonBytes)
         return Result<juce::var>::failure("Cannot read " + f.getFullPathName().toStdString());
+    if (data.getSize() > 0 && std::memchr(data.getData(), '\0', data.getSize()) != nullptr)
+        return Result<juce::var>::failure("The project file " + f.getFullPathName().toStdString() +
+                                          " contains NUL bytes");
     juce::var parsed;
     const auto r = juce::JSON::parse(
         juce::String::fromUTF8(static_cast<const char*>(data.getData()), static_cast<int>(data.getSize())), parsed);
@@ -1338,16 +1440,26 @@ void NativeCodec::decode(const juce::var& root, model::Project& out, ImportRepor
         const auto& file = files->getReference(s);
         if (file.isVoid() || ! dec.pushFrame(file, sceneFileName(s).toStdString()))
             continue;
-        if (const auto* scene = dec.get("scene"); scene != nullptr && static_cast<int>(*scene) != s + 1)
-            ctx.warn(sceneFileName(s).toStdString() + ": names scene " + scene->toString().toStdString());
+        if (const auto* scene = dec.get("scene"); scene != nullptr)
+        {
+            const bool validSceneInt = ! scene->isBool() && (scene->isInt() || scene->isInt64());
+            if (! validSceneInt || static_cast<int>(*scene) != s + 1)
+                ctx.warn(sceneFileName(s).toStdString() + ": names scene " + scene->toString().toStdString());
+        }
         if (const auto* list = dec.get("patterns"); list != nullptr && list->isArray())
-            for (int i = 0; i < list->getArray()->size(); ++i)
+        {
+            const int patLimit = std::min<int>(list->getArray()->size(), 256);
+            if (list->getArray()->size() > 256)
+                ctx.warn(sceneFileName(s).toStdString() + ": patterns array truncated to 256 entries");
+            for (int i = 0; i < patLimit; ++i)
             {
                 const auto& entry = list->getArray()->getReference(i);
                 if (! dec.pushFrame(entry, "patterns[" + std::to_string(i) + "]"))
                     continue;
                 const auto* index = dec.get("index");
-                const int idx = index != nullptr && (index->isInt() || index->isInt64()) ? static_cast<int>(*index) : 0;
+                const int idx = index != nullptr && ! index->isBool() && (index->isInt() || index->isInt64())
+                                    ? static_cast<int>(*index)
+                                    : 0;
                 if (idx < 1 || idx > model::kPatterns)
                     ctx.warn(sceneFileName(s).toStdString() + ": pattern entry " + std::to_string(i + 1) +
                              " has no index 1-16 (skipped)");
@@ -1356,6 +1468,7 @@ void NativeCodec::decode(const juce::var& root, model::Project& out, ImportRepor
                         dec, out.scenes[static_cast<std::size_t>(s)].patterns[static_cast<std::size_t>(idx - 1)], dp);
                 dec.popFrame();
             }
+        }
         dec.popFrame();
     }
 }

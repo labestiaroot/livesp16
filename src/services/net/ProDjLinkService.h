@@ -116,8 +116,8 @@ private:
     bool peerAllowed(std::uint32_t srcIpv4HostOrder) const noexcept;
     void prunePeers(double nowMs) noexcept;
     bool updatePeerBpm(std::uint32_t srcIpv4, std::uint8_t deviceId, const char* name, std::size_t nameLen,
-                       bool isMaster, bool abletonLink, double bpm, std::uint8_t beatInBar, bool isBeatPacket,
-                       double nowMs) noexcept;
+                       bool isMaster, bool abletonLink, bool hasBpm, double bpm, std::uint8_t beatInBar,
+                       bool isBeatPacket, double nowMs) noexcept;
 
     ProDjLinkConfig config_;
     std::array<int, 4> sockets_{-1, -1, -1, -1}; // 50000, 50001, 50002, optional 20808

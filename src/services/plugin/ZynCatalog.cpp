@@ -93,7 +93,7 @@ core::Result<std::string> readBoundedFile(const juce::File& file, std::size_t ma
         return core::Result<std::string>::failure("Catalog file exceeds size limit",
                                                   file.getFullPathName().toStdString());
     juce::MemoryBlock mb;
-    if (! file.loadFileAsData(mb))
+    if (! file.loadFileAsData(mb) || mb.getSize() > maxBytes)
         return core::Result<std::string>::failure("Failed to read catalog file", file.getFullPathName().toStdString());
     std::string text(static_cast<const char*>(mb.getData()), mb.getSize());
     if (hasNul(text))
@@ -178,6 +178,7 @@ core::Result<std::vector<ZynUiPage>> parsePagesArray(const juce::var& pagesVar)
             return core::Result<std::vector<ZynUiPage>>::failure("page.encoders must hold 1..6 encoders");
 
         page.encoders.reserve(static_cast<std::size_t>(encArr->size()));
+        std::uint8_t seenSlots = 0;
         for (int e = 0; e < encArr->size(); ++e)
         {
             const auto* eobj = encArr->getReference(e).getDynamicObject();
@@ -186,8 +187,12 @@ core::Result<std::vector<ZynUiPage>> parsePagesArray(const juce::var& pagesVar)
             const auto& ep = eobj->getProperties();
 
             ZynEncoderSlot enc;
+            enc.slot = e;
             if (ep.contains("slot") && ! strictInt(ep["slot"], enc.slot, 0, ZynCatalog::kEncodersPerPage - 1))
                 return core::Result<std::vector<ZynUiPage>>::failure("Invalid encoder.slot");
+            if ((seenSlots & static_cast<std::uint8_t>(1u << enc.slot)) != 0)
+                return core::Result<std::vector<ZynUiPage>>::failure("Duplicate encoder.slot on page");
+            seenSlots |= static_cast<std::uint8_t>(1u << enc.slot);
             if (ep.contains("index") && ! strictInt(ep["index"], enc.index, -1, 65535))
                 return core::Result<std::vector<ZynUiPage>>::failure("Invalid encoder.index");
             if (! ep.contains("symbol") || ! strictString(ep["symbol"], enc.symbol, false))
@@ -201,6 +206,8 @@ core::Result<std::vector<ZynUiPage>> parsePagesArray(const juce::var& pagesVar)
                 return core::Result<std::vector<ZynUiPage>>::failure("Invalid encoder.min");
             if (! ep.contains("max") || ! strictFiniteDouble(ep["max"], enc.maxValue) || enc.minValue > enc.maxValue)
                 return core::Result<std::vector<ZynUiPage>>::failure("Invalid encoder.max");
+            if (enc.defaultValue < enc.minValue || enc.defaultValue > enc.maxValue)
+                return core::Result<std::vector<ZynUiPage>>::failure("encoder.default out of [min, max] bounds");
             if (! ep.contains("isLog") || ! strictBool(ep["isLog"], enc.isLog))
                 return core::Result<std::vector<ZynUiPage>>::failure("Invalid encoder.isLog");
             if (! ep.contains("isInt") || ! strictBool(ep["isInt"], enc.isInt))
@@ -290,12 +297,18 @@ core::Result<void> ZynCatalog::loadFromJson(std::string_view catalogJsonText, st
             return core::Result<void>::failure("Invalid plugin cpuTier");
         if (! pp.contains("allowInRack64") || ! strictBool(pp["allowInRack64"], entry.allowInRack64))
             return core::Result<void>::failure("Invalid plugin allowInRack64");
+        if (entry.cpuTier == "B" && entry.allowInRack64)
+            return core::Result<void>::failure("Tier B plugin disallowed in Rack64", entry.uri);
         if (pp.contains("hasSidechain") && ! strictBool(pp["hasSidechain"], entry.hasSidechain))
             return core::Result<void>::failure("Invalid plugin hasSidechain");
         if (pp.contains("midiFxCapable") && ! strictBool(pp["midiFxCapable"], entry.midiFxCapable))
             return core::Result<void>::failure("Invalid plugin midiFxCapable");
-        if (pp.contains("midnam") && ! strictString(pp["midnam"], entry.midnam, true))
-            return core::Result<void>::failure("Invalid plugin midnam");
+        if (pp.contains("midnam"))
+        {
+            if (! strictString(pp["midnam"], entry.midnam, true) || entry.midnam.find("..") != std::string::npos ||
+                (! entry.midnam.empty() && (entry.midnam[0] == '/' || entry.midnam[0] == '\\')))
+                return core::Result<void>::failure("Invalid plugin midnam");
+        }
 
         if (pp.contains("controlPorts"))
         {
@@ -343,9 +356,13 @@ core::Result<void> ZynCatalog::loadFromJson(std::string_view catalogJsonText, st
         if (pagesByPlugin == nullptr || hasForbiddenKeys(*pagesByPlugin))
             return core::Result<void>::failure("Pages JSON plugins must be a safe object");
         const auto& mapProps = pagesByPlugin->getProperties();
+        if (static_cast<std::size_t>(mapProps.size()) > kMaxPlugins)
+            return core::Result<void>::failure("Pages JSON plugins exceeds safety cap");
         for (int i = 0; i < mapProps.size(); ++i)
         {
             const auto uri = mapProps.getName(i).toString().toStdString();
+            if (uri.empty() || hasNul(uri) || uri.find("..") != std::string::npos)
+                return core::Result<void>::failure("Invalid plugin uri in pages JSON");
             const auto* pItem = mapProps.getValueAt(i).getDynamicObject();
             if (pItem == nullptr || hasForbiddenKeys(*pItem))
                 return core::Result<void>::failure("Pages plugin entry must be a safe object", uri);

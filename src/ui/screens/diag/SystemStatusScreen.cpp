@@ -61,7 +61,7 @@ constexpr RectF kSysCpuCard{16.0f, 204.0f, 616.0f, 196.0f};
 constexpr RectF kSysAudioCard{16.0f, 408.0f, 616.0f, 200.0f};
 constexpr RectF kSysPluginCard{648.0f, 204.0f, 616.0f, 196.0f};
 constexpr RectF kSysNetCard{648.0f, 408.0f, 616.0f, 200.0f};
-constexpr RectF kAfsPingBtn{488.0f, 556.0f, 128.0f, 44.0f};
+constexpr RectF kAfsPingBtn{488.0f, 566.0f, 128.0f, 34.0f};
 
 // Sub-view 1 (PAD, TOUCH & HAL)
 constexpr RectF kPadPanelRect{16.0f, 204.0f, 676.0f, 404.0f};
@@ -486,7 +486,7 @@ private:
 
         buf.format("%llu  (periods %llu)", static_cast<unsigned long long>(snap_.audioXruns),
                    static_cast<unsigned long long>(snap_.audioPeriods));
-        drawKvRow(dl, p, ax, 494.0f, aw, "AUDIO XRUNS", buf.view(), snap_.audioXruns > 0 ? p.rec : p.play);
+        drawKvRow(dl, p, ax, 492.0f, aw, "AUDIO XRUNS", buf.view(), snap_.audioXruns > 0 ? p.rec : p.play);
 
         if (snap_.afsLoopFrames >= 0)
             buf.format("%s  (frm %lld  drops %llu)", snap_.afsLoopLive ? "LIVE" : "SILENT",
@@ -494,12 +494,12 @@ private:
                        static_cast<unsigned long long>(snap_.afsLoopDrops));
         else
             buf.format("%s (NO LOOP)", externalAfs ? "EXTERNAL" : "MODEL");
-        drawKvRow(dl, p, ax, 524.0f, aw, "AFS LOOP", buf.view(),
+        drawKvRow(dl, p, ax, 520.0f, aw, "AFS LOOP", buf.view(),
                   snap_.afsLoopLive ? p.play : (snap_.afsLoopFrames >= 0 ? p.warn : p.text2));
 
         buf.format("SND %.1f dB  /  RTN %.1f dB", static_cast<double>(toDbSafe(snap_.afsSendPeak)),
                    static_cast<double>(toDbSafe(snap_.afsReturnPeak)));
-        drawKvRow(dl, p, ax, 554.0f, aw, "SEND / RETURN PEAK", buf.view());
+        drawKvRow(dl, p, ax, 548.0f, aw, "SEND / RETURN PEAK", buf.view());
 
         const long lat = afsLatency_ != nullptr ? std::lround(paramVal(afsLatency_)) : 0;
         const long pol = afsPolarity_ != nullptr ? std::lround(paramVal(afsPolarity_)) : 0;
@@ -510,8 +510,8 @@ private:
             buf.format("%ld smp  |  %s", lat, pol < 0 ? "INV -180" : (inv ? "INV ON" : "OK 0"));
         else
             buf.format("--  |  %s", inv ? "INV 180" : "NORM 0");
-        dl.text(ax, 584.0f, Align::Left, TextStyleId::Caption, p.text2, "POLARITY / LATENCY");
-        dl.text(kAfsPingBtn.x - 16.0f, 584.0f, Align::Right, TextStyleId::BodyStrong,
+        dl.text(ax, 583.0f, Align::Left, TextStyleId::Caption, p.text2, "POLARITY / LATENCY");
+        dl.text(kAfsPingBtn.x - 16.0f, 583.0f, Align::Right, TextStyleId::BodyStrong,
                 lat < 0 ? p.rec : (pol < 0 ? p.warn : p.text1), buf.view());
         Button::draw(dl, ctx, kAfsPingBtn, {"PING LOOP", ButtonStyle::Plain, afsPing_ == nullptr, false, false});
 

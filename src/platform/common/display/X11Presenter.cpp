@@ -1,5 +1,8 @@
 #include "platform/common/display/X11Window.h"
 
+#include <memory>
+#include <string>
+
 #ifndef APP_LINK_X11
 #define APP_LINK_X11 1
 #endif
@@ -17,10 +20,13 @@
 #include <cstring>
 #include <span>
 #include <vector>
+#endif
 
 namespace platform::common
 {
 using ui::PixelPresenter;
+
+#if APP_LINK_X11
 
 struct X11Window
 {
@@ -301,8 +307,6 @@ std::unique_ptr<PixelPresenter> makeX11Presenter(std::shared_ptr<X11Window> x, s
     return p;
 }
 #else
-using ui::PixelPresenter;
-
 struct X11Window
 {
 };

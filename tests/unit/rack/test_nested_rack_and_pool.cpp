@@ -2,6 +2,7 @@
 //   - NestedRack 64 cells over 48-voice pool (Idle-Sleep <= -90 dBFS at 0% DSP cost)
 //   - Deterministic ERR_CELL_MACHINE_EXCEEDS_DSP_BUDGET guard & KickSub voice-steal protection
 //   - Polyrhythmic 7/11/13-step cell lanes, Output Override (Out34/FilterSend), and strict PFL Cue vs MAIN isolation
+#include "core/model/MotionLane.h"
 #include "core/model/NestedRack.h"
 #include "core/util/Realtime.h"
 #include "engine/rack/NestedRackEngine.h"
@@ -205,4 +206,94 @@ TEST_CASE("rack: polyrhythmic 7/11/13-step cell lanes and strict PFL Cue vs MAIN
     CHECK(pflEnergy > 0.1f);
     CHECK(mainEnergy == 0.0f);
     CHECK(subMixEnergy == 0.0f);
+}
+
+TEST_CASE("rack: NestedRack and MotionLane model helpers validate bounds, equality and immutability",
+          "[rack][model][motion]")
+{
+    // NestedRack model helpers: withCell, isDefault, validate, operator==, NestedRackPtr
+    cm::NestedRack rackA;
+    CHECK(rackA.isDefault());
+    CHECK(rackA.validate() == cm::CellValidationError::None);
+
+    cm::RackCell cell;
+    cell.machineKind = cm::CellMachineKind::CellDrumSynth;
+    cell.perCellStepCount = 13;
+    cell.outputOverride = cm::OutputPair::Out34;
+    cell.name = "Rimshot";
+    cell.volume = 110;
+    cell.pan = -16;
+
+    // Out-of-range cell index / bank / pad rejected
+    CHECK_FALSE(rackA.withCell(-1, cell).ok());
+    CHECK_FALSE(rackA.withCell(64, cell).ok());
+    CHECK_FALSE(rackA.withCell(4, 0, cell).ok());
+    CHECK_FALSE(rackA.withCell(0, 16, cell).ok());
+
+    auto res1 = rackA.withCell(1, 5, cell); // bank 1, pad 5 -> cell 21
+    REQUIRE(res1.ok());
+    const auto& rackB = res1.value();
+    CHECK(rackA.isDefault());       // immutable: original unchanged
+    CHECK_FALSE(rackB.isDefault()); // modified copy is non-default
+    CHECK_FALSE(rackA == rackB);
+    CHECK(rackB.cell(1, 5) == cell);
+    CHECK(rackB.cell(21) == cell);
+
+    // Count non-default cells
+    int nonDefaultCells = 0;
+    const cm::RackCell kDefaultCell{};
+    for (const auto& c : rackB.cells())
+        if (! (c == kDefaultCell))
+            ++nonDefaultCells;
+    CHECK(nonDefaultCells == 1);
+
+    // NestedRackPtr equality & empty semantics
+    cm::NestedRackPtr pEmpty1;
+    cm::NestedRackPtr pEmpty2(rackA);
+    CHECK(pEmpty1.empty());
+    CHECK(pEmpty2.empty());
+    CHECK(pEmpty1 == pEmpty2);
+    cm::NestedRackPtr pPopulated(rackB);
+    CHECK_FALSE(pPopulated.empty());
+    CHECK_FALSE(pPopulated == pEmpty1);
+    cm::NestedRackPtr pPopulatedCopy(rackB);
+    CHECK(pPopulated == pPopulatedCopy);
+
+    // Enum name round-trip helpers
+    CHECK(cm::cellMachineKindFromName(cm::cellMachineKindName(cm::CellMachineKind::CellDrumSynth)) ==
+          cm::CellMachineKind::CellDrumSynth);
+    CHECK_FALSE(cm::cellMachineKindFromName("WarpedStem").has_value());
+    CHECK(cm::outputPairFromName(cm::outputPairName(cm::OutputPair::PflCue)) == cm::OutputPair::PflCue);
+    CHECK_FALSE(cm::outputPairFromName("UnknownOut").has_value());
+
+    // MotionLane helpers: hasStep, setStep, clearStep, activeStepCount, out-of-bounds guards, operator==
+    cm::MotionLane lane;
+    CHECK(lane.activeStepCount() == 0);
+    CHECK_FALSE(lane.hasStep(-1));
+    CHECK_FALSE(lane.hasStep(cm::kMaxMotionSteps));
+    lane.setStep(-1, 0.5f);
+    lane.setStep(cm::kMaxMotionSteps, 0.5f);
+    CHECK(lane.activeStepCount() == 0);
+
+    lane.enabled = true;
+    lane.targetParam = "track.pan";
+    lane.setStep(0, -0.5f, cm::LockChange::Hold);
+    lane.setStep(63, 0.25f, cm::LockChange::Revert);
+    lane.setStep(127, 1.0f, cm::LockChange::Hold);
+    CHECK(lane.activeStepCount() == 3);
+    CHECK(lane.hasStep(0));
+    CHECK(lane.hasStep(63));
+    CHECK(lane.hasStep(127));
+    CHECK(lane.values[0] == -0.5f);
+    CHECK(lane.change[0] == cm::LockChange::Hold);
+
+    cm::MotionLane laneCopy = lane;
+    CHECK(lane == laneCopy);
+    lane.clearStep(63);
+    CHECK_FALSE(lane.hasStep(63));
+    CHECK(lane.activeStepCount() == 2);
+    CHECK_FALSE(lane == laneCopy);
+    lane.clearStep(-5);
+    lane.clearStep(999);
+    CHECK(lane.activeStepCount() == 2);
 }

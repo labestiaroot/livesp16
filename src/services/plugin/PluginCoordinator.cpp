@@ -5,6 +5,7 @@
 #include "core/model/Project.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace services::plugin
@@ -130,13 +131,20 @@ void PluginCoordinator::rebuildCatalogue()
         e.backend = z.backend.empty() ? "lv2" : z.backend;
         e.cpuTier = z.cpuTier;
         e.allowInRack64 = z.allowInRack64;
-        e.trackCompatible = ! z.midiFxCapable;
-        e.effectCompatible =
+        const bool isMidiFxCategory = z.midiFxCapable || z.category == "MidiFX" || z.category == "MIDI FX";
+        const bool isEffectCategory =
+            ! isMidiFxCategory &&
             (z.category.find("FX") != std::string::npos || z.category.find("Effect") != std::string::npos ||
              z.category.find("Reverb") != std::string::npos || z.category.find("Delay") != std::string::npos ||
              z.category.find("Dynamics") != std::string::npos || z.category.find("Filter") != std::string::npos ||
+             z.category.find("Amp") != std::string::npos || z.category.find("Utility") != std::string::npos ||
              z.hasSidechain);
-        e.midiFxCapable = z.midiFxCapable;
+        const bool isInstrumentCategory =
+            ! isMidiFxCategory && (z.category == "Synth" || z.category == "Drum" || z.category == "Sampler" ||
+                                   z.category == "Instrument" || ! isEffectCategory);
+        e.trackCompatible = isInstrumentCategory;
+        e.effectCompatible = isEffectCategory;
+        e.midiFxCapable = isMidiFxCategory;
         e.hasSidechain = z.hasSidechain;
         unifiedCatalogue_.push_back(std::move(e));
     }
@@ -344,6 +352,17 @@ bool PluginCoordinator::mountNative(int scene0, int track0, std::optional<int> e
         slot.node->release();
     slot.node = owned.release();
     slot.spec = spec;
+    if (slot.spec.name.empty())
+        slot.spec.name = std::string(desc->name);
+    if (slot.spec.uri.empty())
+        slot.spec.uri = std::string(desc->slug);
+    if (slot.spec.pluginId.empty())
+        slot.spec.pluginId = std::string(desc->slug);
+    if (slot.spec.path.empty())
+        slot.spec.path = std::string(desc->slug);
+    slot.spec.backend = "tier_s";
+    if (slot.spec.cpuTier.empty())
+        slot.spec.cpuTier = "S";
     return true;
 }
 
@@ -483,13 +502,26 @@ std::string PluginCoordinator::loadedName(int scene0, int track0, std::optional<
             return c->name();
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             return l->name();
-        return mountedSpec(scene0, track0, effectSlot).name;
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+        {
+            const auto& slot = nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)];
+            if (! slot.spec.name.empty())
+                return slot.spec.name;
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(slot.node))
+                return std::string(n->engineName());
+        }
+        return {};
     }
     if (auto* c = clap_.mounted(scene0, track0))
         return c->name();
     if (auto* l = lv2_.mounted(scene0, track0))
         return l->name();
-    return mountedSpec(scene0, track0).name;
+    const auto& slot = nativeTracks_[idx(scene0, track0)];
+    if (! slot.spec.name.empty())
+        return slot.spec.name;
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(slot.node))
+        return std::string(n->engineName());
+    return {};
 }
 
 std::string PluginCoordinator::loadedVendor(int scene0, int track0, std::optional<int> effectSlot) const noexcept
@@ -500,7 +532,10 @@ std::string PluginCoordinator::loadedVendor(int scene0, int track0, std::optiona
             return c->vendor();
         if (lv2_.mountedEffect(scene0, *effectSlot))
             return "LV2";
-        return std::string(identity::displayName) + " Tier-S";
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots &&
+            nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node != nullptr)
+            return std::string(identity::displayName) + " Tier-S";
+        return {};
     }
     if (auto* c = clap_.mounted(scene0, track0))
         return c->vendor();
@@ -517,13 +552,30 @@ std::string PluginCoordinator::loadedId(int scene0, int track0, std::optional<in
             return c->id();
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             return l->uri();
-        return mountedSpec(scene0, track0, effectSlot).uri;
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+        {
+            const auto& slot = nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)];
+            if (! slot.spec.uri.empty())
+                return slot.spec.uri;
+            if (! slot.spec.pluginId.empty())
+                return slot.spec.pluginId;
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(slot.node))
+                return std::string(n->engineSlug());
+        }
+        return {};
     }
     if (auto* c = clap_.mounted(scene0, track0))
         return c->id();
     if (auto* l = lv2_.mounted(scene0, track0))
         return l->uri();
-    return mountedSpec(scene0, track0).uri;
+    const auto& slot = nativeTracks_[idx(scene0, track0)];
+    if (! slot.spec.uri.empty())
+        return slot.spec.uri;
+    if (! slot.spec.pluginId.empty())
+        return slot.spec.pluginId;
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(slot.node))
+        return std::string(n->engineSlug());
+    return {};
 }
 
 std::string PluginCoordinator::loadedPath(int scene0, int track0, std::optional<int> effectSlot) const noexcept
@@ -534,13 +586,26 @@ std::string PluginCoordinator::loadedPath(int scene0, int track0, std::optional<
             return c->absPath();
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             return l->soPath();
-        return mountedSpec(scene0, track0, effectSlot).path;
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+        {
+            const auto& slot = nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)];
+            if (! slot.spec.path.empty())
+                return slot.spec.path;
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(slot.node))
+                return std::string(n->engineSlug());
+        }
+        return {};
     }
     if (auto* c = clap_.mounted(scene0, track0))
         return c->absPath();
     if (auto* l = lv2_.mounted(scene0, track0))
         return l->soPath();
-    return mountedSpec(scene0, track0).path;
+    const auto& slot = nativeTracks_[idx(scene0, track0)];
+    if (! slot.spec.path.empty())
+        return slot.spec.path;
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(slot.node))
+        return std::string(n->engineSlug());
+    return {};
 }
 
 bool PluginCoordinator::bypass(int scene0, int track0, std::optional<int> effectSlot) const noexcept
@@ -551,6 +616,10 @@ bool PluginCoordinator::bypass(int scene0, int track0, std::optional<int> effect
             return c->bypassed();
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             return l->bypassed();
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(
+                    nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node))
+                return n->bypassed();
         return false;
     }
     if (auto* c = clap_.mounted(scene0, track0))
@@ -592,12 +661,18 @@ int PluginCoordinator::pageCount(int scene0, int track0, std::optional<int> effe
             return c->pageCount();
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             return l->pageCount();
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(
+                    nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node))
+                return n->pageCount();
         return 1;
     }
     if (auto* c = clap_.mounted(scene0, track0))
         return c->pageCount();
     if (auto* l = lv2_.mounted(scene0, track0))
         return l->pageCount();
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(nativeTracks_[idx(scene0, track0)].node))
+        return n->pageCount();
     return 1;
 }
 
@@ -609,12 +684,18 @@ int PluginCoordinator::currentPage(int scene0, int track0, std::optional<int> ef
             return c->currentPage();
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             return l->currentPage();
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(
+                    nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node))
+                return n->currentPage();
         return 0;
     }
     if (auto* c = clap_.mounted(scene0, track0))
         return c->currentPage();
     if (auto* l = lv2_.mounted(scene0, track0))
         return l->currentPage();
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(nativeTracks_[idx(scene0, track0)].node))
+        return n->currentPage();
     return 0;
 }
 
@@ -626,18 +707,26 @@ void PluginCoordinator::setPage(int scene0, int track0, int page, std::optional<
             c->setPage(page);
         if (auto* l = lv2_.mountedEffect(scene0, *effectSlot))
             l->setPage(page);
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(
+                    nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node))
+                n->setPage(page);
         return;
     }
     if (auto* c = clap_.mounted(scene0, track0))
         c->setPage(page);
     if (auto* l = lv2_.mounted(scene0, track0))
         l->setPage(page);
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(nativeTracks_[idx(scene0, track0)].node))
+        n->setPage(page);
 }
 
 bool PluginCoordinator::readKnobs(int scene0, int track0, std::array<UnifiedKnobReadout, 6>& out, char outTab[24],
                                   std::optional<int> effectSlot) const noexcept
 {
     out = {};
+    if (outTab != nullptr)
+        outTab[0] = '\0';
     if (auto* c = effectSlot ? clap_.mountedEffect(scene0, *effectSlot) : clap_.mounted(scene0, track0))
     {
         std::array<KnobReadout, 6> tmp{};
@@ -670,6 +759,50 @@ bool PluginCoordinator::readKnobs(int scene0, int track0, std::array<UnifiedKnob
         }
         return ok;
     }
+    TierSParamNodeBase* nativeNode = nullptr;
+    if (effectSlot)
+    {
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            nativeNode = dynamic_cast<TierSParamNodeBase*>(
+                nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node);
+    }
+    else
+    {
+        nativeNode = dynamic_cast<TierSParamNodeBase*>(nativeTracks_[idx(scene0, track0)].node);
+    }
+    if (nativeNode != nullptr)
+    {
+        const int base = nativeNode->currentPage() * 6;
+        const char* tabName = nullptr;
+        bool any = false;
+        for (int col = 0; col < 6; ++col)
+        {
+            const int pIdx = base + col;
+            const auto* sp = nativeNode->paramSpec(pIdx);
+            if (sp == nullptr)
+                continue;
+            any = true;
+            if (tabName == nullptr && sp->group != nullptr && sp->group[0] != '\0')
+                tabName = sp->group;
+            auto& dst = out[static_cast<std::size_t>(col)];
+            dst.active = true;
+            dst.stepped = sp->stepped;
+            dst.bipolar = sp->minValue < 0.0f && sp->maxValue > 0.0f;
+            dst.paramId = static_cast<std::uint32_t>(pIdx);
+            dst.norm = nativeNode->paramNorm(pIdx);
+            std::snprintf(dst.label, sizeof(dst.label), "%s", sp->label != nullptr ? sp->label : "");
+            nativeNode->formatParamValue(pIdx, dst.valueText, sizeof(dst.valueText));
+        }
+        if (outTab != nullptr)
+        {
+            const std::string_view fallback = nativeNode->engineName();
+            if (tabName != nullptr)
+                std::snprintf(outTab, 24, "%s", tabName);
+            else
+                std::snprintf(outTab, 24, "%.*s", static_cast<int>(fallback.size()), fallback.data());
+        }
+        return any;
+    }
     return false;
 }
 
@@ -680,6 +813,16 @@ bool PluginCoordinator::turnKnob(int scene0, int track0, int col0, int detents, 
         return c->turnKnob(col0, detents, fine);
     if (auto* l = effectSlot ? lv2_.mountedEffect(scene0, *effectSlot) : lv2_.mounted(scene0, track0))
         return l->turnKnob(col0, detents, fine);
+    if (effectSlot)
+    {
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(
+                    nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node))
+                return n->turnKnob(col0, detents, fine);
+        return false;
+    }
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(nativeTracks_[idx(scene0, track0)].node))
+        return n->turnKnob(col0, detents, fine);
     return false;
 }
 
@@ -689,6 +832,16 @@ bool PluginCoordinator::pushKnob(int scene0, int track0, int col0, std::optional
         return c->pushKnob(col0);
     if (auto* l = effectSlot ? lv2_.mountedEffect(scene0, *effectSlot) : lv2_.mounted(scene0, track0))
         return l->pushKnob(col0);
+    if (effectSlot)
+    {
+        if (scene0 >= 0 && scene0 < 16 && *effectSlot >= 0 && *effectSlot < engine::kPluginFxSlots)
+            if (auto* n = dynamic_cast<TierSParamNodeBase*>(
+                    nativeEffects_[static_cast<std::size_t>(scene0 * engine::kPluginFxSlots + *effectSlot)].node))
+                return n->pushKnob(col0);
+        return false;
+    }
+    if (auto* n = dynamic_cast<TierSParamNodeBase*>(nativeTracks_[idx(scene0, track0)].node))
+        return n->pushKnob(col0);
     return false;
 }
 

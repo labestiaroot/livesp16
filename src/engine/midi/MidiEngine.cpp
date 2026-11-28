@@ -9,6 +9,7 @@
 #include "engine/trigger/TriggerRouter.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace engine::midi
@@ -95,6 +96,7 @@ void MidiEngine::prepare(double sampleRate) noexcept
     lostHandled_ = false;
     blockStart_ = 0;
     midiMask_ = 0;
+    heldMask_ = 0;
     heldNote_.fill({});
     remoteScene_ = -1;
     for (int p = 0; p < core::midi::kMaxPorts; ++p)
@@ -132,8 +134,17 @@ bool MidiEngine::onParam(const ParamChange& c) noexcept
     switch (field)
     {
     case F::InChannel:
-        rxChannel_[c.scope & 15] = static_cast<std::int8_t>(clampi(iv, 0, 16));
+    {
+        const std::size_t ti = c.scope & 15;
+        const int oldCh = rxChannel_[ti];
+        const int newCh = clampi(iv, 0, 16);
+        if (oldCh >= 1 && oldCh <= 16)
+            rxChannelMask_[static_cast<std::size_t>(oldCh - 1)] &= static_cast<std::uint16_t>(~(1u << ti));
+        rxChannel_[ti] = static_cast<std::int8_t>(newCh);
+        if (newCh >= 1 && newCh <= 16)
+            rxChannelMask_[static_cast<std::size_t>(newCh - 1)] |= static_cast<std::uint16_t>(1u << ti);
         return true;
+    }
     case F::OutChannel:
         txChannel_[c.scope & 15] = static_cast<std::int8_t>(clampi(iv, 0, 16));
         return true; // 0 = OFF
@@ -386,33 +397,34 @@ void MidiEngine::controlChange(int ch, int cc, int value, int frame) noexcept
     }
     if (kind == core::midi::CcKind::AllNotesOff) // MID-023
     {
-        for (int t = 0; t < kTracks; ++t)
+        const std::uint32_t candidates =
+            static_cast<std::uint32_t>(rxChannelMask_[static_cast<std::size_t>(ch)] | (heldMask_ & pluginMask_));
+        for (std::uint32_t m = candidates; m != 0; m &= m - 1)
         {
+            const int t = std::countr_zero(m);
             auto& held = heldNote_[static_cast<std::size_t>(t)];
             // A MIDI-held plugin note retains its original channel when the track moves.
-            const int channel = held.key >= 0 && trackIs(t, pluginModeInt())
-                                    ? (held.key >> 7) & 15
+            const int channel = (held.key >= 0 && ((pluginMask_ >> t) & 1u) != 0)
+                                    ? ((held.key >> 7) & 15)
                                     : rxChannel_[static_cast<std::size_t>(t)] - 1;
             if (channel != ch)
                 continue;
             if (w_.router != nullptr)
                 w_.router->push(hit(t, 0, 0, trigger::TriggerKind::Stop, frame));
             held = {};
+            heldMask_ &= static_cast<std::uint16_t>(~(1u << t));
         }
         return;
     }
-    const int scene = currentScene();
-    for (int t = 0; t < kTracks; ++t)
+    if (w_.fx == nullptr || w_.sink == nullptr)
+        return;
+    // MID-030: Sample / Thru / Plugin audio tracks on this receive channel only (mode bitmasks cached per block).
+    for (std::uint32_t m = static_cast<std::uint32_t>(rxChannelMask_[static_cast<std::size_t>(ch)] & ccAudioMask_);
+         m != 0; m &= m - 1)
     {
-        if (rxChannel_[static_cast<std::size_t>(t)] != ch + 1)
-            continue;
-        if (! (trackIsSample(t) || trackIs(t, static_cast<int>(trigger::TrackMode::Thru)) ||
-               trackIs(t, pluginModeInt())))
-            continue; // MID-030: Sample / Thru / Plugin audio tracks only
-        if (w_.fx == nullptr || w_.sink == nullptr)
-            continue;
+        const int t = std::countr_zero(m);
         ParamChange applied{};
-        if (cc_.apply(scene, t, cc, value, *w_.fx, *w_.sink, applied) == CcMap::Result::Applied)
+        if (cc_.apply(cachedScene_, t, cc, value, *w_.fx, *w_.sink, applied) == CcMap::Result::Applied)
         {
             core::midi::UiEvent u;
             u.kind = core::midi::UiEvent::Kind::Param;
@@ -427,6 +439,10 @@ void MidiEngine::controlChange(int ch, int cc, int value, int frame) noexcept
 void MidiEngine::moveHeldTracks(int a, int b) noexcept
 {
     std::swap(heldNote_[static_cast<std::size_t>(a)], heldNote_[static_cast<std::size_t>(b)]);
+    const bool ha = ((heldMask_ >> a) & 1u) != 0;
+    const bool hb = ((heldMask_ >> b) & 1u) != 0;
+    if (ha != hb)
+        heldMask_ ^= static_cast<std::uint16_t>((1u << a) | (1u << b));
 }
 
 void MidiEngine::channelMessage(const MidiEvent& e, int frame) noexcept
@@ -458,38 +474,43 @@ void MidiEngine::channelMessage(const MidiEvent& e, int frame) noexcept
         const auto key = static_cast<std::int16_t>((e.port & 7) << 11 | ch << 7 | d1);
         if (! on)
         {
-            for (int t = 0; t < kTracks; ++t)
+            for (std::uint32_t m = heldMask_; m != 0; m &= m - 1)
             {
+                const int t = std::countr_zero(m);
                 auto& held = heldNote_[static_cast<std::size_t>(t)];
                 if (held.key != key)
                     continue;
-                const int semis = trackIs(t, pluginModeInt()) ? held.semitones : 0;
+                const int semis = ((pluginMask_ >> t) & 1u) != 0 ? held.semitones : 0;
                 w_.router->push(hit(t, 0, semis, trigger::TriggerKind::Release, frame));
                 held = {};
+                heldMask_ &= static_cast<std::uint16_t>(~(1u << t));
             }
             return;
         }
         if (d1 <= 15) // MID-020: notes 0–15, any channel → track n + 1
         {
-            if (! trackIsSample(d1) && ! trackIs(d1, pluginModeInt())) // MID-022
+            if (((noteAudioMask_ >> d1) & 1u) == 0) // MID-022
                 return;
             w_.router->push(hit(d1, d2, 0, trigger::TriggerKind::Full, frame));
             heldNote_[static_cast<std::size_t>(d1)] = {key, 0};
+            heldMask_ |= static_cast<std::uint16_t>(1u << d1);
             ++notesIn_;
             return;
         }
         if (d1 < 24 || d1 > 72)
             return;
-        for (int t = 0; t < kTracks; ++t) // MID-021: notes 24–72 on the track's receive channel, note − 48
+        // MID-021: notes 24–72 on the track's receive channel, note − 48
+        for (std::uint32_t m =
+                 static_cast<std::uint32_t>(rxChannelMask_[static_cast<std::size_t>(ch)] & noteAudioMask_);
+             m != 0; m &= m - 1)
         {
-            if (rxChannel_[static_cast<std::size_t>(t)] != ch + 1 ||
-                (! trackIsSample(t) && ! trackIs(t, pluginModeInt())))
-                continue;
+            const int t = std::countr_zero(m);
             int semis = d1 - 48;
             if (w_.pitchPreserving != nullptr && w_.pitchPreserving(w_.user, t))
                 semis = clampi(semis, -12, 12);
             w_.router->push(hit(t, d2, semis, trigger::TriggerKind::Full, frame));
             heldNote_[static_cast<std::size_t>(t)] = {key, static_cast<std::int8_t>(semis)};
+            heldMask_ |= static_cast<std::uint16_t>(1u << t);
             ++notesIn_;
         }
         return;
@@ -502,9 +523,8 @@ void MidiEngine::channelMessage(const MidiEvent& e, int frame) noexcept
         if (w_.ribbon == nullptr)
             return;
         const int v14 = d1 | (d2 << 7);
-        for (int t = 0; t < kTracks; ++t)
-            if (rxChannel_[static_cast<std::size_t>(t)] == ch + 1)
-                w_.ribbon->onPitchBend(t, v14);
+        for (std::uint32_t m = rxChannelMask_[static_cast<std::size_t>(ch)]; m != 0; m &= m - 1)
+            w_.ribbon->onPitchBend(std::countr_zero(m), v14);
         return;
     }
     default:
@@ -591,8 +611,46 @@ void MidiEngine::processIn(BlockContext& ctx) noexcept
     updateFollowing();
     in_.collect(hub_, 0xFFu, clock_, blockStart_, inputLatency());
     activity_ = 0;
-    for (const DueEvent* d = in_.begin(); d != in_.end(); ++d)
-        handle(*d, ctx);
+    if (in_.begin() != in_.end())
+    {
+        cachedScene_ = currentScene();
+        if (w_.router == nullptr)
+        {
+            ccAudioMask_ = 0xFFFFu;
+            noteAudioMask_ = 0xFFFFu;
+            pluginMask_ = 0;
+        }
+        else
+        {
+            std::uint16_t ccMask = 0, noteMask = 0, plugMask = 0;
+            constexpr int kPluginMode = pluginModeInt();
+            for (int t = 0; t < kTracks; ++t)
+            {
+                const auto mode = w_.router->settings(cachedScene_, t).mode;
+                const auto bit = static_cast<std::uint16_t>(1u << t);
+                if (mode == trigger::TrackMode::Sample)
+                {
+                    ccMask |= bit;
+                    noteMask |= bit;
+                }
+                else if (mode == trigger::TrackMode::Thru)
+                {
+                    ccMask |= bit;
+                }
+                else if (static_cast<int>(mode) == kPluginMode)
+                {
+                    ccMask |= bit;
+                    noteMask |= bit;
+                    plugMask |= bit;
+                }
+            }
+            ccAudioMask_ = ccMask;
+            noteAudioMask_ = noteMask;
+            pluginMask_ = plugMask;
+        }
+        for (const DueEvent* d = in_.begin(); d != in_.end(); ++d)
+            handle(*d, ctx);
+    }
     if (activity_ != 0)
         for (std::uint32_t m = activity_, p = 0; m != 0; ++p, m >>= 1)
             if (m & 1u)

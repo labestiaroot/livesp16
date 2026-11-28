@@ -96,6 +96,27 @@ void checkEffectSettings(Checker& c, const char* where, EffectType type, const s
             c.fail("%s.params[%zu]: %g not in 0…1 (step fraction, FMT-013)", where, i, params[i]);
 }
 
+bool hasNul(std::string_view s) noexcept
+{
+    return s.find('\0') != std::string_view::npos;
+}
+
+bool hasTraversal(std::string_view s) noexcept
+{
+    std::size_t i = 0;
+    while (i <= s.size())
+    {
+        const std::size_t next = s.find_first_of("/\\", i);
+        const std::size_t len = (next == std::string_view::npos ? s.size() : next) - i;
+        if (s.substr(i, len) == "..")
+            return true;
+        if (next == std::string_view::npos)
+            break;
+        i = next + 1;
+    }
+    return false;
+}
+
 void checkPlugin(Checker& c, const char* where, const PluginTrack& plugin)
 {
     c.rangeOrOff(where, "plugin.sidechainSourceTrack", plugin.sidechainSourceTrack, -1, 0, kTracks - 1);
@@ -103,6 +124,15 @@ void checkPlugin(Checker& c, const char* where, const PluginTrack& plugin)
         c.fail("%s.plugin.backend: '%s' is not clap|lv2|tier_s", where, plugin.backend.c_str());
     if (! plugin.cpuTier.empty() && plugin.cpuTier != "S" && plugin.cpuTier != "A" && plugin.cpuTier != "B")
         c.fail("%s.plugin.cpuTier: '%s' is not S|A|B", where, plugin.cpuTier.c_str());
+    if (plugin.cpuTier == "B" && plugin.allowInRack64)
+        c.fail("%s.plugin.allowInRack64: Tier B plugin disallowed in Rack64", where);
+    if (hasNul(plugin.path) || hasNul(plugin.uri) || hasNul(plugin.pluginId) || hasNul(plugin.presetKey))
+        c.fail("%s.plugin: string field contains NUL byte", where);
+    if (hasTraversal(plugin.path) || hasTraversal(plugin.uri))
+        c.fail("%s.plugin: path traversal rejected", where);
+    for (std::size_t i = 0; i < plugin.midiFxIds.size(); ++i)
+        if (hasNul(plugin.midiFxIds[i]) || hasTraversal(plugin.midiFxIds[i]))
+            c.fail("%s.plugin.midiFxIds[%zu]: invalid MIDI FX identifier", where, i);
 }
 
 void checkSlot(Checker& c, const char* where, const EffectSlot& slot, SlotKind kind)
@@ -141,8 +171,10 @@ void checkTrack(Checker& c, const char* w, const Track& t, const SamplePool& poo
     const auto& pb = t.playback;
     c.range(w, "playback.start", pb.start, 0, INT64_MAX);
     c.range(w, "playback.length", pb.length, 0, INT64_MAX);
-    if (pb.length > 0)
+    if (pb.length > 0 && pb.start >= 0 && pb.start <= INT64_MAX - pb.length)
         c.range(w, "playback.loopStart", pb.loopStart, pb.start, pb.start + pb.length);
+    else if (pb.length > 0)
+        c.fail("%s.playback.length: start + length overflows int64", w);
     else
         c.range(w, "playback.loopStart", pb.loopStart, 0, INT64_MAX);
     c.range(w, "playback.pitchCents", pb.pitchCents, -2400, 2400);
@@ -165,6 +197,8 @@ void checkTrack(Checker& c, const char* w, const Track& t, const SamplePool& poo
     c.range(w, "seq.transpose", t.seq.transpose, -24, 24);
 
     c.range(w, "slices.gridCount", t.slices.gridCount, 1, kSteps);
+    if (t.slices.grids.size() > 4096)
+        c.fail("%s.slices.grids: %zu entries exceeds max 4096", w, t.slices.grids.size());
     for (std::size_t i = 0; i < t.slices.grids.size(); ++i)
         if (t.slices.grids[i] < 0)
             c.fail("%s.slices.grids[%zu]: negative frame %lld", w, i, static_cast<long long>(t.slices.grids[i]));

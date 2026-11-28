@@ -340,6 +340,9 @@ private:
     // channel on a project open, and the MIDI track values after a reset (core::midi::kProjectOpenScope).
     std::array<bool, 4> inEnable_{true, true, true, true}, outEnable_{true, true, true, true};
     std::array<std::int8_t, 16> rxChannel_{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}; // 0 = OFF
+    std::array<std::uint16_t, 16> rxChannelMask_{1u << 0,  1u << 1,  1u << 2,  1u << 3, 1u << 4,  1u << 5,
+                                                 1u << 6,  1u << 7,  1u << 8,  1u << 9, 1u << 10, 1u << 11,
+                                                 1u << 12, 1u << 13, 1u << 14, 1u << 15};
     std::array<std::int8_t, 16> txChannel_{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
     int syncSource_ = 0, syncPort_ = 0, clockLoss_ = 0;
     bool clockWhileStopped_ = false, remoteBlocked_ = false;
@@ -357,6 +360,9 @@ private:
     bool lostHandled_ = false;
     std::int64_t blockStart_ = 0;
     std::uint16_t midiMask_ = 0;
+    std::uint16_t heldMask_ = 0;
+    std::uint16_t ccAudioMask_ = 0xFFFFu, noteAudioMask_ = 0xFFFFu, pluginMask_ = 0;
+    int cachedScene_ = 0;
     std::array<std::uint32_t, core::midi::kMaxPorts> generation_{};
     struct HeldNote
     {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 // Opaque C++ DSP bridge implemented in src/engine/synth/* and src/engine/fx/airwindows/*
@@ -68,10 +69,64 @@ namespace
 std::atomic<SoundFontNodeFactory> gFluidSynthHook{nullptr};
 std::atomic<SoundFontNodeFactory> gSfizzHook{nullptr};
 
+constexpr const char* kAcidWaves[] = {"SAW", "SQR"};
+constexpr TierSParamSpec kAcid303Specs[] = {
+    {"WAVE", "ACID 303", 0.0f, 1.0f, 0.0f, true, "", kAcidWaves, 2},
+    {"CUTOFF", "ACID 303", 0.0f, 1.0f, 0.35f, false, "%", nullptr, 0},
+    {"RESO", "ACID 303", 0.0f, 1.0f, 0.55f, false, "%", nullptr, 0},
+    {"ENV MOD", "ACID 303", 0.0f, 1.0f, 0.65f, false, "%", nullptr, 0},
+    {"DECAY", "ACID 303", 0.0f, 1.0f, 0.45f, false, "%", nullptr, 0},
+    {"ACCENT", "ACID 303", 0.0f, 1.0f, 0.50f, false, "%", nullptr, 0},
+    {"SLIDE", "ACID OUT", 0.005f, 0.250f, 0.060f, false, "ms", nullptr, 0},
+    {"DRIVE", "ACID OUT", 0.0f, 1.0f, 0.20f, false, "%", nullptr, 0},
+    {"LEVEL", "ACID OUT", 0.0f, 1.0f, 0.80f, false, "%", nullptr, 0},
+};
+
+constexpr const char* kMacroModels[] = {"VA", "FM 2OP", "FOLD", "CHORD", "PERC"};
+constexpr TierSParamSpec kMacroOscSpecs[] = {
+    {"MODEL", "MACRO OSC", 0.0f, 4.0f, 0.0f, true, "", kMacroModels, 5},
+    {"HARMON", "MACRO OSC", 0.0f, 1.0f, 0.35f, false, "%", nullptr, 0},
+    {"TIMBRE", "MACRO OSC", 0.0f, 1.0f, 0.50f, false, "%", nullptr, 0},
+    {"MORPH", "MACRO OSC", 0.0f, 1.0f, 0.40f, false, "%", nullptr, 0},
+    {"CUTOFF", "MACRO OSC", 0.0f, 1.0f, 0.85f, false, "%", nullptr, 0},
+    {"RESO", "MACRO OSC", 0.0f, 1.0f, 0.20f, false, "%", nullptr, 0},
+    {"ATTACK", "MACRO ENV", 0.0f, 1.0f, 0.02f, false, "%", nullptr, 0},
+    {"DECAY", "MACRO ENV", 0.0f, 1.0f, 0.45f, false, "%", nullptr, 0},
+    {"LEVEL", "MACRO ENV", 0.0f, 1.0f, 0.75f, false, "%", nullptr, 0},
+};
+
+constexpr TierSParamSpec kDrumSynthSpecs[] = {
+    {"KICK TN", "DRUM 808", 0.0f, 1.0f, 0.35f, false, "%", nullptr, 0},
+    {"KICK DC", "DRUM 808", 0.0f, 1.0f, 0.45f, false, "%", nullptr, 0},
+    {"SNAR TN", "DRUM 808", 0.0f, 1.0f, 0.50f, false, "%", nullptr, 0},
+    {"SNAR DC", "DRUM 808", 0.0f, 1.0f, 0.40f, false, "%", nullptr, 0},
+    {"HAT DC", "DRUM 808", 0.0f, 1.0f, 0.30f, false, "%", nullptr, 0},
+    {"DRIVE", "DRUM 808", 0.0f, 1.0f, 0.15f, false, "%", nullptr, 0},
+    {"LEVEL", "DRUM OUT", 0.0f, 1.0f, 0.85f, false, "%", nullptr, 0},
+};
+
+constexpr const char* kAirwindowsModes[] = {"TAPE", "COMP", "VERB", "CLIP", "STRIP"};
+constexpr TierSParamSpec kAirwindowsSpecs[] = {
+    {"MODE", "AIRWIN FX", 0.0f, 4.0f, 4.0f, true, "", kAirwindowsModes, 5},
+    {"DRIVE", "AIRWIN FX", 0.0f, 1.0f, 0.25f, false, "%", nullptr, 0},
+    {"BUMP", "AIRWIN FX", 0.0f, 1.0f, 0.15f, false, "%", nullptr, 0},
+    {"COMP", "AIRWIN FX", 0.0f, 1.0f, 0.30f, false, "%", nullptr, 0},
+    {"SPEED", "AIRWIN FX", 0.0f, 1.0f, 0.45f, false, "%", nullptr, 0},
+    {"REVERB", "AIRWIN FX", 0.0f, 1.0f, 0.00f, false, "%", nullptr, 0},
+    {"SIZE", "AIRWIN SP", 0.0f, 1.0f, 0.55f, false, "%", nullptr, 0},
+    {"DAMP", "AIRWIN SP", 0.0f, 1.0f, 0.35f, false, "%", nullptr, 0},
+    {"CEIL", "AIRWIN SP", 0.1f, 1.0f, 0.96f, false, "%", nullptr, 0},
+    {"TRIM", "AIRWIN SP", 0.0f, 2.0f, 1.00f, false, "x", nullptr, 0},
+};
+
 class Acid303Node final : public TierSParamNodeBase
 {
 public:
-    explicit Acid303Node(double sampleRate) : dsp_(engine::synth::detail::createAcid303(sampleRate)) {}
+    explicit Acid303Node(double sampleRate) : dsp_(engine::synth::detail::createAcid303(sampleRate))
+    {
+        initParams(TierSEngineId::Acid303, "native.acid303", "Acid 303 Bass", kAcid303Specs,
+                   static_cast<int>(std::size(kAcid303Specs)));
+    }
     ~Acid303Node() override { engine::synth::detail::destroyAcid303(dsp_); }
 
     void noteOn(int frame, int note, float velocity) noexcept override
@@ -100,7 +155,11 @@ private:
 class MacroOscNode final : public TierSParamNodeBase
 {
 public:
-    explicit MacroOscNode(double sampleRate) : dsp_(engine::synth::detail::createMacroOsc(sampleRate)) {}
+    explicit MacroOscNode(double sampleRate) : dsp_(engine::synth::detail::createMacroOsc(sampleRate))
+    {
+        initParams(TierSEngineId::MacroOsc, "native.macroosc", "Macro Osc Synth", kMacroOscSpecs,
+                   static_cast<int>(std::size(kMacroOscSpecs)));
+    }
     ~MacroOscNode() override { engine::synth::detail::destroyMacroOsc(dsp_); }
 
     void noteOn(int frame, int note, float velocity) noexcept override
@@ -129,7 +188,11 @@ private:
 class DrumSynth808909Node final : public TierSParamNodeBase
 {
 public:
-    explicit DrumSynth808909Node(double sampleRate) : dsp_(engine::synth::detail::createDrumSynth(sampleRate)) {}
+    explicit DrumSynth808909Node(double sampleRate) : dsp_(engine::synth::detail::createDrumSynth(sampleRate))
+    {
+        initParams(TierSEngineId::DrumSynth808909, "native.drumsynth808909", "Drum Synth 808/909", kDrumSynthSpecs,
+                   static_cast<int>(std::size(kDrumSynthSpecs)));
+    }
     ~DrumSynth808909Node() override { engine::synth::detail::destroyDrumSynth(dsp_); }
 
     void noteOn(int frame, int note, float velocity) noexcept override
@@ -161,6 +224,8 @@ public:
     explicit AirwindowsCoreFxNode(double sampleRate)
         : dsp_(engine::fx::airwindows::detail::createAirwindowsFx(sampleRate))
     {
+        initParams(TierSEngineId::AirwindowsCoreFx, "native.airwindows", "Airwindows Core FX", kAirwindowsSpecs,
+                   static_cast<int>(std::size(kAirwindowsSpecs)));
     }
     ~AirwindowsCoreFxNode() override { engine::fx::airwindows::detail::destroyAirwindowsFx(dsp_); }
 
@@ -195,8 +260,129 @@ private:
 };
 } // namespace
 
+void TierSParamNodeBase::initParams(TierSEngineId id, std::string_view slug, std::string_view displayName,
+                                    const TierSParamSpec* specs, int count) noexcept
+{
+    engineId_ = id;
+    slug_ = slug;
+    displayName_ = displayName;
+    paramSpecs_ = specs;
+    paramCount_ = std::clamp(count, 0, kMaxParams);
+    page_ = 0;
+    paramValues_.fill(0.0f);
+    for (int i = 0; i < paramCount_; ++i)
+        paramValues_[static_cast<std::size_t>(i)] = specs[i].defaultValue;
+}
+
+void TierSParamNodeBase::setPage(int page) noexcept
+{
+    const int pages = pageCount();
+    page_ = std::clamp(page, 0, std::max(0, pages - 1));
+}
+
+const TierSParamSpec* TierSParamNodeBase::paramSpec(int index) const noexcept
+{
+    if (paramSpecs_ == nullptr || index < 0 || index >= paramCount_)
+        return nullptr;
+    return &paramSpecs_[index];
+}
+
+float TierSParamNodeBase::paramValue(int index) const noexcept
+{
+    if (index < 0 || index >= paramCount_)
+        return 0.0f;
+    return paramValues_[static_cast<std::size_t>(index)];
+}
+
+float TierSParamNodeBase::paramNorm(int index) const noexcept
+{
+    const auto* sp = paramSpec(index);
+    if (sp == nullptr)
+        return 0.0f;
+    const float span = sp->maxValue - sp->minValue;
+    if (! (span > 0.0f))
+        return 0.0f;
+    return std::clamp((paramValues_[static_cast<std::size_t>(index)] - sp->minValue) / span, 0.0f, 1.0f);
+}
+
+void TierSParamNodeBase::formatParamValue(int index, char* out, std::size_t outSize) const noexcept
+{
+    if (out == nullptr || outSize == 0)
+        return;
+    out[0] = '\0';
+    const auto* sp = paramSpec(index);
+    if (sp == nullptr)
+        return;
+    const float v = paramValues_[static_cast<std::size_t>(index)];
+    if (sp->stepped && sp->valueNames != nullptr && sp->valueNameCount > 0)
+    {
+        const int idx = std::clamp(static_cast<int>(std::lround(v)), 0, sp->valueNameCount - 1);
+        std::snprintf(out, outSize, "%s", sp->valueNames[idx]);
+        return;
+    }
+    if (std::strcmp(sp->unit, "%") == 0)
+        std::snprintf(out, outSize, "%d%%", static_cast<int>(std::lround(v * 100.0f)));
+    else if (std::strcmp(sp->unit, "ms") == 0)
+        std::snprintf(out, outSize, "%d ms", static_cast<int>(std::lround(v * 1000.0f)));
+    else if (std::strcmp(sp->unit, "x") == 0)
+        std::snprintf(out, outSize, "%.2fx", static_cast<double>(v));
+    else
+        std::snprintf(out, outSize, "%.2f", static_cast<double>(v));
+}
+
+bool TierSParamNodeBase::turnKnob(int col0, int detents, bool fine) noexcept
+{
+    if (col0 < 0 || col0 >= 6 || detents == 0)
+        return false;
+    const int idx = page_ * 6 + col0;
+    const auto* sp = paramSpec(idx);
+    if (sp == nullptr)
+        return false;
+    float next = paramValues_[static_cast<std::size_t>(idx)];
+    if (sp->stepped)
+    {
+        const int step = detents > 0 ? 1 : -1;
+        next = std::clamp(std::round(next) + static_cast<float>(step), sp->minValue, sp->maxValue);
+    }
+    else
+    {
+        const float span = sp->maxValue - sp->minValue;
+        const float delta = static_cast<float>(detents) * (fine ? 0.005f : 0.025f) * span;
+        next = std::clamp(next + delta, sp->minValue, sp->maxValue);
+    }
+    setParamValue(idx, next);
+    return true;
+}
+
+bool TierSParamNodeBase::pushKnob(int col0) noexcept
+{
+    if (col0 < 0 || col0 >= 6)
+        return false;
+    const int idx = page_ * 6 + col0;
+    const auto* sp = paramSpec(idx);
+    if (sp == nullptr)
+        return false;
+    if (sp->stepped && sp->maxValue - sp->minValue == 1.0f)
+    {
+        const float cur = std::round(paramValues_[static_cast<std::size_t>(idx)]);
+        setParamValue(idx, cur > sp->minValue ? sp->minValue : sp->maxValue);
+    }
+    else
+    {
+        setParamValue(idx, sp->defaultValue);
+    }
+    return true;
+}
+
 void TierSParamNodeBase::setParamValue(int index, float value) noexcept
 {
+    if (index >= 0 && index < paramCount_)
+    {
+        const auto* sp = paramSpec(index);
+        if (sp != nullptr && std::isfinite(value))
+            value = std::clamp(value, sp->minValue, sp->maxValue);
+        paramValues_[static_cast<std::size_t>(index)] = value;
+    }
     const std::size_t head = paramHead_.load(std::memory_order_relaxed);
     const std::size_t next = (head + 1) % kParamQueueSize;
     if (next == paramTail_.load(std::memory_order_acquire))

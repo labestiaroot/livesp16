@@ -5,6 +5,8 @@
 #include "services/store/SampleRefs.h"
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <map>
 #include <mutex>
 
@@ -37,7 +39,8 @@ Result<std::vector<std::byte>> readAll(const juce::File& f, std::int64_t maxByte
 
 bool safeComponent(const juce::String& c)
 {
-    return c.isNotEmpty() && c != "." && c != ".." && ! c.containsChar('\\') && ! c.containsChar(':');
+    return c.isNotEmpty() && c != "." && c != ".." && ! c.containsChar('\\') && ! c.containsChar('/') &&
+           ! c.containsChar(':') && ! c.containsChar('\0');
 }
 
 // Resolves audioSourceUrls against the volume roots and the disk root (see the header) and, in copy mode, copies
@@ -157,6 +160,11 @@ private:
 
     std::optional<juce::File> locate(const std::string& url, juce::File& expected)
     {
+        if (url.find('\0') != std::string::npos)
+        {
+            log_.issue(Kind::Structure, "unsafe sample path with NUL refused", url);
+            return std::nullopt;
+        }
         juce::StringArray parts;
         parts.addTokens(juce::String::fromUTF8(url.c_str()), "/", "");
         parts.removeEmptyStrings();
@@ -310,9 +318,13 @@ private:
         for (int j = 0; j < rel.size(); ++j)
         {
             const auto safe = services::store::safeFileName(rel[j].toStdString());
+            if (safe.empty() || safe == "." || safe == "..")
+                return R::failure("unsafe destination path component");
             dest = dest.getChildFile(juce::String::fromUTF8(safe.c_str()));
             model += "/" + safe;
         }
+        if (! dest.isAChildOf(opts_.copyTo))
+            return R::failure("destination escapes library directory");
         if (dest.existsAsFile())
         {
             if (dest.getSize() == src.getSize())
@@ -439,10 +451,18 @@ Result<WavDat> parseWavDat(std::span<const std::byte> bytes)
         return Result<WavDat>::failure("Not a sample sidecar (root " + n.type + ")");
     WavDat w;
     if (const auto* v = n.prop("bar"); v != nullptr && v->isNumber())
-        w.bar = v->number();
+    {
+        const double d = v->number();
+        if (std::isfinite(d) && d >= 0.0 && d <= 1024.0)
+            w.bar = d;
+    }
     if (const auto* v = n.prop("bpm"); v != nullptr && v->isNumber())
-        w.bpm = v->number();
-    if (const auto* v = n.prop("sampleNum"); v != nullptr && v->t == Var::T::Int)
+    {
+        const double d = v->number();
+        if (std::isfinite(d) && d >= 0.0 && d <= 999.0)
+            w.bpm = d;
+    }
+    if (const auto* v = n.prop("sampleNum"); v != nullptr && v->t == Var::T::Int && v->i >= 0 && v->i <= INT_MAX)
         w.sampleNum = static_cast<int>(v->i);
     return w;
 }

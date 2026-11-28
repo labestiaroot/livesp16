@@ -91,15 +91,46 @@ std::unique_ptr<core::audio::PluginAudioNode> createFluidSynthProcessorNode(cons
 std::unique_ptr<core::audio::PluginAudioNode> createSfizzProcessorNode(const SoundFontProcessorConfig& cfg,
                                                                        std::string& errorOut);
 
+// Static parameter descriptor for Tier S native DSP engines (used by message-thread UI readouts).
+struct TierSParamSpec
+{
+    const char* label = "";
+    const char* group = "MAIN";
+    float minValue = 0.0f;
+    float maxValue = 1.0f;
+    float defaultValue = 0.0f;
+    bool stepped = false;
+    const char* unit = "";
+    const char* const* valueNames = nullptr;
+    int valueNameCount = 0;
+};
+
 // Helper base with lock-free SPSC parameter queue (message thread -> audio thread).
 class TierSParamNodeBase : public core::audio::PluginAudioNode
 {
 public:
     static constexpr std::size_t kParamQueueSize = 128;
+    static constexpr int kMaxParams = 16;
 
     void setParamValue(int index, float value) noexcept;
     void setBypassed(bool bypassed) noexcept { bypassed_.store(bypassed, std::memory_order_release); }
     bool bypassed() const noexcept { return bypassed_.load(std::memory_order_acquire); }
+
+    TierSEngineId engineId() const noexcept { return engineId_; }
+    std::string_view engineSlug() const noexcept { return slug_; }
+    std::string_view engineName() const noexcept { return displayName_; }
+
+    int paramCount() const noexcept { return paramCount_; }
+    int pageCount() const noexcept { return paramCount_ > 0 ? (paramCount_ + 5) / 6 : 1; }
+    int currentPage() const noexcept { return page_; }
+    void setPage(int page) noexcept;
+
+    const TierSParamSpec* paramSpec(int index) const noexcept;
+    float paramValue(int index) const noexcept;
+    float paramNorm(int index) const noexcept;
+    void formatParamValue(int index, char* out, std::size_t outSize) const noexcept;
+    bool turnKnob(int col0, int detents, bool fine) noexcept;
+    bool pushKnob(int col0) noexcept;
 
 protected:
     struct ParamEv
@@ -107,6 +138,9 @@ protected:
         int index = 0;
         float value = 0.0f;
     };
+
+    void initParams(TierSEngineId id, std::string_view slug, std::string_view displayName, const TierSParamSpec* specs,
+                    int count) noexcept;
 
     template <typename Fn> void drainParamQueue(Fn&& applyFn) noexcept
     {
@@ -124,6 +158,13 @@ protected:
     std::atomic<bool> bypassed_{false};
 
 private:
+    TierSEngineId engineId_ = TierSEngineId::Acid303;
+    std::string_view slug_{};
+    std::string_view displayName_{};
+    const TierSParamSpec* paramSpecs_ = nullptr;
+    int paramCount_ = 0;
+    int page_ = 0;
+    std::array<float, kMaxParams> paramValues_{};
     std::array<ParamEv, kParamQueueSize> paramQueue_{};
     std::atomic<std::size_t> paramHead_{0};
     std::atomic<std::size_t> paramTail_{0};

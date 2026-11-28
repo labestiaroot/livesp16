@@ -67,8 +67,10 @@ bool decodeEntities(std::string_view raw, std::string& out)
             if (digits.empty())
                 return false;
             const auto r = std::from_chars(digits.data(), digits.data() + digits.size(), cp, hex ? 16 : 10);
-            if (r.ec != std::errc{} || r.ptr != digits.data() + digits.size() || cp == 0 || cp > 0x7Fu)
-                return false; // reject NUL and non-ASCII/oversized numeric entities
+            const bool validXmlCtrl = (cp == 0x09u || cp == 0x0Au || cp == 0x0Du);
+            if (r.ec != std::errc{} || r.ptr != digits.data() + digits.size() || cp == 0 || cp > 0x7Fu ||
+                (cp < 0x20u && ! validXmlCtrl))
+                return false; // reject NUL, illegal XML 1.0 control chars, and non-ASCII/oversized numeric entities
             out.push_back(static_cast<char>(cp));
         }
         else
@@ -120,8 +122,13 @@ bool parseAttributes(std::string_view attrText, std::vector<std::pair<std::strin
         const std::size_t valEnd = attrText.find(quote, valStart);
         if (valEnd == std::string_view::npos)
             return false;
+        const std::string_view rawVal = attrText.substr(valStart, valEnd - valStart);
+        if (rawVal.find('<') != std::string_view::npos)
+            return false;
         std::string decoded;
-        if (! decodeEntities(attrText.substr(valStart, valEnd - valStart), decoded))
+        if (! decodeEntities(rawVal, decoded))
+            return false;
+        if (attrs.size() >= 64)
             return false;
         attrs.emplace_back(key, std::move(decoded));
         pos = valEnd + 1;
@@ -152,7 +159,7 @@ core::Result<MidnamDocument> MidnamParser::parseFile(const juce::File& file)
         return core::Result<MidnamDocument>::failure("MIDNAM file exceeds 1 MiB safety limit",
                                                      file.getFullPathName().toStdString());
     juce::MemoryBlock mb;
-    if (! file.loadFileAsData(mb))
+    if (! file.loadFileAsData(mb) || mb.getSize() > kMaxBytes)
         return core::Result<MidnamDocument>::failure("Failed to read MIDNAM file",
                                                      file.getFullPathName().toStdString());
     std::string text(static_cast<const char*>(mb.getData()), mb.getSize());
@@ -186,17 +193,14 @@ core::Result<MidnamDocument> MidnamParser::parseXml(std::string_view xmlText)
         if (lt > pos && ! stack.empty())
         {
             const std::string_view textChunk = xmlText.substr(pos, lt - pos);
+            std::string decoded;
+            if (! decodeEntities(textChunk, decoded))
+                return core::Result<MidnamDocument>::failure("Rejected invalid XML entity in element text");
             const std::string& top = stack.back();
-            if (top == "Manufacturer" || top == "Model")
-            {
-                std::string decoded;
-                if (! decodeEntities(textChunk, decoded))
-                    return core::Result<MidnamDocument>::failure("Rejected invalid XML entity in element text");
-                if (top == "Manufacturer")
-                    doc.manufacturer += decoded;
-                else
-                    doc.model += decoded;
-            }
+            if (top == "Manufacturer")
+                doc.manufacturer += decoded;
+            else if (top == "Model")
+                doc.model += decoded;
         }
 
         if (xmlText.substr(lt, 4) == "<!--")
@@ -230,7 +234,8 @@ core::Result<MidnamDocument> MidnamParser::parseXml(std::string_view xmlText)
             if (gt == std::string_view::npos)
                 return core::Result<MidnamDocument>::failure("Unterminated XML DOCTYPE declaration");
             const std::string_view decl = xmlText.substr(lt, gt - lt + 1);
-            if (! containsCaseInsensitive(decl, "<!doctype") || decl.find('[') != std::string_view::npos)
+            if (! containsCaseInsensitive(decl, "<!doctype") || decl.find('[') != std::string_view::npos ||
+                decl.substr(2).find('<') != std::string_view::npos)
                 return core::Result<MidnamDocument>::failure("Rejected DTD internal subset or unsafe declaration");
             pos = gt + 1;
             continue;
@@ -241,8 +246,8 @@ core::Result<MidnamDocument> MidnamParser::parseXml(std::string_view xmlText)
             return core::Result<MidnamDocument>::failure("Unterminated XML tag");
 
         std::string_view inside = xmlText.substr(lt + 1, gt - (lt + 1));
-        if (inside.empty())
-            return core::Result<MidnamDocument>::failure("Empty XML tag");
+        if (inside.empty() || inside.find('<') != std::string_view::npos)
+            return core::Result<MidnamDocument>::failure("Malformed XML tag");
 
         if (inside.front() == '/')
         {
@@ -276,6 +281,8 @@ core::Result<MidnamDocument> MidnamParser::parseXml(std::string_view xmlText)
                 return core::Result<MidnamDocument>::failure("Expected MIDINameDocument root element", tagName);
             seenRoot = true;
         }
+        else if (stack.empty())
+            return core::Result<MidnamDocument>::failure("Unexpected extra root XML element", tagName);
 
         const std::string_view attrText = inside.substr(nameEnd);
         if (! parseAttributes(attrText, attrs))
