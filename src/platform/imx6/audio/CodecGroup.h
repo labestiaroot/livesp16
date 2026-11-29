@@ -9,8 +9,12 @@
 //
 // Logical channels (CodecMap.h): outputs MAIN L/R, OUT 3…8, PHONES L/R, FILTER SEND L/R; inputs LINE IN L/R, FILTER
 // RETURN L/R. A request for fewer channels (AudioRequest: −1 = all, 0 = none) leaves the later streams closed. Fixed
-// −6 dB on the DAC pairs and PHONES by default (F111), main_gain / phones_gain override; the send is at unity. The
-// filter board's controls are analogLoop() (AnalogLoop.h).
+// −6 dB on the DAC pairs and PHONES by default (F111), main_gain / phones_gain override. The analog loop is calibrated
+// to unity round-trip gain (Prophet-6 --dsi-probe v2): the FILTER SEND is packed at sendGain (default 0.5, −6.02 dB:
+// headroom for the DRIVE stage into the filter board) and the FILTER RETURN is scaled by returnGain after unpacking
+// (default 2.1672 = 2.0 × 1.0836: undoes the send scaling plus the −0.697 dB passband insertion loss of the analog
+// path at DAC=4); filter_send_gain / filter_return_gain override. The return's 180° inversion is the engine's
+// (AudioTopology::invertAnalogReturn). The filter board's controls are analogLoop() (AnalogLoop.h).
 #pragma once
 
 #include "base/os/Thread.h"
@@ -36,6 +40,8 @@ struct CodecOptions
     std::string loopPcm = boards::kLoopPcm;     // "" = no FILTER SEND / RETURN streams
     boards::TdmMap map = boards::kTdmMap;
     float mainGain = 0.5f, phonesGain = 0.5f;
+    float sendGain = 0.5f;      // FILTER SEND pack gain (−6.02 dB)
+    float returnGain = 2.1672f; // FILTER RETURN gain: 2.0 (undoes sendGain) × 1.0836 (undoes the −0.697 dB analog loss)
     Imx6AnalogLoop* loop = nullptr; // the filter board's controls (may be null)
 };
 
@@ -65,7 +71,7 @@ private:
     void run() noexcept;
     bool writeMain() noexcept;
     void writeAux(Pcm& pcm, const std::int32_t* bytes) noexcept;
-    void readCapture(Pcm& pcm, std::int32_t* bytes, int firstInput) noexcept;
+    void readCapture(Pcm& pcm, std::int32_t* bytes, int firstInput, float gain) noexcept;
     void prefill() noexcept;
 
     hal::AudioDeviceInfo info_;

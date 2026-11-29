@@ -38,6 +38,8 @@ EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, Chann
     config.topology.analogLoop = unit && pairs_ == static_cast<int>(std::size(kPairs)) &&
                                  inputs_ == model::input::kInReturnR + 1;
     config.topology.invertAnalogReturn = config.topology.analogLoop;
+    // The unit's measured loop round-trip lag (Prophet-6 --dsi-probe v2: 804 frames, 18.23 ms): the clickless crossfade.
+    config.topology.analogLoopLatencyFrames = config.topology.analogLoop ? 804 : 0;
     engine_ = std::make_unique<engine::Engine>();
     engine_->prepare(config);
     bridge_ = std::make_unique<engine::bridge::EngineBridge>(*engine_);

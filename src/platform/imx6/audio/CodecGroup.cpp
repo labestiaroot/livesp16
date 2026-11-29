@@ -272,7 +272,7 @@ void CodecGroup::writeAux(Pcm& p, const std::int32_t* bytes) noexcept
         snd_pcm_prepare(p.pcm); // restarts at its threshold
 }
 
-void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput) noexcept
+void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float gain) noexcept
 {
     const auto period = static_cast<snd_pcm_sframes_t>(format_.periodFrames);
     snd_pcm_t* pcm = p.pcm;
@@ -291,6 +291,12 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput) noexce
     if (avail >= period && snd_pcm_readi(pcm, bytes, static_cast<snd_pcm_uframes_t>(period)) == period)
     {
         io::unpackS24(bytes, static_cast<int>(period), l, r);
+        if (gain != 1.0f) // the FILTER RETURN's unity calibration (CodecOptions::returnGain)
+            for (snd_pcm_sframes_t i = 0; i < period; ++i)
+            {
+                l[i] *= gain;
+                r[i] *= gain;
+            }
         return;
     }
     captureGaps_.fetch_add(1, std::memory_order_relaxed);
@@ -307,9 +313,9 @@ void CodecGroup::run() noexcept
     while (! quit_.load(std::memory_order_acquire))
     {
         if (lineIn_)
-            readCapture(*lineIn_, lineBytes_.data(), 0);
+            readCapture(*lineIn_, lineBytes_.data(), 0, 1.0f);
         if (return_)
-            readCapture(*return_, returnBytes_.data(), 2);
+            readCapture(*return_, returnBytes_.data(), 2, options_.returnGain);
         for (int c = 0; c < format_.outputChannels; ++c)
         {
             float* out = const_cast<float*>(buffers_.output(c));
@@ -329,8 +335,8 @@ void CodecGroup::run() noexcept
         }
         if (send_)
         {
-            io::packS24(buffers_.output(io::kSendFirst), buffers_.output(io::kSendFirst + 1), frames, 1.0f,
-                        sendBytes_.data());
+            io::packS24(buffers_.output(io::kSendFirst), buffers_.output(io::kSendFirst + 1), frames,
+                        options_.sendGain, sendBytes_.data());
             writeAux(*send_, sendBytes_.data());
         }
         if (! writeMain())

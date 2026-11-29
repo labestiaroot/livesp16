@@ -114,6 +114,12 @@ void ExternalLoop::process(float* l, float* r) noexcept
     advance();
 }
 
+void ExternalLoop::scaleSend(const float* gain) noexcept
+{
+    dsp::vec::mulv(send_.l, gain, kBlockFrames);
+    dsp::vec::mulv(send_.r, gain, kBlockFrames);
+}
+
 void ExternalLoop::advance() noexcept
 {
     // Once per block: called by process() and, for a block without it, by the slot's endBlock(); setReturn() re-arms
@@ -220,6 +226,13 @@ void AnalogFilterSlot::prepare(double sampleRate) noexcept
     overHold_ = 0;
     overLevel_.store(0.0f, std::memory_order_relaxed);
     sent_ = visited_ = driveRan_ = overRan_ = false;
+    cancelCrossfade();
+    xfBlock_ = false;
+}
+
+void AnalogFilterSlot::setLoopLatencyFrames(int frames) noexcept
+{
+    loopLatencyFrames_ = std::clamp(frames, 0, 65536);
 }
 
 void AnalogFilterSlot::setConfig(const AfsConfig& c) noexcept
@@ -239,7 +252,7 @@ void AnalogFilterSlot::setDrive(int index1023) noexcept
 
 void AnalogFilterSlot::ping() noexcept
 {
-    if (looping() && phase_ == Dip::None)
+    if (looping() && phase_ == Dip::None && xf_ == Xfade::None)
         loop_.startPing();
     else
         loop_.failPing();
@@ -266,17 +279,22 @@ void AnalogFilterSlot::request() noexcept
     if (w == target_)
         return;
     target_ = w;
+    if (phase_ == Dip::None && crossfades(w))
+    {
+        steer(w.active); // no dip: the primed crossfade (or its reversal)
+        return;
+    }
     switch (phase_)
     {
     case Dip::None:
         if (w == cur_)
             return;
-        if (! w.active && ! cur_.active)
+        if (! w.active && ! cur_.active && xf_ == Xfade::None)
         {
             cur_ = w; // nothing sounds through the slot before or after (the master drive stays where it is)
             return;
         }
-        phase_ = Dip::Down;
+        phase_ = Dip::Down; // a running crossfade goes on under the dip; switchPoint() ends it
         dipPaths_ = pathBit(cur_) | pathBit(w);
         break;
     case Dip::Down: dipPaths_ |= pathBit(w); break;
@@ -287,10 +305,87 @@ void AnalogFilterSlot::request() noexcept
     }
 }
 
+bool AnalogFilterSlot::crossfades(const Point& w) const noexcept
+{
+    // Only an ACTIVE toggle at the same point with the loop present before and after (its lag known) crossfades; the
+    // rest (a point change, the loop coming or going, lag 0) keeps the AFS-006 dip.
+    return loopLatencyFrames_ > 0 && w.loop && cur_.loop && w.samePoint(cur_) &&
+           (w.active != cur_.active || xf_ != Xfade::None);
+}
+
+void AnalogFilterSlot::steer(bool on) noexcept
+{
+    if (xf_ == Xfade::None)
+    {
+        if (loop_.pinging())
+            loop_.failPing(); // the measurement needs a steady loop
+        // From the steady state: OFF has neither wet nor send, ON has both at 1.
+        mix_ = cur_.active ? kCrossfadeSamples : 0;
+        sendLevel_ = cur_.active ? ExternalLoop::kSendFade : 0;
+    }
+    if (on)
+    {
+        if (xf_ == Xfade::None || xf_ == Xfade::Out)
+        {
+            // The loop fills with program for its whole lag before the return is heard; a wet part still sounding
+            // (ON during CrossfadeOut) fades out meanwhile, before the send's ramp-down reaches the return. The prime
+            // covers the lag, the engine's one-block input latency of the return and the send's 128-sample fade-in:
+            // the return is at full level when CrossfadeIn starts (804 → 16 blocks; the lag alone, 13 blocks, would
+            // crossfade into a return still ramping in: a ~20 % dip).
+            xf_ = Xfade::Prime;
+            primeLeft_ = (loopLatencyFrames_ + kBlockFrames + ExternalLoop::kSendFade + kBlockFrames - 1) / kBlockFrames;
+        }
+    }
+    else if (xf_ != Xfade::Out)
+        xf_ = Xfade::Out; // from the wet weight and the send level reached so far
+}
+
+void AnalogFilterSlot::cancelCrossfade() noexcept
+{
+    xf_ = Xfade::None;
+    primeLeft_ = mix_ = sendLevel_ = 0;
+}
+
+void AnalogFilterSlot::crossfadeCurves() noexcept
+{
+    xfBlock_ = false;
+    if (xf_ == Xfade::None)
+        return;
+    // The end, at the block boundary after the ramps reached it (never under a dip: its switch ends the crossfade).
+    if (phase_ == Dip::None && ((xf_ == Xfade::In && mix_ == kCrossfadeSamples) ||
+                                (xf_ == Xfade::Out && mix_ == 0 && sendLevel_ == 0)))
+    {
+        cur_ = target_;
+        cancelCrossfade();
+        return;
+    }
+    if (xf_ == Xfade::Prime && primeLeft_ == 0 && mix_ == 0)
+        xf_ = Xfade::In;
+    const int sendStep = xf_ == Xfade::Out ? -1 : 1;
+    const int mixStep = xf_ == Xfade::In ? 1 : -1;
+    sendFull_ = true;
+    wetZero_ = true;
+    wetFull_ = true;
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        sendLevel_ = std::clamp(sendLevel_ + sendStep, 0, ExternalLoop::kSendFade);
+        mix_ = std::clamp(mix_ + mixStep, 0, kCrossfadeSamples);
+        sendGain_[i] = static_cast<float>(sendLevel_) * (1.0f / ExternalLoop::kSendFade);
+        mixGain_[i] = static_cast<float>(mix_) * (1.0f / kCrossfadeSamples);
+        sendFull_ = sendFull_ && sendLevel_ == ExternalLoop::kSendFade;
+        wetZero_ = wetZero_ && mix_ == 0;
+        wetFull_ = wetFull_ && mix_ == kCrossfadeSamples;
+    }
+    if (xf_ == Xfade::Prime && primeLeft_ > 0)
+        --primeLeft_;
+    xfBlock_ = true;
+}
+
 void AnalogFilterSlot::switchPoint() noexcept
 {
     const bool toLoop = target_.active && target_.loop;
-    const bool sameLoop = cur_.active && cur_.loop && cur_.samePoint(target_);
+    const bool sameLoop = cur_.active && cur_.loop && cur_.samePoint(target_) && xf_ == Xfade::None;
+    cancelCrossfade(); // the dip reached 0: a running crossfade ends silent
     cur_ = target_;
     if (toLoop && ! sameLoop)
         loop_.reset(); // the send fades in (its return then starts from silence)
@@ -330,20 +425,23 @@ void AnalogFilterSlot::beginBlock(bool sendPort, const float* returnL, const flo
     }
     else
         dipPaths_ = 0;
+    crossfadeCurves(); // the primed crossfade's ramps of this block (or its end)
 }
 
 std::uint32_t AnalogFilterSlot::keepAliveMask() const noexcept
 {
-    if (cur_.route == Route::Master || ! looping() || cur_.track < 0)
+    if (cur_.route == Route::Master || cur_.track < 0)
         return 0;
-    return 1u << cur_.track; // a silent source: the return still sounds
+    if (! looping() && ! xfBlock_ && xf_ == Xfade::None)
+        return 0;
+    return 1u << cur_.track; // a silent source: the return still sounds (also while it primes / crossfades)
 }
 
 void AnalogFilterSlot::wrapHooks(mix::Hooks& h) noexcept
 {
     std::uint32_t need = dipBlock_ ? (dipPaths_ & 0xFFFFu) : 0u;
     if (cur_.route != Route::Master && cur_.track >= 0)
-        need |= 1u << cur_.track;
+        need |= 1u << cur_.track; // whatever ACTIVE says: Prime / CrossfadeIn / CrossfadeOut run in this hook too
     for (int t = 0; t < kTracks; ++t)
         if ((need >> t) & 1u)
         {
@@ -367,14 +465,30 @@ void AnalogFilterSlot::processAt(Route route, int track, float* l, float* r) noe
     if (point)
     {
         visited_ = true;
-        if (cur_.active)
+        if (xfBlock_)
+            crossfade(route, l, r);
+        else if (cur_.active)
             run(l, r);
     }
-    // ACTIVE off: the DRIVE pot still drives the main output, as on the reference (F107). Unity at DRIVE 0.
-    if (route == Route::Master && ! cur_.active)
+    if (route == Route::Master)
     {
-        drive(l, r);
-        meterOver(l, r); // the drive output feeds the DAC here too: OVER watches it whatever ACTIVE says
+        if (xfBlock_)
+        {
+            if (cur_.route != Route::Master)
+            {
+                // A track point crossfades: the master's drive gain goes from DRIVE (wet 0) to unity (wet 1), once.
+                driveBlend(l, r);
+                if (! overRan_)
+                    meterOver(l, r); // the track point did not run this block: OVER watches the master
+            }
+            // A MASTER crossfade drove and metered at the point above.
+        }
+        else if (! cur_.active)
+        {
+            // ACTIVE off: the DRIVE pot still drives the main output, as on the reference (F107). Unity at DRIVE 0.
+            drive(l, r);
+            meterOver(l, r); // the drive output feeds the DAC here too: OVER watches it whatever ACTIVE says
+        }
     }
     if (dipBlock_)
     {
@@ -395,6 +509,64 @@ void AnalogFilterSlot::run(float* l, float* r) noexcept
         loop_.process(l, r);
         sent_ = true;
     }
+}
+
+void AnalogFilterSlot::crossfade(Route route, float* l, float* r) noexcept
+{
+    // The loop is live (crossfades() asked for both ports at the same point): the send and the return run all along.
+    if (route == Route::Master)
+    {
+        drive(l, r); // the one drive of the block on the master path
+        meterOver(l, r);
+        std::memcpy(dry_.l, l, kBlockBytes); // dry = the driven master (ACTIVE off's output)
+        std::memcpy(dry_.r, r, kBlockBytes);
+    }
+    else
+    {
+        std::memcpy(dry_.l, l, kBlockBytes); // dry = the undriven track (ACTIVE off's track output)
+        std::memcpy(dry_.r, r, kBlockBytes);
+        if (driveCur_ != 1.0f) // the send carries the track driven at the block's gain (the master runs the ramp)
+        {
+            dsp::vec::mul(l, driveCur_, kBlockFrames);
+            dsp::vec::mul(r, driveCur_, kBlockFrames);
+        }
+        meterOver(l, r); // the filter input
+    }
+    loop_.process(l, r); // send ← driven signal, l / r ← the return (inverted when invertReturn)
+    if (! sendFull_)
+        loop_.scaleSend(sendGain_);
+    sent_ = true;
+    if (wetZero_)
+    {
+        std::memcpy(l, dry_.l, kBlockBytes);
+        std::memcpy(r, dry_.r, kBlockBytes);
+    }
+    else if (! wetFull_)
+    {
+        for (int i = 0; i < kBlockFrames; ++i)
+        {
+            const float a = mixGain_[i];
+            l[i] = dry_.l[i] * (1.0f - a) + l[i] * a;
+            r[i] = dry_.r[i] * (1.0f - a) + r[i] * a;
+        }
+    }
+}
+
+void AnalogFilterSlot::driveBlend(float* l, float* r) noexcept
+{
+    driveRan_ = true;
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        if (driveLeft_ > 0)
+        {
+            driveCur_ += driveStep_;
+            if (--driveLeft_ == 0)
+                driveCur_ = driveTarget_;
+        }
+        driveGain_[i] = driveCur_ + (1.0f - driveCur_) * mixGain_[i];
+    }
+    dsp::vec::mulv(l, driveGain_, kBlockFrames);
+    dsp::vec::mulv(r, driveGain_, kBlockFrames);
 }
 
 void AnalogFilterSlot::meterOver(const float* l, const float* r) noexcept
