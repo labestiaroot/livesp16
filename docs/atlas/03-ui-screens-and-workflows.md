@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-03-ui-screens-workflows
 title: "LiveSP16 Atlas 03 — UI Screens, Rendering Backends, Widgets & E2E Workflows"
-version: "0.1.0"
+version: "0.2.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-11-28"
+date: "2026-11-29"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -50,7 +50,7 @@ All screens render through a declarative `DrawList` (`src/ui/render/DrawList.h`)
 | Screen ID | Title | Parent | Body Template | Body Component | Key Hardware Controls / Tabs | Source File |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `track.playback` | `PLAYBACK` | `track.menu` | `RailContent` | `WaveformEditor` | 6 encoders: `pitch`, `start`, `loopStart`, `length`, `loop`, `triggerMode`; rail opens `setSlice` / `setScale`. | `src/ui/screens/playback/PlaybackScreen.cpp` |
-| `track.playback.setSlice` | `SET SLICE` | `track.playback` | `RailContent` | `SliceEditor` | Transient/grid slicing (`selected`, `position`, `start`, `end`, `area`). | `src/ui/screens/setslice/SetSliceScreen.cpp` |
+| `track.playback.setSlice` | `SET SLICE` | `track.playback` | `RailContent` | `SliceEditor` | Transient/grid slicing + per-slice colour (`selected`, `position`, `start`, `end`, `area`, `colour`). | `src/gui/screens/setslice/SetSliceScreen.cpp` |
 | `track.playback.setScale` | `SET SCALE` | `track.playback` | `RailContent` | `ScaleMap` | 22 SP-16 scales (`scale.area`, `playback.timeStretch`, `scale.keyShift`). | `src/ui/screens/setscale/SetScaleScreen.cpp` |
 | `track.setScaleMidi` | `SET SCALE` | `track.menu` | `RailContent` | `ScaleMap` | MIDI track scale mapping (`scaleMidi.area`, `scaleMidi.root` `C0..B9`). | `src/ui/screens/setscale/SetScaleScreen.cpp` |
 | `track.ampEnvelope` | `AMP ENVELOPE` | `track.menu` | `RailContent` | `EnvelopeEditor` | `velocity`, `attack`, `hold`, `release`, `triggerMode`. | `src/ui/screens/ampenvelope/AmpEnvelopeScreen.cpp` |
@@ -125,6 +125,28 @@ All screens render through a declarative `DrawList` (`src/ui/render/DrawList.h`)
   2. **`2: PAD, TOUCH & HAL` (`H-05` RO):** 16 raw pad ADCs (`GGF1685` valid range `48..504`), raw touch `RX[0x2c..0x2f]`, pots (`MASTER`/`DRIVE`/`HPF`) + TouchStrip, **`GPIO134` (`LMT`) & `GPIO133` (`SEL`) `[RAM SHADOW RO]`**, and `PanelStats` (`frames`, `badCrc`, `dropped`).
   3. **`3: LED & ENCODER`:** Live `P1..P6` + `Selector` turn deltas, last received control/source, and safe **`LED SWEEP` (`0..74` clamped)** via `LampBus` (auto-restored on destructor).
 - **`NestedRackScreen` (`track.nestedRack`, `src/ui/screens/rack/NestedRackScreen.cpp`):** Implements 5-axis L1/L2 disambiguation (Bank accent banner + perimeter frame + Pad LED badge `A=Amber`, `B=Cyan`, `C=Magenta`, `D=Emerald` + breadcrumb + `>= 44 lpx` 1-tap Panic Exit button alongside `HOME`/`SCENE`/double-tap `TRACK`).
+
+### 4.1 `SLICE` Mode Step Entry, Per-Slice RGB Lamps, `SET SLICE` Colour & `TOUCH STRIP` `REPEAT` Settings
+
+- **`PadModes::Slice` Slice Selection & Held Override (`src/surface/PadModes.h:52-53, 73-82`, `src/surface/PadModes.cpp:50-81, 201-202, 220-231`):**
+  - `PadModes::selectedSlice()` returns `-1` for note tracks or empty slice tables (`sliceCount <= 0`), otherwise clamps `selectedSlice_` to `[0, n - 1]`. Pressing a pad in `PadMode::Slice` resolves `sl = perf_.sliceForPad(scene, track, pad)` and sets `selectedSlice_ = sl`, `heldSlicePad_ = pad`; releasing clears `heldSlicePad_ = -1`.
+  - `PadModes::activeSlice()` returns `perf_.sliceForPad(...)` for `heldSlicePad_` when a slice pad is actively held (or falls back to `selectedSlice()`), and `sync()` / `onModeKey()` clear `heldSlicePad_ = -1` and re-clamp `selectedSlice_` on track or mode changes.
+- **Slice Step Entry & 1-Group Undo (`StepKeys::stepKey()` -> `Performer::toggleSliceStep()`):**
+  - `InputRouter::route()` (`src/surface/InputRouter.cpp:208-209`) forwards `pads_.mode() == domain::PadMode::Slice` and `pads_.activeSlice()` into `StepKeys::stepKey(key, pressed, sliceMode, activeSlice)` (`src/surface/StepKeys.h:45`, `src/surface/StepKeys.cpp:53-80`).
+  - When `sliceMode && activeSlice >= 0`, releasing a step key (without an encoder parameter-lock hold) calls `Performer::toggleSliceStep(scene, pattern, track, step, activeSlice)` (`src/domain/Performer.h:148`, `src/domain/Performer.cpp:442-480`), wrapping all edits in a single `edit::CommandGroup("SLICE STEP")`:
+    - **Empty step (`Trig::Off`):** writes `Trig::Full` (or `Trig::Half` when `stepTrig_ == 2`, `velocity = 127`) + `SetStepLock(at, LockSlot::Slice, double(activeSlice))`.
+    - **Existing step with a different slice (or no slice lock):** preserves the trig and overwrites `LockSlot::Slice` to `activeSlice`.
+    - **Existing step matching `activeSlice` (`std::lround(existing->value) == activeSlice`):** sets `Trig::Off` and clears `LockSlot::Slice` (`std::nullopt`) in the same undo step.
+- **Per-Slice RGB Pad & Step Lamps (`src/surface/LampModel.cpp:68-80`, `src/surface/LampRules.h:125, 129-130`, `src/surface/LampRules.cpp:146-200`, `src/surface/StepKeys.h:58-59`, `src/surface/StepKeys.cpp:113-185`):**
+  - **Pads (`LampPadMode::Slice`):** `InputRouter::lamps()` sets `p.inSlices = (sl >= 0)`, `p.rgb = sl >= 0 ? ledColour(perf_.sliceColour(scene, selected, sl)) : 0`, and `p.selected = (sl >= 0 && sl == pads_.selectedSlice())`. `LampRules::padLamp()` returns `{}` (**off**) when `! p.inSlices`, and otherwise renders `on(p.rgb)` for the selected slice or `dim(p.rgb)` for unselected slices.
+  - **Step Keys (`StepKeys::lamps()` -> 5-arg `sequenceStepLamps()`):** Each step `0..15` in `shownBar_` resolves `sl = perf_.stepSlice(curScene, curPattern, track, step)` and uses `ledColour(perf_.sliceColour(curScene, track, sl))` (`sl >= 0`) or `trackRgb` (`sl < 0`). Any lit step (`trig == 1 || trig == 2`) matching `activeSlice` while `sliceMode && activeSlice >= 0` is masked into `blinkMask` (`LampMode::BlinkSlow`), while `playStep` (`1..16`) still overrides to `on(lampcolour::white)`.
+- **`SET SLICE` 6th Strip Column `COLOUR` (`src/gui/screens/setslice/SetSliceScreen.cpp:66-72, 208-215, 260-267, 446-448`, `src/gui/screens/setslice/SliceView.h:24`, `src/app/views/track/Slices.cpp:53-54, 100-102`, `src/domain/SliceEdits.h:106`, `src/domain/SliceEdits.cpp:293-308`):**
+  - `SetSliceScreen` extends `kKeys[]` / `kColumns[]` with a 6th strip column `"slice.colour"` (`"COLOUR"`, `1..16` displayed as `col + 1` for palette `0..15`, default `1`), fed via `SliceView::colours[64]` from `SlicesPart` (`domain::slice::sliceColour()`).
+  - Turning encoder 6 (`case 5`) dispatches `UiCommand{"slice.setColour", v.track, v.selected, ((cur + detents) % 16 + 16) % 16}` -> `domain::slice::setSliceColour()` (`Command` `"SLICE COLOUR"`, `Coalesce::No`).
+- **`UTILITY -> PADS -> TOUCH STRIP` `REPEAT` Rows (`src/gui/screens/utility/SettingsList.cpp:170-177`, `src/gui/screens/utility/SettingsColumns.cpp:98-99, 235-236`, `src/app/SurfaceHost.cpp:200-201`, `src/app/UtilitySync.h:45`, `src/app/UtilitySync.cpp:32-33, 65-68`):**
+  - **`REPEAT ZONES`** (`"ribbon.repeatZones"`): `kRepeatZones` = `{"4 (1/4-1/32)", "6 (+TRIPLET)", "8 (1/2-1/64)"}` (default `0`).
+  - **`REPEAT PRIORITY`** (`"ribbon.repeatPriority"`): `kRepeatPriority` = `{"HELD PADS", "STRIP ACTS ON"}` (default `0`).
+  - Both settings flow from `SurfaceHost::readSettings()` -> `SurfaceOptions` (`stripRepeatZones`, `stripRepeatPriority`, `src/surface/InputRouter.h:51-52`, `InputRouter.cpp:48-49`) -> `Performer` and from `UtilitySync::frame()` -> `ControlId::RibbonRepeatZones` / `ControlId::RibbonRepeatPriority` -> `engine::mod::Ribbon`.
 
 ---
 
