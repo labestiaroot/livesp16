@@ -5,6 +5,7 @@
 
 #include "base/rt/RealtimeContract.h"
 #include "domain/PadTriggers.h"
+#include "domain/SliceEdits.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/Engine.h"
@@ -640,4 +641,57 @@ TEST_CASE("SHIFT + USB STOP held 1.5 s calls exitToBootmenu once without safeEje
     CHECK(r.shell.ejects == 0);
     r.release(Control::UsbStop);
     r.release(Control::Shift);
+}
+
+TEST_CASE("SLICE pad mode: sets selectedSlice/activeSlice and drives StepKeys to toggleSliceStep")
+{
+    Rig r;
+    r.tap(Control::PadModeSlice);
+    REQUIRE(r.router.pads().mode() == PadMode::Slice);
+    CHECK(r.router.pads().selectedSlice() == 0);
+    CHECK(r.router.pads().activeSlice() == 0);
+
+    // Pressing pad 4 selects slice 3; holding pad 4 keeps activeSlice() == 3 while pressing Step5 sets trig + slice 3.
+    r.press(Control::Pad4);
+    CHECK(r.router.pads().selectedSlice() == 3);
+    CHECK(r.router.pads().activeSlice() == 3);
+    r.tap(Control::Step5);
+    CHECK(r.perf.stepTrig(0, 0, 0, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 0, 4) == 3);
+    r.release(Control::Pad4);
+    CHECK(r.router.pads().selectedSlice() == 3);
+    CHECK(r.router.pads().activeSlice() == 3);
+
+    // Pressing another pad (Pad9 -> slice 8) and tapping Step5 updates LockSlot::Slice to 8 without clearing trig.
+    r.tap(Control::Pad9);
+    CHECK(r.router.pads().selectedSlice() == 8);
+    CHECK(r.router.pads().activeSlice() == 8);
+    r.tap(Control::Step5);
+    CHECK(r.perf.stepTrig(0, 0, 0, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 0, 4) == 8);
+
+    // Tapping Step5 again with the same active slice clears trig & slice lock.
+    r.tap(Control::Step5);
+    CHECK(r.perf.stepTrig(0, 0, 0, 4) == 0);
+    CHECK(r.perf.stepSlice(0, 0, 0, 4) == -1);
+
+    // AREA window offset maps pad 2 to slice 17 when 32 slices exist.
+    REQUIRE(domain::slice::setCount(r.bus, 0, 0, 32));
+    REQUIRE(domain::slice::setArea(r.bus, 0, 0, 1, 32000));
+    r.tap(Control::Pad2);
+    CHECK(r.router.pads().selectedSlice() == 17);
+    CHECK(r.router.pads().activeSlice() == 17);
+    r.tap(Control::Step1);
+    CHECK(r.perf.stepTrig(0, 0, 0, 0) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 0, 0) == 17);
+
+    // Note track cannot enter SLICE mode.
+    r.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType,
+                                                   base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {1}),
+                                                   static_cast<double>(model::TrackType::Midi)));
+    r.shell.selectTrack(1);
+    r.router.frame(r.now);
+    CHECK(r.router.pads().mode() == PadMode::Play);
+    CHECK(r.router.pads().selectedSlice() == -1);
+    CHECK(r.router.pads().activeSlice() == -1);
 }

@@ -954,3 +954,247 @@ TEST_CASE("ribbon.repeat: ApplyTo::AllTracks with no pad held fires across all 1
     CHECK(bursts >= 4);
     CHECK(r.droppedHits() == 0);
 }
+
+TEST_CASE("ribbon.repeat: RepeatZones::Four, Six (with 1/8T, 1/16T) and Eight (1/2..1/64) and ledMask", "[ribbon]")
+{
+    using Zones = model::ribbon::RepeatZones;
+    using namespace model::ribbon;
+
+    // Law checks for Four / Six / Eight zones, intervals, names and ledMask.
+    {
+        const int pos4[] = {0, 32, 64, 96};
+        const std::uint8_t mask4[] = {0x03u, 0x0Cu, 0x30u, 0xC0u};
+        const double q4[] = {1.0, 0.5, 0.25, 0.125};
+        for (int z = 0; z < 4; ++z)
+        {
+            CHECK(repeatZone(pos4[z], Zones::Four) == z);
+            CHECK(repeatQuarters(z, Zones::Four) == Catch::Approx(q4[z]));
+            CHECK(ledMask(Mode::Repeat, pos4[z], true, Zones::Four) == mask4[z]);
+        }
+
+        const int pos6[] = {0, 22, 43, 64, 86, 107};
+        const std::uint8_t mask6[] = {0x01u, 0x02u, 0x0Cu, 0x30u, 0x40u, 0x80u};
+        const double q6[] = {1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125};
+        const char* names6[] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
+        for (int z = 0; z < 6; ++z)
+        {
+            CHECK(repeatZone(pos6[z], Zones::Six) == z);
+            CHECK(repeatQuarters(z, Zones::Six) == Catch::Approx(q6[z]));
+            CHECK(std::string_view(repeatName(z, Zones::Six)) == names6[z]);
+            CHECK(ledMask(Mode::Repeat, pos6[z], true, Zones::Six) == mask6[z]);
+        }
+
+        const double q8[] = {2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 0.0625};
+        const char* names8[] = {"1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64"};
+        for (int z = 0; z < 8; ++z)
+        {
+            const int p = z * 16 + 8;
+            CHECK(repeatZone(p, Zones::Eight) == z);
+            CHECK(repeatQuarters(z, Zones::Eight) == Catch::Approx(q8[z]));
+            CHECK(std::string_view(repeatName(z, Zones::Eight)) == names8[z]);
+            CHECK(ledMask(Mode::Repeat, p, true, Zones::Eight) == static_cast<std::uint8_t>(1u << z));
+        }
+    }
+
+    // Engine Ribbon integration: interval frames, ledMask, and actual hit spacing for Six (1/8T, 1/16T) and Eight (1/2, 1/64).
+    {
+        auto r = makeRibbon(44100.0);
+        r.setMode(Mode::Repeat);
+        r.setApplyTo(ApplyTo::SelectedTrack);
+        engine::notes::PadState pads;
+        pads.selected = 1;
+        r.observe({}, pads);
+
+        r.setRepeatZones(Zones::Six);
+        CHECK(r.repeatZones() == Zones::Six);
+        r.onStrip(43, true); // zone 2 = 1/8T (1/3 quarter = 7350 frames at 120 BPM)
+        CHECK(r.ledMask() == 0x0Cu);
+        CHECK(r.repeatIntervalFrames(120.0) == Catch::Approx(22050.0 / 3.0));
+
+        std::vector<double> hitFrames;
+        for (long n = 0; n < 600; ++n)
+        {
+            Hits h;
+            r.collect(block(n, 120.0, true), h);
+            r.observe({}, pads);
+            for (const auto& e : h.events)
+                hitFrames.push_back(static_cast<double>(at(n, e)));
+        }
+        REQUIRE(hitFrames.size() >= 4);
+        for (std::size_t i = 1; i < hitFrames.size(); ++i)
+            CHECK(std::fabs(hitFrames[i] - hitFrames[i - 1] - 7350.0) <= 1.0);
+
+        // 1/16T in Six zones.
+        r.onStrip(86, true);
+        CHECK(r.ledMask() == 0x40u);
+        CHECK(r.repeatIntervalFrames(120.0) == Catch::Approx(22050.0 / 6.0));
+
+        // Eight zones: 1/2 (zone 0) and 1/64 (zone 7).
+        r.setRepeatZones(Zones::Eight);
+        CHECK(r.repeatZones() == Zones::Eight);
+        r.onStrip(0, true);
+        CHECK(r.ledMask() == 0x01u);
+        CHECK(r.repeatIntervalFrames(120.0) == Catch::Approx(44100.0));
+        r.onStrip(127, true);
+        CHECK(r.ledMask() == 0x80u);
+        CHECK(r.repeatIntervalFrames(120.0) == Catch::Approx(22050.0 / 16.0));
+    }
+}
+
+TEST_CASE("ribbon.repeat: RepeatPriority::HeldFirst vs ModeOnly across HeldPads, SelectedTrack and AllTracks",
+          "[ribbon]")
+{
+    using Priority = model::ribbon::RepeatPriority;
+
+    std::array<float, model::kLockSlotCount> lockVals {};
+    const int sliceSlot = static_cast<int>(model::LockSlot::Slice);
+    lockVals[static_cast<std::size_t>(sliceSlot)] = 5.0f;
+    const engine::notes::LockSet heldLocks {std::uint64_t {1} << sliceSlot, lockVals.data(), nullptr};
+
+    auto initHeldRibbon = [&](Ribbon& r, engine::notes::PadState& pads, ApplyTo apply, Priority prio) {
+        r.prepare(44100.0);
+        r.setMode(Mode::Repeat);
+        r.setApplyTo(apply);
+        r.setRepeatPriority(prio);
+        pads = {};
+        pads.selected = 9;
+        r.observe({}, pads);
+        r.onStrip(80, true); // 1/16
+        auto on = padEvent(2, true, 72);
+        on.semitones = 5;
+        on.locks = &heldLocks;
+        Pending router;
+        router.events.push_back(on);
+        const auto ctx = block(10, 120.0, true);
+        r.quantizePadHits(ctx, router);
+        Hits h;
+        r.collect(ctx, h);
+        r.observe({}, pads);
+    };
+
+    auto checkHeldLock = [&](const NoteEvent& e) {
+        REQUIRE(e.locks != nullptr);
+        float v = -1.0f;
+        CHECK(e.locks->get(sliceSlot, v));
+        CHECK(v == 5.0f);
+    };
+
+    // 1. HeldPads: both HeldFirst and ModeOnly fire held pad 2 only.
+    for (Priority prio : {Priority::HeldFirst, Priority::ModeOnly})
+    {
+        Ribbon r;
+        engine::notes::PadState pads;
+        initHeldRibbon(r, pads, ApplyTo::HeldPads, prio);
+        Hits h;
+        for (long n = 11; n < 400; ++n)
+        {
+            r.collect(block(n, 120.0, true), h);
+            r.observe({}, pads);
+        }
+        REQUIRE(h.events.size() >= 2);
+        for (const auto& e : h.events)
+        {
+            CHECK(e.track == 2);
+            CHECK(e.velocity == 72);
+            CHECK(e.semitones == 5);
+            checkHeldLock(e);
+        }
+    }
+
+    // 2. SelectedTrack (selected = 9, pad 2 held): HeldFirst fires track 2; ModeOnly fires track 9 at velocity 100.
+    {
+        Ribbon r;
+        engine::notes::PadState pads;
+        initHeldRibbon(r, pads, ApplyTo::SelectedTrack, Priority::HeldFirst);
+        Hits h;
+        for (long n = 11; n < 400; ++n)
+        {
+            r.collect(block(n, 120.0, true), h);
+            r.observe({}, pads);
+        }
+        REQUIRE(h.events.size() >= 2);
+        for (const auto& e : h.events)
+        {
+            CHECK(e.track == 2);
+            CHECK(e.velocity == 72);
+            CHECK(e.semitones == 5);
+            checkHeldLock(e);
+        }
+    }
+    {
+        Ribbon r;
+        engine::notes::PadState pads;
+        initHeldRibbon(r, pads, ApplyTo::SelectedTrack, Priority::ModeOnly);
+        Hits h;
+        for (long n = 11; n < 400; ++n)
+        {
+            r.collect(block(n, 120.0, true), h);
+            r.observe({}, pads);
+        }
+        REQUIRE(h.events.size() >= 2);
+        for (const auto& e : h.events)
+        {
+            CHECK(e.track == 9);
+            CHECK(e.velocity == 100);
+            CHECK(e.semitones == 0);
+            CHECK(e.locks == nullptr);
+        }
+    }
+
+    // 3. AllTracks (pad 2 held): HeldFirst fires track 2 only; ModeOnly fires all 16 tracks with track 2 carrying
+    // held velocity/locks and others nominal velocity 100.
+    {
+        Ribbon r;
+        engine::notes::PadState pads;
+        initHeldRibbon(r, pads, ApplyTo::AllTracks, Priority::HeldFirst);
+        Hits h;
+        for (long n = 11; n < 400; ++n)
+        {
+            r.collect(block(n, 120.0, true), h);
+            r.observe({}, pads);
+        }
+        REQUIRE(h.events.size() >= 2);
+        for (const auto& e : h.events)
+        {
+            CHECK(e.track == 2);
+            CHECK(e.velocity == 72);
+            CHECK(e.semitones == 5);
+            checkHeldLock(e);
+        }
+    }
+    {
+        Ribbon r;
+        engine::notes::PadState pads;
+        initHeldRibbon(r, pads, ApplyTo::AllTracks, Priority::ModeOnly);
+        int bursts = 0;
+        for (long n = 11; n < 400; ++n)
+        {
+            Hits h;
+            r.collect(block(n, 120.0, true), h);
+            r.observe({}, pads);
+            if (h.events.empty())
+                continue;
+            ++bursts;
+            REQUIRE(h.events.size() == engine::kTracks);
+            std::uint16_t mask = 0;
+            for (const auto& e : h.events)
+            {
+                mask = static_cast<std::uint16_t>(mask | (1u << e.track));
+                if (e.track == 2)
+                {
+                    CHECK(e.velocity == 72);
+                    CHECK(e.semitones == 5);
+                    checkHeldLock(e);
+                }
+                else
+                {
+                    CHECK(e.velocity == 100);
+                    CHECK(e.semitones == 0);
+                    CHECK(e.locks == nullptr);
+                }
+            }
+            CHECK(mask == 0xFFFFu);
+        }
+        CHECK(bursts >= 2);
+    }
+}

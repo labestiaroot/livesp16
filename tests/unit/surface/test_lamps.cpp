@@ -4,6 +4,7 @@
 #include "surface/InputRouter.h"
 #include "surface/LampRules.h"
 
+#include "domain/SliceEdits.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "model/Project.h"
@@ -173,4 +174,45 @@ TEST_CASE("apply stages every lamp control on the panel and commits once")
     CHECK(panel.lamps[Control::Play].second == 255);
     CHECK(panel.lamps.count(Control::Knob1) == 0); // no lamp
     CHECK(panel.lamps.count(Control::BarPosition2) == 1);
+}
+
+TEST_CASE("lamp frame: SLICE mode pad colours, unused slice pads off, step colours and active slice BlinkSlow")
+{
+    Rig r;
+    REQUIRE(domain::slice::setCount(r.bus, 0, 0, 8)); // pads 1..8 valid, pads 9..16 unused (inSlices == false)
+    REQUIRE(domain::slice::setSliceColour(r.bus, 0, 0, 2, 13));
+    REQUIRE(domain::slice::setSliceColour(r.bus, 0, 0, 5, 9));
+
+    REQUIRE(r.perf.toggleSliceStep(0, 0, 0, 0, 2));
+    REQUIRE(r.perf.toggleSliceStep(0, 0, 0, 1, 5));
+
+    r.tap(Control::PadModeSlice);
+    auto f = r.frame();
+    CHECK(f[Control::PadModeSlice].mode == LampMode::On);
+
+    // Valid slice pads light in their sliceColour (selected = On, others = Dim); unused slice pads stay Off.
+    CHECK(f[Control::Pad1].mode == LampMode::On);
+    CHECK(f[Control::Pad1].rgb == ledColour(0));
+    CHECK(f[Control::Pad3].mode == LampMode::Dim);
+    CHECK(f[Control::Pad3].rgb == ledColour(13));
+    CHECK(f[Control::Pad6].mode == LampMode::Dim);
+    CHECK(f[Control::Pad6].rgb == ledColour(9));
+    for (int p = 9; p <= 16; ++p)
+        CHECK(f[hal::pad(p)].mode == LampMode::Off);
+
+    // Active slice is 0: steps 1 and 2 light in their slice colours without blinking.
+    CHECK(f[Control::Step1].mode == LampMode::On);
+    CHECK(f[Control::Step1].rgb == ledColour(13));
+    CHECK(f[Control::Step2].mode == LampMode::On);
+    CHECK(f[Control::Step2].rgb == ledColour(9));
+
+    // Selecting slice 2 via Pad3 makes Step1 enter BlinkSlow while Step2 remains steady On.
+    r.tap(Control::Pad3);
+    f = r.frame();
+    CHECK(f[Control::Pad3].mode == LampMode::On);
+    CHECK(f[Control::Pad1].mode == LampMode::Dim);
+    CHECK(f[Control::Step1].mode == LampMode::BlinkSlow);
+    CHECK(f[Control::Step1].rgb == ledColour(13));
+    CHECK(f[Control::Step2].mode == LampMode::On);
+    CHECK(f[Control::Step2].rgb == ledColour(9));
 }

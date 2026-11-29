@@ -3,10 +3,15 @@
 // transport advancing through the block, the real-time contract, and dsp_threads = 1 ≡ dsp_threads = 0 on the
 // whole engine.
 #include "base/rt/RealtimeContract.h"
+#include "dsp/SampleBuffer.h"
 #include "engine/Engine.h"
+#include "engine/bridge/EngineBridge.h"
+#include "fx/EffectRegistryOrder.h"
+#include "unit/engine/VoiceHarness.h"
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <thread>
@@ -184,4 +189,101 @@ TEST_CASE("engine.heard: a pad hit's heard frame is the device clock's frame les
     // A hit at the last callback's wake-up: one period earlier still.
     CHECK(std::abs(e->heardOffset(lastWake) - (-kLatency - kPeriod)) <= 1);
     CHECK(e->heardOffset(lastWake - 2'000'000'000) == -Engine::kMaxHeardLag); // 2 s back: clamped
+}
+
+TEST_CASE("engine.stop: 1st STOP stops voices/repeats with FX tail kept; 2nd STOP (HardStop) silences FX, repeats and preview",
+          "[engine][stop]")
+{
+    auto peakOf = [](const std::vector<float>& xs) {
+        float p = 0.0f;
+        for (float v : xs)
+            p = std::max(p, std::fabs(v));
+        return p;
+    };
+
+    voicetest::TestBuffer trackBuf(voicetest::sine(44100, 440.0, voicetest::kRate, 0.5f));
+    dsp::SampleBuffer* previewBuf = dsp::allocateSampleBuffer(44100, 1, 44100.0);
+    REQUIRE(previewBuf != nullptr);
+    {
+        float* ch = dsp::writableChannel(previewBuf, 0);
+        for (int i = 0; i < 44100; ++i)
+            ch[i] = 0.25f * static_cast<float>(std::sin(static_cast<double>(i) * 0.05));
+    }
+
+    {
+        auto e = makeEngine();
+        engine::bridge::EngineBridge bridge(*e);
+
+        const int reverbType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "reverb");
+        REQUIRE(reverbType >= 0);
+        const int fxSlot = engine::fxbank::insertSlot(0, 0);
+        e->setFxType(0, fxSlot, reverbType);
+        e->setFxKnob(0, fxSlot, reverbType, 0, 0.0f);  // pre-delay 0
+        e->setFxKnob(0, fxSlot, reverbType, 2, 0.85f); // long reverb time
+        e->setFxKnob(0, fxSlot, reverbType, 5, 0.85f); // high mix
+
+        REQUIRE(bridge.installSample(0, 0, trackBuf.get()));
+        REQUIRE(bridge.setParam(params::ParamId::PlaybackLoop,
+                                base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {0}), 1.0f));
+        REQUIRE(bridge.installPreview(previewBuf));
+
+        e->ribbon().setMode(engine::mod::RibbonMode::Repeat);
+        e->ribbon().setApplyTo(engine::mod::RibbonApplyTo::SelectedTrack);
+        e->ribbon().onStrip(40, true);
+
+        e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        engine::notes::LiveNote hit {};
+        hit.pad = 0;
+        hit.track = 0;
+        hit.velocity = 127;
+        REQUIRE(bridge.postNote(hit));
+
+        std::int64_t pos = 0;
+        const auto playingOut = run(*e, 8192, 256, pos);
+        CHECK(peakOf(playingOut) > 0.05f);
+        CHECK(e->context().playing);
+        CHECK(e->sources().sounding(0));
+        CHECK_FALSE(e->fx().insertIdle(0));
+        CHECK(e->ribbon().repeating());
+        CHECK(e->preview().active());
+
+        // 1st STOP: Stop(1.0) cuts voice playback and ribbon repeats quickly while preserving FX tails & preview.
+        e->transport().command(engine::TransportCmd {engine::TransportCmd::Stop, 1.0});
+        run(*e, 1024, 256, pos);
+        CHECK_FALSE(e->context().playing);
+        CHECK_FALSE(e->sources().sounding(0));
+        CHECK_FALSE(e->ribbon().repeating());
+        CHECK(e->preview().active());
+
+        // Silence preview separately to verify the FX tail alone remains audible after Stop(1.0).
+        REQUIRE(bridge.installPreview(nullptr));
+        run(*e, 512, 256, pos);
+        CHECK_FALSE(e->preview().active());
+        const auto tailOut = run(*e, 2048, 256, pos);
+        CHECK(peakOf(tailOut) > 0.005f);
+        CHECK_FALSE(e->fx().insertIdle(0));
+
+        // Re-arm preview & ribbon repeats, then issue 2nd STOP (HardStop): silences FX tail, repeats, and preview.
+        REQUIRE(bridge.installPreview(previewBuf));
+        e->ribbon().onStrip(40, false);
+        e->ribbon().onStrip(40, true);
+        run(*e, 256, 256, pos);
+        CHECK(e->preview().active());
+        CHECK(e->ribbon().repeating());
+
+        e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+        run(*e, 4096, 256, pos);
+        CHECK_FALSE(e->ribbon().repeating());
+        CHECK_FALSE(e->preview().active());
+
+        const auto silencedOut = run(*e, 512, 256, pos);
+        CHECK(peakOf(silencedOut) < 1e-5f);
+
+        REQUIRE(bridge.installPreview(nullptr));
+        run(*e, 256, 256, pos);
+        bridge.collect();
+    }
+
+    CHECK(previewBuf->refs.load() == 0);
+    dsp::freeSampleBuffer(previewBuf);
 }

@@ -571,3 +571,43 @@ TEST_CASE("track area: SAMPLING's EDIT normalizes / fades the selection and save
     CHECK_FALSE(a.cmd("sampling.saveSelection.", 1, 0, 0)); // no name
     CHECK_FALSE(a.cmd("sampling.normalize", 5, 0));         // no sample there
 }
+
+TEST_CASE("track area: slice.setColour updates SliceView::colours and is undoable/redoable", "[app][track][slice]")
+{
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-slice-colour";
+    fs::remove_all(lib);
+    fs::create_directories(lib / "Samples");
+    writeWav(lib / "Samples" / "loop.wav", 3200);
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    Area a(&samples);
+    auto rowOf = [&](std::string_view name) {
+        const auto* b = a.view<gui::screens::BrowseView>("browse");
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+    REQUIRE(a.cmd("browse.open", 0));
+    REQUIRE(a.cmd("browse.toggle", 0, 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Samples"), 0));
+    REQUIRE(a.cmd("browse.load", 0, rowOf("loop.wav"), 0));
+    samples.workers().drain();
+    samples.frame();
+
+    const auto* v = a.view<gui::screens::SliceView>("slices");
+    REQUIRE(v->starts.size() == 16);
+    CHECK(v->colours[2] == 2);
+
+    REQUIRE(a.cmd("slice.setColour", 0, 2, 14));
+    v = a.view<gui::screens::SliceView>("slices");
+    CHECK(v->colours[2] == 14);
+    CHECK_FALSE(a.cmd("slice.setColour", 0, 2, 14)); // no change
+    CHECK_FALSE(a.cmd("slice.setColour", 0, -1, 5)); // out-of-range slice
+
+    REQUIRE(a.bus.undo());
+    v = a.view<gui::screens::SliceView>("slices");
+    CHECK(v->colours[2] == 2);
+    REQUIRE(a.bus.redo());
+    v = a.view<gui::screens::SliceView>("slices");
+    CHECK(v->colours[2] == 14);
+}

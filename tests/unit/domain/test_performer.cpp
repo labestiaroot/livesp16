@@ -302,3 +302,55 @@ TEST_CASE("a switch queued elsewhere (SCENE MANAGER, MIDI) is adopted as pending
     r.perf.observeQueued(0, 5);
     CHECK(r.perf.pendingPattern() == 7);
 }
+
+TEST_CASE("toggleSliceStep sets, updates on different slice, clears on same slice, and undo/redo atomically in 1 step",
+          "[domain][slice]")
+{
+    Rig r;
+    // Empty step -> sets trig + LockSlot::Slice.
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 0);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == -1);
+    REQUIRE(r.perf.toggleSliceStep(0, 0, 2, 4, 3));
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == 3);
+
+    // Re-tapping same step with DIFFERENT active slice -> updates LockSlot::Slice without clearing trig.
+    REQUIRE(r.perf.toggleSliceStep(0, 0, 2, 4, 9));
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == 9);
+
+    // Re-tapping same step with SAME active slice -> clears trig and LockSlot::Slice.
+    REQUIRE(r.perf.toggleSliceStep(0, 0, 2, 4, 9));
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 0);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == -1);
+
+    // undo() / redo() atomically restore both trig and slice lock in 1 step each.
+    REQUIRE(r.perf.undo()); // undo clear -> back to trig=1, slice=9
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == 9);
+
+    REQUIRE(r.perf.undo()); // undo slice update -> back to trig=1, slice=3
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == 3);
+
+    REQUIRE(r.perf.undo()); // undo initial set -> back to empty (trig=0, slice=-1)
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 0);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == -1);
+
+    REQUIRE(r.perf.redo()); // redo initial set -> trig=1, slice=3
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == 3);
+
+    REQUIRE(r.perf.redo()); // redo slice update -> trig=1, slice=9
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 1);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == 9);
+
+    REQUIRE(r.perf.redo()); // redo clear -> trig=0, slice=-1
+    CHECK(r.perf.stepTrig(0, 0, 2, 4) == 0);
+    CHECK(r.perf.stepSlice(0, 0, 2, 4) == -1);
+
+    // Out-of-bounds step / slice are rejected.
+    CHECK_FALSE(r.perf.toggleSliceStep(0, 0, 2, -1, 0));
+    CHECK_FALSE(r.perf.toggleSliceStep(0, 0, 2, base::kStepsPerPattern, 0));
+    CHECK_FALSE(r.perf.toggleSliceStep(0, 0, 2, 0, -1));
+}
