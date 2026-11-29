@@ -69,6 +69,17 @@
         "AnalogFilterSlot",
         "Prophet-6",
         "RED-01",
+        "CodecOptions",
+        "filter_send_gain",
+        "filter_return_gain",
+        "analogLoopLatencyFrames",
+        "CrossfadeIn",
+        "CrossfadeOut",
+        "Ribbon",
+        "repeatTargets",
+        "ribbon.applyTo",
+        "prefillPeriods",
+        "captureGaps",
         "NestedRackEngine",
         "VoicePool48",
         "ScatterEngine",
@@ -119,6 +130,15 @@
         "INV-MS-WDG",
         "DSI-DEADLOCK",
         "CodecGroup",
+        "CodecOptions",
+        "filter_send_gain",
+        "filter_return_gain",
+        "analogLoopLatencyFrames",
+        "prefillPeriods",
+        "silence_size",
+        "lastCap_",
+        "captureGaps",
+        "Role::Ui",
         "Imx6AnalogLoop",
         "Imx6Display",
         "isUnsafeBacklightPath",
@@ -303,9 +323,9 @@
     {
       "role": "ui",
       "policy": "SCHED_OTHER",
-      "nice": 0,
+      "nice": -2,
       "imx6Cores": "0",
-      "purpose": "Message thread, 60 FPS display, Vivante -fb, ProDjLinkService"
+      "purpose": "Message thread (adopted via base::threads::adopt Role::Ui on Core 0 off Core 1), 60 FPS display, Vivante -fb, FAT32 autosave, ProDjLinkService"
     },
     {
       "role": "worker",
@@ -320,13 +340,19 @@
       "id": "alsa-triple-ssi",
       "dir": "src/platform/imx6/audio",
       "doc": "04-hal-storage-network-and-formats.md",
-      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE; zero snd_pcm_link); stop() order return_->send_->lineIn_->phones_->main_"
+      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE calibrated sendGain=0.5f / returnGain=2.1672f via filter_send_gain/filter_return_gain; prefillPeriods=periods-1 (512 frames / 11.6 ms), silence_threshold=0 & silence_size=boundary, lockCurrentMemory() pre-spawn, lastCap_[4] 32-sample capture-gap fade; stop() order return_->send_->lineIn_->phones_->main_)"
     },
     {
       "id": "analog-filter-slot",
       "dir": "src/engine/afs",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Prophet-6 DSF external loop (RED-01 180 deg invertReturn, PING LOOP cross-correlation, Mixer PDC, DAC7811 4..3276 50 ms slew) + 2x ZDF ModelProcessor"
+      "summary": "Prophet-6 DSF external loop (RED-01 180 deg invertReturn, analogLoopLatencyFrames=804 latency-primed clickless crossfade Prime 16 blocks/1024 frames + 256-sample CrossfadeIn/Out + 128-sample send ramp + steer() reversal + AFS-006 128-sample dip fallback, PING LOOP cross-correlation, Mixer PDC, DAC7811 4..3276 50 ms slew) + 2x ZDF ModelProcessor"
+    },
+    {
+      "id": "ribbon-mod",
+      "dir": "src/engine/mod",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "Ribbon dual REPEAT mode (repeatTargets() prioritizes held_!=0 with pressure/scale/slice locks; unheld fallback to ribbon.applyTo HeldPads/SelectedTrack/AllTracks with nominal velocity 100 and skipped half-interval flam guard; stopRepeats() latches repeatTargets() and fresh strip touch clears stoppedRepeats_)"
     },
     {
       "id": "nested-rack-64",
@@ -929,12 +955,12 @@
     {
       "id": "DSI-DEADLOCK",
       "severity": "HIGH",
-      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process and stop strictly in return_->send_->lineIn_->phones_->main_ order."
+      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process, set playback prefillPeriods=periods-1 (512 frames/11.6 ms), silence_threshold=0 & silence_size=boundary (EP085_Main_R 0x0058eea0), lockCurrentMemory() before audio thread spawn, lastCap_[4] 32-sample capture-gap fade-to-zero, Bootstrap adopt(Role::Ui) on Core 0 (nice -2) off Core 1, and stop strictly in return_->send_->lineIn_->phones_->main_ order."
     },
     {
       "id": "RED-01",
       "severity": "HIGH",
-      "rule": "Enable AudioTopology::invertAnalogReturn -> ExternalLoop::setInvertReturn() (-retL/-retR 180 deg negate), measure lag via PING LOOP, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
+      "rule": "Enable AudioTopology::invertAnalogReturn -> ExternalLoop::setInvertReturn() (-retL/-retR 180 deg negate), calibrate CodecOptions sendGain=0.5f (-6.02 dB) & returnGain=2.1672f (+6.70 dB for -0.697 dB Prophet-6 --dsi-probe v2 loss at DAC=4, filter_send_gain/filter_return_gain), forward analogLoopLatencyFrames=804 via Engine::prepare to AnalogFilterSlot::setLoopLatencyFrames() for latency-primed clickless crossfade (Prime 16 blocks/1024 frames, 256-sample CrossfadeIn/Out, 128-sample send ramp), measure lag via PING LOOP, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
     },
     {
       "id": "RED-02",

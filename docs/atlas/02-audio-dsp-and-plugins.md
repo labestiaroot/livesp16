@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-02-audio-dsp-plugins
 title: "LiveSP16 Atlas 02 — Audio Path, DSP Engines & Unified Plugin Hosting"
-version: "0.1.0"
+version: "0.2.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-11-28"
+date: "2026-11-29"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -16,21 +16,42 @@ clean_room_policy: "INV-FW-03"
 
 ## 1. Triple-SSI Bare-Metal ALSA Audio Path (`AK4458VN` / `AK4452` / `AK5386VT`)
 
-All three SSI interfaces share a single master clock tree (`IC3502 CY2302SXI-1`, `22.5792 MHz` `anaclk_1`), yielding **zero long-term sample clock drift** and zero ASRC resampling across Main, Phones, Line In, and Prophet-6 DSF send/return. Configured in `src/platform/imx6/Imx6Platform.cpp` and driven by `src/platform/common/audio/AlsaOutput.cpp`.
+All three SSI interfaces share a single master clock tree (`IC3502 CY2302SXI-1`, `22.5792 MHz` `anaclk_1`), yielding **zero long-term sample clock drift** and zero ASRC resampling across Main, Phones, Line In, and Prophet-6 DSF send/return. Configured in `src/platform/imx6/Imx6Platform.cpp` + `src/platform/imx6/audio/Imx6AudioSystem.cpp` and driven by **`CodecGroup`** (`src/platform/imx6/audio/CodecGroup.h/.cpp`).
 
 | ALSA PCM Device | SSI & Silicon | Direction & Format | Logical Port Mapping (`kCodecMap`) | Mandatory Invariants |
 | :--- | :--- | :--- | :--- | :--- |
-| **`hw:ak4458audio,0`** | `SSI1` (`IC6600 AK4458VN`) | Playback, `16ch S16_LE` TDM256 (`44.1 kHz`) | Even slots only (`main_gain = 0.5` / `-6 dB`): `MAIN = 12/14`, `OUT 3/4 = 8/10`, `OUT 5/6 = 4/6`, `OUT 7/8 = 0/2` (odd slots = `0`). | Opened & closed last; configurable at runtime via `audio_map`. |
-| **`hw:ak4452audio,0`** | `SSI2` (`IC5400 AK4452` DAC + `IC5203 AK5386VT` ADC) | Playback (`PHONES`) + Capture (`LINE IN`), `2ch S24_LE` (`phones_gain = 0.5` / `-6 dB`) | `AudioPort::Phones` + `AudioIO::in[0..1]` (`LINE IN` for `Thru`, `SamplingStage`, `AudioInputBpmDetector`). | **Clock master (`CBM_CFM`)** for `SSI3`. **NEVER call `snd_pcm_link()`** (`DSI-DEADLOCK`, `imx-ssi.c:384`). Pre-fill `1` period on capture before draining (`RED-03`). |
-| **`hw:ak4452audio,1`** | `SSI3` (`IC6000 AK4452` DAC + `IC6001 AK5386VT` ADC) | Playback (`FilterSend`) + Capture (`FilterReturn`), `2ch S24_LE` (`filter_send_gain = 0.5`) | `AudioPort::FilterSend` + `AudioIO::in[2..3]` (Prophet-6 Dave Smith Analog Filter loop). | **Clock slave (`CBS_CFS`)** of `SSI2`. Unlinked; `AlsaOutput::stop()` **MUST** execute atomic teardown: **`SSI3 (closeLoop) -> SSI2 (aux) -> SSI1 (pcm)`** (`RED-09`). |
+| **`hw:ak4458audio,0`** | `SSI1` (`IC6600 AK4458VN`) | Playback, `16ch S16_LE` TDM256 (`44.1 kHz`) | Even slots only (`main_gain = 0.5` / `-6 dB`): `MAIN = 12/14`, `OUT 3/4 = 8/10`, `OUT 5/6 = 4/6`, `OUT 7/8 = 0/2` (odd slots = `0`). | Opened first, closed last (`CodecGroup::stop()`); configurable at runtime via `audio_map`. |
+| **`hw:ak4452audio,0`** | `SSI2` (`IC5400 AK4452` DAC + `IC5203 AK5386VT` ADC) | Playback (`PHONES`) + Capture (`LINE IN`), `2ch S24_LE` (`phones_gain = 0.5` / `-6 dB`) | `AudioPort::Phones` + `AudioIO::in[0..1]` (`LINE IN` for `Thru`, `SamplingStage`, `AudioInputBpmDetector`). | **Clock master (`CBM_CFM`)** for `SSI3`. **NEVER call `snd_pcm_link()`** (`DSI-DEADLOCK`, `imx-ssi.c:384`). Playback `start_threshold` & `prefill()` use `periods - 1` (`512` frames); capture smooths gaps via `lastCap_[4]`. |
+| **`hw:ak4452audio,1`** | `SSI3` (`IC6000 AK4452` DAC + `IC6001 AK5386VT` ADC) | Playback (`FilterSend`) + Capture (`FilterReturn`), `2ch S24_LE` (`CodecOptions`: `sendGain = 0.5f`, `returnGain = 2.1672f`) | `AudioPort::FilterSend` (`packS24()`) + `AudioIO::in[2..3]` (Prophet-6 Dave Smith Analog Filter loop). | **Clock slave (`CBS_CFS`)** of `SSI2`. Unlinked; `filter_send_gain` (`-6.02 dB` headroom for `DRIVE > 0`) & `filter_return_gain` (`+6.70 dB` unity calibration). `CodecGroup::stop()` drops **`return_ -> send_ -> lineIn_ -> phones_ -> main_`** (`RED-09`). |
+
+### 1.1 `CodecOptions` Prophet-6 Calibration, Prefill Cushion, Capture De-Click & UI Affinity
+
+- **Prophet-6 Unity Round-Trip Gain Calibration (`src/platform/imx6/audio/CodecGroup.h:36-47`, `Imx6AudioSystem.cpp:48-52`):**
+  - `CodecOptions::sendGain = 0.5f` (`-6.02 dB`): applied when packing `FilterSend` via `io::packS24()` (`CodecGroup.cpp:370-371`), preserving `6 dB` digital headroom for `DRIVE > 0` before `toS24()` saturation; configurable via `filter_send_gain` (clamped `[0.0, 1.0]`).
+  - `CodecOptions::returnGain = 2.1672f` (`2.0 * 1.0836`, `+6.70 dB`): applied after `io::unpackS24()` in `CodecGroup::readCapture()` (`CodecGroup.cpp:312-317`), undoing both the `-6.02 dB` send scaling (`× 2.0`) and the `-0.697 dB` physical Prophet-6 passband insertion loss measured by `--dsi-probe v2` at `DAC=4` (`× 1.0836`); configurable via `filter_return_gain` (clamped `[0.0, 4.0]`).
+- **Playback Prefill Cushion & Stock Silence Handling (`src/platform/imx6/audio/CodecGroup.cpp:74-85, 232-249`):**
+  - `openPcm()` sets `prefillPeriods = std::max(1u, periods - 1u)` (`2` periods = `512` frames = `11.6 ms` at default `periodFrames = 256`, `periods = 3`) for playback `snd_pcm_sw_params_set_start_threshold()` (`period * prefillPeriods`), and `CodecGroup::prefill()` writes `periods - 1` silence periods ahead of the first computed block both at `start()` and after `-EPIPE` recovery.
+  - Playback `sw_params` configures `snd_pcm_sw_params_set_silence_threshold(..., 0)` and `snd_pcm_sw_params_set_silence_size(..., boundary)`, matching stock `EP085_Main_R` (`0x0058eea0`) silence handling.
+- **Memory Lock & Capture-Gap De-Click (`CodecGroup.h:87`, `CodecGroup.cpp:201, 214, 293-337`):**
+  - `CodecGroup::start()` zeroes `lastCap_` and invokes `base::os::lockCurrentMemory()` (`mlockall(MCL_CURRENT)`) immediately before spawning the `Role::Audio` thread.
+  - `CodecGroup::readCapture()` caches each input pair's final sample in `std::array<float, 4> lastCap_` and, whenever `avail < period` or `snd_pcm_readi()` is short (`captureGaps_`), ramps smoothly from `lastCap_` to `0` over `kFade = 32` samples (`~0.73 ms`) rather than hard-zeroing the period boundary.
+- **Main UI Thread Affinity (`src/app/Bootstrap.cpp:172-177`, `src/base/threads/ThreadMap.cpp:156`):**
+  - After `platform.tuning().apply(map)`, `Bootstrap.cpp` calls `base::threads::adopt(map, base::threads::Role::Ui)` whenever `map[Role::Ui].cores != 0`, pinning the main UI thread (GLES2 rendering and FAT32 autosave) to **`Core 0` (`SCHED_OTHER`, `nice -2`)** off `Core 1` (`Role::Audio`, `SCHED_FIFO`).
 
 ---
 
-## 2. `AnalogFilterSlot` (Prophet-6 `RED-01` & `PING LOOP`)
+## 2. `AnalogFilterSlot` (Prophet-6 `RED-01`, Clickless Crossfade & `PING LOOP`)
 
-Implemented in `src/engine/afs/AnalogFilterSlot.h/.cpp` with hardware controls in `src/platform/imx6/panel/AnalogBoard.h/.cpp`:
+Implemented in `src/engine/afs/AnalogFilterSlot.h/.cpp` with topology wiring in `src/engine/Topology.h`, `src/app/EngineHost.cpp`, and `src/engine/Engine.cpp`, plus hardware controls in `src/platform/imx6/panel/AnalogBoard.h/.cpp`:
 
-- **Routing Points:** `Route::Master` (post master fader/limiter -> `MAIN OUT`), `Route::TrackPreFx`, and `Route::TrackPostFx`. Switching route, order, `ACTIVE`, or processor executes a click-free **`256`-sample dip** (`128` samples down, switch at zero, `128` samples up, `AFS-006`).
+- **Routing Points & `AFS-006` Fallback Dip:** `Route::Master` (post master fader/limiter -> `MAIN OUT`), `Route::TrackPreFx`, and `Route::TrackPostFx`. Switching route/point (`!w.samePoint(cur_)`), connecting/disconnecting the loop, or running with `loopLatencyFrames_ == 0` (desktop / legacy unit tests) executes the click-free **`256`-sample dip** (`kDipSamples = 128` samples down, `switchPoint()` at zero, `128` samples up, `AFS-006`).
+- **Latency-Primed Clickless Crossfade (`AudioTopology::analogLoopLatencyFrames`):**
+  - `EngineHost::EngineHost()` (`src/app/EngineHost.cpp:42`) sets `config.topology.analogLoopLatencyFrames = 804` (`18.23 ms` Prophet-6 round-trip lag measured by `--dsi-probe v2`) when `analogLoop == true` (`0` otherwise), forwarded via `Engine::prepare()` (`src/engine/Engine.cpp:74`) to `AnalogFilterSlot::setLoopLatencyFrames()` (`src/engine/afs/AnalogFilterSlot.cpp:233-236`, clamped `[0, 65536]`).
+  - When `loopLatencyFrames_ > 0` and both states use the live loop at the same routing point (`AnalogFilterSlot::crossfades()`), toggling `ACTIVE` runs a primed crossfade (`AnalogFilterSlot.cpp:308-382, 514-570`) instead of dipping:
+    1. **`Xfade::Prime` (`ACTIVE` ON):** Primes for `primeLeft_ = (loopLatencyFrames_ + kBlockFrames + ExternalLoop::kSendFade + kBlockFrames - 1) / kBlockFrames` = `ceil((804 + 64 + 128) / 64) = 16` blocks (`1,024` frames — covering the `804`-frame physical lag, `64`-frame return input block latency, and `ExternalLoop::kSendFade = 128`-sample send fade-in). Dry audio passes uninterrupted while `FilterSend` ramps up over `128` samples via `ExternalLoop::scaleSend()`.
+    2. **`Xfade::In` (`kCrossfadeSamples = 256`):** Once `primeLeft_ == 0 && mix_ == 0`, executes a `256`-sample linear dry↔wet blend (`out = dry * (1 - a) + wet * a`, `wet` inverted when `invertReturn`). On `Route::Master`, `dry` is the driven master; on track points (`TrackPreFx`/`TrackPostFx`), `dry` is the undriven track, `FilterSend` receives the track driven at `driveCur_`, and `driveBlend()` blends the master's drive gain from `DRIVE` to unity by `mixGain_[i]`.
+    3. **`Xfade::Out` (`ACTIVE` OFF):** Executes a `256`-sample linear wet→dry crossfade while ramping `FilterSend` smoothly to `0` over `128` samples (avoiding a DC step into the resonant Prophet-6), stopping when `mix_ == 0 && sendLevel_ == 0`.
+    4. **Mid-Transition Reversal (`steer()`):** Re-toggling `ACTIVE` mid-transition reverses from the current `mix_` and `sendLevel_` (`ON` during `Out` re-enters `Prime` while remaining wet fades out; `OFF` during `Prime` ramps `FilterSend` down to `0` while output stays dry).
 - **Drive & OVER Lamp:** Gain law `1 + 3*(i/1023)^2` (`0..+12.04 dB`) with `100`-sample linear ramp; `OVER` detector triggers at `>= +5.1 dBFS` (`kAfsOverThreshold = 1.7988709f`, held `500 ms`).
 - **Dual Processors:**
   1. **`ModelProcessor`:** 2× oversampled Zero-Delay Feedback (ZDF) 4-pole/2-pole ladder (`afs_ladder.h`) + HPF, AD envelope (`±6` octaves), and Track LFO (`±4` octaves). Used on desktop or when hardware loop is silent/disabled.
@@ -74,6 +95,17 @@ Located in `src/engine/rack/NestedRackEngine.h/.cpp` and `src/engine/rack/VoiceP
 - **`8×` Motion Designer:** `8` normalized (`0..1`) parameter automation lanes per track (`StepSnap` or `LinearSlide` interpolation), bounded to `kMaxMotionPerBlock = 64`.
 - **`Split 8+8` Polyphonic `ClipMatrix`:** Supports `MatrixMode::Exclusive` and `MatrixMode::Split8x8` (Group A slots `0..7` + Group B slots `8..15`), quantized launch (`Free`, `Step16`, `Beat`, `Bar`, `Bar2`, `Bar4`), legato phase preservation, and 7 Follow Actions (`None`, `Stop`, `PlayAgain`, `Next`, `Previous`, `First`, `Last`).
 - **Supporting Performance Modules:** `ClipSoundSource` (`src/engine/sequencer/ClipSoundSource.h`), `PadVcaFilter` (`src/engine/modulation/PadVcaFilter.h`), `ElasticStretch` + `StretcherBank` (`None`, `WSOLA`, `Grain`, `Pvoc` + `StretchGovernor`), and `AudioInputBpmDetector` (`src/engine/transport/AudioInputBpmDetector.h`).
+
+### 3.5 `Ribbon` Dual `REPEAT` Mode (`src/engine/mod/Ribbon.h/.cpp`)
+
+- **Target Resolution (`Ribbon::repeatTargets()`, `src/engine/mod/Ribbon.h:156`, `src/engine/mod/Ribbon.cpp:259-270`):**
+  - **Held Pads Priority (`held_ != 0`):** Physically held pads (in `PLAY`, `SLICE`, or `SCALE` pad modes) always take priority (`return held_`), preserving pad pressure velocity (`pressure_[ti] >= 0`, clamped `>= 1`), `SCALE` semitones (`semitones_[ti]`), and `SLICE` locks (`sliceMask_`, `sliceLock_[ti]`).
+  - **Unheld Fallback (`held_ == 0`):** Falls back to `ribbon.applyTo`:
+    - `ApplyTo::HeldPads` -> `0` (no repeats when no pad is held)
+    - `ApplyTo::SelectedTrack` -> `1u << selected_`
+    - `ApplyTo::AllTracks` -> `0xFFFFu` (all `16` tracks)
+  - **Unheld Hit Synthesis & Flam Guard (`Ribbon.cpp:343-362`):** Unheld fallback targets skip the half-interval pad-hit flam guard (`! first && isHeld && sincePress_[ti] - kBlockFrames + hitFrame < 0.5 * interval`), emit nominal velocity `100` when the track has never been pressed (`velocity_[ti] > 0 ? velocity_[ti] : 100`), and clear `semitones = 0` and `locks = nullptr`.
+- **Latch & Clear (`stopRepeats()` / `onStrip()`):** `Ribbon::stopRepeats()` (`Ribbon.cpp:272-280`) latches `stoppedRepeats_ = repeatTargets()` and clears `repeatActive_ = false` when `mode_ == Mode::Repeat && effectivePosition() >= 0`; a fresh strip touch (`onStrip()` when `! contact_ && contact` at `Ribbon.cpp:149-150`) clears `stoppedRepeats_ = 0`.
 
 ---
 
