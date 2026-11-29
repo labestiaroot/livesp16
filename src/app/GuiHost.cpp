@@ -249,7 +249,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     else if (nowMs - cpuAtMs_ >= 500.0)
     {
         cpuAtMs_ = nowMs;
-        gui::FixedText<16> nextCpu {};
+        gui::FixedText<12> nextCpu {};
         bool nextHigh = false;
         if (context_.audio != nullptr)
         {

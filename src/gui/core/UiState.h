@@ -71,7 +71,7 @@ struct UiState
     // its bypass instead of focusing or opening it. Ends with a second BYPASS tap or when the screen changes.
     bool bypassMode = false;
     FixedText<12> bpm{"120.0"}, quantize{"1/16"}, position{"001:01:01"};
-    FixedText<16> cpu{};
+    FixedText<12> cpu{};
     bool cpuHigh = false;
     std::string_view syncBadge{}; // empty = INTERNAL (hidden); "MIDI" / "LINK"
     bool syncLost = false;
