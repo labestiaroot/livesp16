@@ -212,3 +212,60 @@ TEST_CASE("afs.scene: the stock DaveSmith settings resolve to the slot's point",
     CHECK(of(true, AfsRouteMode::Off, 1, 15) == AfsConfig {.active = true, .track = 15, .postFx = true}); // send mode
     CHECK(of(true, AfsRouteMode::Pre, 0, 16) == AfsConfig {.active = true, .track = -1});                // out of range
 }
+
+TEST_CASE("afs.loop: setInvertReturn phase-inverts both L and R return buffers (RED-01)", "[engine][afs]")
+{
+    constexpr float kRetL = 0.125f;
+    constexpr float kRetR = -0.375f;
+    auto e = makeEngine({.active = true, .track = -1});
+    thru(*e, 0);
+
+    std::vector<float> inL(kBlockFrames, 0.25f), inR(kBlockFrames, -0.25f);
+    std::vector<float> retL(kBlockFrames, kRetL), retR(kBlockFrames, kRetR);
+    std::vector<float> oL(kBlockFrames), oR(kBlockFrames), sL(kBlockFrames), sR(kBlockFrames);
+    std::array<const float*, 4> in {inL.data(), inR.data(), retL.data(), retR.data()};
+    std::array<float*, Engine::kOutputs> outs {};
+    outs[0] = oL.data();
+    outs[1] = oR.data();
+    constexpr int fs = 2 * static_cast<int>(engine::OutPort::FilterSend);
+    outs[fs] = sL.data();
+    outs[fs + 1] = sR.data();
+
+    const auto stepBlock = [&] {
+        AudioIO io;
+        io.in = in.data();
+        io.numIn = 4;
+        io.out = outs.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+
+    // Settle any initial loop ramp; default invertReturn is false (+return).
+    for (int b = 0; b < 16; ++b)
+        stepBlock();
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        REQUIRE(oL[static_cast<std::size_t>(i)] == kRetL);
+        REQUIRE(oR[static_cast<std::size_t>(i)] == kRetR);
+    }
+
+    // Enable 180-degree phase inversion on both return channels.
+    e->analogFilter().setInvertReturn(true);
+    stepBlock();
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        REQUIRE(oL[static_cast<std::size_t>(i)] == -kRetL);
+        REQUIRE(oR[static_cast<std::size_t>(i)] == -kRetR);
+    }
+
+    // Disabling inversion restores +return.
+    e->analogFilter().setInvertReturn(false);
+    stepBlock();
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        REQUIRE(oL[static_cast<std::size_t>(i)] == kRetL);
+        REQUIRE(oR[static_cast<std::size_t>(i)] == kRetR);
+    }
+}

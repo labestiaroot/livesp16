@@ -135,6 +135,29 @@ TEST_CASE("imx6 links: configuration happens with the timer off, the timer goes 
     CHECK_FALSE(gDriver.timerOn);
 }
 
+TEST_CASE("imx6 links: kStripSteps sets 32-bit / 4-byte / 3 ms without kReqStripReset")
+{
+    gDriver.reset();
+    Pair pair;
+    {
+        SpiDevice dev("touch strip", "/dev/null", &fakeIoctl, pair.dev);
+        REQUIRE(dev.open(kStripSteps));
+        std::lock_guard lock(gDriver.mutex);
+        REQUIRE(gDriver.calls.size() == 5);
+        CHECK(gDriver.calls.front() == std::pair {kReqSetTimer, 0u});
+        CHECK(gDriver.calls[1] == std::pair {kReqSetBits, 32u});
+        CHECK(gDriver.calls[2] == std::pair {kReqSetBytes, 4u});
+        CHECK(gDriver.calls[3] == std::pair {kReqSetInterval, 3u});
+        CHECK(gDriver.calls.back() == std::pair {kReqSetTimer, 1u});
+        for (const auto& [req, val] : gDriver.calls)
+            CHECK(req != kReqStripReset);
+        CHECK(gDriver.timerOn);
+    }
+    std::lock_guard lock(gDriver.mutex);
+    CHECK(gDriver.calls.back() == std::pair {kReqSetTimer, 0u});
+    CHECK_FALSE(gDriver.timerOn);
+}
+
 TEST_CASE("imx6 links: a refused step names the device, the step and the errno, and leaves the device idle")
 {
     gDriver.reset();

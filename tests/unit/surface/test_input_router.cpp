@@ -30,7 +30,7 @@ struct FakeShell final : surface::ShellPort
 {
     std::vector<hal::ControlEvent> forwarded;
     std::vector<Destination> opened;
-    int backs = 0, ejects = 0, selected = 0;
+    int backs = 0, ejects = 0, bootmenuExits = 0, selected = 0;
     std::uint32_t capture = 0;
     long long steps = 0;
     Destination showingNow = Destination::SetSlice;
@@ -56,6 +56,7 @@ struct FakeShell final : surface::ShellPort
     std::uint32_t captures() const override { return capture; }
     long long knobSteps(int) const override { return steps; }
     void safeEject() override { ++ejects; }
+    void exitToBootmenu() override { ++bootmenuExits; }
     bool forwardedControl(Control c) const
     {
         for (const auto& e : forwarded)
@@ -154,6 +155,7 @@ TEST_CASE("key chords: the first matching row in its context")
     CHECK(find(Control::Pad3, surface::kHeldNone) == -1);
     CHECK(find(Control::Pattern, surface::kHeldShift) == int(ChordAction::PatternLength));
     CHECK(find(Control::Home, surface::kHeldShift) == int(ChordAction::Shell));
+    CHECK(find(Control::UsbStop, surface::kHeldShift) == int(ChordAction::ExitToBootmenu));
     CHECK(find(Control::UsbStop, surface::kHeldNone) == int(ChordAction::SafeEject));
     for (const auto& ch : surface::kChords)
         CHECK_FALSE(ch.source.empty()); // every row names its source
@@ -592,4 +594,50 @@ TEST_CASE("analog filter: ACTIVE and the pots go to the app's handler, not the s
     r.router.lamps(f, feed, r.now);
     CHECK(f[Control::AfsActive].mode == surface::LampMode::On);
     CHECK(f[Control::AfsOver].mode == surface::LampMode::On);
+}
+
+TEST_CASE("SHIFT + USB STOP held 1.5 s calls exitToBootmenu once without safeEject; early release cancels")
+{
+    Rig r;
+    // Releasing USB STOP before 1500 ms cancels without triggering exitToBootmenu or safeEject.
+    r.press(Control::Shift);
+    r.press(Control::UsbStop);
+    r.now += 1400;
+    r.router.frame(r.now);
+    CHECK(r.shell.bootmenuExits == 0);
+    CHECK(r.shell.ejects == 0);
+    r.release(Control::UsbStop);
+    r.now += 500;
+    r.router.frame(r.now);
+    CHECK(r.shell.bootmenuExits == 0);
+    CHECK(r.shell.ejects == 0);
+    r.release(Control::Shift);
+
+    // Releasing SHIFT before 1500 ms also cancels without triggering exitToBootmenu or safeEject.
+    r.press(Control::Shift);
+    r.press(Control::UsbStop);
+    r.now += 1400;
+    r.router.frame(r.now);
+    CHECK(r.shell.bootmenuExits == 0);
+    CHECK(r.shell.ejects == 0);
+    r.release(Control::Shift);
+    r.now += 500;
+    r.router.frame(r.now);
+    CHECK(r.shell.bootmenuExits == 0);
+    CHECK(r.shell.ejects == 0);
+    r.release(Control::UsbStop);
+
+    // Holding SHIFT + USB STOP for >= 1500 ms calls exitToBootmenu() exactly once and never safeEject().
+    r.press(Control::Shift);
+    r.press(Control::UsbStop);
+    r.now += 1400;
+    r.router.frame(r.now);
+    CHECK(r.shell.bootmenuExits == 0);
+    r.now += 100;
+    r.router.frame(r.now);
+    r.router.frame(r.now + 500);
+    CHECK(r.shell.bootmenuExits == 1);
+    CHECK(r.shell.ejects == 0);
+    r.release(Control::UsbStop);
+    r.release(Control::Shift);
 }

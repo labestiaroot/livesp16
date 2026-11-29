@@ -186,3 +186,19 @@ TEST_CASE("SystemArea: KEYBOARD MAP from the platform's key bindings; CONTROLLER
     CHECK(map().changed == 0);
     CHECK_FALSE(f.router.command({"keyboard.reset", 5}));
 }
+
+TEST_CASE("SystemArea: EXIT TO BOOTMENU visibility and system.exitBootmenu command")
+{
+    {
+        Fixture f;
+        CHECK_FALSE(f.utility().bootmenu);
+        CHECK_FALSE(f.router.command({"system.exitBootmenu"}));
+    }
+
+    Fixture f;
+    int exits = 0;
+    f.context.exitToBootmenu = [&exits] { ++exits; };
+    CHECK(f.utility().bootmenu);
+    CHECK(f.router.command({"system.exitBootmenu"}));
+    CHECK(exits == 1);
+}
