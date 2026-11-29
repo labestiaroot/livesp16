@@ -116,7 +116,6 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
                              periods, false))
         {
             d->phones_ = std::move(p.value());
-            d->linked_ = snd_pcm_link(d->main_->pcm, d->phones_->pcm) == 0; // one start for both, best effort
             d->format_.outputChannels += 2;
         }
         else
@@ -175,7 +174,7 @@ std::string CodecGroup::describe() const
 {
     return options_.mainPcm + " TDM16 S16 (MAIN " + std::to_string(options_.map[0].left) + "/" +
            std::to_string(options_.map[0].right) + ")" + (phones_ ? ", PHONES " + options_.phonesPcm : "") +
-           (linked_ ? " (linked)" : "") + (lineIn_ ? ", LINE IN " + options_.lineInPcm : "") +
+           (lineIn_ ? ", LINE IN " + options_.lineInPcm : "") +
            (send_ ? ", FILTER SEND" : "") + (return_ ? ", FILTER RETURN " + options_.loopPcm : "") +
            (note_.empty() ? "" : "; " + note_);
 }
@@ -189,7 +188,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     quit_.store(false, std::memory_order_release);
     lost_.store(false, std::memory_order_release);
     snd_pcm_prepare(main_->pcm);
-    if (phones_ && ! linked_)
+    if (phones_)
         snd_pcm_prepare(phones_->pcm);
     if (send_)
         snd_pcm_prepare(send_->pcm);
@@ -212,7 +211,7 @@ void CodecGroup::stop()
     quit_.store(true, std::memory_order_release);
     if (thread_.joinable())
         thread_.join();
-    for (auto* p : {main_.get(), phones_.get(), lineIn_.get(), send_.get(), return_.get()})
+    for (auto* p : {return_.get(), send_.get(), lineIn_.get(), phones_.get(), main_.get()})
         if (p != nullptr)
             snd_pcm_drop(p->pcm);
 }
@@ -250,7 +249,7 @@ bool CodecGroup::writeMain() noexcept
             xruns_.fetch_add(1, std::memory_order_relaxed);
             if (snd_pcm_recover(main_->pcm, static_cast<int>(n), 1) < 0)
                 return false;
-            if (phones_ && ! linked_)
+            if (phones_)
                 snd_pcm_prepare(phones_->pcm);
             if (send_)
                 snd_pcm_prepare(send_->pcm);

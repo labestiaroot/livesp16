@@ -1,6 +1,6 @@
 // The unit's internal audio device (plan §13.1 "CodecGroup", replaces v1's juce-alsa AudioOut and the codec half of
 // AlsaOutput): the AK4458 TDM16 PCM is the master and paces the period thread with blocking writes; the AK4452,0
-// PHONES playback (S24_LE, best-effort snd_pcm_link to the master) and LINE IN capture (S24_LE, never linked: a
+// PHONES playback (S24_LE, never linked to the master) and LINE IN capture (S24_LE, never linked: a
 // linked capture's overrun stops the whole group, seen on a unit) run beside it non-blocking, one 44.1 kHz domain.
 // The capture is kept one period behind, never more than two (snd_pcm_forward).
 //
@@ -74,7 +74,6 @@ private:
     hal::AudioFormat format_;
     std::vector<hal::ChannelInfo> inputNames_, outputNames_;
     std::unique_ptr<Pcm> main_, phones_, lineIn_, send_, return_;
-    bool linked_ = false;
     std::vector<std::int16_t> tdm_;
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
