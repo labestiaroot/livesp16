@@ -8,6 +8,8 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -268,4 +270,271 @@ TEST_CASE("afs.loop: setInvertReturn phase-inverts both L and R return buffers (
         REQUIRE(oL[static_cast<std::size_t>(i)] == kRetL);
         REQUIRE(oR[static_cast<std::size_t>(i)] == kRetR);
     }
+}
+
+namespace
+{
+constexpr int kProphetLoopLatency = 804;
+constexpr std::size_t kDelayRingFrames = 2048;
+
+struct InvertingDelayLoopRig
+{
+    std::unique_ptr<Engine> engine;
+    std::array<float, kDelayRingFrames> ringL {}, ringR {};
+    std::size_t writeIdx = 0;
+    std::int64_t framePos = 0;
+
+    explicit InvertingDelayLoopRig(int latencyFrames = kProphetLoopLatency)
+    {
+        engine = std::make_unique<Engine>();
+        engine::EngineConfig cfg;
+        cfg.sampleRate = 44100.0;
+        cfg.topology = engine::AudioTopology {
+            .outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::FilterSend),
+            .inputs = 0x3u,
+            .analogLoop = true,
+            .invertAnalogReturn = true,
+            .analogLoopLatencyFrames = latencyFrames,
+        };
+        engine->prepare(cfg);
+        thru(*engine, 0);
+    }
+
+    template <class Gen>
+    Run stepBlocks(int blocks, Gen&& gen)
+    {
+        Run out;
+        out.main.reserve(static_cast<std::size_t>(blocks * kBlockFrames));
+        out.send.reserve(static_cast<std::size_t>(blocks * kBlockFrames));
+        std::array<float, kBlockFrames> inL {}, inR {}, retL {}, retR {}, oL {}, oR {}, sL {}, sR {};
+        std::array<const float*, 4> in {inL.data(), inR.data(), retL.data(), retR.data()};
+        std::array<float*, Engine::kOutputs> outs {};
+        outs[0] = oL.data();
+        outs[1] = oR.data();
+        constexpr int fs = 2 * static_cast<int>(engine::OutPort::FilterSend);
+        outs[fs] = sL.data();
+        outs[fs + 1] = sR.data();
+
+        for (int b = 0; b < blocks; ++b)
+        {
+            const std::size_t readBase =
+                (writeIdx + kDelayRingFrames - static_cast<std::size_t>(kProphetLoopLatency)) % kDelayRingFrames;
+            for (int i = 0; i < kBlockFrames; ++i)
+            {
+                const float x = gen(framePos + i);
+                inL[static_cast<std::size_t>(i)] = x;
+                inR[static_cast<std::size_t>(i)] = x;
+                // Simulated Prophet-6 loop: 804-frame round-trip delay + 180-degree phase inversion.
+                const std::size_t idx = (readBase + static_cast<std::size_t>(i)) % kDelayRingFrames;
+                retL[static_cast<std::size_t>(i)] = -ringL[idx];
+                retR[static_cast<std::size_t>(i)] = -ringR[idx];
+            }
+            AudioIO io;
+            io.in = in.data();
+            io.numIn = 4;
+            io.out = outs.data();
+            io.numOut = Engine::kOutputs;
+            io.frames = kBlockFrames;
+            {
+                base::rt::ScopedRealtimeThread rt;
+                engine->process(io);
+            }
+            for (int i = 0; i < kBlockFrames; ++i)
+            {
+                const std::size_t wIdx = (writeIdx + static_cast<std::size_t>(i)) % kDelayRingFrames;
+                ringL[wIdx] = sL[static_cast<std::size_t>(i)];
+                ringR[wIdx] = sR[static_cast<std::size_t>(i)];
+            }
+            writeIdx = (writeIdx + kBlockFrames) % kDelayRingFrames;
+            framePos += kBlockFrames;
+            out.main.insert(out.main.end(), oL.begin(), oL.end());
+            out.send.insert(out.send.end(), sL.begin(), sL.end());
+        }
+        return out;
+    }
+};
+
+float blockRms(const std::vector<float>& buf, int block)
+{
+    double sumSq = 0.0;
+    const std::size_t base = static_cast<std::size_t>(block * kBlockFrames);
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        const double v = buf[base + static_cast<std::size_t>(i)];
+        sumSq += v * v;
+    }
+    return static_cast<float>(std::sqrt(sumSq / static_cast<double>(kBlockFrames)));
+}
+
+float maxSampleStep(const std::vector<float>& buf, float prevSample)
+{
+    float maxStep = 0.0f;
+    float prev = prevSample;
+    for (float y : buf)
+    {
+        maxStep = std::max(maxStep, std::fabs(y - prev));
+        prev = y;
+    }
+    return maxStep;
+}
+} // namespace
+
+TEST_CASE("afs.crossfade: primed ACTIVE OFF -> ON -> OFF with 804-frame inverting loop has no dropout or click",
+          "[engine][afs]")
+{
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    const auto sine100 = [](std::int64_t f) {
+        return 0.25f * std::sin(kTwoPi * 100.0f / 44100.0f * static_cast<float>(f));
+    };
+
+    InvertingDelayLoopRig rig;
+    REQUIRE(rig.engine->analogFilter().loopLatencyFrames() == kProphetLoopLatency);
+
+    // Warm up with ACTIVE off to establish steady-state dry signal and measure clean slope / RMS bounds.
+    const auto warmup = rig.stepBlocks(20, sine100);
+    float cleanMinRms = 1.0f;
+    for (int b = 4; b < 20; ++b)
+        cleanMinRms = std::min(cleanMinRms, blockRms(warmup.main, b));
+    REQUIRE(cleanMinRms > 0.05f);
+    const std::vector<float> cleanTail(warmup.main.begin() + 4 * kBlockFrames, warmup.main.end());
+    const float cleanMaxStep = maxSampleStep(cleanTail, warmup.main[static_cast<std::size_t>(4 * kBlockFrames - 1)]);
+    REQUIRE(cleanMaxStep > 0.0f);
+    REQUIRE(cleanMaxStep < 0.005f);
+
+    // 1. Toggle OFF -> ON: 16 Prime blocks + 4 CrossfadeIn blocks + 4 steady ON blocks.
+    rig.engine->analogFilter().setConfig({.active = true, .track = -1});
+    CHECK(rig.engine->analogFilter().crossfading());
+    CHECK(rig.engine->analogFilter().priming());
+
+    const auto engage = rig.stepBlocks(24, sine100);
+    for (int b = 0; b < 24; ++b)
+    {
+        INFO("engage block " << b);
+        CHECK(blockRms(engage.main, b) >= 0.5f * cleanMinRms);
+    }
+    const float engageMaxStep = maxSampleStep(engage.main, warmup.main.back());
+    CHECK(engageMaxStep <= 1.5f * cleanMaxStep + 1e-4f);
+
+    // FilterSend ramps smoothly in over the first 128 samples of Prime without an impulse jump.
+    float prevGain = 0.0f;
+    const std::int64_t engageStartFrame = 20 * kBlockFrames;
+    for (int i = 0; i < engine::afs::ExternalLoop::kSendFade; ++i)
+    {
+        const float dry = sine100(engageStartFrame + i - kBlockFrames);
+        if (std::fabs(dry) > 0.05f)
+        {
+            const float g = engage.send[static_cast<std::size_t>(i)] / dry;
+            CHECK(g >= prevGain - 1e-4f);
+            CHECK(g <= 1.0f + 1e-4f);
+            prevGain = g;
+        }
+    }
+    CHECK(prevGain > 0.85f);
+    CHECK(rig.engine->analogFilter().active());
+    CHECK(rig.engine->analogFilter().looping());
+    CHECK_FALSE(rig.engine->analogFilter().crossfading());
+    CHECK_FALSE(rig.engine->analogFilter().dipping());
+
+    // 2. Toggle ON -> OFF: 4 CrossfadeOut blocks + settle + steady OFF blocks.
+    rig.engine->analogFilter().setConfig({.active = false, .track = -1});
+    CHECK(rig.engine->analogFilter().crossfading());
+    CHECK_FALSE(rig.engine->analogFilter().priming());
+
+    const auto bypass = rig.stepBlocks(10, sine100);
+    for (int b = 0; b < 10; ++b)
+    {
+        INFO("bypass block " << b);
+        CHECK(blockRms(bypass.main, b) >= 0.5f * cleanMinRms);
+    }
+    const float bypassMaxStep = maxSampleStep(bypass.main, engage.main.back());
+    CHECK(bypassMaxStep <= 1.5f * cleanMaxStep + 1e-4f);
+
+    // FilterSend ramps smoothly to 0 during the first 128 samples of CrossfadeOut and remains 0 afterwards.
+    const std::int64_t bypassStartFrame = (20 + 24) * kBlockFrames;
+    float prevOutGain = 1.0f;
+    for (int i = 0; i < engine::afs::ExternalLoop::kSendFade; ++i)
+    {
+        const float dry = sine100(bypassStartFrame + i - kBlockFrames);
+        if (std::fabs(dry) > 0.05f)
+        {
+            const float g = bypass.send[static_cast<std::size_t>(i)] / dry;
+            CHECK(g <= prevOutGain + 1e-4f);
+            CHECK(g >= -1e-4f);
+            prevOutGain = g;
+        }
+    }
+    for (std::size_t i = engine::afs::ExternalLoop::kSendFade; i < bypass.send.size(); ++i)
+        CHECK(bypass.send[i] == 0.0f);
+
+    CHECK_FALSE(rig.engine->analogFilter().active());
+    CHECK_FALSE(rig.engine->analogFilter().crossfading());
+    CHECK_FALSE(rig.engine->analogFilter().dipping());
+}
+
+TEST_CASE("afs.crossfade: FilterSend exact ramp and rapid mid-prime ON -> OFF reversal stays dry without dipping",
+          "[engine][afs]")
+{
+    constexpr float kLevel = 0.25f;
+    const auto dc = [](std::int64_t) { return kLevel; };
+
+    InvertingDelayLoopRig rig;
+    const auto warm = rig.stepBlocks(4, dc);
+    REQUIRE(warm.main.back() == kLevel);
+
+    // Engage: verify exact monotonic FilterSend fade-in (1/128 .. 128/128) and flat dry main during Prime + CrossfadeIn.
+    rig.engine->analogFilter().setConfig({.active = true, .track = -1});
+    const auto primeHead = rig.stepBlocks(2, dc);
+    for (int i = 0; i < engine::afs::ExternalLoop::kSendFade; ++i)
+    {
+        const float expectedSend = kLevel * static_cast<float>(i + 1) / 128.0f;
+        CHECK(primeHead.send[static_cast<std::size_t>(i)] == Catch::Approx(expectedSend).margin(1e-6f));
+        CHECK(primeHead.main[static_cast<std::size_t>(i)] == kLevel);
+    }
+
+    const auto finishEngage = rig.stepBlocks(20, dc);
+    for (float y : finishEngage.main)
+        CHECK(y == Catch::Approx(kLevel).margin(1e-5f));
+    CHECK(rig.engine->analogFilter().active());
+    CHECK_FALSE(rig.engine->analogFilter().crossfading());
+
+    // Bypass: FilterSend ramps monotonically down (127/128 .. 0) over 128 samples before sent_ clears.
+    rig.engine->analogFilter().setConfig({.active = false, .track = -1});
+    const auto bypass = rig.stepBlocks(6, dc);
+    for (int i = 0; i < engine::afs::ExternalLoop::kSendFade; ++i)
+    {
+        const float expectedSend = kLevel * static_cast<float>(127 - i) / 128.0f;
+        CHECK(bypass.send[static_cast<std::size_t>(i)] == Catch::Approx(expectedSend).margin(1e-6f));
+    }
+    for (std::size_t i = engine::afs::ExternalLoop::kSendFade; i < bypass.send.size(); ++i)
+        CHECK(bypass.send[i] == 0.0f);
+    for (float y : bypass.main)
+        CHECK(y == Catch::Approx(kLevel).margin(1e-5f));
+    CHECK_FALSE(rig.engine->analogFilter().active());
+    CHECK_FALSE(rig.engine->analogFilter().crossfading());
+
+    // Rapid reversal mid-prime: OFF -> ON, run 4 blocks (still priming), then ON -> OFF mid-prime.
+    rig.engine->analogFilter().setConfig({.active = true, .track = -1});
+    const auto midPrime = rig.stepBlocks(4, dc);
+    REQUIRE(rig.engine->analogFilter().priming());
+    REQUIRE_FALSE(rig.engine->analogFilter().active());
+    for (float y : midPrime.main)
+        CHECK(y == kLevel);
+
+    rig.engine->analogFilter().setConfig({.active = false, .track = -1});
+    CHECK(rig.engine->analogFilter().crossfading());
+    CHECK_FALSE(rig.engine->analogFilter().priming());
+
+    const auto reversed = rig.stepBlocks(6, dc);
+    for (float y : reversed.main)
+        CHECK(y == kLevel); // wet weight stayed 0: output remains dry and uninterrupted
+    for (int i = 0; i < engine::afs::ExternalLoop::kSendFade; ++i)
+    {
+        const float expectedSend = kLevel * static_cast<float>(127 - i) / 128.0f;
+        CHECK(reversed.send[static_cast<std::size_t>(i)] == Catch::Approx(expectedSend).margin(1e-6f));
+    }
+    for (std::size_t i = engine::afs::ExternalLoop::kSendFade; i < reversed.send.size(); ++i)
+        CHECK(reversed.send[i] == 0.0f);
+    CHECK_FALSE(rig.engine->analogFilter().active());
+    CHECK_FALSE(rig.engine->analogFilter().crossfading());
+    CHECK_FALSE(rig.engine->analogFilter().dipping());
 }

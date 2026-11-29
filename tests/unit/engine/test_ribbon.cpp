@@ -742,3 +742,215 @@ TEST_CASE("ribbon.repeat: a quantised SLICE press carries its slice to its repea
         CHECK(v == 9.0f);
     }
 }
+
+TEST_CASE("ribbon.repeat: ApplyTo::SelectedTrack with no pad held fires nominal 100 and re-arms after stopRepeats",
+          "[ribbon]")
+{
+    // Running (transport grid).
+    {
+        auto r = makeRibbon();
+        r.setMode(Mode::Repeat);
+        r.setApplyTo(ApplyTo::SelectedTrack);
+        engine::notes::PadState pads;
+        pads.selected = 7;
+        r.observe({}, pads);
+        r.onStrip(80, true); // 1/16
+
+        Hits running;
+        for (long n = 0; n < 500; ++n)
+        {
+            r.collect(block(n, 120.0, true), running);
+            r.observe({}, pads);
+        }
+        REQUIRE(r.heldTracks() == 0);
+        REQUIRE(running.events.size() >= 4);
+        for (const auto& e : running.events)
+        {
+            CHECK(e.track == 7);
+            CHECK(e.velocity == 100);
+            CHECK(e.semitones == 0);
+            CHECK(e.locks == nullptr);
+            CHECK(e.source == NoteSource::Repeat);
+            CHECK(e.kind == NoteKind::On);
+        }
+
+        // stopRepeats() silences while finger remains on strip.
+        r.stopRepeats();
+        CHECK(r.contact());
+        Hits silenced;
+        for (long n = 500; n < 700; ++n)
+        {
+            r.collect(block(n, 120.0, true), silenced);
+            r.observe({}, pads);
+        }
+        CHECK(silenced.events.empty());
+
+        // Releasing contact and touching again re-arms REPEAT.
+        r.onStrip(80, false);
+        r.onStrip(80, true);
+        Hits rearmed;
+        for (long n = 700; n < 1200; ++n)
+        {
+            r.collect(block(n, 120.0, true), rearmed);
+            r.observe({}, pads);
+        }
+        REQUIRE(rearmed.events.size() >= 4);
+        for (const auto& e : rearmed.events)
+        {
+            CHECK(e.track == 7);
+            CHECK(e.velocity == 100);
+            CHECK(e.semitones == 0);
+            CHECK(e.locks == nullptr);
+        }
+    }
+
+    // Stopped (free-running).
+    {
+        auto r = makeRibbon();
+        r.setMode(Mode::Repeat);
+        r.setApplyTo(ApplyTo::SelectedTrack);
+        engine::notes::PadState pads;
+        pads.selected = 13;
+        r.observe({}, pads);
+        r.onStrip(40, true); // 1/8 at 120 BPM = 11025 frames
+
+        std::vector<double> hitFrames;
+        Hits freeRun;
+        for (long n = 0; n < 1000; ++n)
+        {
+            Hits h;
+            r.collect(block(n, 120.0, false), h);
+            r.observe({}, pads);
+            for (const auto& e : h.events)
+            {
+                hitFrames.push_back(static_cast<double>(at(n, e)));
+                freeRun.events.push_back(e);
+            }
+        }
+        REQUIRE(freeRun.events.size() >= 5);
+        CHECK(hitFrames[0] == 11025.0);
+        for (std::size_t i = 1; i < hitFrames.size(); ++i)
+            CHECK(std::fabs(hitFrames[i] - hitFrames[i - 1] - 11025.0) <= 1.0);
+        for (const auto& e : freeRun.events)
+        {
+            CHECK(e.track == 13);
+            CHECK(e.velocity == 100);
+            CHECK(e.semitones == 0);
+            CHECK(e.locks == nullptr);
+            CHECK(e.source == NoteSource::Repeat);
+            CHECK(e.kind == NoteKind::On);
+        }
+
+        // stopRepeats() silences while finger remains on strip; release + re-touch re-arms.
+        r.stopRepeats();
+        CHECK(r.contact());
+        Hits silenced;
+        for (long n = 1000; n < 1500; ++n)
+        {
+            r.collect(block(n, 120.0, false), silenced);
+            r.observe({}, pads);
+        }
+        CHECK(silenced.events.empty());
+
+        r.onStrip(40, false);
+        r.onStrip(40, true);
+        Hits rearmed;
+        for (long n = 1500; n < 2500; ++n)
+        {
+            r.collect(block(n, 120.0, false), rearmed);
+            r.observe({}, pads);
+        }
+        REQUIRE(rearmed.events.size() >= 5);
+        for (const auto& e : rearmed.events)
+        {
+            CHECK(e.track == 13);
+            CHECK(e.velocity == 100);
+            CHECK(e.semitones == 0);
+            CHECK(e.locks == nullptr);
+        }
+    }
+}
+
+TEST_CASE("ribbon.repeat: ApplyTo::SelectedTrack gives priority to held pad over unheld selected track", "[ribbon]")
+{
+    auto r = makeRibbon();
+    r.setMode(Mode::Repeat);
+    r.setApplyTo(ApplyTo::SelectedTrack);
+    engine::notes::PadState pads;
+    pads.selected = 12;
+
+    auto on = padEvent(3, true, 85);
+    on.semitones = 7; // SCALE pad mode note
+    r.observe(std::span<const NoteEvent>(&on, 1), pads);
+    r.onPadPressure(3, 64, pads);
+    REQUIRE(r.heldTracks() == (1u << 3));
+
+    r.onStrip(80, true); // 1/16
+    Hits heldHits;
+    for (long n = 0; n < 500; ++n)
+    {
+        r.collect(block(n, 120.0, true), heldHits);
+        r.observe({}, pads);
+    }
+    REQUIRE(heldHits.events.size() >= 4);
+    for (const auto& e : heldHits.events)
+    {
+        CHECK(e.track == 3);
+        CHECK(e.velocity == 64);
+        CHECK(e.semitones == 7);
+        CHECK(e.track != 12);
+    }
+
+    // Releasing the held pad falls back to the unheld selected track at nominal velocity 100.
+    const auto off = padEvent(3, false);
+    r.observe(std::span<const NoteEvent>(&off, 1), pads);
+    REQUIRE(r.heldTracks() == 0);
+    Hits fallbackHits;
+    for (long n = 500; n < 1000; ++n)
+    {
+        r.collect(block(n, 120.0, true), fallbackHits);
+        r.observe({}, pads);
+    }
+    REQUIRE(fallbackHits.events.size() >= 4);
+    for (const auto& e : fallbackHits.events)
+    {
+        CHECK(e.track == 12);
+        CHECK(e.velocity == 100);
+        CHECK(e.semitones == 0);
+        CHECK(e.locks == nullptr);
+    }
+}
+
+TEST_CASE("ribbon.repeat: ApplyTo::AllTracks with no pad held fires across all 16 tracks at velocity 100", "[ribbon]")
+{
+    auto r = makeRibbon();
+    r.setMode(Mode::Repeat);
+    r.setApplyTo(ApplyTo::AllTracks);
+    r.observe({}, {});
+    r.onStrip(80, true); // 1/16
+
+    int bursts = 0;
+    for (long n = 0; n < 500; ++n)
+    {
+        Hits h;
+        r.collect(block(n, 120.0, true), h);
+        idle(r);
+        if (h.events.empty())
+            continue;
+        ++bursts;
+        REQUIRE(h.events.size() == engine::kTracks);
+        std::uint16_t mask = 0;
+        for (const auto& e : h.events)
+        {
+            mask = static_cast<std::uint16_t>(mask | (1u << e.track));
+            CHECK(e.velocity == 100);
+            CHECK(e.semitones == 0);
+            CHECK(e.locks == nullptr);
+            CHECK(e.source == NoteSource::Repeat);
+            CHECK(e.kind == NoteKind::On);
+        }
+        CHECK(mask == 0xFFFFu);
+    }
+    CHECK(bursts >= 4);
+    CHECK(r.droppedHits() == 0);
+}
