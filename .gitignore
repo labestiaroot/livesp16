@@ -1,6 +1,7 @@
 # Build outputs
 /build/
 /out/
+/deliverables/
 # Never commit firmware, keys, update files, data images or session captures
 *.UPD
 *.upd
@@ -9,6 +10,8 @@
 *.img
 *.prj
 private/
+# …except the vendored CLAP headers' own private/ (upstream clap/include/clap/private, MIT)
+!third_party/clap/include/clap/private/
 sessions/
 # Local tools
 .DS_Store

@@ -1,4 +1,4 @@
-// Windowed-sinc resampler for loading samples at the engine rate (LIB-020):
+// Windowed-sinc resampler for loading samples at the engine rate (LIB-020), ported from v1 services/library/Resampler:
 // Kaiser-windowed sinc, polyphase, linear phase (no delay), float32, one channel at a time, on a worker.
 //
 //   taps   kBaseTaps at unity ratio; when downsampling by r the kernel widens to ⌈kBaseTaps / r⌉
@@ -7,12 +7,12 @@
 //   phases exact for rational rate pairs (both rates whole numbers, reduced output factor ≤ 4096: every rate pair of
 //          8–192 kHz to 44.1/48 kHz); otherwise 4096 phases with linear interpolation between neighbouring phases
 //
-// 40 taps / Kaiser β = 10 instead of 32 / β = 8: measured on 48 → 44.1 kHz sines every 611 Hz in 0–18 kHz,
-// 32 / β 8 leaves a worst residual of −90.3 dB (no margin on the ≤ −90 dB acceptance), 40 / β 10
-// −106 dB (48 / β 10: −107 dB) for 25 % more multiply-adds.
+// 40 taps / Kaiser β = 10: measured on 48 → 44.1 kHz sines in 0–18 kHz the worst residual is ≈ −106 dB (acceptance
+// ≤ −90 dB; 32 taps / β 8 left no margin at −90.3 dB).
 //
-// The dot product has a scalar reference and a NEON kernel (ARMv7 intrinsics subset, __ARM_NEON), tested against
-// each other; budget ≥ 15× real time for stereo 48 → 44.1 kHz on one A9 core (bench_decode `decode_resample`).
+// The dot product has a scalar reference and a base::simd::F32x4 kernel (NEON on the unit, SSE2 on x86-64). Both sum
+// four lanes the same way ((a0 + a1) + (a2 + a3), no fused multiply-add), so they give identical bits; the test checks
+// it. Budget ≥ 15× real time for stereo 48 → 44.1 kHz on one A9 core.
 #pragma once
 
 #include <cstdint>
@@ -43,14 +43,11 @@ public:
     // Resamples in[0, inFrames) (zero outside) into out[0, outFrames). Output n sits at input time n × in / out.
     enum class Kernel
     {
-        Auto,
-        Scalar,
-        Neon
+        Simd,
+        Scalar
     };
     void process(const float* in, std::int64_t inFrames, float* out, std::int64_t outFrames,
-                 Kernel kernel = Kernel::Auto) const noexcept;
-
-    static bool neonAvailable() noexcept;
+                 Kernel kernel = Kernel::Simd) const noexcept;
 
 private:
     const float* phase(int k) const noexcept { return table_.data() + static_cast<std::size_t>(k) * taps_; }
@@ -60,6 +57,6 @@ private:
     bool exact_ = false;
     std::int64_t step_ = 0;    // exact: input advance per output, in 1/phases_ input frames
     double ratio_ = 1;         // inexact: input frames per output
-    std::vector<float> table_; // (phases_ + 1) × taps_, 16-byte aligned rows (taps_ % 4 == 0)
+    std::vector<float> table_; // (phases_ + 1) × taps_ (taps_ % 4 == 0)
 };
 } // namespace services::library

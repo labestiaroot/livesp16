@@ -1,6 +1,6 @@
 #include "engine/voice/stretch/VoiceStretch.h"
 
-#include "engine/EngineApi.h"
+#include "engine/Block.h"
 #include "engine/voice/stretch/StretcherBank.h"
 
 #include <algorithm>
@@ -25,7 +25,7 @@ void VoiceStretch::prepare() noexcept
     estimatedFor_ = nullptr;
 }
 
-TimeStretcher* VoiceStretch::stretcher() const noexcept
+dsp::stretch::TimeStretcher* VoiceStretch::stretcher() const noexcept
 {
     return bank_ != nullptr ? bank_->lane(lane_) : nullptr;
 }
@@ -33,7 +33,7 @@ TimeStretcher* VoiceStretch::stretcher() const noexcept
 double VoiceStretch::sampleBpm(const SampleBuffer* b) noexcept
 {
     if (sampleBpm_ > 0.0f)
-        return sampleBpm_;
+        return static_cast<double>(sampleBpm_);
     if (b == nullptr || b->frames <= 0 || b->sampleRate <= 0.0)
         return 0.0;
     if (b != estimatedFor_) // PLY-031 estimate, once per buffer (it then follows tempo changes like a known BPM)
@@ -56,8 +56,10 @@ VoiceStretch::Start VoiceStretch::begin(const StretchPlan& p) noexcept
     TimeStretcher* s = stretcher();
     if (s == nullptr || bank_->scratchFrames() == 0 || bank_->holdNew())
         return Start::Resample;
-    if (! bank_->tryPrime())
+    if (grants_ >= 0 ? grants_ == 0 : ! bank_->tryPrime())
         return Start::Deferred;
+    if (grants_ > 0)
+        --grants_;
     s->reset();
     timeRatio_ = p.timeRatio;
     pitch_ = p.pitchScale;
@@ -105,7 +107,7 @@ bool VoiceStretch::render(Head& h, float* const out[2], int n, float* const scra
     }
     int need = s->framesNeeded(n);
     need = std::clamp(need, 0, bank_->scratchFrames());
-    float* in[2] = {bank_->scratch(0), bank_->scratch(1)};
+    float* in[2] = {bank_->scratch(lane_, 0), bank_->scratch(lane_, 1)};
     for (int done = 0; done < need;)
     {
         const int k = std::min(kBlockFrames, need - done);

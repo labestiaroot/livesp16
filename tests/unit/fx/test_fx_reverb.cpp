@@ -1,17 +1,16 @@
-// Reverb behaviour (engine/fx/effects/Reverb.h, the 8-line FDN): measured T60 against the decay curve, the damping's
+// Reverb behaviour (fx/effects/Reverb.h, the 8-line FDN): measured T60 against the decay curve, the damping's
 // high-frequency loss, the absorbent filters' exact gains, the stereo image, the first output sample, no dry at Send
 // Mix 1, reset and kClearState, the sleep of a silent reverb and its wake-up, the room glide, stability at the
-// extremes, the laws and the parameter texts (all four slot kinds), and memory per instance. Scalar ↔ NEON parity:
-// test_fx_dly_neon.cpp (neon_vs_scalar_reverb and the kernels), run under qemu by scripts/neon-tests.sh.
-#include "tests/unit/fx/FxTestUtil.h"
+// extremes, the laws and the parameter texts (all four slot kinds), and memory per instance.
+#include "unit/fx/FxTestUtil.h"
 
-#include "core/util/Realtime.h"
-#include "engine/fx/FxShell.h"
-#include "engine/fx/dsp/Filters.h"
-#include "engine/fx/effects/Reverb.h"
+#include "base/rt/RealtimeContract.h"
+#include "fx/FxShell.h"
+#include "dsp/Filters.h"
+#include "fx/effects/Reverb.h"
 
-#include <catch2/catch_approx.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
+#include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <complex>
@@ -20,11 +19,11 @@
 #include <memory>
 #include <vector>
 
-using namespace engine::fx;
+using namespace ::fx;
 
 namespace
 {
-constexpr int N = engine::kBlockFrames;
+constexpr int N = base::kBlockFrames;
 
 std::unique_ptr<Reverb> make(double fs, const float (&k)[6])
 {
@@ -62,7 +61,8 @@ Out run(Reverb& e, const std::vector<float>& inL, const std::vector<float>& inR)
 std::vector<float> impulse(std::size_t n, std::size_t at, float a = 1.0f)
 {
     std::vector<float> v(n, 0.0f);
-    v[at] = a;
+    if (at < v.size())
+        v.data()[at] = a;
     return v;
 }
 
@@ -156,7 +156,7 @@ TEST_CASE("fx.reverb: measured T60 follows the decay curve (room 50, damping 0)"
         const auto n = static_cast<std::size_t>(row.seconds * fs) / N * N;
         // a loud impulse: the tail must stay above the sleep level (−120 dBFS) over the whole fit
         const auto o = run(*e, impulse(n, 64, 1000.0f), std::vector<float>(n, 0.0f));
-        const double target = Reverb::t60(row.v);
+        const double target = static_cast<double>(Reverb::t60(row.v));
         const double tMid = measureT60(o.l, fs, 500.0, 2000.0, row.fit);
         const double tLow = measureT60(o.l, fs, 125.0, 500.0, row.fit);
         std::printf("fx.reverb: T60 v=%.4f curve %.3f s, measured 500 Hz-2 kHz %.3f s (%+.1f %%), 125-500 Hz %.3f s "
@@ -483,7 +483,7 @@ TEST_CASE("fx.reverb: laws — decay anchors, room scale, input gain, damping", 
 
 TEST_CASE("fx.reverb: parameter texts follow the engine laws; every slot kind has the reverb", "[fx][reverb]")
 {
-    const auto& reg = core::builtinParams();
+    const auto& reg = fxtest::rows();
     const auto* time = reg.find("send.reverb.time");
     const auto* room = reg.find("master.reverb.room");
     const auto* mix = reg.find("send.reverb.mix");
@@ -494,13 +494,13 @@ TEST_CASE("fx.reverb: parameter texts follow the engine laws; every slot kind ha
     REQUIRE(damping != nullptr);
     CHECK(! time->lockable); // FX-094
     CHECK(mix->defaultValue == 1.0f);
-    CHECK(reg.find("master.reverb.mix")->defaultValue == 0.5f);
+    CHECK(reg.at("master.reverb.mix").defaultValue == 0.5f);
     for (const char* id : {"fx1.reverb.mix", "fx2.reverb.mix", "fx1.reverb.time", "fx2.reverb.preDelay"})
     {
         INFO(id);
         REQUIRE(reg.find(id) != nullptr);
     }
-    CHECK(reg.find("fx1.reverb.mix")->defaultValue == 0.3f);
+    CHECK(reg.at("fx1.reverb.mix").defaultValue == 0.3f);
     char buf[32];
     room->format(49.0f / 99.0f, buf, sizeof buf);
     CHECK(std::string(buf) == "50");
@@ -508,7 +508,7 @@ TEST_CASE("fx.reverb: parameter texts follow the engine laws; every slot kind ha
     {
         time->format(x, buf, sizeof buf);
         char want[32];
-        const double t = Reverb::t60(x);
+        const double t = static_cast<double>(Reverb::t60(x));
         std::snprintf(want, sizeof want, t < 10.0 ? "%.2f s" : "%.1f s", t);
         CHECK(std::string(buf) == want);
     }

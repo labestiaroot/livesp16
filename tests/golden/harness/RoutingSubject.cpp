@@ -14,14 +14,14 @@
 //   routing.device      OutputRouterStage steps 12-13 (M + 6CH, no track, Main + Phones present): inputs master.L/R,
 //                       aux.L/R; outputs main.L/R, phones.L/R. Params {"trim", "phones_level", "cue", "events":
 //                       [{"block", "trim"|"mute_all"|"phones_level"|"cue"}]}.
-#include "tests/golden/harness/Subject.h"
+#include "Subject.h"
 
-#include "engine/EngineApi.h"
-#include "engine/mixer/HeadphoneRouter.h"
-#include "engine/mixer/Mixer.h"
-#include "engine/mixer/OutputRouter.h"
-#include "engine/mixer/OutputRouterStage.h"
-#include "engine/stages/BlockBuffers.h"
+#include "engine/BlockBuffers.h"
+#include "engine/Topology.h"
+#include "engine/mix/HeadphoneRouter.h"
+#include "engine/mix/Mixer.h"
+#include "engine/mix/OutputRouter.h"
+#include "engine/mix/OutputRouterStage.h"
 
 #include <array>
 #include <cstring>
@@ -34,7 +34,8 @@ namespace golden
 namespace
 {
 constexpr int kN = engine::kBlockFrames;
-using engine::mixer::AssignMode;
+using engine::mix::AssignMode;
+constexpr base::Scope kScene0 = base::Scope::ofScene(base::SceneIndex {0});
 
 struct Event
 {
@@ -44,41 +45,38 @@ struct Event
 };
 
 // The case's events: every property but "block" / "track" is a key (one per event in the recipes).
-std::string parseEvents(const juce::var& params, std::vector<Event>& out)
+std::string parseEvents(const json::Value& params, std::vector<Event>& out)
 {
     out.clear();
-    if (const auto* ev = params["events"].getArray())
-        for (const auto& e : *ev)
+    for (const auto& e : params["events"].items())
+    {
+        if (! e.isObject())
+            return "an event is not an object";
+        Event x;
+        x.block = e["block"].integer();
+        x.track = e.has("track") ? e["track"].integer() : -1;
+        for (const auto& [name, v] : e.members())
         {
-            const auto* o = e.getDynamicObject();
-            if (o == nullptr)
-                return "an event is not an object";
-            Event x;
-            x.block = static_cast<int>(e["block"]);
-            x.track = e.hasProperty("track") ? static_cast<int>(e["track"]) : -1;
-            for (const auto& p : o->getProperties())
-            {
-                const auto name = p.name.toString().toStdString();
-                if (name == "block" || name == "track")
-                    continue;
-                x.key = name;
-                x.value = p.value.isBool() ? (static_cast<bool>(p.value) ? 1 : 0) : static_cast<int>(p.value);
-            }
-            if (x.key.empty())
-                return "an event without a key";
-            out.push_back(x);
+            if (name == "block" || name == "track")
+                continue;
+            x.key = name;
+            x.value = v.isBool() ? (v.boolean() ? 1 : 0) : v.integer();
         }
+        if (x.key.empty())
+            return "an event without a key";
+        out.push_back(x);
+    }
     return {};
 }
 
-int intParam(const juce::var& params, const char* key, int fallback)
+int intParam(const json::Value& params, const char* key, int fallback)
 {
-    return params.hasProperty(key) ? static_cast<int>(params[key]) : fallback;
+    return params[key].integer(fallback);
 }
 
-bool referenceProfile(const juce::var& params)
+bool referenceProfile(const json::Value& params)
 {
-    return ! params.hasProperty("profile") || params["profile"].toString() != "app";
+    return params["profile"].string() != "app";
 }
 
 void emit(float* dst, const float* src, float scale) noexcept
@@ -110,17 +108,17 @@ class RouterSubject final : public Subject, FaultScale
 public:
     std::string configure(const GoldenCase& c) override
     {
-        const auto* assign = c.params["assign"].getArray();
-        if (assign == nullptr || assign->isEmpty() || assign->size() > engine::kTracks)
+        const auto& assign = c.params["assign"];
+        if (! assign.isArray() || assign.size() == 0 || assign.size() > static_cast<std::size_t>(engine::kTracks))
             return "routing.router needs 1..16 track assignments";
-        numTracks_ = assign->size();
+        numTracks_ = static_cast<int>(assign.size());
         if (c.inputNames.size() != 2u + 2u * static_cast<std::size_t>(numTracks_) || c.outputNames.size() != 8u)
             return "routing.router needs master.L/R + t<k>.L/R inputs and 8 outputs";
-        router_ = std::make_unique<engine::mixer::OutputRouter>();
-        tracks_ = std::make_unique<std::array<engine::stages::StereoBlock, engine::kTracks>>();
+        router_ = std::make_unique<engine::mix::OutputRouter>();
+        tracks_ = std::make_unique<std::array<engine::StereoBlock, engine::kTracks>>();
         router_->setMode(static_cast<AssignMode>(intParam(c.params, "mode", 0)));
         for (int t = 0; t < numTracks_; ++t)
-            router_->setAssign(t, engine::mixer::outAssignFromIndex(static_cast<int>((*assign)[t])));
+            router_->setAssign(t, engine::mix::outAssignFromIndex(assign[static_cast<std::size_t>(t)].integer()));
         router_->prepare(c.sampleRate, {}); // settled
         router_->setPresent(static_cast<std::uint8_t>(intParam(c.params, "present", 0x0F)));
         router_->setReferenceQuirk(referenceProfile(c.params));
@@ -139,7 +137,7 @@ public:
             else if (e.key == "present")
                 r.setPresent(static_cast<std::uint8_t>(e.value));
             else if (e.key == "assign")
-                r.setAssign(e.track, engine::mixer::outAssignFromIndex(e.value));
+                r.setAssign(e.track, engine::mix::outAssignFromIndex(e.value));
         }
         for (int t = 0; t < numTracks_; ++t)
         {
@@ -147,15 +145,15 @@ public:
             std::memcpy((*tracks_)[static_cast<std::size_t>(t)].r, in[3 + 2 * t], sizeof(float) * kN);
         }
         const float* master[2] = {in[0], in[1]};
-        engine::mixer::OutputBuffers ob;
+        engine::mix::OutputBuffers ob;
         r.process({tracks_->data(), (1u << numTracks_) - 1u}, master, ob);
         for (int n = 0; n < 8; ++n)
             emit(out[n], ob.channel(n), scale_);
     }
 
 private:
-    std::unique_ptr<engine::mixer::OutputRouter> router_;
-    std::unique_ptr<std::array<engine::stages::StereoBlock, engine::kTracks>> tracks_;
+    std::unique_ptr<engine::mix::OutputRouter> router_;
+    std::unique_ptr<std::array<engine::StereoBlock, engine::kTracks>> tracks_;
     std::vector<Event> events_;
     int numTracks_ = 0;
 };
@@ -169,7 +167,7 @@ public:
     {
         if (c.inputNames.size() != 12u || c.outputNames.size() != 2u)
             return "routing.headphones needs out12…out78, aux, input (12 inputs) and phones.L/R";
-        hp_ = std::make_unique<engine::mixer::HeadphoneRouter>();
+        hp_ = std::make_unique<engine::mix::HeadphoneRouter>();
         hp_->setMode(static_cast<AssignMode>(intParam(c.params, "mode", 0)));
         hp_->setCue(intParam(c.params, "cue", 0));
         hp_->setLevel(static_cast<float>(intParam(c.params, "level", 127)));
@@ -192,20 +190,20 @@ public:
             else if (e.key == "level")
                 h.setLevel(static_cast<float>(e.value));
         }
-        engine::mixer::OutputBuffers ob;
+        engine::mix::OutputBuffers ob;
         for (int n = 0; n < 8; ++n)
             ob.ch[static_cast<std::size_t>(n)] = in[n];
-        const engine::mixer::MonitorBuses mon{in[8], in[9], in[10], in[11]};
+        const engine::mix::MonitorBuses mon {in[8], in[9], in[10], in[11]};
         h.process(ob, nullptr, mon, l_, r_);
         emit(out[0], l_, scale_);
         emit(out[1], r_, scale_);
     }
 
 private:
-    std::unique_ptr<engine::mixer::HeadphoneRouter> hp_;
+    std::unique_ptr<engine::mix::HeadphoneRouter> hp_;
     std::vector<Event> events_;
-    alignas(16) float l_[kN]{};
-    alignas(16) float r_[kN]{};
+    alignas(16) float l_[kN] {};
+    alignas(16) float r_[kN] {};
 };
 
 // ---- routing.device ----
@@ -217,15 +215,16 @@ public:
     {
         if (c.inputNames.size() != 4u || c.outputNames.size() != 4u)
             return "routing.device needs master.L/R, aux.L/R and main.L/R, phones.L/R";
-        using engine::mixer::RoutingParam;
-        mixer_ = std::make_unique<engine::mixer::Mixer>(); // never processed: no strip feeds the router
-        stage_ = std::make_unique<engine::mixer::OutputRouterStage>();
-        b_ = std::make_unique<engine::stages::BlockBuffers>();
-        stage_->setPresent(static_cast<std::uint8_t>(1u << static_cast<int>(engine::OutPort::Main) |
-                                                     1u << static_cast<int>(engine::OutPort::Phones)));
+        using engine::mix::RoutingParam;
+        mixer_ = std::make_unique<engine::mix::Mixer>(); // never processed: no strip feeds the router
+        stage_ = std::make_unique<engine::mix::OutputRouterStage>();
+        b_ = std::make_unique<engine::BlockBuffers>();
+        engine::AudioTopology topo;
+        topo.outputs = static_cast<std::uint8_t>(engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Phones));
+        stage_->setTopology(topo);
         stage_->setOutputTrim(static_cast<float>(intParam(c.params, "trim", 1023)));
         stage_->setHeadphoneVolume(static_cast<float>(intParam(c.params, "phones_level", 127)));
-        stage_->set(RoutingParam::HeadphoneCue, 0, static_cast<float>(intParam(c.params, "cue", 0)));
+        stage_->set(RoutingParam::HeadphoneCue, kScene0, static_cast<float>(intParam(c.params, "cue", 0)));
         stage_->setReferenceQuirk(true);
         stage_->prepare(c.sampleRate); // settled
         return parseEvents(c.params, events_);
@@ -233,7 +232,7 @@ public:
     bool injectFault(Fault f) noexcept override { return fault(f); }
     void process(int block, const float* const* in, float* const* out) noexcept override
     {
-        using engine::mixer::RoutingParam;
+        using engine::mix::RoutingParam;
         auto& s = *stage_;
         for (const auto& e : events_)
         {
@@ -246,7 +245,7 @@ public:
             else if (e.key == "phones_level")
                 s.setHeadphoneVolume(static_cast<float>(e.value));
             else if (e.key == "cue")
-                s.set(RoutingParam::HeadphoneCue, 0, static_cast<float>(e.value));
+                s.set(RoutingParam::HeadphoneCue, kScene0, static_cast<float>(e.value));
         }
         auto& b = *b_;
         std::memcpy(b.master.l, in[0], sizeof(float) * kN);
@@ -254,10 +253,11 @@ public:
         std::memcpy(b.aux.l, in[2], sizeof(float) * kN);
         std::memcpy(b.aux.r, in[3], sizeof(float) * kN);
         b.auxActive = true;
-        s.process(ctx_, b, *mixer_);
-        s.output(ctx_, b);
-        const auto port = [&](engine::OutPort p, int side)
-        { return b.port[static_cast<std::size_t>(2 * static_cast<int>(p) + side)]; };
+        s.process(b, *mixer_);
+        s.output(b);
+        const auto port = [&](engine::OutPort p, int side) {
+            return b.port[static_cast<std::size_t>(2 * static_cast<int>(p) + side)];
+        };
         emit(out[0], port(engine::OutPort::Main, 0), scale_);
         emit(out[1], port(engine::OutPort::Main, 1), scale_);
         emit(out[2], port(engine::OutPort::Phones, 0), scale_);
@@ -265,10 +265,9 @@ public:
     }
 
 private:
-    std::unique_ptr<engine::mixer::Mixer> mixer_;
-    std::unique_ptr<engine::mixer::OutputRouterStage> stage_;
-    std::unique_ptr<engine::stages::BlockBuffers> b_;
-    engine::BlockContext ctx_{};
+    std::unique_ptr<engine::mix::Mixer> mixer_;
+    std::unique_ptr<engine::mix::OutputRouterStage> stage_;
+    std::unique_ptr<engine::BlockBuffers> b_;
     std::vector<Event> events_;
 };
 } // namespace

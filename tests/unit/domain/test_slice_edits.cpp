@@ -1,0 +1,112 @@
+// domain/SliceEdits: the slice points of a grid with moved and added points (v1's encoding), the engine's table,
+// AREA clamping, the zero-crossing snap (SLC-006), and the SET SLICE edits as undoable SetValue<SliceSettings> steps.
+#include "domain/SliceEdits.h"
+
+#include "dsp/SampleBuffer.h"
+#include "edit/CommandBus.h"
+#include "model/Project.h"
+
+#include <catch_amalgamated.hpp>
+
+#include <memory>
+
+namespace sl = domain::slice;
+
+namespace
+{
+model::SliceSettings& slices(edit::CommandBus& bus, int scene, int track)
+{
+    return const_cast<model::Project&>(bus.project()).scenes[static_cast<std::size_t>(scene)]
+        .tracks[static_cast<std::size_t>(track)]
+        .slices;
+}
+} // namespace
+
+TEST_CASE("domain: slice points of a grid with moved and added points", "[domain][slice]")
+{
+    model::SliceSettings s;
+    s.gridCount = 4;
+    auto p = sl::slicePoints(s, 1000);
+    REQUIRE(p.count == 4);
+    CHECK(p.start(1) == 250);
+    CHECK(p.end(3) == 1000);
+    s.grids = {1, 300, sl::kAddedTag, 600, sl::kAddedTag, 2000 /* past the end: dropped */};
+    p = sl::slicePoints(s, 1000);
+    REQUIRE(p.count == 5);
+    CHECK(p.start(1) == 300);
+    CHECK(p.point[1].moved);
+    CHECK(p.start(3) == 600);
+    CHECK(p.point[3].grid == -1);
+    CHECK(sl::slicePoints(s, 0).count == 0);
+    CHECK(sl::editedPoints(s) == 3);
+
+    const auto t = sl::buildTable(s, 1000);
+    CHECK(t.slices == 5);
+    CHECK(t.points[5] == 1000);
+    CHECK(t.region(3) == model::slice::SliceRegion {600, 750});
+
+    CHECK(sl::validCount(0) == 16);
+    CHECK(sl::validCount(20) == 16);
+    CHECK(sl::validCount(50) == 64);
+    CHECK(sl::areaCount(16) == 1);
+    CHECK(sl::areaCount(33) == 3);
+    CHECK(sl::clampArea(5, 33) == 2);
+    CHECK(sl::addFrame(s, 0, 100, 1000) == 100); // the playhead inside slice 1
+    CHECK(sl::addFrame(s, 0, -1, 1000) == 150);  // else its mid-point
+}
+
+TEST_CASE("domain: SET SLICE edits are undoable and keep slices non-empty", "[domain][slice]")
+{
+    edit::CommandBus bus;
+    constexpr std::int64_t kFrames = 16000;
+    const auto before = slices(bus, 1, 3);
+
+    CHECK(sl::addPoint(bus, 1, 3, 500, kFrames));
+    CHECK_FALSE(sl::addPoint(bus, 1, 3, 500, kFrames)); // already a point
+    auto pts = sl::slicePoints(slices(bus, 1, 3), kFrames);
+    REQUIRE(pts.count == 17);
+    CHECK(pts.start(1) == 500);
+    CHECK(sl::canDelete(slices(bus, 1, 3), 1, kFrames));
+    CHECK_FALSE(sl::canDelete(slices(bus, 1, 3), 2, kFrames)); // a grid point
+
+    // Moving grid point 2 (at 1000) past its neighbour clamps it just before slice 3's start.
+    CHECK(sl::movePoint(bus, 1, 3, 2, 99999, kFrames));
+    pts = sl::slicePoints(slices(bus, 1, 3), kFrames);
+    CHECK(pts.start(2) == 1999);
+    // Back onto its grid frame: no longer stored as moved.
+    CHECK(sl::movePoint(bus, 1, 3, 2, 1000, kFrames));
+    CHECK(sl::editedPoints(slices(bus, 1, 3)) == 1);
+
+    CHECK(sl::deletePoint(bus, 1, 3, 1, kFrames));
+    CHECK(sl::editedPoints(slices(bus, 1, 3)) == 0);
+    CHECK_FALSE(sl::setArea(bus, 1, 3, 9, kFrames)); // clamps to the one area it has: no change
+    CHECK(slices(bus, 1, 3).windowOffset == 0); // 16 slices: one area
+    CHECK(sl::setCount(bus, 1, 3, 64));
+    CHECK(slices(bus, 1, 3).gridCount == 64);
+    CHECK(sl::setArea(bus, 1, 3, 3, kFrames));
+    CHECK(slices(bus, 1, 3).windowOffset == 3);
+    CHECK_FALSE(sl::setCount(bus, 1, 3, 64)); // no change
+
+    while (bus.undo())
+    {
+    }
+    CHECK(slices(bus, 1, 3) == before);
+}
+
+TEST_CASE("domain: a coarse slice move lands on the nearest zero crossing within the window", "[domain][slice]")
+{
+    constexpr std::int64_t kFrames = 2000;
+    std::unique_ptr<dsp::SampleBuffer, dsp::SampleBufferDeleter> buf(dsp::allocateSampleBuffer(kFrames, 1, 48000.0));
+    REQUIRE(buf);
+    float* x = dsp::writableChannel(buf.get(), 0);
+    for (std::int64_t i = 0; i < kFrames; ++i)
+        x[i] = i < 1010 ? 0.5f : -0.5f; // one crossing, at frame 1010
+    CHECK(sl::windowFrames(*buf) == 240);
+    CHECK(sl::nearestZeroCrossing(*buf, 1000, 240) == 1010);
+    CHECK(sl::nearestZeroCrossing(*buf, 1000, 5) == 1000); // none in the window
+
+    edit::CommandBus bus;
+    slices(bus, 0, 0).gridCount = 2; // points 0 and 1000
+    CHECK(sl::movePoint(bus, 0, 0, 1, 990, kFrames, buf.get()));
+    CHECK(sl::slicePoints(slices(bus, 0, 0), kFrames).start(1) == 1010);
+}

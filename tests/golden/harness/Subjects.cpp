@@ -1,7 +1,7 @@
-#include "tests/golden/harness/Subject.h"
+#include "Subject.h"
 
-#include "core/util/Realtime.h"
-#include "engine/EngineApi.h"
+#include "base/rt/RealtimeContract.h"
+#include "engine/Block.h"
 
 namespace golden
 {
@@ -56,7 +56,7 @@ std::string runSubject(const GoldenCase& c, Subject& s, Channels& actual)
     std::vector<const float*> in(c.input.size());
     std::vector<float*> out(actual.size());
     {
-        core::rt::ScopedRealtimeThread rt; // APP_RT_CHECKS: an allocation in process() aborts the run
+        base::rt::ScopedRealtimeThread rt; // APP_RT_CHECKS: an allocation in process() aborts the run
         for (int b = 0; b < c.blocks; ++b)
         {
             const auto off = static_cast<std::size_t>(b * c.block);

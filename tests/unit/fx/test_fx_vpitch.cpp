@@ -1,14 +1,12 @@
-// Vintage Pitch Shifter (engine/fx/effects/VintagePitch.*): parameter laws, gain staging (unity through the
+// Vintage Pitch Shifter (fx/effects/VintagePitch.*): parameter laws, gain staging (unity through the
 // converters and the compander at every level, the A/D clip only on hot transients), the pitch actually produced
 // (zero-crossing rate of a shifted sine), the pointer/splice law, feedback stability at ±100 %, AGE's dead LSBs, the
-// DELAY knob's crossfaded jump, determinism, and the NEON lanes against the scalar reference bit for bit (this file
-// mentions APP_FX_HAVE_NEON, so scripts/neon-tests.sh runs it under qemu-arm as a Cortex-A9; on x86-64 that case
-// SKIPs). No registry is needed: the device test build links the module libraries without the registrars.
-#include "engine/fx/dsp/Numerics.h"
-#include "engine/fx/effects/VintagePitch.h"
+// DELAY knob's crossfaded jump, and determinism.
+#include "base/os/Fpu.h"
+#include "dsp/Numerics.h"
+#include "fx/effects/VintagePitch.h"
 
-#include <catch2/catch_approx.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -19,8 +17,8 @@
 
 namespace
 {
-using engine::fx::VintagePitch;
-constexpr int N = engine::kBlockFrames;
+using fx::VintagePitch;
+constexpr int N = base::kBlockFrames;
 constexpr double kFs = 44100.0;
 
 struct Noise // xorshift32, uniform in (−a, a)
@@ -71,7 +69,7 @@ template <typename Gen> std::vector<float> run(VintagePitch& v, double seconds, 
     std::vector<float> out;
     out.reserve(static_cast<std::size_t>(blocks * N));
     alignas(16) float l[N], r[N];
-    const engine::fx::ProcessContext ctx{kFs, 120.0, true, 0u, {}, 0};
+    const fx::ProcessContext ctx{kFs, 120.0, true, 0u, {}, 0};
     long n = 0;
     for (int b = 0; b < blocks; ++b)
     {
@@ -215,7 +213,7 @@ TEST_CASE("fx.vpitch: the pointer stays inside its window and splices at |ratio 
 {
     auto v = make(7, 0, 0, 0, 0);
     alignas(16) float l[N]{}, r[N]{};
-    const engine::fx::ProcessContext ctx{kFs, 120.0, true, 0u, {}, 0};
+    const fx::ProcessContext ctx{kFs, 120.0, true, 0u, {}, 0};
     const int blocks = static_cast<int>(2.0 * kFs / N);
     for (int b = 0; b < blocks; ++b)
     {
@@ -265,7 +263,7 @@ TEST_CASE("fx.vpitch: DELAY moves the read tap by the knob, through a crossfade"
 {
     auto v = make(0, 0, 0, 0, 0);
     alignas(16) float l[N]{}, r[N]{};
-    const engine::fx::ProcessContext ctx{kFs, 120.0, true, 0u, {}, 0};
+    const fx::ProcessContext ctx{kFs, 120.0, true, 0u, {}, 0};
     for (int b = 0; b < 20; ++b)
         v->process(l, r, ctx);
     const auto before = v->splices();
@@ -284,11 +282,8 @@ TEST_CASE("fx.vpitch: DELAY moves the read tap by the knob, through a crossfade"
     CHECK(v->splices() == before + 2);
 }
 
-TEST_CASE("fx.vpitch: neon_vs_scalar — processNeon equals processScalar bit for bit", "[fx][vpitch][simd]")
+TEST_CASE("fx.vpitch: simd_vs_scalar — processVector equals processScalar bit for bit", "[fx][vpitch][simd]")
 {
-#if ! APP_FX_HAVE_NEON
-    SKIP("no NEON on this host");
-#else
     struct Config
     {
         int st, ct, delay, fb, age;
@@ -315,7 +310,7 @@ TEST_CASE("fx.vpitch: neon_vs_scalar — processNeon equals processScalar bit fo
                     e->setParam(4, 0.9f);
                 }
             s->processScalar(sl, sr);
-            v->processNeon(vl, vr);
+            v->processVector(vl, vr);
             INFO("config st " << c.st << " block " << b);
             REQUIRE(std::memcmp(sl, vl, sizeof sl) == 0);
             REQUIRE(std::memcmp(sr, vr, sizeof sr) == 0);
@@ -323,5 +318,4 @@ TEST_CASE("fx.vpitch: neon_vs_scalar — processNeon equals processScalar bit fo
         CHECK(s->splices() == v->splices());
         CHECK(s->limitHits() == v->limitHits());
     }
-#endif
 }

@@ -1,0 +1,2936 @@
+{
+  "settings": {
+    "monitorVolume": 0,
+    "afs": {
+      "routeMode": 3
+    },
+    "padQuantize": 0
+  },
+  "origin": {
+    "format": "sp16-prj",
+    "sourceVersion": 3,
+    "sourceMinorVersion": 1,
+    "importer": 3
+  },
+  "scenes": {
+    "0": {
+      "colour": 0,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "patterns": {
+        "1": {
+          "cells": {
+            "0": {
+              "1": {
+                "trig": 1
+              }
+            }
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "1": {
+      "colour": 1,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "2": {
+      "colour": 2,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "3": {
+      "colour": 3,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "4": {
+      "colour": 4,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "patterns": {
+        "11": {
+          "length": 12
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "5": {
+      "colour": 5,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "6": {
+      "colour": 6,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "7": {
+      "colour": 7,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "8": {
+      "colour": 8,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "9": {
+      "colour": 9,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "10": {
+      "colour": 10,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "11": {
+      "colour": 11,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "12": {
+      "colour": 12,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "13": {
+      "colour": 13,
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "volume": 100
+          },
+          "lfo": {
+            "depth": 0
+          },
+          "midi": {
+            "notes": [60, -1, -1, -1]
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      }
+    },
+    "14": {
+      "colour": 14,
+      "tracks": {
+        "1": {
+          "colour": 1
+        },
+        "2": {
+          "colour": 2
+        },
+        "3": {
+          "colour": 3
+        },
+        "4": {
+          "colour": 4
+        },
+        "5": {
+          "colour": 5
+        },
+        "6": {
+          "colour": 6
+        },
+        "7": {
+          "colour": 7
+        },
+        "8": {
+          "colour": 8
+        },
+        "9": {
+          "colour": 9
+        },
+        "10": {
+          "colour": 10
+        },
+        "11": {
+          "colour": 11
+        },
+        "12": {
+          "colour": 12
+        },
+        "13": {
+          "colour": 13
+        },
+        "14": {
+          "colour": 14
+        },
+        "15": {
+          "colour": 15
+        }
+      }
+    },
+    "15": {
+      "colour": 15,
+      "tracks": {
+        "1": {
+          "colour": 1
+        },
+        "2": {
+          "colour": 2
+        },
+        "3": {
+          "colour": 3
+        },
+        "4": {
+          "colour": 4
+        },
+        "5": {
+          "colour": 5
+        },
+        "6": {
+          "colour": 6
+        },
+        "7": {
+          "colour": 7
+        },
+        "8": {
+          "colour": 8
+        },
+        "9": {
+          "colour": 9
+        },
+        "10": {
+          "colour": 10
+        },
+        "11": {
+          "colour": 11
+        },
+        "12": {
+          "colour": 12
+        },
+        "13": {
+          "colour": 13
+        },
+        "14": {
+          "colour": 14
+        },
+        "15": {
+          "colour": 15
+        }
+      }
+    }
+  },
+  "ribbon": {
+    "pitchTopCents": 1200,
+    "pitchBottomCents": -1200
+  },
+  "midi": {
+    "input": {
+      "clock": false,
+      "startStop": false,
+      "songPosition": false
+    },
+    "output": {
+      "clock": false,
+      "startStop": false,
+      "songPosition": false
+    }
+  }
+}
+

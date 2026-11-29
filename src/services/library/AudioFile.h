@@ -1,31 +1,73 @@
-// WAV and AIFF/AIFC headers and PCM conversion (LIB-020/021): RIFF WAVE (PCM 8/16/24/32, IEEE float 32/64,
-// WAVE_FORMAT_EXTENSIBLE), AIFF (PCM 8–32, big-endian) and AIFC (NONE/twos, sowt, fl32, fl64, in24, in32, raw).
+// WAV and AIFF/AIFC headers and PCM conversion (LIB-020/021), ported from v1 services/library/AudioFile without JUCE:
+// RIFF WAVE (PCM 8/16/24/32, IEEE float 32/64, WAVE_FORMAT_EXTENSIBLE), AIFF (PCM 8–32, big-endian) and AIFC
+// (NONE/twos, sowt, fl32, fl64, in24, in32, raw).
 //
-// An own parser instead of juce_audio_formats: the app's JUCE library (cmake/Juce.cmake) does not build
-// juce_audio_formats (nor juce_audio_basics on the host), the device binary is near its 8 MB budget, and the
-// header-only listing, the bounded parse (fuzzed: no read past what a chunk declares, no allocation from an untrusted
-// size before it is checked against the file) and the streaming hash all need the chunk walk anyway. Every format
-// JUCE's WavAudioFormat/AiffAudioFormat read for LIB-020 is covered; compressed/unknown codings (ADPCM, µ-law, DRM
-// wrappers) are refused with a message.
+// An own bounded parser: no read past what a chunk declares, no allocation from an untrusted size before it is checked
+// against the file, at most kMaxChunks chunks visited (fuzzed: tests/unit/services/test_library_fuzz.cpp). Compressed
+// or unknown codings (ADPCM, µ-law, DRM wrappers, RF64) are refused with a message.
 //
-// Worker threads only.
+// Bytes come through a ByteSource (a file, or memory in tests and for embedded data). Worker threads only.
 #pragma once
 
-#include "core/util/Result.h"
+#include "base/Result.h"
 
-#include <juce_core/juce_core.h>
-
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
 #include <optional>
+#include <span>
+#include <string_view>
 
 namespace services::library
 {
+// Random-access bytes. read() returns how many bytes it copied (fewer at the end, 0 past it or on an I/O error).
+class ByteSource
+{
+public:
+    virtual ~ByteSource() = default;
+    virtual std::int64_t size() const noexcept = 0;
+    virtual std::size_t read(std::int64_t offset, void* dst, std::size_t n) noexcept = 0;
+};
+
+class MemorySource final : public ByteSource
+{
+public:
+    explicit MemorySource(std::span<const std::byte> bytes) noexcept : bytes_(bytes) {}
+    MemorySource(const void* data, std::size_t n) noexcept : bytes_(static_cast<const std::byte*>(data), n) {}
+    std::int64_t size() const noexcept override { return static_cast<std::int64_t>(bytes_.size()); }
+    std::size_t read(std::int64_t offset, void* dst, std::size_t n) noexcept override;
+
+private:
+    std::span<const std::byte> bytes_;
+};
+
+// A file opened read-only; the first kHeadBytes are read once at open (the headers of almost every WAV/AIFF), so a
+// listing probe costs one open and one read.
+class FileSource final : public ByteSource
+{
+public:
+    static constexpr std::size_t kHeadBytes = 4096;
+    static base::Result<std::unique_ptr<FileSource>> open(const std::filesystem::path& file);
+
+    std::int64_t size() const noexcept override { return size_; }
+    std::size_t read(std::int64_t offset, void* dst, std::size_t n) noexcept override;
+
+private:
+    FileSource() = default;
+    std::ifstream in_;
+    std::int64_t size_ = 0;
+    std::size_t headLen_ = 0;
+    unsigned char head_[kHeadBytes] {};
+};
+
 enum class AudioContainer : std::uint8_t
 {
     Wav,
-    Aiff,
-    Flac
+    Aiff
 };
+
 enum class PcmEncoding : std::uint8_t
 {
     U8,
@@ -54,18 +96,21 @@ struct AudioFileInfo
     double seconds() const noexcept { return sampleRate > 0 ? static_cast<double>(frames) / sampleRate : 0.0; }
 };
 
-// Header only (no sample data is read): `stream` is positioned anywhere; the parse seeks from 0.
-core::Result<AudioFileInfo> probeAudio(juce::InputStream& stream);
-core::Result<AudioFileInfo> probeAudioFile(const juce::File& file);
+inline constexpr int kMaxFileChannels = 64; // more is refused as damaged
 
-// The library's audio file names (LIB-010, DSP-03): .wav .wave .aif .aiff .aifc .flac, any case.
-bool isAudioFileName(const juce::String& name);
+// Header only (no sample data is read).
+base::Result<AudioFileInfo> probeAudio(ByteSource& source);
+base::Result<AudioFileInfo> probeAudioFile(const std::filesystem::path& file);
+
+// The library's audio file names (LIB-010): .wav .wave .aif .aiff .aifc, any case; never a hidden ".name".
+bool isAudioFileName(std::string_view name) noexcept;
 
 int bytesPerSample(PcmEncoding) noexcept;
 
 // Converts `frames` interleaved frames of `srcChannels` channels at `src` into planar float (−1…1) at out[0..outCh):
-// srcChannels ≤ 2 → copied channel by channel (outCh == srcChannels); more → mixed down to stereo, out[0] = mean of
-// the even-indexed channels, out[1] = mean of the odd-indexed ones (our LIB-021 rule, noted in the DecodeReport).
+// srcChannels ≤ 2 → copied channel by channel (outChannels == srcChannels); more → mixed down to stereo, out[0] =
+// mean of the even-indexed channels, out[1] = mean of the odd-indexed ones (LIB-021, noted in the DecodeReport).
+// Non-finite float samples (a damaged file) become 0; float samples beyond ±16 (+24 dB) are clamped there.
 void convertPcm(const unsigned char* src, PcmEncoding, bool bigEndian, int srcChannels, std::int64_t frames,
                 float* const* out, int outChannels) noexcept;
 } // namespace services::library

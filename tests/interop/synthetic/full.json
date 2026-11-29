@@ -1,0 +1,64 @@
+{
+  "name": "Full",
+  "version": [3, 1],
+  "project": {"projectBpm": 131.0, "masterVolume": 90, "swingRate": 16, "sceneIndex": 2, "patternIndex": 5,
+              "bDaveSmithFilter": true, "daveSmithRouteMode": "DaveSmithRouteMode_Post", "bSoftLimitter": true,
+              "patternQuantizeUnit": "Bar", "padQuantizeUnit": "Step", "monitorVolume": 300},
+  "scenes": {
+    "1": {"props": {"name": "INTRO", "bpm": 0.0, "colourIndex": 4},
+          "tracks": {
+            "1": {"TrackData": {"volume": 110, "pan": -20, "chokeGroup": 2, "muteSetting": true},
+                  "PlaybackData": {"audioSourceUrl": "$Int0/%Tmp/kick.wav", "startSample": 10, "lengthSample": 5000,
+                                   "bLoop": true, "pitchCent": -300, "stretchMode": "MasterTempo"},
+                  "AmpEnvelopeData": {"attack": 0.25, "release": 0.5, "attackCurve": "Curve"},
+                  "InsertFx0": {"effectType": "2BandEQ",
+                                "params": [["None", 0.5], ["None", 0.25], ["None", 1.0], ["None", 0.0], ["None", 0.75], ["None", 0.125]]},
+                  "InsertFx1": {"effectType": "SuperFx"},
+                  "SendData": {"sendChannel": 1, "sendAmount": 64},
+                  "LfoData": {"type": "Pulse25", "depth": 30},
+                  "SliceData": {"grids": [1000, 2000, 3000]}},
+            "2": {"TrackData": {"trackMode": "Granular", "instrument": "Juno"},
+                  "SliceData": {"grids": [3, 5000, 64, 7000], "nGrids": 32},
+                  "PlaybackData": {"audioSourceUrl": "$Int0/%Tmp/missing.wav"}},
+            "3": {"PlaybackData": {"audioSourceUrl": "$Int0/%Tmp/kick.wav"}},
+            "4": {"TrackData": {"trackMode": "Midi"}, "MidiTrackData/MidiNoteData": {"note1": 48, "velocity": 90}},
+            "7": {"PlaybackData": {"audioSourceUrl": "$Int0/%Tmp/elsewhere/kick.wav"}},
+            "8": {"PlaybackData": {"audioSourceUrl": "$Int0/%Tmp/../../outside.wav"}},
+            "9": {"PlaybackData": {"audioSourceUrl": "$Int0/%Other/kick.wav"}}
+          },
+          "patterns": {
+            "1": {"Length": 32, "mutes": [3], "solos": [1], "steps": [
+              {"step": 1, "track": 1, "type": 15},
+              {"step": 2, "track": 1, "type": 11},
+              {"step": 3, "track": 1, "empty": true, "type": 8, "locks": {"0": {"raw": -1200}}},
+              {"step": 4, "track": 1, "type": 9},
+              {"step": 5, "track": 1, "type": 15, "locks": {
+                  "15": {"raw": 64}, "1": {"frames": 1500000}, "5": {"k127": 96}, "8": {"k127": 127},
+                  "23": {"norm": 0.5}, "29": {"norm": 0.25, "idx": 40}}},
+              {"step": 6, "track": 2, "type": 15, "locks": {"8": {"raw": 5}, "13": {"raw": 70, "vct": 2}}},
+              {"step": 7, "track": 3, "type": 15, "locks": {"2": {"frames": 44100}, "16": {"raw": 3}, "22": {"raw": 5}}},
+              {"step": 8, "track": 4, "trigger": 9, "value2": 40, "type": 15}
+            ]}
+          },
+          "SendFx": {"effectType": "Reverb", "bypass": true}},
+    "2": {"props": {"name": "VERSE", "bpm": 98.5},
+          "dropPatterns": [2, 3, 4],
+          "patterns": {
+            "3": {"Length": 16, "steps": [{"step": 1, "track": 5, "type": 15}]},
+            "7": {"Length": 8},
+            "16": {"Length": 64, "steps": [{"step": 64, "track": 16, "type": 15}]}
+          }},
+    "3": {"props": {"name": "DROP", "bpm": 140.0},
+          "RoutingData": {"assignMode": "4Assign", "effectMode": "EffectModeSend"}}
+  },
+  "arrangement": {"length": 3, "records": {"0": [1, 2], "1": [3, 4]}},
+  "extraProps": [{"path": "SceneData0/TrackData5", "name": "futureField", "value": {"int64": 123456789012}},
+                 {"path": "SceneData0/TrackData2", "name": "assignableOutCh", "value": "AssignTo34"},
+                 {"path": "SceneData0/TrackData0/InsertFx0", "name": "bLookAhead", "value": true},
+                 {"path": "RibbonData/UserSetting1/Item3", "name": "topValue", "value": 0.75},
+                 {"path": "RibbonData/UserSetting1/Item3", "name": "bottomValue", "value": 0.25}],
+  "extraNodes": [{"path": "", "node": {"type": "MysteryData", "props": {"a": 1, "b": "two"}}}],
+  "samples": {
+    "kick.wav": {"freq": 80, "ms": 120, "gain": 0.8, "dat": {"bar": 0.25, "bpm": 0.0, "sampleNum": 20671}}
+  }
+}

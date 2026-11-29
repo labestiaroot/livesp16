@@ -1,0 +1,3 @@
+Imported 16 scenes, 256 tracks, 0 notes, 1 lock, 2 samples (2 missing); 2 values lost.
+lost  Scene 1 › Track 1 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/kick.wav" → default (sample not found (kept as missing); observed)
+lost  Scene 1 › Track 2 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/tone.wav" → default (sample not found (kept as missing); observed)

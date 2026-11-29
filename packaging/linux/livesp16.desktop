@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Live Sixteen
+GenericName=Sampler and sequencer
+Comment=Open firmware of the TORAIZ SP-16, running on the desktop
+Exec=livesp16
+Icon=livesp16
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=sampler;sequencer;drum machine;MIDI;JACK;
+StartupWMClass=livesp16

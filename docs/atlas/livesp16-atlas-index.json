@@ -104,7 +104,7 @@
     {
       "id": "04-hal-storage-network-and-formats",
       "path": "04-hal-storage-network-and-formats.md",
-      "title": "Hardware HAL Invariants, File Formats, Network & bootmenu Contract",
+      "title": "Hardware HAL Invariants, File Formats, Network, bootmenu & Fast Build Architecture",
       "topics": [
         "H-05",
         "INV-MS-BL",
@@ -121,8 +121,19 @@
         "dr_flac",
         "ProDjLinkService",
         "AbletonLink",
-        "bootmenu"
-      ]
+        "bootmenu",
+        "ccache",
+        "wsl2-toolchain",
+        "fast-ci",
+        "export_toolchain"
+      ],
+      "fastBuilds": {
+        "ciWorkflow": ".github/workflows/ci.yml",
+        "toolchainDockerfileStage": 3,
+        "exportInput": "export_toolchain",
+        "exportArtifact": "sp16-toolchain-linux-x86_64",
+        "wsl2CrossContract": "Ubuntu-24.04 x86_64 /opt/sp16 + /usr/local/bin/sp16-pkg-config + ext4 Ninja/ccache -> check-glibc.sh + gen_app_info.py --check -> ssh root@${SP16_IP} \"ctl update livesp16\""
+      }
     }
   ],
   "layers": [

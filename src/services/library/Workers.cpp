@@ -1,20 +1,27 @@
+// Worker threads and the completion queue (Workers.h).
 #include "services/library/Workers.h"
 
-#include "core/util/ThreadRole.h"
+#include "base/Log.h"
+#include "base/threads/Spawn.h"
 
+#include <string>
 #include <utility>
 
 namespace services::library
 {
-Workers::Workers(int threads)
+Workers::Workers(const base::threads::ThreadMap& map, int threads)
 {
     for (int i = 0; i < (threads < 1 ? 1 : threads); ++i)
-        threads_.emplace_back(
-            [this]
-            {
-                (void)core::threads::apply(core::threads::Role::Worker, "worker"); // below the UI (nice)
-                loop();
-            });
+    {
+        auto t = base::threads::spawn(map, base::threads::Role::Worker, [this] { loop(); },
+                                      "lib-worker-" + std::to_string(i));
+        if (! t)
+        {
+            APP_LOG_WARN("library", "worker thread %d: %s", i, t.error().message.c_str());
+            break;
+        }
+        threads_.push_back(std::move(t.value()));
+    }
 }
 
 Workers::~Workers()
@@ -31,26 +38,34 @@ Workers::~Workers()
 
 void Workers::run(std::function<void()> job, std::function<void()> done)
 {
+    auto task = [this, job = std::move(job), done = std::move(done)]() mutable
+    {
+        job();
+        if (done)
+            post(std::move(done));
+    };
+    if (threads_.empty())
+    {
+        task(); // no worker could be started: the caller's thread does the work
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stopping_)
             return;
-        jobs_.push_back(
-            [this, job = std::move(job), done = std::move(done)]() mutable
-            {
-                job();
-                if (done)
-                    post(std::move(done));
-            });
+        jobs_.push_back(std::move(task));
     }
     wake_.notify_one();
 }
 
 void Workers::post(std::function<void()> onMessageThread)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    completions_.push_back(std::move(onMessageThread));
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        completions_.push_back(std::move(onMessageThread));
+    }
     quiet_.notify_all();
+    completed_.signal();
 }
 
 std::size_t Workers::pump()
@@ -60,6 +75,7 @@ std::size_t Workers::pump()
         std::lock_guard<std::mutex> lock(mutex_);
         ready.swap(completions_);
     }
+    completed_.consume();
     for (auto& fn : ready)
         fn();
     return ready.size();

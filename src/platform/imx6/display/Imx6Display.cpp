@@ -1,13 +1,11 @@
+// The unit's screen (see Imx6Display.h).
 #include "platform/imx6/display/Imx6Display.h"
 
-#ifndef APP_LINK_X11
-#define APP_LINK_X11 1
-#endif
-
-#if APP_LINK_X11
-#include "platform/common/display/X11Window.h"
-#endif
-#include "platform/common/display/gldispatch/GlDispatch.h"
+#include "base/Log.h"
+#include "base/os/DynLib.h"
+#include "platform/imx6/io/ScreenMath.h"
+#include "platform/shared/Settings.h"
+#include "platform/shared/linux/display/EglSurface.h"
 
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -17,287 +15,236 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <mutex>
-
-#ifndef FBIO_WAITFORVSYNC
-#define FBIO_WAITFORVSYNC _IOW('F', 0x20, __u32)
-#endif
-
-// Vivante's fb window-system entry points (libEGL-fb), bound through gldispatch like every EGL/GLES symbol.
-extern "C"
-{
-    void* fbGetDisplayByIndex(int);
-    void fbGetDisplayGeometry(void*, int*, int*);
-    void* fbCreateWindow(void*, int, int, int, int);
-    void fbDestroyWindow(void*);
-    void fbDestroyDisplay(void*);
-}
+#include <fstream>
+#include <vector>
 
 namespace platform::imx6
 {
-#if APP_LINK_X11
-using common::makeX11Presenter;
-using common::openX11Window;
-using common::x11Display;
-using common::x11Drawable;
-using common::x11ScreenSize;
-using common::x11Size;
-using common::X11Window;
-#endif
+namespace gl = shared::linux_gl;
 
 namespace
 {
-// Two framebuffers (vsynced flips) only when video memory already has room.
-bool fbHasTwoBuffers(int index, std::string& line)
+constexpr gl::GlDriver kVivanteFb {"vivante-fb", "libGAL-fb.so", "libEGL-fb.so", "libGLESv2-fb.so.2.0.0"};
+
+int readInt(const std::string& path, int fallback)
 {
-    char path[32];
-    std::snprintf(path, sizeof path, "/dev/fb%d", index);
-    const int fd = ::open(path, O_RDONLY);
-    if (fd < 0)
-    {
-        line = std::string("cannot open ") + path;
-        return false;
-    }
-    fb_var_screeninfo v{};
-    fb_fix_screeninfo f{};
-    const bool ok = ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0;
-    ::close(fd);
-    if (! ok)
-        return false;
-    char buf[160];
-    std::snprintf(buf, sizeof buf, "fb%d %ux%u %ubpp virtual %ux%u", index, v.xres, v.yres, v.bits_per_pixel,
-                  v.xres_virtual, v.yres_virtual);
-    line = buf;
-    return v.yres_virtual >= 2 * v.yres && f.smem_len >= 2u * f.line_length * v.yres;
+    std::ifstream in(path);
+    int v = fallback;
+    if (in >> v)
+        return v;
+    return fallback;
 }
 
-int fbIndex()
+// The -fb flavour's window system: a display per frame buffer, a window on it.
+struct FbApi
 {
-    const char* idx = std::getenv("SP16_GL_FB"); // framebuffer index override (device bring-up)
-    return idx != nullptr && *idx != 0 ? std::atoi(idx) : 0;
-}
-
-struct FbSurfaceState
-{
-    std::mutex mutex;
-    void* display = nullptr;
-    void* window = nullptr;
-    int index = 0;
-
-    void destroyHandles() noexcept
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (window != nullptr)
-        {
-            fbDestroyWindow(window);
-            window = nullptr;
-        }
-        if (display != nullptr)
-        {
-            fbDestroyDisplay(display);
-            display = nullptr;
-        }
-    }
-
-    ~FbSurfaceState()
-    {
-        if (window != nullptr || display != nullptr)
-        {
-            destroyHandles();
-            (void)resetHardwareFramebuffer(index);
-        }
-    }
+    base::os::DynLib gal, egl; // the -fb flavour, kept loaded (makeEglSurface opens the same libraries again)
+    void* (*getDisplayByIndex)(int) = nullptr;
+    void (*getDisplayGeometry)(void*, int*, int*) = nullptr;
+    void* (*createWindow)(void*, int, int, int, int) = nullptr;
 };
 
-class Imx6Display final : public DisplayDevice
+FbApi& fbApi()
+{
+    static FbApi api;
+    return api;
+}
+
+// The soft surface: the GUI's XRGB8888 back buffer, converted into the mapped RGB565 frame buffer on present().
+class FbSoftSurface final : public hal::RenderSurface
 {
 public:
-    Imx6Display()
+    FbSoftSurface(int fd, void* map, std::size_t mapBytes, int strideBytes, hal::Size size)
+        : fd_(fd), map_(static_cast<std::uint16_t*>(map)), mapBytes_(mapBytes), stridePixels_(strideBytes / 2), size_(size),
+          pixels_(static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height))
     {
-#if APP_LINK_X11
-        sizeKnown_ = x11ScreenSize(w_, h_);
-#endif
-        if (! sizeKnown_)
-            w_ = 800, h_ = 480;
+        back_.pixels = pixels_.data();
+        back_.strideBytes = size.width * 4;
+        back_.size = size;
+        back_.format = hal::PixelFormat::Xrgb8888;
     }
+    ~FbSoftSurface() override { ::munmap(map_, mapBytes_); }
 
-    int width() const noexcept override { return w_; }
-    int height() const noexcept override { return h_; }
-    bool sizeKnown() const noexcept override { return sizeKnown_; }
-    std::vector<std::string> rendererOrder() const override
+    hal::RenderBackend backend() const noexcept override { return hal::RenderBackend::Soft; }
+    hal::Size size() const noexcept override { return size_; }
+    hal::FrameBuffer* backBuffer() noexcept override { return &back_; }
+    void present(std::span<const hal::Rect> damage) override
     {
-#if APP_LINK_X11
-        return {"gl-fb", "gl-x11", "juce-gl", "soft"};
-#else
-        return {"gl-fb"};
-#endif
-    }
-
-    void setBacklight(float normalized) override { (void)setHardwareBacklight(normalized); }
-
-    bool resetFramebuffer() override
-    {
-        if (fbState_)
-            fbState_->destroyHandles();
-        return resetHardwareFramebuffer(fbIndex());
-    }
-
-    ui::RendererEnv rendererEnv() override
-    {
-        ui::RendererEnv env;
-        env.width = w_;
-        env.height = h_;
-        auto fbLine = std::make_shared<std::string>();
-        env.loadGl = [fbLine](std::string_view flavour, std::string& error)
+        const hal::Rect whole {0, 0, size_.width, size_.height};
+        const std::span<const hal::Rect> rects = damage.empty() ? std::span<const hal::Rect>(&whole, 1) : damage;
+        int arg = 0;
+        (void) ::ioctl(fd_, FBIO_WAITFORVSYNC, &arg); // best effort: copy right after the vertical blank
+        for (const auto& r : rects)
         {
-            if (flavour == "fb")
-                // A user value wins (setenv overwrite = 0).
-                setenv("FB_MULTI_BUFFER", fbHasTwoBuffers(fbIndex(), *fbLine) ? "2" : "1", 0);
-            return gldispatch::load(std::string(flavour).c_str(), error);
-        };
-        env.glReport = [] { return gldispatch::report(); };
-        // The X window is opened lazily and shared by soft, juce and gl-x11 within one process (a probe child opens
-        // its own, the parent never opens X before the GL probes ran).
-        auto fbState = fbState_;
-#if APP_LINK_X11
-        auto window = window_;
-        env.nativeWindow = [window, fbState, fbLine](std::string_view kind,
-                                                     std::string& error) -> std::optional<ui::NativeWindow>
-        {
-#else
-        env.nativeWindow = [fbState, fbLine](std::string_view kind,
-                                             std::string& error) -> std::optional<ui::NativeWindow>
-        {
-#endif
-            ui::NativeWindow nw;
-            if (kind == "fb")
-            {
-                const int idx = fbIndex();
-                void* display = fbGetDisplayByIndex(idx);
-                if (display == nullptr)
-                    return error = "fbGetDisplayByIndex failed", std::nullopt;
-                int w = 0, h = 0;
-                fbGetDisplayGeometry(display, &w, &h);
-                void* win = fbCreateWindow(display, 0, 0, w, h);
-                if (win == nullptr)
-                {
-                    fbDestroyDisplay(display);
-                    return error = "fbCreateWindow failed", std::nullopt;
-                }
-                {
-                    std::lock_guard<std::mutex> lock(fbState->mutex);
-                    fbState->display = display;
-                    fbState->window = win;
-                    fbState->index = idx;
-                }
-                nw.display = display;
-                nw.window = reinterpret_cast<std::uintptr_t>(win);
-                nw.width = w;
-                nw.height = h;
-                nw.info = *fbLine;
-                nw.owner = fbState;
-                return nw;
-            }
-            if (kind != "x11" && kind != "x11-input")
-                return error = "imx6: no native window of kind " + std::string(kind), std::nullopt;
-#if APP_LINK_X11
-            if (! window->x)
-                window->x = openX11Window(kind == "x11-input", error);
-            if (! window->x)
-                return std::nullopt;
-            nw.display = x11Display(*window->x);
-            nw.window = x11Drawable(*window->x);
-            x11Size(*window->x, nw.width, nw.height);
-            nw.owner = window->x;
-            return nw;
-#else
-            return error = "X11 fallback disabled in gl-fb production build", std::nullopt;
-#endif
-        };
-#if APP_LINK_X11
-        env.windowPresenter = [window](std::string& error) -> std::unique_ptr<ui::PixelPresenter>
-        {
-            if (! window->x)
-                window->x = openX11Window(false, error);
-            if (! window->x)
-                return nullptr;
-            return makeX11Presenter(window->x, error);
-        };
-#else
-        env.windowPresenter = [](std::string& error) -> std::unique_ptr<ui::PixelPresenter>
-        {
-            error = "X11 fallback disabled in gl-fb production build";
-            return nullptr;
-        };
-#endif
-        return env;
+            const int x0 = std::clamp(r.x, 0, size_.width), x1 = std::clamp(r.x + r.width, 0, size_.width);
+            const int y0 = std::clamp(r.y, 0, size_.height), y1 = std::clamp(r.y + r.height, 0, size_.height);
+            for (int y = y0; y < y1; ++y)
+                io::toRgb565(pixels_.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(size_.width) +
+                             static_cast<std::size_t>(x0),
+                         map_ + static_cast<std::size_t>(y) * static_cast<std::size_t>(stridePixels_) + x0,
+                         x1 - x0);
+        }
     }
 
 private:
-#if APP_LINK_X11
-    struct SharedWindow
-    {
-        std::shared_ptr<X11Window> x;
-    };
-    std::shared_ptr<SharedWindow> window_ = std::make_shared<SharedWindow>();
-#endif
-    std::shared_ptr<FbSurfaceState> fbState_ = std::make_shared<FbSurfaceState>();
-    int w_ = 800, h_ = 480;
-    bool sizeKnown_ = false;
+    int fd_;
+    std::uint16_t* map_; // the frame buffer: RGB565, line_length / 2 pixels per row
+    std::size_t mapBytes_;
+    int stridePixels_;
+    hal::Size size_;
+    std::vector<std::uint32_t> pixels_;
+    hal::FrameBuffer back_;
 };
 } // namespace
 
-bool setHardwareBacklight(float normalized) noexcept
+Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
+    : fbDevice_(shared::setting(settings, "fb_device", "/dev/fb0")),
+      backlightDir_(shared::setting(settings, "backlight", "/sys/class/backlight/pwm-backlight.1"))
 {
-    static constexpr const char* kBacklightDevice = "/dev/backlight";
-    static constexpr unsigned long kIoctlSetBacklight = 0x40047000UL;
-    static constexpr std::uint32_t kLevels[5] = {0x13, 0x2c, 0x5b, 0x9e, 0xf8};
-    const float clamped = std::clamp(normalized, 0.0f, 1.0f);
-    const int idx = std::clamp(static_cast<int>(std::lround(clamped * 4.0f)), 0, 4);
-    std::uint32_t level = kLevels[idx];
-    const int fd = ::open(kBacklightDevice, O_RDWR | O_CLOEXEC);
-    if (fd < 0)
-        return false;
-    const bool ok = ::ioctl(fd, kIoctlSetBacklight, &level) == 0;
-    ::close(fd);
-    return ok;
-}
-
-bool resetHardwareFramebuffer(int index) noexcept
-{
-    const int idx = index >= 0 ? index : fbIndex();
-    char path[32];
-    std::snprintf(path, sizeof path, "/dev/fb%d", idx);
-    const int fd = ::open(path, O_RDWR | O_CLOEXEC);
-    if (fd < 0)
-        return false;
-    fb_var_screeninfo v{};
-    fb_fix_screeninfo f{};
-    bool ok = ::ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && ::ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0;
-    if (ok && f.smem_len > 0)
+    fb_ = ::open(fbDevice_.c_str(), O_RDWR | O_CLOEXEC);
+    const auto which = shared::setting(settings, "display");
+    if (which == "x11" || (which.empty() && fb_ < 0 && std::getenv("DISPLAY") != nullptr))
     {
-        void* map = ::mmap(nullptr, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (map != MAP_FAILED)
+        shared::linux_x11::X11WindowOptions o; // unmanaged: borderless, covering the screen, no cursor
+        o.threads = true; // the emulator's shim sends the touches from a thread of its own
+        auto w = shared::linux_x11::X11Window::open(o);
+        if (w)
         {
-            std::memset(map, 0, f.smem_len);
-            ::munmap(map, f.smem_len);
+            window_ = std::move(w.value());
+            size_ = window_->size();
+            note_ = "X11 window";
         }
-        v.xoffset = 0;
-        v.yoffset = 0;
-        ok = ::ioctl(fd, FBIOPAN_DISPLAY, &v) == 0;
-        std::uint32_t dummy = 0;
-        (void)::ioctl(fd, FBIO_WAITFORVSYNC, &dummy);
+        else
+            note_ = "no X11 window: " + w.error().message;
     }
-    ::close(fd);
-    return ok;
+    fb_var_screeninfo var {};
+    if (fb_ >= 0 && ::ioctl(fb_, FBIOGET_VSCREENINFO, &var) == 0 && var.xres > 0 && var.yres > 0)
+        size_ = {static_cast<int>(var.xres), static_cast<int>(var.yres)};
+    if (backlightDir_ != "none")
+        backlightMax_ = readInt(backlightDir_ + "/max_brightness", 0);
 }
 
-std::unique_ptr<DisplayDevice> makeDisplay(std::string&)
+Imx6Display::~Imx6Display()
 {
-    return std::make_unique<Imx6Display>();
+    window_.reset();
+    if (fb_ >= 0)
+        ::close(fb_);
+}
+
+std::string Imx6Display::describe() const
+{
+    return (window_ ? std::string("X11") : fbDevice_) + " " + std::to_string(size_.width) + "x" + std::to_string(size_.height) +
+           (note_.empty() ? "" : " (" + note_ + ")") + (backlightMax_ > 0 ? ", backlight" : ", no backlight");
+}
+
+base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createSurface(hal::RenderBackend backend)
+{
+    if (window_)
+    {
+        if (backend == hal::RenderBackend::Gles2)
+            return gl::makeEglSurface(*window_, gl::kVivanteX11);
+        return shared::linux_x11::makeX11SoftSurface(*window_);
+    }
+    if (backend == hal::RenderBackend::Gles2)
+        return createGles2();
+    return createSoft();
+}
+
+base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createGles2()
+{
+    using R = base::Result<std::unique_ptr<hal::RenderSurface>>;
+    // Two pages when the frame buffer has room: eglSwapBuffers pans between them instead of copying.
+    fb_var_screeninfo var {};
+    if (fb_ >= 0 && ::ioctl(fb_, FBIOGET_VSCREENINFO, &var) == 0 && var.yres_virtual >= 2 * var.yres)
+        ::setenv("FB_MULTI_BUFFER", "2", 0);
+    auto& api = fbApi();
+    if (! api.egl.loaded())
+    {
+        auto gal = base::os::DynLib::open(kVivanteFb.gal);
+        if (! gal)
+            return R::failure("The graphics driver is missing", gal.error().detail);
+        api.gal = std::move(gal.value());
+        auto egl = base::os::DynLib::open(kVivanteFb.egl);
+        if (! egl)
+            return R::failure("The graphics driver is missing", egl.error().detail);
+        api.egl = std::move(egl.value());
+        api.getDisplayByIndex = api.egl.function<void* (*)(int)>("fbGetDisplayByIndex");
+        api.getDisplayGeometry = api.egl.function<void (*)(void*, int*, int*)>("fbGetDisplayGeometry");
+        api.createWindow = api.egl.function<void* (*)(void*, int, int, int, int)>("fbCreateWindow");
+    }
+    if (api.getDisplayByIndex == nullptr || api.createWindow == nullptr)
+        return R::failure("The graphics driver has no frame buffer windows", kVivanteFb.egl);
+    void* display = api.getDisplayByIndex(0);
+    int w = size_.width, h = size_.height;
+    if (display != nullptr && api.getDisplayGeometry != nullptr)
+        api.getDisplayGeometry(display, &w, &h);
+    void* window = display != nullptr ? api.createWindow(display, 0, 0, w, h) : nullptr;
+    if (window == nullptr)
+        return R::failure("Cannot open the frame buffer for GLES2", fbDevice_);
+    gl::EglTarget target;
+    target.nativeDisplay = display;
+    target.nativeWindow = reinterpret_cast<std::uintptr_t>(window);
+    const hal::Size size {w, h};
+    target.size = [size] { return size; };
+    target.rgb565 = true;
+    auto s = gl::makeEglSurface(target, kVivanteFb);
+    if (s)
+        note_ = std::string("GLES2 ") + kVivanteFb.flavour + (std::getenv("FB_MULTI_BUFFER") ? ", 2 pages" : "");
+    return s;
+}
+
+base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createSoft()
+{
+    using R = base::Result<std::unique_ptr<hal::RenderSurface>>;
+    if (fb_ < 0)
+        return R::failure("No frame buffer", fbDevice_);
+    fb_var_screeninfo var {};
+    fb_fix_screeninfo fix {};
+    if (::ioctl(fb_, FBIOGET_VSCREENINFO, &var) != 0 || ::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) != 0)
+        return R::failure("Cannot read the frame buffer's mode", fbDevice_);
+    if (var.bits_per_pixel != 16)
+        return R::failure("The frame buffer is not RGB565", std::to_string(var.bits_per_pixel) + " bits per pixel");
+    restore(); // draw on page 0
+    void* map = ::mmap(nullptr, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_, 0);
+    if (map == MAP_FAILED)
+        return R::failure("Cannot map the frame buffer", fbDevice_);
+    note_ = "soft RGB565";
+    return std::unique_ptr<hal::RenderSurface>(std::make_unique<FbSoftSurface>(
+        fb_, map, fix.smem_len, static_cast<int>(fix.line_length), size_));
+}
+
+void Imx6Display::setBacklight(float level01)
+{
+    level_ = std::clamp(level01, 0.0f, 1.0f);
+    if (backlightMax_ <= 0 || dimmed_)
+        return;
+    std::ofstream out(backlightDir_ + "/brightness");
+    out << io::backlightValue(level_, backlightMax_) << '\n';
+    if (! out)
+        APP_LOG_WARN("display", "backlight: cannot write %s/brightness", backlightDir_.c_str());
+}
+
+void Imx6Display::setDimmed(bool on)
+{
+    constexpr float kDimLevel = 0.1f;
+    if (backlightMax_ <= 0)
+        return;
+    dimmed_ = on;
+    std::ofstream out(backlightDir_ + "/brightness");
+    out << io::backlightValue(on ? kDimLevel * level_ : level_, backlightMax_) << '\n';
+}
+
+void Imx6Display::restore() noexcept
+{
+    if (fb_ < 0)
+        return;
+    fb_var_screeninfo var {};
+    if (::ioctl(fb_, FBIOGET_VSCREENINFO, &var) != 0 || (var.xoffset == 0 && var.yoffset == 0))
+        return;
+    var.xoffset = 0;
+    var.yoffset = 0;
+    (void) ::ioctl(fb_, FBIOPAN_DISPLAY, &var);
 }
 } // namespace platform::imx6

@@ -17,7 +17,7 @@
 // exception. Worker threads only (never the audio thread).
 #pragma once
 
-#include "core/util/Result.h"
+#include "base/Result.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,84 +30,31 @@
 
 namespace services::interop::sp16
 {
-using ::core::Result;
+using ::base::Result;
 
 struct Var
 {
-    enum class T : std::uint8_t
-    {
-        Void,
-        Int,
-        True,
-        False,
-        Double,
-        String,
-        Int64,
-        Array,
-        Binary,
-        Undefined
-    };
+    enum class T : std::uint8_t { Void, Int, True, False, Double, String, Int64, Array, Binary, Undefined };
     T t = T::Void;
-    std::int64_t i = 0;         // Int, Int64
-    double d = 0;               // Double
-    std::string s;              // String (without the terminating NUL)
-    std::vector<Var> a;         // Array
-    std::vector<std::byte> bin; // Binary
-    bool unterminated = false;  // String: the payload had no trailing NUL (kept for a byte-exact round trip)
+    std::int64_t i = 0;             // Int, Int64
+    double d = 0;                   // Double
+    std::string s;                  // String (without the terminating NUL)
+    std::vector<Var> a;             // Array
+    std::vector<std::byte> bin;     // Binary
+    bool unterminated = false;      // String: the payload had no trailing NUL (kept for a byte-exact round trip)
 
-    static Var ofInt(std::int32_t v)
-    {
-        Var x;
-        x.t = T::Int;
-        x.i = v;
-        return x;
-    }
-    static Var ofBool(bool v)
-    {
-        Var x;
-        x.t = v ? T::True : T::False;
-        return x;
-    }
-    static Var ofDouble(double v)
-    {
-        Var x;
-        x.t = T::Double;
-        x.d = v;
-        return x;
-    }
-    static Var ofString(std::string v)
-    {
-        Var x;
-        x.t = T::String;
-        x.s = std::move(v);
-        return x;
-    }
-    static Var ofInt64(std::int64_t v)
-    {
-        Var x;
-        x.t = T::Int64;
-        x.i = v;
-        return x;
-    }
-    static Var ofArray(std::vector<Var> v)
-    {
-        Var x;
-        x.t = T::Array;
-        x.a = std::move(v);
-        return x;
-    }
-    static Var ofBinary(std::vector<std::byte> v)
-    {
-        Var x;
-        x.t = T::Binary;
-        x.bin = std::move(v);
-        return x;
-    }
+    static Var ofInt(std::int32_t v) { Var x; x.t = T::Int; x.i = v; return x; }
+    static Var ofBool(bool v) { Var x; x.t = v ? T::True : T::False; return x; }
+    static Var ofDouble(double v) { Var x; x.t = T::Double; x.d = v; return x; }
+    static Var ofString(std::string v) { Var x; x.t = T::String; x.s = std::move(v); return x; }
+    static Var ofInt64(std::int64_t v) { Var x; x.t = T::Int64; x.i = v; return x; }
+    static Var ofArray(std::vector<Var> v) { Var x; x.t = T::Array; x.a = std::move(v); return x; }
+    static Var ofBinary(std::vector<std::byte> v) { Var x; x.t = T::Binary; x.bin = std::move(v); return x; }
 
     bool isNumber() const noexcept { return t == T::Int || t == T::Int64 || t == T::Double; }
     bool isBool() const noexcept { return t == T::True || t == T::False; }
     double number() const noexcept { return t == T::Double ? d : static_cast<double>(i); }
-    friend bool operator==(const Var&, const Var&) = default;
+    friend bool operator== (const Var&, const Var&) = default;
 };
 
 std::string_view typeName(Var::T) noexcept; // "int", "bool", "double", "string", "int64", "array", "binary", …
@@ -119,7 +66,7 @@ struct Node
     std::vector<Node> children;
 
     const Var* prop(std::string_view name) const noexcept;
-    friend bool operator==(const Node&, const Node&) = default;
+    friend bool operator== (const Node&, const Node&) = default;
 };
 
 // "SceneData3" → {"SceneData", 3}; "PlaybackData" → {"PlaybackData", nullopt}. Suffix digits only (≤ 9 of them).
@@ -152,7 +99,7 @@ Result<Node> readContainer(std::span<const std::byte> bytes, const Limits& = {},
                            std::size_t* inflatedSize = nullptr);
 std::vector<std::byte> writeContainer(const Node&); // magic + zlib level 1
 
-// zlib (RFC 1950) through JUCE's bundled zlib: inflate the whole of `in` (header checked, Adler-32 verified, at most
+// zlib (RFC 1950) through the vendored zlib (third_party/zlib, the copy JUCE bundles): inflate the whole of `in` (header checked, Adler-32 verified, at most
 // maxOut bytes, error otherwise); deflate at `level` with JUCE's defaults (window 15, memLevel 8).
 Result<std::vector<std::byte>> inflateZlib(std::span<const std::byte> in, std::size_t maxOut);
 std::vector<std::byte> deflateZlib(std::span<const std::byte> in, int level);

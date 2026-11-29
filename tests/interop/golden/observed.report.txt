@@ -1,0 +1,8 @@
+Imported 16 scenes, 256 tracks (1 MIDI, 0 AS-1), 0 notes, 8 locks, 2 samples (2 missing); 3 values approximated, 2 values lost.
+approx  Project.swingRate: 20 → 60 % (read as the shown 0–50; assumed)
+approx  Scene 1 › Track 4.midimode: int -1 → MIDI (not a MIDI mode (0 MIDI, 1 AS-1); firmware)
+lost  Scene 1 › Track 1 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/Kit/kick.wav" → default (sample not found (kept as missing); observed)
+lost  Scene 1 › Track 2 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/Kit/tone.wav" → default (sample not found (kept as missing); observed)
+info  Scene 1 › Track 2 › FX2.bType1: string "FilterTypeLowPass" (option of another effect type (kept in the source); observed)
+info  Scene 1 › Track 2 › FX2.bType2: string "FilterOrder2" (option of another effect type (kept in the source); observed)
+approx  Step locks: 1 locks → sample track slot 10 → OFFSET (the slot's meaning is assumed; assumed)

@@ -2,22 +2,23 @@
 // bypass and stretch mode per [scene][track], the ParamChange targets that fill them, and the step-lock resolution
 // of a trigger (SEQ-021: Start, Loop start, Length, Pitch, Time stretch, Loop, Reverse).
 //
-// Units on the wire (ParamChange::value, LockSet::values — the ParamSpec units of core/params/catalogue/playback.cpp):
+// Units on the wire (parameter changes and lock values: the ParamSpec units of params/catalogue.def):
 //   playback.start / loopStart / length   frames (exact as float below 2^24 frames)
 //   playback.pitch                        semitones (kPitchCentsPerUnit converts; the voice works in cents)
-//   playback.loop / reverse / bypass      0 / 1;  playback.timeStretch  0 OFF, 1 RESAMPLE, 2 MASTER TEMPO
+//   playback.loop / reverse / bypass      0 / 1;  playback.stretch  0 OFF, 1 RESAMPLE, 2 MASTER TEMPO
 #pragma once
 
-#include "core/model/enums/Enums.h"
-#include "core/util/playback/Grid.h"
+#include "base/Limits.h"
+#include "model/Enums.h"
+#include "params/Params.h"
+#include "model/PlaybackGrid.h"
 
 #include <cstdint>
-#include <string_view>
 
 namespace engine::voice
 {
-using core::model::StretchMode;
-using core::playback::kWholeSample;
+using model::StretchMode;
+using model::playback::kWholeSample;
 
 constexpr float kPitchCentsPerUnit = 100.0f; // playback.pitch is edited in semitones (ParamSpec unit "st")
 constexpr float kMaxPitchCents = 2400.0f;    // PLY-020, TIME STRETCH OFF
@@ -28,23 +29,23 @@ struct Region // PLY-001: frame positions within the sample; end = start + lengt
     bool loop = false, reverse = false;
 
     std::int64_t end() const noexcept { return start + length; }
-    // PLY-001 invariants against a sample of `frames` frames (core::playback::clampRegion).
+    // PLY-001 invariants against a sample of `frames` frames (model::playback::clampRegion).
     Region clamp(std::int64_t frames) const noexcept
     {
-        const auto r = core::playback::clampRegion({start, loopStart, length}, frames);
+        const auto r = model::playback::clampRegion({start, loopStart, length}, frames);
         return {r.start, r.loopStart, r.length, loop, reverse};
     }
 };
 
 struct PlaybackParams // [scene][track] block, ParamChange target
 {
-    Region region{};
+    Region region {};
     float pitchCents = 0.0f;
-    bool bypass = false;                    // PLY-044: silent, settings kept
-    StretchMode stretch = StretchMode::Off; // TIME STRETCH: OFF / RESAMPLE / MASTER TEMPO (stretch/StretchMode.h)
+    bool bypass = false;                       // PLY-044: silent, settings kept
+    StretchMode stretch = StretchMode::Off;    // TIME STRETCH: OFF / RESAMPLE / MASTER TEMPO (stretch/StretchMode.h)
 };
 
-// The ParamSpec ids the voice implements, as one enum for the engine's ParamTarget switch.
+// The parameters the voice implements, as one enum for the engine's parameter switch.
 enum class PlaybackField : std::uint8_t
 {
     Pitch,
@@ -58,32 +59,35 @@ enum class PlaybackField : std::uint8_t
     Count // not a playback parameter
 };
 
-// "playback.pitch" → PlaybackField::Pitch …; Count for any other id (message thread, set-up).
-PlaybackField playbackFieldOf(std::string_view id) noexcept;
+// ParamId::PlaybackPitch → PlaybackField::Pitch …; Count for any other parameter.
+PlaybackField playbackFieldOf(params::ParamId id) noexcept;
 
 // One field of `p` from a ParamChange value / lock value in wire units (above).
 void setField(PlaybackParams& p, PlaybackField field, float value) noexcept;
 
-// The playback parameters of every scene and track (16 × 16): a scene switch is an index change, never a copy.
+// The playback parameters of every scene and track (scenes × tracks): a scene switch is an index change, never a copy.
 class PlaybackParamBlock
 {
 public:
-    static constexpr int kScenes = 16, kTracks = 16;
+    static constexpr int kScenes = base::kScenes, kTracks = base::kTracks;
 
-    // scope = (scene << 4) | track (ParamChange::scope); false for an out-of-range scope or field.
+    // scope = scene · 16 + track (ParamChange::scope); false for an out-of-range scope or field.
     bool set(PlaybackField field, std::uint16_t scope, float value) noexcept;
-    PlaybackParams& at(int scene, int track) noexcept { return params_[scene & 15][track & 15]; }
-    const PlaybackParams& at(int scene, int track) const noexcept { return params_[scene & 15][track & 15]; }
+    PlaybackParams& at(int scene, int track) noexcept { return params_[scene & (kScenes - 1)][track & (kTracks - 1)]; }
+    const PlaybackParams& at(int scene, int track) const noexcept { return params_[scene & (kScenes - 1)][track & (kTracks - 1)]; }
 
 private:
     PlaybackParams params_[kScenes][kTracks]; // default-initialised (no braces: GCC 11 build time)
 };
 
-// Step-lock slots the voice takes from a trigger (sequencer.md "Lockable parameters", ParamIndex order; the same
-// order as services/store's kLockSlotNames).
+// Step-lock slots the voice takes from a trigger (sequencer.md "Lockable parameters"; model::LockSlot order).
 namespace lockslot
 {
-constexpr int Start = 1, LoopStart = 2, Length = 3, Pitch = 4, TimeStretch = 7, Loop = 8, Reverse = 21;
+constexpr int of(model::LockSlot s) noexcept { return static_cast<int>(s); }
+constexpr int Start = of(model::LockSlot::Start), LoopStart = of(model::LockSlot::LoopStart),
+              Length = of(model::LockSlot::Length), Pitch = of(model::LockSlot::Pitch),
+              TimeStretch = of(model::LockSlot::Stretch), Loop = of(model::LockSlot::Loop),
+              Reverse = of(model::LockSlot::Reverse);
 constexpr int kPlaybackSlots[] = {Start, LoopStart, Length, Pitch, TimeStretch, Loop, Reverse};
 } // namespace lockslot
 
@@ -107,6 +111,6 @@ public:
 
 private:
     std::uint64_t held_ = 0;
-    float heldValue_[32]{};
+    float heldValue_[model::kLockSlotCount] {};
 };
 } // namespace engine::voice

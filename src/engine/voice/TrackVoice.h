@@ -2,8 +2,8 @@
 // release-tail voice for click-free retrigger). Real-time: everything but prepare() is
 // noexcept, allocation-free and lock-free; state is fixed-size members.
 //
-// Per block (the caller is TrackSource):
-//   1  setSample(slot content)            the track's SampleBuffer (SwapSlot::TrackSample); a change fades out the
+// Per block (the caller is the track's sample source):
+//   1  setSample(slot content)            the track's SampleBuffer (its swap slot); a change fades out the
 //                                         sounding note (2 ms) and plays later triggers from the new buffer
 //   2  update(params) / setModCents(…)    knob changes and modulation for the sounding note (pitch: once per block)
 //   3  start(…) / stop(…) per event       queued at their frame (0–63), applied in frame order by render()
@@ -28,7 +28,7 @@
 // ahead into the stretch tail (the stretcher cannot be shared with a tail head).
 #pragma once
 
-#include "engine/EngineApi.h"
+#include "engine/Block.h"
 #include "engine/voice/VoiceHead.h"
 #include "engine/voice/stretch/VoiceStretch.h"
 
@@ -55,7 +55,7 @@ public:
     TrackVoice() = default;
     ~TrackVoice();
     TrackVoice(const TrackVoice&) = delete;
-    TrackVoice& operator=(const TrackVoice&) = delete;
+    TrackVoice& operator= (const TrackVoice&) = delete;
 
     // Message thread (device stopped): sets the engine rate and silences the voice. Allocates nothing.
     void prepare(double sampleRate, int maxBlock);
@@ -67,11 +67,10 @@ public:
     void start(const PlaybackParams&, float modCents, int frame, float tailGain) noexcept;
     void stop(int frame, float fadeMs = kFadeMs) noexcept; // choke, hard stop, mode change
     void stopPlayback(bool loopsOnly) noexcept;            // block start, before new triggers
-    void setModCents(int source, float cents) noexcept;    // ModSource index
+    void setModCents(int source, float cents) noexcept;   // ModSource index
     float modCents(int source) const noexcept
     {
-        return source >= 0 && source < static_cast<int>(ModSource::Count) ? mod_[static_cast<std::size_t>(source)]
-                                                                          : 0.0f;
+        return source >= 0 && source < static_cast<int>(ModSource::Count) ? mod_[static_cast<std::size_t>(source)] : 0.0f;
     }
     // The track's current parameters for the sounding note: pitch, region and loop apply at once (position kept),
     // reverse at the next start; bypass fades the note out.
@@ -81,6 +80,11 @@ public:
     // and every block the transport tempo and the sample's BPM (0 = unknown, PLY-031 estimate).
     void attachStretch(stretch::StretcherBank* bank, int lane) noexcept { stretch_.attach(bank, lane); }
     void setTempo(double projectBpm, float sampleBpm) noexcept { stretch_.setTempo(projectBpm, sampleBpm); }
+    // The MASTER TEMPO starts this block's queue (and a start deferred from the last block) will ask to prime, and
+    // the engine's grant for them (block start, before the render; see StretcherBank::grantPrimes).
+    int masterTempoStarts() const noexcept;
+    void grantPrimes(int n) noexcept { stretch_.setGrants(n); }
+    bool hasSampleForStarts() const noexcept { return ! bypass_ && sample_ != nullptr; } // a start can sound
 
     // Writes 64 frames of the main voice (pre-envelope) to dst, adds the faded tails into tail.
     void render(float* dstL, float* dstR, float* tailL, float* tailR) noexcept;
@@ -91,22 +95,19 @@ public:
         return main_.active || tail_.active || cut_.active || stretch_.tailActive();
     }
     bool mainActive() const noexcept { return main_.active; }
-    bool stretching() const noexcept { return stretch_.active(); } // the main note runs a stretcher
-    StretchMode playMode() const noexcept { return playMode_; }    // the main note's effective mode
-    bool ended() const noexcept { return ended_; }                 // the non-looping region of the last note finished
-    std::int64_t position() const noexcept;                        // main voice frame, −1 when idle (PLY-045)
-    float playPosition() const noexcept; // position / sample frames (0–1), −1 when idle (PlayheadFeed)
+    bool deferred() const noexcept { return deferred_; } // a MASTER TEMPO start waits for this block's render
+    bool stretching() const noexcept { return stretch_.active(); }            // the main note runs a stretcher
+    StretchMode playMode() const noexcept { return playMode_; }               // the main note's effective mode
+    bool ended() const noexcept { return ended_; } // the non-looping region of the last note finished
+    std::int64_t position() const noexcept;        // main voice frame, −1 when idle (PLY-045)
+    float playPosition() const noexcept;           // position / sample frames (0–1), −1 when idle (PlayheadFeed)
     const SampleBuffer* sample() const noexcept { return sample_; }
     int fadeFrames() const noexcept { return fadeFrames_; } // 2 ms at the engine rate
 
 private:
     struct Event
     {
-        enum Kind : std::uint8_t
-        {
-            Start,
-            Stop
-        } kind;
+        enum Kind : std::uint8_t { Start, Stop } kind;
         std::uint8_t frame;
         int fadeFrames;
         float tailGain, modCents;
@@ -128,21 +129,21 @@ private:
     const SampleBuffer* sample_ = nullptr; // the track's buffer (one reference)
 
     Head main_, tail_, cut_;
-    PlaybackParams note_{}; // the sounding note's parameters (with its locks)
-    std::array<float, static_cast<int>(ModSource::Count)> mod_{};
+    PlaybackParams note_ {};  // the sounding note's parameters (with its locks)
+    std::array<float, static_cast<int>(ModSource::Count)> mod_ {};
     float appliedCents_ = 0.0f;
     bool bypass_ = false, ended_ = false;
 
-    std::array<Event, kMaxEventsPerBlock> events_{};
+    std::array<Event, kMaxEventsPerBlock> events_ {};
     int numEvents_ = 0;
 
     stretch::VoiceStretch stretch_;
-    StretchMode playMode_ = StretchMode::Off; // the main note's effective mode
-    double appliedRate_ = 0.0;                // RESAMPLE: the rate of main_.step
-    bool deferred_ = false;                   // a MASTER TEMPO start waits for the next block's priming budget
-    Event deferredEvent_{};
+    StretchMode playMode_ = StretchMode::Off;  // the main note's effective mode
+    double appliedRate_ = 0.0;                 // RESAMPLE: the rate of main_.step
+    bool deferred_ = false;                    // a MASTER TEMPO start waits for the next block's priming budget
+    Event deferredEvent_ {};
 
-    alignas(16) float scratchA_[2][kBlockFrames]{};
-    alignas(16) float scratchB_[2][kBlockFrames]{};
+    alignas(16) float scratchA_[2][kBlockFrames] {};
+    alignas(16) float scratchB_[2][kBlockFrames] {};
 };
 } // namespace engine::voice

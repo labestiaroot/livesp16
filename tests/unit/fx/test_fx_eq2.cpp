@@ -1,32 +1,31 @@
 // 2-band EQ (spec 02-features/effects/parametric-eq.md): parameter laws and the app enum, the Zölzer
-// boost forms (FX-421/422: a cut is narrower than a boost), the shelf/peak limits (FX-423), glide step counts against
-// the research model peq.py, the type swap's output gain (FX-426), the quirk profile (quirk_eq2: FX-480 start-up dip,
-// FX-056 trap) and the NEON path against its scalar reference (neon_vs_scalar_eq2: bit for bit; skipped without NEON —
-// scripts/neon-tests.sh runs it under qemu-arm). The goldens are tests/golden/eq2{,_48k}.
-#include "core/util/Realtime.h"
-#include "engine/fx/EffectRegistry.h"
-#include "engine/fx/FxShell.h"
-#include "engine/fx/dsp/filter_fdlibm.h"
-#include "engine/fx/effects/ParametricEq.h"
+// boost forms (FX-421/422: a cut is narrower than a boost), the shelf/peak limits (FX-423), glide step counts against the
+// research model peq.py, the type swap's output gain (FX-426), the quirk profile (quirk_eq2: FX-480 start-up dip,
+// FX-056 trap). The goldens are tests/golden/eq2{,_48k}.
+#include "base/os/Fpu.h"
+#include "base/rt/RealtimeContract.h"
+#include "fx/EffectRegistry.h"
+#include "fx/FxShell.h"
+#include "dsp/kernels/filter_fdlibm.h"
+#include "fx/effects/ParametricEq.h"
 
-#include <catch2/catch_approx.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <complex>
 #include <cstring>
 #include <vector>
 
+using fx::effects::ParametricEq;
 using Catch::Approx;
-using engine::fx::effects::ParametricEq;
 
 namespace
 {
-constexpr int N = engine::kBlockFrames;
+constexpr int N = base::kBlockFrames;
 
-engine::fx::ProcessContext ctx(double fs = 44100.0)
+fx::ProcessContext ctx(double fs = 44100.0)
 {
-    engine::fx::ProcessContext c{fs, 120.0, false, 0u, {}, 0};
+    fx::ProcessContext c{fs, 120.0, false, 0u, {}, 0};
     c.triggerOffset.fill(-1);
     return c;
 }
@@ -99,16 +98,17 @@ bool sameBits(const std::vector<float>& a, const std::vector<float>& b)
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
 }
 
-double magDb(const engine::fx::dsp::filt::Coefs& c, double f, double fs)
+double magDb(const dsp::filt::Coefs& c, double f, double fs)
 {
     const std::complex<double> z1 = std::polar(1.0, -2.0 * 3.141592653589793 * f / fs), z2 = z1 * z1;
-    const double b0 = c.b0, b1 = c.b1, b2 = c.b2, a1 = c.a1, a2 = c.a2;
+    const double b0 = static_cast<double>(c.b0), b1 = static_cast<double>(c.b1), b2 = static_cast<double>(c.b2),
+                     a1 = static_cast<double>(c.a1), a2 = static_cast<double>(c.a2);
     const auto h = (b0 + b1 * z1 + b2 * z2) / (1.0 + a1 * z1 + a2 * z2);
     return 20.0 * std::log10(std::abs(h));
 }
 
 // half-gain bandwidth in octaves of a peak at fc (gain dB beyond half the peak's)
-double halfGainOctaves(const engine::fx::dsp::filt::Coefs& c, double fc, double peakDb, double fs)
+double halfGainOctaves(const dsp::filt::Coefs& c, double fc, double peakDb, double fs)
 {
     const double half = peakDb / 2.0;
     auto inside = [&](double f) { return peakDb > 0 ? magDb(c, f, fs) >= half : magDb(c, f, fs) <= half; };
@@ -124,13 +124,13 @@ double halfGainOctaves(const engine::fx::dsp::filt::Coefs& c, double fc, double 
     return std::log2(edge(fc, fs * 0.49) / edge(10.0, fc));
 }
 
-engine::fx::FxShell* makeShell(engine::fx::FxShell& shell, ParametricEq& e, double fs, std::uint32_t profile, float* sl,
-                               float* sr)
+fx::FxShell* makeShell(fx::FxShell& shell, ParametricEq& e, double fs, std::uint32_t profile,
+                               float* sl, float* sr)
 {
-    const auto* d = engine::fx::EffectRegistry::builtin().find("eq2");
+    const auto* d = fx::EffectRegistry::builtin().find("eq2");
     REQUIRE(d != nullptr);
     e.prepare(fs, N);
-    shell.prepare(e, d->shell, fs, engine::fx::SlotKind::Insert, sl, sr);
+    shell.prepare(e, d->shell, fs, fx::SlotKind::Insert, sl, sr);
     shell.setQuirkProfile(profile);
     for (int k = 0; k < 6; ++k)
         shell.setParam(k, ParametricEq::kDefaults[k]);
@@ -160,7 +160,7 @@ TEST_CASE("fx.eq2: parameter laws, the app enum and the descriptor (FX-420/424/4
         CHECK(std::fabs(a - b) <= 1e-6f * a);
     }
     CHECK(differ > 0);
-    CHECK(engine::fx::dsp::fdlibm::log10f(1000.0f) == 3.0f);
+    CHECK(dsp::fdlibm::log10f(1000.0f) == 3.0f);
 
     // UI-order enum (HPF, LPF, PEAK, HI-SHELF, LO-SHELF) → the reference's band types
     const int appTypes[] = {ParametricEq::kAppHpf, ParametricEq::kAppLpf, ParametricEq::kAppPeak,
@@ -180,16 +180,16 @@ TEST_CASE("fx.eq2: parameter laws, the app enum and the descriptor (FX-420/424/4
         CHECK(e.band(0).type == refTypes[i]);
         CHECK(e.band(1).type == refTypes[(i + 2) % 5]);
     }
-    const auto* d = engine::fx::EffectRegistry::builtin().find("eq2");
+    const auto* d = fx::EffectRegistry::builtin().find("eq2");
     REQUIRE(d != nullptr);
     CHECK_FALSE(d->shell.wetHighPass);
-    CHECK(d->shell.mixLaw == static_cast<std::uint8_t>(engine::fx::MixLaw::WetOnly));
+    CHECK(d->shell.mixLaw == static_cast<std::uint8_t>(fx::MixLaw::WetOnly));
     CHECK(d->params[0] == "fx.eq2.b1q"); // page order (FX-067)
 }
 
 TEST_CASE("fx.eq2: Zölzer boost forms — a cut is narrower than a boost (FX-421/422), limits (FX-423)", "[fx][eq2]")
 {
-    using engine::fx::dsp::eq2::Shelf;
+    using dsp::eq2::Shelf;
     struct Row
     {
         double q, boost, cut;
@@ -252,7 +252,7 @@ TEST_CASE("fx.eq2: glide step counts equal the research model exactly; gated jum
         INFO("f " << row.f << " g " << row.g << " q " << row.q);
         ParametricEq e;
         e.prepare(44100.0, N);
-        e.setQuirkProfile(engine::fx::kQuirkProfileReference);
+        e.setQuirkProfile(fx::kQuirkProfileReference);
         e.setOption(ParametricEq::kOptParityMaths, 1);
         defaults(e);
         e.setOption(ParametricEq::kOptType1, ParametricEq::kAppPeak);
@@ -272,7 +272,7 @@ TEST_CASE("fx.eq2: glide step counts equal the research model exactly; gated jum
         CHECK(v.gSteps == row.gs);
         CHECK(v.fc == row.fc);
         CHECK(v.gc == row.gc);
-        (void)row.gated; // the gated jumps are compared sample by sample in the goldens (freq_jumps, gain_jumps)
+        (void) row.gated; // the gated jumps are compared sample by sample in the goldens (freq_jumps, gain_jumps)
     }
 }
 
@@ -315,10 +315,10 @@ TEST_CASE("fx.eq2: quirk_eq2 start-up dip (FX-480) and the first-value trap (FX-
     for (const Rate& rate : {Rate{44100.0, 76, 0.6544}, Rate{48000.0, 83, 0.6536}})
     {
         INFO("fs " << rate.fs);
-        for (std::uint32_t profile : {engine::fx::kQuirkProfileReference, engine::fx::kQuirkProfileSixteen})
+        for (std::uint32_t profile : {fx::kQuirkProfileReference, fx::kQuirkProfileSixteen})
         {
             ParametricEq e;
-            engine::fx::FxShell shell;
+            fx::FxShell shell;
             alignas(16) float sl[N], sr[N];
             makeShell(shell, e, rate.fs, profile, sl, sr);
             auto s = constant(8, 0.5f);
@@ -330,7 +330,7 @@ TEST_CASE("fx.eq2: quirk_eq2 start-up dip (FX-480) and the first-value trap (FX-
                 if (s.l[static_cast<std::size_t>(i)] < s.l[static_cast<std::size_t>(at)])
                     at = i;
             const double minLevel = static_cast<double>(s.l[static_cast<std::size_t>(at)]) / 0.5;
-            if (profile == engine::fx::kQuirkProfileReference)
+            if (profile == fx::kQuirkProfileReference)
             {
                 CHECK(at == rate.at);
                 CHECK(minLevel == Approx(rate.level).margin(1e-4));
@@ -347,8 +347,8 @@ TEST_CASE("fx.eq2: quirk_eq2 start-up dip (FX-480) and the first-value trap (FX-
         ParametricEq ref, six;
         for (auto* e : {&ref, &six})
             e->prepare(44100.0, N);
-        ref.setQuirkProfile(engine::fx::kQuirkProfileReference);
-        six.setQuirkProfile(engine::fx::kQuirkProfileSixteen);
+        ref.setQuirkProfile(fx::kQuirkProfileReference);
+        six.setQuirkProfile(fx::kQuirkProfileSixteen);
         for (auto* e : {&ref, &six})
         {
             defaults(*e);
@@ -381,8 +381,8 @@ TEST_CASE("fx.eq2: quirk_eq2 start-up dip (FX-480) and the first-value trap (FX-
     ParametricEq rt, st;
     for (auto* e : {&rt, &st})
         e->prepare(44100.0, N);
-    rt.setQuirkProfile(engine::fx::kQuirkProfileReference);
-    st.setQuirkProfile(engine::fx::kQuirkProfileSixteen);
+    rt.setQuirkProfile(fx::kQuirkProfileReference);
+    st.setQuirkProfile(fx::kQuirkProfileSixteen);
     for (auto* e : {&rt, &st})
     {
         e->setParam(0, 0.5f);
@@ -403,7 +403,7 @@ TEST_CASE("fx.eq2: reset zeroes only the current stages' taps (FX-460); kClearSt
     e.reset();
     const auto in = noise(10, 9);
     run(e, in);
-    e.setOption(engine::fx::kClearState, 1);
+    e.setOption(fx::kClearState, 1);
     for (auto* x : {&e, &fresh})
     {
         defaults(*x);
@@ -414,13 +414,10 @@ TEST_CASE("fx.eq2: reset zeroes only the current stages' taps (FX-460); kClearSt
     CHECK(sameBits(a.r, b.r));
 }
 
-TEST_CASE("fx.eq2: neon_vs_scalar_eq2 — the NEON path equals the scalar reference bit for bit", "[fx][eq2][simd]")
+TEST_CASE("fx.eq2: simd_vs_scalar_eq2 — the vector path equals the scalar reference bit for bit", "[fx][eq2][simd]")
 {
-#if ! APP_FX_HAVE_NEON
-    SKIP("no NEON on this host (scripts/neon-tests.sh runs this under qemu-arm)");
-#else
-    core::rt::enableFlushToZero(); // the app's audio-thread numerics (FX-055): VFP flushes like NEON
-    for (std::uint32_t profile : {engine::fx::kQuirkProfileReference, engine::fx::kQuirkProfileSixteen})
+    const base::os::ScopedDenormalsOff ftz; // the app's audio-thread numerics (FX-055): VFP flushes like NEON
+    for (std::uint32_t profile : {::fx::kQuirkProfileReference, ::fx::kQuirkProfileSixteen})
         for (std::uint32_t seed : {3u, 99u, 31337u})
         {
             ParametricEq a, b;
@@ -461,5 +458,4 @@ TEST_CASE("fx.eq2: neon_vs_scalar_eq2 — the NEON path equals the scalar refere
             CHECK(sameBits(oa.l, ob.l));
             CHECK(sameBits(oa.r, ob.r));
         }
-#endif
 }

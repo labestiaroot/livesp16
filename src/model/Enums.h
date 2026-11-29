@@ -1,0 +1,122 @@
+// Enumerations of the model (plan §4.1). Stored by number in the native format: append values, never renumber.
+#pragma once
+
+#include <cstdint>
+
+namespace model
+{
+// Track types (plan §10.1). Stock: (Sample, −1), (Thru, −1), (Midi, 0), (Midi, 1) = AS-1; PLUGIN is ours (CLAP).
+enum class TrackType : std::uint8_t { Sample, Thru, Midi, As1, Plugin };
+// Pad hits (M p.18, p.38); Toggle is freesp16's E11 (latch on, latch off). Steps always play one shot.
+enum class TriggerMode : std::uint8_t { OneShot, Gate, Toggle };
+enum class MuteMode : std::uint8_t { Sound, Steps };            // freesp16: MUTE silences the sound or the steps
+enum class StretchMode : std::uint8_t { Off, Resample, MasterTempo };
+enum class EnvelopeCurve : std::uint8_t { Linear, Curve };
+enum class EffectType : std::uint8_t
+{
+    Off,
+    Chorus,
+    Flanger,
+    Phaser,
+    ParametricEq2,
+    MultiModeFilter,
+    InsertDelay,
+    SendDelay,
+    Reverb,
+    LoFi,
+    Distortion,
+    Compressor,
+    Ducker,
+    VintagePitch, // ours (no stock counterpart)
+};
+enum class LfoShape : std::uint8_t { Sine, Triangle, SawUp, SawDown, Square, Random, Pulse25, Pulse12 };
+enum class LfoTriggerMode : std::uint8_t { Free, Retrigger, OneShot };
+enum class LfoTriggerOn : std::uint8_t { Pad, Step, Both };
+// A step's trigger (SEQ-011; stock flags 15 / 11 / 8): Param = a step that only carries locks.
+enum class Trig : std::uint8_t { Off, Full, Half, Param };
+enum class LockChange : std::uint8_t { Revert, Hold, Glide }; // value change to the next step (SEQ-021)
+enum class QuantizeUnit : std::uint8_t { Off, Step, Beat, Bar, Pattern };
+enum class FxMode : std::uint8_t { Both, Send, Master };
+enum class AssignMode : std::uint8_t { MasterPlus6, EightChannel }; // M + 6CH / 8CH
+enum class OutputAssign : std::uint8_t
+{
+    Master,
+    Out12,
+    Out34,
+    Out56,
+    Out78,
+    Mono1,
+    Mono2,
+    Mono3,
+    Mono4,
+    Mono5,
+    Mono6,
+    Mono7,
+    Mono8,
+};
+enum class AfsRouteMode : std::uint8_t { Off, Pre, Post, Master };
+
+// What a step lock locks (plan §4.1, Appendix B). One space for every track type: the importer maps the stock slot
+// numbers per track kind (sample: v1's 23 slots; MIDI/AS-1: NOTE…CC2 P6). Stored by number: append only.
+enum class LockSlot : std::uint8_t
+{
+    Volume,
+    Start,
+    LoopStart,
+    Length,
+    Pitch,
+    Pan,
+    SendAmount,
+    Stretch,
+    Loop,
+    TriggerMode,
+    Mute,
+    Velocity,
+    Attack,
+    Hold,
+    Release,
+    Offset,
+    RetriggerCount,
+    RetriggerSpeed,
+    LfoSpeed,
+    LfoDepth,
+    LfoPhase,
+    Reverse,
+    Slice,
+    Fx1P1,
+    Fx1P2,
+    Fx1P3,
+    Fx1P4,
+    Fx1P5,
+    Fx1P6,
+    Fx2P1,
+    Fx2P2,
+    Fx2P3,
+    Fx2P4,
+    Fx2P5,
+    Fx2P6,
+    MidiNote,
+    Note2,
+    Note3,
+    Note4,
+    MidiVelocity,
+    MidiLength,
+    PitchBend,
+    Aftertouch,
+    Cc1P3,
+    Cc1P4,
+    Cc1P5,
+    Cc1P6,
+    Cc2P1,
+    Cc2P2,
+    Cc2P3,
+    Cc2P4,
+    Cc2P5,
+    Cc2P6,
+    Count_
+};
+inline constexpr int kLockSlotCount = static_cast<int>(LockSlot::Count_);
+
+// Pad, track and scene colours index a palette of this many (RED … ROSE; the UI shows #01 … #16).
+inline constexpr int kPaletteColours = 16; // lint-ok: the palette's size, not the track count
+} // namespace model

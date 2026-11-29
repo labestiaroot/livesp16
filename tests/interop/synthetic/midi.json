@@ -1,0 +1,43 @@
+{
+  "name": "MidiRig",
+  "schema": "observed",
+  "version": [3, 1],
+  "project": {"projectBpm": 98.0},
+  "scenes": {
+    "1": {
+      "props": {"name": "RIG"},
+      "tracks": {
+        "1": {"PlaybackData": {"audioSourceUrl": "$Int0/%Smp/kick.wav", "lengthSample": 5292}},
+        "2": {"TrackData": {"trackMode": "Midi"},
+              "MidiTrackData/MidiModeData": {"midimode": 0},
+              "MidiTrackData/MidiNoteData": {"note1": 48, "note2": 7, "note3": -5, "velocity": 0, "length": 8},
+              "MidiTrackData/MidiCc1Data": {"pitchBendValue": -2000, "param6CcNo": 99, "param6Value": 12,
+                                             "param6Active": 1},
+              "MidiTrackData/MidiOtherData": {"bankselmsb": 0, "banksellsb": 0, "programchange": 0}},
+        "3": {"TrackData": {"trackMode": "Midi"},
+              "MidiTrackData/MidiModeData": {"midimode": 1},
+              "MidiTrackData/MidiOtherData": {"bankselmsb": 0, "banksellsb": 3, "programchange": 5}},
+        "4": {"TrackData": {"trackMode": "Thru"}}
+      },
+      "patterns": {
+        "1": {"Length": 16, "steps": [
+          {"step": 1, "track": 1, "type": 15, "locks": {
+            "0": {"raw": 1200}, "1": {"frames": 1500000}, "15": {"raw": 40}, "5": {"k127": 64}, "6": {"k127": 127}}},
+          {"step": 1, "track": 2, "type": 15, "locks": {
+            "0": {"raw": 64, "idx": 128}, "1": {"raw": 4, "idx": 129}, "4": {"raw": 90, "idx": 132},
+            "5": {"raw": -1000, "idx": 133}, "6": {"raw": 8, "idx": 134}, "7": {"raw": 70, "idx": 135},
+            "13": {"raw": 10, "idx": 141}, "16": {"raw": 33, "idx": 144}, "17": {"raw": 44, "idx": 145},
+            "18": {"raw": 55, "idx": 146}, "22": {"raw": 127, "idx": 150}}},
+          {"step": 5, "track": 2, "type": 11},
+          {"step": 9, "track": 3, "type": 15, "locks": {"0": {"raw": 60, "idx": 128}, "4": {"raw": 127, "idx": 132}}},
+          {"step": 13, "track": 3, "type": 8, "empty": true, "locks": {"17": {"raw": 100, "idx": 145}}},
+          {"step": 2, "track": 2, "type": 15, "locks": {"9": {"raw": 3, "idx": 137}}}
+        ]}
+      }
+    }
+  },
+  "removeProps": [{"path": "MidiSettingData/Input", "name": "channelNo"}],
+  "extraProps": [{"path": "MidiSettingData/Input", "name": "channelNo",
+                  "value": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99, 14, 15]}],
+  "samples": {"kick.wav": {"freq": 80, "ms": 120, "gain": 0.8, "dat": {"bar": 0.25, "bpm": 0.0, "sampleNum": 101}}}
+}

@@ -1,5 +1,5 @@
-# Code style: Allman braces, 4-space indent, 120 columns, JUCE-like spacing (space after logical not, before parens of
-# control statements only). CI checks it (ci/run-local.sh lint).
+# Code style: Allman braces, 4-space indent, 120 columns, a space after logical not and before the parentheses of
+# control statements only.
 BasedOnStyle: LLVM
 Language: Cpp
 Standard: c++20

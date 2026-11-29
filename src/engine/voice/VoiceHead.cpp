@@ -8,10 +8,7 @@ namespace
 {
 using kernels::kOne;
 
-int channelsOf(const Head& h) noexcept
-{
-    return h.buf->channels >= 2 ? 2 : 1;
-}
+int channelsOf(const Head& h) noexcept { return h.buf->channels >= 2 ? 2 : 1; }
 
 // Frames until d reaches B (d < B), at most cap; 0 when d >= B.
 int framesUntil(Fixed d, Fixed boundary, Fixed step, int cap) noexcept
@@ -65,18 +62,16 @@ void readAt(const Head& h, Fixed d, float* const out[2], int offset, int m) noex
     float* o[2] = {out[0] + offset, out[1] + offset};
     switch (h.interp)
     {
-    case InterpolatorKind::Sinc16:
-        kernels::sinc16Checked(src, ch, h.buf->frames, SampleBuffer::pad, pos, step, o, m);
-        break;
-    case InterpolatorKind::Linear:
-        kernels::scalar::linear(src, ch, pos, step, o, m);
-        break;
-    case InterpolatorKind::Hermite4:
-        if (h.step == kOne && static_cast<std::uint32_t>(pos) == 0)
-            kernels::copy(src, ch, kernels::indexOf(pos), h.dir, o, m); // unpitched: the common drum case
-        else
-            kernels::hermite4(src, ch, pos, step, o, m);
-        break;
+        case InterpolatorKind::Sinc16:
+            kernels::sinc16Checked(src, ch, h.buf->frames, SampleBuffer::pad, pos, step, o, m);
+            break;
+        case InterpolatorKind::Linear: kernels::scalar::linear(src, ch, pos, step, o, m); break;
+        case InterpolatorKind::Hermite4:
+            if (h.step == kOne && static_cast<std::uint32_t>(pos) == 0)
+                kernels::copy(src, ch, kernels::indexOf(pos), h.dir, o, m); // unpitched: the common drum case
+            else
+                kernels::hermite4(src, ch, pos, step, o, m);
+            break;
     }
 }
 
@@ -112,11 +107,11 @@ void readSeam(const Head& h, float* const out[2], float* const scratch[2], int o
 void beginHead(Head& h, const SampleBuffer* buf, const Region& region, Fixed step, InterpolatorKind interp) noexcept
 {
     endHead(h);
-    h = Head{};
+    h = Head {};
     if (buf == nullptr || buf->frames <= 0 || step <= 0)
         return;
     const Region r = region.clamp(buf->frames);
-    core::audio::retain(buf);
+    dsp::retain(buf);
     h.buf = buf;
     h.dir = r.reverse ? -1 : 1;
     h.step = step;
@@ -138,7 +133,7 @@ void setHeadRegion(Head& h, const Region& region) noexcept
 void endHead(Head& h) noexcept
 {
     if (h.buf != nullptr)
-        core::audio::release(h.buf);
+        dsp::release(h.buf);
     h.buf = nullptr;
     h.active = false;
     h.fadeLeft = 0;

@@ -1,0 +1,11 @@
+Imported 14 scenes, 224 tracks, 0 notes, 0 locks.
+info  Scene * › Track * › MidiTrackData › MidiCc1Data.bPitchBend: false (not used by freesp16 (kept in the source); documented) ×224
+info  Scene * › Track * › MidiTrackData › MidiCc2Data.ccNo1: int 71 (not used by freesp16 (kept in the source); documented) ×224
+info  Scene * › Track * › MidiTrackData › MidiCc2Data.ccValue1: int 0 (not used by freesp16 (kept in the source); documented) ×224
+info  Scene 5 › PatternData64:  → pattern 1 (numbered across the project; assumed)
+info  Scene 5 › PatternData75:  → pattern 12 (numbered across the project; assumed)
+info  Scene * › Track *.midimode: int 0 (ignored on a Sample track; firmware) ×224
+info  Scene * › Track * › MidiOtherData.bankselmsb: int -1 → 0 (no OFF (not sent on this track type); firmware) ×224
+info  Scene * › Track * › MidiOtherData.banksellsb: int -1 → 0 (no OFF (not sent on this track type); firmware) ×224
+info  Scene * › Track * › MidiOtherData.programchange: int -1 → 0 (no OFF (not sent on this track type); firmware) ×224
+info  Scene *: absent → default (scene not in the file; documented) ×2

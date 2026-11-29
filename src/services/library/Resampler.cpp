@@ -1,12 +1,11 @@
+// Polyphase windowed-sinc resampler (Resampler.h).
 #include "services/library/Resampler.h"
+
+#include "base/simd/F32x4.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numeric>
-
-#if defined(__ARM_NEON)
-#include <arm_neon.h>
-#endif
 
 namespace services::library
 {
@@ -28,6 +27,7 @@ double besselI0(double x) noexcept
     return sum;
 }
 
+// n % 4 == 0. Four running sums, lane j % 4, combined (a0 + a1) + (a2 + a3): the SIMD kernel's exact order.
 float dotScalar(const float* x, const float* c, int n) noexcept
 {
     float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
@@ -41,24 +41,14 @@ float dotScalar(const float* x, const float* c, int n) noexcept
     return (a0 + a1) + (a2 + a3);
 }
 
-#if defined(__ARM_NEON)
-float dotNeon(const float* x, const float* c, int n) noexcept
+float dotSimd(const float* x, const float* c, int n) noexcept
 {
-    float32x4_t a = vdupq_n_f32(0.0f), b = vdupq_n_f32(0.0f);
-    int j = 0;
-    for (; j + 8 <= n; j += 8)
-    {
-        a = vmlaq_f32(a, vld1q_f32(x + j), vld1q_f32(c + j));
-        b = vmlaq_f32(b, vld1q_f32(x + j + 4), vld1q_f32(c + j + 4));
-    }
-    if (j < n) // n % 8 == 4
-        a = vmlaq_f32(a, vld1q_f32(x + j), vld1q_f32(c + j));
-    a = vaddq_f32(a, b);
-    float32x2_t s = vadd_f32(vget_low_f32(a), vget_high_f32(a));
-    s = vpadd_f32(s, s);
-    return vget_lane_f32(s, 0);
+    using base::simd::F32x4;
+    F32x4 acc = F32x4::zero();
+    for (int j = 0; j < n; j += 4)
+        acc = base::simd::mulAdd(F32x4::load(x + j), F32x4::load(c + j), acc);
+    return base::simd::horizontalSum(acc);
 }
-#endif
 
 // Dot product with the input read as zero outside [0, frames): the edges of the sample.
 float dotEdge(const float* in, std::int64_t frames, std::int64_t start, const float* c, int n) noexcept
@@ -73,20 +63,8 @@ float dotEdge(const float* in, std::int64_t frames, std::int64_t start, const fl
     return acc;
 }
 
-bool whole(double v) noexcept
-{
-    return v > 0 && v < 1e7 && std::floor(v) == v;
-}
+bool whole(double v) noexcept { return v > 0 && v < 1e7 && std::floor(v) == v; }
 } // namespace
-
-bool Resampler::neonAvailable() noexcept
-{
-#if defined(__ARM_NEON)
-    return true;
-#else
-    return false;
-#endif
-}
 
 Resampler::Resampler(double inputRate, double outputRate, int baseTaps, double beta, double cutoff)
     : in_(inputRate), out_(outputRate)
@@ -148,17 +126,7 @@ std::int64_t Resampler::outputFrames(std::int64_t inFrames) const noexcept
 void Resampler::process(const float* in, std::int64_t inFrames, float* out, std::int64_t outFrames,
                         Kernel kernel) const noexcept
 {
-    const bool neon = kernel != Kernel::Scalar && neonAvailable();
-    auto dot = [neon](const float* x, const float* c, int n) noexcept
-    {
-#if defined(__ARM_NEON)
-        if (neon)
-            return dotNeon(x, c, n);
-#else
-        (void)neon;
-#endif
-        return dotScalar(x, c, n);
-    };
+    const auto dot = kernel == Kernel::Simd ? dotSimd : dotScalar;
     const int n = taps_;
     const int lead = n / 2 - 1;
     if (exact_)

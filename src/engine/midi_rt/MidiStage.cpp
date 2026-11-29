@@ -1,0 +1,240 @@
+#include "engine/midi_rt/MidiStage.h"
+
+#include "engine/Engine.h"
+
+#include <cmath>
+
+namespace engine::midi_rt
+{
+namespace
+{
+constexpr int kSteerFrames = 2048; // the phase error is steered out over ~46 ms of the clock's tempo
+constexpr double kMaxSteer = 0.05; // ±5 % rate while steering (plan §9.3)
+constexpr int kAudioSteerFrames = 16384; // the audio input's grid: over ~370 ms (its beats jitter by a few ms)
+constexpr double kAudioMaxSteer = 0.02;
+} // namespace
+
+MidiStage::MidiStage() noexcept
+{
+    for (int t = 0; t < base::kTracks; ++t)
+        inChannel_[static_cast<std::size_t>(t)] = outChannel_[static_cast<std::size_t>(t)] = static_cast<std::int8_t>(t + 1);
+    outSched_.attach(&hub_);
+    for (auto& port : ccCache_)
+        for (auto& ch : port)
+            ch.fill(-1);
+}
+
+void MidiStage::prepare(double sampleRate) noexcept
+{
+    sampleRate_ = sampleRate > 0.0 ? sampleRate : base::kEngineRate;
+    clock_.prepare(sampleRate_);
+    queue_.prepare();
+    follower_.prepare(sampleRate_);
+    outSched_.reset();
+    clockOut_.prepare(sampleRate_);
+    pendingStart_ = Pending::None;
+    resumePpq_ = -1.0;
+    lostHandled_ = false;
+    bankPending_ = true;
+    startedOnce_ = false;
+    blockStart_ = 0;
+    noteMask_ = 0;
+    remoteScene_ = -1;
+    activityAt_.fill(-(1LL << 40));
+    for (int p = 0; p < kMaxPorts; ++p)
+        generation_[static_cast<std::size_t>(p)] = hub_.generation(p);
+    setCcResend(ccResend_);
+    if (correctionInstalled_ && engine_ != nullptr)
+        engine_->transport().transport().setCorrection(nullptr, nullptr);
+    correctionInstalled_ = following_ = false;
+}
+
+void MidiStage::setEnable(bool output, Enable which, bool on) noexcept
+{
+    (output ? out_ : in_)[static_cast<std::size_t>(which)] = on;
+}
+
+void MidiStage::setInChannel(int track, int channel) noexcept
+{
+    inChannel_[static_cast<std::size_t>(track & kTracksMask)] =
+        static_cast<std::int8_t>(channel < 0 ? 0 : (channel > kChannels ? kChannels : channel));
+}
+
+void MidiStage::setOutChannel(int track, int channel) noexcept
+{
+    // CH1–16, no OFF (A p.48).
+    outChannel_[static_cast<std::size_t>(track & kTracksMask)] =
+        static_cast<std::int8_t>(channel < 1 ? 1 : (channel > kChannels ? kChannels : channel));
+}
+
+void MidiStage::setSyncSource(SyncSource s) noexcept
+{
+    if (s != sync_)
+        shownTempo_ = 0.0f; // the new source's tempo is shown once it has one
+    sync_ = s;
+}
+
+void MidiStage::setSyncPorts(int dinPort, int usbPort) noexcept
+{
+    dinPort_ = dinPort & (kMaxPorts - 1);
+    usbPort_ = usbPort & (kMaxPorts - 1);
+}
+
+void MidiStage::setCcResend(CcResend r) noexcept
+{
+    ccResend_ = r;
+    for (auto& port : ccCache_)
+        for (auto& ch : port)
+            ch.fill(-1);
+}
+
+void MidiStage::setTrack(int scene, int track, const TxTrack& t) noexcept
+{
+    tracks_[static_cast<std::size_t>(scene & (base::kScenes - 1))][static_cast<std::size_t>(track & kTracksMask)] = t;
+}
+
+bool MidiStage::setTrackParam(int scene, int track, params::ParamId id, float value) noexcept
+{
+    return applyTxParam(
+        tracks_[static_cast<std::size_t>(scene & (base::kScenes - 1))][static_cast<std::size_t>(track & kTracksMask)], id,
+        value);
+}
+
+const TxTrack& MidiStage::track(int scene, int t) const noexcept
+{
+    return tracks_[static_cast<std::size_t>(scene & (base::kScenes - 1))][static_cast<std::size_t>(t & kTracksMask)];
+}
+
+void MidiStage::beginPeriod(std::int64_t frame, std::int64_t timeNs, int frames, int leadFrames) noexcept
+{
+    clock_.period(frame, timeNs, frames, leadFrames);
+    hub_.publishAnchor(clock_.anchor());
+}
+
+void MidiStage::updateFollowing() noexcept
+{
+    const bool midi = (sync_ == SyncSource::DinMidi || sync_ == SyncSource::UsbMidi) &&
+                      in_[static_cast<std::size_t>(Enable::Clock)];
+    const bool want = midi || followingGrid();
+    if (midi != following_ || (midi && syncPort() != followPort_))
+    {
+        following_ = midi;
+        followPort_ = syncPort(); // another master (DIN ↔ USB): its ticks start a fresh fit
+        follower_.reset();
+        pendingStart_ = Pending::None;
+        resumePpq_ = -1.0;
+        lostHandled_ = false;
+    }
+    if (want == correctionInstalled_ || engine_ == nullptr)
+        return;
+    engine_->transport().transport().setCorrection(want ? &MidiStage::correction : nullptr, want ? this : nullptr);
+    correctionInstalled_ = want;
+    if (! want)
+        event(static_cast<int>(EngineEvent::Kind::SyncTempo), 0, 0, 0, 0.0f);
+}
+
+void MidiStage::correction(void* self, double ppq, double& bpm, double& phase) noexcept
+{
+    static_cast<MidiStage*>(self)->correct(ppq, bpm, phase);
+}
+
+void MidiStage::correct(double ppq, double& bpm, double& phase) noexcept
+{
+    auto& tr = engine_->transport().transport();
+    // NUDGE while following (FW setMidiNudgeOnUp/Down): a persistent offset of the phase, cleared by RESET.
+    const double qpfNow = bpm / (60.0 * sampleRate_);
+    if (tr.nudge() != 0)
+        nudgeOffset_ += tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpfNow * kBlockFrames;
+
+    double target = 0.0, tempo = 0.0;
+    bool hasPhase = false;
+    const bool audio = sync_ == SyncSource::AudioIn;
+    if (followingGrid())
+    {
+        const BeatGrid& grid = audio ? audioGrid_ : grid_;
+        if (! grid.valid || ! (grid.bpm > 0.0))
+            return;
+        tempo = grid.bpm;
+        if (grid.mode != BeatGrid::Bpm)
+        {
+            // The master's beat in our quarters: beat phase from its time; BAR also places the beat in the bar.
+            // The frame heard at beatNs is rendered `lead` earlier; the audio input's grid names that frame itself.
+            const double beatFrame = grid.beatFrame >= 0.0
+                                         ? grid.beatFrame
+                                         : clock_.frameOf(grid.beatNs) -
+                                               static_cast<double>(clock_.anchor().leadNs) / clock_.anchor().nsPerFrame;
+            const double qpf = tempo / (60.0 * sampleRate_);
+            const double beatsSince = (static_cast<double>(blockStart_) - beatFrame) * qpf;
+            const double period = grid.mode == BeatGrid::Bar ? 4.0 : 1.0;
+            const double masterPhase = (grid.mode == BeatGrid::Bar ? (grid.beatInBar - 1) : 0) + beatsSince;
+            const double ours = ppq - nudgeOffset_;
+            double d = std::fmod(masterPhase - ours, period);
+            d = d > period / 2 ? d - period : (d < -period / 2 ? d + period : d);
+            target = ppq + d;
+            hasPhase = true;
+        }
+    }
+    else
+    {
+        if (! following_ || ! follower_.locked() || follower_.lost(blockStart_))
+            return; // SYN-013: the last tempo is kept (the transport keeps its corrected rate)
+        tempo = follower_.tempo();
+        if (! (tempo > 0.0))
+            return;
+        if (! follower_.hasPosition() && ! follower_.positionPending() && pendingStart_ == Pending::None)
+        {
+            // No Start / SPP placed the clock (sync switched on while playing, the clock back after a loss): the
+            // transport keeps its bars and locks onto the nearest tick.
+            const double ppf = tempo / (60.0 * sampleRate_);
+            follower_.adoptPosition(ppq - nudgeOffset_ +
+                                    (follower_.lastTickTime() - static_cast<double>(blockStart_)) * ppf);
+        }
+        if (follower_.hasPosition())
+        {
+            target = follower_.ppqAt(static_cast<double>(blockStart_)) + nudgeOffset_;
+            hasPhase = true;
+        }
+    }
+    double b = tempo;
+    if (hasPhase)
+    {
+        const double err = target - ppq; // quarters
+        if (std::fabs(err) > (audio ? kAudioJump : 0.5 / 24.0))
+            phase = err; // far off (SPP, a lost stretch of clock): jump onto the clock
+        else
+        {
+            const double qpf = tempo / (60.0 * sampleRate_);
+            const double maxSteer = audio ? kAudioMaxSteer : kMaxSteer;
+            double steer = err / (qpf * (audio ? kAudioSteerFrames : kSteerFrames));
+            steer = steer > maxSteer ? maxSteer : (steer < -maxSteer ? -maxSteer : steer);
+            b = tempo * (1.0 + steer);
+        }
+    }
+    bpm = b;
+}
+
+bool MidiStage::syncLost() const noexcept
+{
+    switch (sync_)
+    {
+    case SyncSource::Internal: return false;
+    case SyncSource::ProDjLink: return ! grid_.valid;
+    case SyncSource::AudioIn: return ! audioGrid_.valid || audioGrid_.holding;
+    default: return following_ && (follower_.ticks() == 0 || follower_.lost(blockStart_));
+    }
+}
+
+MidiStats MidiStage::stats() const noexcept
+{
+    MidiStats s;
+    s.received = queue_.received();
+    s.late = queue_.late();
+    s.notesIn = notesIn_;
+    s.ccsIn = ccsIn_;
+    s.ticksIn = ticksIn_;
+    s.sent = outSched_.sent();
+    s.dropped = outSched_.dropped() + queue_.dropped() + hub_.inDropped() + hub_.outDropped();
+    s.ignored = ignored_;
+    return s;
+}
+} // namespace engine::midi_rt

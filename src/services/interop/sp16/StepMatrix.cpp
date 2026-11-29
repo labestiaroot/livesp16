@@ -11,7 +11,7 @@ std::uint32_t rd32(const std::byte* p) noexcept
 {
     return static_cast<std::uint32_t>(static_cast<std::uint8_t>(p[0])) |
            static_cast<std::uint32_t>(static_cast<std::uint8_t>(p[1])) << 8 |
-           static_cast<std::uint32_t>(static_cast<std::uint8_t>(p[2])) << 16 |
+           static_cast<std::uint32_t>(static_cast<std::uint8_t>(p[2])) << 16 | // lint-ok: little-endian byte shift
            static_cast<std::uint32_t>(static_cast<std::uint8_t>(p[3])) << 24;
 }
 void wr32(std::byte* p, std::uint32_t v) noexcept
@@ -102,6 +102,91 @@ std::vector<std::byte> encodeStepsRaw(std::span<const StepRecord> records)
 std::vector<std::byte> encodeSteps(std::span<const StepRecord> records)
 {
     return deflateZlib(encodeStepsRaw(records), kInnerLevel);
+}
+
+const StepLayout* stepLayout(int versionNo) noexcept
+{
+    for (const auto& l : kStepLayouts)
+        if (l.version == versionNo)
+            return &l;
+    return nullptr;
+}
+
+bool checkValidity(StepRecord& r, StepReadInfo* info) noexcept
+{
+    bool changed = false;
+    if (r.trigger != kEmptyTrigger && static_cast<std::uint32_t>(r.trigger) > 15u) // lint-ok: firmware's track bound
+    {
+        r.trigger = kEmptyTrigger;
+        changed = true;
+        if (info != nullptr)
+            ++info->clampedTracks;
+    }
+    if (r.value2 != kEmptyValue2 && static_cast<std::uint32_t>(r.value2) > 63u)
+    {
+        r.value2 = kEmptyValue2;
+        changed = true;
+        if (info != nullptr)
+            ++info->clampedSteps;
+    }
+    constexpr std::uint32_t kValidFlags = 0x9f01u; // {0, 8, 9, 10, 11, 12, 15}
+    if (! (static_cast<std::uint32_t>(r.typeFlags) < 16u && ((1u << r.typeFlags) & kValidFlags) != 0))
+    {
+        r.typeFlags = kEmptyTypeFlags;
+        changed = true;
+        if (info != nullptr)
+            ++info->clampedFlags;
+    }
+    return changed;
+}
+
+Result<std::vector<StepRecord>> readSteps(std::span<const std::byte> blob, int versionNo, StepReadInfo* info)
+{
+    using R = Result<std::vector<StepRecord>>;
+    const auto* layout = stepLayout(versionNo);
+    if (layout == nullptr)
+        return R::failure("Unknown step data version " + std::to_string(versionNo));
+    StepReadInfo local;
+    auto& in = info != nullptr ? *info : local;
+    in = {};
+    in.version = versionNo;
+    // Trailing bytes are ignored, so accept some; the cap bounds a zip bomb.
+    auto raw = inflateZlib(blob, layout->blobBytes() * 2);
+    if (! raw)
+        return raw.error();
+    const auto& b = raw.value();
+    in.bytes = b.size();
+    in.trailing = b.size() > layout->blobBytes();
+    constexpr std::size_t kRecords = static_cast<std::size_t>(kStepCount) * kTrackCount;
+    std::vector<StepRecord> out(kRecords, StepRecord::emptyRecord());
+    const std::size_t fxOffset = 12 + 4 * static_cast<std::size_t>(layout->mainWordsInFile);
+    for (std::size_t k = 0; k < kRecords; ++k)
+    {
+        if ((k + 1) * layout->recordBytes > b.size())
+        {
+            in.missingRecords = static_cast<int>(kRecords - k);
+            break;
+        }
+        const std::byte* p = b.data() + k * layout->recordBytes;
+        StepRecord r = StepRecord::emptyRecord();
+        r.trigger = static_cast<std::int32_t>(rd32(p));
+        if (r.trigger < kEmptyTrigger || r.trigger > 15) // lint-ok: firmware's track bound
+        {
+            in.stoppedAt = static_cast<int>(k);
+            break;
+        }
+        r.value2 = static_cast<std::int32_t>(rd32(p + 4));
+        r.typeFlags = static_cast<std::int32_t>(rd32(p + 8));
+        for (int s = 0; s < layout->keptMain; ++s)
+            r.slots[static_cast<std::size_t>(s)] = LockWord::unpack(rd32(p + 12 + 4 * s));
+        for (int f = 0; f < kStepFxWords; ++f)
+            r.slots[static_cast<std::size_t>(kLockWords - kStepFxWords + f)] =
+                LockWord::unpack(rd32(p + fxOffset + 4 * static_cast<std::size_t>(f)));
+        out[k] = r;
+    }
+    for (auto& r : out)
+        checkValidity(r, &in);
+    return out;
 }
 
 Result<std::vector<SectionRecord>> decodeSections(std::span<const std::byte> blob)

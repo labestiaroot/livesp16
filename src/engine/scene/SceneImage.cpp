@@ -1,0 +1,126 @@
+#include "engine/scene/SceneImage.h"
+
+#include "engine/fx/FxModel.h"
+#include "engine/notes/TrackSettings.h"
+#include "model/Project.h"
+#include "params/Params.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace engine::scene
+{
+namespace
+{
+template <class T> T clampTo(double v, int lo, int hi) noexcept
+{
+    if (! std::isfinite(v))
+        return static_cast<T>(lo);
+    const long r = std::lround(v);
+    return static_cast<T>(std::clamp<long>(r, lo, hi));
+}
+
+constexpr int kEnvAttackMax = 127, kEnvTimeMax = 128; // hold / release 128 = INFINITY (model/EnvTime.h)
+constexpr int kKnobMax = 127;
+} // namespace
+
+TrackImage trackImageOf(const model::Track& t) noexcept
+{
+    TrackImage im;
+    im.type = t.type;
+    im.triggerMode = t.triggerMode;
+    im.chokeGroup = clampTo<std::uint8_t>(t.chokeGroup, 0, notes::kChokeGroups);
+    im.input = clampTo<std::uint8_t>(t.inputSource, 0, model::input::kCodeMax);
+    im.scaleType = clampTo<std::uint8_t>(t.padScale.type, 0, UINT8_MAX);
+    im.keyShift = clampTo<std::int8_t>(t.padScale.keyShift, INT8_MIN, INT8_MAX);
+    im.scaleArea = clampTo<std::uint8_t>(t.padScale.windowOffset, 0, UINT8_MAX);
+    im.midiScaleType = clampTo<std::uint8_t>(t.midiScale.type, 0, UINT8_MAX);
+    im.midiScaleArea = clampTo<std::uint8_t>(t.midiScale.position, 0, UINT8_MAX);
+    im.midiScaleRoot = clampTo<std::uint8_t>(t.midiScale.rootNote, 0, kKnobMax);
+    im.transpose = clampTo<std::int8_t>(t.seq.transpose, -24, 24); // lint-ok: ±2 octaves (A p.50)
+    im.midiNote = clampTo<std::uint8_t>(t.midi.notes[0], 0, kKnobMax);
+    im.outAssign = static_cast<std::uint8_t>(t.output);
+    im.thruBypass = t.thruBypass;
+
+    auto& p = im.playback;
+    p.region.start = std::max<std::int64_t>(0, t.playback.start);
+    p.region.loopStart = std::max<std::int64_t>(0, t.playback.loopStart);
+    p.region.length = t.playback.length > 0 ? t.playback.length : model::playback::kWholeSample;
+    p.region.loop = t.playback.loop;
+    p.region.reverse = t.playback.reverse;
+    p.pitchCents = static_cast<float>(t.playback.pitchCents);
+    p.bypass = t.playback.bypass;
+    p.stretch = t.playback.stretch;
+
+    auto& e = im.env;
+    e.attack = clampTo<std::uint8_t>(t.ampEnv.attack * kEnvAttackMax, 0, kEnvAttackMax);
+    e.hold = clampTo<std::uint8_t>(t.ampEnv.hold * kEnvTimeMax, 0, kEnvTimeMax);
+    e.release = clampTo<std::uint8_t>(t.ampEnv.release * kEnvTimeMax, 0, kEnvTimeMax);
+    e.velocity = clampTo<std::uint8_t>(t.ampEnv.volume, 0, kKnobMax);
+    e.velocitySensitive = t.ampEnv.velocitySensitive;
+    e.retrigger = t.ampEnv.retrigger;
+    e.sync = t.ampEnv.sync;
+    e.bypass = t.ampEnv.bypass;
+    e.attackCurve = t.ampEnv.attackCurve;
+    e.releaseCurve = t.ampEnv.releaseCurve;
+
+    auto& s = im.strip;
+    s.volume = clampTo<std::uint8_t>(t.volume, 0, kKnobMax);
+    s.pan = clampTo<std::int8_t>(t.pan, -64, 64); // lint-ok: the pan range
+    s.mute = t.mute;
+    s.solo = t.solo;
+    s.send = clampTo<std::uint8_t>(t.send.amount, 0, kKnobMax);
+    s.sendChannel = clampTo<std::uint8_t>(t.send.channel, 0, 1);
+    s.stopSteps = t.muteMode == model::MuteMode::Steps;
+
+    const params::ParamSpec* dest = t.lfo.destination.empty() ? nullptr : params::find(t.lfo.destination);
+    im.lfo = mod::LfoParams::fromModel(t.lfo, dest != nullptr ? dest->id : mod::kNoDest);
+
+    im.retrig.count = clampTo<std::uint8_t>(t.seq.retriggerCount, 1, seq::kMaxRetrigCount);
+    im.retrig.speedIndex = clampTo<std::uint8_t>(t.seq.retriggerSpeed, 0, seq::kRetrigSpeeds - 1);
+    im.gateSteps = notes::isNoteTrack(t.type) ? static_cast<float>(t.midi.length) : 0.0f;
+    im.midi = midi_rt::txTrackOf(t.midi);
+    im.offset24 = clampTo<std::int16_t>(t.seq.offset, -24, 24); // lint-ok: ±1 step in 1/24 (SEQ-005)
+    return im;
+}
+
+std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int scene, const fxbank::FxSlotBank& fx,
+                                            std::uint32_t quirkMask) // rt-ok: message thread / worker
+{
+    auto im = std::make_unique<SceneImage>(); // rt-ok: message thread / worker
+    const int s = scene & (base::kScenes - 1);
+    const auto& sc = project.scenes[static_cast<std::size_t>(s)];
+    im->scene = static_cast<std::uint8_t>(s);
+    im->bpm = sc.bpm ? static_cast<float>(*sc.bpm) : 0.0f;
+    for (int t = 0; t < base::kTracks; ++t)
+        im->tracks[static_cast<std::size_t>(t)] = trackImageOf(sc.tracks[static_cast<std::size_t>(t)]);
+    for (int p = 0; p < base::kPatterns; ++p)
+    {
+        const auto& pat = sc.patterns[static_cast<std::size_t>(p)];
+        im->patternLength[static_cast<std::size_t>(p)] = clampTo<std::uint8_t>(pat.length, 1, base::kStepsPerPattern);
+        std::uint16_t mute = 0, solo = 0;
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            mute = static_cast<std::uint16_t>(mute | (pat.trackMutes[static_cast<std::size_t>(t)] ? 1u << t : 0u));
+            solo = static_cast<std::uint16_t>(solo | (pat.trackSolos[static_cast<std::size_t>(t)] ? 1u << t : 0u));
+        }
+        im->patternMute[static_cast<std::size_t>(p)] = mute;
+        im->patternSolo[static_cast<std::size_t>(p)] = solo;
+    }
+    im->assignMode = sc.routing.assignMode;
+    im->headphoneCue = clampTo<std::uint8_t>(sc.routing.headphoneSource, 0, UINT8_MAX);
+    im->afs = afsConfigOf(sc.afs ? *sc.afs : project.settings.afs);
+    im->fx = fxbank::sceneState(project, s, fx, quirkMask);
+    return im;
+}
+afs::AfsConfig afsConfigOf(const model::AfsSettings& a) noexcept
+{
+    afs::AfsConfig c;
+    c.active = a.enabled;
+    const bool master = a.routeMode == model::AfsRouteMode::Master || a.sendTrack < 0 || a.sendTrack >= base::kTracks;
+    c.track = static_cast<std::int8_t>(master ? -1 : a.sendTrack);
+    c.postFx = ! master && (a.routeMode == model::AfsRouteMode::Post ||
+                            (a.routeMode != model::AfsRouteMode::Pre && a.sendMode == 1));
+    return c;
+}
+} // namespace engine::scene

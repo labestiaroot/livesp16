@@ -10,10 +10,10 @@
 //                     $APP_GOLDEN_LOCAL_DIR); a missing local golden is skipped (exit 77), never a failure
 // Exit: 0 pass, 1 fail, 2 usage/load error, 77 skipped. On failure the actual output is written next to the build's
 // artifacts (APP_ARTIFACT_DIR/golden/<name>/<case>.actual.f32) for inspection.
-#include "tests/golden/harness/GoldenCase.h"
-#include "tests/golden/harness/Subject.h"
+#include "GoldenCase.h"
+#include "Subject.h"
 
-#include "core/util/Realtime.h"
+#include "base/os/Fpu.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -66,15 +66,14 @@ int main(int argc, char** argv)
             return usage();
     }
 
-    juce::var doc;
-    if (juce::JSON::parse(juce::File(juce::String(fs::absolute(recipe).string())).loadFileAsString(), doc).failed() ||
-        ! doc.isObject())
+    golden::json::Value doc;
+    if (! golden::json::parseFile(fs::absolute(recipe).string(), doc).empty() || ! doc.isObject())
     {
         std::fprintf(stderr, "GOLDEN ERROR: cannot read %s\n", recipe.string().c_str());
         return 2;
     }
     const std::string name = recipe.parent_path().filename().string();
-    const bool local = static_cast<bool>(doc["local_only"]);
+    const bool local = doc["local_only"].boolean();
     const fs::path dir = local ? localDir / name : recipe.parent_path();
     const fs::path json = dir / (id + ".json");
     if (local && ! fs::exists(json))
@@ -109,7 +108,7 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    core::rt::enableFlushToZero(); // the app's audio-thread numerics (FX-055)
+    base::os::setDenormalsFlushToZero(true); // the audio thread's numerics
     golden::Channels actual;
     if (auto e = golden::runSubject(c, *subject, actual); ! e.empty())
     {

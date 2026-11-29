@@ -1,4 +1,4 @@
-// Golden harness (spec 05-quality/testing-strategy.md "DSP goldens from the research models"): loads a
+// Golden harness (ported from v1; DSP goldens from the research models): loads a
 // golden case written by tools/golden-gen/gen.py (<case>.json + <case>.in.f32 + <case>.out.f32), runs a Subject over
 // its input in 64-frame blocks and compares the output with the model's.
 //
@@ -10,7 +10,7 @@
 // Parity mode (optional, `--parity`): bit-exact float32 on every sample, except values that are both below FLT_MIN.
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "Json.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -36,7 +36,7 @@ struct GoldenCase
     int windowBegin = 0, windowEnd = 0;
     bool parityExpected = false;
     Tolerance tolerance;
-    juce::var params; // subject-specific (see the model adapter in tools/golden-gen)
+    json::Value params; // subject-specific (see the model adapter in tools/golden-gen)
     std::vector<std::string> inputNames, outputNames;
     Channels input, expected;
     std::vector<std::uint32_t> gainLawBits; // the app gain table the model ran with (empty: none plugged in)
@@ -47,7 +47,7 @@ struct GoldenCase
 // Loads <dir>/<id>.json and its two sample files. Returns "" or a readable error.
 std::string loadCase(const std::filesystem::path& json, GoldenCase& out);
 
-// "" when the golden's plugged gain table equals core::GainLaw::gain() bit for bit, else a readable report.
+// "" when the golden's plugged gain table equals dsp::GainLaw::gain() bit for bit, else a readable report.
 std::string checkGainLaw(const GoldenCase& c);
 
 struct CompareResult

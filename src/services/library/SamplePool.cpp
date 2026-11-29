@@ -1,48 +1,51 @@
+// The sample pool (SamplePool.h).
 #include "services/library/SamplePool.h"
 
-#include "core/audio/SampleBufferStorage.h"
-#include "services/analysis/PeakKernels.h"
+#include "base/os/File.h"
+#include "services/interop/sp16/StockDisk.h"
 #include "services/library/Decoder.h"
-#include "services/library/SidecarStore.h"
-#include "services/store/SampleRefs.h"
+#include "services/library/Locations.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace services::library
 {
-using core::Result;
-using core::audio::SampleBuffer;
+namespace fs = std::filesystem;
+using base::Result;
 
 struct SamplePool::Job
 {
     // in
-    juce::File file;
+    fs::path file;
     bool needContentId = false, reload = false, idOnly = false;
     double engineRate = 44100;
     std::int64_t limitBytes = 0;
-    juce::Time previousModified;
+    fs::file_time_type previousModified {};
     std::int64_t previousSize = -1;
-    Progress* progress = nullptr;
+    std::atomic<float> fraction {0.0f};
+    std::atomic<bool> cancel {false};
     // out
     bool unchanged = false;
-    std::optional<core::Error> error;
+    std::optional<base::Error> error;
     SampleBufferPtr buffer;
-    std::shared_ptr<Overview> overview;
+    std::shared_ptr<const Overview> overview;
     LoadInfo info;
-    juce::Time modified;
+    fs::file_time_type modified {};
     std::int64_t size = 0;
 
     void run()
     {
-        modified = file.getLastModificationTime();
-        size = file.getSize();
         info.file = file;
-        if (! file.existsAsFile())
+        std::error_code ec;
+        if (! fs::is_regular_file(file, ec))
         {
-            error = core::Error{"Sample file not found", file.getFullPathName().toStdString()};
+            error = base::Error {kNotFound, file.string()};
             return;
         }
+        modified = fs::last_write_time(file, ec);
+        size = static_cast<std::int64_t>(fs::file_size(file, ec));
         if (reload && modified == previousModified && size == previousSize)
         {
             unchanged = true;
@@ -50,7 +53,7 @@ struct SamplePool::Job
         }
         if (needContentId)
         {
-            auto id = services::store::contentId(file);
+            auto id = contentIdOfFile(file);
             if (! id)
             {
                 error = id.error();
@@ -60,15 +63,12 @@ struct SamplePool::Job
         }
         if (idOnly)
             return;
-        info.hasMetadata = SidecarStore().tryRead(file, info.metadata);
+        readSidecar();
         DecodeReport report;
         DecodeOptions options;
         options.limitBytes = limitBytes;
-        if (progress != nullptr)
-        {
-            options.cancel = &progress->cancel;
-            options.progress = &progress->fraction;
-        }
+        options.cancel = &cancel;
+        options.progress = &fraction;
         auto decoded = Decoder::decode(file, engineRate, report, options);
         if (! decoded)
         {
@@ -84,26 +84,44 @@ struct SamplePool::Job
         info.loopStart = decoded.value().loopStart;
         info.loopEnd = decoded.value().loopEnd;
         buffer = std::move(decoded.value().buffer);
-        overview = std::make_shared<Overview>(Overview::build(*buffer));
+        overview = std::make_shared<const Overview>(Overview::build(*buffer));
+    }
+
+    // The stock "<sample>.dat" (SampleAdjunctData: bars, BPM), when present and readable.
+    void readSidecar()
+    {
+        const fs::path dat = file.string() + ".dat";
+        std::error_code ec;
+        if (! fs::is_regular_file(dat, ec))
+            return;
+        auto bytes = base::os::readFile(dat.string(), interop::sp16::kMaxWavDatBytes + 1);
+        if (! bytes)
+            return;
+        if (auto parsed = interop::sp16::parseWavDat(bytes.value()))
+        {
+            info.sidecarBpm = parsed.value().bpm > 0 ? parsed.value().bpm : 0.0;
+            info.sidecarBars = parsed.value().bar > 0 ? parsed.value().bar : 0.0;
+        }
     }
 };
 
-Overview Overview::build(const SampleBuffer& b)
+Overview Overview::build(const dsp::SampleBuffer& b)
 {
     Overview o;
     if (b.frames <= 0)
         return o;
     Level level;
-    level.framesPerBin = Overview::kFinestBin;
-    const std::int64_t fpb = level.framesPerBin, bins = (b.frames + fpb - 1) / fpb;
+    level.framesPerBin = kFinestBin;
+    const std::int64_t bins = (b.frames + kFinestBin - 1) / kFinestBin;
     level.min.assign(static_cast<std::size_t>(bins), 0.0f);
     level.max.assign(static_cast<std::size_t>(bins), 0.0f);
     for (std::int64_t bin = 0; bin < bins; ++bin)
     {
         float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
-        const std::int64_t begin = bin * fpb, end = std::min(b.frames, begin + fpb);
+        const std::int64_t begin = bin * kFinestBin, end = std::min(b.frames, begin + kFinestBin);
         for (int c = 0; c < b.channels; ++c)
-            services::analysis::kernels::minMax(b.ch[c] + begin, static_cast<int>(end - begin), lo, hi);
+            for (std::int64_t i = begin; i < end; ++i)
+                lo = std::min(lo, b.ch[c][i]), hi = std::max(hi, b.ch[c][i]);
         level.min[static_cast<std::size_t>(bin)] = lo;
         level.max[static_cast<std::size_t>(bin)] = hi;
     }
@@ -117,11 +135,10 @@ Overview Overview::build(const SampleBuffer& b)
         next.min.resize(n), next.max.resize(n);
         for (std::size_t i = 0; i < n; ++i)
         {
-            const std::size_t a = i * 4, e = std::min(prev.min.size(), a + 4);
-            next.min[i] = *std::min_element(prev.min.begin() + static_cast<std::ptrdiff_t>(a),
-                                            prev.min.begin() + static_cast<std::ptrdiff_t>(e));
-            next.max[i] = *std::max_element(prev.max.begin() + static_cast<std::ptrdiff_t>(a),
-                                            prev.max.begin() + static_cast<std::ptrdiff_t>(e));
+            const auto a = static_cast<std::ptrdiff_t>(i * 4);
+            const auto e = static_cast<std::ptrdiff_t>(std::min(prev.min.size(), i * 4 + 4));
+            next.min[i] = *std::min_element(prev.min.begin() + a, prev.min.begin() + e);
+            next.max[i] = *std::max_element(prev.max.begin() + a, prev.max.begin() + e);
         }
         o.levels.push_back(std::move(next));
     }
@@ -130,127 +147,159 @@ Overview Overview::build(const SampleBuffer& b)
 
 std::int64_t SamplePool::defaultLimitBytes() noexcept
 {
-#if defined(__arm__)
-    return 512ll << 20; // device
-#else
-    return 4ll << 30;
-#endif
+    return sizeof(void*) < 8 ? (512ll << 20) : (4ll << 30); // the unit (32-bit, RAM shared with everything else)
 }
 
-SamplePool::SamplePool(Workers& workers, Resolver resolver, Config config)
-    : workers_(workers), resolve_(std::move(resolver)), config_(config)
-{
-}
+SamplePool::SamplePool(Workers& workers, Config config) : workers_(workers), config_(config) {}
 
 SamplePool::~SamplePool()
 {
     *alive_ = false;
     for (auto& [h, e] : buffers_)
         if (h->refs.load(std::memory_order_acquire) == 0)
-            core::audio::freeSampleBuffer(h);
+            dsp::freeSampleBuffer(h);
 }
 
-void SamplePool::request(const core::model::SampleRef& ref, Done done, Progress* progress)
+SamplePool::Key SamplePool::keyOf(const fs::path& file, double rate)
 {
-    const auto file = resolve_ ? resolve_(ref.path) : std::optional<juce::File>{};
-    if (! file)
-    {
-        LoadInfo info;
-        done(Result<Handle>::failure("Sample file not found", ref.path), info);
-        return;
-    }
-    const std::string id = ref.id;
-    requestFile(
-        *file, id.empty(),
-        [id, done = std::move(done)](Result<Handle> r, const LoadInfo& info)
-        {
-            if (id.empty() || ! info.contentId.empty())
-                return done(std::move(r), info);
-            LoadInfo withId = info;
-            withId.contentId = id;
-            done(std::move(r), withId);
-        },
-        progress);
+    return {file.lexically_normal().string(), std::llround(rate * 1000.0)};
 }
 
-void SamplePool::requestFile(const juce::File& file, bool needContentId, Done done, Progress* progress)
+void SamplePool::later(std::function<void()> fn)
 {
-    const std::string key = file.getFullPathName().toStdString();
-    if (auto it = files_.find(key); it != files_.end())
-    {
-        if (needContentId && it->second.info.contentId.empty())
+    std::weak_ptr<bool> alive = alive_;
+    workers_.post([alive, fn = std::move(fn)] {
+        if (! alive.expired())
+            fn();
+    });
+}
+
+SamplePool::RequestId SamplePool::request(Request r, Done done)
+{
+    const RequestId id = nextId_++;
+    enqueue(id, r, std::move(done));
+    return id;
+}
+
+void SamplePool::enqueue(RequestId id, const Request& r, Done done)
+{
+    const Key key = keyOf(r.file, r.engineRate);
+    auto& flight = inFlight_[key];
+    const bool joinable = flight.job != nullptr && ! flight.job->cancel.load(std::memory_order_relaxed);
+    flight.waiters.push_back({id, std::move(done), r.needContentId});
+    requests_[id] = key;
+    if (joinable)
+        return; // joins the decode in flight (deliver() hashes afterwards if this one needs the id)
+    const auto it = files_.find(key);
+    if (it == files_.end())
+        return start(key, r, false, false);
+    if (r.needContentId && it->second.info.contentId.empty())
+        return start(key, r, false, true); // resident but never hashed: only the hash is missing
+    // Resident: delivered from RAM on the next pump (never inside request()), through a flight without a decode.
+    flight.job = std::make_shared<Job>();
+    flight.job->idOnly = true;
+    flight.job->fraction.store(1.0f);
+    later([this, key, job = flight.job] {
+        auto f = inFlight_.find(key);
+        if (f == inFlight_.end() || f->second.job != job)
+            return;
+        auto waiters = std::move(f->second.waiters);
+        inFlight_.erase(f);
+        const double rate = static_cast<double>(key.second) / 1000.0;
+        auto e = files_.find(key);
+        if (e == files_.end()) // freed meanwhile (purge): decode again for whoever still waits
         {
-            // Resident but never hashed: hash the file (worker), then deliver from RAM.
-            auto job = std::make_shared<Job>();
-            job->file = file, job->needContentId = true, job->idOnly = true;
-            std::weak_ptr<bool> alive = alive_;
-            workers_.run([job] { job->run(); },
-                         [this, alive, job, key, done = std::move(done)]() mutable
-                         {
-                             if (alive.expired())
-                                 return;
-                             auto f = files_.find(key);
-                             if (f == files_.end())
-                                 return requestFile(job->file, true, std::move(done), nullptr);
-                             if (job->error)
-                                 return done(*job->error, f->second.info);
-                             f->second.info.contentId = job->info.contentId;
-                             std::vector<Waiter> w{{std::move(done), true}};
-                             LoadInfo info = f->second.info;
-                             info.cached = true;
-                             deliver(f->second.buffer, info, w);
-                         });
+            for (auto& w : waiters)
+                enqueue(w.id, {fs::path(key.first), rate, w.needContentId}, std::move(w.done));
             return;
         }
-        std::vector<Waiter> w{{std::move(done), needContentId}};
-        LoadInfo info = it->second.info;
+        for (const auto& w : waiters)
+            requests_.erase(w.id);
+        LoadInfo info = e->second.info;
         info.cached = true;
-        deliver(it->second.buffer, info, w);
-        return;
-    }
-    if (auto it = inFlight_.find(key); it != inFlight_.end())
-    {
-        it->second.push_back({std::move(done), needContentId});
-        return;
-    }
-    inFlight_[key].push_back({std::move(done), needContentId});
-    start(file, needContentId, progress, false);
+        deliver(e->second.buffer, info, waiters, rate);
+    });
 }
 
-void SamplePool::start(const juce::File& file, bool needContentId, Progress* progress, bool reload)
+void SamplePool::cancel(RequestId id)
+{
+    const auto r = requests_.find(id);
+    if (r == requests_.end())
+        return;
+    const Key key = r->second;
+    requests_.erase(r);
+    auto f = inFlight_.find(key);
+    if (f == inFlight_.end())
+        return;
+    auto& ws = f->second.waiters;
+    const auto w = std::find_if(ws.begin(), ws.end(), [id](const Waiter& x) { return x.id == id; });
+    if (w == ws.end())
+        return;
+    Done done = std::move(w->done);
+    ws.erase(w);
+    if (ws.empty() && f->second.job && ! f->second.job->reload)
+        f->second.job->cancel.store(true, std::memory_order_relaxed);
+    LoadInfo info;
+    info.file = key.first;
+    if (done)
+        done(Result<SampleHandle>::failure(Decoder::kCancelled), info);
+}
+
+float SamplePool::progress(RequestId id) const
+{
+    const auto r = requests_.find(id);
+    if (r == requests_.end())
+        return 1.0f;
+    const auto f = inFlight_.find(r->second);
+    if (f == inFlight_.end() || ! f->second.job)
+        return 1.0f;
+    return std::clamp(f->second.job->fraction.load(std::memory_order_relaxed), 0.0f, 1.0f);
+}
+
+void SamplePool::start(const Key& key, const Request& r, bool reload, bool idOnly)
 {
     auto job = std::make_shared<Job>();
-    const std::string key = file.getFullPathName().toStdString();
-    job->file = file;
-    job->needContentId = needContentId;
+    job->file = r.file;
+    job->needContentId = r.needContentId;
     job->reload = reload;
-    job->engineRate = config_.engineRate;
-    job->limitBytes = std::max<std::int64_t>(1, config_.limitBytes - residentBytes() + evictableBytes());
-    job->progress = progress;
+    job->idOnly = idOnly;
+    job->engineRate = r.engineRate;
+    job->limitBytes = std::max<std::int64_t>(1, config_.limitBytes - residentBytes() + cachedBytes());
     if (auto it = files_.find(key); reload && it != files_.end())
     {
         job->previousModified = it->second.modified;
         job->previousSize = it->second.size;
     }
+    inFlight_[key].job = job;
     std::weak_ptr<bool> alive = alive_;
     workers_.run([job] { job->run(); },
-                 [this, alive, job, key]
-                 {
+                 [this, alive, job, key] {
                      if (! alive.expired())
                          finish(key, *job);
                  });
 }
 
-void SamplePool::finish(const std::string& key, Job& job)
+void SamplePool::finish(const Key& key, Job& job)
 {
     std::vector<Waiter> waiters;
-    if (auto it = inFlight_.find(key); it != inFlight_.end())
+    if (auto it = inFlight_.find(key); it != inFlight_.end() && it->second.job.get() == &job)
     {
-        waiters = std::move(it->second);
+        waiters = std::move(it->second.waiters);
         inFlight_.erase(it);
     }
-    if (job.unchanged)
+    for (const auto& w : waiters)
+        requests_.erase(w.id);
+    const double rate = static_cast<double>(key.second) / 1000.0;
+    if (job.unchanged) // a reload found the file as it was: whoever joined it gets the resident buffer
+    {
+        if (auto f = files_.find(key); f != files_.end() && ! waiters.empty())
+        {
+            LoadInfo info = f->second.info;
+            info.cached = true;
+            deliver(f->second.buffer, info, waiters, rate);
+        }
         return;
+    }
     if (job.error)
     {
         for (auto& w : waiters)
@@ -258,16 +307,32 @@ void SamplePool::finish(const std::string& key, Job& job)
                 w.done(*job.error, job.info);
         return;
     }
-    Handle buffer = nullptr;
+    if (job.idOnly)
+    {
+        auto f = files_.find(key);
+        if (f == files_.end()) // freed while hashing: decode it again
+        {
+            for (auto& w : waiters)
+                enqueue(w.id, {job.file, rate, w.needContentId}, std::move(w.done));
+            return;
+        }
+        f->second.info.contentId = job.info.contentId;
+        LoadInfo info = f->second.info;
+        info.cached = true;
+        deliver(f->second.buffer, info, waiters, rate);
+        return;
+    }
+
+    const dsp::SampleBuffer* buffer = nullptr;
     const std::uint64_t content = job.buffer->contentId;
     if (auto same = byContent_.find(content); same != byContent_.end())
         buffer = same->second; // the same audio is already resident (another file, or an unchanged reload)
     else
     {
-        const std::size_t bytes = core::audio::sampleBufferBytes(job.buffer.get());
+        const std::size_t bytes = dsp::sampleBufferBytes(job.buffer.get());
         if (! makeRoom(bytes))
         {
-            const core::Error full{"Not enough memory for this sample", std::to_string(bytes) + " bytes needed"};
+            const base::Error full {Decoder::kNoMemory, std::to_string(bytes) + " bytes needed"};
             for (auto& w : waiters)
                 if (w.done)
                     w.done(full, job.info);
@@ -283,7 +348,7 @@ void SamplePool::finish(const std::string& key, Job& job)
         resident_.fetch_add(static_cast<std::int64_t>(bytes), std::memory_order_relaxed);
     }
 
-    Handle old = nullptr;
+    const dsp::SampleBuffer* old = nullptr;
     FileEntry& f = files_[key];
     if (job.reload)
     {
@@ -301,86 +366,79 @@ void SamplePool::finish(const std::string& key, Job& job)
             b->second.replaced = true;
         if (onReplaced)
         {
-            retain(buffer); // keep both alive across the callback
+            const SampleHandle keep = SampleHandle::retain(buffer); // both stay alive across the callback
             onReplaced(old, buffer);
-            core::audio::release(buffer);
         }
     }
-    deliver(buffer, f.info, waiters);
+    deliver(buffer, f.info, waiters, rate);
 }
 
-void SamplePool::deliver(Handle buffer, const LoadInfo& info, std::vector<Waiter>& waiters)
+void SamplePool::deliver(const dsp::SampleBuffer* buffer, const LoadInfo& info, std::vector<Waiter>& waiters,
+                         double rate)
 {
     if (auto b = buffers_.find(buffer); b != buffers_.end())
         b->second.lastUse = ++useClock_;
-    core::audio::retain(buffer); // valid during the callbacks
+    const SampleHandle keep = SampleHandle::retain(buffer); // valid through every callback
     for (auto& w : waiters)
     {
         if (! w.done)
             continue;
         if (w.needContentId && info.contentId.empty())
         {
-            requestFile(info.file, true, std::move(w.done), nullptr); // joined a load that did not hash: hash now
+            enqueue(w.id, {info.file, rate, true}, std::move(w.done)); // joined a load that did not hash: hash now
             continue;
         }
-        w.done(buffer, info);
+        w.done(SampleHandle::retain(buffer), info);
     }
-    core::audio::release(buffer);
 }
 
-void SamplePool::reloadIfChanged(const core::model::SampleRef& ref)
+void SamplePool::reloadIfChanged(const fs::path& file)
 {
-    if (auto file = resolve_ ? resolve_(ref.path) : std::optional<juce::File>{})
-        reloadFileIfChanged(*file);
-}
-
-void SamplePool::reloadFileIfChanged(const juce::File& file)
-{
-    const std::string key = file.getFullPathName().toStdString();
-    auto it = files_.find(key);
-    if (it == files_.end() || inFlight_.count(key) != 0)
-        return;
-    inFlight_[key];
-    start(file, ! it->second.info.contentId.empty(), nullptr, true);
+    const std::string path = file.lexically_normal().string();
+    std::vector<Key> keys;
+    for (const auto& [key, e] : files_)
+        if (key.first == path && inFlight_.count(key) == 0)
+            keys.push_back(key);
+    for (const auto& key : keys)
+    {
+        const auto& e = files_.at(key);
+        start(key, {e.info.file, static_cast<double>(key.second) / 1000.0, ! e.info.contentId.empty()}, true, false);
+    }
 }
 
 void SamplePool::reloadAllIfChanged()
 {
-    std::vector<juce::File> files;
+    std::vector<fs::path> files;
     for (const auto& [key, e] : files_)
-        files.push_back(e.info.file);
+        if (files.empty() || files.back() != fs::path(key.first))
+            files.emplace_back(key.first);
     for (const auto& f : files)
-        reloadFileIfChanged(f);
+        reloadIfChanged(f);
 }
 
-const Overview& SamplePool::overview(Handle h) const
+const Overview& SamplePool::overview(const dsp::SampleBuffer* h) const
 {
     static const Overview empty;
     const auto it = buffers_.find(h);
     return it != buffers_.end() && it->second.overview ? *it->second.overview : empty;
 }
 
-SamplePool::Handle SamplePool::find(const juce::File& file) const
+const dsp::SampleBuffer* SamplePool::find(const fs::path& file, double engineRate) const
 {
-    const auto it = files_.find(file.getFullPathName().toStdString());
+    const auto it = files_.find(keyOf(file, engineRate));
     return it != files_.end() ? it->second.buffer : nullptr;
 }
 
-std::optional<juce::File> SamplePool::fileOf(Handle h) const
+bool SamplePool::uses(const fs::path& file) const
 {
+    const std::string path = file.lexically_normal().string();
     for (const auto& [key, e] : files_)
-        if (e.buffer == h)
-            return e.info.file;
-    return std::nullopt;
+        if (key.first == path && e.buffer->refs.load(std::memory_order_acquire) > 0)
+            return true;
+    return false;
 }
 
-bool SamplePool::uses(const juce::File& file) const
-{
-    const Handle h = find(file);
-    return h != nullptr && h->refs.load(std::memory_order_acquire) > 0;
-}
-
-std::int64_t SamplePool::evictableBytes() const
+std::int64_t SamplePool::cachedBytes() const
 {
     std::int64_t total = 0;
     for (const auto& [h, e] : buffers_)
@@ -389,7 +447,7 @@ std::int64_t SamplePool::evictableBytes() const
     return total;
 }
 
-void SamplePool::freeBuffer(Handle h)
+void SamplePool::freeBuffer(const dsp::SampleBuffer* h)
 {
     const auto it = buffers_.find(h);
     if (it == buffers_.end())
@@ -400,18 +458,24 @@ void SamplePool::freeBuffer(Handle h)
         byContent_.erase(c);
     for (auto f = files_.begin(); f != files_.end();)
         f = f->second.buffer == h ? files_.erase(f) : std::next(f);
-    core::audio::freeSampleBuffer(h);
+    dsp::freeSampleBuffer(h);
+}
+
+const dsp::SampleBuffer* SamplePool::oldestUnreferenced() const
+{
+    const dsp::SampleBuffer* oldest = nullptr;
+    std::uint64_t when = ~std::uint64_t {0};
+    for (const auto& [h, e] : buffers_)
+        if (h->refs.load(std::memory_order_acquire) == 0 && e.lastUse < when)
+            oldest = h, when = e.lastUse;
+    return oldest;
 }
 
 bool SamplePool::makeRoom(std::size_t bytes)
 {
     while (residentBytes() + static_cast<std::int64_t>(bytes) > config_.limitBytes)
     {
-        Handle oldest = nullptr;
-        std::uint64_t when = ~std::uint64_t{0};
-        for (const auto& [h, e] : buffers_)
-            if (h->refs.load(std::memory_order_acquire) == 0 && e.lastUse < when)
-                oldest = h, when = e.lastUse;
+        const dsp::SampleBuffer* oldest = oldestUnreferenced();
         if (oldest == nullptr)
             return false;
         freeBuffer(oldest);
@@ -421,12 +485,12 @@ bool SamplePool::makeRoom(std::size_t bytes)
 
 std::size_t SamplePool::collect()
 {
-    const std::uint64_t zero = core::audio::zeroReleaseCount();
+    const std::uint64_t zero = dsp::zeroReleaseCount();
     if (zero == lastZeroCount_)
         return 0;
     lastZeroCount_ = zero;
     std::size_t freed = 0;
-    std::vector<Handle> replaced;
+    std::vector<const dsp::SampleBuffer*> replaced;
     std::int64_t cached = 0;
     for (const auto& [h, e] : buffers_)
         if (h->refs.load(std::memory_order_acquire) == 0)
@@ -436,20 +500,25 @@ std::size_t SamplePool::collect()
             else
                 cached += static_cast<std::int64_t>(e.bytes);
         }
-    for (Handle h : replaced)
+    for (const auto* h : replaced)
         freeBuffer(h), ++freed;
     while (cached > config_.cacheBytes)
     {
-        Handle oldest = nullptr;
-        std::uint64_t when = ~std::uint64_t{0};
-        for (const auto& [h, e] : buffers_)
-            if (h->refs.load(std::memory_order_acquire) == 0 && e.lastUse < when)
-                oldest = h, when = e.lastUse;
+        const dsp::SampleBuffer* oldest = oldestUnreferenced();
         if (oldest == nullptr)
             break;
-        cached -= static_cast<std::int64_t>(buffers_[oldest].bytes);
+        cached -= static_cast<std::int64_t>(buffers_.at(oldest).bytes);
         freeBuffer(oldest), ++freed;
     }
+    return freed;
+}
+
+std::size_t SamplePool::purge()
+{
+    std::size_t freed = 0;
+    while (const dsp::SampleBuffer* h = oldestUnreferenced())
+        freeBuffer(h), ++freed;
+    lastZeroCount_ = dsp::zeroReleaseCount();
     return freed;
 }
 } // namespace services::library

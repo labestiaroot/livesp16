@@ -93,3 +93,49 @@ sequenceDiagram
   - Every `key=value` line in `<stick>/livesp16.conf` exported as `LIVESP16_<KEY>`.
   - `/root/data` bind-mounted to `<stick>/livesp16-data/` (**zero internal NAND writes**); binary copied to and executed from a RAM disk so accidental USB stick removal never crashes running code.
   - On exit (when not entering hardware Standby), `livesp16` resets `/dev/fb0` to page `0` (`yoffset = 0`, black), releases ALSA (`SSI3 -> SSI2 -> SSI1`) and `/dev/subucom_spi0.1`, allowing `bootmenu` to return cleanly to the menu without visual corruption.
+
+---
+
+## 5. Fast Build Architecture (`ci/fast-builds` — CI & Local WSL2 Cross-Toolchain + SSH Deploy)
+
+```mermaid
+flowchart LR
+    GH["GitHub Actions ci.yml"] -->|"Stage 3: ccache + zstd\nBuildx scope=toolchain-v2"| IMG["sp16-toolchain:v2-gcc13\n/opt/sp16 armel glibc 2.13"]
+    IMG -->|"workflow_dispatch\nexport_toolchain=true"| TAR["Artifact: sp16-toolchain-linux-x86_64\nsp16-toolchain-v2-gcc13.tar.zst"]
+    TAR -->|"One-time unpack\n/opt/sp16"| WSL["WSL2 Ubuntu-24.04 x86_64\nNinja + ccache on ext4"]
+    WSL -->|"check-glibc.sh + gen_app_info.py --check"| ELF["Verified armel ELF\nGLIBC <= 2.13 + AINF"]
+    ELF -->|"ssh root@${SP16_IP}\nctl update livesp16"| UNIT["SP-16 Hardware\nbootmenu HTTP/SSH Runtime"]
+```
+
+### 5.1 GitHub Actions CI (`.github/workflows/ci.yml` + `toolchain/Dockerfile` Stage 3)
+
+- **Desktop & Headless Matrix (`jobs.build` on `ubuntu-24.04`):**
+  - Matrix presets: `[linux-gcc, linux-clang, headless]` (Ninja generator via [`CMakePresets.json`](../../CMakePresets.json)).
+  - Installs `ccache` alongside `ninja-build`, ALSA, X11, and EGL/GLES headers, then restores/saves compiler cache via `hendrikmuhs/ccache-action@v1.2` (`key: ${{ matrix.preset }}`, `max-size: 1G`).
+  - Configures with `CCACHE_COMPILERCHECK=content` and `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`, prints `ccache -s` after `cmake --build`, runs `ctest --preset ${{ matrix.preset }} --parallel "$(nproc)"`, and executes `scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none`.
+- **Docker Toolchain Image (`toolchain/Dockerfile` Stage 3):**
+  - Stage 1 (`sysroot`: Debian `wheezy` `armel` `eglibc 2.13` + multiarch relative symlinks) and Stage 2 (`gcc`: `binutils 2.42` + `gcc 13.3.0` `--with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=neon --with-float=softfp --with-mode=thumb --with-glibc-version=2.13`) remain untouched so the Buildx GHA layer cache (`cache-from`/`cache-to: type=gha,scope=toolchain-v2` for `sp16-toolchain:v2-gcc13`) stays hot.
+  - Stage 3 (`FROM debian:bookworm-slim`) adds `ccache` and `zstd` via `apt-get install`, installs [`cross.cmake`](../../toolchain/cross.cmake) to `/opt/sp16/cross.cmake`, and installs [`check-glibc.sh`](../../toolchain/check-glibc.sh) + [`sp16-pkg-config`](../../toolchain/sp16-pkg-config) under `/usr/local/bin/`.
+- **Cross-Build Job (`jobs.armel` — `unit-armel`) & On-Demand Toolchain Export:**
+  - Restores/saves cache via `hendrikmuhs/ccache-action@v1.2` (`key: unit-armel`, `max-size: 1G`).
+  - Runs `docker run --rm` mounting `"${{ github.workspace }}":/w` and `"$CCACHE_HOST_DIR":/ccache` (`CCACHE_HOST_DIR="${CCACHE_DIR:-$HOME/.cache/ccache}"`), setting `CCACHE_DIR=/ccache`, `CCACHE_BASEDIR=/w`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, `CCACHE_MAXSIZE=1G`, and running `trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT`.
+  - Configures and builds `unit-armel` with `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache` and `-j"$(nproc)"`, prints `ccache -s`, and runs `sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16` (`<= GLIBC_2.13`) + `python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16` (verifies `.note.appinfo` `"AINF"`).
+  - **On-Demand Export (`workflow_dispatch` boolean input `export_toolchain`, default `false`):** When `github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true`, packs `/opt/sp16` inside `sp16-toolchain:v2-gcc13` via `tar -I "zstd -T0 -6" -cf /w/sp16-toolchain-v2-gcc13.tar.zst -C /opt sp16` (with `chown` in `trap EXIT`) and uploads artifact `sp16-toolchain-linux-x86_64` (`retention-days: 7`).
+
+### 5.2 Local WSL2 Cross-Build & Live Ethernet/SSH Iterate Loop
+
+- **One-Time WSL2 Host Setup (`Ubuntu-24.04`, x86_64, `glibc >= 2.39`):**
+  - Extract the `sp16-toolchain-linux-x86_64` tarball (`sp16-toolchain-v2-gcc13.tar.zst`) to `/opt/sp16` (providing `arm-linux-gnueabi-gcc` 13.3.0, `binutils` 2.42, `wheezy` `armel` sysroot, and `cross.cmake`).
+  - Install `/usr/local/bin/sp16-pkg-config` (wrapping `PKG_CONFIG_SYSROOT_DIR=/opt/sp16/sysroot` and `arm-linux-gnueabi` `PKG_CONFIG_LIBDIR` so [`cross.cmake`](../../toolchain/cross.cmake) isolates target pkg-config queries) plus `ccache`, `zstd`, `ninja-build`, `cmake`, and `python3`.
+- **Persistent Linux `ext4` Build Tree:**
+  - Keep the Ninja + `ccache` build directory on native WSL2 `ext4` (e.g. `/home/<user>/livesp16-v2-build/unit-armel`) rather than `/mnt/*` 9P mounts, configuring with `unit-armel` (`APP_PLATFORM=imx6`, `CMAKE_BUILD_TYPE=Release`, `APP_BUILD_TESTS=OFF`), `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`, and `CCACHE_COMPILERCHECK=content`.
+- **Pre-Deploy Verification & Live SSH Streaming Deploy (Zero USB Stick Cycling):**
+  1. Verify ABI & ELF metadata before every unit upload:
+     ```sh
+     sh toolchain/check-glibc.sh /home/<user>/livesp16-v2-build/unit-armel/src/app/livesp16
+     python3 tools/gen/gen_app_info.py --check /home/<user>/livesp16-v2-build/unit-armel/src/app/livesp16
+     ```
+  2. Stream the verified `livesp16` ELF directly over Ethernet/SSH into the running `bootmenu` HTTP/SSH runtime on the unit (`INV-FW-03`: always parameterize `${SP16_IP}`):
+     ```sh
+     ssh root@${SP16_IP} "ctl update livesp16" < /home/<user>/livesp16-v2-build/unit-armel/src/app/livesp16
+     ```

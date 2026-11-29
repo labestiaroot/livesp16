@@ -1,1243 +1,600 @@
 #include "engine/Engine.h"
 
-#include "core/audio/PluginNode.h"
-#include "core/util/GainLaw.h"
-#include "core/util/Realtime.h"
-#include "engine/fx/EffectRegistry.h"
-#include "engine/fx/EffectRegistryOrder.h"
-#include "engine/voice/VoiceSwaps.h"
+#include "dsp/SampleBuffer.h"
+#include "fx/FxMode.h"
+
+#include "engine/seq/FxLocks.h"
+#include "fx/EffectRegistry.h"
 
 #include <algorithm>
 #include <cstring>
-#include <variant>
 
 namespace engine
 {
-namespace
+Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
+    : fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()), // rt-ok: constructor
+      fxScenes_(*fxScenesStore_)
 {
-using T = bridge::ParamTarget;
-constexpr auto targetAt(T first, int field) noexcept
-{
-    return static_cast<T>(static_cast<int>(first) + field);
-}
-constexpr int fieldOf(T target, T first) noexcept
-{
-    return static_cast<int>(target) - static_cast<int>(first);
-}
-static_assert(static_cast<int>(T::EnvFirst) - static_cast<int>(T::PlaybackFirst) ==
-              static_cast<int>(voice::PlaybackField::Count));
-static_assert(static_cast<int>(T::TrackFirst) - static_cast<int>(T::EnvFirst) ==
-              static_cast<int>(modulation::AmpEnvField::Count));
-static_assert(static_cast<int>(T::PadFirst) - static_cast<int>(T::TrackFirst) ==
-              static_cast<int>(trigger::TrackField::Count));
-static_assert(static_cast<int>(T::PreviewVolume) - static_cast<int>(T::PadFirst) ==
-              static_cast<int>(trigger::PadField::Count));
-static_assert(static_cast<int>(T::LfoLast) - static_cast<int>(T::LfoFirst) + 1 ==
-              static_cast<int>(modulation::LfoField::Count));
-constexpr std::string_view kPlaybackIds[] = {"playback.pitch",   "playback.start", "playback.loopStart",
-                                             "playback.length",  "playback.loop",  "playback.timeStretch",
-                                             "playback.reverse", "playback.bypass"};
-static_assert(std::size(kPlaybackIds) == static_cast<std::size_t>(voice::PlaybackField::Count));
-
-// The ribbon's PITCH / USER / pitch-bend contributions go into the LFO's ModMatrix (Engine::modMatrix(), applied once
-// per block after step 6). The call is resolved at compile time: a no-op while the engine has no matrix, wired
-// automatically when it has one (tests/unit/ribbon/test_ribbon_wiring.cpp checks it).
-template <class E> void publishRibbon(E& engine) noexcept
-{
-    if constexpr (requires { engine.modMatrix(); })
-        engine.ribbon().publish(engine.modMatrix());
-}
-
-void destroyRackCellConfig(const void* object) noexcept
-{
-    delete static_cast<const rack::NestedCellConfig*>(object); // rt-ok: message-thread RetireQueue destroyer
-}
-
-void destroySidechainConfig(const void* object) noexcept
-{
-    delete static_cast<const SidechainConfig*>(object); // rt-ok: message-thread RetireQueue destroyer
-}
-
-void destroyTrackSwapBatch(const void* batch) noexcept
-{
-    delete static_cast<const TrackSwapBatch*>(batch); // rt-ok: message-thread RetireQueue destroyer
-}
-} // namespace
-
-Engine::Engine(const EngineSetup& setup, const EngineOptions& options) : options_(options)
-{
-    if (setup.resolveParam)
-    {
-        static constexpr struct
-        {
-            const char* id;
-            T target;
-        } kBindings[] = {
-            {"track.volume", T::TrackVolume},
-            {"track.pan", T::TrackPan},
-            {"track.sendAmount", T::TrackSendAmount},
-            {"track.mute", T::TrackMute},
-            {"track.solo", T::TrackSolo},
-            {"track.sendChannel", T::TrackSendChannel},
-            {"track.muteMode", T::TrackMuteMode},
-            {"mixer.masterVolume", T::MasterVolume},
-            {"mixer.sendReturnVolume", T::SendReturnVolume},
-            {"mixer.headphoneVolume", T::HeadphoneVolume},
-            {"mixer.softLimiter", T::InputSoftLimiter},
-            {"mixer.masterLimiter", T::MasterLimiter},
-            {"mixer.outputTrim", T::OutputTrim},
-            {"scene.queue", T::SceneQueue}, // scene.* (scene.cpp)
-            {"project.patternQuantize", T::PatternQuantize},
-            {"scene.switchMode", T::SceneSwitchMode},
-            {"scene.bpm", T::SceneBpm},
-            {"scene.bpmPolicy", T::SceneBpmPolicy},
-            {"pattern.length", T::PatternLength},
-            {"pattern.mutes", T::PatternMutes},
-            {"pattern.solos", T::PatternSolos},
-        };
-        for (const auto& b : kBindings)
-            params_.bind(setup.resolveParam(b.id), b.target);
-        // The voice, envelope, track/scale and pad-routing parameters, and the preview volume. An id the
-        // registry does not know (yet) resolves to an invalid ParamId and stays unbound.
-        for (const auto id : kPlaybackIds)
-            if (const auto f = voice::playbackFieldOf(id); f != voice::PlaybackField::Count)
-                params_.bind(setup.resolveParam(id), targetAt(T::PlaybackFirst, static_cast<int>(f)));
-        for (const auto& p : modulation::kAmpEnvParamIds)
-            params_.bind(setup.resolveParam(p.id), targetAt(T::EnvFirst, static_cast<int>(p.field)));
-        for (const auto& p : trigger::kTrackParamIds)
-            params_.bind(setup.resolveParam(p.id), targetAt(T::TrackFirst, static_cast<int>(p.field)));
-        for (const auto& p : trigger::kPadParamIds)
-            params_.bind(setup.resolveParam(p.id), targetAt(T::PadFirst, static_cast<int>(p.field)));
-        params_.bind(setup.resolveParam("browse.previewVolume"), T::PreviewVolume);
-        for (int i = 0; i < static_cast<int>(transport::TransportParam::Count); ++i)
-            params_.bind(setup.resolveParam(transport::kParamIds[i]),
-                         static_cast<T>(static_cast<int>(T::TransportTempo) + i));
-        for (const auto& p : modulation::kLfoParamIds)
-            params_.bind(setup.resolveParam(p.id), targetAt(T::LfoFirst, static_cast<int>(p.field)));
-    }
-    // Every type of the built-in registry in every slot (all feature flags: the UI decides what
-    // it lists; engine::fx::engineTypes gives the same lists to whoever maps ids to type indices), routed by the
-    // ParamSpec ids of the registry. Allocates here and in prepare(), message thread only.
-    if (! setup.paramIds.empty())
-    {
-        const auto& registry = fx::EffectRegistry::builtin();
-        const auto flags = fx::allFeatureFlags(registry);
-        fxBank_.build(registry, setup.paramIds, flags, setup.fxInternalIndex);
-        const auto& routes = fxBank_.routes();
-        for (std::size_t i = 0; i < routes.size(); ++i)
-        {
-            const core::ParamId id{static_cast<std::uint16_t>(i)};
-            if (routes.find(id).kind != fx::FxRoute::Kind::None)
-                params_.bind(id, T::Fx);
-        }
-        // Every scene starts from the bank's stored defaults (the FX values of scenes other than the current
-        // one are kept here, the bank ignores them).
-        fxScenes_.types = static_cast<int>(
-            std::max({fxBank_.insertTypes().size(), fxBank_.sendTypes().size(), fxBank_.masterTypes().size()}));
-        fxScenes_.stored.assign(static_cast<std::size_t>(scene::kScenes) * fx::kFxSlots *
-                                    static_cast<std::size_t>(fxScenes_.types) * 6,
-                                0.0f);
-        for (int sc = 0; sc < scene::kScenes; ++sc)
-        {
-            fxScenes_.scene[static_cast<std::size_t>(sc)].scene = static_cast<std::uint8_t>(sc);
-            for (int sl = 0; sl < fx::kFxSlots; ++sl)
-                for (int t = 0; t < fxScenes_.types; ++t)
-                    for (int k = 0; k < 6; ++k)
-                        fxScenes_.at(sc, sl, t)[k] = fxBank_.stored(sl, t, k);
-        }
-    }
-    testTone_.setEnabled(options.testTone);
-    testToneAllowed_ = options.testTone;
-    acceptSwaps(scene::kChainSlot.kind, &scene::destroyChainPlan);             // step 5's pattern chain
-    acceptSwaps(scene::kArrangementSlot.kind, &scene::destroyArrangementPlan); // step 5's song
-    arrangement_.bindParams(setup.resolveParam, params_);                      // arrangement.play / loop / start
-    voice::acceptVoiceSwaps(*this); // SwapSlot::TrackSample / Preview (the sample library posts them)
-    voice::acceptSliceSwaps(*this); // SwapSlot::SliceMap (the app posts one table per edit)
-    for (int t = 0; t < kTracks; ++t)
-        sources_[static_cast<std::size_t>(t)].attach(&env_, t);
-    triggerRouter_.attach(sources_, &mixer_);
-    triggerRouter_.setSlicePads(&slicePads_); // SLICE pad mode
-    // Step 6's patterns (SwapSlot::Pattern objects), engine events, the router's live hits, seq.* params.
-    acceptSwaps(SwapSlot::Pattern, &sequencer::destroyPattern);
-    sequencer_.attach(swaps_, feeds_, triggerRouter_);
-    sequencer_.bindParams(setup.resolveParam, params_);
-    ribbon_.bindParams(setup.resolveParam); // ribbon.* → ParamTarget::Ribbon
-    for (int i = 0; i < ribbon::RibbonEngine::kParams; ++i)
-        params_.bind(ribbon_.paramId(i), T::Ribbon);
-    perf_.bindParams(setup.resolveParam, params_); // seq.retrigCount / retrigSpeed / transpose
-    afs_.bindParams(setup.resolveParam);           // afs.* → ParamTarget::Afs
-    for (int i = 0; i < afs::AnalogFilterSlot::kParams; ++i)
-        params_.bind(afs_.paramId(i), T::Afs);
-    router_.bindParams(setup.resolveParam, params_); // routing.* → ParamTarget::Routing
-    if (setup.resolveParam) // render.muteLive (REN-005), offered to Engine::apply before the routing ids
-    {
-        renderMuteId_ = setup.resolveParam("render.muteLive");
-        renderOfflineId_ = setup.resolveParam("render.offline");
-        params_.bind(renderMuteId_, T::Routing);
-        params_.bind(renderOfflineId_, T::Routing);
-    }
-    sampling_.bindParams(setup.resolveParam, params_); // sampling.* / live.* → ParamTarget::Sampling
-    acceptSwaps(SwapSlot::LiveTake, &core::sampling::releaseCaptureHub); // the capture hub (15/15)
-    acceptSwaps(SwapSlot::RackCellSample, &voice::releaseSlotBuffer);
-    acceptSwaps(SwapSlot::RackCellConfig, &destroyRackCellConfig);
-    acceptSwaps(SwapSlot::LooperBuffer, &looper::destroyLooperBuffer);
-    for (auto kind : {SwapSlot::TrackPlugin, SwapSlot::InsertPlugin1, SwapSlot::InsertPlugin2, SwapSlot::BusPlugin,
-                      SwapSlot::MidiFxPlugin1, SwapSlot::MidiFxPlugin2, SwapSlot::MidiFxPlugin3})
-        acceptSwaps(kind, &core::audio::releasePluginNode);
-    acceptSwaps(SwapSlot::SidechainRoute, &destroySidechainConfig);
-    acceptSwaps(SwapSlot::TrackSwapBatch, &destroyTrackSwapBatch);
-    bridge_.attachCpuViewFlag(&load_.cpuViewVisibleFlag());
-    afs_.setInvertReturn(setup.afsInvertReturn);
-    mixer_.setTrimInMaster(false); // step 13 trims every output (MIX-023)
-    // midi.* → ParamTarget::Midi, the FX page positions of CC 46–51 / 63–68, the objects MIDI drives.
-    midi_.bindParams(setup.resolveParam, params_);
-    midi_.buildFxPages(fxBank_, setup.resolveParam);
-    midiHooks_.attach(*this);
-    midi_.attach({&triggerRouter_, &transport_, &sceneSwitch_.switcher, &arrangement_, &ribbon_, &perf_, &midiHooks_,
-                  &midiHooks_, &MidiHooks::pitchPreserving, this});
-    toggle_.bindParams(setup.resolveParam); // ext.toggle.track → ParamTarget::Ext (TRK-012)
-    if (toggle_.paramId().valid())
-        params_.bind(toggle_.paramId(), T::Ext);
-    preview_.setGain(core::GainLaw::gain(50)); // browse.previewVolume's default (0–127 GainLaw index)
-    modSink_.attach(&params_, &m1_, &mixer_);  // the track destinations of the ModMatrix
-    prepare(44100.0, 512);                     // usable before the device prepares it (tests, render)
+    b_ = std::make_unique<BlockBuffers>();                    // rt-ok: constructor
+    inputTap_ = std::make_unique<base::capture::CaptureRing>(); // rt-ok: constructor
+    inputTap_->allocate(kInputTapFrames);                       // rt-ok: constructor (no memory: no tap, never a reading)
+    inCollect_ = std::make_unique<std::array<Block, kInputs>>(); // rt-ok: constructor
+    inReady_ = std::make_unique<std::array<Block, kInputs>>();   // rt-ok: constructor
+    outBlock_ = std::make_unique<std::array<Block, kOutputs>>(); // rt-ok: constructor
+    midi_.attach(this);
 }
 
 Engine::~Engine()
 {
-    // Message thread, the device stopped: free what the audio thread no longer owns, then what is still installed.
-    bridge_.drainAll();
-    if (hasCarry_)
-        if (const auto* s = std::get_if<ObjectSwap>(&carry_); s != nullptr && s->object != nullptr)
-            if (const auto destroy = swaps_.destroyer(s->slot.kind))
-                destroy(s->object);
-    hasCarry_ = false;
-    swaps_.clear();
+    for (auto& sc : samples_)
+        for (auto*& b : sc)
+        {
+            if (b != nullptr)
+                dsp::release(b);
+            b = nullptr;
+        }
 }
 
-void Engine::prepare(double sampleRate, int maxDeviceFrames)
+void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (allocates)
 {
-    (void)maxDeviceFrames; // the adapter serves any period from the fixed block: nothing scales with it
-    sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
-    midi_.prepare(sampleRate_); // steps 2 + 7
-    transport_.prepare(sampleRate_);
-    sync_.prepare(sampleRate_);
-    sceneSwitch_.prepare(sampleRate_);
-    sequencer_.prepare(sampleRate_);
-    perf_.prepare(sampleRate_);
-    for (auto& t : tracks_)
-        t.prepare(sampleRate_);
-    send_.prepare(sampleRate_);
-    masterFx_.prepare(sampleRate_);
-    masterOut_.prepare(sampleRate_);
-    router_.prepare(sampleRate_);
-    sampling_.prepare(sampleRate_);
-    output_.prepare(sampleRate_);
-    testTone_.prepare(sampleRate_);
-    mixer_.prepare(sampleRate_, kBlockFrames);
-    env_.prepare(sampleRate_);
-    const int scene = triggerRouter_.scene();
+    config_ = config;
+    const double fs = config.sampleRate > 0.0 ? config.sampleRate : base::kEngineRate;
+    config_.sampleRate = fs;
+    transport_.prepare(fs);
+    preview_.prepare(fs);
+    switcher_.reset();
+    sequencer_.prepare(fs);
+    perf_.prepare(fs);
+    perf_.setSequencer(&sequencer_);
+    sources_.prepare(fs, kBlockFrames);
+    sources_.setContext(&ctx_);
+    stretch_.prepare(fs, kBlockFrames); // the selected backend's 16 stretchers (allocates)
+    for (int t = 0; t < kTracks; ++t)
+        sources_.sample(t).voice().attachStretch(&stretch_, t);
+    mixer_.prepare(fs, kBlockFrames);
+    mixer_.setTrimInMaster(false); // the output stage trims every logical output (MIX-023)
+    router_.attach(&sources_, &mixer_);
+    router_.prepare();
+    router_.setSlicePads(&slicePads_);
+    // Recording (PAD-005, SEQ-013): live hits reach the sequencer's recorder; its RecordedHit / ErasedStep events go
+    // out through the engine's event queue (domain::Recorder writes them into the pattern).
+    router_.setLiveHitSink(&sequencer_);
+    sequencer_.setEventSink(&events_);
+    matrix_.prepare();
+    lfos_.prepare(fs);
+    modSink_.attach(&sources_, &mixer_);
+    ribbon_.prepare(fs);
+    fx_.build(::fx::EffectRegistry::builtin(), {}, config.fxInstances);
+    fx_.prepare(fs, kBlockFrames);
+    slots_.attach(&sources_, &fx_, &mixer_);
+    outputs_.prepare(fs);
+    outputs_.setTopology(config.topology);
+    afs_.prepare(fs);
+    sampling_.prepare(fs);
+    midi_.prepare(fs);
+    framesOut_ = 0;
+    ctx_ = {};
+    ctx_.sampleRate = fs;
+    inFill_ = 0;
+    inPresentCollect_.fill(false);
+    inPresentReady_.fill(false);
+    outValid_.fill(false);
+    outPos_ = kBlockFrames;
+}
+
+// ---- the scene mirror ----
+
+void Engine::installScene(const scene::SceneImage& im) noexcept
+{
+    const int s = im.scene & (kScenes - 1);
+    const base::Scope sceneScope = base::Scope::ofScene(base::SceneIndex {s});
     for (int t = 0; t < kTracks; ++t)
     {
-        auto& src = sources_[static_cast<std::size_t>(t)];
-        src.prepare(sampleRate_, kBlockFrames);
-        src.setPlayback(m1_.playback.at(scene, t));
-        env_.setParams(t, m1_.envParams[scene][t], transport_.effectiveBpm());
+        const auto& tr = im.tracks[static_cast<std::size_t>(t)];
+        using F = notes::TrackField;
+        router_.setTrackParam(s, t, F::Type, static_cast<float>(tr.type));
+        router_.setTrackParam(s, t, F::TriggerMode, static_cast<float>(tr.triggerMode));
+        router_.setTrackParam(s, t, F::ChokeGroup, tr.chokeGroup);
+        router_.setTrackParam(s, t, F::Input, tr.input);
+        router_.setTrackParam(s, t, F::ScaleType, tr.scaleType);
+        router_.setTrackParam(s, t, F::KeyShift, tr.keyShift);
+        router_.setTrackParam(s, t, F::ScaleArea, tr.scaleArea);
+        router_.setTrackParam(s, t, F::MidiScaleType, tr.midiScaleType);
+        router_.setTrackParam(s, t, F::MidiScaleRoot, tr.midiScaleRoot);
+        router_.setTrackParam(s, t, F::MidiScaleArea, tr.midiScaleArea);
+        router_.setTrackParam(s, t, F::MidiNote1, tr.midiNote);
+        router_.setTrackParam(s, t, F::Transpose, tr.transpose);
+        mixer_.setStrip(s, t, tr.strip, 0);
+        lfos_.setParams(s, t, tr.lfo);
+        perf_.setRetrig(s, t, tr.retrig.count, tr.retrig.speedIndex);
+        sequencer_.setGateSteps(s, t, tr.gateSteps);
+        sequencer_.setTrackOffset(s, t, tr.offset24);
+        const base::Scope ts = base::Scope::ofTrack(base::SceneIndex {s}, base::TrackIndex {t});
+        outputs_.set(mix::RoutingParam::OutAssign, ts, tr.outAssign);
+        outputs_.set(mix::RoutingParam::ThruBypass, ts, tr.thruBypass ? 1.0f : 0.0f);
+        playback_.at(s, t) = tr.playback;
+        midi_.setTrack(s, t, tr.midi);
+        env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = tr.env;
     }
-    triggerRouter_.prepare(sampleRate_, kBlockFrames);
-    ribbon_.prepare(sampleRate_);
-    preview_.prepare(sampleRate_);
-    stretch_.prepare(sampleRate_, kBlockFrames); // the selected backend's 16 stretchers (allocates)
-    for (int t = 0; t < kTracks; ++t)
-        sources_[static_cast<std::size_t>(t)].voice().attachStretch(&stretch_, t);
-    fxBank_.prepare(sampleRate_, kBlockFrames); // every effect instance's buffers (message thread, device stopped)
-    modMatrix_.prepare(kTracks, modulation::kModDestsPerTrack); // fixed arrays: no allocation
-    lfo_.prepare(sampleRate_);
-    afs_.prepare(sampleRate_, kBlockFrames); // both processors (message thread, device stopped)
-    mixerHooks_ = {};
-    buffers_ = {};
-    for (auto& b : input_)
-        b.clear();
-    inputFill_ = 0;
-    inputSeen_ = false;
-    blockPos_ = kBlockFrames; // the first process() renders a block at once
-    feeds_.meters().reset();
-    load_.prepare(sampleRate_, kBlockFrames);
-    budgetGovernor_.prepare();
-    rack_.prepare(sampleRate_);
-    seq128_.prepare(sampleRate_);
-    padMod_.prepare(sampleRate_);
-    scatter_.prepare(sampleRate_, kBlockFrames);
-    looper_.prepare(sampleRate_, 0); // allocated on demand via SwapSlot::LooperBuffer or explicit prepare
-    inputBpm_.prepare(sampleRate_);
-    installedLooperBuf_ = nullptr;
-    installedRackCfg_.fill(nullptr);
-    installedRackSample_.fill(nullptr);
+    for (int p = 0; p < seq::kPatterns; ++p)
+    {
+        switcher_.setPatternLength(s, p, im.patternLength[static_cast<std::size_t>(p)]);
+        switcher_.setPatternMuteSolo(s, p, im.patternMute[static_cast<std::size_t>(p)],
+                                     im.patternSolo[static_cast<std::size_t>(p)]);
+    }
+    switcher_.setSceneBpm(s, im.bpm);
+    outputs_.set(mix::RoutingParam::AssignMode, sceneScope, static_cast<float>(im.assignMode));
+    outputs_.set(mix::RoutingParam::HeadphoneCue, sceneScope, im.headphoneCue);
+    afsScenes_[static_cast<std::size_t>(s)] = im.afs;
+    fxScenes_[static_cast<std::size_t>(s)] = im.fx;
+    fxScenes_[static_cast<std::size_t>(s)].scene = static_cast<std::uint8_t>(s);
+    installedScenes_ = static_cast<std::uint16_t>(installedScenes_ | 1u << s);
+    if (s == currentScene())
+        activateScene(s);
 }
 
-void Engine::process(float* const* out, int numChannels, int numFrames) noexcept
+void Engine::activateScene(int s) noexcept
 {
-    std::array<float*, 2 * stages::kPorts> pairs{};
-    const int n = std::clamp(numChannels, 0, 2 * stages::kPorts);
-    for (int c = 0; c < n; ++c)
-        pairs[static_cast<std::size_t>(c)] = out[c];
-    process(AudioIO{pairs.data(), (n + 1) / 2, nullptr, 0, numFrames, 0});
+    s &= kScenes - 1;
+    for (int t = 0; t < kTracks; ++t)
+    {
+        auto& src = sources_.sample(t);
+        src.setSample(samples_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]);
+        src.setPlayback(playback_.at(s, t));
+        sources_.envelopes().setParams(t, env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)],
+                                       ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
+    }
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const voice::SliceMap* m = sliceMaps_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
+        sources_.sample(t).setSliceMap(m);
+        slicePads_.setMap(t, m);
+    }
+    for (int t = 0; t < kTracks; ++t) // the outgoing scene's instruments fade (InstrumentSource.h)
+        sources_.setInstrument(t, instruments_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)], true);
+    if (((installedScenes_ >> s) & 1u) != 0)
+    {
+        fx_.applyScene(fxScenes_[static_cast<std::size_t>(s)]);
+        afs_.setConfig(afsScenes_[static_cast<std::size_t>(s)]); // AFS-007: the analog filter's routing per scene
+    }
+    outputs_.setScene(s);
+    router_.setScene(s); // the new scene's track types, triggers, scales (and the MIDI stage's per-scene values)
 }
+
+void Engine::setSample(int s, int t, const voice::SampleBuffer* buffer) noexcept
+{
+    s &= kScenes - 1;
+    t &= kTracks - 1;
+    auto& slot = samples_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
+    const voice::SampleBuffer* old = slot;
+    slot = buffer;
+    if (s == currentScene())
+        sources_.sample(t).setSample(buffer); // the voice retains its own reference
+    if (old != nullptr)
+        dsp::release(old);
+}
+
+namespace
+{
+bool validFxSlot(int slot) noexcept { return slot >= 0 && slot < fxbank::kFxSlots; }
+} // namespace
+
+void Engine::setFxType(int s, int slot, int type) noexcept
+{
+    if (! validFxSlot(slot))
+        return;
+    s &= kScenes - 1;
+    auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
+    if (st.type != type)
+    {
+        st.type = static_cast<std::int8_t>(type < 0 ? -1 : type);
+        st.optionMask = 0; // the old type's options do not apply to the new one
+        for (auto& v : st.params)
+            v = 0.0f;
+        if (type >= 0)
+            for (int k = 0; k < base::kKnobs; ++k)
+                st.params[k] = fx_.stored(slot, type, k); // the bank's stored values of that type (FX-006)
+    }
+    if (s == currentScene())
+        fx_.setType(slot, type);
+}
+
+void Engine::setFxBypass(int s, int slot, bool on) noexcept
+{
+    if (! validFxSlot(slot))
+        return;
+    s &= kScenes - 1;
+    fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].bypass = on ? 1 : 0;
+    if (s == currentScene())
+        fx_.setBypass(slot, on);
+}
+
+void Engine::setFxKnob(int s, int slot, int type, int k, float v01) noexcept
+{
+    if (! validFxSlot(slot) || k < 0 || k >= base::kKnobs)
+        return;
+    s &= kScenes - 1;
+    auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
+    if (st.type == type)
+        st.params[k] = v01 < 0.0f ? 0.0f : (v01 > 1.0f ? 1.0f : v01);
+    if (s == currentScene())
+        fx_.setKnob(slot, type, k, v01);
+}
+
+void Engine::setFxOption(int s, int slot, int type, int which, int v) noexcept
+{
+    if (! validFxSlot(slot) || which < 0 || which >= fxbank::kSlotOptions)
+        return;
+    s &= kScenes - 1;
+    auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
+    if (st.type == type)
+    {
+        st.options[which] = static_cast<std::int16_t>(v);
+        st.optionMask = static_cast<std::uint8_t>(st.optionMask | 1u << which);
+    }
+    if (s == currentScene())
+        fx_.setOption(slot, type, which, v);
+}
+
+void Engine::setFxMode(int s, int mode) noexcept
+{
+    s &= kScenes - 1;
+    fxScenes_[static_cast<std::size_t>(s)].fxMode = static_cast<std::uint8_t>(mode);
+    if (s == currentScene())
+        fx_.setFxMode(::fx::fxModeFromValue(mode));
+}
+
+void Engine::setInstrument(int s, int t, sources::InstrumentSource* inst) noexcept
+{
+    s &= kScenes - 1;
+    t &= kTracks - 1;
+    auto& slot = instruments_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
+    sources::InstrumentSource* old = slot;
+    slot = inst;
+    if (s == currentScene())
+        sources_.setInstrument(t, inst, false); // the old one is being retired: no fade
+    if (old != nullptr && old != inst)
+        sources_.forget(old);
+}
+
+void Engine::setSliceMap(int s, int t, const voice::SliceMap* map) noexcept
+{
+    s &= kScenes - 1;
+    t &= kTracks - 1;
+    sliceMaps_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = map;
+    if (s == currentScene())
+    {
+        sources_.sample(t).setSliceMap(map);
+        slicePads_.setMap(t, map);
+    }
+}
+
+void Engine::setPlayback(int s, int t, const voice::PlaybackParams& p) noexcept
+{
+    playback_.at(s, t) = p;
+    if ((s & (kScenes - 1)) == currentScene())
+        sources_.sample(t).setPlayback(p);
+}
+
+void Engine::setPlaybackField(int s, int t, voice::PlaybackField f, float value) noexcept
+{
+    auto p = playback_.at(s, t);
+    voice::setField(p, f, value);
+    setPlayback(s, t, p);
+}
+
+void Engine::setEnvelope(int s, int t, const mod::AmpEnvParams& p) noexcept
+{
+    s &= kScenes - 1;
+    t &= kTracks - 1;
+    env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = p;
+    if (s == currentScene())
+        sources_.envelopes().setParams(t, p, ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
+}
+
+int Engine::heardOffset(std::int64_t timeNs) const noexcept
+{
+    const auto& clock = midi_.clock();
+    const auto& a = clock.anchor();
+    if (clock.synthetic() || ! a.valid || a.nsPerFrame <= 0.0)
+        return 0;
+    const double blockStart = static_cast<double>(ctx_.blockIndex) * kBlockFrames;
+    const double produced = timeNs > 0 ? clock.frameOf(timeNs) : blockStart; // the frame being rendered then
+    const double heard = produced - static_cast<double>(a.leadNs) / a.nsPerFrame;
+    return static_cast<int>(std::lround(std::clamp(heard - blockStart, -static_cast<double>(kMaxHeardLag), 0.0)));
+}
+
+// ---- the period adapter ----
 
 void Engine::process(const AudioIO& io) noexcept
 {
-    // Top of the callback: this thread is real-time for the call (any allocation aborts under
-    // APP_RT_CHECKS) and runs flush-to-zero (FPSCR.FZ: no VFP denormal traps on the A9).
-    core::rt::ScopedRealtimeThread realtime;
-    core::rt::enableFlushToZero();
-
-    const int frames = io.frames > 0 ? io.frames : 0;
-    // The audio clock anchor of this period — engine frame of its first output frame ↔ hostTimeNs.
-    midi_.beginPeriod(static_cast<std::int64_t>(blocks_.load(std::memory_order_relaxed)) * kBlockFrames -
-                          (kBlockFrames - blockPos_),
-                      static_cast<std::int64_t>(io.hostTimeNs), frames);
-    const int pairs = std::clamp(io.numOutPorts, 0, stages::kPorts);
-    const float* inL = io.numIn > 0 && io.in != nullptr ? io.in[0] : nullptr;
-    const float* inR = io.numIn > 1 && io.in != nullptr ? io.in[1] : inL;
-    afs_.beginPeriod(io); // FilterSend port and return inputs of this device
-    // The logical outputs this device has (a null pair = absent: assigned tracks fold into Main).
-    std::uint8_t present = 0;
-    for (int p = 0; p < pairs; ++p)
-        if (io.out != nullptr && io.out[2 * p] != nullptr && io.out[2 * p + 1] != nullptr)
-            present = static_cast<std::uint8_t>(present | 1u << p);
-    if (present != portsPresent_)
-    {
-        portsPresent_ = present;
-        router_.setPresent(present);
-    }
-
+    midi_.beginPeriod(framesOut_, io.timeNs, io.frames, io.outputLatencyFrames);
+    framesOut_ += io.frames > 0 ? io.frames : 0;
+    const int numIn = std::min(io.numIn, kInputs);
+    const int numOut = std::min(io.numOut, kOutputs);
+    constexpr int fsPort = 2 * static_cast<int>(OutPort::FilterSend);
+    filterSendPort_ =
+        io.out != nullptr && numOut > fsPort + 1 && io.out[fsPort] != nullptr && io.out[fsPort + 1] != nullptr;
     int done = 0;
-    while (done < frames)
+    while (done < io.frames)
     {
-        if (blockPos_ == kBlockFrames)
+        if (outPos_ == kBlockFrames)
         {
-            // The input block filled during the previous block becomes this block's input (64-frame latency).
-            if (inputSeen_)
-            {
-                buffers_.inputL = input_[static_cast<std::size_t>(inputFill_)].l;
-                buffers_.inputR = input_[static_cast<std::size_t>(inputFill_)].r;
-                inputFill_ ^= 1;
-            }
-            else
-                buffers_.inputL = buffers_.inputR = nullptr;
-            inputSeen_ = false;
-
-            // LoadMeter: cycles per 64-frame block against the block period.
-            load_.begin();
-            renderBlock();
-            load_.end(kBlockFrames);
-            blockPos_ = 0;
+            processBlock();
+            outPos_ = 0;
         }
-        const int n = std::min(frames - done, kBlockFrames - blockPos_);
-        const auto bytes = sizeof(float) * static_cast<std::size_t>(n);
-        auto& fill = input_[static_cast<std::size_t>(inputFill_)];
-        afs_.capture(done, blockPos_, n); // the loop's return, one block late like the input
-        if (inL != nullptr)
-        {
-            std::memcpy(fill.l + blockPos_, inL + done, bytes);
-            std::memcpy(fill.r + blockPos_, inR + done, bytes);
-            inputSeen_ = true;
-        }
-        else if (inputSeen_) // input vanished mid-block: the rest of the block is silence
-        {
-            std::memset(fill.l + blockPos_, 0, bytes);
-            std::memset(fill.r + blockPos_, 0, bytes);
-        }
-        for (int c = 0; c < 2 * pairs; ++c)
+        const int n = std::min(io.frames - done, std::min(kBlockFrames - outPos_, kBlockFrames - inFill_));
+        // Outputs: the frames of the current engine block not handed out yet.
+        for (int c = 0; c < numOut; ++c)
         {
             float* dst = io.out[c];
             if (dst == nullptr)
-                continue; // absent port
-            if (const float* src = buffers_.port[static_cast<std::size_t>(c)])
-                std::memcpy(dst + done, src + blockPos_, bytes);
-            else
-                std::memset(dst + done, 0, bytes);
-        }
-        blockPos_ += n;
-        done += n;
-    }
-
-    // Step 14, once per device period: playhead + meters (triple buffers), block count for the retire grace period.
-    const std::uint64_t blocks = blocks_.load(std::memory_order_relaxed);
-    PlayheadFeed p{};
-    p.ppq = transport_.ppq();
-    p.bpm = midi_.displayTempo(transport_.bpm()); // the followed clock's tempo (SYN-012 display)
-    p.playing = transport_.playing();
-    p.externalClock = midi_.following();
-    p.clockLost = midi_.clockLost();
-    sceneSwitch_.publish(p, transport_.ppq()); // scene, pattern, step, pending scene/pattern
-    p.preCount = transport_.preCount();
-    for (int t = 0; t < kTracks; ++t) // PLY-045: play position 0–1, negative = idle; the hits for the pad flashes
-    {
-        p.trackPosition[static_cast<std::size_t>(t)] = sources_[static_cast<std::size_t>(t)].playPosition();
-        p.trackHits[static_cast<std::size_t>(t)] = triggerRouter_.hits(t);
-    }
-    p.inputBpm = inputBpm_.bpm();
-    p.inputBpmConfidence = inputBpm_.confidence();
-    p.inputSignalPresent = inputBpm_.signalPresent();
-    p.inputBpmLock = inputBpm_.hasLock();
-    p.rackActiveVoices = static_cast<std::uint8_t>(std::clamp(rack_.activeVoices(), 0, 255));
-    p.rackActiveCellMask = rack_.activeCellMask();
-    feeds_.meters().setAfsOverLevel(afs_.overLevel());
-    feeds_.publish(blocks, p);
-    fxBank_.publish(feeds_.fxWrite()); // the effect panels' feed, same period
-    feeds_.fxPublish();
-    bridge_.setBlocksRendered(blocks);
-}
-
-void Engine::renderBlock() noexcept
-{
-    BlockContext& ctx = ctx_;
-    ctx.sampleRate = sampleRate_;
-    ctx.frames = kBlockFrames;
-    ctx.blockIndex = blocks_.load(std::memory_order_relaxed);
-    ctx.triggerMask = 0;
-    ctx.triggerOffset.fill(0);
-    buffers_.activeTracks = 0;
-    buffers_.auxActive = false;
-
-    drainMessages(ctx); // 1  UI→engine FIFO + live triggers
-    installSwaps();     //    the installed sample buffers reach the voices (pointer compares)
-    sampling_.install(swaps_.as<sampling::CaptureHub>(sampling::kCaptureHubSlot)); // the capture hub
-    sampling_.input(buffers_); //    input stage: soft limiter + meter → the post-limiter input
-    inputBpm_.process(buffers_.inputL, buffers_.inputR, kBlockFrames); // Line In 0/1 BPM detector (RED-03)
-    midi_.processIn(ctx);                                              // 2  MIDI in
-    transport_.process(ctx, buffers_);                                 // 3
-    const auto stop = transport_.transport().stopAction();
-    if (stop != transport::StopAction::None)
-    {
-        for (auto& source : sources_)
-            source.stopPlayback(stop == transport::StopAction::Loops);
-        sampling_.live().stopPlayback();
-        ribbon_.stopRepeats();
-        if (stop == transport::StopAction::All)
-            preview_.stop();
-    }
-    sync_.process(ctx, buffers_);                      // 4
-    chain_.setSuspended(arrangement_.suspendsChain()); // 5: song mode is on, the chain waits
-    chain_.process(ctx, buffers_.timing, sceneSwitch_.switcher, swaps_.as<scene::ChainPlan>(scene::kChainSlot)); // 5
-    arrangement_.process(
-        ctx, buffers_.timing, sceneSwitch_.switcher, transport_,
-        swaps_.as<scene::ArrangementPlan>(scene::kArrangementSlot));         // 5  the next row at a pattern end
-    const double tempoBefore = transport_.bpm();                             //    (song mode: "--" keeps this tempo)
-    sceneSwitch_.process(ctx, buffers_, transport_, mixer_, feeds_);         // 5  timing, mixer scene/masks, scene BPM
-    arrangement_.afterSwitch(ctx, buffers_.timing, transport_, tempoBefore); // the row's BPM, the song status
-    if (buffers_.timing.sceneChanged)
-        switchScene(buffers_.timing.scene); //    the 16 sources, the router and the FX follow, from this block's start
-    env_.setTempo(ctx.bpm);                 //    sync lengths follow the tempo (recomputed only when it changed)
-    sequencer_.process(ctx, buffers_, triggerRouter_);   // 6  sequencer steps → router
-    perf_.process(ctx, buffers_.timing, triggerRouter_); //    ratchets due this block → router
-    ribbon_.collect(ctx, triggerRouter_);                //    strip REPEAT hits (on the transport grid)
-    sampling_.schedule(ctx, buffers_.timing, sceneSwitch_.switcher, &triggerRouter_); // live boundaries, loop trigger
-    toggle_.flush(triggerRouter_); //    releases of dropped Toggle latches
-    triggerRouter_.process(ctx);   //    + live hits: sort, choke, pad modes → track sources
-    ribbon_.observe(triggerRouter_.blockEvents(), triggerRouter_.padState()); // the held pads
-    publishRibbon(*this);                             //    → the ModMatrix, before it applies the block
-    perf_.afterRouter(triggerRouter_);                //    ratchets choked by a repeat
-    sequencer_.applyFxLocks(triggerRouter_, fxBank_); //    FX1/FX2 step locks or stored values (SEQ-026, FX-079)
-    if (buffers_.timing.sceneChanged)                 //    the new scene's bases (sources, strips)
-        modMatrix_.touchAll();
-    for (const auto& e : triggerRouter_.blockEvents()) //    a trigger's locks changed the track's bases
-        modMatrix_.touch(e.track);
-    lfo_.process(ctx, triggerRouter_.scene(), triggerRouter_.blockEvents(), modMatrix_); // LFO → matrix
-    perf_.publishMods(modMatrix_); //    transpose → matrix (SEQ-035)
-    afs_.beginBlock(triggerRouter_.blockEvents(), lfo_.lfo(afs_.track() < 0 ? 0 : afs_.track()).value());
-    modSink_.beginBlock(triggerRouter_.scene(), ctx.bpm);
-    modMatrix_.applyBlock(fxBank_, modSink_); //    once per block, after the locks, before the voices
-    if (sequencer_.seq.takeStartRequest())    //    padStartsSequence (SEQ-047): the hit starts the transport
-        transport_.command(TransportCmd{TransportCmd::Play, 0.0});
-    midi_.processOut(ctx, buffers_); // 7  MIDI out
-    if (transport_.secondStopThisBlock())
-        fxBank_.silenceAndClear();            // FX-036: the second STOP cuts every tail
-    fxBank_.beginBlock(ctx, midiTrackMask()); // tempo/trigger context (this block's triggers), FX-089, FX-002
-    applyThruBypass();                        // Thru BYPASS → both inserts bypassed (MIX-051)
-
-    // 8  tracks: sources (8a), inserts, strip → main bus
-    renderSources(ctx);
-    buffers_.activeTracks |= fxBank_.claimTailTracks(buffers_); // silent tracks whose inserts still ring
-    buffers_.activeTracks |= afs_.claimTrack(buffers_);         // the AFS track rings / returns
-    fxBank_.fillHooks(mixerHooks_);                             // idle slots → null hooks (≈ 0 cycles)
-    afs_.wrapHooks(mixerHooks_);                                // pre-FX → insert → post-FX
-    for (int t = 0; t < kTracks; ++t)
-        tracks_[static_cast<std::size_t>(t)].process(ctx, buffers_.track[static_cast<std::size_t>(t)],
-                                                     (buffers_.activeTracks >> t & 1u) != 0);
-    mixTracks(ctx);
-
-    if (preview_.active()) // BROWSE preview → aux, added after the master fader (LIB-011)
-    {
-        buffers_.aux.clear();
-        preview_.render(buffers_.aux.l, buffers_.aux.r);
-        buffers_.auxActive = true;
-    }
-
-    transport_.renderClick(ctx, buffers_);             //    metronome → aux (after every aux writer that clears it)
-    send_.process(ctx, buffers_, mixer_, mixerHooks_); // 9  send bus → Send FX → return
-    masterFx_.process(ctx, buffers_);                  // 10 (the mixer's masterFx hook runs in step 11's call)
-    router_.monitor(buffers_, mixer_);                 //    input monitor → master + headphones
-    masterOut_.process(ctx, buffers_, mixer_, mixerHooks_); // 11 master → fader → aux → limiter → meter
-    afs_.processMaster(buffers_);                           //    Master route (after the master meter)
-    router_.process(ctx, buffers_, mixer_);                 // 12 main / OUT 3-4 / 5-6 / 7-8 / headphones
-    output_.process(ctx, buffers_, router_);                // 13 output trim + mute-all → ports
-    sampling_.capture(ctx, buffers_, router_.resampleTap(0), router_.resampleTap(1),
-                      transport_.startFrame()); // 13 taps
-    afs_.routeOutputs(buffers_);                //    FilterSend port while the external loop runs (after 13,
-                                                //    which resets the port)
-    computeMeters();                            // 13 meters
-    afs_.endBlock();                            //    OVER hold, ping
-    toggle_.endBlock(sources_, ctx.blockIndex); // latches of tracks that fell silent clear
-
-    blocks_.store(ctx.blockIndex + 1, std::memory_order_relaxed);
-}
-
-void Engine::drainMessages(BlockContext& ctx) noexcept
-{
-    const auto cost = [](const EngineMessage& m) noexcept
-    {
-        const auto* swap = std::get_if<ObjectSwap>(&m);
-        return swap && swap->slot.kind == SwapSlot::TrackSwapBatch
-                   ? 1 + static_cast<int>(static_cast<const TrackSwapBatch*>(swap->object)->edits.size())
-                   : 1;
-    };
-    int budget = options_.maxMessagesPerBlock;
-    if (hasCarry_)
-    {
-        const int carriedCost = cost(carry_);
-        if (! apply(carry_, ctx))
-            return; // still blocked: keep the order, try again next block
-        budget -= carriedCost;
-        hasCarry_ = false;
-    }
-    EngineMessage m;
-    while (budget > 0 && bridge_.pop(m))
-    {
-        const int needed = cost(m);
-        if ((needed > budget && budget != options_.maxMessagesPerBlock) || ! apply(m, ctx))
-        {
-            carry_ = m;
-            hasCarry_ = true;
-            return;
-        }
-        budget -= needed;
-    }
-    TriggerNow t;
-    while (triggerRouter_.pending() < trigger::TriggerRouter::kMaxLiveEvents && triggers_.pop(t))
-        addLiveTrigger(t, ctx);
-}
-
-bool Engine::apply(const EngineMessage& m, BlockContext& ctx) noexcept
-{
-    if (const auto* c = std::get_if<ParamChange>(&m))
-    {
-        if (sequencer_.onParam(*c)) // seq.*
-            return true;
-        if (ribbon_.onParam(*c)) // ribbon.*
-            return true;
-        if (afs_.onParam(*c)) // afs.*
-            return true;
-        if (perf_.onParam(*c)) // seq.retrigCount / retrigSpeed / transpose
-            return true;
-        if (renderMuteId_.valid() && c->param == renderMuteId_) // render.muteLive (REN-005)
-        {
-            router_.router().setMuteAll(c->value >= 0.5f);
-            return true;
-        }
-        if (renderOfflineId_.valid() && c->param == renderOfflineId_) // render.offline: no test tone in a render
-        {
-            testTone_.setEnabled(testToneAllowed_ && c->value < 0.5f);
-            return true;
-        }
-        if (router_.onParam(*c)) // routing.*
-            return true;
-        if (sampling_.onParam(*c)) // sampling.* / live.* (observes mixer.softLimiter)
-            return true;
-        if (arrangement_.onParam(*c)) // arrangement.play / loop / start
-            return true;
-        if (midi_.onParam(*c)) // midi.*
-            return true;
-        if (toggle_.onParam(*c, triggerRouter_)) // ext.toggle.track; track.triggerMode of a Toggle track (TRK-012)
-            return true;
-        if (c->scope <= 0xFF) // a track base may have changed; its modulation is re-applied this block
-            modMatrix_.touch(c->scope & 15);
-        switch (const T target = params_.find(c->param))
-        {
-        case T::TrackVolume:
-        case T::TrackPan:
-        case T::TrackSendAmount:
-        case T::TrackMute:
-        case T::TrackSolo:
-        case T::TrackSendChannel:
-        case T::TrackMuteMode:
-            applyStrip(target, *c);
-            break;
-        case T::MasterVolume:
-        case T::SendReturnVolume:
-        case T::HeadphoneVolume:
-        case T::InputSoftLimiter:
-        case T::MasterLimiter:
-        case T::OutputTrim:
-            applyMixerGlobal(target, c->value);
-            break;
-        case T::SceneQueue:
-            if (arrangement_.refusesSwitch(c->value)) // no manual switch in song mode (ARR-007)
-                break;
-            [[fallthrough]];
-        case T::PatternQuantize:
-        case T::SceneSwitchMode:
-        case T::SceneBpm:
-        case T::SceneBpmPolicy:
-        case T::PatternLength:
-        case T::PatternMutes:
-        case T::PatternSolos:
-            sceneSwitch_.param(target, *c);
-            break; // 5
-        case T::TransportTempo:
-        case T::TransportMetronome:
-        case T::TransportMetronomeVolume:
-        case T::TransportNudge:
-        case T::TransportNudgeAmount:
-            transport_.setParam(
-                static_cast<transport::TransportParam>(static_cast<int>(target) - static_cast<int>(T::TransportTempo)),
-                c->value);
-            break;
-        case T::None:
-            break;
-        case T::Fx:
-            mirrorFx(*c);
-            fxBank_.onParamChange(*c);
-            thruBypassForce_ = true; // an FX1/FX2 bypass may have changed under the Thru BYPASS
-            break;
-        default:
-            if (const int f = fieldOf(target, T::LfoFirst); f >= 0 && f < static_cast<int>(modulation::LfoField::Count))
-                lfo_.setParam(static_cast<modulation::LfoField>(f), c->scope, c->value);
-            else
-                applyTrackSourceParam(target, *c);
-            break;
-        }
-        return true;
-    }
-    if (const auto* t = std::get_if<TransportCmd>(&m))
-    {
-        // Earlier pad hits in this FIFO must reach the voices before the stop takes effect.
-        if (triggerRouter_.pending() != 0 &&
-            (t->kind == TransportCmd::HardStop || (t->kind == TransportCmd::Stop && t->value >= 0.5)))
-            return false;
-        transport_.command(*t);
-        return true;
-    }
-    if (const auto* s = std::get_if<ObjectSwap>(&m))
-    {
-        if (s->slot.kind == SwapSlot::TrackSwapBatch)
-            return applyTrackSwaps(*static_cast<const TrackSwapBatch*>(s->object), ctx);
-        // Install at block start; the replaced object is retired, never freed here (threading.md steps 3–4).
-        const void* old = swaps_.get(s->slot);
-        if (old == s->object)
-            return true;
-        if (old != nullptr && ! bridge_.retire(old, s->slot.kind, ctx.blockIndex))
-            return false; // retire queue full: keep the old object installed, retry next block
-        swaps_.exchange(s->slot, s->object);
-        if (s->slot.scene == triggerRouter_.scene())
-        {
-            const int fxSlot = pluginFxIndex(s->slot);
-            if (fxSlot >= 0)
-                fxBank_.setPlugin(fxSlot, core::audio::asPluginNode(s->object));
-            const int midiUnit = midiFxUnit(s->slot);
-            if (midiUnit >= 0 && s->slot.index < kTracks)
-                sources_[s->slot.index].setMidiFx(midiUnit, core::audio::asPluginNode(s->object));
-            if (s->slot.kind == SwapSlot::SidechainRoute)
-            {
-                const auto* cfg = static_cast<const SidechainConfig*>(s->object);
-                const int srcTrack = cfg != nullptr ? cfg->sourceTrack : -1;
-                if (s->slot.index < kTracks)
-                    sources_[s->slot.index].setSidechainSource(srcTrack);
-                else if (s->slot.index < kTracks + fx::kFxSlots)
-                    fxBank_.setSidechainSource(s->slot.index - kTracks, srcTrack);
-            }
-        }
-        return true;
-    }
-    if (const auto* t = std::get_if<TriggerNow>(&m))
-        return addLiveTrigger(*t, ctx);
-    return true;
-}
-
-bool Engine::applyTrackSwaps(const TrackSwapBatch& batch, BlockContext& ctx) noexcept
-{
-    // Reserve for every replacement before changing any track. A full retire queue delays the entire edit.
-    if (! bridge_.canRetire(batch.retireSlots))
-        return false;
-    for (const auto& swap : batch.swaps)
-        moveTrackPlugins(swap);
-    for (const auto& edit : batch.edits)
-        if (const auto* param = std::get_if<ParamChange>(&edit))
-        {
-            if (params_.find(param->param) != T::None)
-                apply(*param, ctx);
-        }
-        else
-            apply(std::get<ObjectSwap>(edit), ctx);
-    batch.installed = true; // the swap table now owns any installed objects
-    return bridge_.retire(&batch, SwapSlot::TrackSwapBatch, ctx.blockIndex);
-}
-
-void Engine::moveTrackPlugins(const TrackSwapBatch::Swap& swap) noexcept
-{
-    const auto s = static_cast<std::uint8_t>(swap.scene);
-    const auto a = static_cast<std::uint8_t>(swap.first), b = static_cast<std::uint8_t>(swap.second);
-    for (auto kind : {SwapSlot::TrackPlugin, SwapSlot::InsertPlugin1, SwapSlot::InsertPlugin2, SwapSlot::MidiFxPlugin1,
-                      SwapSlot::MidiFxPlugin2, SwapSlot::MidiFxPlugin3})
-    {
-        const SwapSlot first{kind, s, a}, second{kind, s, b};
-        const auto* moved = swaps_.exchange(first, swaps_.get(second));
-        swaps_.exchange(second, moved);
-    }
-    // Swap track-level and insert-level sidechain routes in SwapTable.
-    {
-        const SwapSlot first = trackSidechainSwap(s, a), second = trackSidechainSwap(s, b);
-        const auto* moved = swaps_.exchange(first, swaps_.get(second));
-        swaps_.exchange(second, moved);
-    }
-    for (int unit = 0; unit < 2; ++unit)
-    {
-        const int first = fx::insertSlot(a, unit), second = fx::insertSlot(b, unit);
-        const SwapSlot scFirst = fxSidechainSwap(s, first), scSecond = fxSidechainSwap(s, second);
-        const auto* scMoved = swaps_.exchange(scFirst, swaps_.get(scSecond));
-        swaps_.exchange(scSecond, scMoved);
-
-        auto& slots = fxScenes_.scene[s].slot;
-        std::swap(slots[static_cast<std::size_t>(first)], slots[static_cast<std::size_t>(second)]);
-        for (int type = 0; type < fxScenes_.types; ++type)
-        {
-            auto* values = fxScenes_.at(s, first, type);
-            std::swap_ranges(values, values + 6, fxScenes_.at(s, second, type));
-        }
-    }
-    mixer_.swapStrips(s, a, b, swap.withSequences);
-    lfo_.swapTracks(s, a, b);
-    perf_.swapTracks(s, a, b);
-    router_.swapAssignments(s, a, b);
-    toggle_.swapTracks(s, a, b, triggerRouter_);
-    if (s != triggerRouter_.scene())
-        return;
-
-    // The model diff can change either source's mode. Detach the instruments before applying it so setMode
-    // cannot end their notes. installSwaps binds both sources at their new addresses at the end of the drain.
-    sources_[a].detachPluginForMove();
-    sources_[b].detachPluginForMove();
-    triggerRouter_.moveHeldTracks(a, b);
-    midi_.moveHeldTracks(a, b);
-    ribbon_.swapTracks(a, b);
-    modMatrix_.swapTracks(a, b);
-    modSink_.clearVoiceModulation(a);
-    modSink_.clearVoiceModulation(b);
-    fxBank_.swapInserts(a, b);
-    thruBypassForce_ = true;
-}
-
-bool Engine::addLiveTrigger(const TriggerNow& t, BlockContext& ctx) noexcept
-{
-    const int heldTrack = t.pad == core::ribbon::kPressurePad ? triggerRouter_.heldTrackForPad(t.track) : -1;
-    if (ribbon_.onLive(t, triggerRouter_.padState(), heldTrack)) // strip and pressure events
-        return true;
-    if (t.track >= kTracks)
-        return true;
-    TriggerNow hit = t; // the Toggle latch drops or rewrites live hits of Toggle tracks (TRK-012)
-    if (triggerRouter_.pending() < trigger::TriggerRouter::kMaxLiveEvents &&
-        ! toggle_.filter(hit, triggerRouter_, ctx.blockIndex))
-        return true;
-    if (! triggerRouter_.pushLive(hit)) // 64 events this block: the rest waits for the next block, in order
-        return false;
-    triggersReceived_.store(triggersReceived_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-    return true;
-}
-
-// Playback, envelope, track / scale and pad-routing parameters and the preview
-// volume. Track scope = (scene << 4) | track; changes of the current scene reach the voice / envelope at once (the
-// sounding note follows pitch and region, the envelope applies new times from its next segment, ENV docs).
-void Engine::applyTrackSourceParam(bridge::ParamTarget target, const ParamChange& c) noexcept
-{
-    const int scene = (c.scope >> 4) & 15, track = c.scope & 15;
-    const bool trackScope = c.scope <= 0xFF;
-    const bool current = trackScope && scene == triggerRouter_.scene();
-    if (target >= T::PlaybackFirst && target < T::EnvFirst)
-    {
-        const auto f = static_cast<voice::PlaybackField>(fieldOf(target, T::PlaybackFirst));
-        if (trackScope && m1_.playback.set(f, c.scope, c.value) && current)
-            sources_[static_cast<std::size_t>(track)].setPlayback(m1_.playback.at(scene, track));
-    }
-    else if (target >= T::EnvFirst && target < T::TrackFirst)
-    {
-        const auto f = static_cast<modulation::AmpEnvField>(fieldOf(target, T::EnvFirst));
-        if (trackScope && modulation::applyParam(m1_.envParams[scene][track], f, c.value) && current)
-            env_.setParams(track, m1_.envParams[scene][track], transport_.effectiveBpm());
-    }
-    else if (target >= T::TrackFirst && target < T::PadFirst)
-    {
-        if (trackScope)
-            triggerRouter_.setTrackParam(scene, track, static_cast<trigger::TrackField>(fieldOf(target, T::TrackFirst)),
-                                         c.value);
-    }
-    else if (target >= T::PadFirst && target < T::PreviewVolume)
-        triggerRouter_.setPadParam(static_cast<trigger::PadField>(fieldOf(target, T::PadFirst)), c.value);
-    else if (target == T::PreviewVolume)
-    {
-        const int i = c.value <= 0.0f ? 0 : static_cast<int>(c.value + 0.5f);
-        preview_.setGain(core::GainLaw::gain(i > 127 ? 127 : i));
-    }
-}
-
-// 8a: the 16 track sources (voice × envelope, Thru input) into BlockBuffers::track[t], the BROWSE preview
-// installed, and the TEMPORARY test tone on track 1 while track 1 has no sample.
-void Engine::renderSources(BlockContext& ctx) noexcept
-{
-    std::uint64_t starts = 0;
-    for (const auto& e : triggerRouter_.blockEvents())
-    {
-        if (e.kind != trigger::TriggerKind::Full)
-            continue;
-        const auto& src = sources_[static_cast<std::size_t>(e.track)];
-        if ((src.hasSample() && src.mode() == model::TrackMode::Sample) ||
-            (src.hasPlugin() && trigger::isPluginTrackMode(src.mode())))
-            ++starts;
-        else if (testToneAllowed_ &&
-                 (e.source == trigger::TriggerSource::Pad || e.source == trigger::TriggerSource::Midi))
-            testTone_.trigger(e.velocity); // TEMPORARY: a live hit on an empty track pings (walking-skeleton behaviour)
-    }
-    if (starts != 0)
-        voiceStarts_.store(voiceStarts_.load(std::memory_order_relaxed) + starts, std::memory_order_relaxed);
-
-    // A queued backend swap, the governor (FX load + last block's MASTER TEMPO voices), the priming
-    // budget; the transport tempo and each track's sample BPM reach the voices.
-    stretch_.beginBlock(voice::stretch::governorInput(fxBank_));
-    const int stretchScene = triggerRouter_.scene();
-    for (int t = 0; t < kTracks; ++t)
-        sources_[static_cast<std::size_t>(t)].voice().setTempo(ctx.bpm, stretch_.sampleTempo(stretchScene, t));
-    std::uint32_t active = 0;
-    std::uint32_t deferredSidechain = 0;
-    for (int t = 0; t < kTracks; ++t)
-    {
-        auto& src = sources_[static_cast<std::size_t>(t)];
-        if (src.sidechainSource() >= 0 && src.sidechainSource() < kTracks && src.sidechainSource() != t)
-        {
-            deferredSidechain |= 1u << t;
-            continue;
-        }
-        src.setSidechainAudio(nullptr, nullptr);
-        auto& b = buffers_.track[static_cast<std::size_t>(t)];
-        if (src.render(ctx, buffers_.inputL, buffers_.inputR, b.l, b.r))
-            active |= 1u << t;
-    }
-    if (deferredSidechain != 0)
-    {
-        for (int t = 0; t < kTracks; ++t)
-        {
-            if (((deferredSidechain >> t) & 1u) == 0)
                 continue;
-            auto& src = sources_[static_cast<std::size_t>(t)];
-            const int sc = src.sidechainSource();
-            if (((active >> sc) & 1u) != 0)
-            {
-                const auto& sb = buffers_.track[static_cast<std::size_t>(sc)];
-                src.setSidechainAudio(sb.l, sb.r);
-            }
+            if (outValid_[static_cast<std::size_t>(c)])
+                std::memcpy(dst + done, (*outBlock_)[static_cast<std::size_t>(c)].data() + outPos_,
+                            sizeof(float) * static_cast<std::size_t>(n));
             else
-                src.setSidechainAudio(nullptr, nullptr);
-            auto& b = buffers_.track[static_cast<std::size_t>(t)];
-            if (src.render(ctx, buffers_.inputL, buffers_.inputR, b.l, b.r))
-                active |= 1u << t;
+                std::memset(dst + done, 0, sizeof(float) * static_cast<std::size_t>(n));
         }
-    }
-    // TEMPORARY test tone: track 1's source while track 1 is an empty Sample track (EngineOptions::testTone).
-    const auto& first = sources_[0];
-    if (! (active & 1u) && ! first.hasSample() && first.mode() == model::TrackMode::Sample &&
-        testTone_.process(buffers_.track[0]))
-        active |= 1u;
-    buffers_.activeTracks = active;
-}
-
-std::uint16_t Engine::midiTrackMask() const noexcept
-{
-    std::uint16_t mask = 0;
-    for (int t = 0; t < kTracks; ++t)
-        if (sources_[static_cast<std::size_t>(t)].mode() == model::TrackMode::Midi)
-            mask = static_cast<std::uint16_t>(mask | (1u << t));
-    return mask;
-}
-
-// Our choice: a scene switch reaches the track sources, the trigger router and the FX slots at the start of the block
-// that holds the boundary (the router applies a block's events in one pass, so the new pattern's step 1 on the
-// boundary frame must already find the new scene's tracks; old-pattern events of the same block before the frame —
-// a late offset at most — play with the new scene's tracks too). The mixer's strips switch on the frame itself
-// (Mixer::setScene). Resident scenes: pointers and parameter blocks by index, nothing is copied or allocated; a
-// sounding voice whose sample changes fades out in 2 ms (TrackSource::setSample).
-void Engine::switchScene(int scene) noexcept
-{
-    scene &= 15;
-    triggerRouter_.setScene(scene);
-    router_.setScene(scene); // the scene's output mode, headphone cue and OUT ASSIGNs
-    thruBypassForce_ = true;
-    for (int t = 0; t < kTracks; ++t)
-    {
-        auto& src = sources_[static_cast<std::size_t>(t)];
-        src.setPlayback(m1_.playback.at(scene, t));
-        env_.setParams(t, m1_.envParams[scene][t], transport_.effectiveBpm());
-        src.setSample(voice::asSampleBuffer(swaps_.get(voice::trackSampleSlot(scene, t))));
-        src.setPlugin(core::audio::asPluginNode(
-            swaps_.get({SwapSlot::TrackPlugin, static_cast<std::uint8_t>(scene), static_cast<std::uint8_t>(t)})));
-        for (int u = 0; u < kMidiFxSlots; ++u)
-            src.setMidiFx(u, core::audio::asPluginNode(swaps_.get(midiFxSwap(scene, t, u))));
-        const auto* scCfg = swaps_.as<SidechainConfig>(trackSidechainSwap(scene, t));
-        src.setSidechainSource(scCfg != nullptr ? scCfg->sourceTrack : -1);
-    }
-    if (fxScenes_.types == 0)
-        return; // no FX bank (EngineSetup without ids)
-    auto& state = fxScenes_.scene[static_cast<std::size_t>(scene)];
-    state.quirkMask = fxScenes_.quirk;
-    for (int sl = 0; sl < fx::kFxSlots; ++sl)
-    {
-        fxBank_.setPlugin(sl, core::audio::asPluginNode(swaps_.get(pluginFxSwap(scene, sl))));
-        const auto* scCfg = swaps_.as<SidechainConfig>(fxSidechainSwap(scene, sl));
-        fxBank_.setSidechainSource(sl, scCfg != nullptr ? scCfg->sourceTrack : -1);
-        auto& slot = state.slot[static_cast<std::size_t>(sl)];
-        if (const float* v = fxScenes_.at(scene, sl, slot.type))
-            for (int k = 0; k < 6; ++k)
-                slot.params[k] = v[k];
-    }
-    fxBank_.setActiveScene(static_cast<std::uint8_t>(scene));
-    fxBank_.applyScene(state);
-}
-
-// The FX ParamChanges of every scene into fxScenes_ (the same routes as FxSlotBank::onParamChange).
-void Engine::mirrorFx(const ParamChange& c) noexcept
-{
-    if (fxScenes_.types == 0)
-        return;
-    const fx::FxRoute& r = fxBank_.routes().find(c.param);
-    const int iv = static_cast<int>(c.value < 0.0f ? c.value - 0.5f : c.value + 0.5f);
-    int sc = 0, sl = 0;
-    switch (r.kind)
-    {
-    case fx::FxRoute::Kind::None:
-    case fx::FxRoute::Kind::Meter:
-        return;
-    case fx::FxRoute::Kind::Quirk:
-        fxScenes_.quirk = c.value >= 0.5f ? fx::kQuirkProfileReference : fx::kQuirkProfileSixteen;
-        router_.setReferenceQuirk(c.value >= 0.5f); // the headphone selector quirk (F209)
-        return;
-    case fx::FxRoute::Kind::Mode:
-        if (c.scope < scene::kScenes)
-            fxScenes_.scene[c.scope].fxMode = static_cast<std::uint8_t>(iv < 0 ? 0 : iv);
-        return;
-    default:
-        break;
-    }
-    switch (r.slotKind)
-    {
-    case fx::SlotKind::Insert:
-        if (c.scope > 0xFF)
-            return;
-        sc = c.scope >> 4;
-        sl = fx::insertSlot(c.scope & 15, r.unit);
-        break;
-    case fx::SlotKind::Send:
-    case fx::SlotKind::Master:
-        if (c.scope >= scene::kScenes)
-            return;
-        sc = c.scope;
-        sl = r.slotKind == fx::SlotKind::Send ? fx::kSendSlot : fx::kMasterSlot;
-        break;
-    }
-    auto& slot = fxScenes_.scene[static_cast<std::size_t>(sc)].slot[static_cast<std::size_t>(sl)];
-    switch (r.kind)
-    {
-    case fx::FxRoute::Kind::SlotType:
-        slot.type = static_cast<std::int8_t>(iv - 1 < -1 ? -1 : (iv - 1 >= fxScenes_.types ? -1 : iv - 1));
-        break;
-    case fx::FxRoute::Kind::SlotBypass:
-        slot.bypass = c.value >= 0.5f ? 1 : 0;
-        break;
-    case fx::FxRoute::Kind::Knob:
-        if (float* v = fxScenes_.at(sc, sl, r.type); v != nullptr && r.index >= 0 && r.index < 6)
-            v[r.index] = c.value < 0.0f ? 0.0f : (c.value > 1.0f ? 1.0f : c.value);
-        break;
-    case fx::FxRoute::Kind::Option:
-        if (r.type == slot.type && r.index >= 0 && r.index < fx::kSlotOptions) // the current type's options
+        // Inputs: collected for the next engine block (one block late).
+        for (int c = 0; c < kInputs; ++c)
         {
-            slot.options[r.index] = static_cast<std::int16_t>(iv);
-            slot.optionMask = static_cast<std::uint8_t>(slot.optionMask | (1u << r.index));
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-// Thru BYPASS (MIX-051, FX-045, OQ-20): a Thru track with BYPASS on runs around both inserts — their FX bypass is
-// held on (the shell's click-free crossfade); off again, each insert gets back its stored per-scene bypass. Re-applied
-// when the mask, a track mode, an FX bypass or the scene changes; one compare per block otherwise.
-void Engine::applyThruBypass() noexcept
-{
-    const std::uint16_t want = router_.thruBypassMask();
-    std::uint16_t mask = 0;
-    for (std::uint32_t w = want, t = 0; w != 0; ++t, w >>= 1)
-        if ((w & 1u) != 0 && sources_[t].mode() == model::TrackMode::Thru)
-            mask = static_cast<std::uint16_t>(mask | 1u << t);
-    const bool force = router_.thruBypassChanged() || thruBypassForce_;
-    thruBypassForce_ = false;
-    if (! force && mask == thruBypassApplied_)
-        return;
-    const std::uint32_t changed = force ? 0xFFFFu : static_cast<std::uint32_t>(mask ^ thruBypassApplied_);
-    thruBypassApplied_ = mask;
-    if (fxScenes_.types == 0)
-        return; // no FX bank (EngineSetup without ids)
-    const auto& state = fxScenes_.scene[static_cast<std::size_t>(triggerRouter_.scene() & 15)];
-    for (std::uint32_t c = changed, t = 0; c != 0; ++t, c >>= 1)
-        if ((c & 1u) != 0)
-            for (int u = 0; u < 2; ++u)
+            const float* src = c < numIn && io.in != nullptr ? io.in[c] : nullptr;
+            auto& blk = (*inCollect_)[static_cast<std::size_t>(c)];
+            if (src != nullptr)
             {
-                const int sl = fx::insertSlot(static_cast<int>(t), u);
-                const bool stored = state.slot[static_cast<std::size_t>(sl)].bypass != 0;
-                fxBank_.slot(sl).setBypass(stored || ((mask >> t) & 1u) != 0);
+                std::memcpy(blk.data() + inFill_, src + done, sizeof(float) * static_cast<std::size_t>(n));
+                inPresentCollect_[static_cast<std::size_t>(c)] = true;
             }
-}
-
-void Engine::installSwaps() noexcept
-{
-    const int scene = triggerRouter_.scene();
-    for (int t = 0; t < kTracks;
-         ++t) // a changed buffer fades the sounding note out (2 ms), later hits play the new one
-        sources_[static_cast<std::size_t>(t)].setSample(
-            voice::asSampleBuffer(swaps_.get(voice::trackSampleSlot(scene, t))));
-    for (int t = 0; t < kTracks; ++t) // the current scene's slice tables (a swap = a pointer change)
-    {
-        const voice::SliceMap* map = voice::asSliceMap(swaps_.get(voice::sliceMapSlot(scene, t)));
-        sources_[static_cast<std::size_t>(t)].setSliceMap(map);
-        slicePads_.setMap(t, map);
-    }
-    for (int t = 0; t < kTracks; ++t)
-    {
-        auto& src = sources_[static_cast<std::size_t>(t)];
-        src.setPlugin(core::audio::asPluginNode(
-            swaps_.get({SwapSlot::TrackPlugin, static_cast<std::uint8_t>(scene), static_cast<std::uint8_t>(t)})));
-        for (int u = 0; u < kMidiFxSlots; ++u)
-            src.setMidiFx(u, core::audio::asPluginNode(swaps_.get(midiFxSwap(scene, t, u))));
-        const auto* scCfg = swaps_.as<SidechainConfig>(trackSidechainSwap(scene, t));
-        src.setSidechainSource(scCfg != nullptr ? scCfg->sourceTrack : -1);
-    }
-    preview_.install(voice::asSampleBuffer(swaps_.get(voice::previewSlot())));
-
-    const auto* looperBuf = swaps_.as<looper::LooperBuffer>({SwapSlot::LooperBuffer, 0, 0});
-    if (looperBuf != installedLooperBuf_)
-    {
-        installedLooperBuf_ = looperBuf;
-        looper_.installBuffer(looperBuf);
-    }
-    for (int cell = 0; cell < rack::kCells; ++cell)
-    {
-        const auto ci = static_cast<std::size_t>(cell);
-        const auto* cfg = swaps_.as<rack::NestedCellConfig>(
-            {SwapSlot::RackCellConfig, static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(cell)});
-        if (cfg != installedRackCfg_[ci])
-        {
-            installedRackCfg_[ci] = cfg;
-            if (cfg != nullptr)
-                rack_.setCellConfig(cell, *cfg);
+            else if (inPresentCollect_[static_cast<std::size_t>(c)])
+                std::memset(blk.data() + inFill_, 0, sizeof(float) * static_cast<std::size_t>(n)); // vanished mid-block
         }
-        const auto* smp = swaps_.as<core::audio::SampleBuffer>(
-            {SwapSlot::RackCellSample, static_cast<std::uint8_t>(scene & 15), static_cast<std::uint8_t>(cell)});
-        if (smp != installedRackSample_[ci])
-        {
-            installedRackSample_[ci] = smp;
-            rack_.setCellSample(cell, smp);
-        }
-    }
-}
-
-// Track strip parameters (scope = (scene << 4) | track). The ramps are the spec's fixed lengths (MIX-002: 100 samples,
-// mute 128), so ParamChange::rampSamples is not used here; the change starts at the block's first frame.
-void Engine::applyStrip(bridge::ParamTarget target, const ParamChange& c) noexcept
-{
-    if (c.scope > 0xFF)
-        return; // not a track scope
-    const int scene = c.scope >> 4, track = c.scope & 0xF;
-    mixer::StripParams p = mixer_.strip(scene, track);
-    const float v = c.value;
-    const auto index = [v](int lo, int hi)
-    {
-        const int i = static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
-        return i < lo ? lo : (i > hi ? hi : i);
-    };
-    switch (target)
-    {
-    case bridge::ParamTarget::TrackVolume:
-        p.volume = static_cast<std::uint8_t>(index(0, 127));
-        break;
-    case bridge::ParamTarget::TrackPan:
-        p.pan = static_cast<std::int8_t>(index(-64, 64));
-        break;
-    case bridge::ParamTarget::TrackSendAmount:
-        p.send = static_cast<std::uint8_t>(index(0, 127));
-        break;
-    case bridge::ParamTarget::TrackMute:
-        p.mute = v >= 0.5f;
-        break;
-    case bridge::ParamTarget::TrackSolo:
-        p.solo = v >= 0.5f;
-        break;
-    case bridge::ParamTarget::TrackSendChannel:
-        p.sendChannel = static_cast<std::uint8_t>(index(0, 1));
-        break;
-    case bridge::ParamTarget::TrackMuteMode:
-        p.stopSteps = v >= 0.5f;
-        break;
-    default:
-        return;
-    }
-    mixer_.setStrip(scene, track, p, 0);
-}
-
-void Engine::applyMixerGlobal(bridge::ParamTarget target, float value) noexcept
-{
-    using G = mixer::GlobalParam;
-    switch (target)
-    {
-    case bridge::ParamTarget::MasterVolume:
-        mixer_.setGlobal(G::MasterVolume, value);
-        break;
-    case bridge::ParamTarget::SendReturnVolume:
-        mixer_.setGlobal(G::SendReturnVolume, value);
-        break;
-    case bridge::ParamTarget::HeadphoneVolume:
-        mixer_.setGlobal(G::HeadphoneVolume, value);
-        router_.setHeadphoneVolume(value); // MIX-041
-        break;
-    case bridge::ParamTarget::InputSoftLimiter:
-        mixer_.setGlobal(G::SoftLimiter, value);
-        break;
-    case bridge::ParamTarget::MasterLimiter:
-        mixer_.setGlobal(G::MasterLimiter, value);
-        break;
-    case bridge::ParamTarget::OutputTrim:
-        mixer_.setGlobal(G::OutputTrim, value);
-        router_.setOutputTrim(value); // every logical output (MIX-023)
-        break;
-    default:
-        break;
-    }
-}
-
-void Engine::mixTracks(BlockContext&) noexcept
-{
-    // Pre-insert Pad VCA / Filter modulation (when active on a track; Mode::Off is a 1-branch no-op).
-    for (int t = 0; t < kTracks; ++t)
-        if (((buffers_.activeTracks >> t) & 1u) != 0)
-            padMod_.processTrack(t, buffers_.track[static_cast<std::size_t>(t)].l,
-                                 buffers_.track[static_cast<std::size_t>(t)].r, kBlockFrames);
-
-    // Snapshot track buffers for any FX slot using auxiliary sidechain input.
-    fxBank_.captureSidechain(buffers_);
-
-    // RED-01: Parallel Delay Compensation (PDC) when ExternalProcessor runs on TrackPreFx / TrackPostFx.
-    const bool extTrackAfs = afs_.active() && afs_.processorInUse() == afs::Processor::External &&
-                             (afs_.route() == afs::Route::TrackPreFx || afs_.route() == afs::Route::TrackPostFx) &&
-                             afs_.track() >= 0;
-    const int pdcDelay = extTrackAfs ? std::max(0, afs_.measuredLatency()) : 0;
-    mixer_.setParallelDelayCompensation(extTrackAfs ? afs_.track() : -1, pdcDelay);
-
-    // 8b: the strips (pan → mute ramp → send tap → fader) and the main/send bus sums. A single unity track
-    // reaches the main bus bit-exactly (NFR-030).
-    mixer_.processTracks(buffers_, mixerHooks_);
-}
-
-void Engine::computeMeters() noexcept
-{
-    // The mixer measured its 18 meters in the same pass as the gains (NEON peak / sum of squares): copy, no second
-    // pass.
-    auto& m = feeds_.meters();
-    const auto& mb = mixer_.meters();
-    m.addMasterValues(mb.peak[mixer::kMeterMaster][0], mb.peak[mixer::kMeterMaster][1],
-                      mb.sumSq[mixer::kMeterMaster][0], mb.sumSq[mixer::kMeterMaster][1], kBlockFrames);
-    for (int t = 0; t < kTracks; ++t)
-        m.addTrackPeak(t, mb.peak[t][0], mb.peak[t][1]);
-    m.addSendPeak(mb.peak[mixer::kMeterSend][0], mb.peak[mixer::kMeterSend][1]);
-    if (buffers_.inputL != nullptr)
-        m.addInput(buffers_.inputL, buffers_.inputR, kBlockFrames);
-}
-
-// The MIDI stage's view of the engine (audio thread, per incoming CC / note).
-void Engine::MidiHooks::attach(Engine& e) noexcept
-{
-    engine = &e;
-    syncOption.fill(-1);
-    const auto types = e.fxBank_.insertTypes();
-    for (std::size_t t = 0; t < types.size() && t < syncOption.size(); ++t)
-        if (types[t] != nullptr)
-            for (std::size_t i = 0; i < types[t]->options.size() && i < static_cast<std::size_t>(fx::kSlotOptions); ++i)
-            {
-                const std::string_view o = types[t]->options[i];
-                if (o.size() >= 5 && o.substr(o.size() - 5) == ".sync")
-                    syncOption[t] = static_cast<std::int8_t>(i);
-            }
-}
-
-int Engine::MidiHooks::insertType(int track, int unit) const noexcept
-{
-    if (engine == nullptr || engine->fxScenes_.types == 0)
-        return -1;
-    const auto& state = engine->fxScenes_.scene[static_cast<std::size_t>(engine->triggerRouter_.scene() & 15)];
-    return state.slot[static_cast<std::size_t>(fx::insertSlot(track & 15, unit & 1))].type;
-}
-
-bool Engine::MidiHooks::insertSync(int track, int unit, int type) const noexcept
-{
-    if (engine == nullptr || type < 0 || type >= static_cast<int>(syncOption.size()) ||
-        syncOption[static_cast<std::size_t>(type)] < 0)
-        return false;
-    const int i = syncOption[static_cast<std::size_t>(type)];
-    const auto& slot = engine->fxScenes_.scene[static_cast<std::size_t>(engine->triggerRouter_.scene() & 15)]
-                           .slot[static_cast<std::size_t>(fx::insertSlot(track & 15, unit & 1))];
-    return (slot.optionMask >> i & 1u) != 0 && slot.options[i] != 0;
-}
-
-std::int64_t Engine::MidiHooks::sampleFrames(int track) const noexcept
-{
-    const auto* b =
-        engine != nullptr ? engine->sources_[static_cast<std::size_t>(track & 15)].voice().sample() : nullptr;
-    return b != nullptr ? b->frames : 0; // the current scene's sample of the track (switchScene installs it)
-}
-
-void Engine::MidiHooks::applyParam(const ParamChange& c) noexcept
-{
-    if (engine != nullptr)
-        engine->apply(EngineMessage{c}, engine->ctx_);
-}
-
-bool Engine::MidiHooks::pitchPreserving(const void* e, int track) noexcept
-{
-    const auto* engine = static_cast<const Engine*>(e);
-    return engine != nullptr &&
-           engine->m1_.playback.at(engine->triggerRouter_.scene(), track).stretch == model::StretchMode::MasterTempo;
-}
-
-void OfflineDriver::run(Engine& engine, int frames, std::span<float* const> out)
-{
-    std::array<float*, 2 * stages::kPorts> ptrs{};
-    const int channels = static_cast<int>(std::min<std::size_t>(out.size(), ptrs.size()));
-    const int period = periodFrames > 0 ? periodFrames : kBlockFrames;
-    core::rt::ScopedRealtimeThread realtime; // the engine runs under the real-time contract, as on a device
-    core::rt::enableFlushToZero();
-    for (int done = 0; done < frames;)
-    {
-        const int n = std::min(period, frames - done);
-        for (int c = 0; c < channels; ++c)
-            ptrs[static_cast<std::size_t>(c)] =
-                out[static_cast<std::size_t>(c)] != nullptr ? out[static_cast<std::size_t>(c)] + done : nullptr;
-        engine.process(AudioIO{ptrs.data(), (channels + 1) / 2, nullptr, 0, n, 0});
+        inFill_ += n;
+        outPos_ += n;
         done += n;
+        if (inFill_ == kBlockFrames)
+        {
+            std::swap(inCollect_, inReady_);
+            inPresentReady_ = inPresentCollect_;
+            inPresentCollect_.fill(false);
+            inFill_ = 0;
+        }
     }
+    publishFeed();
+}
+
+void Engine::accumulateFeed() noexcept
+{
+    const auto& m = mixer_.meters();
+    for (int k = 0; k < mix::kMeters; ++k)
+        for (int c = 0; c < 2; ++c)
+            feedAcc_.peak[k][c] = std::max(feedAcc_.peak[k][c], m.peak[k][c]);
+    feedAcc_.clip |= m.clip;
+}
+
+void Engine::publishFeed() noexcept
+{
+    for (int t = 0; t < kTracks; ++t)
+        feedAcc_.position[static_cast<std::size_t>(t)] = sources_.sample(t).playPosition();
+    feedAcc_.ppq = transport_.ppq();
+    feedAcc_.patternStartPpq = b_->timing.patternStartPpq;
+    {
+        // The playhead is what is heard: the render's position less the output latency (the MIDI clock's lead).
+        const auto& a = midi_.clock().anchor();
+        const double lead = midi_.clock().synthetic() || a.nsPerFrame <= 0.0
+                                ? 0.0
+                                : static_cast<double>(a.leadNs) / a.nsPerFrame;
+        const double ppf = transport_.bpm() / (60.0 * config_.sampleRate);
+        feedAcc_.heardPpq = transport_.playing() ? std::max(0.0, feedAcc_.ppq - lead * ppf) : feedAcc_.ppq;
+    }
+    feedAcc_.bpm = static_cast<float>(transport_.bpm());
+    feedAcc_.playing = transport_.playing();
+    feedAcc_.scene = b_->timing.scene;
+    feedAcc_.pattern = b_->timing.pattern;
+    feedAcc_.pendingScene = switcher_.state().pendingScene;
+    feedAcc_.pendingPattern = switcher_.state().pendingPattern;
+    const auto row = arranger_.playing();
+    feedAcc_.arrangerRow = row.row;
+    feedAcc_.arrangerRemaining = row.remaining;
+    feedAcc_.blocks = ctx_.blockIndex;
+    feedAcc_.afsOver = afs_.overLevel();
+    feedAcc_.afsLatency = afs_.measuredLatency();
+    feedAcc_.afsPings = afs_.pingCount();
+    feedAcc_.afsLoop = afs_.loopAvailable();
+    feedAcc_.afsLooping = afs_.looping();
+    fx_.publish(feedAcc_.fx);
+    feedAcc_.syncSource = static_cast<std::uint8_t>(midi_.syncSource());
+    feedAcc_.syncBpm = midi_.syncTempo();
+    feedAcc_.syncLost = midi_.syncLost();
+    feedAcc_.periodFrames = midi_.clock().periodFrames();
+    {
+        const auto& a = midi_.clock().anchor();
+        const double lead = midi_.clock().synthetic() || a.nsPerFrame <= 0.0
+                                ? 0.0
+                                : static_cast<double>(a.leadNs) / a.nsPerFrame;
+        feedAcc_.leadFrames = static_cast<std::int32_t>(std::lround(lead));
+    }
+    feed_.store(feedAcc_);
+    feedAcc_.clip = 0;
+    for (auto& k : feedAcc_.peak)
+        k[0] = k[1] = 0.0f;
+}
+
+// ---- one engine block ----
+
+void Engine::processBlock() noexcept
+{
+    stepDrain();      // 1
+    stepInputs();     // 2
+    stepMidiIn();     // 3
+    stepTransport();  // 4–5 (the sync correction runs inside the transport's advance)
+    stepProducers();  // 6
+    stepModulation(); // 7
+    stepMidiOut();    // 8
+    stepTracks();     // 9
+    stepSend();       // 10
+    stepMaster();     // 11
+    stepOutputs();    // 12
+    stepTaps();       // 13 (14: the events are pushed by the stages as they happen)
+    accumulateFeed();
+    ++ctx_.blockIndex;
+}
+
+void Engine::stepDrain() noexcept
+{
+    if (drain_ != nullptr)
+        drain_(drainUser_, *this);
+}
+
+void Engine::stepInputs() noexcept
+{
+    auto& b = *b_;
+    for (int c = 0; c < kInputs; ++c)
+        b.inputs[static_cast<std::size_t>(c)] =
+            inPresentReady_[static_cast<std::size_t>(c)] ? (*inReady_)[static_cast<std::size_t>(c)].data() : nullptr;
+    sampling_.input(b);
+    if (inputTapUsers_.load(std::memory_order_relaxed) > 0) // AUDIO INPUT BPM, AUDIO IN sync
+    {
+        const auto origin = static_cast<std::int64_t>(ctx_.blockIndex) * kBlockFrames - inputTap_->head();
+        if (origin != inputTapOrigin_.load(std::memory_order_relaxed))
+            inputTapOrigin_.store(origin, std::memory_order_release); // before the write publishes the head
+        auto c = model::input::decode(inputTapSource_.load(std::memory_order_relaxed));
+        if (c.special) // L+R summed / RESAMPLE: not a tap source
+            c = model::input::decode(model::input::kCodeLine);
+        const float* l = b.inputs[static_cast<std::size_t>(c.left)];
+        const float* r = b.inputs[static_cast<std::size_t>(c.right)];
+        if (l != nullptr && r != nullptr)
+            inputTap_->write(l, r, kBlockFrames);
+        else
+            inputTap_->write(silence_.data(), nullptr, kBlockFrames);
+    }
+}
+
+void Engine::stepMidiIn() noexcept { midi_.processIn(ctx_); }
+
+void Engine::stepMidiOut() noexcept { midi_.processOut(ctx_); }
+
+void Engine::stepTransport() noexcept
+{
+    auto& b = *b_;
+    ctx_.sampleRate = config_.sampleRate;
+    ctx_.frames = kBlockFrames;
+    // PAD STARTS SEQ (SEQ-047): the hit the sequencer took on step 1 while stopped starts the transport, as PLAY would
+    // (not while a MIDI clock's START owns it: the bridge's drain refuses PLAY then too).
+    if (sequencer_.takeStartRequest() && ! midi_.clockStarts() && ! transport_.playing())
+        transport_.command(TransportCmd {TransportCmd::Play, 0.0});
+    transport_.process(ctx_, b);
+    chain_.process(ctx_, b.timing, switcher_, chainPlan_);
+    arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
+    const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
+    if (r.sceneChanged)
+        activateScene(b.timing.scene);
+}
+
+void Engine::stepProducers() noexcept
+{
+    auto& b = *b_;
+    const auto& tm = b.timing;
+    ribbon_.setGrid(tm.patternStartPpq, switcher_.currentLength() * 0.25, tm.boundary.has, tm.boundary.ppq, tm.preCount);
+    ribbon_.quantizePadHits(ctx_, router_); // REPEAT engaged: a pad press plays on the grid (before any stage sees it)
+    sampling_.schedule(ctx_, b.timing, switcher_, &router_);
+    sequencer_.collect(ctx_, b.timing, router_);
+    perf_.process(ctx_, b.timing, router_);
+    ribbon_.collect(ctx_, router_);
+    router_.process();
+    perf_.afterRouter(router_);
+    ribbon_.observe(router_.blockEvents(), router_.padState());
+}
+
+void Engine::stepModulation() noexcept
+{
+    auto& b = *b_;
+    lfos_.process(ctx_, b.timing.scene, router_.blockEvents(), matrix_);
+    motion_.process(ctx_, b.timing, matrix_);
+    ribbon_.publish(matrix_);
+    seq::applyFxLocks(router_, fx_);
+    matrix_.applyBlock(fx_, modSink_);
+}
+
+::fx::ProcessContext Engine::fxContext() const noexcept
+{
+    ::fx::ProcessContext pc {};
+    pc.sampleRate = config_.sampleRate;
+    pc.bpm = ctx_.bpm;
+    pc.transportRunning = ctx_.playing;
+    // The Ducker feed (FX-1240…1242): the router's rule — unmuted On / Half hits only, the later one in frame order.
+    pc.triggerMask = router_.duckMask();
+    pc.triggerOffset.fill(-1);
+    for (std::uint32_t m = pc.triggerMask; m != 0; m &= m - 1)
+    {
+        const int t = __builtin_ctz(m);
+        pc.triggerOffset[static_cast<std::size_t>(t)] = static_cast<std::int16_t>(router_.duckFrame(t));
+    }
+    std::uint16_t midi = 0;
+    for (int t = 0; t < kTracks; ++t)
+        if (sources_.type(t) == notes::TrackType::Midi)
+            midi = static_cast<std::uint16_t>(midi | 1u << t);
+    pc.midiTrackMask = midi;
+    return pc;
+}
+
+void Engine::stepTracks() noexcept
+{
+    auto& b = *b_;
+    b.auxActive = false; // the aux writers of this block (preview, metronome) start from nothing
+    fx_.beginBlock(fxContext(), ctx_.startedThisBlock);
+    // Time stretch (step 8a): a queued backend swap, the governor (FX load + last block's MASTER TEMPO voices), the
+    // tempo pair of every voice, and the priming budget handed out in track order before the parallel render.
+    stretch_.beginBlock(voice::stretch::governorInput(fx_));
+    const int scene = router_.scene();
+    for (int t = 0; t < kTracks; ++t)
+    {
+        auto& src = sources_.sample(t);
+        src.voice().setTempo(ctx_.bpm, stretch_.sampleTempo(scene, t));
+        src.voice().grantPrimes(stretch_.grantPrimes(src.masterTempoStarts()));
+    }
+    fx_.fillHooks(hooks_);
+    // The analog filter (step 9 to 13): its ports this block, its track point around that track's inserts.
+    using model::input::kInReturnL, model::input::kInReturnR;
+    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
+    afs_.wrapHooks(hooks_);
+    slots_.setKeepAlive(afs_.keepAliveMask());
+    slots_.process(b, hooks_);
+}
+
+void Engine::stepSend() noexcept { mixer_.processSend(*b_, hooks_); }
+
+void Engine::stepMaster() noexcept
+{
+    auto& b = *b_;
+    outputs_.monitor(b, mixer_);
+    if (preview_.active()) // the preview clears aux: before the click, which adds to it
+    {
+        if (! b.auxActive)
+            b.aux.clear();
+        preview_.render(b.aux.l, b.aux.r);
+        b.auxActive = true;
+    }
+    transport_.renderClick(ctx_, b);
+    mixer_.processMaster(b, hooks_);
+    afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
+}
+
+void Engine::stepOutputs() noexcept { outputs_.process(*b_, mixer_); }
+
+void Engine::stepTaps() noexcept
+{
+    auto& b = *b_;
+    outputs_.output(b);
+    afs_.routeOutputs(b);
+    afs_.endBlock();
+    for (int c = 0; c < kOutputs; ++c)
+    {
+        const float* p = b.port[static_cast<std::size_t>(c)];
+        outValid_[static_cast<std::size_t>(c)] = p != nullptr;
+        if (p != nullptr)
+            std::memcpy((*outBlock_)[static_cast<std::size_t>(c)].data(), p, sizeof(float) * kBlockFrames);
+    }
+    sampling_.capture(ctx_, b, outputs_.resampleTap(0), outputs_.resampleTap(1), transport_.startFrame());
 }
 } // namespace engine

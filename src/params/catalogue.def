@@ -1,0 +1,367 @@
+// The parameter catalogue (plan §4.2): one row per parameter, its ParamId is the row's name.
+//
+//   APP_PARAM(Name, binding, .key = …, .label = …, …)    designated initialisers in ParamSpec's member order
+//   binding: APP_ON(Root, Owner, member, path)  the value is root.path (Root = Track | Scene | Project); Owner::member
+//                                               is its row in model/fields.def, whose param key must prefix .key
+//            APP_LOCK_ONLY                      no model field (a value that exists only as a step lock)
+//
+// Checked at compile time (Params.cpp): keys unique; a bound row's scope is its root; fields.def keys and catalogue
+// keys agree both ways; every LockSlot has exactly one lockable parameter. Ranges and CCs as v1 / the manual.
+// Append rows: ParamIds are not stored in files (keys are), but keeping the order keeps diffs readable.
+// clang-format off
+
+// ---- TRACK
+APP_PARAM(TrackType, APP_ON(Track, Track, type, type),
+    .key = "track.type", .label = "TRACK TYPE", .shortLabel = "TYPE", .group = "TRACK", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 4, .enumLabels = kTrackTypeLabels, .scope = ParamScope::Track)
+APP_PARAM(TrackTriggerMode, APP_ON(Track, Track, triggerMode, triggerMode),
+    .key = "track.triggerMode", .label = "TRIGGER MODE", .shortLabel = "TRIG", .group = "TRACK", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 2, .enumLabels = kTriggerModeLabels, .flags = kLockable, .midiCc = 16,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::TriggerMode)
+APP_PARAM(TrackChoke, APP_ON(Track, Track, chokeGroup, chokeGroup),
+    .key = "track.choke", .label = "CHOKE", .shortLabel = "CHOKE", .group = "TRACK", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 8, .specialValue = 0, .specialLabel = "--", .scope = ParamScope::Track)
+APP_PARAM(TrackVolume, APP_ON(Track, Track, volume, volume),
+    .key = "track.volume", .label = "VOLUME", .shortLabel = "VOL", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 100, .flags = kLockable | kLfoTarget | kStripTarget, .midiCc = 7,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::Volume)
+APP_PARAM(TrackPan, APP_ON(Track, Track, pan, pan),
+    .key = "track.pan", .label = "PAN", .shortLabel = "PAN", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = -64, .maxValue = 64, .flags = kLockable | kLfoTarget | kStripTarget | kBipolar, .midiCc = 10,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::Pan)
+APP_PARAM(TrackMute, APP_ON(Track, Track, mute, mute),
+    .key = "track.mute", .label = "MUTE", .shortLabel = "MUTE", .group = "MIXER", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .flags = kLockable, .midiCc = 18, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Mute)
+APP_PARAM(TrackSolo, APP_ON(Track, Track, solo, solo),
+    .key = "track.solo", .label = "SOLO", .shortLabel = "SOLO", .group = "MIXER", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(TrackMuteMode, APP_ON(Track, Track, muteMode, muteMode),
+    .key = "track.muteMode", .label = "MUTE MODE", .shortLabel = "MUTEMODE", .group = "MIXER", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 1, .enumLabels = kMuteModeLabels, .scope = ParamScope::Track)
+APP_PARAM(TrackColour, APP_ON(Track, Track, colour, colour),
+    .key = "track.colour", .label = "PAD COLOR", .shortLabel = "COLOR", .group = "TRACK", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 15, .scope = ParamScope::Track)
+APP_PARAM(TrackInput, APP_ON(Track, Track, inputSource, inputSource),
+    .key = "track.input", .label = "SOURCE", .shortLabel = "SOURCE", .group = "THRU", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 51, .scope = ParamScope::Track)
+APP_PARAM(TrackThruBypass, APP_ON(Track, Track, thruBypass, thruBypass),
+    .key = "track.thruBypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "THRU", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(TrackMotionRec, APP_ON(Track, Track, motionRec, motionRec),
+    .key = "track.motionRec", .label = "MOTION REC", .shortLabel = "MOTION", .group = "TRACK", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(TrackOutput, APP_ON(Track, Track, output, output),
+    .key = "track.output", .label = "OUT ASSIGN", .shortLabel = "OUT", .group = "ROUTING", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 12, .enumLabels = kOutputLabels, .scope = ParamScope::Track)
+
+// ---- PLAYBACK
+APP_PARAM(PlaybackStart, APP_ON(Track, Playback, start, playback.start),
+    .key = "playback.start", .label = "START", .shortLabel = "START", .group = "PLAYBACK", .type = ParamType::Frames,
+    .minValue = 0, .maxValue = 2.0e9, .coarseStep = 441, .fineStep = 1, .flags = kLockable, .midiCc = 21,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::Start)
+APP_PARAM(PlaybackLoopStart, APP_ON(Track, Playback, loopStart, playback.loopStart),
+    .key = "playback.loopStart", .label = "LOOP START", .shortLabel = "LPSTART", .group = "PLAYBACK",
+    .type = ParamType::Frames, .minValue = 0, .maxValue = 2.0e9, .coarseStep = 441, .fineStep = 1,
+    .flags = kLockable, .midiCc = 22, .scope = ParamScope::Track, .lockSlot = model::LockSlot::LoopStart)
+APP_PARAM(PlaybackLength, APP_ON(Track, Playback, length, playback.length),
+    .key = "playback.length", .label = "LENGTH", .shortLabel = "LENGTH", .group = "PLAYBACK", .type = ParamType::Frames,
+    .minValue = 0, .maxValue = 2.0e9, .coarseStep = 441, .fineStep = 1, .flags = kLockable, .midiCc = 23,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::Length)
+APP_PARAM(PlaybackPitch, APP_ON(Track, Playback, pitchCents, playback.pitchCents),
+    .key = "playback.pitch", .label = "PITCH", .shortLabel = "PITCH", .group = "PLAYBACK",
+    .type = ParamType::Continuous, .minValue = -24, .maxValue = 24, .coarseStep = 1, .fineStep = 0.1, .unit = "st",
+    .flags = kLockable | kLfoTarget | kStripTarget | kBipolar, .midiCc = 20, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Pitch, .modelScale = 100.0)
+APP_PARAM(PlaybackStretch, APP_ON(Track, Playback, stretch, playback.stretch),
+    .key = "playback.stretch", .label = "TIME STRETCH", .shortLabel = "STRETCH", .group = "PLAYBACK",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 2, .enumLabels = kStretchLabels, .flags = kLockable,
+    .midiCc = 14, .scope = ParamScope::Track, .lockSlot = model::LockSlot::Stretch)
+APP_PARAM(PlaybackLoop, APP_ON(Track, Playback, loop, playback.loop),
+    .key = "playback.loop", .label = "LOOP", .shortLabel = "LOOP", .group = "PLAYBACK", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .flags = kLockable, .midiCc = 15, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Loop)
+APP_PARAM(PlaybackReverse, APP_ON(Track, Playback, reverse, playback.reverse),
+    .key = "playback.reverse", .label = "REVERSE", .shortLabel = "REVERSE", .group = "PLAYBACK", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .flags = kLockable, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Reverse)
+APP_PARAM(PlaybackBypass, APP_ON(Track, Playback, bypass, playback.bypass),
+    .key = "playback.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "PLAYBACK", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(SliceNumber, APP_LOCK_ONLY,
+    .key = "slice.number", .label = "SLICE", .shortLabel = "SLICE", .group = "SLICE", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 63, .flags = kLockable | kLockOnly, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Slice)
+
+// ---- AMP ENVELOPE (knob 0–127/128, stored 0–1 as the stock attackNorm/holdNorm/releaseNorm; 128 = INFINITY)
+APP_PARAM(EnvAttack, APP_ON(Track, AmpEnvelope, attack, ampEnv.attack),
+    .key = "env.attack", .label = "ATTACK", .shortLabel = "ATTACK", .group = "AMP ENV", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .flags = kLockable | kLfoTarget, .midiCc = 27, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Attack, .modelScale = 1.0 / 127.0)
+APP_PARAM(EnvHold, APP_ON(Track, AmpEnvelope, hold, ampEnv.hold),
+    .key = "env.hold", .label = "HOLD", .shortLabel = "HOLD", .group = "AMP ENV", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 128, .defaultValue = 128, .specialValue = 128, .specialLabel = "INF", .flags = kLockable | kLfoTarget, .midiCc = 28,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::Hold, .modelScale = 1.0 / 128.0)
+APP_PARAM(EnvRelease, APP_ON(Track, AmpEnvelope, release, ampEnv.release),
+    .key = "env.release", .label = "RELEASE", .shortLabel = "RELEASE", .group = "AMP ENV", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 128, .specialValue = 128, .specialLabel = "INF", .flags = kLockable | kLfoTarget, .midiCc = 29, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Release, .modelScale = 1.0 / 128.0)
+APP_PARAM(EnvVelocity, APP_ON(Track, AmpEnvelope, volume, ampEnv.volume),
+    .key = "env.velocity", .label = "VELOCITY", .shortLabel = "VELO", .group = "AMP ENV", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 127, .flags = kLockable | kLfoTarget | kStripTarget,
+    .midiCc = 26, .scope = ParamScope::Track, .lockSlot = model::LockSlot::Velocity)
+APP_PARAM(EnvVelocitySensitive, APP_ON(Track, AmpEnvelope, velocitySensitive, ampEnv.velocitySensitive),
+    .key = "env.velocitySensitive", .label = "VELOCITY", .shortLabel = "VELSENS", .group = "AMP ENV",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 1, .enumLabels = kOffOn,
+    .scope = ParamScope::Track)
+APP_PARAM(EnvSync, APP_ON(Track, AmpEnvelope, sync, ampEnv.sync),
+    .key = "env.sync", .label = "SYNC", .shortLabel = "SYNC", .group = "AMP ENV", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(EnvRetrigger, APP_ON(Track, AmpEnvelope, retrigger, ampEnv.retrigger),
+    .key = "env.retrigger", .label = "RETRIGGER", .shortLabel = "RETRIG", .group = "AMP ENV", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(EnvAttackCurve, APP_ON(Track, AmpEnvelope, attackCurve, ampEnv.attackCurve),
+    .key = "env.attackCurve", .label = "ATTACK CURVE", .shortLabel = "ATKCURVE", .group = "AMP ENV",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 1, .enumLabels = kCurveLabels, .scope = ParamScope::Track)
+APP_PARAM(EnvReleaseCurve, APP_ON(Track, AmpEnvelope, releaseCurve, ampEnv.releaseCurve),
+    .key = "env.releaseCurve", .label = "RELEASE CURVE", .shortLabel = "RELCURVE", .group = "AMP ENV",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 1, .enumLabels = kCurveLabels, .scope = ParamScope::Track)
+APP_PARAM(EnvBypass, APP_ON(Track, AmpEnvelope, bypass, ampEnv.bypass),
+    .key = "env.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "AMP ENV", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+
+// ---- SEQUENCE
+APP_PARAM(SeqRetriggerCount, APP_ON(Track, SequencerSettings, retriggerCount, seq.retriggerCount),
+    .key = "seq.retriggerCount", .label = "RETRIGGER CNT", .shortLabel = "RTRGCNT", .group = "SEQUENCE",
+    .type = ParamType::Integer, .minValue = 1, .maxValue = 16, .defaultValue = 1, .flags = kLockable, .midiCc = 55,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::RetriggerCount)
+APP_PARAM(SeqRetriggerSpeed, APP_ON(Track, SequencerSettings, retriggerSpeed, seq.retriggerSpeed),
+    .key = "seq.retriggerSpeed", .label = "RETRIGGER SPD", .shortLabel = "RTRGSPD", .group = "SEQUENCE",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 5, .defaultValue = 2, .enumLabels = kRetrigSpeedLabels, .flags = kLockable,
+    .midiCc = 56, .scope = ParamScope::Track, .lockSlot = model::LockSlot::RetriggerSpeed)
+APP_PARAM(SeqOffset, APP_ON(Track, SequencerSettings, offset, seq.offset),
+    .key = "seq.offset", .label = "OFF SET", .shortLabel = "OFFSET", .group = "SEQUENCE", .type = ParamType::Integer,
+    .minValue = -24, .maxValue = 24, .flags = kLockable | kBipolar, .midiCc = 54, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Offset)
+APP_PARAM(SeqShiftArea, APP_ON(Track, SequencerSettings, stepShiftArea, seq.stepShiftArea),
+    .key = "seq.shiftArea", .label = "SHIFT AREA", .shortLabel = "SHIFTAR", .group = "SEQUENCE", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 1, .defaultValue = 1, .enumLabels = kShiftAreaLabels, .scope = ParamScope::Track)
+APP_PARAM(SeqTranspose, APP_ON(Track, SequencerSettings, transpose, seq.transpose),
+    .key = "seq.transpose", .label = "TRANSPOSE", .shortLabel = "TRANSP", .group = "SEQUENCE",
+    .type = ParamType::Integer, .minValue = -24, .maxValue = 24, .flags = kBipolar, .scope = ParamScope::Track)
+
+// ---- SCALE
+APP_PARAM(ScaleType, APP_ON(Track, PadScale, type, padScale.type),
+    .key = "scale.type", .label = "SCALE", .shortLabel = "SCALE", .group = "SCALE", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 21, .enumLabels = kScaleLabels, .scope = ParamScope::Track)
+APP_PARAM(ScaleKey, APP_ON(Track, PadScale, keyShift, padScale.keyShift),
+    .key = "scale.key", .label = "KEY SHIFT", .shortLabel = "KEY", .group = "SCALE", .type = ParamType::Integer,
+    .minValue = -12, .maxValue = 12, .flags = kBipolar, .scope = ParamScope::Track)
+APP_PARAM(ScaleWindow, APP_ON(Track, PadScale, windowOffset, padScale.windowOffset),
+    .key = "scale.window", .label = "AREA", .shortLabel = "AREA", .group = "SCALE", .type = ParamType::Integer,
+    .minValue = -2, .maxValue = 2, .flags = kBipolar, .scope = ParamScope::Track)
+APP_PARAM(MidiScaleType, APP_ON(Track, MidiScale, type, midiScale.type),
+    .key = "midi.scale.type", .label = "SCALE", .shortLabel = "SCALE", .group = "SCALE", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 21, .enumLabels = kScaleLabels, .scope = ParamScope::Track)
+APP_PARAM(MidiScaleArea, APP_ON(Track, MidiScale, position, midiScale.position),
+    .key = "midi.scale.area", .label = "AREA", .shortLabel = "AREA", .group = "SCALE", .type = ParamType::Integer,
+    .minValue = -2, .maxValue = 2, .flags = kBipolar, .scope = ParamScope::Track)
+APP_PARAM(MidiScaleRoot, APP_ON(Track, MidiScale, rootNote, midiScale.rootNote),
+    .key = "midi.scale.root", .label = "ROOT NOTE", .shortLabel = "ROOT", .group = "SCALE", .type = ParamType::Note,
+    .minValue = 0, .maxValue = 119, .defaultValue = 60, .scope = ParamScope::Track)
+
+// ---- SEND
+APP_PARAM(SendChannel, APP_ON(Track, Send, channel, send.channel),
+    .key = "send.channel", .label = "SEND TO", .shortLabel = "SENDTO", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 1, .scope = ParamScope::Track)
+APP_PARAM(SendAmount, APP_ON(Track, Send, amount, send.amount),
+    .key = "send.amount", .label = "SEND AMOUNT", .shortLabel = "SEND", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .flags = kLockable | kLfoTarget | kStripTarget, .midiCc = 17,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::SendAmount)
+
+// ---- LFO
+APP_PARAM(LfoSpeed, APP_ON(Track, Lfo, speed, lfo.speed),
+    .key = "lfo.speed", .label = "SPEED", .shortLabel = "SPEED", .group = "LFO", .type = ParamType::Continuous,
+    .minValue = 0, .maxValue = 127, .defaultValue = 21, .coarseStep = 1, .fineStep = 0.1, .flags = kLockable, .midiCc = 60,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::LfoSpeed)
+APP_PARAM(LfoDepth, APP_ON(Track, Lfo, depth, lfo.depth),
+    .key = "lfo.depth", .label = "DEPTH", .shortLabel = "DEPTH", .group = "LFO", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 63, .flags = kLockable, .midiCc = 61, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::LfoDepth)
+APP_PARAM(LfoPhase, APP_ON(Track, Lfo, phaseOffset, lfo.phaseOffset),
+    .key = "lfo.phase", .label = "PHASE OFFSET", .shortLabel = "PHASE", .group = "LFO", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .flags = kLockable, .midiCc = 62, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::LfoPhase)
+APP_PARAM(LfoShape, APP_ON(Track, Lfo, shape, lfo.shape),
+    .key = "lfo.shape", .label = "SHAPE", .shortLabel = "SHAPE", .group = "LFO", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 7, .enumLabels = kLfoShapeLabels, .scope = ParamScope::Track)
+APP_PARAM(LfoTriggerMode, APP_ON(Track, Lfo, triggerMode, lfo.triggerMode),
+    .key = "lfo.triggerMode", .label = "MODE", .shortLabel = "MODE", .group = "LFO", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 2, .defaultValue = 1, .enumLabels = kLfoModeLabels, .scope = ParamScope::Track)
+APP_PARAM(LfoTriggerOn, APP_ON(Track, Lfo, triggerOn, lfo.triggerOn),
+    .key = "lfo.triggerOn", .label = "TRIGGER ON", .shortLabel = "TRIGON", .group = "LFO", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 2, .enumLabels = kLfoTriggerOnLabels, .scope = ParamScope::Track)
+APP_PARAM(LfoSync, APP_ON(Track, Lfo, sync, lfo.sync),
+    .key = "lfo.sync", .label = "SYNC", .shortLabel = "SYNC", .group = "LFO", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(LfoRandomSeeds, APP_ON(Track, Lfo, randomSeedCount, lfo.randomSeedCount),
+    .key = "lfo.randomSeeds", .label = "RANDOM START", .shortLabel = "RNDSTART", .group = "LFO",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .scope = ParamScope::Track)
+APP_PARAM(LfoBypass, APP_ON(Track, Lfo, bypass, lfo.bypass),
+    .key = "lfo.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "LFO", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+
+// ---- INSERT FX parameters (step fractions 0–1; the effect gives them names and units, P5)
+#define APP_FX_PARAM(Name, keyText, fxUnit, knob)                                                                         \
+    APP_PARAM(Name, APP_ON(Track, Track, insertFx, insertFx[fxUnit].params[knob]),                                       \
+        .key = keyText, .label = "FX PARAM", .shortLabel = "FXPARAM", .group = "FX",                   \
+        .type = ParamType::Continuous, .minValue = 0, .maxValue = 1, .coarseStep = 0.01, .fineStep = 0.001,       \
+        .flags = kLockable | kLfoTarget | kStripTarget, .scope = ParamScope::Track, .lockSlot = model::LockSlot::Name)
+APP_FX_PARAM(Fx1P1, "fx1.p1", 0, 0) APP_FX_PARAM(Fx1P2, "fx1.p2", 0, 1) APP_FX_PARAM(Fx1P3, "fx1.p3", 0, 2)
+APP_FX_PARAM(Fx1P4, "fx1.p4", 0, 3) APP_FX_PARAM(Fx1P5, "fx1.p5", 0, 4) APP_FX_PARAM(Fx1P6, "fx1.p6", 0, 5)
+APP_FX_PARAM(Fx2P1, "fx2.p1", 1, 0) APP_FX_PARAM(Fx2P2, "fx2.p2", 1, 1) APP_FX_PARAM(Fx2P3, "fx2.p3", 1, 2)
+APP_FX_PARAM(Fx2P4, "fx2.p4", 1, 3) APP_FX_PARAM(Fx2P5, "fx2.p5", 1, 4) APP_FX_PARAM(Fx2P6, "fx2.p6", 1, 5)
+#undef APP_FX_PARAM
+
+// ---- MIDI / AS-1 tracks (plan §9.5; lock slots as the firmware's MIDI table)
+APP_PARAM(MidiNote, APP_ON(Track, MidiTrack, notes, midi.notes[0]),
+    .key = "midi.note", .label = "NOTE", .shortLabel = "NOTE", .group = "MIDI NOTE", .type = ParamType::Note,
+    .minValue = 0, .maxValue = 119, .defaultValue = 60, .flags = kLockable | kLfoTarget, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::MidiNote)
+APP_PARAM(MidiNote2, APP_ON(Track, MidiTrack, notes, midi.notes[1]),
+    .key = "midi.note2", .label = "NOTE2", .shortLabel = "NOTE2", .group = "MIDI NOTE", .type = ParamType::Integer,
+    .minValue = -127, .maxValue = 127, .specialValue = 0, .specialLabel = "OFF", .flags = kLockable | kBipolar, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Note2)
+APP_PARAM(MidiNote3, APP_ON(Track, MidiTrack, notes, midi.notes[2]),
+    .key = "midi.note3", .label = "NOTE3", .shortLabel = "NOTE3", .group = "MIDI NOTE", .type = ParamType::Integer,
+    .minValue = -127, .maxValue = 127, .specialValue = 0, .specialLabel = "OFF", .flags = kLockable | kBipolar, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Note3)
+APP_PARAM(MidiNote4, APP_ON(Track, MidiTrack, notes, midi.notes[3]),
+    .key = "midi.note4", .label = "NOTE4", .shortLabel = "NOTE4", .group = "MIDI NOTE", .type = ParamType::Integer,
+    .minValue = -127, .maxValue = 127, .specialValue = 0, .specialLabel = "OFF", .flags = kLockable | kBipolar, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::Note4)
+APP_PARAM(MidiVelocity, APP_ON(Track, MidiTrack, velocity, midi.velocity),
+    .key = "midi.velocity", .label = "VELOCITY", .shortLabel = "VELO", .group = "MIDI NOTE", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 100, .specialValue = 0, .specialLabel = "OFF", .flags = kLockable | kLfoTarget | kStripTarget,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::MidiVelocity)
+APP_PARAM(MidiLength, APP_ON(Track, MidiTrack, length, midi.length),
+    .key = "midi.length", .label = "LENGTH", .shortLabel = "LENGTH", .group = "MIDI NOTE", .type = ParamType::Continuous,
+    .minValue = 0.25, .maxValue = 64, .defaultValue = 1, .coarseStep = 0.25, .fineStep = 0.25, .unit = "STEP",
+    .flags = kLockable | kLfoTarget | kStripTarget, .scope = ParamScope::Track, .lockSlot = model::LockSlot::MidiLength)
+APP_PARAM(MidiNoteBypass, APP_ON(Track, MidiTrack, noteBypass, midi.noteBypass),
+    .key = "midi.noteBypass", .label = "NOTE BYPASS", .shortLabel = "BYPASS", .group = "MIDI NOTE",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(MidiPitchBend, APP_ON(Track, MidiTrack, pitchBend, midi.pitchBend),
+    .key = "midi.pitchBend", .label = "PITCH BEND", .shortLabel = "PB", .group = "MIDI CC1", .type = ParamType::Integer,
+    .minValue = -8192, .maxValue = 8191, .coarseStep = 64, .fineStep = 1,
+    .flags = kLockable | kLfoTarget | kStripTarget | kBipolar, .scope = ParamScope::Track,
+    .lockSlot = model::LockSlot::PitchBend)
+APP_PARAM(MidiPitchBendActive, APP_ON(Track, MidiTrack, pitchBendActive, midi.pitchBendActive),
+    .key = "midi.pitchBendActive", .label = "ACTIVE", .shortLabel = "ACTIVE", .group = "MIDI CC1",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(MidiAftertouch, APP_ON(Track, MidiTrack, aftertouch, midi.aftertouch),
+    .key = "midi.aftertouch", .label = "AFTER TOUCH", .shortLabel = "AT", .group = "MIDI CC1",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .flags = kLockable | kLfoTarget | kStripTarget,
+    .scope = ParamScope::Track, .lockSlot = model::LockSlot::Aftertouch)
+APP_PARAM(MidiAftertouchActive, APP_ON(Track, MidiTrack, aftertouchActive, midi.aftertouchActive),
+    .key = "midi.aftertouchActive", .label = "ACTIVE", .shortLabel = "ACTIVE", .group = "MIDI CC1",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+#define APP_MIDI_CC(Name, bank, index, number, defaultCc)                                                                  \
+    APP_PARAM(Name##Value, APP_ON(Track, MidiTrack, bank, midi.bank[index].value),                                     \
+        .key = "midi." #bank ".p" #number, .label = "PARAM" #number, .shortLabel = "P" #number, .group = "MIDI",     \
+        .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .flags = kLockable | kLfoTarget | kStripTarget, \
+        .scope = ParamScope::Track, .lockSlot = model::LockSlot::Name)                                                \
+    APP_PARAM(Name##Number, APP_ON(Track, MidiTrack, bank, midi.bank[index].cc),                                       \
+        .key = "midi." #bank ".p" #number ".cc", .label = "CC NO", .shortLabel = "CC", .group = "MIDI",               \
+        .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = defaultCc,                     \
+        .scope = ParamScope::Track)                                                                                   \
+    APP_PARAM(Name##Active, APP_ON(Track, MidiTrack, bank, midi.bank[index].active),                                   \
+        .key = "midi." #bank ".p" #number ".active", .label = "ACTIVE", .shortLabel = "ACTIVE", .group = "MIDI",      \
+        .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_MIDI_CC(Cc1P3, cc1, 0, 3, 7) APP_MIDI_CC(Cc1P4, cc1, 1, 4, 1) APP_MIDI_CC(Cc1P5, cc1, 2, 5, 2)
+APP_MIDI_CC(Cc1P6, cc1, 3, 6, 10)
+APP_MIDI_CC(Cc2P1, cc2, 0, 1, 71) APP_MIDI_CC(Cc2P2, cc2, 1, 2, 72) APP_MIDI_CC(Cc2P3, cc2, 2, 3, 73)
+APP_MIDI_CC(Cc2P4, cc2, 3, 4, 74) APP_MIDI_CC(Cc2P5, cc2, 4, 5, 75) APP_MIDI_CC(Cc2P6, cc2, 5, 6, 76)
+#undef APP_MIDI_CC
+APP_PARAM(MidiCc1Bypass, APP_ON(Track, MidiTrack, cc1Bypass, midi.cc1Bypass),
+    .key = "midi.cc1Bypass", .label = "CC1 BYPASS", .shortLabel = "BYPASS", .group = "MIDI CC1",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(MidiCc2Bypass, APP_ON(Track, MidiTrack, cc2Bypass, midi.cc2Bypass),
+    .key = "midi.cc2Bypass", .label = "CC2 BYPASS", .shortLabel = "BYPASS", .group = "MIDI CC2",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(MidiBankMsb, APP_ON(Track, MidiTrack, bankMsb, midi.bankMsb),
+    .key = "midi.bankMsb", .label = "BANK MSB", .shortLabel = "MSB", .group = "BANK/PROG", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .scope = ParamScope::Track)
+APP_PARAM(MidiBankLsb, APP_ON(Track, MidiTrack, bankLsb, midi.bankLsb),
+    .key = "midi.bankLsb", .label = "BANK LSB", .shortLabel = "LSB", .group = "BANK/PROG", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .scope = ParamScope::Track)
+APP_PARAM(MidiProgram, APP_ON(Track, MidiTrack, program, midi.program),
+    .key = "midi.program", .label = "PROG CHANGE", .shortLabel = "PROG", .group = "BANK/PROG",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .scope = ParamScope::Track)
+
+// ---- SCENE
+APP_PARAM(SceneColour, APP_ON(Scene, Scene, colour, colour),
+    .key = "scene.colour", .label = "COLOR", .shortLabel = "COLOR", .group = "SCENE", .type = ParamType::Integer,
+    .minValue = -1, .maxValue = 15, .defaultValue = -1, .specialValue = -1, .specialLabel = "--", .scope = ParamScope::Scene)
+APP_PARAM(SceneBpm, APP_ON(Scene, Scene, bpm, bpm),
+    .key = "scene.bpm", .label = "SCENE BPM", .shortLabel = "BPM", .group = "SCENE", .type = ParamType::Continuous,
+    .minValue = 0, .maxValue = 300, .coarseStep = 1, .fineStep = 0.1, .specialValue = 0, .specialLabel = "--", .scope = ParamScope::Scene) // 0 = the project's
+APP_PARAM(RoutingAssign, APP_ON(Scene, SceneRouting, assignMode, routing.assignMode),
+    .key = "routing.assign", .label = "ASSIGN MODE", .shortLabel = "ASSIGN", .group = "ROUTING", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 1, .enumLabels = kAssignModeLabels, .scope = ParamScope::Scene)
+APP_PARAM(RoutingHeadphone, APP_ON(Scene, SceneRouting, headphoneSource, routing.headphoneSource),
+    .key = "routing.headphone", .label = "HP CUE", .shortLabel = "HPCUE", .group = "ROUTING", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 12, .enumLabels = kHeadphoneLabels, .scope = ParamScope::Scene)
+APP_PARAM(RoutingFxMode, APP_ON(Scene, SceneRouting, fxMode, routing.fxMode),
+    .key = "routing.fxMode", .label = "FX MODE", .shortLabel = "FXMODE", .group = "ROUTING", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 2, .enumLabels = kFxModeLabels, .scope = ParamScope::Scene)
+
+// ---- PROJECT
+APP_PARAM(ProjectMasterVolume, APP_ON(Project, ProjectSettings, masterVolume, settings.masterVolume),
+    .key = "project.masterVolume", .label = "MASTER", .shortLabel = "MASTER", .group = "MIXER",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+APP_PARAM(ProjectHeadphoneVolume, APP_ON(Project, ProjectSettings, headphoneVolume, settings.headphoneVolume),
+    .key = "project.headphoneVolume", .label = "HEADPHONES", .shortLabel = "PHONES", .group = "MIXER",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+APP_PARAM(ProjectSendVolume, APP_ON(Project, ProjectSettings, sendTrackVolume, settings.sendTrackVolume),
+    .key = "project.sendVolume", .label = "SEND", .shortLabel = "SEND", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+APP_PARAM(ProjectMonitorVolume, APP_ON(Project, ProjectSettings, monitorVolume, settings.monitorVolume),
+    .key = "project.monitorVolume", .label = "MONITOR LEVEL", .shortLabel = "MONITOR", .group = "MIXER",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+APP_PARAM(ProjectSoftLimiter, APP_ON(Project, ProjectSettings, softLimiter, settings.softLimiter),
+    .key = "project.softLimiter", .label = "SOFT LIMIT", .shortLabel = "LIMIT", .group = "MIXER",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Project)
+APP_PARAM(ProjectPlayArrangement, APP_ON(Project, ProjectSettings, playArrangement, settings.playArrangement),
+    .key = "project.playArrangement", .label = "ARRANGEMENT", .shortLabel = "ARR", .group = "TRANSPORT",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Project)
+APP_PARAM(ProjectSwing, APP_ON(Project, ProjectSettings, swing, settings.swing),
+    .key = "project.swing", .label = "SWING", .shortLabel = "SWING", .group = "TRANSPORT", .type = ParamType::Integer,
+    .minValue = 50, .maxValue = 75, .defaultValue = 50, .unit = "%", .scope = ParamScope::Project)
+APP_PARAM(ProjectTempo, APP_ON(Project, ProjectSettings, tempo, settings.tempo),
+    .key = "project.tempo", .label = "BPM", .shortLabel = "BPM", .group = "TRANSPORT", .type = ParamType::Continuous,
+    .minValue = 40, .maxValue = 300, .defaultValue = 120, .coarseStep = 1, .fineStep = 0.1,
+    .scope = ParamScope::Project)
+APP_PARAM(ProjectPatternQuantize, APP_ON(Project, ProjectSettings, patternQuantize, settings.patternQuantize),
+    .key = "project.patternQuantize", .label = "PATTERN QUANTIZE", .shortLabel = "PATQUANT", .group = "COMMON",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .defaultValue = 4, .enumLabels = kQuantizeLabels,
+    .scope = ParamScope::Project)
+APP_PARAM(ProjectPadQuantize, APP_ON(Project, ProjectSettings, padQuantize, settings.padQuantize),
+    .key = "project.padQuantize", .label = "PAD QUANTIZE", .shortLabel = "PADQUANT", .group = "COMMON",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .defaultValue = 1, .enumLabels = kQuantizeLabels, .scope = ParamScope::Project)
+APP_PARAM(ProjectRecQuantize, APP_ON(Project, ProjectSettings, recQuantize, settings.recQuantize),
+    .key = "project.recQuantize", .label = "REC QUANTIZE", .shortLabel = "RECQUANT", .group = "COMMON",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .enumLabels = kQuantizeLabels, .scope = ParamScope::Project)
+APP_PARAM(ProjectPadStartsSequence, APP_ON(Project, ProjectSettings, padStartsSequence, settings.padStartsSequence),
+    .key = "project.padStartsSequence", .label = "PAD STARTS SEQ", .shortLabel = "PADSTART", .group = "COMMON",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Project)
+APP_PARAM(RibbonPitchTop, APP_ON(Project, RibbonSettings, pitchTopCents, ribbon.pitchTopCents),
+    .key = "ribbon.pitchTop", .label = "PITCH TOP", .shortLabel = "PBTOP", .group = "TOUCH STRIP",
+    .type = ParamType::Integer, .minValue = -2400, .maxValue = 2400, .defaultValue = 200, .coarseStep = 100,
+    .fineStep = 1, .unit = "ct", .flags = kBipolar, .scope = ParamScope::Project)
+APP_PARAM(RibbonPitchBottom, APP_ON(Project, RibbonSettings, pitchBottomCents, ribbon.pitchBottomCents),
+    .key = "ribbon.pitchBottom", .label = "PITCH BOTTOM", .shortLabel = "PBBOTTOM", .group = "TOUCH STRIP",
+    .type = ParamType::Integer, .minValue = -2400, .maxValue = 2400, .defaultValue = -200, .coarseStep = 100,
+    .fineStep = 1, .unit = "ct", .flags = kBipolar, .scope = ParamScope::Project)
+
+// clang-format on

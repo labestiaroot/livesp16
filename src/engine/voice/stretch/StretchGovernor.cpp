@@ -18,13 +18,13 @@ GovernorDecision govern(const GovernorInput& in, const GovernorConfig& cfg) noex
     return d;
 }
 
-GovernorInput governorInput(const fx::FxSlotBank& bank) noexcept
+GovernorInput governorInput(const fxbank::FxSlotBank& bank) noexcept
 {
     GovernorInput in;
-    for (int s = 0; s < fx::kInsertSlots; ++s)
+    for (int s = 0; s < fxbank::kInsertSlots; ++s)
         if (! bank.slot(s).idle())
             ++in.activeInserts;
-    const auto& send = bank.slot(fx::kSendSlot);
+    const auto& send = bank.slot(fxbank::kSendSlot);
     if (! send.idle())
     {
         const auto* d = send.descriptor(send.current());
@@ -33,7 +33,7 @@ GovernorInput governorInput(const fx::FxSlotBank& bank) noexcept
         else
             ++in.activeInserts;
     }
-    if (! bank.slot(fx::kMasterSlot).idle())
+    if (! bank.slot(fxbank::kMasterSlot).idle())
         ++in.activeInserts;
     return in;
 }

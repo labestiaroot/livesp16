@@ -1,119 +1,198 @@
-// Engine frame benchmarks (performance budget: "empty engine (16 silent tracks) ≤ 15 k cycles per
-// block"). Release only (host-release preset): `ctest --preset host-release -L bench -R engine_empty`.
+// Engine block benches (plan §7.3: audio ≤ 60 % of a period on core 1, fork-join overhead < 30 µs per block;
+// v1's "empty engine (16 silent tracks) ≤ 15 k cycles per block", a voice ≤ 6 k). Budgets in A9 cycles per 64-frame
+// block; the unit measures them (HIL), host / qemu runs rank and guard regressions only.
 //
-// Cycles are host nanoseconds normalised to the A9's 1 GHz (1 ns = 1 cycle; the harness convention). The host is far
-// faster than a Cortex-A9, so these numbers rank and guard against regressions; the device numbers come from the
-// LoadMeter / scripts/emulator-bench.sh on hardware (open until measured there). These cases may move to the BENCH()
-// harness (harness/Bench.h); the budgets stay.
+//   engine_empty               16 silent tracks, every FX slot Off, transport stopped
+//   engine_16_voices           16 sample tracks looping a 1 s stereo sample (RESAMPLE, pitch +3 st), transport running
+//   engine_16_voices_forkjoin  the same with the dsp helper rendering tracks 9–16 (the parallel gain, or the overhead)
+//   engine_16_master_tempo     16 MASTER TEMPO voices (the stretcher's worst case; the governor holds new notes)
+//   bridge_drain_512           512 parameter messages through the bridge in one block (a burst, e.g. a scene load)
+//   engine_afs_master_loop     engine_empty with the analog filter ACTIVE on MASTER through the loop (FILTER SEND
+//                              and the return present, DRIVE up): the slot's copies, drive and OVER meter (+3 k)
+#include "bench/harness/Bench.h"
+
+#include "dsp/SampleBuffer.h"
 #include "engine/Engine.h"
-#include "engine/dsp/simd/Kernels.h"
-#include "tests/bench/harness/Bench.h"
+#include "engine/bridge/EngineBridge.h"
 
-#include "core/util/Realtime.h"
-
-#include <catch2/catch_test_macros.hpp>
-
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <thread>
 #include <vector>
+
+using engine::Engine;
+using params::ParamId;
 
 namespace
 {
-struct Stats
+constexpr int N = engine::kBlockFrames;
+
+struct Io
 {
-    double avg, p50, p95, max;
+    std::vector<float> inL = std::vector<float>(N), inR = std::vector<float>(N);
+    std::vector<std::vector<float>> bufs = std::vector<std::vector<float>>(Engine::kOutputs, std::vector<float>(N));
+    std::array<float*, Engine::kOutputs> out {};
+    std::array<const float*, 2> in {};
+    engine::AudioIO io {};
+    Io()
+    {
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        in = {inL.data(), inR.data()};
+        io.in = in.data();
+        io.numIn = 2;
+        io.out = out.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = N;
+    }
 };
 
-Stats stats(std::vector<double> v)
-{
-    std::sort(v.begin(), v.end());
-    double sum = 0;
-    for (double x : v)
-        sum += x;
-    const auto at = [&](double q) { return v[static_cast<std::size_t>(q * static_cast<double>(v.size() - 1))]; };
-    return {sum / static_cast<double>(v.size()), at(0.5), at(0.95), v.back()};
-}
+base::Scope trackScope(int t) { return base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {t}); }
 
-// Times `blocks` engine blocks, one 64-frame device period each (the adapter's cheapest path; a 256-frame period
-// costs the same per block plus the copies).
-Stats timeBlocks(engine::Engine& e, int blocks, int period)
+dsp::SampleBuffer* stereoSine()
 {
-    using clock = std::chrono::steady_clock;
-    std::vector<float> l(static_cast<std::size_t>(period)), r(static_cast<std::size_t>(period));
-    float* out[2] = {l.data(), r.data()};
-    std::vector<double> ns;
-    ns.reserve(static_cast<std::size_t>(blocks));
-    for (int i = 0; i < 200; ++i) // warm caches and branch predictors
-        e.process(out, 2, period);
-    for (int i = 0; i < blocks; ++i)
+    auto* b = dsp::allocateSampleBuffer(44100, 2, 44100.0);
+    for (int c = 0; c < 2; ++c)
     {
-        const auto t0 = clock::now();
-        e.process(out, 2, period);
-        const auto t1 = clock::now();
-        ns.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count() * 64.0 / period);
+        float* x = dsp::writableChannel(b, c);
+        for (int i = 0; i < 44100; ++i)
+            x[i] = 0.3f * std::sin(0.031f * static_cast<float>(i) + static_cast<float>(c));
     }
-    return stats(std::move(ns));
+    return b;
 }
 
-void report(const char* name, double budget, const Stats& s)
+// 16 looping voices, started from the pads, the transport running.
+void voices(Engine& e, engine::bridge::EngineBridge& b, const dsp::SampleBuffer* buf, int stretch, Io& io)
 {
-    std::printf("BENCH %s budget=%.0f cycles/block measured avg=%.0f p50=%.0f p95=%.0f max=%.0f (host ns @ 1 GHz)\n",
-                name, budget, s.avg, s.p50, s.p95, s.max);
-    bench::record(name, budget, s.p50, s.p95); // standard line + regression baseline
-}
-
-engine::EngineSetup noParams()
-{
-    return {};
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        b.installSample(0, t, buf);
+        b.setParam(ParamId::PlaybackLoop, trackScope(t), 1.0f);
+        b.setParam(ParamId::PlaybackPitch, trackScope(t), 3.0f);
+        b.setParam(ParamId::PlaybackStretch, trackScope(t), static_cast<float>(stretch));
+        e.stretchBank().setSampleTempo(0, t, 120.0f);
+    }
+    b.setParam(ParamId::ProjectTempo, base::Scope::project(), 100.0f);
+    b.transport(engine::TransportCmd::Play);
+    e.process(io.io);
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        engine::notes::LiveNote n;
+        n.pad = static_cast<std::int8_t>(t);
+        n.track = static_cast<std::uint8_t>(t);
+        n.velocity = 100;
+        b.postNote(n);
+    }
+    for (int i = 0; i < 64; ++i) // every voice started (the priming budget is 2 per block)
+        e.process(io.io);
 }
 } // namespace
 
-TEST_CASE("engine_empty: 16 silent tracks, 2 idle inserts each, per 64-frame block", "[bench][engine]")
+BENCH(engine_empty, 15000)
 {
-    engine::EngineOptions o;
-    o.testTone = false;
-    engine::Engine e(noParams(), o);
-    e.prepare(44100.0, 256);
-    const auto s = timeBlocks(e, 20000, 64);
-    report("engine_empty", 15000, s);
-    CHECK(s.avg <= 15000.0);
-    CHECK(s.p50 <= 15000.0);
-    const auto s256 = timeBlocks(e, 5000, 256);
-    report("engine_empty_period256", 15000, s256);
-    CHECK(s256.avg <= 15000.0);
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    Io io;
+    state.run([&] {
+        e->process(io.io);
+        bench::doNotOptimize(io.bufs[0][3]);
+    });
 }
 
-TEST_CASE("engine_tone: the temporary test tone on track 1", "[bench][engine]")
+BENCH(engine_16_voices, 111000)
 {
-    engine::Engine e;
-    e.prepare(44100.0, 256);
-    const auto s = timeBlocks(e, 20000, 64);
-    report("engine_tone", 15000 + 6000, s); // empty engine + one voice (budget: voice ≤ 6 k)
-    CHECK(s.avg <= 21000.0);
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    auto* buf = stereoSine();
+    Io io;
+    {
+        engine::bridge::EngineBridge b(*e);
+        voices(*e, b, buf, 1, io);
+        state.run([&] {
+            e->process(io.io);
+            bench::doNotOptimize(io.bufs[0][3]);
+        });
+    }
+    e.reset();
+    dsp::freeSampleBuffer(buf);
 }
 
-TEST_CASE("engine_meters: NEON peak + sum of squares vs scalar, 2 × 64 frames", "[bench][engine]")
+BENCH(engine_16_voices_forkjoin, 111000)
 {
-    alignas(16) float block[2][64];
-    for (int i = 0; i < 64; ++i)
-        block[0][i] = block[1][i] = static_cast<float>(i % 7) * 0.1f - 0.3f;
-    using clock = std::chrono::steady_clock;
-    volatile float sink = 0;
-    constexpr int reps = 200000;
-    auto t0 = clock::now();
-    for (int i = 0; i < reps; ++i)
-        sink = sink + engine::simd::peakSum(block[0], 64).peak + engine::simd::peakSum(block[1], 64).sumSquares;
-    auto t1 = clock::now();
-    for (int i = 0; i < reps; ++i)
-        sink = sink + engine::simd::scalar::peakSum(block[0], 64).peak +
-               engine::simd::scalar::peakSum(block[1], 64).sumSquares;
-    auto t2 = clock::now();
-    const double active = std::chrono::duration<double, std::nano>(t1 - t0).count() / reps;
-    const double scalar = std::chrono::duration<double, std::nano>(t2 - t1).count() / reps;
-    std::printf("BENCH engine_meters budget=500 cycles/block measured %s=%.1f scalar=%.1f (host ns @ 1 GHz)\n",
-                engine::simd::hasNeon() ? "neon" : "scalar", active, scalar);
-    bench::record("engine_meters", 500, active);
-    bench::record("engine_meters_scalar", 500, scalar);
-    CHECK(active <= 500.0);
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    engine::parallel::ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    e->setForkJoin(&fj);
+    auto* buf = stereoSine();
+    Io io;
+    {
+        engine::bridge::EngineBridge b(*e);
+        voices(*e, b, buf, 1, io);
+        state.run([&] {
+            e->process(io.io);
+            bench::doNotOptimize(io.bufs[0][3]);
+        });
+        std::printf("BENCH engine_16_voices_forkjoin: forks=%llu sleeps=%llu\n",
+                    static_cast<unsigned long long>(fj.forks()), static_cast<unsigned long long>(fj.sleeps()));
+    }
+    e->setForkJoin(nullptr);
+    fj.stop();
+    helper.join();
+    e.reset();
+    dsp::freeSampleBuffer(buf);
+}
+
+BENCH(engine_16_master_tempo, 400000)
+{
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    auto* buf = stereoSine();
+    Io io;
+    {
+        engine::bridge::EngineBridge b(*e);
+        voices(*e, b, buf, 2, io);
+        state.run([&] {
+            e->process(io.io);
+            bench::doNotOptimize(io.bufs[0][3]);
+        });
+    }
+    e.reset();
+    dsp::freeSampleBuffer(buf);
+}
+
+BENCH(bridge_drain_512, 60000)
+{
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    engine::bridge::EngineBridge b(*e);
+    Io io;
+    int v = 0;
+    state.run([&] {
+        for (int i = 0; i < engine::bridge::EngineBridge::kMaxPerBlock; ++i)
+            b.setParam(ParamId::TrackVolume, trackScope(i & (base::kTracks - 1)), static_cast<float>((v + i) & 127));
+        ++v;
+        e->process(io.io);
+        bench::doNotOptimize(io.bufs[0][3]);
+    });
+}
+
+BENCH(engine_afs_master_loop, 18000)
+{
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    e->analogFilter().setConfig({.active = true, .track = -1});
+    e->analogFilter().setDrive(600);
+    Io io;
+    std::vector<float> ret(N, 0.1f);
+    std::array<const float*, 4> in {io.inL.data(), io.inR.data(), ret.data(), ret.data()};
+    io.io.in = in.data();
+    io.io.numIn = 4;
+    for (int i = 0; i < 8; ++i) // past the switch's dip and the send's fade-in
+        e->process(io.io);
+    state.run([&] {
+        e->process(io.io);
+        bench::doNotOptimize(io.bufs[0][3]);
+    });
 }

@@ -1,0 +1,30 @@
+Imported 16 scenes, 256 tracks (1 MIDI, 0 AS-1), 1 note, 11 locks, 5 samples (5 missing); 8 values approximated, 10 values lost.
+info  Scene * › Track * › MidiTrackData › MidiCc1Data.bPitchBend: false (not used by freesp16 (kept in the source); documented) ×256
+info  Scene * › Track * › MidiTrackData › MidiCc2Data.ccNo1: int 71 (not used by freesp16 (kept in the source); documented) ×256
+info  Scene * › Track * › MidiTrackData › MidiCc2Data.ccValue1: int 0 (not used by freesp16 (kept in the source); documented) ×256
+info  Scene 1 › Track 6.futureField: int64 123456789012 (not used by freesp16 (kept in the source); documented)
+info  Project › MysteryData: 2 properties (node not used by freesp16 (kept in the source); documented)
+approx  Project.monitorVolume: int 300 → 127 (clamped to 0…127; documented)
+approx  Project.swingRate: 16 → 58 % (read as the shown 0–50; assumed)
+info  Scene * › Track *.midimode: int 0 (ignored on a Sample track; firmware) ×254
+lost  Scene 1 › Track 2.trackMode: string "Granular" → default (unknown track mode; firmware)
+lost  Scene 1 › Track 1 › PlaybackData.audioSourceUrl: string "$Int0/%Tmp/kick.wav" → default (sample not found (kept as missing); observed)
+lost  Scene 1 › Track 1 › SliceData.grids: array of 3 → default (slice grid layout unknown (kept in the source); documented)
+lost  Scene 1 › Track 1 › FX2.effectType: string "SuperFx" → default (unknown name; observed)
+info  Scene * › Track * › MidiOtherData.bankselmsb: int -1 → 0 (no OFF (not sent on this track type); firmware) ×255
+info  Scene * › Track * › MidiOtherData.banksellsb: int -1 → 0 (no OFF (not sent on this track type); firmware) ×255
+info  Scene * › Track * › MidiOtherData.programchange: int -1 → 0 (no OFF (not sent on this track type); firmware) ×255
+lost  Scene 1 › Track 2 › PlaybackData.audioSourceUrl: string "$Int0/%Tmp/missing.wav" → default (sample not found (kept as missing); observed)
+lost  Scene 1 › Track 2 › SliceData.grids: array of 4 → default (slice grid layout unknown (kept in the source); documented)
+approx  Scene 1 › Track 4 › MidiOtherData.bankselmsb: int -1 → 0 (no OFF: the firmware always sends bank and program; firmware)
+approx  Scene 1 › Track 4 › MidiOtherData.banksellsb: int -1 → 0 (no OFF: the firmware always sends bank and program; firmware)
+approx  Scene 1 › Track 4 › MidiOtherData.programchange: int -1 → 0 (no OFF: the firmware always sends bank and program; firmware)
+lost  Scene 1 › Track 7 › PlaybackData.audioSourceUrl: string "$Int0/%Tmp/elsewhere/kick.wav" → default (sample not found (kept as missing); observed)
+lost  Scene 1 › Track 8 › PlaybackData.audioSourceUrl: string "$Int0/%Tmp/../../outside.wav" → default (sample not found (kept as missing); observed)
+lost  Scene 1 › Track 9 › PlaybackData.audioSourceUrl: string "$Int0/%Other/kick.wav" → default (sample not found (kept as missing); observed)
+info  Scene 1 › RoutingData › TrackRoutingData2.assignableOutCh: string "Master" (TrackData: "AssignTo34") → Master (the routing table's output wins over TrackData's; assumed)
+approx  Scene 1 › Pattern 1.Steps: 1 steps with type 9, 10, 12 or 0 → FULL (step types without a known meaning; firmware)
+info  Scene 1 › Pattern 1.Steps: 1 records naming another step → their stored position (placed where they are stored; observed)
+lost  Arrangement.Sections: binary 45 bytes → default (arrangement not imported: its record layout is not confirmed (kept in the source); documented)
+approx  Step locks: 2 locks → sample track slot 8 → LOOP (the slot's meaning is assumed; assumed)
+approx  Step locks: 1 locks → sample track slot 22 → SLICE (the slot's meaning is assumed; assumed)

@@ -1,0 +1,6 @@
+/* Version script for plug-ins of the freesp16 SDK: the binary exports clap_entry and nothing else, so it cannot
+   clash with the host's or another plug-in's symbols (the unit's scanner checks it). */
+{
+  global: clap_entry;
+  local: *;
+};

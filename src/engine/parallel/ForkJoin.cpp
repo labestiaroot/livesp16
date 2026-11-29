@@ -1,0 +1,73 @@
+#include "engine/parallel/ForkJoin.h"
+
+#include "base/os/WaitWord.h"
+
+namespace engine::parallel
+{
+namespace
+{
+// `done` has reached `ticket` (a stop() may have moved the helper's sequence one past it).
+bool reached(std::uint32_t done, std::uint32_t ticket) noexcept
+{
+    return static_cast<std::int32_t>(done - ticket) >= 0;
+}
+} // namespace
+
+void ForkJoin::workerLoop() noexcept
+{
+    std::uint32_t seen = go_.load(std::memory_order_acquire);
+    done_.store(seen, std::memory_order_release);
+    worker_.store(true, std::memory_order_release);
+    while (! stop_.load(std::memory_order_acquire))
+    {
+        const std::uint32_t g = go_.load(std::memory_order_acquire);
+        if (g == seen)
+        {
+            base::os::waitWhileEqual(go_, seen);
+            continue;
+        }
+        seen = g;
+        job_(ctx_, mask_);
+        done_.store(seen, std::memory_order_release);
+        base::os::wakeOne(done_);
+    }
+    worker_.store(false, std::memory_order_release);
+}
+
+void ForkJoin::stop() noexcept
+{
+    stop_.store(true, std::memory_order_release);
+    go_.fetch_add(1, std::memory_order_acq_rel); // a word change wakes the helper's wait
+    base::os::wakeAll(go_);
+}
+
+void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB) noexcept
+{
+    if (maskB == 0 || ! hasWorker() || stop_.load(std::memory_order_relaxed))
+    {
+        job(ctx, maskA | maskB);
+        return;
+    }
+    job_ = job;
+    ctx_ = ctx;
+    mask_ = maskB;
+    const std::uint32_t ticket = go_.load(std::memory_order_relaxed) + 1;
+    go_.store(ticket, std::memory_order_release);
+    base::os::wakeOne(go_);
+    ++forks_;
+    job(ctx, maskA);
+    for (int i = 0; i < kSpinLoads; ++i)
+        if (reached(done_.load(std::memory_order_acquire), ticket))
+            return;
+    ++sleeps_;
+    for (std::uint32_t d = done_.load(std::memory_order_acquire); ! reached(d, ticket); d = done_.load(std::memory_order_acquire))
+    {
+        if (! hasWorker()) // the helper stopped before taking the job: do it here
+        {
+            job(ctx, maskB);
+            return;
+        }
+        base::os::waitWhileEqual(done_, d, 1'000'000); // 1 ms re-check (a stop racing the hand-off)
+    }
+}
+} // namespace engine::parallel

@@ -1,11 +1,10 @@
 #include "engine/voice/InterpKernels.h"
 
+#include "base/simd/F32x4.h"
+
 #include <cmath>
 #include <cstring>
 
-#if APP_ENGINE_HAVE_NEON
-#include <arm_neon.h>
-#endif
 
 namespace engine::voice::kernels
 {
@@ -44,40 +43,28 @@ void linear(const float* const* src, int channels, Fixed pos, Fixed step, float*
 }
 } // namespace scalar
 
-#if APP_ENGINE_HAVE_NEON
-namespace neon
+namespace vector
 {
 namespace
 {
+using base::simd::F32x4;
+
 // One channel's 4 output frames: rows a…d are the taps of frames 0…3; transposed, row m holds tap m of every frame.
-inline float32x4_t hermiteGroup(const float* s, std::int64_t i0, std::int64_t i1, std::int64_t i2, std::int64_t i3,
-                                float32x4_t wm1, float32x4_t w0, float32x4_t w1, float32x4_t w2) noexcept
+// Summed in the scalar reference's order: ((t0·wm1 + t1·w0) + t2·w1) + t3·w2.
+APP_ALWAYS_INLINE F32x4 hermiteGroup(const float* s, const std::int64_t (&i)[4], F32x4 wm1, F32x4 w0, F32x4 w1,
+                                     F32x4 w2) noexcept
 {
-    const float32x4_t a = vld1q_f32(s + i0 - 1);
-    const float32x4_t b = vld1q_f32(s + i1 - 1);
-    const float32x4_t c = vld1q_f32(s + i2 - 1);
-    const float32x4_t d = vld1q_f32(s + i3 - 1);
-    const float32x4x2_t ab = vtrnq_f32(a, b); // [a0 b0 a2 b2] [a1 b1 a3 b3]
-    const float32x4x2_t cd = vtrnq_f32(c, d);
-    const float32x4_t t0 = vcombine_f32(vget_low_f32(ab.val[0]), vget_low_f32(cd.val[0]));
-    const float32x4_t t1 = vcombine_f32(vget_low_f32(ab.val[1]), vget_low_f32(cd.val[1]));
-    const float32x4_t t2 = vcombine_f32(vget_high_f32(ab.val[0]), vget_high_f32(cd.val[0]));
-    const float32x4_t t3 = vcombine_f32(vget_high_f32(ab.val[1]), vget_high_f32(cd.val[1]));
-    float32x4_t out = vmulq_f32(t0, wm1);
-    out = vmlaq_f32(out, t1, w0);
-    out = vmlaq_f32(out, t2, w1);
-    return vmlaq_f32(out, t3, w2);
+    F32x4 t0 = F32x4::load(s + i[0] - 1), t1 = F32x4::load(s + i[1] - 1);
+    F32x4 t2 = F32x4::load(s + i[2] - 1), t3 = F32x4::load(s + i[3] - 1);
+    base::simd::transpose4(t0, t1, t2, t3);
+    return t0 * wm1 + t1 * w0 + t2 * w1 + t3 * w2;
 }
 
 template <int Channels>
 void hermiteBody(const float* const* src, Fixed& pos, Fixed step, float* const* dst, int groups) noexcept
 {
-    const std::uint32_t l0 = static_cast<std::uint32_t>(pos), ls = static_cast<std::uint32_t>(step);
-    const std::uint32_t init[4] = {l0, l0 + ls, l0 + 2u * ls, l0 + 3u * ls};
-    uint32x4_t lows = vld1q_u32(init);
-    const uint32x4_t inc = vdupq_n_u32(4u * ls);
-    const float32x4_t half = vdupq_n_f32(0.5f), one = vdupq_n_f32(1.0f), two = vdupq_n_f32(2.0f);
-    const float32x4_t oneHalf = vdupq_n_f32(1.5f), twoHalf = vdupq_n_f32(2.5f);
+    const F32x4 half = F32x4::splat(0.5f), one = F32x4::splat(1.0f), two = F32x4::splat(2.0f);
+    const F32x4 oneHalf = F32x4::splat(1.5f), twoHalf = F32x4::splat(2.5f);
     const float* s0 = src[0];
     const float* s1 = Channels == 2 ? src[1] : nullptr;
     float* d0 = dst[0];
@@ -85,22 +72,19 @@ void hermiteBody(const float* const* src, Fixed& pos, Fixed step, float* const* 
     Fixed p = pos;
     for (int g = 0; g < groups; ++g)
     {
-        const float32x4_t x = vcvtq_n_f32_u32(lows, 32); // low word / 2^32: the fraction
-        lows = vaddq_u32(lows, inc);
-        const float32x4_t x2 = vmulq_f32(x, x);
-        // wm1 = ((−x/2 + 1)x − 1/2)x   w0 = (3x/2 − 5/2)x² + 1   w1 = ((−3x/2 + 2)x + 1/2)x   w2 = (x/2 − 1/2)x²
-        const float32x4_t wm1 = vmulq_f32(vsubq_f32(vmulq_f32(vmlsq_f32(one, half, x), x), half), x);
-        const float32x4_t w0 = vmlaq_f32(one, vmlaq_f32(vnegq_f32(twoHalf), oneHalf, x), x2);
-        const float32x4_t w1 = vmulq_f32(vmlaq_f32(half, vmlsq_f32(two, oneHalf, x), x), x);
-        const float32x4_t w2 = vmulq_f32(vmlsq_f32(vnegq_f32(half), vnegq_f32(half), x), x2);
-        const std::int64_t i0 = indexOf(p);
-        const std::int64_t i1 = indexOf(p + step);
-        const std::int64_t i2 = indexOf(p + 2 * step);
-        const std::int64_t i3 = indexOf(p + 3 * step);
-        p += 4 * step;
-        vst1q_f32(d0 + 4 * g, hermiteGroup(s0, i0, i1, i2, i3, wm1, w0, w1, w2));
+        const Fixed p1 = p + step, p2 = p1 + step, p3 = p2 + step;
+        const F32x4 x = F32x4::set(fractionOf(p), fractionOf(p1), fractionOf(p2), fractionOf(p3));
+        const std::int64_t i[4] = {indexOf(p), indexOf(p1), indexOf(p2), indexOf(p3)};
+        p = p3 + step;
+        // hermiteWeights() lane by lane, the same operations in the same order
+        const F32x4 x2 = x * x;
+        const F32x4 wm1 = ((x * -0.5f + one) * x - half) * x;
+        const F32x4 w0 = (oneHalf * x - twoHalf) * x2 + one;
+        const F32x4 w1 = ((x * -1.5f + two) * x + half) * x;
+        const F32x4 w2 = (half * x - half) * x2;
+        hermiteGroup(s0, i, wm1, w0, w1, w2).store(d0 + 4 * g);
         if constexpr (Channels == 2)
-            vst1q_f32(d1 + 4 * g, hermiteGroup(s1, i0, i1, i2, i3, wm1, w0, w1, w2));
+            hermiteGroup(s1, i, wm1, w0, w1, w2).store(d1 + 4 * g);
     }
     pos = p;
 }
@@ -121,8 +105,7 @@ void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, floa
         scalar::hermite4(src, channels, p, step, tail, frames - done);
     }
 }
-} // namespace neon
-#endif
+} // namespace vector
 
 void copy(const float* const* src, int channels, std::int64_t index, int direction, float* const* dst,
           int frames) noexcept
@@ -139,13 +122,8 @@ void copy(const float* const* src, int channels, std::int64_t index, int directi
             continue;
         }
         int k = 0;
-#if APP_ENGINE_HAVE_NEON
-        for (; k + 4 <= frames; k += 4)
-        {
-            const float32x4_t v = vrev64q_f32(vld1q_f32(s - k - 3)); // [s−k−2, s−k−3, s−k, s−k−1]
-            vst1q_f32(d + k, vcombine_f32(vget_high_f32(v), vget_low_f32(v)));
-        }
-#endif
+        for (; k + 4 <= frames; k += 4) // [s−k−3 … s−k] reversed: moves only
+            base::simd::swapHalves(base::simd::swapPairs(base::simd::F32x4::load(s - k - 3))).store(d + k);
         for (; k < frames; ++k)
             d[k] = s[-k];
     }
@@ -159,8 +137,8 @@ template <typename Fast, typename Slow>
 void splitRuns(std::int64_t srcFrames, int pad, int lo, int hi, Fixed pos, Fixed step, int frames, Fast&& fast,
                Slow&& slow) noexcept
 {
-    const std::int64_t first = -static_cast<std::int64_t>(pad) - lo; // smallest idx with idx + lo >= −pad
-    const std::int64_t last = srcFrames + pad - 1 - hi;              // largest idx with idx + hi < srcFrames + pad
+    const std::int64_t first = -static_cast<std::int64_t>(pad) - lo;   // smallest idx with idx + lo >= −pad
+    const std::int64_t last = srcFrames + pad - 1 - hi;                // largest idx with idx + hi < srcFrames + pad
     int k = 0;
     Fixed p = pos;
     while (k < frames)
@@ -201,18 +179,16 @@ void hermite4Checked(const float* const* src, int channels, std::int64_t srcFram
 {
     splitRuns(
         srcFrames, pad, -1, 2, pos, step, frames,
-        [&](int k, Fixed p, int m)
-        {
+        [&](int k, Fixed p, int m) {
             float* d[2] = {dst[0] + k, channels == 2 ? dst[1] + k : nullptr};
             hermite4(src, channels, p, step, d, m);
         },
-        [&](int k, Fixed p)
-        {
+        [&](int k, Fixed p) {
             const std::int64_t i = indexOf(p);
             const HermiteWeights w = hermiteWeights(fractionOf(p));
             for (int c = 0; c < channels; ++c)
-                dst[c][k] = tapAt(src[c], i - 1, srcFrames, pad) * w.wm1 + tapAt(src[c], i, srcFrames, pad) * w.w0 +
-                            tapAt(src[c], i + 1, srcFrames, pad) * w.w1 + tapAt(src[c], i + 2, srcFrames, pad) * w.w2;
+                dst[c][k] = tapAt(src[c], i - 1, srcFrames, pad) * w.wm1 + tapAt(src[c], i, srcFrames, pad) * w.w0
+                    + tapAt(src[c], i + 1, srcFrames, pad) * w.w1 + tapAt(src[c], i + 2, srcFrames, pad) * w.w2;
         });
 }
 
@@ -221,13 +197,11 @@ void linearChecked(const float* const* src, int channels, std::int64_t srcFrames
 {
     splitRuns(
         srcFrames, pad, 0, 1, pos, step, frames,
-        [&](int k, Fixed p, int m)
-        {
+        [&](int k, Fixed p, int m) {
             float* d[2] = {dst[0] + k, channels == 2 ? dst[1] + k : nullptr};
             scalar::linear(src, channels, p, step, d, m);
         },
-        [&](int k, Fixed p)
-        {
+        [&](int k, Fixed p) {
             const std::int64_t i = indexOf(p);
             const float x = fractionOf(p);
             for (int c = 0; c < channels; ++c)
@@ -314,16 +288,14 @@ void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames
 {
     const auto& table = gSinc.coef[sincBand(step)];
     constexpr int lo = -(kSincTaps / 2 - 1), hi = kSincTaps / 2;
-    const auto phaseOf = [](Fixed p, int& ph, float& f) noexcept
-    {
+    const auto phaseOf = [](Fixed p, int& ph, float& f) noexcept {
         const std::uint32_t low = static_cast<std::uint32_t>(p);
         ph = static_cast<int>(low >> 24); // 256 phases = the top 8 bits of the fraction
         f = static_cast<float>(low & 0xFFFFFFu) * (1.0f / 16777216.0f);
     };
     splitRuns(
         srcFrames, pad, lo, hi, pos, step, frames,
-        [&](int k, Fixed p, int m)
-        {
+        [&](int k, Fixed p, int m) {
             for (int i = 0; i < m; ++i, p += step)
             {
                 int ph;
@@ -334,8 +306,7 @@ void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames
                     dst[c][k + i] = sincDot(src[c] + idx + lo, table[ph], table[ph + 1], f);
             }
         },
-        [&](int k, Fixed p)
-        {
+        [&](int k, Fixed p) {
             int ph;
             float f;
             phaseOf(p, ph, f);

@@ -1,224 +1,224 @@
+// Durable library file operations (FileOps.h).
 #include "services/library/FileOps.h"
 
-#include "services/store/SampleRefs.h"
+#include "base/os/File.h"
+#include "services/library/Locations.h"
 
-#include <cerrno>
-#include <cstdio>
-#include <cstring>
-#include <fcntl.h>
-#include <unistd.h>
+#include <atomic>
+#include <fstream>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace services::library
 {
+namespace fs = std::filesystem;
+using Result = base::Result<fs::path>;
+
 namespace
 {
-using core::Result;
-
-Result<juce::File> osError(const char* what, const juce::File& f, int err)
+Result fail(const char* what, const fs::path& f, const std::error_code& ec)
 {
-    return Result<juce::File>::failure(std::string("Cannot ") + what + " " + f.getFileName().toStdString(),
-                                       f.getFullPathName().toStdString() + ": " + std::strerror(err));
+    return base::Error {std::string("Cannot ") + what + " " + f.filename().string(),
+                        f.string() + (ec ? ": " + ec.message() : std::string())};
+}
+Result fail(const char* what, const fs::path& f, std::errc e) { return fail(what, f, std::make_error_code(e)); }
+
+bool present(const fs::path& p)
+{
+    std::error_code ec;
+    return fs::exists(fs::symlink_status(p, ec));
+}
+bool isDir(const fs::path& p)
+{
+    std::error_code ec;
+    return fs::is_directory(p, ec);
+}
+// `inner` is `outer` or below it.
+bool within(const fs::path& inner, const fs::path& outer)
+{
+    std::error_code ec;
+    const auto a = fs::weakly_canonical(inner, ec), b = fs::weakly_canonical(outer, ec);
+    const auto rel = a.lexically_relative(b);
+    return ! rel.empty() && *rel.begin() != "..";
 }
 
-std::string path(const juce::File& f)
-{
-    return f.getFullPathName().toStdString();
-}
-
-bool writeAll(int fd, const unsigned char* p, std::size_t n)
-{
-    while (n > 0)
-    {
-        const ssize_t w = ::write(fd, p, n);
-        if (w < 0 && errno == EINTR)
-            continue;
-        if (w <= 0)
-            return false;
-        p += w;
-        n -= static_cast<std::size_t>(w);
-    }
-    return true;
-}
-
-juce::String safeName(const juce::String& name)
-{
-    return juce::String(services::store::safeFileName(name.toStdString()));
-}
+std::atomic<unsigned> tmpSerial {0};
 } // namespace
 
-bool fsyncPath(const juce::File& f)
+fs::path FileOps::uniqueChild(const fs::path& folder, const std::string& fileName)
 {
-    const int fd = ::open(path(f).c_str(), O_RDONLY);
-    if (fd < 0)
-        return false;
-    const bool ok = ::fsync(fd) == 0;
-    ::close(fd);
-    return ok;
-}
-
-juce::File FileOps::uniqueChild(const juce::File& folder, const juce::String& fileName)
-{
-    juce::File f = folder.getChildFile(fileName);
-    if (! f.exists())
+    fs::path f = folder / fileName;
+    if (! present(f))
         return f;
-    const juce::String stem = f.getFileNameWithoutExtension(), ext = f.getFileExtension();
+    const std::string stem = f.stem().string(), ext = f.extension().string();
     for (int n = 2;; ++n)
     {
-        f = folder.getChildFile(stem + " " + juce::String(n) + ext);
-        if (! f.exists())
+        f = folder / (stem + " " + std::to_string(n) + ext);
+        if (! present(f))
             return f;
     }
 }
 
-Result<juce::File> FileOps::copyTo(const juce::File& source, const juce::File& target) const
+Result FileOps::copyTo(const fs::path& source, const fs::path& target) const
 {
-    if (source.isDirectory())
+    std::error_code ec;
+    if (isDir(source))
     {
-        if (! target.createDirectory())
-            return osError("create", target, errno);
-        for (const auto& child :
-             source.findChildFiles(juce::File::findFilesAndDirectories, false, "*", juce::File::FollowSymlinks::no))
-            if (auto r = copyTo(child, target.getChildFile(child.getFileName())); ! r)
+        if (! fs::create_directory(target, ec))
+            return fail("create", target, ec);
+        for (fs::directory_iterator it(source, ec), end; ! ec && it != end; it.increment(ec))
+        {
+            std::error_code e2;
+            if (it->is_symlink(e2) && it->is_directory(e2))
+                continue; // a link to a folder is not followed
+            if (auto r = copyTo(it->path(), target / it->path().filename()); ! r)
                 return r;
-        fsyncPath(target);
+        }
+        if (ec)
+            return fail("read", source, ec);
+        (void) base::os::syncDirectory(target.string());
         return target;
     }
-    const int in = ::open(path(source).c_str(), O_RDONLY);
-    if (in < 0)
-        return osError("read", source, errno);
-    const juce::File tmp = target.getSiblingFile(target.getFileName() + ".tmp-" +
-                                                 juce::String::toHexString(juce::Random::getSystemRandom().nextInt()));
-    const int out = ::open(path(tmp).c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
-    if (out < 0)
-    {
-        const int err = errno;
-        ::close(in);
-        return osError("write", target, err);
-    }
-    step("write", tmp);
-    std::vector<unsigned char> buffer(1 << 20);
+    std::ifstream in(source, std::ios::binary);
+    if (! in)
+        return fail("read", source, std::errc::no_such_file_or_directory);
+    fs::path tmp;
+    do
+        tmp = target.parent_path() / (target.filename().string() + ".tmp-" + std::to_string(tmpSerial.fetch_add(1)));
+    while (present(tmp));
     bool ok = true;
-    int err = 0;
-    for (;;)
     {
-        const ssize_t r = ::read(in, buffer.data(), buffer.size());
-        if (r < 0 && errno == EINTR)
-            continue;
-        if (r < 0)
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (! out)
+            return fail("write", target, std::errc::permission_denied);
+        step("write", tmp);
+        std::vector<char> buffer(1 << 20);
+        while (ok && in)
         {
-            ok = false, err = errno;
-            break;
+            in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+            const auto got = in.gcount();
+            if (got > 0 && ! out.write(buffer.data(), got))
+                ok = false;
         }
-        if (r == 0)
-            break;
-        if (! writeAll(out, buffer.data(), static_cast<std::size_t>(r)))
-        {
-            ok = false, err = errno;
-            break;
-        }
+        ok = ok && ! in.bad() && static_cast<bool>(out.flush());
     }
-    ::close(in);
-    if (ok && ::fsync(out) != 0)
-        ok = false, err = errno;
-    else if (ok)
-        step("fsync", tmp);
-    ::close(out);
-    if (ok && std::rename(path(tmp).c_str(), path(target).c_str()) != 0)
-        ok = false, err = errno;
+    std::string why;
+    if (ok)
+    {
+        if (auto synced = base::os::syncFile(tmp.string()))
+            step("fsync", tmp);
+        else
+            ok = false, why = synced.error().detail;
+    }
+    if (ok)
+    {
+        fs::rename(tmp, target, ec);
+        ok = ! ec;
+    }
     if (! ok)
     {
-        tmp.deleteFile();
-        return osError("copy", source, err);
+        std::error_code ignore;
+        fs::remove(tmp, ignore);
+        return ec ? fail("copy", source, ec) : Result(base::Error {"Cannot copy " + source.filename().string(), why});
     }
     step("rename", target);
-    if (fsyncPath(target.getParentDirectory()))
-        step("fsync-dir", target.getParentDirectory());
+    if (base::os::syncDirectory(target.parent_path().string()))
+        step("fsync-dir", target.parent_path());
     return target;
 }
 
-Result<juce::File> FileOps::moveTo(const juce::File& source, const juce::File& target) const
+Result FileOps::moveTo(const fs::path& source, const fs::path& target) const
 {
+    std::error_code ec;
     if (! forceCrossVolume_)
     {
-        if (std::rename(path(source).c_str(), path(target).c_str()) == 0)
+        fs::rename(source, target, ec);
+        if (! ec)
         {
             step("rename", target);
-            fsyncPath(target.getParentDirectory());
-            fsyncPath(source.getParentDirectory());
-            step("fsync-dir", target.getParentDirectory());
+            (void) base::os::syncDirectory(target.parent_path().string());
+            (void) base::os::syncDirectory(source.parent_path().string());
+            step("fsync-dir", target.parent_path());
             return target;
         }
-        if (errno != EXDEV)
-            return osError("move", source, errno);
+        if (ec != std::errc::cross_device_link)
+            return fail("move", source, ec);
     }
     auto copied = copyTo(source, target); // durable before the source goes
     if (! copied)
         return copied;
     step("delete-source", source);
-    if (! (source.isDirectory() ? source.deleteRecursively() : source.deleteFile()))
-        return osError("delete", source, errno);
-    fsyncPath(source.getParentDirectory());
+    fs::remove_all(source, ec);
+    if (ec)
+        return fail("delete", source, ec);
+    (void) base::os::syncDirectory(source.parent_path().string());
     return target;
 }
 
-Result<juce::File> FileOps::copy(const juce::File& source, const juce::File& destFolder) const
+Result FileOps::copy(const fs::path& source, const fs::path& destFolder) const
 {
-    if (! source.exists())
-        return osError("find", source, ENOENT);
-    if (! destFolder.isDirectory())
-        return osError("find", destFolder, ENOENT);
-    if (source.isDirectory() && destFolder.isAChildOf(source))
-        return osError("copy into itself", source, EINVAL);
-    return copyTo(source, uniqueChild(destFolder, source.getFileName()));
+    if (! present(source))
+        return fail("find", source, std::errc::no_such_file_or_directory);
+    if (! isDir(destFolder))
+        return fail("find", destFolder, std::errc::no_such_file_or_directory);
+    if (isDir(source) && within(destFolder, source))
+        return fail("copy into itself", source, std::errc::invalid_argument);
+    return copyTo(source, uniqueChild(destFolder, source.filename().string()));
 }
 
-Result<juce::File> FileOps::move(const juce::File& source, const juce::File& destFolder) const
+Result FileOps::move(const fs::path& source, const fs::path& destFolder) const
 {
-    if (! source.exists())
-        return osError("find", source, ENOENT);
-    if (! destFolder.isDirectory())
-        return osError("find", destFolder, ENOENT);
-    if (source.getParentDirectory() == destFolder)
+    if (! present(source))
+        return fail("find", source, std::errc::no_such_file_or_directory);
+    if (! isDir(destFolder))
+        return fail("find", destFolder, std::errc::no_such_file_or_directory);
+    std::error_code ec;
+    if (fs::equivalent(source.parent_path(), destFolder, ec))
         return source;
-    if (source.isDirectory() && (destFolder == source || destFolder.isAChildOf(source)))
-        return osError("move into itself", source, EINVAL);
-    return moveTo(source, uniqueChild(destFolder, source.getFileName()));
+    if (isDir(source) && within(destFolder, source))
+        return fail("move into itself", source, std::errc::invalid_argument);
+    return moveTo(source, uniqueChild(destFolder, source.filename().string()));
 }
 
-Result<juce::File> FileOps::rename(const juce::File& source, const juce::String& newName) const
+Result FileOps::rename(const fs::path& source, std::string_view newName) const
 {
-    if (! source.exists())
-        return osError("find", source, ENOENT);
-    const juce::String name = safeName(newName);
-    if (name == source.getFileName())
+    if (! present(source))
+        return fail("find", source, std::errc::no_such_file_or_directory);
+    const std::string name = safeFileName(newName);
+    if (name == source.filename().string())
         return source;
-    const juce::File target = source.getSiblingFile(name);
-    if (target.exists())
-        return Result<juce::File>::failure("A file with this name already exists", path(target));
-    if (std::rename(path(source).c_str(), path(target).c_str()) != 0)
-        return osError("rename", source, errno);
-    fsyncPath(target.getParentDirectory());
+    const fs::path target = source.parent_path() / name;
+    if (present(target))
+        return base::Error {"A file with this name already exists", target.string()};
+    std::error_code ec;
+    fs::rename(source, target, ec);
+    if (ec)
+        return fail("rename", source, ec);
+    (void) base::os::syncDirectory(target.parent_path().string());
     return target;
 }
 
-Result<juce::File> FileOps::trash(const juce::File& source) const
+Result FileOps::trash(const fs::path& source) const
 {
-    if (! source.exists())
-        return osError("find", source, ENOENT);
-    if (! trash_.createDirectory())
-        return osError("create", trash_, errno);
-    return moveTo(source, uniqueChild(trash_, source.getFileName()));
+    if (! present(source))
+        return fail("find", source, std::errc::no_such_file_or_directory);
+    std::error_code ec;
+    fs::create_directories(trash_, ec);
+    if (! isDir(trash_))
+        return fail("create", trash_, ec);
+    return moveTo(source, uniqueChild(trash_, source.filename().string()));
 }
 
-Result<juce::File> FileOps::newFolder(const juce::File& parent, const juce::String& name) const
+Result FileOps::newFolder(const fs::path& parent, std::string_view name) const
 {
-    if (! parent.isDirectory())
-        return osError("find", parent, ENOENT);
-    const juce::File f = uniqueChild(parent, safeName(name));
-    if (! f.createDirectory())
-        return osError("create", f, errno);
-    fsyncPath(parent);
+    if (! isDir(parent))
+        return fail("find", parent, std::errc::no_such_file_or_directory);
+    const fs::path f = uniqueChild(parent, safeFileName(name));
+    std::error_code ec;
+    if (! fs::create_directory(f, ec))
+        return fail("create", f, ec);
+    (void) base::os::syncDirectory(parent.string());
     return f;
 }
 } // namespace services::library

@@ -1,7 +1,7 @@
-// XXH64 (the xxHash 64-bit algorithm, Yann Collet's public specification; this is an independent implementation, no
-// code copied), streaming. The sample pool's key (SampleBuffer::contentId) is the XXH64 of a file's PCM bytes with a
-// seed made from the format (channels, rate, encoding), computed while decoding.
-// Budget: ≥ 200 MB/s on one A9 core (bench_decode `decode_hash`); worker threads only.
+// XXH64 (the xxHash 64-bit algorithm, Yann Collet's public specification; an independent implementation, no code
+// copied), streaming; ported from v1 services/library/Hash. The sample pool's key (SampleBuffer::contentId) is the
+// XXH64 of a file's PCM bytes with a seed made from the format (channels, rates, encoding), computed while decoding.
+// Budget: ≥ 200 MB/s on one A9 core (bench_decode `decode_hash`); worker threads only. Little-endian (base asserts).
 #pragma once
 
 #include <cstddef>

@@ -1,85 +1,90 @@
 #include "platform/linux/input/X11Input.h"
 
-#include "platform/linux/input/PointerMap.h"
+#include "base/os/Time.h"
 #include "platform/linux/input/XKeyMap.h"
-
-#include "io/controllers/AppRequests.h"
 
 #include <X11/XKBlib.h>
 #include <X11/Xlib.h>
-#include <X11/Xutil.h>
-
-#include <chrono>
+#include <X11/extensions/XInput2.h>
 
 namespace platform::linux_desktop
 {
-namespace
+X11Input::X11Input(shared::linux_x11::X11Window& window, double scale, shared::QueuedPanel& panel,
+                   shared::QueuedTouch& touch)
+    : window_(window), scale_(scale < 1 ? 1.0 : scale), panel_(panel), touch_(touch)
 {
-double nowMs() noexcept
-{
-    using namespace std::chrono;
-    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
-}
-} // namespace
-
-X11InputSource::X11InputSource(engine::TriggerSink* triggers, std::shared_ptr<LinuxWindow> window)
-    : window_(std::move(window)), keyboard_(triggers)
-{
-}
-
-bool X11InputSource::start(std::string& info)
-{
-    info = "x11: keyboard (UI-120 map), mouse button 1 = LCD touch (800x480 points, window / " +
-           std::to_string(window_->scale) + "), wheel = selector, Ctrl + wheel = touch strip, close = quit";
-    return true;
-}
-
-void X11InputSource::stop() {}
-
-void X11InputSource::releaseAll(double t, std::vector<io::ControlEvent>& out)
-{
-    for (auto& code : held_)
-        if (code != 0)
-        {
-            keyboard_.key(code, mods_, false, false, t);
-            code = 0;
-        }
-    if (mods_ != 0)
-        keyboard_.setModifiers(mods_ = 0, t);
-    if (const auto lift = strip_.lift(t))
-        out.push_back(*lift);
-    if (touching_)
+    events_.reserve(64);
+    auto* dpy = static_cast<Display*>(window_.nativeDisplay());
+    Bool supported = False;
+    XkbSetDetectableAutoRepeat(dpy, True, &supported);
+    // XInput 2.2 touch events on our window (every touch device).
+    int opcode = 0, firstEvent = 0, firstError = 0, major = 2, minor = 2;
+    if (XQueryExtension(dpy, "XInputExtension", &opcode, &firstEvent, &firstError) &&
+        XIQueryVersion(dpy, &major, &minor) == Success && (major > 2 || (major == 2 && minor >= 2)))
     {
-        io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen, 0, io::kSourceKeyboard, t};
-        e.x = lastX_;
-        e.y = lastY_;
-        out.push_back(e);
-        touching_ = false;
+        unsigned char bits[XIMaskLen(XI_LASTEVENT)] = {};
+        XISetMask(bits, XI_TouchBegin);
+        XISetMask(bits, XI_TouchUpdate);
+        XISetMask(bits, XI_TouchEnd);
+        XIEventMask mask {XIAllMasterDevices, static_cast<int>(sizeof bits), bits};
+        if (XISelectEvents(dpy, static_cast<Window>(window_.nativeWindow()), &mask, 1) == Success)
+            xiOpcode_ = opcode;
     }
-    keyboard_.poll(out);
 }
 
-void X11InputSource::poll(std::vector<io::ControlEvent>& out)
+void X11Input::touchEvent(int type, std::int64_t id, double x, double y, std::int64_t t)
 {
-    if (! window_->x)
-        return;
-    auto* dpy = static_cast<Display*>(common::x11Display(*window_->x));
-    if (attached_ != dpy)
+    const int lx = static_cast<int>(x / scale_), ly = static_cast<int>(y / scale_);
+    if (type == XI_TouchBegin)
     {
-        Bool supported = False;
-        XkbSetDetectableAutoRepeat(dpy, True, &supported); // repeats arrive as press, press, …, release
-        attached_ = dpy;
+        if (! finger_.begin(id))
+            return;
+        lastX_ = lx;
+        lastY_ = ly;
+        touch_.inject({hal::TouchEvent::Kind::Down, lx, ly, 0, t});
     }
-    const auto win = static_cast<Window>(common::x11Drawable(*window_->x));
-    const auto wmDelete = static_cast<Atom>(common::x11WmDeleteAtom(*window_->x));
-    const int scale = window_->scale;
+    else if (type == XI_TouchUpdate)
+    {
+        if (! finger_.update(id) || (lx == lastX_ && ly == lastY_))
+            return;
+        lastX_ = lx;
+        lastY_ = ly;
+        touch_.inject({hal::TouchEvent::Kind::Move, lx, ly, 0, t});
+    }
+    else if (type == XI_TouchEnd && finger_.end(id))
+        touch_.inject({hal::TouchEvent::Kind::Up, lastX_, lastY_, 0, t});
+}
+
+void X11Input::flush()
+{
+    for (const auto& e : events_)
+        panel_.inject(e);
+    events_.clear();
+}
+
+bool X11Input::pump()
+{
+    auto* dpy = static_cast<Display*>(window_.nativeDisplay());
+    const auto win = static_cast<Window>(window_.nativeWindow());
+    const auto wmDelete = static_cast<Atom>(window_.wmDeleteAtom());
     while (XPending(dpy) > 0) // never blocks: only what already arrived
     {
         XEvent ev;
         XNextEvent(dpy, &ev);
+        if (ev.type == GenericEvent) // XInput2 (no window field: the cookie's data names it)
+        {
+            if (ev.xcookie.extension == xiOpcode_ && XGetEventData(dpy, &ev.xcookie))
+            {
+                const auto* de = static_cast<const XIDeviceEvent*>(ev.xcookie.data);
+                if (de->event == win)
+                    touchEvent(ev.xcookie.evtype, de->detail, de->event_x, de->event_y, base::os::monotonicNs());
+                XFreeEventData(dpy, &ev.xcookie);
+            }
+            continue;
+        }
         if (ev.xany.window != win)
             continue;
-        const double t = nowMs();
+        const auto t = base::os::monotonicNs();
         switch (ev.type)
         {
         case KeyPress:
@@ -91,10 +96,10 @@ void X11InputSource::poll(std::vector<io::ControlEvent>& out)
             if (const unsigned bit = modifierForKeysym(ks))
             {
                 mods_ = down ? (modsForState(ev.xkey.state) | bit) : (modsForState(ev.xkey.state) & ~bit);
-                keyboard_.setModifiers(mods_, t);
-                if ((mods_ & host::kModCtrl) == 0)
+                keyMap_.modifiers(mods_, t, events_);
+                if ((mods_ & kModCtrl) == 0)
                     if (const auto lift = strip_.lift(t)) // Ctrl up: the strip is released
-                        out.push_back(*lift);
+                        events_.push_back(*lift);
                 break;
             }
             mods_ = modsForState(ev.xkey.state);
@@ -105,73 +110,69 @@ void X11InputSource::poll(std::vector<io::ControlEvent>& out)
             {
                 const bool repeat = held_[keycode] != 0;
                 held_[keycode] = code;
-                keyboard_.key(code, mods_, true, repeat, t);
+                keyMap_.key(code, mods_, true, repeat, t, events_);
             }
             else if (held_[keycode] != 0)
             {
-                keyboard_.key(held_[keycode], mods_, false, false, t);
+                keyMap_.key(held_[keycode], mods_, false, false, t, events_);
                 held_[keycode] = 0;
             }
             break;
         }
         case ButtonPress:
         case ButtonRelease:
-        {
-            const auto p = toLogicalPoint(ev.xbutton.x, ev.xbutton.y, scale);
             if (ev.xbutton.button == Button1)
             {
                 const bool down = ev.type == ButtonPress;
                 if (down == touching_)
                     break;
                 touching_ = down;
-                io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen,
-                                   static_cast<std::int16_t>(down ? 1 : 0), io::kSourceKeyboard, t};
-                e.x = lastX_ = p.x;
-                e.y = lastY_ = p.y;
-                out.push_back(e);
+                lastX_ = static_cast<int>(ev.xbutton.x / scale_);
+                lastY_ = static_cast<int>(ev.xbutton.y / scale_);
+                touch_.inject({down ? hal::TouchEvent::Kind::Down : hal::TouchEvent::Kind::Up, lastX_, lastY_, 0, t});
             }
             else if (ev.type == ButtonPress && (ev.xbutton.button == Button4 || ev.xbutton.button == Button5))
             {
                 const auto detents = static_cast<std::int16_t>(ev.xbutton.button == Button4 ? 1 : -1); // up = +1
-                if ((ev.xbutton.state & ControlMask) != 0) // Ctrl + wheel = the touch strip (StripWheel.h)
-                    out.push_back(strip_.wheel(detents, t));
+                if ((ev.xbutton.state & ControlMask) != 0) // Ctrl + wheel = the touch strip
+                    events_.push_back(strip_.wheel(detents, t));
                 else
-                    out.push_back(
-                        {io::ControlEvent::Kind::Turn, io::Control::Selector, detents, io::kSourceKeyboard, t});
+                    events_.push_back(
+                        {hal::ControlEvent::Kind::Turn, hal::Control::Selector, detents, hal::kSourceKeyboard, t});
             }
             break;
-        }
         case MotionNotify:
         {
             if (! touching_)
                 break;
-            const auto p = toLogicalPoint(ev.xmotion.x, ev.xmotion.y, scale);
-            if (p.x == lastX_ && p.y == lastY_)
+            const int x = static_cast<int>(ev.xmotion.x / scale_), y = static_cast<int>(ev.xmotion.y / scale_);
+            if (x == lastX_ && y == lastY_)
                 break;
-            io::ControlEvent e{io::ControlEvent::Kind::Touch, io::Control::Screen, 2, io::kSourceKeyboard, t};
-            e.x = lastX_ = p.x;
-            e.y = lastY_ = p.y;
-            out.push_back(e);
+            lastX_ = x;
+            lastY_ = y;
+            touch_.inject({hal::TouchEvent::Kind::Move, x, y, 0, t});
             break;
         }
         case FocusOut:
-            releaseAll(t, out);
+            keyMap_.releaseAll(t, events_);
+            held_.fill(0);
+            mods_ = 0;
+            if (const auto lift = strip_.lift(t))
+                events_.push_back(*lift);
             break;
         case Expose:
             if (ev.xexpose.count == 0)
-                common::x11RequestFullPresent(*window_->x);
+                window_.requestFullPresent();
             break;
         case ClientMessage:
             if (wmDelete != 0 && static_cast<Atom>(ev.xclient.data.l[0]) == wmDelete)
-                io::requestQuit();
+                closed_ = true;
             break;
-        case DestroyNotify:
-            io::requestQuit();
-            break;
-        default:
-            break;
+        case DestroyNotify: closed_ = true; break;
+        default: break;
         }
-        keyboard_.poll(out); // keep the keyboard's events in order with the mouse's
     }
+    flush();
+    return ! closed_;
 }
 } // namespace platform::linux_desktop

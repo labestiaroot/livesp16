@@ -1,13 +1,20 @@
-# CI: the same stages as ci/run-local.sh. Emulator smoke tests are local only (they need your own imported firmware).
-# The project's name is read from cmake/ProjectIdentity.cmake (tools/identity.py), never written here.
+# v2 CI (plan §15): the layer and lint rules, then the Linux desktop build with GCC and Clang and the headless build,
+# each with the unit tests and the boot smoke check. The device (armel) build joins when its toolchain image is
+# published.
 name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "v2/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      export_toolchain:
+        description: "Pack and upload /opt/sp16 armel toolchain tarball for local WSL2 builds"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -16,273 +23,122 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  TOOLCHAIN_IMAGE: sp16-toolchain:gcc11-egl
-
 jobs:
   lint:
-    name: format and lint
+    name: layers and lint
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install clang-format
-        run: sudo apt-get update && sudo apt-get install -y clang-format-18 && sudo ln -sf /usr/bin/clang-format-18 /usr/local/bin/clang-format
-      - name: Dependency rules (tools/check-deps.py)
-        run: python3 tools/check-deps.py
-      - name: Real-time lint (tools/rt-lint.py)
-        run: python3 tools/rt-lint.py
-      - name: Zynthian parameter-page table check (tools/gen-zyn-pages.py --check)
-        run: python3 tools/gen-zyn-pages.py --check
-      - name: Shell script syntax & LV2 cross env dry-run
-        run: |
-          sh -n scripts/build-lv2-armel.sh toolchain/check-glibc.sh "scripts/$(python3 tools/identity.py NAME)-launch.sh" scripts/sp16-guardian.sh
-          DRY_RUN=1 sh scripts/build-lv2-armel.sh --verify-env
-      - name: Lint stage
-        run: ci/run-local.sh lint
+      - name: Layer rules (tools/lint/check-deps.py)
+        run: python3 tools/lint/check-deps.py
+      - name: OS headers, OS macros, literal counts (tools/lint/lint-specifics.py)
+        run: python3 tools/lint/lint-specifics.py
+      - name: Real-time lint (tools/lint/rt-lint.py)
+        run: python3 tools/lint/rt-lint.py
 
-  host:
-    name: host build + unit tests (ASan/UBSan, RT hook)
+  build:
+    name: ${{ matrix.preset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [linux-gcc, linux-clang, headless]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - name: Linux dependencies (JUCE)
+      - name: Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxrender-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl-dev
-      - uses: actions/cache@v4
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache
+      - name: Restore ccache
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
-          path: build/host/_deps
-          key: deps-ubuntu-24.04-${{ hashFiles('tests/CMakeLists.txt') }}
-      - name: Host stage
-        run: ci/run-local.sh host
-      - name: Snapshot artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: snapshots-ubuntu-24.04
-          path: build/host/artifacts/*.png
-          if-no-files-found: ignore
+          key: ${{ matrix.preset }}
+          max-size: 1G
+      - name: Configure
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --build --preset ${{ matrix.preset }}
+          ccache -s
+      - name: Unit tests
+        run: |
+          ctest --preset ${{ matrix.preset }} -LE "^unit:(midi|sync)$" --parallel "$(nproc)"
+          ctest --preset ${{ matrix.preset }} -L "^unit:(midi|sync)$"
+      - name: Boot smoke (2 s, tone into a WAV file)
+        run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none
 
-  bench:
-    name: benchmarks (performance budgets, > 10 % regression fails)
-    # The baseline is per machine model (ci/bench-baseline.json): a runner model without an entry passes as "new";
-    # record it from the uploaded results (check_regression.py --update).
+  sdk:
+    name: CLAP SDK example
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - name: Linux dependencies (JUCE)
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build the example synth on its own (sdk/sp16-clap)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxrender-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl-dev
-      - uses: actions/cache@v4
-        with:
-          path: build/host-release/_deps
-          key: deps-bench-ubuntu-24.04-${{ hashFiles('tests/CMakeLists.txt') }}
-      - name: Bench stage
-        run: ci/run-local.sh bench
-      - name: Bench results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bench-results
-          path: build/host-release/artifacts/bench/*.json
-          if-no-files-found: ignore
-
-  golden:
-    name: golden tests (research models)
-    runs-on: ubuntu-24.04
-    # Needs the research repository (models in tools/fx, MIT). Set the repository variable RESEARCH_REPO
-    # (owner/name) to enable; pinned to the commit the spec was written from.
-    if: vars.RESEARCH_REPO != ''
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.RESEARCH_REPO }}
-          ref: 8901c97
-          path: research
-          sparse-checkout: |
-            docs
-            tools/fx
-      - name: Place the research checkout next to the repository
-        run: mv research ../PioneerSP16FirmwareResearch
-      - name: Linux dependencies (JUCE)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxrender-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl-dev
-      - name: Golden stage
-        run: ci/run-local.sh golden
+          cmake -S sdk/sp16-clap -B build/sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror
+          cmake --build build/sdk
+      - name: Scanner checks (exports, ELF)
+        run: sdk/sp16-clap/check-plugin.sh build/sdk/sp16_example_synth.clap
 
   armel:
-    name: armel cross-build (toolchain container)
+    name: armel (unit-armel)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - uses: docker/setup-buildx-action@v3
-      - name: Toolchain image (cached; ~30 min cold)
+      - name: Build SP-16 armel toolchain image
         uses: docker/build-push-action@v6
         with:
           context: toolchain
-          tags: ${{ env.TOOLCHAIN_IMAGE }}
           load: true
-          cache-from: type=gha,scope=toolchain
-          cache-to: type=gha,mode=max,scope=toolchain
-      - name: Identity
-        id: identity
-        run: echo "name=$(python3 tools/identity.py NAME)" >> "$GITHUB_OUTPUT"
-      - name: Armel stage
-        run: ci/run-local.sh armel
-      - name: glibc symbol-version check
-        run: ci/run-local.sh glibc
-      - uses: actions/upload-artifact@v4
+          tags: sp16-toolchain:v2-gcc13
+          cache-from: type=gha,scope=toolchain-v2
+          cache-to: type=gha,mode=max,scope=toolchain-v2
+      - name: Restore ccache (unit-armel)
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: unit-armel
+          max-size: 1G
+      - name: Cross-build unit-armel and verify glibc / app-info
+        run: |
+          CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
+          mkdir -p "$CCACHE_HOST_DIR"
+          docker run --rm -v "${{ github.workspace }}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
+            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
+            sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
+            cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            cmake --build --preset unit-armel -j"$(nproc)"
+            ccache -s
+            sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
+            python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
+      - name: Upload armel binary
+        uses: actions/upload-artifact@v4
         with:
           name: armel-binary
-          path: out/armel/${{ steps.identity.outputs.name }}
-
-  lv2-armel:
-    name: lv2-armel cross-check (toolchain container)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - uses: docker/setup-buildx-action@v3
-      - name: Toolchain image (cached; ~30 min cold)
-        uses: docker/build-push-action@v6
-        with:
-          context: toolchain
-          tags: ${{ env.TOOLCHAIN_IMAGE }}
-          load: true
-          cache-from: type=gha,scope=toolchain
-          cache-to: type=gha,mode=max,scope=toolchain
-      - name: Verify LV2/CLAP recipes & toolchain container
+          path: deliverables/unit-armel/livesp16
+          if-no-files-found: error
+      - name: Pack /opt/sp16 toolchain tarball (on-demand)
+        if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
         run: |
-          sh scripts/build-lv2-armel.sh --verify-env
-          sh scripts/build-lv2-armel.sh --list
-      - name: Cross-check lv2-cross.cmake & build real armel LV2 bundles (mda-lv2 + darc.lv2)
-        run: |
-          rm -rf /tmp/lv2-src && mkdir -p /tmp/lv2-src out/armel/lv2
-          git clone --depth 1 https://gitlab.com/drobilla/mda-lv2.git /tmp/lv2-src/mda-lv2
-          git clone --depth 1 https://github.com/x42/darc.lv2.git /tmp/lv2-src/darc-lv2
-          docker run --rm -v "$PWD":/work -v /tmp/lv2-src:/lv2-src -w /work "${{ env.TOOLCHAIN_IMAGE }}" sh -ec '
-            work_tmp=$(mktemp -d)
-            trap "rm -rf $work_tmp" EXIT
-            printf "%s\n" \
-              "cmake_minimum_required(VERSION 3.20)" \
-              "project(lv2_abi_smoke LANGUAGES CXX)" \
-              "set(CMAKE_CXX_STANDARD 17)" \
-              "add_library(lv2_abi_smoke MODULE plugin.cpp)" \
-              "set_target_properties(lv2_abi_smoke PROPERTIES PREFIX \"\")" > "$work_tmp/CMakeLists.txt"
-            printf "%s\n" \
-              "#include <string>" \
-              "extern \"C\" int lv2_abi_smoke_probe(int x) {" \
-              "  std::string s = \"sp16\";" \
-              "  return static_cast<int>(s.size()) + x;" \
-              "}" > "$work_tmp/plugin.cpp"
-            cmake -S "$work_tmp" -B "$work_tmp/build" -DCMAKE_TOOLCHAIN_FILE=/work/toolchain/lv2-cross/lv2-cross.cmake -DCMAKE_BUILD_TYPE=Release
-            cmake --build "$work_tmp/build" -j"$(nproc)"
-            sh /work/toolchain/check-glibc.sh --allow-shared-plugin "$work_tmp/build/lv2_abi_smoke.so"
-
-            LV2_INC=/work/third_party/lv2/include
-            test -f "$LV2_INC/lv2/atom/atom.h" && test -f "$LV2_INC/lv2/core/lv2.h"
-            echo "LV2_INC=$LV2_INC"
-
-            printf "%s\n" \
-              "#include <lv2/atom/atom.h>" \
-              "#ifndef LV2_ATOM_BODY_CONST" \
-              "#define LV2_ATOM_BODY_CONST(atom) ((const void*)((const uint8_t*)(atom) + sizeof(LV2_Atom)))" \
-              "#endif" > "$work_tmp/mda_compat.h"
-
-            # 1. Cross-build mda.lv2 (36 classic synths & FX)
-            MDA=/lv2-src/mda-lv2
-            OUT_MDA=/work/out/armel/lv2/mda.lv2
-            mkdir -p "$OUT_MDA"
-            PLUGINS=$(python3 -c "
-          import re
-          txt = open(\"$MDA/mda.lv2/meson.build\").read()
-          m = re.search(r\"plugins\s*=\s*\[(.*?)\]\", txt, re.S)
-          print(\" \".join(re.findall(r\"\x27([^\x27]+)\x27\", m.group(1))))
-          ")
-            for p in $PLUGINS; do
-              arm-linux-gnueabi-g++ -std=c++11 \
-                -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp \
-                -O3 -fPIC -fvisibility=hidden -shared \
-                -DPLUGIN_CLASS="mda${p}" \
-                -DURI_PREFIX="\"http://drobilla.net/plugins/mda/\"" \
-                -DPLUGIN_URI_SUFFIX="\"${p}\"" \
-                -DPLUGIN_HEADER="\"../src/mda${p}.h\"" \
-                -I"$LV2_INC" -I"$MDA/lvz" -I"$MDA/src" \
-                -include "$work_tmp/mda_compat.h" \
-                "$MDA/lvz/wrapper.cpp" "$MDA/src/mda${p}.cpp" \
-                -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed -lm \
-                -o "$OUT_MDA/${p}.so"
-              arm-linux-gnueabi-strip --strip-unneeded "$OUT_MDA/${p}.so"
-            done
-            sed "s/@LIB_EXT@/.so/g" "$MDA/mda.lv2/manifest.ttl.in" > "$OUT_MDA/manifest.ttl"
-            cp "$MDA/mda.lv2/"*.ttl "$OUT_MDA/"
-
-            # 2. Cross-build darc.lv2 (x42-comp-SC headless)
-            DARC=/lv2-src/darc-lv2
-            mkdir -p "$work_tmp/pc"
-            printf "Name: lv2\nDescription: LV2\nVersion: 1.18.10\nCflags: -I%s\n" "$LV2_INC" > "$work_tmp/pc/lv2.pc"
-            PKG_CONFIG_PATH="$work_tmp/pc" PKG_CONFIG=pkg-config \
-              make -C "$DARC" -j"$(nproc)" \
-              BUILDOPENGL=no BUILDJACKAPP=no INLINEDISPLAY=no \
-              CC=arm-linux-gnueabi-gcc STRIP=arm-linux-gnueabi-strip \
-              OPTIMIZATIONS="-fomit-frame-pointer -O3 -fno-finite-math-only -DNDEBUG" \
-              CFLAGS="-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -fPIC -fvisibility=hidden -DNDEBUG -I$LV2_INC" \
-              LDFLAGS="-static-libgcc -Wl,--exclude-libs,ALL -Wl,--as-needed" \
-              LV2DIR="" DESTDIR=/work/out/armel/lv2 install-bin
-
-            # 3. Enforce GLIBC_2.13 + zero forbidden deps on EVERY .so
-            SO_COUNT=0
-            for so in /work/out/armel/lv2/*/*.so; do
-              test -f "$so"
-              sh /work/toolchain/check-glibc.sh --allow-shared-plugin "$so"
-              SO_COUNT=$((SO_COUNT + 1))
-            done
-            echo "Verified $SO_COUNT armel LV2 plugin binaries"
-            test "$SO_COUNT" -ge 20
-          '
-      - uses: actions/upload-artifact@v4
+          docker run --rm -v "${{ github.workspace }}":/w -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown \$HOST_UID:\$HOST_GID /w/sp16-toolchain-v2-gcc13.tar.zst 2>/dev/null || true" EXIT
+            tar -I "zstd -T0 -6" -cf /w/sp16-toolchain-v2-gcc13.tar.zst -C /opt sp16
+            ls -lh /w/sp16-toolchain-v2-gcc13.tar.zst'
+      - name: Upload /opt/sp16 toolchain tarball
+        if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
+        uses: actions/upload-artifact@v4
         with:
-          name: lv2-bundles-armel
-          path: out/armel/lv2
-
-  package:
-    name: packaging
-    needs: [lint, host, armel, lv2-armel]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Identity
-        id: identity
-        run: echo "name=$(python3 tools/identity.py NAME)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          name: armel-binary
-          path: out/armel
-      - name: Package stage
-        run: chmod +x "out/armel/${{ steps.identity.outputs.name }}" && ci/run-local.sh package
-      - uses: actions/upload-artifact@v4
-        with:
-          name: packages
-          path: out/package/*
-      - name: Draft a release for a version tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" out/package/* --draft --title "${GITHUB_REF_NAME}" --notes "The hardware build for the boot menu (copy it next to the boot menu's autoexec.bin), the same in a tarball with the licences, and an emulator mod. No firmware included."
-    permissions:
-      contents: write
+          name: sp16-toolchain-linux-x86_64
+          path: sp16-toolchain-v2-gcc13.tar.zst
+          retention-days: 7
+          if-no-files-found: error

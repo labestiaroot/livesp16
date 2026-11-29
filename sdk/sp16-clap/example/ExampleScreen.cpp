@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+//
+// The example synth's body screen (org.sixteen.screen/2): eight bars, one per parameter, the selected one
+// highlighted. render() repaints only the bars whose height changed and reports them as dirty rectangles; touch
+// and the selector move the highlight.
+#include "ExampleSynth.h"
+
+#include <algorithm>
+
+namespace sp16example
+{
+namespace
+{
+constexpr uint32_t kBack = 0xff101418u, kBar = 0xff3aa7ffu, kSelected = 0xffffb020u, kTrack = 0xff232a33u;
+
+Plugin& self(const void* p) { return *static_cast<Plugin*>(static_cast<const clap_plugin_t*>(p)->plugin_data); }
+
+void fill(const sixteen_screen_surface_t* s, int x, int y, int w, int h, uint32_t c)
+{
+    for (int yy = std::max(0, y); yy < std::min<int>(s->height, y + h); ++yy)
+        for (int xx = std::max(0, x); xx < std::min<int>(s->width, x + w); ++xx)
+            s->pixels[static_cast<size_t>(yy) * s->stride + static_cast<size_t>(xx)] = c;
+}
+
+struct Layout
+{
+    int slot, barW, top, bottom;
+};
+Layout layout(const sixteen_screen_surface_t* s)
+{
+    const int slot = s->width / static_cast<int>(kParamCount);
+    return {slot, slot * 2 / 3, 20, s->height - 20};
+}
+
+int barHeight(const Plugin& p, uint32_t k, const Layout& l)
+{
+    const auto& spec = kParams[k];
+    const double n = (p.core.value(k) - spec.min) / (spec.max - spec.min);
+    return static_cast<int>(n * (l.bottom - l.top) + 0.5);
+}
+
+uint32_t render(const void* plugin, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
+                uint32_t maxDirty)
+{
+    auto& p = self(plugin);
+    const Layout l = layout(s);
+    if (full)
+        fill(s, 0, 0, s->width, s->height, kBack);
+    uint32_t n = 0;
+    bool overflow = false;
+    for (uint32_t k = 0; k < kParamCount; ++k)
+    {
+        const int h = barHeight(p, k, l) + (static_cast<int>(k) == p.selected ? 1 << 16 : 0);
+        if (! full && h == p.drawn[k])
+            continue;
+        p.drawn[k] = h;
+        const int x = static_cast<int>(k) * l.slot + (l.slot - l.barW) / 2;
+        const int bar = h & 0xffff;
+        fill(s, x, l.top, l.barW, l.bottom - l.top, kTrack);
+        fill(s, x, l.bottom - bar, l.barW, bar, static_cast<int>(k) == p.selected ? kSelected : kBar);
+        if (n < maxDirty)
+            dirty[n++] = {static_cast<int16_t>(x), static_cast<int16_t>(l.top), static_cast<uint16_t>(l.barW),
+                          static_cast<uint16_t>(l.bottom - l.top)};
+        else
+            overflow = true;
+    }
+    if (full || overflow)
+    {
+        dirty[0] = {0, 0, s->width, s->height};
+        return 1;
+    }
+    return n;
+}
+
+void select(Plugin& p, int k)
+{
+    p.selected = std::clamp(k, 0, static_cast<int>(kParamCount) - 1);
+}
+} // namespace
+
+const sixteen_plugin_screen_t kScreenExt {
+    sizeof(sixteen_plugin_screen_t),
+    SIXTEEN_SCREEN_VERSION,
+    nullptr, // the host's default canvas
+    [](const void* p, uint16_t w, uint16_t h) {
+        self(p).width = w;
+        self(p).height = h;
+        self(p).drawn.fill(-1);
+    },
+    [](const void*) {},
+    render,
+    [](const void* p, int32_t phase, int32_t x, int32_t) {
+        if (phase != SIXTEEN_TOUCH_DOWN || self(p).width == 0)
+            return false;
+        select(self(p), x / (self(p).width / static_cast<int>(kParamCount)));
+        return true;
+    },
+    [](const void* p, int32_t delta) {
+        select(self(p), self(p).selected + delta);
+        return true;
+    },
+    [](const void*) { return false; },
+};
+} // namespace sp16example

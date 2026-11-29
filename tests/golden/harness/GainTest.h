@@ -3,10 +3,10 @@
 // golden reference stays tools/golden-gen/goldenlib/models/gain_test.py (operation for operation identical).
 #pragma once
 
-#include "engine/fx/effects/GainTest.h"
+#include "fx/effects/GainTest.h"
 
 namespace golden
 {
-using GainTest = engine::fx::effects::GainTest;
+using GainTest = fx::effects::GainTest;
 static_assert(GainTest::kBrokenScale == 1.0f + 1.0f / 1024.0f, "the broken gain is the harness's kFaultGainScale");
 } // namespace golden

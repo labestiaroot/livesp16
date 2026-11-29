@@ -1,21 +1,31 @@
-# Contributing to Live Sixteen (`livesp16`)
+# Contributing
 
-Contributions, bug reports, hardware diagnostics, and pull requests for the Live Sixteen (`livesp16`) rework are welcome at [labestiaroot/livesp16](https://github.com/labestiaroot/livesp16).
+Bug reports, ideas and pull requests are welcome. For bigger changes, or to ask how something works, open an issue
+first.
 
-## Fork vs. Upstream Guidelines
+- **Bugs:** [open an issue](https://github.com/labestiaroot/livesp16/issues/new) with the `livesp16` version, whether it
+  runs on the instrument or on Linux, and how to reproduce it. On the instrument, attach `bootmenu.log` from the stick: it
+  holds the app's output too.
+- **Pull requests:** small, focused changes with tests are easiest to review. Every change passes CI
+  (`.github/workflows/ci.yml`: the checks in `tools/lint/`, the desktop and headless builds and their tests); changes
+  that affect the hardware build also build with `scripts/unit-build.sh` (which checks the glibc 2.13 limit).
+- **Audio thread:** new audio-path code adds a benchmark under `tests/bench/` and stays within its time budget. No
+  allocation, locks or I/O on the audio thread: the tests and `tools/lint/rt-lint.py` check this.
+- **Modules:** a module only depends on the modules below it (`tools/lint/check-deps.py`). New screens, effects and
+  controllers register themselves instead of editing shared files.
+- **Commit messages:** an imperative subject of at most 72 characters; the body says why.
+- **No firmware:** never commit firmware, keys, update files, disk images, recordings of the instrument or anything
+  derived from disassembly. Test data is generated.
 
-- **LiveSP16-specific features** (Track Machine #0 Nested Rack, standalone MC-707 live suite, Dual-Core RT & Vivante `-fb` optimizations, stage resilience) belong in [labestiaroot/livesp16](https://github.com/labestiaroot/livesp16).
-- **General baseline fixes** applicable to upstream `freesp16` should remain cleanly isolated so they can also be proposed upstream to [freesp16/freesp16](https://github.com/freesp16/freesp16) when appropriate. See [docs/FORK-STRATEGY.md](docs/FORK-STRATEGY.md).
+## Licence of contributions
 
-## Pull Request & Code Standards
+freesp16 is dual-licensed: AGPL-3.0-only, and a commercial licence sold by the copyright holder
+([LICENSING.md](LICENSING.md)). So that both stay possible, by submitting a contribution you:
 
-- **Bugs:** [Open an issue](https://github.com/labestiaroot/livesp16/issues/new/choose) with the `livesp16` version/commit, whether it runs on the instrument or Linux desktop, and reproduction steps. On hardware, attach `bootmenu.log` from the USB stick.
-- **Local CI gates:** Every change must pass `ci/run-local.sh lint host`. Changes touching hardware targets, toolchain, or platform drivers must also pass `ci/run-local.sh armel glibc`.
-- **Audio thread safety:** New audio-path code must add a benchmark under `tests/bench/` and stay within budget. Zero heap allocations, locks, sleeps, or blocking I/O are allowed on real-time audio threads (`tools/rt-lint.py` enforces this).
-- **Module boundaries:** A module may only depend on layers below it (`tools/check-deps.py`). Prefer self-registration patterns for screens, effects, and controllers.
-- **Single-source identity:** The project's machine name, display name, and reverse-DNS identifier live solely in `cmake/ProjectIdentity.cmake` (`tools/check-identity.sh`).
-- **Clean-room & no firmware:** Never commit firmware images, AES keys, update files (`.UPD`), disk images, proprietary binaries, disassembly, or recordings/assets extracted from official software (`tools/check-no-firmware.sh`). Keep LF (`\n`) line endings on all files.
-- **Changelog:** Update the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md) for notable changes.
-- **Commit messages:** Imperative subject line of at most 72 characters; use the commit body to explain why.
+1. license it under AGPL-3.0-only, like the rest of the code (contributions to `sdk/sp16-clap` under MIT);
+2. grant technopop, the project's copyright holder, a perpetual, worldwide, non-exclusive, royalty-free, irrevocable
+   licence to use, copy, modify, distribute, sublicense and relicense it, including under commercial licence terms;
+3. confirm that you wrote it, or otherwise have the right to grant these licences, and that it contains no code under
+   a licence that would prevent them.
 
-By contributing, you agree that your contribution is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)), matching the rest of this repository.
+You keep the copyright of your contribution and may use it as you like.

@@ -1,21 +1,20 @@
-// The effects DSP kit (engine/fx/dsp/): every NEON kernel against its scalar reference (bit for bit, every length
-// 0…67, aligned and unaligned), the shell's high-pass coefficients (FX-028), ramps (N_shell, N_mute, accumulated
+// The effects DSP kit (dsp/): every vector kernel (base::simd: NEON, SSE2 or scalar) against a plain scalar loop (bit
+// for bit, every length 0…67, aligned and unaligned), the shell's high-pass coefficients (FX-028), ramps (N_shell, N_mute, accumulated
 // steps), the delay ring (reads, wrap, O(1) logical clear), filters and the oscillator.
-#include "engine/fx/dsp/DelayLine.h"
-#include "engine/fx/dsp/Filters.h"
-#include "engine/fx/dsp/Interp.h"
-#include "engine/fx/dsp/Oscillator.h"
-#include "engine/fx/dsp/Ramps.h"
-#include "engine/fx/dsp/Vec.h"
+#include "dsp/DelayLine.h"
+#include "dsp/Filters.h"
+#include "dsp/Interp.h"
+#include "dsp/Oscillator.h"
+#include "dsp/Ramps.h"
+#include "dsp/Vec.h"
 
-#include <catch2/catch_approx.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <random>
 #include <vector>
 
-using namespace engine::fx::dsp;
+using namespace ::dsp;
 
 namespace
 {
@@ -47,8 +46,7 @@ TEST_CASE("fx.dsp: N_shell and N_mute per sample rate", "[fx][dsp]")
     CHECK(muteFadeSamples(96000.0) == 288);
 }
 
-#if APP_FX_HAVE_NEON
-TEST_CASE("fx.dsp: NEON vector kernels equal the scalar references bit for bit", "[fx][dsp][simd]")
+TEST_CASE("fx.dsp: the vector kernels equal plain scalar loops bit for bit", "[fx][dsp][simd]")
 {
     for (int n = 0; n <= 67; ++n)
         for (int off = 0; off < 2; ++off)
@@ -58,33 +56,47 @@ TEST_CASE("fx.dsp: NEON vector kernels equal the scalar references bit for bit",
                        c = noise(n + 1, 77u + static_cast<unsigned>(n));
             const auto d = noise(n + 1, 3u), w = noise(n + 1, 4u);
             auto a = x, b = x;
-            vec::scalar::copy(a.data() + off, c.data(), n);
-            vec::neon::copy(b.data() + off, c.data(), n);
+            for (int i = 0; i < n; ++i)
+                a[off + i] = c[i];
+            vec::copy(b.data() + off, c.data(), n);
             CHECK(sameBits(a.data(), b.data(), n + 1));
             a = b = x;
-            vec::scalar::mul(a.data() + off, 0.3712f, n);
-            vec::neon::mul(b.data() + off, 0.3712f, n);
+            for (int i = 0; i < n; ++i)
+                a[off + i] = a[off + i] * 0.3712f;
+            vec::mul(b.data() + off, 0.3712f, n);
             CHECK(sameBits(a.data(), b.data(), n + 1));
             a = b = x;
-            vec::scalar::mulv(a.data() + off, d.data(), n);
-            vec::neon::mulv(b.data() + off, d.data(), n);
+            for (int i = 0; i < n; ++i)
+                a[off + i] = a[off + i] * d[i];
+            vec::mulv(b.data() + off, d.data(), n);
             CHECK(sameBits(a.data(), b.data(), n + 1));
             a = b = x;
-            vec::scalar::add(a.data() + off, c.data(), n);
-            vec::neon::add(b.data() + off, c.data(), n);
+            for (int i = 0; i < n; ++i)
+                a[off + i] = a[off + i] + c[i];
+            vec::add(b.data() + off, c.data(), n);
             CHECK(sameBits(a.data(), b.data(), n + 1));
             a = b = x;
-            vec::scalar::mix(a.data() + off, c.data(), 0.61f, 0.39f, n);
-            vec::neon::mix(b.data() + off, c.data(), 0.61f, 0.39f, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float p = a[off + i] * 0.61f, q = c[i] * 0.39f;
+                a[off + i] = p + q;
+            }
+            vec::mix(b.data() + off, c.data(), 0.61f, 0.39f, n);
             CHECK(sameBits(a.data(), b.data(), n + 1));
             a = b = x;
-            vec::scalar::mixv(a.data() + off, c.data(), d.data(), w.data(), n);
-            vec::neon::mixv(b.data() + off, c.data(), d.data(), w.data(), n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float p = a[off + i] * d[i], q = c[i] * w[i];
+                a[off + i] = p + q;
+            }
+            vec::mixv(b.data() + off, c.data(), d.data(), w.data(), n);
             CHECK(sameBits(a.data(), b.data(), n + 1));
-            CHECK(bitsOf(vec::scalar::peakAbs(x.data() + off, n)) == bitsOf(vec::neon::peakAbs(x.data() + off, n)));
+            float peak = 0.0f;
+            for (int i = 0; i < n; ++i)
+                peak = std::fabs(x[off + i]) > peak ? std::fabs(x[off + i]) : peak;
+            CHECK(bitsOf(peak) == bitsOf(vec::peakAbs(x.data() + off, n)));
         }
 }
-#endif
 
 TEST_CASE("fx.dsp: the mix is two separately rounded products (FX-030)", "[fx][dsp]")
 {
@@ -103,7 +115,7 @@ TEST_CASE("fx.dsp: the mix is two separately rounded products (FX-030)", "[fx][d
     CHECK(sameBits(x, expect, 4));
 }
 
-TEST_CASE("fx.dsp: the shell high-pass coefficients and the NEON path (FX-028)", "[fx][dsp][filter]")
+TEST_CASE("fx.dsp: the shell high-pass coefficients; the vector path equals the scalar reference (FX-028)", "[fx][dsp][filter]")
 {
     Hpf1 h;
     h.prepare(44100.0);
@@ -142,7 +154,7 @@ TEST_CASE("fx.dsp: the shell high-pass coefficients and the NEON path (FX-028)",
     CHECK(std::fabs(b[63]) < 1e-4f);
 }
 
-TEST_CASE("fx.dsp: Biquad2 NEON equals scalar; designs have the right DC/Nyquist gains", "[fx][dsp][filter]")
+TEST_CASE("fx.dsp: Biquad2 vector path equals scalar; designs have the right DC/Nyquist gains", "[fx][dsp][filter]")
 {
     using T = BiquadCoefs::Type;
     for (T t : {T::LowPass, T::HighPass, T::BandPass, T::Notch, T::AllPass, T::Peaking, T::LowShelf, T::HighShelf})

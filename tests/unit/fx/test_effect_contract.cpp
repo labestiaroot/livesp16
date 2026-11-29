@@ -3,13 +3,13 @@
 // instance, no NaN/Inf from ±1 noise at parameters 0, 1 and seeded random, declared latency = measured impulse delay,
 // deterministic, parameter ids resolve (insert ParamSpecs lockable, bus ones not), bytes per instance reported.
 // A new effect is picked up from the registry with no edit here.
-#include "tests/unit/fx/FxTestUtil.h"
+#include "unit/fx/FxTestUtil.h"
 
-#include "core/util/Realtime.h"
-#include "engine/fx/FxShell.h"
-#include "engine/fx/effects/GainTest.h"
+#include "base/rt/RealtimeContract.h"
+#include "fx/FxShell.h"
+#include "fx/effects/GainTest.h"
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -18,11 +18,11 @@
 #include <random>
 #include <vector>
 
-using namespace engine::fx;
+using namespace ::fx;
 
 namespace
 {
-constexpr int N = engine::kBlockFrames;
+constexpr int N = base::kBlockFrames;
 constexpr std::string_view kAllFlags[] = {kTestEffectFlag, "fx.tremolo"};
 
 std::vector<float> run(EffectBase& e, const std::vector<float>& inL, const std::vector<float>& inR, double fs)
@@ -32,7 +32,7 @@ std::vector<float> run(EffectBase& e, const std::vector<float>& inL, const std::
     ProcessContext ctx{fs, 120.0, true, 0u, {}, 0};
     ctx.triggerOffset.fill(-1);
     alignas(16) float l[N], r[N];
-    core::rt::ScopedRealtimeThread rt;
+    base::rt::ScopedRealtimeThread rt;
     for (int b = 0; b < blocks; ++b)
     {
         std::memcpy(l, inL.data() + b * N, sizeof l);
@@ -87,7 +87,7 @@ TEST_CASE("fx.contract: every registered effect in every slot kind and sample ra
                 for (auto p : d.params)
                     if (! p.empty())
                     {
-                        const auto* s = core::builtinParams().find(slotParamId(prefix, p));
+                        const auto* s = fxtest::rows().find(slotParamId(prefix, p));
                         REQUIRE(s != nullptr);
                         CHECK(s->lockable == (kind == SlotKind::Insert));
                     }
@@ -166,7 +166,7 @@ TEST_CASE("fx.contract: the registry lists, flags and validation (FX-040, UID-20
                                 .options = {},
                                 .visual = {},
                                 .shell = {},
-                                .create = &engine::fx::make<effects::GainTest>,
+                                .create = &fx::make<effects::GainTest>,
                                 .featureFlag = flag};
     };
     // registration order deliberately scrambled

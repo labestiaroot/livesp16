@@ -1,39 +1,62 @@
+// The BROWSE preview feed (PreviewService.h).
 #include "services/library/PreviewService.h"
 
-#include "core/audio/SampleBufferStorage.h"
+#include "base/os/Time.h"
+#include "services/library/Decoder.h"
 
 #include <algorithm>
 #include <optional>
+#include <system_error>
 
 namespace services::library
 {
-PreviewService::PreviewService(SamplePool& pool, Workers& workers, engine::EngineBridge& bridge, Clock clock)
-    : pool_(pool), workers_(workers), bridge_(bridge), clock_(std::move(clock))
+namespace fs = std::filesystem;
+
+namespace
+{
+bool isFile(const fs::path& p)
+{
+    std::error_code ec;
+    return ! p.empty() && fs::is_regular_file(p, ec);
+}
+} // namespace
+
+PreviewService::PreviewService(SamplePool& pool, Workers& workers, double engineRate, Clock clock)
+    : pool_(pool), workers_(workers), rate_(engineRate), clock_(std::move(clock))
 {
 }
 
 PreviewService::~PreviewService()
 {
     *alive_ = false;
-    if (inFlight_)
-        inFlight_->store(true);
-    // Buffers the engine still holds are released by its Preview destroy function later; only free spent ones.
-    for (auto* b : owned_)
+    supersede();
+    // Buffers the engine still holds are released by it later; only spent ones are freed here.
+    for (const auto* b : owned_)
         if (b->refs.load(std::memory_order_acquire) == 0)
-            core::audio::freeSampleBuffer(b);
+            dsp::freeSampleBuffer(b);
 }
 
-void PreviewService::focus(const juce::File& file)
+double PreviewService::now() const
+{
+    return clock_ ? clock_() : static_cast<double>(base::os::monotonicNs()) / 1.0e6;
+}
+
+void PreviewService::supersede() noexcept
+{
+    if (inFlight_)
+        inFlight_->store(true);
+    inFlight_.reset();
+}
+
+void PreviewService::focus(const fs::path& file)
 {
     if (file == focused_ && pending_)
         return;
     focused_ = file;
-    if (inFlight_)
-        inFlight_->store(true); // superseded
-    inFlight_.reset();
-    pending_ = enabled_ && file.existsAsFile();
+    supersede();
+    pending_ = enabled_ && isFile(file);
     focusAt_ = now();
-    if (! pending_ && playing_ != juce::File())
+    if (! pending_ && ! playing_.empty())
         stop(); // focus on a folder or a missing file: moving away stops the old preview
 }
 
@@ -44,11 +67,10 @@ void PreviewService::setEnabled(bool on)
     enabled_ = on;
     if (! on)
     {
-        pending_ = false;
         stop();
         return;
     }
-    if (focused_.existsAsFile())
+    if (isFile(focused_))
     {
         pending_ = false;
         start(focused_); // LIB-011: switching on plays the focused file once, at once
@@ -57,12 +79,11 @@ void PreviewService::setEnabled(bool on)
 
 void PreviewService::stop()
 {
-    if (inFlight_)
-        inFlight_->store(true);
-    inFlight_.reset();
+    supersede();
     pending_ = false;
-    playing_ = juce::File();
-    bridge_.post(engine::ObjectSwap{engine::SwapSlot{engine::SwapSlot::Preview, 0, 0}, nullptr});
+    playing_.clear();
+    if (onPlay)
+        onPlay(nullptr);
 }
 
 void PreviewService::tick()
@@ -72,57 +93,47 @@ void PreviewService::tick()
         pending_ = false;
         start(focused_);
     }
-    std::erase_if(owned_,
-                  [](const core::audio::SampleBuffer* b)
-                  {
-                      if (b->refs.load(std::memory_order_acquire) != 0)
-                          return false;
-                      core::audio::freeSampleBuffer(b);
-                      return true;
-                  });
+    std::erase_if(owned_, [](const dsp::SampleBuffer* b) {
+        if (b->refs.load(std::memory_order_acquire) != 0)
+            return false;
+        dsp::freeSampleBuffer(b);
+        return true;
+    });
 }
 
-void PreviewService::publish(const juce::File& file, SamplePool::Handle buffer)
+void PreviewService::publish(const fs::path& file, const dsp::SampleBuffer* buffer)
 {
-    core::audio::retain(buffer); // the engine's reference (its Preview destroy function releases it)
-    if (! bridge_.post(engine::ObjectSwap{engine::SwapSlot{engine::SwapSlot::Preview, 0, 0}, buffer}))
-    {
-        core::audio::release(buffer);
-        return;
-    }
-    playing_ = file;
+    if (onPlay && onPlay(buffer))
+        playing_ = file;
 }
 
-void PreviewService::start(const juce::File& file)
+void PreviewService::start(const fs::path& file)
 {
-    if (SamplePool::Handle resident = pool_.find(file))
+    if (const dsp::SampleBuffer* resident = pool_.find(file, rate_))
     {
         publish(file, resident);
         return;
     }
-    auto cancel = makeCancelToken();
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
     inFlight_ = cancel;
     struct Out
     {
-        std::optional<core::Result<DecodedAudio>> decoded;
+        std::optional<base::Result<DecodedAudio>> decoded;
     };
     auto out = std::make_shared<Out>();
-    const double rate = pool_.engineRate();
     std::weak_ptr<bool> alive = alive_;
     workers_.run(
-        [file, rate, cancel, out]
-        {
+        [file, rate = rate_, cancel, out] {
             if (cancel->load())
                 return;
             DecodeReport report;
             DecodeOptions options;
             options.maxSeconds = kMaxSeconds;
             options.cancel = cancel.get();
-            options.limitBytes = 256ll << 20; // a preview never takes more than this
+            options.limitBytes = kLimitBytes;
             out->decoded.emplace(Decoder::decode(file, rate, report, options));
         },
-        [this, alive, file, cancel, out]
-        {
+        [this, alive, file, cancel, out] {
             if (alive.expired() || ! out->decoded)
                 return;
             auto& r = *out->decoded;
@@ -135,7 +146,7 @@ void PreviewService::start(const juce::File& file)
                     onError(r.error());
                 return;
             }
-            const core::audio::SampleBuffer* buffer = r.value().buffer.release();
+            const dsp::SampleBuffer* buffer = r.value().buffer.release();
             owned_.push_back(buffer);
             publish(file, buffer);
         });

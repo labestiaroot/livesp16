@@ -1,6 +1,6 @@
-#include "tests/golden/harness/GoldenCase.h"
+#include "GoldenCase.h"
 
-#include "core/util/GainLaw.h"
+#include "dsp/GainLaw.h"
 
 #include <algorithm>
 #include <bit>
@@ -30,12 +30,11 @@ std::string format(const char* fmt, ...)
     return buf;
 }
 
-std::vector<std::string> strings(const juce::var& v)
+std::vector<std::string> strings(const json::Value& v)
 {
     std::vector<std::string> out;
-    if (auto* a = v.getArray())
-        for (auto& s : *a)
-            out.push_back(s.toString().toStdString());
+    for (const auto& s : v.items())
+        out.push_back(s.string());
     return out;
 }
 
@@ -74,72 +73,68 @@ bool tiny(float x)
 
 std::string loadCase(const std::filesystem::path& json, GoldenCase& c)
 {
-    juce::File f(juce::String(std::filesystem::absolute(json).string()));
-    if (! f.existsAsFile())
+    if (! std::filesystem::exists(json))
         return "golden case missing: " + json.string() + " (generate it: tools/golden-gen/gen.py)";
-    juce::var doc;
-    const auto parsed = juce::JSON::parse(f.loadFileAsString(), doc);
-    if (parsed.failed())
-        return json.string() + ": " + parsed.getErrorMessage().toStdString();
-    if (doc["format"].toString() != "golden-case/1")
-        return json.string() + ": unknown format '" + doc["format"].toString().toStdString() + "'";
-    c.name = doc["name"].toString().toStdString();
-    c.id = doc["case"].toString().toStdString();
-    c.subject = doc["subject"].toString().toStdString();
-    c.description = doc["description"].toString().toStdString();
-    c.sampleRate = static_cast<double>(doc["sample_rate"]);
-    c.block = static_cast<int>(doc["block"]);
-    c.blocks = static_cast<int>(doc["blocks"]);
-    c.frames = static_cast<int>(doc["frames"]);
+    json::Value doc;
+    if (const auto e = json::parseFile(json.string(), doc); ! e.empty())
+        return json.string() + ": " + e;
+    if (doc["format"].string() != "golden-case/1")
+        return json.string() + ": unknown format '" + doc["format"].string() + "'";
+    c.name = doc["name"].string();
+    c.id = doc["case"].string();
+    c.subject = doc["subject"].string();
+    c.description = doc["description"].string();
+    c.sampleRate = doc["sample_rate"].number();
+    c.block = doc["block"].integer();
+    c.blocks = doc["blocks"].integer();
+    c.frames = doc["frames"].integer();
     if (c.block != 64 || c.frames != c.blocks * c.block)
         return json.string() + ": block must be 64 and frames = blocks x 64";
     const auto& tol = doc["tolerance"];
-    c.tolerance.maxRel = static_cast<double>(tol["max_rel"]);
-    c.tolerance.residualDbfs = static_cast<double>(tol["residual_dbfs"]);
-    c.tolerance.floor = static_cast<double>(tol["floor"]);
+    c.tolerance.maxRel = tol["max_rel"].number();
+    c.tolerance.residualDbfs = tol["residual_dbfs"].number();
+    c.tolerance.floor = tol["floor"].number();
     c.windowBegin = 0;
     c.windowEnd = c.frames;
-    if (auto* w = doc["window"].getArray(); w != nullptr && w->size() == 2)
+    if (const auto& w = doc["window"]; w.isArray() && w.size() == 2)
     {
-        c.windowBegin = std::clamp(static_cast<int>((*w)[0]), 0, c.frames);
-        c.windowEnd = std::clamp(static_cast<int>((*w)[1]), c.windowBegin, c.frames);
+        c.windowBegin = std::clamp(w[0].integer(), 0, c.frames);
+        c.windowEnd = std::clamp(w[1].integer(), c.windowBegin, c.frames);
     }
-    c.parityExpected = static_cast<bool>(doc["parity"]);
+    c.parityExpected = doc["parity"].boolean();
     c.params = doc["params"];
     c.inputNames = strings(doc["input"]["channels"]);
     c.outputNames = strings(doc["expected"]["channels"]);
     c.gainLawBits.clear();
-    if (auto* bits = doc["tables"]["gain_law"]["f32_bits"].getArray())
-        for (auto& b : *bits)
-            c.gainLawBits.push_back(static_cast<std::uint32_t>(static_cast<juce::int64>(b)));
+    for (const auto& b : doc["tables"]["gain_law"]["f32_bits"].items())
+        c.gainLawBits.push_back(static_cast<std::uint32_t>(b.number()));
     const auto dir = json.parent_path();
-    if (auto e = readF32(dir / doc["input"]["file"].toString().toStdString(), c.inputNames.size(), c.frames, c.input);
-        ! e.empty())
+    if (auto e = readF32(dir / doc["input"]["file"].string(), c.inputNames.size(), c.frames, c.input); ! e.empty())
         return e;
-    return readF32(dir / doc["expected"]["file"].toString().toStdString(), c.outputNames.size(), c.frames, c.expected);
+    return readF32(dir / doc["expected"]["file"].string(), c.outputNames.size(), c.frames, c.expected);
 }
 
 std::string checkGainLaw(const GoldenCase& c)
 {
     if (c.gainLawBits.empty())
         return {};
-    if (c.gainLawBits.size() != static_cast<std::size_t>(core::GainLaw::maxIndex + 1))
+    if (c.gainLawBits.size() != static_cast<std::size_t>(dsp::GainLaw::kMaxIndex + 1))
         return format("GOLDEN FAIL %s: gain table has %zu entries, GainLaw has %d", c.label().c_str(),
-                      c.gainLawBits.size(), core::GainLaw::maxIndex + 1);
+                      c.gainLawBits.size(), dsp::GainLaw::kMaxIndex + 1);
     std::string r;
     int bad = 0;
-    for (int i = 0; i <= core::GainLaw::maxIndex; ++i)
+    for (int i = 0; i <= dsp::GainLaw::kMaxIndex; ++i)
     {
-        const double app = static_cast<double>(core::GainLaw::gain(i));
+        const double app = static_cast<double>(dsp::GainLaw::gain(i));
         const double gold = static_cast<double>(std::bit_cast<float>(c.gainLawBits[static_cast<std::size_t>(i)]));
-        if (std::bit_cast<std::uint32_t>(core::GainLaw::gain(i)) != c.gainLawBits[static_cast<std::size_t>(i)] &&
+        if (std::bit_cast<std::uint32_t>(dsp::GainLaw::gain(i)) != c.gainLawBits[static_cast<std::size_t>(i)] &&
             bad++ < 8)
-            r += format("  index %3d: golden %.9g (%.4f dB), core::GainLaw::gain %.9g (%.4f dB)\n", i, gold, dbfs(gold),
+            r += format("  index %3d: golden %.9g (%.4f dB), dsp::GainLaw::gain %.9g (%.4f dB)\n", i, gold, dbfs(gold),
                         app, dbfs(app));
     }
     if (bad == 0)
         return {};
-    return format("GOLDEN FAIL %s: the gain table the model ran with differs from core/util/GainLaw.h in %d entries\n",
+    return format("GOLDEN FAIL %s: the gain table the model ran with differs from dsp/GainLaw.h in %d entries\n",
                   c.label().c_str(), bad) +
            r +
            "  -> GainLaw.h changed (or tools/golden-gen/goldenlib/applaw.py no longer mirrors it): update applaw.py, "

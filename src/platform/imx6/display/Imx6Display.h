@@ -1,13 +1,58 @@
-// The imx6 display: an 800 × 480 panel behind an X server without a window manager, and the
-// Vivante GC2000 driver in window-system flavours bound by gldispatch. Hands ui/render the native handles: the shared
-// X11 window (soft, juce, gl-x11), the Vivante framebuffer window (gl-fb) and the GL loader.
+// The unit's screen (plan §12, §13.1): the 800 × 480 LCD on /dev/fb0 (RGB565). GLES2 through the Vivante GC2000's
+// -fb driver flavour (fbGetDisplayByIndex / fbCreateWindow, FB_MULTI_BUFFER=2 when the frame buffer has room for two
+// pages), else the soft renderer: the GUI draws an XRGB8888 back buffer, present() converts the damaged areas into the
+// frame buffer. restore() pans the frame buffer back to 0,0 for the stock application. The backlight is the
+// pwm-backlight class device (LCD BRIGHTNESS, the dimmed screen of AUTO STANDBY).
+//
+// Under an X server (the stock image's, as v1 ran, or the emulator's display) the screen is an override-redirect window
+// covering the X screen instead: the soft surface through the shared X11 surface, GLES2 through the Vivante -x11
+// flavour.
+//
+// Settings: display=fb | x11 (default: fb, x11 when there is no frame buffer and DISPLAY is set), fb_device=/dev/fb0,
+// backlight=<sysfs dir> (default /sys/class/backlight/pwm-backlight.1, "none" = off).
 #pragma once
 
-#include "platform/Platform.h"
+#include "hal/Display.h"
+#include "hal/Platform.h"
+#include "platform/shared/linux/display/X11Window.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
 
 namespace platform::imx6
 {
-std::unique_ptr<DisplayDevice> makeDisplay(std::string& error);
-bool setHardwareBacklight(float normalized) noexcept;
-bool resetHardwareFramebuffer(int index = -1) noexcept;
+class Imx6Display final : public hal::Display
+{
+public:
+    explicit Imx6Display(const hal::PlatformSettings& settings);
+    ~Imx6Display() override;
+    Imx6Display(const Imx6Display&) = delete;
+    Imx6Display& operator= (const Imx6Display&) = delete;
+
+    hal::DisplayMode mode() const noexcept override { return {size_, 60.0, 1.0}; }
+    base::Result<std::unique_ptr<hal::RenderSurface>> createSurface(hal::RenderBackend backend) override;
+    void setBacklight(float level01) override; // LCD BRIGHTNESS (kept while dimmed, applied on wake)
+    // AUTO STANDBY's dimmed screen: a tenth of the brightness, back to it when off.
+    void setDimmed(bool on);
+    void restore() noexcept override;
+
+    bool hasBacklight() const noexcept { return backlightMax_ > 0; }
+    bool onX11() const noexcept { return window_ != nullptr; }
+    // Under an X server: the window's next pointer event as a touch (see X11Window::nextPointer). [ui]
+    bool nextPointer(hal::TouchEvent& out) noexcept { return window_ && window_->nextPointer(out); }
+    std::string describe() const;
+
+private:
+    base::Result<std::unique_ptr<hal::RenderSurface>> createGles2();
+    base::Result<std::unique_ptr<hal::RenderSurface>> createSoft();
+
+    std::string fbDevice_, backlightDir_, note_;
+    std::unique_ptr<shared::linux_x11::X11Window> window_; // display=x11
+    int fb_ = -1; // kept open for restore()
+    hal::Size size_ {800, 480};
+    int backlightMax_ = 0;
+    float level_ = 1.0f;
+    bool dimmed_ = false;
+};
 } // namespace platform::imx6

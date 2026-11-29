@@ -1,102 +1,160 @@
-# Live Sixteen (`livesp16`)
+# livesp16 (Live Sixteen)
 
-An open-source, **100% Standalone** sampler, groovebox, and live performance DAW for the Pioneer DJ TORAIZ SP-16, built as an active fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16). It boots directly from a USB stick without flashing or modifying the instrument's internal firmware, and also runs natively on the Linux desktop.
+An open-source sampler and groovebox app for the Pioneer DJ TORAIZ SP-16, maintained as a downstream fork of
+[`freesp16/freesp16`](https://github.com/freesp16/freesp16) (**v2 / 0.2.0** clean **0% JUCE** architecture). It runs on
+the instrument from a USB stick without flashing or modifying stock firmware, and natively on the Linux desktop.
 
-![The home screen](docs/screenshot.png)
+![The home screen](.github/screenshot.png)
 
-> **Status:** Fork bootstrapped and synced to `freesp16/freesp16` `main` (`6e3cd3a`). The codebase currently preserves the upstream `freesp16` baseline while hardware probing and firmware atlas verification complete ahead of the LiveSP16 rework.
+**Repository: [`labestiaroot/livesp16`](https://github.com/labestiaroot/livesp16)** ·
+**Upstream (`freesp16 v2`): [`freesp16/freesp16`](https://github.com/freesp16/freesp16)**
 
-- **Upstream project:** [freesp16/freesp16](https://github.com/freesp16/freesp16) · **Boot menu:** [freesp16/bootmenu](https://github.com/freesp16/bootmenu) ([fork](https://github.com/labestiaroot/bootmenu))
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Fork docs:** [Fork Strategy](docs/FORK-STRATEGY.md) · [Architecture Vision](docs/ARCHITECTURE-VISION.md) · [Hardware Invariants](docs/HARDWARE-INVARIANTS.md)
+- Sixteen tracks: Sample, Thru (the audio input through the track's effects), MIDI and TORAIZ AS-1 tracks.
+- A step sequencer with parameter locks, retriggers, micro-offsets, swing and real-time recording.
+- 16 scenes of 16 patterns, pattern chains and an arranger.
+- A mixer with sends, separate outputs, headphone cue and the analog-filter loop.
+- Two insert effects per track plus send and master effects (chorus, flanger, phaser, EQ, filter, delay, reverb,
+  lo-fi, compressor, distortion, ducker), an LFO per track, sampling and time-stretch.
+- Opens the projects and samples made with the instrument's own software.
 
-## Baseline Capabilities (Inherited from `freesp16`)
+## How it runs on the instrument: the boot menu
 
-- Sixteen tracks: Sample, Thru (the audio input through the track's effects), MIDI, and instrument tracks.
-- A step sequencer with parameter locks, retriggers, micro-offsets, swing, and real-time recording.
-- 16 scenes of 16 patterns, pattern chains, and an arranger.
-- A mixer with sends, separate outputs, headphone cue, and the analog-filter loop.
-- Two insert effects per track plus send and master effects (chorus, flanger, phaser, EQ, filter, delay, reverb, lo-fi, compressor, distortion, ducker), an LFO per track, sampling, and time-stretch.
-- Opens projects and samples made with the instrument's official software.
+`livesp16` does not replace the instrument's software. It is started by the
+**[boot menu](https://github.com/freesp16/bootmenu)**, a separate community project: an `autoexec.bin` that the
+instrument runs from a USB stick when the stick is plugged in. The boot menu shows the apps it finds on the stick and
+the official software, and starts the one you choose.
 
-## Planned LiveSP16 Rework Vision
-
-Live Sixteen evolves the clean-room `C++20 / JUCE 9` foundation of `freesp16` toward a stage-ready Live Techno Groovebox & DAW:
-
-- **100% Standalone Operation:** Full live performance workflow directly from the instrument's front panel and `800 x 480` touchscreen — zero dependency on external mixer MIDI controllers.
-- **7 Track Machines (`#0..#6`):** Including **Track Machine #0 (`Nested Multi-Cell Kit & Drum Rack`)** (`16 Pads x 4 Banks = 64` sub-cells per track with per-cell step lanes, output overrides, shared `32-48` voice pool, and idle-sleep DSP protection).
-- **Standalone Performance Suite:** `Split 8+8` polyphonic mode, `Clip Sound Source`, `Mutant FaderMatrix` with `MagneticDragLock`, `Pad VCA / Filter`, `128-Step TR-REC` with `8x Motion Designer`, phase-locked `Scatter`, and 1-tap panic return.
-- **Bare-Metal RT & Vivante `-fb` GPU:** Dual-core real-time audio (`Cores 2-3`, Direct Triple-SSI ALSA without ASRC on the analog filter loop), `armel softfp + NEON` (`<= GLIBC_2.13`) dynamic `dlopen()` onto Vivante `-fb` at 60 FPS inside the `SZ_16M` (`16 MiB`) VRAM budget, and stage resilience (`sp16-guardian`, `unshare -m` `/dev` whitelist, `STAGE_LOCK`).
-
-See [docs/ARCHITECTURE-VISION.md](docs/ARCHITECTURE-VISION.md) and [docs/HARDWARE-INVARIANTS.md](docs/HARDWARE-INVARIANTS.md) for the full technical blueprint and bare-metal constraints.
-
-## How It Runs on the Instrument: Zero-Flash USB Boot
-
-`livesp16` never touches the instrument's internal flash. It is launched by the **[boot menu](https://github.com/freesp16/bootmenu)** (`autoexec.bin`) from a FAT32 USB stick:
-
-```text
+```
 USB stick (FAT32)
-├── autoexec.bin       the boot menu (from freesp16/bootmenu)
-├── livesp16           this app: the hardware build (armel softfp, <= glibc 2.13)
-├── livesp16-data/     created by the app: projects, samples, and settings
-├── livesp16.conf      optional settings (reached as LIVESP16_<KEY> env vars)
+├── autoexec.bin       the boot menu (from github.com/freesp16/bootmenu)
+├── livesp16           this app: the hardware build, a plain ARM executable
+├── livesp16-data/     created for the app: its projects, samples and settings (in livesp16-data/livesp16/)
+├── livesp16.conf      optional settings
+├── livesp16.ini       optional: how the menu lists and starts it
 └── bootmenu.log       written by the boot menu
 ```
 
-- The file name on the stick is the app id (`livesp16`), and its name, version, and `128 x 128` icon are embedded in `.note.appinfo` by `tools/gen-app-info.py`.
-- `/root/data` is mapped to `livesp16-data/` on the stick; internal NAND remains untouched.
-- Pulling the stick or choosing the official software in the boot menu restores the stock unit immediately.
+How the two fit together (the menu's side:
+[docs/apps.md](https://github.com/freesp16/bootmenu/blob/main/docs/apps.md)):
+
+- The boot menu lists every compatible executable (32-bit ARM, armel, glibc 2.13 or older) in the stick's root or
+  in `apps/`, by its content, not its name. The id is the file name without `.bin`, `.elf`, `.app` or `.enc`:
+  `livesp16` for the release file. A copy renamed `livesp16-dev` is its own app, with its own `livesp16-dev-data/` and
+  `livesp16-dev.conf`, so two builds can share a stick.
+- `livesp16` carries its name (`Live Sixteen`), version and 128 × 128 icon in an ELF note (`.note.appinfo`, generated by
+  `tools/gen/gen_app_info.py` from `resources/icons/app-icon.png`), so the menu shows them without running the app.
+- When you start it, the menu exits and `livesp16` gets the screen, the panel and the audio to itself, running from a
+  RAM copy. Its data folder is `/root/data/<id>`, which the menu maps to `<id>-data/<id>/` on the stick, so nothing
+  is written to the instrument's internal memory. The `key=value` lines of `<id>.conf` on the stick reach the app as
+  `<ID>_<KEY>` environment variables (`LIVESP16_AUDIO_PERIOD` for `audio_period=` in `livesp16.conf`), which it
+  reads as its settings; the command line (`args=` in `livesp16.ini`) wins over them.
+- The menu also runs on the DJS-1000. `livesp16` is for the SP-16 only: started on another unit (`BOOTMENU_UNIT`), it
+  quits before touching the panel and the menu comes back.
+- When `livesp16` quits, the boot menu comes back. The menu remembers the last app and starts it on its own after a
+  short countdown next time.
+- The menu can also run a copy encrypted with the unit's key (`livesp16.enc`, made with the menu's
+  `tools/encrypt-app.py`); it is decrypted into RAM and listed as **ENCRYPTED**.
+
+The app still reads the projects and samples made with the stock software, on the instrument and in a
+`PIONEER DJ SAMPLER` folder on any stick.
+
+## Install on the instrument
+
+1. Format a USB stick as **FAT32**.
+2. Download `autoexec.bin` from the [boot menu's latest release](https://github.com/freesp16/bootmenu/releases/latest)
+   and `livesp16` from [this project's latest release](https://github.com/labestiaroot/livesp16/releases/latest) (or
+   build it, see below: `deliverables/unit-armel/livesp16`).
+3. Copy both files to the **root** of the stick. Keep the name `autoexec.bin` exactly; `livesp16` may be renamed (the
+   name, without `.bin`, `.elf`, `.app` or `.enc`, names its data folder and settings file).
+4. Switch the instrument on without the stick and wait for the home screen of the stock software.
+5. Plug the stick in. The boot menu appears after a few seconds: turn **SELECT** to choose **Live Sixteen**, push it to start.
+
+To switch the instrument off, press the **POWER** button on the back, as with the stock software: `livesp16` saves its
+state, unsaved changes and preferences, flushes the stick and asks the instrument to power down. At the next start
+the project reopens where you left it, unsaved changes included (they stay unsaved until you SAVE).
+
+To update `livesp16`, copy a new `livesp16` over the old one; `livesp16-data/` stays. To go back to the stock software,
+choose it in the boot menu, or remove the stick and switch the instrument off and on. See
+[docs/USB-INSTALL-GUIDE.md](docs/USB-INSTALL-GUIDE.md) and [docs/HARDWARE-INVARIANTS.md](docs/HARDWARE-INVARIANTS.md).
+
+## Run on the Linux desktop
+
+The same app runs natively on Linux x86-64 in an 800 × 480 window, with ALSA audio (PipeWire and PulseAudio work
+through `default`), the computer keyboard laid out like the panel and the mouse as the touch screen.
 
 ## Build
 
-Requirements: CMake 3.25 or newer, Ninja, Python 3, a C++20 compiler, and Docker (or a native `arm-linux-gnueabi` `glibc 2.13` sysroot toolchain in WSL2/Linux) for the hardware build. Desktop dependencies on Debian / Ubuntu: `libasound2-dev libx11-dev libegl-dev libgles-dev` (and `xvfb` for headless checks).
+Requirements: CMake 3.25 or newer, Ninja, Python 3, a C++20 compiler, and Docker for the hardware build. For the
+desktop build on Debian / Ubuntu: `libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev` (Wayland:
+also `libwayland-dev libxkbcommon-dev wayland-protocols`).
 
 ```bash
 git clone https://github.com/labestiaroot/livesp16.git
 cd livesp16
-git submodule update --init --depth 1                       # JUCE 9.0.6
-cmake --preset host-fast && cmake --build --preset host-fast -j8 && ctest --preset host-fast -j8
-build/host-fast/bin/livesp16                                # the desktop app
-scripts/build-armel.sh                                      # the hardware build -> out/armel/livesp16
-scripts/host-smoke.sh                                       # headless end-to-end check (Xvfb, file audio, scripted input)
+cmake --preset linux-gcc && cmake --build --preset linux-gcc -j8 && ctest --preset linux-gcc -j8
+deliverables/linux-gcc/livesp16                             # the desktop app
+scripts/unit-build.sh                                       # the hardware build -> deliverables/unit-armel/livesp16
+scripts/smoke-boot.sh build/linux-gcc/src/app/livesp16 --display=none   # boots, plays a test tone into a WAV file
 ```
 
-`ci/run-local.sh` runs the same stages as CI: `lint`, `host`, `bench`, `golden`, `armel`, `glibc`, and `package`.
+Every build copies its programs (the app and `sixteen-dump`) to `deliverables/<build>/` (`deliverables/linux-gcc`,
+`deliverables/unit-armel`, …); Release builds copy them stripped, and `build/<build>/` keeps the originals with their
+debug info.
 
-### Desktop Settings
+The hardware build runs in a Docker cross toolchain (`toolchain/Dockerfile`: GCC 13, Debian wheezy armel sysroot) and
+checks that the binary needs nothing newer than glibc 2.13. CI (`.github/workflows/ci.yml`) runs the layer and lint
+checks (`tools/lint/`), the desktop, headless, SDK, and `unit-armel` cross-builds, and the boot smoke check.
 
-Settings are `key=value` lines in `~/.config/livesp16/livesp16.conf`, or environment variables with the `LIVESP16_` prefix (for example `LIVESP16_SCALE=2`):
+### Desktop settings
+
+Settings are `key=value` lines in `~/.config/livesp16/livesp16.conf`, environment variables with the `LIVESP16_`
+prefix (for example `LIVESP16_WINDOW_SCALE=1.6`) or `--key=value` on the command line (`livesp16 --help` lists them
+all):
 
 | Setting | Values |
-| --- | --- |
-| `render` | `soft` (default on desktop), `gl-x11` (OpenGL ES 2 through EGL) |
-| `scale` | `1` ... `4` (`1` = `800 x 480`) |
-| `audio_device` | an ALSA PCM, or `file:<path.wav>` to record output in real time |
-| `input_script` | a file of timed input events (format in `src/io/controllers/ScriptedInput.h`) |
-| `screenshot`, `screenshot_frame` | write a PNG of frame N |
-| `platform` | `host`: headless, no window, offline audio |
+|---|---|
+| `display` | `x11`, `wayland` (the default when `WAYLAND_DISPLAY` is set), `none` |
+| `window_scale` | `1` (800 × 480) or `1.6` (1280 × 768); by default the largest that fits the screen |
+| `render` | `soft` (default) or `gles2` (OpenGL ES 2 through EGL) |
+| `audio_device` | a device id from `--list_audio`, `jack`, or `file:<path.wav>` to record the output in real time |
+| `screenshot` | write the last frame (PPM) when the app quits |
 
-On the desktop, **Ctrl + mouse wheel** plays the touch strip (releasing Ctrl lifts the finger), **F11** is the strip's MODE, and **F12** is HOLD.
+On the desktop, **Ctrl + mouse wheel** plays the touch strip (releasing Ctrl lifts the finger), **F11** is the strip's
+MODE and **F12** its HOLD.
 
-## Source Layout
+## Source layout
 
 | Folder | What's in it |
-| --- | --- |
-| `src/core` | Data model, parameters, commands, undo |
-| `src/engine` | Real-time audio engine: voices, effects, mixer, sequencer, MIDI |
-| `src/services` | Sample library, projects, import / export, rendering |
-| `src/io` | Controllers, MIDI devices, scripted input |
-| `src/ui` | Screens, widgets, and the UI framework |
-| `src/platform` | Machine targets: `imx6` (the instrument), `linux` (desktop), `host` (headless), `common` |
-| `src/app` | Composition root |
-| `tests/` | Unit, snapshot, golden audio, benchmark, and end-to-end tests |
-| `toolchain/`, `cmake/`, `scripts/`, `tools/`, `ci/` | Build, packaging, ABI checks, and CI gates |
+|---|---|
+| `src/base` | threads, real-time helpers, OS wrappers, logging |
+| `src/model`, `src/params`, `src/edit` | the data model, the parameter catalogue, commands and undo |
+| `src/dsp`, `src/fx`, `src/engine` | DSP kernels, the effects and the real-time audio engine (voices, mixer, sequencer) |
+| `src/midi`, `src/sync`, `src/audio` | MIDI ports, PRO DJ LINK, USB audio interfaces |
+| `src/domain`, `src/services` | the instrument's operations; sample library, projects, stock import / export, rendering |
+| `src/surface`, `src/gui` | the panel's controls; screens, popups, widgets and the renderers |
+| `src/plugin` | the CLAP host |
+| `src/hal`, `src/platform` | the hardware interfaces and their implementations: `imx6` (the instrument), `linux` (the desktop), `headless` |
+| `src/app` | the composition root |
+| `tests/` | unit, snapshot, golden audio and benchmark tests |
+| `sdk/sp16-clap` | the plug-in SDK (MIT) |
+| `toolchain/`, `cmake/`, `scripts/`, `tools/`, `packaging/` | build, packaging and checks |
 
-`src/` is the include root. `tools/check-deps.py` enforces layer dependencies, `tools/rt-lint.py` enforces real-time audio-thread rules, `tools/check-identity.sh` enforces single-source identity in `cmake/ProjectIdentity.cmake`, and `tools/check-no-firmware.sh` enforces clean-room boundaries.
+`src/` is the include root. Modules register themselves, so new screens, effects and controllers don't require
+editing shared files; `tools/lint/check-deps.py` and `tools/lint/rt-lint.py` enforce the dependency rules between modules and the
+real-time rules of the audio thread.
 
-## Contributing & License
+## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/FORK-STRATEGY.md](docs/FORK-STRATEGY.md). Open issues or pull requests on [labestiaroot/livesp16](https://github.com/labestiaroot/livesp16).
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) or open an
+[issue](https://github.com/labestiaroot/livesp16/issues).
 
-The code of this repository is **GPL-3.0-or-later** ([LICENSE](LICENSE)), built with [JUCE](https://juce.com) (**AGPLv3** / **GPLv3** compatible). Dynamic runtime loading (`dlopen()`) of system Vivante `-fb` libraries on the target unit relies on the **GPLv3 System Library Exception (§1)**; no proprietary `.so` binaries are ever distributed in this repository. Fonts and third-party components are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+## License
 
-This is an independent community project. It is not affiliated with or endorsed by Pioneer DJ or AlphaTheta. TORAIZ and SP-16 are their trademarks, used here only to identify the target hardware. No firmware, keys, disassembly, or factory content is included, and nothing is written to the instrument's internal flash.
+`livesp16` (downstream fork of `freesp16 v2`) is dual-licensed: AGPL-3.0-only ([LICENSE](LICENSE)), free of charge,
+or a paid commercial licence ([LICENSING.md](LICENSING.md)) for products that cannot follow the AGPL. Making and selling
+music with it needs no commercial licence. The plug-in SDK (`sdk/sp16-clap`) is MIT. Fonts and other components are
+listed with their licences in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+This is an independent community project. It is not affiliated with or endorsed by Pioneer DJ or AlphaTheta.
+TORAIZ and SP-16 are their trademarks, used here only to say which hardware this runs on. No firmware, firmware data
+or factory content is included, and nothing is written to the instrument's firmware.

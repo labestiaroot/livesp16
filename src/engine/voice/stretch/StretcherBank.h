@@ -2,66 +2,61 @@
 // the per-block governor and the priming budget (audio.stretchBackend).
 //
 //   message thread   prepare(rate, block)   builds the selected backend's set (device stopped: installed at once)
-//                    select(name, log)      builds a new set (allocates) and queues it; the audio thread installs it
-//                                           at its next block start with one pointer exchange (RT-safe, the ObjectSwap
-//                                           pattern without a SwapSlot kind); logs "STRETCH backend=…"
-//                    collect()              frees a set the audio thread retired (call after select / periodically)
+//                    select(name, log)      builds a new set (allocates) and offers it through base::rt::ObjectSwap;
+//                                           the audio thread takes it at its next block start (plan §5.4: one swap
+//                                           mechanism for every immutable object); logs "STRETCH backend=…"
+//                    collect()              frees the sets the audio thread retired (after their grace period)
 //                    setSampleTempo(…)      the sample BPM of [scene][track] (sidecar bpm / bars, PLY-031); any thread
-//   audio thread     beginBlock(fx)         installs a queued set, runs the governor on the FX load and on the number
+//   audio thread     beginBlock(fx)         takes an offered set, runs the governor on the FX load and on the number
 //                                           of MASTER TEMPO voices of the previous block, refills the priming budget
 //                    lane(t), tryPrime(), countPlayer(), holdNew(), scratch
 //
-// Backends: "pvoc" (own phase vocoder), "wsola" (own time-domain), "elastic" (phase-coherent / transient-locking
-// hybrid for WarpedStem), "none" (resample only = MASTER TEMPO plays as RESAMPLE), and any other APP_REGISTER_STRETCHER
-// name. The default, provisional until a device bench and a listening
-// test decide: kDefaultBackend. Priming: at most kMaxPrimesPerBlock MASTER TEMPO
-// note starts per block; further starts wait for the next block (≤ 1.45 ms late).
+// Backends: dsp::stretch::backends() — "wsola" (own time-domain), "pvoc" (own phase vocoder), "none" (resample only =
+// MASTER TEMPO plays as RESAMPLE). The default, provisional until a device bench and a listening test decide:
+// kDefaultBackend. Priming: at most kMaxPrimesPerBlock MASTER TEMPO note starts per block; further starts wait for the
+// next block (≤ 1.45 ms late).
 #pragma once
 
-#include "engine/voice/TimeStretcher.h"
+#include "base/Limits.h"
+#include "base/rt/ObjectSwap.h"
+#include "dsp/stretch/TimeStretcher.h"
 #include "engine/voice/stretch/StretchGovernor.h"
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <functional>
-#include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace engine::voice::stretch
 {
-class GrainStretcher;
+using dsp::stretch::TimeStretcher;
 
 class StretcherBank
 {
 public:
-    static constexpr int kLanes = 16;
+    static constexpr int kLanes = base::kTracks;
     static constexpr int kMaxPrimesPerBlock = 2;
     static constexpr std::string_view kDefaultBackend = "wsola"; // provisional
-    static constexpr std::string_view kWsolaBackend = "wsola";
-    static constexpr std::string_view kPvocBackend = "pvoc";
-    static constexpr std::string_view kElasticBackend = "elastic";
-    using Log = std::function<void(const std::string&)>; // rt-ok: message-thread logging hook
+    using Log = std::function<void(const std::string&)>;         // rt-ok: message-thread logging hook
 
-    StretcherBank() = default;
+    StretcherBank();
     ~StretcherBank();
     StretcherBank(const StretcherBank&) = delete;
-    StretcherBank& operator=(const StretcherBank&) = delete;
+    StretcherBank& operator= (const StretcherBank&) = delete;
 
     // ---- message thread ----
-    void prepare(double sampleRate, int maxBlock);
+    void prepare(double sampleRate, int maxBlock);              // device stopped
     bool select(std::string_view backend, const Log& log = {}); // false: unknown name (nothing changes)
-    bool selectElastic(const Log& log = {}) { return select(kElasticBackend, log); }
-    void collect() noexcept;
+    void collect();
     std::string selected() const { return selected_; } // rt-ok: message thread
-    bool isElastic() const noexcept { return installedName() == kElasticBackend; }
     void setGovernorConfig(const GovernorConfig& c) noexcept { config_ = c; } // before the device starts
     // ---- any thread ----
     void setSampleTempo(int scene, int track, float bpm) noexcept;
     float sampleTempo(int scene, int track) const noexcept
     {
-        return tempo_[static_cast<std::size_t>((scene & 15) * kLanes + (track & 15))].load(std::memory_order_relaxed);
+        return tempo_[tempoIndex(scene, track)].load(std::memory_order_relaxed);
     }
     bool holding() const noexcept { return holdFlag_.load(std::memory_order_relaxed); } // the caution chip
     int tierNow() const noexcept { return tierFlag_.load(std::memory_order_relaxed); }
@@ -71,36 +66,47 @@ public:
     void beginBlock(const GovernorInput& fx) noexcept;
     TimeStretcher* lane(int track) noexcept; // null when the backend is "none" or nothing is prepared
     std::uint32_t generation() const noexcept { return generation_; } // changes with every installed set
+    // The priming budget: tryPrime() takes one start (single-threaded use); the engine instead hands the budget out in
+    // track order before the parallel render (grantPrimes, VoiceStretch::setGrants), so which starts are primed does
+    // not depend on thread timing (dsp_threads = 0 ≡ 1).
     bool tryPrime() noexcept { return primes_ > 0 ? (--primes_, true) : false; }
-    void countPlayer() noexcept { ++players_; }
+    int grantPrimes(int wanted) noexcept; // ≤ wanted starts from this block's budget
+    void countPlayer() noexcept { players_.fetch_add(1, std::memory_order_relaxed); } // any render thread
     bool holdNew() const noexcept { return decision_.holdNew; }
     const GovernorDecision& decision() const noexcept { return decision_; }
-    // The shared input scratch of the voices (one voice renders at a time): 2 × scratchFrames().
-    float* scratch(int c) noexcept;
+    // Lane `lane`'s input scratch of channel c: scratchFrames() floats (one per lane, safe across render threads).
+    float* scratch(int lane, int c) noexcept;
     int scratchFrames() const noexcept;
     std::string_view installedName() const noexcept;
 
+    struct Set; // the backend's lanes and scratch (StretcherBank.cpp)
+
 private:
-    struct Set;
+    static std::size_t tempoIndex(int scene, int track) noexcept
+    {
+        return static_cast<std::size_t>((scene & (base::kScenes - 1)) * kLanes + (track & (kLanes - 1)));
+    }
     std::unique_ptr<Set> build(std::string_view backend) const;
-    void install(Set* s) noexcept;
+    void take() noexcept; // audio thread (or prepare, device stopped): installs an offered set
 
-    double sampleRate_ = 44100.0;
-    int maxBlock_ = 64;
+    double sampleRate_ = base::kEngineRate;
+    int maxBlock_ = base::kBlockFrames;
     bool prepared_ = false;
-    std::string selected_{kDefaultBackend}; // rt-ok: message thread only
-    GovernorConfig config_{};
+    std::string selected_ {kDefaultBackend}; // rt-ok: message thread only
+    GovernorConfig config_ {};
 
-    Set* current_ = nullptr;             // audio thread (and prepare, device stopped)
-    std::atomic<Set*> pending_{nullptr}; // message → audio
-    std::atomic<Set*> retired_{nullptr}; // audio → message
-    std::atomic<std::uint32_t> installs_{0};
+    base::rt::ObjectSwap<Set> swap_;
+    const Set* current_ = nullptr;              // audio thread: swap_.current()
+    std::uint64_t block_ = 0;                   // audio thread: blocks begun (the retire clock)
+    std::atomic<std::uint64_t> blockSeen_ {0};  // audio → message: block_ for collect()
+    std::atomic<std::uint32_t> installs_ {0};
     std::uint32_t generation_ = 0;
 
-    GovernorDecision decision_{};
-    int players_ = 0, primes_ = kMaxPrimesPerBlock;
-    std::atomic<bool> holdFlag_{false};
-    std::atomic<int> tierFlag_{0};
-    std::array<std::atomic<float>, 16 * kLanes> tempo_{};
+    GovernorDecision decision_ {};
+    std::atomic<int> players_ {0};
+    int primes_ = kMaxPrimesPerBlock;
+    std::atomic<bool> holdFlag_ {false};
+    std::atomic<int> tierFlag_ {0};
+    std::array<std::atomic<float>, base::kScenes * kLanes> tempo_ {};
 };
 } // namespace engine::voice::stretch

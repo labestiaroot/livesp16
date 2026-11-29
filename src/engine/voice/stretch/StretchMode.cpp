@@ -14,12 +14,9 @@ int ccFromMode(StretchMode mode) noexcept
 {
     switch (mode)
     {
-    case StretchMode::Off:
-        return 21;
-    case StretchMode::Resample:
-        return 64;
-    default:
-        return 106;
+        case StretchMode::Off: return 21;
+        case StretchMode::Resample: return 64;
+        default: return 106;
     }
 }
 
@@ -32,23 +29,23 @@ StretchPlan planFor(StretchMode mode, double projectBpm, double sampleBpm, float
     const float cents = std::isfinite(pitchCents) ? pitchCents : 0.0f;
     switch (mode)
     {
-    case StretchMode::Off:
-    {
-        const float c = cents < -kOffMaxCents ? -kOffMaxCents : (cents > kOffMaxCents ? kOffMaxCents : cents);
-        p.rate = std::exp2(static_cast<double>(c) / 1200.0);
-        break;
-    }
-    case StretchMode::Resample:
-        p.rate = known ? project / sampleBpm : 1.0;
-        break;
-    case StretchMode::MasterTempo:
-    {
-        const float m = kMasterTempoMaxCents;
-        const float c = cents < -m ? -m : (cents > m ? m : cents);
-        p.timeRatio = known ? sampleBpm / project : 1.0;
-        p.pitchScale = std::exp2(static_cast<double>(c) / 1200.0);
-        break;
-    }
+        case StretchMode::Off:
+        {
+            const float c = cents < -kOffMaxCents ? -kOffMaxCents : (cents > kOffMaxCents ? kOffMaxCents : cents);
+            p.rate = std::exp2(static_cast<double>(c) / 1200.0);
+            break;
+        }
+        case StretchMode::Resample:
+            p.rate = known ? project / sampleBpm : 1.0;
+            break;
+        case StretchMode::MasterTempo:
+        {
+            const float m = kMasterTempoMaxCents;
+            const float c = cents < -m ? -m : (cents > m ? m : cents);
+            p.timeRatio = known ? sampleBpm / project : 1.0;
+            p.pitchScale = std::exp2(static_cast<double>(c) / 1200.0);
+            break;
+        }
     }
     return p;
 }

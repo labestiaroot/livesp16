@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-namespace engine::fx
+namespace engine::fxbank
 {
 class FxSlotBank;
 }
@@ -32,11 +32,11 @@ struct GovernorInput
 
 struct GovernorConfig
 {
-    int lowQualityScore = 33;                   // FX-864
-    double deadlineCycles = 700000.0;           // the engine's whole 64-frame block at 44.1 kHz
-    double baseCycles = 120000.0;               // 16 plain voices, mixer, sequencer, meters
-    double insertCycles = 14000.0;              // the dearest insert (Distortion, FX-051)
-    double reverbCycles = 19000.0;              // the FDN Reverb ≈ 1.35 × the Distortion (tests/bench/fx/reverb.cpp)
+    int lowQualityScore = 33;                 // FX-864
+    double deadlineCycles = 700000.0;         // the engine's whole 64-frame block at 44.1 kHz
+    double baseCycles = 120000.0;             // 16 plain voices, mixer, sequencer, meters
+    double insertCycles = 14000.0;            // the dearest insert (Distortion, FX-051)
+    double reverbCycles = 19000.0;            // the FDN Reverb ≈ 1.35 × the Distortion (tests/bench/fx/reverb.cpp)
     double voiceCycles[2] = {16000.0, 12000.0}; // per MASTER TEMPO stereo voice: tier 0, tier 1 (target)
 };
 
@@ -44,12 +44,12 @@ struct GovernorDecision
 {
     int score = 0;
     int tier = 0;
-    bool holdNew = false; // new MASTER TEMPO notes play as RESAMPLE
+    bool holdNew = false;     // new MASTER TEMPO notes play as RESAMPLE
     double predictedCycles = 0.0;
 };
 
 GovernorDecision govern(const GovernorInput&, const GovernorConfig& = {}) noexcept;
 
 // The FX part of the input from the slot bank (audio thread, block start; masterTempoVoices left at 0).
-GovernorInput governorInput(const fx::FxSlotBank&) noexcept;
+GovernorInput governorInput(const fxbank::FxSlotBank&) noexcept;
 } // namespace engine::voice::stretch

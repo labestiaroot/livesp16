@@ -1,30 +1,28 @@
 // Multi-mode filter (spec 02-features/effects/multimode-filter.md): parameter laws and kinds, glide step
 // counts against the research model mmf.py (values computed with the pinned model, same call sequence), the quirk
-// profile (quirk_filter: FX-580 start-up gate, FX-581 change-detection trap), and the NEON path against its scalar
-// reference (neon_vs_scalar_filter: bit for bit; skipped on hosts without NEON — scripts/neon-tests.sh runs it under
-// qemu-arm as a Cortex-A9). The goldens are tests/golden/filter{,_48k}.
-#include "core/util/Realtime.h"
-#include "engine/fx/EffectRegistry.h"
-#include "engine/fx/FxShell.h"
-#include "engine/fx/effects/MultiModeFilter.h"
+// profile (quirk_filter: FX-580 start-up gate, FX-581 change-detection trap). The goldens are tests/golden/filter{,_48k}.
+#include "base/os/Fpu.h"
+#include "base/rt/RealtimeContract.h"
+#include "fx/EffectRegistry.h"
+#include "fx/FxShell.h"
+#include "fx/effects/MultiModeFilter.h"
 
-#include <catch2/catch_approx.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <cstring>
 #include <vector>
 
+using fx::effects::MultiModeFilter;
 using Catch::Approx;
-using engine::fx::effects::MultiModeFilter;
 
 namespace
 {
-constexpr int N = engine::kBlockFrames;
+constexpr int N = base::kBlockFrames;
 
-engine::fx::ProcessContext ctx(double fs = 44100.0)
+fx::ProcessContext ctx(double fs = 44100.0)
 {
-    engine::fx::ProcessContext c{fs, 120.0, false, 0u, {}, 0};
+    fx::ProcessContext c{fs, 120.0, false, 0u, {}, 0};
     c.triggerOffset.fill(-1);
     return c;
 }
@@ -162,14 +160,14 @@ TEST_CASE("fx.filter: parameter laws, kinds and the descriptor (FX-520/521/523, 
     f.reset();
     auto x = noise(2, 5);
     run(f, x);
-    CHECK(std::memcmp(&f.coefs(0), &f.coefs(1), sizeof(engine::fx::dsp::filt::Coefs)) == 0);
+    CHECK(std::memcmp(&f.coefs(0), &f.coefs(1), sizeof(dsp::filt::Coefs)) == 0);
     CHECK(f.q() == MultiModeFilter::qOf(0.5f));
 
-    const auto* d = engine::fx::EffectRegistry::builtin().find("filter");
+    const auto* d = fx::EffectRegistry::builtin().find("filter");
     REQUIRE(d != nullptr);
     CHECK(d->params[4].empty()); // k4 unused (FX-062)
     CHECK(d->shell.wetHighPass);
-    CHECK(d->shell.mixLaw == static_cast<std::uint8_t>(engine::fx::MixLaw::CrossfadeK5));
+    CHECK(d->shell.mixLaw == static_cast<std::uint8_t>(fx::MixLaw::CrossfadeK5));
     CHECK(d->options.size() == 2);
 }
 
@@ -198,7 +196,7 @@ TEST_CASE("fx.filter: glide step counts equal the research model exactly (FX-521
         INFO("glide " << row.glide << " " << row.from << " -> " << row.to);
         MultiModeFilter f;
         f.prepare(44100.0, N);
-        f.setQuirkProfile(engine::fx::kQuirkProfileReference);
+        f.setQuirkProfile(fx::kQuirkProfileReference);
         defaults(f);
         f.setParam(3, row.glide);
         f.setParam(0, row.from);
@@ -213,20 +211,20 @@ TEST_CASE("fx.filter: glide step counts equal the research model exactly (FX-521
         CHECK(f.qSteps() == row.qSteps);
         CHECK(f.cutoffHz() == row.cutoff);
         CHECK(f.kind() == 0);
-        (void)row.gated; // the gated jump is visible in the goldens (jump_above) and below
+        (void) row.gated; // the gated jump is visible in the goldens (jump_above) and below
     }
 }
 
 TEST_CASE("fx.filter: quirk_filter start-up gate (FX-580) and change-detection trap (FX-581)", "[fx][filter][quirk]")
 {
-    // FX-580: at the defaults on a 1 kHz sine the reference's first four blocks are 0.183, 0.491, 0.700, 0.714 RMS
-    // gain; Sixteen starts open; from sample 132 (block 3 on) both are bit-equal.
+    // FX-580: at the defaults on a 1 kHz sine the reference's first four blocks are 0.183, 0.491, 0.700, 0.714 RMS gain;
+    // Sixteen starts open; from sample 132 (block 3 on) both are bit-equal.
     const auto in = sine(12);
     MultiModeFilter ref, six;
     for (auto* f : {&ref, &six})
         f->prepare(44100.0, N);
-    ref.setQuirkProfile(engine::fx::kQuirkProfileReference);
-    six.setQuirkProfile(engine::fx::kQuirkProfileSixteen);
+    ref.setQuirkProfile(fx::kQuirkProfileReference);
+    six.setQuirkProfile(fx::kQuirkProfileSixteen);
     for (auto* f : {&ref, &six})
     {
         defaults(*f);
@@ -248,8 +246,8 @@ TEST_CASE("fx.filter: quirk_filter start-up gate (FX-580) and change-detection t
     MultiModeFilter rt, st;
     for (auto* f : {&rt, &st})
         f->prepare(44100.0, N);
-    rt.setQuirkProfile(engine::fx::kQuirkProfileReference);
-    st.setQuirkProfile(engine::fx::kQuirkProfileSixteen);
+    rt.setQuirkProfile(fx::kQuirkProfileReference);
+    st.setQuirkProfile(fx::kQuirkProfileSixteen);
     for (auto* f : {&rt, &st})
     {
         f->setOption(MultiModeFilter::kOptType, MultiModeFilter::kOff);
@@ -265,8 +263,8 @@ TEST_CASE("fx.filter: quirk_filter start-up gate (FX-580) and change-detection t
     MultiModeFilter rc, sc;
     for (auto* f : {&rc, &sc})
         f->prepare(44100.0, N);
-    rc.setQuirkProfile(engine::fx::kQuirkProfileReference);
-    sc.setQuirkProfile(engine::fx::kQuirkProfileSixteen);
+    rc.setQuirkProfile(fx::kQuirkProfileReference);
+    sc.setQuirkProfile(fx::kQuirkProfileSixteen);
     for (auto* f : {&rc, &sc})
     {
         f->setParam(0, 0.5f);
@@ -303,7 +301,7 @@ TEST_CASE("fx.filter: reset applies pending changes and keeps the glide (FX-560)
 
     MultiModeFilter fresh;
     fresh.prepare(44100.0, N);
-    f.setOption(engine::fx::kClearState, 1);
+    f.setOption(fx::kClearState, 1);
     for (auto* e : {&f, &fresh})
     {
         defaults(*e);
@@ -314,15 +312,11 @@ TEST_CASE("fx.filter: reset applies pending changes and keeps the glide (FX-560)
     CHECK(sameBits(a.r, b.r));
 }
 
-TEST_CASE("fx.filter: neon_vs_scalar_filter — the NEON path equals the scalar reference bit for bit",
-          "[fx][filter][simd]")
+TEST_CASE("fx.filter: simd_vs_scalar_filter — the vector path equals the scalar reference bit for bit", "[fx][filter][simd]")
 {
-#if ! APP_FX_HAVE_NEON
-    SKIP("no NEON on this host (scripts/neon-tests.sh runs this under qemu-arm)");
-#else
-    core::rt::enableFlushToZero(); // the app's audio-thread numerics (FX-055): VFP flushes like NEON
+    const base::os::ScopedDenormalsOff ftz; // the app's audio-thread numerics (FX-055): VFP flushes like NEON
     // every kind, glides, gated jumps, gain ramps, kind switches: a seeded walk over 200 blocks, both profiles
-    for (std::uint32_t profile : {engine::fx::kQuirkProfileReference, engine::fx::kQuirkProfileSixteen})
+    for (std::uint32_t profile : {::fx::kQuirkProfileReference, ::fx::kQuirkProfileSixteen})
         for (std::uint32_t seed : {1u, 77u, 4242u})
         {
             MultiModeFilter a, b;
@@ -366,5 +360,4 @@ TEST_CASE("fx.filter: neon_vs_scalar_filter — the NEON path equals the scalar 
             CHECK(sameBits(oa.l, ob.l));
             CHECK(sameBits(oa.r, ob.r));
         }
-#endif
 }

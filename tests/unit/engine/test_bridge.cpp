@@ -1,195 +1,206 @@
-// The engine half of EngineBridge (threading.md "Channels between threads", "Object swap protocol"):
-// post() validation, ObjectSwap install at block start + retire, never freeing on the audio thread (RT hook), the grace
-// period, shutdown, transport, and the multi-producer TriggerSink.
-#include "tests/unit/engine/EngineTestUtil.h"
+// The engine bridge (engine/bridge, plan §4.4 / §5.1 step 1): typed messages applied at the block start in post order,
+// the parameter dispatch, object swaps with the ≥ 2-block retire grace, sample references, live notes through the
+// MPSC queue, the per-block budget, and the destructor's clean-up. The drain runs inside the real-time contract.
+#include "base/rt/RealtimeContract.h"
+#include "dsp/SampleBuffer.h"
+#include "engine/Engine.h"
+#include "engine/bridge/EngineBridge.h"
+#include "engine/bridge/ParamApply.h"
+#include "engine/seq/ChainPlan.h"
+#include "engine/seq/PatternData.h"
+#include "model/Pattern.h"
 
-#include "core/util/Realtime.h"
+#include <catch_amalgamated.hpp>
 
-#include <catch2/catch_test_macros.hpp>
+#include <array>
+#include <memory>
+#include <vector>
 
-#include <atomic>
-#include <thread>
+using engine::Engine;
+using engine::bridge::EngineBridge;
+using params::ParamId;
 
 namespace
 {
-struct Payload
+std::unique_ptr<Engine> makeEngine()
 {
-    int id = 0;
-};
-std::atomic<int> destroyed{0};
-std::atomic<int> destroyedOnRealtimeThread{0};
-void destroyPayload(const void* p) noexcept
-{
-    if (core::rt::isRealtimeThread())
-        destroyedOnRealtimeThread.fetch_add(1);
-    destroyed.fetch_add(1);
-    delete static_cast<const Payload*>(p); // with APP_RT_CHECKS a delete on the audio thread would abort the test
+    auto e = std::make_unique<Engine>();
+    e->prepare(engine::EngineConfig {});
+    return e;
 }
-// Generic payload slots: kinds with no engine consumer of their own (TrackSample / Preview hold SampleBuffers for the
-// voices, voice::acceptVoiceSwaps).
-const engine::SwapSlot preview{engine::SwapSlot::SceneConfig, 0, 0};
+
+void runBlocks(Engine& e, int blocks)
+{
+    std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+    std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+    std::array<float*, Engine::kOutputs> out {};
+    for (int c = 0; c < Engine::kOutputs; ++c)
+        out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+    std::array<const float*, 2> in {l.data(), r.data()};
+    for (int k = 0; k < blocks; ++k)
+    {
+        engine::AudioIO io;
+        io.in = in.data();
+        io.numIn = 2;
+        io.out = out.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = engine::kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e.process(io);
+    }
+}
+
+base::Scope trackScope(int s, int t) { return base::Scope::ofTrack(base::SceneIndex {s}, base::TrackIndex {t}); }
+
+int gDestroyed = 0;
+void countDestroy(const void* p) noexcept
+{
+    ++gDestroyed;
+    delete static_cast<const engine::seq::ChainPlan*>(p);
+}
 } // namespace
 
-TEST_CASE("bridge: post() refuses what the engine cannot use", "[engine][bridge]")
+TEST_CASE("bridge.param: dispatch to the stages", "[engine][bridge]")
 {
-    auto e = enginetest::make();
-    auto& b = e->bridge();
-    CHECK(b.post(engine::ParamChange{enginetest::volumeId(), 0, 80.0f, 64}));
-    CHECK_FALSE(b.post(engine::ParamChange{core::ParamId{}, 0, 1.0f, 0}));     // invalid id
-    CHECK_FALSE(b.post(engine::ParamChange{core::ParamId{1999}, 0, 1.0f, 0})); // not bound
-    int object = 0;
-    // no consumer: every kind has one now (LiveTake = the sampling capture hub, SliceMap = the slice tracks), so a kind
-    // value far outside the enum (robust to appended kinds)
-    CHECK_FALSE(b.post(engine::ObjectSwap{{static_cast<engine::SwapSlot::Kind>(0xFF), 0, 0}, &object}));
-    e->acceptSwaps(engine::SwapSlot::LiveTake, &destroyPayload);
-    CHECK_FALSE(b.post(engine::ObjectSwap{{engine::SwapSlot::LiveTake, 16, 0}, &object})); // scene out of range
-    CHECK_FALSE(b.post(engine::ObjectSwap{{engine::SwapSlot::LiveTake, 0, 16}, &object})); // track out of range
-    CHECK_FALSE(b.post(engine::TriggerNow{16, 100, 60, -1}));
-    CHECK(b.post(engine::TriggerNow{15, 100, 60, -1}));
-    CHECK(b.post(engine::TransportCmd{engine::TransportCmd::SetTempo, 133.0}));
+    auto e = makeEngine();
+    using engine::bridge::applyParam;
+    CHECK(applyParam(*e, ParamId::TrackVolume, trackScope(2, 3), 77.0f));
+    CHECK(e->mixer().strip(2, 3).volume == 77);
+    CHECK(applyParam(*e, ParamId::TrackPan, trackScope(2, 3), -100.0f));
+    CHECK(e->mixer().strip(2, 3).pan == -64);
+    CHECK(applyParam(*e, ParamId::TrackChoke, trackScope(0, 5), 3.0f));
+    CHECK(e->router().settings(0, 5).chokeGroup == 3);
+    CHECK(applyParam(*e, ParamId::EnvVelocity, trackScope(0, 1), 40.0f));
+    CHECK(e->envelope(0, 1).velocity == 40);
+    CHECK(e->sources().envelopes().params(1).velocity == 40); // scene 1 is current
+    CHECK(applyParam(*e, ParamId::EnvVelocity, trackScope(4, 1), 20.0f));
+    CHECK(e->envelope(4, 1).velocity == 20);
+    CHECK(e->sources().envelopes().params(1).velocity == 40); // scene 5 is not
+    CHECK(applyParam(*e, ParamId::PlaybackPitch, trackScope(0, 2), 3.5f));
+    CHECK(e->playback(0, 2).pitchCents == 350.0f);
+    CHECK(applyParam(*e, ParamId::LfoDepth, trackScope(1, 6), 99.0f));
+    CHECK(e->lfos().params(1, 6).depth == 99);
+    CHECK(applyParam(*e, ParamId::SeqRetriggerCount, trackScope(1, 6), 4.0f));
+    CHECK(applyParam(*e, ParamId::SeqRetriggerSpeed, trackScope(1, 6), 3.0f));
+    CHECK(e->perf().trackRetrig(1, 6).count == 4);
+    CHECK(e->perf().trackRetrig(1, 6).speedIndex == 3);
+    CHECK(applyParam(*e, ParamId::SceneBpm, base::Scope::ofScene(base::SceneIndex {7}), 140.0f));
+    CHECK(e->switcher().sceneBpm(7) == 140.0f);
+    CHECK(applyParam(*e, ParamId::ProjectSwing, base::Scope::project(), 60.0f));
+    CHECK(e->sequencer().swing() > 0.0f);
+    CHECK(applyParam(*e, ParamId::TrackThruBypass, trackScope(0, 4), 1.0f));
+    CHECK(e->outputs().thruBypassMask() == (1u << 4));
+    CHECK(engine::bridge::applyLfoDestination(*e, trackScope(1, 6), static_cast<int>(ParamId::TrackPan)));
+    CHECK(e->lfos().params(1, 6).destination == ParamId::TrackPan);
+
+    // Wrong scope, or no engine effect.
+    CHECK_FALSE(applyParam(*e, ParamId::TrackVolume, base::Scope::project(), 1.0f));
+    CHECK_FALSE(applyParam(*e, ParamId::TrackColour, trackScope(0, 0), 3.0f));
+    CHECK_FALSE(applyParam(*e, ParamId::SceneBpm, base::Scope::project(), 100.0f));
 }
 
-TEST_CASE("bridge: the FIFO holds 4096 messages and refuses the next one", "[engine][bridge]")
+TEST_CASE("bridge.msgs: applied at the next block, in post order, within the budget", "[engine][bridge]")
 {
-    auto e = enginetest::make();
-    auto& b = e->bridge();
-    int accepted = 0;
-    while (b.post(engine::ParamChange{enginetest::volumeId(), 1, 100.0f, 64}) && accepted < 10000)
-        ++accepted;
-    CHECK(accepted == static_cast<int>(engine::kMessageQueueSize));
-    CHECK_FALSE(b.post(engine::ParamChange{enginetest::volumeId(), 1, 100.0f, 64})); // nothing drained yet
-    enginetest::render(*e, 64, 64); // one block drains 512 (EngineOptions::maxMessagesPerBlock)
-    int again = 0;
-    while (b.post(engine::ParamChange{enginetest::volumeId(), 1, 100.0f, 64}) && again < 10000)
-        ++again;
-    CHECK(again == 512);
+    auto e = makeEngine();
+    EngineBridge b(*e);
+    CHECK(b.setParam(ParamId::TrackVolume, trackScope(0, 0), 10.0f));
+    CHECK(b.setParam(ParamId::TrackVolume, trackScope(0, 0), 20.0f));
+    CHECK(b.setParam(ParamId::TrackColour, trackScope(0, 0), 1.0f));
+    CHECK(e->mixer().strip(0, 0).volume == 100); // not before the block
+    runBlocks(*e, 1);
+    CHECK(e->mixer().strip(0, 0).volume == 20);
+    CHECK(b.applied() == 3);
+    CHECK(b.ignored() == 1);
+
+    for (int i = 0; i < EngineBridge::kMaxPerBlock + 100; ++i)
+        REQUIRE(b.setParam(ParamId::TrackVolume, trackScope(0, 1), static_cast<float>(i & 127)));
+    runBlocks(*e, 1);
+    CHECK(b.applied() == 3 + EngineBridge::kMaxPerBlock);
+    runBlocks(*e, 1);
+    CHECK(b.applied() == 3 + EngineBridge::kMaxPerBlock + 100);
+    CHECK(e->mixer().strip(0, 1).volume == ((EngineBridge::kMaxPerBlock + 99) & 127));
+
+    CHECK(b.transport(engine::TransportCmd::Play));
+    runBlocks(*e, 2);
+    CHECK(e->transport().playing());
 }
 
-TEST_CASE("bridge: ObjectSwap installs at block start, retires the old object, frees it off the audio thread",
-          "[engine][bridge][realtime]")
+TEST_CASE("bridge.install: swaps retire the old object for two blocks", "[engine][bridge]")
 {
-    destroyed = 0;
-    destroyedOnRealtimeThread = 0;
-    auto e = enginetest::make();
-    e->acceptSwaps(engine::SwapSlot::SceneConfig, &destroyPayload);
-    auto& b = e->bridge();
-    auto* first = new Payload{1};
-    auto* second = new Payload{2};
-    REQUIRE(b.post(engine::ObjectSwap{preview, first}));
-    CHECK(e->installed(preview) == nullptr); // not before the next block
-    enginetest::render(*e, 64, 64);
-    CHECK(e->installed(preview) == first);
-
-    REQUIRE(b.post(engine::ObjectSwap{preview, second}));
-    enginetest::render(*e, 64, 64); // installs `second`, retires `first` at this block
-    CHECK(e->installed(preview) == second);
-    CHECK(destroyed == 0);
-    b.retirePending(); // < 2 blocks since the retire: kept
-    CHECK(destroyed == 0);
-    enginetest::render(*e, 128, 64);
-    b.retirePending(); // >= 2 blocks: freed, on this (message) thread
-    CHECK(destroyed == 1);
-    CHECK(destroyedOnRealtimeThread == 0);
-
-    // a null object clears the slot (the old one retires)
-    REQUIRE(b.post(engine::ObjectSwap{preview, nullptr}));
-    enginetest::render(*e, 64 * 3, 64);
-    b.retirePending();
-    CHECK(e->installed(preview) == nullptr);
-    CHECK(destroyed == 2);
-#if APP_RT_CHECKS
-    CHECK(core::rt::violationCount() == 0);
-#endif
-}
-
-TEST_CASE("bridge: shutdown frees installed, retired and still-queued objects", "[engine][bridge]")
-{
-    destroyed = 0;
+    auto e = makeEngine();
+    gDestroyed = 0;
     {
-        auto e = enginetest::make();
-        e->acceptSwaps(engine::SwapSlot::SceneConfig, &destroyPayload);
-        e->acceptSwaps(engine::SwapSlot::LiveTake, &destroyPayload);
-        auto& b = e->bridge();
-        REQUIRE(b.post(engine::ObjectSwap{preview, new Payload{1}}));
-        enginetest::render(*e, 64, 64);
-        REQUIRE(b.post(engine::ObjectSwap{preview, new Payload{2}})); // retires #1
-        enginetest::render(*e, 64, 64);
-        REQUIRE(b.post(engine::ObjectSwap{{engine::SwapSlot::LiveTake, 3, 7}, new Payload{3}})); // never installed
-        CHECK(destroyed == 0);
+        EngineBridge b(*e);
+        auto* p1 = new engine::seq::ChainPlan {};
+        p1->length = 2;
+        REQUIRE(b.installRaw(engine::bridge::InstallKind::Chain, 0, 0, p1, &countDestroy));
+        runBlocks(*e, 1);
+        CHECK(b.collect() == 0);
+        auto* p2 = new engine::seq::ChainPlan {};
+        REQUIRE(b.installRaw(engine::bridge::InstallKind::Chain, 0, 0, p2, &countDestroy));
+        runBlocks(*e, 1); // p1 retired at this block
+        CHECK(b.collect() == 0);
+        CHECK(gDestroyed == 0);
+        runBlocks(*e, 1);
+        b.collect();
+        CHECK(gDestroyed == 0); // one block after: still in grace
+        runBlocks(*e, 1);
+        CHECK(b.collect() == 1);
+        CHECK(gDestroyed == 1);
+
+        // A pattern through the typed install (destroyPattern).
+        model::Pattern mp {};
+        mp.length = 16;
+        const auto* pd = engine::seq::buildPattern(mp);
+        REQUIRE(b.installRaw(engine::bridge::InstallKind::Pattern, 3, 5, pd, &engine::seq::destroyPattern));
+        runBlocks(*e, 1);
+        CHECK(e->sequencer().installed(3, 5) == pd);
+
+        // Queued but never drained: freed by the destructor.
+        REQUIRE(b.installRaw(engine::bridge::InstallKind::Chain, 0, 0, new engine::seq::ChainPlan {}, &countDestroy));
     }
-    CHECK(destroyed == 3);
+    CHECK(gDestroyed == 3); // p2 (held) + the queued one
+    CHECK(e->sequencer().installed(3, 5) == nullptr);
 }
 
-TEST_CASE("bridge: a full retire queue keeps the old object installed and the order of later messages",
-          "[engine][bridge]")
+TEST_CASE("bridge.sample: the engine adopts the reference", "[engine][bridge]")
 {
-    destroyed = 0;
-    auto e = enginetest::make();
-    e->acceptSwaps(engine::SwapSlot::SceneConfig, &destroyPayload);
-    auto& b = e->bridge();
-    // 1025 swaps without a collector: the retire queue (1024) fills; the 1026th swap waits, nothing is lost or freed.
-    constexpr int swaps = 1100;
-    int posted = 0;
-    for (int i = 0; i < swaps; ++i)
-        posted += b.post(engine::ObjectSwap{preview, new Payload{i}}) ? 1 : 0;
-    REQUIRE(posted == swaps);
-    enginetest::render(*e, 64 * 4, 64);
-    CHECK(destroyed == 0);
-    CHECK(static_cast<const Payload*>(e->installed(preview))->id == 1024); // #0…#1023 retired, #1024 installed
-    // the collector catches up; the carried swap and the rest go through in order
-    for (int round = 0; round < 4; ++round)
+    auto e = makeEngine();
+    auto* buf = dsp::allocateSampleBuffer(1000, 1, base::kEngineRate);
+    REQUIRE(buf != nullptr);
     {
-        enginetest::render(*e, 64 * 3, 64);
-        b.retirePending();
+        EngineBridge b(*e);
+        REQUIRE(b.installSample(0, 2, buf));
+        CHECK(buf->refs.load() == 1); // the message's reference
+        runBlocks(*e, 1);
+        CHECK(e->sample(0, 2) == buf);
+        CHECK(e->sources().sample(2).hasSample());
+        CHECK(buf->refs.load() >= 1);
+        REQUIRE(b.installSample(0, 2, nullptr));
+        runBlocks(*e, 3);
+        CHECK(e->sample(0, 2) == nullptr);
+        CHECK(buf->refs.load() == 0);
+
+        REQUIRE(b.installSample(5, 1, buf)); // scene 6: the table holds it, the stage does not
+        runBlocks(*e, 1);
+        CHECK(e->sample(5, 1) == buf);
+        CHECK(buf->refs.load() == 1);
     }
-    CHECK(static_cast<const Payload*>(e->installed(preview))->id == swaps - 1);
-    CHECK(destroyed == swaps - 1);
+    e.reset(); // the engine releases what its table holds
+    CHECK(buf->refs.load() == 0);
+    dsp::freeSampleBuffer(buf);
 }
 
-TEST_CASE("bridge: transport commands reach the block context and the playhead feed", "[engine][bridge][feeds]")
+TEST_CASE("bridge.notes: live notes through the MPSC queue", "[engine][bridge]")
 {
-    auto e = enginetest::make(false);
-    auto& b = e->bridge();
-    REQUIRE(b.post(engine::TransportCmd{engine::TransportCmd::SetTempo, 120.0}));
-    REQUIRE(b.post(engine::TransportCmd{engine::TransportCmd::Play, 0.0}));
-    enginetest::render(*e, 44100, 256);
-    const auto& p = b.playhead();
-    CHECK(p.playing);
-    CHECK(p.bpm == 120.0);
-    // 690 blocks × 64 frames at 120 bpm = 2.0034 quarter notes
-    CHECK(std::fabs(p.ppq - 690.0 * 64.0 * 2.0 / 44100.0) < 1e-9);
-    REQUIRE(b.post(engine::TransportCmd{engine::TransportCmd::Stop, 0.0}));
-    enginetest::render(*e, 256, 256);
-    CHECK_FALSE(b.playhead().playing);
-}
-
-TEST_CASE("bridge: the TriggerSink takes hits from several threads at once", "[engine][bridge]")
-{
-    auto e = enginetest::make(true);           // the ping exists only with the test tone (the tone alone peaks at 0.25)
-    constexpr int threads = 4, perThread = 60; // 240 < 256 = the sink's capacity
-    std::vector<std::thread> producers;
-    std::atomic<int> refused{0}; // Catch2 3.7 assertions are not thread-safe: count here, CHECK after the join
-    for (int t = 0; t < threads; ++t)
-        producers.emplace_back(
-            [&, t]
-            {
-                for (int i = 0; i < perThread; ++i)
-                    if (! e->triggers().push({static_cast<std::uint8_t>(t), 100, 60, static_cast<std::int8_t>(t)}))
-                        refused.fetch_add(1, std::memory_order_relaxed);
-            });
-    for (auto& p : producers)
-        p.join();
-    CHECK(refused.load() == 0);
-    CHECK_FALSE(e->triggers().push({16, 100, 60, 0}));   // track out of range
-    const auto out = enginetest::render(*e, 64 * 8, 64); // ≤ 64 per block → all within 4 blocks
-    CHECK(e->triggersReceived() == threads * perThread);
-    CHECK(enginetest::peak(out.l) > 0.3f); // tone 0.25 + the test ping (velocity 100 → 0.39)
-}
-
-TEST_CASE("bridge: events and retirePending without a running engine are harmless", "[engine][bridge]")
-{
-    auto e = enginetest::make();
-    engine::EngineEvent ev{};
-    CHECK_FALSE(e->bridge().popEvent(ev));
-    e->bridge().retirePending();
+    auto e = makeEngine();
+    EngineBridge b(*e);
+    engine::notes::LiveNote n;
+    n.pad = 3;
+    n.track = 3;
+    n.velocity = 100;
+    const auto before = e->router().hits(3);
+    REQUIRE(b.postNote(n));
+    runBlocks(*e, 1);
+    CHECK(e->router().hits(3) != before);
 }

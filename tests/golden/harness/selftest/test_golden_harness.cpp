@@ -1,14 +1,15 @@
 // Self-tests of the golden harness: the comparator and its report, the gain-table cross-check, GainTest's EffectBase
 // contract, and that every committed case loads, names a known subject and passes.
-#include "tests/golden/harness/GainTest.h"
-#include "tests/golden/harness/GoldenCase.h"
-#include "tests/golden/harness/Subject.h"
+#include "GainTest.h"
+#include "GoldenCase.h"
+#include "Subject.h"
 
-#include "core/util/GainLaw.h"
-#include "core/util/Realtime.h"
+#include "base/rt/RealtimeContract.h"
+#include "dsp/GainLaw.h"
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cfloat>
 #include <cmath>
@@ -125,8 +126,8 @@ TEST_CASE("harness.compare: the window limits the comparison", "[golden]")
 TEST_CASE("harness.gainLaw: a golden made with another gain table is reported", "[golden]")
 {
     GoldenCase c = synthetic();
-    for (int i = 0; i <= core::GainLaw::maxIndex; ++i)
-        c.gainLawBits.push_back(std::bit_cast<std::uint32_t>(core::GainLaw::gain(i)));
+    for (int i = 0; i <= dsp::GainLaw::kMaxIndex; ++i)
+        c.gainLawBits.push_back(std::bit_cast<std::uint32_t>(dsp::GainLaw::gain(i)));
     CHECK(golden::checkGainLaw(c).empty());
     c.gainLawBits[5] = std::bit_cast<std::uint32_t>(0.005f);
     const auto r = golden::checkGainLaw(c);
@@ -140,7 +141,7 @@ TEST_CASE("harness.GainTest: EffectBase contract (no allocation in process, clea
     golden::GainTest fresh, fx;
     fresh.prepare(44100.0, 64);
     fx.prepare(44100.0, 64);
-    engine::fx::ProcessContext ctx{44100.0, 120.0, false, 0u, {}, 0};
+    fx::ProcessContext ctx{44100.0, 120.0, false, 0u, {}, 0};
     float l[64], r[64], l2[64], r2[64];
     std::uint32_t x = 7;
     auto noise = [&](float* d)
@@ -154,7 +155,7 @@ TEST_CASE("harness.GainTest: EffectBase contract (no allocation in process, clea
         }
     };
     {
-        core::rt::ScopedRealtimeThread rt;
+        base::rt::ScopedRealtimeThread rt;
         for (float v : {0.0f, 1.0f, 0.37f, 0.787f})
         {
             fx.setParam(0, v);
@@ -164,7 +165,7 @@ TEST_CASE("harness.GainTest: EffectBase contract (no allocation in process, clea
             for (int i = 0; i < 64; ++i)
                 REQUIRE((std::isfinite(l[i]) && std::isfinite(r[i])));
         }
-        fx.setOption(engine::fx::kClearState, 1);
+        fx.setOption(fx::kClearState, 1);
         fx.reset();
     }
     noise(l);

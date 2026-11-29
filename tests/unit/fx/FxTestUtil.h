@@ -1,13 +1,14 @@
-// Shared helpers of the FX unit tests: the built-in registry with the test effects enabled, a bank built from the
-// built-in ParamSpecs, blocks of test signal, and the process heap in use (for the memory budget).
+// Shared helpers of the FX unit tests: the slot parameter ids of the knob sets, a process context, and the process heap
+// in use (for the per-instance bytes).
 #pragma once
 
-#include "core/params/ParamRegistry.h"
-#include "core/params/catalogue/fx.h"
-#include "engine/fx/EffectRegistryOrder.h"
-#include "engine/fx/FxSlotBank.h"
+#include "fx/EffectBase.h"
+#include "fx/EffectRegistryOrder.h"
+#include "fx/Knobs.h"
+#include "unit/fx/KnobRows.h"
 
 #include <cstddef>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -19,37 +20,40 @@
 
 namespace fxtest
 {
-inline constexpr std::string_view kTestFlags[] = {engine::fx::kTestEffectFlag};
-
+// Every `<slot>.<effect>.<key>` (and `.div`) the knob sets define: what v1's registry held for the effects.
 inline std::vector<std::string_view> builtinIds()
 {
-    std::vector<std::string_view> ids;
-    for (const auto& s : core::builtinParams().all())
-        ids.push_back(s.id);
-    return ids;
+    static const std::vector<std::string> kIds = [] {
+        std::vector<std::string> ids;
+        constexpr std::pair<std::string_view, std::uint8_t> kSlots[] = {
+            {"fx1", fx::kSlotInsert}, {"fx2", fx::kSlotInsert}, {"send", fx::kSlotSend}, {"master", fx::kSlotMaster}};
+        for (const auto& [prefix, slot] : kSlots)
+            for (const auto* set : fx::effectParamSets())
+            {
+                if ((set->slotMask & slot) == 0)
+                    continue;
+                const std::string base = std::string(prefix) + "." + std::string(set->effect) + ".";
+                for (const auto& d : set->params)
+                {
+                    ids.push_back(base + std::string(d.key));
+                    if (fx::hasSync(d.family))
+                        ids.push_back(base + std::string(d.key) + ".div");
+                }
+                for (const auto& o : set->options)
+                    ids.push_back(base + std::string(o.key));
+            }
+        return ids;
+    }();
+    std::vector<std::string_view> out;
+    out.reserve(kIds.size());
+    for (const auto& s : kIds)
+        out.push_back(s);
+    return out;
 }
 
-inline void buildBank(engine::fx::FxSlotBank& bank, double fs = 44100.0)
+inline fx::ProcessContext context(double fs = 44100.0, double bpm = 120.0)
 {
-    const auto ids = builtinIds();
-    const auto k = core::fx::internalIndexTable(core::builtinParams());
-    bank.build(engine::fx::EffectRegistry::builtin(), ids, kTestFlags, k);
-    bank.prepare(fs, engine::kBlockFrames);
-}
-
-inline core::ParamId idOf(std::string_view id)
-{
-    return *core::builtinParams().idOf(id);
-}
-
-inline engine::ParamChange change(std::string_view id, float v, std::uint16_t scope = 0)
-{
-    return engine::ParamChange{idOf(id), scope, v, 0};
-}
-
-inline engine::fx::ProcessContext context(double fs = 44100.0, double bpm = 120.0)
-{
-    engine::fx::ProcessContext c{fs, bpm, false, 0u, {}, 0};
+    fx::ProcessContext c{fs, bpm, false, 0u, {}, 0};
     c.triggerOffset.fill(-1);
     return c;
 }

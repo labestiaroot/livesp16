@@ -1,0 +1,271 @@
+#include "domain/SliceEdits.h"
+
+#include "domain/ModelSlots.h"
+#include "dsp/SampleBuffer.h"
+#include "edit/CommandBus.h"
+#include "edit/SetValue.h"
+#include "model/Project.h"
+
+#include <algorithm>
+#include <climits>
+#include <cmath>
+
+namespace domain::slice
+{
+namespace
+{
+const model::SliceSettings& settingsOf(const model::Project& p, int scene, int track) noexcept
+{
+    return p.scenes[static_cast<std::size_t>(scene & (base::kScenes - 1))]
+        .tracks[static_cast<std::size_t>(track & (base::kTracks - 1))]
+        .slices;
+}
+
+void commit(edit::CommandBus& bus, int scene, int track, model::SliceSettings next, std::string_view label,
+            edit::Coalesce c)
+{
+    bus.execute(edit::makeSetValue(label, sliceValue(scene & (base::kScenes - 1), track & (base::kTracks - 1)),
+                                   std::move(next), c));
+}
+
+// The stored (tag, frame) pair of a point (its index in pairs), −1 for an unmoved grid point.
+int storedPair(const model::SliceSettings& s, const SlicePoint& pt) noexcept
+{
+    for (std::size_t i = 0; i + 1 < s.grids.size(); i += 2)
+    {
+        if (pt.grid >= 0 && s.grids[i] == pt.grid)
+            return static_cast<int>(i / 2);
+        if (pt.grid < 0 && s.grids[i] == kAddedTag && s.grids[i + 1] == pt.frame)
+            return static_cast<int>(i / 2);
+    }
+    return -1;
+}
+
+void erasePair(model::SliceSettings& s, int pair)
+{
+    const auto at = s.grids.begin() + 2 * pair;
+    s.grids.erase(at, at + 2);
+}
+
+float valueAt(const dsp::SampleBuffer& b, std::int64_t i) noexcept
+{
+    return b.channels > 1 ? b.ch[0][i] + b.ch[1][i] : b.ch[0][i];
+}
+} // namespace
+
+int validCount(int count) noexcept
+{
+    if (count <= 0)
+        return kDefaultCount;
+    int best = kGridCounts[0];
+    for (const int c : kGridCounts)
+        if (std::abs(c - count) < std::abs(best - count))
+            best = c;
+    return best;
+}
+
+int gridCountOf(const model::SliceSettings& s) noexcept
+{
+    return s.gridCount >= 1 && s.gridCount <= kMaxSlices ? s.gridCount : validCount(s.gridCount);
+}
+
+SlicePoints slicePoints(const model::SliceSettings& s, std::int64_t frames) noexcept
+{
+    SlicePoints out;
+    out.frames = std::max<std::int64_t>(frames, 0);
+    if (frames <= 0)
+        return out;
+    const int n = gridCountOf(s);
+    // Candidates: the grid with its moved points, then the added points.
+    std::array<SlicePoint, 2 * kMaxSlices> cand {};
+    int m = 0;
+    for (int g = 0; g < n; ++g)
+        cand[static_cast<std::size_t>(m++)] = {gridFrame(g, n, frames), static_cast<std::int8_t>(g), false};
+    for (std::size_t i = 0; i + 1 < s.grids.size(); i += 2)
+    {
+        const std::int64_t tag = s.grids[i], frame = s.grids[i + 1];
+        if (tag >= 0 && tag < n)
+        {
+            auto& p = cand[static_cast<std::size_t>(tag)];
+            p.frame = frame;
+            p.moved = frame != gridFrame(static_cast<int>(tag), n, frames);
+        }
+        else if (tag == kAddedTag && m < static_cast<int>(cand.size()))
+            cand[static_cast<std::size_t>(m++)] = {frame, -1, false};
+    }
+    // Stable by frame: a grid point before an added point on the same frame.
+    std::stable_sort(cand.begin(), cand.begin() + m,
+                     [](const SlicePoint& a, const SlicePoint& b) { return a.frame < b.frame; });
+    for (int i = 0; i < m && out.count < kMaxSlices; ++i)
+    {
+        const SlicePoint& p = cand[static_cast<std::size_t>(i)];
+        if (p.frame < 0 || p.frame >= frames)
+            continue;
+        if (out.count > 0 && p.frame <= out.point[static_cast<std::size_t>(out.count - 1)].frame)
+            continue; // a slice is never empty
+        out.point[static_cast<std::size_t>(out.count++)] = p;
+    }
+    return out;
+}
+
+int areaCount(int slices) noexcept
+{
+    return slices <= base::kPads ? 1 : (slices + base::kPads - 1) / base::kPads;
+}
+
+int clampArea(int area, int slices) noexcept
+{
+    return std::clamp(area, 0, areaCount(slices) - 1);
+}
+
+model::slice::SliceTable buildTable(const model::SliceSettings& s, std::int64_t frames) noexcept
+{
+    const SlicePoints pts = slicePoints(s, frames);
+    model::slice::SliceTable t;
+    t.slices = pts.count;
+    t.window = clampArea(s.windowOffset, pts.count);
+    t.frames = pts.frames;
+    for (int i = 0; i < pts.count; ++i)
+        t.points[static_cast<std::size_t>(i)] = pts.start(i);
+    t.points[static_cast<std::size_t>(pts.count)] = pts.frames;
+    return t;
+}
+
+int editedPoints(const model::SliceSettings& s) noexcept
+{
+    return static_cast<int>(s.grids.size() / 2);
+}
+
+bool canAdd(const model::SliceSettings& s, std::int64_t frames) noexcept
+{
+    return frames > 1 && slicePoints(s, frames).count < kMaxSlices;
+}
+
+bool canDelete(const model::SliceSettings& s, int slice, std::int64_t frames) noexcept
+{
+    const SlicePoints pts = slicePoints(s, frames);
+    return slice > 0 && slice < pts.count && pts.point[static_cast<std::size_t>(slice)].grid < 0;
+}
+
+std::int64_t addFrame(const model::SliceSettings& s, int slice, std::int64_t playhead, std::int64_t frames) noexcept
+{
+    const SlicePoints pts = slicePoints(s, frames);
+    if (pts.count == 0)
+        return 0;
+    slice = std::clamp(slice, 0, pts.count - 1);
+    const std::int64_t a = pts.start(slice), b = pts.end(slice);
+    if (playhead > a && playhead < b)
+        return playhead;
+    return a + (b - a) / 2;
+}
+
+int windowFrames(const dsp::SampleBuffer& b, double ms) noexcept
+{
+    const double rate = b.sampleRate > 0.0 ? b.sampleRate : 44100.0;
+    return static_cast<int>(std::lround(ms * 0.001 * rate));
+}
+
+std::int64_t nearestZeroCrossing(const dsp::SampleBuffer& b, std::int64_t frame, int window) noexcept
+{
+    if (b.frames < 2 || b.ch[0] == nullptr)
+        return std::max<std::int64_t>(frame, 0);
+    const std::int64_t last = b.frames - 1;
+    const std::int64_t at = std::clamp<std::int64_t>(frame, 0, last);
+    const std::int64_t w = std::max(window, 0);
+    const std::int64_t lo = std::max<std::int64_t>(at - w, 1), hi = std::min(at + w, last);
+    std::int64_t best = at, bestDist = INT64_MAX;
+    for (std::int64_t f = lo; f <= hi; ++f)
+        if (std::signbit(valueAt(b, f - 1)) != std::signbit(valueAt(b, f)))
+            if (const std::int64_t d = f > at ? f - at : at - f; d < bestDist)
+                best = f, bestDist = d;
+    return best;
+}
+
+bool setCount(edit::CommandBus& bus, int scene, int track, int count)
+{
+    const auto& now = settingsOf(bus.project(), scene, track);
+    model::SliceSettings s = now;
+    s.gridCount = validCount(count);
+    s.grids.clear();
+    s.windowOffset = clampArea(s.windowOffset, s.gridCount);
+    if (s == now)
+        return false;
+    commit(bus, scene, track, std::move(s), "GRID SLICE", edit::Coalesce::No);
+    return true;
+}
+
+bool movePoint(edit::CommandBus& bus, int scene, int track, int slice, std::int64_t frame, std::int64_t frames,
+               const dsp::SampleBuffer* buffer)
+{
+    const auto& cur = settingsOf(bus.project(), scene, track);
+    const SlicePoints pts = slicePoints(cur, frames);
+    if (slice < 0 || slice >= pts.count)
+        return false;
+    if (buffer != nullptr && buffer->frames == frames)
+        if (const auto z = nearestZeroCrossing(*buffer, frame, windowFrames(*buffer)); z != pts.start(slice))
+            frame = z;
+    const std::int64_t lo = slice > 0 ? pts.start(slice - 1) + 1 : 0;
+    const std::int64_t hi = pts.end(slice) - 1;
+    if (hi < lo)
+        return false;
+    frame = std::clamp(frame, lo, hi);
+    const auto& pt = pts.point[static_cast<std::size_t>(slice)];
+    if (frame == pt.frame)
+        return false;
+    model::SliceSettings s = cur;
+    if (const int pair = storedPair(s, pt); pair >= 0)
+        erasePair(s, pair);
+    if (pt.grid >= 0)
+    {
+        if (frame != gridFrame(pt.grid, gridCountOf(s), frames)) // back on the grid = not moved
+            s.grids.insert(s.grids.end(), {static_cast<std::int64_t>(pt.grid), frame});
+    }
+    else
+        s.grids.insert(s.grids.end(), {kAddedTag, frame});
+    commit(bus, scene, track, std::move(s), "POSITION", edit::Coalesce::Yes);
+    return true;
+}
+
+bool addPoint(edit::CommandBus& bus, int scene, int track, std::int64_t frame, std::int64_t frames)
+{
+    const auto& cur = settingsOf(bus.project(), scene, track);
+    if (! canAdd(cur, frames) || frame <= 0 || frame >= frames)
+        return false;
+    const SlicePoints pts = slicePoints(cur, frames);
+    for (int i = 0; i < pts.count; ++i)
+        if (pts.start(i) == frame)
+            return false; // already a point: a slice is never empty
+    model::SliceSettings s = cur;
+    s.grids.insert(s.grids.end(), {kAddedTag, frame});
+    commit(bus, scene, track, std::move(s), "ADD SLICE", edit::Coalesce::No);
+    return true;
+}
+
+bool deletePoint(edit::CommandBus& bus, int scene, int track, int slice, std::int64_t frames)
+{
+    const auto& cur = settingsOf(bus.project(), scene, track);
+    if (! canDelete(cur, slice, frames))
+        return false;
+    const SlicePoints pts = slicePoints(cur, frames);
+    model::SliceSettings s = cur;
+    const int pair = storedPair(s, pts.point[static_cast<std::size_t>(slice)]);
+    if (pair < 0)
+        return false;
+    erasePair(s, pair);
+    s.windowOffset = clampArea(s.windowOffset, pts.count - 1);
+    commit(bus, scene, track, std::move(s), "DELETE SLICE", edit::Coalesce::No);
+    return true;
+}
+
+bool setArea(edit::CommandBus& bus, int scene, int track, int area, std::int64_t frames)
+{
+    const auto& cur = settingsOf(bus.project(), scene, track);
+    model::SliceSettings s = cur;
+    const int count = frames > 0 ? slicePoints(s, frames).count : gridCountOf(s);
+    s.windowOffset = clampArea(area, count);
+    if (s == cur)
+        return false;
+    commit(bus, scene, track, std::move(s), "AREA", edit::Coalesce::Yes);
+    return true;
+}
+} // namespace domain::slice

@@ -1,0 +1,39 @@
+// The GUI's ParamSource over the document (plan §12.2): values by catalogue key read from the model, written through
+// the CommandBus (so every knob turn is an undoable SetParam and reaches the engine through domain::EngineSync), step
+// locks through SetStepLock on the current pattern. Keys outside the catalogue (machine settings, effect knobs) go to
+// the fallback source when one is set (null: unknown here).
+//
+// GUI scope (UiState::trackScope): scene in bits 4–7, track in bits 0–3; a Scene or Project parameter ignores the
+// bits it does not use. Message thread only.
+#pragma once
+
+#include "gui/core/ScreenHost.h"
+
+namespace edit
+{
+class CommandBus;
+}
+
+namespace app
+{
+class ModelParamSource final : public gui::ParamSource
+{
+public:
+    // `pattern` (0-based) = the pattern whose step locks the strip edits while a step is held: the UI's current one.
+    explicit ModelParamSource(edit::CommandBus& bus, const int* pattern = nullptr) noexcept : bus_(bus), pattern_(pattern)
+    {
+    }
+    void setFallback(gui::ParamSource* f) noexcept { fallback_ = f; }
+
+    const gui::ColumnSpec* spec(std::string_view key) const override;
+    float get(std::string_view key, std::uint16_t scope) const override;
+    void set(std::string_view key, std::uint16_t scope, float value) override;
+    bool lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const override;
+    void setLock(std::string_view key, std::uint16_t scope, int step, float value) override;
+
+private:
+    edit::CommandBus& bus_;
+    const int* pattern_;
+    gui::ParamSource* fallback_ = nullptr;
+};
+} // namespace app

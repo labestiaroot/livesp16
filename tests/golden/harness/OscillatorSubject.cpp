@@ -1,12 +1,12 @@
-// fx.oscillator: engine::fx::ModOscillator (src/engine/fx/effects/Oscillator.h) with the app's random
+// fx.oscillator: fx::ModOscillator (src/engine/fx/effects/Oscillator.h) with the app's random
 // table (FX-1305) in the Reference quirk profile, against the research model tools/fx/osc.py
 // (tools/golden-gen/goldenlib/models/oscillator.py documents the parameters, the set-up order and the stride).
 // The golden records the FNV-1a hash of the table the model ran with; tests/unit/fx_color/test_oscillator.cpp checks
 // the compiled kOscRandomTable against the same formula and hash.
-#include "tests/golden/harness/Subject.h"
+#include "Subject.h"
 
-#include "engine/EngineApi.h"
-#include "engine/fx/effects/Oscillator.h"
+#include "base/Limits.h"
+#include "fx/effects/Oscillator.h"
 
 #include <cstring>
 
@@ -14,7 +14,7 @@ namespace golden
 {
 namespace
 {
-using namespace engine::fx;
+using namespace ::fx;
 
 enum class Op
 {
@@ -45,9 +45,9 @@ public:
         const auto& p = c.params;
         if (! c.inputNames.empty() || c.outputNames.size() != 2)
             return "fx.oscillator has no inputs and 2 outputs (L, R)";
-        const double fs = p["fs"].isVoid() ? c.sampleRate : static_cast<double>(p["fs"]);
+        const double fs = p["fs"].isNull() ? c.sampleRate : static_cast<double>(p["fs"]);
         auto f = [&](const char* key, double def)
-        { return static_cast<float>(p[key].isVoid() ? def : static_cast<double>(p[key])); };
+        { return static_cast<float>(p[key].isNull() ? def : static_cast<double>(p[key])); };
         osc_ = ModOscillator{};
         osc_.setQuirkProfile(0xffffffffu);
         osc_.setRandomOffset(static_cast<std::uint32_t>(static_cast<int>(f("rand_offset", 0.0))));
@@ -55,25 +55,25 @@ public:
             return "fx.oscillator: invalid set-up";
         osc_.setAmplitude(f("amp", 1.0));
         osc_.setOffset(f("offset", 0.0));
-        if (! p["phase"].isVoid())
+        if (! p["phase"].isNull())
             osc_.setPhaseOffset(f("phase", 0.0));
-        if (! p["smoothing_hz"].isVoid())
+        if (! p["smoothing_hz"].isNull())
             osc_.setSmoothingHz(f("smoothing_hz", 50.0));
-        if (! p["smoothing_off"].isVoid() && static_cast<bool>(p["smoothing_off"]))
+        if (! p["smoothing_off"].isNull() && static_cast<bool>(p["smoothing_off"]))
             osc_.setSmoothingOff(true);
-        if (! p["reset_phase"].isVoid())
+        if (! p["reset_phase"].isNull())
             osc_.resetPhase(f("reset_phase", 0.0));
-        stride_ = p["stride"].isVoid() ? 1 : static_cast<int>(p["stride"]);
+        stride_ = p["stride"].isNull() ? 1 : static_cast<int>(p["stride"]);
         if (stride_ < 1 || 64 % stride_ != 0)
             return "fx.oscillator: stride must divide 64";
         events_.clear();
-        if (auto* ev = p["events"].getArray())
+        if (auto* ev = p["events"].arrayOrNull())
             for (auto& e : *ev)
             {
-                const auto op = e["op"].toString();
+                const auto op = e["op"].str();
                 Event x;
                 x.block = static_cast<int>(e["block"]);
-                x.v = static_cast<float>(e["v"].isVoid() ? 0.0 : static_cast<double>(e["v"]));
+                x.v = static_cast<float>(e["v"].isNull() ? 0.0 : static_cast<double>(e["v"]));
                 x.op = op == "set_frequency"      ? Op::SetFrequency
                        : op == "set_period_ms"    ? Op::SetPeriodMs
                        : op == "set_phase_offset" ? Op::SetPhaseOffset
@@ -130,13 +130,13 @@ public:
                 break;
             }
         }
-        float l[engine::kBlockFrames], r[engine::kBlockFrames];
+        float l[base::kBlockFrames], r[base::kBlockFrames];
         for (int s = 0; s < stride_; ++s)
         {
-            osc_.process(l, r, engine::kBlockFrames);
-            for (int j = 0; j < engine::kBlockFrames / stride_; ++j)
+            osc_.process(l, r, base::kBlockFrames);
+            for (int j = 0; j < base::kBlockFrames / stride_; ++j)
             {
-                const int frame = s * (engine::kBlockFrames / stride_) + j;
+                const int frame = s * (base::kBlockFrames / stride_) + j;
                 out[0][frame] = l[stride_ * j + stride_ - 1];
                 out[1][frame] = r[stride_ * j + stride_ - 1];
             }

@@ -1,4 +1,5 @@
-// A multi-descriptor CLAP bundle for the host's discovery and audio-routing tests.
+// A multi-descriptor CLAP bundle for the host's discovery and audio-routing tests (ported unchanged from PR #16,
+// hdslave: two usable gain effects, an unusable 6-channel one, an instrument without note ports).
 #include <clap/clap.h>
 
 #include <algorithm>

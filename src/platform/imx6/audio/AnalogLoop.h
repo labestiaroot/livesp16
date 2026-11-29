@@ -1,0 +1,48 @@
+// The analog filter board's digital controls as hal::AnalogLoop (ported from v1 platform/imx6/panel/AnalogBoard;
+// kernel GPL sources gpiodrv / dac_spi and the sp16-emulator's hardware_stub.c):
+//
+//   filter select  GPIO5_IO05 "SEL_xDSF/THRU" (line (5 − 1)·32 + 5 of /dev/gpiodrv: seek, write one byte; never
+//                  read(): the driver turns the line into an input). Active low: 0 = the filter in the loop.
+//   limiter        GPIO5_IO06 "LMT_xOFF/ON" (line 134).
+//   HP CUTOFF      the 12-bit DAC (DAC7811 type) on /dev/dac_spi4.0: two bytes little-endian, code 4…3276.
+//
+// Message thread; every write only on change. A device that does not open fails once, is logged once and is not
+// retried; a DAC write error is retried at the next change, given up after kDacRetries.
+#pragma once
+
+#include "hal/Audio.h"
+
+#include <string>
+
+namespace platform::imx6
+{
+class Imx6AnalogLoop final : public hal::AnalogLoop
+{
+public:
+    static constexpr int kSelectLine = 4 * 32 + 5;
+    static constexpr int kLimitLine = 4 * 32 + 6;
+    static constexpr int kDacRetries = 50;
+
+    explicit Imx6AnalogLoop(std::string gpio = "/dev/gpiodrv", std::string dac = "/dev/dac_spi4.0")
+        : gpioPath_(std::move(gpio)), dacPath_(std::move(dac))
+    {
+    }
+    ~Imx6AnalogLoop() override;
+    Imx6AnalogLoop(const Imx6AnalogLoop&) = delete;
+    Imx6AnalogLoop& operator= (const Imx6AnalogLoop&) = delete;
+
+    void setRouting(bool viaFilter) override;
+    void setLimiter(bool on) override;
+    // `value12bit`: the afs.hpCutoff value 0…1023 scaled by the caller, or a raw code; values above 1023 are taken as
+    // DAC codes, the others go through the board's law (CodecMap.h hpCutoffDacCode).
+    void setHighpassCv(std::uint16_t value12bit) override;
+
+private:
+    bool writeLine(int line, unsigned char level, const char* what) noexcept;
+
+    std::string gpioPath_, dacPath_;
+    int gpioFd_ = -1, dacFd_ = -1;
+    bool gpioFailed_ = false, dacFailed_ = false;
+    int lastRouting_ = -1, lastLimiter_ = -1, lastCode_ = -1, dacErrors_ = 0;
+};
+} // namespace platform::imx6

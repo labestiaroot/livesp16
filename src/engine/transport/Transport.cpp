@@ -1,9 +1,9 @@
 #include "engine/transport/Transport.h"
 
-#include "core/util/musictime/MusicTime.h"
+#include "model/MusicTime.h"
 
-// The position arithmetic (position(), rebase()'s two-sum) must not be re-associated. The device build
-// compiles the engine with -funsafe-math-optimizations (cmake/TargetFlags.cmake), which would fold the two-sum's
+// The position arithmetic (position(), rebase()'s two-sum) must not be re-associated. A build with
+// -funsafe-math-optimizations (none of the presets uses it: cmake/Flags.cmake) would fold the two-sum's
 // error term to 0 (measured: 2e-9 quarter after 1 h with a tempo change every block). This file opts out; it does no
 // per-sample work, so it loses nothing.
 #if defined(__GNUC__) && ! defined(__clang__)
@@ -12,7 +12,7 @@
 
 namespace engine::transport
 {
-namespace mt = core::musictime;
+namespace mt = model::musictime;
 
 double Transport::position(std::int64_t extraFrames) const noexcept
 {
@@ -21,12 +21,14 @@ double Transport::position(std::int64_t extraFrames) const noexcept
 
 void Transport::prepare(double sampleRate) noexcept
 {
-    sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
+    sampleRate_ = sampleRate > 0.0 ? sampleRate : base::kEngineRate;
     state_ = State::Stopped;
     wasPlaying_ = false;
     stopPending_ = stopEdge_ = StopAction::None;
     locatedPending_ = locatedEdge_ = preCountBlock_ = false;
+    restartPending_ = restartedEdge_ = armed_ = false;
     startFrame_ = 0;
+    startTarget_ = startPpq_ = 0.0;
     locate(0.0);
     updateRate();
 }
@@ -88,6 +90,8 @@ void Transport::setNudge(int direction, float amount) noexcept
 
 void Transport::stopAtZero() noexcept
 {
+    armed_ = false;
+    startTarget_ = 0.0;
     if (! (anchorHi_ == 0.0 && anchorLo_ == 0.0 && frames_ == 0))
         locatedPending_ = true;
     locate(0.0);
@@ -99,59 +103,72 @@ void Transport::command(const TransportCmd& c) noexcept
     const double v = c.value == c.value ? c.value : 0.0; // NaN = 0
     switch (c.kind)
     {
-    case TransportCmd::Play:
-    {
-        if (state_ == State::Playing || state_ == State::PreCount)
-            break;
-        const int bars = v < 0.5 ? 0 : (v < 1.5 ? 1 : kMaxPreCountBars);
-        locate(-mt::kQuartersPerBar * bars);
-        locatedPending_ = true;
-        state_ = bars > 0 ? State::PreCount : State::Playing;
-        break;
-    }
-    case TransportCmd::Continue:
-        if (state_ == State::Stopped || state_ == State::Paused)
-            state_ = State::Playing; // the anchor holds the paused / located position
-        break;
-    case TransportCmd::Pause:
-        command({TransportCmd::Stop, 0.0});
-        break;
-    case TransportCmd::HardStop:
-        command({TransportCmd::Stop, 2.0});
-        break;
-    case TransportCmd::Stop:
-    {
-        const int kind = v < 0.5 ? 0 : (v < 1.5 ? 1 : 2);
-        if (kind == 0)
+        case TransportCmd::Play:
         {
-            if (state_ == State::Playing)
+            if (state_ == State::Playing || state_ == State::PreCount)
+                break;
+            const int bars = v < 0.5 ? 0 : (v < 1.5 ? 1 : kMaxPreCountBars);
+            locate(-mt::kQuartersPerBar * bars);
+            startTarget_ = 0.0;
+            locatedPending_ = true;
+            state_ = bars > 0 ? State::PreCount : State::Playing;
+            break;
+        }
+        case TransportCmd::Continue:
+            if (state_ == State::Stopped || state_ == State::Paused)
+                state_ = State::Playing; // the anchor holds the paused / located position
+            break;
+        case TransportCmd::Pause: command({TransportCmd::Stop, 0.0}); break;
+        case TransportCmd::HardStop: command({TransportCmd::Stop, 2.0}); break;
+        case TransportCmd::Stop:
+        {
+            const int kind = v < 0.5 ? 0 : (v < 1.5 ? 1 : 2);
+            if (kind == 0)
             {
-                rebase(); // freeze the position: Continue resumes on exactly this PPQ
-                state_ = State::Paused;
+                if (state_ == State::Playing)
+                {
+                    rebase(); // freeze the position: Continue resumes on exactly this PPQ
+                    state_ = State::Paused;
+                }
+                else if (state_ == State::PreCount)
+                    stopAtZero();
             }
-            else if (state_ == State::PreCount)
+            else
+            {
+                if (kind == 2 || state_ == State::Stopped)
+                    stopPending_ = StopAction::All;
+                else if (stopPending_ == StopAction::None)
+                    stopPending_ = StopAction::Loops;
                 stopAtZero();
-        }
-        else
-        {
-            if (kind == 2 || state_ == State::Stopped)
-                stopPending_ = StopAction::All;
-            else if (stopPending_ == StopAction::None)
-                stopPending_ = StopAction::Loops;
-            stopAtZero();
-        }
-        break;
-    }
-    case TransportCmd::SetTempo:
-        setTempo(v);
-        break;
-    case TransportCmd::Locate:
-        if (state_ == State::PreCount)
+            }
             break;
-        locate(v > 0.0 ? v : 0.0);
-        locatedPending_ = true;
-        break;
+        }
+        case TransportCmd::SetTempo: setTempo(v); break;
+        case TransportCmd::Locate:
+            if (state_ == State::PreCount)
+                break;
+            locate(v > 0.0 ? v : 0.0);
+            locatedPending_ = true;
+            break;
     }
+}
+
+void Transport::startAt(double ppq, double frame, double bpm) noexcept
+{
+    rebase();
+    if (bpm > 0.0)
+    {
+        const double base = 1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_);
+        syncBpm_ = bpm / base;
+    }
+    updateRate();
+    const double f = frame < 0.0 ? 0.0 : (frame > kBlockFrames - 1 ? kBlockFrames - 1 : frame);
+    restartPending_ = wasPlaying_; // a restart: Stop then Start inside one block
+    startTarget_ = ppq < 0.0 ? 0.0 : ppq;
+    locate(startTarget_ - f * ppf_);
+    locatedPending_ = true;
+    armed_ = true;
+    state_ = State::PreCount; // advance() starts it on the target's frame (inside the next block: f < 64)
 }
 
 void Transport::advance(BlockContext& ctx) noexcept
@@ -162,9 +179,12 @@ void Transport::advance(BlockContext& ctx) noexcept
     locatedPending_ = false;
     startFrame_ = 0;
     preCountBlock_ = false;
+    restartedEdge_ = false;
+    const bool restart = restartPending_;
+    restartPending_ = false;
 
     const bool moving = state_ == State::Playing || state_ == State::PreCount;
-    if (moving && correction_ != nullptr)
+    if (moving && correction_ != nullptr && ! armed_) // startAt placed the start itself
     {
         double b = effectiveBpm(), phase = 0.0;
         correction_(correctionUser_, position(0), b, phase);
@@ -185,16 +205,21 @@ void Transport::advance(BlockContext& ctx) noexcept
 
     const double p0 = position(0);
     double p1 = p0;
+    bool armedStart = false; // a pre-count / startAt reached its start in this block
     if (moving)
     {
         p1 = position(kBlockFrames);
         frames_ += kBlockFrames;
         if (state_ == State::PreCount)
         {
-            if (mt::inBlock(0.0, p0, ppf_, kBlockFrames) || p0 >= 0.0)
+            if (mt::inBlock(startTarget_, p0, ppf_, kBlockFrames) || p0 >= startTarget_)
             {
                 state_ = State::Playing; // the pre-count ends inside this block: playback starts on startFrame()
-                startFrame_ = mt::frameOf(0.0, p0, ppf_);
+                startFrame_ = p0 >= startTarget_ ? 0 : mt::frameOf(startTarget_, p0, ppf_);
+                startPpq_ = startTarget_;
+                startTarget_ = 0.0;
+                armedStart = true;
+                armed_ = false;
             }
             else
                 preCountBlock_ = true;
@@ -206,7 +231,10 @@ void Transport::advance(BlockContext& ctx) noexcept
     ctx.ppqEnd = p1;
     ctx.bpm = effectiveBpm();
     ctx.playing = playing;
-    ctx.startedThisBlock = playing && ! wasPlaying_;
+    restartedEdge_ = restart && playing;
+    if (playing && ! wasPlaying_ && ! armedStart)
+        startPpq_ = p0; // Play without pre-count, Continue
+    ctx.startedThisBlock = playing && (! wasPlaying_ || restartedEdge_);
     ctx.stoppedThisBlock = ! playing && wasPlaying_;
     wasPlaying_ = playing;
 }

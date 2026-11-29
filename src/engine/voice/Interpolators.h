@@ -1,5 +1,5 @@
 // The Interpolator implementations (contract engine/voice/Interpolator.h; PLY-021):
-//   Hermite4  "hermite4", the default: 4-point Hermite, NEON with a scalar reference (InterpKernels)
+//   Hermite4  "hermite4", the default: 4-point Hermite, base::simd with a scalar reference (InterpKernels)
 //   Sinc16    "sinc16", render / quality mode: 16-tap Kaiser-windowed sinc, cutoff follows the rate
 //   Linear    "linear", reference for tests
 // render() accepts any source buffer: taps outside [0, srcFrames) read as zero, so no padding is required (a padded

@@ -16,10 +16,12 @@ set(CMAKE_CXX_FLAGS_INIT "${SP16_ARCH_FLAGS}")
 # but carry our own C++ runtime: the firmware's libstdc++ is from GCC 4.6.
 # -rpath-link: the sysroot is Debian multiarch (lib/arm-linux-gnueabi); ld does not search it for a library's own
 # dependencies (libX11 -> libxcb -> libXau, libdl) unless told to.
-# --as-needed: link only what is referenced, so libs the firmware lacks (Xinerama, Xcursor) never become DT_NEEDED.
+# --as-needed: link only what is referenced, so a library the firmware lacks never becomes DT_NEEDED.
 set(SP16_RPATH_LINK "-Wl,-rpath-link=/opt/sp16/sysroot/lib/arm-linux-gnueabi:/opt/sp16/sysroot/usr/lib/arm-linux-gnueabi")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc -Wl,--as-needed ${SP16_RPATH_LINK}")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc -Wl,--as-needed ${SP16_RPATH_LINK}")
+# Plug-ins (.clap MODULE libraries) too: the unit's libstdc++ is older than the toolchain's (the SDK's rule).
+set(CMAKE_MODULE_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc -Wl,--as-needed ${SP16_RPATH_LINK}")
 
-# pkg-config for the target sysroot (a wrapper, so the native juceaide build keeps the plain native pkg-config).
+# pkg-config for the target sysroot (a wrapper, so native host tools keep the plain native pkg-config).
 set(PKG_CONFIG_EXECUTABLE /usr/local/bin/sp16-pkg-config CACHE FILEPATH "pkg-config for the SP-16 sysroot")

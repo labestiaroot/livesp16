@@ -1,0 +1,6 @@
+Imported 16 scenes, 256 tracks (1 MIDI, 1 AS-1), 4 notes, 19 locks, 1 sample (1 missing); 2 values approximated, 3 values lost, 1 lock dropped.
+lost  Scene 1 › Track 1 › PlaybackData.audioSourceUrl: string "$Int0/%Smp/kick.wav" → default (sample not found (kept as missing); observed)
+lost  MIDI › Input.channelNo[14]: int 99 → default (not a channel 0–15; documented)
+approx  Step locks: 1 locks → MIDI track slot 5 → PITCH BEND (the slot's meaning is assumed; assumed)
+approx  Step locks: 1 locks → MIDI track slot 6 → LENGTH (the slot's meaning is assumed; assumed)
+lost  Step locks: 1 locks in MIDI track slot 9 → default (no parameter known for the slot (kept in the source); firmware)

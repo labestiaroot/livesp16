@@ -1,0 +1,6 @@
+Imported 16 scenes, 256 tracks, 0 notes, 0 locks; 3 values approximated, 2 values lost.
+approx  Scene 1 › Track 1 › LfoData.destination: int 100 → fx1.p1 (the knob of another effect than the slot holds; documented)
+approx  Scene 1 › Track 2 › LfoData.destination: int 212 → fx2.p1 (the knob of another effect than the slot holds; documented)
+lost  Scene 1 › Track 3 › LfoData.destination: int 154 → default (unknown destination; documented)
+approx  Scene 1 › Track 5 › LfoData.destination: int 155 → fx1.p6 (the knob of another effect than the slot holds; documented)
+lost  Scene 1 › Track 6 › LfoData.destination: int 7 → default (unknown destination; documented)

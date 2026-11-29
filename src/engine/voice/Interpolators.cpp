@@ -9,8 +9,8 @@ namespace
 using kernels::Fixed;
 
 template <typename Kernel>
-double renderWith(Kernel kernel, const float* const* src, int channels, std::int64_t srcFrames, double pos, double rate,
-                  float* const* dst, int frames) noexcept
+double renderWith(Kernel kernel, const float* const* src, int channels, std::int64_t srcFrames, double pos,
+                  double rate, float* const* dst, int frames) noexcept
 {
     if (frames <= 0 || channels <= 0)
         return pos;
@@ -25,12 +25,9 @@ std::string_view interpolatorName(InterpolatorKind k) noexcept
 {
     switch (k)
     {
-    case InterpolatorKind::Hermite4:
-        return "hermite4";
-    case InterpolatorKind::Sinc16:
-        return "sinc16";
-    case InterpolatorKind::Linear:
-        return "linear";
+        case InterpolatorKind::Hermite4: return "hermite4";
+        case InterpolatorKind::Sinc16: return "sinc16";
+        case InterpolatorKind::Linear: return "linear";
     }
     return "hermite4";
 }

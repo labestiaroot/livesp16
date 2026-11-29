@@ -1,26 +1,67 @@
-# engine: real-time code only. May include core/util, core/model/{enums,paths} and core/params/ParamId.h — never
-# core/model/Project.h, services, ui or JUCE GUI (module-layout.md dependency rules; tools/check-deps.py).
-#
-# Sources: every *.cpp below this folder is compiled into <prefix>_engine automatically (cmake/Modules.cmake), with the
-# REALTIME flags (-O3, NEON vectorisation, no errno) and tools/rt-lint.py's checks for every file here. No exclusions.
-app_add_module(engine REALTIME)
-target_link_libraries(${APP_TARGET_PREFIX}_engine PUBLIC app::core)
-
-# IEEE-ordered float on the device for the effects (engine/fx/**): every effect's NEON path is tested bit for bit
-# against its scalar reference ("bit-exact on normal inputs"; -funsafe-math-optimizations is not used for code whose
-# results are compared bit-exactly). With it, GCC 11 reassociated the scalar IIR references
-# in fx/dsp/Filters.cpp, so NEON ≠ scalar under qemu-arm (scripts/neon-tests.sh). Effects vectorise with explicit
-# intrinsics, so the auto-vectoriser that needs the flag is not relied on there.
-if(CMAKE_CROSSCOMPILING)
-    file(GLOB_RECURSE APP_FX_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/fx/*.cpp)
-    set_source_files_properties(${APP_FX_SOURCES} PROPERTIES COMPILE_OPTIONS "-fno-unsafe-math-optimizations")
-endif()
-
-# Test-only hooks (e.g. Reverb::overrideConstants for the golden harness) are compiled out of the device app.
-if(APP_BUILD_DEVICE_APP)
-    target_compile_definitions(${APP_TARGET_PREFIX}_engine PUBLIC APP_TEST_HOOKS=0) # PUBLIC: Reverb.h layout
-endif()
-
-if(APP_BUILD_TESTS AND NOT APP_BUILD_DEVICE_APP)
-    target_compile_definitions(${APP_TARGET_PREFIX}_engine PRIVATE APP_ENABLE_DEV_FX=1)
-endif()
+# engine/: the real-time engine (plan §5): block adapter, SceneImage, notes, sequencer, sources, voices, modulation,
+# mixer and outputs. Includes base, dsp, fx, model (read-only PODs through the SceneImage) and params (ids).
+app_module(engine
+    SOURCES
+        Engine.cpp
+        afs/AnalogFilterSlot.cpp
+        fx/FxModel.cpp
+        scene/SceneImage.cpp
+        bridge/EngineBridge.cpp
+        bridge/ParamApply.cpp
+        fx/FxSlotBank.cpp
+        midi_rt/ClockFollower.cpp
+        midi_rt/ClockOut.cpp
+        midi_rt/InQueue.cpp
+        midi_rt/MidiInApply.cpp
+        midi_rt/MidiOutGen.cpp
+        midi_rt/MidiStage.cpp
+        midi_rt/OutScheduler.cpp
+        midi_rt/TxTrack.cpp
+        mix/HeadphoneRouter.cpp
+        mix/InputMonitor.cpp
+        mix/Metronome.cpp
+        mix/Mixer.cpp
+        mix/OutputRouter.cpp
+        mix/OutputRouterStage.cpp
+        mix/StripKernels.cpp
+        mix/TrackSlot.cpp
+        mod/AmpEnvelopeBank.cpp
+        mod/AmpEnvelopeKernels.cpp
+        mod/AmpEnvelopeParams.cpp
+        mod/AmpEnvelopeTables.cpp
+        mod/Lfo.cpp
+        mod/LfoStage.cpp
+        mod/ModMatrix.cpp
+        mod/MotionPlayer.cpp
+        mod/Ribbon.cpp
+        notes/NoteRouter.cpp
+        parallel/ForkJoin.cpp
+        notes/TrackSettings.cpp
+        sources/SampleInstrument.cpp
+        sources/SourceBank.cpp
+        seq/ArrangementPlan.cpp
+        seq/Arranger.cpp
+        seq/ChainPlayer.cpp
+        seq/PatternBuilder.cpp
+        seq/PerfStage.cpp
+        seq/Retrigger.cpp
+        seq/ScenePatternSwitcher.cpp
+        seq/Sequencer.cpp
+        sources/ThruSource.cpp
+        taps/InputStage.cpp
+        taps/LiveSampler.cpp
+        taps/SamplingStage.cpp
+        taps/Threshold.cpp
+        transport/Transport.cpp
+        voice/InterpKernels.cpp
+        voice/Interpolators.cpp
+        voice/PlaybackParams.cpp
+        voice/PreviewVoice.cpp
+        voice/SliceMap.cpp
+        voice/TrackVoice.cpp
+        voice/VoiceHead.cpp
+        voice/stretch/StretcherBank.cpp
+        voice/stretch/StretchGovernor.cpp
+        voice/stretch/StretchMode.cpp
+        voice/stretch/VoiceStretch.cpp
+    DEPS app::fx app::params app::model app::dsp app::base)

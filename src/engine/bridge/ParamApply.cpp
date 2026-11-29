@@ -1,0 +1,237 @@
+#include "engine/bridge/ParamApply.h"
+
+#include "engine/Engine.h"
+
+#include <cmath>
+
+namespace engine::bridge
+{
+namespace
+{
+using params::ParamId;
+
+int roundi(float v) noexcept { return std::isfinite(v) ? static_cast<int>(std::lround(v)) : 0; }
+template <class T> T clampTo(float v, int lo, int hi) noexcept
+{
+    const int i = roundi(v);
+    return static_cast<T>(i < lo ? lo : (i > hi ? hi : i));
+}
+bool on(float v) noexcept { return v >= 0.5f; }
+
+struct Where
+{
+    int scene = 0, track = 0;
+    bool ok = false;
+};
+Where trackOf(base::Scope s) noexcept
+{
+    if (! s.isTrack())
+        return {};
+    return {s.scene.value() & (kScenes - 1), s.track.value() & (kTracks - 1), true};
+}
+Where sceneOf(base::Scope s) noexcept
+{
+    if (! s.scene.valid())
+        return {};
+    return {s.scene.value() & (kScenes - 1), 0, true};
+}
+
+// A strip field of (scene, track): the mixer's per-scene table (it applies the current scene's itself).
+bool strip(Engine& e, Where w, ParamId id, float v) noexcept
+{
+    auto p = e.mixer().strip(w.scene, w.track);
+    switch (id)
+    {
+        case ParamId::TrackVolume: p.volume = clampTo<std::uint8_t>(v, 0, 127); break; // lint-ok: the knob range
+        case ParamId::TrackPan: p.pan = clampTo<std::int8_t>(v, -64, 64); break;       // lint-ok: the pan range
+        case ParamId::TrackMute: p.mute = on(v); break;
+        case ParamId::TrackSolo: p.solo = on(v); break;
+        case ParamId::TrackMuteMode: p.stopSteps = roundi(v) == static_cast<int>(model::MuteMode::Steps); break;
+        case ParamId::SendAmount: p.send = clampTo<std::uint8_t>(v, 0, 127); break; // lint-ok: the knob range
+        case ParamId::SendChannel: p.sendChannel = clampTo<std::uint8_t>(v, 0, 1); break;
+        default: return false;
+    }
+    e.mixer().setStrip(w.scene, w.track, p, 0);
+    return true;
+}
+
+bool lfo(Engine& e, Where w, ParamId id, float v) noexcept
+{
+    auto p = e.lfos().params(w.scene, w.track);
+    switch (id)
+    {
+        case ParamId::LfoSpeed: p.speed = v < 0.0f ? 0.0f : (v > model::lfo::kKnobMax ? model::lfo::kKnobMax : v); break;
+        case ParamId::LfoDepth: p.depth = clampTo<std::uint8_t>(v, 0, 127); break;      // lint-ok: the knob range
+        case ParamId::LfoPhase: p.phase = clampTo<std::uint8_t>(v, 0, 127); break;      // lint-ok: the knob range
+        case ParamId::LfoRandomSeeds: p.randomStart = clampTo<std::uint8_t>(v, 0, 127); break; // lint-ok: the knob
+        case ParamId::LfoShape: p.shape = static_cast<mod::LfoShape>(clampTo<int>(v, 0, mod::kLfoShapes - 1)); break;
+        case ParamId::LfoTriggerMode: p.mode = static_cast<model::LfoTriggerMode>(clampTo<int>(v, 0, 2)); break;
+        case ParamId::LfoTriggerOn: p.triggerOn = static_cast<model::LfoTriggerOn>(clampTo<int>(v, 0, 2)); break;
+        case ParamId::LfoSync: p.sync = on(v); break;
+        case ParamId::LfoBypass: p.bypass = on(v); break;
+        default: return false;
+    }
+    e.lfos().setParams(w.scene, w.track, p);
+    return true;
+}
+
+bool output(Engine& e, mix::RoutingParam p, base::Scope scope, float v) noexcept
+{
+    return e.outputs().set(p, scope, v);
+}
+} // namespace
+
+bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
+{
+    const Where t = trackOf(scope);
+
+    // ---- the router's track settings (type, trigger, choke, input, scales, NOTE 1, transpose)
+    if (const auto f = notes::trackFieldOf(id); f != notes::TrackField::Count)
+    {
+        if (! t.ok)
+            return false;
+        e.router().setTrackParam(t.scene, t.track, f, v);
+        e.midi().setTrackParam(t.scene, t.track, id, v); // NOTE 1 is also what the MIDI stage sends
+        return true;
+    }
+    // ---- sample playback (the engine's per-scene table)
+    if (const auto f = voice::playbackFieldOf(id); f != voice::PlaybackField::Count)
+    {
+        if (! t.ok)
+            return false;
+        e.setPlaybackField(t.scene, t.track, f, v);
+        return true;
+    }
+    // ---- amp envelope
+    if (const auto f = mod::ampEnvFieldOf(id); f != mod::AmpEnvField::Count)
+    {
+        if (! t.ok)
+            return false;
+        auto p = e.envelope(t.scene, t.track);
+        if (mod::applyParam(p, f, v))
+            e.setEnvelope(t.scene, t.track, p);
+        return true;
+    }
+
+    switch (id)
+    {
+        // ---- mixer strip
+        case ParamId::TrackVolume:
+        case ParamId::TrackPan:
+        case ParamId::TrackMute:
+        case ParamId::TrackSolo:
+        case ParamId::TrackMuteMode:
+        case ParamId::SendAmount:
+        case ParamId::SendChannel: return t.ok && strip(e, t, id, v);
+
+        // ---- LFO
+        case ParamId::LfoSpeed:
+        case ParamId::LfoDepth:
+        case ParamId::LfoPhase:
+        case ParamId::LfoRandomSeeds:
+        case ParamId::LfoShape:
+        case ParamId::LfoTriggerMode:
+        case ParamId::LfoTriggerOn:
+        case ParamId::LfoSync:
+        case ParamId::LfoBypass: return t.ok && lfo(e, t, id, v);
+
+        // ---- sequencer and ratchets
+        case ParamId::SeqOffset:
+            if (! t.ok)
+                return false;
+            e.sequencer().setTrackOffset(t.scene, t.track, roundi(v));
+            return true;
+        case ParamId::SeqRetriggerCount:
+        case ParamId::SeqRetriggerSpeed:
+        {
+            if (! t.ok)
+                return false;
+            const auto r = e.perf().trackRetrig(t.scene, t.track);
+            const bool count = id == ParamId::SeqRetriggerCount;
+            e.perf().setRetrig(t.scene, t.track, count ? roundi(v) : r.count, count ? r.speedIndex : roundi(v));
+            return true;
+        }
+        case ParamId::MidiLength:
+            // The gate of note tracks (steps); sample tracks have none (their Off is the envelope's).
+            if (! t.ok)
+                return false;
+            e.sequencer().setGateSteps(t.scene, t.track,
+                                       notes::isNoteTrack(e.router().settings(t.scene, t.track).type) ? v : 0.0f);
+            e.midi().setTrackParam(t.scene, t.track, id, v);
+            return true;
+
+        // ---- outputs
+        case ParamId::TrackOutput: return t.ok && output(e, mix::RoutingParam::OutAssign, scope, v);
+        case ParamId::TrackThruBypass: return t.ok && output(e, mix::RoutingParam::ThruBypass, scope, v);
+        case ParamId::RoutingAssign:
+            return sceneOf(scope).ok &&
+                   output(e, mix::RoutingParam::AssignMode, base::Scope::ofScene(scope.scene), v);
+        case ParamId::RoutingHeadphone:
+            return sceneOf(scope).ok &&
+                   output(e, mix::RoutingParam::HeadphoneCue, base::Scope::ofScene(scope.scene), v);
+        case ParamId::RoutingFxMode:
+        {
+            const Where s = sceneOf(scope);
+            if (! s.ok)
+                return false;
+            e.setFxMode(s.scene, roundi(v));
+            return true;
+        }
+
+        // ---- scene
+        case ParamId::SceneBpm:
+        {
+            const Where s = sceneOf(scope);
+            if (! s.ok)
+                return false;
+            e.switcher().setSceneBpm(s.scene, v > 0.0f ? v : 0.0f);
+            return true;
+        }
+
+        // ---- project
+        case ParamId::ProjectMasterVolume: e.mixer().setGlobal(mix::GlobalParam::MasterVolume, v); return true;
+        case ParamId::ProjectSendVolume: e.mixer().setGlobal(mix::GlobalParam::SendReturnVolume, v); return true;
+        case ParamId::ProjectHeadphoneVolume:
+            e.mixer().setGlobal(mix::GlobalParam::HeadphoneVolume, v);
+            e.outputs().setHeadphoneVolume(v);
+            return true;
+        case ParamId::ProjectMonitorVolume:
+            return output(e, mix::RoutingParam::MonitorLevel, base::Scope::project(), v);
+        case ParamId::ProjectSoftLimiter:
+            e.mixer().setGlobal(mix::GlobalParam::SoftLimiter, on(v) ? 1.0f : 0.0f);
+            e.sampling().setLimiter(on(v));
+            return true;
+        case ParamId::ProjectSwing: e.sequencer().setSwing(roundi(v)); return true;
+        case ParamId::ProjectTempo:
+            if (! (v > 0.0f))
+                return false;
+            e.transport().setTempo(static_cast<double>(v));
+            return true;
+        case ParamId::ProjectPatternQuantize:
+            e.switcher().setUnit(static_cast<seq::SwitchUnit>(clampTo<int>(v, 0, 4)));
+            return true;
+        case ParamId::ProjectPadQuantize: // the record QUANTIZE of live hits (SEQ-042)
+            e.sequencer().setRecordQuantize(static_cast<model::QuantizeUnit>(clampTo<int>(v, 0, 4)));
+            return true;
+        case ParamId::ProjectPadStartsSequence: e.sequencer().setPadStartsSequence(on(v)); return true;
+        case ParamId::ProjectPlayArrangement: e.arranger().setSongMode(on(v)); return true;
+        case ParamId::RibbonPitchBottom: e.setRibbonPitch(false, roundi(v)); return true;
+        case ParamId::RibbonPitchTop: e.setRibbonPitch(true, roundi(v)); return true;
+
+        // ---- no engine effect here: UI-only values, the recorder's own settings and lock-only values (they reach
+        // the engine as step locks). The MIDI track's transmit values go to the MIDI stage (midi_rt/TxTrack).
+        default: return t.ok && e.midi().setTrackParam(t.scene, t.track, id, v);
+    }
+}
+
+bool applyLfoDestination(Engine& e, base::Scope scope, int dest) noexcept
+{
+    const Where t = trackOf(scope);
+    if (! t.ok)
+        return false;
+    auto p = e.lfos().params(t.scene, t.track);
+    p.destination = dest >= 0 && dest < params::kParamCount ? static_cast<params::ParamId>(dest) : mod::kNoDest;
+    e.lfos().setParams(t.scene, t.track, p);
+    return true;
+}
+} // namespace engine::bridge

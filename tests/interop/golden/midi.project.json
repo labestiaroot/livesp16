@@ -1,0 +1,3205 @@
+{
+  "settings": {
+    "monitorVolume": 0,
+    "afs": {
+      "routeMode": 3
+    },
+    "tempo": 98,
+    "patternQuantize": 3
+  },
+  "origin": {
+    "format": "sp16-prj",
+    "sourceVersion": 3,
+    "sourceMinorVersion": 1,
+    "importer": 3
+  },
+  "scenes": {
+    "0": {
+      "name": "RIG",
+      "tracks": {
+        "0": {
+          "playback": {
+            "length": 5292,
+            "sample": "sp16:$Int0/%Smp/kick.wav"
+          },
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "type": 2,
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          },
+          "midi": {
+            "notes": [48, 7, -5, 0],
+            "velocity": 0,
+            "length": 2,
+            "pitchBend": -2000,
+            "cc1": {
+              "3": {
+                "cc": 99,
+                "value": 12,
+                "active": true
+              }
+            }
+          }
+        },
+        "2": {
+          "type": 3,
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          },
+          "midi": {
+            "bankLsb": 3,
+            "program": 5
+          }
+        },
+        "3": {
+          "type": 1,
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "patterns": {
+        "0": {
+          "cells": {
+            "0": {
+              "0": {
+                "trig": 1
+              }
+            },
+            "1": {
+              "0": {
+                "trig": 1,
+                "velocity": 90
+              },
+              "1": {
+                "trig": 1
+              },
+              "4": {
+                "trig": 2
+              }
+            },
+            "2": {
+              "8": {
+                "trig": 1
+              },
+              "12": {
+                "trig": 3
+              }
+            }
+          },
+          "locks": [
+            {
+              "value": 40
+            },
+            {
+              "slot": 1,
+              "value": 1500000
+            },
+            {
+              "slot": 4,
+              "value": 12
+            },
+            {
+              "slot": 12,
+              "value": 64
+            },
+            {
+              "slot": 13,
+              "value": 128
+            },
+            {
+              "track": 1,
+              "slot": 35,
+              "value": 64
+            },
+            {
+              "track": 1,
+              "slot": 36,
+              "value": 4
+            },
+            {
+              "track": 1,
+              "slot": 40,
+              "value": 2
+            },
+            {
+              "track": 1,
+              "slot": 41,
+              "value": -1000
+            },
+            {
+              "track": 1,
+              "slot": 42,
+              "value": 70
+            },
+            {
+              "track": 1,
+              "slot": 43,
+              "value": 10
+            },
+            {
+              "track": 1,
+              "slot": 46,
+              "value": 33
+            },
+            {
+              "track": 1,
+              "slot": 47,
+              "value": 44
+            },
+            {
+              "track": 1,
+              "slot": 48,
+              "value": 55
+            },
+            {
+              "track": 1,
+              "slot": 52,
+              "value": 127
+            },
+            {
+              "step": 8,
+              "track": 2,
+              "slot": 35,
+              "value": 60
+            },
+            {
+              "step": 12,
+              "track": 2,
+              "slot": 47,
+              "value": 100
+            }
+          ]
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "1": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "2": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "3": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "4": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "5": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "6": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "7": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "8": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "9": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "10": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "11": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "12": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "13": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "14": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    },
+    "15": {
+      "tracks": {
+        "0": {
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "1": {
+          "colour": 1,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "2": {
+          "colour": 2,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "3": {
+          "colour": 3,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "4": {
+          "colour": 4,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "5": {
+          "colour": 5,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "6": {
+          "colour": 6,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "7": {
+          "colour": 7,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "8": {
+          "colour": 8,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "9": {
+          "colour": 9,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "10": {
+          "colour": 10,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "11": {
+          "colour": 11,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "12": {
+          "colour": 12,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "13": {
+          "colour": 13,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "14": {
+          "colour": 14,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        },
+        "15": {
+          "colour": 15,
+          "ampEnv": {
+            "velocitySensitive": false,
+            "retrigger": true
+          },
+          "lfo": {
+            "depth": 64,
+            "triggerOn": 1
+          }
+        }
+      },
+      "sendFx": {
+        "type": 7
+      },
+      "routing": {
+        "fxMode": 1
+      },
+      "afs": {
+        "routeMode": 3,
+        "sendTrack": 0
+      }
+    }
+  },
+  "ribbon": {
+    "pitchTopCents": 1200,
+    "pitchBottomCents": -1200
+  },
+  "midi": {
+    "input": {
+      "clock": false,
+      "startStop": false,
+      "songPosition": false
+    },
+    "output": {
+      "clock": false,
+      "startStop": false,
+      "songPosition": false
+    }
+  },
+  "samples": [
+    {
+      "id": "sp16:$Int0/%Smp/kick.wav",
+      "path": "$Int0/%Smp/kick.wav",
+      "name": "kick.wav"
+    }
+  ]
+}
+

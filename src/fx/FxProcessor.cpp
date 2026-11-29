@@ -1,0 +1,390 @@
+// FxProcessor — see FxProcessor.h. Comments name the functions of the MIT model tools/fx/fx_processors.py mirrored.
+#include "fx/FxProcessor.h"
+
+#include "dsp/Vec.h"
+
+namespace fx
+{
+FxProcessor::~FxProcessor()
+{
+    while (auto* e = takeReleased())
+        delete e; // rt-ok: message thread, destruction
+}
+
+void FxProcessor::build(SlotKind kind, std::span<const EffectDescriptor* const> types, Instances mode)
+{
+    kind_ = kind;
+    mode_ = mode;
+    types_.assign(types.begin(), types.end());
+    effects_.clear();
+    effects_.reserve(types_.size()); // rt-ok: message thread, build()
+    for (const auto* d : types_)
+        effects_.push_back(mode == Instances::AllTypes ? d->create() : nullptr); // rt-ok: message thread (FX-005, D7)
+    shells_.clear();
+    shells_.resize(types_.size()); // rt-ok: message thread, build()
+    cur_ = pend_ = keep_ = -1;
+    while (auto* e = takeReleased())
+        delete e; // rt-ok: message thread, build()
+    trim();
+}
+
+std::unique_ptr<EffectBase> FxProcessor::makeInstance(int type) const
+{
+    if (! valid(type))
+        return nullptr;
+    auto e = types_[static_cast<std::size_t>(type)]->create(); // rt-ok: message thread (D7)
+    if (e)
+        e->prepare(fs_, maxBlock_);
+    return e;
+}
+
+EffectBase* FxProcessor::adopt(int type, EffectBase* e) noexcept
+{
+    if (e == nullptr)
+        return nullptr;
+    if (! valid(type) || type >= 64 || hasInstance(type))
+        return e;
+    auto& slot = effects_[static_cast<std::size_t>(type)];
+    slot.reset(e); // was null: nothing is destroyed here
+    shells_[static_cast<std::size_t>(type)].attach(e);
+    keep_ = type;
+    idle_ = false; // a waiting type activates at the next block
+    trim();
+    return nullptr;
+}
+
+EffectBase* FxProcessor::takeReleased() noexcept
+{
+    if (outCount_ == 0)
+        return nullptr;
+    return out_[static_cast<std::size_t>(--outCount_)];
+}
+
+void FxProcessor::trim() noexcept
+{
+    if (keep_ == cur_ || keep_ == pend_) // the prefetch was used: it is held as current or pending from now on
+        keep_ = -1;
+    std::uint64_t present = 0;
+    for (std::size_t t = 0; t < effects_.size(); ++t)
+    {
+        auto& e = effects_[t];
+        if (! e)
+            continue;
+        const int i = static_cast<int>(t);
+        if (mode_ == Instances::OnDemand && i != cur_ && i != pend_ && i != keep_ && outCount_ < kOutbox)
+        {
+            shells_[t].attach(nullptr); // not running: a non-current shell has finished its stop fade
+            out_[static_cast<std::size_t>(outCount_++)] = e.release();
+            continue;
+        }
+        if (t < 64)
+            present |= std::uint64_t {1} << t;
+    }
+    int wait = -1;
+    if (valid(pend_) && ! effects_[static_cast<std::size_t>(pend_)])
+        wait = pend_;
+    else if (valid(cur_) && ! effects_[static_cast<std::size_t>(cur_)])
+        wait = cur_;
+    present_.store(present, std::memory_order_relaxed);
+    missing_.store(wait, std::memory_order_relaxed);
+}
+
+bool FxProcessor::prepare(double sampleRate, int maxBlock)
+{
+    if (maxBlock < base::kBlockFrames)
+        return false;
+    fs_ = sampleRate;
+    maxBlock_ = maxBlock;
+    for (std::size_t i = 0; i < effects_.size(); ++i)
+    {
+        if (! effects_[i] && mode_ == Instances::AllTypes)
+            return false;
+        if (effects_[i])
+            effects_[i]->prepare(sampleRate, maxBlock);
+        shells_[i].prepare(effects_[i].get(), types_[i]->shell, sampleRate, kind_, copyL_, copyR_);
+    }
+    const int nMute = dsp::muteFadeSamples(sampleRate);
+    // Send: Sixteen starts muted when Off (FX-048's start-up ramp is a reference quirk); the reference processor starts
+    // with the mute open (fx_processors.py SendProcessor: MuteSmoother(n, 0)) — see setReferenceStartUp.
+    ms_.prepare(nMute, kind_ == SlotKind::Send);
+    kill_.prepare(nMute, false);
+    byp_.prepare(nMute, false);
+    killPhase_ = 0;
+    cur_ = pend_ = keep_ = -1;
+    bypass_ = disabled_ = false;
+    inPeak_ = outPeak_ = 0.0f;
+    trim();
+    updateIdle();
+    return true;
+}
+
+void FxProcessor::setReferenceStartUp() noexcept
+{
+    ms_.prepare(dsp::muteFadeSamples(fs_), false);
+    idle_ = false;
+}
+
+const EffectDescriptor* FxProcessor::descriptor(int type) const noexcept
+{
+    return valid(type) ? types_[static_cast<std::size_t>(type)] : nullptr;
+}
+
+EffectBase* FxProcessor::effect(int type) const noexcept
+{
+    return valid(type) ? effects_[static_cast<std::size_t>(type)].get() : nullptr;
+}
+
+FxShell* FxProcessor::shell(int type) noexcept
+{
+    return valid(type) ? &shells_[static_cast<std::size_t>(type)] : nullptr;
+}
+
+const FxShell* FxProcessor::shell(int type) const noexcept
+{
+    return valid(type) ? &shells_[static_cast<std::size_t>(type)] : nullptr;
+}
+
+int FxProcessor::latencySamples() const noexcept
+{
+    return hasInstance(cur_) ? effects_[static_cast<std::size_t>(cur_)]->latencySamples() : 0;
+}
+
+float FxProcessor::telemetry(int which) const noexcept
+{
+    return hasInstance(cur_) ? effects_[static_cast<std::size_t>(cur_)]->telemetry(which) : 0.0f;
+}
+
+double FxProcessor::clampTempo(double bpm) noexcept // fx_processors.py clamp_tempo
+{
+    const float f = static_cast<float>(bpm);
+    if (f < 1.0f)
+        return 1.0;
+    if (f > 999.0f)
+        return 999.0;
+    return static_cast<double>(f);
+}
+
+void FxProcessor::requestType(int n) noexcept // set_fx_type (Master 0x1132e4 = Send 0x11a254 = Insert 0x11735c)
+{
+    if (! valid(n))
+        n = -1;
+    if (pend_ == n)
+        return;
+    idle_ = false;
+    if (cur_ == -1)
+    {
+        cur_ = pend_ = n;
+        if (mode_ == Instances::OnDemand)
+            trim();
+        return;
+    }
+    shells_[static_cast<std::size_t>(cur_)].stop();
+    pend_ = n;
+    if (mode_ == Instances::OnDemand)
+        trim();
+}
+
+void FxProcessor::setBypass(bool on) noexcept
+{
+    if (bypass_ == on)
+        return;
+    bypass_ = on;
+    idle_ = false;
+}
+
+void FxProcessor::setDisabled(bool on) noexcept // FxProcessorBase 0x112a08
+{
+    if (disabled_ == on)
+        return;
+    disabled_ = on;
+    idle_ = false;
+    if (on && valid(cur_))
+        shells_[static_cast<std::size_t>(cur_)].stop();
+}
+
+void FxProcessor::setParam(int type, int k, float v01) noexcept
+{
+    if (valid(type))
+        shells_[static_cast<std::size_t>(type)].setParam(k, v01);
+}
+
+void FxProcessor::setOption(int type, int which, int value) noexcept
+{
+    if (valid(type))
+        shells_[static_cast<std::size_t>(type)].setOption(which, value);
+}
+
+void FxProcessor::setQuirkProfile(std::uint32_t mask) noexcept
+{
+    for (auto& s : shells_)
+        s.setQuirkProfile(mask);
+}
+
+void FxProcessor::retrigger() noexcept
+{
+    if (hasInstance(cur_))
+        effects_[static_cast<std::size_t>(cur_)]->retrigger();
+    if (hasInstance(pend_) && pend_ != cur_)
+        effects_[static_cast<std::size_t>(pend_)]->retrigger();
+}
+
+void FxProcessor::silenceAndClear() noexcept
+{
+    if (cur_ < 0 && pend_ < 0) // nothing sounds: mark every instance, no fade needed
+    {
+        for (auto& s : shells_)
+            s.clearOnNextActivation();
+        return;
+    }
+    kill_.setMuted(true);
+    killPhase_ = 1;
+    idle_ = false;
+}
+
+void FxProcessor::swap() noexcept // _FxProcessor._swap
+{
+    const int p = pend_;
+    const int old = cur_;
+    cur_ = p;
+    if (p >= 0 && ! disabled_)
+        shells_[static_cast<std::size_t>(p)].activate(kind_ != SlotKind::Send); // no instance: stays silent (D7)
+    if (old != p && mode_ == Instances::OnDemand)
+        trim();
+}
+
+void FxProcessor::run(float* l, float* r, const ProcessContext& ctx) noexcept // _FxProcessor._run
+{
+    if (cur_ < 0)
+        return;
+    shells_[static_cast<std::size_t>(cur_)].process(l, r, ctx);
+}
+
+void FxProcessor::killStep() noexcept
+{
+    if (killPhase_ == 1 && kill_.state() == dsp::MuteSmoother::Closed)
+    {
+        for (std::size_t t = 0; t < shells_.size(); ++t)
+        {
+            auto& s = shells_[t];
+            if (static_cast<int>(t) == cur_ && s.running())
+                s.clearNow();
+            else
+                s.clearOnNextActivation();
+        }
+        kill_.setMuted(false);
+        killPhase_ = 2;
+    }
+    else if (killPhase_ == 2 && kill_.state() == dsp::MuteSmoother::Open)
+        killPhase_ = 0;
+}
+
+void FxProcessor::updateIdle() noexcept
+{
+    if (killPhase_ != 0)
+    {
+        idle_ = false;
+        return;
+    }
+    // D7: a type waiting for its instance is Off (adopt() wakes the slot).
+    const bool waiting = cur_ >= 0 && pend_ == cur_ && ! hasInstance(cur_);
+    const bool settled =
+        cur_ < 0 || waiting || (pend_ == cur_ && ! shells_[static_cast<std::size_t>(cur_)].running() && disabled_);
+    switch (kind_)
+    {
+    case SlotKind::Insert:
+        idle_ = settled && ms_.state() == dsp::MuteSmoother::Open;
+        break;
+    case SlotKind::Master: // settled = the input passes, bypassed or not: only a bypass ramp keeps it busy
+        idle_ = settled && byp_.state() != dsp::MuteSmoother::Ramp;
+        break;
+    case SlotKind::Send:
+        // Muted input and nothing left to swap or to ring: Off after its swap, or disabled with the stop done.
+        idle_ = ms_.state() == dsp::MuteSmoother::Closed && byp_.state() != dsp::MuteSmoother::Ramp &&
+                (cur_ < 0 ? pend_ == -1 : waiting || (disabled_ && ! shells_[static_cast<std::size_t>(cur_)].running()));
+        break;
+    }
+}
+
+bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcept
+{
+    if (idle_)
+        return kind_ != SlotKind::Send;
+    if (metered_)
+    {
+        const float a = dsp::vec::peakAbs(l, base::kBlockFrames), b = dsp::vec::peakAbs(r, base::kBlockFrames);
+        inPeak_ = a > b ? a : b;
+    }
+    ProcessContext c = ctx;
+    c.bpm = clampTempo(ctx.bpm);   // FX-049
+    if (kind_ != SlotKind::Insert) // FX-050: no triggers on the bus slots
+    {
+        c.triggerMask = 0;
+        c.triggerOffset.fill(-1);
+    }
+    switch (kind_)
+    {
+    case SlotKind::Insert: // InsertProcessorFull.process_block
+    {
+        ms_.setMuted(bypass_);
+        const bool crossfade = ms_.state() != dsp::MuteSmoother::Open;
+        if (crossfade)
+        {
+            dsp::vec::copy(dryL_, l, base::kBlockFrames);
+            dsp::vec::copy(dryR_, r, base::kBlockFrames);
+        }
+        if (cur_ >= 0 && ! shells_[static_cast<std::size_t>(cur_)].running())
+            swap();
+        run(l, r, c);
+        if (crossfade)
+            ms_.crossfade(l, r, dryL_, dryR_, base::kBlockFrames);
+        break;
+    }
+    case SlotKind::Master: // MasterProcessor.process_block (+ the FX-046 bypass: the main bus dry)
+    {
+        byp_.setMuted(bypass_);
+        const bool crossfade = byp_.state() != dsp::MuteSmoother::Open;
+        if (crossfade)
+        {
+            dsp::vec::copy(dryL_, l, base::kBlockFrames);
+            dsp::vec::copy(dryR_, r, base::kBlockFrames);
+        }
+        if (cur_ >= 0 && ! shells_[static_cast<std::size_t>(cur_)].running())
+            swap();
+        run(l, r, c);
+        if (crossfade)
+            byp_.crossfade(l, r, dryL_, dryR_, base::kBlockFrames);
+        break;
+    }
+    case SlotKind::Send: // SendProcessor.process_block (+ the FX-046 bypass: the muted-input send bus to the return)
+    {
+        ms_.setMuted(pend_ == -1 || disabled_ || ! hasInstance(pend_)); // D7: no instance yet = Off
+        ms_.process(l, r, base::kBlockFrames);
+        byp_.setMuted(bypass_);
+        const bool crossfade = byp_.state() != dsp::MuteSmoother::Open;
+        if (crossfade)
+        {
+            dsp::vec::copy(dryL_, l, base::kBlockFrames);
+            dsp::vec::copy(dryR_, r, base::kBlockFrames);
+        }
+        if (cur_ >= 0 && ! disabled_ && ! shells_[static_cast<std::size_t>(cur_)].running())
+            swap();
+        run(l, r, c);
+        if (crossfade)
+            byp_.crossfade(l, r, dryL_, dryR_, base::kBlockFrames);
+        break;
+    }
+    }
+    if (killPhase_ != 0)
+    {
+        kill_.process(l, r, base::kBlockFrames);
+        killStep();
+    }
+    if (metered_)
+    {
+        const float a = dsp::vec::peakAbs(l, base::kBlockFrames), b = dsp::vec::peakAbs(r, base::kBlockFrames);
+        outPeak_ = a > b ? a : b;
+    }
+    updateIdle();
+    return true;
+}
+} // namespace fx

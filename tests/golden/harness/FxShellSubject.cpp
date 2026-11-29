@@ -1,11 +1,11 @@
-// fx.shell: engine::fx::FxShell and engine::fx::FxProcessor against the research wrapper and hosts
+// fx.shell: fx::FxShell and fx::FxProcessor against the research wrapper and hosts
 // (tools/golden-gen/goldenlib/models/fx_shell.py drives tools/fx/effectbase.py and fx_processors.py). The stub effects
 // are the adapter's: "wet = 0.5 · input" for the shell; for the processors, type i: wet = f32((i + 1)/16) · input, or
 // with tempo_stub on the tempo-fed indices f32(bpm) · 2^-10 (the fed, clamped tempo made audible).
-#include "tests/golden/harness/Subject.h"
+#include "Subject.h"
 
-#include "engine/fx/FxProcessor.h"
-#include "engine/fx/FxShell.h"
+#include "fx/FxProcessor.h"
+#include "fx/FxShell.h"
 
 #include <array>
 #include <cstring>
@@ -15,7 +15,7 @@ namespace golden
 {
 namespace
 {
-using namespace engine::fx;
+using namespace ::fx;
 
 class HalfStub final : public EffectBase
 {
@@ -25,7 +25,7 @@ public:
     void setParam(int, float) noexcept override {}
     void process(float* l, float* r, const ProcessContext&) noexcept override
     {
-        for (int i = 0; i < engine::kBlockFrames; ++i)
+        for (int i = 0; i < base::kBlockFrames; ++i)
         {
             l[i] *= 0.5f;
             r[i] *= 0.5f;
@@ -47,7 +47,7 @@ public:
         float g = static_cast<float>((I + 1) / 16.0);
         if (tempo_)
             g = static_cast<float>(ctx.bpm) * (1.0f / 1024.0f);
-        for (int i = 0; i < engine::kBlockFrames; ++i)
+        for (int i = 0; i < base::kBlockFrames; ++i)
         {
             l[i] *= g;
             r[i] *= g;
@@ -79,7 +79,7 @@ constexpr std::array<EffectDescriptor, sizeof...(I)> stubDescriptors(std::intege
 }
 const auto kStubs = stubDescriptors(std::make_integer_sequence<int, 10>{});
 
-std::uint8_t lawOf(const juce::String& s)
+std::uint8_t lawOf(const std::string& s)
 {
     if (s == "wetOnly")
         return static_cast<std::uint8_t>(MixLaw::WetOnly);
@@ -106,29 +106,29 @@ public:
         const auto& p = c.params;
         if (static_cast<double>(p["fs"]) != c.sampleRate)
             return "params.fs must equal the recipe's sample_rate";
-        const juce::String kind = p["kind"].isVoid() ? juce::String("shell") : p["kind"].toString();
+        const std::string kind = p["kind"].isNull() ? std::string("shell") : p["kind"].str();
         shellMode_ = kind == "shell";
         if (c.outputNames.size() != (shellMode_ ? 2u : 3u))
             return "fx.shell: wrong output channels";
         ctx_ = ProcessContext{c.sampleRate, 120.0, false, 0u, {}, 0};
         ctx_.triggerOffset.fill(-1);
         events_.clear();
-        if (auto* ev = p["events"].getArray())
+        if (auto* ev = p["events"].arrayOrNull())
             for (auto& e : *ev)
             {
                 Event x;
                 x.block = static_cast<int>(e["block"]);
                 if (shellMode_)
                 {
-                    const auto op = e["op"].toString();
+                    const auto op = e["op"].str();
                     x.what = op == "activate" ? 0 : (op == "stop" ? 1 : 2);
-                    x.value = e["v"].isVoid() ? 0.0 : static_cast<double>(e["v"]);
+                    x.value = e["v"].isNull() ? 0.0 : static_cast<double>(e["v"]);
                 }
-                else if (e.hasProperty("type"))
+                else if (e.has("type"))
                     x = {x.block, 0, static_cast<double>(e["type"])};
-                else if (e.hasProperty("bypass"))
+                else if (e.has("bypass"))
                     x = {x.block, 1, static_cast<double>(e["bypass"])};
-                else if (e.hasProperty("disable"))
+                else if (e.has("disable"))
                     x = {x.block, 2, static_cast<double>(e["disable"])};
                 else
                     x = {x.block, 3, static_cast<double>(e["bpm"])};
@@ -138,10 +138,10 @@ public:
         {
             ShellPolicy pol{};
             pol.gateMode = static_cast<std::uint8_t>(static_cast<int>(p["gate"]));
-            pol.mixLaw = lawOf(p["law"].toString());
+            pol.mixLaw = lawOf(p["law"].str());
             pol.wetHighPass = static_cast<bool>(p["hpf"]);
             pol.skipWhenSilent = pol.clampOutput = static_cast<bool>(p["skip"]);
-            stub_.prepare(c.sampleRate, engine::kBlockFrames);
+            stub_.prepare(c.sampleRate, base::kBlockFrames);
             shell_.prepare(stub_, pol, c.sampleRate, SlotKind::Insert, copyL_, copyR_);
             shell_.setQuirkProfile(kQuirkProfileReference);
             shell_.setParam(5, static_cast<float>(static_cast<double>(p["mix"])));
@@ -149,14 +149,14 @@ public:
         }
         gKind = kind == "insert" ? SlotKind::Insert : (kind == "send" ? SlotKind::Send : SlotKind::Master);
         gTempoStub = static_cast<bool>(p["tempo_stub"]);
-        if (! p["bpm"].isVoid())
+        if (! p["bpm"].isNull())
             ctx_.bpm = static_cast<double>(p["bpm"]);
         std::array<const EffectDescriptor*, 10> types{};
         for (std::size_t i = 0; i < types.size(); ++i)
             types[i] = &kStubs[i];
         proc_ = std::make_unique<FxProcessor>();
         proc_->build(gKind, types);
-        proc_->prepare(c.sampleRate, engine::kBlockFrames);
+        proc_->prepare(c.sampleRate, base::kBlockFrames);
         if (gKind == SlotKind::Send)
             proc_->setReferenceStartUp();
         return {};
@@ -193,8 +193,8 @@ public:
                 break;
             }
         }
-        std::memcpy(out[0], in[0], sizeof(float) * engine::kBlockFrames);
-        std::memcpy(out[1], in[1], sizeof(float) * engine::kBlockFrames);
+        std::memcpy(out[0], in[0], sizeof(float) * base::kBlockFrames);
+        std::memcpy(out[1], in[1], sizeof(float) * base::kBlockFrames);
         if (shellMode_)
         {
             shell_.process(out[0], out[1], ctx_);
@@ -202,11 +202,11 @@ public:
         }
         if (! proc_->process(out[0], out[1], ctx_)) // a settled Off/disabled Send: silence the caller may skip
         {
-            std::memset(out[0], 0, sizeof(float) * engine::kBlockFrames);
-            std::memset(out[1], 0, sizeof(float) * engine::kBlockFrames);
+            std::memset(out[0], 0, sizeof(float) * base::kBlockFrames);
+            std::memset(out[1], 0, sizeof(float) * base::kBlockFrames);
         }
         const float cur = static_cast<float>(proc_->current());
-        for (int i = 0; i < engine::kBlockFrames; ++i)
+        for (int i = 0; i < base::kBlockFrames; ++i)
             out[2][i] = cur;
     }
 
@@ -214,8 +214,8 @@ private:
     bool shellMode_ = true;
     HalfStub stub_;
     FxShell shell_;
-    alignas(16) float copyL_[engine::kBlockFrames]{};
-    alignas(16) float copyR_[engine::kBlockFrames]{};
+    alignas(16) float copyL_[base::kBlockFrames]{};
+    alignas(16) float copyR_[base::kBlockFrames]{};
     std::unique_ptr<FxProcessor> proc_;
     ProcessContext ctx_{};
     std::vector<Event> events_;

@@ -1,7 +1,26 @@
-// Entry point (installed as /root/pdj/EP085_Main_R in an emulator mod on the device). Everything else is app::run().
-#include "app/App.h"
+// livesp16 entry point: settings from the command line, then app::run (plan §14); or the CLAP probe process.
+#include "app/Bootstrap.h"
+#include "app/Settings.h"
+#include "plugin/scan/Probe.h"
+#include "plugin/scan/ScanTool.h"
 
-int main()
+#include <cstdio>
+#include <span>
+#include <string_view>
+
+int main(int argc, char** argv)
 {
-    return app::run();
+    // The CLAP scanner's probe process (plugin/scan): load one plug-in binary in isolation, report, exit.
+    if (argc > 1 && std::string_view(argv[1]) == plugin::scan::kProbeFlag)
+        return plugin::scan::probeMain(std::span<const char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
+    if (argc > 1 && std::string_view(argv[1]) == plugin::scan::kScanFlag)
+        return plugin::scan::scanMain(std::span<const char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
+    auto settings = app::parseCommandLine(std::span<const char* const>(argv + 1, static_cast<std::size_t>(argc - 1)));
+    if (! settings)
+    {
+        std::fprintf(stderr, "livesp16: %s: %s\n%s", settings.error().message.c_str(), settings.error().detail.c_str(),
+                     app::usage());
+        return 2;
+    }
+    return app::run(std::move(settings.value()));
 }

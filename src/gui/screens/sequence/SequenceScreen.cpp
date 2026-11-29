@@ -1,0 +1,470 @@
+// SEQUENCE (07-ui-design/screens/sequence.md; UI-245…249, UI-345, UID-750…761; v1 ui/screens/sequence). Template
+// grid, context bar trackContext, no rail: StepGrid + StepRuler of the selected track's shown bar, then TRIGGER TYPE
+// (seq.triggerType), BAR (follows the bar keys; bars past the pattern length disabled), CLEAR TRIGGERS and QUANTIZE;
+// knob strip OFF SET · RETRIGGER CNT · RETRIGGER SPD | SHIFT · SHIFT AREA · TRANSPOSE (separator after column 3).
+//   - Step keys toggle target steps (UI-246; cleared on leaving: the targets live in the body). Holding a step key and
+//     turning a lockable column still locks (UID-759, the shell's hold + turn); a release after such a turn does not
+//     toggle the target. A tap on a cell toggles its target; a long-press (≥ 500 ms) holds the step.
+//   - Columns 1–3 act on the targets (UID-755, SEQ-038): while targets exist the columns show the targets' value
+//     (`—` when they differ, UID-760) and a turn writes each target's lock (ParamSource::setLock, pattern step 1–64;
+//     offsets relative to each target, counts and speeds stepped from the first); with no target the shell edits the
+//     track values, which apply to every unlocked step.
+//   - SHIFT (column 4, relative) rotates the track's triggers inside SHIFT AREA (BAR = the shown bar, ALL = the
+//     pattern) one step per detent (SEQ-036): command `seq.shift`.
+//   - CLEAR TRIGGERS asks first (the domain's destructive message, command `seq.confirmClear`); QUANTIZE zeroes the
+//     targets' offsets (all steps of the bar when none) without asking, with a toast (UID-758).
+// The pattern's cells and the playing step come from the "sequence" view (SequenceView.h); commands in Commands.md.
+// seq.shift and seq.triggerType have no catalogue row (v1 kept them as parameters): screen-local columns / state.
+#include "gui/screens/sequence/SequenceView.h"
+
+#include "gui/core/Layout.h"
+#include "gui/core/Owners.h"
+#include "gui/core/Touch.h"
+#include "gui/screens/Screens.h"
+#include "gui/screens/TrackInfo.h"
+#include "gui/theme/Draw.h"
+#include "gui/widgets/Button.h"
+#include "gui/widgets/ParamColumn.h"
+#include "gui/widgets/Segmented.h"
+#include "gui/widgets/StepGrid.h"
+#include "gui/widgets/StepRuler.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+
+namespace gui::screens
+{
+namespace
+{
+namespace L = layout;
+using Kind = hal::ControlEvent::Kind;
+
+constexpr RectF kTriggerType {16, 512, 472, 88}, kBar {504, 512, 488, 88}, kClear {1008, 512, 120, 88},
+    kQuantize {1144, 512, 120, 88};
+constexpr std::string_view kTypes[] = {"FULL", "HALF", "PARAM"};
+constexpr std::string_view kBars[] = {"BAR1", "BAR2", "BAR3", "BAR4"};
+constexpr std::string_view kColumnIds[3] = {"seq.offset", "seq.retriggerCount", "seq.retriggerSpeed"};
+constexpr int kTargetColumns = 3, kColShift = 3, kBarsMax = base::kStepsPerPattern / kStepsPerBar;
+constexpr double kLongPressMs = 500;
+constexpr std::uint16_t kBarMask = 0xFFFFu; // lint-ok: one bar's step bits
+
+int formatShift(const void*, float, char* buf, int n) noexcept // a relative control: each detent rotates one step
+{
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "\xE2\x80\xB9 \xE2\x80\xBA");
+}
+// Column 4: v1's seq.shift (relative; no model value behind it).
+const ColumnSpec kShiftColumn = [] {
+    ColumnSpec c;
+    c.label = "SHIFT";
+    c.kind = ColumnSpec::Kind::Integer;
+    c.minValue = -1000;
+    c.maxValue = 1000;
+    c.format = &formatShift;
+    return c;
+}();
+
+int segmentAt(RectF r, int count, float x, float y) noexcept
+{
+    if (! contains(r, x, y) || count <= 0)
+        return -1;
+    return std::clamp(static_cast<int>((x - r.x) / (r.w / static_cast<float>(count))), 0, count - 1);
+}
+
+class SequenceBody final : public Widget, public StripOwner
+{
+public:
+    explicit SequenceBody(const BodyArgs& a) noexcept : host_(a.host)
+    {
+        if (host_ != nullptr)
+            host_->command({"seq.showBar", 0, 0, 0}); // the body opens on BAR1 (the step keys follow)
+    }
+
+    RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
+
+    void build(DrawList& dl, const UiContext& ctx) const override
+    {
+        const_cast<SequenceBody*>(this)->sync(ctx.nowMs);
+        const auto& m = model(ctx.nowMs);
+        StepGrid::draw(dl, ctx, m);
+        StepRuler::draw(dl, ctx, m);
+
+        SegmentedModel type {kTypes, triggerType(), 0, "TRIGGER TYPE", 0, focus_ == 0};
+        Segmented::draw(dl, ctx, kTriggerType, type);
+        const int bars = barCount();
+        SegmentedModel bar {kBars, bar_ - 1, static_cast<std::uint32_t>(0xF & ~((1u << bars) - 1)), "BAR", 0,
+                            focus_ == 1};
+        Segmented::draw(dl, ctx, kBar, bar);
+        Button::draw(dl, ctx, kClear, {"CLEAR", ButtonStyle::Plain, false, pressed_ == 2, focus_ == 2, "TRIGGERS"});
+        Button::draw(dl, ctx, kQuantize, {"QUANTIZE", ButtonStyle::Plain, false, pressed_ == 3, focus_ == 3});
+    }
+
+    bool dirty(double) const override { return targets_ != 0 || (host_ != nullptr && host_->state().playing); }
+
+    bool handle(const hal::ControlEvent& e, UiContext& ctx) override
+    {
+        if (host_ == nullptr)
+            return false;
+        if (hal::isStep(e.control) && (e.kind == Kind::Press || e.kind == Kind::Release))
+        {
+            stepKey(hal::indexOf(e.control), e.kind == Kind::Press);
+            return true;
+        }
+        if (e.kind == Kind::Press && e.control >= hal::Control::Bar1 && e.control <= hal::Control::Bar4)
+        {
+            selectBar(static_cast<int>(e.control) - static_cast<int>(hal::Control::Bar1) + 1);
+            return true;
+        }
+        if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
+        {
+            focus_ = std::clamp(focus_ + e.value, 0, 3); // TRIGGER TYPE → BAR → CLEAR → QUANTIZE
+            return true;
+        }
+        if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
+        {
+            activate(focus_, -1);
+            return true;
+        }
+        if (touch::isTouch(e))
+            return touchAt(e, ctx);
+        return false;
+    }
+
+    // --- the knob strip (StripOwner): columns 1–3 on the targets, SHIFT ---
+    const ColumnSpec* stripSpec(std::string_view key) const override
+    {
+        return key == "seq.shift" ? &kShiftColumn : nullptr;
+    }
+    void stripColumn(int column, ParamColumnModel& c) const override
+    {
+        if (column >= kTargetColumns || targets_ == 0 || host_ == nullptr || host_->state().stepHeld > 0)
+            return;
+        float first = 0;
+        bool mixed = false;
+        int n = 0;
+        for (int i = 0; i < base::kStepsPerPattern; ++i)
+            if ((targets_ >> i & 1u) != 0)
+            {
+                const float v = targetValue(column, i);
+                if (n++ == 0)
+                    first = v;
+                else if (v != first)
+                    mixed = true;
+            }
+        c.value = first;
+        if (mixed)
+            c.valueText = "\xE2\x80\x94"; // — (UID-760)
+        else if (c.spec != nullptr)
+        {
+            auto& text = columnText_[static_cast<std::size_t>(column)];
+            const int len = c.spec->formatValue(first, text.data(), static_cast<int>(text.size()));
+            c.valueText = std::string_view(text.data(), static_cast<std::size_t>(std::max(0, len)));
+        }
+    }
+    long long stripSteps(int column, const ColumnSpec&, bool) const override
+    {
+        return column == kColShift ? 0 : -1; // SHIFT moves the steps one place per detent
+    }
+    bool stripTurn(int column, const ColumnSpec& spec, int detents, bool fine) override
+    {
+        if (host_ == nullptr || host_->state().stepHeld > 0)
+            return false; // hold + turn: the shell writes the held step's lock
+        const int track = host_->state().selectedTrack - 1;
+        if (column == kColShift) // SHIFT (SEQ-036)
+        {
+            const bool all = std::lround(trackParam(*host_, "seq.shiftArea", track + 1, 1)) != 0;
+            host_->command({"seq.shift", track, all ? -1 : bar_ - 1, detents});
+            return true;
+        }
+        if (column >= kTargetColumns || targets_ == 0)
+            return false; // no target: the shell edits the track value
+        // The targets' new values: OFF SET relative to each target's own, counts and speeds stepped from the first.
+        const std::string_view key = kColumnIds[static_cast<std::size_t>(column)];
+        const auto scope = host_->state().trackScope();
+        float first = 0;
+        bool seen = false;
+        for (int i = 0; i < base::kStepsPerPattern; ++i)
+            if ((targets_ >> i & 1u) != 0)
+            {
+                const float own = targetValue(column, i);
+                if (! seen)
+                    first = own, seen = true;
+                host_->values().setLock(key, scope, i + 1, spec.step(column == 0 ? own : first, detents, fine));
+            }
+        return true;
+    }
+
+private:
+    const SequenceView& view() const noexcept
+    {
+        static const SequenceView kEmpty {}; // rt-ok: message-thread constant, the empty pattern
+        const auto* v = host_ != nullptr ? host_->viewAs<SequenceView>("sequence") : nullptr;
+        return v != nullptr ? *v : kEmpty;
+    }
+    int barCount() const noexcept
+    {
+        return std::clamp((view().length + kStepsPerBar - 1) / kStepsPerBar, 1, kBarsMax);
+    }
+    int firstStep() const noexcept { return (bar_ - 1) * kStepsPerBar; }
+    // TRIGGER TYPE: v1's project parameter seq.triggerType, read through the ParamSource when it knows the key (no
+    // catalogue row yet), else kept by the body; the domain hears every change (`seq.triggerType`).
+    int triggerType() const
+    {
+        if (host_ != nullptr && host_->values().spec("seq.triggerType") != nullptr)
+            return std::clamp(static_cast<int>(std::lround(host_->values().get("seq.triggerType", 0))), 0, 2);
+        return triggerType_;
+    }
+    void setTriggerType(int type)
+    {
+        triggerType_ = type;
+        if (host_->values().spec("seq.triggerType") != nullptr)
+            host_->values().set("seq.triggerType", 0, static_cast<float>(type));
+        host_->command({"seq.triggerType", type, 0, 0});
+    }
+
+    // The grid model now.
+    const StepGridModel& model(double nowMs) const
+    {
+        auto& m = model_;
+        if (host_ == nullptr)
+            return m;
+        auto& h = *host_;
+        const auto& st = h.state();
+        const auto& v = view();
+        const int t = st.selectedTrack;
+        m.track = t;
+        m.length = v.length;
+        if (bar_ > barCount())
+            bar_ = barCount();
+        m.bar = bar_;
+        m.colour = theme::trackColour(padColour(h, t));
+        m.muted = st.tracks[static_cast<std::size_t>((t - 1) & (base::kTracks - 1))].muted;
+        for (int n = 0; n < kStepsPerBar; ++n)
+            m.cells[static_cast<std::size_t>(n)] = v.cells[static_cast<std::size_t>(firstStep() + n)];
+        m.targets = static_cast<std::uint16_t>(targets_ >> firstStep() & kBarMask);
+        const bool phase = std::fmod(nowMs, 500.0) < 250.0; // target marks flash at 2 Hz (UID-755)
+        m.flashing = phase ? m.targets : 0;
+        m.heldStep = st.stepHeld;
+        m.playStep = 0;
+        m.playFraction = 0;
+        if (st.playing && v.playStep > 0 && (v.playStep - 1) / kStepsPerBar == bar_ - 1)
+        {
+            m.playStep = (v.playStep - 1) % kStepsPerBar + 1;
+            m.playFraction = v.playFraction;
+        }
+        return m;
+    }
+
+    // Step i's (0-based) value of column k: its lock, else the track value (SEQ-038).
+    float targetValue(int k, int step) const
+    {
+        const std::string_view key = kColumnIds[static_cast<std::size_t>(k)];
+        const auto scope = host_->state().trackScope();
+        float v = 0;
+        if (host_->values().lockOf(key, scope, step + 1, v))
+            return v;
+        return host_->values().get(key, scope);
+    }
+
+    // --- step keys / cells ---
+    void stepKey(int n, bool down)
+    {
+        if (down)
+        {
+            pressStep_ = n;
+            for (int k = 0; k < kTargetColumns; ++k)
+                pressLocked_[static_cast<std::size_t>(k)] = lockNow(k, n, pressLock_[static_cast<std::size_t>(k)]);
+            return;
+        }
+        if (n != pressStep_)
+            return;
+        pressStep_ = 0;
+        for (int k = 0; k < kTargetColumns; ++k) // hold + turn made a lock: no target toggle (UID-759)
+        {
+            float v = 0;
+            const bool locked = lockNow(k, n, v);
+            if (locked != pressLocked_[static_cast<std::size_t>(k)] ||
+                (locked && v != pressLock_[static_cast<std::size_t>(k)]))
+                return;
+        }
+        toggleTarget(n);
+    }
+    bool lockNow(int k, int n, float& v) const
+    {
+        return host_->values().lockOf(kColumnIds[static_cast<std::size_t>(k)], host_->state().trackScope(), firstStep() + n, v);
+    }
+    void toggleTarget(int n) { targets_ ^= std::uint64_t {1} << (firstStep() + n - 1); }
+    void selectBar(int b)
+    {
+        if (b >= 1 && b <= barCount())
+        {
+            bar_ = b; // bars past the length stay disabled (UID-754)
+            host_->command({"seq.showBar", b - 1, 0, 0});
+        }
+    }
+
+    // --- bottom row ---
+    void activate(int control, int segment)
+    {
+        switch (control)
+        {
+        case 0:
+            setTriggerType(segment >= 0 ? segment : (triggerType() + 1) % 3);
+            break;
+        case 1:
+            selectBar(segment >= 0 ? segment + 1 : bar_ % barCount() + 1);
+            break;
+        case 2:
+            askClear();
+            break;
+        case 3:
+            quantize();
+            break;
+        default:
+            break;
+        }
+        focus_ = control;
+    }
+
+    // The steps an action works on: the shown bar's targets, else every step of the bar (bit n = step n + 1).
+    std::uint16_t barSteps() const noexcept
+    {
+        const auto shown = static_cast<std::uint16_t>(targets_ >> firstStep() & kBarMask);
+        return shown != 0 ? shown : kBarMask;
+    }
+
+    void askClear()
+    {
+        const auto& v = view();
+        const auto mask = barSteps();
+        int triggers = 0;
+        for (int n = 0; n < kStepsPerBar; ++n)
+            triggers += (mask >> n & 1u) != 0 &&
+                                v.cells[static_cast<std::size_t>(firstStep() + n)].kind != StepKind::Empty
+                            ? 1
+                            : 0;
+        if (triggers == 0)
+        {
+            host_->showToast("No triggers to clear");
+            return;
+        }
+        // The domain asks "Clear N triggers on track T, bar B?" (CANCEL / CLEAR) and clears on CLEAR.
+        host_->command({"seq.confirmClear", host_->state().selectedTrack - 1, bar_ - 1, mask});
+    }
+
+    void quantize()
+    {
+        const auto& v = view();
+        const auto mask = barSteps();
+        int moved = 0;
+        for (int n = 0; n < kStepsPerBar; ++n)
+        {
+            const auto& c = v.cells[static_cast<std::size_t>(firstStep() + n)];
+            moved += (mask >> n & 1u) != 0 && c.kind != StepKind::Empty && c.offset24 != 0 ? 1 : 0;
+        }
+        host_->command({"seq.quantize", host_->state().selectedTrack - 1, bar_ - 1, mask});
+        char text[48];
+        std::snprintf(text, sizeof text, "Quantized %d trigger%s", moved, moved == 1 ? "" : "s");
+        host_->showToast(text);
+    }
+
+    bool touchAt(const hal::ControlEvent& e, UiContext& ctx)
+    {
+        const float x = touch::x(e), y = touch::y(e);
+        if (e.value == touch::kUp)
+        {
+            if (touchStep_ > 0)
+            {
+                if (heldByTouch_)
+                {
+                    if (host_->state().stepHeld == touchStep_)
+                        host_->state().stepHeld = 0;
+                }
+                else
+                    toggleTarget(touchStep_);
+            }
+            touchStep_ = 0;
+            heldByTouch_ = false;
+            pressed_ = -1;
+            return true;
+        }
+        if (e.value != touch::kDown)
+            return false;
+        if (const int n = StepGrid::stepAt(x, y); n > 0)
+        {
+            touchStep_ = n;
+            touchAtMs_ = ctx.nowMs;
+            heldByTouch_ = false;
+            return true;
+        }
+        if (const int seg = segmentAt(kTriggerType, 3, x, y); seg >= 0)
+            activate(0, seg);
+        else if (const int b = segmentAt(kBar, kBarsMax, x, y); b >= 0)
+            activate(1, b);
+        else if (contains(kClear, x, y))
+        {
+            pressed_ = 2;
+            activate(2, -1);
+        }
+        else if (contains(kQuantize, x, y))
+        {
+            pressed_ = 3;
+            activate(3, -1);
+        }
+        else
+            return false;
+        return true;
+    }
+
+    // --- per frame: long-press hold ---
+    void sync(double nowMs)
+    {
+        if (host_ == nullptr)
+            return;
+        if (touchStep_ > 0 && ! heldByTouch_ && nowMs - touchAtMs_ >= kLongPressMs)
+        {
+            heldByTouch_ = true;
+            host_->state().stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
+        }
+    }
+
+    ScreenHost* host_;
+    mutable StepGridModel model_ {};
+    mutable int bar_ = 1;
+    std::uint64_t targets_ = 0; // bit s = pattern step s (0-based) is a target
+    int triggerType_ = 0;       // FULL (SEQ-011: the type step entry writes), without a seq.triggerType value
+    int focus_ = 0;             // TRIGGER TYPE has the focus on entry (mockup)
+    int pressed_ = -1;
+    int pressStep_ = 0;
+    std::array<bool, kTargetColumns> pressLocked_ {};
+    std::array<float, kTargetColumns> pressLock_ {};
+    int touchStep_ = 0;
+    double touchAtMs_ = 0;
+    bool heldByTouch_ = false;
+    mutable std::array<std::array<char, 24>, kTargetColumns> columnText_ {};
+};
+
+std::unique_ptr<Widget> makeSequenceBody(const ScreenSpec&, const BodyArgs& a)
+{
+    return std::make_unique<SequenceBody>(a);
+}
+} // namespace
+
+void registerSequence(ScreenRegistry& screens, BodyRegistry& bodies)
+{
+    bodies.add("StepGrid", &makeSequenceBody);
+    screens.add(ScreenSpec {.id = "track.sequence",
+                            .title = "SEQUENCE",
+                            .parent = "track.menu",
+                            .body = BodyTemplate::Grid,
+                            .contextBar = ContextBarKind::TrackContext,
+                            .rail = {},
+                            .bodyComponent = "StepGrid",
+                            .strip = {"SEQUENCE",
+                                      {"seq.offset", "seq.retriggerCount", "seq.retriggerSpeed", "seq.shift",
+                                       "seq.shiftArea", "seq.transpose"},
+                                      1u << 3}}); // separator before column 4 (KnobStrip groupMask)
+}
+} // namespace gui::screens

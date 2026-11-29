@@ -15,7 +15,7 @@
 // its slot stays alive until its tail has faded, whatever the slot's retire grace period at the device rate.
 #pragma once
 
-#include "core/audio/SampleBuffer.h"
+#include "dsp/SampleBuffer.h"
 #include "engine/voice/InterpKernels.h"
 #include "engine/voice/Interpolators.h"
 #include "engine/voice/PlaybackParams.h"
@@ -23,23 +23,23 @@
 namespace engine::voice
 {
 using kernels::Fixed;
-using SampleBuffer = core::audio::SampleBuffer;
+using SampleBuffer = dsp::SampleBuffer;
 
 constexpr int kSeamFrames = 64; // PLY-011
 
 struct Head
 {
     const SampleBuffer* buf = nullptr;
-    Fixed d = 0;                // direction-normalised position
+    Fixed d = 0;              // direction-normalised position
     Fixed step = kernels::kOne; // |rate| > 0
-    int dir = 1;                // +1 forward, −1 reverse
-    Fixed stopD = 0;            // non-looping end (exclusive)
-    Fixed loopEndD = 0;         // looping: wrap boundary
-    Fixed loopLen = 0;          // loop length (Q32.32)
-    Fixed xfade = 0;            // seam crossfade length in source frames (Q32.32), 0 = hard loop
+    int dir = 1;              // +1 forward, −1 reverse
+    Fixed stopD = 0;          // non-looping end (exclusive)
+    Fixed loopEndD = 0;       // looping: wrap boundary
+    Fixed loopLen = 0;        // loop length (Q32.32)
+    Fixed xfade = 0;          // seam crossfade length in source frames (Q32.32), 0 = hard loop
     bool loop = false, xfadeSilent = false;
     bool active = false;
-    bool finished = false; // a non-looping region reached its end
+    bool finished = false;    // a non-looping region reached its end
     InterpolatorKind interp = InterpolatorKind::Hermite4;
     // Voice-internal gain: while fadeLeft > 0, frame j of the next ones plays at (fadeLeft − 1 − j)·delta (a linear
     // fade that reaches exactly 0); `gain` is always the current gain (fadeLeft·delta while fading).

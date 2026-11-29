@@ -1,0 +1,215 @@
+#include "surface/PadModes.h"
+
+#include "surface/ShellPort.h"
+
+namespace surface
+{
+namespace
+{
+using domain::PadMode;
+
+PadMode modeOf(hal::Control key) noexcept
+{
+    switch (key)
+    {
+    case hal::Control::PadModeTrack: return PadMode::Track;
+    case hal::Control::PadModeMute: return PadMode::Mute;
+    case hal::Control::PadModeSlice: return PadMode::Slice;
+    case hal::Control::PadModeScale: return PadMode::Scale;
+    default: return PadMode::Play;
+    }
+}
+} // namespace
+
+PadModes::PadModes(domain::Performer& perf, ShellPort& shell) noexcept : perf_(perf), shell_(shell)
+{
+    lastHit_.fill(-1e12);
+    lastPadHit_.fill(-1e12);
+}
+
+void PadModes::setModeHoldMs(double ms) noexcept
+{
+    if (ms == holdMs_)
+        return;
+    holdMs_ = ms < 0 ? 0 : ms;
+    heldMode_ = PadMode::Play;
+}
+
+void PadModes::post()
+{
+    perf_.setPadMode(muteDown_ ? PadMode::Mute : mode_);
+}
+
+bool PadModes::selectedIsNoteTrack() const noexcept
+{
+    return perf_.track(perf_.currentScene(), shell_.selectedTrack()).noteTrack;
+}
+
+void PadModes::sync()
+{
+    // "SLICE mode cannot be used for MIDI tracks" (manual p.49): a note track selected while it is on ends it.
+    if ((mode_ == PadMode::Slice || (muteDown_ && modeBeforeMute_ == PadMode::Slice)) && selectedIsNoteTrack())
+    {
+        if (mode_ == PadMode::Slice)
+            mode_ = PadMode::Play;
+        if (modeBeforeMute_ == PadMode::Slice)
+            modeBeforeMute_ = PadMode::Play;
+        post();
+    }
+    const int s = shell_.selectedTrack();
+    if (s == postedSelection_)
+        return;
+    postedSelection_ = s;
+    perf_.setSelected(s);
+}
+
+void PadModes::select(int track)
+{
+    shell_.selectTrack(track);
+    sync();
+}
+
+void PadModes::onModeKey(PadMode m)
+{
+    if (m == PadMode::Slice && mode_ != PadMode::Slice && selectedIsNoteTrack())
+        return; // manual p.49
+    mode_ = (m == mode_ || m == PadMode::Play) ? PadMode::Play : m; // UI-104: the lit key turns its mode off
+    if (muteDown_ && m != PadMode::Mute)
+        modeBeforeMute_ = mode_; // another mode key while MUTE is held: the release keeps it
+    post();
+}
+
+bool PadModes::modeKey(hal::Control key, bool pressed, double nowMs)
+{
+    const PadMode m = modeOf(key);
+    if (m == PadMode::Play)
+        return false;
+    if (m == PadMode::Mute)
+    {
+        onMuteKey(pressed, nowMs);
+        return true;
+    }
+    if (! pressed)
+    {
+        if (heldMode_ == m)
+            heldMode_ = PadMode::Play; // let go before the hold time: no change
+        return true;
+    }
+    if (holdMs_ > 0)
+    {
+        heldMode_ = m;
+        heldSinceMs_ = nowMs;
+    }
+    else
+        onModeKey(m);
+    return true;
+}
+
+void PadModes::onMuteKey(bool pressed, double nowMs)
+{
+    if (pressed)
+    {
+        if (muteDown_)
+            return; // a repeated press without its release
+        muteDown_ = true;
+        soloUsed_ = false;
+        muteDownMs_ = nowMs;
+        modeBeforeMute_ = mode_;
+        if (holdMs_ > 0)
+        {
+            heldMode_ = PadMode::Mute;
+            heldSinceMs_ = nowMs;
+            post();
+        }
+        else
+            onModeKey(PadMode::Mute);
+        return;
+    }
+    if (! muteDown_)
+        return;
+    muteDown_ = false;
+    if (heldMode_ == PadMode::Mute)
+        heldMode_ = PadMode::Play;
+    if (soloUsed_)
+        mode_ = modeBeforeMute_; // a solo gesture, not a mode change
+    post();
+}
+
+void PadModes::tick(double nowMs)
+{
+    if (heldMode_ != PadMode::Play && nowMs - heldSinceMs_ >= holdMs_)
+    {
+        const auto m = heldMode_;
+        heldMode_ = PadMode::Play;
+        onModeKey(m);
+    }
+    sync();
+}
+
+void PadModes::hit(int track, int pad, double nowMs)
+{
+    lastHit_[static_cast<std::size_t>(track & (base::kTracks - 1))] = nowMs;
+    lastPadHit_[static_cast<std::size_t>(pad & (base::kPads - 1))] = nowMs;
+    shell_.trackHit(track, nowMs);
+}
+
+void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
+{
+    if (pad < 0 || pad >= base::kPads)
+        return;
+    sync();
+    if (! pressed)
+    {
+        perf_.padRelease(pad); // the engine releases what the press started
+        return;
+    }
+    if (muteDown_)
+    {
+        solo(pad, nowMs);
+        return;
+    }
+    switch (mode_)
+    {
+    case PadMode::Play:
+        select(pad); // pad n plays and selects track n
+        if (perf_.padPress(pad, velocity) > 0)
+            hit(pad, pad, nowMs);
+        break;
+    case PadMode::Track: select(pad); break; // no sound
+    case PadMode::Mute: perf_.toggleMute(perf_.currentScene(), pad); break;
+    case PadMode::Slice:
+    case PadMode::Scale:
+        if (perf_.padPress(pad, velocity) > 0)
+            hit(shell_.selectedTrack(), pad, nowMs);
+        break;
+    }
+}
+
+void PadModes::solo(int pad, double nowMs)
+{
+    (void) nowMs;
+    soloUsed_ = true;
+    if (heldMode_ == PadMode::Mute)
+        heldMode_ = PadMode::Play; // OVER 1sec: the held key no longer switches the mode
+    perf_.toggleSolo(perf_.currentScene(), pad);
+}
+
+void PadModes::muteOthers(int pad, double nowMs)
+{
+    (void) nowMs;
+    if (muteDown_)
+    {
+        soloUsed_ = true;
+        if (heldMode_ == PadMode::Mute)
+            heldMode_ = PadMode::Play;
+    }
+    perf_.muteOthers(perf_.currentScene(), pad);
+}
+
+void PadModes::pause(int pad, int velocity, double nowMs)
+{
+    (void) nowMs;
+    sync();
+    perf_.padPress(pad, velocity); // with SHIFT held the engine pauses that track (A p.89); the release pairs it
+}
+} // namespace surface

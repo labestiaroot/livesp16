@@ -1,101 +1,133 @@
-// Bench harness: clock, registry, run, report line (host and device; see Bench.h).
-#include "tests/bench/harness/Bench.h"
+// Bench harness: clock, registry, statistics, the report line and main (see Bench.h).
+#include "bench/harness/Bench.h"
 
-#include "core/util/Realtime.h"
+#include "base/os/Fpu.h"
+#include "base/os/Time.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-
-#if defined(__APPLE__)
-#include <mach/mach_time.h>
-#else
-#include <time.h>
-#endif
+#include <filesystem>
+#include <string>
+#include <system_error>
 
 namespace bench
 {
 namespace
 {
-constexpr int kMaxEntries = 1024;
+constexpr int kMaxEntries = 512;
 std::array<Entry, kMaxEntries>& table() noexcept
 {
-    static std::array<Entry, kMaxEntries> entries{};
+    static std::array<Entry, kMaxEntries> entries {};
     return entries;
 }
 int entries = 0;
+int mode = 1;
+std::string folder; // rt-ok: bench tool
+int overCount = 0;
 
-#if defined(__APPLE__)
-const mach_timebase_info_data_t timebase = []
+void writeJson(const Result& r)
 {
-    mach_timebase_info_data_t t{};
-    mach_timebase_info(&t);
-    return t;
-}();
-#endif
+    if (folder.empty())
+        return;
+    const std::string path = folder + "/" + r.name + ".json";
+    if (std::FILE* f = std::fopen(path.c_str(), "w"))
+    {
+        std::fprintf(f,
+                     "{\"name\":\"%s\",\"budget\":%.0f,\"median\":%.1f,\"p95\":%.1f,\"min\":%.1f,\"batch\":%llu,"
+                     "\"samples\":%d}\n",
+                     r.name, r.budgetCycles, r.medianCycles, r.p95Cycles, r.minCycles,
+                     static_cast<unsigned long long>(r.batch), r.samples);
+        std::fclose(f);
+    }
+}
 } // namespace
 
-std::uint64_t nowNs() noexcept
-{
-#if defined(__APPLE__)
-    const std::uint64_t ticks = mach_absolute_time();
-    if (timebase.numer == timebase.denom)
-        return ticks;
-    return ticks / timebase.denom * timebase.numer + ticks % timebase.denom * timebase.numer / timebase.denom;
-#else
-    timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
-    return static_cast<std::uint64_t>(ts.tv_sec) * 1000000000u + static_cast<std::uint64_t>(ts.tv_nsec);
-#endif
-}
+std::uint64_t nowNs() noexcept { return static_cast<std::uint64_t>(base::os::monotonicNs()); }
 
-Registrar::Registrar(const char* name, double budgetCycles, BenchFn fn, const char* file) noexcept
+Registrar::Registrar(const char* name, double budgetCycles, BenchFn fn) noexcept
 {
-    if (find(name) != nullptr || entries >= kMaxEntries)
+    if (entries >= kMaxEntries)
     {
-        std::fprintf(stderr, "bench: duplicate bench name or registry full: %s (%s)\n", name, file);
+        std::fprintf(stderr, "bench: registry full (%s)\n", name);
         std::abort();
     }
-    table()[static_cast<std::size_t>(entries++)] = Entry{name, budgetCycles, fn, file};
+    table()[static_cast<std::size_t>(entries++)] = Entry {name, budgetCycles, fn};
 }
 
-int count() noexcept
+Result State::result(const char* name, double budgetCycles) noexcept
 {
-    return entries;
-}
-const Entry& entry(int index) noexcept
-{
-    return table()[static_cast<std::size_t>(index)];
-}
-const Entry* find(const char* name) noexcept
-{
-    for (int i = 0; i < entries; ++i)
-        if (std::strcmp(table()[static_cast<std::size_t>(i)].name, name) == 0)
-            return &table()[static_cast<std::size_t>(i)];
-    return nullptr;
-}
-
-Result run(const Entry& e)
-{
-    core::rt::enableFlushToZero(); // the audio thread runs with FTZ; so do the benches
-    State state;
-    e.fn(state);
-    return state.result(e.name, e.budgetCycles);
+    Result r;
+    r.name = name;
+    r.budgetCycles = budgetCycles;
+    r.ran = count_ > 0;
+    if (! r.ran)
+        return r;
+    auto* first = samples_.data();
+    std::sort(first, first + count_);
+    r.minCycles = first[0];
+    r.medianCycles = first[count_ / 2];
+    r.p95Cycles = first[std::min(count_ - 1, (count_ * 95 + 99) / 100 - 1)];
+    r.batch = batch_;
+    r.samples = count_;
+    return r;
 }
 
-void format(const Result& r, char* buf, std::size_t size)
+State makeState() noexcept { return mode == 0 ? State(10000.0, 3, 0.05) : State(); }
+
+void record(const Result& r)
 {
     if (! r.ran)
     {
-        std::snprintf(buf, size, "BENCH %s budget=%.0f ERROR (the bench never called state.run)", r.name,
-                      r.budgetCycles);
+        std::printf("BENCH %s budget=%.0f did not run\n", r.name, r.budgetCycles);
+        ++overCount;
         return;
     }
     const double pct = r.budgetCycles > 0 ? 100.0 * r.medianCycles / r.budgetCycles : 0.0;
-    std::snprintf(buf, size,
-                  "BENCH %s budget=%.0f measured=%.1f (%.1f%% of budget) p95=%.1f min=%.1f cycles@1GHz batch=%llu "
-                  "samples=%d %s",
-                  r.name, r.budgetCycles, r.medianCycles, pct, r.p95Cycles, r.minCycles,
-                  static_cast<unsigned long long>(r.batch), r.samples, r.over() ? "OVER" : "OK");
+    std::printf("BENCH %s budget=%.0f measured=%.0f (%.0f%% of budget) p95=%.0f min=%.0f batch=%llu samples=%d %s\n",
+                r.name, r.budgetCycles, r.medianCycles, pct, r.p95Cycles, r.minCycles,
+                static_cast<unsigned long long>(r.batch), r.samples, r.over() ? "OVER" : "OK");
+    std::fflush(stdout);
+    writeJson(r);
+    if (r.over())
+        ++overCount;
 }
 } // namespace bench
+
+namespace
+{
+bool matches(const char* filter, const char* name)
+{
+    if (filter == nullptr || *filter == '\0')
+        return true;
+    const std::size_t n = std::strlen(filter);
+    if (filter[n - 1] == '*')
+        return std::strncmp(name, filter, n - 1) == 0;
+    return std::strcmp(filter, name) == 0;
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+    bench::mode = argc > 1 ? std::atoi(argv[1]) : 1;
+    bench::folder = argc > 2 ? argv[2] : "";
+    if (! bench::folder.empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(bench::folder, ec); // rt-ok: bench tool
+    }
+    const char* filter = argc > 3 ? argv[3] : nullptr;
+    base::os::setDenormalsFlushToZero(true); // the audio thread runs with FTZ; so do the benches
+    for (int i = 0; i < bench::entries; ++i)
+    {
+        const auto& e = bench::table()[static_cast<std::size_t>(i)];
+        if (! matches(filter, e.name))
+            continue;
+        bench::State st = bench::makeState();
+        e.fn(st);
+        bench::record(st.result(e.name, e.budgetCycles));
+    }
+    if (bench::overCount != 0)
+        std::printf("BENCH %d over budget%s\n", bench::overCount, bench::mode == 2 ? "" : " (not enforced in this mode)");
+    return bench::mode == 2 && bench::overCount != 0 ? 1 : 0;
+}

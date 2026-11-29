@@ -21,7 +21,9 @@ quantise units and retrigger speed, -1 "none" sentinels, int MIDI flags, $Ext0/%
 the research page's and the spec data model's names (the importer's [D] / [S] names).
 
 Description (all keys optional; scene / track / pattern / step numbers 1-based):
-  {"name": "Basic", "version": [1, 60], "schema": "observed",
+  {"name": "Basic", "version": [3, 1], "schema": "observed",       version = ProjectData versionNo, minorVersionNo:
+                                                                  the format (1.6x writes 3, 1), which also picks the
+                                                                  StepData layout; the Steps blobs are always layout 3
    "project": {"projectBpm": 124.0, ...},                         prop overrides on ProjectData (typed JSON values)
    "omitScenes": [16],                                            scenes left out of the file
    "defaultPatterns": 4,                                          PatternData0..N-1 per scene (default 4)
@@ -277,7 +279,7 @@ def build(desc, name):
         ("patternQuantizeUnit", P.I(packed(1, 1)) if obs else P.S("Pattern")),
         ("padQuantizeUnit", P.I(packed(1, 16)) if obs else P.S("Off")), ("padSequenceStart", P.B(False)), ("sceneIndex", P.I(0)),
         ("patternIndex", P.I(0)), ("projectFilePath", P.S(f"/mnt/emmc/{ROOT_FOLDER}/Projects/{name}.prj")),
-        ("versionNo", P.I(desc.get("version", [1, 60])[0])), ("minorVersionNo", P.I(desc.get("version", [1, 60])[1]))])
+        ("versionNo", P.I(desc.get("version", [3, 1])[0])), ("minorVersionNo", P.I(desc.get("version", [3, 1])[1]))])
     apply_props(proj, desc.get("project"))
     scenes = desc.get("scenes", {})
     omit = set(desc.get("omitScenes", []))
