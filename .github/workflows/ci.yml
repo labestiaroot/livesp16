@@ -106,7 +106,7 @@ jobs:
           max-size: 1G
       - name: Cross-build unit-armel and verify glibc / app-info
         run: |
-          CCACHE_HOST_DIR="${CCACHE_DIR:-$HOME/.cache/ccache}"
+          CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
           mkdir -p "$CCACHE_HOST_DIR"
           docker run --rm -v "${{ github.workspace }}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \

@@ -80,8 +80,15 @@ base::Result<void> PortManager::attach(int slot, std::unique_ptr<hal::MidiPort> 
     s->port = std::move(port);
     // A new producer / consumer on the slot's queues (the previous threads are gone).
     hub_.releasePort(slot);
+    MergeMsg stale {};
     for (auto& q : (*merge_)[static_cast<std::size_t>(slot)])
+    {
         q.releaseOwnership();
+        while (q.pop(stale))
+        {
+        }
+        q.releaseOwnership();
+    }
     for (auto& to : *merge_)
         to[static_cast<std::size_t>(slot)].releaseOwnership();
     Slot& ref = *s;
@@ -299,12 +306,6 @@ void PortManager::writerLoop(Slot& s) noexcept
     bool pollingOut = false, hwOn = false, hwTried = false;
     std::array<base::os::PollReady, 4> ready {};
     auto& queues = (*merge_)[slot];
-    // What a previous attachment left in the merge queues is stale.
-    MergeMsg m {};
-    for (auto& q : queues)
-        while (q.pop(m))
-        {
-        }
     std::array<MergeMsg, kSlots> held {};
     std::array<bool, kSlots> hasHeld {};
     int sysexOwner = -1; // the input whose SysEx is being collected (the others' SysEx waits)
