@@ -201,7 +201,7 @@ int run(hal::PlatformSettings settings)
     else
     {
         constexpr int kBufferFrames[] = {64, 128, 256, 512};
-        const float bufChoice = utility.get("audio.bufferSize", 2.0f);
+        const float bufChoice = utility.get("audio.bufferSize", 0);
         const int idx = std::isfinite(bufChoice) ? std::clamp(static_cast<int>(std::lround(bufChoice)), 0, 3) : 2;
         request.periodFrames = kBufferFrames[idx];
     }
