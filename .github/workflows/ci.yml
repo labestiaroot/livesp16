@@ -9,6 +9,12 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      export_toolchain:
+        description: "Pack and upload /opt/sp16 armel toolchain tarball for local WSL2 builds"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -42,13 +48,26 @@ jobs:
       - name: Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache
+      - name: Restore ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.preset }}
+          max-size: 1G
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --build --preset ${{ matrix.preset }}
+          ccache -s
       - name: Unit tests
-        run: ctest --preset ${{ matrix.preset }}
+        run: |
+          ctest --preset ${{ matrix.preset }} -LE "^unit:(midi|sync)$" --parallel "$(nproc)"
+          ctest --preset ${{ matrix.preset }} -L "^unit:(midi|sync)$"
       - name: Boot smoke (2 s, tone into a WAV file)
         run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none
 
@@ -80,13 +99,24 @@ jobs:
           tags: sp16-toolchain:v2-gcc13
           cache-from: type=gha,scope=toolchain-v2
           cache-to: type=gha,mode=max,scope=toolchain-v2
+      - name: Restore ccache (unit-armel)
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: unit-armel
+          max-size: 1G
       - name: Cross-build unit-armel and verify glibc / app-info
         run: |
-          docker run --rm -v "${{ github.workspace }}":/w -w /w \
-            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" sp16-toolchain:v2-gcc13 sh -ec '
-            trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables 2>/dev/null || true" EXIT
-            cmake --preset unit-armel
+          CCACHE_HOST_DIR="${CCACHE_DIR:-$HOME/.cache/ccache}"
+          mkdir -p "$CCACHE_HOST_DIR"
+          docker run --rm -v "${{ github.workspace }}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
+            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
+            sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
+            cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             cmake --build --preset unit-armel -j"$(nproc)"
+            ccache -s
             sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
             python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
       - name: Upload armel binary
@@ -94,4 +124,21 @@ jobs:
         with:
           name: armel-binary
           path: deliverables/unit-armel/livesp16
+          if-no-files-found: error
+      - name: Pack /opt/sp16 toolchain tarball (on-demand)
+        if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
+        run: |
+          docker run --rm -v "${{ github.workspace }}":/w -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown \$HOST_UID:\$HOST_GID /w/sp16-toolchain-v2-gcc13.tar.zst 2>/dev/null || true" EXIT
+            tar -I "zstd -T0 -6" -cf /w/sp16-toolchain-v2-gcc13.tar.zst -C /opt sp16
+            ls -lh /w/sp16-toolchain-v2-gcc13.tar.zst'
+      - name: Upload /opt/sp16 toolchain tarball
+        if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: sp16-toolchain-linux-x86_64
+          path: sp16-toolchain-v2-gcc13.tar.zst
+          retention-days: 7
           if-no-files-found: error

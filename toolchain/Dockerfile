@@ -52,7 +52,7 @@ RUN mkdir build-gcc && cd build-gcc \
 FROM ${DEBIAN}
 # qemu-user runs the ARM unit tests against the sysroot's glibc (scripts/armel-check.sh).
 RUN apt-get update && apt-get install -y --no-install-recommends make cmake ninja-build pkg-config file python3 git \
-      ca-certificates libgmp10 libmpfr6 libmpc3 qemu-user libegl-dev && rm -rf /var/lib/apt/lists/*
+      ca-certificates libgmp10 libmpfr6 libmpc3 qemu-user libegl-dev ccache zstd && rm -rf /var/lib/apt/lists/*
 COPY --from=gcc /opt/sp16 /opt/sp16
 # Khronos EGL headers (arch-independent). Headers only: the program never links libEGL.
 RUN cp -r /usr/include/EGL /usr/include/KHR /opt/sp16/sysroot/usr/include/
