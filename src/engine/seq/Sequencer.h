@@ -50,10 +50,11 @@
 
 namespace engine::seq
 {
-struct RecordPitch // a pitched hit's semitones (EngineEvent::pitched / semitones)
+struct RecordPitch // a pitched hit's semitones and/or slice lock index (EngineEvent::pitched / semitones / slice)
 {
     bool pitched = false;
     std::int8_t semitones = 0;
+    std::int8_t slice = -1;
 };
 
 class Sequencer final : public notes::LiveHitSink

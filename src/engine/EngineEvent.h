@@ -31,6 +31,7 @@ struct EngineEvent
     // the recorder stores them as the step's PITCH lock (SEQ-041: the step replays what was heard).
     std::int8_t semitones = 0;
     bool pitched = false;
+    std::int8_t slice = -1; // RecordedHit: slice lock index (0–63) of a SLICE-mode hit; −1 = none
     // RecordedHit / ErasedStep: the pattern the engine recorded into (−1 = not said: the UI's current one). A hit heard
     // before a pattern switch goes to the pattern that was playing.
     std::int8_t scene = -1, pattern = -1;
