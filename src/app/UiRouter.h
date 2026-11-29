@@ -31,6 +31,7 @@ class CommandBus;
 namespace hal
 {
 class AnalogLoop;
+class AudioDevice;
 class KeyBindings;
 class Platform;
 }
@@ -71,6 +72,7 @@ struct AppContext
     PowerHost* power = nullptr;            // SCREEN SAVER / AUTO STANDBY / LCD BRIGHTNESS (null: tests)
     PluginHost* plugins = nullptr;         // PLUGIN tracks' CLAP host (null: plugins=0, tests)
     hal::AnalogLoop* analogLoop = nullptr; // the unit's analog filter board (null: a computer, tests)
+    const hal::AudioDevice* audio = nullptr; // the master audio device (null: no device, tests)
     gui::ScreenHost* host = nullptr;
     std::function<void()> exitToBootmenu;
     // The UI's selection (1-based track / scene / pattern as UiState holds them).

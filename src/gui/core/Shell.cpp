@@ -378,7 +378,7 @@ void Shell::updateFrameModels(double nowMs)
 {
     const auto& s = nav_.current();
     statusRow_.set({nav_.breadcrumb(), state_.playing, state_.recArmed || state_.samplerRec, state_.midiInAtMs,
-                    state_.midiOutAtMs, state_.syncBadge, state_.syncLost, {}, false,
+                    state_.midiOutAtMs, state_.syncBadge, state_.syncLost, state_.cpu.view(), state_.cpuHigh,
                     state_.padMuteView, muteModeSummary()});
     drawnPadMuteView_ = state_.padMuteView;
     ContextBarModel cb = contextBar_.model();

@@ -417,6 +417,7 @@ int run(hal::PlatformSettings settings)
         context.power = &power;
         context.plugins = plugins.get();
         context.analogLoop = audio ? audio->analogLoop() : nullptr;
+        context.audio = audio.get();
         if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
             context.exitToBootmenu = [&loop, &powerOff]
             {
@@ -469,6 +470,42 @@ int run(hal::PlatformSettings settings)
                       audio->format().periods, static_cast<unsigned long long>(s.periods),
                       static_cast<unsigned long long>(s.xruns), static_cast<double>(s.load) * 100.0, audio->lost() ? " (lost)" : "");
         return std::string(text);
+    });
+    base::os::ProcStatSample prevCpuStat {};
+    bool hasPrevCpuStat = base::os::readProcStat(prevCpuStat);
+    console.add("cpu", "audio DSP load and per-core CPU usage", [&](std::string_view) {
+        std::string out;
+        char buf[128];
+        if (audio)
+        {
+            const auto s = audio->stats();
+            std::snprintf(buf, sizeof buf, "audio load %.1f%%, xruns %llu, dsp=%d",
+                          static_cast<double>(s.load) * 100.0, static_cast<unsigned long long>(s.xruns),
+                          engine->dspHelperActive() ? 1 : 0);
+        }
+        else
+            std::snprintf(buf, sizeof buf, "audio none, dsp=%d", engine->dspHelperActive() ? 1 : 0);
+        out = buf;
+        base::os::ProcStatSample cur {};
+        if (base::os::readProcStat(cur))
+        {
+            if (! hasPrevCpuStat)
+            {
+                prevCpuStat = cur;
+                hasPrevCpuStat = true;
+            }
+            const auto loads = base::os::computeCoreLoads(prevCpuStat, cur);
+            prevCpuStat = cur;
+            std::snprintf(buf, sizeof buf, ", total %d%%", loads.overall);
+            out += buf;
+            for (int i = 0; i < loads.count; ++i)
+            {
+                std::snprintf(buf, sizeof buf, " C%d:%d%%", i, loads.percent[static_cast<std::size_t>(i)]);
+                out += buf;
+            }
+        }
+        out += '\n';
+        return out;
     });
     console.add("devices", "list the audio devices", [&](std::string_view) {
         std::string out;
