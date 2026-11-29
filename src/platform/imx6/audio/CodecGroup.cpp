@@ -308,13 +308,7 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float 
     float* r = buffers_.input(firstInput + 1);
     if (avail >= period && snd_pcm_readi(pcm, bytes, static_cast<snd_pcm_uframes_t>(period)) == period)
     {
-        io::unpackS24(bytes, static_cast<int>(period), l, r);
-        if (gain != 1.0f) // the FILTER RETURN's unity calibration (CodecOptions::returnGain)
-            for (snd_pcm_sframes_t i = 0; i < period; ++i)
-            {
-                l[i] *= gain;
-                r[i] *= gain;
-            }
+        io::unpackS24(bytes, static_cast<int>(period), gain, l, r);
         lastCap_[static_cast<std::size_t>(firstInput)] = l[period - 1];
         lastCap_[static_cast<std::size_t>(firstInput + 1)] = r[period - 1];
         return;

@@ -32,6 +32,8 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
 void packS24(const float* left, const float* right, int frames, float gain, std::int32_t* interleaved) noexcept;
 // Interleaved stereo S24_LE → a planar pair.
 void unpackS24(const std::int32_t* interleaved, int frames, float* left, float* right) noexcept;
+// Interleaved stereo S24_LE → a planar pair, × gain.
+void unpackS24(const std::int32_t* interleaved, int frames, float gain, float* left, float* right) noexcept;
 
 // The HP CUTOFF control voltage: the 12-bit DAC code (DAC7811 on /dev/dac_spi4.0) of afs.hpCutoff 0…1023, kept in
 // the board's calibrated span 4…3276: 4 + 3272·(i/1023)³ (v1 AnalogBoard, an exponential-looking sweep in Hz).
