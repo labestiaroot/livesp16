@@ -6,6 +6,7 @@
 #include "app/views/Areas.h"
 
 #include "base/rt/RealtimeContract.h"
+#include "base/threads/ThreadMap.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "gui/screens/arranger/ArrangerView.h"
@@ -150,4 +151,58 @@ TEST_CASE("EngineHost: the unit's codec group maps PHONES, FILTER SEND and the f
     const app::EngineHost partial {10, 2, 44100.0, app::EngineHost::ChannelMap::UnitCodecs}; // no loop PCM
     CHECK(partial.outputPairs() == 5);
     CHECK(partial.inputChannels() == 2);
+}
+
+TEST_CASE("EngineHost: startDspHelper lifecycle, idempotency, repeated start/stop and zero-block destruction",
+          "[app][engine][forkjoin]")
+{
+    const auto map = base::threads::desktopThreadMap();
+
+    // 1. Destruction immediately after startDspHelper with zero blocks rendered must never hang or crash.
+    {
+        app::EngineHost host {2, 0, 44100.0};
+        CHECK_FALSE(host.dspHelperActive());
+        REQUIRE(host.startDspHelper(map));
+        CHECK(host.dspHelperActive());
+        // Calling startDspHelper again while already active is idempotent.
+        CHECK(host.startDspHelper(map));
+        CHECK(host.dspHelperActive());
+    }
+
+    // 2. Repeated startDspHelper / stopDspHelper cycles with and without rendering blocks.
+    {
+        app::EngineHost host {2, 0, 44100.0};
+        for (int cycle = 0; cycle < 4; ++cycle)
+        {
+            CHECK_FALSE(host.dspHelperActive());
+            REQUIRE(host.startDspHelper(map));
+            CHECK(host.dspHelperActive());
+            CHECK(host.startDspHelper(map));
+
+            if (cycle % 2 == 1)
+            {
+                std::vector<float> outL(engine::kBlockFrames, 1.0f);
+                std::vector<float> outR(engine::kBlockFrames, 1.0f);
+                std::array<float*, 2> outs {outL.data(), outR.data()};
+                hal::AudioIO io {};
+                io.outputs = outs;
+                io.frames = engine::kBlockFrames;
+                io.periodIndex = static_cast<std::uint64_t>(cycle);
+                {
+                    base::rt::ScopedRealtimeThread rt;
+                    host.process(io);
+                }
+                for (float v : outL)
+                    REQUIRE(v == 0.0f);
+                for (float v : outR)
+                    REQUIRE(v == 0.0f);
+            }
+
+            host.stopDspHelper();
+            CHECK_FALSE(host.dspHelperActive());
+            // Repeated stopDspHelper while already stopped must be safe.
+            host.stopDspHelper();
+            CHECK_FALSE(host.dspHelperActive());
+        }
+    }
 }

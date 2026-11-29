@@ -216,6 +216,99 @@ TEST_CASE("Cpu: counts and features")
     REQUIRE(stampNs() >= a);
 }
 
+TEST_CASE("Cpu: parseProcStat and computeCoreLoads handle 4-core i.MX6Q fixtures, zero-delta and counter wrap",
+          "[base_os][cpu]")
+{
+    constexpr std::string_view kPrevStat =
+        "cpu  1000 0 200 2800 0 0 0 0 0 0\n"
+        "cpu0 100 0 0 900 0 0 0 0 0 0\n"
+        "cpu1 200 50 50 700 0 0 0 0 0 0\n"
+        "cpu2 500 0 0 500 0 0 0 0 0 0\n"
+        "cpu3 100 0 0 900 0 0 0 0 0 0\n"
+        "intr 12345 0 0 0\n"
+        "ctxt 67890\n"
+        "btime 1700000000\n"
+        "processes 420\n"
+        "procs_running 2\n"
+        "procs_blocked 0\n"
+        "softirq 99 10 20 0\n";
+
+    constexpr std::string_view kCurStat =
+        "cpu  2550 0 400 5050 0 0 0 0 0 0\n"
+        "cpu0 100 0 0 1900 0 0 0 0 0 0\n"
+        "cpu1 600 50 150 1200 0 0 0 0 0 0\n"
+        "cpu2 1400 0 100 500 0 0 0 0 0 0\n"
+        "cpu3 300 0 50 1650 0 0 0 0 0 0\n"
+        "intr 22345 0 0 0\n"
+        "ctxt 99999\n"
+        "btime 1700000000\n";
+
+    const ProcStatSample prev = parseProcStat(kPrevStat);
+    const ProcStatSample cur = parseProcStat(kCurStat);
+    REQUIRE(prev.count == 4);
+    REQUIRE(cur.count == 4);
+    REQUIRE(prev.aggBusy == 1200);
+    REQUIRE(prev.aggTotal == 4000);
+    REQUIRE(cur.aggBusy == 2950);
+    REQUIRE(cur.aggTotal == 8000);
+
+    const CoreLoads loads = computeCoreLoads(prev, cur);
+    REQUIRE(loads.count == 4);
+    CHECK(loads.percent[0] == 0);
+    CHECK(loads.percent[1] == 50);
+    CHECK(loads.percent[2] == 100);
+    CHECK(loads.percent[3] == 25);
+    CHECK(loads.overall == 44);
+
+    // Zero-delta (cur == prev) must not divide by zero and must return 0% everywhere.
+    const CoreLoads zeroDelta = computeCoreLoads(cur, cur);
+    REQUIRE(zeroDelta.count == 4);
+    CHECK(zeroDelta.overall == 0);
+    for (int c = 0; c < zeroDelta.count; ++c)
+        CHECK(zeroDelta.percent[static_cast<std::size_t>(c)] == 0);
+
+    // Out-of-order / wrapped counters must clamp cleanly to [0, 100] with no unsigned underflow.
+    ProcStatSample wrapped = cur;
+    wrapped.total[0] = prev.total[0] - 10;      // curTotal < prevTotal -> 0%
+    wrapped.busy[1] = prev.busy[1] - 5;         // curBusy < prevBusy -> 0%
+    wrapped.busy[2] = prev.busy[2] + 5000;      // db > dt -> clamped to 100%
+    wrapped.aggTotal = prev.aggTotal - 1;       // cur.aggTotal < prev.aggTotal -> 0%
+    const CoreLoads wrappedLoads = computeCoreLoads(prev, wrapped);
+    REQUIRE(wrappedLoads.count == 4);
+    CHECK(wrappedLoads.percent[0] == 0);
+    CHECK(wrappedLoads.percent[1] == 0);
+    CHECK(wrappedLoads.percent[2] == 100);
+    CHECK(wrappedLoads.percent[3] == 25);
+    CHECK(wrappedLoads.overall == 0);
+    for (int c = 0; c < wrappedLoads.count; ++c)
+    {
+        CHECK(wrappedLoads.percent[static_cast<std::size_t>(c)] >= 0);
+        CHECK(wrappedLoads.percent[static_cast<std::size_t>(c)] <= 100);
+    }
+
+    // Without aggregate `cpu ` line, overall falls back to rounded mean of per-core percentages.
+    ProcStatSample prevNoAgg = prev;
+    ProcStatSample curNoAgg = cur;
+    prevNoAgg.aggBusy = prevNoAgg.aggTotal = 0;
+    curNoAgg.aggBusy = curNoAgg.aggTotal = 0;
+    const CoreLoads meanLoads = computeCoreLoads(prevNoAgg, curNoAgg);
+    CHECK(meanLoads.overall == 44);
+
+    // Malformed / empty input and cores >= kMaxStatCores are safely ignored.
+    const ProcStatSample empty = parseProcStat("intr 1 2 3\ncpu8 10 0 10 80\ncpu0 1 2\n");
+    CHECK(empty.count == 0);
+    CHECK(empty.aggTotal == 0);
+
+#if defined(__linux__)
+    ProcStatSample live {};
+    REQUIRE(readProcStat(live));
+    CHECK(live.count >= 1);
+    CHECK(live.aggTotal > 0);
+    const CoreLoads liveSame = computeCoreLoads(live, live);
+    CHECK(liveSame.overall == 0);
+#endif
+}
+
 TEST_CASE("Process: spawn, exit status, output capture, kill")
 {
     auto ok = Child::spawn("/bin/sh", {"-c", "echo hello; exit 3"}, scratch("child.txt").string());
