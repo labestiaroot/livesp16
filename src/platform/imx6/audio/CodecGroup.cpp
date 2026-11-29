@@ -1,6 +1,7 @@
 // The unit's internal audio device (see CodecGroup.h).
 #include "platform/imx6/audio/CodecGroup.h"
 
+#include "base/os/Memory.h"
 #include "base/os/Time.h"
 #include "base/threads/Spawn.h"
 #include "platform/imx6/audio/AnalogLoop.h"
@@ -70,8 +71,18 @@ base::Result<std::unique_ptr<CodecGroup::Pcm>> openPcm(const std::string& name, 
     snd_pcm_sw_params_t* sw = nullptr;
     snd_pcm_sw_params_alloca(&sw);
     snd_pcm_sw_params_current(p->pcm, sw);
-    snd_pcm_sw_params_set_start_threshold(p->pcm, sw, stream == SND_PCM_STREAM_PLAYBACK ? period : 1);
+    const unsigned prefillPeriods = stream == SND_PCM_STREAM_PLAYBACK ? std::max(1u, periods - 1u) : 1u;
+    snd_pcm_sw_params_set_start_threshold(p->pcm, sw,
+                                          stream == SND_PCM_STREAM_PLAYBACK ? period * prefillPeriods : 1);
     snd_pcm_sw_params_set_avail_min(p->pcm, sw, period);
+    if (stream == SND_PCM_STREAM_PLAYBACK)
+    {
+        // Match stock EP085_Main_R (0x0058eea0) silence handling on playback streams.
+        snd_pcm_uframes_t boundary = 0;
+        snd_pcm_sw_params_get_boundary(sw, &boundary);
+        snd_pcm_sw_params_set_silence_threshold(p->pcm, sw, 0);
+        snd_pcm_sw_params_set_silence_size(p->pcm, sw, boundary);
+    }
     if (int s = snd_pcm_sw_params(p->pcm, sw); s < 0)
         return R::failure("The internal audio device refuses the start settings", alsaError(name, "sw_params", s));
     return p;
@@ -187,6 +198,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     callback.prepare(format_);
     quit_.store(false, std::memory_order_release);
     lost_.store(false, std::memory_order_release);
+    lastCap_.fill(0.0f);
     snd_pcm_prepare(main_->pcm);
     if (phones_)
         snd_pcm_prepare(phones_->pcm);
@@ -199,6 +211,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
             snd_pcm_prepare(c->pcm);
             snd_pcm_start(c->pcm);
         }
+    (void) base::os::lockCurrentMemory();
     auto t = base::threads::spawn(map_, base::threads::Role::Audio, [this] { run(); }, "audio");
     if (! t)
         return base::Result<void>::failure("The audio thread cannot start", t.error().detail);
@@ -218,16 +231,21 @@ void CodecGroup::stop()
 
 void CodecGroup::prefill() noexcept
 {
-    // One period of silence ahead of the first computed one (the write below then blocks one period at most).
+    // Prefill periods - 1 silence periods (2 periods = 11.6 ms at periods == 3) ahead of the first computed one,
+    // matching start_threshold both at initial start and after -EPIPE recovery.
     std::fill(tdm_.begin(), tdm_.end(), std::int16_t {0});
     std::fill(phonesBytes_.begin(), phonesBytes_.end(), 0);
     std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
     const auto period = static_cast<snd_pcm_uframes_t>(format_.periodFrames);
-    (void) snd_pcm_writei(main_->pcm, tdm_.data(), period);
-    if (phones_)
-        (void) snd_pcm_writei(phones_->pcm, phonesBytes_.data(), period);
-    if (send_)
-        (void) snd_pcm_writei(send_->pcm, sendBytes_.data(), period);
+    const int count = std::max(1, format_.periods - 1);
+    for (int i = 0; i < count; ++i)
+    {
+        (void) snd_pcm_writei(main_->pcm, tdm_.data(), period);
+        if (phones_)
+            (void) snd_pcm_writei(phones_->pcm, phonesBytes_.data(), period);
+        if (send_)
+            (void) snd_pcm_writei(send_->pcm, sendBytes_.data(), period);
+    }
 }
 
 bool CodecGroup::writeMain() noexcept
@@ -297,11 +315,25 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float 
                 l[i] *= gain;
                 r[i] *= gain;
             }
+        lastCap_[static_cast<std::size_t>(firstInput)] = l[period - 1];
+        lastCap_[static_cast<std::size_t>(firstInput + 1)] = r[period - 1];
         return;
     }
     captureGaps_.fetch_add(1, std::memory_order_relaxed);
-    std::fill(l, l + period, 0.0f);
-    std::fill(r, r + period, 0.0f);
+    constexpr int kFade = 32;
+    const int fade = std::min(kFade, static_cast<int>(period));
+    const float lastL = lastCap_[static_cast<std::size_t>(firstInput)];
+    const float lastR = lastCap_[static_cast<std::size_t>(firstInput + 1)];
+    for (int i = 0; i < fade; ++i)
+    {
+        const float g = 1.0f - static_cast<float>(i + 1) / static_cast<float>(fade);
+        l[i] = lastL * g;
+        r[i] = lastR * g;
+    }
+    std::fill(l + fade, l + period, 0.0f);
+    std::fill(r + fade, r + period, 0.0f);
+    lastCap_[static_cast<std::size_t>(firstInput)] = 0.0f;
+    lastCap_[static_cast<std::size_t>(firstInput + 1)] = 0.0f;
 }
 
 void CodecGroup::run() noexcept

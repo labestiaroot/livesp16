@@ -23,6 +23,7 @@
 #include "platform/imx6/boards/Sp16Board.h"
 #include "platform/shared/audio/PlanarBuffers.h"
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -83,6 +84,7 @@ private:
     std::vector<std::int16_t> tdm_;
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
+    std::array<float, 4> lastCap_ {};
     hal::AudioCallback* callback_ = nullptr;
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};

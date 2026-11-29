@@ -25,6 +25,7 @@
 #include "base/os/Thread.h"
 #include "base/os/Time.h"
 #include "base/simd/F32x4.h"
+#include "base/threads/Spawn.h"
 
 #include <charconv>
 #include <cmath>
@@ -168,6 +169,12 @@ int run(hal::PlatformSettings settings)
     auto& map = platform.threadMap();
     map = platform.tuning().threadMap();
     const auto tuning = platform.tuning().apply(map);
+    if (map[base::threads::Role::Ui].cores != 0)
+    {
+        const auto ui = base::threads::adopt(map, base::threads::Role::Ui);
+        APP_LOG_DEBUG("tuning", "ui thread adopted (pinned=%d niced=%d prio=%d)", ui.pinned ? 1 : 0,
+                      ui.niced ? 1 : 0, ui.priority);
+    }
     for (std::string_view text = tuning.text; ! text.empty();)
     {
         const auto nl = text.find('\n');
