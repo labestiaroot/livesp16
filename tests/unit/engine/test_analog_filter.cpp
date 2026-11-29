@@ -360,7 +360,7 @@ float blockRms(const std::vector<float>& buf, int block)
     const std::size_t base = static_cast<std::size_t>(block * kBlockFrames);
     for (int i = 0; i < kBlockFrames; ++i)
     {
-        const double v = buf[base + static_cast<std::size_t>(i)];
+        const double v = static_cast<double>(buf[base + static_cast<std::size_t>(i)]);
         sumSq += v * v;
     }
     return static_cast<float>(std::sqrt(sumSq / static_cast<double>(kBlockFrames)));
