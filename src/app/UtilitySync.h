@@ -42,7 +42,7 @@ public:
     struct Config
     {
         std::array<std::array<Place, model::kRibbonItems>, model::kRibbonUserSets> user {};
-        int applyTo = 0, metronomeVolume = 100;
+        int applyTo = 1, metronomeVolume = 100;
         bool restartLfos = true;
         friend bool operator== (const Config&, const Config&) = default;
     };
