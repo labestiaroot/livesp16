@@ -9,7 +9,7 @@
   "cleanRoomPolicy": "INV-FW-03",
   "localOnly": true,
   "exportToCommunityPublic": false,
-  "generatedAt": "2026-11-28",
+  "generatedAt": "2026-11-29",
   "metrics": {
     "dagLayers": 7,
     "dagIncludeEdgesChecked": 4212,
@@ -107,9 +107,23 @@
       "title": "Hardware HAL Invariants, File Formats, Network, bootmenu & Fast Build Architecture",
       "topics": [
         "H-05",
+        "ERR-11",
+        "RED-01",
+        "RED-02",
+        "RED-09",
         "INV-MS-BL",
         "INV-MS-WDG",
         "DSI-DEADLOCK",
+        "CodecGroup",
+        "Imx6AnalogLoop",
+        "Imx6Display",
+        "isUnsafeBacklightPath",
+        "CdcStrip",
+        "kStripSteps",
+        "CDC_IOC_WR_RESET",
+        "RenderBackend",
+        "Gles2",
+        "ribbon.applyTo",
         "DSX1128",
         "backlight",
         "NativeCodec",
@@ -122,6 +136,8 @@
         "ProDjLinkService",
         "AbletonLink",
         "bootmenu",
+        "BOOTMENU_STICK",
+        "EXIT TO BOOTMENU",
         "ccache",
         "wsl2-toolchain",
         "fast-ci",
@@ -298,9 +314,9 @@
   "audioSubsystems": [
     {
       "id": "alsa-triple-ssi",
-      "dir": "src/platform/common/audio",
-      "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE); teardown SSI3->SSI2->SSI1"
+      "dir": "src/platform/imx6/audio",
+      "doc": "04-hal-storage-network-and-formats.md",
+      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE; zero snd_pcm_link); stop() order return_->send_->lineIn_->phones_->main_"
     },
     {
       "id": "analog-filter-slot",
@@ -889,12 +905,17 @@
     {
       "id": "H-05",
       "severity": "CRITICAL",
-      "rule": "Never read() /dev/gpiodrv pins {5,93,126,133,134}; use AnalogBoard::shadowPin() RAM shadow."
+      "rule": "Never read() /dev/gpiodrv pins {5,93,126,133,134}; Imx6AnalogLoop opens O_WRONLY and caches lastRouting_/lastLimiter_ in RAM."
+    },
+    {
+      "id": "ERR-11",
+      "severity": "HIGH",
+      "rule": "Hold GPIO5_IO05 (pin 133, SEL_xDSF/THRU) at 0 permanently via CodecMap::filterSelectLevel() and Imx6AnalogLoop::setRouting() (1 is Factory Audio Test Mode); toggle Prophet-6 active/bypass digitally in AnalogFilterSlot."
     },
     {
       "id": "INV-MS-BL",
       "severity": "CRITICAL",
-      "rule": "Control backlight exclusively via /dev/backlight ioctl 0x40047000UL {0x13,0x2c,0x5b,0x9e,0xf8}; never write /sys/class/backlight/*."
+      "rule": "Imx6Display::isUnsafeBacklightPath() refuses /backlight virtual sysfs nodes (Kernel Oops do_DataAbort); use /sys/class/backlight/pwm-backlight.1 exclusively."
     },
     {
       "id": "INV-MS-WDG",
@@ -904,17 +925,27 @@
     {
       "id": "DSI-DEADLOCK",
       "severity": "HIGH",
-      "rule": "Never snd_pcm_link(); open SSI2 master first, SSI3 & LINE IN unlinked in one process, stop SSI3->SSI2->SSI1."
+      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process and stop strictly in return_->send_->lineIn_->phones_->main_ order."
     },
     {
       "id": "RED-01",
       "severity": "HIGH",
-      "rule": "Negate Prophet-6 hardware return (-retL/-retR), measure lag via afs.ping, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
+      "rule": "Enable AudioTopology::invertAnalogReturn -> ExternalLoop::setInvertReturn() (-retL/-retR 180 deg negate), measure lag via PING LOOP, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
     },
     {
       "id": "RED-02",
       "severity": "HIGH",
-      "rule": "Keep Vivante -fb VRAM <= 9.64 MiB <= SZ_16M; ~GlesRenderer() resets /dev/fb0 (memset 0, FBIOPAN_DISPLAY 0,0, FBIO_WAITFORVSYNC)."
+      "rule": "Default imx6 to RenderBackend::Gles2 (with Soft fallback and instant Loop::Loop() frame 0 splash) <= 9.64 MiB <= SZ_16M; Imx6Display::restore() unconditionally memset(0)s /dev/fb0, FBIOPAN_DISPLAY(0,0), and FBIO_WAITFORVSYNC."
+    },
+    {
+      "id": "CDC-SPI-32",
+      "severity": "MEDIUM",
+      "rule": "CdcStrip kStripSteps configures {kReqSetBits=32, kReqSetBytes=4, kReqSetInterval=3} matching EP085_Main_R CdcImpl_initSpi @ 0x00384364 without kReqStripReset (removes 2000 ms kernel msleep stall); ribbon.applyTo defaults to 1 (SELECTED)."
+    },
+    {
+      "id": "BOOTMENU-EXIT",
+      "severity": "HIGH",
+      "rule": "Return to bootmenu via UTILITY > SYSTEM 'EXIT TO BOOTMENU' or SHIFT+USB STOP held 1500 ms (kBootmenuExitHoldMs) when BOOTMENU_STICK is set; Imx6Storage::eject() refuses unmounting BOOTMENU_STICK."
     },
     {
       "id": "RED-08",
