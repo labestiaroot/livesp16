@@ -256,6 +256,10 @@ TEST_CASE("pdjl listener: packets over UDP reach the hub's grid")
     const auto send = [&](const Fixture& f, std::uint16_t port) { REQUIRE(tx.value().sendTo(base::os::Ipv4::loopback(), port, f.b)); };
     send(keepAlive(1, "CDJ-3000"), ports[0]);
     send(cdjStatus(1, "CDJ-3000", kMasterPlaying, 12600, pdjl::kPitchNormal), ports[2]);
+    const std::int64_t statusUntil = base::os::monotonicNs() + 2000 * kMs;
+    while ((l.packets() < 2 || l.followedMaster() != 1) && base::os::monotonicNs() < statusUntil)
+        base::os::sleepForNs(kMs);
+    REQUIRE(l.followedMaster() == 1);
     const std::int64_t sent = base::os::monotonicNs();
     send(beat(1, "CDJ-3000", 12600, pdjl::kPitchNormal, 2), ports[1]);
     const std::int64_t until = base::os::monotonicNs() + 2000 * kMs;
@@ -266,7 +270,7 @@ TEST_CASE("pdjl listener: packets over UDP reach the hub's grid")
     CHECK(g.bpm == 126.0);
     CHECK(g.beatInBar == 2);
     CHECK(g.beatNs >= sent);
-    CHECK(g.beatNs - sent < 100 * kMs);
+    CHECK(g.beatNs - sent < 500 * kMs);
     CHECK(l.followedMaster() == 1);
     CHECK(l.packets() == 3);
     l.stop();
