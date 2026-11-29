@@ -37,6 +37,7 @@ EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, Chann
     config.topology.inputs = static_cast<std::uint8_t>((1u << inputs_) - 1);
     config.topology.analogLoop = unit && pairs_ == static_cast<int>(std::size(kPairs)) &&
                                  inputs_ == model::input::kInReturnR + 1;
+    config.topology.invertAnalogReturn = config.topology.analogLoop;
     engine_ = std::make_unique<engine::Engine>();
     engine_->prepare(config);
     bridge_ = std::make_unique<engine::bridge::EngineBridge>(*engine_);

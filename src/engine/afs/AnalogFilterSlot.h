@@ -72,6 +72,7 @@ public:
 
     void prepare() noexcept; // settled: no fade-in
     void reset() noexcept;   // the send fades in from silence; a running measurement fails
+    void setInvertReturn(bool invert) noexcept { invertReturn_ = invert; }
     // l / r: the driven signal in, the return out (silence when there is no return this block).
     void process(float* l, float* r) noexcept;
     void setReturn(const float* l, const float* r) noexcept // this block's return (null = none); re-arms the tick
@@ -103,7 +104,7 @@ private:
     Ping ping_ = Ping::Idle;
     int flushed_ = 0, captured_ = 0, nextLag_ = 0, bestLag_ = -1, sendRamp_ = 0;
     float best_ = 0.0f;
-    bool clickSent_ = false, ticked_ = false;
+    bool clickSent_ = false, ticked_ = false, invertReturn_ = false;
     alignas(16) float capture_[kPingFrames] {};
     std::atomic<int> latency_ {0};
     std::atomic<std::uint32_t> pings_ {0};
@@ -116,6 +117,7 @@ public:
 
     // ---- message thread ----
     void prepare(double sampleRate) noexcept; // the configuration settles at once, the drive at its target
+    void setInvertReturn(bool invert) noexcept { loop_.setInvertReturn(invert); }
     // Lock-free reads (any thread).
     float overLevel() const noexcept { return overLevel_.load(std::memory_order_relaxed); } // the drive out's held peak
     bool over() const noexcept { return overLevel() >= kOverThreshold; }                      // the OVER lamp

@@ -92,8 +92,19 @@ void ExternalLoop::process(float* l, float* r) noexcept
     }
     if (retL_ != nullptr)
     {
-        std::memcpy(l, retL_, kBlockBytes);
-        std::memcpy(r, retR_, kBlockBytes);
+        if (invertReturn_)
+        {
+            for (int i = 0; i < kBlockFrames; ++i)
+            {
+                l[i] = -retL_[i];
+                r[i] = -retR_[i];
+            }
+        }
+        else
+        {
+            std::memcpy(l, retL_, kBlockBytes);
+            std::memcpy(r, retR_, kBlockBytes);
+        }
     }
     else
     {

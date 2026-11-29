@@ -70,6 +70,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
     afs_.prepare(fs);
+    afs_.setInvertReturn(config.topology.invertAnalogReturn);
     sampling_.prepare(fs);
     midi_.prepare(fs);
     framesOut_ = 0;

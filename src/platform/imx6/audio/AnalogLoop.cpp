@@ -39,12 +39,13 @@ bool Imx6AnalogLoop::writeLine(int line, unsigned char level, const char* what) 
     return true;
 }
 
-void Imx6AnalogLoop::setRouting(bool viaFilter)
+void Imx6AnalogLoop::setRouting(bool /*viaFilter*/)
 {
-    if (lastRouting_ == static_cast<int>(viaFilter))
+    // ERR-11: keep GPIO 133 at 0 permanently in normal operation; ACTIVE ON/OFF routes purely via AnalogFilterSlot.
+    if (lastRouting_ == 0)
         return;
-    if (writeLine(kSelectLine, io::filterSelectLevel(viaFilter), "filter select"))
-        lastRouting_ = viaFilter ? 1 : 0;
+    if (writeLine(kSelectLine, io::filterSelectLevel(true), "filter select"))
+        lastRouting_ = 0;
 }
 
 void Imx6AnalogLoop::setLimiter(bool on)
