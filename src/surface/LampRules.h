@@ -126,6 +126,8 @@ LampState padLamp(LampPadMode, const PadLamp&) noexcept;
 // 3 PARAM; playStep = 1…16 within the shown bar while playing, else 0 (white).
 void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint32_t trackRgb, int playStep,
                        LampFrame&) noexcept;
+void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::span<const std::uint32_t, 16> rgb,
+                       std::uint16_t blinkMask, int playStep, LampFrame&) noexcept;
 // UI-154/161: PATTERN mode (the current scene's patterns) and SCENE mode (scenes): one state per key.
 enum class SlotState : std::uint8_t { Empty, Recorded, Current, Pending };
 void slotStepLamps(std::span<const SlotState, 16> slots, std::span<const std::uint32_t, 16> rgb,

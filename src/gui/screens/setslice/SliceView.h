@@ -4,6 +4,7 @@
 // no points (no sample). Edits are UiCommands (setslice/Commands.md).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -20,5 +21,6 @@ struct SliceView
     int area = 0;                          // which 16 slices the pads play (AREA, clamped to the slices)
     int lastPadSlice = -1;                 // the slice a pad hit last played (SLICE mode), −1 none
     double lastHitMs = 0;                  // when (a change selects that slice)
+    std::array<std::int8_t, 64> colours {}; // per-slice colour index (0..15)
 };
 } // namespace gui::screens

@@ -2,6 +2,8 @@
 
 #include "surface/ShellPort.h"
 
+#include <algorithm>
+
 namespace surface
 {
 namespace
@@ -45,6 +47,35 @@ bool PadModes::selectedIsNoteTrack() const noexcept
     return perf_.track(perf_.currentScene(), shell_.selectedTrack()).noteTrack;
 }
 
+void PadModes::clampSelectedSlice() noexcept
+{
+    const int maxSlice = std::max(0, perf_.sliceCount(perf_.currentScene(), shell_.selectedTrack()) - 1);
+    selectedSlice_ = std::clamp(selectedSlice_, 0, maxSlice);
+}
+
+int PadModes::selectedSlice() const noexcept
+{
+    if (selectedIsNoteTrack())
+        return -1;
+    const int n = perf_.sliceCount(perf_.currentScene(), shell_.selectedTrack());
+    if (n <= 0)
+        return -1;
+    return std::clamp(selectedSlice_, 0, n - 1);
+}
+
+int PadModes::activeSlice() const noexcept
+{
+    if (selectedIsNoteTrack())
+        return -1;
+    if (heldSlicePad_ >= 0)
+    {
+        const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), heldSlicePad_);
+        if (sl >= 0)
+            return sl;
+    }
+    return selectedSlice();
+}
+
 void PadModes::sync()
 {
     // "SLICE mode cannot be used for MIDI tracks" (manual p.49): a note track selected while it is on ends it.
@@ -54,13 +85,17 @@ void PadModes::sync()
             mode_ = PadMode::Play;
         if (modeBeforeMute_ == PadMode::Slice)
             modeBeforeMute_ = PadMode::Play;
+        heldSlicePad_ = -1;
         post();
     }
     const int s = shell_.selectedTrack();
-    if (s == postedSelection_)
-        return;
-    postedSelection_ = s;
-    perf_.setSelected(s);
+    if (s != postedSelection_)
+    {
+        postedSelection_ = s;
+        heldSlicePad_ = -1;
+        perf_.setSelected(s);
+    }
+    clampSelectedSlice();
 }
 
 void PadModes::select(int track)
@@ -74,6 +109,9 @@ void PadModes::onModeKey(PadMode m)
     if (m == PadMode::Slice && mode_ != PadMode::Slice && selectedIsNoteTrack())
         return; // manual p.49
     mode_ = (m == mode_ || m == PadMode::Play) ? PadMode::Play : m; // UI-104: the lit key turns its mode off
+    if (mode_ != PadMode::Slice)
+        heldSlicePad_ = -1;
+    clampSelectedSlice();
     if (muteDown_ && m != PadMode::Mute)
         modeBeforeMute_ = mode_; // another mode key while MUTE is held: the release keeps it
     post();
@@ -160,6 +198,8 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     sync();
     if (! pressed)
     {
+        if (mode_ == PadMode::Slice && heldSlicePad_ == pad)
+            heldSlicePad_ = -1;
         perf_.padRelease(pad); // the engine releases what the press started
         return;
     }
@@ -178,6 +218,14 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     case PadMode::Track: select(pad); break; // no sound
     case PadMode::Mute: perf_.toggleMute(perf_.currentScene(), pad); break;
     case PadMode::Slice:
+        if (const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), pad); sl >= 0)
+        {
+            selectedSlice_ = sl;
+            heldSlicePad_ = pad;
+        }
+        if (perf_.padPress(pad, velocity) > 0)
+            hit(shell_.selectedTrack(), pad, nowMs);
+        break;
     case PadMode::Scale:
         if (perf_.padPress(pad, velocity) > 0)
             hit(shell_.selectedTrack(), pad, nowMs);

@@ -170,6 +170,8 @@ constexpr RowSpec kStripRows[] = {
     {kAction, "USER2 SETTING", {}, "utility.touchStrip.user2"},
     {kValue, "PITCH RANGE", "settings.pitchRange"},
     {kValue, "STRIP ACTS ON", "ribbon.applyTo"},
+    {kValue, "REPEAT ZONES", "ribbon.repeatZones"},
+    {kValue, "REPEAT PRIORITY", "ribbon.repeatPriority"},
 };
 constexpr SectionSpec kPads[] = {{"PADS", kPadRows}, {"TOUCH STRIP", kStripRows}};
 

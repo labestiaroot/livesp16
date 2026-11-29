@@ -65,8 +65,16 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
         p.anySolo = anySolo;
         if (mode == LampPadMode::Scale)
             p.root = perf_.scaleRoot(scene, selected, pad);
+        else if (mode == LampPadMode::Slice)
+        {
+            const int sl = perf_.sliceForPad(scene, selected, pad);
+            p.inSlices = sl >= 0;
+            p.rgb = sl >= 0 ? ledColour(perf_.sliceColour(scene, selected, sl)) : 0;
+            p.selected = sl >= 0 && sl == pads_.selectedSlice();
+        }
         f[hal::pad(pad + 1)] = padLamp(mode, p);
     }
-    steps_.lamps(f, feed.playStep, feed.beatPhase, feed.playing);
+    steps_.lamps(f, feed.playStep, feed.beatPhase, feed.playing, pads_.mode() == domain::PadMode::Slice,
+                 pads_.activeSlice());
 }
 } // namespace surface

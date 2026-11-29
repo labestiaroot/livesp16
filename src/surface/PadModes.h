@@ -49,6 +49,8 @@ public:
     domain::PadMode mode() const noexcept { return mode_; }
     bool muteHeld() const noexcept { return muteDown_; }
     double muteHeldSinceMs() const noexcept { return muteDown_ ? muteDownMs_ : -1.0; }
+    int selectedSlice() const noexcept;
+    int activeSlice() const noexcept;
     // The track of pad `pad`'s lamp: SLICE / SCALE show the selected track on every pad.
     bool padsShowSelected() const noexcept
     {
@@ -63,6 +65,7 @@ private:
     void post(); // the effective mode to the engine (MUTE while MUTE is held)
     void select(int track);
     bool selectedIsNoteTrack() const noexcept;
+    void clampSelectedSlice() noexcept;
     void hit(int track, int pad, double nowMs);
 
     domain::Performer& perf_;
@@ -75,6 +78,8 @@ private:
     domain::PadMode modeBeforeMute_ = domain::PadMode::Play;
     double muteDownMs_ = 0;
     int postedSelection_ = -1;
+    int selectedSlice_ = 0;
+    int heldSlicePad_ = -1;
     std::array<double, base::kTracks> lastHit_ {};
     std::array<double, base::kPads> lastPadHit_ {};
 };

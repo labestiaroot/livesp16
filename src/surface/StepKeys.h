@@ -42,7 +42,7 @@ public:
     void patternKey(bool pressed, bool shift);
     void padWhilePatternHeld() noexcept { patternUsed_ = true; }
     // A step key (1–16) press / release; true = the surface took it (a mode is on: nothing else may act on it).
-    bool stepKey(int key, bool pressed);
+    bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1);
     // A BAR key (1–4) press; true = taken.
     bool barKey(int bar);
     void knobTurned() noexcept { lockWritten_ = heldStep_ > 0; }
@@ -55,7 +55,8 @@ public:
     int shownScene() const noexcept;
 
     // The step, SCENE / PATTERN and BAR key lamps (playStep: 0-based step of the current pattern, −1 = not playing).
-    void lamps(LampFrame&, int playStep, double beatPhase, bool playing) const noexcept;
+    void lamps(LampFrame&, int playStep, double beatPhase, bool playing, bool sliceMode = false,
+               int activeSlice = -1) const noexcept;
 
 private:
     void select(int scene, int pattern);
