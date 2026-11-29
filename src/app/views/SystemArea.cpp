@@ -114,6 +114,7 @@ public:
         v.backlight = ctx_.platform != nullptr && ctx_.platform->caps().backlight;
         v.standby = ctx_.platform != nullptr && ctx_.platform->caps().standby;
         v.touchCalibration = ctx_.platform != nullptr && ctx_.platform->caps().touchCalibration;
+        v.bootmenu = static_cast<bool>(ctx_.exitToBootmenu);
         fillLibrary(v, now);
         v.selectedLocation = selectedLocation_;
         if (! v.addLocation && ctx_.settings != nullptr)
@@ -208,6 +209,13 @@ public:
         }
         if (c.id == "touch.calibrate")
             return calibrate();
+        if (c.id == "system.exitBootmenu")
+        {
+            if (! ctx_.exitToBootmenu)
+                return false;
+            ctx_.exitToBootmenu();
+            return true;
+        }
         return false;
     }
 
@@ -368,7 +376,7 @@ void registerSystemArea(UiRouter& router, AppContext& context)
     router.addView(gui::popups::kInputSourcesView, [area] { return static_cast<const void*>(area->inputsView()); });
     const auto cmd = [area](const gui::UiCommand& c) { return area->command(c); };
     for (const char* id : {"audio.selectInterface", "library.selectLocation", "library.removeLocation",
-                           "midi.resetChannels"})
+                           "midi.resetChannels", "system.exitBootmenu"})
         router.addCommand(id, cmd);
     router.addCommand("ribbon.", cmd);
     registerControllerPages(router, context);

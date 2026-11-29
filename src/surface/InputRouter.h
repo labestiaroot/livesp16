@@ -63,7 +63,8 @@ struct LampFeed
 class InputRouter
 {
 public:
-    static constexpr double kSafeEjectHoldMs = 2000.0; // USB STOP held (BM)
+    static constexpr double kSafeEjectHoldMs = 2000.0;    // USB STOP held (BM)
+    static constexpr double kBootmenuExitHoldMs = 1500.0; // SHIFT + USB STOP held (livesp16)
 
     InputRouter(domain::Performer& perf, ShellPort& shell);
 
@@ -102,5 +103,7 @@ private:
     bool direct_ = false;
     double usbStopDownMs_ = -1; // USB STOP held since, −1 = up
     bool ejected_ = false;
+    double bootmenuExitDownMs_ = -1; // SHIFT + USB STOP held since, −1 = up
+    bool bootmenuExited_ = false;
 };
 } // namespace surface

@@ -120,6 +120,11 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
             return false;
         pads_.pause(pad, e.value, nowMs);
         return true;
+    case ChordAction::ExitToBootmenu:
+        bootmenuExitDownMs_ = nowMs;
+        bootmenuExited_ = false;
+        shell_.forward(e, nowMs);
+        return true;
     case ChordAction::SafeEject:
         usbStopDownMs_ = nowMs;
         ejected_ = false;
@@ -158,6 +163,11 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     if (c == Control::Shift && (press || release))
     {
         shift_ = press;
+        if (! press)
+        {
+            bootmenuExitDownMs_ = -1;
+            bootmenuExited_ = false;
+        }
         perf_.setShift(shift_);
         shell_.forward(e, nowMs);
         return;
@@ -292,6 +302,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         {
             usbStopDownMs_ = -1;
             ejected_ = false;
+            bootmenuExitDownMs_ = -1;
+            bootmenuExited_ = false;
         }
         break;
     default: break;
@@ -308,6 +320,12 @@ void InputRouter::frame(double nowMs)
         ejected_ = true;
         trace("SURFACE usb.stop held -> safe eject");
         shell_.safeEject();
+    }
+    if (bootmenuExitDownMs_ >= 0 && ! bootmenuExited_ && nowMs - bootmenuExitDownMs_ >= kBootmenuExitHoldMs)
+    {
+        bootmenuExited_ = true;
+        trace("SURFACE shift+usb.stop held -> exit to bootmenu");
+        shell_.exitToBootmenu();
     }
 }
 } // namespace surface

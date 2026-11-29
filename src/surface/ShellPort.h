@@ -52,5 +52,7 @@ public:
     virtual long long knobSteps(int /*knob0*/) const { return 0; }
     // USB STOP held: safely eject the removable media (BM; needs the platform's safeEject capability).
     virtual void safeEject() {}
+    // SHIFT + USB STOP held 1.5 s: save and return to the boot menu.
+    virtual void exitToBootmenu() {}
 };
 } // namespace surface

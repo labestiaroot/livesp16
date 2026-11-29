@@ -72,6 +72,7 @@ struct AppContext
     PluginHost* plugins = nullptr;         // PLUGIN tracks' CLAP host (null: plugins=0, tests)
     hal::AnalogLoop* analogLoop = nullptr; // the unit's analog filter board (null: a computer, tests)
     gui::ScreenHost* host = nullptr;
+    std::function<void()> exitToBootmenu;
     // The UI's selection (1-based track / scene / pattern as UiState holds them).
     const gui::UiState* state() const;
 };

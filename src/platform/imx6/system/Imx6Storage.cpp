@@ -92,6 +92,12 @@ base::Result<void> Imx6Storage::eject(const std::string& volumeId)
     const auto it = std::find_if(vols.begin(), vols.end(), [&](const hal::Volume& v) { return v.id == volumeId; });
     if (it == vols.end() || ! it->removable)
         return R::failure("Volume not found", volumeId);
+    if (const auto bootStick = base::os::environment("BOOTMENU_STICK");
+        bootStick && ! bootStick->empty() && it->mountPoint == *bootStick)
+    {
+        syncAll();
+        return R::failure("Boot stick is in use (exit to bootmenu to remove)", it->mountPoint);
+    }
     syncAll();
     if (::umount2(it->mountPoint.c_str(), 0) != 0)
     {

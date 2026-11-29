@@ -373,6 +373,7 @@ int run(hal::PlatformSettings settings)
         },
         {}, // USB MASS STORAGE MODE: not on these platforms yet
     });
+    bool powerOff = false;
     std::unique_ptr<GuiHost> gui;
     if (get(settings, "gui", "1") != "0")
     {
@@ -389,6 +390,13 @@ int run(hal::PlatformSettings settings)
         context.power = &power;
         context.plugins = plugins.get();
         context.analogLoop = audio ? audio->analogLoop() : nullptr;
+        if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
+            context.exitToBootmenu = [&loop, &powerOff]
+            {
+                APP_LOG_INFO("app", "EXIT TO BOOTMENU: saving and returning to menu");
+                powerOff = false;
+                loop.quit();
+            };
         gui = std::make_unique<GuiHost>(bus, engine.get(), atlasDirectory(settings), settingsFile, context);
         const auto now = [] { return static_cast<double>(base::os::monotonicNs()) / 1e6; };
         if (extAudio)
@@ -400,7 +408,6 @@ int run(hal::PlatformSettings settings)
     // Every control event from the loop (panel, keyboard map, the board's strip). The unit's POWER key (a platform with
     // a standby) ends the program: the shut-down below saves everything, then answers the panel with the standby
     // handshake. Elsewhere Control::Power goes to the GUI like any key (nothing binds it).
-    bool powerOff = false;
     const bool powerKey = platform.caps().standby;
     loop.setControlHook(
         [&gui, &strip, &loop, &powerOff, powerKey](const hal::ControlEvent& e)
