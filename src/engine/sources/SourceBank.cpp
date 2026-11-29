@@ -92,6 +92,22 @@ int SourceBank::fadingInstruments(int track) const noexcept
     return n;
 }
 
+void SourceBank::stopPlayback(bool hardStop) noexcept
+{
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const auto i = idx(t);
+        sample_[i].stopPlayback(false);
+        sample_[i].allNotesOff(0);
+        if (auto* inst = instruments_[i]; inst != nullptr)
+            inst->allNotesOff(0);
+        if (hardStop)
+            fading_[i].fill(nullptr);
+        if (auto* sink = noteSinks_[i]; sink != nullptr)
+            sink->allNotesOff(0);
+    }
+}
+
 bool SourceBank::sounding(int track) const noexcept
 {
     const auto t = idx(track);

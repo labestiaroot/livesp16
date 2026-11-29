@@ -486,6 +486,22 @@ void Engine::stepTransport() noexcept
     if (sequencer_.takeStartRequest() && ! midi_.clockStarts() && ! transport_.playing())
         transport_.command(TransportCmd {TransportCmd::Play, 0.0});
     transport_.process(ctx_, b);
+    switch (transport_.stopAction())
+    {
+        case transport::StopAction::None: break;
+        case transport::StopAction::Loops: // 1st STOP: cut voices/repeats, preserve FX tails
+            sources_.stopPlayback(false);
+            sampling_.live().stopPlayback();
+            ribbon_.stopRepeats();
+            break;
+        case transport::StopAction::All: // 2nd STOP (FX-036): HardStop cuts all voices and FX tails
+            sources_.stopPlayback(true);
+            sampling_.live().stopPlayback();
+            ribbon_.stopRepeats();
+            fx_.silenceAndClear();
+            preview_.stop();
+            break;
+    }
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
     const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
