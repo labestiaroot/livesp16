@@ -102,6 +102,26 @@ void Performer::setStripApplyTo(int applyTo) noexcept
         bridge_->control(ControlId::RibbonApplyTo, static_cast<float>(v));
 }
 
+void Performer::setStripRepeatZones(int zones) noexcept
+{
+    const int v = std::clamp(zones, 0, static_cast<int>(model::ribbon::RepeatZones::Eight));
+    if (v == stripRepeatZones_)
+        return;
+    stripRepeatZones_ = v;
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::RibbonRepeatZones, static_cast<float>(v));
+}
+
+void Performer::setStripRepeatPriority(int priority) noexcept
+{
+    const int v = std::clamp(priority, 0, static_cast<int>(model::ribbon::RepeatPriority::ModeOnly));
+    if (v == stripRepeatPriority_)
+        return;
+    stripRepeatPriority_ = v;
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::RibbonRepeatPriority, static_cast<float>(v));
+}
+
 void Performer::setMainVolume(int value) noexcept
 {
     const int v = std::clamp(value, 0, 1023);
@@ -120,7 +140,8 @@ int Performer::stripPosition() const noexcept
 std::uint8_t Performer::stripLeds() const noexcept
 {
     const int p = stripPosition();
-    return model::ribbon::ledMask(static_cast<model::ribbon::Mode>(stripMode_), p < 0 ? 0 : p, p >= 0);
+    return model::ribbon::ledMask(static_cast<model::ribbon::Mode>(stripMode_), p < 0 ? 0 : p, p >= 0,
+                                  static_cast<model::ribbon::RepeatZones>(stripRepeatZones_));
 }
 
 // ---- pads ---------------------------------------------------------------------------------------------------------

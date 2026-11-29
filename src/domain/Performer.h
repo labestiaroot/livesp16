@@ -122,6 +122,8 @@ public:
     void toggleStripHold() noexcept;
     void strip(int position, bool contact) noexcept; // position 0…127 (bottom → top)
     void setStripApplyTo(int applyTo) noexcept;      // model::ribbon::ApplyTo; posted when it changes
+    void setStripRepeatZones(int zones) noexcept;    // model::ribbon::RepeatZones; posted when it changes
+    void setStripRepeatPriority(int priority) noexcept; // model::ribbon::RepeatPriority; posted when it changes
     void setMainVolume(int value) noexcept;          // 0–1023: PHONES + OUT 3–8 level, the MAIN gate
     int stripMode() const noexcept { return stripMode_; } // model::ribbon::Mode: 0 PITCH … 3 USER2
     bool stripHold() const noexcept { return stripHold_; }
@@ -182,6 +184,7 @@ private:
     int pendingScene_ = -1, pendingPattern_ = -1;
     std::unique_ptr<model::musictime::TapTempo> tap_;
     int stripMode_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
+    int stripRepeatZones_ = 0, stripRepeatPriority_ = 0;
     bool stripHold_ = false, stripContact_ = false;
 };
 } // namespace domain
