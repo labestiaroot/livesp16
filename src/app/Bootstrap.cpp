@@ -299,7 +299,8 @@ int run(hal::PlatformSettings settings)
     crashContext = "running";
     LoopOptions loopOptions;
     loopOptions.runSeconds = getNumber(settings, "run_seconds", 0.0);
-    loopOptions.backend = get(settings, "render") == "gles2" ? hal::RenderBackend::Gles2 : hal::RenderBackend::Soft;
+    const auto renderPref = get(settings, "render", platform.caps().analogLoop ? "gles2" : "soft");
+    loopOptions.backend = renderPref == "gles2" ? hal::RenderBackend::Gles2 : hal::RenderBackend::Soft;
     Loop loop(platform, loopOptions, &termination);
 
     utility.attachProject(&bus);
