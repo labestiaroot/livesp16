@@ -23,7 +23,9 @@
 //   - HOLD (RIB-005): the last value stays after the strip is released; the tracks that received it under HOLD keep
 //     it even when their pads are released, and pads pressed later receive it too. HOLD off releases everything; a
 //     MODE change cancels HOLD (and the UI turns the HOLD lamp off).
-//   - REPEAT repeats the held pads only (RIB-003 "while a pad is held"), also under HOLD (the latched rate). Running:
+//   - REPEAT repeats the held pads when any pad is held (RIB-003, preserving pressure, scale semitones, and slice
+//     locks); when no pad is held, it falls back to ribbon.applyTo (HeldPads = none, SelectedTrack = selected track,
+//     AllTracks = all 16 tracks, with nominal velocity 100 when never pressed), also under HOLD (the latched rate). Running:
 //     hits on the pattern's grid (k · interval from the pass start, every pass start a grid line: odd lengths,
 //     CONTINUE switches; the sequencer's frame rounding); stopped: free-running from the moment REPEAT became active
 //     (first hit one interval later; the pad hit itself is the first note). A rate change applies from the last hit.
@@ -151,6 +153,7 @@ private:
     };
     // The wanted contributions of every target track (≤ kMaxOut), from mode / position / items.
     int wanted(std::array<Out, kMaxOut>& out) const noexcept;
+    std::uint16_t repeatTargets() const noexcept;
     void changed() noexcept { dirty_ = true; }
     bool quantizing(const BlockContext&) const noexcept;
     void deferPress(const BlockContext&, const notes::NoteEvent&) noexcept;
