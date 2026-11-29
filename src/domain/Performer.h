@@ -143,6 +143,7 @@ public:
     bool clearTriggers(int scene, int pattern, int track);
     bool setPatternLength(int scene, int pattern, int steps);
     bool toggleStep(int scene, int pattern, int track, int step);
+    bool toggleSliceStep(int scene, int pattern, int track, int step, int slice);
     void setStepTrig(int trig) noexcept { stepTrig_ = trig; } // the TRIGGER TYPE step entry writes (1 FULL, 2 HALF)
     bool undo();
     bool redo();
@@ -158,6 +159,10 @@ public:
     bool hasLocks(int scene, int pattern, int track, int step) const noexcept;
     int sceneColour(int scene) const noexcept; // the scene colour 0–15
     bool scaleRoot(int scene, int track, int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
+    int sliceCount(int scene, int track) const noexcept;
+    int sliceForPad(int scene, int track, int pad) const noexcept;
+    int sliceColour(int scene, int track, int slice) const noexcept;
+    int stepSlice(int scene, int pattern, int track, int step) const noexcept;
 
 private:
     void transportCmd(int kind, double value) noexcept;

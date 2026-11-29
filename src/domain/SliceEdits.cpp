@@ -69,6 +69,22 @@ int gridCountOf(const model::SliceSettings& s) noexcept
     return s.gridCount >= 1 && s.gridCount <= kMaxSlices ? s.gridCount : validCount(s.gridCount);
 }
 
+int sliceCount(const model::SliceSettings& s) noexcept
+{
+    int added = 0;
+    for (std::size_t i = 0; i + 1 < s.grids.size(); i += 2)
+        if (s.grids[i] == kAddedTag)
+            ++added;
+    return std::clamp(gridCountOf(s) + added, 1, kMaxSlices);
+}
+
+int sliceColour(const model::SliceSettings& s, int slice) noexcept
+{
+    if (slice >= 0 && slice < static_cast<int>(s.colours.size()) && s.colours[static_cast<std::size_t>(slice)] >= 0)
+        return static_cast<int>(s.colours[static_cast<std::size_t>(slice)] & (base::kTracks - 1));
+    return slice >= 0 ? (slice & (base::kTracks - 1)) : 0;
+}
+
 SlicePoints slicePoints(const model::SliceSettings& s, std::int64_t frames) noexcept
 {
     SlicePoints out;
@@ -266,6 +282,23 @@ bool setArea(edit::CommandBus& bus, int scene, int track, int area, std::int64_t
     if (s == cur)
         return false;
     commit(bus, scene, track, std::move(s), "AREA", edit::Coalesce::Yes);
+    return true;
+}
+
+bool setSliceColour(edit::CommandBus& bus, int scene, int track, int slice, int colourIndex)
+{
+    if (slice < 0 || slice >= kMaxSlices)
+        return false;
+    const int colour = ((colourIndex % base::kTracks) + base::kTracks) % base::kTracks;
+    const auto& cur = settingsOf(bus.project(), scene, track);
+    if (sliceColour(cur, slice) == colour && slice < static_cast<int>(cur.colours.size()) &&
+        cur.colours[static_cast<std::size_t>(slice)] == colour)
+        return false;
+    model::SliceSettings s = cur;
+    if (static_cast<int>(s.colours.size()) <= slice)
+        s.colours.resize(static_cast<std::size_t>(slice + 1), -1);
+    s.colours[static_cast<std::size_t>(slice)] = colour;
+    commit(bus, scene, track, std::move(s), "SLICE COLOUR", edit::Coalesce::No);
     return true;
 }
 } // namespace domain::slice
