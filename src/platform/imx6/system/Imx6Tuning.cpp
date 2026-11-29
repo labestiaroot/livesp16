@@ -79,7 +79,10 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
                   (refused > 0 ? ", " + std::to_string(refused) + " refused" : "") + "\n";
     }
     if (shared::settingBool(settings_, "lock_memory", true))
-        r.text += base::os::lockAllMemory() ? "memory locked\n" : "memory lock refused\n";
+    {
+        // ERR-12: Linux 3.0.101 Vivante galcore dma_mmap/remap_pfn_range hits BUG_ON under MCL_FUTURE; unit has 0 swap.
+        r.text += base::os::lockCurrentMemory() ? "memory locked\n" : "memory lock refused\n";
+    }
     return r;
 }
 
