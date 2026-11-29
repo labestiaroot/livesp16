@@ -27,6 +27,7 @@
 #include "base/simd/F32x4.h"
 #include "base/threads/Spawn.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <filesystem>
@@ -195,7 +196,15 @@ int run(hal::PlatformSettings settings)
     hal::AudioRequest request;
     request.id = get(settings, "audio_device", defaultAudioDevice(platform));
     request.rate = getNumber(settings, "audio_rate", 44100.0);
-    request.periodFrames = static_cast<int>(getNumber(settings, "audio_period", 256));
+    if (settings.contains("audio_period"))
+        request.periodFrames = static_cast<int>(getNumber(settings, "audio_period", 256));
+    else
+    {
+        constexpr int kBufferFrames[] = {64, 128, 256, 512};
+        const float bufChoice = utility.get("audio.bufferSize", 2.0f);
+        const int idx = std::isfinite(bufChoice) ? std::clamp(static_cast<int>(std::lround(bufChoice)), 0, 3) : 2;
+        request.periodFrames = kBufferFrames[idx];
+    }
     request.periods = static_cast<int>(getNumber(settings, "audio_periods", 3));
     // Inputs: on the unit (a board with LINE IN) all of them (LINE IN, the filter's return); on a desktop (a
     // microphone) only when asked for.

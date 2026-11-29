@@ -44,6 +44,7 @@ struct CodecOptions
     float sendGain = 0.5f;      // FILTER SEND pack gain (−6.02 dB)
     float returnGain = 2.1672f; // FILTER RETURN gain: 2.0 (undoes sendGain) × 1.0836 (undoes the −0.697 dB analog loss)
     Imx6AnalogLoop* loop = nullptr; // the filter board's controls (may be null)
+    bool mmap = true;               // try SND_PCM_ACCESS_MMAP_INTERLEAVED, fall back to RW_INTERLEAVED
 };
 
 class CodecGroup final : public hal::AudioDevice
@@ -85,6 +86,7 @@ private:
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
     std::array<float, 4> lastCap_ {};
+    bool sendWasSilent_ = false;
     hal::AudioCallback* callback_ = nullptr;
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};

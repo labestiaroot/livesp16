@@ -19,6 +19,7 @@ namespace platform::imx6
 struct CodecGroup::Pcm
 {
     snd_pcm_t* pcm = nullptr;
+    bool mmap = false;
     ~Pcm()
     {
         if (pcm != nullptr)
@@ -36,10 +37,29 @@ std::string alsaError(const std::string& pcm, const char* what, int err)
     return pcm + ": " + what + ": " + snd_strerror(err);
 }
 
+inline snd_pcm_sframes_t pcmWritei(const CodecGroup::Pcm& p, const void* data, snd_pcm_uframes_t frames) noexcept
+{
+    return p.mmap ? snd_pcm_mmap_writei(p.pcm, data, frames) : snd_pcm_writei(p.pcm, data, frames);
+}
+
+inline snd_pcm_sframes_t pcmReadi(const CodecGroup::Pcm& p, void* data, snd_pcm_uframes_t frames) noexcept
+{
+    return p.mmap ? snd_pcm_mmap_readi(p.pcm, data, frames) : snd_pcm_readi(p.pcm, data, frames);
+}
+
+bool isPairSilent(const float* l, const float* r, int frames) noexcept
+{
+    for (int i = 0; i < frames; ++i)
+        if (l[i] != 0.0f || r[i] != 0.0f)
+            return false;
+    return true;
+}
+
 // One stream at 44.1 kHz, `channels` × `format`, the request's period; non-blocking unless `blocking`.
 base::Result<std::unique_ptr<CodecGroup::Pcm>> openPcm(const std::string& name, snd_pcm_stream_t stream,
                                                        snd_pcm_format_t format, unsigned channels, unsigned rate,
-                                                       snd_pcm_uframes_t period, unsigned periods, bool blocking)
+                                                       snd_pcm_uframes_t period, unsigned periods, bool blocking,
+                                                       bool tryMmap)
 {
     using R = base::Result<std::unique_ptr<CodecGroup::Pcm>>;
     auto p = std::make_unique<CodecGroup::Pcm>();
@@ -53,7 +73,18 @@ base::Result<std::unique_ptr<CodecGroup::Pcm>> openPcm(const std::string& name, 
     snd_pcm_uframes_t buffer = period * periods;
     int e = snd_pcm_hw_params_any(p->pcm, hw);
     if (e >= 0)
-        e = snd_pcm_hw_params_set_access(p->pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED);
+    {
+        if (tryMmap && snd_pcm_hw_params_set_access(p->pcm, hw, SND_PCM_ACCESS_MMAP_INTERLEAVED) >= 0)
+            p->mmap = true;
+        else
+        {
+            if (tryMmap)
+                e = snd_pcm_hw_params_any(p->pcm, hw);
+            if (e >= 0)
+                e = snd_pcm_hw_params_set_access(p->pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED);
+            p->mmap = false;
+        }
+    }
     if (e >= 0)
         e = snd_pcm_hw_params_set_format(p->pcm, hw, format);
     if (e >= 0)
@@ -115,7 +146,7 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
     const auto period = static_cast<snd_pcm_uframes_t>(std::clamp(request.periodFrames, 64, 2048));
     const auto periods = static_cast<unsigned>(std::clamp(request.periods, 2, 8));
     auto main = openPcm(options.mainPcm, SND_PCM_STREAM_PLAYBACK, SND_PCM_FORMAT_S16_LE, boards::kMainPcmChannels,
-                        44100, period, periods, true);
+                        44100, period, periods, true, options.mmap);
     if (! main)
         return main.error();
     d->main_ = std::move(main.value());
@@ -124,7 +155,7 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
     if (! options.phonesPcm.empty() && wants(request.outputChannels, io::kPhonesFirst))
     {
         if (auto p = openPcm(options.phonesPcm, SND_PCM_STREAM_PLAYBACK, SND_PCM_FORMAT_S24_LE, 2, 44100, period,
-                             periods, false))
+                             periods, false, options.mmap))
         {
             d->phones_ = std::move(p.value());
             d->format_.outputChannels += 2;
@@ -135,7 +166,7 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
     if (! options.lineInPcm.empty() && wants(request.inputChannels, 0))
     {
         if (auto c = openPcm(options.lineInPcm, SND_PCM_STREAM_CAPTURE, SND_PCM_FORMAT_S24_LE, 2, 44100, period,
-                             periods, false))
+                             periods, false, options.mmap))
         {
             d->lineIn_ = std::move(c.value());
             d->format_.inputChannels = 2;
@@ -147,7 +178,7 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
     if (! options.loopPcm.empty() && d->phones_ && wants(request.outputChannels, io::kSendFirst))
     {
         if (auto p = openPcm(options.loopPcm, SND_PCM_STREAM_PLAYBACK, SND_PCM_FORMAT_S24_LE, 2, 44100, period,
-                             periods, false))
+                             periods, false, options.mmap))
         {
             d->send_ = std::move(p.value());
             d->format_.outputChannels += 2;
@@ -158,7 +189,7 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
     if (! options.loopPcm.empty() && d->lineIn_ && wants(request.inputChannels, 2))
     {
         if (auto c = openPcm(options.loopPcm, SND_PCM_STREAM_CAPTURE, SND_PCM_FORMAT_S24_LE, 2, 44100, period,
-                             periods, false))
+                             periods, false, options.mmap))
         {
             d->return_ = std::move(c.value());
             d->format_.inputChannels += 2;
@@ -187,7 +218,7 @@ std::string CodecGroup::describe() const
            std::to_string(options_.map[0].right) + ")" + (phones_ ? ", PHONES " + options_.phonesPcm : "") +
            (lineIn_ ? ", LINE IN " + options_.lineInPcm : "") +
            (send_ ? ", FILTER SEND" : "") + (return_ ? ", FILTER RETURN " + options_.loopPcm : "") +
-           (note_.empty() ? "" : "; " + note_);
+           (note_.empty() ? "" : "; " + note_) + (main_ && main_->mmap ? " [mmap]" : " [rw]");
 }
 
 base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
@@ -198,6 +229,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     callback.prepare(format_);
     quit_.store(false, std::memory_order_release);
     lost_.store(false, std::memory_order_release);
+    sendWasSilent_ = false;
     lastCap_.fill(0.0f);
     snd_pcm_prepare(main_->pcm);
     if (phones_)
@@ -240,11 +272,11 @@ void CodecGroup::prefill() noexcept
     const int count = std::max(1, format_.periods - 1);
     for (int i = 0; i < count; ++i)
     {
-        (void) snd_pcm_writei(main_->pcm, tdm_.data(), period);
+        (void) pcmWritei(*main_, tdm_.data(), period);
         if (phones_)
-            (void) snd_pcm_writei(phones_->pcm, phonesBytes_.data(), period);
+            (void) pcmWritei(*phones_, phonesBytes_.data(), period);
         if (send_)
-            (void) snd_pcm_writei(send_->pcm, sendBytes_.data(), period);
+            (void) pcmWritei(*send_, sendBytes_.data(), period);
     }
 }
 
@@ -254,7 +286,7 @@ bool CodecGroup::writeMain() noexcept
     snd_pcm_uframes_t done = 0;
     while (done < period)
     {
-        const auto n = snd_pcm_writei(main_->pcm, tdm_.data() + done * boards::kMainPcmChannels, period - done);
+        const auto n = pcmWritei(*main_, tdm_.data() + done * boards::kMainPcmChannels, period - done);
         if (n >= 0)
         {
             done += static_cast<snd_pcm_uframes_t>(n);
@@ -282,7 +314,7 @@ bool CodecGroup::writeMain() noexcept
 void CodecGroup::writeAux(Pcm& p, const std::int32_t* bytes) noexcept
 {
     const auto period = static_cast<snd_pcm_uframes_t>(format_.periodFrames);
-    const auto n = snd_pcm_writei(p.pcm, bytes, period);
+    const auto n = pcmWritei(p, bytes, period);
     if (n == static_cast<snd_pcm_sframes_t>(period))
         return;
     auxDrops_.fetch_add(1, std::memory_order_relaxed); // full, short or an xrun: never wait for it
@@ -306,7 +338,7 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float 
         snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(avail - 2 * period));
     float* l = buffers_.input(firstInput);
     float* r = buffers_.input(firstInput + 1);
-    if (avail >= period && snd_pcm_readi(pcm, bytes, static_cast<snd_pcm_uframes_t>(period)) == period)
+    if (avail >= period && pcmReadi(p, bytes, static_cast<snd_pcm_uframes_t>(period)) == period)
     {
         io::unpackS24(bytes, static_cast<int>(period), gain, l, r);
         lastCap_[static_cast<std::size_t>(firstInput)] = l[period - 1];
@@ -361,8 +393,21 @@ void CodecGroup::run() noexcept
         }
         if (send_)
         {
-            io::packS24(buffers_.output(io::kSendFirst), buffers_.output(io::kSendFirst + 1), frames,
-                        options_.sendGain, sendBytes_.data());
+            const float* sendL = buffers_.output(io::kSendFirst);
+            const float* sendR = buffers_.output(io::kSendFirst + 1);
+            if (isPairSilent(sendL, sendR, frames))
+            {
+                if (! sendWasSilent_)
+                {
+                    std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
+                    sendWasSilent_ = true;
+                }
+            }
+            else
+            {
+                sendWasSilent_ = false;
+                io::packS24(sendL, sendR, frames, options_.sendGain, sendBytes_.data());
+            }
             writeAux(*send_, sendBytes_.data());
         }
         if (! writeMain())
