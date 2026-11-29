@@ -105,6 +105,7 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     shell_ = std::make_unique<gui::Shell>(std::move(cfg));
     context_.host = shell_.get();
     surface_ = std::make_unique<SurfaceHost>(*shell_, bus, engine, context_.settings, context_.platform);
+    surface_->exitToBootmenu = context_.exitToBootmenu;
     registerAreas(router_, context_);
 }
 

@@ -1,5 +1,6 @@
 // The unit's codec map and conversions, the analog loop's DAC law, the MIDI hardware helpers, the USB-B gadget switch
 // and the IRQ / kthread placement parsers.
+#include "platform/imx6/audio/CodecGroup.h"
 #include "platform/imx6/io/CodecMap.h"
 #include "platform/imx6/io/IrqPlan.h"
 #include "platform/imx6/io/UnitMidi.h"
@@ -104,7 +105,7 @@ TEST_CASE("imx6 analog loop: the HP CUTOFF DAC law stays in the calibrated span"
         last = hpCutoffDacCode(v);
     }
     CHECK(filterSelectLevel(true) == 0);
-    CHECK(filterSelectLevel(false) == 1);
+    CHECK(filterSelectLevel(false) == 0);
     CHECK(dacWriteOk(0));
     CHECK(dacWriteOk(2));
     CHECK_FALSE(dacWriteOk(-1));
@@ -243,4 +244,13 @@ TEST_CASE("imx6 tuning: interrupts are placed by name and number, driver kthread
     CHECK_FALSE(isInputDriverThread(other));
     CHECK_FALSE(parseStat("garbage").ok);
     CHECK(parseStat("1 (a b) S 0").comm == "a b");
+}
+
+TEST_CASE("imx6 codec: CodecOptions defaults match calibrated Prophet-6 send/return and DAC gains")
+{
+    const platform::imx6::CodecOptions opts;
+    CHECK(opts.mainGain == 0.5f);
+    CHECK(opts.phonesGain == 0.5f);
+    CHECK(opts.sendGain == 0.5f);
+    CHECK(opts.returnGain == Catch::Approx(2.1672f).margin(1e-4f));
 }

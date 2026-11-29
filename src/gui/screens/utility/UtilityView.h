@@ -44,6 +44,7 @@ struct UtilityView
     bool backlight = false;             // the platform drives the display's backlight: LCD BRIGHTNESS is offered
     bool standby = false;               // the platform has a standby: AUTO STANDBY is offered
     bool touchCalibration = false;      // the touch panel can be calibrated: TOUCH PANEL CALIBRATION is offered
+    bool bootmenu = false;              // launching from bootmenu: EXIT TO BOOTMENU is offered
     std::vector<LibraryLocation> libraryLocations; // root first
     std::vector<std::string> savedLocations;       // the preference list "library.locations" (extra folders)
     int selectedLocation = -1;                     // the last library.selectLocation (the REMOVE popup's subject)

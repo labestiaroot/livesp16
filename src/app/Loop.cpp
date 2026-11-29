@@ -27,6 +27,8 @@ Loop::Loop(hal::Platform& platform, LoopOptions options, base::os::TerminationRe
                 APP_LOG_INFO("loop", "GLES2: %s, %s", reinterpret_cast<const char*>(gl->getString(hal::gl::kRenderer)),
                              reinterpret_cast<const char*>(gl->getString(hal::gl::kVersion)));
         options_.frameHz = d->mode().refreshHz > 0 ? d->mode().refreshHz : options_.frameHz;
+        if (surface_)
+            drawFrame(0);
     }
 }
 

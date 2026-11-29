@@ -9,7 +9,7 @@
   "cleanRoomPolicy": "INV-FW-03",
   "localOnly": true,
   "exportToCommunityPublic": false,
-  "generatedAt": "2026-11-28",
+  "generatedAt": "2026-11-29",
   "metrics": {
     "dagLayers": 7,
     "dagIncludeEdgesChecked": 4212,
@@ -69,6 +69,17 @@
         "AnalogFilterSlot",
         "Prophet-6",
         "RED-01",
+        "CodecOptions",
+        "filter_send_gain",
+        "filter_return_gain",
+        "analogLoopLatencyFrames",
+        "CrossfadeIn",
+        "CrossfadeOut",
+        "Ribbon",
+        "repeatTargets",
+        "ribbon.applyTo",
+        "prefillPeriods",
+        "captureGaps",
         "NestedRackEngine",
         "VoicePool48",
         "ScatterEngine",
@@ -107,9 +118,36 @@
       "title": "Hardware HAL Invariants, File Formats, Network, bootmenu & Fast Build Architecture",
       "topics": [
         "H-05",
+        "ERR-11",
+        "ERR-12",
+        "MCL_CURRENT",
+        "lockCurrentMemory",
+        "galcore",
+        "RED-01",
+        "RED-02",
+        "RED-09",
         "INV-MS-BL",
         "INV-MS-WDG",
         "DSI-DEADLOCK",
+        "CodecGroup",
+        "CodecOptions",
+        "filter_send_gain",
+        "filter_return_gain",
+        "analogLoopLatencyFrames",
+        "prefillPeriods",
+        "silence_size",
+        "lastCap_",
+        "captureGaps",
+        "Role::Ui",
+        "Imx6AnalogLoop",
+        "Imx6Display",
+        "isUnsafeBacklightPath",
+        "CdcStrip",
+        "kStripSteps",
+        "CDC_IOC_WR_RESET",
+        "RenderBackend",
+        "Gles2",
+        "ribbon.applyTo",
         "DSX1128",
         "backlight",
         "NativeCodec",
@@ -122,6 +160,8 @@
         "ProDjLinkService",
         "AbletonLink",
         "bootmenu",
+        "BOOTMENU_STICK",
+        "EXIT TO BOOTMENU",
         "ccache",
         "wsl2-toolchain",
         "fast-ci",
@@ -283,9 +323,9 @@
     {
       "role": "ui",
       "policy": "SCHED_OTHER",
-      "nice": 0,
+      "nice": -2,
       "imx6Cores": "0",
-      "purpose": "Message thread, 60 FPS display, Vivante -fb, ProDjLinkService"
+      "purpose": "Message thread (adopted via base::threads::adopt Role::Ui on Core 0 off Core 1), 60 FPS display, Vivante -fb, FAT32 autosave, ProDjLinkService"
     },
     {
       "role": "worker",
@@ -298,15 +338,21 @@
   "audioSubsystems": [
     {
       "id": "alsa-triple-ssi",
-      "dir": "src/platform/common/audio",
-      "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE); teardown SSI3->SSI2->SSI1"
+      "dir": "src/platform/imx6/audio",
+      "doc": "04-hal-storage-network-and-formats.md",
+      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE calibrated sendGain=0.5f / returnGain=2.1672f via filter_send_gain/filter_return_gain; prefillPeriods=periods-1 (512 frames / 11.6 ms), silence_threshold=0 & silence_size=boundary, lockCurrentMemory() pre-spawn, lastCap_[4] 32-sample capture-gap fade; stop() order return_->send_->lineIn_->phones_->main_)"
     },
     {
       "id": "analog-filter-slot",
       "dir": "src/engine/afs",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Prophet-6 DSF external loop (RED-01 180 deg invertReturn, PING LOOP cross-correlation, Mixer PDC, DAC7811 4..3276 50 ms slew) + 2x ZDF ModelProcessor"
+      "summary": "Prophet-6 DSF external loop (RED-01 180 deg invertReturn, analogLoopLatencyFrames=804 latency-primed clickless crossfade Prime 16 blocks/1024 frames + 256-sample CrossfadeIn/Out + 128-sample send ramp + steer() reversal + AFS-006 128-sample dip fallback, PING LOOP cross-correlation, Mixer PDC, DAC7811 4..3276 50 ms slew) + 2x ZDF ModelProcessor"
+    },
+    {
+      "id": "ribbon-mod",
+      "dir": "src/engine/mod",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "Ribbon dual REPEAT mode (repeatTargets() prioritizes held_!=0 with pressure/scale/slice locks; unheld fallback to ribbon.applyTo HeldPads/SelectedTrack/AllTracks with nominal velocity 100 and skipped half-interval flam guard; stopRepeats() latches repeatTargets() and fresh strip touch clears stoppedRepeats_)"
     },
     {
       "id": "nested-rack-64",
@@ -889,12 +935,17 @@
     {
       "id": "H-05",
       "severity": "CRITICAL",
-      "rule": "Never read() /dev/gpiodrv pins {5,93,126,133,134}; use AnalogBoard::shadowPin() RAM shadow."
+      "rule": "Never read() /dev/gpiodrv pins {5,93,126,133,134}; Imx6AnalogLoop opens O_WRONLY and caches lastRouting_/lastLimiter_ in RAM."
+    },
+    {
+      "id": "ERR-11",
+      "severity": "HIGH",
+      "rule": "Hold GPIO5_IO05 (pin 133, SEL_xDSF/THRU) at 0 permanently via CodecMap::filterSelectLevel() and Imx6AnalogLoop::setRouting() (1 is Factory Audio Test Mode); toggle Prophet-6 active/bypass digitally in AnalogFilterSlot."
     },
     {
       "id": "INV-MS-BL",
       "severity": "CRITICAL",
-      "rule": "Control backlight exclusively via /dev/backlight ioctl 0x40047000UL {0x13,0x2c,0x5b,0x9e,0xf8}; never write /sys/class/backlight/*."
+      "rule": "Imx6Display::isUnsafeBacklightPath() refuses /backlight virtual sysfs nodes (Kernel Oops do_DataAbort); use /sys/class/backlight/pwm-backlight.1 exclusively."
     },
     {
       "id": "INV-MS-WDG",
@@ -904,17 +955,32 @@
     {
       "id": "DSI-DEADLOCK",
       "severity": "HIGH",
-      "rule": "Never snd_pcm_link(); open SSI2 master first, SSI3 & LINE IN unlinked in one process, stop SSI3->SSI2->SSI1."
+      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process, set playback prefillPeriods=periods-1 (512 frames/11.6 ms), silence_threshold=0 & silence_size=boundary (EP085_Main_R 0x0058eea0), lockCurrentMemory() before audio thread spawn, lastCap_[4] 32-sample capture-gap fade-to-zero, Bootstrap adopt(Role::Ui) on Core 0 (nice -2) off Core 1, and stop strictly in return_->send_->lineIn_->phones_->main_ order."
     },
     {
       "id": "RED-01",
       "severity": "HIGH",
-      "rule": "Negate Prophet-6 hardware return (-retL/-retR), measure lag via afs.ping, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
+      "rule": "Enable AudioTopology::invertAnalogReturn -> ExternalLoop::setInvertReturn() (-retL/-retR 180 deg negate), calibrate CodecOptions sendGain=0.5f (-6.02 dB) & returnGain=2.1672f (+6.70 dB for -0.697 dB Prophet-6 --dsi-probe v2 loss at DAC=4, filter_send_gain/filter_return_gain), forward analogLoopLatencyFrames=804 via Engine::prepare to AnalogFilterSlot::setLoopLatencyFrames() for latency-primed clickless crossfade (Prime 16 blocks/1024 frames, 256-sample CrossfadeIn/Out, 128-sample send ramp), measure lag via PING LOOP, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
     },
     {
       "id": "RED-02",
       "severity": "HIGH",
-      "rule": "Keep Vivante -fb VRAM <= 9.64 MiB <= SZ_16M; ~GlesRenderer() resets /dev/fb0 (memset 0, FBIOPAN_DISPLAY 0,0, FBIO_WAITFORVSYNC)."
+      "rule": "Default imx6 to RenderBackend::Gles2 (with Soft fallback and instant Loop::Loop() frame 0 splash) <= 9.64 MiB <= SZ_16M; Imx6Display::restore() unconditionally memset(0)s /dev/fb0, FBIOPAN_DISPLAY(0,0), and FBIO_WAITFORVSYNC."
+    },
+    {
+      "id": "ERR-12",
+      "severity": "CRITICAL",
+      "rule": "Use base::os::lockCurrentMemory() (mlockall(MCL_CURRENT) only; 0 swap) in Imx6Tuning::apply(); MCL_FUTURE pre-faults DMA/GPU VMAs before Vivante galcore remap_pfn_range(), causing kernel BUG_ON and permanent mmap_sem D-state deadlock on Linux 3.0.101."
+    },
+    {
+      "id": "CDC-SPI-32",
+      "severity": "MEDIUM",
+      "rule": "CdcStrip kStripSteps configures {kReqSetBits=32, kReqSetBytes=4, kReqSetInterval=3} matching EP085_Main_R CdcImpl_initSpi @ 0x00384364 without kReqStripReset (removes 2000 ms kernel msleep stall); ribbon.applyTo defaults to 1 (SELECTED)."
+    },
+    {
+      "id": "BOOTMENU-EXIT",
+      "severity": "HIGH",
+      "rule": "Return to bootmenu via UTILITY > SYSTEM 'EXIT TO BOOTMENU' or SHIFT+USB STOP held 1500 ms (kBootmenuExitHoldMs) when BOOTMENU_STICK is set; Imx6Storage::eject() refuses unmounting BOOTMENU_STICK."
     },
     {
       "id": "RED-08",

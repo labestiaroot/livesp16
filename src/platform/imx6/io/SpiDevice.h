@@ -50,8 +50,9 @@ struct SpiStep
 inline constexpr SpiStep kPanelSteps[] = {
     {"set bits", kReqSetBits, 32, 2},     {"set endian", kReqSetEndian, 1, 1},
     {"set bytes", kReqSetBytes, 128, 4},  {"set interval", kReqSetInterval, 3, 4}};
+// Matches stock EP085_Main_R CdcImpl_initSpi (0x00384364): set 32-bit word without CDC_IOC_WR_RESET (2 s msleep stall).
 inline constexpr SpiStep kStripSteps[] = {
-    {"strip reset", kReqStripReset, 1, 1}, {"set bytes", kReqSetBytes, 4, 4}, {"set interval", kReqSetInterval, 3, 4}};
+    {"set bits", kReqSetBits, 32, 2}, {"set bytes", kReqSetBytes, 4, 4}, {"set interval", kReqSetInterval, 3, 4}};
 
 class SpiDevice
 {

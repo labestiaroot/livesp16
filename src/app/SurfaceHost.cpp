@@ -8,6 +8,7 @@
 #include "hal/Platform.h"
 
 #include <cmath>
+#include <string>
 #include <string_view>
 
 namespace app
@@ -37,8 +38,9 @@ constexpr double kLampFrameMs = 1000.0 / 60.0; // lamp frames limited to 60 Hz (
 class SurfaceHost::Port final : public surface::ShellPort
 {
 public:
-    Port(gui::Shell& shell, const domain::Performer& perf, hal::Platform* platform)
-        : shell_(shell), perf_(perf), platform_(platform)
+    Port(gui::Shell& shell, const domain::Performer& perf, hal::Platform* platform,
+         const std::function<void()>& exitToBootmenu)
+        : shell_(shell), perf_(perf), platform_(platform), exitToBootmenu_(exitToBootmenu)
     {
     }
 
@@ -92,16 +94,37 @@ public:
             return;
         auto& storage = platform_->storage();
         storage.syncAll();
+        int removable = 0;
         int ejected = 0;
+        std::string lastError;
         for (const auto& v : storage.volumes())
             if (v.removable)
             {
+                ++removable;
                 if (auto r = storage.eject(v.id); r)
                     ++ejected;
                 else
-                    APP_LOG_WARN("surface", "eject %s: %s", v.id.c_str(), r.error().message.c_str());
+                {
+                    lastError = r.error().message;
+                    APP_LOG_WARN("surface", "eject %s: %s", v.id.c_str(), lastError.c_str());
+                }
             }
-        shell_.showToast(ejected > 0 ? "USB STOP: the media can be removed" : "USB STOP: nothing to remove");
+        if (ejected > 0)
+            shell_.showToast("USB STOP: the media can be removed");
+        else if (removable > 0 && ! lastError.empty())
+            shell_.showToast("USB STOP: " + lastError);
+        else
+            shell_.showToast("USB STOP: nothing to remove");
+    }
+    void exitToBootmenu() override
+    {
+        if (exitToBootmenu_)
+        {
+            exitToBootmenu_();
+            shell_.showToast("Returning to boot menu...");
+        }
+        else
+            shell_.showToast("Boot menu not active");
     }
 
 private:
@@ -121,12 +144,14 @@ private:
     gui::Shell& shell_;
     const domain::Performer& perf_;
     hal::Platform* platform_;
+    const std::function<void()>& exitToBootmenu_;
 };
 
 SurfaceHost::SurfaceHost(gui::Shell& shell, edit::CommandBus& bus, EngineHost* engine, SettingsValues* settings,
                          hal::Platform* platform)
     : shell_(shell), engine_(engine), settings_(settings), platform_(platform),
-      perf_(bus, engine != nullptr ? &engine->bridge() : nullptr), recorder_(bus), port_(std::make_unique<Port>(shell, perf_, platform)),
+      perf_(bus, engine != nullptr ? &engine->bridge() : nullptr), recorder_(bus),
+      port_(std::make_unique<Port>(shell, perf_, platform, exitToBootmenu)),
       router_(perf_, *port_)
 {
     router_.log = [](const std::string& line) { APP_LOG_DEBUG("surface", "%s", line.c_str()); };

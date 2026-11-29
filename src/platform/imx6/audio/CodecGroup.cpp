@@ -1,6 +1,7 @@
 // The unit's internal audio device (see CodecGroup.h).
 #include "platform/imx6/audio/CodecGroup.h"
 
+#include "base/os/Memory.h"
 #include "base/os/Time.h"
 #include "base/threads/Spawn.h"
 #include "platform/imx6/audio/AnalogLoop.h"
@@ -70,8 +71,18 @@ base::Result<std::unique_ptr<CodecGroup::Pcm>> openPcm(const std::string& name, 
     snd_pcm_sw_params_t* sw = nullptr;
     snd_pcm_sw_params_alloca(&sw);
     snd_pcm_sw_params_current(p->pcm, sw);
-    snd_pcm_sw_params_set_start_threshold(p->pcm, sw, stream == SND_PCM_STREAM_PLAYBACK ? period : 1);
+    const unsigned prefillPeriods = stream == SND_PCM_STREAM_PLAYBACK ? std::max(1u, periods - 1u) : 1u;
+    snd_pcm_sw_params_set_start_threshold(p->pcm, sw,
+                                          stream == SND_PCM_STREAM_PLAYBACK ? period * prefillPeriods : 1);
     snd_pcm_sw_params_set_avail_min(p->pcm, sw, period);
+    if (stream == SND_PCM_STREAM_PLAYBACK)
+    {
+        // Match stock EP085_Main_R (0x0058eea0) silence handling on playback streams.
+        snd_pcm_uframes_t boundary = 0;
+        snd_pcm_sw_params_get_boundary(sw, &boundary);
+        snd_pcm_sw_params_set_silence_threshold(p->pcm, sw, 0);
+        snd_pcm_sw_params_set_silence_size(p->pcm, sw, boundary);
+    }
     if (int s = snd_pcm_sw_params(p->pcm, sw); s < 0)
         return R::failure("The internal audio device refuses the start settings", alsaError(name, "sw_params", s));
     return p;
@@ -116,7 +127,6 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
                              periods, false))
         {
             d->phones_ = std::move(p.value());
-            d->linked_ = snd_pcm_link(d->main_->pcm, d->phones_->pcm) == 0; // one start for both, best effort
             d->format_.outputChannels += 2;
         }
         else
@@ -175,7 +185,7 @@ std::string CodecGroup::describe() const
 {
     return options_.mainPcm + " TDM16 S16 (MAIN " + std::to_string(options_.map[0].left) + "/" +
            std::to_string(options_.map[0].right) + ")" + (phones_ ? ", PHONES " + options_.phonesPcm : "") +
-           (linked_ ? " (linked)" : "") + (lineIn_ ? ", LINE IN " + options_.lineInPcm : "") +
+           (lineIn_ ? ", LINE IN " + options_.lineInPcm : "") +
            (send_ ? ", FILTER SEND" : "") + (return_ ? ", FILTER RETURN " + options_.loopPcm : "") +
            (note_.empty() ? "" : "; " + note_);
 }
@@ -188,8 +198,9 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     callback.prepare(format_);
     quit_.store(false, std::memory_order_release);
     lost_.store(false, std::memory_order_release);
+    lastCap_.fill(0.0f);
     snd_pcm_prepare(main_->pcm);
-    if (phones_ && ! linked_)
+    if (phones_)
         snd_pcm_prepare(phones_->pcm);
     if (send_)
         snd_pcm_prepare(send_->pcm);
@@ -200,6 +211,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
             snd_pcm_prepare(c->pcm);
             snd_pcm_start(c->pcm);
         }
+    (void) base::os::lockCurrentMemory();
     auto t = base::threads::spawn(map_, base::threads::Role::Audio, [this] { run(); }, "audio");
     if (! t)
         return base::Result<void>::failure("The audio thread cannot start", t.error().detail);
@@ -212,23 +224,28 @@ void CodecGroup::stop()
     quit_.store(true, std::memory_order_release);
     if (thread_.joinable())
         thread_.join();
-    for (auto* p : {main_.get(), phones_.get(), lineIn_.get(), send_.get(), return_.get()})
+    for (auto* p : {return_.get(), send_.get(), lineIn_.get(), phones_.get(), main_.get()})
         if (p != nullptr)
             snd_pcm_drop(p->pcm);
 }
 
 void CodecGroup::prefill() noexcept
 {
-    // One period of silence ahead of the first computed one (the write below then blocks one period at most).
+    // Prefill periods - 1 silence periods (2 periods = 11.6 ms at periods == 3) ahead of the first computed one,
+    // matching start_threshold both at initial start and after -EPIPE recovery.
     std::fill(tdm_.begin(), tdm_.end(), std::int16_t {0});
     std::fill(phonesBytes_.begin(), phonesBytes_.end(), 0);
     std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
     const auto period = static_cast<snd_pcm_uframes_t>(format_.periodFrames);
-    (void) snd_pcm_writei(main_->pcm, tdm_.data(), period);
-    if (phones_)
-        (void) snd_pcm_writei(phones_->pcm, phonesBytes_.data(), period);
-    if (send_)
-        (void) snd_pcm_writei(send_->pcm, sendBytes_.data(), period);
+    const int count = std::max(1, format_.periods - 1);
+    for (int i = 0; i < count; ++i)
+    {
+        (void) snd_pcm_writei(main_->pcm, tdm_.data(), period);
+        if (phones_)
+            (void) snd_pcm_writei(phones_->pcm, phonesBytes_.data(), period);
+        if (send_)
+            (void) snd_pcm_writei(send_->pcm, sendBytes_.data(), period);
+    }
 }
 
 bool CodecGroup::writeMain() noexcept
@@ -250,7 +267,7 @@ bool CodecGroup::writeMain() noexcept
             xruns_.fetch_add(1, std::memory_order_relaxed);
             if (snd_pcm_recover(main_->pcm, static_cast<int>(n), 1) < 0)
                 return false;
-            if (phones_ && ! linked_)
+            if (phones_)
                 snd_pcm_prepare(phones_->pcm);
             if (send_)
                 snd_pcm_prepare(send_->pcm);
@@ -273,7 +290,7 @@ void CodecGroup::writeAux(Pcm& p, const std::int32_t* bytes) noexcept
         snd_pcm_prepare(p.pcm); // restarts at its threshold
 }
 
-void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput) noexcept
+void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float gain) noexcept
 {
     const auto period = static_cast<snd_pcm_sframes_t>(format_.periodFrames);
     snd_pcm_t* pcm = p.pcm;
@@ -292,11 +309,31 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput) noexce
     if (avail >= period && snd_pcm_readi(pcm, bytes, static_cast<snd_pcm_uframes_t>(period)) == period)
     {
         io::unpackS24(bytes, static_cast<int>(period), l, r);
+        if (gain != 1.0f) // the FILTER RETURN's unity calibration (CodecOptions::returnGain)
+            for (snd_pcm_sframes_t i = 0; i < period; ++i)
+            {
+                l[i] *= gain;
+                r[i] *= gain;
+            }
+        lastCap_[static_cast<std::size_t>(firstInput)] = l[period - 1];
+        lastCap_[static_cast<std::size_t>(firstInput + 1)] = r[period - 1];
         return;
     }
     captureGaps_.fetch_add(1, std::memory_order_relaxed);
-    std::fill(l, l + period, 0.0f);
-    std::fill(r, r + period, 0.0f);
+    constexpr int kFade = 32;
+    const int fade = std::min(kFade, static_cast<int>(period));
+    const float lastL = lastCap_[static_cast<std::size_t>(firstInput)];
+    const float lastR = lastCap_[static_cast<std::size_t>(firstInput + 1)];
+    for (int i = 0; i < fade; ++i)
+    {
+        const float g = 1.0f - static_cast<float>(i + 1) / static_cast<float>(fade);
+        l[i] = lastL * g;
+        r[i] = lastR * g;
+    }
+    std::fill(l + fade, l + period, 0.0f);
+    std::fill(r + fade, r + period, 0.0f);
+    lastCap_[static_cast<std::size_t>(firstInput)] = 0.0f;
+    lastCap_[static_cast<std::size_t>(firstInput + 1)] = 0.0f;
 }
 
 void CodecGroup::run() noexcept
@@ -308,9 +345,9 @@ void CodecGroup::run() noexcept
     while (! quit_.load(std::memory_order_acquire))
     {
         if (lineIn_)
-            readCapture(*lineIn_, lineBytes_.data(), 0);
+            readCapture(*lineIn_, lineBytes_.data(), 0, 1.0f);
         if (return_)
-            readCapture(*return_, returnBytes_.data(), 2);
+            readCapture(*return_, returnBytes_.data(), 2, options_.returnGain);
         for (int c = 0; c < format_.outputChannels; ++c)
         {
             float* out = const_cast<float*>(buffers_.output(c));
@@ -330,8 +367,8 @@ void CodecGroup::run() noexcept
         }
         if (send_)
         {
-            io::packS24(buffers_.output(io::kSendFirst), buffers_.output(io::kSendFirst + 1), frames, 1.0f,
-                        sendBytes_.data());
+            io::packS24(buffers_.output(io::kSendFirst), buffers_.output(io::kSendFirst + 1), frames,
+                        options_.sendGain, sendBytes_.data());
             writeAux(*send_, sendBytes_.data());
         }
         if (! writeMain())

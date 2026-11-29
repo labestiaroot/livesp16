@@ -43,6 +43,7 @@ enum class ChordAction : std::uint8_t
     Solo,              // toggle that pad's track's solo
     MuteOthers,        // mute every other track; the same again unmutes all
     PauseTrack,        // that pad's track pauses (the engine: SHIFT + pad)
+    ExitToBootmenu,    // held 1.5 s: exit to the boot menu (SHIFT + USB STOP)
     SafeEject,         // held 2 s: safe eject of the removable media
     Shell,             // the shell's own chord: passed on unchanged
 };
@@ -86,6 +87,7 @@ inline constexpr Chord kChords[] = {
     {kHeldShift,             Target::Control, Control::ExtClear,       When::Always,      ChordAction::Shell,             "freesp16"}, // clear
     {kHeldShift,             Target::Control, Control::ExtPaste,       When::Always,      ChordAction::Shell,             "freesp16"}, // swap
     {kHeldShift,             Target::Control, Control::ExtTap,         When::Always,      ChordAction::Shell,             "freesp16"}, // BPM/QUANTIZE
+    {kHeldShift,             Target::Control, Control::UsbStop,        When::Always,      ChordAction::ExitToBootmenu,    "livesp16"},
     {kHeldNone,              Target::Control, Control::UsbStop,        When::Always,      ChordAction::SafeEject,         "BM"},
 };
 // clang-format on

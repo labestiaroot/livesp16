@@ -1,6 +1,6 @@
 // The unit's internal audio device (plan §13.1 "CodecGroup", replaces v1's juce-alsa AudioOut and the codec half of
 // AlsaOutput): the AK4458 TDM16 PCM is the master and paces the period thread with blocking writes; the AK4452,0
-// PHONES playback (S24_LE, best-effort snd_pcm_link to the master) and LINE IN capture (S24_LE, never linked: a
+// PHONES playback (S24_LE, never linked to the master) and LINE IN capture (S24_LE, never linked: a
 // linked capture's overrun stops the whole group, seen on a unit) run beside it non-blocking, one 44.1 kHz domain.
 // The capture is kept one period behind, never more than two (snd_pcm_forward).
 //
@@ -9,8 +9,12 @@
 //
 // Logical channels (CodecMap.h): outputs MAIN L/R, OUT 3…8, PHONES L/R, FILTER SEND L/R; inputs LINE IN L/R, FILTER
 // RETURN L/R. A request for fewer channels (AudioRequest: −1 = all, 0 = none) leaves the later streams closed. Fixed
-// −6 dB on the DAC pairs and PHONES by default (F111), main_gain / phones_gain override; the send is at unity. The
-// filter board's controls are analogLoop() (AnalogLoop.h).
+// −6 dB on the DAC pairs and PHONES by default (F111), main_gain / phones_gain override. The analog loop is calibrated
+// to unity round-trip gain (Prophet-6 --dsi-probe v2): the FILTER SEND is packed at sendGain (default 0.5, −6.02 dB:
+// headroom for the DRIVE stage into the filter board) and the FILTER RETURN is scaled by returnGain after unpacking
+// (default 2.1672 = 2.0 × 1.0836: undoes the send scaling plus the −0.697 dB passband insertion loss of the analog
+// path at DAC=4); filter_send_gain / filter_return_gain override. The return's 180° inversion is the engine's
+// (AudioTopology::invertAnalogReturn). The filter board's controls are analogLoop() (AnalogLoop.h).
 #pragma once
 
 #include "base/os/Thread.h"
@@ -19,6 +23,7 @@
 #include "platform/imx6/boards/Sp16Board.h"
 #include "platform/shared/audio/PlanarBuffers.h"
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -36,6 +41,8 @@ struct CodecOptions
     std::string loopPcm = boards::kLoopPcm;     // "" = no FILTER SEND / RETURN streams
     boards::TdmMap map = boards::kTdmMap;
     float mainGain = 0.5f, phonesGain = 0.5f;
+    float sendGain = 0.5f;      // FILTER SEND pack gain (−6.02 dB)
+    float returnGain = 2.1672f; // FILTER RETURN gain: 2.0 (undoes sendGain) × 1.0836 (undoes the −0.697 dB analog loss)
     Imx6AnalogLoop* loop = nullptr; // the filter board's controls (may be null)
 };
 
@@ -65,7 +72,7 @@ private:
     void run() noexcept;
     bool writeMain() noexcept;
     void writeAux(Pcm& pcm, const std::int32_t* bytes) noexcept;
-    void readCapture(Pcm& pcm, std::int32_t* bytes, int firstInput) noexcept;
+    void readCapture(Pcm& pcm, std::int32_t* bytes, int firstInput, float gain) noexcept;
     void prefill() noexcept;
 
     hal::AudioDeviceInfo info_;
@@ -74,10 +81,10 @@ private:
     hal::AudioFormat format_;
     std::vector<hal::ChannelInfo> inputNames_, outputNames_;
     std::unique_ptr<Pcm> main_, phones_, lineIn_, send_, return_;
-    bool linked_ = false;
     std::vector<std::int16_t> tdm_;
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
+    std::array<float, 4> lastCap_ {};
     hal::AudioCallback* callback_ = nullptr;
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};

@@ -37,8 +37,10 @@ void unpackS24(const std::int32_t* interleaved, int frames, float* left, float* 
 // the board's calibrated span 4…3276: 4 + 3272·(i/1023)³ (v1 AnalogBoard, an exponential-looking sweep in Hz).
 constexpr int kDacMin = 4, kDacMax = 3276;
 unsigned hpCutoffDacCode(int value1023) noexcept;
-// The filter select line's level: active low (0 = the filter in the loop, 1 = THRU).
-constexpr unsigned char filterSelectLevel(bool filterIn) noexcept { return filterIn ? 0 : 1; }
+// ERR-11 (QRT1001 DWX3865 RY5400/RY6200; EP085_Main_R 0x0037db48 / 0x005361a4): GPIO5_IO05 (pin 133, SEL_xDSF/THRU)
+// = 0 keeps AK4458 DRY -> MAIN OUT and AK4452 Send -> Prophet-6 -> AK5386 Return active for normal send/return
+// operation; 1 is Factory Audio Test Mode hard-wiring AK4458 MAIN directly through the analog filter.
+constexpr unsigned char filterSelectLevel(bool /*filterIn*/) noexcept { return 0; }
 // The vendor DAC driver's synchronous write returns 0 on success, a generic one 2: both are a sent word.
 constexpr bool dacWriteOk(long result) noexcept { return result == 0 || result == 2; }
 } // namespace platform::imx6::io
