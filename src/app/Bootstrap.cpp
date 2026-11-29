@@ -283,6 +283,16 @@ int run(hal::PlatformSettings settings)
     if (engine->sync().stats().scenes == 0) // start() opened nothing through the bus: install the project as it is
         engine->sync().installProject(bus.project());
 
+    if (audio && toneHz <= 0.0)
+    {
+        const std::string dspPref = get(settings, "dsp_threads", base::os::coreCount() >= 2 ? "1" : "0");
+        if (dspPref != "0")
+        {
+            const bool ok = engine->startDspHelper(map);
+            APP_LOG_INFO("audio", "dsp fork-join helper: %s", ok ? "active (Role::Dsp)" : "disabled (fallback)");
+        }
+    }
+
     if (audio)
     {
         hal::AudioCallback& callback = toneHz > 0   ? static_cast<hal::AudioCallback&>(tone)
@@ -300,6 +310,7 @@ int run(hal::PlatformSettings settings)
             APP_LOG_ERROR("audio", "%s: %s (%s)", request.id.c_str(), started.error().message.c_str(),
                           started.error().detail.c_str());
             audio.reset();
+            engine->stopDspHelper();
         }
     }
 
@@ -473,10 +484,11 @@ int run(hal::PlatformSettings settings)
         const auto f = engine->feed();
         char text[256];
         std::snprintf(text, sizeof text,
-                      "blocks %llu, %s, %.2f bpm, scene %d pattern %d; sent params %llu scenes %llu patterns %llu "
+                      "blocks %llu, %s, %.2f bpm, scene %d pattern %d, dsp=%d; sent params %llu scenes %llu patterns %llu "
                       "failed %llu\n",
                       static_cast<unsigned long long>(f.blocks), f.playing ? "playing" : "stopped",
                       static_cast<double>(f.bpm), f.scene + 1, f.pattern + 1,
+                      engine->dspHelperActive() ? 1 : 0,
                       static_cast<unsigned long long>(st.params), static_cast<unsigned long long>(st.scenes),
                       static_cast<unsigned long long>(st.patterns), static_cast<unsigned long long>(st.failed));
         return std::string(text);
@@ -576,6 +588,7 @@ int run(hal::PlatformSettings settings)
                      static_cast<unsigned long long>(s.xruns));
     }
     audio.reset(); // the device is closed before the engine it called goes
+    engine->stopDspHelper();
     extAudio.reset(); // the master is stopped: the bridges can go, then the secondaries close
     plugins.reset();  // nothing renders them now
     converter.reset();
