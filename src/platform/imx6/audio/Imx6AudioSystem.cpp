@@ -49,6 +49,7 @@ Imx6AudioSystem::Imx6AudioSystem(const base::threads::ThreadMap& map, const hal:
     codec_.returnGain = gainSetting(settings, "filter_return_gain", CodecOptions {}.returnGain, 4.0f);
     if (const auto m = shared::setting(settings, "audio_map"); ! m.empty())
         mapNote_ = io::parseTdmMap(m, codec_.map) ? "audio_map " + m : "audio_map " + m + " IGNORED (bad syntax)";
+    codec_.mmap = shared::settingBool(settings, "audio_mmap", true);
     if (shared::settingBool(settings, "filter_board", true))
     {
         loop_ = std::make_unique<Imx6AnalogLoop>();

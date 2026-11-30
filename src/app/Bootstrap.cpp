@@ -27,6 +27,7 @@
 #include "base/simd/F32x4.h"
 #include "base/threads/Spawn.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <filesystem>
@@ -195,7 +196,15 @@ int run(hal::PlatformSettings settings)
     hal::AudioRequest request;
     request.id = get(settings, "audio_device", defaultAudioDevice(platform));
     request.rate = getNumber(settings, "audio_rate", 44100.0);
-    request.periodFrames = static_cast<int>(getNumber(settings, "audio_period", 256));
+    if (settings.contains("audio_period"))
+        request.periodFrames = static_cast<int>(getNumber(settings, "audio_period", 256));
+    else
+    {
+        constexpr int kBufferFrames[] = {64, 128, 256, 512};
+        const float bufChoice = utility.get("audio.bufferSize", 0);
+        const int idx = std::isfinite(bufChoice) ? std::clamp(static_cast<int>(std::lround(bufChoice)), 0, 3) : 2;
+        request.periodFrames = kBufferFrames[idx];
+    }
     request.periods = static_cast<int>(getNumber(settings, "audio_periods", 3));
     // Inputs: on the unit (a board with LINE IN) all of them (LINE IN, the filter's return); on a desktop (a
     // microphone) only when asked for.
@@ -283,6 +292,16 @@ int run(hal::PlatformSettings settings)
     if (engine->sync().stats().scenes == 0) // start() opened nothing through the bus: install the project as it is
         engine->sync().installProject(bus.project());
 
+    if (audio && toneHz <= 0.0)
+    {
+        const std::string dspPref = get(settings, "dsp_threads", base::os::coreCount() >= 2 ? "1" : "0");
+        if (dspPref != "0")
+        {
+            const bool ok = engine->startDspHelper(map);
+            APP_LOG_INFO("audio", "dsp fork-join helper: %s", ok ? "active (Role::Dsp)" : "disabled (fallback)");
+        }
+    }
+
     if (audio)
     {
         hal::AudioCallback& callback = toneHz > 0   ? static_cast<hal::AudioCallback&>(tone)
@@ -300,6 +319,7 @@ int run(hal::PlatformSettings settings)
             APP_LOG_ERROR("audio", "%s: %s (%s)", request.id.c_str(), started.error().message.c_str(),
                           started.error().detail.c_str());
             audio.reset();
+            engine->stopDspHelper();
         }
     }
 
@@ -397,6 +417,7 @@ int run(hal::PlatformSettings settings)
         context.power = &power;
         context.plugins = plugins.get();
         context.analogLoop = audio ? audio->analogLoop() : nullptr;
+        context.audio = audio.get();
         if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
             context.exitToBootmenu = [&loop, &powerOff]
             {
@@ -450,6 +471,42 @@ int run(hal::PlatformSettings settings)
                       static_cast<unsigned long long>(s.xruns), static_cast<double>(s.load) * 100.0, audio->lost() ? " (lost)" : "");
         return std::string(text);
     });
+    base::os::ProcStatSample prevCpuStat {};
+    bool hasPrevCpuStat = base::os::readProcStat(prevCpuStat);
+    console.add("cpu", "audio DSP load and per-core CPU usage", [&](std::string_view) {
+        std::string out;
+        char buf[128];
+        if (audio)
+        {
+            const auto s = audio->stats();
+            std::snprintf(buf, sizeof buf, "audio load %.1f%%, xruns %llu, dsp=%d",
+                          static_cast<double>(s.load) * 100.0, static_cast<unsigned long long>(s.xruns),
+                          engine->dspHelperActive() ? 1 : 0);
+        }
+        else
+            std::snprintf(buf, sizeof buf, "audio none, dsp=%d", engine->dspHelperActive() ? 1 : 0);
+        out = buf;
+        base::os::ProcStatSample cur {};
+        if (base::os::readProcStat(cur))
+        {
+            if (! hasPrevCpuStat)
+            {
+                prevCpuStat = cur;
+                hasPrevCpuStat = true;
+            }
+            const auto loads = base::os::computeCoreLoads(prevCpuStat, cur);
+            prevCpuStat = cur;
+            std::snprintf(buf, sizeof buf, ", total %d%%", loads.overall);
+            out += buf;
+            for (int i = 0; i < loads.count; ++i)
+            {
+                std::snprintf(buf, sizeof buf, " C%d:%d%%", i, loads.percent[static_cast<std::size_t>(i)]);
+                out += buf;
+            }
+        }
+        out += '\n';
+        return out;
+    });
     console.add("devices", "list the audio devices", [&](std::string_view) {
         std::string out;
         for (const auto& d : platform.audio().list())
@@ -473,10 +530,11 @@ int run(hal::PlatformSettings settings)
         const auto f = engine->feed();
         char text[256];
         std::snprintf(text, sizeof text,
-                      "blocks %llu, %s, %.2f bpm, scene %d pattern %d; sent params %llu scenes %llu patterns %llu "
+                      "blocks %llu, %s, %.2f bpm, scene %d pattern %d, dsp=%d; sent params %llu scenes %llu patterns %llu "
                       "failed %llu\n",
                       static_cast<unsigned long long>(f.blocks), f.playing ? "playing" : "stopped",
                       static_cast<double>(f.bpm), f.scene + 1, f.pattern + 1,
+                      engine->dspHelperActive() ? 1 : 0,
                       static_cast<unsigned long long>(st.params), static_cast<unsigned long long>(st.scenes),
                       static_cast<unsigned long long>(st.patterns), static_cast<unsigned long long>(st.failed));
         return std::string(text);
@@ -576,6 +634,7 @@ int run(hal::PlatformSettings settings)
                      static_cast<unsigned long long>(s.xruns));
     }
     audio.reset(); // the device is closed before the engine it called goes
+    engine->stopDspHelper();
     extAudio.reset(); // the master is stopped: the bridges can go, then the secondaries close
     plugins.reset();  // nothing renders them now
     converter.reset();

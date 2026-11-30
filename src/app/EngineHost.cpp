@@ -2,6 +2,8 @@
 
 #include "audio/bridge/BridgeSet.h"
 #include "base/Log.h"
+#include "base/threads/Spawn.h"
+#include "engine/parallel/ForkJoin.h"
 #include "model/InputCodes.h"
 
 #include <algorithm>
@@ -54,9 +56,40 @@ base::Result<void> EngineHost::attachPanel(hal::Panel& panel)
     return r;
 }
 
+bool EngineHost::startDspHelper(const base::threads::ThreadMap& map)
+{
+    if (dspHelperActive())
+        return true;
+    forkJoin_ = std::make_unique<engine::parallel::ForkJoin>();
+    auto t = base::threads::spawn(
+        map, base::threads::Role::Dsp, [fj = forkJoin_.get()] { fj->workerLoop(); }, "dsp");
+    if (! t)
+    {
+        APP_LOG_WARN("engine", "dsp helper thread failed: %s (%s)", t.error().message.c_str(),
+                     t.error().detail.c_str());
+        forkJoin_.reset();
+        return false;
+    }
+    dspThread_ = std::move(t.value());
+    engine_->setForkJoin(forkJoin_.get());
+    return true;
+}
+
+void EngineHost::stopDspHelper() noexcept
+{
+    if (engine_)
+        engine_->setForkJoin(nullptr);
+    if (forkJoin_)
+        forkJoin_->stop();
+    if (dspThread_.joinable())
+        dspThread_.join();
+    forkJoin_.reset();
+}
+
 EngineHost::~EngineHost()
 {
     // The device is stopped before the host goes (Bootstrap): the bridge frees what it holds, then the engine.
+    stopDspHelper();
     sync_.reset();
     triggers_.reset(); // the panel was stopped first (Bootstrap)
     bridge_.reset();

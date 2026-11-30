@@ -23,6 +23,10 @@ using namespace hal::gl;
 constexpr unsigned kAlpha = 0x1906, kDither = 0x0BD0;
 } // namespace gl
 
+constexpr std::size_t kVboSlots = 3;
+constexpr std::size_t kInitialVboBytes = 64u * 1024u;
+constexpr std::size_t kMaxVboBytesPerSlot = 256u * 1024u; // 3 * 256 KiB = 768 KiB <= 1 MiB (inside Vivante SZ_16M)
+
 // Vertex: position (surface px), atlas uv (u < 0: shape), local coords relative to the rect centre, rect half size,
 // corner radius, stroke width (0 = fill), colour. 48 bytes.
 struct Vertex
@@ -69,6 +73,8 @@ public:
     {
         if (api_ != nullptr && surface_.makeCurrent())
         {
+            if (useVbo_)
+                api_->deleteBuffers(static_cast<int>(kVboSlots), vbos_);
             if (atlasTex_ != 0)
                 api_->deleteTextures(1, &atlasTex_);
             if (program_ != 0)
@@ -101,12 +107,40 @@ public:
         g.enable(gl::kBlend);
         g.blendFunc(gl::kSrcAlpha, gl::kOneMinusSrcAlpha);
         verts_.reserve(16384);
+        if (g.genBuffers && g.deleteBuffers && g.bindBuffer && g.bufferData && g.bufferSubData)
+        {
+            g.genBuffers(static_cast<int>(kVboSlots), vbos_);
+            bool vboOk = true;
+            for (std::size_t i = 0; i < kVboSlots; ++i)
+            {
+                if (vbos_[i] == 0)
+                {
+                    vboOk = false;
+                    break;
+                }
+                g.bindBuffer(gl::kArrayBuffer, vbos_[i]);
+                g.bufferData(gl::kArrayBuffer, static_cast<std::ptrdiff_t>(kInitialVboBytes), nullptr, gl::kStreamDraw);
+                vboCap_[i] = kInitialVboBytes;
+            }
+            g.bindBuffer(gl::kArrayBuffer, 0);
+            if (vboOk)
+                useVbo_ = true;
+            else
+            {
+                g.deleteBuffers(static_cast<int>(kVboSlots), vbos_);
+                for (std::size_t i = 0; i < kVboSlots; ++i)
+                {
+                    vbos_[i] = 0;
+                    vboCap_[i] = 0;
+                }
+            }
+        }
         const auto* renderer = reinterpret_cast<const char*>(g.getString(gl::kRenderer));
         const auto* version = reinterpret_cast<const char*>(g.getString(gl::kVersion));
         char info[320];
-        std::snprintf(info, sizeof info, "gles2 surface %dx%d atlas %.3f GL_RENDERER=%s GL_VERSION=%s", w_, h_,
+        std::snprintf(info, sizeof info, "gles2 surface %dx%d atlas %.3f GL_RENDERER=%s GL_VERSION=%s%s", w_, h_,
                       static_cast<double>(atlas_.scale()), renderer != nullptr ? renderer : "?",
-                      version != nullptr ? version : "?");
+                      version != nullptr ? version : "?", useVbo_ ? " vbo=3" : " vbo=off");
         info_ = info;
         return true;
     }
@@ -175,14 +209,39 @@ private:
         g.clear(gl::kColorBufferBit);
         if (verts_.empty())
             return;
-        const auto* base = reinterpret_cast<const char*>(verts_.data());
+        const std::size_t vertsBytes = verts_.size() * sizeof(Vertex);
         constexpr int stride = static_cast<int>(sizeof(Vertex));
-        g.vertexAttribPointer(0, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, x));
-        g.vertexAttribPointer(1, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, u));
-        g.vertexAttribPointer(2, 4, gl::kFloat, 0, stride, base + offsetof(Vertex, lx));
-        g.vertexAttribPointer(3, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, radius));
-        g.vertexAttribPointer(4, 4, gl::kUnsignedByte, 1, stride, base + offsetof(Vertex, rgba));
-        g.drawArrays(gl::kTriangles, 0, static_cast<int>(verts_.size()));
+        if (useVbo_ && vertsBytes <= kMaxVboBytesPerSlot)
+        {
+            vboIndex_ = (vboIndex_ + 1) % kVboSlots;
+            g.bindBuffer(gl::kArrayBuffer, vbos_[vboIndex_]);
+            if (vertsBytes > vboCap_[vboIndex_])
+            {
+                vboCap_[vboIndex_] = std::min(kMaxVboBytesPerSlot, std::max(vertsBytes, vboCap_[vboIndex_] * 2));
+                g.bufferData(gl::kArrayBuffer, static_cast<std::ptrdiff_t>(vboCap_[vboIndex_]), nullptr, gl::kStreamDraw);
+            }
+            g.bufferSubData(gl::kArrayBuffer, 0, static_cast<std::ptrdiff_t>(vertsBytes), verts_.data());
+            g.vertexAttribPointer(0, 2, gl::kFloat, 0, stride, reinterpret_cast<const void*>(offsetof(Vertex, x)));
+            g.vertexAttribPointer(1, 2, gl::kFloat, 0, stride, reinterpret_cast<const void*>(offsetof(Vertex, u)));
+            g.vertexAttribPointer(2, 4, gl::kFloat, 0, stride, reinterpret_cast<const void*>(offsetof(Vertex, lx)));
+            g.vertexAttribPointer(3, 2, gl::kFloat, 0, stride, reinterpret_cast<const void*>(offsetof(Vertex, radius)));
+            g.vertexAttribPointer(4, 4, gl::kUnsignedByte, 1, stride,
+                                  reinterpret_cast<const void*>(offsetof(Vertex, rgba)));
+            g.drawArrays(gl::kTriangles, 0, static_cast<int>(verts_.size()));
+            g.bindBuffer(gl::kArrayBuffer, 0);
+        }
+        else
+        {
+            if (g.bindBuffer)
+                g.bindBuffer(gl::kArrayBuffer, 0);
+            const auto* base = reinterpret_cast<const char*>(verts_.data());
+            g.vertexAttribPointer(0, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, x));
+            g.vertexAttribPointer(1, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, u));
+            g.vertexAttribPointer(2, 4, gl::kFloat, 0, stride, base + offsetof(Vertex, lx));
+            g.vertexAttribPointer(3, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, radius));
+            g.vertexAttribPointer(4, 4, gl::kUnsignedByte, 1, stride, base + offsetof(Vertex, rgba));
+            g.drawArrays(gl::kTriangles, 0, static_cast<int>(verts_.size()));
+        }
     }
 
     bool fail(std::string& error, const std::string& what)
@@ -322,6 +381,10 @@ private:
     const hal::Gles2Api* api_ = nullptr;
     int w_ = 0, h_ = 0;
     unsigned program_ = 0, atlasTex_ = 0;
+    unsigned vbos_[kVboSlots] {};
+    std::size_t vboCap_[kVboSlots] {};
+    std::size_t vboIndex_ = 0;
+    bool useVbo_ = false;
     std::vector<Vertex> verts_;
     std::uint32_t bg_ = 0;
     std::string info_;

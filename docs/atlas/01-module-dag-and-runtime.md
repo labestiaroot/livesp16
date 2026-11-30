@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-01-dag-runtime
 title: "LiveSP16 Atlas 01 — Module Dependency DAG, Real-Time Threading & Lock-Free Runtime"
-version: "0.1.0"
+version: "0.2.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-11-28"
+date: "2026-11-29"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -70,26 +70,44 @@ flowchart TB
 
 ## 2. Real-Time Threading, Priorities & i.MX6Q SMP Core Map
 
-All long-lived threads call `core::threads::apply(Role, name)` (`src/core/util/ThreadRole.h`) once at thread entry (allocation-free, best-effort `SCHED_FIFO` or `nice`, pthread name truncated to `<= 15` chars). Platform defaults come from `Imx6Platform::tuning()` (`src/platform/imx6/Imx6Platform.cpp:228-232`) and can be overridden via `thread_map` in `livesp16.conf`.
+All long-lived threads declare a `base::threads::Role` (`src/base/threads/Role.h:12-33`) and apply scheduling/affinity once at thread entry via `base::threads::spawn()` / `adopt()` (`src/base/threads/Spawn.h`, `ThreadMap.h:21-58`). Platform defaults for i.MX6Q come from `base::threads::unitThreadMap()` (`src/base/threads/ThreadMap.cpp:152-175`) and can be overridden via `thread_map` in `livesp16.conf` (`fitToLimit()` preserves relative FIFO ordering).
 
-| Role Enum (`core::threads::Role`) | Map Token | Default Policy & Priority | i.MX6Q Default Core (`Imx6Platform::tuning`) | Thread Responsibility |
+| Role Enum (`base::threads::Role`) | Map Token | Default Policy & Priority | i.MX6Q Default Core (`unitThreadMap`) | Thread Responsibility |
 | :--- | :--- | :--- | :---: | :--- |
-| `Role::Clock` | `clock` | **`SCHED_FIFO 80`** | **Core 2** | Deadline-precise MIDI clock sender (`ClockOut`). |
+| `Role::Clock` | `clock` | **`SCHED_FIFO 85`** | **Core 2** | Deadline-precise MIDI clock sender (`ClockOut`). |
+| `Role::Audio` | `audio` | **`SCHED_FIFO 80`** | **Core 1** | Dedicated audio engine thread (`CodecGroup` Triple-SSI / `AudioCallback::process`, beside audio DMA IRQ on Core 1; `64`-frame fixed engine block; renders partition A tracks). |
+| `Role::Dsp` | `dsp` | **`SCHED_FIFO 79`** | **Core 3** | Dual-core `ForkJoin` DSP helper (`EngineHost::startDspHelper` -> `engine::parallel::ForkJoin::workerLoop()`, renders partition B tracks `9..16` concurrently with Core 1; `runsDsp(Role::Dsp) == true` flushes `FPSCR.FZ\|DN`). |
 | `Role::MidiIn` | `midi_in` | **`SCHED_FIFO 75`** | **Core 2** | Raw MIDI input readers (`AlsaRawMidi` — parse, timestamp, enqueue to `MidiHub`). |
-| `Role::Panel` | `panel` | **`SCHED_FIFO 72`** | **Core 2** | `/dev/subucom_spi0.1` SPI panel link (`PanelLink` — pad hits push directly to `TriggerSink` `UI-118`, TX lamps at `<= 4 Hz` + on-change). |
-| `Role::Audio` | `audio` | **`SCHED_FIFO 70`** | **Core 1** | Dedicated audio engine thread (`AlsaOutput` / `AudioProcessor::process`, beside audio DMA IRQ on Core 1; `64`-frame fixed engine block). |
-| `Role::MidiOut` | `midi_out` | **`SCHED_FIFO 65`** | **Core 2** | Sample-anchored MIDI output sender (`MidiSender` draining `MidiHub` out SPSC). |
-| `Role::Strip` | `strip` | **`SCHED_FIFO 60`** | **Core 2** | `/dev/cdc_spi2.0` capacitive touch strip reader (`StripSource`, `AD7147`). |
+| `Role::Panel` | `panel` | **`SCHED_FIFO 72`** | **Core 2** | `/dev/subucom_spi0.1` SPI panel link (`PanelLink` — pad hits push directly to `PadTriggers` `UI-118`, TX lamps at `<= 4 Hz` + on-change). |
+| `Role::MidiOut` | `midi_out` | **`SCHED_FIFO 70`** | **Core 2** | Sample-anchored MIDI output sender (`MidiSender` draining `MidiHub` out SPSC). |
+| `Role::Strip` | `strip` | **`SCHED_FIFO 65`** | **Core 2** | `/dev/cdc_spi2.0` capacitive touch strip reader (`CdcStrip`, `AD7147`). |
 | `Role::Recorder` | `recorder` | **`SCHED_FIFO 40`** | **Core 3** | Streaming disk recorder (`Recorder` / `WavWriter` / `FileAudioDevice` writer). |
-| `Role::Ui` | `ui` | **`SCHED_OTHER nice 0`** | **Core 0** | Message/UI thread (`60 FPS` display, command bus, GLES2/Vivante `-fb` & non-RT `ProDjLinkService` on Core 0). |
-| `Role::Worker` | `worker` | **`SCHED_OTHER nice 10`** | **Cores 0 + 3** | Sample library scanner/decoder (`dr_flac`/WAV/AIFF), `OfflineEngine` render, edit workers, and `LV2_Worker` off-thread jobs. |
+| `Role::Ui` | `ui` | **`SCHED_OTHER nice -2`** | **Core 0** | Message/UI thread (adopted via `base::threads::adopt(map, Role::Ui)` off Core 1; `60 FPS` display, command bus, GLES2 VBO ring / Vivante `-fb`, FAT32 autosave, `ui.showCpu` 500 ms sampler). |
+| `Role::Worker` | `worker` | **`SCHED_OTHER nice 10`** | **Cores 0 + 2** | Sample library scanner/decoder (`dr_flac`/WAV/AIFF), `OfflineEngine` render, edit workers, and `LV2_Worker` off-thread jobs. |
 
-### OS & Numeric Hardening (`src/app/SystemTuning.cpp` & `src/core/util/Realtime.h/.cpp`)
+### 2.1 Dual-Core `ForkJoin` DSP Worker (`Core 1` + `Core 3`)
+
+- **Worker Lifecycle (`src/app/EngineHost.h:58-60, 89-90`, `src/app/EngineHost.cpp:59-97`):**
+  - `EngineHost::startDspHelper(const base::threads::ThreadMap& map)` is idempotent (`if (dspHelperActive()) return true;`), allocates `forkJoin_ = std::make_unique<engine::parallel::ForkJoin>()`, and spawns `base::threads::Role::Dsp` (`Core 3`, `SCHED_FIFO 79` via `unitThreadMap()` in `src/base/threads/ThreadMap.cpp:160`) running `fj->workerLoop()` under thread name `"dsp"`. On success it wires `engine_->setForkJoin(forkJoin_.get())` (`src/engine/Engine.h:170` -> `TrackSlots::setForkJoin()`, `src/engine/mix/TrackSlot.h:50`).
+  - **Safe Single-Core & Failure Fallback:** If `base::threads::spawn()` fails, `startDspHelper()` logs a warning, resets `forkJoin_`, and returns `false`, leaving `TrackSlots` single-threaded on `Core 1` (`Role::Audio`). `Bootstrap.cpp:295-303` (`Settings.cpp:113`) reads `dsp_threads=0|1` (default `"1"` when `base::os::coreCount() >= 2`, `"0"` on single-core hosts), skipping worker spawn when `toneHz > 0.0` or `dspPref == "0"`. If `audio->start(callback)` fails (`Bootstrap.cpp:322`), `engine->stopDspHelper()` immediately halts the helper.
+  - **Lock-Free Futex Handoff (`src/engine/parallel/ForkJoin.h:23-54`, `ForkJoin.cpp:16-72`):** By default `TrackSlots::kDefaultHelperTracks` (`src/engine/mix/TrackSlot.h:41`) partitions tracks `9..16` to Core 3 (`maskB`) while Core 1 renders tracks `1..8` (`maskA`), then spins up to `kSpinLoads = 4096` atomic loads before sleeping on `base::os::waitWhileEqual(done_, d, 1'000'000)` (`WaitWord`, zero `std::atomic::wait`, zero heap allocation). Output summation remains bit-identical regardless of thread partition.
+  - **Deterministic Shutdown Ordering (`src/app/Bootstrap.cpp:636-637`, `src/app/EngineHost.cpp:78-97`):** On exit `Bootstrap.cpp` stops and resets `audio` first (`audio.reset()`), then calls `engine->stopDspHelper()`, which clears `engine_->setForkJoin(nullptr)`, signals `forkJoin_->stop()` (`wakeAll`), joins `dspThread_`, and resets `forkJoin_` **before** `~EngineHost()` tears down `sync_`, `triggers_`, `bridge_`, and `engine_` (`stopDspHelper()` is also guarded in `~EngineHost()` at `EngineHost.cpp:92`).
+  - **DevConsole Telemetry (`src/app/Bootstrap.cpp:528-541`):** The `"engine"` DevConsole command prints `dsp=%d` (`engine->dspHelperActive() ? 1 : 0`) alongside block count, transport state, BPM, scene/pattern, and sync counters.
+
+### 2.2 Non-RT Per-Core `/proc/stat` Telemetry (`base::os::Cpu` + DevConsole `"cpu"`)
+
+- **Parser & Sampler (`src/base/os/Cpu.h:18-44`, `src/base/os/linux/Cpu.cpp:18-54, 121-228`):**
+  - `base::os::kMaxStatCores = 8`, `ProcStatSample` (`busy[8]`, `total[8]`, `aggBusy`, `aggTotal`, `count`), and `CoreLoads` (`percent[8]`, `count`, `overall`).
+  - `parseProcStat(std::string_view)` and `computeCoreLoads(prev, cur)` are pure, zero-allocation, zero-I/O functions parsing Linux `/proc/stat` `cpu` / `cpuN` counters (`user`, `nice`, `system`, `idle`, `iowait`, `irq`, `softirq`, `steal`).
+  - `readProcStat(ProcStatSample&)` reads `/proc/stat` via `::open(O_RDONLY | O_CLOEXEC)` / `::read()` / `::close()` on Linux (returning `false` on non-Linux) and is **strictly restricted to message/console threads — NEVER called from the audio thread**.
+- **DevConsole `"cpu"` Command (`src/app/Bootstrap.cpp:474-509`):** Maintains `prevCpuStat` across invocations and formats `audio load %.1f%%, xruns %llu, dsp=%d, total %d%% C0:%d%% ...` (or `audio none, dsp=%d` without an active audio device).
+
+### 2.3 OS & Numeric Hardening (`src/app/SystemTuning.cpp` & `src/core/util/Realtime.h/.cpp`)
 
 1. **RAM Code Locking (`app::tuning::lockCode()`, `mem_lock=1`):** Walks `/proc/self/maps` and calls `mlock()` on executable and self-binary readable mappings so USB-hosted code never page-faults on the audio thread (`SwapTotal = 0 kB` on target hardware).
 2. **CPU Frequency Governor (`setGovernor("performance")`):** Forces `performance` governor across online Cortex-A9 CPUs at startup and restores previous governors on exit.
 3. **Kernel RT Throttle (`setRtRuntime("950000")`):** Restores `/proc/sys/kernel/sched_rt_runtime_us` from stock `-1` to `950000` (`5%` guaranteed slice per core for normal threads so a busy RT thread cannot deadlock the UI or OS).
-4. **ARMv7 Denormal & NaN Hardening (`RED-08`):** `core::rt::enableFlushToZero()` sets **`FPSCR.FZ` (`1u << 24`) | `FPSCR.DN` (`1u << 25`)** (matching stock `0x63000010`) per thread on `Role::Audio` and `OfflineEngine` workers. Third-party `PluginAudioNode::process()` / `processEffect()` calls are wrapped in **`core::rt::ScopedVfpFtzGuard`** RAII so rogue `.clap`/`.lv2` binaries cannot clear `FZ|DN`.
+4. **ARMv7 Denormal & NaN Hardening (`RED-08`):** `base::threads::runsDsp(Role)` (`src/base/threads/Role.h:52`) includes `Role::Audio`, `Role::Dsp`, and `Role::UsbAudio`; `core::rt::enableFlushToZero()` sets **`FPSCR.FZ` (`1u << 24`) | `FPSCR.DN` (`1u << 25`)** (matching stock `0x63000010`) per DSP thread and `OfflineEngine` worker. Third-party `PluginAudioNode::process()` / `processEffect()` calls are wrapped in **`core::rt::ScopedVfpFtzGuard`** RAII so rogue `.clap`/`.lv2` binaries cannot clear `FZ|DN`.
 5. **Debug RT Allocator Trap (`APP_RT_CHECKS`):** `ScopedRealtimeThread` marks the audio callback; global `operator new`/`delete` hooks in `Realtime.cpp` abort immediately on any heap allocation during unit/debug runs (`ScopedAllowAllocation` is the only explicit test escape hatch).
 
 ---

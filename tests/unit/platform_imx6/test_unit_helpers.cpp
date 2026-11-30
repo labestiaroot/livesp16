@@ -9,7 +9,9 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <array>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -253,4 +255,161 @@ TEST_CASE("imx6 codec: CodecOptions defaults match calibrated Prophet-6 send/ret
     CHECK(opts.phonesGain == 0.5f);
     CHECK(opts.sendGain == 0.5f);
     CHECK(opts.returnGain == Catch::Approx(2.1672f).margin(1e-4f));
+}
+
+TEST_CASE("imx6 codec: packS24, unpackS24 (plain & fused gain) and packTdm across odd/even frame counts, clamping, "
+          "null pointers and S24 padding bits",
+          "[imx6][codec]")
+{
+    constexpr std::array<int, 7> kFrameCounts = {1, 3, 5, 7, 17, 64, 256};
+
+    for (const int frames : kFrameCounts)
+    {
+        INFO("frames=" << frames);
+        const auto n = static_cast<std::size_t>(frames);
+
+        // 1. Saturation clamping (±1.5f and gain-driven saturation) + normal values across odd/even counts.
+        std::vector<float> srcL(n), srcR(n);
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            switch (i % 6)
+            {
+                case 0: srcL[ui] = 1.5f; srcR[ui] = -1.5f; break;
+                case 1: srcL[ui] = -1.5f; srcR[ui] = 1.5f; break;
+                case 2: srcL[ui] = 1.0f; srcR[ui] = -1.0f; break;
+                case 3: srcL[ui] = 0.0f; srcR[ui] = 0.25f; break;
+                case 4: srcL[ui] = -0.375f; srcR[ui] = 0.875f; break;
+                default: srcL[ui] = 0.125f * static_cast<float>(i % 7) - 0.35f;
+                         srcR[ui] = -0.125f * static_cast<float>(i % 5) + 0.2f; break;
+            }
+        }
+
+        std::vector<std::int32_t> inter(n * 2);
+        packS24(srcL.data(), srcR.data(), frames, 1.0f, inter.data());
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            const std::int32_t expL = platform::shared::toS24(srcL[ui]);
+            const std::int32_t expR = platform::shared::toS24(srcR[ui]);
+            REQUIRE(inter[2 * ui] == expL);
+            REQUIRE(inter[2 * ui + 1] == expR);
+            if (srcL[ui] >= 1.0f)
+                CHECK(inter[2 * ui] == 8388607);
+            if (srcL[ui] <= -1.0f)
+                CHECK(inter[2 * ui] == -8388607);
+            if (srcR[ui] >= 1.0f)
+                CHECK(inter[2 * ui + 1] == 8388607);
+            if (srcR[ui] <= -1.0f)
+                CHECK(inter[2 * ui + 1] == -8388607);
+        }
+
+        // Gain-induced saturation in packS24 (±0.8f * 2.0f -> ±1.6f -> ±8388607, no wraparound).
+        std::vector<std::int32_t> interGained(n * 2);
+        packS24(srcL.data(), srcR.data(), frames, 2.0f, interGained.data());
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            REQUIRE(interGained[2 * ui] == platform::shared::toS24(srcL[ui] * 2.0f));
+            REQUIRE(interGained[2 * ui + 1] == platform::shared::toS24(srcR[ui] * 2.0f));
+        }
+
+        // 2. Null left or right pointer in packS24 produces 0 in that channel cleanly.
+        packS24(nullptr, srcR.data(), frames, 1.0f, interGained.data());
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            REQUIRE(interGained[2 * ui] == 0);
+            REQUIRE(interGained[2 * ui + 1] == platform::shared::toS24(srcR[ui]));
+        }
+        packS24(srcL.data(), nullptr, frames, 1.0f, interGained.data());
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            REQUIRE(interGained[2 * ui] == platform::shared::toS24(srcL[ui]));
+            REQUIRE(interGained[2 * ui + 1] == 0);
+        }
+        packS24(nullptr, nullptr, frames, 1.0f, interGained.data());
+        for (std::int32_t s : interGained)
+            REQUIRE(s == 0);
+
+        // 3. unpackS24 with dirty upper padding bits (sign extension from bit 23) + fused gain overload.
+        std::vector<std::int32_t> dirtyS24(n * 2);
+        constexpr std::uint32_t kDirtyPads[4] = {0x00000000u, 0x7F000000u, 0xA5000000u, 0xFF000000u};
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            const std::uint32_t lowL = static_cast<std::uint32_t>(inter[2 * ui]) & 0x00FFFFFFu;
+            const std::uint32_t lowR = static_cast<std::uint32_t>(inter[2 * ui + 1]) & 0x00FFFFFFu;
+            dirtyS24[2 * ui] = static_cast<std::int32_t>(lowL | kDirtyPads[ui % 4]);
+            dirtyS24[2 * ui + 1] = static_cast<std::int32_t>(lowR | kDirtyPads[(ui + 1) % 4]);
+        }
+
+        std::vector<float> plainL(n), plainR(n);
+        unpackS24(dirtyS24.data(), frames, plainL.data(), plainR.data());
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            REQUIRE(plainL[ui] == platform::shared::fromS24(inter[2 * ui]));
+            REQUIRE(plainR[ui] == platform::shared::fromS24(inter[2 * ui + 1]));
+        }
+
+        for (const float gain : {2.1672f, 0.5f})
+        {
+            std::vector<float> fusedL(n), fusedR(n);
+            unpackS24(dirtyS24.data(), frames, gain, fusedL.data(), fusedR.data());
+            for (int i = 0; i < frames; ++i)
+            {
+                const auto ui = static_cast<std::size_t>(i);
+                const float expL = plainL[ui] * gain;
+                const float expR = plainR[ui] * gain;
+                REQUIRE(static_cast<double>(fusedL[ui]) ==
+                        Catch::Approx(static_cast<double>(expL)).margin(1e-6));
+                REQUIRE(static_cast<double>(fusedR[ui]) ==
+                        Catch::Approx(static_cast<double>(expR)).margin(1e-6));
+            }
+        }
+
+        // 4. packTdm across odd/even frame counts, saturation clamping (±1.5f -> ±32767) and null left/right pointers.
+        std::array<std::vector<float>, 8> logicalBufs;
+        for (auto& buf : logicalBufs)
+            buf.resize(n);
+        for (int c = 0; c < 8; ++c)
+            for (int i = 0; i < frames; ++i)
+            {
+                const auto uc = static_cast<std::size_t>(c);
+                const auto ui = static_cast<std::size_t>(i);
+                logicalBufs[uc][ui] = (c % 2 == 0 ? srcL[ui] : srcR[ui]) * (1.0f - 0.05f * static_cast<float>(c));
+            }
+        logicalBufs[0][0] = 1.5f;
+        logicalBufs[1][0] = -1.5f;
+
+        // Leave logical[2] (out34 L) and logical[5] (out56 R) null to verify null channels stay 0.
+        std::array<const float*, 8> logicalPtrs {
+            logicalBufs[0].data(), logicalBufs[1].data(), nullptr, logicalBufs[3].data(),
+            logicalBufs[4].data(), nullptr,               logicalBufs[6].data(), logicalBufs[7].data(),
+        };
+        std::vector<std::int16_t> tdm(n * platform::imx6::boards::kMainPcmChannels, -1);
+        packTdm(logicalPtrs, frames, platform::imx6::boards::kTdmMap, 1.0f, tdm.data());
+
+        CHECK(tdm[static_cast<std::size_t>(platform::imx6::boards::kTdmMap[0].left)] == 32767);
+        CHECK(tdm[static_cast<std::size_t>(platform::imx6::boards::kTdmMap[0].right)] == -32767);
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto ui = static_cast<std::size_t>(i);
+            const std::size_t base = ui * static_cast<std::size_t>(platform::imx6::boards::kMainPcmChannels);
+            for (int p = 0; p < kTdmPairs; ++p)
+            {
+                const auto& slot = platform::imx6::boards::kTdmMap[static_cast<std::size_t>(p)];
+                const float* pl = logicalPtrs[static_cast<std::size_t>(2 * p)];
+                const float* pr = logicalPtrs[static_cast<std::size_t>(2 * p + 1)];
+                const std::int16_t expL = pl != nullptr ? platform::shared::toS16(pl[ui]) : 0;
+                const std::int16_t expR = pr != nullptr ? platform::shared::toS16(pr[ui]) : 0;
+                REQUIRE(tdm[base + static_cast<std::size_t>(slot.left)] == expL);
+                REQUIRE(tdm[base + static_cast<std::size_t>(slot.right)] == expR);
+            }
+            for (int odd = 1; odd < platform::imx6::boards::kMainPcmChannels; odd += 2)
+                REQUIRE(tdm[base + static_cast<std::size_t>(odd)] == 0);
+        }
+    }
 }

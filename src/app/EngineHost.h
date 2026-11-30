@@ -8,6 +8,7 @@
 // on the device's audio thread; postNote from any thread.
 #pragma once
 
+#include "base/os/Thread.h"
 #include "domain/EngineSync.h"
 #include "domain/PadTriggers.h"
 #include "engine/Engine.h"
@@ -23,6 +24,10 @@
 namespace audio::bridge
 {
 class BridgeSet;
+}
+namespace base::threads
+{
+class ThreadMap;
 }
 
 namespace app
@@ -50,6 +55,9 @@ public:
     domain::PadTriggers& triggers() noexcept { return *triggers_; }
     base::Result<void> attachPanel(hal::Panel& panel);
     bool padsDirect() const noexcept { return padsDirect_; }
+    bool startDspHelper(const base::threads::ThreadMap& map);
+    void stopDspHelper() noexcept;
+    bool dspHelperActive() const noexcept { return forkJoin_ != nullptr && dspThread_.joinable(); }
     int outputPairs() const noexcept { return pairs_; } // device channel pairs with an engine port
     int inputChannels() const noexcept { return inputs_; }
     engine::UiFeed feed() const noexcept { return engine_->uiFeed(); }
@@ -78,6 +86,8 @@ private:
     std::unique_ptr<engine::bridge::EngineBridge> bridge_;
     std::unique_ptr<domain::EngineSync> sync_;
     std::unique_ptr<domain::PadTriggers> triggers_;
+    std::unique_ptr<engine::parallel::ForkJoin> forkJoin_;
+    base::os::Thread dspThread_;
     bool padsDirect_ = false;
     std::array<float*, engine::Engine::kOutputs> out_ {};
     std::array<const float*, engine::Engine::kInputs> in_ {};

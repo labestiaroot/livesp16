@@ -49,6 +49,13 @@
         "rt-lint",
         "threads",
         "smp",
+        "Role::Dsp",
+        "ForkJoin",
+        "dsp_threads",
+        "startDspHelper",
+        "ProcStatSample",
+        "CoreLoads",
+        "readProcStat",
         "RealtimeBridge",
         "SwapTable",
         "ObjectSwap",
@@ -66,6 +73,17 @@
         "AK4458VN",
         "AK4452",
         "AK5386VT",
+        "CODECMAP_NEON",
+        "packTdm",
+        "packS24",
+        "unpackS24",
+        "CodecOptions::mmap",
+        "audio_mmap",
+        "MMAP_INTERLEAVED",
+        "RW_INTERLEAVED",
+        "isPairSilent",
+        "sendWasSilent_",
+        "audio.bufferSize",
         "AnalogFilterSlot",
         "Prophet-6",
         "RED-01",
@@ -117,7 +135,14 @@
         "popups",
         "Vivante",
         "GlesRenderer",
+        "VBO",
+        "kVboSlots",
+        "GL_STREAM_DRAW",
         "SoftRasterizer",
+        "ui.showCpu",
+        "StatusRow",
+        "cpuHigh",
+        "ProcStatSample",
         "MagneticDragLock",
         "SoftwareKeyboard",
         "SystemStatusScreen",
@@ -159,6 +184,11 @@
         "DSI-DEADLOCK",
         "CodecGroup",
         "CodecOptions",
+        "CODECMAP_NEON",
+        "MMAP_INTERLEAVED",
+        "audio_mmap",
+        "isPairSilent",
+        "audio.bufferSize",
         "filter_send_gain",
         "filter_return_gain",
         "analogLoopLatencyFrames",
@@ -167,6 +197,9 @@
         "lastCap_",
         "captureGaps",
         "Role::Ui",
+        "Role::Dsp",
+        "ForkJoin",
+        "kVboSlots",
         "Imx6AnalogLoop",
         "Imx6Display",
         "isUnsafeBacklightPath",
@@ -307,9 +340,23 @@
     {
       "role": "clock",
       "policy": "SCHED_FIFO",
-      "priority": 80,
+      "priority": 85,
       "imx6Cores": "2",
       "purpose": "MIDI clock sender"
+    },
+    {
+      "role": "audio",
+      "policy": "SCHED_FIFO",
+      "priority": 80,
+      "imx6Cores": "1",
+      "purpose": "Audio engine & Triple-SSI ALSA callback (MMAP/RW + CODECMAP_NEON + ForkJoin partition A)"
+    },
+    {
+      "role": "dsp",
+      "policy": "SCHED_FIFO",
+      "priority": 79,
+      "imx6Cores": "3",
+      "purpose": "Dual-core ForkJoin DSP helper (EngineHost::startDspHelper, dsp_threads=0|1, tracks 9..16 via futex WaitWord, FPSCR.FZ|DN)"
     },
     {
       "role": "midi_in",
@@ -326,23 +373,16 @@
       "purpose": "SPI panel link (/dev/subucom_spi0.1) & direct pad triggers"
     },
     {
-      "role": "audio",
-      "policy": "SCHED_FIFO",
-      "priority": 70,
-      "imx6Cores": "1",
-      "purpose": "Audio engine & Triple-SSI ALSA callback"
-    },
-    {
       "role": "midi_out",
       "policy": "SCHED_FIFO",
-      "priority": 65,
+      "priority": 70,
       "imx6Cores": "2",
       "purpose": "Sample-anchored MIDI output sender"
     },
     {
       "role": "strip",
       "policy": "SCHED_FIFO",
-      "priority": 60,
+      "priority": 65,
       "imx6Cores": "2",
       "purpose": "AD7147 capacitive touch strip (/dev/cdc_spi2.0)"
     },
@@ -358,13 +398,13 @@
       "policy": "SCHED_OTHER",
       "nice": -2,
       "imx6Cores": "0",
-      "purpose": "Message thread (adopted via base::threads::adopt Role::Ui on Core 0 off Core 1), 60 FPS display, Vivante -fb, FAT32 autosave, ProDjLinkService"
+      "purpose": "Message thread (adopted via base::threads::adopt Role::Ui on Core 0 off Core 1), 60 FPS display, 3-slot GLES2 VBO ring, 500 ms ui.showCpu & /proc/stat telemetry, FAT32 autosave, ProDjLinkService"
     },
     {
       "role": "worker",
       "policy": "SCHED_OTHER",
       "nice": 10,
-      "imx6Cores": "0+3",
+      "imx6Cores": "0+2",
       "purpose": "Sample decode (dr_flac/WAV/AIFF), OfflineEngine, LV2_Worker"
     }
   ],
@@ -373,7 +413,13 @@
       "id": "alsa-triple-ssi",
       "dir": "src/platform/imx6/audio",
       "doc": "04-hal-storage-network-and-formats.md",
-      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE calibrated sendGain=0.5f / returnGain=2.1672f via filter_send_gain/filter_return_gain; prefillPeriods=periods-1 (512 frames / 11.6 ms), silence_threshold=0 & silence_size=boundary, lockCurrentMemory() pre-spawn, lastCap_[4] 32-sample capture-gap fade; stop() order return_->send_->lineIn_->phones_->main_)"
+      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE calibrated sendGain=0.5f / returnGain=2.1672f via filter_send_gain/filter_return_gain; MMAP_INTERLEAVED with snd_pcm_hw_params_any() RW_INTERLEAVED fallback, [mmap]/[rw] describe, CODECMAP_NEON SIMD packTdm/packS24/fused-gain unpackS24, isPairSilent/sendWasSilent_ keeping SSI3 clocks running, audio.bufferSize -> {64,128,256,512}, prefillPeriods=periods-1, silence_threshold=0 & silence_size=boundary, lockCurrentMemory() pre-spawn, lastCap_[4] 32-sample capture-gap fade; stop() order return_->send_->lineIn_->phones_->main_)"
+    },
+    {
+      "id": "fork-join-dsp",
+      "dir": "src/engine/parallel",
+      "doc": "01-module-dag-and-runtime.md",
+      "summary": "Dual-core ForkJoin DSP worker (EngineHost::startDspHelper/stopDspHelper, dsp_threads=0|1 default 1 on >=2 cores, Role::Dsp Core 3 SCHED_FIFO 79 via unitThreadMap(), TrackSlots tracks 9..16 via futex WaitWord kSpinLoads=4096, safe single-core fallback & teardown before engine_ destruction)"
     },
     {
       "id": "analog-filter-slot",
@@ -988,7 +1034,7 @@
     {
       "id": "DSI-DEADLOCK",
       "severity": "HIGH",
-      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process, set playback prefillPeriods=periods-1 (512 frames/11.6 ms), silence_threshold=0 & silence_size=boundary (EP085_Main_R 0x0058eea0), lockCurrentMemory() before audio thread spawn, lastCap_[4] 32-sample capture-gap fade-to-zero, Bootstrap adopt(Role::Ui) on Core 0 (nice -2) off Core 1, and stop strictly in return_->send_->lineIn_->phones_->main_ order."
+      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process, negotiate MMAP_INTERLEAVED with snd_pcm_hw_params_any() RW_INTERLEAVED fallback, keep isPairSilent/sendWasSilent_ writing zeros so SSI3 clocks never stop, set playback prefillPeriods=periods-1 (512 frames/11.6 ms), silence_threshold=0 & silence_size=boundary (EP085_Main_R 0x0058eea0), lockCurrentMemory() before audio thread spawn, lastCap_[4] 32-sample capture-gap fade-to-zero, Bootstrap adopt(Role::Ui) on Core 0 (nice -2) off Core 1 + Role::Dsp Core 3 (SCHED_FIFO 79), and stop strictly in return_->send_->lineIn_->phones_->main_ order."
     },
     {
       "id": "RED-01",
@@ -998,7 +1044,7 @@
     {
       "id": "RED-02",
       "severity": "HIGH",
-      "rule": "Default imx6 to RenderBackend::Gles2 (with Soft fallback and instant Loop::Loop() frame 0 splash) <= 9.64 MiB <= SZ_16M; Imx6Display::restore() unconditionally memset(0)s /dev/fb0, FBIOPAN_DISPLAY(0,0), and FBIO_WAITFORVSYNC."
+      "rule": "Default imx6 to RenderBackend::Gles2 (with Soft fallback and instant Loop::Loop() frame 0 splash) <= 9.64 MiB <= SZ_16M; GlesRenderer uses 3-slot VBO ring (64..256 KiB/slot <= 768 KiB inside SZ_16M, GL_STREAM_DRAW, vbo=3/vbo=off, deleteBuffers, dual fallback); Imx6Display::restore() unconditionally memset(0)s /dev/fb0, FBIOPAN_DISPLAY(0,0), and FBIO_WAITFORVSYNC."
     },
     {
       "id": "ERR-12",

@@ -11,8 +11,12 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <string>
 
 namespace fs = std::filesystem;
 
@@ -53,6 +57,72 @@ TEST_CASE("SettingsValues: defaults, clamping, persistence")
         s.set("audio.bufferSize", 0, 1e9f); // clamped into range
         CHECK(s.get("audio.bufferSize", 0) <= s.spec("audio.bufferSize")->maxValue);
     }
+}
+
+TEST_CASE("SettingsValues: audio.bufferSize scope 0 persistence and lookup")
+{
+    struct Choice
+    {
+        int index;
+        int frames;
+        const char* label;
+    };
+    constexpr std::array<Choice, 4> kChoices {{
+        {0, 64, "64"},
+        {1, 128, "128"},
+        {2, 256, "256"},
+        {3, 512, "512"},
+    }};
+    constexpr std::array<int, 4> kBufferFrames {64, 128, 256, 512};
+
+    const auto dir = scratch("buffer-size");
+    const auto file = dir / "settings.txt";
+    app::SettingsValues utility(file);
+    const auto* spec = utility.spec("audio.bufferSize");
+    REQUIRE(spec != nullptr);
+    CHECK(utility.get("audio.bufferSize", 0) == 2.0f);
+
+    // Cycle 0 -> 1 -> 2 -> 3 from the default (2) so every value differs from its predecessor and writes to disk.
+    for (const auto& c : kChoices)
+    {
+        utility.set("audio.bufferSize", 0, static_cast<float>(c.index));
+
+        char buf[16] {};
+        const int len = spec->formatValue(static_cast<float>(c.index), buf, sizeof(buf));
+        REQUIRE(len > 0);
+        CHECK(std::string(buf) == c.label);
+
+        REQUIRE(fs::exists(file));
+        CHECK_FALSE(fs::exists(fs::path(file.string() + ".tmp")));
+
+        std::ifstream in(file);
+        std::string line;
+        bool foundLine = false;
+        const std::string expectedLine = "audio.bufferSize 0 " + std::to_string(c.index);
+        while (std::getline(in, line))
+        {
+            if (line == expectedLine)
+                foundLine = true;
+        }
+        CHECK(foundLine);
+
+        app::SettingsValues reloaded(file);
+        const float choice = reloaded.get("audio.bufferSize", 0);
+        CHECK(choice == static_cast<float>(c.index));
+        const int idx = std::isfinite(choice) ? std::clamp(static_cast<int>(std::lround(choice)), 0, 3) : 2;
+        CHECK(kBufferFrames[static_cast<std::size_t>(idx)] == c.frames);
+    }
+
+    // Regression proof: UTILITY persists audio.bufferSize at scope 0; querying scope 2 ignores it and returns default 2.
+    edit::CommandBus bus;
+    int pattern = 0;
+    app::ModelParamSource paramSource(bus, &pattern);
+    paramSource.setFallback(&utility);
+    paramSource.set("audio.bufferSize", 0, 1.0f); // 128 frames at scope 0
+
+    app::SettingsValues reloaded(file);
+    CHECK(reloaded.get("audio.bufferSize", 0) == 1.0f); // 128 frames
+    CHECK(reloaded.get("audio.bufferSize", 2) == 2.0f); // wrong scope falls back to default (256 frames)
 }
 
 TEST_CASE("ModelParamSource: catalogue values through the bus, settings through the fallback")

@@ -20,7 +20,7 @@ All screens render through a declarative `DrawList` (`src/ui/render/DrawList.h`)
 
 | Renderer ID | Implementation | Target & VRAM / CPU Profile |
 | :--- | :--- | :--- |
-| **`gl-fb`** | `GlesRenderer` (`src/ui/render/gles/GlesRenderer.cpp`) + `Imx6Display` (`src/platform/imx6/display/Imx6Display.cpp`) | **Primary i.MX6Q hardware backend (`60 FPS`).** Dynamically loads `libGAL-fb -> libEGL-fb -> libGLESv2-fb` via `GlDispatch` (`0` `DT_NEEDED` of X11 when `APP_LINK_X11=OFF`). Fixed boot-time VRAM reservation **`<= 9.64 MiB <= SZ_16M` (`16 MiB`)**. `~GlesRenderer()` + `Imx6Display::resetFramebuffer()` (`RED-02`) cleanly `eglTerminate()`, `memset(0)` `/dev/fb0`, `FBIOPAN_DISPLAY(0, 0)`, and `FBIO_WAITFORVSYNC`. |
+| **`gl-fb`** | `GlesRenderer` (`src/gui/render/GlesRenderer.cpp:26-28, 72-145, 204-245, 384-387`) + `Imx6Display` (`src/platform/imx6/display/Imx6Display.cpp`) | **Primary i.MX6Q hardware backend (`60 FPS`).** Dynamically loads `libGAL-fb -> libEGL-fb -> libGLESv2-fb` via `GlDispatch` (`0` `DT_NEEDED` of X11 when `APP_LINK_X11=OFF`). Fixed boot-time VRAM reservation **`<= 9.64 MiB <= SZ_16M` (`16 MiB`)**. Uses a **3-slot pre-allocated VBO ring** (`kVboSlots = 3`, `kInitialVboBytes = 64 KiB`, `kMaxVboBytesPerSlot = 256 KiB` -> **`768 KiB <= 1 MiB`** inside Vivante `GC2000` `SZ_16M`), `glBufferData(..., GL_STREAM_DRAW)` + `glBufferSubData`, `" vbo=3"` / `" vbo=off"` in `describe()`, clean `deleteBuffers` in `~GlesRenderer()`, and **dual fallback** (missing VBO entrypoints/`vbos_[i] == 0` or frame `vertsBytes > 256 KiB` unbinds `kArrayBuffer` to `0` and uses client vertex arrays). `~GlesRenderer()` + `Imx6Display::restore()` (`RED-02`) cleanly `eglTerminate()`, `memset(0)` `/dev/fb0`, `FBIOPAN_DISPLAY(0, 0)`, and `FBIO_WAITFORVSYNC`. |
 | **`gl-x11`** | `GlesRenderer` + `X11Presenter` | Linux desktop & device X11 OpenGL ES 2 fallback (`LIVESP16_RENDER=gl-x11`). |
 | **`juce-gl`** | `JuceGlRenderer` (`src/ui/render/jucegl/JuceGlRenderer.cpp`) | Device-only JUCE 9 `OpenGLContext` fallback (when `APP_LINK_X11=ON`). |
 | **`soft`** | `SoftRasterizer` (`src/ui/render/SoftRasterizer.cpp`) + NEON/SIMD `Blend.cpp` | Default Linux desktop CPU renderer with dirty-rect `Damage` tracking and `GlyphAtlas`. |
@@ -147,6 +147,15 @@ All screens render through a declarative `DrawList` (`src/ui/render/DrawList.h`)
   - **`REPEAT ZONES`** (`"ribbon.repeatZones"`): `kRepeatZones` = `{"4 (1/4-1/32)", "6 (+TRIPLET)", "8 (1/2-1/64)"}` (default `0`).
   - **`REPEAT PRIORITY`** (`"ribbon.repeatPriority"`): `kRepeatPriority` = `{"HELD PADS", "STRIP ACTS ON"}` (default `0`).
   - Both settings flow from `SurfaceHost::readSettings()` -> `SurfaceOptions` (`stripRepeatZones`, `stripRepeatPriority`, `src/surface/InputRouter.h:51-52`, `InputRouter.cpp:48-49`) -> `Performer` and from `UtilitySync::frame()` -> `ControlId::RibbonRepeatZones` / `ControlId::RibbonRepeatPriority` -> `engine::mod::Ribbon`.
+
+### 4.2 Real `CPU USAGE` Status-Row Badge (`ui.showCpu`) & Per-Core `/proc/stat` Telemetry
+
+- **Status-Row `CPU USAGE` Pipeline (`src/gui/screens/utility/SettingsList.cpp:184`, `SettingsColumns.cpp:231`, `src/app/UiRouter.h:75`, `src/app/Bootstrap.cpp:420`, `src/app/GuiHost.h:87-89`, `src/app/GuiHost.cpp:229-270, 281`):**
+  - `Bootstrap.cpp:420` populates `AppContext::audio` (`const hal::AudioDevice*`) alongside `settings`.
+  - `GuiHost::frame()` monitors `"ui.showCpu"` via `context_.settings->revision()` (`cpuSettingsRev_`). When enabled (`>= 0.5f`), it throttles sampling to **`>= 500.0 ms`** (`cpuAtMs_`), reads `context_.audio->stats().load`, clamps `std::lround(load * 100.0f)` to `[0, 100]`, formats `state.cpu` (`FixedText<16>`, `"%d%%"` or `"--"` if no audio device), sets `state.cpuHigh = (pct >= 75)`, and forces frame redraw via `cpuChanged` (`GuiHost.cpp:281`). When disabled, it clears `state.cpu` and `state.cpuHigh = false`.
+  - `Shell::updateFrameModels()` (`src/gui/core/Shell.cpp:380-382`) forwards `state_.cpu.view()` and `state_.cpuHigh` (`src/gui/core/UiState.h:74-75`) into `StatusRow::set()`. `StatusRow::build()` (`src/gui/widgets/StatusRow.cpp:112-118`) renders `"CPU"` right-aligned to a fixed `"100%"` field width and colors the percentage with `p.warn` when `cpuHigh == true` (`>= 75%`).
+- **Non-RT Per-Core `/proc/stat` Telemetry (`src/base/os/Cpu.h:18-44`, `src/base/os/linux/Cpu.cpp:18-54, 121-228`, `src/app/Bootstrap.cpp:474-509`):**
+  - `base::os::ProcStatSample`, `CoreLoads`, `parseProcStat()`, `computeCoreLoads()`, and `readProcStat()` (`kMaxStatCores = 8`) compute overall and per-core utilization (`C0..C3`) strictly on non-RT threads (**NEVER called on the audio thread**), exposed through the DevConsole `"cpu"` command (`audio load ... dsp=%d, total %d%% C0:%d%% ...`).
 
 ---
 

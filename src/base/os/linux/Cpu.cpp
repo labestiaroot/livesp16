@@ -2,6 +2,8 @@
 
 #include "base/os/Time.h"
 
+#include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -12,6 +14,44 @@ namespace base::os
 namespace
 {
 int clamp64(long n) noexcept { return n < 1 ? 1 : (n > 64 ? 64 : static_cast<int>(n)); }
+
+bool parseUint64(std::string_view s, std::size_t& pos, std::uint64_t& out) noexcept
+{
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
+        ++pos;
+    if (pos >= s.size() || s[pos] < '0' || s[pos] > '9')
+        return false;
+    std::uint64_t val = 0;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9')
+    {
+        val = val * 10u + static_cast<std::uint64_t>(s[pos] - '0');
+        ++pos;
+    }
+    out = val;
+    return true;
+}
+
+bool parseCpuTimes(std::string_view line, std::size_t pos, std::uint64_t& busyOut, std::uint64_t& totalOut) noexcept
+{
+    // Linux /proc/stat columns: user nice system idle iowait irq softirq steal (guest/guest_nice included in user/nice)
+    std::array<std::uint64_t, 8> cols {};
+    int parsed = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        std::uint64_t v = 0;
+        if (! parseUint64(line, pos, v))
+            break;
+        cols[static_cast<std::size_t>(i)] = v;
+        ++parsed;
+    }
+    if (parsed < 4)
+        return false;
+    const std::uint64_t idleAll = cols[3] + cols[4];
+    const std::uint64_t busy = cols[0] + cols[1] + cols[2] + cols[5] + cols[6] + cols[7];
+    busyOut = busy;
+    totalOut = busy + idleAll;
+    return true;
+}
 
 #if defined(__arm__)
 // glibc 2.13 (the unit) has no getauxval: read AT_HWCAP from /proc/self/auxv.
@@ -76,6 +116,115 @@ std::string cpuModel()
     }
     std::fclose(f);
     return model;
+}
+
+ProcStatSample parseProcStat(std::string_view text) noexcept
+{
+    ProcStatSample out {};
+    std::size_t lineStart = 0;
+    while (lineStart < text.size())
+    {
+        const std::size_t nl = text.find('\n', lineStart);
+        std::string_view line =
+            nl == std::string_view::npos ? text.substr(lineStart) : text.substr(lineStart, nl - lineStart);
+        if (! line.empty() && line.back() == '\r')
+            line.remove_suffix(1);
+        lineStart = nl == std::string_view::npos ? text.size() : nl + 1;
+
+        if (line.size() < 4 || line[0] != 'c' || line[1] != 'p' || line[2] != 'u')
+            continue;
+        if (line[3] == ' ' || line[3] == '\t')
+        {
+            std::uint64_t busy = 0, total = 0;
+            if (parseCpuTimes(line, 4, busy, total))
+            {
+                out.aggBusy = busy;
+                out.aggTotal = total;
+            }
+            continue;
+        }
+        if (line[3] >= '0' && line[3] <= '9')
+        {
+            std::size_t pos = 3;
+            std::uint64_t idx = 0;
+            if (! parseUint64(line, pos, idx))
+                continue;
+            if (pos >= line.size() || (line[pos] != ' ' && line[pos] != '\t'))
+                continue;
+            if (idx < static_cast<std::uint64_t>(kMaxStatCores))
+            {
+                std::uint64_t busy = 0, total = 0;
+                if (parseCpuTimes(line, pos, busy, total))
+                {
+                    const auto i = static_cast<std::size_t>(idx);
+                    out.busy[i] = busy;
+                    out.total[i] = total;
+                    if (static_cast<int>(idx) + 1 > out.count)
+                        out.count = static_cast<int>(idx) + 1;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+CoreLoads computeCoreLoads(const ProcStatSample& prev, const ProcStatSample& cur) noexcept
+{
+    CoreLoads out {};
+    out.count = std::min({prev.count, cur.count, kMaxStatCores});
+    auto pctOf = [](std::uint64_t prevBusy, std::uint64_t prevTotal, std::uint64_t curBusy,
+                    std::uint64_t curTotal) noexcept -> int {
+        if (curTotal <= prevTotal || curBusy < prevBusy)
+            return 0;
+        const std::uint64_t dt = curTotal - prevTotal;
+        const std::uint64_t db = std::min(curBusy - prevBusy, dt);
+        return std::clamp(static_cast<int>((db * 100u + dt / 2u) / dt), 0, 100);
+    };
+    int sum = 0;
+    for (int i = 0; i < out.count; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const int p = pctOf(prev.busy[idx], prev.total[idx], cur.busy[idx], cur.total[idx]);
+        out.percent[idx] = p;
+        sum += p;
+    }
+    if (cur.aggTotal > prev.aggTotal)
+        out.overall = pctOf(prev.aggBusy, prev.aggTotal, cur.aggBusy, cur.aggTotal);
+    else if (cur.aggTotal == 0 && prev.aggTotal == 0 && out.count > 0)
+        out.overall = std::clamp((sum + out.count / 2) / out.count, 0, 100);
+    return out;
+}
+
+bool readProcStat(ProcStatSample& out) noexcept
+{
+    out = {};
+#if defined(__linux__)
+    const int fd = ::open("/proc/stat", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    char buf[4096];
+    std::size_t used = 0;
+    while (used < sizeof(buf))
+    {
+        const ssize_t n = ::read(fd, buf + used, sizeof(buf) - used);
+        if (n > 0)
+        {
+            used += static_cast<std::size_t>(n);
+            continue;
+        }
+        if (n < 0 && errno == EINTR)
+            continue;
+        break;
+    }
+    ::close(fd);
+    if (used == 0)
+        return false;
+    out = parseProcStat(std::string_view(buf, used));
+    return out.count > 0 || out.aggTotal > 0;
+#else
+    (void) out;
+    return false;
+#endif
 }
 
 std::int64_t stampNs() noexcept { return monotonicNs(); }

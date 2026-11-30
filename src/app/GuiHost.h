@@ -84,5 +84,8 @@ private:
     hal::Control swallowControl_ = hal::Control::Count; // the press that woke the screen, until its release
     std::uint64_t drawn_ = 0;
     bool atlasFailed_ = false;
+    double cpuAtMs_ = -1e9;
+    std::uint64_t cpuSettingsRev_ = ~0ULL;
+    bool showCpu_ = false;
 };
 } // namespace app
