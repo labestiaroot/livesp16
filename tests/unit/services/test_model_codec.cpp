@@ -166,3 +166,23 @@ TEST_CASE("model codec: damaged values keep their defaults and are reported by p
         sawVolume = sawVolume || w == "scenes[3].tracks[2].volume: not an integer";
     CHECK(sawVolume);
 }
+
+TEST_CASE("model codec: SliceSettings::colours and LockSlot::Slice round-trip cleanly", "[services][codec]")
+{
+    auto p = model::newProject();
+    p->scenes[1].tracks[4].slices.gridCount = 8;
+    p->scenes[1].tracks[4].slices.colours = {-1, 12, -1, 7};
+    p->scenes[1].patterns[2].cells[4][5].trig = model::Trig::Full;
+    p->scenes[1].patterns[2].setLock(
+        {.step = 5, .track = 4, .slot = model::LockSlot::Slice, .value = 3.0});
+
+    DecodeReport report;
+    const auto back = roundTrip(*p, report);
+    CHECK(report.warnings.empty());
+    CHECK(report.unknownFields == 0);
+    CHECK(*back == *p);
+    CHECK(back->scenes[1].tracks[4].slices.colours == std::vector<std::int64_t> {-1, 12, -1, 7});
+    const auto* lock = back->scenes[1].patterns[2].lock(5, 4, model::LockSlot::Slice);
+    REQUIRE(lock != nullptr);
+    CHECK(lock->value == Catch::Approx(3.0));
+}

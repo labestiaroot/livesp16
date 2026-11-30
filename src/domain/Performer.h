@@ -122,6 +122,8 @@ public:
     void toggleStripHold() noexcept;
     void strip(int position, bool contact) noexcept; // position 0…127 (bottom → top)
     void setStripApplyTo(int applyTo) noexcept;      // model::ribbon::ApplyTo; posted when it changes
+    void setStripRepeatZones(int zones) noexcept;    // model::ribbon::RepeatZones; posted when it changes
+    void setStripRepeatPriority(int priority) noexcept; // model::ribbon::RepeatPriority; posted when it changes
     void setMainVolume(int value) noexcept;          // 0–1023: PHONES + OUT 3–8 level, the MAIN gate
     int stripMode() const noexcept { return stripMode_; } // model::ribbon::Mode: 0 PITCH … 3 USER2
     bool stripHold() const noexcept { return stripHold_; }
@@ -143,6 +145,7 @@ public:
     bool clearTriggers(int scene, int pattern, int track);
     bool setPatternLength(int scene, int pattern, int steps);
     bool toggleStep(int scene, int pattern, int track, int step);
+    bool toggleSliceStep(int scene, int pattern, int track, int step, int slice);
     void setStepTrig(int trig) noexcept { stepTrig_ = trig; } // the TRIGGER TYPE step entry writes (1 FULL, 2 HALF)
     bool undo();
     bool redo();
@@ -158,6 +161,10 @@ public:
     bool hasLocks(int scene, int pattern, int track, int step) const noexcept;
     int sceneColour(int scene) const noexcept; // the scene colour 0–15
     bool scaleRoot(int scene, int track, int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
+    int sliceCount(int scene, int track) const noexcept;
+    int sliceForPad(int scene, int track, int pad) const noexcept;
+    int sliceColour(int scene, int track, int slice) const noexcept;
+    int stepSlice(int scene, int pattern, int track, int step) const noexcept;
 
 private:
     void transportCmd(int kind, double value) noexcept;
@@ -177,6 +184,7 @@ private:
     int pendingScene_ = -1, pendingPattern_ = -1;
     std::unique_ptr<model::musictime::TapTempo> tap_;
     int stripMode_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
+    int stripRepeatZones_ = 0, stripRepeatPriority_ = 0;
     bool stripHold_ = false, stripContact_ = false;
 };
 } // namespace domain

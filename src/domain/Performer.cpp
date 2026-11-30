@@ -1,5 +1,6 @@
 #include "domain/Performer.h"
 
+#include "domain/SliceEdits.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/bridge/EngineBridge.h"
@@ -101,6 +102,26 @@ void Performer::setStripApplyTo(int applyTo) noexcept
         bridge_->control(ControlId::RibbonApplyTo, static_cast<float>(v));
 }
 
+void Performer::setStripRepeatZones(int zones) noexcept
+{
+    const int v = std::clamp(zones, 0, static_cast<int>(model::ribbon::RepeatZones::Eight));
+    if (v == stripRepeatZones_)
+        return;
+    stripRepeatZones_ = v;
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::RibbonRepeatZones, static_cast<float>(v));
+}
+
+void Performer::setStripRepeatPriority(int priority) noexcept
+{
+    const int v = std::clamp(priority, 0, static_cast<int>(model::ribbon::RepeatPriority::ModeOnly));
+    if (v == stripRepeatPriority_)
+        return;
+    stripRepeatPriority_ = v;
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::RibbonRepeatPriority, static_cast<float>(v));
+}
+
 void Performer::setMainVolume(int value) noexcept
 {
     const int v = std::clamp(value, 0, 1023);
@@ -119,7 +140,8 @@ int Performer::stripPosition() const noexcept
 std::uint8_t Performer::stripLeds() const noexcept
 {
     const int p = stripPosition();
-    return model::ribbon::ledMask(static_cast<model::ribbon::Mode>(stripMode_), p < 0 ? 0 : p, p >= 0);
+    return model::ribbon::ledMask(static_cast<model::ribbon::Mode>(stripMode_), p < 0 ? 0 : p, p >= 0,
+                                  static_cast<model::ribbon::RepeatZones>(stripRepeatZones_));
 }
 
 // ---- pads ---------------------------------------------------------------------------------------------------------
@@ -417,6 +439,46 @@ bool Performer::toggleStep(int scene, int pattern, int track, int step)
     return true;
 }
 
+bool Performer::toggleSliceStep(int scene, int pattern, int track, int step, int slice)
+{
+    if (step < 0 || step >= base::kStepsPerPattern || slice < 0 || slice >= domain::slice::kMaxSlices)
+        return false;
+    const auto& pat = patternAt(bus_.project(), scene, pattern);
+    const int ti = wrap(track, base::kTracks);
+    model::StepCell cell = pat.cells[static_cast<std::size_t>(ti)][static_cast<std::size_t>(step)];
+    const model::StepLock* existing = pat.lock(step, ti, model::LockSlot::Slice);
+    const edit::StepAt at {sceneOf(scene), patternOf(pattern), trackOf(track), step};
+    auto group = std::make_unique<edit::CommandGroup>("SLICE STEP");
+    if (cell.trig == model::Trig::Full || cell.trig == model::Trig::Half)
+    {
+        if (existing != nullptr && static_cast<int>(std::lround(existing->value)) == slice)
+        {
+            cell.trig = model::Trig::Off;
+            group->add(std::make_unique<edit::SetStepCell>(at, cell, edit::Coalesce::No));
+            group->add(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice, std::nullopt, edit::Coalesce::No));
+        }
+        else
+        {
+            group->add(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice,
+                                                           edit::SetStepLock::Lock {static_cast<double>(slice)},
+                                                           edit::Coalesce::No));
+        }
+    }
+    else
+    {
+        const bool wasOff = cell.trig == model::Trig::Off;
+        cell.trig = stepTrig_ == 2 ? model::Trig::Half : model::Trig::Full;
+        if (wasOff)
+            cell.velocity = 127; // lint-ok: the full MIDI velocity
+        group->add(std::make_unique<edit::SetStepCell>(at, cell, edit::Coalesce::No));
+        group->add(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice,
+                                                       edit::SetStepLock::Lock {static_cast<double>(slice)},
+                                                       edit::Coalesce::No));
+    }
+    bus_.execute(std::move(group));
+    return true;
+}
+
 bool Performer::undo()
 {
     return ! bus_.inGroup() && bus_.undo(); // a recording pass is one undo step: not while it is open
@@ -512,5 +574,34 @@ bool Performer::scaleRoot(int scene, int track, int pad) const noexcept
 {
     const auto& t = trackAt(bus_.project(), scene, track);
     return model::scales::isRootPad(wrap(pad, base::kPads), model::scales::scaleMask(t.padScale.type), t.padScale.windowOffset);
+}
+
+int Performer::sliceCount(int scene, int track) const noexcept
+{
+    return domain::slice::sliceCount(trackAt(bus_.project(), scene, track).slices);
+}
+
+int Performer::sliceForPad(int scene, int track, int pad) const noexcept
+{
+    if (pad < 0 || pad >= base::kPads)
+        return -1;
+    const auto& s = trackAt(bus_.project(), scene, track).slices;
+    const int count = domain::slice::sliceCount(s);
+    const int idx = domain::slice::clampArea(s.windowOffset, count) * base::kPads + pad;
+    return idx >= count ? -1 : idx;
+}
+
+int Performer::sliceColour(int scene, int track, int slice) const noexcept
+{
+    return domain::slice::sliceColour(trackAt(bus_.project(), scene, track).slices, slice);
+}
+
+int Performer::stepSlice(int scene, int pattern, int track, int step) const noexcept
+{
+    if (step < 0 || step >= base::kStepsPerPattern)
+        return -1;
+    const auto* lock =
+        patternAt(bus_.project(), scene, pattern).lock(step, wrap(track, base::kTracks), model::LockSlot::Slice);
+    return lock != nullptr ? static_cast<int>(std::lround(lock->value)) : -1;
 }
 } // namespace domain

@@ -96,16 +96,39 @@ Located in `src/engine/rack/NestedRackEngine.h/.cpp` and `src/engine/rack/VoiceP
 - **`Split 8+8` Polyphonic `ClipMatrix`:** Supports `MatrixMode::Exclusive` and `MatrixMode::Split8x8` (Group A slots `0..7` + Group B slots `8..15`), quantized launch (`Free`, `Step16`, `Beat`, `Bar`, `Bar2`, `Bar4`), legato phase preservation, and 7 Follow Actions (`None`, `Stop`, `PlayAgain`, `Next`, `Previous`, `First`, `Last`).
 - **Supporting Performance Modules:** `ClipSoundSource` (`src/engine/sequencer/ClipSoundSource.h`), `PadVcaFilter` (`src/engine/modulation/PadVcaFilter.h`), `ElasticStretch` + `StretcherBank` (`None`, `WSOLA`, `Grain`, `Pvoc` + `StretchGovernor`), and `AudioInputBpmDetector` (`src/engine/transport/AudioInputBpmDetector.h`).
 
-### 3.5 `Ribbon` Dual `REPEAT` Mode (`src/engine/mod/Ribbon.h/.cpp`)
+### 3.5 `Ribbon` Dual `REPEAT` Mode, `RepeatZones` & `RepeatPriority` (`src/engine/mod/Ribbon.h/.cpp`, `src/model/RibbonLaw.h`)
 
-- **Target Resolution (`Ribbon::repeatTargets()`, `src/engine/mod/Ribbon.h:156`, `src/engine/mod/Ribbon.cpp:259-270`):**
-  - **Held Pads Priority (`held_ != 0`):** Physically held pads (in `PLAY`, `SLICE`, or `SCALE` pad modes) always take priority (`return held_`), preserving pad pressure velocity (`pressure_[ti] >= 0`, clamped `>= 1`), `SCALE` semitones (`semitones_[ti]`), and `SLICE` locks (`sliceMask_`, `sliceLock_[ti]`).
-  - **Unheld Fallback (`held_ == 0`):** Falls back to `ribbon.applyTo`:
-    - `ApplyTo::HeldPads` -> `0` (no repeats when no pad is held)
-    - `ApplyTo::SelectedTrack` -> `1u << selected_`
-    - `ApplyTo::AllTracks` -> `0xFFFFu` (all `16` tracks)
-  - **Unheld Hit Synthesis & Flam Guard (`Ribbon.cpp:343-362`):** Unheld fallback targets skip the half-interval pad-hit flam guard (`! first && isHeld && sincePress_[ti] - kBlockFrames + hitFrame < 0.5 * interval`), emit nominal velocity `100` when the track has never been pressed (`velocity_[ti] > 0 ? velocity_[ti] : 100`), and clear `semitones = 0` and `locks = nullptr`.
-- **Latch & Clear (`stopRepeats()` / `onStrip()`):** `Ribbon::stopRepeats()` (`Ribbon.cpp:272-280`) latches `stoppedRepeats_ = repeatTargets()` and clears `repeatActive_ = false` when `mode_ == Mode::Repeat && effectivePosition() >= 0`; a fresh strip touch (`onStrip()` when `! contact_ && contact` at `Ribbon.cpp:149-150`) clears `stoppedRepeats_ = 0`.
+- **Target Resolution (`Ribbon::repeatTargets()`, `src/engine/mod/Ribbon.h:164`, `src/engine/mod/Ribbon.cpp:275-286`):**
+  - **`RepeatPriority::HeldFirst` (`0`, default) vs `RepeatPriority::ModeOnly` (`1`, `src/model/RibbonLaw.h:27-31`):**
+    - Under `HeldFirst`, physically held pads (`held_ != 0`, in `PLAY`, `SLICE`, or `SCALE` pad modes) always take priority (`return held_`), preserving pad pressure velocity (`pressure_[ti] >= 0`, clamped `>= 1`), `SCALE` semitones (`semitones_[ti]`), and `SLICE` locks (`sliceMask_`, `sliceLock_[ti]`). When `held_ == 0`, it falls back to `ribbon.applyTo`.
+    - Under `ModeOnly`, `repeatTargets()` skips the `held_ != 0` override and always routes directly via `applyTo_` (`ribbon.applyTo`):
+      - `ApplyTo::HeldPads` -> `held_`
+      - `ApplyTo::SelectedTrack` -> `1u << selected_`
+      - `ApplyTo::AllTracks` -> `0xFFFFu` (all `16` tracks)
+  - **Unheld Hit Synthesis & Flam Guard (`Ribbon.cpp:359-378`):** Unheld fallback targets skip the half-interval pad-hit flam guard (`! first && isHeld && sincePress_[ti] - kBlockFrames + hitFrame < 0.5 * interval`), emit nominal velocity `100` when the track has never been pressed (`velocity_[ti] > 0 ? velocity_[ti] : 100`), and clear `semitones = 0` and `locks = nullptr`.
+- **Configurable `RepeatZones` (`src/model/RibbonLaw.h:20-25, 60-142`):**
+  - **`RepeatZones::Four` (`0`, default):** `4` zones (`p / 32`): `1/4` (`1.0`), `1/8` (`0.5`), `1/16` (`0.25`), `1/32` (`0.125`); `ledMask()` illuminates 2 LEDs per zone (`3u << (2 * z)`).
+  - **`RepeatZones::Six` (`1`):** `6` zones (`p * 6 / 128`, clamped `0..5`): `1/4` (`1.0`), `1/8` (`0.5`), `1/8T` (`1.0 / 3.0`), `1/16` (`0.25`), `1/16T` (`1.0 / 6.0`), `1/32` (`0.125`); `ledMask()` lights 1 LED on `0, 1, 4, 5` and 2 LEDs on triplet/adjacent zones `2, 3` (`z <= 1 ? (1u << z) : z == 2 ? (3u << 2) : z == 3 ? (3u << 4) : (1u << (z + 2))`).
+  - **`RepeatZones::Eight` (`2`):** `8` zones (`p * 8 / 128`, clamped `0..7`): `1/2` (`2.0`), `1/4` (`1.0`), `1/8` (`0.5`), `1/8T` (`1.0 / 3.0`), `1/16` (`0.25`), `1/16T` (`1.0 / 6.0`), `1/32` (`0.125`), `1/64` (`0.0625`); `ledMask()` lights 1 LED per zone (`1u << z`).
+- **Control Dispatch & Latch/Clear (`ControlId::RibbonRepeatZones` / `ControlId::RibbonRepeatPriority`):**
+  - `UtilitySync::frame()` (`src/app/UtilitySync.cpp:32-33, 65-68`) and `Performer::setStripRepeatZones()` / `setStripRepeatPriority()` (`src/domain/Performer.cpp:105-123`) dispatch `ControlId::RibbonRepeatZones` and `ControlId::RibbonRepeatPriority` (`src/engine/bridge/EngineMsg.h:97-98`) through `EngineBridge::applyControl()` (`src/engine/bridge/EngineBridge.cpp:462-463`) to `Ribbon::setRepeatZones()` / `Ribbon::setRepeatPriority()` (`Ribbon.cpp:216-230`).
+  - `Ribbon::stopRepeats()` (`Ribbon.cpp:288-296`) latches `stoppedRepeats_ = repeatTargets()`, clears `repeatActive_ = false` when `mode_ == Mode::Repeat && effectivePosition() >= 0`, and resets `deferred_ = catchUp_ = 0`; a fresh strip touch (`onStrip()` when `! contact_ && contact` at `Ribbon.cpp:149-150`) clears `stoppedRepeats_ = 0`.
+
+### 3.6 Two-Stage Transport `STOP` Wiring (`Engine::stepTransport()` & `TransportStage::stopAction()`)
+
+`Engine::stepTransport()` (`src/engine/Engine.cpp:488-504`) inspects `transport_.stopAction()` (`src/engine/transport/TransportStage.h:88`, backed by `Transport::stopEdge_` in `src/engine/transport/Transport.h:38-43, 90` and `src/engine/transport/Transport.cpp:123-144`) right after `transport_.process(ctx_, b)`:
+
+| Stop Stage | `StopAction` Condition | Invoked Audio-Thread Actions | FX & Preview Tail Behaviour |
+| :--- | :--- | :--- | :--- |
+| **1st `STOP`** | `StopAction::Loops` (`Transport` was `Playing`/`Paused`/`PreCount`) | `sources_.stopPlayback(false)` (`src/engine/sources/SourceBank.cpp:95-109`: `sample_[i].stopPlayback(false)` -> `TrackVoice::stopPlayback(false)` `src/engine/voice/TrackVoice.cpp:77-83` `2 ms` / `88`-frame `fadeFrames_` fade of active head `main_` + clears `deferred_ = false`, plus `sample_[i].allNotesOff(0)`, `inst->allNotesOff(0)`, and `sink->allNotesOff(0)` across all `16` tracks); `sampling_.live().stopPlayback()` (`LiveState::Looping` -> `LoopPending`, `src/engine/taps/LiveSampler.cpp:149-156`); `ribbon_.stopRepeats()` (`Ribbon.cpp:288-296`). | **Preserves all FX insert/send/master tails** (`fx_.silenceAndClear()` omitted) and keeps `fading_[i]` instrument tails + `preview_` intact. |
+| **2nd `STOP` (`FX-036`)** | `StopAction::All` (`TransportCmd::HardStop` or `STOP` while `state_ == State::Stopped`) | `sources_.stopPlayback(true)` (cuts all voices/notes as above and clears `fading_[i].fill(nullptr)`), `sampling_.live().stopPlayback()`, `ribbon_.stopRepeats()`, `fx_.silenceAndClear()` (`src/engine/fx/FxSlotBank.h:68`, `src/engine/fx/FxSlotBank.cpp:299-303`), and `preview_.stop()` (`src/engine/voice/PreviewVoice.h:25`, `2 ms` / `88`-frame fade). | **Hard silence:** immediately cuts every FX insert/send/master delay/reverb tail and stops browser/sample preview. |
+
+### 3.7 Live `SLICE`-Mode Hit Recording (`Sequencer::onLiveHit` -> `EngineEvent::slice` -> `Recorder::onEvent`)
+
+- **Audio-Thread Extraction (`src/engine/seq/Sequencer.h:46-51`, `src/engine/seq/Sequencer.cpp:143, 394-416`, `src/engine/EngineEvent.h:34`):**
+  - `Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched)` accepts `NoteSource::Pad`, `NoteSource::Midi`, and `NoteSource::Repeat` hits. When `e.locks != nullptr`, bit `1u << static_cast<int>(model::LockSlot::Slice)` is set in `e.locks->mask`, and `e.locks->values != nullptr`, it reads `e.locks->values[kSliceSlot]` in `[-0.5f, base::kStepsPerPattern]`, rounds via `std::lround()` into `[0, 63]` (`base::kStepsPerPattern`), and stores it in `RecordPitch::slice`, copied by `Sequencer::push()` into `EngineEvent::slice` (`std::int8_t slice = -1`).
+- **UI-Thread Persistence (`src/domain/Recorder.cpp:68-70`):**
+  - `Recorder::onEvent()` checks `e.slice >= 0 && e.slice < base::kStepsPerPattern && track.type == model::TrackType::Sample` and executes `edit::SetStepLock(at, model::LockSlot::Slice, edit::SetStepLock::Lock{static_cast<double>(e.slice)})` on the recorded step alongside trig/velocity and optional `LockSlot::Pitch`.
 
 ---
 

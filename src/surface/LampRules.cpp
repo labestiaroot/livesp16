@@ -159,7 +159,7 @@ LampState padLamp(LampPadMode mode, const PadLamp& p) noexcept
     case LampPadMode::Track:
     case LampPadMode::Mute:
     case LampPadMode::Solo: base = p.selected ? on(p.rgb) : dim(p.rgb); break;
-    case LampPadMode::Slice: base = dim(p.rgb); break;
+    case LampPadMode::Slice: base = p.selected ? on(p.rgb) : dim(p.rgb); break;
     case LampPadMode::Scale: base = p.root ? on(p.rgb) : dim(p.rgb); break;
     }
     const bool tracks = mode != LampPadMode::Slice && mode != LampPadMode::Scale;
@@ -174,16 +174,26 @@ LampState padLamp(LampPadMode mode, const PadLamp& p) noexcept
 void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint32_t trackRgb, int playStep,
                        LampFrame& f) noexcept
 {
+    std::array<std::uint32_t, 16> rgb;
+    rgb.fill(trackRgb);
+    sequenceStepLamps(trig, rgb, 0, playStep, f);
+}
+
+void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::span<const std::uint32_t, 16> rgb,
+                       std::uint16_t blinkMask, int playStep, LampFrame& f) noexcept
+{
     for (std::size_t i = 0; i < trig.size(); ++i)
     {
         LampState s;
         switch (trig[i])
         {
-        case 1: s = on(trackRgb); break;
-        case 2: s = dim(trackRgb); break;
+        case 1: s = on(rgb[i]); break;
+        case 2: s = dim(rgb[i]); break;
         case 3: s = dim(lampcolour::white); break;
         default: break;
         }
+        if ((blinkMask & (1u << i)) != 0 && (trig[i] == 1 || trig[i] == 2))
+            s = {LampMode::BlinkSlow, rgb[i], 0};
         if (playStep == static_cast<int>(i) + 1)
             s = on(lampcolour::white);
         f[hal::step(static_cast<int>(i) + 1)] = s;

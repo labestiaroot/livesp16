@@ -49,4 +49,20 @@ TEST_CASE("UtilitySync: ribbon user sets and the engine-side preferences")
     CHECK(sync.posts() == idle);
     CHECK(sync.wanted().applyTo == 2);
     CHECK(sync.wanted().metronomeVolume == 64);
+
+    // REPEAT ZONES & REPEAT PRIORITY forward to EngineBridge (RibbonRepeatZones, RibbonRepeatPriority).
+    CHECK(ribbon.repeatZones() == model::ribbon::RepeatZones::Four);
+    CHECK(ribbon.repeatPriority() == model::ribbon::RepeatPriority::HeldFirst);
+    settings.set("ribbon.repeatZones", 0, 2);    // Eight
+    settings.set("ribbon.repeatPriority", 0, 1); // ModeOnly
+    const auto beforeRepeat = sync.posts();
+    step();
+    CHECK(sync.posts() - beforeRepeat == 2);
+    CHECK(sync.wanted().repeatZones == 2);
+    CHECK(sync.wanted().repeatPriority == 1);
+    CHECK(ribbon.repeatZones() == model::ribbon::RepeatZones::Eight);
+    CHECK(ribbon.repeatPriority() == model::ribbon::RepeatPriority::ModeOnly);
+    const auto afterRepeat = sync.posts();
+    step();
+    CHECK(sync.posts() == afterRepeat);
 }

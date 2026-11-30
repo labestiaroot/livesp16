@@ -39,6 +39,7 @@ public:
     void forget(const InstrumentSource* inst) noexcept;
     InstrumentSource* instrument(int track) const noexcept { return instruments_[idx(track)]; }
     int fadingInstruments(int track) const noexcept;
+    void stopPlayback(bool hardStop) noexcept;
     // One block of track t into l/r (overwritten); in[0 … numIn) the engine's input channels. false = silent.
     bool render(int track, const float* const* in, int numIn, float* l, float* r) noexcept;
 

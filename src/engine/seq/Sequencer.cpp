@@ -140,6 +140,7 @@ void Sequencer::push(EngineEvent::Kind kind, int track, int step, int value, int
     e.origin = origin;
     e.semitones = pitch.semitones;
     e.pitched = pitch.pitched;
+    e.slice = pitch.slice;
     e.scene = static_cast<std::int8_t>(scene);
     e.pattern = static_cast<std::int8_t>(pattern);
     events_->pushEvent(e); // a full queue counts the drop
@@ -398,8 +399,21 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
     if (e.source != notes::NoteSource::Pad && e.source != notes::NoteSource::Midi && ! repeat)
         return; // SEQ-016: pad and MIDI hits are recorded, and the touch strip's REPEAT hits (ours, RIB-008)
     const int track = e.track & kTrackMask;
-    // A pitched hit (a MIDI note, a SCALE pad or the touch strip's REPEAT of a held SCALE pad) keeps its semitones.
-    const RecordPitch pitch {pitched, pitched ? e.semitones : std::int8_t {0}};
+    // A pitched hit (a MIDI note, a SCALE pad or the touch strip's REPEAT of a held SCALE pad) keeps its semitones;
+    // a SLICE-mode hit keeps its slice lock index.
+    std::int8_t slice = -1;
+    constexpr int kSliceSlot = static_cast<int>(model::LockSlot::Slice);
+    if (e.locks != nullptr && (e.locks->mask & (std::uint64_t {1} << kSliceSlot)) != 0 && e.locks->values != nullptr)
+    {
+        const float raw = e.locks->values[kSliceSlot];
+        if (raw >= -0.5f && raw <= static_cast<float>(base::kStepsPerPattern))
+        {
+            const int s = static_cast<int>(std::lround(raw));
+            if (s >= 0 && s < base::kStepsPerPattern)
+                slice = static_cast<std::int8_t>(s);
+        }
+    }
+    const RecordPitch pitch {pitched, pitched ? e.semitones : std::int8_t {0}, slice};
     // A repeat is recorded into the running pass only: it never starts the transport or fills a count-in. Its
     // recordFrames is 0, or (a quantised pad press played late) back to the grid line it belongs to.
     if (repeat && (! playing_ || preCount_))

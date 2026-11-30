@@ -94,7 +94,7 @@ void Ribbon::deferPress(const BlockContext& ctx, const notes::NoteEvent& e) noex
     const double p0 = ctx.ppqStart;
     const double ppf = (ctx.ppqEnd - p0) / (ctx.frames > 0 ? ctx.frames : kBlockFrames);
     const double bpm = ctx.bpm > 0.0 ? ctx.bpm : 120.0;
-    const double q = model::ribbon::repeatQuarters(model::ribbon::repeatZone(effectivePosition()));
+    const double q = model::ribbon::repeatQuarters(model::ribbon::repeatZone(effectivePosition(), repeatZones_), repeatZones_);
     const double heard = p0 + (e.frame + e.recordFrames) * ppf; // where the press was heard (Engine::heardOffset)
     const double late = std::fmin(0.25 * q, kLateMs / 1000.0 * bpm / 60.0);
     const double last = gridBefore(heard, q);
@@ -213,6 +213,22 @@ void Ribbon::setApplyTo(ApplyTo a) noexcept
     changed();
 }
 
+void Ribbon::setRepeatZones(RepeatZones z) noexcept
+{
+    if (z == repeatZones_)
+        return;
+    repeatZones_ = z;
+    changed();
+}
+
+void Ribbon::setRepeatPriority(RepeatPriority p) noexcept
+{
+    if (p == repeatPriority_)
+        return;
+    repeatPriority_ = p;
+    changed();
+}
+
 void Ribbon::setPitchRange(int bottomCents, int topCents) noexcept
 {
     bottomCents_ = bottomCents < -2400 ? -2400 : (bottomCents > 0 ? 0 : bottomCents);
@@ -238,7 +254,7 @@ int Ribbon::effectivePosition() const noexcept
 std::uint8_t Ribbon::ledMask() const noexcept
 {
     const int p = effectivePosition();
-    return model::ribbon::ledMask(mode_, p < 0 ? 0 : p, p >= 0);
+    return model::ribbon::ledMask(mode_, p < 0 ? 0 : p, p >= 0, repeatZones_);
 }
 
 double Ribbon::repeatIntervalFrames(double bpm) const noexcept
@@ -247,7 +263,7 @@ double Ribbon::repeatIntervalFrames(double bpm) const noexcept
     if (mode_ != Mode::Repeat || p < 0)
         return 0.0;
     const double b = bpm > 0.0 ? bpm : 120.0;
-    return model::ribbon::repeatQuarters(model::ribbon::repeatZone(p)) * 60.0 / b * sampleRate_;
+    return model::ribbon::repeatQuarters(model::ribbon::repeatZone(p, repeatZones_), repeatZones_) * 60.0 / b * sampleRate_;
 }
 
 float Ribbon::pitchCents() const noexcept
@@ -258,11 +274,11 @@ float Ribbon::pitchCents() const noexcept
 
 std::uint16_t Ribbon::repeatTargets() const noexcept
 {
-    if (held_ != 0)
+    if (repeatPriority_ == RepeatPriority::HeldFirst && held_ != 0)
         return held_;
     switch (applyTo_)
     {
-        case ApplyTo::HeldPads: return 0;
+        case ApplyTo::HeldPads: return held_;
         case ApplyTo::SelectedTrack: return static_cast<std::uint16_t>(1u << selected_);
         case ApplyTo::AllTracks: return 0xFFFFu;
     }
@@ -300,7 +316,7 @@ int Ribbon::collectHits(const BlockContext& ctx, std::span<notes::NoteEvent, kMa
         phase_ = 0.0; // free run: the first repeat one interval after REPEAT became active
     }
     if (engaged)
-        lastQuarters_ = model::ribbon::repeatQuarters(model::ribbon::repeatZone(p));
+        lastQuarters_ = model::ribbon::repeatQuarters(model::ribbon::repeatZone(p, repeatZones_), repeatZones_);
     const double bpm = ctx.bpm > 0.0 ? ctx.bpm : 120.0;
     const double quarters = lastQuarters_;
     const double interval = quarters * 60.0 / bpm * sampleRate_;

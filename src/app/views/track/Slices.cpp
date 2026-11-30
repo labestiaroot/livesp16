@@ -50,6 +50,8 @@ struct SlicesPart
         {
             const auto& p = pts.point[static_cast<std::size_t>(i)];
             starts[static_cast<std::size_t>(i)] = p.frame;
+            if (i < static_cast<int>(view.colours.size()))
+                view.colours[static_cast<std::size_t>(i)] = static_cast<std::int8_t>(domain::slice::sliceColour(s, i));
             if (p.grid < 0 || p.moved)
             {
                 view.edited |= std::uint64_t {1} << i;
@@ -94,6 +96,9 @@ void registerSlices(UiRouter& r, Shared& sh)
     });
     r.addCommand("slice.setCount", [part](const gui::UiCommand& c) {
         return domain::slice::setCount(part->sh.bus(), part->sh.scene(), c.a & (base::kTracks - 1), c.b);
+    });
+    r.addCommand("slice.setColour", [part](const gui::UiCommand& c) {
+        return domain::slice::setSliceColour(part->sh.bus(), part->sh.scene(), c.a & (base::kTracks - 1), c.b, c.c);
     });
 }
 } // namespace app::track

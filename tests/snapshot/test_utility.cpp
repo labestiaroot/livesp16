@@ -194,7 +194,7 @@ TEST_CASE("snapshot.utility: every setting is on one category page", "[snapshot]
           "MIDI OUT MODE (DIN)", "MIDI OUT MODE (USB)", "MIDI PORTS", "CONTROLLERS"}},
         {"utility.pads",
          {"VELOCITY", "CURVE", "THRESHOLD", "SENSITIVITY", "MODE SELECT RESPONSE", "PAD/BUTTON BRIGHTNESS",
-          "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON"}},
+          "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON", "REPEAT ZONES", "REPEAT PRIORITY"}},
         {"utility.audio",
          {"AUDIO INTERFACE", "HYBRID", "DEVICE", "SAMPLE RATE", "BUFFER SIZE", "INPUT CHANNELS", "FILTER",
           "PARITY MODE", "INPUT LATENCY", "STRETCH ENGINE", "MAIN", "ASSIGN 3/4", "ASSIGN 5/6", "ASSIGN 7/8",

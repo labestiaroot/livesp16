@@ -58,7 +58,7 @@ flowchart LR
   - **`ERR-12` (`MCL_CURRENT`-Only Memory Locking):** On Linux `3.0.101`, calling `::mlockall(MCL_CURRENT | MCL_FUTURE)` inside `Imx6Tuning::apply()` before `Loop::Loop()` initializes Vivante `libEGL-fb.so` (`RenderBackend::Gles2`) causes `MCL_FUTURE` to pre-fault zero pages into DMA/GPU mmap VMAs prior to `remap_pfn_range()`, triggering a kernel `BUG_ON` in `remap_pfn_range()` (`dma_mmap` <- `gckOS_AllocateNonPagedMemory` <- `gckOS_AllocateContiguous` <- `galcore` `drv_ioctl`) and a permanent `mmap_sem` `D`-state process deadlock (`exit_mm` -> `sys_futex` -> `get_user_pages_fast` -> `__down_read`). Because the SP-16 has `0` swap, `Imx6Tuning::apply()` (`src/platform/imx6/system/Imx6Tuning.cpp:81-85`) switches to `base::os::lockCurrentMemory()` (`src/base/os/Memory.h:11`, `src/base/os/posix/Memory.cpp:21`), invoking `::mlockall(MCL_CURRENT)` only.
 - **Capacitive Touch Strip SPI & Default Scope (`SpiDevice.h` + `CdcStrip.cpp` + `SettingsColumns.cpp`):**
   - `kStripSteps` (`src/platform/imx6/io/SpiDevice.h:53-55`) configures `{kReqSetBits=32, kReqSetBytes=4, kReqSetInterval=3}` matching `EP085_Main_R CdcImpl_initSpi @ 0x00384364` and eliminates `kReqStripReset` (`0x40017006UL`), avoiding the `2000 ms` kernel `msleep` stall on `/dev/cdc_spi2.0`.
-  - `ribbon.applyTo` defaults to `1` (`SELECTED` track) in `src/gui/screens/utility/SettingsColumns.cpp:230` and `src/app/UtilitySync.h:45`, synced to `engine::mod::Ribbon` via `UtilitySync::frame()`.
+  - `ribbon.applyTo` defaults to `1` (`SELECTED` track) and `ribbon.repeatZones` / `ribbon.repeatPriority` default to `0` (`4 (1/4-1/32)` / `HELD PADS`) in `src/gui/screens/utility/SettingsColumns.cpp:234-236` and `src/app/UtilitySync.h:45`, synced to `engine::mod::Ribbon` via `UtilitySync::frame()`.
 
 ### 1.2 Audio Calibration, Latency-Primed Crossfade, ALSA Hardening & UI Core Pinning
 
@@ -86,6 +86,16 @@ flowchart LR
 | **`.zss`** (Zynthian Snapshot) | `ZssImporter` (`src/services/interop/ZssImporter.h/.cpp`) | Read-Only (`<= 4 MiB`, `<= 64` chains) | Maps Zynthian chains & `zs3` processors to `core::model::PluginTrack`, verifies `cpuTier` / `allowInRack64` against `ZynCatalog`, rewrites paths through `ZynthianPathResolver` (CWE-22 jail), and rejects malformed JSON / prototype pollution (`ERR_INVALID_ZSS_SNAPSHOT`). |
 | **`.midnam`** (MIDI Name Doc) | `MidnamParser` (`src/services/plugin/MidnamParser.h/.cpp`) | Read-Only (`<= 1 MiB`, depth `<= 64`) | Hardened XML parser labeling `16`-pad drum banks (`SFZ-TR808`, `SFZ-TR909`, `AVL-Drumkits`, `Fabla-Generic`). Zero XXE, zero `<!ENTITY>` / DTD expansion, zero external DTD fetch, strict MIDI note bounds `[0..127]`. |
 | **`.flac` / `.wav` / `.aif` / `.aiff` / `.aifc`** | `AudioFile` & `Decoder` (`src/services/library/AudioFile.h/.cpp`, `third_party/dr_libs/dr_flac.h`) | Read-Only (Decode on `Core 1` worker) | Custom bounds-checked RIFF WAVE (`PCM 8/16/24/32`, `F32/F64`, `WAVE_FORMAT_EXTENSIBLE`), AIFF/AIFC, and **`dr_flac` MIT single-header** `16`/`24`-bit FLAC (`DSP-03`, zero `libFLAC`, zero RT allocation). Corrupt/truncated files return `ERR_DECODE_FAILED` with `0` XRUNs. |
+
+### 2.1 CBOR Model Reflection & `SliceSettings::colours` Persistence (`src/model/Track.h`, `src/model/fields.def`, `src/services/store/ModelCodec.h`)
+
+- **`model::SliceSettings` Schema (`src/model/Track.h:53-61`, `src/model/fields.def:47-52`):**
+  - Tag `1`: `grids` (`std::vector<std::int64_t>`) — user-moved/added slice frame positions.
+  - Tag `2`: `gridCount` (`int`, default `16`) — equal-division slice grid count.
+  - Tag `3`: `windowOffset` (`int`, default `0`) — `AREA` bank offset (`16` slices per page).
+  - Tag `4`: **`colours`** (`std::vector<std::int64_t> colours {}`) — per-slice palette overrides (`0..15`); negative entries (`< 0`, such as `-1` sparse padding created by `domain::slice::setSliceColour()` in `src/domain/SliceEdits.cpp:304`) or an empty/unpopulated vector resolve to the auto palette `slice & 15` (`domain::slice::sliceColour()`, `src/domain/SliceEdits.cpp:278-283`).
+- **CBOR Bundle Encoding (`src/services/store/ModelCodec.h:80-96, 180-212`, `src/services/store/Bundle.cpp:157`, `src/model/Reflect.h`):**
+  - `encodeStruct()` / `decodeStruct()` serialize `SliceSettings` inside `scene-NN.cbor` by numeric `fields.def` tag; default-equal fields (`colours.empty()`) are omitted on write, while older bundles without tag `4` decode as `{}` (all auto palette). Round-trip parity with `LockSlot::Slice` is verified in `tests/unit/services/test_model_codec.cpp:170-188`.
 
 ---
 

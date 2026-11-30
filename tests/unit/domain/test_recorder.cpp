@@ -194,3 +194,74 @@ TEST_CASE("end to end: REC armed + PLAY, a pad hit is recorded into the current 
     CHECK_FALSE(rec.passOpen());
     CHECK(bus.undoLabel() == "RECORD");
 }
+
+TEST_CASE("a SLICE hit persists LockSlot::Slice onto the recorded step cell (onEvent and end to end including PAD STARTS SEQ)")
+{
+    // Direct Recorder::onEvent with slice index.
+    {
+        edit::CommandBus bus;
+        domain::Recorder rec(bus);
+        auto e = hit(1, 5, 105);
+        e.slice = 9;
+        REQUIRE(rec.onEvent(e, 0, 0));
+        CHECK(cell(bus, 0, 0, 1, 5).trig == model::Trig::Full);
+        CHECK(cell(bus, 0, 0, 1, 5).velocity == 105);
+        const auto* lock = bus.project().scenes[0].patterns[0].lock(5, 1, model::LockSlot::Slice);
+        REQUIRE(lock != nullptr);
+        CHECK(lock->value == Catch::Approx(9.0));
+
+        // Non-sample track does not get a Slice lock.
+        bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType,
+                                                     base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {2}), 1.0));
+        auto eThru = hit(2, 6, 100);
+        eThru.slice = 3;
+        REQUIRE(rec.onEvent(eThru, 0, 0));
+        CHECK(bus.project().scenes[0].patterns[0].lock(6, 2, model::LockSlot::Slice) == nullptr);
+    }
+
+    // End to end with PAD STARTS SEQ on step 0 in SLICE mode.
+    {
+        LiveRig r;
+        r.eng->sequencer().setPadStartsSequence(true);
+        r.perf.setPadMode(domain::PadMode::Slice);
+        r.perf.setSelected(2);
+        r.perf.toggleRecArm();
+        r.run(2);
+        REQUIRE_FALSE(r.eng->transport().playing());
+
+        r.perf.padPress(5, 100);
+        r.run(2);
+        r.perf.padRelease(5);
+        r.run(static_cast<int>(domain::Performer::kSettleBlocks));
+
+        CHECK(r.eng->transport().playing());
+        CHECK(r.rec.recorded() == 1);
+        CHECK(cell(r.bus, 0, 0, 2, 0).trig == model::Trig::Full);
+        const auto* lock = r.bus.project().scenes[0].patterns[0].lock(0, 2, model::LockSlot::Slice);
+        REQUIRE(lock != nullptr);
+        CHECK(lock->value == Catch::Approx(5.0));
+
+        // Additional SLICE pad hit while playing records onto a step with its slice lock.
+        r.run(128);
+        r.perf.padPress(11, 90);
+        r.run(2);
+        r.perf.padRelease(11);
+        r.run(2);
+        CHECK(r.rec.recorded() == 2);
+        bool foundSlice11 = false;
+        for (int s = 1; s < base::kStepsPerPattern; ++s)
+        {
+            if (cell(r.bus, 0, 0, 2, s).trig == model::Trig::Full)
+            {
+                const auto* sl = r.bus.project().scenes[0].patterns[0].lock(s, 2, model::LockSlot::Slice);
+                if (sl != nullptr && static_cast<int>(std::lround(sl->value)) == 11)
+                    foundSlice11 = true;
+            }
+        }
+        CHECK(foundSlice11);
+
+        r.perf.stop();
+        r.run(1);
+        CHECK_FALSE(r.rec.passOpen());
+    }
+}

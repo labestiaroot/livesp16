@@ -197,6 +197,8 @@ void SurfaceHost::readSettings()
     o.modeHoldMs = get("pads.modeSelectResponse") != 0 ? 1000.0 : 0.0; // OVER 1sec
     o.preCountBars = get("transport.preCount");
     o.stripApplyTo = std::clamp(get("ribbon.applyTo"), 0, 2);
+    o.stripRepeatZones = std::clamp(get("ribbon.repeatZones"), 0, 2);
+    o.stripRepeatPriority = std::clamp(get("ribbon.repeatPriority"), 0, 1);
     o.brightness = static_cast<surface::LampBrightness>(std::clamp(get("lamps.brightness"), 0, 3));
     router_.setOptions(o);
     if (engine_ != nullptr)

@@ -65,6 +65,9 @@ bool Recorder::onEvent(const engine::EngineEvent& e, int scene, int pattern)
         const double v = std::clamp(base.value_or(0.0) + e.semitones, -kMaxPitch, kMaxPitch);
         bus_.execute(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Pitch, edit::SetStepLock::Lock {v}));
     }
+    if (e.slice >= 0 && e.slice < base::kStepsPerPattern && track.type == model::TrackType::Sample)
+        bus_.execute(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice,
+                                                         edit::SetStepLock::Lock {static_cast<double>(e.slice)}));
     ++recorded_;
     return true;
 }

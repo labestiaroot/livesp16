@@ -55,6 +55,7 @@ struct SliceSettings // SliceData
     std::vector<std::int64_t> grids {}; // user-moved slice points (frames)
     int gridCount = 16;
     int windowOffset = 0;
+    std::vector<std::int64_t> colours {}; // per-slice colour overrides (0-15, < 0 = auto)
     Unknown unknown {};
     friend bool operator== (const SliceSettings&, const SliceSettings&) = default;
 };

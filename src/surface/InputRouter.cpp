@@ -45,6 +45,8 @@ void InputRouter::setOptions(const SurfaceOptions& o)
     perf_.setFeel(o.feel);
     perf_.setPreCountBars(o.preCountBars);
     perf_.setStripApplyTo(o.stripApplyTo);
+    perf_.setStripRepeatZones(o.stripRepeatZones);
+    perf_.setStripRepeatPriority(o.stripRepeatPriority);
     pads_.setModeHoldMs(o.modeHoldMs);
 }
 
@@ -203,7 +205,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     }
     if (hal::isStep(c) && (press || release))
     {
-        if ((cap & kCaptureSteps) != 0 || ! steps_.stepKey(hal::indexOf(c), press))
+        if ((cap & kCaptureSteps) != 0 ||
+            ! steps_.stepKey(hal::indexOf(c), press, pads_.mode() == domain::PadMode::Slice, pads_.activeSlice()))
             shell_.forward(e, nowMs);
         return;
     }

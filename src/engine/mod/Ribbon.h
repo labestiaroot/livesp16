@@ -57,6 +57,8 @@ namespace engine::mod
 {
 using RibbonMode = model::ribbon::Mode;
 using RibbonApplyTo = model::ribbon::ApplyTo;
+using RibbonRepeatZones = model::ribbon::RepeatZones;
+using RibbonRepeatPriority = model::ribbon::RepeatPriority;
 
 struct RibbonItem
 {
@@ -69,6 +71,8 @@ class Ribbon
 public:
     using Mode = RibbonMode;
     using ApplyTo = RibbonApplyTo;
+    using RepeatZones = RibbonRepeatZones;
+    using RepeatPriority = RibbonRepeatPriority;
     using UserItem = RibbonItem;
     static constexpr int kMaxHits = kTracks; // REPEAT: ≤ 1 hit per track per block (1/32 at 300 BPM = 1102 frames)
     static constexpr int kMaxOut = 1 + model::ribbon::kUserItems; // per track: the pitch offset or 8 USER items
@@ -86,6 +90,8 @@ public:
     void setMode(Mode) noexcept;                        // a change cancels HOLD (RIB-005)
     void setHold(bool) noexcept;
     void setApplyTo(ApplyTo) noexcept;
+    void setRepeatZones(RepeatZones) noexcept;
+    void setRepeatPriority(RepeatPriority) noexcept;
     void setPitchRange(int bottomCents, int topCents) noexcept;
     void setItem(int set, int item, const UserItem&) noexcept;
 
@@ -128,6 +134,8 @@ public:
     // ---- inspection (audio thread; tests, benches, the LED mask for a LampSink) ----
     Mode mode() const noexcept { return mode_; }
     bool hold() const noexcept { return hold_; }
+    RepeatZones repeatZones() const noexcept { return repeatZones_; }
+    RepeatPriority repeatPriority() const noexcept { return repeatPriority_; }
     bool contact() const noexcept { return contact_; }
     int position() const noexcept { return position_; }
     int effectivePosition() const noexcept; // touched, or latched under HOLD; −1 = none
@@ -166,6 +174,8 @@ private:
 
     Mode mode_ = Mode::Pitch;
     ApplyTo applyTo_ = ApplyTo::HeldPads;
+    RepeatZones repeatZones_ = RepeatZones::Four;
+    RepeatPriority repeatPriority_ = RepeatPriority::HeldFirst;
     bool hold_ = false, contact_ = false, latched_ = false;
     int position_ = model::ribbon::kCentre, latchedPosition_ = model::ribbon::kCentre;
     int bottomCents_ = -200, topCents_ = 200;

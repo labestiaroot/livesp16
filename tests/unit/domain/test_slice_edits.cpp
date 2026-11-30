@@ -110,3 +110,42 @@ TEST_CASE("domain: a coarse slice move lands on the nearest zero crossing within
     CHECK(sl::movePoint(bus, 0, 0, 1, 990, kFrames, buf.get()));
     CHECK(sl::slicePoints(slices(bus, 0, 0), kFrames).start(1) == 1010);
 }
+
+TEST_CASE("domain: sliceCount, default sliceColour (slice & 15) and undoable/redoable setSliceColour",
+          "[domain][slice]")
+{
+    model::SliceSettings s;
+    CHECK(sl::sliceCount(s) == 16); // default gridCount 0 -> validCount(0) = 16
+    s.gridCount = 8;
+    CHECK(sl::sliceCount(s) == 8);
+    s.grids = {sl::kAddedTag, 500, 1, 200, sl::kAddedTag, 900};
+    CHECK(sl::sliceCount(s) == 10);
+
+    // Default palette wraps modulo 16; negative slice clamps to 0.
+    for (int i = 0; i < 32; ++i)
+        CHECK(sl::sliceColour(s, i) == (i & 15));
+    CHECK(sl::sliceColour(s, -1) == 0);
+
+    edit::CommandBus bus;
+    // Out-of-range slice indices are rejected.
+    CHECK_FALSE(sl::setSliceColour(bus, 0, 0, -1, 4));
+    CHECK_FALSE(sl::setSliceColour(bus, 0, 0, sl::kMaxSlices, 4));
+
+    // Set colour override (including modulo wrap for negative/large colour indices).
+    CHECK(sl::setSliceColour(bus, 1, 2, 3, 12));
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 12);
+    CHECK_FALSE(sl::setSliceColour(bus, 1, 2, 3, 12)); // no-op when already explicitly set to 12
+    CHECK(sl::setSliceColour(bus, 1, 2, 3, -1));       // wraps to 15
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 15);
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 4) == 4);  // other slices keep default (slice & 15)
+
+    // Undo and redo restore slice colours cleanly.
+    CHECK(bus.undo());
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 12);
+    CHECK(bus.undo());
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 3);
+    CHECK(bus.redo());
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 12);
+    CHECK(bus.redo());
+    CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 15);
+}

@@ -459,6 +459,8 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::RibbonMode: e.ribbon().setMode(static_cast<mod::RibbonMode>(v)); break;
         case ControlId::RibbonHold: e.ribbon().setHold(m.flag); break;
         case ControlId::RibbonApplyTo: e.ribbon().setApplyTo(static_cast<mod::RibbonApplyTo>(v)); break;
+        case ControlId::RibbonRepeatZones: e.ribbon().setRepeatZones(static_cast<mod::RibbonRepeatZones>(v)); break;
+        case ControlId::RibbonRepeatPriority: e.ribbon().setRepeatPriority(static_cast<mod::RibbonRepeatPriority>(v)); break;
         case ControlId::RibbonStrip: e.ribbon().onStrip(v, m.flag); break;
         case ControlId::RibbonItemTarget:
         case ControlId::RibbonItemRange:

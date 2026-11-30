@@ -72,6 +72,10 @@ constexpr std::int64_t gridFrame(int g, int count, std::int64_t frames) noexcept
 }
 // The sorted slice starts over a sample of `frames` frames (frames ≤ 0: count 0).
 SlicePoints slicePoints(const model::SliceSettings&, std::int64_t frames) noexcept;
+// Effective slice count from gridCount + added points, clamped 1..kMaxSlices (when no frame length is needed).
+int sliceCount(const model::SliceSettings&) noexcept;
+// Per-slice colour index (0..15): explicit override when >= 0, else auto palette (slice & 15).
+int sliceColour(const model::SliceSettings&, int slice) noexcept;
 // AREA (SLC-003): the pads show slices 16·area … 16·area + 15; areas = ⌈count / 16⌉ (at least 1).
 int areaCount(int slices) noexcept;
 int clampArea(int area, int slices) noexcept;
@@ -99,4 +103,5 @@ bool movePoint(edit::CommandBus&, int scene, int track, int slice, std::int64_t 
 bool addPoint(edit::CommandBus&, int scene, int track, std::int64_t frame, std::int64_t frames);
 bool deletePoint(edit::CommandBus&, int scene, int track, int slice, std::int64_t frames);
 bool setArea(edit::CommandBus&, int scene, int track, int area, std::int64_t frames);
+bool setSliceColour(edit::CommandBus&, int scene, int track, int slice, int colourIndex);
 } // namespace domain::slice

@@ -5,6 +5,7 @@
 #include "SeqRig.h"
 
 #include "engine/seq/Quantize.h"
+#include "engine/voice/SlicePadLocks.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -490,4 +491,83 @@ TEST_CASE("seq.record: a hit heard before a PATTERN switch and taken after it go
     REQUIRE(rec.size() == 1);
     CHECK(rec[0].pattern == 1);
     CHECK(rec[0].step == 2);
+}
+
+TEST_CASE("seq.record: onLiveHit with LockSlot::Slice emits EngineEvent::slice (playing and padStarts_ step 0)",
+          "[seq][record][slice]")
+{
+    // Direct Sequencer::onLiveHit while playing and via NoteRouter + SlicePadLocks.
+    {
+        Rig r;
+        r.setPattern(0, 0, pattern(16, 2, {})); // lint-ok: steps
+        engine::voice::SlicePadLocks slicePads;
+        r.router.setSlicePads(&slicePads);
+        r.router.setPadMode(engine::notes::PadMode::Slice);
+        r.router.setSelected(2);
+        r.seq.setRecordArmed(true);
+        r.seq.setRecordQuantize(model::QuantizeUnit::Step);
+        r.clock.play();
+        r.runUntilPpq(0.5); // step 2
+
+        engine::notes::LiveNote padHit {};
+        padHit.pad = 5;
+        padHit.track = 0; // SLICE mode routes to pads_.selected (track 2)
+        padHit.velocity = 96;
+        r.step({padHit});
+        slicePads.endBlock();
+
+        const auto rec = r.events.of(EngineEvent::Kind::RecordedHit);
+        REQUIRE(rec.size() == 1);
+        CHECK(rec[0].track == 2);
+        CHECK(rec[0].step == 2);
+        CHECK(rec[0].slice == 5);
+        CHECK(rec[0].value == 96);
+
+        // Direct onLiveHit with LockSlot::Slice on another slice index (11).
+        r.events.events.clear();
+        std::array<float, model::kLockSlotCount> vals {};
+        constexpr int kSliceSlot = static_cast<int>(model::LockSlot::Slice);
+        vals[static_cast<std::size_t>(kSliceSlot)] = 11.0f;
+        const engine::notes::LockSet locks {std::uint64_t {1} << kSliceSlot, vals.data(), nullptr};
+        NoteEvent direct {};
+        direct.track = 2;
+        direct.velocity = 88;
+        direct.kind = NoteKind::On;
+        direct.source = NoteSource::Pad;
+        direct.frame = 0;
+        direct.locks = &locks;
+        r.runUntilPpq(1.0); // step 4
+        r.seq.onLiveHit(direct, false);
+        const auto recDirect = r.events.of(EngineEvent::Kind::RecordedHit);
+        REQUIRE(recDirect.size() == 1);
+        CHECK(recDirect[0].track == 2);
+        CHECK(recDirect[0].step == 4);
+        CHECK(recDirect[0].slice == 11);
+    }
+
+    // Stopped with padStartsSequence(true): records onto step 0 with slice preserved.
+    {
+        Rig r;
+        r.setPattern(0, 0, pattern(16, 4, {})); // lint-ok: steps
+        engine::voice::SlicePadLocks slicePads;
+        r.router.setSlicePads(&slicePads);
+        r.router.setPadMode(engine::notes::PadMode::Slice);
+        r.router.setSelected(4);
+        r.seq.setRecordArmed(true);
+        r.seq.setPadStartsSequence(true);
+
+        engine::notes::LiveNote padHit {};
+        padHit.pad = 7;
+        padHit.track = 0;
+        padHit.velocity = 110;
+        r.step({padHit});
+        slicePads.endBlock();
+
+        CHECK(r.seq.takeStartRequest());
+        const auto rec = r.events.of(EngineEvent::Kind::RecordedHit);
+        REQUIRE(rec.size() == 1);
+        CHECK(rec[0].track == 4);
+        CHECK(rec[0].step == 0);
+        CHECK(rec[0].slice == 7);
+    }
 }

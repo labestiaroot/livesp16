@@ -63,11 +63,13 @@ constexpr ColumnSpec column(std::string_view label, float lo, float hi, int (*fo
     return c;
 }
 // The strip's columns (v1 core/params/catalogue/slice.cpp view values), keyed as v1 named them.
-constexpr std::string_view kKeys[] = {"slice.selected", "slice.position", "slice.start", "slice.end", "slice.area"};
+constexpr std::string_view kKeys[] = {"slice.selected", "slice.position", "slice.start",
+                                      "slice.end",      "slice.area",     "slice.colour"};
 const ColumnSpec kColumns[] = {column("SLICE No.", 1, kMaxSlices, &formatInt), column("POSITION", -1, 1, &formatRelative),
                                column("START", 0, kMaxExactFrames, &formatInt),
-                               column("END", 0, kMaxExactFrames, &formatInt), column("AREA", -1, 1, &formatRelative)};
-constexpr float kDefaults[] = {1, 0, 0, 0, 0};
+                               column("END", 0, kMaxExactFrames, &formatInt), column("AREA", -1, 1, &formatRelative),
+                               column("COLOUR", 1, base::kTracks, &formatInt)};
+constexpr float kDefaults[] = {1, 0, 0, 0, 0, 1};
 
 class SetSliceBody final : public Widget, public RailOwner, public StripOwner
 {
@@ -203,6 +205,14 @@ public:
             c.readOnly = true;
             break;
         }
+        case 5:
+        {
+            const int col = static_cast<int>(v.colours[static_cast<std::size_t>(v.selected)]) & (base::kTracks - 1);
+            std::snprintf(text_[4].data(), text_[4].size(), "%d", col + 1);
+            c.value = static_cast<float>(col + 1);
+            c.valueText = text_[4].data();
+            break;
+        }
         default:
             break;
         }
@@ -245,6 +255,14 @@ public:
                 host_->command({"slice.area", v.track, area, 0});
                 selected_ = area * kPadsPerArea; // the AREA's first slice
             }
+            return true;
+        }
+        case 5:
+        {
+            if (v.frames <= 0 || count == 0)
+                return true;
+            const int cur = static_cast<int>(v.colours[static_cast<std::size_t>(v.selected)]) & (base::kTracks - 1);
+            host_->command({"slice.setColour", v.track, v.selected, ((cur + detents) % 16 + 16) % 16});
             return true;
         }
         default:
@@ -294,6 +312,7 @@ private:
         std::uint64_t edited = 0, deletable = 0;
         bool canAdd = false;
         int area = 0, selected = 0;
+        std::array<std::int8_t, kMaxSlices> colours {};
     };
 
     static std::int64_t coarseStep(std::int64_t frames) noexcept
@@ -319,6 +338,7 @@ private:
             v.deletable = sl->deletable;
             v.canAdd = sl->canAdd;
             v.area = sl->area;
+            v.colours = sl->colours;
             // A pad hit in SLICE mode selects its slice (SLICE No. "also set by hitting a pad").
             if (sl->lastHitMs != seenHit_)
             {
@@ -399,7 +419,7 @@ private:
     mutable double seenHit_ = 0;
     mutable bool focusSet_ = false;
     mutable std::array<std::int64_t, kMaxSlices + 1> points_ {};
-    mutable std::array<std::array<char, 24>, 4> text_ {};
+    mutable std::array<std::array<char, 24>, 5> text_ {};
     mutable std::array<std::array<char, 24>, 2> sub_ {};
 };
 
@@ -424,6 +444,7 @@ void registerSetSlice(ScreenRegistry& screens, BodyRegistry& bodies)
                             .rail = kSliceRail,
                             .bodyComponent = "SliceEditor",
                             .strip = {"SET SLICE",
-                                      {"slice.selected", "slice.position", "slice.start", "slice.end", "slice.area", ""}}});
+                                      {"slice.selected", "slice.position", "slice.start", "slice.end", "slice.area",
+                                       "slice.colour"}}});
 }
 } // namespace gui::screens
