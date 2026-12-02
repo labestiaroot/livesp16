@@ -45,18 +45,34 @@ private:
 
 // A file opened read-only; the first kHeadBytes are read once at open (the headers of almost every WAV/AIFF), so a
 // listing probe costs one open and one read.
+enum class AccessHint : std::uint8_t
+{
+    Default,
+    Sequential
+};
+
 class FileSource final : public ByteSource
 {
 public:
+    using AccessHint = services::library::AccessHint;
     static constexpr std::size_t kHeadBytes = 4096;
-    static base::Result<std::unique_ptr<FileSource>> open(const std::filesystem::path& file);
+    static base::Result<std::unique_ptr<FileSource>> open(const std::filesystem::path& file,
+                                                          AccessHint hint = AccessHint::Default);
+
+    ~FileSource() override;
+    FileSource(const FileSource&) = delete;
+    FileSource& operator= (const FileSource&) = delete;
 
     std::int64_t size() const noexcept override { return size_; }
     std::size_t read(std::int64_t offset, void* dst, std::size_t n) noexcept override;
 
 private:
     FileSource() = default;
+#if defined(__unix__) || defined(__linux__) // lint-ok: POSIX native fd for O_NOATIME and pread
+    int fd_ = -1;
+#else
     std::ifstream in_;
+#endif
     std::int64_t size_ = 0;
     std::size_t headLen_ = 0;
     unsigned char head_[kHeadBytes] {};

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "hal/Platform.h"
+#include "platform/imx6/io/TempPathPolicy.h"
 #include "platform/shared/linux/system/LinuxStorage.h"
 
 #include <cstdint>
@@ -35,10 +36,13 @@ public:
     void syncAll() noexcept override { inner_.syncAll(); }
 
     bool internalWritable() const noexcept;
+    bool canStageTempBytes(std::uint64_t bytes) const noexcept;
+    bool hasDedicatedTempFs() const noexcept { return tempRes_.dedicatedTmpfs; }
     static bool isPathReadOnlyOrLowSpace(const std::string& path,
                                          std::uint64_t minFreeBytes = kMinInternalFreeBytes) noexcept;
 
 private:
+    io::TempPathResolution tempRes_;
     shared::linux_sys::LinuxStorage inner_;
     std::string internal_;
     bool lowSpaceWarned_ = false;
