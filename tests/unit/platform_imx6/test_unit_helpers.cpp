@@ -3,6 +3,7 @@
 #include "platform/imx6/audio/CodecGroup.h"
 #include "platform/imx6/io/CodecMap.h"
 #include "platform/imx6/io/IrqPlan.h"
+#include "platform/imx6/io/TempPathPolicy.h"
 #include "platform/imx6/io/UnitMidi.h"
 #include "platform/imx6/io/UsbGadget.h"
 #include "platform/shared/audio/PcmFormat.h"
@@ -415,5 +416,173 @@ TEST_CASE("imx6 codec: packS24, unpackS24 (plain & fused gain) and packTdm acros
             for (int odd = 1; odd < platform::imx6::boards::kMainPcmChannels; odd += 2)
                 REQUIRE(tdm[base + static_cast<std::size_t>(odd)] == 0);
         }
+    }
+}
+
+TEST_CASE("imx6 temp policy: TMPFS-QUOTA-TRAP resolution and staging limits", "[imx6][temp]")
+{
+    constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+    struct MockFsTable
+    {
+        TempFsStat tmp {};
+        TempFsStat bootMenuRun {};
+        TempFsStat sp16Ram {};
+        TempFsStat dev {};
+        TempFsStat custom {};
+    };
+    static MockFsTable gFs;
+    auto probe = +[](const std::string& p) noexcept -> TempFsStat {
+        if (p == "/tmp" || (p.rfind("/tmp/", 0) == 0 && p.rfind("/tmp/bootmenu/run", 0) != 0))
+            return gFs.tmp;
+        if (p == "/tmp/bootmenu/run" || p.rfind("/tmp/bootmenu/run/", 0) == 0)
+            return gFs.bootMenuRun;
+        if (p == "/dev/sp16-ram" || p.rfind("/dev/sp16-ram/", 0) == 0)
+            return gFs.sp16Ram;
+        if (p == "/dev")
+            return gFs.dev;
+        if (p == "/custom/ram" || p == "/custom/small")
+            return gFs.custom;
+        return {};
+    };
+
+    // 1. explicitTempDir takes priority: dedicatedTmpfs=true on large FS, false + <= 2 MiB cap on <= 16 MiB tmpfs.
+    gFs = {};
+    gFs.bootMenuRun = {true, 20, 128 * kMiB, 96 * kMiB, false};
+    gFs.custom = {true, 50, 128 * kMiB, 80 * kMiB, false};
+    {
+        const auto res = resolveUnitTempPath("/custom/ram", "app", probe);
+        CHECK(res.path == "/custom/ram");
+        CHECK(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes == 80 * kMiB);
+    }
+    gFs.custom = {true, 51, 10 * kMiB, 6 * kMiB, false};
+    {
+        const auto res = resolveUnitTempPath("/custom/small", "app", probe);
+        CHECK(res.path == "/custom/small");
+        CHECK_FALSE(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes <= kMaxStockTmpStagingBytes);
+        CHECK(res.maxStagingBytes == kMaxStockTmpStagingBytes);
+    }
+    gFs.custom = {true, 52, kStockTmpfsQuotaLimitBytes, 1 * kMiB, false};
+    {
+        const auto res = resolveUnitTempPath("/custom/small", "app", probe);
+        CHECK_FALSE(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes == 1 * kMiB);
+    }
+
+    // 2. /tmp/bootmenu/run with devId != tmp.devId and availBytes >= 32 MiB is chosen first.
+    gFs = {};
+    gFs.tmp = {true, 10, 10 * kMiB, 8 * kMiB, false};
+    gFs.bootMenuRun = {true, 20, 128 * kMiB, 64 * kMiB, false};
+    gFs.sp16Ram = {true, 30, 128 * kMiB, 64 * kMiB, false};
+    gFs.dev = {true, 5, 64 * kMiB, 64 * kMiB, false};
+    {
+        const auto res = resolveUnitTempPath("", "livesp16", probe);
+        CHECK(res.path == "/tmp/bootmenu/run/livesp16");
+        CHECK(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes == 64 * kMiB);
+    }
+
+    // 3. /dev/sp16-ram with distinct devId from /tmp and /dev and >= 32 MiB is chosen when /tmp/bootmenu/run is
+    // absent or shares devId with /tmp.
+    gFs.bootMenuRun = {false, 0, 0, 0, false};
+    {
+        const auto res = resolveUnitTempPath("", "sampler", probe);
+        CHECK(res.path == "/dev/sp16-ram/sampler");
+        CHECK(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes == 64 * kMiB);
+    }
+    gFs.bootMenuRun = {true, gFs.tmp.devId, 128 * kMiB, 64 * kMiB, false}; // shares devId with /tmp -> skipped
+    {
+        const auto res = resolveUnitTempPath("", "sampler", probe);
+        CHECK(res.path == "/dev/sp16-ram/sampler");
+        CHECK(res.dedicatedTmpfs);
+    }
+
+    // If /dev/sp16-ram shares devId with /dev (not actually mounted), fall back to /tmp/<appId>.
+    gFs.sp16Ram = {true, gFs.dev.devId, 128 * kMiB, 64 * kMiB, false};
+    {
+        const auto res = resolveUnitTempPath("", "sampler", probe);
+        CHECK(res.path == "/tmp/sampler");
+        CHECK_FALSE(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes == kMaxStockTmpStagingBytes);
+    }
+
+    // 4. Fallback to /tmp/<appId> when /tmp is stock 10 MiB tmpfs and no dedicated mount qualifies.
+    gFs = {};
+    gFs.tmp = {true, 10, 10 * kMiB, 7 * kMiB, false};
+    {
+        const auto res = resolveUnitTempPath("", "bootmenu", probe);
+        CHECK(res.path == "/tmp/bootmenu");
+        CHECK_FALSE(res.dedicatedTmpfs);
+        CHECK(res.maxStagingBytes == kMaxStockTmpStagingBytes);
+    }
+
+    // 5. allowTempStaging(): rejects > 2 MiB on tmpfs <= 16 MiB, rejects readOnly, rejects avail < requested,
+    // allows <= 2 MiB on small tmpfs and large requests on dedicated 128 MiB tmpfs.
+    gFs = {};
+    gFs.tmp = {true, 10, 10 * kMiB, 8 * kMiB, false};
+    CHECK_FALSE(allowTempStaging("", 1024, probe));
+    CHECK_FALSE(allowTempStaging("/tmp/app", kMaxStockTmpStagingBytes + 1, probe));
+    CHECK(allowTempStaging("/tmp/app", kMaxStockTmpStagingBytes, probe));
+    CHECK(allowTempStaging("/tmp/app", 512 * 1024, probe));
+
+    gFs.tmp = {true, 10, kStockTmpfsQuotaLimitBytes, 8 * kMiB, false}; // exact 16 MiB boundary
+    CHECK_FALSE(allowTempStaging("/tmp/app", kMaxStockTmpStagingBytes + 1, probe));
+
+    gFs.bootMenuRun = {true, 20, 128 * kMiB, 128 * kMiB, true}; // readOnly
+    CHECK_FALSE(allowTempStaging("/tmp/bootmenu/run/app", 1024, probe));
+
+    gFs.bootMenuRun = {true, 20, 128 * kMiB, 10 * kMiB, false}; // avail < requested
+    CHECK_FALSE(allowTempStaging("/tmp/bootmenu/run/app", 10 * kMiB + 1, probe));
+
+    gFs.bootMenuRun = {true, 20, 128 * kMiB, 128 * kMiB, false}; // dedicated 128 MiB tmpfs
+    CHECK(allowTempStaging("/tmp/bootmenu/run/app", 64 * kMiB, probe));
+
+    // Real probeTempFs sanity check on host.
+    CHECK_FALSE(probeTempFs("").exists);
+    CHECK(probeTempFs("/tmp").exists);
+}
+
+TEST_CASE("imx6 tuning: s1r72v27 routes to core 2, galcore/IPUv3/uSDHC3/FEC route to core 0, GIC SPI check",
+          "[imx6][irq]")
+{
+    // s1r72v27 routes to Core 2 both by name and by IRQ number 381.
+    CHECK(irqCore({999, "s1r72v27_udc"}) == 2);
+    CHECK(irqCore({381, "udc"}) == 2);
+
+    // Non-audio/control IRQs (galcore, IPUv3, uSDHC3, FEC) route to Core 0.
+    CHECK(irqCore({41, "galcore"}) == 0);
+    CHECK(irqCore({38, "IPUv3"}) == 0);
+    CHECK(irqCore({56, "uSDHC3"}) == 0);
+    CHECK(irqCore({150, "FEC"}) == 0);
+
+    const char* interruptsText =
+        "           CPU0       CPU1       CPU2       CPU3       \n"
+        " 38:         10          0          0          0       GIC  IPUv3\n"
+        " 41:         20          0          0          0       GIC  galcore\n"
+        " 56:         30          0          0          0       GIC  uSDHC3\n"
+        "150:         40          0          0          0       GIC  FEC\n"
+        "381:         50          0          0          0       GIC  s1r72v27_udc\n";
+    const auto parsed = parseInterrupts(interruptsText);
+    REQUIRE(parsed.size() == 5);
+    CHECK(irqCore(parsed[0]) == 0);
+    CHECK(irqCore(parsed[1]) == 0);
+    CHECK(irqCore(parsed[2]) == 0);
+    CHECK(irqCore(parsed[3]) == 0);
+    CHECK(parsed[4].irq == 381);
+    CHECK(parsed[4].name == "s1r72v27_udc");
+    CHECK(irqCore(parsed[4]) == 2);
+
+    // GICv1 SGI/PPI (IRQ < 32) are not movable; SPIs (IRQ >= 32) are movable.
+    for (int irq : {-1, 0, 16, 29, 31})
+    {
+        INFO("irq=" << irq);
+        CHECK_FALSE(isMovableSpiIrq({irq, "ppi"}));
+    }
+    for (int irq : {32, 34, 59, 381})
+    {
+        INFO("irq=" << irq);
+        CHECK(isMovableSpiIrq({irq, "spi"}));
     }
 }

@@ -121,3 +121,46 @@ TEST_CASE("Dll: converges to the true period length under wake-up jitter")
     // The filtered time sits near the mean of the jitter (≈ 0.2 ms late), not on individual samples.
     REQUIRE(std::abs(static_cast<double>(lastFiltered) - t - 200'000.0) < 100'000.0);
 }
+
+TEST_CASE("ThreadMap & Role: Stream/Recorder/Watchdog pinning and runsDsp classification", "[threads]")
+{
+    const ThreadMap m = unitThreadMap();
+
+    // Stream and Recorder run on Core 2 (never Core 3) with planned RT priorities.
+    CHECK(m[Role::Stream].cores == 0b0100);
+    CHECK(m[Role::Stream].cores != 0b1000);
+    CHECK(m[Role::Stream].priority == 45);
+    CHECK(m[Role::Stream].realtime);
+
+    CHECK(m[Role::Recorder].cores == 0b0100);
+    CHECK(m[Role::Recorder].cores != 0b1000);
+    CHECK(m[Role::Recorder].priority == 40);
+    CHECK(m[Role::Recorder].realtime);
+
+    // Watchdog runs on Core 0 (never Core 2 or Core 3) at RT priority 90.
+    CHECK(m[Role::Watchdog].cores == 0b0001);
+    CHECK((m[Role::Watchdog].cores & (0b0100u | 0b1000u)) == 0);
+    CHECK(m[Role::Watchdog].priority == 90);
+    CHECK(m[Role::Watchdog].realtime);
+
+    // runsDsp(): true only for DSP-executing roles.
+    CHECK(runsDsp(Role::Audio));
+    CHECK(runsDsp(Role::Dsp));
+    CHECK(runsDsp(Role::UsbAudio));
+    CHECK(runsDsp(Role::Stream));
+    CHECK(runsDsp(Role::Recorder));
+    CHECK(runsDsp(Role::BeatSync));
+
+    CHECK_FALSE(runsDsp(Role::Ui));
+    CHECK_FALSE(runsDsp(Role::Render));
+    CHECK_FALSE(runsDsp(Role::Worker));
+    CHECK_FALSE(runsDsp(Role::Watchdog));
+    CHECK_FALSE(runsDsp(Role::Panel));
+    CHECK_FALSE(runsDsp(Role::Strip));
+    CHECK_FALSE(runsDsp(Role::Clock));
+    CHECK_FALSE(runsDsp(Role::MidiIn));
+    CHECK_FALSE(runsDsp(Role::MidiOut));
+    CHECK_FALSE(runsDsp(Role::DevMgr));
+    CHECK_FALSE(runsDsp(Role::Hotplug));
+    CHECK_FALSE(runsDsp(Role::Pdjl));
+}

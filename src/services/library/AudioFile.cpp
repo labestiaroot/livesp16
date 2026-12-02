@@ -3,10 +3,18 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <system_error>
+
+#if defined(__unix__) || defined(__linux__) // lint-ok: POSIX O_NOATIME, posix_fadvise and pread
+ #include <fcntl.h>                         // lint-ok: open, O_RDONLY, O_CLOEXEC, O_NOATIME, posix_fadvise
+ #include <sys/stat.h>                      // lint-ok: fstat
+ #include <unistd.h>                        // lint-ok: pread, close
+#endif
 
 namespace services::library
 {
@@ -363,6 +371,32 @@ void s16le(const unsigned char* src, int srcChannels, std::int64_t frames, float
         r[i] = static_cast<float>(v[1]) * k;
     }
 }
+#if defined(__unix__) || defined(__linux__) // lint-ok: POSIX pread helper
+std::size_t preadAll(int fd, void* dst, std::size_t n, std::int64_t offset) noexcept
+{
+    if (fd < 0 || dst == nullptr || offset < 0 || n == 0)
+        return 0;
+    auto* out = static_cast<unsigned char*>(dst);
+    std::size_t total = 0;
+    while (total < n)
+    {
+        const std::int64_t at = offset + static_cast<std::int64_t>(total);
+        if (at < 0 || at > static_cast<std::int64_t>(std::numeric_limits<off_t>::max()))
+            break;
+        const ssize_t r = ::pread(fd, out + total, n - total, static_cast<off_t>(at));
+        if (r < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (r == 0)
+            break;
+        total += static_cast<std::size_t>(r);
+    }
+    return total;
+}
+#endif
 } // namespace
 
 std::size_t MemorySource::read(std::int64_t offset, void* dst, std::size_t n) noexcept
@@ -374,13 +408,53 @@ std::size_t MemorySource::read(std::int64_t offset, void* dst, std::size_t n) no
     return take;
 }
 
-base::Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem::path& file)
+FileSource::~FileSource()
+{
+#if defined(__unix__) || defined(__linux__) // lint-ok: close POSIX native fd
+    if (fd_ >= 0)
+    {
+        ::close(fd_);
+        fd_ = -1;
+    }
+#endif
+}
+
+base::Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem::path& file, AccessHint hint)
 {
     std::error_code ec;
     const auto size = std::filesystem::file_size(file, ec);
     if (ec || ! std::filesystem::is_regular_file(file, ec))
         return base::Error {"File not found", file.string()};
     std::unique_ptr<FileSource> f(new FileSource());
+#if defined(__unix__) || defined(__linux__) // lint-ok: POSIX O_NOATIME + posix_fadvise open
+    const int baseFlags = O_RDONLY | O_CLOEXEC;
+ #ifdef O_NOATIME
+    int fd = ::open(file.c_str(), baseFlags | O_NOATIME);
+    if (fd < 0 && errno == EPERM)
+        fd = ::open(file.c_str(), baseFlags);
+ #else
+    int fd = ::open(file.c_str(), baseFlags);
+ #endif
+    if (fd < 0)
+        return base::Error {"Cannot read the file", file.string()};
+    f->fd_ = fd;
+    struct stat st {};
+    if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0)
+        f->size_ = static_cast<std::int64_t>(st.st_size);
+    else
+        f->size_ = static_cast<std::int64_t>(size);
+ #if defined(POSIX_FADV_SEQUENTIAL)
+    if (hint == AccessHint::Sequential)
+        (void) ::posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+ #else
+    (void) hint;
+ #endif
+    const std::size_t wantHead =
+        static_cast<std::size_t>(std::min<std::int64_t>(static_cast<std::int64_t>(kHeadBytes), f->size_));
+    f->headLen_ = preadAll(fd, f->head_, wantHead, 0);
+    return f;
+#else
+    (void) hint;
     f->in_.open(file, std::ios::binary);
     if (! f->in_)
         return base::Error {"Cannot read the file", file.string()};
@@ -389,25 +463,40 @@ base::Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem
     f->headLen_ = static_cast<std::size_t>(std::max<std::streamsize>(0, f->in_.gcount()));
     f->in_.clear();
     return f;
+#endif
 }
 
 std::size_t FileSource::read(std::int64_t offset, void* dst, std::size_t n) noexcept
 {
-    if (offset < 0 || offset >= size_ || n == 0)
+    if (offset < 0 || offset >= size_ || n == 0 || dst == nullptr)
         return 0;
-    if (static_cast<std::size_t>(offset) + n <= headLen_)
+    const std::uint64_t rem = static_cast<std::uint64_t>(size_ - offset);
+    const std::size_t avail = static_cast<std::size_t>(std::min<std::uint64_t>(n, rem));
+    if (static_cast<std::uint64_t>(offset) + avail <= headLen_)
     {
-        std::memcpy(dst, head_ + offset, n);
-        return n;
+        std::memcpy(dst, head_ + offset, avail);
+        return avail;
     }
+#if defined(__unix__) || defined(__linux__) // lint-ok: POSIX thread-safe pread
+    return preadAll(fd_, dst, avail, offset);
+#else
     in_.clear();
     in_.seekg(static_cast<std::streamoff>(offset));
     if (! in_)
         return 0;
-    in_.read(static_cast<char*>(dst), static_cast<std::streamsize>(n));
+    in_.read(static_cast<char*>(dst), static_cast<std::streamsize>(avail));
     const auto got = in_.gcount();
     in_.clear();
     return got > 0 ? static_cast<std::size_t>(got) : 0;
+#endif
+}
+
+void FileSource::releaseCache() noexcept
+{
+#if (defined(__unix__) || defined(__linux__)) && defined(POSIX_FADV_DONTNEED) // lint-ok: POSIX posix_fadvise cache drop
+    if (fd_ >= 0)
+        (void) ::posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED);
+#endif
 }
 
 int bytesPerSample(PcmEncoding e) noexcept

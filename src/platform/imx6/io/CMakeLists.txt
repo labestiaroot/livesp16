@@ -10,6 +10,7 @@ app_module(platform_imx6_io
         PanelCodec.cpp
         PanelLink.cpp
         SpiDevice.cpp
+        TempPathPolicy.cpp
         TouchCalibrationFile.cpp
         TouchDecoder.cpp
         UnitMidi.cpp

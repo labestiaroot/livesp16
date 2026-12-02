@@ -33,14 +33,14 @@ std::string appId()
     return *id;
 }
 
-hal::StoragePaths unitPaths(const hal::PlatformSettings& settings)
+hal::StoragePaths unitPaths(const hal::PlatformSettings& settings, const io::TempPathResolution& tempRes)
 {
     hal::StoragePaths p;
     p.data = shared::setting(settings, "data_dir", "/root/data/" + appId());
     p.config = p.data + "/config";
     p.cache = p.data + "/cache";
     p.logs = p.data + "/logs";
-    p.temp = "/tmp/livesp16"; // tmpfs
+    p.temp = tempRes.path;
     p.shared =
         shared::setting(settings, "shared_dir", shared::unitSharedFolder(base::os::environment("BOOTMENU_STICK")));
     return p;
@@ -97,8 +97,20 @@ std::vector<hal::Volume> unitVolumes(const std::vector<sys::MountEntry>& mounts,
 }
 
 Imx6Storage::Imx6Storage(const hal::PlatformSettings& settings)
-    : inner_(unitPaths(settings)), internal_(shared::setting(settings, "internal_disk", "/mnt/emmc"))
+    : tempRes_(io::resolveUnitTempPath(shared::setting(settings, "temp_dir"), appId())),
+      inner_(unitPaths(settings, tempRes_)),
+      internal_(shared::setting(settings, "internal_disk", "/mnt/emmc"))
 {
+    if (! tempRes_.dedicatedTmpfs && tempRes_.maxStagingBytes <= io::kMaxStockTmpStagingBytes)
+    {
+        APP_LOG_WARN("storage", "TMPFS-QUOTA-TRAP: %s sits on small tmpfs; staging > 2 MiB blocked",
+                     tempRes_.path.c_str());
+    }
+}
+
+bool Imx6Storage::canStageTempBytes(std::uint64_t bytes) const noexcept
+{
+    return io::allowTempStaging(inner_.paths().temp, bytes);
 }
 
 bool Imx6Storage::isPathReadOnlyOrLowSpace(const std::string& path, std::uint64_t minFreeBytes) noexcept

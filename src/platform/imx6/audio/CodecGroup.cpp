@@ -251,7 +251,25 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
             snd_pcm_prepare(c->pcm);
             snd_pcm_start(c->pcm);
         }
-    (void) base::os::lockCurrentMemory();
+    auto pinArena = [](void* ptr, std::size_t bytes) noexcept {
+        if (ptr == nullptr || bytes == 0)
+            return;
+        base::os::prefault(ptr, bytes);
+        (void) base::os::lockMemory(ptr, bytes);
+    };
+    pinArena(tdm_.data(), tdm_.size() * sizeof(std::int16_t));
+    pinArena(phonesBytes_.data(), phonesBytes_.size() * sizeof(std::int32_t));
+    pinArena(lineBytes_.data(), lineBytes_.size() * sizeof(std::int32_t));
+    pinArena(sendBytes_.data(), sendBytes_.size() * sizeof(std::int32_t));
+    pinArena(returnBytes_.data(), returnBytes_.size() * sizeof(std::int32_t));
+    if (format_.periodFrames > 0)
+    {
+        const std::size_t channelBytes = static_cast<std::size_t>(format_.periodFrames) * sizeof(float);
+        for (int c = 0; c < buffers_.inputCount(); ++c)
+            pinArena(buffers_.input(c), channelBytes);
+        for (int c = 0; c < buffers_.outputCount(); ++c)
+            pinArena(const_cast<float*>(buffers_.output(c)), channelBytes);
+    }
     auto t = base::threads::spawn(map_, base::threads::Role::Audio, [this] { run(); }, "audio");
     if (! t)
         return base::Result<void>::failure("The audio thread cannot start", t.error().detail);
@@ -373,9 +391,9 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float 
 void CodecGroup::run() noexcept
 {
     const int frames = format_.periodFrames;
+    const std::int64_t periodNs = static_cast<std::int64_t>(frames) * 1'000'000'000 / 44100;
     std::array<const float*, 2 * io::kTdmPairs> logical {};
     std::uint64_t index = 0;
-    std::int64_t wake = base::os::monotonicNs();
     while (! quit_.load(std::memory_order_acquire))
     {
         if (lineIn_)
@@ -388,8 +406,9 @@ void CodecGroup::run() noexcept
             std::fill(out, out + frames, 0.0f);
         }
         const std::int64_t begin = base::os::monotonicNs();
-        callback_->process(buffers_.io(index, wake));
-        const std::int64_t spent = base::os::monotonicNs() - begin;
+        callback_->process(buffers_.io(index, begin));
+        const std::int64_t end = base::os::monotonicNs();
+        const std::int64_t spent = end - begin;
         for (int c = 0; c < 2 * io::kTdmPairs; ++c)
             logical[static_cast<std::size_t>(c)] = buffers_.output(c);
         io::packTdm(logical, frames, options_.map, options_.mainGain, tdm_.data());
@@ -424,10 +443,7 @@ void CodecGroup::run() noexcept
             callback_->stopped();
             return;
         }
-        const std::int64_t now = base::os::monotonicNs();
-        const std::int64_t periodNs = static_cast<std::int64_t>(frames) * 1'000'000'000 / 44100;
         load_.record(spent, periodNs);
-        wake = now;
         ++index;
         periods_.fetch_add(1, std::memory_order_relaxed);
     }

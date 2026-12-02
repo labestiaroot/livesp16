@@ -49,5 +49,9 @@ constexpr std::optional<Role> roleFromName(std::string_view name) noexcept
 }
 
 // Roles whose threads run DSP: denormals are flushed to zero on them.
-constexpr bool runsDsp(Role r) noexcept { return r == Role::Audio || r == Role::Dsp || r == Role::UsbAudio; }
+constexpr bool runsDsp(Role r) noexcept
+{
+    return r == Role::Audio || r == Role::Dsp || r == Role::UsbAudio ||
+           r == Role::Stream || r == Role::Recorder || r == Role::BeatSync;
+}
 } // namespace base::threads

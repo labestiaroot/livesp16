@@ -72,7 +72,9 @@ Result<DecodedAudio> Decoder::decode(const std::filesystem::path& file, double e
     auto source = FileSource::open(file);
     if (! source)
         return source.error();
-    return decode(*source.value(), engineRate, report, options);
+    auto result = decode(*source.value(), engineRate, report, options);
+    source.value()->releaseCache();
+    return result;
 }
 
 Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, DecodeReport& report,

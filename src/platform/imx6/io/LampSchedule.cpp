@@ -38,6 +38,11 @@ void LampSchedule::enterStandby() noexcept
         flags_.fetch_add(1, std::memory_order_release);
 }
 
+bool LampSchedule::hasPending() const noexcept
+{
+    return ! sentOnce_ || changed_ || frames_.fresh() || flags_.load(std::memory_order_acquire) != flagsSeen_;
+}
+
 bool LampSchedule::take(std::int64_t now, TxFrame& out, std::int64_t& waitNs) noexcept
 {
     if (frames_.fresh())

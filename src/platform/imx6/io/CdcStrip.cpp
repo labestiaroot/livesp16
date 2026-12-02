@@ -61,8 +61,9 @@ void CdcStrip::run() noexcept
             continue;
         }
         frames_.fetch_add(1, std::memory_order_relaxed);
-        if (hal::StripEvent e; decoder_.decode(frame, base::os::monotonicNs(), e) && ! queue_.push(e))
-            dropped_.fetch_add(1, std::memory_order_relaxed);
+        if (decoder_.wouldEmit(frame))
+            if (hal::StripEvent e; decoder_.decode(frame, base::os::monotonicNs(), e) && ! queue_.push(e))
+                dropped_.fetch_add(1, std::memory_order_relaxed);
     }
 }
 } // namespace platform::imx6::io
