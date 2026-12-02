@@ -391,9 +391,9 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float 
 void CodecGroup::run() noexcept
 {
     const int frames = format_.periodFrames;
+    const std::int64_t periodNs = static_cast<std::int64_t>(frames) * 1'000'000'000 / 44100;
     std::array<const float*, 2 * io::kTdmPairs> logical {};
     std::uint64_t index = 0;
-    std::int64_t wake = base::os::monotonicNs();
     while (! quit_.load(std::memory_order_acquire))
     {
         if (lineIn_)
@@ -406,8 +406,9 @@ void CodecGroup::run() noexcept
             std::fill(out, out + frames, 0.0f);
         }
         const std::int64_t begin = base::os::monotonicNs();
-        callback_->process(buffers_.io(index, wake));
-        const std::int64_t spent = base::os::monotonicNs() - begin;
+        callback_->process(buffers_.io(index, begin));
+        const std::int64_t end = base::os::monotonicNs();
+        const std::int64_t spent = end - begin;
         for (int c = 0; c < 2 * io::kTdmPairs; ++c)
             logical[static_cast<std::size_t>(c)] = buffers_.output(c);
         io::packTdm(logical, frames, options_.map, options_.mainGain, tdm_.data());
@@ -442,10 +443,7 @@ void CodecGroup::run() noexcept
             callback_->stopped();
             return;
         }
-        const std::int64_t now = base::os::monotonicNs();
-        const std::int64_t periodNs = static_cast<std::int64_t>(frames) * 1'000'000'000 / 44100;
         load_.record(spent, periodNs);
-        wake = now;
         ++index;
         periods_.fetch_add(1, std::memory_order_relaxed);
     }

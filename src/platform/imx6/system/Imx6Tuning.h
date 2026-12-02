@@ -51,6 +51,7 @@ private:
         std::uint64_t ticks = 0;
         std::uint64_t voluntarySwitches = 0;
         std::int64_t stampNs = 0;
+        bool haveVoluntary = false;
     };
 
     void startWatchdog();

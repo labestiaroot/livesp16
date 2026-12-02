@@ -101,10 +101,16 @@ bool PanelLink::enterStandby() noexcept
     return true;
 }
 
-void PanelLink::sendDue(std::int64_t& waitNs) noexcept
+void PanelLink::sendDue(std::int64_t& waitNs, std::int64_t nowNs) noexcept
 {
+    if (nowNs < 0)
+    {
+        if (! lamps_.hasPending())
+            return;
+        nowNs = base::os::monotonicNs();
+    }
     TxFrame frame;
-    if (! lamps_.take(base::os::monotonicNs(), frame, waitNs))
+    if (! lamps_.take(nowNs, frame, waitNs))
         return;
     if (device_.transmit(frame.data(), kFrameBytes))
         txFrames_.fetch_add(1, std::memory_order_relaxed);
@@ -121,6 +127,7 @@ void PanelLink::run() noexcept
     {
         pollfd p[2] = {{device_.fd(), POLLIN, 0}, {wakeRead_, POLLIN, 0}};
         const int r = ::poll(p, 2, static_cast<int>(waitNs / 1'000'000) + 1);
+        std::int64_t nowNs = -1;
         if (r > 0 && (p[1].revents & POLLIN))
         {
             char drain[16];
@@ -142,6 +149,7 @@ void PanelLink::run() noexcept
             else
             {
                 const std::int64_t t = base::os::monotonicNs();
+                nowNs = t;
                 decoder_.setTriggers(triggers_.load(std::memory_order_acquire));
                 batch_.count = 0;
                 decoder_.decode(frame, t, batch_); // pad hits reach the TriggerSink inside
@@ -155,7 +163,9 @@ void PanelLink::run() noexcept
                     dropped_.fetch_add(1, std::memory_order_relaxed);
             }
         }
-        sendDue(waitNs);
+        if (r == 0 && nowNs < 0)
+            nowNs = base::os::monotonicNs();
+        sendDue(waitNs, nowNs);
     }
 }
 

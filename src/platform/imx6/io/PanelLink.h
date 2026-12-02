@@ -92,7 +92,7 @@ public:
 private:
     void run() noexcept;
     void wake() noexcept;
-    void sendDue(std::int64_t& waitNs) noexcept;
+    void sendDue(std::int64_t& waitNs, std::int64_t nowNs = -1) noexcept;
 
     const base::threads::ThreadMap& map_;
     PanelLinkOptions options_;

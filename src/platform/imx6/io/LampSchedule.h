@@ -31,6 +31,8 @@ public:
     void enterStandby() noexcept;                           // any thread
     bool standby() const noexcept { return standby_.load(std::memory_order_acquire); }
     bool hardMuted() const noexcept { return hardMute_.load(std::memory_order_acquire); }
+    // Sender thread only. True when an initial frame, pending change, fresh publish or flag update awaits take().
+    bool hasPending() const noexcept;
     // Sender thread only. `waitNs` = how long until take() should be asked again.
     bool take(std::int64_t nowNs, TxFrame& out, std::int64_t& waitNs) noexcept;
 

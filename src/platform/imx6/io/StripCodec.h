@@ -27,6 +27,12 @@ constexpr StripSample decodeStripFrame(const std::uint8_t* f) noexcept
 class StripDecoder
 {
 public:
+    // True when decode() on `frame` would emit an event (lets callers skip monotonicNs() on idle frames).
+    bool wouldEmit(const std::uint8_t* frame) const noexcept
+    {
+        const auto s = decodeStripFrame(frame);
+        return (s.contact && (! contact_ || s.position != position_)) || (! s.contact && contact_);
+    }
     // At most one event per frame. False = no change.
     bool decode(const std::uint8_t* frame, std::int64_t timeNs, hal::StripEvent& out) noexcept
     {

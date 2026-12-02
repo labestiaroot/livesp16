@@ -254,6 +254,11 @@ void Imx6Tuning::startWatchdog()
         watchdogStop_ = false;
     }
     watchdogThread_ = std::thread([this] {
+        base::os::setCurrentThreadName("rt-watchdog");
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(0, &set);
+        (void) ::sched_setaffinity(0, sizeof set, &set);
         for (;;)
         {
             std::unique_lock<std::mutex> lk(watchdogMu_);
@@ -300,31 +305,41 @@ void Imx6Tuning::checkRtWatchdog() noexcept
             std::uint64_t curTicks = 0;
             if (! parseTaskStatTicks(readText(entry.path().string() + "/stat"), comm, curTicks))
                 continue;
-            std::uint64_t curVol = 0;
-            if (! parseSwitchCounter(readText(entry.path().string() + "/sched"), "nr_voluntary_switches", curVol) &&
-                ! parseSwitchCounter(readText(entry.path().string() + "/status"), "voluntary_ctxt_switches", curVol))
-                continue;
+            double cpuPct = 0.0;
+            bool havePrev = false;
+            bool prevHaveVol = false;
+            std::uint64_t prevVol = 0;
             if (const auto it = watchdogSamples_.find(tid); it != watchdogSamples_.end())
             {
+                prevHaveVol = it->second.haveVoluntary;
+                prevVol = it->second.voluntarySwitches;
                 const std::int64_t dtNs = nowNs - it->second.stampNs;
                 if (dtNs >= 500'000'000)
                 {
+                    havePrev = true;
                     const std::uint64_t dTicks = curTicks >= it->second.ticks ? (curTicks - it->second.ticks) : 0;
-                    const std::uint64_t dVol =
-                        curVol >= it->second.voluntarySwitches ? (curVol - it->second.voluntarySwitches) : 0;
-                    const double cpuPct = (static_cast<double>(dTicks) / clkTck) / (static_cast<double>(dtNs) / 1e9) * 100.0;
-                    if (cpuPct >= 80.0 && dVol == 0)
-                    {
-                        struct sched_param sp {};
-                        sp.sched_priority = 0;
-                        if (::sched_setscheduler(tid, SCHED_OTHER, &sp) == 0)
-                            APP_LOG_WARN("tuning",
-                                         "RT watchdog: demoted spinning thread %d (%s) to SCHED_OTHER (cpu=%.1f%%, 0 vol)",
-                                         tid, comm.c_str(), cpuPct);
-                    }
+                    cpuPct = (static_cast<double>(dTicks) / clkTck) / (static_cast<double>(dtNs) / 1e9) * 100.0;
                 }
             }
-            nextSamples.emplace(tid, WatchdogSample {curTicks, curVol, nowNs});
+            const bool highCpu = havePrev && cpuPct >= 80.0;
+            std::uint64_t curVol = 0;
+            bool haveVol = false;
+            if (highCpu || prevHaveVol)
+            {
+                haveVol =
+                    parseSwitchCounter(readText(entry.path().string() + "/sched"), "nr_voluntary_switches", curVol) ||
+                    parseSwitchCounter(readText(entry.path().string() + "/status"), "voluntary_ctxt_switches", curVol);
+            }
+            if (highCpu && prevHaveVol && haveVol && curVol == prevVol)
+            {
+                struct sched_param sp {};
+                sp.sched_priority = 0;
+                if (::sched_setscheduler(tid, SCHED_OTHER, &sp) == 0)
+                    APP_LOG_WARN("tuning",
+                                 "RT watchdog: demoted spinning thread %d (%s) to SCHED_OTHER (cpu=%.1f%%, 0 vol)",
+                                 tid, comm.c_str(), cpuPct);
+            }
+            nextSamples.emplace(tid, WatchdogSample {curTicks, highCpu && haveVol ? curVol : 0, nowNs, highCpu && haveVol});
         }
         watchdogSamples_.swap(nextSamples);
     }
