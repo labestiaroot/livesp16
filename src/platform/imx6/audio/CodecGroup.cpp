@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 namespace platform::imx6
@@ -19,32 +21,91 @@ namespace platform::imx6
 struct CodecGroup::Pcm
 {
     snd_pcm_t* pcm = nullptr;
+    unsigned channels = 0;
+    unsigned sampleBits = 0;
     bool mmap = false;
+    bool blocking = false;
     ~Pcm()
     {
         if (pcm != nullptr)
         {
             snd_pcm_drop(pcm);
             snd_pcm_close(pcm);
+            pcm = nullptr;
         }
     }
 };
 
 namespace
 {
+constexpr std::size_t kFallbackChunkFrames = 64u;
+
 std::string alsaError(const std::string& pcm, const char* what, int err)
 {
     return pcm + ": " + what + ": " + snd_strerror(err);
 }
 
-inline snd_pcm_sframes_t pcmWritei(const CodecGroup::Pcm& p, const void* data, snd_pcm_uframes_t frames) noexcept
+template <typename Sample>
+bool validateMmapAreas(const snd_pcm_channel_area_t* areas, unsigned channels, unsigned sampleBits,
+                       snd_pcm_uframes_t offset, Sample*& outPtr) noexcept
 {
-    return p.mmap ? snd_pcm_mmap_writei(p.pcm, data, frames) : snd_pcm_writei(p.pcm, data, frames);
+    if (areas == nullptr || channels == 0u || channels > static_cast<unsigned>(boards::kMainPcmChannels))
+        return false;
+    std::array<io::DmaChannelArea, boards::kMainPcmChannels> dmaAreas {};
+    for (unsigned c = 0u; c < channels; ++c)
+        dmaAreas[c] = {areas[c].addr, areas[c].first, areas[c].step};
+    if (! io::isContiguousInterleavedArea(std::span<const io::DmaChannelArea>(dmaAreas.data(), channels), channels,
+                                          sampleBits))
+        return false;
+    auto* raw = io::interleavedRingFrame(areas[0].addr, areas[0].first, areas[0].step,
+                                         static_cast<std::size_t>(offset));
+    if ((reinterpret_cast<std::uintptr_t>(raw) % alignof(Sample)) != 0u)
+        return false;
+    outPtr = static_cast<Sample*>(raw);
+    return true;
 }
 
-inline snd_pcm_sframes_t pcmReadi(const CodecGroup::Pcm& p, void* data, snd_pcm_uframes_t frames) noexcept
+template <typename Sample>
+int beginMmapChunk(const CodecGroup::Pcm& p, std::size_t remaining, std::size_t& outOffset, std::size_t& outChunkFrames,
+                   Sample*& outRingPtr, bool& outNonContiguous) noexcept
 {
-    return p.mmap ? snd_pcm_mmap_readi(p.pcm, data, frames) : snd_pcm_readi(p.pcm, data, frames);
+    snd_pcm_sframes_t avail = snd_pcm_avail_update(p.pcm);
+    if (avail < 0)
+        return static_cast<int>(avail);
+    if (avail == 0)
+    {
+        if (! p.blocking)
+            return -EAGAIN;
+        const int waitErr = snd_pcm_wait(p.pcm, -1);
+        if (waitErr < 0)
+            return waitErr;
+        avail = snd_pcm_avail_update(p.pcm);
+        if (avail < 0)
+            return static_cast<int>(avail);
+        if (avail == 0)
+            return -EAGAIN;
+    }
+    const snd_pcm_channel_area_t* areas = nullptr;
+    snd_pcm_uframes_t offset = 0;
+    snd_pcm_uframes_t frames = static_cast<snd_pcm_uframes_t>(remaining);
+    if (const int err = snd_pcm_mmap_begin(p.pcm, &areas, &offset, &frames); err < 0)
+        return err;
+    if (frames == 0)
+        return -EAGAIN;
+    if (! validateMmapAreas<Sample>(areas, p.channels, p.sampleBits, offset, outRingPtr))
+    {
+        (void) snd_pcm_mmap_commit(p.pcm, offset, 0);
+        outNonContiguous = true;
+        return -EINVAL;
+    }
+    outOffset = static_cast<std::size_t>(offset);
+    outChunkFrames = static_cast<std::size_t>(frames);
+    return 0;
+}
+
+snd_pcm_sframes_t commitMmapChunk(snd_pcm_t* pcm, std::size_t offset, std::size_t frames) noexcept
+{
+    return snd_pcm_mmap_commit(pcm, static_cast<snd_pcm_uframes_t>(offset), static_cast<snd_pcm_uframes_t>(frames));
 }
 
 bool isPairSilent(const float* l, const float* r, int frames) noexcept
@@ -63,6 +124,9 @@ base::Result<std::unique_ptr<CodecGroup::Pcm>> openPcm(const std::string& name, 
 {
     using R = base::Result<std::unique_ptr<CodecGroup::Pcm>>;
     auto p = std::make_unique<CodecGroup::Pcm>();
+    p->channels = channels;
+    p->sampleBits = static_cast<unsigned>(snd_pcm_format_physical_width(format));
+    p->blocking = blocking;
     if (int e = snd_pcm_open(&p->pcm, name.c_str(), stream, blocking ? 0 : SND_PCM_NONBLOCK); e < 0)
     {
         p->pcm = nullptr;
@@ -133,7 +197,12 @@ CodecGroup::CodecGroup(hal::AudioDeviceInfo info, const CodecOptions& options, c
 {
 }
 
-CodecGroup::~CodecGroup() { stop(); }
+CodecGroup::~CodecGroup()
+{
+    stop();
+    for (const io::PcmCloseSlot slot : io::kSlaveFirstCloseOrder)
+        pcmSlot(slot).reset();
+}
 
 base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo info, const hal::AudioRequest& request,
                                                            const CodecOptions& options,
@@ -209,11 +278,16 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
         else
             d->note_ += "FILTER RETURN unavailable (" + c.error().detail + "); ";
     }
-    d->tdm_.assign(period * boards::kMainPcmChannels, 0);
-    d->phonesBytes_.assign(period * 2, 0);
-    d->lineBytes_.assign(period * 2, 0);
-    d->sendBytes_.assign(period * 2, 0);
-    d->returnBytes_.assign(period * 2, 0);
+    if (! d->main_->mmap)
+        d->tdm_.assign(period * boards::kMainPcmChannels, 0);
+    if (d->phones_ && ! d->phones_->mmap)
+        d->phonesBytes_.assign(period * 2, 0);
+    if (d->lineIn_ && ! d->lineIn_->mmap)
+        d->lineBytes_.assign(period * 2, 0);
+    if (d->send_ && ! d->send_->mmap)
+        d->sendBytes_.assign(period * 2, 0);
+    if (d->return_ && ! d->return_->mmap)
+        d->returnBytes_.assign(period * 2, 0);
     d->buffers_.allocate(d->format_.inputChannels, d->format_.outputChannels, static_cast<int>(period));
     return d;
 }
@@ -277,14 +351,66 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     return {};
 }
 
+std::unique_ptr<CodecGroup::Pcm>& CodecGroup::pcmSlot(io::PcmCloseSlot slot) noexcept
+{
+    switch (slot)
+    {
+    case io::PcmCloseSlot::Return: return return_;
+    case io::PcmCloseSlot::Send: return send_;
+    case io::PcmCloseSlot::LineIn: return lineIn_;
+    case io::PcmCloseSlot::Phones: return phones_;
+    case io::PcmCloseSlot::Main: return main_;
+    }
+    return main_;
+}
+
 void CodecGroup::stop()
 {
     quit_.store(true, std::memory_order_release);
     if (thread_.joinable())
         thread_.join();
-    for (auto* p : {return_.get(), send_.get(), lineIn_.get(), phones_.get(), main_.get()})
-        if (p != nullptr)
+    for (const io::PcmCloseSlot slot : io::kSlaveFirstCloseOrder)
+        if (auto& p = pcmSlot(slot); p != nullptr && p->pcm != nullptr)
             snd_pcm_drop(p->pcm);
+}
+
+void CodecGroup::prefillStream(Pcm& p, const void* rwSilence) noexcept
+{
+    const auto period = static_cast<std::size_t>(format_.periodFrames);
+    if (! p.mmap)
+    {
+        (void) snd_pcm_writei(p.pcm, rwSilence, static_cast<snd_pcm_uframes_t>(period));
+        return;
+    }
+    const std::size_t frameBytes = static_cast<std::size_t>(p.channels) * (p.sampleBits / 8u);
+    bool nonContiguous = false;
+    const auto res = io::runDirectDmaChunks(
+        period,
+        [&](std::size_t /*done*/, std::size_t remaining, std::size_t& offset, std::size_t& chunkFrames) noexcept -> int {
+            std::uint8_t* ringPtr = nullptr;
+            const int err = beginMmapChunk<std::uint8_t>(p, remaining, offset, chunkFrames, ringPtr, nonContiguous);
+            if (err < 0)
+                return err;
+            std::memset(ringPtr, 0, chunkFrames * frameBytes);
+            return 0;
+        },
+        [&](std::size_t offset, std::size_t chunkFrames) noexcept {
+            return commitMmapChunk(p.pcm, offset, chunkFrames);
+        },
+        [](int) noexcept -> bool { return false; });
+    if (! res.ok && nonContiguous)
+    {
+        std::array<std::uint8_t, kFallbackChunkFrames * boards::kMainPcmChannels * sizeof(std::int16_t)> zeros {};
+        std::size_t done = res.transferred;
+        while (done < period)
+        {
+            const std::size_t chunk = std::min(kFallbackChunkFrames, period - done);
+            const auto n = snd_pcm_mmap_writei(p.pcm, zeros.data(), static_cast<snd_pcm_uframes_t>(chunk));
+            if (n <= 0)
+                break;
+            done += static_cast<std::size_t>(n);
+        }
+    }
 }
 
 void CodecGroup::prefill() noexcept
@@ -294,53 +420,174 @@ void CodecGroup::prefill() noexcept
     std::fill(tdm_.begin(), tdm_.end(), std::int16_t {0});
     std::fill(phonesBytes_.begin(), phonesBytes_.end(), 0);
     std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
-    const auto period = static_cast<snd_pcm_uframes_t>(format_.periodFrames);
     const int count = std::max(1, format_.periods - 1);
     for (int i = 0; i < count; ++i)
     {
-        (void) pcmWritei(*main_, tdm_.data(), period);
+        prefillStream(*main_, tdm_.data());
         if (phones_)
-            (void) pcmWritei(*phones_, phonesBytes_.data(), period);
+            prefillStream(*phones_, phonesBytes_.data());
         if (send_)
-            (void) pcmWritei(*send_, sendBytes_.data(), period);
+            prefillStream(*send_, sendBytes_.data());
     }
 }
 
-bool CodecGroup::writeMain() noexcept
+bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
 {
-    const auto period = static_cast<snd_pcm_uframes_t>(format_.periodFrames);
-    snd_pcm_uframes_t done = 0;
+    const auto period = static_cast<std::size_t>(format_.periodFrames);
+    auto recoverMain = [this](int err) noexcept -> bool {
+        xruns_.fetch_add(1, std::memory_order_relaxed);
+        if (snd_pcm_recover(main_->pcm, err, 1) < 0)
+            return false;
+        if (phones_)
+            snd_pcm_prepare(phones_->pcm);
+        if (send_)
+            snd_pcm_prepare(send_->pcm);
+        prefill();
+        return true;
+    };
+
+    if (main_->mmap)
+    {
+        bool nonContiguous = false;
+        const auto res = io::runDirectDmaChunks(
+            period,
+            [&](std::size_t done, std::size_t remaining, std::size_t& offset,
+                std::size_t& chunkFrames) noexcept -> int {
+                std::int16_t* ringPtr = nullptr;
+                const int err = beginMmapChunk<std::int16_t>(*main_, remaining, offset, chunkFrames, ringPtr,
+                                                             nonContiguous);
+                if (err < 0)
+                    return err;
+                std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
+                for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
+                    chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
+                io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, options_.mainGain, ringPtr);
+                return 0;
+            },
+            [this](std::size_t offset, std::size_t chunkFrames) noexcept {
+                return commitMmapChunk(main_->pcm, offset, chunkFrames);
+            },
+            recoverMain);
+        if (res.ok)
+            return true;
+        if (! nonContiguous)
+            return false;
+        std::array<std::int16_t, kFallbackChunkFrames * boards::kMainPcmChannels> stackTdm {};
+        std::size_t done = res.transferred;
+        while (done < period)
+        {
+            const std::size_t chunk = std::min(kFallbackChunkFrames, period - done);
+            std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
+            for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
+                chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
+            io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, options_.mainGain, stackTdm.data());
+            std::size_t written = 0;
+            while (written < chunk)
+            {
+                const auto n = snd_pcm_mmap_writei(main_->pcm, stackTdm.data() + written * boards::kMainPcmChannels,
+                                                   static_cast<snd_pcm_uframes_t>(chunk - written));
+                if (n >= 0)
+                {
+                    written += static_cast<std::size_t>(n);
+                    continue;
+                }
+                if (n == -EINTR)
+                    continue;
+                if ((n == -EPIPE || n == -io::kDmaErrStrpipe) && recoverMain(static_cast<int>(n)))
+                    continue;
+                return false;
+            }
+            done += chunk;
+        }
+        return true;
+    }
+
+    io::packTdm(logical, static_cast<int>(period), options_.map, options_.mainGain, tdm_.data());
+    std::size_t done = 0;
     while (done < period)
     {
-        const auto n = pcmWritei(*main_, tdm_.data() + done * boards::kMainPcmChannels, period - done);
+        const auto n = snd_pcm_writei(main_->pcm, tdm_.data() + done * boards::kMainPcmChannels,
+                                      static_cast<snd_pcm_uframes_t>(period - done));
         if (n >= 0)
         {
-            done += static_cast<snd_pcm_uframes_t>(n);
+            done += static_cast<std::size_t>(n);
             continue;
         }
         if (n == -EINTR)
             continue;
-        if (n == -EPIPE || n == -ESTRPIPE)
-        {
-            xruns_.fetch_add(1, std::memory_order_relaxed);
-            if (snd_pcm_recover(main_->pcm, static_cast<int>(n), 1) < 0)
-                return false;
-            if (phones_)
-                snd_pcm_prepare(phones_->pcm);
-            if (send_)
-                snd_pcm_prepare(send_->pcm);
-            prefill();
+        if ((n == -EPIPE || n == -io::kDmaErrStrpipe) && recoverMain(static_cast<int>(n)))
             continue;
-        }
         return false; // the codec is gone (driver error)
     }
     return true;
 }
 
-void CodecGroup::writeAux(Pcm& p, const std::int32_t* bytes) noexcept
+void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float gain,
+                          std::vector<std::int32_t>& fallbackBytes, bool silent) noexcept
 {
-    const auto period = static_cast<snd_pcm_uframes_t>(format_.periodFrames);
-    const auto n = pcmWritei(p, bytes, period);
+    const auto period = static_cast<std::size_t>(format_.periodFrames);
+    if (p.mmap)
+    {
+        bool nonContiguous = false;
+        bool recovered = false;
+        const auto res = io::runDirectDmaChunks(
+            period,
+            [&](std::size_t done, std::size_t remaining, std::size_t& offset,
+                std::size_t& chunkFrames) noexcept -> int {
+                std::int32_t* ringPtr = nullptr;
+                const int err = beginMmapChunk<std::int32_t>(p, remaining, offset, chunkFrames, ringPtr, nonContiguous);
+                if (err < 0)
+                    return err;
+                if (silent)
+                    std::memset(ringPtr, 0, chunkFrames * 2u * sizeof(std::int32_t));
+                else
+                    io::packS24(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
+                                static_cast<int>(chunkFrames), gain, ringPtr);
+                return 0;
+            },
+            [&](std::size_t offset, std::size_t chunkFrames) noexcept {
+                return commitMmapChunk(p.pcm, offset, chunkFrames);
+            },
+            [&](int) noexcept -> bool {
+                if (recovered)
+                    return false;
+                recovered = true;
+                auxDrops_.fetch_add(1, std::memory_order_relaxed);
+                return snd_pcm_prepare(p.pcm) >= 0;
+            });
+        if (res.ok)
+            return;
+        if (nonContiguous)
+        {
+            std::array<std::int32_t, kFallbackChunkFrames * 2u> stackAux {};
+            std::size_t done = res.transferred;
+            while (done < period)
+            {
+                const std::size_t chunk = std::min(kFallbackChunkFrames, period - done);
+                if (! silent)
+                    io::packS24(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
+                                static_cast<int>(chunk), gain, stackAux.data());
+                const auto n = snd_pcm_mmap_writei(p.pcm, stackAux.data(), static_cast<snd_pcm_uframes_t>(chunk));
+                if (n != static_cast<snd_pcm_sframes_t>(chunk))
+                {
+                    if (! recovered)
+                        auxDrops_.fetch_add(1, std::memory_order_relaxed);
+                    if (n == -EPIPE)
+                        snd_pcm_prepare(p.pcm);
+                    return;
+                }
+                done += chunk;
+            }
+            return;
+        }
+        if (! recovered)
+            auxDrops_.fetch_add(1, std::memory_order_relaxed); // full, short or an xrun: never wait for it
+        return;
+    }
+
+    if (! silent)
+        io::packS24(left, right, static_cast<int>(period), gain, fallbackBytes.data());
+    const auto n = snd_pcm_writei(p.pcm, fallbackBytes.data(), static_cast<snd_pcm_uframes_t>(period));
     if (n == static_cast<snd_pcm_sframes_t>(period))
         return;
     auxDrops_.fetch_add(1, std::memory_order_relaxed); // full, short or an xrun: never wait for it
@@ -348,7 +595,7 @@ void CodecGroup::writeAux(Pcm& p, const std::int32_t* bytes) noexcept
         snd_pcm_prepare(p.pcm); // restarts at its threshold
 }
 
-void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float gain) noexcept
+void CodecGroup::readCapture(Pcm& p, std::vector<std::int32_t>& fallbackBytes, int firstInput, float gain) noexcept
 {
     const auto period = static_cast<snd_pcm_sframes_t>(format_.periodFrames);
     snd_pcm_t* pcm = p.pcm;
@@ -364,12 +611,63 @@ void CodecGroup::readCapture(Pcm& p, std::int32_t* bytes, int firstInput, float 
         snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(avail - 2 * period));
     float* l = buffers_.input(firstInput);
     float* r = buffers_.input(firstInput + 1);
-    if (avail >= period && pcmReadi(p, bytes, static_cast<snd_pcm_uframes_t>(period)) == period)
+    if (avail >= period)
     {
-        io::unpackS24(bytes, static_cast<int>(period), l, r, gain);
-        lastCap_[static_cast<std::size_t>(firstInput)] = l[period - 1];
-        lastCap_[static_cast<std::size_t>(firstInput + 1)] = r[period - 1];
-        return;
+        bool readOk = false;
+        if (p.mmap)
+        {
+            bool nonContiguous = false;
+            const auto res = io::runDirectDmaChunks(
+                static_cast<std::size_t>(period),
+                [&](std::size_t done, std::size_t remaining, std::size_t& offset,
+                    std::size_t& chunkFrames) noexcept -> int {
+                    const std::int32_t* ringPtr = nullptr;
+                    const int err = beginMmapChunk<const std::int32_t>(p, remaining, offset, chunkFrames, ringPtr,
+                                                                       nonContiguous);
+                    if (err < 0)
+                        return err;
+                    io::unpackS24(ringPtr, static_cast<int>(chunkFrames), l + done, r + done, gain);
+                    return 0;
+                },
+                [&](std::size_t offset, std::size_t chunkFrames) noexcept {
+                    return commitMmapChunk(p.pcm, offset, chunkFrames);
+                },
+                [&](int) noexcept -> bool {
+                    snd_pcm_prepare(pcm);
+                    snd_pcm_start(pcm);
+                    return false;
+                });
+            readOk = res.ok;
+            if (! readOk && nonContiguous)
+            {
+                std::array<std::int32_t, kFallbackChunkFrames * 2u> stackCap {};
+                std::size_t done = res.transferred;
+                readOk = true;
+                while (done < static_cast<std::size_t>(period))
+                {
+                    const std::size_t chunk = std::min(kFallbackChunkFrames, static_cast<std::size_t>(period) - done);
+                    if (snd_pcm_mmap_readi(pcm, stackCap.data(), static_cast<snd_pcm_uframes_t>(chunk)) !=
+                        static_cast<snd_pcm_sframes_t>(chunk))
+                    {
+                        readOk = false;
+                        break;
+                    }
+                    io::unpackS24(stackCap.data(), static_cast<int>(chunk), l + done, r + done, gain);
+                    done += chunk;
+                }
+            }
+        }
+        else if (snd_pcm_readi(pcm, fallbackBytes.data(), static_cast<snd_pcm_uframes_t>(period)) == period)
+        {
+            io::unpackS24(fallbackBytes.data(), static_cast<int>(period), l, r, gain);
+            readOk = true;
+        }
+        if (readOk)
+        {
+            lastCap_[static_cast<std::size_t>(firstInput)] = l[period - 1];
+            lastCap_[static_cast<std::size_t>(firstInput + 1)] = r[period - 1];
+            return;
+        }
     }
     captureGaps_.fetch_add(1, std::memory_order_relaxed);
     constexpr int kFade = 32;
@@ -397,9 +695,9 @@ void CodecGroup::run() noexcept
     while (! quit_.load(std::memory_order_acquire))
     {
         if (lineIn_)
-            readCapture(*lineIn_, lineBytes_.data(), 0, 1.0f);
+            readCapture(*lineIn_, lineBytes_, 0, 1.0f);
         if (return_)
-            readCapture(*return_, returnBytes_.data(), returnInIdx_, options_.returnGain);
+            readCapture(*return_, returnBytes_, returnInIdx_, options_.returnGain);
         for (int c = 0; c < format_.outputChannels; ++c)
         {
             float* out = const_cast<float*>(buffers_.output(c));
@@ -411,33 +709,28 @@ void CodecGroup::run() noexcept
         const std::int64_t spent = end - begin;
         for (int c = 0; c < 2 * io::kTdmPairs; ++c)
             logical[static_cast<std::size_t>(c)] = buffers_.output(c);
-        io::packTdm(logical, frames, options_.map, options_.mainGain, tdm_.data());
         if (phones_)
-        {
-            io::packS24(buffers_.output(io::kPhonesFirst), buffers_.output(io::kPhonesFirst + 1), frames,
-                        options_.phonesGain, phonesBytes_.data());
-            writeAux(*phones_, phonesBytes_.data());
-        }
+            writeAux(*phones_, buffers_.output(io::kPhonesFirst), buffers_.output(io::kPhonesFirst + 1),
+                     options_.phonesGain, phonesBytes_);
         if (send_)
         {
             const float* sendL = buffers_.output(sendOutIdx_);
             const float* sendR = buffers_.output(sendOutIdx_ + 1);
-            if (isPairSilent(sendL, sendR, frames))
+            const bool silent = isPairSilent(sendL, sendR, frames);
+            if (silent)
             {
-                if (! sendWasSilent_)
-                {
+                if (! send_->mmap && ! sendWasSilent_)
                     std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
-                    sendWasSilent_ = true;
-                }
+                sendWasSilent_ = true;
+                writeAux(*send_, nullptr, nullptr, options_.sendGain, sendBytes_, true);
             }
             else
             {
                 sendWasSilent_ = false;
-                io::packS24(sendL, sendR, frames, options_.sendGain, sendBytes_.data());
+                writeAux(*send_, sendL, sendR, options_.sendGain, sendBytes_, false);
             }
-            writeAux(*send_, sendBytes_.data());
         }
-        if (! writeMain())
+        if (! writeMain(logical))
         {
             lost_.store(true, std::memory_order_release);
             callback_->stopped();

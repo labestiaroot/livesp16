@@ -22,11 +22,13 @@
 #include "hal/Audio.h"
 #include "platform/imx6/boards/Sp16Board.h"
 #include "platform/imx6/io/CodecMap.h"
+#include "platform/imx6/io/DirectDma.h"
 #include "platform/shared/audio/PlanarBuffers.h"
 
 #include <array>
 #include <atomic>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -73,10 +75,13 @@ public:
 private:
     CodecGroup(hal::AudioDeviceInfo info, const CodecOptions& options, const base::threads::ThreadMap& map);
     void run() noexcept;
-    bool writeMain() noexcept;
-    void writeAux(Pcm& pcm, const std::int32_t* bytes) noexcept;
-    void readCapture(Pcm& pcm, std::int32_t* bytes, int firstInput, float gain) noexcept;
+    bool writeMain(std::span<const float* const> logical) noexcept;
+    void writeAux(Pcm& pcm, const float* left, const float* right, float gain,
+                  std::vector<std::int32_t>& fallbackBytes, bool silent = false) noexcept;
+    void readCapture(Pcm& pcm, std::vector<std::int32_t>& fallbackBytes, int firstInput, float gain) noexcept;
     void prefill() noexcept;
+    void prefillStream(Pcm& pcm, const void* rwSilence) noexcept;
+    std::unique_ptr<Pcm>& pcmSlot(io::PcmCloseSlot slot) noexcept;
 
     hal::AudioDeviceInfo info_;
     CodecOptions options_;
