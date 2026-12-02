@@ -24,10 +24,37 @@ constexpr int kSendFirst = kPhonesFirst + 2;
 // unknown port or a channel outside 0…15.
 bool parseTdmMap(std::string_view text, boards::TdmMap& map) noexcept;
 
+// Deterministic triangular-PDF (TPDF) dither state for 16-bit TDM quantization (zero rand(), zero heap alloc).
+struct TpdfDitherState
+{
+    std::uint32_t state = 0x6D2B79F5u;
+
+    constexpr std::uint32_t nextU32() noexcept
+    {
+        std::uint32_t x = state;
+        if (x == 0u)
+            x = 0x6D2B79F5u;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        state = x;
+        return x;
+    }
+
+    // Triangular PDF noise sample in [-1.0f, +1.0f] LSB.
+    inline float nextTpdf() noexcept
+    {
+        const std::uint32_t r = nextU32();
+        const float u1 = static_cast<float>(r & 0xFFFFu) * (1.0f / 65536.0f);
+        const float u2 = static_cast<float>(r >> 16) * (1.0f / 65536.0f);
+        return u1 - u2;
+    }
+};
+
 // The logical pairs → the 16-channel interleaved S16 TDM frame (unused channels 0), × gain. `logical` holds
-// kTdmPairs·2 channel pointers (null = silent).
+// kTdmPairs·2 channel pointers (null = silent). When `dither` is non-null, applies TPDF dither to non-zero samples.
 void packTdm(std::span<const float* const> logical, int frames, const boards::TdmMap& map, float gain,
-             std::int16_t* interleaved) noexcept;
+             std::int16_t* interleaved, TpdfDitherState* dither = nullptr) noexcept;
 // A stereo pair → interleaved S24_LE (low-aligned in 32 bits) × gain; null = silence.
 void packS24(const float* left, const float* right, int frames, float gain, std::int32_t* interleaved) noexcept;
 // Interleaved stereo S24_LE → a planar pair × gain.

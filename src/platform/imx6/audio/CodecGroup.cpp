@@ -312,6 +312,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     quit_.store(false, std::memory_order_release);
     lost_.store(false, std::memory_order_release);
     sendWasSilent_ = false;
+    mainDither_ = {};
     lastCap_.fill(0.0f);
     snd_pcm_prepare(main_->pcm);
     if (phones_)
@@ -461,7 +462,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
                 std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
                 for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
                     chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
-                io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, options_.mainGain, ringPtr);
+                io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, options_.mainGain, ringPtr,
+                            &mainDither_);
                 return 0;
             },
             [this](std::size_t offset, std::size_t chunkFrames) noexcept {
@@ -480,7 +482,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
             std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
             for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
                 chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
-            io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, options_.mainGain, stackTdm.data());
+            io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, options_.mainGain, stackTdm.data(),
+                        &mainDither_);
             std::size_t written = 0;
             while (written < chunk)
             {
@@ -502,7 +505,7 @@ bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
         return true;
     }
 
-    io::packTdm(logical, static_cast<int>(period), options_.map, options_.mainGain, tdm_.data());
+    io::packTdm(logical, static_cast<int>(period), options_.map, options_.mainGain, tdm_.data(), &mainDither_);
     std::size_t done = 0;
     while (done < period)
     {

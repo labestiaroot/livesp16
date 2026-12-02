@@ -96,6 +96,7 @@ private:
     int sendOutIdx_ = io::kSendFirst;
     int returnInIdx_ = 2;
     bool sendWasSilent_ = false;
+    io::TpdfDitherState mainDither_ {};
     hal::AudioCallback* callback_ = nullptr;
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};

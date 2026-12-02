@@ -80,6 +80,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     inFill_ = 0;
     inPresentCollect_.fill(false);
     inPresentReady_.fill(false);
+    directOut_.fill(nullptr);
     outValid_.fill(false);
     outPos_ = kBlockFrames;
 }
@@ -345,23 +346,38 @@ void Engine::process(const AudioIO& io) noexcept
     int done = 0;
     while (done < io.frames)
     {
+        bool directBlock = false;
         if (outPos_ == kBlockFrames)
         {
+            if (inFill_ == 0 && (io.frames - done) >= kBlockFrames && io.out != nullptr && numOut > 0)
+            {
+                for (int c = 0; c < numOut; ++c)
+                    directOut_[static_cast<std::size_t>(c)] = io.out[c] != nullptr ? io.out[c] + done : nullptr;
+                directBlock = true;
+            }
             processBlock();
-            outPos_ = 0;
-        }
-        const int n = std::min(io.frames - done, std::min(kBlockFrames - outPos_, kBlockFrames - inFill_));
-        // Outputs: the frames of the current engine block not handed out yet.
-        for (int c = 0; c < numOut; ++c)
-        {
-            float* dst = io.out[c];
-            if (dst == nullptr)
-                continue;
-            if (outValid_[static_cast<std::size_t>(c)])
-                std::memcpy(dst + done, (*outBlock_)[static_cast<std::size_t>(c)].data() + outPos_,
-                            sizeof(float) * static_cast<std::size_t>(n));
+            if (directBlock)
+                directOut_.fill(nullptr);
             else
-                std::memset(dst + done, 0, sizeof(float) * static_cast<std::size_t>(n));
+                outPos_ = 0;
+        }
+        const int n = directBlock
+                          ? kBlockFrames
+                          : std::min(io.frames - done, std::min(kBlockFrames - outPos_, kBlockFrames - inFill_));
+        if (! directBlock)
+        {
+            // Outputs: the frames of the current engine block not handed out yet.
+            for (int c = 0; c < numOut; ++c)
+            {
+                float* dst = io.out[c];
+                if (dst == nullptr)
+                    continue;
+                if (outValid_[static_cast<std::size_t>(c)])
+                    std::memcpy(dst + done, (*outBlock_)[static_cast<std::size_t>(c)].data() + outPos_,
+                                sizeof(float) * static_cast<std::size_t>(n));
+                else
+                    std::memset(dst + done, 0, sizeof(float) * static_cast<std::size_t>(n));
+            }
         }
         // Inputs: collected for the next engine block (one block late).
         for (int c = 0; c < kInputs; ++c)
@@ -377,7 +393,8 @@ void Engine::process(const AudioIO& io) noexcept
                 std::memset(blk.data() + inFill_, 0, sizeof(float) * static_cast<std::size_t>(n)); // vanished mid-block
         }
         inFill_ += n;
-        outPos_ += n;
+        if (! directBlock)
+            outPos_ += n;
         done += n;
         if (inFill_ == kBlockFrames)
         {
@@ -646,6 +663,15 @@ void Engine::stepTaps() noexcept
     for (int c = 0; c < kOutputs; ++c)
     {
         const float* p = b.port[static_cast<std::size_t>(c)];
+        float* direct = directOut_[static_cast<std::size_t>(c)];
+        if (direct != nullptr)
+        {
+            if (p != nullptr)
+                std::memcpy(direct, p, sizeof(float) * kBlockFrames);
+            else
+                std::memset(direct, 0, sizeof(float) * kBlockFrames);
+            continue;
+        }
         outValid_[static_cast<std::size_t>(c)] = p != nullptr;
         if (p != nullptr)
             std::memcpy((*outBlock_)[static_cast<std::size_t>(c)].data(), p, sizeof(float) * kBlockFrames);
