@@ -165,4 +165,39 @@ constexpr unsigned stockDac7811Code(int pot0to1023) noexcept
 constexpr unsigned char filterSelectLevel(bool /*filterIn*/) noexcept { return 0; }
 // The vendor DAC driver's synchronous write returns 0 on success, a generic one 2: both are a sent word.
 constexpr bool dacWriteOk(long result) noexcept { return result == 0 || result == 2; }
+
+struct UnitLatencyProfile
+{
+    const char* name;
+    int periodFrames;
+    int periods;
+    float roundTripMs;
+};
+
+constexpr float audioLatencyMs(int periodFrames, int periods, int sampleRate = 44100) noexcept
+{
+    if (periodFrames <= 0 || periods <= 0 || sampleRate <= 0)
+        return 0.0f;
+    return static_cast<float>(periodFrames * periods) * 1000.0f / static_cast<float>(sampleRate);
+}
+
+inline constexpr std::array<UnitLatencyProfile, 4> kUnitLatencyProfiles {{
+    {"64x3", 64, 3, audioLatencyMs(64, 3)},
+    {"128x3", 128, 3, audioLatencyMs(128, 3)},
+    {"256x3", 256, 3, audioLatencyMs(256, 3)},
+    {"512x3", 512, 3, audioLatencyMs(512, 3)},
+}};
+
+constexpr const UnitLatencyProfile* findLatencyProfile(std::string_view name) noexcept
+{
+    if (name == "64x3" || name == "ultra-low")
+        return &kUnitLatencyProfiles[0];
+    if (name == "128x3" || name == "low")
+        return &kUnitLatencyProfiles[1];
+    if (name == "256x3" || name == "balanced")
+        return &kUnitLatencyProfiles[2];
+    if (name == "512x3" || name == "safe")
+        return &kUnitLatencyProfiles[3];
+    return nullptr;
+}
 } // namespace platform::imx6::io

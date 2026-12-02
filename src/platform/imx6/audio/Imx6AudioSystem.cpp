@@ -8,6 +8,8 @@
 #include "platform/shared/linux/audio/AlsaPcmDevice.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace platform::imx6
@@ -46,6 +48,24 @@ Imx6AudioSystem::Imx6AudioSystem(const base::threads::ThreadMap& map, const hal:
     codec_.returnGain = gainSetting(settings, "filter_return_gain", defaultReturnGain, 8.0f);
     if (const auto m = shared::setting(settings, "audio_map"); ! m.empty())
         mapNote_ = io::parseTdmMap(m, codec_.map) ? "audio_map " + m : "audio_map " + m + " IGNORED (bad syntax)";
+    if (const auto prof = shared::setting(settings, "audio_profile"); ! prof.empty())
+    {
+        if (const auto* p = io::findLatencyProfile(prof))
+        {
+            profile_ = *p;
+            hasProfile_ = true;
+            lastPeriodFrames_ = p->periodFrames;
+            lastPeriods_ = p->periods;
+            lastLatencyMs_ = p->roundTripMs;
+            profileNote_ = std::string("audio_profile ") + p->name;
+        }
+        else
+        {
+            profileNote_ = "audio_profile " + prof + " IGNORED (unknown)";
+        }
+    }
+    hasPeriodOverride_ = settings.contains("audio_period");
+    hasPeriodsOverride_ = settings.contains("audio_periods");
     codec_.mmap = shared::settingBool(settings, "audio_mmap", true);
     if (shared::settingBool(settings, "filter_board", true))
     {
@@ -95,9 +115,24 @@ base::Result<std::unique_ptr<hal::AudioDevice>> Imx6AudioSystem::open(const hal:
         return shared::openSoftwareDevice(request, map_);
     if (request.id == "default" || request.id == "int")
     {
-        auto d = CodecGroup::open(internal(), request, codec_, map_);
+        hal::AudioRequest eff = request;
+        if (hasProfile_)
+        {
+            if (! hasPeriodOverride_)
+                eff.periodFrames = profile_.periodFrames;
+            if (! hasPeriodsOverride_)
+                eff.periods = profile_.periods;
+        }
+        eff.periodFrames = std::clamp(eff.periodFrames, 32, 2048);
+        eff.periods = std::clamp(eff.periods, 2, 8);
+        auto d = CodecGroup::open(internal(), eff, codec_, map_);
         if (! d)
             return d.error();
+        const auto& fmt = d.value()->format();
+        lastPeriodFrames_ = fmt.periodFrames;
+        lastPeriods_ = fmt.periods;
+        const int sr = fmt.rate > 1.0 ? static_cast<int>(std::lround(fmt.rate)) : 44100;
+        lastLatencyMs_ = io::audioLatencyMs(fmt.periodFrames, fmt.periods, sr);
         return std::unique_ptr<hal::AudioDevice>(std::move(d.value()));
     }
     if (request.id.starts_with("alsa:"))
@@ -118,7 +153,18 @@ base::Result<std::unique_ptr<hal::AudioDevice>> Imx6AudioSystem::open(const hal:
 
 std::string Imx6AudioSystem::describe() const
 {
+    std::string latency;
+    if (lastPeriodFrames_ > 0 && lastPeriods_ > 0)
+    {
+        char buf[64] {};
+        std::snprintf(buf, sizeof(buf), ", %dx%d (%.2f ms RTT)", lastPeriodFrames_, lastPeriods_,
+                      static_cast<double>(lastLatencyMs_));
+        latency = buf;
+    }
+    std::string notes = mapNote_;
+    if (! profileNote_.empty())
+        notes += (notes.empty() ? "" : "; ") + profileNote_;
     return "audio " + codec_.mainPcm + (codec_.phonesPcm.empty() ? "" : " + " + codec_.phonesPcm) +
-           (mapNote_.empty() ? "" : " (" + mapNote_ + ")") + (loop_ ? ", filter board on" : ", filter board off");
+           (notes.empty() ? "" : " (" + notes + ")") + latency + (loop_ ? ", filter board on" : ", filter board off");
 }
 } // namespace platform::imx6
