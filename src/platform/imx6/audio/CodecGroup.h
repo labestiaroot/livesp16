@@ -17,6 +17,7 @@
 // (AudioTopology::invertAnalogReturn). The filter board's controls are analogLoop() (AnalogLoop.h).
 #pragma once
 
+#include "base/Compiler.h"
 #include "base/os/Thread.h"
 #include "base/threads/ThreadMap.h"
 #include "hal/Audio.h"
@@ -83,12 +84,17 @@ private:
     void prefillStream(Pcm& pcm, const void* rwSilence) noexcept;
     std::unique_ptr<Pcm>& pcmSlot(io::PcmCloseSlot slot) noexcept;
 
+    // Control / configuration (message thread; constructor initializer order preserved)
     hal::AudioDeviceInfo info_;
     CodecOptions options_;
     const base::threads::ThreadMap& map_;
     hal::AudioFormat format_;
     std::vector<hal::ChannelInfo> inputNames_, outputNames_;
-    std::unique_ptr<Pcm> main_, phones_, lineIn_, send_, return_;
+    base::os::Thread thread_;
+    std::string note_;
+
+    // RT audio hot state (period thread only; isolated from cross-core atomics on Cortex-A9 SCU)
+    alignas(kCacheLine) std::unique_ptr<Pcm> main_, phones_, lineIn_, send_, return_;
     std::vector<std::int16_t> tdm_;
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
@@ -98,10 +104,12 @@ private:
     bool sendWasSilent_ = false;
     io::TpdfDitherState mainDither_ {};
     hal::AudioCallback* callback_ = nullptr;
-    base::os::Thread thread_;
-    std::atomic<bool> quit_ {false}, lost_ {false};
-    std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, auxDrops_ {0}, captureGaps_ {0};
+
+    // Cross-core lifecycle atomics (separate cache line from RT hot state and counters)
+    alignas(kCacheLine) std::atomic<bool> quit_ {false}, lost_ {false};
+
+    // Cross-core telemetry counters and load meter
+    alignas(kCacheLine) std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, auxDrops_ {0}, captureGaps_ {0};
     hal::LoadMeter load_;
-    std::string note_;
 };
 } // namespace platform::imx6

@@ -1,6 +1,7 @@
 // The codec group's data and conversions (see CodecMap.h). Device-independent.
 #include "platform/imx6/io/CodecMap.h"
 
+#include "base/Compiler.h"
 #include "platform/shared/audio/PcmFormat.h"
 
 #include <algorithm>
@@ -165,6 +166,7 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
     }
 
     int i = 0;
+    constexpr int kPrefetchFloatFrames = 16; // 64 bytes ahead (2 Cortex-A9 L1 lines)
 #if CODECMAP_NEON
     const PackConstants c = makePackConstants(gain, 32767.0f);
     const int16x4_t zero16 = vdup_n_s16(0);
@@ -179,6 +181,8 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
                 cols[static_cast<std::size_t>(slot)] = zero16;
                 continue;
             }
+            if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+                APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
             const float32x4_t x = vld1q_f32(src + i);
             if (dither == nullptr)
             {
@@ -187,7 +191,7 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
             else
             {
                 const uint32x4_t nz = vmvnq_u32(vceqq_f32(x, c.zero));
-                alignas(16) float d4[4] {
+                alignas(16) float d4[4] { // lint-ok: 16-byte NEON vector alignment
                     vgetq_lane_u32(nz, 0) ? dither->nextTpdf() : 0.0f,
                     vgetq_lane_u32(nz, 1) ? dither->nextTpdf() : 0.0f,
                     vgetq_lane_u32(nz, 2) ? dither->nextTpdf() : 0.0f,
@@ -210,10 +214,15 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
             const float* src = slotSrc[static_cast<std::size_t>(slot)];
             if (src == nullptr)
                 frameOut[slot] = 0;
-            else if (dither != nullptr)
-                frameOut[slot] = toS16Dithered(src[i], gain, *dither);
             else
-                frameOut[slot] = shared::toS16(src[i] * gain);
+            {
+                if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+                    APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
+                if (dither != nullptr)
+                    frameOut[slot] = toS16Dithered(src[i], gain, *dither);
+                else
+                    frameOut[slot] = shared::toS16(src[i] * gain);
+            }
         }
     }
 }
@@ -221,10 +230,18 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
 void packS24(const float* l, const float* r, int frames, float gain, std::int32_t* out) noexcept
 {
     int i = 0;
+    constexpr int kPrefetchFloatFrames = 16; // 64 bytes ahead (2 Cortex-A9 L1 lines)
 #if CODECMAP_NEON
     const PackConstants c = makePackConstants(gain, 8388607.0f);
     for (; i <= frames - 4; i += 4)
     {
+        if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+        {
+            if (l != nullptr)
+                APP_PREFETCH_READ(l + i + kPrefetchFloatFrames);
+            if (r != nullptr)
+                APP_PREFETCH_READ(r + i + kPrefetchFloatFrames);
+        }
         const int32x4_t lv = l != nullptr ? quantize4(vld1q_f32(l + i), c) : vdupq_n_s32(0);
         const int32x4_t rv = r != nullptr ? quantize4(vld1q_f32(r + i), c) : vdupq_n_s32(0);
         int32x4x2_t paired;
@@ -235,6 +252,13 @@ void packS24(const float* l, const float* r, int frames, float gain, std::int32_
 #endif
     for (; i < frames; ++i)
     {
+        if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+        {
+            if (l != nullptr)
+                APP_PREFETCH_READ(l + i + kPrefetchFloatFrames);
+            if (r != nullptr)
+                APP_PREFETCH_READ(r + i + kPrefetchFloatFrames);
+        }
         out[2 * i] = l != nullptr ? shared::toS24(l[i] * gain) : 0;
         out[2 * i + 1] = r != nullptr ? shared::toS24(r[i] * gain) : 0;
     }
@@ -243,10 +267,13 @@ void packS24(const float* l, const float* r, int frames, float gain, std::int32_
 void unpackS24(const std::int32_t* in, int frames, float* l, float* r, float gain) noexcept
 {
     int i = 0;
+    constexpr int kPrefetchS24Frames = 8; // 64 bytes ahead (2 Cortex-A9 L1 lines of stereo S24)
 #if CODECMAP_NEON
     const float32x4_t scale = vdupq_n_f32(gain * (1.0f / 8388608.0f));
     for (; i <= frames - 4; i += 4)
     {
+        if ((i & 3) == 0 && i + kPrefetchS24Frames < frames)
+            APP_PREFETCH_READ(in + 2 * (i + kPrefetchS24Frames));
         const int32x4x2_t paired = vld2q_s32(in + 2 * i);
         const int32x4_t ls = vshrq_n_s32(vshlq_n_s32(paired.val[0], 8), 8);
         const int32x4_t rs = vshrq_n_s32(vshlq_n_s32(paired.val[1], 8), 8);
@@ -256,6 +283,8 @@ void unpackS24(const std::int32_t* in, int frames, float* l, float* r, float gai
 #endif
     for (; i < frames; ++i)
     {
+        if ((i & 3) == 0 && i + kPrefetchS24Frames < frames)
+            APP_PREFETCH_READ(in + 2 * (i + kPrefetchS24Frames));
         l[i] = shared::fromS24(in[2 * i]) * gain;
         r[i] = shared::fromS24(in[2 * i + 1]) * gain;
     }

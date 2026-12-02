@@ -9,6 +9,8 @@
 
 #include "platform/imx6/boards/Sp16Board.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -68,6 +70,95 @@ inline void unpackS24(const std::int32_t* interleaved, int frames, float gain, f
 // the board's calibrated span 4…3276: 4 + 3272·(i/1023)³ (v1 AnalogBoard, an exponential-looking sweep in Hz).
 constexpr int kDacMin = 4, kDacMax = 3276;
 unsigned hpCutoffDacCode(int value1023) noexcept;
+
+namespace detail
+{
+constexpr double constexprLn(double x) noexcept
+{
+    int k = 0;
+    while (x > 1.0)
+    {
+        x *= 0.5;
+        ++k;
+    }
+    while (x < 0.5)
+    {
+        x *= 2.0;
+        --k;
+    }
+    const double y = (x - 1.0) / (x + 1.0);
+    const double y2 = y * y;
+    double term = y;
+    double sum = y;
+    for (int n = 1; n <= 20; ++n)
+    {
+        term *= y2;
+        sum += term / static_cast<double>(2 * n + 1);
+    }
+    constexpr double kLn2 = 0.693147180559945309417232121458176568;
+    return 2.0 * sum + static_cast<double>(k) * kLn2;
+}
+
+constexpr double constexprExp(double x) noexcept
+{
+    constexpr double kLn2 = 0.693147180559945309417232121458176568;
+    constexpr double kInvLn2 = 1.442695040888963407359924681001892137;
+    const int k = static_cast<int>(x * kInvLn2 + (x >= 0.0 ? 0.5 : -0.5));
+    const double r = x - static_cast<double>(k) * kLn2;
+    double term = 1.0;
+    double sum = 1.0;
+    for (int n = 1; n <= 24; ++n)
+    {
+        term *= r / static_cast<double>(n);
+        sum += term;
+    }
+    double scale = 1.0;
+    if (k >= 0)
+    {
+        for (int i = 0; i < k; ++i)
+            scale *= 2.0;
+    }
+    else
+    {
+        for (int i = 0; i < -k; ++i)
+            scale *= 0.5;
+    }
+    return sum * scale;
+}
+
+consteval std::array<std::int16_t, 1024> makeStockDac7811Lut() noexcept
+{
+    std::array<std::int16_t, 1024> lut {};
+    constexpr int kFlatEnd = 56;
+    constexpr int kMaxPot = 1023;
+    const double logRatio = constexprLn(static_cast<double>(kDacMax) / static_cast<double>(kDacMin));
+    for (int i = 0; i <= kMaxPot; ++i)
+    {
+        if (i <= kFlatEnd)
+        {
+            lut[static_cast<std::size_t>(i)] = static_cast<std::int16_t>(kDacMin);
+            continue;
+        }
+        const double t = static_cast<double>(i - kFlatEnd) / static_cast<double>(kMaxPot - kFlatEnd);
+        const double raw = static_cast<double>(kDacMin) * constexprExp(t * logRatio);
+        const int rounded = static_cast<int>(raw + 0.5);
+        const int clamped = rounded < kDacMin ? kDacMin : (rounded > kDacMax ? kDacMax : rounded);
+        lut[static_cast<std::size_t>(i)] = static_cast<std::int16_t>(clamped);
+    }
+    return lut;
+}
+} // namespace detail
+
+// Stock LUT 0x0085d450: flat 4 for i <= 56, exponential 4 * (3276/4)^((i-56)/(1023-56)) above, clamped [4..3276].
+inline constexpr std::array<std::int16_t, 1024> kStockDac7811Lut = detail::makeStockDac7811Lut();
+
+constexpr const std::array<std::int16_t, 1024>& stockDac7811Lut() noexcept { return kStockDac7811Lut; }
+
+constexpr unsigned stockDac7811Code(int pot0to1023) noexcept
+{
+    const int idx = pot0to1023 < 0 ? 0 : (pot0to1023 > 1023 ? 1023 : pot0to1023);
+    return static_cast<unsigned>(kStockDac7811Lut[static_cast<std::size_t>(idx)]);
+}
 // ERR-11 (QRT1001 DWX3865 RY5400/RY6200; EP085_Main_R 0x0037db48 / 0x005361a4): GPIO5_IO05 (pin 133, SEL_xDSF/THRU)
 // = 0 keeps AK4458 DRY -> MAIN OUT and AK4452 Send -> Prophet-6 -> AK5386 Return active for normal send/return
 // operation; 1 is Factory Audio Test Mode hard-wiring AK4458 MAIN directly through the analog filter.

@@ -5,6 +5,8 @@
 // The value is stored as relaxed atomic words, so the protocol is free of data races in the C++ memory model.
 #pragma once
 
+#include "base/Compiler.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -58,7 +60,7 @@ public:
     }
 
 private:
-    std::atomic<std::uint32_t> sequence_ {0};
-    std::array<std::atomic<Word>, kWords> words_ {};
+    alignas(kCacheLine) std::atomic<std::uint32_t> sequence_ {0};
+    alignas(kCacheLine) std::array<std::atomic<Word>, kWords> words_ {};
 };
 } // namespace base::rt
