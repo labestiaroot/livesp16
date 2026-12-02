@@ -40,6 +40,16 @@ bool writeText(const std::string& path, const std::string& text)
     return static_cast<bool>(out);
 }
 
+std::string trimAscii(std::string s)
+{
+    const auto isWs = [](unsigned char c) noexcept { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (! s.empty() && isWs(static_cast<unsigned char>(s.front())))
+        s.erase(s.begin());
+    while (! s.empty() && isWs(static_cast<unsigned char>(s.back())))
+        s.pop_back();
+    return s;
+}
+
 bool parseTaskStatTicks(std::string_view text, std::string& commOut, std::uint64_t& ticksOut) noexcept
 {
     const std::size_t lp = text.find('(');
@@ -111,28 +121,62 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
         map.apply(custom, note);
         r.text += "thread_map: " + (note.empty() ? std::string("applied") : note) + "\n";
     }
-    if (const auto governor = readText("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"); ! governor.empty())
-        r.text += "cpufreq governor: " + governor.substr(0, governor.find('\n')) + "\n";
+    if (const auto gov = trimAscii(readText(sys_ + "/devices/system/cpu/cpu0/cpufreq/scaling_governor")); ! gov.empty())
+    {
+        if (gov == "performance")
+        {
+            r.text += "cpufreq governor: performance\n";
+        }
+        else
+        {
+            savedGovernorPaths_.clear();
+            std::error_code ec;
+            for (int cpu = 0; cpu < 4; ++cpu)
+            {
+                const std::string path =
+                    sys_ + "/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/scaling_governor";
+                if (std::filesystem::exists(path, ec) && writeText(path, "performance\n"))
+                    savedGovernorPaths_.push_back(path);
+            }
+            if (! savedGovernorPaths_.empty())
+            {
+                savedGovernor_ = gov;
+                r.text += "cpufreq governor: performance (was " + gov + ")\n";
+            }
+            else
+            {
+                r.text += "cpufreq governor: " + gov + " (switch to performance refused)\n";
+            }
+        }
+    }
 
     if (shared::settingBool(settings_, "irq_pinning", true))
     {
-        int moved = 0, refused = 0;
+        int moved = 0, pinnedCore0 = 0, refused = 0;
         for (const auto& line : io::parseInterrupts(readText(proc_ + "/interrupts")))
         {
-            const int core = io::irqCore(line);
-            if (core == 0)
+            if (! io::isMovableSpiIrq(line))
                 continue;
+            const int core = io::irqCore(line);
             char mask[16];
-            std::snprintf(mask, sizeof mask, "%x\n", 1u << core);
-            if (writeText(proc_ + "/irq/" + std::to_string(line.irq) + "/smp_affinity", mask))
+            std::snprintf(mask, sizeof mask, "%x\n", 1u << static_cast<unsigned>(core));
+            const std::string irqPath = proc_ + "/irq/" + std::to_string(line.irq) + "/smp_affinity";
+            std::string prev = trimAscii(readText(irqPath));
+            if (prev.empty())
+                prev = "1";
+            if (writeText(irqPath, mask))
             {
-                ++moved;
-                movedIrqs_.push_back(line.irq);
+                movedIrqs_.push_back({line.irq, std::move(prev)});
+                if (core == 0)
+                    ++pinnedCore0;
+                else
+                    ++moved;
             }
-            else
+            else if (core > 0)
                 ++refused;
         }
         r.text += "interrupts: " + std::to_string(moved) + " placed beside their threads" +
+                  (pinnedCore0 > 0 ? ", " + std::to_string(pinnedCore0) + " pinned to core 0" : "") +
                   (refused > 0 ? ", " + std::to_string(refused) + " refused" : "") + "\n";
     }
     if (shared::settingBool(settings_, "lock_memory", true))
@@ -141,8 +185,28 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
         // locking on Linux 3.0.101; lockCurrentMemory() performs surgical r-xp .text mlock via /proc/self/maps.
         r.text += base::os::lockCurrentMemory() ? "memory locked\n" : "memory lock refused\n";
     }
-    if (r.realtimeGranted && shared::settingBool(settings_, "rt_watchdog", true))
+    const bool watchdogEnabled = r.realtimeGranted && shared::settingBool(settings_, "rt_watchdog", true);
+    if (watchdogEnabled)
         startWatchdog();
+    const std::string rtRuntimePath = proc_ + "/sys/kernel/sched_rt_runtime_us";
+    if (const auto cur = trimAscii(readText(rtRuntimePath)); ! cur.empty())
+    {
+        const bool wantRtUnlimited = shared::settingBool(settings_, "rt_unlimited", false);
+        if (wantRtUnlimited && watchdogEnabled && cur != "-1")
+        {
+            if (writeText(rtRuntimePath, "-1\n"))
+            {
+                savedRtRuntimeUs_ = cur;
+                r.text += "sched_rt_runtime_us: -1 (was " + cur + ")\n";
+            }
+            else
+                r.text += "sched_rt_runtime_us: " + cur + " (unlimited refused)\n";
+        }
+        else if (wantRtUnlimited && ! watchdogEnabled && cur != "-1")
+            r.text += "sched_rt_runtime_us: " + cur + " (rt_unlimited requires realtime + rt_watchdog)\n";
+        else
+            r.text += "sched_rt_runtime_us: " + cur + "\n";
+    }
     return r;
 }
 
@@ -271,9 +335,37 @@ void Imx6Tuning::checkRtWatchdog() noexcept
 
 void Imx6Tuning::restore() noexcept
 {
+    try
+    {
+        if (! savedRtRuntimeUs_.empty())
+        {
+            (void) writeText(proc_ + "/sys/kernel/sched_rt_runtime_us", savedRtRuntimeUs_ + "\n");
+            savedRtRuntimeUs_.clear();
+        }
+    }
+    catch (...)
+    {
+    }
     stopWatchdog();
-    for (const int irq : movedIrqs_)
-        (void) writeText(proc_ + "/irq/" + std::to_string(irq) + "/smp_affinity", "1\n");
-    movedIrqs_.clear();
+    try
+    {
+        if (! savedGovernor_.empty())
+        {
+            const std::string prev = savedGovernor_ + "\n";
+            for (const auto& path : savedGovernorPaths_)
+                (void) writeText(path, prev);
+            savedGovernor_.clear();
+            savedGovernorPaths_.clear();
+        }
+        for (const auto& s : movedIrqs_)
+        {
+            const std::string affinity = (s.prevAffinity.empty() ? std::string("1") : s.prevAffinity) + "\n";
+            (void) writeText(proc_ + "/irq/" + std::to_string(s.irq) + "/smp_affinity", affinity);
+        }
+        movedIrqs_.clear();
+    }
+    catch (...)
+    {
+    }
 }
 } // namespace platform::imx6

@@ -158,8 +158,8 @@ ThreadMap unitThreadMap()
     m[Role::Worker] = normal(10, c0 | c2);
     m[Role::Audio] = fifo(80, c1);
     m[Role::Dsp] = fifo(79, c3);
-    m[Role::Stream] = fifo(45, c3);
-    m[Role::Recorder] = fifo(40, c3);
+    m[Role::Stream] = fifo(45, c2);
+    m[Role::Recorder] = fifo(40, c2);
     m[Role::Clock] = fifo(85, c2);
     m[Role::MidiIn] = fifo(75, c2);
     m[Role::Panel] = fifo(72, c2);
