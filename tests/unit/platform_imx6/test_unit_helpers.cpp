@@ -2,6 +2,7 @@
 // and the IRQ / kthread placement parsers.
 #include "platform/imx6/audio/CodecGroup.h"
 #include "platform/imx6/io/CodecMap.h"
+#include "platform/imx6/io/DirectDma.h"
 #include "platform/imx6/io/IrqPlan.h"
 #include "platform/imx6/io/TempPathPolicy.h"
 #include "platform/imx6/io/UnitMidi.h"
@@ -10,12 +11,16 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <utility>
 #include <vector>
 
 using namespace platform::imx6::io;
@@ -585,4 +590,599 @@ TEST_CASE("imx6 tuning: s1r72v27 routes to core 2, galcore/IPUv3/uSDHC3/FEC rout
         INFO("irq=" << irq);
         CHECK(isMovableSpiIrq({irq, "spi"}));
     }
+}
+
+TEST_CASE("imx6 direct-dma: slave-first close order, contiguous interleaved area checks and chunked ring transfer",
+          "[imx6][dma]")
+{
+    // C33: RED-09 / DSI-DEADLOCK slave-first teardown order.
+    REQUIRE(kSlaveFirstCloseOrder.size() == 5u);
+    CHECK(kSlaveFirstCloseOrder[0] == PcmCloseSlot::Return);
+    CHECK(kSlaveFirstCloseOrder[1] == PcmCloseSlot::Send);
+    CHECK(kSlaveFirstCloseOrder[2] == PcmCloseSlot::LineIn);
+    CHECK(kSlaveFirstCloseOrder[3] == PcmCloseSlot::Phones);
+    CHECK(kSlaveFirstCloseOrder[4] == PcmCloseSlot::Main);
+
+    // isContiguousInterleavedArea: valid single-channel & multi-channel layouts.
+    std::array<std::uint8_t, 128> ringBuf {};
+    CHECK(isContiguousInterleavedArea(ringBuf.data(), 0u, 16u, 1u, 16u));
+    CHECK(isContiguousInterleavedArea(ringBuf.data(), 16u, 32u, 1u, 32u));
+    const DmaChannelArea singleArea {ringBuf.data(), 8u, 24u};
+    CHECK(isContiguousInterleavedArea(singleArea, 1u, 24u));
+    CHECK(isContiguousInterleavedArea(std::span<const DmaChannelArea>(&singleArea, 1u), 1u, 24u));
+
+    const std::array<DmaChannelArea, 2> stereo32 {{
+        {ringBuf.data(), 0u, 64u},
+        {ringBuf.data(), 32u, 64u},
+    }};
+    CHECK(isContiguousInterleavedArea(stereo32, 2u, 32u));
+
+    const std::array<DmaChannelArea, 2> stereo32ByPtr {{
+        {ringBuf.data(), 0u, 64u},
+        {ringBuf.data() + 4, 0u, 64u},
+    }};
+    CHECK(isContiguousInterleavedArea(stereo32ByPtr, 2u, 32u));
+
+    std::array<DmaChannelArea, 16> tdm16 {};
+    for (unsigned c = 0; c < 16u; ++c)
+        tdm16[c] = {ringBuf.data(), c * 16u, 256u};
+    CHECK(isContiguousInterleavedArea(tdm16, 16u, 16u));
+
+    CHECK(interleavedRingFrame(ringBuf.data(), 16u, 64u, 3u) == ringBuf.data() + 2u + 3u * 8u);
+    const void* const constRingPtr = ringBuf.data();
+    CHECK(interleavedRingFrame(constRingPtr, 16u, 64u, 3u) == ringBuf.data() + 2u + 3u * 8u);
+
+    // isContiguousInterleavedArea: invalid inputs and overflow edges.
+    CHECK_FALSE(isContiguousInterleavedArea(nullptr, 0u, 32u, 2u, 16u));
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 0u, 0u, 0u, 16u));
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 0u, 0u, 2u, 0u));
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 4u, 32u, 2u, 16u));  // misaligned first
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 0u, 24u, 2u, 12u));  // misaligned sampleBits
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 0u, 32u, 2u, 32u));  // wrong step (too small)
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 0u, 80u, 2u, 32u));  // wrong step (too large)
+    constexpr unsigned kOverflowChannels = (std::numeric_limits<unsigned>::max() / 16u) + 1u;
+    CHECK_FALSE(isContiguousInterleavedArea(ringBuf.data(), 0u, 0u, kOverflowChannels, 16u));
+
+    CHECK_FALSE(isContiguousInterleavedArea(stereo32, 0u, 32u));
+    CHECK_FALSE(isContiguousInterleavedArea(std::span<const DmaChannelArea>(stereo32.data(), 1u), 2u, 32u));
+
+    const std::array<DmaChannelArea, 2> nonContigOffset {{
+        {ringBuf.data(), 0u, 64u},
+        {ringBuf.data(), 40u, 64u},
+    }};
+    CHECK_FALSE(isContiguousInterleavedArea(nonContigOffset, 2u, 32u));
+
+    const std::array<DmaChannelArea, 2> mismatchedStep {{
+        {ringBuf.data(), 0u, 64u},
+        {ringBuf.data(), 32u, 128u},
+    }};
+    CHECK_FALSE(isContiguousInterleavedArea(mismatchedStep, 2u, 32u));
+
+    const std::array<DmaChannelArea, 2> swappedOrder {{
+        {ringBuf.data(), 32u, 64u},
+        {ringBuf.data(), 0u, 64u},
+    }};
+    CHECK_FALSE(isContiguousInterleavedArea(swappedOrder, 2u, 32u));
+
+    // isRecoverableDmaError classification.
+    CHECK(isRecoverableDmaError(-EPIPE));
+    CHECK(isRecoverableDmaError(-kDmaErrStrpipe));
+    CHECK_FALSE(isRecoverableDmaError(-EINTR));
+    CHECK_FALSE(isRecoverableDmaError(-EINVAL));
+    CHECK_FALSE(isRecoverableDmaError(0));
+
+    // runDirectDmaChunks: totalFrames == 0.
+    {
+        int begins = 0, commits = 0, recovers = 0;
+        const DirectDmaResult res = runDirectDmaChunks(
+            0u,
+            [&](std::size_t, std::size_t, std::size_t&, std::size_t&) noexcept {
+                ++begins;
+                return 0;
+            },
+            [&](std::size_t, std::size_t) noexcept -> long {
+                ++commits;
+                return 0;
+            },
+            [&](int) noexcept {
+                ++recovers;
+                return true;
+            });
+        CHECK(static_cast<bool>(res));
+        CHECK(res.ok);
+        CHECK(res.error == 0);
+        CHECK(res.transferred == 0u);
+        CHECK(begins == 0);
+        CHECK(commits == 0);
+        CHECK(recovers == 0);
+    }
+
+    // runDirectDmaChunks: single chunk.
+    {
+        std::vector<std::pair<std::size_t, std::size_t>> calls;
+        const DirectDmaResult res = runDirectDmaChunks(
+            64u,
+            [](std::size_t done, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                CHECK(done == 0u);
+                CHECK(rem == 64u);
+                off = 32u;
+                chunk = rem;
+                return 0;
+            },
+            [&](std::size_t off, std::size_t chunk) noexcept -> long {
+                calls.emplace_back(off, chunk);
+                return static_cast<long>(chunk);
+            },
+            [](int) noexcept { return false; });
+        CHECK(res.ok);
+        CHECK(res.error == 0);
+        CHECK(res.transferred == 64u);
+        REQUIRE(calls.size() == 1u);
+        CHECK(calls[0] == std::pair<std::size_t, std::size_t> {32u, 64u});
+    }
+
+    // runDirectDmaChunks: ring-buffer wrap split across chunks + short commit handling.
+    {
+        constexpr std::size_t kRingSize = 128u;
+        std::size_t ringPos = 96u;
+        int step = 0;
+        struct CommitLog
+        {
+            std::size_t off;
+            std::size_t req;
+            std::size_t ack;
+        };
+        std::vector<CommitLog> log;
+        const DirectDmaResult res = runDirectDmaChunks(
+            128u,
+            [&](std::size_t /*done*/, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                off = ringPos;
+                chunk = std::min(rem, kRingSize - ringPos);
+                return 0;
+            },
+            [&](std::size_t off, std::size_t chunk) noexcept -> long {
+                std::size_t ack = chunk;
+                if (step == 0)
+                    ack = 12u; // short commit before ring wrap
+                ++step;
+                ringPos = (ringPos + ack) % kRingSize;
+                log.push_back({off, chunk, ack});
+                return static_cast<long>(ack);
+            },
+            [](int) noexcept { return false; });
+        CHECK(res.ok);
+        CHECK(res.transferred == 128u);
+        REQUIRE(log.size() == 3u);
+        CHECK(log[0].off == 96u);
+        CHECK(log[0].req == 32u);
+        CHECK(log[0].ack == 12u);
+        CHECK(log[1].off == 108u);
+        CHECK(log[1].req == 20u);
+        CHECK(log[1].ack == 20u);
+        CHECK(log[2].off == 0u);
+        CHECK(log[2].req == 96u);
+        CHECK(log[2].ack == 96u);
+    }
+
+    // runDirectDmaChunks: -EINTR recovery in beginFn and commitFn without invoking recoverFn.
+    {
+        int beginTries = 0, commitTries = 0, recoverCalls = 0;
+        const DirectDmaResult res = runDirectDmaChunks(
+            32u,
+            [&](std::size_t /*done*/, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                if (++beginTries <= 2)
+                    return -EINTR;
+                off = 0u;
+                chunk = rem;
+                return 0;
+            },
+            [&](std::size_t /*off*/, std::size_t chunk) noexcept -> long {
+                if (++commitTries <= 2)
+                    return -EINTR;
+                return static_cast<long>(chunk);
+            },
+            [&](int) noexcept {
+                ++recoverCalls;
+                return false;
+            });
+        CHECK(res.ok);
+        CHECK(res.error == 0);
+        CHECK(res.transferred == 32u);
+        CHECK(beginTries == 5);
+        CHECK(commitTries == 3);
+        CHECK(recoverCalls == 0);
+    }
+
+    // runDirectDmaChunks: -EPIPE and -kDmaErrStrpipe recovery callback continuation.
+    {
+        int phase = 0;
+        std::vector<int> recoveredErrs;
+        const DirectDmaResult res = runDirectDmaChunks(
+            64u,
+            [&](std::size_t /*done*/, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                if (phase == 0)
+                {
+                    phase = 1;
+                    return -EPIPE;
+                }
+                off = 0u;
+                chunk = rem;
+                return 0;
+            },
+            [&](std::size_t /*off*/, std::size_t chunk) noexcept -> long {
+                if (phase == 1)
+                {
+                    phase = 2;
+                    return -kDmaErrStrpipe;
+                }
+                return static_cast<long>(chunk);
+            },
+            [&](int err) noexcept {
+                recoveredErrs.push_back(err);
+                return true;
+            });
+        CHECK(res.ok);
+        CHECK(res.error == 0);
+        CHECK(res.transferred == 64u);
+        REQUIRE(recoveredErrs.size() == 2u);
+        CHECK(recoveredErrs[0] == -EPIPE);
+        CHECK(recoveredErrs[1] == -kDmaErrStrpipe);
+    }
+
+    // runDirectDmaChunks: recoverFn == false propagation (begin & commit), non-recoverable err, and contract guards.
+    {
+        int calls = 0;
+        const DirectDmaResult resBeginFail = runDirectDmaChunks(
+            64u,
+            [&](std::size_t /*done*/, std::size_t /*rem*/, std::size_t& off, std::size_t& chunk) noexcept {
+                if (calls++ == 0)
+                {
+                    off = 0u;
+                    chunk = 16u;
+                    return 0;
+                }
+                return -EPIPE;
+            },
+            [](std::size_t, std::size_t chunk) noexcept -> long { return static_cast<long>(chunk); },
+            [](int err) noexcept {
+                CHECK(err == -EPIPE);
+                return false;
+            });
+        CHECK_FALSE(resBeginFail.ok);
+        CHECK(resBeginFail.error == -EPIPE);
+        CHECK(resBeginFail.transferred == 16u);
+
+        int commitStep = 0;
+        const DirectDmaResult resCommitFail = runDirectDmaChunks(
+            64u,
+            [](std::size_t done, std::size_t /*rem*/, std::size_t& off, std::size_t& chunk) noexcept {
+                off = done;
+                chunk = 16u;
+                return 0;
+            },
+            [&](std::size_t, std::size_t chunk) noexcept -> long {
+                return commitStep++ == 0 ? static_cast<long>(chunk) : -kDmaErrStrpipe;
+            },
+            [](int err) noexcept {
+                CHECK(err == -kDmaErrStrpipe);
+                return false;
+            });
+        CHECK_FALSE(resCommitFail.ok);
+        CHECK(resCommitFail.error == -kDmaErrStrpipe);
+        CHECK(resCommitFail.transferred == 16u);
+
+        int recoverInvoked = 0;
+        const DirectDmaResult resFatal = runDirectDmaChunks(
+            32u,
+            [](std::size_t, std::size_t, std::size_t&, std::size_t&) noexcept { return -ENODEV; },
+            [](std::size_t, std::size_t) noexcept -> long { return 0; },
+            [&](int) noexcept {
+                ++recoverInvoked;
+                return true;
+            });
+        CHECK_FALSE(resFatal.ok);
+        CHECK(resFatal.error == -ENODEV);
+        CHECK(resFatal.transferred == 0u);
+        CHECK(recoverInvoked == 0);
+
+        const DirectDmaResult resZeroChunk = runDirectDmaChunks(
+            32u,
+            [](std::size_t, std::size_t, std::size_t& off, std::size_t& chunk) noexcept {
+                off = 0u;
+                chunk = 0u;
+                return 0;
+            },
+            [](std::size_t, std::size_t) noexcept -> long { return 0; },
+            [](int) noexcept { return false; });
+        CHECK_FALSE(resZeroChunk.ok);
+        CHECK(resZeroChunk.error == -EAGAIN);
+
+        const DirectDmaResult resOversizedChunk = runDirectDmaChunks(
+            32u,
+            [](std::size_t, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                off = 0u;
+                chunk = rem + 1u;
+                return 0;
+            },
+            [](std::size_t, std::size_t) noexcept -> long { return 0; },
+            [](int) noexcept { return false; });
+        CHECK_FALSE(resOversizedChunk.ok);
+        CHECK(resOversizedChunk.error == -EINVAL);
+
+        const DirectDmaResult resOverCommit = runDirectDmaChunks(
+            32u,
+            [](std::size_t, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                off = 0u;
+                chunk = rem;
+                return 0;
+            },
+            [](std::size_t, std::size_t chunk) noexcept -> long { return static_cast<long>(chunk + 1u); },
+            [](int) noexcept { return false; });
+        CHECK_FALSE(resOverCommit.ok);
+        CHECK(resOverCommit.error == -EIO);
+    }
+
+    // runDirectDmaChunks: stall limit (16 allowed, 17th terminates) on 0-commits and -EINTR, plus reset on progress.
+    {
+        int zeroCommitCalls = 0;
+        const DirectDmaResult resZeroStall = runDirectDmaChunks(
+            16u,
+            [](std::size_t, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                off = 0u;
+                chunk = rem;
+                return 0;
+            },
+            [&](std::size_t, std::size_t) noexcept -> long {
+                ++zeroCommitCalls;
+                return 0;
+            },
+            [](int) noexcept { return true; });
+        CHECK_FALSE(resZeroStall.ok);
+        CHECK(resZeroStall.error == -EIO);
+        CHECK(resZeroStall.transferred == 0u);
+        CHECK(zeroCommitCalls == 17);
+
+        int eintrBeginCalls = 0;
+        const DirectDmaResult resBeginStall = runDirectDmaChunks(
+            16u,
+            [&](std::size_t, std::size_t, std::size_t&, std::size_t&) noexcept {
+                ++eintrBeginCalls;
+                return -EINTR;
+            },
+            [](std::size_t, std::size_t) noexcept -> long { return 0; },
+            [](int) noexcept { return true; });
+        CHECK_FALSE(resBeginStall.ok);
+        CHECK(resBeginStall.error == -EINTR);
+        CHECK(eintrBeginCalls == 17);
+
+        int eintrCommitCalls = 0;
+        const DirectDmaResult resCommitStall = runDirectDmaChunks(
+            16u,
+            [](std::size_t, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                off = 0u;
+                chunk = rem;
+                return 0;
+            },
+            [&](std::size_t, std::size_t) noexcept -> long {
+                ++eintrCommitCalls;
+                return -EINTR;
+            },
+            [](int) noexcept { return true; });
+        CHECK_FALSE(resCommitStall.ok);
+        CHECK(resCommitStall.error == -EINTR);
+        CHECK(eintrCommitCalls == 17);
+
+        // 16 stalls -> progress -> stall counter resets -> 16 more stalls -> finishes cleanly.
+        int beginAttempt = 0, commitAttempt = 0;
+        const DirectDmaResult resReset = runDirectDmaChunks(
+            32u,
+            [&](std::size_t done, std::size_t /*rem*/, std::size_t& off, std::size_t& chunk) noexcept {
+                if (done == 0u && beginAttempt < 16)
+                {
+                    ++beginAttempt;
+                    return -EINTR;
+                }
+                off = done;
+                chunk = 16u;
+                return 0;
+            },
+            [&](std::size_t off, std::size_t chunk) noexcept -> long {
+                if (off == 16u && commitAttempt < 16)
+                {
+                    ++commitAttempt;
+                    return 0;
+                }
+                return static_cast<long>(chunk);
+            },
+            [](int) noexcept { return false; });
+        CHECK(resReset.ok);
+        CHECK(resReset.transferred == 32u);
+    }
+}
+
+TEST_CASE("imx6 codec: packTdm undithered parity and TpdfDitherState determinism, LSB bound, and digital zero "
+          "preservation",
+          "[imx6][codec][dither]")
+{
+    constexpr std::array<int, 6> kCounts {1, 3, 4, 15, 64, 67};
+    constexpr int kCh = platform::imx6::boards::kMainPcmChannels;
+
+    for (const int frames : kCounts)
+    {
+        INFO("frames=" << frames);
+        const auto n = static_cast<std::size_t>(frames);
+
+        std::array<std::vector<float>, 8> bufs;
+        for (int c = 0; c < 8; ++c)
+        {
+            bufs[static_cast<std::size_t>(c)].resize(n);
+            for (int i = 0; i < frames; ++i)
+            {
+                const double phase = 0.13 * static_cast<double>(i + 1) + 0.41 * static_cast<double>(c + 1);
+                float v = 0.7f * static_cast<float>(std::sin(phase));
+                if (i == 0 && c == 0)
+                    v = 1.25f;
+                else if (i == 0 && c == 1)
+                    v = -1.25f;
+                else if ((i % 9) == 4)
+                    v = 0.0f;
+                bufs[static_cast<std::size_t>(c)][static_cast<std::size_t>(i)] = v;
+            }
+        }
+
+        // Leave pair 2 (out56) null to verify null channel handling alongside active pairs.
+        const std::array<const float*, 8> ptrs {
+            bufs[0].data(), bufs[1].data(), bufs[2].data(), bufs[3].data(),
+            nullptr,        nullptr,        bufs[6].data(), bufs[7].data(),
+        };
+
+        // 1. Undithered packTdm(..., nullptr) parity against scalar toS16(src[i] * gain).
+        for (const float gain : {1.0f, 0.75f, 0.0f})
+        {
+            std::vector<std::int16_t> tdm(n * static_cast<std::size_t>(kCh), -1);
+            packTdm(ptrs, frames, platform::imx6::boards::kTdmMap, gain, tdm.data(), nullptr);
+
+            for (int i = 0; i < frames; ++i)
+            {
+                const std::size_t base = static_cast<std::size_t>(i) * static_cast<std::size_t>(kCh);
+                for (int p = 0; p < kTdmPairs; ++p)
+                {
+                    const auto& slot = platform::imx6::boards::kTdmMap[static_cast<std::size_t>(p)];
+                    const float* pl = ptrs[static_cast<std::size_t>(2 * p)];
+                    const float* pr = ptrs[static_cast<std::size_t>(2 * p + 1)];
+                    const std::int16_t expL =
+                        pl != nullptr ? platform::shared::toS16(pl[static_cast<std::size_t>(i)] * gain) : 0;
+                    const std::int16_t expR =
+                        pr != nullptr ? platform::shared::toS16(pr[static_cast<std::size_t>(i)] * gain) : 0;
+                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.left)] == expL);
+                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.right)] == expR);
+                }
+                for (int odd = 1; odd < kCh; odd += 2)
+                    REQUIRE(tdm[base + static_cast<std::size_t>(odd)] == 0);
+            }
+        }
+
+        // 2. Dithered packTdm(..., &dither): deterministic repeatability on fixed seed & bounded <= 1 LSB perturbation.
+        constexpr float kDitherGain = 0.75f;
+        std::vector<std::int16_t> undithered(n * static_cast<std::size_t>(kCh));
+        packTdm(ptrs, frames, platform::imx6::boards::kTdmMap, kDitherGain, undithered.data(), nullptr);
+
+        TpdfDitherState ditherA {0xCAFEBABEu};
+        TpdfDitherState ditherB {0xCAFEBABEu};
+        std::vector<std::int16_t> outA(n * static_cast<std::size_t>(kCh));
+        std::vector<std::int16_t> outB(n * static_cast<std::size_t>(kCh));
+        packTdm(ptrs, frames, platform::imx6::boards::kTdmMap, kDitherGain, outA.data(), &ditherA);
+        packTdm(ptrs, frames, platform::imx6::boards::kTdmMap, kDitherGain, outB.data(), &ditherB);
+
+        REQUIRE(std::memcmp(outA.data(), outB.data(), outA.size() * sizeof(std::int16_t)) == 0);
+        CHECK(ditherA.state == ditherB.state);
+
+        int diffCount = 0;
+        for (std::size_t idx = 0; idx < outA.size(); ++idx)
+        {
+            const int diff = std::abs(static_cast<int>(outA[idx]) - static_cast<int>(undithered[idx]));
+            REQUIRE(diff <= 1);
+            if (diff != 0)
+                ++diffCount;
+        }
+        if (frames >= 64)
+            CHECK(diffCount > 0);
+
+        // 3. Exact digital silence preservation: 0.0f / -0.0f input stays 0 even with active dither & gain != 0.
+        std::vector<float> posZero(n, 0.0f);
+        std::vector<float> negZero(n, -0.0f);
+        const std::array<const float*, 8> zeroPtrs {
+            posZero.data(), negZero.data(), posZero.data(), negZero.data(),
+            posZero.data(), negZero.data(), posZero.data(), negZero.data(),
+        };
+        constexpr std::uint32_t kSeed = 0x13572468u;
+        TpdfDitherState zeroDither {kSeed};
+        std::vector<std::int16_t> zeroOut(n * static_cast<std::size_t>(kCh), -1);
+        packTdm(zeroPtrs, frames, platform::imx6::boards::kTdmMap, 1.0f, zeroOut.data(), &zeroDither);
+        for (const std::int16_t s : zeroOut)
+            REQUIRE(s == 0);
+        CHECK(zeroDither.state == kSeed);
+    }
+}
+
+TEST_CASE("imx6 analog loop: kStockDac7811Lut and stockDac7811Code match stock exponential law across 1024 entries",
+          "[imx6][dac]")
+{
+    auto evalStockDac7811Lut = [](int i) -> int {
+        if (i <= 56)
+            return 4;
+        const double t = static_cast<double>(i - 56) / static_cast<double>(1023 - 56);
+        const double raw = 4.0 * std::pow(3276.0 / 4.0, t);
+        const int rounded = static_cast<int>(raw + 0.5);
+        return std::clamp(rounded, 4, 3276);
+    };
+
+    REQUIRE(kStockDac7811Lut.size() == 1024u);
+    REQUIRE(stockDac7811Lut().size() == 1024u);
+
+    for (int i = 0; i <= 1023; ++i)
+    {
+        INFO("i=" << i);
+        const int expected = evalStockDac7811Lut(i);
+        CHECK(kStockDac7811Lut[static_cast<std::size_t>(i)] == expected);
+        CHECK(stockDac7811Lut()[static_cast<std::size_t>(i)] == expected);
+        CHECK(stockDac7811Code(i) == static_cast<unsigned>(expected));
+    }
+
+    CHECK(stockDac7811Code(-5) == 4u);
+    CHECK(stockDac7811Code(-1) == 4u);
+    CHECK(stockDac7811Code(1024) == 3276u);
+    CHECK(stockDac7811Code(2000) == 3276u);
+}
+
+TEST_CASE("imx6 audio: kUnitLatencyProfiles, findLatencyProfile aliases and audioLatencyMs guards", "[imx6][latency]")
+{
+    REQUIRE(kUnitLatencyProfiles.size() == 4u);
+
+    const auto* ultra = findLatencyProfile("64x3");
+    REQUIRE(ultra != nullptr);
+    CHECK(ultra == &kUnitLatencyProfiles[0]);
+    CHECK(findLatencyProfile("ultra-low") == ultra);
+    CHECK(ultra->periodFrames == 64);
+    CHECK(ultra->periods == 3);
+    CHECK(ultra->roundTripMs == Catch::Approx(64.0 * 3.0 * 1000.0 / 44100.0).margin(1e-4));
+
+    const auto* low = findLatencyProfile("128x3");
+    REQUIRE(low != nullptr);
+    CHECK(low == &kUnitLatencyProfiles[1]);
+    CHECK(findLatencyProfile("low") == low);
+    CHECK(low->periodFrames == 128);
+    CHECK(low->periods == 3);
+    CHECK(low->roundTripMs == Catch::Approx(128.0 * 3.0 * 1000.0 / 44100.0).margin(1e-4));
+
+    const auto* balanced = findLatencyProfile("256x3");
+    REQUIRE(balanced != nullptr);
+    CHECK(balanced == &kUnitLatencyProfiles[2]);
+    CHECK(findLatencyProfile("balanced") == balanced);
+    CHECK(balanced->periodFrames == 256);
+    CHECK(balanced->periods == 3);
+    CHECK(balanced->roundTripMs == Catch::Approx(256.0 * 3.0 * 1000.0 / 44100.0).margin(1e-4));
+
+    const auto* safe = findLatencyProfile("512x3");
+    REQUIRE(safe != nullptr);
+    CHECK(safe == &kUnitLatencyProfiles[3]);
+    CHECK(findLatencyProfile("safe") == safe);
+    CHECK(safe->periodFrames == 512);
+    CHECK(safe->periods == 3);
+    CHECK(safe->roundTripMs == Catch::Approx(512.0 * 3.0 * 1000.0 / 44100.0).margin(1e-4));
+
+    for (const char* unknown : {"", "32x3", "1024x3", "medium", "64x2", "ULTRA-LOW"})
+    {
+        INFO("unknown=" << unknown);
+        CHECK(findLatencyProfile(unknown) == nullptr);
+    }
+
+    // Zero/negative guards.
+    CHECK(audioLatencyMs(0, 3) == 0.0f);
+    CHECK(audioLatencyMs(-64, 3) == 0.0f);
+    CHECK(audioLatencyMs(64, 0) == 0.0f);
+    CHECK(audioLatencyMs(64, -3) == 0.0f);
+    CHECK(audioLatencyMs(64, 3, 0) == 0.0f);
+    CHECK(audioLatencyMs(64, 3, -44100) == 0.0f);
+    CHECK(audioLatencyMs(64, 3, 48000) == Catch::Approx(4.0f).margin(1e-5f));
 }

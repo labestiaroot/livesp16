@@ -12,7 +12,9 @@
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -286,4 +288,141 @@ TEST_CASE("engine.stop: 1st STOP stops voices/repeats with FX tail kept; 2nd STO
 
     CHECK(previewBuf->refs.load() == 0);
     dsp::freeSampleBuffer(previewBuf);
+}
+
+TEST_CASE("engine.process: aligned directBlock path and unaligned outBlock_ path produce bit-exact outputs across all "
+          "output buses",
+          "[engine][skeleton][direct]")
+{
+    auto makeConfigured = [] {
+        auto e = std::make_unique<Engine>();
+        engine::EngineConfig cfg;
+        // Main, Out34, Out56, Phones present; Out78 & FilterSend absent (null bus pointers in BlockBuffers::port).
+        // Nothing is routed to Out56 so it tests a present-but-silent bus alongside absent/null buses.
+        cfg.topology.outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Out34) |
+                               engine::bit(engine::OutPort::Out56) | engine::bit(engine::OutPort::Phones);
+        cfg.topology.inputs = 0x3u;
+        e->prepare(cfg);
+
+        // Track 0: LINE IN THRU -> Main (outAssign=1).
+        thru(*e, 0, model::input::kCodeLine);
+        e->outputs().set(engine::mix::RoutingParam::OutAssign,
+                         base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {0}), 1.0f);
+
+        // Track 1: LINE IN L THRU -> Out34 (outAssign=2) with distinct pan/volume.
+        thru(*e, 1, model::input::kCodeLineL);
+        e->outputs().set(engine::mix::RoutingParam::OutAssign,
+                         base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {1}), 2.0f);
+        engine::mix::StripParams strip1;
+        strip1.volume = 90;
+        strip1.pan = 30;
+        e->mixer().setStrip(0, 1, strip1, 0);
+
+        // Cue Phones to Master so Phones (channels 8,9) is active too.
+        e->outputs().set(engine::mix::RoutingParam::HeadphoneCue, base::Scope::ofScene(base::SceneIndex {0}), 0.0f);
+        return e;
+    };
+
+    auto driveSequence = [](Engine& e, const std::vector<int>& chunkSizes) {
+        std::array<std::vector<float>, Engine::kOutputs> busOut;
+        int totalFrames = 0;
+        for (int n : chunkSizes)
+            totalFrames += n;
+        for (auto& ch : busOut)
+            ch.reserve(static_cast<std::size_t>(totalFrames));
+
+        const int maxChunk = *std::max_element(chunkSizes.begin(), chunkSizes.end());
+        std::vector<float> inL(static_cast<std::size_t>(maxChunk));
+        std::vector<float> inR(static_cast<std::size_t>(maxChunk));
+        std::array<std::vector<float>, Engine::kOutputs> scratch;
+        std::array<float*, Engine::kOutputs> outPtrs {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            scratch[static_cast<std::size_t>(c)].resize(static_cast<std::size_t>(maxChunk));
+
+        std::int64_t pos = 0;
+        for (const int n : chunkSizes)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                inL[static_cast<std::size_t>(i)] = inputAt(pos + i);
+                inR[static_cast<std::size_t>(i)] = -0.5f * inputAt(pos + i + 17);
+            }
+            // Pre-fill caller output buffers with non-zero sentinel to prove both paths overwrite/zero silent & null buses.
+            for (int c = 0; c < Engine::kOutputs; ++c)
+            {
+                std::fill(scratch[static_cast<std::size_t>(c)].begin(),
+                          scratch[static_cast<std::size_t>(c)].begin() + n, -7.5f);
+                outPtrs[static_cast<std::size_t>(c)] = scratch[static_cast<std::size_t>(c)].data();
+            }
+
+            std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+            AudioIO io;
+            io.in = inPtrs.data();
+            io.numIn = 2;
+            io.out = outPtrs.data();
+            io.numOut = Engine::kOutputs;
+            io.frames = n;
+            {
+                base::rt::ScopedRealtimeThread rt;
+                e.process(io);
+            }
+
+            for (int c = 0; c < Engine::kOutputs; ++c)
+            {
+                auto& dst = busOut[static_cast<std::size_t>(c)];
+                const auto& src = scratch[static_cast<std::size_t>(c)];
+                dst.insert(dst.end(), src.begin(), src.begin() + n);
+            }
+            pos += n;
+        }
+        return busOut;
+    };
+
+    auto alignedEngine = makeConfigured();
+    auto unalignedEngine = makeConfigured();
+
+    // Aligned full blocks (64 & 128 frames -> directBlock path) vs unaligned small chunks (1, 17, 46 -> outBlock_ path).
+    const std::vector<int> alignedChunks {64, 128, 64, 128, 128}; // sum = 512
+    std::vector<int> unalignedChunks;
+    for (int block = 0; block < 8; ++block)
+    {
+        unalignedChunks.push_back(1);
+        unalignedChunks.push_back(17);
+        unalignedChunks.push_back(46); // 1 + 17 + 46 = 64 -> sum = 512
+    }
+
+    const auto outAligned = driveSequence(*alignedEngine, alignedChunks);
+    const auto outUnaligned = driveSequence(*unalignedEngine, unalignedChunks);
+
+    for (int c = 0; c < Engine::kOutputs; ++c)
+    {
+        INFO("outputChannel=" << c);
+        REQUIRE(outAligned[static_cast<std::size_t>(c)].size() == 512u);
+        REQUIRE(outUnaligned[static_cast<std::size_t>(c)].size() == 512u);
+        CHECK(std::memcmp(outAligned[static_cast<std::size_t>(c)].data(),
+                          outUnaligned[static_cast<std::size_t>(c)].data(), 512u * sizeof(float)) == 0);
+    }
+
+    auto busPeak = [](const std::vector<float>& xs) {
+        float p = 0.0f;
+        for (float v : xs)
+            p = std::max(p, std::fabs(v));
+        return p;
+    };
+
+    // Active buses (Main=0/1, Out34=2/3, Phones=8/9) carry non-trivial signal.
+    CHECK(busPeak(outAligned[0]) > 0.01f);
+    CHECK(busPeak(outAligned[1]) > 0.01f);
+    CHECK(busPeak(outAligned[2]) > 0.01f);
+    CHECK(busPeak(outAligned[3]) > 0.01f);
+    CHECK(busPeak(outAligned[8]) > 0.01f);
+    CHECK(busPeak(outAligned[9]) > 0.01f);
+
+    // Silent present bus (Out56=4/5) and absent/null buses (Out78=6/7, FilterSend=10/11) are strictly 0.0f.
+    for (int c : {4, 5, 6, 7, 10, 11})
+    {
+        INFO("silentChannel=" << c);
+        CHECK(busPeak(outAligned[static_cast<std::size_t>(c)]) == 0.0f);
+        CHECK(busPeak(outUnaligned[static_cast<std::size_t>(c)]) == 0.0f);
+    }
 }

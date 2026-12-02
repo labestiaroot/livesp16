@@ -4,6 +4,7 @@
 #include <catch_amalgamated.hpp>
 
 #include <array>
+#include <vector>
 
 using namespace platform::imx6::io;
 
@@ -56,4 +57,55 @@ TEST_CASE("The saved touch calibration round-trips and refuses damaged or imposs
     CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 0 0 nan 1 0\n")); // not finite
     CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 2 0 2 4 0\n"));   // folded flat
     CHECK_FALSE(parseTouchCalibration("livesp16-touch-calibration 1\n1 0 5000 0 1 0\n")); // centre off the screen
+}
+
+TEST_CASE("XRGB8888 toRgb565 matches toRgb565Scalar bit-for-bit across aligned and tail pixel counts",
+          "[imx6][screen]")
+{
+    constexpr std::array<std::uint32_t, 6> kExtremes {
+        0x00000000u, 0xffffffffu, 0x00ff0000u, 0x0000ff00u, 0x000000ffu, 0x12345678u,
+    };
+    constexpr std::array<int, 10> kSizes {0, 1, 7, 15, 16, 17, 31, 32, 33, 800};
+
+    // Zero-pixel call must be a clean no-op even with null pointers.
+    toRgb565(nullptr, nullptr, 0);
+    toRgb565Scalar(nullptr, nullptr, 0);
+
+    for (const int pixels : kSizes)
+    {
+        INFO("pixels=" << pixels);
+        std::vector<std::uint32_t> src(static_cast<std::size_t>(pixels));
+        for (int i = 0; i < pixels; ++i)
+        {
+            if (i < static_cast<int>(kExtremes.size()))
+            {
+                src[static_cast<std::size_t>(i)] = kExtremes[static_cast<std::size_t>(i)];
+            }
+            else
+            {
+                const std::uint32_t x = static_cast<std::uint32_t>((i * 53) & 0xff) << 24;
+                const std::uint32_t r = static_cast<std::uint32_t>((i * 19 + 7) & 0xff) << 16;
+                const std::uint32_t g = static_cast<std::uint32_t>((i * 37 + 11) & 0xff) << 8;
+                const std::uint32_t b = static_cast<std::uint32_t>((i * 61 + 23) & 0xff);
+                src[static_cast<std::size_t>(i)] = x | r | g | b;
+            }
+        }
+
+        constexpr std::uint16_t kSentinel = 0xA55Au;
+        std::vector<std::uint16_t> outSimd(static_cast<std::size_t>(pixels) + 2u, kSentinel);
+        std::vector<std::uint16_t> outScalar(static_cast<std::size_t>(pixels) + 2u, kSentinel);
+
+        toRgb565(src.data(), outSimd.data(), pixels);
+        toRgb565Scalar(src.data(), outScalar.data(), pixels);
+
+        for (int i = 0; i < pixels; ++i)
+        {
+            INFO("i=" << i << " src=" << src[static_cast<std::size_t>(i)]);
+            REQUIRE(outSimd[static_cast<std::size_t>(i)] == outScalar[static_cast<std::size_t>(i)]);
+        }
+        CHECK(outSimd[static_cast<std::size_t>(pixels)] == kSentinel);
+        CHECK(outSimd[static_cast<std::size_t>(pixels) + 1u] == kSentinel);
+        CHECK(outScalar[static_cast<std::size_t>(pixels)] == kSentinel);
+        CHECK(outScalar[static_cast<std::size_t>(pixels) + 1u] == kSentinel);
+    }
 }
