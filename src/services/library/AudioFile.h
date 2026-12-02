@@ -29,6 +29,7 @@ public:
     virtual ~ByteSource() = default;
     virtual std::int64_t size() const noexcept = 0;
     virtual std::size_t read(std::int64_t offset, void* dst, std::size_t n) noexcept = 0;
+    virtual void releaseCache() noexcept {}
 };
 
 class MemorySource final : public ByteSource
@@ -65,6 +66,7 @@ public:
 
     std::int64_t size() const noexcept override { return size_; }
     std::size_t read(std::int64_t offset, void* dst, std::size_t n) noexcept override;
+    void releaseCache() noexcept override;
 
 private:
     FileSource() = default;

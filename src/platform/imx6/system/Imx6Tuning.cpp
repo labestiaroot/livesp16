@@ -137,7 +137,8 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
     }
     if (shared::settingBool(settings_, "lock_memory", true))
     {
-        // ERR-12: Linux 3.0.101 Vivante galcore dma_mmap/remap_pfn_range hits BUG_ON under MCL_FUTURE; unit has 0 swap.
+        // ERR-12: SwapTotal=0 and Vivante galcore dma_mmap/remap_pfn_range conflicts with monolithic/future page
+        // locking on Linux 3.0.101; lockCurrentMemory() performs surgical r-xp .text mlock via /proc/self/maps.
         r.text += base::os::lockCurrentMemory() ? "memory locked\n" : "memory lock refused\n";
     }
     if (r.realtimeGranted && shared::settingBool(settings_, "rt_watchdog", true))

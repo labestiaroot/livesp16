@@ -251,7 +251,25 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
             snd_pcm_prepare(c->pcm);
             snd_pcm_start(c->pcm);
         }
-    (void) base::os::lockCurrentMemory();
+    auto pinArena = [](void* ptr, std::size_t bytes) noexcept {
+        if (ptr == nullptr || bytes == 0)
+            return;
+        base::os::prefault(ptr, bytes);
+        (void) base::os::lockMemory(ptr, bytes);
+    };
+    pinArena(tdm_.data(), tdm_.size() * sizeof(std::int16_t));
+    pinArena(phonesBytes_.data(), phonesBytes_.size() * sizeof(std::int32_t));
+    pinArena(lineBytes_.data(), lineBytes_.size() * sizeof(std::int32_t));
+    pinArena(sendBytes_.data(), sendBytes_.size() * sizeof(std::int32_t));
+    pinArena(returnBytes_.data(), returnBytes_.size() * sizeof(std::int32_t));
+    if (format_.periodFrames > 0)
+    {
+        const std::size_t channelBytes = static_cast<std::size_t>(format_.periodFrames) * sizeof(float);
+        for (int c = 0; c < buffers_.inputCount(); ++c)
+            pinArena(buffers_.input(c), channelBytes);
+        for (int c = 0; c < buffers_.outputCount(); ++c)
+            pinArena(const_cast<float*>(buffers_.output(c)), channelBytes);
+    }
     auto t = base::threads::spawn(map_, base::threads::Role::Audio, [this] { run(); }, "audio");
     if (! t)
         return base::Result<void>::failure("The audio thread cannot start", t.error().detail);

@@ -491,6 +491,14 @@ std::size_t FileSource::read(std::int64_t offset, void* dst, std::size_t n) noex
 #endif
 }
 
+void FileSource::releaseCache() noexcept
+{
+#if (defined(__unix__) || defined(__linux__)) && defined(POSIX_FADV_DONTNEED) // lint-ok: POSIX posix_fadvise cache drop
+    if (fd_ >= 0)
+        (void) ::posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED);
+#endif
+}
+
 int bytesPerSample(PcmEncoding e) noexcept
 {
     switch (e)
