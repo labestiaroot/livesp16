@@ -391,3 +391,64 @@ TEST_CASE("lib.decoder: the header probe reads length, channels and rate without
     CHECK_FALSE(isAudioFileName("notes.txt"));
     CHECK_FALSE(isAudioFileName("kick.wav.json"));
 }
+
+TEST_CASE("lib.decoder: FileSource::AccessHint::Sequential matches Default bit-for-bit and releaseCache runs cleanly",
+          "[library][decoder]")
+{
+    Spec s;
+    s.container = Container::Wav;
+    s.encoding = PcmEncoding::S16;
+    s.channels = 2;
+    s.rate = 44100;
+    // 4096 stereo S16 frames (~16 KiB) exceeds FileSource::kHeadBytes (4096) so both head and pread paths run.
+    std::vector<std::vector<float>> src {libtest::noise(4096, 17), libtest::sine(4096, 440, 44100, 0.85)};
+    const auto wavBytes = libtest::encode(s, src);
+    REQUIRE(wavBytes.size() > FileSource::kHeadBytes);
+
+    libtest::TempDir tmp("seq");
+    const auto file = tmp / "sequential_parity.wav";
+    REQUIRE(libtest::writeFile(file, wavBytes));
+
+    auto defSrc = FileSource::open(file);
+    auto seqSrc = FileSource::open(file, FileSource::AccessHint::Sequential);
+    REQUIRE(defSrc.ok());
+    REQUIRE(seqSrc.ok());
+    REQUIRE(defSrc.value()->size() == static_cast<std::int64_t>(wavBytes.size()));
+    REQUIRE(seqSrc.value()->size() == defSrc.value()->size());
+
+    // Raw ByteSource::read() parity across head and tail offsets.
+    std::vector<unsigned char> rawDef(wavBytes.size()), rawSeq(wavBytes.size());
+    constexpr std::size_t kChunk = 1500;
+    for (std::size_t off = 0; off < wavBytes.size(); off += kChunk)
+    {
+        const std::size_t want = std::min(kChunk, wavBytes.size() - off);
+        REQUIRE(defSrc.value()->read(static_cast<std::int64_t>(off), rawDef.data() + off, want) == want);
+        REQUIRE(seqSrc.value()->read(static_cast<std::int64_t>(off), rawSeq.data() + off, want) == want);
+    }
+    CHECK(rawDef == wavBytes);
+    CHECK(rawSeq == rawDef);
+
+    // Full Decoder::decode() bit-for-bit parity.
+    DecodeReport repDef, repSeq;
+    auto decDef = Decoder::decode(*defSrc.value(), 44100, repDef);
+    auto decSeq = Decoder::decode(*seqSrc.value(), 44100, repSeq);
+    REQUIRE(decDef.ok());
+    REQUIRE(decSeq.ok());
+    const auto& bufDef = *decDef.value().buffer;
+    const auto& bufSeq = *decSeq.value().buffer;
+    REQUIRE(bufSeq.frames == bufDef.frames);
+    REQUIRE(bufSeq.channels == bufDef.channels);
+    REQUIRE(bufSeq.sampleRate == bufDef.sampleRate);
+    CHECK(bufSeq.contentId == bufDef.contentId);
+    for (int c = 0; c < bufDef.channels; ++c)
+    {
+        CHECK(std::memcmp(bufSeq.ch[c], bufDef.ch[c], static_cast<std::size_t>(bufDef.frames) * sizeof(float)) == 0);
+    }
+
+    // releaseCache() executes cleanly and leaves the FileSource usable.
+    seqSrc.value()->releaseCache();
+    defSrc.value()->releaseCache();
+    unsigned char hdr[12] {};
+    REQUIRE(seqSrc.value()->read(0, hdr, sizeof(hdr)) == sizeof(hdr));
+    CHECK(std::memcmp(hdr, "RIFF", 4) == 0);
+}

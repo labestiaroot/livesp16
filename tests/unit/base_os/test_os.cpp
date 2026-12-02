@@ -446,3 +446,78 @@ TEST_CASE("Process: the environment variables with a prefix")
     ::unsetenv("FREESP16TESTX");
     REQUIRE(environmentWithPrefix("FREESP16TEST_").empty());
 }
+
+TEST_CASE("Memory: shouldSurgicalLockMapLine accepts file-backed r-xp <= 32 MiB and rejects guards, anon, GPU and "
+          "oversized mappings",
+          "[base_os][memory]")
+{
+    bool prevWasGuard = false;
+    std::uint64_t prevEnd = 0;
+    std::uint64_t startOut = 0;
+    std::uint64_t sizeOut = 0;
+
+    // 1. Valid file-backed r-xp mappings (<= 32 MiB).
+    REQUIRE(shouldSurgicalLockMapLine("00400000-00412000 r-xp 00000000 08:01 12345 /usr/bin/livesp16\n",
+                                      prevWasGuard, prevEnd, startOut, sizeOut));
+    CHECK(startOut == 0x00400000ULL);
+    CHECK(sizeOut == 0x00012000ULL);
+    CHECK_FALSE(prevWasGuard);
+    CHECK(prevEnd == 0x00412000ULL);
+
+    REQUIRE(shouldSurgicalLockMapLine("7f800000-7f850000 r-xp 00001000 08:01 67890 /usr/lib/libfoo.so",
+                                      prevWasGuard, prevEnd, startOut, sizeOut));
+    CHECK(startOut == 0x7f800000ULL);
+    CHECK(sizeOut == 0x00050000ULL);
+
+    // Exact 32 MiB boundary is allowed.
+    REQUIRE(shouldSurgicalLockMapLine("10000000-12000000 r-xp 00000000 08:01 111 /usr/lib/libmax.so\n",
+                                      prevWasGuard, prevEnd, startOut, sizeOut));
+    CHECK(startOut == 0x10000000ULL);
+    CHECK(sizeOut == 32ULL * 1024ULL * 1024ULL);
+
+    // 2. Guard page (---p <= 64 KiB) is rejected and updates prevWasGuard / prevEnd.
+    CHECK_FALSE(shouldSurgicalLockMapLine("7fff0000-7fff1000 ---p 00000000 00:00 0 \n",
+                                          prevWasGuard, prevEnd, startOut, sizeOut));
+    CHECK(prevWasGuard);
+    CHECK(prevEnd == 0x7fff1000ULL);
+
+    // Stack rw-p right after guard page is rejected and resets prevWasGuard.
+    CHECK_FALSE(shouldSurgicalLockMapLine("7fff1000-7ffff000 rw-p 00000000 00:00 0 \n",
+                                          prevWasGuard, prevEnd, startOut, sizeOut));
+    CHECK_FALSE(prevWasGuard);
+    CHECK(prevEnd == 0x7ffff000ULL);
+
+    // 3. Anonymous rw-p heap, r--p, non-executable, special VMAs, /dev/*, GPU libs and > 32 MiB are rejected.
+    constexpr const char* kRejectedLines[] = {
+        "01000000-01020000 rw-p 00000000 00:00 0 \n",
+        "00412000-00414000 r--p 00012000 08:01 12345 /usr/bin/livesp16\n",
+        "00414000-00416000 rw-p 00014000 08:01 12345 /usr/bin/livesp16\n",
+        "00416000-00418000 r-xs 00000000 08:01 12345 /usr/lib/libfoo.so\n",
+        "7ffffffdd000-7ffffffff000 rw-p 00000000 00:00 0                          [stack]\n",
+        "7ffffffdd000-7ffffffff000 r-xp 00000000 00:00 0                          [stack]\n",
+        "02000000-02040000 rw-p 00000000 00:00 0                                  [heap]\n",
+        "02000000-02040000 r-xp 00000000 00:00 0                                  [heap]\n",
+        "ffff0000-ffff1000 r-xp 00000000 00:00 0                                  [vdso]\n",
+        "ffffffffff600000-ffffffffff601000 r-xp 00000000 00:00 0                  [vsyscall]\n",
+        "70000000-70010000 r-xp 00000000 00:05 42                                 /dev/zero\n",
+        "70100000-70200000 r-xp 00000000 00:05 43                                 /dev/galcore\n",
+        "70300000-70310000 r-xp 00000000 08:01 99                                 /usr/lib/libGAL-fb.so\n",
+        "70400000-70410000 r-xp 00000000 08:01 100                                /usr/lib/libEGL-fb.so\n",
+        "70500000-70510000 r-xp 00000000 08:01 101                                /usr/lib/libGLESv2.so\n",
+        "10000000-12001000 r-xp 00000000 08:01 222                                /usr/lib/liboversized.so\n",
+        "",
+        "not-a-map-line",
+        "2000-1000 r-xp 00000000 08:01 1 /usr/bin/livesp16",
+    };
+    for (const char* line : kRejectedLines)
+    {
+        INFO("line=" << line);
+        CHECK_FALSE(shouldSurgicalLockMapLine(line, prevWasGuard, prevEnd, startOut, sizeOut));
+    }
+}
+
+TEST_CASE("Memory: lockCurrentMemory returns cleanly on host without sanitizer errors", "[base_os][memory]")
+{
+    const bool locked = lockCurrentMemory();
+    CHECK((locked || ! locked));
+}

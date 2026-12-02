@@ -250,3 +250,91 @@ TEST_CASE("imx6 strip: contact, moves and release from the 4-byte CDC frames")
     CHECK((! e.contact && e.position == 90));
     CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
 }
+
+TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, release and idle", "[imx6][strip]")
+{
+    auto frame = [](int position, bool contact) {
+        const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
+        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+    };
+
+    StripDecoder d;
+    hal::StripEvent e {};
+
+    // Inactive, no contact -> false.
+    CHECK_FALSE(d.wouldEmit(frame(20, false).data()));
+
+    // Initial contact -> true; decode consumes it, then repeated identical frame -> false.
+    CHECK(d.wouldEmit(frame(25, true).data()));
+    REQUIRE(d.decode(frame(25, true).data(), 1, e));
+    CHECK((e.contact && e.position == 25));
+    CHECK_FALSE(d.wouldEmit(frame(25, true).data()));
+    CHECK_FALSE(d.decode(frame(25, true).data(), 2, e));
+
+    // Move while maintaining contact -> true.
+    CHECK(d.wouldEmit(frame(64, true).data()));
+    REQUIRE(d.decode(frame(64, true).data(), 3, e));
+    CHECK((e.contact && e.position == 64));
+    CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
+
+    // Release (contact == false while previously touched) -> true, then second no-contact frame -> false.
+    CHECK(d.wouldEmit(frame(0, false).data()));
+    REQUIRE(d.decode(frame(0, false).data(), 4, e));
+    CHECK((! e.contact && e.position == 64));
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
+
+    // reset() returns to inactive state without emitting on no-contact frames.
+    REQUIRE(d.decode(frame(50, true).data(), 6, e));
+    d.reset();
+    CHECK_FALSE(d.wouldEmit(frame(50, false).data()));
+    CHECK(d.wouldEmit(frame(50, true).data()));
+}
+
+TEST_CASE("imx6 lamps: hasPending reflects initial state, quiet/same-frame publish, distinct publish, HardMute and Standby",
+          "[imx6][lamps]")
+{
+    LampSchedule s;
+    TxFrame out, lit, other;
+    lit.setLamp(hal::Control::Rec, {255, 0, 0}, 255);
+    lit.finish();
+    other.setLamp(hal::Control::Play, {0, 255, 0}, 255);
+    other.finish();
+
+    std::int64_t wait = 0;
+
+    // True initially (!sentOnce_), then false once take() emits the initial frame.
+    CHECK(s.hasPending());
+    REQUIRE(s.take(0, out, wait));
+    CHECK_FALSE(s.hasPending());
+
+    // Remains false in silence and after publishing the exact same frame already emitted.
+    CHECK_FALSE(s.take(5 * kMs, out, wait));
+    CHECK_FALSE(s.hasPending());
+    s.publish(out);
+    CHECK_FALSE(s.take(6 * kMs, out, wait));
+    CHECK_FALSE(s.hasPending());
+
+    // Distinct publish sets pending true until emitted after kMinGapNs.
+    s.publish(lit);
+    CHECK(s.hasPending());
+    CHECK_FALSE(s.take(8 * kMs, out, wait));
+    CHECK(s.hasPending());
+    REQUIRE(s.take(15 * kMs, out, wait));
+    CHECK_FALSE(s.hasPending());
+
+    // setHardMute(true) sets pending true immediately, cleared by take().
+    s.setHardMute(true);
+    CHECK(s.hasPending());
+    REQUIRE(s.take(26 * kMs, out, wait));
+    CHECK_FALSE(s.hasPending());
+
+    // enterStandby() sets pending true immediately, cleared by take(); subsequent publish() is ignored.
+    s.enterStandby();
+    CHECK(s.hasPending());
+    REQUIRE(s.take(40 * kMs, out, wait));
+    CHECK_FALSE(s.hasPending());
+    s.publish(other);
+    CHECK_FALSE(s.hasPending());
+}
