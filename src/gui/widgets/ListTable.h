@@ -6,6 +6,7 @@
 // whatever the list length.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <cstdint>
@@ -42,7 +43,7 @@ struct ListTableModel
 class ListTable
 {
 public:
-    static constexpr RectF kPanel{224, 152, 1040, 456};
+    static constexpr RectF kPanel{224, layout::contentTop, 1040, layout::contentH};
     static constexpr float kRowY0 = 200, kRowH = 44;
     static constexpr int kVisible = 9;
     static void draw(DrawList&, const UiContext&, const ListTableModel&);

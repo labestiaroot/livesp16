@@ -36,7 +36,8 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 constexpr float kX = 16, kW = 1248, kListY = 200, kRowH = 44;
-constexpr int kVisible = 9;
+constexpr int kVisible = static_cast<int>((L::contentBottom - kListY) / kRowH); // 9 rows
+constexpr float kBarY = 204, kBarH = L::contentBottom - 4 - kBarY;             // the scrollbar's track
 
 struct Row
 {
@@ -81,10 +82,10 @@ public:
         }
         if (static_cast<int>(rows_.size()) > kVisible)
         {
-            const float h = 400.0f * kVisible / static_cast<float>(rows_.size());
-            const float y = 204 + (400.0f - h) * static_cast<float>(first_) /
-                                      static_cast<float>(std::max(1, static_cast<int>(rows_.size()) - kVisible));
-            dl.fill({1256, 204, 4, 400}, p.surface2, 2);
+            const float h = kBarH * kVisible / static_cast<float>(rows_.size());
+            const float y = kBarY + (kBarH - h) * static_cast<float>(first_) /
+                                        static_cast<float>(std::max(1, static_cast<int>(rows_.size()) - kVisible));
+            dl.fill({1256, kBarY, 4, kBarH}, p.surface2, 2);
             dl.fill({1256, y, 4, h}, p.surface3, 2);
         }
     }

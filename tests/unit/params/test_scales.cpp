@@ -48,7 +48,7 @@ int reference(int scale, int pad, int keyShift, int window)
     for (int oct = 1; oct < 13; ++oct)
         for (auto it = iv.rbegin(); it != iv.rend(); ++it)
             below.push_back(-oct * 12 + *it); // degree −1, −2, …
-    const int d = pad + sc::kPads * window;
+    const int d = pad + window;
     const int semis = d >= 0 ? above[static_cast<std::size_t>(d)] : below[static_cast<std::size_t>(-d - 1)];
     return semis + keyShift;
 }
@@ -110,16 +110,17 @@ TEST_CASE("scales: every scale × key shift × window matches the reference tabl
                     }
                 }
             }
-    CHECK(cases == sc::kScales * 25 * 5 * sc::kPads);
+    CHECK(cases == sc::kScales * 25 * (sc::kMaxWindow - sc::kMinWindow + 1) * sc::kPads);
     // Pad 1 (bottom-left) is the root = the sample's pitch; chromatic rises a semitone per pad.
     for (int pad = 0; pad < sc::kPads; ++pad)
         CHECK(sc::padSemitones(pad, sc::kScaleMasks[0], 0, 0) == pad);
     CHECK(sc::padSemitones(7, sc::kScaleMasks[1], 0, 0) == 12); // major: pad 8 = the octave
     CHECK(sc::padSemitones(0, sc::kScaleMasks[1], 3, 0) == 3);  // key shift moves the root
-    CHECK(sc::padSemitones(0, sc::kScaleMasks[0], 0, 1) == sc::kPads); // next window: one page of degrees up
-    CHECK(sc::padSemitones(sc::kPads - 1, sc::kScaleMasks[0], 0, -1) == -1);
+    CHECK(sc::padSemitones(0, sc::kScaleMasks[0], 0, 1) == 1); // AREA +1: one degree up
+    CHECK(sc::padSemitones(0, sc::kScaleMasks[1], 0, -12) == -20); // the stock's −12 on a major scale: 12 degrees down
+    CHECK(sc::padSemitones(sc::kPads - 1, sc::kScaleMasks[0], 0, -16) == -1);
     // Out-of-range inputs are clamped, never undefined.
-    CHECK(sc::padSemitones(99, sc::kScaleMasks[0], 99, 99) == sc::padSemitones(sc::kPads - 1, sc::kScaleMasks[0], 12, 2));
+    CHECK(sc::padSemitones(99, sc::kScaleMasks[0], 99, 99) == sc::padSemitones(sc::kPads - 1, sc::kScaleMasks[0], 12, sc::kMaxWindow));
 }
 
 TEST_CASE("scales: root pads and MIDI-track notes (PAD-013, PAD-020)", "[scales]")
@@ -130,7 +131,9 @@ TEST_CASE("scales: root pads and MIDI-track notes (PAD-013, PAD-020)", "[scales]
     CHECK_FALSE(sc::isRootPad(1, sc::kScaleMasks[1], 0));
     CHECK(sc::isRootPad(0, sc::kScaleMasks[0], 0));
     CHECK(sc::isRootPad(12, sc::kScaleMasks[0], 0));
-    CHECK(sc::isRootPad(8, sc::kScaleMasks[0], 1)); // degree 24
+    CHECK(sc::isRootPad(8, sc::kScaleMasks[0], 4)); // degree 12
+    CHECK(sc::isRootPad(12, sc::kScaleMasks[0], -12)); // the stock's AREA −12: pads 1 and 13 are roots
+    CHECK(sc::isRootPad(0, sc::kScaleMasks[0], -12));
     for (int s = 0; s < sc::kScales; ++s)
         for (int w = sc::kMinWindow; w <= sc::kMaxWindow; ++w)
             for (int pad = 0; pad < sc::kPads; ++pad)
@@ -138,8 +141,8 @@ TEST_CASE("scales: root pads and MIDI-track notes (PAD-013, PAD-020)", "[scales]
                 const int want = reference(s, pad, 0, w) + 60;
                 CHECK(sc::midiPadNote(pad, sc::scaleMask(s), 60, w) == (want < 0 ? 0 : (want > 127 ? 127 : want)));
             }
-    CHECK(sc::midiPadNote(sc::kPads - 1, sc::kScaleMasks[0], 127, 2) == 127);
-    CHECK(sc::midiPadNote(0, sc::kScaleMasks[0], 0, -2) == 0);
+    CHECK(sc::midiPadNote(sc::kPads - 1, sc::kScaleMasks[0], 127, sc::kMaxWindow) == 127);
+    CHECK(sc::midiPadNote(0, sc::kScaleMasks[0], 0, sc::kMinWindow) == 0);
 }
 
 TEST_CASE("scales: degreeOf inverts degreeSemitones; a note outside the scale has no degree", "[scales]")

@@ -45,6 +45,7 @@ app_unit_tests(model DEPS app::model)
 app_unit_tests(params DEPS app::params)
 app_unit_tests(edit DEPS app::edit)
 app_unit_tests(dsp DEPS app::dsp)
+app_unit_tests(presets DEPS app::presets)
 app_unit_tests(fx DEPS app::fx)
 app_unit_tests(engine DEPS app::engine)
 app_unit_tests(midi DEPS app::midi app::platform_shared)
@@ -80,6 +81,7 @@ endfunction()
 app_clap_fixture(clap_effect_fixture fixtures/clap/EffectFixture.cpp)
 app_clap_fixture(clap_behaviour_fixture fixtures/clap/BehaviourFixture.cpp)
 app_clap_fixture(clap_delay_fixture fixtures/clap/DelayFixture.cpp)
+app_clap_fixture(clap_screen1_fixture fixtures/clap/Screen1Fixture.cpp)
 app_clap_fixture(clap_crash_fixture fixtures/clap/BadFixture.cpp)
 target_compile_definitions(clap_crash_fixture PRIVATE FIXTURE_CRASH=1)
 app_clap_fixture(clap_hang_fixture fixtures/clap/BadFixture.cpp)
@@ -96,10 +98,17 @@ endif()
 app_unit_tests(plugin DEPS app::plugin)
 if(TARGET tests_plugin)
     add_dependencies(tests_plugin clap_effect_fixture clap_behaviour_fixture sp16_example_synth clap_crash_fixture
-                     clap_delay_fixture clap_hang_fixture clap_probe_tool)
+                     clap_delay_fixture clap_hang_fixture clap_probe_tool clap_screen1_fixture)
     target_compile_definitions(tests_plugin PRIVATE CLAP_PROBE_TOOL="$<TARGET_FILE:clap_probe_tool>")
     target_include_directories(tests_plugin PRIVATE ${PROJECT_SOURCE_DIR}/sdk/sp16-clap/example)
     target_compile_definitions(tests_plugin PRIVATE CLAP_FIXTURE_DIR="${APP_CLAP_FIXTURE_DIR}")
+    # The sp16plugins conformance plug-in (github.com/hdslave/sp16plugins, conformance/), built outside this tree:
+    # tests/unit/plugin/test_sp16plugins_conformance drives it through the host and reads its report (the report's
+    # header is vendored in third_party/sp16plugins). Empty: the test looks at $SP16PLUGINS_CONFORMANCE_CLAP, else
+    # it skips.
+    set(SP16PLUGINS_CONFORMANCE_CLAP "" CACHE FILEPATH "sp16plugins-conformance.clap for the host conformance test")
+    target_include_directories(tests_plugin SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/sp16plugins/include)
+    target_compile_definitions(tests_plugin PRIVATE SP16PLUGINS_CONFORMANCE_CLAP="${SP16PLUGINS_CONFORMANCE_CLAP}")
 endif()
 
 # GUI snapshots (tests/snapshot): v2's frames against v1's (tests/snapshot/v1/*.dl), pixel for pixel.
@@ -114,10 +123,13 @@ catch_discover_tests(tests_snapshot TEST_PREFIX "snapshot: " DISCOVERY_MODE ${AP
                      PROPERTIES LABELS "snapshot")
 app_unit_tests(app DEPS app::app)
 if(TARGET tests_app AND TARGET clap_probe_tool)
-    # app/PluginHost mounts the CLAP test plug-in through the scanner's probe.
-    add_dependencies(tests_app clap_behaviour_fixture clap_probe_tool)
+    # app/PluginHost mounts the CLAP test plug-ins through the scanner's probe (an instrument, the effects; the SDK's
+    # example synth: remote controls and a screen; the org.sixteen.screen/1 fixture: a knob bank; for the PLUGIN page).
+    add_dependencies(tests_app clap_behaviour_fixture clap_effect_fixture sp16_example_synth clap_screen1_fixture
+                     clap_probe_tool)
     target_compile_definitions(tests_app PRIVATE CLAP_PROBE_TOOL="$<TARGET_FILE:clap_probe_tool>"
                                                  CLAP_FIXTURE_DIR="${APP_CLAP_FIXTURE_DIR}")
+    target_include_directories(tests_app PRIVATE ${PROJECT_SOURCE_DIR}/sdk/sp16-clap/example)
 endif()
 if(APP_PLATFORM STREQUAL "headless")
     app_unit_tests(platform_headless DEPS app::app)

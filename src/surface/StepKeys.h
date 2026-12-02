@@ -13,7 +13,9 @@
 //   step entry       no mode on and the screen does not take the step keys: a short press of step key n toggles a
 //                    trigger of the selected track on step (bar × 16 + n) of the current pattern (SEQ-040). Holding the
 //                    key and turning a knob writes a lock instead (the shell's UID-166); its release then does not
-//                    toggle. The BAR keys choose the bar the step keys show.
+//                    toggle. The BAR keys choose the bar the step keys show (the shell's: ShellPort::shownBar).
+//   precedence       a SCENE / PATTERN / length mode owns the step and BAR keys even on a screen that takes them
+//                    (SEQUENCE): the keys change patterns everywhere, as their lamps show.
 //
 // Message thread.
 #pragma once
@@ -51,7 +53,7 @@ public:
     bool ownsStepKeys() const noexcept { return mode_ != KeyMode::Off; }
     bool patternHeld() const noexcept { return patternDown_; }
     int heldStep() const noexcept { return heldStep_; }
-    int shownBar() const noexcept { return shownBar_; } // 1–4
+    int shownBar() const; // 1–4, inside the pattern length
     int shownScene() const noexcept;
 
     // The step, SCENE / PATTERN and BAR key lamps (playStep: 0-based step of the current pattern, −1 = not playing).
@@ -69,7 +71,6 @@ private:
     int chosenScene_ = 0;
     bool patternDown_ = false, patternUsed_ = false;
     int heldStep_ = 0; // step entry: the key held (1–16), 0 = none
-    bool lockWritten_ = false;
-    int shownBar_ = 1;
+    bool lockWritten_ = false, added_ = false; // added_: the held key's press set its trigger
 };
 } // namespace surface

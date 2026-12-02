@@ -211,4 +211,9 @@ private:
 
 // What the bus does with every command: its inverse against the state before it, then apply (groups child by child).
 std::unique_ptr<Command> applyAndInvert(Command&, model::Project&);
+
+// The sub-trees `cmd` exchanges whole (its Exchange commands, also inside groups): each one's slot change
+// (Structure::Scene for a scene, Structure::Track for a track, …) is added to `out`. A paste, a swap, a reset, an
+// import and their inverses replace a scene or a track this way; value edits (SetValue, SetParam) do not.
+void collectExchanged(const Command& cmd, ChangeSet& out);
 } // namespace edit

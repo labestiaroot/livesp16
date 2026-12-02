@@ -1,0 +1,122 @@
+// Live telemetry snapshot (H-6): writes /tmp/livesp16/telemetry.json every 1 s in tmpfs and copies it to the USB
+// stick only on clean exit. Header-only, message-thread only (never call from audio thread).
+#pragma once
+
+#include "base/os/Cpu.h"
+#include "base/os/Memory.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace app
+{
+inline constexpr const char* kTelemetryTmpPath = "/tmp/livesp16/telemetry.json";
+
+struct TelemetrySnapshot
+{
+    std::array<int, 4> cores {0, 0, 0, 0};
+    int cpuOverall = 0;
+    float dspLoad = -1.0f;
+    std::uint64_t xruns = 0;
+    int periodFrames = 0;
+    std::uint64_t rssKb = 0;
+    double tempC = -1.0;
+    int scene = 1;
+    int pattern = 1;
+};
+
+inline std::uint64_t readRssKb() noexcept
+{
+    std::ifstream in("/proc/self/statm");
+    std::uint64_t sizePages = 0, rssPages = 0;
+    if (! (in >> sizePages >> rssPages))
+        return 0;
+    const std::size_t pageBytes = base::os::pageSize();
+    return (rssPages * static_cast<std::uint64_t>(pageBytes)) / 1024u;
+}
+
+inline double readSocTempC() noexcept
+{
+    std::ifstream in("/sys/class/thermal/thermal_zone0/temp");
+    long milliC = 0;
+    if (! (in >> milliC))
+        return -1.0;
+    return static_cast<double>(milliC) / 1000.0;
+}
+
+inline bool writeTelemetryJson(const std::filesystem::path& path, const TelemetrySnapshot& s) noexcept
+{
+    std::error_code ec;
+    if (path.has_parent_path())
+        std::filesystem::create_directories(path.parent_path(), ec);
+    const std::filesystem::path tmp = path.string() + ".tmp";
+    std::FILE* f = std::fopen(tmp.c_str(), "w");
+    if (f == nullptr)
+        return false;
+    const double dspPct =
+        (s.dspLoad >= 0.0f && std::isfinite(s.dspLoad)) ? std::clamp(static_cast<double>(s.dspLoad) * 100.0, 0.0, 999.0) : -1.0;
+    char tempBuf[32];
+    if (s.tempC >= 0.0 && std::isfinite(s.tempC))
+        std::snprintf(tempBuf, sizeof tempBuf, "%.1f", s.tempC);
+    else
+        std::snprintf(tempBuf, sizeof tempBuf, "null");
+    const int n = std::fprintf(
+        f,
+        "{\n"
+        "  \"c0\": %d,\n"
+        "  \"c1\": %d,\n"
+        "  \"c2\": %d,\n"
+        "  \"c3\": %d,\n"
+        "  \"cpu_pct\": %d,\n"
+        "  \"dsp_load_pct\": %.1f,\n"
+        "  \"xruns\": %llu,\n"
+        "  \"period_frames\": %d,\n"
+        "  \"rss_kb\": %llu,\n"
+        "  \"temp_c\": %s,\n"
+        "  \"scene\": %d,\n"
+        "  \"pattern\": %d\n"
+        "}\n",
+        s.cores[0], s.cores[1], s.cores[2], s.cores[3], s.cpuOverall, dspPct,
+        static_cast<unsigned long long>(s.xruns), s.periodFrames, static_cast<unsigned long long>(s.rssKb), tempBuf,
+        s.scene, s.pattern);
+    const bool ok = n > 0 && std::fflush(f) == 0;
+    if (std::fclose(f) != 0 || ! ok)
+    {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    std::filesystem::rename(tmp, path, ec);
+    if (ec)
+    {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+inline bool copyTelemetryToStick(const std::filesystem::path& src, const std::string& stickDir) noexcept
+{
+    if (stickDir.empty())
+        return false;
+    std::error_code ec;
+    if (! std::filesystem::exists(src, ec))
+        return false;
+    const std::filesystem::path dst = std::filesystem::path(stickDir) / "livesp16-telemetry.json";
+    const std::filesystem::path tmp = dst.string() + ".tmp";
+    if (! std::filesystem::copy_file(src, tmp, std::filesystem::copy_options::overwrite_existing, ec))
+        return false;
+    std::filesystem::rename(tmp, dst, ec);
+    if (ec)
+    {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+} // namespace app

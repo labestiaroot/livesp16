@@ -82,7 +82,8 @@ struct MotionPart
             if (spec == nullptr)
                 continue;
             const bool midiKey = spec->key.substr(0, 5) == "midi.";
-            if (midiKey != midi)
+            const bool chordNote = s >= static_cast<int>(model::LockSlot::Note2) && s <= static_cast<int>(model::LockSlot::Note4);
+            if (midiKey != midi || (chordNote && track.type == model::TrackType::As1)) // AS-1 plays one note
                 continue;
             slots.push_back({s, spec->key, spec->group});
         }

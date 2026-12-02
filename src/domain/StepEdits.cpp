@@ -189,24 +189,4 @@ std::uint64_t lockedSlots(const model::Pattern& p, int track, std::uint64_t* ste
         *steps = at;
     return slots;
 }
-
-bool toggleStep(edit::CommandBus& bus, TrackPattern at, int step, model::Trig entry)
-{
-    if (step < 0 || step >= base::kStepsPerPattern)
-        return false;
-    const auto& now = patternOf(bus.project(), at);
-    model::Pattern next = now;
-    const auto t = static_cast<std::size_t>(at.track & (base::kTracks - 1));
-    auto& c = next.cells[t][static_cast<std::size_t>(step)];
-    const bool set = c.empty();
-    if (set)
-    {
-        c = model::StepCell {};
-        c.trig = entry == model::Trig::Off ? model::Trig::Full : entry;
-    }
-    else
-        clearSteps(next, at.track, std::uint64_t {1} << step);
-    commit(bus, at, std::move(next), "STEP", edit::Coalesce::No);
-    return set;
-}
 } // namespace domain

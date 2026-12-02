@@ -101,7 +101,7 @@ inline void drawInputMeter(DrawList& dl, const UiContext& ctx, const InputLevel&
     Meter::drawColumn(dl, ctx, 224, m);
     if (thresholdDb > -120.0f)
     {
-        const float y = meterY(std::max(thresholdDb, -50.0f), 184, 600);
+        const float y = meterY(std::max(thresholdDb, -50.0f), Meter::kBusTop, Meter::kBusBottom);
         dl.fill({224 + Meter::kColCentre - 12, y - 0.5f, 24, 1}, ctx.palette.warn);
     }
     if (clip)

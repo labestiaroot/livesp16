@@ -13,11 +13,14 @@ using params::ParamId;
 
 namespace
 {
-base::Scope at(int s, int t) { return base::Scope::ofTrack(base::SceneIndex {s}, base::TrackIndex {t}); }
+base::Scope at(int s, int t)
+{
+    return base::Scope::ofTrack(base::SceneIndex{s}, base::TrackIndex{t});
+}
 
 edit::StepAt step(int s, int p, int t, int i)
 {
-    return {base::SceneIndex {s}, base::PatternIndex {p}, base::TrackIndex {t}, i};
+    return {base::SceneIndex{s}, base::PatternIndex{p}, base::TrackIndex{t}, i};
 }
 
 // A bus with a hand-driven clock.
@@ -25,7 +28,10 @@ struct Fixture
 {
     double now = 0.0;
     CommandBus bus;
-    Fixture() { bus.setClock([this] { return now; }); }
+    Fixture()
+    {
+        bus.setClock([this] { return now; });
+    }
     void set(ParamId id, base::Scope scope, double v) { bus.execute(std::make_unique<SetParam>(id, scope, v)); }
     const model::Track& track(int s, int t) const
     {
@@ -112,7 +118,7 @@ TEST_CASE("edit: a group is one undo step, inner inverses merge", "[edit]")
     f.bus.beginGroup("RECORD");
     for (int v = 0; v < 50; ++v)
         f.set(ParamId::TrackPan, at(0, 0), v - 25);
-    f.bus.execute(std::make_unique<edit::SetStepCell>(step(0, 0, 0, 3), model::StepCell {model::Trig::Full, 90, 0, 0}));
+    f.bus.execute(std::make_unique<edit::SetStepCell>(step(0, 0, 0, 3), model::StepCell{model::Trig::Full, 90, 0, 0}));
     CHECK(f.bus.undoLabel() == "RECORD");
     CHECK(f.bus.dirty());
     f.bus.endGroup();
@@ -142,7 +148,7 @@ TEST_CASE("edit: step locks set, change and clear, all undoable", "[edit]")
     Fixture f;
     const auto s = step(2, 5, 7, 12);
     using Lock = edit::SetStepLock::Lock;
-    f.bus.execute(std::make_unique<edit::SetStepLock>(s, model::LockSlot::Volume, Lock {300, model::LockChange::Hold}));
+    f.bus.execute(std::make_unique<edit::SetStepLock>(s, model::LockSlot::Volume, Lock{300, model::LockChange::Hold}));
     const auto& pattern = f.bus.project().scenes[2].patterns[5];
     REQUIRE(pattern.lock(12, 7, model::LockSlot::Volume) != nullptr);
     CHECK(pattern.lock(12, 7, model::LockSlot::Volume)->value == 127); // clamped to VOLUME's range
@@ -164,10 +170,10 @@ TEST_CASE("edit: exchanging a sub-tree undoes bit-exactly and charges its size",
     track->name = std::string(5000, 'x');
     track->motion.push_back({"track.pan", 0, std::vector<model::MotionPoint>(100), {}});
     const auto before = f.bus.project().scenes[4].tracks[9];
-    f.bus.execute(edit::makeExchange("LOAD TRACK", edit::trackSlot(base::SceneIndex {4}, base::TrackIndex {9}),
-                                     std::move(track)));
+    f.bus.execute(
+        edit::makeExchange("LOAD TRACK", edit::trackSlot(base::SceneIndex{4}, base::TrackIndex{9}), std::move(track)));
     CHECK(f.track(4, 9).name.size() == 5000);
-    CHECK(f.bus.history().bytes() < 2000); // holds the small old track
+    CHECK(f.bus.history().bytes() < 3000); // holds the small old track (not the 5000-byte name)
     f.bus.undo();
     CHECK(f.track(4, 9) == before);
     CHECK(f.bus.history().bytes() > 5000 + 100 * sizeof(model::MotionPoint)); // the redo holds the big one
@@ -201,7 +207,7 @@ TEST_CASE("edit: changes reach the hook at once and observers batched", "[edit]"
     for (int i = 0; i < 5; ++i)
         f.set(ParamId::TrackVolume, at(3, 3), i);
     f.set(ParamId::ProjectTempo, base::Scope::project(), 99);
-    f.bus.execute(std::make_unique<edit::SetStepCell>(step(3, 1, 3, 0), model::StepCell {model::Trig::Half, 1, 0, 0}));
+    f.bus.execute(std::make_unique<edit::SetStepCell>(step(3, 1, 3, 0), model::StepCell{model::Trig::Half, 1, 0, 0}));
     CHECK(hookCalls == 7);
     CHECK(seen.empty());
     f.bus.flush();
@@ -244,7 +250,8 @@ TEST_CASE("edit: replacing the project clears the history", "[edit]")
     Fixture f;
     f.set(ParamId::TrackVolume, at(0, 0), 1);
     int projectChanges = 0;
-    auto sub = f.bus.subscribe([&](const edit::ChangeSet& c) { projectChanges += c.touches(edit::Structure::Project); });
+    auto sub =
+        f.bus.subscribe([&](const edit::ChangeSet& c) { projectChanges += c.touches(edit::Structure::Project); });
     auto next = model::newProject();
     next->settings.tempo = 140;
     f.bus.replaceProject(std::move(next));
@@ -278,16 +285,18 @@ TEST_CASE("edit: random edits all undo to the start and redo to the end, exactly
                     step(scope.scene.value(), static_cast<int>(rng() % 16), scope.track.value(),
                          static_cast<int>(rng() % 64)),
                     static_cast<model::LockSlot>(rng() % model::kLockSlotCount),
-                    rng() % 3 == 0 ? std::nullopt : std::optional<edit::SetStepLock::Lock> {{v, {}}}));
+                    rng() % 3 == 0 ? std::nullopt : std::optional<edit::SetStepLock::Lock>{{v, {}}}));
                 break;
             case 1:
                 f.bus.execute(std::make_unique<edit::SetStepCell>(
                     step(scope.scene.value(), static_cast<int>(rng() % 16), scope.track.value(),
                          static_cast<int>(rng() % 64)),
-                    model::StepCell {static_cast<model::Trig>(rng() % 4), static_cast<std::uint8_t>(1 + rng() % 127),
-                                     0, 0}));
+                    model::StepCell{static_cast<model::Trig>(rng() % 4), static_cast<std::uint8_t>(1 + rng() % 127), 0,
+                                    0}));
                 break;
-            default: f.bus.execute(std::make_unique<SetParam>(s.id, scope, v)); break;
+            default:
+                f.bus.execute(std::make_unique<SetParam>(s.id, scope, v));
+                break;
             }
             ++edits;
         }
@@ -302,4 +311,75 @@ TEST_CASE("edit: random edits all undo to the start and redo to the end, exactly
         CHECK(f.bus.project() == *end);
         CHECK(edits == 400);
     }
+}
+
+TEST_CASE("edit: the guard refuses a command before it runs, and holds back the undo or redo it refuses", "[edit]")
+{
+    Fixture f;
+    const edit::Command* seen = nullptr;
+    bool refuse = false;
+    f.bus.setGuard(
+        [&](const edit::Command& c)
+        {
+            seen = &c;
+            return refuse;
+        });
+    const auto before = f.track(2, 3).name;
+    const auto slot = edit::trackSlot(base::SceneIndex{2}, base::TrackIndex{3});
+    auto renamed = std::make_unique<model::Track>(f.track(2, 3));
+    renamed->name = "KICK";
+    REQUIRE(f.bus.execute(edit::makeExchange("PASTE TRACK", slot, std::move(renamed))));
+    CHECK(f.track(2, 3).name == "KICK");
+
+    refuse = true;
+    auto other = std::make_unique<model::Track>(f.track(2, 3));
+    other->name = "SNARE";
+    CHECK_FALSE(f.bus.execute(edit::makeExchange("PASTE TRACK", slot, std::move(other))));
+    CHECK(f.track(2, 3).name == "KICK"); // nothing ran, nothing recorded
+    CHECK(f.bus.history().undoDepth() == 1);
+    seen = nullptr;
+    CHECK_FALSE(f.bus.undo()); // the guard is asked about the entry undo would run, which stays
+    CHECK(seen == f.bus.history().nextUndo());
+    CHECK(f.track(2, 3).name == "KICK");
+    CHECK(f.bus.history().undoDepth() == 1);
+    refuse = false;
+    REQUIRE(f.bus.undo());
+    CHECK(f.track(2, 3).name == before);
+    refuse = true;
+    CHECK_FALSE(f.bus.redo());
+    CHECK(f.bus.history().redoDepth() == 1);
+    refuse = false;
+    REQUIRE(f.bus.redo());
+    CHECK(f.track(2, 3).name == "KICK");
+    f.bus.setGuard(nullptr);
+    CHECK(f.bus.undo());
+}
+
+TEST_CASE("edit: collectExchanged names the scenes and tracks a command replaces whole, also inside groups", "[edit]")
+{
+    Fixture f;
+    auto g = std::make_unique<edit::CommandGroup>("SWAP SCENE");
+    g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(base::SceneIndex{1}),
+                              std::make_unique<model::Scene>(f.bus.project().scenes[4])));
+    g->add(edit::makeExchange("SWAP SCENE", edit::trackSlot(base::SceneIndex{4}, base::TrackIndex{7}),
+                              std::make_unique<model::Track>(f.track(1, 7))));
+    g->add(std::make_unique<SetParam>(ParamId::TrackVolume, at(5, 5), 90)); // a value edit: not an exchange
+    edit::ChangeSet out;
+    edit::collectExchanged(*g, out);
+    REQUIRE(out.structural().size() == 2);
+    CHECK(out.structural()[0].kind == edit::Structure::Scene);
+    CHECK(out.structural()[0].scope.scene.value() == 1);
+    CHECK(out.structural()[1].kind == edit::Structure::Track);
+    CHECK(out.structural()[1].scope.scene.value() == 4);
+    CHECK(out.structural()[1].scope.track.value() == 7);
+    CHECK(out.params().empty());
+    out.clear();
+    edit::collectExchanged(SetParam(ParamId::TrackVolume, at(1, 1), 50), out);
+    CHECK(out.empty());
+    // An exchange's inverse is an exchange of the same slot: the history entry names it too.
+    f.bus.execute(std::move(g));
+    out.clear();
+    REQUIRE(f.bus.history().nextUndo() != nullptr);
+    edit::collectExchanged(*f.bus.history().nextUndo(), out);
+    CHECK(out.structural().size() == 2);
 }

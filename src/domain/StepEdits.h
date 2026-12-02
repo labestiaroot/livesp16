@@ -8,7 +8,6 @@
 //                   travel with their cells
 //   clearTriggers   the masked steps of a bar lose their trigger and their locks (v1 clearCell)
 //   quantizeOffsets the masked steps' micro timing (the cell's OFF SET and an OFF SET lock) back to the grid
-//   toggleStep      a step key in STEP entry: an empty step gets a trigger of the entry type, a set one is cleared
 //
 // Steps are 0-based pattern steps; masks are per bar (bit n = step n of the bar). Message thread only.
 #pragma once
@@ -54,8 +53,6 @@ bool shiftSteps(edit::CommandBus&, TrackPattern, int bar, int detents);
 // The number of steps cleared / quantized.
 int clearTriggers(edit::CommandBus&, TrackPattern, std::uint64_t steps);
 int quantizeOffsets(edit::CommandBus&, TrackPattern, std::uint64_t steps);
-// STEP entry (v1 StepController): true when a trigger was set, false when one was cleared.
-bool toggleStep(edit::CommandBus&, TrackPattern, int step, model::Trig entry);
 
 // MOTION (motion/Commands.md): one step's lock of a slot, a slot's every lock, or every lock of the track (no slot)
 // in the pattern. The number of locks removed (0: no command).

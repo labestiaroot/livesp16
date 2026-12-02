@@ -1,6 +1,7 @@
 // Per-sample-rate tables of the amp envelope (std::exp / std::pow only in
 // set-up and on a tempo change, never per block). Built from model::ampenv's time map:
-//   frames  segment length in samples for every stage × display index (INFINITY = kInfinite); sync on: per sync step
+//   frames  segment length in samples for every stage × display index (INFINITY = kInfinite), with sync off and on (the
+//           time units at the tempo)
 //   rho     per-sample ratio of the CURVE shapes, in double (the envelope keeps its geometric state in double per run,
 //           so a 32 s curve does not drift): attack residual reaches −60 dB at the attack time (ρ^N = 1e-3), release
 //           reaches −80 dB at the release time (ρ^N = 1e-4), then cut
@@ -31,9 +32,13 @@ public:
         double rho = 0.0;        // CURVE ratio per sample (attack: of the residual; release: of the level)
     };
 
+    // VELOCITY 0–127 → the envelope's peak (stock 1.60's law, matching the emulator's level measurements): 0 =
+    // silence, then straight runs, each steeper than the last, from −50 dB at 1 to unity at 127. Never a boost.
+    static float velocityLevel(int index) noexcept;
+
     // Message thread / before the device starts: computes every table (≈ 400 libm calls).
     void prepare(double sampleRate) noexcept;
-    // At most once per block, only when the tempo changed: the 16 sync steps (32 exp). Returns true when recomputed.
+    // At most once per block, only when the tempo changed: the sync tables (≈ 260 exp). Returns true when recomputed.
     bool setTempo(double bpm) noexcept;
 
     double sampleRate() const noexcept { return sampleRate_; }
@@ -48,12 +53,17 @@ public:
 
 private:
     static constexpr int kIndices = model::ampenv::kInfinityIndex + 1;
+    struct Table // every stage × index at one tempo (sync off: the free times)
+    {
+        std::array<Segment, kIndices> attack {}, release {};
+        std::array<std::int32_t, kIndices> hold {};
+    };
+    void build(Table&, bool sync, double bpm) const noexcept;
+    const Table& table(bool sync) const noexcept { return sync ? sync_ : free_; }
+
     double sampleRate_ = 0.0, bpm_ = 0.0;
     int bypassFrames_ = 88;
     Segment declickAttack_ {};
-    std::array<Segment, kIndices> attack_ {}, release_ {};
-    std::array<std::int32_t, kIndices> hold_ {};
-    std::array<Segment, model::ampenv::kSyncSteps> syncAttack_ {}, syncRelease_ {};
-    std::array<std::int32_t, model::ampenv::kSyncSteps> syncHold_ {};
+    Table free_ {}, sync_ {};
 };
 } // namespace engine::mod

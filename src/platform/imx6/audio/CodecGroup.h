@@ -21,6 +21,7 @@
 #include "base/threads/ThreadMap.h"
 #include "hal/Audio.h"
 #include "platform/imx6/boards/Sp16Board.h"
+#include "platform/imx6/io/CodecMap.h"
 #include "platform/shared/audio/PlanarBuffers.h"
 
 #include <array>
@@ -40,9 +41,9 @@ struct CodecOptions
     std::string lineInPcm = boards::kPhonesPcm; // "" = no LINE IN capture
     std::string loopPcm = boards::kLoopPcm;     // "" = no FILTER SEND / RETURN streams
     boards::TdmMap map = boards::kTdmMap;
-    float mainGain = 0.5f, phonesGain = 0.5f;
-    float sendGain = 0.5f;      // FILTER SEND pack gain (−6.02 dB)
-    float returnGain = 2.1672f; // FILTER RETURN gain: 2.0 (undoes sendGain) × 1.0836 (undoes the −0.697 dB analog loss)
+    float mainGain = 0.5f, phonesGain = 0.5f, sendGain = 0.5f; // the stock −6 dB on every DAC pair (F111)
+    // Calibrated round-trip makeup (Prophet-6 --dsi-probe v2): 2.0 (undoes sendGain) × 1.0836 (undoes −0.697 dB loss).
+    float returnGain = 2.1672f;
     Imx6AnalogLoop* loop = nullptr; // the filter board's controls (may be null)
     bool mmap = true;               // try SND_PCM_ACCESS_MMAP_INTERLEAVED, fall back to RW_INTERLEAVED
 };
@@ -62,6 +63,7 @@ public:
     base::Result<void> start(hal::AudioCallback& callback) override;
     void stop() override;
     hal::AudioStats stats() const noexcept override;
+    float takeLoad() noexcept override { return load_.take(); }
     bool lost() const noexcept override { return lost_.load(std::memory_order_relaxed); }
     hal::AnalogLoop* analogLoop() noexcept override;
     std::string describe() const;
@@ -86,12 +88,14 @@ private:
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
     std::array<float, 4> lastCap_ {};
+    int sendOutIdx_ = io::kSendFirst;
+    int returnInIdx_ = 2;
     bool sendWasSilent_ = false;
     hal::AudioCallback* callback_ = nullptr;
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};
     std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, auxDrops_ {0}, captureGaps_ {0};
-    std::atomic<std::uint32_t> loadPermille_ {0};
+    hal::LoadMeter load_;
     std::string note_;
 };
 } // namespace platform::imx6

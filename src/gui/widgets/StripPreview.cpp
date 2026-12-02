@@ -43,7 +43,7 @@ void StripPreview::draw(DrawList& dl, const UiContext& ctx, const StripPreviewMo
     }
     if (live >= 0) // 2 lpx playhead line on the touched zone's top edge
         dl.fill({cx - 32, zone(live).y - 4, 64, 2}, p.playhead);
-    dl.text(cx, 564, Align::Centre, TextStyleId::Caption, p.text3, "BOTTOM");
-    dl.text(cx, 586, Align::Centre, TextStyleId::ValueS, m.empty ? p.text3 : p.text1, m.bottomText);
+    dl.text(cx, kBottomY, Align::Centre, TextStyleId::Caption, p.text3, "BOTTOM");
+    dl.text(cx, kBottomY + 22, Align::Centre, TextStyleId::ValueS, m.empty ? p.text3 : p.text1, m.bottomText);
 }
 } // namespace gui

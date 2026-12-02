@@ -9,6 +9,18 @@
 // A take stays "unsaved" (RECORDED TEMP., SMP-010) until it is saved or discarded: DISCARD puts the track's previous
 // sample and slices back (undoable) and deletes the file. v2 writes the take into Recordings/ at once (v1 kept a part
 // file until SAVE); live.save marks it saved.
+//
+// Takes own their slot (scene, track) — a take is the track's only while the track plays it:
+//   - An unsaved take whose track no longer plays it (another sample loaded, the assignment undone) is not unsaved:
+//     no badge, no DISCARD. The live take is then off its track: the LiveSampler stops its loop triggers.
+//   - Protected: a slot with an unsaved take, or with a take on its way (SAMPLING in standby or recording, a live take
+//     armed or recording, a finished one not on its track yet). The bus guard refuses any edit that replaces such a
+//     slot's track or scene whole (a swap, a paste, a delete, an import, the undo or redo of one): the take would land
+//     on, or be discarded over, another track. The UI's UNSAVED TAKE flags (HOME's swap guard) follow the unsaved ones.
+//   - UNLOAD (LIVE SAMPLING) takes the live take off its own slot: the track's sample before the take comes back (the
+//     take's file stays in Recordings/); a sample that has replaced the take since stays where it is.
+//   - OPEN / CREATE NEW (AppContext::projectChangeBlocked) wait while the live take is unsaved or a take is on its way;
+//     a new project forgets the other takes (they are in Recordings/ already) and the live take.
 #include "app/views/track/TrackShared.h"
 
 #include "app/EngineHost.h"
@@ -16,6 +28,8 @@
 #include "app/SampleHost.h"
 #include "base/rt/CaptureHub.h"
 #include "domain/SampleEdits.h"
+#include "edit/CommandBus.h"
+#include "edit/Commands.h"
 #include "engine/bridge/EngineBridge.h"
 #include "engine/taps/LiveSampler.h"
 #include "engine/taps/SamplingStage.h"
@@ -58,6 +72,7 @@ struct Take
     model::Playback playback; // the track before the take (DISCARD)
     model::SliceSettings slices;
     bool live = false;
+    std::string sample; // the take's sample id once it is on its track ("" = not yet)
 };
 
 struct SamplingPart : std::enable_shared_from_this<SamplingPart>
@@ -79,8 +94,15 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
     std::vector<Take> takes; // unsaved, one per (scene, track) at most
     int liveTrack = -1, liveScene = 0;
     bool liveUnsaved = false;
+    std::string liveSample;       // the live take's sample id once on its track ("" = not yet)
+    model::Playback livePlayback; // its track before the take (UNLOAD)
+    model::SliceSettings liveSlices;
+    bool armRequested = false; // LIVE ARM sent, the engine not armed on it yet
+    int armScene = 0, armTrack = 0;
     bool samplingOpen = false, liveOpen = false;
     gui::screens::SamplingView view;
+    edit::Subscription opened; // the bus: a new project
+    edit::ChangeSet exchanged; // the guard's scratch
 
     engine::bridge::EngineBridge* bridge() const noexcept
     {
@@ -163,6 +185,110 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             if (t.scene == scene && t.track == track)
                 return &t;
         return nullptr;
+    }
+    const Take* takeOf(int scene, int track) const
+    {
+        for (const auto& t : takes)
+            if (t.scene == scene && t.track == track)
+                return &t;
+        return nullptr;
+    }
+    // The track plays the sample `id`.
+    bool plays(int scene, int track, const std::string& id) const
+    {
+        const auto& tr = sh.project()
+                             .scenes[static_cast<std::size_t>(scene & (base::kScenes - 1))]
+                             .tracks[static_cast<std::size_t>(track & (base::kTracks - 1))];
+        return tr.playback.sample == id;
+    }
+    // Not saved yet, and still on its track (or on its way there).
+    bool unsaved(const Take& t) const { return t.sample.empty() || plays(t.scene, t.track, t.sample); }
+    bool unsavedAt(int scene, int track) const
+    {
+        const auto* t = takeOf(scene, track);
+        return t != nullptr && unsaved(*t);
+    }
+    // A take is on its way to (scene, track): SAMPLING in standby or recording, a live take armed or recording, or a
+    // finished take not built yet.
+    bool pendingAt(int scene, int track) const
+    {
+        if (armRequested && armScene == scene && armTrack == track)
+            return true;
+        if (hub == nullptr)
+            return false;
+        const auto& st = hub->status;
+        const auto rec = static_cast<cap::RecState>(st.state.load(std::memory_order_acquire));
+        if ((rec == cap::RecState::Standby || rec == cap::RecState::Recording ||
+             (rec == cap::RecState::Done && st.takeSeq.load(std::memory_order_relaxed) != builtSeq)) &&
+            st.takeScene.load(std::memory_order_relaxed) == scene &&
+            st.takeTrack.load(std::memory_order_relaxed) == track)
+            return true;
+        const auto live = static_cast<cap::LiveState>(st.liveState.load(std::memory_order_acquire));
+        return (live == cap::LiveState::Armed || live == cap::LiveState::Recording ||
+                (live == cap::LiveState::Done && st.liveSeq.load(std::memory_order_relaxed) != builtLiveSeq)) &&
+               st.liveScene.load(std::memory_order_relaxed) == scene &&
+               st.liveTrack.load(std::memory_order_relaxed) == track;
+    }
+    bool protects(int scene, int track) const { return unsavedAt(scene, track) || pendingAt(scene, track); }
+    bool pendingAny() const
+    {
+        for (int s = 0; s < base::kScenes; ++s)
+            for (int t = 0; t < base::kTracks; ++t)
+                if (pendingAt(s, t))
+                    return true;
+        return false;
+    }
+
+    // The bus guard: an edit that replaces a protected slot's track or scene whole is refused (the header).
+    bool refuses(const edit::Command& c)
+    {
+        exchanged.clear();
+        edit::collectExchanged(c, exchanged);
+        for (const auto& x : exchanged.structural())
+        {
+            if ((x.kind != edit::Structure::Scene && x.kind != edit::Structure::Track) || ! x.scope.scene.valid())
+                continue;
+            const int scene = x.scope.scene.value();
+            bool hit = false;
+            if (x.kind == edit::Structure::Track)
+                hit = x.scope.track.valid() && protects(scene, x.scope.track.value());
+            else
+                for (int t = 0; t < base::kTracks && ! hit; ++t)
+                    hit = protects(scene, t);
+            if (hit)
+            {
+                sh.toast("Save the take on that track first");
+                return true;
+            }
+        }
+        return false;
+    }
+    // Why the project may not change now ("" = it may).
+    std::string projectChangeBlocked() const
+    {
+        const bool live = liveTrack >= 0 && liveUnsaved && unsavedAt(liveScene, liveTrack);
+        return live || pendingAny() ? std::string("Save or unload the live take before changing projects")
+                                    : std::string();
+    }
+    // A new project: nothing recorded into the old one belongs to it.
+    void projectReplaced()
+    {
+        takes.clear();
+        if (liveTrack >= 0)
+            control(ControlId::LiveUnload, 0, false, liveTrack);
+        forgetLive();
+        armRequested = false;
+        if (hub != nullptr)
+        {
+            builtSeq = hub->status.takeSeq.load(std::memory_order_acquire);
+            builtLiveSeq = hub->status.liveSeq.load(std::memory_order_acquire);
+        }
+    }
+    void forgetLive()
+    {
+        liveTrack = -1;
+        liveUnsaved = false;
+        liveSample.clear();
     }
 
     fs::path recordings() const
@@ -263,6 +389,11 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             t.slices = tr.slices;
         }
         std::erase_if(takes, [&](const Take& o) { return o.scene == scene && o.track == track; });
+        if (live)
+        {
+            livePlayback = t.playback;
+            liveSlices = t.slices;
+        }
         takes.push_back(t);
         assignFile(scene, track, file, true, false, live, seq); // a new recording starts on the default grid
     }
@@ -275,14 +406,25 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         std::weak_ptr<SamplingPart> self = weak_from_this();
         sh.ctx.samples->tracks().loadFile(
             base::SceneIndex {scene}, base::TrackIndex {track}, file, base::kEngineRate,
-            [self, resetSlices, keepRegion, live, seq](base::SceneIndex s, base::TrackIndex tr2,
-                                                       base::Result<lib::SampleHandle> r, const lib::LoadInfo& info) {
+            [self, resetSlices, keepRegion, live, seq, file](base::SceneIndex s, base::TrackIndex tr2,
+                                                             base::Result<lib::SampleHandle> r,
+                                                             const lib::LoadInfo& info) {
                 auto part = self.lock();
                 if (! part)
                     return;
+                auto* take = part->takeOf(s.value(), tr2.value());
+                if (take != nullptr && take->file != file)
+                    take = nullptr; // a later take of the slot
+                const bool ours = live && part->liveTrack == tr2.value() && part->liveScene == s.value();
                 if (! r)
                 {
                     part->sh.toast("Recording could not be loaded");
+                    if (take != nullptr) // never on its track: nothing to save or discard
+                        std::erase_if(part->takes, [&](const Take& o) {
+                            return o.scene == s.value() && o.track == tr2.value() && o.file == file;
+                        });
+                    if (ours)
+                        part->forgetLive();
                     return;
                 }
                 domain::SampleLoad load;
@@ -291,6 +433,10 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                 load.resetSlices = resetSlices;
                 load.keepRegion = keepRegion;
                 domain::assignSample(part->sh.bus(), s.value(), tr2.value(), load);
+                if (take != nullptr)
+                    take->sample = load.ref.id;
+                if (ours)
+                    part->liveSample = load.ref.id;
                 if (live)
                     part->control(ControlId::LiveTakeReady, static_cast<float>(seq), false, tr2.value());
             });
@@ -420,8 +566,30 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         // monitor and the meters read them, PRE-ROLL and LIVE SAMPLING need their past).
         if (auto* ext = sh.ctx.extAudio)
             ext->setExtraInputs(ExtAudioHost::usbInputsOf(setting(gui::screens::kSmpSource)));
+        // The live take off its track (another sample there now): no more loop triggers of it.
+        if (liveTrack >= 0 && ! liveSample.empty() && ! plays(liveScene, liveTrack, liveSample))
+        {
+            control(ControlId::LiveUnload, 0, false, liveTrack);
+            forgetLive();
+        }
+        if (auto* host = sh.ctx.host) // the tiles' UNSAVED TAKE badge, HOME's swap guard
+        {
+            auto& tiles = host->state().tracks;
+            const int scene = sh.scene();
+            for (int t = 0; t < base::kTracks; ++t)
+                tiles[static_cast<std::size_t>(t)].unsavedTake = unsavedAt(scene, t);
+        }
         if (hub == nullptr)
             return;
+        if (armRequested)
+        {
+            // The engine has the arm once its status names the slot.
+            const auto& as = hub->status;
+            const auto live = static_cast<cap::LiveState>(as.liveState.load(std::memory_order_acquire));
+            armRequested = ! ((live == cap::LiveState::Armed || live == cap::LiveState::Recording) &&
+                              as.liveScene.load(std::memory_order_relaxed) == armScene &&
+                              as.liveTrack.load(std::memory_order_relaxed) == armTrack);
+        }
         const auto& st = hub->status;
         const std::int64_t head = hub->ring.head();
         // SAMPLING: a take whose end is known and written.
@@ -454,6 +622,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             if (start >= 0 && length > 0 && head >= to)
             {
                 builtLiveSeq = liveSeq;
+                armRequested = false;
                 const int scene = st.liveScene.load(std::memory_order_relaxed) & (base::kScenes - 1);
                 const int track = st.liveTrack.load(std::memory_order_relaxed) & (base::kTracks - 1);
                 const int channels = st.ringChannels.load(std::memory_order_relaxed) == 1 ? 1 : 2;
@@ -462,6 +631,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                     liveTrack = track;
                     liveScene = scene;
                     liveUnsaved = true;
+                    liveSample.clear();
                     loadTake(scene, track, file, true, liveSeq);
                 }
                 else
@@ -476,7 +646,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         view.unsaved = 0;
         const int scene = sh.scene();
         for (const auto& t : takes)
-            if (t.scene == scene)
+            if (t.scene == scene && unsaved(t))
                 view.unsaved |= 1u << t.track;
         view.liveTrack = liveScene == scene ? liveTrack : -1;
         view.liveUnsaved = liveUnsaved && view.liveTrack >= 0;
@@ -494,7 +664,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
     bool discard(int track, int scene)
     {
         auto* t = takeOf(scene & (base::kScenes - 1), track & (base::kTracks - 1));
-        if (t == nullptr)
+        if (t == nullptr || ! unsaved(*t)) // another sample has replaced it: that one stays
             return false;
         const Take take = *t;
         std::erase_if(takes, [&](const Take& o) { return o.scene == take.scene && o.track == take.track; });
@@ -504,8 +674,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         if (take.live && liveTrack == take.track && liveScene == take.scene)
         {
             control(ControlId::LiveUnload, 0, false, take.track);
-            liveTrack = -1;
-            liveUnsaved = false;
+            forgetLive();
         }
         return true;
     }
@@ -517,6 +686,22 @@ void registerSampling(UiRouter& r, Shared& sh)
     auto part = std::make_shared<SamplingPart>(sh);
     r.addView("sampling", [part] { return static_cast<const void*>(part->fill()); });
     r.addFrame([part](double) { part->frame(); });
+    const std::weak_ptr<SamplingPart> self = part;
+    if (sh.ctx.bus != nullptr)
+    {
+        sh.ctx.bus->setGuard([self](const edit::Command& c) {
+            const auto p = self.lock();
+            return p && p->refuses(c);
+        });
+        part->opened = sh.ctx.bus->subscribe([self](const edit::ChangeSet& c) {
+            if (const auto p = self.lock(); p && c.touches(edit::Structure::Project))
+                p->projectReplaced();
+        });
+    }
+    sh.ctx.projectChangeBlocked = [self] {
+        const auto p = self.lock();
+        return p ? p->projectChangeBlocked() : std::string();
+    };
     r.addCommand("sampling.screen", [part](const gui::UiCommand& c) {
         part->samplingOpen = c.a != 0;
         part->control(ControlId::SamplingScreen, 0, part->samplingOpen);
@@ -571,6 +756,8 @@ void registerSampling(UiRouter& r, Shared& sh)
     r.addCommand("live.screen", [part](const gui::UiCommand& c) {
         part->liveOpen = c.a != 0;
         part->control(ControlId::LiveMode, 0, part->liveOpen);
+        if (! part->liveOpen)
+            part->armRequested = false; // LIVE off disarms (a running take completes: the status shows it)
         part->monitor();
         return true;
     });
@@ -578,10 +765,14 @@ void registerSampling(UiRouter& r, Shared& sh)
         if (! part->ready())
             return false;
         part->control(ControlId::LiveArm, 0, false, c.a & (base::kScenes - 1), c.b & (base::kTracks - 1));
+        part->armRequested = true;
+        part->armScene = c.a & (base::kScenes - 1);
+        part->armTrack = c.b & (base::kTracks - 1);
         return true;
     });
     r.addCommand("live.disarm", [part](const gui::UiCommand&) {
         part->control(ControlId::LiveDisarm, 0);
+        part->armRequested = false;
         return true;
     });
     r.addCommand("live.nudge", [part](const gui::UiCommand& c) {
@@ -589,13 +780,19 @@ void registerSampling(UiRouter& r, Shared& sh)
         part->send(gui::screens::kLiveNudge);
         return true;
     });
-    r.addCommand("live.unload", [part](const gui::UiCommand& c) {
-        const int scene = c.a & (base::kScenes - 1), track = c.b & (base::kTracks - 1);
+    // UNLOAD: the live take off its own slot (the header), whatever scene and track the screen names.
+    r.addCommand("live.unload", [part](const gui::UiCommand&) {
+        if (part->liveTrack < 0)
+            return false;
+        const int scene = part->liveScene, track = part->liveTrack;
         part->control(ControlId::LiveUnload, 0, false, track);
-        if (part->liveTrack == track && part->liveScene == scene)
-            part->liveTrack = -1, part->liveUnsaved = false;
+        const bool onTrack = ! part->liveSample.empty() && part->plays(scene, track, part->liveSample);
         std::erase_if(part->takes, [&](const Take& t) { return t.live && t.scene == scene && t.track == track; });
-        return domain::unloadSample(part->sh.bus(), scene, track);
+        part->forgetLive();
+        if (onTrack)
+            domain::restoreSample(part->sh.bus(), scene, track, part->livePlayback, part->liveSlices,
+                                  "UNLOAD TAKE");
+        return true;
     });
     r.addCommand("live.save", [part](const gui::UiCommand&) {
         if (part->liveTrack < 0)

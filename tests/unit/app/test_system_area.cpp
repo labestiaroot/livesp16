@@ -9,9 +9,12 @@
 #include "app/views/Areas.h"
 #include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
+#include "gui/core/ScreenHost.h"
+#include "gui/core/UiState.h"
 #include "gui/screens/controllers/ControllersView.h"
 #include "gui/screens/touchstrip/TouchStripView.h"
 #include "hal/Input.h"
+#include "hal/Platform.h"
 #include "gui/screens/utility/UtilityView.h"
 #include "model/Project.h"
 #include "params/Params.h"
@@ -201,4 +204,117 @@ TEST_CASE("SystemArea: EXIT TO BOOTMENU visibility and system.exitBootmenu comma
     CHECK(f.utility().bootmenu);
     CHECK(f.router.command({"system.exitBootmenu"}));
     CHECK(exits == 1);
+}
+
+namespace
+{
+class FakeMidiSystem final : public hal::MidiSystem
+{
+public:
+    std::vector<hal::MidiPortInfo> list() override { return {}; }
+    base::Result<std::unique_ptr<hal::MidiPort>> open(const std::string&) override
+    {
+        return base::Result<std::unique_ptr<hal::MidiPort>>::failure("none");
+    }
+    hal::UsbDeviceMode usbDeviceMode() const override { return mode; }
+    base::Result<void> setUsbDeviceMode(hal::UsbDeviceMode next) override
+    {
+        if (! failReason.empty())
+            return base::Result<void>::failure(failReason);
+        mode = next;
+        return {};
+    }
+    hal::UsbDeviceMode mode = hal::UsbDeviceMode::Midi;
+    std::string failReason;
+};
+
+class MassStoragePlatform final : public hal::Platform
+{
+public:
+    explicit MassStoragePlatform(hal::Platform& inner) : inner_(inner) {}
+    std::string_view id() const noexcept override { return inner_.id(); }
+    std::string describe() const override { return inner_.describe(); }
+    hal::Capabilities caps() const noexcept override
+    {
+        auto c = inner_.caps();
+        c.massStorage = allowMassStorage;
+        return c;
+    }
+    const hal::BoardProfile& board() const noexcept override { return inner_.board(); }
+    hal::Clock& clock() noexcept override { return inner_.clock(); }
+    hal::AudioSystem& audio() noexcept override { return inner_.audio(); }
+    hal::MidiSystem& midi() noexcept override { return midi_; }
+    hal::Storage& storage() noexcept override { return inner_.storage(); }
+    hal::Power& power() noexcept override { return inner_.power(); }
+    hal::Sensors& sensors() noexcept override { return inner_.sensors(); }
+    hal::SystemTuning& tuning() noexcept override { return inner_.tuning(); }
+    base::threads::ThreadMap& threadMap() noexcept override { return inner_.threadMap(); }
+
+    FakeMidiSystem midi_;
+    bool allowMassStorage = true;
+
+private:
+    hal::Platform& inner_;
+};
+
+class ToastSpyHost final : public gui::ScreenHost
+{
+public:
+    bool open(std::string_view) override { return false; }
+    void back() override {}
+    void home() override {}
+    void selectTrack(int) override {}
+    void bindStrip(const gui::StripSpec*) override {}
+    using gui::ScreenHost::showToast;
+    void showToast(std::string_view text) override { toasts.emplace_back(text); }
+    void dragColumn(int) override {}
+    bool command(const gui::UiCommand&) override { return false; }
+    const void* view(std::string_view) const override { return nullptr; }
+    gui::UiState& state() override { return state_; }
+    const gui::EngineFeeds& feeds() const override { return *feeds_; }
+    gui::ParamSource& values() override { return *values_; }
+    const gui::ScreenSpec& current() const override { return spec_; }
+
+    std::vector<std::string> toasts;
+
+private:
+    gui::UiState state_;
+    const gui::EngineFeeds* feeds_ = nullptr;
+    gui::ParamSource* values_ = nullptr;
+    gui::ScreenSpec spec_ {};
+};
+} // namespace
+
+TEST_CASE("SystemArea: USB MASS STORAGE MODE visibility, toggle and error toast")
+{
+    auto base = hal::createPlatform({{"clock", "virtual"}, {"display", "offscreen"}});
+    REQUIRE(base.ok());
+    MassStoragePlatform plat(*base.value());
+    ToastSpyHost host;
+
+    {
+        Fixture f;
+        CHECK_FALSE(f.utility().massStorage);
+        CHECK_FALSE(f.router.command({"system.massStorage"}));
+    }
+
+    Fixture f;
+    f.context.platform = &plat;
+    f.context.host = &host;
+    CHECK(f.utility().massStorage);
+    REQUIRE(f.router.command({"system.massStorage"}));
+    CHECK(plat.midi_.mode == hal::UsbDeviceMode::MassStorage);
+    REQUIRE(host.toasts.size() == 1);
+    CHECK(host.toasts[0] == "USB MASS STORAGE MODE: ON");
+
+    REQUIRE(f.router.command({"system.massStorage"}));
+    CHECK(plat.midi_.mode == hal::UsbDeviceMode::Midi);
+    REQUIRE(host.toasts.size() == 2);
+    CHECK(host.toasts[1] == "USB MASS STORAGE MODE: OFF");
+
+    plat.midi_.failReason = "Eject the computer first";
+    CHECK_FALSE(f.router.command({"system.massStorage"}));
+    CHECK(plat.midi_.mode == hal::UsbDeviceMode::Midi);
+    REQUIRE(host.toasts.size() == 3);
+    CHECK(host.toasts[2] == "Eject the computer first");
 }

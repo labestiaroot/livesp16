@@ -62,16 +62,37 @@ struct SliceSettings // SliceData
 
 struct PadScale // ScaleSetting (sample tracks)
 {
-    int type = 0, keyShift = 0, windowOffset = 0;
+    int type = 0, keyShift = 0, windowOffset = 0; // windowOffset: AREA, the degree of pad 1 (model/Scales.h)
     Unknown unknown {};
     friend bool operator== (const PadScale&, const PadScale&) = default;
 };
 
 struct MidiScale // ScaleSettingMidi (MIDI / AS-1 tracks)
 {
-    int type = 0, position = 0, rootNote = 60;
+    int type = 0, position = 0, rootNote = 60; // position: AREA, the degree of pad 1 (stock scalePosition − 60)
     Unknown unknown {};
     friend bool operator== (const MidiScale&, const MidiScale&) = default;
+};
+
+// The preset a slot's settings came from (the preset system, presets/ and domain/FxPresets; one for a built-in effect,
+// one for a hosted plug-in): kept in the project so a project shows the name of what it plays on any drive, and the
+// screens mark it modified ("*") while the slot's settings differ from `snapshot`.
+enum class PresetOrigin : std::uint8_t
+{
+    None,    // no preset (the slot's settings are its own)
+    Factory, // a bundled preset (the effect's table, a plug-in's preset-discovery)
+    User,    // a user preset of the drive's library
+    Init     // the defaults
+};
+struct PresetMark
+{
+    std::string name {};                         // as listed ("" = none)
+    PresetOrigin origin = PresetOrigin::None;
+    // What the slot held right after the preset was loaded or saved: a built-in effect's settings in
+    // domain::fxPresetPayload form, a plug-in's state content id (clap::StateStore). Compared, never applied.
+    std::string snapshot {};
+    Unknown unknown {};
+    friend bool operator== (const PresetMark&, const PresetMark&) = default;
 };
 
 // The settings of one effect type, kept while the slot holds another (FX-007: switching back restores them).
@@ -82,8 +103,25 @@ struct EffectSettings
     std::array<double, base::kKnobs> params {}; // step fractions 0–1, knob order
     bool sync = false;
     bool lookAhead = false; // Send/Master compressor only
+    PresetMark preset {};   // the type's preset in this slot, kept with its settings
     Unknown unknown {};
     friend bool operator== (const EffectSettings&, const EffectSettings&) = default;
+};
+
+// The plug-in a PLUGIN slot hosts (plan §10.2; v1 PluginTrack's FX slot `plugin`). Kept while the slot holds another
+// type (choosing PLUGIN again brings it back, as FX-007 does for the other types' settings).
+struct PluginFx
+{
+    std::string id{};    // the CLAP plugin id ("" = none)
+    std::string name{};  // shown while the plugin is missing
+    std::string path{};  // where its binary was (a hint: the scanner finds the id elsewhere when it moved)
+    std::string state{}; // file of the saved state in the bundle's plugins/ ("" = default state)
+    // The bundled preset the state was loaded from (plugin/clap/Presets.h presetRef; "" = none, a user preset or INIT),
+    // as PluginInstrument::preset: a plug-in without a state loads it when mounted.
+    std::string preset{};
+    PresetMark mark{}; // the preset the state came from, for the screens (any origin, user presets too)
+    Unknown unknown{};
+    friend bool operator==(const PluginFx&, const PluginFx&) = default;
 };
 
 struct EffectSlot // InsertFx0/1, SendFx, MasterFx
@@ -95,6 +133,8 @@ struct EffectSlot // InsertFx0/1, SendFx, MasterFx
     bool lookAhead = false;
     bool bypass = false;
     std::vector<EffectSettings> memory {}; // the other types this slot has held
+    PluginFx plugin{};                     // EffectType::Plugin's plug-in
+    PresetMark preset {};                  // the built-in effect's preset (a PLUGIN slot's: plugin.mark)
     Unknown unknown {};
     friend bool operator== (const EffectSlot&, const EffectSlot&) = default;
 };
@@ -157,6 +197,11 @@ struct PluginInstrument // PLUGIN tracks (plan §10.2)
     std::string id {};    // the CLAP plugin id ("" = none)
     std::string name {};  // shown while the plugin is missing
     std::string state {}; // file of the saved state in the bundle's plugins/ ("" = default state)
+    bool bypass = false;  // BYPASS: the instrument is not processed and stays silent (its notes are released)
+    // The bundled preset the state was loaded from (plugin/clap/Presets.h presetRef: "plugin:<key>",
+    // "file:<location>#<key>"; "" = none, a user preset or INIT). A plug-in without a state loads it when mounted.
+    std::string preset {};
+    PresetMark mark {}; // the preset the state came from, for the screens (any origin, user presets too)
     Unknown unknown {};
     friend bool operator== (const PluginInstrument&, const PluginInstrument&) = default;
 };

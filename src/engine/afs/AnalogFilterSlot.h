@@ -14,6 +14,9 @@
 // is the return (engine inputs kInReturnL/R, one block late like every engine input). On the unit FilterSend is the
 // second AK4452's send & return PCM (hw:ak4452audio,1) through the DSF board; on a computer the interface pairs
 // AFS SEND / AFS RETURN. Without both ports the slot passes the driven signal through (no filter to send to; no digital model).
+// The unit's board has no insert of its own after the MAIN DAC in normal use: MASTER goes round the loop like a track
+// (unit-tested 160f075; the select line stays in its send / return position, platform/imx6/audio/AnalogLoop.h). Its
+// return arrives phase-inverted (livesp16 RED-01): prepare's invertReturn turns it back.
 // ACTIVE off bypasses every stage, except the DRIVE gain, which stays on the master output as on the reference (F107;
 // unity at DRIVE 0, so bit-transparent there).
 //
@@ -87,7 +90,7 @@ public:
 
     void prepare() noexcept; // settled: no fade-in
     void reset() noexcept;   // the send fades in from silence; a running measurement fails
-    void setInvertReturn(bool invert) noexcept { invertReturn_ = invert; }
+    void setInvertReturn(bool invert) noexcept { invertReturn_ = invert; } // the return arrives phase-inverted
     // l / r: the driven signal in, the return out (silence when there is no return this block).
     void process(float* l, float* r) noexcept;
     void setReturn(const float* l, const float* r) noexcept // this block's return (null = none); re-arms the tick
@@ -132,7 +135,9 @@ public:
     AnalogFilterSlot() noexcept;
 
     // ---- message thread ----
-    void prepare(double sampleRate) noexcept; // the configuration settles at once, the drive at its target
+    // The configuration settles at once, the drive at its target. invertReturn: the loop's return arrives
+    // phase-inverted (the unit's board).
+    void prepare(double sampleRate, bool invertReturn = false) noexcept;
     void setInvertReturn(bool invert) noexcept { loop_.setInvertReturn(invert); }
     // The loop's round-trip lag in frames (AudioTopology::analogLoopLatencyFrames): > 0 enables the primed crossfade.
     void setLoopLatencyFrames(int frames) noexcept;

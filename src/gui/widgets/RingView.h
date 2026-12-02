@@ -12,6 +12,7 @@
 #pragma once
 
 #include "base/rt/CaptureHub.h"
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <array>
@@ -38,7 +39,7 @@ struct LiveSamplingFeed
 class RingView
 {
 public:
-    static constexpr RectF kRect {328, 152, 856, 360};
+    static constexpr RectF kRect {328, layout::editorY, 856, layout::editorH};
     static constexpr int kColumns = 280, kPast = 210; // 8 bars over 840 lpx at a 3 lpx pitch; NOW at 75 %
     static constexpr int kChunk = 2048;
 
@@ -90,7 +91,7 @@ struct TakeStripModel
 class TakeStrip
 {
 public:
-    static constexpr RectF kRect {328, 528, 856, 64};
+    static constexpr RectF kRect {328, layout::overviewY, 856, layout::overviewH};
     static void draw(DrawList&, const UiContext&, const TakeStripModel&);
 };
 } // namespace gui

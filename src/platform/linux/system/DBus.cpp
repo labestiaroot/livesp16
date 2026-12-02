@@ -13,7 +13,9 @@ base::Result<DBusApi> loadDBus(base::os::DynLib& library, const std::string& pat
 {
     if (! library.loaded())
     {
-        auto lib = base::os::DynLib::open(path.empty() ? "libdbus-1.so.3" : path);
+        // Never unmapped: libdbus keeps global state (and may be the same copy ALSA's pulse/PipeWire plugins use, so
+        // dbus_shutdown() is not ours to call); unmapped at exit, it shows up as leaks under ASan.
+        auto lib = base::os::DynLib::open(path.empty() ? "libdbus-1.so.3" : path, true);
         if (! lib)
             return lib.error();
         library = std::move(lib.value());

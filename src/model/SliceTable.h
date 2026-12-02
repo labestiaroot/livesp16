@@ -16,6 +16,8 @@
 namespace model::slice
 {
 inline constexpr int kTableSlices = 64;
+// SliceSettings::grids holds (tag, frame) pairs: tag 0…63 a moved grid point, kAddedTag a point added there.
+inline constexpr std::int64_t kAddedTag = kTableSlices;
 
 struct SliceRegion // end = the next slice's start (SLC-004)
 {

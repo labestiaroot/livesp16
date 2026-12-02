@@ -7,6 +7,8 @@
 #include "base/rt/RealtimeContract.h"
 #include "dsp/GainLaw.h"
 #include "fx/FxShell.h"
+#include "fx/effects/InsertDelay.h"
+#include "fx/effects/SendDelay.h"
 #include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
@@ -15,6 +17,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
 
 using namespace ::fx;
 using namespace engine::fxbank;
@@ -164,6 +167,41 @@ TEST_CASE("fx.model: EffectType ↔ effect id, model slots and a whole scene as 
     CHECK(bank.slot(insertSlot(5, 1)).bypassed());
     CHECK(bank.stored(insertSlot(5, 1), a.type, 3) == 0.4f);
     CHECK(bank.fxMode() == FxMode::Master);
+}
+
+TEST_CASE("fx.model: the delays' MODE is the model's type1, their option 1, in every slot kind", "[fx][bank]")
+{
+    static_assert(InsertDelay::kOptMode == 1 && SendDelay::kOptMode == 1);
+    FxSlotBank bank;
+    banktest::build(bank);
+    struct Case
+    {
+        SlotKind kind;
+        model::EffectType type;
+        std::string_view id;
+    };
+    for (const auto& c : {Case {SlotKind::Insert, model::EffectType::InsertDelay, "delay"},
+                          Case {SlotKind::Send, model::EffectType::SendDelay, "delayBus"},
+                          Case {SlotKind::Master, model::EffectType::SendDelay, "delayBus"}})
+    {
+        INFO(c.id << " in slot kind " << static_cast<int>(c.kind));
+        const auto* d = EffectRegistry::builtin().find(c.id);
+        REQUIRE(d != nullptr);
+        CHECK(optionIndexOf(*d, c.id, "sync") == InsertDelay::kOptSync);
+        CHECK(optionIndexOf(*d, c.id, "type1") == InsertDelay::kOptMode);
+        const auto types = bank.types(c.kind);
+        model::EffectSlot s;
+        s.type = c.type;
+        const auto digital = settingsOf(s, c.kind, types);
+        CHECK(digital.type == typeIndexOf(types, c.id));
+        CHECK(digital.optionMask == 3u); // SYNC and MODE are both sent, DIGITAL included
+        CHECK(digital.options[InsertDelay::kOptMode] == 0);
+        s.type1 = 1;
+        s.sync = true;
+        const auto tape = settingsOf(s, c.kind, types);
+        CHECK(tape.options[InsertDelay::kOptMode] == 1);
+        CHECK(tape.options[InsertDelay::kOptSync] == 1);
+    }
 }
 
 TEST_CASE("fx.bank: activation fade-in, sequential type change 3 blocks later, bypass (FX-024/041/044)", "[fx][bank]")

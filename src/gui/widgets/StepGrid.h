@@ -8,6 +8,7 @@
 // Plain models only (UID-201); no allocation in build.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include "base/Limits.h"
@@ -54,7 +55,8 @@ struct StepGridModel
 class StepGrid final : public Widget
 {
 public:
-    static constexpr RectF kPanel{16, 152, 1248, 336};
+    // From the content top to 120 above its bottom (the SEQUENCE button row below): 152–512.
+    static constexpr RectF kPanel{16, layout::contentTop, 1248, layout::contentH - 120};
     static constexpr float kCellX0 = 72, kPitch = 72, kCellW = 56, kCellY = 200, kCellH = 88;
     static constexpr RectF cell(int n1) noexcept
     {

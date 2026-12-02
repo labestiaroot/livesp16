@@ -7,6 +7,7 @@ endif()
 app_module(base
     SOURCES
         Log.cpp
+        Names.cpp
         Sha256.cpp
         rt/RealtimeContract.cpp
         threads/ThreadMap.cpp

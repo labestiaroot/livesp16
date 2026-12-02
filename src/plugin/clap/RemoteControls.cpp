@@ -16,17 +16,69 @@ std::string fixedString(const char (&s)[N])
 
 RemoteControls::RemoteControls(Instance& instance) : inst_(instance)
 {
+    v1_ = screenV1(inst_);
+    if (v1_ != nullptr && v1_->knobs == nullptr)
+        v1_ = nullptr;
     lastSuggested_ = inst_.suggestedPage();
     refresh();
 }
 
 RemoteControls::~RemoteControls() { endGestures(); }
 
+bool RemoteControls::readBank(ControlPage& out) const
+{
+    if (v1_ == nullptr)
+        return false;
+    std::array<std::uint32_t, SIXTEEN_SCREEN_V1_KNOB_COUNT> ids;
+    ids.fill(SIXTEEN_SCREEN_V1_INVALID_PARAM_ID);
+    char tab[SIXTEEN_SCREEN_V1_TAB_NAME_SIZE] = {};
+    if (! v1_->knobs(inst_.plugin(), ids.data(), tab))
+        return false;
+    out = ControlPage();
+    out.name = fixedString(tab);
+    if (out.name.empty())
+        out.name = inst_.info().name; // PR #16 showed the plug-in's name for an empty tab
+    out.params.fill(CLAP_INVALID_ID);
+    for (std::size_t k = 0; k < ids.size(); ++k)
+        out.params[k] = inst_.param(ids[k]) != nullptr ? ids[k] : CLAP_INVALID_ID;
+    return true;
+}
+
+bool RemoteControls::syncScreenBank()
+{
+    if (v1_ == nullptr)
+        return false;
+    ControlPage b;
+    const bool offered = readBank(b);
+    if (! offered)
+    {
+        if (! bank_)
+            return false;
+        bank_ = false;
+        refresh(); // the bank is gone: v2's pages
+        return true;
+    }
+    if (bank_ && pages_.size() == 1 && pages_[0].name == b.name && pages_[0].params == b.params)
+        return false;
+    pages_.assign(1, std::move(b));
+    page_ = 0;
+    bank_ = pluginPages_ = true;
+    return true;
+}
+
 void RemoteControls::refresh()
 {
     const clap_id keep = page() != nullptr ? page()->pageId : CLAP_INVALID_ID;
     pages_.clear();
     pluginPages_ = false;
+    bank_ = false;
+    if (ControlPage b; readBank(b))
+    {
+        pages_.push_back(std::move(b));
+        page_ = 0;
+        bank_ = pluginPages_ = true;
+        return;
+    }
     const auto* ext = static_cast<const clap_plugin_remote_controls_t*>(inst_.extension(CLAP_EXT_REMOTE_CONTROLS));
     if (ext != nullptr && ext->count != nullptr && ext->get != nullptr)
     {
@@ -92,6 +144,8 @@ void RemoteControls::idle(std::uint32_t nowMs)
 {
     if (inst_.takeRemoteControlsChanged())
         refresh();
+    else
+        syncScreenBank();
     const clap_id s = inst_.suggestedPage();
     if (s != lastSuggested_)
     {
@@ -148,6 +202,7 @@ const ParamInfo* RemoteControls::paramFor(int knob, bool shift) const noexcept
 
 bool RemoteControls::turn(int knob, bool shift, int detents, std::uint32_t nowMs, bool fine)
 {
+    syncScreenBank(); // the knob turns the parameter the plug-in's /1 bank names now (PR #16)
     const ParamInfo* p = paramFor(knob, shift);
     if (p == nullptr || p->readOnly() || detents == 0)
         return false;

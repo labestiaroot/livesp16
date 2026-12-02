@@ -1,6 +1,6 @@
 // The SP-16 (APP_PLATFORM=imx6, plan §13.1; also the sp16 emulator through its LD_PRELOAD shim): the panel and the LCD
 // touch over the panel link, the touch strip, the internal codecs (CodecGroup) and USB audio interfaces, the DIN and
-// USB-B MIDI ports and USB MIDI devices, the unit's storage, power (HardMute, standby), the sysfs sensors, the unit's
+// USB-B MIDI ports and USB MIDI devices, the unit's storage, power (HardMute), the sysfs sensors, the unit's
 // core map with IRQ and kthread pinning, and the LCD (Vivante GLES2 or soft RGB565).
 //
 // Settings (besides those of Imx6AudioSystem, Imx6Display, Imx6Storage and Imx6Tuning): panel=0 (no panel link),

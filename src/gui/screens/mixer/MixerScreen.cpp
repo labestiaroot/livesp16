@@ -38,9 +38,10 @@ namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 constexpr int kTracks = base::kTracks;
 
-// The FX SETTING card over rail slots 2–3 and its MODE / TYPE zones.
+// The FX SETTING card over rail slots 2–3 (their rects follow the rail's item height) and its MODE / TYPE zones.
 constexpr float kRailW = L::railNarrowW;
-constexpr RectF kFxCard {16, 270, kRailW, 220}, kFxMode {16, 296, kRailW, 72}, kFxType {16, 372, kRailW, 118};
+constexpr RectF kFxCard {16, L::railItem(1).y, kRailW, L::railItem(2).y + L::railItemH - L::railItem(1).y};
+constexpr RectF kFxMode {16, kFxCard.y + 26, kRailW, 72}, kFxType {16, kFxCard.y + 102, kRailW, kFxCard.h - 102};
 constexpr std::string_view kFxModes[] = {"BOTH", "SEND", "MASTER"};
 constexpr std::string_view kAnalogValues[] = {"MASTER",   "TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",
                                               "TRACK 6",  "TRACK 7",  "TRACK 8",  "TRACK 9",  "TRACK 10", "TRACK 11",

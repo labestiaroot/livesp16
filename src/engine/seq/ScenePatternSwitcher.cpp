@@ -158,8 +158,8 @@ void ScenePatternSwitcher::switchTo(double at, int frame, SwitchResult& r) noexc
     r.switched = true;
     r.sceneChanged = scene != state_.scene;
     r.frame = frame;
-    if (r.sceneChanged && sceneBpm_[static_cast<std::size_t>(scene)] > 0.0f && (followBpm_ || applyBpm_))
-        r.tempo = sceneBpm_[static_cast<std::size_t>(scene)]; // SCN-004
+    if (sceneBpm_[static_cast<std::size_t>(scene)] > 0.0f && (followBpm_ || applyBpm_))
+        r.tempo = sceneBpm_[static_cast<std::size_t>(scene)]; // SCN-004: any pattern of a scene with a SCENE BPM
     state_.scene = static_cast<std::uint8_t>(scene);
     state_.pattern = static_cast<std::uint8_t>(pattern);
     state_.pendingScene = state_.pendingPattern = -1;

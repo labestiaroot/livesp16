@@ -58,9 +58,8 @@ void Sequencer::prepare(double sampleRate) noexcept
 
 void Sequencer::setSwing(int percent) noexcept
 {
-    const int p = percent < kMinSwing ? kMinSwing : (percent > kMaxSwing ? kMaxSwing : percent);
-    // 50 % = straight, 75 % = the classic shuffle: the odd step waits half a step (v1's SWING 0–50 % shown).
-    swing_ = static_cast<double>(p - kMinSwing) / (2.0 * (kMaxSwing - kMinSwing)) * kStepPpq;
+    // 0 = straight; 50 = the odd step waits half a step (a dotted feel), 75 = three quarters of one.
+    swing_ = std::clamp(percent, 0, kMaxSwing) / 100.0 * kStepPpq;
 }
 
 void Sequencer::setTrackOffset(int scene, int track, int offset24) noexcept

@@ -7,7 +7,7 @@
       "routeMode": 2
     },
     "softLimiter": true,
-    "swing": 58,
+    "swing": 16,
     "tempo": 131,
     "patternQuantize": 3,
     "currentScene": 2,
@@ -88,6 +88,15 @@
           },
           "ampEnv": {
             "volume": 100
+          },
+          "slices": {
+            "grids": [
+              64,
+              4000,
+              64,
+              9000
+            ],
+            "gridCount": 1
           },
           "lfo": {
             "depth": 0
@@ -320,13 +329,13 @@
             },
             {
               "step": 4,
-              "slot": 8,
-              "value": 1
+              "slot": 12,
+              "value": 96
             },
             {
               "step": 4,
-              "slot": 12,
-              "value": 96
+              "slot": 18,
+              "value": 127
             },
             {
               "step": 4,
@@ -347,8 +356,7 @@
             {
               "step": 5,
               "track": 1,
-              "slot": 8,
-              "value": 1
+              "slot": 18
             },
             {
               "step": 6,

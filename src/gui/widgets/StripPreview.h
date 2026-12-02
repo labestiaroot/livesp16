@@ -7,6 +7,7 @@
 // Read-only. No allocation.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <string_view>
@@ -24,8 +25,10 @@ struct StripPreviewModel
 class StripPreview
 {
 public:
-    static constexpr RectF kPanel{1048, 152, 216, 456};
-    static constexpr float kZoneW = 48, kZoneH = 30, kZonePitch = 38, kZoneTop = 248;
+    static constexpr RectF kPanel{1048, layout::contentTop, 216, layout::contentH};
+    // Eight zones from y 248 down to the BOTTOM readout (kBottomY: the panel's bottom − 44 / − 22).
+    static constexpr float kZoneW = 48, kZoneH = 30, kZonePitch = 41, kZoneTop = 248, kBottomY = kPanel.y + kPanel.h - 44;
+    static_assert(kZoneTop + 7 * kZonePitch + kZoneH <= kBottomY - 20, "the zones clear the BOTTOM caption");
     static void draw(DrawList&, const UiContext&, const StripPreviewModel&);
     static RectF zone(int zoneFromBottom) noexcept; // 0 = bottom … 7 = top
 };

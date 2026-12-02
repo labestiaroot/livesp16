@@ -228,4 +228,14 @@ TEST_CASE("scenes: name and selection")
     CHECK(bus.project().settings.currentPattern == 2);
     CHECK(bus.history().undoDepth() == depth); // a selection is not an undo step
     CHECK_FALSE(setCurrent(bus.project(), 4, 2));
+
+    // A pattern of a scene with a SCENE BPM sets the tempo; a scene without one keeps it.
+    const double tempo = bus.project().settings.tempo;
+    REQUIRE(run(bus, setCurrent(bus.project(), 3, 0)));
+    CHECK(bus.project().settings.tempo == tempo);
+    auto withBpm = sample();
+    withBpm->scenes[5].bpm = 93.5;
+    edit::CommandBus bpmBus(std::move(withBpm));
+    REQUIRE(run(bpmBus, setCurrent(bpmBus.project(), 5, 1)));
+    CHECK(bpmBus.project().settings.tempo == 93.5);
 }

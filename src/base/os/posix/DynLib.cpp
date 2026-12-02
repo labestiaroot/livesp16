@@ -4,9 +4,9 @@
 
 namespace base::os
 {
-Result<DynLib> DynLib::open(const std::string& path)
+Result<DynLib> DynLib::open(const std::string& path, bool stayLoaded)
 {
-    void* h = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    void* h = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL | (stayLoaded ? RTLD_NODELETE : 0));
     if (h == nullptr)
     {
         const char* e = ::dlerror();

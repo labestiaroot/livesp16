@@ -8,24 +8,25 @@
 
 using namespace model::ampenv;
 
-TEST_CASE("ampenv.time: index 0 / 64 / 127 give 0 s, 132.1 ms and the stage maxima", "[ampenv]")
+TEST_CASE("ampenv.time: the stock firmware's table, a unit = 125 ms", "[ampenv]")
 {
-    CHECK(envSeconds(EnvStage::Attack, 0, false, 120) == 0.0f);
-    CHECK(envSeconds(EnvStage::Attack, 64, false, 120) == Catch::Approx(0.1321).margin(0.00005));
-    CHECK(envSeconds(EnvStage::Attack, 1, false, 120) == Catch::Approx(0.0005 * std::pow(64000.0, 1.0 / 127)));
-    CHECK(envSeconds(EnvStage::Attack, 127, false, 120) == Catch::Approx(32.0).epsilon(1e-6));
-    CHECK(envSeconds(EnvStage::Hold, 0, false, 120) == 0.0f);
-    CHECK(envSeconds(EnvStage::Hold, 127, false, 120) == Catch::Approx(10.0).epsilon(1e-6));
-    CHECK(envSeconds(EnvStage::Release, 0, false, 120) == 0.0f);
-    CHECK(envSeconds(EnvStage::Release, 127, false, 120) == Catch::Approx(20.0).epsilon(1e-6));
-    // exponential map: equal index steps are equal ratios
-    for (auto s : {EnvStage::Attack, EnvStage::Hold, EnvStage::Release})
-        for (int i = 2; i <= 127; ++i)
-        {
-            const double r = envSecondsExact(s, static_cast<std::uint8_t>(i), false, 120) /
-                             envSecondsExact(s, static_cast<std::uint8_t>(i - 1), false, 120);
-            CHECK(r == Catch::Approx(envSecondsExact(s, 2, false, 120) / envSecondsExact(s, 1, false, 120)));
-        }
+    // FW 1.6 tables 0x008a8c48 (attack) / 0x008a8e48 (hold, release): the breakpoints and a step of each part.
+    const std::pair<int, double> both[] = {{0, 0}, {1, 0.05}, {20, 1}, {21, 1.1}, {30, 2}, {31, 2.2}, {60, 8}, {61, 8.25}, {92, 16}};
+    for (const auto s : {EnvStage::Attack, EnvStage::Hold, EnvStage::Release})
+        for (const auto& [i, u] : both)
+            CHECK(envUnits(s, static_cast<std::uint8_t>(i)) == Catch::Approx(u));
+    const std::pair<int, double> attack[] = {{93, 16.5}, {98, 19}, {99, 20}, {111, 32}, {112, 34}, {127, 64}};
+    for (const auto& [i, u] : attack)
+        CHECK(envUnits(EnvStage::Attack, static_cast<std::uint8_t>(i)) == Catch::Approx(u));
+    const std::pair<int, double> hold[] = {{93, 16.5}, {96, 18}, {97, 19}, {110, 32}, {111, 34}, {126, 64}, {127, 65}};
+    for (const auto& [i, u] : hold)
+        CHECK(envUnits(EnvStage::Release, static_cast<std::uint8_t>(i)) == Catch::Approx(u));
+    CHECK(envSeconds(EnvStage::Hold, 18, false, 120) == Catch::Approx(0.1125)); // the stock's HOLD 18 (18 / 127)
+    CHECK(envSeconds(EnvStage::Attack, 127, false, 60) == Catch::Approx(8.0));  // free: the tempo does not matter
+    for (const auto s : {EnvStage::Attack, EnvStage::Hold, EnvStage::Release})
+        for (int i = 1; i <= 127; ++i)
+            CHECK(envSecondsExact(s, static_cast<std::uint8_t>(i), false, 120) >
+                  envSecondsExact(s, static_cast<std::uint8_t>(i - 1), false, 120));
 }
 
 TEST_CASE("ampenv.time: HOLD and RELEASE have INFINITY at 128, ATTACK clamps to 127", "[ampenv]")
@@ -65,18 +66,11 @@ TEST_CASE("ampenv.storage: the model's 0–1 values; INFINITY is exactly 1.0 (EN
     CHECK(indexFromStored(EnvStage::Attack, 1.5) == 127);
 }
 
-TEST_CASE("ampenv.sync: 16 musical lengths follow the tempo (ENV-003)", "[ampenv]")
+TEST_CASE("ampenv.sync: the units are 1/16 notes of the tempo (ENV-003)", "[ampenv]")
 {
-    CHECK(syncStep(0) == 0);
-    CHECK(syncStep(127) == 15);
-    CHECK(syncStep(72) == 9);
-    CHECK(std::string(syncLabel(9)) == "1/4");
-    CHECK(std::string(syncLabel(15)) == "4 BAR");
-    CHECK(envSeconds(EnvStage::Attack, 72, true, 120.0) == Catch::Approx(0.5));   // 1/4 at 120 bpm
-    CHECK(envSeconds(EnvStage::Release, 127, true, 60.0) == Catch::Approx(16.0)); // 4 bars at 60 bpm
-    CHECK(envSeconds(EnvStage::Hold, 0, true, 120.0) == Catch::Approx(0.03125));  // 1/64
-    for (int s = 1; s < kSyncSteps; ++s)
-        CHECK(syncBeats(s) > syncBeats(s - 1));
+    CHECK(envSeconds(EnvStage::Attack, 20, true, 120.0) == Catch::Approx(0.125));  // one 1/16 at 120 bpm
+    CHECK(envSeconds(EnvStage::Release, 92, true, 60.0) == Catch::Approx(4.0));    // 16 × 1/16 = a bar at 60 bpm
+    CHECK(envSeconds(EnvStage::Hold, 126, true, 120.0) == Catch::Approx(8.0));     // 64 × 1/16 = 4 bars
     CHECK(envSeconds(EnvStage::Attack, 72, true, 5.0) == envSeconds(EnvStage::Attack, 72, true, 20.0)); // clamped
 }
 
@@ -89,10 +83,12 @@ TEST_CASE("ampenv.format: captions of the stage values", "[ampenv]")
         return std::string(buf, static_cast<std::size_t>(n));
     };
     CHECK(f(EnvStage::Attack, 0) == "0 ms");
-    CHECK(f(EnvStage::Attack, 1) == "0.5 ms");
-    CHECK(f(EnvStage::Attack, 64) == "132 ms");
-    CHECK(f(EnvStage::Attack, 127) == "32.0 s");
+    CHECK(f(EnvStage::Attack, 1) == "6.2 ms");
+    CHECK(f(EnvStage::Hold, 18) == "112 ms");
+    CHECK(f(EnvStage::Attack, 64) == "1.12 s");
+    CHECK(f(EnvStage::Attack, 127) == "8.00 s");
     CHECK(f(EnvStage::Hold, 128) == "INF");
-    CHECK(f(EnvStage::Release, 127) == "20.0 s");
-    CHECK(f(EnvStage::Release, 72, true) == "1/4");
+    CHECK(f(EnvStage::Release, 126) == "8.00 s");
+    CHECK(f(EnvStage::Release, 20, true) == "1 ST");
+    CHECK(f(EnvStage::Release, 1, true) == "0.05 ST");
 }

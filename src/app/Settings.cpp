@@ -2,10 +2,16 @@
 
 #include "base/os/File.h"
 
+#include <cstddef>
+
 namespace app
 {
 namespace
 {
+// Canonical and legacy/persisted developer-mode keys (H-3). All are locked off whenever environment sets DEV_MODE=0.
+constexpr std::string_view kDevModeKeys[] = {"dev_mode", "app_dev_mode", "devMode", "settings.devMode"};
+constexpr std::string_view kConsoleKey = "console";
+
 std::string_view trim(std::string_view s) noexcept
 {
     while (! s.empty() && (s.front() == ' ' || s.front() == '\t'))
@@ -13,6 +19,63 @@ std::string_view trim(std::string_view s) noexcept
     while (! s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r'))
         s.remove_suffix(1);
     return s;
+}
+
+bool equalsIgnoreCase(std::string_view a, std::string_view lowerB) noexcept
+{
+    a = trim(a);
+    if (a.size() != lowerB.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        char c = a[i];
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+        if (c != lowerB[i])
+            return false;
+    }
+    return true;
+}
+
+bool isFalseValue(std::string_view v) noexcept
+{
+    return equalsIgnoreCase(v, "0") || equalsIgnoreCase(v, "false") || equalsIgnoreCase(v, "off") ||
+           equalsIgnoreCase(v, "no");
+}
+
+bool isTrueValue(std::string_view v) noexcept
+{
+    return equalsIgnoreCase(v, "1") || equalsIgnoreCase(v, "true") || equalsIgnoreCase(v, "on") ||
+           equalsIgnoreCase(v, "yes");
+}
+
+bool isDevModeKey(std::string_view key) noexcept
+{
+    for (const auto k : kDevModeKeys)
+        if (key == k)
+            return true;
+    return false;
+}
+
+bool isDevOrConsoleKey(std::string_view key) noexcept
+{
+    return isDevModeKey(key) || key == kConsoleKey;
+}
+
+// Forces canonical dev_mode="0" and neutralizes any already-present alias or console entry so persisted
+// preferences (e.g. settings.devMode=1 in preferences.json or console=1 in livesp16.conf) cannot re-enable dev mode.
+void neutralizeDevAndConsoleKeys(hal::PlatformSettings& out)
+{
+    out["dev_mode"] = "0";
+    for (const auto k : kDevModeKeys)
+    {
+        if (k == "dev_mode")
+            continue;
+        if (auto it = out.find(std::string(k)); it != out.end())
+            it->second = "0";
+    }
+    if (auto it = out.find(std::string(kConsoleKey)); it != out.end())
+        it->second = "0";
 }
 } // namespace
 
@@ -41,6 +104,8 @@ base::Result<hal::PlatformSettings> parseCommandLine(std::span<const char* const
         }
         s[std::string(arg.substr(0, eq))] = std::string(arg.substr(eq + 1));
     }
+    if (isDevModeDisabled(s))
+        neutralizeDevAndConsoleKeys(s);
     return s;
 }
 
@@ -58,6 +123,10 @@ void mergeConfigText(std::string_view text, hal::PlatformSettings& out)
             continue;
         const auto key = trim(line.substr(0, eq));
         if (key.empty())
+            continue;
+        // H-3: when dev_mode is already locked off (e.g. LIVESP16_DEV_MODE=0/false/off), persisted config files
+        // cannot re-enable dev_mode, devMode, settings.devMode, app_dev_mode, or console.
+        if (isDevOrConsoleKey(key) && isDevModeDisabled(out))
             continue;
         out.emplace(std::string(key), std::string(trim(line.substr(eq + 1))));
     }
@@ -77,6 +146,7 @@ std::string environmentPrefix(std::string_view appId)
 void mergeEnvironment(std::span<const std::pair<std::string, std::string>> vars, std::string_view prefix,
                       hal::PlatformSettings& out)
 {
+    bool envDevDisabled = false;
     for (const auto& [name, value] : vars)
     {
         if (name.size() <= prefix.size() || ! name.starts_with(prefix))
@@ -85,8 +155,40 @@ void mergeEnvironment(std::span<const std::pair<std::string, std::string>> vars,
         for (char& c : key)
             if (c >= 'A' && c <= 'Z')
                 c = static_cast<char>(c - 'A' + 'a');
+        if ((key == "dev_mode" || key == "app_dev_mode") && isFalseValue(value))
+        {
+            envDevDisabled = true;
+            continue;
+        }
+        if (isDevOrConsoleKey(key) && (envDevDisabled || isDevModeDisabled(out)))
+            continue;
         out.emplace(std::move(key), value);
     }
+    if (envDevDisabled || isDevModeDisabled(out))
+        neutralizeDevAndConsoleKeys(out);
+}
+
+bool isDevModeDisabled(const hal::PlatformSettings& settings) noexcept
+{
+    for (const auto& [k, v] : settings)
+        if (isDevModeKey(k) && isFalseValue(v))
+            return true;
+    return false;
+}
+
+bool devModeEnabled(const hal::PlatformSettings& settings) noexcept
+{
+    bool enabled = false;
+    for (const auto& [k, v] : settings)
+    {
+        if (! isDevModeKey(k))
+            continue;
+        if (isFalseValue(v))
+            return false;
+        if (isTrueValue(v))
+            enabled = true;
+    }
+    return enabled;
 }
 
 base::Result<void> mergeConfigFile(const std::string& path, hal::PlatformSettings& settings)
@@ -103,7 +205,7 @@ const char* usage() noexcept
 {
     return "usage: livesp16 [--config=<file>] [--<key>=<value>] ...\n"
            "  or LIVESP16_<KEY>=<value> in the environment (the command line wins, then the environment, then the\n"
-           "  config file)\n"
+           "  config file; LIVESP16_DEV_MODE=0|false|off always locks off dev_mode/console over persisted config)\n"
            "\n"
            "  audio_device=<id>     null | offline | file:<out.wav> | jack | a device id from --list_audio\n"
            "  audio_rate=<hz>       44100 (default)\n"
@@ -117,6 +219,7 @@ const char* usage() noexcept
            "  list_midi=1           print the MIDI ports and quit\n"
            "  midi=0                no MIDI ports and no PRO DJ LINK\n"
            "  plugins=0             no CLAP plug-ins (PLUGIN tracks stay silent)\n"
+           "  dev_mode=0|1          developer mode (LIVESP16_DEV_MODE=0 overrides persisted config)\n"
            "  console=1             developer console on standard input (type help)\n"
            "  render=soft|gles2     the renderer (default soft)\n"
            "  gui=0                 no GUI (a plain frame; the engine and the document still run)\n"

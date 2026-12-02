@@ -125,7 +125,8 @@ void Ribbon::onPadPressure(int pad, int pressure, const notes::PadState& pads) n
 {
     switch (pads.mode)
     {
-        case notes::PadMode::Play: onPressure(pad & (kTracks - 1), pressure); break;
+        case notes::PadMode::Play:
+        case notes::PadMode::Track: onPressure(pad & (kTracks - 1), pressure); break;
         case notes::PadMode::Slice:
         case notes::PadMode::Scale: onPressure(pads.selected & (kTracks - 1), pressure); break;
         default: break;

@@ -1,6 +1,5 @@
-# v2 CI (plan §15): the layer and lint rules, then the Linux desktop build with GCC and Clang and the headless build,
-# each with the unit tests and the boot smoke check. The device (armel) build joins when its toolchain image is
-# published.
+# v2 CI (plan §15, H-4): layers and lint, host builds (with ASan/UBSan on linux-gcc & headless),
+# Release benchmark regression gate (> 10%), CLAP SDK checks, and armel unit-armel + armel-headless NEON parity.
 name: ci
 
 on:
@@ -28,7 +27,7 @@ jobs:
     name: layers and lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Layer rules (tools/lint/check-deps.py)
         run: python3 tools/lint/check-deps.py
       - name: OS headers, OS macros, literal counts (tools/lint/lint-specifics.py)
@@ -44,20 +43,28 @@ jobs:
         preset: [linux-gcc, linux-clang, headless]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache
       - name: Restore ccache
-        uses: hendrikmuhs/ccache-action@v1.2
+        uses: hendrikmuhs/ccache-action@v1
         with:
           key: ${{ matrix.preset }}
           max-size: 1G
       - name: Configure
         env:
           CCACHE_COMPILERCHECK: content
-        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: |
+          extra=""
+          if [ "${{ matrix.preset }}" = "linux-gcc" ] || [ "${{ matrix.preset }}" = "headless" ]; then
+            extra="-DAPP_SANITIZERS=ON"
+          fi
+          cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $extra
+          if [ "${{ matrix.preset }}" = "linux-gcc" ] || [ "${{ matrix.preset }}" = "headless" ]; then
+            grep -q "^APP_SANITIZERS:BOOL=ON$" "build/${{ matrix.preset }}/CMakeCache.txt"
+          fi
       - name: Build
         env:
           CCACHE_COMPILERCHECK: content
@@ -65,17 +72,112 @@ jobs:
           cmake --build --preset ${{ matrix.preset }}
           ccache -s
       - name: Unit tests
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
           ctest --preset ${{ matrix.preset }} -LE "^unit:(midi|sync)$" --parallel "$(nproc)"
           ctest --preset ${{ matrix.preset }} -L "^unit:(midi|sync)$"
       - name: Boot smoke (2 s, tone into a WAV file)
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none
+
+  bench:
+    name: benchmarks (linux-release, <=10% regression)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
+      - name: Restore ccache (linux-release)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-release
+          max-size: 1G
+      - name: Restore benchmark baseline
+        id: bench-baseline
+        uses: actions/cache/restore@v5
+        with:
+          path: build/bench-baseline
+          key: bench-baseline-linux-release-${{ github.sha }}
+          restore-keys: |
+            bench-baseline-linux-release-
+      - name: Configure and build benchmarks
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-release --target bench_fx bench_engine bench_decode bench_plugin -j"$(nproc)"
+          ccache -s
+      - name: Run benchmarks and enforce >10% regression gate
+        run: |
+          mkdir -p build/bench-out
+          for b in bench_fx bench_engine bench_decode bench_plugin; do
+            ./build/linux-release/tests/"$b" 1 build/bench-out
+          done
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import sys
+
+          cur_dir = pathlib.Path("build/bench-out")
+          base_dir = pathlib.Path("build/bench-baseline")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          rows = []
+          regressions = []
+
+          for cur_file in sorted(cur_dir.glob("*.json")):
+              cur = json.loads(cur_file.read_text())
+              name = cur["name"]
+              cur_med = float(cur["median"])
+              base_file = base_dir / cur_file.name
+              if base_file.exists():
+                  base = json.loads(base_file.read_text())
+                  base_med = float(base["median"])
+                  delta_pct = ((cur_med - base_med) / base_med * 100.0) if base_med > 0 else 0.0
+                  status = "FAIL (>10%)" if delta_pct > 10.0 else "OK"
+                  if delta_pct > 10.0:
+                      regressions.append(f"{name}: {base_med:.1f} -> {cur_med:.1f} (+{delta_pct:.1f}%)")
+                  rows.append((name, f"{base_med:.1f}", f"{cur_med:.1f}", f"{delta_pct:+.1f}%", status))
+              else:
+                  rows.append((name, "n/a", f"{cur_med:.1f}", "n/a", "BASELINE_NEW"))
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("### Benchmark Regression Gate (>10% threshold)\n\n")
+                  fh.write("| Benchmark | Baseline (ns) | Current (ns) | Delta | Status |\n")
+                  fh.write("| :--- | ---: | ---: | ---: | :--- |\n")
+                  for r in rows:
+                      fh.write(f"| `{r[0]}` | {r[1]} | {r[2]} | {r[3]} | {r[4]} |\n")
+                  fh.write("\n")
+
+          if regressions:
+              print("Benchmark regressions >10% detected:", file=sys.stderr)
+              for item in regressions:
+                  print(f"  - {item}", file=sys.stderr)
+              sys.exit(1)
+          print(f"bench gate ok ({len(rows)} benchmarks checked)")
+          PY
+      - name: Save benchmark baseline on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          rm -rf build/bench-baseline
+          cp -r build/bench-out build/bench-baseline
+      - name: Cache benchmark baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v5
+        with:
+          path: build/bench-baseline
+          key: bench-baseline-linux-release-${{ github.sha }}
 
   sdk:
     name: CLAP SDK example
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build the example synth on its own (sdk/sp16-clap)
@@ -86,13 +188,13 @@ jobs:
         run: sdk/sp16-clap/check-plugin.sh build/sdk/sp16_example_synth.clap
 
   armel:
-    name: armel (unit-armel)
+    name: armel (unit-armel + armel-headless NEON)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
       - name: Build SP-16 armel toolchain image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: toolchain
           load: true
@@ -100,11 +202,11 @@ jobs:
           cache-from: type=gha,scope=toolchain-v2
           cache-to: type=gha,mode=max,scope=toolchain-v2
       - name: Restore ccache (unit-armel)
-        uses: hendrikmuhs/ccache-action@v1.2
+        uses: hendrikmuhs/ccache-action@v1
         with:
           key: unit-armel
           max-size: 1G
-      - name: Cross-build unit-armel and verify glibc / app-info
+      - name: Cross-build unit-armel, inspect flags (H-4), and verify glibc / app-info
         run: |
           CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
           mkdir -p "$CCACHE_HOST_DIR"
@@ -115,12 +217,54 @@ jobs:
             sp16-toolchain:v2-gcc13 sh -ec '
             trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
             cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            python3 - <<'\''PY'\''
+          import json
+          import pathlib
+          import re
+          import sys
+
+          cache = pathlib.Path("build/unit-armel/CMakeCache.txt").read_text()
+          for key in ("CMAKE_BUILD_TYPE", "CMAKE_C_FLAGS_RELEASE", "CMAKE_CXX_FLAGS_RELEASE"):
+              for line in cache.splitlines():
+                  if line.startswith(key + ":"):
+                      print(line)
+
+          db = json.loads(pathlib.Path("build/unit-armel/compile_commands.json").read_text())
+          src_entries = [e for e in db if "/src/" in e.get("file", "")]
+          if not src_entries:
+              sys.exit("H-4: no src/ compile_commands entries found in build/unit-armel")
+
+          bad = []
+          for entry in src_entries:
+              opts = re.findall(r"(?:^|\s)(-O\S*)", entry.get("command", ""))
+              last_opt = opts[-1] if opts else ""
+              if last_opt not in ("-O2", "-O3"):
+                  bad.append((entry["file"], last_opt))
+
+          sample_cmd = src_entries[0].get("command", "")
+          print(f"H-4 inspected {len(src_entries)} src/ translation units; sample flags: {sample_cmd}")
+          if bad:
+              for path, opt in bad[:10]:
+                  print(f"H-4 FAIL: {path} effective optimization={opt!r}", file=sys.stderr)
+              sys.exit(1)
+          print("H-4 PASS: all unit-armel src/ units compile with -O2 or -O3")
+          PY
             cmake --build --preset unit-armel -j"$(nproc)"
             ccache -s
             sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
             python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
+      - name: Print armel binary MD5 to step summary
+        run: |
+          {
+            echo "### armel (unit-armel) binary checksums"
+            echo '```'
+            md5sum deliverables/unit-armel/livesp16 build/unit-armel/src/app/livesp16
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Run armel-headless NEON parity and qemu-arm suite
+        run: bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
       - name: Upload armel binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: armel-binary
           path: deliverables/unit-armel/livesp16
@@ -136,7 +280,7 @@ jobs:
             ls -lh /w/sp16-toolchain-v2-gcc13.tar.zst'
       - name: Upload /opt/sp16 toolchain tarball
         if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sp16-toolchain-linux-x86_64
           path: sp16-toolchain-v2-gcc13.tar.zst

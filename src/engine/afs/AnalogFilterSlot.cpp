@@ -90,21 +90,15 @@ void ExternalLoop::process(float* l, float* r) noexcept
         std::memcpy(send_.l, l, kBlockBytes);
         std::memcpy(send_.r, r, kBlockBytes);
     }
-    if (retL_ != nullptr)
+    if (retL_ != nullptr && invertReturn_)
     {
-        if (invertReturn_)
-        {
-            for (int i = 0; i < kBlockFrames; ++i)
-            {
-                l[i] = -retL_[i];
-                r[i] = -retR_[i];
-            }
-        }
-        else
-        {
-            std::memcpy(l, retL_, kBlockBytes);
-            std::memcpy(r, retR_, kBlockBytes);
-        }
+        dsp::scale(l, retL_, -1.0f, kBlockFrames);
+        dsp::scale(r, retR_, -1.0f, kBlockFrames);
+    }
+    else if (retL_ != nullptr)
+    {
+        std::memcpy(l, retL_, kBlockBytes);
+        std::memcpy(r, retR_, kBlockBytes);
     }
     else
     {
@@ -140,7 +134,9 @@ void ExternalLoop::advance() noexcept
             break;
         if (captured_ + kBlockFrames <= kPingFrames)
         {
-            if (retL_ != nullptr)
+            if (retL_ != nullptr && invertReturn_)
+                dsp::scale(capture_ + captured_, retL_, -1.0f, kBlockFrames);
+            else if (retL_ != nullptr)
                 std::memcpy(capture_ + captured_, retL_, kBlockBytes);
             else
                 std::memset(capture_ + captured_, 0, kBlockBytes);
@@ -175,10 +171,9 @@ void ExternalLoop::correlate(const float* captured, int n, const float* clk, int
         float acc = 0.0f;
         for (int j = 0; j < clickLen; ++j)
             acc += captured[lag + j] * clk[j];
-        const float a = std::fabs(acc);
-        if (a > bestValue)
+        if (acc > bestValue)
         {
-            bestValue = a;
+            bestValue = acc;
             bestLag = lag;
         }
     }
@@ -209,9 +204,10 @@ AnalogFilterSlot::AnalogFilterSlot() noexcept
     std::fill(std::begin(dipGain_), std::end(dipGain_), 1.0f);
 }
 
-void AnalogFilterSlot::prepare(double sampleRate) noexcept
+void AnalogFilterSlot::prepare(double sampleRate, bool invertReturn) noexcept
 {
     const double fs = sampleRate > 0.0 ? sampleRate : 44100.0;
+    loop_.setInvertReturn(invertReturn);
     loop_.prepare();
     overHoldSamples_ = static_cast<int>(0.5 * fs + 0.5);
     cur_ = target_ = wanted(); // no dip across a prepare

@@ -393,8 +393,7 @@
             {
               "step": 20,
               "track": 3,
-              "slot": 15,
-              "value": 1
+              "slot": 15
             },
             {
               "step": 20,
@@ -405,8 +404,7 @@
             {
               "step": 20,
               "track": 3,
-              "slot": 17,
-              "value": 2
+              "slot": 17
             }
           ]
         },

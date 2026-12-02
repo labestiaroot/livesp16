@@ -4,10 +4,16 @@
 // <library>/RenderedAudio through the store's atomic writer. TO TRACK (REN-004) then puts the batch's files on the
 // current scene's free SAMPLE tracks in one undo step (the pool gains them; the sample hook loads them). The render.*
 // preferences are a router value layer kept for the session.
+//
+// CLAP plug-ins: each job's copy is taken with the PLUGIN slots' states as the user hears them when the job starts
+// (app/PluginHost::forRender), and the job hosts its own instances of them on this thread; a file rendered without
+// one (not installed, refused) is logged with the slots that are missing.
 #include "app/Document.h"
+#include "app/PluginHost.h"
 #include "app/SampleHost.h"
 #include "app/UiRouter.h"
 #include "app/views/frame/FrameParts.h"
+#include "base/Log.h"
 #include "domain/Render.h"
 #include "edit/CommandBus.h"
 #include "gui/screens/render/RenderColumns.h"
@@ -160,6 +166,9 @@ public:
         }
         ++status_.written;
         status_.lastFile = file.string();
+        if (! r.missing.empty())
+            APP_LOG_WARN("render", "%s: rendered without %zu plug-in(s): %s", file.filename().string().c_str(),
+                         r.missing.size(), r.missing.front().c_str());
         status_.peakDb = peakDb;
         status_.bars = r.sixteenths / 16.0; // lint-ok: sixteenths per bar
         status_.bpm = r.bpm;
@@ -197,8 +206,15 @@ private:
             lookup = [samples](int s, int t) {
                 return samples->tracks().current(base::SceneIndex {s}, base::TrackIndex {t});
             };
-        job_ = std::make_unique<rd::OfflineRender>(c_.bus->project(), queue_[static_cast<std::size_t>(status_.index)],
-                                                   lookup);
+        const auto& job = queue_[static_cast<std::size_t>(status_.index)];
+        if (c_.plugins == nullptr)
+        {
+            job_ = std::make_unique<rd::OfflineRender>(c_.bus->project(), job, lookup);
+            return;
+        }
+        const auto copy = std::make_unique<model::Project>(c_.bus->project()); // with the PLUGIN slots' states of now
+        const auto plugins = c_.plugins->forRender(*copy);
+        job_ = std::make_unique<rd::OfflineRender>(*copy, job, lookup, plugins);
     }
     // The whole batch onto the free tracks (a cancelled or failed batch stays in the library only).
     void place()

@@ -90,6 +90,39 @@ TEST_CASE("bundle: a project saves into 18 files and opens as saved", "[services
     CHECK(readText(bundle / "scene-03.cbor") == before);
 }
 
+TEST_CASE("bundle: the delays' MODE (the slot's type1) saves and opens in every slot and in a slot's memory",
+          "[services][bundle]")
+{
+    const auto dir = scratch("delay-mode");
+    const auto bundle = dir / "Delay.sixteen";
+    auto p = model::newProject();
+    auto& sc = p->scenes[2];
+    auto& ins = sc.tracks[4].insertFx;
+    ins[0].type = ins[1].type = model::EffectType::InsertDelay;
+    ins[1].type1 = 1; // TAPE on FX2, DIGITAL on FX1
+    sc.sendFx.type = sc.masterFx.type = model::EffectType::SendDelay;
+    sc.sendFx.type1 = sc.masterFx.type1 = 1;
+    // a delay set to TAPE, then replaced by REVERB in the same slot: its settings wait in the slot's memory (FX-007)
+    auto& other = sc.tracks[5].insertFx[0];
+    other.type = model::EffectType::Reverb;
+    model::EffectSettings kept;
+    kept.type = model::EffectType::InsertDelay;
+    kept.type1 = 1;
+    other.memory.push_back(kept);
+    REQUIRE(saveBundle(*p, bundle).ok());
+    auto opened = openBundle(bundle);
+    REQUIRE(opened.ok());
+    const auto& back = opened.value().project->scenes[2];
+    CHECK(back.tracks[4].insertFx[0].type1 == 0);
+    CHECK(back.tracks[4].insertFx[1].type1 == 1);
+    CHECK(back.sendFx.type1 == 1);
+    CHECK(back.masterFx.type1 == 1);
+    REQUIRE(back.tracks[5].insertFx[0].memory.size() == 1);
+    CHECK(back.tracks[5].insertFx[0].memory[0].type == model::EffectType::InsertDelay);
+    CHECK(back.tracks[5].insertFx[0].memory[0].type1 == 1);
+    CHECK(*opened.value().project == *p);
+}
+
 TEST_CASE("bundle: a save rewrites only the dirty chunks", "[services][bundle]")
 {
     const auto dir = scratch("dirty");
@@ -160,6 +193,31 @@ TEST_CASE("bundle: a chunk from a newer build opens read-only", "[services][bund
     CHECK(opened.value().readOnly);
     CHECK(opened.value().readOnlyReason.find("2.9") != std::string::npos);
     CHECK(opened.value().readOnlyReason.find("scene-05.cbor schema 9") != std::string::npos);
+}
+
+TEST_CASE("bundle: a project.cbor of schema 1 opens with its SWING 50–75 read as the shown 0–50", "[services][bundle]")
+{
+    const auto dir = scratch("swing1");
+    const auto bundle = dir / "Song.sixteen";
+    for (const auto& [stored, opens] : {std::pair {60, 20}, std::pair {75, 50}, std::pair {0, 0}})
+    {
+        auto p = sampleProject();
+        p->settings.swing = stored; // as 0.2.1 wrote it (0 = never written: 0.2.1's default 50)
+        REQUIRE(saveBundle(*p, bundle).ok());
+        auto bytes = base::os::readFile((bundle / "manifest.cbor").string());
+        REQUIRE(bytes.ok());
+        auto v = cbor::decode(bytes.value()).value();
+        for (auto& [k, val] : v.map())
+            if (k.asInt() == 4)
+                for (auto& c : val.array())
+                    if (c.find(1)->asText() == "project.cbor")
+                        c.set(2, 1);
+        REQUIRE(base::os::writeFileSynced((bundle / "manifest.cbor").string(), cbor::encode(v)).ok());
+        auto opened = openBundle(bundle);
+        REQUIRE(opened.ok());
+        CHECK(opened.value().project->settings.swing == opens);
+        CHECK_FALSE(opened.value().readOnly);
+    }
 }
 
 TEST_CASE("bundle: other files and a newer build's chunks survive saves", "[services][bundle]")

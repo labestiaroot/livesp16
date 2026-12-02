@@ -83,12 +83,13 @@ constexpr StripSpec kSeqStrip{"SEQ.",
 constexpr StripSpec kTrackStrip{"TRACK", {"sceneManager.track.mode", "", "", "", "", ""}, 0};
 
 // --- geometry (scene-manager.md "Layout") --------------------------------------------------------------------------
-constexpr RectF kTab(int i) noexcept
+constexpr RectF kTab(int i) noexcept // the rail's items
 {
-    return {16, 152 + 118 * static_cast<float>(i), 192, 102};
+    return layout::railItem(i);
 }
-constexpr RectF kCopy{224, 528, 192, 80}, kPaste{432, 528, 192, 80}, kDelete{640, 528, 192, 80},
-    kSlot4{864, 528, 192, 80}, kSlot5{1072, 528, 192, 80};
+constexpr float kActionY = layout::contentBottom - 80; // the action row on the content bottom (y 552)
+constexpr RectF kCopy{224, kActionY, 192, 80}, kPaste{432, kActionY, 192, 80}, kDelete{640, kActionY, 192, 80},
+    kSlot4{864, kActionY, 192, 80}, kSlot5{1072, kActionY, 192, 80};
 constexpr RectF patternKey(int row, int n) noexcept // row 0 scenes, 1 patterns; n 1–16
 {
     return {236 + 64 * static_cast<float>(n - 1), row == 0 ? 184.0f : 320.0f, 56, 88};

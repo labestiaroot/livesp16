@@ -98,6 +98,7 @@ TEST_CASE("the desktop storage: XDG paths, the data volume first, a quiet change
         sys::LinuxStorage storage(platform::shared::xdgPaths());
         CHECK(storage.paths().data == (root / "data/livesp16").string());
         CHECK(storage.paths().config == (root / "config/livesp16").string());
+        CHECK(storage.paths().shared == storage.paths().data); // Plugins/ in the data folder on the desktop
         CHECK(fs::is_directory(storage.paths().cache));
         const auto v = storage.volumes();
         REQUIRE_FALSE(v.empty());

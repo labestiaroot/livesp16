@@ -1,6 +1,7 @@
 // Custom software rasteriser: the DrawList -> 0x00RRGGBB pixels. Scanline spans with analytic edge coverage
 // (fractional edges are common: the canvas scale on the 800 x 480 panel is 0.625), opaque spans as plain stores,
-// alpha blending two channels per multiply, text as alpha blits from the GlyphAtlas. No allocation per frame.
+// alpha blending two channels per multiply, text as alpha blits from the GlyphAtlas, images by nearest sampling (a
+// surface pixel takes the image pixel under its centre; 1:1 copies at the unit's scale). No allocation per frame.
 // drawClipped() limits every span and blit to a clip rect (damage tracking): a pixel inside the clip gets exactly the
 // value a full draw gives it, so partial redraws are bit-identical (tests/unit/gui/test_damage.cpp). The blend loops
 // are the integer kernels of base/simd/Pixels.h. Ported from v1 ui/render/SoftRasterizer.cpp; the pixels are identical
@@ -83,6 +84,9 @@ public:
                 break;
             case DrawCmd::Op::Text:
                 text(c, list.textOf(c));
+                break;
+            case DrawCmd::Op::Image:
+                image(c);
                 break;
             }
         }
@@ -218,6 +222,44 @@ private:
                 }
             }
             pen += g->advance;
+        }
+    }
+
+    // The pixels whose centres lie in the rect, each from the image pixel under its centre (16.16 fixed-point steps).
+    void image(const DrawCmd& c) noexcept
+    {
+        if (c.image == nullptr)
+            return;
+        const auto& img = *c.image;
+        const float x0 = t_.offsetX + c.rect.x * t_.scale, y0 = t_.offsetY + c.rect.y * t_.scale;
+        const float w = c.rect.w * t_.scale, h = c.rect.h * t_.scale;
+        const int ix0 = std::max(clip_.x0, static_cast<int>(std::ceil(x0 - 0.5f)));
+        const int ix1 = std::min(clip_.x1, static_cast<int>(std::ceil(x0 + w - 0.5f)));
+        const int iy0 = std::max(clip_.y0, static_cast<int>(std::ceil(y0 - 0.5f)));
+        const int iy1 = std::min(clip_.y1, static_cast<int>(std::ceil(y0 + h - 0.5f)));
+        if (ix1 <= ix0 || iy1 <= iy0)
+            return;
+        const float du = static_cast<float>(img.width) / w, dv = static_cast<float>(img.height) / h;
+        const auto step = static_cast<std::int64_t>(std::lround(static_cast<double>(du) * 65536.0));
+        const auto u0 = static_cast<std::int64_t>(
+            std::floor(static_cast<double>((static_cast<float>(ix0) + 0.5f - x0) * du) * 65536.0));
+        const std::uint32_t opacity = c.argb >> 24;
+        for (int y = iy0; y < iy1; ++y)
+        {
+            const int v = std::clamp(static_cast<int>((static_cast<float>(y) + 0.5f - y0) * dv), 0, img.height - 1);
+            const std::uint32_t* src = img.pixels + static_cast<std::ptrdiff_t>(v) * img.stride;
+            std::uint32_t* row = px_ + static_cast<std::ptrdiff_t>(y) * stride_;
+            std::int64_t u = u0;
+            for (int x = ix0; x < ix1; ++x, u += step)
+            {
+                const std::uint32_t s = src[std::clamp(static_cast<int>(u >> 16), 0, img.width - 1)];
+                std::uint32_t a = ((s >> 24) * opacity + 127) / 255;
+                a += a >> 7; // 255 → 256
+                if (a >= 256)
+                    row[x] = s & 0x00FFFFFFu;
+                else if (a > 0)
+                    row[x] = blendPixel(row[x], s & 0x00FFFFFFu, a);
+            }
         }
     }
 

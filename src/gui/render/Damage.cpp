@@ -165,6 +165,11 @@ std::uint64_t FrameDiff::hash(const DrawList& list, const DrawCmd& c) noexcept
     h = mix(h, (static_cast<std::uint64_t>(bits(c.rect.w)) << 32) | bits(c.rect.h));
     h = mix(h, (static_cast<std::uint64_t>(bits(c.radius)) << 32) | bits(c.strokeWidth));
     h = mix(h, c.argb);
+    if (c.op == DrawCmd::Op::Image && c.image != nullptr) // its pixels are followed by serial (diffImages)
+    {
+        h = mix(h, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(c.image)));
+        h = mix(h, static_cast<std::uint64_t>(c.image->width) << 32 | c.image->height);
+    }
     if (c.op == DrawCmd::Op::Text)
     {
         const auto s = list.textOf(c);
@@ -195,6 +200,8 @@ RectF FrameDiff::bounds(const DrawList& list, const DrawCmd& c) const noexcept
         const float g = c.strokeWidth * 0.5f + aa;
         return {c.rect.x - g, c.rect.y - g, c.rect.w + 2 * g, c.rect.h + 2 * g};
     }
+    case DrawCmd::Op::Image:
+        return c.rect; // nearest sampling touches no pixel outside it
     case DrawCmd::Op::Text:
         break;
     }
@@ -207,15 +214,42 @@ RectF FrameDiff::bounds(const DrawList& list, const DrawCmd& c) const noexcept
     return {x - pad, c.rect.y - size, w + 2 * pad, 2 * size};
 }
 
+void FrameDiff::diffImages(DamageTracker& out) const
+{
+    for (const auto& n : nowImages_)
+        for (const auto& p : prevImages_)
+        {
+            if (p.image != n.image || p.rect.x != n.rect.x || p.rect.y != n.rect.y || p.rect.w != n.rect.w ||
+                p.rect.h != n.rect.h)
+                continue; // moved or new: its command's hash changed, the alignment damaged it
+            if (p.serial == n.serial)
+                break;
+            const auto& img = *n.image;
+            if (n.serial != p.serial + 1 || img.dirty.empty())
+            {
+                out.invalidate(n.rect);
+                break;
+            }
+            const float sx = n.rect.w / static_cast<float>(img.width), sy = n.rect.h / static_cast<float>(img.height);
+            for (const auto& d : img.dirty)
+                out.invalidate({n.rect.x + static_cast<float>(d.x) * sx, n.rect.y + static_cast<float>(d.y) * sy,
+                                static_cast<float>(d.w) * sx, static_cast<float>(d.h) * sy});
+            break;
+        }
+}
+
 void FrameDiff::diff(const DrawList& now, DamageTracker& out)
 {
     const auto cmds = now.commands();
     nowHash_.resize(cmds.size());
     nowBounds_.resize(cmds.size());
+    nowImages_.clear();
     for (std::size_t i = 0; i < cmds.size(); ++i)
     {
         nowHash_[i] = hash(now, cmds[i]);
         nowBounds_[i] = bounds(now, cmds[i]);
+        if (cmds[i].op == DrawCmd::Op::Image && cmds[i].image != nullptr)
+            nowImages_.push_back({cmds[i].image, cmds[i].rect, cmds[i].image->serial});
     }
     if (! valid_)
         out.invalidateAll();
@@ -255,9 +289,11 @@ void FrameDiff::diff(const DrawList& now, DamageTracker& out)
             out.invalidate(prevBounds_[i]);
         for (; j < m; ++j)
             out.invalidate(nowBounds_[j]);
+        diffImages(out);
     }
     std::swap(prevHash_, nowHash_);
     std::swap(prevBounds_, nowBounds_);
+    std::swap(prevImages_, nowImages_);
     valid_ = true;
 }
 

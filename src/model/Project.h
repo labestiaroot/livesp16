@@ -21,7 +21,7 @@ struct ProjectSettings // ProjectData
     AfsSettings afs {};
     bool softLimiter = false;
     bool playArrangement = false;
-    int swing = 50;       // 50–75 %
+    int swing = 0;        // the odd steps' delay in % of a step, 0–75 (as the stock screen shows it)
     double tempo = 120.0; // BPM
     QuantizeUnit patternQuantize = QuantizeUnit::Pattern;
     QuantizeUnit padQuantize = QuantizeUnit::Step; // record QUANTIZE 1/16*

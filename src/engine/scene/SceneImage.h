@@ -51,7 +51,8 @@ struct TrackImage
     model::TriggerMode triggerMode = model::TriggerMode::OneShot;
     std::uint8_t chokeGroup = 0;
     std::uint8_t input = 0; // model/InputCodes.h
-    std::uint8_t scaleType = 0, scaleArea = 0, midiScaleType = 0, midiScaleArea = 0, midiScaleRoot = 60;
+    std::uint8_t scaleType = 0, midiScaleType = 0, midiScaleRoot = 60;
+    std::int8_t scaleArea = 0, midiScaleArea = 0; // AREA: the degree of pad 1
     std::int8_t keyShift = 0, transpose = 0;
     std::uint8_t midiNote = 60;
     std::uint8_t outAssign = 0;

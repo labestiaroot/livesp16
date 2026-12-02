@@ -24,10 +24,12 @@ namespace
 constexpr float kReturn = 0.125f; // a constant return: the loop's output
 float inputAt(std::int64_t f) { return 0.25f * std::sin(0.01f * static_cast<float>(f)) + 0.001f; }
 
-std::unique_ptr<Engine> makeEngine(const AfsConfig& afs)
+std::unique_ptr<Engine> makeEngine(const AfsConfig& afs, bool board = false)
 {
     auto e = std::make_unique<Engine>();
-    e->prepare({});
+    engine::EngineConfig config;
+    config.topology.analogLoop = board;
+    e->prepare(config);
     engine::scene::SceneImage im; // scene 1 with the analog filter's settings (the slot follows the current scene)
     im.afs = afs;
     e->installScene(im);
@@ -116,6 +118,22 @@ TEST_CASE("afs.engine: without a loop (no send port, no return) ACTIVE passes th
     CHECK_FALSE(e->uiFeed().afsLoop);
     CHECK_FALSE(e->uiFeed().afsLooping);
     CHECK(e->analogFilter().active());
+}
+
+TEST_CASE("afs.engine: the unit's MASTER goes round the loop too, its inverted return turned back", "[engine][afs]")
+{
+    auto e = makeEngine({.active = true, .track = -1}, true);
+    thru(*e, 0);
+    const auto r = run(*e, 20000, 256, true);
+    for (std::int64_t f = 8192; f < 20000; ++f)
+    {
+        REQUIRE(r.main[static_cast<std::size_t>(f)] == -kReturn);
+        REQUIRE(r.send[static_cast<std::size_t>(f)] == inputAt(f - kBlockFrames));
+    }
+    CHECK(e->uiFeed().afsLooping);
+    auto t = makeEngine({.active = true, .track = 2, .postFx = true}, true); // a track point the same
+    (void) run(*t, 8192, 256, true);
+    CHECK(t->uiFeed().afsLooping);
 }
 
 TEST_CASE("afs.engine: a track point (POST FX) renders the return while the track's source is silent", "[engine][afs]")

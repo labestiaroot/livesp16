@@ -8,6 +8,7 @@
 #pragma once
 
 #include "gui/core/Feeds.h"
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <array>
@@ -46,7 +47,7 @@ public:
     void build(DrawList&, const UiContext&) const override;
     bool dirty(double nowMs) const override;
 
-    // A full 88-wide meter column at x, y 152–608: caption and bars centred at x + centre (two 8 lpx bars on a
+    // A full 88-wide meter column at x, y 152–632 (the content box): caption and bars centred at x + centre (two 8 lpx bars on a
     // 10 lpx pitch, the fader marker a cap across them), the dB scale right-aligned at x + kColScaleR — the same
     // look as the MIXER's bus meters (drawBusPair). The template's meter column (HOME, TRACK SETTING, ARRANGER)
     // centres them in the column (kColMid: the caption clears the content's tiles on its left).
@@ -57,10 +58,10 @@ public:
     static void drawBars(DrawList&, const UiContext&, float x, float top, float bottom, float pitch, const MeterModel&);
     // The compact bus pair right of the MIXER / OUTPUT SETTING strips (template rail+content+meters2, its meter and
     // meter2 columns): two 48-wide columns at kBusX and kBusX + kBusPitch, captions at y 160 (156 / 174 when too wide
-    // for one line) and the bars centred under them over y 184–600 with the fader marker across the bars — bars only,
+    // for one line) and the bars centred under them over y 184–624 (8 above the content bottom) with the fader marker across the bars — bars only,
     // no dB scale (hardware feedback: the room goes to the strips).
     static constexpr float kBusX = 1168, kBusPitch = 48, kBusW = 48;
-    static constexpr float kBusTop = 184, kBusBottom = 600;
+    static constexpr float kBusTop = 184, kBusBottom = layout::contentBottom - 8;
     static void drawBusPair(DrawList&, const UiContext&, std::string_view leftCaption, const MeterModel& left,
                             std::string_view rightCaption, const MeterModel& right);
     // The model of the MASTER (binds "master") or SEND (binds "send") meter at nowMs (feeds null = silent).

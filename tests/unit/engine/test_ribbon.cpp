@@ -529,7 +529,7 @@ TEST_CASE("ribbon.input: the strip stream and pad pressure, routed like a press"
     CHECK(r.position() == 100); // a release keeps the last position
     r.onStrip(300, true);
     CHECK(r.position() == 127); // clamped
-    // Pressure: PLAY = the pad's track; SCALE = the selected track; TRACK = nothing.
+    // Pressure: PLAY = the pad's track; SCALE = the selected track; MUTE = nothing.
     r.setMode(Mode::Repeat);
     press(r, 3, true, 100);
     press(r, 9, true, 100);
@@ -537,7 +537,7 @@ TEST_CASE("ribbon.input: the strip stream and pad pressure, routed like a press"
     pads.mode = engine::notes::PadMode::Scale;
     pads.selected = 9;
     r.onPadPressure(0, 20, pads);
-    pads.mode = engine::notes::PadMode::Track;
+    pads.mode = engine::notes::PadMode::Mute;
     r.onPadPressure(9, 99, pads);
     Hits h;
     for (long n = 1; n < 200; ++n)

@@ -6,8 +6,8 @@
 // - AS-1: v1's default (−1, no AS-1 bank or program chosen) is the v2 state "MSB not 0 / program past P99", which
 //   draws the same list without a current row.
 // - MIDI: v2 shows "000" where v1 showed "---".
-// - TRACK TYPE lists v1's four types: PLUGIN (freesp16 PR #16) is not offered while it is not ready; the rows are also
-//   checked by name.
+// - TRACK TYPE lists v1's four types and PLUGIN (a CLAP instrument, freesp16 PR #16) last; the rows are also checked
+//   by name.
 #include "gui/popups/FxSelectView.h"
 #include "snapshot/Fixture.h"
 
@@ -40,10 +40,10 @@ void check(const snapshot::Diff& d)
 
 TEST_CASE("snapshot.popup track.type: v1's frame pixel for pixel", "[snapshot][popup]")
 {
-    check(popupDiff("track.type")); // v1's four rows (PLUGIN is not offered while it is not ready)
+    check(popupDiff("track.type")); // v1's four rows and PLUGIN
 }
 
-TEST_CASE("snapshot.popup track.type: v1's rows in v1's order, no PLUGIN (not ready)", "[snapshot][popup]")
+TEST_CASE("snapshot.popup track.type: v1's rows in v1's order, then PLUGIN", "[snapshot][popup]")
 {
     snapshot::ShellFixture fx;
     REQUIRE(fx.shell->open("track.type"));
@@ -54,10 +54,30 @@ TEST_CASE("snapshot.popup track.type: v1's rows in v1's order, no PLUGIN (not re
             for (const char* want : {"SAMPLE", "THRU", "MIDI", "TORAIZ AS-1", "PLUGIN"})
                 if (mine.textOf(c) == want)
                     rows.emplace_back(want);
-    REQUIRE(rows.size() >= 4); // HOME behind the popup draws type badges too: the popup's rows come last
-    CHECK(std::vector<std::string>(rows.end() - 4, rows.end()) ==
-          std::vector<std::string> {"SAMPLE", "THRU", "MIDI", "TORAIZ AS-1"});
-    CHECK(std::find(rows.begin(), rows.end(), "PLUGIN") == rows.end());
+    REQUIRE(rows.size() >= 5); // HOME behind the popup draws type badges too: the popup's rows come last
+    CHECK(std::vector<std::string>(rows.end() - 5, rows.end()) ==
+          std::vector<std::string> {"SAMPLE", "THRU", "MIDI", "TORAIZ AS-1", "PLUGIN"});
+    CHECK(std::count(rows.begin(), rows.end(), "PLUGIN") == 1);
+}
+
+TEST_CASE("snapshot.popup track.type: choosing PLUGIN makes the track a PLUGIN track", "[snapshot][popup]")
+{
+    snapshot::ShellFixture fx;
+    REQUIRE(fx.shell->open("track.type"));
+    fx.settle();
+    const auto send = [&](hal::Control c, hal::ControlEvent::Kind k, int v)
+    {
+        hal::ControlEvent e;
+        e.control = c;
+        e.kind = k;
+        e.value = static_cast<std::int16_t>(v);
+        fx.shell->dispatch(e, fx.now);
+        fx.settle();
+    };
+    send(hal::Control::Selector, hal::ControlEvent::Kind::Turn, 4); // SAMPLE → … → PLUGIN
+    send(hal::Control::SelectorPush, hal::ControlEvent::Kind::Press, 0);
+    CHECK(fx.values.get("track.type", fx.shell->state().trackScope()) == 4.0f);
+    CHECK(fx.shell->popupDepth() == 0);
 }
 
 TEST_CASE("snapshot.popup track.midiChannel: v1's frame pixel for pixel", "[snapshot][popup]")

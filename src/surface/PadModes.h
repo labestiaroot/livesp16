@@ -5,7 +5,8 @@
 //              SLICE is refused while the selected track is a MIDI / AS-1 / PLUGIN track (manual p.49), and ends when
 //              such a track becomes selected. PAD MODE SELECT RESPONSE OVER 1sec (`pads.modeSelectResponse`): a key
 //              must be held that long before its mode changes; a shorter press does nothing (own choice, PAD-007).
-//   PLAY       pad n plays track n and selects it          TRACK  pad n selects track n, no sound
+//   PLAY       pad n plays track n and selects it          TRACK  the same, with its key lit: a fill across the
+//                                                                 tracks with the strip's REPEAT stays on the track
 //   MUTE       pad n toggles track n's mute (the MIXER's track.mute, undoable)
 //   SLICE      the pads play the selected track's slices   SCALE  the selected track at the pad's degree
 //              (the engine's NoteRouter maps them: the surface only posts the pad and its velocity)

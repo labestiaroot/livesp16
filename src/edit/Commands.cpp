@@ -224,6 +224,18 @@ std::unique_ptr<CommandGroup> CommandGroup::applyWithInverse(model::Project& pro
     return group;
 }
 
+void collectExchanged(const Command& cmd, ChangeSet& out)
+{
+    if (cmd.kind() == CommandKind::Group)
+    {
+        for (const auto& child : static_cast<const CommandGroup&>(cmd).children())
+            collectExchanged(*child, out);
+        return;
+    }
+    if (cmd.kind() == CommandKind::Exchange)
+        cmd.collectChanges(out); // an Exchange's change is its slot
+}
+
 std::unique_ptr<Command> applyAndInvert(Command& cmd, model::Project& project)
 {
     if (cmd.kind() == CommandKind::Group)

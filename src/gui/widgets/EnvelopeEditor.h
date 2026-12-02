@@ -6,6 +6,7 @@
 // locked shape as a dashed mod polyline while a step is held, and a playhead dot.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <cstdint>
@@ -36,7 +37,8 @@ struct EnvelopeModel
 class EnvelopeEditor
 {
 public:
-    static constexpr RectF kPanel{224, 152, 1040, 456}, kPlot{256, 184, 976, 376};
+    static constexpr RectF kPanel{224, layout::contentTop, 1040, layout::contentH},
+        kPlot{256, kPanel.y + 32, 976, kPanel.h - 80};
     static void draw(DrawList&, const UiContext&, const EnvelopeModel&);
     // Handle top-left positions (A, H, R) for hit tests.
     static RectF handleRect(const EnvelopeModel&, int handle) noexcept;

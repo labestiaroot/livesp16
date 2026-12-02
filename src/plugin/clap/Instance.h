@@ -11,8 +11,18 @@
 // Sleep      process() status: CONTINUE runs while notes sound or output is not quiet, sleeping after kIdleBlocks
 //            quiet blocks with no note held (or at once when every started voice reported NOTE_END);
 //            CONTINUE_IF_NOT_QUIET sleeps after one quiet block with no note held; TAIL after the tail extension's
-//            frames of quiet; SLEEP at once. A note, a parameter edit, request_process or (effects) a non-silent input
-//            wakes it: start_processing on the audio thread.
+//            frames of quiet (never for INT32_MAX or more); SLEEP at once. A note, a parameter edit, a state or preset
+//            load, request_process, the transport starting or (effects) a non-silent input wakes it (sp16plugins 11.5):
+//            start_processing on the audio thread. A plug-in whose start_processing fails is not asked again
+//            until it is activated again: silent, given no notes, its edits and requested flushes delivered by
+//            params.flush on the audio thread (active, not processing); idle() logs it once.
+//
+// Detach     The block that lets go of the audio thread (restart, unmount) chokes the notes the plug-in holds, so a
+//            note whose note-off is dropped while it is detached is not left held after attach(). A block that calls
+//            into a plug-in that is not processing (start_processing, or the flush of one that cannot start) holds the
+//            audio side for that call, so the main thread's detach waits for it. An instance destroyed or deactivated
+//            while still processing (installed in an engine that is torn down) is stopped by that call, the calling
+//            thread being its audio thread for it.
 //
 // Restart    request_restart (any thread), and the rescans that need it (audio ports, note ports, latency while
 //            active): idle() detaches the audio side (a lock-free handshake: the next render fades the block out
@@ -22,7 +32,20 @@
 //
 // Parameters The info list and a value cache (main thread). Host edits are queued to the audio thread as gesture
 //            begin / value / end events (frame 0 of the next block); the plug-in's own output events update the
-//            cache (no mirror instance). An instance that is not active is flushed on the main thread directly.
+//            cache (no mirror instance). An instance that is not active is flushed on the main thread directly, and
+//            so is its request_flush, by the next idle() (sp16plugins 6.7 / 10.3); its output values reach the cache.
+//            The engine's automation (automate()) is the plug-in's value while it plays and reaches the cache, but it
+//            is not an edit: the sequence plays it again, so it does not mark the state dirty. A save taken while it
+//            plays records the value it left, as a plug-in's own clap.state does (the host cannot tell those apart).
+//
+// State      saveState() asks the plug-in for its clap.state (or writes params-v1 from the cache). Host edits still
+//            queued for the audio thread are not in a plug-in's own state until the block (or flush) that takes them
+//            has returned: the edits are counted (queued on the main thread, delivered by the audio thread after that
+//            call), and a save taken while some are undelivered keeps the dirty flag, so the next autosave writes
+//            them. An explicit save (SAVE, a user preset) uses saveSettledState(): it waits a bounded time for the
+//            audio thread to deliver them, and if it does not (detached, nothing renders), a temporary inactive
+//            instance of the plug-in takes the state and the undelivered values by a main-thread flush (as CLAP
+//            allows for an inactive plug-in; PR #16's state editor) and its state is the one saved.
 #pragma once
 
 #include "base/Result.h"
@@ -143,16 +166,38 @@ public:
     bool setValue(clap_id id, double value) noexcept { return beginEdit(id) && edit(id, value) && endEdit(id); }
     bool editsPending() const noexcept { return toAudio_.sizeApprox() != 0; }
     std::uint32_t paramsChanged() const noexcept { return paramsSerial_; } // bumps on rescans and value changes
+    // The plug-in's own values (params.get_value; the cache where it gives none), in params() order.
+    void pluginValues(std::vector<double>& out) const;
+    // After input the plug-in handled on the main thread (org.sixteen.screen/1, which reports nothing to the host):
+    // every parameter whose own value now differs from `before` (pluginValues() taken before the input) is taken into
+    // the cache, marks the state dirty and, when writable, goes to the plug-in as a value after any host edit of it
+    // still queued (PR #16: a touch supersedes a queued encoder turn). The number taken in; 0 when `before` does not
+    // match the parameter list.
+    int adoptPluginValues(std::span<const double> before);
 
+    // The plug-in's clap.state; for a plug-in without it but with clap.params, its writable parameters as the
+    // params-v1 text of sp16plugins 7.2 (ParamsState.h), which loadState() applies in array order: before activation by
+    // a main-thread flush, while active as edits to the audio thread (one with no parameter it still has changes
+    // nothing). Clears the dirty flag unless host edits were still undelivered (State).
     base::Result<std::vector<std::byte>> saveState();
+    // The state with every host edit queued so far in it (State): waits up to `waitMs` for the audio thread to
+    // deliver the undelivered ones, else saves through a temporary inactive instance. Blocks the calling (main)
+    // thread for at most `waitMs` plus that instance's creation; returns at once when nothing is undelivered.
+    static constexpr std::uint32_t kSettleWaitMs = 50; // ≈ 34 blocks of 64 frames at 44.1 kHz
+    base::Result<std::vector<std::byte>> saveSettledState(std::uint32_t waitMs = kSettleWaitMs);
+    // Host edits queued and not yet delivered by a process() or flush() that returned (State).
+    bool editsUndelivered() const noexcept { return delivered_.load(std::memory_order_acquire) != queued_; }
     base::Result<void> loadState(std::span<const std::byte> bytes);
     // preset-load: a preset the plug-in's preset-discovery declared (kind FILE: `location` is the file; PLUGIN: the
     // plug-in's own, location unused). Re-reads the parameters afterwards; marks the state dirty.
     base::Result<void> loadPreset(std::uint32_t kind, const std::string& location, const std::string& loadKey);
+    bool canLoadPresets() const noexcept; // it has preset-load
     bool stateDirty() const noexcept { return dirty_.load(std::memory_order_acquire); }
     void clearDirty() noexcept { dirty_.store(false, std::memory_order_release); }
 
-    bool setOfflineRender(bool offline); // the render extension (false: the plug-in has none)
+    // The render extension (false: the plug-in has none). Set before activate(): an instance in offline mode may
+    // allocate in its audio-thread calls (CLAP's offline render), which APP_RT_CHECKS then allows for those calls.
+    bool setOfflineRender(bool offline);
     std::uint32_t latency() const noexcept { return latency_; }
     NoteDialect noteDialect() const noexcept { return dialect_; }
     bool acceptsMidi() const noexcept { return midiToo_; }
@@ -164,6 +209,7 @@ public:
     const Dso& dso() const noexcept { return *dso_; }
     DsoRegistry& registry() const noexcept { return *registry_; }
     const clap_host_t* host() const noexcept { return &host_; }
+    const HostInfo& hostInfo() const noexcept { return hostInfo_; }
 
     // Host-extension notifications for the parts above the instance (remote controls, screen, presets).
     bool takeRemoteControlsChanged() noexcept { return remoteChanged_.exchange(false, std::memory_order_acq_rel); }
@@ -191,7 +237,15 @@ public:
     bool automate(clap_id id, double value, int frame = 0) noexcept;
     bool modulate(clap_id id, double amount, int frame = 0) noexcept;
     bool sounding() const noexcept { return processing_.load(std::memory_order_relaxed) || held_ > 0; }
+    // start_processing failed (until the next activation): silent, still takes its parameters.
+    bool startRefused() const noexcept { return startFailed_.load(std::memory_order_acquire); }
     bool processingNow() const noexcept { return processing_.load(std::memory_order_relaxed); }
+    // The engine stops running it for now (an FX slot's plug-in replaced by another scene's): stop_processing here,
+    // on the audio thread, if it is processing; the next block that wakes it starts it again. Its queued edits wait.
+    void stopNow() noexcept;
+    // reset() of a processing plug-in, here on the audio thread (CLAP: active and processing): its buffers, voices and
+    // tails cleared, its parameter values kept. Nothing when it is not processing.
+    void resetNow() noexcept;
     std::uint64_t droppedEvents() const noexcept { return events_.dropped() + droppedNotes_; }
 
 private:
@@ -204,6 +258,12 @@ private:
     void queryNotePorts();
     void queryLatency();
     void refreshParams();
+    base::Result<std::vector<std::byte>> saveParamsState();
+    // state.save; `delivered` = the edits delivered before it was called (an edit delivered during it may or may not
+    // be in it).
+    base::Result<std::vector<std::byte>> saveClapState(std::uint64_t& delivered);
+    base::Result<std::vector<std::byte>> saveThroughCopy(std::span<const std::byte> live, std::uint64_t delivered);
+    base::Result<void> loadParamsState(std::span<const std::byte> bytes);
     void checkMain(const char* what) const noexcept;
     void checkAudio(const char* what) const noexcept;
     bool detachForMainThread() noexcept; // true when the audio side is detached (may need further idle() calls)
@@ -211,9 +271,14 @@ private:
     void drainFromAudio();
     void pumpTimers(std::uint32_t nowMs);
     bool queueParam(OutputEvents::Param::Kind kind, clap_id id, double value) noexcept;
+    void flushInactive(const InputEvents& in); // params.flush on the main thread (not active); its values cached
+    void resumeGestures(std::uint64_t delivered) noexcept; // after a restart's activate (gestures_)
     // audio side
-    bool startProcessing() noexcept;
+    bool startProcessing() noexcept; // claimed (Running): start_processing; false = refused (startFailed_)
     void stopProcessing() noexcept;
+    void letGo() noexcept;        // Running → Idle, or Detached when a detach was asked meanwhile
+    void flushInstead() noexcept; // claimed: the edits and flush requests of a plug-in that cannot process
+    void dropEvents() noexcept;   // a block that does not reach the plug-in: its notes are not delivered, none held
     void sleepCheck(clap_process_status st, float peak, bool inputActive, std::uint32_t frames,
                     bool noteEnded) noexcept;
     bool pushNote_(const engine::notes::NoteEvent& e, NoteDialect d) noexcept;
@@ -239,6 +304,7 @@ private:
     std::atomic<const void*> audioToken_ {nullptr};
 
     bool inited_ = false, activated_ = false;
+    bool offline_ = false; // clap.render set to offline before activation
     double sampleRate_ = 0.0;
     std::uint32_t maxFrames_ = engine::kBlockFrames;
     PortLayout ports_;
@@ -262,8 +328,12 @@ private:
 
     // Cross-thread flags (host callbacks may come from any thread).
     std::atomic<bool> restartRequested_ {false}, callbackRequested_ {false}, processRequested_ {false};
+    std::atomic<bool> flushRequested_ {false}; // request_flush: an inactive instance is flushed by idle()
     std::atomic<bool> rescanParams_ {false}, rescanNotePorts_ {false}, latencyChanged_ {false},
         tailChanged_ {true}, dirty_ {false}, remoteChanged_ {false}, redraw_ {false}, presetLoaded_ {false};
+    std::atomic<bool> pluginEdited_ = false; // the plug-in's output events changed a value (audio → main)
+    std::atomic<bool> startFailed_ = false;  // start_processing failed since the last activate (audio → main)
+    bool startFailLogged_ = false;
     std::atomic<clap_id> suggestedPage_ {CLAP_INVALID_ID};
     std::string presetError_;
     mutable std::atomic<std::uint64_t> hostViolations_ {0}, pluginViolations_ {0};
@@ -276,6 +346,22 @@ private:
     std::atomic<bool> processing_ {false};
     base::rt::SpscQueue<OutputEvents::Param, 512> toAudio_;
     base::rt::SpscQueue<OutputEvents::Param, 512> fromAudio_;
+    // Delivery of host edits (State): events pushed to toAudio_ (main) / taken by a process() or flush() that has
+    // returned (audio; toAudio_ is FIFO, so the first `delivered_` pushed are the delivered ones). The values pushed
+    // and not known delivered, in order, for saveThroughCopy (main; reserved at creation, pruned as they go).
+    struct Queued
+    {
+        std::uint64_t seq; // queued_ after its push
+        clap_id id;
+        double value;
+    };
+    std::uint64_t queued_ = 0;
+    std::atomic<std::uint64_t> delivered_ {0};
+    std::vector<Queued> undelivered_;
+    // Host gestures begun and not ended yet (main): the parameter and the queued_ of its GESTURE_BEGIN. A restart
+    // deactivates the plug-in, which forgets them (CLAP pairs gestures within an activation): one whose begin it had
+    // taken is begun again once it is active again, so its end is not unmatched.
+    std::vector<Queued> gestures_;
 
     // Audio side (written by the audio thread only).
     InputEvents events_;

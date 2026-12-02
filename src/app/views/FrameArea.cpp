@@ -48,9 +48,10 @@ std::size_t at(int i) noexcept { return static_cast<std::size_t>(i); }
 // ORDER are the model's analog filter send of the current scene (domain::frame::afsOf; the engine reads them from the
 // scene images: engine::scene::afsConfigOf). DRIVE and HP CUTOFF follow the panel's pots (kept for the session, as on
 // the reference: the pots are the values): DRIVE goes to the engine, HP CUTOFF to the board's DAC. afs.ping asks the
-// engine to measure the loop; afs.latency is its last result. frame(): the board's filter select (the filter in while
-// the loop runs), its limiter (on, as the stock firmware sets it at start) and the HP CUTOFF CV; on a computer, the
-// interface pairs of AFS SEND / AFS RETURN (UTILITY › OUTPUT CHANNEL MAP).
+// engine to measure the loop; afs.latency is its last result. frame(): the board's filter select (on the send /
+// return loop, whatever ACTIVE: the engine sends MASTER or a track round it), its limiter (on, as the stock firmware
+// sets it at start) and the HP CUTOFF CV; on a computer, the interface pairs of AFS SEND / AFS RETURN (UTILITY ›
+// OUTPUT CHANNEL MAP).
 class AfsValues final : public gui::ParamSource
 {
 public:
@@ -137,15 +138,14 @@ public:
     {
         if (c_.engine == nullptr)
             return;
-        const auto feed = c_.engine->feed();
         if (auto* board = c_.analogLoop)
         {
             if (! limiterSet_)
             {
+                board->selectLoop();
                 board->setLimiter(true);
                 limiterSet_ = true;
             }
-            board->setRouting(feed.afsLooping);
             board->setHighpassCv(static_cast<std::uint16_t>(std::lround(get("afs.hpCutoff", 0))));
         }
         else if (c_.settings != nullptr)
@@ -191,13 +191,7 @@ struct FrameState
     AfsValues afs;
 
     const model::Project& project() const { return ctx.bus->project(); }
-    bool run(std::unique_ptr<edit::Command> c)
-    {
-        if (! c)
-            return false;
-        ctx.bus->execute(std::move(c));
-        return true;
-    }
+    bool run(std::unique_ptr<edit::Command> c) { return ctx.bus->execute(std::move(c)); } // false: none, or refused
     // The current scene / pattern (0-based): the UI's (which follows the engine), else the model's.
     std::pair<int, int> current() const
     {

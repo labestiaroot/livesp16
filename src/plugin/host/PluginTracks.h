@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -47,31 +48,54 @@ public:
     PluginTracks(const PluginTracks&) = delete;
     PluginTracks& operator= (const PluginTracks&) = delete;
 
-    // Puts plug-in `pluginId` of `path` on (scene, track) with `state` (empty = its defaults); live at once when the
-    // scene is in the window. Replaces what the slot held.
+    // Puts plug-in `pluginId` of `path` on (scene, track) with `state` (empty = its defaults) and `bypass`; live at
+    // once when the scene is in the window (bypassed from its first block). Replaces what the slot held.
     base::Result<void> mount(int scene, int track, const std::string& path, const std::string& pluginId,
-                             std::span<const std::byte> state = {});
-    // A project's slot: the binary from the scanner (resolveBinary), the state from `store` (a missing or damaged
-    // state file mounts the plug-in with its defaults and sets lastError()).
+                             std::span<const std::byte> state = {}, bool bypass = false);
+    // A project's slot: the binary from the scanner (resolveBinary), the state from `store` (else `held`, the bytes
+    // of a state the project named before it had a store to put them in; a missing or damaged state file mounts the
+    // plug-in with its defaults and sets lastError()). A slot without a state but with a preset reference (a plug-in
+    // that cannot save its state) loads that preset when it comes up.
     base::Result<void> mount(int scene, int track, const PluginRef& ref, const scan::Scanner& scanner,
-                             const clap::StateStore& store);
+                             const clap::StateStore& store, const std::vector<std::byte>* held = nullptr);
+    // A preset load (app/PluginPresets): `fresh`, an inited, inactive instance of the slot's plug-in holding `state`
+    // (stored as `stateFile`, "" = not yet), takes the live instance's place, which comes down as for an unmount; the
+    // slot keeps its plug-in, BYPASS and scene. A slot whose scene is not live keeps the state only.
+    base::Result<void> replace(int scene, int track, std::unique_ptr<clap::Instance> fresh,
+                               std::vector<std::byte> state, const std::string& stateFile,
+                               const std::string& presetRef);
+    // The project's preset reference of the slot changed alone (its state did not): kept for ref().
+    void setPresetRef(int scene, int track, const std::string& presetRef);
     void unmount(int scene, int track);
+    // BYPASS of the slot (PluginRef::bypass): the live plug-in is not heard and gets no notes (PluginInstrument).
+    void setBypass(int scene, int track, bool on);
+    bool bypassed(int scene, int track) const noexcept;
     // What the project stores for the slot (stateFile: the state saveDirty() last wrote, empty = defaults).
     std::optional<PluginRef> ref(int scene, int track) const;
     // Autosave: writes the states changed since they were last written (live plug-ins that marked themselves dirty
-    // or were edited, slots taken down since) into `store`. The number written; the first failure stops it.
-    base::Result<int> saveDirty(const clap::StateStore& store);
+    // or were edited, slots taken down since) into `store`. The number written; the first failure stops it. A live
+    // state taken while host edits were still queued for the audio thread is written and stays dirty, so the next
+    // autosave writes it again with them; `settle` (a user SAVE) saves it with them now (Instance::saveSettledState).
+    base::Result<int> saveDirty(const clap::StateStore& store, bool settle = false);
     // The engine's current scene and the queued one (−1 = none).
     void setScenes(int current, int queued);
-    // The UI frame: instance pumps, the steps of taking slots down, the bridge's collect.
+    // The UI frame: instance pumps, the steps of taking slots down, the bridge's collect; a live slot's instrument the
+    // engine dropped from its fades is attached again.
     void idle(std::uint32_t nowMs);
 
     bool mounted(int scene, int track) const noexcept;
     bool live(int scene, int track) const noexcept;
+    // Mounted, but its bring-up gave up (logged; lastError()): not retried until it is mounted again or its scene
+    // leaves the window and comes back.
+    bool failed(int scene, int track) const noexcept;
     bool busy() const noexcept; // slots still being taken down
     adapters::PluginInstrument* node(int scene, int track) noexcept;
-    // The slot's state: the live instance's (saved now) or the stored bytes.
+    // The slot's state: the live instance's (saved now, with the edits still queued) or the stored bytes.
     base::Result<std::vector<std::byte>> state(int scene, int track);
+    // What a save would record for the slot now, without writing it (a render's copy): a live plug-in that changed is
+    // saved now (those bytes become the slot's unsaved state, which saveDirty() still writes), any other slot gives the
+    // state it holds (empty = its defaults).
+    base::Result<std::vector<std::byte>> stateNow(int scene, int track);
     const std::string& lastError() const noexcept { return lastError_; }
 
 private:
@@ -85,13 +109,18 @@ private:
         bool bypass = false;
         bool stateUnsaved = false;        // `state` is newer than stateFile
         adapters::PluginInstrument* node = nullptr;
+        std::unique_ptr<clap::Instance> waiting; // replace(): the instance bringUp() takes instead of creating one
         bool unmountWhenDown = false;
+        bool failed = false;     // bringUp() gave up (logged): not retried until the slot is mounted again
+        std::uint16_t busyTries = 0; // bringUp()s the engine's install queue refused in a row
         bool ringOut = true;          // a scene leaving the window: wait for its voices; an unmount: not
         bool downTimed = false;       // downSinceMs is set
         bool detachAsked = false;     // past the ring-out: the audio side was asked to let go
         std::uint32_t downSinceMs = 0;
     };
     static bool valid(int scene, int track) noexcept;
+    base::Result<void> place(int scene, int track, const std::string& path, const std::string& pluginId,
+                             std::span<const std::byte> state, bool bypass, const std::string& presetRef);
     bool wanted(int scene) const noexcept { return scene == current_ || scene == queued_; }
     void bringUp(int scene, int track);
     void beginDown(int scene, int track, bool ringOut);

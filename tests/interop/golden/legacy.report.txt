@@ -1,4 +1,3 @@
-Imported 16 scenes, 256 tracks, 0 notes, 16 locks, 2 samples (2 missing); 1 value approximated, 2 values lost.
+Imported 16 scenes, 256 tracks, 0 notes, 16 locks, 2 samples (2 missing); 2 values lost.
 lost  Scene 1 › Track 1 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/Kit/kick.wav" → default (sample not found (kept as missing); observed)
 lost  Scene 1 › Track 2 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/Kit/tone.wav" → default (sample not found (kept as missing); observed)
-approx  Step locks: 1 locks → sample track slot 10 → OFFSET (the slot's meaning is assumed; assumed)

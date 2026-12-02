@@ -202,6 +202,10 @@ void writeDl(const gui::DrawList& dl, const std::string& path)
                 std::fprintf(f, "%02x", static_cast<unsigned>(static_cast<unsigned char>(ch)));
             std::fprintf(f, "\n");
             break;
+        case gui::DrawCmd::Op::Image: // pixels have no line in the text format: a comment marks where they were
+            std::fprintf(f, "# image %.9g %.9g %.9g %.9g\n", static_cast<double>(r.x), static_cast<double>(r.y),
+                         static_cast<double>(r.w), static_cast<double>(r.h));
+            break;
         }
     }
     std::fclose(f);

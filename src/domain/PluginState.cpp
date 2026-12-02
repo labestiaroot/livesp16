@@ -1,10 +1,10 @@
 #include "domain/PluginState.h"
 
 #include "base/Limits.h"
+#include "domain/ModelSlots.h"
 #include "edit/Command.h"
 #include "edit/CommandBus.h"
 #include "edit/SetValue.h"
-#include "domain/ModelSlots.h"
 #include "model/Project.h"
 
 #include <memory>
@@ -28,9 +28,8 @@ public:
     std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; } // no undo step
     void collectChanges(edit::ChangeSet& c) const override
     {
-        c.add(edit::StructuralChange {edit::Structure::Track,
-                                      base::Scope::ofTrack(base::SceneIndex {scene_}, base::TrackIndex {track_}),
-                                      {}});
+        c.add(edit::StructuralChange{
+            edit::Structure::Track, base::Scope::ofTrack(base::SceneIndex{scene_}, base::TrackIndex{track_}), {}});
     }
     std::size_t sizeBytes() const override { return sizeof(*this) + id_.capacity(); }
 
@@ -56,18 +55,48 @@ bool setTrackPlugin(edit::CommandBus& bus, int scene, int track, const std::stri
 {
     if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
         return false;
-    const auto& now = bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
+    const auto& now =
+        bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
     if (now.id == id)
         return false;
     model::PluginInstrument next;
     next.id = id;
-    next.name = id.empty() ? std::string {} : name;
-    const edit::ExchangeSlot<model::PluginInstrument> slot {
-        [](model::Project& p, const edit::StructuralChange& w) noexcept -> model::PluginInstrument& {
-            return slots::trackOf(p, w).plugin;
-        },
-        slots::trackChange(edit::Structure::Track, scene, track)};
+    next.name = id.empty() ? std::string{} : name;
+    const edit::ExchangeSlot<model::PluginInstrument> slot{
+        [](model::Project& p, const edit::StructuralChange& w) noexcept -> model::PluginInstrument&
+        { return slots::trackOf(p, w).plugin; }, slots::trackChange(edit::Structure::Track, scene, track)};
     bus.execute(edit::makeSetValue("SELECT PLUGIN", slot, std::move(next), edit::Coalesce::No));
     return true;
+}
+
+bool setTrackPreset(edit::CommandBus& bus, int scene, int track, const std::string& stateId,
+                    const std::string& presetRef, std::string_view label, const model::PresetMark* mark)
+{
+    if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
+        return false;
+    const auto& now =
+        bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
+    if (now.id.empty() || (now.state == stateId && now.preset == presetRef && (mark == nullptr || now.mark == *mark)))
+        return false;
+    model::PluginInstrument next = now;
+    next.state = stateId;
+    next.preset = presetRef;
+    if (mark != nullptr)
+        next.mark = *mark;
+    const edit::ExchangeSlot<model::PluginInstrument> slot{
+        [](model::Project& p, const edit::StructuralChange& w) noexcept -> model::PluginInstrument&
+        { return slots::trackOf(p, w).plugin; }, slots::trackChange(edit::Structure::Track, scene, track)};
+    bus.execute(edit::makeSetValue(label, slot, std::move(next), edit::Coalesce::No));
+    return true;
+}
+
+bool setTrackPresetMark(edit::CommandBus& bus, int scene, int track, const model::PresetMark& mark,
+                        std::string_view label)
+{
+    if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
+        return false;
+    const auto& now =
+        bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
+    return setTrackPreset(bus, scene, track, now.state, now.preset, label, &mark);
 }
 } // namespace domain::plugins

@@ -10,6 +10,9 @@
 // v2: the bank takes typed controls (slot, type index, internal knob k) instead of v1's ParamSpec route table; the
 // model → slot translation is engine/fx/FxModel.h (EffectType ↔ effect id, knob page order → k, the options).
 //
+// PLUGIN slots (plan §10.2): each slot keeps the hosted effect of the current scene (setPlugin, from the engine's
+// per-scene table) and gives it to its PLUGIN instance whenever it holds one (built, or adopted on demand).
+//
 // Per 64-frame block (the engine's fx stage):
 //     auto ctx = bank.beginBlock(processContext, startedThisBlock); // FX-089 restart, FX-002 MIDI disable
 //     b.activeTracks |= bank.claimTailTracks(b);                    // silent tracks whose inserts still ring
@@ -35,7 +38,12 @@
 namespace fx
 {
 class EffectRegistry;
+class HostedEffect;
+namespace effects
+{
+class Plugin;
 }
+} // namespace fx
 
 namespace engine::fxbank
 {
@@ -71,10 +79,26 @@ public:
     // Audio thread: a prepared instance for (slot, type); returns null when taken, else `e` to be freed off-thread.
     ::fx::EffectBase* adopt(int slot, int type, ::fx::EffectBase* e) noexcept
     {
-        return validSlot(slot) ? this->slot(slot).adopt(type, e) : e;
+        if (! validSlot(slot))
+            return e;
+        auto* rejected = this->slot(slot).adopt(type, e);
+        if (rejected == nullptr)
+            attachPlugin(slot); // a PLUGIN instance runs the slot's hosted effect
+        return rejected;
     }
     // Audio thread: one released instance of any slot (null when none), to be freed off the audio thread.
     ::fx::EffectBase* takeReleased() noexcept;
+
+    // ---- PLUGIN slots (fx/effects/Plugin.h, engine/fx/FxPlugin.h) ----
+    // Audio thread: the hosted effect slot `s` runs while it holds PLUGIN (null = none: inserts and MASTER pass, SEND
+    // returns silence). The one it replaces lets go of the audio thread in this call (HostedEffect::drop).
+    void setPlugin(int s, ::fx::HostedEffect* node) noexcept;
+    ::fx::HostedEffect* plugin(int s) const noexcept
+    {
+        return validSlot(s) ? plugins_[static_cast<std::size_t>(s)] : nullptr;
+    }
+    // Message thread, the engine stopped (teardown): forgets every hosted effect without calling it.
+    void clearPlugins() noexcept;
 
     // ---- the stage API (audio thread) ----
     // The block's context (tempo, triggers, MIDI tracks: ctx.midiTrackMask disables both inserts of a MIDI track,
@@ -140,6 +164,8 @@ private:
         std::int8_t modType = -1;
     };
     void push(int s, int type, int k) noexcept; // effective (+ modulation) of k → the effect
+    ::fx::effects::Plugin* pluginEffect(int s) const noexcept; // the slot's PLUGIN instance (null: none held)
+    void attachPlugin(int s) noexcept;                         // gives it plugins_[s]
     void retype(int s, int type) noexcept;      // a type change: effective := stored of the new type, locks off
     static bool validSlot(int s) noexcept { return s >= 0 && s < kFxSlots; }
 
@@ -155,6 +181,8 @@ private:
     std::array<Hook, base::kTracks + 2> hooks_{};
     ::fx::ProcessContext ctx_{44100.0, 120.0, false, 0u, {}, 0};
     std::array<SlotParams, kFxSlots> state_{};
+    std::array<::fx::HostedEffect*, kFxSlots> plugins_{};
+    std::array<std::int8_t, 3> pluginType_{-1, -1, -1}; // PLUGIN's type index per slot kind (Insert, Send, Master)
     std::vector<const ::fx::EffectDescriptor*> insertTypes_, sendTypes_, masterTypes_;
     ::fx::FxMode mode_ = ::fx::FxMode::Both;
     std::uint16_t midiMask_ = 0;

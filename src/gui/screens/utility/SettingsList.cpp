@@ -64,7 +64,7 @@ using Kind = hal::ControlEvent::Kind;
 
 constexpr int kSyncProDjLink = -1; // syncPorts_ of the PRO DJ LINK option (midi.syncSource 2)
 constexpr int kSyncAudioIn = -2;   // syncPorts_ of the AUDIO IN option (midi.syncSource 3, v2)
-constexpr float kX = 16, kW = 1240, kTitleW = 1248, kListY = 200, kListBottom = 608, kRowH = 44, kHeaderH = 36;
+constexpr float kX = 16, kW = 1240, kTitleW = 1248, kListY = 200, kListBottom = layout::contentBottom, kRowH = 44, kHeaderH = 36;
 constexpr float kValueX = 664, kDividerX = 640, kCellX = 648, kCellW = 600;
 constexpr int kInlineMax = 8;  // UID-878: more values than this open a ListPopup
 constexpr int kMaxPorts = 8;   // MIDI ports (DIN + USB on the unit; 8 is v1's)
@@ -164,6 +164,7 @@ constexpr RowSpec kPadRows[] = {
     {kValue, "SENSITIVITY", "pads.sensitivity"},
     {kValue, "MODE SELECT RESPONSE", "pads.modeSelectResponse"},
     {kValue, "PAD/BUTTON BRIGHTNESS", "lamps.brightness"},
+    {kValue, "MUTE LED BRIGHTNESS", "lamps.mutedBrightness"}, // own: how bright a muted pad stays (OFF = dark)
 };
 constexpr RowSpec kStripRows[] = {
     {kAction, "USER1 SETTING", {}, "utility.touchStrip.user1"},
@@ -181,7 +182,7 @@ constexpr RowSpec kDisplayRows[] = {
     {kValue, "THEME", "ui.theme"},
     {kValue, "UI SCALE", "ui.scale"},
     {kValue, "AMP ENV AUTO ZOOM", "ui.envAutoZoom"},
-    {kValue, "CPU USAGE", "ui.showCpu"},
+    {kValue, "DSP / CPU USAGE", "ui.showDsp"},
     {kAction, "TOUCH PANEL CALIBRATION", {}, "utility.touchCalibration", "needs:touchCalibration"},
 };
 constexpr SectionSpec kDisplay[] = {{{}, kDisplayRows}};
@@ -193,6 +194,7 @@ constexpr RowSpec kSystemRows[] = {
     {kAction, "LIBRARY LOCATIONS", {}, "utility.library", "library.count"},
     {kAction, "KEYBOARD MAP", {}, "utility.keyboardMap", "needs:keyboard"},
     {kValue, "SIXTEEN EXTENSIONS", "ext.enabled"}, // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
+    {kAction, "USB MASS STORAGE MODE", {}, "action:system.massStorage", "needs:massStorage"},
     {kAction, "EXIT TO BOOTMENU", {}, "action:system.exitBootmenu", "needs:bootmenu"},
 };
 constexpr SectionSpec kSystem[] = {{{}, kSystemRows}};
@@ -438,6 +440,8 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
                 continue; // TOUCH PANEL CALIBRATION: the unit's touch panel (a desktop pointer needs none)
             if (spec.info == "needs:bootmenu" && (view == nullptr || ! view->bootmenu))
                 continue; // EXIT TO BOOTMENU: only when launched from the bootmenu
+            if (spec.info == "needs:massStorage" && (view == nullptr || ! view->massStorage))
+                continue; // USB MASS STORAGE MODE: only on platforms that support it
             if (startsWith(spec.info, "audio.usb.") && (view == nullptr || view->interfaceState.empty()))
                 continue; // the interface rows: only while an interface is chosen
             if (spec.info == "needs:sync.pdjl" && syncSourceValue(values) != 2)
@@ -703,7 +707,7 @@ public:
         sm.total = static_cast<float>(rows_.size());
         sm.visible = static_cast<float>(shown);
         sm.first = static_cast<float>(first_);
-        Scrollbar::draw(dl, ctx, {1256, 204, 4, 400}, sm);
+        Scrollbar::draw(dl, ctx, {1256, 204, 4, kListBottom - 4 - 204}, sm);
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -1341,6 +1345,11 @@ private:
         if (row.action == "system.exitBootmenu")
         {
             host_->command({"system.exitBootmenu"});
+            return;
+        }
+        if (row.action == "system.massStorage")
+        {
+            host_->command({"system.massStorage"});
             return;
         }
         if (row.action == "library.add")

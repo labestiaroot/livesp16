@@ -62,6 +62,7 @@ public:
     base::Result<void> start(hal::AudioCallback& callback) override;
     void stop() override;
     hal::AudioStats stats() const noexcept override;
+    float takeLoad() noexcept override { return load_.take(); }
     bool lost() const noexcept override { return lost_.load(std::memory_order_relaxed); }
 
     // The server's current buffer size (follows the buffer-size callback).
@@ -96,6 +97,6 @@ private:
     std::atomic<bool> lost_ {false};
     std::atomic<int> bufferFrames_ {0};
     std::atomic<std::uint64_t> periods_ {0}, xruns_ {0};
-    std::atomic<std::uint32_t> loadPermille_ {0};
+    hal::LoadMeter load_;
 };
 } // namespace platform::linux_desktop

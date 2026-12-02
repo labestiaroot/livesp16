@@ -24,7 +24,8 @@
 //               edge (ctx.startedThisBlock) and restartedThisBlock() (MIDI clock out sends Stop, then Start)
 //
 // Per block (advance): ctx.ppqStart/ppqEnd = [p0, p1) of this block (equal while stopped or paused), ctx.bpm = the
-// effective tempo (nudge applied), ctx.playing, ctx.startedThisBlock / stoppedThisBlock (Playing entered / left).
+// effective tempo (nudge applied), ctx.playing, ctx.startedThisBlock / stoppedThisBlock (Playing entered / left),
+// ctx.hardStopThisBlock (= hardStopThisBlock()).
 // The block in which a pre-count reaches 0 is a Playing block with ppqStart < 0 < ppqEnd: playback starts on frame
 // startFrame() = frameOf(0, p0, ppqPerFrame) (176,400 frames after a 2-bar pre-count at 120 BPM, 44.1 kHz).
 #pragma once

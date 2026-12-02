@@ -113,6 +113,50 @@ TEST_CASE("model codec: random projects round-trip exactly and deterministically
     }
 }
 
+TEST_CASE("model codec: a PLUGIN FX slot's plug-in round-trips (EffectSlot tag 9)", "[services][codec][plugin]")
+{
+    auto p = model::newProject();
+    auto& fx = p->scenes[3].tracks[7].insertFx[1];
+    fx.type = model::EffectType::Plugin;
+    fx.params[5] = 0.4;
+    fx.bypass = true;
+    fx.plugin = {"org.example.gain", "Gain", "/media/usb/Plugins/gain.clap", "sha256:0123", {}, {}};
+    p->scenes[0].masterFx.type = model::EffectType::Chorus; // a PLUGIN kept while the slot holds another type
+    p->scenes[0].masterFx.plugin.id = "org.example.verb";
+    DecodeReport report;
+    const auto back = roundTrip(*p, report);
+    CHECK(report.warnings.empty());
+    CHECK(back->scenes[3].tracks[7].insertFx[1] == fx);
+    CHECK(back->scenes[3].tracks[7].insertFx[1].type == model::EffectType::Plugin);
+    CHECK(back->scenes[3].tracks[7].insertFx[1].plugin.path == "/media/usb/Plugins/gain.clap");
+    CHECK(back->scenes[0].masterFx.plugin.id == "org.example.verb");
+    CHECK(*back == *p);
+    const auto slot = toCbor(fx);
+    REQUIRE(slot.find(9) != nullptr);
+    CHECK(slot.find(9)->find(4)->asText() == "sha256:0123");
+}
+
+TEST_CASE("model codec: a PLUGIN FX slot's preset reference round-trips (PluginFx tag 5), left out when empty",
+          "[services][codec][plugin]")
+{
+    auto p = model::newProject();
+    auto& fx = p->scenes[2].sendFx;
+    fx.type = model::EffectType::Plugin;
+    fx.plugin.id = "org.example.verb";
+    fx.plugin.state = "sha256:89ab";
+    fx.plugin.preset = "file:/usr/share/verb/Hall.vstpreset#hall";
+    CHECK(toCbor(fx).find(9)->find(5)->asText() == "file:/usr/share/verb/Hall.vstpreset#hall");
+    DecodeReport report;
+    const auto back = roundTrip(*p, report);
+    CHECK(report.warnings.empty());
+    CHECK(back->scenes[2].sendFx.plugin.preset == fx.plugin.preset);
+    CHECK(*back == *p);
+    fx.plugin.preset.clear(); // a user preset, INIT or none: not on disk
+    REQUIRE(toCbor(fx).find(9) != nullptr);
+    CHECK(toCbor(fx).find(9)->find(5) == nullptr);
+    CHECK(toCbor(fx).find(9)->find(4) != nullptr);
+}
+
 TEST_CASE("model codec: a value equal to its own default is left out, not the type's default", "[services][codec]")
 {
     model::MidiTrack m;
@@ -185,4 +229,53 @@ TEST_CASE("model codec: SliceSettings::colours and LockSlot::Slice round-trip cl
     const auto* lock = back->scenes[1].patterns[2].lock(5, 4, model::LockSlot::Slice);
     REQUIRE(lock != nullptr);
     CHECK(lock->value == Catch::Approx(3.0));
+}
+
+TEST_CASE("model codec: a PLUGIN track's BYPASS is written as plugin field 4 and read back; older files read OFF",
+          "[services][codec][plugin]")
+{
+    model::Track t;
+    t.type = model::TrackType::Plugin;
+    t.plugin.id = "org.example.synth";
+    t.plugin.bypass = true;
+    const auto v = toCbor(t);
+    const auto* plugin = v.find(26); // Track::plugin
+    REQUIRE(plugin != nullptr);
+    REQUIRE(plugin->find(4) != nullptr);
+    CHECK(plugin->find(4)->asBool());
+    DecodeReport report;
+    model::Track back;
+    fromCbor(v, back, report);
+    CHECK(report.warnings.empty());
+    CHECK(back.plugin.bypass);
+    CHECK(back == t);
+
+    t.plugin.bypass = false; // the default: left out, so a file of a build before BYPASS reads the same
+    const auto off = toCbor(t);
+    CHECK(off.find(26)->find(4) == nullptr);
+    model::Track older;
+    fromCbor(off, older, report);
+    CHECK_FALSE(older.plugin.bypass);
+}
+
+TEST_CASE("model codec: a PLUGIN track's preset reference is plugin field 5; none is left out",
+          "[services][codec][plugin]")
+{
+    model::Track t;
+    t.type = model::TrackType::Plugin;
+    t.plugin.id = "org.example.synth";
+    t.plugin.state = "sha256:abc";
+    t.plugin.preset = "plugin:pad";
+    const auto v = toCbor(t);
+    const auto* plugin = v.find(26); // Track::plugin
+    REQUIRE(plugin != nullptr);
+    REQUIRE(plugin->find(5) != nullptr);
+    CHECK(plugin->find(5)->asText() == "plugin:pad");
+    DecodeReport report;
+    model::Track back;
+    fromCbor(v, back, report);
+    CHECK(report.warnings.empty());
+    CHECK(back == t);
+    t.plugin.preset.clear();
+    CHECK(toCbor(t).find(26)->find(5) == nullptr); // a file of a build before presets reads the same
 }

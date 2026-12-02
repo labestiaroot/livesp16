@@ -1,12 +1,16 @@
 #include "domain/Render.h"
 
+#include "base/Log.h"
 #include "base/rt/RealtimeContract.h"
 #include "domain/Arrangement.h"
 #include "domain/EngineSync.h"
+#include "domain/FxEdits.h"
 #include "edit/ChangeSet.h"
 #include "edit/Commands.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
+#include "plugin/host/OfflinePlugins.h"
+#include "plugin/host/PluginRef.h"
 #include "services/library/Locations.h"
 #include "services/store/AtomicWriter.h"
 
@@ -90,6 +94,29 @@ void tag(std::vector<std::byte>& b, const char (&t)[5])
     for (int i = 0; i < 4; ++i) // lint-ok: a RIFF tag has four characters
         b.push_back(static_cast<std::byte>(t[i]));
 }
+
+// The scenes the job plays (bit s): its own, or the arrangement's rows'.
+std::uint32_t scenesOf(const model::Project& p, const Job& job) noexcept
+{
+    if (job.source != Source::Arrangement)
+        return 1u << (job.scene & (base::kScenes - 1));
+    std::uint32_t m = 0;
+    for (const auto& row : p.arrangement.sections)
+        m |= 1u << (row.scene & (base::kScenes - 1));
+    return m;
+}
+
+// Where a plug-in sits, as the render's report names it (1-based).
+std::string placeOf(int scene, int track, int fxSlot)
+{
+    static constexpr const char* kSlots[] = {"FX1", "FX2", "SEND FX", "MASTER FX"};
+    std::string w = "scene " + std::to_string(scene + 1);
+    if (fxSlot < 2)
+        w += " track " + std::to_string(track + 1);
+    if (fxSlot >= 0)
+        w += std::string(" ") + kSlots[std::clamp(fxSlot, 0, 3)];
+    return w;
+}
 } // namespace
 
 struct OfflineRender::Rig
@@ -97,11 +124,21 @@ struct OfflineRender::Rig
     std::unique_ptr<Engine> engine;
     std::unique_ptr<eb::EngineBridge> bridge;
     std::unique_ptr<EngineSync> sync;
+    std::unique_ptr<plugin::host::OfflinePlugins> plugins; // the job's CLAP instances (null = none hosted)
     std::unique_ptr<model::Project> project;
     std::vector<std::vector<float>> bufs;
     std::array<float*, Engine::kOutputs> out {};
     std::array<const float*, Engine::kInputs> in {};
     std::vector<float> silence;
+    std::uint64_t blocks = 0;
+
+    ~Rig()
+    {
+        sync.reset();
+        bridge.reset();  // the engine is not running: frees what it holds (its plug-in references too)
+        plugins.reset(); // the last references: each instance is stopped (if processing), deactivated, destroyed here
+        engine.reset();
+    }
 
     void block()
     {
@@ -111,12 +148,19 @@ struct OfflineRender::Rig
         io.out = out.data();
         io.numOut = Engine::kOutputs;
         io.frames = engine::kBlockFrames;
-        base::rt::ScopedRealtimeThread rt;
-        engine->process(io);
+        {
+            base::rt::ScopedRealtimeThread rt; // the plug-ins' audio thread for this block (offline: they may allocate)
+            engine->process(io);
+        }
+        ++blocks;
+        if (plugins) // between blocks: their main-thread work, on the render's clock
+            plugins->idle(static_cast<std::uint32_t>(static_cast<double>(blocks * engine::kBlockFrames) * 1000.0 /
+                                                     engine->sampleRate()));
     }
 };
 
-OfflineRender::OfflineRender(const model::Project& project, const Job& job, const SampleLookup& samples)
+OfflineRender::OfflineRender(const model::Project& project, const Job& job, const SampleLookup& samples,
+                             const Plugins& plugins)
     : rig_(std::make_unique<Rig>()), job_(job)
 {
     auto& r = *rig_;
@@ -134,6 +178,7 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     if (samples)
         r.sync->setSampleHook([&r, samples](const model::Project&, int s, int t) { r.bridge->installSample(s, t, samples(s, t)); });
     r.sync->installProject(*r.project);
+    hostPlugins(plugins);
 
     const auto& p = *r.project;
     out_.sampleRate = r.engine->sampleRate();
@@ -159,19 +204,85 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     }
 }
 
-OfflineRender::~OfflineRender()
+OfflineRender::~OfflineRender() = default;
+
+void OfflineRender::hostPlugins(const Plugins& with)
 {
-    if (rig_)
+    auto& r = *rig_;
+    const auto& p = *r.project;
+    if (with.registry != nullptr)
+        r.plugins = std::make_unique<plugin::host::OfflinePlugins>(*with.registry, *r.bridge, r.engine->sampleRate());
+    const int keep = job_.source == Source::Track ? (job_.track & (base::kTracks - 1)) : -1; // a stem: its track only
+    // A slot's state: a state that cannot be read leaves the plug-in its defaults, as the live host does.
+    const auto stateOf = [&](const plugin::host::PluginRef& ref, const std::string& where) {
+        std::vector<std::byte> bytes;
+        if (ref.stateFile.empty())
+            return bytes;
+        auto st = with.state ? with.state(ref.stateFile)
+                             : base::Result<std::vector<std::byte>>::failure("The plug-in state is missing");
+        if (st)
+            bytes = std::move(st.value());
+        else
+            APP_LOG_WARN("render", "%s %s: %s (%s): defaults", where.c_str(), ref.pluginId.c_str(),
+                         st.error().message.c_str(), ref.stateFile.c_str());
+        return bytes;
+    };
+    // One slot: its binary, its state, then `add`; one that cannot be hosted is reported.
+    const auto host = [&](const plugin::host::PluginRef& ref, const std::string& where, const auto& add) {
+        base::Result<void> added = base::Result<void>::failure("Plug-ins are not available here");
+        if (r.plugins != nullptr)
+        {
+            auto path = with.binary ? with.binary(ref)
+                                    : base::Result<std::string>::failure("The plug-in is not installed", ref.pluginId);
+            added = path ? add(path.value(), stateOf(ref, where)) : base::Result<void>(path.error());
+        }
+        if (added)
+            return;
+        out_.missing.push_back(where + " " + ref.pluginId + ": " + added.error().message);
+        APP_LOG_WARN("render", "%s: rendered as missing", out_.missing.back().c_str());
+    };
+    const std::uint32_t scenes = scenesOf(p, job_);
+    for (int s = 0; s < base::kScenes; ++s)
     {
-        rig_->sync.reset();
-        rig_->bridge.reset(); // the engine is not running: frees what it holds
-        rig_->engine.reset();
+        if (((scenes >> s) & 1u) == 0)
+            continue;
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto& tr = p.scenes[at(s)].tracks[at(t)];
+            if (tr.type != model::TrackType::Plugin || tr.plugin.id.empty() || (keep >= 0 && t != keep))
+                continue;
+            plugin::host::PluginRef ref;
+            ref.pluginId = tr.plugin.id;
+            ref.stateFile = tr.plugin.state;
+            ref.presetRef = tr.plugin.preset;
+            ref.bypass = tr.plugin.bypass;
+            host(ref, placeOf(s, t, -1), [&](const std::string& path, const std::vector<std::byte>& state) {
+                return r.plugins->addInstrument(s, t, path, ref.pluginId, state, ref.bypass, ref.presetRef);
+            });
+        }
+        for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
+        {
+            int slot = 0, track = 0;
+            fxSlotOfEngine(e, slot, track);
+            const auto& fx = fxSlotOf(p, slot, s, track);
+            if (fx.type != model::EffectType::Plugin || fx.plugin.id.empty() ||
+                (keep >= 0 && (slot > 1 || track != keep))) // a stem: its inserts (its SEND and MASTER are off)
+                continue;
+            plugin::host::PluginRef ref;
+            ref.pluginId = fx.plugin.id;
+            ref.pathHint = fx.plugin.path;
+            ref.stateFile = fx.plugin.state;
+            ref.presetRef = fx.plugin.preset;
+            host(ref, placeOf(s, track, slot), [&](const std::string& path, const std::vector<std::byte>& state) {
+                return r.plugins->addEffect(s, e, path, ref.pluginId, state, ref.presetRef);
+            });
+        }
     }
 }
 
 bool OfflineRender::step(int blocks)
 {
-    if (done_)
+    if (done_ || ! rig_)
         return false;
     auto& r = *rig_;
     for (int k = 0; k < blocks && ! done_; ++k)
@@ -236,6 +347,8 @@ bool OfflineRender::step(int blocks)
                 finish();
         }
     }
+    if (done_)
+        rig_.reset(); // the job ended (or was cancelled): the engine and its plug-ins go now
     return ! done_;
 }
 

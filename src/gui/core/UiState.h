@@ -66,12 +66,13 @@ struct UiState
     bool playing = false, recArmed = false, dirty = false;
     bool shift = false; // SHIFT held: fine steps + FINE captions (UID-161)
     int stepHeld = 0;   // 1–16 while a step key is held (UID-166), 0 = none
-    int shownBar = 0;   // 0–3: the bar the step keys address (SEQUENCE's BAR, command seq.showBar)
+    int shownBar = 0;   // 0–3: the bar the step keys show, toggle and lock on (the BAR keys, SEQUENCE's BAR)
+    int stepEntry = 0;  // SEQUENCE's TRIGGER TYPE, what a step key enters: 0 FULL, 1 HALF, 2 PARAM (SEQ-011)
     // BYPASS mode (UI-221): lit by the context bar's BYPASS; while on, a tap or push on a bypassable module toggles
     // its bypass instead of focusing or opening it. Ends with a second BYPASS tap or when the screen changes.
     bool bypassMode = false;
     FixedText<12> bpm{"120.0"}, quantize{"1/16"}, position{"001:01:01"};
-    FixedText<12> cpu{};
+    FixedText<20> cpu{};
     bool cpuHigh = false;
     std::string_view syncBadge{}; // empty = INTERNAL (hidden); "MIDI" / "LINK"
     bool syncLost = false;

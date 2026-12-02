@@ -223,14 +223,14 @@ Result<void> Resume::markLoaded(const fs::path& bundle, const Selection& selecti
     return copied;
 }
 
-void Resume::updateSelection(const Selection& selection)
+Result<void> Resume::updateSelection(const Selection& selection)
 {
     std::lock_guard lock(mutex_);
-    if (auto rec = read())
-    {
-        rec->selection = selection;
-        (void) write(*rec);
-    }
+    auto rec = read();
+    if (! rec)
+        return {};
+    rec->selection = selection;
+    return write(*rec);
 }
 
 void Resume::setAside()

@@ -13,7 +13,15 @@
 //
 // Knobs k: 0 time (free: ms = rint(10 + 990v); SYNC: i = rint(5v) of 1/8 … 2 beats, ms = beats·60000/BPM clamped to
 // 10…1000), 1 feedback g = rint(100v)/100, 2 hi cut step = trunc(999v) + 1, 3/4 stored and never read (F075), 5 mix
-// (the shell's). Option 0 = SYNC (descriptor options[0] "fx.delay.sync", FX-623).
+// (the shell's). Option 0 = SYNC (descriptor options[0] "fx.delay.sync", FX-623); option 1 = MODE (options[1]
+// "fx.delay.type1", the model's type1): DIGITAL 0, TAPE 1.
+//
+// TIME changes and MODE (hdslaveOS; dsp::delay::MovingTap and TapeColour): DIGITAL crossfades the old tap into the new
+// one over 16 ms (a change during the fade waits for it), so the echo stays audible while TIME turns. TAPE glides one
+// fractional read head to the new time (45 ms time constant, linear within each block; the delay changes by −1.5 …
+// +0.75 samples per sample, so the tape plays at 0.25 to 2.5 times speed, never backwards): the echo bends in pitch.
+// TAPE also colours the wet signal inside the loop after the hi-cut (5.2 kHz one-pole low-pass, then 0.985 · (x − x³/3)
+// on x clamped to ±1; faded in and out over 10 ms when MODE changes), so each repeat is darker than the last.
 //
 // Quirk profile (FX-052, honoured at the next reset — the shell sends it before every activation, FX-053; the
 // Reference profile sets every bit, the Sixteen profile none):
@@ -25,6 +33,8 @@
 //                         so no pre-reset audio comes out; the cutoff keeps its glide position.
 //   kDelayQuirkCtorTime   FX-682: the constructor's "last" values (time 0.75 …) swallow an equal first value, so the
 //                         module keeps its 50 ms. Sixteen: every reset applies the stored values (FX-056).
+//   kDelayQuirkGatedTime  FX-622: a DIGITAL time change fades the echo out, jumps and fades it in (the module gate).
+//                         Sixteen: the 16 ms crossfade above.
 // FX-683 (feedback > 1) is unreachable: the shell clamps v to [0, 1] (FX-057).
 //
 // Real time: prepare() allocates the ring (2 × (trunc(1 s·fs) + 2500) floats ≈ 373 KB at 44.1 kHz, 404 KB at 48 kHz);
@@ -45,13 +55,15 @@ namespace fx
 constexpr std::uint32_t kDelayQuirkWarmUp = 1u << 0;    // FX-680 / FX-780
 constexpr std::uint32_t kDelayQuirkStaleRing = 1u << 1; // FX-681 / FX-781
 constexpr std::uint32_t kDelayQuirkCtorTime = 1u << 2;  // FX-682 / FX-782
+constexpr std::uint32_t kDelayQuirkGatedTime = 1u << 3; // FX-622 / FX-724
 
 class InsertDelay final : public EffectBase
 {
 public:
     enum Option : int
     {
-        kOptSync = 0 // options[0] "fx.delay.sync"
+        kOptSync = 0, // options[0] "fx.delay.sync"
+        kOptMode = 1  // options[1] "fx.delay.type1": DIGITAL 0, TAPE 1
     };
 
     void prepare(double sampleRate, int maxBlock) override;
@@ -87,6 +99,7 @@ private:
     double fs_ = 44100.0;
     dsp::delay::Param p_[base::kKnobs];
     dsp::delay::Toggle sync_;
+    dsp::delay::TapeColour colour_;
     dsp::delay::Param bpm_;
     int syncV_ = 0;
     float bpmV_ = 120.0f, timeV_ = 0.5f;

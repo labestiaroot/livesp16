@@ -123,8 +123,10 @@ public:
     void setMono(int channel, bool lit, bool dim) noexcept;
     void setStandby(bool on) noexcept;
     void setHardMute(bool on) noexcept;
+    void setBrightness(std::uint8_t level1to4) noexcept;
     bool standby() const noexcept { return (bytes_[kTxStandbyOffset] & 1) != 0; }
     bool hardMuted() const noexcept { return (bytes_[kTxHardMuteOffset] & 1) != 0; }
+    std::uint8_t brightness() const noexcept { return brightness_; }
     // A logical lamp: colour × level (0 = off … 255 = full) scaled to the panel's full scale; mono lamps light for any
     // non-zero colour and level, dim below kMonoDimBelow where the channel has a dim flag. False: no such lamp.
     bool setLamp(Control c, hal::Rgb rgb, std::uint8_t level) noexcept;
@@ -137,5 +139,6 @@ public:
 
 private:
     std::array<std::uint8_t, kFrameBytes> bytes_ {};
+    std::uint8_t brightness_ = 4;
 };
 } // namespace platform::imx6::io

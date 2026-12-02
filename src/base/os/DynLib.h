@@ -18,8 +18,9 @@ public:
     DynLib(DynLib&& o) noexcept;
     DynLib& operator= (DynLib&& o) noexcept;
 
-    // `path` may be a file name searched the system's way ("libjack.so.0") or a path.
-    static Result<DynLib> open(const std::string& path);
+    // `path` may be a file name searched the system's way ("libjack.so.0") or a path. `stayLoaded`: close() and the
+    // destructor drop the handle but never unmap the library (for libraries whose global state must outlive us).
+    static Result<DynLib> open(const std::string& path, bool stayLoaded = false);
 
     bool loaded() const noexcept { return handle_ != nullptr; }
     void* symbol(const char* name) const noexcept;

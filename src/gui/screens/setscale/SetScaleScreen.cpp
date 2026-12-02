@@ -1,7 +1,8 @@
 // SET SCALE and SET SCALE (MIDI) (07-ui-design/screens/playback.md "SET SCALE"; UID-711…714; PAD-010…013, PAD-020,
 // MID-046; v1 ui/screens/setscale). Template rail+content, context bar trackContext. Rail SCALE (OptionSelector → the
 // SCALE list popup with its mini degree strips); body ScaleMap (the 4 × 16 degree map with the pads' window framed) +
-// PadMap (4 × 4 pads in pad order).
+// PadMap (4 × 4 pads in pad order). A touch or drag on the degree map moves AREA so pad 1 plays the touched degree
+// (knob 1 still steps it one degree at a time).
 //   Sample tracks  `track.playback.setScale` (HOME › TRACK MENU › PLAYBACK › SET SCALE): scale.type, pads labelled with
 //                  their semitone offsets; strip AREA (knob 1), TIME STRETCH (2), KEY SHIFT (3) (manual p.25–28).
 //   MIDI / AS-1    `track.setScaleMidi` (HOME › TRACK MENU › SET SCALE): midi.scale.type, pads labelled with their note
@@ -10,6 +11,7 @@
 // stack: popup ids "scale.type" / "midi.scale.type" (setscale/Commands.md).
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
+#include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/widgets/ScaleMap.h"
@@ -78,6 +80,18 @@ public:
     bool dirty(double) const override // a SCALE pad press selects another key (the pads bypass the shell)
     {
         return host_ != nullptr && host_->state().selected().scaleKey != drawnKey_;
+    }
+
+    bool handle(const hal::ControlEvent& e, UiContext&) override
+    {
+        if (host_ == nullptr || ! touch::isTouch(e) || e.value == touch::kUp)
+            return false;
+        const int d = ScaleMap::degreeAt(touch::x(e), touch::y(e));
+        if (d == sc::kNoDegree)
+            return false;
+        setTrackParam(*host_, areaKey(), host_->state().selectedTrack,
+                      static_cast<float>(std::clamp(d, sc::kMinWindow, sc::kMaxWindow)));
+        return true;
     }
 
     bool railActivate(int index, const RailItemSpec&, float, float) override

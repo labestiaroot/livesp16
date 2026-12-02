@@ -83,6 +83,33 @@ TEST_CASE("surface in the app: pads select and mute, REC and the MUTE key reach 
     CHECK(r.gui.shell().state().recArmed);
 }
 
+TEST_CASE("surface in the app: UTILITY's MUTE LED BRIGHTNESS lights a muted pad at its level")
+{
+    Rig r;
+    r.tap(Control::PadModeMute);
+    r.tap(Control::Pad2); // mute track 2
+    r.frame();
+    const auto pad2 = [&r] {
+        surface::LampFrame f;
+        r.gui.surface().router().lamps(f, {}, r.now);
+        return f[Control::Pad2];
+    };
+    CHECK(r.gui.surface().router().options().mutedPadLevel == 0); // OFF by default: the muted pad is dark
+    CHECK(pad2().mode == surface::LampMode::Off);
+    auto& values = r.gui.shell().values();
+    REQUIRE(values.spec("lamps.mutedBrightness") != nullptr);
+    values.set("lamps.mutedBrightness", 0, 3); // MEDIUM
+    r.now += 1000;                             // the settings are read every 250 ms
+    r.frame();
+    CHECK(r.gui.surface().router().options().mutedPadLevel == surface::mutedPadLevel(3));
+    CHECK(pad2().mode == surface::LampMode::Level);
+    CHECK(pad2().level == surface::mutedPadLevel(3));
+    values.set("lamps.mutedBrightness", 0, 0);
+    r.now += 1000;
+    r.frame();
+    CHECK(pad2().mode == surface::LampMode::Off);
+}
+
 TEST_CASE("surface in the app: SEQUENCE takes the step keys; HOME's step keys enter triggers")
 {
     Rig r;

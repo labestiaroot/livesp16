@@ -17,15 +17,19 @@ namespace gui::layout
 namespace tk = ::gui::tokens;
 
 inline constexpr float canvasW = tk::canvasWidth, canvasH = tk::canvasHeight;
+constexpr float floor4(float v) noexcept
+{
+    return static_cast<float>(static_cast<int>(v / 4) * 4);
+}
 inline constexpr float pad = tk::space[4]; // 16: region padding, gaps between tiles and rail items
 inline constexpr float gap = tk::space[2]; // 8: gaps between context-bar slots and menu buttons
 
 // The four regions (UID-001, UID-110).
 inline constexpr float statusY = 0, statusH = tk::sizeStatusRow;               // 0–40
 inline constexpr float contextY = statusH, contextH = tk::sizeContextBar;      // 40–136
-inline constexpr float stripH = tk::sizeKnobStrip, stripY = canvasH - stripH;  // 624–768
-inline constexpr float bodyY = contextY + contextH, bodyH = stripY - bodyY;    // 136–624
-inline constexpr float contentTop = bodyY + pad, contentBottom = stripY - pad; // 152–608
+inline constexpr float stripH = tk::sizeKnobStrip, stripY = canvasH - stripH;  // 648–768
+inline constexpr float bodyY = contextY + contextH, bodyH = stripY - bodyY;    // 136–648
+inline constexpr float contentTop = bodyY + pad, contentBottom = stripY - pad; // 152–632
 inline constexpr RectF statusRow{0, statusY, canvasW, statusH};
 inline constexpr RectF contextBar{0, contextY, canvasW, contextH};
 inline constexpr RectF body{0, bodyY, canvasW, bodyH};
@@ -59,7 +63,7 @@ struct BodyRects
 {
     RectF rail{}, content{}, meter{}, meter2{};
 };
-inline constexpr float contentH = contentBottom - contentTop; // 456
+inline constexpr float contentH = contentBottom - contentTop; // 480
 inline constexpr float railNarrowW = 144; // the MIXER / OUTPUT SETTING rail (hardware feedback: room for the strips)
 constexpr BodyRects bodyRects(BodyTemplate t) noexcept
 {
@@ -85,6 +89,10 @@ constexpr BodyRects bodyRects(BodyTemplate t) noexcept
     }
     return {};
 }
+// Editor + overview bodies (PLAYBACK, SET SLICE, SAMPLING EDIT, LIVE SAMPLING): a 64 lpx overview strip 16 above the
+// content bottom, the editor from the content top down to 16 above it (y 152–536, overview 552–616).
+inline constexpr float overviewH = 64, overviewY = contentBottom - pad - overviewH;
+inline constexpr float editorY = contentTop, editorH = overviewY - pad - editorY;
 constexpr bool hasRail(BodyTemplate t) noexcept
 {
     return bodyRects(t).rail.w > 0;
@@ -110,32 +118,41 @@ constexpr bool onGrid(const RectF& r) noexcept
     return onGrid(r.x) && onGrid(r.y) && onGrid(r.w) && onGrid(r.h);
 }
 
-// Rail: four 192 × 102 items at y 152, 270, 388, 506; compact rail: five 192 × 80 items at y 152 … 520 (12 gaps).
+// Rail: four 192 × 108 items at y 152, 276, 400, 524 filling the content height (16 gaps); compact rail: five
+// 192 × 84 items at y 152 … 536 (12 gaps). Both follow contentH (the knob strip's height).
 // A template's rail may be narrower (RailContentMeters2: railNarrowW); w is the template's rail width.
 inline constexpr std::size_t railMax = 4, railCompactMax = 5;
-inline constexpr float railW = tk::sizeRail, railItemH = 102, railCompactH = 80;
+inline constexpr float railW = tk::sizeRail, railItemH = (contentH - 3 * pad) / 4,
+                       railCompactH = floor4((contentH - 4 * tk::space[3]) / 5);
 constexpr RectF railItem(int i, bool compact = false, float w = railW) noexcept
 {
     return compact ? RectF{16, contentTop + (railCompactH + tk::space[3]) * static_cast<float>(i), w, railCompactH}
                    : RectF{16, contentTop + (railItemH + pad) * static_cast<float>(i), w, railItemH};
 }
 
-// Knob strip: tab x 0–248 at y 624–648; columns x = 16 + 208·(n−1); caption y 660, value 704, track 740 (UID-120).
+// Knob strip (UID-120): tab x 0–248 at y 648–672; columns x = 16 + 208·(n−1) over the 96 lpx band below the tab
+// (y 672–768, the touch area): caption y 684, value 716, underline 732, track 745, sub-readout 758 — the block from
+// the caption's top to the sub-readout's bottom centred in the band. Every y follows stripY (size.knob-strip).
 inline constexpr float tabW = 248, tabTopW = 224, tabH = 24;
 inline constexpr float columnX0 = pad, columnW = 208;
-inline constexpr float columnCaptionY = 660, columnValueY = 704, columnTrackY = 739, columnSubY = 754;
-inline constexpr float columnUnderlineY = 720, separatorY0 = 656, separatorY1 = 752;
+inline constexpr float columnTop = stripY + tabH, columnH = stripH - tabH;
+inline constexpr float columnCaptionY = columnTop + 12, columnValueY = columnTop + 44, columnTrackY = columnTop + 73,
+                       columnSubY = columnTop + 86;
+inline constexpr float columnUnderlineY = columnValueY + 16, separatorY0 = columnTop + 4, separatorY1 = columnTop + 92;
+inline constexpr float columnLockY = columnTop + 2, columnLockH = columnH - 4; // the locked column's outline
+static_assert(columnSubY + tk::caption.line / 2 <= canvasH, "the sub-readout line fits in the strip");
+static_assert(columnH >= 2 * tk::sizeHitMin, "the columns stay comfortable touch targets");
 constexpr float columnX(int n0) noexcept
 {
     return columnX0 + columnW * static_cast<float>(n0);
 }
 constexpr RectF column(int n0) noexcept
 {
-    return {columnX(n0), stripY + tabH, columnW, stripH - tabH};
+    return {columnX(n0), columnTop, columnW, columnH};
 }
 
-// Track tile grid (HOME, TRACK SETTING): 278 × 102 in pad order (UID-005, UID-500).
-inline constexpr float tileW = 278, tileH = 102;
+// Track tile grid (HOME, TRACK SETTING): 278 × 108 in pad order (UID-005, UID-500), four rows filling contentH.
+inline constexpr float tileW = 278, tileH = (contentH - 3 * pad) / 4;
 constexpr RectF trackTile(int track1Based) noexcept
 {
     const int row = 3 - (track1Based - 1) / 4, col = (track1Based - 1) % 4;
@@ -147,10 +164,6 @@ constexpr RectF trackTile(int track1Based) noexcept
 inline constexpr float popupW = 640, popupTitleH = 48, rowH = tk::sizeHitMin, groupRowH = 36;
 inline constexpr int listVisibleRows = 8;
 inline constexpr float popupMinY = 72;
-constexpr float floor4(float v) noexcept
-{
-    return static_cast<float>(static_cast<int>(v / 4) * 4);
-}
 // Centred kinds (UID-901): x = (1280 − w) / 2, y = max(72, (768 − h) / 2), both rounded down to 4 lpx.
 constexpr RectF centred(float w, float h) noexcept
 {

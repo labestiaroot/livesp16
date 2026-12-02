@@ -13,7 +13,7 @@ namespace app
 PowerHost::PowerHost(hal::Platform* platform, SettingsValues* settings, double nowMs)
     : platform_(platform), settings_(settings),
       screenSaverHere_(platform == nullptr || platform->caps().backlight || platform->caps().standby),
-      policy_(readSettings(), nowMs)
+      standbyHere_(platform == nullptr || platform->caps().standby), policy_(readSettings(), nowMs)
 {
     if (platform_ != nullptr && platform_->caps().backlight)
         if (auto* d = platform_->display())
@@ -50,11 +50,10 @@ void PowerHost::apply(const domain::PowerPolicy::Decision& d)
     }
     if (d.enterStandby)
     {
-        if (! caps.standby || platform_ == nullptr)
+        if (! standbyHere_ || ! standby_)
             return; // the desktop: no standby (the policy still reports it once; WAKE UP never comes)
         APP_LOG_INFO("power", "auto standby (4 h without activity)");
-        if (auto r = platform_->power().enterStandby(); ! r)
-            APP_LOG_WARN("power", "standby: %s", r.error().message.c_str());
+        standby_(); // the app saves first, then hands over to the boot menu, or refuses and calls woke()
     }
 }
 

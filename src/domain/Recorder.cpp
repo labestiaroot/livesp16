@@ -13,7 +13,6 @@ namespace domain
 namespace
 {
 constexpr int kMaxOffset = 23; // StepCell::offset: −23…+23 of 1/24 step
-constexpr double kMaxPitch = 24.0;
 } // namespace
 
 void Recorder::begin()
@@ -59,11 +58,16 @@ bool Recorder::onEvent(const engine::EngineEvent& e, int scene, int pattern)
     cell.offset = static_cast<std::int8_t>(std::clamp<int>(e.offset24, -kMaxOffset, kMaxOffset));
     bus_.execute(std::make_unique<edit::SetStepCell>(at, cell));
     const auto& track = bus_.project().scenes[static_cast<std::size_t>(s.value())].tracks[static_cast<std::size_t>(t.value())];
-    if (e.pitched && track.type == model::TrackType::Sample)
+    const bool midi = track.type == model::TrackType::Midi || track.type == model::TrackType::As1;
+    if (e.pitched && (midi || track.type == model::TrackType::Sample))
     {
-        const auto base = params::get(bus_.project(), params::ParamId::PlaybackPitch, base::Scope::ofTrack(s, t));
-        const double v = std::clamp(base.value_or(0.0) + e.semitones, -kMaxPitch, kMaxPitch);
-        bus_.execute(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Pitch, edit::SetStepLock::Lock {v}));
+        // The note the hit played: PITCH = the track's + the semitones; on MIDI / AS-1 NOTE = NOTE 1 + the semitones
+        // (the stock's NOTE lock, so a SCALE pad's note is kept and shows on the pads).
+        const auto slot = midi ? model::LockSlot::MidiNote : model::LockSlot::Pitch;
+        const auto base = midi ? static_cast<double>(track.midi.notes[0])
+                               : params::get(bus_.project(), params::ParamId::PlaybackPitch, base::Scope::ofTrack(s, t)).value_or(0.0);
+        const double v = params::forLock(slot)->clamp(base + e.semitones);
+        bus_.execute(std::make_unique<edit::SetStepLock>(at, slot, edit::SetStepLock::Lock {v}));
     }
     if (e.slice >= 0 && e.slice < base::kStepsPerPattern && track.type == model::TrackType::Sample)
         bus_.execute(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice,

@@ -15,6 +15,7 @@
 #include "model/Reflect.h"
 #include "services/store/Cbor.h"
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -232,8 +233,17 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
             return;
         }
         const auto v = in.asInt();
-        if (v < static_cast<std::int64_t>(std::numeric_limits<I>::min()) ||
-            v > static_cast<std::int64_t>(std::numeric_limits<I>::max()))
+        if constexpr (std::is_unsigned_v<I>)
+        {
+            if (v < 0 || (sizeof(I) < sizeof(std::int64_t) &&
+                          static_cast<std::uint64_t>(v) > static_cast<std::uint64_t>(std::numeric_limits<I>::max())))
+            {
+                report.warn(path.text, "out of range: " + std::to_string(v));
+                return;
+            }
+        }
+        else if (v < static_cast<std::int64_t>(std::numeric_limits<I>::min()) ||
+                 v > static_cast<std::int64_t>(std::numeric_limits<I>::max()))
         {
             report.warn(path.text, "out of range: " + std::to_string(v));
             return;
@@ -242,10 +252,10 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
     }
     else if constexpr (std::is_floating_point_v<T>)
     {
-        if (in.isNumber())
+        if (in.isNumber() && std::isfinite(in.asDouble()))
             out = static_cast<T>(in.asDouble());
         else
-            report.warn(path.text, "not a number");
+            report.warn(path.text, "not a finite number");
     }
     else if constexpr (std::is_same_v<T, std::string>)
     {

@@ -58,7 +58,71 @@ float badgeLeft(DrawList& dl, const tk::Palette& p, const TextMeasure& m, float 
     dl.text(x + w / 2, y + 13, Align::Centre, TextStyleId::Label, ink, text);
     return x;
 }
+// A ‹ or › step button of the PRESET card (surface-3, a 2.5 lpx chevron).
+void stepButton(DrawList& dl, const tk::Palette& p, const RectF& r, bool next, bool pressed)
+{
+    dl.fill(r, pressed ? p.surface1 : p.surface3, tk::radiusS);
+    const float cx = r.x + r.w / 2, cy = r.y + r.h / 2, d = next ? 1.0f : -1.0f;
+    glyph::line(dl, cx - 4 * d, cy - 9, cx + 5 * d, cy, 3, p.text1);
+    glyph::line(dl, cx + 5 * d, cy, cx - 4 * d, cy + 9, 3, p.text1);
+}
+
+void presetCard(DrawList& dl, const tk::Palette& p, const TextMeasure& m, const ContextBarModel& c)
+{
+    const auto& r = L::slotE;
+    const bool trackChip = c.presetChip.empty();
+    const auto colour = trackChip ? theme::trackColour(c.track) : p.borderStrong;
+    dl.fill(r, c.pressed == ContextBar::PresetCard ? p.surface3 : p.surface2, tk::radiusM);
+    dl.stroke(r, colour, tk::borderTrackFrame, tk::radiusM);
+    // The chip 40 × 40 at x + 16: the track's, or the bus's (neutral).
+    dl.fill({r.x + 16, r.y + 16, 40, 40}, trackChip ? colour : p.surface3, tk::radiusXs);
+    char number[8];
+    std::snprintf(number, sizeof number, "%d", c.track);
+    if (trackChip)
+        dl.text(r.x + 36, r.y + 37, Align::Centre, TextStyleId::Title, p.onAccent, number);
+    else
+        dl.text(r.x + 36, r.y + 37, Align::Centre, TextStyleId::Caption, p.text1, c.presetChip);
+    const auto prev = ContextBar::presetPrevRect(), next = ContextBar::presetNextRect();
+    stepButton(dl, p, prev, false, c.pressed == ContextBar::PresetPrev);
+    stepButton(dl, p, next, true, c.pressed == ContextBar::PresetNext);
+    const float x = r.x + 72, right = prev.x - 12;
+    float captionRight = right;
+    if (! c.presetOrigin.empty() && ! c.presetNone)
+        captionRight = badgeLeft(dl, p, m, right, r.y + 8, c.presetOrigin, p.text2, false) - 8;
+    // The caption stops before the badge: a long one drops its "PRESET · " (the target alone, "SH-1 TEMPLATE"), then
+    // is cut in the middle, in the smaller style.
+    std::string_view caption = c.presetCaption;
+    const float captionW = captionRight - x;
+    if (m && m(TextStyleId::Caption, caption) > captionW)
+        if (const auto dot = caption.find("\xC2\xB7 "); dot != std::string_view::npos)
+            caption.remove_prefix(dot + 3);
+    const auto captionStyle = fitStyle(m, {TextStyleId::Label, TextStyleId::Caption}, caption, captionW);
+    char captionBuf[160];
+    dl.text(x, r.y + 21, Align::Left, captionStyle, p.text2,
+            TrackTile::middleTruncate(caption, captionW, captionStyle, m, captionBuf, sizeof captionBuf));
+    // The name, with the modified mark after it in warn.
+    const float starW = c.presetModified ? 20.0f : 0.0f;
+    char buf[160];
+    const auto name =
+        TrackTile::middleTruncate(c.presetName, right - x - starW, TextStyleId::Title, m, buf, sizeof buf);
+    dl.text(x, r.y + 50, Align::Left, TextStyleId::Title, c.presetNone ? p.text3 : p.text1, name);
+    if (c.presetModified)
+    {
+        const float w = m ? m(TextStyleId::Title, name) : 12.0f * static_cast<float>(name.size());
+        dl.text(x + w + 5, r.y + 50, Align::Left, TextStyleId::Title, p.warn, "*");
+    }
+}
 } // namespace
+
+RectF ContextBar::presetNextRect() noexcept
+{
+    return {L::slotE.x + L::slotE.w - 8 - 48, L::slotE.y + 8, 48, 56};
+}
+
+RectF ContextBar::presetPrevRect() noexcept
+{
+    return {L::slotE.x + L::slotE.w - 8 - 48 - 8 - 48, L::slotE.y + 8, 48, 56};
+}
 
 RectF ContextBar::bounds() const noexcept
 {
@@ -91,6 +155,11 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
             fitStyle(ctx.measure, {TextStyleId::ValueL, TextStyleId::Value, TextStyleId::ValueS}, m.position, readoutW),
             m.playing ? p.play : p.text1, m.position);
 
+    if (m.preset)
+    {
+        presetCard(dl, p, ctx.measure, m);
+        return;
+    }
     switch (m.kind)
     {
     case ContextBarKind::Menu:
@@ -137,9 +206,9 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
         if (! m.typeBadge.empty())
             right = badgeLeft(dl, p, ctx.measure, right, r.y + 23, m.typeBadge, p.text2, false) - 6;
         char buf[96];
-        const auto name = TrackTile::middleTruncate(m.trackName.empty() ? std::string_view("No sample") : m.trackName,
-                                                    right - 8 - nameX, TextStyleId::Title, ctx.measure, buf,
-                                                    sizeof buf);
+        const auto name =
+            TrackTile::middleTruncate(m.trackName.empty() ? std::string_view("No sample") : m.trackName,
+                                      right - 8 - nameX, TextStyleId::Title, ctx.measure, buf, sizeof buf);
         dl.text(nameX, r.y + 36, Align::Left, TextStyleId::Title, m.trackName.empty() ? p.text3 : p.text1, name);
         break;
     }
@@ -173,6 +242,14 @@ ContextBar::Item ContextBar::hit(float x, float y) const noexcept
         return x < L::slotC.x + L::slotC.w / 2 ? Scene : Pattern;
     if (in(L::slotD, x, y))
         return Position;
+    if (model_.preset)
+    {
+        if (in(presetPrevRect(), x, y))
+            return PresetPrev;
+        if (in(presetNextRect(), x, y))
+            return PresetNext;
+        return in(L::slotE, x, y) ? PresetCard : None;
+    }
     switch (model_.kind)
     {
     case ContextBarKind::Menu:

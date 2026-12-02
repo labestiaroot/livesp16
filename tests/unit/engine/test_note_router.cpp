@@ -192,7 +192,10 @@ TEST_CASE("notes.router: pad modes route pad hits (PAD-001/004), releases follow
     r->router.setPadMode(PadMode::Track);
     r->router.pushLive(live(2, 100, 60, 2));
     r->block();
-    CHECK(r->router.blockEvents().empty()); // TRACK: select only
+    REQUIRE(r->router.blockEvents().size() == 1); // TRACK: plays the pad's track, as PLAY (the first live hit)
+    CHECK(r->router.blockEvents()[0].track == 2);
+    r->router.pushLive(live(2, 0, 60, 2));
+    r->block();
     r->router.setPadMode(PadMode::Mute);
     r->router.pushLive(live(2, 100, 60, 2));
     r->block();
@@ -205,7 +208,7 @@ TEST_CASE("notes.router: pad modes route pad hits (PAD-001/004), releases follow
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].track == 6);
     CHECK(r->router.blockEvents()[0].semitones == 12);
-    CHECK(sink.hits == 1);
+    CHECK(sink.hits == 2);
     CHECK(sink.last.track == 6);
     CHECK(sink.pitched); // a SCALE pad: the recorder keeps its semitones
 
@@ -216,7 +219,7 @@ TEST_CASE("notes.router: pad modes route pad hits (PAD-001/004), releases follow
     REQUIRE(r->router.blockEvents().size() == 1);
     CHECK(r->router.blockEvents()[0].kind == NoteKind::Off);
     CHECK(r->router.blockEvents()[0].track == 6);
-    CHECK(sink.hits == 1); // releases are not live hits
+    CHECK(sink.hits == 2); // releases are not live hits
     r->router.pushLive(live(7, 0, 60, 7)); // a second release (no press held): nothing
     r->block();
     CHECK(r->router.blockEvents().empty());
@@ -256,11 +259,11 @@ TEST_CASE("notes.router: SCALE pads of a MIDI track play SET SCALE (MIDI) from i
     CHECK(r->router.blockEvents()[0].semitones == 65 - 60); // NOTE 1 (C4) + 5 = F4; harmony notes follow
     CHECK(sink.pitched);
 
-    r->param(3, TrackField::MidiScaleArea, 1.0f);   // window 1: pad 1 = degree 16 = two octaves + a 3rd
+    r->param(3, TrackField::MidiScaleArea, 9.0f);   // AREA 9: pad 1 = degree 9 = an octave + a 3rd
     r->router.pushLive(live(0, 100, 60, 0));
     r->block();
     REQUIRE(r->router.blockEvents().size() == 1);
-    CHECK(r->router.blockEvents()[0].semitones == 62 + 24 + 3 - 60);
+    CHECK(r->router.blockEvents()[0].semitones == 62 + 12 + 3 - 60);
 
     r->param(3, TrackField::Type, 0.0f);            // back to SAMPLE: SET SCALE (Sample) again
     r->router.pushLive(live(7, 100, 60, 7)); // MAJOR, pad 8 = the octave

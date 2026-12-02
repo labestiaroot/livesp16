@@ -12,9 +12,12 @@ namespace
 {
 namespace tk = ::gui::tokens;
 using base::capture::LiveState;
-constexpr float kPlotX = 336, kPlotW = 840, kNowX = kPlotX + 630, kPitch = 3, kTop = 160, kBottom = 504;
-constexpr float kWaveCy = 332, kWaveHalf = 140 * 0.92f; // the mockup's waveform(): h − 80, scale 0.92
-constexpr float kRegionY = 188, kRegionH = 288;
+// Vertical positions follow RingView::kRect (the editor's height follows the content box).
+constexpr RectF kR = RingView::kRect;
+constexpr float kPlotX = 336, kPlotW = 840, kNowX = kPlotX + 630, kPitch = 3, kTop = kR.y + 8, kBottom = kR.y + kR.h - 8;
+constexpr float kWaveCy = kR.y + kR.h / 2, kWaveHalf = (kR.h - 80) / 2 * 0.92f; // the mockup's waveform(): h − 80, × 0.92
+constexpr float kRegionY = kR.y + 36, kRegionH = kR.h - 72;
+constexpr float kChipY = kR.y + kR.h - 72; // the countdown / state chip right of NOW
 
 // A dashed rectangle outline (6 on, 4 off) of `w` lpx: DrawList has no dash, so short fills.
 void dashedRect(DrawList& dl, RectF r, float w, std::uint32_t c)
@@ -220,8 +223,8 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
     }
     if (chip[0] != 0)
     {
-        dl.fill({kNowX + 12, 440, 184, 28}, p.surface3, tk::radiusS);
-        dl.text(kNowX + 24, 454, Align::Left, TextStyleId::Label, p.rec, chip);
+        dl.fill({kNowX + 12, kChipY, 184, 28}, p.surface3, tk::radiusS);
+        dl.text(kNowX + 24, kChipY + 14, Align::Left, TextStyleId::Label, p.rec, chip);
     }
 }
 

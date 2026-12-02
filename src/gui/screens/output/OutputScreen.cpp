@@ -32,7 +32,7 @@ namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 constexpr int kTracks = base::kTracks;
 
-constexpr RectF kInfo {16, 270, L::railNarrowW, 102}; // rail slot 2 on the narrow rail
+constexpr RectF kInfo = L::railItem(1, false, L::railNarrowW); // rail slot 2 on the narrow rail
 constexpr int kRailAssign = 2, kRailCue = 3;
 // OUT ASSIGN / HP CUE entries per ASSIGN MODE (03-ui/enumerations.md "Routing and outputs"; catalogue order).
 constexpr int kOutM6[] = {0, 2, 3, 4, 7, 8, 9, 10, 11, 12}, kOut8[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
@@ -229,8 +229,9 @@ private:
         dl.stroke(kInfo, p.border, tk::borderHairline, tk::radiusM);
         static constexpr std::string_view lines[] = {"Send and master", "FX process the", "master only.",
                                                      "Direct outputs", "are dry."};
-        for (int i = 0; i < 5; ++i)
-            dl.text(28, 285 + 18.0f * static_cast<float>(i), Align::Left, TextStyleId::Caption, p.text2, lines[i]);
+        for (int i = 0; i < 5; ++i) // five 18 lpx lines centred in the card
+            dl.text(28, kInfo.y + (kInfo.h - 72) / 2 + 18.0f * static_cast<float>(i), Align::Left, TextStyleId::Caption,
+                    p.text2, lines[i]);
     }
 
     // The HEADPHONES meter shows the master feed (no headphone level is published) with the headphone level's fader

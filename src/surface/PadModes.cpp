@@ -211,11 +211,11 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     switch (mode_)
     {
     case PadMode::Play:
+    case PadMode::Track:
         select(pad); // pad n plays and selects track n
         if (perf_.padPress(pad, velocity) > 0)
             hit(pad, pad, nowMs);
         break;
-    case PadMode::Track: select(pad); break; // no sound
     case PadMode::Mute: perf_.toggleMute(perf_.currentScene(), pad); break;
     case PadMode::Slice:
         if (const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), pad); sl >= 0)

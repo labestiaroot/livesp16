@@ -91,7 +91,7 @@ public:
     // The pads' fast path (domain/PadTriggers) played this pad already: padPress / padRelease post nothing.
     void setDirectPads(bool on) noexcept { direct_ = on; }
     bool directPads() const noexcept { return direct_; }
-    // The engine's pads silent whatever the mode (its pad mode TRACK; padMode() keeps the surface's): where the surface
+    // The engine's pads silent whatever the mode (its pad mode MUTE; padMode() keeps the surface's): where the surface
     // uses a pad otherwise (PATTERN + pad, a screen that takes the pads) the fast path's note must not sound.
     void setPadsSilent(bool silent) noexcept;
     bool padsSilent() const noexcept { return silent_; }
@@ -144,9 +144,11 @@ public:
     bool muteOthers(int scene, int track); // every other track muted already: unmute all
     bool clearTriggers(int scene, int pattern, int track);
     bool setPatternLength(int scene, int pattern, int steps);
-    bool toggleStep(int scene, int pattern, int track, int step);
-    bool toggleSliceStep(int scene, int pattern, int track, int step, int slice);
-    void setStepTrig(int trig) noexcept { stepTrig_ = trig; } // the TRIGGER TYPE step entry writes (1 FULL, 2 HALF)
+    // A step key's trigger (SEQ-040): `on` gives a step without a FULL / HALF trigger one of type `entry` (1 full,
+    // 2 half, 3 param; an empty cell at velocity 127); off clears a FULL / HALF trigger and keeps the step's locks (a
+    // PARAM step stays one). False: nothing changed.
+    bool setStepTrigger(int scene, int pattern, int track, int step, bool on, int entry = 1);
+    bool toggleSliceStep(int scene, int pattern, int track, int step, int slice, int entry = 1);
     bool undo();
     bool redo();
     bool undoRecordingPass();
@@ -158,13 +160,17 @@ public:
     bool sceneHasContent(int scene) const noexcept;
     int patternLength(int scene, int pattern) const noexcept;
     int stepTrig(int scene, int pattern, int track, int step) const noexcept; // 0 off, 1 full, 2 half, 3 param
-    bool hasLocks(int scene, int pattern, int track, int step) const noexcept;
+    std::uint64_t lockedSteps(int scene, int pattern, int track) const noexcept; // bit s = step s holds locks
     int sceneColour(int scene) const noexcept; // the scene colour 0–15
     bool scaleRoot(int scene, int track, int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
     int sliceCount(int scene, int track) const noexcept;
     int sliceForPad(int scene, int track, int pad) const noexcept;
     int sliceColour(int scene, int track, int slice) const noexcept;
     int stepSlice(int scene, int pattern, int track, int step) const noexcept;
+    // The pad a trigger of `track` on `step` sounds on in pad mode `mode` (the lamps' sequencer flash): PLAY / TRACK /
+    // MUTE the track's own pad; SCALE the pad of the step's note (its PITCH / NOTE lock, else the root); SLICE the pad
+    // of its SLICE lock. −1: no trigger there, or no pad plays it.
+    int stepPad(int scene, int pattern, int track, int step, PadMode mode) const noexcept;
 
 private:
     void transportCmd(int kind, double value) noexcept;
@@ -178,7 +184,7 @@ private:
     bool shift_ = false;
     TransportState state_ = TransportState::Stopped;
     bool recArmed_ = false;
-    int preCount_ = 0, nudge_ = 0, stepTrig_ = 1;
+    int preCount_ = 0, nudge_ = 0;
     std::uint64_t feedBlocks_ = 0, postedAt_ = 0;
     int feedScene_ = -1, feedPattern_ = -1;
     int pendingScene_ = -1, pendingPattern_ = -1;

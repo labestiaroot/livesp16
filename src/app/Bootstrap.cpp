@@ -5,18 +5,20 @@
 #include "app/Document.h"
 #include "app/EngineHost.h"
 #include "app/ExtAudioHost.h"
-#include "app/PowerHost.h"
-#include "audio/bridge/MasterRateConverter.h"
 #include "app/GuiHost.h"
+#include "app/Loop.h"
 #include "app/MidiHost.h"
 #include "app/PluginHost.h"
+#include "app/PowerHost.h"
 #include "app/SampleHost.h"
 #include "app/SampleVolumes.h"
-#include "app/StripLive.h"
-#include "app/Loop.h"
 #include "app/Settings.h"
+#include "app/StandbyHandoff.h"
+#include "app/StripLive.h"
+#include "app/Telemetry.h"
 #include "app/TestTone.h"
 #include "app/UtilitySync.h"
+#include "audio/bridge/MasterRateConverter.h"
 #include "base/Log.h"
 #include "base/os/Cpu.h"
 #include "base/os/Os.h"
@@ -30,8 +32,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <filesystem>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace app
@@ -52,7 +55,7 @@ double getNumber(const hal::PlatformSettings& s, const std::string& key, double 
     double v = fallback;
     const auto* b = it->second.data();
     const auto r = std::from_chars(b, b + it->second.size(), v);
-    return r.ec == std::errc {} ? v : fallback;
+    return r.ec == std::errc{} ? v : fallback;
 }
 
 base::LogLevel levelFrom(const std::string& name)
@@ -110,6 +113,21 @@ std::string atlasDirectory(const hal::PlatformSettings& settings)
         }
     }
     return "resources/atlas";
+}
+
+bool hasSavedSetting(const std::filesystem::path& file, std::string_view key)
+{
+    if (file.empty())
+        return false;
+    std::ifstream in(file);
+    std::string line;
+    while (std::getline(in, line))
+    {
+        if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 &&
+            (line[key.size()] == ' ' || line[key.size()] == '\t'))
+            return true;
+    }
+    return false;
 }
 } // namespace
 
@@ -181,7 +199,7 @@ int run(hal::PlatformSettings settings)
         const auto nl = text.find('\n');
         const auto line = text.substr(0, nl);
         APP_LOG_INFO("tuning", "%.*s", static_cast<int>(line.size()), line.data());
-        text = nl == std::string_view::npos ? std::string_view {} : text.substr(nl + 1);
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
     }
     APP_LOG_DEBUG("tuning", "thread map: %s", map.describe().c_str());
 
@@ -191,6 +209,9 @@ int run(hal::PlatformSettings settings)
                                   ? std::filesystem::path {}
                                   : std::filesystem::path(paths.data) / "System" / "settings.txt"; // document=0: none
     SettingsValues utility(settingsFile);
+    // H-2: on the unit (imx6), factory default BUFFER SIZE is index 1 (128 frames x 3) without altering host default.
+    if (platform.caps().analogLoop && ! hasSavedSetting(settingsFile, "audio.bufferSize"))
+        utility.set("audio.bufferSize", 0, 1.0f);
 
     // Audio.
     hal::AudioRequest request;
@@ -201,8 +222,9 @@ int run(hal::PlatformSettings settings)
     else
     {
         constexpr int kBufferFrames[] = {64, 128, 256, 512};
+        const int defaultBufIdx = platform.caps().analogLoop ? 1 : 2;
         const float bufChoice = utility.get("audio.bufferSize", 0);
-        const int idx = std::isfinite(bufChoice) ? std::clamp(static_cast<int>(std::lround(bufChoice)), 0, 3) : 2;
+        const int idx = std::isfinite(bufChoice) ? std::clamp(static_cast<int>(std::lround(bufChoice)), 0, 3) : defaultBufIdx;
         request.periodFrames = kBufferFrames[idx];
     }
     request.periods = static_cast<int>(getNumber(settings, "audio_periods", 3));
@@ -221,8 +243,7 @@ int run(hal::PlatformSettings settings)
     // document, which exists only further down.
     std::unique_ptr<Document> document;
     SampleHost samples(map, std::filesystem::path(paths.data), // $Lib = the data root (Samples/, Recordings/, …)
-                       [&document]
-                       { return document ? document->bundle() : std::filesystem::path {}; });
+                       [&document] { return document ? document->bundle() : std::filesystem::path{}; });
     // The CLAP libraries (app/PluginHost) outlive the engine: its queues may still hold plug-ins to release.
     plugin::clap::DsoRegistry clapLibraries;
     std::unique_ptr<EngineHost> engine;
@@ -241,11 +262,11 @@ int run(hal::PlatformSettings settings)
     const bool convert = audio && audio::MasterRateConverter::needed(format.rate);
     // Without a device the engine still runs the model (the GUI's state), only not the sound.
     // The unit's own codecs (a device with the analog filter loop) carry PHONES, FILTER SEND and the return too.
-    const auto channelMap = audio && audio->analogLoop() != nullptr ? EngineHost::ChannelMap::UnitCodecs
-                                                                    : EngineHost::ChannelMap::Desktop;
-    engine = std::make_unique<EngineHost>(audio ? format.outputChannels : 2, audio ? format.inputChannels : 0,
-                                          convert ? base::kEngineRate : (audio ? format.rate : request.rate),
-                                          channelMap);
+    const auto channelMap =
+        audio && audio->analogLoop() != nullptr ? EngineHost::ChannelMap::UnitCodecs : EngineHost::ChannelMap::Desktop;
+    engine =
+        std::make_unique<EngineHost>(audio ? format.outputChannels : 2, audio ? format.inputChannels : 0,
+                                     convert ? base::kEngineRate : (audio ? format.rate : request.rate), channelMap);
     if (convert)
     {
         converter = std::make_unique<audio::MasterRateConverter>(*engine);
@@ -304,13 +325,13 @@ int run(hal::PlatformSettings settings)
 
     if (audio)
     {
-        hal::AudioCallback& callback = toneHz > 0   ? static_cast<hal::AudioCallback&>(tone)
+        hal::AudioCallback& callback = toneHz > 0  ? static_cast<hal::AudioCallback&>(tone)
                                        : converter ? static_cast<hal::AudioCallback&>(*converter)
                                                    : *engine;
         if (auto started = audio->start(callback))
         {
-            APP_LOG_INFO("audio", "%s: %.0f Hz, %d frames x %d, in %d out %d", audio->info().name.c_str(),
-                         format.rate, format.periodFrames, format.periods, format.inputChannels, format.outputChannels);
+            APP_LOG_INFO("audio", "%s: %.0f Hz, %d frames x %d, in %d out %d", audio->info().name.c_str(), format.rate,
+                         format.periodFrames, format.periods, format.inputChannels, format.outputChannels);
             // The frames from a rendered frame to the speaker: the playhead and a pad hit's recorded step use it.
             engine->setOutputLatency(static_cast<int>(audio->stats().outputLatencyFrames));
         }
@@ -365,26 +386,36 @@ int run(hal::PlatformSettings settings)
     {
         PluginHost::Options o;
         o.scan.probeExe = base::os::executablePath(); // Main.cpp answers the probe flag
-        // <data>/Plugins first (PR #16's folder; on the unit the data folder is on the stick), then the CLAP paths.
-        if (! paths.data.empty())
+        // <shared>/Plugins first (named after no app: on the unit the stick's root under the boot menu, else
+        // /root/data; the desktop's data folder), then the CLAP paths. User presets: <shared>/Presets/Plugins (the
+        // same standard, created when the first one is saved).
+        if (const auto& root = paths.shared.empty() ? paths.data : paths.shared; ! root.empty())
         {
-            const auto folder = std::filesystem::path(paths.data) / "Plugins";
+            const auto folder = std::filesystem::path(root) / "Plugins";
             std::error_code ec;
             std::filesystem::create_directories(folder, ec);
             o.installFolder = folder.string();
             o.searchPaths.insert(o.searchPaths.begin(), o.installFolder);
+            o.presetsFolder = (std::filesystem::path(root) / "Presets" / "Plugins").string();
         }
         if (! settingsFile.empty())
             o.scan.cacheFile = (settingsFile.parent_path() / "plugin-scan.cache").string();
         plugins = std::make_unique<PluginHost>(
             clapLibraries, engine->bridge(), engine->engine().sampleRate(), bus,
-            [&document] { return document ? document->bundle() : std::filesystem::path {}; }, std::move(o));
+            [&document] { return document ? document->bundle() : std::filesystem::path{}; }, std::move(o));
+        if (document) // a user SAVE writes the live plug-in states first (not up to the autosave interval later)
+            document->setBeforeSave(
+                [&plugins](const std::filesystem::path& bundle) // a state not written fails the SAVE, saying why
+                { return plugins ? plugins->saveFor(bundle) : base::Result<void>{}; });
     }
 
     // The GUI (gui=0: none, the loop's plain frame).
     StripLive strip; // the strip's live contact, for TOUCH STRIP SETTING
+    // The standby (the POWER key, AUTO STANDBY): saved and checked, then the boot menu switches the unit off.
+    StandbyHandoff standby(base::os::environment(StandbyHandoff::kVariable).value_or(""));
     // SCREEN SAVER / AUTO STANDBY / LCD BRIGHTNESS (declared before the GUI, which calls it).
     PowerHost power(&platform, &utility, static_cast<double>(base::os::monotonicNs()) / 1e6);
+    power.setStandbyHook([&standby] { standby.request(); });
     power.setSources({
         [&midi] { return midi && midi->wanted().pdjl; },
         [&platform, &extAudio]
@@ -398,9 +429,16 @@ int run(hal::PlatformSettings settings)
                         return true;
             return false;
         },
-        {}, // USB MASS STORAGE MODE: not on these platforms yet
+        [&platform] { return platform.midi().usbDeviceMode() == hal::UsbDeviceMode::MassStorage; },
     });
-    bool powerOff = false;
+    base::os::ProcStatSample prevCpuStat {};
+    bool hasPrevCpuStat = base::os::readProcStat(prevCpuStat);
+    base::os::CoreLoads lastCpuLoads {};
+    double lastTelemetryMs = -1e9;
+    int prevDspMode = -1;
+    std::uint64_t prevWindowXruns = 0;
+    float lastSampledLoad = -1.0f;
+    std::uint64_t lastSampledXruns = 0;
     std::unique_ptr<GuiHost> gui;
     if (get(settings, "gui", "1") != "0")
     {
@@ -416,35 +454,78 @@ int run(hal::PlatformSettings settings)
         context.strip = &strip;
         context.power = &power;
         context.plugins = plugins.get();
+        // The effects' user presets beside the plug-ins' (domain/FxPresets; created when the first one is saved).
+        if (const auto& root = paths.shared.empty() ? paths.data : paths.shared; ! root.empty())
+            context.fxPresetsFolder = (std::filesystem::path(root) / "Presets" / "FX").string();
         context.analogLoop = audio ? audio->analogLoop() : nullptr;
         context.audio = audio.get();
         if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
-            context.exitToBootmenu = [&loop, &powerOff]
+            context.exitToBootmenu = [&loop]
             {
                 APP_LOG_INFO("app", "EXIT TO BOOTMENU: saving and returning to menu");
-                powerOff = false;
                 loop.quit();
             };
         gui = std::make_unique<GuiHost>(bus, engine.get(), atlasDirectory(settings), settingsFile, context);
+        gui->router().addCommand(
+            "system.massStorage",
+            [&platform, &utility, &document, &gui](const gui::UiCommand&)
+            {
+                if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
+                {
+                    APP_LOG_WARN("app", "USB MASS STORAGE MODE blocked while running from USB stick (%s)",
+                                 stick->c_str());
+                    if (gui)
+                        gui->shell().showToast("Eject blocked: running from USB stick");
+                    return false;
+                }
+                const auto cur = platform.midi().usbDeviceMode();
+                if (cur == hal::UsbDeviceMode::Unavailable)
+                {
+                    if (gui)
+                        gui->shell().showToast("USB mass storage unavailable");
+                    return false;
+                }
+                const auto next = cur == hal::UsbDeviceMode::MassStorage ? hal::UsbDeviceMode::Midi
+                                                                         : hal::UsbDeviceMode::MassStorage;
+                (void) utility.save();
+                if (next == hal::UsbDeviceMode::MassStorage && document)
+                    (void) document->save();
+                if (auto r = platform.midi().setUsbDeviceMode(next); ! r)
+                {
+                    APP_LOG_WARN("app", "USB MASS STORAGE MODE failed: %s (%s)", r.error().message.c_str(),
+                                 r.error().detail.c_str());
+                    if (gui)
+                        gui->shell().showToast(r.error().message);
+                    return false;
+                }
+                if (gui)
+                    gui->shell().showToast(next == hal::UsbDeviceMode::MassStorage ? "USB MASS STORAGE MODE ON"
+                                                                                   : "USB MASS STORAGE MODE OFF");
+                return true;
+            });
         const auto now = [] { return static_cast<double>(base::os::monotonicNs()) / 1e6; };
         if (extAudio)
             extAudio->setNotice([&gui](const std::string& text) { gui->shell().showToast(text); });
         loop.setTouchHook([&gui, now](const hal::TouchEvent& t) { gui->touch(t, now()); });
         loop.setDrawHook([&gui, now](hal::RenderSurface& s) { return gui->frame(s, now()); });
+        gui->shell().setDspLoadSource(
+            [&lastSampledLoad, &lastSampledXruns]
+            {
+                return gui::Shell::DspLoad {lastSampledLoad, lastSampledXruns};
+            });
     }
 
     // Every control event from the loop (panel, keyboard map, the board's strip). The unit's POWER key (a platform with
-    // a standby) ends the program: the shut-down below saves everything, then answers the panel with the standby
-    // handshake. Elsewhere Control::Power goes to the GUI like any key (nothing binds it).
+    // a standby) asks for the standby, which the frame hook runs. Elsewhere Control::Power goes to the GUI like any key
+    // (nothing binds it).
     const bool powerKey = platform.caps().standby;
     loop.setControlHook(
-        [&gui, &strip, &loop, &powerOff, powerKey](const hal::ControlEvent& e)
+        [&gui, &strip, &standby, powerKey](const hal::ControlEvent& e)
         {
             if (powerKey && e.control == hal::Control::Power && e.kind == hal::ControlEvent::Kind::Press)
             {
                 APP_LOG_INFO("app", "POWER key: saving, then standby");
-                powerOff = true;
-                loop.quit();
+                standby.request();
                 return;
             }
             strip.observe(e);
@@ -456,103 +537,130 @@ int run(hal::PlatformSettings settings)
             APP_LOG_WARN("input", "touch strip: %s", r.error().message.c_str());
 
     DevConsole console;
-    console.add("quit", "quit the program", [&](std::string_view) {
-        loop.quit();
-        return std::string("bye\n");
-    });
-    console.add("audio", "the audio device and its counters", [&](std::string_view) {
-        if (! audio)
-            return std::string("no audio device\n");
-        const auto s = audio->stats();
-        char text[256];
-        std::snprintf(text, sizeof text, "%s: %.0f Hz, %d x %d, periods %llu, xruns %llu, load %.1f %%%s\n",
-                      audio->info().id.c_str(), audio->format().rate, audio->format().periodFrames,
-                      audio->format().periods, static_cast<unsigned long long>(s.periods),
-                      static_cast<unsigned long long>(s.xruns), static_cast<double>(s.load) * 100.0, audio->lost() ? " (lost)" : "");
-        return std::string(text);
-    });
-    base::os::ProcStatSample prevCpuStat {};
-    bool hasPrevCpuStat = base::os::readProcStat(prevCpuStat);
-    console.add("cpu", "audio DSP load and per-core CPU usage", [&](std::string_view) {
-        std::string out;
-        char buf[128];
-        if (audio)
-        {
-            const auto s = audio->stats();
-            std::snprintf(buf, sizeof buf, "audio load %.1f%%, xruns %llu, dsp=%d",
-                          static_cast<double>(s.load) * 100.0, static_cast<unsigned long long>(s.xruns),
-                          engine->dspHelperActive() ? 1 : 0);
-        }
-        else
-            std::snprintf(buf, sizeof buf, "audio none, dsp=%d", engine->dspHelperActive() ? 1 : 0);
-        out = buf;
-        base::os::ProcStatSample cur {};
-        if (base::os::readProcStat(cur))
-        {
-            if (! hasPrevCpuStat)
-            {
-                prevCpuStat = cur;
-                hasPrevCpuStat = true;
-            }
-            const auto loads = base::os::computeCoreLoads(prevCpuStat, cur);
-            prevCpuStat = cur;
-            std::snprintf(buf, sizeof buf, ", total %d%%", loads.overall);
-            out += buf;
-            for (int i = 0; i < loads.count; ++i)
-            {
-                std::snprintf(buf, sizeof buf, " C%d:%d%%", i, loads.percent[static_cast<std::size_t>(i)]);
-                out += buf;
-            }
-        }
-        out += '\n';
-        return out;
-    });
-    console.add("devices", "list the audio devices", [&](std::string_view) {
-        std::string out;
-        for (const auto& d : platform.audio().list())
-            out += d.id + "  " + d.name + "\n";
-        return out;
-    });
-    console.add("midi", "the MIDI ports", [&](std::string_view) {
-        return midi ? midi->describe() : describeMidi(platform);
-    });
-    console.add("doc", "the open project", [&](std::string_view) {
-        return document ? document->describe() : std::string("no document\n");
-    });
-    console.add("save", "save the project", [&](std::string_view) {
-        if (! document)
-            return std::string("no document\n");
-        const auto r = document->save();
-        return r ? "saved " + document->bundle().string() + "\n" : r.error().message + "\n";
-    });
-    console.add("engine", "the engine's sync counters", [&](std::string_view) {
-        const auto st = engine->sync().stats();
-        const auto f = engine->feed();
-        char text[256];
-        std::snprintf(text, sizeof text,
-                      "blocks %llu, %s, %.2f bpm, scene %d pattern %d, dsp=%d; sent params %llu scenes %llu patterns %llu "
-                      "failed %llu\n",
-                      static_cast<unsigned long long>(f.blocks), f.playing ? "playing" : "stopped",
-                      static_cast<double>(f.bpm), f.scene + 1, f.pattern + 1,
-                      engine->dspHelperActive() ? 1 : 0,
-                      static_cast<unsigned long long>(st.params), static_cast<unsigned long long>(st.scenes),
-                      static_cast<unsigned long long>(st.patterns), static_cast<unsigned long long>(st.failed));
-        return std::string(text);
-    });
-    console.add("shot", "shot <file.ppm>: write the last GUI frame", [&](std::string_view file) {
-        if (! gui)
-            return std::string("no GUI\n");
-        return gui->writeScreenshot(std::string(file)) ? std::string("ok\n") : std::string("failed\n");
-    });
+    console.add("quit", "quit the program",
+                [&](std::string_view)
+                {
+                    loop.quit();
+                    return std::string("bye\n");
+                });
+    console.add("audio", "the audio device and its counters",
+                [&](std::string_view)
+                {
+                    if (! audio)
+                        return std::string("no audio device\n");
+                    const auto s = audio->stats();
+                    char text[256];
+                    std::snprintf(text, sizeof text, "%s: %.0f Hz, %d x %d, periods %llu, xruns %llu, load %.1f %%%s\n",
+                                  audio->info().id.c_str(), audio->format().rate, audio->format().periodFrames,
+                                  audio->format().periods, static_cast<unsigned long long>(s.periods),
+                                  static_cast<unsigned long long>(s.xruns), static_cast<double>(s.load) * 100.0,
+                                  audio->lost() ? " (lost)" : "");
+                    return std::string(text);
+                });
+    console.add("cpu", "audio DSP load and per-core CPU usage",
+                [&](std::string_view)
+                {
+                    std::string out;
+                    char buf[128];
+                    if (audio)
+                    {
+                        const auto s = audio->stats();
+                        std::snprintf(buf, sizeof buf, "audio load %.1f%%, xruns %llu, dsp=%d",
+                                      static_cast<double>(s.load) * 100.0, static_cast<unsigned long long>(s.xruns),
+                                      engine->dspHelperActive() ? 1 : 0);
+                    }
+                    else
+                        std::snprintf(buf, sizeof buf, "audio none, dsp=%d", engine->dspHelperActive() ? 1 : 0);
+                    out = buf;
+                    base::os::ProcStatSample cur {};
+                    if (base::os::readProcStat(cur))
+                    {
+                        if (! hasPrevCpuStat)
+                        {
+                            prevCpuStat = cur;
+                            hasPrevCpuStat = true;
+                        }
+                        const auto loads = base::os::computeCoreLoads(prevCpuStat, cur);
+                        prevCpuStat = cur;
+                        lastCpuLoads = loads;
+                        std::snprintf(buf, sizeof buf, ", total %d%%", loads.overall);
+                        out += buf;
+                        for (int i = 0; i < loads.count; ++i)
+                        {
+                            std::snprintf(buf, sizeof buf, " C%d:%d%%", i, loads.percent[static_cast<std::size_t>(i)]);
+                            out += buf;
+                        }
+                    }
+                    out += '\n';
+                    return out;
+                });
+    console.add("devices", "list the audio devices",
+                [&](std::string_view)
+                {
+                    std::string out;
+                    for (const auto& d : platform.audio().list())
+                        out += d.id + "  " + d.name + "\n";
+                    return out;
+                });
+    console.add("midi", "the MIDI ports",
+                [&](std::string_view) { return midi ? midi->describe() : describeMidi(platform); });
+    console.add("doc", "the open project",
+                [&](std::string_view) { return document ? document->describe() : std::string("no document\n"); });
+    console.add("save", "save the project",
+                [&](std::string_view)
+                {
+                    if (! document)
+                        return std::string("no document\n");
+                    const auto r = document->save();
+                    return r ? "saved " + document->bundle().string() + "\n" : r.error().message + "\n";
+                });
+    console.add("engine", "the engine's sync counters",
+                [&](std::string_view)
+                {
+                    const auto st = engine->sync().stats();
+                    const auto f = engine->feed();
+                    char text[256];
+                    std::snprintf(
+                        text, sizeof text,
+                        "blocks %llu, %s, %.2f bpm, scene %d pattern %d, dsp=%d; sent params %llu scenes %llu patterns "
+                        "%llu failed %llu\n",
+                        static_cast<unsigned long long>(f.blocks), f.playing ? "playing" : "stopped",
+                        static_cast<double>(f.bpm), f.scene + 1, f.pattern + 1, engine->dspHelperActive() ? 1 : 0,
+                        static_cast<unsigned long long>(st.params), static_cast<unsigned long long>(st.scenes),
+                        static_cast<unsigned long long>(st.patterns), static_cast<unsigned long long>(st.failed));
+                    return std::string(text);
+                });
+    console.add("shot", "shot <file.ppm>: write the last GUI frame",
+                [&](std::string_view file)
+                {
+                    if (! gui)
+                        return std::string("no GUI\n");
+                    return gui->writeScreenshot(std::string(file)) ? std::string("ok\n") : std::string("failed\n");
+                });
     console.add("threads", "the thread map in use", [&](std::string_view) { return map.describe() + "\n"; });
-    console.add("log", "log <debug|info|warn|error>: set the log level", [&](std::string_view level) {
-        log.setLevel(levelFrom(std::string(level)));
-        return std::string("ok\n");
-    });
-    const bool consoleOn = get(settings, "console") == "1";
+    console.add("log", "log <debug|info|warn|error>: set the log level",
+                [&](std::string_view level)
+                {
+                    log.setLevel(levelFrom(std::string(level)));
+                    return std::string("ok\n");
+                });
+    const bool consoleOn = get(settings, "console") == "1" && ! app::isDevModeDisabled(settings);
     if (consoleOn)
         if (auto r = console.start(map); ! r)
             APP_LOG_WARN("console", "%s", r.error().message.c_str());
+    // Everything a standby writes, each write checked: the plug-in states into the project, the unsaved changes and
+    // the resume state (Document::prepareStandby), the preferences.
+    const auto saveForStandby = [&]() -> base::Result<void>
+    {
+        if (plugins)
+            plugins->save(true);
+        if (document)
+            if (auto r = document->prepareStandby(); ! r)
+                return r;
+        if (! utility.save())
+            return base::Result<void>::failure("Could not write the preferences", settingsFile.string());
+        return {};
+    };
     bool idleInhibited = false; // the screensaver is held off while the transport runs (plan §13.2 Power)
     loop.setFrameHook(
         [&]
@@ -567,12 +675,28 @@ int run(hal::PlatformSettings settings)
             if (document)
                 document->frame(static_cast<double>(base::os::monotonicNs()) / 1e6, false);
             const double nowMs = static_cast<double>(base::os::monotonicNs()) / 1e6;
+            // A standby: saved and checked, then quit for the boot menu; refused, the unit stays on and says why.
+            if (standby.takeRequest())
+            {
+                if (const auto r = standby.prepare(saveForStandby); r)
+                    loop.quit();
+                else
+                {
+                    APP_LOG_WARN("app", "standby cancelled: %s (%s)", r.error().message.c_str(),
+                                 r.error().detail.c_str());
+                    if (gui)
+                        gui->shell().showToast(r.error().message);
+                    power.woke(nowMs); // AUTO STANDBY's four hours start again
+                }
+            }
             // Controller ports first: their taps follow into this frame's MIDI settings.
-            controllers.frame([&gui, &strip, nowMs](const hal::ControlEvent& e) {
-                strip.observe(e);
-                if (gui)
-                    gui->control(e, nowMs);
-            });
+            controllers.frame(
+                [&gui, &strip, nowMs](const hal::ControlEvent& e)
+                {
+                    strip.observe(e);
+                    if (gui)
+                        gui->control(e, nowMs);
+                });
             if (keys != nullptr && keys->revision() != keysSaved)
             {
                 keysSaved = keys->revision();
@@ -596,9 +720,84 @@ int run(hal::PlatformSettings settings)
                 samples.setVolumes(sampleLocations(platform.storage().volumes(), paths.data), &bus.project());
             }
             samples.frame();
+
+            // Contract 1 (ui.showDsp 0=OFF,1=DSP,2=CPU,3=BOTH) + H-6 telemetry (1 Hz in tmpfs).
+            const int dspMode =
+                gui ? std::clamp(static_cast<int>(std::lround(utility.get("ui.showDsp", 0))), 0, 3) : 0;
+            const bool modeChanged = (dspMode != prevDspMode);
+            const bool due1Hz = (nowMs - lastTelemetryMs >= 1000.0) ||
+                                (modeChanged && dspMode != 0 && nowMs - lastTelemetryMs >= 250.0);
+            bool xrunInWindow = false;
+            if (due1Hz)
+            {
+                lastTelemetryMs = nowMs;
+                lastSampledLoad = audio ? audio->takeLoad() : -1.0f;
+                const std::uint64_t curXruns = audio ? audio->stats().xruns : 0;
+                xrunInWindow = audio && (curXruns != prevWindowXruns);
+                prevWindowXruns = curXruns;
+                lastSampledXruns = curXruns;
+
+                base::os::ProcStatSample curStat {};
+                if (base::os::readProcStat(curStat))
+                {
+                    if (! hasPrevCpuStat)
+                    {
+                        prevCpuStat = curStat;
+                        hasPrevCpuStat = true;
+                    }
+                    lastCpuLoads = base::os::computeCoreLoads(prevCpuStat, curStat);
+                    prevCpuStat = curStat;
+                }
+
+                const auto f = engine->feed();
+                app::TelemetrySnapshot snap;
+                for (int c = 0; c < 4; ++c)
+                    snap.cores[static_cast<std::size_t>(c)] = lastCpuLoads.percent[static_cast<std::size_t>(c)];
+                snap.cpuOverall = lastCpuLoads.overall;
+                snap.dspLoad = lastSampledLoad;
+                snap.xruns = lastSampledXruns;
+                snap.periodFrames = audio ? audio->format().periodFrames : request.periodFrames;
+                snap.rssKb = app::readRssKb();
+                snap.tempC = app::readSocTempC();
+                snap.scene = f.scene + 1;
+                snap.pattern = f.pattern + 1;
+                (void) app::writeTelemetryJson(app::kTelemetryTmpPath, snap);
+            }
+            if (gui && (modeChanged || due1Hz))
+            {
+                prevDspMode = dspMode;
+                auto& st = gui->shell().state();
+                const int dspPct = (lastSampledLoad >= 0.0f && std::isfinite(lastSampledLoad))
+                                       ? std::clamp(static_cast<int>(std::lround(lastSampledLoad * 100.0f)), 0, 999)
+                                       : 0;
+                const int cpuPct = std::clamp(lastCpuLoads.overall, 0, 100);
+                switch (dspMode)
+                {
+                    case 1:
+                        st.cpu.format("DSP %d%%", dspPct);
+                        st.cpuHigh = (dspPct >= 80 || xrunInWindow);
+                        break;
+                    case 2:
+                        st.cpu.format("CPU %d%%", cpuPct);
+                        st.cpuHigh = (cpuPct >= 85);
+                        break;
+                    case 3:
+                        st.cpu.format("DSP %d%% CPU %d%%", dspPct, cpuPct);
+                        st.cpuHigh = (dspPct >= 80 || xrunInWindow || cpuPct >= 85);
+                        break;
+                    default:
+                        st.cpu.set({});
+                        st.cpuHigh = false;
+                        break;
+                }
+            }
         });
 
     const auto result = loop.run();
+    // The boot menu switches the unit off only on the receipt and exit status 76 (a signal since then: a plain quit).
+    const bool powerOff = standby.ready() && result.signal == 0;
+    if (powerOff)
+        platform.power().muteOutputs(true); // silent before anything stops: no click when the power goes
     if (const auto shot = get(settings, "screenshot"); gui && ! shot.empty())
     {
         if (gui->writeScreenshot(shot))
@@ -609,15 +808,11 @@ int run(hal::PlatformSettings settings)
     console.stop();
     crashContext = "shut-down";
     if (plugins)
-        plugins->save(); // the changed plug-in states, recorded in the project before it is autosaved
+        plugins->save(true); // the changed plug-in states (knob turns still queued too), recorded before the autosave
     if (document)
-        document->shutdown(); // quit, window closed or a termination signal: unsaved changes are autosaved
-    if (powerOff)
     {
-        // Everything is saved: the outputs mute, the file systems sync and the panel's microcontroller is told it may
-        // cut the power (plan §13.1). The panel link still runs here (before panel->stop()).
-        if (auto r = platform.power().enterStandby(); ! r)
-            APP_LOG_WARN("app", "standby: %s", r.error().message.c_str());
+        document->shutdown(); // unsaved changes are autosaved (after a standby's checked writes: nothing is left)
+        document->setBeforeSave({}); // the plug-in host goes before the document
     }
 
     if (auto* s = platform.strip())
@@ -646,12 +841,17 @@ int run(hal::PlatformSettings settings)
     else
         scratchBus->setApplyHook({});
     engine.reset();
-    APP_LOG_INFO("app", "quit (%s) after %llu frames",
-                 result.signal != 0 ? "signal" : (result.windowClosed ? "window closed" : "done"),
-                 static_cast<unsigned long long>(result.frames));
+    const char* why = result.signal != 0    ? "signal"
+                      : result.windowClosed ? "window closed"
+                      : powerOff            ? "standby"
+                                            : "done";
+    APP_LOG_INFO("app", "quit (%s) after %llu frames", why, static_cast<unsigned long long>(result.frames));
     platform.tuning().restore();
+    if (result.signal == 0 && platform.midi().usbDeviceMode() != hal::UsbDeviceMode::MassStorage)
+        if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
+            (void) app::copyTelemetryToStick(app::kTelemetryTmpPath, *stick);
     log.drainRealtime();
     log.sync();
-    return 0;
+    return powerOff ? StandbyHandoff::kExitCode : 0;
 }
 } // namespace app

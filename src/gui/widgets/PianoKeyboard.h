@@ -7,6 +7,7 @@
 //   layer is the same every frame (the renderer's damage diff skips it); only highlights change (≤ 0.2 ms).
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <array>
@@ -27,7 +28,11 @@ struct PianoKeyboardModel
 class PianoKeyboard
 {
 public:
-    static constexpr RectF kKeys {16, 152, 1248, 336}, kOverview {80, 518, 1120, 76};
+    // The overview sits 14 above the content bottom; the white keys reach down to 36 above its keys (both follow the
+    // content box, so a shorter knob strip gives the keys the room).
+    static constexpr float kKeyY = 192, kOverviewKeysY = layout::contentBottom - 84;
+    static constexpr RectF kKeys {16, layout::contentTop, 1248, kOverviewKeysY - 36 - layout::contentTop},
+        kOverview {80, kOverviewKeysY - 6, 1120, 76};
     static void draw(DrawList&, const UiContext&, const PianoKeyboardModel&);
     // The MIDI note of a white or black key at canvas (x, y) in the two bands, −1 = none.
     static int noteAt(const PianoKeyboardModel&, float x, float y) noexcept;

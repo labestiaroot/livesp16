@@ -47,10 +47,9 @@ struct Shared
     const dsp::SampleBuffer* buffer(int track) const noexcept;
     // A toast on the shell (none in tests without one).
     void toast(std::string_view text) const;
+    // The screen saver has blanked the screen (nothing drawn is seen: a plug-in's canvas need not render).
+    bool screenBlank() const noexcept;
 
-    // SEQUENCE: the bar the step keys address (seq.showBar) and the type step entry writes (seq.triggerType).
-    int shownBar = 0;
-    model::Trig entryType = model::Trig::Full;
     // The effects' key layer (set by registerEffects): MOTION and LFO name FX knobs with it.
     const FxKeys* fx = nullptr;
 };
@@ -59,6 +58,7 @@ struct Shared
 void registerSequence(UiRouter&, Shared&);
 void registerEffects(UiRouter&, Shared&);
 void registerPlugins(UiRouter&, Shared&);
+void registerPluginPage(UiRouter&, Shared&); // the PLUGIN page and a PLUGIN track's encoders (PluginPage.cpp)
 void registerBrowse(UiRouter&, Shared&);
 void registerMotion(UiRouter&, Shared&);
 void registerSlices(UiRouter&, Shared&);

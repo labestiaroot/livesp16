@@ -86,12 +86,15 @@ std::vector<std::string> Scanner::defaultSearchPaths()
 
 std::vector<std::string> Scanner::findBinaries(const std::vector<std::string>& dirs)
 {
+    // sp16plugins 2.3: the folders in the order given, the paths of each in byte order (std::string compares as
+    // unsigned chars); a file reached twice (a folder listed twice, a link) keeps its first place.
     std::vector<std::string> out;
     for (const auto& d : dirs)
     {
         std::error_code ec;
         if (! fs::is_directory(d, ec))
             continue;
+        std::vector<fs::path> found;
         for (fs::recursive_directory_iterator it(d, fs::directory_options::skip_permission_denied, ec), end;
              ! ec && it != end; it.increment(ec))
         {
@@ -101,11 +104,19 @@ std::vector<std::string> Scanner::findBinaries(const std::vector<std::string>& d
                 continue;
             }
             if (it->path().extension() == ".clap" && it->is_regular_file(ec))
-                out.push_back(fs::weakly_canonical(it->path(), ec).string());
+                found.push_back(it->path());
+        }
+        std::sort(found.begin(), found.end(),
+                  [](const fs::path& x, const fs::path& y) { return x.native() < y.native(); });
+        for (const auto& f : found)
+        {
+            std::string canon = fs::weakly_canonical(f, ec).string();
+            if (ec)
+                canon = f.string();
+            if (std::find(out.begin(), out.end(), canon) == out.end())
+                out.push_back(std::move(canon));
         }
     }
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
 }
 
@@ -163,8 +174,37 @@ const ScannedFile& Scanner::scan(const std::string& path)
 
 void Scanner::scanAll(const std::vector<std::string>& dirs)
 {
-    for (const auto& p : findBinaries(dirs))
+    const auto binaries = findBinaries(dirs);
+    for (const auto& p : binaries)
         scan(p);
+    // sp16plugins 2.3: files_ in search order (the cache keeps the order of an earlier scan), files the search did not
+    // reach after them, so plugin() and the pickers take the first file that offers an id.
+    std::vector<ScannedFile> ordered;
+    ordered.reserve(files_.size());
+    for (const auto& p : binaries)
+        for (auto& f : files_)
+            if (f.path == p)
+            {
+                ordered.push_back(std::move(f));
+                f.path.clear();
+                break;
+            }
+    for (auto& f : files_)
+        if (! f.path.empty())
+            ordered.push_back(std::move(f));
+    files_ = std::move(ordered);
+    // The duplicates it ignores, named.
+    for (std::size_t k = 0; k < files_.size(); ++k)
+        if (files_[k].blocked.empty())
+            for (const auto& p : files_[k].plugins)
+            {
+                if (! p.usable())
+                    continue;
+                std::string first;
+                if (plugin(p.info.id, &first) != nullptr && first != files_[k].path)
+                    APP_LOG_WARN(kTag, "%s: plug-in %s ignored, %s offers it first", files_[k].path.c_str(),
+                                 p.info.id.c_str(), first.c_str());
+            }
 }
 
 void Scanner::unblock(const std::string& path)

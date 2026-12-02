@@ -109,6 +109,10 @@ TEST_CASE("null device paces periods in real time")
     const auto periods = dev.stats().periods;
     REQUIRE(periods >= 10); // ~20 expected; loose bounds for loaded CI machines
     REQUIRE(periods <= 25);
+    const float load = dev.takeLoad(); // the average DSP load over the periods that ran, then a new window
+    REQUIRE(load >= 0.0f);
+    REQUIRE(load < 1.0f);
+    REQUIRE(dev.takeLoad() < 0);
 }
 
 TEST_CASE("file device streams every period to the WAV file")

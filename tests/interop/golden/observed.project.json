@@ -4,7 +4,7 @@
     "afs": {
       "routeMode": 3
     },
-    "swing": 60,
+    "swing": 20,
     "tempo": 126
   },
   "origin": {
@@ -314,8 +314,7 @@
             },
             {
               "step": 12,
-              "slot": 15,
-              "value": 1
+              "slot": 15
             },
             {
               "step": 12,
@@ -324,8 +323,7 @@
             },
             {
               "step": 12,
-              "slot": 17,
-              "value": 2
+              "slot": 17
             }
           ]
         }

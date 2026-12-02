@@ -2,6 +2,7 @@
 #include "engine/fx/FxSlotBank.h"
 
 #include "fx/EffectRegistryOrder.h"
+#include "fx/effects/Plugin.h"
 
 #include <cstring>
 
@@ -74,6 +75,16 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
     insertTypes_ = ::fx::listFor(registry, ::fx::SlotKind::Insert, enabledFlags);
     sendTypes_ = ::fx::listFor(registry, ::fx::SlotKind::Send, enabledFlags);
     masterTypes_ = ::fx::listFor(registry, ::fx::SlotKind::Master, enabledFlags);
+    for (int k = 0; k < 3; ++k)
+    {
+        const auto list =
+            types(k == 0 ? ::fx::SlotKind::Insert : (k == 1 ? ::fx::SlotKind::Send : ::fx::SlotKind::Master));
+        auto& t = pluginType_[static_cast<std::size_t>(k)];
+        t = -1;
+        for (std::size_t i = 0; i < list.size() && t < 0; ++i)
+            if (::fx::isPluginEffect(*list[i]))
+                t = static_cast<std::int8_t>(i);
+    }
     for (int s = 0; s < kFxSlots; ++s)
     {
         const auto list = types(kindOf(s));
@@ -81,6 +92,44 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
         auto& st = state_[static_cast<std::size_t>(s)];
         st = SlotParams{};
         st.stored.assign(list.size() * kK, 0.0f); // rt-ok: message thread, build()
+        attachPlugin(s);
+    }
+}
+
+::fx::effects::Plugin* FxSlotBank::pluginEffect(int s) const noexcept
+{
+    const auto k = kindOf(s);
+    const int t = pluginType_[k == ::fx::SlotKind::Insert ? 0u : (k == ::fx::SlotKind::Send ? 1u : 2u)];
+    return t < 0 ? nullptr : static_cast<::fx::effects::Plugin*>(slot(s).effect(t)); // isPluginEffect: its class
+}
+
+void FxSlotBank::attachPlugin(int s) noexcept
+{
+    if (auto* p = pluginEffect(s); p != nullptr && p->node() != plugins_[static_cast<std::size_t>(s)])
+        p->setNode(plugins_[static_cast<std::size_t>(s)]);
+}
+
+void FxSlotBank::setPlugin(int s, ::fx::HostedEffect* node) noexcept
+{
+    if (! validSlot(s))
+        return;
+    auto& cell = plugins_[static_cast<std::size_t>(s)];
+    ::fx::HostedEffect* old = cell;
+    if (old == node)
+        return;
+    cell = node;
+    attachPlugin(s);
+    if (old != nullptr)
+        old->drop(ctx_); // never run again here
+}
+
+void FxSlotBank::clearPlugins() noexcept
+{
+    for (int s = 0; s < kFxSlots; ++s)
+    {
+        plugins_[static_cast<std::size_t>(s)] = nullptr;
+        if (auto* p = pluginEffect(s))
+            p->setNode(nullptr);
     }
 }
 

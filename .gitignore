@@ -16,5 +16,9 @@ sessions/
 # Local tools
 .DS_Store
 __pycache__/
+**/__pycache__/
 *.pyc
 compile_commands.json
+.idea/
+# Legacy / local third-party artifacts (H-10)
+third_party/JUCE/

@@ -159,13 +159,13 @@ APP_PARAM(ScaleKey, APP_ON(Track, PadScale, keyShift, padScale.keyShift),
     .minValue = -12, .maxValue = 12, .flags = kBipolar, .scope = ParamScope::Track)
 APP_PARAM(ScaleWindow, APP_ON(Track, PadScale, windowOffset, padScale.windowOffset),
     .key = "scale.window", .label = "AREA", .shortLabel = "AREA", .group = "SCALE", .type = ParamType::Integer,
-    .minValue = -2, .maxValue = 2, .flags = kBipolar, .scope = ParamScope::Track)
+    .minValue = -24, .maxValue = 12, .flags = kBipolar, .scope = ParamScope::Track)
 APP_PARAM(MidiScaleType, APP_ON(Track, MidiScale, type, midiScale.type),
     .key = "midi.scale.type", .label = "SCALE", .shortLabel = "SCALE", .group = "SCALE", .type = ParamType::Enum,
     .minValue = 0, .maxValue = 21, .enumLabels = kScaleLabels, .scope = ParamScope::Track)
 APP_PARAM(MidiScaleArea, APP_ON(Track, MidiScale, position, midiScale.position),
     .key = "midi.scale.area", .label = "AREA", .shortLabel = "AREA", .group = "SCALE", .type = ParamType::Integer,
-    .minValue = -2, .maxValue = 2, .flags = kBipolar, .scope = ParamScope::Track)
+    .minValue = -24, .maxValue = 12, .flags = kBipolar, .scope = ParamScope::Track)
 APP_PARAM(MidiScaleRoot, APP_ON(Track, MidiScale, rootNote, midiScale.rootNote),
     .key = "midi.scale.root", .label = "ROOT NOTE", .shortLabel = "ROOT", .group = "SCALE", .type = ParamType::Note,
     .minValue = 0, .maxValue = 119, .defaultValue = 60, .scope = ParamScope::Track)
@@ -337,7 +337,7 @@ APP_PARAM(ProjectPlayArrangement, APP_ON(Project, ProjectSettings, playArrangeme
     .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Project)
 APP_PARAM(ProjectSwing, APP_ON(Project, ProjectSettings, swing, settings.swing),
     .key = "project.swing", .label = "SWING", .shortLabel = "SWING", .group = "TRANSPORT", .type = ParamType::Integer,
-    .minValue = 50, .maxValue = 75, .defaultValue = 50, .unit = "%", .scope = ParamScope::Project)
+    .minValue = 0, .maxValue = 75, .defaultValue = 0, .unit = "%", .scope = ParamScope::Project)
 APP_PARAM(ProjectTempo, APP_ON(Project, ProjectSettings, tempo, settings.tempo),
     .key = "project.tempo", .label = "BPM", .shortLabel = "BPM", .group = "TRANSPORT", .type = ParamType::Continuous,
     .minValue = 40, .maxValue = 300, .defaultValue = 120, .coarseStep = 1, .fineStep = 0.1,
@@ -363,5 +363,9 @@ APP_PARAM(RibbonPitchBottom, APP_ON(Project, RibbonSettings, pitchBottomCents, r
     .key = "ribbon.pitchBottom", .label = "PITCH BOTTOM", .shortLabel = "PBBOTTOM", .group = "TOUCH STRIP",
     .type = ParamType::Integer, .minValue = -2400, .maxValue = 2400, .defaultValue = -200, .coarseStep = 100,
     .fineStep = 1, .unit = "ct", .flags = kBipolar, .scope = ParamScope::Project)
+// ---- PLUGIN (a CLAP instrument on a PLUGIN track)
+APP_PARAM(PluginBypass, APP_ON(Track, PluginInstrument, bypass, plugin.bypass),
+    .key = "plugin.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "PLUGIN", .type = ParamType::Bool,
+    .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
 
 // clang-format on

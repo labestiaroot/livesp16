@@ -227,8 +227,7 @@
             },
             "1": {
               "0": {
-                "trig": 1,
-                "velocity": 90
+                "trig": 1
               },
               "1": {
                 "trig": 1
@@ -278,6 +277,11 @@
             },
             {
               "track": 1,
+              "slot": 39,
+              "value": 90
+            },
+            {
+              "track": 1,
               "slot": 40,
               "value": 2
             },
@@ -317,10 +321,22 @@
               "value": 127
             },
             {
+              "step": 1,
+              "track": 1,
+              "slot": 19,
+              "value": 3
+            },
+            {
               "step": 8,
               "track": 2,
               "slot": 35,
               "value": 60
+            },
+            {
+              "step": 8,
+              "track": 2,
+              "slot": 39,
+              "value": 127
             },
             {
               "step": 12,

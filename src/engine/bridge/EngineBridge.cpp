@@ -63,6 +63,10 @@ EngineBridge::~EngineBridge() // rt-ok: message thread (the engine is stopped)
             drop(slices_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]);
             drop(instruments_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]);
         }
+    engine_.clearFxPlugins();
+    for (auto& scene : fxPlugins_)
+        for (auto& h : scene)
+            drop(h);
     engine_.sampling().install(nullptr);
     engine_.setChainPlan(nullptr);
     engine_.setArrangementPlan(nullptr);
@@ -369,6 +373,20 @@ bool EngineBridge::applyInstall(Engine& e, const InstallMsg& m) noexcept
                 return false;
             e.setInstrument(s, i, const_cast<sources::InstrumentSource*>( // lint-ok: the track renders it
                                       static_cast<const sources::InstrumentSource*>(m.object)));
+            return true;
+        }
+        case InstallKind::FxPlugin:
+        {
+            if (! validScene(s) || i < 0 || i >= fxbank::kFxSlots)
+            {
+                retired_.retire(m.object, m.destroy, block_.load(std::memory_order_relaxed));
+                return true;
+            }
+            if (! swapHeld(fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(i)], m))
+                return false;
+            e.setFxPlugin(s, i,
+                          const_cast<fxbank::FxPlugin*>( // lint-ok: the slot runs it
+                              static_cast<const fxbank::FxPlugin*>(m.object)));
             return true;
         }
         case InstallKind::CaptureHub:

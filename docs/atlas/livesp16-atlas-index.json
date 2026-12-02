@@ -1,40 +1,62 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "2.0.0",
   "project": "livesp16",
   "displayName": "Live Sixteen",
   "appId": "org.livesp16.app",
-  "version": "0.1.0",
-  "upstreamBase": "freesp16/freesp16@6e3cd3a",
-  "license": "GPL-3.0-or-later",
+  "version": "0.0.1",
+  "upstreamBase": "freesp16/freesp16@399e516 (selective sync, excl. ea2a485)",
+  "gitCommit": "prep/v0.0.1-sync-023-and-hardening",
+  "license": "AGPL-3.0-only",
   "cleanRoomPolicy": "INV-FW-03",
   "localOnly": true,
   "exportToCommunityPublic": false,
-  "generatedAt": "2026-11-29",
+  "generatedAt": "2026-12-02",
   "metrics": {
-    "dagLayers": 7,
-    "dagIncludeEdgesChecked": 4212,
+    "dagModules": 19,
+    "baselineManifestCommit": "b1866bb32af8",
+    "corpusRegenPending": false,
+    "corpusStatus": "FRESH",
+    "corpusClosureNote": "Wave 2 synchronized (v0.0.1, FRESH)",
+    "sourceFiles": 971,
+    "cppFiles": 438,
+    "headerFiles": 533,
+    "testFiles": 341,
+    "totalLoc": 215935,
+    "functionsCount": 8537,
+    "classesCount": 1608,
+    "callgraphEdges": 10018,
+    "dagIncludeEdgesChecked": 2805,
+    "dagModuleEdges": 124,
     "dagViolations": 0,
-    "realtimeFiles": 249,
-    "realtimeLines": 45535,
+    "realtimeFiles": 275,
+    "realtimeLines": 44299,
     "rtLintFindings": 0,
-    "registeredScreens": 46,
-    "registeredPopups": 14,
-    "zynCatalogPlugins": 42,
-    "zynCatalogPages": 574,
-    "nativeSchemaVersion": 5,
-    "swapSlotKinds": 19,
+    "registeredScreens": 58,
+    "uniqueScreenIds": 50,
+    "registeredPopups": 35,
+    "registeredParams": 92,
+    "hwXrefsCount": 334,
+    "parseErrors": 0,
+    "jucePercentage": 0,
+    "bundleSchema": 1,
+    "projectSchema": 1,
+    "sceneSchema": 1,
+    "installKinds": 12,
     "workflows": 15
   },
   "docs": [
     {
       "id": "index",
       "path": "INDEX.md",
-      "title": "LiveSP16 Master SSOT Architecture Atlas",
+      "title": "LiveSP16 (Live Sixteen) v0.0.1 — Master SSOT Architecture Atlas",
       "topics": [
         "overview",
         "identity",
-        "waves",
-        "architecture",
+        "0.0.1",
+        "zero-juce",
+        "19-modules",
+        "presets",
+        "H-1..H-10",
         "metrics",
         "navigation"
       ]
@@ -42,88 +64,56 @@
     {
       "id": "01-module-dag-and-runtime",
       "path": "01-module-dag-and-runtime.md",
-      "title": "Module Dependency DAG & Real-Time Runtime",
+      "title": "19-Module Dependency DAG, Real-Time Threading & Lock-Free Runtime",
       "topics": [
         "dag",
-        "check-deps",
-        "rt-lint",
-        "threads",
-        "smp",
-        "Role::Dsp",
+        "tools/lint/check-deps.py",
+        "tools/lint/rt-lint.py",
+        "tools/lint/lint-specifics.py",
+        "base/os",
+        "Role",
+        "ThreadMap",
         "ForkJoin",
-        "dsp_threads",
-        "startDspHelper",
-        "ProcStatSample",
-        "CoreLoads",
-        "readProcStat",
-        "RealtimeBridge",
-        "SwapTable",
-        "ObjectSwap",
-        "MidiEngine",
-        "bitmask",
-        "FPSCR"
+        "EngineBridge",
+        "InstallKind",
+        "RetireQueue",
+        "UiFeed",
+        "MidiStage",
+        "FPSCR",
+        "ProcStatSample"
       ]
     },
     {
       "id": "02-audio-dsp-and-plugins",
       "path": "02-audio-dsp-and-plugins.md",
-      "title": "Audio Path, DSP Engines & Unified Plugin Hosting",
+      "title": "Audio Path, DSP, Built-In FX & External CLAP Hosting",
       "topics": [
         "ALSA",
+        "CodecGroup",
         "AK4458VN",
         "AK4452",
         "AK5386VT",
         "CODECMAP_NEON",
-        "packTdm",
-        "packS24",
-        "unpackS24",
-        "CodecOptions::mmap",
-        "audio_mmap",
         "MMAP_INTERLEAVED",
-        "RW_INTERLEAVED",
-        "isPairSilent",
-        "sendWasSilent_",
-        "audio.bufferSize",
         "AnalogFilterSlot",
         "Prophet-6",
         "RED-01",
-        "CodecOptions",
-        "filter_send_gain",
-        "filter_return_gain",
+        "RED-09",
+        "sendGain",
+        "returnGain",
         "analogLoopLatencyFrames",
-        "CrossfadeIn",
-        "CrossfadeOut",
+        "minimal-indispensable-delay",
+        "FxSlotBank",
+        "Sequencer",
+        "LiveSampler",
         "Ribbon",
-        "repeatTargets",
-        "ribbon.applyTo",
         "RepeatZones",
         "RepeatPriority",
-        "RibbonRepeatZones",
-        "RibbonRepeatPriority",
-        "ribbon.repeatZones",
-        "ribbon.repeatPriority",
         "StopAction",
-        "SourceBank::stopPlayback",
-        "FxSlotBank::silenceAndClear",
-        "PreviewVoice::stop",
-        "LiveSampler::stopPlayback",
-        "EngineEvent::slice",
-        "LockSlot::Slice",
-        "Sequencer::onLiveHit",
-        "Recorder::onEvent",
-        "prefillPeriods",
-        "captureGaps",
-        "NestedRackEngine",
-        "VoicePool48",
-        "ScatterEngine",
-        "LiveLooperEngine",
-        "Sequencer128",
         "CLAP",
-        "LV2",
-        "Tier-S",
-        "ZynCatalog",
-        "DspBudgetGovernor",
-        "ZynthianPathResolver"
+        "org.sixteen.screen/1",
+        "DeviceManager",
+        "SecondaryBridge"
       ]
     },
     {
@@ -133,33 +123,19 @@
       "topics": [
         "screens",
         "popups",
-        "Vivante",
+        "params",
         "GlesRenderer",
-        "VBO",
         "kVboSlots",
-        "GL_STREAM_DRAW",
         "SoftRasterizer",
-        "ui.showCpu",
-        "StatusRow",
-        "cpuHigh",
-        "ProcStatSample",
-        "MagneticDragLock",
+        "OffscreenRenderer",
+        "Shell",
+        "Navigator",
         "SoftwareKeyboard",
-        "SystemStatusScreen",
-        "NestedRackScreen",
+        "StatusRow",
+        "ui.showCpu",
+        "SetSliceScreen",
         "PadModes::Slice",
         "StepKeys",
-        "toggleSliceStep",
-        "LampModel",
-        "LampRules::padLamp",
-        "sequenceStepLamps",
-        "BlinkSlow",
-        "SetSliceScreen",
-        "slice.colour",
-        "slice.setColour",
-        "setSliceColour",
-        "REPEAT ZONES",
-        "REPEAT PRIORITY",
         "workflows",
         "WF-01",
         "WF-15"
@@ -168,845 +144,1249 @@
     {
       "id": "04-hal-storage-network-and-formats",
       "path": "04-hal-storage-network-and-formats.md",
-      "title": "Hardware HAL Invariants, File Formats, Network, bootmenu & Fast Build Architecture",
+      "title": "Hardware HAL Invariants, Storage Formats, Network Sync & Bootmenu Contract",
       "topics": [
         "H-05",
         "ERR-11",
         "ERR-12",
         "MCL_CURRENT",
-        "lockCurrentMemory",
-        "galcore",
-        "RED-01",
-        "RED-02",
-        "RED-09",
         "INV-MS-BL",
         "INV-MS-WDG",
         "DSI-DEADLOCK",
-        "CodecGroup",
-        "CodecOptions",
-        "CODECMAP_NEON",
-        "MMAP_INTERLEAVED",
-        "audio_mmap",
-        "isPairSilent",
-        "audio.bufferSize",
-        "filter_send_gain",
-        "filter_return_gain",
-        "analogLoopLatencyFrames",
-        "prefillPeriods",
-        "silence_size",
-        "lastCap_",
-        "captureGaps",
-        "Role::Ui",
-        "Role::Dsp",
-        "ForkJoin",
-        "kVboSlots",
-        "Imx6AnalogLoop",
-        "Imx6Display",
-        "isUnsafeBacklightPath",
-        "CdcStrip",
-        "kStripSteps",
-        "CDC_IOC_WR_RESET",
-        "RenderBackend",
-        "Gles2",
-        "ribbon.applyTo",
-        "ribbon.repeatZones",
-        "ribbon.repeatPriority",
-        "SliceSettings::colours",
-        "fields.def",
+        "RED-09",
+        "CDC-SPI-32",
+        "TOUCH-TS0",
+        "POWER-RX5",
+        "SPI-LED-CLAMP",
+        "ABI-SOFTFP",
+        "sp16-hal",
+        "Bundle",
+        "AtomicWriter",
         "ModelCodec",
-        "DSX1128",
-        "backlight",
-        "NativeCodec",
-        "sixteen",
-        "prj",
-        "zss",
-        "midnam",
-        "FLAC",
-        "dr_flac",
-        "ProDjLinkService",
+        "Sp16Import",
+        "AudioFile",
+        "Decoder",
+        "ProDjLinkListener",
         "AbletonLink",
+        "future_roadmap",
         "bootmenu",
-        "BOOTMENU_STICK",
-        "EXIT TO BOOTMENU",
-        "ccache",
-        "wsl2-toolchain",
-        "fast-ci",
-        "export_toolchain"
-      ],
-      "fastBuilds": {
-        "ciWorkflow": ".github/workflows/ci.yml",
-        "toolchainDockerfileStage": 3,
-        "exportInput": "export_toolchain",
-        "exportArtifact": "sp16-toolchain-linux-x86_64",
-        "wsl2CrossContract": "Ubuntu-24.04 x86_64 /opt/sp16 + /usr/local/bin/sp16-pkg-config + ext4 Ninja/ccache -> check-glibc.sh + gen_app_info.py --check -> ssh root@${SP16_IP} \"ctl update livesp16\""
-      }
+        "rc=76",
+        "unit-armel",
+        "check-glibc.sh"
+      ]
     }
   ],
   "layers": [
     {
-      "name": "core",
-      "dir": "src/core",
+      "name": "base",
+      "dir": "src/base",
+      "files": 64,
+      "loc": 5287,
+      "functions": 410,
+      "classes": 68,
+      "realtime": true,
+      "subBoundaries": [
+        "base/os"
+      ],
+      "allowedTargets": [
+        "base"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "hal",
+      "dir": "src/hal",
+      "files": 11,
+      "loc": 1085,
+      "functions": 64,
+      "classes": 62,
       "realtime": false,
       "allowedTargets": [
-        "core"
+        "base"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "dsp",
+      "dir": "src/dsp",
+      "files": 42,
+      "loc": 7047,
+      "functions": 466,
+      "classes": 77,
+      "realtime": true,
+      "allowedTargets": [
+        "base"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "presets",
+      "dir": "src/presets",
+      "files": 2,
+      "loc": 772,
+      "functions": 39,
+      "classes": 5,
+      "realtime": false,
+      "allowedTargets": [
+        "base"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "model",
+      "dir": "src/model",
+      "files": 17,
+      "loc": 1821,
+      "functions": 86,
+      "classes": 71,
+      "realtime": false,
+      "allowedTargets": [
+        "base"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "params",
+      "dir": "src/params",
+      "files": 4,
+      "loc": 706,
+      "functions": 39,
+      "classes": 7,
+      "realtime": false,
+      "allowedTargets": [
+        "base",
+        "model"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "fx",
+      "dir": "src/fx",
+      "files": 64,
+      "loc": 12077,
+      "functions": 650,
+      "classes": 83,
+      "realtime": true,
+      "allowedTargets": [
+        "base",
+        "dsp",
+        "params"
       ],
       "juceAllowed": false
     },
     {
       "name": "engine",
       "dir": "src/engine",
+      "files": 144,
+      "loc": 21397,
+      "functions": 1355,
+      "classes": 230,
       "realtime": true,
       "allowedTargets": [
+        "base",
+        "dsp",
+        "fx",
+        "model",
+        "params"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "edit",
+      "dir": "src/edit",
+      "files": 11,
+      "loc": 1451,
+      "functions": 162,
+      "classes": 31,
+      "realtime": false,
+      "allowedTargets": [
+        "base",
+        "model",
+        "params"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "audio",
+      "dir": "src/audio",
+      "files": 15,
+      "loc": 2577,
+      "functions": 137,
+      "classes": 30,
+      "realtime": true,
+      "allowedTargets": [
+        "base",
+        "hal",
+        "dsp",
+        "engine"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "midi",
+      "dir": "src/midi",
+      "files": 10,
+      "loc": 1392,
+      "functions": 60,
+      "classes": 19,
+      "realtime": false,
+      "allowedTargets": [
+        "base",
+        "hal",
+        "engine"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "sync",
+      "dir": "src/sync",
+      "files": 4,
+      "loc": 564,
+      "functions": 38,
+      "classes": 8,
+      "realtime": false,
+      "allowedTargets": [
+        "base",
+        "hal",
+        "engine"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "plugin",
+      "dir": "src/plugin",
+      "files": 43,
+      "loc": 7056,
+      "functions": 414,
+      "classes": 49,
+      "realtime": true,
+      "allowedTargets": [
+        "base",
+        "hal",
         "engine",
-        "core/util",
-        "core/audio",
-        "core/model/enums",
-        "core/model/paths",
-        "core/params/ParamId.h"
+        "presets"
       ],
       "juceAllowed": false
     },
     {
       "name": "services",
       "dir": "src/services",
+      "files": 63,
+      "loc": 14354,
+      "functions": 692,
+      "classes": 171,
       "realtime": false,
       "allowedTargets": [
-        "services",
-        "core",
-        "engine/EngineApi.h"
+        "base",
+        "hal",
+        "model",
+        "params",
+        "edit",
+        "dsp"
       ],
-      "juceAllowed": true
+      "juceAllowed": false
     },
     {
-      "name": "io",
-      "dir": "src/io",
+      "name": "domain",
+      "dir": "src/domain",
+      "files": 41,
+      "loc": 6543,
+      "functions": 461,
+      "classes": 59,
       "realtime": false,
       "allowedTargets": [
-        "io",
-        "core",
-        "engine/EngineApi.h"
+        "base",
+        "hal",
+        "dsp",
+        "presets",
+        "model",
+        "params",
+        "fx",
+        "engine",
+        "edit",
+        "audio",
+        "midi",
+        "sync",
+        "plugin",
+        "services"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "surface",
+      "dir": "src/surface",
+      "files": 14,
+      "loc": 1982,
+      "functions": 101,
+      "classes": 28,
+      "realtime": false,
+      "allowedTargets": [
+        "base",
+        "hal",
+        "domain"
+      ],
+      "juceAllowed": false
+    },
+    {
+      "name": "gui",
+      "dir": "src/gui",
+      "files": 217,
+      "loc": 34152,
+      "functions": 1854,
+      "classes": 375,
+      "realtime": false,
+      "allowedTargets": [
+        "base",
+        "viewmodel",
+        "params",
+        "hal"
       ],
       "juceAllowed": false
     },
     {
       "name": "platform",
       "dir": "src/platform",
+      "files": 123,
+      "loc": 13711,
+      "functions": 847,
+      "classes": 135,
       "realtime": false,
-      "allowedTargets": [
-        "platform",
-        "io",
-        "core",
-        "engine/EngineApi.h",
-        "ui/render/Renderer.h",
-        "ui/render/RendererEnv.h",
-        "ui/render/DrawList.h"
+      "subTargets": [
+        "platform/imx6",
+        "platform/linux",
+        "platform/headless",
+        "platform/shared",
+        "platform/shared/linux"
       ],
-      "juceAllowed": true
-    },
-    {
-      "name": "ui",
-      "dir": "src/ui",
-      "realtime": false,
       "allowedTargets": [
-        "ui",
-        "services",
-        "core",
-        "io/controllers",
-        "engine/EngineApi.h",
-        "engine/fx/EffectDescriptor.h",
-        "engine/fx/EffectRegistry.h",
-        "engine/fx/EffectRegistryOrder.h",
-        "engine/fx/FxSlotState.h"
+        "base",
+        "hal",
+        "platform/shared"
       ],
-      "juceAllowed": true
+      "juceAllowed": false
     },
     {
       "name": "app",
       "dir": "src/app",
+      "files": 82,
+      "loc": 14296,
+      "functions": 662,
+      "classes": 100,
       "realtime": false,
       "allowedTargets": [
-        "app",
-        "core",
+        "base",
+        "hal",
+        "dsp",
+        "presets",
+        "model",
+        "params",
+        "fx",
+        "engine",
+        "edit",
+        "audio",
+        "midi",
+        "sync",
+        "plugin",
         "services",
-        "io",
-        "ui",
-        "platform/Platform.h",
-        "engine/EngineApi.h"
+        "domain",
+        "surface",
+        "viewmodel",
+        "gui",
+        "platform"
       ],
-      "juceAllowed": true
+      "juceAllowed": false
     }
   ],
   "runtimeThreads": [
+    {
+      "role": "watchdog",
+      "policy": "SCHED_FIFO",
+      "priority": 90,
+      "imx6Cores": "0|2|3",
+      "purpose": "Userspace RT spin/liveness heartbeat monitor (never opens /dev/watchdog)"
+    },
     {
       "role": "clock",
       "policy": "SCHED_FIFO",
       "priority": 85,
       "imx6Cores": "2",
-      "purpose": "MIDI clock sender"
+      "purpose": "Deadline-precise MIDI clock out (ClockOut)"
     },
     {
       "role": "audio",
       "policy": "SCHED_FIFO",
       "priority": 80,
       "imx6Cores": "1",
-      "purpose": "Audio engine & Triple-SSI ALSA callback (MMAP/RW + CODECMAP_NEON + ForkJoin partition A)"
+      "purpose": "Master CodecGroup Triple-SSI ALSA loop running 64-frame Engine::processBlock()"
     },
     {
       "role": "dsp",
       "policy": "SCHED_FIFO",
       "priority": 79,
       "imx6Cores": "3",
-      "purpose": "Dual-core ForkJoin DSP helper (EngineHost::startDspHelper, dsp_threads=0|1, tracks 9..16 via futex WaitWord, FPSCR.FZ|DN)"
+      "purpose": "Dual-core ForkJoin DSP helper (EngineHost::startDspHelper, tracks 9..16 via WaitWord futex)"
     },
     {
       "role": "midi_in",
       "policy": "SCHED_FIFO",
       "priority": 75,
       "imx6Cores": "2",
-      "purpose": "MIDI input readers"
+      "purpose": "Raw MIDI input readers (parse, timestamp, enqueue to MidiHub)"
     },
     {
       "role": "panel",
       "policy": "SCHED_FIFO",
       "priority": 72,
       "imx6Cores": "2",
-      "purpose": "SPI panel link (/dev/subucom_spi0.1) & direct pad triggers"
+      "purpose": "/dev/subucom_spi0.1 SPI panel link & direct pad fast-path triggers"
     },
     {
       "role": "midi_out",
       "policy": "SCHED_FIFO",
       "priority": 70,
       "imx6Cores": "2",
-      "purpose": "Sample-anchored MIDI output sender"
+      "purpose": "Sample-anchored MIDI output deadline writer (OutScheduler)"
+    },
+    {
+      "role": "usb_audio",
+      "policy": "SCHED_FIFO",
+      "priority": 68,
+      "imx6Cores": "2",
+      "purpose": "Secondary USB audio device period thread (AlsaPcmDevice -> SecondaryBridge)"
     },
     {
       "role": "strip",
       "policy": "SCHED_FIFO",
       "priority": 65,
       "imx6Cores": "2",
-      "purpose": "AD7147 capacitive touch strip (/dev/cdc_spi2.0)"
+      "purpose": "/dev/cdc_spi2.0 AD7147 capacitive touch strip reader (CdcStrip)"
+    },
+    {
+      "role": "stream",
+      "policy": "SCHED_FIFO",
+      "priority": 45,
+      "imx6Cores": "3",
+      "purpose": "Streaming sample prefetch thread"
     },
     {
       "role": "recorder",
       "policy": "SCHED_FIFO",
       "priority": 40,
       "imx6Cores": "3",
-      "purpose": "Disk WAV recorder / file audio writer"
+      "purpose": "Live-sampling disk writer (WavWriter / FileAudioDevice)"
     },
     {
       "role": "ui",
       "policy": "SCHED_OTHER",
       "nice": -2,
       "imx6Cores": "0",
-      "purpose": "Message thread (adopted via base::threads::adopt Role::Ui on Core 0 off Core 1), 60 FPS display, 3-slot GLES2 VBO ring, 500 ms ui.showCpu & /proc/stat telemetry, FAT32 autosave, ProDjLinkService"
+      "purpose": "Main message loop (adopted on Core 0), domain, Shell/Navigator, autosave, 500 ms StatusRow OFF/DSP/CPU/BOTH telemetry"
+    },
+    {
+      "role": "render",
+      "policy": "SCHED_OTHER",
+      "nice": -2,
+      "imx6Cores": "0",
+      "purpose": "GLES2 3-slot VBO ring submit + present / SoftRasterizer"
     },
     {
       "role": "worker",
       "policy": "SCHED_OTHER",
       "nice": 10,
-      "imx6Cores": "0+2",
-      "purpose": "Sample decode (dr_flac/WAV/AIFF), OfflineEngine, LV2_Worker"
+      "imx6Cores": "0|2",
+      "purpose": "Sample library scan, WAV/AIFF decode, .sixteen/.prj store & interop, offline render"
+    },
+    {
+      "role": "devmgr",
+      "policy": "SCHED_OTHER",
+      "nice": 0,
+      "imx6Cores": "2",
+      "purpose": "audio::DeviceManager secondary USB audio lifecycle & watchdog"
+    },
+    {
+      "role": "hotplug",
+      "policy": "SCHED_OTHER",
+      "nice": 0,
+      "imx6Cores": "2",
+      "purpose": "USB storage and MIDI uevent hot-plug listener"
+    },
+    {
+      "role": "pdjl",
+      "policy": "SCHED_OTHER",
+      "nice": 0,
+      "imx6Cores": "2",
+      "purpose": "Passive ProDjLinkListener (UDP 50000-50002)"
+    },
+    {
+      "role": "beat_sync",
+      "policy": "SCHED_OTHER",
+      "nice": 0,
+      "imx6Cores": "2",
+      "purpose": "AudioBeatSync live input beat tracker"
     }
   ],
   "audioSubsystems": [
     {
-      "id": "alsa-triple-ssi",
+      "id": "codec-group-triple-ssi",
       "dir": "src/platform/imx6/audio",
-      "doc": "04-hal-storage-network-and-formats.md",
-      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14..0/2, AK4452 Phones + AK5386VT LINE IN S24_LE, DSF Send/Return S24_LE calibrated sendGain=0.5f / returnGain=2.1672f via filter_send_gain/filter_return_gain; MMAP_INTERLEAVED with snd_pcm_hw_params_any() RW_INTERLEAVED fallback, [mmap]/[rw] describe, CODECMAP_NEON SIMD packTdm/packS24/fused-gain unpackS24, isPairSilent/sendWasSilent_ keeping SSI3 clocks running, audio.bufferSize -> {64,128,256,512}, prefillPeriods=periods-1, silence_threshold=0 & silence_size=boundary, lockCurrentMemory() pre-spawn, lastCap_[4] 32-sample capture-gap fade; stop() order return_->send_->lineIn_->phones_->main_)"
-    },
-    {
-      "id": "fork-join-dsp",
-      "dir": "src/engine/parallel",
-      "doc": "01-module-dag-and-runtime.md",
-      "summary": "Dual-core ForkJoin DSP worker (EngineHost::startDspHelper/stopDspHelper, dsp_threads=0|1 default 1 on >=2 cores, Role::Dsp Core 3 SCHED_FIFO 79 via unitThreadMap(), TrackSlots tracks 9..16 via futex WaitWord kSpinLoads=4096, safe single-core fallback & teardown before engine_ destruction)"
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "CodecGroup unlinked Triple-SSI ALSA (AK4458VN 16ch TDM256 even slots 12/14, 8/10, 4/6, 0/2; AK4452 Phones + AK5386VT LINE IN S24_LE; Prophet-6 FilterSend/FilterReturn S24_LE with sendGain=0.5f and returnGain=2.1672f unity calibration; 128x3 factory default H-2; MMAP_INTERLEAVED with RW_INTERLEAVED fallback; CODECMAP_NEON SIMD; silent FilterSend gate; prefillPeriods=periods-1; 32-sample capture de-click; RED-09 teardown return_->send_->lineIn_->phones_->main_)"
     },
     {
       "id": "analog-filter-slot",
       "dir": "src/engine/afs",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Prophet-6 DSF external loop (RED-01 180 deg invertReturn, analogLoopLatencyFrames=804 latency-primed clickless crossfade Prime 16 blocks/1024 frames + 256-sample CrossfadeIn/Out + 128-sample send ramp + steer() reversal + AFS-006 128-sample dip fallback, PING LOOP cross-correlation, Mixer PDC, DAC7811 4..3276 50 ms slew) + 2x ZDF ModelProcessor"
+      "summary": "Prophet-6 external analog loop (invertAnalogReturn=true 180 deg negate, analogLoopLatencyFrames=804 latency-primed crossfade Prime 16 blocks/1024 frames + 256-sample In/Out + 128-sample send ramp + steer() + AFS-006 128-sample dip fallback, PING LOOP cross-correlation, minimal-indispensable-delay design without forced Mixer PDC rings, DAC7811 [4..3276] LUT 0x0085d450 + 50 ms IIR slew)"
+    },
+    {
+      "id": "engine-14-step",
+      "dir": "src/engine",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "Fixed 64-frame Engine::processBlock() (14 steps: drain -> inputs -> MIDI in -> sync -> transport -> producers -> modulation -> MIDI out -> tracks -> send -> master -> outputs -> taps -> publish) fed by EngineBridge (SPSC 4096, MPSC 256, RetireQueue 1024, 12 InstallKinds incl. FxPlugin) and SeqLock UiFeed"
+    },
+    {
+      "id": "fork-join-dsp",
+      "dir": "src/engine/parallel",
+      "doc": "01-module-dag-and-runtime.md",
+      "summary": "Dual-core ForkJoin DSP worker (EngineHost::startDspHelper, Role::Dsp Core 3 SCHED_FIFO 79, TrackSlots tracks 9..16 via WaitWord futex kSpinLoads=4096, H-7 idle-skip when maskB==0)"
+    },
+    {
+      "id": "mixer-and-fx-bank",
+      "dir": "src/engine/fx",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "Mixer (SoA 4-lane GainRamp, SoftLimiter -3/-0.3 dBFS, StopSteps mute) + FxSlotBank (34 slots = 16x2 inserts + Send + Master, 14 built-in effects in src/fx/effects/, OnDemand/AllTypes)"
+    },
+    {
+      "id": "sequencer-and-live-sampler",
+      "dir": "src/engine/seq",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "Sequencer (1..64 steps, Retrigger, PerfStage, ScenePatternSwitcher, ChainPlayer, Arranger, Sequencer::onLiveHit -> EngineEvent::slice -> Recorder::onEvent), LiveSampler, SamplingStage, TransportStage two-stage StopAction::Loops vs StopAction::All (FX-036)"
     },
     {
       "id": "ribbon-mod",
       "dir": "src/engine/mod",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Ribbon dual REPEAT mode with RepeatZones (Four 1/4..1/32, Six +1/8T/1/16T, Eight 1/2..1/64) and RepeatPriority (HeldFirst/ModeOnly) via ControlId::RibbonRepeatZones/RibbonRepeatPriority; stopRepeats() integrates with Engine::stepTransport() StopAction::Loops (2 ms fade preserving FX tails) vs StopAction::All (FX-036 hard silence + fx_.silenceAndClear() + preview_.stop())"
+      "summary": "Ribbon dual REPEAT mode (RepeatZones Four/Six/Eight, RepeatPriority HeldFirst/ModeOnly), LfoStage, MotionPlayer, AmpEnvelopeBank, ModMatrix"
     },
     {
-      "id": "nested-rack-64",
-      "dir": "src/engine/rack",
-      "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Track Machine #0: 4 banks x 16 cells = 64 sub-cells, independent 1..128 step lanes, VoicePool48 (Idle-Sleep <= -90 dBFS, KickSub protection, INV-LTG-05 PFL isolation)"
-    },
-    {
-      "id": "scatter-engine",
-      "dir": "src/engine/scatter",
-      "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "16 phase-locked rhythmic/granular patterns in <= 1.75 MiB (229,376 frames) ring buffer with 2 ms zero-drift return"
-    },
-    {
-      "id": "live-looper-engine",
-      "dir": "src/engine/looper",
-      "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Track Machine #4: <= 64 MiB (8,388,608 frames) pre-allocated ring, QREC beat/bar arming, 8-layer O(1) undo/redo, 1-touch Auto-Slice"
-    },
-    {
-      "id": "sequencer-128",
-      "dir": "src/engine/sequencer",
-      "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "128-step TR-REC, 8x Motion Designer, 9 Trig Conditions, Ratchets 1..16, Euclidean Bjorklund, Split 8+8 ClipMatrix"
-    },
-    {
-      "id": "midi-engine",
-      "dir": "src/engine/midi",
+      "id": "midi-rt-stage",
+      "dir": "src/engine/midi_rt",
       "doc": "01-module-dag-and-runtime.md",
-      "summary": "Lock-free MIDI I/O with O(popcount) uint16_t bitmasks (rxChannelMask_, heldMask_, noteAudioMask_, ccAudioMask_, pluginMask_, midiMask_)"
+      "summary": "MidiStage (InQueue, ClockFollower, ClockOut, OutScheduler, TxTrack) handling DIN/USB MIDI, Pro DJ Link & AudioBeatSync beat grids"
     },
     {
-      "id": "dsp-budget-governor",
-      "dir": "src/engine",
+      "id": "secondary-audio-manager",
+      "dir": "src/audio",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Deterministic 80% RT DSP ceiling, max 8 plugins, INV-LTG-09 NestedRack64 machine guard (ERR_CELL_MACHINE_EXCEEDS_DSP_BUDGET)"
+      "summary": "audio::DeviceManager, RoutingMatrix, MasterRateConverter, and SecondaryBridge (DriftController + MirroredRing + BridgeSet) for external USB audio"
+    },
+    {
+      "id": "dsp-stretch",
+      "dir": "src/dsp",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "SampleBuffer, Asrc, Filters, DelayLine, GainLaw, and time-stretch engines (None, WSOLA, Grain, Pvoc + StretchGovernor)"
     }
   ],
   "pluginEngines": [
     {
       "id": "clap-host",
       "backend": "clap",
-      "source": "src/services/plugin/ClapHost.h",
-      "customScreen": "org.sixteen.screen/1",
-      "allowInRack64": "catalog"
-    },
-    {
-      "id": "lv2-host-adapter",
-      "backend": "lv2",
-      "source": "src/services/plugin/Lv2HostAdapter.h",
-      "zeroLilv": true,
-      "workerCore": 1,
-      "microFadeMs": 2,
-      "allowInRack64": "catalog"
-    },
-    {
-      "id": "acid303",
-      "backend": "tier_s",
-      "source": "src/engine/synth/Acid303Engine.h",
-      "voices": 1,
-      "isEffect": false,
-      "allowInRack64": false
-    },
-    {
-      "id": "macro-osc",
-      "backend": "tier_s",
-      "source": "src/engine/synth/MacroOscEngine.h",
-      "voices": 8,
-      "models": 5,
-      "isEffect": false,
-      "allowInRack64": false
-    },
-    {
-      "id": "drum-synth-808909",
-      "backend": "tier_s",
-      "source": "src/engine/synth/DrumSynth808909Engine.h",
-      "voices": 16,
-      "models": 7,
-      "isEffect": false,
-      "allowInRack64": true
-    },
-    {
-      "id": "airwindows-core-fx",
-      "backend": "tier_s",
-      "source": "src/engine/fx/airwindows/AirwindowsCoreFx.h",
-      "modes": 5,
-      "isEffect": true,
-      "allowInRack64": false
-    },
-    {
-      "id": "fluidsynth-hook",
-      "backend": "tier_s",
-      "source": "src/services/plugin/TierSNativeEngines.h",
-      "maxVoices": 32,
-      "preloadRangeKiB": [
-        16,
-        32
+      "standard": "sp16plugins SPEC 0.2",
+      "source": "src/plugin/clap/HostImpl.h",
+      "customScreen": "org.sixteen.screen/1 & org.sixteen.screen-host/2",
+      "presetsModule": "src/presets/PresetFiles.h",
+      "adapters": [
+        "src/plugin/adapters/PluginInstrument.h",
+        "src/plugin/adapters/PluginEffect.h"
       ],
-      "allowInRack64": false
-    },
-    {
-      "id": "sfizz-hook",
-      "backend": "tier_s",
-      "source": "src/services/plugin/TierSNativeEngines.h",
-      "maxVoices": 32,
-      "preloadRangeKiB": [
-        16,
-        32
-      ],
-      "allowInRack64": false
+      "scanner": "src/plugin/scan/Scanner.h",
+      "zeroJuce": true
     }
   ],
   "zynCatalog": {
-    "catalogFile": "resources/plugins/zyn-catalog.json",
-    "pagesFile": "resources/plugins/zyn-ui-pages.json",
-    "pluginCount": 42,
-    "encoderPages": 574,
-    "encodersPerPage": 6,
-    "pathResolver": "src/services/plugin/ZynthianPathResolver.h",
-    "unshareRequired": false
+    "pluginsCount": 0,
+    "pagesCount": 0,
+    "plugins": [],
+    "note": "livesp16 v0.0.1 hosts external CLAP plugins (sp16plugins SPEC 0.2) via src/plugin/ and unified presets via src/presets/"
   },
   "screens": [
+    {
+      "id": "arranger",
+      "title": "ARRANGER",
+      "parent": "home",
+      "body": "RailContentMeter",
+      "component": "DataTable",
+      "source": "src/gui/screens/arranger/ArrangerScreen.cpp:563"
+    },
     {
       "id": "home",
       "title": "HOME",
       "parent": "",
+      "body": "ContentMeter",
       "component": "TrackTile",
-      "source": "src/ui/screens/home/HomeScreen.cpp"
-    },
-    {
-      "id": "track.menu",
-      "title": "TRACK MENU",
-      "parent": "home",
-      "component": "ModuleCard",
-      "source": "src/ui/screens/trackmenu/TrackMenuScreen.cpp"
-    },
-    {
-      "id": "trackSetting",
-      "title": "TRACK SETTING",
-      "parent": "home",
-      "component": "TrackTile",
-      "source": "src/ui/screens/tracksetting/TrackSettingScreen.cpp"
+      "source": "src/gui/screens/home/HomeScreen.cpp:189"
     },
     {
       "id": "mixer",
       "title": "MIXER",
       "parent": "home",
+      "body": "RailContentMeters2",
       "component": "ChannelStrip",
-      "source": "src/ui/screens/mixer/MixerScreen.cpp"
-    },
-    {
-      "id": "mixer.output",
-      "title": "OUTPUT SETTING",
-      "parent": "mixer",
-      "component": "OutputStrips",
-      "source": "src/ui/screens/output/OutputScreen.cpp"
-    },
-    {
-      "id": "mixer.busFx",
-      "title": "MASTER/SEND FX",
-      "parent": "mixer",
-      "component": "EffectPanel",
-      "source": "src/ui/screens/effects/EffectScreens.cpp"
+      "source": "src/gui/screens/mixer/MixerScreen.cpp:475"
     },
     {
       "id": "mixer.afs",
       "title": "ANALOG FILTER",
       "parent": "mixer",
+      "body": "Full",
       "component": "AfsProcessorPage",
-      "source": "src/ui/screens/mixer/afs/AfsProcessorScreen.cpp"
+      "source": "src/gui/screens/mixer/AfsProcessorScreen.cpp:118"
     },
     {
-      "id": "sceneManager",
-      "title": "SCENE MANAGER",
-      "parent": "home",
-      "component": "SceneManager",
-      "source": "src/ui/screens/scenemanager/SceneManagerScreen.cpp"
+      "id": "mixer.busFx",
+      "title": "MASTER/SEND FX",
+      "parent": "mixer",
+      "body": "Full",
+      "component": "EffectPanel",
+      "source": "src/gui/screens/effects/EffectScreens.cpp:677"
     },
     {
-      "id": "arranger",
-      "title": "ARRANGER",
-      "parent": "home",
-      "component": "DataTable",
-      "source": "src/ui/screens/arranger/ArrangerScreen.cpp"
-    },
-    {
-      "id": "scatter",
-      "title": "SCATTER",
-      "parent": "home",
-      "component": "ScatterPanel",
-      "source": "src/ui/screens/scatter/ScatterScreen.cpp"
+      "id": "mixer.output",
+      "title": "OUTPUT SETTING",
+      "parent": "mixer",
+      "body": "RailContentMeters2",
+      "component": "OutputStrips",
+      "source": "src/gui/screens/output/OutputScreen.cpp:351"
     },
     {
       "id": "project",
       "title": "PROJECT",
       "parent": "home",
+      "body": "Full",
       "component": "ProjectList",
-      "source": "src/ui/screens/project/ProjectScreen.cpp"
-    },
-    {
-      "id": "project.open",
-      "title": "OPEN PROJECT",
-      "parent": "project",
-      "component": "ProjectTable",
-      "source": "src/ui/screens/project/ProjectScreen.cpp"
+      "source": "src/gui/screens/project/ProjectScreen.cpp:711"
     },
     {
       "id": "project.delete",
       "title": "DELETE PROJECT",
       "parent": "project",
+      "body": "Full",
       "component": "ProjectTable",
-      "source": "src/ui/screens/project/ProjectScreen.cpp"
+      "source": "src/gui/screens/project/ProjectScreen.cpp:727"
+    },
+    {
+      "id": "project.importScene",
+      "title": "IMPORT SCENE",
+      "parent": "project",
+      "body": "Full",
+      "component": "ProjectTable",
+      "source": "src/gui/screens/project/ProjectScreen.cpp:735"
+    },
+    {
+      "id": "project.open",
+      "title": "OPEN PROJECT",
+      "parent": "project",
+      "body": "Full",
+      "component": "ProjectTable",
+      "source": "src/gui/screens/project/ProjectScreen.cpp:719"
     },
     {
       "id": "project.renderAudio",
       "title": "RENDER AUDIO",
       "parent": "project",
+      "body": "Grid",
       "component": "RenderAudio",
-      "source": "src/ui/screens/render/RenderScreen.cpp"
-    },
-    {
-      "id": "track.playback",
-      "title": "PLAYBACK",
-      "parent": "track.menu",
-      "component": "WaveformEditor",
-      "source": "src/ui/screens/playback/PlaybackScreen.cpp"
-    },
-    {
-      "id": "track.playback.setSlice",
-      "title": "SET SLICE",
-      "parent": "track.playback",
-      "component": "SliceEditor",
-      "source": "src/gui/screens/setslice/SetSliceScreen.cpp"
-    },
-    {
-      "id": "track.playback.setScale",
-      "title": "SET SCALE",
-      "parent": "track.playback",
-      "component": "ScaleMap",
-      "source": "src/ui/screens/setscale/SetScaleScreen.cpp"
-    },
-    {
-      "id": "track.setScaleMidi",
-      "title": "SET SCALE",
-      "parent": "track.menu",
-      "component": "ScaleMap",
-      "source": "src/ui/screens/setscale/SetScaleScreen.cpp"
-    },
-    {
-      "id": "track.ampEnvelope",
-      "title": "AMP ENVELOPE",
-      "parent": "track.menu",
-      "component": "EnvelopeEditor",
-      "source": "src/ui/screens/ampenvelope/AmpEnvelopeScreen.cpp"
-    },
-    {
-      "id": "track.lfo",
-      "title": "LFO",
-      "parent": "track.menu",
-      "component": "LfoGraph",
-      "source": "src/ui/screens/lfo/LfoScreen.cpp"
-    },
-    {
-      "id": "track.fx1",
-      "title": "FX1",
-      "parent": "track.menu",
-      "component": "EffectPanel",
-      "source": "src/ui/screens/effects/EffectScreens.cpp"
-    },
-    {
-      "id": "track.fx2",
-      "title": "FX2",
-      "parent": "track.menu",
-      "component": "EffectPanel",
-      "source": "src/ui/screens/effects/EffectScreens.cpp"
-    },
-    {
-      "id": "track.browse",
-      "title": "BROWSE",
-      "parent": "track.menu",
-      "component": "ListTable",
-      "source": "src/ui/screens/browse/BrowseScreen.cpp"
-    },
-    {
-      "id": "track.sequence",
-      "title": "SEQUENCE",
-      "parent": "track.menu",
-      "component": "StepGrid",
-      "source": "src/ui/screens/sequence/SequenceScreen.cpp"
-    },
-    {
-      "id": "track.motion",
-      "title": "MOTION",
-      "parent": "track.menu",
-      "component": "MotionEditor",
-      "source": "src/ui/screens/motion/MotionScreen.cpp"
-    },
-    {
-      "id": "track.nestedRack",
-      "title": "L2 RACK",
-      "parent": "track.menu",
-      "component": "NestedRackGrid",
-      "source": "src/ui/screens/rack/NestedRackScreen.cpp"
-    },
-    {
-      "id": "track.plugin",
-      "title": "PLUGIN",
-      "parent": "track.menu",
-      "component": "PluginPanel",
-      "source": "src/ui/screens/plugin/PluginScreen.cpp"
-    },
-    {
-      "id": "track.note",
-      "title": "MIDI NOTE",
-      "parent": "track.menu",
-      "component": "PianoKeyboard",
-      "source": "src/ui/screens/miditrack/MidiTrackScreen.cpp"
-    },
-    {
-      "id": "track.cc1",
-      "title": "MIDI CC1",
-      "parent": "track.menu",
-      "component": "CcCards",
-      "source": "src/ui/screens/miditrack/MidiTrackScreen.cpp"
-    },
-    {
-      "id": "track.cc2",
-      "title": "MIDI CC2",
-      "parent": "track.menu",
-      "component": "CcCards",
-      "source": "src/ui/screens/miditrack/MidiTrackScreen.cpp"
+      "source": "src/gui/screens/render/RenderScreen.cpp:455"
     },
     {
       "id": "sampling.edit",
       "title": "SAMPLING/EDIT",
       "parent": "track.menu",
+      "body": "RailMeterContent",
       "component": "SamplingEditor",
-      "source": "src/ui/screens/sampling/SamplingScreen.cpp"
+      "source": "src/gui/screens/sampling/SamplingEditScreen.cpp:626"
     },
     {
       "id": "sampling.live",
       "title": "LIVE SAMPLING",
       "parent": "track.menu",
+      "body": "RailMeterContent",
       "component": "RingView",
-      "source": "src/ui/screens/livesampling/LiveSamplingScreen.cpp"
+      "source": "src/gui/screens/sampling/LiveSamplingScreen.cpp:317"
     },
     {
-      "id": "utility",
-      "title": "UTILITY",
+      "id": "sceneManager",
+      "title": "SCENE MANAGER",
       "parent": "home",
+      "body": "RailContent",
+      "component": "SceneManager",
+      "source": "src/gui/screens/scenemanager/SceneManagerScreen.cpp:1226"
+    },
+    {
+      "id": "track.ampEnvelope",
+      "title": "AMP ENVELOPE",
+      "parent": "track.menu",
+      "body": "RailContent",
+      "component": "EnvelopeEditor",
+      "source": "src/gui/screens/ampenvelope/AmpEnvelopeScreen.cpp:286"
+    },
+    {
+      "id": "track.browse",
+      "title": "BROWSE",
+      "parent": "track.menu",
+      "body": "RailContent",
+      "component": "ListTable",
+      "source": "src/gui/screens/browse/BrowseScreen.cpp:418"
+    },
+    {
+      "id": "track.cc1",
+      "title": "MIDI CC1",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "CcCards",
+      "source": "src/gui/screens/miditrack/MidiTrackScreen.cpp:285"
+    },
+    {
+      "id": "track.cc2",
+      "title": "MIDI CC2",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "CcCards",
+      "source": "src/gui/screens/miditrack/MidiTrackScreen.cpp:293"
+    },
+    {
+      "id": "track.fx1",
+      "title": "FX1",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "EffectPanel",
+      "source": "src/gui/screens/effects/EffectScreens.cpp:661"
+    },
+    {
+      "id": "track.fx2",
+      "title": "FX2",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "EffectPanel",
+      "source": "src/gui/screens/effects/EffectScreens.cpp:669"
+    },
+    {
+      "id": "track.lfo",
+      "title": "LFO",
+      "parent": "track.menu",
+      "body": "RailContent",
+      "component": "LfoGraph",
+      "source": "src/gui/screens/lfo/LfoScreen.cpp:291"
+    },
+    {
+      "id": "track.menu",
+      "title": "TRACK MENU",
+      "parent": "home",
+      "body": "Full",
+      "component": "ModuleCard",
+      "source": "src/gui/screens/trackmenu/TrackMenuScreen.cpp:857"
+    },
+    {
+      "id": "track.motion",
+      "title": "MOTION",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "MotionEditor",
+      "source": "src/gui/screens/motion/MotionScreen.cpp:760"
+    },
+    {
+      "id": "track.note",
+      "title": "MIDI NOTE",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "PianoKeyboard",
+      "source": "src/gui/screens/miditrack/MidiTrackScreen.cpp:277"
+    },
+    {
+      "id": "track.playback",
+      "title": "PLAYBACK",
+      "parent": "track.menu",
+      "body": "RailContent",
+      "component": "WaveformEditor",
+      "source": "src/gui/screens/playback/PlaybackScreen.cpp:295"
+    },
+    {
+      "id": "track.playback.setScale",
+      "title": "SET SCALE",
+      "parent": "track.playback",
+      "body": "RailContent",
+      "component": "ScaleMap",
+      "source": "src/gui/screens/setscale/SetScaleScreen.cpp:113"
+    },
+    {
+      "id": "track.playback.setSlice",
+      "title": "SET SLICE",
+      "parent": "track.playback",
+      "body": "RailContent",
+      "component": "SliceEditor",
+      "source": "src/gui/screens/setslice/SetSliceScreen.cpp:439"
+    },
+    {
+      "id": "track.plugin",
+      "title": "PLUGIN",
+      "parent": "track.menu",
+      "body": "Full",
+      "component": "PluginPage",
+      "source": "src/gui/screens/plugin/PluginPageScreen.cpp:370"
+    },
+    {
+      "id": "track.sequence",
+      "title": "SEQUENCE",
+      "parent": "track.menu",
+      "body": "Grid",
+      "component": "StepGrid",
+      "source": "src/gui/screens/sequence/SequenceScreen.cpp:458"
+    },
+    {
+      "id": "track.setScaleMidi",
+      "title": "SET SCALE",
+      "parent": "track.menu",
+      "body": "RailContent",
+      "component": "ScaleMap",
+      "source": "src/gui/screens/setscale/SetScaleScreen.cpp:121"
+    },
+    {
+      "id": "trackSetting",
+      "title": "TRACK SETTING",
+      "parent": "home",
+      "body": "ContentMeter",
+      "component": "TrackTile",
+      "source": "src/gui/screens/tracksetting/TrackSettingScreen.cpp:20"
+    },
+    {
+      "id": "utility.audio",
+      "title": "AUDIO",
+      "parent": "utility",
+      "body": "Full",
       "component": "SettingsList",
-      "source": "src/ui/screens/utility/Utility.cpp"
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
     },
     {
-      "id": "utility.status",
-      "title": "SYSTEM STATUS",
+      "id": "utility.audio",
+      "title": "AUDIO",
       "parent": "utility",
-      "component": "SystemStatusView",
-      "source": "src/ui/screens/diag/SystemStatusScreen.cpp"
-    },
-    {
-      "id": "utility.controllers",
-      "title": "CONTROLLERS",
-      "parent": "utility",
-      "component": "ControllersPage",
-      "source": "src/ui/screens/controllers/ControllerPages.cpp"
-    },
-    {
-      "id": "utility.keyboardMap",
-      "title": "KEYBOARD MAP",
-      "parent": "utility",
-      "component": "KeyboardMapPage",
-      "source": "src/ui/screens/controllers/ControllerPages.cpp"
-    },
-    {
-      "id": "utility.touchStrip.user1",
-      "title": "TOUCH STRIP SETTING (USER1)",
-      "parent": "utility",
-      "component": "TouchStripSetting",
-      "source": "src/ui/screens/touchstrip/TouchStripScreen.cpp"
-    },
-    {
-      "id": "utility.touchStrip.user2",
-      "title": "TOUCH STRIP SETTING (USER2)",
-      "parent": "utility",
-      "component": "TouchStripSetting",
-      "source": "src/ui/screens/touchstrip/TouchStripScreen.cpp"
-    },
-    {
-      "id": "utility.channelMapIn",
-      "title": "CHANNEL MAPPING (MIDI IN)",
-      "parent": "utility",
+      "body": "Full",
       "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
-    },
-    {
-      "id": "utility.channelMapOut",
-      "title": "CHANNEL MAPPING (MIDI OUT)",
-      "parent": "utility",
-      "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
-    },
-    {
-      "id": "utility.midiPorts",
-      "title": "MIDI PORTS",
-      "parent": "utility",
-      "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
     },
     {
       "id": "utility.audioDevice",
       "title": "AUDIO DEVICE",
-      "parent": "utility",
+      "parent": "utility.audio",
+      "body": "Full",
       "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
+      "source": "src/gui/screens/utility/SettingsList.cpp:1431"
     },
     {
-      "id": "utility.outputMap",
-      "title": "OUTPUT CHANNEL MAP",
-      "parent": "utility",
+      "id": "utility.channelMapIn",
+      "title": "CHANNEL MAPPING (MIDI IN)",
+      "parent": "utility.midi",
+      "body": "Full",
       "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
+      "source": "src/gui/screens/utility/SettingsList.cpp:1428"
+    },
+    {
+      "id": "utility.channelMapOut",
+      "title": "CHANNEL MAPPING (MIDI OUT)",
+      "parent": "utility.midi",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1429"
+    },
+    {
+      "id": "utility.controllers",
+      "title": "CONTROLLERS",
+      "parent": "utility.midi",
+      "body": "Full",
+      "component": "ControllersPage",
+      "source": "src/gui/screens/controllers/ControllerPages.cpp:476"
+    },
+    {
+      "id": "utility.display",
+      "title": "DISPLAY",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.display",
+      "title": "DISPLAY",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
+    },
+    {
+      "id": "utility.info",
+      "title": "INFORMATION",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.info",
+      "title": "INFORMATION",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
+    },
+    {
+      "id": "utility.keyboardMap",
+      "title": "KEYBOARD MAP",
+      "parent": "utility.system",
+      "body": "Full",
+      "component": "KeyboardMapPage",
+      "source": "src/gui/screens/controllers/ControllerPages.cpp:484"
     },
     {
       "id": "utility.library",
       "title": "LIBRARY LOCATIONS",
-      "parent": "utility",
+      "parent": "utility.system",
+      "body": "Full",
       "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
+      "source": "src/gui/screens/utility/SettingsList.cpp:1433"
+    },
+    {
+      "id": "utility.midi",
+      "title": "MIDI",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.midi",
+      "title": "MIDI",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
+    },
+    {
+      "id": "utility.midiPorts",
+      "title": "MIDI PORTS",
+      "parent": "utility.midi",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1430"
+    },
+    {
+      "id": "utility.outputMap",
+      "title": "OUTPUT CHANNEL MAP",
+      "parent": "utility.audio",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1432"
+    },
+    {
+      "id": "utility.pads",
+      "title": "PADS & STRIP",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.pads",
+      "title": "PADS & STRIP",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
+    },
+    {
+      "id": "utility.playback",
+      "title": "PLAYBACK",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.playback",
+      "title": "PLAYBACK",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
+    },
+    {
+      "id": "utility.sync",
+      "title": "SYNC",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.sync",
+      "title": "SYNC",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
+    },
+    {
+      "id": "utility.system",
+      "title": "SYSTEM",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1418"
+    },
+    {
+      "id": "utility.system",
+      "title": "SYSTEM",
+      "parent": "utility",
+      "body": "Full",
+      "component": "SettingsList",
+      "source": "src/gui/screens/utility/SettingsList.cpp:1427"
     },
     {
       "id": "utility.touchCalibration",
-      "title": "TOUCH CALIBRATION",
-      "parent": "utility",
-      "component": "TouchCalibrationView",
-      "source": "src/ui/screens/utility/SubPages.cpp"
+      "title": "TOUCH PANEL CALIBRATION",
+      "parent": "utility.display",
+      "body": "Full",
+      "component": "TouchCalibration",
+      "source": "src/gui/screens/touchcal/TouchCalibrationScreen.cpp:108"
     },
     {
-      "id": "utility.proDjLink",
-      "title": "PRO DJ LINK / ABLETON LINK",
-      "parent": "utility",
-      "component": "SettingsList",
-      "source": "src/ui/screens/utility/SubPages.cpp"
+      "id": "utility.touchStrip.user1",
+      "title": "TOUCH STRIP SETTING (USER1)",
+      "parent": "utility.pads",
+      "body": "RailContent",
+      "component": "TouchStripSetting",
+      "source": "src/gui/screens/touchstrip/TouchStripScreen.cpp:296"
+    },
+    {
+      "id": "utility.touchStrip.user2",
+      "title": "TOUCH STRIP SETTING (USER2)",
+      "parent": "utility.pads",
+      "body": "RailContent",
+      "component": "TouchStripSetting",
+      "source": "src/gui/screens/touchstrip/TouchStripScreen.cpp:304"
     }
   ],
   "popups": [
     {
-      "id": "bpmQuantize",
-      "kind": "Modal",
-      "title": "BPM/QUANTIZE",
-      "source": "src/ui/screens/bpmquantize/BpmQuantizeScreen.cpp"
-    },
-    {
-      "id": "fx.select",
-      "kind": "Grid",
-      "title": "SELECT FX",
-      "source": "src/ui/screens/effects/EffectScreens.cpp"
-    },
-    {
-      "id": "track.type",
-      "kind": "List",
-      "title": "TRACK TYPE",
-      "source": "src/ui/screens/trackmenu/TrackMenuScreen.cpp"
-    },
-    {
-      "id": "track.midiChannel",
-      "kind": "List",
-      "title": "SELECT CH",
-      "source": "src/ui/screens/miditrack/MidiTrackScreen.cpp"
-    },
-    {
-      "id": "midi.bankSelect",
-      "kind": "Setting",
-      "title": "BANK SELECT",
-      "source": "src/ui/screens/miditrack/MidiTrackScreen.cpp"
-    },
-    {
-      "id": "midi.progChange",
-      "kind": "Setting",
-      "title": "PROG CHANGE",
-      "source": "src/ui/screens/miditrack/MidiTrackScreen.cpp"
-    },
-    {
       "id": "as1.bankSelect",
-      "kind": "List",
       "title": "BANK SELECT",
-      "source": "src/ui/screens/miditrack/As1Popups.cpp"
+      "source": "src/gui/popups/TrackPopups.cpp:252"
     },
     {
       "id": "as1.progChange",
-      "kind": "List",
       "title": "PROG CHANGE",
-      "source": "src/ui/screens/miditrack/As1Popups.cpp"
+      "source": "src/gui/popups/TrackPopups.cpp:253"
+    },
+    {
+      "id": "bpmQuantize",
+      "title": "BPM/QUANTIZE",
+      "component": "BpmQuantizePanel",
+      "source": "src/gui/screens/bpmquantize/BpmQuantizeScreen.cpp:351"
+    },
+    {
+      "id": "browse.filterType",
+      "title": "FILTER TYPE",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:382"
+    },
+    {
+      "id": "browse.setting",
+      "title": "SETTING",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:383"
+    },
+    {
+      "id": "env.setting",
+      "title": "SETTING",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:377"
+    },
+    {
+      "id": "fx.select",
+      "title": "SELECT FX",
+      "source": "src/gui/popups/FxSelect.cpp:179"
+    },
+    {
+      "id": "fx.pluginSelect",
+      "title": "SELECT EFFECT PLUGIN",
+      "source": "src/gui/popups/FxSelect.cpp:181"
+    },
+    {
+      "id": "lfo.destination",
+      "title": "DESTINATION",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:380"
+    },
+    {
+      "id": "lfo.setting",
+      "title": "SETTING",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:378"
+    },
+    {
+      "id": "lfo.shape",
+      "title": "SHAPE",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:376"
+    },
+    {
+      "id": "midi.bankSelect",
+      "title": "BANK SELECT",
+      "source": "src/gui/popups/TrackPopups.cpp:250"
+    },
+    {
+      "id": "midi.progChange",
+      "title": "PROG CHANGE",
+      "source": "src/gui/popups/TrackPopups.cpp:251"
+    },
+    {
+      "id": "midi.scale.type",
+      "title": "SCALE",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:375"
+    },
+    {
+      "id": "motion.addParameter",
+      "title": "ADD PARAMETER",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:381"
     },
     {
       "id": "plugin.select",
-      "kind": "List",
       "title": "SELECT PLUGIN",
-      "source": "src/ui/screens/plugin/PluginScreen.cpp"
+      "source": "src/gui/popups/TrackPopups.cpp:254"
     },
     {
       "id": "plugin.presets",
-      "kind": "List",
       "title": "PRESETS",
-      "source": "src/ui/screens/plugin/PluginScreen.cpp"
+      "source": "src/gui/screens/plugin/PluginPresets.cpp:19"
     },
     {
-      "id": "plugin.zss",
-      "kind": "List",
-      "title": "IMPORT .ZSS",
-      "source": "src/ui/screens/plugin/PluginScreen.cpp"
+      "id": "sampling.discard",
+      "title": "Unsaved recording",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:384"
     },
     {
-      "id": "plugin.midifx",
-      "kind": "List",
-      "title": "MIDI FX CHAIN",
-      "source": "src/ui/screens/plugin/PluginScreen.cpp"
+      "id": "sampling.editList",
+      "title": "EDIT",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:385"
     },
     {
-      "id": "plugin.sidechain",
-      "kind": "List",
-      "title": "SIDECHAIN",
-      "source": "src/ui/screens/plugin/PluginScreen.cpp"
+      "id": "sampling.saveSelection",
+      "title": "SAVE SELECTION",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:386"
+    },
+    {
+      "id": "sampling.source",
+      "title": "SAMPLING SOURCE",
+      "source": "src/gui/popups/SourcePopup.cpp:508"
+    },
+    {
+      "id": "scale.type",
+      "title": "SCALE",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:374"
+    },
+    {
+      "id": "slice.grid",
+      "title": "GRID SLICE",
+      "source": "src/gui/popups/TrackScreenPopups.cpp:379"
+    },
+    {
+      "id": "track.midiChannel",
+      "title": "SELECT CH",
+      "source": "src/gui/popups/TrackPopups.cpp:249"
+    },
+    {
+      "id": "track.source",
+      "title": "THRU SOURCE",
+      "source": "src/gui/popups/SourcePopup.cpp:507"
+    },
+    {
+      "id": "track.type",
+      "title": "TRACK TYPE",
+      "source": "src/gui/popups/TrackPopups.cpp:248"
+    },
+    {
+      "id": "utility.channelMapReset.in",
+      "title": "CHANNEL MAPPING RESET",
+      "source": "src/gui/popups/UtilityPopups.cpp:193"
+    },
+    {
+      "id": "utility.channelMapReset.out",
+      "title": "CHANNEL MAPPING RESET",
+      "source": "src/gui/popups/UtilityPopups.cpp:195"
+    },
+    {
+      "id": "utility.controllers.learnControl",
+      "title": "LOGICAL CONTROL",
+      "source": "src/gui/popups/UtilityPopups.cpp:207"
+    },
+    {
+      "id": "utility.controllers.profile",
+      "title": "PROFILE",
+      "source": "src/gui/popups/UtilityPopups.cpp:205"
+    },
+    {
+      "id": "utility.library.add",
+      "title": "ADD LOCATION",
+      "source": "src/gui/popups/UtilityPopups.cpp:197"
+    },
+    {
+      "id": "utility.library.remove",
+      "title": "LIBRARY LOCATIONS",
+      "source": "src/gui/popups/UtilityPopups.cpp:199"
+    },
+    {
+      "id": "utility.touchStrip.delete",
+      "title": "DELETE",
+      "source": "src/gui/popups/UtilityPopups.cpp:203"
     },
     {
       "id": "utility.touchStrip.pitchRange",
-      "kind": "List",
       "title": "TOUCH STRIP SETTING (PITCH RANGE)",
-      "source": "src/ui/screens/touchstrip/PitchRange.cpp"
+      "source": "src/gui/popups/PitchRange.cpp:80"
+    },
+    {
+      "id": "utility.touchStrip.select",
+      "title": "SELECT PARAMETER",
+      "source": "src/gui/popups/UtilityPopups.cpp:201"
     }
   ],
   "fileFormats": [
     {
       "id": "sixteen",
       "extension": ".sixteen",
-      "codec": "NativeCodec",
-      "schemaVersion": 5,
+      "codec": "services::store::Bundle / ModelCodec / AtomicWriter",
+      "bundleFormat": "freesp16-bundle",
+      "bundleSchema": 1,
+      "projectSchema": 1,
+      "sceneSchema": 1,
       "mode": "read-write",
-      "source": "src/services/store/NativeCodec.h"
+      "source": "src/services/store/Bundle.h"
+    },
+    {
+      "id": "sp16-preset",
+      "extension": ".preset",
+      "codec": "presets::PresetFiles",
+      "standard": "sp16plugins SPEC 8.3",
+      "schemaVersion": 1,
+      "mode": "read-write",
+      "source": "src/presets/PresetFiles.h"
     },
     {
       "id": "sp16-prj",
       "extension": ".prj",
-      "codec": "Sp16ProjectCodec / Sp16ExportCodec",
-      "mode": "read-write-flagged",
-      "source": "src/services/interop/sp16/Sp16Import.h"
-    },
-    {
-      "id": "zynthian-zss",
-      "extension": ".zss",
-      "codec": "ZssImporter",
-      "maxBytes": 4194304,
-      "mode": "read-only",
-      "source": "src/services/interop/ZssImporter.h"
-    },
-    {
-      "id": "midnam",
-      "extension": ".midnam",
-      "codec": "MidnamParser",
-      "maxBytes": 1048576,
-      "mode": "read-only",
-      "source": "src/services/plugin/MidnamParser.h"
-    },
-    {
-      "id": "flac",
-      "extension": ".flac",
-      "codec": "dr_flac (MIT)",
-      "mode": "read-only",
-      "source": "src/services/library/AudioFile.h"
+      "codec": "services::interop::sp16 (Importer / Exporter / ValueTreeCodec)",
+      "importerVersion": 3,
+      "mode": "read-write",
+      "source": "src/services/interop/sp16/Importer.h"
     },
     {
       "id": "wav-aiff",
       "extension": ".wav/.aif/.aiff/.aifc",
-      "codec": "AudioFile / Decoder",
-      "mode": "read-write-wav",
+      "codec": "services::library::AudioFile / Decoder / WavWriter",
+      "mode": "read-decode-write-wav",
       "source": "src/services/library/AudioFile.h"
     }
   ],
@@ -1014,17 +1394,22 @@
     {
       "id": "H-05",
       "severity": "CRITICAL",
-      "rule": "Never read() /dev/gpiodrv pins {5,93,126,133,134}; Imx6AnalogLoop opens O_WRONLY and caches lastRouting_/lastLimiter_ in RAM."
+      "rule": "Never read() /dev/gpiodrv pins {5, 93, 126, 133, 134, 159} (pin 93 = SABRESD_POWER_OFF instant power-cut; pin 159 = GPIO5_IO31 XREADY2 -EFAULT); Imx6AnalogLoop opens O_WRONLY | O_CLOEXEC and caches RAM shadows."
     },
     {
       "id": "ERR-11",
-      "severity": "HIGH",
+      "severity": "CRITICAL",
       "rule": "Hold GPIO5_IO05 (pin 133, SEL_xDSF/THRU) at 0 permanently via CodecMap::filterSelectLevel() and Imx6AnalogLoop::setRouting() (1 is Factory Audio Test Mode); toggle Prophet-6 active/bypass digitally in AnalogFilterSlot."
+    },
+    {
+      "id": "ERR-12",
+      "severity": "CRITICAL",
+      "rule": "Use base::os::lockCurrentMemory() (mlockall(MCL_CURRENT) / surgical mlock excluding 8 MiB thread stacks; 0 swap) in Imx6Tuning::apply() and CodecGroup::start(); MCL_FUTURE pre-faults DMA/GPU VMAs before Vivante galcore remap_pfn_range(), causing kernel BUG_ON and permanent mmap_sem D-state deadlock on Linux 3.0.101."
     },
     {
       "id": "INV-MS-BL",
       "severity": "CRITICAL",
-      "rule": "Imx6Display::isUnsafeBacklightPath() refuses /backlight virtual sysfs nodes (Kernel Oops do_DataAbort); use /sys/class/backlight/pwm-backlight.1 exclusively."
+      "rule": "Canonical interface is /dev/backlight (156:0) ioctl(0x40047000) {0x13, 0x2c, 0x5b, 0x9e, 0xf8} disambiguated from /dev/din_midi (155:0) via fstat() major:minor; Imx6Display::isUnsafeBacklightPath() blocks /sys/class/backlight/backlight* (immediate do_DataAbort Kernel Oops), with pwm-backlight.1 fallback only on ENOENT."
     },
     {
       "id": "INV-MS-WDG",
@@ -1033,38 +1418,28 @@
     },
     {
       "id": "DSI-DEADLOCK",
-      "severity": "HIGH",
-      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process, negotiate MMAP_INTERLEAVED with snd_pcm_hw_params_any() RW_INTERLEAVED fallback, keep isPairSilent/sendWasSilent_ writing zeros so SSI3 clocks never stop, set playback prefillPeriods=periods-1 (512 frames/11.6 ms), silence_threshold=0 & silence_size=boundary (EP085_Main_R 0x0058eea0), lockCurrentMemory() before audio thread spawn, lastCap_[4] 32-sample capture-gap fade-to-zero, Bootstrap adopt(Role::Ui) on Core 0 (nice -2) off Core 1 + Role::Dsp Core 3 (SCHED_FIFO 79), and stop strictly in return_->send_->lineIn_->phones_->main_ order."
+      "severity": "CRITICAL",
+      "rule": "RED-09: Never snd_pcm_link() SSI1/SSI2/SSI3 in CodecGroup; open main_, phones_, lineIn_, send_, return_ unlinked in one process (128x3 factory default H-2, raw S24_LE on SSI2/SSI3, MMAP_INTERLEAVED with RW_INTERLEAVED fallback, CODECMAP_NEON, silent FilterSend zero-feed, 32-sample de-click) and close strictly slave-first: return_->send_->lineIn_->phones_->main_."
     },
     {
       "id": "RED-01",
       "severity": "HIGH",
-      "rule": "Enable AudioTopology::invertAnalogReturn -> ExternalLoop::setInvertReturn() (-retL/-retR 180 deg negate), calibrate CodecOptions sendGain=0.5f (-6.02 dB) & returnGain=2.1672f (+6.70 dB for -0.697 dB Prophet-6 --dsi-probe v2 loss at DAC=4, filter_send_gain/filter_return_gain), forward analogLoopLatencyFrames=804 via Engine::prepare to AnalogFilterSlot::setLoopLatencyFrames() for latency-primed clickless crossfade (Prime 16 blocks/1024 frames, 256-sample CrossfadeIn/Out, 128-sample send ramp), measure lag via PING LOOP, apply Mixer PDC and 50 ms DAC7811 slew [4..3276]."
+      "rule": "Enable AudioTopology::invertAnalogReturn -> ExternalLoop::setInvertReturn() (-retL/-retR 180 deg negate), calibrate CodecOptions sendGain=0.5f (-6.02 dB) & returnGain=2.1672f (+6.70 dB, superseding upstream 399e516 2.0f), forward analogLoopLatencyFrames=804 for 16-block prime + 256-sample crossfade, keep minimal-indispensable-delay design without forced Mixer PDC rings, and drive DAC7811 [4..3276] via LUT 0x0085d450 + 50 ms IIR slew."
     },
     {
       "id": "RED-02",
       "severity": "HIGH",
-      "rule": "Default imx6 to RenderBackend::Gles2 (with Soft fallback and instant Loop::Loop() frame 0 splash) <= 9.64 MiB <= SZ_16M; GlesRenderer uses 3-slot VBO ring (64..256 KiB/slot <= 768 KiB inside SZ_16M, GL_STREAM_DRAW, vbo=3/vbo=off, deleteBuffers, dual fallback); Imx6Display::restore() unconditionally memset(0)s /dev/fb0, FBIOPAN_DISPLAY(0,0), and FBIO_WAITFORVSYNC."
-    },
-    {
-      "id": "ERR-12",
-      "severity": "CRITICAL",
-      "rule": "Use base::os::lockCurrentMemory() (mlockall(MCL_CURRENT) only; 0 swap) in Imx6Tuning::apply(); MCL_FUTURE pre-faults DMA/GPU VMAs before Vivante galcore remap_pfn_range(), causing kernel BUG_ON and permanent mmap_sem D-state deadlock on Linux 3.0.101."
-    },
-    {
-      "id": "CDC-SPI-32",
-      "severity": "MEDIUM",
-      "rule": "CdcStrip kStripSteps configures {kReqSetBits=32, kReqSetBytes=4, kReqSetInterval=3} matching EP085_Main_R CdcImpl_initSpi @ 0x00384364 without kReqStripReset (removes 2000 ms kernel msleep stall); ribbon.applyTo defaults to 1 (SELECTED)."
-    },
-    {
-      "id": "BOOTMENU-EXIT",
-      "severity": "HIGH",
-      "rule": "Return to bootmenu via UTILITY > SYSTEM 'EXIT TO BOOTMENU' or SHIFT+USB STOP held 1500 ms (kBootmenuExitHoldMs) when BOOTMENU_STICK is set; Imx6Storage::eject() refuses unmounting BOOTMENU_STICK."
+      "rule": "Default imx6 to RenderBackend::Gles2 (3-slot VBO ring <= 768 KiB inside SZ_16M, Soft fallback); Imx6Display::restore() clears /dev/fb0, calls FBIOPAN_DISPLAY(0, 0), and waits for FBIO_WAITFORVSYNC."
     },
     {
       "id": "RED-08",
       "severity": "HIGH",
-      "rule": "Set FPSCR.FZ|DN per thread on Audio & OfflineEngine workers; wrap plugin process() in ScopedVfpFtzGuard; decimate LoadMeter when CPU view hidden."
+      "rule": "Enforce FPSCR.FZ | FPSCR.DN ((1u << 24) | (1u << 25) = 0x63000010) on all RT/DSP worker threads and external CLAP plugin boundaries."
+    },
+    {
+      "id": "CDC-SPI-32",
+      "severity": "HIGH",
+      "rule": "CdcStrip kStripSteps configures {32 bpw, 4 bytes, 3 ms} without CDC_IOC_WR_RESET (0x40017006, 2000 ms blocking kernel msleep stall)."
     },
     {
       "id": "TOUCH-TS0",
@@ -1074,17 +1449,37 @@
     {
       "id": "POWER-RX5",
       "severity": "HIGH",
-      "rule": "Power switch is RX[5] bit 4 active-LOW (ignore RX[62]); HardMute TX[102] + Standby ACK TX[103]."
+      "rule": "Power switch is RX[5] bit 4 active-LOW (ignore RX[62]); StandbyHandoff verifies writes (H-1 atomic FAT32 + EROFS, H-9 eMMC < 256 MB RO guard), writes BOOTMENU_STANDBY_READY receipt, sets TX[102] HardMute, drains ALSA/fb0, and exits rc=76 for bootmenu 1.3.0 (or Trap C >= 12 ms TX[103] flush + FAT32 remount-ro standalone)."
+    },
+    {
+      "id": "USB-MASS-STORAGE",
+      "severity": "HIGH",
+      "rule": "UsbGadget switches USB-B (IC4100 S2R72V27) g_midi2 <-> g_mass_storage2 (USB MASS STORAGE MODE) only when !hostConfigured() and transport stopped, restoring g_midi2 cleanly."
+    },
+    {
+      "id": "BOOTMENU-EXIT",
+      "severity": "HIGH",
+      "rule": "Return to bootmenu via UTILITY > SYSTEM 'EXIT TO BOOTMENU' or SHIFT+USB STOP (1500 ms); Imx6Storage::eject() refuses unmounting BOOTMENU_STICK."
     },
     {
       "id": "SPI-LED-CLAMP",
       "severity": "MEDIUM",
-      "rule": "Clamp subucom_spi RGB LED channels TX[1..96] strictly to 0..74."
+      "rule": "Clamp subucom_spi RGB LED channels TX[1..96] strictly to 0..74 and TX[110] to 1..4."
     },
     {
       "id": "ABI-SOFTFP",
       "severity": "HIGH",
-      "rule": "Build armel softfp <= GLIBC_2.13 with APP_LINK_X11=OFF, static libstdc++/libgcc, and 0 Tag_ABI_VFP_args."
+      "rule": "Build armel softfp <= GLIBC_2.13 (0% JUCE, 0 X11/GL DT_NEEDED, static libstdc++/libgcc, 0 Tag_ABI_VFP_args)."
+    },
+    {
+      "id": "OLA-1.5-HARDENING",
+      "severity": "INFO",
+      "rule": "Ola 1.5 H-1..H-10: atomic FAT32/EROFS (H-1), 128x3 imx6 buffer (H-2), LIVESP16_DEV_MODE=0 precedence (H-3), CI -O2/-O3 + ASan/UBSan + qemu-arm + <=10% bench gates (H-4), Megasonda D6 SYS_sched_setscheduler (H-5), /tmp/livesp16/telemetry.json + OFF/DSP/CPU/BOTH selector (H-6), ForkJoin maskB==0 idle-skip (H-7), ATLAS-SYNC v0.0.1 (H-8), eMMC <256 MB RO guard (H-9), 0% JUCE .gitignore (H-10)."
+    },
+    {
+      "id": "SP16-HAL-FOLLOWUP",
+      "severity": "INFO",
+      "rule": "Optional follow-up migration path (ADR-026): route src/platform/imx6/ hardware calls through universal projects/sp16-hal/ (libsp16_hal.a / sp16::hal)."
     },
     {
       "id": "INV-FW-03",
@@ -1093,26 +1488,22 @@
     }
   ],
   "network": {
-    "service": "services::net::ProDjLinkService",
-    "source": "src/services/net/ProDjLinkService.h",
+    "service": "pdjl::ProDjLinkListener",
+    "source": "src/sync/ProDjLink.h",
     "interface": "eth0",
     "phy": "IC2602 LAN8720A-CP (100Base-TX RMII)",
     "family": "AF_INET",
+    "mode": "passive-listener-only",
     "ports": {
-      "keepalive": 50000,
+      "announce": 50000,
       "beat": 50001,
-      "status": 50002,
-      "abletonLink": 20808
+      "status": 50002
     },
+    "abletonLink": "future_roadmap",
     "limits": {
-      "rcvBufBytes": 65536,
-      "maxPacketsPer5Ms": 200,
-      "bpmRange": [
-        40,
-        220
-      ],
-      "syncGuardRatio": 0.15,
-      "maxPeers": 4
+      "maxDevices": 8,
+      "lossTimeoutNs": 2000000000,
+      "forgetTimeoutNs": 10000000000
     }
   },
   "workflows": [

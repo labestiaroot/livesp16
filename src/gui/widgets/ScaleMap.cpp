@@ -4,6 +4,7 @@
 #include "gui/theme/Theme.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace gui
@@ -22,37 +23,47 @@ float flash(double nowMs, double sinceMs) noexcept // pad-flash: 1 → 0 over mo
 }
 } // namespace
 
-RectF ScaleMap::windowFrame() noexcept
+namespace sc = ::params::display::scales;
+constexpr int kRows = sc::kMapDegrees / ScaleMap::kColumns;
+
+RectF ScaleMap::cell(int degree) noexcept
 {
-    const float wy = kY + static_cast<float>(kBaseRow - 3) * kPitch;
-    return {kX - 4, wy - 4, 4 * kCellW + 3 * kGap + 8, 4 * kPitch + 4};
+    const int i = degree - sc::kMinWindow, r = kRows - 1 - i / kColumns, c = i % kColumns;
+    return {kX + static_cast<float>(c) * (kCellW + kGap), kY + static_cast<float>(r) * kPitch, kCellW, kCellH};
+}
+
+int ScaleMap::degreeAt(float x, float y) noexcept
+{
+    const int c = static_cast<int>(std::floor((x - kX) / (kCellW + kGap)));
+    const int r = static_cast<int>(std::floor((y - kY) / kPitch));
+    if (c < 0 || c >= kColumns || r < 0 || r >= kRows)
+        return sc::kNoDegree;
+    return sc::kMinWindow + (kRows - 1 - r) * kColumns + c;
 }
 
 void ScaleMap::draw(DrawList& dl, const UiContext& ctx, const ScaleMapModel& m)
 {
     const auto& p = ctx.palette;
     dl.fill(kPanel, p.surface1, tk::radiusM);
-    const int n = params::display::scales::degreeCount(m.mask);
+    const int n = sc::degreeCount(m.mask);
     const float f = flash(ctx.nowMs, m.flashSinceMs);
-    for (int r = 0; r < 16; ++r) // lint-ok: the 16 rows of the degree map
-        for (int c = 0; c < 4; ++c)
-        {
-            const int d = (kBaseRow - r) * 4 + c + params::display::scales::kPads * m.area;
-            const RectF cell{kX + static_cast<float>(c) * (kCellW + kGap), kY + static_cast<float>(r) * kPitch, kCellW,
-                             kCellH};
-            if (d == m.selectedDegree)
-                dl.fill(cell, p.text1, tk::radiusXs);
-            else if (floorMod(d, n) == 0)
-                dl.fill(cell, m.colour, tk::radiusXs);
-            else
-                dl.fill(cell, theme::withOpacity(m.colour, 0.35f), tk::radiusXs);
-            if (d == 0) // the root's dog-ear
-                for (int k = 0; k < 8; ++k)
-                    dl.fill({cell.x, cell.y + static_cast<float>(k), 8.0f - static_cast<float>(k), 1}, p.accent);
-            if (d == m.flashDegree && f > 0)
-                dl.fill(cell, theme::withOpacity(p.text1, 0.6f * f), tk::radiusXs);
-        }
-    dl.stroke(windowFrame(), p.text1, 2, tk::radiusS);
+    for (int d = sc::kMinWindow; d < sc::kMinWindow + sc::kMapDegrees; ++d)
+    {
+        const RectF cell = ScaleMap::cell(d);
+        if (d == m.selectedDegree)
+            dl.fill(cell, p.text1, tk::radiusXs);
+        else if (floorMod(d, n) == 0)
+            dl.fill(cell, m.colour, tk::radiusXs);
+        else
+            dl.fill(cell, theme::withOpacity(m.colour, 0.35f), tk::radiusXs);
+        if (d == 0) // the root's dog-ear
+            for (int k = 0; k < 8; ++k)
+                dl.fill({cell.x, cell.y + static_cast<float>(k), 8.0f - static_cast<float>(k), 1}, p.accent);
+        if (d == m.flashDegree && f > 0)
+            dl.fill(cell, theme::withOpacity(p.text1, 0.6f * f), tk::radiusXs);
+        if (d >= m.area && d < m.area + sc::kPads) // the pads' degrees
+            dl.stroke(cell, p.text1, 2, tk::radiusXs);
+    }
 }
 
 RectF PadMap::cell(int pad) noexcept
@@ -93,7 +104,7 @@ void PadMap::draw(DrawList& dl, const UiContext& ctx, const PadMapModel& m)
             std::snprintf(lab, sizeof lab, semi > 0 ? "+%d" : "%d", semi);
         }
         const float cx = c.x + kCellW / 2, cy = c.y + kCellH / 2;
-        const int degree = pd + params::display::scales::kPads * m.area;
+        const int degree = pd + m.area;
         if (degree == m.selectedDegree) // the selected key (the manual's 1.6), white
         {
             dl.fill(c, p.text1, tk::radiusM);

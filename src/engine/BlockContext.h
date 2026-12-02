@@ -33,6 +33,7 @@ struct BlockContext
     double ppqStart = 0.0, ppqEnd = 0.0;     // [p0, p1) of this block; equal while stopped or paused
     double bpm = 120.0;                      // the effective tempo (nudge and sync applied)
     bool playing = false, startedThisBlock = false, stoppedThisBlock = false;
+    bool hardStopThisBlock = false;          // the second STOP (Transport::hardStopThisBlock: tails are cut)
     std::uint64_t blockIndex = 0;            // blocks rendered before this one
 };
 } // namespace engine

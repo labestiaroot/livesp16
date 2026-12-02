@@ -24,5 +24,8 @@ public:
     virtual bool render(const BlockContext& ctx, float* l, float* r) noexcept = 0;
     // Still producing sound (held notes or a tail): the engine keeps rendering a fading instrument while true.
     virtual bool sounding() const noexcept = 0;
+    // The engine renders this instrument no more although it may still sound (a fade-out pushed out by newer ones):
+    // it lets go now, as in a last block (ctx: this block's context), ending what it holds. Default: nothing to end.
+    virtual void drop(const BlockContext& ctx) noexcept { (void)ctx; }
 };
 } // namespace engine::sources

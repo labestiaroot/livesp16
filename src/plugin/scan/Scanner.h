@@ -42,15 +42,18 @@ public:
 
     // $CLAP_PATH (':'-separated) first, then ~/.clap, /usr/lib/clap, /usr/local/lib/clap (the CLAP convention).
     static std::vector<std::string> defaultSearchPaths();
-    // The *.clap files below `dirs` (recursing into folders, including *.clap folders that bundle several binaries).
+    // The *.clap files below `dirs` (recursing into folders, including *.clap folders that bundle several binaries),
+    // in search order (sp16plugins 2.3): the folders in the order given, the paths within each in byte order.
     static std::vector<std::string> findBinaries(const std::vector<std::string>& dirs);
 
     const ScannedFile& scan(const std::string& path);
+    // Scans findBinaries(dirs) and puts files() in that order, so the first file offering an id is the one used; the
+    // ones that offer it again are logged as ignored.
     void scanAll(const std::vector<std::string>& dirs);
     void unblock(const std::string& path); // probe it again next time
     const std::vector<ScannedFile>& files() const noexcept { return files_; }
     const ScannedFile* find(const std::string& path) const;
-    // The usable plug-in `pluginId` (any binary) or null.
+    // The usable plug-in `pluginId` of the first file (in files() order) that offers it, or null.
     const ScannedPlugin* plugin(const std::string& pluginId, std::string* binary = nullptr) const;
     std::size_t probesRun() const noexcept { return probes_; }
 

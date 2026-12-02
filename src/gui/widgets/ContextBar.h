@@ -2,7 +2,8 @@
 // UID-002, UID-115, UID-305, UI-206/207, UI-343): y 40–136 on surface-1 with a 1 lpx border bottom edge. Slot A =
 // PROJECT or BACK, B = BPM | QUANTIZE, C = SCENE | PATTERN, D = BAR:BEAT:STEP, E = four menu buttons (TRACKS, MIXER,
 // ARRANGER, UTILITY) on top-level screens, the selected track's box on track screens, or TRACK TYPE + BYPASS on the
-// TRACK MENU. Hit-testing returns which item a touch lands on; the shell decides what it opens.
+// TRACK MENU, or the PRESET card of a slot with presets (track screens' FX and PLUGIN pages, MASTER/SEND FX).
+// Hit-testing returns which item a touch lands on; the shell decides what it opens.
 #pragma once
 
 #include "gui/core/ScreenSpec.h"
@@ -29,6 +30,13 @@ struct ContextBarModel
     // TrackTypeBypass
     std::string_view trackType = "SAMPLE";
     bool bypass = false;
+    // PRESET card (gui/core/Presets.h): set by the shell when the screen's body shows a slot with presets; replaces
+    // slot E's track box or menu buttons: the track chip, the caption ("PRESET · DELAY"), the preset's name ("Dub
+    // Echo *" while modified: the "*" in warn), its origin badge and the ‹ › step buttons.
+    bool preset = false;
+    std::string_view presetCaption{}, presetName{}, presetOrigin{};
+    bool presetModified = false, presetNone = false;
+    std::string_view presetChip{}; // "" = the selected track's chip; else a neutral chip with this text (SEND, MST)
 };
 
 class ContextBar final : public Widget
@@ -49,8 +57,14 @@ public:
         Menu3,
         TrackBox,
         TrackType,
-        Bypass
+        Bypass,
+        PresetCard, // the PRESET card: opens the PRESETS browser
+        PresetPrev, // ‹ the previous preset
+        PresetNext  // › the next preset
     };
+    // The PRESET card's parts in slot E.
+    static RectF presetPrevRect() noexcept;
+    static RectF presetNextRect() noexcept;
     void set(const ContextBarModel& m) noexcept { model_ = m; }
     const ContextBarModel& model() const noexcept { return model_; }
     RectF bounds() const noexcept override;

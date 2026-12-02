@@ -3,9 +3,14 @@
 // instance, which breaks statically linked plug-ins (their C++ runtime and globals were torn down under live
 // instances of the same file).
 //
-// The live host and the offline renderer share one registry: acquire() and every factory call made through
-// withFactoryLock() are serialised by one mutex, so a library's init and its create_plugin never race (CLAP lets a
-// plug-in assume the entry is not re-entered).
+// init and deinit are counted per library, not per registry or path: dlopen gives one library (one clap_entry) for
+// every spelling of its path and every registry that opens it, and CLAP forbids a second init before its deinit (a
+// library built before CLAP 1.2 may refuse it, or free on deinit what live instances use). The first Dso of a
+// library inits it, the last one released (a registry's destructor) deinits it.
+//
+// The live host and the offline renderer share one registry; acquire() and every factory call made through
+// withFactoryLock() are serialised by one process-wide mutex (shared by every registry), so a library's init and
+// its create_plugin never race (CLAP lets a plug-in assume the entry is not re-entered).
 //
 // Thread: any non-real-time thread (the message thread, the render worker, the probe process).
 #pragma once
@@ -23,6 +28,10 @@
 
 namespace plugin::clap
 {
+// The path clap_entry->init is given for the binary at `binary`: the binary itself, or on macOS the bundle around it
+// (".../Name.clap/Contents/MacOS/Name" → ".../Name.clap", as CLAP asks).
+std::string clapInitPath(const std::string& binary);
+
 class Dso
 {
 public:
@@ -42,7 +51,7 @@ private:
 class DsoRegistry
 {
 public:
-    DsoRegistry() = default;
+    DsoRegistry();
     ~DsoRegistry(); // deinit + unload every binary (no instance may outlive the registry)
     DsoRegistry(const DsoRegistry&) = delete;
     DsoRegistry& operator= (const DsoRegistry&) = delete;
@@ -58,12 +67,12 @@ public:
     template <typename Fn>
     auto withFactoryLock(Fn&& fn) -> decltype(fn())
     {
-        std::lock_guard lock(mutex_);
+        std::lock_guard lock(libraryMutex());
         return fn();
     }
 
 private:
-    mutable std::mutex mutex_;
+    static std::mutex& libraryMutex() noexcept; // every registry's
     std::map<std::string, std::unique_ptr<Dso>> dsos_;
     std::map<std::string, base::Error> failed_;
 };

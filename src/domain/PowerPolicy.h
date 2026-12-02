@@ -1,7 +1,7 @@
 // AUTO STANDBY, SCREEN SAVER and LCD BRIGHTNESS (manual p.44 and UTILITY p.43; plan §14.1 P2, hal::Power / Display):
 // when the screen dims, when the unit goes to standby, and how bright the panel is. Pure logic, ticked by the message
-// thread; the app applies the decisions to the platform (hal::Power::setScreenDimmed / enterStandby,
-// hal::Display::setBacklight), and only where the platform has the capability (Capabilities::standby / backlight).
+// thread; the app applies the decisions (hal::Power::setScreenDimmed, hal::Display::setBacklight, the standby through
+// app/StandbyHandoff.h), and only where the platform has the capability (Capabilities::standby / backlight).
 //
 // The manual's rules:
 //   - LCD BRIGHTNESS 1, 2, 3*, 4, 5: the touch display's brightness.

@@ -236,6 +236,7 @@ void Transport::advance(BlockContext& ctx) noexcept
         startPpq_ = p0; // Play without pre-count, Continue
     ctx.startedThisBlock = playing && (! wasPlaying_ || restartedEdge_);
     ctx.stoppedThisBlock = ! playing && wasPlaying_;
+    ctx.hardStopThisBlock = stopEdge_ == StopAction::All;
     wasPlaying_ = playing;
 }
 } // namespace engine::transport

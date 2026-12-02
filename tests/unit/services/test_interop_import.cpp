@@ -73,7 +73,7 @@ TEST_CASE("import: MIDI and AS-1 tracks keep their notes, velocities and MIDI lo
     const auto& pat = sc.patterns[0];
     // MIDI track, step 1: every slot by the MIDI table; 16–18 are CC locks, not high parts.
     CHECK(pat.cells[1][0].trig == model::Trig::Full);
-    CHECK(pat.cells[1][0].velocity == 90); // from slot 4, not forced to 127 (I3)
+    CHECK(lockValue(pat, 0, 1, LockSlot::MidiVelocity) == 90.0); // slot 4: the VELOCITY lock, over the track's (I3)
     CHECK(lockValue(pat, 0, 1, LockSlot::MidiNote) == 64.0); // absolute, not cents (I1)
     CHECK(lockValue(pat, 0, 1, LockSlot::Note2) == 4.0);
     CHECK(lockValue(pat, 0, 1, LockSlot::PitchBend) == -1000.0);
@@ -86,7 +86,7 @@ TEST_CASE("import: MIDI and AS-1 tracks keep their notes, velocities and MIDI lo
     CHECK(lockValue(pat, 0, 1, LockSlot::Cc2P6) == 127.0);
     CHECK(pat.lock(0, 1, LockSlot::Start) == nullptr);
     CHECK(pat.lock(0, 1, LockSlot::Pitch) == nullptr);
-    CHECK(pat.lock(0, 1, LockSlot::MidiVelocity) == nullptr); // the cell's velocity instead
+    CHECK(pat.cells[1][0].velocity == 127); // the lock, not the cell
     CHECK(pat.cells[1][4].trig == model::Trig::Half);
     // AS-1: a note lock and a velocity; a PARAM step (locks only).
     CHECK(lockValue(pat, 8, 2, LockSlot::MidiNote) == 60.0);
@@ -107,10 +107,10 @@ TEST_CASE("import: MIDI and AS-1 tracks keep their notes, velocities and MIDI lo
     CHECK(c.as1Tracks == 1);
     CHECK(c.thruTracks == 1);
     CHECK(c.notes == 4); // MIDI/AS-1 triggers (the PARAM step is not a note)
-    CHECK(c.droppedLocks == 1); // MIDI slot 9
+    CHECK(c.droppedLocks == 0);
+    CHECK(lockValue(pat, 1, 1, LockSlot::LfoDepth) == 3.0); // MIDI slot 9: LFO DEPTH, as on sample tracks
     CHECK(c.samples == 1);
     CHECK(c.samplesMissing == 1);
-    CHECK(reported(im.report, "Step locks", "no parameter known"));
     CHECK(im.report.headline().find("(1 MIDI, 1 AS-1)") != std::string::npos);
     // One bad channel entry costs only that entry (I6).
     CHECK(p.midi.input.channels[12] == 13);
@@ -151,7 +151,7 @@ TEST_CASE("import: a version 1 project's steps (112-byte records) import like ve
     const auto& pat = im.value().project->scenes[0].patterns[0];
     CHECK(im.value().project->origin.sourceVersion == 1);
     CHECK(lockValue(pat, 0, 1, LockSlot::MidiNote) == 64.0);  // slots 0–12 are there
-    CHECK(pat.cells[1][0].velocity == 90);
+    CHECK(lockValue(pat, 0, 1, LockSlot::MidiVelocity) == 90.0);
     CHECK(pat.lock(0, 1, LockSlot::Cc1P6) == nullptr);       // slot 16: version 1 has no such word
     CHECK(lockValue(pat, 0, 0, LockSlot::Start) == 88800.0); // the high part (slot 16) is not in version 1
     CHECK(lockValue(pat, 8, 2, LockSlot::MidiNote) == 60.0);
@@ -170,6 +170,10 @@ TEST_CASE("import: what is not a project is refused", "[services][interop]")
     CHECK(lfoTarget(155)->key == "fx1.p6");
     CHECK_FALSE(lfoTarget(154));
     CHECK_FALSE(lfoTarget(7));
+    CHECK(lfoTarget(10)->key == "playback.pitch"); // the track rows (FW 0x00f58d20)
+    CHECK(lfoTarget(30)->key == "track.volume");
+    CHECK(lfoTarget(1022)->key == "midi.cc1.p3");
+    CHECK(lfoTarget(1045)->key == "midi.cc2.p6");
 }
 
 TEST_CASE("import: every synthetic fixture imports; observed-schema files leave nothing unmapped", "[services][interop]")

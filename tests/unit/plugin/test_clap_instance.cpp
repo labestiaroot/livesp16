@@ -301,7 +301,10 @@ TEST_CASE("clap: state saves and loads as binary", "[plugin][clap][state]")
     CHECK(a->value(1) == 0.75);
     CHECK_FALSE(a->loadState(std::span<const std::byte>()));
     auto other = make(reg, plugintest::effectFixture(), "test.instrument");
-    CHECK_FALSE(other->saveState()); // the fixture instrument has no state extension
+    auto params = other->saveState(); // no state extension: the host keeps its parameters (test_params_state)
+    REQUIRE(params);
+    CHECK(std::string(reinterpret_cast<const char*>(params.value().data()), params.value().size()) ==
+          "params-v1:[[42, 25.0]]");
 }
 
 TEST_CASE("clap: engine automation (PARAM_VALUE, into the cache) and modulation (PARAM_MOD) from the audio thread",

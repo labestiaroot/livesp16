@@ -11,6 +11,11 @@
 #include <cstdint>
 #include <string_view>
 
+namespace gui
+{
+class PresetSource;
+}
+
 namespace gui::screens
 {
 enum class FxSlot : std::uint8_t
@@ -19,6 +24,14 @@ enum class FxSlot : std::uint8_t
     Fx2,
     Send,
     Master
+};
+
+// View "fx.presets": the preset sources of the four slots of the selected track in the current scene (gui/core/
+// Presets.h; app/FxPresetSource: a built-in effect's presets, or the plug-in's in a PLUGIN slot), by FxSlot. The
+// effect screens hand the shown slot's to the shell (PresetOwner): its PRESET card in the context bar. Null: none.
+struct FxPresetsView
+{
+    std::array<PresetSource*, 4> slots{};
 };
 
 // Knob-strip tab and SELECT FX title note of a slot (screens/effects.md "Knob strip").
@@ -64,32 +77,32 @@ struct FxOptionView
         Segmented,
         Selector
     };
-    std::string_view key {}; // the parameter
+    std::string_view key{}; // the parameter
     Control control = Control::None;
     int cell = -1; // 0–5, the option cell it sits in
 };
 
 struct FxSlotView
 {
-    std::string_view effect {}; // descriptor id; empty / "none" = NONE
-    std::string_view name {};   // display name ("DELAY"); empty = the id
-    std::string_view icon {};   // icon id (EffectIcon); empty = the effect id's own, else EXT
+    std::string_view effect{}; // descriptor id; empty / "none" = NONE
+    std::string_view name{};   // display name ("DELAY"); empty = the id
+    std::string_view icon{};   // icon id (EffectIcon); empty = the effect id's own, else EXT
     bool bypass = false;
     // The strip's six knob keys (the synced forms while the effect's SYNC is on); empty = an empty column.
-    std::array<std::string_view, base::kKnobs> columns {};
-    std::array<FxOptionView, base::kKnobs> options {}; // descriptor option order (≤ 6)
-    int bracketOption = -1;         // UID-828: the option bracketed to knobs (LO-FI PRE | POST), -1 = none
-    std::uint8_t bracketKnobs = 0;  // bit n = knob n + 1
-    bool mixHint = false;           // UID-837: knob 6 (MIX) defaults to 0 and is 0 now
-    bool sync = false;              // the effect's SYNC is on (the visual reads rates / times on the beat grid)
-    std::string_view visual {};     // the visual kind (lfoCurve, eqCurve, meters …; effects/visuals/), "none" = none
+    std::array<std::string_view, base::kKnobs> columns{};
+    std::array<FxOptionView, base::kKnobs> options{}; // descriptor option order (≤ 6)
+    int bracketOption = -1;        // UID-828: the option bracketed to knobs (LO-FI PRE | POST), -1 = none
+    std::uint8_t bracketKnobs = 0; // bit n = knob n + 1
+    bool mixHint = false;          // UID-837: knob 6 (MIX) defaults to 0 and is 0 now
+    bool sync = false;             // the effect's SYNC is on (the visual reads rates / times on the beat grid)
+    std::string_view visual{};     // the visual kind (lfoCurve, eqCurve, meters …; effects/visuals/), "none" = none
 };
 
 struct FxSlotsView
 {
-    std::array<FxSlotView, 4> slots {}; // by FxSlot
-    FxMode mode = FxMode::Both;         // the current scene's FX mode (the bus page)
-    std::uint32_t changes = 0;          // bumps on every change (strips rebind)
+    std::array<FxSlotView, 4> slots{}; // by FxSlot
+    FxMode mode = FxMode::Both;        // the current scene's FX mode (the bus page)
+    std::uint32_t changes = 0;         // bumps on every change (strips rebind)
 };
 
 // View "fx.live": the live telemetry of the slot the panel metered with command `fx.meter` (UID-834; the engine
@@ -97,14 +110,14 @@ struct FxSlotsView
 struct FxLiveView
 {
     bool valid = false;
-    std::array<float, 2> in {}, out {}; // IN / OUT peaks, linear (the engine measures the slot's sum: L = R)
-    std::array<float, 2> telemetry {};  // the effect's telemetry(0), (1): Compressor GR, Ducker envelope, A/D LIMIT
-    std::uint32_t triggerMask = 0;      // bit t = track t + 1 triggered in the last block (the Ducker's SOURCE flash)
+    std::array<float, 2> in{}, out{}; // IN / OUT peaks, linear (the engine measures the slot's sum: L = R)
+    std::array<float, 2> telemetry{}; // the effect's telemetry(0), (1): Compressor GR, Ducker envelope, A/D LIMIT
+    std::uint32_t triggerMask = 0;    // bit t = track t + 1 triggered in the last block (the Ducker's SOURCE flash)
 };
 
 inline const FxSlotView& fxSlotOf(const FxSlotsView* v, FxSlot s) noexcept
 {
-    static constexpr FxSlotView kNone {};
+    static constexpr FxSlotView kNone{};
     return v == nullptr ? kNone : v->slots[static_cast<std::size_t>(s)];
 }
 } // namespace gui::screens

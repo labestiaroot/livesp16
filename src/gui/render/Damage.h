@@ -7,6 +7,9 @@
 //     relative order paint the same pixels, so everything outside those bounds is already correct on the surface.
 //   - Producers may add explicit damage on top (DrawList::invalidate / invalidateAll, fed from Widget::dirty by the
 //     shell): e.g. when something outside the command stream changed.
+//   - An image (DrawCmd::Op::Image) is placed by its command and changes by its serial: drawn again where it was with
+//     the next serial, only its dirty rectangles are damaged (mapped into its rect); any other new serial damages it
+//     whole.
 //   - DamageTracker merges the rects (at most kMaxRects, nearest-merge) in canvas lpx; backends convert them to
 //     surface pixels (toSurface) and redraw with clipping (soft) or the GL scissor (gl-fb, gl-x11).
 // No allocation per frame after the first frames (vectors keep their capacity).
@@ -76,9 +79,18 @@ public:
     static std::uint64_t hash(const DrawList& list, const DrawCmd& c) noexcept;
 
 private:
+    struct Shown // an image of the frame: which, where, at which serial
+    {
+        const Image* image = nullptr;
+        RectF rect {};
+        std::uint64_t serial = 0;
+    };
+    void diffImages(DamageTracker& out) const;
+
     const GlyphAtlas* atlas_;
     std::vector<std::uint64_t> prevHash_, nowHash_;
     std::vector<RectF> prevBounds_, nowBounds_;
+    std::vector<Shown> prevImages_, nowImages_;
     bool valid_ = false;
 };
 
