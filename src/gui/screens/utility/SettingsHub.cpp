@@ -28,8 +28,9 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr float kX = 16, kTitleW = 1248, kGridY = 216, kTileW = 300, kTileH = 184, kGap = 16, kIcon = 56;
 constexpr int kColumns = 4;
+constexpr float kX = 16, kTitleW = 1248, kGridY = 216, kTileW = 300, kGap = 16, kIcon = 56;
+constexpr float kTileH = (L::contentBottom - 8 - kGridY - kGap) / 2; // two rows down to 8 above the content bottom
 constexpr int kCount = static_cast<int>(std::size(kCategories));
 
 std::map<const void*, int>& memory()
@@ -80,9 +81,10 @@ public:
             dl.fill(r, focused ? p.surface3 : p.surface2, tk::radiusL);
             if (focused)
                 draw::focusRing(dl, p, r, tk::radiusL);
-            glyph::draw(dl, c.icon, r.x + (r.w - kIcon) / 2, r.y + 28, kIcon, focused ? p.accent : p.text1);
-            dl.text(r.x + r.w / 2, r.y + 118, Align::Centre, TextStyleId::Title, p.text1, c.title);
-            dl.text(r.x + r.w / 2, r.y + 150, Align::Centre, TextStyleId::Caption, p.text2, c.summary);
+            const float cy = r.y + r.h / 2; // icon, title and summary centred as a block
+            glyph::draw(dl, c.icon, r.x + (r.w - kIcon) / 2, cy - 64, kIcon, focused ? p.accent : p.text1);
+            dl.text(r.x + r.w / 2, cy + 26, Align::Centre, TextStyleId::Title, p.text1, c.title);
+            dl.text(r.x + r.w / 2, cy + 58, Align::Centre, TextStyleId::Caption, p.text2, c.summary);
         }
     }
 

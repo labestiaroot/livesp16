@@ -15,7 +15,7 @@
 //
 // Targets (our choices where the spec is silent):
 //   - The strip acts while a pad is held (RIB-010); touching first and pressing a pad later applies too. A held pad =
-//     a pad press the router routed to a track (PLAY: its track, SLICE / SCALE: the selected track); TRACK / MUTE
+//     a pad press the router routed to a track (PLAY / TRACK: its track, SLICE / SCALE: the selected track); MUTE
 //     pads make no sound and are not held. With the preference ribbon.applyTo = SELECTED / ALL, PITCH and USER act on
 //     the selected track / every track without a held pad.
 //   - Release (no HOLD) springs back: the ribbon's contributions are cleared, the destinations return to their base
@@ -82,8 +82,8 @@ public:
 
     // ---- audio thread ----
     void onStrip(int position, bool contact) noexcept;
-    // A pad's pressure, routed like a press (NoteRouter): PLAY = the pad's track, SLICE / SCALE = the selected track,
-    // TRACK / MUTE = none.
+    // A pad's pressure, routed like a press (NoteRouter): PLAY / TRACK = the pad's track, SLICE / SCALE = the selected
+    // track, MUTE = none.
     void onPadPressure(int pad, int pressure, const notes::PadState& pads) noexcept;
     void onPressure(int track, int pressure) noexcept;
     void onPitchBend(int track, int value14) noexcept; // RIB-007, MID-032; 8192 = centre

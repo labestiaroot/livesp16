@@ -36,6 +36,7 @@
 #include "engine/EngineEvent.h"
 #include "engine/Topology.h"
 #include "engine/afs/AnalogFilterSlot.h"
+#include "engine/fx/FxPlugin.h"
 #include "engine/fx/FxSlotBank.h"
 #include "engine/midi_rt/MidiStage.h"
 #include "engine/mix/Mixer.h"
@@ -223,6 +224,11 @@ public:
     {
         return instruments_[static_cast<std::size_t>(s & (kScenes - 1))][static_cast<std::size_t>(t & (kTracks - 1))];
     }
+    // The PLUGIN effect of (scene s, FX slot) (null = none; owned by the bridge, which retires the one replaced). The
+    // current scene's runs in the FX bank (FxSlotBank::setPlugin: the one it replaces there lets go at once).
+    void setFxPlugin(int s, int slot, fxbank::FxPlugin* node) noexcept;
+    fxbank::FxPlugin* fxPlugin(int s, int slot) const noexcept;
+    void clearFxPlugins() noexcept; // message thread, the engine stopped (the bridge's teardown): nothing is called
     // The slice table of (scene s, track t) (null = the default grid; owned by the bridge, which retires it).
     void setSliceMap(int s, int t, const voice::SliceMap* map) noexcept;
     const voice::SliceMap* sliceMap(int s, int t) const noexcept
@@ -345,6 +351,7 @@ private:
     std::array<std::array<const voice::SampleBuffer*, kTracks>, kScenes> samples_ {};
     std::array<std::array<const voice::SliceMap*, kTracks>, kScenes> sliceMaps_ {};
     std::array<std::array<sources::InstrumentSource*, kTracks>, kScenes> instruments_ {};
+    std::array<std::array<fxbank::FxPlugin*, fxbank::kFxSlots>, kScenes> fxPlugins_{};
     voice::SlicePadLocks slicePads_;
     voice::stretch::StretcherBank stretch_;
     std::unique_ptr<std::array<fxbank::FxSlotState, kScenes>> fxScenesStore_;

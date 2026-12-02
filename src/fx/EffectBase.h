@@ -21,6 +21,7 @@ struct ProcessContext {
     std::uint32_t triggerMask;                       // tracks triggered in this block (Ducker feed)
     std::array<std::int16_t, 16> triggerOffset;      // in-block sample offset per triggered track (FX-1242), -1 = none
     std::uint16_t midiTrackMask;                     // tracks in MIDI mode (FX-1263)
+    double ppqStart = 0.0;                           // the transport's position at the block start (PLUGIN slots)
 };
 
 class EffectBase {                                   // one instance per effect type per slot, built at start-up

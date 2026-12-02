@@ -67,10 +67,10 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     fx_.build(::fx::EffectRegistry::builtin(), {}, config.fxInstances);
     fx_.prepare(fs, kBlockFrames);
     slots_.attach(&sources_, &fx_, &mixer_);
+    slots_.setHelperTracks(0); // H-7: idle-gating until helper tracks become active
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
-    afs_.prepare(fs);
-    afs_.setInvertReturn(config.topology.invertAnalogReturn);
+    afs_.prepare(fs, config.topology.analogLoop || config.topology.invertAnalogReturn);
     afs_.setLoopLatencyFrames(config.topology.analogLoopLatencyFrames);
     sampling_.prepare(fs);
     midi_.prepare(fs);
@@ -154,6 +154,8 @@ void Engine::activateScene(int s) noexcept
     }
     for (int t = 0; t < kTracks; ++t) // the outgoing scene's instruments fade (InstrumentSource.h)
         sources_.setInstrument(t, instruments_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)], true);
+    for (int sl = 0; sl < fxbank::kFxSlots; ++sl) // PLUGIN slots: this scene's hosted effects (the others let go)
+        fx_.setPlugin(sl, fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(sl)]);
     if (((installedScenes_ >> s) & 1u) != 0)
     {
         fx_.applyScene(fxScenes_[static_cast<std::size_t>(s)]);
@@ -257,6 +259,29 @@ void Engine::setInstrument(int s, int t, sources::InstrumentSource* inst) noexce
         sources_.setInstrument(t, inst, false); // the old one is being retired: no fade
     if (old != nullptr && old != inst)
         sources_.forget(old);
+}
+
+void Engine::setFxPlugin(int s, int slot, fxbank::FxPlugin* node) noexcept
+{
+    if (! validFxSlot(slot))
+        return;
+    s &= kScenes - 1;
+    fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(slot)] = node;
+    if (s == currentScene())
+        fx_.setPlugin(slot, node);
+}
+
+fxbank::FxPlugin* Engine::fxPlugin(int s, int slot) const noexcept
+{
+    return validFxSlot(slot) ? fxPlugins_[static_cast<std::size_t>(s & (kScenes - 1))][static_cast<std::size_t>(slot)]
+                             : nullptr;
+}
+
+void Engine::clearFxPlugins() noexcept
+{
+    for (auto& scene : fxPlugins_)
+        scene.fill(nullptr);
+    fx_.clearPlugins();
 }
 
 void Engine::setSliceMap(int s, int t, const voice::SliceMap* map) noexcept
@@ -540,6 +565,7 @@ void Engine::stepModulation() noexcept
     pc.sampleRate = config_.sampleRate;
     pc.bpm = ctx_.bpm;
     pc.transportRunning = ctx_.playing;
+    pc.ppqStart = ctx_.ppqStart; // a hosted effect's CLAP transport
     // The Ducker feed (FX-1240…1242): the router's rule — unmuted On / Half hits only, the later one in frame order.
     pc.triggerMask = router_.duckMask();
     pc.triggerOffset.fill(-1);
@@ -576,7 +602,18 @@ void Engine::stepTracks() noexcept
     using model::input::kInReturnL, model::input::kInReturnR;
     afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
     afs_.wrapHooks(hooks_);
-    slots_.setKeepAlive(afs_.keepAliveMask());
+    const std::uint32_t keepAlive = afs_.keepAliveMask();
+    std::uint32_t activeHelper = 0;
+    for (int t = kTracks / 2; t < kTracks; ++t)
+    {
+        const auto type = sources_.type(t);
+        if (sources_.sounding(t) || type == notes::TrackType::Thru ||
+            (type == notes::TrackType::Plugin && sources_.instrument(t) != nullptr) || ! fx_.insertIdle(t) ||
+            ((keepAlive >> t) & 1u) != 0)
+            activeHelper |= 1u << t;
+    }
+    slots_.setHelperTracks(activeHelper);
+    slots_.setKeepAlive(keepAlive);
     slots_.process(b, hooks_);
 }
 

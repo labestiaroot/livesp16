@@ -1,4 +1,4 @@
-# livesp16 (Live Sixteen) — downstream fork of freesp16 v2 (0.2.0, 0% JUCE).
+# livesp16 (Live Sixteen) — downstream fork of freesp16 v2 (0.2.3, 0% JUCE).
 #
 # One target platform per build tree, chosen at configure time (plan §13, §15):
 #   APP_PLATFORM = imx6      the TORAIZ SP-16 (armel, glibc 2.13; toolchain/cross.cmake)
@@ -8,7 +8,7 @@
 # The platform implies the operating system (APP_OS) whose base/os implementation is compiled.
 cmake_minimum_required(VERSION 3.25)
 
-project(livesp16 VERSION 0.2.0 LANGUAGES C CXX)
+project(livesp16 VERSION 0.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,6 +26,26 @@ option(APP_LINUX_JACK "Linux desktop: JACK audio/MIDI backend (libjack is loaded
 include(cmake/Platform.cmake) # validates APP_PLATFORM, sets APP_OS
 include(cmake/Flags.cmake)    # app_target_defaults(), app_module()
 include(cmake/Deliverables.cmake) # app_deliverable(): the programs copied to deliverables/<build>/
+
+# H-4a: Release builds targeting SP-16 (imx6) must optimize with -O2 or -O3.
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _app_build_type_upper)
+if(APP_PLATFORM STREQUAL "imx6" AND _app_build_type_upper STREQUAL "RELEASE")
+    foreach(_lang IN ITEMS C CXX)
+        set(_eff_flags "${CMAKE_${_lang}_FLAGS} ${CMAKE_${_lang}_FLAGS_RELEASE}")
+        string(REGEX MATCHALL "(^|[ \t])-O[^ \t]*" _opt_flags "${_eff_flags}")
+        set(_last_opt "")
+        if(_opt_flags)
+            list(GET _opt_flags -1 _last_opt)
+            string(STRIP "${_last_opt}" _last_opt)
+        endif()
+        if(NOT _last_opt MATCHES "^-O[23]$")
+            message(FATAL_ERROR
+                "H-4a: APP_PLATFORM=imx6 in Release requires -O2 or -O3 in effective ${_lang} compiler flags "
+                "(last optimization flag='${_last_opt}', CMAKE_${_lang}_FLAGS='${CMAKE_${_lang}_FLAGS}', "
+                "CMAKE_${_lang}_FLAGS_RELEASE='${CMAKE_${_lang}_FLAGS_RELEASE}')")
+        endif()
+    endforeach()
+endif()
 
 add_subdirectory(third_party/zlib) # stock project import/export
 add_subdirectory(third_party/clap) # PLUGIN tracks (header-only)

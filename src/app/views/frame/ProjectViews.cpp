@@ -5,8 +5,10 @@
 // stock disk (INTERNAL), the removable volumes (a stick from the stock firmware) and the projects folder: OPEN imports
 // a .prj as a new project, its samples used where they are. A freesp16 v1 bundle (V1 badge) opens by importing its
 // stock source again. Every job finishes at once (the bundles open and save synchronously on the message thread); the
-// screens handle completions that run inside the call. Without a document (tests, a tool) the "project" view is not
-// registered and the screens show their unavailable state.
+// screens handle completions that run inside the call. OPEN and CREATE NEW are refused while the sampling session
+// holds the project (AppContext::projectChangeBlocked: a live take not saved or unloaded, a take still recording).
+// Without a document (tests, a tool) the "project" view is not registered and the screens show their unavailable
+// state.
 #include "app/Document.h"
 #include "app/SampleHost.h"
 #include "app/UiRouter.h"
@@ -101,6 +103,8 @@ public:
             return done(false, why);
         if (exists(name))
             return done(false, "A project named " + name + " already exists");
+        if (auto why = blocked(); ! why.empty())
+            return done(false, why);
         const auto r = doc_.create(pj::bundleFor(doc_.projectsDir(), name));
         ++revision_;
         done(r.ok(), r ? std::string() : r.error().message);
@@ -109,6 +113,8 @@ public:
     void open(const ProjectEntry& entry, std::function<void(float)> progress,
               std::function<void(bool, std::string, std::vector<std::string>)> done) override
     {
+        if (auto why = blocked(); ! why.empty())
+            return done(false, why, {});
         if (entry.v1)
             return openV1(entry, std::move(progress), std::move(done));
         if (entry.foreign && pj::extensionIs(entry.path, sp::kPackageExtension))
@@ -432,6 +438,11 @@ private:
         return missing;
     }
 
+    // Why the open project may not be replaced now ("" = it may; AppContext::projectChangeBlocked).
+    std::string blocked() const
+    {
+        return context_.projectChangeBlocked ? context_.projectChangeBlocked() : std::string();
+    }
     // The scene the screens show (the context bar's), else the project's stored one.
     int currentScene() const
     {

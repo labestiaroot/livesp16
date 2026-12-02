@@ -23,5 +23,6 @@ void registerTrackArea(UiRouter& router, AppContext& context)
     track::registerTrackMisc(router, *shared);
     track::registerSampling(router, *shared);
     track::registerPlugins(router, *shared);
+    track::registerPluginPage(router, *shared);
 }
 } // namespace app

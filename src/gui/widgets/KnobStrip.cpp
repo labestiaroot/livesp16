@@ -60,7 +60,7 @@ bool KnobStrip::dirty(double nowMs) const
 
 int KnobStrip::columnAt(float x, float y) const noexcept
 {
-    if (y < L::stripY + L::tabH || y >= L::canvasH || x < L::columnX0)
+    if (y < L::columnTop || y >= L::canvasH || x < L::columnX0)
         return -1;
     const int n = static_cast<int>((x - L::columnX0) / L::columnW);
     return n >= 0 && n < base::kKnobs ? n : -1;

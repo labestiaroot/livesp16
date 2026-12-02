@@ -1,13 +1,14 @@
 // ModuleCard (07-ui-design/screens/track-menu.md "Module slots"; 05-extensibility.md §3; UI-220…225, UID-650…666):
-// one 184 × 152 card of the TRACK MENU chain at x = 48 + 200·(n−1), y 272 — title (`label`, centred at y + 22), a
+// one 184 × 152 card of the TRACK MENU chain at x = 48 + 200·(n−1), y 288 (kY) — title (`label`, centred at y + 22), a
 // 152 × 88 thumbnail at (x + 16, y + 44) and the states rest / focused (accent ring + corner triangle) / disabled
 // (surface-1, text-3) / empty (1 lpx dashed border outline) / locked (8 lpx mod corner badge, UID-658) / bypassed
 // (thumbnail at 40 % + BYPASS badge). Thumbnails: WaveformThumb (min/max columns), EnvelopeThumb (AHR), EffectIcon
-// (⊘ for NONE), LfoThumb (two cycles), KeyboardThumb, MidiPortThumb. Connectors: 16 × 2 border-strong at y 360.
+// (⊘ for NONE), LfoThumb (two cycles), KeyboardThumb, MidiPortThumb. Connectors: 16 × 2 border-strong at y kY + 87.
 #pragma once
 
 #include "gui/widgets/EnvelopeEditor.h"
 #include "gui/widgets/WaveformEditor.h"
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <cstdint>
@@ -51,7 +52,10 @@ struct ModuleCardModel
 class ModuleCard
 {
 public:
-    static constexpr float kY = 272, kW = 184, kH = 152;
+    // TRACK MENU's card row, centred between the identity block's rule (y 256) and the SEQUENCE card (kSequenceY):
+    // y 288 (follows the content box's height).
+    static constexpr float kSequenceY = layout::contentBottom - 160;
+    static constexpr float kW = 184, kH = 152, kY = (256 + kSequenceY - kH) / 2;
     static constexpr RectF rect(int slot) noexcept { return {48 + 200.0f * static_cast<float>(slot), kY, kW, kH}; }
     static void draw(DrawList&, const UiContext&, const ModuleCardModel&);
     static void connector(DrawList&, const UiContext&, int slotLeft);

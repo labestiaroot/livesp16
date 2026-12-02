@@ -1,10 +1,10 @@
 // The physical UI in the application (plan §12.3): the surface's input router over the domain's Performer and the GUI
 // shell. GuiHost hands it every control event (it decides what reaches the shell) and calls frame() once per UI frame:
 // the engine feed for the transport and the scene / pattern, the UTILITY settings it follows (PAD CURVE, PAD VELOCITY,
-// PAD MODE SELECT RESPONSE, PRE-COUNT, PAD/BUTTON BRIGHTNESS), the timed parts, the lamps on the platform's panel
-// (≤ 60 Hz) and the status row's REC / MUTE / SOLO state. It drains the engine's event queue: the recording events go
-// to the domain's Recorder (one undo step per pass), every other event to `engineEvent` (the one consumer of the
-// queue: other areas hook in there).
+// PAD MODE SELECT RESPONSE, PRE-COUNT, PAD/BUTTON BRIGHTNESS, MUTE LED BRIGHTNESS), the timed parts, the lamps on the
+// platform's panel (≤ 60 Hz) and the status row's REC / MUTE / SOLO state. It drains the engine's event queue: the
+// recording events go to the domain's Recorder (one undo step per pass), every other event to `engineEvent` (the one
+// consumer of the queue: other areas hook in there).
 //
 // The shell port maps the surface's Destinations to screen ids and declares which controls a screen takes for itself
 // (kCaptures below: the capture masks of plan §12.2, kept here until ScreenSpec carries them). UI thread only.

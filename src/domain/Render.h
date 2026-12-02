@@ -11,14 +11,22 @@
 // output runs on until its last 50 ms peak below −90 dBFS (at most 10 s), trimmed after the last sample above it;
 // WRAP = that tail added onto the start, length nominal (a loop that continues seamlessly).
 //
+// CLAP plug-ins (Plugins): the job's own instances of every PLUGIN track's instrument and PLUGIN FX slot's effect of
+// the scenes it plays (a stem: its track's), from the states the job's copy names (app/PluginHost::forRender: the live
+// ones as the user hears them), hosted on the private engine by plugin::host::OfflinePlugins, their main-thread work
+// done between blocks, all released once the job ends or is cancelled. One that cannot be loaded renders as missing,
+// as live (Rendered::missing, and the log, say which).
+//
 // Message thread: step() runs a bounded number of blocks so a UI frame stays responsive (the RENDER screen's
-// progress); deterministic for a given project, samples and job.
+// progress); deterministic for a given project, samples and job. The thread that constructs the render and steps it
+// is its plug-ins' main thread and, inside the engine's blocks (marked real-time), their audio thread.
 #pragma once
 
 #include "base/Result.h"
 #include "edit/Command.h"
 #include "model/Project.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -29,6 +37,14 @@
 namespace dsp
 {
 struct SampleBuffer;
+}
+namespace plugin::clap
+{
+class DsoRegistry;
+}
+namespace plugin::host
+{
+struct PluginRef;
 }
 
 namespace domain::render
@@ -64,10 +80,21 @@ struct Rendered
     double sixteenths = 0; // the musical length (bars = sixteenths / 16)
     double bpm = 0;        // REN-021: from the bars and the nominal length
     bool cancelled = false;
+    std::vector<std::string> missing; // plug-ins rendered as missing: "<where> <plug-in id>: <why>"
 };
 
 // The decoded buffer the document plays on (scene, track), null = none (TrackSamples::current).
 using SampleLookup = std::function<const dsp::SampleBuffer*(int scene, int track)>;
+
+// What the render needs to host the job's CLAP plug-ins (app/PluginHost::forRender). Without a registry every PLUGIN
+// slot renders as missing: a PLUGIN track silent, an insert or MASTER slot passing its input, a SEND slot silent. The
+// lookups are called while the render is constructed, never later.
+struct Plugins
+{
+    plugin::clap::DsoRegistry* registry = nullptr; // the live host's (one init per library); outlives the render
+    std::function<base::Result<std::string>(const plugin::host::PluginRef&)> binary;       // the file to load
+    std::function<base::Result<std::vector<std::byte>>(const std::string& stateId)> state; // a state's bytes
+};
 
 class OfflineRender
 {
@@ -75,12 +102,13 @@ public:
     static constexpr double kMaxSeconds = 30.0 * 60.0; // an arrangement that never stops (looping rows) ends here
     static constexpr double kMaxTailSeconds = 10.0;
 
-    OfflineRender(const model::Project&, const Job&, const SampleLookup& samples);
+    OfflineRender(const model::Project&, const Job&, const SampleLookup& samples, const Plugins& plugins = {});
     ~OfflineRender();
     OfflineRender(const OfflineRender&) = delete;
     OfflineRender& operator= (const OfflineRender&) = delete;
 
-    // Runs up to `blocks` engine blocks; false once the render is complete (or cancelled).
+    // Runs up to `blocks` engine blocks; false once the render is complete (or cancelled): the engine and its plug-ins
+    // are released then.
     bool step(int blocks);
     void cancel() noexcept { cancelled_ = true; }
     bool done() const noexcept { return done_; }
@@ -90,6 +118,7 @@ public:
 
 private:
     struct Rig;
+    void hostPlugins(const Plugins& plugins);
     void finish();
 
     std::unique_ptr<Rig> rig_;

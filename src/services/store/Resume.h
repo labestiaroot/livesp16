@@ -65,7 +65,8 @@ public:
     void settle();                  // ends the watch
     // After a save or a load: the resume file and the copy. Another project starts its early-exit count at 0.
     base::Result<void> markLoaded(const std::filesystem::path& bundle, const Selection& selection);
-    void updateSelection(const Selection& selection);
+    // A clean exit or a standby keeps the selection (ok when there is no record to update).
+    base::Result<void> updateSelection(const Selection& selection);
     void forget();   // the resume target was deleted
     void setAside(); // the resume target failed to load: into crashed/
 

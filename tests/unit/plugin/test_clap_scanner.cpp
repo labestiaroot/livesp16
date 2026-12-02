@@ -216,3 +216,44 @@ TEST_CASE("scanner: the search path", "[plugin][scan]")
     CHECK(dirs[2] == base::os::homeDirectory() + "/.clap");
     CHECK(dirs[3] == "/usr/lib/clap");
 }
+
+TEST_CASE("scanner: search order, byte order within a folder, the first file of an id wins (sp16plugins 2.3)",
+          "[plugin][scan][sp16plugins]")
+{
+    TempDir t;
+    const std::string a = t.path + "/A", b = t.path + "/B";
+    fs::create_directories(a + "/Sub");
+    fs::create_directories(b);
+    // The same plug-in id in four files. Byte order in A: 'C' (0x43) < 'S' (0x53) < 'b' (0x62).
+    for (const auto* name : {"/b.clap", "/Sub/c.clap", "/C.clap"})
+        fs::copy_file(plugintest::exampleSynth(), a + name);
+    fs::copy_file(plugintest::exampleSynth(), b + "/a.clap");
+    fs::create_symlink(a + "/b.clap", b + "/link.clap"); // the same file again, through a link
+    const auto canon = [](const std::string& p) { return fs::weakly_canonical(p).string(); };
+
+    const auto ab = Scanner::findBinaries({a, b, a});
+    CHECK(ab == std::vector<std::string> {canon(a + "/C.clap"), canon(a + "/Sub/c.clap"), canon(a + "/b.clap"),
+                                          canon(b + "/a.clap")});
+    const auto ba = Scanner::findBinaries({b, a});
+    CHECK(ba == std::vector<std::string> {canon(b + "/a.clap"), canon(a + "/b.clap"), canon(a + "/C.clap"),
+                                          canon(a + "/Sub/c.clap")});
+
+    constexpr const char* kId = "org.freesp16.example-synth";
+    std::string where;
+    Scanner s(options(t));
+    s.scanAll({b, a});
+    REQUIRE(s.plugin(kId, &where) != nullptr);
+    CHECK(where == canon(b + "/a.clap"));
+    REQUIRE(s.saveCache());
+
+    // Another order, from a cache written in the first one: the search order, not the cache's, decides.
+    Scanner c(options(t));
+    REQUIRE(c.loadCache());
+    c.scanAll({a, b});
+    CHECK(c.probesRun() == 0);
+    REQUIRE(c.plugin(kId, &where) != nullptr);
+    CHECK(where == canon(a + "/C.clap"));
+    REQUIRE(c.files().size() == 4);
+    CHECK(c.files()[0].path == canon(a + "/C.clap"));
+    CHECK(c.files()[3].path == canon(b + "/a.clap"));
+}

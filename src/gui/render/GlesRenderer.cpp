@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <span>
 #include <vector>
 
 namespace gui
@@ -28,7 +30,7 @@ constexpr std::size_t kInitialVboBytes = 64u * 1024u;
 constexpr std::size_t kMaxVboBytesPerSlot = 256u * 1024u; // 3 * 256 KiB = 768 KiB <= 1 MiB (inside Vivante SZ_16M)
 
 // Vertex: position (surface px), atlas uv (u < 0: shape), local coords relative to the rect centre, rect half size,
-// corner radius, stroke width (0 = fill), colour. 48 bytes.
+// corner radius, stroke width (0 = fill; < 0 with uv ≥ 0: the image texture), colour. 48 bytes.
 struct Vertex
 {
     float x, y, u, v, lx, ly, hw, hh, radius, strokeW;
@@ -44,11 +46,18 @@ void main() {
   gl_Position = vec4(a_pos * u_scale + vec2(-1.0, 1.0), 0.0, 1.0);
   v_uv = a_uv; v_shape = a_shape; v_rs = a_rs; v_col = a_col;
 })";
+// The image texture holds 0xAARRGGBB words as RGBA bytes (little-endian: B, G, R, A): .bgra gives the colour back.
 constexpr const char* kFragmentShader = R"(
 precision mediump float;
 uniform sampler2D u_atlas;
+uniform sampler2D u_image;
 varying vec2 v_uv; varying vec4 v_shape; varying vec2 v_rs; varying vec4 v_col;
 void main() {
+  if (v_uv.x >= 0.0 && v_rs.y < 0.0) {
+    vec4 px = texture2D(u_image, v_uv).bgra;
+    gl_FragColor = vec4(px.rgb, px.a * v_col.a);
+    return;
+  }
   float a;
   if (v_uv.x >= 0.0) {
     a = texture2D(u_atlas, v_uv).a;
@@ -75,8 +84,14 @@ public:
         {
             if (useVbo_)
                 api_->deleteBuffers(static_cast<int>(kVboSlots), vbos_);
+            unsigned texs[2] {};
+            int ntex = 0;
             if (atlasTex_ != 0)
-                api_->deleteTextures(1, &atlasTex_);
+                texs[ntex++] = atlasTex_;
+            if (imageTex_ != 0)
+                texs[ntex++] = imageTex_;
+            if (ntex > 0)
+                api_->deleteTextures(ntex, texs);
             if (program_ != 0)
                 api_->deleteProgram(program_);
         }
@@ -107,6 +122,7 @@ public:
         g.enable(gl::kBlend);
         g.blendFunc(gl::kSrcAlpha, gl::kOneMinusSrcAlpha);
         verts_.reserve(16384);
+        batches_.reserve(4);
         if (g.genBuffers && g.deleteBuffers && g.bindBuffer && g.bufferData && g.bufferSubData)
         {
             g.genBuffers(static_cast<int>(kVboSlots), vbos_);
@@ -211,7 +227,8 @@ private:
             return;
         const std::size_t vertsBytes = verts_.size() * sizeof(Vertex);
         constexpr int stride = static_cast<int>(sizeof(Vertex));
-        if (useVbo_ && vertsBytes <= kMaxVboBytesPerSlot)
+        const bool usingVbo = useVbo_ && vertsBytes <= kMaxVboBytesPerSlot;
+        if (usingVbo)
         {
             vboIndex_ = (vboIndex_ + 1) % kVboSlots;
             g.bindBuffer(gl::kArrayBuffer, vbos_[vboIndex_]);
@@ -227,8 +244,6 @@ private:
             g.vertexAttribPointer(3, 2, gl::kFloat, 0, stride, reinterpret_cast<const void*>(offsetof(Vertex, radius)));
             g.vertexAttribPointer(4, 4, gl::kUnsignedByte, 1, stride,
                                   reinterpret_cast<const void*>(offsetof(Vertex, rgba)));
-            g.drawArrays(gl::kTriangles, 0, static_cast<int>(verts_.size()));
-            g.bindBuffer(gl::kArrayBuffer, 0);
         }
         else
         {
@@ -240,8 +255,73 @@ private:
             g.vertexAttribPointer(2, 4, gl::kFloat, 0, stride, base + offsetof(Vertex, lx));
             g.vertexAttribPointer(3, 2, gl::kFloat, 0, stride, base + offsetof(Vertex, radius));
             g.vertexAttribPointer(4, 4, gl::kUnsignedByte, 1, stride, base + offsetof(Vertex, rgba));
-            g.drawArrays(gl::kTriangles, 0, static_cast<int>(verts_.size()));
         }
+        for (const auto& b : batches_)
+        {
+            if (b.count <= 0)
+                continue;
+            if (b.image != nullptr)
+                upload(*b.image);
+            g.drawArrays(gl::kTriangles, b.first, b.count);
+        }
+        if (usingVbo)
+            g.bindBuffer(gl::kArrayBuffer, 0);
+    }
+
+    // Brings the image texture to `img`'s serial: nothing when it holds it, its dirty rectangles when it holds the
+    // serial before (same pixels, same size), else the whole image. GLES2 has no unpack row length: rows that are not
+    // contiguous go through a scratch copy.
+    void upload(const Image& img)
+    {
+        const bool same = img.pixels == texPixels_ && img.width == texW_ && img.height == texH_;
+        if (same && img.serial == texSerial_)
+            return;
+        const auto& g = *api_;
+        g.activeTexture(gl::kTexture0 + 1);
+        if (imageTex_ == 0)
+        {
+            g.genTextures(1, &imageTex_);
+            g.bindTexture(gl::kTexture2D, imageTex_);
+            g.texParameteri(gl::kTexture2D, gl::kTextureMinFilter, static_cast<int>(gl::kNearest));
+            g.texParameteri(gl::kTexture2D, gl::kTextureMagFilter, static_cast<int>(gl::kNearest));
+            g.texParameteri(gl::kTexture2D, gl::kTextureWrapS, static_cast<int>(gl::kClampToEdge));
+            g.texParameteri(gl::kTexture2D, gl::kTextureWrapT, static_cast<int>(gl::kClampToEdge));
+            texW_ = 0;
+            texH_ = 0;
+        }
+        else
+            g.bindTexture(gl::kTexture2D, imageTex_);
+        g.pixelStorei(gl::kUnpackAlignment, 4);
+        if (img.width != texW_ || img.height != texH_)
+            g.texImage2D(gl::kTexture2D, 0, static_cast<int>(gl::kRgba), img.width, img.height, 0, gl::kRgba,
+                         gl::kUnsignedByte, nullptr);
+        const ImageRect whole {0, 0, img.width, img.height};
+        const bool partial = same && img.serial == texSerial_ + 1 && ! img.dirty.empty();
+        const std::span<const ImageRect> rects = partial ? img.dirty : std::span<const ImageRect>(&whole, 1);
+        for (const auto& r : rects)
+        {
+            const int x = std::min<int>(r.x, img.width), y = std::min<int>(r.y, img.height);
+            const int w = std::min<int>(r.w, img.width - x), h = std::min<int>(r.h, img.height - y);
+            if (w <= 0 || h <= 0)
+                continue;
+            const std::uint32_t* src = img.pixels + static_cast<std::ptrdiff_t>(y) * img.stride + x;
+            if (w != img.stride)
+            {
+                scratch_.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+                for (int row = 0; row < h; ++row)
+                    std::memcpy(scratch_.data() + static_cast<std::ptrdiff_t>(row) * w,
+                                src + static_cast<std::ptrdiff_t>(row) * img.stride,
+                                static_cast<std::size_t>(w) * sizeof(std::uint32_t));
+                src = scratch_.data();
+            }
+            g.texSubImage2D(gl::kTexture2D, 0, x, y, w, h, gl::kRgba, gl::kUnsignedByte, src);
+        }
+        g.pixelStorei(gl::kUnpackAlignment, 1);
+        g.activeTexture(gl::kTexture0);
+        texPixels_ = img.pixels;
+        texW_ = img.width;
+        texH_ = img.height;
+        texSerial_ = img.serial;
     }
 
     bool fail(std::string& error, const std::string& what)
@@ -301,6 +381,7 @@ private:
         g.uniform2f(g.getUniformLocation(program_, "u_scale"), 2.0f / static_cast<float>(w_),
                     -2.0f / static_cast<float>(h_));
         g.uniform1i(g.getUniformLocation(program_, "u_atlas"), 0);
+        g.uniform1i(g.getUniformLocation(program_, "u_image"), 1);
         for (unsigned i = 0; i < 5; ++i)
             g.enableVertexAttribArray(i);
         return true;
@@ -328,9 +409,27 @@ private:
                               {c[0], c[1], c[2], c[3]}, 0});
     }
 
+    struct Batch
+    {
+        int first = 0, count = 0;
+        const Image* image = nullptr; // the texture this batch's image quad samples
+    };
+
+    // A batch ends where an image starts (its texture is brought up to date before its draw).
+    void cut(const Image* next)
+    {
+        const int at = static_cast<int>(verts_.size());
+        if (batches_.empty() || at > batches_.back().first)
+            batches_.push_back({at, 0, next});
+        else
+            batches_.back().image = next;
+    }
+
     void build(const DrawList& list)
     {
         verts_.clear();
+        batches_.clear();
+        cut(nullptr);
         // The canvas at the atlas's scale (glyph metrics are surface pixels at that scale), centred like the soft path.
         const float s = atlas_.scale();
         const float ox = std::round((static_cast<float>(w_) - 1280.0f * s) * 0.5f); // lint-ok: the canvas size
@@ -338,6 +437,16 @@ private:
         const float aw = 1.0f / static_cast<float>(atlas_.width()), ah = 1.0f / static_cast<float>(atlas_.height());
         for (const auto& c : list.commands())
         {
+            if (c.op == DrawCmd::Op::Image)
+            {
+                if (c.image == nullptr)
+                    continue;
+                cut(c.image);
+                const float x0 = ox + c.rect.x * s, y0 = oy + c.rect.y * s;
+                quad(x0, y0, x0 + c.rect.w * s, y0 + c.rect.h * s, 0, 0, 1, 1, 0, 0, 0, 0, 0, -1, c.argb);
+                cut(nullptr);
+                continue;
+            }
             if (c.op == DrawCmd::Op::Text)
             {
                 const auto text = list.textOf(c);
@@ -374,18 +483,26 @@ private:
             quad(x0 - grow, y0 - grow, x0 + 2 * hw + grow, y0 + 2 * hh + grow, -1, -1, -1, -1, cx, cy, hw, hh, r, sw,
                  c.argb);
         }
+        for (std::size_t k = 0; k < batches_.size(); ++k)
+            batches_[k].count =
+                (k + 1 < batches_.size() ? batches_[k + 1].first : static_cast<int>(verts_.size())) - batches_[k].first;
     }
 
     hal::RenderSurface& surface_;
     const GlyphAtlas& atlas_;
     const hal::Gles2Api* api_ = nullptr;
     int w_ = 0, h_ = 0;
-    unsigned program_ = 0, atlasTex_ = 0;
+    unsigned program_ = 0, atlasTex_ = 0, imageTex_ = 0;
     unsigned vbos_[kVboSlots] {};
     std::size_t vboCap_[kVboSlots] {};
     std::size_t vboIndex_ = 0;
     bool useVbo_ = false;
     std::vector<Vertex> verts_;
+    std::vector<Batch> batches_;
+    const std::uint32_t* texPixels_ = nullptr; // what the image texture holds
+    std::uint16_t texW_ = 1, texH_ = 1;
+    std::uint64_t texSerial_ = 0;
+    std::vector<std::uint32_t> scratch_;
     std::uint32_t bg_ = 0;
     std::string info_;
     FrameDamage damage_;

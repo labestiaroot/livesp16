@@ -6,13 +6,16 @@
 //   - First tap / rotary focus binds the strip to the focused item (UI-223, UID-155), the second tap or a push opens
 //     it; BACK from a module page returns with the focus on that module (UI-009).
 //   - Opened: focus on BROWSE (SAMPLE, UI-222), SAMPLING/EDIT (THRU), SELECT CH (MIDI / AS-1), SELECT PLUGIN (PLUGIN,
-//     freesp16 PR #16: the PLUGIN card names the track's CLAP instrument, view plugin.select; a tap on it or on SELECT
-//     PLUGIN opens the list).
+//     freesp16 PR #16: the PLUGIN card names the track's CLAP instrument, view plugin.select; SELECT PLUGIN opens the
+//     list, OPEN UI and the card the PLUGIN page — the list while the track holds no plug-in; the card and OPEN UI
+//     bind the encoders to the plug-in's parameters, gui/screens/plugin/PluginKnobs.h; PRESETS, left of SELECT
+//     PLUGIN, opens the plug-in's presets, gui/screens/plugin/PluginPresets.h).
 //   - THRU's SOURCE names the side (INT / USB tag), the device (LINE IN or the USB interface's name) and the channel;
 //     knob 1 steps it, a tap or push opens THRU SOURCE (gui/popups/SourcePopup.cpp: device, then channel).
 //   - While a step is held, cards whose strip holds a lock on that step get the mod corner badge (UID-658).
 //   - BYPASS mode (UI-221, UiState::bypassMode): bypassable cards show the dashed warn outline and a tap or push
-//     toggles their bypass; with BYPASS off a bypassed card focuses but does not open (the manual, p.36).
+//     toggles their bypass (the PLUGIN card: plugin.bypass); with BYPASS off a bypassed card focuses but does not open
+//     (the manual, p.36).
 // v2: the FX slots, the sample overview and the recorded motion come through views (fx.slots, samples, motion), FX
 // bypass through the fx.toggleBypass command; the popups (track.type, the MIDI pickers) are opened by id.
 #include "gui/screens/effects/FxView.h"
@@ -21,9 +24,12 @@
 
 #include "gui/popups/InputSourcesView.h"
 #include "gui/popups/PluginSelectView.h"
+#include "gui/screens/plugin/PluginKnobs.h"
+#include "gui/screens/plugin/PluginView.h"
 
 #include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
+#include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
@@ -55,7 +61,8 @@ using Thumb = ModuleCardModel::Thumb;
 constexpr int kCards = base::kKnobs; // the six module slots (one per knob column)
 
 constexpr float kActionX[] = {584, 752, 920, 1088};
-constexpr RectF kSequence {48, 448, 1184, 88}, kMotion {48, 544, 1184, 48};
+// SEQUENCE and MOTION sit on the panel's bottom (16 below MOTION, 8 between them): y 472 and 568.
+constexpr RectF kSequence {48, ModuleCard::kSequenceY, 1184, 88}, kMotion {48, L::contentBottom - 64, 1184, 48};
 constexpr RectF kMuteMode {456, 170, 112, 28}; // the identity row's MUTE MODE button (≥ 44 lpx hit, kMuteModeHit)
 constexpr RectF kMuteModeHit {448, 160, 128, 48};
 constexpr RectF actionRect(int slot) noexcept
@@ -80,7 +87,8 @@ constexpr StripSpec kBrowseStrip {"BROWSE", {}}, kLiveStrip {"LIVE SAMPLING", {}
     // v1's mixer.softLimiter was the project's bSoftLimitter: v2's project.softLimiter.
     kLimiterStrip {"SOFT LIMITER", {"project.softLimiter", "", "", "", "", ""}},
     kMotionRecStrip {"MOTION RECORD", {"track.motionRec", "", "", "", "", ""}}, kMotionStrip {"MOTION", {}},
-    kPluginStrip {"PLUGIN", {}}, kSelectPluginStrip {"SELECT PLUGIN", {}},
+    // The plug-in's encoders' page (PluginKnobs::strip, bound in its place).
+    kPluginStrip {"PLUGIN", {}}, kSelectPluginStrip {"SELECT PLUGIN", {}}, kPresetsStrip {"PRESETS", {}},
     kMuteModeStrip {"MUTE MODE", {"track.muteMode", "", "", "", "", ""}},
     // THRU SOURCE: LINE IN (stereo, L, R, L+R) or a USB interface's pair / channel.
     kSourceStrip {"SOURCE", {"track.input", "", "", "", "", ""}};
@@ -127,7 +135,7 @@ constexpr Card kLfo {"lfo", "LFO", Thumb::Lfo, "track.lfo", &kLfoStrip};
 constexpr Card kNote {"note", "NOTE", Thumb::Keys, "track.note", &kNoteStrip};
 constexpr Card kCc1 {"cc1", "CC1", Thumb::Port, "track.cc1", &kCc1Strip, false, 1};
 constexpr Card kCc2 {"cc2", "CC2", Thumb::Port, "track.cc2", &kCc2Strip, false, 2};
-constexpr Card kPlugin {"plugin", "PLUGIN : NONE", Thumb::Keys, "plugin.select", &kPluginStrip};
+constexpr Card kPlugin {"plugin", "PLUGIN : NONE", Thumb::Keys, "track.plugin", &kPluginStrip};
 
 // By v1's track mode (TrackInfo trackMode: Sample 0, Midi 1, Thru 2, Instrument 3, Plugin 4).
 constexpr int kModes = 5;
@@ -167,13 +175,15 @@ constexpr Chain kChains[kModes] = {
       Action {AK::Value, "PROG CHANGE", "as1.progChange", "P01", &kAs1ProgStrip},
       Action {AK::Button, "SET SCALE", "track.setScaleMidi", {}, &kScaleStrip}},
      0},
-    // Plugin (a CLAP instrument, PR #16): its sound runs through FX1 → FX2 → MIXER. PR #16's PRESETS and OPEN UI
-    // (the plug-in's own page) are not here yet.
+    // Plugin (a CLAP instrument, PR #16): its sound runs through FX1 → FX2 → MIXER. PRESETS (PR #16's second slot)
+    // opens the plug-in's presets, OPEN UI its page.
     {{kPlugin, kFx1, kFx2, kNoCard, kMixer, kLfo},
      0b0011,
      true,
-     {Action {AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"}, Action {},
-      Action {AK::Button, "SELECT PLUGIN", "plugin.select", {}, &kSelectPluginStrip}, Action {}},
+     {Action {AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
+      Action {AK::Button, "PRESETS", "plugin.presets", {}, &kPresetsStrip},
+      Action {AK::Button, "SELECT PLUGIN", "plugin.select", {}, &kSelectPluginStrip},
+      Action {AK::Button, "OPEN UI", "track.plugin", {}, &kPluginStrip}},
      2},
 };
 constexpr std::string_view kTypeBadges[kModes] = {"SMPL", "MIDI", "THRU", "AS-1", "PLUG"};
@@ -192,10 +202,10 @@ constexpr int kAs1Programs = 99;
 constexpr int kCard0 = 4, kSeqItem = 10, kMotionItem = 11, kMuteItem = 12, kLastItem = kMuteItem;
 constexpr int kFocusOrder[] = {kMuteItem, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, kSeqItem, kMotionItem};
 
-class TrackPanel final : public Widget
+class TrackPanel final : public Widget, public StripOwner
 {
 public:
-    explicit TrackPanel(const BodyArgs& a) noexcept : host_(a.host)
+    explicit TrackPanel(const BodyArgs& a) noexcept : host_(a.host), knobs_(a.host)
     {
         if (host_ != nullptr)
         {
@@ -220,10 +230,12 @@ public:
             mode_ = mode;
             focus_ = chain().openFocus;
         }
+        if (const auto* v = mode_ == kPluginMode ? h.viewAs<PluginPageView>("plugin.page") : nullptr)
+            pluginChanges_ = v->changes; // drawn with these values (the strip too, whatever holds the focus)
         bindFocused();
         const auto colour = theme::trackColour(padColour(h, t));
-        dl.fill({16, 152, 1248, 456}, p.surface1, tk::radiusM);
-        dl.stroke({16, 152, 1248, 456}, colour, tk::borderTrackFrame, tk::radiusM);
+        dl.fill({16, L::contentTop, 1248, L::contentH}, p.surface1, tk::radiusM);
+        dl.stroke({16, L::contentTop, 1248, L::contentH}, colour, tk::borderTrackFrame, tk::radiusM);
         draw::hline(dl, 32, 1248, 256, p.border);
         identity(dl, ctx, t, colour);
         const auto& c = chain();
@@ -244,7 +256,18 @@ public:
         if (host_ == nullptr)
             return false;
         const auto& st = host_->state();
-        return host_->feeds().position(st.selectedTrack) >= 0 || st.selected().loading >= 0 || st.stepHeld > 0;
+        if (host_->feeds().position(st.selectedTrack) >= 0 || st.selected().loading >= 0 || st.stepHeld > 0)
+            return true;
+        const auto* v = mode_ == kPluginMode ? host_->viewAs<PluginPageView>("plugin.page") : nullptr;
+        return v != nullptr && v->changes != pluginChanges_; // the plug-in's values on the strip
+    }
+
+    // --- StripOwner: the plug-in's encoders while the PLUGIN card or OPEN UI holds the focus ------------------------
+    const ColumnSpec* stripSpec(std::string_view key) const override { return knobs_.stripSpec(key); }
+    void stripColumn(int column0, ParamColumnModel& c) const override { knobs_.stripColumn(column0, c); }
+    bool stripTurn(int column0, const ColumnSpec&, int detents, bool fine) override
+    {
+        return PluginKnobs::isKey(boundKey(column0)) && knobs_.stripTurn(column0, detents, fine);
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -281,6 +304,14 @@ public:
 
 private:
     static inline int s_returnFocus = -1; // rt-ok: message thread; the module page opened last (BACK lands on it)
+    static constexpr int kPluginMode = 4; // TrackInfo trackMode: PLUGIN
+
+    std::string_view boundKey(int column0) const noexcept
+    {
+        return boundStrip_ != nullptr && column0 >= 0 && column0 < base::kKnobs
+                   ? boundStrip_->columns[static_cast<std::size_t>(column0)]
+                   : std::string_view {};
+    }
 
     const Chain& chain() const noexcept { return kChains[modeIndex(mode_)]; }
     UiState& state() const noexcept { return host_->state(); }
@@ -331,13 +362,16 @@ private:
     static FxSlot fxSlot(std::string_view id) noexcept { return id == "fx1" ? FxSlot::Fx1 : FxSlot::Fx2; }
     const FxSlotView& fxView(FxSlot s) const noexcept { return fxSlotOf(host_->viewAs<FxSlotsView>("fx.slots"), s); }
 
-    const StripSpec* stripOf(int i) const noexcept
+    const StripSpec* stripOf(int i) const
     {
         const auto& c = chain();
         if (i < 0)
             return nullptr;
         if (i < kCard0)
-            return c.actions[static_cast<std::size_t>(i)].strip;
+        {
+            const auto* s = c.actions[static_cast<std::size_t>(i)].strip;
+            return s == &kPluginStrip ? knobs_.strip() : s;
+        }
         if (i == kSeqItem)
             return &kSeqStrip;
         if (i == kMotionItem)
@@ -347,7 +381,7 @@ private:
         const auto& cd = c.cards[static_cast<std::size_t>(i - kCard0)];
         if (isFx(cd.id))
             return fxStrip(fxSlot(cd.id));
-        return cd.strip;
+        return cd.strip == &kPluginStrip ? knobs_.strip() : cd.strip;
     }
     // A FX card's strip is the slot's effect's six knobs (as on the FX page, UID-125: the synced forms while SYNC is
     // on), double-buffered so a rebind is a new source for the shell.
@@ -369,14 +403,26 @@ private:
         const auto* v = host_->viewAs<FxSlotsView>("fx.slots");
         return v == nullptr ? 0 : v->changes + 1;
     }
+    // The plug-in's strip follows its page: a new page is a new strip object (PluginKnobs::strip).
+    bool pluginFocused() const noexcept
+    {
+        if (focus_ < 0 || focus_ >= kSeqItem)
+            return false;
+        const auto& c = chain();
+        return focus_ < kCard0 ? c.actions[static_cast<std::size_t>(focus_)].strip == &kPluginStrip
+                               : c.cards[static_cast<std::size_t>(focus_ - kCard0)].strip == &kPluginStrip;
+    }
     void bindFocused() const
     {
         const auto key = fxKey();
-        if (focus_ == boundFocus_ && key == boundFx_)
+        const StripSpec* plugin = pluginFocused() ? knobs_.strip() : nullptr;
+        if (focus_ == boundFocus_ && key == boundFx_ && plugin == boundPlugin_)
             return;
         boundFocus_ = focus_;
         boundFx_ = key;
-        host_->bindStrip(stripOf(focus_));
+        boundPlugin_ = plugin;
+        boundStrip_ = plugin != nullptr ? plugin : stripOf(focus_);
+        host_->bindStrip(boundStrip_);
     }
     // UI-221: the bypass of a card (a parameter or an FX slot); empty = not bypassable. A MIDI / AS-1 track bypasses
     // CC1, CC2 and LFO alone (the manual's BYPASS button, p.36): NOTE is not a bypassable module.
@@ -391,6 +437,8 @@ private:
             return "env.bypass";
         if (isFx(id))
             return id;
+        if (id == "plugin")
+            return "plugin.bypass";
         if (id == "lfo")
             return "lfo.bypass";
         if (id == "cc1")
@@ -443,17 +491,28 @@ private:
             const auto& a = c.actions[static_cast<std::size_t>(i)];
             if (a.kind == AK::Toggle && ! a.binds.empty())
                 setTrackParam(*host_, a.binds, t, trackFlag(*host_, a.binds, t) ? 0.0f : 1.0f);
+            else if (a.opens == "track.plugin" && ! holdsPlugin())
+                host_->open("plugin.select"); // OPEN UI without a plug-in: the list
             else if (! a.opens.empty())
                 host_->open(a.opens);
             return;
         }
         if (bypassedCard(i))
             return; // BYPASS OFF: a bypassed module's setting screen does not open (the manual's BYPASS button, p.36)
-        const auto opens = i == kSeqItem      ? std::string_view("track.sequence")
-                           : i == kMotionItem ? std::string_view("track.motion")
-                                              : c.cards[static_cast<std::size_t>(i - kCard0)].opens;
+        auto opens = i == kSeqItem      ? std::string_view("track.sequence")
+                     : i == kMotionItem ? std::string_view("track.motion")
+                                        : c.cards[static_cast<std::size_t>(i - kCard0)].opens;
+        if (opens == "track.plugin" && ! holdsPlugin())
+            opens = "plugin.select"; // nothing to show yet: the list
         if (! opens.empty() && host_->open(opens))
             s_returnFocus = i; // BACK returns with the focus on this module
+    }
+
+    // The selected track holds a plug-in in this scene (installed or not).
+    bool holdsPlugin() const
+    {
+        const auto* v = host_->viewAs<popups::PluginSelectView>("plugin.select");
+        return v != nullptr && ! v->currentName.empty();
     }
 
     std::uint8_t lockedCards() const
@@ -834,8 +893,12 @@ private:
     }
 
     ScreenHost* host_;
+    PluginKnobs knobs_;
     mutable int mode_ = 0, focus_ = 2, boundFocus_ = -2;
     mutable std::uint32_t boundFx_ = 0;
+    mutable const StripSpec* boundPlugin_ = nullptr;
+    mutable const StripSpec* boundStrip_ = nullptr;
+    mutable std::uint64_t pluginChanges_ = 0;
     mutable std::array<StripSpec, 2> fxStrips_ {};
     mutable std::array<char, 48> pluginTitle_ {};
     mutable int fxStripIndex_ = 0;

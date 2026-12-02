@@ -4,6 +4,7 @@
 #include "edit/Commands.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace domain::scenes
@@ -66,22 +67,32 @@ private:
     std::string name_;
 };
 
+// Selecting a pattern of a scene with a SCENE BPM sets the tempo to it (manual addendum 1.6, 2.3 SCENE BPM).
 class SetCurrent final : public edit::Command
 {
 public:
-    SetCurrent(int scene, int pattern) noexcept : Command(edit::CommandKind::Other), scene_(scene), pattern_(pattern) {}
+    SetCurrent(int scene, int pattern, std::optional<double> tempo) noexcept
+        : Command(edit::CommandKind::Other), scene_(scene), pattern_(pattern), tempo_(tempo)
+    {
+    }
     std::string_view label() const override { return "SELECT"; }
     void apply(Project& p) override
     {
         p.settings.currentScene = scene_;
         p.settings.currentPattern = pattern_;
+        p.settings.tempo = tempo_.value_or(p.settings.tempo);
     }
     std::unique_ptr<edit::Command> inverse(const Project&) const override { return nullptr; }
-    void collectChanges(edit::ChangeSet&) const override {}
+    void collectChanges(edit::ChangeSet& c) const override
+    {
+        if (tempo_)
+            c.add(edit::ParamChange {params::ParamId::ProjectTempo, base::Scope::project()});
+    }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
     int scene_, pattern_;
+    std::optional<double> tempo_;
 };
 
 // A track's motion lanes, one undo step (SWAP / PASTE / DELETE PATTERN carry the lanes of the pattern they move).
@@ -542,6 +553,6 @@ std::unique_ptr<edit::Command> setCurrent(const Project& p, int scene, int patte
     if (! sceneOk(scene) || ! patternOk(pattern) ||
         (p.settings.currentScene == scene && p.settings.currentPattern == pattern))
         return nullptr;
-    return std::make_unique<SetCurrent>(scene, pattern);
+    return std::make_unique<SetCurrent>(scene, pattern, p.scenes[at(scene)].bpm);
 }
 } // namespace domain::scenes

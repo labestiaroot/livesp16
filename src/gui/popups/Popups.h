@@ -8,7 +8,7 @@
 namespace gui::popups
 {
 void registerTrackPopups(PopupRegistry&); // track.type, track.midiChannel, midi.bankSelect / progChange, as1.*
-void registerFxSelect(PopupRegistry&);    // fx.select
+void registerFxSelect(PopupRegistry&);    // fx.select, fx.pluginSelect
 void registerPitchRange(PopupRegistry&);  // utility.touchStrip.pitchRange
 void registerSourcePopup(PopupRegistry&); // track.source (THRU SOURCE), sampling.source (SAMPLING SOURCE)
 // scale.type, midi.scale.type, lfo.shape / setting / destination, env.setting, slice.grid, motion.addParameter,

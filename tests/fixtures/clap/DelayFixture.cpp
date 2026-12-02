@@ -1,5 +1,6 @@
 // A stereo CLAP effect that delays its input by kDelay frames and reports that as its latency (the latency
-// extension), with an optional gain (param id 1), for the effect adapter's latency-compensation tests.
+// extension), with an optional gain (param id 1), for the effect adapter's latency-compensation tests. reset() empties
+// its delay line.
 #include <clap/clap.h>
 
 #include <array>
@@ -67,7 +68,10 @@ const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t*, co
     s->plugin.deactivate = [](const clap_plugin_t*) {};
     s->plugin.start_processing = [](const clap_plugin_t*) { return true; };
     s->plugin.stop_processing = [](const clap_plugin_t*) {};
-    s->plugin.reset = [](const clap_plugin_t*) {};
+    s->plugin.reset = [](const clap_plugin_t* p) { // its line starts silent again
+        self(p).ring = {};
+        self(p).pos = 0;
+    };
     s->plugin.process = process;
     s->plugin.get_extension = [](const clap_plugin_t*, const char* ext) -> const void* {
         if (std::strcmp(ext, CLAP_EXT_AUDIO_PORTS) == 0)

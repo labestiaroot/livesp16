@@ -64,10 +64,10 @@ struct SliceRig
     explicit SliceRig(int track = 3)
     {
         r->router.setSlicePads(&pads);
-        // The envelope out of the way: attack 0, hold INFINITY, level 100 = 0 dB, velocity off — unity from the first
+        // The envelope out of the way: attack 0, hold INFINITY, level 127 = 0 dB, velocity off — unity from the first
         // frame. (BYPASS itself is not neutral: ENV-009 ramps it in over 2 ms at every start.)
         engine::mod::AmpEnvParams env;
-        env.velocity = 100;
+        env.velocity = 127;
         env.velocitySensitive = false;
         r->env(track, env);
         r->router.setSelected(track);

@@ -34,7 +34,7 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
     const float x = L::columnX(index0), cx = x + L::columnW / 2;
     const bool grey = c.disabled || c.inactive;
     if (c.locked) // 1.5 lpx mod outline inset 4 lpx
-        dl.stroke({x + 4, L::stripY + 28, L::columnW - 8, 108}, p.mod, 1.5f, tk::radiusS);
+        dl.stroke({x + 4, L::columnLockY, L::columnW - 8, L::columnLockH}, p.mod, 1.5f, tk::radiusS);
 
     // Caption in Label, Caption when it would reach the mod dot / lock glyph room or the FINE flag.
     const float captionRoom = L::columnW - (c.fine && ! c.disabled ? 2 * 48.0f : 2 * 24.0f);

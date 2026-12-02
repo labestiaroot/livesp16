@@ -67,6 +67,8 @@ void SourceBank::setInstrument(int track, InstrumentSource* inst, bool fade) noe
     {
         cur->allNotesOff(0);
         auto& f = fading_[idx(track)];
+        if (auto* oldest = f[kFading - 1]; oldest != nullptr && ctx_ != nullptr)
+            oldest->drop(*ctx_);              // it is never rendered again: it lets go now, not when it is torn down
         for (int i = kFading - 1; i > 0; --i) // the oldest fade is dropped
             f[static_cast<std::size_t>(i)] = f[static_cast<std::size_t>(i - 1)];
         f[0] = cur;

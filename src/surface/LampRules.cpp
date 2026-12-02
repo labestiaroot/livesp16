@@ -145,12 +145,20 @@ void stripLamps(std::uint8_t mask, LampFrame& f) noexcept
 
 LampState padLamp(LampPadMode mode, const PadLamp& p) noexcept
 {
-    // Nothing to play: an empty track; SLICE: a pad without a slice; SCALE shows the selected track's layout whatever
-    // it holds.
-    if ((! p.hasContent && mode != LampPadMode::Slice && mode != LampPadMode::Scale) ||
-        (mode == LampPadMode::Slice && ! p.inSlices))
+    // SLICE: a pad without a slice is dark; SCALE shows the selected track's layout whatever it holds. An empty track
+    // lights like any other, so its mute shows on the pad too.
+    if (mode == LampPadMode::Slice && ! p.inSlices)
         return {};
-    if (p.muted || (p.anySolo && ! p.soloed)) // silent: the smallest light, no hit flash
+    // Silent, no hit flash. Muted: off, unless MUTE LED BRIGHTNESS gives it a steady level (selected or hit alike) and
+    // no track is soloed; silenced only by another track's solo: the smallest light. Under a solo a muted pad stays
+    // dark whatever the setting, or FAINT would make a mute toggle there change neither the light nor the sound.
+    if (p.muted && (p.mutedLevel == 0 || p.anySolo))
+        return {};
+    if (p.muted && p.mutedLevel <= kFaintLevel) // FAINT: the light of a pad a solo silences
+        return faint(p.rgb);
+    if (p.muted)
+        return {LampMode::Level, p.rgb, 0, p.mutedLevel};
+    if (p.anySolo && ! p.soloed)
         return faint(p.rgb);
     LampState base;
     switch (mode)
@@ -165,32 +173,40 @@ LampState padLamp(LampPadMode mode, const PadLamp& p) noexcept
     const bool tracks = mode != LampPadMode::Slice && mode != LampPadMode::Scale;
     if (tracks && p.soloed)
         base = {LampMode::Pulse, p.rgb, 0, base.mode == LampMode::On ? kPulseSelectedLevel : kDimLevel};
-    if (p.lastHitMs > -1e11)
+    if (p.lastHitMs > -1e11 && (p.hasContent || ! tracks)) // an empty track's pad plays nothing: no flash
         return {LampMode::Flash, p.rgb, p.lastHitMs, base.mode == LampMode::Pulse ? base.level : std::uint8_t {255},
                 base.mode};
     return base;
 }
 
-void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint32_t trackRgb, int playStep,
-                       LampFrame& f) noexcept
+void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint16_t locked, std::uint32_t trackRgb,
+                       int playStep, LampFrame& f) noexcept
 {
     std::array<std::uint32_t, 16> rgb;
     rgb.fill(trackRgb);
-    sequenceStepLamps(trig, rgb, 0, playStep, f);
+    sequenceStepLamps(trig, locked, rgb, 0, playStep, f);
 }
 
-void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::span<const std::uint32_t, 16> rgb,
-                       std::uint16_t blinkMask, int playStep, LampFrame& f) noexcept
+void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint16_t locked,
+                       std::span<const std::uint32_t, 16> rgb, std::uint16_t blinkMask, int playStep,
+                       LampFrame& f) noexcept
 {
     for (std::size_t i = 0; i < trig.size(); ++i)
     {
+        const bool locks = (locked >> i & 1u) != 0;
         LampState s;
         switch (trig[i])
         {
-        case 1: s = on(rgb[i]); break;
-        case 2: s = dim(rgb[i]); break;
+        case 1:
+        case 2:
+            s = locks ? LampState {LampMode::Pulse, rgb[i], 0, trig[i] == 1 ? kPulseSelectedLevel : kFaintLevel}
+                      : (trig[i] == 1 ? on(rgb[i]) : dim(rgb[i]));
+            break;
         case 3: s = dim(lampcolour::white); break;
-        default: break;
+        default:
+            if (locks)
+                s = dim(lampcolour::white);
+            break;
         }
         if ((blinkMask & (1u << i)) != 0 && (trig[i] == 1 || trig[i] == 2))
             s = {LampMode::BlinkSlow, rgb[i], 0};

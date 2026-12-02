@@ -89,9 +89,11 @@ constexpr std::string_view kResponse[] = {"IMMEDIATELY", "OVER 1sec"};          
 constexpr std::string_view kMonitor[] = {"Master + Headphones", "Master", "Headphones"};        // SEQ-045
 constexpr std::string_view kPreCount[] = {"OFF", "1 BAR", "2 BARS"};                            // SEQ-044
 constexpr std::string_view kBrightness[] = {"NORMAL", "DIMMED 1", "DIMMED 2", "DIMMED 3"};      // UI-159
+constexpr std::string_view kMutedBrightness[] = {"OFF", "FAINT", "LOW", "MEDIUM", "HIGH"};      // own: mutedPadLevel
 constexpr std::string_view kBpmPolicy[] = {"APPLY", "ASK", "IGNORE"};                           // SCN-005
 constexpr std::string_view kAutosave[] = {"OFF", "1 min", "5 min"};                             // PRJ-030
 constexpr std::string_view kTheme[] = {"DARK", "LIGHT"};                                        // UID-051
+constexpr std::string_view kShowDsp[] = {"OFF", "DSP", "CPU", "BOTH"};
 constexpr std::string_view kSwitchMode[] = {"RESTART", "CONTINUE"};                             // SCN-025
 constexpr std::string_view kSongEnd[] = {"STOP", "LOOP"};                                       // ARR-005
 constexpr std::string_view kApplyTo[] = {"HELD PADS", "SELECTED TRACK", "ALL TRACKS"};          // RIB-002
@@ -115,9 +117,11 @@ APP_LABELS(lResponse, kResponse)
 APP_LABELS(lMonitor, kMonitor)
 APP_LABELS(lPreCount, kPreCount)
 APP_LABELS(lBrightness, kBrightness)
+APP_LABELS(lMutedBrightness, kMutedBrightness)
 APP_LABELS(lBpmPolicy, kBpmPolicy)
 APP_LABELS(lAutosave, kAutosave)
 APP_LABELS(lTheme, kTheme)
+APP_LABELS(lShowDsp, kShowDsp)
 APP_LABELS(lSwitchMode, kSwitchMode)
 APP_LABELS(lSongEnd, kSongEnd)
 APP_LABELS(lApplyTo, kApplyTo)
@@ -217,6 +221,9 @@ constexpr Setting kSettings[] = {
     integer("transport.metronomeVolume", "METRONOME VOLUME", 0, 127, 100),
     choice("transport.preCount", "PRE-COUNT", lPreCount, 0),
     choice("lamps.brightness", "PAD/BUTTON BRIGHTNESS", lBrightness, 0),
+    // Own, beside it: a muted pad OFF (the default) or a steady light in its track colour, under PAD/BUTTON BRIGHTNESS
+    // like every lamp (surface::mutedPadLevel; app/SurfaceHost).
+    choice("lamps.mutedBrightness", "MUTE LED BRIGHTNESS", lMutedBrightness, 0),
     // ---- the display and power (manual p.43–44; app/PowerHost, domain/PowerPolicy)
     integer("system.lcdBrightness", "LCD BRIGHTNESS", 1, 5, 3),
     choice("system.screenSaver", "SCREEN SAVER", lOffOn, 1, Kind::Bool),
@@ -228,7 +235,7 @@ constexpr Setting kSettings[] = {
     choice("ui.theme", "THEME", lTheme, 0),
     integer("ui.scale", "UI SCALE", 100, 200, 100, &formatPercent, 25, 5),
     choice("ui.envAutoZoom", "AMP ENV AUTO ZOOM", lOffOn, 0),
-    choice("ui.showCpu", "CPU USAGE", lOffOn, 0),
+    choice("ui.showDsp", "DSP / CPU USAGE", lShowDsp, 0),
     choice("scene.switchMode", "SWITCH MODE", lSwitchMode, 0),
     choice("arrangement.loop", "ARRANGEMENT END", lSongEnd, 0),
     choice("ribbon.applyTo", "STRIP ACTS ON", lApplyTo, 1),

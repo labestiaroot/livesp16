@@ -20,6 +20,7 @@ struct Crawl
     std::vector<std::string> extensions; // declared file types ("" = any)
     std::vector<PresetEntry> presets;
     std::vector<std::string>* errors = nullptr;
+    bool unnamedOk = true; // a preset that names no plug-in is ours: the file holds this plug-in alone (8.1)
     // the preset being received
     PresetEntry current;
     bool open = false, forUs = true, anyId = false;
@@ -28,7 +29,7 @@ struct Crawl
 
     void finish()
     {
-        if (open && (forUs || ! anyId))
+        if (open && (forUs || (! anyId && unnamedOk)))
             presets.push_back(current);
         open = false;
     }
@@ -143,6 +144,83 @@ void ask(const clap_preset_discovery_provider_t* prov, Crawl& c, std::uint32_t k
 }
 } // namespace
 
+bool PresetEntry::inPlugin() const noexcept
+{
+    return kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN;
+}
+
+const PresetEntry* BundledPresets::findRef(std::string_view ref) const
+{
+    for (const auto& p : presets_)
+        if (presetRef(p) == ref)
+            return &p;
+    return nullptr;
+}
+
+namespace
+{
+std::string escapeRef(std::string_view s)
+{
+    std::string out;
+    for (const char c : s)
+        out += c == '%' ? std::string("%25") : c == '#' ? std::string("%23") : std::string(1, c);
+    return out;
+}
+bool unescapeRef(std::string_view s, std::string& out)
+{
+    out.clear();
+    for (std::size_t i = 0; i < s.size(); ++i)
+    {
+        if (s[i] != '%')
+        {
+            out += s[i];
+            continue;
+        }
+        if (s.substr(i, 3) == "%25")
+            out += '%';
+        else if (s.substr(i, 3) == "%23")
+            out += '#';
+        else
+            return false;
+        i += 2;
+    }
+    return true;
+}
+constexpr std::string_view kPluginRef = "plugin:", kFileRef = "file:";
+} // namespace
+
+std::string presetRef(std::uint32_t kind, const std::string& location, const std::string& loadKey)
+{
+    if (kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
+        return std::string(kPluginRef) + escapeRef(loadKey);
+    return std::string(kFileRef) + escapeRef(location) + "#" + escapeRef(loadKey);
+}
+
+std::string presetRef(const PresetEntry& p)
+{
+    return presetRef(p.kind, p.location, p.loadKey);
+}
+
+bool parsePresetRef(std::string_view ref, std::uint32_t& kind, std::string& location, std::string& loadKey)
+{
+    location.clear();
+    loadKey.clear();
+    if (ref.substr(0, kPluginRef.size()) == kPluginRef)
+    {
+        kind = CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN;
+        return unescapeRef(ref.substr(kPluginRef.size()), loadKey);
+    }
+    if (ref.substr(0, kFileRef.size()) != kFileRef)
+        return false;
+    const auto body = ref.substr(kFileRef.size());
+    const auto hash = body.find('#');
+    if (hash == std::string_view::npos)
+        return false;
+    kind = CLAP_PRESET_DISCOVERY_LOCATION_FILE;
+    return unescapeRef(body.substr(0, hash), location) && unescapeRef(body.substr(hash + 1), loadKey) &&
+           ! location.empty();
+}
+
 const PresetEntry* BundledPresets::find(const std::string& name) const
 {
     for (const auto& p : presets_)
@@ -160,6 +238,10 @@ base::Result<BundledPresets> BundledPresets::index(DsoRegistry& registry, const 
         return R::failure(dso.error().message, dso.error().detail);
     BundledPresets out;
     registry.withFactoryLock([&] {
+        // sp16plugins 8.1: presets that name no plug-in are listed only from a file that holds a single plug-in.
+        const auto* plugins = dso.value()->pluginFactory();
+        const bool single = plugins != nullptr && plugins->get_plugin_count != nullptr &&
+                            plugins->get_plugin_count(plugins) == 1;
         const auto* f = static_cast<const clap_preset_discovery_factory_t*>(
             dso.value()->factory(CLAP_PRESET_DISCOVERY_FACTORY_ID));
         if (f == nullptr)
@@ -177,6 +259,7 @@ base::Result<BundledPresets> BundledPresets::index(DsoRegistry& registry, const 
             c.pluginId = pluginId;
             c.provider = d->id;
             c.errors = &out.errors;
+            c.unnamedOk = single;
             const auto ix = indexer(c);
             const auto* prov = f->create(f, &ix, d->id);
             if (prov == nullptr)

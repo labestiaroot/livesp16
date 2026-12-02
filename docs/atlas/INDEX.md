@@ -1,97 +1,85 @@
 ---
 id: livesp16-atlas-index
-title: "LiveSP16 (SP16:LIVE) — Master SSOT Architecture Atlas"
-version: "0.1.0"
+title: "LiveSP16 (Live Sixteen) v0.0.1 — Master SSOT Architecture Atlas"
+version: "0.0.1"
 app_id: "org.livesp16.app"
-upstream_base: "freesp16/freesp16 @ 6e3cd3a"
+upstream_base: "freesp16/freesp16 @ 399e516 (selective sync, excl. ea2a485)"
+license: "AGPL-3.0-only"
+git_commit: "prep/v0.0.1-sync-023-and-hardening"
 status: active
-date: "2026-11-28"
+date: "2026-12-02"
 clean_room_policy: "INV-FW-03"
 ---
 
-# LiveSP16 (`Live Sixteen`) — Master SSOT Architecture Atlas
+# LiveSP16 (`Live Sixteen`) `v0.0.1` — Master SSOT Architecture Atlas
 
-> **Identity (`cmake/ProjectIdentity.cmake`):** `livesp16` · Display Name: `Live Sixteen` · App ID: `org.livesp16.app` · Version: `0.1.0`  
-> **Upstream Lineage:** Active fork of `freesp16/freesp16` (`main` at `6e3cd3a`, plugin-tracks base `7a18247`, bootstrap `c2fc044`, Waves 1–5 `558a75b`, Waves 6–7 `5081430`).  
-> **Target Silicon:** Pioneer DJ TORAIZ SP-16 — NXP i.MX6Q (`4× ARM Cortex-A9 @ 1.0 GHz`, NEON/VFPv3, `armel softfp <= GLIBC_2.13`), Vivante GC2000 `-fb` (`800×480 RGB565`, `SZ_16M` VRAM), Triple-SSI ALSA (`AK4458VN` + `AK4452` + `AK5386VT` + Prophet-6 DSF).  
-> **Clean-Room Scope:** This Atlas resides strictly inside `projects/livesp16/docs/atlas/` (local workspace only) and is **never** exported to `community-export/` or the public `sp16-atlas` repository (`0% livesp16` leakage).
+> **Identity ([`CMakeLists.txt`](../../CMakeLists.txt)):** `livesp16` · Display Name: `Live Sixteen` · App ID: `org.livesp16.app` · Version: **`0.0.1`** · License: **`AGPL-3.0-only`** ([`LICENSE`](../../LICENSE) · [`LICENSING.md`](../../LICENSING.md) · [`CHANGELOG.md`](../../CHANGELOG.md))  
+> **Architecture & Upstream Lineage:** Pure **C++20 (`0% JUCE`, `19` `src/` modules)** downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16) `v2`, selectively synced through `0.2.3 @ 399e516` (**excluding `ea2a485`** to retain stock `ChannelStrip` proportions), hardened with **Ola 1.5 (`H-1..H-10`)** and hardware fixes (`8d0d2ad7` + `bootmenu 1.3.0`); legacy JUCE `v1` archived on `archive/v1-juce` / `v1-legacy-8a437bf`, see [`FORK-STRATEGY.md`](../FORK-STRATEGY.md).  
+> **Unified Atlas v2 Alignment:** Target `B` (`livesp16`) of [`ADR-025`](../../../../docs/00-inception/ADR-025-unified-sp16-atlas-v2.md), backed by the AST/corpus index under `dist/livesp16-atlas/index/` (`livesp16-manifest.json`, baseline `857de9c879b1` scheduled for `build-livesp16-corpus.py` regeneration at Wave 2 closure) and compatible with [`sp16-hal`](../../../sp16-hal/README.md) ([`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md)).  
+> **Target Silicon:** Pioneer DJ TORAIZ SP-16 — NXP `i.MX6Quad` (`MCIMX6Q5EYM10AD`, `4× ARM Cortex-A9`, `VFPv3-D32 + NEON` with `FPSCR.FZ | DN`, `armel softfp <= GLIBC_2.13`, `Linux 3.0.101`, `1 GiB` DDR3, `0` swap), Vivante `GC2000` `-fb` (`800×480 RGB565`, `SZ_16M` VRAM, `/dev/backlight` `156:0`), Triple-SSI ALSA (`AK4458VN` + `AK4452` + `AK5386VT` + Prophet-6 DSF `returnGain = 2.1672f`, `DAC7811` LUT + `50 ms` slew).
 
 ---
 
 ## 1. Navigation Map
 
-| # | Atlas Chapter | Authoritative Scope | Machine-Readable Counterpart |
+| # | Atlas Chapter | Authoritative Scope (`livesp16 v0.0.1`) | Machine Index (`livesp16-atlas-index.json`) |
 | :--- | :--- | :--- | :--- |
-| **00** | **[Master Entrypoint](./INDEX.md)** | Identity, Wave `-1..8` history, system overview, and local MCP architecture. | [`livesp16-atlas-index.json`](./livesp16-atlas-index.json) |
-| **01** | **[Module DAG & RT Runtime](./01-module-dag-and-runtime.md)** | 7-layer DAG (`4,212` include edges, `0` violations), `249` RT files (`0` `rt-lint` findings), 9 thread roles & SMP map, `RealtimeBridge`/`SwapTable`, `MidiEngine` bitmask hot-path. | `layers`, `runtimeThreads`, `bridge` |
-| **02** | **[Audio, DSP & Plugin Hosting](./02-audio-dsp-and-plugins.md)** | Triple-SSI ALSA, `AnalogFilterSlot` (`RED-01`), `NestedRackEngine` + `VoicePool48`, `ScatterEngine`, `LiveLooperEngine`, `Sequencer128`, Unified Plugin Host (`CLAP` + `LV2` zero-`lilv` + `Tier-S`), `ZynCatalog` (`42` plugins / `574` pages), `DspBudgetGovernor`, `ZynthianPathResolver`. | `audioSubsystems`, `pluginEngines`, `zynCatalog` |
-| **03** | **[UI Screens, Rendering & Workflows](./03-ui-screens-and-workflows.md)** | All **46 registered screens** & **14 registered popups** (exact IDs, parents, tabs, components), Vivante `-fb` / `SoftRasterizer` / `GlesRenderer`, `MagneticDragLock` (`0.25x`), `SoftwareKeyboard`, `SystemStatusScreen` (3 tabs), and `WF-01..WF-15`. | `screens`, `popups`, `workflows` |
-| **04** | **[HAL, Storage, Network & Formats](./04-hal-storage-network-and-formats.md)** | Hardware survival invariants (`H-05`, `INV-MS-BL`, `INV-MS-WDG`, `DSI-DEADLOCK`, `DSX1128`, `RX[5] bit 4`, `0..74` LEDs), `.sixteen` v5, `.prj`/`.wav.dat`, `.zss`, `.midnam`, `dr_flac`, `ProDjLinkService`, and `bootmenu` handoff contract. | `hardwareInvariants`, `fileFormats`, `network` |
+| **00** | **[Master Entrypoint](./INDEX.md)** | Identity (`0.0.1`), `0% JUCE` C++20 `19`-module topology (`+ src/presets/`), corpus baseline & Wave 1B status, and navigation. | [`livesp16-atlas-index.json`](./livesp16-atlas-index.json) |
+| **01** | **[Module DAG & RT Runtime](./01-module-dag-and-runtime.md)** | `19`-module DAG (`tools/lint/check-deps.py`), RT-lint rules (`tools/lint/rt-lint.py`), `18` `base::threads::Role` threads & SMP map, `ForkJoin` (`H-7` idle-skip), `EngineBridge` (`SPSC 4096` + `MPSC 256` + `RetireQueue 1024`, `12` `InstallKind`s), `FPSCR.FZ \| DN`, `MidiStage`. | `layers`, `threads` |
+| **02** | **[Audio, DSP & CLAP Hosting](./02-audio-dsp-and-plugins.md)** | `CodecGroup` Triple-SSI ALSA (`MMAP_INTERLEAVED` + `CODECMAP_NEON` + `RED-09`), `AnalogFilterSlot` (`0.5f`/`2.1672f` unity gain, `804`-frame crossfade, `DAC7811` LUT + `50 ms` slew, minimal-indispensable-delay), `Engine` 14-step block, `dsp/`, `fx/`, external **CLAP** (`sp16plugins` SPEC 0.2, `org.sixteen.screen/1` & `/2`) + `src/presets/`. | `audio`, `plugins`, `zyn_catalog` |
+| **03** | **[UI Screens, Rendering & Workflows](./03-ui-screens-and-workflows.md)** | **`58` screen records (`50` unique IDs)** including `track.plugin`, **`35` registered popups** (`fx.pluginSelect`, `plugin.presets`), `91` params, `GlesRenderer` (`3`-slot VBO ring `<= 768 KiB`) / `SoftRasterizer` / `OffscreenRenderer`, `SoftwareKeyboard`, `StatusRow` (`OFF / DSP / CPU / BOTH`), `PresetBrowser`, and `WF-01..WF-15`. | `screens`, `popups`, `workflows` |
+| **04** | **[HAL, Storage, Network & Formats](./04-hal-storage-network-and-formats.md)** | Hardware survival invariants (`H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL` `/dev/backlight` `156:0`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-01/02/08/09`), `H-1..H-10` hardening, `.sixteen` CBOR (`AtomicWriter` `Mode::Fat` + `EROFS`), `PresetFiles`, `.prj`/`.wav.dat`, `USB MASS STORAGE MODE`, `ProDjLinkListener`, `bootmenu 1.3.0` (`rc=76`), CI `H-4`. | `invariants`, `formats`, `network` |
 
-### Linked Sovereign Vault & Governance Documents
+### Linked Governance & Hardware Documents
 
-- **Sovereign Pillar 3 Vault MOC:** [`projects/livesp16/knowledge-vault/_index.md`](../../knowledge-vault/_index.md)
-- **Binding Rework Architecture ADR:** [`ADR-024`](../../knowledge-vault/03-architecture-decisions/ADR-024-livesp16-freesp16-rework-architecture.md) · [`ADR-LIVESP16-001`](../../knowledge-vault/03-architecture-decisions/adr-livesp16-001-fork-strategy-and-groovebox-architecture.md)
-- **Playbook & Postmortem:** [`livesp16-groovebox-os-and-wsl2-softfp.md`](../../knowledge-vault/01-playbooks/livesp16-groovebox-os-and-wsl2-softfp.md) · [`PM-LIVESP16-001`](../../knowledge-vault/02-postmortems/pm-livesp16-001-softfp-abi-vram-sz16m-and-gpiodrv-traps.md)
-- **Fork Root Docs:** [`README.md`](../../README.md) · [`CHANGELOG.md`](../../CHANGELOG.md) · [`ARCHITECTURE-VISION.md`](../ARCHITECTURE-VISION.md) · [`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md) · [`FORK-STRATEGY.md`](../FORK-STRATEGY.md)
+- **Fork Governance & Install:** [`README.md`](../../README.md) · [`CHANGELOG.md`](../../CHANGELOG.md) · [`FORK-STRATEGY.md`](../FORK-STRATEGY.md) · [`USB-INSTALL-GUIDE.md`](../USB-INSTALL-GUIDE.md) · [`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md) · [`HARDWARE-BURNIN-CHECKLIST.md`](../HARDWARE-BURNIN-CHECKLIST.md) · [`sp16plugins-compliance.md`](../sp16plugins-compliance.md)
+- **Unified Atlas v2 & Universal HAL ADRs:** [`ADR-025`](../../../../docs/00-inception/ADR-025-unified-sp16-atlas-v2.md) · [`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md) · [`sp16-hal README`](../../../sp16-hal/README.md)
+- **Local Sovereign Vault:** [`_index.md`](../../knowledge-vault/_index.md) · [`livesp16-groovebox-os-and-wsl2-softfp.md`](../../knowledge-vault/01-playbooks/livesp16-groovebox-os-and-wsl2-softfp.md) · [`PM-LIVESP16-001`](../../knowledge-vault/02-postmortems/pm-livesp16-001-softfp-abi-vram-sz16m-and-gpiodrv-traps.md) · [`PM-LIVESP16-002`](../../knowledge-vault/02-postmortems/pm-livesp16-002-waves-6-8-forensic-qa-and-red-team.md)
 
 ---
 
-## 2. System Architecture Overview
+## 2. System Architecture Overview (`19` C++20 Modules, `0% JUCE`)
 
 ```mermaid
 flowchart TB
-    BOOT["bootmenu (autoexec.bin, FAT32 USB)\nZero-Flash Handoff + /root/data Redirect"] -->|"exec in RAM disk"| APP["src/app (Composition Root)\nApp.cpp · Document.cpp · PluginAdapter.h · SystemTuning.cpp"]
+    BM["bootmenu 1.3.0 (autoexec.bin, FAT32 USB)\nRAM Copy + /root/data Redirect + rc=76 Standby"] -->|"exec armel softfp"| APP["app\nBootstrap · Loop · EngineHost · GuiHost · MidiHost · PluginHost · StandbyHandoff"]
 
-    APP --> UI["src/ui (60 Hz Message Thread, Core 0)\n46 Screens · 14 Popups · MagneticDragLock · SoftwareKeyboard\nGlesRenderer (Vivante -fb <= 9.64 MiB) / SoftRasterizer"]
-    APP --> PLAT["src/platform (imx6 / linux / host / common)\nAlsaOutput (Triple-SSI Unlinked) · Imx6Display · PanelLink · AnalogBoard · StripSource"]
-    APP --> SRV["src/services (Non-RT Workers, Cores 0+3 / Core 1)\nPluginCoordinator (CLAP + LV2 zero-lilv + Tier-S) · ZynCatalog (42/574)\nNativeCodec v5 (.sixteen) · Sp16Import/Export · ZssImporter · dr_flac · ProDjLinkService"]
-    APP --> IO["src/io (Device-Independent Surface)\nControlSurface · PadCurve · MidiService · ControllerHub"]
-    APP --> ENG["src/engine (SCHED_FIFO 70, Core 1, rt-lint = 0)\nEngine · Mixer · AnalogFilterSlot (RED-01) · NestedRackEngine + VoicePool48\nScatterEngine · LiveLooperEngine · Sequencer128 · MidiEngine · DspBudgetGovernor"]
+    APP --> GUI["gui (1280x768 -> 800x480)\n58 Screen Records (50 IDs) · 35 Popups · StatusRow (OFF/DSP/CPU/BOTH)\nGlesRenderer (VBO3) / SoftRasterizer / OffscreenRenderer"]
+    APP --> SURF["surface\nInputRouter · PadModes · StepKeys · LampRules"]
+    APP --> DOM["domain\nPerformer · EngineSync · PadTriggers · Recorder · FxPresets · PowerPolicy"]
+    APP --> PLAT["platform/* (imx6 / linux / headless / shared)\nCodecGroup · Imx6Display (/dev/backlight 156:0) · PanelLink · CdcStrip · AnalogLoop · UsbGadget"]
+    APP --> SRV["services\nBundle (.sixteen CBOR) · AtomicWriter (FAT/EROFS) · Sp16Import/Export (.prj) · Decoder"]
+    APP --> PLUG["plugin (sp16plugins SPEC 0.2)\nCLAP Host (DsoRegistry · InstanceProcess · org.sixteen.screen/1 & /2 · Scanner)"]
+    APP --> PRES["presets\nPresetFiles (Presets/Plugins & Presets/FX)"]
+    APP --> AUDIO["audio\nDeviceManager · RoutingMatrix · SecondaryBridge · MasterRateConverter"]
+    APP --> MIDI["midi & sync\nPortManager · Writer · DinBudget · ProDjLinkListener (UDP 50000-50002)"]
 
-    UI -->|"SPSC 4096 (ParamChange / ObjectSwap / TransportCmd)"| BRIDGE["RealtimeBridge + SwapTable (19 Kinds) + RetireQueue (1024)"]
-    IO -->|"MPSC 256 (TriggerNow, Pad/MIDI Hot Path)"| BRIDGE
-    SRV -->|"Prepared ObjectSwaps (Samples / Plugins / Patterns)"| BRIDGE
-    BRIDGE --> ENG
-    ENG -->|"Triple-Buffered PlayheadFeed / MeterFeed / FxMeterFeed + SPSC EngineEvent"| UI
+    PLUG --> PRES
+    DOM --> PRES
+    DOM -->|"EngineBridge (SPSC 4096 / RetireQueue 1024, 12 InstallKinds)"| ENG["engine (SCHED_FIFO 80, rt-lint = 0)\nEngine (14-step block) · Mixer · AnalogFilterSlot · Sequencer · LiveSampler · MidiStage · ForkJoin"]
+    SURF -->|"MPSC 256 (LiveNote fast-path)"| ENG
+    ENG -->|"SeqLock UiFeed + SPSC 1024 EventQueue"| GUI
 
-    PLAT -->|"SSI1 AK4458VN (16ch TDM) · SSI2 AK4452+AK5386VT · SSI3 Prophet-6 DSF"| ENG
-    PLAT -->|"ECSPI1 CS1 (/dev/subucom_spi0.1) · /dev/cdc_spi2.0 · /dev/dac_spi4.0 · /dev/backlight"| IO
-
-    CORE["src/core (Pure C++20, Zero JUCE)\nProject Model · ParamRegistry · Commands/Undo · Realtime (FPSCR.FZ|DN) · SpscQueue"]
-    ENG --> CORE
-    SRV --> CORE
-    IO --> CORE
-    UI --> CORE
-    PLAT --> CORE
-    APP --> CORE
+    ENG --> FX["fx (34 slots + Plugin FX wrapper)"]
+    ENG --> DSP["dsp (ASRC/ZDF/Stretch)"]
+    ENG --> EDIT["edit & params (91 params) & model"]
+    PLAT --> HAL["hal (platform-neutral traits)"]
+    HAL --> BASE["base + base/os (Threads/RT/FPSCR.FZ|DN/POSIX/Linux)"]
 ```
 
 ---
 
-## 3. Engineering Waves History (`Wave -1` through `Wave 8`)
+## 3. Verified Corpus & Quality Gate Snapshot (`livesp16-manifest.json` Baseline)
 
-| Wave | Commit / Status | Milestones Delivered |
+Every baseline AST metric below is anchored to `dist/livesp16-atlas/index/livesp16-manifest.json` (`schemaVersion: "2.0.0"`, pre-merge baseline `gitCommit: "857de9c879b1"` — **scheduled for `build-livesp16-corpus.py` regeneration at Wave 2 closure** once `src/` and `tests/` compile `100%` after the `399e516` + `H-1..H-10` integration):
+
+| Metric / Verification Gate | Authoritative Source | Status / Value |
 | :--- | :--- | :--- |
-| **Wave -1** | `6e3cd3a` / `c2fc044` | Fork bootstrap (`livesp16`, `Live Sixteen`, `org.livesp16.app`), upstream sync to `freesp16 @ 6e3cd3a`, clean-room fork governance, CMake identity rules, and `a306d92` test alignment. |
-| **Wave 0** | `ADR-024` Sealed | Architecture decision record (`ADR-024`), `LIVESP16-PRD-REWORK-V1`, `LIVESP16-SPEC-TO-TEST-MATRIX`, `LIVESP16-USER-WORKFLOW-MATRIX` (`WF-01..WF-15`), VRAM (`<= 9.64 MiB <= SZ_16M`) & RAM (`<= 720 MiB`) ceilings. |
-| **Wave 1** | `558a75b` | Bare-metal HAL safety & hardware parity: `RED-01` (Prophet-6 `180°` `invertReturn` + `PING LOOP` correlation + Mixer PDC + `DAC7811` `50 ms` slew), `RED-02` (`~GlesRenderer()` + `/dev/fb0` `FBIOPAN_DISPLAY(0,0)`), `RED-03`/`RED-09` (unlinked Triple-SSI ALSA + `IC5203` `LINE IN` + atomic `SSI3->SSI2->SSI1` teardown), `RED-07` (`/dev/backlight` `0x40047000`), `RED-08` (`FPSCR.FZ|DN` + UI-aware `LoadMeter`), `H-05` write-only GPIO RAM shadows, `PNL-06` (`USB STOP`), `TCH-03` (touch calibration). |
-| **Wave 2** | `558a75b` | Core Groovebox RT engines: `NestedRackEngine` (`4×16 = 64` cells) + `VoicePool48` (Idle-Sleep `<= -90 dBFS`, `KickSub` protection), `DspBudgetGovernor` (`80%` ceiling, `INV-LTG-09`), `ScatterEngine` (`<= 1.75 MiB`, `16` patterns), `LiveLooperEngine` (`<= 64 MiB`, `QREC`, `8`-layer undo, Auto-Slice), `Sequencer128` (`128` steps, `8×` Motion, `Split 8+8` `ClipMatrix`), `dr_flac` MIT read-only FLAC import, `ProDjLinkService` (`UDP 50000-50002`, `20808` Link). |
-| **Wave 3** | `558a75b` | Unified Plugin Hosting & Zynthian Oram portability: `PluginCoordinator`, `ClapHost` (`org.sixteen.screen/1`), `Lv2HostAdapter` (zero-`lilv`, `LV2_Worker` Core 1, `jalv -D`, `2 ms` micro-fade), `ZynthianPathResolver` (no `unshare -m`, CWE-22 jail), `ZynCatalog` (`42` plugins / `574` 6-encoder pages), `TierSNativeEngines` (`Acid303`, `MacroOsc`, `DrumSynth808909`, `AirwindowsCoreFx`, headless `FluidSynth`/`Sfizz` hooks), `MidnamParser` (XXE-hardened), `ZssImporter`. |
-| **Wave 4–5** | `558a75b` | Groovebox & Diagnostic UI: `NestedRackScreen` (5-axis L1/L2 disambiguation + 1-tap Panic), `PluginScreen` (CLAP/LV2/Tier-S + `BAR 1..4` page banks + 5 popups), `ScatterScreen`, `MotionScreen`, `SystemStatusScreen` (`utility.status` 3 tabs), `TouchCalibrationView`, `MagneticDragLock` (`0.25x` Fine-Scrub), `BrowseScreen` -> `SoftwareKeyboard` OSK, `Split 8+8` Home layout. |
-| **Wave 6–7** | `5081430` | CI & runtime hardening, Tier-S 6-encoder knob wiring, L3 Wire-to-Glass UI test coverage, boundary fuzzing (`NaN`/overflow/CWE-22/corrupt media), and L4 Mutation Testing (`100%` mutants killed), `check-deps.py = 0`, `rt-lint.py = 0`. |
-| **Wave 8** | Active | SSOT Architecture Atlas (`projects/livesp16/docs/atlas/` + `livesp16-atlas-index.json`), Sovereign Vault sync, local-only `sp16-atlas` MCP extension design (zero `community-export/` leakage), and final verification gates. |
-
----
-
-## 4. Verification Snapshot (Live Codebase Parity)
-
-| Gate / Metric | Verified Command / Source | Verified Value |
-| :--- | :--- | :--- |
-| **Layer DAG Integrity** | `python projects/livesp16/tools/check-deps.py` | `4,212` include edges checked, **`0` violations** |
-| **Real-Time Lint (`src/engine/`)** | `python projects/livesp16/tools/rt-lint.py` | `249` RT files (`45,535` lines), **`0` findings** |
-| **Registered UI Screens** | `APP_REGISTER_SCREEN` across `src/ui/screens/` | **`46` screens** (expanded from `41` baseline in Waves 5–7) |
-| **Registered UI Popups** | `APP_REGISTER_POPUP` across `src/ui/screens/` | **`14` popups** (expanded from `13` baseline in Waves 5–7) |
-| **Precomputed Zynthian Catalog** | `resources/plugins/zyn-catalog.json` + `zyn-ui-pages.json` | **`42` plugins** / **`574` 6-encoder pages** |
-| **Native Project Schema** | `src/services/store/Migrations.h` (`kSchemaVersion`) | **Schema `v5`** (`.sixteen` bundle + `v1 -> v5` migration chain) |
-| **Clean-Room Isolation** | `public-exporter.js` (`FORBIDDEN_FORK_REFERENCE`) | **`0%`** LiveSP16 references in `community-export/` |
+| **Project Version & License** | [`CMakeLists.txt`](../../CMakeLists.txt) | `livesp16` **`0.0.1`**, `AGPL-3.0-only`, C++20, **`0% JUCE`** (`H-10`) |
+| **Module DAG Architecture** | [`tools/lint/check-deps.py`](../../tools/lint/check-deps.py) | **`19`** `src/` modules (`18` baseline + `src/presets/`) |
+| **Baseline Source & Test Files** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`857de9c`) | **`930`** src (`419 .cpp` + `511 .h`) · **`314`** test files · **`194,046`** LOC *(Wave 2 regen pending)* |
+| **Baseline Indexed Symbols & Graph** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`857de9c`) | **`8,014`** functions · **`1,535`** classes/structs/enums · **`8,911`** callgraph edges · **`298`** hwXrefs |
+| **UI Screens, Popups & Params** | `src/gui/` (`Screens.cpp`, `FxSelect.cpp`, `PluginPresets.cpp`) | **`58`** screen records (**`50`** unique IDs) · **`35`** popups · **`91`** catalogued params |
+| **Plugin Architecture** | `src/plugin/`, `src/presets/`, [`sp16plugins-compliance.md`](../sp16plugins-compliance.md) | External **CLAP** host (**`sp16plugins` SPEC 0.2**, `org.sixteen.screen/1` & `/2`, `PresetFiles`); `zynCatalog` = `0` |
+| **Network Sync Status** | [`ProDjLink.h`](../../src/sync/ProDjLink.h) & [`MidiHost.h`](../../src/app/MidiHost.h) | Passive **Pro DJ Link** (`UDP 50000-50002`); **Ableton Link = `future_roadmap`** |
+| **HAL Migration Path** | [`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md) | `src/platform/imx6/` currently implements direct syscalls; migration to [`sp16-hal`](../../../sp16-hal/README.md) (`libsp16_hal.a`) is a planned optional follow-up |

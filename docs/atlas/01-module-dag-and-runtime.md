@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-01-dag-runtime
-title: "LiveSP16 Atlas 01 — Module Dependency DAG, Real-Time Threading & Lock-Free Runtime"
-version: "0.2.0"
+title: "LiveSP16 Atlas 01 — 19-Module Dependency DAG, Real-Time Threading & Lock-Free Runtime"
+version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-11-29"
+date: "2026-12-02"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -14,167 +14,225 @@ clean_room_policy: "INV-FW-03"
 
 ---
 
-## 1. Seven-Layer Module Dependency DAG (`tools/check-deps.py`)
+## 1. Nineteen-Module Dependency DAG ([`tools/lint/check-deps.py`](../../tools/lint/check-deps.py))
 
-`projects/livesp16/src/` is the single include root for a strict **7-layer Directed Acyclic Graph (DAG)** enforced by `tools/check-deps.py` (`4,212` include edges checked, **`0` violations**). No layer outside `platform/` and `app/` may include `platform/**` (except `tests/` for contract fakes).
+`projects/livesp16/src/` enforces a strict **19-module Directed Acyclic Graph (DAG)** checked on every `#include "..."` by [`tools/lint/check-deps.py`](../../tools/lint/check-deps.py) (adding `src/presets/` for unified CLAP/FX preset persistence alongside the `18` baseline modules), paired with [`tools/lint/lint-specifics.py`](../../tools/lint/lint-specifics.py) (blocking OS headers/macros outside `base/os/<os>/` and `platform/<target>/`, raw `16`/`6` counts outside `base/Limits.h` and `hal/Controls.h`, and bit-packed scopes).
 
 ```mermaid
 flowchart TB
-    APP["app (Composition Root)\nApp.cpp · Document.cpp · M5Hosts.cpp · PluginAdapter.h · SystemTuning.cpp"]
-    UI["ui (Screens, Widgets, Shell, Renderers)\n46 Screens · 14 Popups · GlesRenderer / SoftRasterizer"]
-    PLAT["platform (imx6 / linux / host / common)\nAlsaOutput · Imx6Display · PanelLink · AnalogBoard · StripSource"]
-    SRV["services (Non-RT Workers & I/O)\nPluginCoordinator · NativeCodec v5 · Sp16Import/Export · SampleLibrary · ProDjLinkService"]
-    IO["io (Control Surface & MIDI Routing)\nControlSurface · PadCurve · MidiService · ControllerHub"]
-    ENG["engine (REALTIME — 249 files, 45,535 LOC, rt-lint = 0)\nEngine · Mixer · AnalogFilterSlot · NestedRackEngine · Scatter · Looper · Sequencer128 · MidiEngine"]
-    CORE["core (Pure C++20, Zero JUCE)\nModel · Params · Commands/Undo · SampleBuffer · PluginNode · SpscQueue · RetireQueue · Realtime"]
+    APP["app\nComposition Root: Bootstrap · Loop · Hosts · Views"]
+    GUI["gui\n58 Screen Records · 35 Popups · Shell · GlesRenderer / SoftRasterizer"]
+    SURF["surface\nInputRouter · PadModes · StepKeys · LampRules"]
+    DOM["domain\nPerformer · EngineSync · PadTriggers · Recorder · FxPresets · PowerPolicy"]
+    PLAT["platform/*\nimx6 · linux · headless · shared · shared/linux"]
+    SRV["services\nBundle (.sixteen) · AtomicWriter (FAT/EROFS) · Sp16Import/Export · Decoder"]
+    PLUG["plugin\nCLAP Host (sp16plugins SPEC 0.2) · InstanceProcess · PluginTracks · Scanner"]
+    PRES["presets\nPresetFiles (Presets/Plugins & Presets/FX)"]
+    AUDIO["audio\nDeviceManager · RoutingMatrix · SecondaryBridge · MasterRateConverter"]
+    MIDI["midi\nPortManager · Merge · Writer · DinBudget"]
+    SYNC["sync\nProDjLinkListener · ProDjLinkFollower"]
+    EDIT["edit\nCommandBus · UndoStack · ChangeSet"]
+    ENG["engine (RT)\nEngine · Mixer · AnalogFilterSlot · Sequencer · LiveSampler · ForkJoin"]
+    FX["fx (RT)\nFxSlotBank · 14 Effects + Plugin FX · EffectRegistry"]
+    DSP["dsp (RT)\nSampleBuffer · Asrc · Filters · Stretchers · Kernels"]
+    PARAMS["params\ncatalogue.def (91 params)"]
+    MODEL["model\nProject · Scene · Pattern · Track · fields.def"]
+    HAL["hal\nAudio · Display · Gles2 · Input · Midi · System"]
+    BASE["base + base/os\nRT Queues · ThreadMap · OS Boundary · FPSCR.FZ|DN"]
 
-    APP --> UI
+    APP --> GUI
+    APP --> SURF
+    APP --> DOM
     APP --> PLAT
     APP --> SRV
-    APP --> IO
+    APP --> PLUG
+    APP --> PRES
+    APP --> AUDIO
+    APP --> MIDI
+    APP --> SYNC
     APP --> ENG
-    APP --> CORE
 
-    UI --> SRV
-    UI --> IO
-    UI --> ENG
-    UI --> CORE
+    GUI --> HAL
+    GUI --> PARAMS
+    GUI --> BASE
 
-    PLAT --> IO
-    PLAT --> ENG
-    PLAT --> UI
-    PLAT --> CORE
+    SURF --> DOM
+    SURF --> HAL
+    SURF --> BASE
 
-    SRV --> ENG
-    SRV --> CORE
+    DOM --> SRV
+    DOM --> PLUG
+    DOM --> PRES
+    DOM --> SYNC
+    DOM --> MIDI
+    DOM --> AUDIO
+    DOM --> EDIT
+    DOM --> ENG
 
-    IO --> ENG
-    IO --> CORE
+    PLAT --> HAL
+    PLAT --> BASE
 
-    ENG --> CORE
+    SRV --> EDIT
+    SRV --> PARAMS
+    SRV --> MODEL
+    SRV --> DSP
+    SRV --> HAL
+
+    PLUG --> ENG
+    PLUG --> PRES
+    AUDIO --> ENG
+    AUDIO --> DSP
+    MIDI --> ENG
+    SYNC --> ENG
+
+    EDIT --> PARAMS
+    EDIT --> MODEL
+    ENG --> FX
+    ENG --> DSP
+    ENG --> MODEL
+    ENG --> PARAMS
+    FX --> DSP
+    FX --> PARAMS
+    PARAMS --> MODEL
+
+    PRES --> BASE
+    DSP --> BASE
+    MODEL --> BASE
+    HAL --> BASE
 ```
 
-### Exact Allowed Include Matrix (`tools/check-deps.py`)
+### Exact Module Inventory, Corpus Baseline & [`check-deps.py`](../../tools/lint/check-deps.py) Allow-List
 
-| Layer | Directory | Allowed Internal Targets | Explicit Prohibitions |
-| :--- | :--- | :--- | :--- |
-| **`core`** | `src/core/` | `core/**` only | **Zero JUCE** (`juce_*` banned); zero generated headers (`ProjectIdentity.h`, `BinaryData.h`, `ThemeTokens.h`). |
-| **`engine`** | `src/engine/` | `engine/**`, `core/util/**`, `core/audio/**`, `core/model/enums/**`, `core/model/paths/**`, `core/params/ParamId.h` | **Never** `core/model/Project.h`, `services/`, `io/`, `ui/`, `platform/`, `juce_gui_*`, or generated headers. Compiled with `APP_REALTIME_TU` (`rt-lint.py = 0`). |
-| **`services`** | `src/services/` | `services/**`, `core/**`, `engine/EngineApi.h` | Never `ui/`, `platform/`, or internal `engine/` headers. |
-| **`io`** | `src/io/` | `io/**`, `core/**`, `engine/EngineApi.h` | Never `juce_gui_*`, `ui/`, or `platform/`. |
-| **`ui`** | `src/ui/` | `ui/**`, `services/**`, `core/**`, `io/controllers/**`, `engine/EngineApi.h`, and data-only FX metadata (`EffectDescriptor.h`, `EffectRegistry.h`, `EffectRegistryOrder.h`, `FxSlotState.h`) | Never `platform/**` or internal `engine/` DSP headers. |
-| **`platform`** | `src/platform/` | `platform/**`, `io/**`, `core/**`, `engine/EngineApi.h`, `ui/render/{Renderer,RendererEnv,DrawList}.h` | Never `ui/screens/`, `ui/shell/`, or `services/`. |
-| **`app`** | `src/app/` | `app/**`, `core/**`, `services/**`, `io/**`, `ui/**`, `platform/Platform.h`, `engine/EngineApi.h` | Must access `platform/` **only** via `platform/Platform.h` and `engine/` **only** via `engine/EngineApi.h`. |
+> **Corpus Baseline Note:** Numeric AST counts below (`930` src files / `8,014` functions / `1,535` classes) reflect the `857de9c` baseline in `dist/livesp16-atlas/index/livesp16-manifest.json`; full regeneration via `build-livesp16-corpus.py` runs at Wave 2 closure after `src/` and `tests/` compile `100%`. Note: `tools/lint/check-deps.py` also reserves a rule slot for `viewmodel` (`["base", "model", "params", "domain"]`), though `src/` organizes view structs under `src/app/views/` and `src/gui/screens/`.
+
+| Module | `src/` Files *(Baseline)* | Indexed LOC *(Baseline)* | Functions *(Baseline)* | Classes *(Baseline)* | Allowed Includes (`check-deps.py` `RULES`) |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`base/os`** | *(part of `base`)* | — | — | — | `base/os`, `base/Compiler.h`, `base/Result.h` (strict OS boundary inside `base`) |
+| **`base`** | `62` | `5,045` | `402` | `67` | `base` only (`rt/` queues, `threads/`, `simd/`, `Limits.h`, `Scope`) |
+| **`hal`** | `11` | `1,048` | `61` | `61` | `base` (abstract hardware traits: `Audio.h`, `Board.h`, `Display.h`, `Gles2.h`, `Input.h`, `Midi.h`, `Platform.h`, `System.h`) |
+| **`dsp`** | `42` | `6,881` | `456` | `75` | `base` (RT-safe kernels, ASRC, filters, stretchers, `SampleBuffer`) |
+| **`presets`** | `3` *(Wave 1B)* | *(Wave 2 regen)* | *(Wave 2)* | *(Wave 2)* | `base` (`PresetFiles`: unified `Presets/Plugins` & `Presets/FX` atomic store) |
+| **`model`** | `17` | `1,804` | `89` | `68` | `base` (`Project`, `Scene`, `Pattern`, `Track`, `RibbonLaw`, `fields.def`, `Reflect.h`) |
+| **`params`** | `4` | `706` | `39` | `7` | `base`, `model` (`catalogue.def` — `91` parameters) |
+| **`fx`** | `61` | `11,856` | `637` | `80` | `base`, `dsp`, `params` (`EffectBase`, `FxSlotBank` descriptors, `14` built-in FX + `Plugin` FX wrapper) |
+| **`engine`** | `143` | `21,194` | `1,343` | `229` | `base`, `dsp`, `fx`, `model`, `params` (hard real-time audio engine) |
+| **`edit`** | `11` | `1,414` | `157` | `31` | `base`, `model`, `params` (`CommandBus`, `UndoStack`, `ChangeSet`) |
+| **`audio`** | `15` | `2,577` | `137` | `30` | `base`, `hal`, `dsp`, `engine` (`DeviceManager`, `SecondaryBridge`, `MasterRateConverter`) |
+| **`midi`** | `10` | `1,392` | `60` | `19` | `base`, `hal`, `engine` (`PortManager`, `Merge`, `Writer`, `DinBudget`) |
+| **`sync`** | `4` | `564` | `38` | `8` | `base`, `hal`, `engine` (`ProDjLinkListener`, `ProDjLinkFollower`, `PdjlPackets`) |
+| **`plugin`** | `34` | `4,743` | `294` | `42` | `base`, `hal`, `engine`, `presets` (external CLAP host `sp16plugins` SPEC 0.2, `InstanceProcess`, `PluginTracks`, `Scanner`) |
+| **`services`** | `63` | `14,203` | `691` | `170` | `base`, `hal`, `model`, `params`, `edit`, `dsp` (`store/`, `interop/sp16/`, `library/`, `analysis/`) |
+| **`domain`** | `39` | `5,796` | `423` | `53` | All `L0..L4` modules (`base`, `hal`, `dsp`, `presets`, `model`, `params`, `fx`, `engine`, `edit`, `audio`, `midi`, `sync`, `plugin`, `services`) |
+| **`surface`** | `14` | `1,890` | `99` | `28` | `base`, `hal`, `domain` (`InputRouter`, `PadModes`, `StepKeys`, `LampModel`, `LampRules`) |
+| **`gui`** | `206` | `31,501` | `1,737` | `349` | `base`, `viewmodel`, `params`, `hal` (`58` screen records, `35` popups, `Shell`, `Navigator`, renderers) |
+| **`platform/*`** | `122` | `13,120` | `822` | `134` | `platform/shared`: `base`, `hal` (never `platform/shared/linux`); `platform/shared/linux` & `platform/<p>`: `base`, `hal`, `platform/shared` |
+| **`app`** | `72` | `11,027` | `529` | `84` | `L0..L4` + `domain`, `surface`, `viewmodel`, `gui`, `platform` (composition root) |
+
+### Real-Time Lint Scope ([`tools/lint/rt-lint.py`](../../tools/lint/rt-lint.py))
+
+`tools/lint/rt-lint.py` audits **`271` real-time files (`43,429` lines)** with **`0` findings** across:
+
+- `src/engine/`, `src/dsp/`, `src/fx/`, `src/base/rt/`, `src/audio/bridge/`
+- Audio-thread CLAP files: `src/plugin/clap/InstanceProcess.cpp`, `src/plugin/clap/Events.*`, `src/plugin/adapters/`
+
+Banned in all RT-linted code (unless explicitly annotated `// rt-ok: <reason>` for message-thread setup methods): `new`/`delete`, `malloc`/`calloc`/`realloc`/`free`, `make_unique`/`make_shared`, container growth (`push_back`, `emplace_back`, `resize`, `insert`, `reserve`, `emplace`), `std::string`/`std::wstring`, `std::function`, mutexes/locks/condition variables, `printf`/streams, file I/O, and `throw`.
 
 ---
 
 ## 2. Real-Time Threading, Priorities & i.MX6Q SMP Core Map
 
-All long-lived threads declare a `base::threads::Role` (`src/base/threads/Role.h:12-33`) and apply scheduling/affinity once at thread entry via `base::threads::spawn()` / `adopt()` (`src/base/threads/Spawn.h`, `ThreadMap.h:21-58`). Platform defaults for i.MX6Q come from `base::threads::unitThreadMap()` (`src/base/threads/ThreadMap.cpp:152-175`) and can be overridden via `thread_map` in `livesp16.conf` (`fitToLimit()` preserves relative FIFO ordering).
+Every long-lived thread declares one of the **`18` `base::threads::Role` entries** (`src/base/threads/Role.h:12-39`) and applies scheduling/affinity at entry via `base::threads::spawn()` / `adopt()` (`src/base/threads/Spawn.h`, `ThreadMap.h`). Target defaults come from `base::threads::unitThreadMap()` (`src/base/threads/ThreadMap.cpp:152-175`) and can be tuned via `thread_map` in `livesp16.conf` (`fitToLimit()` preserves relative FIFO rank).
 
-| Role Enum (`base::threads::Role`) | Map Token | Default Policy & Priority | i.MX6Q Default Core (`unitThreadMap`) | Thread Responsibility |
+| `Role` Enum | Token | `unitThreadMap()` Policy | i.MX6Q Core(s) | Thread Responsibility |
 | :--- | :--- | :--- | :---: | :--- |
-| `Role::Clock` | `clock` | **`SCHED_FIFO 85`** | **Core 2** | Deadline-precise MIDI clock sender (`ClockOut`). |
-| `Role::Audio` | `audio` | **`SCHED_FIFO 80`** | **Core 1** | Dedicated audio engine thread (`CodecGroup` Triple-SSI / `AudioCallback::process`, beside audio DMA IRQ on Core 1; `64`-frame fixed engine block; renders partition A tracks). |
-| `Role::Dsp` | `dsp` | **`SCHED_FIFO 79`** | **Core 3** | Dual-core `ForkJoin` DSP helper (`EngineHost::startDspHelper` -> `engine::parallel::ForkJoin::workerLoop()`, renders partition B tracks `9..16` concurrently with Core 1; `runsDsp(Role::Dsp) == true` flushes `FPSCR.FZ\|DN`). |
-| `Role::MidiIn` | `midi_in` | **`SCHED_FIFO 75`** | **Core 2** | Raw MIDI input readers (`AlsaRawMidi` — parse, timestamp, enqueue to `MidiHub`). |
-| `Role::Panel` | `panel` | **`SCHED_FIFO 72`** | **Core 2** | `/dev/subucom_spi0.1` SPI panel link (`PanelLink` — pad hits push directly to `PadTriggers` `UI-118`, TX lamps at `<= 4 Hz` + on-change). |
-| `Role::MidiOut` | `midi_out` | **`SCHED_FIFO 70`** | **Core 2** | Sample-anchored MIDI output sender (`MidiSender` draining `MidiHub` out SPSC). |
-| `Role::Strip` | `strip` | **`SCHED_FIFO 65`** | **Core 2** | `/dev/cdc_spi2.0` capacitive touch strip reader (`CdcStrip`, `AD7147`). |
-| `Role::Recorder` | `recorder` | **`SCHED_FIFO 40`** | **Core 3** | Streaming disk recorder (`Recorder` / `WavWriter` / `FileAudioDevice` writer). |
-| `Role::Ui` | `ui` | **`SCHED_OTHER nice -2`** | **Core 0** | Message/UI thread (adopted via `base::threads::adopt(map, Role::Ui)` off Core 1; `60 FPS` display, command bus, GLES2 VBO ring / Vivante `-fb`, FAT32 autosave, `ui.showCpu` 500 ms sampler). |
-| `Role::Worker` | `worker` | **`SCHED_OTHER nice 10`** | **Cores 0 + 2** | Sample library scanner/decoder (`dr_flac`/WAV/AIFF), `OfflineEngine` render, edit workers, and `LV2_Worker` off-thread jobs. |
+| `Role::Watchdog` | `watchdog` | `SCHED_FIFO 90` | `0 \| 2 \| 3` | Userspace liveness/heartbeat monitor (`src/base/threads/Heartbeat.h`; never opens `/dev/watchdog`) |
+| `Role::Clock` | `clock` | `SCHED_FIFO 85` | **Core 2** | Deadline-precise DIN/USB MIDI clock sender (`engine::midi_rt::ClockOut`) |
+| `Role::Audio` | `audio` | `SCHED_FIFO 80` | **Core 1** | Master audio engine thread (`CodecGroup` Triple-SSI / `AudioCallback`, beside `sdma` IRQ on Core 1; `64`-frame engine block; `runsDsp = true`) |
+| `Role::Dsp` | `dsp` | `SCHED_FIFO 79` | **Core 3** | Dual-core `ForkJoin` DSP helper (`EngineHost::startDspHelper` -> `engine::parallel::ForkJoin::workerLoop()`, renders tracks `9..16`; `runsDsp = true`) |
+| `Role::MidiIn` | `midi_in` | `SCHED_FIFO 75` | **Core 2** | Raw MIDI input readers (`RawMidi` / `UnitMidi` — parse, timestamp, enqueue to `MidiHub`) |
+| `Role::Panel` | `panel` | `SCHED_FIFO 72` | **Core 2** | `/dev/subucom_spi0.1` SPI panel link (`PanelLink` — direct pad triggers into `PadTriggers`, TX lamps) |
+| `Role::MidiOut` | `midi_out` | `SCHED_FIFO 70` | **Core 2** | Sample-anchored MIDI output scheduler (`OutScheduler` draining `MidiHub`) |
+| `Role::UsbAudio` | `usb_audio` | `SCHED_FIFO 68` | **Core 2** | Secondary USB audio device periods (`AlsaPcmDevice` -> `SecondaryBridge`; `runsDsp = true`) |
+| `Role::Strip` | `strip` | `SCHED_FIFO 65` | **Core 2** | `/dev/cdc_spi2.0` capacitive touch strip reader (`CdcStrip`, `AD7147`) |
+| `Role::Stream` | `stream` | `SCHED_FIFO 45` | **Core 3** | Streaming sample prefetch thread |
+| `Role::Recorder` | `recorder` | `SCHED_FIFO 40` | **Core 3** | Live-sampling disk writer (`WavWriter` / `FileAudioDevice`) |
+| `Role::Ui` | `ui` | `SCHED_OTHER nice -2` | **Core 0** | Main message loop (adopted via `base::threads::adopt(map, Role::Ui)` off Core 1), domain, `Navigator`/`Shell`, autosave, `StatusRow` `OFF / DSP / CPU / BOTH` 500 ms telemetry |
+| `Role::Render` | `render` | `SCHED_OTHER nice -2` | **Core 0** | GLES2 VBO submit + present / `SoftRasterizer` |
+| `Role::Worker` | `worker` | `SCHED_OTHER nice 10` | **Cores 0 \| 2** | Library scan, WAV/AIFF decode (`Decoder`), `.prj`/`.sixteen` store/interop, render-to-disk |
+| `Role::DevMgr` | `devmgr` | `SCHED_OTHER nice 0` | **Core 2** | Secondary audio `audio::DeviceManager` hot-plug & watchdog lifecycle |
+| `Role::Hotplug` | `hotplug` | `SCHED_OTHER nice 0` | **Core 2** | USB/storage/MIDI `Uevent` hot-plug listener |
+| `Role::Pdjl` | `pdjl` | `SCHED_OTHER nice 0` | **Core 2** | Passive `pdjl::ProDjLinkListener` (`UDP 50000-50002`, non-RT) |
+| `Role::BeatSync` | `beat_sync` | `SCHED_OTHER nice 0` | **Core 2** | `app::AudioBeatSync` input beat tracker |
 
 ### 2.1 Dual-Core `ForkJoin` DSP Worker (`Core 1` + `Core 3`)
 
-- **Worker Lifecycle (`src/app/EngineHost.h:58-60, 89-90`, `src/app/EngineHost.cpp:59-97`):**
-  - `EngineHost::startDspHelper(const base::threads::ThreadMap& map)` is idempotent (`if (dspHelperActive()) return true;`), allocates `forkJoin_ = std::make_unique<engine::parallel::ForkJoin>()`, and spawns `base::threads::Role::Dsp` (`Core 3`, `SCHED_FIFO 79` via `unitThreadMap()` in `src/base/threads/ThreadMap.cpp:160`) running `fj->workerLoop()` under thread name `"dsp"`. On success it wires `engine_->setForkJoin(forkJoin_.get())` (`src/engine/Engine.h:170` -> `TrackSlots::setForkJoin()`, `src/engine/mix/TrackSlot.h:50`).
-  - **Safe Single-Core & Failure Fallback:** If `base::threads::spawn()` fails, `startDspHelper()` logs a warning, resets `forkJoin_`, and returns `false`, leaving `TrackSlots` single-threaded on `Core 1` (`Role::Audio`). `Bootstrap.cpp:295-303` (`Settings.cpp:113`) reads `dsp_threads=0|1` (default `"1"` when `base::os::coreCount() >= 2`, `"0"` on single-core hosts), skipping worker spawn when `toneHz > 0.0` or `dspPref == "0"`. If `audio->start(callback)` fails (`Bootstrap.cpp:322`), `engine->stopDspHelper()` immediately halts the helper.
-  - **Lock-Free Futex Handoff (`src/engine/parallel/ForkJoin.h:23-54`, `ForkJoin.cpp:16-72`):** By default `TrackSlots::kDefaultHelperTracks` (`src/engine/mix/TrackSlot.h:41`) partitions tracks `9..16` to Core 3 (`maskB`) while Core 1 renders tracks `1..8` (`maskA`), then spins up to `kSpinLoads = 4096` atomic loads before sleeping on `base::os::waitWhileEqual(done_, d, 1'000'000)` (`WaitWord`, zero `std::atomic::wait`, zero heap allocation). Output summation remains bit-identical regardless of thread partition.
-  - **Deterministic Shutdown Ordering (`src/app/Bootstrap.cpp:636-637`, `src/app/EngineHost.cpp:78-97`):** On exit `Bootstrap.cpp` stops and resets `audio` first (`audio.reset()`), then calls `engine->stopDspHelper()`, which clears `engine_->setForkJoin(nullptr)`, signals `forkJoin_->stop()` (`wakeAll`), joins `dspThread_`, and resets `forkJoin_` **before** `~EngineHost()` tears down `sync_`, `triggers_`, `bridge_`, and `engine_` (`stopDspHelper()` is also guarded in `~EngineHost()` at `EngineHost.cpp:92`).
-  - **DevConsole Telemetry (`src/app/Bootstrap.cpp:528-541`):** The `"engine"` DevConsole command prints `dsp=%d` (`engine->dspHelperActive() ? 1 : 0`) alongside block count, transport state, BPM, scene/pattern, and sync counters.
+- **Lifecycle (`src/app/EngineHost.cpp:59-97`, `src/app/Bootstrap.cpp:295-324, 636-637`):**
+  - `Bootstrap.cpp` reads `dsp_threads` (default `"1"` when `base::os::coreCount() >= 2`, `"0"` on 1-core hosts) and spawns `Role::Dsp` (`Core 3`, `SCHED_FIFO 79`) via `EngineHost::startDspHelper(map)` unless `test_tone > 0` or `dsp_threads == "0"`.
+  - If `spawn()` or `audio->start()` fails, `stopDspHelper()` safely tears down `ForkJoin` and falls back to single-threaded `TrackSlots` on `Core 1`.
+  - **Lock-Free Futex Handoff (`src/engine/parallel/ForkJoin.h/.cpp`, `H-7`):** Partitions tracks `9..16` (`maskB`) to Core 3 while Core 1 renders tracks `1..8` (`maskA`), skipping the fork immediately when `maskB == 0` (`H-7`) and spinning up to `4096` atomic loads before sleeping on `base::os::waitWhileEqual()` (`WaitWord`, zero heap allocations).
+  - **Shutdown Order:** `Bootstrap.cpp` resets `audio` first, then calls `engine->stopDspHelper()` before destroying `extAudio`, `plugins`, `gui`, `midi`, and `engine`.
 
-### 2.2 Non-RT Per-Core `/proc/stat` Telemetry (`base::os::Cpu` + DevConsole `"cpu"`)
+### 2.2 Non-RT Telemetry (`H-6`) & OS/Numeric Hardening (`ERR-12`, `RED-08`)
 
-- **Parser & Sampler (`src/base/os/Cpu.h:18-44`, `src/base/os/linux/Cpu.cpp:18-54, 121-228`):**
-  - `base::os::kMaxStatCores = 8`, `ProcStatSample` (`busy[8]`, `total[8]`, `aggBusy`, `aggTotal`, `count`), and `CoreLoads` (`percent[8]`, `count`, `overall`).
-  - `parseProcStat(std::string_view)` and `computeCoreLoads(prev, cur)` are pure, zero-allocation, zero-I/O functions parsing Linux `/proc/stat` `cpu` / `cpuN` counters (`user`, `nice`, `system`, `idle`, `iowait`, `irq`, `softirq`, `steal`).
-  - `readProcStat(ProcStatSample&)` reads `/proc/stat` via `::open(O_RDONLY | O_CLOEXEC)` / `::read()` / `::close()` on Linux (returning `false` on non-Linux) and is **strictly restricted to message/console threads — NEVER called from the audio thread**.
-- **DevConsole `"cpu"` Command (`src/app/Bootstrap.cpp:474-509`):** Maintains `prevCpuStat` across invocations and formats `audio load %.1f%%, xruns %llu, dsp=%d, total %d%% C0:%d%% ...` (or `audio none, dsp=%d` without an active audio device).
-
-### 2.3 OS & Numeric Hardening (`src/app/SystemTuning.cpp` & `src/core/util/Realtime.h/.cpp`)
-
-1. **RAM Code Locking (`app::tuning::lockCode()`, `mem_lock=1`):** Walks `/proc/self/maps` and calls `mlock()` on executable and self-binary readable mappings so USB-hosted code never page-faults on the audio thread (`SwapTotal = 0 kB` on target hardware).
-2. **CPU Frequency Governor (`setGovernor("performance")`):** Forces `performance` governor across online Cortex-A9 CPUs at startup and restores previous governors on exit.
-3. **Kernel RT Throttle (`setRtRuntime("950000")`):** Restores `/proc/sys/kernel/sched_rt_runtime_us` from stock `-1` to `950000` (`5%` guaranteed slice per core for normal threads so a busy RT thread cannot deadlock the UI or OS).
-4. **ARMv7 Denormal & NaN Hardening (`RED-08`):** `base::threads::runsDsp(Role)` (`src/base/threads/Role.h:52`) includes `Role::Audio`, `Role::Dsp`, and `Role::UsbAudio`; `core::rt::enableFlushToZero()` sets **`FPSCR.FZ` (`1u << 24`) | `FPSCR.DN` (`1u << 25`)** (matching stock `0x63000010`) per DSP thread and `OfflineEngine` worker. Third-party `PluginAudioNode::process()` / `processEffect()` calls are wrapped in **`core::rt::ScopedVfpFtzGuard`** RAII so rogue `.clap`/`.lv2` binaries cannot clear `FZ|DN`.
-5. **Debug RT Allocator Trap (`APP_RT_CHECKS`):** `ScopedRealtimeThread` marks the audio callback; global `operator new`/`delete` hooks in `Realtime.cpp` abort immediately on any heap allocation during unit/debug runs (`ScopedAllowAllocation` is the only explicit test escape hatch).
+- **Non-RT `/proc/stat` & `tmpfs` Telemetry (`H-6`, `src/base/os/Cpu.h`, `src/base/os/linux/Cpu.cpp`):** `parseProcStat()`, `computeCoreLoads()`, and `readProcStat()` (`kMaxStatCores = 8`) compute overall and per-core utilization (`C0..C3`) strictly on non-RT threads (`StatusRow` `OFF / DSP / CPU / BOTH` selector and DevConsole `"cpu"`), writing `/tmp/livesp16/telemetry.json` (`1 Hz` in `tmpfs`) off the audio/FAT32 hot path and flushing to the stick only on clean exit.
+- **RAM Locking (`ERR-12` Safe):** `Imx6Tuning::apply()` (`src/platform/imx6/system/Imx6Tuning.cpp:81-85`) and `CodecGroup::start()` (`src/platform/imx6/audio/CodecGroup.cpp:246`) call `base::os::lockCurrentMemory()` (`::mlockall(MCL_CURRENT)` / surgical `mlock` excluding `8 MiB` thread stacks; `0` swap on unit), avoiding `MCL_FUTURE` before Vivante `galcore` initialization (`BUG_ON` in `remap_pfn_range()`).
+- **IRQ Pinning (`IrqPlan.cpp`):** `Imx6Tuning::apply()` moves `sdma` IRQs to Core 1, `spi_imx`/`ehci`/`UART2` IRQs to Core 2, and leaves Core 3 (`Dsp`) at `0` IRQs.
+- **VFPv3 Denormal & NaN Hardening (`RED-08`):** `base::threads::runsDsp(Role)` covers `Role::Audio`, `Role::Dsp`, and `Role::UsbAudio`. Target RT/DSP threads and external CLAP plugin boundaries enforce **`FPSCR.FZ | FPSCR.DN`** (`(1u << 24) | (1u << 25)`, matching stock `0x63000010` and `sp16_fpu_enable_ftz_dn()`).
+- **Debug RT Allocator Trap (`APP_RT_CHECKS`):** `src/base/rt/RealtimeContract.h/.cpp` aborts on any heap allocation inside real-time callbacks during debug/sanitizer builds.
 
 ---
 
-## 3. Lock-Free `RealtimeBridge`, `SwapTable` & `ObjectSwap` Protocol
+## 3. Lock-Free `EngineBridge`, `InstallKind` & `UiFeed` Protocol
 
-All cross-thread communication between the message/UI/worker threads and the `Role::Audio` thread flows through `engine::bridge::RealtimeBridge` (`src/engine/bridge/RealtimeBridge.h`) and `engine::bridge::SwapTable` (`src/engine/bridge/SwapTable.h`).
+All control, parameter, transport, and object-swap traffic between the message thread and `Role::Audio` passes through `engine::bridge::EngineBridge` (`src/engine/bridge/EngineBridge.h/.cpp`, `EngineMsg.h`).
 
 ```mermaid
 sequenceDiagram
-    participant UI as "UI / Services (Message Thread)"
-    participant RB as "RealtimeBridge (SPSC 4096 + RetireQueue 1024)"
+    participant UI as "Domain / GuiHost / PluginTracks (Message Thread)"
+    participant EB as "EngineBridge (SPSC 4096 + RetireQueue 1024)"
     participant RT as "Engine::process (Audio Thread, 64f block)"
-    participant ST as "SwapTable (19 SwapSlot::Kinds)"
+    participant EQ as "EventQueue (SPSC 1024) + SeqLock UiFeed"
 
-    UI->>RB: post(ObjectSwap{slot, ptr}) [validates SwapTable::valid()]
-    Note over UI,RB: Returns false -> ownership stays with UI
-    RT->>RB: pop(EngineMessage) at block step 1
-    RT->>ST: oldPtr = exchange(slot, newPtr)
-    RT->>RB: retire(oldPtr, slot.kind, blockIndex)
-    RT->>RB: setBlocksRendered(blockIndex)
-    RT-->>UI: Publish TripleBuffer (PlayheadFeed, MeterFeed, FxMeterFeed) + SPSC EngineEvent
-    UI->>RB: retirePending() -> destroys oldPtr once age >= 2 blocks
+    UI->>EB: post(EngineMsg) / install(InstallKind, unique_ptr)
+    Note over UI,EB: EngineMsg variant <= 32 B, trivially copyable
+    RT->>EB: drain(engine) at step 1 (<= kMaxPerBlock = 512)
+    RT->>EB: retire old object pointer into RetireQueue
+    RT-->>EQ: pushEvent(EngineEvent) + store SeqLock UiFeed
+    UI->>EB: collect() -> destroys retired objects >= 2 blocks old
+    UI->>EQ: pop(EngineEvent) + load(UiFeed)
 ```
 
-### Channel Capacities & Message Types (`src/engine/EngineApi.h`)
+### Channel Capacities & Message Types (`EngineBridge.h` & `EngineMsg.h`)
 
 | Channel | Direction | Primitive & Capacity | Payload / Contract |
 | :--- | :--- | :--- | :--- |
-| **`RealtimeBridge::queue_`** | UI/Msg -> Audio | `core::SpscQueue<EngineMessage, 4096>` | Trivially copyable `std::variant<ParamChange, TransportCmd, ObjectSwap, TriggerNow>`. |
-| **`TriggerQueue`** | Panel/MIDI -> Audio | `core::MpscQueue<TriggerNow, 256>` | Multi-producer lock-free pad & MIDI hot triggers (`track`, `velocity`, `note`, `pad`). |
-| **`RealtimeBridge::retire_`** | Audio -> UI/Msg | `core::RetireQueue<1024>` | Deferred destruction on message thread after `>= 2` rendered blocks; `drainAll()` frees all objects on clean stop. |
-| **`EngineFeeds`** | Audio -> UI/Msg | Triple Buffers + SPSC `EngineEvent` | `PlayheadFeed` (includes `inputBpm`, `rackActiveVoices`, `rackActiveCellMask`), `MeterFeed` (includes `afsOverLevel` >= `+5.1 dBFS`), `FxMeterFeed`, and lossless `EngineEvent` (`RecordedHit`, `ErasedStep`, `SwitchDone`, `LiveSampleMark`, `Overload`). |
+| **`EngineBridge` command queue** | Message -> Audio | `base::rt::SpscQueue<EngineMsg, 4096>` | `std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, FxMsg, ControlMsg, InstallMsg>` (`<= 32 B`, trivially copyable). Applied in post order, `<= 512` per block (`kMaxPerBlock`). |
+| **`EngineBridge` live note queue** | Panel/MIDI -> Audio | `base::rt::MpscQueue<notes::LiveNote, 256>` | Multi-producer lock-free pad & MIDI hot triggers (`postNote()`). |
+| **`EngineBridge` retire queue** | Audio -> Message | `base::rt::RetireQueue<1024>` | Deferred deletion on message thread via `collect()` (`>= 2` blocks grace after swap). |
+| **`Engine::events()`** | Audio -> Message | `base::rt::SpscQueue<EngineEvent, 1024>` | Lossless audio-thread event notifications (`EventQueue`). |
+| **`UiFeed`** | Audio -> Message | `base::rt::SeqLock<UiFeed>` | Wait-free audio-thread store of meters (`kMeters = 18`), play positions, `ppq`/`heardPpq`, `bpm`, `scene`/`pattern`, `afsOver`/`afsLatency`/`afsPings`, `fx`, `syncBpm`/`syncLost`. |
 
-### Complete `SwapSlot::Kind` Registry (`19` Kinds in `EngineApi.h:71-92`)
+### Complete `InstallKind` Registry (`12` Kinds in `EngineMsg.h:145-159`)
 
-1. `TrackSample` (16 scenes × 16 tracks)
-2. `Preview`
-3. `Pattern` (16 scenes × 16 patterns)
-4. `SceneConfig`
-5. `ProjectConfig`
-6. `LiveTake`
-7. `SliceMap`
-8. `RackCellSample` (**64 cells/scene** in `SwapTable::rackSlots_`)
-9. `RackCellConfig` (**64 cells/scene** in `SwapTable::rackSlots_`)
-10. `LooperBuffer` (pre-allocated `<= 64 MiB` buffer for `LiveLooperEngine`)
-11. `TrackPlugin` (`core::audio::PluginAudioNode` ref-counted swap)
-12. `InsertPlugin1` (track FX slot 1 plugin)
-13. `InsertPlugin2` (track FX slot 2 plugin)
-14. `BusPlugin` (Send / Master bus plugin, index `0..1`, `kPluginFxSlots = 34`)
-15. `MidiFxPlugin1` (per-track MIDI FX slot 0)
-16. `MidiFxPlugin2` (per-track MIDI FX slot 1)
-17. `MidiFxPlugin3` (per-track MIDI FX slot 2)
-18. `SidechainRoute` (**64 slots/scene** in `SwapTable::rackSlots_` covering tracks `0..15` + FX slots `16..49`)
-19. `TrackSwapBatch` (atomic multi-swap + `ParamChange`/`ObjectSwap` edits with guaranteed rollback destruction if uninstalled)
+1. `Scene` — `scene::SceneImage` (copied into per-scene mirror, then retired)
+2. `Pattern` — `seq::PatternData` of `(scene, pattern)`
+3. `Motion` — `mod::MotionSet` of `(scene, pattern)`
+4. `Sample` — `voice::SampleBuffer` of `(scene, track)` (refcounted adoption)
+5. `SliceMap` — `voice::SliceMap` (`model::slice::SliceTable`) of `(scene, track)`
+6. `CaptureHub` — `base::capture::CaptureHub` (refcounted capture stream)
+7. `Chain` — `seq::ChainPlan`
+8. `Arrangement` — `seq::ArrangementPlan`
+9. `FxInstance` — `fx::EffectBase` prepared for `(slot, type)` (`EngineBridge::prefetchFx`)
+10. `Instrument` — `sources::InstrumentSource` of `(scene, track)` for `PLUGIN` tracks (`PluginTracks`)
+11. `Preview` — `voice::SampleBuffer` for `BROWSE` preview voice (`null` = fade out & stop)
+12. `FxPlugin` — `fxbank::FxPlugin` of `(scene, index = FX slot)` for CLAP effect slots (`PluginFx`)
 
 ---
 
-## 4. `MidiEngine` O(popcount) Bitmask Hot-Path (`src/engine/midi/MidiEngine.h/.cpp`)
+## 4. `engine::midi_rt::MidiStage` Real-Time MIDI & Sync Stage
 
-`engine::midi::MidiEngine` runs directly inside `Engine::process()` (block steps 2 & 7) with a strict budget of `<= 3k` cycles typical (`<= 8k` worst case, `bench_midi`). To avoid scanning all 16 tracks per incoming MIDI byte, `MidiEngine` maintains six 16-bit track masks updated incrementally on parameter/mode changes and iterated via C++20 `std::countr_zero(m)` + Kernighan bit-clearing (`m &= m - 1`):
+Implemented in `src/engine/midi_rt/` (`MidiStage.h/.cpp`, `MidiInApply.cpp`, `MidiOutGen.cpp`, `ClockFollower.h/.cpp`, `ClockOut.h/.cpp`, `InQueue.h/.cpp`, `OutScheduler.h/.cpp`, `TxTrack.h/.cpp`) and invoked at `Engine::processBlock()` steps **3 (`processIn`)**, **4 (`correction`)**, and **8 (`processOut`)**:
 
-| Bitmask Member | Width | Maintained Invariant | Hot-Path Usage |
-| :--- | :---: | :--- | :--- |
-| **`rxChannelMask_[16]`** | `16 × uint16_t` | Bit `t` set iff track `t` receives on MIDI channel `ch` (`1..16`). | Instant O(popcount) dispatch for Note On (`24..72`), CC (`CcMap`), and Pitch Bend (`RibbonEngine::onPitchBend`). |
-| **`heldMask_`** | `uint16_t` | Bit `t` set iff track `t` currently holds a live MIDI note (`heldNote_[t]`). | Fast Note Off release, `CC 123` All Notes Off, and track swap (`moveHeldTracks()`). |
-| **`noteAudioMask_`** | `uint16_t` | Tracks accepting audio-triggering MIDI notes (`Sample`/`Plugin`/`NestedRack`). | Masked with `rxChannelMask_[ch]` on Note On (`MID-020..022`) to skip non-note tracks in 1 instruction. |
-| **`ccAudioMask_`** | `uint16_t` | Tracks accepting fixed `CcMap` modulation (`Sample`/`Thru`). | Masked with `rxChannelMask_[ch]` on CC (`MID-030/031/035`). |
-| **`pluginMask_`** | `uint16_t` | Tracks currently in `TrackMode::Plugin` / `InProcessSynth`. | Routes polyphonic Note Off and preserved `semitones` directly to `PluginAudioNode` without single-note truncation. |
-| **`midiMask_`** | `uint16_t` | Active outgoing MIDI / AS-1 tracks in the current scene. | Detects tracks leaving MIDI mode via `midiMask_ & ~newMask` to trigger the hanging-note guard (`MID-047`). |
+- **Step 3 (`processIn`):** Drains `MidiHub`, schedules events at arrival + fixed latency via `InQueue`, dispatches notes `0..15` (any channel -> sample tracks `1..16`), notes `24..72` (mapped channel -> `note - 48`), fixed CCs (`params::forMidiCc`), `CC0 + CC32` remote scene/pattern select (`1 s` wait window), `CC120`/`CC123` All Notes Off, Pitch Bend (`Ribbon`), `0xF8` clock ticks (`ClockFollower`), `0xFA`/`0xFB`/`0xFC` Start/Stop/Continue, and `0xF2` Song Position Pointer.
+- **Step 4 (`correction`):** Steers transport tempo and phase onto `ClockFollower` (`DinMidi`/`UsbMidi`), `ProDjLinkListener` (`BeatGrid`), or `AudioBeatSync` (`AudioIn`, `kAudioJump = 1/16` quarter), honoring `ClockLoss` (`KeepTempo` / `Stop`) and persistent `nudgeOffset_`.
+- **Step 8 (`processOut`):** Generates `NOTE`/`NOTE2-4` (with `LENGTH` gate and `TxTrack` step locks), `PB`/`AT`/`CC` (`EveryTrigger` or `OnChange`), `BANK MSB/LSB/PROGRAM` (including AS-1 NRPN preamble), hanging-note guard on stop/type/port change, and sample-anchored clock/Start/Stop/SPP (`ClockOut` -> `OutScheduler`).

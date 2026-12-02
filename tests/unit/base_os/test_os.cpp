@@ -368,6 +368,32 @@ TEST_CASE("File: synced write, read back, atomic replace, free space, fs type, m
     REQUIRE_FALSE(readFile(scratch("missing").string()).ok());
 }
 
+TEST_CASE("FolderLock: one holder at a time, released when it goes; no file is left")
+{
+    // (In the temporary folder: the build folder may be a host mount without locks.)
+    const fs::path dir = fs::path(tempDirectory()) / ("folder-lock-" + std::to_string(processId()));
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    {
+        auto a = FolderLock::acquire(dir.string());
+        REQUIRE(a);
+        CHECK(a.value().held());
+        auto b = FolderLock::acquire(dir.string()); // another open of the folder (another program, or this one)
+        REQUIRE_FALSE(b);
+        CHECK(b.error().message == "The folder is in use");
+        FolderLock moved = std::move(a.value());
+        CHECK(moved.held());
+        CHECK_FALSE(a.value().held());
+        CHECK_FALSE(FolderLock::acquire(dir.string()));
+    }
+    auto again = FolderLock::acquire(dir.string());
+    REQUIRE(again);
+    CHECK(fs::is_empty(dir));
+    CHECK_FALSE(FolderLock::acquire((dir / "missing").string()));
+    again = FolderLock {};
+    fs::remove_all(dir);
+}
+
 TEST_CASE("Socket: UDP over loopback, interfaces listed")
 {
     auto rx = UdpSocket::bind(Ipv4::loopback(), 0);

@@ -1,7 +1,5 @@
 #include "engine/mod/AmpEnvelopeBank.h"
 
-#include "dsp/GainLaw.h"
-
 #include <cstring>
 
 namespace engine::mod
@@ -33,7 +31,7 @@ template <int N> void AmpEnvelopeLanes<N>::prepare(double sampleRate) noexcept
 {
     tables_.prepare(sampleRate);
     for (int i = 0; i < 128; ++i)
-        peakGain_[static_cast<std::size_t>(i)] = dsp::GainLaw::gain(i);
+        peakGain_[static_cast<std::size_t>(i)] = AmpEnvTables::velocityLevel(i);
     for (int lane = 0; lane < N; ++lane)
     {
         base_[static_cast<std::size_t>(lane)] = AmpEnvParams {};

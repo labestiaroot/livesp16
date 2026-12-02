@@ -1,7 +1,8 @@
 // KnobStrip + StripTab (components/frame.md "KnobStrip", "StripTab"; UID-003, UID-120, UID-125, UID-166, UID-310,
-// UID-311): y 624–768 on surface-1 with a 1 lpx border top edge; the trapezoid tab (x 0–248, y 624–648) names the
+// UID-311): y 648–768 (size.knob-strip) on surface-1 with a 1 lpx border top edge; the trapezoid tab (x 0–248,
+// y 648–672) names the
 // owner of the bindings ("TRACK 1", "PLAYBACK") or reads "STEP n" on a mod fill during a step hold; six ParamColumns,
-// column n = encoder n; 1 lpx border-strong separators between column groups (y 656–752). Never hidden.
+// column n = encoder n; 1 lpx border-strong separators between column groups (y 676–764). Never hidden.
 #pragma once
 
 #include "gui/widgets/ParamColumn.h"

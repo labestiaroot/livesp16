@@ -26,6 +26,7 @@ std::unique_ptr<model::Project> CommandBus::replaceProject(std::unique_ptr<model
 {
     group_.reset();
     auto old = std::exchange(project_, project ? std::move(project) : model::newProject());
+    ++generation_;
     history_.clear();
     history_.touch();
     history_.markClean();
@@ -69,21 +70,27 @@ void CommandBus::record(std::unique_ptr<Command> inverse)
     history_.pushOrMerge(std::move(inverse), clock_());
 }
 
-void CommandBus::execute(std::unique_ptr<Command> cmd)
+bool CommandBus::execute(std::unique_ptr<Command> cmd)
 {
-    if (cmd)
-        record(run(*cmd));
+    if (! cmd || (guard_ && guard_(*cmd)))
+        return false;
+    record(run(*cmd));
+    return true;
 }
 
 bool CommandBus::undo()
 {
     closeGroup(); // undo ends an open pass, then undoes it as one step
+    if (const auto* next = history_.nextUndo(); next != nullptr && guard_ && guard_(*next))
+        return false;
     return history_.undo([this](Command& c) { return run(c); });
 }
 
 bool CommandBus::redo()
 {
     closeGroup();
+    if (const auto* next = history_.nextRedo(); next != nullptr && guard_ && guard_(*next))
+        return false;
     return history_.redo([this](Command& c) { return run(c); });
 }
 

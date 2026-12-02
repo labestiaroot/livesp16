@@ -1,5 +1,7 @@
 #include "services/interop/sp16/Importer.h"
 
+#include "model/Scales.h"
+#include "model/SliceTable.h"
 #include "params/Params.h"
 #include "services/interop/sp16/StepMatrix.h"
 #include "services/interop/sp16/StockNames.h"
@@ -16,6 +18,7 @@ namespace services::interop::sp16
 namespace
 {
 using namespace names;
+namespace sc = model::scales;
 using model::LockSlot;
 constexpr auto Fw = Evidence::Firmware, Ob = Evidence::Observed, Doc = Evidence::Documented, As = Evidence::Assumed;
 const std::string kArrow = " › ";
@@ -27,19 +30,17 @@ constexpr LockRule kSample[] = {
     {2, LockSlot::LoopStart, LockCodec::Frames, 17, Doc, "LOOP START"},
     {3, LockSlot::Length, LockCodec::Frames, 18, Doc, "LENGTH"},
     {4, LockSlot::Velocity, LockCodec::Raw, -1, As, "VELOCITY"},
-    {5, LockSlot::Attack, LockCodec::EnvAttack, -1, Ob, "ATTACK"},
+    {5, LockSlot::Attack, LockCodec::Norm127, -1, Ob, "ATTACK"},
     {6, LockSlot::Hold, LockCodec::EnvHoldRelease, -1, Ob, "HOLD"},
     {7, LockSlot::Release, LockCodec::EnvHoldRelease, -1, Ob, "RELEASE"},
-    {8, LockSlot::Loop, LockCodec::Flag, -1, As, "LOOP"},
-    {9, LockSlot::TriggerMode, LockCodec::Raw, -1, As, "TRIGGER MODE"},
-    {10, LockSlot::Offset, LockCodec::Raw, -1, As, "OFFSET"},
+    {8, LockSlot::LfoSpeed, LockCodec::Norm127, -1, Fw, "LFO SPEED"}, // fn_00309cfc
+    {9, LockSlot::LfoDepth, LockCodec::Raw, -1, Fw, "LFO DEPTH"},      // fn_0030a2b0
+    {10, LockSlot::Offset, LockCodec::Offset, -1, Fw, "OFFSET"},
     {11, LockSlot::RetriggerCount, LockCodec::Raw, -1, Ob, "RETRIGGER COUNT"},
-    {12, LockSlot::RetriggerSpeed, LockCodec::Raw, -1, Ob, "RETRIGGER SPEED"},
+    {12, LockSlot::RetriggerSpeed, LockCodec::RetrigSpeed, -1, Fw, "RETRIGGER SPEED"},
     {13, LockSlot::SendAmount, LockCodec::Raw, -1, Ob, "SEND"},
     {14, LockSlot::Pan, LockCodec::Raw, -1, Ob, "PAN"},
     {15, LockSlot::Volume, LockCodec::Raw, -1, Ob, "VOLUME"},
-    {19, LockSlot::LfoDepth, LockCodec::Raw, -1, As, "LFO DEPTH"},
-    {20, LockSlot::LfoPhase, LockCodec::Raw, -1, As, "LFO PHASE"},
     {21, LockSlot::Reverse, LockCodec::Raw, -1, As, "REVERSE"},
     {22, LockSlot::Slice, LockCodec::Raw, -1, As, "SLICE"},
 };
@@ -49,10 +50,16 @@ constexpr LockRule kMidi[] = {
     {1, LockSlot::Note2, LockCodec::Raw, -1, Fw, "NOTE2"},
     {2, LockSlot::Note3, LockCodec::Raw, -1, Fw, "NOTE3"},
     {3, LockSlot::Note4, LockCodec::Raw, -1, Fw, "NOTE4"},
-    {4, LockSlot::MidiVelocity, LockCodec::CellVelocity, -1, Fw, "VELOCITY"},
+    {4, LockSlot::MidiVelocity, LockCodec::Raw, -1, Fw, "VELOCITY"}, // 0 = OFF (fn_0030ba98)
     {5, LockSlot::PitchBend, LockCodec::Raw, -1, As, "PITCH BEND"},
     {6, LockSlot::MidiLength, LockCodec::QuarterSteps, -1, As, "LENGTH"},
     {7, LockSlot::Aftertouch, LockCodec::Raw, -1, Fw, "AFTER TOUCH"},
+    // 8–12: the LFO and SEQUENCE rows every track shares (fn_00354924 groups 4 / 5, fn_001901b8), as on sample tracks.
+    {8, LockSlot::LfoSpeed, LockCodec::Norm127, -1, Fw, "LFO SPEED"},
+    {9, LockSlot::LfoDepth, LockCodec::Raw, -1, Fw, "LFO DEPTH"},
+    {10, LockSlot::Offset, LockCodec::Offset, -1, Fw, "OFFSET"},
+    {11, LockSlot::RetriggerCount, LockCodec::Raw, -1, Fw, "RETRIGGER COUNT"},
+    {12, LockSlot::RetriggerSpeed, LockCodec::RetrigSpeed, -1, Fw, "RETRIGGER SPEED"},
     {13, LockSlot::Cc1P3, LockCodec::Raw, -1, Fw, "CC1 P3"},
     {14, LockSlot::Cc1P4, LockCodec::Raw, -1, Fw, "CC1 P4"},
     {15, LockSlot::Cc1P5, LockCodec::Raw, -1, Fw, "CC1 P5"},
@@ -65,6 +72,8 @@ constexpr LockRule kMidi[] = {
     {22, LockSlot::Cc2P6, LockCodec::Raw, -1, Fw, "CC2 P6"},
 };
 // clang-format on
+bool isMidi(model::TrackType t) { return t == model::TrackType::Midi || t == model::TrackType::As1; }
+
 std::string loose(std::string_view s)
 {
     std::string out;
@@ -478,7 +487,8 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
             else if (! (i && *i == -1))
                 c.lost(p + "retriggerSpeed", describe(*v), "unknown value", As);
         }
-        c.integer(s->offset, out.seq.offset, -24, 24, p + "offset", As);
+        if (s->offset) // the stock's 1/48 steps (FW fn_0019401c) → 1/24
+            c.integer(ir::I {*s->offset / 2}, out.seq.offset, -24, 24, p + "offset", Fw);
         if (const auto& v = s->stepShiftArea)
         {
             if (v->t == Var::T::String)
@@ -489,14 +499,35 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
             else if (! (i && *i == -1)) // −1: none, the default (ALL)
                 c.lost(p + "stepShiftArea", describe(*v), "unknown value", Ob);
         }
-        c.integer(s->transpose, out.seq.transpose, -24, 24, p + "transpose", As);
+        c.integer(s->transpose, out.seq.transpose, -24, 24, p + "transpose", Fw); // every kind: added to the MIDI note (fn_0014d788)
     }
     if (const auto& s = t.slice)
     {
         const auto p = path + kArrow + "SliceData.";
-        if (s->grids && ! s->grids->a.empty())
-            c.lost(p + "grids", describe(*s->grids), "slice grid layout unknown (kept in the source)", Doc);
         c.integer(s->gridCount, out.slices.gridCount, 0, 64, p + "nGrids", Doc);
+        if (s->grids && ! s->grids->a.empty())
+        {
+            // Manual slices: their boundaries in frames, ascending from 0 to the sample end (FW fn_0032c00c). Kept
+            // as grid point 0 and the others added points (domain/SliceEdits.h's encoding).
+            std::vector<std::int64_t> pairs;
+            std::int64_t last = -1;
+            bool ok = s->grids->a.size() >= 2 && s->grids->a.size() <= model::slice::kTableSlices + 1;
+            for (std::size_t k = 0; ok && k < s->grids->a.size(); ++k)
+            {
+                const auto f = asInt(s->grids->a[k]);
+                ok = f && *f > last && (k > 0 || *f == 0);
+                last = f ? *f : last;
+                if (ok && k > 0 && k + 1 < s->grids->a.size())
+                    pairs.insert(pairs.end(), {model::slice::kAddedTag, *f});
+            }
+            if (ok)
+            {
+                out.slices.gridCount = 1;
+                out.slices.grids = std::move(pairs);
+            }
+            else
+                c.lost(p + "grids", describe(*s->grids), "not ascending frames from 0 (kept in the source)", Fw);
+        }
         c.integer(s->windowOffset, out.slices.windowOffset, -100000, 100000, p + "windowOffset", Doc);
     }
     auto scaleType = [&](const ir::V& v, int& dest, const std::string& p)
@@ -530,21 +561,15 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
         const auto p = path + kArrow + "ScaleSetting.";
         scaleType(s->type, out.padScale.type, p + "scaleType");
         c.integer(s->keyShift, out.padScale.keyShift, -12, 12, p + "keyShift", As);
-        c.integer(s->windowOffset, out.padScale.windowOffset, -48, 48, p + "windowOffset", As);
+        c.integer(s->windowOffset, out.padScale.windowOffset, sc::kMinWindow, sc::kMaxWindow, p + "windowOffset", Fw);
     }
     if (const auto& s = t.midiScale)
     {
         const auto p = path + kArrow + "ScaleSettingMidi.";
         scaleType(s->type, out.midiScale.type, p + "scaleTypeMidi");
-        // scalePosition: real files hold 60 by default, outside the model's −48…48: its meaning is open (plan §17),
-        // so a value outside the range is reported, not clamped into a wrong meaning.
+        // scalePosition 36…72: 60 + the degree of pad 1 (FW fn_002c5514; out of range → 60, fn_002c4254).
         if (s->position)
-        {
-            if (*s->position >= -48 && *s->position <= 48)
-                out.midiScale.position = static_cast<int>(*s->position);
-            else if (*s->position != 60)
-                c.lost(p + "scalePosition", "int " + std::to_string(*s->position), "meaning unknown", Ob);
-        }
+            c.integer(ir::I {*s->position - 60}, out.midiScale.position, sc::kMinWindow, sc::kMaxWindow, p + "scalePosition", Fw);
         c.integer(s->rootNote, out.midiScale.rootNote, 0, 119, p + "rootNote", Ob);
     }
     for (std::size_t k = 0; k < out.insertFx.size(); ++k)
@@ -569,16 +594,22 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
         c.integer(l->phaseOffset, out.lfo.phaseOffset, 0, 127, p + "phaseOffset", Doc);
         if (l->destination && *l->destination != 0)
         {
-            if (const auto target = lfoTarget(*l->destination))
+            const auto target = lfoTarget(*l->destination);
+            const auto* spec = target && target->effect == model::EffectType::Off ? params::find(target->key) : nullptr;
+            const auto stock = "int " + std::to_string(*l->destination);
+            if (! target)
+                c.lost(p + "destination", stock, "unknown destination", Fw);
+            else if (spec != nullptr && spec->key.starts_with("midi.") != isMidi(out.type))
+                c.lost(p + "destination", stock, target->key + " does nothing on this kind of track", Fw);
+            else if (spec != nullptr && ! spec->has(params::kLfoTarget))
+                c.lost(p + "destination", stock, "freesp16's LFO does not move " + target->key, Fw);
+            else
             {
                 out.lfo.destination = target->key;
                 const auto unit = static_cast<std::size_t>(target->key[2] - '1');
-                if (unit < out.insertFx.size() && out.insertFx[unit].type != target->effect)
-                    c.approx(p + "destination", "int " + std::to_string(*l->destination), target->key,
-                             "the knob of another effect than the slot holds", Doc);
+                if (spec == nullptr && unit < out.insertFx.size() && out.insertFx[unit].type != target->effect)
+                    c.approx(p + "destination", stock, target->key, "the knob of another effect than the slot holds", Doc);
             }
-            else
-                c.lost(p + "destination", "int " + std::to_string(*l->destination), "unknown destination", Doc);
         }
         c.named(l->shape, out.lfo.shape, kShapes, {"LfoType_", "LfoShape_"}, p + "type", Ob);
         c.named(l->triggerMode, out.lfo.triggerMode, kLfoTriggerModes, {"LfoTriggerMode_"}, p + "triggerMode", Ob);
@@ -608,10 +639,7 @@ struct LockTally
 {
     std::map<std::pair<bool, int>, int> assumed, dropped; // (midi kind, slot)
     int clamped = 0;
-    int velocityZero = 0;
 };
-
-bool isMidi(model::TrackType t) { return t == model::TrackType::Midi || t == model::TrackType::As1; }
 
 const LockRule* ruleFor(std::span<const LockRule> rules, int slot)
 {
@@ -738,17 +766,14 @@ void mapPattern(Ctx& c, const ir::Pattern& in, model::Pattern& out, const model:
                             value = v + (high.empty ? 0.0 : static_cast<double>(high.value22) * kFrameBase);
                             break;
                         }
-                        case LockCodec::EnvAttack: value = envIndex(v / kValueFull, false); break;
+                        case LockCodec::Norm127: value = envIndex(v / kValueFull, false); break;
                         case LockCodec::EnvHoldRelease: value = envIndex(v / kValueFull, true); break;
-                        case LockCodec::Flag: value = w.value22 != 0 ? 1.0 : 0.0; break;
                         case LockCodec::Fx: value = std::clamp(v / kValueFull, 0.0, 1.0); break;
                         case LockCodec::QuarterSteps: value = v / 4.0; break;
-                        case LockCodec::CellVelocity:
-                            if (w.value22 <= 0)
-                                ++tally.velocityZero;
-                            cell.velocity = static_cast<std::uint8_t>(std::clamp(w.value22, 1, 127));
-                            ++c.r.counts.locks;
-                            continue;
+                        case LockCodec::Offset: value = std::trunc(v / 2.0); break; // half a 1/24 step: below the grid
+                        case LockCodec::RetrigSpeed:
+                            value = kRetrigFromStock[std::clamp(w.value22, 0, static_cast<int>(std::size(kRetrigFromStock)) - 1)];
+                            break;
                     }
                     if (rule->evidence == Evidence::Assumed)
                         ++tally.assumed[{midi, slot}];
@@ -832,16 +857,16 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     c.flag(in.playArrangement, s.playArrangement);
     if (in.swingRate)
     {
-        // Read as the shown 0–50 (%), the model's 50–75 % (an assumption to confirm).
+        // Read as the shown 0–75 (%), the model's own unit (an assumption to confirm).
         const double x = *in.swingRate;
-        if (x >= 0.0 && x <= 50.0)
+        if (x >= 0.0 && x <= 75.0)
         {
-            s.swing = static_cast<int>(std::lround(50.0 + x / 2.0));
+            s.swing = static_cast<int>(std::lround(x));
             if (x != 0.0)
-                c.approx(w + "swingRate", fmt(x), std::to_string(s.swing) + " %", "read as the shown 0–50", As);
+                c.approx(w + "swingRate", fmt(x), std::to_string(s.swing) + " %", "read as the shown 0–75", As);
         }
         else
-            c.lost(w + "swingRate", fmt(x), "outside 0–50", As);
+            c.lost(w + "swingRate", fmt(x), "outside 0–75", As);
     }
     const auto& tempo = params::spec(params::ParamId::ProjectTempo);
     c.number(in.bpm, s.tempo, tempo.minValue, tempo.maxValue, w + "projectBpm", Doc);
@@ -928,6 +953,9 @@ std::span<const LockRule> midiLockRules() noexcept { return kMidi; }
 
 std::optional<LfoTarget> lfoTarget(std::int64_t id)
 {
+    for (const auto& d : kLfoDests)
+        if (d.id == id)
+            return LfoTarget {std::string(d.key)};
     const auto unit = id / 100, row = id % 100;
     if ((unit != 1 && unit != 2) || row < 0 || row >= static_cast<std::int64_t>(std::size(kModRows)))
         return std::nullopt;
@@ -1034,9 +1062,6 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
     if (tally.clamped > 0)
         c.approx("Step locks", std::to_string(tally.clamped) + " locks", "clamped", "outside the parameter's range",
                  Evidence::Documented);
-    if (tally.velocityZero > 0)
-        c.approx("Step locks", std::to_string(tally.velocityZero) + " MIDI velocity 0", "1", "a step plays at 1–127",
-                 Evidence::Firmware);
     return out;
 }
 

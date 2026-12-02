@@ -9,6 +9,7 @@
 // < 2 finest bins of raw samples each (< 128 frames × channels with the pool's 64-frame bins).
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <array>
@@ -64,8 +65,9 @@ struct WaveformModel
 class WaveformEditor
 {
 public:
-    static constexpr RectF kEditor{224, 152, 960, 360}, kOverview{224, 528, 960, 64};
-    static constexpr float kGaugeX = 1200, kGaugeY = 268;
+    static constexpr RectF kEditor{224, layout::editorY, 960, layout::editorH},
+        kOverview{224, layout::overviewY, 960, layout::overviewH};
+    static constexpr float kGaugeX = 1200, kGaugeY = kEditor.y + kEditor.h / 2 - 64; // the 128 lpx gauge centred on it
 
     static void drawEditor(DrawList&, const UiContext&, RectF r, const WaveformModel&);
     static void drawOverview(DrawList&, const UiContext&, RectF r, const WaveformModel&);

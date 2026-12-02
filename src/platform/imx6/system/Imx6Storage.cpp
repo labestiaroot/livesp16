@@ -4,14 +4,18 @@
 #include "base/Log.h"
 #include "base/os/Process.h"
 #include "platform/shared/Settings.h"
+#include "platform/shared/system/SharedFolder.h"
 
 #include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace platform::imx6
@@ -37,7 +41,30 @@ hal::StoragePaths unitPaths(const hal::PlatformSettings& settings)
     p.cache = p.data + "/cache";
     p.logs = p.data + "/logs";
     p.temp = "/tmp/livesp16"; // tmpfs
+    p.shared =
+        shared::setting(settings, "shared_dir", shared::unitSharedFolder(base::os::environment("BOOTMENU_STICK")));
     return p;
+}
+
+bool sameDevice(const std::string& a, const std::string& b) noexcept
+{
+    if (a.empty() || b.empty())
+        return false;
+    struct stat sa {};
+    struct stat sb {};
+    return ::stat(a.c_str(), &sa) == 0 && ::stat(b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev;
+}
+
+bool isInternalDataPath(const std::string& dataPath, const std::string& internalDisk) noexcept
+{
+    if (dataPath.empty())
+        return false;
+    if (sameDevice(dataPath, internalDisk))
+        return true;
+    const auto bootStick = base::os::environment("BOOTMENU_STICK");
+    if (bootStick && ! bootStick->empty())
+        return false;
+    return ! dataPath.starts_with("/media/");
 }
 
 std::vector<sys::MountEntry> mounts()
@@ -74,14 +101,71 @@ Imx6Storage::Imx6Storage(const hal::PlatformSettings& settings)
 {
 }
 
+bool Imx6Storage::isPathReadOnlyOrLowSpace(const std::string& path, std::uint64_t minFreeBytes) noexcept
+{
+    if (path.empty())
+        return false;
+    struct statvfs s {};
+    if (::statvfs(path.c_str(), &s) != 0)
+        return errno == EROFS;
+    if ((s.f_flag & ST_RDONLY) != 0)
+        return true;
+    const std::uint64_t blockSize =
+        s.f_frsize > 0 ? static_cast<std::uint64_t>(s.f_frsize) : static_cast<std::uint64_t>(s.f_bsize);
+    if (blockSize == 0)
+        return false;
+    const std::uint64_t bavail = static_cast<std::uint64_t>(s.f_bavail);
+    const std::uint64_t avail = bavail > std::numeric_limits<std::uint64_t>::max() / blockSize
+                                    ? std::numeric_limits<std::uint64_t>::max()
+                                    : bavail * blockSize;
+    return avail < minFreeBytes;
+}
+
+bool Imx6Storage::internalWritable() const noexcept
+{
+    if (isPathReadOnlyOrLowSpace(internal_, kMinInternalFreeBytes))
+        return false;
+    const auto data = inner_.paths().data;
+    if (isInternalDataPath(data, internal_) && isPathReadOnlyOrLowSpace(data, kMinInternalFreeBytes))
+        return false;
+    return true;
+}
+
 std::vector<hal::Volume> Imx6Storage::volumes()
 {
     auto all = inner_.volumes(); // acknowledges the change handle; its first entry is the data volume
     std::vector<hal::Volume> out;
+    bool lowSpaceNow = false;
     if (! all.empty())
-        out.push_back(std::move(all.front()));
+    {
+        auto& dataVol = all.front();
+        const std::uint64_t minBytes =
+            isInternalDataPath(dataVol.mountPoint, internal_) ? kMinInternalFreeBytes : 0ULL;
+        if (! dataVol.readOnly && isPathReadOnlyOrLowSpace(dataVol.mountPoint, minBytes))
+        {
+            dataVol.readOnly = true;
+            if (minBytes > 0)
+                lowSpaceNow = true;
+        }
+        out.push_back(std::move(dataVol));
+    }
     for (auto& v : unitVolumes(mounts(), internal_))
+    {
+        if (v.id == "internal" && ! v.readOnly && isPathReadOnlyOrLowSpace(v.mountPoint, kMinInternalFreeBytes))
+        {
+            v.readOnly = true;
+            lowSpaceNow = true;
+        }
         out.push_back(std::move(v));
+    }
+    if (lowSpaceNow && ! lowSpaceWarned_)
+    {
+        lowSpaceWarned_ = true;
+        APP_LOG_WARN("storage", "H-9: internal storage < 256 MiB free or read-only (%s); marking read-only",
+                     internal_.c_str());
+    }
+    else if (! lowSpaceNow)
+        lowSpaceWarned_ = false;
     return out;
 }
 

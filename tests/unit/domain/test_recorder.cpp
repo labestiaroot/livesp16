@@ -85,6 +85,22 @@ TEST_CASE("a pitched hit on a sample track locks PITCH to what was heard (SEQ-04
     CHECK(lock->value == Catch::Approx(7.0));
 }
 
+TEST_CASE("a pitched hit on a MIDI track locks NOTE to NOTE 1 + the semitones played")
+{
+    edit::CommandBus bus;
+    domain::Recorder rec(bus);
+    const auto scope = base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {1});
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType, scope, 2.0)); // MIDI
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::MidiNote, scope, 60.0));
+    auto e = hit(1, 3, 100);
+    e.pitched = true;
+    e.semitones = 7;
+    rec.onEvent(e, 0, 0);
+    const auto* lock = bus.project().scenes[0].patterns[0].lock(3, 1, model::LockSlot::MidiNote);
+    REQUIRE(lock != nullptr);
+    CHECK(lock->value == 67.0);
+}
+
 namespace
 {
 struct LiveRig

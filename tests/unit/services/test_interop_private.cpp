@@ -4,10 +4,12 @@
 //   - import without an error, every programmed record naming its own track and step;
 //   - export unedited to its own tree, and import from that export as it imported (plan §11.4);
 //   - be left untouched (content and modification time).
-// Every .wav.dat there must parse. The reports are printed, for sending back. Hidden ([.private]): run with
+// Every .wav.dat there must parse. The reports are printed, for sending back (with INTEROP_PRIVATE_JSON set, the
+// imported model too, as JSON). Hidden ([.private]): run with
 //   INTEROP_PRIVATE_DIR=/path/to/disk tests_services "[.private]" -s
 #include "base/Sha256.h"
 #include "services/interop/sp16/Exporter.h"
+#include "services/store/JsonDump.h"
 #include "services/interop/sp16/StockDisk.h"
 
 #include "InteropCompare.h"
@@ -82,6 +84,8 @@ TEST_CASE("prj private: your own project files", "[.private]")
         }
         const auto& report = im.value().report;
         std::printf("%s", report.toText().c_str());
+        if (std::getenv("INTEROP_PRIVATE_JSON") != nullptr)
+            std::printf("%s\n", services::store::dumpJson(*im.value().project).c_str());
         for (const auto& i : report.items())
             CHECK(i.stockValue.find("naming another step") == std::string::npos);
 

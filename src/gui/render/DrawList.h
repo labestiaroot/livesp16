@@ -9,6 +9,10 @@
 // Damage (gui/render/Damage.h): a DrawList is always the whole frame; backends diff it against the previous frame and
 // redraw only what changed. invalidate()/invalidateAll() add explicit damage on top (the shell forwards Widget::dirty
 // rects, or forces a full redraw); clear() drops it with the commands.
+//
+// Images (Op::Image, a CLAP plug-in's canvas): the list holds a pointer to the producer's Image, which must stay as it
+// is while a frame that names it is drawn. Its serial says when the pixels changed and its dirty rectangles what
+// changed since the serial before, so the damage covers only those and a GPU backend uploads only those.
 #pragma once
 
 #include <cstdint>
@@ -47,13 +51,30 @@ enum class TextStyleId : std::uint8_t
     Count
 };
 
+// A rectangle of image pixels.
+struct ImageRect
+{
+    std::uint16_t x = 0, y = 0, w = 0, h = 0;
+};
+
+// Pixels a frame shows: 0xAARRGGBB with straight alpha, rows `stride` pixels apart, owned by the producer. `serial`
+// changes whenever the pixels do; `dirty` lists what changed from serial − 1 to serial (empty = everything).
+struct Image
+{
+    const std::uint32_t* pixels = nullptr;
+    std::uint16_t width = 0, height = 0, stride = 0;
+    std::uint64_t serial = 0;
+    std::span<const ImageRect> dirty {};
+};
+
 struct DrawCmd
 {
     enum class Op : std::uint8_t
     {
         Fill,   // rounded rectangle, radius may be 0
         Stroke, // rounded rectangle outline of strokeWidth, centred on the rect edge
-        Text
+        Text,
+        Image // `image` scaled into rect (each surface pixel takes the nearest image pixel), its alpha × argb's alpha
     };
     Op op = Op::Fill;
     Align align = Align::Left;
@@ -62,6 +83,7 @@ struct DrawCmd
     float radius = 0, strokeWidth = 0;
     std::uint32_t argb = 0;
     std::uint32_t textOffset = 0, textLength = 0;
+    const gui::Image* image = nullptr; // Op::Image
 };
 
 class DrawList
@@ -94,12 +116,20 @@ public:
     void fill(RectF r, std::uint32_t argb, float radius = 0)
     {
         if ((argb >> 24) != 0)
-            cmds_.push_back({DrawCmd::Op::Fill, Align::Left, TextStyleId::Body, r, radius, 0, argb, 0, 0});
+            cmds_.push_back({DrawCmd::Op::Fill, Align::Left, TextStyleId::Body, r, radius, 0, argb, 0, 0, nullptr});
     }
     void stroke(RectF r, std::uint32_t argb, float width, float radius = 0)
     {
         if ((argb >> 24) != 0)
-            cmds_.push_back({DrawCmd::Op::Stroke, Align::Left, TextStyleId::Body, r, radius, width, argb, 0, 0});
+            cmds_.push_back(
+                {DrawCmd::Op::Stroke, Align::Left, TextStyleId::Body, r, radius, width, argb, 0, 0, nullptr});
+    }
+    // `img` scaled into r; only argb's alpha is used (the opacity). An image without pixels draws nothing.
+    void image(RectF r, const Image& img, std::uint32_t argb = 0xFFFFFFFFu)
+    {
+        if (img.pixels != nullptr && img.width > 0 && img.height > 0 && img.stride >= img.width && r.w > 0 && r.h > 0 &&
+            (argb >> 24) != 0)
+            cmds_.push_back({DrawCmd::Op::Image, Align::Left, TextStyleId::Body, r, 0, 0, argb, 0, 0, &img});
     }
     void text(float x, float yCentre, Align align, TextStyleId style, std::uint32_t argb, std::string_view utf8)
     {
@@ -113,7 +143,8 @@ public:
                          0,
                          argb,
                          offset,
-                         static_cast<std::uint32_t>(utf8.size())});
+                         static_cast<std::uint32_t>(utf8.size()),
+                         nullptr});
     }
 
     std::span<const DrawCmd> commands() const noexcept { return cmds_; }

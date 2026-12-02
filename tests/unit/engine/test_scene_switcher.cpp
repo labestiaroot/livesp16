@@ -199,11 +199,12 @@ TEST_CASE("scene.switch.bpm: a scene with BPM 90 sets the tempo at the boundary 
     REQUIRE(r.runUntilSwitch());
     REQUIRE(r.transport.commands.size() == 2);
     CHECK(r.transport.commands[1].value == Catch::Approx(90.0));
-    // A pattern switch inside the scene never touches the tempo.
+    // A pattern of the same scene sets the scene's tempo again (the BPM/QUANTIZE tempo does not stay).
     r.sw.setFollowSceneBpm(true);
     r.sw.request(1, 4);
     REQUIRE(r.runUntilSwitch());
-    CHECK(r.transport.commands.size() == 2);
+    REQUIRE(r.transport.commands.size() == 3);
+    CHECK(r.transport.commands[2].value == Catch::Approx(90.0));
 }
 
 TEST_CASE("scene.switch.masks: the new pattern's mute/solo masks reach the mixer at the switch frame", "[scene]")

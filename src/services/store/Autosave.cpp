@@ -9,6 +9,7 @@
 #include "services/store/Cbor.h"
 
 #include <atomic>
+#include <limits>
 #include <system_error>
 
 namespace services::store
@@ -74,7 +75,7 @@ std::optional<Autosave::Header> Autosave::readHeader(const fs::path& copy)
     auto bytes = base::os::readFile((copy / kHeaderFile).string(), 64 * 1024);
     if (! bytes)
         return std::nullopt;
-    auto v = cbor::decode(bytes.value());
+    auto v = cbor::decode(bytes.value(), {.depth = 8});
     if (! v || ! v.value().isMap())
         return std::nullopt;
     const auto& m = v.value();
@@ -86,7 +87,8 @@ std::optional<Autosave::Header> Autosave::readHeader(const fs::path& copy)
         h.name = n->asText();
     if (const auto* p = m.find(3); p != nullptr && p->isText())
         h.project = fs::path(p->asText());
-    if (const auto* b = m.find(4); b != nullptr && b->isInt())
+    if (const auto* b = m.find(4);
+        b != nullptr && b->isInt() && b->asInt() >= 0 && b->asInt() <= std::numeric_limits<std::uint32_t>::max())
         h.base = static_cast<std::uint32_t>(b->asInt());
     return h;
 }
@@ -170,6 +172,14 @@ bool Autosave::writeNow()
         return false;
     std::error_code ec;
     fs::create_directories(config_.folder, ec);
+    if (ec)
+    {
+        const auto err = Result<void>::failure("Could not create " + config_.folder.string(), ec.message());
+        APP_LOG_WARN("autosave", "%s (%s)", err.error().message.c_str(), err.error().detail.c_str());
+        if (onWritten)
+            onWritten(err);
+        return false;
+    }
     auto job = prepare();
     auto body = [raw = job.get()] { raw->run(); };
     auto started = config_.threads != nullptr
@@ -198,6 +208,8 @@ Result<void> Autosave::writeBlocking()
         return {};
     std::error_code ec;
     fs::create_directories(config_.folder, ec);
+    if (ec)
+        return Result<void>::failure("Could not create " + config_.folder.string(), ec.message());
     job_ = prepare();
     job_->run();
     auto result = job_->result;

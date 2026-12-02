@@ -46,6 +46,8 @@ struct SurfaceOptions
     double modeHoldMs = 0;  // PAD MODE SELECT RESPONSE: 0 IMMEDIATELY, 1000 OVER 1sec
     int preCountBars = 0;   // PRE-COUNT
     LampBrightness brightness = LampBrightness::Normal;
+    // MUTE LED BRIGHTNESS: a muted pad's lamp level (surface::mutedPadLevel), 0 = off.
+    std::uint8_t mutedPadLevel = 0;
     bool accelerate = true; // knob acceleration on the hardware panel's encoders
     int stripApplyTo = 0;   // STRIP ACTS ON (model::ribbon::ApplyTo: HELD PADS, SELECTED TRACK, ALL TRACKS)
     int stripRepeatZones = 0;    // REPEAT ZONES (model::ribbon::RepeatZones)
@@ -57,6 +59,7 @@ struct LampFeed
 {
     bool playing = false;
     int playStep = -1;      // 0-based step of the current pattern, −1 = not playing
+    double stepSinceMs = 0; // when that step began to be heard (the pads' sequencer flash)
     double beatPhase = 0.0; // 0…1 within the beat
     bool afsActive = false; // the analog filter's ACTIVE (red)
     bool afsOver = false;   // its OVER (amber): the drive output above +5.1 dBFS

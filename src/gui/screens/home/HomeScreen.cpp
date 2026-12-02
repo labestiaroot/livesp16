@@ -1,7 +1,7 @@
 // HOME (07-ui-design/screens/home.md; 03-ui/screens.md UI-210…217; UID-500…504; v1 ui/screens/home/HomeScreen.cpp):
 // template content+meter, context bar menu, the TrackTile grid and the MASTER meter, knob strip VOLUME, PAN, PITCH,
-// TIME STRETCH, LOOP, TRIGGER MODE of the selected track (THRU: columns 3–5 empty; MIDI / AS-1: 3–6 empty, 1–2 only
-// while CC1 volume/pan exist).
+// TIME STRETCH, LOOP, TRIGGER MODE of the selected track (THRU: columns 3–5 empty; MIDI: NOTE, VELOCITY, LENGTH,
+// NOTE2–4 as MIDI NOTE; AS-1: NOTE, VELOCITY, LENGTH — one note).
 #include "gui/screens/home/TrackGrid.h"
 
 #include "gui/core/Feeds.h"
@@ -27,7 +27,9 @@ constexpr StripSpec kHomeStrip {
     "TRACK {track}",
     {"track.volume", "track.pan", "playback.pitch", "playback.stretch", "playback.loop", "track.triggerMode"}};
 constexpr StripSpec kHomeThruStrip {"TRACK {track}", {"track.volume", "track.pan", "", "", "", "track.triggerMode"}};
-constexpr StripSpec kHomeMidiStrip {"TRACK {track}", {}};
+constexpr StripSpec kHomeMidiStrip {
+    "TRACK {track}", {"midi.note", "midi.velocity", "midi.length", "midi.note2", "midi.note3", "midi.note4"}};
+constexpr StripSpec kHomeAs1Strip {"TRACK {track}", {"midi.note", "midi.velocity", "midi.length", "", "", ""}}; // mono
 
 constexpr std::string_view kNumbers[] = {"#01", "#02", "#03", "#04", "#05", "#06", "#07", "#08",
                                          "#09", "#10", "#11", "#12", "#13", "#14", "#15", "#16"};
@@ -85,7 +87,8 @@ void TrackGrid::bindStripForMode() const
     if (mode == boundMode_)
         return;
     boundMode_ = mode;
-    host_->bindStrip(mode == 2 ? &kHomeThruStrip : (mode == 0 || mode == 4 ? nullptr : &kHomeMidiStrip));
+    constexpr const StripSpec* kByMode[] = {nullptr, &kHomeMidiStrip, &kHomeThruStrip, &kHomeAs1Strip, nullptr};
+    host_->bindStrip(kByMode[std::clamp(mode, 0, 4)]); // trackMode: SAMPLE, MIDI, THRU, AS-1, PLUGIN
 }
 
 void TrackGrid::build(DrawList& dl, const UiContext& ctx) const

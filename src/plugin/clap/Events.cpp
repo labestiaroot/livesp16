@@ -64,8 +64,8 @@ bool InputEvents::note(std::uint16_t type, std::uint32_t time, std::int32_t note
     return true;
 }
 
-bool InputEvents::expression(std::int32_t expressionId, std::uint32_t time, std::int32_t noteId, std::int16_t channel,
-                             std::int16_t key, double value) noexcept
+bool InputEvents::expression(std::int32_t expressionId, std::uint32_t time, std::int32_t noteId, std::int16_t port,
+                             std::int16_t channel, std::int16_t key, double value) noexcept
 {
     Item* it = slot(time);
     if (it == nullptr)
@@ -74,7 +74,7 @@ bool InputEvents::expression(std::int32_t expressionId, std::uint32_t time, std:
     x.header = header(sizeof(clap_event_note_expression_t), CLAP_EVENT_NOTE_EXPRESSION, time);
     x.expression_id = expressionId;
     x.note_id = noteId;
-    x.port_index = 0;
+    x.port_index = port;
     x.channel = channel;
     x.key = key;
     x.value = value;
@@ -205,47 +205,50 @@ bool pushNote(InputEvents& out, NoteDialect dialect, std::int16_t port, const en
     const auto key = static_cast<std::int16_t>(std::clamp(60 + e.semitones, 0, 127));
     const auto status = [&](std::uint8_t hi) noexcept { return static_cast<std::uint8_t>(hi | channel); };
     const auto upPort = static_cast<std::uint16_t>(std::max<std::int16_t>(port, 0));
+    // The engine's ids start at 1; kNoNote (0) names no note, which CLAP writes -1 (sp16plugins 4.4).
+    const std::int32_t id = e.noteId > engine::notes::kNoNote ? e.noteId : -1;
     if (dialect == NoteDialect::None)
         return false;
     switch (e.kind)
     {
         case NoteKind::On:
             if (dialect == NoteDialect::Clap)
-                return out.note(CLAP_EVENT_NOTE_ON, t, e.noteId, port, ch, key, e.velocity / 127.0);
+                return out.note(CLAP_EVENT_NOTE_ON, t, id, port, ch, key, e.velocity / 127.0);
             return out.midi(t, upPort, status(0x90), static_cast<std::uint8_t>(key),
                             static_cast<std::uint8_t>(std::clamp<int>(e.velocity, 1, 127)));
         case NoteKind::Off:
             if (dialect == NoteDialect::Clap)
-                return out.note(CLAP_EVENT_NOTE_OFF, t, e.noteId, port, ch, key, e.velocity / 127.0);
+                return out.note(CLAP_EVENT_NOTE_OFF, t, id, port, ch, key, e.velocity / 127.0);
             return out.midi(t, upPort, status(0x80), static_cast<std::uint8_t>(key), e.velocity);
         case NoteKind::Choke:
             // One note (by id) stops at once; without an id every note does (MIDI: All Sound Off).
-            if (e.noteId > 0)
+            if (id >= 0)
             {
                 if (dialect == NoteDialect::Clap)
-                    return out.note(CLAP_EVENT_NOTE_CHOKE, t, e.noteId, port, ch, key, 0.0);
+                    return out.note(CLAP_EVENT_NOTE_CHOKE, t, id, port, ch, key, 0.0);
                 return out.midi(t, upPort, status(0x80), static_cast<std::uint8_t>(key), 0);
             }
+            // A wildcard has port, channel, key and note id all -1 (sp16plugins 4.5).
             if (dialect == NoteDialect::Clap)
-                return out.note(CLAP_EVENT_NOTE_CHOKE, t, -1, port, -1, -1, 0.0);
+                return out.note(CLAP_EVENT_NOTE_CHOKE, t, -1, -1, -1, -1, 0.0);
             return out.midi(t, upPort, status(0xb0), 120, 0);
         case NoteKind::AllOff:
             // Every note released, tails ring (transport stop, a scene switch, MIDI All Notes Off): a wildcard
-            // NOTE_OFF (key, channel and id -1), or CC 123.
+            // NOTE_OFF (port, key, channel and id -1), or CC 123.
             if (dialect == NoteDialect::Clap)
-                return out.note(CLAP_EVENT_NOTE_OFF, t, -1, port, -1, -1, 0.0);
+                return out.note(CLAP_EVENT_NOTE_OFF, t, -1, -1, -1, -1, 0.0);
             return out.midi(t, upPort, status(0xb0), 123, 0);
         case NoteKind::Bend:
         {
             if (dialect == NoteDialect::Clap)
-                return out.expression(CLAP_NOTE_EXPRESSION_TUNING, t, -1, ch, -1, static_cast<double>(e.value));
+                return out.expression(CLAP_NOTE_EXPRESSION_TUNING, t, -1, port, ch, -1, static_cast<double>(e.value));
             const int v = std::clamp(static_cast<int>(std::lround(8192.0 + static_cast<double>(e.value) / 2.0 * 8192.0)), 0, 16383);
             return out.midi(t, upPort, status(0xe0), static_cast<std::uint8_t>(v & 0x7f),
                             static_cast<std::uint8_t>(v >> 7));
         }
         case NoteKind::Pressure:
             if (dialect == NoteDialect::Clap)
-                return out.expression(CLAP_NOTE_EXPRESSION_PRESSURE, t, -1, ch, -1,
+                return out.expression(CLAP_NOTE_EXPRESSION_PRESSURE, t, -1, port, ch, -1,
                                       std::clamp(static_cast<double>(e.value), 0.0, 1.0));
             return out.midi(t, upPort, status(0xd0),
                             static_cast<std::uint8_t>(std::clamp(std::lround(e.value * 127.0f), 0L, 127L)), 0);

@@ -11,9 +11,12 @@
 #include <linux/fb.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -42,7 +45,46 @@ bool isUnsafeBacklightPath(std::string_view dir) noexcept
 {
     while (! dir.empty() && dir.back() == '/')
         dir.remove_suffix(1);
-    return dir == "backlight" || dir.ends_with("/backlight");
+    if (dir == "/dev/backlight")
+        return false;
+    const auto slash = dir.rfind('/');
+    const auto base = slash == std::string_view::npos ? dir : dir.substr(slash + 1);
+    return base.starts_with("backlight");
+}
+
+void writeBacklightLevel(const std::string& backlightDir, int backlightMax, float effectiveLevel)
+{
+    if (backlightDir == "/dev/backlight")
+    {
+        constexpr int kSteps[5] = {0x13, 0x2c, 0x5b, 0x9e, 0xf8};
+        int val = 0;
+        if (effectiveLevel > 0.0f)
+        {
+            const float clamped = std::clamp(effectiveLevel, 0.0f, 1.0f);
+            const int idx = std::clamp(static_cast<int>(std::lround(clamped * 5.0f)) - 1, 0, 4);
+            val = kSteps[idx];
+        }
+        const int fd = ::open("/dev/backlight", O_RDWR | O_CLOEXEC);
+        if (fd < 0)
+        {
+            APP_LOG_WARN("display", "backlight: cannot open /dev/backlight: %s", std::strerror(errno));
+            return;
+        }
+        struct stat st {};
+        if (::fstat(fd, &st) == 0 && S_ISCHR(st.st_mode) && major(st.st_rdev) == 156 && minor(st.st_rdev) == 0)
+        {
+            if (::ioctl(fd, 0x40047000UL, &val) != 0)
+                APP_LOG_WARN("display", "backlight: ioctl /dev/backlight failed: %s", std::strerror(errno));
+        }
+        else
+            APP_LOG_WARN("display", "backlight: /dev/backlight major:minor mismatch, refusing ioctl");
+        ::close(fd);
+        return;
+    }
+    std::ofstream out(backlightDir + "/brightness");
+    out << io::backlightValue(effectiveLevel, backlightMax) << '\n';
+    if (! out)
+        APP_LOG_WARN("display", "backlight: cannot write %s/brightness", backlightDir.c_str());
 }
 
 // The -fb flavour's window system: a display per frame buffer, a window on it.
@@ -132,10 +174,28 @@ Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
         size_ = {static_cast<int>(var.xres), static_cast<int>(var.yres)};
     if (backlightDir_ != "none")
     {
-        if (isUnsafeBacklightPath(backlightDir_))
-            APP_LOG_WARN("display", "backlight: refusing unsafe sysfs node %s (INV-MS-BL)", backlightDir_.c_str());
+        const int blFd = ::open("/dev/backlight", O_RDWR | O_CLOEXEC);
+        if (blFd >= 0)
+        {
+            struct stat st {};
+            if (::fstat(blFd, &st) == 0 && S_ISCHR(st.st_mode) && major(st.st_rdev) == 156 && minor(st.st_rdev) == 0)
+            {
+                backlightDir_ = "/dev/backlight";
+                backlightMax_ = 0xf8;
+            }
+            else
+                APP_LOG_WARN("display", "backlight: /dev/backlight unexpected device (expected 156:0)");
+            ::close(blFd);
+        }
+        else if (errno == ENOENT)
+        {
+            if (isUnsafeBacklightPath(backlightDir_))
+                APP_LOG_WARN("display", "backlight: refusing unsafe sysfs node %s (INV-MS-BL)", backlightDir_.c_str());
+            else
+                backlightMax_ = readInt(backlightDir_ + "/max_brightness", 0);
+        }
         else
-            backlightMax_ = readInt(backlightDir_ + "/max_brightness", 0);
+            APP_LOG_WARN("display", "backlight: cannot open /dev/backlight: %s", std::strerror(errno));
     }
 }
 
@@ -170,7 +230,10 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createGles2()
     using R = base::Result<std::unique_ptr<hal::RenderSurface>>;
     // Two pages when the frame buffer has room: eglSwapBuffers pans between them instead of copying.
     fb_var_screeninfo var {};
-    if (fb_ >= 0 && ::ioctl(fb_, FBIOGET_VSCREENINFO, &var) == 0 && var.yres_virtual >= 2 * var.yres)
+    fb_fix_screeninfo fix {};
+    if (fb_ >= 0 && ::ioctl(fb_, FBIOGET_VSCREENINFO, &var) == 0 && ::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) == 0 &&
+        var.yres > 0 && var.yres_virtual >= 2 * var.yres && fix.line_length > 0 &&
+        static_cast<std::uint64_t>(fix.smem_len) >= static_cast<std::uint64_t>(fix.line_length) * var.yres * 2u)
         ::setenv("FB_MULTI_BUFFER", "2", 0);
     auto& api = fbApi();
     if (! api.egl.loaded())
@@ -233,10 +296,7 @@ void Imx6Display::setBacklight(float level01)
     level_ = std::clamp(level01, 0.0f, 1.0f);
     if (backlightMax_ <= 0 || dimmed_)
         return;
-    std::ofstream out(backlightDir_ + "/brightness");
-    out << io::backlightValue(level_, backlightMax_) << '\n';
-    if (! out)
-        APP_LOG_WARN("display", "backlight: cannot write %s/brightness", backlightDir_.c_str());
+    writeBacklightLevel(backlightDir_, backlightMax_, level_);
 }
 
 void Imx6Display::setDimmed(bool on)
@@ -245,8 +305,7 @@ void Imx6Display::setDimmed(bool on)
     if (backlightMax_ <= 0)
         return;
     dimmed_ = on;
-    std::ofstream out(backlightDir_ + "/brightness");
-    out << io::backlightValue(on ? kDimLevel * level_ : level_, backlightMax_) << '\n';
+    writeBacklightLevel(backlightDir_, backlightMax_, on ? kDimLevel * level_ : level_);
 }
 
 void Imx6Display::restore() noexcept

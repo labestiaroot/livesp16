@@ -47,7 +47,7 @@ namespace smp = sampling;
 using Kind = hal::ControlEvent::Kind;
 using smp::RecState;
 
-constexpr RectF kEditor {328, 152, 856, 360}, kOverview {328, 528, 856, 64};
+constexpr RectF kEditor {328, L::editorY, 856, L::editorH}, kOverview {328, L::overviewY, 856, L::overviewH};
 constexpr int kRailRec = 0, kRailEdit = 2, kRailSave = 3;
 constexpr int kColSource = 0, kColThreshold = 1, kColQuantize = 3, kColSelStart = 4, kColSelEnd = 5; // the strip
 constexpr int kColumns = 280; // 840 lpx at a 3 lpx pitch

@@ -54,7 +54,7 @@ hal::AudioStats PacedAudioDevice::stats() const noexcept
     s.periods = periods_.load(std::memory_order_relaxed);
     s.xruns = xruns_.load(std::memory_order_relaxed);
     s.outputLatencyFrames = format_.periodFrames;
-    s.load = static_cast<float>(loadPermille_.load(std::memory_order_relaxed)) / 1000.0f;
+    s.load = load_.last();
     return s;
 }
 
@@ -79,7 +79,7 @@ void PacedAudioDevice::run() noexcept
         callback_->process(buffers_.io(index++, woke));
         deliver(buffers_);
         const auto spent = base::os::monotonicNs() - woke;
-        loadPermille_.store(static_cast<std::uint32_t>(spent * 1000 / periodNs), std::memory_order_relaxed);
+        load_.record(spent, periodNs);
         periods_.fetch_add(1, std::memory_order_relaxed);
     }
 }

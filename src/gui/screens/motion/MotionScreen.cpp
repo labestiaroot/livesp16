@@ -46,14 +46,17 @@ constexpr int kSlots = 64; // lint-ok: the lock slot bits of MotionView (std::ui
 constexpr int kSteps = base::kStepsPerPattern;
 constexpr int kVisibleLanes = 5;
 constexpr int kBeatSteps = 4, kBarSteps = base::kStepsPerPattern / 4;
-constexpr float kLaneY = 208, kLaneH = 64, kLaneGap = 0;
+// The button row sits on the content bottom; the five lanes share the height above it (≥ 16 lpx clear of it).
+constexpr float kButtonY = L::contentBottom - 64;
+constexpr float kLaneY = 208, kLaneGap = 0,
+                kLaneH = L::floor4((kButtonY - 16 - kLaneY + 4) / static_cast<float>(kVisibleLanes)); // 68
 constexpr float kNameX = 32, kPlotX = 264, kPlotR = 1240, kPlotPad = 8;
 constexpr RectF kRecToggle {1056, 152, 208, 48};
 constexpr int kButtons = 4;
 constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAMETER", "CLEAR STEP", "CLEAR PARAMETER", "CLEAR ALL"};
 constexpr RectF buttonRect(int i) noexcept
 {
-    return {16 + 316 * static_cast<float>(i), 544, 300, 64};
+    return {16 + 316 * static_cast<float>(i), kButtonY, 300, 64};
 }
 constexpr RectF laneRect(int row) noexcept
 {
@@ -126,9 +129,10 @@ public:
         // Lanes.
         if (laneCount_ == 0)
         {
+            const float cy = kLaneY + (kLaneH * kVisibleLanes - 4) / 2; // the empty panel's centre
             dl.fill({16, kLaneY, 1248, kLaneH * kVisibleLanes - 4}, p.surface1, tk::radiusM);
-            dl.text(640, kLaneY + 130, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
-            dl.text(640, kLaneY + 162, Align::Centre, TextStyleId::Caption, p.text3,
+            dl.text(640, cy - 28, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
+            dl.text(640, cy + 4, Align::Centre, TextStyleId::Caption, p.text3,
                     "Enable MOTION RECORD, arm REC and play, then turn a knob \xE2\x80\x94 or ADD PARAMETER and draw");
         }
         for (int row = 0; row < kVisibleLanes; ++row)

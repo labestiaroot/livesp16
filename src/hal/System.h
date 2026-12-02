@@ -19,6 +19,7 @@ struct StoragePaths
     std::string cache;   // plugin scan cache, waveform peaks
     std::string logs;
     std::string temp;
+    std::string shared; // Plugins/, shared by every app on the stick (platform/shared/system/SharedFolder.h); "" = data
 };
 
 struct Volume
@@ -47,16 +48,15 @@ public:
     virtual void syncAll() noexcept {}
 };
 
+// The standby itself is no platform call: on the unit the boot menu that started the program switches it off once the
+// program has saved and quit (app/StandbyHandoff.h), so nothing here can cut the power with the stick still mounted.
 class Power
 {
 public:
     virtual ~Power() = default;
-    // Silences every output at once (the unit: hardware mute). [any]
+    // Silences every output at once (the unit: hardware mute; before a standby's exit, so the power cut is silent).
+    // [any]
     virtual void muteOutputs(bool /*on*/) noexcept {}
-    virtual base::Result<void> enterStandby()
-    {
-        return base::Result<void>::failure("Not available on this system");
-    }
     virtual void setScreenDimmed(bool /*on*/) {}
     // Keeps the desktop's screensaver / idle suspend away while playing.
     virtual void inhibitIdle(bool /*on*/) {}
@@ -106,7 +106,7 @@ struct Capabilities
     bool usbHost = false;           // USB audio/MIDI interfaces can be plugged
     bool hardwareMidiThru = false;
     bool multiDevice = false;       // more than one audio device at once (hybrid)
-    bool standby = false;
+    bool standby = false;           // the POWER key and AUTO STANDBY switch the machine off (app/StandbyHandoff.h)
     bool backlight = false;         // LCD BRIGHTNESS
     bool safeEject = false;         // USB STOP
     bool network = false;           // PRO DJ LINK possible

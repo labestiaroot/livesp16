@@ -142,14 +142,12 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
             e.velocity = 0;
             return push(e);
         }
-        if (pads_.mode == PadMode::Track || pads_.mode == PadMode::Mute)
-            return true; // select / mute (SHIFT + pad in MUTE mode: mute others), no sound (PAD-004, PAD-006)
         int semis = static_cast<int>(t.key) - 60;
         switch (pads_.mode)
         {
-            case PadMode::Play: e.track = static_cast<std::uint8_t>(pad); break;
-            case PadMode::Track:
-            case PadMode::Mute: return true;
+            case PadMode::Play:
+            case PadMode::Track: e.track = static_cast<std::uint8_t>(pad); break; // TRACK plays the track it selects
+            case PadMode::Mute: return true; // SHIFT + pad in MUTE mode: mute others, no sound (PAD-006)
             case PadMode::Slice: // the pad's slice as a slice-number lock (SlicePadLocks)
                 e.track = pads_.selected;
                 if (isNoteTrack(settings_[scene_][pads_.selected].type))

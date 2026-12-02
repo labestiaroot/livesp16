@@ -68,10 +68,14 @@ std::vector<NetInterface> networkInterfaces()
         ni.loopback = (a->ifa_flags & IFF_LOOPBACK) != 0;
         if (a->ifa_addr->sa_family == AF_INET)
         {
-            ni.address = fromSockaddr(a->ifa_addr);
-            ni.netmask = fromSockaddr(a->ifa_netmask);
-            if ((a->ifa_flags & IFF_BROADCAST) != 0)
-                ni.broadcastAddress = fromSockaddr(a->ifa_broadaddr);
+            const Ipv4 addr = fromSockaddr(a->ifa_addr);
+            if (ni.address == Ipv4::any() || (ni.loopback && addr == Ipv4::loopback()))
+            {
+                ni.address = addr;
+                ni.netmask = fromSockaddr(a->ifa_netmask);
+                ni.broadcastAddress =
+                    (a->ifa_flags & IFF_BROADCAST) != 0 ? fromSockaddr(a->ifa_broadaddr) : Ipv4::any();
+            }
         }
 #if defined(__linux__)
         else if (a->ifa_addr->sa_family == AF_PACKET)

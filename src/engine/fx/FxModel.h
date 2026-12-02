@@ -30,7 +30,8 @@ model::EffectType effectTypeOf(std::string_view effectId) noexcept; // Off when 
 int optionIndexOf(const ::fx::EffectDescriptor&, std::string_view effect, std::string_view key) noexcept;
 
 // One model slot as bank settings; `types` = the slot kind's engine list (FxSlotBank::types). A type the list does not
-// hold (an effect behind a feature flag, or not allowed in this slot kind) is Off.
+// hold (an effect behind a feature flag, or not allowed in this slot kind) is Off. PLUGIN (fx/effects/Plugin.h): the
+// slot's BYPASS goes to the hosted effect (option kBypass, the processor's bypass off), option kSend marks the Send.
 FxSlotSettings settingsOf(const model::EffectSlot&, ::fx::SlotKind,
                           std::span<const ::fx::EffectDescriptor* const> types) noexcept;
 

@@ -64,7 +64,7 @@ void CcCard::draw(DrawList& dl, const UiContext& ctx, const CcCardModel& m)
     char text[24];
     std::snprintf(text, sizeof text, "PARAMETER%d", (m.index & 7) + 1);
     dl.text(r.x + 100, r.y + 20, Align::Centre, TextStyleId::Caption, p.text2, text);
-    dl.fill({r.x + 12, r.y + 40, 176, 268}, p.surface1, tk::radiusS);
+    dl.fill({r.x + 12, r.y + 40, 176, r.h - 52}, p.surface1, tk::radiusS);
     if (m.cc >= 0)
     {
         std::snprintf(text, sizeof text, "CC #%d", m.cc & 127);

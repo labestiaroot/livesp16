@@ -6,7 +6,7 @@
 //   note ids      every On carries a noteId (push assigns one when the producer did not); a pad's lift and a MIDI
 //                 note off send the Off of the note their press started (pads: per pad; MIDI: a polyphonic map
 //                 (port, channel, key) → note), so a late Off never cuts a newer note
-//   pad routing   PAD-001: PLAY = track n, TRACK / MUTE = no sound (the surface selects / mutes), SLICE = the
+//   pad routing   PAD-001: PLAY / TRACK = track n, MUTE = no sound (the surface mutes), SLICE = the
 //                 selected track playing the pad's slice (a slice-number lock, voice/SlicePadLocks.h; silent on note
 //                 tracks), SCALE = the selected track at the pad's degree (SET SCALE, or SET SCALE (MIDI) on note
 //                 tracks, PAD-020). SHIFT + pad (not MUTE mode) pauses that track: its sounding note stops (Choke;

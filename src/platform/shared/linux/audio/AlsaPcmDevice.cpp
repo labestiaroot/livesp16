@@ -354,7 +354,7 @@ hal::AudioStats AlsaPcmDevice::stats() const noexcept
     s.xruns = xruns_.load(std::memory_order_relaxed);
     s.outputLatencyFrames = latencyFrames_;
     s.inputLatencyFrames = capture_ ? format_.periodFrames : 0;
-    s.load = static_cast<float>(loadPermille_.load(std::memory_order_relaxed)) / 1000.0f;
+    s.load = load_.last();
     return s;
 }
 
@@ -459,7 +459,7 @@ void AlsaPcmDevice::run() noexcept
         callback_->process(buffers_.io(index++, woke));
         toInterleaved(buffers_, playback_->format, playback_->channels, outBytes_.data());
         const auto spent = base::os::monotonicNs() - woke;
-        loadPermille_.store(static_cast<std::uint32_t>(spent * 1000 / periodNs), std::memory_order_relaxed);
+        load_.record(spent, periodNs);
         if (! writePeriod(outBytes_.data()))
             break;
         periods_.fetch_add(1, std::memory_order_relaxed);

@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <system_error>
 
@@ -62,29 +63,62 @@ base::Result<Manifest> readManifest(const fs::path& bundle)
     if (! bytes)
         return base::Result<Manifest>::failure("This is not a project (no manifest)", bytes.error().detail);
     auto v = cbor::decode(bytes.value());
-    if (! v)
-        return base::Result<Manifest>::failure("The project's manifest is damaged", v.error().detail);
+    if (! v || ! v.value().isMap())
+        return base::Result<Manifest>::failure("The project's manifest is damaged",
+                                               v ? "manifest root is not a map" : v.error().detail);
     const auto& root = v.value();
     const auto* format = root.find(1);
-    if (format == nullptr || format->asText() != kBundleFormat)
+    if (format == nullptr || ! format->isText() || format->asText() != kBundleFormat)
         return base::Result<Manifest>::failure("This is not a freesp16 project", (bundle / kManifest).string());
     Manifest m;
-    m.schema = static_cast<int>(root.find(2) ? root.find(2)->asInt() : 0);
-    m.app = root.find(3) ? root.find(3)->asText() : std::string();
+    if (const auto* schema = root.find(2))
+    {
+        if (! schema->isInt() || schema->asInt() < 0 || schema->asInt() > std::numeric_limits<int>::max())
+            return base::Result<Manifest>::failure("The project's manifest is damaged", "invalid bundle schema");
+        m.schema = static_cast<int>(schema->asInt());
+    }
+    if (const auto* app = root.find(3))
+    {
+        if (! app->isText())
+            return base::Result<Manifest>::failure("The project's manifest is damaged", "invalid app version");
+        m.app = app->asText();
+    }
     if (const auto* chunks = root.find(4))
+    {
+        if (! chunks->isArray())
+            return base::Result<Manifest>::failure("The project's manifest is damaged", "chunks is not an array");
         for (const auto& c : chunks->asArray())
         {
+            if (! c.isMap())
+                return base::Result<Manifest>::failure("The project's manifest is damaged", "chunk entry is not a map");
+            const auto* fileVal = c.find(1);
+            if (fileVal != nullptr && ! fileVal->isText())
+                return base::Result<Manifest>::failure("The project's manifest is damaged", "chunk file is not text");
+            const auto* chunkSchema = c.find(2);
+            if (chunkSchema != nullptr &&
+                (! chunkSchema->isInt() || chunkSchema->asInt() < 0 ||
+                 chunkSchema->asInt() > std::numeric_limits<int>::max()))
+                return base::Result<Manifest>::failure("The project's manifest is damaged", "invalid chunk schema");
+            const auto* chunkSize = c.find(3);
+            if (chunkSize != nullptr && (! chunkSize->isInt() || chunkSize->asInt() < 0))
+                return base::Result<Manifest>::failure("The project's manifest is damaged", "invalid chunk size");
+            const auto* chunkCrc = c.find(4);
+            if (chunkCrc != nullptr &&
+                (! chunkCrc->isInt() || chunkCrc->asInt() < 0 || chunkCrc->asInt() > 0xFFFFFFFFLL))
+                return base::Result<Manifest>::failure("The project's manifest is damaged", "invalid chunk crc");
+
             ChunkEntry e;
-            e.file = c.find(1) ? c.find(1)->asText() : std::string();
-            e.schema = static_cast<int>(c.find(2) ? c.find(2)->asInt() : 0);
-            e.size = static_cast<std::uint64_t>(c.find(3) ? c.find(3)->asInt() : 0);
-            e.crc = static_cast<std::uint32_t>(c.find(4) ? c.find(4)->asInt() : 0);
+            e.file = fileVal != nullptr ? fileVal->asText() : std::string();
+            e.schema = chunkSchema != nullptr ? static_cast<int>(chunkSchema->asInt()) : 0;
+            e.size = chunkSize != nullptr ? static_cast<std::uint64_t>(chunkSize->asInt()) : 0;
+            e.crc = chunkCrc != nullptr ? static_cast<std::uint32_t>(chunkCrc->asInt()) : 0;
             e.raw = c;
             // A chunk name from the volume never leaves the bundle.
             if (e.file.empty() || e.file.find_first_of("/\\") != std::string::npos || e.file[0] == '.')
                 continue;
             m.chunks.push_back(std::move(e));
         }
+    }
     return m;
 }
 
@@ -130,7 +164,8 @@ Result<void> saveBundle(const model::Project& project, const fs::path& bundle, c
     // What the bundle holds now: chunks that are not dirty are carried over (when they are really there).
     Manifest old;
     bool haveOld = false;
-    if (fs::is_directory(bundle))
+    std::error_code dirEc;
+    if (fs::is_directory(bundle, dirEc))
         if (auto m = readManifest(bundle); m.ok() && m.value().schema <= kBundleSchema)
         {
             old = std::move(m.value());
@@ -157,18 +192,34 @@ Result<void> saveBundle(const model::Project& project, const fs::path& bundle, c
                               cbor::encode(toCbor(project.scenes[static_cast<std::size_t>(s)]))});
 
     // A first save into a folder that does not exist yet (Projects/ on a new stick): create it, durably.
-    if (const auto parent = bundle.parent_path(); ! parent.empty() && ! fs::is_directory(parent))
+    if (const auto parent = bundle.parent_path(); ! parent.empty())
     {
-        auto existing = parent;
-        while (! existing.empty() && existing != existing.parent_path() && ! fs::is_directory(existing))
-            existing = existing.parent_path();
-        std::error_code ec;
-        fs::create_directories(parent, ec);
-        if (ec)
-            return Result<void>::failure("Could not create " + parent.string(), ec.message());
-        // Each new directory's entry, from the deepest up to the one that existed.
-        for (auto p = parent; p != existing && ! p.empty(); p = p.parent_path())
-            (void) base::os::syncDirectory(p.parent_path().string());
+        std::error_code parentEc;
+        const bool parentExists = fs::is_directory(parent, parentEc);
+        if (parentEc && parentEc != std::errc::no_such_file_or_directory)
+            return Result<void>::failure("Could not access " + parent.string(), parentEc.message());
+        if (! parentExists)
+        {
+            auto existing = parent;
+            std::error_code walkEc;
+            while (! existing.empty() && existing != existing.parent_path())
+            {
+                walkEc.clear();
+                if (fs::is_directory(existing, walkEc))
+                    break;
+                if (walkEc && walkEc != std::errc::no_such_file_or_directory)
+                    break;
+                existing = existing.parent_path();
+            }
+            std::error_code ec;
+            fs::create_directories(parent, ec);
+            if (ec)
+                return Result<void>::failure("Could not create " + parent.string(), ec.message());
+            // Each new directory's entry, from the deepest up to the one that existed.
+            for (auto p = parent; p != existing && ! p.empty(); p = p.parent_path())
+                if (auto syncErr = base::os::syncDirectory(p.parent_path().string()); ! syncErr)
+                    return syncErr;
+        }
     }
 
     AtomicWriter writer(bundle);
@@ -187,7 +238,8 @@ Result<void> saveBundle(const model::Project& project, const fs::path& bundle, c
         {
             const bool rewritten =
                 std::any_of(chunks.begin(), chunks.end(), [&](const Chunk& c) { return c.file == e.file; });
-            if (! rewritten && fs::exists(bundle / e.file))
+            std::error_code existEc;
+            if (! rewritten && fs::exists(bundle / e.file, existEc) && ! existEc)
                 entries.push_back(e); // unchanged, or a newer build's chunk: kept as it is
         }
     // Everything else in the bundle (samples/, plugins/, source/, the unchanged chunks) is carried over.
@@ -266,11 +318,19 @@ Result<OpenedProject> openBundle(const fs::path& bundle, const OpenOptions& opti
             return;
         }
         if (bytes.value().size() != e->size || crc32c(bytes.value()) != e->crc)
+        {
             part.report.warn(path, std::string(file) + " does not match its checksum (damaged)");
+            return;
+        }
         auto v = cbor::decode(bytes.value());
         if (! v)
         {
             part.report.warn(path, std::string(file) + " is damaged (defaults kept): " + v.error().detail);
+            return;
+        }
+        if (! v.value().isMap())
+        {
+            part.report.warn(path, std::string(file) + " is damaged (defaults kept): root is not a map");
             return;
         }
         fromCbor(v.value(), target, part.report, path);
@@ -279,6 +339,9 @@ Result<OpenedProject> openBundle(const fs::path& bundle, const OpenOptions& opti
     // project.cbor first (it is small), then the scenes, each into its own Scene, on up to `threads` threads.
     std::array<Part, 1 + base::kScenes> parts {};
     load(kProjectChunk, kProjectSchema, "", *out.project, parts[0]);
+    // Schema 1 kept SWING as 50–75 (50 = straight, the default, so never stored): now the shown 0–75.
+    if (const auto* e = m.find(kProjectChunk); e != nullptr && e->schema < 2 && out.project->settings.swing > 0)
+        out.project->settings.swing = std::max(0, 2 * (out.project->settings.swing - 50));
     std::atomic<int> next {0};
     const auto work = [&]
     {

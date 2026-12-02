@@ -1,6 +1,7 @@
 #include "app/views/track/TrackShared.h"
 
 #include "app/EngineHost.h"
+#include "app/PowerHost.h"
 #include "app/SampleHost.h"
 #include "edit/CommandBus.h"
 #include "gui/core/ScreenHost.h"
@@ -14,6 +15,11 @@ namespace app::track
 const model::Project& Shared::project() const noexcept
 {
     return ctx.bus->project();
+}
+
+bool Shared::screenBlank() const noexcept
+{
+    return ctx.power != nullptr && ctx.power->dimmed();
 }
 
 const dsp::SampleBuffer* Shared::buffer(int track) const noexcept

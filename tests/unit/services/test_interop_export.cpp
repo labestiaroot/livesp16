@@ -109,7 +109,7 @@ TEST_CASE("export: edits survive; unknown properties, nodes and lock slots of th
     pat.setLock({9, 0, LockSlot::Start, 3'000'000.0, model::LockChange::Revert}); // a high part
     pat.setLock({9, 0, LockSlot::Fx1P2, 1048576.0 / kValueFull, model::LockChange::Revert}); // a 22-bit step
     pat.cells[4][0].trig = model::Trig::Full;
-    pat.cells[4][0].velocity = 90;
+    pat.setLock({0, 4, LockSlot::MidiVelocity, 0.0, model::LockChange::Revert}); // OFF, not 1 or the track's
     pat.setLock({0, 4, LockSlot::MidiNote, 40.0, model::LockChange::Revert});
     pat.clearLock(4, 0, LockSlot::Volume); // the fixture's step 5 lock
 
@@ -117,7 +117,8 @@ TEST_CASE("export: edits survive; unknown properties, nodes and lock slots of th
     const auto q = importOf(e.tree);
     sameProject(*p, *q);
     CHECK(q->scenes[0].tracks[4].type == model::TrackType::As1);
-    CHECK(q->scenes[0].patterns[0].cells[4][0].velocity == 90);
+    REQUIRE(q->scenes[0].patterns[0].lock(0, 4, LockSlot::MidiVelocity) != nullptr);
+    CHECK(q->scenes[0].patterns[0].lock(0, 4, LockSlot::MidiVelocity)->value == 0.0);
 
     // Kept from the original: the unknown property and node, the clamped monitor volume, the unknown track mode.
     const auto* scene0 = child(e.tree, "SceneData0");
@@ -174,7 +175,7 @@ TEST_CASE("export: a project made in freesp16 gives a complete observed-schema t
     pat.length = 32;
     pat.trackMutes[2] = true;
     pat.cells[1][0].trig = model::Trig::Full;
-    pat.cells[1][0].velocity = 64;
+    pat.setLock({0, 1, LockSlot::MidiVelocity, 64.0, model::LockChange::Revert});
     pat.setLock({0, 1, LockSlot::Cc2P4, 101.0, model::LockChange::Revert});
     pat.setLock({0, 1, LockSlot::MidiLength, 1.5, model::LockChange::Revert});
     pat.cells[0][4].trig = model::Trig::Param;
@@ -237,13 +238,14 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
     t.type = model::TrackType::Plugin;
     t.name = "LEAD";
     t.insertFx[0].type = model::EffectType::VintagePitch;
+    t.insertFx[1].type = model::EffectType::Plugin;
     t.ampEnv.hold = 127.0 / 128.0;
     t.lfo.destination = "volume";
     p->scenes[0].tracks[1].playback.sample = "sha256:abc";
     p->samples.push_back({"sha256:abc", "$Lib/a.wav", "a.wav", {}});
     auto& pat = p->scenes[0].patterns[0];
     pat.cells[2][0] = {model::Trig::Full, 80, 3, 0};
-    pat.setLock({0, 2, LockSlot::LfoSpeed, 10.0, model::LockChange::Revert});
+    pat.setLock({0, 2, LockSlot::Loop, 1.0, model::LockChange::Revert}); // LOOP has no stock slot
     pat.setLock({0, 2, LockSlot::Volume, 10.0, model::LockChange::Glide});
     p->arrangement.sections.push_back({});
     p->midiLearn.push_back({});
@@ -251,10 +253,11 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
     const auto e = exportOf(*p, nullptr);
     const auto text = e.report.toText();
     INFO(text);
-    for (const char* rule : {"no stock counterpart", "the stock has no track names", "freesp16's own effect",
-                             "the stock has 127 steps", "no stock destination id", "sample not on the stock disk",
-                             "no stock slot for this parameter", "value-change field", "per-step velocity",
-                             "freesp16's own step settings", "the arranger is not exported", "MIDI learn"})
+    for (const char* rule :
+         {"no stock counterpart", "the stock has no track names", "freesp16's own effect", "a hosted CLAP effect",
+          "the stock has 127 steps", "no stock destination id", "sample not on the stock disk",
+          "no stock slot for this parameter", "value-change field", "per-step velocity", "freesp16's own step settings",
+          "the arranger is not exported", "MIDI learn"})
     {
         INFO(rule);
         CHECK(text.find(rule) != std::string::npos);

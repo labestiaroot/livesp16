@@ -5,6 +5,7 @@
 // few dozen bundles stats a few hundred small files) or a worker.
 #pragma once
 
+#include "base/Names.h"
 #include "base/Result.h"
 
 #include <cstdint>
@@ -30,10 +31,11 @@ struct V1Bundle
     std::string contentId; // its bytes' "sha256:<hex>" ("" = unknown)
 };
 std::optional<V1Bundle> v1Bundle(const std::filesystem::path& bundle);
-inline constexpr std::size_t kMaxNameLength = 64; // code points (PRJ-004)
+inline constexpr std::size_t kMaxNameLength = base::kMaxNameLength; // code points (PRJ-004)
 
-// PRJ-004 on UTF-8: 1–64 code points, none of / \ : * ? " < > |, no leading '.'; no control characters, no trailing
-// space or '.' (FAT drops them), valid UTF-8. nullopt = valid, else the reason in UI wording.
+// PRJ-004 on UTF-8 (base/Names.h, the rule plug-in user presets share): 1–64 code points, none of / \ : * ? " < > |,
+// no leading '.'; no control characters, no trailing space or '.' (FAT drops them), valid UTF-8. nullopt = valid, else
+// the reason in UI wording.
 std::optional<std::string_view> validateName(std::string_view utf8) noexcept;
 
 std::filesystem::path bundleFor(const std::filesystem::path& folder, std::string_view name);

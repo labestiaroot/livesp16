@@ -7,11 +7,8 @@ namespace plugin::clap
 {
 PluginScreen::PluginScreen(Instance& instance) : inst_(instance)
 {
-    const auto* e = static_cast<const sixteen_plugin_screen_t*>(inst_.extension(SIXTEEN_EXT_SCREEN));
-    // Every field up to render must be there; later ones (touch, selector) are checked by size when called.
-    if (e != nullptr && e->version >= SIXTEEN_SCREEN_VERSION &&
-        e->struct_size >= offsetof(sixteen_plugin_screen_t, render) + sizeof(e->render) && e->render != nullptr)
-        ext_ = e;
+    ext_ = screenV2(inst_);
+    v1_ = screenV1(inst_);
     dirty_.resize(SIXTEEN_SCREEN_MAX_DIRTY);
 }
 
@@ -19,11 +16,17 @@ PluginScreen::~PluginScreen() { close(); }
 
 bool PluginScreen::open(std::uint16_t maxWidth, std::uint16_t maxHeight)
 {
-    if (ext_ == nullptr)
+    if (ext_ == nullptr &&
+        (v1_ == nullptr || maxWidth < SIXTEEN_SCREEN_V1_WIDTH || maxHeight < SIXTEEN_SCREEN_V1_HEIGHT))
         return false;
     close();
     std::uint16_t w = maxWidth, h = maxHeight;
-    if (ext_->preferred_size != nullptr)
+    if (v1_ != nullptr)
+    {
+        w = SIXTEEN_SCREEN_V1_WIDTH;
+        h = SIXTEEN_SCREEN_V1_HEIGHT;
+    }
+    else if (ext_->preferred_size != nullptr)
     {
         std::uint16_t pw = 0, ph = 0;
         if (ext_->preferred_size(inst_.plugin(), &pw, &ph))
@@ -40,10 +43,20 @@ bool PluginScreen::open(std::uint16_t maxWidth, std::uint16_t maxHeight)
     surface_.width = w;
     surface_.height = h;
     surface_.stride = w;
+    surfaceV1_ = {};
+    surfaceV1_.pixels = pixels_.data();
+    surfaceV1_.width = w;
+    surfaceV1_.height = h;
+    surfaceV1_.stride = w;
     open_ = true;
     full_ = pending_ = true;
     rendered_ = false;
-    if (ext_->on_open != nullptr)
+    if (v1_ != nullptr)
+    {
+        if (v1_->on_open != nullptr)
+            v1_->on_open(inst_.plugin());
+    }
+    else if (ext_->on_open != nullptr)
         ext_->on_open(inst_.plugin(), w, h);
     return true;
 }
@@ -53,12 +66,51 @@ void PluginScreen::close()
     if (! open_)
         return;
     open_ = false;
-    if (ext_->on_close != nullptr)
+    if (v1_ != nullptr)
+    {
+        if (v1_->on_close != nullptr)
+            v1_->on_close(inst_.plugin());
+    }
+    else if (ext_->on_close != nullptr)
         ext_->on_close(inst_.plugin());
+}
+
+std::span<const sixteen_screen_rect_t> PluginScreen::frameV1(std::uint32_t nowMs, bool audioLoadHigh)
+{
+    static_cast<void>(inst_.takeRedrawRequest()); // /1 has no request_redraw: every frame is due
+    if (! open_)
+        return {};
+    const std::uint32_t interval = audioLoadHigh ? kLoadedFrameMs : kMinFrameMs;
+    if (rendered_ && ! full_ && nowMs - lastRenderMs_ < interval)
+        return {};
+    surfaceV1_.now_ms = surface_.now_ms = nowMs;
+    const bool full = full_;
+    full_ = pending_ = false;
+    rendered_ = true;
+    lastRenderMs_ = nowMs;
+    ++renders_;
+    if (! v1_->render(inst_.plugin(), &surfaceV1_, full) && ! full)
+        return {};
+    dirty_[0] = {0, 0, surface_.width, surface_.height};
+    ++serial_;
+    return {dirty_.data(), 1};
+}
+
+template <typename Fn> bool PluginScreen::inputV1(Fn&& call)
+{
+    // PR #16's beforeScreenInput / afterScreenInput: what the plug-in changed in its own values meanwhile is taken
+    // in (and supersedes an edit still queued for the same parameter).
+    inst_.pluginValues(before_);
+    const bool used = call();
+    inst_.adoptPluginValues(before_);
+    pending_ = pending_ || used;
+    return used;
 }
 
 std::span<const sixteen_screen_rect_t> PluginScreen::frame(std::uint32_t nowMs, bool audioLoadHigh)
 {
+    if (v1_ != nullptr)
+        return frameV1(nowMs, audioLoadHigh);
     if (inst_.takeRedrawRequest())
         pending_ = true;
     if (! open_ || ! (pending_ || full_))
@@ -97,6 +149,8 @@ std::span<const sixteen_screen_rect_t> PluginScreen::frame(std::uint32_t nowMs, 
 
 bool PluginScreen::touch(std::int32_t phase, std::int32_t x, std::int32_t y)
 {
+    if (open_ && v1_ != nullptr)
+        return v1_->touch != nullptr && inputV1([&] { return v1_->touch(inst_.plugin(), phase, x, y); });
     if (! open_ || ext_->struct_size < offsetof(sixteen_plugin_screen_t, touch) + sizeof(ext_->touch) ||
         ext_->touch == nullptr)
         return false;
@@ -107,6 +161,8 @@ bool PluginScreen::touch(std::int32_t phase, std::int32_t x, std::int32_t y)
 
 bool PluginScreen::selectorTurn(std::int32_t delta)
 {
+    if (open_ && v1_ != nullptr)
+        return v1_->selector_turn != nullptr && inputV1([&] { return v1_->selector_turn(inst_.plugin(), delta); });
     if (! open_ || ext_->struct_size < offsetof(sixteen_plugin_screen_t, selector_turn) + sizeof(ext_->selector_turn) ||
         ext_->selector_turn == nullptr)
         return false;
@@ -117,6 +173,8 @@ bool PluginScreen::selectorTurn(std::int32_t delta)
 
 bool PluginScreen::selectorPush()
 {
+    if (open_ && v1_ != nullptr)
+        return v1_->selector_push != nullptr && inputV1([&] { return v1_->selector_push(inst_.plugin()); });
     if (! open_ || ext_->struct_size < offsetof(sixteen_plugin_screen_t, selector_push) + sizeof(ext_->selector_push) ||
         ext_->selector_push == nullptr)
         return false;

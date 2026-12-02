@@ -79,7 +79,8 @@ struct EffectParamSet // what registerEffect recorded for one effect
 // The knob sets (fx/knobs/<name>.cpp; None and GainTest in Knobs.cpp).
 extern const EffectParamSet kNoneParamSet, kGainTestParamSet, kChorusParamSet, kFlangerParamSet, kEq2ParamSet,
     kFilterParamSet, kDelayParamSet, kDelayBusParamSet, kReverbParamSet, kLofiParamSet, kDistortionParamSet,
-    kCompressorBusParamSet, kCompressorInsertParamSet, kDuckerParamSet, kPhaserParamSet, kVpitchParamSet;
+    kCompressorBusParamSet, kCompressorInsertParamSet, kDuckerParamSet, kPhaserParamSet, kVpitchParamSet,
+    kPluginParamSet;
 
 // Every effect's knob sets, in the order above.
 std::span<const EffectParamSet* const> effectParamSets() noexcept;

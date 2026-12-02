@@ -149,6 +149,7 @@ TEST_CASE("transport.stop: STOP returns to step 1 with tails; STOP twice raises 
     {
         c = block(t);
         hard += t.hardStopThisBlock();
+        CHECK(c.hardStopThisBlock == t.hardStopThisBlock()); // the context carries it (sp16plugins 4.5)
         stops += c.stoppedThisBlock;
     }
     t.command({TransportCmd::Stop, 2}); // second STOP (the controller sends Stop(2) when stopped)
@@ -156,6 +157,7 @@ TEST_CASE("transport.stop: STOP returns to step 1 with tails; STOP twice raises 
     {
         c = block(t);
         hard += t.hardStopThisBlock();
+        CHECK(c.hardStopThisBlock == t.hardStopThisBlock()); // the context carries it (sp16plugins 4.5)
         stops += c.stoppedThisBlock;
     }
     CHECK(stops == 1);
@@ -169,6 +171,7 @@ TEST_CASE("transport.stop: STOP returns to step 1 with tails; STOP twice raises 
     t.command({TransportCmd::HardStop, 0});
     c = block(t);
     CHECK(t.hardStopThisBlock());
+    CHECK(c.hardStopThisBlock);
     CHECK(c.stoppedThisBlock);
     CHECK(t.ppq() == 0.0);
     // Stop(1) from pause: back to 0, no hard stop.

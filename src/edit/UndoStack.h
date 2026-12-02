@@ -47,6 +47,9 @@ public:
 
     bool canUndo() const noexcept { return ! undo_.empty(); }
     bool canRedo() const noexcept { return ! redo_.empty(); }
+    // The entry undo() / redo() would run next (null: none).
+    const Command* nextUndo() const noexcept { return undo_.empty() ? nullptr : undo_.back().cmd.get(); }
+    const Command* nextRedo() const noexcept { return redo_.empty() ? nullptr : redo_.back().cmd.get(); }
     std::string_view undoLabel() const noexcept; // "" when empty
     std::string_view redoLabel() const noexcept;
     std::size_t undoDepth() const noexcept { return undo_.size(); }

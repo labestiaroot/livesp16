@@ -198,20 +198,22 @@ TEST_CASE("mutes and solos are undoable document edits; SHIFT + pad in MUTE mode
     CHECK_FALSE(r.track(0, 7).mute);
 }
 
-TEST_CASE("step entry toggles a trigger; PATTERN + pad clears a track's triggers; SHIFT + PATTERN sets the length")
+TEST_CASE("step entry sets and clears a trigger; PATTERN + pad clears a track's triggers; SHIFT + PATTERN sets the length")
 {
     Rig r;
-    CHECK(r.perf.toggleStep(0, 0, 3, 4));
+    CHECK(r.perf.setStepTrigger(0, 0, 3, 4, true));
+    CHECK_FALSE(r.perf.setStepTrigger(0, 0, 3, 4, true)); // already set: no edit
     CHECK(r.perf.stepTrig(0, 0, 3, 4) == 1);
     CHECK(r.perf.patternContent(0) == 1u);
     CHECK(r.perf.sceneHasContent(0));
     CHECK_FALSE(r.perf.sceneHasContent(1));
-    r.perf.setStepTrig(2);
-    CHECK(r.perf.toggleStep(0, 0, 3, 5));
+    CHECK(r.perf.setStepTrigger(0, 0, 3, 5, true, 3)); // PARAM
+    CHECK_FALSE(r.perf.setStepTrigger(0, 0, 3, 5, false)); // a PARAM step stays one
+    CHECK(r.perf.setStepTrigger(0, 0, 3, 5, true, 2)); // HALF
     CHECK(r.perf.stepTrig(0, 0, 3, 5) == 2);
-    CHECK(r.perf.toggleStep(0, 0, 3, 4));
+    CHECK(r.perf.setStepTrigger(0, 0, 3, 4, false));
     CHECK(r.perf.stepTrig(0, 0, 3, 4) == 0);
-    CHECK_FALSE(r.perf.toggleStep(0, 0, 3, base::kStepsPerPattern));
+    CHECK_FALSE(r.perf.setStepTrigger(0, 0, 3, base::kStepsPerPattern, true));
 
     CHECK(r.perf.clearTriggers(0, 0, 3));
     CHECK(r.perf.stepTrig(0, 0, 3, 5) == 0);
@@ -251,8 +253,8 @@ TEST_CASE("SHIFT + REC undoes the last recording pass only")
     r.perf.toggleMute(0, 1);
     CHECK_FALSE(r.perf.undoRecordingPass()); // the last step is not a pass
     r.bus.beginGroup("RECORD");
-    r.perf.toggleStep(0, 0, 0, 0);
-    r.perf.toggleStep(0, 0, 0, 1);
+    r.perf.setStepTrigger(0, 0, 0, 0, true);
+    r.perf.setStepTrigger(0, 0, 0, 1, true);
     CHECK_FALSE(r.perf.undo()); // not while the pass is open
     CHECK(r.perf.undoRecordingPass());
     CHECK(r.perf.stepTrig(0, 0, 0, 0) == 0);

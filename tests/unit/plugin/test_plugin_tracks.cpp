@@ -199,6 +199,63 @@ TEST_CASE("plugin tracks: only the current and queued scenes are live; switches 
     CHECK(fx.wrongThread == 0);
 }
 
+TEST_CASE("plugin tracks: an instrument the engine dropped from its fades plays again when its scene comes back",
+          "[plugin][engine][scene]")
+{
+    DsoRegistry reg;
+    EngineRig rig;
+    auto& fx = [&]() -> FixtureIntrospect& {
+        auto r = Instance::create(reg, plugintest::behaviourFixture(), "test.synth.clap", Role::Instrument);
+        REQUIRE(r);
+        return plugintest::introspect(*r.value());
+    }();
+    fx.reset();
+    fx.releaseFrames = 1 << 20; // it rings for as long as the test runs
+    {
+        PluginTracks tracks(reg, *rig.bridge, 44100.0);
+        REQUIRE(tracks.mount(0, kTrack, plugintest::behaviourFixture(), "test.synth.clap"));
+        rig.block();
+        rig.note(127);
+        rig.block();
+        REQUIRE(rig.block() > 0.1f);
+        auto* node = tracks.node(0, kTrack);
+        // What the engine does to the oldest of a track's fading instruments when newer fades push it out.
+        const auto dropped = [&] {
+            REQUIRE(node->instance().processingNow());
+            rig.audio.run([&] { node->drop(engine::BlockContext {}); });
+            REQUIRE_FALSE(node->instance().processingNow());
+        };
+
+        SECTION("its slot leaving the window comes back before it was taken down")
+        {
+            rig.switchTo(1);
+            tracks.setScenes(1, -1); // ringing out
+            REQUIRE(tracks.busy());
+            dropped();
+            tracks.setScenes(0, -1); // back before the next UI frame took it down
+        }
+        SECTION("its slot stays live as the queued scene")
+        {
+            rig.switchTo(1);
+            tracks.setScenes(1, 0);
+            REQUIRE_FALSE(tracks.busy());
+            dropped();
+            tracks.idle(10);
+            tracks.setScenes(0, -1);
+        }
+        CHECK(tracks.live(0, kTrack));
+        CHECK(tracks.node(0, kTrack) == node);
+        rig.switchTo(0);
+        rig.note(127);
+        rig.block();
+        CHECK(rig.block() > 0.1f);
+    }
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    rig.bridge->collect();
+    CHECK(fx.wrongThread == 0);
+}
+
 TEST_CASE("plugin tracks: a project's reference resolves through the scanner; autosave writes changed states",
           "[plugin][engine][state]")
 {
@@ -261,6 +318,8 @@ TEST_CASE("plugin tracks: a project's reference resolves through the scanner; au
 
         // The saved reference mounts the same sound elsewhere (scene 1, queued, then current).
         PluginRef copy = *tracks.ref(0, kTrack);
+        CHECK(tracks.bypassed(0, kTrack));
+        copy.bypass = false; // to be heard (BYPASS itself: test_clap_host_rules)
         REQUIRE(tracks.mount(1, kTrack, copy, scanner, store));
         CHECK(tracks.ref(1, kTrack)->stateFile == saved);
         tracks.setScenes(0, 1);
@@ -294,4 +353,101 @@ TEST_CASE("plugin tracks: a project's reference resolves through the scanner; au
     rig.bridge->collect();
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("plugin tracks: a plug-in mounted bypassed is never rendered un-bypassed", "[plugin][engine][bypass]")
+{
+    DsoRegistry reg;
+    EngineRig rig;
+    const std::string synth = plugintest::behaviourFixture();
+    {
+        PluginTracks tracks(reg, *rig.bridge, 44100.0);
+        rig.note(127); // already waiting when the plug-in is installed
+        REQUIRE(tracks.mount(0, kTrack, synth, "test.synth.clap", {}, true));
+        REQUIRE(tracks.live(0, kTrack));
+        CHECK(tracks.node(0, kTrack)->bypassed()); // bypassed as it was installed, not after
+        CHECK(tracks.ref(0, kTrack)->bypass);
+        for (int k = 0; k < 3; ++k)
+            CHECK(rig.block() == 0.0f);
+    }
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    rig.bridge->collect();
+}
+
+TEST_CASE("plugin tracks: BYPASS reaches the live instrument and one brought up later", "[plugin][engine][bypass]")
+{
+    DsoRegistry reg;
+    EngineRig rig;
+    const std::string synth = plugintest::behaviourFixture();
+    {
+        PluginTracks tracks(reg, *rig.bridge, 44100.0);
+        REQUIRE(tracks.mount(0, kTrack, synth, "test.synth.clap"));
+        REQUIRE(tracks.mount(1, kTrack, synth, "test.synth.clap"));
+        tracks.setBypass(1, kTrack, true); // stored (not in the window): kept for its bring-up
+        CHECK(tracks.bypassed(1, kTrack));
+        rig.block();
+        rig.note(127);
+        rig.block();
+        REQUIRE(rig.block() > 0.0f);
+        tracks.setBypass(0, kTrack, true);
+        CHECK(tracks.node(0, kTrack)->bypassed());
+        CHECK(tracks.ref(0, kTrack)->bypass);
+        rig.block();
+        CHECK(rig.block() == 0.0f);
+        tracks.setBypass(0, kTrack, false);
+        CHECK_FALSE(tracks.node(0, kTrack)->bypassed());
+        CHECK_FALSE(tracks.ref(0, kTrack)->bypass);
+
+        tracks.setScenes(0, 1); // scene 1's plug-in comes up bypassed, before the engine renders it
+        REQUIRE(tracks.live(1, kTrack));
+        CHECK(tracks.node(1, kTrack)->bypassed());
+        CHECK(tracks.ref(1, kTrack)->bypass);
+        tracks.setBypass(16, kTrack, true); // out of range: nothing
+    }
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    rig.bridge->collect();
+}
+
+TEST_CASE("plugin tracks: a plug-in that will not start is tried once, stays in the project and is shown as failed",
+          "[plugin][engine][failed]")
+{
+    DsoRegistry reg;
+    EngineRig rig;
+    const std::string synth = plugintest::behaviourFixture();
+    auto probe = Instance::create(reg, synth, "test.synth.clap", Role::Instrument);
+    REQUIRE(probe);
+    FixtureIntrospect& fx = plugintest::introspect(*probe.value());
+    fx.refuseActivate = true;
+    const int before = fx.activates.load();
+    {
+        PluginTracks tracks(reg, *rig.bridge, 44100.0);
+        tracks.setScenes(0, -1);
+        REQUIRE(tracks.mount(0, kTrack, synth, "test.synth.clap"));
+        CHECK_FALSE(tracks.live(0, kTrack));
+        CHECK(tracks.failed(0, kTrack));
+        CHECK(tracks.mounted(0, kTrack));
+        CHECK(tracks.ref(0, kTrack).has_value()); // a save keeps it in the project
+        CHECK_FALSE(tracks.lastError().empty());
+        for (std::uint32_t k = 0; k < 10; ++k) // the UI frames: not created and dropped again on each
+        {
+            tracks.setScenes(0, -1);
+            tracks.idle(k * 16);
+        }
+        CHECK(fx.activates.load() == before + 1);
+
+        // Its scene leaves the window and comes back: tried again, and this time it starts.
+        fx.refuseActivate = false;
+        tracks.setScenes(1, -1);
+        CHECK_FALSE(tracks.failed(0, kTrack));
+        tracks.setScenes(0, -1);
+        CHECK(tracks.live(0, kTrack));
+        CHECK(fx.activates.load() == before + 2);
+    }
+    fx.refuseActivate = false;
+    probe.value().reset();
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    rig.bridge->collect();
 }

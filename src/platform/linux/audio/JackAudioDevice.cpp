@@ -184,7 +184,7 @@ hal::AudioStats JackAudioDevice::stats() const noexcept
     hal::AudioStats s;
     s.periods = periods_.load(std::memory_order_relaxed);
     s.xruns = xruns_.load(std::memory_order_relaxed);
-    s.load = static_cast<float>(loadPermille_.load(std::memory_order_relaxed)) / 1000.0f;
+    s.load = load_.last();
     if (api_.port_get_latency_range != nullptr)
     {
         jack::latency_range_t r {0, 0};
@@ -278,7 +278,6 @@ void JackAudioDevice::process(jack::nframes_t frames) noexcept
     periods_.fetch_add(1, std::memory_order_relaxed);
     const auto spent = base::os::monotonicNs() - woke;
     const auto periodNs = static_cast<std::int64_t>(static_cast<double>(frames) * 1e9 / format_.rate);
-    if (periodNs > 0)
-        loadPermille_.store(static_cast<std::uint32_t>(spent * 1000 / periodNs), std::memory_order_relaxed);
+    load_.record(spent, periodNs);
 }
 } // namespace platform::linux_desktop

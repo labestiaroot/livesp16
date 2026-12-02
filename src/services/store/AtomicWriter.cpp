@@ -50,7 +50,7 @@ std::string renamePath(const fs::path& from, const fs::path& to)
     fs::rename(from, to, ec);
     return ec ? ec.message() : std::string();
 }
-void syncFolder(const fs::path& folder) { static_cast<void>(base::os::syncDirectory(str(folder))); }
+void syncFolderBestEffort(const fs::path& folder) { static_cast<void>(base::os::syncDirectory(str(folder))); }
 
 Result<void> failure(const std::string& what, const fs::path& p, const std::string& osError)
 {
@@ -59,6 +59,11 @@ Result<void> failure(const std::string& what, const fs::path& p, const std::stri
 Result<void> failure(const std::string& what, const base::Error& e)
 {
     return Result<void>::failure("Could not save: cannot " + what + " " + e.detail, e.detail);
+}
+
+Result<void> writeFileFsynced(const fs::path& path, std::span<const std::byte> bytes)
+{
+    return base::os::writeFileSynced(str(path), bytes);
 }
 
 std::string uniqueSuffix()
@@ -187,12 +192,12 @@ public:
                 journal("move-old");
                 if (const auto e = renamePath(b_, k_); ! e.empty())
                     return failed("move " + str(b_) + " aside", e);
-                syncFolder(parent_);
+                syncFolderBestEffort(parent_);
             }
             journal("install");
             if (const auto e = renamePath(n_, b_); ! e.empty())
                 return failed("install " + str(n_), e);
-            syncFolder(parent_);
+            syncFolderBestEffort(parent_);
             note("completed the interrupted save of " + str(b_));
         }
         if (present(k_))
@@ -210,7 +215,7 @@ public:
         }
         if (isPlainFile(j_))
             fs::remove(j_, ec);
-        syncFolder(parent_);
+        syncFolderBestEffort(parent_);
         return r_;
     }
 
@@ -224,7 +229,7 @@ private:
     void journal(const char* phase)
     {
         if (fat_)
-            static_cast<void>(base::os::writeFileSynced(str(j_), bytesOf(phase)));
+            static_cast<void>(writeFileFsynced(j_, bytesOf(phase)));
     }
     void orphan(const fs::path& f)
     {
@@ -291,8 +296,12 @@ Result<void> AtomicWriter::writeFile(const Path& relativePath, std::span<const s
     if (relativePath.is_absolute() || relativePath.lexically_normal().string().starts_with(".."))
         return Result<void>::failure("Could not save: " + relativePath.string() + " is outside the bundle");
     const auto f = stagingFile(relativePath);
-    if (auto r = base::os::writeFileSynced(str(f), bytes); ! r)
+    if (auto r = writeFileFsynced(f, bytes); ! r)
+    {
+        std::error_code ec;
+        fs::remove(f, ec);
         return failure("write", r.error());
+    }
     synced_.push_back(f);
     return {};
 }
@@ -369,7 +378,7 @@ Result<void> AtomicWriter::writeJournal(Step step)
     std::string text = stepName(step);
     if (step == Step::Seal)
         text += " " + staging_.filename().string();
-    if (auto r = base::os::writeFileSynced(str(journalOf(bundle_)), bytesOf(text)); ! r)
+    if (auto r = writeFileFsynced(journalOf(bundle_), bytesOf(text)); ! r)
         return failure("write", r.error());
     return {};
 }
@@ -421,7 +430,7 @@ Result<void> AtomicWriter::commit()
         erase(sealed);
         std::error_code ec;
         fs::remove(journalOf(bundle_), ec);
-        syncFolder(parent);
+        syncFolderBestEffort(parent);
     };
 
     // 1. seal
@@ -433,7 +442,8 @@ Result<void> AtomicWriter::commit()
         return crashed_ ? out : (cleanup(), out);
     if (const auto e = renamePath(staging_, sealed); ! e.empty())
         return cleanup(), failure("rename", staging_, e);
-    syncFolder(parent);
+    if (auto r = base::os::syncDirectory(str(parent)); ! r)
+        return cleanup(), failure("flush", r.error());
 
     // 2. move the old bundle aside
     const bool hadOld = present(bundle_);
@@ -445,7 +455,12 @@ Result<void> AtomicWriter::commit()
             return crashed_ ? out : (cleanup(), out);
         if (const auto e = renamePath(bundle_, backup); ! e.empty())
             return cleanup(), failure("move aside", bundle_, e);
-        syncFolder(parent);
+        if (auto r = base::os::syncDirectory(str(parent)); ! r)
+        {
+            if (present(backup) && ! present(bundle_))
+                renamePath(backup, bundle_);
+            return cleanup(), failure("flush", r.error());
+        }
     }
 
     // 3. install
@@ -461,8 +476,9 @@ Result<void> AtomicWriter::commit()
         return crashed_ ? out : (undoMove(), out);
     if (const auto e = renamePath(sealed, bundle_); ! e.empty())
         return undoMove(), failure("install", sealed, e);
-    syncFolder(parent);
     done_ = true; // the new bundle is in place: from here on nothing is undone
+    if (auto r = base::os::syncDirectory(str(parent)); ! r)
+        return failure("flush", r.error());
 
     // 4. clean
     if (hadOld)
@@ -479,7 +495,7 @@ Result<void> AtomicWriter::commit()
     }
     std::error_code ec;
     fs::remove(journalOf(bundle_), ec);
-    syncFolder(parent);
+    syncFolderBestEffort(parent);
     return {};
 }
 
@@ -520,7 +536,7 @@ Result<void> AtomicWriter::writeFileAtomically(const Path& target, std::span<con
     const auto folder = target.parent_path().empty() ? Path(".") : target.parent_path();
     const auto tmp = folder / (target.filename().string() + ".tmp-" + uniqueSuffix());
     std::error_code ec;
-    if (auto r = base::os::writeFileSynced(str(tmp), bytes); ! r)
+    if (auto r = writeFileFsynced(tmp, bytes); ! r)
     {
         fs::remove(tmp, ec);
         return failure("write", r.error());
@@ -530,7 +546,8 @@ Result<void> AtomicWriter::writeFileAtomically(const Path& target, std::span<con
         fs::remove(tmp, ec);
         return failure("replace", r.error());
     }
-    syncFolder(folder);
+    if (auto r = base::os::syncDirectory(str(folder)); ! r)
+        return failure("flush", r.error());
     return {};
 }
 

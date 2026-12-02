@@ -4,6 +4,7 @@
 #include "engine/fx/FxSlotBank.h"
 #include "fx/EffectRegistryOrder.h"
 #include "fx/Knobs.h"
+#include "fx/effects/Plugin.h"
 #include "model/Project.h"
 
 namespace engine::fxbank
@@ -55,6 +56,8 @@ std::string_view effectIdOf(EffectType t) noexcept
         case EffectType::Compressor: return "compressor";
         case EffectType::Ducker: return "ducker";
         case EffectType::VintagePitch: return "vpitch";
+        case EffectType::Plugin:
+            return "plugin";
         case EffectType::Off: break;
     }
     return {};
@@ -62,7 +65,7 @@ std::string_view effectIdOf(EffectType t) noexcept
 
 EffectType effectTypeOf(std::string_view id) noexcept
 {
-    for (int i = 1; i <= static_cast<int>(EffectType::VintagePitch); ++i)
+    for (int i = 1; i <= static_cast<int>(EffectType::Plugin); ++i)
         if (effectIdOf(static_cast<EffectType>(i)) == id)
             return static_cast<EffectType>(i);
     return EffectType::Off;
@@ -83,6 +86,16 @@ FxSlotSettings settingsOf(const model::EffectSlot& slot, ::fx::SlotKind kind,
     for (int k = 0; k < base::kKnobs; ++k)
         out.params[k] = clamp01(slot.params[static_cast<std::size_t>(k)]);
     const auto& d = *types[static_cast<std::size_t>(type)];
+    // PLUGIN: the hosted effect's own bypass (latency-aligned) and the slot kind, not the processor's bypass.
+    if (::fx::isPluginEffect(d))
+    {
+        using ::fx::effects::Plugin;
+        out.bypass = 0;
+        out.options[Plugin::kBypass] = slot.bypass ? 1 : 0;
+        out.options[Plugin::kSend] = kind == ::fx::SlotKind::Send ? 1 : 0;
+        out.optionMask = static_cast<std::uint8_t>(1u << Plugin::kBypass | 1u << Plugin::kSend);
+        return out;
+    }
     const auto* set = ::fx::effectParams(id, slotBitOf(kind));
     if (set == nullptr)
         return out;

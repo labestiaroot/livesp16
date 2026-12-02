@@ -1,6 +1,6 @@
 // A CLAP effect in an FX slot (plugin/adapters/PluginEffect): the plug-in's latency padded to the slot's target,
 // the dry path (bypass, a plug-in that did not run) delayed by the same target so switching keeps the audio in
-// place, the one-block bypass crossfade.
+// place, the one-block bypass crossfade; one the slot stopped running starts clean when it runs again.
 #include "PluginTestUtil.h"
 #include "plugin/adapters/PluginEffect.h"
 
@@ -38,6 +38,14 @@ struct Rig
         fx->release();
     }
     static float x(std::uint64_t i) { return static_cast<float>((i % 1000) + 1) / 1000.0f; } // never zero
+    // One block of silence; returns the output.
+    plugintest::Block quiet()
+    {
+        plugintest::Block b;
+        audio.run([&] { fx->process(ctx, b.l.data(), b.r.data()); });
+        n += b.l.size();
+        return b;
+    }
     // One block of x[n]; returns the output.
     plugintest::Block block()
     {
@@ -97,6 +105,38 @@ TEST_CASE("plugin effect: the plug-in's latency is padded to the slot's target",
     rig.block(); // the crossfade into the dry path
     CHECK(rig.delayedBy(rig.block(), 300));
     rig.fx->instance().attach();
+}
+
+TEST_CASE("plugin effect: one the FX slot stopped running starts clean when it runs again", "[plugin][effect][latency]")
+{
+    Rig rig(plugintest::fixture("clap_delay_fixture.clap"), "test.delay");
+    rig.fx->setTarget(300);
+    for (int k = 0; k < 12; ++k) // its delay lines and the plug-in's own are full of the input
+        REQUIRE(rig.delayedBy(rig.block(), 300));
+    rig.audio.run([&] { rig.fx->drop(::fx::ProcessContext {}); }); // its scene switched away: never run there again
+    CHECK_FALSE(rig.fx->instance().processingNow());
+
+    // Run again (its scene came back): silence in is silence out, nothing of the audio from before.
+    for (int k = 0; k < 2; ++k)
+    {
+        const auto b = rig.quiet();
+        CHECK(b.peak() == 0.0f);
+    }
+    // Then the input from here on, delayed by the slot's 300 frames after silence.
+    const std::uint64_t from = rig.n;
+    for (int k = 0; k < 8; ++k)
+    {
+        const auto b = rig.block();
+        const std::uint64_t start = rig.n - b.l.size();
+        bool same = true;
+        for (std::size_t i = 0; i < b.l.size(); ++i)
+        {
+            const std::uint64_t at = start + i;
+            const float want = at >= from + 300 ? Rig::x(at - 300) : 0.0f;
+            same = same && b.l[i] == want && b.r[i] == -want;
+        }
+        CHECK(same);
+    }
 }
 
 TEST_CASE("plugin effect: a plug-in without latency, mono and stereo", "[plugin][effect]")

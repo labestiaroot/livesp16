@@ -5,6 +5,7 @@
 // only when the model changes and append cached rectangles afterwards; live parts (meters, the duck dot) are cheap.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <array>
@@ -97,8 +98,10 @@ protected:
     VisualModel model_ {};
 };
 
-// Visual zone geometry (screens/effects.md "EffectPanel geometry": 32, 336, 1216 × 152).
-inline constexpr RectF kZone {32, 336, 1216, 152};
+// Visual zone geometry (screens/effects.md "EffectPanel geometry": 1216 × 152 at x 32), centred between the option
+// row's bottom (y 320) and the knob row's top (kKnobTop: the knobs sit 60 above the content bottom, r 36): y 352.
+inline constexpr float kKnobY = layout::contentBottom - 60, kKnobR = 36, kKnobTop = kKnobY - kKnobR;
+inline constexpr RectF kZone {32, (320 + kKnobTop - 152) / 2, 1216, 152};
 
 // The renderer of a visual kind ("lfoCurve" …), null for "none", an empty kind or one without a renderer.
 std::unique_ptr<FxVisual> makeFxVisual(std::string_view kind, RectF zone = kZone);

@@ -1,6 +1,7 @@
 // PLUGIN tracks (freesp16 PR #16's SELECT PLUGIN; plan §10.2): view "plugin.select" (the usable CLAP instruments the
 // scan found and the selected track's plug-in; asking for it starts the first scan) and command "plugin.select" (a =
-// scene, b = track, c = index into the list, −1 = NONE) over domain/PluginState setTrackPlugin (one undo step).
+// scene, b = track, c = index into the list, −1 = NONE) over domain/PluginState setTrackPlugin (one undo step; the
+// plug-in it replaces has its live state recorded first, so undo brings back its turns).
 #include "app/PluginHost.h"
 #include "app/views/track/TrackShared.h"
 
@@ -94,10 +95,14 @@ struct Part
     bool choose(const gui::UiCommand& c)
     {
         const int scene = c.a & (base::kScenes - 1), track = c.b & (base::kTracks - 1);
-        if (c.c < 0)
-            return domain::plugins::setTrackPlugin(sh.bus(), scene, track, {}, {});
         if (c.c >= static_cast<int>(owned.size()))
             return false;
+        const std::string id = c.c < 0 ? std::string {} : owned[static_cast<std::size_t>(c.c)].id;
+        const auto& now = sh.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)];
+        if (auto* host = sh.ctx.plugins; host != nullptr && now.plugin.id != id)
+            host->keepTrackState(scene, track); // the one leaving: its turns go into the step undo brings back
+        if (c.c < 0)
+            return domain::plugins::setTrackPlugin(sh.bus(), scene, track, {}, {});
         const auto& o = owned[static_cast<std::size_t>(c.c)];
         return domain::plugins::setTrackPlugin(sh.bus(), scene, track, o.id, o.name);
     }

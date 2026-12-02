@@ -1,10 +1,15 @@
-// The unit's power (plan §13.1): the hardware mute is the panel frame's HardMute bit; standby follows v1's order —
-// HardMute, sync every file to the media, then the standby bit on every panel frame, which the panel's
-// microcontroller takes as the answer to its POWER request and cuts the power. The dimmed screen of AUTO STANDBY is
-// the backlight.
+// The unit's power (plan §13.1): the hardware mute is the panel frame's HardMute bit; the dimmed screen of the screen
+// saver is the backlight. The standby itself is the boot menu's: the app saves, mutes the outputs and exits with the
+// handoff (app/StandbyHandoff.h); the launcher unmounts the stick, then sends the panel the standby bit that its
+// microcontroller takes as the answer to the POWER request. When running standalone without BOOTMENU_STANDBY_READY,
+// enterStandbyStandalone() runs the safe Trap C shutdown (HardMute, sync, FAT32 MS_REMOUNT|MS_RDONLY, >= 12 ms hold).
 #pragma once
 
+#include "base/Result.h"
 #include "hal/System.h"
+
+#include <cstdint>
+#include <string>
 
 namespace platform::imx6
 {
@@ -17,17 +22,15 @@ class Imx6Display;
 class Imx6Power final : public hal::Power
 {
 public:
-    Imx6Power(io::PanelLink* panel, hal::Storage& storage, Imx6Display* display)
-        : panel_(panel), storage_(storage), display_(display)
-    {
-    }
+    static constexpr std::int64_t kTrapCHoldNs = 20'000'000LL; // >= 12 ms Trap C hold before SPI timer stop
+
+    Imx6Power(io::PanelLink* panel, Imx6Display* display) : panel_(panel), display_(display) {}
     void muteOutputs(bool on) noexcept override;
-    base::Result<void> enterStandby() override;
     void setScreenDimmed(bool on) override;
+    base::Result<void> enterStandbyStandalone(const std::string& stickRoot = {}) noexcept;
 
 private:
     io::PanelLink* panel_; // null: no panel link (panel=0)
-    hal::Storage& storage_;
     Imx6Display* display_;
 };
 } // namespace platform::imx6

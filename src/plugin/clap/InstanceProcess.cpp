@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 namespace plugin::clap
@@ -33,6 +34,17 @@ clap_event_transport_t transportOf(const engine::BlockContext& ctx) noexcept
     t.tsig_num = 4;
     t.tsig_denom = 4;
     return t;
+}
+
+// A call into a plug-in on the audio side. One in CLAP's offline render mode may allocate there (clap/ext/render.h: no
+// real-time constraint), so APP_RT_CHECKS' allocation check is lifted for that call only; the host's code around it is
+// still checked.
+template <class Call> decltype(auto) call(bool offline, Call&& c) noexcept
+{
+    if (! offline)
+        return c();
+    base::rt::ScopedAllowAllocation offlineCall;
+    return c();
 }
 
 bool silent(const float* p, int n) noexcept
@@ -84,7 +96,7 @@ void Instance::pushNote(const engine::notes::NoteEvent& e) noexcept
             break;
         case NoteKind::Off: heldOff(e.noteId); break;
         case NoteKind::Choke:
-            if (e.noteId > 0)
+            if (e.noteId > engine::notes::kNoNote)
                 heldOff(e.noteId);
             else
                 held_ = 0;
@@ -94,10 +106,7 @@ void Instance::pushNote(const engine::notes::NoteEvent& e) noexcept
     }
     const bool channelMsg = e.kind == NoteKind::Bend || e.kind == NoteKind::Pressure || e.kind == NoteKind::Cc;
     const NoteDialect d = channelMsg && midiToo_ ? NoteDialect::Midi : dialect_;
-    engine::notes::NoteEvent n = e;
-    if (n.noteId < 0)
-        n.noteId = -1;
-    if (! pushNote_(n, d))
+    if (! pushNote_(e, d))
         ++droppedNotes_;
 }
 
@@ -127,13 +136,9 @@ bool Instance::pushNote_(const engine::notes::NoteEvent& e, NoteDialect d) noexc
 
 bool Instance::startProcessing() noexcept
 {
-    std::uint8_t s = Idle;
-    if (! audio_.compare_exchange_strong(s, Running, std::memory_order_acq_rel))
-        return false;
-    audioToken_.store(base::rt::threadToken(), std::memory_order_release);
-    if (plugin_->start_processing != nullptr && ! plugin_->start_processing(plugin_))
+    if (plugin_->start_processing != nullptr && ! call(offline_, [this] { return plugin_->start_processing(plugin_); }))
     {
-        audio_.store(Idle, std::memory_order_release);
+        startFailed_.store(true, std::memory_order_release); // not asked again until it is activated again
         return false;
     }
     processing_.store(true, std::memory_order_release);
@@ -142,17 +147,78 @@ bool Instance::startProcessing() noexcept
     return true;
 }
 
+void Instance::flushInstead() noexcept
+{
+    checkAudio("params.flush");
+    OutputEvents::Param p = {};
+    for (bool more = true; more;)
+    {
+        events_.clear(); // its notes are dropped
+        std::uint32_t n = 0;
+        while (n < InputEvents::kCapacity && toAudio_.pop(p))
+        {
+            ++n;
+            if (p.kind == OutputEvents::Param::Value)
+                events_.paramValue(0, p.id, p.value, nullptr);
+            else
+                events_.paramGesture(p.kind == OutputEvents::Param::Begin ? CLAP_EVENT_PARAM_GESTURE_BEGIN
+                                                                          : CLAP_EVENT_PARAM_GESTURE_END,
+                                     0, p.id);
+        }
+        more = n == InputEvents::kCapacity;
+        if (paramsExt_ != nullptr && paramsExt_->flush != nullptr)
+            call(offline_, [this] { paramsExt_->flush(plugin_, events_.list(), out_.list()); });
+        delivered_.fetch_add(n, std::memory_order_release); // in the plug-in's state now (Instance.h "State")
+        for (std::uint32_t k = 0; k < out_.paramCount(); ++k)
+        {
+            fromAudio_.push(out_.param(k));
+            if (out_.param(k).kind == OutputEvents::Param::Value)
+                pluginEdited_.store(true, std::memory_order_relaxed);
+        }
+        out_.clear();
+    }
+    events_.clear();
+}
+
+void Instance::dropEvents() noexcept
+{
+    // The notes pushed for this block never reach it, so none of them is held; nor is an earlier one (the block that
+    // detached a running plug-in choked what it held; one that cannot start was given none).
+    events_.clear();
+    held_ = 0;
+    voices_ = 0;
+}
+
 void Instance::stopProcessing() noexcept
 {
     checkAudio("stop_processing");
     if (plugin_->stop_processing != nullptr)
-        plugin_->stop_processing(plugin_);
+        call(offline_, [this] { plugin_->stop_processing(plugin_); });
     processing_.store(false, std::memory_order_release);
     voices_ = 0;
     noteEnded_ = false;
+    letGo();
+}
+
+void Instance::letGo() noexcept
+{
     std::uint8_t s = Running;
     if (! audio_.compare_exchange_strong(s, Idle, std::memory_order_acq_rel))
         audio_.store(Detached, std::memory_order_release); // a detach was requested meanwhile
+}
+
+void Instance::resetNow() noexcept
+{
+    if (! processing_.load(std::memory_order_relaxed) || plugin_->reset == nullptr)
+        return;
+    checkAudio("reset");
+    call(offline_, [this] { plugin_->reset(plugin_); });
+}
+
+void Instance::stopNow() noexcept
+{
+    if (processing_.load(std::memory_order_relaxed))
+        stopProcessing();
 }
 
 void Instance::sleepCheck(clap_process_status st, float peak, bool inputActive, std::uint32_t frames,
@@ -179,7 +245,9 @@ void Instance::sleepCheck(clap_process_status st, float peak, bool inputActive, 
         case CLAP_PROCESS_SLEEP:
         case CLAP_PROCESS_CONTINUE_IF_NOT_QUIET: sleep = true; break;
         case CLAP_PROCESS_TAIL:
-            sleep = tailFrames_ != UINT32_MAX && quietFrames_ >= static_cast<std::int64_t>(tailFrames_);
+            // sp16plugins 11.3: a tail of INT32_MAX frames or more is infinite (CLAP names INT32_MAX; more is no less).
+            sleep = tailFrames_ < static_cast<std::uint32_t>(INT32_MAX) &&
+                    quietFrames_ >= static_cast<std::int64_t>(tailFrames_);
             break;
         default: sleep = (noteEnded_ && voices_ <= 0) || quietBlocks_ >= kIdleBlocks; break;
     }
@@ -192,7 +260,12 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
 {
     const auto frames = static_cast<std::uint32_t>(std::clamp(ctx.frames, 0, static_cast<int>(maxFrames_)));
     const std::uint8_t state = audio_.load(std::memory_order_acquire);
-    if (state == Detached || frames == 0)
+    if (state == Detached)
+    {
+        dropEvents();
+        return false;
+    }
+    if (frames == 0)
     {
         events_.clear();
         return false;
@@ -201,27 +274,51 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
     const bool inputActive = ports_.inChannels > 0 && (! silent(inL, ctx.frames) || ! silent(inR, ctx.frames));
     if (! processing_.load(std::memory_order_relaxed))
     {
-        const bool wake = events_.size() > 0 || toAudio_.sizeApprox() != 0 ||
-                          processRequested_.exchange(false, std::memory_order_acq_rel) || inputActive;
+        const bool edits = toAudio_.sizeApprox() != 0;
+        const bool asked = processRequested_.exchange(false, std::memory_order_acq_rel);
+        // sp16plugins 11.5: the transport starting wakes it too (a plug-in that plays along with it, an arpeggiator).
+        const bool wake = events_.size() > 0 || edits || asked || inputActive || ctx.startedThisBlock;
         if (detach)
         {
             audio_.store(Detached, std::memory_order_release); // (not processing: nothing to stop)
+            dropEvents();
+            return false;
+        }
+        if (! wake)
+        {
             events_.clear();
             return false;
         }
-        if (! wake || ! startProcessing())
+        // Claimed (Idle → Running) for what runs now, start_processing or a flush, so the main thread cannot detach and
+        // deactivate it until this block lets go. A failed claim: the main thread detached it since this block began.
+        std::uint8_t s = Idle;
+        if (! audio_.compare_exchange_strong(s, Running, std::memory_order_acq_rel))
         {
-            events_.clear();
+            dropEvents();
+            return false;
+        }
+        audioToken_.store(base::rt::threadToken(), std::memory_order_release);
+        if (startFailed_.load(std::memory_order_relaxed) || ! startProcessing())
+        {
+            // It cannot process: no notes, no audio; what was asked of it arrives by a flush on this thread.
+            if (edits || asked)
+                flushInstead();
+            dropEvents();
+            letGo();
             return false;
         }
     }
     else
         processRequested_.store(false, std::memory_order_relaxed);
 
-    // Host edits at frame 0 (before this block's notes, which are at ≥ 0: the list stays sorted).
+    // Host edits at frame 0 (before this block's notes, which are at ≥ 0: the list stays sorted), as many as the list
+    // has room for (one kept for a detach's choke); the rest stay queued for the next block, which they keep awake.
     OutputEvents::Param p {};
-    while (toAudio_.pop(p))
+    std::uint64_t taken = 0;
+    const std::uint32_t room = InputEvents::kCapacity - (detach && held_ > 0 ? 1u : 0u);
+    while (events_.size() < room && toAudio_.pop(p))
     {
+        ++taken;
         if (p.kind == OutputEvents::Param::Value)
             events_.paramValue(0, p.id, p.value, nullptr);
         else
@@ -229,8 +326,21 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
                                                                        : CLAP_EVENT_PARAM_GESTURE_END,
                                  0, p.id);
     }
+    if (detach && held_ > 0)
+    {
+        // It lets go of the audio thread (a restart, an unmount): what it holds is choked after this block's own
+        // events (the block fades out), or a note-off dropped while it is detached would leave the note held.
+        engine::notes::NoteEvent choke;
+        choke.kind = engine::notes::NoteKind::Choke; // (no note id: every note)
+        choke.frame = static_cast<std::uint8_t>(std::min<std::uint32_t>(frames - 1, UINT8_MAX));
+        if (! pushNote_(choke, dialect_))
+            ++droppedNotes_;
+        held_ = 0;
+    }
     if (tailChanged_.exchange(false, std::memory_order_acq_rel))
-        tailFrames_ = tailExt_ != nullptr && tailExt_->get != nullptr ? tailExt_->get(plugin_) : 0;
+        tailFrames_ = tailExt_ != nullptr && tailExt_->get != nullptr
+                          ? call(offline_, [this] { return tailExt_->get(plugin_); })
+                          : 0;
 
     // Port buffers: the main input gets the track's audio (mono: the L+R average), every other input silence.
     for (std::size_t k = 0; k < inBufs_.size(); ++k)
@@ -264,13 +374,18 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
     proc.in_events = events_.list();
     proc.out_events = out_.list();
     checkAudio("process");
-    const clap_process_status st = plugin_->process(plugin_, &proc);
+    const clap_process_status st = call(offline_, [&] { return plugin_->process(plugin_, &proc); });
+    delivered_.fetch_add(taken, std::memory_order_release); // the plug-in has them now (Instance.h "State")
     steadyTime_ += frames;
     events_.clear();
 
     bool noteEnded = false;
     for (std::uint32_t k = 0; k < out_.paramCount(); ++k)
+    {
         fromAudio_.push(out_.param(k)); // full: the cache catches up on the next rescan
+        if (out_.param(k).kind == OutputEvents::Param::Value)
+            pluginEdited_.store(true, std::memory_order_relaxed);
+    }
     for (std::uint32_t k = 0; k < out_.noteEnds(); ++k)
     {
         --voices_;

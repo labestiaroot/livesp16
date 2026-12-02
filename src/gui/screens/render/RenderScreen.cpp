@@ -55,7 +55,7 @@ constexpr std::string_view kDestinations[] = {"LIBRARY", "EXTERNAL", "TO TRACK"}
 constexpr std::string_view kBitDepths[] = {"16-bit", "24-bit", "32-bit float"};
 constexpr std::string_view kRepeatsText[] = {"1\xC3\x97", "2\xC3\x97", "4\xC3\x97", "8\xC3\x97"};
 constexpr int kRepeats[] = {1, 2, 4, 8};
-constexpr RectF kRender {1072, 520, 192, 88};
+constexpr RectF kRender {1072, layout::contentBottom - 88, 192, 88}; // on the content bottom
 constexpr RectF mixToggle(int i) noexcept
 {
     return {32 + 188 * static_cast<float>(i), 212, 180, 60};
@@ -109,8 +109,8 @@ public:
         if (! arrangementAvailable())
             mem.mode = 0;
         const int focus = mem.focus;
-        dl.fill({16, 152, 776, 456}, p.surface1, tk::radiusM);
-        dl.stroke({16.5f, 152.5f, 775, 455}, p.border, 1, tk::radiusM);
+        dl.fill({16, layout::contentTop, 776, layout::contentH}, p.surface1, tk::radiusM);
+        dl.stroke({16.5f, layout::contentTop + 0.5f, 775, layout::contentH - 1}, p.border, 1, tk::radiusM);
         caption(dl, ctx, 32, 172, 744, "RENDERED TARGET", p.surface1);
         caption(dl, ctx, 32, 200, 744, "MIX", p.surface1);
         static constexpr std::string_view mix[4][2] = {
@@ -153,7 +153,7 @@ public:
             summary_.format("%d file%s \xE2\x86\x92 %.*s", files, files == 1 ? "" : "s", static_cast<int>(where.size()),
                             where.data());
         }
-        dl.text(808, 492, Align::Left, TextStyleId::Body, ink, summary_.view());
+        dl.text(808, kRender.y - 28, Align::Left, TextStyleId::Body, ink, summary_.view());
         Button::draw(dl, ctx, kRender, {"RENDER", ButtonStyle::Primary, blocked || busy(), false, focus == kFocusRender});
     }
 

@@ -77,3 +77,56 @@ TEST_CASE("dev console dispatches commands")
     REQUIRE(help.find("say it back") != std::string::npos);
     REQUIRE(c.poll() == 0);
 }
+
+TEST_CASE("H-3: LIVESP16_DEV_MODE=0 fail-closed overrides devMode, dev_mode, app_dev_mode and console")
+{
+    for (const char* offVal : {"0", "false", "FALSE", "off", "no"})
+    {
+        CAPTURE(offVal);
+        hal::PlatformSettings s {{"devMode", "1"}, {"settings.devMode", "1"}, {"app_dev_mode", "1"}, {"console", "1"}};
+        const std::vector<std::pair<std::string, std::string>> env {{"LIVESP16_DEV_MODE", offVal}};
+        app::mergeEnvironment(env, "LIVESP16_", s);
+        CHECK(app::isDevModeDisabled(s));
+        CHECK_FALSE(app::devModeEnabled(s));
+        CHECK(s.at("dev_mode") == "0");
+        CHECK(s.at("devMode") == "0");
+        CHECK(s.at("settings.devMode") == "0");
+        CHECK(s.at("app_dev_mode") == "0");
+        CHECK(s.at("console") == "0");
+
+        app::mergeConfigText("dev_mode=1\ndevMode=true\nsettings.devMode=on\napp_dev_mode=yes\nconsole=1\n", s);
+        CHECK(app::isDevModeDisabled(s));
+        CHECK_FALSE(app::devModeEnabled(s));
+        CHECK(s.at("dev_mode") == "0");
+        CHECK(s.at("console") == "0");
+    }
+
+    // LIVESP16_APP_DEV_MODE=0 also locks off dev mode and console.
+    {
+        hal::PlatformSettings s {{"console", "1"}};
+        const std::vector<std::pair<std::string, std::string>> env {{"LIVESP16_APP_DEV_MODE", "0"}};
+        app::mergeEnvironment(env, "LIVESP16_", s);
+        CHECK(app::isDevModeDisabled(s));
+        CHECK_FALSE(app::devModeEnabled(s));
+        CHECK(s.at("console") == "0");
+    }
+
+    // Command-line --dev_mode=0 also neutralizes --console=1 / --devMode=1.
+    {
+        const std::array<const char*, 3> args {"--devMode=1", "--console=1", "--dev_mode=0"};
+        auto parsed = app::parseCommandLine(args);
+        REQUIRE(parsed.ok());
+        CHECK(app::isDevModeDisabled(parsed.value()));
+        CHECK_FALSE(app::devModeEnabled(parsed.value()));
+        CHECK(parsed.value().at("console") == "0");
+    }
+
+    // Positive control: LIVESP16_DEV_MODE=1 enables dev mode when nothing locks it off.
+    {
+        hal::PlatformSettings s;
+        const std::vector<std::pair<std::string, std::string>> env {{"LIVESP16_DEV_MODE", "1"}};
+        app::mergeEnvironment(env, "LIVESP16_", s);
+        CHECK_FALSE(app::isDevModeDisabled(s));
+        CHECK(app::devModeEnabled(s));
+    }
+}

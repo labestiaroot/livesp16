@@ -1,12 +1,16 @@
 #include "domain/FxEdits.h"
 
 #include "domain/ModelSlots.h"
+#include "edit/Command.h"
 #include "edit/CommandBus.h"
+#include "edit/DeepSize.h"
 #include "edit/SetValue.h"
 #include "engine/fx/FxModel.h"
+#include "engine/fx/FxSlotState.h"
 #include "fx/Knobs.h"
 
 #include <algorithm>
+#include <memory>
 
 namespace domain
 {
@@ -51,18 +55,95 @@ model::EffectSettings settingsOf(const model::EffectSlot& s)
     e.params = s.params;
     e.sync = s.sync;
     e.lookAhead = s.lookAhead;
+    e.preset = s.preset;
     return e;
 }
 
+// edit::SetValue of a whole EffectSlot that, unless the edit is about the slot's plug-in, leaves its EffectSlot::plugin
+// as it is when applied, undone and redone: the host records the plug-in's state into it between edits (no undo step),
+// so undoing a MIX turn or a type change must not take the plug-in back to an older state.
+class SetEffectSlot final : public edit::SetValueBase
+{
+public:
+    SetEffectSlot(std::string_view label, edit::ExchangeSlot<model::EffectSlot> slot, model::EffectSlot value,
+                  edit::Coalesce coalesce, bool ofPlugin)
+        : SetValueBase(&kTag, coalesce), label_(label), slot_(slot), value_(std::move(value)), ofPlugin_(ofPlugin)
+    {
+    }
+    std::string_view label() const override { return label_; }
+    void apply(model::Project& p) override
+    {
+        auto& now = slot_.get(p, slot_.where);
+        if (ofPlugin_)
+        {
+            now = value_;
+            return;
+        }
+        auto plugin = std::move(now.plugin);
+        now = value_;
+        now.plugin = std::move(plugin);
+    }
+    std::unique_ptr<edit::Command> inverse(const model::Project& before) const override
+    {
+        auto& now = slot_.get(const_cast<model::Project&>(before), slot_.where); // only addresses
+        auto inv = std::make_unique<SetEffectSlot>(label_, slot_, now, coalesce_, ofPlugin_);
+        inv->target_ = &now;
+        return inv;
+    }
+    void collectChanges(edit::ChangeSet& c) const override { c.add(slot_.where); }
+    std::size_t sizeBytes() const override { return sizeof(*this) + edit::heapBytes(value_); }
+
+private:
+    static constexpr char kTag = 0;
+    std::string_view label_;
+    edit::ExchangeSlot<model::EffectSlot> slot_;
+    model::EffectSlot value_;
+    bool ofPlugin_;
+};
+
+// `ofPlugin`: the edit sets the slot's plug-in (SELECT EFFECT PLUGIN, a state loaded) and undoes to the old one.
 bool commit(edit::CommandBus& bus, int slot, int scene, int track, model::EffectSlot next, std::string_view label,
-            edit::Coalesce c)
+            edit::Coalesce c, bool ofPlugin = false)
 {
     if (next == fxSlotOf(bus.project(), slot, scene, track))
         return false;
-    bus.execute(edit::makeSetValue(label, effectValue(slot, scene, track), std::move(next), c));
+    bus.execute(std::make_unique<SetEffectSlot>(label, effectValue(slot, scene, track), std::move(next), c, ofPlugin));
     return true;
 }
 
+// The autosave's record of a hosted plug-in's state: no undo step (domain/PluginState's RecordState for FX slots).
+class RecordFxState final : public edit::Command
+{
+public:
+    RecordFxState(edit::ExchangeSlot<model::EffectSlot> slot, std::string id)
+        : Command(edit::CommandKind::Other), slot_(slot), id_(std::move(id))
+    {
+    }
+    std::string_view label() const override { return "PLUG-IN STATE"; }
+    void apply(model::Project& p) override { slot_.get(p, slot_.where).plugin.state = id_; }
+    std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; } // no undo step
+    void collectChanges(edit::ChangeSet& c) const override { c.add(slot_.where); }
+    std::size_t sizeBytes() const override { return sizeof(*this) + id_.capacity(); }
+
+private:
+    edit::ExchangeSlot<model::EffectSlot> slot_;
+    std::string id_;
+};
+
+} // namespace
+
+void applyFxDefaults(model::EffectSlot& s, model::EffectType type, int slot)
+{
+    applyDefaults(s, type, fxSlotBit(slot));
+}
+
+bool commitFxSlot(edit::CommandBus& bus, int slot, int scene, int track, model::EffectSlot next, std::string_view label)
+{
+    return commit(bus, slot, scene, track, std::move(next), label, edit::Coalesce::No);
+}
+
+namespace
+{
 double tempoOf(const model::Project& p, int scene) noexcept
 {
     const auto& s = p.scenes[static_cast<std::size_t>(scene & (base::kScenes - 1))];
@@ -103,6 +184,7 @@ model::EffectSlot withFxType(const model::EffectSlot& now, model::EffectType typ
             mem.push_back(settingsOf(s));
     }
     auto it = std::find_if(mem.begin(), mem.end(), [&](const auto& e) { return e.type == type; });
+    s.preset = {}; // the new type's own preset comes back with its settings, else none
     if (type == model::EffectType::Off)
     {
         s.params.fill(0.0); // FX-091
@@ -116,6 +198,7 @@ model::EffectSlot withFxType(const model::EffectSlot& now, model::EffectType typ
         s.params = it->params;
         s.sync = it->sync;
         s.lookAhead = it->lookAhead;
+        s.preset = it->preset;
         mem.erase(it);
     }
     else
@@ -193,5 +276,82 @@ bool setFxOption(edit::CommandBus& bus, int slot, int scene, int track, std::str
     else
         return false; // the effect's own options are not in the model yet
     return commit(bus, slot, scene, track, std::move(next), "FX", edit::Coalesce::No);
+}
+bool selectFxPlugin(edit::CommandBus& bus, int slot, int scene, int track, const std::string& id,
+                    const std::string& name, const std::string& path)
+{
+    if (id.empty())
+        return selectFxType(bus, slot, scene, track, model::EffectType::Off);
+    const auto& now = fxSlotOf(bus.project(), slot, scene, track);
+    if (now.type == model::EffectType::Plugin && now.plugin.id == id)
+        return false;
+    auto next = withFxType(now, model::EffectType::Plugin, slot, track);
+    if (next.type != model::EffectType::Plugin)
+        return false;         // the slot kind cannot hold it
+    if (next.plugin.id != id) // the plug-in this slot hosted before comes back with its state (FX-007's rule)
+        next.plugin = {};
+    next.plugin.id = id;
+    next.plugin.name = name;
+    next.plugin.path = path;
+    return commit(bus, slot, scene, track, std::move(next), "SELECT PLUGIN", edit::Coalesce::No, true);
+}
+
+bool recordFxPluginState(edit::CommandBus& bus, int slot, int scene, int track, const std::string& stateId)
+{
+    const auto& now = fxSlotOf(bus.project(), slot, scene, track);
+    if (now.plugin.id.empty() || now.plugin.state == stateId)
+        return false;
+    bus.execute(std::make_unique<RecordFxState>(effectValue(slot, scene, track), stateId));
+    bus.markModified({}); // dirty without an undo step (the chunk itself came with the change)
+    return true;
+}
+
+bool setFxPluginState(edit::CommandBus& bus, int slot, int scene, int track, const std::string& stateId,
+                      const std::string& presetRef, std::string_view label, const model::PresetMark* mark)
+{
+    const auto& now = fxSlotOf(bus.project(), slot, scene, track);
+    if (now.type != model::EffectType::Plugin || now.plugin.id.empty())
+        return false;
+    auto next = now;
+    next.plugin.state = stateId;
+    next.plugin.preset = presetRef;
+    if (mark != nullptr)
+        next.plugin.mark = *mark;
+    return commit(bus, slot, scene, track, std::move(next), label, edit::Coalesce::No, true);
+}
+
+bool setFxPluginMark(edit::CommandBus& bus, int slot, int scene, int track, const model::PresetMark& mark,
+                     std::string_view label)
+{
+    const auto& now = fxSlotOf(bus.project(), slot, scene, track);
+    if (now.type != model::EffectType::Plugin || now.plugin.id.empty() || now.plugin.mark == mark)
+        return false;
+    return setFxPluginState(bus, slot, scene, track, now.plugin.state, now.plugin.preset, label, &mark);
+}
+
+int fxEngineSlot(int slot, int track) noexcept
+{
+    switch (slot & 3)
+    {
+    case 0:
+    case 1:
+        return engine::fxbank::insertSlot(track & (base::kTracks - 1), slot & 1);
+    case 2:
+        return engine::fxbank::kSendSlot;
+    default:
+        return engine::fxbank::kMasterSlot;
+    }
+}
+
+void fxSlotOfEngine(int engineSlot, int& slot, int& track) noexcept
+{
+    if (engineSlot >= 0 && engineSlot < engine::fxbank::kInsertSlots)
+    {
+        slot = engineSlot % engine::fxbank::kInsertUnits;
+        track = engineSlot / engine::fxbank::kInsertUnits;
+        return;
+    }
+    slot = engineSlot == engine::fxbank::kSendSlot ? 2 : 3;
+    track = 0;
 }
 } // namespace domain

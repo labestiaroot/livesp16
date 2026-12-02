@@ -65,7 +65,14 @@ public:
         return true;
     }
     bool sounding() const noexcept override { return held || tail_ > 0; }
+    void drop(const engine::BlockContext&) noexcept override
+    {
+        ++drops;
+        held = false;
+        tail_ = 0;
+    }
 
+    int drops = 0;
     int ons = 0, offs = 0, allOffs = 0, renders = 0, lastKey = -1, tailBlocks = 4;
     std::int32_t noteId = 0;
     bool held = false;
@@ -239,4 +246,43 @@ TEST_CASE("instrument: at a scene switch the outgoing scene's instrument fades i
     rig.block();
     CHECK(b->held);
     CHECK(a->ons == 1);
+}
+
+TEST_CASE("instrument: a fade pushed out by newer ones is told it is dropped", "[engine][plugin][scene]")
+{
+    Rig rig;
+    rig.plugin(0);
+    std::array<MockInstrument*, 4> inst{};
+    for (int s = 0; s < 4; ++s)
+    {
+        rig.e->router().setTrackParam(s, 0, engine::notes::TrackField::Type,
+                                      static_cast<float>(model::TrackType::Plugin));
+        inst[static_cast<std::size_t>(s)] = new MockInstrument(0.25f);
+        inst[static_cast<std::size_t>(s)]->tailBlocks = 1000; // still ringing at every switch below
+        REQUIRE(rig.bridge->installRaw(InstallKind::Instrument, s, 0, inst[static_cast<std::size_t>(s)], &destroyMock));
+    }
+    for (int s = 0; s < 4; ++s)
+    {
+        if (s > 0)
+        {
+            REQUIRE(rig.bridge->post(
+                engine::bridge::SwitchMsg{engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(s), 0}));
+            for (int k = 0; k < 4 && rig.e->currentScene() != s; ++k)
+                rig.block();
+            REQUIRE(rig.e->currentScene() == s);
+        }
+        rig.note(0, 100);
+        rig.block();
+        REQUIRE(inst[static_cast<std::size_t>(s)]->held);
+    }
+    // Scenes 1 and 2 still fade; scene 0's instrument, pushed out by the third switch, was told and renders no more.
+    CHECK(rig.e->sources().fadingInstruments(0) == 2);
+    CHECK(inst[0]->drops == 1);
+    CHECK(inst[1]->drops == 0);
+    CHECK(inst[2]->drops == 0);
+    CHECK(inst[3]->drops == 0);
+    const int renders = inst[0]->renders;
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    CHECK(inst[0]->renders == renders);
 }

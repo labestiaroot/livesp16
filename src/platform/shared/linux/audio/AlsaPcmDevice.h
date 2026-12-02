@@ -37,6 +37,7 @@ public:
     base::Result<void> start(hal::AudioCallback& callback) override;
     void stop() override;
     hal::AudioStats stats() const noexcept override;
+    float takeLoad() noexcept override { return load_.take(); }
     bool lost() const noexcept override { return lost_.load(std::memory_order_relaxed); }
 
     struct Pcm; // opaque: snd_pcm_t and its format
@@ -60,7 +61,7 @@ private:
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};
     std::atomic<std::uint64_t> periods_ {0}, xruns_ {0};
-    std::atomic<std::uint32_t> loadPermille_ {0};
+    hal::LoadMeter load_;
     std::int64_t latencyFrames_ = 0;
 };
 } // namespace platform::shared::linux_alsa

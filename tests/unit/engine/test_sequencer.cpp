@@ -36,11 +36,12 @@ TEST_CASE("seq.timing: a 16-step FULL pattern at 120 BPM / 44.1 kHz fires step n
     CHECK(r.of(NoteKind::Off).empty()); // a sample track has no gate: no Offs
 }
 
-TEST_CASE("seq.timing: swing 75 % delays the even steps by half a step; 50 % is straight", "[seq]")
+TEST_CASE("seq.timing: swing 50 % delays the even steps by half a step, 75 % by three quarters; 0 is straight",
+          "[seq]")
 {
     Rig r;
     r.setPattern(0, 0, pattern(16, 0, {0, 1, 2, 3})); // lint-ok: steps
-    r.seq.setSwing(75);
+    r.seq.setSwing(50);
     CHECK(r.seq.swing() == 0.5f);
     r.clock.play();
     r.runUntilPpq(1.1);
@@ -50,7 +51,9 @@ TEST_CASE("seq.timing: swing 75 % delays the even steps by half a step; 50 % is 
     CHECK(ons[1].frame == frameOf(0.25 + 0.125));
     CHECK(ons[2].frame == frameOf(0.5));
     CHECK(ons[3].frame == frameOf(0.75 + 0.125));
-    r.seq.setSwing(10); // clamped to 50 %
+    r.seq.setSwing(90); // clamped to 75 %
+    CHECK(r.seq.swing() == 0.75f);
+    r.seq.setSwing(-5);
     CHECK(r.seq.swing() == 0.0f);
 }
 

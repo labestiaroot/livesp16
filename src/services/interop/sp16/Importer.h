@@ -50,13 +50,18 @@ enum class LockCodec : std::uint8_t
     Raw,            // value22 as is
     Cents,          // value22 cents → semitones
     Frames,         // value22 + highSlot's value22 × 1,411,200
-    EnvAttack,      // value22 / 2^21−1 = k/127 → index 0–127
-    EnvHoldRelease, // as attack, ≥ 1 → 128 (INF)
-    Flag,           // a k/127 norm or an index: ≠ 0 → on
+    Norm127,        // value22 / 2^21−1 = k/127 → index 0–127 (ATTACK, LFO SPEED; FW fn_00351964)
+    EnvHoldRelease, // as Norm127, ≥ 1 → 128 (INF)
     Fx,             // value22 / 2^21−1, 0–1
     QuarterSteps,   // value22 / 4 steps (MIDI LENGTH, as MidiNoteData.length)
-    CellVelocity,   // MIDI VELOCITY: the step's velocity, not a lock
+    Offset,         // value22 1/48 steps (FW fn_0019401c) → 1/24 steps, toward 0
+    RetrigSpeed,    // the stock's index 0–8 of 1/16 … 1 step (FW fn_0034fcc0) → seq.retriggerSpeed's 1/8 … 1 step
 };
+
+// RETRIGGER SPEED: the stock's step fractions 1/16, 1/12, 1/8, 1/6, 1/4, 1/3, 1/2, 2/3, 1 → seq.retriggerSpeed (1/8, 1/6,
+// 1/4, 1/3, 1/2, 1; the nearest for the three it lacks) and back.
+inline constexpr int kRetrigFromStock[] = {0, 0, 0, 1, 2, 3, 4, 4, 5};
+inline constexpr int kRetrigToStock[] = {2, 3, 4, 5, 6, 8};
 
 struct LockRule
 {
@@ -71,7 +76,8 @@ struct LockRule
 std::span<const LockRule> sampleLockRules() noexcept; // SAMPLE and THRU tracks
 std::span<const LockRule> midiLockRules() noexcept;   // MIDI and AS-1 tracks
 
-// The stock LFO destination id (100–155 FX1, 200–255 FX2) → "fx<slot>.p<k>" and the effect the knob belongs to.
+// The stock LFO destination id → the parameter key: a track parameter (names::kLfoDests), or 100–155 FX1 / 200–255
+// FX2 → "fx<slot>.p<k>" and the effect the knob belongs to (Off for a track parameter).
 struct LfoTarget
 {
     std::string key;

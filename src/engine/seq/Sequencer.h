@@ -3,7 +3,7 @@
 // live hits.
 //
 //   timing     step s of a pattern sits at patternStartPpq + s × 0.25 (SEQ-002/003); odd steps (2nd, 4th, …) are
-//              delayed by swing × 0.25 (SEQ-004: project.swing 50–75 % = 0–0.5 step); the step's offset — its own
+//              delayed by swing × 0.25 (SEQ-004: project.swing 0–75 % of a step); the step's offset — its own
 //              (PatternData: OFF SET lock or cell micro timing), else the track's OFF SET — moves it by offset24 / 24
 //              step (SEQ-005). collect() scans only the grid steps that can land in [p0, p1) (≤ 1 step early,
 //              ≤ swing + 1 step late) and emits those whose final time is in [p0, p1): half-open, so every step fires
@@ -63,7 +63,7 @@ public:
     static constexpr double kStepPpq = model::musictime::kQuartersPerStep;
     static constexpr int kMaxPendingOffs = kTracks * 16; // lint-ok: 16 overlapping notes per track
     static constexpr float kMaxGateSteps = 64.0f;        // MIDI LENGTH 0.25–64 steps
-    static constexpr int kMinSwing = 50, kMaxSwing = 75; // project.swing %
+    static constexpr int kMaxSwing = 75; // project.swing %
 
     Sequencer() noexcept;
     Sequencer(const Sequencer&) = delete;
@@ -83,7 +83,7 @@ public:
     {
         return patterns_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(pattern & kPatternMask)];
     }
-    void setSwing(int percent) noexcept; // project.swing 50–75 % (SEQ-004)
+    void setSwing(int percent) noexcept; // project.swing 0–75 % of a step (SEQ-004)
     void setTrackOffset(int scene, int track, int offset24) noexcept;
     void setGateSteps(int scene, int track, float steps) noexcept; // 0 = no Off (sample tracks); 0.25–64
     void setRecordArmed(bool armed) noexcept;
@@ -111,7 +111,7 @@ public:
     // ---- state (audio thread; tests after the block) ----
     int playStep() const noexcept { return playStep_; } // 0–63 of the current pattern at p0 (the playhead feed)
     bool armed() const noexcept { return armed_; }
-    float swing() const noexcept { return static_cast<float>(swing_ / kStepPpq); } // 0–0.5 step
+    float swing() const noexcept { return static_cast<float>(swing_ / kStepPpq); } // 0–0.75 step
     model::QuantizeUnit recordQuantize() const noexcept { return quantize_; }
     float gateSteps(int scene, int track) const noexcept
     {

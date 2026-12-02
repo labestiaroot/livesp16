@@ -13,8 +13,10 @@ constexpr int kWhiteOf[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6}; // semit
 constexpr int kSemitoneOfWhite[7] = {0, 2, 4, 5, 7, 9, 11};
 constexpr const char* kWhiteNames[7] = {"C", "D", "E", "F", "G", "A", "B"};
 constexpr int kBlackAfter[5] = {0, 1, 3, 4, 5}; // white keys followed by a black key
-constexpr float kBandY = 152, kKeyY = 192, kWhiteW = 84, kWhiteH = 296, kBlackW = 52, kBlackH = 184;
-constexpr float kOvX = 80, kOvY = 524, kOvKey = 16;
+constexpr float kBandY = PianoKeyboard::kKeys.y, kKeyY = PianoKeyboard::kKeyY, kWhiteW = 84,
+                kWhiteH = PianoKeyboard::kKeys.y + PianoKeyboard::kKeys.h - kKeyY, kBlackW = 52, kBlackH = 184;
+constexpr float kWhiteBottom = kKeyY + kWhiteH; // the white keys' name and mark rows sit on it
+constexpr float kOvX = 80, kOvY = PianoKeyboard::kOverviewKeysY, kOvKey = 16;
 
 // The MIDI note → octave with C0 = 0 (the manual's C0…B9, the catalogue's naming: 60 = C5).
 int octaveOf(int note) noexcept
@@ -46,12 +48,12 @@ void PianoKeyboard::draw(DrawList& dl, const UiContext& ctx, const PianoKeyboard
             const auto fill = mark < 0 ? p.text1 : (mark == 0 ? m.colour : theme::withOpacity(m.colour, 0.6f));
             dl.fill({x, kKeyY, kWhiteW, kWhiteH}, fill, tk::radiusS);
             std::snprintf(text, sizeof text, "%s%d", kWhiteNames[i], octave);
-            dl.text(x + 42, 470, Align::Centre, TextStyleId::Caption, p.onAccent, text);
+            dl.text(x + 42, kWhiteBottom - 18, Align::Centre, TextStyleId::Caption, p.onAccent, text);
             if (mark >= 0)
             {
-                dl.fill({x + 30, 412, 24, 24}, p.bg, tk::radiusXs);
+                dl.fill({x + 30, kWhiteBottom - 76, 24, 24}, p.bg, tk::radiusXs);
                 std::snprintf(text, sizeof text, "%d", mark + 1);
-                dl.text(x + 42, 425, Align::Centre, TextStyleId::Label, p.text1, text);
+                dl.text(x + 42, kWhiteBottom - 63, Align::Centre, TextStyleId::Label, p.text1, text);
             }
             if (mark == 0 && m.locked)
                 dl.stroke({x - 1, kKeyY - 1, kWhiteW + 2, kWhiteH + 2}, p.mod, 1.5f, tk::radiusS);
@@ -80,7 +82,7 @@ void PianoKeyboard::draw(DrawList& dl, const UiContext& ctx, const PianoKeyboard
     for (int o = 0; o < 10; ++o)
     {
         std::snprintf(text, sizeof text, "C%d", o);
-        dl.text(kOvX + static_cast<float>(o) * 7 * kOvKey + 2, 512, Align::Left, TextStyleId::Caption, p.text3, text);
+        dl.text(kOvX + static_cast<float>(o) * 7 * kOvKey + 2, kOvY - 12, Align::Left, TextStyleId::Caption, p.text3, text);
     }
     const int note = m.notes[0];
     const int noteWhite = note >= 0 && kWhiteOf[note % 12] >= 0 ? octaveOf(note) * 7 + kWhiteOf[note % 12] : -1;
@@ -95,8 +97,8 @@ void PianoKeyboard::draw(DrawList& dl, const UiContext& ctx, const PianoKeyboard
         }
     const float fx = kOvX + static_cast<float>(m.firstOctave * 7) * kOvKey;
     dl.stroke({fx - 4, kOvY - 6, 14 * kOvKey + 6, 56}, p.text1, 2, tk::radiusXs);
-    dl.text(fx - 16, 592, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xB9");
-    dl.text(fx + 14 * kOvKey + 12, 592, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xBA");
+    dl.text(fx - 16, kOvY + 68, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xB9");
+    dl.text(fx + 14 * kOvKey + 12, kOvY + 68, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xBA");
 }
 
 int PianoKeyboard::noteAt(const PianoKeyboardModel& m, float x, float y) noexcept

@@ -1,7 +1,8 @@
 // The EffectPanel's visual zone (UID-834/835; v1 screens/effects/visuals): every visual kind an effect names draws in
-// the zone (32, 336, 1216 × 152); "none" leaves it empty; the live parts read view "fx.live". The renderers are v1's
+// the zone (fxvis::kZone: 1216 × 152 at x 32, centred above the knob row); "none" leaves it empty; the live parts read view "fx.live". The renderers are v1's
 // (their DrawLists are v1's command for command); this checks the panel feeds them.
 #include "gui/screens/effects/FxView.h"
+#include "gui/screens/effects/visuals/VisualModel.h"
 #include "snapshot/Fixture.h"
 
 #include <catch_amalgamated.hpp>
@@ -10,7 +11,7 @@
 
 namespace
 {
-constexpr gui::RectF kZone {32, 336, 1216, 152};
+constexpr gui::RectF kZone = gui::screens::fxvis::kZone;
 
 bool inZone(const gui::DrawCmd& c) noexcept
 {

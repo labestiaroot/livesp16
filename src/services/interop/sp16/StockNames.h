@@ -43,6 +43,22 @@ inline constexpr ModRow kModRows[] = {
     {model::EffectType::Off, -1},            {model::EffectType::Ducker, 5},
 };
 
+// Stock LFO destination ids of the track parameters (FW fn_00039470, the list at 0x00f58d20; 0 = NONE).
+struct LfoDest
+{
+    int id;
+    std::string_view key;
+};
+inline constexpr LfoDest kLfoDests[] = {
+    {10, "playback.pitch"}, {11, "playback.start"}, {12, "playback.loopStart"}, {13, "playback.length"},
+    {20, "env.velocity"},   {21, "env.attack"},     {22, "env.hold"},           {23, "env.release"},
+    {30, "track.volume"},   {31, "track.pan"},      {32, "send.amount"},        {1000, "midi.velocity"},
+    {1001, "midi.length"},  {1020, "midi.pitchBend"}, {1021, "midi.aftertouch"}, {1022, "midi.cc1.p3"},
+    {1023, "midi.cc1.p4"},  {1024, "midi.cc1.p5"},  {1025, "midi.cc1.p6"},      {1040, "midi.cc2.p1"},
+    {1041, "midi.cc2.p2"},  {1042, "midi.cc2.p3"},  {1043, "midi.cc2.p4"},      {1044, "midi.cc2.p5"},
+    {1045, "midi.cc2.p6"},
+};
+
 // ── enum tables ──────────────────────────────────────────────────────────────────────────────────────────────────
 template <typename E>
 struct Name

@@ -1,5 +1,6 @@
 // File primitives that std::filesystem does not give: durability (sync a file or a directory entry), atomic
-// replacement, free space, read-only mapping. services/store/AtomicWriter builds crash-safe saves on these.
+// replacement, free space, read-only mapping, a folder lock. services/store/AtomicWriter builds crash-safe saves on
+// these.
 #pragma once
 
 #include "base/Result.h"
@@ -27,6 +28,28 @@ Result<std::uint64_t> freeBytes(const std::string& path);
 bool syncStdioFile(std::FILE* f) noexcept;
 // The file-system type holding `path` ("vfat", "ext4", "tmpfs", …), from the mount table.
 std::string fileSystemType(const std::string& path);
+
+// An exclusive advisory lock on a folder (flock of the folder itself: no lock file is left on the medium), held until
+// the object goes. Advisory: it orders the programs that take it (another app writing the same shared folder), not
+// others. acquire() fails at once while another holder has it ("The folder is in use"). On a file system without
+// locks (some network and FUSE mounts) it succeeds without one: held() is false and nothing is ordered.
+class FolderLock
+{
+public:
+    FolderLock() noexcept = default;
+    ~FolderLock();
+    FolderLock(const FolderLock&) = delete;
+    FolderLock& operator= (const FolderLock&) = delete;
+    FolderLock(FolderLock&& o) noexcept;
+    FolderLock& operator= (FolderLock&& o) noexcept;
+
+    static Result<FolderLock> acquire(const std::string& folder);
+    bool held() const noexcept { return fd_ >= 0 && locked_; }
+
+private:
+    int fd_ = -1;
+    bool locked_ = false;
+};
 
 // A read-only memory map of a whole file (sample loading, large stock projects).
 class MappedFile

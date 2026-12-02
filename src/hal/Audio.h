@@ -8,6 +8,8 @@
 
 #include "base/Result.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -111,6 +113,39 @@ struct AudioStats
     float load = 0.0f;                    // fraction of the period spent in process()
 };
 
+// A period thread's DSP load: the time spent in the callback against the real time of the periods it rendered. last()
+// is the latest period alone; take() is the average since the previous take, what a DSP meter shows. A single period
+// may run past its slot without a crack, since the device queues several periods (3 by default): only a load that
+// stays above 100 % drains the queue. One writer (the period thread), one reader for take() (the message thread).
+class LoadMeter
+{
+public:
+    void record(std::int64_t spentNs, std::int64_t periodNs) noexcept // [rt] once per period
+    {
+        if (periodNs <= 0)
+            return;
+        spentNs = std::max<std::int64_t>(spentNs, 0);
+        last_.store(static_cast<std::uint32_t>(std::min<std::int64_t>(spentNs * 1000 / periodNs, 10000)),
+                    std::memory_order_relaxed);
+        spentNs_.fetch_add(static_cast<std::uint64_t>(spentNs), std::memory_order_relaxed);
+        periodNs_.fetch_add(static_cast<std::uint64_t>(periodNs), std::memory_order_relaxed);
+    }
+    float last() const noexcept { return static_cast<float>(last_.load(std::memory_order_relaxed)) / 1000.0f; } // [any]
+    // The average load since the previous call (1 = the callback ran for the whole time), then a new window; -1 = no
+    // period ran. The two sums are taken one after the other: a period recorded in between is split across two
+    // windows, one period's worth of error in hundreds.
+    float take() noexcept // [message]
+    {
+        const std::uint64_t spent = spentNs_.exchange(0, std::memory_order_relaxed);
+        const std::uint64_t period = periodNs_.exchange(0, std::memory_order_relaxed);
+        return period == 0 ? -1.0f : static_cast<float>(static_cast<double>(spent) / static_cast<double>(period));
+    }
+
+private:
+    std::atomic<std::uint32_t> last_ {0}; // permille
+    std::atomic<std::uint64_t> spentNs_ {0}, periodNs_ {0}; // since the last take
+};
+
 class AudioDevice
 {
 public:
@@ -122,6 +157,8 @@ public:
     virtual base::Result<void> start(AudioCallback& callback) = 0;            // [message]
     virtual void stop() = 0;                                                  // [message] joins the period thread
     virtual AudioStats stats() const noexcept = 0;                            // [any]
+    // The average DSP load since the previous call (LoadMeter::take), -1 = unknown or no period. [message] one reader
+    virtual float takeLoad() noexcept { return -1.0f; }
     virtual bool lost() const noexcept = 0;                                   // [any] unplugged or fatal error
     virtual AnalogLoop* analogLoop() noexcept { return nullptr; }             // the unit's filter loop
 };
@@ -143,7 +180,7 @@ class AnalogLoop
 {
 public:
     virtual ~AnalogLoop() = default;
-    virtual void setRouting(bool viaFilter) = 0;
+    virtual void selectLoop() = 0; // the board's filter on the send / return loop (its normal position)
     virtual void setLimiter(bool on) = 0;
     virtual void setHighpassCv(std::uint16_t value12bit) = 0;
 };

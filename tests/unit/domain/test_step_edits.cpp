@@ -96,17 +96,6 @@ TEST_CASE("domain: CLEAR TRIGGERS and QUANTIZE on masked steps, one undo step ea
     CHECK(bus.project().scenes[1].patterns[2] == before);
 }
 
-TEST_CASE("domain: STEP entry sets a trigger of the entry type and clears a set one", "[domain]")
-{
-    edit::CommandBus bus;
-    CHECK(domain::toggleStep(bus, kAt, 20, model::Trig::Half));
-    CHECK(bus.project().scenes[1].patterns[2].cells[5][20].trig == model::Trig::Half);
-    CHECK_FALSE(domain::toggleStep(bus, kAt, 20, model::Trig::Half));
-    CHECK(bus.project().scenes[1].patterns[2].cells[5][20].empty());
-    REQUIRE(bus.undo());
-    CHECK(bus.project().scenes[1].patterns[2].cells[5][20].trig == model::Trig::Half);
-}
-
 TEST_CASE("domain: MOTION clears a step's lock, a lane, or every lane of the track", "[domain]")
 {
     edit::CommandBus bus;

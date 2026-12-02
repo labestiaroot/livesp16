@@ -215,6 +215,7 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     writeText(doc.projectsDir() / "Basic.sixteen" / "meta.json", R"({ "format": { "name": "sixteen-project" } })");
     writeText(doc.projectsDir() / "Basic.sixteen" / "project.json",
               R"({ "settings": {}, "origin": { "format": "sp16-prj", "file": "Basic.prj", "importer": 2 } })");
+    const bool caseInsensitive = fs::exists(doc.projectsDir() / "BASIC.sixteen");
     writeText(doc.projectsDir() / "Mine.sixteen" / "project.json", R"({ "settings": {} })");
 
     auto rows = src.list(gui::screens::ProjectSort::Name);
@@ -241,13 +242,13 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     open(prjRow); // the .PRJ extension in capitals is still a stock project, not "Project not found"
     INFO(why);
     REQUIRE(ok);
-    CHECK(src.currentName() == "BASIC");
+    CHECK(src.currentName() == (caseInsensitive ? "BASIC 2" : "BASIC"));
     CHECK(doc.bus().project().settings.tempo == 133);
 
     open(v1Row); // was "This is not a project (no manifest)": now its stock source is imported again
     INFO(why);
     REQUIRE(ok);
-    CHECK(src.currentName() == "Basic 2"); // the v1 bundle keeps its folder (v1 still opens it)
+    CHECK(src.currentName() == (caseInsensitive ? "Basic 3" : "Basic 2")); // the v1 bundle keeps its folder (v1 still opens it)
     CHECK(doc.bus().project().settings.tempo == 133);
     CHECK(fs::is_regular_file(doc.projectsDir() / "Basic.sixteen" / "project.json"));
 

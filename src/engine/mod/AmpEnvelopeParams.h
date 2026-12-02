@@ -27,7 +27,7 @@ struct AmpEnvParams // [scene][track] block; parameter-change target
 
 enum class AmpEnvField : std::uint8_t
 {
-    Velocity,          // env.velocity   0–127 (GainLaw index: the envelope's maximum level, ENV-005)
+    Velocity,          // env.velocity   0–127 (the envelope's maximum level: AmpEnvTables::velocityLevel)
     Attack,            // env.attack     0–127
     Hold,              // env.hold       0–128 (128 = INFINITY)
     Release,           // env.release    0–128 (128 = INFINITY)

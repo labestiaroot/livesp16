@@ -1,9 +1,9 @@
 // StepRuler (screens/sequence.md "Layout"; UID-752, UID-755): the micro-timing ruler of the SEQUENCE screen under the
 // StepGrid, drawn from the same StepGridModel.
-// 64, 376, 1152 × 64, base line y 440: 16 × 24 sub-ticks (half-step ticks 10 tall), step ticks 22 tall
+// 64, 400, 1152 × 64, base line y 464 (48 above the StepGrid panel's bottom): 16 × 24 sub-ticks (half-step ticks 10 tall), step ticks 22 tall
 //     text-3, beat ticks 40 tall border-strong; each trigger a 3 × 60 mark at its offset (FULL track colour, HALF 50 %,
 //     PARAM outline) with its retrigger repeats (2 × 36) at RETRIGGER SPD spacing; target marks boxed 1.5 lpx accent,
-//     flashing at 2 Hz; beat labels `b.1` … `b.4` at y 466.
+//     flashing at 2 Hz; beat labels `b.1` … `b.4` at y 490.
 // No allocation in build.
 #pragma once
 
@@ -14,7 +14,7 @@ namespace gui
 class StepRuler final : public Widget
 {
 public:
-    static constexpr float kX0 = 64, kW = 1152, kBase = 440, kTop = 376;
+    static constexpr float kX0 = 64, kW = 1152, kBase = StepGrid::kPanel.y + StepGrid::kPanel.h - 48, kTop = kBase - 64;
     // RETRIGGER SPD values as a fraction of a step (enumerations.md: 1/8, 1/6, 1/4, 1/3, 1/2, 1 step).
     static constexpr float kRetrigSteps[] = {1.0f / 8, 1.0f / 6, 1.0f / 4, 1.0f / 3, 1.0f / 2, 1.0f};
     // x of a trigger mark of step n (1–16) at `offset24`.

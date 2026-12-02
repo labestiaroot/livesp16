@@ -5,9 +5,9 @@
 // one CommandGroup labelled "RECORD" — one undo step (EDT-U3), the one SHIFT + REC undoes (A p.23, p.89). The pass
 // closes when the transport stops or REC goes off (update()).
 //
-//   RecordedHit   the step's cell: FULL, the hit's velocity, its offset (−23…+23 of 1/24 step); a pitched hit on a
-//                 sample track also locks PITCH to the track's pitch + the semitones played (SEQ-041: the step replays
-//                 what was heard)
+//   RecordedHit   the step's cell: FULL, the hit's velocity, its offset (−23…+23 of 1/24 step); a pitched hit locks
+//                 PITCH to the track's pitch + the semitones played on a sample track, NOTE to NOTE 1 + the semitones
+//                 on a MIDI / AS-1 track (SEQ-041: the step replays what was heard)
 //   ErasedStep    the step's trigger is removed (its locks stay)
 //
 // Message thread only.

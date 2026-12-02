@@ -116,7 +116,10 @@ struct HostCallbacks
     static void paramsRequestFlush(const clap_host_t* h) noexcept
     {
         if (auto* i = self(h))
+        {
+            i->flushRequested_.store(true, std::memory_order_release);   // inactive: idle() flushes on the main thread
             i->processRequested_.store(true, std::memory_order_release); // a wake runs process(), which flushes
+        }
     }
 
     // ---- state ----

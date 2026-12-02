@@ -5,11 +5,12 @@
 //   mask        12-bit degree mask, bit i = the scale contains the semitone i above its root; the order is the
 //               manual's SET SCALE list (No. 1–22, Chromatic first) = the scale.type enum labels (params)
 //   pad         0–15, pad 1 (index 0) bottom-left = the root, rising to the top-right (PAD-013)
-//   window      `windowOffset` / `scalePosition`: the pads cover the scale degrees [16·w, 16·w + 16) (PAD-012,
-//               paging by 16 degrees) — negative windows reach below the root
+//   area        `windowOffset` (sample) / `position` (MIDI): the scale degree pad 1 plays, −24…+12, so the pads cover
+//               the degrees [a, a + 16) of the 52 the SET SCALE map shows (−24…+27; the stock's AREA 0…36 = a + 24,
+//               scalePosition 36…72 = a + 60, FW fn_002c4220 / fn_002c5514)
 //   keyShift    −12…+12 semitones, transposes the root (PAD-011)
 //
-// padSemitones(pad, …) = 12·⌊d / n⌋ + interval[d mod n] + keyShift with d = pad + 16·window and n = degrees of the
+// padSemitones(pad, …) = 12·⌊d / n⌋ + interval[d mod n] + keyShift with d = pad + area and n = degrees of the
 // scale; the voice adds it in cents to the track's pitch (PLY-022). midiPadNote() is the same degree map from a MIDI
 // root note, clamped to 0–127.
 #pragma once
@@ -25,7 +26,8 @@ namespace model::scales
 inline constexpr int kScales = 22;
 inline constexpr int kPads = base::kPads;
 constexpr int kMinKeyShift = -12, kMaxKeyShift = 12;
-constexpr int kMinWindow = -2, kMaxWindow = 2; // ±2 pages of 16 degrees (ours) (the SET SCALE map shows 64 degrees)
+constexpr int kMinWindow = -24, kMaxWindow = 12; // AREA: the degree of pad 1 (the stock's, see above)
+constexpr int kMapDegrees = kMaxWindow + kPads - kMinWindow; // 52: the SET SCALE map, degrees kMinWindow…
 
 // The manual's SET SCALE list ("Selection of scale"); test_scales pins the order, names and notes.
 constexpr std::uint16_t maskOf(std::initializer_list<int> semitones) noexcept
@@ -98,7 +100,7 @@ constexpr int clampInt(int v, int lo, int hi) noexcept { return v < lo ? lo : (v
 // PAD-011…013: the semitone offset pad `pad` (0–15) plays in SCALE pad mode.
 constexpr int padSemitones(int pad, std::uint16_t scaleMask, int keyShift, int windowOffset) noexcept
 {
-    const int d = clampInt(pad, 0, kPads - 1) + kPads * clampInt(windowOffset, kMinWindow, kMaxWindow);
+    const int d = clampInt(pad, 0, kPads - 1) + clampInt(windowOffset, kMinWindow, kMaxWindow);
     return degreeSemitones(d, scaleMask) + clampInt(keyShift, kMinKeyShift, kMaxKeyShift);
 }
 
@@ -106,7 +108,7 @@ constexpr int padSemitones(int pad, std::uint16_t scaleMask, int keyShift, int w
 constexpr bool isRootPad(int pad, std::uint16_t scaleMask, int windowOffset) noexcept
 {
     const int n = degreeCount(scaleMask);
-    const int d = clampInt(pad, 0, kPads - 1) + kPads * clampInt(windowOffset, kMinWindow, kMaxWindow);
+    const int d = clampInt(pad, 0, kPads - 1) + clampInt(windowOffset, kMinWindow, kMaxWindow);
     return ((d % n) + n) % n == 0;
 }
 
@@ -125,10 +127,10 @@ constexpr int degreeOf(int semitones, std::uint16_t mask) noexcept
     return octave * degreeCount(mask) + index;
 }
 
-// PAD-020: the MIDI note pad `pad` plays on a MIDI track (root note 0–127, scale position = window), 0–127.
+// PAD-020: the MIDI note pad `pad` plays on a MIDI track (root note 0–127, scale position = area), 0–127.
 constexpr int midiPadNote(int pad, std::uint16_t scaleMask, int rootNote, int scalePosition) noexcept
 {
-    const int d = clampInt(pad, 0, kPads - 1) + kPads * clampInt(scalePosition, kMinWindow, kMaxWindow);
+    const int d = clampInt(pad, 0, kPads - 1) + clampInt(scalePosition, kMinWindow, kMaxWindow);
     return clampInt(clampInt(rootNote, 0, 127) + degreeSemitones(d, scaleMask), 0, 127);
 }
 
@@ -146,5 +148,5 @@ static_assert(degreeCount(kScaleMasks[0]) == 12 && degreeCount(kScaleMasks[1]) =
               kScaleMasks[19] == maskOf({0, 2, 3, 5, 7, 9, 11}));
 static_assert(degreeOf(12, kScaleMasks[1]) == 7 && degreeOf(-1, kScaleMasks[1]) == -1 && degreeOf(1, kScaleMasks[1]) == kNoDegree);
 static_assert(padSemitones(0, kScaleMasks[0], 0, 0) == 0 && padSemitones(15, kScaleMasks[0], 0, 0) == 15);
-static_assert(padSemitones(7, kScaleMasks[1], 0, 0) == 12 && padSemitones(0, kScaleMasks[1], 0, -1) == -27); // degree −16 = 3 octaves down + 6th
+static_assert(padSemitones(7, kScaleMasks[1], 0, 0) == 12 && padSemitones(0, kScaleMasks[1], 0, -16) == -27); // degree −16 = 3 octaves down + 6th
 } // namespace model::scales

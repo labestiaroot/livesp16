@@ -214,7 +214,7 @@ private:
     {
         const float x = touch::x(e), y = touch::y(e);
         const auto m = model();
-        constexpr RectF plot {232, 152, 944, 360};
+        constexpr RectF plot {232, L::editorY, 944, L::editorH};
         if (e.value == touch::kUp)
         {
             drag_ = -1;

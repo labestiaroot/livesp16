@@ -29,6 +29,7 @@ public:
     base::Result<void> start(hal::AudioCallback& callback) override;
     void stop() override;
     hal::AudioStats stats() const noexcept override;
+    float takeLoad() noexcept override { return load_.take(); }
     bool lost() const noexcept override { return lost_.load(std::memory_order_relaxed); }
 
     std::uint64_t latePeriods() const noexcept { return late_.load(std::memory_order_relaxed); }
@@ -58,6 +59,6 @@ private:
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, lost_ {false};
     std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, late_ {0};
-    std::atomic<std::uint32_t> loadPermille_ {0};
+    hal::LoadMeter load_;
 };
 } // namespace platform::shared

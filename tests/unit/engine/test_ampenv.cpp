@@ -3,7 +3,6 @@
 // Thru, sample-accurate frames, SoA bank = single envelopes, real-time safety.
 #include "AmpEnvHarness.h"
 
-#include "dsp/GainLaw.h"
 #include "base/os/Fpu.h"
 #include "base/rt/RealtimeContract.h"
 #include "engine/mod/AmpEnvelopeBank.h"
@@ -20,6 +19,7 @@ using namespace ampenv_test;
 using engine::mod::AmpEnvelope;
 using engine::mod::AmpEnvParams;
 using engine::mod::AmpEnvStage;
+using engine::mod::AmpEnvTables;
 using engine::notes::NoteKind;
 using engine::notes::NoteSource;
 
@@ -49,10 +49,10 @@ double maxStep(const std::vector<float>& g, std::size_t from, std::size_t to)
 }
 } // namespace
 
-TEST_CASE("ampenv.timing: attack 0 / 64 / 127 reach the peak at 0, 132.1 ms and 32 s (± 1 sample)", "[ampenv]")
+TEST_CASE("ampenv.timing: attack 0 / 64 / 127 reach the peak at 0, 1.125 s and 8 s (± 1 sample)", "[ampenv]")
 {
-    const float peak = dsp::GainLaw::gain(127);
-    for (auto [index, seconds] : {std::pair{0, 0.0}, std::pair{64, 0.1321}, std::pair{127, 32.0}})
+    const float peak = AmpEnvTables::velocityLevel(127);
+    for (auto [index, seconds] : {std::pair{0, 0.0}, std::pair{64, 1.125}, std::pair{127, 8.0}})
     {
         INFO("attack index " << index);
         auto env = make(envParams(index, 128, 0));
@@ -80,7 +80,7 @@ TEST_CASE("ampenv.infinity: HOLD = INF and RELEASE = INF never finish", "[ampenv
     render(env, g, static_cast<int>(10.0 * kRate / kBlock));
     CHECK_FALSE(env.finished());
     CHECK(env.stage() == AmpEnvStage::Hold);
-    CHECK(g.back() == dsp::GainLaw::gain(127));
+    CHECK(g.back() == AmpEnvTables::velocityLevel(127));
 
     auto gate = make(envParams(0, 128, 128));
     gate.trigger(hit(0), true);
@@ -89,7 +89,7 @@ TEST_CASE("ampenv.infinity: HOLD = INF and RELEASE = INF never finish", "[ampenv
     render(gate, g, static_cast<int>(5.0 * kRate / kBlock));
     CHECK_FALSE(gate.finished());
     CHECK(gate.stage() == AmpEnvStage::Release);
-    CHECK(g.back() == dsp::GainLaw::gain(127)); // an infinite release stays at the level reached
+    CHECK(g.back() == AmpEnvTables::velocityLevel(127)); // an infinite release stays at the level reached
 
     // hold finite, release INF: same, after the hold
     auto r = make(envParams(0, 40, 128));
@@ -102,7 +102,7 @@ TEST_CASE("ampenv.infinity: HOLD = INF and RELEASE = INF never finish", "[ampenv
 
 TEST_CASE("ampenv.shape: LINEAR and CURVE match their closed forms within 1e-5", "[ampenv]")
 {
-    const double P = static_cast<double>(dsp::GainLaw::gain(127));
+    const double P = static_cast<double>(AmpEnvTables::velocityLevel(127));
     const int ai = 80, hi = 110, ri = 70;
     using model::ampenv::EnvStage;
     const auto Na = framesOf(model::ampenv::envSecondsExact(EnvStage::Attack, ai, false, 120));
@@ -142,16 +142,16 @@ TEST_CASE("ampenv.shape: LINEAR and CURVE match their closed forms within 1e-5",
     }
 }
 
-TEST_CASE("ampenv.shape: a 32 s CURVE attack keeps its closed form (double state, no drift)", "[ampenv]")
+TEST_CASE("ampenv.shape: an 8 s CURVE attack keeps its closed form (double state, no drift)", "[ampenv]")
 {
-    const double P = static_cast<double>(dsp::GainLaw::gain(100)); // 1.0
+    const double P = static_cast<double>(AmpEnvTables::velocityLevel(127)); // 1.0
     auto p = envParams(127, 128, 0, true);
-    p.velocity = 100;
+    p.velocity = 127;
     auto env = make(p);
     env.trigger(hit(0), false);
     std::vector<float> g;
-    render(env, g, static_cast<int>(32.0 * kRate / kBlock) + 2);
-    const auto Na = framesOf(32.0);
+    render(env, g, static_cast<int>(8.0 * kRate / kBlock) + 2);
+    const auto Na = framesOf(8.0);
     const double ra = std::pow(1e-3, 1.0 / static_cast<double>(Na));
     double worst = 0;
     for (std::int64_t k = 0; k < Na - 1; k += 97)
@@ -167,7 +167,7 @@ TEST_CASE("ampenv.retrigger: a FULL restart at 50 % starts from 50 %, no step > 
     {
         INFO("curve " << curve);
         auto p = envParams(90, 128, 0, curve);
-        p.velocity = 100; // peak 1.0
+        p.velocity = 127; // peak 1.0
         auto env = make(p);
         env.trigger(hit(0), false);
         std::vector<float> g;
@@ -183,7 +183,7 @@ TEST_CASE("ampenv.retrigger: a FULL restart at 50 % starts from 50 %, no step > 
     }
     // attack 0 restarting from a level: a 32-frame de-click ramp instead of a step (our choice)
     auto p = envParams(0, 128, 128);
-    p.velocity = 100;
+    p.velocity = 127;
     auto env = make(p);
     env.trigger(hit(0, 64), false);
     std::vector<float> g;
@@ -199,7 +199,7 @@ TEST_CASE("ampenv.retrigger: HALF and retrigger repeats restart only with Retrig
     for (bool retrigger : {false, true})
     {
         INFO("retrigger " << retrigger);
-        auto p = envParams(0, 30, 90);
+        auto p = envParams(0, 2, 30);
         p.retrigger = retrigger;
         auto env = make(p);
         env.trigger(hit(0), false);
@@ -240,7 +240,7 @@ TEST_CASE("ampenv.gate: a GATE release at frame 20 enters the release at frame 2
     render(env, g, 3);
     env.release(20);
     render(env, g, 1);
-    const float peak = dsp::GainLaw::gain(127);
+    const float peak = AmpEnvTables::velocityLevel(127);
     const std::size_t base = 3 * kBlock;
     CHECK(g[base + 19] == peak);
     CHECK(g[base + 20] < peak);
@@ -267,27 +267,38 @@ TEST_CASE("ampenv.gate: a GATE release at frame 20 enters the release at frame 2
     render(zero, g, 2);
     CHECK(g[30] > 0.0f);
     CHECK(g[31] == 0.0f);
-    CHECK(maxStep(g, 0, 64) <= static_cast<double>(dsp::GainLaw::gain(127)) / 32 + 1e-6);
+    CHECK(maxStep(g, 0, 64) <= static_cast<double>(AmpEnvTables::velocityLevel(127)) / 32 + 1e-6);
     CHECK(zero.finished());
 }
 
 TEST_CASE("ampenv.hold: HOLD shorter than ATTACK releases from the level reached at the hold time (ENV-002)",
           "[ampenv]")
 {
-    auto p = envParams(100, 60, 50);
-    p.velocity = 100;
+    auto p = envParams(60, 30, 20);
+    p.velocity = 127;
     auto env = make(p);
     env.trigger(hit(0), false);
     std::vector<float> g;
     render(env, g, 1000);
     using model::ampenv::EnvStage;
-    const auto Na = framesOf(model::ampenv::envSecondsExact(EnvStage::Attack, 100, false, 120));
-    const auto Nh = framesOf(model::ampenv::envSecondsExact(EnvStage::Hold, 60, false, 120));
+    const auto Na = framesOf(model::ampenv::envSecondsExact(EnvStage::Attack, 60, false, 120));
+    const auto Nh = framesOf(model::ampenv::envSecondsExact(EnvStage::Hold, 30, false, 120));
     REQUIRE(Nh < Na);
     const auto top = std::max_element(g.begin(), g.end());
     CHECK(top - g.begin() == Nh - 1);
     CHECK(*top == Catch::Approx(static_cast<double>(Nh) / Na).margin(1e-5));
     CHECK(env.finished());
+}
+
+TEST_CASE("ampenv.velocity: the VELOCITY law: silence at 0, −50 dB at 1, unity at 127, never a boost", "[ampenv]")
+{
+    CHECK(AmpEnvTables::velocityLevel(0) == 0.0f);
+    CHECK(AmpEnvTables::velocityLevel(1) == Catch::Approx(0.0031622776).epsilon(1e-6));
+    CHECK(AmpEnvTables::velocityLevel(8) == Catch::Approx(0.0101622776).epsilon(1e-6));
+    CHECK(AmpEnvTables::velocityLevel(64) == Catch::Approx(0.0581622776 + 45 * 0.008720719).epsilon(1e-6));
+    CHECK(AmpEnvTables::velocityLevel(127) == 1.0f);
+    for (int v = 1; v <= 127; ++v)
+        CHECK(AmpEnvTables::velocityLevel(v) > AmpEnvTables::velocityLevel(v - 1));
 }
 
 TEST_CASE("ampenv.velocity: VELOCITY is the ceiling, scaled by (vel/127)² when sensitive (ENV-005, PLY-041)",
@@ -300,21 +311,21 @@ TEST_CASE("ampenv.velocity: VELOCITY is the ceiling, scaled by (vel/127)² when 
     std::vector<float> g;
     render(env, g, 1);
     CHECK(g[10] ==
-          Catch::Approx(static_cast<double>(dsp::GainLaw::gain(127)) * (64.0 / 127) * (64.0 / 127)).epsilon(1e-6));
+          Catch::Approx(static_cast<double>(AmpEnvTables::velocityLevel(127)) * (64.0 / 127) * (64.0 / 127)).epsilon(1e-6));
     p.velocitySensitive = false;
     p.velocity = 90;
     auto fixed = make(p);
     fixed.trigger(hit(0, 64), false);
     g.clear();
     render(fixed, g, 1);
-    CHECK(g[10] == dsp::GainLaw::gain(90));
+    CHECK(g[10] == AmpEnvTables::velocityLevel(90));
 }
 
 TEST_CASE("ampenv.sync: SYNC lengths follow the tempo given to setParams (ENV-003)", "[ampenv]")
 {
-    auto p = envParams(72, 128, 0); // 1/4
+    auto p = envParams(20, 128, 0); // one unit: a 1/16 note
     p.sync = true;
-    p.velocity = 100;
+    p.velocity = 127;
     for (double bpm : {120.0, 90.0})
     {
         INFO("bpm " << bpm);
@@ -322,7 +333,7 @@ TEST_CASE("ampenv.sync: SYNC lengths follow the tempo given to setParams (ENV-00
         env.trigger(hit(0), false);
         std::vector<float> g;
         render(env, g, static_cast<int>(kRate / kBlock) + 2);
-        CHECK(std::llabs(firstAt(g, 1.0f) + 1 - framesOf(60.0 / bpm)) <= 1);
+        CHECK(std::llabs(firstAt(g, 1.0f) + 1 - framesOf(15.0 / bpm)) <= 1);
     }
 }
 
@@ -358,7 +369,7 @@ TEST_CASE("ampenv.bypass: a BYPASS flip applies to the sounding note with the 2 
     const auto ramp = framesOf(0.002);
     auto p = envParams(0, 128, 0); // one shot, HOLD INF
     p.velocity = 80;
-    const float peak = dsp::GainLaw::gain(80);
+    const float peak = AmpEnvTables::velocityLevel(80);
     REQUIRE(peak < 0.9f);
     auto env = make(p);
     env.trigger(hit(0), false);
@@ -440,7 +451,7 @@ TEST_CASE("ampenv.kill: 64-frame de-click to 0, then finished", "[ampenv]")
     render(env, g, 1);
     env.kill(8);
     render(env, g, 2);
-    CHECK(g[64 + 7] == dsp::GainLaw::gain(127));
+    CHECK(g[64 + 7] == AmpEnvTables::velocityLevel(127));
     CHECK(g[64 + 8 + 62] > 0.0f);
     CHECK(g[64 + 8 + 63] == 0.0f);
     CHECK(env.finished());
@@ -456,26 +467,26 @@ TEST_CASE("ampenv.locks: velocity/attack/hold/release locks apply at the trigger
           "[ampenv]")
 {
     float values[35] = {};
-    values[11] = 100; // velocity → gain 1.0
-    values[12] = 64;  // attack 132 ms
+    values[11] = 127; // velocity → gain 1.0
+    values[12] = 30;  // attack 2 units = 250 ms
     values[13] = 128; // hold INF
     values[14] = 30;
     engine::notes::LockSet locks;
     locks.mask = (1ull << 11) | (1ull << 12) | (1ull << 13) | (1ull << 14);
     locks.values = values;
-    auto env = make(envParams(0, 10, 0)); // base: instant attack, short hold
+    auto env = make(envParams(0, 1, 0)); // base: instant attack, short hold
     env.trigger(hit(0, 127, NoteKind::On, NoteSource::Sequencer, 0, &locks), false);
     std::vector<float> g;
     render(env, g, 400);
-    CHECK(std::llabs(firstAt(g, 1.0f) + 1 - framesOf(0.1321)) <= 2);
+    CHECK(std::llabs(firstAt(g, 1.0f) + 1 - framesOf(0.25)) <= 2);
     CHECK(env.stage() == AmpEnvStage::Hold);
     env.trigger(hit(0), false); // no locks: back to the base values (attack 0 from a level: the 32-frame de-click)
     g.clear();
     render(env, g, 1);
-    CHECK(g[31] == dsp::GainLaw::gain(127));
+    CHECK(g[31] == AmpEnvTables::velocityLevel(127));
     CHECK(env.stage() == AmpEnvStage::Hold);
-    render(env, g, 3);
-    CHECK(env.finished()); // base hold 10 and release 0 are back as well
+    render(env, g, 8);
+    CHECK(env.finished()); // base hold 1 and release 0 are back as well
 }
 
 TEST_CASE("ampenv.frames: events are sample-accurate inside the block", "[ampenv]")
@@ -486,7 +497,7 @@ TEST_CASE("ampenv.frames: events are sample-accurate inside the block", "[ampenv
     render(env, g, 1);
     for (int i = 0; i < 37; ++i)
         CHECK(g[static_cast<std::size_t>(i)] == 0.0f);
-    CHECK(g[37] == dsp::GainLaw::gain(127));
+    CHECK(g[37] == AmpEnvTables::velocityLevel(127));
     CHECK_FALSE(env.finished());
     // a trigger is pending until its block is processed: not finished
     auto fresh = make(envParams(0, 0, 0));

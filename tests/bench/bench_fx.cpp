@@ -7,6 +7,7 @@
 //   fx_<id>_<slot>           the same effect through its FxProcessor in each slot kind it allows (shell included):
 //                            the 9× envelope of v1 (insert / master ≤ 8 k, Send Delay ≤ 12 k, Reverb ≤ 40 k)
 //   fx_reverb_16             16 Reverb instances (the worst case a scene can ask: not reachable, one Send slot), ref.
+//   fx_delay[Bus]_<mode>_sweep  the delays with TIME turning every block, DIGITAL or TAPE (v1's, tests/bench/fx/)
 //   fx_bank_idle             the engine's FX slot bank with every slot Off (the common case)
 #include "bench/harness/Bench.h"
 
@@ -17,6 +18,8 @@
 #include "engine/fx/FxSlotBank.h"
 #include "fx/EffectRegistry.h"
 #include "fx/FxProcessor.h"
+#include "fx/effects/InsertDelay.h"
+#include "fx/effects/SendDelay.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace
@@ -98,6 +102,46 @@ double effectBudget(std::string_view id)
 const char* slotName(::fx::SlotKind k)
 {
     return k == ::fx::SlotKind::Insert ? "insert" : (k == ::fx::SlotKind::Send ? "send" : "master");
+}
+
+// v1's delay sweeps (tests/bench/fx/delay.cpp, delayBus.cpp): its worst cases with TIME turning every block, so
+// DIGITAL keeps crossfading taps and TAPE keeps its read head moving (and colours the loop). Insert Delay: 1000 ms,
+// feedback 0.9, the hi-cut gliding. Send Delay: 4000 ms, spread 0.5, both filters gliding, the spread ramping every
+// 256 blocks.
+template <class E> void delaySweep(bench::State& state, bool tape)
+{
+    constexpr bool bus = std::is_same_v<E, ::fx::SendDelay>;
+    alignas(16) float l[N], r[N], inL[N], inR[N];
+    for (int i = 0; i < N; ++i) // the stimulus, copied in every block
+    {
+        inL[i] = 0.5f * std::sin(0.05f * static_cast<float>(i));
+        inR[i] = 0.4f * std::cos(0.031f * static_cast<float>(i));
+    }
+    const auto ctx = context();
+    auto e = std::make_unique<E>();
+    e->prepare(44100.0, N);
+    constexpr float kInsert[6] = {1.0f, 0.9f, 0.3f, 0.0f, 0.0f, 1.0f}, kBus[6] = {1.0f, 0.8f, 0.3f, 0.4f, 0.5f, 1.0f};
+    for (int k = 0; k < 6; ++k)
+        e->setParam(k, bus ? kBus[k] : kInsert[k]);
+    e->setOption(E::kOptMode, tape ? 1 : 0);
+    e->reset();
+    int iter = 0;
+    state.run([&] {
+        ++iter;
+        e->setParam(0, static_cast<float>(iter & 255) / 255.0f);
+        if ((iter & 63) == 0)
+        {
+            e->setParam(2, (iter & 64) != 0 ? 0.8f : 0.3f);
+            if (bus)
+                e->setParam(3, (iter & 64) != 0 ? 0.1f : 0.4f);
+        }
+        if (bus && (iter & 255) == 0)
+            e->setParam(4, (iter & 256) != 0 ? 0.6f : 0.5f);
+        std::memcpy(l, inL, sizeof l);
+        std::memcpy(r, inR, sizeof r);
+        e->process(l, r, ctx);
+        bench::doNotOptimize(l[3]);
+    });
 }
 } // namespace
 
@@ -253,6 +297,26 @@ BENCH(fx_effects_off_insert, 200)
         bench::doNotOptimize(b.l[3]);
     });
     std::printf("BENCH fx_effects: %d processor benches above; the line below is an Off insert\n", timed);
+}
+
+BENCH(fx_delay_digital_sweep, 6000)
+{
+    delaySweep<::fx::InsertDelay>(state, false);
+}
+
+BENCH(fx_delay_tape_sweep, 6000)
+{
+    delaySweep<::fx::InsertDelay>(state, true);
+}
+
+BENCH(fx_delayBus_digital_sweep, 9000)
+{
+    delaySweep<::fx::SendDelay>(state, false);
+}
+
+BENCH(fx_delayBus_tape_sweep, 9000)
+{
+    delaySweep<::fx::SendDelay>(state, true);
 }
 
 BENCH(fx_bank_idle, 2000)

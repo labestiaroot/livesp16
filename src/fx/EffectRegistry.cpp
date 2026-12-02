@@ -21,6 +21,7 @@ EffectRegistry& EffectRegistry::builtin()
         r.add(effects::kNoneEffect);
         r.add(effects::kParametricEqEffect);
         r.add(effects::kPhaserEffect);
+        r.add(effects::kPluginEffect);
         r.add(effects::kReverbEffect);
         r.add(effects::kSendDelayEffect);
         r.add(effects::kVintagePitchEffect);

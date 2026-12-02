@@ -144,7 +144,7 @@ def track(t):
                                  ("stepShiftArea", P.I(1)), ("transpose", P.I(0))]),
         P.Node("SliceData", [("grids", P.A([])), ("nGrids", P.I(16)), ("windowOffset", P.I(0))]),
         P.Node("ScaleSetting", [("scaleType", P.I(0)), ("keyShift", P.I(0)), ("windowOffset", P.I(0))]),
-        P.Node("ScaleSettingMidi", [("scaleTypeMidi", P.I(0)), ("scalePosition", P.I(0)), ("rootNote", P.I(60))]),
+        P.Node("ScaleSettingMidi", [("scaleTypeMidi", P.I(0)), ("scalePosition", P.I(60)), ("rootNote", P.I(60))]),
         rename(fx(), "InsertFx0"), rename(fx(), "InsertFx1"),
         P.Node("SendData", [("sendChannel", P.I(0)), ("sendAmount", P.I(0))]),
         P.Node("LfoData", [("speed", P.D(21.0)), ("depth", P.I(0)), ("phaseOffset", P.I(0)), ("destination", P.I(0)),

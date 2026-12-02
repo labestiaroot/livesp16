@@ -12,6 +12,7 @@
 // value per cycle from the restart), unsmoothed. Message thread; no allocation after construction.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <array>
@@ -35,7 +36,8 @@ struct LfoView
 class LfoGraph final : public Widget
 {
 public:
-    static constexpr RectF kPanel{224, 152, 1040, 456}, kPlot{248, 176, 992, 392};
+    static constexpr RectF kPanel{224, layout::contentTop, 1040, layout::contentH},
+        kPlot{248, kPanel.y + 24, 992, kPanel.h - 64};
     static constexpr int kColumns = 496; // 2 lpx columns across the plot
     static constexpr float kWindowSeconds = 4.0f, kWindowQuarters = 8.0f; // free 4 s, SYNC 2 bars
 

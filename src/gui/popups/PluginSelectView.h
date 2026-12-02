@@ -23,6 +23,6 @@ struct PluginSelectView
     int current = -1;                      // the selected track's plug-in in `plugins`; −1 = none (or not installed)
     std::string_view currentName;          // the selected track's plug-in name ("" = none), also when not installed
     bool scanning = false;                 // the scan is still running: the list may grow
-    std::string_view folder;               // where to put .clap files ("<data>/Plugins")
+    std::string_view folder;               // where to put .clap files ("<shared>/Plugins")
 };
 } // namespace gui::popups

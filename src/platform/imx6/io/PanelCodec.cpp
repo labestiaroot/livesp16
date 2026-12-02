@@ -225,9 +225,9 @@ void TxFrame::setRgb(int channel, std::uint8_t r, std::uint8_t g, std::uint8_t b
     if (channel < 0 || channel >= kRgbChannels)
         return;
     auto* p = bytes_.data() + rgbOffset(channel);
-    p[0] = r;
-    p[1] = g;
-    p[2] = b;
+    p[0] = static_cast<std::uint8_t>(std::min<int>(r, kRgbFullScale));
+    p[1] = static_cast<std::uint8_t>(std::min<int>(g, kRgbFullScale));
+    p[2] = static_cast<std::uint8_t>(std::min<int>(b, kRgbFullScale));
 }
 
 void TxFrame::setMono(int channel, bool lit, bool dim) noexcept
@@ -273,10 +273,15 @@ void TxFrame::setHardMute(bool on) noexcept
     b = static_cast<std::uint8_t>(on ? b | 1u : b & ~1u);
 }
 
+void TxFrame::setBrightness(std::uint8_t level1to4) noexcept
+{
+    brightness_ = static_cast<std::uint8_t>(std::clamp<int>(level1to4, 1, 4));
+}
+
 void TxFrame::finish() noexcept
 {
     bytes_[0] = kTxHeader;
-    bytes_[kTxBrightnessOffset] = 4;
+    bytes_[kTxBrightnessOffset] = static_cast<std::uint8_t>(std::clamp<int>(brightness_, 1, 4));
     bytes_[kTxMarkerOffset] = kTxMarker;
     sealFrame(bytes_.data());
 }

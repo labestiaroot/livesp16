@@ -7,6 +7,7 @@
 // 0.6 ms). Static drawing over a model; no state, no allocation.
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <span>
@@ -22,7 +23,7 @@ struct DataColumn
 
 struct DataTableModel
 {
-    RectF panel {224, 152, 936, 456};
+    RectF panel {224, layout::contentTop, 936, layout::contentH};
     std::span<const DataColumn> columns {};
     int rows = 0;          // data rows (the terminal row, when present, is row `rows`)
     bool terminal = false; // a terminal row after the data rows

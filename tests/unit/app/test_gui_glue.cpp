@@ -1,13 +1,16 @@
 // The application's GUI glue: the UTILITY settings store (defaults, persistence, unknown keys), the ParamSource over the
 // command bus (catalogue reads, undoable writes, the settings fallback) and the HOME summaries from the model.
+#include "app/GuiHost.h"
 #include "app/ModelParamSource.h"
 #include "app/SettingsValues.h"
 #include "app/UiSync.h"
 
 #include "edit/CommandBus.h"
+#include "gui/core/Shell.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "model/Project.h"
+#include "platform/shared/display/MemorySurface.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -190,4 +193,51 @@ TEST_CASE("fillUiState: a THRU track whose SOURCE the running devices lack is mi
     app::fillUiState(st, p, nullptr, &inputs);
     CHECK(st.tracks[2].missing);
     CHECK_FALSE(st.tracks[3].missing);
+}
+
+TEST_CASE("SettingsValues: ui.showDsp exposes OFF / DSP / CPU / BOTH (0..3)")
+{
+    app::SettingsValues settings;
+    const auto* spec = settings.spec("ui.showDsp");
+    REQUIRE(spec != nullptr);
+    CHECK(spec->minValue == 0.0f);
+    CHECK(spec->maxValue == 3.0f);
+    CHECK(settings.get("ui.showDsp", 0) == 0.0f);
+
+    constexpr std::array<const char*, 4> kLabels {"OFF", "DSP", "CPU", "BOTH"};
+    for (int i = 0; i < 4; ++i)
+    {
+        char buf[32] {};
+        const int len = spec->formatValue(static_cast<float>(i), buf, sizeof(buf));
+        REQUIRE(len > 0);
+        CHECK(std::string_view(buf) == kLabels[static_cast<std::size_t>(i)]);
+    }
+}
+
+TEST_CASE("GuiHost: state.cpu (FixedText<20>) and cpuHigh drive frame redraw via lastCpu_")
+{
+    edit::CommandBus bus;
+    app::GuiHost gui {bus, nullptr, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({1280, 768});
+
+    REQUIRE(gui.frame(surface, 1000.0));
+    CHECK(gui.framesDrawn() == 1);
+    CHECK_FALSE(gui.frame(surface, 1020.0)); // idle: nothing changed
+    CHECK(gui.framesDrawn() == 1);
+
+    gui.shell().state().cpu.format("DSP %d%%", 42);
+    CHECK(gui.shell().state().cpu.view() == "DSP 42%");
+    REQUIRE(gui.frame(surface, 1040.0)); // state.cpu changed vs lastCpu_
+    CHECK(gui.framesDrawn() == 2);
+    CHECK_FALSE(gui.frame(surface, 1060.0));
+
+    gui.shell().state().cpuHigh = true; // >= 80% / XRUN alert with identical text
+    REQUIRE(gui.frame(surface, 1080.0));
+    CHECK(gui.framesDrawn() == 3);
+    CHECK_FALSE(gui.frame(surface, 1100.0));
+
+    gui.shell().state().cpu.format("DSP %d%% CPU %d%%", 85, 92);
+    CHECK(gui.shell().state().cpu.view() == "DSP 85% CPU 92%"); // fits inside FixedText<20> without truncation
+    REQUIRE(gui.frame(surface, 1120.0));
+    CHECK(gui.framesDrawn() == 4);
 }

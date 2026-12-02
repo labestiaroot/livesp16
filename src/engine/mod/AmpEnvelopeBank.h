@@ -143,7 +143,7 @@ private:
 
     AmpEnvTables tables_ {};
     const envk::KernelSet* k_ = &envk::vectorKernels();
-    std::array<float, 128> peakGain_ {}; // dsp::GainLaw::gain(i), copied in prepare()
+    std::array<float, 128> peakGain_ {}; // AmpEnvTables::velocityLevel(i), copied in prepare()
 
     // Segment state, one entry per lane (structure of arrays).
     std::array<std::uint8_t, N> stage_ {}, shape_ {};

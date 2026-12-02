@@ -22,16 +22,11 @@ std::string pcmSetting(const hal::PlatformSettings& s, const char* key, const ch
     return v == "none" || v == "0" ? std::string() : v;
 }
 
-// A linear gain setting: `fallback` when absent, else clamped to [0, max].
-float gainSetting(const hal::PlatformSettings& s, const char* key, float fallback, float max)
+// A linear gain setting: `fallback` when absent, else clamped to [0, most].
+float gainSetting(const hal::PlatformSettings& s, const char* key, float fallback = 0.5f, float most = 1.0f)
 {
     const auto v = shared::setting(s, key);
-    return v.empty() ? fallback : std::clamp(static_cast<float>(std::strtod(v.c_str(), nullptr)), 0.0f, max);
-}
-
-float gainSetting(const hal::PlatformSettings& s, const char* key)
-{
-    return gainSetting(s, key, 0.5f, 1.0f);
+    return v.empty() ? fallback : std::clamp(static_cast<float>(std::strtod(v.c_str(), nullptr)), 0.0f, most);
 }
 } // namespace
 
@@ -44,9 +39,11 @@ Imx6AudioSystem::Imx6AudioSystem(const base::threads::ThreadMap& map, const hal:
     codec_.loopPcm = pcmSetting(settings, "filter_loop", boards::kLoopPcm);
     codec_.mainGain = gainSetting(settings, "main_gain");
     codec_.phonesGain = gainSetting(settings, "phones_gain");
-    // The analog loop's unity round-trip calibration (CodecOptions::sendGain / returnGain).
-    codec_.sendGain = gainSetting(settings, "filter_send_gain", CodecOptions {}.sendGain, 1.0f);
-    codec_.returnGain = gainSetting(settings, "filter_return_gain", CodecOptions {}.returnGain, 4.0f);
+    codec_.sendGain = gainSetting(settings, "filter_send_gain");
+    // Calibrated unity makeup gain (Layer 1 sp16-atlas: 2.1672f) when sendGain == 0.5f, else 1/sendGain.
+    const float defaultReturnGain =
+        (codec_.sendGain == 0.5f) ? CodecOptions {}.returnGain : (codec_.sendGain > 0.0f ? 1.0f / codec_.sendGain : 1.0f);
+    codec_.returnGain = gainSetting(settings, "filter_return_gain", defaultReturnGain, 8.0f);
     if (const auto m = shared::setting(settings, "audio_map"); ! m.empty())
         mapNote_ = io::parseTdmMap(m, codec_.map) ? "audio_map " + m : "audio_map " + m + " IGNORED (bad syntax)";
     codec_.mmap = shared::settingBool(settings, "audio_mmap", true);

@@ -7,6 +7,7 @@
 #include "app/views/Areas.h"
 
 #include "base/threads/ThreadMap.h"
+#include "domain/FxEdits.h"
 #include "edit/CommandBus.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/screens/browse/BrowseView.h"
@@ -26,6 +27,8 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <string_view>
 
 namespace fs = std::filesystem;
 
@@ -102,8 +105,6 @@ TEST_CASE("track area: SEQUENCE view and commands edit the current pattern", "[a
     CHECK_FALSE(a.cmd("seq.confirmClear", 0, 0, 0b110)); // nothing left to clear: the screen's toast
     REQUIRE(a.bus.undo());
     CHECK(a.bus.project().scenes[0].patterns[0].cells[0][1].trig == model::Trig::Full);
-    CHECK(a.cmd("seq.showBar", 2));
-    CHECK(a.cmd("seq.triggerType", 1));
 }
 
 TEST_CASE("track area: SELECT FX, bypass, FX mode and the effect knob keys", "[app][track]")
@@ -170,6 +171,53 @@ TEST_CASE("track area: SELECT FX, bypass, FX mode and the effect knob keys", "[a
     CHECK(slot.type == model::EffectType::Off);
     CHECK(a.cmd("fx.select", 0, 0, delay));
     CHECK(slot.params[0] == Catch::Approx(0.25));
+}
+
+TEST_CASE("track area: the delays' MODE is DIGITAL or TAPE, an option of the delay that holds the slot", "[app][track]")
+{
+    Area a;
+    REQUIRE(domain::selectFxType(a.bus, 0, 0, 0, model::EffectType::InsertDelay));
+    REQUIRE(domain::selectFxType(a.bus, 2, 0, 0, model::EffectType::SendDelay));
+    REQUIRE(domain::selectFxType(a.bus, 3, 0, 0, model::EffectType::SendDelay));
+    const auto* fxv = a.view<gui::screens::FxSlotsView>("fx.slots");
+    REQUIRE(fxv != nullptr);
+    auto& values = a.router.values();
+    const auto& sc = a.bus.project().scenes[0];
+    const model::EffectSlot* slots[] = {&sc.tracks[0].insertFx[0], &sc.sendFx, &sc.masterFx};
+    constexpr std::string_view keys[] = {"fx1.delay.type1", "send.delayBus.type1", "master.delayBus.type1"};
+    constexpr std::size_t views[] = {0, 2, 3}; // FX1, SEND, MASTER
+    for (std::size_t i = 0; i < std::size(keys); ++i)
+    {
+        INFO(keys[i]);
+        // the slot offers MODE in option cell 1, beside SYNC, as two segments
+        const auto& o = fxv->slots[views[i]].options[1];
+        CHECK(o.key == keys[i]);
+        CHECK(o.cell == 1);
+        CHECK(o.control == gui::screens::FxOptionView::Control::Segmented);
+        const auto* spec = values.spec(keys[i]);
+        REQUIRE(spec != nullptr);
+        CHECK(spec->label == "MODE");
+        char text[16];
+        spec->formatValue(0.0f, text, sizeof text);
+        CHECK(std::string(text) == "DIGITAL");
+        spec->formatValue(1.0f, text, sizeof text);
+        CHECK(std::string(text) == "TAPE");
+        CHECK(values.get(keys[i], 0) == 0.0f); // a new delay is DIGITAL
+        values.set(keys[i], 0, 1.0f);
+        CHECK(slots[i]->type1 == 1);
+        CHECK(values.get(keys[i], 0) == 1.0f);
+    }
+    REQUIRE(a.bus.undo()); // the MASTER's MODE
+    CHECK(sc.masterFx.type1 == 0);
+    CHECK(sc.sendFx.type1 == 1);
+    // REVERB in the delay's place starts from its own type1; an edit meant for the delay (a late knob turn, a MIDI
+    // learn) leaves it alone, and the delay comes back in TAPE (FX-007)
+    REQUIRE(domain::selectFxType(a.bus, 0, 0, 0, model::EffectType::Reverb));
+    CHECK(sc.tracks[0].insertFx[0].type1 == 0);
+    values.set("fx1.delay.type1", 0, 1.0f);
+    CHECK(sc.tracks[0].insertFx[0].type1 == 0);
+    REQUIRE(domain::selectFxType(a.bus, 0, 0, 0, model::EffectType::InsertDelay));
+    CHECK(sc.tracks[0].insertFx[0].type1 == 1);
 }
 
 TEST_CASE("track area: BROWSE lists the library, loads a file onto a track and unloads it", "[app][track]")
@@ -267,6 +315,24 @@ TEST_CASE("track area: MOTION lists the track's lanes and clears them", "[app][t
     CHECK(a.view<gui::screens::MotionView>("motion")->added == 0);
     REQUIRE(a.bus.undo());
     CHECK(a.bus.project().scenes[0].patterns[0].lock(4, 0, model::LockSlot::Pan) != nullptr);
+}
+
+TEST_CASE("track area: MOTION offers NOTE2–4 on MIDI tracks, not on the mono AS-1", "[app][track]")
+{
+    Area a;
+    const auto has = [&](model::LockSlot slot) {
+        for (const auto& s : a.view<gui::screens::MotionView>("motion")->slots)
+            if (s.slot == static_cast<int>(slot))
+                return true;
+        return false;
+    };
+    a.edit().scenes[0].tracks[0].type = model::TrackType::Midi;
+    CHECK(has(model::LockSlot::MidiNote));
+    CHECK(has(model::LockSlot::Note3));
+    a.edit().scenes[0].tracks[0].type = model::TrackType::As1;
+    CHECK(has(model::LockSlot::MidiNote));
+    CHECK_FALSE(has(model::LockSlot::Note2));
+    CHECK_FALSE(has(model::LockSlot::Note4));
 }
 
 TEST_CASE("track area: SET SLICE over the loaded sample, the samples view and SELECT CH", "[app][track]")

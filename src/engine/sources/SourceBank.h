@@ -50,7 +50,7 @@ public:
     ThruSource& thru(int track) noexcept { return thru_[idx(track)]; }
     mod::AmpEnvelopeBank& envelopes() noexcept { return envelopes_; }
 
-    static constexpr int kFading = 2; // instruments fading out per track (older ones are dropped)
+    static constexpr int kFading = 2; // instruments fading out per track (an older one is dropped: drop())
 
 private:
     static std::size_t idx(int track) noexcept { return static_cast<std::size_t>(track & (kTracks - 1)); }

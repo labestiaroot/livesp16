@@ -115,6 +115,7 @@ public:
         v.standby = ctx_.platform != nullptr && ctx_.platform->caps().standby;
         v.touchCalibration = ctx_.platform != nullptr && ctx_.platform->caps().touchCalibration;
         v.bootmenu = static_cast<bool>(ctx_.exitToBootmenu);
+        v.massStorage = ctx_.platform != nullptr && ctx_.platform->caps().massStorage;
         fillLibrary(v, now);
         v.selectedLocation = selectedLocation_;
         if (! v.addLocation && ctx_.settings != nullptr)
@@ -214,6 +215,25 @@ public:
             if (! ctx_.exitToBootmenu)
                 return false;
             ctx_.exitToBootmenu();
+            return true;
+        }
+        if (c.id == "system.massStorage")
+        {
+            if (ctx_.platform == nullptr || ! ctx_.platform->caps().massStorage)
+                return false;
+            auto& midi = ctx_.platform->midi();
+            const auto next = midi.usbDeviceMode() == hal::UsbDeviceMode::MassStorage ? hal::UsbDeviceMode::Midi
+                                                                                     : hal::UsbDeviceMode::MassStorage;
+            const auto res = midi.setUsbDeviceMode(next);
+            if (! res)
+            {
+                if (ctx_.host != nullptr)
+                    ctx_.host->showToast(res.error().message);
+                return false;
+            }
+            if (ctx_.host != nullptr)
+                ctx_.host->showToast(next == hal::UsbDeviceMode::MassStorage ? "USB MASS STORAGE MODE: ON"
+                                                                             : "USB MASS STORAGE MODE: OFF");
             return true;
         }
         return false;
@@ -376,7 +396,7 @@ void registerSystemArea(UiRouter& router, AppContext& context)
     router.addView(gui::popups::kInputSourcesView, [area] { return static_cast<const void*>(area->inputsView()); });
     const auto cmd = [area](const gui::UiCommand& c) { return area->command(c); };
     for (const char* id : {"audio.selectInterface", "library.selectLocation", "library.removeLocation",
-                           "midi.resetChannels", "system.exitBootmenu"})
+                           "midi.resetChannels", "system.exitBootmenu", "system.massStorage"})
         router.addCommand(id, cmd);
     router.addCommand("ribbon.", cmd);
     registerControllerPages(router, context);

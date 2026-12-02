@@ -12,6 +12,7 @@
 #include "hal/Platform.h"
 #include "platform/shared/linux/system/LinuxStorage.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,8 @@ std::vector<hal::Volume> unitVolumes(const std::vector<shared::linux_sys::MountE
 class Imx6Storage final : public hal::Storage
 {
 public:
+    static constexpr std::uint64_t kMinInternalFreeBytes = 256ULL * 1024ULL * 1024ULL; // H-9: 256 MiB floor
+
     explicit Imx6Storage(const hal::PlatformSettings& settings);
     hal::StoragePaths paths() const override { return inner_.paths(); }
     std::vector<hal::Volume> volumes() override;
@@ -31,8 +34,13 @@ public:
     base::Result<void> eject(const std::string& volumeId) override;
     void syncAll() noexcept override { inner_.syncAll(); }
 
+    bool internalWritable() const noexcept;
+    static bool isPathReadOnlyOrLowSpace(const std::string& path,
+                                         std::uint64_t minFreeBytes = kMinInternalFreeBytes) noexcept;
+
 private:
     shared::linux_sys::LinuxStorage inner_;
     std::string internal_;
+    bool lowSpaceWarned_ = false;
 };
 } // namespace platform::imx6

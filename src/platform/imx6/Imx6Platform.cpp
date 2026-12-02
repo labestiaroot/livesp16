@@ -8,14 +8,101 @@
 #include "platform/imx6/io/TouchCalibrationFile.h"
 #include "platform/shared/Settings.h"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <span>
 
 namespace platform::imx6
 {
 namespace
 {
+bool isValidScreenCal(const hal::TouchCalibration& c) noexcept
+{
+    if (! std::isfinite(c.a) || ! std::isfinite(c.b) || ! std::isfinite(c.c) || ! std::isfinite(c.d) ||
+        ! std::isfinite(c.e) || ! std::isfinite(c.f))
+        return false;
+    if (std::fabs(c.a * c.e - c.b * c.d) < 1e-6f)
+        return false;
+    const io::TouchContact rect;
+    const double rx = (rect.minX + rect.maxX) / 2.0, ry = (rect.minY + rect.maxY) / 2.0;
+    const double x = static_cast<double>(c.a) * rx + static_cast<double>(c.b) * ry + static_cast<double>(c.c);
+    const double y = static_cast<double>(c.d) * rx + static_cast<double>(c.e) * ry + static_cast<double>(c.f);
+    return x >= 0.0 && x < 800.0 && y >= 0.0 && y < 480.0; // lint-ok: the unit's screen
+}
+
+std::optional<hal::TouchCalibration> parseStockCalibrationText(std::string_view text) noexcept
+{
+    if (const auto own = io::parseTouchCalibration(text))
+        return own;
+    if (text.empty() || text.size() >= 512)
+        return std::nullopt;
+    std::string buf(text);
+    const char* p = buf.c_str();
+    float vals[6] {};
+    int count = 0;
+    while (*p != '\0')
+    {
+        while (*p != '\0' && std::isspace(static_cast<unsigned char>(*p)))
+            ++p;
+        if (*p == '\0')
+            break;
+        if (count >= 6)
+            return std::nullopt;
+        char* end = nullptr;
+        const float v = std::strtof(p, &end);
+        if (end == p || ! std::isfinite(v))
+            return std::nullopt;
+        if (*end != '\0' && ! std::isspace(static_cast<unsigned char>(*end)))
+            return std::nullopt;
+        vals[count++] = v;
+        p = end;
+    }
+    if (count == 6)
+    {
+        const hal::TouchCalibration c {vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]};
+        return isValidScreenCal(c) ? std::optional<hal::TouchCalibration>(c) : std::nullopt;
+    }
+    if (count == 4)
+    {
+        const float dx = vals[1] - vals[0];
+        const float dy = vals[3] - vals[2];
+        if (std::fabs(dx) < 1e-3f || std::fabs(dy) < 1e-3f)
+            return std::nullopt;
+        hal::TouchCalibration c;
+        c.a = 720.0f / dx;
+        c.b = 0.0f;
+        c.c = 40.0f - c.a * vals[0];
+        c.d = 0.0f;
+        c.e = 405.0f / dy;
+        c.f = 29.0f - c.e * vals[2];
+        return isValidScreenCal(c) ? std::optional<hal::TouchCalibration>(c) : std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<hal::TouchCalibration> readStockTouchCalibrationRO(const char* path, std::string& loadedFrom)
+{
+    const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return std::nullopt;
+    char buf[512];
+    const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+    ::close(fd);
+    if (n <= 0)
+        return std::nullopt;
+    buf[n] = '\0';
+    const auto c = parseStockCalibrationText(std::string_view(buf, static_cast<std::size_t>(n)));
+    if (c)
+        loadedFrom = path;
+    return c;
+}
+
 std::unique_ptr<io::PanelLink> makePanel(const hal::PlatformSettings& s, const base::threads::ThreadMap& map,
                                          Imx6Tuning& tuning)
 {
@@ -25,7 +112,13 @@ std::unique_ptr<io::PanelLink> makePanel(const hal::PlatformSettings& s, const b
     o.decoder.powerActiveLow = shared::setting(s, "power_key") != "high";
     // The driver's transfer kthread exists once its timer runs: beside the panel thread.
     o.afterStart = [&tuning, &map] { (void) tuning.pinInputDriverThreads(map[base::threads::Role::Panel].cores); };
-    return std::make_unique<io::PanelLink>(map, std::move(o));
+    auto panel = std::make_unique<io::PanelLink>(map, std::move(o));
+    if (const auto b = shared::setting(s, "panel_brightness"); ! b.empty())
+    {
+        const long v = std::strtol(b.c_str(), nullptr, 10);
+        panel->setBrightness(static_cast<std::uint8_t>(std::clamp<long>(v, 1, 4)));
+    }
+    return panel;
 }
 
 std::unique_ptr<io::CdcStrip> makeStrip(const hal::PlatformSettings& s, const base::threads::ThreadMap& map,
@@ -44,20 +137,31 @@ UnitTouch::UnitTouch(io::PanelLink* panel, Imx6Display& display, std::string con
       current_(io::factoryTouchCalibration())
 {
     auto bytes = base::os::readFile(file_, 4096);
-    if (! bytes)
+    if (bytes)
     {
-        note_ = "touch: factory calibration";
-        return;
+        const std::string text(reinterpret_cast<const char*>(bytes.value().data()), bytes.value().size());
+        if (const auto c = io::parseTouchCalibration(text))
+        {
+            if (panel_ != nullptr)
+                panel_->touch().setCalibration(*c);
+            current_ = *c;
+            note_ = "touch: calibration from " + file_;
+            return;
+        }
     }
-    const std::string text(reinterpret_cast<const char*>(bytes.value().data()), bytes.value().size());
-    if (const auto c = io::parseTouchCalibration(text); c && panel_ != nullptr)
+    std::string stockPath;
+    for (const char* candidate : {"/root/data/userTouchCalibration", "/root/data/touchcalibration"})
     {
-        panel_->touch().setCalibration(*c);
-        current_ = *c;
-        note_ = "touch: calibration from " + file_;
+        if (const auto c = readStockTouchCalibrationRO(candidate, stockPath))
+        {
+            if (panel_ != nullptr)
+                panel_->touch().setCalibration(*c);
+            current_ = *c;
+            note_ = "touch: stock calibration from " + stockPath + " (ro)";
+            return;
+        }
     }
-    else
-        note_ = "touch: factory calibration (" + file_ + " ignored)";
+    note_ = bytes ? ("touch: factory calibration (" + file_ + " ignored)") : "touch: factory calibration";
 }
 
 bool UnitTouch::pop(hal::TouchEvent& out) noexcept
@@ -92,7 +196,7 @@ void UnitTouch::setCalibration(const hal::TouchCalibration& c)
 Imx6Platform::Imx6Platform(const hal::PlatformSettings& settings)
     : settings_(settings), map_(base::threads::unitThreadMap()), tuning_(settings), audio_(map_, settings),
       storage_(settings), display_(settings), panel_(makePanel(settings, map_, tuning_)),
-      strip_(makeStrip(settings, map_, tuning_)), power_(panel_.get(), storage_, &display_),
+      strip_(makeStrip(settings, map_, tuning_)), power_(panel_.get(), &display_),
       touch_(panel_.get(), display_, storage_.paths().config)
 {
     // brightness=<0…1>: the backlight at start; without it the system's level stays.

@@ -15,13 +15,16 @@
 //
 // Knobs k: 0 time (free ms = rint(10 + 3990v); SYNC i = rint(7v) of 1/8 … 8 beats, clamped to 10…4000 ms), 1 feedback
 // g = v (unquantised; the shell clamps v to [0, 1], FX-783), 2 hi cut, 3 lo cut, 4 spread, 5 mix (the shell's).
-// Option 0 = SYNC ("fx.delayBus.sync").
+// Option 0 = SYNC ("fx.delayBus.sync"); option 1 = MODE ("fx.delayBus.type1", the model's type1): DIGITAL 0, TAPE 1.
+// TIME changes and MODE as the Insert Delay's (InsertDelay.h: the 16 ms crossfade, the tape's moving head and colour),
+// on both lines with their one shared D; the colour comes after the lo cut.
 //
 // Quirk profile (the Insert Delay's bits, InsertDelay.h): kDelayQuirkWarmUp FX-780, kDelayQuirkStaleRing FX-781,
 // kDelayQuirkCtorTime FX-782 (the first time equal to the module's 50 ms is a no-op, and the reset does not consume
-// pending changes, FX-761). Sixteen: gates open from the reset, rings read as zero after it, the reset applies the
-// stored values first (our choice: FX-056 takes precedence over FX-761's "does not consume pending changes"). FX-784
-// (lo cut below the 5 Hz floor) is kept.
+// pending changes, FX-761), kDelayQuirkGatedTime FX-724 (a DIGITAL time change fades through silence). Sixteen: gates
+// open from the reset, rings read as zero after it, the reset applies the stored values first (our choice: FX-056
+// takes precedence over FX-761's "does not consume pending changes"), DIGITAL time changes crossfade. FX-784 (lo cut
+// below the 5 Hz floor) is kept.
 //
 // Real time: prepare() allocates 2 × (trunc(4 s·fs) + 2500) floats (1.43 MB at 44.1 kHz, 1.56 MB at 48 kHz); process()
 // is noexcept, exactly 64 frames, no libm per sample. NEON: ring copies, gates, spread and feedback ramps, adds 4
@@ -43,7 +46,8 @@ class SendDelay final : public EffectBase
 public:
     enum Option : int
     {
-        kOptSync = 0 // options[0] "fx.delayBus.sync"
+        kOptSync = 0, // options[0] "fx.delayBus.sync"
+        kOptMode = 1  // options[1] "fx.delayBus.type1": DIGITAL 0, TAPE 1
     };
 
     void prepare(double sampleRate, int maxBlock) override;
@@ -76,6 +80,7 @@ private:
     double fs_ = 44100.0;
     dsp::delay::Param p_[base::kKnobs];
     dsp::delay::Toggle sync_;
+    dsp::delay::TapeColour colour_;
     dsp::delay::Param bpm_;
     float baseTL_ = 1.0f, baseTR_ = 1.0f, baseGL_ = 0.0f, baseGR_ = 0.0f; // DelayEchoBase's own parameters
     int syncV_ = 0;

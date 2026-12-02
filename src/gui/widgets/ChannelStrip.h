@@ -1,13 +1,14 @@
 // ChannelStrip (07-ui-design/screens/mixer.md "ChannelStrip"; UI-270…274, UID-550…563): one track's strip on MIXER /
-// OUTPUT SETTING, 58 wide on a 62 pitch at x = 168 + 62·(n−1), y 152–608: OUT ASSIGN text (badge in the output
-// variant), SEND and PAN MiniRings (r 12, 3 lpx arc over 270° in the track colour), MUTE / SOLO toggles 52 × 44
-// (LED accent / warn), a two-bar meter centred in the strip over y 356–560 with the fader marker drawn across the
+// OUTPUT SETTING, 58 wide on a 62 pitch at x = 168 + 62·(n−1), y 152–632 (the content box): OUT ASSIGN text (badge in
+// the output variant), SEND and PAN MiniRings (r 12, 3 lpx arc over 270° in the track colour), MUTE / SOLO toggles
+// 52 × 44 (LED accent / warn), a two-bar meter centred in the strip over y 356–560 with the fader marker drawn across the
 // bars (hardware feedback: wider strips — the rail and the bus pair are compacted for them — meters aligned under
 // the toggles and chip), and the track chip 44 × 32 at
 // y 572. States: selected (one 1.6 lpx track-colour outline inside the strip), muted (rings, meter, chip
 // 40 %, ✕ glyph on the chip), soloed, dimmed by another strip's solo, empty (chip dim), MIDI (no send ring).
 #pragma once
 
+#include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
 
 #include <cstdint>
@@ -45,7 +46,7 @@ public:
     static constexpr float kMeterTopDb = 6.0206f;
     static constexpr RectF rect(int track1Based) noexcept
     {
-        return {kX0 + kPitch * static_cast<float>(track1Based - 1), 152, kW, 456};
+        return {kX0 + kPitch * static_cast<float>(track1Based - 1), layout::contentTop, kW, layout::contentH};
     }
     static constexpr RectF muteRect(int t) noexcept { return {rect(t).x, 252, kW, 44}; }
     static constexpr RectF soloRect(int t) noexcept { return {rect(t).x, 300, kW, 44}; }

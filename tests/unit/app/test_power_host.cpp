@@ -1,5 +1,6 @@
 // app::PowerHost (manual p.43–44): the UTILITY settings LCD BRIGHTNESS / SCREEN SAVER / AUTO STANDBY reach the policy,
-// the engine's feed and the sources feed its conditions, and the screen saver blanks / wakes through the dim hook.
+// the engine's feed and the sources feed its conditions, the screen saver blanks / wakes through the dim hook, and
+// AUTO STANDBY asks the app's standby hook (the boot menu's handoff) instead of cutting the power.
 #include "app/PowerHost.h"
 #include "app/SettingsValues.h"
 #include "engine/Engine.h"
@@ -101,8 +102,32 @@ TEST_CASE("power host: playback, a lit level and the sources keep the unit out o
     CHECK_FALSE(p.policy().inStandby());
     for (double t = 18.9 * kHour; t <= 19.1 * kHour; t += kMin) // four hours after the device left
         p.frame(t, &feed);
-    CHECK(p.policy().inStandby()); // reported; the desktop platform has no standby, so nothing else happens
+    CHECK(p.policy().inStandby()); // reported; no standby hook here, so nothing else happens
 
     p.woke(20.5 * kHour);
     CHECK_FALSE(p.policy().inStandby());
+}
+
+TEST_CASE("power host: AUTO STANDBY asks the app's standby once; a refused one starts the four hours again")
+{
+    app::SettingsValues s;
+    s.set("system.screenSaver", 0, 0.0f);
+    PowerHost p(nullptr, &s, 0);
+    int asked = 0;
+    p.setStandbyHook([&] { ++asked; });
+    for (double t = 0; t <= 3.9 * kHour; t += kMin)
+        p.frame(t, nullptr);
+    CHECK(asked == 0);
+    for (double t = 3.9 * kHour; t <= 6 * kHour; t += kMin)
+        p.frame(t, nullptr);
+    CHECK(asked == 1); // once, not on every frame after the four hours
+
+    p.woke(6 * kHour); // the app refused it (a write failed, or no boot menu handoff)
+    CHECK_FALSE(p.policy().inStandby());
+    for (double t = 6 * kHour; t <= 9.9 * kHour; t += kMin)
+        p.frame(t, nullptr);
+    CHECK(asked == 1);
+    for (double t = 9.9 * kHour; t <= 10.1 * kHour; t += kMin)
+        p.frame(t, nullptr);
+    CHECK(asked == 2);
 }

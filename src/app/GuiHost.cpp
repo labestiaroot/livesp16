@@ -11,10 +11,8 @@
 #include "gui/core/Touch.h"
 #include "gui/render/GlesRenderer.h"
 #include "gui/screens/Screens.h"
-#include "hal/Audio.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -226,48 +224,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     fillUiState(state, bus_.project(), live ? &feed : nullptr,
                 static_cast<const gui::popups::InputSourcesView*>(router_.view(gui::popups::kInputSourcesView)));
     pattern_ = state.pattern - 1;
-    if (context_.settings != nullptr && context_.settings->revision() != cpuSettingsRev_)
-    {
-        cpuSettingsRev_ = context_.settings->revision();
-        const bool on = context_.settings->get("ui.showCpu", 0) >= 0.5f;
-        if (on != showCpu_)
-        {
-            showCpu_ = on;
-            cpuAtMs_ = -1e9;
-        }
-    }
-    bool cpuChanged = false;
-    if (! showCpu_)
-    {
-        if (state.cpu.length != 0 || state.cpuHigh)
-        {
-            state.cpu.set({});
-            state.cpuHigh = false;
-            cpuChanged = true;
-        }
-    }
-    else if (nowMs - cpuAtMs_ >= 500.0)
-    {
-        cpuAtMs_ = nowMs;
-        gui::FixedText<12> nextCpu {};
-        bool nextHigh = false;
-        if (context_.audio != nullptr)
-        {
-            const float load = context_.audio->stats().load;
-            const int pct =
-                std::isfinite(load) ? std::clamp(static_cast<int>(std::lround(load * 100.0f)), 0, 100) : 0;
-            nextCpu.format("%d%%", pct);
-            nextHigh = pct >= 75;
-        }
-        else
-            nextCpu.set("--");
-        if (nextCpu.view() != state.cpu.view() || nextHigh != state.cpuHigh)
-        {
-            state.cpu = nextCpu;
-            state.cpuHigh = nextHigh;
-            cpuChanged = true;
-        }
-    }
+    const bool cpuChanged = state.cpu.view() != lastCpu_.view() || state.cpuHigh != lastCpuHigh_;
     const bool input = surface_->frame(nowMs, live ? &feed : nullptr);
     router_.frame(nowMs);
     if (context_.power != nullptr)
@@ -300,6 +257,8 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
         presenter_->setSurface(&surface);
     gui::FrameTiming timing;
     renderer_->render(dl_, timing);
+    lastCpu_ = state.cpu;
+    lastCpuHigh_ = state.cpuHigh;
     ++drawn_;
     return true;
 }

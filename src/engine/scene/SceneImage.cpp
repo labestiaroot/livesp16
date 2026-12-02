@@ -33,9 +33,9 @@ TrackImage trackImageOf(const model::Track& t) noexcept
     im.input = clampTo<std::uint8_t>(t.inputSource, 0, model::input::kCodeMax);
     im.scaleType = clampTo<std::uint8_t>(t.padScale.type, 0, UINT8_MAX);
     im.keyShift = clampTo<std::int8_t>(t.padScale.keyShift, INT8_MIN, INT8_MAX);
-    im.scaleArea = clampTo<std::uint8_t>(t.padScale.windowOffset, 0, UINT8_MAX);
+    im.scaleArea = clampTo<std::int8_t>(t.padScale.windowOffset, INT8_MIN, INT8_MAX);
     im.midiScaleType = clampTo<std::uint8_t>(t.midiScale.type, 0, UINT8_MAX);
-    im.midiScaleArea = clampTo<std::uint8_t>(t.midiScale.position, 0, UINT8_MAX);
+    im.midiScaleArea = clampTo<std::int8_t>(t.midiScale.position, INT8_MIN, INT8_MAX);
     im.midiScaleRoot = clampTo<std::uint8_t>(t.midiScale.rootNote, 0, kKnobMax);
     im.transpose = clampTo<std::int8_t>(t.seq.transpose, -24, 24); // lint-ok: ±2 octaves (A p.50)
     im.midiNote = clampTo<std::uint8_t>(t.midi.notes[0], 0, kKnobMax);
