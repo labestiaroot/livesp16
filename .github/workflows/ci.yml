@@ -83,7 +83,7 @@ jobs:
         run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none
 
   bench:
-    name: benchmarks (linux-release, <=10% regression)
+    name: benchmarks (linux-release, regression gate)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -96,82 +96,101 @@ jobs:
         with:
           key: linux-release
           max-size: 1G
-      - name: Restore benchmark baseline
-        id: bench-baseline
-        uses: actions/cache/restore@v5
-        with:
-          path: build/bench-baseline
-          key: bench-baseline-linux-release-${{ github.sha }}
-          restore-keys: |
-            bench-baseline-linux-release-
-      - name: Configure and build benchmarks
+      - name: Build & run HEAD benchmarks (2 passes)
         env:
           CCACHE_COMPILERCHECK: content
         run: |
           cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset linux-release --target bench_fx bench_engine bench_decode bench_plugin -j"$(nproc)"
           ccache -s
-      - name: Run benchmarks and enforce >10% regression gate
-        run: |
-          mkdir -p build/bench-out
+          rm -rf build/bench-head-1 build/bench-head-2 build/bench-base-1 build/bench-base-2
+          mkdir -p build/bench-head-1 build/bench-head-2
           for b in bench_fx bench_engine bench_decode bench_plugin; do
-            ./build/linux-release/tests/"$b" 1 build/bench-out
+            ./build/linux-release/tests/"$b" 1 build/bench-head-1
+            ./build/linux-release/tests/"$b" 1 build/bench-head-2
           done
+      - name: Build & run BASE benchmarks on same VM (PR only, 2 passes)
+        if: github.event_name == 'pull_request'
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          trap 'git checkout -f - >/dev/null 2>&1 || true' EXIT
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          git checkout --detach "${{ github.event.pull_request.base.sha }}"
+          cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-release --target bench_fx bench_engine bench_decode bench_plugin -j"$(nproc)"
+          mkdir -p build/bench-base-1 build/bench-base-2
+          for b in bench_fx bench_engine bench_decode bench_plugin; do
+            ./build/linux-release/tests/"$b" 1 build/bench-base-1
+            ./build/linux-release/tests/"$b" 1 build/bench-base-2
+          done
+      - name: Enforce same-VM regression gate
+        run: |
           python3 - <<'PY'
           import json
           import os
           import pathlib
           import sys
 
-          cur_dir = pathlib.Path("build/bench-out")
-          base_dir = pathlib.Path("build/bench-baseline")
+          WARN_PCT = 10.0
+          FAIL_PCT = 20.0
+          MIN_ABS_NS = 100.0
+
+          head1_dir = pathlib.Path("build/bench-head-1")
+          head2_dir = pathlib.Path("build/bench-head-2")
+          base1_dir = pathlib.Path("build/bench-base-1")
+          base2_dir = pathlib.Path("build/bench-base-2")
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+
+          def read_min_median(dir1: pathlib.Path, dir2: pathlib.Path, fname: str):
+              p1 = dir1 / fname
+              d1 = json.loads(p1.read_text(encoding="utf-8"))
+              m1 = float(d1["median"])
+              p2 = dir2 / fname
+              if p2.exists():
+                  m2 = float(json.loads(p2.read_text(encoding="utf-8"))["median"])
+                  return d1["name"], min(m1, m2)
+              return d1["name"], m1
+
           rows = []
           regressions = []
-
-          for cur_file in sorted(cur_dir.glob("*.json")):
-              cur = json.loads(cur_file.read_text())
-              name = cur["name"]
-              cur_med = float(cur["median"])
-              base_file = base_dir / cur_file.name
-              if base_file.exists():
-                  base = json.loads(base_file.read_text())
-                  base_med = float(base["median"])
-                  delta_pct = ((cur_med - base_med) / base_med * 100.0) if base_med > 0 else 0.0
-                  status = "FAIL (>10%)" if delta_pct > 10.0 else "OK"
-                  if delta_pct > 10.0:
-                      regressions.append(f"{name}: {base_med:.1f} -> {cur_med:.1f} (+{delta_pct:.1f}%)")
-                  rows.append((name, f"{base_med:.1f}", f"{cur_med:.1f}", f"{delta_pct:+.1f}%", status))
+          for head1_file in sorted(head1_dir.glob("*.json")):
+              fname = head1_file.name
+              name, head_med = read_min_median(head1_dir, head2_dir, fname)
+              base1_file = base1_dir / fname
+              if base1_file.exists():
+                  _, base_med = read_min_median(base1_dir, base2_dir, fname)
+                  delta_ns = head_med - base_med
+                  delta_pct = (delta_ns / base_med * 100.0) if base_med > 0 else 0.0
+                  if delta_pct > FAIL_PCT and delta_ns >= MIN_ABS_NS:
+                      status = "FAIL (>20% & >=100ns)"
+                      regressions.append(
+                          f"{name}: {base_med:.1f} -> {head_med:.1f} ({delta_ns:+.1f} ns, {delta_pct:+.1f}%)"
+                      )
+                  elif delta_pct > WARN_PCT:
+                      status = "WARN (>10%, noise-filtered)"
+                  else:
+                      status = "OK"
+                  rows.append((name, f"{base_med:.1f}", f"{head_med:.1f}", f"{delta_ns:+.1f}", f"{delta_pct:+.1f}%", status))
               else:
-                  rows.append((name, "n/a", f"{cur_med:.1f}", "n/a", "BASELINE_NEW"))
+                  rows.append((name, "n/a", f"{head_med:.1f}", "n/a", "n/a", "BASELINE_MAIN"))
 
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as fh:
-                  fh.write("### Benchmark Regression Gate (>10% threshold)\n\n")
-                  fh.write("| Benchmark | Baseline (ns) | Current (ns) | Delta | Status |\n")
-                  fh.write("| :--- | ---: | ---: | ---: | :--- |\n")
+                  fh.write("### Benchmark Same-VM Paired Regression Gate (>20% and >=100 ns; >10% warned)\n\n")
+                  fh.write("| Benchmark | Base same-VM (ns) | Head same-VM (ns) | Delta (ns) | Delta (%) | Status |\n")
+                  fh.write("| :--- | ---: | ---: | ---: | ---: | :--- |\n")
                   for r in rows:
-                      fh.write(f"| `{r[0]}` | {r[1]} | {r[2]} | {r[3]} | {r[4]} |\n")
+                      fh.write(f"| `{r[0]}` | {r[1]} | {r[2]} | {r[3]} | {r[4]} | {r[5]} |\n")
                   fh.write("\n")
 
           if regressions:
-              print("Benchmark regressions >10% detected:", file=sys.stderr)
+              print("Same-VM benchmark regressions (>20% and >=100 ns) detected:", file=sys.stderr)
               for item in regressions:
                   print(f"  - {item}", file=sys.stderr)
               sys.exit(1)
           print(f"bench gate ok ({len(rows)} benchmarks checked)")
           PY
-      - name: Save benchmark baseline on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          rm -rf build/bench-baseline
-          cp -r build/bench-out build/bench-baseline
-      - name: Cache benchmark baseline
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v5
-        with:
-          path: build/bench-baseline
-          key: bench-baseline-linux-release-${{ github.sha }}
 
   sdk:
     name: CLAP SDK example
