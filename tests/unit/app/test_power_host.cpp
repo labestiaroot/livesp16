@@ -4,8 +4,14 @@
 #include "app/PowerHost.h"
 #include "app/SettingsValues.h"
 #include "engine/Engine.h"
+#include "hal/Platform.h"
 
 #include <catch_amalgamated.hpp>
+
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
 
 using app::PowerHost;
 
@@ -130,4 +136,131 @@ TEST_CASE("power host: AUTO STANDBY asks the app's standby once; a refused one s
     for (double t = 9.9 * kHour; t <= 10.1 * kHour; t += kMin)
         p.frame(t, nullptr);
     CHECK(asked == 2);
+}
+
+namespace
+{
+class FakeSensors final : public hal::Sensors
+{
+public:
+    std::optional<float> socTemperatureC() override { return tempC; }
+    bool usbOvercurrent() override { return usbOc; }
+
+    std::optional<float> tempC;
+    bool usbOc = false;
+};
+
+class SensorTestPlatform final : public hal::Platform
+{
+public:
+    explicit SensorTestPlatform(hal::Platform& inner) : inner_(inner) {}
+    std::string_view id() const noexcept override { return inner_.id(); }
+    std::string describe() const override { return inner_.describe(); }
+    hal::Capabilities caps() const noexcept override { return inner_.caps(); }
+    const hal::BoardProfile& board() const noexcept override { return inner_.board(); }
+    hal::Clock& clock() noexcept override { return inner_.clock(); }
+    hal::AudioSystem& audio() noexcept override { return inner_.audio(); }
+    hal::MidiSystem& midi() noexcept override { return inner_.midi(); }
+    hal::Storage& storage() noexcept override { return inner_.storage(); }
+    hal::Power& power() noexcept override { return inner_.power(); }
+    hal::Sensors& sensors() noexcept override { return sensors_; }
+    hal::SystemTuning& tuning() noexcept override { return inner_.tuning(); }
+    base::threads::ThreadMap& threadMap() noexcept override { return inner_.threadMap(); }
+
+    FakeSensors sensors_;
+
+private:
+    hal::Platform& inner_;
+};
+} // namespace
+
+TEST_CASE("power host: pollSensors thermal caution >= 80 C hysteresis (< 75 C clear) and USB-A OC rising edge")
+{
+    auto base = hal::createPlatform({{"clock", "virtual"}, {"display", "offscreen"}});
+    REQUIRE(base.ok());
+    SensorTestPlatform plat(*base.value());
+    app::SettingsValues s;
+    PowerHost p(&plat, &s, 0.0);
+
+    std::vector<std::string> cautions;
+    p.setCautionHook([&](std::string_view msg) { cautions.emplace_back(msg); });
+
+    plat.sensors_.tempC = 79.9f;
+    p.pollSensors(0.0);
+    CHECK_FALSE(p.thermalCaution());
+    CHECK_FALSE(p.usbOvercurrent());
+    CHECK(cautions.empty());
+
+    // Within kSensorEveryMs (1000 ms), pollSensors is throttled.
+    plat.sensors_.tempC = 85.0f;
+    p.pollSensors(500.0);
+    CHECK_FALSE(p.thermalCaution());
+    CHECK(cautions.empty());
+
+    // Exact >= 80 C threshold fires caution once.
+    plat.sensors_.tempC = 80.0f;
+    p.pollSensors(1000.0);
+    CHECK(p.thermalCaution());
+    REQUIRE(cautions.size() == 1);
+    CHECK(cautions[0] == "THERMAL CAUTION: >= 80 C");
+
+    // Duplicate alerts suppressed at >= 80 C and in hysteresis band [75, 80).
+    plat.sensors_.tempC = 85.0f;
+    p.pollSensors(2000.0);
+    CHECK(p.thermalCaution());
+    CHECK(cautions.size() == 1);
+
+    plat.sensors_.tempC = 76.0f;
+    p.pollSensors(3000.0);
+    CHECK(p.thermalCaution());
+    CHECK(cautions.size() == 1);
+
+    // Exact 75.0 C does NOT clear (must be strictly < 75 C).
+    plat.sensors_.tempC = 75.0f;
+    p.pollSensors(4000.0);
+    CHECK(p.thermalCaution());
+    CHECK(cautions.size() == 1);
+
+    // Below 75 C re-arms the hysteresis latch.
+    plat.sensors_.tempC = 74.9f;
+    p.pollSensors(5000.0);
+    CHECK_FALSE(p.thermalCaution());
+    CHECK(cautions.size() == 1);
+
+    // Crossing >= 80 C again fires a fresh caution.
+    plat.sensors_.tempC = 82.0f;
+    p.pollSensors(6000.0);
+    CHECK(p.thermalCaution());
+    REQUIRE(cautions.size() == 2);
+    CHECK(cautions[1] == "THERMAL CAUTION: >= 80 C");
+
+    // nullopt / NaN temperature readings are safely ignored.
+    plat.sensors_.tempC = std::nullopt;
+    p.pollSensors(7000.0);
+    CHECK(p.thermalCaution());
+    plat.sensors_.tempC = std::numeric_limits<float>::quiet_NaN();
+    p.pollSensors(8000.0);
+    CHECK(p.thermalCaution());
+
+    // USB-A overcurrent: fires on rising edge, suppresses while latched, clears cleanly, re-arms.
+    plat.sensors_.usbOc = true;
+    p.pollSensors(9000.0);
+    CHECK(p.usbOvercurrent());
+    REQUIRE(cautions.size() == 3);
+    CHECK(cautions[2] == "USB-A OVERCURRENT DETECTED");
+
+    p.pollSensors(10000.0);
+    CHECK(p.usbOvercurrent());
+    CHECK(cautions.size() == 3);
+
+    plat.sensors_.usbOc = false;
+    p.pollSensors(11000.0);
+    CHECK_FALSE(p.usbOvercurrent());
+    CHECK(cautions.size() == 3);
+
+    plat.sensors_.usbOc = true;
+    p.pollSensors(12000.0);
+    CHECK(p.usbOvercurrent());
+    REQUIRE(cautions.size() == 4);
+    CHECK(cautions[3] == "USB-A OVERCURRENT DETECTED");
 }

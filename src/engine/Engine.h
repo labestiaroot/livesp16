@@ -145,6 +145,7 @@ struct UiFeed
     bool syncLost = false;                  // the followed source is lost now (the transport keeps its tempo)
     std::int32_t periodFrames = 0;          // the device's period (the audio input's latency estimate)
     std::int32_t leadFrames = 0;            // frames from render to heard (the output latency; 0 = unknown)
+    float nudgeOffsetMs = 0.0f;             // external sync nudge phase offset in ms (0 when centered or internal)
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 

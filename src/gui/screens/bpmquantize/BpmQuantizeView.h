@@ -19,5 +19,7 @@ struct BpmQuantizeView
     int syncState = 0;
     float syncBpm = 0;
     bool barMarked = false;
+    // External clock sync nudge phase offset in milliseconds (0.0f when centered or on internal sync).
+    float nudgeOffsetMs = 0.0f;
 };
 } // namespace gui::screens

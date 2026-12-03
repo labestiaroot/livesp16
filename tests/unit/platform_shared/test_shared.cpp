@@ -3,11 +3,13 @@
 #include "platform/shared/input/QueuedPanel.h"
 #include "platform/shared/midi/LoopbackMidi.h"
 #include "platform/shared/system/DesktopTuning.h"
+#include "platform/shared/system/SensorParsers.h"
 #include "platform/shared/system/VirtualClock.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <array>
+#include <limits>
 #include <vector>
 
 using namespace platform::shared;
@@ -123,4 +125,49 @@ TEST_CASE("settings helpers")
     REQUIRE(settingBool(s, "c", false));
     REQUIRE(settingBool(s, "missing", true));
     REQUIRE(setting(s, "missing", "d") == "d");
+}
+
+TEST_CASE("sensor parsers: thermal caution classification, sysfs GPIO value and debugfs USB_H1_OC")
+{
+    CHECK(classifyThermal(std::nullopt) == ThermalState::Unknown);
+    CHECK(classifyThermal(std::numeric_limits<float>::quiet_NaN()) == ThermalState::Unknown);
+    CHECK(classifyThermal(79.9f) == ThermalState::Normal);
+    CHECK(classifyThermal(80.0f) == ThermalState::Caution);
+    CHECK(classifyThermal(85.0f) == ThermalState::Caution);
+
+    CHECK(parseGpioSysfsValue("0\n"));
+    CHECK(parseGpioSysfsValue("  0  \r\n"));
+    CHECK_FALSE(parseGpioSysfsValue("1\n"));
+    CHECK_FALSE(parseGpioSysfsValue(""));
+    CHECK_FALSE(parseGpioSysfsValue("   \t\n"));
+    CHECK_FALSE(parseGpioSysfsValue("2\n"));
+    CHECK_FALSE(parseGpioSysfsValue("00\n"));
+    CHECK_FALSE(parseGpioSysfsValue("lo\n"));
+
+    CHECK(parseUsbOvercurrentDebugGpio(" gpio-110 (USB_H1_OC ) in  lo\n"));
+    CHECK_FALSE(parseUsbOvercurrentDebugGpio(" gpio-110 (USB_H1_OC ) in  hi\n"));
+
+    // Prefix collision check: gpio-11 must not match gpio-110.
+    constexpr std::string_view kUnrelated =
+        "GPIOs 96-127, platform/20a8000.gpio, 20a8000.gpio:\n"
+        " gpio-11  (SOME_OTHER_PIN ) in  lo\n";
+    CHECK_FALSE(findUsbOvercurrentDebugGpio(kUnrelated).has_value());
+    CHECK_FALSE(parseUsbOvercurrentDebugGpio(kUnrelated));
+
+    constexpr std::string_view kMixedHi =
+        "GPIOs 96-127, platform/20a8000.gpio, 20a8000.gpio:\n"
+        " gpio-11  (SOME_OTHER_PIN ) in  lo\n"
+        " gpio-110 (USB_H1_OC      ) in  hi\n";
+    REQUIRE(findUsbOvercurrentDebugGpio(kMixedHi).has_value());
+    CHECK_FALSE(*findUsbOvercurrentDebugGpio(kMixedHi));
+    CHECK_FALSE(parseUsbOvercurrentDebugGpio(kMixedHi));
+
+    constexpr std::string_view kMixedLo =
+        "GPIOs 96-127, platform/20a8000.gpio, 20a8000.gpio:\n"
+        " gpio-11  (SOME_OTHER_PIN ) in  hi\n"
+        " gpio-110 (USB_H1_OC      ) in  lo\n";
+    REQUIRE(findUsbOvercurrentDebugGpio(kMixedLo).has_value());
+    CHECK(*findUsbOvercurrentDebugGpio(kMixedLo));
+    CHECK(parseUsbOvercurrentDebugGpio(kMixedLo));
+    CHECK_FALSE(parseUsbOvercurrentDebugGpio(""));
 }

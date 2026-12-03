@@ -70,6 +70,13 @@ public:
     {
         // After the raw output is open (else the queue answers ESRCH).
         queue_ = ::open(io::kDinMidiDevice, O_WRONLY | O_CLOEXEC);
+        if (queue_ >= 0 && ! io::verifyDinMidiFd(queue_))
+        {
+            APP_LOG_ERROR("midi", "%s is not char device %u:%u — closing to prevent 0x%lx ioctl collision",
+                          io::kDinMidiDevice, io::kDinMidiMajor, io::kDinMidiMinor, io::kDinRealtimeIoctl);
+            ::close(queue_);
+            queue_ = -1;
+        }
     }
     ~DinPort() override
     {

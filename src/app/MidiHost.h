@@ -104,6 +104,7 @@ public:
         std::array<bool, kSlots> tap {};        // controller ports (setTapped)
         bool pdjl = false;
         int pdjlMaster = 0, pdjlMode = 2;
+        bool pdjlAllowAllPlayers = false;
         bool audioSync = false;
         int audioOffsetMs = 0;
         int audioSource = 0; // AUDIO IN SOURCE (sync.audioSource): the engine's input tap

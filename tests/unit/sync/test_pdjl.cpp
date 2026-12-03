@@ -294,3 +294,29 @@ TEST_CASE("pdjl: the engine follows the published grid (BEAT SYNC) through the M
     const double beats = (static_cast<double>(r.frame()) - 30000.0) * 124.0 / (60.0 * base::kEngineRate);
     CHECK(std::fabs(std::remainder(r.e->transport().ppq() - beats, 1.0)) < 0.002);
 }
+
+TEST_CASE("pdjl follower: setAllowAllPlayers(true) accepts unlisted players under AUTO")
+{
+    pdjl::ProDjLinkFollower f;
+    CHECK_FALSE(f.allowAllPlayers());
+
+    // Unlisted player is rejected under default strict compatibility.
+    CHECK_FALSE(f.onPacket(parse(cdjStatus(2, "XDJ-AZ", kMasterPlaying, 12600, pdjl::kPitchNormal), pdjl::kPortStatus),
+                           10 * kMs));
+    CHECK_FALSE(f.autoAvailable());
+    CHECK(f.master() == 0);
+    CHECK_FALSE(f.onPacket(parse(beat(2, "XDJ-AZ", 12600, pdjl::kPitchNormal, 1), pdjl::kPortBeat), 20 * kMs));
+    CHECK_FALSE(f.grid().valid);
+
+    // Enabling allowAllPlayers accepts the unlisted player as AUTO master and validates its grid on Beat.
+    f.setAllowAllPlayers(true);
+    CHECK(f.allowAllPlayers());
+    CHECK(f.autoAvailable());
+    CHECK_FALSE(f.onPacket(parse(cdjStatus(2, "XDJ-AZ", kMasterPlaying, 12600, pdjl::kPitchNormal), pdjl::kPortStatus),
+                           30 * kMs));
+    CHECK(f.master() == 2);
+    REQUIRE(f.onPacket(parse(beat(2, "XDJ-AZ", 12600, pdjl::kPitchNormal, 2), pdjl::kPortBeat), 40 * kMs));
+    CHECK(f.grid().valid);
+    CHECK(f.grid().bpm == 126.0);
+    CHECK(f.grid().beatInBar == 2);
+}

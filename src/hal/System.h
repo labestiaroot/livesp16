@@ -68,6 +68,8 @@ public:
     virtual ~Sensors() = default;
     virtual std::optional<float> socTemperatureC() { return std::nullopt; }
     virtual std::optional<float> cpuFrequencyMHz(int /*core*/) { return std::nullopt; }
+    // Passive read-only USB-A overcurrent fault check (GPIO 110 active-LOW; never opens /dev/gpiodrv).
+    virtual bool usbOvercurrent() { return false; }
 };
 
 class Network

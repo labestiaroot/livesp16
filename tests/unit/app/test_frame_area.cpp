@@ -1,14 +1,17 @@
 // The Frame area through app::UiRouter (no GUI, no engine): ARRANGER, SCENE MANAGER, MIXER / AFS and BPM/QUANTIZE
 // commands reach the model as undoable domain edits, and their views read it back.
 #include "app/EngineHost.h"
+#include "app/SettingsValues.h"
 #include "app/UiRouter.h"
 #include "app/views/Areas.h"
 
+#include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/bpmquantize/BpmQuantizeView.h"
 #include "gui/screens/mixer/MixerView.h"
 #include "gui/screens/scenemanager/SceneManagerView.h"
+#include "hal/Audio.h"
 #include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
@@ -239,4 +242,60 @@ TEST_CASE("EngineHost: on a computer, AFS SEND / AFS RETURN put the analog filte
     host.setLoopPairs(5, 2);         // a pair the device does not have: no loop
     periods(8);
     CHECK_FALSE(host.feed().afsLoop);
+}
+
+namespace
+{
+class FakeAnalogLoop final : public hal::AnalogLoop
+{
+public:
+    void selectLoop() override { ++selectLoopCalls; }
+    void setLimiter(bool on) override { limiterCalls.push_back(on); }
+    void setHighpassCv(std::uint16_t value12bit) override { lastHpCv = value12bit; }
+
+    int selectLoopCalls = 0;
+    std::vector<bool> limiterCalls;
+    std::uint16_t lastHpCv = 0;
+};
+} // namespace
+
+TEST_CASE("Frame area: audio.hwLimiter (IC5202) propagates true/false to hal::AnalogLoop::setLimiter")
+{
+    app::EngineHost host(2, 0, 44100.0);
+    app::SettingsValues settings;
+    edit::CommandBus bus;
+    FakeAnalogLoop analogLoop;
+    app::AppContext context;
+    context.bus = &bus;
+    context.engine = &host;
+    context.settings = &settings;
+    context.analogLoop = &analogLoop;
+    app::UiRouter router;
+    app::registerFrameArea(router, context);
+
+    REQUIRE(settings.spec(domain::system::kHwLimiterKey) != nullptr);
+    CHECK(settings.get(domain::system::kHwLimiterKey, 0) == 1.0f);
+
+    router.frame(0.0);
+    CHECK(analogLoop.selectLoopCalls == 1);
+    REQUIRE(analogLoop.limiterCalls == std::vector<bool> {true});
+
+    // Unchanged setting does not re-send setLimiter.
+    router.frame(16.0);
+    CHECK(analogLoop.selectLoopCalls == 1);
+    CHECK(analogLoop.limiterCalls.size() == 1);
+
+    settings.set(domain::system::kHwLimiterKey, 0, 0.0f);
+    router.frame(32.0);
+    REQUIRE(analogLoop.limiterCalls == std::vector<bool> {true, false});
+
+    settings.set(domain::system::kHwLimiterKey, 0, 1.0f);
+    router.frame(48.0);
+    REQUIRE(analogLoop.limiterCalls == std::vector<bool> {true, false, true});
+
+    // transport.nudge and transport.nudgeReset dispatch through FrameArea when engine is present.
+    CHECK(router.command({"transport.nudge", 1}));
+    CHECK(router.command({"transport.nudgeReset", 0}));
+    host.engine().processBlock();
+    CHECK(host.engine().midi().nudgeOffset() == 0.0);
 }

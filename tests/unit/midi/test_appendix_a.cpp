@@ -2,6 +2,8 @@
 // after the row. A.1 rows whose storage is the model's (project / machine settings) check the model's default and
 // the engine's behaviour for the setting; A.2 rows check the routing of midi/Merge; A.3 / A.4 drive the engine.
 #include "MidiRig.h"
+#include "base/rt/RealtimeContract.h"
+#include "engine/bridge/EngineBridge.h"
 #include "engine/bridge/ParamApply.h"
 #include "midi/Merge.h"
 #include "midi/Profiles.h"
@@ -1019,4 +1021,156 @@ TEST_CASE("A.4 AS-1 CC names (picker): \"MIDI CC #3 (Arpeggiator / Sequencer BPM
     CHECK(midi::ccName(p, 102) == "LPF Cutoff");
     CHECK(midi::ccName(p, 109) == "HPF Velocity");
     CHECK(midi::ccName(p, 65) == "Glide On");
+}
+
+TEST_CASE("C12 F2 SPP: decode helpers, locate while stopped, during internal play, and pendingStart under external sync")
+{
+    using engine::midi_rt::decodeSongPositionBeats;
+    using engine::midi_rt::songPositionBeatsToPpq;
+
+    CHECK(decodeSongPositionBeats(0x00, 0x00) == 0);
+    CHECK(songPositionBeatsToPpq(0) == 0.0);
+    CHECK(decodeSongPositionBeats(0x10, 0x01) == 144);
+    CHECK(songPositionBeatsToPpq(144) == 36.0);
+    CHECK(decodeSongPositionBeats(0x7F, 0x7F) == 16383);
+    CHECK(songPositionBeatsToPpq(16383) == Catch::Approx(16383.0 * 0.25));
+    CHECK(decodeSongPositionBeats(0x85, 0x82) == (5 | (2 << 7))); // bit 7 masked
+
+    // 1. Stopped: enabled locates, disabled ignores.
+    {
+        Rig r;
+        r.midi().setEnable(false, Enable::SongPosition, true);
+        r.in(r.frame() + 1, {0xF2, 0x20, 0x00}); // 32 sixteenths = 8.0 quarters
+        r.blocks(2);
+        CHECK(r.e->transport().ppq() == 8.0);
+
+        r.midi().setEnable(false, Enable::SongPosition, false);
+        r.in(r.frame() + 1, {0xF2, 0x40, 0x00});
+        r.blocks(2);
+        CHECK(r.e->transport().ppq() == 8.0);
+    }
+
+    // 2. Internal play: enabled locates immediately while playing; disabled ignores.
+    {
+        Rig r;
+        r.play(120.0);
+        r.blocks(5);
+        r.midi().setEnable(false, Enable::SongPosition, true);
+        r.in(r.frame() + 1, {0xF2, 0x40, 0x00}); // 64 sixteenths = 16.0 quarters
+        r.blocks(2);
+        CHECK(r.e->transport().playing());
+        CHECK(r.e->transport().ppq() >= 16.0);
+
+        r.midi().setEnable(false, Enable::SongPosition, false);
+        const double before = r.e->transport().ppq();
+        r.in(r.frame() + 1, {0xF2, 0x00, 0x00});
+        r.blocks(2);
+        CHECK(r.e->transport().ppq() > before);
+    }
+
+    // 3. External sync pendingStart (FA received, waiting for first F8): F2 updates startPpq_ when enabled, ignored
+    // when disabled.
+    {
+        Rig r;
+        r.midi().setSyncSource(SyncSource::DinMidi);
+        r.midi().setEnable(false, Enable::StartStop, true);
+        r.midi().setEnable(false, Enable::SongPosition, true);
+        r.blocks(1);
+        rt(r, 0xFA, 0); // sets pendingStart_ = Start, startPpq_ = 0.0
+        r.blocks(1);
+        r.in(r.frame() + 1, {0xF2, 0x20, 0x00}, 0); // 32 sixteenths = 8.0 quarters
+        r.blocks(1);
+        rt(r, 0xF8, 0);
+        r.blocks(2);
+        CHECK(r.e->transport().playing());
+        CHECK(r.e->transport().ppq() >= 8.0);
+    }
+    {
+        Rig r;
+        r.midi().setSyncSource(SyncSource::DinMidi);
+        r.midi().setEnable(false, Enable::StartStop, true);
+        r.midi().setEnable(false, Enable::SongPosition, false);
+        r.blocks(1);
+        rt(r, 0xFA, 0);
+        r.blocks(1);
+        r.in(r.frame() + 1, {0xF2, 0x40, 0x00}, 0);
+        r.blocks(1);
+        rt(r, 0xF8, 0);
+        r.blocks(2);
+        CHECK(r.e->transport().playing());
+        CHECK(r.e->transport().ppq() < 1.0);
+    }
+}
+
+TEST_CASE("C9 external sync nudge: ControlId::Nudge accumulates clamped [-4, +4], exposes UiFeed::nudgeOffsetMs, "
+          "ControlId::MidiNudgeReset clears")
+{
+    using engine::bridge::ControlId;
+    using engine::midi_rt::BeatGrid;
+
+    Rig r;
+    engine::bridge::EngineBridge bridge(*r.e);
+    r.midi().setSyncSource(SyncSource::ProDjLink);
+    BeatGrid g;
+    g.valid = true;
+    g.beatNs = 0;
+    g.bpm = 120.0;
+    g.mode = BeatGrid::Beat;
+    r.midi().hub().publishGrid(g);
+
+    auto runAudioPeriods = [&](int periods) {
+        std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, engine::Engine::kOutputs> out {};
+        for (int c = 0; c < engine::Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        for (int k = 0; k < periods; ++k)
+        {
+            engine::AudioIO io {};
+            io.out = out.data();
+            io.numOut = engine::Engine::kOutputs;
+            io.frames = engine::kBlockFrames;
+            base::rt::ScopedRealtimeThread rt;
+            r.e->process(io);
+        }
+    };
+
+    r.play(120.0);
+    runAudioPeriods(10);
+    CHECK(r.midi().nudgeOffset() == 0.0);
+    CHECK(r.e->uiFeed().nudgeOffsetMs == 0.0f);
+
+    // Positive nudge accumulates nudgeOffset_ and publishes positive nudgeOffsetMs in UiFeed.
+    bridge.control(ControlId::Nudge, 1.0f);
+    runAudioPeriods(100);
+    bridge.control(ControlId::Nudge, 0.0f);
+    runAudioPeriods(2);
+    const double midOffset = r.midi().nudgeOffset();
+    CHECK(midOffset > 0.005);
+    CHECK(r.e->uiFeed().nudgeOffsetMs == Catch::Approx(static_cast<float>(midOffset * 60000.0 / 120.0)).margin(1e-3f));
+
+    // Saturates at +4.0 quarters clamp.
+    bridge.control(ControlId::NudgeAmount, 50.0f);
+    bridge.control(ControlId::Nudge, 1.0f);
+    runAudioPeriods(3500);
+    bridge.control(ControlId::Nudge, 0.0f);
+    runAudioPeriods(2);
+    CHECK(r.midi().nudgeOffset() == Catch::Approx(4.0));
+    CHECK(r.e->uiFeed().nudgeOffsetMs == Catch::Approx(2000.0f).margin(1e-2f));
+
+    // ControlId::MidiNudgeReset clears both nudgeOffset_ and UiFeed::nudgeOffsetMs.
+    bridge.control(ControlId::MidiNudgeReset, 0.0f);
+    runAudioPeriods(2);
+    CHECK(r.midi().nudgeOffset() == 0.0);
+    CHECK(r.e->uiFeed().nudgeOffsetMs == 0.0f);
+
+    // Negative nudge saturates at -4.0 quarters clamp and resets cleanly too.
+    bridge.control(ControlId::Nudge, -1.0f);
+    runAudioPeriods(3500);
+    CHECK(r.midi().nudgeOffset() == Catch::Approx(-4.0));
+    CHECK(r.e->uiFeed().nudgeOffsetMs == Catch::Approx(-2000.0f).margin(1e-2f));
+    bridge.control(ControlId::MidiNudgeReset, 0.0f);
+    runAudioPeriods(2);
+    CHECK(r.midi().nudgeOffset() == 0.0);
+    CHECK(r.e->uiFeed().nudgeOffsetMs == 0.0f);
+    CHECK(r.e->transport().transport().nudge() == 0);
 }

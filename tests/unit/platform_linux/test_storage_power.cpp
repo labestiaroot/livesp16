@@ -179,6 +179,33 @@ TEST_CASE("sysfs sensors: the CPU's hwmon first, then a CPU thermal zone, cpufre
     }
 }
 
+TEST_CASE("sysfs sensors: passive USB-A overcurrent readout via debugfs/sysfs and missing-file safety",
+          "[platform_linux][sensors]")
+{
+    const auto root = tempTree("sysfs_oc");
+    // Missing debugfs and sysfs files return false passively without touching /dev/gpiodrv.
+    CHECK_FALSE(sys::SysfsSensors(root.string()).usbOvercurrent());
+
+    // Unrelated gpio-11 is ignored; missing gpio-110 falls through safely to false.
+    write(root / "kernel/debug/gpio", " gpio-11  (OTHER ) in  lo\n");
+    CHECK_FALSE(sys::SysfsSensors(root.string()).usbOvercurrent());
+
+    // debugfs active-LOW "lo" -> fault, "hi" -> normal.
+    write(root / "kernel/debug/gpio", " gpio-11  (OTHER ) in  hi\n gpio-110 (USB_H1_OC ) in  lo\n");
+    CHECK(sys::SysfsSensors(root.string()).usbOvercurrent());
+    write(root / "kernel/debug/gpio", " gpio-110 (USB_H1_OC ) in  hi\n");
+    CHECK_FALSE(sys::SysfsSensors(root.string()).usbOvercurrent());
+
+    // Without debugfs entry, falls back to /sys/class/gpio/gpio110/value ('0' -> fault, '1'/invalid -> normal).
+    fs::remove(root / "kernel/debug/gpio");
+    write(root / "class/gpio/gpio110/value", "0\n");
+    CHECK(sys::SysfsSensors(root.string()).usbOvercurrent());
+    write(root / "class/gpio/gpio110/value", "1\n");
+    CHECK_FALSE(sys::SysfsSensors(root.string()).usbOvercurrent());
+    write(root / "class/gpio/gpio110/value", "garbage\n");
+    CHECK_FALSE(sys::SysfsSensors(root.string()).usbOvercurrent());
+}
+
 namespace
 {
 namespace db = pl::dbus;

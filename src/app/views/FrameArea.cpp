@@ -13,6 +13,7 @@
 #include "domain/FrameOps.h"
 #include "domain/InputBpm.h"
 #include "domain/SceneOps.h"
+#include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/scene/SceneImage.h"
@@ -29,6 +30,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -140,11 +142,18 @@ public:
             return;
         if (auto* board = c_.analogLoop)
         {
-            if (! limiterSet_)
+            if (! loopSelected_)
             {
                 board->selectLoop();
-                board->setLimiter(true);
-                limiterSet_ = true;
+                loopSelected_ = true;
+            }
+            const bool hwLimiter = c_.settings != nullptr
+                                       ? (c_.settings->get(domain::system::kHwLimiterKey, 0) >= 0.5f)
+                                       : domain::system::kHwLimiterDefault;
+            if (! lastLimiter_ || *lastLimiter_ != hwLimiter)
+            {
+                board->setLimiter(hwLimiter);
+                lastLimiter_ = hwLimiter;
             }
             board->setHighpassCv(static_cast<std::uint16_t>(std::lround(get("afs.hpCutoff", 0))));
         }
@@ -161,7 +170,8 @@ private:
     }
     AppContext& c_;
     std::map<std::string, float, std::less<>> memory_;
-    bool limiterSet_ = false;
+    bool loopSelected_ = false;
+    std::optional<bool> lastLimiter_;
 };
 
 struct FrameState
@@ -368,6 +378,7 @@ struct FrameState
             bpm.syncBpm = st.bpm;
             bpm.barMarked = st.bar;
         }
+        bpm.nudgeOffsetMs = ctx.engine != nullptr ? ctx.engine->feed().nudgeOffsetMs : 0.0f;
         return &bpm;
     }
 };
@@ -500,6 +511,11 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
             return false;
         return s->ctx.engine->bridge().control(engine::bridge::ControlId::Nudge,
                                                static_cast<float>(std::clamp(c.a, -1, 1)));
+    });
+    r.addCommand("transport.nudgeReset", [s](const UiCommand&) {
+        if (s->ctx.engine == nullptr)
+            return false;
+        return s->ctx.engine->bridge().control(engine::bridge::ControlId::MidiNudgeReset, 0.0f);
     });
 }
 } // namespace
