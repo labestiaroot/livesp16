@@ -230,6 +230,7 @@ private:
 
 Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
     : fbDevice_(shared::setting(settings, "fb_device", "/dev/fb0")),
+      overlayDevice_(shared::setting(settings, "overlay_device", "/dev/fb1")),
       backlightDir_(shared::setting(settings, "backlight", "/sys/class/backlight/pwm-backlight.1"))
 {
     fb_ = ::open(fbDevice_.c_str(), O_RDWR | O_CLOEXEC);
@@ -280,6 +281,8 @@ Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
 
 Imx6Display::~Imx6Display()
 {
+    if (overlay_)
+        overlay_->close();
     if (! window_ && fb_ >= 0)
         restore();
     window_.reset();
@@ -288,6 +291,21 @@ Imx6Display::~Imx6Display()
         ::close(fb_);
         fb_ = -1;
     }
+}
+
+Imx6Overlay* Imx6Display::overlay()
+{
+    if (! overlay_)
+    {
+        if (window_)
+            overlay_ = std::make_unique<Imx6Overlay>(std::string {});
+        else
+        {
+            overlay_ = std::make_unique<Imx6Overlay>(overlayDevice_);
+            (void) overlay_->open();
+        }
+    }
+    return overlay_.get();
 }
 
 int Imx6Display::negotiateFbPages() noexcept
@@ -439,6 +457,8 @@ void Imx6Display::setDimmed(bool on)
 
 void Imx6Display::restore() noexcept
 {
+    if (overlay_)
+        overlay_->close();
     if (fb_ < 0 || window_)
         return;
     fb_fix_screeninfo fix {};

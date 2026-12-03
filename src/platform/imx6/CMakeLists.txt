@@ -7,6 +7,7 @@ app_module(platform
         audio/CodecGroup.cpp
         audio/Imx6AudioSystem.cpp
         display/Imx6Display.cpp
+        display/Imx6Overlay.cpp
         midi/Imx6MidiSystem.cpp
         system/Imx6Power.cpp
         system/Imx6Storage.cpp
