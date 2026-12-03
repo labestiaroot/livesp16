@@ -378,6 +378,7 @@ struct FrameState
             bpm.syncBpm = st.bpm;
             bpm.barMarked = st.bar;
         }
+        bpm.nudgeOffsetMs = ctx.engine != nullptr ? ctx.engine->feed().nudgeOffsetMs : 0.0f;
         return &bpm;
     }
 };
@@ -510,6 +511,11 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
             return false;
         return s->ctx.engine->bridge().control(engine::bridge::ControlId::Nudge,
                                                static_cast<float>(std::clamp(c.a, -1, 1)));
+    });
+    r.addCommand("transport.nudgeReset", [s](const UiCommand&) {
+        if (s->ctx.engine == nullptr)
+            return false;
+        return s->ctx.engine->bridge().control(engine::bridge::ControlId::MidiNudgeReset, 0.0f);
     });
 }
 } // namespace

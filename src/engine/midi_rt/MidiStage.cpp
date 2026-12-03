@@ -2,6 +2,7 @@
 
 #include "engine/Engine.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace engine::midi_rt
@@ -12,6 +13,7 @@ constexpr int kSteerFrames = 2048; // the phase error is steered out over ~46 ms
 constexpr double kMaxSteer = 0.05; // ±5 % rate while steering (plan §9.3)
 constexpr int kAudioSteerFrames = 16384; // the audio input's grid: over ~370 ms (its beats jitter by a few ms)
 constexpr double kAudioMaxSteer = 0.02;
+constexpr double kMaxNudgeOffsetQuarters = 4.0; // ±1 bar clamp prevents runaway drift if nudge stays held
 } // namespace
 
 MidiStage::MidiStage() noexcept
@@ -37,6 +39,7 @@ void MidiStage::prepare(double sampleRate) noexcept
     lostHandled_ = false;
     bankPending_ = true;
     startedOnce_ = false;
+    nudgeOffset_ = 0.0;
     blockStart_ = 0;
     noteMask_ = 0;
     remoteScene_ = -1;
@@ -70,7 +73,10 @@ void MidiStage::setOutChannel(int track, int channel) noexcept
 void MidiStage::setSyncSource(SyncSource s) noexcept
 {
     if (s != sync_)
+    {
         shownTempo_ = 0.0f; // the new source's tempo is shown once it has one
+        nudgeOffset_ = 0.0;
+    }
     sync_ = s;
 }
 
@@ -144,7 +150,11 @@ void MidiStage::correct(double ppq, double& bpm, double& phase) noexcept
     // NUDGE while following (FW setMidiNudgeOnUp/Down): a persistent offset of the phase, cleared by RESET.
     const double qpfNow = bpm / (60.0 * sampleRate_);
     if (tr.nudge() != 0)
-        nudgeOffset_ += tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpfNow * kBlockFrames;
+    {
+        nudgeOffset_ = std::clamp(
+            nudgeOffset_ + tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpfNow * kBlockFrames,
+            -kMaxNudgeOffsetQuarters, kMaxNudgeOffsetQuarters);
+    }
 
     double target = 0.0, tempo = 0.0;
     bool hasPhase = false;
@@ -222,6 +232,26 @@ bool MidiStage::syncLost() const noexcept
     case SyncSource::AudioIn: return ! audioGrid_.valid || audioGrid_.holding;
     default: return following_ && (follower_.ticks() == 0 || follower_.lost(blockStart_));
     }
+}
+
+float MidiStage::nudgeOffsetMs() const noexcept
+{
+    if (sync_ == SyncSource::Internal || nudgeOffset_ == 0.0)
+        return 0.0f;
+    double bpm = 0.0;
+    if (sync_ == SyncSource::ProDjLink && grid_.valid && grid_.bpm > 0.0)
+        bpm = grid_.bpm;
+    else if (sync_ == SyncSource::AudioIn && audioGrid_.valid && audioGrid_.bpm > 0.0)
+        bpm = audioGrid_.bpm;
+    else if (following_ && follower_.locked() && follower_.tempo() > 0.0)
+        bpm = follower_.tempo();
+    else if (shownTempo_ > 0.0f)
+        bpm = static_cast<double>(shownTempo_);
+    else if (engine_ != nullptr && engine_->transport().bpm() > 0.0)
+        bpm = engine_->transport().bpm();
+    else
+        bpm = 120.0;
+    return static_cast<float>(nudgeOffset_ * 60000.0 / bpm);
 }
 
 MidiStats MidiStage::stats() const noexcept

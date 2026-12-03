@@ -548,7 +548,10 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::MidiClockLoss: e.midi().setClockLoss(v != 0 ? midi_rt::ClockLoss::Stop : midi_rt::ClockLoss::KeepTempo); break;
         case ControlId::MidiClockWhileStopped: e.midi().setClockWhileStopped(m.flag); break;
         case ControlId::MidiCcResend: e.midi().setCcResend(v != 0 ? midi_rt::CcResend::OnChange : midi_rt::CcResend::EveryTrigger); break;
-        case ControlId::MidiNudgeReset: e.midi().resetNudge(); break;
+        case ControlId::MidiNudgeReset:
+            e.transport().setNudge(0);
+            e.midi().resetNudge();
+            break;
         case ControlId::MidiBankProgram: e.midi().requestBankProgram(); break;
         case ControlId::PreviewGain: e.preview().setGain(m.value); break;
         case ControlId::LiveMode: smp.live().setMode(m.flag); break;

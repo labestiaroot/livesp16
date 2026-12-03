@@ -279,6 +279,18 @@ void Performer::nudge(int direction, bool held) noexcept
         bridge_->control(ControlId::Nudge, static_cast<float>(nudge_));
 }
 
+void Performer::resetNudge() noexcept
+{
+    if (nudge_ != 0)
+    {
+        nudge_ = 0;
+        if (bridge_ != nullptr)
+            bridge_->control(ControlId::Nudge, 0.0f);
+    }
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::MidiNudgeReset, 0.0f);
+}
+
 void Performer::erase(int track, bool held) noexcept
 {
     if (bridge_ != nullptr)

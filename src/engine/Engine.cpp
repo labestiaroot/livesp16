@@ -452,6 +452,7 @@ void Engine::publishFeed() noexcept
     feedAcc_.syncSource = static_cast<std::uint8_t>(midi_.syncSource());
     feedAcc_.syncBpm = midi_.syncTempo();
     feedAcc_.syncLost = midi_.syncLost();
+    feedAcc_.nudgeOffsetMs = midi_.nudgeOffsetMs();
     feedAcc_.periodFrames = midi_.clock().periodFrames();
     {
         const auto& a = midi_.clock().anchor();

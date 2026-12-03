@@ -108,6 +108,7 @@ public:
     // TAP (SYN-003): from the second tap the project tempo follows. Returns the BPM set, if any.
     std::optional<double> tap(double nowMs);
     void nudge(int direction, bool held) noexcept;
+    void resetNudge() noexcept;
     int nudging() const noexcept { return nudge_; }
     void erase(int track, bool held) noexcept;
 

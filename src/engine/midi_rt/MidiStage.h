@@ -118,6 +118,7 @@ public:
     bool clockStarts() const noexcept { return following_ && in_[static_cast<std::size_t>(Enable::StartStop)]; }
     bool clockLost() const noexcept { return following_ && follower_.lost(blockStart_); }
     double nudgeOffset() const noexcept { return nudgeOffset_; } // quarters
+    float nudgeOffsetMs() const noexcept;                        // ms relative to active sync tempo (0 if internal/centered)
     const ClockFollower& follower() const noexcept { return follower_; }
     ClockFollower& follower() noexcept { return follower_; }
     const OutScheduler& out() const noexcept { return outSched_; }

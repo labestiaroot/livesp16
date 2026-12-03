@@ -10,8 +10,10 @@
 //     selects it at once (UID-628).
 //   - TAP flashes accent-weak for motion.fast per tap; from the second tap the BPM is the average of the last 4
 //     intervals (UID-627, SYN-003; 2 s without a tap restarts).
-//   - ◀ / ▶ act while held (nudge −1 / +1, 0 on release, SYN-005); RESET stays disabled. An external clock
-//     (UiState::syncBadge) disables BPM (with the source badge), TAP and NUDGE (UID-630).
+//   - ◀ / ▶ act while held (nudge −1 / +1, 0 on release, SYN-005), both on internal clock and under external clock
+//     sync; RESET resets the external clock nudge offset (`transport.nudgeReset`) and is enabled when synced
+//     externally or when an offset is active. An external clock (UiState::syncBadge) disables BPM (with the source
+//     badge) and TAP (unless AUDIO IN sync is active, UID-630).
 //   - AUDIO IN sync (v2, BpmQuantizeView::audioSync): the AUDIO INPUT BPM box shows the followed grid's tempo
 //     ("– – –" while searching, in the warning colour while holding) and TAP becomes BEAT 1: pressed (on screen or
 //     the TAP key) on a downbeat it marks the beat heard as the bar's beat 1 (command sync.beatOne), and the box
@@ -113,9 +115,17 @@ public:
         else
             dl.text(152, 420, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
         Button::draw(dl, ctx, kSet, {"SET", ButtonStyle::Plain, ! v.audioValid || external}); // UID-633
-        Button::draw(dl, ctx, kSlower, {"\xE2\x97\x80", ButtonStyle::Plain, external, held_ < 0});
-        Button::draw(dl, ctx, kReset, {"RESET", ButtonStyle::Plain, true});
-        Button::draw(dl, ctx, kFaster, {"\xE2\x96\xB6", ButtonStyle::Plain, external, held_ > 0});
+        const bool hasOffset = std::isfinite(v.nudgeOffsetMs) && std::fabs(v.nudgeOffsetMs) >= 0.05f;
+        std::string_view nudgeLine2 {};
+        if (hasOffset)
+        {
+            nudgeText_.format("%+.1f ms", static_cast<double>(v.nudgeOffsetMs));
+            nudgeLine2 = nudgeText_.view();
+        }
+        drawnOffsetMs_ = v.nudgeOffsetMs;
+        Button::draw(dl, ctx, kSlower, {"\xE2\x97\x80", ButtonStyle::Plain, false, held_ < 0});
+        Button::draw(dl, ctx, kReset, {"RESET", ButtonStyle::Plain, ! external && ! hasOffset, false, false, nudgeLine2});
+        Button::draw(dl, ctx, kFaster, {"\xE2\x96\xB6", ButtonStyle::Plain, false, held_ > 0});
         // Metronome: LED toggle with the metronome icon (UID-634).
         const bool on = view().metronome;
         dl.fill(kMetronome, p.surface2, tk::radiusS);
@@ -136,7 +146,8 @@ public:
     // The AUDIO INPUT BPM reading refreshes four times per second (domain/InputBpm polls as the view is read).
     bool dirty(double nowMs) const override
     {
-        return nowMs - tapAtMs_ < tk::motionFastMs + 20 || held_ != 0 || nowMs - builtAt_ >= kAudioRefreshMs;
+        return nowMs - tapAtMs_ < tk::motionFastMs + 20 || held_ != 0 ||
+               std::fabs(view().nudgeOffsetMs - drawnOffsetMs_) >= 0.01f || nowMs - builtAt_ >= kAudioRefreshMs;
     }
 
     bool handle(const hal::ControlEvent& e, UiContext& ctx) override
@@ -163,7 +174,7 @@ public:
             tap(ctx.nowMs);
             return true;
         }
-        if ((e.control == hal::Control::ExtNudgeDown || e.control == hal::Control::ExtNudgeUp) && ! external)
+        if (e.control == hal::Control::ExtNudgeDown || e.control == hal::Control::ExtNudgeUp)
         {
             const int dir = e.control == hal::Control::ExtNudgeUp ? 1 : -1;
             setNudge(e.kind == Kind::Press ? dir : 0);
@@ -228,10 +239,18 @@ public:
             focus_ = 2;
             return true;
         }
+        if (contains(kReset, x, y))
+        {
+            if (external || std::fabs(view().nudgeOffsetMs) >= 0.05f)
+            {
+                setNudge(0);
+                host_->command({"transport.nudgeReset", 0});
+            }
+            return true;
+        }
         if (contains(kSlower, x, y) || contains(kFaster, x, y))
         {
-            if (! external)
-                setNudge(contains(kFaster, x, y) ? 1 : -1);
+            setNudge(contains(kFaster, x, y) ? 1 : -1);
             return true;
         }
         if (contains(kMetronome, x, y))
@@ -330,6 +349,8 @@ private:
     double tapAtMs_ = -1e9;
     TapTempo tapTempo_;
     mutable FixedText<8> whole_, fraction_, swingText_, audioText_;
+    mutable FixedText<20> nudgeText_;
+    mutable float drawnOffsetMs_ = 0.0f;
     mutable double builtAt_ = -1e9; // the last build (the AUDIO INPUT BPM refresh)
 };
 
