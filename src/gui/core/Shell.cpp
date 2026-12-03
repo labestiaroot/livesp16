@@ -17,6 +17,7 @@
 #include "gui/widgets/Toast.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -277,6 +278,33 @@ void Shell::resolveStrip()
     tab_.set(strip.tab);
 }
 
+bool Shell::knobLockable(int n0) const
+{
+    if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
+        return false;
+    const auto n = static_cast<std::size_t>(n0);
+    const ColumnSpec* spec = bound_[n];
+    std::string_view key = boundKey_[n];
+    const bool pendingNav = nav_.hasCurrent() && nav_.changes() != seenChanges_;
+    if (pendingNav)
+    {
+        const auto& strip = nav_.current().strip;
+        key = strip.columns[n];
+        spec = key.empty() ? nullptr : values_->spec(key);
+    }
+    if (spec == nullptr || ! spec->lockable)
+        return false;
+    if (values_->columnDisabled(key, state_.trackScope()))
+        return false;
+    if (! pendingNav && ! stripRebound_)
+    {
+        const auto& col = strip_.model().columns[n];
+        if (col.readOnly || (col.disabled && state_.effectiveStepHeldMask() == 0))
+            return false;
+    }
+    return true;
+}
+
 void Shell::turnEncoder(int n0, int detents, double nowMs)
 {
     if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
@@ -296,13 +324,22 @@ void Shell::turnEncoder(int n0, int detents, double nowMs)
         log("INPUT knob%d %+d (%.*s, screen)", n0 + 1, detents, static_cast<int>(key.size()), key.data());
         return;
     }
+    const std::uint16_t heldMask = state_.effectiveStepHeldMask();
     float v = values_->get(key, scope);
-    if (state_.stepHeld > 0)
+    if (heldMask != 0)
     {
         if (! spec->lockable)
             return; // greyed while a step is held (UI-204)
-        values_->lockOf(key, scope, state_.heldPatternStep(), v);
-        values_->setLock(key, scope, state_.heldPatternStep(), spec->step(v, detents, state_.shift));
+        const int barOffset = (state_.shownBar & 3) * (base::kStepsPerPattern / 4);
+        for (int k = 0; k < base::kPads; ++k)
+        {
+            if ((heldMask >> k & 1u) == 0)
+                continue;
+            const int patternStep = barOffset + k + 1;
+            float cur = v;
+            values_->lockOf(key, scope, patternStep, cur);
+            values_->setLock(key, scope, patternStep, spec->step(cur, detents, state_.shift));
+        }
     }
     else
         values_->set(key, scope, spec->step(v, detents, state_.shift));
@@ -310,12 +347,12 @@ void Shell::turnEncoder(int n0, int detents, double nowMs)
     strip_.lastTouchMs = nowMs;
     changedSinceFrame_ = true;
     float now = values_->get(key, scope);
-    if (state_.stepHeld > 0)
+    if (heldMask != 0)
         values_->lockOf(key, scope, state_.heldPatternStep(), now);
     char buf[32];
     const int len = std::clamp(spec->formatValue(now, buf, sizeof buf), 0, static_cast<int>(sizeof buf) - 1);
     log("INPUT knob%d %+d (%.*s = %.*s%s)", n0 + 1, detents, static_cast<int>(key.size()), key.data(), len, buf,
-        state_.stepHeld > 0 ? " lock" : "");
+        heldMask != 0 ? " lock" : "");
 }
 
 void Shell::updateStripModel(double nowMs)
@@ -323,7 +360,8 @@ void Shell::updateStripModel(double nowMs)
     resolveStrip();
     stripRebound_ = false;
     auto& m = strip_.model();
-    m.stepHeld = state_.stepHeld;
+    const std::uint16_t heldMask = state_.effectiveStepHeldMask();
+    m.stepHeld = state_.stepHeld > 0 ? state_.stepHeld : (heldMask != 0 ? std::countr_zero(heldMask) + 1 : 0);
     m.groupMask = groupMask_;
     // "{track}" in a tab is the selected track's number (HOME: "TRACK {track}" → "TRACK 1").
     const auto t = tab_.view();
@@ -346,7 +384,7 @@ void Shell::updateStripModel(double nowMs)
         const auto key = boundKey_[n];
         c.spec = spec;
         c.value = values_->get(key, scope);
-        if (state_.stepHeld > 0)
+        if (heldMask != 0)
         {
             float lock = 0;
             if (values_->lockOf(key, scope, state_.heldPatternStep(), lock))
@@ -941,10 +979,20 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
     if (hal::isStep(e.control) && (e.kind == Kind::Press || e.kind == Kind::Release))
     {
         const int n = hal::indexOf(e.control);
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
         if (e.kind == Kind::Press)
+        {
+            state_.stepHeldMask = static_cast<std::uint16_t>(state_.stepHeldMask | bit);
             state_.stepHeld = n;
-        else if (state_.stepHeld == n)
-            state_.stepHeld = 0; // releasing the step returns to normal at once (UID-166)
+        }
+        else if ((state_.stepHeldMask & bit) != 0 || state_.stepHeld == n)
+        {
+            state_.stepHeldMask = static_cast<std::uint16_t>(state_.stepHeldMask & ~bit);
+            if (state_.stepHeldMask == 0)
+                state_.stepHeld = 0; // releasing the last step returns to normal at once (UID-166)
+            else if (state_.stepHeld == n)
+                state_.stepHeld = std::countr_zero(state_.stepHeldMask) + 1;
+        }
         if (body_)
             body_->handle(e, ctx);
         return;

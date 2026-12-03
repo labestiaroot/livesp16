@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -78,6 +79,11 @@ class SequenceBody final : public Widget, public StripOwner
 {
 public:
     explicit SequenceBody(const BodyArgs& a) noexcept : host_(a.host) {}
+    ~SequenceBody() override
+    {
+        if (heldByTouch_ && touchStep_ > 0 && host_ != nullptr)
+            releaseTouchHold(touchStep_);
+    }
 
     RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
 
@@ -136,7 +142,8 @@ public:
     }
     void stripColumn(int column, ParamColumnModel& c) const override
     {
-        if (column >= kTargetColumns || targets_ == 0 || host_ == nullptr || host_->state().stepHeld > 0)
+        if (column >= kTargetColumns || targets_ == 0 || host_ == nullptr ||
+            host_->state().effectiveStepHeldMask() != 0)
             return;
         float first = 0;
         bool mixed = false;
@@ -166,7 +173,7 @@ public:
     }
     bool stripTurn(int column, const ColumnSpec& spec, int detents, bool fine) override
     {
-        if (host_ == nullptr || host_->state().stepHeld > 0)
+        if (host_ == nullptr || host_->state().effectiveStepHeldMask() != 0)
             return false; // hold + turn: the shell writes the held step's lock
         const int track = host_->state().selectedTrack - 1;
         if (column == kColShift) // SHIFT (SEQ-036)
@@ -256,22 +263,27 @@ private:
     // --- step keys / cells ---
     void stepKey(int n, bool down)
     {
+        if (n < 1 || n > kStepsPerBar)
+            return;
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+        const auto s = static_cast<std::size_t>(n - 1);
         if (down)
         {
-            pressStep_ = n;
+            pressMask_ = static_cast<std::uint16_t>(pressMask_ | bit);
             for (int k = 0; k < kTargetColumns; ++k)
-                pressLocked_[static_cast<std::size_t>(k)] = lockNow(k, n, pressLock_[static_cast<std::size_t>(k)]);
+                pressLocked_[s][static_cast<std::size_t>(k)] =
+                    lockNow(k, n, pressLock_[s][static_cast<std::size_t>(k)]);
             return;
         }
-        if (n != pressStep_)
+        if ((pressMask_ & bit) == 0)
             return;
-        pressStep_ = 0;
+        pressMask_ = static_cast<std::uint16_t>(pressMask_ & ~bit);
         for (int k = 0; k < kTargetColumns; ++k) // hold + turn made a lock: no target toggle (UID-759)
         {
             float v = 0;
             const bool locked = lockNow(k, n, v);
-            if (locked != pressLocked_[static_cast<std::size_t>(k)] ||
-                (locked && v != pressLock_[static_cast<std::size_t>(k)]))
+            if (locked != pressLocked_[s][static_cast<std::size_t>(k)] ||
+                (locked && v != pressLock_[s][static_cast<std::size_t>(k)]))
                 return;
         }
         toggleTarget(n);
@@ -352,23 +364,59 @@ private:
         host_->showToast(text);
     }
 
+    void releaseTouchHold(int n)
+    {
+        if (n < 1 || n > kStepsPerBar || host_ == nullptr)
+            return;
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+        auto& st = host_->state();
+        st.stepHeldMask = static_cast<std::uint16_t>(st.stepHeldMask & ~bit);
+        if (st.stepHeldMask == 0)
+            st.stepHeld = 0;
+        else if (st.stepHeld == n)
+            st.stepHeld = std::countr_zero(st.stepHeldMask) + 1;
+    }
+
     bool touchAt(const hal::ControlEvent& e, UiContext& ctx)
     {
         const float x = touch::x(e), y = touch::y(e);
+        if (e.value == touch::kDrag)
+        {
+            if (touchStep_ <= 0 || heldByTouch_)
+                return false;
+            const int n = StepGrid::stepAt(x, y);
+            if (n > 0 && n != touchStep_)
+            {
+                if (! touchSwiping_)
+                {
+                    touchSwiping_ = true;
+                    const auto prevBit = static_cast<std::uint16_t>(std::uint16_t {1} << (touchStep_ - 1));
+                    toggleTarget(touchStep_);
+                    touchSwipedMask_ = static_cast<std::uint16_t>(touchSwipedMask_ | prevBit);
+                }
+                const auto curBit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+                if ((touchSwipedMask_ & curBit) == 0)
+                {
+                    toggleTarget(n);
+                    touchSwipedMask_ = static_cast<std::uint16_t>(touchSwipedMask_ | curBit);
+                }
+                touchStep_ = n;
+            }
+            return true;
+        }
         if (e.value == touch::kUp)
         {
             if (touchStep_ > 0)
             {
                 if (heldByTouch_)
-                {
-                    if (host_->state().stepHeld == touchStep_)
-                        host_->state().stepHeld = 0;
-                }
-                else
+                    releaseTouchHold(touchStep_);
+                else if (! touchSwiping_)
                     toggleTarget(touchStep_);
             }
             touchStep_ = 0;
             heldByTouch_ = false;
+            touchSwiping_ = false;
+            touchSwipedMask_ = 0;
             pressed_ = -1;
             return true;
         }
@@ -379,6 +427,8 @@ private:
             touchStep_ = n;
             touchAtMs_ = ctx.nowMs;
             heldByTouch_ = false;
+            touchSwiping_ = false;
+            touchSwipedMask_ = 0;
             return true;
         }
         if (const int seg = segmentAt(kTriggerType, 3, x, y); seg >= 0)
@@ -405,9 +455,11 @@ private:
     {
         if (host_ == nullptr)
             return;
-        if (touchStep_ > 0 && ! heldByTouch_ && nowMs - touchAtMs_ >= kLongPressMs)
+        if (touchStep_ > 0 && ! heldByTouch_ && ! touchSwiping_ && nowMs - touchAtMs_ >= kLongPressMs)
         {
             heldByTouch_ = true;
+            const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (touchStep_ - 1));
+            host_->state().stepHeldMask = static_cast<std::uint16_t>(host_->state().stepHeldMask | bit);
             host_->state().stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
         }
     }
@@ -417,12 +469,14 @@ private:
     std::uint64_t targets_ = 0; // bit s = pattern step s (0-based) is a target
     int focus_ = 0;             // TRIGGER TYPE has the focus on entry (mockup)
     int pressed_ = -1;
-    int pressStep_ = 0;
-    std::array<bool, kTargetColumns> pressLocked_ {};
-    std::array<float, kTargetColumns> pressLock_ {};
+    std::uint16_t pressMask_ = 0;
+    std::array<std::array<bool, kTargetColumns>, kStepsPerBar> pressLocked_ {};
+    std::array<std::array<float, kTargetColumns>, kStepsPerBar> pressLock_ {};
     int touchStep_ = 0;
     double touchAtMs_ = 0;
     bool heldByTouch_ = false;
+    bool touchSwiping_ = false;
+    std::uint16_t touchSwipedMask_ = 0;
     mutable std::array<std::array<char, 24>, kTargetColumns> columnText_ {};
 };
 

@@ -52,12 +52,12 @@ void InputRouter::setOptions(const SurfaceOptions& o)
 
 void InputRouter::knob(const hal::ControlEvent& e, double nowMs)
 {
-    if (steps_.heldStep() > 0)
+    const int n0 = hal::indexOf(e.control) - 1;
+    if (steps_.heldMask() != 0 && shell_.knobLockable(n0))
         steps_.knobTurned(); // hold + turn writes a lock (the shell's): the step's release does not toggle
     hal::ControlEvent out = e;
     if (options_.accelerate && e.source == hal::kSourcePanel && ! shift_)
     {
-        const int n0 = hal::indexOf(e.control) - 1;
         const double t = e.timeNs != 0 ? static_cast<double>(e.timeNs) / 1e6 : nowMs;
         const auto turn = accel_.turn(n0, e.value, t);
         out.value = static_cast<std::int16_t>(turn.scaled(EncoderAccel::maxMultiplier(shell_.knobSteps(n0))));

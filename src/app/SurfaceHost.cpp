@@ -91,6 +91,7 @@ public:
             return 0;
         return std::llround(static_cast<double>(spec->maxValue - spec->minValue) / static_cast<double>(spec->coarseStep));
     }
+    bool knobLockable(int knob0) const override { return shell_.knobLockable(knob0); }
     void safeEject() override
     {
         if (platform_ == nullptr || ! platform_->caps().safeEject)
@@ -238,6 +239,11 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
     st.padMuteView = router_.pads().muteHeld()                     ? gui::UiState::PadMuteView::Solo
                      : router_.pads().mode() == domain::PadMode::Mute ? gui::UiState::PadMuteView::Mute
                                                                       : gui::UiState::PadMuteView::None;
+    if ((port_->captures() & surface::kCaptureSteps) == 0 || router_.steps().heldMask() != 0)
+    {
+        st.stepHeld = router_.steps().heldStep();
+        st.stepHeldMask = router_.steps().heldMask();
+    }
     paintLamps(nowMs, feed);
     const bool changed = changed_;
     changed_ = false;

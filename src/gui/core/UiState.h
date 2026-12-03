@@ -9,6 +9,7 @@
 #include "base/Limits.h"
 
 #include <array>
+#include <bit>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +67,7 @@ struct UiState
     bool playing = false, recArmed = false, dirty = false;
     bool shift = false; // SHIFT held: fine steps + FINE captions (UID-161)
     int stepHeld = 0;   // 1–16 while a step key is held (UID-166), 0 = none
+    std::uint16_t stepHeldMask = 0; // bit n-1: step key n (1–16) is held
     int shownBar = 0;   // 0–3: the bar the step keys show, toggle and lock on (the BAR keys, SEQUENCE's BAR)
     int stepEntry = 0;  // SEQUENCE's TRIGGER TYPE, what a step key enters: 0 FULL, 1 HALF, 2 PARAM (SEQ-011)
     // BYPASS mode (UI-221): lit by the context bar's BYPASS; while on, a tap or push on a bypassable module toggles
@@ -95,10 +97,19 @@ struct UiState
     // Which THRU / sampling SOURCE the running devices deliver: the view "audio.inputs" (gui/popups/InputSourcesView.h);
     // a THRU track's `missing` is set by the app from it.
 
+    std::uint16_t effectiveStepHeldMask() const noexcept
+    {
+        if (stepHeldMask != 0)
+            return stepHeldMask;
+        if (stepHeld >= 1 && stepHeld <= base::kPads)
+            return static_cast<std::uint16_t>(std::uint16_t {1} << (stepHeld - 1));
+        return 0;
+    }
     // The pattern step (1–64) the held step key locks: its step in the shown bar; 0 = none held.
     int heldPatternStep() const noexcept
     {
-        return stepHeld > 0 ? (shownBar & 3) * (base::kStepsPerPattern / 4) + stepHeld : 0;
+        const int s = stepHeld > 0 ? stepHeld : (stepHeldMask != 0 ? std::countr_zero(stepHeldMask) + 1 : 0);
+        return s > 0 ? (shownBar & 3) * (base::kStepsPerPattern / 4) + s : 0;
     }
     const TrackSummary& selected() const noexcept { return tracks[static_cast<std::size_t>((selectedTrack - 1) & (base::kTracks - 1))]; }
     // engine::ParamChange scope of a track parameter of the selected track in the current scene.
