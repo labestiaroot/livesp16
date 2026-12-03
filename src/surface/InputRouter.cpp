@@ -299,7 +299,10 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     case Control::StripMode:
         if (press)
         {
-            perf_.nextStripMode();
+            if (shift_)
+                perf_.toggleScratchMode();
+            else
+                perf_.nextStripMode();
             trace("RIBBON mode %d", perf_.stripMode());
         }
         return;

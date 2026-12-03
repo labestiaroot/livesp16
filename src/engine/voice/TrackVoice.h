@@ -28,6 +28,7 @@
 // ahead into the stretch tail (the stretcher cannot be shared with a tail head).
 #pragma once
 
+#include "dsp/stretch/ScratchScrubber.h"
 #include "engine/Block.h"
 #include "engine/voice/VoiceHead.h"
 #include "engine/voice/stretch/VoiceStretch.h"
@@ -88,6 +89,8 @@ public:
 
     // Writes 64 frames of the main voice (pre-envelope) to dst, adds the faded tails into tail.
     void render(float* dstL, float* dstR, float* tailL, float* tailR) noexcept;
+    void setScratch(bool active, float pos01, bool contact, bool hold, bool direct) noexcept;
+    bool scratching() const noexcept { return scrubber_.active(); }
 
     // ---- state ----
     bool active() const noexcept // anything sounding
@@ -138,6 +141,7 @@ private:
     int numEvents_ = 0;
 
     stretch::VoiceStretch stretch_;
+    dsp::stretch::ScratchScrubber scrubber_;
     StretchMode playMode_ = StretchMode::Off;  // the main note's effective mode
     double appliedRate_ = 0.0;                 // RESAMPLE: the rate of main_.step
     bool deferred_ = false;                    // a MASTER TEMPO start waits for the next block's priming budget

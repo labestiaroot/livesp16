@@ -135,6 +135,8 @@ void modeLamps(const ModeLamps& m, LampFrame& f) noexcept
                              Control::StripModeUser2};
     for (int i = 0; i < 4; ++i)
         f[modes[i]] = lit(static_cast<int>(m.stripMode) == i, lampcolour::white);
+    if (m.stripMode == StripMode::Scratch)
+        f[Control::StripModePitch] = {LampMode::BlinkFast, lampcolour::white, 0};
 }
 
 void stripLamps(std::uint8_t mask, LampFrame& f) noexcept
