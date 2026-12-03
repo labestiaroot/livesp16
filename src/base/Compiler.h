@@ -8,10 +8,12 @@
  #define APP_RESTRICT __restrict__
  #define APP_LIKELY(x) __builtin_expect(! ! (x), 1)
  #define APP_UNLIKELY(x) __builtin_expect(! ! (x), 0)
+ #define APP_PREFETCH_READ(ptr) __builtin_prefetch((ptr), 0, 3)
  #define APP_HOT __attribute__((hot))
  #define APP_COLD __attribute__((cold))
  #define APP_PRINTF_FORMAT(fmt, args) __attribute__((format(printf, fmt, args)))
 #else
+ #define APP_PREFETCH_READ(ptr) ((void) (ptr))
  #error "base/Compiler.h: add this compiler (GCC and Clang are supported)"
 #endif
 

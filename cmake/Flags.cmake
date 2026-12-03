@@ -23,8 +23,20 @@ elseif(APP_ARCH STREQUAL "armv7")
     list(APPEND APP_ARCH_FLAGS -mfpu=neon)
 endif()
 
+set(APP_LTO_FLAGS "")
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _app_build_type_upper)
+if(APP_LTO AND APP_PLATFORM STREQUAL "imx6" AND _app_build_type_upper STREQUAL "RELEASE")
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "10.0")
+            set(APP_LTO_FLAGS -flto=auto)
+        else()
+            set(APP_LTO_FLAGS -flto)
+        endif()
+    endif()
+endif()
+
 function(app_target_defaults target)
-    target_compile_options(${target} PRIVATE ${APP_WARNINGS} ${APP_FP_FLAGS} ${APP_ARCH_FLAGS}
+    target_compile_options(${target} PRIVATE ${APP_WARNINGS} ${APP_FP_FLAGS} ${APP_ARCH_FLAGS} ${APP_LTO_FLAGS}
                                              -ffunction-sections -fdata-sections)
     target_compile_definitions(${target} PRIVATE
         APP_PLATFORM_${APP_PLATFORM}=1
@@ -45,6 +57,18 @@ function(app_module name)
     app_target_defaults(app_${name})
 endfunction()
 
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
+if(_app_build_type_upper STREQUAL "RELEASE")
     add_link_options(-Wl,--gc-sections)
+endif()
+if(APP_LTO_FLAGS)
+    # Upgrade stale CMake<Lang>Compiler.cmake normal + cache vars (loaded inside project()) from plain ar/ranlib to gcc-ar/gcc-ranlib.
+    if(CMAKE_AR MATCHES "(^|/)arm-linux-gnueabi-ar$" AND EXISTS "${CMAKE_CXX_COMPILER_AR}")
+        set(CMAKE_AR "${CMAKE_CXX_COMPILER_AR}" CACHE FILEPATH "Archiver" FORCE)
+        set(CMAKE_AR "${CMAKE_CXX_COMPILER_AR}")
+    endif()
+    if(CMAKE_RANLIB MATCHES "(^|/)arm-linux-gnueabi-ranlib$" AND EXISTS "${CMAKE_CXX_COMPILER_RANLIB}")
+        set(CMAKE_RANLIB "${CMAKE_CXX_COMPILER_RANLIB}" CACHE FILEPATH "Ranlib" FORCE)
+        set(CMAKE_RANLIB "${CMAKE_CXX_COMPILER_RANLIB}")
+    endif()
+    add_link_options(${APP_LTO_FLAGS} ${APP_FP_FLAGS} ${APP_ARCH_FLAGS})
 endif()

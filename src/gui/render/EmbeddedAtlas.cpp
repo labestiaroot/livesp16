@@ -6,8 +6,12 @@
 #if defined(APP_EMBED_ATLAS_0625)
 asm(".section .rodata\n"
     ".balign 16\n"
+    ".globl freesp16_atlas_0625_begin\n"
+    ".hidden freesp16_atlas_0625_begin\n"
     "freesp16_atlas_0625_begin:\n"
     ".incbin \"" APP_EMBED_ATLAS_0625 "\"\n"
+    ".globl freesp16_atlas_0625_end\n"
+    ".hidden freesp16_atlas_0625_end\n"
     "freesp16_atlas_0625_end:\n"
     ".previous\n");
 extern "C" const unsigned char freesp16_atlas_0625_begin[];

@@ -17,15 +17,10 @@ namespace platform::imx6
 {
 namespace
 {
-// Stock LUT 0x0085d450: flat 4 for i <= 56, exponential 4 * (3276/4)^((i-56)/(1023-56)) above, clamped [4..3276].
+// Stock LUT 0x0085d450: precomputed at compile time in CodecMap.h (io::kStockDac7811Lut).
 unsigned evalStockDac7811Lut(int pot0to1023) noexcept
 {
-    const int i = std::clamp(pot0to1023, 0, 1023);
-    if (i <= 56)
-        return static_cast<unsigned>(io::kDacMin);
-    const double t = static_cast<double>(i - 56) / static_cast<double>(1023 - 56);
-    const double raw = 4.0 * std::pow(static_cast<double>(io::kDacMax) / static_cast<double>(io::kDacMin), t);
-    return static_cast<unsigned>(std::clamp<int>(static_cast<int>(std::llround(raw)), io::kDacMin, io::kDacMax));
+    return io::stockDac7811Code(pot0to1023);
 }
 } // namespace
 Imx6AnalogLoop::~Imx6AnalogLoop()
@@ -75,6 +70,9 @@ void Imx6AnalogLoop::setHighpassCv(std::uint16_t value)
         return;
     const unsigned target = value > 1023 ? static_cast<unsigned>(std::clamp<int>(value, io::kDacMin, io::kDacMax))
                                          : evalStockDac7811Lut(static_cast<int>(value));
+    if (hasSmoothed_ && lastCode_ == static_cast<int>(target) &&
+        smoothedCode_ == static_cast<float>(target))
+        return;
     const std::int64_t nowNs = base::os::monotonicNs();
     if (! hasSmoothed_)
     {

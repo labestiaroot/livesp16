@@ -8,6 +8,8 @@
 // Reader (UI thread):     const T& s = buffer.read();   // valid until the next read() on this thread
 #pragma once
 
+#include "base/Compiler.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -22,10 +24,14 @@ class TripleBuffer
 
 public:
     TripleBuffer() noexcept = default;
-    explicit TripleBuffer(const T& initial) noexcept { buffers_.fill(initial); }
+    explicit TripleBuffer(const T& initial) noexcept
+    {
+        for (auto& slot : buffers_)
+            slot.value = initial;
+    }
 
     // Writer thread only.
-    T& write() noexcept { return buffers_[back_]; }
+    T& write() noexcept { return buffers_[back_].value; }
     void publish() noexcept
     {
         const auto previous = middle_.exchange(static_cast<std::uint8_t>(back_ | kFresh), std::memory_order_acq_rel);
@@ -40,16 +46,20 @@ public:
             const auto previous = middle_.exchange(front_, std::memory_order_acq_rel);
             front_ = static_cast<std::uint8_t>(previous & kIndex);
         }
-        return buffers_[front_];
+        return buffers_[front_].value;
     }
     // Reader thread only: true when a snapshot was published since the last read().
     bool fresh() const noexcept { return (middle_.load(std::memory_order_acquire) & kFresh) != 0; }
 
 private:
+    struct alignas(kCacheLine) Slot
+    {
+        T value {};
+    };
     static constexpr std::uint8_t kIndex = 3, kFresh = 4;
-    std::array<T, 3> buffers_ {};
-    std::uint8_t back_ = 0;                        // writer's buffer
-    mutable std::atomic<std::uint8_t> middle_ {1}; // exchanged buffer index | kFresh
-    mutable std::uint8_t front_ = 2;               // reader's buffer
+    alignas(kCacheLine) std::array<Slot, 3> buffers_ {};
+    alignas(kCacheLine) std::uint8_t back_ = 0;                        // writer's buffer
+    alignas(kCacheLine) mutable std::atomic<std::uint8_t> middle_ {1}; // exchanged buffer index | kFresh
+    alignas(kCacheLine) mutable std::uint8_t front_ = 2;               // reader's buffer
 };
 } // namespace base::rt

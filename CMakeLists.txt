@@ -22,6 +22,7 @@ option(APP_RT_CHECKS "Abort on allocation from a real-time thread (debug allocat
 option(APP_SANITIZERS "Build with ASan + UBSan (host only)" OFF)
 option(APP_WERROR "Treat warnings as errors" ON)
 option(APP_LINUX_JACK "Linux desktop: JACK audio/MIDI backend (libjack is loaded at run time)" ON)
+option(APP_LTO "Enable Link-Time Optimization for imx6 Release builds" ON)
 
 include(cmake/Platform.cmake) # validates APP_PLATFORM, sets APP_OS
 include(cmake/Flags.cmake)    # app_target_defaults(), app_module()

@@ -17,16 +17,19 @@
 // (AudioTopology::invertAnalogReturn). The filter board's controls are analogLoop() (AnalogLoop.h).
 #pragma once
 
+#include "base/Compiler.h"
 #include "base/os/Thread.h"
 #include "base/threads/ThreadMap.h"
 #include "hal/Audio.h"
 #include "platform/imx6/boards/Sp16Board.h"
 #include "platform/imx6/io/CodecMap.h"
+#include "platform/imx6/io/DirectDma.h"
 #include "platform/shared/audio/PlanarBuffers.h"
 
 #include <array>
 #include <atomic>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -73,17 +76,25 @@ public:
 private:
     CodecGroup(hal::AudioDeviceInfo info, const CodecOptions& options, const base::threads::ThreadMap& map);
     void run() noexcept;
-    bool writeMain() noexcept;
-    void writeAux(Pcm& pcm, const std::int32_t* bytes) noexcept;
-    void readCapture(Pcm& pcm, std::int32_t* bytes, int firstInput, float gain) noexcept;
+    bool writeMain(std::span<const float* const> logical) noexcept;
+    void writeAux(Pcm& pcm, const float* left, const float* right, float gain,
+                  std::vector<std::int32_t>& fallbackBytes, bool silent = false) noexcept;
+    void readCapture(Pcm& pcm, std::vector<std::int32_t>& fallbackBytes, int firstInput, float gain) noexcept;
     void prefill() noexcept;
+    void prefillStream(Pcm& pcm, const void* rwSilence) noexcept;
+    std::unique_ptr<Pcm>& pcmSlot(io::PcmCloseSlot slot) noexcept;
 
+    // Control / configuration (message thread; constructor initializer order preserved)
     hal::AudioDeviceInfo info_;
     CodecOptions options_;
     const base::threads::ThreadMap& map_;
     hal::AudioFormat format_;
     std::vector<hal::ChannelInfo> inputNames_, outputNames_;
-    std::unique_ptr<Pcm> main_, phones_, lineIn_, send_, return_;
+    base::os::Thread thread_;
+    std::string note_;
+
+    // RT audio hot state (period thread only; isolated from cross-core atomics on Cortex-A9 SCU)
+    alignas(kCacheLine) std::unique_ptr<Pcm> main_, phones_, lineIn_, send_, return_;
     std::vector<std::int16_t> tdm_;
     std::vector<std::int32_t> phonesBytes_, lineBytes_, sendBytes_, returnBytes_;
     shared::PlanarBuffers buffers_;
@@ -91,11 +102,14 @@ private:
     int sendOutIdx_ = io::kSendFirst;
     int returnInIdx_ = 2;
     bool sendWasSilent_ = false;
+    io::TpdfDitherState mainDither_ {};
     hal::AudioCallback* callback_ = nullptr;
-    base::os::Thread thread_;
-    std::atomic<bool> quit_ {false}, lost_ {false};
-    std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, auxDrops_ {0}, captureGaps_ {0};
+
+    // Cross-core lifecycle atomics (separate cache line from RT hot state and counters)
+    alignas(kCacheLine) std::atomic<bool> quit_ {false}, lost_ {false};
+
+    // Cross-core telemetry counters and load meter
+    alignas(kCacheLine) std::atomic<std::uint64_t> periods_ {0}, xruns_ {0}, auxDrops_ {0}, captureGaps_ {0};
     hal::LoadMeter load_;
-    std::string note_;
 };
 } // namespace platform::imx6

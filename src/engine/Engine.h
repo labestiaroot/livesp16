@@ -369,6 +369,7 @@ private:
     std::array<bool, kInputs> inPresentCollect_ {}, inPresentReady_ {};
     int inFill_ = 0;
     std::unique_ptr<std::array<Block, kOutputs>> outBlock_;
+    std::array<float*, kOutputs> directOut_ {};
     std::array<bool, kOutputs> outValid_ {};
     int outPos_ = kBlockFrames; // frames of outBlock_ already handed out (kBlockFrames = none left)
 };
