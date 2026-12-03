@@ -16,8 +16,11 @@
 #include "engine/BlockBuffers.h"
 #include "engine/mix/Mixer.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace engine::sources
 {
@@ -34,6 +37,60 @@ class ForkJoin;
 
 namespace engine::mix
 {
+// Greedy cost-based track partition for ForkJoin: assigns active tracks (cost > 0) in descending cost order
+// (ascending track index on ties) to whichever of the audio thread or helper has less accumulated load. Returns 0
+// when at most one track has cost > 0 so the helper stays asleep for idle or solo-track playback.
+[[nodiscard]] constexpr std::uint32_t computeHelperPartition(std::span<const std::uint16_t> trackCosts) noexcept
+{
+    constexpr std::size_t kMaxMaskTracks = 32u;
+    const std::size_t count = std::min(trackCosts.size(), kMaxMaskTracks);
+    std::array<std::uint8_t, kMaxMaskTracks> active {};
+    std::size_t activeCount = 0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (trackCosts[i] > 0u)
+            active[activeCount++] = static_cast<std::uint8_t>(i);
+    }
+    if (activeCount <= 1u)
+        return 0u;
+
+    for (std::size_t i = 1; i < activeCount; ++i)
+    {
+        const std::uint8_t keyIdx = active[i];
+        const std::uint16_t keyCost = trackCosts[keyIdx];
+        std::size_t j = i;
+        while (j > 0u)
+        {
+            const std::uint8_t prevIdx = active[j - 1u];
+            const std::uint16_t prevCost = trackCosts[prevIdx];
+            if (prevCost > keyCost || (prevCost == keyCost && prevIdx < keyIdx))
+                break;
+            active[j] = prevIdx;
+            --j;
+        }
+        active[j] = keyIdx;
+    }
+
+    std::uint32_t coreLoad = 0u;
+    std::uint32_t helperLoad = 0u;
+    std::uint32_t helperMask = 0u;
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        const std::uint8_t idx = active[i];
+        const std::uint32_t cost = trackCosts[idx];
+        if (helperLoad < coreLoad)
+        {
+            helperMask |= (std::uint32_t {1} << idx);
+            helperLoad += cost;
+        }
+        else
+        {
+            coreLoad += cost;
+        }
+    }
+    return helperMask;
+}
+
 class TrackSlots
 {
 public:
