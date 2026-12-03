@@ -3,6 +3,9 @@
 
 #include "dsp/Vec.h"
 
+#include <algorithm>
+#include <limits>
+
 namespace fx
 {
 FxProcessor::~FxProcessor()
@@ -23,6 +26,9 @@ void FxProcessor::build(SlotKind kind, std::span<const EffectDescriptor* const> 
     shells_.clear();
     shells_.resize(types_.size()); // rt-ok: message thread, build()
     cur_ = pend_ = keep_ = -1;
+    quirkMask_ = kQuirkProfileSixteen;
+    referenceStartUp_ = false;
+    wakeTail();
     while (auto* e = takeReleased())
         delete e; // rt-ok: message thread, build()
     trim();
@@ -49,6 +55,7 @@ EffectBase* FxProcessor::adopt(int type, EffectBase* e) noexcept
     shells_[static_cast<std::size_t>(type)].attach(e);
     keep_ = type;
     idle_ = false; // a waiting type activates at the next block
+    wakeTail();
     trim();
     return nullptr;
 }
@@ -102,6 +109,7 @@ bool FxProcessor::prepare(double sampleRate, int maxBlock)
         if (effects_[i])
             effects_[i]->prepare(sampleRate, maxBlock);
         shells_[i].prepare(effects_[i].get(), types_[i]->shell, sampleRate, kind_, copyL_, copyR_);
+        shells_[i].setQuirkProfile(quirkMask_);
     }
     const int nMute = dsp::muteFadeSamples(sampleRate);
     // Send: Sixteen starts muted when Off (FX-048's start-up ramp is a reference quirk); the reference processor starts
@@ -111,8 +119,9 @@ bool FxProcessor::prepare(double sampleRate, int maxBlock)
     byp_.prepare(nMute, false);
     killPhase_ = 0;
     cur_ = pend_ = keep_ = -1;
-    bypass_ = disabled_ = false;
+    bypass_ = disabled_ = referenceStartUp_ = false;
     inPeak_ = outPeak_ = 0.0f;
+    wakeTail();
     trim();
     updateIdle();
     return true;
@@ -121,7 +130,9 @@ bool FxProcessor::prepare(double sampleRate, int maxBlock)
 void FxProcessor::setReferenceStartUp() noexcept
 {
     ms_.prepare(dsp::muteFadeSamples(fs_), false);
+    referenceStartUp_ = true;
     idle_ = false;
+    wakeTail();
 }
 
 const EffectDescriptor* FxProcessor::descriptor(int type) const noexcept
@@ -171,6 +182,7 @@ void FxProcessor::requestType(int n) noexcept // set_fx_type (Master 0x1132e4 = 
     if (pend_ == n)
         return;
     idle_ = false;
+    wakeTail();
     if (cur_ == -1)
     {
         cur_ = pend_ = n;
@@ -190,6 +202,7 @@ void FxProcessor::setBypass(bool on) noexcept
         return;
     bypass_ = on;
     idle_ = false;
+    wakeTail();
 }
 
 void FxProcessor::setDisabled(bool on) noexcept // FxProcessorBase 0x112a08
@@ -198,6 +211,7 @@ void FxProcessor::setDisabled(bool on) noexcept // FxProcessorBase 0x112a08
         return;
     disabled_ = on;
     idle_ = false;
+    wakeTail();
     if (on && valid(cur_))
         shells_[static_cast<std::size_t>(cur_)].stop();
 }
@@ -205,23 +219,32 @@ void FxProcessor::setDisabled(bool on) noexcept // FxProcessorBase 0x112a08
 void FxProcessor::setParam(int type, int k, float v01) noexcept
 {
     if (valid(type))
+    {
         shells_[static_cast<std::size_t>(type)].setParam(k, v01);
+        wakeTail();
+    }
 }
 
 void FxProcessor::setOption(int type, int which, int value) noexcept
 {
     if (valid(type))
+    {
         shells_[static_cast<std::size_t>(type)].setOption(which, value);
+        wakeTail();
+    }
 }
 
 void FxProcessor::setQuirkProfile(std::uint32_t mask) noexcept
 {
+    quirkMask_ = mask;
+    wakeTail();
     for (auto& s : shells_)
         s.setQuirkProfile(mask);
 }
 
 void FxProcessor::retrigger() noexcept
 {
+    wakeTail();
     if (hasInstance(cur_))
         effects_[static_cast<std::size_t>(cur_)]->retrigger();
     if (hasInstance(pend_) && pend_ != cur_)
@@ -230,6 +253,7 @@ void FxProcessor::retrigger() noexcept
 
 void FxProcessor::silenceAndClear() noexcept
 {
+    wakeTail();
     if (cur_ < 0 && pend_ < 0) // nothing sounds: mark every instance, no fade needed
     {
         for (auto& s : shells_)
@@ -305,15 +329,45 @@ void FxProcessor::updateIdle() noexcept
     }
 }
 
+int FxProcessor::tailHoldoutBlocks() const noexcept
+{
+    constexpr int kOpenHoldoutBlocks = 16; // lint-ok: holdout blocks
+    if (valid(cur_) &&
+        types_[static_cast<std::size_t>(cur_)]->shell.gateMode == static_cast<std::uint8_t>(GateMode::InputFade))
+        return std::max(kOpenHoldoutBlocks, static_cast<int>(2.5 * fs_ / base::kBlockFrames + 0.5));
+    return kOpenHoldoutBlocks;
+}
+
+bool FxProcessor::canMonitorTail(const ProcessContext& ctx) const noexcept
+{
+    return (quirkMask_ & kQuirkShellSkipClamp) == 0 && ! referenceStartUp_ && valid(cur_) && cur_ == pend_ &&
+           hasInstance(cur_) && ! bypass_ && ! disabled_ && killPhase_ == 0 &&
+           (kind_ != SlotKind::Insert || ctx.triggerMask == 0) && ms_.state() == dsp::MuteSmoother::Open &&
+           byp_.state() == dsp::MuteSmoother::Open && shells_[static_cast<std::size_t>(cur_)].settledRunning();
+}
+
 bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcept
 {
     if (idle_)
         return kind_ != SlotKind::Send;
-    if (metered_)
+    const float inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+    if (tailSleeping_)
     {
-        const float a = dsp::vec::peakAbs(l, base::kBlockFrames), b = dsp::vec::peakAbs(r, base::kBlockFrames);
-        inPeak_ = a > b ? a : b;
+        if (canMonitorTail(ctx) && inPk < kSilentTailThreshold)
+        {
+            if (metered_)
+            {
+                inPeak_ = inPk;
+                outPeak_ = 0.0f;
+            }
+            if (silentBlocks_ < std::numeric_limits<int>::max())
+                ++silentBlocks_;
+            return kind_ != SlotKind::Send;
+        }
+        wakeTail();
     }
+    if (metered_)
+        inPeak_ = inPk;
     ProcessContext c = ctx;
     c.bpm = clampTempo(ctx.bpm);   // FX-049
     if (kind_ != SlotKind::Insert) // FX-050: no triggers on the bus slots
@@ -379,11 +433,18 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         kill_.process(l, r, base::kBlockFrames);
         killStep();
     }
+    const float outPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
     if (metered_)
+        outPeak_ = outPk;
+    if (canMonitorTail(ctx) && inPk < kSilentTailThreshold && outPk < kSilentTailThreshold)
     {
-        const float a = dsp::vec::peakAbs(l, base::kBlockFrames), b = dsp::vec::peakAbs(r, base::kBlockFrames);
-        outPeak_ = a > b ? a : b;
+        if (silentBlocks_ < std::numeric_limits<int>::max())
+            ++silentBlocks_;
+        if (silentBlocks_ >= tailHoldoutBlocks())
+            tailSleeping_ = true;
     }
+    else
+        wakeTail();
     updateIdle();
     return true;
 }

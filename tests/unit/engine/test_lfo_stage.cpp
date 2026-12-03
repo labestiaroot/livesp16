@@ -346,3 +346,124 @@ TEST_CASE("mod.sink: an LFO on an envelope field a step locks modulates the lock
     CHECK(f.rig->bank().modulated(track, AmpEnvField::Velocity, 90) == 70);
     CHECK(f.rig->bank().modulated(track, AmpEnvField::Velocity, 127) == 107);
 }
+
+TEST_CASE("lfo.stage: activeLfosMask tracks active bits, step-lock depth > 0 / revert, and scene/param/trigger wake",
+          "[lfo]")
+{
+    engine::mod::LfoStage stage;
+    stage.prepare(44100.0);
+    ModMatrix m;
+    m.prepare();
+    const auto ctx = stopped();
+
+    // Initially 0 on default LfoParams (destination == kNoDest).
+    CHECK(stage.activeLfosMask() == 0u);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {}, m);
+    }
+    CHECK(stage.activeLfosMask() == 0u);
+
+    // Bypassed, depth == 0, or kNoDest keep activeLfosMask() == 0.
+    LfoParams bypassed;
+    bypassed.destination = ParamId::PlaybackPitch;
+    bypassed.depth = 80;
+    bypassed.bypass = true;
+    stage.setParams(0, 1, bypassed);
+
+    LfoParams zeroDepth;
+    zeroDepth.destination = ParamId::TrackVolume;
+    zeroDepth.depth = 0;
+    zeroDepth.bypass = false;
+    stage.setParams(0, 4, zeroDepth);
+
+    LfoParams noDest;
+    noDest.destination = engine::mod::kNoDest;
+    noDest.depth = 100;
+    stage.setParams(0, 7, noDest);
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {}, m);
+    }
+    CHECK(stage.activeLfosMask() == 0u);
+    CHECK_FALSE(m.modulated(1, ParamId::PlaybackPitch));
+    CHECK_FALSE(m.modulated(4, ParamId::TrackVolume));
+
+    // Step lock depth > 0 on track 4 wakes it immediately and sets bit 4; next plain step reverts to 0.
+    std::vector<float> values(model::kLockSlotCount, 0.0f);
+    std::vector<std::uint8_t> change(model::kLockSlotCount, 0);
+    const int depthSlot = static_cast<int>(model::LockSlot::LfoDepth);
+    values[static_cast<std::size_t>(depthSlot)] = 96.0f;
+    const engine::notes::LockSet lockDepth {1ull << depthSlot, values.data(), change.data()};
+
+    NoteEvent lockedStep = event(NoteKind::On, NoteSource::Sequencer, 0, &lockDepth);
+    lockedStep.track = 4;
+    NoteEvent plainStep = event(NoteKind::On, NoteSource::Sequencer, 0, nullptr);
+    plainStep.track = 4;
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {&lockedStep, 1}, m);
+    }
+    CHECK(stage.activeLfosMask() == (1u << 4));
+    CHECK(m.modulated(4, ParamId::TrackVolume));
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {&plainStep, 1}, m);
+    }
+    CHECK(stage.activeLfosMask() == 0u);
+    CHECK_FALSE(m.modulated(4, ParamId::TrackVolume));
+
+    // Scene wake: scene 0 is idle (mask == 0), scene 2 has track 9 active -> wakes immediately on switch.
+    LfoParams activeScene2;
+    activeScene2.destination = ParamId::TrackPan;
+    activeScene2.depth = 127;
+    activeScene2.shape = LfoShape::SawDown;
+    activeScene2.speed = 64.0f;
+    stage.setParams(2, 9, activeScene2);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {}, m);
+        CHECK(stage.activeLfosMask() == 0u);
+        stage.process(ctx, 2, {}, m);
+    }
+    CHECK(stage.activeLfosMask() == (1u << 9));
+    CHECK(m.modulated(9, ParamId::TrackPan));
+
+    // Param wake: return to idle scene 0, then enable track 6 via setParams -> wakes immediately on next block.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {}, m);
+    }
+    CHECK(stage.activeLfosMask() == 0u);
+    CHECK_FALSE(m.modulated(9, ParamId::TrackPan));
+
+    LfoParams activeTrack6;
+    activeTrack6.destination = ParamId::PlaybackPitch;
+    activeTrack6.depth = 100;
+    activeTrack6.shape = LfoShape::SawDown;
+    activeTrack6.speed = 127.0f;
+    activeTrack6.mode = model::LfoTriggerMode::Retrigger;
+    activeTrack6.triggerOn = model::LfoTriggerOn::Pad;
+    stage.setParams(0, 6, activeTrack6);
+    CHECK(stage.activeLfosMask() == (1u << 6));
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int b = 0; b < 4; ++b)
+            stage.process(ctx, 0, {}, m);
+    }
+    CHECK(m.modulated(6, ParamId::PlaybackPitch));
+    CHECK(stage.lfo(6).elapsed() > 0.0);
+
+    // Trigger wake: pad hit restarts phase on the exact block.
+    NoteEvent pad6 = event(NoteKind::On, NoteSource::Pad, 0, nullptr);
+    pad6.track = 6;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stage.process(ctx, 0, {&pad6, 1}, m);
+    }
+    CHECK(stage.lfo(6).elapsed() == 0.0);
+    CHECK(stage.activeLfosMask() == (1u << 6));
+}

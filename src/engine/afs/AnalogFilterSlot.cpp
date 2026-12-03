@@ -570,6 +570,8 @@ void AnalogFilterSlot::meterOver(const float* l, const float* r) noexcept
     // OVER (AFS-011): peak of the drive output (the filter input), held 0.5 s.
     overRan_ = true;
     const float peak = std::max(dsp::peakAbs(l, kBlockFrames), dsp::peakAbs(r, kBlockFrames));
+    if (peak == 0.0f && overPeak_ == 0.0f && overHold_ <= 0)
+        return;
     if (peak >= overPeak_ || overHold_ <= 0)
     {
         overPeak_ = peak;
@@ -634,15 +636,19 @@ void AnalogFilterSlot::endBlock() noexcept
             if (driveLeft_ == 0)
                 driveCur_ = driveTarget_;
         }
-        if (! overRan_)
+        if (! overRan_ && (overHold_ > 0 || overPeak_ != 0.0f))
         {
             overHold_ -= kBlockFrames;
             if (overHold_ <= 0)
+            {
+                overHold_ = 0;
                 overPeak_ = 0.0f;
+            }
         }
     }
     loop_.advance(); // once per block: a measurement keeps time / captures / analyses (no-op otherwise)
-    overLevel_.store(overPeak_, std::memory_order_relaxed);
+    if (overLevel_.load(std::memory_order_relaxed) != overPeak_)
+        overLevel_.store(overPeak_, std::memory_order_relaxed);
     visited_ = sent_ = driveRan_ = overRan_ = false;
 }
 } // namespace engine::afs

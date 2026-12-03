@@ -387,6 +387,12 @@ bool FxShell::running() const noexcept
     return gate_.running() != 0;
 }
 
+bool FxShell::settledRunning() const noexcept
+{
+    return gate_.pend == 0 && gate_.trans == 0 && gate_.cur != 0 && ! skipArmed_ && ! clampArmed_ &&
+           ! gate_.in.ramping() && ! gate_.dry.ramping() && ! gate_.wet.ramping();
+}
+
 void FxShell::setParam(int k, float v) noexcept
 {
     if (k < 0 || k >= base::kKnobs)

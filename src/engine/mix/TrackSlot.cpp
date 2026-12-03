@@ -36,7 +36,7 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
     if (mixer_ != nullptr)
         mixer_->beginTracks(b);
     const std::uint32_t helper = forkJoin_ != nullptr ? helper_ : 0u;
-    if (forkJoin_ != nullptr)
+    if (forkJoin_ != nullptr && helper != 0u)
         forkJoin_->run(&TrackSlots::job, this, kAllTracks & ~helper, helper);
     else
         job(this, kAllTracks);

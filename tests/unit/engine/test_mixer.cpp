@@ -403,3 +403,58 @@ TEST_CASE("mixer.realtime: 16 strips with ramps, hooks, limiter and meters never
     for (int i = 0; i < kN; ++i)
         CHECK(std::isfinite(rig.b->master.l[i]));
 }
+
+TEST_CASE("mixer.hasActiveAudio: false on idle master chain, true on active audio or master/trim ramps", "[mixer]")
+{
+    mixertest::Rig rig;
+    // Pre-dirty b.master to prove an idle master pass explicitly zeroes it.
+    std::fill(std::begin(rig.b->master.l), std::end(rig.b->master.l), 0.75f);
+    std::fill(std::begin(rig.b->master.r), std::end(rig.b->master.r), -0.75f);
+    rig.dc(0u);
+    CHECK_FALSE(rig.m().hasActiveAudio());
+    for (int i = 0; i < kN; ++i)
+    {
+        CHECK(rig.b->master.l[i] == 0.0f);
+        CHECK(rig.b->master.r[i] == 0.0f);
+    }
+
+    // Active track audio -> true; returning to silence -> false again.
+    rig.dc(1u, 0.25f);
+    CHECK(rig.m().hasActiveAudio());
+    rig.dc(0u);
+    CHECK_FALSE(rig.m().hasActiveAudio());
+
+    // Aux active -> true; cleared -> false.
+    rig.b->auxActive = true;
+    rig.dc(0u);
+    CHECK(rig.m().hasActiveAudio());
+    rig.b->auxActive = false;
+    rig.dc(0u);
+    CHECK_FALSE(rig.m().hasActiveAudio());
+
+    // Monitor input -> true; cleared -> false.
+    alignas(16) float monL[kN] {};
+    alignas(16) float monR[kN] {};
+    rig.m().setMonitorInput(monL, monR);
+    rig.dc(0u);
+    CHECK(rig.m().hasActiveAudio());
+    rig.m().setMonitorInput(nullptr, nullptr);
+    rig.dc(0u);
+    CHECK_FALSE(rig.m().hasActiveAudio());
+
+    // MasterVolume ramp running with silent tracks -> true until settled, then false.
+    rig.m().setGlobal(GlobalParam::MasterVolume, 50.0f);
+    rig.dc(0u);
+    CHECK(rig.m().hasActiveAudio());
+    for (int b = 0; b < 4; ++b)
+        rig.dc(0u);
+    CHECK_FALSE(rig.m().hasActiveAudio());
+
+    // OutputTrim ramp running with silent tracks -> true until settled, then false.
+    rig.m().setGlobal(GlobalParam::OutputTrim, 512.0f);
+    rig.dc(0u);
+    CHECK(rig.m().hasActiveAudio());
+    for (int b = 0; b < 4; ++b)
+        rig.dc(0u);
+    CHECK_FALSE(rig.m().hasActiveAudio());
+}

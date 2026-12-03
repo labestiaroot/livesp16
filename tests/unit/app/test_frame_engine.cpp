@@ -206,3 +206,69 @@ TEST_CASE("EngineHost: startDspHelper lifecycle, idempotency, repeated start/sto
         }
     }
 }
+
+TEST_CASE("EngineHost: OnDemand FX instance policy, AllTypes compatibility, and <2048-block re-acquisition",
+          "[app][engine][fx][d7]")
+{
+    // Default EngineHost constructs in OnDemand mode with zero resident FX instances.
+    {
+        const app::EngineHost defHost {2, 0, 44100.0};
+        CHECK(defHost.fxInstancesMode() == ::fx::Instances::OnDemand);
+        CHECK(defHost.residentFxInstances() == 0);
+    }
+
+    // Explicit AllTypes trailing argument remains supported and pre-allocates every slot's types.
+    {
+        const app::EngineHost allHost {2, 0, 44100.0, app::EngineHost::ChannelMap::Desktop, ::fx::Instances::AllTypes};
+        CHECK(allHost.fxInstancesMode() == ::fx::Instances::AllTypes);
+        CHECK(allHost.residentFxInstances() > engine::fxbank::kFxSlots);
+    }
+
+    // EngineSync::installScene + EngineBridge::prefetchFxScene + collect() mount, retire to 0 on Off,
+    // and immediately re-acquire the same unloaded FX type within < 2048 blocks without stalling.
+    auto p = model::newProject();
+    p->scenes[0].tracks[0].insertFx[0].type = model::EffectType::InsertDelay;
+    Rig r(std::move(p));
+    REQUIRE(r.host.fxInstancesMode() == ::fx::Instances::OnDemand);
+
+    const auto& slot0 = r.host.engine().fx().slot(0);
+    int delayIdx = -1;
+    for (int t = 0; t < slot0.typeCount(); ++t)
+        if (slot0.descriptor(t)->id == "delay")
+            delayIdx = t;
+    REQUIRE(delayIdx >= 0);
+
+    // Mount via initial installProject -> installScene -> prefetchFxScene + drain + collect.
+    r.run(2);
+    CHECK(r.host.residentFxInstances() == 1);
+    CHECK(slot0.current() == delayIdx);
+    CHECK(slot0.hasInstance(delayIdx));
+    CHECK(slot0.missing() == -1);
+    CHECK(r.host.bridge().prefetchFxScene(r.host.engine().fxScene(0)) == 0); // already resident
+
+    // Return slot 0 to Off via EngineSync::installScene: stop fade completes, instance retires and is freed.
+    auto pOff = std::make_unique<model::Project>(r.bus.project());
+    pOff->scenes[0].tracks[0].insertFx[0].type = model::EffectType::Off;
+    r.host.sync().installScene(*pOff, 0);
+    r.run(16);
+    CHECK(slot0.current() == -1);
+    CHECK_FALSE(slot0.hasInstance(delayIdx));
+    CHECK(r.host.residentFxInstances() == 0);
+
+    // Re-select that exact same unloaded FX type well before kFxResendBlocks (2048): must re-acquire immediately.
+    REQUIRE(r.host.bridge().engineBlock() < 2048);
+    engine::fxbank::FxSlotState sceneWithDelay = r.host.engine().fxScene(0);
+    sceneWithDelay.slot[0].type = static_cast<std::int8_t>(delayIdx);
+    CHECK(r.host.bridge().prefetchFxScene(sceneWithDelay) == 1);
+
+    auto pBack = std::make_unique<model::Project>(*pOff);
+    pBack->scenes[0].tracks[0].insertFx[0].type = model::EffectType::InsertDelay;
+    r.host.sync().installScene(*pBack, 0);
+    r.run(2);
+
+    CHECK(r.host.bridge().engineBlock() < 2048);
+    CHECK(slot0.current() == delayIdx);
+    CHECK(slot0.hasInstance(delayIdx));
+    CHECK(slot0.missing() == -1);
+    CHECK(r.host.residentFxInstances() == 1);
+}

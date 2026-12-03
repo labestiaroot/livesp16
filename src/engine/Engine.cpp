@@ -409,6 +409,8 @@ void Engine::process(const AudioIO& io) noexcept
 
 void Engine::accumulateFeed() noexcept
 {
+    if (mixer_.stripOutputMask() == 0 && ! mixer_.hasActiveAudio() && ! afs_.looping() && mixer_.meters().clip == 0)
+        return;
     const auto& m = mixer_.meters();
     for (int k = 0; k < mix::kMeters; ++k)
         for (int c = 0; c < 2; ++c)
@@ -620,16 +622,37 @@ void Engine::stepTracks() noexcept
     afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
     afs_.wrapHooks(hooks_);
     const std::uint32_t keepAlive = afs_.keepAliveMask();
-    std::uint32_t activeHelper = 0;
-    for (int t = kTracks / 2; t < kTracks; ++t)
+    std::array<std::uint16_t, kTracks> costs {};
+    for (int t = 0; t < kTracks; ++t)
     {
+        std::uint16_t cost = 0;
         const auto type = sources_.type(t);
-        if (sources_.sounding(t) || type == notes::TrackType::Thru ||
-            (type == notes::TrackType::Plugin && sources_.instrument(t) != nullptr) || ! fx_.insertIdle(t) ||
-            ((keepAlive >> t) & 1u) != 0)
-            activeHelper |= 1u << t;
+        const bool sounding = sources_.sounding(t);
+        const bool pluginActive = type == notes::TrackType::Plugin && sources_.instrument(t) != nullptr;
+        const bool thruActive = type == notes::TrackType::Thru;
+        const bool stretching =
+            sources_.sample(t).voice().stretching() || sources_.sample(t).masterTempoStarts() > 0;
+        if (sounding)
+            cost = static_cast<std::uint16_t>(cost + 2u);
+        else if (thruActive)
+            cost = static_cast<std::uint16_t>(cost + 1u);
+        if (pluginActive)
+            cost = static_cast<std::uint16_t>(cost + 8u);
+        if (stretching)
+            cost = static_cast<std::uint16_t>(cost + 4u);
+        if (! fx_.insertIdle(t))
+        {
+            cost = static_cast<std::uint16_t>(cost + 1u);
+            if (! fx_.slot(fxbank::insertSlot(t, 0)).idle())
+                cost = static_cast<std::uint16_t>(cost + 3u);
+            if (! fx_.slot(fxbank::insertSlot(t, 1)).idle())
+                cost = static_cast<std::uint16_t>(cost + 3u);
+        }
+        if (((keepAlive >> t) & 1u) != 0)
+            cost = static_cast<std::uint16_t>(cost + 1u);
+        costs[static_cast<std::size_t>(t)] = cost;
     }
-    slots_.setHelperTracks(activeHelper);
+    slots_.setHelperTracks(mix::computeHelperPartition(costs));
     slots_.setKeepAlive(keepAlive);
     slots_.process(b, hooks_);
 }
@@ -649,7 +672,9 @@ void Engine::stepMaster() noexcept
     }
     transport_.renderClick(ctx_, b);
     mixer_.processMaster(b, hooks_);
-    afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
+    const bool afsIdle = ! afs_.active() && ! afs_.dipping() && ! afs_.crossfading() && ! afs_.loop().pinging();
+    if (mixer_.hasActiveAudio() || ! afsIdle)
+        afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
 }
 
 void Engine::stepOutputs() noexcept { outputs_.process(*b_, mixer_); }

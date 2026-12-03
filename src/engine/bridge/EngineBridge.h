@@ -112,6 +112,7 @@ private:
     };
 
     // Audio thread: true = handled (or dropped as invalid); false = retry next block.
+    void drainReleasedFx(Engine& e) noexcept;
     bool apply(Engine& e, const EngineMsg& m) noexcept;
     bool applyInstall(Engine& e, const InstallMsg& m) noexcept;
     void applyControl(Engine& e, const ControlMsg& m) noexcept;
@@ -142,10 +143,14 @@ private:
     {
         int type = -1;
         std::uint64_t block = 0;
+        std::uint64_t seq = 0;
     };
     static constexpr std::uint64_t kFxResendBlocks = 2048; // ≈ 3 s: a lost instance (queue full) is sent again
     std::array<FxSent, fxbank::kFxSlots> fxSent_ {};
+    std::array<std::uint64_t, fxbank::kFxSlots> fxSentCount_ {};
+    std::array<std::atomic<std::uint64_t>, fxbank::kFxSlots> fxHandled_ {};
     bool sendFx(int slot, int type);
+    void refreshFxSent(int slot, std::uint64_t presentMask, int missing) noexcept;
 
     std::atomic<std::uint64_t> block_ {0};
     std::atomic<std::uint64_t> dropped_ {0}, applied_ {0}, deferred_ {0}, ignored_ {0};

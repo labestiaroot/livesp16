@@ -37,12 +37,14 @@ public:
     float peak(int ch) const noexcept { return ch >= 0 && ch < kInputs ? peak_[static_cast<std::size_t>(ch)] : 0.0f; }
     bool clipped() const noexcept { return clip_ != 0; } // a raw input channel reached full scale this block
     bool clipped(int ch) const noexcept { return ch >= 0 && ch < kInputs && ((clip_ >> ch) & 1u) != 0; }
+    std::uint64_t activeMask() const noexcept { return activeMask_; }
     const mix::SoftLimiter& shaper() const noexcept { return limiter_; }
 
 private:
     mix::SoftLimiter limiter_; // builds its table in the constructor (message thread, with the engine)
     bool limiterOn_ = false;
-    std::uint64_t clip_ = 0; // bit c = raw channel c clipped this block
+    std::uint64_t clip_ = 0;       // bit c = raw channel c clipped this block
+    std::uint64_t activeMask_ = 0; // bit c = channel c had non-zero peak last block
     std::array<float, kInputs> peak_ {};
     alignas(16) std::array<std::array<float, kBlockFrames>, kInputs> shaped_ {};
 };

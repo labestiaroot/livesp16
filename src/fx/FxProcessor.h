@@ -64,6 +64,7 @@ class FxProcessor
 {
 public:
     static constexpr int kOutbox = 8;
+    static constexpr float kSilentTailThreshold = 3.1622777e-5f; // 10^(-90/20), -90 dBFS
 
     FxProcessor() = default;
     ~FxProcessor(); // message thread: frees the instances still waiting in the outbox
@@ -93,6 +94,8 @@ public:
     // disabled and settled; the buffer is then left as it was); true otherwise.
     bool process(float* left, float* right, const ProcessContext& ctx) noexcept;
     bool idle() const noexcept { return idle_; }
+    bool tailSleeping() const noexcept { return tailSleeping_; }
+    int silentBlocks() const noexcept { return silentBlocks_; }
 
     SlotKind kind() const noexcept { return kind_; }
     int typeCount() const noexcept { return static_cast<int>(effects_.size()); }
@@ -138,6 +141,13 @@ private:
     void updateIdle() noexcept;
     void killStep() noexcept;
     void trim() noexcept; // OnDemand: release what is neither current, pending nor prefetched; publish missing/present
+    int tailHoldoutBlocks() const noexcept;
+    bool canMonitorTail(const ProcessContext& ctx) const noexcept;
+    void wakeTail() noexcept
+    {
+        silentBlocks_ = 0;
+        tailSleeping_ = false;
+    }
 
     SlotKind kind_ = SlotKind::Insert;
     std::vector<const EffectDescriptor*> types_;
@@ -145,7 +155,10 @@ private:
     std::vector<FxShell> shells_;
     double fs_ = 44100.0;
     int cur_ = -1, pend_ = -1;
+    std::uint32_t quirkMask_ = kQuirkProfileSixteen;
     bool bypass_ = false, disabled_ = false, idle_ = true, metered_ = false;
+    bool referenceStartUp_ = false, tailSleeping_ = false;
+    int silentBlocks_ = 0;
     dsp::MuteSmoother ms_{};     // Insert: bypass crossfade; Send: input mute
     dsp::MuteSmoother kill_{};   // FX-036 output fade
     dsp::MuteSmoother byp_{};    // Send/Master: bypass crossfade (FX-046; the effect keeps running behind it)

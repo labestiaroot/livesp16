@@ -107,8 +107,9 @@ public:
     // zero the high-pass, then fade in over N_shell. honourSkip = false for the Send processor (reference).
     void activate(bool honourSkip = true) noexcept;
     void stop() noexcept;          // slot 6 (FX-025): dry → 1, wet → 0 over N_shell; the effect keeps running
-    void stopWet() noexcept;       // slot 8 (FX-034 "Off, let tails ring": mode 1 closes the input, keeps the wet)
-    bool running() const noexcept; // slot 9: false once a stop fade has completed (and before the first activation)
+    void stopWet() noexcept;        // slot 8 (FX-034 "Off, let tails ring": mode 1 closes the input, keeps the wet)
+    bool running() const noexcept;  // slot 9: false once a stop fade has completed (and before the first activation)
+    bool settledRunning() const noexcept; // true when running with no pending/active gate or mix ramps
     bool everActivated() const noexcept { return everActivated_; }
 
     void setParam(int k, float v01) noexcept;      // clamps to [0, 1] (FX-057), forwards, retargets dry/wet

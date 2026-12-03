@@ -126,7 +126,9 @@ void SamplingStage::schedule(const BlockContext& ctx, const BlockBuffers::Timing
     {
         double left = -1.0;
         gridFrame_ = gridFrame(ctx, timing, static_cast<double>(takeBeats_), switcher.currentLength(), left);
-        hub_->status.startInBeats.store(static_cast<float>(left), rx);
+        const float leftF = static_cast<float>(left);
+        if (hub_->status.startInBeats.load(rx) != leftF)
+            hub_->status.startInBeats.store(leftF, rx);
     }
 }
 
@@ -234,12 +236,20 @@ void SamplingStage::capture(const BlockContext& ctx, const BlockBuffers& b, cons
 
     // Meters and liveness (SMP-003).
     auto& s = hub_->status;
-    s.peakL.store(input_.peak(monitorL_), rx);
-    s.peakR.store(input_.peak(monitorR_), rx);
+    const float peakL = input_.peak(monitorL_);
+    const float peakR = input_.peak(monitorR_);
+    if (s.peakL.load(rx) != peakL)
+        s.peakL.store(peakL, rx);
+    if (s.peakR.load(rx) != peakR)
+        s.peakR.store(peakR, rx);
     if (input_.clipped(monitorL_) || input_.clipped(monitorR_))
         s.clips.store(s.clips.load(rx) + 1, rx);
-    s.latency.store(latencyFor(ringSource_), rx);
-    s.ringChannels.store(isMonoSource(ringSource_) ? 1 : 2, rx);
+    const std::int32_t lat = latencyFor(ringSource_);
+    if (s.latency.load(rx) != lat)
+        s.latency.store(lat, rx);
+    const std::int32_t ringCh = isMonoSource(ringSource_) ? 1 : 2;
+    if (s.ringChannels.load(rx) != ringCh)
+        s.ringChannels.store(ringCh, rx);
     s.blocks.store(s.blocks.load(rx) + 1, std::memory_order_release);
 }
 } // namespace engine::taps

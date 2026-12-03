@@ -51,6 +51,7 @@ public:
     SurfaceHost& surface() noexcept { return *surface_; }
     AppContext& context() noexcept { return context_; }
     std::uint64_t framesDrawn() const noexcept { return drawn_; }
+    bool idle() const noexcept { return drawn_ > 0 && idle_; }
     // The last drawn canvas as a binary PPM (screenshot=<file> at quit; the console's "shot").
     bool writeScreenshot(const std::string& path) const;
 
@@ -83,6 +84,7 @@ private:
     bool swallowTouch_ = false; // the touch that woke the screen, until it lifts
     hal::Control swallowControl_ = hal::Control::Count; // the press that woke the screen, until its release
     std::uint64_t drawn_ = 0;
+    bool idle_ = false;
     bool atlasFailed_ = false;
     gui::FixedText<20> lastCpu_{};
     bool lastCpuHigh_ = false;
