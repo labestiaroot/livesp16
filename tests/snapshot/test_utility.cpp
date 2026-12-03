@@ -10,6 +10,7 @@
 #include "gui/screens/utility/UtilityView.h"
 #include "gui/core/Touch.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -221,6 +222,17 @@ TEST_CASE("snapshot.utility: every setting is on one category page", "[snapshot]
     const u::UtilityView desktop {}; // no backlight, standby or touch panel
     CHECK(u::rowLabels("utility.display", values, &desktop) ==
           List {"THEME", "UI SCALE", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE"});
+
+    // C10: HW LIMITER (IC5202) appears on utility.audio / utility.audioDevice only when filter == "ANALOG (filter loop)".
+    u::UtilityView unitAudio;
+    unitAudio.filter = "ANALOG (filter loop)";
+    const auto unitAudioRows = u::rowLabels("utility.audio", values, &unitAudio);
+    CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "HW LIMITER (IC5202)") != unitAudioRows.end());
+    const auto unitDeviceRows = u::rowLabels("utility.audioDevice", values, &unitAudio);
+    CHECK(std::find(unitDeviceRows.begin(), unitDeviceRows.end(), "HW LIMITER (IC5202)") != unitDeviceRows.end());
+
+    const auto desktopAudioRows = u::rowLabels("utility.audio", values, &desktop);
+    CHECK(std::find(desktopAudioRows.begin(), desktopAudioRows.end(), "HW LIMITER (IC5202)") == desktopAudioRows.end());
 }
 
 TEST_CASE("snapshot.utility: a preference edits live, BACK restores it and stays on the page", "[snapshot]")

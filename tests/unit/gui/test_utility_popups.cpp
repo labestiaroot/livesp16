@@ -7,6 +7,7 @@
 #include "gui/screens/controllers/ControllersView.h"
 #include "gui/screens/touchstrip/TouchStripView.h"
 #include "gui/screens/utility/UtilityView.h"
+#include "gui/widgets/Message.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -134,4 +135,69 @@ TEST_CASE("utility popups: channel reset, library remove, controller profile and
     r.push();
     REQUIRE(r.ids.size() == 4);
     CHECK(r.ids[3] == "controllers.assignLearned");
+}
+
+TEST_CASE("utility popups: USB MASS STORAGE MODE confirmation defaults to CANCEL (0) and dispatches "
+          "system.massStorage only on SWITCH (1)")
+{
+    Rig r;
+
+    // 1. Direct popup contract: defaultButton == 0 ("CANCEL"), cancelButton == 0.
+    REQUIRE(r.shell->open("utility.confirm.massStorage"));
+    REQUIRE(r.shell->topPopup() != nullptr);
+    auto* msg = dynamic_cast<gui::Message*>(r.shell->topPopup());
+    REQUIRE(msg != nullptr);
+    CHECK(msg->focusedButton() == 0);
+    r.push(); // push default button (0 = CANCEL) -> closes without dispatching system.massStorage
+    CHECK(r.ids.empty());
+
+    // BACK (cancelButton == 0) also closes without dispatching system.massStorage.
+    REQUIRE(r.shell->open("utility.confirm.massStorage"));
+    r.shell->dispatch({hal::ControlEvent::Kind::Press, hal::Control::Back}, r.now += 50);
+    r.shell->dispatch({hal::ControlEvent::Kind::Release, hal::Control::Back}, r.now += 50);
+    CHECK(r.ids.empty());
+
+    // Turning selector +1 selects SWITCH (button 1); push dispatches system.massStorage.
+    REQUIRE(r.shell->open("utility.confirm.massStorage"));
+    msg = dynamic_cast<gui::Message*>(r.shell->topPopup());
+    REQUIRE(msg != nullptr);
+    r.shell->dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 1}, r.now += 50);
+    CHECK(msg->focusedButton() == 1);
+    r.push();
+    REQUIRE(r.ids.size() == 1);
+    CHECK(r.ids[0] == "system.massStorage");
+
+    // 2. Triggering action:system.massStorage in UTILITY > SYSTEM (SettingsList) opens utility.confirm.massStorage
+    //    instead of directly invoking system.massStorage.
+    gui::screens::utility::UtilityView u;
+    u.massStorage = true;
+    r.views[std::string(gui::screens::utility::kUtilityView)] = &u;
+    REQUIRE(r.shell->open("utility.system"));
+    gui::DrawList dl;
+    r.shell->frame(dl, r.now += 50);
+
+    // Rows on utility.system with standby=false, keyboard=false, massStorage=true, bootmenu=false:
+    // 0: RESUME, 1: AUTOSAVE, 2: LIBRARY LOCATIONS, 3: SIXTEEN EXTENSIONS, 4: USB MASS STORAGE MODE.
+    r.shell->dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 4}, r.now += 50);
+    r.push();
+    CHECK(r.shell->popupDepth() == 1);
+    CHECK(r.ids.size() == 1); // still only the previous explicit SWITCH, no direct dispatch!
+
+    msg = dynamic_cast<gui::Message*>(r.shell->topPopup());
+    REQUIRE(msg != nullptr);
+    CHECK(msg->focusedButton() == 0);
+    r.push(); // CANCEL closes modal without dispatching
+    r.shell->frame(dl, r.now += 50);
+    CHECK(r.shell->popupDepth() == 0);
+    CHECK(r.ids.size() == 1);
+
+    // Trigger again and select SWITCH -> dispatches system.massStorage.
+    r.push();
+    CHECK(r.shell->popupDepth() == 1);
+    r.shell->dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 1}, r.now += 50);
+    r.push();
+    r.shell->frame(dl, r.now += 50);
+    CHECK(r.shell->popupDepth() == 0);
+    REQUIRE(r.ids.size() == 2);
+    CHECK(r.ids[1] == "system.massStorage");
 }

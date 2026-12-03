@@ -356,3 +356,30 @@ TEST_CASE("toggleSliceStep sets, updates on different slice, clears on same slic
     CHECK_FALSE(r.perf.toggleSliceStep(0, 0, 2, base::kStepsPerPattern, 0));
     CHECK_FALSE(r.perf.toggleSliceStep(0, 0, 2, 0, -1));
 }
+
+TEST_CASE("Performer::resetNudge clears active nudge and resets external sync nudgeOffset / nudgeOffsetMs",
+          "[domain][sync]")
+{
+    Rig r;
+    engine::midi_rt::BeatGrid g;
+    g.valid = true;
+    g.beatNs = 0;
+    g.bpm = 120.0;
+    g.mode = engine::midi_rt::BeatGrid::Beat;
+    r.engine->midi().setSyncSource(engine::midi_rt::SyncSource::ProDjLink);
+    r.engine->midi().hub().publishGrid(g);
+
+    r.perf.play();
+    r.settle(10);
+    r.perf.nudge(+1, true);
+    CHECK(r.perf.nudging() == 1);
+    r.settle(60);
+    CHECK(r.engine->midi().nudgeOffset() > 0.0);
+    CHECK(r.engine->uiFeed().nudgeOffsetMs > 0.0f);
+
+    r.perf.resetNudge();
+    CHECK(r.perf.nudging() == 0);
+    r.settle(4);
+    CHECK(r.engine->midi().nudgeOffset() == 0.0);
+    CHECK(r.engine->uiFeed().nudgeOffsetMs == 0.0f);
+}

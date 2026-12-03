@@ -11,6 +11,10 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -1185,4 +1189,51 @@ TEST_CASE("imx6 audio: kUnitLatencyProfiles, findLatencyProfile aliases and audi
     CHECK(audioLatencyMs(64, 3, 0) == 0.0f);
     CHECK(audioLatencyMs(64, 3, -44100) == 0.0f);
     CHECK(audioLatencyMs(64, 3, 48000) == Catch::Approx(4.0f).margin(1e-5f));
+}
+
+TEST_CASE("imx6 midi: fstat(155:0) char device guard and verified DIN realtime queue", "[imx6][midi]")
+{
+    CHECK(isDinMidiCharDevice(S_IFCHR | 0666u, 155u, 0u));
+    CHECK_FALSE(isDinMidiCharDevice(S_IFCHR | 0666u, 156u, 0u)); // /dev/backlight collision guard
+    CHECK_FALSE(isDinMidiCharDevice(S_IFCHR | 0666u, 155u, 1u));
+    CHECK_FALSE(isDinMidiCharDevice(S_IFREG | 0666u, 155u, 0u));
+    CHECK_FALSE(isDinMidiCharDevice(S_IFDIR | 0755u, 155u, 0u));
+    CHECK_FALSE(isDinMidiCharDevice(0u, 155u, 0u));
+
+    const auto dir = tempDir("din_guard");
+    const auto regPath = (dir / "not_a_char_dev").string();
+    const int regFd = ::open(regPath.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
+    REQUIRE(regFd >= 0);
+
+    CHECK_FALSE(verifyDinMidiFd(regFd));
+    CHECK_FALSE(verifyDinMidiFd(-1));
+
+    std::uint32_t code = 0;
+    errno = 0;
+    CHECK(dinIoctlSubmit(regFd, &code) == -1);
+    CHECK(errno == ENODEV);
+
+    errno = 0;
+    CHECK(dinIoctlSubmit(-1, &code) == -1);
+    CHECK(errno == ENODEV);
+
+    static int submitCalls = 0;
+    auto countingSubmit = +[](int, std::uint32_t*) noexcept -> int {
+        ++submitCalls;
+        return 0;
+    };
+    auto rejectVerify = +[](int) noexcept -> bool { return false; };
+    auto acceptVerify = +[](int) noexcept -> bool { return true; };
+
+    submitCalls = 0;
+    errno = 0;
+    CHECK(queueDinRealtimeVerified(regFd, 0, countingSubmit, rejectVerify) == QueueResult::Disable);
+    CHECK(errno == ENODEV);
+    CHECK(submitCalls == 0);
+
+    submitCalls = 0;
+    CHECK(queueDinRealtimeVerified(regFd, 0, countingSubmit, acceptVerify) == QueueResult::Queued);
+    CHECK(submitCalls == 1);
+
+    ::close(regFd);
 }
