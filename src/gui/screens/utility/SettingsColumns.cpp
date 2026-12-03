@@ -247,6 +247,7 @@ constexpr Setting kSettings[] = {
     choice("audio.hybrid", "HYBRID", lOffOn, 0),
     choice("audio.bufferSize", "BUFFER SIZE", lBuffer, 2),
     choice("audio.parityMode", "PARITY MODE", lOffOn, 0),
+    choice("audio.hwLimiter", "HW LIMITER (IC5202)", lOffOn, 1, Kind::Bool),
     integer("live.inputLatency", "INPUT LATENCY", 0, 8192, 0, &formatSamples),
     choice("audio.stretchBackend", "STRETCH ENGINE", lStretch, 0),
     // ---- OUTPUT CHANNEL MAP (MIX-032): the interface channel pair of each port

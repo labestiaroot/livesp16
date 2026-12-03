@@ -70,8 +70,46 @@ void PowerHost::woke(double nowMs)
     apply(policy_.woke(nowMs));
 }
 
+void PowerHost::pollSensors(double nowMs)
+{
+    if (platform_ == nullptr || nowMs - lastSensorRead_ < kSensorEveryMs)
+        return;
+    lastSensorRead_ = nowMs;
+
+    auto& sensors = platform_->sensors();
+    if (const auto tempC = sensors.socTemperatureC(); tempC && std::isfinite(*tempC))
+    {
+        if (! thermalCaution_ && *tempC >= kThermalCautionC)
+        {
+            thermalCaution_ = true;
+            APP_LOG_WARN("sensor", "SoC thermal caution: %.1f C (>= %.1f C)", static_cast<double>(*tempC),
+                         static_cast<double>(kThermalCautionC));
+            if (caution_)
+                caution_("THERMAL CAUTION: >= 80 C");
+        }
+        else if (thermalCaution_ && *tempC < kThermalClearC)
+        {
+            thermalCaution_ = false;
+        }
+    }
+
+    const bool oc = sensors.usbOvercurrent();
+    if (oc && ! usbOvercurrent_)
+    {
+        usbOvercurrent_ = true;
+        APP_LOG_WARN("sensor", "USB-A overcurrent detected (GPIO 110)");
+        if (caution_)
+            caution_("USB-A OVERCURRENT DETECTED");
+    }
+    else if (! oc && usbOvercurrent_)
+    {
+        usbOvercurrent_ = false;
+    }
+}
+
 void PowerHost::frame(double nowMs, const engine::UiFeed* feed)
 {
+    pollSensors(nowMs);
     if (nowMs - lastRead_ >= kReadEveryMs)
     {
         lastRead_ = nowMs;

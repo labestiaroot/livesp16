@@ -227,6 +227,7 @@ constexpr RowSpec kDevice[] = {
     {kValue, "BUFFER SIZE", "audio.bufferSize"},
     {kInfo, "INPUT CHANNELS", {}, {}, "audio.inputs"},
     {kInfo, "FILTER", {}, {}, "audio.filter"},
+    {kValue, "HW LIMITER (IC5202)", "audio.hwLimiter", {}, "needs:analogLoop"},
     {kValue, "PARITY MODE", "audio.parityMode"},
     {kValue, "INPUT LATENCY", "live.inputLatency"},
     {kValue, "STRETCH ENGINE", "audio.stretchBackend"},
@@ -442,6 +443,8 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
                 continue; // EXIT TO BOOTMENU: only when launched from the bootmenu
             if (spec.info == "needs:massStorage" && (view == nullptr || ! view->massStorage))
                 continue; // USB MASS STORAGE MODE: only on platforms that support it
+            if (spec.info == "needs:analogLoop" && (view == nullptr || view->filter != "ANALOG (filter loop)"))
+                continue; // HW LIMITER (IC5202): only on hardware with the analog filter loop board
             if (startsWith(spec.info, "audio.usb.") && (view == nullptr || view->interfaceState.empty()))
                 continue; // the interface rows: only while an interface is chosen
             if (spec.info == "needs:sync.pdjl" && syncSourceValue(values) != 2)

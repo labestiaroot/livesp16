@@ -28,6 +28,7 @@
 #include "base/os/Time.h"
 #include "base/simd/F32x4.h"
 #include "base/threads/Spawn.h"
+#include "domain/SystemSettings.h"
 
 #include <algorithm>
 #include <charconv>
@@ -256,6 +257,11 @@ int run(hal::PlatformSettings settings)
     else
         APP_LOG_ERROR("audio", "%s: %s (%s) — running without sound", request.id.c_str(),
                       opened.error().message.c_str(), opened.error().detail.c_str());
+    if (auto* analog = audio ? audio->analogLoop() : nullptr)
+    {
+        analog->selectLoop();
+        analog->setLimiter(utility.get(domain::system::kHwLimiterKey, 0) >= 0.5f);
+    }
     // A master off 44.1 kHz (a 48 kHz-only card, a JACK server at 48/96 kHz) gets the fixed-ratio converter in front of
     // the engine (plan §8.6), which then runs at 44.1 kHz as everywhere.
     std::unique_ptr<audio::MasterRateConverter> converter;
@@ -509,6 +515,10 @@ int run(hal::PlatformSettings settings)
         const auto now = [] { return static_cast<double>(base::os::monotonicNs()) / 1e6; };
         if (extAudio)
             extAudio->setNotice([&gui](const std::string& text) { gui->shell().showToast(text); });
+        power.setCautionHook([&gui](std::string_view text) {
+            if (gui)
+                gui->shell().showToast(text);
+        });
         loop.setTouchHook([&gui, now](const hal::TouchEvent& t) { gui->touch(t, now()); });
         loop.setDrawHook([&gui, now](hal::RenderSurface& s) { return gui->frame(s, now()); });
         if (loopOptions.idleFrameHz > 0.0)
@@ -668,6 +678,7 @@ int run(hal::PlatformSettings settings)
         return {};
     };
     bool idleInhibited = false; // the screensaver is held off while the transport runs (plan §13.2 Power)
+    std::uint64_t lastLimiterRev = utility.revision();
     loop.setFrameHook(
         [&]
         {
@@ -713,6 +724,12 @@ int run(hal::PlatformSettings settings)
             if (extAudio)
                 extAudio->frame(nowMs);
             utilitySync.frame();
+            if (const auto rev = utility.revision(); rev != lastLimiterRev)
+            {
+                lastLimiterRev = rev;
+                if (auto* analog = audio ? audio->analogLoop() : nullptr)
+                    analog->setLimiter(utility.get(domain::system::kHwLimiterKey, 0) >= 0.5f);
+            }
             if (plugins)
             {
                 const auto f = engine->feed();
@@ -737,6 +754,7 @@ int run(hal::PlatformSettings settings)
             if (due1Hz)
             {
                 lastTelemetryMs = nowMs;
+                power.pollSensors(nowMs);
                 lastSampledLoad = audio ? audio->takeLoad() : -1.0f;
                 const std::uint64_t curXruns = audio ? audio->stats().xruns : 0;
                 xrunInWindow = audio && (curXruns != prevWindowXruns);

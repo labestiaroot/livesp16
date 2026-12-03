@@ -7,12 +7,54 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
 namespace app
 {
 namespace utility = gui::screens::utility;
+
+namespace
+{
+int formatOffOn(const void*, float v, char* buf, int n) noexcept
+{
+    const long i = std::lround(v);
+    if (i < 0 || i > 1)
+        return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", i);
+    const char* s = i == 0 ? "OFF" : "ON";
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
+}
+
+// Fallback spec for backend-owned machine preferences not yet bound in SettingsColumns.cpp.
+const utility::Setting* findBackendSetting(std::string_view key) noexcept
+{
+    if (key == domain::system::kHwLimiterKey)
+    {
+        static const utility::Setting kHwLimiter = []
+        {
+            utility::Setting s {};
+            s.key = domain::system::kHwLimiterKey;
+            s.column.label = "HW LIMITER";
+            s.column.kind = gui::ColumnSpec::Kind::Bool;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn;
+            s.defaultValue = domain::system::kHwLimiterDefault ? 1.0f : 0.0f;
+            return s;
+        }();
+        return &kHwLimiter;
+    }
+    return nullptr;
+}
+
+const utility::Setting* resolveSetting(std::string_view key) noexcept
+{
+    if (const auto* s = utility::findSetting(key))
+        return s;
+    return findBackendSetting(key);
+}
+} // namespace
 
 SettingsValues::SettingsValues(std::filesystem::path file) : file_(std::move(file))
 {
@@ -21,13 +63,13 @@ SettingsValues::SettingsValues(std::filesystem::path file) : file_(std::move(fil
 
 const gui::ColumnSpec* SettingsValues::spec(std::string_view key) const
 {
-    const auto* s = utility::findSetting(key);
+    const auto* s = resolveSetting(key);
     return s != nullptr ? &s->column : nullptr;
 }
 
 float SettingsValues::get(std::string_view key, std::uint16_t scope) const
 {
-    const auto* s = utility::findSetting(key);
+    const auto* s = resolveSetting(key);
     if (s == nullptr)
         return 0;
     if (bus_ != nullptr)
@@ -40,7 +82,7 @@ float SettingsValues::get(std::string_view key, std::uint16_t scope) const
 
 void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
 {
-    const auto* s = utility::findSetting(key);
+    const auto* s = resolveSetting(key);
     if (s == nullptr)
         return;
     const float v = s->column.clamp(value);
@@ -124,13 +166,13 @@ void SettingsValues::load()
         std::string key;
         unsigned scope = 0;
         float value = 0;
-        if (! (fields >> key >> scope >> value) || ! std::isfinite(value) || utility::findSetting(key) == nullptr ||
+        const auto* s = resolveSetting(key);
+        if (! (fields >> key >> scope >> value) || ! std::isfinite(value) || (s = resolveSetting(key)) == nullptr ||
             scope > 0xffffu)
         {
             skipped += line.empty() ? 0 : 1;
             continue;
         }
-        const auto* s = utility::findSetting(key);
         values_[{key, static_cast<std::uint16_t>(scope)}] = s->column.clamp(value);
     }
     if (skipped > 0)

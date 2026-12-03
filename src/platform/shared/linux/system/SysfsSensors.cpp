@@ -19,6 +19,21 @@ std::string firstLine(const fs::path& p)
     return s;
 }
 
+std::string readTextBounded(const fs::path& p, std::size_t maxBytes = 65536)
+{
+    std::ifstream in(p);
+    if (! in.is_open())
+        return {};
+    std::string out;
+    std::string line;
+    while (out.size() < maxBytes && std::getline(in, line))
+    {
+        out.append(line);
+        out.push_back('\n');
+    }
+    return out;
+}
+
 std::optional<long long> readNumber(const std::string& path)
 {
     if (path.empty())
@@ -93,5 +108,19 @@ std::optional<float> SysfsSensors::cpuFrequencyMHz(int core)
     if (! khz)
         return std::nullopt;
     return static_cast<float>(*khz) / 1000.0f;
+}
+
+bool SysfsSensors::usbOvercurrent()
+{
+    // Passive read-only inspection via debugfs / sysfs only (H-05: never touches chardev).
+    if (const auto debugText = readTextBounded(fs::path(root_) / "kernel/debug/gpio"); ! debugText.empty())
+    {
+        if (const auto fault = platform::shared::findUsbOvercurrentDebugGpio(debugText))
+            return *fault;
+    }
+    const auto valLine = firstLine(fs::path(root_) / "class/gpio/gpio110/value");
+    if (valLine.empty())
+        return false;
+    return parseGpioSysfsValue(valLine);
 }
 } // namespace platform::shared::linux_sys
