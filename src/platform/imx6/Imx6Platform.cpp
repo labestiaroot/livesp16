@@ -110,6 +110,15 @@ std::unique_ptr<io::PanelLink> makePanel(const hal::PlatformSettings& s, const b
         return nullptr;
     io::PanelLinkOptions o;
     o.decoder.powerActiveLow = shared::setting(s, "power_key") != "high";
+    if (const auto calPath = shared::setting(s, "pad_calibration_file", "/root/data/padcalibration");
+        ! calPath.empty() && calPath != "0" && calPath != "off")
+    {
+        if (const auto cal = io::readPadCalibrationFile(calPath.c_str()))
+        {
+            o.decoder.padThresholds = *cal;
+            APP_LOG_INFO("panel", "pad calibration loaded from %s", calPath.c_str());
+        }
+    }
     // The driver's transfer kthread exists once its timer runs: beside the panel thread.
     o.afterStart = [&tuning, &map] { (void) tuning.pinInputDriverThreads(map[base::threads::Role::Panel].cores); };
     auto panel = std::make_unique<io::PanelLink>(map, std::move(o));

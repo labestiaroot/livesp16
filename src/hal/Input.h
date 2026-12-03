@@ -83,6 +83,8 @@ public:
     virtual void commitLamps() noexcept {}
     // Mutes the analog outputs in hardware (the unit) at once. [any]
     virtual void hardMute(bool /*on*/) noexcept {}
+    // Bypass velocity peak-hold when pad velocity is Fixed or Velocity Off (0-frame hit latency). [ui]
+    virtual void setFixedVelocity(bool /*fixed*/) noexcept {}
 };
 
 struct StripEvent

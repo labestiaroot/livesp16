@@ -113,7 +113,9 @@ TEST_CASE("imx6 panel: pads hit with the emulator's velocities, reach the trigge
             d.setTriggers(&sink);
             sink.hits.clear();
             f.pad(n, PadCurve::emulatorWord(velocity), 512);
-            auto ev = run(d, f);
+            CHECK(run(d, f, 3 * kMs).empty()); // peakHoldFrames = 2 (frame 1 holds)
+            CHECK(sink.hits.empty());
+            auto ev = run(d, f, 6 * kMs); // frame 2 emits hit
             REQUIRE(ev.size() == 1);
             CHECK(ev[0].kind == Kind::Press);
             CHECK(ev[0].control == hal::pad(n));
@@ -121,9 +123,11 @@ TEST_CASE("imx6 panel: pads hit with the emulator's velocities, reach the trigge
             REQUIRE(sink.hits.size() == 1);
             CHECK(sink.hits[0].pad == n - 1);
             CHECK(sink.hits[0].velocity == velocity);
-            CHECK(run(d, f).empty()); // held, same pressure
+            CHECK(run(d, f, 9 * kMs).empty()); // held, same pressure
             f.pad(n, 0, 0);
-            ev = run(d, f);
+            CHECK(run(d, f, 12 * kMs).empty()); // releaseHoldFrames = 2 (frame 1 holds)
+            CHECK(sink.hits.size() == 1);
+            ev = run(d, f, 15 * kMs); // frame 2 emits release
             REQUIRE(ev.size() == 1);
             CHECK(ev[0].kind == Kind::Release);
             CHECK(ev[0].control == hal::pad(n));
@@ -137,11 +141,14 @@ TEST_CASE("imx6 panel: a pad needs contact and a pressure above the threshold")
     paneltest::RxFrame f;
     auto d = primed(f);
     f.pad(3, 800, 59); // no contact
-    CHECK(run(d, f).empty());
+    CHECK(run(d, f, 3 * kMs).empty());
+    CHECK(run(d, f, 6 * kMs).empty());
     f.pad(3, 168, 512); // below the hit threshold (169)
-    CHECK(run(d, f).empty());
+    CHECK(run(d, f, 9 * kMs).empty());
+    CHECK(run(d, f, 12 * kMs).empty());
     f.pad(3, 169, 512);
-    const auto ev = run(d, f);
+    CHECK(run(d, f, 15 * kMs).empty()); // peak-hold frame 1
+    const auto ev = run(d, f, 18 * kMs); // peak-hold frame 2
     REQUIRE(ev.size() == 1);
     CHECK(ev[0].value == 1);
 }
@@ -152,11 +159,13 @@ TEST_CASE("imx6 panel: PAD THRESHOLD raises the hit threshold, PAD SENSITIVITY s
     c.pads.thresholdStep = 3; // +16 words
     PanelDecoder d(c);
     paneltest::RxFrame f;
-    run(d, f);
+    run(d, f, 0);
     f.pad(1, 180, 512);
-    CHECK(run(d, f).empty());
+    CHECK(run(d, f, 3 * kMs).empty());
+    CHECK(run(d, f, 6 * kMs).empty());
     f.pad(1, 185, 512);
-    CHECK(run(d, f).size() == 1);
+    CHECK(run(d, f, 9 * kMs).empty()); // peak-hold frame 1
+    CHECK(run(d, f, 12 * kMs).size() == 1); // peak-hold frame 2
 
     PadCalibration soft;
     soft.sensitivity = 16; // twice the word above the floor
@@ -171,19 +180,27 @@ TEST_CASE("imx6 panel: pressure while held is Pressure 0-127")
 {
     paneltest::RxFrame f;
     auto d = primed(f);
+    CHECK(d.padCurve(6).releaseWord() == 130); // 169 * 77 / 100
     f.pad(7, 300, 512);
-    REQUIRE(run(d, f).size() == 1);
+    REQUIRE(run(d, f, 3 * kMs).empty()); // peak-hold frame 1
+    REQUIRE(run(d, f, 6 * kMs).size() == 1); // peak-hold frame 2
     f.pad(7, 874, 512);
-    auto ev = run(d, f);
+    auto ev = run(d, f, 9 * kMs);
     REQUIRE(ev.size() == 1);
     CHECK(ev[0].kind == Kind::Pressure);
     CHECK(ev[0].control == hal::pad(7));
     CHECK(ev[0].value == 127);
-    f.pad(7, 100, 512); // above the release word (threshold / 2)
-    ev = run(d, f);
+    f.pad(7, 140, 512); // above the release word (130): stays held and updates aftertouch
+    ev = run(d, f, 12 * kMs);
     REQUIRE(ev.size() == 1);
     CHECK(ev[0].kind == Kind::Pressure);
     CHECK(ev[0].value == 0);
+    f.pad(7, 100, 512); // below the release word (130): enters release hysteresis (2 frames)
+    CHECK(run(d, f, 15 * kMs).empty());
+    ev = run(d, f, 18 * kMs);
+    REQUIRE(ev.size() == 1);
+    CHECK(ev[0].kind == Kind::Release);
+    CHECK(ev[0].control == hal::pad(7));
 }
 
 TEST_CASE("imx6 panel: encoder and selector counters are cumulative int16 with wrap-around")
@@ -248,12 +265,14 @@ TEST_CASE("imx6 panel: the first frame reports held buttons and pads but no coun
     f.counter(0x30, 1234);
     f.pad(2, PadCurve::emulatorWord(64), 512);
     PanelDecoder d;
-    const auto ev = run(d, f);
     int presses = 0, turns = 0;
-    for (const auto& e : ev)
+    for (const std::int64_t t : {0 * kMs, 3 * kMs}) // 2 frames (6 ms) completes default peakHoldFrames
     {
-        presses += e.kind == Kind::Press;
-        turns += e.kind == Kind::Turn;
+        for (const auto& e : run(d, f, t))
+        {
+            presses += e.kind == Kind::Press;
+            turns += e.kind == Kind::Turn;
+        }
     }
     CHECK(presses == 2);
     CHECK(turns == 0);

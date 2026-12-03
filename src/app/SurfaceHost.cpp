@@ -208,6 +208,8 @@ void SurfaceHost::readSettings()
     router_.setOptions(o);
     if (engine_ != nullptr)
         engine_->triggers().setFeel(o.feel); // the fast path's pad curve
+    if (auto* panel = platform_ != nullptr ? platform_->panel() : nullptr)
+        panel->setFixedVelocity(! o.feel.velocityOn || o.feel.curve == domain::VelocityCurve::Fixed);
 }
 
 bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)

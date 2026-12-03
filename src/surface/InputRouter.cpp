@@ -199,9 +199,11 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         }
         if (press || release)
             pads_.pad(hal::indexOf(c) - 1, e.value, press, nowMs);
-        if ((cap & kSharePads) != 0)
+        else if (e.kind == Kind::Pressure && ! steps_.patternHeld())
+            perf_.padPressure(hal::indexOf(c) - 1, e.value);
+        if ((cap & kSharePads) != 0 && (press || release))
             shell_.forward(e, nowMs);
-        return; // pressure: no consumer yet
+        return;
     }
     // A SCENE / PATTERN / length mode owns the step and BAR keys over the screen's capture (StepKeys.h).
     const bool keyMode = steps_.ownsStepKeys();

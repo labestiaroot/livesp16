@@ -57,6 +57,7 @@ struct LiveNote
     std::uint8_t track = 0, velocity = 0, key = 60, channel = 0, port = 0;
     std::int32_t recordFrames = 0;
     std::int64_t timeNs = 0;
+    NoteKind kind = NoteKind::On;
 };
 
 // The tracks' sinks as the router drives them (engine/sources/SourceBank, test rigs).

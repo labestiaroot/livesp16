@@ -84,6 +84,7 @@ public:
     // posted, nothing is posted here.
     int padPress(int pad, int rawVelocity) noexcept;
     void padRelease(int pad) noexcept;
+    void padPressure(int pad, int pressure) noexcept;
     void setPadMode(PadMode m) noexcept;
     void setSelected(int track) noexcept;
     void setShift(bool held) noexcept;

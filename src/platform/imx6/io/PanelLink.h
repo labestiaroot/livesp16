@@ -80,6 +80,7 @@ public:
     void setBrightness(std::uint8_t level1to4) noexcept { staged_.setBrightness(level1to4); }
     void commitLamps() noexcept override;
     void hardMute(bool on) noexcept override;
+    void setFixedVelocity(bool fixed) noexcept override;
 
     hal::TouchInput& touch() noexcept { return touch_; }
     // The standby flag (with HardMute, every lamp dark) on every frame from now on, as after the stock application's
@@ -108,6 +109,7 @@ private:
     int wakeRead_ = -1, wakeWrite_ = -1;
     base::os::Thread thread_;
     std::atomic<bool> quit_ {false}, running_ {false};
+    std::atomic<bool> fixedVelocity_ {false};
     std::atomic<long> frames_ {0}, badCrc_ {0}, shortReads_ {0}, txFrames_ {0}, txErrors_ {0}, dropped_ {0};
 };
 } // namespace platform::imx6::io

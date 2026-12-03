@@ -24,6 +24,16 @@ void destroyEffect(const void* p) noexcept
 {
     delete static_cast<const ::fx::EffectBase*>(p); // rt-ok: message thread (collect)
 }
+
+bool dispatchLiveNote(Engine& e, notes::LiveNote& n) noexcept
+{
+    n.recordFrames = e.heardOffset(n.timeNs);
+    if (! e.router().pushLive(n))
+        return false;
+    if (n.kind == notes::NoteKind::Pressure && n.pad >= 0 && n.pad < base::kPads)
+        e.ribbon().onPadPressure(n.pad, n.velocity, e.router().padState());
+    return true;
+}
 } // namespace
 
 EngineBridge::EngineBridge(Engine& engine) noexcept : engine_(engine)
@@ -228,8 +238,7 @@ void EngineBridge::drain(Engine& e) noexcept
     // Live notes first (latency): the router takes what fits its live share; the rest waits for the next block.
     if (hasPendingNote_)
     {
-        pendingNote_.recordFrames = e.heardOffset(pendingNote_.timeNs);
-        if (! e.router().pushLive(pendingNote_))
+        if (! dispatchLiveNote(e, pendingNote_))
             deferred_.fetch_add(1, std::memory_order_relaxed);
         else
             hasPendingNote_ = false;
@@ -239,8 +248,7 @@ void EngineBridge::drain(Engine& e) noexcept
         notes::LiveNote n;
         while (notes_.pop(n))
         {
-            n.recordFrames = e.heardOffset(n.timeNs);
-            if (! e.router().pushLive(n))
+            if (! dispatchLiveNote(e, n))
             {
                 pendingNote_ = n;
                 hasPendingNote_ = true;

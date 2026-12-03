@@ -12,7 +12,8 @@ namespace platform::imx6::io
 {
 PanelLink::PanelLink(const base::threads::ThreadMap& map, PanelLinkOptions options)
     : map_(map), options_(std::move(options)), device_("panel", options_.device, options_.ioctl, options_.adoptFd),
-      decoder_(options_.decoder), touchDecoder_(options_.touch)
+      decoder_(options_.decoder), touchDecoder_(options_.touch),
+      fixedVelocity_(options_.decoder.fixedVelocity)
 {
     staged_.finish();
 }
@@ -92,6 +93,11 @@ void PanelLink::hardMute(bool on) noexcept
     wake();
 }
 
+void PanelLink::setFixedVelocity(bool fixed) noexcept
+{
+    fixedVelocity_.store(fixed, std::memory_order_release);
+}
+
 bool PanelLink::enterStandby() noexcept
 {
     if (! running())
@@ -150,6 +156,9 @@ void PanelLink::run() noexcept
             {
                 const std::int64_t t = base::os::monotonicNs();
                 nowNs = t;
+                const bool fixed = fixedVelocity_.load(std::memory_order_acquire);
+                if (fixed != decoder_.config().fixedVelocity)
+                    decoder_.setFixedVelocity(fixed);
                 decoder_.setTriggers(triggers_.load(std::memory_order_acquire));
                 batch_.count = 0;
                 decoder_.decode(frame, t, batch_); // pad hits reach the TriggerSink inside

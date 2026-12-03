@@ -202,6 +202,7 @@ TEST_CASE("imx6 links: the panel link decodes frames, fast-paths pads, sends lam
     f.button(2, 3, true); // PLAY
     f.pad(4, PadCurve::emulatorWord(90), 512);
     send();
+    send(); // 2nd frame (3 ms later) completes default peakHoldFrames = 2
     std::vector<hal::ControlEvent> events;
     REQUIRE(waitFor([&] {
         hal::ControlEvent e;

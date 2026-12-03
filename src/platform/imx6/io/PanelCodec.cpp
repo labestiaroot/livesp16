@@ -1,7 +1,13 @@
 // The panel link's frames (see PanelCodec.h). Device-independent.
 #include "platform/imx6/io/PanelCodec.h"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 
@@ -47,6 +53,145 @@ void sealFrame(std::uint8_t* f) noexcept
 
 // ---- pads ----
 
+namespace
+{
+constexpr std::string_view kCalibKeyPrefix = "CALIB_VALUE_PAD";
+constexpr int kCalibMin = 48;
+constexpr int kCalibMax = 504;
+
+bool isWordBoundaryBefore(std::string_view text, std::size_t pos) noexcept
+{
+    if (pos == 0)
+        return true;
+    const unsigned char prev = static_cast<unsigned char>(text[pos - 1]);
+    if (prev == '/')
+        return false; // closing XML tag </CALIB_VALUE_PADn>
+    return ! std::isalnum(prev) && prev != '_';
+}
+
+bool isValueEndChar(char ch) noexcept
+{
+    const unsigned char uc = static_cast<unsigned char>(ch);
+    return std::isspace(uc) || ch == '<' || ch == '"' || ch == '\'' || ch == '/' || ch == '>' || ch == ',' ||
+           ch == ';' || ch == '#';
+}
+} // namespace
+
+std::optional<std::array<std::uint16_t, base::kPads>> parseStockPadCalibrationText(std::string_view text) noexcept
+{
+    if (text.empty())
+        return std::nullopt;
+    std::array<std::uint16_t, base::kPads> thresholds {};
+    thresholds.fill(PadCalibration {}.threshold);
+    int validCount = 0;
+
+    std::size_t pos = 0;
+    while ((pos = text.find(kCalibKeyPrefix, pos)) != std::string_view::npos)
+    {
+        if (! isWordBoundaryBefore(text, pos))
+        {
+            pos += kCalibKeyPrefix.size();
+            continue;
+        }
+        std::size_t q = pos + kCalibKeyPrefix.size();
+        if (q >= text.size() || ! std::isdigit(static_cast<unsigned char>(text[q])))
+        {
+            pos = q;
+            continue;
+        }
+        int padNum = 0;
+        const auto padRes = std::from_chars(text.data() + q, text.data() + text.size(), padNum);
+        if (padRes.ec != std::errc {} || padNum < 1 || padNum > base::kPads)
+        {
+            pos = q;
+            continue;
+        }
+        q = static_cast<std::size_t>(padRes.ptr - text.data());
+        if (q < text.size())
+        {
+            const unsigned char after = static_cast<unsigned char>(text[q]);
+            if (std::isalnum(after) || after == '_')
+            {
+                pos = q;
+                continue;
+            }
+        }
+
+        while (q < text.size() && (text[q] == ' ' || text[q] == '\t'))
+            ++q;
+        bool xmlTag = false;
+        if (q < text.size() && text[q] == '>')
+        {
+            xmlTag = true;
+            ++q;
+            while (q < text.size() && std::isspace(static_cast<unsigned char>(text[q])))
+                ++q;
+        }
+        else
+        {
+            if (q < text.size() && text.substr(q).starts_with("value"))
+            {
+                const std::size_t afterAttr = q + 5;
+                if (afterAttr == text.size() || text[afterAttr] == '=' || text[afterAttr] == ' ' ||
+                    text[afterAttr] == '\t')
+                {
+                    q = afterAttr;
+                    while (q < text.size() && (text[q] == ' ' || text[q] == '\t'))
+                        ++q;
+                }
+            }
+            if (q < text.size() && (text[q] == '=' || text[q] == ':'))
+                ++q;
+            while (q < text.size() && (text[q] == ' ' || text[q] == '\t' || text[q] == '"' || text[q] == '\''))
+                ++q;
+        }
+
+        int value = 0;
+        const auto valRes = std::from_chars(text.data() + q, text.data() + text.size(), value);
+        if (valRes.ec == std::errc {})
+        {
+            const std::size_t endIdx = static_cast<std::size_t>(valRes.ptr - text.data());
+            const bool cleanEnd = endIdx == text.size() || (xmlTag ? (text[endIdx] == '<' || std::isspace(static_cast<unsigned char>(text[endIdx])))
+                                                                   : isValueEndChar(text[endIdx]));
+            if (cleanEnd && value >= kCalibMin && value <= kCalibMax)
+            {
+                thresholds[static_cast<std::size_t>(padNum - 1)] = static_cast<std::uint16_t>(value);
+                ++validCount;
+            }
+            pos = endIdx;
+        }
+        else
+            pos = q;
+    }
+
+    return validCount > 0 ? std::optional<std::array<std::uint16_t, base::kPads>>(thresholds) : std::nullopt;
+}
+
+std::optional<std::array<std::uint16_t, base::kPads>> readPadCalibrationFile(const char* path) noexcept
+{
+    if (path == nullptr || path[0] == '\0')
+        return std::nullopt;
+    const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return std::nullopt;
+    char buf[4096];
+    std::size_t total = 0;
+    while (total < sizeof(buf))
+    {
+        const ssize_t n = ::read(fd, buf + total, sizeof(buf) - total);
+        if (n > 0)
+            total += static_cast<std::size_t>(n);
+        else if (n < 0 && errno == EINTR)
+            continue;
+        else
+            break;
+    }
+    ::close(fd);
+    if (total == 0)
+        return std::nullopt;
+    return parseStockPadCalibrationText(std::string_view(buf, total));
+}
+
 int PadCurve::emulatorWord(int velocity, const PadCalibration& c) noexcept
 {
     if (velocity <= 0)
@@ -58,7 +203,8 @@ int PadCurve::emulatorWord(int velocity, const PadCalibration& c) noexcept
 void PadCurve::configure(const PadCalibration& c) noexcept
 {
     const int threshold = std::clamp<int>(c.threshold + (std::clamp(c.thresholdStep, 1, 16) - 1) * 8, 1, kWordMax);
-    release_ = std::max(1, threshold / 2);
+    const int pct = std::clamp(c.releaseHysteresisPct, 1, 99);
+    release_ = std::max(1, threshold * pct / 100);
     const double span = std::max(1, static_cast<int>(c.ceiling) - static_cast<int>(c.floor));
     const double gain = std::clamp(c.sensitivity, 1, 16) / 8.0;
     for (int w = 0; w <= kWordMax; ++w)
@@ -83,7 +229,19 @@ void PadCurve::configure(const PadCalibration& c) noexcept
 void PanelDecoder::configure(const DecoderConfig& c) noexcept
 {
     config_ = c;
-    curve_.configure(c.pads);
+    const int baseThreshold = static_cast<int>(c.pads.threshold);
+    for (int i = 0; i < base::kPads; ++i)
+    {
+        const auto ui = static_cast<std::size_t>(i);
+        PadCalibration cal = c.pads;
+        if (const std::uint16_t pt = c.padThresholds[ui]; pt > 0)
+        {
+            cal.threshold = std::clamp<std::uint16_t>(pt, 1, PadCurve::kWordMax);
+            const int shiftedFloor = static_cast<int>(c.pads.floor) + (static_cast<int>(cal.threshold) - baseThreshold);
+            cal.floor = static_cast<std::uint16_t>(std::clamp(shiftedFloor, 1, PadCurve::kWordMax));
+        }
+        curves_[ui].configure(cal);
+    }
 }
 
 void PanelDecoder::reset() noexcept
@@ -95,6 +253,12 @@ void PanelDecoder::reset() noexcept
     powerUpSeen_ = powerDown_ = false;
     padDown_ = {};
     padPressure_ = {};
+    peakFrames_ = {};
+    peakVelocity_ = {};
+    peakWord_ = {};
+    padReleaseFrames_ = {};
+    padReleased_ = {};
+    padReleaseNs_ = {};
     analog_.fill(-1);
 }
 
@@ -106,33 +270,89 @@ void PanelDecoder::decode(const std::uint8_t* f, std::int64_t t, EventBatch& out
 
     // Pads first: their hits are the latency-critical part.
     const auto& cal = config_.pads;
+    const int holdTarget = config_.fixedVelocity ? 1 : std::max(1, config_.peakHoldFrames);
+    const int releaseTarget = std::max(1, config_.releaseHoldFrames);
     for (int i = 0; i < base::kPads; ++i)
     {
         const auto ui = static_cast<std::size_t>(i);
         const int pressure = be16(f + kPadPressureOffset + 2 * i), contact = be16(f + kPadContactOffset + 2 * i);
         const auto pad = base::PadIndex {i};
-        if (! padDown_[ui])
-        {
-            const int velocity = contact >= cal.contactMin ? curve_.velocity(pressure) : 0;
-            if (velocity == 0)
-                continue;
+        const auto& curve = curves_[ui];
+        const auto emitHit = [&](std::uint8_t hitVel) noexcept {
+            peakFrames_[ui] = 0;
             padDown_[ui] = true;
-            padPressure_[ui] = curve_.pressure(pressure);
+            padReleaseFrames_[ui] = 0;
+            padPressure_[ui] = curve.pressure(pressure);
             if (triggers_ != nullptr)
-                triggers_->padHit(pad, velocity, t);
-            event(Kind::Press, hal::pad(i + 1), velocity);
-        }
-        else if (contact < cal.contactMin || pressure < curve_.releaseWord())
-        {
+                triggers_->padHit(pad, hitVel, t);
+            event(Kind::Press, hal::pad(i + 1), hitVel);
+        };
+        const auto emitRelease = [&]() noexcept {
             padDown_[ui] = false;
+            padReleaseFrames_[ui] = 0;
+            padPressure_[ui] = 0;
+            padReleased_[ui] = true;
+            padReleaseNs_[ui] = t;
             if (triggers_ != nullptr)
                 triggers_->padRelease(pad, t);
             event(Kind::Release, hal::pad(i + 1), 0);
-        }
-        else if (const auto p = curve_.pressure(pressure); p != padPressure_[ui])
+        };
+
+        if (! padDown_[ui])
         {
-            padPressure_[ui] = p;
-            event(Kind::Pressure, hal::pad(i + 1), p);
+            if (peakFrames_[ui] == 0 && padReleased_[ui] && config_.antiRetriggerNs > 0 &&
+                t - padReleaseNs_[ui] < config_.antiRetriggerNs)
+                continue;
+
+            const bool active = contact >= cal.contactMin;
+            const std::uint8_t velocity = active ? curve.velocity(pressure) : 0;
+            if (peakFrames_[ui] == 0)
+            {
+                if (velocity == 0)
+                    continue;
+                peakFrames_[ui] = 1;
+                peakVelocity_[ui] = velocity;
+                peakWord_[ui] = pressure;
+            }
+            else if (velocity > 0)
+            {
+                if (pressure > peakWord_[ui])
+                {
+                    peakWord_[ui] = pressure;
+                    peakVelocity_[ui] = velocity;
+                }
+                ++peakFrames_[ui];
+            }
+            else
+            {
+                // Pad dropped below hit threshold before peak-hold expired: emit captured peak immediately.
+                emitHit(peakVelocity_[ui]);
+                if (! active || pressure < curve.releaseWord())
+                {
+                    if (releaseTarget <= 1)
+                        emitRelease();
+                    else
+                        padReleaseFrames_[ui] = 1;
+                }
+                continue;
+            }
+
+            if (static_cast<int>(peakFrames_[ui]) >= holdTarget)
+                emitHit(peakVelocity_[ui]);
+        }
+        else if (contact < cal.contactMin || pressure < curve.releaseWord())
+        {
+            if (static_cast<int>(++padReleaseFrames_[ui]) >= releaseTarget)
+                emitRelease();
+        }
+        else
+        {
+            padReleaseFrames_[ui] = 0;
+            if (const auto p = curve.pressure(pressure); p != padPressure_[ui])
+            {
+                padPressure_[ui] = p;
+                event(Kind::Pressure, hal::pad(i + 1), p);
+            }
         }
     }
 
