@@ -248,8 +248,9 @@ struct FxRig : Rig
     // The current scene's FX settings into the engine (what EngineSync installs on an edit), then one block.
     void block()
     {
-        REQUIRE(engine.bridge().install(engine::bridge::InstallKind::Scene, 0, 0,
-                                        engine::scene::buildSceneImage(bus.project(), 0, engine.engine().fx())));
+        auto image = engine::scene::buildSceneImage(bus.project(), 0, engine.engine().fx());
+        engine.bridge().prefetchFxScene(image->fx);
+        REQUIRE(engine.bridge().install(engine::bridge::InstallKind::Scene, 0, 0, std::move(image)));
         for (int k = 0; k < 4; ++k)
             engine.engine().processBlock();
     }

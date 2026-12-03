@@ -20,7 +20,8 @@ constexpr engine::OutPort kPairs[] = {engine::OutPort::Main,  engine::OutPort::O
 constexpr int kDesktopPairs = 4;
 } // namespace
 
-EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, ChannelMap map)
+EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, ChannelMap map,
+                       ::fx::Instances fxInstances)
 {
     const bool unit = map == ChannelMap::UnitCodecs;
     unit_ = unit;
@@ -29,6 +30,7 @@ EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, Chann
     inputs_ = std::clamp(inputChannels, 0, unit ? model::input::kInReturnR + 1 : model::input::kInLineR + 1);
     engine::EngineConfig config;
     config.sampleRate = base::kEngineRate;
+    config.fxInstances = fxInstances;
     if (std::abs(rate - base::kEngineRate) > 0.5)
         APP_LOG_WARN("engine", "the device runs at %.0f Hz, the engine at %.0f Hz: pitch and tempo are off until the "
                                "device rate converter exists",
@@ -47,6 +49,14 @@ EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, Chann
     bridge_ = std::make_unique<engine::bridge::EngineBridge>(*engine_);
     sync_ = std::make_unique<domain::EngineSync>(*bridge_, engine_->fx());
     triggers_ = std::make_unique<domain::PadTriggers>(*bridge_);
+}
+
+int EngineHost::residentFxInstances() const noexcept
+{
+    int total = 0;
+    for (int s = 0; s < engine::fxbank::kFxSlots; ++s)
+        total += engine_->fx().slot(s).instanceCount();
+    return total;
 }
 
 base::Result<void> EngineHost::attachPanel(hal::Panel& panel)

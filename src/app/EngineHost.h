@@ -13,6 +13,7 @@
 #include "domain/PadTriggers.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
+#include "fx/FxProcessor.h"
 #include "hal/Audio.h"
 #include "hal/Input.h"
 
@@ -44,12 +45,15 @@ public:
         UnitCodecs,
     };
     // The engine is prepared for `outputChannels` / `inputChannels` device channels (the topology).
-    EngineHost(int outputChannels, int inputChannels, double rate, ChannelMap map = ChannelMap::Desktop);
+    EngineHost(int outputChannels, int inputChannels, double rate, ChannelMap map = ChannelMap::Desktop,
+               ::fx::Instances fxInstances = ::fx::Instances::OnDemand);
     ~EngineHost() override;
 
     engine::Engine& engine() noexcept { return *engine_; }
     engine::bridge::EngineBridge& bridge() noexcept { return *bridge_; }
     domain::EngineSync& sync() noexcept { return *sync_; }
+    ::fx::Instances fxInstancesMode() const noexcept { return engine_->fx().slot(0).instances(); }
+    int residentFxInstances() const noexcept;
     // The pads' fast path (domain/PadTriggers): the panel's reader thread posts the pad notes itself. attachPanel
     // starts the panel with it; padsDirect() tells the surface the pads no longer need the UI loop to sound. [message]
     domain::PadTriggers& triggers() noexcept { return *triggers_; }
