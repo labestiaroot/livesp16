@@ -23,6 +23,7 @@ app_module(services
         library/SampleLibrary.cpp
         library/SamplePool.cpp
         library/TrackSamples.cpp
+        library/WavFileWriter.cpp
         library/Workers.cpp
         interop/sp16/Exporter.cpp
         interop/sp16/Importer.cpp

@@ -133,6 +133,12 @@ public:
         const auto v = view();
         if (index == 0)
         {
+            if (host_->state().shift)
+            {
+                if (v.frames > 0)
+                    host_->command({"slice.auto", (host_->state().scene - 1) & (base::kScenes - 1), v.track, 50});
+                return true;
+            }
             if (v.frames > 0 && v.canAdd) // the domain adds a point inside the current slice and reports it in the view
             {
                 host_->command({"slice.add", v.track, v.selected, static_cast<int>(std::max<std::int64_t>(-1, playFrame(v)))});

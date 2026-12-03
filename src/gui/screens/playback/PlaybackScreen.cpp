@@ -33,10 +33,16 @@ namespace gui::screens
 namespace
 {
 namespace L = layout;
+namespace tk = ::gui::tokens;
 using Kind = hal::ControlEvent::Kind;
 constexpr std::string_view kCursorIds[] = {"playback.start", "playback.loopStart", "playback.length"};
 constexpr int kMaxSlices = base::kStepsPerPattern; // SET SLICE: up to 64 slices (SLC-001)
 constexpr float kV1FrameSpan = 16777215.0f;         // 2^24 − 1
+constexpr int kEditCount = 5;
+constexpr std::string_view kEditLabels[kEditCount] = {"TRIM", "NORM", "FADE IN", "FADE OUT", "REV"};
+constexpr std::string_view kEditCommands[kEditCount] = {"sample.trim", "sample.normalize", "sample.fadeIn",
+                                                        "sample.fadeOut", "sample.reverse"};
+constexpr float kEditWidths[kEditCount] = {68, 72, 80, 88, 60};
 
 class PlaybackBody final : public Widget, public RailOwner, public StripOwner
 {
@@ -140,10 +146,22 @@ public:
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
+        editRects_.fill({});
         const auto m = model();
         WaveformEditor::drawEditor(dl, ctx, WaveformEditor::kEditor, m);
         WaveformEditor::drawOverview(dl, ctx, WaveformEditor::kOverview, m);
         WaveformEditor::drawZoomGauge(dl, ctx, WaveformEditor::kGaugeX, WaveformEditor::kGaugeY, zoomLevel());
+        if (m.frames > 0 && ! view_.empty())
+            drawEditPills(dl, ctx);
+    }
+
+    bool railActivate(int index, const RailItemSpec&, float, float) override
+    {
+        if (host_ == nullptr || index != 2 || ! host_->state().shift)
+            return false;
+        if (! sampleOf(*host_, host_->state().selectedTrack).empty())
+            host_->open("playback.sampleEdit");
+        return true;
     }
 
     bool dirty(double) const override
@@ -227,6 +245,20 @@ private:
         }
         if (e.value != touch::kDown)
             return false;
+        if (m.frames > 0 && ! view_.empty())
+        {
+            const int t = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
+            const int sc = (host_->state().scene - 1) & (base::kScenes - 1);
+            for (int i = 0; i < kEditCount; ++i)
+            {
+                const auto& r = editRects_[static_cast<std::size_t>(i)];
+                if (r.w > 0 && contains(hitArea(r), x, y))
+                {
+                    host_->command({kEditCommands[i], t, sc, 0});
+                    return true;
+                }
+            }
+        }
         const auto ov = WaveformEditor::kOverview;
         if (contains(ov, x, y) && m.frames > 0)
         {
@@ -267,11 +299,29 @@ private:
             setTrackParam(*host_, kCursorIds[k], t, static_cast<float>(frame));
     }
 
+    void drawEditPills(DrawList& dl, const UiContext& ctx) const
+    {
+        const auto& p = ctx.palette;
+        constexpr float kPillY = 164, kPillH = 24, kGap = 8;
+        float right = WaveformEditor::kEditor.right() - 16;
+        for (int i = kEditCount - 1; i >= 0; --i)
+        {
+            const float w = kEditWidths[i];
+            const RectF r {right - w, kPillY, w, kPillH};
+            dl.fill(r, p.surface2, tk::radiusXs);
+            dl.stroke(r, p.borderStrong, 1, tk::radiusXs);
+            dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, p.text1, kEditLabels[i]);
+            editRects_[static_cast<std::size_t>(i)] = r;
+            right = r.x - kGap;
+        }
+    }
+
     ScreenHost* host_;
     double zoomX_ = 1, zoomY_ = 1, centre_ = 0.5;
     int drag_ = -1;
     float grabDx_ = 0;
     mutable SampleView view_ {};
+    mutable std::array<RectF, kEditCount> editRects_ {};
     mutable std::array<std::int64_t, kMaxSlices + 1> points_ {};
     mutable std::array<ColumnSpec, 3> shownSpecs_ {};
     mutable float last_[3] = {0, 0, 0};

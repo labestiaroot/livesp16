@@ -2,6 +2,7 @@
 
 #include "domain/ModelSlots.h"
 #include "dsp/SampleBuffer.h"
+#include "dsp/SampleOps.h"
 #include "edit/CommandBus.h"
 #include "edit/SetValue.h"
 #include "model/Project.h"
@@ -299,6 +300,33 @@ bool setSliceColour(edit::CommandBus& bus, int scene, int track, int slice, int 
         s.colours.resize(static_cast<std::size_t>(slice + 1), -1);
     s.colours[static_cast<std::size_t>(slice)] = colour;
     commit(bus, scene, track, std::move(s), "SLICE COLOUR", edit::Coalesce::No);
+    return true;
+}
+
+bool applyAutoSlice(edit::CommandBus& bus, int scene, int track, const dsp::SampleBuffer& buffer, float sensitivity01,
+                    int maxSlices)
+{
+    if (buffer.frames <= 0)
+        return false;
+    const auto pts = dsp::detectTransientSlices(buffer, sensitivity01, std::clamp(maxSlices, 1, kMaxSlices));
+    if (pts.empty())
+        return false;
+
+    const auto& cur = settingsOf(bus.project(), scene, track);
+    model::SliceSettings next = cur;
+    const int n = static_cast<int>(pts.size());
+    next.gridCount = n;
+    next.grids.clear();
+    for (int g = 0; g < n; ++g)
+    {
+        const std::int64_t pt = pts[static_cast<std::size_t>(g)];
+        if (pt != gridFrame(g, n, buffer.frames))
+            next.grids.insert(next.grids.end(), {static_cast<std::int64_t>(g), pt});
+    }
+    next.windowOffset = clampArea(next.windowOffset, n);
+    if (next == cur)
+        return false;
+    commit(bus, scene, track, std::move(next), "AUTO SLICE", edit::Coalesce::No);
     return true;
 }
 } // namespace domain::slice
