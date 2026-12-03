@@ -41,7 +41,7 @@ float decodeOnce(const std::vector<unsigned char>& bytes, double rate)
     MemorySource in(bytes.data(), bytes.size());
     DecodeReport report;
     auto r = Decoder::decode(in, rate, report, {});
-    return r.ok() ? r.value().buffer->ch[0][1] : 0.0f;
+    return r.ok() ? r.value().buffer->sampleAt(0, 1) : 0.0f;
 }
 } // namespace
 

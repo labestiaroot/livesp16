@@ -115,15 +115,36 @@ Overview Overview::build(const dsp::SampleBuffer& b)
     const std::int64_t bins = (b.frames + kFinestBin - 1) / kFinestBin;
     level.min.assign(static_cast<std::size_t>(bins), 0.0f);
     level.max.assign(static_cast<std::size_t>(bins), 0.0f);
-    for (std::int64_t bin = 0; bin < bins; ++bin)
+    if (b.isInt16())
     {
-        float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
-        const std::int64_t begin = bin * kFinestBin, end = std::min(b.frames, begin + kFinestBin);
-        for (int c = 0; c < b.channels; ++c)
-            for (std::int64_t i = begin; i < end; ++i)
-                lo = std::min(lo, b.ch[c][i]), hi = std::max(hi, b.ch[c][i]);
-        level.min[static_cast<std::size_t>(bin)] = lo;
-        level.max[static_cast<std::size_t>(bin)] = hi;
+        constexpr float kScale = 1.0f / 32768.0f;
+        for (std::int64_t bin = 0; bin < bins; ++bin)
+        {
+            std::int16_t lo = std::numeric_limits<std::int16_t>::max();
+            std::int16_t hi = std::numeric_limits<std::int16_t>::min();
+            const std::int64_t begin = bin * kFinestBin, end = std::min(b.frames, begin + kFinestBin);
+            for (int c = 0; c < b.channels; ++c)
+                for (std::int64_t i = begin; i < end; ++i)
+                {
+                    const std::int16_t v = b.ch16[c][i];
+                    lo = std::min(lo, v), hi = std::max(hi, v);
+                }
+            level.min[static_cast<std::size_t>(bin)] = static_cast<float>(lo) * kScale;
+            level.max[static_cast<std::size_t>(bin)] = static_cast<float>(hi) * kScale;
+        }
+    }
+    else
+    {
+        for (std::int64_t bin = 0; bin < bins; ++bin)
+        {
+            float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
+            const std::int64_t begin = bin * kFinestBin, end = std::min(b.frames, begin + kFinestBin);
+            for (int c = 0; c < b.channels; ++c)
+                for (std::int64_t i = begin; i < end; ++i)
+                    lo = std::min(lo, b.ch[c][i]), hi = std::max(hi, b.ch[c][i]);
+            level.min[static_cast<std::size_t>(bin)] = lo;
+            level.max[static_cast<std::size_t>(bin)] = hi;
+        }
     }
     o.levels.push_back(std::move(level));
     while (o.levels.back().min.size() > 1)

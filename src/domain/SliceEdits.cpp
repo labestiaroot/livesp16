@@ -49,7 +49,7 @@ void erasePair(model::SliceSettings& s, int pair)
 
 float valueAt(const dsp::SampleBuffer& b, std::int64_t i) noexcept
 {
-    return b.channels > 1 ? b.ch[0][i] + b.ch[1][i] : b.ch[0][i];
+    return b.channels > 1 ? b.sampleAt(0, i) + b.sampleAt(1, i) : b.sampleAt(0, i);
 }
 } // namespace
 
@@ -183,7 +183,7 @@ int windowFrames(const dsp::SampleBuffer& b, double ms) noexcept
 
 std::int64_t nearestZeroCrossing(const dsp::SampleBuffer& b, std::int64_t frame, int window) noexcept
 {
-    if (b.frames < 2 || b.ch[0] == nullptr)
+    if (b.frames < 2 || (b.ch[0] == nullptr && b.ch16[0] == nullptr))
         return std::max<std::int64_t>(frame, 0);
     const std::int64_t last = b.frames - 1;
     const std::int64_t at = std::clamp<std::int64_t>(frame, 0, last);

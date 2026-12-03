@@ -131,4 +131,6 @@ int bytesPerSample(PcmEncoding) noexcept;
 // Non-finite float samples (a damaged file) become 0; float samples beyond ±16 (+24 dB) are clamped there.
 void convertPcm(const unsigned char* src, PcmEncoding, bool bigEndian, int srcChannels, std::int64_t frames,
                 float* const* out, int outChannels) noexcept;
+void convertPcm16(const unsigned char* src, PcmEncoding, bool bigEndian, int srcChannels, std::int64_t frames,
+                  std::int16_t* const* out, int outChannels) noexcept;
 } // namespace services::library

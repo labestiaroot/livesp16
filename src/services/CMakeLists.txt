@@ -13,6 +13,7 @@ app_module(services
         store/Resume.cpp
         library/AudioFile.cpp
         library/Decoder.cpp
+        library/DiskStreamer.cpp
         library/FileOps.cpp
         library/Hash.cpp
         library/Locations.cpp

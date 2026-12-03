@@ -3,16 +3,21 @@
 // ≤ −90 dB aliasing in 0–18 kHz, buffers are padded and 16-byte aligned, damaged files are refused with a message.
 #include "LibraryTestAudio.h"
 
+#include "base/threads/ThreadMap.h"
 #include "services/library/Decoder.h"
+#include "services/library/DiskStreamer.h"
 #include "services/library/Hash.h"
 #include "services/library/Resampler.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <atomic>
+#include <bit>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstring>
+#include <thread>
 
 using namespace services::library;
 using libtest::Container;
@@ -50,7 +55,7 @@ double maxErrorLsb(const dsp::SampleBuffer& b, const std::vector<std::vector<flo
     double worst = 0;
     for (std::size_t c = 0; c < src.size(); ++c)
         for (std::size_t i = 0; i < src[c].size(); ++i)
-            worst = std::max(worst, std::fabs(static_cast<double>(b.ch[c][i]) -
+            worst = std::max(worst, std::fabs(static_cast<double>(b.sampleAt(c, static_cast<std::int64_t>(i))) -
                                               libtest::quantised(static_cast<double>(src[c][i]), e)) /
                                         lsb);
     return worst;
@@ -166,17 +171,36 @@ TEST_CASE("lib.decoder: buffers are padded with zeros and 16-byte aligned; mono 
             REQUIRE(r.ok());
             const auto& b = *r.value().buffer;
             REQUIRE(b.frames == frames);
-            for (int c = 0; c < 2; ++c)
+            CHECK(b.isInt16());
+            if (b.isInt16())
             {
-                CHECK(reinterpret_cast<std::uintptr_t>(b.ch[c]) % 16 == 0);
-                for (int i = 1; i <= dsp::SampleBuffer::pad; ++i)
+                for (int c = 0; c < 2; ++c)
                 {
-                    CHECK(b.ch[c][-i] == 0.0f);
-                    CHECK(b.ch[c][frames + i - 1] == 0.0f);
+                    CHECK(b.ch[c] == nullptr);
+                    CHECK(reinterpret_cast<std::uintptr_t>(b.ch16[c]) % 16 == 0);
+                    for (int i = 1; i <= dsp::SampleBuffer::pad; ++i)
+                    {
+                        CHECK(b.ch16[c][-i] == 0);
+                        CHECK(b.ch16[c][frames + i - 1] == 0);
+                    }
                 }
+                if (channels == 1)
+                    CHECK(b.ch16[1] == b.ch16[0]);
             }
-            if (channels == 1)
-                CHECK(b.ch[1] == b.ch[0]);
+            else
+            {
+                for (int c = 0; c < 2; ++c)
+                {
+                    CHECK(reinterpret_cast<std::uintptr_t>(b.ch[c]) % 16 == 0);
+                    for (int i = 1; i <= dsp::SampleBuffer::pad; ++i)
+                    {
+                        CHECK(b.ch[c][-i] == 0.0f);
+                        CHECK(b.ch[c][frames + i - 1] == 0.0f);
+                    }
+                }
+                if (channels == 1)
+                    CHECK(b.ch[1] == b.ch[0]);
+            }
             CHECK(b.refs.load() == 0);
         }
 }
@@ -440,9 +464,15 @@ TEST_CASE("lib.decoder: FileSource::AccessHint::Sequential matches Default bit-f
     REQUIRE(bufSeq.channels == bufDef.channels);
     REQUIRE(bufSeq.sampleRate == bufDef.sampleRate);
     CHECK(bufSeq.contentId == bufDef.contentId);
+    REQUIRE(bufSeq.storage == bufDef.storage);
     for (int c = 0; c < bufDef.channels; ++c)
     {
-        CHECK(std::memcmp(bufSeq.ch[c], bufDef.ch[c], static_cast<std::size_t>(bufDef.frames) * sizeof(float)) == 0);
+        if (bufDef.isInt16())
+            CHECK(std::memcmp(bufSeq.ch16[c], bufDef.ch16[c],
+                              static_cast<std::size_t>(bufDef.frames) * sizeof(std::int16_t)) == 0);
+        else
+            CHECK(std::memcmp(bufSeq.ch[c], bufDef.ch[c],
+                              static_cast<std::size_t>(bufDef.frames) * sizeof(float)) == 0);
     }
 
     // releaseCache() executes cleanly and leaves the FileSource usable.
@@ -451,4 +481,226 @@ TEST_CASE("lib.decoder: FileSource::AccessHint::Sequential matches Default bit-f
     unsigned char hdr[12] {};
     REQUIRE(seqSrc.value()->read(0, hdr, sizeof(hdr)) == sizeof(hdr));
     CHECK(std::memcmp(hdr, "RIFF", 4) == 0);
+}
+
+TEST_CASE("lib.decoder: native 1-2ch U8/S8/S16 use Int16 storage; 24/32-bit, resampled, and mixdowns use Float32",
+          "[library][decoder]")
+{
+    struct Case
+    {
+        Container c;
+        PcmEncoding e;
+        int channels;
+        double rate;
+        bool expectInt16;
+    };
+    const Case cases[] = {
+        {Container::Wav, PcmEncoding::U8, 1, 44100.0, true},
+        {Container::Wav, PcmEncoding::U8, 2, 44100.0, true},
+        {Container::Aiff, PcmEncoding::S8, 1, 44100.0, true},
+        {Container::Aiff, PcmEncoding::S8, 2, 44100.0, true},
+        {Container::Wav, PcmEncoding::S16, 1, 44100.0, true},
+        {Container::Wav, PcmEncoding::S16, 2, 44100.0, true},
+        {Container::Wav, PcmEncoding::S24, 1, 44100.0, false},
+        {Container::Wav, PcmEncoding::S24, 2, 44100.0, false},
+        {Container::Wav, PcmEncoding::F32, 1, 44100.0, false},
+        {Container::Wav, PcmEncoding::F32, 2, 44100.0, false},
+        {Container::Wav, PcmEncoding::S16, 1, 48000.0, false},
+        {Container::Wav, PcmEncoding::S16, 2, 48000.0, false},
+        {Container::Wav, PcmEncoding::S16, 4, 44100.0, false},
+    };
+    for (const auto& k : cases)
+    {
+        INFO(name(k.c) << " enc=" << static_cast<int>(k.e) << " ch=" << k.channels << " rate=" << k.rate);
+        Spec s;
+        s.container = k.c;
+        s.encoding = k.e;
+        s.channels = k.channels;
+        s.rate = k.rate;
+        std::vector<std::vector<float>> src;
+        for (int c = 0; c < k.channels; ++c)
+            src.push_back(libtest::sine(256, 220.0 * (c + 1), k.rate, 0.75));
+        DecodeReport report;
+        auto r = decodeBytes(libtest::encode(s, src), 44100.0, report);
+        REQUIRE(r.ok());
+        const auto& b = *r.value().buffer;
+        CHECK(b.isInt16() == k.expectInt16);
+        if (k.expectInt16)
+        {
+            CHECK(b.ch[0] == nullptr);
+            CHECK(b.ch[1] == nullptr);
+            CHECK(b.ch16[0] != nullptr);
+            CHECK(b.ch16[1] != nullptr);
+        }
+        else
+        {
+            CHECK(b.ch[0] != nullptr);
+            CHECK(b.ch[1] != nullptr);
+            CHECK(b.ch16[0] == nullptr);
+            CHECK(b.ch16[1] == nullptr);
+        }
+    }
+}
+
+TEST_CASE("lib.streamer: shouldStream rules and end-to-end DiskStreamer sequential read, seek, and close",
+          "[library][streamer]")
+{
+    AudioFileInfo info;
+    info.container = AudioContainer::Wav;
+    info.encoding = PcmEncoding::S16;
+    info.channels = 2;
+    info.sampleRate = 44100.0;
+    info.frames = DiskStreamer::kDefaultThresholdFrames;
+
+    CHECK(DiskStreamer::shouldStream(info, 44100.0));
+    {
+        auto u8 = info;
+        u8.encoding = PcmEncoding::U8;
+        CHECK(DiskStreamer::shouldStream(u8, 44100.0));
+        auto s8 = info;
+        s8.encoding = PcmEncoding::S8;
+        u8.channels = 1;
+        CHECK(DiskStreamer::shouldStream(u8, 44100.0));
+        CHECK(DiskStreamer::shouldStream(s8, 44100.0));
+    }
+    {
+        auto shortFile = info;
+        shortFile.frames = DiskStreamer::kDefaultThresholdFrames - 1;
+        CHECK_FALSE(DiskStreamer::shouldStream(shortFile, 44100.0));
+        auto zeroFile = info;
+        zeroFile.frames = 0;
+        CHECK_FALSE(DiskStreamer::shouldStream(zeroFile, 44100.0));
+        auto badCh0 = info;
+        badCh0.channels = 0;
+        CHECK_FALSE(DiskStreamer::shouldStream(badCh0, 44100.0));
+        auto badCh3 = info;
+        badCh3.channels = 3;
+        CHECK_FALSE(DiskStreamer::shouldStream(badCh3, 44100.0));
+        for (PcmEncoding enc : {PcmEncoding::S24, PcmEncoding::S32, PcmEncoding::F32, PcmEncoding::F64})
+        {
+            auto unsupported = info;
+            unsupported.encoding = enc;
+            CHECK_FALSE(DiskStreamer::shouldStream(unsupported, 44100.0));
+        }
+        auto resampled = info;
+        resampled.sampleRate = 48000.0;
+        CHECK_FALSE(DiskStreamer::shouldStream(resampled, 44100.0));
+    }
+
+    // End-to-end DiskStreamer test over a multi-second 16-bit stereo WAV file.
+    constexpr std::int64_t kFrames = 132300; // 3.0 s at 44.1 kHz
+    constexpr int kPreRoll = 4096;
+    constexpr std::size_t kRingFrames = 8192;
+    Spec s;
+    s.container = Container::Wav;
+    s.encoding = PcmEncoding::S16;
+    s.channels = 2;
+    s.rate = 44100.0;
+    std::vector<std::vector<float>> src {
+        libtest::sine(kFrames, 330.0, 44100.0, 0.85),
+        libtest::sine(kFrames, 550.0, 44100.0, 0.65),
+    };
+    const auto wavBytes = libtest::encode(s, src);
+    libtest::TempDir tmp("streamer");
+    const auto wavFile = tmp / "stream_3s.wav";
+    REQUIRE(libtest::writeFile(wavFile, wavBytes));
+
+    // Reference decoded PCM buffer.
+    DecodeReport refReport;
+    auto refSrc = FileSource::open(wavFile);
+    REQUIRE(refSrc.ok());
+    auto refDec = Decoder::decode(*refSrc.value(), 44100.0, refReport);
+    REQUIRE(refDec.ok());
+    const auto& refBuf = *refDec.value().buffer;
+    REQUIRE(refBuf.frames == kFrames);
+    REQUIRE(refBuf.isInt16());
+
+    DiskStreamer streamer(base::threads::ThreadMap {});
+    auto openRes = streamer.openStream(wavFile, 44100.0, kPreRoll, kRingFrames);
+    REQUIRE(openRes.ok());
+    auto session = openRes.value();
+    REQUIRE(session->ring.totalFrames() == kFrames);
+    REQUIRE(session->ring.preRollFrames() == kPreRoll);
+    REQUIRE(session->ring.ringCapacity() == kRingFrames);
+
+    auto waitAvailable = [&](std::size_t need) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (session->ring.availableToRead() < need)
+        {
+            streamer.notify();
+            if (std::chrono::steady_clock::now() >= deadline)
+                return false;
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        return true;
+    };
+
+    // Sequential read past preRollFrames through EOF with 0 underruns and bit-exact float match.
+    constexpr int kBlock = 512;
+    std::vector<float> outL(kBlock), outR(kBlock);
+    std::int64_t pos = 0;
+    int mismatches = 0;
+    while (pos < kFrames)
+    {
+        const int want = static_cast<int>(std::min<std::int64_t>(kBlock, kFrames - pos));
+        if (pos >= kPreRoll)
+        {
+            const std::size_t needRing = static_cast<std::size_t>(
+                std::min<std::int64_t>(want, kFrames - std::max<std::int64_t>(pos, kPreRoll)));
+            REQUIRE(waitAvailable(needRing));
+        }
+        const int got = session->ring.readFrames(pos, outL.data(), outR.data(), want);
+        REQUIRE(got == want);
+        for (int i = 0; i < got; ++i)
+        {
+            if (std::bit_cast<std::uint32_t>(outL[static_cast<std::size_t>(i)]) !=
+                    std::bit_cast<std::uint32_t>(refBuf.sampleAt(0, pos + i)) ||
+                std::bit_cast<std::uint32_t>(outR[static_cast<std::size_t>(i)]) !=
+                    std::bit_cast<std::uint32_t>(refBuf.sampleAt(1, pos + i)))
+                ++mismatches;
+        }
+        pos += got;
+        streamer.notify();
+    }
+    CHECK(mismatches == 0);
+    CHECK(session->ring.underruns() == 0);
+
+    // Seek forward/back into ring region and verify refill & bit-exact parity.
+    constexpr std::int64_t kSeekRing = 80000;
+    session->ring.requestSeek(kSeekRing);
+    const auto seekDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (session->ring.ringBaseFrame() != kSeekRing || session->ring.availableToRead() < 1024)
+    {
+        streamer.notify();
+        REQUIRE(std::chrono::steady_clock::now() < seekDeadline);
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    std::vector<float> seekL(1024), seekR(1024);
+    REQUIRE(session->ring.readFrames(kSeekRing, seekL.data(), seekR.data(), 1024) == 1024);
+    int seekMismatches = 0;
+    for (int i = 0; i < 1024; ++i)
+    {
+        if (std::bit_cast<std::uint32_t>(seekL[static_cast<std::size_t>(i)]) !=
+                std::bit_cast<std::uint32_t>(refBuf.sampleAt(0, kSeekRing + i)) ||
+            std::bit_cast<std::uint32_t>(seekR[static_cast<std::size_t>(i)]) !=
+                std::bit_cast<std::uint32_t>(refBuf.sampleAt(1, kSeekRing + i)))
+            ++seekMismatches;
+    }
+    CHECK(seekMismatches == 0);
+    CHECK(session->ring.underruns() == 0);
+
+    // Seek back into pre-roll region: immediately readable without waiting on ring.
+    session->ring.requestSeek(500);
+    streamer.notify();
+    REQUIRE(session->ring.readFrames(500, seekL.data(), seekR.data(), 256) == 256);
+    for (int i = 0; i < 256; ++i)
+    {
+        CHECK(std::bit_cast<std::uint32_t>(seekL[static_cast<std::size_t>(i)]) ==
+              std::bit_cast<std::uint32_t>(refBuf.sampleAt(0, 500 + i)));
+        CHECK(std::bit_cast<std::uint32_t>(seekR[static_cast<std::size_t>(i)]) ==
+              std::bit_cast<std::uint32_t>(refBuf.sampleAt(1, 500 + i)));
+    }
+
+    streamer.closeStream(session);
+    CHECK(session->closed.load());
 }

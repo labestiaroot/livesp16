@@ -38,6 +38,12 @@ struct GovernorConfig
     double insertCycles = 14000.0;            // the dearest insert (Distortion, FX-051)
     double reverbCycles = 19000.0;            // the FDN Reverb ≈ 1.35 × the Distortion (tests/bench/fx/reverb.cpp)
     double voiceCycles[2] = {16000.0, 12000.0}; // per MASTER TEMPO stereo voice: tier 0, tier 1 (target)
+
+    // Calibrated Cortex-A9 hardware profile (matching tests/bench/bench_stretch).
+    static constexpr GovernorConfig cortexA9Calibrated() noexcept
+    {
+        return {33, 700000.0, 120000.0, 14000.0, 19000.0, {15200.0, 11400.0}};
+    }
 };
 
 struct GovernorDecision

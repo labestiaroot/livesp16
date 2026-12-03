@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #if ! defined(APP_SIMD_SCALAR) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
@@ -45,6 +46,22 @@ struct F32x4
         return {_mm_loadu_ps(p)};
 #else
         return {{p[0], p[1], p[2], p[3]}};
+#endif
+    }
+    static APP_ALWAYS_INLINE F32x4 loadS16(const std::int16_t* p) noexcept
+    {
+#if APP_SIMD_NEON
+        const int16x4_t s16 = vld1_s16(p);
+        const int32x4_t s32 = vmovl_s16(s16);
+        return {vmulq_f32(vcvtq_f32_s32(s32), vdupq_n_f32(1.0f / 32768.0f))};
+#elif APP_SIMD_SSE2
+        const __m128i s16 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p));
+        const __m128i s32 = _mm_srai_epi32(_mm_unpacklo_epi16(s16, s16), 16);
+        return {_mm_mul_ps(_mm_cvtepi32_ps(s32), _mm_set1_ps(1.0f / 32768.0f))};
+#else
+        constexpr float kScale = 1.0f / 32768.0f;
+        return {{static_cast<float>(p[0]) * kScale, static_cast<float>(p[1]) * kScale,
+                 static_cast<float>(p[2]) * kScale, static_cast<float>(p[3]) * kScale}};
 #endif
     }
     APP_ALWAYS_INLINE void store(float* p) const noexcept

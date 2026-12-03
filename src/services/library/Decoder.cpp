@@ -31,6 +31,12 @@ std::int64_t framesWanted(const AudioFileInfo& info, double maxSeconds) noexcept
 
 bool sameRate(double a, double b) noexcept { return std::fabs(a - b) < 1e-6; }
 
+bool useInt16Storage(const AudioFileInfo& info, bool resample) noexcept
+{
+    return ! resample && info.channels <= 2 &&
+           (info.encoding == PcmEncoding::U8 || info.encoding == PcmEncoding::S8 || info.encoding == PcmEncoding::S16);
+}
+
 
 bool cancelled(const DecodeOptions& o) noexcept { return o.cancel != nullptr && o.cancel->load(std::memory_order_relaxed); }
 
@@ -60,10 +66,13 @@ void notesFor(DecodeReport& report, const AudioFileInfo& info, std::int64_t fram
 std::size_t Decoder::decodedBytes(const AudioFileInfo& info, double engineRate, double maxSeconds) noexcept
 {
     const std::int64_t frames = framesWanted(info, maxSeconds);
-    const double out = sameRate(info.sampleRate, engineRate)
+    const bool resample = ! sameRate(info.sampleRate, engineRate) && frames > 0;
+    const double out = ! resample
                            ? static_cast<double>(frames)
                            : std::ceil(static_cast<double>(frames) * engineRate / info.sampleRate);
-    return dsp::sampleBufferBytesFor(static_cast<std::int64_t>(out), std::min(info.channels, 2));
+    const dsp::SampleStorage storage =
+        useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
+    return dsp::sampleBufferBytesFor(static_cast<std::int64_t>(out), std::min(info.channels, 2), storage);
 }
 
 Result<DecodedAudio> Decoder::decode(const std::filesystem::path& file, double engineRate, DecodeReport& report,
@@ -92,6 +101,8 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
     const int srcChannels = info.channels;
     const int channels = std::min(srcChannels, 2);
     const bool resample = ! sameRate(info.sampleRate, engineRate) && frames > 0;
+    const dsp::SampleStorage storage =
+        useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
     // Bound before anything is built from the header's numbers (the resampler table is small; the buffers are not).
     const double estimate = static_cast<double>(decodedBytes(info, engineRate, options.maxSeconds)) +
                             (resample ? static_cast<double>(frames) * sizeof(float) * channels : 0.0);
@@ -102,7 +113,7 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
     if (resample)
         rs.emplace(info.sampleRate, engineRate);
     const std::int64_t outFrames = rs ? rs->outputFrames(frames) : frames;
-    const std::size_t bytes = dsp::sampleBufferBytesFor(outFrames, channels);
+    const std::size_t bytes = dsp::sampleBufferBytesFor(outFrames, channels, storage);
     const std::size_t scratch = resample ? static_cast<std::size_t>(frames) * sizeof(float) * channels : 0;
     if (bytes == 0 || (options.limitBytes > 0 && bytes + scratch > static_cast<std::size_t>(options.limitBytes)))
         return Result<DecodedAudio>::failure(kNoMemory, std::to_string(bytes + scratch) + " bytes needed");
@@ -113,12 +124,13 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
     report.resampled = resample;
     report.longSample = static_cast<double>(frames) / info.sampleRate > kLongSampleSeconds;
 
-    SampleBufferPtr buffer(dsp::allocateSampleBuffer(outFrames, channels, engineRate));
+    SampleBufferPtr buffer(dsp::allocateSampleBuffer(outFrames, channels, engineRate, storage));
     if (buffer == nullptr)
         return Result<DecodedAudio>::failure(kNoMemory, "allocation failed");
 
     std::vector<float> native[2];
     float* dst[2] = {nullptr, nullptr};
+    std::int16_t* dst16[2] = {nullptr, nullptr};
     std::vector<unsigned char> chunk;
     const int frameBytes = info.bytesPerFrame;
     const std::int64_t chunkFrames = std::max<std::int64_t>(1, static_cast<std::int64_t>(kChunkBytes) / frameBytes);
@@ -126,7 +138,9 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
     {
         for (int c = 0; c < channels; ++c)
         {
-            if (resample)
+            if (storage == dsp::SampleStorage::Int16)
+                dst16[c] = dsp::writableChannel16(buffer.get(), c);
+            else if (resample)
             {
                 native[c].assign(static_cast<std::size_t>(frames), 0.0f);
                 dst[c] = native[c].data();
@@ -165,8 +179,16 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
         }
         at += gotFrames * frameBytes;
         hash.update(chunk.data(), static_cast<std::size_t>(gotFrames * frameBytes));
-        float* out[2] = {dst[0] + done, channels > 1 ? dst[1] + done : nullptr};
-        convertPcm(chunk.data(), info.encoding, info.bigEndian, srcChannels, gotFrames, out, channels);
+        if (storage == dsp::SampleStorage::Int16)
+        {
+            std::int16_t* out16[2] = {dst16[0] + done, channels > 1 ? dst16[1] + done : nullptr};
+            convertPcm16(chunk.data(), info.encoding, info.bigEndian, srcChannels, gotFrames, out16, channels);
+        }
+        else
+        {
+            float* out[2] = {dst[0] + done, channels > 1 ? dst[1] + done : nullptr};
+            convertPcm(chunk.data(), info.encoding, info.bigEndian, srcChannels, gotFrames, out, channels);
+        }
         done += gotFrames;
         if (options.progress != nullptr)
             options.progress->store(static_cast<float>(static_cast<double>(done) / static_cast<double>(frames) *

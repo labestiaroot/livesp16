@@ -55,3 +55,38 @@ TEST_CASE("stretch governor: FX-051 worst case holds new MASTER TEMPO voices und
     }
     CHECK(all == 16);
 }
+
+TEST_CASE("stretch governor: cortexA9Calibrated profile invariants and tier/hold decisions", "[stretch][governor]")
+{
+    constexpr auto cfg = GovernorConfig::cortexA9Calibrated();
+    CHECK(cfg.deadlineCycles == 700000.0);
+    CHECK(cfg.voiceCycles[0] < 16000.0);
+    CHECK(cfg.voiceCycles[1] < 12000.0);
+    CHECK(cfg.lowQualityScore == 33);
+
+    const auto light = govern({0, 6, 8}, cfg);
+    CHECK(light.score == 22);
+    CHECK(light.tier == 0);
+    CHECK_FALSE(light.holdNew);
+    CHECK(light.predictedCycles < cfg.deadlineCycles);
+
+    CHECK(govern({1, 24, 0}, cfg).tier == 0);
+    CHECK(govern({1, 25, 0}, cfg).tier == 1);
+
+    GovernorInput heavy {1, 33, 0};
+    int admitted = 0;
+    for (int v = 0; v < 16; ++v)
+    {
+        heavy.masterTempoVoices = admitted;
+        const auto d = govern(heavy, cfg);
+        CHECK(d.tier == 1);
+        if (! d.holdNew)
+            ++admitted;
+    }
+    CHECK(admitted > 0);
+    CHECK(admitted < 16);
+    heavy.masterTempoVoices = admitted;
+    const auto atLimit = govern(heavy, cfg);
+    CHECK(atLimit.holdNew);
+    CHECK(atLimit.predictedCycles <= cfg.deadlineCycles);
+}
