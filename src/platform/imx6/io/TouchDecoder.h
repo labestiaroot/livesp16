@@ -19,7 +19,8 @@ struct TouchContact
     int minX = 45, maxX = 967, minY = 45, maxY = 908; // inclusive raw rectangle of a real contact
     int stableFrames = 4;
     int jumpMax = 48;
-    int releaseFrames = 2;
+    int releaseFrames = 3; // 3 × 3 ms = 9 ms resistive contact lift debounce
+    int deadbandPx = 2;    // 2 px screen deadband while held to suppress ADC jitter
 };
 
 // The factory calibration as an affine map.
@@ -45,6 +46,7 @@ private:
     TouchContact contact_;
     hal::TouchCalibration calibration_ = factoryTouchCalibration();
     bool down_ = false;
-    int candidate_ = 0, outside_ = 0, lastRawX_ = 0, lastRawY_ = 0, x_ = 0, y_ = 0;
+    int candidate_ = 0, outside_ = 0, reloc_ = 0;
+    int lastRawX_ = 0, lastRawY_ = 0, relocRawX_ = 0, relocRawY_ = 0, x_ = 0, y_ = 0;
 };
 } // namespace platform::imx6::io

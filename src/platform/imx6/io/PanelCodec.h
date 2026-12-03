@@ -19,6 +19,8 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 namespace platform::imx6::io
 {
@@ -26,6 +28,12 @@ std::uint16_t crcX25(const std::uint8_t* data, int n) noexcept;
 bool rxFrameOk(const std::uint8_t* frame) noexcept; // header 0x01 and CRC
 // Writes the CRC of bytes 0…123 into 124/125 (tests and the TX frame).
 void sealFrame(std::uint8_t* frame) noexcept;
+
+// Stock /root/data/padcalibration parser: reads CALIB_VALUE_PAD1..CALIB_VALUE_PAD16 (INI, key=value, or XML-like tags),
+// validates [48..504] per pad (defaults missing/invalid pads to 169). Returns nullopt if no valid pad entry is found.
+std::optional<std::array<std::uint16_t, base::kPads>> parseStockPadCalibrationText(std::string_view text) noexcept;
+// Opens `path` strictly O_RDONLY | O_CLOEXEC once at boot and parses it via parseStockPadCalibrationText.
+std::optional<std::array<std::uint16_t, base::kPads>> readPadCalibrationFile(const char* path) noexcept;
 
 struct PadCalibration
 {
@@ -35,6 +43,7 @@ struct PadCalibration
     std::uint16_t contactMin = 60; // contact word of a pad that is touched
     int thresholdStep = 1;         // PAD THRESHOLD 1…16: raises the hit threshold by (n − 1)·8 words
     int sensitivity = 8;           // PAD SENSITIVITY 1…16: scales the word above the floor by n/8 (8 = neutral)
+    int releaseHysteresisPct = 77; // release threshold = max(1, threshold * releaseHysteresisPct / 100)
 };
 
 // Pressure word → linear velocity / aftertouch, as two 1024-entry tables (built on configure, one load per lookup).
@@ -47,13 +56,13 @@ public:
     void configure(const PadCalibration& c) noexcept;
     std::uint8_t velocity(int word) const noexcept { return velocity_[clamp(word)]; } // 0 = no hit
     std::uint8_t pressure(int word) const noexcept { return pressure_[clamp(word)]; } // 0…127 while held
-    int releaseWord() const noexcept { return release_; } // a held pad lets go below this (half the threshold)
+    int releaseWord() const noexcept { return release_; } // a held pad lets go below releaseHysteresisPct of threshold
     // The emulator's model of a hit (panel_map.PAD_CURVE): velocity → pressure word. For tests.
     static int emulatorWord(int velocity, const PadCalibration& c = {}) noexcept;
 
 private:
     static std::size_t clamp(int w) noexcept { return static_cast<std::size_t>(w < 0 ? 0 : (w > kWordMax ? kWordMax : w)); }
-    int release_ = 84;
+    int release_ = 130;
     std::array<std::uint8_t, kWordMax + 1> velocity_ {}, pressure_ {};
 };
 
@@ -73,6 +82,11 @@ struct EventBatch
 struct DecoderConfig
 {
     PadCalibration pads {};
+    std::array<std::uint16_t, base::kPads> padThresholds {}; // 0 = use pads.threshold; [48..504] = per-pad threshold
+    int peakHoldFrames = 2;              // 2 × 3 ms = 6 ms peak-hold; <= 1 or fixedVelocity = immediate 0-lag
+    int releaseHoldFrames = 2;           // 2 × 3 ms = 6 ms consecutive below-release-threshold frames before Release
+    std::int64_t antiRetriggerNs = 12'000'000; // 12 ms (4 frames) quiet window after release before a new hit
+    bool fixedVelocity = false;          // true = FIXED / VELOCITY OFF bypasses peak-hold for 0-lag trigger
     // A pot reports a change of ≥ 4 LSB (a unit's pots toggle by 2 LSB at rest), and readings within analogEndZone of
     // a stop read as the stop. analogEndZone must stay ≤ analogDeadband − 2.
     int analogDeadband = 4;
@@ -86,7 +100,12 @@ class PanelDecoder
 public:
     explicit PanelDecoder(const DecoderConfig& c = {}) { configure(c); }
     void configure(const DecoderConfig& c) noexcept;
+    void setFixedVelocity(bool fixed) noexcept { config_.fixedVelocity = fixed; }
     const DecoderConfig& config() const noexcept { return config_; }
+    const PadCurve& padCurve(int pad) const noexcept
+    {
+        return curves_[static_cast<std::size_t>(pad < 0 ? 0 : (pad >= base::kPads ? base::kPads - 1 : pad))];
+    }
     // Pad hits and releases also go to `triggers` (the < 1 ms path) before they are added to the batch; may be null.
     void setTriggers(hal::TriggerSink* triggers) noexcept { triggers_ = triggers; }
     // `frame` must have passed rxFrameOk(). The first frame is the reference for the counters; buttons, pads and pots
@@ -100,7 +119,7 @@ private:
     void decodePower(const std::uint8_t* f, std::int64_t t, EventBatch& out) noexcept;
 
     DecoderConfig config_;
-    PadCurve curve_;
+    std::array<PadCurve, base::kPads> curves_ {};
     hal::TriggerSink* triggers_ = nullptr;
     bool haveFrame_ = false;
     std::array<std::uint16_t, std::size(kCounters)> counters_ {};
@@ -110,6 +129,12 @@ private:
     bool powerUpSeen_ = false, powerDown_ = false;
     std::array<bool, base::kPads> padDown_ {};
     std::array<std::uint8_t, base::kPads> padPressure_ {};
+    std::array<std::uint8_t, base::kPads> peakFrames_ {};
+    std::array<std::uint8_t, base::kPads> peakVelocity_ {};
+    std::array<int, base::kPads> peakWord_ {};
+    std::array<std::uint8_t, base::kPads> padReleaseFrames_ {};
+    std::array<bool, base::kPads> padReleased_ {};
+    std::array<std::int64_t, base::kPads> padReleaseNs_ {};
     std::array<int, std::size(kAnalog)> analog_ {-1, -1, -1};
 };
 

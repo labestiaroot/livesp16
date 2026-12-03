@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 
 namespace surface
 {
@@ -70,34 +71,48 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
         const bool inside = step < perf_.patternLength(scene, pattern);
         const int track = shell_.selectedTrack();
         const bool slice = sliceMode && activeSlice >= 0;
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (key - 1));
         if (pressed)
         {
-            heldStep_ = key;
-            lockWritten_ = false;
+            heldMask_ = static_cast<std::uint16_t>(heldMask_ | bit);
+            lastHeldStep_ = key;
+            lockedMask_ = static_cast<std::uint16_t>(lockedMask_ & ~bit);
             const int entry = 1 + std::clamp(shell_.stepEntry(), 0, 2);
-            if (! inside)
-                added_ = false;
-            else if (slice)
+            bool added = false;
+            if (inside)
             {
-                const int trig = perf_.stepTrig(scene, pattern, track, step);
-                const bool hasTrig = trig == 1 || trig == 2;
-                const int curSlice = perf_.stepSlice(scene, pattern, track, step);
-                added_ = (! hasTrig || curSlice != activeSlice) &&
-                         perf_.toggleSliceStep(scene, pattern, track, step, activeSlice, entry);
+                if (slice)
+                {
+                    const int trig = perf_.stepTrig(scene, pattern, track, step);
+                    const bool hasTrig = trig == 1 || trig == 2;
+                    const int curSlice = perf_.stepSlice(scene, pattern, track, step);
+                    added = (! hasTrig || curSlice != activeSlice) &&
+                            perf_.toggleSliceStep(scene, pattern, track, step, activeSlice, entry);
+                }
+                else
+                    added = perf_.setStepTrigger(scene, pattern, track, step, true, entry);
             }
+            if (added)
+                addedMask_ = static_cast<std::uint16_t>(addedMask_ | bit);
             else
-                added_ = perf_.setStepTrigger(scene, pattern, track, step, true, entry);
+                addedMask_ = static_cast<std::uint16_t>(addedMask_ & ~bit);
         }
-        else if (heldStep_ == key)
+        else if ((heldMask_ & bit) != 0)
         {
-            if (inside && ! added_ && ! lockWritten_)
+            if (inside && (addedMask_ & bit) == 0 && (lockedMask_ & bit) == 0)
             {
                 if (slice)
                     perf_.toggleSliceStep(scene, pattern, track, step, activeSlice);
                 else
                     perf_.setStepTrigger(scene, pattern, track, step, false);
             }
-            heldStep_ = 0;
+            heldMask_ = static_cast<std::uint16_t>(heldMask_ & ~bit);
+            addedMask_ = static_cast<std::uint16_t>(addedMask_ & ~bit);
+            lockedMask_ = static_cast<std::uint16_t>(lockedMask_ & ~bit);
+            if (heldMask_ == 0)
+                lastHeldStep_ = 0;
+            else if (lastHeldStep_ == key)
+                lastHeldStep_ = std::countr_zero(heldMask_) + 1;
         }
         return false; // the shell sees the step keys too (hold + turn = a lock)
     }

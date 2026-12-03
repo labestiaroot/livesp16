@@ -415,6 +415,12 @@ void Ribbon::observe(std::span<const notes::NoteEvent> events, const notes::PadS
         }
         else if (e.kind == notes::NoteKind::Off && heldCount_[t] > 0)
             --heldCount_[t];
+        else if (e.kind == notes::NoteKind::Pressure)
+        {
+            const int p = e.velocity > 0 ? static_cast<int>(e.velocity)
+                                         : static_cast<int>(std::lround(e.value * kMaxLevel));
+            onPressure(e.track, p);
+        }
     }
     std::uint16_t held = 0;
     for (int t = 0; t < kTracks; ++t)

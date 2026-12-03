@@ -61,6 +61,8 @@ struct FakeShell final : surface::ShellPort
     }
     std::uint32_t captures() const override { return capture; }
     long long knobSteps(int) const override { return steps; }
+    bool lockable = true;
+    bool knobLockable(int) const override { return lockable; }
     void safeEject() override { ++ejects; }
     void exitToBootmenu() override { ++bootmenuExits; }
     bool forwardedControl(Control c) const
@@ -726,4 +728,176 @@ TEST_CASE("SLICE pad mode: sets selectedSlice/activeSlice and drives StepKeys to
     CHECK(r.router.pads().mode() == PadMode::Play);
     CHECK(r.router.pads().selectedSlice() == -1);
     CHECK(r.router.pads().activeSlice() == -1);
+}
+
+TEST_CASE("StepKeys: multi-step 16-bit heldMask, lockable vs non-lockable knob, and swept step-entry",
+          "[surface][steps]")
+{
+    Rig r;
+    // Pre-populate triggers on steps 1, 5, 9.
+    r.tap(Control::Step1);
+    r.tap(Control::Step5);
+    r.tap(Control::Step9);
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 0) == 1);
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 4) == 1);
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 8) == 1);
+
+    // Hold steps 1, 5, 9 simultaneously and turn a lockable knob -> all 3 lock and survive arbitrary release order.
+    r.press(Control::Step1);
+    r.press(Control::Step5);
+    r.press(Control::Step9);
+    CHECK(r.router.steps().heldMask() == ((1u << 0) | (1u << 4) | (1u << 8)));
+    r.shell.lockable = true;
+    r.ev(Kind::Turn, Control::Knob1, 1);
+    r.release(Control::Step9);
+    r.release(Control::Step1);
+    r.release(Control::Step5);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 0) == 1);
+    CHECK(r.perf.stepTrig(0, 0, 0, 4) == 1);
+    CHECK(r.perf.stepTrig(0, 0, 0, 8) == 1);
+
+    // Hold steps 1, 5, 9 again and turn a NON-lockable knob -> release toggles all 3 off cleanly.
+    r.press(Control::Step1);
+    r.press(Control::Step5);
+    r.press(Control::Step9);
+    r.shell.lockable = false;
+    r.ev(Kind::Turn, Control::Knob1, 1);
+    r.release(Control::Step9);
+    r.release(Control::Step5);
+    r.release(Control::Step1);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 0) == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 4) == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 8) == 0);
+
+    // Swept step-entry (press 1, press 2, release 1, release 2) toggles independently.
+    r.press(Control::Step1);
+    r.press(Control::Step2);
+    CHECK(r.router.steps().heldMask() == ((1u << 0) | (1u << 1)));
+    r.release(Control::Step1);
+    r.release(Control::Step2);
+    CHECK(r.perf.stepTrig(0, 0, 0, 0) == 1);
+    CHECK(r.perf.stepTrig(0, 0, 0, 1) == 1);
+
+    r.press(Control::Step1);
+    r.press(Control::Step2);
+    r.release(Control::Step1);
+    r.release(Control::Step2);
+    CHECK(r.perf.stepTrig(0, 0, 0, 0) == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 1) == 0);
+}
+
+TEST_CASE("PadModes SLICE: 16-bit heldSliceMask tracks simultaneous slice pads and clears on mode exit",
+          "[surface][slice]")
+{
+    Rig r;
+    r.tap(Control::PadModeSlice);
+    REQUIRE(r.router.pads().mode() == PadMode::Slice);
+
+    r.press(Control::Pad2);
+    CHECK(r.router.pads().heldSliceMask() == (1u << 1));
+    CHECK(r.router.pads().activeSlice() == 1);
+
+    r.press(Control::Pad7);
+    CHECK(r.router.pads().heldSliceMask() == ((1u << 1) | (1u << 6)));
+    CHECK(r.router.pads().activeSlice() == 6);
+
+    // Releasing pad 7 falls back cleanly to held pad 2 instead of -1.
+    r.release(Control::Pad7);
+    CHECK(r.router.pads().heldSliceMask() == (1u << 1));
+    CHECK(r.router.pads().activeSlice() == 1);
+
+    r.release(Control::Pad2);
+    CHECK(r.router.pads().heldSliceMask() == 0);
+
+    // Switching away from SLICE while a slice pad is held clears heldSliceMask.
+    r.press(Control::Pad4);
+    CHECK(r.router.pads().heldSliceMask() == (1u << 3));
+    r.tap(Control::PadModeSlice);
+    CHECK(r.router.pads().mode() == PadMode::Play);
+    CHECK(r.router.pads().heldSliceMask() == 0);
+}
+
+TEST_CASE("InputRouter: Kind::Pressure forwards to Performer unless Pattern held or pads captured",
+          "[surface][pressure]")
+{
+    Rig r;
+    r.ev(Kind::Pressure, Control::Pad3, 77);
+    runBlocks(*r.engine, 1);
+    bool seen = false;
+    for (const auto& n : r.engine->router().blockEvents())
+        if (n.kind == engine::notes::NoteKind::Pressure && n.track == 2)
+        {
+            CHECK(n.value == Catch::Approx(77.0f / 127.0f));
+            seen = true;
+        }
+    CHECK(seen);
+
+    // While PATTERN is held, pad pressure is suppressed.
+    r.press(Control::Pattern);
+    r.ev(Kind::Pressure, Control::Pad3, 99);
+    runBlocks(*r.engine, 1);
+    for (const auto& n : r.engine->router().blockEvents())
+        CHECK(n.kind != engine::notes::NoteKind::Pressure);
+    r.release(Control::Pattern);
+
+    // When a screen captures pads, Kind::Pressure routes to shell_.forward.
+    r.shell.capture = surface::kCapturePads;
+    r.shell.forwarded.clear();
+    r.ev(Kind::Pressure, Control::Pad3, 55);
+    REQUIRE(r.shell.forwarded.size() == 1);
+    CHECK(r.shell.forwarded[0].kind == Kind::Pressure);
+    CHECK(r.shell.forwarded[0].value == 55);
+}
+
+TEST_CASE("InputRouter: Selector acceleration respects accelerateSelector, panel source, and SHIFT 1x override",
+          "[surface][selector]")
+{
+    Rig r;
+    const auto sendSelector = [&](int count, std::uint8_t src, std::int64_t stepNs) {
+        r.shell.forwarded.clear();
+        int total = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            hal::ControlEvent e;
+            e.kind = Kind::Turn;
+            e.control = Control::Selector;
+            e.value = 1;
+            e.source = src;
+            e.timeNs = static_cast<std::int64_t>(i + 1) * stepNs;
+            r.router.handle(e, r.now);
+            total += r.shell.forwarded.back().value;
+        }
+        return total;
+    };
+
+    // Default (accelerateSelector = false) stays strict 1x even on rapid panel turns.
+    CHECK(sendSelector(30, hal::kSourcePanel, 10'000'000) == 30);
+
+    surface::SurfaceOptions opt;
+    opt.accelerateSelector = true;
+    r.router.setOptions(opt);
+
+    // Rapid panel turns accelerate > 1x.
+    CHECK(sendSelector(30, hal::kSourcePanel, 10'000'000) > 30);
+
+    // Non-panel source stays 1x.
+    CHECK(sendSelector(20, hal::kSourceKeyboard, 10'000'000) == 20);
+
+    // SHIFT held forces strict 1x and resets selectorAccel_.
+    r.press(Control::Shift);
+    CHECK(sendSelector(30, hal::kSourcePanel, 10'000'000) == 30);
+    r.release(Control::Shift);
+
+    hal::ControlEvent afterShift;
+    afterShift.kind = Kind::Turn;
+    afterShift.control = Control::Selector;
+    afterShift.value = 1;
+    afterShift.source = hal::kSourcePanel;
+    afterShift.timeNs = 400'000'000;
+    r.shell.forwarded.clear();
+    r.router.handle(afterShift, r.now);
+    REQUIRE(r.shell.forwarded.size() == 1);
+    CHECK(r.shell.forwarded[0].value == 1);
 }

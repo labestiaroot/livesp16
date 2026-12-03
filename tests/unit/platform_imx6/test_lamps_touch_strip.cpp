@@ -125,7 +125,7 @@ TEST_CASE("imx6 lamps: HardMute marks every frame at once; standby sends dark fr
     CHECK(out.hardMuted());
 }
 
-TEST_CASE("imx6 touch: Down after 4 stable samples, Move, Up after 2 samples outside, in 800 x 480 points")
+TEST_CASE("imx6 touch: Down after 4 stable samples, Move, Up after 3 samples outside, in 800 x 480 points")
 {
     paneltest::RxFrame f;
     TouchDecoder d;
@@ -151,7 +151,8 @@ TEST_CASE("imx6 touch: Down after 4 stable samples, Move, Up after 2 samples out
     f.touch(0, 0);
     f.finish();
     CHECK_FALSE(d.decode(f.b.data(), 6, e));
-    REQUIRE(d.decode(f.b.data(), 7, e));
+    CHECK_FALSE(d.decode(f.b.data(), 7, e));
+    REQUIRE(d.decode(f.b.data(), 8, e));
     CHECK(e.kind == hal::TouchEvent::Kind::Up);
     CHECK(e.x == 410);
 }
@@ -246,9 +247,10 @@ TEST_CASE("imx6 strip: contact, moves and release from the 4-byte CDC frames")
     CHECK_FALSE(d.decode(frame(10, true).data(), 2, e));
     REQUIRE(d.decode(frame(90, true).data(), 3, e));
     CHECK((e.contact && e.position == 90));
-    REQUIRE(d.decode(frame(0, false).data(), 4, e));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 4, e)); // releaseFrames = 2 (frame 1 holds)
+    REQUIRE(d.decode(frame(0, false).data(), 5, e));
     CHECK((! e.contact && e.position == 90));
-    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 6, e));
 }
 
 TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, release and idle", "[imx6][strip]")
@@ -278,12 +280,14 @@ TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, 
     CHECK((e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
 
-    // Release (contact == false while previously touched) -> true, then second no-contact frame -> false.
+    // Release (contact == false while previously touched): frame 1 holds (releaseFrames = 2), frame 2 emits, then idle -> false.
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 4, e));
     CHECK(d.wouldEmit(frame(0, false).data()));
-    REQUIRE(d.decode(frame(0, false).data(), 4, e));
+    REQUIRE(d.decode(frame(0, false).data(), 5, e));
     CHECK((! e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
-    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 6, e));
 
     // reset() returns to inactive state without emitting on no-contact frames.
     REQUIRE(d.decode(frame(50, true).data(), 6, e));
@@ -337,4 +341,117 @@ TEST_CASE("imx6 lamps: hasPending reflects initial state, quiet/same-frame publi
     CHECK_FALSE(s.hasPending());
     s.publish(other);
     CHECK_FALSE(s.hasPending());
+}
+
+TEST_CASE("imx6 touch: spike rejection, screen deadband, 3-frame lift recovery, and sustained relocation",
+          "[imx6][touch]")
+{
+    paneltest::RxFrame f;
+    TouchDecoder d;
+    hal::TouchEvent e {};
+    std::int64_t t = 0;
+
+    // 4 stable samples bring touch down at (400, 240).
+    const auto [rx0, ry0] = paneltest::rawTouch(400, 240);
+    f.touch(rx0, ry0);
+    f.finish();
+    for (int i = 0; i < 3; ++i)
+        CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    REQUIRE(d.decode(f.b.data(), t++, e));
+    REQUIRE(e.kind == hal::TouchEvent::Kind::Down);
+    const int baseX = e.x, baseY = e.y;
+
+    // Single-frame raw spike > jumpMax (48) while down is rejected without changing position.
+    f.touch(rx0 + 80, ry0);
+    f.finish();
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    CHECK(d.down());
+
+    // Return to base and verify 1-raw-unit jitter (< 2 px deadband) is suppressed.
+    f.touch(rx0 + 1, ry0);
+    f.finish();
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+
+    // 2 outside frames (< releaseFrames = 3) followed by recovery keep touch Down without emitting Up.
+    f.touch(0, 0);
+    f.finish();
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    CHECK(d.down());
+    f.touch(rx0, ry0);
+    f.finish();
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    CHECK(d.down());
+
+    // 4 consecutive samples in a relocated zone (> jumpMax away) cleanly relocate and emit Move.
+    const auto [rx1, ry1] = paneltest::rawTouch(600, 240);
+    REQUIRE(std::abs(rx1 - rx0) > 48);
+    f.touch(rx1, ry1);
+    f.finish();
+    for (int i = 0; i < 3; ++i)
+        CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    REQUIRE(d.decode(f.b.data(), t++, e));
+    CHECK(e.kind == hal::TouchEvent::Kind::Move);
+    CHECK(e.x == 600);
+    CHECK(e.y == 240);
+    CHECK(e.x != baseX);
+    CHECK(e.y == baseY);
+
+    // 3 consecutive outside frames emit Up.
+    f.touch(0, 0);
+    f.finish();
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    CHECK_FALSE(d.decode(f.b.data(), t++, e));
+    REQUIRE(d.decode(f.b.data(), t++, e));
+    CHECK(e.kind == hal::TouchEvent::Kind::Up);
+    CHECK_FALSE(d.down());
+}
+
+TEST_CASE("imx6 strip: 1-frame dropout recovery, edge-glitch rejection, and monotonic extreme sweeps",
+          "[imx6][strip]")
+{
+    auto frame = [](int position, bool contact) {
+        const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
+        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+    };
+
+    StripDecoder d;
+    hal::StripEvent e {};
+    std::int64_t t = 1;
+
+    // Land at 64.
+    REQUIRE(d.wouldEmit(frame(64, true).data()));
+    REQUIRE(d.decode(frame(64, true).data(), t++, e));
+    CHECK((e.contact && e.position == 64));
+
+    // 1-frame contact=false dropout followed by recovery at 64 suppresses spurious release.
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), t++, e));
+    CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
+    CHECK_FALSE(d.decode(frame(64, true).data(), t++, e));
+
+    // Single-frame edge glitch to 0 or 127 (>= edgeGlitchDelta = 24) is held/rejected; wouldEmit matches decode.
+    CHECK_FALSE(d.wouldEmit(frame(0, true).data()));
+    CHECK_FALSE(d.decode(frame(0, true).data(), t++, e));
+    CHECK_FALSE(d.wouldEmit(frame(127, true).data()));
+    CHECK_FALSE(d.decode(frame(127, true).data(), t++, e));
+    CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
+    CHECK_FALSE(d.decode(frame(64, true).data(), t++, e));
+
+    // Monotonic sweep down to 0 (steps < 24) emits smoothly including 0.
+    for (int p : {45, 25, 10, 0})
+    {
+        CHECK(d.wouldEmit(frame(p, true).data()));
+        REQUIRE(d.decode(frame(p, true).data(), t++, e));
+        CHECK((e.contact && e.position == p));
+    }
+
+    // Monotonic sweep up to 127 (steps < 24) emits smoothly including 127.
+    for (int p : {20, 40, 60, 80, 100, 115, 127})
+    {
+        CHECK(d.wouldEmit(frame(p, true).data()));
+        REQUIRE(d.decode(frame(p, true).data(), t++, e));
+        CHECK((e.contact && e.position == p));
+    }
 }

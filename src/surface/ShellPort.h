@@ -55,6 +55,12 @@ public:
     // The coarse steps of the column encoder `knob0` turns (its span for the acceleration cap; 0 = never accelerate:
     // enums, ON/OFF, nothing bound).
     virtual long long knobSteps(int /*knob0*/) const { return 0; }
+    // True when turning `knobIndex0To5` (0–5) while a step is held can write a parameter lock.
+    virtual bool knobLockable(int knobIndex0To5) const
+    {
+        (void) knobIndex0To5;
+        return true;
+    }
     // USB STOP held: safely eject the removable media (BM; needs the platform's safeEject capability).
     virtual void safeEject() {}
     // SHIFT + USB STOP held 1.5 s: save and return to the boot menu.

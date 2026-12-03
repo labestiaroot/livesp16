@@ -47,12 +47,17 @@ public:
     bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1);
     // A BAR key (1–4) press; true = taken.
     bool barKey(int bar);
-    void knobTurned() noexcept { lockWritten_ = heldStep_ > 0; }
+    void knobTurned() noexcept
+    {
+        if (heldMask_ != 0)
+            lockedMask_ = static_cast<std::uint16_t>(lockedMask_ | heldMask_);
+    }
 
     KeyMode mode() const noexcept { return mode_; }
     bool ownsStepKeys() const noexcept { return mode_ != KeyMode::Off; }
     bool patternHeld() const noexcept { return patternDown_; }
-    int heldStep() const noexcept { return heldStep_; }
+    int heldStep() const noexcept { return lastHeldStep_; }
+    std::uint16_t heldMask() const noexcept { return heldMask_; }
     int shownBar() const; // 1–4, inside the pattern length
     int shownScene() const noexcept;
 
@@ -70,7 +75,9 @@ private:
     KeyMode modeBeforePattern_ = KeyMode::Off;
     int chosenScene_ = 0;
     bool patternDown_ = false, patternUsed_ = false;
-    int heldStep_ = 0; // step entry: the key held (1–16), 0 = none
-    bool lockWritten_ = false, added_ = false; // added_: the held key's press set its trigger
+    int lastHeldStep_ = 0; // step entry: most-recent/active held step key (1–16), 0 = none
+    std::uint16_t heldMask_ = 0;   // bit (key - 1): step keys currently held
+    std::uint16_t addedMask_ = 0;  // bit (key - 1): press set/updated the trigger (do not clear on release)
+    std::uint16_t lockedMask_ = 0; // bit (key - 1): lockable knob turned while held (do not clear on release)
 };
 } // namespace surface

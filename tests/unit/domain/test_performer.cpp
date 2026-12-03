@@ -383,3 +383,54 @@ TEST_CASE("Performer::resetNudge clears active nudge and resets external sync nu
     CHECK(r.engine->midi().nudgeOffset() == 0.0);
     CHECK(r.engine->uiFeed().nudgeOffsetMs == 0.0f);
 }
+
+TEST_CASE("Performer::padPressure posts clamped NoteKind::Pressure unless padsSilent or out of range",
+          "[domain][pressure]")
+{
+    Rig r;
+    REQUIRE(r.perf.padPress(2, 100) > 0);
+    r.settle(1);
+
+    // Normal pressure [0..127] and clamping >127 / <0 reach NoteRouter as NoteKind::Pressure.
+    r.perf.padPressure(2, 64);
+    runBlocks(*r.engine, 1);
+    bool seen64 = false;
+    for (const auto& n : r.engine->router().blockEvents())
+        if (n.kind == engine::notes::NoteKind::Pressure && n.track == 2)
+        {
+            CHECK(n.value == Catch::Approx(64.0f / 127.0f));
+            seen64 = true;
+        }
+    CHECK(seen64);
+
+    r.perf.padPressure(2, 200);
+    runBlocks(*r.engine, 1);
+    bool seenMax = false;
+    for (const auto& n : r.engine->router().blockEvents())
+        if (n.kind == engine::notes::NoteKind::Pressure && n.track == 2)
+        {
+            CHECK(n.value == Catch::Approx(1.0f));
+            seenMax = true;
+        }
+    CHECK(seenMax);
+
+    r.perf.padPressure(2, -10);
+    runBlocks(*r.engine, 1);
+    bool seenZero = false;
+    for (const auto& n : r.engine->router().blockEvents())
+        if (n.kind == engine::notes::NoteKind::Pressure && n.track == 2)
+        {
+            CHECK(n.value == Catch::Approx(0.0f));
+            seenZero = true;
+        }
+    CHECK(seenZero);
+
+    // Out-of-range pad index and padsSilent suppress pressure messages.
+    r.perf.padPressure(-1, 50);
+    r.perf.padPressure(base::kPads, 50);
+    r.perf.setPadsSilent(true);
+    r.perf.padPressure(2, 80);
+    runBlocks(*r.engine, 1);
+    for (const auto& n : r.engine->router().blockEvents())
+        CHECK(n.kind != engine::notes::NoteKind::Pressure);
+}

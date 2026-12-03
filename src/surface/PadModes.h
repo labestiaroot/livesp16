@@ -22,6 +22,7 @@
 #include "hal/Controls.h"
 
 #include <array>
+#include <cstdint>
 
 namespace surface
 {
@@ -52,6 +53,7 @@ public:
     double muteHeldSinceMs() const noexcept { return muteDown_ ? muteDownMs_ : -1.0; }
     int selectedSlice() const noexcept;
     int activeSlice() const noexcept;
+    std::uint16_t heldSliceMask() const noexcept { return heldSliceMask_; }
     // The track of pad `pad`'s lamp: SLICE / SCALE show the selected track on every pad.
     bool padsShowSelected() const noexcept
     {
@@ -80,7 +82,8 @@ private:
     double muteDownMs_ = 0;
     int postedSelection_ = -1;
     int selectedSlice_ = 0;
-    int heldSlicePad_ = -1;
+    std::uint16_t heldSliceMask_ = 0;
+    int activeSlicePad_ = -1; // most recently pressed held pad (0–15) in SLICE mode, -1 = none
     std::array<double, base::kTracks> lastHit_ {};
     std::array<double, base::kPads> lastPadHit_ {};
 };

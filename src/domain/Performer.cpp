@@ -171,6 +171,19 @@ void Performer::padRelease(int pad) noexcept
     bridge_->postNote(n);
 }
 
+void Performer::padPressure(int pad, int pressure) noexcept
+{
+    if (pad < 0 || pad >= base::kPads || silent_ || bridge_ == nullptr)
+        return;
+    const int p = std::clamp(pressure, 0, 127);
+    engine::notes::LiveNote n;
+    n.pad = static_cast<std::int8_t>(pad);
+    n.track = static_cast<std::uint8_t>(pad);
+    n.velocity = static_cast<std::uint8_t>(p);
+    n.kind = engine::notes::NoteKind::Pressure;
+    bridge_->postNote(n);
+}
+
 void Performer::setPadMode(PadMode m) noexcept
 {
     mode_ = m;

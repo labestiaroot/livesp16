@@ -65,6 +65,7 @@ public:
     Navigator& navigator() noexcept { return nav_; }
     FocusState& focus() noexcept { return focus_; }
     const KnobStrip& strip() const noexcept { return strip_; }
+    bool knobLockable(int knob0) const;
     const ContextBar& contextBar() const noexcept { return contextBar_; }
     Widget* body() noexcept { return body_.get(); }
     EngineFeeds& feeds() noexcept { return feeds_; }

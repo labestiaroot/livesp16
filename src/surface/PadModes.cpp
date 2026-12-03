@@ -3,6 +3,7 @@
 #include "surface/ShellPort.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace surface
 {
@@ -67,9 +68,9 @@ int PadModes::activeSlice() const noexcept
 {
     if (selectedIsNoteTrack())
         return -1;
-    if (heldSlicePad_ >= 0)
+    if (mode_ == PadMode::Slice && heldSliceMask_ != 0 && activeSlicePad_ >= 0)
     {
-        const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), heldSlicePad_);
+        const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), activeSlicePad_);
         if (sl >= 0)
             return sl;
     }
@@ -85,14 +86,16 @@ void PadModes::sync()
             mode_ = PadMode::Play;
         if (modeBeforeMute_ == PadMode::Slice)
             modeBeforeMute_ = PadMode::Play;
-        heldSlicePad_ = -1;
+        heldSliceMask_ = 0;
+        activeSlicePad_ = -1;
         post();
     }
     const int s = shell_.selectedTrack();
     if (s != postedSelection_)
     {
         postedSelection_ = s;
-        heldSlicePad_ = -1;
+        heldSliceMask_ = 0;
+        activeSlicePad_ = -1;
         perf_.setSelected(s);
     }
     clampSelectedSlice();
@@ -110,7 +113,10 @@ void PadModes::onModeKey(PadMode m)
         return; // manual p.49
     mode_ = (m == mode_ || m == PadMode::Play) ? PadMode::Play : m; // UI-104: the lit key turns its mode off
     if (mode_ != PadMode::Slice)
-        heldSlicePad_ = -1;
+    {
+        heldSliceMask_ = 0;
+        activeSlicePad_ = -1;
+    }
     clampSelectedSlice();
     if (muteDown_ && m != PadMode::Mute)
         modeBeforeMute_ = mode_; // another mode key while MUTE is held: the release keeps it
@@ -198,8 +204,14 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     sync();
     if (! pressed)
     {
-        if (mode_ == PadMode::Slice && heldSlicePad_ == pad)
-            heldSlicePad_ = -1;
+        if (heldSliceMask_ != 0)
+        {
+            heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ & ~(std::uint16_t {1} << pad));
+            if (heldSliceMask_ == 0)
+                activeSlicePad_ = -1;
+            else if (activeSlicePad_ == pad)
+                activeSlicePad_ = std::bit_width(heldSliceMask_) - 1;
+        }
         perf_.padRelease(pad); // the engine releases what the press started
         return;
     }
@@ -221,7 +233,8 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
         if (const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), pad); sl >= 0)
         {
             selectedSlice_ = sl;
-            heldSlicePad_ = pad;
+            heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
+            activeSlicePad_ = pad;
         }
         if (perf_.padPress(pad, velocity) > 0)
             hit(shell_.selectedTrack(), pad, nowMs);

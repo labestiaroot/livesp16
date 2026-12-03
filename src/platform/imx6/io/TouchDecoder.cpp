@@ -60,7 +60,8 @@ bool solveTouchCalibration(const int raw[3][2], const int screen[3][2], hal::Tou
 void TouchDecoder::reset() noexcept
 {
     down_ = false;
-    candidate_ = outside_ = 0;
+    candidate_ = outside_ = reloc_ = 0;
+    lastRawX_ = lastRawY_ = relocRawX_ = relocRawY_ = x_ = y_ = 0;
 }
 
 bool TouchDecoder::decode(const std::uint8_t* f, std::int64_t t, hal::TouchEvent& out) noexcept
@@ -69,34 +70,57 @@ bool TouchDecoder::decode(const std::uint8_t* f, std::int64_t t, hal::TouchEvent
     const auto& r = contact_;
     const bool inside = rx >= r.minX && rx <= r.maxX && ry >= r.minY && ry <= r.maxY;
     const bool steady = std::max(std::abs(rx - lastRawX_), std::abs(ry - lastRawY_)) <= r.jumpMax;
-    lastRawX_ = rx;
-    lastRawY_ = ry;
     auto emit = [&](hal::TouchEvent::Kind k) {
         out = {k, x_, y_, 0, t};
         return true;
     };
     if (! down_)
     {
+        lastRawX_ = rx;
+        lastRawY_ = ry;
         candidate_ = inside ? (candidate_ > 0 && steady ? candidate_ + 1 : 1) : 0;
         if (candidate_ < r.stableFrames)
             return false;
         touchToScreen(calibration_, rx, ry, x_, y_);
         down_ = true;
         outside_ = 0;
+        reloc_ = 0;
         return emit(hal::TouchEvent::Kind::Down);
     }
     if (! inside)
     {
-        if (++outside_ < r.releaseFrames)
+        reloc_ = 0;
+        if (++outside_ < std::max(1, r.releaseFrames))
             return false;
         down_ = false;
         candidate_ = 0;
+        outside_ = 0;
+        lastRawX_ = rx;
+        lastRawY_ = ry;
         return emit(hal::TouchEvent::Kind::Up);
     }
     outside_ = 0;
+    if (! steady)
+    {
+        // Reject single/transient raw ADC spikes while held; allow relocation only if sustained for stableFrames.
+        const bool relocSteady =
+            reloc_ > 0 && std::max(std::abs(rx - relocRawX_), std::abs(ry - relocRawY_)) <= r.jumpMax;
+        reloc_ = relocSteady ? reloc_ + 1 : 1;
+        relocRawX_ = rx;
+        relocRawY_ = ry;
+        if (reloc_ < std::max(1, r.stableFrames))
+            return false;
+        reloc_ = 0;
+    }
+    else
+        reloc_ = 0;
+
+    lastRawX_ = rx;
+    lastRawY_ = ry;
     int x = 0, y = 0;
     touchToScreen(calibration_, rx, ry, x, y);
-    if (x == x_ && y == y_)
+    const int db = std::max(1, r.deadbandPx);
+    if (std::max(std::abs(x - x_), std::abs(y - y_)) < db)
         return false;
     x_ = x;
     y_ = y;

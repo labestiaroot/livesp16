@@ -113,10 +113,47 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
     e.frame = 0; // live notes play at the next block's start (one block of latency)
     e.recordFrames = t.recordFrames; // …and are recorded where they were heard
     e.velocity = t.velocity;
-    e.kind = t.velocity > 0 ? NoteKind::On : NoteKind::Off;
     e.key = t.key;
     e.channel = t.channel;
     e.port = t.port;
+    if (t.kind == NoteKind::Pressure)
+    {
+        e.kind = NoteKind::Pressure;
+        e.value = static_cast<float>(t.velocity) / 127.0f;
+        if (t.pad >= 0 && t.pad < base::kPads)
+        {
+            e.source = NoteSource::Pad;
+            const auto& held = heldPads_[static_cast<std::size_t>(t.pad)];
+            if (held.track >= 0)
+            {
+                e.track = static_cast<std::uint8_t>(held.track);
+                e.semitones = held.semitones;
+                e.noteId = held.noteId;
+            }
+            else
+            {
+                switch (pads_.mode)
+                {
+                    case PadMode::Play:
+                    case PadMode::Track: e.track = static_cast<std::uint8_t>(t.pad); break;
+                    case PadMode::Mute: return true;
+                    case PadMode::Slice:
+                        if (isNoteTrack(settings_[scene_][pads_.selected].type))
+                            return true;
+                        e.track = pads_.selected;
+                        break;
+                    case PadMode::Scale:
+                        e.track = pads_.selected;
+                        break;
+                }
+            }
+            return push(e);
+        }
+        e.source = NoteSource::Midi;
+        e.track = static_cast<std::uint8_t>(t.track & (kTracks - 1));
+        return push(e);
+    }
+    e.kind = t.velocity > 0 ? NoteKind::On : NoteKind::Off;
     if (t.pad >= 0 && t.pad < base::kPads)
     {
         e.source = NoteSource::Pad;

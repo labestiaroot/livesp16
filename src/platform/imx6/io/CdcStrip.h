@@ -23,7 +23,7 @@ class CdcStrip final : public hal::Strip
 {
 public:
     CdcStrip(const base::threads::ThreadMap& map, std::string device = kStripDevice, IoctlFn ioctl = &systemIoctl,
-             int adoptFd = -1, std::function<void()> afterStart = {});
+             int adoptFd = -1, std::function<void()> afterStart = {}, StripConfig config = {});
     ~CdcStrip() override;
     CdcStrip(const CdcStrip&) = delete;
     CdcStrip& operator= (const CdcStrip&) = delete;
