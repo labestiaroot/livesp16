@@ -80,6 +80,7 @@ public:
     params::ParamId appliedDestination(int track) const noexcept { return applied_[ti(track)]; }
     float amount(int track) const noexcept { return amount_[ti(track)]; } // 0 = not applied
     model::lfo::SyncTable syncTable() const noexcept { return table_; }
+    std::uint16_t activeLfosMask() const noexcept { return activeLfosMask_; }
 
 private:
     static std::size_t ti(int track) noexcept { return static_cast<std::size_t>(track & (kTracks - 1)); }
@@ -88,6 +89,9 @@ private:
         std::uint8_t mask = 0, hold = 0; // bit 0 speed, 1 depth, 2 phase
         float value[3] {};
     };
+    bool isTrackActive(int track, const LfoParams& p) const noexcept;
+    void updateActiveBit(int scene, int track) noexcept;
+    void updateActiveMask(int scene) noexcept;
     void configure(int track, const LfoParams& p) noexcept; // shape, speed, sync, depth, phase, seed, one-shot
     void applyLocks(int track, const notes::LockSet* locks) noexcept;
 
@@ -98,6 +102,8 @@ private:
     std::array<float, kTracks> amount_ {};
     std::array<float, kTracks> speedSet_ {};          // the speed knob value last converted (exp2 only on change)
     std::uint16_t dirty_ = 0xFFFF;                     // bit t = reconfigure LFO t at the next process()
+    std::uint16_t activeLfosMask_ = 0;                 // bit t = LFO t has non-bypassed dest & depth > 0
+    std::uint16_t appliedMask_ = 0;                    // bit t = ModMatrix currently holds an LFO entry for t
     int scene_ = -1;
     model::lfo::SyncTable table_ = model::lfo::SyncTable::Steps;
 };

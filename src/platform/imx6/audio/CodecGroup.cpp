@@ -110,9 +110,28 @@ snd_pcm_sframes_t commitMmapChunk(snd_pcm_t* pcm, std::size_t offset, std::size_
 
 bool isPairSilent(const float* l, const float* r, int frames) noexcept
 {
+    if (l == nullptr && r == nullptr)
+        return true;
+    if (l == nullptr)
+        l = r;
+    if (r == nullptr)
+        r = l;
     for (int i = 0; i < frames; ++i)
         if (l[i] != 0.0f || r[i] != 0.0f)
             return false;
+    return true;
+}
+
+bool isLogicalSilent(std::span<const float* const> logical, int frames) noexcept
+{
+    for (const float* ch : logical)
+    {
+        if (ch == nullptr)
+            continue;
+        for (int i = 0; i < frames; ++i)
+            if (ch[i] != 0.0f)
+                return false;
+    }
     return true;
 }
 
@@ -311,6 +330,8 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     callback.prepare(format_);
     quit_.store(false, std::memory_order_release);
     lost_.store(false, std::memory_order_release);
+    mainWasSilent_ = false;
+    phonesWasSilent_ = false;
     sendWasSilent_ = false;
     mainDither_ = {};
     lastCap_.fill(0.0f);
@@ -432,7 +453,7 @@ void CodecGroup::prefill() noexcept
     }
 }
 
-bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
+bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) noexcept
 {
     const auto period = static_cast<std::size_t>(format_.periodFrames);
     auto recoverMain = [this](int err) noexcept -> bool {
@@ -459,11 +480,16 @@ bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
                                                              nonContiguous);
                 if (err < 0)
                     return err;
-                std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
-                for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
-                    chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
-                io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, options_.mainGain, ringPtr,
-                            &mainDither_);
+                if (silent)
+                    std::memset(ringPtr, 0, chunkFrames * boards::kMainPcmChannels * sizeof(std::int16_t));
+                else
+                {
+                    std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
+                    for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
+                        chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
+                    io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, options_.mainGain, ringPtr,
+                                &mainDither_);
+                }
                 return 0;
             },
             [this](std::size_t offset, std::size_t chunkFrames) noexcept {
@@ -479,11 +505,14 @@ bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
         while (done < period)
         {
             const std::size_t chunk = std::min(kFallbackChunkFrames, period - done);
-            std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
-            for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
-                chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
-            io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, options_.mainGain, stackTdm.data(),
-                        &mainDither_);
+            if (! silent)
+            {
+                std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
+                for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
+                    chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
+                io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, options_.mainGain, stackTdm.data(),
+                            &mainDither_);
+            }
             std::size_t written = 0;
             while (written < chunk)
             {
@@ -505,7 +534,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical) noexcept
         return true;
     }
 
-    io::packTdm(logical, static_cast<int>(period), options_.map, options_.mainGain, tdm_.data(), &mainDither_);
+    if (! silent)
+        io::packTdm(logical, static_cast<int>(period), options_.map, options_.mainGain, tdm_.data(), &mainDither_);
     std::size_t done = 0;
     while (done < period)
     {
@@ -712,28 +742,39 @@ void CodecGroup::run() noexcept
         const std::int64_t spent = end - begin;
         for (int c = 0; c < 2 * io::kTdmPairs; ++c)
             logical[static_cast<std::size_t>(c)] = buffers_.output(c);
-        if (phones_)
-            writeAux(*phones_, buffers_.output(io::kPhonesFirst), buffers_.output(io::kPhonesFirst + 1),
-                     options_.phonesGain, phonesBytes_);
-        if (send_)
-        {
-            const float* sendL = buffers_.output(sendOutIdx_);
-            const float* sendR = buffers_.output(sendOutIdx_ + 1);
-            const bool silent = isPairSilent(sendL, sendR, frames);
-            if (silent)
+        auto writeGatedAux = [&](Pcm& pcm, int firstOut, float gain, std::vector<std::int32_t>& bytes,
+                                 bool& wasSilent) noexcept {
+            const float* l = buffers_.output(firstOut);
+            const float* r = buffers_.output(firstOut + 1);
+            if (isPairSilent(l, r, frames))
             {
-                if (! send_->mmap && ! sendWasSilent_)
-                    std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
-                sendWasSilent_ = true;
-                writeAux(*send_, nullptr, nullptr, options_.sendGain, sendBytes_, true);
+                if (! pcm.mmap && ! wasSilent)
+                    std::fill(bytes.begin(), bytes.end(), 0);
+                wasSilent = true;
+                writeAux(pcm, nullptr, nullptr, gain, bytes, true);
             }
             else
             {
-                sendWasSilent_ = false;
-                writeAux(*send_, sendL, sendR, options_.sendGain, sendBytes_, false);
+                wasSilent = false;
+                writeAux(pcm, l, r, gain, bytes, false);
             }
+        };
+        if (phones_)
+            writeGatedAux(*phones_, io::kPhonesFirst, options_.phonesGain, phonesBytes_, phonesWasSilent_);
+        if (send_)
+            writeGatedAux(*send_, sendOutIdx_, options_.sendGain, sendBytes_, sendWasSilent_);
+        const bool mainSilent = isLogicalSilent(logical, frames);
+        if (mainSilent)
+        {
+            if (! main_->mmap && ! mainWasSilent_)
+                std::fill(tdm_.begin(), tdm_.end(), std::int16_t {0});
+            mainWasSilent_ = true;
         }
-        if (! writeMain(logical))
+        else
+        {
+            mainWasSilent_ = false;
+        }
+        if (! writeMain(logical, mainSilent))
         {
             lost_.store(true, std::memory_order_release);
             callback_->stopped();

@@ -76,7 +76,7 @@ public:
 private:
     CodecGroup(hal::AudioDeviceInfo info, const CodecOptions& options, const base::threads::ThreadMap& map);
     void run() noexcept;
-    bool writeMain(std::span<const float* const> logical) noexcept;
+    bool writeMain(std::span<const float* const> logical, bool silent = false) noexcept;
     void writeAux(Pcm& pcm, const float* left, const float* right, float gain,
                   std::vector<std::int32_t>& fallbackBytes, bool silent = false) noexcept;
     void readCapture(Pcm& pcm, std::vector<std::int32_t>& fallbackBytes, int firstInput, float gain) noexcept;
@@ -101,6 +101,8 @@ private:
     std::array<float, 4> lastCap_ {};
     int sendOutIdx_ = io::kSendFirst;
     int returnInIdx_ = 2;
+    bool mainWasSilent_ = false;
+    bool phonesWasSilent_ = false;
     bool sendWasSilent_ = false;
     io::TpdfDitherState mainDither_ {};
     hal::AudioCallback* callback_ = nullptr;

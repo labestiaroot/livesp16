@@ -3,6 +3,8 @@
 #include "engine/mix/Mixer.h"
 #include "engine/sources/SourceBank.h"
 
+#include <bit>
+
 namespace engine::mod
 {
 namespace
@@ -51,7 +53,11 @@ void LfoStage::prepare(double sampleRate) noexcept
     amount_ = {};
     speedSet_.fill(-1.0f);
     applied_.fill(kNoDest); // the engine prepares the matrix (all slots cleared) together with the stage
+    activeLfosMask_ = 0;
+    appliedMask_ = 0;
     dirty_ = 0xFFFF;
+    if (scene_ >= 0)
+        updateActiveMask(scene_);
 }
 
 void LfoStage::setParams(int scene, int track, const LfoParams& p) noexcept
@@ -62,7 +68,10 @@ void LfoStage::setParams(int scene, int track, const LfoParams& p) noexcept
         return;
     cur = p;
     if (sc == scene_)
+    {
         dirty_ = static_cast<std::uint16_t>(dirty_ | (1u << t));
+        updateActiveBit(sc, t);
+    }
 }
 
 void LfoStage::setSyncTable(model::lfo::SyncTable t) noexcept
@@ -72,6 +81,37 @@ void LfoStage::setSyncTable(model::lfo::SyncTable t) noexcept
         table_ = t;
         dirty_ = 0xFFFF;
     }
+}
+
+bool LfoStage::isTrackActive(int track, const LfoParams& p) const noexcept
+{
+    if (p.bypass || p.destination >= kNoDest)
+        return false;
+    const auto& lk = locks_[ti(track)];
+    const float depth = (lk.mask & 2u) != 0 ? lk.value[1] : static_cast<float>(p.depth);
+    return model::lfo::depth01(depth) > 0.0f;
+}
+
+void LfoStage::updateActiveBit(int scene, int track) noexcept
+{
+    const int sc = scene & (kScenes - 1);
+    const int t = track & (kTracks - 1);
+    const auto bit = static_cast<std::uint16_t>(1u << t);
+    if (isTrackActive(t, params_[static_cast<std::size_t>(sc)][static_cast<std::size_t>(t)]))
+        activeLfosMask_ = static_cast<std::uint16_t>(activeLfosMask_ | bit);
+    else
+        activeLfosMask_ = static_cast<std::uint16_t>(activeLfosMask_ & ~bit);
+}
+
+void LfoStage::updateActiveMask(int scene) noexcept
+{
+    const int sc = scene & (kScenes - 1);
+    const auto& sp = params_[static_cast<std::size_t>(sc)];
+    std::uint16_t mask = 0;
+    for (int t = 0; t < kTracks; ++t)
+        if (isTrackActive(t, sp[static_cast<std::size_t>(t)]))
+            mask = static_cast<std::uint16_t>(mask | (1u << t));
+    activeLfosMask_ = mask;
 }
 
 void LfoStage::configure(int track, const LfoParams& p) noexcept
@@ -123,7 +163,14 @@ void LfoStage::applyLocks(int track, const notes::LockSet* locks) noexcept
         }
     }
     if (mask != lk.mask || mask != 0)
+    {
         dirty_ = static_cast<std::uint16_t>(dirty_ | (1u << (track & (kTracks - 1))));
+        lk.mask = mask;
+        lk.hold = hold;
+        if (scene_ >= 0)
+            updateActiveBit(scene_, track);
+        return;
+    }
     lk.mask = mask;
     lk.hold = hold;
 }
@@ -136,6 +183,7 @@ void LfoStage::process(const BlockContext& ctx, int scene, std::span<const notes
     {
         scene_ = scene;
         dirty_ = 0xFFFF; // the scene's own LFO settings; the phases keep running
+        updateActiveMask(scene);
     }
     const auto& sp = params_[static_cast<std::size_t>(scene)];
     const bool start = ctx.startedThisBlock;
@@ -164,16 +212,24 @@ void LfoStage::process(const BlockContext& ctx, int scene, std::span<const notes
         }
     }
 
-    for (int t = 0; t < kTracks; ++t)
+    if (dirty_ == 0 && restart == 0 && ! start && activeLfosMask_ == 0 && appliedMask_ == 0)
+        return;
+
+    constexpr std::uint16_t kAllMask = static_cast<std::uint16_t>((1u << kTracks) - 1u);
+    const std::uint16_t workMask =
+        static_cast<std::uint16_t>(dirty_ | restart | activeLfosMask_ | appliedMask_ | (start ? kAllMask : 0u));
+    for (std::uint16_t m = workMask; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
     {
+        const int t = std::countr_zero(m);
         const auto i = static_cast<std::size_t>(t);
+        const auto bit = static_cast<std::uint16_t>(1u << t);
         auto& l = lfo_[i];
         const LfoParams& p = sp[i];
-        if (((dirty_ >> t) & 1u) != 0)
+        if ((dirty_ & bit) != 0)
             configure(t, p);
         if (start) // every mode restarts with the transport (FREE "runs from transport start"; renders repeat)
             l.restartAt(ctx.ppqStart);
-        if (((restart >> t) & 1u) != 0)
+        if ((restart & bit) != 0)
             l.restartAt(ctx.ppqStart + ppqPerFrame * frame[i]);
         const float v = l.advanceBlock(ctx.bpm, ctx.ppqStart, ctx.playing);
 
@@ -183,10 +239,12 @@ void LfoStage::process(const BlockContext& ctx, int scene, std::span<const notes
             matrix.clear(t, applied_[i], ModSource::Lfo);
         applied_[i] = kNoDest;
         amount_[i] = 0.0f;
+        appliedMask_ = static_cast<std::uint16_t>(appliedMask_ & ~bit);
         if (active && matrix.set(t, dest, ModSource::Lfo, ModKind::Offset, v * l.depth())) // FX-084: lfoOut · depth
         {
             applied_[i] = dest;
             amount_[i] = v * l.depth();
+            appliedMask_ = static_cast<std::uint16_t>(appliedMask_ | bit);
         }
     }
     dirty_ = 0;

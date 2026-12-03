@@ -96,24 +96,27 @@ void MotionPlayer::releaseAll(ModMatrix& matrix) noexcept
 void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& timing, ModMatrix& matrix) noexcept
 {
     const MotionSet* set = ctx.playing && ! timing.preCount ? installed(timing.scene, timing.pattern) : nullptr;
-    int n = 0;
-    if (set != nullptr)
+    if (set == nullptr)
     {
-        const double len = set->length > 0 ? set->length : 1;
-        double steps = (ctx.ppqStart - timing.patternStartPpq) / model::musictime::kQuartersPerStep;
-        steps = std::fmod(steps, len);
-        if (steps < 0.0)
-            steps += len;
-        playhead_ = steps;
-        for (const auto& lane : set->lanes)
-        {
-            if (n == kMaxPublished)
-                break;
-            if (matrix.set(lane.track, lane.dest, ModSource::Motion, ModKind::Override, motionValueAt(lane, steps)))
-                next_[static_cast<std::size_t>(n++)] = {lane.track, lane.dest};
-            else
-                ++refused_;
-        }
+        if (count_ > 0)
+            releaseAll(matrix);
+        return;
+    }
+    int n = 0;
+    const double len = set->length > 0 ? set->length : 1;
+    double steps = (ctx.ppqStart - timing.patternStartPpq) / model::musictime::kQuartersPerStep;
+    steps = std::fmod(steps, len);
+    if (steps < 0.0)
+        steps += len;
+    playhead_ = steps;
+    for (const auto& lane : set->lanes)
+    {
+        if (n == kMaxPublished)
+            break;
+        if (matrix.set(lane.track, lane.dest, ModSource::Motion, ModKind::Override, motionValueAt(lane, steps)))
+            next_[static_cast<std::size_t>(n++)] = {lane.track, lane.dest};
+        else
+            ++refused_;
     }
     // Released: what was published last block and is not any more.
     for (int i = 0; i < count_; ++i)
