@@ -188,3 +188,138 @@ TEST_CASE("voice.sinc16: a low tone is reproduced accurately at fractional posit
     INFO("worst error " << 20 * std::log10(worst) << " dBFS");
     CHECK(worst < 1e-3); // < −60 dBFS
 }
+
+TEST_CASE("voice.interp: Int16 kernels match Float32 bit-for-bit across copy, linear, hermite4, and sinc16",
+          "[voice][interp][simd][int16]")
+{
+    constexpr int kN = 256;
+    constexpr int kPad = dsp::SampleBuffer::pad;
+    constexpr float kScale = 1.0f / 32768.0f;
+
+    std::vector<std::int16_t> raw16[2];
+    std::vector<float> rawF[2];
+    const std::int16_t* src16[2] {};
+    const float* srcF[2] {};
+
+    for (int c = 0; c < 2; ++c)
+    {
+        raw16[c].assign(static_cast<std::size_t>(kN + 2 * kPad + 8), 0);
+        rawF[c].assign(static_cast<std::size_t>(kN + 2 * kPad + 8), 0.0f);
+        std::size_t off16 = 0;
+        while ((reinterpret_cast<std::uintptr_t>(raw16[c].data() + off16 + kPad) & 15u) != 0)
+            ++off16;
+        std::size_t offF = 0;
+        while ((reinterpret_cast<std::uintptr_t>(rawF[c].data() + offF + kPad) & 15u) != 0)
+            ++offF;
+
+        auto* p16 = raw16[c].data() + off16 + kPad;
+        auto* pF = rawF[c].data() + offF + kPad;
+
+        const std::int16_t extremes[] = {-32768, -1, 0, 1, 32767};
+        for (int i = 0; i < kN; ++i)
+        {
+            std::int16_t s = 0;
+            if (i < 5)
+                s = extremes[i];
+            else if (i >= 20 && i < 25)
+                s = extremes[4 - (i - 20)];
+            else
+            {
+                const double phase = 2.0 * M_PI * (3.0 + 0.03 * i) * i / kN + c * 0.7;
+                s = static_cast<std::int16_t>(std::lround(32767.0 * std::sin(phase)));
+            }
+            p16[i] = s;
+            pF[i] = static_cast<float>(s) * kScale;
+        }
+        src16[c] = p16;
+        srcF[c] = pF;
+    }
+
+    auto checkEqualBits = [](const std::vector<float>& a, const std::vector<float>& b, int n) {
+        int mismatches = 0;
+        for (int i = 0; i < n; ++i)
+            if (std::bit_cast<std::uint32_t>(a[static_cast<std::size_t>(i)]) !=
+                std::bit_cast<std::uint32_t>(b[static_cast<std::size_t>(i)]))
+                ++mismatches;
+        return mismatches;
+    };
+
+    int totalMismatches = 0;
+    for (int channels : {1, 2})
+    {
+        // 1. copy (forward and reverse) across scalar tail and SIMD loop lengths.
+        for (int frames : {1, 3, 4, 17, 64})
+        {
+            std::vector<float> f0(static_cast<std::size_t>(frames)), f1(static_cast<std::size_t>(frames));
+            std::vector<float> i0(static_cast<std::size_t>(frames)), i1(static_cast<std::size_t>(frames));
+            float* df[2] = {f0.data(), f1.data()};
+            float* di[2] = {i0.data(), i1.data()};
+
+            k::copy(srcF, channels, 0, +1, df, frames);
+            k::copy(src16, channels, 0, +1, di, frames);
+            totalMismatches += checkEqualBits(f0, i0, frames);
+            if (channels == 2)
+                totalMismatches += checkEqualBits(f1, i1, frames);
+
+            k::copy(srcF, channels, 180, -1, df, frames);
+            k::copy(src16, channels, 180, -1, di, frames);
+            totalMismatches += checkEqualBits(f0, i0, frames);
+            if (channels == 2)
+                totalMismatches += checkEqualBits(f1, i1, frames);
+        }
+
+        // 2. Unchecked scalar::linear and vector hermite4 (exercises SSE2 / NEON F32x4::loadS16).
+        for (double rate : {0.25, 0.77, 1.0594630943592953, -0.73, 2.31})
+        {
+            const double pos = rate > 0.0 ? 12.37 : 230.61;
+            for (int frames : {1, 4, 15, 64})
+            {
+                std::vector<float> f0(static_cast<std::size_t>(frames)), f1(static_cast<std::size_t>(frames));
+                std::vector<float> i0(static_cast<std::size_t>(frames)), i1(static_cast<std::size_t>(frames));
+                float* df[2] = {f0.data(), f1.data()};
+                float* di[2] = {i0.data(), i1.data()};
+
+                k::scalar::linear(srcF, channels, k::toFixed(pos), k::toFixed(rate), df, frames);
+                k::scalar::linear(src16, channels, k::toFixed(pos), k::toFixed(rate), di, frames);
+                totalMismatches += checkEqualBits(f0, i0, frames);
+                if (channels == 2)
+                    totalMismatches += checkEqualBits(f1, i1, frames);
+
+                k::hermite4(srcF, channels, k::toFixed(pos), k::toFixed(rate), df, frames);
+                k::hermite4(src16, channels, k::toFixed(pos), k::toFixed(rate), di, frames);
+                totalMismatches += checkEqualBits(f0, i0, frames);
+                if (channels == 2)
+                    totalMismatches += checkEqualBits(f1, i1, frames);
+            }
+        }
+
+        // 3. Checked variants across boundary edges and interior runs.
+        for (double rate : {0.77, 1.0, 1.5, 2.5, -1.3})
+        {
+            const double pos = rate > 0.0 ? -5.25 : 260.75;
+            constexpr int frames = 64;
+            std::vector<float> f0(frames), f1(frames), i0(frames), i1(frames);
+            float* df[2] = {f0.data(), f1.data()};
+            float* di[2] = {i0.data(), i1.data()};
+
+            k::linearChecked(srcF, channels, kN, kPad, k::toFixed(pos), k::toFixed(rate), df, frames);
+            k::linearChecked16(src16, channels, kN, kPad, k::toFixed(pos), k::toFixed(rate), di, frames);
+            totalMismatches += checkEqualBits(f0, i0, frames);
+            if (channels == 2)
+                totalMismatches += checkEqualBits(f1, i1, frames);
+
+            k::hermite4Checked(srcF, channels, kN, kPad, k::toFixed(pos), k::toFixed(rate), df, frames);
+            k::hermite4Checked16(src16, channels, kN, kPad, k::toFixed(pos), k::toFixed(rate), di, frames);
+            totalMismatches += checkEqualBits(f0, i0, frames);
+            if (channels == 2)
+                totalMismatches += checkEqualBits(f1, i1, frames);
+
+            k::sinc16Checked(srcF, channels, kN, kPad, k::toFixed(pos), k::toFixed(rate), df, frames);
+            k::sinc16Checked16(src16, channels, kN, kPad, k::toFixed(pos), k::toFixed(rate), di, frames);
+            totalMismatches += checkEqualBits(f0, i0, frames);
+            if (channels == 2)
+                totalMismatches += checkEqualBits(f1, i1, frames);
+        }
+    }
+    CHECK(totalMismatches == 0);
+}
