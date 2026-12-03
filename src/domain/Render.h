@@ -61,10 +61,18 @@ enum class Remainder : std::uint8_t
     Wrap,
     Leave
 };
+enum class OutputBus : std::uint8_t
+{
+    Main = 0,
+    Out34 = 1,
+    Out56 = 2,
+    Out78 = 3
+};
 
 struct Job
 {
     Source source = Source::Pattern;
+    OutputBus outputBus = OutputBus::Main; // stereo output bus tapped for Pattern / Arrangement
     int scene = 0, pattern = 0, track = 0; // 0-based
     int repeats = 1;                       // Pattern / Track: passes of the pattern
     Remainder remainder = Remainder::Cut;
@@ -135,8 +143,8 @@ private:
 std::vector<std::byte> encodeWav(const Rendered&, int bitDepth, bool normalize, double& peakDb);
 // Writes the file through the store's atomic single-file writer.
 base::Result<void> writeWav(const std::filesystem::path& file, const Rendered&, int bitDepth, bool normalize, double& peakDb);
-// REN-003 names in `dir`: "<project>_<scene>_<pattern>_<n>.wav" (1-based, stems add "_T<track>"), the song
-// "<project>_ARR_<n>.wav"; n = the first free number from 1.
+// REN-003 names in `dir`: "<project>_<scene>_<pattern>[_OUT34|_OUT56|_OUT78]_<n>.wav" (1-based, stems add
+// "_T<track>"), the song "<project>_ARR[_OUT34|_OUT56|_OUT78]_<n>.wav"; n = the first free number from 1.
 std::filesystem::path fileFor(const std::filesystem::path& dir, std::string_view project, const Job&);
 
 // REN-004 TO TRACK: the tracks of `scene` a rendered file may go to — SAMPLE tracks without a sample — in order.

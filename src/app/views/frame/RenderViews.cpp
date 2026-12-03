@@ -84,15 +84,20 @@ public:
         const int rem = static_cast<int>(std::lround(prefs_.get("render.remainder", 0)));
         proto.remainder = rem == 1 ? rd::Remainder::Wrap : rem == 2 ? rd::Remainder::Leave : rd::Remainder::Cut;
         std::vector<rd::Job> jobs;
-        if (req.mix)
+        constexpr std::uint8_t kMixOutputMask = 0x0Fu;
+        constexpr int kMixOutputCount = 4;
+        const std::uint8_t mask = req.mixOutputs != 0 ? static_cast<std::uint8_t>(req.mixOutputs & kMixOutputMask)
+                                                      : static_cast<std::uint8_t>(req.mix ? 1u : 0u);
+        if (mask != 0 && req.arrangement && p.arrangement.sections.empty())
+            return refuse("The arrangement is empty");
+        for (int i = 0; i < kMixOutputCount; ++i)
         {
+            if (((mask >> i) & 1u) == 0)
+                continue;
             auto j = proto;
+            j.outputBus = static_cast<rd::OutputBus>(i);
             if (req.arrangement)
-            {
-                if (p.arrangement.sections.empty())
-                    return refuse("The arrangement is empty");
                 j.source = rd::Source::Arrangement;
-            }
             jobs.push_back(j);
         }
         for (int t = 0; t < base::kTracks; ++t)
