@@ -191,16 +191,14 @@ void MidiStage::realtime(const DueEvent& d) noexcept
             const double q = songPositionBeatsToPpq(sppBeats);
             if (engine_->arranger().engaged())
                 engine_->arranger().locate16th(sppBeats);
+            if (following_ && pendingStart_ != Pending::None)
+                startPpq_ = q;
             if (tr.playing() || tr.preCount())
             {
                 // Honoured while playing (plan §9.3; v1 ignored it): when clock-following, the next tick carries the new
                 // position so correction() jumps; when internal/grid-synced and playing, locate immediately.
                 if (following_)
-                {
-                    if (pendingStart_ != Pending::None)
-                        startPpq_ = q;
                     follower_.setNextTickPosition(q);
-                }
                 else if (! tr.preCount())
                     tr.command(TransportCmd {TransportCmd::Locate, q});
                 return;
