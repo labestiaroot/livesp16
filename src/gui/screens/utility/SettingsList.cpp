@@ -1350,9 +1350,9 @@ private:
             host_->command({"system.exitBootmenu"});
             return;
         }
-        if (row.action == "system.massStorage")
+        if (row.action == "system.massStorage") // asks first before switching USB gadget mode
         {
-            host_->command({"system.massStorage"});
+            host_->open("utility.confirm.massStorage");
             return;
         }
         if (row.action == "library.add")

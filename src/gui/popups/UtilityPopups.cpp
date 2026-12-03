@@ -2,6 +2,7 @@
 // inline as Message / Dialog / List requests):
 //
 //   utility.channelMapReset.in / .out   "Reset the MIDI IN (OUT) channel mapping?" CANCEL / RESET → midi.resetChannels
+//   utility.confirm.massStorage         "USB MASS STORAGE MODE" CANCEL (default) / SWITCH → system.massStorage
 //   utility.library.add                 ADD LOCATION: a folder (Dialog) → UtilityView::addLocation
 //   utility.library.remove              "Remove <path> from the library locations?" CANCEL / REMOVE →
 //                                       library.removeLocation (the location of the last library.selectLocation)
@@ -186,6 +187,23 @@ std::unique_ptr<PopupWidget> makeLearnControl(const PopupSpec& spec, ScreenHost&
     r.onChoose = [&h](int, const ListItem& it) { h.command({"controllers.assignLearned", it.value}); };
     return std::make_unique<ListPopup>(std::move(r));
 }
+
+std::unique_ptr<PopupWidget> makeMassStorageConfirm(const PopupSpec&, ScreenHost& h)
+{
+    MessageRequest r;
+    r.icon = glyph::Kind::Caution;
+    r.title = "USB MASS STORAGE MODE";
+    r.lines = {"Switch USB mode? Settings and project will be saved.",
+               "USB MIDI disconnects until you safely eject and exit."};
+    r.buttons = {{"CANCEL", ButtonStyle::Plain}, {"SWITCH", ButtonStyle::Primary}};
+    r.defaultButton = 0; // safe default: CANCEL focused unless SWITCH is explicitly chosen
+    r.cancelButton = 0;
+    r.onResult = [&h](int button) {
+        if (button == 1)
+            h.command({"system.massStorage", 0});
+    };
+    return std::make_unique<Message>(std::move(r));
+}
 } // namespace
 
 void registerUtilityPopups(PopupRegistry& r)
@@ -194,6 +212,8 @@ void registerUtilityPopups(PopupRegistry& r)
            .create = &makeChannelReset});
     r.add({.kind = PopupSpec::Kind::Message, .id = "utility.channelMapReset.out", .title = "CHANNEL MAPPING RESET",
            .create = &makeChannelReset});
+    r.add({.kind = PopupSpec::Kind::Message, .id = "utility.confirm.massStorage", .title = "USB MASS STORAGE MODE",
+           .create = &makeMassStorageConfirm});
     r.add({.kind = PopupSpec::Kind::Dialog, .id = "utility.library.add", .title = "ADD LOCATION",
            .create = &makeLibraryAdd});
     r.add({.kind = PopupSpec::Kind::Message, .id = "utility.library.remove", .title = "LIBRARY LOCATIONS",
