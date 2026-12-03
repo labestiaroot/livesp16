@@ -125,7 +125,7 @@ TEST_CASE("imx6 lamps: HardMute marks every frame at once; standby sends dark fr
     CHECK(out.hardMuted());
 }
 
-TEST_CASE("imx6 touch: Down after 4 stable samples, Move, Up after 2 samples outside, in 800 x 480 points")
+TEST_CASE("imx6 touch: Down after 4 stable samples, Move, Up after 3 samples outside, in 800 x 480 points")
 {
     paneltest::RxFrame f;
     TouchDecoder d;
@@ -151,7 +151,8 @@ TEST_CASE("imx6 touch: Down after 4 stable samples, Move, Up after 2 samples out
     f.touch(0, 0);
     f.finish();
     CHECK_FALSE(d.decode(f.b.data(), 6, e));
-    REQUIRE(d.decode(f.b.data(), 7, e));
+    CHECK_FALSE(d.decode(f.b.data(), 7, e));
+    REQUIRE(d.decode(f.b.data(), 8, e));
     CHECK(e.kind == hal::TouchEvent::Kind::Up);
     CHECK(e.x == 410);
 }
@@ -246,9 +247,10 @@ TEST_CASE("imx6 strip: contact, moves and release from the 4-byte CDC frames")
     CHECK_FALSE(d.decode(frame(10, true).data(), 2, e));
     REQUIRE(d.decode(frame(90, true).data(), 3, e));
     CHECK((e.contact && e.position == 90));
-    REQUIRE(d.decode(frame(0, false).data(), 4, e));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 4, e)); // releaseFrames = 2 (frame 1 holds)
+    REQUIRE(d.decode(frame(0, false).data(), 5, e));
     CHECK((! e.contact && e.position == 90));
-    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 6, e));
 }
 
 TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, release and idle", "[imx6][strip]")
@@ -278,12 +280,14 @@ TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, 
     CHECK((e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
 
-    // Release (contact == false while previously touched) -> true, then second no-contact frame -> false.
+    // Release (contact == false while previously touched): frame 1 holds (releaseFrames = 2), frame 2 emits, then idle -> false.
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 4, e));
     CHECK(d.wouldEmit(frame(0, false).data()));
-    REQUIRE(d.decode(frame(0, false).data(), 4, e));
+    REQUIRE(d.decode(frame(0, false).data(), 5, e));
     CHECK((! e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
-    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 6, e));
 
     // reset() returns to inactive state without emitting on no-contact frames.
     REQUIRE(d.decode(frame(50, true).data(), 6, e));

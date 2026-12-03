@@ -9,8 +9,9 @@
 namespace platform::imx6::io
 {
 CdcStrip::CdcStrip(const base::threads::ThreadMap& map, std::string device, IoctlFn ioctl, int adoptFd,
-                   std::function<void()> afterStart)
-    : map_(map), device_("touch strip", std::move(device), ioctl, adoptFd), afterStart_(std::move(afterStart))
+                   std::function<void()> afterStart, StripConfig config)
+    : map_(map), device_("touch strip", std::move(device), ioctl, adoptFd), afterStart_(std::move(afterStart)),
+      decoder_(config)
 {
 }
 
@@ -61,9 +62,9 @@ void CdcStrip::run() noexcept
             continue;
         }
         frames_.fetch_add(1, std::memory_order_relaxed);
-        if (decoder_.wouldEmit(frame))
-            if (hal::StripEvent e; decoder_.decode(frame, base::os::monotonicNs(), e) && ! queue_.push(e))
-                dropped_.fetch_add(1, std::memory_order_relaxed);
+        const std::int64_t t = decoder_.wouldEmit(frame) ? base::os::monotonicNs() : 0;
+        if (hal::StripEvent e; decoder_.decode(frame, t, e) && ! queue_.push(e))
+            dropped_.fetch_add(1, std::memory_order_relaxed);
     }
 }
 } // namespace platform::imx6::io

@@ -48,7 +48,8 @@ struct SurfaceOptions
     LampBrightness brightness = LampBrightness::Normal;
     // MUTE LED BRIGHTNESS: a muted pad's lamp level (surface::mutedPadLevel), 0 = off.
     std::uint8_t mutedPadLevel = 0;
-    bool accelerate = true; // knob acceleration on the hardware panel's encoders
+    bool accelerate = true;         // knob acceleration on the hardware panel's encoders
+    bool accelerateSelector = false; // opt-in rotary selector acceleration (SHIFT always preserves 1x)
     int stripApplyTo = 0;   // STRIP ACTS ON (model::ribbon::ApplyTo: HELD PADS, SELECTED TRACK, ALL TRACKS)
     int stripRepeatZones = 0;    // REPEAT ZONES (model::ribbon::RepeatZones)
     int stripRepeatPriority = 0; // REPEAT PRIORITY (model::ribbon::RepeatPriority)
@@ -96,6 +97,7 @@ private:
     void updateSilence();
     bool chord(const Chord& ch, const hal::ControlEvent& e, double nowMs);
     void knob(const hal::ControlEvent& e, double nowMs);
+    void selector(const hal::ControlEvent& e, double nowMs);
     APP_PRINTF_FORMAT(2, 3) void trace(const char* fmt, ...) const;
 
     domain::Performer& perf_;
@@ -103,6 +105,7 @@ private:
     PadModes pads_;
     StepKeys steps_;
     EncoderAccel accel_;
+    EncoderAccel selectorAccel_;
     SurfaceOptions options_ {};
     bool shift_ = false;
     bool direct_ = false;

@@ -20,6 +20,14 @@ constexpr std::string_view destinationName(Destination d) noexcept
 
 bool isBar(Control c) noexcept { return c >= Control::Bar1 && c <= Control::Bar4; }
 int barOf(Control c) noexcept { return static_cast<int>(c) - static_cast<int>(Control::Bar1) + 1; }
+
+void scaleTurn(EncoderAccel& accel, int index, const hal::ControlEvent& e, double nowMs, int maxMultiplier,
+               hal::ControlEvent& out) noexcept
+{
+    const double t = e.timeNs != 0 ? static_cast<double>(e.timeNs) / 1e6 : nowMs;
+    const auto turn = accel.turn(index, e.value, t);
+    out.value = static_cast<std::int16_t>(turn.scaled(maxMultiplier));
+}
 } // namespace
 
 InputRouter::InputRouter(domain::Performer& perf, ShellPort& shell)
@@ -57,10 +65,19 @@ void InputRouter::knob(const hal::ControlEvent& e, double nowMs)
         steps_.knobTurned(); // hold + turn writes a lock (the shell's): the step's release does not toggle
     hal::ControlEvent out = e;
     if (options_.accelerate && e.source == hal::kSourcePanel && ! shift_)
+        scaleTurn(accel_, n0, e, nowMs, EncoderAccel::maxMultiplier(shell_.knobSteps(n0)), out);
+    shell_.forward(out, nowMs);
+}
+
+void InputRouter::selector(const hal::ControlEvent& e, double nowMs)
+{
+    hal::ControlEvent out = e;
+    if (options_.accelerateSelector && e.source == hal::kSourcePanel)
     {
-        const double t = e.timeNs != 0 ? static_cast<double>(e.timeNs) / 1e6 : nowMs;
-        const auto turn = accel_.turn(n0, e.value, t);
-        out.value = static_cast<std::int16_t>(turn.scaled(EncoderAccel::maxMultiplier(shell_.knobSteps(n0))));
+        if (shift_)
+            selectorAccel_.reset(0);
+        else
+            scaleTurn(selectorAccel_, 0, e, nowMs, 1 << EncoderAccel::kSpeedLevels, out);
     }
     shell_.forward(out, nowMs);
 }
@@ -177,6 +194,11 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     if (hal::isKnob(c) && e.kind == Kind::Turn)
     {
         knob(e, nowMs); // SHIFT + knob: fine adjust (the shell's; never accelerated)
+        return;
+    }
+    if (c == Control::Selector && e.kind == Kind::Turn)
+    {
+        selector(e, nowMs); // SHIFT + selector: always 1x fine adjust
         return;
     }
     const std::uint32_t cap = shell_.captures();
