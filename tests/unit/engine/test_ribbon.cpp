@@ -1,5 +1,6 @@
 // engine::mod::Ribbon (RIB-001…007/010; ported from v1 test_ribbon_engine): the laws, PITCH / USER through the
 // matrix's set / clear, HOLD, the pad rule, REPEAT on the transport grid and free-running, pressure, the LED mask.
+#include "base/rt/RealtimeContract.h"
 #include "engine/mod/ModMatrix.h"
 #include "engine/mod/Ribbon.h"
 
@@ -1196,5 +1197,64 @@ TEST_CASE("ribbon.repeat: RepeatPriority::HeldFirst vs ModeOnly across HeldPads,
             CHECK(mask == 0xFFFFu);
         }
         CHECK(bursts >= 2);
+    }
+}
+
+TEST_CASE("ribbon.repeat: onPadPressure modulates repeat velocity per pad mode with zero RT allocation",
+          "[ribbon][pressure]")
+{
+    auto r = makeRibbon();
+    r.setMode(Mode::Repeat);
+    r.onStrip(80, true); // 1/16
+
+    // PLAY mode: pad 2 -> track 2; initial hit velocity 100, then onPadPressure updates repeat velocity to 42.
+    engine::notes::PadState pads {};
+    pads.mode = engine::notes::PadMode::Play;
+    pads.selected = 7;
+
+    std::array<NoteEvent, Ribbon::kMaxHits> hits {};
+    std::array<NoteEvent, 1> obs {};
+    {
+        base::rt::ScopedRealtimeThread rt;
+        obs[0] = padEvent(2, true, 100);
+        r.observe(obs, pads);
+        r.onPadPressure(2, 42, pads);
+        int count = 0;
+        for (long n = 0; n < 300; ++n)
+        {
+            const int k = r.collectHits(block(n, 120.0, true), hits);
+            for (int i = 0; i < k; ++i)
+            {
+                CHECK(hits[static_cast<std::size_t>(i)].track == 2);
+                CHECK(hits[static_cast<std::size_t>(i)].velocity == 42);
+                ++count;
+            }
+            r.observe({}, pads);
+        }
+        CHECK(count >= 2);
+
+        // SLICE mode routes pad pressure to pads.selected (track 7); MUTE mode ignores pressure.
+        obs[0] = padEvent(7, true, 95);
+        pads.mode = engine::notes::PadMode::Slice;
+        r.observe(obs, pads);
+        r.onPadPressure(1, 33, pads);
+        pads.mode = engine::notes::PadMode::Mute;
+        r.onPadPressure(1, 111, pads);
+
+        int sliceCount = 0;
+        for (long n = 300; n < 600; ++n)
+        {
+            const int k = r.collectHits(block(n, 120.0, true), hits);
+            for (int i = 0; i < k; ++i)
+            {
+                if (hits[static_cast<std::size_t>(i)].track == 7)
+                {
+                    CHECK(hits[static_cast<std::size_t>(i)].velocity == 33);
+                    ++sliceCount;
+                }
+            }
+            r.observe({}, pads);
+        }
+        CHECK(sliceCount >= 2);
     }
 }

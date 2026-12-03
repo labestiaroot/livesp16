@@ -336,3 +336,139 @@ TEST_CASE("imx6 panel: a power key that reads pressed when the link opens never 
     frames(100);
     CHECK(presses == 1);
 }
+
+TEST_CASE("imx6 panel: parseStockPadCalibrationText parses INI and XML thresholds and differentiates per-pad curves",
+          "[imx6][panel]")
+{
+    CHECK_FALSE(parseStockPadCalibrationText("").has_value());
+    CHECK_FALSE(parseStockPadCalibrationText("CALIB_VALUE_PAD1=47\nCALIB_VALUE_PAD2=505\nCALIB_VALUE_PAD17=200\n").has_value());
+
+    const std::string_view ini =
+        "# stock padcalibration\n"
+        "CALIB_VALUE_PAD1 = 96\n"
+        "CALIB_VALUE_PAD2 = 400\n"
+        "CALIB_VALUE_PAD3 = 47\n"  // below 48: ignored (falls back to 169)
+        "CALIB_VALUE_PAD4 = 505\n" // above 504: ignored (falls back to 169)
+        "CALIB_VALUE_PAD5: '250'\n"
+        "XCALIB_VALUE_PAD6=120\n"; // word boundary guard: ignored
+    const auto parsedIni = parseStockPadCalibrationText(ini);
+    REQUIRE(parsedIni.has_value());
+    CHECK((*parsedIni)[0] == 96);
+    CHECK((*parsedIni)[1] == 400);
+    CHECK((*parsedIni)[2] == 169);
+    CHECK((*parsedIni)[3] == 169);
+    CHECK((*parsedIni)[4] == 250);
+    CHECK((*parsedIni)[5] == 169);
+
+    const std::string_view xml =
+        "<calib>\n"
+        "  <CALIB_VALUE_PAD1>80</CALIB_VALUE_PAD1>\n"
+        "  <CALIB_VALUE_PAD16 value=\"320\"/>\n"
+        "</calib>\n";
+    const auto parsedXml = parseStockPadCalibrationText(xml);
+    REQUIRE(parsedXml.has_value());
+    CHECK((*parsedXml)[0] == 80);
+    CHECK((*parsedXml)[15] == 320);
+
+    // Distinct per-pad thresholds produce distinct 10-bit PadCurve responses in PanelDecoder.
+    DecoderConfig cfg;
+    cfg.padThresholds = *parsedIni;
+    cfg.fixedVelocity = true;
+    PanelDecoder d(cfg);
+    paneltest::RxFrame f;
+    run(d, f, 0);
+    f.pad(1, 220, 512); // above pad 1 threshold (96) -> triggers
+    f.pad(2, 220, 512); // below pad 2 threshold (400) -> silent
+    const auto ev = run(d, f, 3 * kMs);
+    REQUIRE(ev.size() == 1);
+    CHECK(ev[0].control == hal::pad(1));
+    CHECK(ev[0].kind == Kind::Press);
+    CHECK(d.padCurve(0).velocity(220) > 0);
+    CHECK(d.padCurve(1).velocity(220) == 0);
+}
+
+TEST_CASE("imx6 panel: 2-frame peak-hold captures peak velocity, early drop flushes peak, and fixedVelocity bypasses",
+          "[imx6][panel]")
+{
+    // 1. Frame 1 modest hit (200), Frame 2 stronger hit (650) -> emits peak velocity from 650 on frame 2.
+    {
+        paneltest::RxFrame f;
+        auto d = primed(f);
+        f.pad(4, 200, 512);
+        CHECK(run(d, f, 3 * kMs).empty());
+        f.pad(4, 650, 512);
+        const auto ev = run(d, f, 6 * kMs);
+        REQUIRE(ev.size() == 1);
+        CHECK(ev[0].kind == Kind::Press);
+        CHECK(ev[0].control == hal::pad(4));
+        CHECK(ev[0].value == d.padCurve(3).velocity(650));
+    }
+
+    // 2. Frame 1 hit (500), Frame 2 drops below threshold (100) -> immediately emits captured peak from 500.
+    {
+        paneltest::RxFrame f;
+        auto d = primed(f);
+        f.pad(4, 500, 512);
+        CHECK(run(d, f, 3 * kMs).empty());
+        f.pad(4, 100, 512);
+        const auto ev = run(d, f, 6 * kMs);
+        REQUIRE(ev.size() == 1);
+        CHECK(ev[0].kind == Kind::Press);
+        CHECK(ev[0].value == d.padCurve(3).velocity(500));
+        // Frame 2 already counted as release hold frame 1 (< 130); frame 3 emits Release.
+        const auto rel = run(d, f, 9 * kMs);
+        REQUIRE(rel.size() == 1);
+        CHECK(rel[0].kind == Kind::Release);
+    }
+
+    // 3. fixedVelocity = true bypasses peak-hold for immediate 0-lag Press on frame 1.
+    {
+        paneltest::RxFrame f;
+        auto d = primed(f);
+        d.setFixedVelocity(true);
+        f.pad(4, 300, 512);
+        const auto ev = run(d, f, 3 * kMs);
+        REQUIRE(ev.size() == 1);
+        CHECK(ev[0].kind == Kind::Press);
+        CHECK(ev[0].value == d.padCurve(3).velocity(300));
+    }
+}
+
+TEST_CASE("imx6 panel: 12 ms anti-retrigger and 2-frame 77 pct release hysteresis suppress bounce",
+          "[imx6][panel]")
+{
+    paneltest::RxFrame f;
+    auto d = primed(f);
+    REQUIRE(d.padCurve(0).releaseWord() == 130);
+
+    // Hit and release at t = 15 ms.
+    f.pad(1, 400, 512);
+    CHECK(run(d, f, 3 * kMs).empty());
+    REQUIRE(run(d, f, 6 * kMs).size() == 1);
+
+    // 1 transient frame below 130 followed by recovery above 130 does NOT release.
+    f.pad(1, 100, 512);
+    CHECK(run(d, f, 9 * kMs).empty());
+    f.pad(1, 400, 512);
+    CHECK(run(d, f, 12 * kMs).empty());
+
+    // 2 consecutive frames below 130 emit Release at t = 18 ms.
+    f.pad(1, 100, 512);
+    CHECK(run(d, f, 15 * kMs).empty());
+    auto rel = run(d, f, 18 * kMs);
+    REQUIRE(rel.size() == 1);
+    CHECK(rel[0].kind == Kind::Release);
+
+    // Re-hit inside antiRetriggerNs (12 ms from t = 18 ms -> < 30 ms) is suppressed.
+    f.pad(1, 500, 512);
+    CHECK(run(d, f, 21 * kMs).empty());
+    CHECK(run(d, f, 24 * kMs).empty());
+    CHECK(run(d, f, 27 * kMs).empty());
+
+    // At >= 12 ms after release (t = 30 ms, 33 ms), 2-frame peak-hold triggers normally.
+    CHECK(run(d, f, 30 * kMs).empty());
+    const auto rehit = run(d, f, 33 * kMs);
+    REQUIRE(rehit.size() == 1);
+    CHECK(rehit[0].kind == Kind::Press);
+    CHECK(rehit[0].value == d.padCurve(0).velocity(500));
+}

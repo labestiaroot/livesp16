@@ -484,3 +484,52 @@ TEST_CASE("mixer: MUTE MODE is per track — STOP SOUND and STOP STEPS tracks si
     CHECK(m.stepsMuted(1));
     CHECK_FALSE(m.stepsMuted(2));
 }
+
+TEST_CASE("notes.router: NoteKind::Pressure normalizes [0..1] and preserves heldPads_ across pressure == 0",
+          "[notes][pressure]")
+{
+    TestBuffer buf(dc(100000));
+    auto r = makeRig();
+    r->src(3).setSample(buf.get());
+    r->param(3, TrackField::TriggerMode, 0.0f); // GATE
+
+    auto press = live(3, 100, 60, 3);
+    REQUIRE(r->router.pushLive(press));
+    REQUIRE((r->block() & (1u << 3)) != 0);
+    const auto onId = r->router.blockEvents()[0].noteId;
+
+    // Pressure > 0 and Pressure == 0 emit normalized [0..1] NoteKind::Pressure on the held note's track & noteId.
+    auto pHi = live(3, 127, 60, 3);
+    pHi.kind = NoteKind::Pressure;
+    REQUIRE(r->router.pushLive(pHi));
+    r->block();
+    REQUIRE(r->router.blockEvents().size() == 1);
+    CHECK(r->router.blockEvents()[0].kind == NoteKind::Pressure);
+    CHECK(r->router.blockEvents()[0].track == 3);
+    CHECK(r->router.blockEvents()[0].noteId == onId);
+    CHECK(r->router.blockEvents()[0].value == Catch::Approx(1.0f));
+
+    auto pZero = live(3, 0, 60, 3);
+    pZero.kind = NoteKind::Pressure;
+    REQUIRE(r->router.pushLive(pZero));
+    r->block();
+    REQUIRE(r->router.blockEvents().size() == 1);
+    CHECK(r->router.blockEvents()[0].kind == NoteKind::Pressure);
+    CHECK(r->router.blockEvents()[0].noteId == onId);
+    CHECK(r->router.blockEvents()[0].value == Catch::Approx(0.0f));
+
+    // Because heldPads_ was preserved across pressure == 0, the later Off still releases the gated note.
+    REQUIRE(r->router.pushLive(live(3, 0, 60, 3)));
+    r->block();
+    REQUIRE(r->router.blockEvents().size() == 1);
+    CHECK(r->router.blockEvents()[0].kind == NoteKind::Off);
+    CHECK(r->router.blockEvents()[0].noteId == onId);
+
+    // MUTE mode suppresses pad pressure events.
+    r->router.setPadMode(PadMode::Mute);
+    auto pMute = live(3, 90, 60, 3);
+    pMute.kind = NoteKind::Pressure;
+    REQUIRE(r->router.pushLive(pMute));
+    r->block();
+    CHECK(r->router.blockEvents().empty());
+}

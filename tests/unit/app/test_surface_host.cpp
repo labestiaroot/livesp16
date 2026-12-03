@@ -120,3 +120,76 @@ TEST_CASE("surface in the app: SEQUENCE takes the step keys; HOME's step keys en
     r.tap(Control::Step3); // the screen's step editor, not the surface's
     CHECK(r.bus.project().scenes[0].patterns[0].cells[0][2].trig == model::Trig::Full);
 }
+
+TEST_CASE("surface in the app: multi-step hold writes P-locks to every held step for lockable knobs only, and "
+          "SequenceScreen tracks independent step presses",
+          "[app][steps]")
+{
+    Rig r;
+    r.frame();
+    // Set triggers on steps 1, 5, 9 on HOME.
+    r.tap(Control::Step1);
+    r.tap(Control::Step5);
+    r.tap(Control::Step9);
+    const auto scope = r.gui.shell().state().trackScope();
+    auto& values = r.gui.shell().values();
+    const float baseVol = values.get("track.volume", scope);
+
+    // Hold steps 1, 5, 9 simultaneously and turn Knob1 (track.volume, lockable).
+    r.ev(Kind::Press, Control::Step1);
+    r.ev(Kind::Press, Control::Step5);
+    r.ev(Kind::Press, Control::Step9);
+    CHECK(r.gui.shell().state().stepHeldMask == ((1u << 0) | (1u << 4) | (1u << 8)));
+    CHECK(r.gui.shell().knobLockable(0));
+    r.ev(Kind::Turn, Control::Knob1, 2);
+    for (const int step : {1, 5, 9})
+    {
+        float locked = 0.0f;
+        REQUIRE(values.lockOf("track.volume", scope, step, locked));
+        CHECK(locked > baseVol);
+    }
+    float unlocked = 0.0f;
+    CHECK_FALSE(values.lockOf("track.volume", scope, 2, unlocked));
+    r.ev(Kind::Release, Control::Step9, 0);
+    r.ev(Kind::Release, Control::Step5, 0);
+    r.ev(Kind::Release, Control::Step1, 0);
+    CHECK(r.gui.shell().state().stepHeldMask == 0);
+    for (const int stepIdx : {0, 4, 8})
+        CHECK(r.bus.project().scenes[0].patterns[0].cells[0][static_cast<std::size_t>(stepIdx)].trig == model::Trig::Full);
+
+    // Open mixer.output where Knob4 (project.headphoneVolume) is non-lockable: writes zero P-locks.
+    r.gui.shell().open("mixer.output");
+    r.frame();
+    REQUIRE_FALSE(r.gui.shell().knobLockable(3));
+    const float baseHp = values.get("project.headphoneVolume", scope);
+    r.ev(Kind::Press, Control::Step1);
+    r.ev(Kind::Press, Control::Step5);
+    r.ev(Kind::Turn, Control::Knob4, 3);
+    r.ev(Kind::Release, Control::Step5, 0);
+    r.ev(Kind::Release, Control::Step1, 0);
+    for (const int step : {1, 5})
+    {
+        float hpLock = 0.0f;
+        CHECK_FALSE(values.lockOf("project.headphoneVolume", scope, step, hpLock));
+    }
+    CHECK(values.get("project.headphoneVolume", scope) == Catch::Approx(baseHp));
+
+    // SequenceScreen: swept/overlapping step presses track independently via pressMask_ without losing earlier steps.
+    r.gui.shell().open("track.sequence");
+    r.frame();
+    REQUIRE(r.screen() == "track.sequence");
+    r.ev(Kind::Press, Control::Step1);
+    r.ev(Kind::Press, Control::Step5);
+    r.ev(Kind::Release, Control::Step1, 0);
+    r.ev(Kind::Release, Control::Step5, 0);
+    const float baseOff = values.get("seq.offset", scope);
+    r.ev(Kind::Turn, Control::Knob1, 1);
+    for (const int step : {1, 5})
+    {
+        float off = 0.0f;
+        REQUIRE(values.lockOf("seq.offset", scope, step, off));
+        CHECK(off != Catch::Approx(baseOff));
+    }
+    float step2Off = 0.0f;
+    CHECK_FALSE(values.lockOf("seq.offset", scope, 2, step2Off));
+}
