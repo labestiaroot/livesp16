@@ -6,8 +6,10 @@
 #include "gui/popups/PluginSelectView.h"
 #include "gui/screens/lfo/LfoView.h"
 #include "gui/screens/motion/MotionView.h"
+#include "gui/screens/playback/SampleView.h"
 #include "gui/screens/setslice/SliceView.h"
 #include "gui/widgets/ListPopup.h"
+#include "gui/widgets/SettingPopup.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -246,4 +248,62 @@ TEST_CASE("track menu: a PLUGIN track shows its instrument and SELECT PLUGIN", "
     fx.selector(hal::ControlEvent::Kind::Press);
     REQUIRE(fx.list() != nullptr);
     CHECK(fx.list()->focusedItem() == 1);
+}
+
+TEST_CASE("track popups: GRID SLICE AUTO SLICE and playback.sampleEdit send slice.auto and sample.* commands",
+          "[popups][c26]")
+{
+    PopupFixture fx;
+    gui::screens::SliceView slices;
+    slices.gridCount = 16;
+    fx.views["slices"] = &slices;
+
+    // 1. Clean grid: AUTO SLICE row (last item, index 6) sends slice.auto immediately.
+    REQUIRE(fx.shell->open("slice.grid"));
+    fx.settle();
+    REQUIRE(fx.list() != nullptr);
+    fx.selector(hal::ControlEvent::Kind::Turn, 3); // 16 -> 32 -> 64 -> AUTO SLICE
+    fx.selector(hal::ControlEvent::Kind::Press);
+    REQUIRE(fx.sent.size() == 1);
+    CHECK(fx.sent[0] == "slice.auto 0 0 50");
+
+    // 2. Edited points present: asks "AUTO SLICE" confirmation before sending slice.auto.
+    slices.edited = 0b10;
+    REQUIRE(fx.shell->open("slice.grid"));
+    fx.settle();
+    fx.selector(hal::ControlEvent::Kind::Turn, 3);
+    fx.selector(hal::ControlEvent::Kind::Press);
+    CHECK(fx.sent.size() == 1);
+    REQUIRE(fx.shell->popupDepth() == 1);
+    fx.selector(hal::ControlEvent::Kind::Turn, 1); // CANCEL -> AUTO SLICE
+    fx.selector(hal::ControlEvent::Kind::Press);
+    REQUIRE(fx.sent.size() == 2);
+    CHECK(fx.sent[1] == "slice.auto 0 0 50");
+
+    // 3. playback.sampleEdit opens and triggers sample.trim .. sample.reverse when track has a sample.
+    gui::WaveOverview ov;
+    gui::screens::SampleViews sv;
+    sv.tracks[0].overview = &ov;
+    sv.tracks[0].frames = 1000;
+    fx.views["samples"] = &sv;
+
+    const std::string_view expected[5] = {"sample.trim 0 0 0", "sample.normalize 0 0 0", "sample.fadeIn 0 0 0",
+                                          "sample.fadeOut 0 0 0", "sample.reverse 0 0 0"};
+    for (int row = 0; row < 5; ++row)
+    {
+        fx.sent.clear();
+        REQUIRE(fx.shell->open("playback.sampleEdit"));
+        fx.settle();
+        REQUIRE(dynamic_cast<gui::SettingPopup*>(fx.shell->topPopup()) != nullptr);
+        if (row > 0)
+            fx.selector(hal::ControlEvent::Kind::Turn, row);
+        fx.selector(hal::ControlEvent::Kind::Press);
+        REQUIRE(fx.sent.size() == 1);
+        CHECK(fx.sent[0] == expected[row]);
+        if (fx.shell->popupDepth() > 0)
+        {
+            fx.shell->back();
+            fx.settle();
+        }
+    }
 }

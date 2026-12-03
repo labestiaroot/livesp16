@@ -8,7 +8,9 @@
 
 #include "base/threads/ThreadMap.h"
 #include "domain/FxEdits.h"
+#include "domain/ModelSlots.h"
 #include "edit/CommandBus.h"
+#include "edit/SetValue.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/screens/browse/BrowseView.h"
 #include "gui/screens/effects/FxView.h"
@@ -676,4 +678,125 @@ TEST_CASE("track area: slice.setColour updates SliceView::colours and is undoabl
     REQUIRE(a.bus.redo());
     v = a.view<gui::screens::SliceView>("slices");
     CHECK(v->colours[2] == 14);
+}
+
+TEST_CASE("track area: offline sample.* edits and slice.auto are undoable and leave 0 .tmp files",
+          "[app][track][sampleedit]")
+{
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-offline-edit";
+    fs::remove_all(lib);
+    fs::create_directories(lib / "Samples");
+
+    // Build a 16-bit WAV with silent lead/tail + 3 transient bursts for AUTO SLICE + SampleEdit tests.
+    {
+        const auto file = lib / "Samples" / "kit.wav";
+        constexpr int kFrames = 24000;
+        std::ofstream f(file, std::ios::binary);
+        f.write("RIFF", 4);
+        put32(f, static_cast<std::uint32_t>(36 + kFrames * 2));
+        f.write("WAVEfmt ", 8);
+        put32(f, 16);
+        put16(f, 1);
+        put16(f, 1);
+        put32(f, 44100);
+        put32(f, 44100 * 2);
+        put16(f, 2);
+        put16(f, 16);
+        f.write("data", 4);
+        put32(f, static_cast<std::uint32_t>(kFrames * 2));
+        for (int i = 0; i < kFrames; ++i)
+        {
+            double s = 0.0;
+            for (const int h : {3000, 10000, 17000})
+            {
+                if (i >= h && i < h + 500)
+                    s = 0.25 * (1.0 - static_cast<double>(i - h) / 500.0) * std::sin(0.25 * (i - h));
+            }
+            put16(f, static_cast<std::uint16_t>(static_cast<std::int16_t>(s * 32767.0)));
+        }
+    }
+
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    Area a(&samples);
+    auto rowOf = [&](std::string_view name) {
+        const auto* b = a.view<gui::screens::BrowseView>("browse");
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+    REQUIRE(a.cmd("browse.open", 0));
+    REQUIRE(a.cmd("browse.toggle", 0, 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Samples"), 0));
+    REQUIRE(a.cmd("browse.load", 0, rowOf("kit.wav"), 0));
+    samples.workers().drain();
+    samples.frame();
+    REQUIRE(samples.currentSample(0, 0) != nullptr);
+    REQUIRE(samples.currentSample(0, 0)->frames == 24000);
+
+    // slice.auto detects the 3 bursts and is undoable.
+    REQUIRE(a.cmd("slice.auto", 0, 0, 60));
+    const auto* sv = a.view<gui::screens::SliceView>("slices");
+    REQUIRE(sv != nullptr);
+    CHECK(sv->starts.size() >= 3);
+    REQUIRE(a.bus.undo());
+    sv = a.view<gui::screens::SliceView>("slices");
+    CHECK(sv->starts.size() == 16);
+
+    // sample.normalize -> sample.fadeIn -> sample.fadeOut -> sample.reverse -> sample.trim
+    const auto origId = a.bus.project().scenes[0].tracks[0].playback.sample;
+    REQUIRE(a.cmd("sample.normalize", 0, 0, 0));
+    samples.workers().drain();
+    samples.frame();
+    const dsp::SampleBuffer* normBuf = samples.currentSample(0, 0);
+    REQUIRE(normBuf != nullptr);
+    float peak = 0.0f;
+    for (std::int64_t i = 0; i < normBuf->frames; ++i)
+        peak = std::max(peak, std::abs(normBuf->sampleAt(0, i)));
+    CHECK(peak == Catch::Approx(std::pow(10.0f, -0.3f / 20.0f)).margin(2e-4f));
+
+    REQUIRE(a.cmd("sample.fadeIn", 0, 0, 1));
+    samples.workers().drain();
+    samples.frame();
+    REQUIRE(a.cmd("sample.fadeOut", 0, 0, 1));
+    samples.workers().drain();
+    samples.frame();
+    const dsp::SampleBuffer* preRev = samples.currentSample(0, 0);
+    const float firstSample = preRev->sampleAt(0, 3050);
+    const float lastSample = preRev->sampleAt(0, preRev->frames - 3050);
+    REQUIRE(a.cmd("sample.reverse", 0, 0, 0));
+    samples.workers().drain();
+    samples.frame();
+    const dsp::SampleBuffer* revBuf = samples.currentSample(0, 0);
+    CHECK(revBuf->sampleAt(0, 3049) == Catch::Approx(lastSample).margin(1e-4f));
+    CHECK(revBuf->sampleAt(0, revBuf->frames - 3051) == Catch::Approx(firstSample).margin(1e-4f));
+
+    // Trim with explicit selection region via sample.edit (op = 0 = Trim).
+    {
+        auto pb = a.bus.project().scenes[0].tracks[0].playback;
+        pb.start = 2000;
+        pb.length = 12000;
+        a.bus.execute(edit::makeSetValue("REGION", domain::playbackValue(0, 0), std::move(pb), edit::Coalesce::No));
+    }
+    REQUIRE(a.cmd("sample.edit", 0, 0, 0));
+    samples.workers().drain();
+    samples.frame();
+    CHECK(samples.currentSample(0, 0)->frames == 12000);
+    CHECK(a.bus.project().scenes[0].tracks[0].playback.sample != origId);
+
+    // Undo restores prior sample reference cleanly.
+    REQUIRE(a.bus.undo());
+    CHECK(a.bus.project().scenes[0].tracks[0].playback.length == 12000);
+
+    // Verify 0 .tmp-* files in Recordings/.
+    int tmpCount = 0;
+    if (fs::exists(lib / "Recordings"))
+    {
+        for (const auto& entry : fs::directory_iterator(lib / "Recordings"))
+            if (entry.path().filename().string().find(".tmp-") != std::string::npos)
+                ++tmpCount;
+    }
+    CHECK(tmpCount == 0);
+    CHECK_FALSE(a.cmd("sample.trim", 5, 0, 0));   // empty track
+    CHECK_FALSE(a.cmd("sample.edit", 0, 0, 99));  // invalid op
 }

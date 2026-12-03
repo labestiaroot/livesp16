@@ -412,3 +412,215 @@ TEST_CASE("taps.sampling: the per-block calls do not allocate", "[engine][taps][
     }
     CHECK(rig.hub->status.blocks.load() == 201);
 }
+
+TEST_CASE("taps.live: synced overdub arms at boundary, locks SOURCE, captures exact length, and cancels cleanly",
+          "[engine][taps]")
+{
+    Rig rig;
+    auto& live = rig.st->live();
+    live.prepare(kFs);
+    live.setMode(true);
+    live.setLengthIndex(2); // 1 beat = 22050 frames at 120 BPM
+    live.setLoopAfterRec(true);
+
+    // Preconditions: cannot overdub without an active take.
+    live.overdub(true, 0, 3);
+    CHECK_FALSE(live.overdubArmed());
+
+    // Capture base take on (scene 0, track 3).
+    rig.sw.setUnit(engine::seq::SwitchUnit::Off);
+    live.arm(0, 3);
+    rig.playing = true;
+    rig.step();
+    REQUIRE(live.state() == LiveState::Recording);
+    while (live.state() == LiveState::Recording)
+        rig.step();
+    REQUIRE(live.state() == LiveState::Done);
+    const auto baseLen = live.take().length;
+    REQUIRE(baseLen == kBeat);
+
+    // Wrong scene or track is ignored; RETRO mode refuses overdub.
+    live.overdub(true, 1, 3);
+    CHECK_FALSE(live.overdubArmed());
+    live.overdub(true, 0, 4);
+    CHECK_FALSE(live.overdubArmed());
+    live.setRetro(true);
+    live.overdub(true, 0, 3);
+    CHECK_FALSE(live.overdubArmed());
+    live.setRetro(false);
+
+    // Arm loop playback first so we test overdub from LiveState::Looping.
+    live.takeReady(3, live.seq());
+    REQUIRE(live.state() == LiveState::LoopPending);
+    rig.notes->router.process();
+    rig.step();
+    REQUIRE(live.state() == LiveState::Looping);
+
+    // Arm overdub with pattern-quantized boundary.
+    rig.sw.setUnit(engine::seq::SwitchUnit::Pattern);
+    live.overdub(true, 0, 3);
+    CHECK(live.overdubArmed());
+    rig.notes->router.process();
+    rig.step();
+    CHECK(rig.hub->status.liveOverdub.load() == 1);
+
+    // Disarm before boundary cancels armed overdub.
+    live.overdub(false, 0, 3);
+    CHECK_FALSE(live.overdubArmed());
+    CHECK(live.state() == LiveState::Looping);
+
+    // Re-arm and run to the pattern boundary.
+    live.overdub(true, 0, 3);
+    REQUIRE(live.overdubArmed());
+    while (live.state() != LiveState::Overdub)
+    {
+        rig.notes->router.process();
+        rig.step();
+    }
+    CHECK_FALSE(live.overdubArmed());
+    CHECK(live.capturing());
+    CHECK(rig.hub->status.liveState.load() == static_cast<int>(LiveState::Overdub));
+    CHECK(rig.hub->status.liveOverdub.load() == 1);
+    CHECK(live.take().length == baseLen);
+
+    // SOURCE is locked while LiveSampler is in Overdub (SMP-001).
+    const int initialSource = rig.st->source();
+    rig.st->setSource(kSourceResample);
+    CHECK(rig.st->source() == initialSource);
+
+    const std::uint32_t seqBefore = live.seq();
+    while (live.state() == LiveState::Overdub)
+    {
+        rig.notes->router.process();
+        rig.step();
+    }
+    CHECK(live.state() == LiveState::Done);
+    CHECK(live.seq() == seqBefore + 1);
+    CHECK(rig.hub->status.liveOverdub.load() == 1);
+    CHECK(rig.hub->status.liveState.load() == static_cast<int>(LiveState::Done));
+    CHECK(rig.head() >= live.take().start + live.take().length);
+
+    // SOURCE unlocks once Overdub completes.
+    rig.st->setSource(kSourceResample);
+    CHECK(rig.st->source() == kSourceResample);
+
+    // Disarm during Overdub restores previous state cleanly.
+    live.takeReady(3, live.seq());
+    while (live.state() == LiveState::LoopPending)
+    {
+        rig.notes->router.process();
+        rig.step();
+    }
+    REQUIRE(live.state() == LiveState::Looping);
+    live.overdub(true, 0, 3);
+    while (live.state() != LiveState::Overdub)
+    {
+        rig.notes->router.process();
+        rig.step();
+    }
+    live.disarm();
+    CHECK(live.state() == LiveState::Looping);
+    CHECK_FALSE(live.capturing());
+}
+
+TEST_CASE("taps.live: RETRO, Overdub, computeLoopCrossfadeFrames and blendOverdubLayer are RT-safe",
+          "[engine][taps][rt]")
+{
+    // Loop seam crossfade frame calculation: clamp(round(fs * 0.003), 64, 256).
+    CHECK(computeLoopCrossfadeFrames(44100.0) == 132);
+    CHECK(computeLoopCrossfadeFrames(48000.0) == 144);
+    CHECK(computeLoopCrossfadeFrames(0.0) == kMinLoopCrossfadeFrames);
+    CHECK(computeLoopCrossfadeFrames(8000.0) == kMinLoopCrossfadeFrames);
+    CHECK(computeLoopCrossfadeFrames(192000.0) == kMaxLoopCrossfadeFrames);
+
+    // blendOverdubLayer boundary crossfade + soft-clip safety.
+    constexpr int kFrames = 512;
+    const int fade = computeLoopCrossfadeFrames(44100.0); // 132
+    std::array<float, kFrames> base {};
+    std::array<float, kFrames> overdub {};
+    std::array<float, kFrames> dst {};
+    base.fill(0.25f);
+    overdub.fill(0.5f);
+    blendOverdubLayer(base.data(), overdub.data(), dst.data(), kFrames, fade);
+    // At exact loop seam edges i=0 and i=kFrames-1, cosine fade weight is 0 -> base continuity preserved.
+    CHECK(dst[0] == Catch::Approx(0.25f).margin(1e-6f));
+    CHECK(dst[kFrames - 1] == Catch::Approx(0.25f).margin(1e-6f));
+    // Mid-fade rises smoothly; interior has full sum (0.25 + 0.5 = 0.75 <= kKnee).
+    CHECK(dst[fade / 2] == Catch::Approx(0.5f).margin(1e-4f));
+    CHECK(dst[kFrames / 2] == Catch::Approx(0.75f).margin(1e-6f));
+
+    // Soft-clip safety: extreme sum (+2.0 / -2.0) shapes smoothly inside (-1.0, +1.0).
+    base.fill(1.0f);
+    overdub.fill(1.0f);
+    blendOverdubLayer(base.data(), overdub.data(), dst.data(), kFrames, 64);
+    CHECK(dst[kFrames / 2] > 0.75f);
+    CHECK(dst[kFrames / 2] < 1.0f);
+    base.fill(-1.0f);
+    overdub.fill(-1.0f);
+    blendOverdubLayer(base.data(), overdub.data(), dst.data(), kFrames, 64);
+    CHECK(dst[kFrames / 2] < -0.75f);
+    CHECK(dst[kFrames / 2] > -1.0f);
+
+    // Null base mixes overdub against silence; invalid args safely no-op.
+    blendOverdubLayer(nullptr, overdub.data(), dst.data(), kFrames, 64);
+    CHECK(dst[0] == Catch::Approx(0.0f).margin(1e-6f));
+    CHECK(dst[kFrames / 2] < -0.75f);
+    blendOverdubLayer(base.data(), nullptr, dst.data(), kFrames, 64);
+    blendOverdubLayer(base.data(), overdub.data(), nullptr, kFrames, 64);
+    blendOverdubLayer(base.data(), overdub.data(), dst.data(), 0, 64);
+
+    // RT-safety under ScopedRealtimeThread for both RETRO and Overdub + blendOverdubLayer.
+    Rig rig;
+    auto& live = rig.st->live();
+    live.setMode(true);
+    live.setLengthIndex(0); // 1/4 beat = 5513 frames
+    rig.playing = true;
+    rig.sw.setUnit(engine::seq::SwitchUnit::Off);
+    rig.run(128); // pre-fill ring so RETRO window [end - length, end) is fully populated
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        live.setRetro(true);
+        live.arm(0, 1);
+        for (int i = 0; i < 4; ++i)
+        {
+            rig.st->input(*rig.b);
+            rig.st->schedule(rig.ctx, rig.timing, rig.sw, &rig.notes->router);
+            rig.st->capture(rig.ctx, *rig.b, nullptr, nullptr, 0);
+            rig.playFrames += kBlockFrames;
+            rig.ctx.ppqStart = static_cast<double>(rig.playFrames) * kPpf;
+            rig.ctx.ppqEnd = rig.ctx.ppqStart + kBlockFrames * kPpf;
+            ++rig.block;
+        }
+        live.setRetro(false);
+        live.arm(0, 1);
+        for (int i = 0; i < 60; ++i)
+        {
+            rig.st->input(*rig.b);
+            rig.st->schedule(rig.ctx, rig.timing, rig.sw, &rig.notes->router);
+            rig.st->capture(rig.ctx, *rig.b, nullptr, nullptr, 0);
+            rig.playFrames += kBlockFrames;
+            rig.ctx.ppqStart = static_cast<double>(rig.playFrames) * kPpf;
+            rig.ctx.ppqEnd = rig.ctx.ppqStart + kBlockFrames * kPpf;
+            ++rig.block;
+            if (live.state() == LiveState::Done)
+                break;
+        }
+        live.overdub(true, 0, 1);
+        for (int i = 0; i < 60; ++i)
+        {
+            rig.st->input(*rig.b);
+            rig.st->schedule(rig.ctx, rig.timing, rig.sw, &rig.notes->router);
+            rig.st->capture(rig.ctx, *rig.b, nullptr, nullptr, 0);
+            rig.playFrames += kBlockFrames;
+            rig.ctx.ppqStart = static_cast<double>(rig.playFrames) * kPpf;
+            rig.ctx.ppqEnd = rig.ctx.ppqStart + kBlockFrames * kPpf;
+            ++rig.block;
+            if (live.state() == LiveState::Done)
+                break;
+        }
+        (void) computeLoopCrossfadeFrames(44100.0);
+        blendOverdubLayer(base.data(), overdub.data(), dst.data(), kFrames, fade);
+    }
+    CHECK(live.state() == LiveState::Done);
+}

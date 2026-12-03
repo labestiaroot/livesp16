@@ -1,6 +1,7 @@
 // Decoder, formats, resampler and hash (LIB-020/021/022; ported from v1 tests/unit/library/test_decoder.cpp): every
 // format/bit depth decodes within 1 LSB of the source, > 2 channels mix down with a note, a 48 kHz file resamples with
 // ≤ −90 dB aliasing in 0–18 kHz, buffers are padded and 16-byte aligned, damaged files are refused with a message.
+#include "FlacTestEncoder.h"
 #include "LibraryTestAudio.h"
 
 #include "base/threads/ThreadMap.h"
@@ -8,6 +9,7 @@
 #include "services/library/DiskStreamer.h"
 #include "services/library/Hash.h"
 #include "services/library/Resampler.h"
+#include "services/library/WavFileWriter.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -703,4 +705,248 @@ TEST_CASE("lib.streamer: shouldStream rules and end-to-end DiskStreamer sequenti
 
     streamer.closeStream(session);
     CHECK(session->closed.load());
+}
+
+TEST_CASE("lib.decoder: clean-room RFC-9639 FLAC decodes 16-bit/44.1kHz bit-exact to Int16 and 24-bit/48kHz to Float32",
+          "[library][decoder][flac]")
+{
+    CHECK(isAudioFileName("break.flac"));
+    CHECK(isAudioFileName("BREAK.FLAC"));
+
+    constexpr int kFrames = 600;
+    auto gen16 = [](int c, int i) -> std::int32_t {
+        const double w = 2.0 * 3.14159265358979323846 * (c == 0 ? 440.0 : 660.0) * static_cast<double>(i) / 44100.0;
+        return static_cast<std::int32_t>(std::lround(24000.0 * std::sin(w) + ((i * 7 + c * 13) % 17 - 8)));
+    };
+    std::vector<std::int32_t> mono16(kFrames), stereoL16(kFrames), stereoR16(kFrames);
+    for (int i = 0; i < kFrames; ++i)
+    {
+        mono16[static_cast<std::size_t>(i)] = gen16(0, i);
+        stereoL16[static_cast<std::size_t>(i)] = gen16(0, i);
+        stereoR16[static_cast<std::size_t>(i)] = gen16(1, i);
+    }
+
+    // 16-bit 44.1 kHz mono & stereo across VERBATIM, FIXED1..4, LPC2, and mid-side -> SampleStorage::Int16 bit-exact.
+    struct Flac16Case
+    {
+        int channels;
+        bool midSide;
+        flactest::SubframeMode mode;
+        bool zeroTotal;
+    };
+    const Flac16Case cases16[] = {
+        {1, false, flactest::SubframeMode::Verbatim, false},
+        {1, false, flactest::SubframeMode::Fixed1, false},
+        {1, false, flactest::SubframeMode::Fixed3, false},
+        {1, false, flactest::SubframeMode::Lpc2, false},
+        {2, false, flactest::SubframeMode::Fixed2, false},
+        {2, true, flactest::SubframeMode::Verbatim, false},
+        {2, true, flactest::SubframeMode::Fixed4, false},
+        {2, true, flactest::SubframeMode::Lpc2, false},
+        {2, true, flactest::SubframeMode::Lpc2, true}, // dynamic totalSamples == 0 path
+    };
+    for (const auto& tc : cases16)
+    {
+        INFO("ch=" << tc.channels << " ms=" << tc.midSide << " mode=" << static_cast<int>(tc.mode)
+                   << " dyn=" << tc.zeroTotal);
+        flactest::FlacSpec spec;
+        spec.sampleRate = 44100;
+        spec.channels = tc.channels;
+        spec.bitsPerSample = 16;
+        spec.blockSize = 200;
+        spec.midSide = tc.midSide;
+        spec.zeroTotalSamples = tc.zeroTotal;
+        spec.mode = tc.mode;
+
+        const std::vector<std::vector<std::int32_t>> src =
+            tc.channels == 1 ? std::vector<std::vector<std::int32_t>> {mono16}
+                             : std::vector<std::vector<std::int32_t>> {stereoL16, stereoR16};
+        const auto bytes = flactest::encodeFlac(spec, src);
+        MemorySource in(bytes.data(), bytes.size());
+
+        auto infoRes = probeAudio(in);
+        REQUIRE(infoRes.ok());
+        const auto& info = infoRes.value();
+        CHECK(info.container == AudioContainer::Flac);
+        CHECK(info.encoding == PcmEncoding::S16);
+        CHECK(info.channels == tc.channels);
+        CHECK(info.sampleRate == 44100.0);
+        CHECK(info.bitsPerSample == 16);
+        if (! tc.zeroTotal)
+            CHECK(info.frames == kFrames);
+
+        DecodeReport report;
+        auto dec = Decoder::decode(in, 44100.0, report);
+        REQUIRE(dec.ok());
+        const auto& buf = *dec.value().buffer;
+        REQUIRE(buf.frames == kFrames);
+        REQUIRE(buf.channels == tc.channels);
+        REQUIRE(buf.storage == dsp::SampleStorage::Int16);
+        REQUIRE(buf.isInt16());
+        for (int c = 0; c < tc.channels; ++c)
+            for (int i = 0; i < kFrames; ++i)
+                CHECK(buf.ch16[c][i] == static_cast<std::int16_t>(src[static_cast<std::size_t>(c)][static_cast<std::size_t>(i)]));
+    }
+
+    // 24-bit 44.1 kHz stereo mid-side + LPC -> SampleStorage::Float32 exact 24-bit scaling.
+    {
+        std::vector<std::int32_t> l24(kFrames), r24(kFrames);
+        for (int i = 0; i < kFrames; ++i)
+        {
+            const double w = 2.0 * 3.14159265358979323846 * 330.0 * static_cast<double>(i) / 44100.0;
+            l24[static_cast<std::size_t>(i)] = static_cast<std::int32_t>(std::lround(6000000.0 * std::sin(w)));
+            r24[static_cast<std::size_t>(i)] = static_cast<std::int32_t>(std::lround(-4000000.0 * std::cos(w)));
+        }
+        flactest::FlacSpec spec;
+        spec.sampleRate = 44100;
+        spec.channels = 2;
+        spec.bitsPerSample = 24;
+        spec.blockSize = 200;
+        spec.midSide = true;
+        spec.mode = flactest::SubframeMode::Lpc2;
+        const auto bytes = flactest::encodeFlac(spec, {l24, r24});
+        MemorySource in(bytes.data(), bytes.size());
+        auto infoRes = probeAudio(in);
+        REQUIRE(infoRes.ok());
+        CHECK(infoRes.value().encoding == PcmEncoding::S24);
+        CHECK(infoRes.value().bitsPerSample == 24);
+        DecodeReport report;
+        auto dec = Decoder::decode(in, 44100.0, report);
+        REQUIRE(dec.ok());
+        const auto& buf = *dec.value().buffer;
+        REQUIRE(buf.storage == dsp::SampleStorage::Float32);
+        REQUIRE_FALSE(buf.isInt16());
+        REQUIRE(buf.frames == kFrames);
+        for (int i = 0; i < kFrames; ++i)
+        {
+            CHECK(buf.ch[0][i] == Catch::Approx(static_cast<float>(l24[static_cast<std::size_t>(i)]) / 8388608.0f).margin(1e-7f));
+            CHECK(buf.ch[1][i] == Catch::Approx(static_cast<float>(r24[static_cast<std::size_t>(i)]) / 8388608.0f).margin(1e-7f));
+        }
+    }
+
+    // 16-bit and 24-bit 48 kHz FLAC resampled to 44.1 kHz -> SampleStorage::Float32.
+    for (const int bps : {16, 24})
+    {
+        constexpr int kFrames48 = 960;
+        std::vector<std::int32_t> s48(kFrames48);
+        const double scale = bps == 16 ? 20000.0 : 5000000.0;
+        for (int i = 0; i < kFrames48; ++i)
+            s48[static_cast<std::size_t>(i)] = static_cast<std::int32_t>(
+                std::lround(scale * std::sin(2.0 * 3.14159265358979323846 * 440.0 * static_cast<double>(i) / 48000.0)));
+        flactest::FlacSpec spec;
+        spec.sampleRate = 48000;
+        spec.channels = 1;
+        spec.bitsPerSample = bps;
+        spec.blockSize = 240;
+        spec.mode = flactest::SubframeMode::Fixed2;
+        const auto bytes = flactest::encodeFlac(spec, {s48});
+        DecodeReport report;
+        auto dec = decodeBytes(bytes, 44100.0, report);
+        REQUIRE(dec.ok());
+        CHECK(report.resampled);
+        const auto& buf = *dec.value().buffer;
+        CHECK(buf.storage == dsp::SampleStorage::Float32);
+        CHECK(buf.sampleRate == 44100.0);
+        CHECK(buf.frames > 850);
+        CHECK(buf.frames < 920);
+        for (std::int64_t i = 0; i < buf.frames; ++i)
+            REQUIRE(std::isfinite(buf.sampleAt(0, i)));
+    }
+}
+
+TEST_CASE("lib.wavwriter: writeSampleBufferWavAtomic round-trips 16/24/32-bit PCM & Float32 with 0 .tmp leftovers",
+          "[library][wav][h1]")
+{
+    libtest::TempDir tmp("wav-h1");
+    auto countTmpFiles = [&]() {
+        int n = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(tmp.dir()))
+        {
+            if (entry.path().filename().string().find(".tmp-") != std::string::npos)
+                ++n;
+        }
+        return n;
+    };
+
+    constexpr std::int64_t kFrames = 256;
+    std::unique_ptr<dsp::SampleBuffer, dsp::SampleBufferDeleter> src16(
+        dsp::allocateSampleBuffer(kFrames, 2, 44100.0, dsp::SampleStorage::Int16));
+    std::unique_ptr<dsp::SampleBuffer, dsp::SampleBufferDeleter> srcF32(
+        dsp::allocateSampleBuffer(kFrames, 2, 44100.0, dsp::SampleStorage::Float32));
+    REQUIRE(src16);
+    REQUIRE(srcF32);
+    for (std::int64_t i = 0; i < kFrames; ++i)
+    {
+        const float l = 0.75f * static_cast<float>(std::sin(0.07 * static_cast<double>(i)));
+        const float r = -0.60f * static_cast<float>(std::cos(0.11 * static_cast<double>(i)));
+        dsp::writableChannel16(src16.get(), 0)[i] = static_cast<std::int16_t>(std::lround(l * 32768.0f));
+        dsp::writableChannel16(src16.get(), 1)[i] = static_cast<std::int16_t>(std::lround(r * 32768.0f));
+        dsp::writableChannel(srcF32.get(), 0)[i] = l;
+        dsp::writableChannel(srcF32.get(), 1)[i] = r;
+    }
+
+    struct DepthCase
+    {
+        WavBitDepth depth;
+        PcmEncoding expectedEnc;
+        int expectedBits;
+        bool expectInt16;
+        double tol;
+    };
+    const DepthCase depths[] = {
+        {WavBitDepth::Pcm16, PcmEncoding::S16, 16, true, 1.0 / 32768.0},
+        {WavBitDepth::Pcm24, PcmEncoding::S24, 24, false, 1.0 / 8388608.0 + 1e-6},
+        {WavBitDepth::Pcm32, PcmEncoding::S32, 32, false, 1e-6},
+        {WavBitDepth::Float32, PcmEncoding::F32, 32, false, 1e-7},
+    };
+
+    for (const auto& dc : depths)
+    {
+        for (const dsp::SampleBuffer* src : {src16.get(), srcF32.get()})
+        {
+            const std::filesystem::path file =
+                tmp.dir() /
+                ("roundtrip_" + std::to_string(dc.expectedBits) + "_" + (src->isInt16() ? "i16" : "f32") + ".wav");
+            REQUIRE(writeSampleBufferWavAtomic(file, *src, dc.depth).ok());
+            CHECK(countTmpFiles() == 0);
+
+            auto info = probeAudioFile(file);
+            REQUIRE(info.ok());
+            CHECK(info.value().container == AudioContainer::Wav);
+            CHECK(info.value().encoding == dc.expectedEnc);
+            CHECK(info.value().bitsPerSample == dc.expectedBits);
+            CHECK(info.value().channels == 2);
+            CHECK(info.value().sampleRate == 44100.0);
+            CHECK(info.value().frames == kFrames);
+
+            auto fs = FileSource::open(file);
+            REQUIRE(fs.ok());
+            DecodeReport rep;
+            auto dec = Decoder::decode(*fs.value(), 44100.0, rep);
+            REQUIRE(dec.ok());
+            const auto& out = *dec.value().buffer;
+            REQUIRE(out.frames == kFrames);
+            REQUIRE(out.isInt16() == dc.expectInt16);
+            for (int c = 0; c < 2; ++c)
+            {
+                for (std::int64_t i = 0; i < kFrames; ++i)
+                {
+                    if (src->isInt16() && dc.depth == WavBitDepth::Pcm16)
+                        CHECK(out.ch16[c][i] == src->ch16[c][i]);
+                    else
+                        CHECK(out.sampleAt(c, i) == Catch::Approx(src->sampleAt(c, i)).margin(dc.tol));
+                }
+            }
+        }
+    }
+
+    // Subrange write + failure paths leave 0 .tmp-* files on disk.
+    const auto subFile = tmp / "subrange.wav";
+    REQUIRE(writeSampleBufferWavAtomic(subFile, *srcF32, WavBitDepth::Float32, 32, 64).ok());
+    auto subInfo = probeAudioFile(subFile);
+    REQUIRE(subInfo.ok());
+    CHECK(subInfo.value().frames == 64);
+    CHECK_FALSE(writeSampleBufferWavAtomic(tmp / "empty.wav", *srcF32, WavBitDepth::Pcm16, 100, 0).ok());
+    CHECK_FALSE(writeSampleBufferWavAtomic({}, *srcF32, WavBitDepth::Pcm16).ok());
+    CHECK(countTmpFiles() == 0);
 }
