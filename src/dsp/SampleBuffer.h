@@ -16,15 +16,29 @@
 
 namespace dsp
 {
+enum class SampleStorage : std::uint8_t
+{
+    Float32 = 0,
+    Int16 = 1
+};
+
 struct SampleBuffer
 {
     static constexpr int pad = 4; // ≥ the widest interpolator's reach; zero-filled before 0 and after frames
     std::int64_t frames;
     std::uint8_t channels;                   // 1 or 2 (more are mixed down on load)
     double sampleRate;                       // = engine rate (resampled on load)
-    const float* ch[2];                      // planar, 16-byte aligned, ch[i][-pad … frames+pad) readable
+    const float* ch[2];                      // planar, 16-byte aligned, ch[i][-pad … frames+pad) readable (null for Int16)
+    const std::int16_t* ch16[2]{nullptr, nullptr}; // planar 16-bit storage when storage == SampleStorage::Int16
+    SampleStorage storage = SampleStorage::Float32;
     std::uint64_t contentId;                 // content hash (pool key)
     mutable std::atomic<std::uint32_t> refs; // 0 → the owner's collector frees it
+
+    bool isInt16() const noexcept { return storage == SampleStorage::Int16; }
+    float sampleAt(int c, std::int64_t i) const noexcept
+    {
+        return isInt16() ? static_cast<float>(ch16[c][i]) * (1.0f / 32768.0f) : ch[c][i];
+    }
 };
 
 void retain(const SampleBuffer*) noexcept;  // RT-safe
@@ -32,14 +46,17 @@ void release(const SampleBuffer*) noexcept; // RT-safe; never frees
 
 // A zero-filled buffer of `frames` × `channels` (1 or 2) at `sampleRate`, refs = 0, contentId = 0; nullptr when
 // out of memory or the size overflows. Non-real-time threads only.
-SampleBuffer* allocateSampleBuffer(std::int64_t frames, int channels, double sampleRate) noexcept;
+SampleBuffer* allocateSampleBuffer(std::int64_t frames, int channels, double sampleRate,
+                                   SampleStorage storage = SampleStorage::Float32) noexcept;
 // The writable channel c of a buffer this module allocated (before it is published).
 float* writableChannel(SampleBuffer* buffer, int c) noexcept;
+std::int16_t* writableChannel16(SampleBuffer* buffer, int c) noexcept;
 // Frees a buffer from allocateSampleBuffer (nullptr is ignored). Precondition: refs == 0, no reader left.
 void freeSampleBuffer(const SampleBuffer* buffer) noexcept;
 // Bytes the allocation holds (the memory meter counts these).
 std::size_t sampleBufferBytes(const SampleBuffer* buffer) noexcept;
-std::size_t sampleBufferBytesFor(std::int64_t frames, int channels) noexcept;
+std::size_t sampleBufferBytesFor(std::int64_t frames, int channels,
+                                 SampleStorage storage = SampleStorage::Float32) noexcept;
 
 // Number of releases (process-wide) that brought a count to 0. Monotonic; collectors compare it with the value of
 // their last sweep.

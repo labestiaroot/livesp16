@@ -52,18 +52,26 @@ void wrapLoop(Head& h) noexcept
     }
 }
 
-// m frames read at direction-normalised position d into out[c] + offset.
-void readAt(const Head& h, Fixed d, float* const out[2], int offset, int m) noexcept
+void sinc16CheckedFor(const float* const* src, int ch, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                      float* const* dst, int m) noexcept
 {
-    const Fixed pos = h.dir > 0 ? d : -d;
-    const Fixed step = h.dir > 0 ? h.step : -h.step;
-    const int ch = channelsOf(h);
-    const float* const* src = h.buf->ch;
-    float* o[2] = {out[0] + offset, out[1] + offset};
+    kernels::sinc16Checked(src, ch, srcFrames, pad, pos, step, dst, m);
+}
+
+void sinc16CheckedFor(const std::int16_t* const* src, int ch, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                      float* const* dst, int m) noexcept
+{
+    kernels::sinc16Checked16(src, ch, srcFrames, pad, pos, step, dst, m);
+}
+
+template <typename Sample>
+void readAtWith(const Sample* const* src, const Head& h, Fixed pos, Fixed step, int ch, float* const o[2],
+                int m) noexcept
+{
     switch (h.interp)
     {
         case InterpolatorKind::Sinc16:
-            kernels::sinc16Checked(src, ch, h.buf->frames, SampleBuffer::pad, pos, step, o, m);
+            sinc16CheckedFor(src, ch, h.buf->frames, SampleBuffer::pad, pos, step, o, m);
             break;
         case InterpolatorKind::Linear: kernels::scalar::linear(src, ch, pos, step, o, m); break;
         case InterpolatorKind::Hermite4:
@@ -73,6 +81,19 @@ void readAt(const Head& h, Fixed d, float* const out[2], int offset, int m) noex
                 kernels::hermite4(src, ch, pos, step, o, m);
             break;
     }
+}
+
+// m frames read at direction-normalised position d into out[c] + offset.
+void readAt(const Head& h, Fixed d, float* const out[2], int offset, int m) noexcept
+{
+    const Fixed pos = h.dir > 0 ? d : -d;
+    const Fixed step = h.dir > 0 ? h.step : -h.step;
+    const int ch = channelsOf(h);
+    float* o[2] = {out[0] + offset, out[1] + offset};
+    if (h.buf->isInt16())
+        readAtWith(h.buf->ch16, h, pos, step, ch, o, m);
+    else
+        readAtWith(h.buf->ch, h, pos, step, ch, o, m);
 }
 
 // The seam: outgoing at d, crossfaded into its continuation one loop length earlier (or into silence).

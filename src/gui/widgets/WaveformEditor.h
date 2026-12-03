@@ -38,6 +38,7 @@ struct WaveOverview
     // it is narrower than a frame — not the bins it touches (a column narrower than the finest bin drew that bin's
     // block, and a transient bled into its neighbours).
     const float* const* ch = nullptr;
+    const std::int16_t* const* ch16 = nullptr;
     int channels = 0;
 };
 

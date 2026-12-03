@@ -52,16 +52,27 @@ inline HermiteWeights hermiteWeights(float x) noexcept
 namespace scalar
 {
 void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept;
+void hermite4(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+              int frames) noexcept;
 void linear(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept;
+void linear(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+            int frames) noexcept;
 } // namespace scalar
 
 // base::simd: four frames at a time, bit for bit the scalar reference.
 namespace vector
 {
 void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept;
+void hermite4(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+              int frames) noexcept;
 } // namespace vector
 
 inline void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+                     int frames) noexcept
+{
+    vector::hermite4(src, channels, pos, step, dst, frames);
+}
+inline void hermite4(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
                      int frames) noexcept
 {
     vector::hermite4(src, channels, pos, step, dst, frames);
@@ -70,13 +81,21 @@ inline void hermite4(const float* const* src, int channels, Fixed pos, Fixed ste
 // dst[c][k] = src[c][index + k] (direction +1) or src[c][index − k] (direction −1).
 void copy(const float* const* src, int channels, std::int64_t index, int direction, float* const* dst,
           int frames) noexcept;
+void copy(const std::int16_t* const* src, int channels, std::int64_t index, int direction, float* const* dst,
+          int frames) noexcept;
 
 // Checked variants: srcFrames frames plus `pad` readable frames on each side; taps beyond read as zero.
 void hermite4Checked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
                      float* const* dst, int frames) noexcept;
+void hermite4Checked16(const std::int16_t* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos,
+                       Fixed step, float* const* dst, int frames) noexcept;
 void linearChecked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
                    float* const* dst, int frames) noexcept;
+void linearChecked16(const std::int16_t* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos,
+                     Fixed step, float* const* dst, int frames) noexcept;
 void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
                    float* const* dst, int frames) noexcept;
+void sinc16Checked16(const std::int16_t* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos,
+                     Fixed step, float* const* dst, int frames) noexcept;
 constexpr int kSincTaps = 16; // taps idx − 7 … idx + 8
 } // namespace engine::voice::kernels

@@ -50,7 +50,7 @@ double maxErrorLsb(const dsp::SampleBuffer& b, const std::vector<std::vector<flo
     double worst = 0;
     for (std::size_t c = 0; c < src.size(); ++c)
         for (std::size_t i = 0; i < src[c].size(); ++i)
-            worst = std::max(worst, std::fabs(static_cast<double>(b.ch[c][i]) -
+            worst = std::max(worst, std::fabs(static_cast<double>(b.sampleAt(c, static_cast<std::int64_t>(i))) -
                                               libtest::quantised(static_cast<double>(src[c][i]), e)) /
                                         lsb);
     return worst;
@@ -166,17 +166,36 @@ TEST_CASE("lib.decoder: buffers are padded with zeros and 16-byte aligned; mono 
             REQUIRE(r.ok());
             const auto& b = *r.value().buffer;
             REQUIRE(b.frames == frames);
-            for (int c = 0; c < 2; ++c)
+            CHECK(b.isInt16());
+            if (b.isInt16())
             {
-                CHECK(reinterpret_cast<std::uintptr_t>(b.ch[c]) % 16 == 0);
-                for (int i = 1; i <= dsp::SampleBuffer::pad; ++i)
+                for (int c = 0; c < 2; ++c)
                 {
-                    CHECK(b.ch[c][-i] == 0.0f);
-                    CHECK(b.ch[c][frames + i - 1] == 0.0f);
+                    CHECK(b.ch[c] == nullptr);
+                    CHECK(reinterpret_cast<std::uintptr_t>(b.ch16[c]) % 16 == 0);
+                    for (int i = 1; i <= dsp::SampleBuffer::pad; ++i)
+                    {
+                        CHECK(b.ch16[c][-i] == 0);
+                        CHECK(b.ch16[c][frames + i - 1] == 0);
+                    }
                 }
+                if (channels == 1)
+                    CHECK(b.ch16[1] == b.ch16[0]);
             }
-            if (channels == 1)
-                CHECK(b.ch[1] == b.ch[0]);
+            else
+            {
+                for (int c = 0; c < 2; ++c)
+                {
+                    CHECK(reinterpret_cast<std::uintptr_t>(b.ch[c]) % 16 == 0);
+                    for (int i = 1; i <= dsp::SampleBuffer::pad; ++i)
+                    {
+                        CHECK(b.ch[c][-i] == 0.0f);
+                        CHECK(b.ch[c][frames + i - 1] == 0.0f);
+                    }
+                }
+                if (channels == 1)
+                    CHECK(b.ch[1] == b.ch[0]);
+            }
             CHECK(b.refs.load() == 0);
         }
 }
@@ -440,9 +459,15 @@ TEST_CASE("lib.decoder: FileSource::AccessHint::Sequential matches Default bit-f
     REQUIRE(bufSeq.channels == bufDef.channels);
     REQUIRE(bufSeq.sampleRate == bufDef.sampleRate);
     CHECK(bufSeq.contentId == bufDef.contentId);
+    REQUIRE(bufSeq.storage == bufDef.storage);
     for (int c = 0; c < bufDef.channels; ++c)
     {
-        CHECK(std::memcmp(bufSeq.ch[c], bufDef.ch[c], static_cast<std::size_t>(bufDef.frames) * sizeof(float)) == 0);
+        if (bufDef.isInt16())
+            CHECK(std::memcmp(bufSeq.ch16[c], bufDef.ch16[c],
+                              static_cast<std::size_t>(bufDef.frames) * sizeof(std::int16_t)) == 0);
+        else
+            CHECK(std::memcmp(bufSeq.ch[c], bufDef.ch[c],
+                              static_cast<std::size_t>(bufDef.frames) * sizeof(float)) == 0);
     }
 
     // releaseCache() executes cleanly and leaves the FileSource usable.

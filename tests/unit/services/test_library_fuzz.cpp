@@ -115,7 +115,7 @@ TEST_CASE("lib.fuzz: 2000 mutated WAV/AIFF/AIFC files never crash the probe or t
             REQUIRE((b.channels == 1 || b.channels == 2));
             for (int c = 0; c < b.channels; ++c)
                 for (std::int64_t k = 0; k < b.frames; ++k)
-                    REQUIRE(std::isfinite(b.ch[c][k]));
+                    REQUIRE(std::isfinite(b.sampleAt(c, k)));
             if (r.value().loopStart)
             {
                 CHECK(*r.value().loopStart >= 0);

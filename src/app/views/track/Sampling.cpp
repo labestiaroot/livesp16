@@ -500,8 +500,12 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                 return false;
             const auto file = freeFile(dir, wanted);
             const bool ok = writeWav(file, b->sampleRate, channels, length, [&](std::int64_t at, int n, float* l, float* r) {
-                std::copy_n(b->ch[0] + start + at, n, l);
-                std::copy_n(b->ch[channels > 1 ? 1 : 0] + start + at, n, r);
+                const int ch1 = channels > 1 ? 1 : 0;
+                for (int i = 0; i < n; ++i)
+                {
+                    l[i] = b->sampleAt(0, start + at + i);
+                    r[i] = b->sampleAt(ch1, start + at + i);
+                }
                 return true;
             });
             if (! ok)
@@ -523,7 +527,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             float peak = 0;
             for (int c = 0; c < channels; ++c)
                 for (std::int64_t i = start; i < start + length; ++i)
-                    peak = std::max(peak, std::abs(b->ch[c][i]));
+                    peak = std::max(peak, std::abs(b->sampleAt(c, i)));
             if (peak <= 0.0f)
                 return false;
             gain = 1.0f / peak;
@@ -542,11 +546,12 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         };
         const auto file = freeFile(dir, stem + (op == Edit::Normalize ? " NORM" : op == Edit::FadeIn ? " FADE IN" : " FADE OUT"));
         const bool ok = writeWav(file, b->sampleRate, channels, b->frames, [&](std::int64_t at, int n, float* l, float* r) {
+            const int ch1 = channels > 1 ? 1 : 0;
             for (int i = 0; i < n; ++i)
             {
                 const float g = rampAt(at + i);
-                l[i] = b->ch[0][at + i] * g;
-                r[i] = b->ch[channels > 1 ? 1 : 0][at + i] * g;
+                l[i] = b->sampleAt(0, at + i) * g;
+                r[i] = b->sampleAt(ch1, at + i) * g;
             }
             return true;
         });

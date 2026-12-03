@@ -8,38 +8,76 @@
 
 namespace engine::voice::kernels
 {
+namespace
+{
+APP_ALWAYS_INLINE float loadSample(float s) noexcept { return s; }
+APP_ALWAYS_INLINE float loadSample(std::int16_t s) noexcept { return static_cast<float>(s) * (1.0f / 32768.0f); }
+
+APP_ALWAYS_INLINE base::simd::F32x4 load4(const float* p) noexcept { return base::simd::F32x4::load(p); }
+APP_ALWAYS_INLINE base::simd::F32x4 load4(const std::int16_t* p) noexcept { return base::simd::F32x4::loadS16(p); }
+} // namespace
+
 namespace scalar
 {
-void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+namespace
+{
+template <typename Sample>
+void hermite4Impl(const Sample* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+                  int frames) noexcept
 {
     for (int c = 0; c < channels; ++c)
     {
-        const float* s = src[c];
+        const Sample* s = src[c];
         float* d = dst[c];
         Fixed p = pos;
         for (int k = 0; k < frames; ++k, p += step)
         {
-            const float* t = s + indexOf(p) - 1;
+            const Sample* t = s + indexOf(p) - 1;
             const HermiteWeights w = hermiteWeights(fractionOf(p));
-            d[k] = t[0] * w.wm1 + t[1] * w.w0 + t[2] * w.w1 + t[3] * w.w2;
+            d[k] = loadSample(t[0]) * w.wm1 + loadSample(t[1]) * w.w0 + loadSample(t[2]) * w.w1 +
+                   loadSample(t[3]) * w.w2;
         }
     }
 }
 
-void linear(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+template <typename Sample>
+void linearImpl(const Sample* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
 {
     for (int c = 0; c < channels; ++c)
     {
-        const float* s = src[c];
+        const Sample* s = src[c];
         float* d = dst[c];
         Fixed p = pos;
         for (int k = 0; k < frames; ++k, p += step)
         {
-            const float* t = s + indexOf(p);
+            const Sample* t = s + indexOf(p);
             const float x = fractionOf(p);
-            d[k] = t[0] + x * (t[1] - t[0]);
+            const float a = loadSample(t[0]), b = loadSample(t[1]);
+            d[k] = a + x * (b - a);
         }
     }
+}
+} // namespace
+
+void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+{
+    hermite4Impl(src, channels, pos, step, dst, frames);
+}
+
+void hermite4(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+              int frames) noexcept
+{
+    hermite4Impl(src, channels, pos, step, dst, frames);
+}
+
+void linear(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+{
+    linearImpl(src, channels, pos, step, dst, frames);
+}
+
+void linear(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+{
+    linearImpl(src, channels, pos, step, dst, frames);
 }
 } // namespace scalar
 
@@ -51,22 +89,23 @@ using base::simd::F32x4;
 
 // One channel's 4 output frames: rows a…d are the taps of frames 0…3; transposed, row m holds tap m of every frame.
 // Summed in the scalar reference's order: ((t0·wm1 + t1·w0) + t2·w1) + t3·w2.
-APP_ALWAYS_INLINE F32x4 hermiteGroup(const float* s, const std::int64_t (&i)[4], F32x4 wm1, F32x4 w0, F32x4 w1,
+template <typename Sample>
+APP_ALWAYS_INLINE F32x4 hermiteGroup(const Sample* s, const std::int64_t (&i)[4], F32x4 wm1, F32x4 w0, F32x4 w1,
                                      F32x4 w2) noexcept
 {
-    F32x4 t0 = F32x4::load(s + i[0] - 1), t1 = F32x4::load(s + i[1] - 1);
-    F32x4 t2 = F32x4::load(s + i[2] - 1), t3 = F32x4::load(s + i[3] - 1);
+    F32x4 t0 = load4(s + i[0] - 1), t1 = load4(s + i[1] - 1);
+    F32x4 t2 = load4(s + i[2] - 1), t3 = load4(s + i[3] - 1);
     base::simd::transpose4(t0, t1, t2, t3);
     return t0 * wm1 + t1 * w0 + t2 * w1 + t3 * w2;
 }
 
-template <int Channels>
-void hermiteBody(const float* const* src, Fixed& pos, Fixed step, float* const* dst, int groups) noexcept
+template <int Channels, typename Sample>
+void hermiteBody(const Sample* const* src, Fixed& pos, Fixed step, float* const* dst, int groups) noexcept
 {
     const F32x4 half = F32x4::splat(0.5f), one = F32x4::splat(1.0f), two = F32x4::splat(2.0f);
     const F32x4 oneHalf = F32x4::splat(1.5f), twoHalf = F32x4::splat(2.5f);
-    const float* s0 = src[0];
-    const float* s1 = Channels == 2 ? src[1] : nullptr;
+    const Sample* s0 = src[0];
+    const Sample* s1 = Channels == 2 ? src[1] : nullptr;
     float* d0 = dst[0];
     float* d1 = Channels == 2 ? dst[1] : nullptr;
     Fixed p = pos;
@@ -88,9 +127,10 @@ void hermiteBody(const float* const* src, Fixed& pos, Fixed step, float* const* 
     }
     pos = p;
 }
-} // namespace
 
-void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+template <typename Sample>
+void hermite4VecImpl(const Sample* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+                     int frames) noexcept
 {
     const int groups = frames / 4;
     Fixed p = pos;
@@ -104,6 +144,18 @@ void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, floa
         float* tail[2] = {dst[0] + done, channels == 2 ? dst[1] + done : nullptr};
         scalar::hermite4(src, channels, p, step, tail, frames - done);
     }
+}
+} // namespace
+
+void hermite4(const float* const* src, int channels, Fixed pos, Fixed step, float* const* dst, int frames) noexcept
+{
+    hermite4VecImpl(src, channels, pos, step, dst, frames);
+}
+
+void hermite4(const std::int16_t* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
+              int frames) noexcept
+{
+    hermite4VecImpl(src, channels, pos, step, dst, frames);
 }
 } // namespace vector
 
@@ -126,6 +178,31 @@ void copy(const float* const* src, int channels, std::int64_t index, int directi
             base::simd::swapHalves(base::simd::swapPairs(base::simd::F32x4::load(s - k - 3))).store(d + k);
         for (; k < frames; ++k)
             d[k] = s[-k];
+    }
+}
+
+void copy(const std::int16_t* const* src, int channels, std::int64_t index, int direction, float* const* dst,
+          int frames) noexcept
+{
+    if (frames <= 0)
+        return;
+    for (int c = 0; c < channels; ++c)
+    {
+        const std::int16_t* s = src[c] + index;
+        float* d = dst[c];
+        int k = 0;
+        if (direction > 0)
+        {
+            for (; k + 4 <= frames; k += 4)
+                base::simd::F32x4::loadS16(s + k).store(d + k);
+            for (; k < frames; ++k)
+                d[k] = loadSample(s[k]);
+            continue;
+        }
+        for (; k + 4 <= frames; k += 4) // [s−k−3 … s−k] reversed
+            base::simd::swapHalves(base::simd::swapPairs(base::simd::F32x4::loadS16(s - k - 3))).store(d + k);
+        for (; k < frames; ++k)
+            d[k] = loadSample(s[-k]);
     }
 }
 
@@ -168,14 +245,15 @@ void splitRuns(std::int64_t srcFrames, int pad, int lo, int hi, Fixed pos, Fixed
     }
 }
 
-inline float tapAt(const float* s, std::int64_t i, std::int64_t srcFrames, int pad) noexcept
+template <typename Sample>
+inline float tapAt(const Sample* s, std::int64_t i, std::int64_t srcFrames, int pad) noexcept
 {
-    return i >= -pad && i < srcFrames + pad ? s[i] : 0.0f;
+    return i >= -pad && i < srcFrames + pad ? loadSample(s[i]) : 0.0f;
 }
-} // namespace
 
-void hermite4Checked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
-                     float* const* dst, int frames) noexcept
+template <typename Sample>
+void hermite4CheckedImpl(const Sample* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                         float* const* dst, int frames) noexcept
 {
     splitRuns(
         srcFrames, pad, -1, 2, pos, step, frames,
@@ -192,8 +270,9 @@ void hermite4Checked(const float* const* src, int channels, std::int64_t srcFram
         });
 }
 
-void linearChecked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
-                   float* const* dst, int frames) noexcept
+template <typename Sample>
+void linearCheckedImpl(const Sample* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                       float* const* dst, int frames) noexcept
 {
     splitRuns(
         srcFrames, pad, 0, 1, pos, step, frames,
@@ -210,6 +289,31 @@ void linearChecked(const float* const* src, int channels, std::int64_t srcFrames
                 dst[c][k] = a + x * (b - a);
             }
         });
+}
+} // namespace
+
+void hermite4Checked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                     float* const* dst, int frames) noexcept
+{
+    hermite4CheckedImpl(src, channels, srcFrames, pad, pos, step, dst, frames);
+}
+
+void hermite4Checked16(const std::int16_t* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos,
+                       Fixed step, float* const* dst, int frames) noexcept
+{
+    hermite4CheckedImpl(src, channels, srcFrames, pad, pos, step, dst, frames);
+}
+
+void linearChecked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                   float* const* dst, int frames) noexcept
+{
+    linearCheckedImpl(src, channels, srcFrames, pad, pos, step, dst, frames);
+}
+
+void linearChecked16(const std::int16_t* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos,
+                     Fixed step, float* const* dst, int frames) noexcept
+{
+    linearCheckedImpl(src, channels, srcFrames, pad, pos, step, dst, frames);
 }
 namespace
 {
@@ -274,17 +378,18 @@ int sincBand(Fixed step) noexcept
 }
 
 // One output sample: taps t[0 … 15] = src[idx − 7 … idx + 8], coefficients interpolated between two phases.
-inline float sincDot(const float* t, const float* c0, const float* c1, float f) noexcept
+template <typename Tap>
+inline float sincDot(const Tap* t, const float* c0, const float* c1, float f) noexcept
 {
     float acc = 0.0f;
     for (int j = 0; j < kSincTaps; ++j)
-        acc += t[j] * (c0[j] + f * (c1[j] - c0[j]));
+        acc += loadSample(t[j]) * (c0[j] + f * (c1[j] - c0[j]));
     return acc;
 }
-} // namespace
 
-void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
-                   float* const* dst, int frames) noexcept
+template <typename Sample>
+void sinc16CheckedImpl(const Sample* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                       float* const* dst, int frames) noexcept
 {
     const auto& table = gSinc.coef[sincBand(step)];
     constexpr int lo = -(kSincTaps / 2 - 1), hi = kSincTaps / 2;
@@ -319,5 +424,18 @@ void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames
                 dst[c][k] = sincDot(t, table[ph], table[ph + 1], f);
             }
         });
+}
+} // namespace
+
+void sinc16Checked(const float* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
+                   float* const* dst, int frames) noexcept
+{
+    sinc16CheckedImpl(src, channels, srcFrames, pad, pos, step, dst, frames);
+}
+
+void sinc16Checked16(const std::int16_t* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos,
+                     Fixed step, float* const* dst, int frames) noexcept
+{
+    sinc16CheckedImpl(src, channels, srcFrames, pad, pos, step, dst, frames);
 }
 } // namespace engine::voice::kernels

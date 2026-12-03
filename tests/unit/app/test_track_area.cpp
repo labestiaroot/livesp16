@@ -617,16 +617,16 @@ TEST_CASE("track area: SAMPLING's EDIT normalizes / fades the selection and save
     REQUIRE(buf != nullptr);
     float peak = 0;
     for (std::int64_t i = 1000; i < 3000; ++i)
-        peak = std::max(peak, std::abs(buf->ch[0][i]));
+        peak = std::max(peak, std::abs(buf->sampleAt(0, i)));
     CHECK(peak == Catch::Approx(1.0f).margin(1e-3));
-    CHECK(std::abs(buf->ch[0][3100]) < 0.3f); // outside the selection: untouched (the tone peaks at 8000 / 32768)
+    CHECK(std::abs(buf->sampleAt(0, 3100)) < 0.3f); // outside the selection: untouched (the tone peaks at 8000 / 32768)
 
     REQUIRE(a.cmd("sampling.fadeIn", 1, 0));
     samples.workers().drain();
     samples.frame();
     buf = samples.tracks().current(base::SceneIndex {0}, base::TrackIndex {1});
     REQUIRE(buf != nullptr);
-    CHECK(std::abs(buf->ch[0][1000]) < 1e-3f);
+    CHECK(std::abs(buf->sampleAt(0, 1000)) < 1e-3f);
 
     REQUIRE(a.cmd("sampling.saveSelection.my take", 1, 0, 1)); // SAVE & REPLACE
     samples.workers().drain();

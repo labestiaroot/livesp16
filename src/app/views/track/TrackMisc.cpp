@@ -96,7 +96,8 @@ struct MiscPart
             auto& w = overviews[i];
             w.levels = lv;
             w.frames = b->frames;
-            w.ch = b->ch;
+            w.ch = b->isInt16() ? nullptr : b->ch;
+            w.ch16 = b->isInt16() ? b->ch16 : nullptr;
             w.channels = b->channels;
             v.overview = &w;
             v.frames = b->frames;

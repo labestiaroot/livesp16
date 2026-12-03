@@ -371,6 +371,60 @@ void s16le(const unsigned char* src, int srcChannels, std::int64_t frames, float
         r[i] = static_cast<float>(v[1]) * k;
     }
 }
+void s16leTo16(const unsigned char* src, int srcChannels, std::int64_t frames, std::int16_t* const* out,
+               int outChannels) noexcept
+{
+    if (srcChannels == 1)
+    {
+        std::int16_t* d = out[0];
+        for (std::int64_t i = 0; i < frames; ++i)
+        {
+            std::int16_t v;
+            std::memcpy(&v, src + 2 * i, 2);
+            d[i] = v;
+        }
+        return;
+    }
+    std::int16_t* l = out[0];
+    std::int16_t* r = outChannels > 1 ? out[1] : nullptr;
+    for (std::int64_t i = 0; i < frames; ++i)
+    {
+        std::int16_t v[2];
+        std::memcpy(v, src + 4 * i, 4);
+        l[i] = v[0];
+        if (r != nullptr)
+            r[i] = v[1];
+    }
+}
+
+template <typename Load>
+void convert16With(const unsigned char* src, int bps, int srcChannels, std::int64_t frames, std::int16_t* const* out,
+                   int outChannels, Load load) noexcept
+{
+    const int frameBytes = bps * srcChannels;
+    if (srcChannels <= 2)
+    {
+        for (int c = 0; c < outChannels; ++c)
+        {
+            std::int16_t* dst = out[c];
+            const unsigned char* p = src + c * bps;
+            for (std::int64_t i = 0; i < frames; ++i, p += frameBytes)
+                dst[i] = load(p);
+        }
+        return;
+    }
+    const int evens = (srcChannels + 1) / 2, odds = srcChannels / 2;
+    for (std::int64_t i = 0; i < frames; ++i)
+    {
+        const unsigned char* p = src + i * frameBytes;
+        std::int32_t l = 0, r = 0;
+        for (int c = 0; c < srcChannels; ++c, p += bps)
+            (c % 2 == 0 ? l : r) += load(p);
+        out[0][i] = static_cast<std::int16_t>(l / evens);
+        if (outChannels > 1)
+            out[1][i] = static_cast<std::int16_t>(r / odds);
+    }
+}
 #if defined(__unix__) || defined(__linux__) // lint-ok: POSIX pread helper
 std::size_t preadAll(int fd, void* dst, std::size_t n, std::int64_t offset) noexcept
 {
@@ -618,6 +672,30 @@ void convertPcm(const unsigned char* src, PcmEncoding enc, bool be, int srcChann
                                                              d, -static_cast<double>(kMaxFloatSample), static_cast<double>(kMaxFloatSample)))
                                                        : 0.0f;
                            });
+    }
+}
+
+void convertPcm16(const unsigned char* src, PcmEncoding enc, bool be, int srcChannels, std::int64_t frames,
+                  std::int16_t* const* out, int outChannels) noexcept
+{
+    if (frames <= 0 || srcChannels < 1 || outChannels < 1)
+        return;
+    const int bps = bytesPerSample(enc);
+    if (enc == PcmEncoding::S16 && ! be && srcChannels <= 2)
+        return s16leTo16(src, srcChannels, frames, out, outChannels);
+    switch (enc)
+    {
+    case PcmEncoding::U8:
+        return convert16With(src, bps, srcChannels, frames, out, outChannels, [](const unsigned char* p)
+                             { return static_cast<std::int16_t>((static_cast<int>(p[0]) - 128) * 256); });
+    case PcmEncoding::S8:
+        return convert16With(src, bps, srcChannels, frames, out, outChannels, [](const unsigned char* p)
+                             { return static_cast<std::int16_t>(static_cast<int>(static_cast<std::int8_t>(p[0])) * 256); });
+    case PcmEncoding::S16:
+        return convert16With(src, bps, srcChannels, frames, out, outChannels,
+                             [be](const unsigned char* p)
+                             { return static_cast<std::int16_t>(be ? be16(p) : le16(p)); });
+    default: break;
     }
 }
 } // namespace services::library
