@@ -183,17 +183,26 @@ void MidiStage::realtime(const DueEvent& d) noexcept
             follower_.clearPosition();
             tr.command(TransportCmd {TransportCmd::Stop, 0.0});
             return;
-        case 0xF2: // Song Position Pointer (sixteenths)
+        case 0xF2: // Song Position Pointer (14-bit MIDI beats = sixteenths, 6 MIDI clocks per beat)
         {
             if (! in_[static_cast<std::size_t>(Enable::SongPosition)] || ! fromSync)
                 return;
-            const int pos16 = (e.bytes[1] & 127) | ((e.bytes[2] & 127) << 7);
-            const double q = pos16 / 4.0;
+            const int sppBeats = decodeSongPositionBeats(e.bytes[1], e.bytes[2]);
+            const double q = songPositionBeatsToPpq(sppBeats);
+            if (engine_->arranger().engaged())
+                engine_->arranger().locate16th(sppBeats);
             if (tr.playing() || tr.preCount())
             {
-                // Honoured while playing (plan §9.3; v1 ignored it): the next tick is there, the correction jumps.
+                // Honoured while playing (plan §9.3; v1 ignored it): when clock-following, the next tick carries the new
+                // position so correction() jumps; when internal/grid-synced and playing, locate immediately.
                 if (following_)
+                {
+                    if (pendingStart_ != Pending::None)
+                        startPpq_ = q;
                     follower_.setNextTickPosition(q);
+                }
+                else if (! tr.preCount())
+                    tr.command(TransportCmd {TransportCmd::Locate, q});
                 return;
             }
             tr.command(TransportCmd {TransportCmd::Locate, q});

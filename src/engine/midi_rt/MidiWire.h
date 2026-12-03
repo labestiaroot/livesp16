@@ -35,6 +35,17 @@ struct MidiInEvent
     std::array<std::uint8_t, 3> bytes {};
 };
 
+// Standard MIDI 1.0 Song Position Pointer (0xF2 lsb msb): 14-bit count of MIDI beats (1 beat = 6 clocks = 1/16th).
+constexpr int decodeSongPositionBeats(std::uint8_t lsb, std::uint8_t msb) noexcept
+{
+    return static_cast<int>(lsb & 0x7Fu) | (static_cast<int>(msb & 0x7Fu) << 7);
+}
+
+constexpr double songPositionBeatsToPpq(int sppBeats) noexcept
+{
+    return sppBeats > 0 ? static_cast<double>(sppBeats) * 0.25 : 0.0;
+}
+
 // Ordering class at equal deadlines (plan §9.2): realtime < system < channel.
 enum class OutClass : std::uint8_t { Realtime, System, Channel };
 

@@ -3,6 +3,7 @@
 #include "app/EngineHost.h"
 #include "app/SettingsValues.h"
 #include "base/Log.h"
+#include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
 #include "engine/midi_rt/MidiStage.h"
 #include "hal/Midi.h"
@@ -46,6 +47,7 @@ bool operator== (const MidiHost::Config& a, const MidiHost::Config& b) noexcept
            a.clockLoss == b.clockLoss && a.clockWhileStopped == b.clockWhileStopped &&
            sameRouting(a.routing, b.routing, a.own, b.own) && a.portIn == b.portIn && a.offsetNs == b.offsetNs &&
            a.tap == b.tap && a.pdjl == b.pdjl && a.pdjlMaster == b.pdjlMaster && a.pdjlMode == b.pdjlMode &&
+           a.pdjlAllowAllPlayers == b.pdjlAllowAllPlayers &&
            a.audioSync == b.audioSync && a.audioOffsetMs == b.audioOffsetMs && a.audioSource == b.audioSource;
 }
 
@@ -230,6 +232,7 @@ MidiHost::Config MidiHost::wanted() const
     c.clockWhileStopped = intOf(settings_, "midi.clockWhileStopped") != 0;
     c.pdjlMaster = intOf(settings_, "pdjl.master");
     c.pdjlMode = intOf(settings_, "pdjl.syncMode");
+    c.pdjlAllowAllPlayers = intOf(settings_, domain::system::kPdjlAllowAllPlayersKey) != 0;
 
     // MIDI OUT MODE (A.2): DIN and USB by the manual's table, the further ports carry the unit's output and merge or
     // THRU the DIN (A) or USB (B) input as their PORT MODE says.
@@ -319,6 +322,7 @@ void MidiHost::apply(const Config& c)
     // PRO DJ LINK: the listener runs while it is the sync source.
     pdjl_->setMaster(static_cast<pdjl::MasterChoice>(std::clamp(c.pdjlMaster, 0, 4)));
     pdjl_->setMode(static_cast<mrt::BeatGrid::Mode>(std::clamp(c.pdjlMode, 0, 2)));
+    pdjl_->setAllowAllPlayers(c.pdjlAllowAllPlayers);
     if (c.pdjl && ! pdjl_->running() && (all || ! old.pdjl)) // a failed start is tried again when chosen again
     {
         if (auto r = pdjl_->start(); ! r)

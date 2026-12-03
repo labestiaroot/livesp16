@@ -3,9 +3,13 @@
 
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #include <cerrno>
+
+static_assert(S_IFMT == 0170000u && S_IFCHR == 0020000u, "POSIX st_mode char-device mask mismatch");
 
 namespace platform::imx6::io
 {
@@ -32,10 +36,34 @@ int dinRealtimeCode(std::uint8_t status) noexcept
     }
 }
 
-int dinIoctlSubmit(int fd, std::uint32_t* code) noexcept { return ::ioctl(fd, kDinRealtimeIoctl, code); }
+bool verifyDinMidiFd(int fd) noexcept
+{
+    if (fd < 0)
+        return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0)
+        return false;
+    return isDinMidiCharDevice(static_cast<unsigned>(st.st_mode), static_cast<unsigned>(major(st.st_rdev)),
+                               static_cast<unsigned>(minor(st.st_rdev)));
+}
+
+int dinIoctlSubmit(int fd, std::uint32_t* code) noexcept
+{
+    if (! verifyDinMidiFd(fd))
+    {
+        errno = ENODEV;
+        return -1;
+    }
+    return ::ioctl(fd, kDinRealtimeIoctl, code);
+}
 
 QueueResult queueDinRealtime(int fd, int code, QueueSubmit submit) noexcept
 {
+    if (submit == nullptr)
+    {
+        errno = EINVAL;
+        return QueueResult::Disable;
+    }
     auto request = static_cast<std::uint32_t>(code);
     for (int attempt = 0; attempt < 8; ++attempt)
     {
@@ -49,6 +77,16 @@ QueueResult queueDinRealtime(int fd, int code, QueueSubmit submit) noexcept
         return QueueResult::Disable;
     }
     return QueueResult::RawThisTime;
+}
+
+QueueResult queueDinRealtimeVerified(int fd, int code, QueueSubmit submit, FdVerify verify) noexcept
+{
+    if (verify != nullptr && ! verify(fd))
+    {
+        errno = ENODEV;
+        return QueueResult::Disable;
+    }
+    return queueDinRealtime(fd, code, submit);
 }
 
 bool setDinHardwareThru(bool on, const char* path) noexcept

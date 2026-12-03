@@ -56,6 +56,8 @@ public:
     void setMode(engine::midi_rt::BeatGrid::Mode m) noexcept { mode_ = m; }
     void setLatencyNs(std::int64_t ns) noexcept { latencyNs_ = ns; }
     void setCompatible(std::span<const std::string_view> models) noexcept { compatible_ = models; }
+    void setAllowAllPlayers(bool on) noexcept { allowAllPlayers_ = on; }
+    bool allowAllPlayers() const noexcept { return allowAllPlayers_; }
 
     // A packet received at `arrivalNs`; true when the grid changed (publish it).
     bool onPacket(const Packet& p, std::int64_t arrivalNs) noexcept;
@@ -78,6 +80,7 @@ private:
     engine::midi_rt::BeatGrid::Mode mode_ = engine::midi_rt::BeatGrid::Bar;
     std::int64_t latencyNs_ = 0;
     std::span<const std::string_view> compatible_ = defaultCompatible();
+    bool allowAllPlayers_ = false;
     std::array<Device, kMaxDevices> devices_ {};
     int count_ = 0;
     int master_ = 0;
@@ -111,6 +114,8 @@ public:
         mode_.store(static_cast<std::uint8_t>(m), std::memory_order_relaxed);
     }
     void setLatencyNs(std::int64_t ns) noexcept { latency_.store(ns, std::memory_order_relaxed); }
+    void setAllowAllPlayers(bool on) noexcept { allowAllPlayers_.store(on, std::memory_order_relaxed); }
+    bool allowAllPlayers() const noexcept { return allowAllPlayers_.load(std::memory_order_relaxed); }
 
     int followedMaster() const noexcept { return followed_.load(std::memory_order_relaxed); } // 0 = none
     std::uint64_t packets() const noexcept { return packets_.load(std::memory_order_relaxed); }
@@ -127,6 +132,7 @@ private:
     std::array<std::uint16_t, 3> bound_ {};
     std::atomic<std::uint8_t> master_ {0}, mode_ {static_cast<std::uint8_t>(engine::midi_rt::BeatGrid::Bar)};
     std::atomic<std::int64_t> latency_ {0};
+    std::atomic<bool> allowAllPlayers_ {false};
     std::atomic<int> followed_ {0};
     std::atomic<std::uint64_t> packets_ {0};
 };

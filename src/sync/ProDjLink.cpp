@@ -70,7 +70,7 @@ Device* ProDjLinkFollower::upsert(const Packet& p, std::int64_t at) noexcept
 
 bool ProDjLinkFollower::autoAvailable() const noexcept
 {
-    if (compatible_.empty())
+    if (allowAllPlayers_ || compatible_.empty())
         return true;
     for (int i = 0; i < count_; ++i)
     {
@@ -237,6 +237,7 @@ void ProDjLinkListener::loop(std::array<base::os::UdpSocket, 3>& sockets) noexce
         f.setMaster(static_cast<MasterChoice>(master_.load(std::memory_order_relaxed)));
         f.setMode(static_cast<engine::midi_rt::BeatGrid::Mode>(mode_.load(std::memory_order_relaxed)));
         f.setLatencyNs(latency_.load(std::memory_order_relaxed));
+        f.setAllowAllPlayers(allowAllPlayers_.load(std::memory_order_relaxed));
     };
     const auto publish = [&]
     {

@@ -45,6 +45,22 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
         }();
         return &kHwLimiter;
     }
+    if (key == domain::system::kPdjlAllowAllPlayersKey)
+    {
+        static const utility::Setting kPdjlAllowAll = []
+        {
+            utility::Setting s {};
+            s.key = domain::system::kPdjlAllowAllPlayersKey;
+            s.column.label = "ALLOW ALL PLAYERS";
+            s.column.kind = gui::ColumnSpec::Kind::Bool;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn;
+            s.defaultValue = domain::system::kPdjlAllowAllPlayersDefault ? 1.0f : 0.0f;
+            return s;
+        }();
+        return &kPdjlAllowAll;
+    }
     return nullptr;
 }
 

@@ -36,6 +36,14 @@ inline constexpr int kDinBytesPerSecond = 3125;
 inline constexpr const char* kDinMidiDevice = "/dev/din_midi";
 inline constexpr const char* kMidiThroughPath = "/proc/midi_through";
 inline constexpr unsigned long kDinRealtimeIoctl = 0x40047000UL; // _IOW('p', 0, __u32)
+inline constexpr unsigned kDinMidiMajor = 155u, kDinMidiMinor = 0u;
+
+// Pure host-testable check for /dev/din_midi (char device 155:0) to prevent 0x40047000UL collision with 156:0 char devices.
+constexpr bool isDinMidiCharDevice(unsigned mode, unsigned majorNum, unsigned minorNum) noexcept
+{
+    return (mode & 0170000u) == 0020000u && majorNum == kDinMidiMajor && minorNum == kDinMidiMinor;
+}
+bool verifyDinMidiFd(int fd) noexcept;
 
 // The /dev/din_midi code of a real-time status byte (F8 0, FA 1, FB 2, FC 3, FE 4, FF 5); −1 = not one it takes.
 int dinRealtimeCode(std::uint8_t status) noexcept;
@@ -50,8 +58,11 @@ enum class QueueResult : std::uint8_t
     Disable
 };
 using QueueSubmit = int (*)(int fd, std::uint32_t* code) noexcept;
+using FdVerify = bool (*)(int fd) noexcept;
 int dinIoctlSubmit(int fd, std::uint32_t* code) noexcept;
 QueueResult queueDinRealtime(int fd, int code, QueueSubmit submit = &dinIoctlSubmit) noexcept;
+QueueResult queueDinRealtimeVerified(int fd, int code, QueueSubmit submit = &dinIoctlSubmit,
+                                     FdVerify verify = &verifyDinMidiFd) noexcept;
 
 // Writes '1' (hardware THRU) or '0' (the socket is UART2's) to `path`; false when it cannot.
 bool setDinHardwareThru(bool on, const char* path = kMidiThroughPath) noexcept;

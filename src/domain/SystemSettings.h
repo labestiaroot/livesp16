@@ -69,4 +69,7 @@ bool setProjectSetting(edit::CommandBus& bus, std::string_view key, unsigned sco
 // DWX3865 IC5202 analog input limiter (GPIO 134 LMT_xOFF/ON): stock firmware starts with limiter ON (1).
 inline constexpr std::string_view kHwLimiterKey = "audio.hwLimiter";
 inline constexpr bool kHwLimiterDefault = true;
+// PRO DJ LINK flexible compatibility: accept any valid player (outside kCompatible[]) in AUTO master selection.
+inline constexpr std::string_view kPdjlAllowAllPlayersKey = "pdjl.allowAllPlayers";
+inline constexpr bool kPdjlAllowAllPlayersDefault = false;
 } // namespace domain::system
