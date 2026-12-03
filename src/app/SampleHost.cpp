@@ -4,6 +4,7 @@
 #include "base/Limits.h"
 #include "base/Log.h"
 #include "domain/SliceEdits.h"
+#include "dsp/SampleBuffer.h"
 #include "engine/bridge/EngineBridge.h"
 
 #include <algorithm>
@@ -17,7 +18,8 @@ SampleHost::SampleHost(const base::threads::ThreadMap& threads, std::filesystem:
     : library_(std::move(library)), bundle_(std::move(bundle)),
       sliceSettings_(static_cast<std::size_t>(base::kScenes * base::kTracks)),
       slicesSent_(static_cast<std::size_t>(base::kScenes * base::kTracks)),
-      slicesValid_(static_cast<std::size_t>(base::kScenes * base::kTracks), false)
+      slicesValid_(static_cast<std::size_t>(base::kScenes * base::kTracks), false),
+      liveOverrides_(static_cast<std::size_t>(base::kScenes * base::kTracks))
 {
     workers_ = std::make_unique<lib::Workers>(threads);
     streamer_ = std::make_unique<lib::DiskStreamer>(threads);
@@ -42,6 +44,9 @@ SampleHost::~SampleHost()
     tracks_.reset();  // the slots' references back to the pool, then the pool frees what nobody holds
     pool_.reset();
     workers_.reset();
+    for (const auto* b : ownedLiveBuffers_)
+        if (b != nullptr && b->refs.load(std::memory_order_acquire) == 0)
+            dsp::freeSampleBuffer(b);
 }
 
 void SampleHost::attach(EngineHost& engine)
@@ -49,6 +54,8 @@ void SampleHost::attach(EngineHost& engine)
     engine_ = &engine;
     tracks_->onInstalled = [this](base::SceneIndex s, base::TrackIndex t, const dsp::SampleBuffer* buffer)
     {
+        const auto at = static_cast<std::size_t>(s.value() * base::kTracks + t.value());
+        liveOverrides_[at].reset();
         if (engine_ != nullptr && ! engine_->bridge().installSample(s.value(), t.value(), buffer))
             APP_LOG_WARN("samples", "scene %d track %d: the engine's queue is full, the sample waits for a re-sync",
                          s.value() + 1, t.value() + 1);
@@ -87,7 +94,7 @@ void SampleHost::installSlices(int scene, int track)
     scene &= base::kScenes - 1;
     track &= base::kTracks - 1;
     const auto at = static_cast<std::size_t>(scene * base::kTracks + track);
-    const auto* buffer = tracks_->current(base::SceneIndex(scene), base::TrackIndex(track));
+    const auto* buffer = currentSample(scene, track);
     const auto table = domain::slice::buildTable(sliceSettings_[at], buffer != nullptr ? buffer->frames : 0);
     if (slicesValid_[at] && slicesSent_[at].slices == table.slices && slicesSent_[at].window == table.window &&
         slicesSent_[at].frames == table.frames && slicesSent_[at].points == table.points)
@@ -102,9 +109,62 @@ void SampleHost::installSlices(int scene, int track)
     slicesValid_[at] = true;
 }
 
+void SampleHost::installLiveBuffer(int scene, int track, const dsp::SampleBuffer* buffer)
+{
+    scene &= base::kScenes - 1;
+    track &= base::kTracks - 1;
+    const auto at = static_cast<std::size_t>(scene * base::kTracks + track);
+    liveOverrides_[at] = lib::SampleHandle::retain(buffer);
+    if (engine_ != nullptr)
+    {
+        if (! engine_->bridge().installSample(scene, track, buffer))
+            APP_LOG_WARN("samples", "scene %d track %d: the engine's queue is full, live buffer waits", scene + 1,
+                         track + 1);
+        installSlices(scene, track);
+    }
+}
+
+void SampleHost::adoptAndInstallLiveBuffer(int scene, int track, dsp::SampleBuffer* buffer)
+{
+    if (buffer == nullptr)
+        return;
+    ownedLiveBuffers_.push_back(buffer);
+    installLiveBuffer(scene, track, buffer);
+}
+
+void SampleHost::clearLiveBuffer(int scene, int track)
+{
+    scene &= base::kScenes - 1;
+    track &= base::kTracks - 1;
+    const auto at = static_cast<std::size_t>(scene * base::kTracks + track);
+    if (! liveOverrides_[at])
+        return;
+    liveOverrides_[at].reset();
+    if (engine_ != nullptr)
+    {
+        const auto* fallback = tracks_->current(base::SceneIndex(scene), base::TrackIndex(track));
+        if (! engine_->bridge().installSample(scene, track, fallback))
+            APP_LOG_WARN("samples", "scene %d track %d: the engine's queue is full, fallback waits", scene + 1,
+                         track + 1);
+        installSlices(scene, track);
+    }
+}
+
+const dsp::SampleBuffer* SampleHost::currentSample(int scene, int track) const noexcept
+{
+    scene &= base::kScenes - 1;
+    track &= base::kTracks - 1;
+    const auto at = static_cast<std::size_t>(scene * base::kTracks + track);
+    if (liveOverrides_[at])
+        return liveOverrides_[at].get();
+    return tracks_->current(base::SceneIndex(scene), base::TrackIndex(track));
+}
+
 void SampleHost::detach()
 {
     std::fill(slicesValid_.begin(), slicesValid_.end(), false); // another engine starts without tables
+    for (auto& h : liveOverrides_)
+        h.reset();
     if (engine_ != nullptr)
         engine_->sync().setSampleHook({});
     if (tracks_)
@@ -138,5 +198,13 @@ void SampleHost::frame()
     workers_->pump();
     preview_->tick();
     pool_->collect();
+    std::erase_if(ownedLiveBuffers_, [](const dsp::SampleBuffer* b) {
+        if (b == nullptr)
+            return true;
+        if (b->refs.load(std::memory_order_acquire) != 0)
+            return false;
+        dsp::freeSampleBuffer(b);
+        return true;
+    });
 }
 } // namespace app

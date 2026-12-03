@@ -1,5 +1,7 @@
-// WAV / AIFF / AIFC header walk and PCM conversion (AudioFile.h).
+// WAV / AIFF / AIFC / FLAC header walk and PCM conversion (AudioFile.h).
 #include "services/library/AudioFile.h"
+
+#include "services/library/FlacDecoder.h"
 
 #include <algorithm>
 #include <cctype>
@@ -583,9 +585,11 @@ base::Result<AudioFileInfo> probeAudio(ByteSource& s)
         return probeWav(s, fileSize);
     if (tagIs(h, "FORM") && (tagIs(h + 8, "AIFF") || tagIs(h + 8, "AIFC")))
         return probeAiff(s, fileSize, tagIs(h + 8, "AIFC"));
+    if (tagIs(h, "fLaC"))
+        return probeFlac(s);
     if (tagIs(h, "RIFX") || tagIs(h, "RF64"))
         return unsupported("RIFX/RF64");
-    return unsupported("not a WAV or AIFF file");
+    return unsupported("not a WAV, AIFF or FLAC file");
 }
 
 base::Result<AudioFileInfo> probeAudioFile(const std::filesystem::path& file)
@@ -606,7 +610,7 @@ bool isAudioFileName(std::string_view name) noexcept
     std::string ext(name.substr(dot + 1));
     for (auto& c : ext)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return ext == "wav" || ext == "wave" || ext == "aif" || ext == "aiff" || ext == "aifc";
+    return ext == "wav" || ext == "wave" || ext == "aif" || ext == "aiff" || ext == "aifc" || ext == "flac";
 }
 
 void convertPcm(const unsigned char* src, PcmEncoding enc, bool be, int srcChannels, std::int64_t frames,

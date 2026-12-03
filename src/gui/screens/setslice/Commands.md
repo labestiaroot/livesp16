@@ -6,5 +6,6 @@
 - `slice.moveFine` — as `slice.move`, without the zero-crossing snap (SHIFT, 1 frame a detent).
 - `slice.area` — a = track, b = AREA 0–3: which 16 slices the pads play.
 - `slice.setCount` — a = track, b = 2 … 64: GRID SLICE's choice (the popup has asked before discarding edited points).
+- `slice.auto` — a = scene (−1 = current), b = track (−1 = current), c = sensitivityPct (1–100; <= 0 defaults to 50): transient-based AUTO SLICE (via `slice.grid` `AUTO SLICE` row or `SHIFT + ADD SLICE`).
 
-Popup ids opened: `slice.grid` (GRID SLICE: 2, 4, 8, 16, 32, 64; current ✓; "Reset N moved slice points?" before a count change discards edited points).
+Popup ids opened: `slice.grid` (GRID SLICE: 2, 4, 8, 16, 32, 64, AUTO SLICE; current ✓; "Reset N moved slice points?" before a count/auto change discards edited points).

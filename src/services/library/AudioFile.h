@@ -83,7 +83,8 @@ private:
 enum class AudioContainer : std::uint8_t
 {
     Wav,
-    Aiff
+    Aiff,
+    Flac
 };
 
 enum class PcmEncoding : std::uint8_t
@@ -120,7 +121,7 @@ inline constexpr int kMaxFileChannels = 64; // more is refused as damaged
 base::Result<AudioFileInfo> probeAudio(ByteSource& source);
 base::Result<AudioFileInfo> probeAudioFile(const std::filesystem::path& file);
 
-// The library's audio file names (LIB-010): .wav .wave .aif .aiff .aifc, any case; never a hidden ".name".
+// The library's audio file names (LIB-010): .wav .wave .aif .aiff .aifc .flac, any case; never a hidden ".name".
 bool isAudioFileName(std::string_view name) noexcept;
 
 int bytesPerSample(PcmEncoding) noexcept;

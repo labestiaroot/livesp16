@@ -104,4 +104,7 @@ bool addPoint(edit::CommandBus&, int scene, int track, std::int64_t frame, std::
 bool deletePoint(edit::CommandBus&, int scene, int track, int slice, std::int64_t frames);
 bool setArea(edit::CommandBus&, int scene, int track, int area, std::int64_t frames);
 bool setSliceColour(edit::CommandBus&, int scene, int track, int slice, int colourIndex);
+// Detects transients via dsp::detectTransientSlices and commits the resulting slice boundaries in one undo step.
+bool applyAutoSlice(edit::CommandBus&, int scene, int track, const dsp::SampleBuffer&, float sensitivity01 = 0.5f,
+                    int maxSlices = kMaxSlices);
 } // namespace domain::slice

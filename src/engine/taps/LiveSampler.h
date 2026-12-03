@@ -59,8 +59,16 @@ inline constexpr std::array<double, 7> kLiveBeats {0.25, 0.5, 1.0, 2.0, 4.0, 8.0
 inline constexpr int kLiveManual = static_cast<int>(kLiveBeats.size());
 inline constexpr int kDefaultLiveLength = 4; // 4 beats = 1 bar
 inline constexpr double kMaxLiveSeconds = 64.0;
+inline constexpr int kMinLoopCrossfadeFrames = 64;
+inline constexpr int kMaxLoopCrossfadeFrames = 256;
+inline constexpr double kLoopCrossfadeSeconds = 0.003; // 3.0 ms (~132 frames at 44.1 kHz)
 // Frames of `beats` quarter notes at `bpm` (rounded to the nearest frame).
 std::int64_t beatsToFrames(double beats, double bpm, double sampleRate) noexcept;
+// Deterministic, zero-alloc loop seam crossfade length in frames: clamp(round(sampleRate * 0.003), 64, 256).
+int computeLoopCrossfadeFrames(double sampleRate) noexcept;
+// Zero-alloc layer sum with smooth cosine boundary crossfade across [0..fade) & [frames-fade..frames) + soft-clip.
+void blendOverdubLayer(const float* base, const float* overdub, float* dst, std::int64_t frames,
+                       int fadeFrames) noexcept;
 
 struct LiveTake
 {
@@ -82,8 +90,12 @@ public:
     void setLengthIndex(int index) noexcept; // 0 … kLiveManual
     int lengthIndex() const noexcept { return lengthIndex_; }
     void setLoopAfterRec(bool on) noexcept { loopAfterRec_ = on; }
-    void setRetro(bool on) noexcept { retro_ = on; }
+    void setRetro(bool on) noexcept;
+    bool retro() const noexcept { return retro_; }
     void arm(int scene, int track) noexcept;
+    void overdub(bool on, int scene, int track) noexcept;
+    bool overdubArmed() const noexcept { return overdubArmed_; }
+    bool capturing() const noexcept { return state_ == LiveState::Recording || state_ == LiveState::Overdub; }
     void disarm() noexcept;       // Armed → Idle; Recording → stops at once (a shorter take; MANUAL's end)
     void stopPlayback() noexcept; // restart a playing take on the next boundary
     void setNudge(std::int32_t frames) noexcept;
@@ -122,6 +134,10 @@ private:
     std::int64_t loopFrame_ = -1;
     std::int64_t maxFrames_ = 0;
     bool manual_ = false;
+    bool overdubArmed_ = false;
+    bool lastTakeWasOverdub_ = false;
+    bool hasActiveTake_ = false;
+    LiveState preOverdubState_ = LiveState::Idle;
     bool statusDirty_ = true;
     // The loop note's locks (valid while the router uses them: this block).
     notes::LockSet locks_ {};

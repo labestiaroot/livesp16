@@ -149,3 +149,56 @@ TEST_CASE("domain: sliceCount, default sliceColour (slice & 15) and undoable/red
     CHECK(bus.redo());
     CHECK(sl::sliceColour(slices(bus, 1, 2), 3) == 15);
 }
+
+TEST_CASE("domain: applyAutoSlice detects transients on Int16 and Float32 buffers with single-step undo/redo",
+          "[domain][slice][autoslice]")
+{
+    for (const auto storage : {dsp::SampleStorage::Int16, dsp::SampleStorage::Float32})
+    {
+        INFO("storage=" << (storage == dsp::SampleStorage::Int16 ? "Int16" : "Float32"));
+        constexpr std::int64_t kFrames = 44100;
+        std::unique_ptr<dsp::SampleBuffer, dsp::SampleBufferDeleter> buf(
+            dsp::allocateSampleBuffer(kFrames, 1, 44100.0, storage));
+        REQUIRE(buf);
+        const std::int64_t hits[3] = {8000, 20000, 32000};
+        for (const std::int64_t h : hits)
+        {
+            for (int k = 0; k < 400; ++k)
+            {
+                const float v = 0.8f * (1.0f - static_cast<float>(k) / 400.0f) *
+                                static_cast<float>(std::sin(0.2 * static_cast<double>(k)));
+                if (storage == dsp::SampleStorage::Int16)
+                    dsp::writableChannel16(buf.get(), 0)[h + k] = static_cast<std::int16_t>(v * 32767.0f);
+                else
+                    dsp::writableChannel(buf.get(), 0)[h + k] = v;
+            }
+        }
+
+        edit::CommandBus bus;
+        REQUIRE(sl::setCount(bus, 0, 2, 8));
+        const auto before = slices(bus, 0, 2);
+
+        REQUIRE(sl::applyAutoSlice(bus, 0, 2, *buf, 0.6f, sl::kMaxSlices));
+        const auto after = sl::slicePoints(slices(bus, 0, 2), kFrames);
+        CHECK(after.count >= 3);
+        CHECK(after.count <= sl::kMaxSlices);
+        CHECK(after.start(0) == 0);
+        // Repeat with identical buffer/parameters: no-op returns false.
+        CHECK_FALSE(sl::applyAutoSlice(bus, 0, 2, *buf, 0.6f, sl::kMaxSlices));
+
+        // Undo restores previous SliceSettings in one step; redo restores AUTO SLICE points.
+        REQUIRE(bus.undo());
+        CHECK(slices(bus, 0, 2) == before);
+        REQUIRE(bus.redo());
+        const auto redone = sl::slicePoints(slices(bus, 0, 2), kFrames);
+        CHECK(redone.count == after.count);
+        for (int i = 0; i < after.count; ++i)
+            CHECK(redone.start(i) == after.start(i));
+    }
+
+    // Empty buffer rejected cleanly.
+    std::unique_ptr<dsp::SampleBuffer, dsp::SampleBufferDeleter> empty(
+        dsp::allocateSampleBuffer(0, 1, 44100.0, dsp::SampleStorage::Float32));
+    edit::CommandBus bus;
+    CHECK_FALSE(sl::applyAutoSlice(bus, 0, 0, *empty));
+}

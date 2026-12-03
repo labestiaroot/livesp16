@@ -135,9 +135,33 @@ std::unique_ptr<PopupWidget> makeSliceGrid(const PopupSpec& s, ScreenHost& h)
         if (kGridCounts[i] == now)
             req.current = static_cast<int>(i);
     }
-    const int t = track0(h);
-    req.onChoose = [&h, now, edited, t](int, const ListItem& it)
+    req.items.push_back({"AUTO SLICE", {}, {}, 0});
+    const int t = track0(h), sc = (h.state().scene - 1) & (base::kScenes - 1);
+    req.onChoose = [&h, now, edited, t, sc](int, const ListItem& it)
     {
+        if (it.value == 0)
+        {
+            if (edited == 0)
+            {
+                h.command({"slice.auto", sc, t, 50});
+                return;
+            }
+            MessageRequest m;
+            m.icon = glyph::Kind::Caution;
+            m.title = "AUTO SLICE";
+            char line[64];
+            std::snprintf(line, sizeof line, "Reset %d moved slice point%s?", edited, edited == 1 ? "" : "s");
+            m.lines.emplace_back(line);
+            m.buttons = {{"CANCEL", ButtonStyle::Plain}, {"AUTO SLICE", ButtonStyle::Destructive}};
+            m.defaultButton = 0;
+            m.onResult = [&h, sc, t](int button)
+            {
+                if (button == 1)
+                    h.command({"slice.auto", sc, t, 50});
+            };
+            h.showMessage(std::move(m));
+            return;
+        }
         if (it.value == now)
             return;
         if (edited == 0)
@@ -366,6 +390,33 @@ std::unique_ptr<PopupWidget> makeEditList(const PopupSpec& s, ScreenHost& h)
     };
     return std::make_unique<SettingPopup>(std::move(req));
 }
+
+// ---- PLAYBACK: offline sample editor (sample.trim / normalize / fadeIn / fadeOut / reverse).
+constexpr std::string_view kSampleEditRows[] = {"TRIM", "NORMALIZE", "FADE IN", "FADE OUT", "REVERSE"};
+constexpr std::string_view kSampleEditCommands[] = {"sample.trim", "sample.normalize", "sample.fadeIn",
+                                                    "sample.fadeOut", "sample.reverse"};
+
+std::unique_ptr<PopupWidget> makeSampleEdit(const PopupSpec& s, ScreenHost& h)
+{
+    SettingRequest req;
+    req.title = s.title;
+    const bool empty = screens::sampleOf(h, h.state().selectedTrack).empty();
+    for (const auto label : kSampleEditRows)
+    {
+        SettingRow row;
+        row.label = label;
+        row.action = true;
+        row.disabled = empty;
+        req.rows.push_back(std::move(row));
+    }
+    const int t = track0(h), sc = scene0(h);
+    req.onCommit = [&h, t, sc](int row, int, float)
+    {
+        if (row >= 0 && row < static_cast<int>(std::size(kSampleEditCommands)))
+            h.command({kSampleEditCommands[static_cast<std::size_t>(row)], t, sc, 0});
+    };
+    return std::make_unique<SettingPopup>(std::move(req));
+}
 } // namespace
 
 void registerTrackScreenPopups(PopupRegistry& r)
@@ -384,5 +435,6 @@ void registerTrackScreenPopups(PopupRegistry& r)
     r.add({.kind = K::Message, .id = "sampling.discard", .title = "Unsaved recording", .create = &makeSamplingDiscard});
     r.add({.kind = K::Setting, .id = "sampling.editList", .title = "EDIT", .create = &makeEditList});
     r.add({.kind = K::Dialog, .id = "sampling.saveSelection", .title = "SAVE SELECTION", .create = &makeSaveSelection});
+    r.add({.kind = K::Setting, .id = "playback.sampleEdit", .title = "EDIT SAMPLE", .create = &makeSampleEdit});
 }
 } // namespace gui::popups

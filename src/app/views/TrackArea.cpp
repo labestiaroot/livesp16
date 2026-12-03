@@ -21,6 +21,7 @@ void registerTrackArea(UiRouter& router, AppContext& context)
     track::registerSlices(router, *shared);
     track::registerLfo(router, *shared);
     track::registerTrackMisc(router, *shared);
+    track::registerSampleEdit(router, *shared);
     track::registerSampling(router, *shared);
     track::registerPlugins(router, *shared);
     track::registerPluginPage(router, *shared);

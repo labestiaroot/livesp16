@@ -24,7 +24,7 @@ void SamplingStage::prepare(double sampleRate) noexcept
 
 void SamplingStage::setSource(int code) noexcept
 {
-    if (! busy() && live_.state() != LiveState::Recording) // SMP-001: locked while recording
+    if (! busy() && ! live_.capturing()) // SMP-001: locked while recording or overdubbing
         source_ = static_cast<Source>(model::input::clampCode(code));
 }
 
@@ -51,7 +51,7 @@ void SamplingStage::rec(bool on, int scene, int track) noexcept
         if (busy())
             return; // (without a hub the take waits in standby: the services post the hub first, same drain)
         ++seq_;
-        takeSource_ = live_.state() == LiveState::Recording ? ringSource_ : source_;
+        takeSource_ = live_.capturing() ? ringSource_ : source_;
         ringSource_ = takeSource_;
         takeThreshold_ = threshold_;
         takeBars_ = lengthBars_;
@@ -138,7 +138,7 @@ void SamplingStage::capture(const BlockContext& ctx, const BlockBuffers& b, cons
     if (hub_ == nullptr)
         return;
     // The SOURCE block (SMP-001): fixed while a take records (sampling or live).
-    if (! busy() && live_.state() != LiveState::Recording)
+    if (! busy() && ! live_.capturing())
         ringSource_ = source_;
     const float* l = zeros_.data();
     const float* r = zeros_.data();

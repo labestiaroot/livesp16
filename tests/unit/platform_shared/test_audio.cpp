@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 
 using namespace platform::shared;
 
@@ -144,4 +145,68 @@ TEST_CASE("software device ids")
     REQUIRE_FALSE(openSoftwareDevice({"null", 44100, 4, 3, -1, -1}, map).ok());
     REQUIRE_FALSE(openSoftwareDevice({"nope", 44100, 256, 3, -1, -1}, map).ok());
     REQUIRE(softwareDevices().size() == 3);
+}
+
+TEST_CASE("WAV writer supports Pcm24/Pcm32 and writeWavAtomic guarantees 0 .tmp leftovers", "[platform][wav]")
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(APP_ARTIFACT_DIR) / "wav-atomic-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    auto countTmp = [&]() {
+        int n = 0;
+        for (const auto& entry : fs::directory_iterator(dir))
+            if (entry.path().filename().string().find(".tmp-") != std::string::npos)
+                ++n;
+        return n;
+    };
+
+    // Pcm24 packing & symmetric clamp [-8388608, 8388607].
+    {
+        const fs::path p24 = dir / "pcm24.wav";
+        WavWriter w;
+        REQUIRE(w.open(p24.string(), 44100, 1, WavSampleFormat::Pcm24).ok());
+        const std::int32_t s24[3] = {-9000000, 0x123456, 9000000};
+        REQUIRE(w.write(std::span<const std::int32_t>(s24)));
+        REQUIRE(w.frames() == 3);
+        REQUIRE(w.close().ok());
+        auto bytes = base::os::readFile(p24.string());
+        REQUIRE(bytes.ok());
+        REQUIRE(bytes.value().size() == 44 + 9);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[44]) == 0x00u);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[45]) == 0x00u);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[46]) == 0x80u); // -8388608 LE
+        CHECK(static_cast<std::uint8_t>(bytes.value()[47]) == 0x56u);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[48]) == 0x34u);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[49]) == 0x12u);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[50]) == 0xFFu);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[51]) == 0xFFu);
+        CHECK(static_cast<std::uint8_t>(bytes.value()[52]) == 0x7Fu); // 8388607 LE
+    }
+
+    // Pcm32 via writeWavAtomic.
+    const fs::path target = dir / "atomic32.wav";
+    const std::int32_t s32[4] = {-2147483647 - 1, -1000, 1000, 2147483647};
+    REQUIRE(writeWavAtomic(target, 48000, 2, WavSampleFormat::Pcm32,
+                           [&](WavWriter& w) { return w.write(std::span<const std::int32_t>(s32)); })
+                .ok());
+    CHECK(countTmp() == 0);
+    auto beforeBytes = base::os::readFile(target.string());
+    REQUIRE(beforeBytes.ok());
+    REQUIRE(beforeBytes.value().size() == 44 + 16);
+
+    // Failed writeWavAtomic preserves existing target and leaves 0 .tmp-* files.
+    auto failRes = writeWavAtomic(target, 48000, 2, WavSampleFormat::Pcm32, [](WavWriter& w) {
+        const std::int32_t one[2] = {1, 2};
+        (void) w.write(std::span<const std::int32_t>(one));
+        return false;
+    });
+    CHECK_FALSE(failRes.ok());
+    CHECK(countTmp() == 0);
+    auto afterBytes = base::os::readFile(target.string());
+    REQUIRE(afterBytes.ok());
+    CHECK(afterBytes.value() == beforeBytes.value());
+
+    fs::remove_all(dir);
 }

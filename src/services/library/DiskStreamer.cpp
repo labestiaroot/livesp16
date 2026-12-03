@@ -84,6 +84,8 @@ DiskStreamer::~DiskStreamer()
 
 bool DiskStreamer::shouldStream(const AudioFileInfo& info, double engineRate, std::int64_t thresholdFrames) noexcept
 {
+    if (info.container == AudioContainer::Flac)
+        return false;
     if (info.frames <= 0 || info.frames < thresholdFrames)
         return false;
     if (info.channels < 1 || info.channels > 2)
@@ -104,7 +106,7 @@ base::Result<std::shared_ptr<StreamHandle>> DiskStreamer::openStream(const std::
     if (! probed)
         return probed.error();
     const AudioFileInfo info = probed.value();
-    if (info.channels < 1 || info.channels > 2 ||
+    if (info.container == AudioContainer::Flac || info.channels < 1 || info.channels > 2 ||
         (info.encoding != PcmEncoding::U8 && info.encoding != PcmEncoding::S8 && info.encoding != PcmEncoding::S16) ||
         std::fabs(info.sampleRate - engineRate) >= 1e-6 || info.frames < 0)
         return base::Error {"Cannot stream the sample", "unsupported format or sample rate"};

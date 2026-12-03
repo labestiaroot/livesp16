@@ -9,8 +9,10 @@
 #include "app/views/Areas.h"
 
 #include "base/threads/ThreadMap.h"
+#include "domain/ModelSlots.h"
 #include "domain/SampleEdits.h"
 #include "edit/CommandBus.h"
+#include "edit/SetValue.h"
 #include "gui/screens/project/ProjectSource.h"
 #include "gui/screens/sampling/SamplingView.h"
 #include "model/Project.h"
@@ -305,4 +307,187 @@ TEST_CASE("live take: OPEN and CREATE NEW wait for the live take; a new project 
     CHECK(r.view().liveTrack == -1);
     CHECK_FALSE(r.cmd("sampling.discard", 1, 0));
     CHECK(r.cmd("scene.swap", 0, 2));
+}
+
+TEST_CASE("live take: synced overdub mixes onto immutable SampleBuffer and live.undoLayer caps at 8 layers",
+          "[app][live][overdub]")
+{
+    Rig r(scratch("overdub-undo"));
+    r.arm(0, 3);
+    r.finishLive();
+    REQUIRE(r.view().liveTrack == 3);
+    REQUIRE(r.view().liveUndoCount == 0);
+    const dsp::SampleBuffer* baseBuf = r.samples.currentSample(0, 3);
+    REQUIRE(baseBuf != nullptr);
+    const std::int64_t takeLen = 4000;
+    const std::int64_t margin = 500;
+    REQUIRE(baseBuf->frames == takeLen + 2 * margin); // [from=1500 .. to=6500)
+
+    // RETRO disables overdub.
+    REQUIRE(r.cmd("live.retro", 1));
+    CHECK(r.view().liveRetro);
+    CHECK_FALSE(r.cmd("live.overdub", 1, 0, 3));
+    REQUIRE(r.cmd("live.retro", 0));
+    CHECK_FALSE(r.view().liveRetro);
+    // Wrong scene/track refused.
+    CHECK_FALSE(r.cmd("live.overdub", 1, 1, 3));
+    CHECK_FALSE(r.cmd("live.overdub", 1, 0, 4));
+
+    std::vector<const dsp::SampleBuffer*> history;
+    history.push_back(baseBuf);
+
+    // Run 10 overdub passes (exceeding kMaxOverdubUndoLayers = 8).
+    auto* hub = const_cast<cap::CaptureHub*>(r.view().hub);
+    REQUIRE(hub != nullptr);
+    for (int pass = 0; pass < 10; ++pass)
+    {
+        REQUIRE(r.cmd("live.overdub", 1, 0, 3));
+        CHECK(r.view().liveOverdub);
+
+        // Slot is protected while LiveState::Overdub is active.
+        auto& st = r.status();
+        st.liveState = static_cast<std::int32_t>(cap::LiveState::Overdub);
+        r.router.frame(0);
+        CHECK_FALSE(r.cmd("scene.swap", 0, 1));
+        CHECK_FALSE(r.cmd("live.undoLayer")); // cannot undo while overdubbing
+
+        const std::int64_t start = hub->ring.head();
+        std::vector<float> block(4096, 0.02f * static_cast<float>(pass + 1));
+        hub->ring.write(block.data(), nullptr, 4096);
+
+        st.liveStart = start;
+        st.liveLength = takeLen;
+        st.liveMargin = margin;
+        st.liveNudge = 0;
+        st.ringChannels = 1;
+        st.liveOverdub = 1;
+        st.liveSeq = st.liveSeq + 1;
+        st.liveState = static_cast<std::int32_t>(cap::LiveState::Done);
+        r.settle();
+
+        const dsp::SampleBuffer* nextBuf = r.samples.currentSample(0, 3);
+        REQUIRE(nextBuf != nullptr);
+        REQUIRE(nextBuf != history.back());
+        CHECK_FALSE(nextBuf->isInt16());
+        // Interior frame (away from 132-frame crossfade) reflects base + overdub accumulation.
+        CHECK(nextBuf->sampleAt(0, margin + takeLen / 2) > history.back()->sampleAt(0, margin + takeLen / 2) - 1.0f);
+        CHECK(std::abs(nextBuf->sampleAt(0, margin + takeLen / 2) - history.back()->sampleAt(0, margin + takeLen / 2)) >
+              0.005f);
+        // Leading/trailing margin frames outside loop window remain unchanged.
+        CHECK(nextBuf->sampleAt(0, 10) == Catch::Approx(baseBuf->sampleAt(0, 10)).margin(1e-5f));
+
+        history.push_back(nextBuf);
+        CHECK(r.view().liveUndoCount == std::min(pass + 1, 8));
+        CHECK(r.view().liveUnsaved);
+    }
+
+    // Undo all 8 retained layers cleanly, checking exact buffer restoration at each step.
+    for (int u = 0; u < 8; ++u)
+    {
+        REQUIRE(r.cmd("live.undoLayer"));
+        CHECK(r.view().liveUndoCount == 7 - u);
+        CHECK(r.samples.currentSample(0, 3) == history[history.size() - 2 - static_cast<std::size_t>(u)]);
+    }
+    // 9th undo returns false (evicted layers beyond kMaxOverdubUndoLayers = 8).
+    CHECK_FALSE(r.cmd("live.undoLayer"));
+    CHECK(r.view().liveUndoCount == 0);
+}
+
+TEST_CASE("sampling: multi-take selectTake, autoTrim, autoNormalize, and zeroCross commands",
+          "[app][sampling][c31]")
+{
+    Rig r(scratch("multi-take"));
+    REQUIRE(r.cmd("sampling.screen", 1));
+
+    // Take 0: silent lead-in + active sine + silent tail.
+    REQUIRE(r.cmd("sampling.record", 1, 0));
+    auto* hub = const_cast<cap::CaptureHub*>(r.view().hub);
+    REQUIRE(hub != nullptr);
+    {
+        const std::int64_t s0 = hub->ring.head();
+        std::vector<float> blk(4096, 0.0f);
+        for (int i = 1000; i < 3000; ++i)
+            blk[static_cast<std::size_t>(i)] = 0.25f * static_cast<float>(std::sin(0.08 * (i - 1000)));
+        hub->ring.write(blk.data(), nullptr, 4096);
+        auto& st = r.status();
+        st.takeStart = s0;
+        st.takeEnd = s0 + 4096;
+        st.takeTrack = 1;
+        st.takeScene = 0;
+        st.takeChannels = 1;
+        st.takeSeq = st.takeSeq + 1;
+        st.state = static_cast<std::int32_t>(cap::RecState::Done);
+        r.settle();
+    }
+    const dsp::SampleBuffer* take0Buf = r.samples.currentSample(0, 1);
+    REQUIRE(take0Buf != nullptr);
+    REQUIRE(r.view().takeCount == 1);
+    REQUIRE(r.view().activeTake == 0);
+
+    // Take 1: quiet steady tone across full 4096 frames.
+    REQUIRE(r.cmd("sampling.record", 1, 0));
+    {
+        const std::int64_t s1 = hub->ring.head();
+        std::vector<float> blk(4096, 0.0f);
+        for (int i = 0; i < 4096; ++i)
+            blk[static_cast<std::size_t>(i)] = 0.1f * static_cast<float>(std::sin(0.05 * i));
+        hub->ring.write(blk.data(), nullptr, 4096);
+        auto& st = r.status();
+        st.takeStart = s1;
+        st.takeEnd = s1 + 4096;
+        st.takeTrack = 1;
+        st.takeScene = 0;
+        st.takeChannels = 1;
+        st.takeSeq = st.takeSeq + 1;
+        st.state = static_cast<std::int32_t>(cap::RecState::Done);
+        r.settle();
+    }
+    const dsp::SampleBuffer* take1Buf = r.samples.currentSample(0, 1);
+    REQUIRE(take1Buf != nullptr);
+    REQUIRE(take1Buf != take0Buf);
+    REQUIRE(r.view().takeCount == 2);
+    REQUIRE(r.view().activeTake == 1);
+
+    // Invalid take indices fail; selecting take 0 restores take0Buf.
+    CHECK_FALSE(r.cmd("sampling.selectTake", -1));
+    CHECK_FALSE(r.cmd("sampling.selectTake", 2));
+    REQUIRE(r.cmd("sampling.selectTake", 0));
+    CHECK(r.view().activeTake == 0);
+    CHECK(r.samples.currentSample(0, 1) == take0Buf);
+    CHECK(r.track(0, 1).playback.length == 4096);
+
+    // Auto-Trim removes silent lead/tail on take 0.
+    REQUIRE(r.cmd("sampling.autoTrim", 0, 0, 0));
+    const dsp::SampleBuffer* trimmed = r.samples.currentSample(0, 1);
+    REQUIRE(trimmed != nullptr);
+    CHECK(trimmed->frames < 4096);
+    CHECK(trimmed->frames >= 1900);
+    CHECK(r.track(0, 1).playback.start == 0);
+    CHECK(r.track(0, 1).playback.length == trimmed->frames);
+
+    // Auto-Normalize scales peak to -0.3 dBFS.
+    REQUIRE(r.cmd("sampling.autoNormalize", 0, 0, 0));
+    const dsp::SampleBuffer* norm = r.samples.currentSample(0, 1);
+    REQUIRE(norm != nullptr);
+    float peak = 0.0f;
+    for (std::int64_t i = 0; i < norm->frames; ++i)
+        peak = std::max(peak, std::abs(norm->sampleAt(0, i)));
+    const float expectedPeak = std::pow(10.0f, -0.3f / 20.0f);
+    CHECK(peak == Catch::Approx(expectedPeak).margin(2e-4f));
+
+    // Zero-Cross snaps interior non-zero selection bounds cleanly and is undoable.
+    REQUIRE(r.cmd("sampling.selectTake", 1));
+    CHECK(r.view().activeTake == 1);
+    {
+        auto pb = r.track(0, 1).playback;
+        pb.start = 25;
+        pb.length = 500;
+        r.bus().execute(edit::makeSetValue("SEL", domain::playbackValue(0, 1), std::move(pb), edit::Coalesce::No));
+    }
+    REQUIRE(r.cmd("sampling.zeroCross", 0, 0, 0));
+    const auto& snapped = r.track(0, 1).playback;
+    CHECK((snapped.start != 25 || snapped.length != 500));
+    REQUIRE(r.bus().undo());
+    CHECK(r.track(0, 1).playback.start == 25);
+    CHECK(r.track(0, 1).playback.length == 500);
 }

@@ -5,6 +5,7 @@
 // The engine's slice map follows through the sample hook (app/SampleHost installSlices).
 #include "app/views/track/TrackShared.h"
 
+#include "app/SampleHost.h"
 #include "domain/SliceEdits.h"
 #include "dsp/SampleBuffer.h"
 #include "gui/screens/setslice/SliceView.h"
@@ -99,6 +100,17 @@ void registerSlices(UiRouter& r, Shared& sh)
     });
     r.addCommand("slice.setColour", [part](const gui::UiCommand& c) {
         return domain::slice::setSliceColour(part->sh.bus(), part->sh.scene(), c.a & (base::kTracks - 1), c.b, c.c);
+    });
+    r.addCommand("slice.auto", [part](const gui::UiCommand& c) {
+        const int s = c.a >= 0 ? (c.a & (base::kScenes - 1)) : part->sh.scene();
+        const int t = c.b >= 0 ? (c.b & (base::kTracks - 1)) : part->sh.track();
+        const dsp::SampleBuffer* buf =
+            part->sh.ctx.samples != nullptr ? part->sh.ctx.samples->currentSample(s, t) : nullptr;
+        if (buf == nullptr || buf->frames <= 0)
+            return false;
+        const int pct = c.c <= 0 ? 50 : std::clamp(c.c, 1, 100);
+        const float sensitivity = static_cast<float>(pct) / 100.0f;
+        return domain::slice::applyAutoSlice(part->sh.bus(), s, t, *buf, sensitivity);
     });
 }
 } // namespace app::track
