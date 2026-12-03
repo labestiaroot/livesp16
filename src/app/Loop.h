@@ -18,12 +18,15 @@ struct LoopOptions
     double runSeconds = 0.0; // 0 = until asked to quit
     double frameHz = 60.0;
     hal::RenderBackend backend = hal::RenderBackend::Soft;
+    double idleFrameHz = 0.0;     // 0 = disabled (constant frameHz)
+    int idleThresholdFrames = 30; // consecutive idle frames before throttling
 };
 
 struct LoopResult
 {
     std::uint64_t frames = 0;
     std::uint64_t panelEvents = 0;
+    std::uint64_t idleFrames = 0;
     int signal = 0;            // the termination signal that ended it
     bool windowClosed = false; // pumpEvents() returned false
 };
@@ -42,11 +45,12 @@ public:
     void setControlHook(std::function<void(const hal::ControlEvent&)> hook) { controlHook_ = std::move(hook); }
     void setTouchHook(std::function<void(const hal::TouchEvent&)> hook) { touchHook_ = std::move(hook); }
     void setDrawHook(std::function<bool(hal::RenderSurface&)> hook) { drawHook_ = std::move(hook); }
+    void setIdlePredicate(std::function<bool()> pred) { idlePredicate_ = std::move(pred); }
     // Asks run() to return after the current frame. [any]
     void quit() noexcept { quit_.store(true, std::memory_order_relaxed); }
 
 private:
-    void drawFrame(std::uint64_t frame);
+    bool drawFrame(std::uint64_t frame);
     void drawGles(std::uint64_t frame);
 
     hal::Platform& platform_;
@@ -57,6 +61,7 @@ private:
     std::function<void(const hal::ControlEvent&)> controlHook_;
     std::function<void(const hal::TouchEvent&)> touchHook_;
     std::function<bool(hal::RenderSurface&)> drawHook_;
+    std::function<bool()> idlePredicate_;
     StripInput stripInput_; // the board's touch strip (Platform::strip) as Control::Strip events
     std::atomic<bool> quit_ {false};
 };

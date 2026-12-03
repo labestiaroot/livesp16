@@ -169,6 +169,7 @@ public:
     // bit t = track t's block in BlockBuffers::track holds its post-fader, post-pan signal this block
     // (the assign feed of the output router; a silent or fully muted track is not set). Valid after processTracks.
     std::uint16_t stripOutputMask() const noexcept { return stripOut_; }
+    bool hasActiveAudio() const noexcept { return masterActive_; }
     // The input monitor, added to the master after the send return and before the master fader
     // (audio-engine.md step 11); null = none. Set once per block before processMaster; the pointers must stay valid
     // until it returns.
@@ -226,6 +227,7 @@ private:
     SoftLimiter limiter_;
     StereoBlock return_ {};
     bool returnActive_ = false;
+    bool masterActive_ = true;
     bool sendUsed_ = false; // the send bus holds this block's taps (else its content is stale)
     std::uint16_t stripOut_ = 0;             // tracks whose post-fader block is valid
     const float* monitorL_ = nullptr;        // input monitor (step 11)

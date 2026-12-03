@@ -388,11 +388,13 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
     const auto ti = static_cast<std::size_t>(t & (kTracks - 1));
     auto& res = result_[ti];
     res = {};
+    const bool busy = ((busyRamps_ >> ti) & 1u) != 0;
+    if (! active && ! busy && mute_[ti].settled())
+        return;
     auto& blk = b.track[ti];
     auto& r = ramps_[ti];
     float* gains = gains_[ti];
     float* muteGain = muteGain_[ti];
-    const bool busy = ((busyRamps_ >> ti) & 1u) != 0;
     const MuteRamp::Kind mk = mute_[ti].fill(active ? muteGain : nullptr, kN);
 
     kernels::Ramp4 lanes;
@@ -512,6 +514,14 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
 
 void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
 {
+    if (stripOut_ == 0 && ! returnActive_ && (monitorL_ == nullptr || monitorR_ == nullptr) && ! b.auxActive &&
+        h.masterFx == nullptr && masterRamp_.idle() && trimRamp_.idle())
+    {
+        b.master.clear();
+        masterActive_ = false;
+        return;
+    }
+    masterActive_ = true;
     if (h.masterFx != nullptr)
         h.masterFx->process(b.mainBus.l, b.mainBus.r);
     auto& m = b.master;

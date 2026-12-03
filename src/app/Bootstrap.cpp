@@ -345,10 +345,13 @@ int run(hal::PlatformSettings settings)
     }
 
     crashContext = "running";
+    const bool guiEnabled = get(settings, "gui", "1") != "0";
     LoopOptions loopOptions;
     loopOptions.runSeconds = getNumber(settings, "run_seconds", 0.0);
     const auto renderPref = get(settings, "render", platform.caps().analogLoop ? "gles2" : "soft");
     loopOptions.backend = renderPref == "gles2" ? hal::RenderBackend::Gles2 : hal::RenderBackend::Soft;
+    if (guiEnabled && loopOptions.runSeconds == 0.0)
+        loopOptions.idleFrameHz = 12.0;
     Loop loop(platform, loopOptions, &termination);
 
     utility.attachProject(&bus);
@@ -440,7 +443,7 @@ int run(hal::PlatformSettings settings)
     float lastSampledLoad = -1.0f;
     std::uint64_t lastSampledXruns = 0;
     std::unique_ptr<GuiHost> gui;
-    if (get(settings, "gui", "1") != "0")
+    if (guiEnabled)
     {
         AppContext context;
         context.samples = &samples;
@@ -508,6 +511,9 @@ int run(hal::PlatformSettings settings)
             extAudio->setNotice([&gui](const std::string& text) { gui->shell().showToast(text); });
         loop.setTouchHook([&gui, now](const hal::TouchEvent& t) { gui->touch(t, now()); });
         loop.setDrawHook([&gui, now](hal::RenderSurface& s) { return gui->frame(s, now()); });
+        if (loopOptions.idleFrameHz > 0.0)
+            loop.setIdlePredicate(
+                [&gui, &engine] { return gui && gui->idle() && (! engine || ! engine->feed().playing); });
         gui->shell().setDspLoadSource(
             [&lastSampledLoad, &lastSampledXruns]
             {

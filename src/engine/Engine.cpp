@@ -409,6 +409,8 @@ void Engine::process(const AudioIO& io) noexcept
 
 void Engine::accumulateFeed() noexcept
 {
+    if (mixer_.stripOutputMask() == 0 && ! mixer_.hasActiveAudio() && ! afs_.looping() && mixer_.meters().clip == 0)
+        return;
     const auto& m = mixer_.meters();
     for (int k = 0; k < mix::kMeters; ++k)
         for (int c = 0; c < 2; ++c)
@@ -670,7 +672,9 @@ void Engine::stepMaster() noexcept
     }
     transport_.renderClick(ctx_, b);
     mixer_.processMaster(b, hooks_);
-    afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
+    const bool afsIdle = ! afs_.active() && ! afs_.dipping() && ! afs_.crossfading() && ! afs_.loop().pinging();
+    if (mixer_.hasActiveAudio() || ! afsIdle)
+        afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
 }
 
 void Engine::stepOutputs() noexcept { outputs_.process(*b_, mixer_); }

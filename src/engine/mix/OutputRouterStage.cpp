@@ -19,6 +19,16 @@ int toIndex(float v, int lo, int hi) noexcept
     const int i = static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
     return i < lo ? lo : (i > hi ? hi : i);
 }
+
+bool isPairSilent(const float* l, const float* r) noexcept
+{
+    if (l == nullptr || r == nullptr)
+        return true;
+    for (int i = 0; i < kN; ++i)
+        if (l[i] != 0.0f || r[i] != 0.0f)
+            return false;
+    return true;
+}
 } // namespace
 
 OutputRouterStage::OutputRouterStage() noexcept
@@ -183,7 +193,7 @@ void OutputRouterStage::output(BlockBuffers& b) noexcept
         const float k = main ? gate_.current() : knob_.current();
         const float* ramp = main ? (gateIdle ? nullptr : gateGain_) : (knobIdle ? nullptr : knobGain_);
         const bool knobUnity = ramp == nullptr && k == 1.0f;
-        if (unity && knobUnity)
+        if ((unity && knobUnity) || isPairSilent(l, r))
         {
             b.port[static_cast<std::size_t>(2 * port)] = l;
             b.port[static_cast<std::size_t>(2 * port + 1)] = r;

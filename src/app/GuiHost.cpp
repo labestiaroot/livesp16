@@ -232,11 +232,18 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     // SCREEN SAVER: one dark frame, then nothing until an operation wakes the screen (redrawn in full).
     const bool blank = context_.power != nullptr && context_.power->dimmed();
     if (blank && blanked_)
+    {
+        idle_ = true;
         return false;
+    }
     const bool unblank = ! blank && blanked_;
     const bool moving = live && feed.playing;
     if (! blank && ! unblank && ! shell_->dirty(nowMs) && ! moving && ! input && ! cpuChanged && drawn_ > 0)
+    {
+        idle_ = true;
         return false;
+    }
+    idle_ = false;
     std::string error;
     if (! ensureRenderer(surface, error))
     {

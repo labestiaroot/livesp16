@@ -53,23 +53,20 @@ void Loop::drawGles(std::uint64_t frame)
     surface_->present({});
 }
 
-void Loop::drawFrame(std::uint64_t frame)
+bool Loop::drawFrame(std::uint64_t frame)
 {
     if (! surface_)
-        return;
+        return true;
     if (drawHook_)
-    {
-        drawHook_(*surface_);
-        return;
-    }
+        return drawHook_(*surface_);
     if (surface_->backend() == hal::RenderBackend::Gles2)
     {
         drawGles(frame);
-        return;
+        return true;
     }
     auto* fb = surface_->backBuffer();
     if (fb == nullptr || fb->pixels == nullptr)
-        return;
+        return true;
     // A dark background with a slowly moving bar along the bottom: the loop is alive.
     const int w = fb->size.width, h = fb->size.height;
     const int barX = static_cast<int>((frame * 4) % static_cast<std::uint64_t>(w > 0 ? w : 1));
@@ -83,6 +80,7 @@ void Loop::drawFrame(std::uint64_t frame)
                 row[x] = (y >= h - 6 && x >= barX && x < barX + 80) ? 0x00E05A1Eu : 0x00141418u;
     }
     surface_->present({});
+    return true;
 }
 
 LoopResult Loop::run()
@@ -91,9 +89,13 @@ LoopResult Loop::run()
     auto& clock = platform_.clock();
     const auto start = clock.monotonicNs();
     const auto frameNs = static_cast<std::int64_t>(1e9 / options_.frameHz);
+    const auto idleFrameNs =
+        options_.idleFrameHz > 0.0 ? static_cast<std::int64_t>(1e9 / options_.idleFrameHz) : frameNs;
     const auto endNs = options_.runSeconds > 0 ? start + static_cast<std::int64_t>(options_.runSeconds * 1e9) : 0;
     auto next = start;
     auto* panel = platform_.panel();
+    int consecutiveIdle = 0;
+    bool inIdle = false;
     while (! quit_.load(std::memory_order_relaxed))
     {
         if (! platform_.pumpEvents())
@@ -101,11 +103,13 @@ LoopResult Loop::run()
             r.windowClosed = true;
             break;
         }
+        bool hadInput = false;
         if (panel != nullptr)
         {
             hal::ControlEvent e;
             while (panel->pop(e))
             {
+                hadInput = true;
                 ++r.panelEvents;
                 APP_LOG_DEBUG("input", "%s %.*s %d (source %u)", hal::kindName(e.kind).data(),
                               static_cast<int>(hal::nameOf(e.control).size()), hal::nameOf(e.control).data(), e.value,
@@ -120,6 +124,7 @@ LoopResult Loop::run()
             hal::ControlEvent e;
             while (strip->pop(s))
             {
+                hadInput = true;
                 if (! stripInput_.translate(s, e))
                     continue;
                 APP_LOG_DEBUG("input", "%s strip %d (source %u)", hal::kindName(e.kind).data(), e.value, e.source);
@@ -131,12 +136,15 @@ LoopResult Loop::run()
         {
             hal::TouchEvent t;
             while (touch->pop(t))
+            {
+                hadInput = true;
                 if (touchHook_)
                     touchHook_(t);
+            }
         }
         if (frameHook_)
             frameHook_();
-        drawFrame(r.frames++);
+        const bool drew = drawFrame(r.frames++);
         base::Log::instance().drainRealtime();
         if (termination_ != nullptr)
             if (const int sig = termination_->consume(); sig != 0)
@@ -146,9 +154,32 @@ LoopResult Loop::run()
             }
         if (endNs != 0 && clock.monotonicNs() >= endNs)
             break;
-        next += frameNs;
+        const bool canIdle =
+            ! hadInput && ! drew && options_.idleFrameHz > 0.0 && (! idlePredicate_ || idlePredicate_());
+        std::int64_t stepNs = frameNs;
+        if (canIdle)
+        {
+            if (consecutiveIdle < options_.idleThresholdFrames)
+                ++consecutiveIdle;
+            if (consecutiveIdle >= options_.idleThresholdFrames)
+            {
+                stepNs = idleFrameNs;
+                ++r.idleFrames;
+                inIdle = true;
+            }
+        }
+        else
+        {
+            consecutiveIdle = 0;
+            if (inIdle)
+            {
+                inIdle = false;
+                next = clock.monotonicNs();
+            }
+        }
+        next += stepNs;
         const auto now = clock.monotonicNs();
-        if (now - next > 4 * frameNs)
+        if (now - next > 4 * stepNs)
             next = now; // fell behind (debugger, suspend): do not run a burst of frames
         clock.sleepUntilNs(next);
     }
