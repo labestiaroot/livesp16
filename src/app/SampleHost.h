@@ -13,6 +13,7 @@
 
 #include "model/SliceTable.h"
 #include "model/Track.h"
+#include "services/library/DiskStreamer.h"
 #include "services/library/PreviewService.h"
 #include "services/library/SampleLibrary.h"
 #include "services/library/SamplePool.h"
@@ -49,6 +50,7 @@ public:
     services::library::TrackSamples& tracks() noexcept { return *tracks_; }
     services::library::SamplePool& pool() noexcept { return *pool_; }
     services::library::Workers& workers() noexcept { return *workers_; }
+    services::library::DiskStreamer& streamer() noexcept { return *streamer_; }
     // BROWSE: the library tree ($Lib = the data root) and the preview feed (installed into the attached engine's
     // preview voice).
     services::library::SampleLibrary& library() noexcept { return *browser_; }
@@ -60,6 +62,7 @@ private:
     std::filesystem::path library_;
     std::function<std::filesystem::path()> bundle_;
     std::unique_ptr<services::library::Workers> workers_;
+    std::unique_ptr<services::library::DiskStreamer> streamer_;
     std::unique_ptr<services::library::SamplePool> pool_;
     std::unique_ptr<services::library::TrackSamples> tracks_;
     std::unique_ptr<services::library::SampleLibrary> browser_;

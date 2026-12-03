@@ -20,6 +20,7 @@ SampleHost::SampleHost(const base::threads::ThreadMap& threads, std::filesystem:
       slicesValid_(static_cast<std::size_t>(base::kScenes * base::kTracks), false)
 {
     workers_ = std::make_unique<lib::Workers>(threads);
+    streamer_ = std::make_unique<lib::DiskStreamer>(threads);
     pool_ = std::make_unique<lib::SamplePool>(*workers_);
     lib::SampleRoots roots;
     roots.library = library_;
@@ -36,8 +37,9 @@ SampleHost::SampleHost(const base::threads::ThreadMap& threads, std::filesystem:
 SampleHost::~SampleHost()
 {
     detach();
+    streamer_.reset();
     preview_.reset(); // its own buffers, before the pool
-    tracks_.reset(); // the slots' references back to the pool, then the pool frees what nobody holds
+    tracks_.reset();  // the slots' references back to the pool, then the pool frees what nobody holds
     pool_.reset();
     workers_.reset();
 }
