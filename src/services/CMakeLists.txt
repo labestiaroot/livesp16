@@ -15,6 +15,7 @@ app_module(services
         library/Decoder.cpp
         library/DiskStreamer.cpp
         library/FileOps.cpp
+        library/FlacDecoder.cpp
         library/Hash.cpp
         library/Locations.cpp
         library/PreviewService.cpp

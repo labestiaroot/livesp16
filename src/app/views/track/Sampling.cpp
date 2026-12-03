@@ -27,10 +27,13 @@
 #include "app/ExtAudioHost.h"
 #include "app/SampleHost.h"
 #include "base/rt/CaptureHub.h"
+#include "domain/ModelSlots.h"
 #include "domain/SampleEdits.h"
 #include "dsp/SampleBuffer.h"
+#include "dsp/SampleOps.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
+#include "edit/SetValue.h"
 #include "engine/bridge/EngineBridge.h"
 #include "engine/taps/LiveSampler.h"
 #include "engine/taps/SamplingStage.h"
@@ -62,6 +65,7 @@ using gui::screens::SamplingSetting;
 
 constexpr int kChunk = 4096;
 constexpr int kMaxOverdubUndoLayers = 8;
+constexpr int kMaxRecordedTakes = 8;
 // Ring length: the longest take plus room for PRE-ROLL, the input latency and a live take's margins.
 constexpr double kRingSeconds = engine::taps::kMaxTakeSeconds + 8.0;
 // LIVE SAMPLING's REC LENGTH (bars, live.length) → the LiveSampler's length index (beats; 8 bars clamps to 16 beats).
@@ -85,6 +89,21 @@ struct OverdubLayer
 {
     RetainedSamplePtr buffer;
     std::uint32_t seq = 0;
+};
+
+struct TakeSnapshot
+{
+    std::uint32_t takeSeq = 0;
+    int scene = 0;
+    int track = 0;
+    RetainedSamplePtr buffer;
+    std::int64_t durationFrames = 0;
+    bool normalized = false;
+    bool trimmed = false;
+    bool live = false;
+    std::string label;
+    std::string sampleId;
+    fs::path file;
 };
 
 struct Take
@@ -125,6 +144,8 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
     bool overdubRequested = false;
     int overdubJobsInFlight = 0;
     std::vector<OverdubLayer> overdubUndo_;
+    std::vector<TakeSnapshot> takeHistory_;
+    int activeTakeIndex_ = -1;
     bool samplingOpen = false, liveOpen = false;
     gui::screens::SamplingView view;
     edit::Subscription opened; // the bus: a new project
@@ -304,6 +325,8 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
     void projectReplaced()
     {
         takes.clear();
+        takeHistory_.clear();
+        activeTakeIndex_ = -1;
         if (liveTrack >= 0)
             control(ControlId::LiveUnload, 0, false, liveTrack);
         forgetLive();
@@ -469,6 +492,23 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                     take->sample = load.ref.id;
                 if (ours)
                     part->liveSample = load.ref.id;
+                if (seq > 0 && r.value())
+                {
+                    TakeSnapshot snap;
+                    snap.takeSeq = seq;
+                    snap.scene = s.value();
+                    snap.track = tr2.value();
+                    snap.buffer = retainShared(r.value().get());
+                    snap.durationFrames = r.value()->frames;
+                    snap.live = live;
+                    snap.label = file.stem().string();
+                    snap.sampleId = load.ref.id;
+                    snap.file = file;
+                    if (static_cast<int>(part->takeHistory_.size()) >= kMaxRecordedTakes)
+                        part->takeHistory_.erase(part->takeHistory_.begin());
+                    part->takeHistory_.push_back(std::move(snap));
+                    part->activeTakeIndex_ = static_cast<int>(part->takeHistory_.size()) - 1;
+                }
                 if (live)
                     part->control(ControlId::LiveTakeReady, static_cast<float>(seq), false, tr2.value());
             });
@@ -828,6 +868,39 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         }
         view.liveOverdub = overdubRequested || statusOverdub;
         view.liveUndoCount = static_cast<int>(overdubUndo_.size());
+        view.takeCount = static_cast<int>(takeHistory_.size());
+        view.activeTake = activeTakeIndex_;
+        int tgtScene = 0, tgtTrack = 0;
+        if (resolveTarget(tgtScene, tgtTrack))
+        {
+            const auto* buf = sh.ctx.samples->currentSample(tgtScene, tgtTrack);
+            view.canAutoProcess = buf != nullptr && buf->frames > 0;
+            if (view.canAutoProcess)
+            {
+                const auto& pb = sh.project()
+                                     .scenes[static_cast<std::size_t>(tgtScene)]
+                                     .tracks[static_cast<std::size_t>(tgtTrack)]
+                                     .playback;
+                view.activeDurationFrames = buf->frames;
+                view.activeStartFrame = std::clamp<std::int64_t>(pb.start, 0, buf->frames);
+                const std::int64_t len = pb.length > 0 ? std::min(pb.length, buf->frames - view.activeStartFrame)
+                                                       : (buf->frames - view.activeStartFrame);
+                view.activeEndFrame = view.activeStartFrame + len;
+            }
+            else
+            {
+                view.activeDurationFrames = 0;
+                view.activeStartFrame = 0;
+                view.activeEndFrame = 0;
+            }
+        }
+        else
+        {
+            view.canAutoProcess = false;
+            view.activeDurationFrames = 0;
+            view.activeStartFrame = 0;
+            view.activeEndFrame = 0;
+        }
         view.settings = settings;
         if (sh.ctx.engine != nullptr)
         {
@@ -839,6 +912,188 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         return &view;
     }
 
+    bool resolveTarget(int& outScene, int& outTrack) const
+    {
+        if (sh.ctx.samples == nullptr)
+            return false;
+        if (sh.ctx.host != nullptr)
+        {
+            const int s = sh.scene(), t = sh.track();
+            if (sh.ctx.samples->currentSample(s, t) != nullptr)
+            {
+                outScene = s;
+                outTrack = t;
+                return true;
+            }
+        }
+        if (activeTakeIndex_ >= 0 && activeTakeIndex_ < static_cast<int>(takeHistory_.size()))
+        {
+            const auto& snap = takeHistory_[static_cast<std::size_t>(activeTakeIndex_)];
+            if (sh.ctx.samples->currentSample(snap.scene, snap.track) != nullptr)
+            {
+                outScene = snap.scene;
+                outTrack = snap.track;
+                return true;
+            }
+        }
+        if (liveTrack >= 0 && sh.ctx.samples->currentSample(liveScene, liveTrack) != nullptr)
+        {
+            outScene = liveScene;
+            outTrack = liveTrack;
+            return true;
+        }
+        const int s = sh.scene(), t = sh.track();
+        if (sh.ctx.samples->currentSample(s, t) != nullptr)
+        {
+            outScene = s;
+            outTrack = t;
+            return true;
+        }
+        return false;
+    }
+
+    void setPlaybackRegion(int scene, int track, std::int64_t start, std::int64_t length, std::int64_t loopStart,
+                           std::string_view label)
+    {
+        if (sh.ctx.bus == nullptr)
+            return;
+        auto next = sh.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].playback;
+        if (next.start == start && next.length == length && next.loopStart == loopStart)
+            return;
+        next.start = start;
+        next.length = length;
+        next.loopStart = loopStart;
+        sh.bus().execute(edit::makeSetValue(label, domain::playbackValue(scene, track), std::move(next),
+                                            edit::Coalesce::No));
+    }
+
+    bool autoTrim(float thresholdDb, bool snapZero)
+    {
+        int scene = 0, track = 0;
+        if (! resolveTarget(scene, track))
+            return false;
+        const auto* buf = sh.ctx.samples->currentSample(scene, track);
+        if (buf == nullptr || buf->frames <= 0)
+            return false;
+        const auto bounds = dsp::autoTrimBounds(*buf, thresholdDb, snapZero);
+        if (! bounds.trimmed || bounds.end <= bounds.start)
+            return false;
+        dsp::SampleBuffer* trimmed = dsp::cloneTrimmed(*buf, bounds.start, bounds.end);
+        if (trimmed == nullptr)
+            return false;
+        const bool isLive = liveTrack == track && liveScene == scene;
+        if (isLive)
+        {
+            if (static_cast<int>(overdubUndo_.size()) >= kMaxOverdubUndoLayers)
+                overdubUndo_.erase(overdubUndo_.begin());
+            overdubUndo_.push_back(OverdubLayer {retainShared(buf), builtLiveSeq});
+            liveUnsaved = true;
+        }
+        sh.ctx.samples->adoptAndInstallLiveBuffer(scene, track, trimmed);
+        setPlaybackRegion(scene, track, 0, trimmed->frames, 0, "AUTO TRIM");
+        if (activeTakeIndex_ >= 0 && activeTakeIndex_ < static_cast<int>(takeHistory_.size()))
+        {
+            auto& snap = takeHistory_[static_cast<std::size_t>(activeTakeIndex_)];
+            if (snap.scene == scene && snap.track == track)
+            {
+                snap.buffer = retainShared(trimmed);
+                snap.durationFrames = trimmed->frames;
+                snap.trimmed = true;
+            }
+        }
+        if (isLive && hub != nullptr)
+            control(ControlId::LiveTakeReady, static_cast<float>(hub->status.liveSeq.load(std::memory_order_acquire)),
+                    false, track);
+        return true;
+    }
+
+    bool autoNormalize(float targetDb)
+    {
+        int scene = 0, track = 0;
+        if (! resolveTarget(scene, track))
+            return false;
+        const auto* buf = sh.ctx.samples->currentSample(scene, track);
+        if (buf == nullptr || buf->frames <= 0)
+            return false;
+        dsp::SampleBuffer* norm = dsp::cloneNormalized(*buf, targetDb);
+        if (norm == nullptr)
+            return false;
+        const bool isLive = liveTrack == track && liveScene == scene;
+        if (isLive)
+        {
+            if (static_cast<int>(overdubUndo_.size()) >= kMaxOverdubUndoLayers)
+                overdubUndo_.erase(overdubUndo_.begin());
+            overdubUndo_.push_back(OverdubLayer {retainShared(buf), builtLiveSeq});
+            liveUnsaved = true;
+        }
+        sh.ctx.samples->adoptAndInstallLiveBuffer(scene, track, norm);
+        if (activeTakeIndex_ >= 0 && activeTakeIndex_ < static_cast<int>(takeHistory_.size()))
+        {
+            auto& snap = takeHistory_[static_cast<std::size_t>(activeTakeIndex_)];
+            if (snap.scene == scene && snap.track == track)
+            {
+                snap.buffer = retainShared(norm);
+                snap.durationFrames = norm->frames;
+                snap.normalized = true;
+            }
+        }
+        if (isLive && hub != nullptr)
+            control(ControlId::LiveTakeReady, static_cast<float>(hub->status.liveSeq.load(std::memory_order_acquire)),
+                    false, track);
+        return true;
+    }
+
+    bool zeroCross(int flag)
+    {
+        int scene = 0, track = 0;
+        if (! resolveTarget(scene, track) || sh.ctx.bus == nullptr)
+            return false;
+        const auto* buf = sh.ctx.samples->currentSample(scene, track);
+        if (buf == nullptr || buf->frames <= 1)
+            return false;
+        const auto& pb = sh.project()
+                             .scenes[static_cast<std::size_t>(scene)]
+                             .tracks[static_cast<std::size_t>(track)]
+                             .playback;
+        const std::int64_t curStart = std::clamp<std::int64_t>(pb.start, 0, buf->frames - 1);
+        const std::int64_t curLen = pb.length > 0 ? std::min(pb.length, buf->frames - curStart)
+                                                  : (buf->frames - curStart);
+        const std::int64_t curEnd = std::clamp<std::int64_t>(curStart + curLen, curStart + 1, buf->frames);
+        const double rate = buf->sampleRate > 0.0 ? buf->sampleRate : base::kEngineRate;
+        const int windowFrames = std::max(1, static_cast<int>(std::lround(rate * 0.005)));
+        const bool snapStart = (flag == 0 || flag == 1);
+        const bool snapEnd = (flag == 0 || flag == 2);
+        std::int64_t newStart = snapStart ? dsp::snapToZeroCrossing(*buf, curStart, windowFrames) : curStart;
+        std::int64_t newEnd = snapEnd ? dsp::snapToZeroCrossing(*buf, curEnd, windowFrames) : curEnd;
+        if (newEnd <= newStart)
+        {
+            if (snapStart && ! snapEnd)
+                newStart = std::max<std::int64_t>(0, newEnd - 1);
+            else
+                newEnd = std::min(buf->frames, newStart + 1);
+        }
+        const std::int64_t newLoopStart =
+            pb.loopStart == curStart ? newStart : std::clamp<std::int64_t>(pb.loopStart, newStart, newEnd);
+        setPlaybackRegion(scene, track, newStart, newEnd - newStart, newLoopStart, "ZERO-CROSS SNAP");
+        return true;
+    }
+
+    bool selectTake(int index)
+    {
+        if (index < 0 || index >= static_cast<int>(takeHistory_.size()) || sh.ctx.samples == nullptr)
+            return false;
+        const auto& snap = takeHistory_[static_cast<std::size_t>(index)];
+        if (! snap.buffer)
+            return false;
+        activeTakeIndex_ = index;
+        sh.ctx.samples->installLiveBuffer(snap.scene, snap.track, snap.buffer.get());
+        setPlaybackRegion(snap.scene, snap.track, 0, snap.durationFrames, 0, "SELECT TAKE");
+        if (snap.live && liveTrack == snap.track && liveScene == snap.scene && hub != nullptr)
+            control(ControlId::LiveTakeReady, static_cast<float>(hub->status.liveSeq.load(std::memory_order_acquire)),
+                    false, snap.track);
+        return true;
+    }
+
     bool discard(int track, int scene)
     {
         auto* t = takeOf(scene & (base::kScenes - 1), track & (base::kTracks - 1));
@@ -846,6 +1101,11 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             return false;
         const Take take = *t;
         std::erase_if(takes, [&](const Take& o) { return o.scene == take.scene && o.track == take.track; });
+        std::erase_if(takeHistory_, [&](const TakeSnapshot& s) { return s.file == take.file; });
+        if (takeHistory_.empty())
+            activeTakeIndex_ = -1;
+        else if (activeTakeIndex_ >= static_cast<int>(takeHistory_.size()))
+            activeTakeIndex_ = static_cast<int>(takeHistory_.size()) - 1;
         if (sh.ctx.samples != nullptr)
             sh.ctx.samples->clearLiveBuffer(take.scene, take.track);
         domain::restoreSample(sh.bus(), take.scene, take.track, take.playback, take.slices, "DISCARD RECORDING");
@@ -926,6 +1186,20 @@ void registerSampling(UiRouter& r, Shared& sh)
         const auto name = c.id.substr(std::string_view("sampling.saveSelection.").size());
         return part->edit(c.b, c.a, SamplingPart::Edit::Save, name, c.c == 1);
     });
+    r.addCommand("sampling.autoTrim", [part](const gui::UiCommand& c) {
+        const float thresholdDb = c.a == 0 ? -48.0f : (c.a < 0 ? static_cast<float>(c.a) : -static_cast<float>(c.a));
+        const bool snapZero = (c.a == 0 && c.b == 0) ? true : (c.b > 0);
+        return part->autoTrim(thresholdDb, snapZero);
+    });
+    r.addCommand("sampling.autoNormalize", [part](const gui::UiCommand& c) {
+        const float targetDb =
+            c.a == 0 ? -0.3f
+                     : std::clamp(c.a < 0 ? static_cast<float>(c.a) * 0.1f : -static_cast<float>(c.a) * 0.1f, -60.0f,
+                                  0.0f);
+        return part->autoNormalize(targetDb);
+    });
+    r.addCommand("sampling.zeroCross", [part](const gui::UiCommand& c) { return part->zeroCross(c.a); });
+    r.addCommand("sampling.selectTake", [part](const gui::UiCommand& c) { return part->selectTake(c.a); });
     r.addCommand("sampling.set", [part](const gui::UiCommand& c) {
         if (c.a < 0 || c.a >= gui::screens::kSamplingSettings)
             return false;

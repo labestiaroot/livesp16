@@ -107,6 +107,10 @@ public:
     {
         if (host_ == nullptr)
             return;
+        autoTrimRect_ = {};
+        normalizeRect_ = {};
+        zeroCrossRect_ = {};
+        takeRect_ = {};
         auto& st = host_->state();
         st.sceneLocked = true; // UID-776
         const auto rs = recState();
@@ -130,11 +134,44 @@ public:
             dl.text(kEditor.x + kEditor.w / 2, kEditor.y + kEditor.h / 2, Align::Centre, TextStyleId::Body,
                     ctx.palette.text2, "Press REC or hit a pad to record");
         sourceChip(dl, ctx);
+        drawActionPills(dl, ctx);
     }
     void sourceChip(DrawList& dl, const UiContext& ctx) const
     {
         chipRect_ = smp::drawSourceChip(dl, ctx, *host_, kEditor.right() - 24, kEditor.y + 16,
                                         asInt(settings_.get(kSmpSource)), ! recording());
+    }
+    void drawActionPills(DrawList& dl, const UiContext& ctx) const
+    {
+        const auto* v = settings_.view();
+        if (v == nullptr || (! v->canAutoProcess && v->takeCount <= 0))
+            return;
+        const auto& p = ctx.palette;
+        constexpr float kPillY = 212, kPillH = 24, kGap = 8;
+        float right = kEditor.right() - 24;
+        auto drawPill = [&](float w, std::uint32_t bg, std::uint32_t border, std::uint32_t ink, std::string_view label)
+        {
+            const RectF r {right - w, kPillY, w, kPillH};
+            dl.fill(r, bg, tk::radiusXs);
+            dl.stroke(r, border, 1, tk::radiusXs);
+            dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, ink, label);
+            right = r.x - kGap;
+            return r;
+        };
+        if (v->takeCount > 1)
+        {
+            const int shown = std::clamp(v->activeTake + 1, 1, v->takeCount);
+            const int n = std::snprintf(takeText_.data(), takeText_.size(), "TAKE %d/%d", shown, v->takeCount);
+            const std::string_view label {takeText_.data(), static_cast<std::size_t>(std::max(0, n))};
+            takeRect_ = drawPill(88, theme::withOpacity(p.accent, 0.16f), p.accent, p.accent, label);
+        }
+        const bool active = v->canAutoProcess;
+        const auto bg = active ? p.surface2 : p.surface1;
+        const auto border = active ? p.borderStrong : p.border;
+        const auto ink = active ? p.text1 : p.text3;
+        zeroCrossRect_ = drawPill(84, bg, border, ink, "Z-CROSS");
+        normalizeRect_ = drawPill(96, bg, border, ink, "NORMALIZE");
+        autoTrimRect_ = drawPill(96, bg, border, ink, "AUTO TRIM");
     }
     bool dirty(double) const override { return hub() != nullptr; }
 
@@ -563,6 +600,34 @@ private:
                 host_->open(popups::kSamplingSourcePopup);
             return true;
         }
+        if (e.value == touch::kDown && ! recording())
+        {
+            const auto* v = settings_.view();
+            if (v != nullptr && v->takeCount > 1 && takeRect_.w > 0 && contains(hitArea(takeRect_), x, y))
+            {
+                const int nextIdx = (std::max(-1, v->activeTake) + 1) % v->takeCount;
+                host_->command({"sampling.selectTake", nextIdx, 0, 0});
+                return true;
+            }
+            if (v != nullptr && v->canAutoProcess)
+            {
+                if (autoTrimRect_.w > 0 && contains(hitArea(autoTrimRect_), x, y))
+                {
+                    host_->command({"sampling.autoTrim", 0, 0, 0});
+                    return true;
+                }
+                if (normalizeRect_.w > 0 && contains(hitArea(normalizeRect_), x, y))
+                {
+                    host_->command({"sampling.autoNormalize", 0, 0, 0});
+                    return true;
+                }
+                if (zeroCrossRect_.w > 0 && contains(hitArea(zeroCrossRect_), x, y))
+                {
+                    host_->command({"sampling.zeroCross", 0, 0, 0});
+                    return true;
+                }
+            }
+        }
         const auto m = editorModel();
         const RectF plot {kPlotX, kEditor.y, kPlotW, kEditor.h};
         if (e.value == touch::kDrag && drag_ >= 0 && m.frames > 0 && ! recording())
@@ -596,10 +661,11 @@ private:
     double zoomX_ = 1, centre_ = 0.5;
     int drag_ = -1, active_ = 0;
     mutable smp::InputLevel input_ {};
-    mutable RectF chipRect_ {};
+    mutable RectF chipRect_ {}, autoTrimRect_ {}, normalizeRect_ {}, zeroCrossRect_ {}, takeRect_ {};
     mutable std::array<char, 48> device_ {};
     mutable std::array<std::array<char, 32>, 6> text_ {}; // lint-ok: one per strip column
     mutable std::array<char, 48> chip_ {}, end_ {}, hint_ {};
+    mutable std::array<char, 24> takeText_ {};
     // the growing take
     mutable std::array<float, kColumns> lo_ {}, hi_ {};
     mutable std::array<float, 1024> l_ {}, r_ {};
