@@ -14,6 +14,7 @@
 
 #include "hal/Display.h"
 #include "hal/Platform.h"
+#include "platform/imx6/display/Imx6Overlay.h"
 #include "platform/shared/linux/display/X11Window.h"
 
 #include <cstdint>
@@ -39,6 +40,7 @@ public:
 
     bool hasBacklight() const noexcept { return backlightMax_ > 0; }
     bool onX11() const noexcept { return window_ != nullptr; }
+    Imx6Overlay* overlay();
     // Under an X server: the window's next pointer event as a touch (see X11Window::nextPointer). [ui]
     bool nextPointer(hal::TouchEvent& out) noexcept { return window_ && window_->nextPointer(out); }
     std::string describe() const;
@@ -46,11 +48,16 @@ public:
 private:
     base::Result<std::unique_ptr<hal::RenderSurface>> createGles2();
     base::Result<std::unique_ptr<hal::RenderSurface>> createSoft();
+    int negotiateFbPages() noexcept;
 
-    std::string fbDevice_, backlightDir_, note_;
+    std::string fbDevice_, overlayDevice_, backlightDir_, note_;
     std::unique_ptr<shared::linux_x11::X11Window> window_; // display=x11
+    std::unique_ptr<Imx6Overlay> overlay_;
     int fb_ = -1; // kept open for restore()
     hal::Size size_ {800, 480};
+    std::uint32_t initialYresVirtual_ = 0;
+    bool resizedVirtual_ = false;
+    int pageCount_ = 1;
     int backlightMax_ = 0;
     float level_ = 1.0f;
     bool dimmed_ = false;
