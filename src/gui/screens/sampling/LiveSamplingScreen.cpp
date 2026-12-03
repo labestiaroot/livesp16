@@ -23,6 +23,7 @@
 #include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
+#include "gui/widgets/Button.h"
 #include "gui/widgets/RingView.h"
 #include "gui/widgets/WaveformEditor.h"
 
@@ -81,15 +82,32 @@ public:
         const auto* v = settings_.view();
         return v != nullptr && v->liveTrack >= 0;
     }
+    bool canOverdub() const noexcept
+    {
+        const auto* v = settings_.view();
+        if (v == nullptr || v->liveTrack < 0 || v->liveRetro)
+            return false;
+        const auto ls = liveState();
+        return ls == LiveState::Looping || ls == LiveState::LoopPending || ls == LiveState::Done ||
+               ls == LiveState::Overdub;
+    }
+    bool canUndoLayer() const noexcept
+    {
+        const auto* v = settings_.view();
+        return v != nullptr && v->liveUndoCount > 0 && liveState() != LiveState::Overdub;
+    }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         if (host_ == nullptr)
             return;
+        retroRect_ = {};
+        overdubRect_ = {};
+        undoRect_ = {};
         const auto& p = ctx.palette;
         const auto ls = liveState();
-        host_->state().samplerRec =
-            ls == LiveState::Recording || (ls == LiveState::Armed && std::fmod(ctx.nowMs, 1000.0) < 500.0);
+        host_->state().samplerRec = ls == LiveState::Recording || ls == LiveState::Overdub ||
+                                    (ls == LiveState::Armed && std::fmod(ctx.nowMs, 1000.0) < 500.0);
         const auto* hb = hub();
         input_.update(hb, ctx.nowMs);
         smp::drawInputMeter(dl, ctx, input_, -120.0f);
@@ -120,6 +138,37 @@ public:
             dl.fill(badge, theme::withOpacity(p.warn, 0.16f), tk::radiusXs);
             dl.text(badge.x + badge.w / 2, badge.y + 12, Align::Centre, TextStyleId::Caption, p.warn, "UNSAVED TAKE");
         }
+        if (v != nullptr && (v->liveRetro || ls == LiveState::Overdub || v->liveOverdub || v->liveUndoCount > 0))
+        {
+            constexpr float kPillY = 196, kPillH = 24, kGap = 8;
+            float right = 1172;
+            auto drawPill = [&](float w, std::uint32_t bg, std::uint32_t border, std::uint32_t ink,
+                                std::string_view label)
+            {
+                const RectF r {right - w, kPillY, w, kPillH};
+                dl.fill(r, bg, tk::radiusXs);
+                dl.stroke(r, border, 1, tk::radiusXs);
+                dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, ink, label);
+                right = r.x - kGap;
+                return r;
+            };
+            if (v->liveUndoCount > 0)
+            {
+                const bool enabled = ls != LiveState::Overdub;
+                const int n = std::snprintf(undoText_.data(), undoText_.size(), "UNDO x%d", v->liveUndoCount);
+                const std::string_view label {undoText_.data(), static_cast<std::size_t>(std::max(0, n))};
+                undoRect_ = drawPill(96, enabled ? p.surface3 : p.surface2, enabled ? p.borderStrong : p.border,
+                                     enabled ? p.text1 : p.text3, label);
+            }
+            if (ls == LiveState::Overdub || v->liveOverdub)
+            {
+                const bool active = ls == LiveState::Overdub;
+                overdubRect_ = drawPill(92, theme::withOpacity(p.rec, active ? 0.24f : 0.14f),
+                                        active ? p.rec : theme::withOpacity(p.rec, 0.55f), p.rec, "OVERDUB");
+            }
+            if (v->liveRetro)
+                retroRect_ = drawPill(76, theme::withOpacity(p.accent, 0.18f), p.accent, p.accent, "RETRO");
+        }
         TakeStrip::draw(dl, ctx, takeModel(f));
         WaveformEditor::drawZoomGauge(dl, ctx, WaveformEditor::kGaugeX, WaveformEditor::kGaugeY, 0);
     }
@@ -131,9 +180,23 @@ public:
             return false;
         if (e.control == hal::Control::Rec && e.kind == Kind::Press)
         {
-            toggleRec();
+            if (host_->state().shift)
+                toggleShiftRec();
+            else
+                toggleRec();
             return true;
         }
+        if (e.control == hal::Control::ExtUndo && e.kind == Kind::Press)
+        {
+            if (canUndoLayer())
+            {
+                undoLayer();
+                return true;
+            }
+            return false;
+        }
+        if (touch::isTouch(e))
+            return touchAt(e);
         return false; // the rotary walks the rail
     }
 
@@ -145,13 +208,21 @@ public:
         switch (index)
         {
         case kRailRec:
-            toggleRec();
+            if (host_->state().shift)
+                toggleShiftRec();
+            else
+                toggleRec();
             return true;
         case kRailSource: // fixed while a take records (SMP-001)
-            if (liveState() != LiveState::Recording)
+            if (const auto ls = liveState(); ls != LiveState::Recording && ls != LiveState::Overdub)
                 popups::openSourcePicker(*host_, popups::samplingSourceRequest(*host_, "LIVE SAMPLING SOURCE"));
             return true;
         case kRailUnload:
+            if (host_->state().shift && canUndoLayer())
+            {
+                undoLayer();
+                return true;
+            }
             if (const auto* v = settings_.view(); v != nullptr && v->liveTrack >= 0) // hasTake()
             {
                 host_->command({"live.unload", scene(), v->liveTrack, 0});
@@ -175,7 +246,10 @@ public:
         else if (index == kRailUnload || index == kRailSave)
             st.disabled = ! hasTake();
         else if (index == kRailSource)
-            st.disabled = liveState() == LiveState::Recording;
+        {
+            const auto ls = liveState();
+            st.disabled = ls == LiveState::Recording || ls == LiveState::Overdub;
+        }
     }
     bool railDraw(int index, const RailItemSpec&, const RailItemState& st, DrawList& dl,
                   const UiContext& ctx) const override
@@ -192,9 +266,9 @@ public:
             return false;
         const auto ls = liveState();
         smp::drawRecItem(dl, ctx, L::railItem(kRailRec, true),
-                         ls == LiveState::Recording ? smp::RecLed::Recording
-                         : ls == LiveState::Armed   ? smp::RecLed::Standby
-                                                    : smp::RecLed::Off,
+                         ls == LiveState::Recording || ls == LiveState::Overdub ? smp::RecLed::Recording
+                         : ls == LiveState::Armed                               ? smp::RecLed::Standby
+                                                                                : smp::RecLed::Off,
                          st.focused, ctx.nowMs);
         return true;
     }
@@ -246,7 +320,7 @@ public:
         {
             if (host_->state().shift) // SHIFT + knob 1: the SOURCE, fixed while a take records (SMP-001)
             {
-                if (liveState() != LiveState::Recording)
+                if (const auto ls = liveState(); ls != LiveState::Recording && ls != LiveState::Overdub)
                 {
                     const auto& source = smp::settingColumns()[kSmpSource];
                     settings_.set(kSmpSource, source.clamp(settings_.get(kSmpSource) + static_cast<float>(detents)));
@@ -266,10 +340,57 @@ private:
     void toggleRec()
     {
         const auto ls = liveState();
-        if (ls == LiveState::Armed || ls == LiveState::Recording)
+        if (ls == LiveState::Armed || ls == LiveState::Recording || ls == LiveState::Overdub)
             host_->command({"live.disarm", scene(), target(), 0});
         else
             host_->command({"live.arm", scene(), target(), 0}); // a refusal is the session's toast
+    }
+    void toggleRetro()
+    {
+        const auto* v = settings_.view();
+        const bool next = v == nullptr || ! v->liveRetro;
+        host_->command({"live.retro", next ? 1 : 0, 0, 0});
+    }
+    void toggleOverdub()
+    {
+        const auto* v = settings_.view();
+        if (v == nullptr || v->liveTrack < 0 || v->liveRetro)
+            return;
+        host_->command({"live.overdub", -1, scene(), v->liveTrack});
+    }
+    void toggleShiftRec()
+    {
+        if (canOverdub())
+            toggleOverdub();
+        else
+            toggleRetro();
+    }
+    void undoLayer()
+    {
+        if (canUndoLayer())
+            host_->command({"live.undoLayer", 0, 0, 0});
+    }
+    bool touchAt(const hal::ControlEvent& e)
+    {
+        if (e.value != touch::kDown)
+            return false;
+        const float x = touch::x(e), y = touch::y(e);
+        if (undoRect_.w > 0 && contains(hitArea(undoRect_), x, y))
+        {
+            undoLayer();
+            return true;
+        }
+        if (overdubRect_.w > 0 && contains(hitArea(overdubRect_), x, y))
+        {
+            toggleOverdub();
+            return true;
+        }
+        if (retroRect_.w > 0 && contains(hitArea(retroRect_), x, y))
+        {
+            toggleRetro();
+            return true;
+        }
+        return false;
     }
     TakeStripModel takeModel(const LiveSamplingFeed& f) const
     {
@@ -295,8 +416,9 @@ private:
     smp::Settings settings_;
     mutable RingView ring_;
     mutable smp::InputLevel input_ {};
+    mutable RectF retroRect_ {}, overdubRect_ {}, undoRect_ {};
     mutable std::array<std::array<char, 24>, 6> text_ {}; // lint-ok: one per strip column
-    mutable std::array<char, 32> caption_ {}, source_ {};
+    mutable std::array<char, 32> caption_ {}, source_ {}, undoText_ {};
 };
 
 std::unique_ptr<Widget> makeLiveSampling(const ScreenSpec&, const BodyArgs& a)

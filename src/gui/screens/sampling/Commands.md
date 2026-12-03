@@ -19,6 +19,9 @@ session refuses a REC or an arm (for example, no memory for the capture ring), i
 | `live.screen` | 1 open / 0 closed | | | LIVE SAMPLING opened or closed: `live.mode` (the live sampler listens) and the input monitor follow it |
 | `live.arm` | scene | track | | REC: arm the track; recording starts at the next pattern-quantize boundary (SMP-022) |
 | `live.disarm` | scene | track | | REC again: disarm, or abort the take |
+| `live.retro` | 1 on / 0 off | | | RETRO: continuous ring-capture mode (mutually exclusive with overdub) |
+| `live.overdub` | 1 on / 0 off / -1 toggle | scene | track | OVERDUB: arm or disarm a synced overdub pass on the active live take |
+| `live.undoLayer` | | | | UNDO LAYER: restore the previous overdub layer onto the active live take's track |
 | `live.nudge` | frames | | | NUDGE turned: the take window slides and the loop follows (SMP-024) |
 | `live.unload` | scene | track | | UNLOAD: the live take leaves the track (undoable, SMP-025) |
 | `live.save` | SAVE TO | | | SAVE: the live take goes to SAVE TO (LIBRARY = `<library>/Recordings`). The session toasts `Saved to Recordings/` or the failure |

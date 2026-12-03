@@ -128,6 +128,8 @@ enum class ControlId : std::uint8_t
     LiveDisarm,           // Armed → Idle, Recording → stops now
     LiveLength,           // value = LiveSampler length index (kLiveBeats, kLiveManual)
     LiveLoopAfterRec,     // flag
+    LiveRetro,            // flag = RETRO ring-capture mode on/off
+    LiveOverdub,          // flag = on/off, a = scene, b = track
     LiveNudge,            // value = frames
     LiveTakeReady,        // a = track, value = the take's liveSeq: its buffer is installed in the track's slot
     LiveUnload,           // a = track: the take left the track (no more loop triggers)

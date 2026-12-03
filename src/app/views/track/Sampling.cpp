@@ -28,6 +28,7 @@
 #include "app/SampleHost.h"
 #include "base/rt/CaptureHub.h"
 #include "domain/SampleEdits.h"
+#include "dsp/SampleBuffer.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/bridge/EngineBridge.h"
@@ -60,10 +61,31 @@ using engine::bridge::ControlId;
 using gui::screens::SamplingSetting;
 
 constexpr int kChunk = 4096;
+constexpr int kMaxOverdubUndoLayers = 8;
 // Ring length: the longest take plus room for PRE-ROLL, the input latency and a live take's margins.
 constexpr double kRingSeconds = engine::taps::kMaxTakeSeconds + 8.0;
 // LIVE SAMPLING's REC LENGTH (bars, live.length) → the LiveSampler's length index (beats; 8 bars clamps to 16 beats).
 constexpr std::array<int, 6> kLiveLengthIndex {2, 3, 4, 5, 6, 6};
+
+struct SampleBufferRelease
+{
+    void operator()(const dsp::SampleBuffer* b) const noexcept { dsp::release(b); }
+};
+using RetainedSamplePtr = std::shared_ptr<const dsp::SampleBuffer>;
+
+RetainedSamplePtr retainShared(const dsp::SampleBuffer* b)
+{
+    if (b == nullptr)
+        return {};
+    dsp::retain(b);
+    return RetainedSamplePtr(b, SampleBufferRelease {});
+}
+
+struct OverdubLayer
+{
+    RetainedSamplePtr buffer;
+    std::uint32_t seq = 0;
+};
 
 struct Take
 {
@@ -99,6 +121,10 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
     model::SliceSettings liveSlices;
     bool armRequested = false; // LIVE ARM sent, the engine not armed on it yet
     int armScene = 0, armTrack = 0;
+    bool liveRetro = false;
+    bool overdubRequested = false;
+    int overdubJobsInFlight = 0;
+    std::vector<OverdubLayer> overdubUndo_;
     bool samplingOpen = false, liveOpen = false;
     gui::screens::SamplingView view;
     edit::Subscription opened; // the bus: a new project
@@ -175,6 +201,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
     {
         for (int s = 0; s < gui::screens::kSamplingSettings; ++s)
             send(static_cast<SamplingSetting>(s));
+        control(ControlId::LiveRetro, 0, liveRetro);
     }
     void monitor() const { control(ControlId::Monitor, 0, samplingOpen || liveOpen); }
 
@@ -224,10 +251,13 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             st.takeTrack.load(std::memory_order_relaxed) == track)
             return true;
         const auto live = static_cast<cap::LiveState>(st.liveState.load(std::memory_order_acquire));
-        return (live == cap::LiveState::Armed || live == cap::LiveState::Recording ||
-                (live == cap::LiveState::Done && st.liveSeq.load(std::memory_order_relaxed) != builtLiveSeq)) &&
-               st.liveScene.load(std::memory_order_relaxed) == scene &&
-               st.liveTrack.load(std::memory_order_relaxed) == track;
+        if ((live == cap::LiveState::Armed || live == cap::LiveState::Recording ||
+             live == cap::LiveState::Overdub ||
+             (live == cap::LiveState::Done && st.liveSeq.load(std::memory_order_relaxed) != builtLiveSeq)) &&
+            st.liveScene.load(std::memory_order_relaxed) == scene &&
+            st.liveTrack.load(std::memory_order_relaxed) == track)
+            return true;
+        return overdubJobsInFlight > 0 && liveScene == scene && liveTrack == track;
     }
     bool protects(int scene, int track) const { return unsavedAt(scene, track) || pendingAt(scene, track); }
     bool pendingAny() const
@@ -289,6 +319,8 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         liveTrack = -1;
         liveUnsaved = false;
         liveSample.clear();
+        overdubRequested = false;
+        overdubUndo_.clear();
     }
 
     fs::path recordings() const
@@ -476,7 +508,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         track &= base::kTracks - 1;
         const auto dir = recordings();
         const auto* b = sh.ctx.samples != nullptr
-                            ? sh.ctx.samples->tracks().current(base::SceneIndex {scene}, base::TrackIndex {track})
+                            ? sh.ctx.samples->currentSample(scene, track)
                             : nullptr;
         if (dir.empty() || b == nullptr || b->frames <= 0)
         {
@@ -574,6 +606,8 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
         // The live take off its track (another sample there now): no more loop triggers of it.
         if (liveTrack >= 0 && ! liveSample.empty() && ! plays(liveScene, liveTrack, liveSample))
         {
+            if (sh.ctx.samples != nullptr)
+                sh.ctx.samples->clearLiveBuffer(liveScene, liveTrack);
             control(ControlId::LiveUnload, 0, false, liveTrack);
             forgetLive();
         }
@@ -595,6 +629,14 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                               as.liveScene.load(std::memory_order_relaxed) == armScene &&
                               as.liveTrack.load(std::memory_order_relaxed) == armTrack);
         }
+        if (overdubRequested)
+        {
+            const auto& os = hub->status;
+            const auto live = static_cast<cap::LiveState>(os.liveState.load(std::memory_order_acquire));
+            if (live == cap::LiveState::Overdub ||
+                (live == cap::LiveState::Done && os.liveOverdub.load(std::memory_order_acquire) != 0))
+                overdubRequested = false;
+        }
         const auto& st = hub->status;
         const std::int64_t head = hub->ring.head();
         // SAMPLING: a take whose end is known and written.
@@ -614,7 +656,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                     sh.toast("The recording could not be saved");
             }
         }
-        // LIVE SAMPLING: the window is complete; the take buffer keeps one beat (the margin) on each side (SMP-024).
+        // LIVE SAMPLING: the window is complete; either a new base take or a synced overdub pass.
         const auto liveSeq = st.liveSeq.load(std::memory_order_acquire);
         if (liveSeq != builtLiveSeq && static_cast<cap::LiveState>(st.liveState.load(std::memory_order_acquire)) ==
                                            cap::LiveState::Done)
@@ -622,25 +664,144 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             const auto start = st.liveStart.load(std::memory_order_relaxed);
             const auto length = st.liveLength.load(std::memory_order_relaxed);
             const auto margin = static_cast<std::int64_t>(st.liveMargin.load(std::memory_order_relaxed));
-            const auto from = std::max<std::int64_t>(0, start - margin);
-            const auto to = start + length + margin;
-            if (start >= 0 && length > 0 && head >= to)
+            const auto nudge = st.liveNudge.load(std::memory_order_relaxed);
+            const bool isOverdub = st.liveOverdub.load(std::memory_order_acquire) != 0;
+            const int scene = st.liveScene.load(std::memory_order_relaxed) & (base::kScenes - 1);
+            const int track = st.liveTrack.load(std::memory_order_relaxed) & (base::kTracks - 1);
+            const int channels = st.ringChannels.load(std::memory_order_relaxed) == 1 ? 1 : 2;
+            if (isOverdub)
             {
-                builtLiveSeq = liveSeq;
-                armRequested = false;
-                const int scene = st.liveScene.load(std::memory_order_relaxed) & (base::kScenes - 1);
-                const int track = st.liveTrack.load(std::memory_order_relaxed) & (base::kTracks - 1);
-                const int channels = st.ringChannels.load(std::memory_order_relaxed) == 1 ? 1 : 2;
-                if (const auto file = writeTake(scene, track, from, to - from, channels); ! file.empty())
+                if (start >= 0 && length > 0 && head >= start + length)
                 {
-                    liveTrack = track;
-                    liveScene = scene;
-                    liveUnsaved = true;
-                    liveSample.clear();
-                    loadTake(scene, track, file, true, liveSeq);
+                    const std::uint32_t prevSeq = builtLiveSeq;
+                    builtLiveSeq = liveSeq;
+                    overdubRequested = false;
+                    const auto* baseBuf = sh.ctx.samples != nullptr && liveTrack == track && liveScene == scene
+                                              ? sh.ctx.samples->currentSample(scene, track)
+                                              : nullptr;
+                    if (baseBuf != nullptr && baseBuf->frames > 0)
+                    {
+                        struct OverdubJobData
+                        {
+                            RetainedSamplePtr base;
+                            std::vector<float> passL, passR;
+                            std::int64_t length = 0, margin = 0;
+                            std::int32_t nudge = 0;
+                            int scene = 0, track = 0, ringChannels = 2;
+                            std::uint32_t prevSeq = 0, liveSeq = 0;
+                            std::unique_ptr<dsp::SampleBuffer, dsp::SampleBufferDeleter> mixed;
+                        };
+                        auto job = std::make_shared<OverdubJobData>();
+                        job->base = retainShared(baseBuf);
+                        job->passL.resize(static_cast<std::size_t>(length));
+                        job->passR.resize(static_cast<std::size_t>(length));
+                        job->length = length;
+                        job->margin = margin;
+                        job->nudge = nudge;
+                        job->scene = scene;
+                        job->track = track;
+                        job->ringChannels = channels;
+                        job->prevSeq = prevSeq;
+                        job->liveSeq = liveSeq;
+                        bool readOk = true;
+                        for (std::int64_t at = 0; readOk && at < length; at += kChunk)
+                        {
+                            const int n = static_cast<int>(std::min<std::int64_t>(kChunk, length - at));
+                            readOk = hub->ring.read(start + at, n, job->passL.data() + at, job->passR.data() + at);
+                        }
+                        if (readOk)
+                        {
+                            ++overdubJobsInFlight;
+                            std::weak_ptr<SamplingPart> self = weak_from_this();
+                            sh.ctx.samples->workers().run(
+                                [job] {
+                                    const auto& b = *job->base;
+                                    const int outCh = (b.channels > 1 || job->ringChannels > 1) ? 2 : 1;
+                                    job->mixed.reset(dsp::allocateSampleBuffer(
+                                        b.frames, outCh, b.sampleRate, dsp::SampleStorage::Float32));
+                                    if (! job->mixed)
+                                        return;
+                                    for (int c = 0; c < outCh; ++c)
+                                    {
+                                        float* dst = dsp::writableChannel(job->mixed.get(), c);
+                                        const int srcCh = b.channels > 1 ? c : 0;
+                                        for (std::int64_t i = 0; i < b.frames; ++i)
+                                            dst[i] = b.sampleAt(srcCh, i);
+                                    }
+                                    const std::int64_t mixLen = std::min(job->length, b.frames);
+                                    const std::int64_t loopOffset =
+                                        b.frames >= job->length
+                                            ? std::clamp<std::int64_t>(job->margin + job->nudge, 0,
+                                                                       b.frames - job->length)
+                                            : 0;
+                                    const int fadeFrames = engine::taps::computeLoopCrossfadeFrames(b.sampleRate);
+                                    for (int c = 0; c < outCh; ++c)
+                                    {
+                                        float* dst = dsp::writableChannel(job->mixed.get(), c);
+                                        const float* pass =
+                                            (c == 0 || job->ringChannels == 1) ? job->passL.data() : job->passR.data();
+                                        engine::taps::blendOverdubLayer(dst + loopOffset, pass, dst + loopOffset,
+                                                                        mixLen, fadeFrames);
+                                    }
+                                },
+                                [self, job] {
+                                    auto part = self.lock();
+                                    if (! part)
+                                        return;
+                                    part->overdubJobsInFlight = std::max(0, part->overdubJobsInFlight - 1);
+                                    if (part->sh.ctx.samples == nullptr || part->liveTrack != job->track ||
+                                        part->liveScene != job->scene ||
+                                        part->sh.ctx.samples->currentSample(job->scene, job->track) !=
+                                            job->base.get())
+                                        return;
+                                    if (! job->mixed)
+                                    {
+                                        part->sh.toast("Not enough memory for overdub");
+                                        part->control(ControlId::LiveTakeReady, static_cast<float>(job->liveSeq),
+                                                      false, job->track);
+                                        return;
+                                    }
+                                    if (static_cast<int>(part->overdubUndo_.size()) >= kMaxOverdubUndoLayers)
+                                        part->overdubUndo_.erase(part->overdubUndo_.begin());
+                                    part->overdubUndo_.push_back(OverdubLayer {job->base, job->prevSeq});
+                                    part->sh.ctx.samples->adoptAndInstallLiveBuffer(job->scene, job->track,
+                                                                                    job->mixed.release());
+                                    part->liveUnsaved = true;
+                                    part->control(ControlId::LiveTakeReady, static_cast<float>(job->liveSeq), false,
+                                                  job->track);
+                                });
+                        }
+                        else
+                        {
+                            sh.toast("The overdub could not be captured");
+                            control(ControlId::LiveTakeReady, static_cast<float>(liveSeq), false, track);
+                        }
+                    }
                 }
-                else
-                    sh.toast("The recording could not be saved");
+            }
+            else
+            {
+                const auto from = std::max<std::int64_t>(0, start - margin);
+                const auto to = start + length + margin;
+                if (start >= 0 && length > 0 && head >= to)
+                {
+                    builtLiveSeq = liveSeq;
+                    armRequested = false;
+                    overdubRequested = false;
+                    overdubUndo_.clear();
+                    if (sh.ctx.samples != nullptr)
+                        sh.ctx.samples->clearLiveBuffer(scene, track);
+                    if (const auto file = writeTake(scene, track, from, to - from, channels); ! file.empty())
+                    {
+                        liveTrack = track;
+                        liveScene = scene;
+                        liveUnsaved = true;
+                        liveSample.clear();
+                        loadTake(scene, track, file, true, liveSeq);
+                    }
+                    else
+                        sh.toast("The recording could not be saved");
+                }
             }
         }
     }
@@ -655,6 +816,18 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
                 view.unsaved |= 1u << t.track;
         view.liveTrack = liveScene == scene ? liveTrack : -1;
         view.liveUnsaved = liveUnsaved && view.liveTrack >= 0;
+        view.liveRetro = liveRetro;
+        bool statusOverdub = false;
+        if (hub != nullptr)
+        {
+            const auto& st = hub->status;
+            const auto ls = static_cast<cap::LiveState>(st.liveState.load(std::memory_order_acquire));
+            statusOverdub = st.liveOverdub.load(std::memory_order_acquire) != 0 &&
+                            (ls == cap::LiveState::Overdub || ls == cap::LiveState::Looping ||
+                             ls == cap::LiveState::LoopPending);
+        }
+        view.liveOverdub = overdubRequested || statusOverdub;
+        view.liveUndoCount = static_cast<int>(overdubUndo_.size());
         view.settings = settings;
         if (sh.ctx.engine != nullptr)
         {
@@ -673,6 +846,8 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
             return false;
         const Take take = *t;
         std::erase_if(takes, [&](const Take& o) { return o.scene == take.scene && o.track == take.track; });
+        if (sh.ctx.samples != nullptr)
+            sh.ctx.samples->clearLiveBuffer(take.scene, take.track);
         domain::restoreSample(sh.bus(), take.scene, take.track, take.playback, take.slices, "DISCARD RECORDING");
         std::error_code ec;
         fs::remove(take.file, ec);
@@ -762,7 +937,10 @@ void registerSampling(UiRouter& r, Shared& sh)
         part->liveOpen = c.a != 0;
         part->control(ControlId::LiveMode, 0, part->liveOpen);
         if (! part->liveOpen)
+        {
             part->armRequested = false; // LIVE off disarms (a running take completes: the status shows it)
+            part->overdubRequested = false;
+        }
         part->monitor();
         return true;
     });
@@ -778,6 +956,56 @@ void registerSampling(UiRouter& r, Shared& sh)
     r.addCommand("live.disarm", [part](const gui::UiCommand&) {
         part->control(ControlId::LiveDisarm, 0);
         part->armRequested = false;
+        part->overdubRequested = false;
+        return true;
+    });
+    r.addCommand("live.retro", [part](const gui::UiCommand& c) {
+        part->liveRetro = c.a != 0;
+        if (part->liveRetro)
+            part->overdubRequested = false;
+        part->control(ControlId::LiveRetro, 0, part->liveRetro);
+        return true;
+    });
+    r.addCommand("live.overdub", [part](const gui::UiCommand& c) {
+        const int scene = c.b & (base::kScenes - 1);
+        const int track = c.c & (base::kTracks - 1);
+        bool currentlyOn = part->overdubRequested;
+        if (! currentlyOn && part->hub != nullptr)
+        {
+            const auto& st = part->hub->status;
+            const auto ls = static_cast<cap::LiveState>(st.liveState.load(std::memory_order_acquire));
+            currentlyOn = st.liveOverdub.load(std::memory_order_acquire) != 0 &&
+                          (ls == cap::LiveState::Overdub || ls == cap::LiveState::Looping ||
+                           ls == cap::LiveState::LoopPending);
+        }
+        const bool on = c.a < 0 ? ! currentlyOn : (c.a != 0);
+        if (on)
+        {
+            if (part->liveRetro || part->liveTrack < 0 || scene != part->liveScene || track != part->liveTrack)
+                return false;
+            if (! part->ready())
+                return false;
+        }
+        part->overdubRequested = on;
+        part->control(ControlId::LiveOverdub, 0, on, scene, track);
+        return true;
+    });
+    r.addCommand("live.undoLayer", [part](const gui::UiCommand&) {
+        if (part->overdubUndo_.empty() || part->liveTrack < 0 || part->sh.ctx.samples == nullptr ||
+            part->overdubJobsInFlight > 0)
+            return false;
+        if (part->hub != nullptr)
+        {
+            const auto ls = static_cast<cap::LiveState>(part->hub->status.liveState.load(std::memory_order_acquire));
+            if (ls == cap::LiveState::Overdub)
+                return false;
+        }
+        auto top = std::move(part->overdubUndo_.back());
+        part->overdubUndo_.pop_back();
+        part->sh.ctx.samples->installLiveBuffer(part->liveScene, part->liveTrack, top.buffer.get());
+        const std::uint32_t seq =
+            part->hub != nullptr ? part->hub->status.liveSeq.load(std::memory_order_acquire) : top.seq;
+        part->control(ControlId::LiveTakeReady, static_cast<float>(seq), false, part->liveTrack);
         return true;
     });
     r.addCommand("live.nudge", [part](const gui::UiCommand& c) {
@@ -791,6 +1019,8 @@ void registerSampling(UiRouter& r, Shared& sh)
             return false;
         const int scene = part->liveScene, track = part->liveTrack;
         part->control(ControlId::LiveUnload, 0, false, track);
+        if (part->sh.ctx.samples != nullptr)
+            part->sh.ctx.samples->clearLiveBuffer(scene, track);
         const bool onTrack = ! part->liveSample.empty() && part->plays(scene, track, part->liveSample);
         std::erase_if(part->takes, [&](const Take& t) { return t.live && t.scene == scene && t.track == track; });
         part->forgetLive();

@@ -43,6 +43,14 @@ public:
     void detach(); // before the engine goes: nothing reaches it any more
     // Once per UI frame: completed loads are delivered (and installed), unreferenced buffers beyond the cache freed.
     void frame();
+    // Live overdub / layer undo buffer overrides (message thread): installs an immutable buffer onto (scene, track)
+    // without touching TrackSamples' file path, or clears it back to TrackSamples::current().
+    void installLiveBuffer(int scene, int track, const dsp::SampleBuffer* buffer);
+    // Adopts ownership of a buffer allocated with dsp::allocateSampleBuffer (freed in frame() / ~SampleHost() once
+    // dsp::SampleBuffer::refs reaches 0) and installs it onto (scene, track).
+    void adoptAndInstallLiveBuffer(int scene, int track, dsp::SampleBuffer* buffer);
+    void clearLiveBuffer(int scene, int track);
+    const dsp::SampleBuffer* currentSample(int scene, int track) const noexcept;
     // The platform's volumes as BROWSE locations and sample roots (app/SampleVolumes: the internal disk, sticks).
     // When the list changed, the project's tracks whose sample was missing are loaded again. True when it changed.
     bool setVolumes(std::vector<services::library::Location> volumes, const model::Project* project);
@@ -72,5 +80,7 @@ private:
     std::vector<model::SliceSettings> sliceSettings_;
     std::vector<model::slice::SliceTable> slicesSent_;
     std::vector<bool> slicesValid_;
+    std::vector<services::library::SampleHandle> liveOverrides_;
+    std::vector<const dsp::SampleBuffer*> ownedLiveBuffers_;
 };
 } // namespace app

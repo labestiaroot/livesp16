@@ -32,9 +32,10 @@ namespace base::capture
 // Recording = REC lit; Done = the take's end is known (the ring may still be filling up to it); Cancelled = REC left
 // before the start, or the take dropped — the recorder deletes its part file.
 enum class RecState : std::int32_t { Idle, Standby, Recording, Done, Cancelled };
-// Live sampling (SMP-020…023): Armed = waits for the next pattern-quantize boundary; Recording; Done = the window is
-// complete in the ring (end ≤ head); LoopPending = the take buffer is installed, waits for the next boundary; Looping.
-enum class LiveState : std::int32_t { Idle, Armed, Recording, Done, LoopPending, Looping };
+// Live sampling (SMP-020…027): Armed = waits for the next pattern-quantize boundary; Recording; Done = the window is
+// complete in the ring (end ≤ head); LoopPending = the take buffer is installed, waits for the next boundary; Looping;
+// Overdub = capturing a synced overdub pass of take_.length frames at the next quantized boundary.
+enum class LiveState : std::int32_t { Idle, Armed, Recording, Done, LoopPending, Looping, Overdub };
 
 class CaptureRing
 {
@@ -157,6 +158,8 @@ struct CaptureStatus
     std::atomic<float> liveBpm {120.0f};
     std::atomic<float> liveBars {1.0f};              // the record length in bars (1/4 … 8, or MANUAL's measure)
     std::atomic<std::int64_t> loopStartFrame {-1};   // ring frame (transport) of the last loop-after-rec trigger
+    std::atomic<std::uint8_t> liveRetro {0};         // 1 = RETRO ring-capture mode enabled
+    std::atomic<std::uint8_t> liveOverdub {0};       // 1 = overdub armed, capturing, or completed pass
     // ---- input meter (SMP-003): post-limiter peak of the last block, clip = raw input ≥ full scale ----
     std::atomic<float> peakL {0.0f}, peakR {0.0f};
     std::atomic<std::uint32_t> clips {0};            // blocks with a clipped input since the hub was installed
@@ -164,7 +167,8 @@ struct CaptureStatus
     std::atomic<std::int32_t> ringChannels {2};      // 1 = the ring holds a mono source on both sides
     std::atomic<std::uint64_t> blocks {0};           // engine blocks captured (liveness)
 };
-static_assert(std::atomic<std::int64_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free,
+static_assert(std::atomic<std::int64_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free &&
+                  std::atomic<std::uint8_t>::is_always_lock_free,
               "the capture status must not need libatomic");
 
 struct CaptureHub
