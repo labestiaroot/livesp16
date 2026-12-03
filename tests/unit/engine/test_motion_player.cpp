@@ -141,3 +141,74 @@ TEST_CASE("motion.player", "[engine][motion]")
     player.process(playingAt(9.0), timing, matrix);
     CHECK(player.published() == 0);
 }
+
+TEST_CASE("motion.player: idle fast-return without MotionSet and clean matrix release on deactivation",
+          "[engine][motion]")
+{
+    ModMatrix matrix;
+    matrix.prepare();
+    MotionPlayer player;
+    engine::BlockBuffers::Timing timing;
+    timing.scene = 0;
+    timing.pattern = 0;
+    timing.patternStartPpq = 0.0;
+
+    // Seed an independent LFO entry to ensure idle MotionPlayer neither touches nor disturbs unrelated slots.
+    REQUIRE(matrix.set(1, ParamId::TrackPan, ModSource::Lfo, engine::mod::ModKind::Offset, 0.25f));
+
+    // Idle fast-return when no MotionSet is installed: playheadSteps stays untouched at 0.0 and published == 0.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int b = 0; b < 8; ++b)
+            player.process(playingAt(4.0 + b * 0.25), timing, matrix);
+    }
+    CHECK(player.published() == 0);
+    CHECK(player.playheadSteps() == 0.0);
+    CHECK(player.refused() == 0);
+    CHECK(matrix.modulated(1, ParamId::TrackPan));
+    CHECK(matrix.contribution(1, ParamId::TrackPan, ModSource::Lfo) == Catch::Approx(0.25f));
+
+    // Install a MotionSet, play one block, then deactivate by uninstalling (nullptr) -> clean release & fast idle.
+    auto scene = sceneWithLanes();
+    SetPtr set {buildMotion(*scene, 0)};
+    REQUIRE(set != nullptr);
+    player.install(0, 0, set.get());
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        player.process(playingAt(1.0), timing, matrix);
+    }
+    REQUIRE(player.published() == 2);
+    REQUIRE(matrix.modulated(2, ParamId::TrackVolume));
+    REQUIRE(matrix.modulated(5, ParamId::LfoShape));
+    const double activeSteps = player.playheadSteps();
+    CHECK(activeSteps == Catch::Approx(4.0));
+
+    // Deactivate via uninstalling MotionSet while transport is still playing.
+    player.install(0, 0, nullptr);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        player.process(playingAt(2.0), timing, matrix);
+        player.process(playingAt(3.0), timing, matrix);
+    }
+    CHECK(player.published() == 0);
+    CHECK(player.playheadSteps() == Catch::Approx(activeSteps)); // fast-returned without advancing playhead
+    CHECK_FALSE(matrix.modulated(2, ParamId::TrackVolume));
+    CHECK_FALSE(matrix.modulated(5, ParamId::LfoShape));
+    CHECK(matrix.modulated(1, ParamId::TrackPan));
+
+    // Partial lane removal & explicit releaseAll() also clean up matrix entries without leaving ghosts.
+    player.install(0, 0, set.get());
+    {
+        base::rt::ScopedRealtimeThread rt;
+        player.process(playingAt(1.0), timing, matrix);
+    }
+    REQUIRE(player.published() == 2);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        player.releaseAll(matrix);
+    }
+    CHECK(player.published() == 0);
+    CHECK_FALSE(matrix.modulated(2, ParamId::TrackVolume));
+    CHECK_FALSE(matrix.modulated(5, ParamId::LfoShape));
+}

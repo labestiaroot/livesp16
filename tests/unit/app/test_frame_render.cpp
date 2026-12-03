@@ -3,6 +3,7 @@
 // refusals report why; TO TRACK puts the files on the free tracks, the samples load, one undo step.
 #include "app/Document.h"
 #include "app/EngineHost.h"
+#include "app/Loop.h"
 #include "app/SampleHost.h"
 #include "app/UiRouter.h"
 #include "app/views/Areas.h"
@@ -11,11 +12,16 @@
 #include "edit/CommandBus.h"
 
 #include "gui/screens/render/RenderHost.h"
+#include "hal/Platform.h"
 #include "model/Project.h"
+#include "platform/shared/display/MemorySurface.h"
+#include "platform/shared/input/QueuedPanel.h"
+#include "platform/shared/system/VirtualClock.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <filesystem>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -143,4 +149,144 @@ TEST_CASE("Frame area: RENDER AUDIO TO TRACK")
     CHECK(host.status().error == "Not enough empty tracks");
     bus.setApplyHook({});
     samples.detach();
+}
+
+namespace
+{
+class RecordingClock final : public hal::Clock
+{
+public:
+    std::int64_t monotonicNs() const noexcept override { return clock_.monotonicNs(); }
+    std::int64_t wallNs() const noexcept override { return clock_.wallNs(); }
+    void sleepUntilNs(std::int64_t deadline) noexcept override
+    {
+        const std::int64_t now = clock_.monotonicNs();
+        stepsNs.push_back(deadline > now ? deadline - now : 0);
+        clock_.sleepUntilNs(deadline);
+    }
+    std::vector<std::int64_t> stepsNs;
+
+private:
+    platform::shared::VirtualClock clock_;
+};
+
+class NullAudioSystem final : public hal::AudioSystem
+{
+public:
+    std::vector<hal::AudioDeviceInfo> list() override { return {}; }
+    base::Result<std::unique_ptr<hal::AudioDevice>> open(const hal::AudioRequest&) override
+    {
+        return base::Result<std::unique_ptr<hal::AudioDevice>>::failure("unused");
+    }
+};
+
+class NullMidiSystem final : public hal::MidiSystem
+{
+public:
+    std::vector<hal::MidiPortInfo> list() override { return {}; }
+    base::Result<std::unique_ptr<hal::MidiPort>> open(const std::string&) override
+    {
+        return base::Result<std::unique_ptr<hal::MidiPort>>::failure("unused");
+    }
+};
+
+class NullStorage final : public hal::Storage
+{
+public:
+    hal::StoragePaths paths() const override { return {}; }
+    std::vector<hal::Volume> volumes() override { return {}; }
+};
+
+class NullTuning final : public hal::SystemTuning
+{
+public:
+    base::threads::ThreadMap threadMap() const override { return {}; }
+    hal::TuningReport apply(base::threads::ThreadMap&) override { return {}; }
+};
+
+class IdleTestPlatform final : public hal::Platform
+{
+public:
+    std::string_view id() const noexcept override { return "test-idle"; }
+    std::string describe() const override { return "test-idle"; }
+    hal::Capabilities caps() const noexcept override { return {}; }
+    const hal::BoardProfile& board() const noexcept override { return board_; }
+    hal::Clock& clock() noexcept override { return clock_; }
+    hal::AudioSystem& audio() noexcept override { return audio_; }
+    hal::MidiSystem& midi() noexcept override { return midi_; }
+    hal::Storage& storage() noexcept override { return storage_; }
+    hal::Power& power() noexcept override { return power_; }
+    hal::Sensors& sensors() noexcept override { return sensors_; }
+    hal::SystemTuning& tuning() noexcept override { return tuning_; }
+    base::threads::ThreadMap& threadMap() noexcept override { return map_; }
+    hal::Display* display() noexcept override { return &display_; }
+    hal::Panel* panel() noexcept override { return &panel_; }
+
+    RecordingClock& recordingClock() noexcept { return clock_; }
+    platform::shared::QueuedPanel& queuedPanel() noexcept { return panel_; }
+
+private:
+    hal::BoardProfile board_ {"test", "Test", 0u, 0u, false};
+    base::threads::ThreadMap map_ {};
+    RecordingClock clock_;
+    NullAudioSystem audio_;
+    NullMidiSystem midi_;
+    NullStorage storage_;
+    hal::Power power_;
+    hal::Sensors sensors_;
+    NullTuning tuning_;
+    platform::shared::MemoryDisplay display_;
+    platform::shared::QueuedPanel panel_;
+};
+} // namespace
+
+TEST_CASE("app.loop: adaptive idle throttles after idleThresholdFrames and resets on drawHook/idlePredicate/input",
+          "[app][loop][idle]")
+{
+    IdleTestPlatform platform;
+    app::LoopOptions opts;
+    opts.frameHz = 60.0;
+    opts.idleFrameHz = 12.0;
+    opts.idleThresholdFrames = 5;
+
+    app::Loop loop(platform, opts, nullptr);
+
+    // Frame schedule (25 frames total):
+    //   0..4:   drawHook = false, idleAllowed = true  -> frame 4 hits threshold (5), enters idle (idleFrames = 1)
+    //   5..7:   drawHook = false, idleAllowed = true  -> stays idle (idleFrames = 2, 3, 4)
+    //   8:      drawHook = true                       -> resets idle immediately (stepNs = 60 Hz)
+    //   9..13:  drawHook = false, idleAllowed = true  -> frame 13 re-enters idle (idleFrames = 5)
+    //   14:     idlePredicate = false                 -> resets idle immediately (stepNs = 60 Hz)
+    //   15..19: idlePredicate = true                  -> frame 19 re-enters idle (idleFrames = 6), injects input for frame 20
+    //   20:     pops panel event                      -> resets idle immediately (stepNs = 60 Hz)
+    //   21..24: 4 idle frames (< threshold 5)         -> stays at 60 Hz, quit at frame 24
+    int curFrame = -1;
+    bool idleAllowed = true;
+    loop.setIdlePredicate([&] { return idleAllowed; });
+    loop.setFrameHook([&] {
+        ++curFrame;
+        idleAllowed = (curFrame != 14);
+        if (curFrame == 19)
+            platform.queuedPanel().inject({hal::ControlEvent::Kind::Press, hal::Control::Play, 127, 0, 0});
+        if (curFrame == 24)
+            loop.quit();
+    });
+    loop.setDrawHook([&](hal::RenderSurface&) { return curFrame == 8; });
+
+    const auto res = loop.run();
+    const std::int64_t activeNs = static_cast<std::int64_t>(1e9 / 60.0);
+    const std::int64_t idleNs = static_cast<std::int64_t>(1e9 / 12.0);
+
+    CHECK(res.frames == 25);
+    CHECK(res.panelEvents == 1);
+    CHECK(res.idleFrames == 6); // frames 4, 5, 6, 7, 13, 19
+
+    const auto& steps = platform.recordingClock().stepsNs;
+    REQUIRE(steps.size() == 25);
+    for (int f = 0; f < 25; ++f)
+    {
+        INFO("frame " << f << " stepNs=" << steps[static_cast<std::size_t>(f)]);
+        const bool expectIdle = (f >= 4 && f <= 7) || f == 13 || f == 19;
+        CHECK(steps[static_cast<std::size_t>(f)] == (expectIdle ? idleNs : activeNs));
+    }
 }

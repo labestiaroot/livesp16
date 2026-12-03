@@ -263,3 +263,102 @@ TEST_CASE("forkjoin.tracks.fx_tails: helper thread is bit-identical across multi
     fj.stop();
     helper.join();
 }
+
+TEST_CASE("forkjoin.partition: computeHelperPartition balances active tracks and handles bounds",
+          "[engine][forkjoin][partition]")
+{
+    using engine::mix::computeHelperPartition;
+
+    // Empty and all-zero costs never wake the helper.
+    CHECK(computeHelperPartition({}) == 0u);
+    const std::array<std::uint16_t, engine::kTracks> zeros {};
+    CHECK(computeHelperPartition(zeros) == 0u);
+
+    // Single active track returns 0 regardless of track index or cost.
+    for (std::size_t idx : {std::size_t {0}, std::size_t {5}, std::size_t {15}})
+    {
+        std::array<std::uint16_t, engine::kTracks> solo {};
+        solo[idx] = 75u;
+        CHECK(computeHelperPartition(solo) == 0u);
+    }
+
+    // Two+ active tracks restricted to low indices 0..7 are still partitioned across core and helper.
+    {
+        std::array<std::uint16_t, engine::kTracks> lowPair {};
+        lowPair[0] = 10u;
+        lowPair[1] = 10u;
+        CHECK(computeHelperPartition(lowPair) == (1u << 1));
+
+        std::array<std::uint16_t, engine::kTracks> lowEight {};
+        for (std::size_t i = 0; i < 8; ++i)
+            lowEight[i] = 10u;
+        const std::uint32_t mask = computeHelperPartition(lowEight);
+        CHECK(mask == 0b1010'1010u);
+        CHECK((mask & ~0xFFu) == 0u);
+    }
+
+    // Weighted asymmetric costs: [40, 12, 12, 12] puts heavy 40 on core and all three 12s on helper (40 vs 36).
+    {
+        const std::array<std::uint16_t, 4> heavyFirst {40u, 12u, 12u, 12u};
+        CHECK(computeHelperPartition(heavyFirst) == ((1u << 1) | (1u << 2) | (1u << 3)));
+
+        // Heavy track at a higher index still goes to core first, lower tracks balance onto helper.
+        const std::array<std::uint16_t, 6> heavyLast {12u, 12u, 12u, 0u, 0u, 40u};
+        CHECK(computeHelperPartition(heavyLast) == ((1u << 0) | (1u << 1) | (1u << 2)));
+    }
+
+    // Tie-breaking determinism across all 16 tracks.
+    {
+        std::array<std::uint16_t, engine::kTracks> tied {};
+        for (std::size_t i = 0; i < engine::kTracks; ++i)
+            tied[i] = (i % 2 == 0) ? 20u : 10u;
+        const std::uint32_t first = computeHelperPartition(tied);
+        const std::uint32_t second = computeHelperPartition(tied);
+        CHECK(first == second);
+        // Sorted order: even indices (0,2,4,6,8,10,12,14) cost 20 -> helper gets 2,6,10,14 (odd positions in sorted list);
+        // odd indices (1,3,5,7,9,11,13,15) cost 10 -> helper gets 3,7,11,15.
+        constexpr std::uint32_t kExpected =
+            (1u << 2) | (1u << 3) | (1u << 6) | (1u << 7) | (1u << 10) | (1u << 11) | (1u << 14) | (1u << 15);
+        CHECK(first == kExpected);
+    }
+
+    // > 32 track length is bounded cleanly to 32 tracks without out-of-bounds access.
+    {
+        std::array<std::uint16_t, 40> oversized {};
+        oversized[33] = 100u;
+        oversized[38] = 200u;
+        CHECK(computeHelperPartition(oversized) == 0u);
+
+        oversized[2] = 15u;
+        oversized[5] = 15u;
+        CHECK(computeHelperPartition(oversized) == (1u << 5));
+    }
+}
+
+TEST_CASE("forkjoin.tracks: attached worker with helper == 0u runs all tracks safely on audio thread",
+          "[engine][forkjoin][partition]")
+{
+    voicetest::TestBuffer buf(noise(20000, 0x13579BDFu), noise(20000, 0x2468ACE0u));
+    Side one(buf), two(buf);
+    ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+
+    two.slots.setForkJoin(&fj);
+    two.slots.setHelperTracks(0u);
+    REQUIRE(two.slots.helperTracks() == 0u);
+
+    for (int block = 0; block < 24; ++block)
+    {
+        one.block(block);
+        two.block(block);
+        REQUIRE(one.b->activeTracks == two.b->activeTracks);
+        REQUIRE(same(&one.b->mainBus, &two.b->mainBus, sizeof one.b->mainBus));
+    }
+    CHECK(one.b->activeTracks != 0u);
+    CHECK(fj.forks() == 0u);
+
+    fj.stop();
+    helper.join();
+}

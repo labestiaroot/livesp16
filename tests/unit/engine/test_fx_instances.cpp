@@ -383,3 +383,167 @@ TEST_CASE("fx.instances: AllTypes engine keeps the v1 policy, the bridge sends n
     CHECK(bridge.serviceFx() == 0);
     CHECK_FALSE(bridge.prefetchFx(0, 1));
 }
+
+namespace
+{
+void silentBlock(FxProcessor& p, ::fx::ProcessContext& ctx, std::array<float, kN>& l, std::array<float, kN>& r,
+                 float amp = 0.0f)
+{
+    l.fill(amp);
+    r.fill(amp);
+    base::rt::ScopedRealtimeThread rt;
+    (void) p.process(l.data(), r.data(), ctx);
+}
+} // namespace
+
+TEST_CASE("fx.tail: GateMode::Open sleeps after 16 silent blocks (-90 dBFS) and wakes in 0 samples", "[fx][tail]")
+{
+    static_assert(FxProcessor::kSilentTailThreshold == 3.1622777e-5f);
+    CHECK(FxProcessor::kSilentTailThreshold == Catch::Approx(std::pow(10.0f, -90.0f / 20.0f)).epsilon(1e-6f));
+
+    FxProcessor p;
+    build(p, SlotKind::Insert, Instances::AllTypes);
+    const int dist = typeOf(p, "distortion");
+    REQUIRE(dist >= 0);
+    REQUIRE(p.descriptor(dist)->shell.gateMode == static_cast<std::uint8_t>(::fx::GateMode::Open));
+
+    p.setParam(dist, 0, 0.9f); // drive
+    p.setParam(dist, 5, 1.0f); // wet mix
+    p.requestType(dist);
+
+    auto ctx = context();
+    std::array<float, kN> l {}, r {};
+    // Settle initial N_shell fade-in (~3 blocks) on silence so the 10 Hz wet HPF starts at rest.
+    for (int b = 0; b < 8 && ! p.shell(dist)->settledRunning(); ++b)
+        silentBlock(p, ctx, l, r, 0.0f);
+    REQUIRE(p.shell(dist)->settledRunning());
+    // Reset silent counter via setParam so we count the exact 16 holdout blocks cleanly.
+    p.setParam(dist, 0, 0.9f);
+    REQUIRE_FALSE(p.tailSleeping());
+    REQUIRE(p.silentBlocks() == 0);
+
+    // 15 silent blocks (< -90 dBFS): not sleeping yet.
+    for (int b = 0; b < 15; ++b)
+        silentBlock(p, ctx, l, r, 0.0f);
+    CHECK(p.silentBlocks() == 15);
+    CHECK_FALSE(p.tailSleeping());
+
+    // Block 16 enters tailSleeping() while idle() remains false.
+    silentBlock(p, ctx, l, r, 0.0f);
+    CHECK(p.silentBlocks() == 16);
+    CHECK(p.tailSleeping());
+    CHECK_FALSE(p.idle());
+
+    // Extra sub-threshold block stays sleeping (even with small non-zero noise below -90 dBFS).
+    silentBlock(p, ctx, l, r, 1.0e-7f);
+    CHECK(p.tailSleeping());
+    CHECK(p.silentBlocks() == 17);
+
+    // 1. 0-sample instant wakeup when input peaks >= kSilentTailThreshold on the very same block.
+    l.fill(0.0f);
+    r.fill(0.0f);
+    l[0] = 0.5f;
+    r[0] = 0.5f;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        CHECK(p.process(l.data(), r.data(), ctx));
+    }
+    CHECK_FALSE(p.tailSleeping());
+    CHECK(p.silentBlocks() == 0);
+    CHECK(l[0] != 0.5f); // processed on sample 0 of the wakeup block (not bypassed or skipped)
+
+    // Helper to re-enter tailSleeping() after the 10 Hz wet HPF tail settles below -90 dBFS.
+    auto sleepAgain = [&]() {
+        for (int b = 0; b < 128 && ! p.tailSleeping(); ++b)
+            silentBlock(p, ctx, l, r, 0.0f);
+        REQUIRE(p.tailSleeping());
+        REQUIRE(p.silentBlocks() == 16);
+    };
+
+    // 2. Wakeup on ctx.triggerMask != 0 (Insert).
+    sleepAgain();
+    ctx.triggerMask = 1u;
+    ctx.triggerOffset[0] = 0;
+    silentBlock(p, ctx, l, r, 0.0f);
+    CHECK_FALSE(p.tailSleeping());
+    CHECK(p.silentBlocks() == 0);
+    ctx.triggerMask = 0u;
+    ctx.triggerOffset.fill(-1);
+
+    // 3. Wakeup on setParam().
+    sleepAgain();
+    p.setParam(dist, 0, 0.7f);
+    CHECK_FALSE(p.tailSleeping());
+    CHECK(p.silentBlocks() == 0);
+
+    // 4. Wakeup on setBypass().
+    sleepAgain();
+    p.setBypass(true);
+    CHECK_FALSE(p.tailSleeping());
+    CHECK(p.silentBlocks() == 0);
+    p.setBypass(false);
+
+    // 5. Wakeup on retrigger().
+    sleepAgain();
+    p.retrigger();
+    CHECK_FALSE(p.tailSleeping());
+    CHECK(p.silentBlocks() == 0);
+}
+
+TEST_CASE("fx.tail: GateMode::InputFade holds out >= 1720 blocks at 44.1 kHz, and Reference profile never sleeps",
+          "[fx][tail]")
+{
+    FxProcessor delay;
+    build(delay, SlotKind::Insert, Instances::AllTypes, 44100.0);
+    const int dIdx = typeOf(delay, "delay");
+    REQUIRE(dIdx >= 0);
+    REQUIRE(delay.descriptor(dIdx)->shell.gateMode == static_cast<std::uint8_t>(::fx::GateMode::InputFade));
+    delay.requestType(dIdx);
+
+    auto ctx = context();
+    std::array<float, kN> l {}, r {};
+    // Settle the initial N_shell fade-in.
+    for (int b = 0; b < 8 && ! delay.shell(dIdx)->settledRunning(); ++b)
+        silentBlock(delay, ctx, l, r, 0.0f);
+    REQUIRE(delay.shell(dIdx)->settledRunning());
+
+    // Advance up to 16 silent blocks: InputFade must NOT sleep early.
+    while (delay.silentBlocks() < 16)
+        silentBlock(delay, ctx, l, r, 0.0f);
+    CHECK_FALSE(delay.tailSleeping());
+
+    // Advance up to 1719 silent blocks: still not sleeping.
+    while (delay.silentBlocks() < 1719)
+        silentBlock(delay, ctx, l, r, 0.0f);
+    CHECK_FALSE(delay.tailSleeping());
+
+    // Continue until tailSleeping() triggers: holdout threshold at 44.1 kHz is >= 1720 blocks (1723).
+    while (! delay.tailSleeping() && delay.silentBlocks() < 1800)
+        silentBlock(delay, ctx, l, r, 0.0f);
+    CHECK(delay.tailSleeping());
+    CHECK(delay.silentBlocks() >= 1720);
+
+    // Reference quirk profile never enters tailSleeping().
+    FxProcessor ref;
+    build(ref, SlotKind::Insert, Instances::AllTypes, 44100.0);
+    ref.setQuirkProfile(::fx::kQuirkProfileReference);
+    const int dist = typeOf(ref, "distortion");
+    REQUIRE(dist >= 0);
+    ref.requestType(dist);
+    for (int b = 0; b < 64; ++b)
+        silentBlock(ref, ctx, l, r, 0.0f);
+    CHECK_FALSE(ref.tailSleeping());
+    CHECK(ref.silentBlocks() == 0);
+
+    // setReferenceStartUp() on a Send slot never enters tailSleeping().
+    FxProcessor sendRef;
+    build(sendRef, SlotKind::Send, Instances::AllTypes, 44100.0);
+    sendRef.setReferenceStartUp();
+    const int rev = typeOf(sendRef, "reverb");
+    REQUIRE(rev >= 0);
+    sendRef.requestType(rev);
+    for (int b = 0; b < 1800; ++b)
+        silentBlock(sendRef, ctx, l, r, 0.0f);
+    CHECK_FALSE(sendRef.tailSleeping());
+    CHECK(sendRef.silentBlocks() == 0);
+}
