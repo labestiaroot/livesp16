@@ -3,6 +3,7 @@
 
 #include "base/Log.h"
 #include "base/os/DynLib.h"
+#include "platform/imx6/io/FbFlip.h"
 #include "platform/imx6/io/ScreenMath.h"
 #include "platform/shared/Settings.h"
 #include "platform/shared/linux/display/EglSurface.h"
@@ -102,14 +103,42 @@ FbApi& fbApi()
     return api;
 }
 
+void varToConfig(const fb_var_screeninfo& var, io::FbScreenConfig& cfg) noexcept
+{
+    cfg.xres = var.xres;
+    cfg.yres = var.yres;
+    cfg.xresVirtual = var.xres_virtual;
+    cfg.yresVirtual = var.yres_virtual;
+    cfg.xoffset = var.xoffset;
+    cfg.yoffset = var.yoffset;
+    cfg.bitsPerPixel = var.bits_per_pixel;
+}
+
+void fixToConfig(const fb_fix_screeninfo& fix, io::FbScreenConfig& cfg) noexcept
+{
+    cfg.lineLength = fix.line_length;
+    cfg.smemLen = fix.smem_len;
+}
+
 // The soft surface: the GUI's XRGB8888 back buffer, converted into the mapped RGB565 frame buffer on present().
 class FbSoftSurface final : public hal::RenderSurface
 {
 public:
-    FbSoftSurface(int fd, void* map, std::size_t mapBytes, int strideBytes, hal::Size size)
-        : fd_(fd), map_(static_cast<std::uint16_t*>(map)), mapBytes_(mapBytes), stridePixels_(strideBytes / 2), size_(size),
+    FbSoftSurface(int fd, void* map, std::size_t mapBytes, int strideBytes, hal::Size size, int pageCount,
+                  const fb_var_screeninfo& var)
+        : fd_(fd), map_(static_cast<std::uint16_t*>(map)), mapBytes_(mapBytes), stridePixels_(strideBytes / 2),
+          size_(size), var_(var),
+          flipper_(pageCount, static_cast<std::uint32_t>(size.height), static_cast<std::uint32_t>(strideBytes / 2)),
           pixels_(static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height))
     {
+        if (flipper_.pageCount() == 2)
+        {
+            const std::size_t twoPageBytes =
+                (flipper_.pagePixelOffset(1) + static_cast<std::size_t>(size_.height) * static_cast<std::size_t>(stridePixels_)) *
+                sizeof(std::uint16_t);
+            if (stridePixels_ <= 0 || mapBytes_ < twoPageBytes)
+                flipper_.fallbackToSinglePage();
+        }
         back_.pixels = pixels_.data();
         back_.strideBytes = size.width * 4;
         back_.size = size;
@@ -123,27 +152,77 @@ public:
     void present(std::span<const hal::Rect> damage) override
     {
         const hal::Rect whole {0, 0, size_.width, size_.height};
-        const std::span<const hal::Rect> rects = damage.empty() ? std::span<const hal::Rect>(&whole, 1) : damage;
+        const std::span<const hal::Rect> curRects = damage.empty() ? std::span<const hal::Rect>(&whole, 1) : damage;
+
+        if (flipper_.pageCount() == 2)
+        {
+            const int back = flipper_.backPage();
+            std::uint16_t* const dst = map_ + flipper_.pagePixelOffset(back);
+            if (prevFull_ || damage.empty())
+            {
+                blitRects(dst, std::span<const hal::Rect>(&whole, 1));
+            }
+            else
+            {
+                if (! prevDamage_.empty())
+                    blitRects(dst, prevDamage_);
+                blitRects(dst, curRects);
+            }
+
+            var_.xoffset = 0;
+            var_.yoffset = flipper_.panYOffset(back);
+            if (::ioctl(fd_, FBIOPAN_DISPLAY, &var_) == 0)
+            {
+                int arg = 0;
+                (void) ::ioctl(fd_, FBIO_WAITFORVSYNC, &arg);
+                flipper_.advanceFront();
+                prevFull_ = damage.empty();
+                if (prevFull_)
+                    prevDamage_.clear();
+                else
+                    prevDamage_.assign(damage.begin(), damage.end());
+                return;
+            }
+
+            // Kernel rejected FBIOPAN_DISPLAY: fall back cleanly to 1-page mode and sync page 0.
+            flipper_.fallbackToSinglePage();
+            prevFull_ = true;
+            prevDamage_.clear();
+            int arg = 0;
+            (void) ::ioctl(fd_, FBIO_WAITFORVSYNC, &arg);
+            blitRects(map_, std::span<const hal::Rect>(&whole, 1));
+            return;
+        }
+
         int arg = 0;
         (void) ::ioctl(fd_, FBIO_WAITFORVSYNC, &arg); // best effort: copy right after the vertical blank
+        blitRects(map_, curRects);
+    }
+
+private:
+    void blitRects(std::uint16_t* dst, std::span<const hal::Rect> rects) const noexcept
+    {
         for (const auto& r : rects)
         {
             const int x0 = std::clamp(r.x, 0, size_.width), x1 = std::clamp(r.x + r.width, 0, size_.width);
             const int y0 = std::clamp(r.y, 0, size_.height), y1 = std::clamp(r.y + r.height, 0, size_.height);
             for (int y = y0; y < y1; ++y)
                 io::toRgb565(pixels_.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(size_.width) +
-                             static_cast<std::size_t>(x0),
-                         map_ + static_cast<std::size_t>(y) * static_cast<std::size_t>(stridePixels_) + x0,
-                         x1 - x0);
+                                 static_cast<std::size_t>(x0),
+                             dst + static_cast<std::size_t>(y) * static_cast<std::size_t>(stridePixels_) + x0,
+                             x1 - x0);
         }
     }
 
-private:
     int fd_;
     std::uint16_t* map_; // the frame buffer: RGB565, line_length / 2 pixels per row
     std::size_t mapBytes_;
     int stridePixels_;
     hal::Size size_;
+    fb_var_screeninfo var_ {};
+    io::FbPageFlipper flipper_;
+    bool prevFull_ = true;
+    std::vector<hal::Rect> prevDamage_;
     std::vector<std::uint32_t> pixels_;
     hal::FrameBuffer back_;
 };
@@ -201,9 +280,55 @@ Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
 
 Imx6Display::~Imx6Display()
 {
+    if (! window_ && fb_ >= 0)
+        restore();
     window_.reset();
     if (fb_ >= 0)
+    {
         ::close(fb_);
+        fb_ = -1;
+    }
+}
+
+int Imx6Display::negotiateFbPages() noexcept
+{
+    if (fb_ < 0)
+    {
+        pageCount_ = 1;
+        return pageCount_;
+    }
+
+    fb_var_screeninfo var {};
+    auto getVar = [this, &var](io::FbScreenConfig& cfg) noexcept -> bool
+    {
+        if (::ioctl(fb_, FBIOGET_VSCREENINFO, &var) != 0)
+            return false;
+        varToConfig(var, cfg);
+        return true;
+    };
+    auto putVar = [this, &var](const io::FbScreenConfig& cfg) noexcept -> bool
+    {
+        fb_var_screeninfo next = var;
+        next.yres_virtual = cfg.yresVirtual;
+        return ::ioctl(fb_, FBIOPUT_VSCREENINFO, &next) == 0;
+    };
+    auto getFix = [this](io::FbScreenConfig& cfg) noexcept -> bool
+    {
+        fb_fix_screeninfo fix {};
+        if (::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) != 0)
+            return false;
+        fixToConfig(fix, cfg);
+        return true;
+    };
+
+    const auto neg = io::negotiateMultiBuffer(getVar, putVar, getFix);
+    if (! resizedVirtual_)
+    {
+        initialYresVirtual_ = neg.initialYresVirtual;
+        resizedVirtual_ = neg.resizedVirtual;
+    }
+    pageCount_ = neg.pageCount;
+    return pageCount_;
 }
 
 std::string Imx6Display::describe() const
@@ -229,12 +354,8 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createGles2()
 {
     using R = base::Result<std::unique_ptr<hal::RenderSurface>>;
     // Two pages when the frame buffer has room: eglSwapBuffers pans between them instead of copying.
-    fb_var_screeninfo var {};
-    fb_fix_screeninfo fix {};
-    if (fb_ >= 0 && ::ioctl(fb_, FBIOGET_VSCREENINFO, &var) == 0 && ::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) == 0 &&
-        var.yres > 0 && var.yres_virtual >= 2 * var.yres && fix.line_length > 0 &&
-        static_cast<std::uint64_t>(fix.smem_len) >= static_cast<std::uint64_t>(fix.line_length) * var.yres * 2u)
-        ::setenv("FB_MULTI_BUFFER", "2", 0);
+    const int pages = negotiateFbPages();
+    ::setenv("FB_MULTI_BUFFER", pages == 2 ? "2" : "1", 1);
     auto& api = fbApi();
     if (! api.egl.loaded())
     {
@@ -267,7 +388,7 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createGles2()
     target.rgb565 = true;
     auto s = gl::makeEglSurface(target, kVivanteFb);
     if (s)
-        note_ = std::string("GLES2 ") + kVivanteFb.flavour + (std::getenv("FB_MULTI_BUFFER") ? ", 2 pages" : "");
+        note_ = std::string("GLES2 ") + kVivanteFb.flavour + (pages == 2 ? ", 2 pages" : ", 1 page");
     return s;
 }
 
@@ -276,19 +397,27 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createSoft()
     using R = base::Result<std::unique_ptr<hal::RenderSurface>>;
     if (fb_ < 0)
         return R::failure("No frame buffer", fbDevice_);
+    const int pages = negotiateFbPages();
     fb_var_screeninfo var {};
     fb_fix_screeninfo fix {};
     if (::ioctl(fb_, FBIOGET_VSCREENINFO, &var) != 0 || ::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) != 0)
         return R::failure("Cannot read the frame buffer's mode", fbDevice_);
     if (var.bits_per_pixel != 16)
         return R::failure("The frame buffer is not RGB565", std::to_string(var.bits_per_pixel) + " bits per pixel");
-    restore(); // draw on page 0
+    if (fix.smem_len == 0 || fix.line_length == 0)
+        return R::failure("The frame buffer has empty geometry", fbDevice_);
     void* map = ::mmap(nullptr, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_, 0);
     if (map == MAP_FAILED)
         return R::failure("Cannot map the frame buffer", fbDevice_);
-    note_ = "soft RGB565";
+    std::memset(map, 0, fix.smem_len);
+    var.xoffset = 0;
+    var.yoffset = 0;
+    (void) ::ioctl(fb_, FBIOPAN_DISPLAY, &var);
+    int vsyncArg = 0;
+    (void) ::ioctl(fb_, FBIO_WAITFORVSYNC, &vsyncArg);
+    note_ = pages == 2 ? "soft RGB565, 2 pages" : "soft RGB565, 1 page";
     return std::unique_ptr<hal::RenderSurface>(std::make_unique<FbSoftSurface>(
-        fb_, map, fix.smem_len, static_cast<int>(fix.line_length), size_));
+        fb_, map, fix.smem_len, static_cast<int>(fix.line_length), size_, pages, var));
 }
 
 void Imx6Display::setBacklight(float level01)
@@ -310,7 +439,7 @@ void Imx6Display::setDimmed(bool on)
 
 void Imx6Display::restore() noexcept
 {
-    if (fb_ < 0)
+    if (fb_ < 0 || window_)
         return;
     fb_fix_screeninfo fix {};
     if (::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) == 0 && fix.smem_len > 0)
@@ -328,7 +457,23 @@ void Imx6Display::restore() noexcept
         var.xoffset = 0;
         var.yoffset = 0;
         (void) ::ioctl(fb_, FBIOPAN_DISPLAY, &var);
+        if (resizedVirtual_ && initialYresVirtual_ > 0 && var.yres_virtual != initialYresVirtual_)
+        {
+            var.xoffset = 0;
+            var.yoffset = 0;
+            var.yres_virtual = initialYresVirtual_;
+            if (::ioctl(fb_, FBIOPUT_VSCREENINFO, &var) == 0)
+                resizedVirtual_ = false;
+            var.xoffset = 0;
+            var.yoffset = 0;
+            (void) ::ioctl(fb_, FBIOPAN_DISPLAY, &var);
+        }
+        else
+        {
+            resizedVirtual_ = false;
+        }
     }
+    pageCount_ = 1;
     int vsyncArg = 0;
     (void) ::ioctl(fb_, FBIO_WAITFORVSYNC, &vsyncArg);
 }

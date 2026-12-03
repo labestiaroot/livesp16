@@ -46,11 +46,15 @@ public:
 private:
     base::Result<std::unique_ptr<hal::RenderSurface>> createGles2();
     base::Result<std::unique_ptr<hal::RenderSurface>> createSoft();
+    int negotiateFbPages() noexcept;
 
     std::string fbDevice_, backlightDir_, note_;
     std::unique_ptr<shared::linux_x11::X11Window> window_; // display=x11
     int fb_ = -1; // kept open for restore()
     hal::Size size_ {800, 480};
+    std::uint32_t initialYresVirtual_ = 0;
+    bool resizedVirtual_ = false;
+    int pageCount_ = 1;
     int backlightMax_ = 0;
     float level_ = 1.0f;
     bool dimmed_ = false;
