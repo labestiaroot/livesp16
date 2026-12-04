@@ -112,6 +112,10 @@ public:
     // land on the next block start, before the pass end the requester found in this block).
     void requestAtPassEnd(int scene, int pattern) noexcept;
     void cancel() noexcept;                                       // SCN-021
+    void installScenePatterns(int scene, std::uint8_t scenePattern,
+                              const std::array<std::uint8_t, kTracks>& trackPatterns) noexcept;
+    void requestForScope(model::PatternScope scope, int scene, int track, int pattern) noexcept;
+    void cancelScoped(model::PatternScope scope, int scene, int track) noexcept;
     void applyQueue(float value) noexcept;                        // a scene.queue value (kQueue*)
     void setSwitchable(bool) noexcept;                            // SCN-023: false while SAMPLING/EDIT is open
     void setUnit(SwitchUnit) noexcept;
@@ -154,6 +158,9 @@ public:
     // ---- reads (audio thread; the playhead feed is published by step 14) ----
     const SwitchState& state() const noexcept { return state_; }
     const SwitchState& previous() const noexcept { return previous_; } // before this block's switch (the split)
+    std::uint8_t activePatternFor(int scene, int track) const noexcept;
+    std::int8_t queuedPatternFor(int scene, int track) const noexcept;
+    std::uint8_t lastSwitchFrame() const noexcept { return lastSwitchFrame_; }
     int patternLength(int scene, int pattern) const noexcept { return length_[scene & kSceneMask][pattern & kPatternMask]; }
     int currentLength() const noexcept { return length_[state_.scene][state_.pattern]; }
     std::uint16_t patternMute(int scene, int pattern) const noexcept { return mute_[scene & kSceneMask][pattern & kPatternMask]; }
@@ -170,6 +177,8 @@ private:
     static_assert((kScenes & kSceneMask) == 0 && (kPatterns & kPatternMask) == 0);
     double nextBoundary(double p0) const noexcept;
     void switchTo(double at, int frame, SwitchResult& r) noexcept;
+    bool hasScopedPending() const noexcept;
+    void applyScopedQueue() noexcept;
     double lengthQuarters(int scene, int pattern) const noexcept
     {
         return static_cast<double>(length_[scene][pattern]) * kQuartersPerStep;
@@ -184,5 +193,8 @@ private:
     std::array<float, kScenes> sceneBpm_ {};
     std::uint8_t length_[kScenes][kPatterns] {};
     std::uint16_t mute_[kScenes][kPatterns] {}, solo_[kScenes][kPatterns] {};
+    std::array<std::array<std::uint8_t, kTracks>, kScenes> activeTrackPattern_ {};
+    std::array<std::array<std::int8_t, kTracks>, kScenes> queuedTrackPattern_ {};
+    std::uint8_t lastSwitchFrame_ = 0;
 };
 } // namespace engine::seq

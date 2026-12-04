@@ -57,6 +57,7 @@
 #include "engine/sources/SourceBank.h"
 #include "engine/taps/SamplingStage.h"
 #include "engine/transport/TransportStage.h"
+#include "engine/voice/GlobalVoicePool.h"
 #include "engine/voice/PreviewVoice.h"
 #include "engine/voice/SlicePadLocks.h"
 #include "engine/voice/stretch/StretcherBank.h"
@@ -146,6 +147,9 @@ struct UiFeed
     std::int32_t periodFrames = 0;          // the device's period (the audio input's latency estimate)
     std::int32_t leadFrames = 0;            // frames from render to heard (the output latency; 0 = unknown)
     float nudgeOffsetMs = 0.0f;             // external sync nudge phase offset in ms (0 when centered or internal)
+    std::uint16_t activeScenesMask = 0;
+    std::uint16_t activeRacksMask = 0;
+    std::uint16_t activeVoices = 0;
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 
@@ -197,6 +201,8 @@ public:
     mix::TrackSlots& tracks() noexcept { return slots_; }
     mix::OutputRouterStage& outputs() noexcept { return outputs_; }
     taps::SamplingStage& sampling() noexcept { return sampling_; }
+    voice::GlobalVoicePool& voicePool() noexcept { return voicePool_; }
+    const voice::GlobalVoicePool& voicePool() const noexcept { return voicePool_; }
     voice::PreviewVoice& preview() noexcept { return preview_; }
     midi_rt::MidiStage& midi() noexcept { return midi_; }
     const midi_rt::MidiStage& midi() const noexcept { return midi_; }
@@ -355,6 +361,9 @@ private:
     std::array<std::array<fxbank::FxPlugin*, fxbank::kFxSlots>, kScenes> fxPlugins_{};
     voice::SlicePadLocks slicePads_;
     voice::stretch::StretcherBank stretch_;
+    voice::GlobalVoicePool voicePool_;
+    std::array<std::uint8_t, kTracks> idleBlocks_ {};
+    std::uint16_t sleepingTracks_ = 0;
     std::unique_ptr<std::array<fxbank::FxSlotState, kScenes>> fxScenesStore_;
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;
     std::uint16_t installedScenes_ = 0;

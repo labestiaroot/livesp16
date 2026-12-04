@@ -21,6 +21,11 @@
 #include <array>
 #include <cstdint>
 
+namespace engine::parallel
+{
+class ForkJoin;
+}
+
 namespace engine::mix
 {
 constexpr int kMeters = kTracks + 2; // 16 tracks, send return, master
@@ -55,6 +60,18 @@ struct StripParams // per [scene][track]
     bool stopSteps = false;
 
     friend bool operator== (const StripParams&, const StripParams&) = default;
+};
+
+struct RackBusParams // per [scene][rack] (Layer 1 RackBus strip)
+{
+    std::uint8_t volume = 100;
+    std::uint8_t send = 0;
+    std::int8_t pan = 0;
+    bool mute = false;
+    bool solo = false;
+    std::uint8_t outAssign = 0;
+
+    friend bool operator== (const RackBusParams&, const RackBusParams&) = default;
 };
 
 // Per block. peak = max |x|, sumSq = Σ x² of the block's 64 frames, per channel; clip bit m = peak of meter m ≥ 1.0.
@@ -106,6 +123,10 @@ public:
 
     void prepare(double sampleRate, int maxBlock); // message thread: settles every ramp at its current target
     void setStrip(int scene, int track, const StripParams&, int frame) noexcept; // ramps start at `frame`
+    void setTrackRackBus(int scene, int track, int rackBus) noexcept;            // -1 = direct mainBus, 0..kRackBuses-1
+    int trackRackBus(int scene, int track) const noexcept;
+    void setRackBus(int scene, int rack, const RackBusParams&, int frame = 0) noexcept;
+    const RackBusParams& rackBus(int scene, int rack) const noexcept;
     void setGlobal(GlobalParam p, float value) noexcept { setGlobal(p, value, 0); }
     void setGlobal(GlobalParam, float value, int frame) noexcept;
     void setPatternMuteSolo(std::uint16_t mute, std::uint16_t solo) noexcept { setPatternMuteSolo(mute, solo, 0); }
@@ -131,6 +152,7 @@ public:
     void process(BlockBuffers& b, const Hooks& h) noexcept
     {
         processTracks(b, h);
+        processRacks(b, h);
         processSend(b, h);
         processMaster(b, h);
     }
@@ -154,6 +176,7 @@ public:
         stripTrack(track, b, h, ((b.activeTracks >> (track & (kTracks - 1))) & 1u) != 0);
     }
     void endTracks(BlockBuffers& b) noexcept;
+    void processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj = nullptr) noexcept;
     void processSend(BlockBuffers& b, const Hooks& h) noexcept;   // step 9:  send bus → FX → return
     void processMaster(BlockBuffers& b, const Hooks& h) noexcept; // steps 10–11 (+ trim of step 13)
 
@@ -166,6 +189,8 @@ public:
     // sounds.
     bool stepsMuted(int t) const noexcept { return t >= 0 && t < kTracks && ((stepMuted_ >> t) & 1u) != 0; }
     std::uint16_t audibleMask() const noexcept { return audible_; } // MIX-003 rule result (tests, UI)
+    std::uint16_t audibleRackMask() const noexcept { return audibleRacks_; }
+    std::uint16_t rackOutputMask() const noexcept { return rackOut_; }
     // bit t = track t's block in BlockBuffers::track holds its post-fader, post-pan signal this block
     // (the assign feed of the output router; a silent or fully muted track is not set). Valid after processTracks.
     std::uint16_t stripOutputMask() const noexcept { return stripOut_; }
@@ -194,9 +219,23 @@ private:
     };
     void applyLockValues(int track, std::uint8_t mask, std::uint8_t hold, const float* values, int frame) noexcept;
     void retarget(int track, int frame) noexcept;
+    void retargetRack(int rack, int frame) noexcept;
     void updateGates(int frame) noexcept;
+    void updateRackGates(int frame) noexcept;
     StripParams effective(int track) const noexcept;
     bool finishLanes(int track, const float* acc) noexcept; // true = every lane of the track is idle afterwards
+    bool finishRackLanes(int rack, const float* acc) noexcept;
+    void stripRack(int rack, BlockBuffers& b, const Hooks& h, bool active) noexcept;
+    void endRacks(BlockBuffers& b) noexcept;
+    static void rackJob(void* ctx, std::uint32_t mask) noexcept;
+
+    struct RackJobCtx
+    {
+        Mixer* mixer = nullptr;
+        BlockBuffers* b = nullptr;
+        const Hooks* h = nullptr;
+        std::uint32_t activeMask = 0;
+    };
 
     // What stripTrack leaves for endTracks (per track: no shared write during the parallel part).
     struct TrackResult
@@ -219,6 +258,19 @@ private:
     std::uint32_t busyRamps_ = 0; // bit t = a lane of track t is ramping or waiting for its frame
     std::array<MuteRamp, kTracks> mute_ {};
     std::uint16_t audible_ = 0xFFFF, patternMute_ = 0, patternSolo_ = 0, hardCut_ = 0;
+
+    // Layer-1 RackBus routing & strips.
+    std::array<std::array<std::int8_t, kTracks>, kScenes> trackRackBus_ {};
+    std::array<std::array<RackBusParams, kRackBuses>, kScenes> rackParams_ {};
+    std::array<std::array<GainRamp, kernels::kLanes>, kRackBuses> rackRamps_ {};
+    std::uint32_t busyRackRamps_ = 0;
+    std::array<MuteRamp, kRackBuses> rackMute_ {};
+    std::uint16_t audibleRacks_ = 0xFFFF;
+    std::uint16_t rackOut_ = 0;
+    std::array<TrackResult, kRackBuses> rackResult_ {};
+    alignas(16) float rackGains_[kRackBuses][kernels::kLanes * kBlockFrames] {};
+    alignas(16) float rackMuteGain_[kRackBuses][kBlockFrames] {};
+    std::array<StereoBlock, kRackBuses> rackSendTap_ {};
 
     // Buses.
     std::array<int, 6> globals_ {100, 100, 100, 0, 0, 1023};

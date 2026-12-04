@@ -56,6 +56,7 @@ struct TrackImage
     std::int8_t keyShift = 0, transpose = 0;
     std::uint8_t midiNote = 60;
     std::uint8_t outAssign = 0;
+    std::int8_t rackBus = -1; // -1 = direct mainBus, 0..kRackBuses-1 = routed to RackBus
     bool thruBypass = false;
     voice::PlaybackParams playback {};
     mod::AmpEnvParams env {};
@@ -78,6 +79,9 @@ struct SceneImage
     std::uint8_t headphoneCue = 0;
     afs::AfsConfig afs {}; // the analog filter's ACTIVE / INSERT TRACK / INSERT ORDER (the scene's or the project's)
     fxbank::FxSlotState fx {};
+    std::array<mix::RackBusParams, base::kRackBuses> rackBuses {};
+    std::uint8_t scenePattern = 0;
+    std::array<std::uint8_t, base::kTracks> trackPatterns {};
 };
 static_assert(std::is_trivially_copyable_v<SceneImage>);
 

@@ -1,5 +1,6 @@
 #include "engine/Engine.h"
 
+#include "dsp/BlockOps.h"
 #include "dsp/SampleBuffer.h"
 #include "fx/FxMode.h"
 
@@ -7,10 +8,30 @@
 #include "fx/EffectRegistry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace engine
 {
+namespace
+{
+float sanitizedPeak(const float* x, int n) noexcept
+{
+    if (x == nullptr)
+        return 0.0f;
+    float peak = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        const float v = x[i];
+        if (! std::isfinite(v))
+            continue;
+        const float a = v < 0.0f ? -v : v;
+        if (a >= base::kDenormalThreshold && a > peak)
+            peak = a;
+    }
+    return peak;
+}
+} // namespace
 Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
     : fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()), // rt-ok: constructor
       fxScenes_(*fxScenesStore_)
@@ -48,6 +69,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     perf_.setSequencer(&sequencer_);
     sources_.prepare(fs, kBlockFrames);
     sources_.setContext(&ctx_);
+    voicePool_.prepare(fs, kBlockFrames);
     stretch_.prepare(fs, kBlockFrames); // the selected backend's 16 stretchers (allocates)
     for (int t = 0; t < kTracks; ++t)
         sources_.sample(t).voice().attachStretch(&stretch_, t);
@@ -67,7 +89,16 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     fx_.build(::fx::EffectRegistry::builtin(), {}, config.fxInstances);
     fx_.prepare(fs, kBlockFrames);
     slots_.attach(&sources_, &fx_, &mixer_);
+    slots_.setVoicePool(&voicePool_);
+    slots_.setScene(0);
+    slots_.setAwakeMask(mix::TrackSlots::kAllTracks);
     slots_.setHelperTracks(0); // H-7: idle-gating until helper tracks become active
+    idleBlocks_.fill(0);
+    sleepingTracks_ = 0;
+    b_->activeScenesMask = 0;
+    b_->activeTracksMask.fill(0);
+    b_->activeRacksMask = 0;
+    b_->activeTrackPattern.fill(0);
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
     afs_.prepare(fs, config.topology.analogLoop || config.topology.invertAnalogReturn);
@@ -108,6 +139,7 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         router_.setTrackParam(s, t, F::MidiNote1, tr.midiNote);
         router_.setTrackParam(s, t, F::Transpose, tr.transpose);
         mixer_.setStrip(s, t, tr.strip, 0);
+        mixer_.setTrackRackBus(s, t, tr.rackBus);
         lfos_.setParams(s, t, tr.lfo);
         perf_.setRetrig(s, t, tr.retrig.count, tr.retrig.speedIndex);
         sequencer_.setGateSteps(s, t, tr.gateSteps);
@@ -126,6 +158,9 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
                                      im.patternSolo[static_cast<std::size_t>(p)]);
     }
     switcher_.setSceneBpm(s, im.bpm);
+    switcher_.installScenePatterns(s, im.scenePattern, im.trackPatterns);
+    for (int r = 0; r < kRackBuses; ++r)
+        mixer_.setRackBus(s, r, im.rackBuses[static_cast<std::size_t>(r)], 0);
     outputs_.set(mix::RoutingParam::AssignMode, sceneScope, static_cast<float>(im.assignMode));
     outputs_.set(mix::RoutingParam::HeadphoneCue, sceneScope, im.headphoneCue);
     afsScenes_[static_cast<std::size_t>(s)] = im.afs;
@@ -164,6 +199,9 @@ void Engine::activateScene(int s) noexcept
     }
     outputs_.setScene(s);
     router_.setScene(s); // the new scene's track types, triggers, scales (and the MIDI stage's per-scene values)
+    slots_.setScene(s);
+    idleBlocks_.fill(0);
+    sleepingTracks_ = 0;
 }
 
 void Engine::setSample(int s, int t, const voice::SampleBuffer* buffer) noexcept
@@ -461,6 +499,9 @@ void Engine::publishFeed() noexcept
                                 : static_cast<double>(a.leadNs) / a.nsPerFrame;
         feedAcc_.leadFrames = static_cast<std::int32_t>(std::lround(lead));
     }
+    feedAcc_.activeScenesMask = b_->activeScenesMask;
+    feedAcc_.activeRacksMask = b_->activeRacksMask;
+    feedAcc_.activeVoices = static_cast<std::uint16_t>(voicePool_.activeCount());
     feed_.store(feedAcc_);
     feedAcc_.clip = 0;
     for (auto& k : feedAcc_.peak)
@@ -541,6 +582,7 @@ void Engine::stepTransport() noexcept
             break;
         case transport::StopAction::All: // 2nd STOP (FX-036): HardStop cuts all voices and FX tails
             sources_.stopPlayback(true);
+            voicePool_.hardStop();
             sampling_.live().stopPlayback();
             ribbon_.stopRepeats();
             fx_.silenceAndClear();
@@ -550,6 +592,7 @@ void Engine::stepTransport() noexcept
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
     const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
+    b.activeTrackPattern = b.timing.activeTrackPattern;
     if (r.sceneChanged)
         activateScene(b.timing.scene);
 }
@@ -631,14 +674,54 @@ void Engine::stepTracks() noexcept
     afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
     afs_.wrapHooks(hooks_);
     const std::uint32_t keepAlive = afs_.keepAliveMask();
+    const std::uint16_t poolTrackMask = voicePool_.activeTracksMask(scene);
     std::array<std::uint16_t, kTracks> costs {};
+    std::uint32_t awakeMask = 0;
     for (int t = 0; t < kTracks; ++t)
     {
-        std::uint16_t cost = 0;
+        const auto ti = static_cast<std::size_t>(t);
         const auto type = sources_.type(t);
-        const bool sounding = sources_.sounding(t);
+        const bool hasTrigger = router_.hits(t) != 0;
+        const bool poolSounding = ((poolTrackMask >> t) & 1u) != 0;
+        const bool sampleSounding = sources_.sample(t).sounding();
         const bool pluginActive = type == notes::TrackType::Plugin && sources_.instrument(t) != nullptr;
-        const bool thruActive = type == notes::TrackType::Thru;
+        const bool fadingInst = sources_.fadingInstruments(t) > 0;
+        const bool thruActive = type == notes::TrackType::Thru && sources_.thru(t).active();
+        const bool fxActive = ! fx_.insertIdle(t);
+        const bool keepAliveBit = ((keepAlive >> t) & 1u) != 0;
+
+        if (thruActive)
+        {
+            const auto& choice = sources_.thru(t).input();
+            const float* inL = choice.left < kInputs ? b.inputs[static_cast<std::size_t>(choice.left)] : nullptr;
+            const float* inR = choice.right < kInputs ? b.inputs[static_cast<std::size_t>(choice.right)] : nullptr;
+            const float inPeak = (inL != nullptr && inR != nullptr)
+                                     ? std::max(sanitizedPeak(inL, kBlockFrames), sanitizedPeak(inR, kBlockFrames))
+                                     : 0.0f;
+            if (inPeak > base::kIdleSleepThreshold)
+            {
+                idleBlocks_[ti] = 0;
+                sleepingTracks_ = static_cast<std::uint16_t>(sleepingTracks_ & ~(1u << t));
+            }
+        }
+        if (hasTrigger || fxActive || keepAliveBit || pluginActive || fadingInst)
+        {
+            idleBlocks_[ti] = 0;
+            sleepingTracks_ = static_cast<std::uint16_t>(sleepingTracks_ & ~(1u << t));
+        }
+
+        const bool sleeping = ((sleepingTracks_ >> t) & 1u) != 0;
+        const bool canSound = sampleSounding || poolSounding || thruActive || pluginActive || fadingInst ||
+                              fxActive || keepAliveBit || hasTrigger;
+        if (sleeping || ! canSound)
+        {
+            costs[ti] = 0;
+            continue;
+        }
+
+        awakeMask |= (1u << t);
+        std::uint16_t cost = 0;
+        const bool sounding = sources_.sounding(t) || poolSounding;
         const bool stretching =
             sources_.sample(t).voice().stretching() || sources_.sample(t).masterTempoStarts() > 0;
         if (sounding)
@@ -649,7 +732,7 @@ void Engine::stepTracks() noexcept
             cost = static_cast<std::uint16_t>(cost + 8u);
         if (stretching)
             cost = static_cast<std::uint16_t>(cost + 4u);
-        if (! fx_.insertIdle(t))
+        if (fxActive)
         {
             cost = static_cast<std::uint16_t>(cost + 1u);
             if (! fx_.slot(fxbank::insertSlot(t, 0)).idle())
@@ -657,13 +740,102 @@ void Engine::stepTracks() noexcept
             if (! fx_.slot(fxbank::insertSlot(t, 1)).idle())
                 cost = static_cast<std::uint16_t>(cost + 3u);
         }
-        if (((keepAlive >> t) & 1u) != 0)
+        if (keepAliveBit)
             cost = static_cast<std::uint16_t>(cost + 1u);
-        costs[static_cast<std::size_t>(t)] = cost;
+        costs[ti] = cost;
     }
+    slots_.setScene(scene);
+    slots_.setAwakeMask(awakeMask);
     slots_.setHelperTracks(mix::computeHelperPartition(costs));
     slots_.setKeepAlive(keepAlive);
     slots_.process(b, hooks_);
+    mixer_.processRacks(b, hooks_, slots_.forkJoin());
+
+    const std::uint16_t poolScenes = voicePool_.activeScenesMask();
+    if (poolScenes != 0)
+    {
+        for (int s = 0; s < kScenes; ++s)
+        {
+            if (s == scene || ((poolScenes >> s) & 1u) == 0)
+                continue;
+            const std::uint16_t tm = voicePool_.activeTracksMask(s);
+            for (int t = 0; t < kTracks; ++t)
+            {
+                if (((tm >> t) & 1u) == 0)
+                    continue;
+                alignas(16) float tmpL[kBlockFrames] {};
+                alignas(16) float tmpR[kBlockFrames] {};
+                if (voicePool_.renderTrack(s, t, tmpL, tmpR))
+                {
+                    dsp::add(b.mainBus.l, tmpL, kBlockFrames);
+                    dsp::add(b.mainBus.r, tmpR, kBlockFrames);
+                }
+            }
+        }
+    }
+
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const auto ti = static_cast<std::size_t>(t);
+        const bool rendered = ((b.activeTracks >> t) & 1u) != 0;
+        const bool fxActive = ! fx_.insertIdle(t) || ((keepAlive >> t) & 1u) != 0;
+        const bool triggered = router_.hits(t) != 0;
+        if (triggered || fxActive)
+        {
+            idleBlocks_[ti] = 0;
+            sleepingTracks_ = static_cast<std::uint16_t>(sleepingTracks_ & ~(1u << t));
+            continue;
+        }
+        if (! rendered)
+        {
+            idleBlocks_[ti] = kIdleSleepHoldBlocks;
+            sleepingTracks_ = static_cast<std::uint16_t>(sleepingTracks_ | (1u << t));
+            continue;
+        }
+        const auto& blk = b.track[ti];
+        const float peak = std::max(sanitizedPeak(blk.l, kBlockFrames), sanitizedPeak(blk.r, kBlockFrames));
+        if (peak > base::kIdleSleepThreshold)
+        {
+            idleBlocks_[ti] = 0;
+            sleepingTracks_ = static_cast<std::uint16_t>(sleepingTracks_ & ~(1u << t));
+        }
+        else
+        {
+            auto& hold = idleBlocks_[ti];
+            if (hold < kIdleSleepHoldBlocks)
+                ++hold;
+            if (hold >= kIdleSleepHoldBlocks)
+                sleepingTracks_ = static_cast<std::uint16_t>(sleepingTracks_ | (1u << t));
+        }
+    }
+
+    b.activeTracksMask.fill(0);
+    const std::uint16_t awakeRendered = static_cast<std::uint16_t>(b.activeTracks & ~sleepingTracks_);
+    b.activeTracksMask[static_cast<std::size_t>(scene)] = awakeRendered;
+    for (int s = 0; s < kScenes; ++s)
+    {
+        b.activeTracksMask[static_cast<std::size_t>(s)] = static_cast<std::uint16_t>(
+            b.activeTracksMask[static_cast<std::size_t>(s)] | voicePool_.activeTracksMask(s));
+    }
+    std::uint16_t activeRacks = 0;
+    for (std::uint32_t m = awakeRendered; m != 0; m &= m - 1)
+    {
+        const int t = __builtin_ctz(m);
+        const int r = mixer_.trackRackBus(scene, t);
+        if (r >= 0 && r < kRackBuses)
+            activeRacks = static_cast<std::uint16_t>(activeRacks | (1u << r));
+    }
+    b.activeRacksMask = activeRacks;
+
+    std::uint16_t scenesMask = voicePool_.activeScenesMask();
+    for (int s = 0; s < kScenes; ++s)
+    {
+        if (b.activeTracksMask[static_cast<std::size_t>(s)] != 0)
+            scenesMask = static_cast<std::uint16_t>(scenesMask | (1u << s));
+    }
+    if (b.activeRacksMask != 0 || ! fx_.sendIdle() || ! fx_.masterIdle())
+        scenesMask = static_cast<std::uint16_t>(scenesMask | (1u << scene));
+    b.activeScenesMask = scenesMask;
 }
 
 void Engine::stepSend() noexcept { mixer_.processSend(*b_, hooks_); }
