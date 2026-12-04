@@ -141,7 +141,8 @@ debug info.
 The hardware build runs inside a Docker cross-compilation toolchain (`toolchain/Dockerfile`: GCC 13, Debian wheezy armel
 sysroot) and verifies compatibility with the instrument's runtime libraries. CI (`.github/workflows/ci.yml`) runs the
 layer and lint checks (`tools/lint/`), the desktop, headless, SDK, and `unit-armel` cross-builds, and the boot smoke
-check.
+check, and publishes automated `nightly` pre-releases from `main`. For official releases and one-command USB/SSH
+deployment, see [docs/RELEASE-AND-DEPLOY.md](docs/RELEASE-AND-DEPLOY.md).
 
 ### Test the hardware build in the emulator
 
