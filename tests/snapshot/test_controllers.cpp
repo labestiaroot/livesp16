@@ -53,7 +53,7 @@ TEST_CASE("snapshot.controllers: CONTROLLERS is v1's frame below the breadcrumb"
     REQUIRE(fx.shell->open("utility.controllers"));
     const auto d = fx.against("utility_controllers");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.sameBelowStatusRow()); // the breadcrumb names the UTILITY category
+    CHECK(d.sameBelowContextBar()); // ContextBar v2 + category breadcrumb
 }
 
 TEST_CASE("snapshot.controllers: KEYBOARD MAP is v1's frame below the breadcrumb", "[snapshot]")
@@ -65,5 +65,5 @@ TEST_CASE("snapshot.controllers: KEYBOARD MAP is v1's frame below the breadcrumb
     REQUIRE(fx.shell->open("utility.keyboardMap"));
     const auto d = fx.against("utility_keyboardMap");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.sameBelowStatusRow()); // the breadcrumb names the UTILITY category
+    CHECK(d.sameBelowContextBar()); // ContextBar v2 + category breadcrumb
 }

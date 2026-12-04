@@ -20,5 +20,5 @@ TEST_CASE("snapshot.project_renderAudio: RENDER AUDIO is v1's frame pixel for pi
     REQUIRE(fx.shell->open("project.renderAudio"));
     const auto d = fx.against("project_renderAudio");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }

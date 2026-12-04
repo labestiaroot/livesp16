@@ -65,6 +65,63 @@ struct FakeShell final : surface::ShellPort
     bool knobLockable(int) const override { return lockable; }
     void safeEject() override { ++ejects; }
     void exitToBootmenu() override { ++bootmenuExits; }
+    bool inScene = false, inTrack = false, inMix = false;
+    int focusSceneIdx = -1;
+    int scopeMode = 0;
+    int sceneViewOpens = 0, togglePatternEdits = 0, mixerToggles = 0, scopeCycles = 0;
+    std::vector<int> openedScenesInMixerOrView;
+    std::vector<std::pair<int, int>> openedTrackViews;
+    std::vector<int> openedSeqScenes;
+    std::vector<std::pair<int, int>> openedTrackPatEditors;
+    std::vector<std::tuple<int, int, int>> openedTrackPatterns;
+
+    int focusedScene() const override { return focusSceneIdx; }
+    void focusScene(int s) override { focusSceneIdx = s; }
+    bool inSceneView() const override { return inScene; }
+    bool inTrackView() const override { return inTrack; }
+    bool inMixer() const override { return inMix; }
+    void openSceneView() override { ++sceneViewOpens; inScene = true; }
+    void openSceneInMixerOrSceneView(int s) override
+    {
+        focusSceneIdx = s;
+        openedScenesInMixerOrView.push_back(s);
+        if (! inMix)
+            inScene = true;
+    }
+    void openTrackView(int s, int t) override
+    {
+        focusSceneIdx = s;
+        selected = t;
+        inScene = false;
+        inTrack = true;
+        openedTrackViews.emplace_back(s, t);
+    }
+    void openSequenceForScene(int s) override
+    {
+        focusSceneIdx = s;
+        openedSeqScenes.push_back(s);
+    }
+    void openPatternEditorForTrack(int s, int t) override
+    {
+        focusSceneIdx = s;
+        selected = t;
+        openedTrackPatEditors.emplace_back(s, t);
+    }
+    void openTrackPattern(int s, int t, int p) override
+    {
+        focusSceneIdx = s;
+        selected = t;
+        openedTrackPatterns.emplace_back(s, t, p);
+    }
+    void toggleContextualPatternEditor() override { ++togglePatternEdits; }
+    int patternScope() const override { return scopeMode; }
+    void cyclePatternScope() override
+    {
+        scopeMode = (scopeMode + 1) % 3;
+        ++scopeCycles;
+    }
+    void openMixerOrToggleLayer() override { ++mixerToggles; }
+
     bool forwardedControl(Control c) const
     {
         for (const auto& e : forwarded)
@@ -159,7 +216,8 @@ TEST_CASE("key chords: the first matching row in its context")
     CHECK(find(Control::Pad3, surface::kHeldShift, PadMode::Mute) == int(ChordAction::MuteOthers));
     CHECK(find(Control::Pad3, surface::kHeldMute) == int(ChordAction::Solo));
     CHECK(find(Control::Pad3, surface::kHeldMute | surface::kHeldShift) == int(ChordAction::MuteOthers));
-    CHECK(find(Control::Pad3, surface::kHeldPattern) == int(ChordAction::ClearTriggers));
+    CHECK(find(Control::Pad3, surface::kHeldPattern) == -1);
+    CHECK(find(Control::Pad3, surface::kHeldPattern | surface::kHeldShift) == int(ChordAction::ClearTriggers));
     CHECK(find(Control::Pad3, surface::kHeldNone) == -1);
     CHECK(find(Control::Pattern, surface::kHeldShift) == int(ChordAction::PatternLength));
     CHECK(find(Control::Home, surface::kHeldShift) == int(ChordAction::Shell));
@@ -324,43 +382,81 @@ TEST_CASE("SHIFT + pad pauses that track: the note goes to the engine with SHIFT
     r.release(Control::Shift);
 }
 
-TEST_CASE("PATTERN mode selects patterns; PATTERN + pad clears a track and keeps the mode (A p.23)")
+TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches scoped pattern; SHIFT+PATTERN+PAD clears triggers")
 {
     Rig r;
+    // Clean tap PATTERN -> contextual pattern editor toggle (does not enter legacy KeyMode::Pattern).
     r.tap(Control::Pattern);
-    CHECK(r.router.steps().mode() == surface::KeyMode::Pattern);
+    CHECK(r.shell.togglePatternEdits == 1);
+    CHECK(r.router.steps().mode() == surface::KeyMode::Off);
+
+    // Hold PATTERN + STEP 4 -> scoped pattern switch (Global by default).
+    r.press(Control::Pattern);
     r.tap(Control::Step4);
+    r.release(Control::Pattern);
     runBlocks(*r.engine, 2);
     const auto f = r.engine->uiFeed();
     r.perf.observe(f.playing, f.scene, f.pattern, f.blocks);
     CHECK(r.perf.currentPattern() == 3);
-    CHECK(r.shell.forwarded.empty()); // the step keys were PATTERN mode's
-    r.tap(Control::Pattern);
+    CHECK(r.shell.forwarded.empty()); // the step keys were PATTERN hold's
     CHECK(r.router.steps().mode() == surface::KeyMode::Off);
 
+    // Bare PATTERN + PAD 6 (without SHIFT) MUST NOT clear triggers; it opens SEQ for Scene 5 on release and silences pads.
     r.perf.setStepTrigger(0, 3, 5, 0, true);
     REQUIRE(r.perf.stepTrig(0, 3, 5, 0) == 1);
     r.press(Control::Pattern);
     r.tap(Control::Pad6);
     r.release(Control::Pattern);
+    CHECK(r.perf.stepTrig(0, 3, 5, 0) == 1);
+    CHECK(r.shell.openedSeqScenes == std::vector<int> {5});
+    CHECK(r.playedTracks().empty());
+
+    // SHIFT + PATTERN + PAD 6 clears triggers cleanly without triggering pad audio.
+    r.press(Control::Shift);
+    r.press(Control::Pattern);
+    r.tap(Control::Pad6);
+    r.release(Control::Pattern);
+    r.release(Control::Shift);
     CHECK(r.perf.stepTrig(0, 3, 5, 0) == 0);
-    CHECK(r.router.steps().mode() == surface::KeyMode::Off); // a clear gesture, not a mode change
+    CHECK(r.router.steps().mode() == surface::KeyMode::Off);
     CHECK(r.playedTracks().empty());
 }
 
-TEST_CASE("SCENE mode: a scene key shows its patterns, a pattern key commits (SCN-027)")
+TEST_CASE("SCENE v4.4: clean tap opens/resets SceneView; Hold SCENE+PAD jumps silently; Hold SCENE+STEP launches scene")
 {
     Rig r;
+    // Clean tap SCENE opens SceneView.
     r.tap(Control::Scene);
-    CHECK(r.router.steps().mode() == surface::KeyMode::Scene);
+    CHECK(r.shell.sceneViewOpens == 1);
+    CHECK(r.shell.inScene);
+
+    // Hold SCENE + STEP 3 launches scene 2 without leaving screen or forwarding step key.
+    r.press(Control::Scene);
     r.tap(Control::Step3);
-    CHECK(r.router.steps().mode() == surface::KeyMode::ScenePatterns);
-    CHECK(r.router.steps().shownScene() == 2);
-    r.tap(Control::Step2);
+    r.release(Control::Scene);
     CHECK(r.perf.pendingScene() == 2);
-    CHECK(r.perf.pendingPattern() == 1);
+    CHECK(r.shell.forwarded.empty());
+    CHECK(r.shell.openedTrackViews.empty());
+
+    // Hold SCENE + PAD 3 -> release focuses scene 2 silently.
+    r.press(Control::Scene);
+    r.tap(Control::Pad3);
+    CHECK(r.perf.padsSilent());
+    CHECK(r.playedTracks().empty());
+    r.release(Control::Scene);
+    CHECK(r.shell.openedScenesInMixerOrView == std::vector<int> {2});
+
+    // Clean tap SCENE while focused in SceneView State 1 resets to State 0 (focusedScene == -1).
     r.tap(Control::Scene);
-    CHECK(r.router.steps().mode() == surface::KeyMode::Off);
+    CHECK(r.shell.focusSceneIdx == -1);
+
+    // Hold SCENE + PAD 3 -> PAD 5 without releasing jumps directly to TrackView (2, 4).
+    r.press(Control::Scene);
+    r.tap(Control::Pad3);
+    r.tap(Control::Pad5);
+    r.release(Control::Scene);
+    CHECK(r.playedTracks().empty());
+    CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>> {{2, 4}});
 }
 
 TEST_CASE("SHIFT + PATTERN: pattern-length mode on the step and BAR keys (SCN-011)")
@@ -405,24 +501,24 @@ TEST_CASE("step entry: a press sets an empty step, a release clears a set one un
     CHECK(r.router.steps().shownBar() == 1);
 }
 
-TEST_CASE("step keys: PATTERN mode wins over a screen that takes them; the BAR keys set the shell's bar")
+TEST_CASE("step keys: held PATTERN wins over a screen that takes them; the BAR keys set the shell's bar")
 {
     Rig r;
     r.shell.capture = surface::kCaptureSteps | surface::kCaptureBars; // SEQUENCE
     r.perf.setStepTrigger(0, 4, 0, 0, true);
-    r.tap(Control::Pattern);
+    r.press(Control::Pattern);
     r.tap(Control::Step5);
     CHECK(r.perf.pendingPattern() == 4);
     CHECK_FALSE(r.shell.forwardedControl(Control::Step5));
-    r.tap(Control::Pattern);
-    r.tap(Control::Step6); // mode off: the screen's again
+    r.release(Control::Pattern);
+    r.tap(Control::Step6); // PATTERN released: the screen's again
     CHECK(r.shell.forwardedControl(Control::Step6));
     r.shell.capture = 0;
-    r.perf.setPatternLength(0, 0, 32);
+    r.perf.setPatternLength(0, 4, 32);
     r.tap(Control::Bar2);
     CHECK(r.shell.bar == 1);
-    r.tap(Control::Step3); // bar 2, step 3
-    CHECK(r.perf.stepTrig(0, 0, 0, 18) == 1);
+    r.tap(Control::Step3); // bar 2, step 3 of active pattern 4
+    CHECK(r.perf.stepTrig(0, 4, 0, 18) == 1);
 }
 
 TEST_CASE("encoders: the panel's fast turns accelerate, capped by the column; other sources never")
@@ -900,4 +996,112 @@ TEST_CASE("InputRouter: Selector acceleration respects accelerateSelector, panel
     r.router.handle(afterShift, r.now);
     REQUIRE(r.shell.forwarded.size() == 1);
     CHECK(r.shell.forwarded[0].value == 1);
+}
+
+TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCENE in Mixer, TRACK silent select, HOME",
+          "[surface][twl03]")
+{
+    Rig r;
+
+    // 1. Hold PATTERN 3-step cascade:
+    //    - 1 pad -> release: opens SEQ for Scene S (silent).
+    r.press(Control::Pattern);
+    CHECK(r.perf.padsSilent());
+    r.tap(Control::Pad3);
+    CHECK(r.playedTracks().empty());
+    r.release(Control::Pattern);
+    CHECK_FALSE(r.perf.padsSilent());
+    CHECK(r.shell.openedSeqScenes == std::vector<int> {2});
+
+    //    - 2 pads -> release: opens Pattern Editor for (S, T) (silent).
+    r.press(Control::Pattern);
+    r.tap(Control::Pad3);
+    r.tap(Control::Pad5);
+    CHECK(r.playedTracks().empty());
+    r.release(Control::Pattern);
+    CHECK(r.shell.openedTrackPatEditors == std::vector<std::pair<int, int>> {{2, 4}});
+
+    //    - 3 pads (without releasing PATTERN): immediate 3D teleport (R_S > T_T > P_P) + Track pattern switch.
+    r.press(Control::Pattern);
+    r.tap(Control::Pad2); // Scene 1
+    r.tap(Control::Pad4); // Track 3
+    r.tap(Control::Pad7); // Pattern 6
+    CHECK(r.playedTracks().empty());
+    CHECK(r.shell.openedTrackPatterns == std::vector<std::tuple<int, int, int>> {{1, 3, 6}});
+    runBlocks(*r.engine, 2);
+    CHECK(r.engine->switcher().activePatternFor(1, 3) == 6);
+    CHECK(r.engine->switcher().activePatternFor(1, 0) == 0); // sibling track untouched
+    r.release(Control::Pattern);
+
+    // 2. Hold PATTERN + STEP 1..16 across 3 scopes (Global, Scene, Track) -> EngineBridge -> ScenePatternSwitcher.
+    //    - Scope Scene (SceneView State 1 focusedScene = 4): switches all 16 tracks of Scene 4 only.
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = 4;
+    r.press(Control::Pattern);
+    r.tap(Control::Step9); // Pattern 8
+    r.release(Control::Pattern);
+    runBlocks(*r.engine, 2);
+    for (int t = 0; t < base::kTracks; ++t)
+        CHECK(r.engine->switcher().activePatternFor(4, t) == 8);
+    CHECK(r.engine->switcher().activePatternFor(0, 0) == 0);
+
+    //    - Scope Track (TrackView selectedTrack = 2, focusedScene = 4): switches only (4, 2).
+    r.shell.inScene = false;
+    r.shell.inTrack = true;
+    r.shell.selected = 2;
+    r.press(Control::Pattern);
+    r.tap(Control::Step11); // Pattern 10
+    r.release(Control::Pattern);
+    runBlocks(*r.engine, 2);
+    CHECK(r.engine->switcher().activePatternFor(4, 2) == 10);
+    CHECK(r.engine->switcher().activePatternFor(4, 3) == 8);
+
+    // 3. Hold SCENE + PAD S inside MixerScreen v2 stays in Mixer and updates focusedScene.
+    r.shell.inTrack = false;
+    r.shell.inMix = true;
+    r.press(Control::Scene);
+    r.tap(Control::Pad6);
+    r.release(Control::Scene);
+    CHECK(r.playedTracks().empty());
+    CHECK(r.shell.inMix);
+    CHECK(r.shell.focusSceneIdx == 5);
+
+    // 4. SceneView State 0 -> PAD S -> PAD T -> TrackView; Mute guard blocks TrackView navigation.
+    r.shell.inMix = false;
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = -1;
+    r.shell.openedTrackViews.clear();
+    r.tap(Control::Pad2); // State 0 -> State 1 (focusedScene = 1), silent
+    CHECK(r.shell.focusSceneIdx == 1);
+    CHECK(r.playedTracks().empty());
+    r.tap(Control::Pad8); // State 1 -> TrackView (1, 7)
+    CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>> {{1, 7}});
+    CHECK(r.shell.inTrack);
+
+    // PadMode::Mute in SceneView mutes without entering TrackView.
+    r.shell.inTrack = false;
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = 1;
+    r.tap(Control::PadModeMute);
+    r.tap(Control::Pad4);
+    CHECK(r.track(3).mute);
+    CHECK(r.shell.inScene);
+    CHECK(r.shell.openedTrackViews.size() == 1);
+    r.tap(Control::PadModeMute);
+
+    // 5. Hold TRACK + PAD M = Silent Track Select (0 pad trigger events on audio engine).
+    r.shell.inScene = false;
+    r.shell.selected = 0;
+    r.press(Control::PadModeTrack);
+    CHECK(r.router.pads().trackHeld());
+    CHECK(r.perf.padsSilent());
+    r.tap(Control::Pad9);
+    CHECK(r.shell.selected == 8);
+    CHECK(r.playedTracks().empty());
+    r.release(Control::PadModeTrack);
+    CHECK_FALSE(r.perf.padsSilent());
+
+    // 6. Clean Tap HOME (without SHIFT) invokes openMixerOrToggleLayer().
+    r.tap(Control::Home);
+    CHECK(r.shell.mixerToggles == 1);
 }

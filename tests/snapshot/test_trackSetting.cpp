@@ -6,20 +6,21 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
 
-TEST_CASE("snapshot.trackSetting: TRACK SETTING is v1's frame pixel for pixel", "[snapshot]")
+TEST_CASE("snapshot.trackSetting: TRACK SETTING is v1's frame below ContextBar v2", "[snapshot]")
 {
     snapshot::ShellFixture fx;
-    snapshot::checkScreen(fx, "trackSetting", "trackSetting");
+    REQUIRE(fx.shell->open("trackSetting"));
+    const auto d = fx.against("trackSetting");
+    INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
+    CHECK(d.sameBelowContextBar());
 }
 
-// The context bar's TRACKS button: TRACK SETTING from HOME, a HOME shortcut on every other screen that shows the menu
-// buttons (TRACK SETTING itself included); the selected track stays.
-TEST_CASE("snapshot.trackSetting: TRACKS opens TRACK SETTING from HOME and returns HOME from the other screens",
+// ContextBar v2 menu buttons (DEVICES, SONG, UTILITY) & SCOPE pill + SHIFT+EXT.UTILITY -> TRACK SETTING.
+TEST_CASE("snapshot.trackSetting: ContextBar v2 slots navigate cleanly and preserve selectedTrack",
           "[snapshot]")
 {
     snapshot::ShellFixture fx;
-    const auto tapTracks = [&fx] { // a tap on the context bar's first menu button
-        const auto b = gui::layout::menuButton(0);
+    const auto tapRect = [&fx](const gui::RectF& b) {
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;
@@ -33,18 +34,33 @@ TEST_CASE("snapshot.trackSetting: TRACKS opens TRACK SETTING from HOME and retur
     };
     fx.shell->selectTrack(5);
     REQUIRE(fx.shell->current().id == "home");
-    tapTracks();
+
+    // SHIFT + ExtUtility opens trackSetting and preserves selectedTrack.
+    hal::ControlEvent shiftDown{hal::ControlEvent::Kind::Press, hal::Control::Shift, 100};
+    hal::ControlEvent extUtil{hal::ControlEvent::Kind::Press, hal::Control::ExtUtility, 100};
+    hal::ControlEvent shiftUp{hal::ControlEvent::Kind::Release, hal::Control::Shift, 0};
+    fx.shell->dispatch(shiftDown, fx.now);
+    fx.shell->dispatch(extUtil, fx.now);
+    fx.shell->dispatch(shiftUp, fx.now);
+    fx.settle();
     REQUIRE(fx.shell->current().id == "trackSetting");
-    tapTracks();
-    CHECK(fx.shell->current().id == "home");
-    for (const auto* screen : {"mixer", "arranger", "utility", "utility.pads", "project", "sceneManager"})
+    CHECK(fx.shell->state().selectedTrack == 5);
+
+    // ContextBar v2 buttons on Menu screens.
+    for (const auto* screen : {"trackSetting", "mixer", "arranger", "utility", "utility.pads", "project", "sceneManager"})
     {
         CAPTURE(screen);
         REQUIRE(fx.shell->open(screen));
         fx.settle();
-        REQUIRE(fx.shell->current().contextBar == gui::ContextBarKind::Menu); // the menu buttons are shown
-        tapTracks();
-        CHECK(fx.shell->current().id == "home");
-        CHECK(fx.shell->state().selectedTrack == 5); // the selection survives the return
+        REQUIRE(fx.shell->current().contextBar == gui::ContextBarKind::Menu);
+        tapRect(gui::layout::songBtn);
+        CHECK(fx.shell->current().id == "arranger");
+        CHECK(fx.shell->state().selectedTrack == 5);
+        tapRect(gui::layout::utilityBtn);
+        CHECK(fx.shell->current().id == "utility");
+        CHECK(fx.shell->state().selectedTrack == 5);
+        tapRect(gui::layout::devicesBtn);
+        CHECK(fx.shell->current().id == "track.fx1");
+        CHECK(fx.shell->state().selectedTrack == 5);
     }
 }
