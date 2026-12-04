@@ -375,7 +375,9 @@
       },
       "sendFx": {
         "type": 8
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "1": {
       "name": "VERSE",
@@ -600,7 +602,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "2": {
       "name": "DROP",
@@ -805,7 +809,9 @@
       "routing": {
         "assignMode": 1,
         "fxMode": 1
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "3": {
       "colour": 3,
@@ -1004,7 +1010,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "4": {
       "colour": 4,
@@ -1203,7 +1211,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "5": {
       "colour": 5,
@@ -1402,7 +1412,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "6": {
       "colour": 6,
@@ -1601,7 +1613,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "7": {
       "colour": 7,
@@ -1800,7 +1814,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "8": {
       "colour": 8,
@@ -1999,7 +2015,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "9": {
       "colour": 9,
@@ -2198,7 +2216,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "10": {
       "colour": 10,
@@ -2397,7 +2417,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "11": {
       "colour": 11,
@@ -2596,7 +2618,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "12": {
       "colour": 12,
@@ -2795,7 +2819,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "13": {
       "colour": 13,
@@ -2994,7 +3020,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "14": {
       "colour": 14,
@@ -3193,7 +3221,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     },
     "15": {
       "colour": 15,
@@ -3392,7 +3422,9 @@
       },
       "sendFx": {
         "type": 7
-      }
+      },
+      "scenePattern": 5,
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     }
   },
   "arrangement": {
