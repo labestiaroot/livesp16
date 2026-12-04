@@ -33,10 +33,11 @@ namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 using hal::Control;
 
-// Fixed-area targets (UID-305, UI-206/207): the screen ids the screens register.
-constexpr std::string_view kMenuTargets[] = {"trackSetting", "mixer", "arranger", "utility"};
-constexpr std::string_view kProject = "project", kSceneManager = "sceneManager", kBpmQuantize = "bpmQuantize",
-                           kTrackType = "track.type", kUtility = "utility";
+// Fixed-area targets (ADR-TWL-04, TWL-03.1): the screen ids the screens register.
+constexpr std::string_view kMenuTargets[] = {"track.fx1", "arranger", "utility"};
+constexpr std::string_view kProject = "project", kArranger = "arranger", kBpmQuantize = "bpmQuantize",
+                           kTrackType = "track.type", kUtility = "utility", kMixer = "mixer",
+                           kTrackSetting = "trackSetting";
 constexpr int kMaxPopupDepth = 2; // UID-914 (a Message may stack above, errors only)
 constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
 constexpr float kDspHigh = 0.8f;        // the readout turns `warn` at or above 80 % (a lasting 100 % cracks)
@@ -48,9 +49,9 @@ std::string_view jumpTarget(Control c, bool shift) noexcept
     switch (c)
     {
     case Control::ExtMixer:
-        return shift ? kMenuTargets[2] : kMenuTargets[1];
+        return shift ? kArranger : kMixer;
     case Control::ExtUtility:
-        return shift ? kMenuTargets[0] : kUtility;
+        return shift ? kTrackSetting : kUtility;
     case Control::ExtProject:
         return kProject;
     default:
@@ -196,6 +197,12 @@ void Shell::back()
 {
     if (! popupOpen() && leaveGuard_ != nullptr && ! leaveGuard_->mayLeave({}))
         return;
+    if (! popupOpen() && nav_.hasCurrent() && nav_.current().id == Navigator::kRoot && state_.focusedScene >= 0)
+    {
+        state_.focusedScene = -1;
+        changedSinceFrame_ = true;
+        return;
+    }
     if (! popupOpen())
         nav_.rememberFocus(focus_.focused);
     nav_.back();
@@ -483,12 +490,12 @@ void Shell::updateFrameModels(double nowMs)
     cb.pattern = patternText_.view();
     cb.position = state_.position.view();
     cb.playing = state_.playing;
-    cb.sceneSelected = s.id == kSceneManager;
-    cb.sceneDimmed = state_.sceneLocked; // UI-206
+    cb.patternScope = state_.patternScope;
+    cb.activeDevices = state_.activeDeviceCount;
     cb.menuSelected = -1;
     for (const auto id : nav_.path())
-        for (int i = 0; i < 4; ++i) // lint-ok: the four fixed-area menu targets
-            if (id == kMenuTargets[i])
+        for (int i = 0; i < 3; ++i)
+            if (id == kMenuTargets[i] || (i == 0 && id == "track.fx2"))
                 cb.menuSelected = i;
     const auto& tr = state_.selected();
     cb.track = state_.selectedTrack;
@@ -803,25 +810,25 @@ void Shell::contextAction(ContextBar::Item item)
     case ContextBar::Quantize:
         open(kBpmQuantize);
         break;
-    case ContextBar::Scene:
-    case ContextBar::Pattern:
-        if (current == kSceneManager)
-            back(); // a tap on the lit SCENE | PATTERN closes SCENE MANAGER (UI-408)
-        else
-            open(kSceneManager);
+    case ContextBar::PatternScope:
+        if (! command({"pattern.cycleScope", 0}))
+        {
+            state_.patternScope = (state_.patternScope + 1) % 3;
+            changedSinceFrame_ = true;
+        }
         break;
-    case ContextBar::Menu0:
-    case ContextBar::Menu1:
-    case ContextBar::Menu2:
-    case ContextBar::Menu3:
-    {
-        const auto target = kMenuTargets[item - ContextBar::Menu0];
-        if (item == ContextBar::Menu0 && current != Navigator::kRoot) // TRACKS: HOME from everywhere but HOME
-            home();
-        else if (target != current)
-            open(target);
+    case ContextBar::Devices:
+        if (! command({"devices.open", 0}))
+            open("track.fx1");
         break;
-    }
+    case ContextBar::Song:
+        if (current != kArranger)
+            open(kArranger);
+        break;
+    case ContextBar::Utility:
+        if (current != kUtility)
+            open(kUtility);
+        break;
     case ContextBar::TrackType:
         open(kTrackType);
         break;

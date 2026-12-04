@@ -24,6 +24,7 @@
 #include "gui/widgets/Button.h"
 #include "gui/widgets/ChannelStrip.h"
 #include "gui/widgets/Meter.h"
+#include "gui/widgets/TrackTile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,29 +39,22 @@ namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 constexpr int kTracks = base::kTracks;
 
-// The FX SETTING card over rail slots 2–3 (their rects follow the rail's item height) and its MODE / TYPE zones.
 constexpr float kRailW = L::railNarrowW;
-constexpr RectF kFxCard {16, L::railItem(1).y, kRailW, L::railItem(2).y + L::railItemH - L::railItem(1).y};
-constexpr RectF kFxMode {16, kFxCard.y + 26, kRailW, 72}, kFxType {16, kFxCard.y + 102, kRailW, kFxCard.h - 102};
+constexpr std::size_t kRailCount = L::railCompactMax;
 constexpr std::string_view kFxModes[] = {"BOTH", "SEND", "MASTER"};
 constexpr std::string_view kAnalogValues[] = {"MASTER",   "TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",
                                               "TRACK 6",  "TRACK 7",  "TRACK 8",  "TRACK 9",  "TRACK 10", "TRACK 11",
                                               "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
-constexpr std::string_view kAnalogOff[] = {
-    "MASTER \xC2\xB7 OFF",   "TRACK 1 \xC2\xB7 OFF",  "TRACK 2 \xC2\xB7 OFF",  "TRACK 3 \xC2\xB7 OFF",
-    "TRACK 4 \xC2\xB7 OFF",  "TRACK 5 \xC2\xB7 OFF",  "TRACK 6 \xC2\xB7 OFF",  "TRACK 7 \xC2\xB7 OFF",
-    "TRACK 8 \xC2\xB7 OFF",  "TRACK 9 \xC2\xB7 OFF",  "TRACK 10 \xC2\xB7 OFF", "TRACK 11 \xC2\xB7 OFF",
-    "TRACK 12 \xC2\xB7 OFF", "TRACK 13 \xC2\xB7 OFF", "TRACK 14 \xC2\xB7 OFF", "TRACK 15 \xC2\xB7 OFF",
-    "TRACK 16 \xC2\xB7 OFF"};
 enum Zone : int
 {
     AnalogFilter = 0,
     FxMode,
     FxType,
     OutputSetting,
+    Layer,
     Strips
 };
-constexpr int kRailAnalog = 0, kRailMode = 1, kRailType = 2, kRailOutput = 3;
+constexpr int kRailAnalog = 0, kRailMode = 1, kRailType = 2, kRailOutput = 3, kRailLayer = 4;
 constexpr int kBusSend = 0, kBusMaster = 1; // the "mixer.busPage" command's slot
 
 class MixerBody final : public Widget, public RailOwner
@@ -91,11 +85,16 @@ public:
         m.otherSolo = anySolo_ && ! m.solo;
         const int mode = trackMode(h, t);
         m.midi = mode == 1 || mode == 3;
-        char buf[24];
-        auto out = trackLabel(h, "track.output", t, buf, sizeof buf); // the short form (`3-4`) on the strip
-        if (out.substr(0, 3) == "OUT")
-            out.remove_prefix(3);
-        outText_[static_cast<std::size_t>((t - 1) & (kTracks - 1))].set(out);
+        if (s.rackBus >= 0 && s.rackBus < base::kRackBuses)
+            outText_[static_cast<std::size_t>((t - 1) & (kTracks - 1))].format("R%02d", s.rackBus + 1);
+        else
+        {
+            char buf[24];
+            auto out = trackLabel(h, "track.output", t, buf, sizeof buf); // the short form (`3-4`) on the strip
+            if (out.substr(0, 3) == "OUT")
+                out.remove_prefix(3);
+            outText_[static_cast<std::size_t>((t - 1) & (kTracks - 1))].set(out);
+        }
         const auto shown = outText_[static_cast<std::size_t>((t - 1) & (kTracks - 1))].view();
         m.outAssign = shown.empty() ? std::string_view("--") : shown;
         const auto& lv = h.feeds().track(t);
@@ -107,15 +106,73 @@ public:
         return m;
     }
 
+    ChannelStripModel rackStrip(int r1) const noexcept
+    {
+        ChannelStripModel m;
+        m.track = r1;
+        m.variant = ChannelStripModel::Variant::Mixer;
+        if (host_ == nullptr)
+            return m;
+        auto& h = *host_;
+        const int r0 = (r1 - 1) & (base::kRackBuses - 1);
+        const auto& rack = h.state().racks[static_cast<std::size_t>(r0)];
+        const int colIdx = rack.colour >= 0 ? (rack.colour & (base::kRackBuses - 1)) + 1 : r1;
+        m.colour = theme::trackColour(colIdx);
+        m.colourDim = theme::trackColour(colIdx, true);
+        m.hasContent = rack.hasContent || rack.assignedTrackCount > 0 || rack.deviceCount > 0;
+        const int activeRack = h.state().focusedScene >= 0 ? h.state().focusedScene + 1 : h.state().scene;
+        m.selected = r1 == activeRack;
+        m.faderDb = volumeDb(static_cast<float>(std::clamp(rack.volume, 0, 127)));
+        m.pan = static_cast<float>(std::clamp(rack.pan, -64, 63)) / 64.0f;
+        m.send01 = 0.0f;
+        m.mute = rack.mute;
+        m.solo = rack.solo;
+        m.otherSolo = anySolo_ && ! m.solo;
+        outText_[static_cast<std::size_t>(r0)].format("R%02d", r1);
+        m.outAssign = outText_[static_cast<std::size_t>(r0)].view();
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            m.levelDb[ch] = rack.levelDb;
+            m.peakDb[ch] = rack.peakDb;
+        }
+        return m;
+    }
+
+    bool isRackLayer() const noexcept { return host_ == nullptr || host_->state().mixerLayer == 0; }
+
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         anySolo_ = false;
-        if (host_ != nullptr)
+        if (isRackLayer())
+        {
+            if (host_ != nullptr)
+                for (int r = 0; r < base::kRackBuses; ++r)
+                    anySolo_ |= host_->state().racks[static_cast<std::size_t>(r)].solo;
+            for (int r = 1; r <= base::kRackBuses; ++r)
+            {
+                ChannelStrip::draw(dl, ctx, rackStrip(r));
+                if (host_ != nullptr)
+                {
+                    const auto& rack = host_->state().racks[static_cast<std::size_t>(r - 1)];
+                    const auto sr = ChannelStrip::rect(r);
+                    const float grX = sr.x + ChannelStrip::kW - 10.0f;
+                    const float grH = ChannelStrip::kMeterBottom - ChannelStrip::kMeterTop;
+                    dl.fill({grX, ChannelStrip::kMeterTop, 4.0f, grH}, ctx.palette.surface3, 1.0f);
+                    const float grMag = std::clamp(std::fabs(rack.grDb), 0.0f, 24.0f);
+                    if (grMag > 0.05f)
+                        dl.fill({grX, ChannelStrip::kMeterTop, 4.0f, grH * (grMag / 24.0f)}, ctx.palette.warn, 1.0f);
+                }
+            }
+        }
+        else
+        {
+            if (host_ != nullptr)
+                for (int t = 1; t <= kTracks; ++t)
+                    anySolo_ |= trackFlag(*host_, "track.solo", t) ||
+                                host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
             for (int t = 1; t <= kTracks; ++t)
-                anySolo_ |= trackFlag(*host_, "track.solo", t) ||
-                            host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
-        for (int t = 1; t <= kTracks; ++t)
-            ChannelStrip::draw(dl, ctx, strip(t));
+                ChannelStrip::draw(dl, ctx, strip(t));
+        }
         Meter::drawBusPair(dl, ctx, "SEND", bus(ctx, "send", "project.sendVolume"), "MASTER",
                            bus(ctx, "master", "project.masterVolume"));
     }
@@ -127,6 +184,16 @@ public:
         const auto& f = host_->feeds();
         if (f.master().db[0] > -120.0f || f.send().db[0] > -120.0f)
             return true;
+        if (isRackLayer())
+        {
+            for (int r = 0; r < base::kRackBuses; ++r)
+            {
+                const auto& rack = host_->state().racks[static_cast<std::size_t>(r)];
+                if (rack.levelDb > -120.0f || std::fabs(rack.grDb) > 0.05f)
+                    return true;
+            }
+            return false;
+        }
         for (int t = 1; t <= kTracks; ++t)
             if (f.track(t).db[0] > -120.0f || f.track(t).db[1] > -120.0f)
                 return true;
@@ -141,6 +208,17 @@ public:
         // the rail's last item (the shell, on false).
         if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
         {
+            if (isRackLayer())
+            {
+                const int cur = host_->state().focusedScene >= 0 ? host_->state().focusedScene : (host_->state().scene - 1);
+                const int next = cur + e.value;
+                if (next < 0)
+                    return false;
+                const int clamped = std::min(next, base::kRackBuses - 1);
+                host_->state().focusedScene = clamped;
+                host_->command({"scene.focus", clamped});
+                return true;
+            }
             const int t = host_->state().selectedTrack + e.value;
             if (t < 1)
                 return false;
@@ -173,19 +251,10 @@ public:
             return;
         const int k = insertTrack();
         const bool active = afsValue(host_, "afs.active") >= 0.5f;
-        st.value = active ? kAnalogValues[k] : kAnalogOff[k];
+        st.value = kAnalogValues[k];
         st.on = active;
     }
-    bool railRect(int index, const RailItemSpec&, RectF& r) const override
-    {
-        if (index == kRailMode)
-            r = kFxMode;
-        else if (index == kRailType)
-            r = kFxType;
-        else
-            return false;
-        return true;
-    }
+    bool railRect(int, const RailItemSpec&, RectF&) const override { return false; }
     bool railDraw(int index, const RailItemSpec&, const RailItemState& st, DrawList& dl,
                   const UiContext& ctx) const override
     {
@@ -194,18 +263,34 @@ public:
             drawAnalog(dl, ctx, st);
             return true;
         }
-        if (index != kRailMode && index != kRailType)
-            return false;
         if (index == kRailMode)
-            drawFxCard(dl, ctx);
-        if (st.focused)
-            draw::focusRing(dl, ctx.palette, index == kRailMode ? kFxMode : kFxType, tk::radiusM);
-        return true;
+        {
+            drawFxMode(dl, ctx, st);
+            return true;
+        }
+        if (index == kRailType)
+        {
+            drawFxType(dl, ctx, st);
+            return true;
+        }
+        if (index == kRailLayer)
+        {
+            drawLayer(dl, ctx, st);
+            return true;
+        }
+        return false;
     }
     bool railFocusEnter(int detents) override
     {
         if (host_ == nullptr)
             return false;
+        if (isRackLayer())
+        {
+            const int r0 = std::clamp(detents - 1, 0, base::kRackBuses - 1);
+            host_->state().focusedScene = r0;
+            host_->command({"scene.focus", r0});
+            return true;
+        }
         host_->selectTrack(std::clamp(detents, 1, kTracks)); // past the rail's end: strip 1, then on
         return true;
     }
@@ -227,6 +312,8 @@ private:
             return FxType;
         case kRailOutput:
             return OutputSetting;
+        case kRailLayer:
+            return Layer;
         default:
             return Strips;
         }
@@ -253,7 +340,8 @@ private:
             return kBusSend;
         if (mode == 2)
             return kBusMaster;
-        return y < kFxCard.y + 130 + 42 ? kBusSend : kBusMaster;
+        const auto r = L::railItemOf(kRailType, kRailCount, kRailW);
+        return y < r.y + 54.0f ? kBusSend : kBusMaster;
     }
     void openBusPage(int bus)
     {
@@ -262,64 +350,89 @@ private:
         host_->open("mixer.busFx");
     }
 
-    // ANALOG FILTER SETTING on the narrow rail: the OptionSelector look with a short caption, the insert track as the
-    // value and `OFF` in place of the chevron while the filter is inactive (`MASTER · OFF` does not fit 144 lpx).
+    // ANALOG FILTER SETTING on the narrow 5-item compact rail.
     void drawAnalog(DrawList& dl, const UiContext& ctx, const RailItemState& st) const
     {
         const auto& p = ctx.palette;
-        const auto r = L::railItem(kRailAnalog, false, kRailW);
+        const auto r = L::railItemOf(kRailAnalog, kRailCount, kRailW);
         dl.fill(r, st.pressed ? p.surface3 : p.surface2, tk::radiusM);
-        dl.text(r.x + 16, r.y + 18, Align::Left, TextStyleId::Caption, p.text2, "ANALOG FILTER");
-        const RectF box {r.x + 12, r.y + r.h - 48, r.w - 24, 36};
+        dl.text(r.x + 12, r.y + 16, Align::Left, TextStyleId::Caption, p.text2, "ANALOG FILTER");
+        const RectF box {r.x + 12, r.y + 36, r.w - 24, 36};
         dl.fill(box, p.surface1, tk::radiusS);
         const auto value = kAnalogValues[insertTrack()];
         const float offW = ctx.measure ? ctx.measure(TextStyleId::Caption, "OFF") : 24;
-        const float valueW = r.w - 24 - 12 - (st.on ? 32 : offW + 14); // up to the chevron or OFF
-        dl.text(r.x + 24, box.y + 18, Align::Left,
+        const float valueW = r.w - 24 - 12 - (st.on ? 32 : offW + 14);
+        dl.text(r.x + 20, box.y + 18, Align::Left,
                 fitStyle(ctx.measure, {TextStyleId::BodyStrong, TextStyleId::Caption}, value, valueW),
                 st.on ? p.text1 : p.text2, value);
         if (st.on)
-            glyph::draw(dl, glyph::Kind::ChevronDown, r.x + r.w - 38, box.y + 8, 20, p.text3);
+            glyph::draw(dl, glyph::Kind::ChevronDown, r.x + r.w - 36, box.y + 8, 20, p.text3);
         else
-            dl.text(r.x + r.w - 22, box.y + 18, Align::Right, TextStyleId::Caption, p.text3, "OFF");
+            dl.text(r.x + r.w - 20, box.y + 18, Align::Right, TextStyleId::Caption, p.text3, "OFF");
         if (st.focused)
             draw::focusRing(dl, p, r, tk::radiusM);
     }
 
-    void drawFxCard(DrawList& dl, const UiContext& ctx) const
+    void drawFxMode(DrawList& dl, const UiContext& ctx, const RailItemState& st) const
     {
         const auto& p = ctx.palette;
-        // FX SETTING RailCard (mixer.md "RailCard"): MODE zone + TYPE zone with one row per running bus slot. On the
-        // narrow rail a TYPE row is two lines: the bus caption over its effect's name (shrunk to fit when long).
-        const auto c = kFxCard;
-        dl.fill(c, p.surface2, tk::radiusM);
-        dl.text(c.x + 16, c.y + 18, Align::Left, TextStyleId::Caption, p.text2, "FX SETTING");
-        dl.text(c.x + 16, c.y + 46, Align::Left, TextStyleId::Caption, p.text2, "MODE");
-        dl.fill({c.x + 12, c.y + 56, c.w - 24, 36}, p.surface1, tk::radiusS);
+        const auto r = L::railItemOf(kRailMode, kRailCount, kRailW);
+        dl.fill(r, st.pressed ? p.surface3 : p.surface2, tk::radiusM);
+        dl.text(r.x + 12, r.y + 16, Align::Left, TextStyleId::Caption, p.text2, "FX MODE");
+        const RectF box {r.x + 12, r.y + 36, r.w - 24, 36};
+        dl.fill(box, p.surface1, tk::radiusS);
         const int mode = fxMode();
-        dl.text(c.x + 24, c.y + 74, Align::Left, TextStyleId::BodyStrong, p.text1, kFxModes[mode]);
-        glyph::draw(dl, glyph::Kind::ChevronDown, c.x + c.w - 36, c.y + 66, tk::sizeIconS, p.text3);
-        draw::hline(dl, c.x + 12, c.x + c.w - 12, c.y + 102, p.border);
-        dl.text(c.x + 16, c.y + 116, Align::Left, TextStyleId::Caption, p.text2, "TYPE");
-        dl.text(c.x + c.w - 20, c.y + 116, Align::Centre, TextStyleId::Title, p.text3, "\xE2\x80\xBA");
+        dl.text(r.x + 20, box.y + 18, Align::Left, TextStyleId::BodyStrong, p.text1, kFxModes[mode]);
+        glyph::draw(dl, glyph::Kind::ChevronDown, r.x + r.w - 36, box.y + 8, tk::sizeIconS, p.text3);
+        if (st.focused)
+            draw::focusRing(dl, p, r, tk::radiusM);
+    }
+
+    void drawFxType(DrawList& dl, const UiContext& ctx, const RailItemState& st) const
+    {
+        const auto& p = ctx.palette;
+        const auto r = L::railItemOf(kRailType, kRailCount, kRailW);
+        dl.fill(r, st.pressed ? p.surface3 : p.surface2, tk::radiusM);
+        dl.text(r.x + 12, r.y + 16, Align::Left, TextStyleId::Caption, p.text2, "FX TYPE");
+        dl.text(r.x + r.w - 16, r.y + 16, Align::Centre, TextStyleId::Title, p.text3, "\xE2\x80\xBA");
+        const int mode = fxMode();
         const struct
         {
             std::string_view slot, fx;
-        } rows[] = {{"SEND", busEffectName(kBusSend)}, {"MASTER", busEffectName(kBusMaster)}};
-        const float nameW = c.w - 24 - 16;
+        } rows[] = {{"SND", busEffectName(kBusSend)}, {"MST", busEffectName(kBusMaster)}};
+        const float nameW = r.w - 58;
         int row = 0;
         for (int i = 0; i < 2; ++i)
         {
             if ((mode == 1 && i == 1) || (mode == 2 && i == 0))
                 continue;
-            const float yy = c.y + 130 + 42.0f * static_cast<float>(row++);
-            dl.fill({c.x + 12, yy, c.w - 24, 36}, p.surface1, tk::radiusS);
-            dl.text(c.x + 20, yy + 9, Align::Left, TextStyleId::Caption, p.text3, rows[i].slot);
-            auto style = TextStyleId::BodyStrong;
-            if (ctx.measure && ctx.measure(style, rows[i].fx) > nameW)
-                style = TextStyleId::Caption;
-            dl.text(c.x + 20, yy + 25, Align::Left, style, rows[i].fx == "NONE" ? p.text2 : p.text1, rows[i].fx);
+            const float yy = r.y + 30 + 24.0f * static_cast<float>(row++);
+            dl.fill({r.x + 12, yy, r.w - 24, 22}, p.surface1, tk::radiusXs);
+            dl.text(r.x + 16, yy + 11, Align::Left, TextStyleId::Caption, p.text3, rows[i].slot);
+            char buf[24];
+            const auto name = TrackTile::middleTruncate(rows[i].fx, nameW, TextStyleId::Caption, ctx.measure, buf,
+                                                        sizeof buf);
+            dl.text(r.x + 48, yy + 11, Align::Left, TextStyleId::Caption, rows[i].fx == "NONE" ? p.text2 : p.text1,
+                    name);
         }
+        if (st.focused)
+            draw::focusRing(dl, p, r, tk::radiusM);
+    }
+
+    void drawLayer(DrawList& dl, const UiContext& ctx, const RailItemState& st) const
+    {
+        const auto& p = ctx.palette;
+        const auto r = L::railItemOf(kRailLayer, kRailCount, kRailW);
+        const bool rack = isRackLayer();
+        dl.fill(r, st.pressed ? p.surface3 : p.surface2, tk::radiusM);
+        dl.text(r.x + 12, r.y + 16, Align::Left, TextStyleId::Caption, p.text2, "LAYER");
+        const RectF box {r.x + 12, r.y + 36, r.w - 24, 36};
+        dl.fill(box, rack ? p.accentWeak : p.surface1, tk::radiusS);
+        dl.stroke(box, rack ? p.accent : p.borderStrong, 1.0f, tk::radiusS);
+        dl.text(box.x + box.w / 2, box.y + 18, Align::Centre, TextStyleId::Label, rack ? p.accent : p.text1,
+                rack ? "RACKS" : "TRACKS");
+        if (st.focused)
+            draw::focusRing(dl, p, r, tk::radiusM);
     }
 
     // A bus meter's model with its level parameter's fader marker.
@@ -360,6 +473,13 @@ private:
         case OutputSetting:
             host_->open("mixer.output");
             break;
+        case Layer:
+        {
+            const int newLayer = host_->state().mixerLayer == 0 ? 1 : 0;
+            host_->state().mixerLayer = newLayer;
+            host_->command({"mixer.toggleLayer", newLayer});
+            break;
+        }
         default:
             break;
         }
@@ -422,6 +542,39 @@ private:
         }
         if (e.value != touch::kDown)
             return false;
+        if (isRackLayer())
+        {
+            for (int r1 = 1; r1 <= base::kRackBuses; ++r1)
+            {
+                const auto r = ChannelStrip::rect(r1);
+                if (! contains({r.x - 2, r.y, ChannelStrip::kPitch, r.h}, x, y))
+                    continue;
+                const int r0 = r1 - 1;
+                auto& rack = host_->state().racks[static_cast<std::size_t>(r0)];
+                if (contains(ChannelStrip::muteRect(r1), x, y))
+                {
+                    rack.mute = ! rack.mute;
+                    host_->command({"rack.toggleMute", r0});
+                }
+                else if (contains(ChannelStrip::soloRect(r1), x, y))
+                {
+                    rack.solo = ! rack.solo;
+                    host_->command({"rack.toggleSolo", r0});
+                }
+                else if (contains(ChannelStrip::meterRect(r1), x, y))
+                {
+                    dragTrack_ = r1;
+                    setFaderFromY(r1, y);
+                }
+                else
+                {
+                    host_->state().focusedScene = r0;
+                    host_->command({"scene.focus", r0});
+                }
+                return true;
+            }
+            return false;
+        }
         for (int t = 1; t <= kTracks; ++t)
         {
             const auto r = ChannelStrip::rect(t);
@@ -444,7 +597,15 @@ private:
 
     void setFaderFromY(int t, float y)
     {
-        setTrackParam(*host_, "track.volume", t, static_cast<float>(volumeIndexAtY(y)));
+        const int vol = volumeIndexAtY(y);
+        if (isRackLayer())
+        {
+            const int r0 = (t - 1) & (base::kRackBuses - 1);
+            host_->state().racks[static_cast<std::size_t>(r0)].volume = vol;
+            host_->command({"rack.setVolume", r0, vol});
+            return;
+        }
+        setTrackParam(*host_, "track.volume", t, static_cast<float>(vol));
     }
 
     ScreenHost* host_;
@@ -464,10 +625,11 @@ constexpr StripSpec kMixerStrip {"TRACK {track}",
                                  1u << 3};
 // The rail: the selectors run this screen's popups (railActivate); FX SETTING's MODE and TYPE zones are two items
 // drawn as one card.
-constexpr RailItemSpec kMixerRail[] = {{RailItemSpec::Kind::Option, "ANALOG FILTER SETTING"},
+constexpr RailItemSpec kMixerRail[] = {{RailItemSpec::Kind::Option, "ANALOG FILTER"},
                                        {RailItemSpec::Kind::Option, "FX MODE"},
                                        {RailItemSpec::Kind::Button, "FX TYPE"},
-                                       {RailItemSpec::Kind::Button, "OUTPUT SETTING", "mixer.output"}};
+                                       {RailItemSpec::Kind::Button, "OUTPUT SETTING", "mixer.output"},
+                                       {RailItemSpec::Kind::Button, "LAYER: RACKS"}};
 } // namespace
 
 void registerMixer(ScreenRegistry& screens, BodyRegistry& bodies)

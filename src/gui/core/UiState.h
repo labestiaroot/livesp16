@@ -17,24 +17,6 @@
 
 namespace gui
 {
-struct TrackSummary
-{
-    std::string_view name{};                     // sample / source name; empty = empty track
-    std::string_view typeBadge = "SMPL";         // SMPL / THRU / MIDI / AS-1
-    std::string_view stretchBadge = "OFF";       // OFF / RSMPL / M.TMP
-    std::string_view loopGlyph = "\xE2\x86\x92"; // → one shot (home.md "Tile status glyphs")
-    bool hasContent = false;
-    bool muted = false, soloed = false, missing = false;
-    bool unsavedTake = false; // plays a recorded take not saved yet: the tile's UNSAVED TAKE badge (sampling.md W3)
-    double lastHitMs = -1e9; // trigger flash start (pad hit or meter feed)
-    // SET SCALE's selected key (the manual's 1.6: the key last selected by pressing a pad, drawn white): the pitch that
-    // pad played, as semitones over the track's PITCH (SAMPLE) or the MIDI note (MIDI / AS-1); kNoKey = none yet.
-    static constexpr int kNoKey = -10000;
-    int scaleKey = kNoKey;
-    float levelDb = -120.0f; // mini level
-    float loading = -1.0f;   // 0–1 while the pool loads the track's sample (UI-410), < 0 = not loading
-};
-
 // A short fixed text (BPM "120.0", position "001:01:01"): set with printf-style formatting, read as a view.
 template <std::size_t N> struct FixedText
 {
@@ -60,6 +42,41 @@ template <std::size_t N> struct FixedText
     std::string_view view() const noexcept { return {text, static_cast<std::size_t>(length)}; }
 };
 
+struct TrackSummary
+{
+    std::string_view name{};                     // sample / source name; empty = empty track
+    std::string_view typeBadge = "SMPL";         // SMPL / THRU / MIDI / AS-1
+    std::string_view stretchBadge = "OFF";       // OFF / RSMPL / M.TMP
+    std::string_view loopGlyph = "\xE2\x86\x92"; // → one shot (home.md "Tile status glyphs")
+    bool hasContent = false;
+    bool muted = false, soloed = false, missing = false;
+    bool unsavedTake = false; // plays a recorded take not saved yet: the tile's UNSAVED TAKE badge (sampling.md W3)
+    double lastHitMs = -1e9; // trigger flash start (pad hit or meter feed)
+    // SET SCALE's selected key (the manual's 1.6: the key last selected by pressing a pad, drawn white): the pitch that
+    // pad played, as semitones over the track's PITCH (SAMPLE) or the MIDI note (MIDI / AS-1); kNoKey = none yet.
+    static constexpr int kNoKey = -10000;
+    int scaleKey = kNoKey;
+    float levelDb = -120.0f; // mini level
+    float loading = -1.0f;   // 0–1 while the pool loads the track's sample (UI-410), < 0 = not loading
+    int activePattern = 1;
+    int rackBus = -1;
+    int deviceCount = 0;
+};
+
+struct RackSummary
+{
+    FixedText<24> name {};
+    int colour = -1;
+    int volume = 100;
+    int pan = 0;
+    bool mute = false, solo = false, hasContent = false;
+    int assignedTrackCount = 0;
+    int deviceCount = 0;
+    float levelDb = -120.0f;
+    float peakDb = -120.0f;
+    float grDb = 0.0f;
+};
+
 struct UiState
 {
     int selectedTrack = 1; // 1–16, persists across screens (UID-502)
@@ -83,6 +100,12 @@ struct UiState
     double masterPeakAtMs[2] = {0, 0};
     float masterGain = 1.0f;
     std::array<TrackSummary, base::kTracks> tracks{};
+    std::array<RackSummary, base::kRackBuses> racks{};
+    int focusedScene = -1;       // -1 = State 0 Global in SceneView; 0..15 = State 1 focused Scene 1..16
+    int patternScope = 0;        // 0 = Global, 1 = Scene, 2 = Track
+    int activeDeviceCount = 0;
+    int mixerLayer = 0;          // 0 = Layer 1 Racks 1..16 + Send/Master, 1 = Layer 2 Tracks 1..16
+    int sceneLaunchQuantize = 4; // 0..4: Off, Step, Beat, Bar, Pattern
     bool dark = true;          // UID-051 (SET preference), default dark
     bool reduceMotion = false; // UID-066
     // The SCENE | PATTERN context item is greyed (UI-206): set by the body each frame while switching is
