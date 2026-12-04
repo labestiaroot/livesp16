@@ -39,3 +39,19 @@ This archive is retained as a read-only reference for future plugin/Zynthian por
 - **License:** `livesp16` v2 aligns with upstream's dual-licensing model: **AGPL-3.0-only** ([LICENSE](../LICENSE)) or commercial licence ([LICENSING.md](../LICENSING.md)), with the plug-in SDK (`sdk/sp16-clap`) under **MIT** and permissive third-party dependencies documented in [THIRD_PARTY.md](../THIRD_PARTY.md).
 - **Vivante `-fb` & System Libraries:** GPU rendering resolves EGL/GLES2 dynamically at runtime via `dlopen()` (`platform/shared/linux/display/EglSurface`). Proprietary `.so` binaries must **never** be committed to Git or bundled into release archives.
 - **Strict Clean-Room Rule (`INV-FW-03`):** Never commit vendor firmware, `.UPD` packages, cryptographic keys, RFC 1918 LAN IPs, host paths, proprietary assets, or decompiled code.
+
+## 6. Dual-Track Branching (`main` = BASE vs `two-layer` = TWL) & Bidirectional HAL Sync
+
+`livesp16` maintains two parallel release tracks under **Option A**:
+
+| Track | Branch | Purpose | Nightly Channel | USB Slot (`bootmenu`) |
+| --- | --- | --- | --- | --- |
+| **BASE** | `main` | Stable classic 16-track firmware & hardware burn-in baseline | `nightly` | `livesp16` / `livesp16-dev` (`livesp16-data/`) |
+| **Two-Layer** | `two-layer` | Next-generation 16×16 Two-Layer OS, `RackBus`, `GlobalVoicePool`, 3-scope patterns | `nightly-twl` | `livesp16-twl` / `livesp16-twl-dev` (`livesp16-twl-data/`) |
+
+### Bidirectional HAL & Optimization Rules
+1. **Never cross-merge** `main` and `two-layer` directly (so Two-Layer model/engine/UI refactors never leak into `main`, and BASE state never overwrites `two-layer`).
+2. **Isolate hardware/HAL/OS/GPU/toolchain commits:** Fixes or optimizations touching `src/base/os/**`, `src/platform/imx6/**`, `src/gui/render/GlesRenderer.cpp`, `src/services/store/AtomicWriter.*`, `toolchain/**`, or `cmake/**` must land in dedicated atomic commits/PRs (`fix(imx6):`, `perf(imx6):`, `hal:`, `hw:`) separate from feature commits.
+3. **Propagate via `git cherry-pick -x`:** Tag PRs targeting `main` with `sync:twl` (or PRs targeting `two-layer` with `sync:base`) so [`.github/workflows/sync-cherry-pick.yml`](../.github/workflows/sync-cherry-pick.yml) automatically opens a clean `cherry-pick -x` mirror PR on the sibling track.
+4. **Parallel local checkouts via `git worktree`:** Keep `projects/livesp16/` on `two-layer` / `feat/twl-*` and `projects/livesp16-base/` on `main` so both tracks can be built, tested, and synced concurrently without branch-switch collisions.
+5. **Long-term convergence:** Shared SP-16 hardware primitives converge toward `projects/sp16-hal/` (and portable upstream fixes toward `freesp16/deck`) so hardware fixes are authored once.

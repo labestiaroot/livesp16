@@ -1,0 +1,123 @@
+# Bidirectional HAL / hardware / optimization cherry-pick sync between main (BASE) and two-layer (TWL).
+name: sync-cherry-pick
+
+on:
+  pull_request:
+    types: [closed, labeled]
+    branches: [main, two-layer]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  cherry-pick:
+    name: cherry-pick to mirror track
+    if: >-
+      github.event.pull_request.merged == true &&
+      (
+        (github.event.pull_request.base.ref == 'main' && contains(github.event.pull_request.labels.*.name, 'sync:twl')) ||
+        (github.event.pull_request.base.ref == 'two-layer' && contains(github.event.pull_request.labels.*.name, 'sync:base'))
+      )
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Resolve target branch
+        id: meta
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$BASE_REF" = "main" ]; then
+            target="two-layer"
+          else
+            target="main"
+          fi
+          sync_branch="sync/pr-${PR_NUM}-to-${target}"
+          {
+            echo "target_branch=$target"
+            echo "sync_branch=$sync_branch"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Skip if mirror PR already exists
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SYNC_BRANCH: ${{ steps.meta.outputs.sync_branch }}
+        run: |
+          open_count="$(gh pr list --repo "$REPO" --head "$SYNC_BRANCH" --state open --json number --jq 'length')"
+          if [ "$open_count" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Mirror PR already open for $SYNC_BRANCH; skipping."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.existing.outputs.skip != 'true'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Cherry-pick commits onto target branch
+        if: steps.existing.outputs.skip != 'true'
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          TARGET_BRANCH: ${{ steps.meta.outputs.target_branch }}
+          SYNC_BRANCH: ${{ steps.meta.outputs.sync_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse --verify "${MERGE_SHA}^2" >/dev/null 2>&1; then
+            commits="$(git rev-list --no-merges --reverse "${MERGE_SHA}^1..${MERGE_SHA}^2")"
+          else
+            commits="$MERGE_SHA"
+          fi
+          if [ -z "$commits" ]; then
+            commits="$MERGE_SHA"
+          fi
+
+          git checkout -B "$SYNC_BRANCH" "origin/${TARGET_BRANCH}"
+
+          for sha in $commits; do
+            if ! git cherry-pick -x "$sha"; then
+              git cherry-pick --abort || true
+              gh pr comment "$PR_NUM" --repo "$REPO" --body "$(cat <<EOF
+          Automatic cherry-pick of \`$sha\` from \`#${PR_NUM}\` (\`${BASE_REF}\`) onto \`${TARGET_BRANCH}\` hit a merge conflict.
+
+          Please port it manually:
+          \`\`\`bash
+          git fetch origin
+          git checkout -B ${SYNC_BRANCH} origin/${TARGET_BRANCH}
+          git cherry-pick -x ${commits//$'\n'/ }
+          git push -u origin ${SYNC_BRANCH}
+          gh pr create --base ${TARGET_BRANCH} --head ${SYNC_BRANCH}
+          \`\`\`
+          EOF
+          )"
+              exit 1
+            fi
+          done
+
+          git push -u origin "$SYNC_BRANCH"
+          gh pr create \
+            --repo "$REPO" \
+            --base "$TARGET_BRANCH" \
+            --head "$SYNC_BRANCH" \
+            --title "chore(sync): cherry-pick #${PR_NUM} to ${TARGET_BRANCH} (${PR_TITLE})" \
+            --body "$(cat <<EOF
+          Automated bidirectional sync from #${PR_NUM} (\`${BASE_REF}\` -> \`${TARGET_BRANCH}\`).
+
+          Commits cherry-picked with \`-x\`:
+          $(for sha in $commits; do echo "- \`$sha\`"; done)
+
+          > Note: PRs opened with \`GITHUB_TOKEN\` may not trigger \`pull_request\` CI automatically; close/reopen the PR or dispatch CI manually if checks do not start.
+          EOF
+          )"

@@ -4,7 +4,11 @@
 .EXAMPLE
     .\scripts\deploy-sp16.ps1 -Mode usb -Source nightly -AsDev -WithBootmenu
 .EXAMPLE
+    .\scripts\deploy-sp16.ps1 -Mode usb -Source nightly -Channel twl -WithBootmenu
+.EXAMPLE
     .\scripts\deploy-sp16.ps1 -Mode ssh -Source nightly -AsDev
+.EXAMPLE
+    .\scripts\deploy-sp16.ps1 -Mode ssh -Source nightly -Channel twl
 .EXAMPLE
     .\scripts\deploy-sp16.ps1 -Mode usb -Source local -Drive E: -Eject
 #>
@@ -16,6 +20,9 @@ param(
 
     [ValidateSet('nightly', 'release', 'artifact', 'local')]
     [string]$Source = 'nightly',
+
+    [ValidateSet('base', 'twl')]
+    [string]$Channel = 'base',
 
     [string]$Tag = '',
     [string]$RunId = '',
@@ -158,8 +165,14 @@ function Resolve-UsbDrive {
     return $fat32[0].DeviceID.ToUpperInvariant()
 }
 
+$NightlyTag = if ($Channel -eq 'twl') { 'nightly-twl' } else { 'nightly' }
+if ($Channel -eq 'twl' -and -not $PSBoundParameters.ContainsKey('Branch')) {
+    $Branch = 'two-layer'
+}
 if ($AsDev) {
-    $Slot = 'livesp16-dev'
+    $Slot = if ($Channel -eq 'twl') { 'livesp16-twl-dev' } else { 'livesp16-dev' }
+} elseif ($Channel -eq 'twl' -and -not $PSBoundParameters.ContainsKey('Slot')) {
+    $Slot = 'livesp16-twl'
 }
 Assert-ValidSlot -Name $Slot
 
@@ -178,9 +191,9 @@ try {
         }
         'nightly' {
             $null = Require-Command 'gh'
-            Write-Host "[deploy] Downloading 'nightly' pre-release from $Repo ..."
-            & gh release download nightly --repo $Repo --pattern 'livesp16' --pattern 'SHA256SUMS' --dir $StageDir --clobber
-            if ($LASTEXITCODE -ne 0) { throw "Failed to download 'nightly' release from $Repo." }
+            Write-Host "[deploy] Downloading '$NightlyTag' pre-release from $Repo ..."
+            & gh release download $NightlyTag --repo $Repo --pattern 'livesp16' --pattern 'SHA256SUMS' --dir $StageDir --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download '$NightlyTag' release from $Repo." }
             $BinaryPath = Join-Path $StageDir 'livesp16'
             $VerifiedSha = Assert-Sha256MatchesFile -SumsPath (Join-Path $StageDir 'SHA256SUMS') -TargetName 'livesp16' -ActualPath $BinaryPath
         }

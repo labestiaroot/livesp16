@@ -4,7 +4,7 @@ name: ci
 
 on:
   push:
-    branches: [main, "v2/**"]
+    branches: [main, two-layer, "v2/**"]
     paths-ignore:
       - "docs/**"
       - "knowledge-vault/**"
@@ -320,7 +320,7 @@ jobs:
   publish-nightly:
     name: publish nightly pre-release
     needs: [lint, build, bench, sdk, armel]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/two-layer')
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -336,8 +336,10 @@ jobs:
           path: dist-raw
 
       - name: Stage nightly artifacts and release notes
+        id: stage
         env:
           GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -352,6 +354,24 @@ jobs:
           import subprocess
           import tarfile
           import zipfile
+
+          ref_name = os.environ.get("GITHUB_REF_NAME", "main")
+          if ref_name == "two-layer":
+              track = "twl"
+              release_tag = "nightly-twl"
+              release_title_prefix = "Nightly Two-Layer"
+              archive_prefix = "livesp16-nightly-twl-armel"
+              deploy_ps1_flags = "-Channel twl"
+              slot_hint = "livesp16-twl"
+              track_desc = "Two-Layer 16x16 track (`two-layer`)"
+          else:
+              track = "base"
+              release_tag = "nightly"
+              release_title_prefix = "Nightly"
+              archive_prefix = "livesp16-nightly-armel"
+              deploy_ps1_flags = "-AsDev"
+              slot_hint = "livesp16-dev"
+              track_desc = "BASE classic track (`main`)"
 
           dist = pathlib.Path("dist")
           dist.mkdir(parents=True, exist_ok=True)
@@ -386,20 +406,24 @@ jobs:
               (pathlib.Path("docs/USB-INSTALL-GUIDE.md"), "USB-INSTALL-GUIDE.md"),
           ]
 
-          tar_path = dist / "livesp16-nightly-armel.tar.gz"
+          tar_name = f"{archive_prefix}.tar.gz"
+          tar_path = dist / tar_name
           with tarfile.open(tar_path, "w:gz") as tf:
               for src, arcname in bundle_files:
                   if not src.is_file():
                       raise SystemExit(f"Missing bundle file: {src}")
                   tf.add(src, arcname=arcname)
 
-          zip_path = dist / "livesp16-nightly-armel.zip"
+          zip_name = f"{archive_prefix}.zip"
+          zip_path = dist / zip_name
           with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
               for src, arcname in bundle_files:
                   zf.write(src, arcname=arcname)
 
           build_info = {
-              "tag": "nightly",
+              "track": track,
+              "branch": ref_name,
+              "tag": release_tag,
               "commit": commit,
               "short_commit": short_commit,
               "cmake_version": cmake_ver,
@@ -419,9 +443,10 @@ jobs:
           ).strip()
 
           notes = "\n".join([
-              "> **Automated nightly build from `main`** — meant for testing. Use `-AsDev` (`livesp16-dev`) on your USB stick to keep your stable `livesp16` untouched.",
+              f"> **Automated nightly build from `{ref_name}` ({track_desc})** — deploy to slot `{slot_hint}` on your USB stick so other slots stay untouched.",
               "",
               "## Build Info",
+              f"- **Track:** `{track}` (`{ref_name}`)",
               f"- **Commit:** `{commit}` (`{short_commit}`)",
               f"- **CMake version:** `{cmake_ver}`",
               f"- **Built (UTC):** `{built_at}`",
@@ -431,8 +456,8 @@ jobs:
               "",
               "## Quick Deploy (Windows PowerShell)",
               "```powershell",
-              ".\\scripts\\deploy-sp16.ps1 -Mode usb -Source nightly -AsDev",
-              ".\\scripts\\deploy-sp16.ps1 -Mode ssh -Source nightly -AsDev",
+              f".\\scripts\\deploy-sp16.ps1 -Mode usb -Source nightly {deploy_ps1_flags}",
+              f".\\scripts\\deploy-sp16.ps1 -Mode ssh -Source nightly {deploy_ps1_flags}",
               "```",
               "",
               "## Recent Commits",
@@ -442,29 +467,36 @@ jobs:
               "",
           ])
           pathlib.Path("nightly-notes.md").write_text(notes, encoding="utf-8")
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as f:
+                  f.write(f"release_tag={release_tag}\n")
+                  f.write(f"release_title={release_title_prefix} ({short_commit})\n")
           PY
-          (cd dist && sha256sum livesp16 livesp16-nightly-armel.tar.gz livesp16-nightly-armel.zip build-info.json > SHA256SUMS)
+          (cd dist && sha256sum livesp16 livesp16-nightly-*.tar.gz livesp16-nightly-*.zip build-info.json > SHA256SUMS)
 
       - name: Publish or update nightly pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ steps.stage.outputs.release_tag }}
+          RELEASE_TITLE: ${{ steps.stage.outputs.release_title }}
         run: |
-          SHORT_SHA="${GITHUB_SHA:0:8}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f nightly "${GITHUB_SHA}"
-          git push -f origin refs/tags/nightly
-          if gh release view nightly >/dev/null 2>&1; then
-            gh release upload nightly dist/* --clobber
-            gh release edit nightly \
+          git tag -f "${RELEASE_TAG}" "${GITHUB_SHA}"
+          git push -f origin "refs/tags/${RELEASE_TAG}"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" dist/* --clobber
+            gh release edit "${RELEASE_TAG}" \
               --prerelease \
-              --title "Nightly (${SHORT_SHA})" \
+              --title "${RELEASE_TITLE}" \
               --notes-file nightly-notes.md
           else
-            gh release create nightly dist/* \
+            gh release create "${RELEASE_TAG}" dist/* \
               --prerelease \
               --target "${GITHUB_SHA}" \
-              --title "Nightly (${SHORT_SHA})" \
+              --title "${RELEASE_TITLE}" \
               --notes-file nightly-notes.md
           fi

@@ -5,13 +5,17 @@ set -euo pipefail
 
 MODE=""
 SOURCE="nightly"
+CHANNEL="base"
 TAG=""
 RUN_ID=""
 BRANCH="main"
+BRANCH_EXPLICIT=0
 REPO="labestiaroot/livesp16"
 BOOTMENU_REPO="labestiaroot/bootmenu"
 LOCAL_PATH=""
 SLOT="livesp16"
+SLOT_EXPLICIT=0
+AS_DEV=0
 USB_MOUNT=""
 WITH_BOOTMENU=0
 TARGET_HOST="${SP16_IP:-169.254.16.16}"
@@ -26,13 +30,14 @@ Usage: scripts/deploy-sp16.sh --mode <usb|ssh> [options]
 Options:
   --mode <usb|ssh>        Required: target FAT32 USB mount or bootmenu SSH (`ctl update`)
   --source <kind>         nightly (default) | release | artifact | local
+  --channel <base|twl>    Track channel for nightly/artifact/slot defaults (default: base)
   --tag <vX.Y.Z>          Release tag when --source release (default: latest stable release)
   --run-id <id>           CI run ID when --source artifact (default: latest green ci.yml on --branch)
-  --branch <name>         Branch for --source artifact (default: main)
+  --branch <name>         Branch for --source artifact (default: main, or two-layer when --channel twl)
   --repo <owner/name>     GitHub repository (default: labestiaroot/livesp16)
   --local-path <path>     Local binary when --source local (default: deliverables/unit-armel/livesp16)
-  --slot <name>           Binary filename on USB / bootmenu ID (default: livesp16)
-  --dev                   Shortcut for --slot livesp16-dev (keeps stable livesp16 untouched)
+  --slot <name>           Binary filename on USB / bootmenu ID (default: livesp16, or livesp16-twl for --channel twl)
+  --dev                   Shortcut for --slot livesp16-dev (or livesp16-twl-dev for --channel twl)
   --usb-mount <dir>       Mounted FAT32 USB directory (required for --mode usb)
   --with-bootmenu         Install bootmenu autoexec.bin from labestiaroot/bootmenu if missing on USB
   --host <ip>             SP-16 IP for --mode ssh (default: $SP16_IP or 169.254.16.16)
@@ -47,14 +52,15 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --mode) MODE="${2:-}"; shift 2 ;;
     --source) SOURCE="${2:-}"; shift 2 ;;
+    --channel) CHANNEL="${2:-}"; shift 2 ;;
     --tag) TAG="${2:-}"; shift 2 ;;
     --run-id) RUN_ID="${2:-}"; shift 2 ;;
-    --branch) BRANCH="${2:-}"; shift 2 ;;
+    --branch) BRANCH="${2:-}"; BRANCH_EXPLICIT=1; shift 2 ;;
     --repo) REPO="${2:-}"; shift 2 ;;
     --bootmenu-repo) BOOTMENU_REPO="${2:-}"; shift 2 ;;
     --local-path) LOCAL_PATH="${2:-}"; shift 2 ;;
-    --slot) SLOT="${2:-}"; shift 2 ;;
-    --dev) SLOT="livesp16-dev"; shift ;;
+    --slot) SLOT="${2:-}"; SLOT_EXPLICIT=1; shift 2 ;;
+    --dev) AS_DEV=1; shift ;;
     --usb-mount) USB_MOUNT="${2:-}"; shift 2 ;;
     --with-bootmenu) WITH_BOOTMENU=1; shift ;;
     --host) TARGET_HOST="${2:-}"; shift 2 ;;
@@ -75,6 +81,29 @@ case "$SOURCE" in
   nightly|release|artifact|local) ;;
   *) echo "Error: invalid --source '$SOURCE'." >&2; exit 2 ;;
 esac
+
+case "$CHANNEL" in
+  base|twl) ;;
+  *) echo "Error: invalid --channel '$CHANNEL' (expected base or twl)." >&2; exit 2 ;;
+esac
+
+NIGHTLY_TAG="nightly"
+if [ "$CHANNEL" = "twl" ]; then
+  NIGHTLY_TAG="nightly-twl"
+  if [ "$BRANCH_EXPLICIT" -eq 0 ]; then
+    BRANCH="two-layer"
+  fi
+fi
+
+if [ "$AS_DEV" -eq 1 ]; then
+  if [ "$CHANNEL" = "twl" ]; then
+    SLOT="livesp16-twl-dev"
+  else
+    SLOT="livesp16-dev"
+  fi
+elif [ "$CHANNEL" = "twl" ] && [ "$SLOT_EXPLICIT" -eq 0 ]; then
+  SLOT="livesp16-twl"
+fi
 
 if ! echo "$SLOT" | grep -Eq '^[A-Za-z0-9._-]+$'; then
   echo "Error: invalid --slot '$SLOT'." >&2
@@ -149,8 +178,8 @@ case "$SOURCE" in
     ;;
   nightly)
     require_cmd gh
-    echo "[deploy] Downloading 'nightly' pre-release from $REPO ..."
-    gh release download nightly --repo "$REPO" --pattern "livesp16" --pattern "SHA256SUMS" --dir "$STAGE_DIR" --clobber
+    echo "[deploy] Downloading '$NIGHTLY_TAG' pre-release from $REPO ..."
+    gh release download "$NIGHTLY_TAG" --repo "$REPO" --pattern "livesp16" --pattern "SHA256SUMS" --dir "$STAGE_DIR" --clobber
     BINARY_PATH="$STAGE_DIR/livesp16"
     VERIFIED_SHA="$(verify_sha256_manifest "$STAGE_DIR/SHA256SUMS" "livesp16" "$BINARY_PATH")"
     ;;

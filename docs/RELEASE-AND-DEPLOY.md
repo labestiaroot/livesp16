@@ -4,14 +4,16 @@
 
 ---
 
-## 1. Automated `nightly` Channel (Every Merge to `main`)
+## 1. Automated `nightly` Channels (`main` = BASE & `two-layer` = Two-Layer)
 
-Whenever a Pull Request is merged into `main` and all CI gates (`lint`, desktop `build`, `bench`, `sdk`, `armel`) pass:
+Whenever a Pull Request is merged into `main` or `two-layer` and all CI gates (`lint`, desktop `build`, `bench`, `sdk`, `armel`) pass:
 
-1. The `publish-nightly` job packages the verified SP-16 `armel` binary (`livesp16`), `livesp16-nightly-armel.tar.gz`, `livesp16-nightly-armel.zip`, `build-info.json`, and `SHA256SUMS`.
-2. It updates the rolling **`nightly`** Pre-Release on GitHub Releases automatically.
+1. The `publish-nightly` job packages the verified SP-16 `armel` binary (`livesp16`), archive tar/zip, `build-info.json` (with `"track": "base" | "twl"`), and `SHA256SUMS`.
+2. It updates the corresponding rolling GitHub Pre-Release automatically:
+   - **`main` (BASE track):** updates **`nightly`** (`livesp16-nightly-armel.*`). Deploy to **`livesp16`** or **`livesp16-dev`** (`-AsDev` / `--dev`).
+   - **`two-layer` (Two-Layer track):** updates **`nightly-twl`** (`livesp16-nightly-twl-armel.*`). Deploy to **`livesp16-twl`** (`-Channel twl` / `--channel twl`) or **`livesp16-twl-dev`** (`-Channel twl -AsDev`).
 
-To test the latest `nightly` build on your SP-16 without touching your stable `livesp16` slot, deploy it as **`livesp16-dev`** (`-AsDev` / `--dev`): `bootmenu` gives `livesp16-dev` its own row and its own `livesp16-dev-data/` directory.
+Because `bootmenu` isolates each slot's persistence folder (`livesp16-data/`, `livesp16-dev-data/`, `livesp16-twl-data/`), both tracks run side-by-side on the same USB stick without overwriting projects or settings.
 
 ---
 
@@ -48,9 +50,13 @@ Both scripts validate that the binary is a 32-bit little-endian ARM ELF (`EM_ARM
 
 ### Windows PowerShell (`scripts/deploy-sp16.ps1`)
 
-**A. Deploy `nightly` to a FAT32 USB stick (safe side-by-side slot `livesp16-dev`, auto-installs `bootmenu` `autoexec.bin` if missing):**
+**A. Deploy `nightly` (BASE) or `nightly-twl` (Two-Layer) side-by-side to a FAT32 USB stick (auto-installs `bootmenu` `autoexec.bin` if missing):**
 ```powershell
+# BASE track -> livesp16-dev slot
 .\scripts\deploy-sp16.ps1 -Mode usb -Source nightly -AsDev -WithBootmenu -Eject
+
+# Two-Layer track -> livesp16-twl slot (side-by-side on the same USB stick)
+.\scripts\deploy-sp16.ps1 -Mode usb -Source nightly -Channel twl -WithBootmenu -Eject
 ```
 
 **B. Deploy an official release to a specific USB drive:**
@@ -61,6 +67,7 @@ Both scripts validate that the binary is a 32-bit little-endian ARM ELF (`EM_ARM
 **C. Deploy directly over Ethernet SSH (`bootmenu` Dropbear dev image, link-local `169.254.16.16`):**
 ```powershell
 .\scripts\deploy-sp16.ps1 -Mode ssh -Source nightly -AsDev
+.\scripts\deploy-sp16.ps1 -Mode ssh -Source nightly -Channel twl
 ```
 *(Override the target IP with `-TargetHost <ip>` or `$env:SP16_IP`, and deploy a local Docker build with `-Source local`.)*
 
@@ -72,11 +79,13 @@ Both scripts validate that the binary is a 32-bit little-endian ARM ELF (`EM_ARM
 ### Linux / macOS / WSL (`scripts/deploy-sp16.sh`)
 
 ```bash
-# USB stick mounted at /mnt/sp16-usb
+# USB stick mounted at /mnt/sp16-usb (BASE dev + Two-Layer side-by-side)
 ./scripts/deploy-sp16.sh --mode usb --source nightly --dev --usb-mount /mnt/sp16-usb --with-bootmenu
+./scripts/deploy-sp16.sh --mode usb --source nightly --channel twl --usb-mount /mnt/sp16-usb
 
 # Direct Ethernet SSH (`bootmenu ctl update`)
 ./scripts/deploy-sp16.sh --mode ssh --source nightly --dev
+./scripts/deploy-sp16.sh --mode ssh --source nightly --channel twl
 
 # Local cross-compiled binary
 ./scripts/deploy-sp16.sh --mode ssh --source local --dev
