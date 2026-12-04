@@ -16,6 +16,7 @@ struct BrowseRowInfo // per row, beside the drawn TreeRowModel
 {
     bool loadable = false; // a file that can be loaded (not a folder, not "Empty" / a message)
     float seconds = 0;     // the file's length (INFO), 0 = none
+    bool deletable = false; // a file of a writable location (DELETE)
 };
 
 struct BrowseView

@@ -7,17 +7,21 @@
 //
 // By id (open("fx.select"), a rail item or TRACK MENU's FX card): the slot shown — FX2 on its page, the bus page last
 // shown under MASTER/SEND FX, else FX1 of the selected track.
+#include "base/Limits.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/popups/Popups.h"
 #include "gui/popups/ScanList.h"
+#include "gui/screens/TrackInfo.h"
 #include "gui/theme/Theme.h"
 #include "gui/widgets/EffectIcon.h"
 #include "gui/widgets/GridPopup.h"
 #include "gui/widgets/ListPopup.h"
 
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -172,6 +176,28 @@ std::unique_ptr<PopupWidget> makeSelectFxPlugin(const PopupSpec&, ScreenHost& h)
         return std::make_unique<ListPopup>(selectFxPluginList(h));
     return std::make_unique<ScanList>([&h] { return selectFxPluginList(h); }, scanning);
 }
+
+std::unique_ptr<PopupWidget> makeDuckerSource(const PopupSpec& spec, ScreenHost& h)
+{
+    const auto scope = h.state().trackScope();
+    ListRequest req;
+    req.title = spec.title;
+    req.current = static_cast<int>(std::lround(h.values().get(spec.id, scope)));
+    // ListItem holds string views. Keep the displayed names through project edits and the popup's closing fade.
+    auto names = std::make_shared<std::array<std::string, base::kTracks>>();
+    for (int i = 0; i < base::kTracks; ++i)
+    {
+        const int track = i + 1;
+        const auto& summary = h.state().tracks[static_cast<std::size_t>(i)];
+        auto& name = (*names)[static_cast<std::size_t>(i)];
+        name = summary.name.empty() ? "TRACK " + std::to_string(track) : std::string(summary.name);
+        req.items.push_back({name, {}, {}, i});
+        req.chips.push_back({track, screens::padColour(h, track), ! summary.hasContent, summary.muted});
+    }
+    req.onChoose = [&h, names, key = spec.id, scope](int, const ListItem& item)
+    { h.values().set(key, scope, static_cast<float>(item.value)); };
+    return std::make_unique<ListPopup>(std::move(req));
+}
 } // namespace
 
 void registerFxSelect(PopupRegistry& r)
@@ -181,5 +207,7 @@ void registerFxSelect(PopupRegistry& r)
            .id = "fx.pluginSelect",
            .title = "SELECT EFFECT PLUGIN",
            .create = &makeSelectFxPlugin});
+    for (const std::string_view key : {"fx1.ducker.type1", "fx2.ducker.type1"})
+        r.add({.kind = PopupSpec::Kind::List, .id = key, .title = "SOURCE", .create = &makeDuckerSource});
 }
 } // namespace gui::popups

@@ -12,8 +12,7 @@
 // centred (120 + 208·(n−1), 548), Ø 72. Nothing re-flows between effects (UID-003).
 //   - knob n = the view's columns[n−1]; "" = empty column and glyph; the strip is rebound to them (tab FX1 / FX2 /
 //     SEND FX / MASTER FX);
-//   - options: Toggle, Segmented (caption on a hairline) or OptionSelector (opens the popup over the option's
-//     parameter, its key as the popup id);
+//   - options: Toggle, Segmented (caption on a hairline) or OptionSelector (the parameter's custom picker or enum list);
 //   - SELECT FX: popup `fx.select` (the grid of the slot shown); BYPASS: command `fx.toggleBypass`; MASTER | SEND and
 //     the bus banner's USE …: command `fx.setMode`. effects/Commands.md.
 //   - the visual zone (UID-834/835): the slot's visual kind (lfoCurve, eqCurve, filterCurve, delayTaps, decayCurve,
@@ -728,8 +727,9 @@ private:
             break;
         }
         case Control::Selector:
+            host_->showOptionList(o.key);
+            break;
         case Control::None:
-            host_->open(o.key); // the option's list over its parameter (current ✓)
             break;
         }
     }

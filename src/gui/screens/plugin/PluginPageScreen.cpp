@@ -13,6 +13,8 @@
 //     to them.
 //   - The six encoders: PluginKnobs (plugin.turn, through the plug-in's remote-controls pages).
 //   - No plug-in on the track: NO PLUGIN and SELECT PLUGIN; one that does not run: its name, why, SELECT PLUGIN.
+//   - The page keeps its instrument (SelectionKeeper): a pad of another PLUGIN track moves the page to that one; any
+//     other pad plays without taking the selection, so the page, the encoders and MIDI stay on the instrument.
 #include "gui/screens/plugin/PluginKnobs.h"
 #include "gui/screens/plugin/PluginPresets.h"
 #include "gui/screens/plugin/PluginView.h"
@@ -57,9 +59,16 @@ constexpr RectF canvasRect(int w, int h) noexcept
 }
 constexpr std::int32_t kTouchDown = 0, kTouchMove = 1, kTouchUp = 2; // sixteen_touch_phase
 
-class PluginPage final : public Widget, public StripOwner, public PresetOwner
+class PluginPage final : public Widget, public StripOwner, public PresetOwner, public SelectionKeeper
 {
 public:
+    // SelectionKeeper: while the page shows an instrument only another PLUGIN track takes it; a pad of any other track
+    // just plays. Opened on a track without one (NO PLUGIN), the page follows the pads as before.
+    bool keepsSelection(int track) const override
+    {
+        return host_ != nullptr && trackMode(*host_, host_->state().selectedTrack) == 4 && trackMode(*host_, track) != 4;
+    }
+
     // PresetOwner: the instrument's presets (view "plugin.presets"): the PRESET card in the context bar, in the place
     // the FX slots' card is (a plug-in's own screen fills the body, sp16plugins SPEC 9.5).
     PresetSource* presetSource() const override

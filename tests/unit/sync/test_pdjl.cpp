@@ -163,6 +163,9 @@ TEST_CASE("pdjl follower: AUTO follows the player that flags itself master, its 
     CHECK(f.grid().beatInBar == 3);
     CHECK(f.grid().bpm == 120.0);
     CHECK(f.grid().mode == BeatGrid::Bar);
+    CHECK_FALSE(f.onPacket(parse(keepAlive(2, "CDJ-3000"), pdjl::kPortAnnounce), t + 3 * kMs));
+    CHECK(f.grid().valid);
+    CHECK(f.grid().beatNs == t + 2 * kMs);
     // A pitch move between beats updates the tempo.
     REQUIRE(f.onPacket(parse(cdjStatus(2, "CDJ-3000", kMasterPlaying, 12000, pdjl::kPitchNormal / 2 * 3),
                              pdjl::kPortStatus),
@@ -200,11 +203,13 @@ TEST_CASE("pdjl follower: master handoff, MASTER PLAYER n, the master's silence"
     CHECK(f.tick(t + 50 * kMs));
     CHECK(f.master() == 0);
     CHECK_FALSE(f.grid().valid);
-    // Silence: the grid ends after kLossNs.
+    // Without status or beats, the grid expires even if keep-alives continue.
     f.setMaster(MasterChoice::Auto);
     f.onPacket(parse(beat(2, "CDJ-3000", 12500, pdjl::kPitchNormal, 2), pdjl::kPortBeat), t + 60 * kMs);
     REQUIRE(f.grid().valid);
     CHECK_FALSE(f.tick(t + 60 * kMs + pdjl::ProDjLinkFollower::kLossNs / 2));
+    CHECK_FALSE(f.onPacket(parse(keepAlive(2, "CDJ-3000"), pdjl::kPortAnnounce),
+                           t + 60 * kMs + pdjl::ProDjLinkFollower::kLossNs / 2));
     CHECK(f.tick(t + 61 * kMs + pdjl::ProDjLinkFollower::kLossNs));
     CHECK_FALSE(f.grid().valid);
 }

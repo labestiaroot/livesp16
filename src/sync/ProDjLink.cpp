@@ -121,6 +121,8 @@ bool ProDjLinkFollower::onPacket(const Packet& p, std::int64_t at) noexcept
     }
     if (master_ == 0 || p.device != master_)
         return changed;
+    if (p.kind == PacketKind::KeepAlive)
+        return changed; // A keep-alive carries no tempo.
     masterSeenNs_ = at;
     const double bpm = p.effectiveBpm();
     if (! (bpm > 0.0))

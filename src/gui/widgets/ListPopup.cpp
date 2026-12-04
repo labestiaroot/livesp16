@@ -190,6 +190,13 @@ bool ListPopup::handle(const hal::ControlEvent& e, UiContext&)
                 cancel();
             return true;
         }
+        if (rowCount() > L::listVisibleRows && x >= b.right() - L::rowH / 2)
+        {
+            // Tap the upper or lower half of the scrollbar to page through an overflowing list.
+            const bool pageUp = y < b.y + (L::popupTitleH + b.h) / 2;
+            moveFocus(pageUp ? -L::listVisibleRows : L::listVisibleRows, false);
+            return true;
+        }
         const int r = rowAt(x, y);
         if (focusable(r))
         {
