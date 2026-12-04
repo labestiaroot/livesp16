@@ -16,6 +16,7 @@
 #include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
+#include "engine/Engine.h"
 #include "engine/scene/SceneImage.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/arranger/ArrangerView.h"
@@ -45,6 +46,56 @@ using SwitchMsg = engine::bridge::SwitchMsg;
 using SwitchOp = engine::bridge::SwitchOp;
 
 std::size_t at(int i) noexcept { return static_cast<std::size_t>(i); }
+
+engine::mix::RackBusParams toRackParams(const model::RackBus& rb) noexcept
+{
+    engine::mix::RackBusParams p;
+    p.volume = static_cast<std::uint8_t>(std::clamp(rb.volume, 0, 127));
+    p.send = static_cast<std::uint8_t>(std::clamp(rb.sendA, 0, 127));
+    p.pan = static_cast<std::int8_t>(std::clamp(rb.pan, -64, 64));
+    p.mute = rb.mute;
+    p.solo = rb.solo;
+    p.outAssign = static_cast<std::uint8_t>(rb.output);
+    return p;
+}
+
+class SetScopeOnlyQuiet final : public edit::Command
+{
+public:
+    explicit SetScopeOnlyQuiet(model::PatternScope scope) noexcept : Command(edit::CommandKind::Other), scope_(scope) {}
+    std::string_view label() const override { return "PATTERN SCOPE"; }
+    void apply(model::Project& p) override { p.settings.patternScope = scope_; }
+    std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
+    void collectChanges(edit::ChangeSet&) const override {}
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    model::PatternScope scope_;
+};
+
+class SyncActivePatternsQuiet final : public edit::Command
+{
+public:
+    explicit SyncActivePatternsQuiet(const engine::seq::ScenePatternSwitcher& sw) noexcept
+        : Command(edit::CommandKind::Other)
+    {
+        for (int s = 0; s < base::kScenes; ++s)
+            for (int t = 0; t < base::kTracks; ++t)
+                patterns_[at(s)][at(t)] = sw.activePatternFor(s, t);
+    }
+    std::string_view label() const override { return "SYNC PATTERNS"; }
+    void apply(model::Project& p) override
+    {
+        for (int s = 0; s < base::kScenes; ++s)
+            p.scenes[at(s)].trackPatterns = patterns_[at(s)];
+    }
+    std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
+    void collectChanges(edit::ChangeSet&) const override {}
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> patterns_ {};
+};
 
 // The ANALOG FILTER SLOT's keys (gui/screens/mixer/Afs.h) and the unit's filter board. ACTIVE, INSERT TRACK and INSERT
 // ORDER are the model's analog filter send of the current scene (domain::frame::afsOf; the engine reads them from the
@@ -251,6 +302,13 @@ struct FrameState
             requestedScene = requestedPattern = -1;
         }
         run(sc::setCurrent(project(), feed.scene, feed.pattern));
+        const auto& sw = ctx.engine->engine().switcher();
+        bool differs = false;
+        for (int s = 0; s < base::kScenes && ! differs; ++s)
+            for (int t = 0; t < base::kTracks && ! differs; ++t)
+                differs = project().scenes[at(s)].trackPatterns[at(t)] != sw.activePatternFor(s, t);
+        if (differs)
+            run(std::make_unique<SyncActivePatternsQuiet>(sw));
     }
     // A project was opened: the engine starts from its saved selection.
     void opened_(const edit::ChangeSet& changes)
@@ -471,6 +529,37 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
     r.addCommand("track.delete", [s](const UiCommand& c) {
         return s->run(sc::resetTrack(s->project(), c.a, c.b, c.c != 0));
     });
+    r.addCommand("track.toggleMute", [s](const UiCommand& c) {
+        const int scene = s->current().first;
+        const int track = c.a & (base::kTracks - 1);
+        const bool on = s->project().scenes[at(scene)].tracks[at(track)].mute;
+        const auto scope = base::Scope::ofTrack(base::SceneIndex {scene}, base::TrackIndex {track});
+        return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackMute, scope, on ? 0.0 : 1.0,
+                                                       edit::Coalesce::No));
+    });
+    r.addCommand("track.toggleSolo", [s](const UiCommand& c) {
+        const int scene = s->current().first;
+        const int track = c.a & (base::kTracks - 1);
+        const bool on = s->project().scenes[at(scene)].tracks[at(track)].solo;
+        const auto scope = base::Scope::ofTrack(base::SceneIndex {scene}, base::TrackIndex {track});
+        return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackSolo, scope, on ? 0.0 : 1.0,
+                                                       edit::Coalesce::No));
+    });
+    r.addCommand("scene.focus", [s](const UiCommand& c) {
+        if (s->ctx.host != nullptr)
+            s->ctx.host->state().focusedScene = c.a < 0 ? -1 : (c.a & (base::kScenes - 1));
+        return true;
+    });
+    r.addCommand("pattern.cycleScope", [s](const UiCommand&) {
+        const int next = (static_cast<int>(s->project().settings.patternScope) + 1) % 3;
+        s->run(std::make_unique<SetScopeOnlyQuiet>(static_cast<model::PatternScope>(next)));
+        if (s->ctx.host != nullptr)
+            s->ctx.host->state().patternScope = next;
+        return true;
+    });
+    r.addCommand("devices.open", [s](const UiCommand&) {
+        return s->ctx.host != nullptr && s->ctx.host->open("track.fx1");
+    });
 }
 
 void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s)
@@ -479,6 +568,37 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
     r.addCommand("mixer.busPage", [s](const UiCommand& c) {
         s->busPage = c.a != 0 ? 1 : 0;
         return true;
+    });
+    r.addCommand("mixer.toggleLayer", [s](const UiCommand& c) {
+        if (s->ctx.host != nullptr)
+            s->ctx.host->state().mixerLayer = c.a != 0 ? 1 : 0;
+        return true;
+    });
+    const auto updateRack = [s](int rack0, auto&& fn, edit::Coalesce col) {
+        const int scene = s->current().first;
+        const int rack = rack0 & (base::kRackBuses - 1);
+        model::RackBus next = s->project().scenes[at(scene)].rackBuses[at(rack)];
+        fn(next);
+        const bool ok = s->run(std::make_unique<edit::SetRackBus>(scene, rack, next, col));
+        if (ok && s->ctx.engine != nullptr)
+            s->ctx.engine->bridge().setRackBus(scene, rack, toRackParams(next));
+        return ok;
+    };
+    r.addCommand("rack.toggleMute", [updateRack](const UiCommand& c) {
+        return updateRack(c.a, [](model::RackBus& rb) { rb.mute = ! rb.mute; }, edit::Coalesce::No);
+    });
+    r.addCommand("rack.toggleSolo", [updateRack](const UiCommand& c) {
+        return updateRack(c.a, [](model::RackBus& rb) { rb.solo = ! rb.solo; }, edit::Coalesce::No);
+    });
+    r.addCommand("rack.setVolume", [updateRack](const UiCommand& c) {
+        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.volume = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
+    });
+    r.addCommand("scene.launchQuantize", [s](const UiCommand& c) {
+        const int q = std::clamp(c.a, 0, 4);
+        if (s->ctx.host != nullptr)
+            s->ctx.host->state().sceneLaunchQuantize = q;
+        return s->run(std::make_unique<edit::SetParam>(params::ParamId::ProjectPatternQuantize, base::Scope::project(),
+                                                       static_cast<double>(q), edit::Coalesce::No));
     });
     r.addValues("afs.", &s->afs);
     r.addFrame([s](double) { s->afs.frame(); });

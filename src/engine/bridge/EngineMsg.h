@@ -16,6 +16,7 @@
 
 #include "base/Types.h"
 #include "engine/BlockContext.h"
+#include "model/Enums.h"
 #include "params/Params.h"
 
 #include <cstdint>
@@ -41,6 +42,8 @@ enum class SwitchOp : std::uint8_t
 {
     Request,         // scene, pattern; flag = apply the scene BPM (SCN-004 ASK answered "yes")
     RequestAtPassEnd,
+    RequestForScope, // scope, scene, track, pattern (3-scope quantized switch)
+    CancelScope,     // scope, scene, track
     Cancel,
     Queue,           // value = a scene.queue value
     Switchable,      // flag
@@ -57,6 +60,20 @@ struct SwitchMsg
     std::uint8_t scene = 0, pattern = 0;
     bool flag = false;
     float value = 0.0f;
+    std::uint8_t track = 0;
+    model::PatternScope scope = model::PatternScope::Global;
+};
+
+enum class RackOp : std::uint8_t { Params, TrackAssign };
+
+struct RackMsg
+{
+    RackOp op {};
+    std::uint8_t scene = 0, rack = 0; // rack = track index when op == TrackAssign
+    std::int8_t rackBus = -1;         // -1 = direct mainBus, 0..kRackBuses-1
+    std::uint8_t volume = 100, send = 0, outAssign = 0;
+    std::int8_t pan = 0;
+    bool mute = false, solo = false;
 };
 
 enum class FxOp : std::uint8_t { Type, Bypass, Knob, Option };
@@ -169,6 +186,7 @@ struct InstallMsg
     void (*destroy)(const void*) noexcept = nullptr; // frees `object` off the audio thread (null for samples)
 };
 
-using EngineMsg = std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, FxMsg, ControlMsg, InstallMsg>;
+using EngineMsg = std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg>;
 static_assert(std::is_trivially_copyable_v<EngineMsg>);
+static_assert(sizeof(EngineMsg) <= 32);
 } // namespace engine::bridge

@@ -9,6 +9,37 @@
 
 namespace surface
 {
+namespace
+{
+void resolvePatternFocus(const ShellPort& shell, const domain::Performer& perf, model::PatternScope& scope, int& scene,
+                         int& track) noexcept
+{
+    scene = perf.currentScene();
+    track = shell.selectedTrack();
+    if (shell.inSceneView())
+    {
+        if (shell.focusedScene() < 0)
+            scope = model::PatternScope::Global;
+        else
+        {
+            scope = model::PatternScope::Scene;
+            scene = shell.focusedScene();
+        }
+        return;
+    }
+    if (shell.inTrackView())
+    {
+        scope = model::PatternScope::Track;
+        if (shell.focusedScene() >= 0)
+            scene = shell.focusedScene();
+        return;
+    }
+    scope = static_cast<model::PatternScope>(std::clamp(shell.patternScope(), 0, 2));
+    if (shell.focusedScene() >= 0)
+        scene = shell.focusedScene();
+}
+} // namespace
+
 StepKeys::StepKeys(domain::Performer& perf, ShellPort& shell) noexcept : perf_(perf), shell_(shell) {}
 
 int StepKeys::shownScene() const noexcept
@@ -30,6 +61,14 @@ int StepKeys::shownBar() const
 void StepKeys::select(int scene, int pattern)
 {
     perf_.requestPattern(scene, pattern);
+}
+
+void StepKeys::selectScopedPattern(int pattern0)
+{
+    model::PatternScope scope = model::PatternScope::Global;
+    int scene = 0, track = 0;
+    resolvePatternFocus(shell_, perf_, scope, scene, track);
+    perf_.requestScopedPattern(scope, scene, track, pattern0);
 }
 
 void StepKeys::sceneKey(bool pressed)
@@ -161,6 +200,45 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
     barLamps(bars(), bar, playingBar, playing, beatPhase, f);
     std::array<SlotState, kKeys> slots {};
     std::array<std::uint32_t, kKeys> rgb {};
+    if (sceneDown_)
+    {
+        for (int s = 0; s < kKeys; ++s)
+        {
+            const auto i = static_cast<std::size_t>(s);
+            rgb[i] = ledColour(perf_.sceneColour(s));
+            slots[i] = s == curScene                ? SlotState::Current
+                       : s == pendScene             ? SlotState::Pending
+                       : perf_.sceneHasContent(s) ? SlotState::Recorded
+                                                    : SlotState::Empty;
+        }
+        slotStepLamps(slots, rgb, f);
+        return;
+    }
+    if (patternDown_ && mode_ != KeyMode::Length)
+    {
+        model::PatternScope scope = model::PatternScope::Global;
+        int focusScene = curScene, focusTrack = shell_.selectedTrack();
+        resolvePatternFocus(shell_, perf_, scope, focusScene, focusTrack);
+        const int activePat =
+            scope == model::PatternScope::Global ? curPattern : perf_.activePatternFor(focusScene, focusTrack);
+        const int scopedQueued = perf_.queuedPatternFor(focusScene, focusTrack);
+        const int queuedPat = scope == model::PatternScope::Global && pendPattern >= 0 ? pendPattern : scopedQueued;
+        const std::uint32_t col = scope == model::PatternScope::Track
+                                      ? ledColour(perf_.track(focusScene, focusTrack).colour)
+                                      : ledColour(perf_.sceneColour(focusScene));
+        const auto content = perf_.patternContent(focusScene);
+        for (int q = 0; q < kKeys; ++q)
+        {
+            const auto i = static_cast<std::size_t>(q);
+            rgb[i] = col;
+            slots[i] = q == queuedPat               ? SlotState::Pending
+                       : q == activePat             ? SlotState::Current
+                       : (content >> q & 1u) != 0   ? SlotState::Recorded
+                                                    : SlotState::Empty;
+        }
+        slotStepLamps(slots, rgb, f);
+        return;
+    }
     switch (mode_)
     {
     case KeyMode::Length: lengthModeLamps(bars(), f); return;

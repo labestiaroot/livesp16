@@ -51,11 +51,66 @@ std::unique_ptr<edit::Command> setBool(ParamId id, int s, int t, bool on)
 {
     return std::make_unique<edit::SetParam>(id, scopeOf(s, t), on ? 1.0 : 0.0, edit::Coalesce::No);
 }
+
+// Updates scoped pattern fields in the model without adding an undo step or triggering SceneImage rebuilds.
+class SetScopedPatternQuiet final : public edit::Command
+{
+public:
+    SetScopedPatternQuiet(model::PatternScope scope, int scene, int track, int pattern) noexcept
+        : Command(edit::CommandKind::Other), scope_(scope), scene_(scene), track_(track), pattern_(pattern)
+    {
+    }
+    std::string_view label() const override { return "PATTERN"; }
+    void apply(model::Project& p) override
+    {
+        p.settings.patternScope = scope_;
+        const auto pat = static_cast<std::uint8_t>(pattern_);
+        switch (scope_)
+        {
+            case model::PatternScope::Global:
+                p.settings.currentPattern = pattern_;
+                for (auto& sc : p.scenes)
+                {
+                    sc.scenePattern = pat;
+                    sc.trackPatterns.fill(pat);
+                }
+                break;
+            case model::PatternScope::Scene:
+                p.scenes[static_cast<std::size_t>(scene_)].scenePattern = pat;
+                p.scenes[static_cast<std::size_t>(scene_)].trackPatterns.fill(pat);
+                break;
+            case model::PatternScope::Track:
+                p.scenes[static_cast<std::size_t>(scene_)].trackPatterns[static_cast<std::size_t>(track_)] = pat;
+                break;
+        }
+    }
+    std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
+    void collectChanges(edit::ChangeSet&) const override {}
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    model::PatternScope scope_;
+    int scene_, track_, pattern_;
+};
+
+engine::mix::RackBusParams toRackParams(const model::RackBus& rb) noexcept
+{
+    engine::mix::RackBusParams p;
+    p.volume = static_cast<std::uint8_t>(std::clamp(rb.volume, 0, 127));
+    p.send = static_cast<std::uint8_t>(std::clamp(rb.sendA, 0, 127));
+    p.pan = static_cast<std::int8_t>(std::clamp(rb.pan, -64, 64));
+    p.mute = rb.mute;
+    p.solo = rb.solo;
+    p.outAssign = static_cast<std::uint8_t>(rb.output);
+    return p;
+}
 } // namespace
 
 Performer::Performer(edit::CommandBus& bus, engine::bridge::EngineBridge* bridge)
     : bus_(bus), bridge_(bridge), tap_(std::make_unique<model::musictime::TapTempo>())
 {
+    for (auto& row : pendingScoped_)
+        row.fill(-1);
 }
 
 Performer::~Performer() = default;
@@ -339,6 +394,9 @@ void Performer::erase(int track, bool held) noexcept
 void Performer::observe(bool playing, int scene, int pattern, std::uint64_t blocks) noexcept
 {
     feedBlocks_ = blocks;
+    if (bridge_ != nullptr && bridge_->switchSeq() > postedScopeSeq_)
+        for (auto& row : pendingScoped_)
+            row.fill(-1);
     if (blocks == 0)
         return; // no engine block yet: the model's current scene / pattern count
     feedScene_ = wrap(scene, base::kScenes);
@@ -396,6 +454,120 @@ void Performer::requestPattern(int scene, int pattern)
         pendingScene_ = scene;
         pendingPattern_ = pattern;
     }
+}
+
+void Performer::requestScopedPattern(model::PatternScope scope, int scene, int track, int pattern)
+{
+    scene = wrap(scene, base::kScenes);
+    track = wrap(track, base::kTracks);
+    pattern = wrap(pattern, base::kPatterns);
+    const auto pat = static_cast<std::int8_t>(pattern);
+    switch (scope)
+    {
+        case model::PatternScope::Global:
+            for (auto& row : pendingScoped_)
+                row.fill(pat);
+            break;
+        case model::PatternScope::Scene:
+            pendingScoped_[static_cast<std::size_t>(scene)].fill(pat);
+            break;
+        case model::PatternScope::Track:
+            pendingScoped_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] = pat;
+            break;
+    }
+    if (bridge_ != nullptr)
+    {
+        postedScopeSeq_ = bridge_->switchSeq();
+        if (scope == model::PatternScope::Global && pattern != currentPattern())
+        {
+            const int cur = currentScene();
+            bridge_->post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request,
+                                                     static_cast<std::uint8_t>(cur),
+                                                     static_cast<std::uint8_t>(pattern), false, 0.0f});
+            postedAt_ = feedBlocks_;
+            pendingScene_ = cur;
+            pendingPattern_ = pattern;
+        }
+        bridge_->requestPatternForScope(scope, scene, track, pattern);
+        if (! playing())
+            bus_.execute(std::make_unique<SetScopedPatternQuiet>(scope, scene, track, pattern));
+        return;
+    }
+    for (auto& row : pendingScoped_)
+        row.fill(-1);
+    bus_.execute(std::make_unique<SetScopedPatternQuiet>(scope, scene, track, pattern));
+}
+
+int Performer::activePatternFor(int scene, int track) const noexcept
+{
+    const int s = wrap(scene, base::kScenes);
+    const int t = wrap(track, base::kTracks);
+    if (bridge_ != nullptr)
+        return bridge_->activePatternFor(s, t);
+    return wrap(static_cast<int>(bus_.project().scenes[static_cast<std::size_t>(s)].trackPatterns[static_cast<std::size_t>(t)]),
+                base::kPatterns);
+}
+
+int Performer::queuedPatternFor(int scene, int track) const noexcept
+{
+    const int s = wrap(scene, base::kScenes);
+    const int t = wrap(track, base::kTracks);
+    if (bridge_ == nullptr)
+        return -1;
+    if (bridge_->switchSeq() <= postedScopeSeq_)
+        return pendingScoped_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)];
+    return bridge_->queuedPatternFor(s, t);
+}
+
+// ---- rack buses ---------------------------------------------------------------------------------------------------
+
+const model::RackBus& Performer::rackBus(int scene, int rack) const noexcept
+{
+    return bus_.project()
+        .scenes[static_cast<std::size_t>(wrap(scene, base::kScenes))]
+        .rackBuses[static_cast<std::size_t>(wrap(rack, base::kRackBuses))];
+}
+
+bool Performer::commitRackBus(int scene, int rack, const model::RackBus& next, bool coalesce)
+{
+    const int s = wrap(scene, base::kScenes);
+    const int r = wrap(rack, base::kRackBuses);
+    bus_.execute(std::make_unique<edit::SetRackBus>(s, r, next, coalesce ? edit::Coalesce::Yes : edit::Coalesce::No));
+    if (bridge_ != nullptr)
+        bridge_->setRackBus(s, r, toRackParams(rackBus(s, r)));
+    return true;
+}
+
+bool Performer::toggleRackMute(int scene, int rack)
+{
+    model::RackBus next = rackBus(scene, rack);
+    next.mute = ! next.mute;
+    return commitRackBus(scene, rack, next, false);
+}
+
+bool Performer::toggleRackSolo(int scene, int rack)
+{
+    model::RackBus next = rackBus(scene, rack);
+    next.solo = ! next.solo;
+    return commitRackBus(scene, rack, next, false);
+}
+
+bool Performer::setRackVolume(int scene, int rack, int volume)
+{
+    model::RackBus next = rackBus(scene, rack);
+    next.volume = std::clamp(volume, 0, 127);
+    return commitRackBus(scene, rack, next, true);
+}
+
+bool Performer::setTrackRackBus(int scene, int track, int rackBusIndex)
+{
+    const int s = wrap(scene, base::kScenes);
+    const int t = wrap(track, base::kTracks);
+    const int rb = (rackBusIndex >= 0 && rackBusIndex < base::kRackBuses) ? rackBusIndex : -1;
+    bus_.execute(std::make_unique<edit::SetTrackRackBus>(s, t, rb));
+    if (bridge_ != nullptr)
+        bridge_->setTrackRackBus(s, t, rb);
+    return true;
 }
 
 // ---- edits --------------------------------------------------------------------------------------------------------

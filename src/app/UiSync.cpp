@@ -1,11 +1,13 @@
 #include "app/UiSync.h"
 
+#include "domain/SceneOps.h"
 #include "dsp/GainLaw.h"
 #include "gui/core/Feeds.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "model/Project.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace app
@@ -30,10 +32,13 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     const int current = feed != nullptr ? feed->scene : (p.settings.currentScene & (base::kScenes - 1));
     st.scene = current + 1;
     st.pattern = (feed != nullptr ? feed->pattern : (p.settings.currentPattern & (base::kPatterns - 1))) + 1;
+    st.patternScope = std::clamp(static_cast<int>(p.settings.patternScope), 0, 2);
+    st.sceneLaunchQuantize = std::clamp(static_cast<int>(p.settings.patternQuantize), 0, 4);
     const auto& scene = p.scenes[static_cast<std::size_t>(current)];
     bool anySolo = false;
     for (const auto& x : scene.tracks)
         anySolo |= x.solo;
+    int totalDevices = 0;
     for (int t = 0; t < base::kTracks; ++t)
     {
         const auto& x = scene.tracks[static_cast<std::size_t>(t)];
@@ -42,6 +47,16 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         s.muted = x.mute || (anySolo && ! x.solo);
         s.soloed = x.solo;
         s.missing = false;
+        s.activePattern = p.effectivePattern(current, t) + 1;
+        s.rackBus = (x.rackBus >= 0 && x.rackBus < base::kRackBuses) ? static_cast<int>(x.rackBus) : -1;
+        int devs = 0;
+        for (const auto& fx : x.insertFx)
+            if (fx.type != model::EffectType::Off && ! fx.bypass)
+                ++devs;
+        if (x.type == model::TrackType::Plugin && ! x.plugin.id.empty() && ! x.plugin.bypass)
+            ++devs;
+        s.deviceCount = devs;
+        totalDevices += devs;
         if (x.type == model::TrackType::Thru) // its SOURCE: the LINE IN / USB channel(s) it passes through
             s.missing = ! gui::popups::sourcePresent(inputs, x.inputSource);
         if (x.type != model::TrackType::Sample)
@@ -60,6 +75,46 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         s.name = name;
         s.stretchBadge = kStretch[static_cast<std::size_t>(x.playback.stretch) % std::size(kStretch)];
         s.loopGlyph = x.playback.loop ? kLoop : kOneShot;
+    }
+    if (scene.sendFx.type != model::EffectType::Off && ! scene.sendFx.bypass)
+        ++totalDevices;
+    if (scene.masterFx.type != model::EffectType::Off && ! scene.masterFx.bypass)
+        ++totalDevices;
+    st.activeDeviceCount = totalDevices;
+
+    for (int r = 0; r < base::kRackBuses; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        const auto& rb = scene.rackBuses[ri];
+        const auto& scRef = p.scenes[ri];
+        auto& rack = st.racks[ri];
+        rack.name.set(! rb.name.empty() ? std::string_view(rb.name) : std::string_view(scRef.name));
+        rack.colour = rb.colour >= 0 ? rb.colour : scRef.colour;
+        rack.volume = std::clamp(rb.volume, 0, 127);
+        rack.pan = std::clamp(rb.pan, -64, 64);
+        rack.mute = rb.mute;
+        rack.solo = rb.solo;
+        int assigned = 0;
+        int rackDevs = 0;
+        float maxPeak = 0.0f;
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            if (scene.tracks[ti].rackBus == r)
+            {
+                ++assigned;
+                rackDevs += st.tracks[ti].deviceCount;
+                if (feed != nullptr)
+                    maxPeak = std::max({maxPeak, feed->peak[t][0], feed->peak[t][1]});
+            }
+        }
+        rack.assignedTrackCount = assigned;
+        rack.deviceCount = rackDevs;
+        rack.hasContent = assigned > 0 || ! rb.name.empty() || domain::scenes::hasContent(p, r);
+        const float db = maxPeak > 1e-6f ? std::max(-120.0f, 20.0f * std::log10(maxPeak)) : -120.0f;
+        rack.levelDb = db;
+        rack.peakDb = db;
+        rack.grDb = 0.0f;
     }
     double bpm = feed != nullptr && feed->bpm > 0 ? static_cast<double>(feed->bpm) : p.settings.tempo;
     // The followed source (midi_rt::SyncSource order): its badge, lost state and tempo (UID-630).

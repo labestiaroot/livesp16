@@ -47,9 +47,12 @@ public:
     // Once per UI frame: the held mode key's hold time; the selection made elsewhere (rotary, HOME) to the engine.
     void tick(double nowMs);
     void sync();
+    void select(int track);
+    void silentSelect(int pad);
 
     domain::PadMode mode() const noexcept { return mode_; }
     bool muteHeld() const noexcept { return muteDown_; }
+    bool trackHeld() const noexcept { return trackDown_; }
     double muteHeldSinceMs() const noexcept { return muteDown_ ? muteDownMs_ : -1.0; }
     int selectedSlice() const noexcept;
     int activeSlice() const noexcept;
@@ -65,8 +68,8 @@ public:
 private:
     void onModeKey(domain::PadMode m);
     void onMuteKey(bool pressed, double nowMs);
+    void onTrackKey(bool pressed, double nowMs);
     void post(); // the effective mode to the engine (MUTE while MUTE is held)
-    void select(int track);
     bool selectedIsNoteTrack() const noexcept;
     void clampSelectedSlice() noexcept;
     void hit(int track, int pad, double nowMs);
@@ -80,6 +83,8 @@ private:
     bool muteDown_ = false, soloUsed_ = false;
     domain::PadMode modeBeforeMute_ = domain::PadMode::Play;
     double muteDownMs_ = 0;
+    bool trackDown_ = false, trackUsed_ = false;
+    domain::PadMode modeBeforeTrack_ = domain::PadMode::Play;
     int postedSelection_ = -1;
     int selectedSlice_ = 0;
     std::uint16_t heldSliceMask_ = 0;

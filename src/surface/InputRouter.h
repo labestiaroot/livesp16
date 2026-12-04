@@ -109,6 +109,16 @@ private:
     SurfaceOptions options_ {};
     bool shift_ = false;
     bool direct_ = false;
+    bool sceneHeld_ = false;
+    bool sceneStepUsed_ = false;
+    int sceneJumpScene_ = -1;
+    bool sceneOpenedTrack_ = false;
+    bool patternHeld_ = false;
+    bool patternUsed_ = false;
+    bool patternExitLength_ = false;
+    int patternCascadeStage_ = 0; // 0 = none, 1 = Scene S, 2 = Track T, 3 = Pattern P opened
+    int patternCascadeScene_ = -1;
+    int patternCascadeTrack_ = -1;
     double usbStopDownMs_ = -1; // USB STOP held since, −1 = up
     bool ejected_ = false;
     double bootmenuExitDownMs_ = -1; // SHIFT + USB STOP held since, −1 = up

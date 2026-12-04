@@ -94,6 +94,62 @@ bool EngineBridge::post(const EngineMsg& m) noexcept
     return false;
 }
 
+bool EngineBridge::requestPatternForScope(model::PatternScope scope, int scene, int track, int pattern) noexcept
+{
+    SwitchMsg m;
+    m.op = SwitchOp::RequestForScope;
+    m.scene = static_cast<std::uint8_t>(scene & (kScenes - 1));
+    m.pattern = static_cast<std::uint8_t>(pattern & (base::kPatterns - 1));
+    m.track = static_cast<std::uint8_t>(track & (kTracks - 1));
+    m.scope = scope;
+    return post(m);
+}
+
+bool EngineBridge::cancelPatternForScope(model::PatternScope scope, int scene, int track) noexcept
+{
+    SwitchMsg m;
+    m.op = SwitchOp::CancelScope;
+    m.scene = static_cast<std::uint8_t>(scene & (kScenes - 1));
+    m.track = static_cast<std::uint8_t>(track & (kTracks - 1));
+    m.scope = scope;
+    return post(m);
+}
+
+bool EngineBridge::setRackBus(int scene, int rack, const mix::RackBusParams& params) noexcept
+{
+    RackMsg m;
+    m.op = RackOp::Params;
+    m.scene = static_cast<std::uint8_t>(scene & (kScenes - 1));
+    m.rack = static_cast<std::uint8_t>(rack & (kRackBuses - 1));
+    m.volume = params.volume;
+    m.send = params.send;
+    m.outAssign = params.outAssign;
+    m.pan = params.pan;
+    m.mute = params.mute;
+    m.solo = params.solo;
+    return post(m);
+}
+
+bool EngineBridge::setTrackRackBus(int scene, int track, int rackBus) noexcept
+{
+    RackMsg m;
+    m.op = RackOp::TrackAssign;
+    m.scene = static_cast<std::uint8_t>(scene & (kScenes - 1));
+    m.rack = static_cast<std::uint8_t>(track & (kTracks - 1));
+    m.rackBus = static_cast<std::int8_t>((rackBus >= 0 && rackBus < kRackBuses) ? rackBus : -1);
+    return post(m);
+}
+
+int EngineBridge::activePatternFor(int scene, int track) const noexcept
+{
+    return static_cast<int>(engine_.switcher().activePatternFor(scene, track));
+}
+
+int EngineBridge::queuedPatternFor(int scene, int track) const noexcept
+{
+    return static_cast<int>(engine_.switcher().queuedPatternFor(scene, track));
+}
+
 bool EngineBridge::installRaw(InstallKind kind, int scene, int index, const void* object,
                               void (*destroy)(const void*) noexcept) noexcept
 {
@@ -315,6 +371,10 @@ bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
                 applySwitch(e, s);
                 return true;
             },
+            [&](const RackMsg& r) noexcept {
+                applyRack(e, r);
+                return true;
+            },
             [&](const FxMsg& f) noexcept {
                 applyFx(e, f);
                 return true;
@@ -467,6 +527,8 @@ void EngineBridge::applySwitch(Engine& e, const SwitchMsg& m) noexcept
     {
         case SwitchOp::Request: sw.request(m.scene, m.pattern, m.flag); break;
         case SwitchOp::RequestAtPassEnd: sw.requestAtPassEnd(m.scene, m.pattern); break;
+        case SwitchOp::RequestForScope: sw.requestForScope(m.scope, m.scene, m.track, m.pattern); break;
+        case SwitchOp::CancelScope: sw.cancelScoped(m.scope, m.scene, m.track); break;
         case SwitchOp::Cancel: sw.cancel(); break;
         case SwitchOp::Queue: sw.applyQueue(m.value); break;
         case SwitchOp::Switchable: sw.setSwitchable(m.flag); break;
@@ -475,6 +537,27 @@ void EngineBridge::applySwitch(Engine& e, const SwitchMsg& m) noexcept
         case SwitchOp::FollowSceneBpm: sw.setFollowSceneBpm(m.flag); break;
         case SwitchOp::SongMode: e.arranger().setSongMode(m.flag); break;
         case SwitchOp::ArrangerStart: e.arranger().startFrom(static_cast<int>(m.value)); break;
+    }
+    switchSeq_.fetch_add(1, std::memory_order_release);
+}
+
+void EngineBridge::applyRack(Engine& e, const RackMsg& m) noexcept
+{
+    switch (m.op)
+    {
+        case RackOp::Params:
+        {
+            mix::RackBusParams p;
+            p.volume = m.volume;
+            p.send = m.send;
+            p.pan = m.pan;
+            p.mute = m.mute;
+            p.solo = m.solo;
+            p.outAssign = m.outAssign;
+            e.mixer().setRackBus(m.scene, m.rack, p, 0);
+            break;
+        }
+        case RackOp::TrackAssign: e.mixer().setTrackRackBus(m.scene, m.rack, m.rackBus); break;
     }
 }
 

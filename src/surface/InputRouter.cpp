@@ -119,8 +119,9 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
         if (padsCaptured)
             return false;
         steps_.padWhilePatternHeld();
+        patternUsed_ = true;
         perf_.clearTriggers(perf_.currentScene(), perf_.currentPattern(), pad);
-        trace("SURFACE chord pattern+pad%d -> clear triggers", pad + 1);
+        trace("SURFACE chord shift+pattern+pad%d -> clear triggers", pad + 1);
         return true;
     case ChordAction::Solo:
         if (padsCaptured)
@@ -164,7 +165,11 @@ void InputRouter::setDirectPads(bool on) noexcept
 
 void InputRouter::updateSilence()
 {
-    perf_.setPadsSilent(direct_ && (steps_.patternHeld() || (shell_.captures() & kCapturePads) != 0));
+    const bool modifierSilent = sceneHeld_ || patternHeld_ || pads_.trackHeld();
+    const bool sceneState0 =
+        shell_.inSceneView() && shell_.focusedScene() < 0 && pads_.mode() != domain::PadMode::Mute && ! pads_.muteHeld();
+    const bool captured = direct_ && (shell_.captures() & kCapturePads) != 0;
+    perf_.setPadsSilent(modifierSilent || sceneState0 || captured);
 }
 
 void InputRouter::handle(const hal::ControlEvent& e, double nowMs)
@@ -214,9 +219,78 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     }
     if (hal::isPad(c))
     {
+        if (sceneHeld_)
+        {
+            if (press)
+            {
+                const int pad = hal::indexOf(c) - 1;
+                if (sceneJumpScene_ < 0)
+                    sceneJumpScene_ = pad;
+                else if (! sceneOpenedTrack_)
+                {
+                    sceneOpenedTrack_ = true;
+                    const int s = sceneJumpScene_;
+                    sceneJumpScene_ = -1;
+                    shell_.openTrackView(s, pad);
+                }
+            }
+            else if (release)
+                perf_.padRelease(hal::indexOf(c) - 1);
+            return;
+        }
+        if (patternHeld_)
+        {
+            if (press)
+            {
+                patternUsed_ = true;
+                const int pad = hal::indexOf(c) - 1;
+                if (patternCascadeStage_ == 0)
+                {
+                    patternCascadeScene_ = pad;
+                    patternCascadeStage_ = 1;
+                }
+                else if (patternCascadeStage_ == 1)
+                {
+                    patternCascadeTrack_ = pad;
+                    patternCascadeStage_ = 2;
+                }
+                else if (patternCascadeStage_ == 2)
+                {
+                    patternCascadeStage_ = 3;
+                    perf_.requestScopedPattern(model::PatternScope::Track, patternCascadeScene_,
+                                               patternCascadeTrack_, pad);
+                    shell_.openTrackPattern(patternCascadeScene_, patternCascadeTrack_, pad);
+                }
+            }
+            else if (release)
+                perf_.padRelease(hal::indexOf(c) - 1);
+            return;
+        }
+        if (pads_.trackHeld())
+        {
+            if (press)
+                pads_.silentSelect(hal::indexOf(c) - 1);
+            else if (release)
+                perf_.padRelease(hal::indexOf(c) - 1);
+            return;
+        }
         if ((cap & kCapturePads) != 0)
         {
             shell_.forward(e, nowMs);
+            return;
+        }
+        if (shell_.inSceneView() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
+        {
+            if (press)
+            {
+                const int pad = hal::indexOf(c) - 1;
+                if (shell_.focusedScene() < 0)
+                    shell_.focusScene(pad);
+                else
+                    shell_.openTrackView(shell_.focusedScene(), pad);
+            }
+            else if (release)
+                perf_.padRelease(hal::indexOf(c) - 1);
             return;
         }
         if (press || release)
@@ -231,6 +305,24 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     const bool keyMode = steps_.ownsStepKeys();
     if (hal::isStep(c) && (press || release))
     {
+        if (sceneHeld_)
+        {
+            if (press)
+            {
+                sceneStepUsed_ = true;
+                perf_.requestPattern(hal::indexOf(c) - 1, perf_.currentPattern());
+            }
+            return;
+        }
+        if (patternHeld_)
+        {
+            if (press)
+            {
+                patternUsed_ = true;
+                steps_.selectScopedPattern(hal::indexOf(c) - 1);
+            }
+            return;
+        }
         if (((cap & kCaptureSteps) != 0 && ! keyMode) ||
             ! steps_.stepKey(hal::indexOf(c), press, pads_.mode() == domain::PadMode::Slice, pads_.activeSlice()))
             shell_.forward(e, nowMs);
@@ -253,12 +345,94 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         if (press || release)
             pads_.modeKey(c, press, nowMs);
         return;
+    case Control::Home:
+        if (! shift_)
+        {
+            if (press)
+                shell_.openMixerOrToggleLayer();
+            return;
+        }
+        break;
     case Control::Scene:
-        steps_.sceneKey(press);
+        if (press)
+        {
+            sceneHeld_ = true;
+            sceneStepUsed_ = false;
+            sceneJumpScene_ = -1;
+            sceneOpenedTrack_ = false;
+            steps_.setSceneHeld(true);
+        }
+        else if (release && sceneHeld_)
+        {
+            sceneHeld_ = false;
+            steps_.setSceneHeld(false);
+            if (sceneOpenedTrack_)
+            {
+                sceneOpenedTrack_ = false;
+                sceneJumpScene_ = -1;
+            }
+            else if (sceneJumpScene_ >= 0)
+            {
+                const int s = sceneJumpScene_;
+                sceneJumpScene_ = -1;
+                shell_.openSceneInMixerOrSceneView(s);
+            }
+            else if (! sceneStepUsed_)
+            {
+                if (shell_.inSceneView())
+                {
+                    if (shell_.focusedScene() >= 0)
+                        shell_.focusScene(-1);
+                }
+                else
+                    shell_.openSceneView();
+            }
+        }
         return;
     case Control::Pattern:
-        if (press || release)
-            steps_.patternKey(press, false);
+        if (press)
+        {
+            if (steps_.mode() == KeyMode::Length)
+            {
+                steps_.patternKey(true, false);
+                patternExitLength_ = true;
+            }
+            else
+            {
+                patternHeld_ = true;
+                patternUsed_ = false;
+                patternExitLength_ = false;
+                patternCascadeStage_ = 0;
+                patternCascadeScene_ = -1;
+                patternCascadeTrack_ = -1;
+                steps_.setPatternHeld(true);
+            }
+        }
+        else if (release)
+        {
+            if (patternExitLength_)
+            {
+                patternExitLength_ = false;
+                return;
+            }
+            if (! patternHeld_)
+            {
+                steps_.patternKey(false, false);
+                return;
+            }
+            patternHeld_ = false;
+            steps_.setPatternHeld(false);
+            if (patternCascadeStage_ == 1)
+                shell_.openSequenceForScene(patternCascadeScene_);
+            else if (patternCascadeStage_ == 2)
+                shell_.openPatternEditorForTrack(patternCascadeScene_, patternCascadeTrack_);
+            else if (patternCascadeStage_ == 0 && ! patternUsed_)
+                shell_.toggleContextualPatternEditor();
+            patternCascadeStage_ = 0;
+            patternCascadeScene_ = -1;
+            patternCascadeTrack_ = -1;
+            patternUsed_ = false;
+        }
         return;
     case Control::Play:
         if (press)

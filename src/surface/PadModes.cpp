@@ -107,6 +107,21 @@ void PadModes::select(int track)
     sync();
 }
 
+void PadModes::silentSelect(int pad)
+{
+    if (pad < 0 || pad >= base::kPads)
+        return;
+    trackUsed_ = true;
+    if (heldMode_ == PadMode::Track)
+        heldMode_ = PadMode::Play;
+    if (trackDown_ && mode_ != modeBeforeTrack_)
+    {
+        mode_ = modeBeforeTrack_;
+        post();
+    }
+    select(pad);
+}
+
 void PadModes::onModeKey(PadMode m)
 {
     if (m == PadMode::Slice && mode_ != PadMode::Slice && selectedIsNoteTrack())
@@ -131,6 +146,11 @@ bool PadModes::modeKey(hal::Control key, bool pressed, double nowMs)
     if (m == PadMode::Mute)
     {
         onMuteKey(pressed, nowMs);
+        return true;
+    }
+    if (m == PadMode::Track)
+    {
+        onTrackKey(pressed, nowMs);
         return true;
     }
     if (! pressed)
@@ -177,6 +197,31 @@ void PadModes::onMuteKey(bool pressed, double nowMs)
     if (soloUsed_)
         mode_ = modeBeforeMute_; // a solo gesture, not a mode change
     post();
+}
+
+void PadModes::onTrackKey(bool pressed, double nowMs)
+{
+    if (pressed)
+    {
+        if (trackDown_)
+            return;
+        trackDown_ = true;
+        trackUsed_ = false;
+        modeBeforeTrack_ = mode_;
+        if (holdMs_ > 0)
+        {
+            heldMode_ = PadMode::Track;
+            heldSinceMs_ = nowMs;
+        }
+        return;
+    }
+    if (! trackDown_)
+        return;
+    trackDown_ = false;
+    if (heldMode_ == PadMode::Track)
+        heldMode_ = PadMode::Play;
+    if (holdMs_ <= 0 && ! trackUsed_)
+        onModeKey(PadMode::Track);
 }
 
 void PadModes::tick(double nowMs)
