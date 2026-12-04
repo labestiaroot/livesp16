@@ -396,6 +396,19 @@ APP_ALWAYS_INLINE bool any(M32x4 m) noexcept
 #endif
 }
 
+// True when all lanes of m are set.
+APP_ALWAYS_INLINE bool all(M32x4 m) noexcept
+{
+#if APP_SIMD_NEON
+    const uint32x2_t h = vand_u32(vget_low_u32(m.v), vget_high_u32(m.v));
+    return (vget_lane_u32(h, 0) & vget_lane_u32(h, 1)) == ~0u;
+#elif APP_SIMD_SSE2
+    return _mm_movemask_epi8(m.v) == 0xFFFF;
+#else
+    return (m.v[0] & m.v[1] & m.v[2] & m.v[3]) == ~0u;
+#endif
+}
+
 // ---- integer lanes ----
 APP_ALWAYS_INLINE I32x4 operator+ (I32x4 a, I32x4 b) noexcept
 {

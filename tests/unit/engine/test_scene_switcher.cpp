@@ -3,9 +3,14 @@
 // the mixer at the switch frame (SCN-012), switchable (SCN-023), the boundary contract the engine stages rely on.
 #include "SceneTestUtil.h"
 
+#include "base/Limits.h"
+#include "base/rt/RealtimeContract.h"
+
 #include <catch_amalgamated.hpp>
 
+#include <array>
 #include <cmath>
+#include <limits>
 
 using engine::seq::SwitchUnit;
 using scenetest::Rig;
@@ -358,4 +363,256 @@ TEST_CASE("scene.switch.units: OFF switches at the next block start, BEAT at the
     s.sw.request(0, 1);
     REQUIRE(s.runUntilSwitch());
     CHECK(s.lastSwitchFrame == frameOf(1.5, 120.0));
+}
+
+TEST_CASE("scene.switch.scoped_boundaries: installScenePatterns and sample-accurate +-0 frame Step/Bar/Pattern",
+          "[scene][twl]")
+{
+    std::array<std::uint8_t, engine::kTracks> tp {};
+    for (int t = 0; t < engine::kTracks; ++t)
+        tp[static_cast<std::size_t>(t)] = static_cast<std::uint8_t>(t % 4);
+    tp[15] = 25; // OOB -> falls back to scenePattern
+
+    // Step boundary (±0 frames)
+    {
+        Rig r;
+        r.sw.installScenePatterns(0, 6, tp);
+        r.sw.installScenePatterns(-1, 2, tp);             // OOB scene ignored
+        r.sw.installScenePatterns(base::kScenes, 2, tp);  // OOB scene ignored
+        CHECK(r.sw.activePatternFor(0, 15) == 6);
+        CHECK(r.sw.activePatternFor(0, 3) == 3);
+
+        r.sw.setUnit(SwitchUnit::Step);
+        r.clock.play();
+        r.runUntilPpq(1.1); // inside step 5 (1.0..1.25)
+        CHECK(r.timing.activeTrackPattern[3] == 3);
+        CHECK(r.timing.activeTrackPattern[15] == 6);
+
+        r.sw.requestForScope(model::PatternScope::Track, 0, 3, 11);
+        CHECK(r.sw.queuedPatternFor(0, 3) == 11);
+        REQUIRE(r.runUntilSwitch());
+        CHECK(r.lastSwitchFrame == frameOf(1.25, 120.0));
+        CHECK(r.sw.lastSwitchFrame() == r.timing.boundary.frame);
+        CHECK(r.timing.boundary.has);
+        CHECK(r.sw.activePatternFor(0, 3) == 11);
+        CHECK(r.sw.activePatternFor(0, 2) == 2); // other tracks untouched
+        CHECK(r.timing.activeTrackPattern[3] == 11);
+        CHECK(r.sw.queuedPatternFor(0, 3) == -1);
+    }
+
+    // Bar boundary (±0 frames)
+    {
+        Rig r;
+        r.sw.installScenePatterns(0, 1, tp);
+        r.sw.setUnit(SwitchUnit::Bar);
+        r.sw.setPatternLength(0, 0, 32); // 2 bars
+        r.clock.play();
+        r.runUntilPpq(0.4);
+        r.sw.requestForScope(model::PatternScope::Scene, 0, 0, 9);
+        REQUIRE(r.runUntilSwitch());
+        CHECK(r.lastSwitchFrame == frameOf(4.0, 120.0));
+        CHECK(r.sw.lastSwitchFrame() == r.timing.boundary.frame);
+        for (int t = 0; t < engine::kTracks; ++t)
+        {
+            CHECK(r.sw.activePatternFor(0, t) == 9);
+            CHECK(r.timing.activeTrackPattern[static_cast<std::size_t>(t)] == 9);
+            CHECK(r.sw.queuedPatternFor(0, t) == -1);
+        }
+    }
+
+    // Pattern boundary (±0 frames)
+    {
+        Rig r;
+        r.sw.setUnit(SwitchUnit::Pattern);
+        r.clock.play();
+        r.runUntilPpq(1.5);
+        r.sw.requestForScope(model::PatternScope::Global, 0, 0, 13);
+        REQUIRE(r.runUntilSwitch());
+        CHECK(r.lastSwitchFrame == frameOf(4.0, 120.0));
+        CHECK(r.sw.lastSwitchFrame() == r.timing.boundary.frame);
+        for (int s = 0; s < base::kScenes; ++s)
+            for (int t = 0; t < engine::kTracks; ++t)
+            {
+                CHECK(r.sw.activePatternFor(s, t) == 13);
+                CHECK(r.sw.queuedPatternFor(s, t) == -1);
+            }
+    }
+}
+
+TEST_CASE("scene.switch.scoped_multi_and_cancel: same-block Global->Scene->Track priority, cancelScoped, and SCN-024",
+          "[scene][twl]")
+{
+    // Same-block multi-scope requests (Global -> Scene -> Track) land atomically at boundary.
+    {
+        Rig r;
+        r.sw.setUnit(SwitchUnit::Bar);
+        r.sw.setPatternLength(0, 0, 32);
+        r.clock.play();
+        r.runUntilPpq(0.5);
+
+        r.sw.requestForScope(model::PatternScope::Global, 0, 0, 4);
+        r.sw.requestForScope(model::PatternScope::Scene, 0, 0, 7);
+        r.sw.requestForScope(model::PatternScope::Track, 0, 5, 11);
+
+        CHECK(r.sw.queuedPatternFor(0, 5) == 11);
+        CHECK(r.sw.queuedPatternFor(0, 2) == 7);
+        CHECK(r.sw.queuedPatternFor(3, 2) == 4);
+
+        REQUIRE(r.runUntilSwitch());
+        CHECK(r.lastSwitchFrame == frameOf(4.0, 120.0));
+        CHECK(r.sw.lastSwitchFrame() == r.timing.boundary.frame);
+        CHECK(r.sw.activePatternFor(0, 5) == 11);
+        CHECK(r.timing.activeTrackPattern[5] == 11);
+        for (int t = 0; t < engine::kTracks; ++t)
+        {
+            if (t != 5)
+            {
+                CHECK(r.sw.activePatternFor(0, t) == 7);
+                CHECK(r.timing.activeTrackPattern[static_cast<std::size_t>(t)] == 7);
+            }
+        }
+        CHECK(r.sw.activePatternFor(1, 0) == 4);
+        CHECK(r.sw.activePatternFor(15, 15) == 4);
+        for (int s = 0; s < base::kScenes; ++s)
+            for (int t = 0; t < engine::kTracks; ++t)
+                CHECK(r.sw.queuedPatternFor(s, t) == -1);
+    }
+
+    // Cancellation before boundary (SCN-021) at Track, Scene, and Global scopes.
+    {
+        Rig r;
+        r.clock.play();
+        r.runUntilPpq(1.0);
+        r.sw.requestForScope(model::PatternScope::Global, 0, 0, 6);
+        r.sw.requestForScope(model::PatternScope::Scene, 0, 0, 8);
+        r.sw.requestForScope(model::PatternScope::Track, 0, 2, 13);
+
+        r.sw.cancelScoped(model::PatternScope::Track, 0, 2);
+        CHECK(r.sw.queuedPatternFor(0, 2) == -1);
+        CHECK(r.sw.queuedPatternFor(0, 3) == 8);
+        CHECK(r.sw.queuedPatternFor(1, 0) == 6);
+
+        r.sw.cancelScoped(model::PatternScope::Scene, 0, 0);
+        for (int t = 0; t < engine::kTracks; ++t)
+            CHECK(r.sw.queuedPatternFor(0, t) == -1);
+        CHECK(r.sw.queuedPatternFor(1, 0) == 6);
+
+        r.sw.cancelScoped(model::PatternScope::Global, 0, 0);
+        for (int s = 0; s < base::kScenes; ++s)
+            for (int t = 0; t < engine::kTracks; ++t)
+                CHECK(r.sw.queuedPatternFor(s, t) == -1);
+
+        r.runUntilPpq(9.0);
+        CHECK(r.lastSwitchFrame == -1);
+        CHECK(r.sw.activePatternFor(0, 0) == 0);
+    }
+
+    // Stopped = immediate switch (SCN-024) for scoped requests.
+    {
+        Rig r;
+        r.step();
+        r.sw.requestForScope(model::PatternScope::Track, 0, 9, 14);
+        const auto res = r.step();
+        CHECK(res.switched);
+        CHECK(res.frame == 0);
+        CHECK(r.sw.lastSwitchFrame() == 0);
+        CHECK_FALSE(r.timing.boundary.has);
+        CHECK(r.sw.activePatternFor(0, 9) == 14);
+        CHECK(r.sw.queuedPatternFor(0, 9) == -1);
+        CHECK(r.timing.activeTrackPattern[9] == 14);
+    }
+}
+
+TEST_CASE("scene.switch.scoped_guards_and_rt: OOB bounds, non-finite PPQ, switchable=false, and zero RT allocations",
+          "[scene][twl]")
+{
+    engine::seq::ScenePatternSwitcher sw;
+
+    // OOB scene / track / pattern guards.
+    sw.requestForScope(model::PatternScope::Track, -1, 0, 3);
+    sw.requestForScope(model::PatternScope::Track, base::kScenes, 0, 3);
+    sw.requestForScope(model::PatternScope::Track, 0, -1, 3);
+    sw.requestForScope(model::PatternScope::Track, 0, engine::kTracks, 3);
+    sw.requestForScope(model::PatternScope::Track, 0, 0, -1);
+    sw.requestForScope(model::PatternScope::Track, 0, 0, base::kPatterns);
+    sw.requestForScope(model::PatternScope::Scene, -1, 0, 3);
+    sw.requestForScope(model::PatternScope::Scene, base::kScenes, 0, 3);
+    sw.requestForScope(model::PatternScope::Global, 0, 0, base::kPatterns);
+    for (int s = 0; s < base::kScenes; ++s)
+        for (int t = 0; t < engine::kTracks; ++t)
+            CHECK(sw.queuedPatternFor(s, t) == -1);
+
+    CHECK(sw.activePatternFor(-1, 0) == 0);
+    CHECK(sw.activePatternFor(base::kScenes, 0) == 0);
+    CHECK(sw.activePatternFor(0, -1) == 0);
+    CHECK(sw.activePatternFor(0, engine::kTracks) == 0);
+    CHECK(sw.queuedPatternFor(-1, 0) == -1);
+    CHECK(sw.queuedPatternFor(base::kScenes, 0) == -1);
+    CHECK(sw.queuedPatternFor(0, -1) == -1);
+    CHECK(sw.queuedPatternFor(0, engine::kTracks) == -1);
+
+    // switchable == false ignores scoped requests.
+    sw.setSwitchable(false);
+    sw.requestForScope(model::PatternScope::Track, 0, 1, 5);
+    CHECK(sw.queuedPatternFor(0, 1) == -1);
+    sw.setSwitchable(true);
+
+    // Non-finite PPQ or inverted PPQ range while playing never triggers bogus switch or UB.
+    {
+        engine::BlockBuffers::Timing timing {};
+        scenetest::FakeTransport tr;
+        scenetest::FakeMixer mx;
+        scenetest::FakeEvents ev;
+        sw.requestForScope(model::PatternScope::Track, 0, 1, 5);
+
+        for (double badPpq : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+                              -std::numeric_limits<double>::infinity()})
+        {
+            engine::BlockContext ctx {};
+            ctx.sampleRate = 44100.0;
+            ctx.frames = engine::kBlockFrames;
+            ctx.bpm = 120.0;
+            ctx.playing = true;
+            ctx.ppqStart = badPpq;
+            ctx.ppqEnd = badPpq;
+            const auto res = sw.process(ctx, timing, tr, mx, ev);
+            CHECK_FALSE(res.switched);
+            CHECK_FALSE(timing.boundary.has);
+            CHECK(sw.queuedPatternFor(0, 1) == 5);
+        }
+
+        engine::BlockContext reversed {};
+        reversed.sampleRate = 44100.0;
+        reversed.frames = engine::kBlockFrames;
+        reversed.bpm = 120.0;
+        reversed.playing = true;
+        reversed.ppqStart = 2.0;
+        reversed.ppqEnd = 1.0;
+        const auto res = sw.process(reversed, timing, tr, mx, ev);
+        CHECK_FALSE(res.switched);
+    }
+
+    // Zero RT allocations under ScopedRealtimeThread across 500 blocks.
+    {
+        scenetest::Clock clock;
+        engine::seq::ScenePatternSwitcher rtSw;
+        engine::BlockBuffers::Timing timing {};
+        std::array<std::uint8_t, engine::kTracks> tp {};
+        tp.fill(2);
+        clock.play();
+        base::rt::ScopedRealtimeThread rt;
+        for (int blk = 0; blk < 500; ++blk)
+        {
+            if (blk % 64 == 0)
+                rtSw.installScenePatterns(0, 1, tp);
+            if (blk % 32 == 10)
+                rtSw.requestForScope(model::PatternScope::Track, 0, blk % engine::kTracks, (blk / 32) % base::kPatterns);
+            if (blk % 32 == 15)
+                rtSw.cancelScoped(model::PatternScope::Track, 0, blk % engine::kTracks);
+            (void) rtSw.advance(clock.next(), timing);
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
 }

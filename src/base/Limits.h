@@ -9,6 +9,7 @@ namespace base
 inline constexpr int kScenes = 16;            // BM: 16 scenes per project
 inline constexpr int kTracks = 16;            // BM: 16 tracks per scene
 inline constexpr int kRackBuses = 16;         // two-layer model: 16 rack buses per scene
+inline constexpr int kGlobalVoices = 48;      // shared polyphonic voice pool across all scenes/tracks
 inline constexpr int kPatterns = 16;          // A: 16 patterns per scene (stock files store 4 PatternData nodes)
 inline constexpr int kStepsPerPattern = 64;   // BM: up to 64 steps
 inline constexpr int kMinPatternSteps = 4;    // A p.83: minimum pattern length 4 steps
@@ -23,4 +24,8 @@ inline constexpr double kEngineRate = 44100.0; // the engine's only sample rate 
 inline constexpr int kBlockFrames = 64;        // the engine's fixed block (the stock firmware also renders 64)
 inline constexpr int kMaxDevicePeriod = 2048;  // frames
 inline constexpr int kPpqn = 24;               // MIDI clock ticks per quarter note
+
+inline constexpr float kIdleSleepThreshold = 3.16227766e-5f; // 10^(-90/20) = -90.0 dBFS
+inline constexpr int kIdleSleepHoldBlocks = 4;               // holdout blocks before idle-sleep
+inline constexpr float kDenormalThreshold = 1e-30f;          // flush denormals to 0.0f at strip boundaries
 } // namespace base

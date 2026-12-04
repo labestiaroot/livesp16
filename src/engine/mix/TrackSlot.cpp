@@ -1,8 +1,10 @@
 #include "engine/mix/TrackSlot.h"
 
+#include "dsp/BlockOps.h"
 #include "engine/fx/FxSlotBank.h"
 #include "engine/parallel/ForkJoin.h"
 #include "engine/sources/SourceBank.h"
+#include "engine/voice/GlobalVoicePool.h"
 
 namespace engine::mix
 {
@@ -10,9 +12,28 @@ void TrackSlots::renderTrack(int track) noexcept
 {
     const auto t = static_cast<std::size_t>(track & (kTracks - 1));
     auto& blk = b_->track[t];
-    bool on = sources_ != nullptr &&
+    const bool awake = ((awakeMask_ >> t) & 1u) != 0;
+    bool on = awake && sources_ != nullptr &&
               sources_->render(static_cast<int>(t), b_->inputs.data(), static_cast<int>(b_->inputs.size()), blk.l, blk.r);
-    if (! on && ((fx_ != nullptr && ! fx_->insertIdle(static_cast<int>(t))) || ((keepAlive_ >> t) & 1u) != 0))
+    if (awake && voicePool_ != nullptr && ((voicePool_->activeTracksMask(scene_) >> t) & 1u) != 0)
+    {
+        if (! on)
+        {
+            if (voicePool_->renderTrack(scene_, static_cast<int>(t), blk.l, blk.r))
+                on = true;
+        }
+        else
+        {
+            alignas(16) float poolL[kBlockFrames] {};
+            alignas(16) float poolR[kBlockFrames] {};
+            if (voicePool_->renderTrack(scene_, static_cast<int>(t), poolL, poolR))
+            {
+                dsp::add(blk.l, poolL, kBlockFrames);
+                dsp::add(blk.r, poolR, kBlockFrames);
+            }
+        }
+    }
+    if (! on && awake && ((fx_ != nullptr && ! fx_->insertIdle(static_cast<int>(t))) || ((keepAlive_ >> t) & 1u) != 0))
     {
         blk.clear(); // the inserts still ring, or the analog filter's return sounds: they run on silence
         on = true;
@@ -39,7 +60,11 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
     if (forkJoin_ != nullptr && helper != 0u)
         forkJoin_->run(&TrackSlots::job, this, kAllTracks & ~helper, helper);
     else
+    {
+        if (forkJoin_ != nullptr)
+            forkJoin_->recordSkippedWorker();
         job(this, kAllTracks);
+    }
     std::uint32_t active = 0;
     for (int t = 0; t < kTracks; ++t)
         active |= active_[static_cast<std::size_t>(t)] ? 1u << t : 0u;

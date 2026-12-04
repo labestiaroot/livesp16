@@ -34,6 +34,10 @@ namespace engine::parallel
 {
 class ForkJoin;
 }
+namespace engine::voice
+{
+class GlobalVoicePool;
+}
 
 namespace engine::mix
 {
@@ -91,6 +95,12 @@ namespace engine::mix
     return helperMask;
 }
 
+// Greedy cost-based RackBus partition for ForkJoin (delegates to the shared LPT algorithm).
+[[nodiscard]] constexpr std::uint32_t computeRackHelperPartition(std::span<const std::uint16_t> rackCosts) noexcept
+{
+    return computeHelperPartition(rackCosts);
+}
+
 class TrackSlots
 {
 public:
@@ -105,8 +115,12 @@ public:
         mixer_ = mixer;
     }
     void setForkJoin(parallel::ForkJoin* fj) noexcept { forkJoin_ = fj; }
+    void setVoicePool(voice::GlobalVoicePool* pool) noexcept { voicePool_ = pool; }
+    parallel::ForkJoin* forkJoin() const noexcept { return forkJoin_; }
 
     // ---- audio thread ----
+    void setScene(int scene) noexcept { scene_ = scene & (kScenes - 1); }
+    void setAwakeMask(std::uint32_t mask) noexcept { awakeMask_ = mask & kAllTracks; }
     void setHelperTracks(std::uint32_t mask) noexcept { helper_ = mask & kAllTracks; }
     // Tracks that render this block even when their source is silent (a cleared block: the analog filter's return
     // of a track still sounds). Set before process(), every block.
@@ -124,6 +138,9 @@ private:
     fxbank::FxSlotBank* fx_ = nullptr;
     Mixer* mixer_ = nullptr;
     parallel::ForkJoin* forkJoin_ = nullptr;
+    voice::GlobalVoicePool* voicePool_ = nullptr;
+    int scene_ = 0;
+    std::uint32_t awakeMask_ = kAllTracks;
     std::uint32_t helper_ = kDefaultHelperTracks;
     // The block being rendered (set by process(), read by renderTrack on both threads).
     BlockBuffers* b_ = nullptr;

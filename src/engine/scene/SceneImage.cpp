@@ -40,6 +40,7 @@ TrackImage trackImageOf(const model::Track& t) noexcept
     im.transpose = clampTo<std::int8_t>(t.seq.transpose, -24, 24); // lint-ok: ±2 octaves (A p.50)
     im.midiNote = clampTo<std::uint8_t>(t.midi.notes[0], 0, kKnobMax);
     im.outAssign = static_cast<std::uint8_t>(t.output);
+    im.rackBus = (t.rackBus >= 0 && t.rackBus < base::kRackBuses) ? t.rackBus : std::int8_t {-1};
     im.thruBypass = t.thruBypass;
 
     auto& p = im.playback;
@@ -111,6 +112,21 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
     im->headphoneCue = clampTo<std::uint8_t>(sc.routing.headphoneSource, 0, UINT8_MAX);
     im->afs = afsConfigOf(sc.afs ? *sc.afs : project.settings.afs);
     im->fx = fxbank::sceneState(project, s, fx, quirkMask);
+    for (int r = 0; r < base::kRackBuses; ++r)
+    {
+        const auto& src = sc.rackBuses[static_cast<std::size_t>(r)];
+        auto& dst = im->rackBuses[static_cast<std::size_t>(r)];
+        dst.volume = clampTo<std::uint8_t>(src.volume, 0, kKnobMax);
+        dst.send = clampTo<std::uint8_t>(src.sendA, 0, kKnobMax);
+        dst.pan = clampTo<std::int8_t>(src.pan, -64, 64); // lint-ok: the pan range
+        dst.mute = src.mute;
+        dst.solo = src.solo;
+        dst.outAssign = static_cast<std::uint8_t>(src.output);
+    }
+    im->scenePattern = clampTo<std::uint8_t>(sc.scenePattern, 0, base::kPatterns - 1);
+    for (int t = 0; t < base::kTracks; ++t)
+        im->trackPatterns[static_cast<std::size_t>(t)] =
+            clampTo<std::uint8_t>(sc.trackPatterns[static_cast<std::size_t>(t)], 0, base::kPatterns - 1);
     return im;
 }
 afs::AfsConfig afsConfigOf(const model::AfsSettings& a) noexcept

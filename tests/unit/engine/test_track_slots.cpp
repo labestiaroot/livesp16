@@ -4,6 +4,7 @@
 // runs both parts itself; a stopped helper hands its part back.
 #include "NoteRig.h"
 
+#include "base/Limits.h"
 #include "engine/fx/FxSlotBank.h"
 #include "engine/mix/TrackSlot.h"
 #include "engine/parallel/ForkJoin.h"
@@ -13,8 +14,10 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <thread>
 
 using engine::mix::TrackSlots;
@@ -361,4 +364,230 @@ TEST_CASE("forkjoin.tracks: attached worker with helper == 0u runs all tracks sa
 
     fj.stop();
     helper.join();
+}
+
+TEST_CASE("forkjoin.rack_partition: computeRackHelperPartition handles 0, 1, and asymmetric rack costs",
+          "[engine][forkjoin][partition][rack]")
+{
+    using engine::mix::computeRackHelperPartition;
+
+    CHECK(computeRackHelperPartition({}) == 0u);
+    const std::array<std::uint16_t, engine::kRackBuses> zeros {};
+    CHECK(computeRackHelperPartition(zeros) == 0u);
+
+    for (std::size_t idx : {std::size_t {0}, std::size_t {7}, std::size_t {15}})
+    {
+        std::array<std::uint16_t, engine::kRackBuses> solo {};
+        solo[idx] = 42u;
+        CHECK(computeRackHelperPartition(solo) == 0u);
+    }
+
+    // Asymmetric 16-rack costs: Rack 0 heavy (60), Racks 1..15 = 4 (sum 60) -> Rack 0 on core, Racks 1..15 on helper.
+    {
+        std::array<std::uint16_t, engine::kRackBuses> asym {};
+        asym[0] = 60u;
+        for (std::size_t r = 1; r < engine::kRackBuses; ++r)
+            asym[r] = 4u;
+        const std::uint32_t mask = computeRackHelperPartition(asym);
+        CHECK(mask == 0xFFFEu);
+        CHECK(computeRackHelperPartition(asym) == mask);
+    }
+
+    // Sparse asymmetric racks with inactive gaps: inactive racks never appear in helper mask.
+    {
+        std::array<std::uint16_t, engine::kRackBuses> sparse {};
+        sparse[1] = 20u;
+        sparse[4] = 10u;
+        sparse[9] = 10u;
+        sparse[14] = 5u;
+        const std::uint32_t mask = computeRackHelperPartition(sparse);
+        const std::uint32_t activeMask = (1u << 1) | (1u << 4) | (1u << 9) | (1u << 14);
+        CHECK((mask & ~activeMask) == 0u);
+        CHECK(mask != 0u);
+        CHECK(mask != activeMask);
+    }
+}
+
+TEST_CASE("forkjoin.twl_1000_blocks: 1000-block asymmetric 16-track and 16-rack ForkJoin matches single-thread bit-for-bit",
+          "[engine][forkjoin][rack]")
+{
+    voicetest::TestBuffer buf(noise(4096, 0xA5A55A5Au), noise(4096, 0x3C3CC3C3u));
+
+    struct TwoLayerSide
+    {
+        std::unique_ptr<Rig> rig = notetest::makeRig();
+        engine::fxbank::FxSlotBank fx;
+        std::unique_ptr<engine::BlockBuffers> b = std::make_unique<engine::BlockBuffers>();
+        engine::mix::Hooks hooks {};
+        TrackSlots slots;
+        std::array<std::uint16_t, engine::kTracks> trackCosts {};
+
+        explicit TwoLayerSide(const voicetest::TestBuffer& sample)
+        {
+            const auto& reg = fx::EffectRegistry::builtin();
+            fx.build(reg, fx::allFeatureFlags(reg));
+            fx.prepare(voicetest::kRate, engine::kBlockFrames);
+            slots.attach(&rig->sources, &fx, &rig->mixer);
+
+            const auto types = fx.types(fx::SlotKind::Insert);
+            const int delayIdx = fx::typeIndexOf(types, "delay");
+            const int reverbIdx = fx::typeIndexOf(types, "reverb");
+            REQUIRE(delayIdx >= 0);
+            REQUIRE(reverbIdx >= 0);
+
+            auto configureFx = [&](int slot, int typeIdx, std::string_view id) {
+                fx.setType(slot, typeIdx);
+                if (const auto* set = fx::effectParams(id, fx::kSlotInsert))
+                    for (const auto& d : set->params)
+                    {
+                        float v = d.defInsert;
+                        if (d.key == "mix" || d.key == "feedback" || d.key == "decay")
+                            v = 0.55f;
+                        fx.setKnob(slot, typeIdx, d.k, v);
+                    }
+            };
+
+            for (int t = 0; t < engine::kTracks; ++t)
+            {
+                rig->src(t).setSample(sample.get());
+                engine::mix::StripParams p;
+                p.volume = static_cast<std::uint8_t>(75 + (t * 3) % 45);
+                p.pan = static_cast<std::int8_t>((t * 9) % 121 - 60);
+                p.send = static_cast<std::uint8_t>(t % 3 == 0 ? 48 : 0);
+                rig->mixer.setStrip(0, t, p, 0);
+                rig->mixer.setTrackRackBus(0, t, t);
+
+                engine::mix::RackBusParams rp;
+                rp.volume = static_cast<std::uint8_t>(85 + (t * 2) % 30);
+                rp.pan = static_cast<std::int8_t>(t % 2 == 0 ? -16 : 16);
+                rp.send = static_cast<std::uint8_t>(t % 4 == 0 ? 60 : 0);
+                rig->mixer.setRackBus(0, t, rp, 0);
+
+                trackCosts[static_cast<std::size_t>(t)] = static_cast<std::uint16_t>(2u);
+                if (t == 0 || t == 4 || t == 8)
+                {
+                    configureFx(engine::fxbank::insertSlot(t, 0), delayIdx, "delay");
+                    trackCosts[static_cast<std::size_t>(t)] = static_cast<std::uint16_t>(10u);
+                }
+                if (t == 1 || t == 12)
+                {
+                    configureFx(engine::fxbank::insertSlot(t, 1), reverbIdx, "reverb");
+                    trackCosts[static_cast<std::size_t>(t)] = static_cast<std::uint16_t>(12u);
+                }
+            }
+            rig->mixer.prepare(voicetest::kRate, engine::kBlockFrames);
+            slots.setHelperTracks(engine::mix::computeHelperPartition(trackCosts));
+        }
+
+        void step(int blockIdx)
+        {
+            for (int t = 0; t < engine::kTracks; ++t)
+            {
+                if ((blockIdx + t) % 8 == 0)
+                    rig->router.push(Rig::event(t, engine::notes::NoteKind::On, (blockIdx + t * 5) % engine::kBlockFrames,
+                                                engine::notes::NoteSource::Sequencer, 90 + (t % 30)));
+            }
+            ::fx::ProcessContext pc {voicetest::kRate, 120.0, true, 0u, {}, 0u};
+            pc.triggerOffset.fill(-1);
+            base::rt::ScopedRealtimeThread rt;
+            rig->router.process();
+            fx.beginBlock(pc, blockIdx == 0);
+            fx.fillHooks(hooks);
+            slots.process(*b, hooks);
+            rig->mixer.processRacks(*b, hooks, slots.forkJoin());
+            rig->mixer.processSend(*b, hooks);
+            rig->mixer.processMaster(*b, hooks);
+        }
+    };
+
+    TwoLayerSide single(buf);
+    TwoLayerSide dual(buf);
+
+    ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+    dual.slots.setForkJoin(&fj);
+
+    for (int blk = 0; blk < 1000; ++blk)
+    {
+        if (blk == 333)
+            dual.slots.setHelperTracks(0b1100'1010'0101'0011u);
+        if (blk == 666)
+            dual.slots.setHelperTracks(engine::mix::computeHelperPartition(dual.trackCosts));
+
+        single.step(blk);
+        dual.step(blk);
+
+        INFO("block " << blk);
+        REQUIRE(single.b->activeTracks == dual.b->activeTracks);
+        REQUIRE(single.b->activeRacksMask == dual.b->activeRacksMask);
+        REQUIRE(same(&single.b->mainBus, &dual.b->mainBus, sizeof(engine::StereoBlock)));
+        REQUIRE(same(&single.b->master, &dual.b->master, sizeof(engine::StereoBlock)));
+        REQUIRE(single.rig->mixer.sendBusUsed() == dual.rig->mixer.sendBusUsed());
+        if (single.rig->mixer.sendBusUsed())
+            REQUIRE(same(&single.b->sendBus, &dual.b->sendBus, sizeof(engine::StereoBlock)));
+        for (int t = 0; t < engine::kTracks; ++t)
+        {
+            if (((single.b->activeTracks >> t) & 1u) != 0)
+                REQUIRE(same(&single.b->track[static_cast<std::size_t>(t)],
+                             &dual.b->track[static_cast<std::size_t>(t)], sizeof(engine::StereoBlock)));
+        }
+        for (int r = 0; r < base::kRackBuses; ++r)
+        {
+            if (((single.b->activeRacksMask >> r) & 1u) != 0)
+                REQUIRE(same(&single.b->rackBus[static_cast<std::size_t>(r)],
+                             &dual.b->rackBus[static_cast<std::size_t>(r)], sizeof(engine::StereoBlock)));
+        }
+    }
+
+    CHECK(single.b->activeTracks == 0xFFFFu);
+    CHECK(single.b->activeRacksMask == 0xFFFFu);
+    CHECK(fj.forks() >= 1000u);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+
+    fj.stop();
+    helper.join();
+}
+
+TEST_CASE("track_slots.awake_mask_and_sanitization: awakeMask skips sleeping tracks and sanitizes NaN/denormals",
+          "[engine][idle]")
+{
+    std::vector<float> hostile(512, 0.25f);
+    hostile[2] = 1e-35f;
+    hostile[3] = std::numeric_limits<float>::quiet_NaN();
+    hostile[4] = std::numeric_limits<float>::infinity();
+    voicetest::TestBuffer buf(hostile);
+
+    auto rig = notetest::makeRig();
+    auto b = std::make_unique<engine::BlockBuffers>();
+    engine::mix::Hooks hooks {};
+    TrackSlots slots;
+    slots.attach(&rig->sources, nullptr, &rig->mixer);
+    rig->src(0).setSample(buf.get());
+    rig->src(1).setSample(buf.get());
+
+    rig->router.push(Rig::event(0, engine::notes::NoteKind::On, 0, engine::notes::NoteSource::Sequencer, 127));
+    rig->router.push(Rig::event(1, engine::notes::NoteKind::On, 0, engine::notes::NoteSource::Sequencer, 127));
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig->router.process();
+        // Put track 1 to sleep via awakeMask while keeping track 0 awake.
+        slots.setAwakeMask(1u << 0);
+        slots.process(*b, hooks);
+    }
+
+    CHECK((b->activeTracks & (1u << 0)) != 0u);
+    CHECK((b->activeTracks & (1u << 1)) == 0u);
+    for (int f = 0; f < engine::kBlockFrames; ++f)
+    {
+        CHECK(std::isfinite(b->mainBus.l[f]));
+        CHECK(std::isfinite(b->mainBus.r[f]));
+    }
+    CHECK(b->mainBus.l[2] == 0.0f);
+    CHECK(b->mainBus.l[3] == 0.0f);
+    CHECK(b->mainBus.l[4] == 0.0f);
+    CHECK(b->mainBus.l[10] == Catch::Approx(0.25f).margin(1e-6f));
 }
