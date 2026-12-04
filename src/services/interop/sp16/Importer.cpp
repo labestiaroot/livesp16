@@ -1013,6 +1013,17 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
     p.origin.format = "sp16-prj";
     p.origin.importer = kImporterVersion;
     mapProjectProps(c, in.props, p);
+    const auto importedPattern =
+        static_cast<std::uint8_t>(std::clamp(p.settings.currentPattern, 0, base::kPatterns - 1));
+    p.settings.patternScope = model::PatternScope::Global;
+    for (auto& scene : p.scenes)
+    {
+        scene.scenePattern = importedPattern;
+        scene.trackPatterns.fill(importedPattern);
+        scene.rackBuses = {};
+        for (auto& track : scene.tracks)
+            track.rackBus = -1;
+    }
     int versionNo = 3;
     if (! in.props.versionNo)
         c.approx("Project.versionNo", "absent", "3", "read as the current format (the firmware refuses it)", Fw);
