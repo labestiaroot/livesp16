@@ -1004,6 +1004,87 @@ TEST_CASE("imx6 direct-dma: slave-first close order, contiguous interleaved area
     }
 }
 
+TEST_CASE("imx6 direct-dma: runDirectDmaChunks aborts cleanly on -ECANCELED without invoking recoverFn",
+          "[imx6][dma][cancel]")
+{
+    CHECK_FALSE(isRecoverableDmaError(-ECANCELED));
+
+    SECTION("immediate -ECANCELED from beginFn before any chunk (done == 0)")
+    {
+        int beginCount = 0;
+        int commitCount = 0;
+        int recoverCount = 0;
+
+        const DirectDmaResult res = runDirectDmaChunks(
+            64u,
+            [&](std::size_t done, std::size_t rem, std::size_t& /*off*/, std::size_t& /*chunk*/) noexcept {
+                CHECK(done == 0u);
+                CHECK(rem == 64u);
+                ++beginCount;
+                return -ECANCELED;
+            },
+            [&](std::size_t, std::size_t) noexcept -> long {
+                ++commitCount;
+                return 0;
+            },
+            [&](int) noexcept {
+                ++recoverCount;
+                return true;
+            });
+
+        CHECK_FALSE(static_cast<bool>(res));
+        CHECK_FALSE(res.ok);
+        CHECK(res.error == -ECANCELED);
+        CHECK(res.transferred == 0u);
+        CHECK(beginCount == 1);
+        CHECK(commitCount == 0);
+        CHECK(recoverCount == 0);
+    }
+
+    SECTION("mid-transfer -ECANCELED from beginFn after chunk 1 (done > 0)")
+    {
+        constexpr std::size_t kChunk1 = 16u;
+        int beginCount = 0;
+        int commitCount = 0;
+        int recoverCount = 0;
+
+        const DirectDmaResult res = runDirectDmaChunks(
+            64u,
+            [&](std::size_t done, std::size_t rem, std::size_t& off, std::size_t& chunk) noexcept {
+                ++beginCount;
+                if (beginCount == 1)
+                {
+                    CHECK(done == 0u);
+                    CHECK(rem == 64u);
+                    off = 0u;
+                    chunk = kChunk1;
+                    return 0;
+                }
+                CHECK(done == kChunk1);
+                CHECK(rem == 64u - kChunk1);
+                return -ECANCELED;
+            },
+            [&](std::size_t off, std::size_t chunk) noexcept -> long {
+                ++commitCount;
+                CHECK(off == 0u);
+                CHECK(chunk == kChunk1);
+                return static_cast<long>(chunk);
+            },
+            [&](int) noexcept {
+                ++recoverCount;
+                return true;
+            });
+
+        CHECK_FALSE(static_cast<bool>(res));
+        CHECK_FALSE(res.ok);
+        CHECK(res.error == -ECANCELED);
+        CHECK(res.transferred == kChunk1);
+        CHECK(beginCount == 2);
+        CHECK(commitCount == 1);
+        CHECK(recoverCount == 0);
+    }
+}
+
 TEST_CASE("imx6 codec: packTdm undithered parity and TpdfDitherState determinism, LSB bound, and digital zero "
           "preservation",
           "[imx6][codec][dither]")

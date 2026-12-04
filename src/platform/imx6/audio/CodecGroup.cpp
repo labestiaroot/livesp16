@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cstdint>
@@ -65,25 +66,37 @@ bool validateMmapAreas(const snd_pcm_channel_area_t* areas, unsigned channels, u
     return true;
 }
 
+void ensurePlaybackStarted(snd_pcm_t* pcm) noexcept
+{
+    if (pcm != nullptr && snd_pcm_state(pcm) == SND_PCM_STATE_PREPARED)
+        (void) snd_pcm_start(pcm);
+}
+
 template <typename Sample>
 int beginMmapChunk(const CodecGroup::Pcm& p, std::size_t remaining, std::size_t& outOffset, std::size_t& outChunkFrames,
-                   Sample*& outRingPtr, bool& outNonContiguous) noexcept
+                   Sample*& outRingPtr, bool& outNonContiguous, const std::atomic<bool>* quit = nullptr) noexcept
 {
     snd_pcm_sframes_t avail = snd_pcm_avail_update(p.pcm);
     if (avail < 0)
         return static_cast<int>(avail);
-    if (avail == 0)
+    while (avail == 0)
     {
         if (! p.blocking)
             return -EAGAIN;
-        const int waitErr = snd_pcm_wait(p.pcm, -1);
+        if (quit != nullptr && quit->load(std::memory_order_acquire))
+            return -ECANCELED;
+        if (snd_pcm_state(p.pcm) == SND_PCM_STATE_PREPARED)
+            (void) snd_pcm_start(p.pcm);
+        const int waitErr = snd_pcm_wait(p.pcm, 50);
         if (waitErr < 0)
+        {
+            if (waitErr == -EINTR)
+                continue;
             return waitErr;
+        }
         avail = snd_pcm_avail_update(p.pcm);
         if (avail < 0)
             return static_cast<int>(avail);
-        if (avail == 0)
-            return -EAGAIN;
     }
     const snd_pcm_channel_area_t* areas = nullptr;
     snd_pcm_uframes_t offset = 0;
@@ -451,6 +464,12 @@ void CodecGroup::prefill() noexcept
         if (send_)
             prefillStream(*send_, sendBytes_.data());
     }
+    if (main_ && main_->mmap)
+        ensurePlaybackStarted(main_->pcm);
+    if (phones_ && phones_->mmap)
+        ensurePlaybackStarted(phones_->pcm);
+    if (send_ && send_->mmap)
+        ensurePlaybackStarted(send_->pcm);
 }
 
 bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) noexcept
@@ -477,7 +496,7 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
                 std::size_t& chunkFrames) noexcept -> int {
                 std::int16_t* ringPtr = nullptr;
                 const int err = beginMmapChunk<std::int16_t>(*main_, remaining, offset, chunkFrames, ringPtr,
-                                                             nonContiguous);
+                                                             nonContiguous, &quit_);
                 if (err < 0)
                     return err;
                 if (silent)
@@ -497,7 +516,10 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
             },
             recoverMain);
         if (res.ok)
+        {
+            ensurePlaybackStarted(main_->pcm);
             return true;
+        }
         if (! nonContiguous)
             return false;
         std::array<std::int16_t, kFallbackChunkFrames * boards::kMainPcmChannels> stackTdm {};
@@ -531,6 +553,7 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
             }
             done += chunk;
         }
+        ensurePlaybackStarted(main_->pcm);
         return true;
     }
 
@@ -589,7 +612,10 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                 return snd_pcm_prepare(p.pcm) >= 0;
             });
         if (res.ok)
+        {
+            ensurePlaybackStarted(p.pcm);
             return;
+        }
         if (nonContiguous)
         {
             std::array<std::int32_t, kFallbackChunkFrames * 2u> stackAux {};
@@ -611,6 +637,7 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                 }
                 done += chunk;
             }
+            ensurePlaybackStarted(p.pcm);
             return;
         }
         if (! recovered)
@@ -776,6 +803,8 @@ void CodecGroup::run() noexcept
         }
         if (! writeMain(logical, mainSilent))
         {
+            if (quit_.load(std::memory_order_acquire))
+                return;
             lost_.store(true, std::memory_order_release);
             callback_->stopped();
             return;
