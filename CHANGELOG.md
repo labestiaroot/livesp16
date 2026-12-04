@@ -3,6 +3,51 @@
 All notable changes to `livesp16` (Live Sixteen, downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16)),
 newest first. Upstream `freesp16` release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 
+## [Unreleased]
+
+### Added
+- **Multi-bus stem export, `.prj` `OQ-02` parity & Touch Strip `SCRATCH / SCRUB` (`PR-09`):**
+  - Per-output stereo taps and `OUT 3-4 / 5-6 / 7-8` multi-bus stem toggles in `RENDER AUDIO`.
+  - Real-time Touch Strip `SCRATCH / SCRUB` mode backed by `dsp::stretch::ScratchScrubber` (`SHIFT + MODE` / `RibbonLaw::Mode::Scratch`).
+  - Full stock `.prj` (`OQ-02`) binary round-trip for `ArrangementData.Sections` (`999×8B`), `SliceData.grids`, `RibbonUser`, and `ScaleSettingMidi`.
+  - `SHIFT + USB STOP` (`1.5 s` hold) hardware chord to return cleanly to `bootmenu`.
+- **Pro Sampler, `AUTO SLICE`, `.flac` decode & offline WAV editor (`PR-08`):**
+  - `LiveSampler` `RETRO` capture, synchronized `OVERDUB`, and lock-free 8-layer `UNDO`.
+  - Auto-Trim, Auto-Normalize, Zero-Crossing snap, Multi-Take, and RFC-9639 `.flac` decoding via `dr_flac`.
+  - Transient `AUTO SLICE` and offline WAV Trim / Normalize / Fade / Reverse editor.
+- **Pro HMI, 16-bit multi-step bitmasks & polyphonic pad pressure (`PR-07`):**
+  - Converted `StepKeys`, `SequenceScreen`, `Shell` P-lock, and `PadModes` `SLICE` to 16-bit multi-step bitmasks.
+  - Per-pad boot calibration (`/root/data/padcalibration`), smart `2f`/`FIXED` peak-hold, 10-bit LUT, and `Kind::Pressure` aftertouch wiring.
+- **Hardware safety, MIDI sync & USB guard (`PR-06`):**
+  - Exposed `IC5202` hardware limiter toggle, passive `USB-A` overcurrent alert, and `>= 80 °C` thermal caution.
+  - Unlocked MIDI `NUDGE` and `RESET` under external clock sync, and added a confirmation guard modal for `USB MASS STORAGE MODE`.
+- **Vivante GC2000 3-shader pipeline, `/dev/fb0` flip & `/dev/fb1` overlay (`PR-05`):**
+  - Negotiated `yres_virtual = 960` (`800×960` double buffer) for zero-copy `FBIOPAN_DISPLAY` page-flipping on `/dev/fb0`.
+  - Added Freescale/NXP IPUv3 `/dev/fb1` (`DISP3 FG`) hardware overlay driver (`Imx6Overlay`) for meters, toasts, and badges.
+- **Hybrid `Role::Stream` disk streaming & `64×3` audio profile (`PR-02`, `PR-04`):**
+  - Hybrid pre-roll + lock-free `StreamRing` (`Role::Stream`) disk streaming for long samples.
+  - Added `64×3` (`ultra-low`, ~`4.35 ms` RTT) ALSA latency profile.
+
+### Changed & Performance
+- **Zero-copy `Direct-DMA`, NEON & Cortex-A9 Release LTO (`PR-02`, `PR-04`):**
+  - Switched `CodecGroup` to zero-copy `snd_pcm_mmap_begin` / `snd_pcm_mmap_commit` (`Direct-DMA`) with `outBlock_` zero-copy fast path, contiguous NEON `packTdm`, and TPDF dither.
+  - Stored 8/16-bit PCM samples as planar `int16_t` with NEON `loadS16` conversion and Cortex-A9 `StretchGovernor`; added NEON `toRgb565`, `alignas(64)` SCU anti-false-sharing, `PLD` prefetch, `constexpr AnalogLoop` LUT, and Release LTO for `unit-armel`.
+- **On-Demand FX, greedy `ForkJoin` & `-90 dBFS` idle-sleep `L1–L5` (`PR-03`):**
+  - Wired `fx::Instances::OnDemand` in `EngineHost`/`EngineBridge` and replaced static half-split with a greedy cost-based `ForkJoin` balancer.
+  - Enabled `-90 dBFS` silent-tail idle-sleep across `FxProcessor` slots, gated unused `CodecGroup` inputs and silent `MAIN`/`PHONES` outputs, added active LFO bitmask, silent chain bypass in `Mixer`/`AnalogFilterSlot`/`OutputRouterStage`, and adaptive UI idle ticks.
+- **GC2000 shader split (`PR-05`) & HMI decoders (`PR-07`):**
+  - Split `GlesRenderer` uber-shader into 3 branchless shaders with IBO and scissor damage tracking.
+  - Added anti-spike/deadband `TouchDecoder`, `StripDecoder` release debounce, and `Selector` acceleration.
+- **Kernel, IRQ, memory & storage hardening (`PR-01`):**
+  - Replaced monolithic `mlockall` with surgical RT `mlock` + `FADV_DONTNEED`, pinned `Stream`/`Recorder` off Core 3 and `Watchdog` to Core 0, gated non-vDSO `clock_gettime` SWIs, guarded `performance` CPU governor, completed GIC IRQ routing, and enforced `TMPFS-QUOTA-TRAP` safe staging with `O_NOATIME` and `FPSCR` guards.
+
+### Fixed
+- **`CodecGroup` ALSA `MMAP_INTERLEAVED` silence & shutdown/exit-to-bootmenu deadlock (`src/platform/imx6/audio/CodecGroup.cpp`):**
+  - Added `ensurePlaybackStarted()` calling `snd_pcm_start()` when a playback stream remains in `SND_PCM_STATE_PREPARED` after `prefill()`, `writeMain()`, or `writeAux()` `snd_pcm_mmap_commit` (and `snd_pcm_mmap_writei` fallback), fixing silent playback because `snd_pcm_mmap_commit` alone does not start a `PREPARED` stream.
+  - Replaced infinite `snd_pcm_wait(p.pcm, -1)` in `beginMmapChunk()` with a bounded `snd_pcm_wait(p.pcm, 50)` (`50 ms` timeout, retrying on `-EINTR`) that checks `quit_` and returns `-ECANCELED` immediately, and guarded `CodecGroup::run()` when `quit_` is set so shutdown / `EXIT TO BOOTMENU` never deadlocks.
+- **`0x40047000` `fstat(155:0)` guard & MIDI `0xF2` SPP (`PR-06`):**
+  - Enforced `fstat()` `major:minor` (`155:0`) validation before `0x40047000` DIN MIDI ioctls, updated pending `startPpq_` on `0xF2` SPP before the first clock tick, and hardened flexible `ProDjLink` detection.
+
 ## [0.0.1] - 2026-12-02
 
 Consolidation release for **Live Sixteen (`livesp16`) `v0.0.1`** (`AGPL-3.0-only`, `0% JUCE`, pure C++20, `19` `src/`

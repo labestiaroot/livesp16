@@ -16,17 +16,36 @@ instrument from a USB stick without flashing or modifying stock firmware, and na
   CLAP effect plug-ins in `FX1`, `FX2`, `SEND`, and `MASTER` slots ([docs/sp16plugins-compliance.md](docs/sp16plugins-compliance.md)).
 - **Unified presets (`src/presets/`):** Shared `Presets/Plugins/` and `Presets/FX/` libraries (`p-<name>.preset`) with
   `PresetBrowser`, factory FX presets, bundled CLAP presets, and `INIT` / `SAVE PRESET` undo support.
-- **Step sequencer & arranger:** Parameter locks, retriggers, micro-offsets, swing (`0–75%`), live sampling,
-  16 scenes of 16 patterns, pattern chains, and an arranger.
-- **Mixer & Prophet-6 analog filter loop:** Sends, separate outputs, headphone cue, and hardware-calibrated analog
-  filter loop (`ERR-11` pin `133 = 0`, `RED-01` `sendGain = 0.5f` / `returnGain = 2.1672f` / `180°` phase inversion,
-  `DAC7811` `[4..3276]` LUT + `50 ms` slew).
-- **Performance & RT architecture (`0% JUCE`, C++20):** Dual-core `ForkJoin` DSP worker on `Core 3` (`SCHED_FIFO 79`,
-  idle-skip when `maskB == 0`), Triple-SSI ALSA **`MMAP_INTERLEAVED`** (`RW_INTERLEAVED` fallback, `RED-09` slave-first
-  teardown), ARM **NEON** `CodecMap`, **GLES2** `3`-slot VBO ring (`RED-02` `FBIOPAN_DISPLAY(0, 0)` teardown, `ERR-12`
-  `MCL_CURRENT` memory locking), and a status-row telemetry selector (**`OFF / DSP / CPU / BOTH`**).
-- **Stock interop & safe storage:** Opens projects and samples made with the stock software (`.prj`, `.tpkg`, `.scn`)
-  and uses crash-safe atomic `.sixteen` CBOR bundles (`AtomicWriter` `Mode::Fat`).
+- **Step sequencer, pads & HMI (`PR-07`):** 16-bit multi-step bitmasks (`StepKeys`, `SequenceScreen`, `Shell` P-lock,
+  `PadModes` `SLICE`), per-pad boot calibration (`/root/data/padcalibration`), smart `2f`/`FIXED` peak-hold with 10-bit
+  LUT, polyphonic pad pressure / aftertouch (`Kind::Pressure`), anti-spike/deadband `TouchDecoder`, `StripDecoder`
+  release debounce, `Selector` acceleration, parameter locks, retriggers, micro-offsets, swing (`0–75%`), 16 scenes
+  of 16 patterns, pattern chains, and arranger.
+- **Pro Sampler & offline editor (`PR-08`):** `LiveSampler` `RETRO` capture, synchronized `OVERDUB`, lock-free 8-layer
+  `UNDO`, Auto-Trim, Auto-Normalize, Zero-Crossing snap, Multi-Take, RFC-9639 `.flac` decoding (`dr_flac`), transient
+  `AUTO SLICE`, and an offline WAV Trim / Normalize / Fade / Reverse editor.
+- **Touch Strip `SCRATCH / SCRUB` & multi-bus stem export (`PR-09`):** Real-time Touch Strip `SCRATCH / SCRUB` mode on
+  `dsp::stretch`, plus per-output stereo taps and `OUT 3-4 / 5-6 / 7-8` multi-bus stem toggles in `RENDER AUDIO`.
+- **Mixer & Prophet-6 analog filter loop:** Sends, separate outputs, headphone cue, exposed `IC5202` hardware limiter
+  toggle, and hardware-calibrated analog filter loop (`ERR-11` pin `133 = 0`, `RED-01` `sendGain = 0.5f` /
+  `returnGain = 2.1672f` / `180°` phase inversion, `DAC7811` `[4..3276]` LUT + `50 ms` slew).
+- **Performance & RT architecture (`0% JUCE`, C++20, `PR-01..PR-06`):**
+  - Greedy cost-balanced `ForkJoin` DSP worker on `Core 3` (`SCHED_FIFO 79`, idle-skip when `maskB == 0`), On-Demand FX
+    (`fx::Instances::OnDemand`) with `-90 dBFS` silent-tail idle-sleep (`L1–L5`) across `FxProcessor`, `Mixer`,
+    `AnalogFilterSlot`, `OutputRouterStage`, and `CodecGroup`, plus adaptive UI idle ticks.
+  - Triple-SSI ALSA **`MMAP_INTERLEAVED`** (`Direct-DMA` with explicit `snd_pcm_start`, bounded exit-safe `snd_pcm_wait`,
+    `RW_INTERLEAVED` fallback, `64×3` ~`4.35 ms` RTT ultra-low-latency profile, `RED-09` slave-first teardown).
+  - Planar `int16_t` sample storage + ARM **NEON** `loadS16` / `CodecMap` / `toRgb565` + hybrid pre-roll & `Role::Stream`
+    disk streaming (`StreamRing`), `alignas(64)` SCU anti-false-sharing, and Release LTO for `imx6`.
+  - Vivante **GC2000** 3 branchless shaders + IBO + scissor damage tracking, zero-copy `FBIOPAN_DISPLAY` flip on
+    `800×960` `/dev/fb0` double buffer (`RED-02` `(0, 0)` teardown), and IPUv3 `/dev/fb1` (`DISP3 FG`) hardware overlay
+    for meters, toasts, and badges.
+  - Surgical RT `mlock` (`ERR-12` `MCL_CURRENT` safe), `TMPFS-QUOTA-TRAP` safe staging, `fstat(155:0)` guard on
+    `0x40047000`, `IC5202` limiter, passive `USB-A` overcurrent / `>= 80 °C` thermal caution, `USB MASS STORAGE MODE`
+    confirmation modal, and a status-row telemetry selector (**`OFF / DSP / CPU / BOTH`**).
+- **Stock interop & safe storage:** Full `.prj` (`OQ-02`) binary round-trip (`ArrangementData.Sections` `999×8B`,
+  `SliceData.grids`, `RibbonUser`, `ScaleSettingMidi`), `.tpkg` / `.scn` import/export, and crash-safe atomic `.sixteen`
+  CBOR bundles (`AtomicWriter` `Mode::Fat`).
 
 ## How it runs on the instrument: the boot menu
 
@@ -63,8 +82,11 @@ How the two fit together (the menu's side:
   reads as its settings; the command line (`args=` in `livesp16.ini`) wins over them.
 - The menu also runs on the DJS-1000. `livesp16` is for the SP-16 only: started on another unit (`BOOTMENU_UNIT`), it
   quits before touching the panel and the menu comes back.
-- When `livesp16` quits, the boot menu comes back. The menu remembers the last app and starts it on its own after a
-  short countdown next time.
+- When `livesp16` quits (via `UTILITY > SYSTEM > EXIT TO BOOTMENU` or holding **`SHIFT + USB STOP`** for **`1.5 s`**),
+  the boot menu comes back. The menu remembers the last app and starts it on its own after a short countdown next time.
+- If SSH is enabled in `bootmenu 1.3.0+` development images, `bootmenu` requires a modern `armel` Dropbear binary
+  (`>= 2020.79`) supporting `-D <authorized_keys_dir>` and `ed25519` host keys (legacy stock `Dropbear v0.52` is
+  unsupported).
 - The menu can also run a copy encrypted with the unit's key (`livesp16.enc`, made with the menu's
   `tools/encrypt-app.py`); it is decrypted into RAM and listed as **ENCRYPTED**.
 
@@ -174,9 +196,9 @@ MODE and **F12** its HOLD.
 | `toolchain/`, `cmake/`, `scripts/`, `tools/`, `packaging/` | build, packaging and checks |
 
 `src/` is the include root (`19` DAG modules). Modules register themselves, so new screens, effects and controllers
-don't require editing shared files; `tools/lint/check-deps.py` and `tools/lint/rt-lint.py` enforce the dependency
-rules between modules and the real-time rules of the audio thread. See
-[docs/atlas/INDEX.md](docs/atlas/INDEX.md) for the full Unified Atlas v2 architecture docs and
+don't require editing shared files; `tools/lint/check-deps.py`, `tools/lint/lint-specifics.py`, and
+`tools/lint/rt-lint.py` enforce module dependency rules, platform hygiene, and real-time audio-thread constraints. See
+[docs/atlas/INDEX.md](docs/atlas/INDEX.md) for the full architecture docs and
 [docs/sp16plugins-compliance.md](docs/sp16plugins-compliance.md) for the CLAP `sp16plugins` SPEC 0.2 conformance matrix.
 
 ## Contributing
