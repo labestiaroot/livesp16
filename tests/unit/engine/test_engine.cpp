@@ -2,10 +2,12 @@
 // a THRU track end to end (input stage → source → strip → master → output router → the logical MAIN port), the
 // transport advancing through the block, the real-time contract, and dsp_threads = 1 ≡ dsp_threads = 0 on the
 // whole engine.
+#include "base/Limits.h"
 #include "base/rt/RealtimeContract.h"
 #include "dsp/SampleBuffer.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
+#include "fx/EffectRegistry.h"
 #include "fx/EffectRegistryOrder.h"
 #include "unit/engine/VoiceHarness.h"
 
@@ -15,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -425,4 +428,315 @@ TEST_CASE("engine.process: aligned directBlock path and unaligned outBlock_ path
         CHECK(busPeak(outAligned[static_cast<std::size_t>(c)]) == 0.0f);
         CHECK(busPeak(outUnaligned[static_cast<std::size_t>(c)]) == 0.0f);
     }
+}
+
+TEST_CASE("engine.idle_sleep: -89.9 dBFS stays awake, -90.1 dBFS sleeps with ForkJoin skip, FX tail stays awake, "
+          "denormals/NaN sanitize, and -60 dBFS wakes in <= 64 frames",
+          "[engine][idle]")
+{
+    auto e = makeEngine();
+    engine::parallel::ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+    e->setForkJoin(&fj);
+
+    thru(*e, 0, model::input::kCodeLine);
+
+    auto runOneBlock = [&](const std::array<float, kBlockFrames>& inL, const std::array<float, kBlockFrames>& inR,
+                           std::array<float, kBlockFrames>& outL, std::array<float, kBlockFrames>& outR) {
+        std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+        std::array<float*, Engine::kOutputs> outPtrs {};
+        outPtrs[0] = outL.data();
+        outPtrs[1] = outR.data();
+        AudioIO io;
+        io.in = inPtrs.data();
+        io.numIn = 2;
+        io.out = outPtrs.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+
+    std::array<float, kBlockFrames> inL {}, inR {}, outL {}, outR {};
+
+    // 1. -89.9 dBFS stays awake indefinitely (> kIdleSleepHoldBlocks).
+    const float amp899 = std::pow(10.0f, -89.9f / 20.0f);
+    inL.fill(amp899);
+    inR.fill(amp899);
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 12; ++blk)
+    {
+        runOneBlock(inL, inR, outL, outR);
+        if (blk >= 3)
+        {
+            INFO("awake block " << blk);
+            CHECK((e->buffers().activeTracks & 1u) != 0u);
+            CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+            CHECK((e->buffers().activeScenesMask & 1u) != 0u);
+        }
+    }
+
+    // 2. -90.1 dBFS drops below threshold and enters idle-sleep after kIdleSleepHoldBlocks, skipping ForkJoin worker.
+    const float amp901 = std::pow(10.0f, -90.1f / 20.0f);
+    inL.fill(amp901);
+    inR.fill(amp901);
+    // Flush the 1-block input pipe so stepInputs sees -90.1 dBFS.
+    runOneBlock(inL, inR, outL, outR);
+    // During the holdout window (< kIdleSleepHoldBlocks), the track remains awake; on block kIdleSleepHoldBlocks it sleeps.
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks - 1; ++blk)
+    {
+        runOneBlock(inL, inR, outL, outR);
+        CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+    }
+    runOneBlock(inL, inR, outL, outR);
+    CHECK((e->buffers().activeTracksMask[0] & 1u) == 0u);
+    CHECK(e->buffers().activeScenesMask == 0u);
+
+    const std::uint64_t skipsBefore = fj.skippedWorkers();
+    const std::uint64_t forksBefore = fj.forks();
+    for (int blk = 0; blk < 5; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    CHECK(e->buffers().activeScenesMask == 0u);
+    CHECK(fj.skippedWorkers() == skipsBefore + 5u);
+    CHECK(fj.forks() == forksBefore);
+
+    // 3. Active FX tail prevents premature idle-sleep until the FX slot returns to idle.
+    voicetest::TestBuffer shortSample(voicetest::sine(128, 440.0, voicetest::kRate, 0.25f));
+    dsp::retain(shortSample.get());
+    e->setSample(0, 1, shortSample.get());
+    const int reverbType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "reverb");
+    REQUIRE(reverbType >= 0);
+    const int fxSlot = engine::fxbank::insertSlot(1, 0);
+    e->setFxType(0, fxSlot, reverbType);
+    e->setFxKnob(0, fxSlot, reverbType, 0, 0.0f);
+    e->setFxKnob(0, fxSlot, reverbType, 2, 0.80f);
+    e->setFxKnob(0, fxSlot, reverbType, 5, 0.80f);
+
+    inL.fill(0.0f);
+    inR.fill(0.0f);
+    {
+        engine::notes::NoteEvent ev {};
+        ev.track = 1;
+        ev.velocity = 127;
+        ev.kind = engine::notes::NoteKind::On;
+        ev.source = engine::notes::NoteSource::Sequencer;
+        ev.frame = 0;
+        e->router().push(ev);
+    }
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 16; ++blk)
+    {
+        runOneBlock(inL, inR, outL, outR);
+        if (blk >= 3)
+        {
+            REQUIRE_FALSE(e->fx().insertIdle(1));
+            CHECK((e->buffers().activeTracksMask[0] & (1u << 1)) != 0u);
+            CHECK((e->buffers().activeScenesMask & 1u) != 0u);
+        }
+    }
+    e->setFxType(0, fxSlot, -1);
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 8; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    CHECK(e->fx().insertIdle(1));
+    CHECK(e->buffers().activeScenesMask == 0u);
+
+    // 4. Denormals (1e-35f), NaN, +Inf, -Inf sanitize cleanly to 0.0f and do not keep sleeping track awake.
+    inL.fill(1e-35f);
+    inR.fill(-1e-35f);
+    inL[1] = std::numeric_limits<float>::quiet_NaN();
+    inL[2] = std::numeric_limits<float>::infinity();
+    inR[3] = -std::numeric_limits<float>::infinity();
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 4; ++blk)
+    {
+        runOneBlock(inL, inR, outL, outR);
+        for (int f = 0; f < kBlockFrames; ++f)
+        {
+            CHECK(std::isfinite(outL[static_cast<std::size_t>(f)]));
+            CHECK(std::isfinite(outR[static_cast<std::size_t>(f)]));
+            CHECK(outL[static_cast<std::size_t>(f)] == 0.0f);
+            CHECK(outR[static_cast<std::size_t>(f)] == 0.0f);
+        }
+        CHECK(e->buffers().activeScenesMask == 0u);
+    }
+
+    // Wake Track 0 with -60 dBFS, then inject NaN/Inf/denormal while awake to verify live sanitization + return to sleep.
+    const float amp60 = std::pow(10.0f, -60.0f / 20.0f);
+    inL.fill(amp60);
+    inR.fill(amp60);
+    runOneBlock(inL, inR, outL, outR); // fills input pipe
+    runOneBlock(inL, inR, outL, outR); // arrives at stepInputs -> wakes immediately in this block
+    CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+    CHECK((e->buffers().activeScenesMask & 1u) != 0u);
+
+    inL.fill(1e-35f);
+    inR.fill(-1e-35f);
+    inL[4] = std::numeric_limits<float>::quiet_NaN();
+    inL[5] = std::numeric_limits<float>::infinity();
+    inR[6] = -std::numeric_limits<float>::infinity();
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 4; ++blk)
+    {
+        runOneBlock(inL, inR, outL, outR);
+        for (int f = 0; f < kBlockFrames; ++f)
+        {
+            CHECK(std::isfinite(outL[static_cast<std::size_t>(f)]));
+            CHECK(std::isfinite(outR[static_cast<std::size_t>(f)]));
+            CHECK(std::isfinite(e->buffers().master.l[f]));
+            CHECK(std::isfinite(e->buffers().master.r[f]));
+        }
+    }
+    CHECK(e->buffers().activeScenesMask == 0u);
+
+    // 5. Instantaneous wake-up from idle-sleep within <= 64 frames on a -60 dBFS sample trigger.
+    voicetest::TestBuffer quietTrig(std::vector<float>(512, amp60));
+    dsp::retain(quietTrig.get());
+    e->setSample(0, 2, quietTrig.get());
+    inL.fill(0.0f);
+    inR.fill(0.0f);
+    {
+        engine::notes::NoteEvent ev {};
+        ev.track = 2;
+        ev.velocity = 127;
+        ev.kind = engine::notes::NoteKind::On;
+        ev.source = engine::notes::NoteSource::Sequencer;
+        ev.frame = 0;
+        e->router().push(ev);
+    }
+    runOneBlock(inL, inR, outL, outR);
+    CHECK((e->buffers().activeTracksMask[0] & (1u << 2)) != 0u);
+    CHECK((e->buffers().activeScenesMask & 1u) != 0u);
+    float wakePeak = 0.0f;
+    for (float v : outL)
+        wakePeak = std::max(wakePeak, std::fabs(v));
+    CHECK(wakePeak > amp60 * 0.5f);
+
+    // Clear sample references before local TestBuffers go out of scope.
+    e->setSample(0, 1, nullptr);
+    e->setSample(0, 2, nullptr);
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    runOneBlock(inL, inR, outL, outR);
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    fj.stop();
+    helper.join();
+}
+
+TEST_CASE("engine.forkjoin.two_layer_1000_blocks: full Engine 16-track and 16-rack asymmetric ForkJoin is bit-exact "
+          "with single-thread",
+          "[engine][forkjoin][rack]")
+{
+    voicetest::TestBuffer sampleBuf(voicetest::sine(8192, 330.0, voicetest::kRate, 0.3f),
+                                    voicetest::sine(8192, 440.0, voicetest::kRate, 0.3f));
+
+    auto setupEngine = [&](engine::parallel::ForkJoin* fj) {
+        auto e = makeEngine();
+        if (fj != nullptr)
+            e->setForkJoin(fj);
+
+        const int delayType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "delay");
+        const int reverbType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "reverb");
+        REQUIRE(delayType >= 0);
+        REQUIRE(reverbType >= 0);
+
+        for (int t = 0; t < engine::kTracks; ++t)
+        {
+            if (t % 4 == 3)
+            {
+                thru(*e, t, t % 2 == 0 ? model::input::kCodeLine : model::input::kCodeLineL);
+            }
+            else
+            {
+                dsp::retain(sampleBuf.get());
+                e->setSample(0, t, sampleBuf.get());
+            }
+
+            engine::mix::StripParams sp;
+            sp.volume = static_cast<std::uint8_t>(80 + (t * 2) % 40);
+            sp.pan = static_cast<std::int8_t>((t * 7) % 121 - 60);
+            sp.send = static_cast<std::uint8_t>(t % 3 == 0 ? 45 : 0);
+            e->mixer().setStrip(0, t, sp, 0);
+            e->mixer().setTrackRackBus(0, t, t);
+
+            engine::mix::RackBusParams rp;
+            rp.volume = static_cast<std::uint8_t>(85 + (t * 3) % 30);
+            rp.pan = static_cast<std::int8_t>(t % 2 == 0 ? -12 : 12);
+            rp.send = static_cast<std::uint8_t>(t % 5 == 0 ? 50 : 0);
+            e->mixer().setRackBus(0, t, rp, 0);
+        }
+        e->setFxType(0, engine::fxbank::insertSlot(0, 0), delayType);
+        e->setFxType(0, engine::fxbank::insertSlot(4, 0), reverbType);
+        e->setFxType(0, engine::fxbank::insertSlot(9, 1), delayType);
+        e->mixer().prepare(voicetest::kRate, kBlockFrames);
+        return e;
+    };
+
+    engine::parallel::ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+
+    auto single = setupEngine(nullptr);
+    auto dual = setupEngine(&fj);
+
+    std::array<float, kBlockFrames> inL {}, inR {}, outAL {}, outAR {}, outBL {}, outBR {};
+    for (int blk = 0; blk < 1000; ++blk)
+    {
+        for (int i = 0; i < kBlockFrames; ++i)
+            inL[static_cast<std::size_t>(i)] = inR[static_cast<std::size_t>(i)] = inputAt(blk * kBlockFrames + i);
+
+        for (int t = 0; t < engine::kTracks; ++t)
+        {
+            if (t % 4 != 3 && (blk + t) % 8 == 0)
+            {
+                engine::notes::NoteEvent ev {};
+                ev.track = static_cast<std::uint8_t>(t);
+                ev.velocity = static_cast<std::uint8_t>(90 + (t % 30));
+                ev.kind = engine::notes::NoteKind::On;
+                ev.source = engine::notes::NoteSource::Sequencer;
+                ev.frame = static_cast<std::uint8_t>((blk + t * 3) % kBlockFrames);
+                single->router().push(ev);
+                dual->router().push(ev);
+            }
+        }
+
+        auto runStep = [&](Engine& e, std::array<float, kBlockFrames>& oL, std::array<float, kBlockFrames>& oR) {
+            std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+            std::array<float*, Engine::kOutputs> outPtrs {};
+            outPtrs[0] = oL.data();
+            outPtrs[1] = oR.data();
+            AudioIO io;
+            io.in = inPtrs.data();
+            io.numIn = 2;
+            io.out = outPtrs.data();
+            io.numOut = Engine::kOutputs;
+            io.frames = kBlockFrames;
+            base::rt::ScopedRealtimeThread rt;
+            e.process(io);
+        };
+
+        runStep(*single, outAL, outAR);
+        runStep(*dual, outBL, outBR);
+
+        INFO("block " << blk);
+        REQUIRE(std::memcmp(outAL.data(), outBL.data(), sizeof(float) * kBlockFrames) == 0);
+        REQUIRE(std::memcmp(outAR.data(), outBR.data(), sizeof(float) * kBlockFrames) == 0);
+        REQUIRE(single->buffers().activeTracks == dual->buffers().activeTracks);
+        REQUIRE(single->buffers().activeRacksMask == dual->buffers().activeRacksMask);
+        REQUIRE(single->buffers().activeScenesMask == dual->buffers().activeScenesMask);
+    }
+
+    CHECK(fj.forks() >= 500u);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+
+    for (int t = 0; t < engine::kTracks; ++t)
+    {
+        single->setSample(0, t, nullptr);
+        dual->setSample(0, t, nullptr);
+    }
+    fj.stop();
+    helper.join();
 }

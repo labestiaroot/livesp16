@@ -4,13 +4,19 @@
 // limiter, the trim, hard mute, locks, meters, silent tracks and the real-time contract.
 #include "unit/engine/MixerTestUtil.h"
 
-#include "dsp/GainLaw.h"
+#include "base/Limits.h"
 #include "base/rt/RealtimeContract.h"
+#include "dsp/GainLaw.h"
+#include "engine/Engine.h"
+#include "engine/scene/SceneImage.h"
+#include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <vector>
 
 using engine::mix::GlobalParam;
@@ -457,4 +463,248 @@ TEST_CASE("mixer.hasActiveAudio: false on idle master chain, true on active audi
     for (int b = 0; b < 4; ++b)
         rig.dc(0u);
     CHECK_FALSE(rig.m().hasActiveAudio());
+}
+
+TEST_CASE("mixer.two_layer.rack_routing: legacy -1 unity, Tracks->RackBus->Send+Main at -inf/0dB/+6dB, and OOB guards",
+          "[mixer][twl]")
+{
+    // Legacy rackBus == -1 stays bit-transparent unity with zero RackBus overhead.
+    {
+        mixertest::Rig rig;
+        mixertest::Noise noise;
+        CHECK(rig.m().trackRackBus(0, 0) == -1);
+        std::vector<float> in(kN);
+        for (auto& x : in)
+            x = noise.next(0.95f);
+        rig.block(1u, [&](int, int i) { return in[static_cast<std::size_t>(i)]; });
+        CHECK(rig.b->activeRacksMask == 0u);
+        CHECK(rig.m().rackOutputMask() == 0u);
+        CHECK(std::memcmp(rig.b->master.l, in.data(), sizeof(float) * kN) == 0);
+        CHECK(std::memcmp(rig.b->master.r, in.data(), sizeof(float) * kN) == 0);
+    }
+
+    // OOB guards on trackRackBus / setTrackRackBus / setRackBus.
+    {
+        mixertest::Rig rig;
+        rig.m().setTrackRackBus(0, 0, 3);
+        rig.m().setTrackRackBus(-1, 0, 1);
+        rig.m().setTrackRackBus(base::kScenes, 0, 1);
+        rig.m().setTrackRackBus(0, -1, 1);
+        rig.m().setTrackRackBus(0, base::kTracks, 1);
+        rig.m().setTrackRackBus(0, 0, -2);
+        rig.m().setTrackRackBus(0, 0, base::kRackBuses);
+        CHECK(rig.m().trackRackBus(0, 0) == 3);
+        CHECK(rig.m().trackRackBus(-1, 0) == -1);
+        CHECK(rig.m().trackRackBus(0, base::kTracks) == -1);
+    }
+
+    // Tracks -> RackBus[r] -> Send + Main: unity (100, pan=0), -inf (vol=0), +6 dB (vol=127, pan=-32).
+    {
+        mixertest::Rig rig;
+        Scale sendFx {0.5f};
+        rig.hooks.sendFx = &sendFx;
+
+        // Track 0 (0.25) + Track 1 (0.50) -> RackBus 2; Track 2 (0.125) -> RackBus 5; Track 3 (0.10) -> direct (-1).
+        rig.m().setTrackRackBus(0, 0, 2);
+        rig.m().setTrackRackBus(0, 1, 2);
+        rig.m().setTrackRackBus(0, 2, 5);
+        rig.m().setTrackRackBus(0, 3, -1);
+
+        // Unity on RackBus 2 & RackBus 5.
+        rig.m().setRackBus(0, 2, engine::mix::RackBusParams {100, 0, 0, false, false, 0}, 0);
+        rig.m().setRackBus(0, 5, engine::mix::RackBusParams {100, 0, 0, false, false, 0}, 0);
+        rig.m().prepare(44100.0, kN);
+
+        rig.block(0b1111u, [](int t, int) {
+            if (t == 0)
+                return 0.25f;
+            if (t == 1)
+                return 0.50f;
+            if (t == 2)
+                return 0.125f;
+            return 0.10f;
+        });
+        CHECK(rig.b->activeRacksMask == ((1u << 2) | (1u << 5)));
+        CHECK(rig.m().rackOutputMask() == ((1u << 2) | (1u << 5)));
+        CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.25f + 0.50f + 0.125f + 0.10f).margin(1e-6f));
+        CHECK(rig.b->mainBus.r[0] == Catch::Approx(0.25f + 0.50f + 0.125f + 0.10f).margin(1e-6f));
+
+        // RackBus 2 at -inf (volume=0) with pre-fader send=127: main contribution 0, send tap active!
+        rig.m().setRackBus(0, 2, engine::mix::RackBusParams {0, 127, 0, false, false, 0}, 0);
+        rig.m().prepare(44100.0, kN);
+        rig.block(0b0011u, [](int t, int) { return t == 0 ? 0.25f : 0.50f; });
+        CHECK(rig.b->mainBus.l[0] == 0.0f);
+        CHECK(rig.b->mainBus.r[0] == 0.0f);
+        const float expectedSend = 0.75f * dsp::GainLaw::gain(127) * 0.5f;
+        // Scale{0.5f} sendFx processes sendBus in place before writing return_.
+        CHECK(rig.b->sendBus.l[0] == Catch::Approx(expectedSend * 0.5f).margin(1e-5f));
+        CHECK(rig.b->master.l[0] == Catch::Approx(expectedSend * 0.5f).margin(1e-5f));
+
+        // RackBus 2 at +6 dB (volume=127, pan=-32, send=0).
+        rig.m().setRackBus(0, 2, engine::mix::RackBusParams {127, 0, -32, false, false, 0}, 0);
+        rig.m().prepare(44100.0, kN);
+        rig.block(0b0011u, [](int t, int) { return t == 0 ? 0.25f : 0.50f; });
+        const float gain127 = dsp::GainLaw::gain(127);
+        CHECK(gain127 == Catch::Approx(2.0f).margin(0.05f));
+        CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.75f * gain127).margin(1e-5f));
+        CHECK(rig.b->mainBus.r[0] == Catch::Approx(0.75f * gain127 * 0.5f).margin(1e-5f));
+    }
+}
+
+TEST_CASE("mixer.two_layer.mute_solo: Layer-1 Rack Mute/Solo vs Layer-2 Track Mute/Solo, stopSteps, and Send isolation",
+          "[mixer][twl]")
+{
+    mixertest::Rig rig;
+    Scale sendFx {1.0f};
+    rig.hooks.sendFx = &sendFx;
+
+    rig.m().setTrackRackBus(0, 0, 0);
+    rig.m().setTrackRackBus(0, 1, 0);
+    rig.m().setTrackRackBus(0, 2, 1);
+    rig.m().setTrackRackBus(0, 3, -1);
+
+    // 1. Rack Mute blocks BOTH Rack Main output AND Rack pre-fader Send tap.
+    rig.m().setRackBus(0, 0, engine::mix::RackBusParams {100, 127, 0, true, false, 0}, 0);
+    rig.m().setRackBus(0, 1, engine::mix::RackBusParams {100, 0, 0, false, false, 0}, 0);
+    rig.m().prepare(44100.0, kN);
+    CHECK((rig.m().audibleRackMask() & 1u) == 0u);
+    CHECK((rig.m().audibleRackMask() & 2u) == 2u);
+    rig.block(0b1101u, [](int t, int) { return t == 0 ? 0.5f : (t == 2 ? 0.25f : 0.1f); });
+    CHECK(rig.b->sendBus.l[0] == 0.0f);
+    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.35f).margin(1e-6f)); // Rack 1 (0.25) + direct Track 3 (0.10)
+
+    // 2. Independent Layer-1 Rack Solo vs Layer-2 Track Solo:
+    // Both Track 0 (in Rack 0) and Track 2 (in Rack 1) have Track Solo, while only Rack 1 has Rack Solo.
+    rig.m().setStrip(0, 0, strip(100, 0, 0, false, true), 0);
+    rig.m().setStrip(0, 2, strip(100, 0, 0, false, true), 0);
+    rig.m().setRackBus(0, 0, engine::mix::RackBusParams {100, 127, 0, false, false, 0}, 0);
+    rig.m().setRackBus(0, 1, engine::mix::RackBusParams {100, 0, 0, false, true, 0}, 0);
+    rig.m().prepare(44100.0, kN);
+    CHECK((rig.m().audibleMask() & ((1u << 0) | (1u << 2))) == ((1u << 0) | (1u << 2)));
+    CHECK(rig.m().audibleRackMask() == (1u << 1));
+    rig.block(0b0101u, [](int t, int) { return t == 0 ? 0.5f : 0.25f; });
+    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.25f).margin(1e-6f)); // Rack 0 silenced by Layer-1 Solo
+    CHECK(rig.b->sendBus.l[0] == 0.0f);
+
+    // 3. Layer-1 Rack 0 Solo combined with Layer-2 Track 1 Mute inside Rack 0:
+    // Track 1 silenced by Layer-2 Mute; Track 2 silenced by Layer-1 Rack Solo; only Track 0 sounds.
+    auto trk0 = strip(100, 0, 0, false, false);
+    auto trk1 = strip(100, 0, 0, true, false);
+    auto trk2 = strip(100, 0, 0, false, false);
+    rig.m().setStrip(0, 0, trk0, 0);
+    rig.m().setStrip(0, 1, trk1, 0);
+    rig.m().setStrip(0, 2, trk2, 0);
+    rig.m().setRackBus(0, 0, engine::mix::RackBusParams {100, 0, 0, false, true, 0}, 0);
+    rig.m().setRackBus(0, 1, engine::mix::RackBusParams {100, 0, 0, false, false, 0}, 0);
+    rig.m().prepare(44100.0, kN);
+    rig.block(0b0111u, [](int t, int) { return t == 0 ? 0.4f : (t == 1 ? 0.2f : 0.1f); });
+    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.4f).margin(1e-6f));
+
+    // 4. stopSteps vs stopSound inside RackBus 0:
+    // Track 0 has stopSteps=true & mute=true -> stepsMuted(0)==true, strip remains audible!
+    // Track 1 has stopSteps=false & mute=true -> stepsMuted(1)==false, strip is silenced!
+    trk0.stopSteps = true;
+    trk0.mute = true;
+    trk1.stopSteps = false;
+    trk1.mute = true;
+    rig.m().setStrip(0, 0, trk0, 0);
+    rig.m().setStrip(0, 1, trk1, 0);
+    rig.m().prepare(44100.0, kN);
+    CHECK(rig.m().stepsMuted(0));
+    CHECK_FALSE(rig.m().stepsMuted(1));
+    CHECK((rig.m().audibleMask() & 1u) != 0u);
+    CHECK((rig.m().audibleMask() & 2u) == 0u);
+    rig.block(0b0011u, [](int t, int) { return t == 0 ? 0.3f : 0.6f; });
+    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.3f).margin(1e-6f));
+}
+
+TEST_CASE("mixer.two_layer.scene_image_wiring: SceneImage wires rackBus, rackBuses, scenePattern, and trackPatterns",
+          "[mixer][twl]")
+{
+    auto e = std::make_unique<engine::Engine>();
+    e->prepare(engine::EngineConfig {});
+
+    model::Project proj {};
+    auto& sc2 = proj.scenes[2];
+    sc2.tracks[0].rackBus = 3;
+    sc2.tracks[1].rackBus = 3;
+    sc2.tracks[2].rackBus = -1;
+    sc2.rackBuses[3].volume = 80;
+    sc2.rackBuses[3].pan = -32;
+    sc2.rackBuses[3].sendA = 64;
+    sc2.rackBuses[3].mute = false;
+    sc2.rackBuses[3].solo = false;
+    sc2.rackBuses[3].output = model::OutputAssign::Out34;
+    sc2.scenePattern = 5;
+    sc2.trackPatterns.fill(5);
+    sc2.trackPatterns[0] = 9;
+    sc2.trackPatterns[1] = 12;
+
+    const auto im = engine::scene::buildSceneImage(proj, 2, e->fx());
+    REQUIRE(im->scene == 2);
+    CHECK(im->tracks[0].rackBus == 3);
+    CHECK(im->tracks[1].rackBus == 3);
+    CHECK(im->tracks[2].rackBus == -1);
+    CHECK(im->rackBuses[3].volume == 80);
+    CHECK(im->rackBuses[3].pan == -32);
+    CHECK(im->rackBuses[3].send == 64);
+    CHECK(im->rackBuses[3].outAssign == static_cast<std::uint8_t>(model::OutputAssign::Out34));
+    CHECK(im->scenePattern == 5);
+    CHECK(im->trackPatterns[0] == 9);
+    CHECK(im->trackPatterns[1] == 12);
+
+    e->installScene(*im);
+    CHECK(e->mixer().trackRackBus(2, 0) == 3);
+    CHECK(e->mixer().trackRackBus(2, 1) == 3);
+    CHECK(e->mixer().trackRackBus(2, 2) == -1);
+    CHECK(e->mixer().rackBus(2, 3) == im->rackBuses[3]);
+    CHECK(e->switcher().activePatternFor(2, 0) == 9);
+    CHECK(e->switcher().activePatternFor(2, 1) == 12);
+    CHECK(e->switcher().activePatternFor(2, 4) == 5);
+}
+
+TEST_CASE("mixer.two_layer.nan_containment: NaN and Inf injected in a Track keep Main Bus and Master finite",
+          "[mixer][twl]")
+{
+    mixertest::Rig rig;
+    Scale sendFx {0.5f};
+    rig.hooks.sendFx = &sendFx;
+    rig.m().setGlobal(GlobalParam::MasterLimiter, 1.0f);
+
+    rig.m().setTrackRackBus(0, 0, 0);
+    rig.m().setTrackRackBus(0, 1, -1);
+    rig.m().setTrackRackBus(0, 2, 0);
+    rig.m().setStrip(0, 0, strip(100, 0, 127), 0);
+    rig.m().setStrip(0, 1, strip(100, 0, 64), 0);
+    rig.m().setStrip(0, 2, strip(100, 0, 0), 0);
+    rig.m().setRackBus(0, 0, engine::mix::RackBusParams {100, 100, 0, false, false, 0}, 0);
+    rig.m().prepare(44100.0, kN);
+
+    rig.block(0b0111u, [](int t, int i) {
+        if (t == 0)
+        {
+            if (i % 4 == 0)
+                return std::numeric_limits<float>::quiet_NaN();
+            if (i % 4 == 1)
+                return std::numeric_limits<float>::infinity();
+            if (i % 4 == 2)
+                return -std::numeric_limits<float>::infinity();
+            return 0.1f;
+        }
+        if (t == 1)
+            return 0.25f;
+        return 0.125f;
+    });
+
+    for (int i = 0; i < kN; ++i)
+    {
+        CHECK(std::isfinite(rig.b->mainBus.l[i]));
+        CHECK(std::isfinite(rig.b->mainBus.r[i]));
+        CHECK(std::isfinite(rig.b->sendBus.l[i]));
+        CHECK(std::isfinite(rig.b->sendBus.r[i]));
+        CHECK(std::isfinite(rig.b->master.l[i]));
+        CHECK(std::isfinite(rig.b->master.r[i]));
+    }
+    // Clean tracks (Track 1 = 0.25 + Track 2 = 0.125) still pass through mainBus cleanly on non-NaN frames.
+    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.375f).margin(1e-5f));
 }
