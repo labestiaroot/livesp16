@@ -6,98 +6,94 @@ newest first. Upstream `freesp16` release notes (`0.1.0`–`0.2.3`) are preserve
 ## [Unreleased]
 
 ### Added
-- **Multi-bus stem export, `.prj` `OQ-02` parity & Touch Strip `SCRATCH / SCRUB` (`PR-09`):**
-  - Per-output stereo taps and `OUT 3-4 / 5-6 / 7-8` multi-bus stem toggles in `RENDER AUDIO`.
-  - Real-time Touch Strip `SCRATCH / SCRUB` mode backed by `dsp::stretch::ScratchScrubber` (`SHIFT + MODE` / `RibbonLaw::Mode::Scratch`).
-  - Full stock `.prj` (`OQ-02`) binary round-trip for `ArrangementData.Sections` (`999×8B`), `SliceData.grids`, `RibbonUser`, and `ScaleSettingMidi`.
-  - `SHIFT + USB STOP` (`1.5 s` hold) hardware chord to return cleanly to `bootmenu`.
-- **Pro Sampler, `AUTO SLICE`, `.flac` decode & offline WAV editor (`PR-08`):**
-  - `LiveSampler` `RETRO` capture, synchronized `OVERDUB`, and lock-free 8-layer `UNDO`.
-  - Auto-Trim, Auto-Normalize, Zero-Crossing snap, Multi-Take, and RFC-9639 `.flac` decoding via `dr_flac`.
-  - Transient `AUTO SLICE` and offline WAV Trim / Normalize / Fade / Reverse editor.
-- **Pro HMI, 16-bit multi-step bitmasks & polyphonic pad pressure (`PR-07`):**
-  - Converted `StepKeys`, `SequenceScreen`, `Shell` P-lock, and `PadModes` `SLICE` to 16-bit multi-step bitmasks.
-  - Per-pad boot calibration (`/root/data/padcalibration`), smart `2f`/`FIXED` peak-hold, 10-bit LUT, and `Kind::Pressure` aftertouch wiring.
-- **Hardware safety, MIDI sync & USB guard (`PR-06`):**
-  - Exposed `IC5202` hardware limiter toggle, passive `USB-A` overcurrent alert, and `>= 80 °C` thermal caution.
-  - Unlocked MIDI `NUDGE` and `RESET` under external clock sync, and added a confirmation guard modal for `USB MASS STORAGE MODE`.
-- **Vivante GC2000 3-shader pipeline, `/dev/fb0` flip & `/dev/fb1` overlay (`PR-05`):**
-  - Negotiated `yres_virtual = 960` (`800×960` double buffer) for zero-copy `FBIOPAN_DISPLAY` page-flipping on `/dev/fb0`.
-  - Added Freescale/NXP IPUv3 `/dev/fb1` (`DISP3 FG`) hardware overlay driver (`Imx6Overlay`) for meters, toasts, and badges.
-- **Hybrid `Role::Stream` disk streaming & `64×3` audio profile (`PR-02`, `PR-04`):**
-  - Hybrid pre-roll + lock-free `StreamRing` (`Role::Stream`) disk streaming for long samples.
-  - Added `64×3` (`ultra-low`, ~`4.35 ms` RTT) ALSA latency profile.
+- **Multi-bus stem export, full `.prj` interop & Touch Strip `SCRATCH / SCRUB`:**
+  - Added per-output stereo stem rendering (`MASTER`, `OUT 3-4`, `OUT 5-6`, `OUT 7-8`) in `RENDER AUDIO`.
+  - Added real-time Touch Strip **Scratch / Scrub** mode (`SHIFT + MODE`) for expressive vinyl-style scrubbing.
+  - Completed full round-trip `.prj` project interoperability for Arranger sections, slice grids, Touch Strip user
+    mappings, and MIDI scale settings.
+  - Added the **`SHIFT + USB STOP`** (`1.5 s` hold) hardware shortcut to return cleanly to the boot menu.
+- **Pro Sampler, Auto-Slice, `.flac` loading & offline WAV editor:**
+  - Added **Retro** audio capture (grab audio after you hear it), beat-synced **Overdub**, and 8-layer recording Undo.
+  - Added Auto-Trim, Auto-Normalize, Zero-Crossing snap, Multi-Take history, and native `.flac` sample loading.
+  - Added transient **Auto-Slice** and an offline WAV Trim / Normalize / Fade / Reverse audio editor.
+- **Expressive pads & multi-step P-lock editing:**
+  - Enabled multi-step parameter-lock editing across all 16 step keys (including Slice and Sequence modes).
+  - Added per-pad boot calibration saved to the USB stick, smart peak-hold velocity response, and polyphonic pad
+    pressure (aftertouch).
+- **Hardware protection, MIDI sync & USB storage guard:**
+  - Added a toggleable hardware output limiter, passive USB-A overcurrent alerts, and high-temperature thermal warnings.
+  - Unlocked MIDI `NUDGE` and `RESET` under external clock sync and added a confirmation dialog before entering
+    `USB MASS STORAGE MODE`.
+- **Smooth display flipping & hardware overlay:**
+  - Enabled tear-free double-buffered page flipping on the main screen and a dedicated hardware overlay plane for live
+    meters, toasts, and status badges.
+- **Ultra-low-latency `64×3` audio & hybrid disk streaming:**
+  - Added hybrid pre-roll disk streaming so long samples and stems stream smoothly from USB without filling RAM.
+  - Added the `64×3` (~`4.35 ms` round-trip) ultra-low-latency SP-16 audio profile.
 
-### Changed & Performance
-- **Zero-copy `Direct-DMA`, NEON & Cortex-A9 Release LTO (`PR-02`, `PR-04`):**
-  - Switched `CodecGroup` to zero-copy `snd_pcm_mmap_begin` / `snd_pcm_mmap_commit` (`Direct-DMA`) with `outBlock_` zero-copy fast path, contiguous NEON `packTdm`, and TPDF dither.
-  - Stored 8/16-bit PCM samples as planar `int16_t` with NEON `loadS16` conversion and Cortex-A9 `StretchGovernor`; added NEON `toRgb565`, `alignas(64)` SCU anti-false-sharing, `PLD` prefetch, `constexpr AnalogLoop` LUT, and Release LTO for `unit-armel`.
-- **On-Demand FX, greedy `ForkJoin` & `-90 dBFS` idle-sleep `L1–L5` (`PR-03`):**
-  - Wired `fx::Instances::OnDemand` in `EngineHost`/`EngineBridge` and replaced static half-split with a greedy cost-based `ForkJoin` balancer.
-  - Enabled `-90 dBFS` silent-tail idle-sleep across `FxProcessor` slots, gated unused `CodecGroup` inputs and silent `MAIN`/`PHONES` outputs, added active LFO bitmask, silent chain bypass in `Mixer`/`AnalogFilterSlot`/`OutputRouterStage`, and adaptive UI idle ticks.
-- **GC2000 shader split (`PR-05`) & HMI decoders (`PR-07`):**
-  - Split `GlesRenderer` uber-shader into 3 branchless shaders with IBO and scissor damage tracking.
-  - Added anti-spike/deadband `TouchDecoder`, `StripDecoder` release debounce, and `Selector` acceleration.
-- **Kernel, IRQ, memory & storage hardening (`PR-01`):**
-  - Replaced monolithic `mlockall` with surgical RT `mlock` + `FADV_DONTNEED`, pinned `Stream`/`Recorder` off Core 3 and `Watchdog` to Core 0, gated non-vDSO `clock_gettime` SWIs, guarded `performance` CPU governor, completed GIC IRQ routing, and enforced `TMPFS-QUOTA-TRAP` safe staging with `O_NOATIME` and `FPSCR` guards.
+### Improved
+- **Direct-DMA audio, ARM SIMD & hardware LTO builds:**
+  - Switched SP-16 audio output to a zero-copy memory-mapped direct-DMA path for lower latency and cleaner timing.
+  - Accelerated sample conversion, codec mixing, time-stretching, and RGB565 screen rendering with ARM SIMD tuning and
+    link-time optimization for SP-16 release builds.
+- **On-Demand FX, multi-core DSP & silent-tail power saving:**
+  - Balanced DSP workloads dynamically across CPU cores and moved effects to on-demand instantiation.
+  - Added automatic silent-tail idle sleep across effect slots, unused audio inputs, muted outputs, mixer channels, and
+    the analog filter path, plus adaptive UI refresh ticks when idle.
+- **Graphics pipeline & responsive controls:**
+  - Split the hardware OpenGL ES2 renderer into streamlined shaders with dirty-region scissor tracking.
+  - Added spike filtering and deadband smoothing to the touchscreen, release debounce to the Touch Strip, and smooth
+    acceleration to the main selector knob.
+- **Memory & storage tuning:**
+  - Replaced coarse full-process memory locking with targeted real-time locks and kept disk streaming and recording
+    threads off the primary DSP core for glitch-free playback.
 
 ### Fixed
-- **`CodecGroup` ALSA `MMAP_INTERLEAVED` silence & shutdown/exit-to-bootmenu deadlock (`src/platform/imx6/audio/CodecGroup.cpp`):**
-  - Added `ensurePlaybackStarted()` calling `snd_pcm_start()` when a playback stream remains in `SND_PCM_STATE_PREPARED` after `prefill()`, `writeMain()`, or `writeAux()` `snd_pcm_mmap_commit` (and `snd_pcm_mmap_writei` fallback), fixing silent playback because `snd_pcm_mmap_commit` alone does not start a `PREPARED` stream.
-  - Replaced infinite `snd_pcm_wait(p.pcm, -1)` in `beginMmapChunk()` with a bounded `snd_pcm_wait(p.pcm, 50)` (`50 ms` timeout, retrying on `-EINTR`) that checks `quit_` and returns `-ECANCELED` immediately, and guarded `CodecGroup::run()` when `quit_` is set so shutdown / `EXIT TO BOOTMENU` never deadlocks.
-- **`0x40047000` `fstat(155:0)` guard & MIDI `0xF2` SPP (`PR-06`):**
-  - Enforced `fstat()` `major:minor` (`155:0`) validation before `0x40047000` DIN MIDI ioctls, updated pending `startPpq_` on `0xF2` SPP before the first clock tick, and hardened flexible `ProDjLink` detection.
+- **Direct-DMA playback startup & clean shutdown:**
+  - Fixed a bug where memory-mapped ALSA playback streams could remain silent after prefill instead of starting audio
+    output.
+  - Replaced an unbounded audio wait during teardown with a bounded timeout that checks for exit immediately, preventing
+    hangs when powering off or returning to the boot menu.
+- **MIDI Song Position Pointer & device separation:**
+  - Fixed pending MIDI Song Position Pointer (`SPP`) handling before the first clock tick, hardened `PRO DJ LINK` sync
+    detection, and strictly isolated DIN MIDI and display backlight controls.
 
 ## [0.0.1] - 2026-12-02
 
-Consolidation release for **Live Sixteen (`livesp16`) `v0.0.1`** (`AGPL-3.0-only`, `0% JUCE`, pure C++20, `19` `src/`
-modules): selective sync of upstream `freesp16` (`0.2.1`–`0.2.3` through `399e516`, **excluding `ea2a485`** to preserve
-stock `ChannelStrip` mixer geometry) merged with **Ola 1.5** hardening (`H-1..H-10`), SP-16 bare-metal hardware fixes
-(`8d0d2ad7`), and **`bootmenu 1.3.0`** checked standby handoff (`rc = 76`).
+Consolidation release for **Live Sixteen (`livesp16`) `v0.0.1`** (`AGPL-3.0-only`, pure C++20, zero JUCE): merges
+upstream `freesp16` (`0.2.1`–`0.2.3`) plug-in and workflow updates while preserving the classic SP-16 channel strip
+mixer layout, combined with bare-metal SP-16 stability, crash-safe USB saves, and safe `bootmenu 1.3.0+` standby
+handoff.
 
 ### Added
-- **CLAP host (`sp16plugins` SPEC 0.2) & unified presets (`src/presets/`):** `PLUGIN` tracks (`track.plugin`), CLAP
-  effect plug-ins (`fx.pluginSelect`, `FxPlugin` `InstallKind`), `org.sixteen.screen/1` & `/2` (`sdk/sp16-clap`),
-  `PresetFiles` (`src/presets/`), `PresetBrowser`, shared `<shared>/Plugins/`, `<shared>/Presets/Plugins/`, and
-  `<shared>/Presets/FX/` (`INIT`, `SAVE PRESET`, bundled presets, factory FX presets, and undo support).
-- **Ola 1.5 hardening (`H-1..H-10`):**
-  - `H-1`: Crash-safe atomic FAT32 persistence (`.tmp -> fsync -> rename -> fsync(dir)`, `AtomicWriter` `Mode::Fat`
-    `B.commit` journal) with graceful `EROFS`/`EIO` handling.
-  - `H-2`: Default `imx6` `audio.bufferSize` (`128x3` frames) and live period telemetry.
-  - `H-3`: Strict `LIVESP16_DEV_MODE=0` environment precedence over stick JSON configuration.
-  - `H-4`: CI parity gates (`H-4a` `-O2/-O3` enforcement for `unit-armel` Release in `CMakeLists.txt` and
-    `.github/workflows/ci.yml`, host `ASan/UBSan`, `armel-headless` NEON/`qemu-arm` parity, `<= 10%` benchmark
-    regression gate, and release MD5 checksums).
-  - `H-5`: `sp16-megasonda` `D6` `SYS_sched_setscheduler` syscall wrapper and DDR benchmark timing accuracy.
-  - `H-6`: Non-blocking `tmpfs` telemetry (`/tmp/livesp16/telemetry.json`) decoupled from FAT32 and audio hot paths.
-  - `H-7`: `ForkJoin` idle-skip when `maskB == 0` (keeping `Core 3` idle overhead minimal).
-  - `H-8`: `ATLAS-SYNC` Wave 1 documentation consolidation (`README.md`, `CHANGELOG.md`, `docs/HARDWARE-INVARIANTS.md`,
-    `docs/atlas/*`) aligned with `Unified Atlas v2`.
-  - `H-9`: Internal eMMC `< 256 MB` free-space read-only protection.
-  - `H-10`: Removal of untracked `third_party/JUCE/` (`0% JUCE` enforcement in `.gitignore`).
-- **Dual-core, SIMD & GPU maximization (`perf/hw-maximization`):** `ForkJoin` DSP worker on `Core 3` (`SCHED_FIFO 79`),
-  Triple-SSI ALSA `MMAP_INTERLEAVED` (`RW_INTERLEAVED` fallback), ARM NEON `CodecMap` (`CODECMAP_NEON`), `GlesRenderer`
-  3-slot VBO ring (`<= 768 KiB` in `SZ_16M`), and status-row usage selector (**`OFF / DSP / CPU / BOTH`**).
-- **`USB MASS STORAGE MODE`:** Safe USB-B gadget switching (`IC4100 S2R72V27` `g_midi2` <-> `g_mass_storage2`) gated by
-  `!hostConfigured()` and stopped transport (`PowerHost` / `UsbGadget`).
+- **CLAP plug-in host (`sp16plugins` SPEC 0.2) & shared presets:**
+  - Added `PLUGIN` tracks, CLAP effect plug-ins in `FX1`, `FX2`, `SEND`, and `MASTER`, embedded plug-in GUI screens, and
+    shared USB `Plugins/`, `Presets/Plugins/`, and `Presets/FX/` folders with factory presets, `INIT`, `SAVE PRESET`,
+    and undo support.
+- **Crash-safe USB storage & status-row telemetry:**
+  - Added atomic write-and-verify persistence for FAT32 USB sticks with graceful read-only recovery, automatic read-only
+    protection when internal storage runs low, and a selectable status-row usage meter (**`OFF / DSP / CPU / BOTH`**)
+    backed by non-blocking memory telemetry.
+- **`USB MASS STORAGE MODE`:**
+  - Added safe USB-B mass storage switching gated behind stopped transport and no active USB-MIDI host connection.
 
-### Changed & Fixed
-- **Selective upstream sync (`399e516`, excluding `ea2a485`):** Adopted `freesp16 0.2.1..0.2.3` CLAP hosting, unified
-  presets, two-stage `STOP` (loops + tails vs hard silence), `SLICE` per-step RGB colours, `REPEAT` zones/priority,
-  and `399e516` analog filter makeup-gain routing while retaining stock `ChannelStrip` layout (omitting `ea2a485`).
-- **SP-16 hardware fixes (`8d0d2ad7` + `bootmenu 1.3.0`):**
-  - `ERR-11` & `RED-01`: `GPIO5_IO05` (pin `133`) locked to `0`; Prophet-6 loop calibrated at `sendGain = 0.5f`,
-    `returnGain = 2.1672f` (`-0.697 dB` analog insertion-loss compensation), `180°` phase inversion,
-    `analogLoopLatencyFrames = 804` clickless crossfade, minimal-indispensable-delay design without forced Mixer PDC
-    rings, and `DAC7811` `[4..3276]` with exponential LUT `0x0085d450` + `50 ms` IIR slew.
-  - `ERR-12` & `RED-08`: `mlockall(MCL_CURRENT)` / surgical memory locking (never `MCL_FUTURE` with Vivante `galcore`)
-    and `FPSCR.FZ | FPSCR.DN` (`0x63000010`) on RT/DSP threads.
-  - `RED-02` & `INV-MS-BL`: `Imx6Display::restore()` (`FBIOPAN_DISPLAY(0, 0)` + VSYNC), `/sys/class/backlight/backlight*`
-    hard-blocked (`do_DataAbort`), canonical `/dev/backlight` (`156:0`) `ioctl(0x40047000)` `{0x13, 0x2c, 0x5b, 0x9e, 0xf8}`
-    disambiguated from `/dev/din_midi` (`155:0`) with `pwm-backlight.1` fallback only on `ENOENT`.
-  - `RED-09` & `bootmenu 1.3.0`: Unlinked Triple-SSI ALSA with slave-first teardown (`return_->send_->lineIn_->phones_->main_`),
-    checked standby save + `BOOTMENU_STANDBY_READY` receipt + exit **`rc = 76`** (plus `Trap C` `>= 12 ms` SPI flush
-    and `FAT32 remount-ro` in standalone mode).
+### Improved
+- **Selective upstream workflow merge:**
+  - Adopted two-stage `STOP` (fade loops and let tails ring on first press, hard silence on second), per-step RGB
+    colours in `SLICE`, improved `REPEAT` zones and priority, and tuned `128×3` default SP-16 audio buffering while
+    keeping the classic SP-16 mixer strip layout.
+- **Multi-core DSP, GPU rendering & build verification:**
+  - Added dedicated real-time audio worker scheduling, accelerated codec mixing and OpenGL ES2 rendering on SP-16
+    hardware, and automated release optimization, sanitizer, and parity checks in CI.
+
+### Fixed
+- **Prophet-6 analog filter calibration:**
+  - Fixed analog filter routing and calibrated send/return gain, phase polarity, clickless engagement crossfade, and smooth
+    cutoff slewing so the hardware filter matches the instrument's natural headroom and punch.
+- **Safe power-off, display & audio teardown:**
+  - Added verified project saving and safe `bootmenu 1.3.0+` handoff on **POWER** / `AUTO STANDBY`, clean display
+    position restore on exit, safe hardware backlight control, slave-first multi-codec audio teardown, and denormal-safe
+    DSP math so long synth and effect tails never spike CPU.
 
 ---
 
