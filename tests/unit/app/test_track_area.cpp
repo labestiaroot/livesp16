@@ -11,6 +11,9 @@
 #include "domain/ModelSlots.h"
 #include "edit/CommandBus.h"
 #include "edit/SetValue.h"
+#include "gui/core/Feeds.h"
+#include "gui/core/ScreenHost.h"
+#include "gui/core/UiState.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/screens/browse/BrowseView.h"
 #include "gui/screens/effects/FxView.h"
@@ -23,14 +26,20 @@
 #include "gui/screens/sequence/SequenceView.h"
 #include "model/Project.h"
 #include "params/Params.h"
+#include "unit/services/FlacTestEncoder.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
+
+#if ! defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -76,6 +85,47 @@ void writeWav(const fs::path& file, int frames)
     for (int i = 0; i < frames; ++i)
         put16(f, static_cast<std::uint16_t>(static_cast<std::int16_t>(8000.0 * std::sin(i * 0.05))));
 }
+
+void writeFlac(const fs::path& file, int frames)
+{
+    flactest::FlacSpec spec;
+    spec.sampleRate = 44100;
+    spec.channels = 1;
+    spec.bitsPerSample = 16;
+    spec.blockSize = frames;
+    spec.mode = flactest::SubframeMode::Fixed2;
+    std::vector<std::int32_t> pcm(static_cast<std::size_t>(frames));
+    for (int i = 0; i < frames; ++i)
+        pcm[static_cast<std::size_t>(i)] = static_cast<std::int32_t>(8000.0 * std::sin(i * 0.05));
+    const auto bytes = flactest::encodeFlac(spec, {pcm});
+    std::ofstream f(file, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+struct MessageHost final : gui::ScreenHost
+{
+    gui::ScreenSpec page {};
+    gui::UiState ui;
+    gui::EngineFeeds feeds_;
+    gui::ParamSource* source = nullptr;
+    std::optional<gui::MessageRequest> message;
+    std::string toast;
+    bool open(std::string_view) override { return false; }
+    void back() override {}
+    void home() override {}
+    void selectTrack(int) override {}
+    void bindStrip(const gui::StripSpec*) override {}
+    using gui::ScreenHost::showToast;
+    void showToast(std::string_view text) override { toast = text; }
+    void showMessage(gui::MessageRequest m) override { message = std::move(m); }
+    void dragColumn(int) override {}
+    bool command(const gui::UiCommand&) override { return false; }
+    const void* view(std::string_view) const override { return nullptr; }
+    gui::UiState& state() override { return ui; }
+    const gui::EngineFeeds& feeds() const override { return feeds_; }
+    gui::ParamSource& values() override { return *source; }
+    const gui::ScreenSpec& current() const override { return page; }
+};
 } // namespace
 
 TEST_CASE("track area: SEQUENCE view and commands edit the current pattern", "[app][track]")
@@ -283,6 +333,239 @@ TEST_CASE("track area: BROWSE lists the library, loads a file onto a track and u
     REQUIRE(a.bus.undo());
     CHECK_FALSE(a.bus.project().scenes[0].tracks[2].playback.sample.empty());
 }
+
+TEST_CASE("track area: BROWSE resumes its tree, keeps it over a search and deletes a file after asking",
+          "[app][track]")
+{
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-browse-resume";
+    fs::remove_all(lib);
+    fs::create_directories(lib / "Samples" / "Drums");
+    fs::create_directories(lib / "Samples" / "Loops");
+    writeWav(lib / "Samples" / "Drums" / "clap.wav", 441);
+    writeWav(lib / "Samples" / "Drums" / "kick.wav", 441);
+    writeWav(lib / "Samples" / "Drums" / "snare.wav", 441);
+    std::ofstream(lib / "Samples" / "Drums" / "kick.wav.dat") << "sidecar";
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    Area a(&samples);
+    MessageHost host;
+    host.source = &a.router.values();
+    a.ctx.host = &host;
+    auto view = [&] { return a.view<gui::screens::BrowseView>("browse"); };
+    auto rowOf = [&](std::string_view name) {
+        const auto* b = view();
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+    auto focused = [&] {
+        const auto* b = view();
+        return b->focusRow >= 0 ? b->rows[static_cast<std::size_t>(b->focusRow)].name : std::string_view {};
+    };
+
+    // The first entry is browse.open (the roots: nothing assigned); then the user opens Drums, focuses kick.
+    REQUIRE(a.cmd("browse.resume", 0));
+    REQUIRE(view()->rows.size() == 1);
+    REQUIRE(a.cmd("browse.toggle", 0, 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Samples"), 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Drums"), 0));
+    REQUIRE(a.cmd("browse.focus", rowOf("kick.wav")));
+
+    // Back from another screen or track: the same folders open (listed afresh), the focus on kick.
+    writeWav(lib / "Samples" / "Drums" / "hat.wav", 441);
+    auto serial = view()->focusSerial;
+    REQUIRE(a.cmd("browse.resume", 5));
+    CHECK(view()->focusSerial == serial + 1);
+    CHECK(focused() == "kick.wav");
+    CHECK(rowOf("hat.wav") > rowOf("Drums"));
+    CHECK(rowOf("Loops") > 0);
+
+    // A search, then FOLDER again: the tree it left.
+    REQUIRE(a.cmd("browse.search.snare"));
+    REQUIRE(view()->rows.size() == 1);
+    a.router.values().set("browse.filterType", 0, 0.0f);
+    CHECK(rowOf("kick.wav") > 0);
+    CHECK(focused() == "kick.wav");
+
+    // DELETE asks first (CANCEL keeps the file); kick is track 1's sample, so the question says so.
+    const int kick = rowOf("kick.wav");
+    REQUIRE(view()->info[static_cast<std::size_t>(kick)].deletable);
+    CHECK_FALSE(view()->info[static_cast<std::size_t>(rowOf("Drums"))].deletable);
+    REQUIRE(a.cmd("browse.load", 0, kick, 0));
+    samples.workers().drain();
+    samples.frame();
+    REQUIRE(a.cmd("browse.delete", rowOf("kick.wav")));
+    REQUIRE(host.message.has_value());
+    CHECK(host.message->title == "DELETE SAMPLE");
+    REQUIRE(host.message->lines.size() == 3);
+    CHECK(host.message->lines[0] == "Delete kick.wav?");
+    CHECK(host.message->lines[1] == "1 track of this project uses it.");
+    CHECK(host.message->defaultButton == 0);
+    host.message->onResult(0);
+    CHECK(fs::exists(lib / "Samples" / "Drums" / "kick.wav"));
+
+    // DELETE: the file and its sidecar go, the tree stays open, the next file takes the focus.
+    REQUIRE(a.cmd("browse.delete", rowOf("kick.wav")));
+    host.message->onResult(1);
+    CHECK_FALSE(fs::exists(lib / "Samples" / "Drums" / "kick.wav"));
+    CHECK_FALSE(fs::exists(lib / "Samples" / "Drums" / "kick.wav.dat"));
+    CHECK(rowOf("kick.wav") < 0);
+    CHECK(focused() == "snare.wav");
+    CHECK(host.toast == "Deleted kick.wav");
+    CHECK_FALSE(a.cmd("browse.delete", rowOf("Drums"))); // folders are not deleted
+}
+
+TEST_CASE("track area: BROWSE deletes a .flac sample and its optional .dat sidecar cleanly", "[app][track][flac]")
+{
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-browse-flac-delete";
+    fs::remove_all(lib);
+    fs::create_directories(lib / "Samples" / "Flacs");
+    writeFlac(lib / "Samples" / "Flacs" / "break.flac", 441);
+    std::ofstream(lib / "Samples" / "Flacs" / "break.flac.dat") << "sidecar";
+    writeFlac(lib / "Samples" / "Flacs" / "lead.flac", 441); // no .dat sidecar
+
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    Area a(&samples);
+    MessageHost host;
+    host.source = &a.router.values();
+    a.ctx.host = &host;
+    auto view = [&] { return a.view<gui::screens::BrowseView>("browse"); };
+    auto rowOf = [&](std::string_view name) {
+        const auto* b = view();
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+    auto focused = [&] {
+        const auto* b = view();
+        return b->focusRow >= 0 ? b->rows[static_cast<std::size_t>(b->focusRow)].name : std::string_view {};
+    };
+
+    REQUIRE(a.cmd("browse.resume", 0));
+    REQUIRE(a.cmd("browse.toggle", 0, 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Samples"), 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Flacs"), 0));
+
+    // Delete break.flac (with .flac.dat sidecar); lead.flac becomes focused.
+    const int breakRow = rowOf("break.flac");
+    REQUIRE(breakRow >= 0);
+    REQUIRE(view()->info[static_cast<std::size_t>(breakRow)].deletable);
+    REQUIRE(a.cmd("browse.focus", breakRow));
+    REQUIRE(a.cmd("browse.delete", breakRow));
+    REQUIRE(host.message.has_value());
+    CHECK(host.message->title == "DELETE SAMPLE");
+    host.message->onResult(1);
+    CHECK_FALSE(fs::exists(lib / "Samples" / "Flacs" / "break.flac"));
+    CHECK_FALSE(fs::exists(lib / "Samples" / "Flacs" / "break.flac.dat"));
+    CHECK(rowOf("break.flac") < 0);
+    CHECK(focused() == "lead.flac");
+    CHECK(host.toast == "Deleted break.flac");
+
+    // Delete lead.flac (no .dat sidecar present): succeeds without error.
+    host.message.reset();
+    REQUIRE(a.cmd("browse.delete", rowOf("lead.flac")));
+    REQUIRE(host.message.has_value());
+    host.message->onResult(1);
+    CHECK_FALSE(fs::exists(lib / "Samples" / "Flacs" / "lead.flac"));
+    CHECK(rowOf("lead.flac") < 0);
+    CHECK(host.toast == "Deleted lead.flac");
+}
+
+#if ! defined(_WIN32)
+TEST_CASE("track area: BROWSE handles read-only directory delete failure safely without corrupting tree",
+          "[app][track]")
+{
+    if (::geteuid() == 0)
+        return; // DAC chmod 0555 does not block UID 0
+
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-browse-ro-delete";
+    const auto lockedDir = lib / "Samples" / "Locked";
+    struct PermGuard
+    {
+        fs::path dir;
+        ~PermGuard()
+        {
+            std::error_code ec;
+            if (fs::exists(dir, ec))
+                fs::permissions(dir,
+                                fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                    fs::perms::others_read | fs::perms::others_exec,
+                                fs::perm_options::replace, ec);
+            fs::remove_all(dir.parent_path().parent_path(), ec);
+        }
+    };
+
+    {
+        std::error_code ec;
+        if (fs::exists(lockedDir, ec))
+            fs::permissions(lockedDir,
+                            fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                fs::perms::others_read | fs::perms::others_exec,
+                            fs::perm_options::replace, ec);
+        fs::remove_all(lib, ec);
+    }
+    fs::create_directories(lockedDir);
+    const auto wavFile = lockedDir / "kick.wav";
+    const auto datFile = lockedDir / "kick.wav.dat";
+    writeWav(wavFile, 441);
+    std::ofstream(datFile) << "sidecar";
+
+    PermGuard guard {lockedDir};
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    Area a(&samples);
+    MessageHost host;
+    host.source = &a.router.values();
+    a.ctx.host = &host;
+    auto view = [&] { return a.view<gui::screens::BrowseView>("browse"); };
+    auto rowOf = [&](std::string_view name) {
+        const auto* b = view();
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+
+    REQUIRE(a.cmd("browse.resume", 0));
+    REQUIRE(a.cmd("browse.toggle", 0, 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Samples"), 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Locked"), 0));
+    const int kickRow = rowOf("kick.wav");
+    REQUIRE(kickRow >= 0);
+    REQUIRE(a.cmd("browse.focus", kickRow));
+
+    // Make the parent directory read-only (0555) so fs::remove() fails with EACCES.
+    std::error_code permEc;
+    fs::permissions(lockedDir,
+                    fs::perms::owner_read | fs::perms::owner_exec | fs::perms::group_read | fs::perms::group_exec |
+                        fs::perms::others_read | fs::perms::others_exec,
+                    fs::perm_options::replace, permEc);
+    REQUIRE_FALSE(permEc);
+
+    REQUIRE(a.cmd("browse.delete", kickRow));
+    REQUIRE(host.message.has_value());
+    CHECK(host.message->title == "DELETE SAMPLE");
+    auto onConfirm = std::move(host.message->onResult);
+    host.message.reset();
+    host.toast.clear();
+
+    // Confirming delete must fail safely: show error dialog + toast, keep files and tree intact.
+    onConfirm(1);
+    CHECK(fs::exists(wavFile));
+    CHECK(fs::exists(datFile));
+    REQUIRE(host.message.has_value());
+    CHECK(host.message->title == "Can't delete");
+    CHECK(host.message->icon == gui::glyph::Kind::Error);
+    REQUIRE(host.message->lines.size() == 2);
+    CHECK(host.message->lines[0] == "kick.wav");
+    CHECK_FALSE(host.message->lines[1].empty());
+    CHECK(host.toast == "Can't delete kick.wav");
+    CHECK(rowOf("kick.wav") == kickRow);
+    REQUIRE(a.cmd("browse.resume", 0));
+    CHECK(view()->focusRow == kickRow);
+    CHECK(view()->rows[static_cast<std::size_t>(view()->focusRow)].name == "kick.wav");
+}
+#endif
 
 TEST_CASE("track area: MOTION lists the track's lanes and clears them", "[app][track]")
 {

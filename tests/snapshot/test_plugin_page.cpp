@@ -422,6 +422,48 @@ TEST_CASE("plugin page: no plug-in on the track: NO PLUGIN and SELECT PLUGIN; on
     CHECK(fx.list() != nullptr);
 }
 
+TEST_CASE("plugin page: keeps its instrument: another track's pad plays without selecting it; a PLUGIN pad moves it",
+          "[snapshot][plugin]")
+{
+    PageFixture fx;
+    fx.values.set("track.type", fx.shell->state().trackScope(5), 4); // track 5: another PLUGIN track
+    REQUIRE(fx.shell->open("track.plugin"));
+    fx.settle();
+    REQUIRE(fx.shell->state().selectedTrack == 1);
+
+    // A SAMPLE track's pad: the page, its instrument and the encoders stay (it used to show NO PLUGIN).
+    fx.send(hal::Control::Pad3, Kind::Press);
+    fx.send(hal::Control::Pad3, Kind::Release);
+    CHECK(fx.shell->state().selectedTrack == 1);
+    CHECK(fx.shell->current().id == "track.plugin");
+    fx.shell->selectTrack(3); // the surface's pads (PadModes) ask the same way
+    CHECK(fx.shell->state().selectedTrack == 1);
+    REQUIRE(fx.column(0).spec != nullptr);
+    CHECK(fx.column(0).spec->label == "Cutoff");
+
+    // Another PLUGIN track's pad moves the page to that instrument.
+    fx.send(hal::Control::Pad5, Kind::Press);
+    CHECK(fx.shell->state().selectedTrack == 5);
+    CHECK(fx.shell->current().id == "track.plugin");
+
+    // Left: pads select as before.
+    fx.send(hal::Control::Back, Kind::Press);
+    REQUIRE(fx.shell->current().id != "track.plugin");
+    fx.shell->selectTrack(3);
+    CHECK(fx.shell->state().selectedTrack == 3);
+}
+
+TEST_CASE("plugin page: opened on a track without a plug-in, the pads select as before", "[snapshot][plugin]")
+{
+    PageFixture fx;
+    fx.values.set("track.type", fx.shell->state().trackScope(), 0);
+    fx.page.status = PluginPageView::Status::None;
+    REQUIRE(fx.shell->open("track.plugin"));
+    fx.settle();
+    fx.shell->selectTrack(3);
+    CHECK(fx.shell->state().selectedTrack == 3);
+}
+
 TEST_CASE("track menu: OPEN UI and the PLUGIN card open the plug-in page; the card binds its encoders; BYPASS mode",
           "[snapshot][plugin][trackmenu]")
 {

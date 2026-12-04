@@ -605,9 +605,9 @@ TEST_CASE("ribbon.repeat: running, a pad press plays on the next grid line, not 
     CHECK(hits[0].second.velocity == 70); // the last press's velocity
 }
 
-TEST_CASE("ribbon.repeat: a press heard just after a line plays at once, recorded on that line", "[ribbon]")
+TEST_CASE("ribbon.repeat: a press just after a line never plays at once: its first note is the next line", "[ribbon]")
 {
-    for (const int lateFrames : {441, 4410}) // 10 ms: that line's; 100 ms: the next one's
+    for (const int lateFrames : {0, 441, 4410}) // heard on the line, 10 ms and 100 ms after it
     {
         INFO("late " << lateFrames);
         auto r = makeRibbon();
@@ -627,25 +627,18 @@ TEST_CASE("ribbon.repeat: a press heard just after a line plays at once, recorde
                 router.events.push_back(e);
             }
             r.quantizePadHits(ctx, router);
+            if (n == taken)
+                CHECK(router.events.empty()); // the press does not sound itself
             Hits h;
             r.collect(ctx, h);
             idle(r);
             for (const auto& e : h.events)
                 hits.emplace_back(n, e);
         }
-        REQUIRE(hits.size() >= 2);
-        if (lateFrames == 441)
-        {
-            CHECK(hits[0].first == taken);
-            CHECK(hits[0].second.frame == 0);
-            CHECK(at(hits[0].first, hits[0].second) + hits[0].second.recordFrames == 22050);
-            CHECK(at(hits[1].first, hits[1].second) == 44100); // the next line is not taken for a flam
-        }
-        else
-        {
-            CHECK(at(hits[0].first, hits[0].second) == 44100);
-            CHECK(hits[0].second.recordFrames == 0);
-        }
+        REQUIRE(hits.size() == 2); // PPQ 2 and 3
+        CHECK(at(hits[0].first, hits[0].second) == 44100);
+        CHECK(hits[0].second.recordFrames == 0);
+        CHECK(at(hits[1].first, hits[1].second) == 66150);
     }
 }
 
@@ -1132,14 +1125,28 @@ TEST_CASE("ribbon.repeat: RepeatPriority::HeldFirst vs ModeOnly across HeldPads,
             r.collect(block(n, 120.0, true), h);
             r.observe({}, pads);
         }
-        REQUIRE(h.events.size() >= 2);
+        int pad2Count = 0;
+        int track9Count = 0;
         for (const auto& e : h.events)
         {
-            CHECK(e.track == 9);
-            CHECK(e.velocity == 100);
-            CHECK(e.semitones == 0);
-            CHECK(e.locks == nullptr);
+            if (e.track == 2)
+            {
+                ++pad2Count;
+                CHECK(e.velocity == 72);
+                CHECK(e.semitones == 5);
+                checkHeldLock(e);
+            }
+            else
+            {
+                CHECK(e.track == 9);
+                CHECK(e.velocity == 100);
+                CHECK(e.semitones == 0);
+                CHECK(e.locks == nullptr);
+                ++track9Count;
+            }
         }
+        CHECK(pad2Count == 1);
+        CHECK(track9Count >= 2);
     }
 
     // 3. AllTracks (pad 2 held): HeldFirst fires track 2 only; ModeOnly fires all 16 tracks with track 2 carrying
