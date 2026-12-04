@@ -1,0 +1,315 @@
+# Official versioned Release workflow:
+# - Validates SemVer tag/version against CMakeLists.txt and CHANGELOG.md
+# - Cross-builds SP-16 armel (unit-armel + NEON qemu parity) and Linux desktop AppDir
+# - Publishes SHA256SUMS + CHANGELOG notes to GitHub Releases
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version matching CMakeLists.txt and CHANGELOG.md (e.g. 0.1.0 or 0.1.0-rc.1)"
+        type: string
+        required: true
+      prerelease:
+        description: "Mark GitHub Release as Pre-release"
+        type: boolean
+        required: false
+        default: false
+      draft:
+        description: "Create as Draft Release (recommended when dispatching manually)"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify release metadata and lint
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      is_draft: ${{ steps.meta.outputs.is_draft }}
+      from_tag: ${{ steps.meta.outputs.from_tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="$REF_NAME"
+            version="${tag#v}"
+            from_tag="true"
+            is_draft="false"
+            if echo "$version" | grep -q '-'; then
+              is_prerelease="true"
+            else
+              is_prerelease="false"
+            fi
+          else
+            clean="${INPUT_VERSION#v}"
+            tag="v$clean"
+            version="$clean"
+            from_tag="false"
+            is_draft="$INPUT_DRAFT"
+            if [ "$INPUT_PRERELEASE" = "true" ] || echo "$version" | grep -q '-'; then
+              is_prerelease="true"
+            else
+              is_prerelease="false"
+            fi
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "is_prerelease=$is_prerelease"
+            echo "is_draft=$is_draft"
+            echo "from_tag=$from_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved release: tag=$tag version=$version prerelease=$is_prerelease draft=$is_draft from_tag=$from_tag"
+
+      - name: Verify CMakeLists.txt and CHANGELOG.md match version
+        run: python3 tools/release/check-release.py --verify "${{ steps.meta.outputs.version }}"
+
+      - name: Run release helper unit tests
+        run: python3 tools/release/test_release_tools.py
+
+      - name: Layer and real-time lint checks
+        run: |
+          python3 tools/lint/check-deps.py
+          python3 tools/lint/lint-specifics.py
+          python3 tools/lint/rt-lint.py
+
+  build-armel:
+    name: build SP-16 armel release
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Build SP-16 armel toolchain image
+        uses: docker/build-push-action@v7
+        with:
+          context: toolchain
+          load: true
+          tags: sp16-toolchain:v2-gcc13
+          cache-from: type=gha,scope=toolchain-v2
+          cache-to: type=gha,mode=max,scope=toolchain-v2
+
+      - name: Restore ccache (unit-armel)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: unit-armel
+          max-size: 1G
+
+      - name: Cross-build unit-armel, enforce H-4, and verify glibc / app-info
+        run: |
+          CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
+          mkdir -p "$CCACHE_HOST_DIR"
+          docker run --rm -v "${{ github.workspace }}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
+            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
+            sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
+            cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            python3 - <<'\''PY'\''
+          import json
+          import pathlib
+          import re
+          import sys
+
+          db = json.loads(pathlib.Path("build/unit-armel/compile_commands.json").read_text())
+          src_entries = [e for e in db if "/src/" in e.get("file", "")]
+          if not src_entries:
+              sys.exit("H-4: no src/ compile_commands entries found in build/unit-armel")
+          bad = []
+          for entry in src_entries:
+              opts = re.findall(r"(?:^|\s)(-O\S*)", entry.get("command", ""))
+              last_opt = opts[-1] if opts else ""
+              if last_opt not in ("-O2", "-O3"):
+                  bad.append((entry["file"], last_opt))
+          if bad:
+              for path, opt in bad[:10]:
+                  print(f"H-4 FAIL: {path} effective optimization={opt!r}", file=sys.stderr)
+              sys.exit(1)
+          print(f"H-4 PASS: {len(src_entries)} src/ units compiled with -O2 or -O3")
+          PY
+            cmake --build --preset unit-armel -j"$(nproc)"
+            ccache -s
+            sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
+            python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
+
+      - name: Run armel-headless NEON parity and qemu-arm suite
+        run: bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
+
+      - name: Package SP-16 armel release assets
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import shutil
+          import tarfile
+          import zipfile
+
+          ver = os.environ["RELEASE_VERSION"]
+          out = pathlib.Path("dist-armel")
+          out.mkdir(parents=True, exist_ok=True)
+
+          bin_src = pathlib.Path("deliverables/unit-armel/livesp16")
+          if not bin_src.is_file():
+              raise SystemExit(f"Missing deliverable binary: {bin_src}")
+          bin_dst = out / "livesp16"
+          shutil.copy2(bin_src, bin_dst)
+          bin_dst.chmod(0o755)
+
+          bundle_files = [
+              (bin_dst, "livesp16"),
+              (pathlib.Path("LICENSE"), "LICENSE"),
+              (pathlib.Path("THIRD_PARTY.md"), "THIRD_PARTY.md"),
+              (pathlib.Path("CHANGELOG.md"), "CHANGELOG.md"),
+              (pathlib.Path("docs/USB-INSTALL-GUIDE.md"), "USB-INSTALL-GUIDE.md"),
+          ]
+
+          tar_path = out / f"livesp16-v{ver}-armel.tar.gz"
+          with tarfile.open(tar_path, "w:gz") as tf:
+              for src, arcname in bundle_files:
+                  if not src.is_file():
+                      raise SystemExit(f"Missing bundle file: {src}")
+                  tf.add(src, arcname=arcname)
+
+          zip_path = out / f"livesp16-v{ver}-armel.zip"
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for src, arcname in bundle_files:
+                  zf.write(src, arcname=arcname)
+          PY
+
+      - name: Upload armel release artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-armel
+          path: dist-armel/*
+          if-no-files-found: error
+
+  build-linux:
+    name: build Linux desktop release
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
+      - name: Restore ccache (linux-release)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-release
+          max-size: 1G
+      - name: Build linux-release
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-release --target livesp16 -j"$(nproc)"
+          ccache -s
+      - name: Boot smoke (2 s, tone into a WAV file)
+        run: scripts/smoke-boot.sh build/linux-release/src/app/livesp16 --display=none
+      - name: Package Linux AppDir tarball
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          sh packaging/linux/make-appdir.sh build/linux-release build/AppDir
+          mkdir -p dist-linux
+          tar -C build -czf "dist-linux/livesp16-v${RELEASE_VERSION}-linux-x86_64.tar.gz" AppDir
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux
+          path: dist-linux/*
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: [verify, build-armel, build-linux]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v6
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA256SUMS and release notes
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          (cd release-assets && LC_ALL=C ls -1 | sort | xargs sha256sum > SHA256SUMS)
+          {
+            python3 tools/release/changelog.py "$VERSION" --allow-base-fallback
+            echo ""
+            echo "---"
+            echo "## Quick Install (TORAIZ SP-16)"
+            echo "Copy \`livesp16\` to the root of your FAT32 USB stick next to \`bootmenu\`'s \`autoexec.bin\`, or deploy in one command:"
+            echo ""
+            echo '```powershell'
+            echo ".\\scripts\\deploy-sp16.ps1 -Mode usb -Source release -Tag $TAG"
+            echo ".\\scripts\\deploy-sp16.ps1 -Mode ssh -Source release -Tag $TAG"
+            echo '```'
+            echo ""
+            echo "### Checksums (\`SHA256SUMS\`)"
+            echo '```text'
+            cat release-assets/SHA256SUMS
+            echo '```'
+          } > release-notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+          IS_DRAFT: ${{ needs.verify.outputs.is_draft }}
+          FROM_TAG: ${{ needs.verify.outputs.from_tag }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          flags=()
+          if [ "$FROM_TAG" = "true" ]; then
+            flags+=(--verify-tag)
+          else
+            flags+=(--target "$GITHUB_SHA")
+          fi
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          if [ "$IS_DRAFT" = "true" ]; then
+            flags+=(--draft)
+          fi
+          gh release create "$TAG" release-assets/* \
+            --title "Live Sixteen v$VERSION" \
+            --notes-file release-notes.md \
+            "${flags[@]}"
