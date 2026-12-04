@@ -50,9 +50,12 @@ public:
     void releaseTrack(int scene, int track, int frame) noexcept;
     void chokeGroup(int scene, int group, int frame) noexcept;
 
-    int activeCount() const noexcept;
-    std::uint16_t activeScenesMask() const noexcept;
-    std::uint16_t activeTracksMask(int scene) const noexcept;
+    int activeCount() const noexcept { return activeCount_; }
+    std::uint16_t activeScenesMask() const noexcept { return activeScenesMask_; }
+    std::uint16_t activeTracksMask(int scene) const noexcept
+    {
+        return validScene(scene) ? activeTracksMask_[static_cast<std::size_t>(scene)] : 0;
+    }
 
     // Mixes all active slots belonging to (scene, track) into dstL/dstR (adding when multiple slots match).
     // Returns true if at least one slot rendered audio.
@@ -67,10 +70,14 @@ private:
 
     int acquireSlot(int scene, int track, std::uint8_t cg, int stealFrame) noexcept;
     int selectStealVictim(int scene, int track, std::uint8_t cg) const noexcept;
+    void rebuildActiveMasks() noexcept;
 
     double sampleRate_ = base::kEngineRate;
     int maxBlock_ = kBlockFrames;
     std::uint64_t nextSeq_ = 0;
+    int activeCount_ = 0;
+    std::uint16_t activeScenesMask_ = 0;
+    std::array<std::uint16_t, base::kScenes> activeTracksMask_ {};
 
     std::array<TrackVoice, base::kGlobalVoices> voices_ {};
     std::array<VoiceSlotMeta, base::kGlobalVoices> meta_ {};

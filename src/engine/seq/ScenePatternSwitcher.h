@@ -177,7 +177,7 @@ private:
     static_assert((kScenes & kSceneMask) == 0 && (kPatterns & kPatternMask) == 0);
     double nextBoundary(double p0) const noexcept;
     void switchTo(double at, int frame, SwitchResult& r) noexcept;
-    bool hasScopedPending() const noexcept;
+    bool hasScopedPending() const noexcept { return scopedPendingScenesMask_ != 0; }
     void applyScopedQueue() noexcept;
     double lengthQuarters(int scene, int pattern) const noexcept
     {
@@ -195,6 +195,8 @@ private:
     std::uint16_t mute_[kScenes][kPatterns] {}, solo_[kScenes][kPatterns] {};
     std::array<std::array<std::uint8_t, kTracks>, kScenes> activeTrackPattern_ {};
     std::array<std::array<std::int8_t, kTracks>, kScenes> queuedTrackPattern_ {};
+    std::array<std::uint16_t, kScenes> scopedPendingTrackMask_ {};
+    std::uint16_t scopedPendingScenesMask_ = 0;
     std::uint8_t lastSwitchFrame_ = 0;
 };
 } // namespace engine::seq

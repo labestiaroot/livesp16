@@ -191,6 +191,7 @@ public:
     std::uint16_t audibleMask() const noexcept { return audible_; } // MIX-003 rule result (tests, UI)
     std::uint16_t audibleRackMask() const noexcept { return audibleRacks_; }
     std::uint16_t rackOutputMask() const noexcept { return rackOut_; }
+    std::uint16_t sceneHasRackBusMask() const noexcept { return sceneHasRackBus_; }
     // bit t = track t's block in BlockBuffers::track holds its post-fader, post-pan signal this block
     // (the assign feed of the output router; a silent or fully muted track is not set). Valid after processTracks.
     std::uint16_t stripOutputMask() const noexcept { return stripOut_; }
@@ -226,7 +227,7 @@ private:
     bool finishLanes(int track, const float* acc) noexcept; // true = every lane of the track is idle afterwards
     bool finishRackLanes(int rack, const float* acc) noexcept;
     void stripRack(int rack, BlockBuffers& b, const Hooks& h, bool active) noexcept;
-    void endRacks(BlockBuffers& b) noexcept;
+    void endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept;
     static void rackJob(void* ctx, std::uint32_t mask) noexcept;
 
     struct RackJobCtx
@@ -259,18 +260,17 @@ private:
     std::array<MuteRamp, kTracks> mute_ {};
     std::uint16_t audible_ = 0xFFFF, patternMute_ = 0, patternSolo_ = 0, hardCut_ = 0;
 
-    // Layer-1 RackBus routing & strips.
+    // Layer-1 RackBus routing & strips (hot control state; large cold scratch arrays sit at the end).
     std::array<std::array<std::int8_t, kTracks>, kScenes> trackRackBus_ {};
+    std::uint16_t sceneHasRackBus_ = 0;
     std::array<std::array<RackBusParams, kRackBuses>, kScenes> rackParams_ {};
     std::array<std::array<GainRamp, kernels::kLanes>, kRackBuses> rackRamps_ {};
     std::uint32_t busyRackRamps_ = 0;
     std::array<MuteRamp, kRackBuses> rackMute_ {};
     std::uint16_t audibleRacks_ = 0xFFFF;
+    std::uint16_t unsettledRackMutes_ = 0;
     std::uint16_t rackOut_ = 0;
     std::array<TrackResult, kRackBuses> rackResult_ {};
-    alignas(16) float rackGains_[kRackBuses][kernels::kLanes * kBlockFrames] {};
-    alignas(16) float rackMuteGain_[kRackBuses][kBlockFrames] {};
-    std::array<StereoBlock, kRackBuses> rackSendTap_ {};
 
     // Buses.
     std::array<int, 6> globals_ {100, 100, 100, 0, 0, 1023};
@@ -293,6 +293,9 @@ private:
     std::array<StereoBlock, kTracks> sendTap_ {}; // per track: the send contribution (−0 + x·send: exact)
     alignas(16) float busGain_[kBlockFrames] {};
     alignas(16) float busGain2_[kBlockFrames] {};
+    alignas(16) float rackGains_[kRackBuses][kernels::kLanes * kBlockFrames] {};
+    alignas(16) float rackMuteGain_[kRackBuses][kBlockFrames] {};
+    std::array<StereoBlock, kRackBuses> rackSendTap_ {};
 };
 
 template <class LockSet> void Mixer::applyLocks(int track, const LockSet* locks, int frame) noexcept

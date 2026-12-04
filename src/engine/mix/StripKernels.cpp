@@ -1,12 +1,23 @@
 #include "engine/mix/StripKernels.h"
 
+#include "base/Limits.h"
 #include "base/simd/F32x4.h"
+
+#include <limits>
 
 namespace engine::mix::kernels
 {
 namespace
 {
 using base::simd::F32x4;
+using base::simd::M32x4;
+
+APP_ALWAYS_INLINE F32x4 sanitizeVec(F32x4 v, F32x4 lo, F32x4 hi, F32x4 zero) noexcept
+{
+    const F32x4 a = abs(v);
+    const M32x4 ok = (greaterEqual(a, lo) & lessEqual(a, hi)) | lessEqual(a, zero);
+    return select(ok, v, zero);
+}
 
 struct MeterAcc
 {
@@ -27,6 +38,9 @@ struct MeterAcc
 template <bool kRamp, bool kMute, bool kSend, bool kMain> StereoMeter stripT(const StripArgs& a, int n) noexcept
 {
     MeterAcc m;
+    const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
+    const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
+    const F32x4 zero = F32x4::zero();
     F32x4 cpl {}, cpr {}, cs {}, cf {};
     if constexpr (! kRamp)
     {
@@ -45,8 +59,8 @@ template <bool kRamp, bool kMute, bool kSend, bool kMain> StereoMeter stripT(con
             gs = F32x4::load(a.gains + Send * n + i);
             gf = F32x4::load(a.gains + Fader * n + i);
         }
-        F32x4 xl = F32x4::load(a.l + i) * pl;
-        F32x4 xr = F32x4::load(a.r + i) * pr;
+        F32x4 xl = sanitizeVec(F32x4::load(a.l + i), lo, hi, zero) * pl;
+        F32x4 xr = sanitizeVec(F32x4::load(a.r + i), lo, hi, zero) * pr;
         if constexpr (kMute)
         {
             const auto mg = F32x4::load(a.mute + i);
@@ -155,6 +169,38 @@ StereoMeter meter(const float* l, const float* r, int n) noexcept
     MeterAcc m;
     for (int i = 0; i < n; i += 4)
         m.add(F32x4::load(l + i), F32x4::load(r + i));
+    return m.result();
+}
+
+StereoMeter sanitizeAndMeter(float* l, float* r, int n) noexcept
+{
+    MeterAcc m;
+    const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
+    const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
+    const F32x4 zero = F32x4::zero();
+    for (int i = 0; i < n; i += 4)
+    {
+        F32x4 xl = F32x4::load(l + i);
+        F32x4 xr = F32x4::load(r + i);
+        const F32x4 al = abs(xl);
+        const F32x4 ar = abs(xr);
+        const M32x4 okl = (greaterEqual(al, lo) & lessEqual(al, hi)) | lessEqual(al, zero);
+        const M32x4 okr = (greaterEqual(ar, lo) & lessEqual(ar, hi)) | lessEqual(ar, zero);
+        if (! all(okl & okr))
+        {
+            if (! all(okl))
+            {
+                xl = select(okl, xl, zero);
+                xl.store(l + i);
+            }
+            if (! all(okr))
+            {
+                xr = select(okr, xr, zero);
+                xr.store(r + i);
+            }
+        }
+        m.add(xl, xr);
+    }
     return m.result();
 }
 } // namespace engine::mix::kernels

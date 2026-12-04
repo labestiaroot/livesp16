@@ -41,6 +41,7 @@ void GlobalVoicePool::prepare(double sampleRate, int maxBlock) // rt-ok: message
         voices_[idx].setSample(nullptr);
         meta_[idx] = {};
     }
+    rebuildActiveMasks();
 }
 
 bool GlobalVoicePool::setSampleRate(double sampleRate) noexcept
@@ -128,6 +129,7 @@ int GlobalVoicePool::allocateSlot(int scene, int track, int chokeGroup, float pe
     m.peakEnv = sanitizePeak(peakEnv);
     m.inReleaseTail = inReleaseTail;
     m.occupied = true;
+    rebuildActiveMasks();
     return slot;
 }
 
@@ -152,6 +154,7 @@ int GlobalVoicePool::trigger(int scene, int track, int chokeGroup, const SampleB
     m.peakEnv = sanitizePeak(envPeak);
     m.inReleaseTail = false;
     m.occupied = true;
+    rebuildActiveMasks();
     return slot;
 }
 
@@ -181,6 +184,7 @@ void GlobalVoicePool::hardStop() noexcept
         voices_[idx].setSample(nullptr);
         meta_[idx] = {};
     }
+    rebuildActiveMasks();
 }
 
 void GlobalVoicePool::releaseTrack(int scene, int track, int frame) noexcept
@@ -216,39 +220,26 @@ void GlobalVoicePool::chokeGroup(int scene, int group, int frame) noexcept
     }
 }
 
-int GlobalVoicePool::activeCount() const noexcept
+void GlobalVoicePool::rebuildActiveMasks() noexcept
 {
     int count = 0;
+    std::uint16_t scenes = 0;
+    activeTracksMask_.fill(0);
     for (const auto& m : meta_)
     {
-        if (m.occupied)
-            ++count;
+        if (! m.occupied)
+            continue;
+        ++count;
+        if (validScene(m.scene))
+        {
+            const auto si = static_cast<std::size_t>(m.scene);
+            scenes = static_cast<std::uint16_t>(scenes | (1u << m.scene));
+            if (validTrack(m.track))
+                activeTracksMask_[si] = static_cast<std::uint16_t>(activeTracksMask_[si] | (1u << m.track));
+        }
     }
-    return count;
-}
-
-std::uint16_t GlobalVoicePool::activeScenesMask() const noexcept
-{
-    std::uint16_t mask = 0;
-    for (const auto& m : meta_)
-    {
-        if (m.occupied && validScene(m.scene))
-            mask = static_cast<std::uint16_t>(mask | (1u << m.scene));
-    }
-    return mask;
-}
-
-std::uint16_t GlobalVoicePool::activeTracksMask(int scene) const noexcept
-{
-    if (! validScene(scene))
-        return 0;
-    std::uint16_t mask = 0;
-    for (const auto& m : meta_)
-    {
-        if (m.occupied && m.scene == scene && validTrack(m.track))
-            mask = static_cast<std::uint16_t>(mask | (1u << m.track));
-    }
-    return mask;
+    activeCount_ = count;
+    activeScenesMask_ = scenes;
 }
 
 bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR) noexcept
@@ -257,6 +248,7 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
         return false;
 
     bool renderedAny = false;
+    bool occupancyChanged = false;
     for (int i = 0; i < base::kGlobalVoices; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
@@ -294,8 +286,13 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
         m.peakEnv = peak;
         m.inReleaseTail = ! v.mainActive() && v.active();
         if (! v.active() && ! v.deferred())
+        {
             m = {};
+            occupancyChanged = true;
+        }
     }
+    if (occupancyChanged)
+        rebuildActiveMasks();
     return renderedAny;
 }
 } // namespace engine::voice

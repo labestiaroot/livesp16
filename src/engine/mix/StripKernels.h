@@ -60,4 +60,5 @@ StereoMeter unity(const float* l, const float* r, float* mainL, float* mainR, in
 // out[k × n + i] = lane k at frame i; accOut[k] = the lane's running value after the block (the next block's `cur`).
 void rampFill(const Ramp4& s, float* out, float* accOut, int n) noexcept;
 StereoMeter meter(const float* l, const float* r, int n) noexcept;
+StereoMeter sanitizeAndMeter(float* l, float* r, int n) noexcept;
 } // namespace engine::mix::kernels

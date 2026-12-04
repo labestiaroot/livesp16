@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "base/simd/F32x4.h"
 #include "dsp/BlockOps.h"
 #include "dsp/GainLaw.h"
 #include "engine/mix/TrackSlot.h"
@@ -9,6 +10,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace engine::mix
 {
@@ -57,11 +59,24 @@ RackBusParams sanitiseRack(RackBusParams p) noexcept
 
 void sanitizeChannel(float* x, int n) noexcept
 {
-    for (int i = 0; i < n; ++i)
+    using base::simd::F32x4;
+    using base::simd::M32x4;
+    const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
+    const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
+    const F32x4 zero = F32x4::zero();
+    const int body = n - n % 4;
+    for (int i = 0; i < body; i += 4)
+    {
+        const F32x4 v = F32x4::load(x + i);
+        const F32x4 a = abs(v);
+        const M32x4 ok = greaterEqual(a, lo) & lessEqual(a, hi);
+        select(ok, v, zero).store(x + i);
+    }
+    for (int i = body; i < n; ++i)
     {
         const float v = x[i];
-        if (! std::isfinite(v) || (v != 0.0f && v > -base::kDenormalThreshold && v < base::kDenormalThreshold))
-            x[i] = 0.0f;
+        const float a = v < 0.0f ? -v : v;
+        x[i] = (a >= base::kDenormalThreshold && a <= std::numeric_limits<float>::max()) ? v : 0.0f;
     }
 }
 
@@ -209,7 +224,9 @@ void Mixer::prepare(double, int)
     busyRamps_ = 0;
     busyRackRamps_ = 0;
     hardCut_ = 0;
+    unsettledRackMutes_ = 0;
     rackOut_ = 0;
+    rackResult_.fill({});
     returnRamp_.reset(faderGain(global(GlobalParam::SendReturnVolume)));
     masterRamp_.reset(faderGain(global(GlobalParam::MasterVolume)));
     trimRamp_.reset(outputTrimGain(global(GlobalParam::OutputTrim)));
@@ -230,8 +247,26 @@ void Mixer::setTrackRackBus(int scene, int track, int rackBus) noexcept
         return;
     if (rackBus < -1 || rackBus >= kRackBuses)
         return;
-    trackRackBus_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] =
-        static_cast<std::int8_t>(rackBus);
+    const auto si = static_cast<std::size_t>(scene);
+    trackRackBus_[si][static_cast<std::size_t>(track)] = static_cast<std::int8_t>(rackBus);
+    if (rackBus >= 0)
+    {
+        sceneHasRackBus_ = static_cast<std::uint16_t>(sceneHasRackBus_ | (1u << scene));
+    }
+    else
+    {
+        bool any = false;
+        for (int t = 0; t < kTracks; ++t)
+            if (trackRackBus_[si][static_cast<std::size_t>(t)] >= 0)
+            {
+                any = true;
+                break;
+            }
+        if (any)
+            sceneHasRackBus_ = static_cast<std::uint16_t>(sceneHasRackBus_ | (1u << scene));
+        else
+            sceneHasRackBus_ = static_cast<std::uint16_t>(sceneHasRackBus_ & ~(1u << scene));
+    }
 }
 
 int Mixer::trackRackBus(int scene, int track) const noexcept
@@ -439,6 +474,11 @@ void Mixer::updateRackGates(int frame) noexcept
         if ((changed & 1u) != 0)
             rackMute_[r].set(((audible >> r) & 1u) == 0, frame);
     audibleRacks_ = audible;
+    std::uint16_t unsettled = 0;
+    for (int r = 0; r < kRackBuses; ++r)
+        if (! rackMute_[static_cast<std::size_t>(r)].settled())
+            unsettled = static_cast<std::uint16_t>(unsettled | (1u << r));
+    unsettledRackMutes_ = unsettled;
 }
 
 bool Mixer::finishRackLanes(int rack, const float* acc) noexcept
@@ -545,11 +585,10 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
         }
         return;
     }
-    sanitizeBlock(blk.l, blk.r, kN);
     if (h.insert[ti] != nullptr)
     {
-        h.insert[ti]->process(blk.l, blk.r);
         sanitizeBlock(blk.l, blk.r, kN);
+        h.insert[ti]->process(blk.l, blk.r);
     }
 
     kernels::StripArgs a;
@@ -583,7 +622,7 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
         a.gains = constant;
         if (a.mute == nullptr && ! sendOn && constant[kernels::PanL] == 1.0f && constant[kernels::PanR] == 1.0f &&
             constant[kernels::Fader] == 1.0f)
-            res.meter = kernels::meter(blk.l, blk.r, kN); // NFR-030: bit-transparent
+            res.meter = kernels::sanitizeAndMeter(blk.l, blk.r, kN); // NFR-030: bit-transparent
         else
             res.meter = kernels::strip(a, kN);
     }
@@ -602,7 +641,11 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
         if (! res.out)
             continue;
         auto& blk = b.track[ti];
-        sanitizeBlock(blk.l, blk.r, kN);
+        const bool needSanitize = ! std::isfinite(res.meter.sumL + res.meter.sumR) ||
+                                  (res.meter.peakL > 0.0f && res.meter.peakL < base::kDenormalThreshold) ||
+                                  (res.meter.peakR > 0.0f && res.meter.peakR < base::kDenormalThreshold);
+        if (needSanitize)
+            sanitizeBlock(blk.l, blk.r, kN);
         const int rack = trackRackBus_[static_cast<std::size_t>(scene_)][ti];
         if (rack >= 0 && rack < kRackBuses)
         {
@@ -623,7 +666,8 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
         }
         if (res.send)
         {
-            sanitizeBlock(sendTap_[ti].l, sendTap_[ti].r, kN);
+            if (needSanitize)
+                sanitizeBlock(sendTap_[ti].l, sendTap_[ti].r, kN);
             if (! sendUsed_)
                 b.sendBus.clear();
             sendUsed_ = true;
@@ -678,8 +722,6 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks&, bool active) noexcep
         return;
     }
 
-    sanitizeBlock(blk.l, blk.r, kN);
-
     kernels::StripArgs a;
     a.l = blk.l;
     a.r = blk.r;
@@ -711,7 +753,7 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks&, bool active) noexcep
         a.gains = constant;
         if (a.mute == nullptr && ! sendOn && constant[kernels::PanL] == 1.0f && constant[kernels::PanR] == 1.0f &&
             constant[kernels::Fader] == 1.0f)
-            res.meter = kernels::meter(blk.l, blk.r, kN); // bit-transparent unity
+            res.meter = kernels::sanitizeAndMeter(blk.l, blk.r, kN); // bit-transparent unity
         else
             res.meter = kernels::strip(a, kN);
     }
@@ -728,24 +770,32 @@ void Mixer::rackJob(void* ctx, std::uint32_t mask) noexcept
     }
 }
 
-void Mixer::endRacks(BlockBuffers& b) noexcept
+void Mixer::endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept
 {
-    for (int r = 0; r < kRackBuses; ++r)
+    for (std::uint32_t m = workMask; m != 0; m &= m - 1)
     {
+        const int r = __builtin_ctz(m);
         const auto ri = static_cast<std::size_t>(r);
         const TrackResult& res = rackResult_[ri];
         if (res.rampsIdle)
             busyRackRamps_ &= ~(1u << r);
+        if (rackMute_[ri].settled())
+            unsettledRackMutes_ = static_cast<std::uint16_t>(unsettledRackMutes_ & ~(1u << r));
         if (! res.out)
             continue;
         auto& blk = b.rackBus[ri];
-        sanitizeBlock(blk.l, blk.r, kN);
+        const bool needSanitize = ! std::isfinite(res.meter.sumL + res.meter.sumR) ||
+                                  (res.meter.peakL > 0.0f && res.meter.peakL < base::kDenormalThreshold) ||
+                                  (res.meter.peakR > 0.0f && res.meter.peakR < base::kDenormalThreshold);
+        if (needSanitize)
+            sanitizeBlock(blk.l, blk.r, kN);
         dsp::add(b.mainBus.l, blk.l, kN);
         dsp::add(b.mainBus.r, blk.r, kN);
         rackOut_ = static_cast<std::uint16_t>(rackOut_ | (1u << r));
         if (res.send)
         {
-            sanitizeBlock(rackSendTap_[ri].l, rackSendTap_[ri].r, kN);
+            if (needSanitize)
+                sanitizeBlock(rackSendTap_[ri].l, rackSendTap_[ri].r, kN);
             if (! sendUsed_)
                 b.sendBus.clear();
             sendUsed_ = true;
@@ -758,24 +808,23 @@ void Mixer::endRacks(BlockBuffers& b) noexcept
 void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj) noexcept
 {
     rackOut_ = 0;
+    if (b.activeRacksMask == 0 && busyRackRamps_ == 0 && unsettledRackMutes_ == 0)
+        return;
+
     std::array<std::uint16_t, kRackBuses> costs {};
-    std::uint32_t workMask = 0;
-    for (int r = 0; r < kRackBuses; ++r)
+    const std::uint32_t workMask =
+        (static_cast<std::uint32_t>(b.activeRacksMask) | busyRackRamps_ | unsettledRackMutes_) &
+        ((1u << kRackBuses) - 1u);
+    for (std::uint32_t m = workMask; m != 0; m &= m - 1)
     {
+        const int r = __builtin_ctz(m);
         rackResult_[static_cast<std::size_t>(r)] = {};
-        const bool active = ((b.activeRacksMask >> r) & 1u) != 0;
-        const bool busy = ((busyRackRamps_ >> r) & 1u) != 0;
-        if (! active && ! busy && rackMute_[static_cast<std::size_t>(r)].settled())
-            continue;
-        workMask |= (1u << r);
-        if (active)
+        if (((b.activeRacksMask >> r) & 1u) != 0)
         {
             const auto& rp = rackParams_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(r)];
             costs[static_cast<std::size_t>(r)] = static_cast<std::uint16_t>(1u + (rp.send > 0 ? 1u : 0u));
         }
     }
-    if (workMask == 0)
-        return;
 
     RackJobCtx ctx {this, &b, &h, b.activeRacksMask};
     const std::uint32_t helper = fj != nullptr ? computeRackHelperPartition(costs) : 0u;
@@ -783,7 +832,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
         fj->run(&Mixer::rackJob, &ctx, workMask & ~helper, helper);
     else
         rackJob(&ctx, workMask);
-    endRacks(b);
+    endRacks(b, workMask);
 }
 
 void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
