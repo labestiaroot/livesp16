@@ -28,9 +28,6 @@ enum class CommandKind : std::uint8_t
     Exchange,
     Group,
     SetValue, // edit/SetValue.h: one model value replaced (a field or a small sub-struct)
-    SetPatternForScope,
-    SetTrackRackBus,
-    SetRackBus,
     Other, // a domain command of its own
 };
 

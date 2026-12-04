@@ -16,8 +16,6 @@
 #include "model/Project.h"
 #include "params/Params.h"
 
-#include <array>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -122,100 +120,6 @@ private:
     std::optional<Lock> lock_;
     Coalesce coalesce_;
     bool raw_ = false; // an inverse: the stored value as it was, not clamped
-};
-
-// Sets the active pattern at Global, Scene, or Track scope (PR-TWL-01).
-class SetPatternForScope final : public Command
-{
-public:
-    struct RoutingSnapshot
-    {
-        model::PatternScope scope = model::PatternScope::Global;
-        int currentPattern = 0;
-        std::array<std::uint8_t, base::kScenes> scenePatterns {};
-        std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> trackPatterns {};
-        friend bool operator== (const RoutingSnapshot&, const RoutingSnapshot&) = default;
-    };
-
-    SetPatternForScope(model::PatternScope scope, int scene, int track, int pattern,
-                       Coalesce coalesce = Coalesce::No) noexcept;
-
-    model::PatternScope scope() const noexcept { return scope_; }
-    int scene() const noexcept { return scene_; }
-    int track() const noexcept { return track_; }
-    int pattern() const noexcept { return pattern_; }
-
-    std::string_view label() const override;
-    void apply(model::Project&) override;
-    std::unique_ptr<Command> inverse(const model::Project& before) const override;
-    bool absorbs(const Command& newer) const override;
-    void collectChanges(ChangeSet&) const override;
-    std::size_t sizeBytes() const override { return sizeof(*this); }
-
-private:
-    SetPatternForScope(model::PatternScope scope, int scene, int track, int pattern, Coalesce coalesce,
-                       RoutingSnapshot restore) noexcept;
-
-    model::PatternScope scope_;
-    int scene_;
-    int track_;
-    int pattern_;
-    Coalesce coalesce_;
-    std::optional<RoutingSnapshot> restore_;
-};
-
-// Routes a track to a scene's RackBus (-1 = direct output, 0..kRackBuses-1 = bus index).
-class SetTrackRackBus final : public Command
-{
-public:
-    SetTrackRackBus(int scene, int track, int rackBus, Coalesce coalesce = Coalesce::Yes) noexcept;
-
-    int scene() const noexcept { return scene_; }
-    int track() const noexcept { return track_; }
-    int rackBus() const noexcept { return rackBus_; }
-
-    std::string_view label() const override { return "TRACK RACK BUS"; }
-    void apply(model::Project&) override;
-    std::unique_ptr<Command> inverse(const model::Project& before) const override;
-    bool absorbs(const Command& newer) const override;
-    void collectChanges(ChangeSet&) const override;
-    std::size_t sizeBytes() const override { return sizeof(*this); }
-
-private:
-    SetTrackRackBus(int scene, int track, std::int8_t rawRackBus, Coalesce coalesce, bool raw) noexcept;
-
-    int scene_;
-    int track_;
-    int rackBus_;
-    Coalesce coalesce_;
-    bool raw_ = false;
-};
-
-// Replaces one RackBus slot on a scene (clamping volume 0..127, pan -64..64, sendA/B 0..127, colour -1..15).
-class SetRackBus final : public Command
-{
-public:
-    SetRackBus(int scene, int bus, model::RackBus value, Coalesce coalesce = Coalesce::Yes);
-
-    int scene() const noexcept { return scene_; }
-    int bus() const noexcept { return bus_; }
-    const model::RackBus& value() const noexcept { return value_; }
-
-    std::string_view label() const override { return "RACK BUS"; }
-    void apply(model::Project&) override;
-    std::unique_ptr<Command> inverse(const model::Project& before) const override;
-    bool absorbs(const Command& newer) const override;
-    void collectChanges(ChangeSet&) const override;
-    std::size_t sizeBytes() const override { return sizeof(*this) + heapBytes(value_); }
-
-private:
-    SetRackBus(int scene, int bus, model::RackBus value, Coalesce coalesce, bool raw);
-
-    int scene_;
-    int bus_;
-    model::RackBus value_;
-    Coalesce coalesce_;
-    bool raw_ = false;
 };
 
 // A slot of the model a sub-tree can be exchanged with, and the change that exchanging it is.

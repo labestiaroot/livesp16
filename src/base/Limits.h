@@ -8,7 +8,6 @@ namespace base
 {
 inline constexpr int kScenes = 16;            // BM: 16 scenes per project
 inline constexpr int kTracks = 16;            // BM: 16 tracks per scene
-inline constexpr int kRackBuses = 16;         // two-layer model: 16 rack buses per scene
 inline constexpr int kPatterns = 16;          // A: 16 patterns per scene (stock files store 4 PatternData nodes)
 inline constexpr int kStepsPerPattern = 64;   // BM: up to 64 steps
 inline constexpr int kMinPatternSteps = 4;    // A p.83: minimum pattern length 4 steps
