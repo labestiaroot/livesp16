@@ -101,4 +101,14 @@ public:
     // Asked before the screen is left for `target` (empty = BACK): false = stay (the guard shows its own question).
     virtual bool mayLeave(std::string_view target) = 0;
 };
+
+// A body that holds on to the selected track: a pad of a track it does not take still plays, but the selection (and so
+// the screen) stays where it is.
+class SelectionKeeper
+{
+public:
+    virtual ~SelectionKeeper() = default;
+    // Asked before track `track` (1-based) is selected: true = keep the current selection.
+    virtual bool keepsSelection(int track) const = 0;
+};
 } // namespace gui

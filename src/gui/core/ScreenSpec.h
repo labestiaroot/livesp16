@@ -54,7 +54,7 @@ struct ScreenSpec
     std::string_view id, title, parent; // parent → BACK + breadcrumb (UID-206)
     BodyTemplate body;
     ContextBarKind contextBar;
-    std::span<const RailItemSpec> rail; // ≤ 4 (or 5 compact)
+    std::span<const RailItemSpec> rail; // ≤ 4 (5 compact, 6 dense)
     std::string_view bodyComponent;     // the screen body's factory key
     StripSpec strip;
     std::string_view meter {};

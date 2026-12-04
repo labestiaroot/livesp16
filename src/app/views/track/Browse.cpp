@@ -4,7 +4,9 @@
 // (SampleLibrary::listNow): a folder opens in the frame it is asked for. FILTER TYPE = TEXT lists the hits of
 // SampleLibrary::searchNow over every location (LIB-014) for the command "browse.search.<text>" (the search dialog's
 // GO). The browse.* preferences are a parameter layer (no catalogue rows), so the screen, its strip and the SETTING
-// popup read and write the same values.
+// popup read and write the same values. The tree is the app's, so it outlives the screen: coming back to BROWSE (from
+// another screen or track) reopens the folders that were open, listed afresh, with the focus where it was; a search
+// keeps that tree for the way back to FOLDER. DELETE removes a file of a writable location after a confirmation.
 #include "app/SampleVolumes.h"
 #include "app/views/track/TrackShared.h"
 
@@ -98,6 +100,7 @@ struct Node
     fs::path file;
     int level = 0;
     bool folder = false, open = false, message = false, removable = false, readable = true;
+    bool deletable = false; // a file of a writable location (DELETE)
     float seconds = 0;
 };
 
@@ -118,12 +121,20 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     int pendingLoads = 0;
     std::array<float, kSettings> values = kDefaults;
     std::string query, title; // FILTER TYPE = TEXT: the last search ("" = FOLDER)
+    // What the tree shows, by alias: its open folders (parents first) and the focused row. Kept across visits.
+    struct TreeState
+    {
+        std::vector<std::string> open;
+        std::string focus;
+    };
+    TreeState folderTree;  // the FOLDER tree while a search shows its hits
+    bool visited = false;  // browse.open ran once: later entries resume the tree
 
     SampleHost* host() const noexcept { return sh.ctx.samples; }
     lib::SampleLibrary& library() const noexcept { return host()->library(); }
     bool validRow(int i) const noexcept { return i >= 0 && i < static_cast<int>(nodes.size()); }
 
-    static Node nodeOf(const lib::Entry& e, int level)
+    Node nodeOf(const lib::Entry& e, int level) const
     {
         Node n;
         n.name = e.name;
@@ -133,6 +144,7 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         n.folder = e.folder;
         n.removable = e.removable;
         n.readable = e.readable;
+        n.deletable = ! e.folder && ! library().isReadOnly(e.file);
         n.seconds = e.rate > 0 && e.frames > 0 ? static_cast<float>(static_cast<double>(e.frames) / e.rate) : 0.0f;
         return n;
     }
@@ -140,6 +152,8 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     // FILTER TYPE = TEXT: the hits as one flat list (or the one message row).
     void search(std::string_view text)
     {
+        if (query.empty()) // leaving FOLDER: its tree comes back with it
+            folderTree = treeState();
         query = text;
         nodes.clear();
         focus = -1;
@@ -200,6 +214,50 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         nodes.erase(nodes.begin() + i + 1, end);
     }
 
+    TreeState treeState() const
+    {
+        TreeState t;
+        for (const auto& n : nodes)
+            if (n.folder && n.open)
+                t.open.push_back(n.alias);
+        if (validRow(focus))
+            t.focus = nodes[static_cast<std::size_t>(focus)].alias;
+        return t;
+    }
+
+    // The roots listed afresh, `t`'s folders reopened where they still exist; the focus on its row, else on `fallback`
+    // (clamped). The screen is asked to focus it.
+    void restore(const TreeState& t, int fallback = 0)
+    {
+        roots();
+        for (const auto& alias : t.open)
+            if (const int i = find(alias); i >= 0)
+                expand(i);
+        int f = t.focus.empty() ? -1 : find(t.focus);
+        if (f < 0)
+            f = std::clamp(fallback, 0, std::max(0, static_cast<int>(nodes.size()) - 1));
+        view.focusRow = f;
+        ++view.focusSerial;
+        focusRow(f);
+    }
+
+    // browse.resume: the tree as it was left (the first entry opens down to the track's file, as browse.open).
+    void resume(int track)
+    {
+        if (! visited)
+        {
+            open(track);
+            return;
+        }
+        if (! query.empty()) // TEXT: the hits stay, the focus too
+        {
+            view.focusRow = std::max(0, focus);
+            ++view.focusSerial;
+            return;
+        }
+        restore(treeState(), focus);
+    }
+
     int find(std::string_view alias) const noexcept
     {
         for (std::size_t i = 0; i < nodes.size(); ++i)
@@ -222,6 +280,7 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     // browse.open: the roots, then down to the track's file (LIB-018).
     void open(int track)
     {
+        visited = true;
         roots();
         const std::string path = assignedPath(sh.scene(), track & (base::kTracks - 1));
         int target = -1;
@@ -286,11 +345,11 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         switch (k)
         {
         case kFilterType:
-            if (v == 0 && ! query.empty()) // back to FOLDER: the tree again
+            if (v == 0 && ! query.empty()) // back to FOLDER: the tree it left
             {
                 query.clear();
                 title.clear();
-                roots();
+                restore(folderTree);
             }
             break;
         case kSort:
@@ -357,6 +416,80 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
                         });
     }
 
+    // The tracks of the project whose sample is the library file `alias`.
+    int tracksUsing(const std::string& alias) const
+    {
+        const auto& p = sh.project();
+        int n = 0;
+        for (const auto& scene : p.scenes)
+            for (const auto& t : scene.tracks)
+                if (! t.playback.sample.empty())
+                    if (const auto* ref = p.sample(t.playback.sample); ref != nullptr && ref->path == alias)
+                        ++n;
+        return n;
+    }
+
+    // DELETE: asks first; the file (.wav/.aif/.flac) and its stock ".dat" sidecar go for good.
+    bool requestDelete(int row)
+    {
+        if (! validRow(row) || ! nodes[static_cast<std::size_t>(row)].deletable || sh.ctx.host == nullptr)
+            return false;
+        const auto& n = nodes[static_cast<std::size_t>(row)];
+        gui::MessageRequest m;
+        m.icon = gui::glyph::Kind::Caution;
+        m.title = "DELETE SAMPLE";
+        m.lines = {"Delete " + n.name + "?", "This cannot be undone."};
+        if (const int used = tracksUsing(n.alias); used > 0)
+            m.lines.insert(m.lines.begin() + 1, used == 1 ? std::string("1 track of this project uses it.")
+                                                          : std::to_string(used) + " tracks of this project use it.");
+        m.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"DELETE", gui::ButtonStyle::Destructive}};
+        m.defaultButton = 0;
+        std::weak_ptr<BrowsePart> self = weak_from_this();
+        m.onResult = [self, alias = n.alias, file = n.file, name = n.name](int button)
+        {
+            if (auto part = self.lock(); part && button == 1)
+                part->erase(alias, file, name);
+        };
+        sh.ctx.host->showMessage(std::move(m));
+        return true;
+    }
+
+    void erase(const std::string& alias, const fs::path& file, const std::string& name)
+    {
+        if (host() == nullptr || sh.ctx.host == nullptr)
+            return;
+        if (host()->preview().playing() == file)
+            host()->preview().stop();
+        std::error_code ec;
+        fs::remove(file, ec);
+        if (ec) // H-1: fail gracefully on EROFS / permission errors without corrupting tree state
+        {
+            gui::MessageRequest m;
+            m.icon = gui::glyph::Kind::Error;
+            m.title = "Can't delete";
+            m.lines = {name, ec.message()};
+            m.buttons = {{"OK", gui::ButtonStyle::Primary}};
+            sh.ctx.host->showMessage(std::move(m));
+            sh.ctx.host->showToast("Can't delete " + name);
+            return;
+        }
+        std::error_code ignored;
+        fs::remove(fs::path(file.string() + ".dat"), ignored); // the stock firmware's BPM / bars sidecar
+        const int row = find(alias);
+        auto t = treeState();
+        if (t.focus == alias)
+            t.focus.clear(); // the row after it takes the focus
+        if (query.empty())
+            restore(t, row);
+        else if (row >= 0) // TEXT: the hit leaves the list
+        {
+            nodes.erase(nodes.begin() + row);
+            view.focusRow = std::clamp(row, 0, std::max(0, static_cast<int>(nodes.size()) - 1));
+            ++view.focusSerial;
+        }
+        sh.ctx.host->showToast("Deleted " + name);
+    }
+
     bool load(int track, int row, int to)
     {
         if (! validRow(row))
@@ -416,7 +549,7 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
                 r.badge = internal ? std::string_view("INTERNAL") : n.removable ? std::string_view("USB") : std::string_view {};
             r.assigned = ! n.folder && ! assigned.empty() && n.alias == assigned;
             r.disabled = ! n.readable;
-            info[i] = {! n.folder && ! n.message && n.readable, n.seconds};
+            info[i] = {! n.folder && ! n.message && n.readable, n.seconds, n.deletable && ! n.message};
         }
         view.rows = rows;
         view.info = info;
@@ -500,6 +633,10 @@ void registerBrowse(UiRouter& r, Shared& sh)
         p.open(c.a);
         return true;
     });
+    on("browse.resume", [](BrowsePart& p, const gui::UiCommand& c) {
+        p.resume(c.a);
+        return true;
+    });
     on("browse.focus", [](BrowsePart& p, const gui::UiCommand& c) {
         p.focusRow(c.a);
         return true;
@@ -522,6 +659,7 @@ void registerBrowse(UiRouter& r, Shared& sh)
     on("browse.unload", [](BrowsePart& p, const gui::UiCommand& c) {
         return domain::unloadSample(p.sh.bus(), p.sh.scene(), c.a & (base::kTracks - 1));
     });
+    on("browse.delete", [](BrowsePart& p, const gui::UiCommand& c) { return p.requestDelete(c.a); });
     on("browse.setting", [](BrowsePart& p, const gui::UiCommand& c) {
         p.setting(c.a, c.b);
         return true;

@@ -119,15 +119,24 @@ constexpr bool onGrid(const RectF& r) noexcept
 }
 
 // Rail: four 192 × 108 items at y 152, 276, 400, 524 filling the content height (16 gaps); compact rail: five
-// 192 × 84 items at y 152 … 536 (12 gaps). Both follow contentH (the knob strip's height).
+// 192 × 84 items at y 152 … 536 (12 gaps); dense rail: six 192 × 72 items at y 152 … 552 (8 gaps). All follow
+// contentH (the knob strip's height).
 // A template's rail may be narrower (RailContentMeters2: railNarrowW); w is the template's rail width.
-inline constexpr std::size_t railMax = 4, railCompactMax = 5;
+inline constexpr std::size_t railMax = 4, railCompactMax = 5, railDenseMax = 6;
 inline constexpr float railW = tk::sizeRail, railItemH = (contentH - 3 * pad) / 4,
-                       railCompactH = floor4((contentH - 4 * tk::space[3]) / 5);
+                       railCompactH = floor4((contentH - 4 * tk::space[3]) / 5),
+                       railDenseH = floor4((contentH - 5 * tk::space[2]) / 6);
 constexpr RectF railItem(int i, bool compact = false, float w = railW) noexcept
 {
     return compact ? RectF{16, contentTop + (railCompactH + tk::space[3]) * static_cast<float>(i), w, railCompactH}
                    : RectF{16, contentTop + (railItemH + pad) * static_cast<float>(i), w, railItemH};
+}
+// Item i of a rail of `count` items: the normal, compact or dense rail.
+constexpr RectF railItemOf(int i, std::size_t count, float w = railW) noexcept
+{
+    if (count > railCompactMax)
+        return {16, contentTop + (railDenseH + tk::space[2]) * static_cast<float>(i), w, railDenseH};
+    return railItem(i, count > railMax, w);
 }
 
 // Knob strip (UID-120): tab x 0–248 at y 648–672; columns x = 16 + 208·(n−1) over the 96 lpx band below the tab

@@ -1,11 +1,13 @@
 // BROWSE (07-ui-design/screens/browse.md; UI-310…315, UI-346, UID-675…686; v1 ui/screens/browse). Template
-// rail+content with the compact five-item rail, context bar trackContext. ListTable tree of the library's locations
+// rail+content with the dense six-item rail, context bar trackContext. ListTable tree of the library's locations
 // (virtualised, 9 rows); push on a folder expands / collapses, push on a file loads it onto the selected track (inline
 // progress, never blocking, UID-686); SHIFT + turn jumps folder to folder (LIB-017); PREVIEW on plays the focused file
 // (UI-313); the assigned file is accent with ✓; USB marks removable files; UNLOAD acts at once with a toast, undoable
-// (UID-683). FILTER TYPE = TEXT opens the search dialog.
+// (UID-683); DELETE (alert-coloured) removes the focused file after a confirmation. FILTER TYPE = TEXT opens the
+// search dialog. BACK goes up a folder (closes the focused row's folder, or the open folder under the focus; a search
+// goes back to FOLDER) and leaves the screen only from the closed roots. Entering resumes the tree as it was left.
 // The compact rail is the shell's; every item runs this screen's action (RailOwner: FILTER TYPE list, PREVIEW,
-// SETTING popup, ASSIGNED SAMPLE, UNLOAD) and its state (value, on, disabled).
+// SETTING popup, ASSIGNED SAMPLE, UNLOAD, DELETE) and its state (value, on, disabled).
 // v1 drove the library itself (m1::BrowseSource, async lists); here the domain's library adapter keeps the tree in the
 // "browse" view (BrowseView.h) and the screen asks with UiCommands (browse/Commands.md).
 // The browse.* preferences (FILTER TYPE, SORT, PREVIEW, PREVIEW VOLUME, LOAD TO; INFO read-only) have no catalogue
@@ -113,16 +115,16 @@ const std::array<ColumnSpec, kSettings> kColumns = {{
     column("INFO", ColumnSpec::Kind::Continuous, 86400, &formatLength),
 }};
 
-constexpr int kRailFilter = 0, kRailPreview = 1, kRailSetting = 2, kRailAssigned = 3, kRailUnload = 4;
+constexpr int kRailFilter = 0, kRailPreview = 1, kRailSetting = 2, kRailAssigned = 3, kRailUnload = 4, kRailDelete = 5;
 
-class BrowseBody final : public Widget, public RailOwner, public StripOwner
+class BrowseBody final : public Widget, public RailOwner, public StripOwner, public LeaveGuard
 {
 public:
     explicit BrowseBody(const BodyArgs& a) : host_(a.host)
     {
         settings_ = kSettingDefaults;
         if (host_ != nullptr)
-            host_->command({"browse.open", host_->state().selectedTrack - 1, 0, 0}); // the roots, LIB-018 on entry
+            host_->command({"browse.resume", host_->state().selectedTrack - 1, 0, 0}); // as left (LIB-018 at first)
     }
     ~BrowseBody() override
     {
@@ -233,6 +235,10 @@ public:
         case kRailUnload:
             st.disabled = empty;
             break;
+        case kRailDelete:
+            st.destructive = true;
+            st.disabled = ! deletable(focus_);
+            break;
         default:
             break;
         }
@@ -264,6 +270,9 @@ public:
         return true;
     }
 
+    // --- LeaveGuard: BACK goes up a folder before it leaves ---
+    bool mayLeave(std::string_view target) override { return ! target.empty() || host_ == nullptr || ! goUp(); }
+
 private:
     static constexpr TreeRowModel kUnavailable {0, TreeRowModel::Kind::Message, "Library not available", {}, {},
                                                 false, false, true};
@@ -284,6 +293,12 @@ private:
         const auto* v = view();
         return v != nullptr && i >= 0 && i < static_cast<int>(v->info.size()) &&
                v->info[static_cast<std::size_t>(i)].loadable;
+    }
+    bool deletable(int i) const noexcept
+    {
+        const auto* v = view();
+        return v != nullptr && i >= 0 && i < static_cast<int>(v->info.size()) &&
+               v->info[static_cast<std::size_t>(i)].deletable;
     }
     float info() const noexcept
     {
@@ -362,6 +377,33 @@ private:
                             static_cast<int>(std::lround(setting(kLoadTo)))});
     }
 
+    // BACK: a search goes back to FOLDER; an open folder under the focus closes; a row inside a folder closes that
+    // folder and focuses it. False: at the roots with nothing to close (BACK leaves).
+    bool goUp()
+    {
+        sync();
+        if (filterText())
+        {
+            setSetting(kFilterType, 0);
+            return true;
+        }
+        if (focus_ < 0 || focus_ >= rowCount())
+            return false;
+        const auto rows = view()->rows;
+        const int level = rows[static_cast<std::size_t>(focus_)].level;
+        int folder = focus_; // an open folder under the focus (just opened): that one
+        if (rows[static_cast<std::size_t>(focus_)].kind != TreeRowModel::Kind::OpenFolder)
+        {
+            if (level == 0)
+                return false;
+            while (folder > 0 && rows[static_cast<std::size_t>(folder)].level >= level)
+                --folder;
+        }
+        host_->command({"browse.toggle", folder, static_cast<int>(std::lround(setting(kSort))), 0});
+        setFocus(folder);
+        return true;
+    }
+
     void railAction(int i)
     {
         const auto* v = view();
@@ -388,6 +430,10 @@ private:
                 host_->showToast("Unloaded");
             }
             break;
+        case kRailDelete: // DELETE: the app asks first (DELETE SAMPLE)
+            if (deletable(focus_))
+                host_->command({"browse.delete", focus_, 0, 0});
+            break;
         default:
             break;
         }
@@ -409,7 +455,8 @@ constexpr RailItemSpec kBrowseRail[] = {{RailItemSpec::Kind::Option, "FILTER TYP
                                         {RailItemSpec::Kind::Toggle, "PREVIEW"},
                                         {RailItemSpec::Kind::Button, "SETTING"},
                                         {RailItemSpec::Kind::Button, "ASSIGNED SAMPLE"},
-                                        {RailItemSpec::Kind::Button, "UNLOAD"}};
+                                        {RailItemSpec::Kind::Button, "UNLOAD"},
+                                        {RailItemSpec::Kind::Button, "DELETE"}};
 } // namespace
 
 void registerBrowse(ScreenRegistry& screens, BodyRegistry& bodies)

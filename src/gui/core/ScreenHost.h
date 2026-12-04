@@ -87,6 +87,8 @@ public:
     // Popups and feedback (v1 ShellApi; popups-and-feedback.md). open(id) also presents a registered popup. The
     // defaults show nothing (a host without a popup stack); the Shell implements them.
     virtual void showList(ListRequest) {}
+    // Open the parameter's custom picker or list its enum values in the current track scope.
+    virtual void showOptionList(std::string_view key) { open(key); }
     virtual void showSetting(SettingRequest) {}
     virtual void showGrid(GridRequest) {}
     virtual void showMessage(MessageRequest) {}

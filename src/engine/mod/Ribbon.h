@@ -31,9 +31,8 @@
 //     (first hit one interval later; the pad hit itself is the first note). A rate change applies from the last hit.
 //     A pad newly held skips repeats within half an interval of its own hit (no flam).
 //   - Running with REPEAT engaged (touched or latched), a pad press is quantised (quantizePadHits): it does not sound
-//     itself, its first note is the next grid line after where the press was heard — or the line just before it when
-//     the press was heard at most kLateMs (≤ 1/4 interval) late, or a line the render had already passed: that note
-//     plays at once and is recorded on its line. A press lifted before its line still plays that one note.
+//     itself, never at once and never late: its first note is the next grid line the render has not reached yet,
+//     on that line's frame. A press lifted before its line still plays that one note.
 //     Velocity = the pad's last pressure (pressure 0 → 1), the hit's velocity until a pressure arrives (RIB-003).
 //     A repeat replays the last pad hit of its track: its scale note (SCALE pad mode: the hit's semitones) and, in
 //     the track source, its slice (SLICE pad mode). With REC armed the sequencer records the repeats (RIB-008, ours).
@@ -108,7 +107,7 @@ public:
         router.takePending([&](const notes::NoteEvent& e) {
             if (e.source != notes::NoteSource::Pad || e.kind != notes::NoteKind::On || e.track >= kTracks)
                 return false;
-            deferPress(ctx, e);
+            deferPress(e);
             return true;
         });
     }
@@ -177,9 +176,8 @@ private:
     std::uint16_t repeatTargets() const noexcept;
     void changed() noexcept { dirty_ = true; }
     bool quantizing(const BlockContext&) const noexcept;
-    void deferPress(const BlockContext&, const notes::NoteEvent&) noexcept;
+    void deferPress(const notes::NoteEvent&) noexcept;
     double gridAfter(double ppq, double quarters) const noexcept;  // the first grid line ≥ ppq
-    double gridBefore(double ppq, double quarters) const noexcept; // the last grid line ≤ ppq
     void releaseAll() noexcept; // HOLD off / mode change: nothing latched, nothing sticky
 
     static constexpr params::ParamId pitchId_ = params::ParamId::PlaybackPitch;
@@ -217,8 +215,6 @@ private:
     double boundaryPpq_ = 0.0;
     double lastQuarters_ = 1.0;         // the rate of the last engaged block (a deferred press after the release)
     std::uint16_t deferred_ = 0;        // quantised presses whose first note is still to come
-    std::uint16_t catchUp_ = 0;         // …on a line before this block: they play at once
-    std::array<double, kTracks> catchUpPpq_ {};
     // The SLICE pad's slice of a quantised press (its lock bank lasts two blocks): the track's repeats carry it.
     static constexpr int kSliceSlot = static_cast<int>(model::LockSlot::Slice);
     std::array<std::array<float, model::kLockSlotCount>, kTracks> sliceValues_ {};

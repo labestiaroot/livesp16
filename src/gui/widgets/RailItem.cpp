@@ -9,7 +9,7 @@ namespace gui
 {
 RectF RailItem::bounds() const noexcept
 {
-    return layout::railItem(index_, compact_, width_);
+    return layout::railItemOf(index_, count_, width_);
 }
 
 void RailItem::build(DrawList& dl, const UiContext& ctx) const
@@ -20,7 +20,9 @@ void RailItem::build(DrawList& dl, const UiContext& ctx) const
     switch (spec_->kind)
     {
     case RailItemSpec::Kind::Button:
-        Button::draw(dl, ctx, r, {spec_->label, ButtonStyle::Plain, state_.disabled, state_.pressed, state_.focused});
+        Button::draw(dl, ctx, r,
+                     {spec_->label, state_.destructive ? ButtonStyle::Destructive : ButtonStyle::Plain, state_.disabled,
+                      state_.pressed, state_.focused});
         break;
     case RailItemSpec::Kind::Toggle:
         Toggle::draw(dl, ctx, r,

@@ -93,6 +93,7 @@ public:
     void showToast(std::string_view text) override;
     Toast* showToast(ToastRequest) override;
     void showList(ListRequest) override;
+    void showOptionList(std::string_view key) override;
     void showSetting(SettingRequest) override;
     void showGrid(GridRequest) override;
     void showMessage(MessageRequest) override;
@@ -165,6 +166,7 @@ private:
     StripOwner* stripOwner_ = nullptr;
     LeaveGuard* leaveGuard_ = nullptr;
     PresetOwner* presetOwner_ = nullptr;
+    SelectionKeeper* selectionKeeper_ = nullptr;
     PresetInfo presetInfo_{};                // the card's slot, read every frame
     std::string presetCaption_, presetName_; // what the card's views point at
 
@@ -192,7 +194,7 @@ private:
     FixedText<8> dspText_{}; // "37%", the status row's readout
     FixedText<20> drawnCpu_{};
     bool drawnCpuHigh_ = false;
-    std::array<std::array<char, 32>, layout::railCompactMax> railText_{};
+    std::array<std::array<char, 32>, layout::railDenseMax> railText_{};
     UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
 
     enum class TouchOwner : std::uint8_t

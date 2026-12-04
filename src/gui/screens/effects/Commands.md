@@ -14,7 +14,7 @@ Option values and knob values are parameters (`FxSlotView::options[i].key`, `col
 Popup ids opened:
 - PLUGIN's PRESETS — no id: `ScreenHost::showList(pluginPresetsList(host, source))` over the slot's source (`fx.plugin`'s `presets`), the PLUGIN tracks' PRESETS list (gui/screens/plugin/PluginPresets.h: SAVE PRESET…, the user presets, the bundled ones or INIT; a load is one undo step).
 - `fx.select` — the SELECT FX grid of the slot shown (the popup reads `ScreenHost::current().id`: `track.fx2` → FX2, `mixer.busFx` → the bus page, else FX1); its choice is the domain's SelectFxType (FX-041).
-- an option's key (e.g. the effect's TYPE parameter) — the list over that enum parameter (v1 openSelector: title = its label, rows = its labels, current ✓).
+- Ducker SOURCE opens the track list for the active insert. Other effect selectors open a list of the parameter’s labels with its current value focused.
 
 A PLUGIN slot's knobs are parameter keys too: `<slot>.plugin.c1` … `c6` (the plug-in's current page, slots 1–6) and `<slot>.plugin.mix`.
 
