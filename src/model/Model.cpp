@@ -43,12 +43,31 @@ bool Pattern::clearLock(int step, int track, LockSlot slot)
     return true;
 }
 
+namespace
+{
+int clampIndex(int value, int count) noexcept { return std::clamp(value, 0, count - 1); }
+} // namespace
+
 const SampleRef* Project::sample(std::string_view id) const noexcept
 {
     for (const auto& s : samples)
         if (s.id == id)
             return &s;
     return nullptr;
+}
+
+int Project::effectivePattern(int scene, int track) const noexcept
+{
+    const auto s = static_cast<std::size_t>(clampIndex(scene, base::kScenes));
+    const auto t = static_cast<std::size_t>(clampIndex(track, base::kTracks));
+    int p = settings.currentPattern;
+    switch (settings.patternScope)
+    {
+        case PatternScope::Global: p = settings.currentPattern; break;
+        case PatternScope::Scene: p = static_cast<int>(scenes[s].scenePattern); break;
+        case PatternScope::Track: p = static_cast<int>(scenes[s].trackPatterns[t]); break;
+    }
+    return clampIndex(p, base::kPatterns);
 }
 
 std::unique_ptr<Project> newProject()

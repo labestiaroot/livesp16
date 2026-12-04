@@ -28,6 +28,7 @@ struct ProjectSettings // ProjectData
     QuantizeUnit recQuantize = QuantizeUnit::Off; // freesp16 REC QUANTIZE
     bool padStartsSequence = false;
     int currentScene = 0, currentPattern = 0;
+    PatternScope patternScope = PatternScope::Global;
     Unknown unknown {};
     friend bool operator== (const ProjectSettings&, const ProjectSettings&) = default;
 };
@@ -129,6 +130,7 @@ struct Project
     friend bool operator== (const Project&, const Project&) = default;
 
     const SampleRef* sample(std::string_view id) const noexcept;
+    int effectivePattern(int scene, int track) const noexcept;
 };
 
 // A new project as the manual describes it: the header defaults plus the per-index ones (track n and scene n take

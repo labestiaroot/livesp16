@@ -120,4 +120,7 @@ inline constexpr int kLockSlotCount = static_cast<int>(LockSlot::Count_);
 
 // Pad, track and scene colours index a palette of this many (RED … ROSE; the UI shows #01 … #16).
 inline constexpr int kPaletteColours = 16; // lint-ok: the palette's size, not the track count
+
+// Active pattern selection scope (PR-TWL-01). Stored by number in the native format: append values, never renumber.
+enum class PatternScope : std::uint8_t { Global, Scene, Track };
 } // namespace model

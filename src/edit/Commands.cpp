@@ -130,6 +130,216 @@ bool SetStepLock::absorbs(const Command& newer) const
 
 void SetStepLock::collectChanges(ChangeSet& changes) const { changes.add(stepChange(Structure::Locks, at_)); }
 
+// ---- PR-TWL-01: 3-scope patterns & RackBus routing
+namespace
+{
+int clampScene(int scene) noexcept { return std::clamp(scene, 0, base::kScenes - 1); }
+int clampTrack(int track) noexcept { return std::clamp(track, 0, base::kTracks - 1); }
+int clampPattern(int pattern) noexcept { return std::clamp(pattern, 0, base::kPatterns - 1); }
+int clampBus(int bus) noexcept { return std::clamp(bus, 0, base::kRackBuses - 1); }
+
+model::RackBus clampRackBus(model::RackBus bus)
+{
+    bus.colour = std::clamp(bus.colour, -1, model::kPaletteColours - 1);
+    bus.volume = std::clamp(bus.volume, 0, 127);
+    bus.pan = std::clamp(bus.pan, -64, 64);
+    bus.sendA = std::clamp(bus.sendA, 0, 127);
+    bus.sendB = std::clamp(bus.sendB, 0, 127);
+    return bus;
+}
+
+SetPatternForScope::RoutingSnapshot captureRouting(const model::Project& p) noexcept
+{
+    SetPatternForScope::RoutingSnapshot snap;
+    snap.scope = p.settings.patternScope;
+    snap.currentPattern = p.settings.currentPattern;
+    for (int s = 0; s < base::kScenes; ++s)
+    {
+        const auto si = index(s);
+        snap.scenePatterns[si] = p.scenes[si].scenePattern;
+        snap.trackPatterns[si] = p.scenes[si].trackPatterns;
+    }
+    return snap;
+}
+} // namespace
+
+SetPatternForScope::SetPatternForScope(model::PatternScope scope, int scene, int track, int pattern,
+                                       Coalesce coalesce) noexcept
+    : Command(CommandKind::SetPatternForScope), scope_(scope), scene_(clampScene(scene)), track_(clampTrack(track)),
+      pattern_(clampPattern(pattern)), coalesce_(coalesce)
+{
+}
+
+SetPatternForScope::SetPatternForScope(model::PatternScope scope, int scene, int track, int pattern, Coalesce coalesce,
+                                       RoutingSnapshot restore) noexcept
+    : Command(CommandKind::SetPatternForScope), scope_(scope), scene_(clampScene(scene)), track_(clampTrack(track)),
+      pattern_(clampPattern(pattern)), coalesce_(coalesce), restore_(restore)
+{
+}
+
+std::string_view SetPatternForScope::label() const
+{
+    switch (scope_)
+    {
+        case model::PatternScope::Global: return "GLOBAL PATTERN";
+        case model::PatternScope::Scene: return "SCENE PATTERN";
+        case model::PatternScope::Track: return "TRACK PATTERN";
+    }
+    return "PATTERN";
+}
+
+void SetPatternForScope::apply(model::Project& project)
+{
+    if (restore_)
+    {
+        project.settings.patternScope = restore_->scope;
+        project.settings.currentPattern = restore_->currentPattern;
+        for (int s = 0; s < base::kScenes; ++s)
+        {
+            const auto si = index(s);
+            project.scenes[si].scenePattern = restore_->scenePatterns[si];
+            project.scenes[si].trackPatterns = restore_->trackPatterns[si];
+        }
+        return;
+    }
+    const auto pat = static_cast<std::uint8_t>(pattern_);
+    project.settings.patternScope = scope_;
+    switch (scope_)
+    {
+        case model::PatternScope::Global:
+            project.settings.currentPattern = pattern_;
+            for (auto& sc : project.scenes)
+            {
+                sc.scenePattern = pat;
+                sc.trackPatterns.fill(pat);
+            }
+            break;
+        case model::PatternScope::Scene:
+            project.scenes[index(scene_)].scenePattern = pat;
+            project.scenes[index(scene_)].trackPatterns.fill(pat);
+            break;
+        case model::PatternScope::Track:
+            project.scenes[index(scene_)].trackPatterns[index(track_)] = pat;
+            break;
+    }
+}
+
+std::unique_ptr<Command> SetPatternForScope::inverse(const model::Project& before) const
+{
+    return std::unique_ptr<Command>(
+        new SetPatternForScope(scope_, scene_, track_, pattern_, coalesce_, captureRouting(before)));
+}
+
+bool SetPatternForScope::absorbs(const Command& newer) const
+{
+    if (newer.kind() != CommandKind::SetPatternForScope || coalesce_ == Coalesce::No)
+        return false;
+    const auto& o = static_cast<const SetPatternForScope&>(newer);
+    if (o.coalesce_ != Coalesce::Yes || o.scope_ != scope_)
+        return false;
+    switch (scope_)
+    {
+        case model::PatternScope::Global: return true;
+        case model::PatternScope::Scene: return o.scene_ == scene_;
+        case model::PatternScope::Track: return o.scene_ == scene_ && o.track_ == track_;
+    }
+    return false;
+}
+
+void SetPatternForScope::collectChanges(ChangeSet& changes) const
+{
+    const base::PatternIndex pat {pattern_};
+    changes.add(StructuralChange {Structure::Pattern, base::Scope::project(), pat});
+    switch (scope_)
+    {
+        case model::PatternScope::Global:
+            for (int s = 0; s < base::kScenes; ++s)
+                changes.add(StructuralChange {Structure::Pattern, base::Scope::ofScene(base::SceneIndex {s}), pat});
+            break;
+        case model::PatternScope::Scene:
+            changes.add(StructuralChange {Structure::Pattern, base::Scope::ofScene(base::SceneIndex {scene_}), pat});
+            break;
+        case model::PatternScope::Track:
+            changes.add(StructuralChange {
+                Structure::Pattern, base::Scope::ofTrack(base::SceneIndex {scene_}, base::TrackIndex {track_}), pat});
+            break;
+    }
+}
+
+SetTrackRackBus::SetTrackRackBus(int scene, int track, int rackBus, Coalesce coalesce) noexcept
+    : Command(CommandKind::SetTrackRackBus), scene_(clampScene(scene)), track_(clampTrack(track)),
+      rackBus_(std::clamp(rackBus, -1, base::kRackBuses - 1)), coalesce_(coalesce)
+{
+}
+
+SetTrackRackBus::SetTrackRackBus(int scene, int track, std::int8_t rawRackBus, Coalesce coalesce, bool raw) noexcept
+    : Command(CommandKind::SetTrackRackBus), scene_(clampScene(scene)), track_(clampTrack(track)),
+      rackBus_(static_cast<int>(rawRackBus)), coalesce_(coalesce), raw_(raw)
+{
+}
+
+void SetTrackRackBus::apply(model::Project& project)
+{
+    const int v = raw_ ? rackBus_ : std::clamp(rackBus_, -1, base::kRackBuses - 1);
+    project.scenes[index(scene_)].tracks[index(track_)].rackBus = static_cast<std::int8_t>(v);
+}
+
+std::unique_ptr<Command> SetTrackRackBus::inverse(const model::Project& before) const
+{
+    const std::int8_t old = before.scenes[index(scene_)].tracks[index(track_)].rackBus;
+    return std::unique_ptr<Command>(new SetTrackRackBus(scene_, track_, old, coalesce_, true));
+}
+
+bool SetTrackRackBus::absorbs(const Command& newer) const
+{
+    if (newer.kind() != CommandKind::SetTrackRackBus || coalesce_ == Coalesce::No)
+        return false;
+    const auto& o = static_cast<const SetTrackRackBus&>(newer);
+    return o.coalesce_ == Coalesce::Yes && o.scene_ == scene_ && o.track_ == track_;
+}
+
+void SetTrackRackBus::collectChanges(ChangeSet& changes) const
+{
+    changes.add(StructuralChange {
+        Structure::Track, base::Scope::ofTrack(base::SceneIndex {scene_}, base::TrackIndex {track_}), {}});
+}
+
+SetRackBus::SetRackBus(int scene, int bus, model::RackBus value, Coalesce coalesce)
+    : Command(CommandKind::SetRackBus), scene_(clampScene(scene)), bus_(clampBus(bus)),
+      value_(clampRackBus(std::move(value))), coalesce_(coalesce)
+{
+}
+
+SetRackBus::SetRackBus(int scene, int bus, model::RackBus value, Coalesce coalesce, bool raw)
+    : Command(CommandKind::SetRackBus), scene_(clampScene(scene)), bus_(clampBus(bus)), value_(std::move(value)),
+      coalesce_(coalesce), raw_(raw)
+{
+}
+
+void SetRackBus::apply(model::Project& project)
+{
+    project.scenes[index(scene_)].rackBuses[index(bus_)] = raw_ ? value_ : clampRackBus(value_);
+}
+
+std::unique_ptr<Command> SetRackBus::inverse(const model::Project& before) const
+{
+    return std::unique_ptr<Command>(
+        new SetRackBus(scene_, bus_, before.scenes[index(scene_)].rackBuses[index(bus_)], coalesce_, true));
+}
+
+bool SetRackBus::absorbs(const Command& newer) const
+{
+    if (newer.kind() != CommandKind::SetRackBus || coalesce_ == Coalesce::No)
+        return false;
+    const auto& o = static_cast<const SetRackBus&>(newer);
+    return o.coalesce_ == Coalesce::Yes && o.scene_ == scene_ && o.bus_ == bus_;
+}
+
+void SetRackBus::collectChanges(ChangeSet& changes) const
+{
+    changes.add(StructuralChange {Structure::Scene, base::Scope::ofScene(base::SceneIndex {scene_}), {}});
+}
+
 // ---- exchange slots
 ExchangeSlot<model::Scene> sceneSlot(base::SceneIndex scene) noexcept
 {
