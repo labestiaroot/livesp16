@@ -10,6 +10,10 @@ namespace engine
 inline constexpr int kBlockFrames = base::kBlockFrames;
 inline constexpr int kTracks = base::kTracks;
 inline constexpr int kScenes = base::kScenes;
+inline constexpr int kRackBuses = base::kRackBuses;
+inline constexpr int kGlobalVoices = base::kGlobalVoices;
+inline constexpr float kIdleSleepThreshold = base::kIdleSleepThreshold;
+inline constexpr int kIdleSleepHoldBlocks = base::kIdleSleepHoldBlocks;
 
 struct alignas(16) StereoBlock
 {

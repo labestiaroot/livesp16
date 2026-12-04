@@ -45,6 +45,7 @@ void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB)
 {
     if (maskB == 0 || ! hasWorker() || stop_.load(std::memory_order_relaxed))
     {
+        ++skipped_;
         job(ctx, maskA | maskB);
         return;
     }

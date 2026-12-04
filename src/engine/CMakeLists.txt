@@ -53,6 +53,7 @@ app_module(engine
         taps/SamplingStage.cpp
         taps/Threshold.cpp
         transport/Transport.cpp
+        voice/GlobalVoicePool.cpp
         voice/InterpKernels.cpp
         voice/Interpolators.cpp
         voice/PlaybackParams.cpp

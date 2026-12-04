@@ -16,6 +16,11 @@ struct BlockBuffers
 {
     std::array<StereoBlock, kTracks> track {}; // step 9: one block per track (post-fader after the mixer)
     std::uint32_t activeTracks = 0;            // bit t = track t produced audio this block
+    std::array<StereoBlock, base::kRackBuses> rackBus {};
+    std::uint16_t activeScenesMask = 0;
+    std::array<std::uint16_t, base::kScenes> activeTracksMask {};
+    std::uint16_t activeRacksMask = 0;
+    std::array<std::uint8_t, base::kTracks> activeTrackPattern {};
     StereoBlock mainBus {}, sendBus {}, aux {}, master {};
     bool sendActive = false, auxActive = false;
     // Step 1: this block's engine input channels (model/InputCodes.h order, one block late; null = absent). The input
@@ -41,6 +46,7 @@ struct BlockBuffers
         } boundary;
         bool preCount = false;               // recording pre-count running (the transport plays no pattern)
         bool sceneChanged = false;           // the scene changed at the start or at the boundary of this block
+        std::array<std::uint8_t, base::kTracks> activeTrackPattern {};
     } timing;
 };
 } // namespace engine
