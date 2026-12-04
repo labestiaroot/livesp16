@@ -240,6 +240,7 @@ struct Track
     bool thruBypass = false;
     bool motionRec = false;
     OutputAssign output = OutputAssign::Master; // TrackRoutingData.assignableOutCh
+    std::int8_t rackBus = -1;                   // -1 = direct output, 0..kRackBuses-1 = routed to rackBuses[rackBus]
     Playback playback {};
     AmpEnvelope ampEnv {};
     SequencerSettings seq {};
