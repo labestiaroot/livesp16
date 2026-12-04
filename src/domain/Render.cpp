@@ -30,6 +30,18 @@ namespace eb = engine::bridge;
 
 std::size_t at(int i) noexcept { return static_cast<std::size_t>(i); }
 
+engine::OutPort toOutPort(OutputBus bus) noexcept
+{
+    switch (bus)
+    {
+    case OutputBus::Main: return engine::OutPort::Main;
+    case OutputBus::Out34: return engine::OutPort::Out34;
+    case OutputBus::Out56: return engine::OutPort::Out56;
+    case OutputBus::Out78: return engine::OutPort::Out78;
+    }
+    return engine::OutPort::Main;
+}
+
 constexpr float kSilence = 3.1622776e-5f; // −90 dBFS
 constexpr double kNormalizeTarget = 0.8912509381337456; // −1 dBFS (REN-011)
 constexpr int kSettleBlocks = 16; // the project's messages (≤ 512 a block) and sample swaps are in before PLAY
@@ -65,7 +77,10 @@ std::unique_ptr<model::Project> prepared(const model::Project& source, const Job
             tr.solo = false;
             tr.mute = t != keep;
             if (t == keep)
-                tr.send.amount = 0; // no send FX on a direct output
+            {
+                tr.send.amount = 0;                      // no send FX on a direct output
+                tr.output = model::OutputAssign::Master; // single-track stems always tap on Main
+            }
         }
         for (auto& pat : scene.patterns)
             for (int t = 0; t < base::kTracks; ++t)
@@ -166,7 +181,10 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     auto& r = *rig_;
     r.project = prepared(project, job);
     r.engine = std::make_unique<Engine>();
-    r.engine->prepare(engine::EngineConfig {});
+    engine::EngineConfig cfg;
+    cfg.topology.outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Out34) |
+                           engine::bit(engine::OutPort::Out56) | engine::bit(engine::OutPort::Out78);
+    r.engine->prepare(cfg);
     r.bridge = std::make_unique<eb::EngineBridge>(*r.engine);
     r.sync = std::make_unique<EngineSync>(*r.bridge, r.engine->fx());
     r.bufs.assign(Engine::kOutputs, std::vector<float>(engine::kBlockFrames, 0.0f));
@@ -309,8 +327,10 @@ bool OfflineRender::step(int blocks)
         r.block();
         if ((frames_ / engine::kBlockFrames) % 16 == 0) // lint-ok: collect every 16 blocks, not a count
             r.bridge->collect();
-        const auto& l = r.bufs[at(2 * static_cast<int>(engine::OutPort::Main))];
-        const auto& rr = r.bufs[at(2 * static_cast<int>(engine::OutPort::Main) + 1)];
+        const int port =
+            static_cast<int>(job_.source == Source::Track ? engine::OutPort::Main : toOutPort(job_.outputBus));
+        const auto& l = r.bufs[at(2 * port)];
+        const auto& rr = r.bufs[at(2 * port + 1)];
         out_.left.insert(out_.left.end(), l.begin(), l.end());
         out_.right.insert(out_.right.end(), rr.begin(), rr.end());
         frames_ += engine::kBlockFrames;
@@ -482,6 +502,16 @@ std::filesystem::path fileFor(const std::filesystem::path& dir, std::string_view
     else
         std::snprintf(buf, sizeof buf, "_%02d_%02d", job.scene + 1, job.pattern + 1);
     stem += buf;
+    if (job.source != Source::Track)
+    {
+        switch (job.outputBus)
+        {
+        case OutputBus::Main: break;
+        case OutputBus::Out34: stem += "_OUT34"; break;
+        case OutputBus::Out56: stem += "_OUT56"; break;
+        case OutputBus::Out78: stem += "_OUT78"; break;
+        }
+    }
     std::error_code ec;
     for (int n = 1;; ++n)
     {

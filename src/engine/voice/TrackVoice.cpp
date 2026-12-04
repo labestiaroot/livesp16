@@ -29,6 +29,7 @@ void zero(float* const out[2], int n) noexcept
 
 TrackVoice::~TrackVoice()
 {
+    scrubber_.deactivate();
     endHead(main_);
     endHead(tail_);
     endHead(cut_);
@@ -48,6 +49,7 @@ void TrackVoice::prepare(double sampleRate, int maxBlock)
     ended_ = false;
     mod_.fill(0.0f);
     stretch_.prepare();
+    scrubber_.prepare(engineRate_);
     playMode_ = StretchMode::Off;
     deferred_ = false;
 }
@@ -189,6 +191,7 @@ void TrackVoice::handOffToTail(float gainScale) noexcept
 {
     if (! main_.active)
         return;
+    scrubber_.deactivate();
     if (stretch_.active()) // the stretcher stays with the voice; its next 2 ms go to the stretch tail
     {
         const int left = main_.fadeLeft;
@@ -222,6 +225,7 @@ void TrackVoice::apply(const Event& e) noexcept
 {
     if (e.kind == Event::Stop)
     {
+        scrubber_.deactivate();
         fadeHead(main_, e.fadeFrames);
         deferred_ = false;
         return;
@@ -257,6 +261,35 @@ void TrackVoice::apply(const Event& e) noexcept
     beginHead(main_, sample_, note_.region, step, quality_);
 }
 
+void TrackVoice::setScratch(bool active, float pos01, bool contact, bool hold, bool direct) noexcept
+{
+    if (active && main_.active && main_.buf != nullptr)
+    {
+        if (! scrubber_.active())
+        {
+            const Region r = note_.region.clamp(main_.buf->frames);
+            scrubber_.reset(static_cast<double>(main_.position()), static_cast<double>(r.start),
+                            static_cast<double>(r.end()), main_.loop);
+        }
+        else
+        {
+            scrubber_.setLoop(main_.loop);
+        }
+        scrubber_.updateStrip(pos01, contact, hold,
+                              direct ? dsp::stretch::ScrubLaw::Direct : dsp::stretch::ScrubLaw::Velocity);
+        return;
+    }
+    if (scrubber_.active())
+    {
+        if (main_.active)
+        {
+            const Fixed posFx = kernels::toFixed(scrubber_.positionFrames());
+            main_.d = main_.dir > 0 ? posFx : -posFx;
+        }
+        scrubber_.deactivate();
+    }
+}
+
 void TrackVoice::renderRange(float* const dst[2], float* const tail[2], int from, int to) noexcept
 {
     const int n = to - from;
@@ -267,14 +300,23 @@ void TrackVoice::renderRange(float* const dst[2], float* const tail[2], int from
     if (main_.active)
     {
         const int m = main_.fadeLeft > 0 && main_.fadeLeft < n ? main_.fadeLeft : n;
-        const bool stretched = stretch_.active();
+        const bool scratching = scrubber_.active() && main_.buf != nullptr;
+        const bool stretched = ! scratching && stretch_.active();
         bool drained = false;
-        if (stretched) // the head feeds the stretcher; the region ends when its output has played out
+        if (scratching)
+        {
+            scrubber_.render(*main_.buf, d[0], d[1], m);
+            const Fixed posFx = kernels::toFixed(scrubber_.positionFrames());
+            main_.d = main_.dir > 0 ? posFx : -posFx;
+        }
+        else if (stretched) // the head feeds the stretcher; the region ends when its output has played out
             drained = stretch_.render(main_, d, m, scratchB);
         else
             renderHead(main_, d, m, scratchB); // a fade ending inside the range: applyGain zeroes the rest
         applyGain(main_, d, n);
-        if (main_.active && (stretched ? drained : main_.finished))
+        if (! main_.active && scratching)
+            scrubber_.deactivate();
+        if (main_.active && ! scratching && (stretched ? drained : main_.finished))
         {
             ended_ = true;
             endHead(main_);
@@ -283,7 +325,11 @@ void TrackVoice::renderRange(float* const dst[2], float* const tail[2], int from
             stretch_.end();
     }
     else
+    {
+        if (scrubber_.active())
+            scrubber_.deactivate();
         zero(d, n);
+    }
 
     float* t[2] = {tail[0] + from, tail[1] + from};
     float* s[2] = {scratchA_[0], scratchA_[1]};

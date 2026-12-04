@@ -611,9 +611,17 @@ void Engine::stepTracks() noexcept
     // tempo pair of every voice, and the priming budget handed out in track order before the parallel render.
     stretch_.beginBlock(voice::stretch::governorInput(fx_));
     const int scene = router_.scene();
+    const bool scratchMode = ribbon_.scratchActive();
+    const float scratchPos = ribbon_.scratchPos01();
+    const bool scratchContact = ribbon_.scratchContact();
+    const bool scratchHold = ribbon_.scratchHold();
+    const bool scratchDirect = ribbon_.scratchDirect();
+    const std::uint16_t scratchTargets = ribbon_.scratchTargets();
     for (int t = 0; t < kTracks; ++t)
     {
         auto& src = sources_.sample(t);
+        const bool scratch = scratchMode && ((scratchTargets & (1u << t)) != 0);
+        src.voice().setScratch(scratch, scratchPos, scratchContact, scratchHold, scratchDirect);
         src.voice().setTempo(ctx_.bpm, stretch_.sampleTempo(scene, t));
         src.voice().grantPrimes(stretch_.grantPrimes(src.masterTempoStarts()));
     }

@@ -13,12 +13,13 @@ namespace gui::screens
 // One batch (REN-001): MIX first, then the tracks in number order; one job each.
 struct RenderRequest
 {
-    bool mix = false;         // OUT1-2 MASTER: the pattern (or the song) with the send / master FX
-    bool arrangement = false; // RENDER MODE: the song instead of the current pattern (MIX only)
-    std::uint32_t tracks = 0; // bit t-1: track t through its insert FX on a direct output
-    int repeats = 1;          // 1, 2, 4, 8 (PATTERN)
-    int destination = 0;      // 0 LIBRARY, 1 EXTERNAL, 2 TO TRACK (one empty track per file, undoable)
-    int scene = 0, pattern = 0; // 0-based, the current ones
+    bool mix = false;            // OUT1-2 MASTER: the pattern (or the song) with the send / master FX
+    std::uint8_t mixOutputs = 0; // bit 0 = OUT1-2 MASTER, bit 1 = OUT3-4, bit 2 = OUT5-6, bit 3 = OUT7-8
+    bool arrangement = false;    // RENDER MODE: the song instead of the current pattern (MIX only)
+    std::uint32_t tracks = 0;    // bit t-1: track t through its insert FX on a direct output
+    int repeats = 1;             // 1, 2, 4, 8 (PATTERN)
+    int destination = 0;         // 0 LIBRARY, 1 EXTERNAL, 2 TO TRACK (one empty track per file, undoable)
+    int scene = 0, pattern = 0;  // 0-based, the current ones
 };
 
 struct RenderStatus
@@ -45,6 +46,8 @@ public:
     virtual const RenderStatus& status() const = 0;
     // Where the files go, for the summary ("Library / RenderedAudio", a volume name).
     virtual std::string_view destinationName(bool external) const = 0;
+    // Bitmask of stereo mix outputs available to render (bits 0..3 = OUT1-2..OUT7-8).
+    virtual std::uint8_t availableMixOutputs() const noexcept { return 0x0Fu; }
 };
 
 // The "render" view (null host = rendering not available).

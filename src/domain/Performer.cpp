@@ -71,6 +71,17 @@ void Performer::nextStripMode() noexcept
         bridge_->control(ControlId::RibbonMode, static_cast<float>(stripMode_));
 }
 
+void Performer::toggleScratchMode() noexcept
+{
+    stripMode_ = static_cast<int>(
+        stripMode_ == static_cast<int>(model::ribbon::Mode::Scratch) ? model::ribbon::Mode::Pitch
+                                                                      : model::ribbon::Mode::Scratch);
+    stripHold_ = false;
+    stripLatched_ = -1;
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::RibbonMode, static_cast<float>(stripMode_));
+}
+
 void Performer::toggleStripHold() noexcept
 {
     stripHold_ = ! stripHold_;
@@ -120,6 +131,21 @@ void Performer::setStripRepeatPriority(int priority) noexcept
     stripRepeatPriority_ = v;
     if (bridge_ != nullptr)
         bridge_->control(ControlId::RibbonRepeatPriority, static_cast<float>(v));
+}
+
+void Performer::setStripScratchDirect(bool direct) noexcept
+{
+    const int v = direct ? 1 : 0;
+    if (v == stripScratchDirect_)
+        return;
+    stripScratchDirect_ = v;
+    if (bridge_ != nullptr)
+        bridge_->control(ControlId::RibbonScratchLaw, 0.0f, direct);
+}
+
+bool Performer::stripScratch() const noexcept
+{
+    return stripMode_ == static_cast<int>(model::ribbon::Mode::Scratch);
 }
 
 void Performer::setMainVolume(int value) noexcept

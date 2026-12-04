@@ -1,11 +1,13 @@
 #include "services/interop/sp16/Exporter.h"
 
+#include "model/SliceTable.h"
 #include "services/interop/sp16/StepMatrix.h"
 #include "services/interop/sp16/StockIR.h"
 #include "services/interop/sp16/StockNames.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -279,12 +281,58 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     sq.transpose = in.seq.transpose;
 
     auto& sl = out.slice ? *out.slice : out.slice.emplace();
-    if (! in.slices.grids.empty())
-        c.lost(path + kArrow + "SliceData.grids", std::to_string(in.slices.grids.size()) + " slice points", "",
-               "slice grid layout unknown", Doc);
-    if (! sl.grids)
-        sl.grids = Var::ofArray({});
-    sl.gridCount = in.slices.gridCount;
+    if (in.slices.grids.empty())
+    {
+        if (! sl.grids)
+            sl.grids = Var::ofArray({});
+        sl.gridCount = in.slices.gridCount;
+    }
+    else
+    {
+        const int n = std::clamp(in.slices.gridCount, 1, model::slice::kTableSlices);
+        const std::int64_t frames = in.playback.length;
+        std::vector<std::int64_t> boundaries;
+        boundaries.push_back(0);
+        if (n > 1 && frames > 0)
+        {
+            boundaries.resize(static_cast<std::size_t>(n));
+            for (int g = 1; g < n; ++g)
+                boundaries[static_cast<std::size_t>(g)] = static_cast<std::int64_t>(g) * frames / n;
+        }
+        for (std::size_t i = 0; i + 1 < in.slices.grids.size(); i += 2)
+        {
+            const std::int64_t tag = in.slices.grids[i];
+            const std::int64_t frame = in.slices.grids[i + 1];
+            if (tag >= 0 && tag < static_cast<std::int64_t>(boundaries.size()) && n > 1 && frames > 0)
+                boundaries[static_cast<std::size_t>(tag)] = frame;
+            else if (frame > 0)
+                boundaries.push_back(frame);
+        }
+        std::sort(boundaries.begin(), boundaries.end());
+        boundaries.erase(
+            std::remove_if(boundaries.begin(), boundaries.end(), [](std::int64_t f) { return f < 0; }),
+            boundaries.end());
+        boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
+        if (boundaries.empty() || boundaries.front() != 0)
+            boundaries.insert(boundaries.begin(), 0);
+        if (boundaries.size() > static_cast<std::size_t>(model::slice::kTableSlices))
+        {
+            c.approx(path + kArrow + "SliceData.grids", std::to_string(boundaries.size()) + " slice points",
+                     std::to_string(model::slice::kTableSlices) + " slice points",
+                     "clamped to the stock limit of 64 slices", Fw);
+            boundaries.resize(static_cast<std::size_t>(model::slice::kTableSlices));
+        }
+        const std::int64_t endFrame = std::max<std::int64_t>(frames, boundaries.back() + 1);
+        boundaries.push_back(endFrame);
+
+        std::vector<Var> arr;
+        arr.reserve(boundaries.size());
+        for (const std::int64_t f : boundaries)
+            arr.push_back(f <= std::numeric_limits<std::int32_t>::max() ? Var::ofInt(static_cast<std::int32_t>(f))
+                                                                        : Var::ofInt64(f));
+        sl.grids = Var::ofArray(std::move(arr));
+        sl.gridCount = in.slices.gridCount;
+    }
     sl.windowOffset = in.slices.windowOffset;
 
     auto& sc = out.scale ? *out.scale : out.scale.emplace();
@@ -666,15 +714,21 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
             rt.output[t] = std::string(*spelling(sc.tracks[t].output, kOutputs));
     }
 
-    // Arrangement: not exported (the record layout is not confirmed); a fresh file gets the default one.
-    if (! p.arrangement.sections.empty())
-        c.lost("Arrangement", std::to_string(p.arrangement.sections.size()) + " rows", "",
-               "the arranger is not exported: its stock record layout is not confirmed", Doc);
-    if (! out.arrangement)
+    if (p.arrangement.sections.size() > static_cast<std::size_t>(kSectionCount))
+        c.approx("Arrangement", std::to_string(p.arrangement.sections.size()) + " rows",
+                 std::to_string(kSectionCount) + " rows", "clamped to the stock limit of 999 rows", Fw);
     {
-        auto& a = out.arrangement.emplace();
-        a.length = 1;
-        const std::vector<SectionRecord> rec(static_cast<std::size_t>(kSectionCount));
+        std::vector<SectionRecord> rec(static_cast<std::size_t>(kSectionCount));
+        const int count = static_cast<int>(
+            std::min<std::size_t>(p.arrangement.sections.size(), static_cast<std::size_t>(kSectionCount)));
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& sec = p.arrangement.sections[static_cast<std::size_t>(i)];
+            rec[static_cast<std::size_t>(i)] =
+                SectionRecord::pack(sec.scene, sec.pattern, sec.repeats, sec.bpm ? static_cast<float>(*sec.bpm) : 0.0f);
+        }
+        auto& a = out.arrangement ? *out.arrangement : out.arrangement.emplace();
+        a.length = p.arrangement.sections.empty() ? 1 : count;
         a.sections = Var::ofBinary(encodeSections(rec));
     }
 
@@ -689,10 +743,12 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
                 item.target = asString ? Var::ofString("") : Var::ofInt(255);
             else if (asString)
                 item.target = Var::ofString(in.target);
+            else if (const auto id = lfoId(in.target, model::Track {}))
+                item.target = Var::ofInt(static_cast<std::int32_t>(*id));
             else
             {
                 c.lost("Ribbon › User " + std::to_string(u + 1) + " › Item " + std::to_string(k + 1) + ".target",
-                       in.target, "255", "the stock target id format is unknown", Ob);
+                       in.target, "255", "no stock target id known for it", Ob);
                 item.target = Var::ofInt(255);
             }
             item.top = in.top;

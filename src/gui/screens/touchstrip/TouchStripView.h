@@ -33,5 +33,7 @@ struct TouchStripView
     };
     std::vector<Target> targets;
     int selectedSet = 0, selectedPlace = 0;
+    bool scratchMode = false;
+    bool scrubDirect = false;
 };
 } // namespace gui::screens::touchstrip

@@ -1,6 +1,8 @@
 #include "services/interop/sp16/StepMatrix.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <string>
 
 namespace services::interop::sp16
@@ -187,6 +189,28 @@ Result<std::vector<StepRecord>> readSteps(std::span<const std::byte> blob, int v
     for (auto& r : out)
         checkValidity(r, &in);
     return out;
+}
+
+float SectionRecord::fixedBpm() const noexcept
+{
+    static_assert(sizeof(float) == sizeof(std::uint32_t));
+    const auto raw = static_cast<std::uint32_t>(b);
+    float f = 0.0f;
+    std::memcpy(&f, &raw, sizeof(f));
+    return std::isfinite(f) && f > 0.0f ? f : 0.0f;
+}
+
+SectionRecord SectionRecord::pack(int scene, int pattern, int repeats, float fixedBpm) noexcept
+{
+    static_assert(sizeof(float) == sizeof(std::uint32_t));
+    const auto sc = static_cast<std::uint32_t>(std::clamp(scene, 0, 15));
+    const auto pt = static_cast<std::uint32_t>(std::clamp(pattern, 0, 15));
+    const auto rp = static_cast<std::uint32_t>(std::clamp(repeats, 1, 99));
+    const std::uint32_t wordA = sc | (pt << 8) | (rp << 16);
+    std::uint32_t wordB = 0;
+    if (std::isfinite(fixedBpm) && fixedBpm > 0.0f)
+        std::memcpy(&wordB, &fixedBpm, sizeof(wordB));
+    return SectionRecord {static_cast<std::int32_t>(wordA), static_cast<std::int32_t>(wordB)};
 }
 
 Result<std::vector<SectionRecord>> decodeSections(std::span<const std::byte> blob)

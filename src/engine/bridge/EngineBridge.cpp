@@ -514,7 +514,13 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::FxQuirkProfile: e.fx().setQuirkProfile(static_cast<std::uint32_t>(v)); break;
         case ControlId::FxMeteredSlot: e.fx().setMeteredSlot(v); break;
         case ControlId::FxRestartLfos: e.fx().setRestartLfosOnPlay(m.flag); break;
-        case ControlId::RibbonMode: e.ribbon().setMode(static_cast<mod::RibbonMode>(v)); break;
+        case ControlId::RibbonMode:
+        {
+            constexpr int maxMode = static_cast<int>(mod::RibbonMode::Scratch);
+            const int clamped = v < 0 ? 0 : (v > maxMode ? maxMode : v);
+            e.ribbon().setMode(static_cast<mod::RibbonMode>(clamped));
+            break;
+        }
         case ControlId::RibbonHold: e.ribbon().setHold(m.flag); break;
         case ControlId::RibbonApplyTo: e.ribbon().setApplyTo(static_cast<mod::RibbonApplyTo>(v)); break;
         case ControlId::RibbonRepeatZones: e.ribbon().setRepeatZones(static_cast<mod::RibbonRepeatZones>(v)); break;
@@ -532,6 +538,7 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
             e.ribbon().setItem(m.a, m.b, item);
             break;
         }
+        case ControlId::RibbonScratchLaw: e.ribbon().setScratchLaw(m.flag); break;
         case ControlId::SamplingSource: smp.setSource(v); break;
         case ControlId::SamplingThreshold: smp.setThreshold(v); break;
         case ControlId::SamplingLength: smp.setLengthBars(v); break;

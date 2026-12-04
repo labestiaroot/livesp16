@@ -44,7 +44,7 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     m.sceneMode = km == KeyMode::Scene || km == KeyMode::ScenePatterns;
     m.patternMode = km == KeyMode::Pattern || km == KeyMode::Length;
     m.hold = perf_.stripHold();
-    m.stripMode = static_cast<StripMode>(perf_.stripMode());
+    m.stripMode = static_cast<StripMode>(std::clamp(perf_.stripMode(), 0, static_cast<int>(StripMode::Scratch)));
     m.afsActive = feed.afsActive;
     m.over = feed.afsOver;
     modeLamps(m, f);

@@ -899,7 +899,19 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
                             else
                                 c.lost(path + ".target", describe(*t), "unknown parameter", As);
                         }
-                        else if (const auto i = asInt(*t); ! (i && *i == 255))
+                        else if (const auto i = asInt(*t))
+                        {
+                            if (*i != 255)
+                            {
+                                if (const auto target = lfoTarget(*i);
+                                    target && ! target->key.empty() && params::find(target->key) != nullptr)
+                                    out.target = target->key;
+                                else
+                                    c.lost(path + ".target", describe(*t),
+                                           "target id format unknown (kept in the source)", Ob);
+                            }
+                        }
+                        else
                             c.lost(path + ".target", describe(*t), "target id format unknown (kept in the source)", Ob);
                     }
                     c.number(item->top, out.top, 0.0, 1.0, path + ".topValue", Doc);
@@ -934,16 +946,39 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
     port(in.midiOut, p.midi.output, "MIDI › Output");
     if (const auto& a = in.arrangement)
     {
-        bool allDefault = true;
         if (a->sections)
         {
-            const auto rec = decodeSections(a->sections->bin);
-            allDefault = rec.ok() && std::all_of(rec.value().begin(), rec.value().end(),
-                                                 [](const SectionRecord& s) { return s.isDefault(); });
+            const auto decoded = decodeSections(a->sections->bin);
+            if (! decoded)
+                c.lost("Arrangement.Sections", describe(*a->sections), "invalid sections blob (kept in the source)", Fw);
+            else
+            {
+                const auto& rec = decoded.value();
+                const int len = a->length
+                                    ? std::clamp<int>(static_cast<int>(*a->length), 0,
+                                                      static_cast<int>(std::min<std::size_t>(rec.size(),
+                                                                                             base::kArrangerRows)))
+                                    : 0;
+                const bool allDefault =
+                    std::all_of(rec.begin(), rec.end(), [](const SectionRecord& s) { return s.isDefault(); });
+                if (! (allDefault && len <= 1 && ! p.settings.playArrangement))
+                {
+                    const auto& tempo = params::spec(params::ParamId::ProjectTempo);
+                    p.arrangement.sections.reserve(static_cast<std::size_t>(len));
+                    for (int i = 0; i < len; ++i)
+                    {
+                        const auto& r = rec[static_cast<std::size_t>(i)];
+                        model::Section sec;
+                        sec.scene = std::clamp(r.scene(), 0, base::kScenes - 1);
+                        sec.pattern = std::clamp(r.pattern(), 0, base::kPatterns - 1);
+                        sec.repeats = std::clamp(r.repeats(), 1, 99);
+                        if (const float bpm = r.fixedBpm(); bpm > 0.0f)
+                            sec.bpm = std::clamp(static_cast<double>(bpm), tempo.minValue, tempo.maxValue);
+                        p.arrangement.sections.push_back(std::move(sec));
+                    }
+                }
+            }
         }
-        if (! allDefault)
-            c.lost("Arrangement.Sections", describe(*a->sections),
-                   "arrangement not imported: its record layout is not confirmed (kept in the source)", Doc);
     }
 }
 } // namespace

@@ -152,6 +152,19 @@ public:
     std::uint64_t droppedHits() const noexcept { return dropped_; }
     std::uint64_t matrixRefusals() const noexcept { return refused_; } // set() refused (no free destination slot)
 
+    // ---- SCRATCH mode (C28) ----
+    bool scratchActive() const noexcept { return mode_ == Mode::Scratch && effectivePosition() >= 0; }
+    float scratchPos01() const noexcept
+    {
+        const int p = effectivePosition();
+        return p >= 0 ? static_cast<float>(p) / 127.0f : 0.0f;
+    }
+    bool scratchContact() const noexcept { return contact_; }
+    bool scratchHold() const noexcept { return hold_; }
+    std::uint16_t scratchTargets() const noexcept { return mode_ == Mode::Scratch ? targets_ : 0; }
+    void setScratchLaw(bool direct) noexcept { scratchDirect_ = direct; }
+    bool scratchDirect() const noexcept { return scratchDirect_; }
+
 private:
     struct Out
     {
@@ -176,7 +189,7 @@ private:
     ApplyTo applyTo_ = ApplyTo::HeldPads;
     RepeatZones repeatZones_ = RepeatZones::Four;
     RepeatPriority repeatPriority_ = RepeatPriority::HeldFirst;
-    bool hold_ = false, contact_ = false, latched_ = false;
+    bool hold_ = false, contact_ = false, latched_ = false, scratchDirect_ = false;
     int position_ = model::ribbon::kCentre, latchedPosition_ = model::ribbon::kCentre;
     int bottomCents_ = -200, topCents_ = 200;
     std::array<std::array<UserItem, model::ribbon::kUserItems>, model::ribbon::kUserSets> items_ {};

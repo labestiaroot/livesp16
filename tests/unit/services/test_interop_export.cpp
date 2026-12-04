@@ -247,7 +247,7 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
     pat.cells[2][0] = {model::Trig::Full, 80, 3, 0};
     pat.setLock({0, 2, LockSlot::Loop, 1.0, model::LockChange::Revert}); // LOOP has no stock slot
     pat.setLock({0, 2, LockSlot::Volume, 10.0, model::LockChange::Glide});
-    p->arrangement.sections.push_back({});
+    p->arrangement.sections.push_back({1, 0, 1, {}});
     p->midiLearn.push_back({});
 
     const auto e = exportOf(*p, nullptr);
@@ -257,7 +257,7 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
          {"no stock counterpart", "the stock has no track names", "freesp16's own effect", "a hosted CLAP effect",
           "the stock has 127 steps", "no stock destination id", "sample not on the stock disk",
           "no stock slot for this parameter", "value-change field", "per-step velocity", "freesp16's own step settings",
-          "the arranger is not exported", "MIDI learn"})
+          "MIDI learn"})
     {
         INFO(rule);
         CHECK(text.find(rule) != std::string::npos);
@@ -280,6 +280,7 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
     CHECK(m.patterns == n.patterns);
     CHECK(m.steps == n.steps);
     CHECK(m.locks == n.locks);
+    CHECK(again.project->arrangement.sections.size() == 1);
     CHECK_FALSE(again.report.exported);
 }
 

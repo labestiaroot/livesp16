@@ -3395,6 +3395,19 @@
       }
     }
   },
+  "arrangement": {
+    "sections": [
+      {
+        "scene": 1,
+        "bpm": 40
+      },
+      {
+        "scene": 3,
+        "bpm": 40
+      },
+      {}
+    ]
+  },
   "ribbon": {
     "user": {
       "1": {

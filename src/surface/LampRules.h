@@ -104,7 +104,7 @@ void apply(const LampFrame&, double nowMs, LampBrightness, hal::Panel&);
 // ---- rules ----
 
 enum class LampPadMode : std::uint8_t { Play, Track, Mute, Slice, Scale, Solo }; // Solo: MUTE held
-enum class StripMode : std::uint8_t { Pitch, Repeat, User1, User2 };
+enum class StripMode : std::uint8_t { Pitch, Repeat, User1, User2, Scratch = 4 };
 
 // UI-156: pad-mode keys white while on; REC red while armed, blinking during the pre-count; PLAY green while running,
 // blinking while paused; SCENE / PATTERN white while on; HOLD lit; ACTIVE red; strip MODE indicators one-hot; OVER.

@@ -11,8 +11,11 @@
 //                            2,759 programmed records sit at track × 64 + step and hold exactly that (track, step), and
 //                            1908 of 1909 fall inside their pattern's Length. The research page reads the matrix
 //                            step-major with a "trigger" and a "value2" field; that reading scrambles every pattern.
-//   ArrangementData.Sections zlib (level 6) → 7,992 bytes = 999 × 8-byte records (two int32; default 65536, 0; field
-//                            meanings unknown, OQ-02).
+//   ArrangementData.Sections zlib (level 6) → 7,992 bytes = 999 × 8-byte records (OQ-02, verified in EP085_Main_R
+//                            fn_00355644.c / fn_0018c828.c / fn_0018cdfc.c / fn_0018e9e0.c): int32 a, b little-endian;
+//                            byte 0 = scene (0–15), byte 1 = pattern (0–15), byte 2 = repeats (1–99, default 1),
+//                            byte 3 = reserved (0); b = IEEE-754 float fixedBpm (0.0f = inherit, > 0 = fixed BPM).
+//                            Default record: a = 65536 (0x00010000), b = 0.
 //
 // Three StepData layouts exist (firmware 1.60/1.63 PatternData::loadNonAutoVariables 0x35606c and
 // readStepDataForVer<1..3> 0x355324 / 0x35518c / 0x354f7c; it writes only version 3). The layout is not in the blob:
@@ -133,8 +136,13 @@ bool checkValidity(StepRecord&, StepReadInfo* info = nullptr) noexcept;
 
 struct SectionRecord
 {
-    std::int32_t a = 65536, b = 0; // unknown fields (OQ-02); the default record
+    std::int32_t a = 65536, b = 0; // packed (scene, pattern, repeats, 0) and bit-cast float fixedBpm; default (0,0,1,0)
     bool isDefault() const noexcept { return a == 65536 && b == 0; }
+    int scene() const noexcept { return static_cast<int>(static_cast<std::uint32_t>(a) & 0xFFu); }
+    int pattern() const noexcept { return static_cast<int>((static_cast<std::uint32_t>(a) >> 8) & 0xFFu); }
+    int repeats() const noexcept { return static_cast<int>((static_cast<std::uint32_t>(a) >> 16) & 0xFFu); }
+    float fixedBpm() const noexcept;
+    static SectionRecord pack(int scene, int pattern, int repeats, float fixedBpm = 0.0f) noexcept;
     friend bool operator== (const SectionRecord&, const SectionRecord&) = default;
 };
 Result<std::vector<SectionRecord>> decodeSections(std::span<const std::byte> zlibBlob); // any multiple of 8 bytes
