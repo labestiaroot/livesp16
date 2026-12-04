@@ -1,7 +1,8 @@
-# Product Requirements Document (PRD): `SP16:LIVE` v4.2 — Two-Layer OS, `SceneView` `4×4|4×4`, & Studio `DeviceChain`
+# Product Requirements Document (PRD): `SP16:LIVE` v4.4 — Two-Layer OS, `SceneView` `4×4|4×4`, Sealed 3-Modifier Matrix & Studio `DeviceChain`
 
-> **Document ID:** `PRD-SP16-LIVE-V4` · **Version:** `4.2.0` · **Wave:** `Wave 0 (Inception & Spec-First — PR-TWL-00)`
+> **Document ID:** `PRD-SP16-LIVE-V4` · **Version:** `4.4.0` · **Wave:** `Wave 0 (Inception & Spec-First — PR-TWL-00 / v4.4 Sync)`
 > **Product:** `SP16:LIVE` (`projects/livesp16/`, App ID `org.livesp16.app`, `AGPL-3.0-only`, Pure C++20, **`0% JUCE`**)
+> **Dual-Track Branching:** `main` (`nightly` = classic BASE) · `two-layer` (`nightly-twl` = Two-Layer `PR-TWL-01`, `PR-TWL-02`, `PR-TWL-03`, `PR-TWL-03B`, `PR-TWL-04`+)
 > **Hardware Target:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad` `MCIMX6Q5EYM10AD`, `4× Cortex-A9 @ 996 MHz`, `VFPv3-D32 + NEON`, `1 GiB DDR3`, `0` swap, `Linux 3.0.101-2790-gc248ed7 #4 SMP PREEMPT`, `armel softfp <= GLIBC_2.13`)
 > **Clean-Room & Safety Policy:** `INV-FW-03` (zero dm-crypt key names/bytes, zero RFC 1918 IPs, zero host paths) · `sp16_safety_preflight` mandatory gate
 
@@ -9,18 +10,19 @@
 
 ## 1. Executive Summary & Product Vision
 
-`SP16:LIVE` v4.2 elevates `livesp16` from a single-active-scene sampler/sequencer into a deterministic **Two-Layer Live Performance OS** paired with an **Ableton-style `DeviceChain` & Studio DSP Engine** running natively on the Pioneer DJ TORAIZ SP-16 hardware (`800×480` RGB565 resistive LCD rendered on a `1280×768` logical pixel canvas, Triple-SSI unlinked ALSA audio, `subucom_spi` panel, and `AD7147` capacitive touch strip).
+`SP16:LIVE` v4.4 elevates `livesp16` from a single-active-scene sampler/sequencer into a deterministic **Two-Layer Live Performance OS** paired with an **Ableton-style `DeviceChain` & Studio DSP Engine** running natively on the Pioneer DJ TORAIZ SP-16 hardware (`800×480` RGB565 resistive LCD rendered on a `1280×768` logical pixel canvas, Triple-SSI unlinked ALSA audio, `subucom_spi` panel, and `AD7147` capacitive touch strip).
 
-### 1.1 Architectural Paradigm Shift (`v0.0.1` → `v4.2`)
+### 1.1 Architectural Paradigm Shift (`v0.0.1` → `v4.4`)
 
-| Dimension | Legacy (`v0.0.1` / Stock `v1.60`) | `SP16:LIVE` v4.2 (`Two-Layer OS`) |
+| Dimension | Legacy (`v0.0.1` / Stock `v1.60`) | `SP16:LIVE` v4.4 (`Two-Layer OS`) |
 | :--- | :--- | :--- |
 | **Project Hierarchy** | `Project → 16 isolated Scenes (1 active) → 16 Tracks` | **`Project → 16 Concurrent Racks/Scenes (Layer 1) → 16 Tracks each (Layer 2)`** (`256` live cells) |
 | **Audio & Voice Engine** | Single-scene `TrackSlot[16]` + fixed `34` `FxSlotBank` slots | **`GlobalVoicePool(48)`** across 16 Racks, **`-90 dBFS` Idle-Sleep**, **ForkJoin** (`Core 1 + Core 3`), **4-Scope `DeviceChain`** |
 | **Top Chrome (`ContextBar`)** | `PROJECT` · `BPM/QUANTIZE` · `SCENE/PATTERN` · `POS` · `TRACKS` | **`PROJECT/↩` · `TEMPO · Q` · `POS` · `DEVICES (N)` · `SONG` · `UTILITY`** (`SCENE`/`PATTERN`/`TRACKS` removed) |
-| **Scene → Track Entry** | `HOME` tile grid (`16` tracks) + modal `SCENE MANAGER` | **`SceneView` (`SCENE`) Dual `4×4 \| 4×4` (`Scenes \| Tracks`)** = sole pad-driven door (`Pad N → Pad M → TrackView`) |
-| **Pattern Switching** | Scene-level only (`ScenePatternSwitcher`) | **3-Scope Quantized Matrix (`activePattern[16][16]` + `queuedPattern[16][16]` = `256 B`)**: Global / Scene / Track |
-| **Mixer Navigation** | `HOME` → `TRACKS` / `MIXER` | **`HOME`** opens 2-level hierarchical **`MixerScreen v2`** (**Layer 1: 16 Racks + Sends A/B + Main** ↔ **Layer 2: 16 Tracks + Rack Bus**) |
+| **Scene → Track Entry** | `HOME` tile grid (`16` tracks) + modal `SCENE MANAGER` | **`SceneView` (`SCENE`) Dual `4×4 \| 4×4`** + **3-Modifier Matrix (`SCENE`/`PATTERN`/`TRACK`)** (`Pad S → Pad T → TrackView` + `PATTERN + S → T → P` 3D teleport) |
+| **Pattern Switching** | Scene-level only (`ScenePatternSwitcher`) | **3-Scope Quantized Matrix (`activePattern[16][16]` + `queuedPattern[16][16]` = `256 B`)**: `Hold PATTERN + STEP 1..16` (Global / Scene / Track) + 3-step cascade |
+| **Mixer Navigation** | `HOME` → `TRACKS` / `MIXER` | **`HOME`** opens 2-level hierarchical **`MixerScreen v2`** (**Layer 1: 16 Racks + Sends A/B + Main** ↔ **Layer 2: 16 Tracks + Rack Bus**; `Hold SCENE + PAD S` swaps Layer 2 live) |
+| **Copy / Paste / Delete** | Basic single-track duplicate only | **`PR-TWL-03B` Contextual Deep Copy/Paste/Delete**: atomic `edit::CommandGroup`, `StateStore` CLAP snapshots, AFS sanitizer, `unsavedTake` guard, `CopyTargetPopup` |
 | **`TrackView` Effects** | Fixed `FX1` + `FX2` + `MIXER` cards (`EffectType` 14 slots) | **Live Device Chain Preview Strip** + Ableton-style **`DeviceView`** (`Track ≤ 6`, `Rack ≤ 4`, `Send A/B ≤ 4`, `Master ≤ 6`) |
 | **Studio DSP Suite** | Basic stock FX (`FX1`/`FX2`/`Send`/`Master`) | **8 Studio DSP Devices** (incl. `StudioComp` w/ external Sidechain, `ParametricEQ` EQ-5/8 + FFT, `MultiDelay` 6 algos, `MultiReverb` 6 algos) + **CLAP** + **Prophet-6** |
 
@@ -70,9 +72,9 @@ Project (Layer 0)
 | ID | Invariant Name | Formal Rule & Deterministic Enforcement |
 | :--- | :--- | :--- |
 | **`INV-TWL-01`** | **Simultaneous `16×16` Execution** | All `16` Racks and `256` Tracks coexist live in `Engine`. Triggering, selecting, or muting any Rack/Track never cuts audio on other active Racks except via `ChokeGroup`, explicit `MuteMode::Sound`, `GlobalVoicePool(48)` stealing, or `DspBudgetGovernor`. |
-| **`INV-TWL-02`** | **Dual `4×4 \| 4×4` `SceneView` as Sole Entry to `TrackView`** | `SCENE` focuses `SceneView` (`4×4` Scenes left \| `4×4` Tracks right). In **State 0** (no Scene captured), `Pad 1..16` selects Scene `N` and transitions to **State 1**. In **State 1** (Scene `N` captured), `Pad 1..16` enters `TrackView (R_N › T_M)` directly. No other pad workflow may jump straight into `TrackView`. When `PADMODE MUTE` is active in `SceneView`, pads toggle Mute on the active matrix without entering `TrackView`. |
-| **`INV-TWL-03`** | **100% Pad Freedom Inside `TrackView`** | Inside `TrackView (R_N › T_M)`, all 16 physical pads (`pad.1..pad.16`) belong exclusively to live performance (`TRACK`, `MUTE`, `SLICE`, `SCALE`) and never trigger screen navigation. `BACK` exits `TrackView` to `SceneView` **State 1** (preserving `R_N`); a second `BACK` or pressing `SCENE` in State 1 returns to **State 0**. |
-| **`INV-TWL-04`** | **3-Scope Quantized Pattern Switching** | `activePattern[16][16]` + `queuedPattern[16][16]` (`256 B` total) drive one atomic quantized switcher (`Engine::processBlock()` step 5) across 3 scopes via `PATTERN + STEP 1..16` (or `PATTERN` view): **(1) Global** (`SceneView` State 0 → all `256` cells); **(2) Scene** (`SceneView` State 1 → all `16` tracks of `R_N`); **(3) Track** (`TrackView (R_N › T_M)` → single cell `(N, M)`). Holding `PATTERN` maps `STEP 1..16` RGB LEDs to `{active, populated, empty, queued}`. |
+| **`INV-TWL-02`** | **Dual `4×4 \| 4×4` `SceneView` & Silent Modifier Chords as Sole Pad Entry to `TrackView`** | `SCENE` toggles `SceneView` (`4×4` Scenes left \| `4×4` Tracks right; State 1 → State 0 Global). In **State 0**, `Pad 1..16` selects Scene `S` → **State 1**; in **State 1**, `Pad 1..16` enters `TrackView (R_S › T_T)`. Silent modifier chords (`setPadsSilent(true)`): `Hold SCENE + PAD S` (on release: stays in `MixerScreen v2` Layer 2 for Scene `S`, or opens `SceneView` State 1 elsewhere) and `Hold SCENE + PAD S → PAD T` (direct jump to `TrackView (R_S › T_T)`), plus `Hold PATTERN + PAD S → PAD T → PAD P` (3D teleport to `(R_S › T_T › P_P)`). When `PADMODE MUTE` is active in `SceneView`, pads toggle Mute on the active matrix without navigating. |
+| **`INV-TWL-03`** | **100% Pad Freedom Inside `TrackView`** | Inside `TrackView (R_N › T_M)`, all 16 physical pads (`pad.1..pad.16`) belong exclusively to live performance (`TRACK`, `MUTE`, `SLICE`, `SCALE`) and never trigger screen navigation unless an explicit `SCENE` or `PATTERN` modifier is held. `BACK` exits `TrackView` to `SceneView` **State 1** (preserving `R_N`); a second `BACK` or `Clean Tap SCENE` in State 1 returns to **State 0**. |
+| **`INV-TWL-04`** | **3-Scope Quantized Pattern Switching & Option A Cascade** | `activePattern[16][16]` + `queuedPattern[16][16]` (`256 B` total) drive one atomic quantized switcher (`Engine::processBlock()` step 5) across 3 scopes via `Hold PATTERN + STEP 1..16`: **(1) Global** (`SceneView` State 0 → all `256` cells); **(2) Scene** (`SceneView` State 1 → all `16` tracks of `R_N`); **(3) Track** (`TrackView (R_N › T_M)` → single cell `(N, M)`). Holding `PATTERN` maps `STEP 1..16` RGB LEDs to `{active, populated, empty, queued}`. `SHIFT + PATTERN` is preserved as `Pattern Length` (`STEP 1..16` + `BAR 1..4`, `A p.89`), `SHIFT + PATTERN + PAD M` executes `Clear Triggers`, and the alternative `SHIFT + PATTERN + STEP 1..16` suggestion is **formally rejected**. |
 | **`INV-TWL-05`** | **`HOME` → 2-Level Hierarchical Mixer** | Physical `HOME` always opens/focuses `MixerScreen v2`, toggling instantaneously between **Layer 1** (`16 Racks + Send A + Send B + Main`) and **Layer 2** (`16 Tracks of focused Rack + Rack Bus`) with live dB faders, Peak/RMS, mini GR bar, Pan, Mute/Solo, Send A/B, `OutAssign`, and Device Chain touch chip. |
 | **`INV-TWL-06`** | **`ContextBar` Redesign (`1280×768` lpx)** | Legacy `slotC` (`SCENE`/`PATTERN`, `256 lpx`) and `TRACK`/`TRACKS` buttons are permanently removed from `ContextBar`. `BPM` + `QUANTIZE` merge into **`TEMPO · Q`** (`bpmQuantize` popup + `Scene Launch Q`). **`DEVICES · N`** occupies the freed `~320–360 lpx` central span showing focused scope (`TRACK`/`RACK`/`SEND`/`MASTER`), device count, and GR state. **`SONG`** replaces `ARRANGER`. Canonical slots: `[PROJ/↩] [TEMPO·Q] [POS] [DEVICES (N)] [SONG] [UTILITY]`. |
 | **`INV-TWL-07`** | **`TrackView` Live Device Chain Preview Strip** | In `TrackView` (evolved `02_track_menu.png`), the central `FX1 + FX2 + MIXER` block (~50% width) is replaced by a **Live Device Chain Preview Strip** showing live mini-cards (`curve` / `GR` / `algo`), 1-tap bypass toggle, `+ Add`, and direct entry into `DeviceView`. |
@@ -83,7 +85,7 @@ Project (Layer 0)
 | **`INV-TWL-12`** | **`GlobalVoicePool(48)` & `DspBudgetGovernor` (`80%`)** | Simultaneous sample voices across all 16 Racks cap at **`48`** with deterministic priority stealing. `DspBudgetGovernor` monitors RT callback cost against the `128×3` (`2.90 ms`) period ceiling, surfacing caution UI at **`>= 75–80%`** and blocking non-critical heavy device additions / `2×` oversampling above **`85%`** to prevent XRUNs. |
 | **`INV-TWL-13`** | **CLAP Out-of-Process ABI Gate & Missing Binary Resilience** | External `.clap` plugins (`sp16plugins` SPEC 0.2) must pass out-of-process `Scanner`/`ElfCheck`/`Probe` (`armel softfp <= GLIBC_2.13`) before host `dlopen()`. Missing `.clap` files preserve saved model IDs/state/presets and render bypassed placeholder cards safely. All CLAP calls enforce `FPSCR = 0x63000010` (`FZ \| DN`). |
 | **`INV-TWL-14`** | **Storage Fault Safety (`EROFS` / `EIO` / Low eMMC)** | Disk errors (`EROFS`, `EIO`, ENOSPC, or eMMC `< 256 MB` per `H-9`) during `.sixteen` save, `BROWSE DELETE`, or preset export fail atomically with a non-blocking toast, leaving on-disk data, in-RAM project state, and RT audio completely intact (`0` XRUNs, `0` hangs). |
-| **`INV-TWL-15`** | **Hardware Survival & `XFADER` Deferral** | All `sp16-atlas` Layer 1 survival invariants (`H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `DSI-DEADLOCK`, `RED-01/02/08/09`, `CDC-SPI-32`, `POWER-RX5`, `Trap C`, `bootmenu 1.3.0 rc=76`) are mandatory across all PRs. **`XFADER` Two-Layer** and performance extras (`XY FX`, `TRACK LENGTH`, `MUTE LATCH`, editable Track Names, numeric Peak dB) are explicitly deferred to **`PR-TWL-10`**. |
+| **`INV-TWL-15`** | **Hardware Survival & `XFADER` / Polymetric Deferral** | All `sp16-atlas` Layer 1 survival invariants (`H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `DSI-DEADLOCK`, `RED-01/02/08/09`, `CDC-SPI-32`, `POWER-RX5`, `Trap C`, `bootmenu 1.3.0 rc=76`) are mandatory across all PRs. **`XFADER` Two-Layer**, **Polymetric Track Length (`Hold TRACK + STEP 1..16` + `BAR 1..4` engine/model `1..64` steps)**, and performance extras (`XY FX`, `MUTE LATCH`, editable Track Names, numeric Peak dB) are scoped to dedicated follow-up Phase D (`PR-TWL-10`) so `PR-TWL-03` remains strictly UI/surface-scoped without touching `src/model/` or `src/engine/`. |
 
 ---
 
@@ -122,7 +124,30 @@ Project (Layer 0)
 3. **`PatternQueued`:** Pressing `STEP p` sets `queuedPattern[r][t] = p` for the target scope cells (`256 B` atomic array). If `PatternQuantize == Off` or transport is stopped, transition commits immediately on the next `64`-frame block; otherwise LED `STEP p` pulses until the quantization boundary (`Step` / `Beat` / `Bar` / `Pattern`).
 4. **`Commit`:** `Engine::processBlock()` step 5 atomically copies `queuedPattern[r][t] → activePattern[r][t]` and clears `queuedPattern[r][t] = 0xFF` without clicks or sample-voice drops.
 
-### 4.3 Physical Hardware Control Mapping (`src/hal/Controls.h` `APP_HAL_CONTROLS`)
+### 4.3 Sealed v4.4 3-Modifier Hardware Matrix (`SCENE` / `PATTERN` / `TRACK`)
+
+> **Rejected Alternative (`SHIFT + PATTERN + STEP 1..16`):** The alternative review suggestion to bind `SHIFT + PATTERN + STEP 1..16` to scene/track pattern switching was **formally rejected**. Preserving `SHIFT + PATTERN` = `Pattern Length` (`A p.89`) maintains stock muscle memory while keeping live 3-scope switching on faster 2-button `Hold PATTERN + STEP 1..16` ergonomics.
+
+| Modifier | Gesture / Chord | Exact Hardware, LED & Navigation Behavior |
+| :--- | :--- | :--- |
+| **`SCENE`** | **`Clean Tap SCENE`** | Opens/toggles `SceneView` (`4×4 \| 4×4`; `State 1 → State 0 Global`). |
+| **`SCENE`** | **`Hold SCENE + PAD S`** *(1st pad)* | Calls `setPadsSilent(true)` (zero PA trigger); pad LEDs flip live from 16 Scenes → 16 Tracks of `S`. On release without a 2nd pad: if currently in `MixerScreen v2`, stays in Mixer and loads Scene `S`'s 16 tracks (**Layer 2**); on any other screen, opens `SceneView` **State 1 (`focusedScene = S`)**. |
+| **`SCENE`** | **`Hold SCENE + PAD S → PAD T`** *(2nd pad while holding `SCENE`)* | Direct silent jump to `TrackView (R_S › T_T)`. |
+| **`SCENE`** | **`Hold SCENE + STEP 1..16`** | Quantized Scene Launch (`1..16`) without leaving current screen. |
+| **`SCENE`** | **`SHIFT + SCENE`** | Opens `SceneManager`. |
+| **`PATTERN`** | **`Clean Tap PATTERN`** | Toggles Contextual Pattern Editor (`Track Pattern` in `TrackView`; `Sequence` / `Scene Patterns` in `SceneView`). |
+| **`PATTERN`** | **`Hold PATTERN + STEP 1..16`** | Instant 3-scope quantized Pattern Switch (`Global` / `Scene N` / `Track M`) — Option A. |
+| **`PATTERN`** | **`Hold PATTERN + PAD S`** *(1st pad = Scene `S`)* | Silent pads (`setPadsSilent(true)`), pad LEDs flip live to 16 Tracks of `S`; releasing without a 2nd pad opens stock `SequenceScreen` (`SEQ`) for Scene `S`. |
+| **`PATTERN`** | **`Hold PATTERN + PAD S → PAD T`** *(2nd pad = Track `T`)* | Pad LEDs flip live to 16 Patterns of `(S, T)`; releasing without a 3rd pad opens Track Pattern Editor for `(S, T)` with all 16 patterns ready to select & edit. |
+| **`PATTERN`** | **`Hold PATTERN + PAD S → PAD T → PAD P`** *(3rd pad = Pattern `P`, without releasing)* | Instant **3D teleport** directly to `(R_S › T_T › P_P)`. |
+| **`PATTERN`** | **`SHIFT + PATTERN`** | `Pattern Length` (`STEP 1..16` + `BAR 1..4`, stock `A p.89`). |
+| **`PATTERN`** | **`SHIFT + PATTERN + PAD M`** | `Clear Triggers` (moved safely off bare `PATTERN + PAD` to prevent accidental wipes during the 3-step cascade). |
+| **`TRACK`** | **`Clean Tap TRACK`** | Returns pads to `PadMode::Track` (Play). |
+| **`TRACK`** | **`Hold TRACK + PAD M`** | **Silent Track Select** (`setPadsSilent(true)`, zero PA trigger). |
+| **`TRACK`** | **`Hold TRACK + STEP 1..16` (+ `BAR 1..4`)** | **Polymetric Track Length (`1..64` steps independent per track)** *(engine/model support scoped cleanly in dedicated atomic follow-up PR / Phase D `PR-TWL-10` so `PR-TWL-03` stays clean without touching `src/model/` or `src/engine/`)*. |
+| **`TRACK`** | **`SHIFT + TRACK`** | `Live Sampling` (`A p.89`). |
+
+### 4.4 Physical Hardware Control Mapping (`src/hal/Controls.h` `APP_HAL_CONTROLS`)
 
 Note: Physical SP-16 hardware has **no dedicated `FX` or `MIXER` hardware buttons**. Every navigation path maps strictly to real `APP_HAL_CONTROLS` events:
 
@@ -132,6 +157,9 @@ Note: Physical SP-16 hardware has **no dedicated `FX` or `MIXER` hardware button
 | **`HOME`** | Open `MixerScreen v2` (Layer 1) | Open `MixerScreen v2` (Layer 2 `R_N`) | Open `MixerScreen v2` (Layer 2 `R_N`) | Toggle **Layer 1 ↔ Layer 2** | Open `MixerScreen v2` |
 | **`BACK`** | No-op (at root) | Return to State 0 | Return to `SceneView` State 1 (`R_N`) | Pop back to previous screen | Pop back (`TrackView` / `Mixer`) |
 | **`PAD 1..16`** | Select Scene `N` → State 1 (or Mute Scene if `PADMODE MUTE`) | Enter `TrackView (R_N › T_M)` (or Mute Track if `PADMODE MUTE`) | **100% Performance Free** (`TRACK`/`MUTE`/`SLICE`/`SCALE`) | Performance on focused Rack/Track (or Mute if `PADMODE MUTE`) | Performance on focused Track |
+| **`SCENE + PAD S (→ PAD T)`** | Hold + `S`: silent LED flip (`16 Scenes → 16 Tracks`); release = State 1; `→ T` = `TrackView (R_S › T_T)` | Same silent chorded jump (`→ TrackView`) | Same silent chorded jump (`→ TrackView`) | Release after `PAD S` stays in Mixer & loads Scene `S` **Layer 2**; `→ T` = `TrackView` | Same silent chorded jump (`→ TrackView`) |
+| **`PATTERN + PAD S (→ T → P)`** | Hold + `S`: `SEQ` (`S`); `→ T`: Track Pattern `(S,T)`; `→ P`: 3D teleport `(R_S›T_T›P_P)` | Same 3-step silent cascade | Same 3-step silent cascade | Same 3-step silent cascade | Same 3-step silent cascade |
+| **`TRACK + PAD M`** | Silent Track Select (`setPadsSilent(true)`, zero PA trigger) | Silent Track Select (`setPadsSilent(true)`) | Silent Track Select (`setPadsSilent(true)`) | Silent Track Select (`setPadsSilent(true)`) | Silent Track Select (`setPadsSilent(true)`) |
 | **`PATTERN + STEP 1..16`** | Switch/Queue Pattern **Global (`16×16`)** | Switch/Queue Pattern **Scene `R_N`** | Switch/Queue Pattern **Track `(R_N, T_M)`** | Scope follows focused Layer (Rack / Track) | Scope follows focused Chain owner |
 | **`STEP 1..16`** | Step status / quick launch | Active pattern step indicator | Step sequencer edit (`Trig` / P-locks) | Mute/Select strip index `1..16` | Device Slot quick focus (`1..6`) |
 | **`KNOB 1..6`** | Macro / Scene Vol / Send / Tempo | Rack Vol / Pan / Send A/B / Launch | Bound module / Device preview strip | Strip Bank (`Vol/Pan/SendA/SendB`) | Active Device Page (`P1/P2` 6 params) |
@@ -159,6 +187,7 @@ All UI rectangles remain integer multiples of `4 lpx` (`gui::layout::onGrid()`, 
 
 - **Left Matrix (`x = 16..632`, `4×4` Tiles):** `R01..R16` showing Scene Index + Name, Colour bar, Active Pattern badge (`P01..P16` or `*` mixed), mini stereo VU meter, Mute/Solo pills, and capture outline on selected `R_N`.
 - **Right Matrix (`x = 648..1264`, `4×4` Tiles):** `T01..T16` of captured `R_N` showing Track Index + Name, Type badge (`SMPL`/`THRU`/`MIDI`/`AS-1`/`PLGN`), Active Pattern (`P04`), mini activity meter, and Mute/Solo state. Tapping or pressing `Pad M` enters `TrackView (R_N › T_M)`.
+- **Contextual `KnobStrip` (`EDIT` / `SHIFT`):** `SceneView` exposes contextual `KnobStrip` actions switching cleanly between `SCENE nn` (Scene-level edit/copy/delete) and `R_N › T_M` (Track-level edit/copy/delete) based on active focus and `EDIT`/`SHIFT` modifier state.
 
 ### 5.3 `MixerScreen v2` (`HOME`, 2-Level Hierarchical Mixer)
 
@@ -169,11 +198,25 @@ All UI rectangles remain integer multiples of `4 lpx` (`gui::layout::onGrid()`, 
 
 ### 5.4 `TrackView` & Ableton-Style `DeviceView`
 
-1. **`TrackView` (`02_track_menu.png` evolved):** Preserves identity header (`[R03 › T05 | SMPL]`), `MOTION REC` / `LIVE SAMPLING` / `BROWSE` / `SAMPLING/EDIT` actions, `PLAYBACK` + `AMP ENV` + `LFO` cards, and bottom `SEQUENCE 1..16` / `MOTION LANES`. The central `FX1 + FX2 + MIXER` region transforms into the **Live Device Chain Preview Strip**: horizontal mini-cards (`IN → [●EQ8 ~] → [●Comp GR] → [●MultiDly] → [+Add] → 🎛`) with 1-tap bypass and tap-to-open `DeviceView`.
+1. **`TrackView` (`02_track_menu.png` evolved):** Preserves identity header (`[R03 › T05 | SMPL]`), `MOTION REC` / `LIVE SAMPLING` / `BROWSE` / `SAMPLING/EDIT` actions, contextual **`COPY TO TRACK`** / **`COPY TO SCENE`** / **`DELETE`** actions (`PR-TWL-03B`), `PLAYBACK` + `AMP ENV` + `LFO` cards, and bottom `SEQUENCE 1..16` / `MOTION LANES`. The central `FX1 + FX2 + MIXER` region transforms into the **Live Device Chain Preview Strip**: horizontal mini-cards (`IN → [●EQ8 ~] → [●Comp GR] → [●MultiDly] → [+Add] → 🎛`) with 1-tap bypass and tap-to-open `DeviceView`.
 2. **`DeviceView` (Ableton-Style Horizontal Carousel):**
    - Scope breadcrumb tabs (`TRACK` | `RACK BUS` | `SEND A` | `SEND B` | `MASTER`) + `IN` / `OUT` meters.
    - Horizontal chain cards (`<= 6` Track/Master, `<= 4` Rack/Send) with Bypass, Reorder (`←` / `→`), Delete, `+ Add Device`, integrated Algorithm selector (`MultiDelay`/`MultiReverb`/`Saturator`), Preset badge (`*` dirty state), and per-card GR/level bar.
    - Expanded interactive GPU view (`GlesRenderer` VBO ring `<= 768 KiB` in `SZ_16M` + `/dev/fb1` meter overlay): live **FFT spectrum + filter curve** for `ParametricEQ` (non-RT SPSC ring tap), **GR history + transfer curve** for `StudioComp`, **ZDF frequency curve** for `AutoFilter`, and clear `P1`/`P2` pagination across `KNOB 1..6` + Touch Strip macro assignment.
+
+### 5.5 Contextual Deep Copy/Paste/Delete & `CopyTargetPopup` (`PR-TWL-03B`)
+
+- **Atomic Domain Operations (`src/domain/SceneOps.*`):**
+  - `copyTrackTo(p, srcS, srcT, dstS, dstT, withSeq)` — deep-copies track settings, `DeviceChain`/FX slots, plugins, and optionally sequence triggers/P-locks (`withSeq`) while synchronizing `Scene::trackPatterns[dstT]` inside a single atomic `edit::CommandGroup` (**1-step Undo/Redo**).
+  - `copyTrackToScenes(p, srcS, srcT, sceneMask16, withSeq)` — broadcasts a track across an arbitrary 16-bit scene mask (`ALL SCENES` or `4×4` subset) in one atomic `edit::CommandGroup`.
+  - `copySceneTo(p, srcS, dstS)` — deep-copies all 16 tracks, `RackBus` states, `scenePattern`, and `trackPatterns[0..15]` atomically.
+- **CLAP Live Parameter Snapshot Isolation:** Prior to copying, `PluginHost::snapshotTrackStates(s, t)` / `snapshotSceneStates(s)` captures live unsaved CLAP parameters into the content-addressed `StateStore` so clones recall exact live state and remain isolated by hash.
+- **Safety & UX Guards:**
+  - **`AnalogFilterSlot` (`RED-01` / `ERR-11`) Exclusivity Sanitizer:** Cloning a track that owns the Prophet-6 `AnalogFilterSlot` disables/bypasses AFS on the clone with an explanatory toast (`maxActive = 1` project-wide).
+  - **`unsavedTake` Guard:** Attempting to copy or delete over a track holding an unsaved live-sampling take triggers an explicit non-blocking toast instead of a silent `false` return.
+  - **Future `PR-TWL-04` Hook:** When `DeviceChain` sidechain routing lands in `PR-TWL-04`, copy/paste invokes anti-cycle sanitization to clear or re-validate stale/cyclic `SidechainSource` edges on cloned tracks/scenes.
+- **UI Surfaces (`4 lpx` Grid Aligned):**
+  - `SceneView` `KnobStrip` (`EDIT` / `SHIFT` contextual `SCENE nn` vs `R_N › T_M`), `TrackView` `COPY TO TRACK` / `COPY TO SCENE` / `DELETE`, and `CopyTargetPopup` (`4×4` multi-select matrix + `ALL SCENES` toggle + `INCLUDE SEQ: ON/OFF` switch).
 
 ---
 
@@ -217,18 +260,28 @@ Anchored against `sp16_hardware_query(live_limits)` and baseline `6488b84e` / `8
 
 ---
 
-## 8. Prioritized Atomic PR Roadmap (`PR-TWL-00` .. `PR-TWL-10`)
+## 8. Dual-Track Branching & Prioritized Atomic PR Roadmap (`PR-TWL-00` .. `PR-TWL-10`)
+
+### 8.1 Dual-Track Branching Policy (`main` BASE vs `two-layer` TWL)
+
+| Branch | Nightly Channel | Architecture Track | Scope & Active PR Sequence |
+| :--- | :--- | :--- | :--- |
+| **`main`** | **`nightly`** | Classic **BASE** (`freesp16 v2` single-active-scene) | Stable baseline releases and classic non-Two-Layer maintenance |
+| **`two-layer`** | **`nightly-twl`** | **`SP16:LIVE` Two-Layer (`TWL`)** | `PR-TWL-01` → `PR-TWL-02` → `PR-TWL-03` → `PR-TWL-03B` → `PR-TWL-04` .. `PR-TWL-10` |
+
+### 8.2 Atomic PR Sequence (`PR-TWL-00` .. `PR-TWL-10`)
 
 | PR ID | Priority / Phase | Title & Exact Scope | Dependencies | Exit Certification Gate |
 | :--- | :--- | :--- | :---: | :--- |
-| **`PR-TWL-00`** | **Wave 0 (Inception)** | **Spec-First Seal:** `PRD-SP16-LIVE-V4.md`, `USER-WORKFLOW-MATRIX.md`, `ADR-V4-01..04`, `THREAT-MODEL-V4.md`, `SPEC-TO-TEST-MATRIX-V4.md`, path-scoped `AGENTS.md`. | Fase A Draft PR isolated | All Wave 0 specs sealed, 0 placeholders, `INV-FW-03 = 0` |
+| **`PR-TWL-00`** | **Wave 0 (Inception)** | **Spec-First Seal:** `PRD-SP16-LIVE-V4.md`, `USER-WORKFLOW-MATRIX.md`, `ADR-TWL-01..04`, `THREAT-MODEL-V4.md`, `SPEC-TO-TEST-MATRIX-V4.md`, path-scoped `AGENTS.md`. | Fase A Draft PR isolated | All Wave 0 specs sealed, 0 placeholders, `INV-FW-03 = 0` |
 | **`PR-TWL-01`** | **P0 (Backend Model)** | **Two-Layer Model, Edit Commands & Serialization:** `Project` → `16 Racks` → `16 Tracks`, `activePattern[16][16]` + `queuedPattern[16][16]`, `.sixteen` v2 + `.prj`/v1 upgrader, `H-1` `AtomicWriter` resilience. | `PR-TWL-00` | Host `ctest` 100%, `ASan/UBSan` clean, roundtrip & corrupt-file fuzzing |
 | **`PR-TWL-02`** | **P0 (Backend Engine)** | **Two-Layer `16×16` Engine, `GlobalVoicePool(48)` & `ForkJoin`:** Multi-rack audio graph, `activeScenesMask`/`activeTracksMask[16]` `-90 dBFS` idle-sleep, `Core 1 + Core 3` greedy rack scheduling, 3-scope quantized pattern switcher, 2-level Mixer engine buses. | `PR-TWL-01` | `APP_RT_CHECKS=ON`, `S0 C1 <= 2%`, `S0 C3 <= 0.2%`, `S2 C1 <= 70%`, `0` XRUNs |
-| **`PR-TWL-03`** | **P1 (DSP Infra)** | **`DeviceChain` Architecture, `DevicePool` & Sidechain DAG:** 4-scope chains (`6/4/4/6`), lock-free `DevicePool` (`<= 40 MB`) + `RetireQueue`, topological anti-cycle Sidechain validator, `DspBudgetGovernor` (`80%`), CLAP `DeviceChain` adapter + exclusive Prophet-6 `AnalogFilter` Device. | `PR-TWL-02` | `0` RT allocs, cycle rejection tests, Prophet-6 exclusive tests, `sp16_safety_preflight = PASS` |
-| **`PR-TWL-04`** | **P1 (Studio DSP Core)** | **Studio DSP Core Trio:** `StudioComp` (Peak/RMS/Opto + real external SC + HPF/LPF/BP + `Listen` + GR), `ParametricEQ` (EQ-5/8 TPT/SVF + M/S + SPSC FFT tap), `MasterLimiter` (Soft-Clip + `1.5 ms` lookahead + True-Peak + LUFS). | `PR-TWL-03` | `qemu-arm` NEON bit-parity, `FPSCR.FZ\|DN` traps = 0, CPU budgets met |
-| **`PR-TWL-05`** | **P1 (Studio DSP Color/Space)** | **Studio DSP Color & Spatial Suite:** `AutoFilter` (ZDF SVF/Ladder + SC), `Saturator` (6 curves + `2×` NEON OS), `MultiDelay` (**6 algorithms**, `~10 ms` crossfade), `MultiReverb` (**6 algorithms**, `~10 ms` crossfade), `Utility` (Width + Bass Mono). | `PR-TWL-03` | `qemu-arm` NEON parity, clickless hot-swap verified (`<= -60 dB` transient delta), idle-sleep `0%` |
-| **`PR-TWL-06`** | **P2 (UI Core Shell)** | **`ContextBar`, `SceneView 4×4\|4×4` & 3-Scope Pattern UI:** New top bar (`PROJECT/↩`, `TEMPO·Q`, `POS`, `DEVICES`, `SONG`, `UTILITY`), dual `4×4\|4×4` `SceneView`, `Pad N → Pad M` state machine, `PADMODE MUTE`, `PATTERN + STEP 1..16` LED feedback. | `PR-TWL-02` | `Layout::onGrid()` 100%, `SoftRasterizer` `800×480` snapshots, Wire-to-Glass E2E |
-| **`PR-TWL-07`** | **P2 (UI Mixer & Track)** | **`MixerScreen v2` (`HOME`) & `TrackView` Device Preview:** 2-level Mixer (`16 Racks + Sends/Main` ↔ `16 Tracks + Rack Bus`) with mini GR bars, and `TrackView` Live Device Chain Preview Strip replacing `FX1/FX2/MIXER`. | `PR-TWL-03`, `PR-TWL-06` | `Core 0 <= 25%` @ `60 FPS` (`S2`), `audit_workflows` green, gallery snapshots |
-| **`PR-TWL-08`** | **P2 (UI Device View)** | **Ableton-Style `DeviceView` + Live FFT/GR/ZDF Graphs:** Horizontal card carousel, `+ Add`, reorder, algorithm picker, presets, Touch Strip macro bind, interactive `ParametricEQ` FFT + `StudioComp` GR + `AutoFilter` ZDF plots. | `PR-TWL-04`, `PR-TWL-05`, `PR-TWL-07` | `SZ_16M` VRAM `<= 10.5 MB`, `<= 768 KiB` VBO, `0` per-frame GPU allocs |
-| **`PR-TWL-09`** | **P3 (Forensic QA)** | **L0–L4 Forensic Certification, Chaos & Red Team:** `craftsman_scan_mocks` (`0`), `NODE_V8_COVERAGE` / C++ coverage vs `SPEC-TO-TEST-MATRIX-V4.md`, Boundary Fuzzing, `100% (N/N)` Mutants Killed, Megasonda `v5.1` `30 min S2` + Device Chains `0` XRUNs, `ATLAS-SYNC`. | `PR-TWL-01..08` | `100%` tests, `N/N` Mutants Killed, `INV-FW-03 = 0`, `ATLAS-SYNC` complete |
-| **`PR-TWL-10`** | **Post-Two-Layer (Fase D)** | **`XFADER` Two-Layer & Performance Extras:** Native Scene A ↔ Scene B / Macro morph `XFADER`, `XY FX` over `DeviceChain`, polymetric `TRACK LENGTH`, `MUTE LATCH`, editable Rack/Track names, numeric Peak dB readouts in Mixer v2. | `PR-TWL-09` merged to `main` | CI `7/7` green + physical burn-in without RT regression |
+| **`PR-TWL-03`** | **P1 (UI & Surface — Fase B2)** | **UI Redesign & Sealed v4.4 3-Modifier Matrix:** `ContextBar` (`PROJECT/↩`, `TEMPO·Q`, `POS`, `DEVICES`, `SONG`, `UTILITY`), `SceneView 4×4\|4×4`, `MixerScreen v2` (`HOME`), `TrackView` Chain Preview Strip, and `SCENE`/`PATTERN`/`TRACK` chords (zero `src/model/` or `src/engine/` edits). | `PR-TWL-02` | `Layout::onGrid()` 100%, `SoftRasterizer` `800×480` snapshots, Wire-to-Glass E2E, `Core 0 <= 25%` |
+| **`PR-TWL-03B`** | **P1 (Contextual Copy/Delete)** | **Contextual Deep Copy/Paste/Delete (`3f7cc213`):** `SceneOps::copyTrackTo`/`copyTrackToScenes`/`copySceneTo` (`CommandGroup`), `PluginHost` `StateStore` snapshots, `AnalogFilterSlot` exclusivity sanitizer, `unsavedTake` toast guard, `SceneView` `KnobStrip`, `TrackView` copy/delete & `CopyTargetPopup`. | `PR-TWL-03` | 1-step Undo/Redo bit-parity, CLAP hash isolation, AFS sanitizer tests, `Layout::onGrid()` 100% |
+| **`PR-TWL-04`** | **P1 (DSP Infra & `DeviceView`)** | **Universal `DeviceChain`, `DevicePool` + `RetireQueue`, `DeviceView`, Prophet-6 & CLAP:** 4-scope chains (`6/4/4/6`), lock-free `DevicePool` (`<= 40 MB`), Ableton-style `DeviceView`, `.prj`/v1 `FX1/FX2` migration, exclusive `AnalogFilterSlot`, CLAP host, and **sidechain anti-cycle sanitization hook on copy/paste**. | `PR-TWL-03B` | `0` RT allocs, Prophet-6 exclusive tests, CLAP isolation, copy/paste SC anti-cycle hook, `sp16_safety_preflight = PASS` |
+| **`PR-TWL-05`** | **P1 (Studio DSP Pack 1)** | **Studio DSP Dynamics & Filter Suite:** `StudioComp` (Peak/RMS/Opto + real external SC + topological anti-cycle DAG + HPF/LPF/BP + `Listen` + GR), `ParametricEQ` (EQ-5/8 TPT/SVF + M/S + SPSC FFT tap), `AutoFilter` (ZDF SVF/Ladder + SC). | `PR-TWL-04` | `qemu-arm` NEON bit-parity, `FPSCR.FZ\|DN` traps = 0, DAG cycle rejection tests, CPU budgets met |
+| **`PR-TWL-06`** | **P1 (Studio DSP Pack 2)** | **Studio DSP Color & Master Suite:** `Saturator` (curves + `2×` polyphase NEON OS), `Utility` (Width + Bass Mono), `MasterLimiter` (Soft-Clip + `1.5 ms` lookahead + True-Peak + LUFS). | `PR-TWL-04` | `qemu-arm` NEON parity, True-Peak ceiling guard, `APP_RT_CHECKS=ON` |
+| **`PR-TWL-07`** | **P1 (Studio DSP Pack 3)** | **Studio DSP Spatial & Time Suite:** `MultiDelay` (**6 algorithms**, `~10 ms` crossfade), `MultiReverb` (**6 algorithms**, `~10 ms` crossfade, `-90 dBFS` idle-sleep). | `PR-TWL-04` | Clickless hot-swap verified (`<= -60 dB` transient delta), idle-sleep `0%`, `0` RT allocs |
+| **`PR-TWL-08`** | **P2 (Governor, NEON & HW)** | **`DspBudgetGovernor` (`75%/80%/85%`), `FPSCR.FZ\|DN`, `qemu-arm` NEON Parity & HW Guardrails:** Hysteresis protection, `SZ_16M` VRAM `<= 10.5 MB` (`<= 768 KiB` VBO), `RSS < 300 MB`, `mlock <= 128 MB`, `sp16_safety_preflight = PASS`. | `PR-TWL-05..07` | Hysteresis & `0` XRUN under overload, `FPSCR = 0x63000010` verified, `ERR-12`/`H-05`/`INV-MS-BL` clean |
+| **`PR-TWL-09`** | **P3 (Forensic QA)** | **L0–L4 Forensic Certification, Chaos & Red Team:** `craftsman_scan_mocks` (`0`), `llvm-cov`/`gcov` vs `SPEC-TO-TEST-MATRIX-V4.md`, Boundary Fuzzing, `100% (N/N)` Mutants Killed, Megasonda `v5.1` `30 min S2` + Device Chains `0` XRUNs, `ATLAS-SYNC`. | `PR-TWL-01..08` | `100%` tests, `N/N` Mutants Killed, `INV-FW-03 = 0`, `ATLAS-SYNC` complete |
+| **`PR-TWL-10`** | **Post-Two-Layer (Fase D)** | **`XFADER` Two-Layer & Performance Extras:** Native Scene A ↔ Scene B / Macro morph `XFADER`, `XY FX` over `DeviceChain`, **Polymetric `TRACK LENGTH` (`1..64` steps independent per track via `Hold TRACK + STEP 1..16` + `BAR 1..4` engine/model support)**, `MUTE LATCH`, editable Rack/Track names, numeric Peak dB readouts in Mixer v2. | `PR-TWL-09` merged to `two-layer` | CI `7/7` green + physical burn-in without RT regression |
