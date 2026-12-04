@@ -217,8 +217,13 @@ public:
         if (host_ != nullptr)
         {
             mode_ = trackMode(*host_, host_->state().selectedTrack);
-            focus_ = s_returnFocus >= 0 && focusable(s_returnFocus) ? s_returnFocus : chain().openFocus;
+            const bool sameReturn =
+                s_returnHost == host_ && s_returnTrack == host_->state().selectedTrack && s_returnMode == mode_;
+            focus_ = sameReturn && s_returnFocus >= 0 && focusable(s_returnFocus) ? s_returnFocus : chain().openFocus;
             s_returnFocus = -1;
+            s_returnHost = nullptr;
+            s_returnTrack = -1;
+            s_returnMode = -1;
             boundFocus_ = -2;
         }
     }
@@ -320,7 +325,7 @@ public:
                     const auto target =
                         ch.slotIndex == 0 ? std::string_view("track.fx1") : std::string_view("track.fx2");
                     if (host_->open(target))
-                        s_returnFocus = kCard0 + 3;
+                        rememberReturnFocus(kCard0 + 3);
                     return true;
                 }
             }
@@ -344,7 +349,18 @@ public:
 
 private:
     static inline int s_returnFocus = -1; // rt-ok: message thread; the module page opened last (BACK lands on it)
+    static inline const ScreenHost* s_returnHost = nullptr; // rt-ok: message thread
+    static inline int s_returnTrack = -1;                   // rt-ok: message thread
+    static inline int s_returnMode = -1;                    // rt-ok: message thread
     static constexpr int kPluginMode = 4; // TrackInfo trackMode: PLUGIN
+
+    void rememberReturnFocus(int item) const noexcept
+    {
+        s_returnFocus = item;
+        s_returnHost = host_;
+        s_returnTrack = host_ != nullptr ? host_->state().selectedTrack : -1;
+        s_returnMode = mode_;
+    }
 
     std::string_view boundKey(int column0) const noexcept
     {
@@ -551,7 +567,7 @@ private:
         if (i == kCard0 + 3 && hasDeviceStrip())
         {
             if (host_->open("track.fx1"))
-                s_returnFocus = i;
+                rememberReturnFocus(i);
             return;
         }
         if (bypassedCard(i))
@@ -562,7 +578,7 @@ private:
         if (opens == "track.plugin" && ! holdsPlugin())
             opens = "plugin.select"; // nothing to show yet: the list
         if (! opens.empty() && host_->open(opens))
-            s_returnFocus = i; // BACK returns with the focus on this module
+            rememberReturnFocus(i); // BACK returns with the focus on this module
     }
 
     // The selected track holds a plug-in in this scene (installed or not).
