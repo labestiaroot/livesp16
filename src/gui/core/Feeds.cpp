@@ -14,6 +14,7 @@ namespace tk = ::gui::tokens;
 constexpr float kFlashRiseDb = 6.0f; // UID-503: a rise of ≥ 6 dB within one frame above −40 dB = a trigger
 constexpr float kFlashFloorDb = -40.0f;
 constexpr float kClipDb = -0.05f; // ≥ −0.05 dBFS counts as clipped
+constexpr float kSilenceFloorDb = -120.0f; // matches toDb() / Level silence defaults
 
 void decay(EngineFeeds::Level& l, const float in[2], double nowMs, double frameMs) noexcept
 {
@@ -21,10 +22,17 @@ void decay(EngineFeeds::Level& l, const float in[2], double nowMs, double frameM
     for (int ch = 0; ch < 2; ++ch)
     {
         l.db[ch] = std::max(in[ch], l.db[ch] - fall);
-        if (in[ch] >= l.peakDb[ch] || nowMs - l.peakAtMs[ch] > tk::motionPeakHoldMs)
+        if (in[ch] > kSilenceFloorDb)
         {
-            l.peakDb[ch] = in[ch];
-            l.peakAtMs[ch] = nowMs;
+            if (in[ch] >= l.peakDb[ch] || nowMs - l.peakAtMs[ch] > tk::motionPeakHoldMs)
+            {
+                l.peakDb[ch] = in[ch];
+                l.peakAtMs[ch] = nowMs;
+            }
+        }
+        else if (l.peakDb[ch] > kSilenceFloorDb && nowMs - l.peakAtMs[ch] > tk::motionPeakHoldMs)
+        {
+            l.peakDb[ch] = kSilenceFloorDb;
         }
         if (in[ch] >= kClipDb)
             l.clipAtMs[ch] = nowMs;
