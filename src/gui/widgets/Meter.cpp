@@ -146,7 +146,9 @@ bool Meter::dirty(double nowMs) const
     if (feeds_ == nullptr)
         return false;
     const auto& l = binds_ == "send" ? feeds_->send() : feeds_->master();
-    return l.db[0] > -120.0f || l.db[1] > -120.0f || nowMs - l.peakAtMs[0] < tk::motionPeakHoldMs + 20 ||
+    return l.db[0] > -120.0f || l.db[1] > -120.0f ||
+           (l.peakDb[0] > -120.0f && nowMs - l.peakAtMs[0] < tk::motionPeakHoldMs + 20) ||
+           (l.peakDb[1] > -120.0f && nowMs - l.peakAtMs[1] < tk::motionPeakHoldMs + 20) ||
            nowMs - l.clipAtMs[0] < kClipLatchMs + 20 || nowMs - l.clipAtMs[1] < kClipLatchMs + 20;
 }
 

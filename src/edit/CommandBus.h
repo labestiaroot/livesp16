@@ -52,6 +52,8 @@ public:
     // +1 per replaceProject(): a part that keeps what belongs to the document (the plug-in host's states) can tell it
     // is another one before observers hear it at the next flush().
     std::uint64_t generation() const noexcept { return generation_; }
+    // +1 per document mutation (replaceProject, execute/undo/redo, markModified): initialized to 1 so default-0 caches miss.
+    std::uint64_t revision() const noexcept { return revision_; }
 
     bool execute(std::unique_ptr<Command> cmd); // false: null, or refused by the guard
     bool undo();                                // false: nothing to undo, or refused by the guard
@@ -73,6 +75,7 @@ public:
     {
         history_.touch();
         chunks_.merge(chunks);
+        ++revision_;
     }
     bool dirty() const noexcept { return history_.dirty(); }
     // The bundle chunks changed since the last call (autosave and save write only these).
@@ -118,6 +121,7 @@ private:
     std::vector<std::unique_ptr<Entry>> observers_;
     std::uint64_t nextObserver_ = 1;
     std::uint64_t generation_ = 0;
+    std::uint64_t revision_ = 1;
     int deliveringDepth_ = 0;
     bool needsCompact_ = false;
     std::shared_ptr<CommandBus*> self_; // last: destroyed first, so subscriptions see the bus gone

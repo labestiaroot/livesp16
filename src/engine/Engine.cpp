@@ -95,6 +95,9 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     slots_.setHelperTracks(0); // H-7: idle-gating until helper tracks become active
     idleBlocks_.fill(0);
     sleepingTracks_ = 0;
+    lastAudibleMask_ = mixer_.audibleMask();
+    lastAudibleRackMask_ = mixer_.audibleRackMask();
+    mixerSettleBlocks_ = 0;
     b_->activeScenesMask = 0;
     b_->activeTracksMask.fill(0);
     b_->activeRacksMask = 0;
@@ -202,6 +205,7 @@ void Engine::activateScene(int s) noexcept
     slots_.setScene(s);
     idleBlocks_.fill(0);
     sleepingTracks_ = 0;
+    mixerSettleBlocks_ = 3;
 }
 
 void Engine::setSample(int s, int t, const voice::SampleBuffer* buffer) noexcept
@@ -645,15 +649,68 @@ void Engine::stepModulation() noexcept
     return pc;
 }
 
+bool Engine::canFastIdleTracks(std::uint16_t insertActiveMask, std::uint32_t keepAlive, bool mixerSettling) const noexcept
+{
+    if (mixerSettling || sleepingTracks_ != 0xFFFFu || voicePool_.activeScenesMask() != 0 || ribbon_.scratchActive() ||
+        ! router_.blockEvents().empty() || keepAlive != 0 || insertActiveMask != 0)
+        return false;
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const auto type = sources_.type(t);
+        if (type == notes::TrackType::Thru ||
+            (type == notes::TrackType::Plugin && sources_.instrument(t) != nullptr) ||
+            sources_.sounding(t) || sources_.sample(t).voice().deferred() ||
+            sources_.sample(t).masterTempoStarts() > 0 ||
+            hooks_.insert[static_cast<std::size_t>(t)] != nullptr)
+            return false;
+    }
+    return true;
+}
+
 void Engine::stepTracks() noexcept
 {
     auto& b = *b_;
     b.auxActive = false; // the aux writers of this block (preview, metronome) start from nothing
+    const std::uint16_t curAudible = mixer_.audibleMask();
+    const std::uint16_t curAudibleRacks = mixer_.audibleRackMask();
+    if (curAudible != lastAudibleMask_ || curAudibleRacks != lastAudibleRackMask_)
+    {
+        lastAudibleMask_ = curAudible;
+        lastAudibleRackMask_ = curAudibleRacks;
+        mixerSettleBlocks_ = 3;
+    }
+    const bool mixerSettling = mixerSettleBlocks_ > 0;
+    if (mixerSettling)
+        --mixerSettleBlocks_;
+
     fx_.beginBlock(fxContext(), ctx_.startedThisBlock);
     // Time stretch (step 8a): a queued backend swap, the governor (FX load + last block's MASTER TEMPO voices), the
     // tempo pair of every voice, and the priming budget handed out in track order before the parallel render.
     stretch_.beginBlock(voice::stretch::governorInput(fx_));
     const int scene = router_.scene();
+    fx_.fillHooks(hooks_);
+    std::uint16_t insertActiveMask = 0;
+    for (int t = 0; t < kTracks; ++t)
+        if (hooks_.insert[static_cast<std::size_t>(t)] != nullptr)
+            insertActiveMask = static_cast<std::uint16_t>(insertActiveMask | (1u << t));
+    // The analog filter (step 9 to 13): its ports this block, its track point around that track's inserts.
+    using model::input::kInReturnL, model::input::kInReturnR;
+    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
+    afs_.wrapHooks(hooks_);
+    const std::uint32_t keepAlive = afs_.keepAliveMask();
+
+    if (canFastIdleTracks(insertActiveMask, keepAlive, mixerSettling))
+    {
+        mixer_.beginTracks(b);
+        if (auto* fj = slots_.forkJoin(); fj != nullptr)
+            fj->recordSkippedWorker();
+        b.activeTracks = 0;
+        b.activeTracksMask.fill(0);
+        b.activeRacksMask = 0;
+        b.activeScenesMask = (! fx_.sendIdle() || ! fx_.masterIdle()) ? static_cast<std::uint16_t>(1u << scene) : 0u;
+        return;
+    }
+
     const bool scratchMode = ribbon_.scratchActive();
     const float scratchPos = ribbon_.scratchPos01();
     const bool scratchContact = ribbon_.scratchContact();
@@ -668,16 +725,6 @@ void Engine::stepTracks() noexcept
         src.voice().setTempo(ctx_.bpm, stretch_.sampleTempo(scene, t));
         src.voice().grantPrimes(stretch_.grantPrimes(src.masterTempoStarts()));
     }
-    fx_.fillHooks(hooks_);
-    std::uint16_t insertActiveMask = 0;
-    for (int t = 0; t < kTracks; ++t)
-        if (hooks_.insert[static_cast<std::size_t>(t)] != nullptr)
-            insertActiveMask = static_cast<std::uint16_t>(insertActiveMask | (1u << t));
-    // The analog filter (step 9 to 13): its ports this block, its track point around that track's inserts.
-    using model::input::kInReturnL, model::input::kInReturnR;
-    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
-    afs_.wrapHooks(hooks_);
-    const std::uint32_t keepAlive = afs_.keepAliveMask();
     const std::uint16_t poolTrackMask = voicePool_.activeTracksMask(scene);
     const bool hasFj = slots_.forkJoin() != nullptr;
     std::array<std::uint16_t, kTracks> costs {};

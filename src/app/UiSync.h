@@ -7,7 +7,11 @@
 // Message thread only, no allocation.
 #pragma once
 
+#include "base/Limits.h"
 #include "engine/Engine.h"
+
+#include <array>
+#include <cstdint>
 
 namespace model
 {
@@ -26,11 +30,21 @@ struct InputSourcesView;
 
 namespace app
 {
+struct UiSyncCache
+{
+    std::uint64_t projectRevision = 0;
+    int scene = -1;
+    const gui::popups::InputSourcesView* inputs = nullptr;
+    std::array<bool, base::kScenes> sceneHasContent {};
+    bool valid = false;
+};
+
 // The UI state of the project (the engine's feed may be null: no engine, e.g. a GUI test or no audio device). `inputs`:
 // the audio inputs the running devices deliver (view "audio.inputs"); a THRU track whose SOURCE they lack is marked
 // missing (the HOME tile's ⚠, UID-504). Null: unknown, nothing is marked.
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
-                 const gui::popups::InputSourcesView* inputs = nullptr) noexcept;
+                 const gui::popups::InputSourcesView* inputs = nullptr,
+                 UiSyncCache* cache = nullptr, std::uint64_t projectRevision = 0) noexcept;
 // The engine's feed into the shell's EngineFeeds (meters, play positions).
 void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept;
 } // namespace app

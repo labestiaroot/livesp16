@@ -11,6 +11,7 @@
 #include "app/ModelParamSource.h"
 #include "app/SettingsValues.h"
 #include "app/UiRouter.h"
+#include "app/UiSync.h"
 #include "gui/core/Shell.h"
 #include "gui/render/GlyphAtlas.h"
 #include "gui/render/Renderer.h"
@@ -88,5 +89,6 @@ private:
     bool atlasFailed_ = false;
     gui::FixedText<20> lastCpu_{};
     bool lastCpuHigh_ = false;
+    UiSyncCache uiSyncCache_ {};
 };
 } // namespace app

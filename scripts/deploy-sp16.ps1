@@ -337,7 +337,7 @@ try {
             $proc.StandardInput.BaseStream.Flush()
         } finally {
             $fs.Dispose()
-            $proc.StandardInput.Close()
+            $proc.StandardInput.BaseStream.Close()
         }
 
         $stdout = $proc.StandardOutput.ReadToEnd()
