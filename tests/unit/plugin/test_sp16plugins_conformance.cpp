@@ -89,7 +89,8 @@ struct Rig
     model::EffectSlot& slot(int scene, int fxSlot)
     {
         auto& sc = project->scenes[static_cast<std::size_t>(scene)];
-        return sc.tracks[static_cast<std::size_t>(fxSlot / 2)].insertFx[static_cast<std::size_t>(fxSlot % 2)];
+        return sc.tracks[static_cast<std::size_t>(fxSlot / engine::fxbank::kInsertUnits)]
+            .chainSlot(fxSlot % engine::fxbank::kInsertUnits);
     }
     void setPlugin(int scene, int fxSlot, const char* id, bool bypass = false)
     {
