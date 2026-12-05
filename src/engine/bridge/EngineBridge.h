@@ -71,6 +71,7 @@ public:
     bool cancelPatternForScope(model::PatternScope scope, int scene, int track) noexcept;
     bool setRackBus(int scene, int rack, const mix::RackBusParams& params) noexcept;
     bool setTrackRackBus(int scene, int track, int rackBus) noexcept;
+    bool setFxSidechain(int scene, int slot, model::SidechainSource source) noexcept;
     // Hands `object` to the engine (scene / index as InstallKind says). False = the queue is full (the object is
     // freed here: it never reached the audio thread).
     template <class T>

@@ -33,11 +33,13 @@
 #include "base/rt/SpscQueue.h"
 #include "engine/BlockBuffers.h"
 #include "engine/BlockContext.h"
+#include "engine/DspBudgetGovernor.h"
 #include "engine/EngineEvent.h"
 #include "engine/Topology.h"
 #include "engine/afs/AnalogFilterSlot.h"
 #include "engine/fx/FxPlugin.h"
 #include "engine/fx/FxSlotBank.h"
+#include "engine/fx/SidechainGraph.h"
 #include "engine/midi_rt/MidiStage.h"
 #include "engine/mix/Mixer.h"
 #include "engine/mix/OutputRouterStage.h"
@@ -150,6 +152,8 @@ struct UiFeed
     std::uint16_t activeScenesMask = 0;
     std::uint16_t activeRacksMask = 0;
     std::uint16_t activeVoices = 0;
+    bool dspHigh = false;
+    float dspLoad = 0.0f;
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 
@@ -196,6 +200,10 @@ public:
     afs::AnalogFilterSlot& analogFilter() noexcept { return afs_; }
     fxbank::FxSlotBank& fx() noexcept { return fx_; }
     const fxbank::FxSlotBank& fx() const noexcept { return fx_; }
+    fxbank::SidechainGraph& sidechainGraph() noexcept { return *sidechainGraph_; }
+    const fxbank::SidechainGraph& sidechainGraph() const noexcept { return *sidechainGraph_; }
+    DspBudgetGovernor& dspGovernor() noexcept { return governor_; }
+    const DspBudgetGovernor& dspGovernor() const noexcept { return governor_; }
     voice::stretch::StretcherBank& stretchBank() noexcept { return stretch_; }
     mix::Mixer& mixer() noexcept { return mixer_; }
     mix::TrackSlots& tracks() noexcept { return slots_; }
@@ -257,6 +265,7 @@ public:
     void setFxBypass(int s, int slot, bool on) noexcept;
     void setFxKnob(int s, int slot, int type, int k, float v01) noexcept;
     void setFxOption(int s, int slot, int type, int which, int v) noexcept;
+    void setFxSidechain(int s, int slot, model::SidechainSource src) noexcept;
     void setFxMode(int s, int mode) noexcept;
     // project.ribbon.pitchBottom / Top (cents): the ribbon takes both at once.
     void setRibbonPitch(bool top, int cents) noexcept
@@ -312,7 +321,8 @@ private:
     void stepModulation() noexcept;
     void stepMidiOut() noexcept;
     void stepTracks() noexcept;
-    bool canFastIdleTracks(std::uint16_t insertActiveMask, std::uint32_t keepAlive, bool mixerSettling) const noexcept;
+    bool canFastIdleTracks(std::uint16_t insertActiveMask, std::uint16_t rackActiveMask, std::uint32_t keepAlive,
+                           bool mixerSettling) const noexcept;
     void stepSend() noexcept;
     void stepMaster() noexcept;
     void stepOutputs() noexcept;
@@ -370,6 +380,8 @@ private:
     std::uint8_t mixerSettleBlocks_ = 0;
     std::unique_ptr<std::array<fxbank::FxSlotState, kScenes>> fxScenesStore_;
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;
+    std::unique_ptr<fxbank::SidechainGraph> sidechainGraph_;
+    DspBudgetGovernor governor_;
     std::uint16_t installedScenes_ = 0;
     int ribbonBottom_ = -200, ribbonTop_ = 200; // model::RibbonSettings defaults
 

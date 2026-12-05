@@ -29,6 +29,7 @@ class SourceBank;
 namespace engine::fxbank
 {
 class FxSlotBank;
+class SidechainGraph;
 }
 namespace engine::parallel
 {
@@ -116,6 +117,7 @@ public:
     }
     void setForkJoin(parallel::ForkJoin* fj) noexcept { forkJoin_ = fj; }
     void setVoicePool(voice::GlobalVoicePool* pool) noexcept { voicePool_ = pool; }
+    void setSidechainGraph(fxbank::SidechainGraph* g) noexcept { sidechain_ = g; }
     parallel::ForkJoin* forkJoin() const noexcept { return forkJoin_; }
 
     // ---- audio thread ----
@@ -139,6 +141,7 @@ private:
     Mixer* mixer_ = nullptr;
     parallel::ForkJoin* forkJoin_ = nullptr;
     voice::GlobalVoicePool* voicePool_ = nullptr;
+    fxbank::SidechainGraph* sidechain_ = nullptr;
     int scene_ = 0;
     std::uint32_t awakeMask_ = kAllTracks;
     std::uint32_t helper_ = kDefaultHelperTracks;

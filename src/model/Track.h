@@ -124,7 +124,47 @@ struct PluginFx
     friend bool operator==(const PluginFx&, const PluginFx&) = default;
 };
 
-struct EffectSlot // InsertFx0/1, SendFx, MasterFx
+// External sidechain key routing for a DeviceChain EffectSlot (ADR-TWL-03).
+struct SidechainSource
+{
+    BusKind kind = BusKind::None;
+    std::uint8_t index = 0;
+    SidechainTap tap = SidechainTap::PostFader;
+
+    constexpr bool isActive() const noexcept { return kind != BusKind::None; }
+    constexpr SidechainSource clamped() const noexcept
+    {
+        SidechainSource out = *this;
+        switch (out.kind)
+        {
+        case BusKind::None:
+            out.index = 0;
+            break;
+        case BusKind::Track:
+            if (out.index >= base::kTracks)
+                out.index = static_cast<std::uint8_t>(base::kTracks - 1);
+            break;
+        case BusKind::Rack:
+            if (out.index >= base::kRackBuses)
+                out.index = static_cast<std::uint8_t>(base::kRackBuses - 1);
+            break;
+        case BusKind::Send:
+        case BusKind::Master:
+            out.index = 0;
+            break;
+        default:
+            out.kind = BusKind::None;
+            out.index = 0;
+            break;
+        }
+        if (static_cast<std::uint8_t>(out.tap) > static_cast<std::uint8_t>(SidechainTap::PostInsert))
+            out.tap = SidechainTap::PostFader;
+        return out;
+    }
+    friend constexpr bool operator== (const SidechainSource&, const SidechainSource&) = default;
+};
+
+struct EffectSlot // InsertFx0/1, SendFx, MasterFx, and DeviceChain units
 {
     EffectType type = EffectType::Off;
     int type1 = 0, type2 = 0;
@@ -135,6 +175,7 @@ struct EffectSlot // InsertFx0/1, SendFx, MasterFx
     std::vector<EffectSettings> memory {}; // the other types this slot has held
     PluginFx plugin{};                     // EffectType::Plugin's plug-in
     PresetMark preset {};                  // the built-in effect's preset (a PLUGIN slot's: plugin.mark)
+    SidechainSource sidechain {};          // optional external sidechain key (ADR-TWL-03)
     Unknown unknown {};
     friend bool operator== (const EffectSlot&, const EffectSlot&) = default;
 };
@@ -248,6 +289,7 @@ struct Track
     PadScale padScale {};
     MidiScale midiScale {};
     std::array<EffectSlot, base::kInsertsPerTrack> insertFx {};
+    std::array<EffectSlot, base::kExtraInsertsPerTrack> extraInsertFx {};
     Send send {};
     Lfo lfo {};
     MidiTrack midi {};
@@ -255,5 +297,21 @@ struct Track
     std::vector<MotionLane> motion {};
     Unknown unknown {};
     friend bool operator== (const Track&, const Track&) = default;
+
+    static constexpr int chainSlotCount() noexcept { return base::kTrackChainMax; }
+    EffectSlot& chainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kTrackChainMax ? base::kTrackChainMax - 1 : i);
+        return idx < base::kInsertsPerTrack
+                   ? insertFx[static_cast<std::size_t>(idx)]
+                   : extraInsertFx[static_cast<std::size_t>(idx - base::kInsertsPerTrack)];
+    }
+    const EffectSlot& chainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kTrackChainMax ? base::kTrackChainMax - 1 : i);
+        return idx < base::kInsertsPerTrack
+                   ? insertFx[static_cast<std::size_t>(idx)]
+                   : extraInsertFx[static_cast<std::size_t>(idx - base::kInsertsPerTrack)];
+    }
 };
 } // namespace model

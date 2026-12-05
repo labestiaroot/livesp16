@@ -25,6 +25,10 @@ namespace engine::parallel
 {
 class ForkJoin;
 }
+namespace engine::fxbank
+{
+class SidechainGraph;
+}
 
 namespace engine::mix
 {
@@ -44,9 +48,10 @@ public:
 
 struct Hooks // null = no FX; the FX slot bank installs them (virtual per block only)
 {
-    std::array<BusInsert*, kTracks> insert {}; // track: source → insert → pan
-    BusInsert* sendFx = nullptr;               // null = Send FX Off = the return is silence (audio-engine.md)
-    BusInsert* masterFx = nullptr;             // null = pass-through
+    std::array<BusInsert*, kTracks> insert {};        // track: source → insert → pan
+    std::array<BusInsert*, kRackBuses> rackFx {};     // rack: sum → rackFx → pan
+    BusInsert* sendFx = nullptr;                      // null = Send FX Off = the return is silence (audio-engine.md)
+    BusInsert* masterFx = nullptr;                    // null = pass-through
 };
 
 struct StripParams // per [scene][track]
@@ -207,6 +212,7 @@ public:
     // false = processMaster leaves the output trim to the output stage (step 13 trims every logical
     // output, MIX-023); true (default) = the master is trimmed here (the mixer on its own: tests).
     void setTrimInMaster(bool on) noexcept { trimInMaster_ = on; }
+    void setSidechainGraph(fxbank::SidechainGraph* g) noexcept { sidechain_ = g; }
     const StereoBlock& sendReturn() const noexcept { return return_; }
     bool sendReturnActive() const noexcept { return returnActive_; }
     bool sendBusUsed() const noexcept { return sendUsed_; }
@@ -284,6 +290,7 @@ private:
     std::uint16_t stripOut_ = 0;             // tracks whose post-fader block is valid
     const float* monitorL_ = nullptr;        // input monitor (step 11)
     const float* monitorR_ = nullptr;
+    fxbank::SidechainGraph* sidechain_ = nullptr;
     bool trimInMaster_ = true;               // false = the output stage trims
 
     MeterBlock meters_ {};

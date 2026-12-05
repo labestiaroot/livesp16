@@ -76,6 +76,7 @@ FxSlotSettings settingsOf(const model::EffectSlot& slot, ::fx::SlotKind kind,
 {
     FxSlotSettings out;
     out.bypass = slot.bypass ? 1 : 0; // FX-045/046 (kept for Off too: the slot remembers it)
+    out.sidechain = slot.sidechain.clamped();
     const std::string_view id = effectIdOf(slot.type);
     if (id.empty())
         return out;
@@ -133,10 +134,18 @@ FxSlotState sceneState(const model::Project& p, int scene, const FxSlotBank& ban
     for (int t = 0; t < base::kTracks; ++t)
         for (int u = 0; u < kInsertUnits; ++u)
             st.slot[static_cast<std::size_t>(insertSlot(t, u))] =
-                settingsOf(sc.tracks[static_cast<std::size_t>(t)].insertFx[static_cast<std::size_t>(u)],
-                           ::fx::SlotKind::Insert, ins);
-    st.slot[kSendSlot] = settingsOf(sc.sendFx, ::fx::SlotKind::Send, bank.types(::fx::SlotKind::Send));
-    st.slot[kMasterSlot] = settingsOf(sc.masterFx, ::fx::SlotKind::Master, bank.types(::fx::SlotKind::Master));
+                settingsOf(sc.tracks[static_cast<std::size_t>(t)].chainSlot(u), ::fx::SlotKind::Insert, ins);
+    for (int r = 0; r < base::kRackBuses; ++r)
+        for (int u = 0; u < kRackUnits; ++u)
+            st.slot[static_cast<std::size_t>(rackSlot(r, u))] =
+                settingsOf(sc.rackBuses[static_cast<std::size_t>(r)].chainSlot(u), ::fx::SlotKind::Insert, ins);
+    const auto snd = bank.types(::fx::SlotKind::Send);
+    for (int u = 0; u < kSendUnits; ++u)
+        st.slot[static_cast<std::size_t>(sendSlot(u))] = settingsOf(sc.sendChainSlot(u), ::fx::SlotKind::Send, snd);
+    const auto mst = bank.types(::fx::SlotKind::Master);
+    for (int u = 0; u < kMasterUnits; ++u)
+        st.slot[static_cast<std::size_t>(masterSlot(u))] =
+            settingsOf(sc.masterChainSlot(u), ::fx::SlotKind::Master, mst);
     return st;
 }
 } // namespace engine::fxbank

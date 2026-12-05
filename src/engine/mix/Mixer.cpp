@@ -5,6 +5,7 @@
 #include "base/simd/F32x4.h"
 #include "dsp/BlockOps.h"
 #include "dsp/GainLaw.h"
+#include "engine/fx/SidechainGraph.h"
 #include "engine/mix/TrackSlot.h"
 #include "engine/parallel/ForkJoin.h"
 
@@ -555,7 +556,15 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
     res = {};
     const bool busy = ((busyRamps_ >> ti) & 1u) != 0;
     if (! active && ! busy && mute_[ti].settled())
+    {
+        if (sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ti)))
+        {
+            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PreFader, nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostInsert, nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostFader, nullptr, nullptr);
+        }
         return;
+    }
     auto& blk = b.track[ti];
     auto& r = ramps_[ti];
     float* gains = gains_[ti];
@@ -583,13 +592,24 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
             kernels::rampFill(lanes, gains, acc, kN);
             res.rampsIdle = finishLanes(static_cast<int>(ti), acc);
         }
+        if (sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ti)))
+        {
+            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PreFader, nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostInsert, nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostFader, nullptr, nullptr);
+        }
         return;
     }
+    const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ti));
+    if (scSub)
+        sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PreFader, blk.l, blk.r);
     if (h.insert[ti] != nullptr)
     {
         sanitizeBlock(blk.l, blk.r, kN);
         h.insert[ti]->process(blk.l, blk.r);
     }
+    if (scSub)
+        sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostInsert, blk.l, blk.r);
 
     kernels::StripArgs a;
     a.l = blk.l;
@@ -626,6 +646,8 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
         else
             res.meter = kernels::strip(a, kN);
     }
+    if (scSub)
+        sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostFader, blk.l, blk.r);
     res.out = true;
 }
 
@@ -684,14 +706,23 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
     hardCut_ = 0;
 }
 
-void Mixer::stripRack(int r, BlockBuffers& b, const Hooks&, bool active) noexcept
+void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexcept
 {
     const auto ri = static_cast<std::size_t>(r & (kRackBuses - 1));
     auto& res = rackResult_[ri];
     res = {};
     const bool busy = ((busyRackRamps_ >> ri) & 1u) != 0;
+    const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedRackTap(static_cast<int>(ri));
     if (! active && ! busy && rackMute_[ri].settled())
+    {
+        if (scSub)
+        {
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PreFader, nullptr, nullptr);
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, nullptr, nullptr);
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostFader, nullptr, nullptr);
+        }
         return;
+    }
 
     auto& blk = b.rackBus[ri];
     auto& ramps = rackRamps_[ri];
@@ -719,8 +750,24 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks&, bool active) noexcep
             kernels::rampFill(lanes, gains, acc, kN);
             res.rampsIdle = finishRackLanes(static_cast<int>(ri), acc);
         }
+        if (scSub)
+        {
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PreFader, nullptr, nullptr);
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, nullptr, nullptr);
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostFader, nullptr, nullptr);
+        }
         return;
     }
+
+    if (scSub)
+        sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PreFader, blk.l, blk.r);
+    if (h.rackFx[ri] != nullptr)
+    {
+        sanitizeBlock(blk.l, blk.r, kN);
+        h.rackFx[ri]->process(blk.l, blk.r);
+    }
+    if (scSub)
+        sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, blk.l, blk.r);
 
     kernels::StripArgs a;
     a.l = blk.l;
@@ -757,6 +804,8 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks&, bool active) noexcep
         else
             res.meter = kernels::strip(a, kN);
     }
+    if (scSub)
+        sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostFader, blk.l, blk.r);
     res.out = true;
 }
 
@@ -808,6 +857,14 @@ void Mixer::endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept
 void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj) noexcept
 {
     rackOut_ = 0;
+    std::uint16_t fxHookMask = 0;
+    for (int r = 0; r < kRackBuses; ++r)
+        if (h.rackFx[static_cast<std::size_t>(r)] != nullptr)
+            fxHookMask = static_cast<std::uint16_t>(fxHookMask | (1u << r));
+    for (std::uint32_t m = fxHookMask & ~b.activeRacksMask; m != 0; m &= m - 1)
+        b.rackBus[static_cast<std::size_t>(__builtin_ctz(m))].clear();
+    b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | fxHookMask);
+
     if (b.activeRacksMask == 0 && busyRackRamps_ == 0 && unsettledRackMutes_ == 0)
         return;
 
@@ -822,34 +879,75 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
         if (((b.activeRacksMask >> r) & 1u) != 0)
         {
             const auto& rp = rackParams_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(r)];
-            costs[static_cast<std::size_t>(r)] = static_cast<std::uint16_t>(1u + (rp.send > 0 ? 1u : 0u));
+            const std::uint16_t fxCost = h.rackFx[static_cast<std::size_t>(r)] != nullptr ? 2u : 0u;
+            costs[static_cast<std::size_t>(r)] = static_cast<std::uint16_t>(1u + (rp.send > 0 ? 1u : 0u) + fxCost);
         }
     }
 
     RackJobCtx ctx {this, &b, &h, b.activeRacksMask};
-    const std::uint32_t helper = fj != nullptr ? computeRackHelperPartition(costs) : 0u;
-    if (fj != nullptr && helper != 0u)
-        fj->run(&Mixer::rackJob, &ctx, workMask & ~helper, helper);
+    if (sidechain_ != nullptr && sidechain_->rackWaveCount() > 1)
+    {
+        for (int w = 0; w < sidechain_->rackWaveCount(); ++w)
+        {
+            const std::uint32_t waveMask = workMask & sidechain_->rackWave(w);
+            if (waveMask == 0u)
+                continue;
+            std::uint32_t helper = 0u;
+            if (fj != nullptr)
+            {
+                std::array<std::uint16_t, kRackBuses> waveCosts {};
+                for (std::uint32_t wm = waveMask; wm != 0; wm &= wm - 1)
+                {
+                    const int r = __builtin_ctz(wm);
+                    waveCosts[static_cast<std::size_t>(r)] = costs[static_cast<std::size_t>(r)];
+                }
+                helper = computeRackHelperPartition(waveCosts);
+            }
+            if (fj != nullptr && helper != 0u)
+                fj->run(&Mixer::rackJob, &ctx, waveMask & ~helper, helper);
+            else
+                rackJob(&ctx, waveMask);
+        }
+    }
     else
-        rackJob(&ctx, workMask);
+    {
+        const std::uint32_t helper = fj != nullptr ? computeRackHelperPartition(costs) : 0u;
+        if (fj != nullptr && helper != 0u)
+            fj->run(&Mixer::rackJob, &ctx, workMask & ~helper, helper);
+        else
+            rackJob(&ctx, workMask);
+    }
     endRacks(b, workMask);
 }
 
 void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
 {
+    const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedSendTap();
     if (h.sendFx == nullptr)
     {
         // Send FX Off: the return is silence (audio-engine.md "Buses"; there is no dry path around the send FX).
         returnRamp_.fill(nullptr, kN);
         returnActive_ = false;
         b.sendActive = false;
+        if (scSub)
+        {
+            sidechain_->publishSendTap(model::SidechainTap::PreFader, nullptr, nullptr);
+            sidechain_->publishSendTap(model::SidechainTap::PostInsert, nullptr, nullptr);
+            sidechain_->publishSendTap(model::SidechainTap::PostFader, nullptr, nullptr);
+        }
         return;
     }
     if (! sendUsed_)
         b.sendBus.clear();
     sendUsed_ = true;
+    if (scSub)
+        sidechain_->publishSendTap(model::SidechainTap::PreFader, b.sendBus.l, b.sendBus.r);
     h.sendFx->process(b.sendBus.l, b.sendBus.r);
+    if (scSub)
+        sidechain_->publishSendTap(model::SidechainTap::PostInsert, b.sendBus.l, b.sendBus.r);
     applyGain(returnRamp_, busGain_, return_.l, return_.r, b.sendBus.l, b.sendBus.r);
+    if (scSub)
+        sidechain_->publishSendTap(model::SidechainTap::PostFader, return_.l, return_.r);
     returnActive_ = true;
     b.sendActive = true;
     storeMeter(meters_, kMeterSend, kernels::meter(return_.l, return_.r, kN));
@@ -857,17 +955,28 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
 
 void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
 {
+    const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedMasterTap();
     if (stripOut_ == 0 && rackOut_ == 0 && b.activeScenesMask == 0 && ! returnActive_ &&
         (monitorL_ == nullptr || monitorR_ == nullptr) && ! b.auxActive && h.masterFx == nullptr &&
         masterRamp_.idle() && trimRamp_.idle())
     {
         b.master.clear();
         masterActive_ = false;
+        if (scSub)
+        {
+            sidechain_->publishMasterTap(model::SidechainTap::PreFader, nullptr, nullptr);
+            sidechain_->publishMasterTap(model::SidechainTap::PostInsert, nullptr, nullptr);
+            sidechain_->publishMasterTap(model::SidechainTap::PostFader, nullptr, nullptr);
+        }
         return;
     }
     masterActive_ = true;
+    if (scSub)
+        sidechain_->publishMasterTap(model::SidechainTap::PreFader, b.mainBus.l, b.mainBus.r);
     if (h.masterFx != nullptr)
         h.masterFx->process(b.mainBus.l, b.mainBus.r);
+    if (scSub)
+        sidechain_->publishMasterTap(model::SidechainTap::PostInsert, b.mainBus.l, b.mainBus.r);
     auto& m = b.master;
     std::memcpy(&m, &b.mainBus, sizeof(StereoBlock));
     if (returnActive_) // the send return is added after the master FX (F106)
@@ -888,6 +997,8 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     }
     if (globals_[static_cast<std::size_t>(GlobalParam::MasterLimiter)] != 0)
         limiter_.process(m.l, m.r, kN);
+    if (scSub)
+        sidechain_->publishMasterTap(model::SidechainTap::PostFader, m.l, m.r);
     storeMeter(meters_, kMeterMaster, kernels::meter(m.l, m.r, kN));
     if (trimInMaster_) // MIX-060 output trim (main); otherwise the output stage trims every output
         applyGain(trimRamp_, busGain2_, m.l, m.r, m.l, m.r);

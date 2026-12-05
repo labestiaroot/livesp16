@@ -83,6 +83,10 @@ bool copyTrackAfsNotice(const model::Project&, int srcScene, int srcTrack, int d
 bool trackSamplesKnown(const model::Project&, int scene, int track) noexcept;
 bool sceneSamplesKnown(const model::Project&, int scene) noexcept;
 
+// Sanitizes external sidechain keys on `scene.tracks[trackIndex]` (self-reference, out-of-range, or Track->Track
+// cycles per ADR-TWL-03). Returns true if any slot's sidechain was cleared or adjusted.
+bool sanitizeTrackSidechains(model::Scene& scene, int trackIndex) noexcept;
+
 // Atomic 1-step undo/redo direct copy factories (skipping `srcScene` in `dstSceneMask`).
 std::unique_ptr<edit::Command> copyTrackTo(const model::Project&, int srcScene, int srcTrack, int dstScene, int dstTrack,
                                            bool withSequence);

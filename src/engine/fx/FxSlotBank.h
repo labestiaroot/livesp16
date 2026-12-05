@@ -1,35 +1,23 @@
-// FxSlotBank — the 34 FX slots of one engine (spec 02-features/effects/README.md FX-002…012, effect-shell.md,
-// parameters.md FX-056/076…094): 16 tracks × {FX1, FX2} inserts in series, the Send FX on the send bus (output =
-// return, no dry path, FX-003) and the Master FX on the main bus. Every slot holds one instance of every type its kind
-// lists (fx/EffectRegistryOrder.h engineTypes), built and prepared on the message thread (FX-005).
+// FxSlotBank — the 170 FX slots of one engine (ADR-TWL-02, spec 02-features/effects/):
+//   - 16 tracks x 6 serial units (0..95)
+//   - 16 rack buses x 4 serial units (96..159)
+//   - 1 Send bus x 4 serial units (160..163)
+//   - 1 Master bus x 6 serial units (164..169)
 //
-// Parameter state per slot and type: stored[k] (the model's value) and, for the slot's pending type, effective[k]
-// (stored, or a step lock until the next trigger, FX-079…081), plus an LFO amount per k (FX-084:
-// clamp(effective + amount, 0, 1)). Every write reaches the effect at the block start it is applied in (FX-056/076).
-//
-// v2: the bank takes typed controls (slot, type index, internal knob k) instead of v1's ParamSpec route table; the
-// model → slot translation is engine/fx/FxModel.h (EffectType ↔ effect id, knob page order → k, the options).
-//
-// PLUGIN slots (plan §10.2): each slot keeps the hosted effect of the current scene (setPlugin, from the engine's
-// per-scene table) and gives it to its PLUGIN instance whenever it holds one (built, or adopted on demand).
-//
-// Per 64-frame block (the engine's fx stage):
-//     auto ctx = bank.beginBlock(processContext, startedThisBlock); // FX-089 restart, FX-002 MIDI disable
-//     b.activeTracks |= bank.claimTailTracks(b);                    // silent tracks whose inserts still ring
-//     bank.fillHooks(hooks);                                        // idle slots → null hooks
-//     mixer.process(b, hooks);                                      // insert[t] / sendFx / masterFx once per block
-//     bank.publish(feed);                                           // once per period
-// Budget (tests/bench/bench_fx_bank.cpp): idle slot ≤ 25 cycles (all 34 idle ≤ 1 k); framework worst case (34
-// running, HPF) ≤ 31 k cycles per block on the unit.
+// Active slots are tracked in activeSlotsMask_[3] (192 >= 170 bits) so fillHooks(), publish(), onTransportStart(),
+// silenceAndClear(), and bus idle checks run in O(active) via std::countr_zero without scanning empty slots.
 #pragma once
 
 #include "engine/BlockBuffers.h"
 #include "engine/fx/FxSlotState.h"
+#include "engine/fx/SidechainGraph.h"
 #include "engine/mix/Mixer.h"
+#include "fx/DevicePool.h"
 #include "fx/FxMode.h"
 #include "fx/FxProcessor.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -61,21 +49,26 @@ public:
     bool prepare(double sampleRate, int maxBlock); // message thread: allocates every effect's buffers
 
     // ---- control (audio thread, block start) ----
-    void setType(int slot, int type) noexcept;                     // −1 = Off; effective := stored, locks off
+    void setType(int slot, int type) noexcept;                     // -1 = Off; effective := stored, locks off
     void setBypass(int slot, bool on) noexcept;                    // FX-044/046
     void setKnob(int slot, int type, int k, float v01) noexcept;   // the stored value (FX-006/081)
     void setOption(int slot, int type, int which, int v) noexcept; // the descriptor's options[which]
+    void setSidechain(int slot, model::SidechainSource src) noexcept;
     void applyScene(const FxSlotState& scene) noexcept;            // FX-004/045, at the switch block
     void applyStepLocks(int track, const FxStepLocks&) noexcept;   // FX-079: locked or stored value, every k
     void setModulation(int track, int unit, int type, int k, float amount) noexcept; // FX-084
     void setFxMode(::fx::FxMode) noexcept;                                           // FX-008/009
     void setQuirkProfile(std::uint32_t mask) noexcept;                               // FX-052/053
     void setRestartLfosOnPlay(bool on) noexcept { restartLfos_ = on; }               // preference, default on (FX-089)
-    void setMeteredSlot(int slot) noexcept;                                          // −1 = none
+    void setMeteredSlot(int slot) noexcept;                                          // -1 = none
     void onTransportStart() noexcept;                                                // FX-089: retrigger the LFOs
     void silenceAndClear() noexcept;                                                 // FX-036: second STOP
 
-    // ---- D7 instances (OnDemand; fx/FxProcessor.h) ----
+    void setSidechainGraph(SidechainGraph* graph) noexcept { sidechainGraph_ = graph; }
+
+    // ---- D7 instances & DevicePool (OnDemand; fx/FxProcessor.h, fx/DevicePool.h) ----
+    // Message thread: acquires a prepared instance from DevicePool (reusing recycled instances when available).
+    std::unique_ptr<::fx::EffectBase> acquireInstance(int slot, int type);
     // Audio thread: a prepared instance for (slot, type); returns null when taken, else `e` to be freed off-thread.
     ::fx::EffectBase* adopt(int slot, int type, ::fx::EffectBase* e) noexcept
     {
@@ -83,62 +76,54 @@ public:
             return e;
         auto* rejected = this->slot(slot).adopt(type, e);
         if (rejected == nullptr)
+        {
             attachPlugin(slot); // a PLUGIN instance runs the slot's hosted effect
+            updateActiveBit(slot);
+        }
         return rejected;
     }
     // Audio thread: one released instance of any slot (null when none), to be freed off the audio thread.
     ::fx::EffectBase* takeReleased() noexcept;
+    // Audio thread: drains released instances into DevicePool's lock-free RetireQueue (grace >= 2 blocks).
+    void retireReleased(std::uint64_t blockIndex) noexcept;
+    ::fx::DevicePool& devicePool() noexcept { return devicePool_; }
+    const ::fx::DevicePool& devicePool() const noexcept { return devicePool_; }
 
     // ---- PLUGIN slots (fx/effects/Plugin.h, engine/fx/FxPlugin.h) ----
-    // Audio thread: the hosted effect slot `s` runs while it holds PLUGIN (null = none: inserts and MASTER pass, SEND
-    // returns silence). The one it replaces lets go of the audio thread in this call (HostedEffect::drop).
     void setPlugin(int s, ::fx::HostedEffect* node) noexcept;
     ::fx::HostedEffect* plugin(int s) const noexcept
     {
         return validSlot(s) ? plugins_[static_cast<std::size_t>(s)] : nullptr;
     }
-    // Message thread, the engine stopped (teardown): forgets every hosted effect without calling it.
     void clearPlugins() noexcept;
 
     // ---- the stage API (audio thread) ----
-    // The block's context (tempo, triggers, MIDI tracks: ctx.midiTrackMask disables both inserts of a MIDI track,
-    // FX-002); startedThisBlock retriggers the LFO effects (FX-089).
     const ::fx::ProcessContext& beginBlock(const ::fx::ProcessContext& ctx, bool startedThisBlock) noexcept;
-    bool insertIdle(int track) const noexcept
+    bool insertIdle(int track) const noexcept { return rangeIdle(insertSlot(track, 0), kInsertUnits); }
+    bool rackIdle(int rack) const noexcept { return rangeIdle(rackSlot(rack, 0), kRackUnits); }
+    bool sendIdle() const noexcept { return rangeIdle(kSendSlotBase, kSendUnits); }
+    bool masterIdle() const noexcept { return rangeIdle(kMasterSlotBase, kMasterUnits); }
+    bool anyActive() const noexcept
     {
-        return slot(insertSlot(track, 0)).idle() && slot(insertSlot(track, 1)).idle();
+        return (activeSlotsMask_[0] | activeSlotsMask_[1] | activeSlotsMask_[2]) != 0;
     }
-    bool sendIdle() const noexcept { return slot(kSendSlot).idle(); }
-    bool masterIdle() const noexcept { return slot(kMasterSlot).idle(); }
-    void processInsert(int track, float* l, float* r) noexcept
-    {
-        auto& a = slot(insertSlot(track, 0));
-        auto& b = slot(insertSlot(track, 1));
-        if (! a.idle())
-            a.process(l, r, ctx_);
-        if (! b.idle())
-            b.process(l, r, ctx_);
-    }
-    bool processSend(float* l, float* r) noexcept
-    {
-        auto& s = slot(kSendSlot);
-        return s.idle() ? false : s.process(l, r, ctx_);
-    }
-    void processMaster(float* l, float* r) noexcept
-    {
-        auto& m = slot(kMasterSlot);
-        if (! m.idle())
-            m.process(l, r, ctx_);
-    }
+    const std::array<std::uint64_t, 3>& activeSlotsMask() const noexcept { return activeSlotsMask_; }
+
+    void processTrackChain(int track, float* l, float* r) noexcept;
+    void processRackChain(int rack, float* l, float* r) noexcept;
+    bool processSendChain(float* l, float* r) noexcept;
+    void processMasterChain(float* l, float* r) noexcept;
+
+    void processInsert(int track, float* l, float* r) noexcept { processTrackChain(track, l, r); }
+    bool processSend(float* l, float* r) noexcept { return processSendChain(l, r); }
+    void processMaster(float* l, float* r) noexcept { processMasterChain(l, r); }
     void publish(FxMeterFeed&) const noexcept;
 
     // ---- the mixer seams (engine/mix/Mixer.h Hooks) ----
     const ::fx::ProcessContext& context() const noexcept { return ctx_; }
-    // Idle slots get null hooks (Send null = Send FX Off = silent return, which is what an idle Send produces).
     void fillHooks(mix::Hooks& h) noexcept;
-    // Tracks not in `b.activeTracks` whose inserts are not idle (delay/reverb tails): their buffers are cleared so the
-    // insert runs from silence; the caller ORs the result into b.activeTracks.
     std::uint32_t claimTailTracks(BlockBuffers& b) noexcept;
+    std::uint16_t claimTailRacks(BlockBuffers& b) noexcept;
 
     // ---- inspection (tests, UI through the feed, the translator at set-up) ----
     ::fx::FxProcessor& slot(int s) noexcept { return *slots_[static_cast<std::size_t>(s)]; }
@@ -147,11 +132,17 @@ public:
     float stored(int s, int type, int k) const noexcept;
     float effective(int s, int k) const noexcept { return state_[static_cast<std::size_t>(s)].effective[k]; }
     std::uint8_t lockMask(int s) const noexcept { return state_[static_cast<std::size_t>(s)].lockMask; }
+    model::SidechainSource sidechain(int s) const noexcept
+    {
+        return validSlot(s) ? sidechain_[static_cast<std::size_t>(s)] : model::SidechainSource {};
+    }
+    const std::array<model::SidechainSource, kFxSlots>& sidechains() const noexcept { return sidechain_; }
     ::fx::FxMode fxMode() const noexcept { return mode_; }
     static ::fx::SlotKind kindOf(int s) noexcept
     {
-        return s < kInsertSlots ? ::fx::SlotKind::Insert
-                                : (s == kSendSlot ? ::fx::SlotKind::Send : ::fx::SlotKind::Master);
+        if (s < kSendSlotBase)
+            return ::fx::SlotKind::Insert;
+        return s < kMasterSlotBase ? ::fx::SlotKind::Send : ::fx::SlotKind::Master;
     }
 
 private:
@@ -163,27 +154,56 @@ private:
         std::uint8_t lockMask = 0, modMask = 0;
         std::int8_t modType = -1;
     };
-    void push(int s, int type, int k) noexcept; // effective (+ modulation) of k → the effect
-    ::fx::effects::Plugin* pluginEffect(int s) const noexcept; // the slot's PLUGIN instance (null: none held)
-    void attachPlugin(int s) noexcept;                         // gives it plugins_[s]
-    void retype(int s, int type) noexcept;      // a type change: effective := stored of the new type, locks off
+    void push(int s, int type, int k) noexcept;
+    ::fx::effects::Plugin* pluginEffect(int s) const noexcept;
+    void attachPlugin(int s) noexcept;
+    void retype(int s, int type) noexcept;
+    void updateActiveBit(int s) noexcept;
+    void rebuildActiveMask() noexcept;
+    void processSlotUnit(int s, float* l, float* r, bool isSend) noexcept;
+    bool rangeIdle(int firstSlot, int count) const noexcept
+    {
+        const int lastSlot = firstSlot + count - 1;
+        const int w0 = firstSlot >> 6;
+        const int w1 = lastSlot >> 6;
+        const int b0 = firstSlot & 63;
+        if (w0 == w1)
+        {
+            const std::uint64_t mask = (count == 64 ? ~0ull : ((std::uint64_t {1} << count) - 1u)) << b0;
+            return (activeSlotsMask_[static_cast<std::size_t>(w0)] & mask) == 0;
+        }
+        const int loCount = 64 - b0;
+        const int hiCount = count - loCount;
+        const std::uint64_t loMask = ~0ull << b0;
+        const std::uint64_t hiMask = (std::uint64_t {1} << hiCount) - 1u;
+        return (activeSlotsMask_[static_cast<std::size_t>(w0)] & loMask) == 0 &&
+               (activeSlotsMask_[static_cast<std::size_t>(w1)] & hiMask) == 0;
+    }
     static bool validSlot(int s) noexcept { return s >= 0 && s < kFxSlots; }
 
     class Hook final : public mix::BusInsert
     {
     public:
+        enum class Target : std::uint8_t { Track, Rack, Send, Master };
         void process(float* l, float* r) noexcept override;
         FxSlotBank* bank = nullptr;
-        int which = 0; // track 0…15, kSendSlot, kMasterSlot
+        Target target = Target::Track;
+        int busIndex = 0;
     };
 
     std::array<std::unique_ptr<::fx::FxProcessor>, kFxSlots> slots_{};
-    std::array<Hook, base::kTracks + 2> hooks_{};
+    std::array<Hook, base::kTracks + base::kRackBuses + 2> hooks_{};
     ::fx::ProcessContext ctx_{44100.0, 120.0, false, 0u, {}, 0};
     std::array<SlotParams, kFxSlots> state_{};
+    std::array<model::SidechainSource, kFxSlots> sidechain_{};
     std::array<::fx::HostedEffect*, kFxSlots> plugins_{};
-    std::array<std::int8_t, 3> pluginType_{-1, -1, -1}; // PLUGIN's type index per slot kind (Insert, Send, Master)
+    std::array<std::int8_t, 3> pluginType_{-1, -1, -1};
     std::vector<const ::fx::EffectDescriptor*> insertTypes_, sendTypes_, masterTypes_;
+    ::fx::Instances instances_ = ::fx::Instances::AllTypes;
+    ::fx::DevicePool devicePool_;
+    SidechainGraph* sidechainGraph_ = nullptr;
+    std::array<std::uint64_t, 3> activeSlotsMask_{};
+    std::array<std::uint64_t, 3> occupiedMask_{};
     ::fx::FxMode mode_ = ::fx::FxMode::Both;
     std::uint16_t midiMask_ = 0;
     std::uint32_t triggerFlash_ = 0;

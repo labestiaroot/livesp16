@@ -15,6 +15,7 @@
 // installProject (or the same edit again) repairs the engine state.
 #pragma once
 
+#include "domain/ModelSlots.h"
 #include "edit/ChangeSet.h"
 
 #include <cstdint>
@@ -61,6 +62,9 @@ public:
     void installMotion(const model::Project& project, int scene);
     void installArrangement(const model::Project& project);
     void sendParam(const model::Project& project, const edit::ParamChange& change);
+    // Incremental 0..169 DeviceChain & SidechainSource synchronization via EngineBridge FxMsg.
+    bool syncFxSlot(const model::Project& project, int scene, const ChainAddress& addr);
+    bool syncFxSidechain(const model::Project& project, int scene, const ChainAddress& addr);
 
     struct Stats
     {

@@ -22,6 +22,8 @@ struct ProcessContext {
     std::array<std::int16_t, 16> triggerOffset;      // in-block sample offset per triggered track (FX-1242), -1 = none
     std::uint16_t midiTrackMask;                     // tracks in MIDI mode (FX-1263)
     double ppqStart = 0.0;                           // the transport's position at the block start (PLUGIN slots)
+    const float* sidechainL = nullptr;               // optional stereo sidechain key (64 frames, ADR-TWL-03)
+    const float* sidechainR = nullptr;
 };
 
 class EffectBase {                                   // one instance per effect type per slot, built at start-up

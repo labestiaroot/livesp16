@@ -34,6 +34,7 @@ void GlobalVoicePool::prepare(double sampleRate, int maxBlock) // rt-ok: message
     sampleRate_ = valid ? sampleRate : 0.0;
     const double voiceRate = valid ? sampleRate : base::kEngineRate;
     nextSeq_ = 0;
+    softVoiceCap_ = base::kGlobalVoices;
     for (int i = 0; i < base::kGlobalVoices; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
@@ -57,17 +58,31 @@ bool GlobalVoicePool::setSampleRate(double sampleRate) noexcept
     return true;
 }
 
+void GlobalVoicePool::setSoftVoiceCap(int cap) noexcept
+{
+    if (cap < 1)
+        softVoiceCap_ = 1;
+    else if (cap > base::kGlobalVoices)
+        softVoiceCap_ = base::kGlobalVoices;
+    else
+        softVoiceCap_ = cap;
+}
+
 int GlobalVoicePool::selectStealVictim(int scene, int track, std::uint8_t cg) const noexcept
 {
     int releaseVictim = -1;
     int groupVictim = -1;
-    int globalVictim = 0;
+    int globalVictim = -1;
 
     for (int i = 0; i < base::kGlobalVoices; ++i)
     {
         const auto& m = meta_[static_cast<std::size_t>(i)];
         if (! m.occupied)
-            return i;
+        {
+            if (activeCount_ < softVoiceCap_)
+                return i;
+            continue;
+        }
 
         if (m.inReleaseTail)
         {
@@ -91,24 +106,34 @@ int GlobalVoicePool::selectStealVictim(int scene, int track, std::uint8_t cg) co
                 groupVictim = i;
         }
 
-        const auto& gBest = meta_[static_cast<std::size_t>(globalVictim)];
-        if (m.peakEnv < gBest.peakEnv || (m.peakEnv == gBest.peakEnv && m.triggerSeq < gBest.triggerSeq))
+        if (globalVictim < 0)
+        {
             globalVictim = i;
+        }
+        else
+        {
+            const auto& gBest = meta_[static_cast<std::size_t>(globalVictim)];
+            if (m.peakEnv < gBest.peakEnv || (m.peakEnv == gBest.peakEnv && m.triggerSeq < gBest.triggerSeq))
+                globalVictim = i;
+        }
     }
 
     if (releaseVictim >= 0)
         return releaseVictim;
     if (groupVictim >= 0)
         return groupVictim;
-    return globalVictim;
+    return globalVictim >= 0 ? globalVictim : 0;
 }
 
 int GlobalVoicePool::acquireSlot(int scene, int track, std::uint8_t cg, int stealFrame) noexcept
 {
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    if (activeCount_ < softVoiceCap_)
     {
-        if (! meta_[static_cast<std::size_t>(i)].occupied)
-            return i;
+        for (int i = 0; i < base::kGlobalVoices; ++i)
+        {
+            if (! meta_[static_cast<std::size_t>(i)].occupied)
+                return i;
+        }
     }
     const int victim = selectStealVictim(scene, track, cg);
     voices_[static_cast<std::size_t>(victim)].stop(stealFrame, TrackVoice::kFadeMs);

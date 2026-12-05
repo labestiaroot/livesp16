@@ -1,6 +1,9 @@
 #include "domain/EngineSync.h"
 
+#include "domain/FxEdits.h"
 #include "engine/bridge/EngineBridge.h"
+#include "engine/fx/FxModel.h"
+#include "engine/fx/FxSlotBank.h"
 #include "engine/mod/MotionPlayer.h"
 #include "engine/scene/SceneImage.h"
 #include "engine/seq/ArrangementPlan.h"
@@ -42,6 +45,57 @@ void EngineSync::sendParam(const model::Project& project, const edit::ParamChang
         ++stats_.params;
     else
         ++stats_.failed;
+}
+
+bool EngineSync::syncFxSlot(const model::Project& project, int scene, const ChainAddress& addr)
+{
+    const int globalSlot = toGlobalFxSlot(addr);
+    if (scene < 0 || scene >= base::kScenes || globalSlot < 0)
+        return false;
+    const auto& modelSlot = chainSlotOf(project, scene, addr);
+    const auto kind = engine::fxbank::FxSlotBank::kindOf(globalSlot);
+    const auto settings = engine::fxbank::settingsOf(modelSlot, kind, fx_.types(kind));
+    bool ok = true;
+    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Type, static_cast<std::uint8_t>(scene),
+                                              static_cast<std::uint8_t>(globalSlot), settings.type, 0, 0.0f}) &&
+         ok;
+    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Bypass, static_cast<std::uint8_t>(scene),
+                                              static_cast<std::uint8_t>(globalSlot), settings.type, 0,
+                                              settings.bypass != 0 ? 1.0f : 0.0f}) &&
+         ok;
+    if (settings.type >= 0)
+    {
+        for (int k = 0; k < base::kKnobs; ++k)
+            ok = bridge_.post(engine::bridge::FxMsg {
+                     engine::bridge::FxOp::Knob, static_cast<std::uint8_t>(scene),
+                     static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(k),
+                     settings.params[k]}) &&
+                 ok;
+        for (int i = 0; i < engine::fxbank::kSlotOptions; ++i)
+            if (((settings.optionMask >> i) & 1u) != 0)
+                ok = bridge_.post(engine::bridge::FxMsg {
+                         engine::bridge::FxOp::Option, static_cast<std::uint8_t>(scene),
+                         static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(i),
+                         static_cast<float>(settings.options[i])}) &&
+                     ok;
+        bridge_.prefetchFx(globalSlot, settings.type);
+    }
+    ok = bridge_.setFxSidechain(scene, globalSlot, settings.sidechain) && ok;
+    if (! ok)
+        ++stats_.failed;
+    return ok;
+}
+
+bool EngineSync::syncFxSidechain(const model::Project& project, int scene, const ChainAddress& addr)
+{
+    const int globalSlot = toGlobalFxSlot(addr);
+    if (scene < 0 || scene >= base::kScenes || globalSlot < 0)
+        return false;
+    const auto& modelSlot = chainSlotOf(project, scene, addr);
+    if (bridge_.setFxSidechain(scene, globalSlot, modelSlot.sidechain))
+        return true;
+    ++stats_.failed;
+    return false;
 }
 
 void EngineSync::sendAllParams(const model::Project& project)

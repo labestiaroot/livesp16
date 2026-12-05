@@ -2,9 +2,11 @@
 # mixer and outputs. Includes base, dsp, fx, model (read-only PODs through the SceneImage) and params (ids).
 app_module(engine
     SOURCES
+        DspBudgetGovernor.cpp
         Engine.cpp
         afs/AnalogFilterSlot.cpp
         fx/FxModel.cpp
+        fx/SidechainGraph.cpp
         scene/SceneImage.cpp
         bridge/EngineBridge.cpp
         bridge/ParamApply.cpp

@@ -266,14 +266,96 @@ void clearLocksAt(Pattern& pat, int step, int track)
     std::erase_if(pat.locks, [&](const model::StepLock& l) { return l.step == step && l.track == track; });
 }
 
+bool trackReaches(const Scene& scene, int startTrack, int targetTrack) noexcept
+{
+    if (! trackOk(startTrack) || ! trackOk(targetTrack))
+        return false;
+    std::uint16_t visited = 0;
+    std::uint16_t frontier = static_cast<std::uint16_t>(1u << startTrack);
+    while (frontier != 0)
+    {
+        int cur = 0;
+        while ((frontier & static_cast<std::uint16_t>(1u << cur)) == 0)
+            ++cur;
+        frontier = static_cast<std::uint16_t>(frontier & ~(1u << cur));
+        if (cur == targetTrack)
+            return true;
+        if ((visited & static_cast<std::uint16_t>(1u << cur)) != 0)
+            continue;
+        visited = static_cast<std::uint16_t>(visited | (1u << cur));
+        const auto& tr = scene.tracks[at(cur)];
+        for (int u = 0; u < base::kTrackChainMax; ++u)
+        {
+            const auto& sc = tr.chainSlot(u).sidechain;
+            if (sc.kind != model::BusKind::Track || sc.index >= base::kTracks)
+                continue;
+            const int next = static_cast<int>(sc.index);
+            if (next == targetTrack)
+                return true;
+            if ((visited & static_cast<std::uint16_t>(1u << next)) == 0)
+                frontier = static_cast<std::uint16_t>(frontier | (1u << next));
+        }
+    }
+    return false;
+}
+
+bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackIndex) noexcept
+{
+    if (! trackOk(trackIndex))
+        return false;
+    bool changed = false;
+    for (int u = 0; u < base::kTrackChainMax; ++u)
+    {
+        auto& sc = track.chainSlot(u).sidechain;
+        const auto before = sc;
+        const auto kindVal = static_cast<std::uint8_t>(sc.kind);
+        const auto tapVal = static_cast<std::uint8_t>(sc.tap);
+        if (kindVal > static_cast<std::uint8_t>(model::BusKind::Master) ||
+            tapVal > static_cast<std::uint8_t>(model::SidechainTap::PostInsert))
+        {
+            sc = {};
+        }
+        else
+        {
+            switch (sc.kind)
+            {
+            case model::BusKind::None:
+                sc = {};
+                break;
+            case model::BusKind::Track:
+                if (sc.index >= base::kTracks || static_cast<int>(sc.index) == trackIndex ||
+                    trackReaches(scene, static_cast<int>(sc.index), trackIndex))
+                {
+                    sc = {};
+                }
+                break;
+            case model::BusKind::Rack:
+                if (sc.index >= base::kRackBuses)
+                    sc = {};
+                break;
+            case model::BusKind::Send:
+            case model::BusKind::Master:
+                if (sc.index != 0)
+                    sc.index = 0;
+                break;
+            }
+        }
+        if (sc != before)
+            changed = true;
+    }
+    return changed;
+}
+
 void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, const Track& srcTrack,
                      bool srcOwnsAfs, std::uint8_t srcTrackPattern, const std::vector<Column>* srcColumns,
                      int dstScene, int dstTrack, bool withSequence)
 {
-    const auto& old = p.scenes[at(dstScene)].tracks[at(dstTrack)];
+    const auto& dstSceneObj = p.scenes[at(dstScene)];
+    const auto& old = dstSceneObj.tracks[at(dstTrack)];
     auto next = std::make_unique<Track>(srcTrack);
     if (! withSequence)
         next->motion = old.motion; // the lanes belong to the patterns: without them they stay
+    sanitizeTrackSidechainsAgainst(dstSceneObj, *next, dstTrack);
     if (*next != old)
     {
         g.add(edit::makeExchange(label, edit::trackSlot(sceneIx(dstScene), base::TrackIndex {dstTrack}),
@@ -530,6 +612,13 @@ bool sceneSamplesKnown(const Project& p, int scene) noexcept
         if (! samplesKnown(p, t))
             return false;
     return true;
+}
+
+bool sanitizeTrackSidechains(model::Scene& scene, int trackIndex) noexcept
+{
+    if (! trackOk(trackIndex))
+        return false;
+    return sanitizeTrackSidechainsAgainst(scene, scene.tracks[at(trackIndex)], trackIndex);
 }
 
 std::unique_ptr<edit::Command> copyTrackTo(const Project& p, int srcScene, int srcTrack, int dstScene, int dstTrack,

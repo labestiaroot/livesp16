@@ -20,11 +20,6 @@ void drainThunk(void* user, Engine& e) noexcept { static_cast<EngineBridge*>(use
 
 bool validScene(int s) noexcept { return s >= 0 && s < kScenes; }
 
-void destroyEffect(const void* p) noexcept
-{
-    delete static_cast<const ::fx::EffectBase*>(p); // rt-ok: message thread (collect)
-}
-
 bool dispatchLiveNote(Engine& e, notes::LiveNote& n) noexcept
 {
     n.recordFrames = e.heardOffset(n.timeNs);
@@ -83,6 +78,7 @@ EngineBridge::~EngineBridge() // rt-ok: message thread (the engine is stopped)
     drop(hub_);
     drop(chain_);
     drop(arrangement_);
+    engine_.fx().devicePool().clear();
     retired_.collect(UINT64_MAX, 0);
 }
 
@@ -140,6 +136,21 @@ bool EngineBridge::setTrackRackBus(int scene, int track, int rackBus) noexcept
     return post(m);
 }
 
+bool EngineBridge::setFxSidechain(int scene, int slot, model::SidechainSource source) noexcept
+{
+    if (slot < 0 || slot >= fxbank::kFxSlots)
+        return false;
+    const auto clamped = source.clamped();
+    FxMsg m;
+    m.op = FxOp::Sidechain;
+    m.scene = static_cast<std::uint8_t>(scene & (kScenes - 1));
+    m.slot = static_cast<std::uint8_t>(slot);
+    m.scKind = static_cast<std::uint8_t>(clamped.kind);
+    m.scIndex = clamped.index;
+    m.scTap = static_cast<std::uint8_t>(clamped.tap);
+    return post(m);
+}
+
 int EngineBridge::activePatternFor(int scene, int track) const noexcept
 {
     return static_cast<int>(engine_.switcher().activePatternFor(scene, track));
@@ -177,7 +188,8 @@ bool EngineBridge::installPreview(const dsp::SampleBuffer* buffer) noexcept
 std::size_t EngineBridge::collect() // rt-ok: message thread
 {
     serviceFx();
-    return retired_.collect(block_.load(std::memory_order_acquire));
+    const std::uint64_t b = block_.load(std::memory_order_acquire);
+    return retired_.collect(b) + engine_.fx().devicePool().collect(b);
 }
 
 void EngineBridge::refreshFxSent(int slot, std::uint64_t presentMask, int missing) noexcept
@@ -194,7 +206,7 @@ void EngineBridge::refreshFxSent(int slot, std::uint64_t presentMask, int missin
 
 bool EngineBridge::sendFx(int slot, int type) // rt-ok: message thread (allocates and prepares the instance)
 {
-    auto e = engine_.fx().slot(slot).makeInstance(type);
+    auto e = engine_.fx().acquireInstance(slot, type);
     if (! e)
         return false;
     const std::uint64_t seq = fxSentCount_[static_cast<std::size_t>(slot)] + 1;
@@ -275,13 +287,7 @@ void EngineBridge::freeMsg(const EngineMsg& m) noexcept
 void EngineBridge::drainReleasedFx(Engine& e) noexcept
 {
     const std::uint64_t b = block_.load(std::memory_order_relaxed);
-    while (retired_.canRetire())
-    {
-        auto* old = e.fx().takeReleased();
-        if (old == nullptr)
-            break;
-        retired_.retire(old, &destroyEffect, b);
-    }
+    e.fx().retireReleased(b);
 }
 
 void EngineBridge::drain(Engine& e) noexcept
@@ -569,6 +575,11 @@ void EngineBridge::applyFx(Engine& e, const FxMsg& m) noexcept
         case FxOp::Bypass: e.setFxBypass(m.scene, m.slot, m.value >= 0.5f); break;
         case FxOp::Knob: e.setFxKnob(m.scene, m.slot, m.type, m.index, m.value); break;
         case FxOp::Option: e.setFxOption(m.scene, m.slot, m.type, m.index, static_cast<int>(m.value)); break;
+        case FxOp::Sidechain:
+            e.setFxSidechain(m.scene, m.slot,
+                             model::SidechainSource {static_cast<model::BusKind>(m.scKind), m.scIndex,
+                                                     static_cast<model::SidechainTap>(m.scTap)});
+            break;
     }
 }
 

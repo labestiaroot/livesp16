@@ -36,7 +36,7 @@ inline fxbank::FxStepLocks fxStepLocks(const notes::LockSet* locks, int type0, i
     l.type[1] = static_cast<std::int8_t>(type1);
     if (locks == nullptr || locks->values == nullptr)
         return l;
-    for (int u = 0; u < fxbank::kInsertUnits; ++u)
+    for (int u = 0; u < 2; ++u) // Fx1 + Fx2 p-lock units
         for (int k = 0; k < kFxLocksPerUnit; ++k)
             if (locks->get(kFxLockFirst + kFxLocksPerUnit * u + k, l.value[u][k]))
                 l.mask[u] = static_cast<std::uint8_t>(l.mask[u] | (1u << k));
