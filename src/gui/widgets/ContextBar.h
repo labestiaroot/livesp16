@@ -1,8 +1,7 @@
-// ContextBar (components/frame.md "ContextBar", "ContextItem", "MenuButton", "TrackContextBox", "TrackTypeBypass";
-// UID-002, UID-115, UID-305, UI-206/207, UI-343): y 40–136 on surface-1 with a 1 lpx border bottom edge. Slot A =
-// PROJECT or BACK, B = BPM | QUANTIZE, C = SCENE | PATTERN, D = BAR:BEAT:STEP, E = four menu buttons (TRACKS, MIXER,
-// ARRANGER, UTILITY) on top-level screens, the selected track's box on track screens, or TRACK TYPE + BYPASS on the
-// TRACK MENU, or the PRESET card of a slot with presets (track screens' FX and PLUGIN pages, MASTER/SEND FX).
+// ContextBar (ADR-TWL-04, TWL-03.1): y 40–136 on surface-1 with a 1 lpx border bottom edge. Slot A = PROJECT or
+// BACK, B = TEMPO · Q (BPM | QUANTIZE), D = POS (BAR:BEAT:STEP · SCN/PAT + clickable PatternScope badge), E = three
+// menu buttons (DEVICES (N), SONG, UTILITY) on top-level screens, the selected track's box on track screens, or
+// TRACK TYPE + BYPASS on the TRACK MENU, or the PRESET card of a slot with presets.
 // Hit-testing returns which item a touch lands on; the shell decides what it opens.
 #pragma once
 
@@ -19,9 +18,9 @@ struct ContextBarModel
     bool back = false; // slot A shows BACK (PROJECT pages and track screens, UI-343)
     std::string_view bpm = "120.0", quantize = "1/16", scene = "01", pattern = "01", position = "001:01:01";
     bool playing = false;
-    bool sceneSelected = false; // SCENE MANAGER open: accent-weak + top bar
-    bool sceneDimmed = false;   // SAMPLING/EDIT: SCENE | PATTERN greyed (UI-206)
-    int menuSelected = -1;      // 0 TRACKS … 3 UTILITY, -1 none
+    int patternScope = 0;       // 0 = GLB, 1 = SCN, 2 = TRK
+    int activeDevices = 0;      // active non-bypassed device count (DEVICES (N))
+    int menuSelected = -1;      // 0 DEVICES, 1 SONG, 2 UTILITY, -1 none
     int pressed = -1;           // Item pressed (surface-3 for motion.fast)
     // TrackContext
     int track = 1;
@@ -48,13 +47,11 @@ public:
         SlotA = 0,
         Bpm,
         Quantize,
-        Scene,
-        Pattern,
         Position,
-        Menu0,
-        Menu1,
-        Menu2,
-        Menu3,
+        PatternScope,
+        Devices,
+        Song,
+        Utility,
         TrackBox,
         TrackType,
         Bypass,

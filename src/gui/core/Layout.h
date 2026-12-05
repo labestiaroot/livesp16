@@ -41,22 +41,20 @@ inline constexpr float breadcrumbX = pad, breadcrumbMaxW = 560, statusCentreY = 
 inline constexpr float notifyX0 = 320, notifyX1 = 880;
 inline constexpr float indicatorsRight = canvasW - pad, indicatorPitch = 48;
 
-// Context bar: controls y 52–124 (72 tall, 12 padding), slots A–E (03-layout-grid.md "Context bar slots").
+// Context bar: controls y 52–124 (72 tall, 12 padding), slots A/B/D/E (ADR-TWL-04, TWL-03.1).
 inline constexpr float ctlY = contextY + tk::space[3], ctlH = 72;
 inline constexpr RectF slotA{16, ctlY, 96, ctlH};
 inline constexpr RectF slotB{120, ctlY, 256, ctlH}; // BPM 120–248 · QUANTIZE 248–376
-inline constexpr RectF slotC{384, ctlY, 256, ctlH}; // SCENE 384–512 · PATTERN 512–640
-inline constexpr RectF slotD{648, ctlY, 160, ctlH}; // BAR:BEAT:STEP readout (text at x 656)
-inline constexpr RectF slotE{824, ctlY, 440, ctlH};
-inline constexpr float menuButtonW = 104, menuPitch = menuButtonW + gap; // 824, 936, 1048, 1160
-inline constexpr RectF menuButton(int i) noexcept
-{
-    return {slotE.x + menuPitch * static_cast<float>(i), ctlY, menuButtonW, ctlH};
-}
-inline constexpr float pairW = 216; // TRACK TYPE + BYPASS
+inline constexpr RectF slotD{384, ctlY, 416, ctlH}; // POS + SCN/PAT + PatternScope pill
+inline constexpr RectF scopePill{696, ctlY + 8, 92, 56};
+inline constexpr RectF slotE{808, ctlY, 456, ctlH};
+inline constexpr RectF devicesBtn{slotE.x, ctlY, 152, ctlH};
+inline constexpr RectF songBtn{968, ctlY, 144, ctlH};
+inline constexpr RectF utilityBtn{1120, ctlY, 144, ctlH};
+inline constexpr float pairW = 224; // TRACK TYPE + BYPASS
 inline constexpr RectF trackTypeBox{slotE.x, ctlY, pairW, ctlH};
 inline constexpr RectF bypassBox{slotE.x + pairW + gap, ctlY, pairW, ctlH};
-inline constexpr float readoutX = 656, captionY = 72, valueY = 104; // context items: caption y+20, value y+52
+inline constexpr float readoutX = 396, captionY = 72, valueY = 104; // context items: caption y+20, value y+52
 
 // Body templates (03-layout-grid.md "Body layouts"). Empty rects (w = 0) mean the template has no such column.
 struct BodyRects
@@ -160,13 +158,28 @@ constexpr RectF column(int n0) noexcept
     return {columnX(n0), columnTop, columnW, columnH};
 }
 
-// Track tile grid (HOME, TRACK SETTING): 278 × 108 in pad order (UID-005, UID-500), four rows filling contentH.
+// Track tile grid (TRACK SETTING): 278 × 108 in pad order (UID-005, UID-500), four rows filling contentH.
 inline constexpr float tileW = 278, tileH = (contentH - 3 * pad) / 4;
 constexpr RectF trackTile(int track1Based) noexcept
 {
     const int row = 3 - (track1Based - 1) / 4, col = (track1Based - 1) % 4;
     return {16.0f + (tileW + pad) * static_cast<float>(col), contentTop + (tileH + pad) * static_cast<float>(row),
             tileW, tileH};
+}
+
+// SceneView Dual 4x4 | 4x4 grid (ADR-TWL-04, TWL-03.2): Left Scene/Rack 1..16 (16..632), Right Track 1..16 (648..1264).
+inline constexpr float dualTileW = 148, dualTileH = 108, dualGapX = 8, dualGapY = 16;
+constexpr RectF sceneTileRect(int n1) noexcept
+{
+    const int row = 3 - (n1 - 1) / 4, col = (n1 - 1) % 4;
+    return {16.0f + (dualTileW + dualGapX) * static_cast<float>(col),
+            contentTop + (dualTileH + dualGapY) * static_cast<float>(row), dualTileW, dualTileH};
+}
+constexpr RectF dualTrackTileRect(int n1) noexcept
+{
+    const int row = 3 - (n1 - 1) / 4, col = (n1 - 1) % 4;
+    return {648.0f + (dualTileW + dualGapX) * static_cast<float>(col),
+            contentTop + (dualTileH + dualGapY) * static_cast<float>(row), dualTileW, dualTileH};
 }
 
 // Popups (03-layout-grid.md "Popups and modals", popups-and-feedback.md "Catalogue").

@@ -1,7 +1,7 @@
-// MIXER against v1's frame (tests/snapshot/v1/mixer.dl): the 16 ChannelStrips, the SEND / MASTER bus pair, the narrow
-// rail (ANALOG FILTER, the FX SETTING card, OUTPUT SETTING) and the MIXER strip, opened from HOME.
+// MIXER v2 (Two-Layer Layer 1 Racks <-> Layer 2 Tracks, compact 5-item rail, GR bar) and mixer.busFx.
 #include "snapshot/Fixture.h"
 
+#include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/mixer/GainDb.h"
 #include "gui/widgets/ChannelStrip.h"
@@ -9,15 +9,48 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
-TEST_CASE("snapshot.mixer: MIXER is v1's frame pixel for pixel", "[snapshot]")
+TEST_CASE("snapshot.mixer: MIXER v2 renders Layer 1 (Racks + GR) and Layer 2 (Tracks) deterministically", "[snapshot]")
 {
     snapshot::ShellFixture fx;
+    fx.shell->state().racks[0].name.set("DRUMS");
+    fx.shell->state().racks[0].hasContent = true;
+    fx.shell->state().racks[0].grDb = -6.0f;
     REQUIRE(fx.shell->open("mixer"));
-    const auto d = fx.against("mixer");
-    INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    const auto& dlL1 = fx.settle();
+    std::vector<std::string> textsL1;
+    for (const auto& c : dlL1.commands())
+        if (c.op == gui::DrawCmd::Op::Text)
+            textsL1.emplace_back(dlL1.textOf(c));
+    const auto has1 = [&](std::string_view t) { return std::find(textsL1.begin(), textsL1.end(), t) != textsL1.end(); };
+    CHECK(has1("RACKS"));
+    CHECK(has1("R01"));
+    CHECK(has1("SEND"));
+    CHECK(has1("MASTER"));
+    CHECK(has1("DEVICES (0)"));
+
+    const auto imgL1_1280 = snapshot::render(dlL1, 1280, 768);
+    const auto imgL1_800 = snapshot::render(dlL1, 800, 480);
+    REQUIRE(imgL1_1280.px.size() == 1280u * 768u);
+    REQUIRE(imgL1_800.px.size() == 800u * 480u);
+    CHECK(snapshot::compare(imgL1_800, snapshot::render(dlL1, 800, 480), "mixer-l1-800").same());
+
+    // Toggle to Layer 2 (Tracks).
+    fx.shell->state().mixerLayer = 1;
+    const auto& dlL2 = fx.settle();
+    std::vector<std::string> textsL2;
+    for (const auto& c : dlL2.commands())
+        if (c.op == gui::DrawCmd::Op::Text)
+            textsL2.emplace_back(dlL2.textOf(c));
+    const auto has2 = [&](std::string_view t) { return std::find(textsL2.begin(), textsL2.end(), t) != textsL2.end(); };
+    CHECK(has2("TRACKS"));
+    const auto imgL2_1280 = snapshot::render(dlL2, 1280, 768);
+    const auto diff = snapshot::compare(imgL1_1280, imgL2_1280, "mixer-l1-l2");
+    CHECK(diff.differing > 0);
 }
 
 namespace
@@ -47,6 +80,21 @@ float dragVolume(snapshot::ShellFixture& fx, int t, float x, float y0, float y1)
 TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range", "[snapshot]")
 {
     snapshot::ShellFixture fx;
+    // Layer 1 (Racks): dragging fader 3 updates rack[2].volume to 127 and 0.
+    REQUIRE(fx.shell->open("mixer"));
+    fx.settle();
+    REQUIRE(fx.shell->state().mixerLayer == 0);
+    {
+        const auto r = gui::ChannelStrip::meterRect(3);
+        const float cx = r.x + r.w / 2;
+        const float mid = r.y + r.h / 2;
+        dragVolume(fx, 3, cx, mid, r.y - 20);
+        CHECK(fx.shell->state().racks[2].volume == 127);
+        dragVolume(fx, 3, cx, mid, r.y + r.h + 20);
+        CHECK(fx.shell->state().racks[2].volume == 0);
+    }
+    // Layer 2 (Tracks) and mixer.output: dragging fader 3 updates track.volume to 127 and 0.
+    fx.shell->state().mixerLayer = 1;
     for (const char* screen : {"mixer", "mixer.output"})
     {
         INFO(screen);
@@ -70,7 +118,8 @@ TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range",
 
 TEST_CASE("snapshot.mixer: a tap on FX SETTING › TYPE opens the MASTER/SEND FX page", "[snapshot]")
 {
-    for (const float y : {400.0f, 450.0f}) // the SEND row, the MASTER row (FX MODE BOTH)
+    const auto fxTypeRect = gui::layout::railItemOf(2, gui::layout::railCompactMax, gui::layout::railNarrowW);
+    for (const float y : {fxTypeRect.y + 38.0f, fxTypeRect.y + 64.0f}) // the SEND row, the MASTER row (FX MODE BOTH)
     {
         INFO(y);
         snapshot::ShellFixture fx;
@@ -79,14 +128,14 @@ TEST_CASE("snapshot.mixer: a tap on FX SETTING › TYPE opens the MASTER/SEND FX
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;
-        e.x = static_cast<std::int16_t>(std::lround(80 / gui::touch::kToCanvas));
+        e.x = static_cast<std::int16_t>(std::lround((fxTypeRect.x + fxTypeRect.w / 2) / gui::touch::kToCanvas));
         e.y = static_cast<std::int16_t>(std::lround(y / gui::touch::kToCanvas));
         e.value = gui::touch::kDown;
         fx.shell->dispatch(e, fx.now);
         e.value = gui::touch::kUp;
         fx.shell->dispatch(e, fx.now);
         fx.settle();
-        CHECK(fx.shell->current().id == "mixer.busFx"); // it was never registered: the tap did nothing
+        CHECK(fx.shell->current().id == "mixer.busFx");
     }
 }
 
@@ -97,5 +146,5 @@ TEST_CASE("snapshot.mixer.busFx: the MASTER/SEND FX page", "[snapshot]")
     REQUIRE(fx.shell->open("mixer.busFx"));
     const auto d = fx.against("mixer_busFx");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }

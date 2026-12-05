@@ -42,7 +42,10 @@ public:
 
     void sceneKey(bool pressed);
     void patternKey(bool pressed, bool shift);
+    void setSceneHeld(bool held) noexcept { sceneDown_ = held; }
+    void setPatternHeld(bool held) noexcept { patternDown_ = held; }
     void padWhilePatternHeld() noexcept { patternUsed_ = true; }
+    void selectScopedPattern(int pattern0);
     // A step key (1–16) press / release; true = the surface took it (a mode is on: nothing else may act on it).
     bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1);
     // A BAR key (1–4) press; true = taken.
@@ -54,7 +57,8 @@ public:
     }
 
     KeyMode mode() const noexcept { return mode_; }
-    bool ownsStepKeys() const noexcept { return mode_ != KeyMode::Off; }
+    bool ownsStepKeys() const noexcept { return mode_ != KeyMode::Off || sceneDown_ || patternDown_; }
+    bool sceneHeld() const noexcept { return sceneDown_; }
     bool patternHeld() const noexcept { return patternDown_; }
     int heldStep() const noexcept { return lastHeldStep_; }
     std::uint16_t heldMask() const noexcept { return heldMask_; }
@@ -74,6 +78,7 @@ private:
     KeyMode mode_ = KeyMode::Off;
     KeyMode modeBeforePattern_ = KeyMode::Off;
     int chosenScene_ = 0;
+    bool sceneDown_ = false;
     bool patternDown_ = false, patternUsed_ = false;
     int lastHeldStep_ = 0; // step entry: most-recent/active held step key (1–16), 0 = none
     std::uint16_t heldMask_ = 0;   // bit (key - 1): step keys currently held

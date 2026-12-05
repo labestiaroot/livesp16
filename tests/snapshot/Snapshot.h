@@ -27,6 +27,9 @@ struct Diff
     // Same below the status row (y ≥ 40): a UTILITY sub-page, whose breadcrumb now names its category
     // (UTILITY › MIDI › CHANNEL MAPPING) where v1's frame has UTILITY › CHANNEL MAPPING.
     bool sameBelowStatusRow() const noexcept { return differing == 0 || y1 < 40; }
+    // Same below the context bar (y ≥ 136): ContextBar v2 (ADR-TWL-04, TWL-03.1) changed y 40..136 while keeping the
+    // body and knob strip pixel-identical to v1.
+    bool sameBelowContextBar() const noexcept { return differing == 0 || y1 < 136; }
 };
 
 // Reads tests/snapshot/v1/<name>.dl into `out` (cleared first). False (with a message) on a missing or bad file.

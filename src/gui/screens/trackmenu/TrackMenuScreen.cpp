@@ -36,6 +36,7 @@
 #include "gui/theme/Draw.h"
 #include "gui/theme/Glyphs.h"
 #include "gui/widgets/Button.h"
+#include "gui/widgets/EffectIcon.h"
 #include "gui/widgets/ModuleCard.h"
 #include "gui/widgets/Toggle.h"
 #include "gui/widgets/TrackTile.h"
@@ -65,6 +66,16 @@ constexpr float kActionX[] = {584, 752, 920, 1088};
 constexpr RectF kSequence {48, ModuleCard::kSequenceY, 1184, 88}, kMotion {48, L::contentBottom - 64, 1184, 48};
 constexpr RectF kMuteMode {456, 170, 112, 28}; // the identity row's MUTE MODE button (≥ 44 lpx hit, kMuteModeHit)
 constexpr RectF kMuteModeHit {448, 160, 128, 48};
+constexpr RectF kDeviceStripRect {648, ModuleCard::kY, 584, ModuleCard::kH}; // reclaimed FX1/FX2/MIXER middle row
+constexpr RectF deviceChipRect(int i) noexcept
+{
+    return {660.0f + 92.0f * static_cast<float>(i), 324.0f, 84.0f, 104.0f};
+}
+constexpr RectF deviceBypassHitRect(int i) noexcept
+{
+    const auto r = deviceChipRect(i);
+    return {r.x + r.w - 36.0f, r.y + 4.0f, 32.0f, 32.0f};
+}
 constexpr RectF actionRect(int slot) noexcept
 {
     return {kActionX[slot], 168, 160, 72};
@@ -77,7 +88,7 @@ constexpr StripSpec kPlaybackStrip {"PLAYBACK",
 constexpr StripSpec kAmpStrip {"AMP ENVELOPE",
                                {"env.velocity", "env.attack", "env.hold", "env.release", "track.triggerMode", ""}};
 constexpr StripSpec kLfoStrip {"LFO", {"lfo.speed", "lfo.depth", "lfo.phase", "", "", ""}}, kSeqStrip {"SEQUENCE", {}},
-    kNoteStrip {"NOTE", {}}, kCc1Strip {"CC1", {}}, kCc2Strip {"CC2", {}}, kMixerStrip {"MIXER", {}};
+    kNoteStrip {"NOTE", {}}, kCc1Strip {"CC1", {}}, kCc2Strip {"CC2", {}};
 constexpr StripSpec kBrowseStrip {"BROWSE", {}}, kLiveStrip {"LIVE SAMPLING", {}}, kEditStrip {"SAMPLING/EDIT", {}},
     kSelectChStrip {"SELECT CH", {}}, kAs1BankStrip {"BANK SELECT", {}}, kAs1ProgStrip {"PROG CHANGE", {}},
     // The MIDI track's BANK SELECT / PROG CHANGE values (midi.*)
@@ -128,9 +139,6 @@ using AK = Action::Kind;
 constexpr Card kNoCard {};
 constexpr Card kPlayback {"playback", "PLAYBACK", Thumb::Wave, "track.playback", &kPlaybackStrip};
 constexpr Card kAmp {"ampEnvelope", "AMP ENVELOPE", Thumb::Envelope, "track.ampEnvelope", &kAmpStrip};
-constexpr Card kFx1 {"fx1", "FX1 : NONE", Thumb::Effect, "track.fx1", nullptr};
-constexpr Card kFx2 {"fx2", "FX2 : NONE", Thumb::Effect, "track.fx2", nullptr};
-constexpr Card kMixer {"mixer", "MIXER", Thumb::None, {}, &kMixerStrip, true};
 constexpr Card kLfo {"lfo", "LFO", Thumb::Lfo, "track.lfo", &kLfoStrip};
 constexpr Card kNote {"note", "NOTE", Thumb::Keys, "track.note", &kNoteStrip};
 constexpr Card kCc1 {"cc1", "CC1", Thumb::Port, "track.cc1", &kCc1Strip, false, 1};
@@ -140,9 +148,9 @@ constexpr Card kPlugin {"plugin", "PLUGIN : NONE", Thumb::Keys, "track.plugin", 
 // By v1's track mode (TrackInfo trackMode: Sample 0, Midi 1, Thru 2, Instrument 3, Plugin 4).
 constexpr int kModes = 5;
 constexpr Chain kChains[kModes] = {
-    // Sample
-    {{kPlayback, kAmp, kFx1, kFx2, kMixer, kLfo},
-     0b0111,
+    // Sample (non-FX cards on left + Live Device Chain Preview Strip on right)
+    {{kPlayback, kAmp, kLfo, kNoCard, kNoCard, kNoCard},
+     0b0011,
      true,
      {Action {AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
       Action {AK::Button, "LIVE SAMPLING", "sampling.live", {}, &kLiveStrip},
@@ -150,7 +158,7 @@ constexpr Chain kChains[kModes] = {
       Action {AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}},
      2},
     // Midi
-    {{kNote, kCc1, kCc2, kNoCard, kMixer, kLfo},
+    {{kNote, kCc1, kCc2, kLfo, kNoCard, kNoCard},
      0b0011,
      true,
      {Action {AK::Button, "SELECT CH", "track.midiChannel", {}, &kSelectChStrip},
@@ -159,15 +167,15 @@ constexpr Chain kChains[kModes] = {
       Action {AK::Button, "SET SCALE", "track.setScaleMidi", {}, &kScaleStrip}},
      0},
     // Thru
-    {{kNoCard, kNoCard, kFx1, kFx2, kMixer, kLfo},
-     0b0100,
+    {{kLfo, kNoCard, kNoCard, kNoCard, kNoCard, kNoCard},
+     0,
      false,
      {Action {AK::Value, "SOURCE", popups::kSourcePopup, "LINE IN", &kSourceStrip, "track.input"}, Action {},
       Action {AK::Toggle, "SOFT LIMITER", {}, {}, &kLimiterStrip, "project.softLimiter"},
       Action {AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}},
      3},
     // Instrument (AS-1 profile, MID-060)
-    {{kNote, kCc1, kCc2, kNoCard, kMixer, kLfo},
+    {{kNote, kCc1, kCc2, kLfo, kNoCard, kNoCard},
      0b0011,
      true,
      {Action {AK::Button, "SELECT CH", "track.midiChannel", {}, &kSelectChStrip},
@@ -175,10 +183,9 @@ constexpr Chain kChains[kModes] = {
       Action {AK::Value, "PROG CHANGE", "as1.progChange", "P01", &kAs1ProgStrip},
       Action {AK::Button, "SET SCALE", "track.setScaleMidi", {}, &kScaleStrip}},
      0},
-    // Plugin (a CLAP instrument, PR #16): its sound runs through FX1 → FX2 → MIXER. PRESETS (PR #16's second slot)
-    // opens the plug-in's presets, OPEN UI its page.
-    {{kPlugin, kFx1, kFx2, kNoCard, kMixer, kLfo},
-     0b0011,
+    // Plugin (a CLAP instrument): its sound runs through the Live Device Chain Preview Strip.
+    {{kPlugin, kLfo, kNoCard, kNoCard, kNoCard, kNoCard},
+     0b0001,
      true,
      {Action {AK::Toggle, "MOTION RECORD", {}, {}, &kMotionRecStrip, "track.motionRec"},
       Action {AK::Button, "PRESETS", "plugin.presets", {}, &kPresetsStrip},
@@ -210,8 +217,13 @@ public:
         if (host_ != nullptr)
         {
             mode_ = trackMode(*host_, host_->state().selectedTrack);
-            focus_ = s_returnFocus >= 0 && focusable(s_returnFocus) ? s_returnFocus : chain().openFocus;
+            const bool sameReturn =
+                s_returnHost == host_ && s_returnTrack == host_->state().selectedTrack && s_returnMode == mode_;
+            focus_ = sameReturn && s_returnFocus >= 0 && focusable(s_returnFocus) ? s_returnFocus : chain().openFocus;
             s_returnFocus = -1;
+            s_returnHost = nullptr;
+            s_returnTrack = -1;
+            s_returnMode = -1;
             boundFocus_ = -2;
         }
     }
@@ -242,11 +254,14 @@ public:
         for (int s = 0; s < 4; ++s)
             action(dl, ctx, s, c.actions[static_cast<std::size_t>(s)], focus_ == s);
         const auto lockMask = lockedCards();
-        for (int s = 0; s < kCards; ++s)
+        const int cardLimit = hasDeviceStrip() ? 3 : kCards;
+        for (int s = 0; s < cardLimit; ++s)
             ModuleCard::draw(dl, ctx, card(s, colour, lockMask));
-        for (int s = 0; s < kCards - 1; ++s)
+        for (int s = 0; s < cardLimit - 1; ++s)
             if (c.links & (1u << s))
                 ModuleCard::connector(dl, ctx, s);
+        if (hasDeviceStrip())
+            drawDeviceStrip(dl, ctx, colour);
         sequence(dl, ctx, c.sequence);
         motionBar(dl, ctx, c.sequence, colour);
     }
@@ -287,6 +302,36 @@ public:
         if (! touch::isTouch(e) || e.value != touch::kDown)
             return false;
         const float x = touch::x(e), y = touch::y(e);
+        if (hasDeviceStrip() && contains(kDeviceStripRect, x, y))
+        {
+            std::array<DeviceChip, kCards> chips {};
+            const int count = buildDeviceChips(chips);
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& ch = chips[static_cast<std::size_t>(i)];
+                if (ch.occupied && contains(deviceBypassHitRect(i), x, y))
+                {
+                    host_->command({"fx.toggleBypass", ch.slotIndex, state().scene - 1, state().selectedTrack - 1});
+                    focus_ = kCard0 + 3;
+                    return true;
+                }
+                if (contains(deviceChipRect(i), x, y))
+                {
+                    if (! ch.addChip && state().bypassMode)
+                    {
+                        host_->command({"fx.toggleBypass", ch.slotIndex, state().scene - 1, state().selectedTrack - 1});
+                        return true;
+                    }
+                    const auto target =
+                        ch.slotIndex == 0 ? std::string_view("track.fx1") : std::string_view("track.fx2");
+                    if (host_->open(target))
+                        rememberReturnFocus(kCard0 + 3);
+                    return true;
+                }
+            }
+            focus_ = kCard0 + 3;
+            return true;
+        }
         for (int i = 0; i <= kLastItem; ++i)
             if (focusable(i) && contains(itemRect(i), x, y))
             {
@@ -304,7 +349,18 @@ public:
 
 private:
     static inline int s_returnFocus = -1; // rt-ok: message thread; the module page opened last (BACK lands on it)
+    static inline const ScreenHost* s_returnHost = nullptr; // rt-ok: message thread
+    static inline int s_returnTrack = -1;                   // rt-ok: message thread
+    static inline int s_returnMode = -1;                    // rt-ok: message thread
     static constexpr int kPluginMode = 4; // TrackInfo trackMode: PLUGIN
+
+    void rememberReturnFocus(int item) const noexcept
+    {
+        s_returnFocus = item;
+        s_returnHost = host_;
+        s_returnTrack = host_ != nullptr ? host_->state().selectedTrack : -1;
+        s_returnMode = mode_;
+    }
 
     std::string_view boundKey(int column0) const noexcept
     {
@@ -315,8 +371,11 @@ private:
 
     const Chain& chain() const noexcept { return kChains[modeIndex(mode_)]; }
     UiState& state() const noexcept { return host_->state(); }
-    static RectF itemRect(int i) noexcept
+    bool hasDeviceStrip() const noexcept { return mode_ == 0 || mode_ == 2 || mode_ == 4; }
+    RectF itemRect(int i) const noexcept
     {
+        if (i == kCard0 + 3 && hasDeviceStrip())
+            return kDeviceStripRect;
         return i < kCard0          ? actionRect(i)
                : i == kSeqItem    ? kSequence
                : i == kMotionItem ? kMotion
@@ -334,6 +393,10 @@ private:
             return c.actions[static_cast<std::size_t>(i)].kind != AK::None;
         if (i == kSeqItem || i == kMotionItem)
             return c.sequence;
+        if (i == kCard0 + 3 && hasDeviceStrip())
+            return true;
+        if (hasDeviceStrip() && i >= kCard0 + 3)
+            return false;
         const auto& cd = c.cards[static_cast<std::size_t>(i - kCard0)];
         return ! cd.id.empty() && ! cd.disabled;
     }
@@ -378,6 +441,8 @@ private:
             return &kMotionStrip;
         if (i == kMuteItem)
             return &kMuteModeStrip;
+        if (i == kCard0 + 3 && hasDeviceStrip())
+            return fxStrip(FxSlot::Fx1);
         const auto& cd = c.cards[static_cast<std::size_t>(i - kCard0)];
         if (isFx(cd.id))
             return fxStrip(fxSlot(cd.id));
@@ -398,7 +463,9 @@ private:
     // A FX card follows its slot: a new effect or a SYNC change rebinds the strip while the card stays focused.
     std::uint32_t fxKey() const noexcept
     {
-        if (focus_ < kCard0 || focus_ >= kSeqItem || ! isFx(chain().cards[static_cast<std::size_t>(focus_ - kCard0)].id))
+        const bool onStrip = focus_ == kCard0 + 3 && hasDeviceStrip();
+        if (! onStrip &&
+            (focus_ < kCard0 || focus_ >= kSeqItem || ! isFx(chain().cards[static_cast<std::size_t>(focus_ - kCard0)].id)))
             return 0;
         const auto* v = host_->viewAs<FxSlotsView>("fx.slots");
         return v == nullptr ? 0 : v->changes + 1;
@@ -497,6 +564,12 @@ private:
                 host_->open(a.opens);
             return;
         }
+        if (i == kCard0 + 3 && hasDeviceStrip())
+        {
+            if (host_->open("track.fx1"))
+                rememberReturnFocus(i);
+            return;
+        }
         if (bypassedCard(i))
             return; // BYPASS OFF: a bypassed module's setting screen does not open (the manual's BYPASS button, p.36)
         auto opens = i == kSeqItem      ? std::string_view("track.sequence")
@@ -505,7 +578,7 @@ private:
         if (opens == "track.plugin" && ! holdsPlugin())
             opens = "plugin.select"; // nothing to show yet: the list
         if (! opens.empty() && host_->open(opens))
-            s_returnFocus = i; // BACK returns with the focus on this module
+            rememberReturnFocus(i); // BACK returns with the focus on this module
     }
 
     // The selected track holds a plug-in in this scene (installed or not).
@@ -537,6 +610,97 @@ private:
                 }
         }
         return mask;
+    }
+
+    struct DeviceChip
+    {
+        int slotIndex = 0;
+        bool occupied = false;
+        bool addChip = false;
+        bool bypass = false;
+        std::string_view name {};
+        std::string_view icon {};
+    };
+
+    int buildDeviceChips(std::array<DeviceChip, kCards>& out, int* occupiedCountOut = nullptr) const noexcept
+    {
+        int count = 0;
+        int occupied = 0;
+        bool fx1Used = false, fx2Used = false;
+        const auto* v = host_ != nullptr ? host_->viewAs<FxSlotsView>("fx.slots") : nullptr;
+        constexpr FxSlot kInsertSlots[] = {FxSlot::Fx1, FxSlot::Fx2};
+        for (int s = 0; s < base::kInsertsPerTrack && count < kCards; ++s)
+        {
+            const auto& sv = fxSlotOf(v, kInsertSlots[s]);
+            if (! fxIsNone(sv.effect))
+            {
+                if (s == 0)
+                    fx1Used = true;
+                else
+                    fx2Used = true;
+                out[static_cast<std::size_t>(count++)] = {
+                    s, true, false, sv.bypass, sv.name.empty() ? sv.effect : sv.name, sv.icon.empty() ? sv.effect : sv.icon};
+                ++occupied;
+            }
+        }
+        if (count < kCards)
+        {
+            const int nextSlot = ! fx1Used ? 0 : (! fx2Used ? 1 : 1);
+            out[static_cast<std::size_t>(count++)] = {nextSlot, false, true, false, "ADD", {}};
+        }
+        if (occupiedCountOut != nullptr)
+            *occupiedCountOut = occupied;
+        return count;
+    }
+
+    void drawDeviceStrip(DrawList& dl, const UiContext& ctx, std::uint32_t colour) const
+    {
+        const auto& p = ctx.palette;
+        const auto& r = kDeviceStripRect;
+        dl.fill(r, p.surface2, tk::radiusM);
+        std::array<DeviceChip, kCards> chips {};
+        int occupied = 0;
+        const int count = buildDeviceChips(chips, &occupied);
+
+        dl.text(r.x + 16, r.y + 18, Align::Left, TextStyleId::Label, p.text1, "DEVICE CHAIN");
+        char cntBuf[24];
+        std::snprintf(cntBuf, sizeof cntBuf, "%d / %d", occupied, kCards);
+        dl.text(r.right() - 16, r.y + 18, Align::Right, TextStyleId::Caption, p.text2, cntBuf);
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& ch = chips[static_cast<std::size_t>(i)];
+            const auto cr = deviceChipRect(i);
+            if (ch.addChip)
+            {
+                ModuleCard::dashedRect(dl, cr, p.borderStrong);
+                dl.text(cr.x + cr.w / 2, cr.y + 44, Align::Centre, TextStyleId::Title, p.accent, "+");
+                dl.text(cr.x + cr.w / 2, cr.y + 80, Align::Centre, TextStyleId::Caption, p.text2, "ADD");
+                continue;
+            }
+            dl.fill(cr, ch.bypass ? theme::withOpacity(p.surface1, 0.7f) : p.surface1, tk::radiusS);
+            dl.stroke(cr, ch.bypass ? p.warn : colour, 1.0f, tk::radiusS);
+            if (ch.bypass)
+                dl.fill({cr.x + 8, cr.y, cr.w - 16, 2}, p.warn, 1);
+
+            char slotBuf[24];
+            std::snprintf(slotBuf, sizeof slotBuf, "%d", ch.slotIndex + 1);
+            dl.text(cr.x + 10, cr.y + 14, Align::Left, TextStyleId::Caption, p.text2, slotBuf);
+            dl.fill({cr.x + cr.w - 20, cr.y + 8, 12, 12}, ch.bypass ? p.warn : p.accent, 6.0f);
+
+            EffectIcon::draw(dl, iconIdFor(ch.icon), cr.x + (cr.w - 24.0f) / 2.0f, cr.y + 32.0f, 24.0f,
+                             ch.bypass ? p.text3 : p.text1);
+            char nameBuf[24];
+            const auto label = TrackTile::middleTruncate(ch.name, cr.w - 10, TextStyleId::Caption, ctx.measure, nameBuf,
+                                                         sizeof nameBuf);
+            dl.text(cr.x + cr.w / 2, cr.y + 82, Align::Centre, TextStyleId::Caption, ch.bypass ? p.text3 : p.text1,
+                    label);
+        }
+        if (focus_ == kCard0 + 3)
+        {
+            draw::focusRing(dl, p, r, tk::radiusM);
+            ModuleCard::cornerTriangle(dl, r, p.accent);
+        }
     }
 
     ModuleCardModel card(int s, std::uint32_t colour, std::uint8_t lockMask) const

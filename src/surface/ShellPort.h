@@ -65,5 +65,22 @@ public:
     virtual void safeEject() {}
     // SHIFT + USB STOP held 1.5 s: save and return to the boot menu.
     virtual void exitToBootmenu() {}
+
+    // v4.4 Two-Layer & 3-Modifier navigation/state
+    virtual int focusedScene() const { return -1; }
+    virtual void focusScene(int /*scene0*/) {}
+    virtual bool inSceneView() const { return false; }
+    virtual bool inTrackView() const { return false; }
+    virtual bool inMixer() const { return false; }
+    virtual void openSceneView() {}
+    virtual void openSceneInMixerOrSceneView(int /*scene0*/) {}
+    virtual void openTrackView(int /*scene0*/, int /*track0*/) {}
+    virtual void openSequenceForScene(int /*scene0*/) {}
+    virtual void openPatternEditorForTrack(int /*scene0*/, int /*track0*/) {}
+    virtual void openTrackPattern(int /*scene0*/, int /*track0*/, int /*pattern0*/) {}
+    virtual void toggleContextualPatternEditor() {}
+    virtual int patternScope() const { return 0; }
+    virtual void cyclePatternScope() {}
+    virtual void openMixerOrToggleLayer() {}
 };
 } // namespace surface

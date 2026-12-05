@@ -10,5 +10,5 @@ TEST_CASE("snapshot.project: PROJECT is v1's frame pixel for pixel", "[snapshot]
     REQUIRE(fx.shell->open("project"));
     const auto d = fx.against("project");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }

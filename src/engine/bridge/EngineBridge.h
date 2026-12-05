@@ -22,6 +22,7 @@
 #include "base/rt/SpscQueue.h"
 #include "engine/bridge/EngineMsg.h"
 #include "engine/fx/FxSlotState.h"
+#include "engine/mix/Mixer.h"
 #include "engine/notes/NoteRouter.h"
 
 #include <array>
@@ -66,6 +67,10 @@ public:
     {
         return post(ControlMsg {id, static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b), flag, value});
     }
+    bool requestPatternForScope(model::PatternScope scope, int scene, int track, int pattern) noexcept;
+    bool cancelPatternForScope(model::PatternScope scope, int scene, int track) noexcept;
+    bool setRackBus(int scene, int rack, const mix::RackBusParams& params) noexcept;
+    bool setTrackRackBus(int scene, int track, int rackBus) noexcept;
     // Hands `object` to the engine (scene / index as InstallKind says). False = the queue is full (the object is
     // freed here: it never reached the audio thread).
     template <class T>
@@ -103,6 +108,9 @@ public:
     std::uint64_t deferred() const noexcept { return deferred_.load(std::memory_order_relaxed); }  // kept for later
     std::uint64_t ignored() const noexcept { return ignored_.load(std::memory_order_relaxed); }    // no engine effect
     std::uint64_t engineBlock() const noexcept { return block_.load(std::memory_order_acquire); }
+    std::uint64_t switchSeq() const noexcept { return switchSeq_.load(std::memory_order_acquire); }
+    int activePatternFor(int scene, int track) const noexcept;
+    int queuedPatternFor(int scene, int track) const noexcept;
 
 private:
     struct Held
@@ -117,6 +125,7 @@ private:
     bool applyInstall(Engine& e, const InstallMsg& m) noexcept;
     void applyControl(Engine& e, const ControlMsg& m) noexcept;
     void applySwitch(Engine& e, const SwitchMsg& m) noexcept;
+    void applyRack(Engine& e, const RackMsg& m) noexcept;
     void applyFx(Engine& e, const FxMsg& m) noexcept;
     bool swapHeld(Held& slot, const InstallMsg& m) noexcept; // retires the old object; false = retire queue full
     static void freeMsg(const EngineMsg& m) noexcept;        // an install that never reached the engine
@@ -152,7 +161,7 @@ private:
     bool sendFx(int slot, int type);
     void refreshFxSent(int slot, std::uint64_t presentMask, int missing) noexcept;
 
-    std::atomic<std::uint64_t> block_ {0};
+    std::atomic<std::uint64_t> block_ {0}, switchSeq_ {0};
     std::atomic<std::uint64_t> dropped_ {0}, applied_ {0}, deferred_ {0}, ignored_ {0};
 };
 } // namespace engine::bridge

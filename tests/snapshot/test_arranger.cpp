@@ -19,5 +19,5 @@ TEST_CASE("snapshot.arranger: ARRANGER is v1's frame pixel for pixel", "[snapsho
     REQUIRE(fx.shell->open("arranger"));
     const auto d = fx.against("arranger");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }

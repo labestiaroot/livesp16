@@ -48,9 +48,12 @@ using Kind = hal::ControlEvent::Kind;
 
 constexpr RectF kTap {120, 164, 336, 160}, kBpm {472, 164, 336, 160}, kSwing {824, 164, 336, 160},
     kAudio {120, 372, 336, 96}, kSet {328, 388, 112, 64}, kSlower {472, 372, 184, 96}, kReset {664, 372, 184, 96},
-    kFaster {856, 372, 184, 96}, kMetronome {1056, 372, 104, 96}, kQuantize {120, 516, 1040, 88};
+    kFaster {856, 372, 184, 96}, kMetronome {1056, 372, 104, 96}, kQuantize {120, 516, 1040, 88},
+    kSceneLaunch {320, 616, 840, 44};
 constexpr std::string_view kQuantizeLabels[] = {"OFF", "1/32", "1/16T", "1/16", "1/8T", "1/8"};
-constexpr int kQuantizeCount = 6;
+constexpr std::string_view kSceneLaunchLabels[] = {"OFF", "STEP", "BEAT", "BAR", "PAT"};
+constexpr int kQuantizeCount = 6; // lint-ok: record quantize option count
+constexpr int kSceneLaunchCount = 5;
 constexpr std::string_view kTempo = "project.tempo", kSwingKey = "project.swing";
 constexpr double kAudioRefreshMs = 250.0;
 
@@ -140,7 +143,10 @@ public:
         caption(dl, ctx, 120, 500, 1040, "QUANTIZE");
         SegmentedModel q {kQuantizeLabels, quantize(), 0, {}, p.surface1, focus_ == 2};
         Segmented::draw(dl, ctx, kQuantize, q);
-        dl.text(640, 664, Align::Centre, TextStyleId::Body, p.text3,
+        dl.text(120, kSceneLaunch.y + kSceneLaunch.h / 2, Align::Left, TextStyleId::Caption, p.text2, "SCENE LAUNCH");
+        SegmentedModel sl {kSceneLaunchLabels, sceneLaunch(), 0, {}, p.surface1, focus_ == 3};
+        Segmented::draw(dl, ctx, kSceneLaunch, sl);
+        dl.text(640, 682, Align::Centre, TextStyleId::Body, p.text3,
                 "Turn the selector to change the focused value \xC2\xB7 SHIFT + turn for 0.1 BPM \xC2\xB7 BACK closes");
     }
     // The AUDIO INPUT BPM reading refreshes four times per second (domain/InputBpm polls as the view is read).
@@ -166,7 +172,7 @@ public:
             if (state.shift) // SHIFT + push toggles the metronome (its LED toggle is touch-only)
                 toggleMetronome();
             else
-                focus_ = (focus_ + 1) % 3; // BPM → SWING → QUANTIZE → BPM
+                focus_ = (focus_ + 1) % 4; // BPM → SWING → QUANTIZE → SCENE LAUNCH → BPM
             return true;
         }
         if (e.control == hal::Control::ExtTap && e.kind == Kind::Press && tapEnabled(view(), external))
@@ -239,6 +245,15 @@ public:
             focus_ = 2;
             return true;
         }
+        if (contains(kSceneLaunch, x, y))
+        {
+            const int seg = std::clamp(static_cast<int>((x - kSceneLaunch.x) / (kSceneLaunch.w / kSceneLaunchCount)), 0,
+                                       kSceneLaunchCount - 1);
+            host_->state().sceneLaunchQuantize = seg;
+            host_->command({"scene.launchQuantize", seg});
+            focus_ = 3;
+            return true;
+        }
         if (contains(kReset, x, y))
         {
             if (external || std::fabs(view().nudgeOffsetMs) >= 0.05f)
@@ -268,6 +283,10 @@ private:
         return v != nullptr ? *v : BpmQuantizeView {};
     }
     int quantize() const { return std::clamp(view().recordQuantize, 0, kQuantizeCount - 1); }
+    int sceneLaunch() const
+    {
+        return host_ != nullptr ? std::clamp(host_->state().sceneLaunchQuantize, 0, kSceneLaunchCount - 1) : 4;
+    }
     float value(std::string_view key, float fallback) const
     {
         return host_ != nullptr && host_->values().spec(key) != nullptr ? host_->values().get(key, 0) : fallback;
@@ -308,9 +327,16 @@ private:
             if (const auto* s = host_->values().spec(kSwingKey))
                 set(kSwingKey, s->step(value(kSwingKey, 0), detents, false));
             break;
-        default:
+        case 2:
             host_->command({"seq.recordQuantize", std::clamp(quantize() + detents, 0, kQuantizeCount - 1)});
             break;
+        default:
+        {
+            const int next = std::clamp(sceneLaunch() + detents, 0, kSceneLaunchCount - 1);
+            host_->state().sceneLaunchQuantize = next;
+            host_->command({"scene.launchQuantize", next});
+            break;
+        }
         }
         publish();
     }

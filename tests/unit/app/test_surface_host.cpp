@@ -1,14 +1,19 @@
 // The physical UI in the application: GuiHost::control → app::SurfaceHost → surface::InputRouter, with the real GUI
 // shell and its screens. The chords open the real screens (with their breadcrumb parent), the capture masks hand the
 // screens their keys, and the status row follows REC and the MUTE key.
+#include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/SurfaceHost.h"
 
 #include "edit/CommandBus.h"
+#include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
+#include "gui/core/Touch.h"
 #include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
+
+#include <cmath>
 
 using hal::Control;
 using Kind = hal::ControlEvent::Kind;
@@ -67,11 +72,18 @@ TEST_CASE("surface in the app: chords open the screens, BACK returns to their pa
     CHECK(r.screen() == "track.playback");
 }
 
-TEST_CASE("surface in the app: pads select and mute, REC and the MUTE key reach the status row")
+TEST_CASE("surface in the app: pads navigate SceneView -> TrackView, select/mute, and REC/MUTE reach status row")
 {
     Rig r;
+    // On SceneView State 0 (home), first Pad4 focuses Scene 4 without changing selectedTrack; second Pad4 opens TrackView (R04 > T04).
     r.tap(Control::Pad4);
+    CHECK(r.gui.shell().state().focusedScene == 3);
+    CHECK(r.screen() == "home");
+    r.tap(Control::Pad4);
+    CHECK(r.screen() == "track.menu");
     CHECK(r.gui.shell().state().selectedTrack == 4);
+    r.tap(Control::Pad6); // Inside TrackView, pads select & play normally.
+    CHECK(r.gui.shell().state().selectedTrack == 6);
     r.tap(Control::PadModeMute);
     r.tap(Control::Pad2);
     CHECK(r.bus.project().scenes[0].tracks[1].mute);
@@ -192,4 +204,178 @@ TEST_CASE("surface in the app: multi-step hold writes P-locks to every held step
     }
     float step2Off = 0.0f;
     CHECK_FALSE(values.lockOf("seq.offset", scope, 2, step2Off));
+}
+
+TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mixer v2, TRACK silent select, Rack/FX/LaunchQ",
+          "[app][twl03]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&engine](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+    app::GuiHost gui(bus, &engine, "");
+    double now = 1000.0;
+
+    const auto ev = [&](Kind k, Control c, int v = 100) {
+        hal::ControlEvent e;
+        e.kind = k;
+        e.control = c;
+        e.value = static_cast<std::int16_t>(v);
+        e.source = hal::kSourceKeyboard;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto tap = [&](Control c) {
+        ev(Kind::Press, c);
+        ev(Kind::Release, c, 0);
+    };
+    const auto touchRect = [&](const gui::RectF& r) {
+        hal::ControlEvent e;
+        e.kind = Kind::Touch;
+        e.control = Control::Screen;
+        e.x = static_cast<std::int16_t>(std::lround((r.x + r.w / 2) / gui::touch::kToCanvas));
+        e.y = static_cast<std::int16_t>(std::lround((r.y + r.h / 2) / gui::touch::kToCanvas));
+        e.value = gui::touch::kDown;
+        gui.control(e, now);
+        e.value = gui::touch::kUp;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto drainAudio = [&](int blocks = 2) {
+        std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, 2> ptrs{outs[0].data(), outs[1].data()};
+        hal::AudioIO io;
+        io.outputs = ptrs;
+        io.frames = engine::kBlockFrames;
+        for (int i = 0; i < blocks; ++i)
+            engine.process(io);
+    };
+    const auto frame = [&] {
+        gui::DrawList dl;
+        const auto f = engine.feed();
+        gui.surface().frame(now, &f);
+        gui.shell().frame(dl, now);
+        now += 20.0;
+    };
+
+    frame();
+    REQUIRE(gui.shell().current().id == "home");
+    REQUIRE(gui.shell().state().focusedScene == -1);
+
+    // 1. ContextBar SCOPE pill cycles GLB (0) -> SCN (1) -> TRK (2) -> GLB (0); Hold PATTERN+STEP follows screen/scope.
+    touchRect(gui::layout::scopePill);
+    CHECK(gui.shell().state().patternScope == 1);
+    CHECK(bus.project().settings.patternScope == model::PatternScope::Scene);
+    touchRect(gui::layout::scopePill);
+    CHECK(gui.shell().state().patternScope == 2);
+    CHECK(bus.project().settings.patternScope == model::PatternScope::Track);
+    touchRect(gui::layout::scopePill);
+    CHECK(gui.shell().state().patternScope == 0);
+    CHECK(bus.project().settings.patternScope == model::PatternScope::Global);
+
+    // On SceneView State 0 -> Hold PATTERN + STEP switches Global (all scenes/tracks).
+    ev(Kind::Press, Control::Pattern);
+    tap(Control::Step2); // Pattern 1 globally
+    ev(Kind::Release, Control::Pattern, 0);
+    drainAudio(2);
+    CHECK(engine.engine().switcher().activePatternFor(0, 0) == 1);
+    CHECK(engine.engine().switcher().activePatternFor(1, 0) == 1);
+
+    // On SceneView State 1 (focusedScene = 0) -> Hold PATTERN + STEP switches Scene 0 only.
+    tap(Control::Pad1);
+    REQUIRE(gui.shell().state().focusedScene == 0);
+    ev(Kind::Press, Control::Pattern);
+    tap(Control::Step4); // Pattern 3 for all 16 tracks of scene 0
+    ev(Kind::Release, Control::Pattern, 0);
+    drainAudio(2);
+    for (int t = 0; t < base::kTracks; ++t)
+        CHECK(engine.engine().switcher().activePatternFor(0, t) == 3);
+    CHECK(engine.engine().switcher().activePatternFor(1, 0) == 1);
+
+    // In TrackView (selectedTrack = 1) -> Hold PATTERN + STEP switches Track (0, 0) only.
+    tap(Control::Pad1);
+    REQUIRE(gui.shell().current().id == "track.menu");
+    ev(Kind::Press, Control::Pattern);
+    tap(Control::Step6); // Pattern 5 for (0, 0) only
+    ev(Kind::Release, Control::Pattern, 0);
+    drainAudio(2);
+    CHECK(engine.engine().switcher().activePatternFor(0, 0) == 5);
+    CHECK(engine.engine().switcher().activePatternFor(0, 1) == 3);
+    tap(Control::Back);
+    tap(Control::Back);
+    REQUIRE(gui.shell().current().id == "home");
+    REQUIRE(gui.shell().state().focusedScene == -1);
+
+    // 2. SceneView 2-step pad flow: State 0 silent PAD 3 -> State 1 PAD 5 -> TrackView (R03 > T05), BACK -> State 1 -> State 0.
+    drainAudio(1);
+    tap(Control::Pad3);
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().focusedScene == 2);
+    drainAudio(1);
+    for (const auto& n : engine.engine().router().blockEvents())
+        CHECK(n.kind != engine::notes::NoteKind::On); // State 0 focus is silent
+
+    tap(Control::Pad5);
+    CHECK(gui.shell().current().id == "track.menu");
+    CHECK(gui.shell().state().selectedTrack == 5);
+
+    // Inside TrackView, pads play audio normally.
+    tap(Control::Pad7);
+    CHECK(gui.shell().state().selectedTrack == 7);
+    drainAudio(1);
+    bool sawPad7 = false;
+    for (const auto& n : engine.engine().router().blockEvents())
+        if (n.kind == engine::notes::NoteKind::On && n.track == 6)
+            sawPad7 = true;
+    CHECK(sawPad7);
+
+    // BACK returns to SceneView State 1 (focusedScene preserved = 2), second BACK returns to State 0 (-1).
+    tap(Control::Back);
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().focusedScene == 2);
+    tap(Control::Back);
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().focusedScene == -1);
+
+    // PadMode::Mute in SceneView mutes without navigating to TrackView.
+    tap(Control::PadModeMute);
+    tap(Control::Pad4);
+    CHECK(gui.shell().current().id == "home");
+    CHECK(bus.project().scenes[0].tracks[3].mute);
+    tap(Control::PadModeMute);
+
+    // 3. HOME opens Mixer v2 (Layer 1 Racks) and toggles Layer 1 <-> Layer 2 (Tracks); Hold SCENE+PAD stays in Mixer.
+    tap(Control::Home);
+    CHECK(gui.shell().current().id == "mixer");
+    CHECK(gui.shell().state().mixerLayer == 0);
+    tap(Control::Home);
+    CHECK(gui.shell().current().id == "mixer");
+    CHECK(gui.shell().state().mixerLayer == 1);
+    ev(Kind::Press, Control::Scene);
+    tap(Control::Pad2);
+    ev(Kind::Release, Control::Scene, 0);
+    CHECK(gui.shell().current().id == "mixer");
+    CHECK(gui.shell().state().focusedScene == 1);
+
+    // 4. Hold TRACK + PAD 10 = Silent Track Select (0 audio triggers on engine).
+    drainAudio(1);
+    ev(Kind::Press, Control::PadModeTrack);
+    tap(Control::Pad10);
+    ev(Kind::Release, Control::PadModeTrack, 0);
+    CHECK(gui.shell().state().selectedTrack == 10);
+    drainAudio(1);
+    for (const auto& n : engine.engine().router().blockEvents())
+        CHECK(n.kind != engine::notes::NoteKind::On);
+
+    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume, fx.toggleBypass, scene.launchQuantize.
+    REQUIRE(gui.router().command({"rack.toggleMute", 1}));
+    CHECK(bus.project().scenes[0].rackBuses[1].mute);
+    REQUIRE(gui.router().command({"rack.toggleSolo", 1}));
+    CHECK(bus.project().scenes[0].rackBuses[1].solo);
+    REQUIRE(gui.router().command({"rack.setVolume", 1, 88}));
+    CHECK(bus.project().scenes[0].rackBuses[1].volume == 88);
+    REQUIRE(gui.router().command({"fx.toggleBypass", 0, 0, 2}));
+    CHECK(bus.project().scenes[0].tracks[2].insertFx[0].bypass);
+    REQUIRE(gui.router().command({"scene.launchQuantize", 2}));
+    CHECK(bus.project().settings.patternQuantize == model::QuantizeUnit::Beat);
+    CHECK(gui.shell().state().sceneLaunchQuantize == 2);
 }

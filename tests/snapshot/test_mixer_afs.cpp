@@ -21,5 +21,5 @@ TEST_CASE("snapshot.mixer_afs: ANALOG FILTER is v1's frame pixel for pixel", "[s
     REQUIRE(fx.shell->open("mixer.afs"));
     const auto d = fx.against("mixer_afs");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }

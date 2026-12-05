@@ -145,15 +145,33 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
 
     splitItem(dl, p, ctx.measure, L::slotB, "BPM", m.bpm, "QUANTIZE", m.quantize, false, false,
               m.pressed == Bpm || m.pressed == Quantize ? 0 : -1);
-    splitItem(dl, p, ctx.measure, L::slotC, "SCENE", m.scene, "PATTERN", m.pattern, m.sceneSelected, m.sceneDimmed,
-              m.pressed == Scene || m.pressed == Pattern ? 0 : -1);
-    const float readoutW = L::slotD.x + L::slotD.w - L::readoutX;
+
+    // Slot D: POS (BAR:BEAT:STEP) + SCN · PAT + clickable PatternScope badge (GLB / SCN / TRK).
+    dl.fill(L::slotD, m.pressed == Position ? p.surface3 : p.surface2, tk::radiusM);
+    constexpr float kPosW = 160.0f;
     dl.text(L::readoutX, L::captionY, Align::Left,
-            fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, "BAR:BEAT:STEP", readoutW), p.text2,
+            fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, "BAR:BEAT:STEP", kPosW), p.text2,
             "BAR:BEAT:STEP");
     dl.text(L::readoutX, L::valueY, Align::Left,
-            fitStyle(ctx.measure, {TextStyleId::ValueL, TextStyleId::Value, TextStyleId::ValueS}, m.position, readoutW),
+            fitStyle(ctx.measure, {TextStyleId::ValueL, TextStyleId::Value, TextStyleId::ValueS}, m.position, kPosW),
             m.playing ? p.play : p.text1, m.position);
+    draw::vline(dl, 560.0f, L::slotD.y + 12.0f, L::slotD.y + 60.0f, p.borderStrong);
+    constexpr float kScnX = 568.0f, kScnW = 120.0f;
+    dl.text(kScnX, L::captionY, Align::Left, TextStyleId::Label, p.text2, "SCN \xC2\xB7 PAT");
+    char scnPat[24];
+    std::snprintf(scnPat, sizeof scnPat, "%.*s \xC2\xB7 %.*s", static_cast<int>(m.scene.size()), m.scene.data(),
+                  static_cast<int>(m.pattern.size()), m.pattern.data());
+    dl.text(kScnX, L::valueY, Align::Left,
+            fitStyle(ctx.measure, {TextStyleId::Value, TextStyleId::ValueS}, scnPat, kScnW), p.text1, scnPat);
+    static constexpr std::string_view kScopes[] = {"GLB", "SCN", "TRK"};
+    const int sc = m.patternScope >= 0 && m.patternScope < 3 ? m.patternScope : 0;
+    const auto& sp = L::scopePill;
+    dl.fill(sp, m.pressed == PatternScope ? p.surface1 : (sc != 0 ? p.accentWeak : p.surface3), tk::radiusS);
+    if (sc != 0)
+        dl.stroke(sp, p.accent, 1.0f, tk::radiusS);
+    dl.text(sp.x + sp.w / 2, sp.y + 16, Align::Centre, TextStyleId::Caption, p.text2, "SCOPE");
+    dl.text(sp.x + sp.w / 2, sp.y + 39, Align::Centre, TextStyleId::Label, sc != 0 ? p.accent : p.text1,
+            kScopes[sc]);
 
     if (m.preset)
     {
@@ -164,20 +182,31 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
     {
     case ContextBarKind::Menu:
     {
-        static constexpr std::string_view captions[] = {"TRACKS", "MIXER", "ARRANGER", "UTILITY"};
-        static constexpr glyph::Kind icons[] = {glyph::Kind::Tracks, glyph::Kind::Mixer, glyph::Kind::Arranger,
-                                                glyph::Kind::Utility};
-        for (int i = 0; i < 4; ++i)
+        char devLabel[32];
+        std::snprintf(devLabel, sizeof devLabel, "DEVICES (%d)", m.activeDevices < 0 ? 0 : m.activeDevices);
+        struct MenuBtn
         {
-            const auto r = L::menuButton(i);
+            RectF rect;
+            Item item;
+            glyph::Kind icon;
+            std::string_view text;
+        };
+        const MenuBtn btns[] = {
+            {L::devicesBtn, Devices, glyph::Kind::Mixer, devLabel},
+            {L::songBtn, Song, glyph::Kind::Arranger, "SONG"},
+            {L::utilityBtn, Utility, glyph::Kind::Utility, "UTILITY"},
+        };
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto& r = btns[i].rect;
             const bool sel = m.menuSelected == i;
-            dl.fill(r, itemFill(p, sel, m.pressed == Menu0 + i), tk::radiusM);
+            dl.fill(r, itemFill(p, sel, m.pressed == btns[i].item), tk::radiusM);
             if (sel)
                 selectedBar(dl, p, r);
-            glyph::draw(dl, icons[i], r.x + 40, r.y + 12, tk::sizeIcon, sel ? p.accent : p.text1);
+            glyph::draw(dl, btns[i].icon, r.x + r.w / 2 - 12, r.y + 12, tk::sizeIcon, sel ? p.accent : p.text1);
             dl.text(r.x + r.w / 2, r.y + 54, Align::Centre,
-                    fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, captions[i], r.w - 8),
-                    sel ? p.accent : p.text1, captions[i]);
+                    fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, btns[i].text, r.w - 8),
+                    sel ? p.accent : p.text1, btns[i].text);
         }
         break;
     }
@@ -238,8 +267,8 @@ ContextBar::Item ContextBar::hit(float x, float y) const noexcept
         return SlotA;
     if (in(L::slotB, x, y))
         return x < L::slotB.x + L::slotB.w / 2 ? Bpm : Quantize;
-    if (in(L::slotC, x, y))
-        return x < L::slotC.x + L::slotC.w / 2 ? Scene : Pattern;
+    if (in(L::scopePill, x, y))
+        return PatternScope;
     if (in(L::slotD, x, y))
         return Position;
     if (model_.preset)
@@ -253,9 +282,12 @@ ContextBar::Item ContextBar::hit(float x, float y) const noexcept
     switch (model_.kind)
     {
     case ContextBarKind::Menu:
-        for (int i = 0; i < 4; ++i)
-            if (in(L::menuButton(i), x, y))
-                return static_cast<Item>(Menu0 + i);
+        if (in(L::devicesBtn, x, y))
+            return Devices;
+        if (in(L::songBtn, x, y))
+            return Song;
+        if (in(L::utilityBtn, x, y))
+            return Utility;
         break;
     case ContextBarKind::TrackContext:
         if (in(L::slotE, x, y))

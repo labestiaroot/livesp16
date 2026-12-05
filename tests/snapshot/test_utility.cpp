@@ -31,7 +31,7 @@ void checkPage(std::string_view id, std::string_view golden)
     const auto d = fx.against(golden);
     INFO(golden << ": differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1
                 << "]");
-    CHECK(d.sameBelowStatusRow());
+    CHECK(d.sameBelowContextBar());
 }
 } // namespace
 

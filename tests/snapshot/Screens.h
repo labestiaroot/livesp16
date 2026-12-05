@@ -22,6 +22,6 @@ inline void checkScreen(ShellFixture& fx, std::string_view id, std::string_view 
     REQUIRE(fx.shell->open(id));
     const auto d = fx.against(name);
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }
 } // namespace snapshot

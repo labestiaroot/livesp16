@@ -30,7 +30,10 @@
 #pragma once
 
 #include "domain/VelocityCurve.h"
+#include "model/Enums.h"
+#include "model/Scene.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -138,10 +141,20 @@ public:
 
     // ---- scenes and patterns ----
     void requestPattern(int scene, int pattern);
+    void requestScopedPattern(model::PatternScope scope, int scene, int track, int pattern);
+    int activePatternFor(int scene, int track) const noexcept;
+    int queuedPatternFor(int scene, int track) const noexcept;
     int currentScene() const noexcept;
     int currentPattern() const noexcept;
     int pendingScene() const noexcept { return pendingScene_; }     // −1 = none
     int pendingPattern() const noexcept { return pendingPattern_; } // −1 = none
+
+    // ---- rack buses ----
+    const model::RackBus& rackBus(int scene, int rack) const noexcept;
+    bool toggleRackMute(int scene, int rack);
+    bool toggleRackSolo(int scene, int rack);
+    bool setRackVolume(int scene, int rack, int volume);
+    bool setTrackRackBus(int scene, int track, int rackBus);
 
     // ---- edits (true = the document changed) ----
     bool toggleMute(int scene, int track);
@@ -179,6 +192,7 @@ public:
 
 private:
     void transportCmd(int kind, double value) noexcept;
+    bool commitRackBus(int scene, int rack, const model::RackBus& next, bool coalesce);
 
     edit::CommandBus& bus_;
     engine::bridge::EngineBridge* bridge_;
@@ -190,9 +204,10 @@ private:
     TransportState state_ = TransportState::Stopped;
     bool recArmed_ = false;
     int preCount_ = 0, nudge_ = 0;
-    std::uint64_t feedBlocks_ = 0, postedAt_ = 0;
+    std::uint64_t feedBlocks_ = 0, postedAt_ = 0, postedScopeSeq_ = 0;
     int feedScene_ = -1, feedPattern_ = -1;
     int pendingScene_ = -1, pendingPattern_ = -1;
+    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> pendingScoped_ {};
     std::unique_ptr<model::musictime::TapTempo> tap_;
     int stripMode_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
     int stripRepeatZones_ = 0, stripRepeatPriority_ = 0, stripScratchDirect_ = -1;

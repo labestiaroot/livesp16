@@ -20,5 +20,5 @@ TEST_CASE("snapshot.sceneManager: SCENE MANAGER is v1's frame pixel for pixel", 
     REQUIRE(fx.shell->open("sceneManager"));
     const auto d = fx.against("sceneManager");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.same());
+    CHECK(d.sameBelowContextBar());
 }

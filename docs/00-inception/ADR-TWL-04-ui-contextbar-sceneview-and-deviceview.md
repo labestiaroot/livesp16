@@ -1,10 +1,10 @@
 ---
 id: ADR-TWL-04
-title: "ADR-TWL-04: UI ContextBar, Dual 4x4 SceneView, 2-Step Pad Flow, 3-Scope Pattern Switching, Ableton Device View & GPU Budget"
+title: "ADR-TWL-04: UI ContextBar, Dual 4x4 SceneView, Sealed v4.4 3-Modifier Matrix, PR-TWL-03B Contextual Copy/Delete, Ableton Device View & GPU Budget"
 type: architecture-decision
 status: accepted
 date: 2026-12-04
-target_profile: livesp16-twl-v4.2 / vivante-gc2000-fb
+target_profile: livesp16-twl-v4.4 / vivante-gc2000-fb
 tags:
   - adr
   - adr-twl-04
@@ -17,12 +17,13 @@ tags:
   - fb1
 ---
 
-# ADR-TWL-04: UI ContextBar, Dual 4x4 SceneView, 2-Step Pad Flow, 3-Scope Pattern Switching, Ableton Device View & GPU Budget
+# ADR-TWL-04: UI ContextBar, Dual 4x4 SceneView, Sealed v4.4 3-Modifier Matrix, PR-TWL-03B Contextual Copy/Delete, Ableton Device View & GPU Budget
 
 > **Decision ID:** `ADR-TWL-04`  
-> **Status:** `Accepted (Binding — Wave 0 Inception, PR-TWL-00)`  
+> **Status:** `Accepted (Binding — Wave 0 Inception, PR-TWL-00 / v4.4 Sync)`  
 > **Date:** `2026-12-04`  
 > **Author:** `chief-architect` (Tier 1)  
+> **Dual-Track Branching:** `main` (`nightly` = classic BASE) · `two-layer` (`nightly-twl` = Two-Layer `PR-TWL-01`, `PR-TWL-02`, `PR-TWL-03`, `PR-TWL-03B`, `PR-TWL-04`+)  
 > **Companions:** `ADR-TWL-01` (16×16 Model & 3-Scope Patterns) · `ADR-TWL-02` (DeviceChain & DSP) · `ADR-TWL-03` (Engine & Bitmasks)  
 > **Hardware Gates:** `INV-MS-BL` (`/dev/backlight` `156:0`, NEVER `/sys/class/backlight/backlight*`) · `Vivante GC2000 -fb` (`800×480 RGB565`, `SZ_16M`) · **Core 0 `<= 25% @ 60 FPS`**
 
@@ -66,12 +67,15 @@ Preserve `statusRow` (`y 0–40`), `contextBar` (`y 40–136`, `ctlY = 52`, `ctl
 - **Right Half (`x=648, w=616` — `4×4` Rack Bus Grid `R1..R16`):**
   - Each tile (`148×108 lpx`, `8 lpx` gap, `4 lpx` aligned) displays `R1..R16` name, assigned track count, active `DeviceChain` badge (`0..4` devices), mute/solo indicator, and bus peak meter.
 
-### 3.2 Two-Step Pad Navigation Flow & Pad Freedom Inside `TrackView`
-1. **In `SceneView`:**
-   - **Step 1 (`Pad Escena`):** Pressing `SCENE` + Pad `1..16` selects the target Scene `1..16`.
-   - **Step 2 (`Pad Track -> TrackView`):** Tapping a Track/Rack tile on touch (or pressing Track-select pad gesture) focuses that Track/Rack; confirming entry opens `TrackView` (for Tracks) or `RackView` (for RackBuses).
+### 3.2 Two-Step Pad Flow, Silent `SCENE` Modifier & Pad Freedom Inside `TrackView`
+1. **In `SceneView` & via `SCENE` Modifier:**
+   - **`Clean Tap SCENE`:** Opens/toggles `SceneView` (`4×4 | 4×4`; `State 1 → State 0 Global`).
+   - **Step 1 (`Pad S` or `Hold SCENE + PAD S`):** In State 0, `Pad 1..16` selects Scene `S` → State 1. While holding `SCENE`, pads are muted via `setPadsSilent(true)` and pad LEDs flip live from `16` Scenes → `16` Tracks of `S`: on release (without a 2nd pad), if currently in `MixerScreen v2`, stays in Mixer and loads Scene `S`'s `16` tracks (`Layer 2`); on any other screen, opens `SceneView` **State 1 (`focusedScene = S`)**.
+   - **Step 2 (`Pad T` or `Hold SCENE + PAD S → PAD T`):** In State 1, tapping/pressing Track `T` enters `TrackView (R_S › T_T)`. While holding `SCENE + PAD S`, pressing a 2nd pad `PAD T` executes a direct silent jump to `TrackView (R_S › T_T)`.
+   - **`Hold SCENE + STEP 1..16`:** Quantized Scene Launch without leaving the current screen.
+   - **`SHIFT + SCENE`:** Opens `SceneManager`.
 2. **Inside `TrackView` (Pads 100% Free):**
-   - Once inside `TrackView`, the `16` physical pads are **never hijacked for track/scene navigation** — they remain dedicated to live sample triggering, chromatic `PadScale`, `Slice`, or `16-Level` performance via `surface::PadModes` -> MPSC fast-path.
+   - Once inside `TrackView`, the `16` physical pads are **never hijacked for track/scene navigation** unless an explicit `SCENE` or `PATTERN` modifier chord is held — they remain dedicated to live sample triggering, chromatic `PadScale`, `Slice`, or `16-Level` performance via `surface::PadModes` -> MPSC fast-path.
 3. **`PADMODE MUTE`:**
    - Toggling hardware `MUTE` enters `UiState::PadMuteView::Mute` (`StatusRow` displays `MUTE`), letting pads `1..16` toggle `Track` mutes (or `RackBus` mutes when `Rack` layer is active). Holding `MUTE` enters `PadMuteView::Solo` for instant soloing.
 
@@ -80,25 +84,39 @@ Preserve `statusRow` (`y 0–40`), `contextBar` (`y 40–136`, `ctlY = 52`, `ctl
 ## 4. Decision 3 — `HOME` Hardware Key → 2-Level Mixer (`Tracks` ↔ `Racks + Send/Master`)
 
 Pressing the physical `HOME` key navigates to (or toggles levels inside) the **2-Level Mixer** (`BodyTemplate::RailContentMeters2`):
-- **Level 1 (`TRACKS 1–16`):** 16 vertical channel strips (fader, pan, send level, mute/solo, `RackBus` destination selector, peak/clip meter).
-- **Level 2 (`RACKS 1–16 + SEND + MASTER`):** 16 `RackBus` fader strips + Send Return strip + Master strip + dual bus meters (`meter` + `meter2`).
+- **Level 1 (`RACKS 1–16 + SEND + MASTER`):** 16 `RackBus` fader strips + Send Return strip + Master strip + dual bus meters (`meter` + `meter2`).
+- **Level 2 (`TRACKS 1–16` of Focused Scene):** 16 vertical channel strips (fader, pan, send level, mute/solo, `RackBus` destination selector, peak/clip meter). Holding `SCENE + PAD S` while in `MixerScreen v2` stays in Mixer and swaps `Layer 2` live to Scene `S`'s 16 tracks.
 - The narrow left rail (`railNarrowW = 144 lpx`) provides 1-tap switching between `TRACKS` and `RACKS/BUS`, `OUTPUT SETTING`, and `AFS` routing.
 
 ---
 
-## 5. Decision 4 — `PATTERN + STEP 1..16` 3-Scope Switching
+## 5. Decision 4 — Sealed v4.4 3-Modifier Hardware Matrix (`SCENE` / `PATTERN` / `TRACK`)
 
-Hardware chord `PATTERN` (held) + `STEP 1..16` (`surface::StepKeys` / `KeyChords`) dispatches a `UiCommand` whose target scope follows `PatternScope` (`ADR-TWL-01`):
-- **`Global`:** Requests pattern `1..16` on `ProjectSettings::currentPattern` (all tracks switch quantized).
-- **`Scene`:** Requests pattern `1..16` on `Scene::scenePattern` for the active scene.
-- **`Track`:** Requests pattern `1..16` on `Scene::trackPatterns[selectedTrack - 1]` for the active track only.
-- `SHIFT + PATTERN` (or tapping the scope pill in `POS`) cycles `Global -> Scene -> Track` and updates the `ContextBar` scope badge immediately.
+> **Rejected Alternative (`SHIFT + PATTERN + STEP 1..16`):** The alternative review suggestion to bind `SHIFT + PATTERN + STEP 1..16` to scene/track pattern switching was **formally rejected**. Preserving stock `SHIFT + PATTERN` = `Pattern Length` (`A p.89`) protects user muscle memory and keeps live 3-scope switching on faster 2-button ergonomics (`Hold PATTERN + STEP 1..16`).
+
+### 5.1 `PATTERN` (Option A + 3-Step Cascade)
+- **`Clean Tap PATTERN`:** Toggles Contextual Pattern Editor (`Track Pattern` in `TrackView`; `Sequence` / `Scene Patterns` in `SceneView`).
+- **`Hold PATTERN + STEP 1..16`:** Instant 3-scope quantized Pattern Switch (`Global` / `Scene N` / `Track M`) dispatching `UiCommand` via `PatternScope` (`ADR-TWL-01`):
+  - **`Global`:** Requests pattern `1..16` on `ProjectSettings::currentPattern` (all tracks switch quantized).
+  - **`Scene`:** Requests pattern `1..16` on `Scene::scenePattern` for the active scene.
+  - **`Track`:** Requests pattern `1..16` on `Scene::trackPatterns[selectedTrack - 1]` for the active track only.
+- **`Hold PATTERN + PAD S`** *(1st pad = Scene `S`, `setPadsSilent(true)`, pad LEDs flip to 16 Tracks of `S`)* → release opens stock `SequenceScreen` (`SEQ`) for Scene `S`.
+- **`Hold PATTERN + PAD S → PAD T`** *(2nd pad = Track `T`, pad LEDs flip to 16 Patterns of `(S, T)`)* → release opens Track Pattern Editor for `(S, T)` with all 16 patterns ready to select & edit.
+- **`Hold PATTERN + PAD S → PAD T → PAD P`** *(3rd pad = Pattern `P`, without releasing)*: instant **3D teleport** directly to `(R_S › T_T › P_P)`.
+- **`SHIFT + PATTERN`:** `Pattern Length` (`STEP 1..16` + `BAR 1..4`, stock `A p.89`).
+- **`SHIFT + PATTERN + PAD M`:** `Clear Triggers` (moved safely off bare `PATTERN + PAD` to eliminate accidental wipes during the 3-step cascade).
+
+### 5.2 `TRACK` (`PadModeTrack`)
+- **`Clean Tap TRACK`:** Returns pads to `PadMode::Track` (Play).
+- **`Hold TRACK + PAD M`:** **Silent Track Select** (`setPadsSilent(true)`, zero PA trigger).
+- **`Hold TRACK + STEP 1..16` (+ `BAR 1..4`):** **Polymetric Track Length (`1..64` steps independent per track)** *(engine/model support is scoped cleanly in a dedicated atomic follow-up PR / Phase D `PR-TWL-10` so `PR-TWL-03` stays clean without touching `src/model/` or `src/engine/`)*.
+- **`SHIFT + TRACK`:** `Live Sampling` (`A p.89`).
 
 ---
 
 ## 6. Decision 5 — `TrackView` Chain Preview Strip & Ableton-Style `DeviceView`
 
-- **`TrackView` Space Reclamation:** Legacy `TrackMenuScreen` dedicated 3 rail/grid tiles to `FX1`, `FX2`, and `MIXER`. `TrackView` reclaims that region into a horizontal **Device Chain Preview Strip** (`6` compact device cards for Tracks, `4` for Racks/Send, `6` for Master), showing each slot's device name, bypass dot, active/idle indicator, and `+` add button.
+- **`TrackView` Space Reclamation & Contextual Actions:** Legacy `TrackMenuScreen` dedicated 3 rail/grid tiles to `FX1`, `FX2`, and `MIXER`. `TrackView` reclaims that region into a horizontal **Device Chain Preview Strip** (`6` compact device cards for Tracks, `4` for Racks/Send, `6` for Master), showing each slot's device name, bypass dot, active/idle indicator, and `+` add button, alongside contextual **`COPY TO TRACK`**, **`COPY TO SCENE`**, and **`DELETE`** actions (`PR-TWL-03B`).
 - **Ableton-Style Horizontal `DeviceView`:**
   - Selecting any card in the preview strip (or pressing `DEVICES (N)` in `ContextBar`) opens `DeviceView`.
   - **Top Horizontal Chain Breadboard:** Shows serial left-to-right signal flow (`Slot 1 -> Slot 2 -> ... -> Slot N`) with 1-tap slot selection, `Bypass` toggle, `◀/▶` reorder (`edit::Exchange`), `Delete`, and `+ Add` (`fx.select` popup).
@@ -106,19 +124,45 @@ Hardware chord `PATTERN` (held) + `STEP 1..16` (`surface::StepKeys` / `KeyChords
 
 ```mermaid
 stateDiagram-v2
-    [*] --> SceneView: Boot / SCENE
-    SceneView --> TrackView: 2-Step Pad / Touch Track Tile
+    [*] --> SceneView: Boot or SCENE
+    SceneView --> TrackView: Pad S then T or Hold SCENE+S->T
     SceneView --> RackView: Touch Rack Tile R1..R16
-    TrackView --> DeviceView: Tap Chain Preview / DEVICES(N)
-    RackView --> DeviceView: Tap Chain Preview / DEVICES(N)
+    SceneView --> SequenceScreen: Hold PATTERN+PAD S release
+    SceneView --> TrackPatternEditor: Hold PATTERN+PAD S->T release
+    SceneView --> TrackView: Hold PATTERN+PAD S->T->P 3D Teleport
+    TrackView --> DeviceView: Tap Chain Preview or DEVICES N
+    RackView --> DeviceView: Tap Chain Preview or DEVICES N
     DeviceView --> TrackView: BACK
     SceneView --> Mixer2Level: HOME
-    Mixer2Level --> SceneView: HOME / BACK
+    Mixer2Level --> Mixer2Level: Hold SCENE+PAD S Layer 2
+    Mixer2Level --> SceneView: HOME or BACK
 ```
 
 ---
 
-## 7. Decision 6 — VBO 3-Slot Ring, `/dev/fb1` Overlay & Core 0 GPU Budget (`<= 25% @ 60 FPS`)
+## 7. Decision 6 — Contextual Deep Copy/Paste/Delete (`PR-TWL-03B`) & `DeviceChain` Copy Hook (`PR-TWL-04`)
+
+Inserted cleanly between `PR-TWL-03` (UI & Surface) and `PR-TWL-04` (`DeviceChain`, `DeviceView`, Prophet-6 & CLAP) on the `two-layer` (`nightly-twl`) track (`main` continues building classic BASE `nightly`):
+
+1. **Atomic `SceneOps` & 1-Step Undo/Redo (`src/domain/SceneOps.*`):**
+   - `copyTrackTo(p, srcS, srcT, dstS, dstT, withSeq)`
+   - `copyTrackToScenes(p, srcS, srcT, sceneMask16, withSeq)`
+   - `copySceneTo(p, srcS, dstS)`
+   - All copy/paste operations synchronize `Scene::trackPatterns[t]` and mutate the project inside a single atomic `edit::CommandGroup` so the entire operation reverts or replays in **1 step** on `UndoStack`.
+2. **CLAP Live Parameter Snapshot Isolation (`PluginHost` → `StateStore`):**
+   - Prior to executing copy, `PluginHost::snapshotTrackStates(s, t)` / `snapshotSceneStates(s)` flushes live unsaved CLAP plugin parameters into the content-addressed `StateStore` so clones inherit exact current sound state while staying hash-isolated from subsequent edits on the source.
+3. **Hardware & Safety Guards:**
+   - **`AnalogFilterSlot` (`RED-01` / `ERR-11`) Exclusivity Sanitizer:** Copying a track carrying the exclusive Prophet-6 `AnalogFilterSlot` disables/bypasses AFS on the cloned target and emits an explanatory toast (`maxActive = 1` project-wide).
+   - **`unsavedTake` Guard:** Attempting to copy or delete when an unsaved live-sampling take is pending displays an explicit toast warning rather than silently returning `false`.
+   - **Future `PR-TWL-04` Sidechain Hook:** When `DeviceChain` sidechain routing is introduced in `PR-TWL-04`, track/scene copy/paste invokes anti-cycle sanitization to clear or re-validate stale/cyclic `SidechainSource` edges on clones.
+4. **UI Surfaces (`4 lpx` Grid Aligned):**
+   - **`SceneView` `KnobStrip`:** Contextual `EDIT` / `SHIFT` labels & actions switching between `SCENE nn` (scene copy/delete) and `R_N › T_M` (track copy/delete).
+   - **`TrackView`:** Direct `COPY TO TRACK`, `COPY TO SCENE`, and `DELETE` actions.
+   - **`CopyTargetPopup`:** `4 lpx`-aligned modal offering single-target or `4×4` multi-select scene mask + `ALL SCENES` toggle + `INCLUDE SEQ: ON/OFF` switch.
+
+---
+
+## 8. Decision 7 — VBO 3-Slot Ring, `/dev/fb1` Overlay & Core 0 GPU Budget (`<= 25% @ 60 FPS`)
 
 1. **VBO 3-Slot Ring (`src/gui/render/GlesRenderer.cpp`):**
    - `kVboSlots = 3`, `kMaxVboBytesPerSlot = 256 KiB` -> **`768 KiB <= 1 MiB`** total VBO footprint inside Vivante `GC2000` `SZ_16M` pool.
@@ -134,8 +178,9 @@ stateDiagram-v2
 
 ---
 
-## 8. Verification & Acceptance Criteria (Wave 1+)
+## 9. Verification & Acceptance Criteria (Wave 1+)
 
 - `check-deps.py` = `0` (`gui -> [base, viewmodel, params, hal]`).
-- `tests/unit/gui` verifies `Layout::onGrid()` and `insideTemplate()` for all `ContextBar`, `SceneView`, `TrackView`, `DeviceView`, and `Mixer2Level` rects, `2-step` pad flow, `PADMODE MUTE`, and 3-scope `PATTERN + STEP` command dispatch.
+- `tests/unit/gui` and `tests/unit/surface` verify `Layout::onGrid()` and `insideTemplate()` for all `ContextBar`, `SceneView`, `TrackView`, `CopyTargetPopup`, `DeviceView`, and `Mixer2Level` rects, the sealed v4.4 3-modifier hardware matrix (`SCENE` / `PATTERN` / `TRACK` + `setPadsSilent(true)` LED flipping + `SHIFT + PATTERN + PAD M` Clear Triggers), `PADMODE MUTE`, and 3-scope `PATTERN + STEP` command dispatch.
+- `tests/unit/domain` (`PR-TWL-03B`) verifies atomic 1-step `CommandGroup` undo/redo for `copyTrackTo`, `copyTrackToScenes`, and `copySceneTo` (including `trackPatterns` sync), `PluginHost` `StateStore` hash isolation, `AnalogFilterSlot` clone sanitization + toast, and `unsavedTake` toast guard.
 - Host `OffscreenRenderer` snapshots + `armel` `/dev/fb0` + `/dev/fb1` benchmarks verify `<= 768 KiB` VBO ring and Core 0 `<= 25% @ 60 FPS`.

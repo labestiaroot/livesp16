@@ -242,7 +242,9 @@ TEST_CASE("track menu: a PLUGIN track shows its instrument and SELECT PLUGIN", "
     const auto has = [&](std::string_view t) { return std::find(texts.begin(), texts.end(), t) != texts.end(); };
     CHECK(has("PLUGIN : Pad"));
     CHECK(has("SELECT PLUGIN"));
-    CHECK(has("FX1 : NONE"));
+    CHECK(has("DEVICE CHAIN"));
+    CHECK(has("0 / 6"));
+    CHECK(has("ADD"));
     CHECK(has("PLUG"));
     // Opened with the focus on SELECT PLUGIN: a push opens the list.
     fx.selector(hal::ControlEvent::Kind::Press);

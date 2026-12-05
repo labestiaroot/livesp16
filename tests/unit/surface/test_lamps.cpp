@@ -33,6 +33,12 @@ struct Shell final : ShellPort
     bool showing(Destination) const override { return false; }
     void open(Destination) override {}
     void back() override {}
+    int focusedScene() const override { return focusSceneIdx; }
+    void focusScene(int s) override { focusSceneIdx = s; }
+    bool inSceneView() const override { return inScene; }
+    bool inTrackView() const override { return inTrack; }
+    int focusSceneIdx = -1;
+    bool inScene = false, inTrack = false;
 };
 
 struct Panel final : hal::Panel
@@ -59,14 +65,25 @@ struct Rig
         router.lamps(f, LampFeed {}, 0.0);
         return f;
     }
-    void tap(Control c)
+    void press(Control c)
     {
         hal::ControlEvent e;
         e.control = c;
         e.value = 100;
         router.handle(e, 0.0);
+    }
+    void release(Control c)
+    {
+        hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Release;
+        e.control = c;
+        e.value = 0;
         router.handle(e, 0.0);
+    }
+    void tap(Control c)
+    {
+        press(c);
+        release(c);
     }
 };
 } // namespace
@@ -263,18 +280,37 @@ TEST_CASE("lamp frame: pads by track, mode keys one-hot, REC / PLAY, the step en
     CHECK(f[Control::Bar2].mode == LampMode::Off);
 }
 
-TEST_CASE("lamp frame: PATTERN mode shows the current, pending and recorded patterns")
+TEST_CASE("lamp frame: held PATTERN shows current, pending, recorded patterns and 3-step cascade pad LEDs")
 {
     Rig r;
     r.perf.setStepTrigger(0, 5, 0, 0, true);
-    r.tap(Control::Pattern);
-    r.tap(Control::Step3); // request pattern 3
+    r.press(Control::Pattern);
+    r.tap(Control::Step3); // with bridge == nullptr (stopped), switches immediately to Pattern 2
     auto f = r.frame();
     CHECK(f[Control::Pattern].mode == LampMode::On);
-    CHECK(f[Control::Step1].mode == LampMode::On);       // current
-    CHECK(f[Control::Step3].mode == LampMode::BlinkSlow); // pending (SCN-022)
-    CHECK(f[Control::Step6].mode == LampMode::Dim);       // has triggers
+    CHECK(f[Control::Step3].mode == LampMode::On);       // current (Pattern 2)
+    CHECK(f[Control::Step1].mode == LampMode::Off);      // empty Pattern 0
+    CHECK(f[Control::Step6].mode == LampMode::Dim);      // Pattern 5 has triggers
     CHECK(f[Control::Step7].mode == LampMode::Off);
+    // Stage 0 (0 pads): Scene pads (Scene 0 current -> On).
+    CHECK(f[Control::Pad1].mode == LampMode::On);
+    // Pending pattern blinks slow on StepKeys and pending Scene pad when queued (e.g. while playing).
+    r.perf.requestPattern(0, 3);
+    f = r.frame();
+    CHECK(f[Control::Step4].mode == LampMode::BlinkSlow);
+    CHECK(f[Control::Pad1].mode == LampMode::BlinkSlow);
+    // Stage 1 (Pad 1 -> Scene 0's Tracks): selected track 0 -> On, others Dim.
+    r.tap(Control::Pad1);
+    f = r.frame();
+    CHECK(f[Control::Pad1].mode == LampMode::On);
+    CHECK(f[Control::Pad2].mode == LampMode::Dim);
+    // Stage 2 (Pad 4 -> Track 3's 16 Patterns in Scene 0): activePat 2 -> On, recorded Pat 5 -> Dim, empty Pat 6 -> Off.
+    r.tap(Control::Pad4);
+    f = r.frame();
+    CHECK(f[Control::Pad3].mode == LampMode::On);
+    CHECK(f[Control::Pad6].mode == LampMode::Dim);
+    CHECK(f[Control::Pad7].mode == LampMode::Off);
+    r.release(Control::Pattern);
 }
 
 TEST_CASE("lamp frame: locked steps show; the BAR keys keep the length in PATTERN mode")
@@ -384,4 +420,45 @@ TEST_CASE("lamp frame: SLICE mode pad colours, unused slice pads off, step colou
     CHECK(f[Control::Step1].rgb == ledColour(13));
     CHECK(f[Control::Step2].mode == LampMode::On);
     CHECK(f[Control::Step2].rgb == ledColour(9));
+}
+
+TEST_CASE("lamp frame TWL-03: Hold SCENE flips 16 Scenes -> 16 Tracks; SceneView State 0/1 & Mute override",
+          "[surface][lamps][twl03]")
+{
+    Rig r;
+    r.perf.setStepTrigger(2, 0, 0, 0, true); // Scene 2 has content
+    r.shell.selected = 4;
+
+    // Hold SCENE (0 pads): Scene pads (Scene 0 current On, Scene 2 populated Dim, Scene 1 empty Faint).
+    r.press(Control::Scene);
+    auto f = r.frame();
+    CHECK(f[Control::Scene].mode == LampMode::On);
+    CHECK(f[Control::Pad1].mode == LampMode::On);
+    CHECK(f[Control::Pad3].mode == LampMode::Dim);
+    CHECK(f[Control::Pad2].mode == LampMode::Faint);
+
+    // Hold SCENE + PAD 3: live flip to Track pads of Scene 2 (selectedTrack 4 On, others Dim).
+    r.tap(Control::Pad3);
+    f = r.frame();
+    CHECK(f[Control::Pad5].mode == LampMode::On);
+    CHECK(f[Control::Pad1].mode == LampMode::Dim);
+    r.release(Control::Scene);
+
+    // SceneView State 0 vs State 1 vs PadMode::Mute override.
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = -1;
+    f = r.frame();
+    CHECK(f[Control::Scene].mode == LampMode::On);
+    CHECK(f[Control::Pad1].mode == LampMode::On);
+    CHECK(f[Control::Pad3].mode == LampMode::Dim);
+
+    r.shell.focusSceneIdx = 2;
+    f = r.frame();
+    CHECK(f[Control::Pad5].mode == LampMode::On);
+    CHECK(f[Control::Pad1].mode == LampMode::Dim);
+
+    r.perf.toggleMute(0, 1);
+    r.tap(Control::PadModeMute);
+    f = r.frame();
+    CHECK(f[Control::Pad2].mode == LampMode::Off); // Mute mode wins over SceneView State 1
 }

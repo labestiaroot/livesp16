@@ -131,6 +131,90 @@ public:
             shell_.showToast("Boot menu not active");
     }
 
+    int focusedScene() const override { return shell_.state().focusedScene; }
+    void focusScene(int scene0) override
+    {
+        if (scene0 < 0)
+            shell_.state().focusedScene = -1;
+        else
+        {
+            const int s = scene0 & (base::kScenes - 1);
+            shell_.state().focusedScene = s;
+            shell_.command({"scene.focus", s});
+        }
+    }
+    bool inSceneView() const override { return shell_.current().id == "home"; }
+    bool inTrackView() const override
+    {
+        const auto id = shell_.current().id;
+        return id == "track.menu" || id.starts_with("track.");
+    }
+    bool inMixer() const override { return shell_.current().id == "mixer"; }
+    void openSceneView() override { shell_.home(); }
+    void openSceneInMixerOrSceneView(int scene0) override
+    {
+        focusScene(scene0);
+        if (! inMixer())
+            shell_.home();
+    }
+    void openTrackView(int scene0, int track0) override
+    {
+        focusScene(scene0);
+        selectTrack(track0);
+        shell_.open("track.menu");
+    }
+    void openSequenceForScene(int scene0) override
+    {
+        focusScene(scene0);
+        shell_.open("track.sequence");
+    }
+    void openPatternEditorForTrack(int scene0, int track0) override
+    {
+        focusScene(scene0);
+        selectTrack(track0);
+        shell_.open("track.sequence");
+    }
+    void openTrackPattern(int scene0, int track0, int pattern0) override
+    {
+        focusScene(scene0);
+        selectTrack(track0);
+        const int p1 = (pattern0 & (base::kPatterns - 1)) + 1;
+        shell_.state().tracks[static_cast<std::size_t>(track0 & (base::kTracks - 1))].activePattern = p1;
+        shell_.open("track.sequence");
+    }
+    void toggleContextualPatternEditor() override
+    {
+        if (shell_.current().id == "track.sequence")
+            shell_.back();
+        else
+            shell_.open("track.sequence");
+    }
+    int patternScope() const override { return shell_.state().patternScope; }
+    void cyclePatternScope() override
+    {
+        if (! shell_.command({"pattern.cycleScope", 0}))
+            shell_.state().patternScope = (shell_.state().patternScope + 1) % 3;
+    }
+    void openMixerOrToggleLayer() override
+    {
+        if (const auto* top = shell_.topPopup(); top != nullptr && top->blocksHome())
+            return;
+        if (inMixer())
+        {
+            if (shell_.popupDepth() > 0)
+            {
+                while (shell_.popupDepth() > 0)
+                    shell_.back();
+                return;
+            }
+            const int next = shell_.state().mixerLayer == 0 ? 1 : 0;
+            shell_.state().mixerLayer = next;
+            shell_.command({"mixer.toggleLayer", next});
+            return;
+        }
+        shell_.open("mixer");
+    }
+
 private:
     bool noteTrack() const noexcept { return perf_.track(perf_.currentScene(), selectedTrack()).noteTrack; }
     std::string_view target(Destination d) const noexcept
