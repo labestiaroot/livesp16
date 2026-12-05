@@ -6,6 +6,7 @@
 
 namespace fx::effects
 {
+extern const EffectDescriptor kAutoFilterEffect;
 extern const EffectDescriptor kChorusEffect;
 extern const EffectDescriptor kCompressorEffect;
 extern const EffectDescriptor kDistortionEffect;
@@ -14,12 +15,17 @@ extern const EffectDescriptor kFlangerEffect;
 extern const EffectDescriptor kGainTestEffect;
 extern const EffectDescriptor kInsertDelayEffect;
 extern const EffectDescriptor kLoFiEffect;
+extern const EffectDescriptor kMasterLimiterEffect;
 extern const EffectDescriptor kMultiModeFilterEffect;
 extern const EffectDescriptor kNoneEffect;
 extern const EffectDescriptor kParametricEqEffect;
 extern const EffectDescriptor kPhaserEffect;
 extern const EffectDescriptor kPluginEffect;
 extern const EffectDescriptor kReverbEffect;
+extern const EffectDescriptor kSaturatorEffect;
 extern const EffectDescriptor kSendDelayEffect;
+extern const EffectDescriptor kStudioCompEffect;
+extern const EffectDescriptor kStudioEqEffect;
+extern const EffectDescriptor kUtilityEffect;
 extern const EffectDescriptor kVintagePitchEffect;
 } // namespace fx::effects
