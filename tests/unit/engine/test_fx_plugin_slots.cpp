@@ -123,7 +123,7 @@ Block run(FxSlotBank& bank, int s, int blocks = 8)
                 b = Block{};
         }
         else
-            bank.processInsert(s / 2, b.l.data(), b.r.data());
+            bank.processInsert(s / engine::fxbank::kInsertUnits, b.l.data(), b.r.data());
     }
     return b;
 }

@@ -1,0 +1,206 @@
+// SidechainGraph: Tier A (Tracks) -> Tier B (Racks) -> Tier C (Send/Master) DAG waves, zero-latency N keys, and
+// deterministic N-1 (64-frame) fallback on self-edges, upstream edges, and intra-tier cycles.
+#include "unit/engine/FxBankTestUtil.h"
+
+#include "base/rt/RealtimeContract.h"
+#include "engine/fx/SidechainGraph.h"
+#include "fx/EffectRegistryOrder.h"
+#include "fx/effects/Plugin.h"
+
+#include <catch_amalgamated.hpp>
+
+#include <array>
+
+using namespace engine::fxbank;
+
+namespace
+{
+struct KeyProbeEffect final : fx::HostedEffect
+{
+    float lastKeyL0 = -1.0f;
+    bool hadKey = false;
+    void process(const fx::ProcessContext& ctx, float*, float*) noexcept override
+    {
+        hadKey = (ctx.sidechainL != nullptr && ctx.sidechainR != nullptr);
+        if (hadKey)
+            lastKeyL0 = ctx.sidechainL[0];
+    }
+    void setMix(float) noexcept override {}
+    void setBypass(bool) noexcept override {}
+    int latencySamples() const noexcept override { return 0; }
+    void drop(const fx::ProcessContext&) noexcept override {}
+};
+
+int waveOfBus(const SidechainGraph& g, bool rack, int bus)
+{
+    const int n = rack ? g.rackWaveCount() : g.trackWaveCount();
+    for (int w = 0; w < n; ++w)
+    {
+        const std::uint16_t mask = rack ? g.rackWave(w) : g.trackWave(w);
+        if (((mask >> bus) & 1u) != 0)
+            return w;
+    }
+    return -1;
+}
+} // namespace
+
+TEST_CASE("fx.sidechain: intra-tier topological waves and deterministic N vs N-1 resolution",
+          "[engine][fx][sidechain]")
+{
+    SidechainGraph graph;
+    std::array<model::SidechainSource, kFxSlots> sources {};
+
+    // Intra-tier Track DAG: Track 4 <- Track 1 <- Track 0 (Track 4 reads Track 1, Track 1 reads Track 0).
+    sources[static_cast<std::size_t>(insertSlot(1, 0))] = {model::BusKind::Track, 0, model::SidechainTap::PostFader};
+    sources[static_cast<std::size_t>(insertSlot(4, 0))] = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
+
+    // Intra-tier Rack DAG: Rack 5 <- Rack 2.
+    sources[static_cast<std::size_t>(rackSlot(5, 0))] = {model::BusKind::Rack, 2, model::SidechainTap::PreFader};
+
+    // Downstream cross-tier edges (always block N):
+    sources[static_cast<std::size_t>(rackSlot(0, 0))] = {model::BusKind::Track, 4, model::SidechainTap::PostFader};
+    sources[static_cast<std::size_t>(sendSlot(0))] = {model::BusKind::Rack, 5, model::SidechainTap::PostFader};
+    sources[static_cast<std::size_t>(masterSlot(0))] = {model::BusKind::Send, 0, model::SidechainTap::PostFader};
+
+    // Self-edges & upstream edges (must use block N-1):
+    sources[static_cast<std::size_t>(insertSlot(2, 0))] = {model::BusKind::Track, 2, model::SidechainTap::PostFader}; // self
+    sources[static_cast<std::size_t>(insertSlot(3, 0))] = {model::BusKind::Rack, 0, model::SidechainTap::PostFader};  // upstream Tier B->A
+    sources[static_cast<std::size_t>(rackSlot(1, 0))] = {model::BusKind::Send, 0, model::SidechainTap::PostFader};    // upstream Tier C->B
+    sources[static_cast<std::size_t>(sendSlot(1))] = {model::BusKind::Master, 0, model::SidechainTap::PostFader};     // upstream Master->Send
+    sources[static_cast<std::size_t>(masterSlot(1))] = {model::BusKind::Master, 0, model::SidechainTap::PostFader};   // self Master
+
+    // Intra-tier Track cycle: Track 8 <-> Track 9 (deterministic back-edge break -> Track 8 reads N-1 from Track 9,
+    // Track 9 reads N from Track 8 in wave after Track 8).
+    sources[static_cast<std::size_t>(insertSlot(8, 0))] = {model::BusKind::Track, 9, model::SidechainTap::PostFader};
+    sources[static_cast<std::size_t>(insertSlot(9, 0))] = {model::BusKind::Track, 8, model::SidechainTap::PostFader};
+
+    graph.compile(sources);
+    CHECK(graph.hasActiveEdges());
+
+    // Topological wave ordering checks.
+    CHECK(waveOfBus(graph, false, 0) < waveOfBus(graph, false, 1));
+    CHECK(waveOfBus(graph, false, 1) < waveOfBus(graph, false, 4));
+    CHECK(waveOfBus(graph, true, 2) < waveOfBus(graph, true, 5));
+
+    // Zero-latency N edges:
+    CHECK_FALSE(graph.usesPrevBlock(insertSlot(1, 0)));
+    CHECK_FALSE(graph.usesPrevBlock(insertSlot(4, 0)));
+    CHECK_FALSE(graph.usesPrevBlock(rackSlot(5, 0)));
+    CHECK_FALSE(graph.usesPrevBlock(rackSlot(0, 0)));
+    CHECK_FALSE(graph.usesPrevBlock(sendSlot(0)));
+    CHECK_FALSE(graph.usesPrevBlock(masterSlot(0)));
+
+    // N-1 fallback edges:
+    CHECK(graph.usesPrevBlock(insertSlot(2, 0)));
+    CHECK(graph.usesPrevBlock(insertSlot(3, 0)));
+    CHECK(graph.usesPrevBlock(rackSlot(1, 0)));
+    CHECK(graph.usesPrevBlock(sendSlot(1)));
+    CHECK(graph.usesPrevBlock(masterSlot(1)));
+    // Cycle T8<->T9: deterministic lowest-node break puts usesPrevBlock on T8->T9 and keeps T9->T8 in block N.
+    CHECK(graph.usesPrevBlock(insertSlot(8, 0)));
+    CHECK_FALSE(graph.usesPrevBlock(insertSlot(9, 0)));
+
+    // Simulate 3 audio blocks and verify N vs N-1 buffers frame-by-frame.
+    graph.clear();
+    alignas(16) std::array<float, base::kBlockFrames> buf {};
+    const float* keyL = nullptr;
+    const float* keyR = nullptr;
+
+    base::rt::ScopedRealtimeThread rt;
+    for (int blk = 0; blk < 3; ++blk)
+    {
+        graph.beginBlock();
+
+        // Publish Track 0 = 10 + blk, Track 2 = 20 + blk, Track 9 = 90 + blk, Rack 0 = 30 + blk.
+        buf.fill(static_cast<float>(10 + blk));
+        graph.publishTrackTap(0, model::SidechainTap::PostFader, buf.data(), buf.data());
+        buf.fill(static_cast<float>(20 + blk));
+        graph.publishTrackTap(2, model::SidechainTap::PostFader, buf.data(), buf.data());
+        buf.fill(static_cast<float>(90 + blk));
+        graph.publishTrackTap(9, model::SidechainTap::PostFader, buf.data(), buf.data());
+        buf.fill(static_cast<float>(30 + blk));
+        graph.publishRackTap(0, model::SidechainTap::PostFader, buf.data(), buf.data());
+
+        // Forward intra-tier Track 1 reads Track 0 from CURRENT block N immediately.
+        graph.resolveKey(insertSlot(1, 0), keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        CHECK(keyL[0] == static_cast<float>(10 + blk));
+        CHECK(keyL[base::kBlockFrames - 1] == static_cast<float>(10 + blk));
+
+        // Self-edge Track 2->2 reads silence in block 0, then block N-1 (20 + blk - 1) in blocks 1..2.
+        graph.resolveKey(insertSlot(2, 0), keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        const float expectedSelf = (blk == 0) ? 0.0f : static_cast<float>(20 + blk - 1);
+        CHECK(keyL[0] == expectedSelf);
+
+        // Upstream Rack 0 -> Track 3 reads N-1.
+        graph.resolveKey(insertSlot(3, 0), keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        const float expectedUp = (blk == 0) ? 0.0f : static_cast<float>(30 + blk - 1);
+        CHECK(keyL[0] == expectedUp);
+
+        // Cycle back-edge Track 8 -> Track 9 reads N-1.
+        graph.resolveKey(insertSlot(8, 0), keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        const float expectedCycle = (blk == 0) ? 0.0f : static_cast<float>(90 + blk - 1);
+        CHECK(keyL[0] == expectedCycle);
+
+        graph.endBlock();
+    }
+}
+
+TEST_CASE("fx.sidechain: FxSlotBank delivers resolved N / N-1 sidechain key to HostedEffect", "[engine][fx][sidechain]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    bank.setSidechainGraph(&graph);
+
+    const int insPlugin = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "plugin");
+    REQUIRE(insPlugin >= 0);
+
+    const int sForward = insertSlot(1, 0);
+    const int sBack = insertSlot(0, 0);
+    KeyProbeEffect probeFwd, probeBack;
+    bank.setPlugin(sForward, &probeFwd);
+    bank.setPlugin(sBack, &probeBack);
+
+    FxSlotState st;
+    st.slot[static_cast<std::size_t>(sForward)].type = static_cast<std::int8_t>(insPlugin);
+    st.slot[static_cast<std::size_t>(sForward)].params[fx::effects::Plugin::kMix] = 1.0f;
+    st.slot[static_cast<std::size_t>(sForward)].sidechain = {model::BusKind::Track, 0, model::SidechainTap::PostFader};
+
+    st.slot[static_cast<std::size_t>(sBack)].type = static_cast<std::int8_t>(insPlugin);
+    st.slot[static_cast<std::size_t>(sBack)].params[fx::effects::Plugin::kMix] = 1.0f;
+    st.slot[static_cast<std::size_t>(sBack)].sidechain = {model::BusKind::Rack, 0, model::SidechainTap::PostFader};
+
+    graph.compile(st);
+    graph.clear();
+
+    alignas(16) std::array<float, base::kBlockFrames> tap {}, io {};
+    base::rt::ScopedRealtimeThread rt;
+    bank.applyScene(st);
+
+    for (int blk = 0; blk < 2; ++blk)
+    {
+        graph.beginBlock();
+        bank.beginBlock(banktest::context(), false);
+
+        tap.fill(blk == 0 ? 0.25f : 0.75f);
+        graph.publishTrackTap(0, model::SidechainTap::PostFader, tap.data(), tap.data());
+        tap.fill(blk == 0 ? 0.40f : 0.90f);
+        graph.publishRackTap(0, model::SidechainTap::PostFader, tap.data(), tap.data());
+
+        io.fill(0.5f);
+        bank.processTrackChain(1, io.data(), io.data());
+        CHECK(probeFwd.hadKey);
+        CHECK(probeFwd.lastKeyL0 == (blk == 0 ? 0.25f : 0.75f));
+
+        io.fill(0.5f);
+        bank.processTrackChain(0, io.data(), io.data());
+        CHECK(probeBack.hadKey);
+        CHECK(probeBack.lastKeyL0 == (blk == 0 ? 0.0f : 0.40f));
+
+        graph.endBlock();
+    }
+}

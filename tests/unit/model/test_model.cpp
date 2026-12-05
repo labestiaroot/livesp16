@@ -12,32 +12,41 @@ TEST_CASE("model: the reflection table covers every struct with unique, stable t
     STATIC_REQUIRE(model::reflectionComplete<model::ProjectSettings>());
     STATIC_REQUIRE(model::fieldCount<model::ProjectSettings>() == 16);
     STATIC_REQUIRE(model::reflectionComplete<model::Scene>());
-    STATIC_REQUIRE(model::fieldCount<model::Scene>() == 12);
+    STATIC_REQUIRE(model::fieldCount<model::Scene>() == 14);
     STATIC_REQUIRE(model::reflectionComplete<model::RackBus>());
-    STATIC_REQUIRE(model::fieldCount<model::RackBus>() == 10);
+    STATIC_REQUIRE(model::fieldCount<model::RackBus>() == 11);
     STATIC_REQUIRE(model::reflectionComplete<model::Track>());
-    STATIC_REQUIRE(model::fieldCount<model::Track>() == 28);
+    STATIC_REQUIRE(model::fieldCount<model::Track>() == 29);
+    STATIC_REQUIRE(model::reflectionComplete<model::EffectSlot>());
+    STATIC_REQUIRE(model::fieldCount<model::EffectSlot>() == 11);
+    STATIC_REQUIRE(model::reflectionComplete<model::SidechainSource>());
+    STATIC_REQUIRE(model::fieldCount<model::SidechainSource>() == 3);
     std::set<std::string_view> names;
     model::forEachField<model::Track>([&](const auto& f) { names.insert(f.name); });
-    CHECK(names.size() == 28);
+    CHECK(names.size() == 29);
     CHECK(names.contains("insertFx"));
+    CHECK(names.contains("extraInsertFx"));
     CHECK(names.contains("rackBus"));
     std::set<std::string_view> sceneNames;
     model::forEachField<model::Scene>([&](const auto& f) { sceneNames.insert(f.name); });
-    CHECK(sceneNames.size() == 12);
+    CHECK(sceneNames.size() == 14);
     CHECK(sceneNames.contains("rackBuses"));
     CHECK(sceneNames.contains("scenePattern"));
     CHECK(sceneNames.contains("trackPatterns"));
+    CHECK(sceneNames.contains("extraSendFx"));
+    CHECK(sceneNames.contains("extraMasterFx"));
     std::set<std::string_view> settingsNames;
     model::forEachField<model::ProjectSettings>([&](const auto& f) { settingsNames.insert(f.name); });
     CHECK(settingsNames.size() == 16);
     CHECK(settingsNames.contains("patternScope"));
     std::set<std::string_view> rackBusNames;
     model::forEachField<model::RackBus>([&](const auto& f) { rackBusNames.insert(f.name); });
-    CHECK(rackBusNames.size() == 10);
+    CHECK(rackBusNames.size() == 11);
     CHECK(rackBusNames.contains("launchQuantize"));
+    CHECK(rackBusNames.contains("deviceChain"));
     CHECK(model::structName<model::Scene>() == "Scene");
     CHECK(model::structName<model::RackBus>() == "RackBus");
+    CHECK(model::structName<model::SidechainSource>() == "SidechainSource");
 }
 
 TEST_CASE("model: a new project has the manual's defaults", "[model]")
