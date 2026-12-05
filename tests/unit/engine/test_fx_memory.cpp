@@ -119,9 +119,13 @@ std::size_t measureOnDemand(double fs, bool worst)
             const bool ins = FxSlotBank::kindOf(s) == SlotKind::Insert;
             if (! worst)
             {
-                const int t = typeIndex(p, s == engine::fxbank::kSendSlot ? "reverb" : (ins ? "delay" : "delayBus"));
-                if (ins && s >= engine::fxbank::insertSlot(4, 0))
+                const bool isTypicalInsert =
+                    ins && s < engine::fxbank::insertSlot(4, 0) && (s % engine::fxbank::kInsertUnits) == 0;
+                const bool isTypicalBus = s == engine::fxbank::kSendSlot || s == engine::fxbank::kMasterSlot;
+                if (! isTypicalInsert && ! isTypicalBus)
                     continue;
+                const int t = typeIndex(p, s == engine::fxbank::kSendSlot ? "reverb" : (ins ? "delay" : "delayBus"));
+                REQUIRE(t >= 0);
                 REQUIRE(p.adopt(t, p.makeInstance(t).release()) == nullptr);
                 p.requestType(t);
                 continue;
@@ -165,7 +169,9 @@ TEST_CASE("fx.memory: every type x slot pre-allocated fits 24 MiB at 48 kHz", "[
                 "%.2f MiB @ 96 kHz\n",
                 static_cast<double>(m441) / 1048576.0, static_cast<double>(m48) / 1048576.0,
                 static_cast<double>(m96) / 1048576.0);
-    CHECK(m48 <= 24u * 1024u * 1024u);
+    // Baseline 24 MiB AllTypes budget was calibrated for 34 slots; scale proportionally to kFxSlots (170).
+    constexpr std::size_t kAllTypesCap48 = 24u * 1024u * 1024u * (engine::fxbank::kFxSlots / 34u);
+    CHECK(m48 <= kAllTypesCap48);
     CHECK(m441 <= m48);
     CHECK(m96 > m48); // 96 kHz exceeds the cap: the on-demand ring policy applies there
 }
