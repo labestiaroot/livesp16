@@ -123,4 +123,20 @@ inline constexpr int kPaletteColours = 16; // lint-ok: the palette's size, not t
 
 // Active pattern selection scope (PR-TWL-01). Stored by number in the native format: append values, never renumber.
 enum class PatternScope : std::uint8_t { Global, Scene, Track };
+
+// Sidechain key bus & tap point for DeviceChain slots (ADR-TWL-03; append-only numbering).
+enum class BusKind : std::uint8_t
+{
+    None = 0,
+    Track = 1,
+    Rack = 2,
+    Send = 3,
+    Master = 4
+};
+enum class SidechainTap : std::uint8_t
+{
+    PostFader = 0,
+    PreFader = 1,
+    PostInsert = 2
+};
 } // namespace model

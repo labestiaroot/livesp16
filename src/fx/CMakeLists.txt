@@ -4,6 +4,7 @@ file(GLOB APP_FX_KNOBS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/knobs/*.cpp
 file(GLOB APP_FX_EFFECTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/effects/*.cpp)
 app_module(fx
     SOURCES
+        DevicePool.cpp
         EffectRegistry.cpp
         EffectRegistryOrder.cpp
         FxProcessor.cpp

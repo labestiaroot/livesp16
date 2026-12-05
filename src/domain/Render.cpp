@@ -88,8 +88,10 @@ std::unique_ptr<model::Project> prepared(const model::Project& source, const Job
                 pat.trackSolos[at(t)] = false;
                 pat.trackMutes[at(t)] = t != keep;
             }
-        scene.sendFx.type = model::EffectType::Off;
-        scene.masterFx.type = model::EffectType::Off;
+        for (int u = 0; u < base::kSendChainMax; ++u)
+            scene.sendChainSlot(u).type = model::EffectType::Off;
+        for (int u = 0; u < base::kMasterChainMax; ++u)
+            scene.masterChainSlot(u).type = model::EffectType::Off;
     }
     return p;
 }
@@ -130,6 +132,28 @@ std::string placeOf(int scene, int track, int fxSlot)
         w += " track " + std::to_string(track + 1);
     if (fxSlot >= 0)
         w += std::string(" ") + kSlots[std::clamp(fxSlot, 0, 3)];
+    return w;
+}
+
+std::string placeOf(int scene, const ChainAddress& addr)
+{
+    std::string w = "scene " + std::to_string(scene + 1);
+    const int unit = static_cast<int>(addr.unitIndex) + 1;
+    switch (addr.target)
+    {
+    case ChainTarget::Track:
+        w += " track " + std::to_string(static_cast<int>(addr.busIndex) + 1) + " FX" + std::to_string(unit);
+        break;
+    case ChainTarget::Rack:
+        w += " rack " + std::to_string(static_cast<int>(addr.busIndex) + 1) + " FX" + std::to_string(unit);
+        break;
+    case ChainTarget::Send:
+        w += unit == 1 ? " SEND FX" : " SEND FX" + std::to_string(unit);
+        break;
+    case ChainTarget::Master:
+        w += unit == 1 ? " MASTER FX" : " MASTER FX" + std::to_string(unit);
+        break;
+    }
     return w;
 }
 } // namespace
@@ -280,18 +304,17 @@ void OfflineRender::hostPlugins(const Plugins& with)
         }
         for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
         {
-            int slot = 0, track = 0;
-            fxSlotOfEngine(e, slot, track);
-            const auto& fx = fxSlotOf(p, slot, s, track);
+            const auto addr = fromGlobalFxSlot(e);
+            const auto& fx = chainSlotOf(p, s, addr);
             if (fx.type != model::EffectType::Plugin || fx.plugin.id.empty() ||
-                (keep >= 0 && (slot > 1 || track != keep))) // a stem: its inserts (its SEND and MASTER are off)
-                continue;
+                (keep >= 0 && (addr.target != ChainTarget::Track || static_cast<int>(addr.busIndex) != keep)))
+                continue; // a stem: its inserts only (SEND, MASTER, and RACK are off)
             plugin::host::PluginRef ref;
             ref.pluginId = fx.plugin.id;
             ref.pathHint = fx.plugin.path;
             ref.stateFile = fx.plugin.state;
             ref.presetRef = fx.plugin.preset;
-            host(ref, placeOf(s, track, slot), [&](const std::string& path, const std::vector<std::byte>& state) {
+            host(ref, placeOf(s, addr), [&](const std::string& path, const std::vector<std::byte>& state) {
                 return r.plugins->addEffect(s, e, path, ref.pluginId, state, ref.presetRef);
             });
         }

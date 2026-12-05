@@ -110,6 +110,19 @@ TEST_CASE("domain: the engine's FX slot index of an FX slot", "[domain][fx][plug
     CHECK(domain::fxEngineSlot(3, 9) == engine::fxbank::kMasterSlot);
     for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
     {
+        const auto addr = domain::fxChainAddressOfEngine(e);
+        CHECK(domain::fxEngineSlot(addr) == e);
+    }
+    for (int t = 0; t < base::kTracks; ++t)
+        for (int u = 0; u < base::kInsertsPerTrack; ++u)
+        {
+            const int e = engine::fxbank::insertSlot(t, u);
+            int slot = -1, track = -1;
+            domain::fxSlotOfEngine(e, slot, track);
+            CHECK(domain::fxEngineSlot(slot, track) == e);
+        }
+    for (int e : {engine::fxbank::kSendSlot, engine::fxbank::kMasterSlot})
+    {
         int slot = -1, track = -1;
         domain::fxSlotOfEngine(e, slot, track);
         CHECK(domain::fxEngineSlot(slot, track) == e);

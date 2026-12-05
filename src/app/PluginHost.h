@@ -161,7 +161,8 @@ private:
     // The changed states into store `dir`, their ids into the project (`settle`: Instance::saveSettledState).
     base::Result<int> saveInto(const std::filesystem::path& dir, bool settle); // the first failure, the rest tried
     void reconcileFx(const plugin::clap::StateStore& store);
-    void keepFxState(int scene, int engineSlot, int slot, int track);
+    void keepFxState(int scene, int engineSlot);
+    void keepActiveFxState(int scene, int engineSlot);
     // The bytes of `stateId` while held (put into `store` first when there is one now: then null).
     const std::vector<std::byte>* heldFor(const std::string& stateId, const plugin::clap::StateStore& store);
     void recordFxStates();

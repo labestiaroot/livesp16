@@ -2,6 +2,8 @@
 
 #include "engine/fx/FxSlotBank.h"
 
+#include <bit>
+
 namespace engine::voice::stretch
 {
 GovernorDecision govern(const GovernorInput& in, const GovernorConfig& cfg) noexcept
@@ -21,20 +23,35 @@ GovernorDecision govern(const GovernorInput& in, const GovernorConfig& cfg) noex
 GovernorInput governorInput(const fxbank::FxSlotBank& bank) noexcept
 {
     GovernorInput in;
-    for (int s = 0; s < fxbank::kInsertSlots; ++s)
-        if (! bank.slot(s).idle())
-            ++in.activeInserts;
-    const auto& send = bank.slot(fxbank::kSendSlot);
-    if (! send.idle())
+    if (! bank.anyActive())
+        return in;
+    const auto& mask = bank.activeSlotsMask();
+    for (int w = 0; w < 3; ++w)
     {
-        const auto* d = send.descriptor(send.current());
-        if (d != nullptr && d->id == "reverb")
-            in.reverb = 1;
-        else
-            ++in.activeInserts;
+        std::uint64_t m = mask[static_cast<std::size_t>(w)];
+        while (m != 0)
+        {
+            const int bit = std::countr_zero(m);
+            const int s = (w << 6) + bit;
+            if (s < fxbank::kFxSlots)
+            {
+                if (s >= fxbank::kSendSlotBase && s < fxbank::kMasterSlotBase)
+                {
+                    const auto& send = bank.slot(s);
+                    const auto* d = send.descriptor(send.current());
+                    if (d != nullptr && d->id == "reverb")
+                        in.reverb = 1;
+                    else
+                        ++in.activeInserts;
+                }
+                else
+                {
+                    ++in.activeInserts;
+                }
+            }
+            m &= m - 1;
+        }
     }
-    if (! bank.slot(fxbank::kMasterSlot).idle())
-        ++in.activeInserts;
     return in;
 }
 } // namespace engine::voice::stretch

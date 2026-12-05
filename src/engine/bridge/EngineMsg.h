@@ -76,15 +76,16 @@ struct RackMsg
     bool mute = false, solo = false;
 };
 
-enum class FxOp : std::uint8_t { Type, Bypass, Knob, Option };
+enum class FxOp : std::uint8_t { Type, Bypass, Knob, Option, Sidechain };
 
 struct FxMsg
 {
     FxOp op {};
     std::uint8_t scene = 0, slot = 0;
     std::int8_t type = -1;
-    std::uint8_t index = 0; // knob k / option index
-    float value = 0.0f;     // knob 0–1, option value, bypass ≥ 0.5
+    std::uint8_t index = 0;                          // knob k / option index
+    float value = 0.0f;                              // knob 0–1, option value, bypass ≥ 0.5
+    std::uint8_t scKind = 0, scIndex = 0, scTap = 0; // model::SidechainSource for FxOp::Sidechain
 };
 
 enum class ControlId : std::uint8_t

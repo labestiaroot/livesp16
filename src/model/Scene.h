@@ -24,8 +24,21 @@ struct RackBus
     int sendB = 0;    // 0..127
     OutputAssign output = OutputAssign::Master;
     QuantizeUnit launchQuantize = QuantizeUnit::Pattern;
+    std::array<EffectSlot, base::kRackChainMax> deviceChain {};
     Unknown unknown {};
     friend bool operator== (const RackBus&, const RackBus&) = default;
+
+    static constexpr int chainSlotCount() noexcept { return base::kRackChainMax; }
+    EffectSlot& chainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kRackChainMax ? base::kRackChainMax - 1 : i);
+        return deviceChain[static_cast<std::size_t>(idx)];
+    }
+    const EffectSlot& chainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kRackChainMax ? base::kRackChainMax - 1 : i);
+        return deviceChain[static_cast<std::size_t>(idx)];
+    }
 };
 
 struct SceneRouting // RoutingData
@@ -56,6 +69,8 @@ struct Scene
     std::array<Pattern, base::kPatterns> patterns;
     EffectSlot sendFx {};
     EffectSlot masterFx {};
+    std::array<EffectSlot, base::kExtraSendSlots> extraSendFx {};
+    std::array<EffectSlot, base::kExtraMasterSlots> extraMasterFx {};
     SceneRouting routing {};
     std::optional<AfsSettings> afs {}; // none = the project's
     std::array<RackBus, base::kRackBuses> rackBuses {};
@@ -63,5 +78,29 @@ struct Scene
     std::array<std::uint8_t, base::kTracks> trackPatterns {};
     Unknown unknown {};
     friend bool operator== (const Scene&, const Scene&) = default;
+
+    static constexpr int sendChainCount() noexcept { return base::kSendChainMax; }
+    EffectSlot& sendChainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
+        return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
+    }
+    const EffectSlot& sendChainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
+        return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
+    }
+
+    static constexpr int masterChainCount() noexcept { return base::kMasterChainMax; }
+    EffectSlot& masterChainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kMasterChainMax ? base::kMasterChainMax - 1 : i);
+        return idx == 0 ? masterFx : extraMasterFx[static_cast<std::size_t>(idx - 1)];
+    }
+    const EffectSlot& masterChainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kMasterChainMax ? base::kMasterChainMax - 1 : i);
+        return idx == 0 ? masterFx : extraMasterFx[static_cast<std::size_t>(idx - 1)];
+    }
 };
 } // namespace model

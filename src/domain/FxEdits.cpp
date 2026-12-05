@@ -10,6 +10,7 @@
 #include "fx/Knobs.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 
 namespace domain
@@ -130,6 +131,125 @@ private:
     std::string id_;
 };
 
+// Scene-level Prophet-6 (AFS) override command: atomically switches single-owner hardware filter loop within a scene.
+class SetSceneAfsExclusive final : public edit::Command
+{
+public:
+    SetSceneAfsExclusive(int scene, std::optional<model::AfsSettings> afs)
+        : Command(edit::CommandKind::Other), scene_(scene), afs_(std::move(afs))
+    {
+    }
+    std::string_view label() const override { return "PROPHET-6 FILTER"; }
+    void apply(model::Project& p) override { p.scenes[static_cast<std::size_t>(scene_)].afs = afs_; }
+    std::unique_ptr<edit::Command> inverse(const model::Project& before) const override
+    {
+        return std::make_unique<SetSceneAfsExclusive>(scene_, before.scenes[static_cast<std::size_t>(scene_)].afs);
+    }
+    void collectChanges(edit::ChangeSet& c) const override
+    {
+        c.add(edit::StructuralChange {
+            edit::Structure::Effect, base::Scope::ofScene(base::SceneIndex {scene_}), {}});
+    }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    int scene_;
+    std::optional<model::AfsSettings> afs_;
+};
+
+bool validScene(int scene) noexcept { return scene >= 0 && scene < base::kScenes; }
+
+bool typeAllowedForBit(std::uint8_t bit, model::EffectType t) noexcept
+{
+    if (t == model::EffectType::Off)
+        return true;
+    const auto id = idOf(t);
+    return ! id.empty() && fx::effectParams(id, bit) != nullptr;
+}
+
+model::EffectSlot withFxTypeForBit(const model::EffectSlot& now, model::EffectType type, std::uint8_t bit,
+                                    int trackOrBus)
+{
+    model::EffectSlot s = now;
+    if (s.type == type || ! typeAllowedForBit(bit, type))
+        return s;
+    auto& mem = s.memory;
+    if (s.type != model::EffectType::Off) // FX-007: remember the settings this type leaves with
+    {
+        auto it = std::find_if(mem.begin(), mem.end(), [&](const auto& e) { return e.type == s.type; });
+        if (it != mem.end())
+            *it = settingsOf(s);
+        else
+            mem.push_back(settingsOf(s));
+    }
+    auto it = std::find_if(mem.begin(), mem.end(), [&](const auto& e) { return e.type == type; });
+    s.preset = {}; // the new type's own preset comes back with its settings, else none
+    if (type == model::EffectType::Off)
+    {
+        s.params.fill(0.0); // FX-091
+        s.sync = s.lookAhead = false;
+        s.type1 = s.type2 = 0;
+    }
+    else if (it != mem.end()) // FX-006: the type's last values in this slot
+    {
+        s.type1 = it->type1;
+        s.type2 = it->type2;
+        s.params = it->params;
+        s.sync = it->sync;
+        s.lookAhead = it->lookAhead;
+        s.preset = it->preset;
+        mem.erase(it);
+    }
+    else
+    {
+        applyDefaults(s, type, bit); // FX-092
+        if (type == model::EffectType::Ducker && bit == fx::kSlotInsert)
+            s.type1 = trackOrBus & (base::kTracks - 1); // FX-1262: a new Ducker's SOURCE is its own track
+    }
+    s.type = type;
+    return s;
+}
+
+bool commitChain(edit::CommandBus& bus, int scene, const ChainAddress& addr, model::EffectSlot next,
+                 std::string_view label, edit::Coalesce c, bool ofPlugin = false)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    if (next == chainSlotOf(bus.project(), scene, addr))
+        return false;
+    bus.execute(std::make_unique<SetEffectSlot>(label, chainEffectValue(addr, scene), std::move(next), c, ofPlugin));
+    return true;
+}
+
+bool validAndNonSelfSidechain(const ChainAddress& addr, model::SidechainSource& sc) noexcept
+{
+    const auto kindVal = static_cast<std::uint8_t>(sc.kind);
+    const auto tapVal = static_cast<std::uint8_t>(sc.tap);
+    if (kindVal > static_cast<std::uint8_t>(model::BusKind::Master) ||
+        tapVal > static_cast<std::uint8_t>(model::SidechainTap::PostInsert))
+        return false;
+    switch (sc.kind)
+    {
+    case model::BusKind::None:
+        sc.index = 0;
+        sc.tap = model::SidechainTap::PostFader;
+        return true;
+    case model::BusKind::Track:
+        if (static_cast<int>(sc.index) >= base::kTracks)
+            return false;
+        return ! (addr.target == ChainTarget::Track && addr.busIndex == sc.index);
+    case model::BusKind::Rack:
+        if (static_cast<int>(sc.index) >= base::kRackBuses)
+            return false;
+        return ! (addr.target == ChainTarget::Rack && addr.busIndex == sc.index);
+    case model::BusKind::Send:
+        return sc.index == 0 && addr.target != ChainTarget::Send;
+    case model::BusKind::Master:
+        return sc.index == 0 && addr.target != ChainTarget::Master;
+    }
+    return false;
+}
+
 } // namespace
 
 void applyFxDefaults(model::EffectSlot& s, model::EffectType type, int slot)
@@ -163,52 +283,12 @@ const model::EffectSlot& fxSlotOf(const model::Project& p, int slot, int scene, 
 
 bool fxTypeAllowed(int slot, model::EffectType t) noexcept
 {
-    if (t == model::EffectType::Off)
-        return true;
-    const auto id = idOf(t);
-    return ! id.empty() && fx::effectParams(id, fxSlotBit(slot)) != nullptr;
+    return typeAllowedForBit(fxSlotBit(slot), t);
 }
 
 model::EffectSlot withFxType(const model::EffectSlot& now, model::EffectType type, int slot, int track)
 {
-    model::EffectSlot s = now;
-    if (s.type == type || ! fxTypeAllowed(slot, type))
-        return s;
-    auto& mem = s.memory;
-    if (s.type != model::EffectType::Off) // FX-007: remember the settings this type leaves with
-    {
-        auto it = std::find_if(mem.begin(), mem.end(), [&](const auto& e) { return e.type == s.type; });
-        if (it != mem.end())
-            *it = settingsOf(s);
-        else
-            mem.push_back(settingsOf(s));
-    }
-    auto it = std::find_if(mem.begin(), mem.end(), [&](const auto& e) { return e.type == type; });
-    s.preset = {}; // the new type's own preset comes back with its settings, else none
-    if (type == model::EffectType::Off)
-    {
-        s.params.fill(0.0); // FX-091
-        s.sync = s.lookAhead = false;
-        s.type1 = s.type2 = 0;
-    }
-    else if (it != mem.end()) // FX-006: the type's last values in this slot
-    {
-        s.type1 = it->type1;
-        s.type2 = it->type2;
-        s.params = it->params;
-        s.sync = it->sync;
-        s.lookAhead = it->lookAhead;
-        s.preset = it->preset;
-        mem.erase(it);
-    }
-    else
-    {
-        applyDefaults(s, type, fxSlotBit(slot)); // FX-092
-        if (type == model::EffectType::Ducker && fxSlotBit(slot) == fx::kSlotInsert)
-            s.type1 = track & (base::kTracks - 1); // FX-1262: a new Ducker's SOURCE is its own track
-    }
-    s.type = type;
-    return s;
+    return withFxTypeForBit(now, type, fxSlotBit(slot), track);
 }
 
 bool selectFxType(edit::CommandBus& bus, int slot, int scene, int track, model::EffectType type)
@@ -351,7 +431,291 @@ void fxSlotOfEngine(int engineSlot, int& slot, int& track) noexcept
         track = engineSlot / engine::fxbank::kInsertUnits;
         return;
     }
-    slot = engineSlot == engine::fxbank::kSendSlot ? 2 : 3;
+    slot = (engineSlot >= engine::fxbank::kSendSlotBase && engineSlot < engine::fxbank::kMasterSlotBase) ? 2 : 3;
     track = 0;
+}
+
+int fxEngineSlot(const ChainAddress& addr) noexcept
+{
+    return toGlobalFxSlot(addr);
+}
+
+ChainAddress fxChainAddressOfEngine(int engineSlot) noexcept
+{
+    return fromGlobalFxSlot(engineSlot);
+}
+
+std::uint8_t chainSlotBit(ChainTarget target) noexcept
+{
+    switch (target)
+    {
+    case ChainTarget::Track:
+    case ChainTarget::Rack: return fx::kSlotInsert;
+    case ChainTarget::Send: return fx::kSlotSend;
+    case ChainTarget::Master: return fx::kSlotMaster;
+    }
+    return fx::kSlotInsert;
+}
+
+const model::EffectSlot& chainSlotOf(const model::Project& p, int scene, const ChainAddress& addr) noexcept
+{
+    return mutableChainSlotOf(const_cast<model::Project&>(p), scene, addr);
+}
+
+model::EffectSlot& mutableChainSlotOf(model::Project& p, int scene, const ChainAddress& addr) noexcept
+{
+    const auto ex = chainEffectValue(addr, scene);
+    return ex.get(p, ex.where);
+}
+
+bool chainTypeAllowed(ChainTarget target, model::EffectType t) noexcept
+{
+    return typeAllowedForBit(chainSlotBit(target), t);
+}
+
+bool selectChainFxType(edit::CommandBus& bus, int scene, const ChainAddress& addr, model::EffectType type)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr) || ! chainTypeAllowed(addr.target, type))
+        return false;
+    const auto& now = chainSlotOf(bus.project(), scene, addr);
+    auto next = withFxTypeForBit(now, type, chainSlotBit(addr.target), static_cast<int>(addr.busIndex));
+    return commitChain(bus, scene, addr, std::move(next), "FX TYPE", edit::Coalesce::No);
+}
+
+bool setChainFxBypass(edit::CommandBus& bus, int scene, const ChainAddress& addr, bool on)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    auto next = chainSlotOf(bus.project(), scene, addr);
+    next.bypass = on;
+    return commitChain(bus, scene, addr, std::move(next), "FX BYPASS", edit::Coalesce::No);
+}
+
+bool setChainFxKnob(edit::CommandBus& bus, int scene, const ChainAddress& addr, int k, double value01)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr) || k < 0 || k >= base::kKnobs)
+        return false;
+    auto next = chainSlotOf(bus.project(), scene, addr);
+    next.params[static_cast<std::size_t>(k)] = std::clamp(value01, 0.0, 1.0);
+    return commitChain(bus, scene, addr, std::move(next), "FX", edit::Coalesce::Yes);
+}
+
+bool setChainFxOption(edit::CommandBus& bus, int scene, const ChainAddress& addr, std::string_view key, int value)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    const auto& now = chainSlotOf(bus.project(), scene, addr);
+    auto next = now;
+    if (key == "type1")
+        next.type1 = value;
+    else if (key == "type2")
+        next.type2 = value;
+    else if (key == "lookAhead")
+        next.lookAhead = value != 0;
+    else if (key == "sync")
+    {
+        next.sync = value != 0;
+        if (next.sync != now.sync)
+            if (const auto* set = fx::effectParams(idOf(now.type), chainSlotBit(addr.target)))
+            {
+                const double bpm = tempoOf(bus.project(), scene);
+                for (const auto& d : set->params)
+                    if (fx::hasSync(d.family) && d.k >= 0 && d.k < base::kKnobs)
+                    {
+                        auto& v = next.params[static_cast<std::size_t>(d.k)];
+                        v = static_cast<double>(fx::convertSync(static_cast<float>(v), d.family, next.sync, bpm));
+                    }
+            }
+    }
+    else
+        return false;
+    return commitChain(bus, scene, addr, std::move(next), "FX", edit::Coalesce::No);
+}
+
+bool recordChainFxPluginState(edit::CommandBus& bus, int scene, const ChainAddress& addr, const std::string& stateId)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    const auto& now = chainSlotOf(bus.project(), scene, addr);
+    if (now.plugin.id.empty() || now.plugin.state == stateId)
+        return false;
+    bus.execute(std::make_unique<RecordFxState>(chainEffectValue(addr, scene), stateId));
+    bus.markModified({});
+    return true;
+}
+
+bool setChainFxPluginState(edit::CommandBus& bus, int scene, const ChainAddress& addr, const std::string& stateId,
+                           const std::string& presetRef, std::string_view label, const model::PresetMark* mark)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    const auto& now = chainSlotOf(bus.project(), scene, addr);
+    if (now.type != model::EffectType::Plugin || now.plugin.id.empty())
+        return false;
+    auto next = now;
+    next.plugin.state = stateId;
+    next.plugin.preset = presetRef;
+    if (mark != nullptr)
+        next.plugin.mark = *mark;
+    return commitChain(bus, scene, addr, std::move(next), label, edit::Coalesce::No, true);
+}
+
+bool setChainFxPluginMark(edit::CommandBus& bus, int scene, const ChainAddress& addr, const model::PresetMark& mark,
+                          std::string_view label)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    const auto& now = chainSlotOf(bus.project(), scene, addr);
+    if (now.type != model::EffectType::Plugin || now.plugin.id.empty() || now.plugin.mark == mark)
+        return false;
+    return setChainFxPluginState(bus, scene, addr, now.plugin.state, now.plugin.preset, label, &mark);
+}
+
+using ChainArray = std::array<model::EffectSlot, base::kTrackChainMax>;
+
+ChainArray readChainSlots(const model::Project& p, int scene, ChainTarget target, int busIndex, int cap) noexcept
+{
+    ChainArray slots {};
+    for (int i = 0; i < cap; ++i)
+        slots[static_cast<std::size_t>(i)] =
+            chainSlotOf(p, scene, {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(i)});
+    return slots;
+}
+
+bool commitChainDiffs(edit::CommandBus& bus, int scene, ChainTarget target, int busIndex, int lo, int hi,
+                      const ChainArray& cur, ChainArray& next, std::string_view label)
+{
+    auto g = std::make_unique<edit::CommandGroup>(std::string(label));
+    for (int i = lo; i <= hi; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        if (next[idx] != cur[idx])
+        {
+            const ChainAddress dst {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(i)};
+            g->add(std::make_unique<SetEffectSlot>(label, chainEffectValue(dst, scene), std::move(next[idx]),
+                                                   edit::Coalesce::No, true));
+        }
+    }
+    if (g->empty())
+        return false;
+    return bus.execute(std::move(g));
+}
+
+bool insertDevice(edit::CommandBus& bus, int scene, const ChainAddress& addr, model::EffectType type)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr) || type == model::EffectType::Off ||
+        ! chainTypeAllowed(addr.target, type))
+        return false;
+    const int cap = chainCapacity(addr.target);
+    const int busIdx = static_cast<int>(addr.busIndex);
+    const int unit = static_cast<int>(addr.unitIndex);
+    const ChainArray cur = readChainSlots(bus.project(), scene, addr.target, busIdx, cap);
+    if (cur[static_cast<std::size_t>(cap - 1)].type != model::EffectType::Off)
+        return false; // chain is full: refuse without dropping the tail device
+    ChainArray next = cur;
+    for (int i = cap - 1; i > unit; --i)
+        next[static_cast<std::size_t>(i)] = std::move(next[static_cast<std::size_t>(i - 1)]);
+    next[static_cast<std::size_t>(unit)] =
+        withFxTypeForBit(model::EffectSlot {}, type, chainSlotBit(addr.target), busIdx);
+    return commitChainDiffs(bus, scene, addr.target, busIdx, unit, cap - 1, cur, next, "INSERT DEVICE");
+}
+
+bool removeDevice(edit::CommandBus& bus, int scene, const ChainAddress& addr)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    const int cap = chainCapacity(addr.target);
+    const int busIdx = static_cast<int>(addr.busIndex);
+    const int unit = static_cast<int>(addr.unitIndex);
+    const ChainArray cur = readChainSlots(bus.project(), scene, addr.target, busIdx, cap);
+    ChainArray next = cur;
+    for (int i = unit; i + 1 < cap; ++i)
+        next[static_cast<std::size_t>(i)] = std::move(next[static_cast<std::size_t>(i + 1)]);
+    next[static_cast<std::size_t>(cap - 1)] = model::EffectSlot {};
+    return commitChainDiffs(bus, scene, addr.target, busIdx, unit, cap - 1, cur, next, "REMOVE DEVICE");
+}
+
+bool moveDevice(edit::CommandBus& bus, int scene, ChainTarget target, int busIndex, int fromUnit, int toUnit)
+{
+    const int cap = chainCapacity(target);
+    const int buses = chainBusCount(target);
+    if (! validScene(scene) || busIndex < 0 || busIndex >= buses || fromUnit < 0 || fromUnit >= cap || toUnit < 0 ||
+        toUnit >= cap || fromUnit == toUnit)
+        return false;
+    const ChainArray cur = readChainSlots(bus.project(), scene, target, busIndex, cap);
+    ChainArray next = cur;
+    if (fromUnit < toUnit)
+        std::rotate(next.begin() + fromUnit, next.begin() + fromUnit + 1, next.begin() + toUnit + 1);
+    else
+        std::rotate(next.begin() + toUnit, next.begin() + fromUnit, next.begin() + fromUnit + 1);
+    return commitChainDiffs(bus, scene, target, busIndex, std::min(fromUnit, toUnit), std::max(fromUnit, toUnit), cur,
+                            next, "MOVE DEVICE");
+}
+
+bool setDeviceSidechain(edit::CommandBus& bus, int scene, const ChainAddress& addr, model::SidechainSource source)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr) || ! validAndNonSelfSidechain(addr, source))
+        return false;
+    auto next = chainSlotOf(bus.project(), scene, addr);
+    if (next.sidechain == source)
+        return false;
+    next.sidechain = source;
+    return commitChain(bus, scene, addr, std::move(next), "SIDECHAIN", edit::Coalesce::No);
+}
+
+std::optional<ChainAddress> prophet6Owner(const model::Project& p, int scene) noexcept
+{
+    if (! validScene(scene))
+        return std::nullopt;
+    const auto& sc = p.scenes[static_cast<std::size_t>(scene)];
+    const auto& afs = sc.afs ? *sc.afs : p.settings.afs;
+    if (! afs.enabled || afs.routeMode == model::AfsRouteMode::Off)
+        return std::nullopt;
+    if (afs.routeMode == model::AfsRouteMode::Master)
+        return ChainAddress {ChainTarget::Master, 0, 0};
+    if (afs.sendTrack >= 0 && afs.sendTrack < base::kTracks)
+        return ChainAddress {ChainTarget::Track, static_cast<std::uint8_t>(afs.sendTrack), 0};
+    return std::nullopt;
+}
+
+bool assignProphet6Exclusive(edit::CommandBus& bus, int scene, const ChainAddress& addr, model::AfsRouteMode mode)
+{
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    if (addr.target != ChainTarget::Track && addr.target != ChainTarget::Master)
+        return false;
+    const auto& sc = bus.project().scenes[static_cast<std::size_t>(scene)];
+    model::AfsSettings next = sc.afs ? *sc.afs : bus.project().settings.afs;
+    next.enabled = true;
+    if (addr.target == ChainTarget::Master)
+    {
+        next.routeMode = model::AfsRouteMode::Master;
+        next.sendTrack = -1;
+    }
+    else
+    {
+        next.routeMode = (mode == model::AfsRouteMode::Pre) ? model::AfsRouteMode::Pre : model::AfsRouteMode::Post;
+        next.sendTrack = static_cast<int>(addr.busIndex);
+    }
+    if (sc.afs && *sc.afs == next)
+        return false;
+    return bus.execute(std::make_unique<SetSceneAfsExclusive>(scene, next));
+}
+
+bool clearProphet6(edit::CommandBus& bus, int scene)
+{
+    if (! validScene(scene))
+        return false;
+    const auto& sc = bus.project().scenes[static_cast<std::size_t>(scene)];
+    const auto& cur = sc.afs ? *sc.afs : bus.project().settings.afs;
+    if (! cur.enabled && cur.routeMode == model::AfsRouteMode::Off && cur.sendTrack == -1)
+        return false;
+    model::AfsSettings next = cur;
+    next.enabled = false;
+    next.routeMode = model::AfsRouteMode::Off;
+    next.sendTrack = -1;
+    if (sc.afs && *sc.afs == next)
+        return false;
+    return bus.execute(std::make_unique<SetSceneAfsExclusive>(scene, next));
 }
 } // namespace domain

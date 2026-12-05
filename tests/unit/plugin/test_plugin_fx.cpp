@@ -62,11 +62,18 @@ struct Rig
     model::EffectSlot& fx(int scene, int slot)
     {
         auto& sc = project->scenes[static_cast<std::size_t>(scene)];
-        if (slot == kMaster)
-            return sc.masterFx;
-        if (slot == engine::fxbank::kSendSlot)
-            return sc.sendFx;
-        return sc.tracks[static_cast<std::size_t>(slot / 2)].insertFx[static_cast<std::size_t>(slot % 2)];
+        if (slot >= engine::fxbank::kMasterSlotBase)
+            return sc.masterChainSlot(slot - engine::fxbank::kMasterSlotBase);
+        if (slot >= engine::fxbank::kSendSlotBase)
+            return sc.sendChainSlot(slot - engine::fxbank::kSendSlotBase);
+        if (slot >= engine::fxbank::kRackSlotBase)
+        {
+            const int rel = slot - engine::fxbank::kRackSlotBase;
+            return sc.rackBuses[static_cast<std::size_t>(rel / engine::fxbank::kRackUnits)]
+                .chainSlot(rel % engine::fxbank::kRackUnits);
+        }
+        return sc.tracks[static_cast<std::size_t>(slot / engine::fxbank::kInsertUnits)]
+            .chainSlot(slot % engine::fxbank::kInsertUnits);
     }
     void setPlugin(int scene, int slot, double mix = 1.0, bool bypass = false)
     {

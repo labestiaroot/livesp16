@@ -2,38 +2,70 @@
 // sequencer's lock applier passes, and the meter feed the effect panels read. Trivially copyable, fixed size, no
 // engine state: prepared off the audio thread and installed (copy) at a block start.
 //
-// Slot index: 0…31 = track t's FX1 at 2t and FX2 at 2t + 1; 32 = Send; 33 = Master (kSendSlot, kMasterSlot).
-// Type index: the position in the slot kind's list (fx/EffectRegistryOrder.h engineTypes), −1 = Off.
+// Unified 170-slot DeviceChain layout (ADR-TWL-02, matching domain/ModelSlots.h):
+//   0..95     Track[0..15] x Unit[0..5]   (insertSlot(track, unit))
+//   96..159   RackBus[0..15] x Unit[0..3] (rackSlot(rack, unit))
+//   160..163  Send x Unit[0..3]           (sendSlot(unit), kSendSlot = 160)
+//   164..169  Master x Unit[0..5]         (masterSlot(unit), kMasterSlot = 164)
+// Type index: the position in the slot kind's list (fx/EffectRegistryOrder.h engineTypes), -1 = Off.
 // Knob k: the effect's internal index (FX-060, fx::EffectParamDef::k), not the page position.
 #pragma once
 
 #include "base/Limits.h"
+#include "model/Enums.h"
+#include "model/Track.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
 namespace engine::fxbank
 {
-constexpr int kInsertUnits = 2; // FX1, FX2
-constexpr int kInsertSlots = kInsertUnits * base::kTracks;
-constexpr int kSendSlot = kInsertSlots;
-constexpr int kMasterSlot = kInsertSlots + 1;
-constexpr int kFxSlots = kInsertSlots + 2;
+constexpr int kInsertUnits = base::kTrackChainMax;            // 6
+constexpr int kInsertSlots = base::kTracks * kInsertUnits;    // 96
+constexpr int kRackUnits = base::kRackChainMax;               // 4
+constexpr int kRackSlots = base::kRackBuses * kRackUnits;     // 64
+constexpr int kRackSlotBase = kInsertSlots;                   // 96
+constexpr int kSendUnits = base::kSendChainMax;               // 4
+constexpr int kSendSlotBase = kRackSlotBase + kRackSlots;     // 160
+constexpr int kSendSlot = kSendSlotBase;                      // Send unit 0
+constexpr int kMasterUnits = base::kMasterChainMax;           // 6
+constexpr int kMasterSlotBase = kSendSlotBase + kSendUnits;   // 164
+constexpr int kMasterSlot = kMasterSlotBase;                  // Master unit 0
+constexpr int kFxSlots = base::kTotalFxChainSlots;            // 170
 constexpr int kSlotOptions = 8;
+
+static_assert(kMasterSlotBase + kMasterUnits == kFxSlots, "FX slot count must match base::kTotalFxChainSlots");
 
 constexpr int insertSlot(int track, int unit) noexcept
 {
     return kInsertUnits * track + unit;
 }
 
+constexpr int rackSlot(int rack, int unit) noexcept
+{
+    return kRackSlotBase + kRackUnits * rack + unit;
+}
+
+constexpr int sendSlot(int unit = 0) noexcept
+{
+    return kSendSlotBase + unit;
+}
+
+constexpr int masterSlot(int unit = 0) noexcept
+{
+    return kMasterSlotBase + unit;
+}
+
 struct FxSlotSettings
 {
-    std::int8_t type = -1;                // −1 = Off
-    std::uint8_t bypass = 0;              // FX-044/045 inserts, FX-046 Send/Master
-    std::uint8_t optionMask = 0;          // which of options[] are set
-    float params[base::kKnobs]{};         // stored step fractions, internal index k (FX-060)
-    std::int16_t options[kSlotOptions]{}; // EffectBase::setOption(i, options[i]) for each set bit i
+    std::int8_t type = -1;                 // -1 = Off
+    std::uint8_t bypass = 0;               // FX-044/045 inserts, FX-046 Send/Master
+    std::uint8_t optionMask = 0;           // which of options[] are set
+    model::SidechainSource sidechain {};   // optional external sidechain key (ADR-TWL-03)
+    float params[base::kKnobs]{};          // stored step fractions, internal index k (FX-060)
+    std::int16_t options[kSlotOptions]{};  // EffectBase::setOption(i, options[i]) for each set bit i
 };
 
 // One scene's FX (FX-004/045, OQ-12): applied at the switch block (FxSlotBank::applyScene).
@@ -45,29 +77,62 @@ struct FxSlotState
     std::array<FxSlotSettings, kFxSlots> slot{};
 };
 
-// The FX p-locks of one step of one track (FX-078…080): FX1 = unit 0, FX2 = unit 1; bit k of mask = k locked; the
+// The FX p-locks of one step of one track (FX-078..080): FX1 = unit 0, FX2 = unit 1; bit k of mask = k locked; the
 // lock applies only while the slot holds `type` (FX-080).
 struct FxStepLocks
 {
-    std::uint8_t mask[kInsertUnits]{};
-    float value[kInsertUnits][base::kKnobs]{};
-    std::int8_t type[kInsertUnits]{-1, -1};
+    std::uint8_t mask[2]{};
+    float value[2][base::kKnobs]{};
+    std::int8_t type[2]{-1, -1};
 };
 
 // Effect panel feed (UID-834), published once per period with the engine's other feeds.
 struct FxMeterFeed
 {
     std::uint64_t blockIndex = 0;
-    std::int8_t meteredSlot = -1; // the slot whose IN/OUT peaks are measured (one panel at a time), −1 = none
+    std::int16_t meteredSlot = -1; // the slot whose IN/OUT peaks are measured (one panel at a time), -1 = none
     float inPeak = 0.0f, outPeak = 0.0f;
-    float telemetry[2]{};                        // the metered slot's current effect: telemetry(0), telemetry(1)
-    std::uint64_t runningMask = 0;               // bit s = slot s has an effect running (not Off, not settled-disabled)
-    std::uint32_t triggerFlash = 0;              // tracks triggered in the last block (Ducker SOURCE flash)
-    std::array<std::int8_t, kFxSlots> current{}; // current type index per slot, −1 = Off
+    float telemetry[2]{};                         // the metered slot's current effect: telemetry(0), telemetry(1)
+    std::array<std::uint64_t, 3> runningMask {};  // bit s = slot s has an effect running (192 >= 170 bits)
+    std::uint32_t triggerFlash = 0;               // tracks triggered in the last block (Ducker SOURCE flash)
+    std::array<std::int8_t, kFxSlots> current{};  // current type index per slot, -1 = Off
+
+    constexpr bool isRunning(int slot) const noexcept
+    {
+        if (slot < 0 || slot >= kFxSlots)
+            return false;
+        const auto s = static_cast<std::size_t>(slot);
+        return ((runningMask[s >> 6] >> (s & 63u)) & 1u) != 0;
+    }
+
+    constexpr void setRunning(int slot, bool on) noexcept
+    {
+        if (slot < 0 || slot >= kFxSlots)
+            return;
+        const auto s = static_cast<std::size_t>(slot);
+        const std::uint64_t bit = std::uint64_t {1} << (s & 63u);
+        if (on)
+            runningMask[s >> 6] |= bit;
+        else
+            runningMask[s >> 6] &= ~bit;
+    }
 };
+
+// Compatibility bit-shift helper for 192-bit runningMask expressions like `(feed.runningMask >> kMasterSlot) & 1u`.
+constexpr std::uint64_t operator>> (const std::array<std::uint64_t, 3>& mask, int shift) noexcept
+{
+    if (shift < 0 || shift >= 192)
+        return 0;
+    const int word = shift >> 6;
+    const int bit = shift & 63;
+    std::uint64_t lo = mask[static_cast<std::size_t>(word)] >> bit;
+    if (bit != 0 && word + 1 < 3)
+        lo |= mask[static_cast<std::size_t>(word + 1)] << (64 - bit);
+    return lo;
+}
 
 static_assert(std::is_trivially_copyable_v<FxSlotState> && std::is_trivially_copyable_v<FxStepLocks> &&
                   std::is_trivially_copyable_v<FxMeterFeed>,
               "FX bank data crosses threads by copy");
-static_assert(kFxSlots <= 64, "FxMeterFeed::runningMask holds one bit per slot");
+static_assert(kFxSlots <= 192, "FxMeterFeed::runningMask holds one bit per slot");
 } // namespace engine::fxbank

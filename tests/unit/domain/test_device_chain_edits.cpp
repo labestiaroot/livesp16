@@ -1,0 +1,175 @@
+// Domain FxEdits for the unified 170-slot DeviceChain (6/4/4/6), SidechainSource, and Prophet-6 exclusivity (RED-01).
+#include "domain/FxEdits.h"
+
+#include "edit/CommandBus.h"
+#include "model/Project.h"
+
+#include <catch_amalgamated.hpp>
+
+#include <memory>
+
+using domain::ChainAddress;
+using domain::ChainTarget;
+
+TEST_CASE("domain FxEdits: insertDevice, removeDevice, moveDevice across Track(6)/Rack(4)/Send(4)/Master(6) with undo/redo",
+          "[domain][fx][device-chain]")
+{
+    edit::CommandBus bus;
+    const auto initial = std::make_unique<model::Project>(bus.project());
+
+    struct ChainSpec
+    {
+        ChainTarget target;
+        std::uint8_t busIdx;
+        int capacity;
+        model::EffectType a;
+        model::EffectType b;
+        model::EffectType c;
+    };
+
+    const ChainSpec specs[] = {
+        {ChainTarget::Track, 3, base::kTrackChainMax, model::EffectType::MultiModeFilter, model::EffectType::Compressor,
+         model::EffectType::Chorus},
+        {ChainTarget::Rack, 7, base::kRackChainMax, model::EffectType::ParametricEq2, model::EffectType::InsertDelay,
+         model::EffectType::Flanger},
+        {ChainTarget::Send, 0, base::kSendChainMax, model::EffectType::SendDelay, model::EffectType::Reverb,
+         model::EffectType::Chorus},
+        {ChainTarget::Master, 0, base::kMasterChainMax, model::EffectType::Compressor, model::EffectType::Distortion,
+         model::EffectType::ParametricEq2},
+    };
+
+    for (const auto& sp : specs)
+    {
+        INFO("target " << static_cast<int>(sp.target));
+        const int cap = sp.capacity;
+
+        // Fill capacity-1 slots at index 0, shifting prior entries right.
+        REQUIRE(domain::insertDevice(bus, 1, {sp.target, sp.busIdx, 0}, sp.a));
+        REQUIRE(domain::insertDevice(bus, 1, {sp.target, sp.busIdx, 0}, sp.b));
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.b);
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 1}).type == sp.a);
+
+        // Fill remaining slots up to capacity.
+        for (int i = 2; i < cap; ++i)
+            REQUIRE(domain::insertDevice(bus, 1, {sp.target, sp.busIdx, static_cast<std::uint8_t>(i)}, sp.c));
+
+        // Full chain refuses insertDevice without dropping the tail.
+        const auto fullSnap = std::make_unique<model::Project>(bus.project());
+        CHECK_FALSE(domain::insertDevice(bus, 1, {sp.target, sp.busIdx, 0}, sp.a));
+        CHECK(bus.project() == *fullSnap);
+
+        // Move tail (cap-1) to front (0) and verify bit-exact undo/redo.
+        REQUIRE(domain::moveDevice(bus, 1, sp.target, sp.busIdx, cap - 1, 0));
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.c);
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 1}).type == sp.b);
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 2}).type == sp.a);
+
+        // Move back from 0 to cap-1.
+        REQUIRE(domain::moveDevice(bus, 1, sp.target, sp.busIdx, 0, cap - 1));
+        CHECK(bus.project() == *fullSnap);
+
+        // Remove slot 0, compacting trailing slots left and clearing tail.
+        REQUIRE(domain::removeDevice(bus, 1, {sp.target, sp.busIdx, 0}));
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.a);
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, static_cast<std::uint8_t>(cap - 1)}).type ==
+              model::EffectType::Off);
+
+        // Undo everything back to `initial`.
+        while (bus.canUndo())
+            REQUIRE(bus.undo());
+        CHECK(bus.project() == *initial);
+
+        // Redo and undo one final remove step to verify bit-exact redo.
+        while (bus.canRedo())
+            REQUIRE(bus.redo());
+        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.a);
+        while (bus.canUndo())
+            REQUIRE(bus.undo());
+        CHECK(bus.project() == *initial);
+    }
+
+    // Boundary & invalid refusals.
+    CHECK_FALSE(domain::insertDevice(bus, -1, {ChainTarget::Track, 0, 0}, model::EffectType::MultiModeFilter));
+    CHECK_FALSE(domain::insertDevice(bus, base::kScenes, {ChainTarget::Track, 0, 0}, model::EffectType::MultiModeFilter));
+    CHECK_FALSE(
+        domain::insertDevice(bus, 0, {ChainTarget::Track, 0, base::kTrackChainMax}, model::EffectType::MultiModeFilter));
+    CHECK_FALSE(
+        domain::insertDevice(bus, 0, {ChainTarget::Rack, 0, base::kRackChainMax}, model::EffectType::ParametricEq2));
+    CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Send, 0, base::kSendChainMax}, model::EffectType::Reverb));
+    CHECK_FALSE(
+        domain::insertDevice(bus, 0, {ChainTarget::Master, 0, base::kMasterChainMax}, model::EffectType::ParametricEq2));
+    CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Track, 0, 0}, model::EffectType::Off));
+    CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Track, 0, 0}, model::EffectType::SendDelay));
+    CHECK_FALSE(domain::moveDevice(bus, 0, ChainTarget::Track, 0, 1, 1));
+    CHECK_FALSE(domain::moveDevice(bus, 0, ChainTarget::Rack, base::kRackBuses, 0, 1));
+    CHECK_FALSE(domain::removeDevice(bus, 0, {ChainTarget::Master, 1, 0}));
+}
+
+TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-owner exclusivity (RED-01)",
+          "[domain][fx][sidechain][afs]")
+{
+    edit::CommandBus bus;
+    const auto initial = std::make_unique<model::Project>(bus.project());
+
+    const ChainAddress t2 {ChainTarget::Track, 2, 1};
+    const model::SidechainSource validKey {model::BusKind::Track, 5, model::SidechainTap::PostFader};
+    REQUIRE(domain::setDeviceSidechain(bus, 0, t2, validKey));
+    CHECK(domain::chainSlotOf(bus.project(), 0, t2).sidechain == validKey);
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, validKey)); // unchanged
+
+    // Self-sidechain and out-of-range keys are refused.
+    CHECK_FALSE(
+        domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Track, 2, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, {ChainTarget::Rack, 4, 0},
+                                           {model::BusKind::Rack, 4, model::SidechainTap::PreFader}));
+    CHECK_FALSE(
+        domain::setDeviceSidechain(bus, 0, {ChainTarget::Send, 0, 0}, {model::BusKind::Send, 0, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, {ChainTarget::Master, 0, 0},
+                                           {model::BusKind::Master, 0, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Track, base::kTracks, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Rack, base::kRackBuses, model::SidechainTap::PostFader}));
+
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *initial);
+    REQUIRE(bus.redo());
+    CHECK(domain::chainSlotOf(bus.project(), 0, t2).sidechain == validKey);
+    REQUIRE(bus.undo());
+
+    // Prophet-6 single-owner exclusivity per scene (RED-01).
+    CHECK_FALSE(domain::prophet6Owner(bus.project(), 0).has_value());
+    CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Rack, 0, 0})); // Rack/Send cannot own AFS
+    CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Send, 0, 0}));
+
+    REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 3, 2}, model::AfsRouteMode::Pre));
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 3, 0});
+    CHECK(bus.project().scenes[0].afs->enabled);
+    CHECK(bus.project().scenes[0].afs->routeMode == model::AfsRouteMode::Pre);
+    CHECK(bus.project().scenes[0].afs->sendTrack == 3);
+    CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 3, 0}, model::AfsRouteMode::Pre));
+
+    // Re-assigning to Track 9 detaches Track 3 atomically.
+    REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 9, 0}, model::AfsRouteMode::Post));
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 9, 0});
+    CHECK(bus.project().scenes[0].afs->sendTrack == 9);
+    CHECK(bus.project().scenes[0].afs->routeMode == model::AfsRouteMode::Post);
+
+    // Assigning to Master detaches Track 9 atomically.
+    REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Master, 0, 0}));
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Master, 0, 0});
+    CHECK(bus.project().scenes[0].afs->routeMode == model::AfsRouteMode::Master);
+    CHECK(bus.project().scenes[0].afs->sendTrack == -1);
+
+    // Clear and undo/redo restores each prior owner bit-exactly.
+    REQUIRE(domain::clearProphet6(bus, 0));
+    CHECK_FALSE(domain::prophet6Owner(bus.project(), 0).has_value());
+    CHECK_FALSE(domain::clearProphet6(bus, 0));
+
+    REQUIRE(bus.undo());
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Master, 0, 0});
+    REQUIRE(bus.undo());
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 9, 0});
+    REQUIRE(bus.undo());
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 3, 0});
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *initial);
+}

@@ -2,6 +2,7 @@
 
 #include "dsp/BlockOps.h"
 #include "engine/fx/FxSlotBank.h"
+#include "engine/fx/SidechainGraph.h"
 #include "engine/parallel/ForkJoin.h"
 #include "engine/sources/SourceBank.h"
 #include "engine/voice/GlobalVoicePool.h"
@@ -56,14 +57,36 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
     hooks_ = &hooks;
     if (mixer_ != nullptr)
         mixer_->beginTracks(b);
-    const std::uint32_t helper = forkJoin_ != nullptr ? helper_ : 0u;
-    if (forkJoin_ != nullptr && helper != 0u)
-        forkJoin_->run(&TrackSlots::job, this, kAllTracks & ~helper, helper);
+    if (sidechain_ != nullptr && sidechain_->trackWaveCount() > 1)
+    {
+        for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
+        {
+            const std::uint32_t wave = sidechain_->trackWave(w);
+            if (wave == 0u)
+                continue;
+            const std::uint32_t hMask = forkJoin_ != nullptr ? (helper_ & wave) : 0u;
+            const std::uint32_t aMask = wave & ~hMask;
+            if (forkJoin_ != nullptr && hMask != 0u && aMask != 0u)
+                forkJoin_->run(&TrackSlots::job, this, aMask, hMask);
+            else
+            {
+                if (forkJoin_ != nullptr)
+                    forkJoin_->recordSkippedWorker();
+                job(this, wave);
+            }
+        }
+    }
     else
     {
-        if (forkJoin_ != nullptr)
-            forkJoin_->recordSkippedWorker();
-        job(this, kAllTracks);
+        const std::uint32_t helper = forkJoin_ != nullptr ? helper_ : 0u;
+        if (forkJoin_ != nullptr && helper != 0u)
+            forkJoin_->run(&TrackSlots::job, this, kAllTracks & ~helper, helper);
+        else
+        {
+            if (forkJoin_ != nullptr)
+                forkJoin_->recordSkippedWorker();
+            job(this, kAllTracks);
+        }
     }
     std::uint32_t active = 0;
     for (int t = 0; t < kTracks; ++t)

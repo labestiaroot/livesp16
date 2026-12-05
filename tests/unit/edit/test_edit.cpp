@@ -173,7 +173,7 @@ TEST_CASE("edit: exchanging a sub-tree undoes bit-exactly and charges its size",
     f.bus.execute(
         edit::makeExchange("LOAD TRACK", edit::trackSlot(base::SceneIndex{4}, base::TrackIndex{9}), std::move(track)));
     CHECK(f.track(4, 9).name.size() == 5000);
-    CHECK(f.bus.history().bytes() < 3000); // holds the small old track (not the 5000-byte name)
+    CHECK(f.bus.history().bytes() < sizeof(model::Track) + 1000); // holds the small old track (not the 5000-byte name)
     f.bus.undo();
     CHECK(f.track(4, 9) == before);
     CHECK(f.bus.history().bytes() > 5000 + 100 * sizeof(model::MotionPoint)); // the redo holds the big one

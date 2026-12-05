@@ -25,9 +25,11 @@
 // Scenes and tracks 0-based. Message thread only.
 #pragma once
 
+#include "domain/ModelSlots.h"
 #include "model/Enums.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -84,4 +86,39 @@ bool setFxPluginMark(edit::CommandBus&, int slot, int scene, int track, const mo
 // and track.
 int fxEngineSlot(int slot, int track) noexcept;
 void fxSlotOfEngine(int engineSlot, int& slot, int& track) noexcept;
+// Unified 170-slot engine addressing (0..169 <-> ChainAddress).
+int fxEngineSlot(const ChainAddress& addr) noexcept;
+ChainAddress fxChainAddressOfEngine(int engineSlot) noexcept;
+
+// ---- Unified DeviceChain (6/4/4/6 = 170 slots) & Sidechain / Prophet-6 edits (ADR-TWL-02, ADR-TWL-03) ----
+std::uint8_t chainSlotBit(ChainTarget target) noexcept;
+const model::EffectSlot& chainSlotOf(const model::Project&, int scene, const ChainAddress&) noexcept;
+model::EffectSlot& mutableChainSlotOf(model::Project&, int scene, const ChainAddress&) noexcept;
+bool chainTypeAllowed(ChainTarget target, model::EffectType) noexcept;
+
+bool selectChainFxType(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType);
+bool setChainFxBypass(edit::CommandBus&, int scene, const ChainAddress&, bool on);
+bool setChainFxKnob(edit::CommandBus&, int scene, const ChainAddress&, int k, double value01);
+bool setChainFxOption(edit::CommandBus&, int scene, const ChainAddress&, std::string_view key, int value);
+bool recordChainFxPluginState(edit::CommandBus&, int scene, const ChainAddress&, const std::string& stateId);
+bool setChainFxPluginState(edit::CommandBus&, int scene, const ChainAddress&, const std::string& stateId,
+                           const std::string& presetRef = {}, std::string_view label = "PLUG-IN STATE",
+                           const model::PresetMark* mark = nullptr);
+bool setChainFxPluginMark(edit::CommandBus&, int scene, const ChainAddress&, const model::PresetMark& mark,
+                          std::string_view label = "SAVE PRESET");
+
+// Inserts `type` at `addr.unitIndex`, shifting trailing slots right if space remains (fails if full or invalid).
+bool insertDevice(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType);
+// Removes device at `addr.unitIndex`, compacting trailing slots left (1 undo step).
+bool removeDevice(edit::CommandBus&, int scene, const ChainAddress&);
+// Reorders a device within one bus chain from `fromUnit` to `toUnit` (1 undo step).
+bool moveDevice(edit::CommandBus&, int scene, ChainTarget target, int busIndex, int fromUnit, int toUnit);
+// Sets external sidechain key on a DeviceChain slot (rejects out-of-range sources and direct self-sidechain X -> X).
+bool setDeviceSidechain(edit::CommandBus&, int scene, const ChainAddress&, model::SidechainSource);
+
+// Single-owner Prophet-6 hardware analog filter loop (RED-01 / ERR-11): atomically detaches any prior owner in `scene`.
+std::optional<ChainAddress> prophet6Owner(const model::Project&, int scene) noexcept;
+bool assignProphet6Exclusive(edit::CommandBus&, int scene, const ChainAddress&,
+                             model::AfsRouteMode mode = model::AfsRouteMode::Post);
+bool clearProphet6(edit::CommandBus&, int scene);
 } // namespace domain

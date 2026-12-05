@@ -49,6 +49,8 @@ public:
     void hardStop() noexcept;
     void releaseTrack(int scene, int track, int frame) noexcept;
     void chokeGroup(int scene, int group, int frame) noexcept;
+    void setSoftVoiceCap(int cap) noexcept;
+    int softVoiceCap() const noexcept { return softVoiceCap_; }
 
     int activeCount() const noexcept { return activeCount_; }
     std::uint16_t activeScenesMask() const noexcept { return activeScenesMask_; }
@@ -76,6 +78,7 @@ private:
     int maxBlock_ = kBlockFrames;
     std::uint64_t nextSeq_ = 0;
     int activeCount_ = 0;
+    int softVoiceCap_ = base::kGlobalVoices;
     std::uint16_t activeScenesMask_ = 0;
     std::array<std::uint16_t, base::kScenes> activeTracksMask_ {};
 

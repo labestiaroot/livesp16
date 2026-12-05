@@ -439,3 +439,118 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
         CHECK(*opened.value().project == *v1);
     }
 }
+
+TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and legacy tag omission",
+          "[services][two-layer][device-chain]")
+{
+    ScopedScratch scratch("device-chain-roundtrip");
+    const auto bundle = scratch.dir / "DeviceChain170.sixteen";
+
+    auto p = model::newProject();
+    auto& sc = p->scenes[1];
+
+    // Extra Track inserts (units 2..5 -> extraInsertFx[0..3]) with SidechainSource
+    sc.tracks[0].extraInsertFx[0].type = model::EffectType::Compressor;
+    sc.tracks[0].extraInsertFx[0].params = {0.2, 0.4, 0.6, 0.8, 0.1, 0.9};
+    sc.tracks[0].extraInsertFx[0].sidechain = {model::BusKind::Track, 3, model::SidechainTap::PostFader};
+    sc.tracks[0].extraInsertFx[3].type = model::EffectType::MultiModeFilter;
+    sc.tracks[0].extraInsertFx[3].bypass = true;
+    sc.tracks[0].extraInsertFx[3].sidechain = {model::BusKind::Rack, 2, model::SidechainTap::PostInsert};
+
+    // RackBus::deviceChain[0..3]
+    sc.rackBuses[4].deviceChain[0].type = model::EffectType::ParametricEq2;
+    sc.rackBuses[4].deviceChain[0].sidechain = {model::BusKind::Track, 5, model::SidechainTap::PreFader};
+    sc.rackBuses[4].deviceChain[3].type = model::EffectType::Chorus;
+    sc.rackBuses[4].deviceChain[3].params[5] = 0.55;
+
+    // Scene::extraSendFx[0..2] and Scene::extraMasterFx[0..4]
+    sc.extraSendFx[0].type = model::EffectType::SendDelay;
+    sc.extraSendFx[2].type = model::EffectType::Reverb;
+    sc.extraSendFx[2].sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
+    sc.extraMasterFx[0].type = model::EffectType::Compressor;
+    sc.extraMasterFx[0].sidechain = {model::BusKind::Rack, 4, model::SidechainTap::PostFader};
+    sc.extraMasterFx[4].type = model::EffectType::Distortion;
+    sc.extraMasterFx[4].bypass = true;
+
+    REQUIRE(saveBundle(*p, bundle).ok());
+    const auto opened = openBundle(bundle);
+    REQUIRE(opened.ok());
+    CHECK(opened.value().report.warnings.empty());
+    CHECK(opened.value().report.unknownFields == 0);
+    const auto& back = *opened.value().project;
+    CHECK(back == *p);
+    CHECK(back.scenes[1].tracks[0].extraInsertFx[0].sidechain ==
+          model::SidechainSource {model::BusKind::Track, 3, model::SidechainTap::PostFader});
+    CHECK(back.scenes[1].tracks[0].extraInsertFx[3].sidechain ==
+          model::SidechainSource {model::BusKind::Rack, 2, model::SidechainTap::PostInsert});
+    CHECK(back.scenes[1].rackBuses[4].deviceChain[0].sidechain ==
+          model::SidechainSource {model::BusKind::Track, 5, model::SidechainTap::PreFader});
+    CHECK(back.scenes[1].extraSendFx[2].type == model::EffectType::Reverb);
+    CHECK(back.scenes[1].extraMasterFx[4].type == model::EffectType::Distortion);
+
+    // Legacy CBOR omitting Track tag 29 (extraInsertFx), RackBus tag 11 (deviceChain),
+    // Scene tags 13/14 (extraSendFx/extraMasterFx), and EffectSlot tag 11 (sidechain).
+    cbor::Value legacySlot(cbor::Map {});
+    legacySlot.set(1, static_cast<int>(model::EffectType::Chorus));
+    legacySlot.set(7, true); // bypass
+
+    cbor::Value legacyTrack(cbor::Map {});
+    legacyTrack.set(4, 91); // volume
+    legacyTrack.set(22, cbor::Map {{0, std::move(legacySlot)}});
+
+    cbor::Value legacyRack(cbor::Map {});
+    legacyRack.set(1, "LegacyRack");
+    legacyRack.set(3, 80);
+
+    cbor::Value legacyScene(cbor::Map {});
+    legacyScene.set(1, "Legacy170");
+    legacyScene.set(4, cbor::Map {{2, std::move(legacyTrack)}});
+    legacyScene.set(10, cbor::Map {{0, std::move(legacyRack)}});
+
+    DecodeReport report;
+    auto decodedScene = std::make_unique<model::Scene>();
+    services::store::fromCbor(legacyScene, *decodedScene, report, "legacy");
+    CHECK(report.warnings.empty());
+    CHECK(report.unknownFields == 0);
+    CHECK(decodedScene->name == "Legacy170");
+    CHECK(decodedScene->tracks[2].volume == 91);
+    CHECK(decodedScene->tracks[2].insertFx[0].type == model::EffectType::Chorus);
+    CHECK(decodedScene->tracks[2].insertFx[0].sidechain == model::SidechainSource {});
+    for (int u = 0; u < base::kExtraInsertsPerTrack; ++u)
+        CHECK(decodedScene->tracks[2].extraInsertFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+    for (int u = 0; u < base::kRackChainMax; ++u)
+        CHECK(decodedScene->rackBuses[0].deviceChain[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+    for (int u = 0; u < base::kExtraSendSlots; ++u)
+        CHECK(decodedScene->extraSendFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+    for (int u = 0; u < base::kExtraMasterSlots; ++u)
+        CHECK(decodedScene->extraMasterFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+    CHECK(decodedScene->rackBuses[0].name == "LegacyRack");
+
+    // Stock .prj import initializes all extra DeviceChain slots and SidechainSource fields cleanly.
+    INTEROP_FIXTURE(g, "full");
+    const auto im = services::interop::sp16::importPrj(interop_test::bytesOf(g.prj));
+    REQUIRE(im.ok());
+    const auto& imported = *im.value().project;
+    for (int s = 0; s < base::kScenes; ++s)
+    {
+        const auto& scIn = imported.scenes[static_cast<std::size_t>(s)];
+        for (int u = 0; u < base::kExtraSendSlots; ++u)
+        {
+            CHECK(scIn.extraSendFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+            CHECK(scIn.extraSendFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
+        }
+        for (int u = 0; u < base::kExtraMasterSlots; ++u)
+        {
+            CHECK(scIn.extraMasterFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+            CHECK(scIn.extraMasterFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
+        }
+        for (int r = 0; r < base::kRackBuses; ++r)
+            for (int u = 0; u < base::kRackChainMax; ++u)
+                CHECK(scIn.rackBuses[static_cast<std::size_t>(r)].deviceChain[static_cast<std::size_t>(u)].type ==
+                      model::EffectType::Off);
+        for (int t = 0; t < base::kTracks; ++t)
+            for (int u = 0; u < base::kExtraInsertsPerTrack; ++u)
+                CHECK(scIn.tracks[static_cast<std::size_t>(t)].extraInsertFx[static_cast<std::size_t>(u)].type ==
+                      model::EffectType::Off);
+    }
+}
