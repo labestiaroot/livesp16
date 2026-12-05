@@ -340,7 +340,7 @@ public:
                 const auto& ch = chips[static_cast<std::size_t>(i)];
                 if (ch.occupied && contains(deviceBypassHitRect(i), x, y))
                 {
-                    host_->command({"fx.toggleBypass", ch.slotIndex, state().scene - 1, state().selectedTrack - 1});
+                    host_->command({"fx.toggleBypass", ch.slotIndex, state().activeScene(), state().selectedTrack - 1});
                     focus_ = kCard0 + 3;
                     return true;
                 }
@@ -348,7 +348,7 @@ public:
                 {
                     if (! ch.addChip && state().bypassMode)
                     {
-                        host_->command({"fx.toggleBypass", ch.slotIndex, state().scene - 1, state().selectedTrack - 1});
+                        host_->command({"fx.toggleBypass", ch.slotIndex, state().activeScene(), state().selectedTrack - 1});
                         return true;
                     }
                     const auto target =
@@ -561,7 +561,7 @@ private:
             return false;
         const auto id = bypassId(i);
         if (isFx(id))
-            host_->command({"fx.toggleBypass", static_cast<int>(fxSlot(id)), state().scene - 1,
+            host_->command({"fx.toggleBypass", static_cast<int>(fxSlot(id)), state().activeScene(),
                             state().selectedTrack - 1});
         else
             setTrackParam(*host_, id, state().selectedTrack, bypassedCard(i) ? 0.0f : 1.0f);

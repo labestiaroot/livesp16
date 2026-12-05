@@ -52,9 +52,7 @@ static_assert(L::onGrid(kBtnCommit));
 
 int activeSceneIndex(const UiState& st) noexcept
 {
-    if (st.focusedScene >= 0 && st.focusedScene < base::kScenes)
-        return st.focusedScene;
-    return std::clamp(st.scene - 1, 0, base::kScenes - 1);
+    return st.activeScene();
 }
 
 int activeTrackIndex(const UiState& st) noexcept
@@ -203,7 +201,7 @@ public:
 
         const UiState kEmpty{};
         const auto& st = state != nullptr ? *state : kEmpty;
-        const int activeScene = std::clamp(st.scene - 1, 0, base::kScenes - 1);
+        const int activeScene = st.activeScene();
 
         char srcBuf[48];
         std::snprintf(srcBuf, sizeof srcBuf, "SOURCE: R%02d \xE2\x80\xBA T%02d", srcScene_ + 1, srcTrack_ + 1);

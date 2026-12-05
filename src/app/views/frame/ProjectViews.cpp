@@ -443,11 +443,12 @@ private:
     {
         return context_.projectChangeBlocked ? context_.projectChangeBlocked() : std::string();
     }
-    // The scene the screens show (the context bar's), else the project's stored one.
+    // The scene the screens show (focusedScene when focused, else the context bar's), else the project's stored one.
     int currentScene() const
     {
         if (const auto* st = context_.state())
-            return (st->scene - 1) & (base::kScenes - 1);
+            return st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
+                                         : ((st->scene - 1) & (base::kScenes - 1));
         return std::clamp(doc_.bus().project().settings.currentScene, 0, base::kScenes - 1);
     }
 

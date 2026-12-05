@@ -135,7 +135,10 @@ public:
     void focusScene(int scene0) override
     {
         if (scene0 < 0)
+        {
             shell_.state().focusedScene = -1;
+            shell_.command({"scene.focus", -1});
+        }
         else
         {
             const int s = scene0 & (base::kScenes - 1);

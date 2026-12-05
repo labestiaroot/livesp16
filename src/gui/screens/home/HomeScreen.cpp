@@ -49,7 +49,7 @@ void drawMiniMeter(DrawList& dl, RectF b, float db, std::uint32_t colour, std::u
                 k < segs ? colour : offColour, 1.0f);
 }
 
-void drawSceneTile(DrawList& dl, const UiContext& ctx, int n1, const UiState& state)
+void drawSceneTile(DrawList& dl, const UiContext& ctx, int n1, const UiState& state, int globalSceneCursor)
 {
     const auto& p = ctx.palette;
     const RectF b = L::sceneTileRect(n1);
@@ -59,6 +59,7 @@ void drawSceneTile(DrawList& dl, const UiContext& ctx, int n1, const UiState& st
     const auto colour = theme::trackColour(colIdx);
     const bool activeScene = (n1 == state.scene);
     const bool isFocused = (state.focusedScene == idx);
+    const bool isGlobalCursor = (state.focusedScene < 0 && globalSceneCursor >= 0 && globalSceneCursor == idx);
 
     dl.fill(b, rack.mute ? theme::withOpacity(p.surface2, 0.4f) : p.surface2, tk::radiusM);
     if (activeScene)
@@ -122,7 +123,7 @@ void drawSceneTile(DrawList& dl, const UiContext& ctx, int n1, const UiState& st
 
     drawMiniMeter(dl, b, rack.levelDb, colour, p.surface3);
 
-    if (isFocused)
+    if (isFocused || isGlobalCursor)
         dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, p.accent, 2.0f, tk::radiusM);
     else if (activeScene)
         dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, colour, 1.6f, tk::radiusM);
@@ -320,8 +321,11 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
     {
         static const UiState kDefaultState{};
         const auto& state = host_ != nullptr ? host_->state() : kDefaultState;
+        if (state.focusedScene >= 0)
+            globalSceneCursor_ = -1;
+        drawnGlobalSceneCursor_ = globalSceneCursor_;
         for (int n = 1; n <= base::kScenes; ++n)
-            drawSceneTile(dl, ctx, n, state);
+            drawSceneTile(dl, ctx, n, state, globalSceneCursor_);
         draw::vline(dl, 640.0f, L::contentTop + 4.0f, L::contentBottom - 4.0f, ctx.palette.border);
         for (int t = 1; t <= kTracks; ++t)
             drawDualTrackTile(dl, ctx, t, model(t, ctx));
@@ -348,9 +352,13 @@ bool TrackGrid::dirty(double nowMs) const
             return true;
     }
     if (variant_ == TrackTileModel::Variant::Home)
+    {
+        if (globalSceneCursor_ != drawnGlobalSceneCursor_)
+            return true;
         for (int r = 0; r < base::kRackBuses; ++r)
             if (state.racks[static_cast<std::size_t>(r)].levelDb > -120.0f)
                 return true;
+    }
     return false;
 }
 
@@ -386,11 +394,22 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
         return false;
     auto& state = host_->state();
     const bool home = variant_ == TrackTileModel::Variant::Home;
+    if (home && state.focusedScene >= 0)
+        globalSceneCursor_ = -1;
     if (e.control == hal::Control::Selector && e.kind == Kind::Turn) // selection follows the rotary, wraps 1 → 16
     {
+        if (home && state.focusedScene < 0)
+        {
+            const int cur =
+                globalSceneCursor_ >= 0 ? globalSceneCursor_ : std::clamp(state.scene - 1, 0, base::kScenes - 1);
+            const int next = ((cur + e.value) % base::kScenes + base::kScenes) % base::kScenes;
+            globalSceneCursor_ = next;
+            host_->command({"scene.selectGlobal", next});
+            return true;
+        }
         if (home && state.shift)
         {
-            const int cur = state.focusedScene >= 0 ? state.focusedScene : (state.scene - 1);
+            const int cur = std::clamp(state.focusedScene, 0, base::kScenes - 1);
             const int next = ((cur + e.value) % base::kScenes + base::kScenes) % base::kScenes;
             state.focusedScene = next;
             host_->command({"scene.focus", next});
@@ -401,10 +420,21 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
     }
     if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
     {
-        // push = TRACK MENU of the selected track (UI-401); SHIFT + push = its BROWSE (UI-403; a track without
-        // BROWSE — THRU, MIDI — opens its TRACK MENU)
+        // State 0 (Global): push focuses the highlighted/active Scene (State 1); State 1: push = TRACK MENU (UI-401),
+        // SHIFT + push = BROWSE (UI-403; a track without BROWSE — THRU, MIDI — opens its TRACK MENU).
         if (home)
-            host_->open(state.shift && trackMode(*host_, state.selectedTrack) == 0 ? "track.browse" : "track.menu");
+        {
+            if (state.focusedScene < 0)
+            {
+                const int target =
+                    globalSceneCursor_ >= 0 ? globalSceneCursor_ : std::clamp(state.scene - 1, 0, base::kScenes - 1);
+                globalSceneCursor_ = -1;
+                state.focusedScene = target;
+                host_->command({"scene.focus", target});
+            }
+            else
+                host_->open(state.shift && trackMode(*host_, state.selectedTrack) == 0 ? "track.browse" : "track.menu");
+        }
         else
             swapSelection(state.selectedTrack);
         return true;
@@ -464,6 +494,7 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                                     n - 1});
                     return true;
                 }
+                globalSceneCursor_ = -1;
                 state.focusedScene = n - 1;
                 host_->command({"scene.focus", n - 1});
                 return true;

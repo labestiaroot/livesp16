@@ -136,7 +136,7 @@ std::unique_ptr<PopupWidget> makeSliceGrid(const PopupSpec& s, ScreenHost& h)
             req.current = static_cast<int>(i);
     }
     req.items.push_back({"AUTO SLICE", {}, {}, 0});
-    const int t = track0(h), sc = (h.state().scene - 1) & (base::kScenes - 1);
+    const int t = track0(h), sc = h.state().activeScene();
     req.onChoose = [&h, now, edited, t, sc](int, const ListItem& it)
     {
         if (it.value == 0)
@@ -321,7 +321,7 @@ std::unique_ptr<PopupWidget> makeSamplingDiscard(const PopupSpec&, ScreenHost& h
     m.lines = {"Discard the recording?"};
     m.buttons = {{"CANCEL", ButtonStyle::Plain}, {"DISCARD", ButtonStyle::Destructive}, {"SAVE\xE2\x80\xA6", ButtonStyle::Primary}};
     m.defaultButton = 0;
-    const int t = track0(h), scene = (h.state().scene - 1) & (base::kScenes - 1);
+    const int t = track0(h), scene = h.state().activeScene();
     m.onResult = [&h, t, scene](int button)
     {
         if (button == 1)
@@ -334,7 +334,7 @@ std::unique_ptr<PopupWidget> makeSamplingDiscard(const PopupSpec&, ScreenHost& h
 // ---- SAMPLING/EDIT: the EDIT list (UID-781) and SAVE SELECTION (UID-780, SMP-009) over the selected track.
 int scene0(const ScreenHost& h) noexcept
 {
-    return (const_cast<ScreenHost&>(h).state().scene - 1) & (base::kScenes - 1);
+    return const_cast<ScreenHost&>(h).state().activeScene();
 }
 
 std::unique_ptr<PopupWidget> makeSaveSelection(const PopupSpec& s, ScreenHost& h)

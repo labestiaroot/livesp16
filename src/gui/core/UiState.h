@@ -135,11 +135,16 @@ struct UiState
         return s > 0 ? (shownBar & 3) * (base::kStepsPerPattern / 4) + s : 0;
     }
     const TrackSummary& selected() const noexcept { return tracks[static_cast<std::size_t>((selectedTrack - 1) & (base::kTracks - 1))]; }
-    // engine::ParamChange scope of a track parameter of the selected track in the current scene.
+    // The 0-based scene index the UI is currently inspecting (focused SceneView slot, or the playing scene).
+    int activeScene() const noexcept
+    {
+        return (focusedScene >= 0 ? focusedScene : (scene - 1)) & (base::kScenes - 1);
+    }
+    // engine::ParamChange scope of a track parameter of the selected track in the active scene.
     std::uint16_t trackScope(int track1Based = 0) const noexcept
     {
         const int t = track1Based > 0 ? track1Based : selectedTrack;
-        return static_cast<std::uint16_t>(((scene - 1) & (base::kScenes - 1)) << 4 | ((t - 1) & (base::kTracks - 1)));
+        return static_cast<std::uint16_t>(activeScene() << 4 | ((t - 1) & (base::kTracks - 1)));
     }
 };
 } // namespace gui

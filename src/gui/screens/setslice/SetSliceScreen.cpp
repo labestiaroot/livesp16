@@ -136,7 +136,7 @@ public:
             if (host_->state().shift)
             {
                 if (v.frames > 0)
-                    host_->command({"slice.auto", (host_->state().scene - 1) & (base::kScenes - 1), v.track, 50});
+                    host_->command({"slice.auto", host_->state().activeScene(), v.track, 50});
                 return true;
             }
             if (v.frames > 0 && v.canAdd) // the domain adds a point inside the current slice and reports it in the view
