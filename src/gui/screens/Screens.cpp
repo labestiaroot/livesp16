@@ -46,6 +46,7 @@ void registerPopups(PopupRegistry& popups)
     popups::registerSourcePopup(popups);
     popups::registerTrackScreenPopups(popups);
     popups::registerUtilityPopups(popups);
+    popups::registerCopyTargetPopups(popups);
     registerPluginPresets(popups);
 }
 } // namespace gui::screens
