@@ -179,6 +179,34 @@ TEST_CASE("sysfs sensors: the CPU's hwmon first, then a CPU thermal zone, cpufre
     }
 }
 
+TEST_CASE("sysfs sensors: thermal_zone0 fallback handles both kernel 3.0.101 degC integers and millidegC",
+          "[platform_linux][sensors]")
+{
+    const auto rootDeg = tempTree("sysfs_zone0_degc");
+    write(rootDeg / "class/thermal/thermal_zone0/temp", "34\n");
+    {
+        sys::SysfsSensors s(rootDeg.string());
+        REQUIRE(s.socTemperatureC().has_value());
+        CHECK(*s.socTemperatureC() == Catch::Approx(34.0f));
+    }
+
+    const auto rootMilli = tempTree("sysfs_zone0_millic");
+    write(rootMilli / "class/thermal/thermal_zone0/temp", "42500\n");
+    {
+        sys::SysfsSensors s(rootMilli.string());
+        REQUIRE(s.socTemperatureC().has_value());
+        CHECK(*s.socTemperatureC() == Catch::Approx(42.5f));
+    }
+
+    const auto rootBoundary = tempTree("sysfs_zone0_bounds");
+    write(rootBoundary / "class/thermal/thermal_zone0/temp", "-4500\n");
+    CHECK(*sys::SysfsSensors(rootBoundary.string()).socTemperatureC() == Catch::Approx(-4.5f));
+    write(rootBoundary / "class/thermal/thermal_zone0/temp", "999\n");
+    CHECK(*sys::SysfsSensors(rootBoundary.string()).socTemperatureC() == Catch::Approx(999.0f));
+    write(rootBoundary / "class/thermal/thermal_zone0/temp", "1000\n");
+    CHECK(*sys::SysfsSensors(rootBoundary.string()).socTemperatureC() == Catch::Approx(1.0f));
+}
+
 TEST_CASE("sysfs sensors: passive USB-A overcurrent readout via debugfs/sysfs and missing-file safety",
           "[platform_linux][sensors]")
 {
