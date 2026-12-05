@@ -7,6 +7,9 @@
 
 #include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
+#include "gui/core/Feeds.h"
+#include "gui/core/ScreenHost.h"
+#include "gui/core/UiState.h"
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/bpmquantize/BpmQuantizeView.h"
 #include "gui/screens/mixer/MixerView.h"
@@ -298,4 +301,135 @@ TEST_CASE("Frame area: audio.hwLimiter (IC5202) propagates true/false to hal::An
     CHECK(router.command({"transport.nudgeReset", 0}));
     host.engine().processBlock();
     CHECK(host.engine().midi().nudgeOffset() == 0.0);
+}
+
+namespace
+{
+class RecordingHost final : public gui::ScreenHost
+{
+public:
+    explicit RecordingHost(gui::ParamSource& s) : source_(s) {}
+    bool open(std::string_view) override { return false; }
+    void back() override {}
+    void home() override {}
+    void selectTrack(int) override {}
+    void bindStrip(const gui::StripSpec*) override {}
+    using gui::ScreenHost::showToast;
+    void showToast(std::string_view text) override { toasts.emplace_back(text); }
+    void dragColumn(int) override {}
+    bool command(const gui::UiCommand&) override { return false; }
+    const void* view(std::string_view) const override { return nullptr; }
+    gui::UiState& state() override { return ui; }
+    const gui::EngineFeeds& feeds() const override { return feeds_; }
+    gui::ParamSource& values() override { return source_; }
+    const gui::ScreenSpec& current() const override { return page_; }
+
+    gui::UiState ui {};
+    std::vector<std::string> toasts;
+
+private:
+    gui::ParamSource& source_;
+    gui::EngineFeeds feeds_;
+    gui::ScreenSpec page_ {};
+};
+} // namespace
+
+TEST_CASE("Frame area: unsavedTake guard blocks track/scene copy and shows toast")
+{
+    Rig r;
+    RecordingHost host(r.router.values());
+    r.context.host = &host;
+    r.router = app::UiRouter();
+    app::registerFrameArea(r.router, r.context);
+
+    auto p = model::newProject();
+    p->scenes[0].name = "LIVE";
+    p->scenes[0].tracks[2].volume = 81;
+    p->scenes[0].tracks[3].volume = 72;
+    p->scenes[0].patterns[0].cells[2][0].trig = model::Trig::Full;
+    p->scenes[2].tracks[4].volume = 66;
+    r.bus.replaceProject(std::move(p));
+
+    host.ui.scene = 1; // 1-based -> scene index 0
+    host.ui.tracks[2].unsavedTake = true;
+
+    CHECK_FALSE(r.cmd("track.copy", 0, 2, 1));
+    CHECK_FALSE(r.cmd("track.copyTo", 0 * base::kTracks + 2, 1 * base::kTracks + 5, 1));
+    CHECK_FALSE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, 1 << 3, 1));
+    CHECK_FALSE(r.cmd("scene.copy", 0));
+    CHECK_FALSE(r.cmd("scene.copyTo", 0, 1));
+    REQUIRE(host.toasts.size() == 5);
+    for (const auto& t : host.toasts)
+        CHECK(t == "Save temporary take before copying");
+    CHECK(r.p().scenes[1].tracks[5].volume == 100);
+    CHECK(r.p().scenes[3].tracks[2].volume == 100);
+    CHECK(r.p().scenes[1].name.empty());
+
+    // An unsavedTake on scene 1 does NOT block copying another scene (scene 3) or another track on scene 1.
+    host.toasts.clear();
+    REQUIRE(r.cmd("track.copyTo", 0 * base::kTracks + 3, 1 * base::kTracks + 3, 0));
+    REQUIRE(r.cmd("scene.copy", 2));
+    CHECK(r.p().scenes[2].tracks[4].volume == 66);
+    CHECK(host.toasts.size() == 1);
+    CHECK(host.toasts[0] == "Copied R01>T04 -> R02>T04");
+}
+
+TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.paste AFS notice toasts")
+{
+    Rig r;
+    RecordingHost host(r.router.values());
+    r.context.host = &host;
+    r.router = app::UiRouter();
+    app::registerFrameArea(r.router, r.context);
+
+    auto p = model::newProject();
+    p->scenes[0].name = "A";
+    p->scenes[0].tracks[2].volume = 79;
+    p->scenes[0].tracks[4].volume = 61;
+    p->scenes[0].patterns[0].cells[2][0].trig = model::Trig::Full;
+    p->scenes[0].afs = model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, {}};
+    p->scenes[1].afs = model::AfsSettings {true, model::AfsRouteMode::Post, 1, 3, {}};
+    p->scenes[3].tracks[2].volume = 55;
+    r.bus.replaceProject(std::move(p));
+
+    // track.copyTo where source owns AFS -> toast carries "(AFS bypassed)"
+    REQUIRE(r.cmd("track.copyTo", 0 * base::kTracks + 2, 1 * base::kTracks + 3, 1));
+    REQUIRE(host.toasts.size() == 1);
+    CHECK(host.toasts.back() == "Copied R01>T03 -> R02>T04"); // both S0>T2 and S1>T3 owned AFS -> no notice
+    REQUIRE(r.bus.undo());
+
+    REQUIRE(r.cmd("track.copyTo", 0 * base::kTracks + 2, 2 * base::kTracks + 4, 1));
+    CHECK(host.toasts.back() == "Copied R01>T03 -> R03>T05 (AFS bypassed)");
+    CHECK(r.p().scenes[2].tracks[4].volume == 79);
+    CHECK(r.p().scenes[0].afs->sendTrack == 2); // source AFS preserved
+
+    // Invalid track.copyTo bounds / same slot
+    CHECK_FALSE(r.cmd("track.copyTo", -1, 5, 1));
+    CHECK_FALSE(r.cmd("track.copyTo", 0, base::kScenes * base::kTracks, 1));
+    CHECK_FALSE(r.cmd("track.copyTo", 5, 5, 1));
+
+    // track.copyToScenes: singular and plural + AFS notice + source bit stripped
+    CHECK_FALSE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, 1 << 0, 1)); // only source bit -> empty targetMask
+    CHECK_FALSE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, 0, 1));
+    REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, (1 << 0) | (1 << 4), 1));
+    CHECK(host.toasts.back() == "Copied R01>T03 to 1 scene (AFS bypassed)");
+    REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, (1 << 5) | (1 << 6), 1));
+    CHECK(host.toasts.back() == "Copied R01>T03 to 2 scenes (AFS bypassed)");
+
+    // Non-AFS source into target scenes without AFS -> clean plural toast without AFS notice.
+    REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 4, (1 << 7) | (1 << 8), 0));
+    CHECK(host.toasts.back() == "Copied R01>T05 to 2 scenes");
+    // Paste non-AFS clipboard track onto AFS-owning S1 T3 -> "AFS bypassed on destination track"!
+    REQUIRE(r.cmd("track.copy", 0, 3, 1));
+    REQUIRE(r.cmd("track.paste", 1, 3, 1));
+    CHECK(host.toasts.back() == "AFS bypassed on destination track");
+    CHECK_FALSE(r.p().scenes[1].afs->enabled);
+
+    // scene.copyTo toast and refusals
+    CHECK_FALSE(r.cmd("scene.copyTo", 0, 0));
+    CHECK_FALSE(r.cmd("scene.copyTo", -1, 1));
+    CHECK_FALSE(r.cmd("scene.copyTo", 0, base::kScenes));
+    REQUIRE(r.cmd("scene.copyTo", 0, 10));
+    CHECK(host.toasts.back() == "Copied SCENE 01 -> SCENE 11");
+    CHECK(r.p().scenes[10].name == "A");
 }

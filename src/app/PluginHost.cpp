@@ -238,7 +238,10 @@ void PluginHost::keepFxState(int scene, int engineSlot, int slot, int track)
     if (! st || st.value().empty())
         return;
     if (const auto id = keep(st.value()); ! id.empty()) // into the store, else held until the first save
+    {
+        mountedFx_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(engineSlot)].state = id;
         domain::recordFxPluginState(bus_, slot, scene, track, id);
+    }
 }
 
 void PluginHost::keepFxState(int scene, int slot, int track)
@@ -256,7 +259,7 @@ void PluginHost::keepTrackState(int scene, int track)
 {
     if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks || ! tracks_.live(scene, track))
         return; // stored state is what the project already names
-    const auto& m = mounted_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)];
+    auto& m = mounted_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)];
     const auto& plugin =
         bus_.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
     if (m.id.empty() || m.failed || plugin.id != m.id)
@@ -265,7 +268,29 @@ void PluginHost::keepTrackState(int scene, int track)
     if (! st || st.value().empty())
         return;
     if (const auto id = keep(st.value()); ! id.empty()) // into the store, else held until the first save
+    {
+        m.state = id;
         domain::plugins::recordPluginState(bus_, scene, track, id);
+    }
+}
+
+void PluginHost::snapshotTrackStates(int scene, int track)
+{
+    if (! sameProject() || scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
+        return;
+    keepTrackState(scene, track);
+    keepFxState(scene, 0, track); // FX1
+    keepFxState(scene, 1, track); // FX2
+}
+
+void PluginHost::snapshotSceneStates(int scene)
+{
+    if (! sameProject() || scene < 0 || scene >= base::kScenes)
+        return;
+    for (int t = 0; t < base::kTracks; ++t)
+        snapshotTrackStates(scene, t);
+    keepFxState(scene, 2, 0); // SEND
+    keepFxState(scene, 3, 0); // MASTER
 }
 
 const std::vector<std::byte>* PluginHost::heldFor(const std::string& stateId, const plugin::clap::StateStore& store)

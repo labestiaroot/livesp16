@@ -72,8 +72,23 @@ private:
     std::vector<Column> columns_; // Steps: per copied track (one, or kTracks); Track with sequence: per pattern
     std::vector<std::vector<model::MotionLane>> motion_; // Pattern: each track's lanes of the copied pattern
     int stepsTrack_ = -1, stepsFirst_ = 0, stepsCount_ = 0;
+    std::uint8_t trackPattern_ = 0;
+    bool trackOwnsAfs_ = false;
     bool withSequence_ = false;
 };
+
+// Analog Filter Slot (RED-01 / ERR-11) exclusivity & sample-pool readiness helpers.
+bool trackOwnsAfs(const model::Project&, int scene, int track) noexcept;
+bool copyTrackAfsNotice(const model::Project&, int srcScene, int srcTrack, int dstScene, int dstTrack) noexcept;
+bool trackSamplesKnown(const model::Project&, int scene, int track) noexcept;
+bool sceneSamplesKnown(const model::Project&, int scene) noexcept;
+
+// Atomic 1-step undo/redo direct copy factories (skipping `srcScene` in `dstSceneMask`).
+std::unique_ptr<edit::Command> copyTrackTo(const model::Project&, int srcScene, int srcTrack, int dstScene, int dstTrack,
+                                           bool withSequence);
+std::unique_ptr<edit::Command> copyTrackToScenes(const model::Project&, int srcScene, int srcTrack,
+                                                 std::uint16_t dstSceneMask, bool withSequence);
+std::unique_ptr<edit::Command> copySceneTo(const model::Project&, int srcScene, int dstScene);
 
 std::unique_ptr<edit::Command> swapScenes(const model::Project&, int a, int b);
 std::unique_ptr<edit::Command> swapPatterns(const model::Project&, int sceneA, int patternA, int sceneB, int patternB);

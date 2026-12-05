@@ -126,6 +126,58 @@ private:
     std::vector<model::MotionLane> lanes_;
 };
 
+// Active pattern index of a track inside a scene (Scene::trackPatterns[track]), emitting Structure::Scene so
+// EngineSync re-installs SceneImage with 0 RT allocations.
+class SetTrackPattern final : public edit::Command
+{
+public:
+    SetTrackPattern(int scene, int track, std::uint8_t pattern) noexcept
+        : Command(edit::CommandKind::Other), scene_(scene), track_(track), pattern_(pattern)
+    {
+    }
+    std::string_view label() const override { return "TRACK PATTERN"; }
+    void apply(Project& p) override { p.scenes[at(scene_)].trackPatterns[at(track_)] = pattern_; }
+    std::unique_ptr<edit::Command> inverse(const Project& before) const override
+    {
+        return std::make_unique<SetTrackPattern>(scene_, track_, before.scenes[at(scene_)].trackPatterns[at(track_)]);
+    }
+    void collectChanges(edit::ChangeSet& c) const override
+    {
+        c.add(edit::StructuralChange {edit::Structure::Scene, base::Scope::ofScene(sceneIx(scene_)), {}});
+    }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    int scene_, track_;
+    std::uint8_t pattern_;
+};
+
+// Scene-level AFS override used to clear/bypass a track-owned AFS route on destination without altering source or
+// project-level AFS settings.
+class SetSceneAfs final : public edit::Command
+{
+public:
+    SetSceneAfs(int scene, std::optional<model::AfsSettings> afs)
+        : Command(edit::CommandKind::Other), scene_(scene), afs_(std::move(afs))
+    {
+    }
+    std::string_view label() const override { return "ANALOG FILTER"; }
+    void apply(Project& p) override { p.scenes[at(scene_)].afs = afs_; }
+    std::unique_ptr<edit::Command> inverse(const Project& before) const override
+    {
+        return std::make_unique<SetSceneAfs>(scene_, before.scenes[at(scene_)].afs);
+    }
+    void collectChanges(edit::ChangeSet& c) const override
+    {
+        c.add(edit::StructuralChange {edit::Structure::Effect, base::Scope::ofScene(sceneIx(scene_)), {}});
+    }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    int scene_;
+    std::optional<model::AfsSettings> afs_;
+};
+
 using Lanes = std::vector<model::MotionLane>;
 
 // The lanes of `pattern` on a track.
@@ -213,6 +265,43 @@ void clearLocksAt(Pattern& pat, int step, int track)
 {
     std::erase_if(pat.locks, [&](const model::StepLock& l) { return l.step == step && l.track == track; });
 }
+
+void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, const Track& srcTrack,
+                     bool srcOwnsAfs, std::uint8_t srcTrackPattern, const std::vector<Column>* srcColumns,
+                     int dstScene, int dstTrack, bool withSequence)
+{
+    const auto& old = p.scenes[at(dstScene)].tracks[at(dstTrack)];
+    auto next = std::make_unique<Track>(srcTrack);
+    if (! withSequence)
+        next->motion = old.motion; // the lanes belong to the patterns: without them they stay
+    if (*next != old)
+    {
+        g.add(edit::makeExchange(label, edit::trackSlot(sceneIx(dstScene), base::TrackIndex {dstTrack}),
+                                 std::move(next)));
+        g.add(std::make_unique<Touch>(edit::StructuralChange {
+            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(dstScene), base::TrackIndex {dstTrack}), {}}));
+    }
+    if (withSequence && srcColumns != nullptr)
+    {
+        for (int pat = 0; pat < base::kPatterns; ++pat)
+        {
+            Pattern np = patternOf(p, dstScene, pat);
+            putColumn(np, dstTrack, (*srcColumns)[at(pat)]);
+            if (np != patternOf(p, dstScene, pat))
+                g.add(exchangePattern(label, dstScene, pat, std::move(np)));
+        }
+        if (p.scenes[at(dstScene)].trackPatterns[at(dstTrack)] != srcTrackPattern)
+            g.add(std::make_unique<SetTrackPattern>(dstScene, dstTrack, srcTrackPattern));
+    }
+    if (const bool dstOwnsAfs = trackOwnsAfs(p, dstScene, dstTrack); srcOwnsAfs != dstOwnsAfs && dstOwnsAfs)
+    {
+        model::AfsSettings cleared = p.scenes[at(dstScene)].afs ? *p.scenes[at(dstScene)].afs : p.settings.afs;
+        cleared.enabled = false;
+        cleared.routeMode = model::AfsRouteMode::Off;
+        cleared.sendTrack = -1;
+        g.add(std::make_unique<SetSceneAfs>(dstScene, cleared));
+    }
+}
 } // namespace
 
 Scene defaultScene(int scene)
@@ -290,6 +379,8 @@ void Clipboard::clear()
     track_.reset();
     columns_.clear();
     motion_.clear();
+    trackPattern_ = 0;
+    trackOwnsAfs_ = false;
 }
 
 bool Clipboard::copyScene(const Project& p, int scene)
@@ -338,6 +429,8 @@ bool Clipboard::copyTrack(const Project& p, int scene, int track, bool withSeque
         return false;
     clear();
     track_ = std::make_unique<Track>(p.scenes[at(scene)].tracks[at(track)]);
+    trackPattern_ = p.scenes[at(scene)].trackPatterns[at(track)];
+    trackOwnsAfs_ = trackOwnsAfs(p, scene, track);
     withSequence_ = withSequence;
     if (withSequence)
         for (const auto& pat : p.scenes[at(scene)].patterns)
@@ -402,26 +495,90 @@ std::unique_ptr<edit::Command> Clipboard::pasteTrack(const Project& p, int scene
     if (kind_ != Kind::Track || ! sceneOk(scene) || ! trackOk(track) || ! samplesKnown(p, *track_))
         return nullptr;
     const bool sequences = withSequence && withSequence_;
-    const auto& old = p.scenes[at(scene)].tracks[at(track)];
     auto g = std::make_unique<edit::CommandGroup>("PASTE TRACK");
-    auto next = std::make_unique<Track>(*track_);
-    if (! sequences)
-        next->motion = old.motion; // the lanes belong to the patterns: without them they stay
-    if (*next != old)
-    {
-        g->add(edit::makeExchange("PASTE TRACK", edit::trackSlot(sceneIx(scene), base::TrackIndex {track}), std::move(next)));
-        g->add(std::make_unique<Touch>(edit::StructuralChange {
-            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(scene), base::TrackIndex {track}), {}}));
-    }
-    if (sequences)
-        for (int pat = 0; pat < base::kPatterns; ++pat)
-        {
-            Pattern np = patternOf(p, scene, pat);
-            putColumn(np, track, columns_[at(pat)]);
-            if (np != patternOf(p, scene, pat))
-                g->add(exchangePattern("PASTE TRACK", scene, pat, std::move(np)));
-        }
+    appendCopyTrack(*g, "PASTE TRACK", p, *track_, trackOwnsAfs_, trackPattern_, sequences ? &columns_ : nullptr,
+                    scene, track, sequences);
     return finish(std::move(g));
+}
+
+bool trackOwnsAfs(const Project& p, int scene, int track) noexcept
+{
+    if (! sceneOk(scene) || ! trackOk(track))
+        return false;
+    const auto& a = p.scenes[at(scene)].afs ? *p.scenes[at(scene)].afs : p.settings.afs;
+    return a.enabled && a.routeMode != model::AfsRouteMode::Master && a.sendTrack == track;
+}
+
+bool copyTrackAfsNotice(const Project& p, int srcScene, int srcTrack, int dstScene, int dstTrack) noexcept
+{
+    if (! sceneOk(srcScene) || ! trackOk(srcTrack) || ! sceneOk(dstScene) || ! trackOk(dstTrack) ||
+        (srcScene == dstScene && srcTrack == dstTrack))
+        return false;
+    return trackOwnsAfs(p, srcScene, srcTrack) != trackOwnsAfs(p, dstScene, dstTrack);
+}
+
+bool trackSamplesKnown(const Project& p, int scene, int track) noexcept
+{
+    return sceneOk(scene) && trackOk(track) && samplesKnown(p, p.scenes[at(scene)].tracks[at(track)]);
+}
+
+bool sceneSamplesKnown(const Project& p, int scene) noexcept
+{
+    if (! sceneOk(scene))
+        return false;
+    for (const auto& t : p.scenes[at(scene)].tracks)
+        if (! samplesKnown(p, t))
+            return false;
+    return true;
+}
+
+std::unique_ptr<edit::Command> copyTrackTo(const Project& p, int srcScene, int srcTrack, int dstScene, int dstTrack,
+                                           bool withSequence)
+{
+    if (! sceneOk(srcScene) || ! trackOk(srcTrack) || ! sceneOk(dstScene) || ! trackOk(dstTrack) ||
+        (srcScene == dstScene && srcTrack == dstTrack) || ! trackSamplesKnown(p, srcScene, srcTrack))
+        return nullptr;
+    std::vector<Column> cols;
+    if (withSequence)
+        for (const auto& pat : p.scenes[at(srcScene)].patterns)
+            cols.push_back(columnOf(pat, srcTrack));
+    auto g = std::make_unique<edit::CommandGroup>("COPY TRACK");
+    appendCopyTrack(*g, "COPY TRACK", p, p.scenes[at(srcScene)].tracks[at(srcTrack)],
+                    trackOwnsAfs(p, srcScene, srcTrack), p.scenes[at(srcScene)].trackPatterns[at(srcTrack)],
+                    withSequence ? &cols : nullptr, dstScene, dstTrack, withSequence);
+    return finish(std::move(g));
+}
+
+std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene, int srcTrack,
+                                                 std::uint16_t dstSceneMask, bool withSequence)
+{
+    if (! sceneOk(srcScene) || ! trackOk(srcTrack) || ! trackSamplesKnown(p, srcScene, srcTrack))
+        return nullptr;
+    std::vector<Column> cols;
+    if (withSequence)
+        for (const auto& pat : p.scenes[at(srcScene)].patterns)
+            cols.push_back(columnOf(pat, srcTrack));
+    const auto& srcTrackObj = p.scenes[at(srcScene)].tracks[at(srcTrack)];
+    const bool srcOwnsAfs = trackOwnsAfs(p, srcScene, srcTrack);
+    const std::uint8_t srcTrackPat = p.scenes[at(srcScene)].trackPatterns[at(srcTrack)];
+    auto g = std::make_unique<edit::CommandGroup>("COPY TRACK TO SCENES");
+    for (int dstScene = 0; dstScene < base::kScenes; ++dstScene)
+    {
+        if ((dstSceneMask & (std::uint16_t {1} << dstScene)) == 0 || dstScene == srcScene)
+            continue;
+        appendCopyTrack(*g, "COPY TRACK TO SCENES", p, srcTrackObj, srcOwnsAfs, srcTrackPat,
+                        withSequence ? &cols : nullptr, dstScene, srcTrack, withSequence);
+    }
+    return finish(std::move(g));
+}
+
+std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int dstScene)
+{
+    if (! sceneOk(srcScene) || ! sceneOk(dstScene) || srcScene == dstScene || ! sceneSamplesKnown(p, srcScene) ||
+        p.scenes[at(srcScene)] == p.scenes[at(dstScene)])
+        return nullptr;
+    return edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)),
+                              std::make_unique<Scene>(p.scenes[at(srcScene)]));
 }
 
 // ---- swaps and resets
@@ -522,6 +679,7 @@ std::unique_ptr<edit::Command> resetTrack(const Project& p, int scene, int track
             edit::Structure::Motion, base::Scope::ofTrack(sceneIx(scene), base::TrackIndex {track}), {}}));
     }
     if (withSequence)
+    {
         for (int pat = 0; pat < base::kPatterns; ++pat)
         {
             Pattern np = patternOf(p, scene, pat);
@@ -529,6 +687,9 @@ std::unique_ptr<edit::Command> resetTrack(const Project& p, int scene, int track
             if (np != patternOf(p, scene, pat))
                 g->add(exchangePattern("DELETE TRACK", scene, pat, std::move(np)));
         }
+        if (p.scenes[at(scene)].trackPatterns[at(track)] != 0)
+            g->add(std::make_unique<SetTrackPattern>(scene, track, 0));
+    }
     return finish(std::move(g));
 }
 

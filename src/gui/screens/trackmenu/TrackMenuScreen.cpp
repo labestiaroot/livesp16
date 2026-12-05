@@ -64,6 +64,15 @@ constexpr int kCards = base::kKnobs; // the six module slots (one per knob colum
 constexpr float kActionX[] = {584, 752, 920, 1088};
 // SEQUENCE and MOTION sit on the panel's bottom (16 below MOTION, 8 between them): y 472 and 568.
 constexpr RectF kSequence {48, ModuleCard::kSequenceY, 1184, 88}, kMotion {48, L::contentBottom - 64, 1184, 48};
+constexpr RectF kTrackShiftBar {32.0f, 560.0f, 1216.0f, 64.0f};
+constexpr RectF trackShiftActionRect(int slot) noexcept
+{
+    return {48.0f + 400.0f * static_cast<float>(slot), 568.0f, 384.0f, 48.0f};
+}
+static_assert(L::onGrid(kTrackShiftBar));
+static_assert(L::onGrid(trackShiftActionRect(0)));
+static_assert(L::onGrid(trackShiftActionRect(2)));
+static_assert(L::insideTemplate(BodyTemplate::Full, kTrackShiftBar));
 constexpr RectF kMuteMode {456, 170, 112, 28}; // the identity row's MUTE MODE button (≥ 44 lpx hit, kMuteModeHit)
 constexpr RectF kMuteModeHit {448, 160, 128, 48};
 constexpr RectF kDeviceStripRect {648, ModuleCard::kY, 584, ModuleCard::kH}; // reclaimed FX1/FX2/MIXER middle row
@@ -264,6 +273,14 @@ public:
             drawDeviceStrip(dl, ctx, colour);
         sequence(dl, ctx, c.sequence);
         motionBar(dl, ctx, c.sequence, colour);
+        if (h.state().shift)
+        {
+            dl.fill(kTrackShiftBar, p.surface1, tk::radiusM);
+            dl.stroke(kTrackShiftBar, p.accent, 1.5f, tk::radiusM);
+            Button::draw(dl, ctx, trackShiftActionRect(0), {"COPY TO TRACK", ButtonStyle::Plain});
+            Button::draw(dl, ctx, trackShiftActionRect(1), {"COPY TO SCENE", ButtonStyle::Plain});
+            Button::draw(dl, ctx, trackShiftActionRect(2), {"DELETE TRACK", ButtonStyle::Destructive});
+        }
     }
 
     bool dirty(double) const override
@@ -302,6 +319,18 @@ public:
         if (! touch::isTouch(e) || e.value != touch::kDown)
             return false;
         const float x = touch::x(e), y = touch::y(e);
+        if (state().shift && contains(kTrackShiftBar, x, y))
+        {
+            static constexpr std::string_view kOpens[3] = {"track.copyToTrack", "track.copyToScene",
+                                                           "confirm.deleteTrack"};
+            for (int i = 0; i < 3; ++i)
+                if (contains(trackShiftActionRect(i), x, y))
+                {
+                    host_->open(kOpens[i]);
+                    return true;
+                }
+            return true;
+        }
         if (hasDeviceStrip() && contains(kDeviceStripRect, x, y))
         {
             std::array<DeviceChip, kCards> chips {};

@@ -210,6 +210,51 @@ void drawDualTrackTile(DrawList& dl, const UiContext& ctx, int t, const TrackTil
     if (m.selected || m.focused)
         dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, m.selected ? colour : p.accent, 1.6f, tk::radiusM);
 }
+
+constexpr RectF kShiftBar {16.0f, 560.0f, 1248.0f, 72.0f};
+constexpr RectF kShiftFocusPill {28.0f, 568.0f, 200.0f, 56.0f};
+constexpr RectF shiftActionRect(int slot) noexcept
+{
+    return {244.0f + 256.0f * static_cast<float>(slot), 568.0f, 240.0f, 56.0f};
+}
+static_assert(L::onGrid(kShiftBar));
+static_assert(L::onGrid(kShiftFocusPill));
+static_assert(L::onGrid(shiftActionRect(0)));
+static_assert(L::insideTemplate(BodyTemplate::Full, kShiftBar));
+
+void drawSceneShiftBar(DrawList& dl, const UiContext& ctx, const UiState& state)
+{
+    const auto& p = ctx.palette;
+    dl.fill(kShiftBar, p.surface1, tk::radiusM);
+    dl.stroke(kShiftBar, p.accent, 1.5f, tk::radiusM);
+
+    dl.fill(kShiftFocusPill, p.surface2, tk::radiusS);
+    char label[32];
+    if (state.focusedScene < 0)
+    {
+        const int s1 = std::clamp(state.scene, 1, base::kScenes);
+        std::snprintf(label, sizeof label, "SCENE %02d", s1);
+        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 18.0f, Align::Centre,
+                TextStyleId::Caption, p.text3, "SHIFT ACTION");
+        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 39.0f, Align::Centre,
+                TextStyleId::Label, p.text1, label);
+    }
+    else
+    {
+        const int s1 = std::clamp(state.focusedScene + 1, 1, base::kScenes);
+        const int t1 = std::clamp(state.selectedTrack, 1, kTracks);
+        std::snprintf(label, sizeof label, "R%02d \xE2\x80\xBA T%02d", s1, t1);
+        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 18.0f, Align::Centre,
+                TextStyleId::Caption, p.text3, "SHIFT ACTION");
+        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 39.0f, Align::Centre,
+                TextStyleId::Label, p.accent, label);
+    }
+
+    Button::draw(dl, ctx, shiftActionRect(0), {"COPY", ButtonStyle::Plain});
+    Button::draw(dl, ctx, shiftActionRect(1), {"PASTE", ButtonStyle::Plain});
+    Button::draw(dl, ctx, shiftActionRect(2), {"COPY TO", ButtonStyle::Plain});
+    Button::draw(dl, ctx, shiftActionRect(3), {"DELETE", ButtonStyle::Destructive});
+}
 } // namespace
 
 TrackGrid::TrackGrid(const BodyArgs& a, TrackTileModel::Variant v) noexcept : host_(a.host), variant_(v) {}
@@ -280,6 +325,8 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         draw::vline(dl, 640.0f, L::contentTop + 4.0f, L::contentBottom - 4.0f, ctx.palette.border);
         for (int t = 1; t <= kTracks; ++t)
             drawDualTrackTile(dl, ctx, t, model(t, ctx));
+        if (state.shift)
+            drawSceneShiftBar(dl, ctx, state);
         return;
     }
     for (int t = 1; t <= kTracks; ++t)
@@ -374,6 +421,38 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                     return true;
                 }
             return false;
+        }
+        if (state.shift && contains(kShiftBar, tx, ty))
+        {
+            const int activeScene = std::clamp(state.scene - 1, 0, base::kScenes - 1);
+            const int targetScene =
+                state.focusedScene >= 0 ? std::clamp(state.focusedScene, 0, base::kScenes - 1) : activeScene;
+            const int targetTrack = std::clamp(state.selectedTrack - 1, 0, kTracks - 1);
+            if (contains(shiftActionRect(0), tx, ty))
+            {
+                if (state.focusedScene < 0)
+                {
+                    if (host_->command({"scene.copy", targetScene, 0, 0}))
+                        host_->showToast("Scene copied");
+                }
+                else
+                {
+                    if (host_->command({"track.copy", targetScene, targetTrack, 1}))
+                        host_->showToast("Track copied");
+                }
+            }
+            else if (contains(shiftActionRect(1), tx, ty))
+            {
+                if (state.focusedScene < 0)
+                    host_->command({"scene.paste", targetScene, 0, 0});
+                else
+                    host_->command({"track.paste", targetScene, targetTrack, 1});
+            }
+            else if (contains(shiftActionRect(2), tx, ty))
+                host_->open(state.focusedScene < 0 ? "scene.copyToScene" : "track.copyToTrack");
+            else if (contains(shiftActionRect(3), tx, ty))
+                host_->open(state.focusedScene < 0 ? "confirm.deleteScene" : "confirm.deleteTrack");
+            return true;
         }
         for (int n = 1; n <= base::kScenes; ++n)
             if (contains(L::sceneTileRect(n), tx, ty))

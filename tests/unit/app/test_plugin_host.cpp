@@ -9,6 +9,7 @@
 #include "app/PluginHost.h"
 #include "app/PowerHost.h"
 #include "app/UiRouter.h"
+#include "app/views/Areas.h"
 #include "app/views/track/TrackShared.h"
 #include "base/os/DynLib.h"
 #include "base/os/Paths.h"
@@ -680,5 +681,111 @@ TEST_CASE("PluginHost: a plug-in that leaves its track or FX slot keeps the turn
     REQUIRE(host->fx().live(0, 0));
     CHECK(host->tracks().node(0, 0)->instance().value(1) == Catch::Approx(0.3));
     CHECK(host->fx().node(0, 0)->instance().value(42) == 70.0);
+}
+
+TEST_CASE("PluginHost: snapshotTrackStates and snapshotSceneStates preserve unsaved live CLAP states across copy without disk save",
+          "[app][plugin][snapshot]")
+{
+    FxRig rig;
+    rig.bundle.clear(); // No bundle on disk yet: states must survive purely in memory via held_!
+    rig.bus.setApplyHook([&rig](const edit::ChangeSet& c, const model::Project& p) { rig.engine.sync().apply(c, p); });
+
+    auto p = withPlugin(rig.bus.project(), 0, 0, "test.synth.clap");
+    p = withFxPlugin(*p, 0, 0, 0, "test.stereo"); // FX1 on (S0, T0)
+    p = withFxPlugin(*p, 1, 0, 0, "test.mono");   // FX2 on (S0, T0)
+    p = withFxPlugin(*p, 2, 0, 0, "test.stereo"); // SEND on S0
+    p = withFxPlugin(*p, 3, 0, 0, "test.mono");   // MASTER on S0
+    rig.bus.replaceProject(std::move(p));
+
+    auto host = rig.host();
+    app::AppContext ctx;
+    ctx.bus = &rig.bus;
+    ctx.plugins = host.get();
+    ctx.engine = &rig.engine;
+    app::UiRouter router;
+    app::registerFrameArea(router, ctx);
+
+    std::uint32_t now = 0;
+    const auto pump = [&](int currentScene, int queuedScene = -1)
+    {
+        for (int k = 0; k < 4; ++k)
+        {
+            rig.engine.engine().processBlock();
+            host->frame(now += 16, currentScene, queuedScene);
+        }
+    };
+    pump(0);
+
+    const int fx1Src = engine::fxbank::insertSlot(0, 0);
+    const int fx2Src = engine::fxbank::insertSlot(0, 1);
+    const int sendSlot = engine::fxbank::kSendSlot;
+    const int masterSlot = engine::fxbank::kMasterSlot;
+
+    REQUIRE(host->tracks().live(0, 0));
+    REQUIRE(host->fx().live(0, fx1Src));
+    REQUIRE(host->fx().live(0, fx2Src));
+    REQUIRE(host->fx().live(0, sendSlot));
+    REQUIRE(host->fx().live(0, masterSlot));
+
+    // Modify live parameters on instrument and all FX slots without saving to disk.
+    REQUIRE(host->tracks().node(0, 0)->instance().setValue(1, 0.25));
+    REQUIRE(host->fx().node(0, fx1Src)->instance().setValue(42, 65.0));
+    REQUIRE(host->fx().node(0, fx2Src)->instance().setValue(42, 35.0));
+    REQUIRE(host->fx().node(0, sendSlot)->instance().setValue(42, 82.0));
+    REQUIRE(host->fx().node(0, masterSlot)->instance().setValue(42, 18.0));
+    pump(0);
+    CHECK(rig.slot(0, 0).state.empty());
+    CHECK(rig.fx(0, 0, 0).plugin.state.empty());
+    CHECK_FALSE(fs::exists(rig.bundle));
+
+    // OOB calls are safe no-ops.
+    host->snapshotTrackStates(-1, 0);
+    host->snapshotTrackStates(0, base::kTracks);
+    host->snapshotSceneStates(-1);
+    host->snapshotSceneStates(base::kScenes);
+
+    // track.copyTo: (S0, T0) -> (S1, T3) snapshots track + FX1 + FX2 live states with 0 extra undo steps.
+    const auto undoBefore = rig.bus.history().undoDepth();
+    REQUIRE(router.command({"track.copyTo", 0 * base::kTracks + 0, 1 * base::kTracks + 3, 1}));
+    CHECK(rig.bus.history().undoDepth() == undoBefore + 1);
+
+    const std::string trackStateId = rig.slot(0, 0).state;
+    const std::string fx1StateId = rig.fx(0, 0, 0).plugin.state;
+    const std::string fx2StateId = rig.fx(1, 0, 0).plugin.state;
+    CHECK(trackStateId.rfind("sha256:", 0) == 0);
+    CHECK(fx1StateId.rfind("sha256:", 0) == 0);
+    CHECK(fx2StateId.rfind("sha256:", 0) == 0);
+    CHECK(rig.slot(1, 3).state == trackStateId);
+    CHECK(rig.fx(0, 1, 3).plugin.state == fx1StateId);
+    CHECK(rig.fx(1, 1, 3).plugin.state == fx2StateId);
+
+    // Further live edit on source (S0, T0) before mounting destination must NOT leak into the cloned state.
+    REQUIRE(host->tracks().node(0, 0)->instance().setValue(1, 0.9));
+    REQUIRE(host->fx().node(0, fx1Src)->instance().setValue(42, 99.0));
+    pump(1);
+
+    const int fx1Dst = engine::fxbank::insertSlot(3, 0);
+    const int fx2Dst = engine::fxbank::insertSlot(3, 1);
+    REQUIRE(host->tracks().live(1, 3));
+    REQUIRE(host->fx().live(1, fx1Dst));
+    REQUIRE(host->fx().live(1, fx2Dst));
+    CHECK(host->tracks().node(1, 3)->instance().value(1) == Catch::Approx(0.25));
+    CHECK(host->fx().node(1, fx1Dst)->instance().value(42) == 65.0);
+    CHECK(host->fx().node(1, fx2Dst)->instance().value(42) == 35.0);
+
+    // scene.copyTo: S0 -> S2 snapshots latest (0.9 / 99.0) + SEND (82.0) + MASTER (18.0) without disk save.
+    pump(0);
+    REQUIRE(router.command({"scene.copyTo", 0, 2, 0}));
+    CHECK(rig.fx(2, 2, 0).plugin.state.rfind("sha256:", 0) == 0);
+    CHECK(rig.fx(3, 2, 0).plugin.state.rfind("sha256:", 0) == 0);
+    pump(2);
+    REQUIRE(host->tracks().live(2, 0));
+    REQUIRE(host->fx().live(2, fx1Src));
+    REQUIRE(host->fx().live(2, sendSlot));
+    REQUIRE(host->fx().live(2, masterSlot));
+    CHECK(host->tracks().node(2, 0)->instance().value(1) == Catch::Approx(0.9));
+    CHECK(host->fx().node(2, fx1Src)->instance().value(42) == 99.0);
+    CHECK(host->fx().node(2, sendSlot)->instance().value(42) == 82.0);
+    CHECK(host->fx().node(2, masterSlot)->instance().value(42) == 18.0);
 }
 #endif
