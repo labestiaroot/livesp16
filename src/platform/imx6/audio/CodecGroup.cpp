@@ -346,6 +346,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     mainWasSilent_ = false;
     phonesWasSilent_ = false;
     sendWasSilent_ = false;
+    allOutputsSilent_ = false;
     mainDither_ = {};
     lastCap_.fill(0.0f);
     snd_pcm_prepare(main_->pcm);
@@ -758,10 +759,13 @@ void CodecGroup::run() noexcept
             readCapture(*lineIn_, lineBytes_, 0, 1.0f);
         if (return_)
             readCapture(*return_, returnBytes_, returnInIdx_, options_.returnGain);
-        for (int c = 0; c < format_.outputChannels; ++c)
+        if (! allOutputsSilent_)
         {
-            float* out = const_cast<float*>(buffers_.output(c));
-            std::fill(out, out + frames, 0.0f);
+            for (int c = 0; c < format_.outputChannels; ++c)
+            {
+                float* out = const_cast<float*>(buffers_.output(c));
+                std::fill(out, out + frames, 0.0f);
+            }
         }
         const std::int64_t begin = base::os::monotonicNs();
         callback_->process(buffers_.io(index, begin));
@@ -801,6 +805,7 @@ void CodecGroup::run() noexcept
         {
             mainWasSilent_ = false;
         }
+        allOutputsSilent_ = mainSilent && (! phones_ || phonesWasSilent_) && (! send_ || sendWasSilent_);
         if (! writeMain(logical, mainSilent))
         {
             if (quit_.load(std::memory_order_acquire))

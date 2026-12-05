@@ -312,6 +312,7 @@ private:
     void stepModulation() noexcept;
     void stepMidiOut() noexcept;
     void stepTracks() noexcept;
+    bool canFastIdleTracks(std::uint16_t insertActiveMask, std::uint32_t keepAlive, bool mixerSettling) const noexcept;
     void stepSend() noexcept;
     void stepMaster() noexcept;
     void stepOutputs() noexcept;
@@ -364,6 +365,9 @@ private:
     voice::GlobalVoicePool voicePool_;
     std::array<std::uint8_t, kTracks> idleBlocks_ {};
     std::uint16_t sleepingTracks_ = 0;
+    std::uint16_t lastAudibleMask_ = 0xFFFFu;
+    std::uint16_t lastAudibleRackMask_ = 0xFFFFu;
+    std::uint8_t mixerSettleBlocks_ = 0;
     std::unique_ptr<std::array<fxbank::FxSlotState, kScenes>> fxScenesStore_;
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;
     std::uint16_t installedScenes_ = 0;

@@ -104,6 +104,7 @@ private:
     bool mainWasSilent_ = false;
     bool phonesWasSilent_ = false;
     bool sendWasSilent_ = false;
+    bool allOutputsSilent_ = false;
     io::TpdfDitherState mainDither_ {};
     hal::AudioCallback* callback_ = nullptr;
 

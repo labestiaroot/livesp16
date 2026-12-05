@@ -97,7 +97,9 @@ std::optional<float> SysfsSensors::socTemperatureC()
     const auto milli = readNumber(temperatureFile_);
     if (! milli)
         return std::nullopt;
-    return static_cast<float>(*milli) / 1000.0f;
+    if (*milli >= 1000 || *milli <= -1000)
+        return static_cast<float>(*milli) / 1000.0f;
+    return static_cast<float>(*milli);
 }
 
 std::optional<float> SysfsSensors::cpuFrequencyMHz(int core)

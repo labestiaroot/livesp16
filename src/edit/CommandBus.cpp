@@ -27,6 +27,7 @@ std::unique_ptr<model::Project> CommandBus::replaceProject(std::unique_ptr<model
     group_.reset();
     auto old = std::exchange(project_, project ? std::move(project) : model::newProject());
     ++generation_;
+    ++revision_;
     history_.clear();
     history_.touch();
     history_.markClean();
@@ -40,6 +41,7 @@ std::unique_ptr<model::Project> CommandBus::replaceProject(std::unique_ptr<model
 std::unique_ptr<Command> CommandBus::run(Command& cmd)
 {
     auto inverse = applyAndInvert(cmd, *project_);
+    ++revision_;
     scratch_.clear();
     cmd.collectChanges(scratch_);
     publish(scratch_);

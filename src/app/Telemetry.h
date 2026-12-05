@@ -41,13 +41,18 @@ inline std::uint64_t readRssKb() noexcept
     return (rssPages * static_cast<std::uint64_t>(pageBytes)) / 1024u;
 }
 
+inline double normalizeSocTempC(long long raw) noexcept
+{
+    return (raw >= 1000 || raw <= -1000) ? static_cast<double>(raw) / 1000.0 : static_cast<double>(raw);
+}
+
 inline double readSocTempC() noexcept
 {
     std::ifstream in("/sys/class/thermal/thermal_zone0/temp");
-    long milliC = 0;
-    if (! (in >> milliC))
+    long long raw = 0;
+    if (! (in >> raw))
         return -1.0;
-    return static_cast<double>(milliC) / 1000.0;
+    return normalizeSocTempC(raw);
 }
 
 inline bool writeTelemetryJson(const std::filesystem::path& path, const TelemetrySnapshot& s) noexcept
