@@ -9,7 +9,9 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
 #include "gui/core/Touch.h"
+#include "gui/screens/sequence/SequenceView.h"
 #include "model/Project.h"
+#include "platform/shared/display/MemorySurface.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -86,7 +88,8 @@ TEST_CASE("surface in the app: pads navigate SceneView -> TrackView, select/mute
     CHECK(r.gui.shell().state().selectedTrack == 6);
     r.tap(Control::PadModeMute);
     r.tap(Control::Pad2);
-    CHECK(r.bus.project().scenes[0].tracks[1].mute);
+    CHECK(r.bus.project().scenes[3].tracks[1].mute);
+    CHECK_FALSE(r.bus.project().scenes[0].tracks[1].mute);
     CHECK(r.frame()); // input since the last frame: GuiHost draws
     CHECK_FALSE(r.frame());
     CHECK(r.gui.shell().state().padMuteView == gui::UiState::PadMuteView::Mute);
@@ -336,11 +339,12 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == -1);
 
-    // PadMode::Mute in SceneView mutes without navigating to TrackView.
+    // PadMode::Mute in SceneView mutes without navigating to TrackView (active scene is Scene 3 from Pad3 focus above).
     tap(Control::PadModeMute);
     tap(Control::Pad4);
     CHECK(gui.shell().current().id == "home");
-    CHECK(bus.project().scenes[0].tracks[3].mute);
+    CHECK(bus.project().scenes[2].tracks[3].mute);
+    CHECK_FALSE(bus.project().scenes[0].tracks[3].mute);
     tap(Control::PadModeMute);
 
     // 3. HOME opens Mixer v2 (Layer 1 Racks) and toggles Layer 1 <-> Layer 2 (Tracks); Hold SCENE+PAD stays in Mixer.
@@ -366,16 +370,285 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     for (const auto& n : engine.engine().router().blockEvents())
         CHECK(n.kind != engine::notes::NoteKind::On);
 
-    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume, fx.toggleBypass, scene.launchQuantize.
+    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume (on focusedScene = 1), fx.toggleBypass, scene.launchQuantize.
     REQUIRE(gui.router().command({"rack.toggleMute", 1}));
-    CHECK(bus.project().scenes[0].rackBuses[1].mute);
+    CHECK(bus.project().scenes[1].rackBuses[1].mute);
+    CHECK_FALSE(bus.project().scenes[0].rackBuses[1].mute);
     REQUIRE(gui.router().command({"rack.toggleSolo", 1}));
-    CHECK(bus.project().scenes[0].rackBuses[1].solo);
+    CHECK(bus.project().scenes[1].rackBuses[1].solo);
+    CHECK_FALSE(bus.project().scenes[0].rackBuses[1].solo);
     REQUIRE(gui.router().command({"rack.setVolume", 1, 88}));
-    CHECK(bus.project().scenes[0].rackBuses[1].volume == 88);
+    CHECK(bus.project().scenes[1].rackBuses[1].volume == 88);
+    CHECK(bus.project().scenes[0].rackBuses[1].volume == 100);
     REQUIRE(gui.router().command({"fx.toggleBypass", 0, 0, 2}));
     CHECK(bus.project().scenes[0].tracks[2].insertFx[0].bypass);
     REQUIRE(gui.router().command({"scene.launchQuantize", 2}));
     CHECK(bus.project().settings.patternQuantize == model::QuantizeUnit::Beat);
     CHECK(gui.shell().state().sceneLaunchQuantize == 2);
+}
+
+TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad, and tile tap drives TrackView, st.scene (stopped), and track/rack commands",
+          "[app][twl03][bug1]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&engine](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+    {
+        auto proj = std::make_unique<model::Project>();
+        proj->scenes[4].patterns[0].length = 12;
+        proj->scenes[4].patterns[0].cells[2][0].trig = model::Trig::Full;
+        proj->scenes[6].patterns[0].length = 20;
+        proj->scenes[6].patterns[0].cells[4][1].trig = model::Trig::Full;
+        proj->scenes[8].patterns[0].length = 24;
+        proj->scenes[8].patterns[0].cells[1][2].trig = model::Trig::Full;
+        bus.replaceProject(std::move(proj));
+    }
+    app::GuiHost gui(bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas");
+    platform::shared::MemorySurface surface({1280, 768});
+    double now = 1000.0;
+
+    const auto ev = [&](Kind k, Control c, int v = 100) {
+        hal::ControlEvent e;
+        e.kind = k;
+        e.control = c;
+        e.value = static_cast<std::int16_t>(v);
+        e.source = hal::kSourceKeyboard;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto tap = [&](Control c) {
+        ev(Kind::Press, c);
+        ev(Kind::Release, c, 0);
+    };
+    const auto touchRect = [&](const gui::RectF& r) {
+        hal::ControlEvent e;
+        e.kind = Kind::Touch;
+        e.control = Control::Screen;
+        e.x = static_cast<std::int16_t>(std::lround((r.x + r.w / 2) / gui::touch::kToCanvas));
+        e.y = static_cast<std::int16_t>(std::lround((r.y + r.h / 2) / gui::touch::kToCanvas));
+        e.value = gui::touch::kDown;
+        gui.control(e, now);
+        e.value = gui::touch::kUp;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto drainAudio = [&](int blocks = 1) {
+        std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        hal::AudioIO io;
+        io.outputs = ptrs;
+        io.frames = engine::kBlockFrames;
+        for (int i = 0; i < blocks; ++i)
+            engine.process(io);
+    };
+    const auto frame = [&] {
+        drainAudio(1);
+        gui.frame(surface, now);
+        now += 20.0;
+    };
+
+    frame();
+    REQUIRE(gui.shell().current().id == "home");
+    REQUIRE(gui.shell().state().focusedScene == -1);
+    REQUIRE(gui.shell().state().scene == 1);
+
+    // 1. Pad5 -> Pad3: focuses Scene 5 (idx 4), updates st.scene while stopped, opens TrackView (R05 > T03).
+    tap(Control::Pad5);
+    frame();
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().focusedScene == 4);
+    CHECK(gui.shell().state().scene == 5);
+    CHECK(bus.project().settings.currentScene == 4);
+
+    tap(Control::Pad3);
+    frame();
+    CHECK(gui.shell().current().id == "track.menu");
+    CHECK(gui.shell().state().focusedScene == 4);
+    CHECK(gui.shell().state().selectedTrack == 3);
+    CHECK(gui.shell().state().trackScope() == ((4 << 4) | 2));
+    {
+        const auto* seq = static_cast<const gui::screens::SequenceView*>(gui.router().view("sequence"));
+        REQUIRE(seq != nullptr);
+        CHECK(seq->length == 12);
+        CHECK(seq->cells[0].kind == gui::StepKind::Full);
+        CHECK(seq->cells[1].kind == gui::StepKind::Empty);
+    }
+    REQUIRE(gui.router().command({"track.toggleMute", 2}));
+    REQUIRE(gui.router().command({"rack.toggleMute", 1}));
+    REQUIRE(gui.router().command({"rack.setVolume", 1, 77}));
+    CHECK(bus.project().scenes[4].tracks[2].mute);
+    CHECK(bus.project().scenes[4].rackBuses[1].mute);
+    CHECK(bus.project().scenes[4].rackBuses[1].volume == 77);
+    CHECK_FALSE(bus.project().scenes[0].tracks[2].mute);
+    CHECK_FALSE(bus.project().scenes[0].rackBuses[1].mute);
+    CHECK(bus.project().scenes[0].rackBuses[1].volume == 100);
+
+    tap(Control::Back);
+    tap(Control::Back);
+    frame();
+    REQUIRE(gui.shell().current().id == "home");
+    REQUIRE(gui.shell().state().focusedScene == -1);
+
+    // 2. Hold SCENE + Pad7 -> Pad5: focuses Scene 7 (idx 6), opens TrackView (R07 > T05), updates Shared::scene() & commands.
+    ev(Kind::Press, Control::Scene);
+    tap(Control::Pad7);
+    tap(Control::Pad5);
+    ev(Kind::Release, Control::Scene, 0);
+    frame();
+    CHECK(gui.shell().current().id == "track.menu");
+    CHECK(gui.shell().state().focusedScene == 6);
+    CHECK(gui.shell().state().selectedTrack == 5);
+    CHECK(gui.shell().state().scene == 7);
+    CHECK(gui.shell().state().trackScope() == ((6 << 4) | 4));
+    {
+        const auto* seq = static_cast<const gui::screens::SequenceView*>(gui.router().view("sequence"));
+        REQUIRE(seq != nullptr);
+        CHECK(seq->length == 20);
+        CHECK(seq->cells[1].kind == gui::StepKind::Full);
+        CHECK(seq->cells[0].kind == gui::StepKind::Empty);
+    }
+    REQUIRE(gui.router().command({"track.toggleSolo", 4}));
+    REQUIRE(gui.router().command({"rack.toggleSolo", 2}));
+    CHECK(bus.project().scenes[6].tracks[4].solo);
+    CHECK(bus.project().scenes[6].rackBuses[2].solo);
+    CHECK_FALSE(bus.project().scenes[0].tracks[4].solo);
+    CHECK_FALSE(bus.project().scenes[0].rackBuses[2].solo);
+
+    tap(Control::Back);
+    tap(Control::Back);
+    frame();
+    REQUIRE(gui.shell().current().id == "home");
+    REQUIRE(gui.shell().state().focusedScene == -1);
+
+    // 3. Tap on Scene 9 tile (idx 8) + tap on Track 2 tile: updates focusedScene, st.scene, and TrackView Shared::scene().
+    touchRect(gui::layout::sceneTileRect(9));
+    frame();
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().focusedScene == 8);
+    CHECK(gui.shell().state().scene == 9);
+
+    touchRect(gui::layout::dualTrackTileRect(2));
+    frame();
+    CHECK(gui.shell().current().id == "track.menu");
+    CHECK(gui.shell().state().focusedScene == 8);
+    CHECK(gui.shell().state().selectedTrack == 2);
+    CHECK(gui.shell().state().trackScope() == ((8 << 4) | 1));
+    {
+        const auto* seq = static_cast<const gui::screens::SequenceView*>(gui.router().view("sequence"));
+        REQUIRE(seq != nullptr);
+        CHECK(seq->length == 24);
+        CHECK(seq->cells[2].kind == gui::StepKind::Full);
+    }
+    REQUIRE(gui.router().command({"track.toggleMute", 1}));
+    CHECK(bus.project().scenes[8].tracks[1].mute);
+    CHECK_FALSE(bus.project().scenes[0].tracks[1].mute);
+}
+
+TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/patterns/devices without interrupting audio or changing playing st.scene",
+          "[app][twl03][bug1][playing]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&engine](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+    {
+        auto proj = std::make_unique<model::Project>();
+        proj->settings.patternScope = model::PatternScope::Track;
+        proj->settings.patternQuantize = model::QuantizeUnit::Off;
+        proj->scenes[2].name = "FOCUS_S3";
+        proj->scenes[2].tracks[0].type = model::TrackType::Plugin;
+        proj->scenes[2].tracks[0].name = "S3_SYNTH";
+        proj->scenes[2].tracks[0].rackBus = 0;
+        proj->scenes[2].tracks[0].plugin.id = "org.test.synth";
+        proj->scenes[2].tracks[0].plugin.bypass = false;
+        proj->scenes[2].tracks[0].insertFx[0].type = model::EffectType::Reverb;
+        proj->scenes[2].tracks[0].insertFx[0].bypass = false;
+        proj->scenes[2].trackPatterns[0] = 3; // P04
+        proj->scenes[2].patterns[3].length = 12;
+        proj->scenes[2].patterns[3].cells[0][1].trig = model::Trig::Full;
+        proj->scenes[2].sendFx.type = model::EffectType::SendDelay;
+        proj->scenes[2].sendFx.bypass = false;
+        proj->scenes[2].rackBuses[0].deviceChain[0].type = model::EffectType::Compressor;
+        proj->scenes[2].rackBuses[0].deviceChain[0].bypass = false;
+        bus.replaceProject(std::move(proj));
+    }
+    app::GuiHost gui(bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas");
+    platform::shared::MemorySurface surface({1280, 768});
+    double now = 1000.0;
+
+    const auto ev = [&](Kind k, Control c, int v = 100) {
+        hal::ControlEvent e;
+        e.kind = k;
+        e.control = c;
+        e.value = static_cast<std::int16_t>(v);
+        e.source = hal::kSourceKeyboard;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto tap = [&](Control c) {
+        ev(Kind::Press, c);
+        ev(Kind::Release, c, 0);
+    };
+    const auto drainAudio = [&](int blocks = 2) {
+        std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        hal::AudioIO io;
+        io.outputs = ptrs;
+        io.frames = engine::kBlockFrames;
+        for (int i = 0; i < blocks; ++i)
+            engine.process(io);
+    };
+    const auto frame = [&] {
+        gui.frame(surface, now);
+        now += 20.0;
+    };
+
+    // Start transport playing on Scene 1 (index 0).
+    frame();
+    tap(Control::Play);
+    drainAudio(3);
+    frame();
+    REQUIRE(engine.feed().playing);
+    REQUIRE(engine.feed().scene == 0);
+    REQUIRE(gui.shell().state().playing);
+    REQUIRE(gui.shell().state().scene == 1);
+    REQUIRE(gui.shell().state().activeDeviceCount == 0);
+
+    // Focus Scene 3 (index 2) while playing: must NOT stop audio, must NOT queue scene launch, must keep st.scene == 1.
+    tap(Control::Pad3);
+    drainAudio(4);
+    frame();
+    CHECK(engine.feed().playing);
+    CHECK(engine.feed().scene == 0);
+    CHECK(engine.feed().pendingScene == -1);
+    CHECK(gui.shell().state().playing);
+    CHECK(gui.shell().state().scene == 1);
+    CHECK(gui.shell().state().focusedScene == 2);
+
+    // Right-hand TrackTiles, patterns, and devices reflect Scene 3.
+    CHECK(gui.shell().state().tracks[0].typeBadge == "PLUG");
+    CHECK(gui.shell().state().tracks[0].name == "S3_SYNTH");
+    CHECK(gui.shell().state().tracks[0].activePattern == 4);
+    CHECK(gui.shell().state().tracks[0].deviceCount == 2);
+    CHECK(gui.shell().state().activeDeviceCount == 4);
+
+    // Entering TrackView on Scene 3 while playing keeps audio running on Scene 1 and TrackView on Scene 3.
+    tap(Control::Pad1);
+    drainAudio(2);
+    frame();
+    CHECK(gui.shell().current().id == "track.menu");
+    CHECK(engine.feed().playing);
+    CHECK(engine.feed().scene == 0);
+    CHECK(gui.shell().state().scene == 1);
+    CHECK(gui.shell().state().focusedScene == 2);
+    CHECK(gui.shell().state().trackScope() == ((2 << 4) | 0));
+
+    // Explicitly launching Scene 3 via Hold SCENE + Step3 switches the playing engine and top bar st.scene to 3.
+    ev(Kind::Press, Control::Scene);
+    tap(Control::Step3);
+    ev(Kind::Release, Control::Scene, 0);
+    drainAudio(4);
+    frame();
+    CHECK(engine.feed().playing);
+    CHECK(engine.feed().scene == 2);
+    CHECK(gui.shell().state().scene == 3);
 }

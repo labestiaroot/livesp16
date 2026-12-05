@@ -214,3 +214,148 @@ TEST_CASE("snapshot.home: SceneView SHIFT contextual bar State 0 (SCENE) vs Stat
     CHECK_FALSE(has("SHIFT ACTION"));
     CHECK(snapshot::compare(baseline, snapshot::render(dl, 1280, 768), "home-nonshift-restored").same());
 }
+
+TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView State 0 (Global) vs State 1 (Focused)",
+          "[snapshot][bug2]")
+{
+    std::vector<std::string> sent;
+    gui::ScreenRegistry screens;
+    gui::BodyRegistry bodies;
+    gui::PopupRegistry popups;
+    snapshot::TableSource values;
+    gui::screens::registerAll(screens, bodies);
+    gui::screens::registerPopups(popups);
+
+    gui::ShellConfig cfg;
+    cfg.screens = &screens;
+    cfg.bodies = &bodies;
+    cfg.popups = &popups;
+    cfg.values = &values;
+    cfg.measure = &snapshot::measure;
+    cfg.commands = [&sent](const gui::UiCommand& c) {
+        sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
+                       std::to_string(c.c));
+        return true;
+    };
+
+    gui::Shell shell(std::move(cfg));
+    snapshot::homeTracks(shell.state());
+    shell.state().scene = 1;
+    shell.state().selectedTrack = 1;
+    shell.state().focusedScene = -1;
+
+    double now = 10000.0;
+    gui::DrawList dl;
+    const auto settle = [&] {
+        for (int i = 0; i < 2; ++i)
+        {
+            now += 1000.0;
+            dl.clear();
+            shell.frame(dl, now);
+        }
+    };
+    const auto turnSelector = [&](int delta) {
+        hal::ControlEvent e;
+        e.kind = hal::ControlEvent::Kind::Turn;
+        e.control = hal::Control::Selector;
+        e.value = static_cast<std::int16_t>(delta);
+        shell.dispatch(e, now);
+        now += 10.0;
+    };
+    const auto pushSelector = [&] {
+        hal::ControlEvent e;
+        e.kind = hal::ControlEvent::Kind::Press;
+        e.control = hal::Control::SelectorPush;
+        e.value = 127;
+        shell.dispatch(e, now);
+        now += 10.0;
+    };
+
+    settle();
+    const auto baseline = snapshot::render(dl, 1280, 768);
+
+    // State 0 (Global, focusedScene == -1): Selector turn cycles scene.selectGlobal with 0 <-> 15 wrap,
+    // visually highlights the cursored tile in the left 4x4 matrix, and does NOT enter State 1 or track.menu.
+    turnSelector(1);
+    CHECK(shell.current().id == "home");
+    CHECK(shell.state().focusedScene == -1);
+    REQUIRE(sent.size() == 1);
+    CHECK(sent.back() == "scene.selectGlobal 1 0 0");
+    settle();
+    const auto imgCursor1 = snapshot::render(dl, 1280, 768);
+    const auto diff1 = snapshot::compare(baseline, imgCursor1, "home-global-cursor-1");
+    CHECK(diff1.differing > 0);
+    CHECK(diff1.y0 >= 152);
+    CHECK(diff1.x1 < 640);
+
+    turnSelector(-2); // wraps 1 -> 0 -> 15
+    CHECK(shell.current().id == "home");
+    CHECK(shell.state().focusedScene == -1);
+    REQUIRE(sent.size() == 2);
+    CHECK(sent.back() == "scene.selectGlobal 15 0 0");
+    settle();
+    const auto imgCursor15 = snapshot::render(dl, 1280, 768);
+    const auto diff15 = snapshot::compare(baseline, imgCursor15, "home-global-cursor-15");
+    CHECK(diff15.differing > 0);
+    CHECK(diff15.y0 >= 151); // 2 lpx stroke centered at contentTop+0.8 (152.8) reaches y=151
+    CHECK(diff15.x1 < 640);
+    CHECK(snapshot::compare(imgCursor1, imgCursor15, "home-global-cursor-1-vs-15").differing > 0);
+
+    turnSelector(1); // wraps 15 -> 0
+    CHECK(shell.state().focusedScene == -1);
+    REQUIRE(sent.size() == 3);
+    CHECK(sent.back() == "scene.selectGlobal 0 0 0");
+
+    turnSelector(3); // cursor at Scene 4 (index 3)
+    CHECK(shell.state().focusedScene == -1);
+    REQUIRE(sent.size() == 4);
+    CHECK(sent.back() == "scene.selectGlobal 3 0 0");
+
+    // SelectorPush in State 0 enters State 1 (focusedScene == target, scene.focus) without opening track.menu.
+    pushSelector();
+    CHECK(shell.current().id == "home");
+    CHECK(shell.state().focusedScene == 3);
+    REQUIRE(sent.size() == 5);
+    CHECK(sent.back() == "scene.focus 3 0 0");
+    settle();
+
+    // State 1 (focusedScene >= 0): Selector cycles selectedTrack 1..16 with wrap.
+    turnSelector(-1);
+    CHECK(shell.state().selectedTrack == 16);
+    CHECK(shell.state().focusedScene == 3);
+    turnSelector(1);
+    CHECK(shell.state().selectedTrack == 1);
+    turnSelector(4);
+    CHECK(shell.state().selectedTrack == 5);
+    CHECK(shell.current().id == "home");
+
+    // State 1 + SHIFT: Selector cycles focusedScene 0..15 with wrap.
+    shell.state().shift = true;
+    turnSelector(-4); // wraps 3 -> 15
+    CHECK(shell.state().focusedScene == 15);
+    CHECK(sent.back() == "scene.focus 15 0 0");
+    CHECK(shell.state().selectedTrack == 5);
+    turnSelector(1); // wraps 15 -> 0
+    CHECK(shell.state().focusedScene == 0);
+    CHECK(sent.back() == "scene.focus 0 0 0");
+    turnSelector(2);
+    CHECK(shell.state().focusedScene == 2);
+    CHECK(sent.back() == "scene.focus 2 0 0");
+    shell.state().shift = false;
+
+    // SelectorPush in State 1 opens track.menu; SHIFT + SelectorPush opens track.browse (Sample track).
+    pushSelector();
+    CHECK(shell.current().id == "track.menu");
+    CHECK(shell.state().focusedScene == 2);
+    CHECK(shell.state().selectedTrack == 5);
+
+    shell.back();
+    settle();
+    REQUIRE(shell.current().id == "home");
+    REQUIRE(shell.state().focusedScene == 2);
+
+    shell.state().shift = true;
+    pushSelector();
+    shell.state().shift = false;
+    CHECK(shell.current().id == "track.browse");
+}

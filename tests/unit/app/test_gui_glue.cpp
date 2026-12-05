@@ -395,6 +395,139 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK(st.tracks[1].typeBadge == "SMPL");
 }
 
+TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain count while keeping playing st.scene and invalidating UiSyncCache",
+          "[app][uisync][cache][bug1]")
+{
+    edit::CommandBus bus;
+    {
+        auto proj = std::make_unique<model::Project>();
+        proj->settings.patternScope = model::PatternScope::Track;
+        proj->scenes[0].name = "PLAYING_S1";
+        proj->scenes[0].tracks[0].mute = true;
+
+        // Scene 3 (index 2): distinct THRU + 1 active device for focusedScene switch verification.
+        proj->scenes[2].tracks[0].type = model::TrackType::Thru;
+        proj->scenes[2].tracks[0].name = "F3_THRU";
+        proj->scenes[2].sendFx.type = model::EffectType::Reverb;
+        proj->scenes[2].sendFx.bypass = false;
+
+        // Scene 4 (index 3): full 16-track state + DeviceChain slots across track, send, master, and rack buses (total 8 active).
+        auto& s3 = proj->scenes[3];
+        s3.name = "FOCUS_S4";
+        s3.tracks[0].type = model::TrackType::Plugin;
+        s3.tracks[0].name = "F4_PLUG";
+        s3.tracks[0].rackBus = 0;
+        s3.tracks[0].plugin.id = "org.test.p";
+        s3.tracks[0].plugin.bypass = false;                                  // +1
+        s3.tracks[0].insertFx[0].type = model::EffectType::Reverb;           // +1
+        s3.tracks[0].insertFx[0].bypass = false;
+        s3.tracks[0].insertFx[1].type = model::EffectType::Distortion;       // bypassed -> +0
+        s3.tracks[0].insertFx[1].bypass = true;
+        s3.tracks[0].extraInsertFx[0].type = model::EffectType::Compressor;  // +1
+        s3.tracks[0].extraInsertFx[0].bypass = false;
+
+        s3.tracks[1].type = model::TrackType::Midi;
+        s3.tracks[1].name = "F4_MIDI";
+        s3.tracks[1].solo = true;
+        s3.tracks[1].rackBus = 1;
+
+        for (int t = 0; t < base::kTracks; ++t)
+            s3.trackPatterns[static_cast<std::size_t>(t)] = static_cast<std::uint8_t>(t);
+        s3.tracks[15].type = model::TrackType::As1;
+        s3.tracks[15].name = "F4_T16";
+
+        s3.sendChainSlot(0).type = model::EffectType::SendDelay; // +1
+        s3.sendChainSlot(0).bypass = false;
+        s3.sendChainSlot(1).type = model::EffectType::Chorus;    // +1
+        s3.sendChainSlot(1).bypass = false;
+        s3.masterChainSlot(0).type = model::EffectType::Compressor; // +1
+        s3.masterChainSlot(0).bypass = false;
+        s3.masterChainSlot(1).type = model::EffectType::Phaser;     // bypassed -> +0
+        s3.masterChainSlot(1).bypass = true;
+        s3.rackBuses[0].chainSlot(0).type = model::EffectType::ParametricEq2; // +1
+        s3.rackBuses[0].chainSlot(0).bypass = false;
+        s3.rackBuses[2].chainSlot(0).type = model::EffectType::LoFi;          // +1
+        s3.rackBuses[2].chainSlot(0).bypass = false;
+
+        bus.replaceProject(std::move(proj));
+    }
+
+    engine::UiFeed feed {};
+    feed.scene = 0;
+    feed.pattern = 0;
+    feed.bpm = 120.0f;
+    feed.playing = true;
+
+    gui::UiState st;
+    app::UiSyncCache cache;
+    const std::uint64_t rev = bus.revision();
+
+    // Global (focusedScene == -1): displays playing Scene 1 (index 0).
+    st.focusedScene = -1;
+    app::fillUiState(st, bus.project(), &feed, nullptr, &cache, rev);
+    REQUIRE(cache.valid);
+    CHECK(cache.scene == 0);
+    CHECK(st.scene == 1);
+    CHECK(st.tracks[0].typeBadge == "SMPL");
+    CHECK(st.tracks[0].muted);
+    CHECK(st.activeDeviceCount == 0);
+
+    // Focus Scene 4 (index 3) while feed.scene == 0: st.scene stays 1, tracks[0..15] & activeDeviceCount reflect scenes[3].
+    st.focusedScene = 3;
+    app::fillUiState(st, bus.project(), &feed, nullptr, &cache, rev);
+    CHECK(cache.scene == 3);
+    CHECK(st.scene == 1);
+    CHECK(st.tracks[0].typeBadge == "PLUG");
+    CHECK(st.tracks[0].name == "F4_PLUG");
+    CHECK(st.tracks[0].muted); // track 1 is soloed in scenes[3], muting all non-solo tracks
+    CHECK(st.tracks[0].deviceCount == 3);
+    CHECK(st.tracks[1].typeBadge == "MIDI");
+    CHECK(st.tracks[1].name == "F4_MIDI");
+    CHECK(st.tracks[1].soloed);
+    CHECK(st.tracks[15].typeBadge == "AS-1");
+    CHECK(st.tracks[15].name == "F4_T16");
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        const auto ti = static_cast<std::size_t>(t);
+        CHECK(st.tracks[ti].activePattern == t + 1);
+        if (t != 1)
+        {
+            CHECK(st.tracks[ti].muted); // track 1 is soloed in scenes[3], muting all non-solo tracks
+            CHECK_FALSE(st.tracks[ti].soloed);
+        }
+    }
+    CHECK(st.racks[0].deviceCount == 4);
+    CHECK(st.racks[2].deviceCount == 1);
+    CHECK(st.activeDeviceCount == 8);
+
+    // Unchanged focusedScene hits UiSyncCache.
+    {
+        model::Project staleProbe = bus.project();
+        staleProbe.scenes[3].tracks[0].name = "CACHE_SHOULD_HOLD";
+        app::fillUiState(st, staleProbe, &feed, nullptr, &cache, rev);
+    }
+    CHECK(st.tracks[0].name == "F4_PLUG");
+
+    // Changing focusedScene to 2 (Scene 3) invalidates UiSyncCache at the same projectRevision and feed.scene == 0.
+    st.focusedScene = 2;
+    app::fillUiState(st, bus.project(), &feed, nullptr, &cache, rev);
+    CHECK(cache.scene == 2);
+    CHECK(st.scene == 1);
+    CHECK(st.tracks[0].typeBadge == "THRU");
+    CHECK(st.tracks[0].name == "F3_THRU");
+    CHECK(st.tracks[0].activePattern == 1);
+    CHECK(st.activeDeviceCount == 1);
+
+    // Clearing focusedScene (-1) invalidates UiSyncCache back to playing feed.scene (0).
+    st.focusedScene = -1;
+    app::fillUiState(st, bus.project(), &feed, nullptr, &cache, rev);
+    CHECK(cache.scene == 0);
+    CHECK(st.scene == 1);
+    CHECK(st.tracks[0].typeBadge == "SMPL");
+    CHECK(st.tracks[0].muted);
+    CHECK(st.activeDeviceCount == 0);
+}
+
 TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home and Meter screens", "[app][gui][idle]")
 {
     app::EngineHost engine(2, 0, 44100.0);
