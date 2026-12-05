@@ -248,7 +248,7 @@ private:
         if (m.frames > 0 && ! view_.empty())
         {
             const int t = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
-            const int sc = (host_->state().scene - 1) & (base::kScenes - 1);
+            const int sc = host_->state().activeScene();
             for (int i = 0; i < kEditCount; ++i)
             {
                 const auto& r = editRects_[static_cast<std::size_t>(i)];

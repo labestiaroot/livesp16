@@ -30,12 +30,14 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
                  std::uint64_t projectRevision) noexcept
 {
-    const int current = feed != nullptr ? feed->scene : (p.settings.currentScene & (base::kScenes - 1));
-    st.scene = current + 1;
+    const int playingScene =
+        feed != nullptr ? (feed->scene & (base::kScenes - 1)) : (p.settings.currentScene & (base::kScenes - 1));
+    st.scene = playingScene + 1;
     st.pattern = (feed != nullptr ? feed->pattern : (p.settings.currentPattern & (base::kPatterns - 1))) + 1;
     st.patternScope = std::clamp(static_cast<int>(p.settings.patternScope), 0, 2);
     st.sceneLaunchQuantize = std::clamp(static_cast<int>(p.settings.patternQuantize), 0, 4);
-    const auto& scene = p.scenes[static_cast<std::size_t>(current)];
+    const int viewScene = (st.focusedScene >= 0 && st.focusedScene < base::kScenes) ? st.focusedScene : playingScene;
+    const auto& scene = p.scenes[static_cast<std::size_t>(viewScene)];
 
     const bool revChanged = cache != nullptr && (! cache->valid || cache->projectRevision != projectRevision);
     if (revChanged)
@@ -44,7 +46,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             cache->sceneHasContent[static_cast<std::size_t>(r)] = domain::scenes::hasContent(p, r);
     }
     const bool staticChanged =
-        cache == nullptr || revChanged || cache->scene != current || cache->inputs != inputs;
+        cache == nullptr || revChanged || cache->scene != viewScene || cache->inputs != inputs;
 
     if (staticChanged)
     {
@@ -60,12 +62,15 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             s.muted = x.mute || (anySolo && ! x.solo);
             s.soloed = x.solo;
             s.missing = false;
-            s.activePattern = p.effectivePattern(current, t) + 1;
+            s.activePattern = p.effectivePattern(viewScene, t) + 1;
             s.rackBus = (x.rackBus >= 0 && x.rackBus < base::kRackBuses) ? static_cast<int>(x.rackBus) : -1;
             int devs = 0;
-            for (const auto& fx : x.insertFx)
+            for (int u = 0; u < x.chainSlotCount(); ++u)
+            {
+                const auto& fx = x.chainSlot(u);
                 if (fx.type != model::EffectType::Off && ! fx.bypass)
                     ++devs;
+            }
             if (x.type == model::TrackType::Plugin && ! x.plugin.id.empty() && ! x.plugin.bypass)
                 ++devs;
             s.deviceCount = devs;
@@ -89,11 +94,18 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             s.stretchBadge = kStretch[static_cast<std::size_t>(x.playback.stretch) % std::size(kStretch)];
             s.loopGlyph = x.playback.loop ? kLoop : kOneShot;
         }
-        if (scene.sendFx.type != model::EffectType::Off && ! scene.sendFx.bypass)
-            ++totalDevices;
-        if (scene.masterFx.type != model::EffectType::Off && ! scene.masterFx.bypass)
-            ++totalDevices;
-        st.activeDeviceCount = totalDevices;
+        for (int u = 0; u < scene.sendChainCount(); ++u)
+        {
+            const auto& fx = scene.sendChainSlot(u);
+            if (fx.type != model::EffectType::Off && ! fx.bypass)
+                ++totalDevices;
+        }
+        for (int u = 0; u < scene.masterChainCount(); ++u)
+        {
+            const auto& fx = scene.masterChainSlot(u);
+            if (fx.type != model::EffectType::Off && ! fx.bypass)
+                ++totalDevices;
+        }
 
         for (int r = 0; r < base::kRackBuses; ++r)
         {
@@ -118,11 +130,21 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
                     rackDevs += st.tracks[ti].deviceCount;
                 }
             }
+            for (int u = 0; u < rb.chainSlotCount(); ++u)
+            {
+                const auto& fx = rb.chainSlot(u);
+                if (fx.type != model::EffectType::Off && ! fx.bypass)
+                {
+                    ++rackDevs;
+                    ++totalDevices;
+                }
+            }
             rack.assignedTrackCount = assigned;
             rack.deviceCount = rackDevs;
             const bool scContent = cache != nullptr ? cache->sceneHasContent[ri] : domain::scenes::hasContent(p, r);
             rack.hasContent = assigned > 0 || ! rb.name.empty() || scContent;
         }
+        st.activeDeviceCount = totalDevices;
     }
     else
     {
@@ -165,7 +187,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     if (cache != nullptr)
     {
         cache->projectRevision = projectRevision;
-        cache->scene = current;
+        cache->scene = viewScene;
         cache->inputs = inputs;
         cache->valid = true;
     }

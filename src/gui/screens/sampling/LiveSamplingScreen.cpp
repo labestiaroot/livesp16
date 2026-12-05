@@ -63,7 +63,7 @@ public:
     }
     RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
 
-    int scene() const noexcept { return (host_->state().scene - 1) & (base::kTracks - 1); }
+    int scene() const noexcept { return host_->state().activeScene(); }
     int track0() const noexcept { return (host_->state().selectedTrack - 1) & (base::kTracks - 1); }
     int target() const { return static_cast<int>(std::lround(settings_.get(kLiveTrack))) & (base::kTracks - 1); }
     const base::capture::CaptureHub* hub() const noexcept

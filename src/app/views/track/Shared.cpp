@@ -32,7 +32,8 @@ const dsp::SampleBuffer* Shared::buffer(int track) const noexcept
 int Shared::scene() const noexcept
 {
     if (const auto* st = ctx.state())
-        return (st->scene - 1) & (base::kScenes - 1);
+        return st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
+                                     : ((st->scene - 1) & (base::kScenes - 1));
     return project().settings.currentScene & (base::kScenes - 1);
 }
 

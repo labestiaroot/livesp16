@@ -220,7 +220,10 @@ private:
     int scene() const
     {
         const auto* st = c_.state();
-        return st != nullptr ? (st->scene - 1) & (base::kScenes - 1) : c_.bus->project().settings.currentScene;
+        if (st != nullptr)
+            return st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
+                                         : ((st->scene - 1) & (base::kScenes - 1));
+        return c_.bus->project().settings.currentScene & (base::kScenes - 1);
     }
     AppContext& c_;
     std::map<std::string, float, std::less<>> memory_;
@@ -256,12 +259,17 @@ struct FrameState
 
     const model::Project& project() const { return ctx.bus->project(); }
     bool run(std::unique_ptr<edit::Command> c) { return ctx.bus->execute(std::move(c)); } // false: none, or refused
-    // The current scene / pattern (0-based): the UI's (which follows the engine), else the model's.
+    // The current scene / pattern (0-based): focusedScene when focused, else the UI's playing scene, else the model's.
     std::pair<int, int> current() const
     {
         if (const auto* st = ctx.state())
-            return {(st->scene - 1) & (base::kScenes - 1), (st->pattern - 1) & (base::kPatterns - 1)};
-        return {project().settings.currentScene, project().settings.currentPattern};
+        {
+            const int scene = st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
+                                                    : ((st->scene - 1) & (base::kScenes - 1));
+            return {scene, (st->pattern - 1) & (base::kPatterns - 1)};
+        }
+        return {project().settings.currentScene & (base::kScenes - 1),
+                project().settings.currentPattern & (base::kPatterns - 1)};
     }
     bool playing() const { return ctx.engine != nullptr && ctx.engine->feed().playing; }
 
@@ -510,7 +518,8 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
     const auto hasUnsavedTakeTrack = [s, showToast](int scene, int track) -> bool {
         if (const auto* st = s->ctx.state())
         {
-            const int curScene = (st->scene - 1) & (base::kScenes - 1);
+            const int curScene = st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
+                                                       : ((st->scene - 1) & (base::kScenes - 1));
             if (scene == curScene && track >= 0 && track < base::kTracks && st->tracks[at(track)].unsavedTake)
             {
                 showToast("Save temporary take before copying");
@@ -522,7 +531,8 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
     const auto hasUnsavedTakeScene = [s, showToast](int scene) -> bool {
         if (const auto* st = s->ctx.state())
         {
-            const int curScene = (st->scene - 1) & (base::kScenes - 1);
+            const int curScene = st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
+                                                       : ((st->scene - 1) & (base::kScenes - 1));
             if (scene == curScene)
                 for (int t = 0; t < base::kTracks; ++t)
                     if (st->tracks[at(t)].unsavedTake)
@@ -656,8 +666,33 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
                                                        edit::Coalesce::No));
     });
     r.addCommand("scene.focus", [s](const UiCommand& c) {
+        if (c.a < 0)
+        {
+            if (s->ctx.host != nullptr)
+                s->ctx.host->state().focusedScene = -1;
+            return true;
+        }
+        const int target = c.a & (base::kScenes - 1);
         if (s->ctx.host != nullptr)
-            s->ctx.host->state().focusedScene = c.a < 0 ? -1 : (c.a & (base::kScenes - 1));
+            s->ctx.host->state().focusedScene = target;
+        if (! s->playing())
+        {
+            s->queue(target, s->current().second);
+            if (s->ctx.host != nullptr)
+                s->ctx.host->state().scene = target + 1;
+        }
+        return true;
+    });
+    r.addCommand("scene.selectGlobal", [s](const UiCommand& c) {
+        const int target = c.a & (base::kScenes - 1);
+        if (s->ctx.host != nullptr)
+            s->ctx.host->state().focusedScene = -1;
+        if (! s->playing())
+        {
+            s->queue(target, s->current().second);
+            if (s->ctx.host != nullptr)
+                s->ctx.host->state().scene = target + 1;
+        }
         return true;
     });
     r.addCommand("pattern.cycleScope", [s](const UiCommand&) {

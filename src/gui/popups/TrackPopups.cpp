@@ -103,7 +103,7 @@ std::string_view sceneTitle(bool bank, int scene0)
 std::unique_ptr<PopupWidget> makeAs1Bank(const PopupSpec&, ScreenHost& h)
 {
     ListRequest req;
-    req.title = sceneTitle(true, h.state().scene - 1);
+    req.title = sceneTitle(true, h.state().activeScene());
     for (int b = 0; b < kAs1Banks; ++b)
         req.items.push_back({kAs1BankNames[b], {}, {}, b});
     req.current = as1BankOf(stored(h, "midi.bankMsb"), stored(h, "midi.bankLsb"));
@@ -118,7 +118,7 @@ std::unique_ptr<PopupWidget> makeAs1Bank(const PopupSpec&, ScreenHost& h)
 std::unique_ptr<PopupWidget> makeAs1Program(const PopupSpec&, ScreenHost& h)
 {
     ListRequest req;
-    req.title = sceneTitle(false, h.state().scene - 1);
+    req.title = sceneTitle(false, h.state().activeScene());
     for (int p = 1; p <= kAs1Programs; ++p)
         req.items.push_back({as1ProgramText(p), {}, {}, p});
     const int shown = as1ProgramShown(stored(h, "midi.program"));
@@ -166,7 +166,7 @@ const std::vector<std::string_view>& byteOptions()
 std::unique_ptr<PopupWidget> settingFor(ScreenHost& h, bool bank)
 {
     SettingRequest req;
-    req.title = sceneTitle(bank, h.state().scene - 1);
+    req.title = sceneTitle(bank, h.state().activeScene());
     static constexpr std::string_view kBank[] = {"midi.bankMsb", "midi.bankLsb"}, kProg[] = {"midi.program"};
     static constexpr std::string_view kBankLabels[] = {"BANK MSB", "BANK LSB"}, kProgLabels[] = {"PROG CHANGE"};
     const std::span<const std::string_view> keys = bank ? std::span<const std::string_view>(kBank)
@@ -228,7 +228,7 @@ ListRequest selectPluginList(ScreenHost& h)
         req.items.push_back({labels->back(), {}, {}, -2, false});
     }
     req.current = view != nullptr && view->current >= 0 ? view->current + 1 : 0;
-    const int scene0 = (h.state().scene - 1) & (base::kScenes - 1);
+    const int scene0 = h.state().activeScene();
     const int track0 = (h.state().selectedTrack - 1) & (base::kTracks - 1);
     req.onChoose = [&h, labels, scene0, track0](int, const ListItem& it)
     {

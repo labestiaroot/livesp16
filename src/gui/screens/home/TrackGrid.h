@@ -27,6 +27,8 @@ private:
     void swapSelection(int picked);
     int sourceScene_ = -1;
     int sourceTrack_ = 0;
+    mutable int globalSceneCursor_ = -1;
+    mutable int drawnGlobalSceneCursor_ = -1;
     ScreenHost* host_;
     TrackTileModel::Variant variant_;
     mutable int boundMode_ = -1;
