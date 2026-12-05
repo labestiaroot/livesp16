@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 
 using namespace ::fx;
 using namespace engine::fxbank;
@@ -112,7 +113,7 @@ TEST_CASE("fx.bank: the translator resolves slot, type, internal index and optio
 
 TEST_CASE("fx.model: EffectType ↔ effect id, model slots and a whole scene as bank data", "[fx][bank]")
 {
-    for (int i = 1; i <= static_cast<int>(model::EffectType::VintagePitch); ++i)
+    for (int i = 1; i <= static_cast<int>(model::EffectType::MasterLimiter); ++i)
     {
         const auto t = static_cast<model::EffectType>(i);
         INFO("type " << i);
@@ -598,4 +599,157 @@ TEST_CASE("fx.bank: second STOP fades out, clears the effects and fades back in 
     CHECK(((feed.runningMask >> kMasterSlot) & 1u) == 1u);
     CHECK(feed.current[kMasterSlot] == 0);
     CHECK(feed.current[kSendSlot] == -1);
+}
+
+TEST_CASE("fx.bank: SpectrumTap receives 64-frame mono blocks only when metered slot processes, and switches cleanly under APP_RT_CHECKS",
+          "[fx][bank][spectrum]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+
+    const int none = noneType(bank);
+    const int s1 = insertSlot(2, 0);
+    const int s2 = insertSlot(4, 0);
+    bank.setType(s1, none);
+    bank.setKnob(s1, none, 5, 1.0f); // wet only (identity)
+    bank.setType(s2, none);
+    bank.setKnob(s2, none, 5, 1.0f);
+
+    Block b1, b2;
+    b1.fill(0.6f, -0.2f);
+    b2.fill(-0.3f, 0.7f);
+    SpectrumTap::Block tap {};
+
+    // Unmetered (-1): pushes nothing
+    bank.setMeteredSlot(-1);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int k = 0; k < 4; ++k)
+        {
+            Block tmp = b1;
+            bank.processTrackChain(2, tmp.l, tmp.r);
+        }
+    }
+    CHECK(bank.spectrumTap().sizeApprox() == 0);
+    CHECK_FALSE(bank.spectrumTap().popBlock(tap));
+
+    // Metered on s1 (track 2): receives 0.5 * (L + R) blocks; track 4 does not push
+    bank.setMeteredSlot(s1);
+    {
+        std::thread producer([&]() {
+            base::rt::ScopedRealtimeThread rt;
+            Block tmp4 = b2;
+            bank.processTrackChain(4, tmp4.l, tmp4.r);
+            CHECK(bank.spectrumTap().sizeApprox() == 0);
+
+            Block tmp2 = b1;
+            bank.processTrackChain(2, tmp2.l, tmp2.r);
+        });
+        producer.join();
+    }
+    REQUIRE(bank.spectrumTap().popBlock(tap));
+    for (int i = 0; i < N; ++i)
+        CHECK(tap[static_cast<std::size_t>(i)] == Catch::Approx(0.5f * (b1.l[i] + b1.r[i])).margin(1e-6f));
+    CHECK_FALSE(bank.spectrumTap().popBlock(tap));
+
+    // Switch metered slot s1 -> s2 on a new producer thread (verifies SpectrumTap::releaseOwnership() under APP_RT_CHECKS)
+    bank.setMeteredSlot(s2);
+    {
+        std::thread producer2([&]() {
+            base::rt::ScopedRealtimeThread rt;
+            Block tmp2 = b1;
+            bank.processTrackChain(2, tmp2.l, tmp2.r);
+            CHECK(bank.spectrumTap().sizeApprox() == 0);
+
+            Block tmp4 = b2;
+            bank.processTrackChain(4, tmp4.l, tmp4.r);
+        });
+        producer2.join();
+    }
+    REQUIRE(bank.spectrumTap().popBlock(tap));
+    for (int i = 0; i < N; ++i)
+        CHECK(tap[static_cast<std::size_t>(i)] == Catch::Approx(0.5f * (b2.l[i] + b2.r[i])).margin(1e-6f));
+    CHECK_FALSE(bank.spectrumTap().popBlock(tap));
+
+    // Back to -1: no further blocks pushed
+    bank.setMeteredSlot(-1);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        Block tmp4 = b2;
+        bank.processTrackChain(4, tmp4.l, tmp4.r);
+    }
+    CHECK_FALSE(bank.spectrumTap().popBlock(tap));
+}
+
+TEST_CASE("fx.bank: end-to-end SidechainGraph routes Track A key to duck Track B StudioComp",
+          "[fx][bank][sidechain]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int scType = typeIndexOf(bank.types(SlotKind::Insert), "studioComp");
+    REQUIRE(scType >= 0);
+    const int dstSlot = insertSlot(1, 0); // Track 1 (B), unit 0
+    bank.setType(dstSlot, scType);
+    bank.setKnob(dstSlot, scType, 0, 0.5f);  // threshold = -24 dB
+    bank.setKnob(dstSlot, scType, 1, 1.0f);  // ratio = 20:1
+    bank.setKnob(dstSlot, scType, 2, 0.0f);  // attack = 0.1 ms
+    bank.setKnob(dstSlot, scType, 3, 0.2f);  // release
+    bank.setKnob(dstSlot, scType, 4, 0.0f);  // 0 dB makeup
+    bank.setKnob(dstSlot, scType, 5, 1.0f);  // 100% wet
+    bank.setSidechain(dstSlot, {model::BusKind::Track, 0, model::SidechainTap::PostFader});
+    REQUIRE(graph.hasActiveEdges());
+    REQUIRE(graph.hasSubscribedTrackTap(0));
+    REQUIRE_FALSE(graph.usesPrevBlock(dstSlot)); // Track 0 -> Track 1 is forward intra-tier (block N)
+
+    auto rmsBlock = [](const Block& b) {
+        double sum = 0.0;
+        for (int i = 0; i < N; ++i)
+            sum += static_cast<double>(b.l[i]) * static_cast<double>(b.l[i]);
+        return std::sqrt(sum / static_cast<double>(N));
+    };
+
+    Block trackA, trackB, quietRef;
+    quietRef.fill(0.05f, 0.05f);
+    const double quietRms = rmsBlock(quietRef);
+
+    // Phase 1: Track A is silent -> Track B passes unattenuated
+    double unduckedRms = 0.0;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int k = 0; k < 6; ++k)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            std::memset(trackA.l, 0, sizeof(trackA.l));
+            std::memset(trackA.r, 0, sizeof(trackA.r));
+            graph.publishTrackTap(0, model::SidechainTap::PostFader, trackA.l, trackA.r);
+            trackB = quietRef;
+            bank.processTrackChain(1, trackB.l, trackB.r);
+            graph.endBlock();
+            unduckedRms = rmsBlock(trackB);
+        }
+    }
+    CHECK(unduckedRms == Catch::Approx(quietRms).margin(1e-4));
+
+    // Phase 2: Track A plays hot 0.85 signal -> Track B StudioComp ducks Track B output
+    double duckedRms = 0.0;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int k = 0; k < 8; ++k)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            trackA.fill(0.85f, 0.85f);
+            graph.publishTrackTap(0, model::SidechainTap::PostFader, trackA.l, trackA.r);
+            trackB = quietRef;
+            bank.processTrackChain(1, trackB.l, trackB.r);
+            graph.endBlock();
+            duckedRms = rmsBlock(trackB);
+        }
+    }
+    CHECK(duckedRms < 0.4 * unduckedRms);
 }
