@@ -58,6 +58,12 @@ std::string_view effectIdOf(EffectType t) noexcept
         case EffectType::VintagePitch: return "vpitch";
         case EffectType::Plugin:
             return "plugin";
+        case EffectType::Utility: return "utility";
+        case EffectType::StudioEq: return "studioEq";
+        case EffectType::StudioComp: return "studioComp";
+        case EffectType::AutoFilter: return "autoFilter";
+        case EffectType::Saturator: return "saturator";
+        case EffectType::MasterLimiter: return "masterLimiter";
         case EffectType::Off: break;
     }
     return {};
@@ -65,7 +71,7 @@ std::string_view effectIdOf(EffectType t) noexcept
 
 EffectType effectTypeOf(std::string_view id) noexcept
 {
-    for (int i = 1; i <= static_cast<int>(EffectType::Plugin); ++i)
+    for (int i = 1; i <= static_cast<int>(EffectType::MasterLimiter); ++i)
         if (effectIdOf(static_cast<EffectType>(i)) == id)
             return static_cast<EffectType>(i);
     return EffectType::Off;
