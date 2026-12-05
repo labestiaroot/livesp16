@@ -3,6 +3,7 @@
 // AUTO STANDBY asks the app's standby hook (the boot menu's handoff) instead of cutting the power.
 #include "app/PowerHost.h"
 #include "app/SettingsValues.h"
+#include "app/Telemetry.h"
 #include "engine/Engine.h"
 #include "hal/Platform.h"
 
@@ -263,4 +264,17 @@ TEST_CASE("power host: pollSensors thermal caution >= 80 C hysteresis (< 75 C cl
     CHECK(p.usbOvercurrent());
     REQUIRE(cautions.size() == 4);
     CHECK(cautions[3] == "USB-A OVERCURRENT DETECTED");
+}
+
+TEST_CASE("telemetry: normalizeSocTempC classifies kernel 3.0.101 degC integers vs millidegC", "[app][telemetry]")
+{
+    CHECK(app::normalizeSocTempC(31) == Catch::Approx(31.0));
+    CHECK(app::normalizeSocTempC(42) == Catch::Approx(42.0));
+    CHECK(app::normalizeSocTempC(0) == Catch::Approx(0.0));
+    CHECK(app::normalizeSocTempC(-5) == Catch::Approx(-5.0));
+    CHECK(app::normalizeSocTempC(42500) == Catch::Approx(42.5));
+    CHECK(app::normalizeSocTempC(-4500) == Catch::Approx(-4.5));
+    CHECK(app::normalizeSocTempC(999) == Catch::Approx(999.0));
+    CHECK(app::normalizeSocTempC(1000) == Catch::Approx(1.0));
+    CHECK(app::normalizeSocTempC(-1000) == Catch::Approx(-1.0));
 }

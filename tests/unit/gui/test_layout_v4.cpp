@@ -2,10 +2,13 @@
 // validates slotA..UTILITY, SCOPE pill cycle, TrackContext, TrackTypeBypass, PresetCard hit-testing, and SceneView
 // 4x4 | 4x4 geometry.
 #include "base/Limits.h"
+#include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
+#include "gui/core/UiState.h"
 #include "gui/render/DrawList.h"
 #include "gui/theme/Theme.h"
 #include "gui/widgets/ContextBar.h"
+#include "gui/widgets/Meter.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -151,4 +154,90 @@ TEST_CASE("ContextBar v2: renders TEMPO·Q, POS, DEVICES (N), SONG, UTILITY, SCO
     bar.set(m);
     CHECK(bar.hit(L::trackTypeBox.x + 10, L::trackTypeBox.y + 10) == gui::ContextBar::TrackType);
     CHECK(bar.hit(L::bypassBox.x + 10, L::bypassBox.y + 10) == gui::ContextBar::Bypass);
+}
+
+TEST_CASE("EngineFeeds & Meter: silent feed preserves -1e9 peakAtMs and dirty == false; L and R peaks gate dirty "
+          "until decayed and peak-hold expires",
+          "[gui][meter][feeds]")
+{
+    gui::EngineFeeds feeds;
+    gui::UiState state;
+    gui::Meter meter({1192, 152, 88, 480}, "master", &state, &feeds);
+
+    const gui::MeterSnapshot silent {};
+    const gui::PlayheadSnapshot idlePlayhead {};
+
+    // 1. Silent feed keeps peakAtMs unchanged (-1e9) and Meter::dirty == false.
+    feeds.supply(silent, idlePlayhead);
+    feeds.poll(1000.0, &state);
+    CHECK(feeds.master().db[0] == -120.0f);
+    CHECK(feeds.master().db[1] == -120.0f);
+    CHECK(feeds.master().peakDb[0] == -120.0f);
+    CHECK(feeds.master().peakDb[1] == -120.0f);
+    CHECK(feeds.master().peakAtMs[0] == -1e9);
+    CHECK(feeds.master().peakAtMs[1] == -1e9);
+    CHECK_FALSE(meter.dirty(1000.0));
+    CHECK_FALSE(meter.dirty(1020.0));
+
+    // 2. Non-silent peak on L channel (0.25f, R = 0.0f) sets dirty(nowMs) == true during decay + peak-hold,
+    //    then returns false once decayed to -120.0f and peak-hold expires (> motionPeakHoldMs + 20).
+    gui::MeterSnapshot leftPeak {};
+    leftPeak.masterPeak = {0.25f, 0.0f};
+    feeds.supply(leftPeak, idlePlayhead);
+    double t = 2000.0;
+    feeds.poll(t, &state);
+    CHECK(feeds.master().peakAtMs[0] == 2000.0);
+    CHECK(feeds.master().peakAtMs[1] == -1e9);
+    CHECK(feeds.master().db[0] > -120.0f);
+    CHECK(feeds.master().db[1] == -120.0f);
+    CHECK(meter.dirty(t));
+
+    feeds.supply(silent, idlePlayhead);
+    t += 100.0;
+    feeds.poll(t, &state);
+    CHECK(feeds.master().peakDb[0] > -120.0f);
+    CHECK(meter.dirty(t)); // inside decay + peak-hold window
+
+    while (feeds.master().db[0] > -120.0f || t - 2000.0 <= static_cast<double>(gui::tokens::motionPeakHoldMs) + 20.0)
+    {
+        t += 20.0;
+        feeds.poll(t, &state);
+    }
+    CHECK(feeds.master().db[0] == -120.0f);
+    CHECK(feeds.master().peakDb[0] == -120.0f);
+    CHECK_FALSE(meter.dirty(t));
+
+    // 3. Repeat independently for R channel (L = 0.0f, R = 0.25f) to verify symmetric peakAtMs[1] dirty gating.
+    feeds.reset();
+    feeds.supply(silent, idlePlayhead);
+    feeds.poll(4000.0, &state);
+    CHECK(feeds.master().peakAtMs[0] == -1e9);
+    CHECK(feeds.master().peakAtMs[1] == -1e9);
+    CHECK_FALSE(meter.dirty(4000.0));
+
+    gui::MeterSnapshot rightPeak {};
+    rightPeak.masterPeak = {0.0f, 0.25f};
+    feeds.supply(rightPeak, idlePlayhead);
+    double tr = 5000.0;
+    feeds.poll(tr, &state);
+    CHECK(feeds.master().peakAtMs[0] == -1e9);
+    CHECK(feeds.master().peakAtMs[1] == 5000.0);
+    CHECK(feeds.master().db[0] == -120.0f);
+    CHECK(feeds.master().db[1] > -120.0f);
+    CHECK(meter.dirty(tr));
+
+    feeds.supply(silent, idlePlayhead);
+    tr += 100.0;
+    feeds.poll(tr, &state);
+    CHECK(feeds.master().peakDb[1] > -120.0f);
+    CHECK(meter.dirty(tr));
+
+    while (feeds.master().db[1] > -120.0f || tr - 5000.0 <= static_cast<double>(gui::tokens::motionPeakHoldMs) + 20.0)
+    {
+        tr += 20.0;
+        feeds.poll(tr, &state);
+    }
+    CHECK(feeds.master().db[1] == -120.0f);
+    CHECK(feeds.master().peakDb[1] == -120.0f);
+    CHECK_FALSE(meter.dirty(tr));
 }

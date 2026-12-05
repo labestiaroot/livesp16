@@ -9,6 +9,7 @@
 #include "engine/bridge/EngineBridge.h"
 #include "fx/EffectRegistry.h"
 #include "fx/EffectRegistryOrder.h"
+#include "model/Pattern.h"
 #include "unit/engine/VoiceHarness.h"
 
 #include <catch_amalgamated.hpp>
@@ -739,4 +740,257 @@ TEST_CASE("engine.forkjoin.two_layer_1000_blocks: full Engine 16-track and 16-ra
     }
     fj.stop();
     helper.join();
+}
+
+TEST_CASE("engine.s0_fast_idle: stopped empty engine sleeps cleanly for 128 blocks and wakes on block 1 for every "
+          "audio/control trigger",
+          "[engine][idle][s0]")
+{
+    auto runOneBlock = [](Engine& e, const std::array<float, kBlockFrames>& inL,
+                          const std::array<float, kBlockFrames>& inR, std::array<float, kBlockFrames>& outL,
+                          std::array<float, kBlockFrames>& outR) {
+        std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+        std::array<float*, Engine::kOutputs> outPtrs {};
+        outPtrs[0] = outL.data();
+        outPtrs[1] = outR.data();
+        AudioIO io;
+        io.in = inPtrs.data();
+        io.numIn = 2;
+        io.out = outPtrs.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e.process(io);
+    };
+
+    const auto blockPeak = [](const std::array<float, kBlockFrames>& buf) {
+        float pk = 0.0f;
+        for (float v : buf)
+            pk = std::max(pk, std::fabs(v));
+        return pk;
+    };
+
+    const auto settleFastIdle = [&](Engine& e, engine::parallel::ForkJoin* fj, std::array<float, kBlockFrames>& outL,
+                                    std::array<float, kBlockFrames>& outR) {
+        std::array<float, kBlockFrames> zero {};
+        for (int blk = 0; blk < 128; ++blk)
+        {
+            runOneBlock(e, zero, zero, outL, outR);
+            if (blk >= base::kIdleSleepHoldBlocks)
+            {
+                REQUIRE(blockPeak(outL) == 0.0f);
+                REQUIRE(blockPeak(outR) == 0.0f);
+            }
+        }
+        const auto feed = e.uiFeed();
+        REQUIRE(feed.activeScenesMask == 0u);
+        REQUIRE(feed.activeRacksMask == 0u);
+        REQUIRE(feed.activeVoices == 0u);
+        REQUIRE(e.buffers().activeScenesMask == 0u);
+        REQUIRE(e.buffers().activeRacksMask == 0u);
+        if (fj != nullptr)
+        {
+            const auto sBefore = fj->skippedWorkers();
+            const auto fBefore = fj->forks();
+            runOneBlock(e, zero, zero, outL, outR);
+            CHECK(fj->skippedWorkers() == sBefore + 1u);
+            CHECK(fj->forks() == fBefore);
+        }
+    };
+
+    std::array<float, kBlockFrames> zero {}, outL {}, outR {};
+
+    // 1. S0 idle fast-path (128 blocks) + immediate wake on Pad trigger (zero dropped first-block audio)
+    {
+        auto e = makeEngine();
+        engine::parallel::ForkJoin fj;
+        std::thread helper([&] { fj.workerLoop(); });
+        while (! fj.hasWorker())
+            std::this_thread::yield();
+        e->setForkJoin(&fj);
+
+        voicetest::TestBuffer dcSample(std::vector<float>(512, 0.5f));
+        dsp::retain(dcSample.get());
+        e->setSample(0, 0, dcSample.get());
+
+        settleFastIdle(*e, &fj, outL, outR);
+
+        engine::notes::NoteEvent trig {};
+        trig.track = 0;
+        trig.velocity = 127;
+        trig.kind = engine::notes::NoteKind::On;
+        trig.source = engine::notes::NoteSource::Pad;
+        trig.frame = 0;
+        e->router().push(trig);
+
+        runOneBlock(*e, zero, zero, outL, outR);
+        CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+        CHECK(e->buffers().activeScenesMask == 1u);
+        CHECK(std::fabs(outL[0]) > 0.1f); // zero dropped first-block audio
+        CHECK(blockPeak(outL) > 0.1f);
+
+        e->setSample(0, 0, nullptr);
+        fj.stop();
+        helper.join();
+    }
+
+    // 2. Immediate first-block wake on Play transport command with a step at step 0
+    {
+        auto e = makeEngine();
+        voicetest::TestBuffer dcSample(std::vector<float>(512, 0.5f));
+        dsp::retain(dcSample.get());
+        e->setSample(0, 1, dcSample.get());
+
+        model::Pattern pat;
+        pat.cells[1][0].trig = model::Trig::Full; // cells[track][step]
+        pat.cells[1][0].velocity = 127;
+        const auto* patData = engine::seq::buildPattern(pat);
+        REQUIRE(patData != nullptr);
+        e->sequencer().install(0, 0, patData);
+
+        settleFastIdle(*e, nullptr, outL, outR);
+
+        e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        runOneBlock(*e, zero, zero, outL, outR);
+        CHECK((e->buffers().activeTracksMask[0] & (1u << 1)) != 0u);
+        CHECK(e->buffers().activeScenesMask == 1u);
+        CHECK(blockPeak(outL) > 0.1f);
+
+        e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+        e->sequencer().install(0, 0, nullptr);
+        engine::seq::destroyPattern(patData);
+        e->setSample(0, 1, nullptr);
+    }
+
+    // 3. Immediate wake on Thru track when live input audio arrives
+    {
+        auto e = makeEngine();
+        thru(*e, 2, model::input::kCodeLine);
+        settleFastIdle(*e, nullptr, outL, outR);
+
+        std::array<float, kBlockFrames> liveIn {};
+        liveIn.fill(0.25f);
+        // Process(io) stages inputs 1 block late: block 1 feeds inReady_, block 2 delivers liveIn to stepInputs/stepTracks.
+        runOneBlock(*e, liveIn, liveIn, outL, outR);
+        runOneBlock(*e, liveIn, liveIn, outL, outR);
+        CHECK((e->buffers().activeTracksMask[0] & (1u << 2)) != 0u);
+        CHECK(e->buffers().activeScenesMask == 1u);
+        CHECK(blockPeak(outL) > 0.1f);
+        CHECK(blockPeak(outR) > 0.1f);
+    }
+
+    // 4. Immediate first-block wake when an Insert FX is added to a track
+    {
+        auto e = makeEngine();
+        settleFastIdle(*e, nullptr, outL, outR);
+
+        const int delayType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "delay");
+        REQUIRE(delayType >= 0);
+        e->setFxType(0, engine::fxbank::insertSlot(3, 0), delayType);
+
+        runOneBlock(*e, zero, zero, outL, outR);
+        CHECK((e->buffers().activeTracksMask[0] & (1u << 3)) != 0u);
+        CHECK(e->buffers().activeScenesMask == 1u);
+
+        e->setFxType(0, engine::fxbank::insertSlot(3, 0), -1);
+    }
+
+    // 5. Immediate first-block wake on Analog Filter (afs_.active()) and mixer mute transition (mixerSettleBlocks_)
+    {
+        auto e = makeEngine();
+        engine::parallel::ForkJoin fj;
+        std::thread helper([&] { fj.workerLoop(); });
+        while (! fj.hasWorker())
+            std::this_thread::yield();
+        e->setForkJoin(&fj);
+
+        settleFastIdle(*e, &fj, outL, outR);
+
+        // 5a. Mute transition sets mixerSettleBlocks_ = 3 (ramps settle over 3 blocks, then fast-idle resumes)
+        auto sp = e->mixer().strip(0, 0);
+        sp.mute = true;
+        e->mixer().setStrip(0, 0, sp, 0);
+        CHECK(e->mixer().audibleMask() == 0xFFFEu);
+        for (int b = 0; b < 4; ++b)
+        {
+            runOneBlock(*e, zero, zero, outL, outR);
+            CHECK(blockPeak(outL) == 0.0f);
+        }
+        // Unmute with a live Thru signal on track 0 after settling: unmute ramp opens on block 1.
+        thru(*e, 0, model::input::kCodeLine);
+        std::array<float, kBlockFrames> liveIn {};
+        liveIn.fill(0.25f);
+        runOneBlock(*e, liveIn, liveIn, outL, outR);
+        runOneBlock(*e, liveIn, liveIn, outL, outR);
+        CHECK(blockPeak(outL) == 0.0f); // still muted
+        sp.mute = false;
+        e->mixer().setStrip(0, 0, sp, 0);
+        runOneBlock(*e, liveIn, liveIn, outL, outR);
+        CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+        CHECK(blockPeak(outL) > 0.01f); // unmute ramp opens immediately on block 1
+
+        // 5b. AnalogFilterSlot with analog loop enabled: settles in fast-idle while OFF, then wakes immediately
+        //     when enabled (dipping -> active + keepAliveMask != 0) and passes return audio through track 0.
+        auto afsEng = std::make_unique<Engine>();
+        engine::EngineConfig afsCfg;
+        afsCfg.topology.outputs = 0x3Fu; // MAIN .. FilterSend (12 channels)
+        afsCfg.topology.inputs = 0x0Fu;  // LINE IN L/R + AFS RETURN L/R
+        afsCfg.topology.analogLoop = true;
+        afsEng->prepare(afsCfg);
+
+        std::array<std::array<float, kBlockFrames>, 4> afsIn {};
+        std::array<std::array<float, kBlockFrames>, Engine::kOutputs> afsOut {};
+        std::array<const float*, 4> afsInPtrs {afsIn[0].data(), afsIn[1].data(), afsIn[2].data(), afsIn[3].data()};
+        std::array<float*, Engine::kOutputs> afsOutPtrs {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            afsOutPtrs[static_cast<std::size_t>(c)] = afsOut[static_cast<std::size_t>(c)].data();
+        auto runAfsBlock = [&]() {
+            AudioIO io;
+            io.in = afsInPtrs.data();
+            io.numIn = 4;
+            io.out = afsOutPtrs.data();
+            io.numOut = Engine::kOutputs;
+            io.frames = kBlockFrames;
+            base::rt::ScopedRealtimeThread rt;
+            afsEng->process(io);
+        };
+
+        for (int b = 0; b < 128; ++b)
+        {
+            runAfsBlock();
+            if (b >= base::kIdleSleepHoldBlocks)
+                REQUIRE(blockPeak(afsOut[0]) == 0.0f);
+        }
+        REQUIRE(afsEng->buffers().activeScenesMask == 0u);
+
+        afsEng->analogFilter().setConfig(engine::afs::AfsConfig {true, 0, false});
+        runAfsBlock();
+        CHECK(afsEng->analogFilter().dipping()); // wakes immediately on block 1
+
+        // Complete the 128-sample AFS-006 dip and feed return signal; keepAliveMask wakes track 0 immediately.
+        afsIn[2].fill(0.25f);
+        afsIn[3].fill(0.25f);
+        runAfsBlock();
+        runAfsBlock();
+        runAfsBlock();
+        REQUIRE(afsEng->analogFilter().active());
+        CHECK(afsEng->analogFilter().looping());
+        CHECK((afsEng->buffers().activeTracksMask[0] & 1u) != 0u);
+        CHECK(afsEng->buffers().activeScenesMask == 1u);
+        CHECK(blockPeak(afsOut[0]) > 0.1f);
+
+        afsIn[2].fill(0.0f);
+        afsIn[3].fill(0.0f);
+        afsEng->analogFilter().setConfig(engine::afs::AfsConfig {false, -1, false});
+        for (int b = 0; b < base::kIdleSleepHoldBlocks + 8; ++b)
+            runAfsBlock();
+        CHECK_FALSE(afsEng->analogFilter().active());
+        CHECK(afsEng->buffers().activeScenesMask == 0u);
+        fj.stop();
+        helper.join();
+    }
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
 }

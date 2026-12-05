@@ -1,15 +1,19 @@
 // The application's GUI glue: the UTILITY settings store (defaults, persistence, unknown keys), the ParamSource over the
 // command bus (catalogue reads, undoable writes, the settings fallback) and the HOME summaries from the model.
+#include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/ModelParamSource.h"
 #include "app/SettingsValues.h"
 #include "app/UiSync.h"
 
+#include "domain/SceneOps.h"
 #include "edit/CommandBus.h"
+#include "edit/Commands.h"
 #include "gui/core/Shell.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "model/Project.h"
+#include "params/Params.h"
 #include "platform/shared/display/MemorySurface.h"
 
 #include <catch_amalgamated.hpp>
@@ -240,4 +244,236 @@ TEST_CASE("GuiHost: state.cpu (FixedText<20>) and cpuHigh drive frame redraw via
     CHECK(gui.shell().state().cpu.view() == "DSP 85% CPU 92%"); // fits inside FixedText<20> without truncation
     REQUIRE(gui.frame(surface, 1120.0));
     CHECK(gui.framesDrawn() == 4);
+}
+
+TEST_CASE("CommandBus: revision starts >= 1 and increments on execute, undo, redo, replaceProject, and markModified",
+          "[app][edit][cache]")
+{
+    edit::CommandBus bus;
+    const std::uint64_t r0 = bus.revision();
+    REQUIRE(r0 >= 1);
+
+    const edit::StepAt at {base::SceneIndex {0}, base::PatternIndex {0}, base::TrackIndex {0}, 0};
+    model::StepCell onCell;
+    onCell.trig = model::Trig::Full;
+    onCell.velocity = 100;
+    REQUIRE(bus.execute(std::make_unique<edit::SetStepCell>(at, onCell, edit::Coalesce::No)));
+    const std::uint64_t r1 = bus.revision();
+    CHECK(r1 == r0 + 1);
+
+    REQUIRE(bus.undo());
+    const std::uint64_t r2 = bus.revision();
+    CHECK(r2 == r1 + 1);
+
+    REQUIRE(bus.redo());
+    const std::uint64_t r3 = bus.revision();
+    CHECK(r3 == r2 + 1);
+
+    auto prev = bus.replaceProject(std::make_unique<model::Project>());
+    REQUIRE(prev != nullptr);
+    const std::uint64_t r4 = bus.revision();
+    CHECK(r4 == r3 + 1);
+
+    edit::DirtyChunks chunks;
+    chunks.project = true;
+    bus.markModified(chunks);
+    const std::uint64_t r5 = bus.revision();
+    CHECK(r5 == r4 + 1);
+}
+
+TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates live feed fields, and invalidates on "
+          "revision/scene changes while preserving loading state",
+          "[app][uisync][cache]")
+{
+    edit::CommandBus bus;
+    {
+        auto proj = std::make_unique<model::Project>();
+        proj->scenes[0].name = "INTRO";
+        proj->scenes[0].tracks[0].rackBus = 0;
+        proj->scenes[0].tracks[0].mute = true;
+        proj->scenes[0].tracks[1].type = model::TrackType::Thru;
+        proj->scenes[0].tracks[1].inputSource = 0;
+        proj->scenes[0].rackBuses[0].name = "DRUMS";
+        // Leave scene 2 (index 1) empty of content (no name, Sample tracks, no steps)
+        // while distinguishing track 1 (solo) for scene-switch cache invalidation check.
+        proj->scenes[1].tracks[0].solo = true;
+        bus.replaceProject(std::move(proj));
+    }
+
+    gui::popups::InputSourcesView inputs;
+    inputs.lineInputs = 2;
+    inputs.state = gui::popups::InputSourcesView::State::Running;
+
+    engine::UiFeed feed {};
+    feed.scene = 0;
+    feed.pattern = 0;
+    feed.bpm = 120.0f;
+    feed.playing = false;
+    feed.ppq = 0.0;
+    feed.peak[0][0] = 0.0f;
+    feed.peak[0][1] = 0.0f;
+
+    gui::UiState st;
+    app::UiSyncCache cache;
+    REQUIRE_FALSE(cache.valid);
+
+    // 1. First call: computes static track/rack summaries + domain::scenes::hasContent()
+    app::fillUiState(st, bus.project(), &feed, &inputs, &cache, bus.revision());
+    REQUIRE(cache.valid);
+    CHECK(cache.projectRevision == bus.revision());
+    CHECK(cache.scene == 0);
+    CHECK(cache.inputs == &inputs);
+    CHECK(st.scene == 1);
+    CHECK(st.tracks[0].typeBadge == "SMPL");
+    CHECK(st.tracks[0].muted);
+    CHECK(st.tracks[0].rackBus == 0);
+    CHECK_FALSE(st.tracks[0].hasContent);
+    CHECK(st.tracks[1].typeBadge == "THRU");
+    CHECK_FALSE(st.tracks[1].missing);
+    CHECK(st.racks[0].name.view() == "DRUMS");
+    CHECK(st.racks[0].assignedTrackCount == 1);
+    CHECK(st.racks[0].hasContent); // assigned track + rack name
+    CHECK(st.racks[1].name.view().empty());
+    CHECK_FALSE(domain::scenes::hasContent(bus.project(), 1));
+    CHECK_FALSE(st.racks[1].hasContent);
+    CHECK(st.racks[0].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.bpm.view() == "120.0");
+    CHECK(st.position.view() == "001:01:01");
+    CHECK_FALSE(st.playing);
+
+    // 2. Second call with unchanged (projectRevision, scene, inputs): hits cache for static fields,
+    //    while still updating dynamic feed fields (bpm, playing, position, rack.levelDb).
+    feed.bpm = 132.5f;
+    feed.playing = true;
+    feed.ppq = 1.25; // bar 1, beat 2, step 2 -> 001:02:02
+    feed.peak[0][0] = 0.5f;
+    {
+        // Mutate a copy WITHOUT bumping projectRevision to prove static rack fields came from cache hit.
+        model::Project staleProbe = bus.project();
+        staleProbe.scenes[0].rackBuses[0].name = "SHOULD_NOT_APPEAR_ON_CACHE_HIT";
+        app::fillUiState(st, staleProbe, &feed, &inputs, &cache, bus.revision());
+    }
+    CHECK(st.racks[0].name.view() == "DRUMS");
+    CHECK(st.bpm.view() == "132.5");
+    CHECK(st.playing);
+    CHECK(st.position.view() == "001:02:02");
+    CHECK(st.racks[0].levelDb == Catch::Approx(20.0f * std::log10(0.5f)).margin(0.01f));
+
+    // 3. Keeps s.loading >= 0 -> s.hasContent == true accurate even on cache hit.
+    st.tracks[0].loading = 0.25f;
+    app::fillUiState(st, bus.project(), &feed, &inputs, &cache, bus.revision());
+    CHECK(st.tracks[0].hasContent);
+    st.tracks[0].loading = -1.0f;
+    app::fillUiState(st, bus.project(), &feed, &inputs, &cache, bus.revision());
+    CHECK_FALSE(st.tracks[0].hasContent);
+
+    // 4. Toggling a step in scene 2 (0-based index 1) bumps bus.revision() and invalidates cache immediately.
+    const edit::StepAt scene2Step0 {base::SceneIndex {1}, base::PatternIndex {0}, base::TrackIndex {0}, 0};
+    model::StepCell trig;
+    trig.trig = model::Trig::Full;
+    trig.velocity = 110;
+    REQUIRE(bus.execute(std::make_unique<edit::SetStepCell>(scene2Step0, trig, edit::Coalesce::No)));
+    REQUIRE(domain::scenes::hasContent(bus.project(), 1));
+    app::fillUiState(st, bus.project(), &feed, &inputs, &cache, bus.revision());
+    CHECK(cache.projectRevision == bus.revision());
+    CHECK(st.racks[1].hasContent);
+
+    // Undoing bumps bus.revision() again and clears scene 2 rack content immediately.
+    REQUIRE(bus.undo());
+    REQUIRE_FALSE(domain::scenes::hasContent(bus.project(), 1));
+    app::fillUiState(st, bus.project(), &feed, &inputs, &cache, bus.revision());
+    CHECK_FALSE(st.racks[1].hasContent);
+
+    // 5. Switching scene invalidates static fields even at the same projectRevision.
+    const std::uint64_t revBeforeSwitch = bus.revision();
+    feed.scene = 1;
+    app::fillUiState(st, bus.project(), &feed, &inputs, &cache, revBeforeSwitch);
+    CHECK(cache.scene == 1);
+    CHECK(st.scene == 2);
+    CHECK(st.tracks[0].soloed);
+    CHECK_FALSE(st.tracks[0].muted);
+    CHECK(st.tracks[1].typeBadge == "SMPL");
+}
+
+TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home and Meter screens", "[app][gui][idle]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    std::vector<float> outL(engine::kBlockFrames, 0.0f);
+    std::vector<float> outR(engine::kBlockFrames, 0.0f);
+    std::array<float*, 2> outPtrs {outL.data(), outR.data()};
+    hal::AudioIO io;
+    io.outputs = outPtrs;
+    io.frames = engine::kBlockFrames;
+    for (int i = 0; i < 16; ++i)
+        engine.process(io);
+
+    edit::CommandBus bus;
+    app::GuiHost gui {bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({1280, 768});
+
+    const auto tap = [&](hal::Control c, double& t) {
+        hal::ControlEvent ev {};
+        ev.kind = hal::ControlEvent::Kind::Press;
+        ev.control = c;
+        ev.value = 127;
+        ev.source = hal::kSourceKeyboard;
+        gui.control(ev, t);
+        t += 10.0;
+        ev.kind = hal::ControlEvent::Kind::Release;
+        ev.value = 0;
+        gui.control(ev, t);
+        t += 10.0;
+    };
+
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs)); // initial draw on "home" (SceneView)
+    CHECK_FALSE(gui.idle());
+
+    // Advance past screen enter transition (tk::motionSlowMs + 20 = 260 ms) with live silent feed.
+    nowMs = 1300.0;
+    CHECK_FALSE(gui.frame(surface, nowMs));
+    CHECK(gui.idle());
+    const auto homeDrawn = gui.framesDrawn();
+    CHECK_FALSE(gui.frame(surface, 1320.0));
+    CHECK(gui.idle());
+    CHECK(gui.framesDrawn() == homeDrawn);
+
+    // Navigate via SHIFT + ExtUtility to "trackSetting" (BodyTemplate::ContentMeter, .meter = "master")
+    nowMs = 2000.0;
+    {
+        hal::ControlEvent shiftDown {};
+        shiftDown.kind = hal::ControlEvent::Kind::Press;
+        shiftDown.control = hal::Control::Shift;
+        shiftDown.value = 127;
+        shiftDown.source = hal::kSourceKeyboard;
+        gui.control(shiftDown, nowMs);
+        nowMs += 10.0;
+        tap(hal::Control::ExtUtility, nowMs);
+        shiftDown.kind = hal::ControlEvent::Kind::Release;
+        shiftDown.value = 0;
+        gui.control(shiftDown, nowMs);
+        nowMs += 10.0;
+    }
+    REQUIRE(gui.frame(surface, nowMs));
+    CHECK(gui.shell().current().id == "trackSetting");
+    CHECK_FALSE(gui.idle());
+
+    nowMs += 300.0;
+    CHECK_FALSE(gui.frame(surface, nowMs));
+    CHECK(gui.idle());
+    const auto meterDrawn = gui.framesDrawn();
+    CHECK_FALSE(gui.frame(surface, nowMs + 20.0));
+    CHECK(gui.idle());
+    CHECK(gui.framesDrawn() == meterDrawn);
+
+    // Navigate via ExtMixer to "mixer" (ChannelStrip + Meter::drawBusPair) and verify silent live feed reaches idle()
+    nowMs = 3000.0;
+    tap(hal::Control::ExtMixer, nowMs);
+    REQUIRE(gui.frame(surface, nowMs));
+    CHECK(gui.shell().current().id == "mixer");
+    CHECK_FALSE(gui.idle());
+
+    nowMs += 300.0;
+    CHECK_FALSE(gui.frame(surface, nowMs));
+    CHECK(gui.idle());
 }
