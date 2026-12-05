@@ -470,11 +470,15 @@ void FxSlotBank::setQuirkProfile(std::uint32_t mask) noexcept
 
 void FxSlotBank::setMeteredSlot(int s) noexcept
 {
+    const int next = validSlot(s) ? s : -1;
+    if (next == metered_)
+        return;
     if (metered_ >= 0)
         slot(metered_).setMetered(false);
-    metered_ = validSlot(s) ? s : -1;
+    metered_ = next;
     if (metered_ >= 0)
         slot(metered_).setMetered(true);
+    spectrumTap_.releaseOwnership();
 }
 
 void FxSlotBank::onTransportStart() noexcept
@@ -546,16 +550,19 @@ void FxSlotBank::processSlotUnit(int s, float* l, float* r, bool isSend) noexcep
     if (p.idle())
         return;
     const auto& sc = sidechain_[static_cast<std::size_t>(s)];
+    bool ran = false;
     if (sidechainGraph_ != nullptr && sc.isActive())
     {
         ::fx::ProcessContext local = ctx_;
         sidechainGraph_->resolveKey(s, local.sidechainL, local.sidechainR);
-        (void) p.process(l, r, local);
+        ran = p.process(l, r, local);
     }
     else
     {
-        (void) p.process(l, r, ctx_);
+        ran = p.process(l, r, ctx_);
     }
+    if (ran && s == metered_)
+        spectrumTap_.pushStereoBlock(l, r);
     (void) isSend;
     updateActiveBit(s);
 }
@@ -601,6 +608,8 @@ bool FxSlotBank::processSendChain(float* l, float* r) noexcept
         {
             ran = p.process(l, r, ctx_);
         }
+        if (ran && s == metered_)
+            spectrumTap_.pushStereoBlock(l, r);
         updateActiveBit(s);
         active = active || ran;
     }

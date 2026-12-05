@@ -200,6 +200,8 @@ public:
     afs::AnalogFilterSlot& analogFilter() noexcept { return afs_; }
     fxbank::FxSlotBank& fx() noexcept { return fx_; }
     const fxbank::FxSlotBank& fx() const noexcept { return fx_; }
+    fxbank::SpectrumTap& spectrumTap() noexcept { return fx_.spectrumTap(); }
+    const fxbank::SpectrumTap& spectrumTap() const noexcept { return fx_.spectrumTap(); }
     fxbank::SidechainGraph& sidechainGraph() noexcept { return *sidechainGraph_; }
     const fxbank::SidechainGraph& sidechainGraph() const noexcept { return *sidechainGraph_; }
     DspBudgetGovernor& dspGovernor() noexcept { return governor_; }

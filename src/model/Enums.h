@@ -29,6 +29,12 @@ enum class EffectType : std::uint8_t
     Ducker,
     VintagePitch, // ours (no stock counterpart)
     Plugin,       // a hosted CLAP effect (EffectSlot::plugin; freesp16 PR #16)
+    Utility,
+    StudioEq,
+    StudioComp,
+    AutoFilter,
+    Saturator,
+    MasterLimiter,
 };
 enum class LfoShape : std::uint8_t { Sine, Triangle, SawUp, SawDown, Square, Random, Pulse25, Pulse12 };
 enum class LfoTriggerMode : std::uint8_t { Free, Retrigger, OneShot };

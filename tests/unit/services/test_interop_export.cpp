@@ -364,3 +364,54 @@ TEST_CASE("export: a deleted step whose record named another position is written
     CHECK(rec.value2 == StepRecord::emptyRecord().value2);
     CHECK(importOf(e.tree)->scenes[0].patterns[0].cells[3][7].trig == model::Trig::Off);
 }
+
+TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean loss entries", "[services][interop]")
+{
+    auto p = model::newProject();
+    auto& sc = p->scenes[0];
+    sc.tracks[0].insertFx[0].type = model::EffectType::Utility;
+    sc.tracks[0].insertFx[1].type = model::EffectType::StudioEq;
+    sc.tracks[1].insertFx[0].type = model::EffectType::StudioComp;
+    sc.tracks[1].insertFx[1].type = model::EffectType::AutoFilter;
+    sc.sendFx.type = model::EffectType::Saturator;
+    sc.masterFx.type = model::EffectType::MasterLimiter;
+
+    const auto e = exportOf(*p, nullptr);
+    const auto* scene0 = child(e.tree, "SceneData0");
+    REQUIRE(scene0 != nullptr);
+    const auto* t0 = child(*scene0, "TrackData0");
+    const auto* t1 = child(*scene0, "TrackData1");
+    REQUIRE(t0 != nullptr);
+    REQUIRE(t1 != nullptr);
+
+    for (const Node* fxNode : {child(*t0, "InsertFx0"), child(*t0, "InsertFx1"), child(*t1, "InsertFx0"),
+                               child(*t1, "InsertFx1"), child(*scene0, "SendFx"), child(*scene0, "MasterFx")})
+    {
+        REQUIRE(fxNode != nullptr);
+        REQUIRE(fxNode->prop("effectType") != nullptr);
+        CHECK(fxNode->prop("effectType")->s == "Off");
+    }
+
+    std::set<std::string> seen;
+    for (const auto& item : e.report.items())
+    {
+        if (item.rule == "SP16:LIVE Studio DSP (no stock counterpart)")
+        {
+            CHECK(item.severity == Severity::Lost);
+            CHECK(item.mappedValue == "Off");
+            seen.insert(item.stockValue);
+        }
+    }
+    const std::set<std::string> expected{"UTILITY",     "STUDIO EQ", "STUDIO COMP",
+                                         "AUTO FILTER", "SATURATOR", "MASTER LIMITER"};
+    CHECK(seen == expected);
+    CHECK(e.report.count(Severity::Lost) == 6);
+
+    const auto again = importOf(e.tree);
+    CHECK(again->scenes[0].tracks[0].insertFx[0].type == model::EffectType::Off);
+    CHECK(again->scenes[0].tracks[0].insertFx[1].type == model::EffectType::Off);
+    CHECK(again->scenes[0].tracks[1].insertFx[0].type == model::EffectType::Off);
+    CHECK(again->scenes[0].tracks[1].insertFx[1].type == model::EffectType::Off);
+    CHECK(again->scenes[0].sendFx.type == model::EffectType::Off);
+    CHECK(again->scenes[0].masterFx.type == model::EffectType::Off);
+}

@@ -63,6 +63,20 @@ bool irMidi(const std::optional<ir::Track>& t)
 std::int64_t packed(int hi, int lo) { return (static_cast<std::int64_t>(hi) << 16) | lo; } // lint-ok: a 16-bit half
 
 // ── effects ──────────────────────────────────────────────────────────────────────────────────────────────────────
+std::optional<std::string_view> studioDspName(model::EffectType t) noexcept
+{
+    switch (t)
+    {
+        case model::EffectType::Utility: return "UTILITY";
+        case model::EffectType::StudioEq: return "STUDIO EQ";
+        case model::EffectType::StudioComp: return "STUDIO COMP";
+        case model::EffectType::AutoFilter: return "AUTO FILTER";
+        case model::EffectType::Saturator: return "SATURATOR";
+        case model::EffectType::MasterLimiter: return "MASTER LIMITER";
+        default: return std::nullopt;
+    }
+}
+
 void effectToIr(Ctx& c, const model::EffectSlot& in, ir::Effect& out, const std::string& path, bool insert)
 {
     const ir::Effect orig = out;
@@ -74,6 +88,11 @@ void effectToIr(Ctx& c, const model::EffectSlot& in, ir::Effect& out, const std:
     else if (in.type == model::EffectType::Plugin)
     {
         c.lost(path + ".effectType", "PLUGIN", "Off", "a hosted CLAP effect (no stock counterpart)", As);
+        out.type = "Off";
+    }
+    else if (const auto studioName = studioDspName(in.type))
+    {
+        c.lost(path + ".effectType", std::string(*studioName), "Off", "SP16:LIVE Studio DSP (no stock counterpart)", As);
         out.type = "Off";
     }
     else if (in.type == model::EffectType::Off)

@@ -11,6 +11,7 @@
 #include "engine/BlockBuffers.h"
 #include "engine/fx/FxSlotState.h"
 #include "engine/fx/SidechainGraph.h"
+#include "engine/fx/SpectrumTap.h"
 #include "engine/mix/Mixer.h"
 #include "fx/DevicePool.h"
 #include "fx/FxMode.h"
@@ -118,6 +119,8 @@ public:
     bool processSend(float* l, float* r) noexcept { return processSendChain(l, r); }
     void processMaster(float* l, float* r) noexcept { processMasterChain(l, r); }
     void publish(FxMeterFeed&) const noexcept;
+    SpectrumTap& spectrumTap() noexcept { return spectrumTap_; }
+    const SpectrumTap& spectrumTap() const noexcept { return spectrumTap_; }
 
     // ---- the mixer seams (engine/mix/Mixer.h Hooks) ----
     const ::fx::ProcessContext& context() const noexcept { return ctx_; }
@@ -210,5 +213,6 @@ private:
     std::uint64_t blockIndex_ = 0;
     int metered_ = -1;
     bool restartLfos_ = true;
+    SpectrumTap spectrumTap_ {};
 };
 } // namespace engine::fxbank
