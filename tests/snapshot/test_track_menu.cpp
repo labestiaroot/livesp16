@@ -128,3 +128,94 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     tap(794.0f, 384.0f);
     CHECK(shell.current().id == "track.fx2");
 }
+
+TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO TRACK, COPY TO SCENE, DELETE TRACK",
+          "[snapshot]")
+{
+    gui::ScreenRegistry screens;
+    gui::BodyRegistry bodies;
+    gui::PopupRegistry popups;
+    snapshot::TableSource values;
+    gui::screens::registerAll(screens, bodies);
+    gui::screens::registerPopups(popups);
+
+    gui::ShellConfig cfg;
+    cfg.screens = &screens;
+    cfg.bodies = &bodies;
+    cfg.popups = &popups;
+    cfg.values = &values;
+    cfg.measure = &snapshot::measure;
+
+    gui::Shell shell(std::move(cfg));
+    snapshot::homeTracks(shell.state());
+    double now = 10000.0;
+    gui::DrawList dl;
+    const auto settle = [&] {
+        for (int i = 0; i < 2; ++i)
+        {
+            now += 1000.0;
+            dl.clear();
+            shell.frame(dl, now);
+        }
+    };
+    const auto has = [&](std::string_view t) {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == t)
+                return true;
+        return false;
+    };
+    const auto tap = [&](float cx, float cy) {
+        hal::ControlEvent e;
+        e.kind = hal::ControlEvent::Kind::Touch;
+        e.control = hal::Control::Screen;
+        e.x = static_cast<std::int16_t>(std::lround(cx / gui::touch::kToCanvas));
+        e.y = static_cast<std::int16_t>(std::lround(cy / gui::touch::kToCanvas));
+        e.value = gui::touch::kDown;
+        shell.dispatch(e, now);
+        e.value = gui::touch::kUp;
+        shell.dispatch(e, now);
+        settle();
+    };
+
+    REQUIRE(shell.open("track.menu"));
+    settle();
+    CHECK_FALSE(has("COPY TO TRACK"));
+    CHECK_FALSE(has("COPY TO SCENE"));
+    CHECK_FALSE(has("DELETE TRACK"));
+    const auto nonShift = snapshot::render(dl, 1280, 768);
+
+    shell.state().shift = true;
+    settle();
+    CHECK(has("COPY TO TRACK"));
+    CHECK(has("COPY TO SCENE"));
+    CHECK(has("DELETE TRACK"));
+    const auto shift1280 = snapshot::render(dl, 1280, 768);
+    CHECK(snapshot::compare(nonShift, shift1280, "track-menu-shift-diff").differing > 0);
+    const auto shift800 = snapshot::render(dl, 800, 480);
+    CHECK(snapshot::compare(shift800, snapshot::render(dl, 800, 480), "track-menu-shift-800").same());
+
+    tap(240.0f, 592.0f);
+    REQUIRE(shell.popupDepth() == 1);
+    CHECK(has("COPY TRACK TO"));
+    shell.back();
+    settle();
+    CHECK(shell.popupDepth() == 0);
+
+    tap(640.0f, 592.0f);
+    REQUIRE(shell.popupDepth() == 1);
+    CHECK(has("COPY TRACK TO SCENES"));
+    shell.back();
+    settle();
+    CHECK(shell.popupDepth() == 0);
+
+    tap(1040.0f, 592.0f);
+    REQUIRE(shell.popupDepth() == 1);
+    CHECK(has("DELETE TRACK"));
+    shell.back();
+    settle();
+    CHECK(shell.popupDepth() == 0);
+
+    shell.state().shift = false;
+    settle();
+    CHECK(snapshot::compare(nonShift, snapshot::render(dl, 1280, 768), "track-menu-nonshift-restored").same());
+}
