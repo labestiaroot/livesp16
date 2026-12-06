@@ -64,6 +64,9 @@ struct LampFeed
     double beatPhase = 0.0; // 0…1 within the beat
     bool afsActive = false; // the analog filter's ACTIVE (red)
     bool afsOver = false;   // its OVER (amber): the drive output above +5.1 dBFS
+    std::uint16_t activeRacksMask = 0;
+    std::uint16_t playingRacksMask = 0;
+    std::uint16_t sceneTriggeredMask = 0;
 };
 
 class InputRouter

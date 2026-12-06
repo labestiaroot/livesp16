@@ -69,13 +69,27 @@ void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
         const float send[2] = {toDb(m.sendPeak[0]), toDb(m.sendPeak[1])};
         decay(master_, master, nowMs, frameMs);
         decay(send_, send, nowMs, frameMs);
+        for (std::size_t r = 0; r < base::kRacks; ++r)
+        {
+            const float rackIn[2] = {toDb(m.rackPeak[r][0]), toDb(m.rackPeak[r][1])};
+            decay(racks_[r], rackIn, nowMs, frameMs);
+            rackGrDb_[r] = std::isfinite(m.rackGrDb[r]) ? m.rackGrDb[r] : 0.0f;
+        }
     }
-    else if (state != nullptr) // no feed: the shell's master meter
+    else if (state != nullptr) // no feed: the shell's master meter and rack fallback
+    {
         for (int ch = 0; ch < 2; ++ch)
         {
             master_.db[ch] = state->masterDb[ch];
             master_.peakDb[ch] = state->masterPeakDb[ch];
         }
+        for (std::size_t r = 0; r < base::kRacks; ++r)
+        {
+            racks_[r].db[0] = racks_[r].db[1] = state->racks[r].levelDb;
+            racks_[r].peakDb[0] = racks_[r].peakDb[1] = state->racks[r].peakDb;
+            rackGrDb_[r] = state->racks[r].grDb;
+        }
+    }
     if (state != nullptr)
         for (std::size_t t = 0; t < base::kTracks; ++t)
             hitMs_[t] = std::max(hitMs_[t], state->tracks[t].lastHitMs); // pad presses (shell)

@@ -273,6 +273,12 @@ SurfaceHost::~SurfaceHost() = default;
 void SurfaceHost::control(const hal::ControlEvent& e, double nowMs)
 {
     router_.handle(e, nowMs);
+    if ((port_->captures() & surface::kCaptureSteps) == 0)
+    {
+        auto& st = shell_.state();
+        st.stepHeld = router_.steps().heldStep();
+        st.stepHeldMask = router_.steps().heldMask();
+    }
     changed_ = true;
 }
 
@@ -359,7 +365,12 @@ void SurfaceHost::paintLamps(double nowMs, const engine::UiFeed* feed)
         lf.stepSinceMs = nowMs - intoStep * 15000.0 / std::max(1.0, static_cast<double>(feed->bpm));
     }
     if (feed != nullptr)
+    {
         lf.afsOver = feed->afsOver >= engine::afs::kOverThreshold;
+        lf.activeRacksMask = feed->activeRacksMask;
+        lf.playingRacksMask = feed->playingRacksMask;
+        lf.sceneTriggeredMask = feed->sceneTriggeredMask;
+    }
     lf.afsActive = shell_.values().spec("afs.active") != nullptr && shell_.values().get("afs.active", 0) >= 0.5f;
     surface::LampFrame f;
     router_.lamps(f, lf, nowMs);

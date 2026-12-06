@@ -563,6 +563,38 @@ bool Performer::toggleRackSolo(int scene, int rack)
     return commitRackBus(scene, rack, next, false);
 }
 
+bool Performer::muteOtherRacks(int keepRack)
+{
+    const auto& p = bus_.project();
+    const int me = wrap(keepRack, base::kRacks);
+    bool othersMuted = true;
+    for (int r = 0; r < base::kRacks; ++r)
+        if (r != me && ! p.scenes[static_cast<std::size_t>(r)].bus.mute)
+            othersMuted = false;
+    const bool unmuteAll = othersMuted && ! p.scenes[static_cast<std::size_t>(me)].bus.mute;
+    auto group = std::make_unique<edit::CommandGroup>("RACK MUTE");
+    std::array<bool, base::kRacks> changed {};
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const bool want = unmuteAll ? false : (r != me);
+        model::RackBus next = p.scenes[static_cast<std::size_t>(r)].bus;
+        if (next.mute != want)
+        {
+            next.mute = want;
+            changed[static_cast<std::size_t>(r)] = true;
+            group->add(std::make_unique<edit::SetRackBus>(r, next, edit::Coalesce::No));
+        }
+    }
+    if (group->empty())
+        return false;
+    bus_.execute(std::move(group));
+    if (bridge_ != nullptr)
+        for (int r = 0; r < base::kRacks; ++r)
+            if (changed[static_cast<std::size_t>(r)])
+                bridge_->setRackBus(r, r, toRackParams(rackBus(r, r)));
+    return true;
+}
+
 bool Performer::setRackVolume(int scene, int rack, int volume)
 {
     model::RackBus next = rackBus(scene, rack);

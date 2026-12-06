@@ -55,15 +55,49 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     const auto paintScenePads = [&](int focused) {
         const int cur = perf_.currentScene();
         const int pend = perf_.pendingScene();
+        bool anyRackSolo = false;
+        for (int s = 0; s < base::kPads; ++s)
+            anyRackSolo |= perf_.rackBus(s, s).solo;
         for (int s = 0; s < base::kPads; ++s)
         {
-            const std::uint32_t rgb = ledColour(perf_.sceneColour(s));
-            LampMode lm = perf_.sceneHasContent(s) ? LampMode::Dim : LampMode::Faint;
-            if (s == cur || s == focused)
-                lm = LampMode::On;
+            const auto& rb = perf_.rackBus(s, s);
+            const std::uint32_t rgb = ledColour(rb.colour >= 0 ? rb.colour : perf_.sceneColour(s));
             if (s == pend)
-                lm = LampMode::BlinkSlow;
-            f[hal::pad(s + 1)] = LampState {lm, rgb, 0};
+            {
+                f[hal::pad(s + 1)] = LampState {LampMode::BlinkSlow, rgb, 0};
+                continue;
+            }
+            if (rb.mute)
+            {
+                if (options_.mutedPadLevel == 0 || anyRackSolo)
+                    f[hal::pad(s + 1)] = LampState {};
+                else if (options_.mutedPadLevel <= kFaintLevel)
+                    f[hal::pad(s + 1)] = LampState {LampMode::Faint, rgb, 0};
+                else
+                    f[hal::pad(s + 1)] = LampState {LampMode::Level, rgb, 0, options_.mutedPadLevel};
+                continue;
+            }
+            if (anyRackSolo && ! rb.solo)
+            {
+                f[hal::pad(s + 1)] = LampState {LampMode::Faint, rgb, 0};
+                continue;
+            }
+            const bool active = (((feed.activeRacksMask | feed.playingRacksMask) >> s) & 1u) != 0;
+            const bool hasContent = ! rb.name.empty() || perf_.sceneHasContent(s);
+            const bool selectedOrPlaying = s == cur || s == focused || active;
+            LampMode lm = selectedOrPlaying ? LampMode::On : (hasContent ? LampMode::Dim : LampMode::Faint);
+            const std::uint8_t pulseLow = selectedOrPlaying ? kPulseSelectedLevel : kDimLevel;
+            if (rb.solo)
+                lm = LampMode::Pulse;
+            if (((feed.sceneTriggeredMask >> s) & 1u) != 0)
+            {
+                f[hal::pad(s + 1)] =
+                    LampState {LampMode::Flash, rgb, nowMs, lm == LampMode::Pulse ? pulseLow : std::uint8_t {255}, lm};
+            }
+            else if (rb.solo)
+                f[hal::pad(s + 1)] = LampState {LampMode::Pulse, rgb, 0, pulseLow};
+            else
+                f[hal::pad(s + 1)] = LampState {lm, rgb, 0};
         }
     };
     const auto paintTrackPads = [&](int targetScene) {
@@ -120,6 +154,10 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             }
         }
     }
+    else if (shell_.inSceneView() && shell_.focusedScene() < 0 && ! pads_.trackHeld())
+        paintScenePads(-1);
+    else if (shell_.focusedScene() < 0 && (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute))
+        paintScenePads(-1);
     else if (shell_.inSceneView() && ! pads_.trackHeld() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
         paintTrackPads(editScene(shell_, scene));
     else

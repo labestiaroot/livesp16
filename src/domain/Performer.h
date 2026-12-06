@@ -153,6 +153,7 @@ public:
     const model::RackBus& rackBus(int scene, int rack) const noexcept;
     bool toggleRackMute(int scene, int rack);
     bool toggleRackSolo(int scene, int rack);
+    bool muteOtherRacks(int keepRack);
     bool setRackVolume(int scene, int rack, int volume);
 
     // ---- edits (true = the document changed) ----

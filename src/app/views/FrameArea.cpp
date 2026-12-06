@@ -123,6 +123,10 @@ public:
             return static_cast<float>(cfg.track + 1);
         if (key == "afs.insertOrder")
             return cfg.postFx ? 1.0f : 0.0f;
+        if (key == "afs.targetKind")
+            return static_cast<float>(static_cast<int>(cfg.targetKind));
+        if (key == "afs.targetRack")
+            return static_cast<float>(cfg.targetRack);
         if (key == "afs.processor")
             return 0.0f; // EXTERNAL: the analog filter itself (no digital model)
         if (key == "afs.latency")
@@ -191,6 +195,32 @@ public:
             if (cfg.track < 0)
                 return; // MASTER has no order (the row is greyed)
             order(v != 0);
+        }
+        else if (key == "afs.targetKind")
+        {
+            const auto k = static_cast<model::AfsTargetKind>(std::clamp(v, 0, 2));
+            a.targetKind = k;
+            if (k == model::AfsTargetKind::Master)
+            {
+                a.sendTrack = -1;
+                a.targetRack = 0;
+                a.routeMode = model::AfsRouteMode::Master;
+            }
+            else if (k == model::AfsTargetKind::Rack)
+            {
+                a.sendTrack = -1;
+                order(cfg.postFx);
+            }
+            else
+            {
+                if (a.sendTrack < 0)
+                    a.sendTrack = 0;
+                order(cfg.postFx);
+            }
+        }
+        else if (key == "afs.targetRack")
+        {
+            a.targetRack = std::clamp(v, 0, base::kRacks - 1);
         }
         else
             return; // LP CUTOFF / RESONANCE: analog pots only, nothing reads them
@@ -366,6 +396,7 @@ struct FrameState
             row.repeats = s.repeats;
             row.bpm = s.bpm ? static_cast<float>(*s.bpm) : 0.0f;
             row.length16 = arr::length16(p, s);
+            row.rackMask = s.rackMask;
         }
         arranger.rows = arrangerRows;
         arranger.playing = -1;
@@ -478,6 +509,9 @@ void registerArranger(UiRouter& r, const std::shared_ptr<FrameState>& s)
         if (c.b < 0 || c.b > static_cast<int>(arr::RowField::Bpm))
             return false;
         return s->run(arr::editField(s->project(), c.a, static_cast<arr::RowField>(c.b), value(c.b, c.c)));
+    });
+    r.addCommand("arranger.setRackMask", [s](const UiCommand& c) {
+        return s->run(arr::editRackMask(s->project(), c.a, static_cast<std::uint16_t>(c.b & 0xFFFF)));
     });
     r.addCommand("arranger.append", [s, value](const UiCommand& c) {
         if (c.a < 0 || c.a > static_cast<int>(arr::RowField::Bpm))
@@ -678,11 +712,18 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         {
             if (s->ctx.host != nullptr)
                 s->ctx.host->state().focusedScene = -1;
+            if (s->ctx.engine != nullptr)
+            {
+                const int playingIdx = s->ctx.engine->feed().scene & (base::kScenes - 1);
+                s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, playingIdx);
+            }
             return true;
         }
         const int target = c.a & (base::kScenes - 1);
         if (s->ctx.host != nullptr)
             s->ctx.host->state().focusedScene = target;
+        if (s->ctx.engine != nullptr)
+            s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, target);
         if (! s->playing())
         {
             s->queue(target, s->current().second);
@@ -695,6 +736,8 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         const int target = c.a & (base::kScenes - 1);
         if (s->ctx.host != nullptr)
             s->ctx.host->state().focusedScene = -1;
+        if (s->ctx.engine != nullptr && ! s->playing())
+            s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, target);
         if (! s->playing())
         {
             s->queue(target, s->current().second);
@@ -742,8 +785,69 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
     r.addCommand("rack.toggleSolo", [updateRack](const UiCommand& c) {
         return updateRack(c.a, [](model::RackBus& rb) { rb.solo = ! rb.solo; }, edit::Coalesce::No);
     });
+    r.addCommand("rack.muteOthers", [s](const UiCommand& c) {
+        const auto& p = s->project();
+        const int me = c.a & (base::kRacks - 1);
+        bool othersMuted = true;
+        for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+            if (rIdx != me && ! p.scenes[at(rIdx)].bus.mute)
+                othersMuted = false;
+        const bool unmuteAll = othersMuted && ! p.scenes[at(me)].bus.mute;
+        auto group = std::make_unique<edit::CommandGroup>("RACK MUTE");
+        std::array<bool, base::kRacks> changed {};
+        for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+        {
+            const bool want = unmuteAll ? false : (rIdx != me);
+            model::RackBus next = p.scenes[at(rIdx)].bus;
+            if (next.mute != want)
+            {
+                next.mute = want;
+                changed[at(rIdx)] = true;
+                group->add(std::make_unique<edit::SetRackBus>(rIdx, next, edit::Coalesce::No));
+            }
+        }
+        if (group->empty() || ! s->run(std::move(group)))
+            return false;
+        if (s->ctx.engine != nullptr)
+            for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+                if (changed[at(rIdx)])
+                    s->ctx.engine->bridge().setRackBus(s->current().first, rIdx,
+                                                      toRackParams(s->project().scenes[at(rIdx)].bus));
+        return true;
+    });
     r.addCommand("rack.setVolume", [updateRack](const UiCommand& c) {
         return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.volume = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
+    });
+    r.addCommand("afs.moveOwner", [s](const UiCommand& c) {
+        auto a = domain::frame::afsOf(s->project(), s->current().first);
+        const auto cfg = engine::scene::afsConfigOf(a);
+        const int kind = std::clamp(c.a, 0, 2);
+        const int rack = std::clamp(c.b, 0, base::kRacks - 1);
+        const int track1 = std::clamp(c.c, 0, base::kTracks);
+        a.enabled = true;
+        a.targetKind = static_cast<model::AfsTargetKind>(kind);
+        if (kind == 0)
+        {
+            a.targetRack = 0;
+            a.sendTrack = -1;
+            a.routeMode = model::AfsRouteMode::Master;
+        }
+        else if (kind == 1)
+        {
+            a.targetRack = rack;
+            a.sendTrack = -1;
+            a.routeMode = cfg.postFx ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
+            a.sendMode = cfg.postFx ? 1 : 0;
+        }
+        else
+        {
+            a.targetRack = rack;
+            a.sendTrack = std::max(0, track1 - 1);
+            a.routeMode = cfg.postFx ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
+            a.sendMode = cfg.postFx ? 1 : 0;
+        }
+        auto cmd = domain::frame::setAfs(s->project(), s->current().first, a);
+        return cmd == nullptr || s->run(std::move(cmd));
     });
     r.addCommand("scene.launchQuantize", [s](const UiCommand& c) {
         const int q = std::clamp(c.a, 0, 4);

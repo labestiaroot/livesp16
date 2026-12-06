@@ -2,6 +2,7 @@
 // screen's clipboard): view name "arranger"; null = an empty arrangement (END OF ARRANGEMENT only), not playing.
 #pragma once
 
+#include <cstdint>
 #include <span>
 
 namespace gui::screens
@@ -12,6 +13,7 @@ struct ArrangerRow
     int repeats = 1;
     float bpm = 0;              // fixed tempo of the row; < 20 = "--" (the tempo in force, ARR-002)
     long length16 = 16;         // repeats × the pattern's length, in 16th steps
+    std::uint16_t rackMask = 0; // 0 = single-scene fallback (1u << scene); non-zero = bitmask of concurrent Racks
 };
 struct ArrangerView
 {

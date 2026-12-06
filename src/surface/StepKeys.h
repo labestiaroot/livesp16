@@ -45,12 +45,15 @@ public:
     void selectScopedPattern(int pattern0);
     int editPatternFor(int scene, int track) const noexcept;
     void releaseHeldStep(int key) noexcept;
+    void clearHeld() noexcept;
+    void sync() noexcept;
     // A step key (1–16) press / release; true = the surface took it (a mode is on: nothing else may act on it).
     bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1);
     // A BAR key (1–4) press; true = taken.
     bool barKey(int bar);
     void knobTurned() noexcept
     {
+        sync();
         if (heldMask_ != 0)
             lockedMask_ = static_cast<std::uint16_t>(lockedMask_ | heldMask_);
     }
@@ -79,6 +82,9 @@ private:
     bool sceneDown_ = false;
     bool patternDown_ = false, patternUsed_ = false;
     int lastHeldStep_ = 0; // step entry: most-recent/active held step key (1–16), 0 = none
+    int heldScene_ = -1;
+    int heldTrack_ = -1;
+    int heldPattern_ = -1;
     std::uint16_t heldMask_ = 0;   // bit (key - 1): step keys currently held
     std::uint16_t addedMask_ = 0;  // bit (key - 1): press set/updated the trigger (do not clear on release)
     std::uint16_t lockedMask_ = 0; // bit (key - 1): lockable knob turned while held (do not clear on release)

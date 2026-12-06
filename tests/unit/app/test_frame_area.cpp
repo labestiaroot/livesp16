@@ -10,6 +10,7 @@
 #include "gui/core/Feeds.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/core/UiState.h"
+#include "gui/screens/arranger/ArrangerColumns.h"
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/bpmquantize/BpmQuantizeView.h"
 #include "gui/screens/mixer/MixerView.h"
@@ -426,4 +427,93 @@ TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.
     REQUIRE(r.cmd("scene.copyTo", 0, 10));
     CHECK(host.toasts.back() == "Copied SCENE 01 -> SCENE 11");
     CHECK(r.p().scenes[10].name == "A");
+}
+
+TEST_CASE("WF-MR-08: arranger.setRackMask (R01+R03, SINGLE 0, ALL 0xFFFF) with 1-step Undo/Redo",
+          "[app][multirack][wf08]")
+{
+    Rig r;
+    REQUIRE(r.cmd("arranger.append", 0, 0));
+    REQUIRE(r.cmd("arranger.append", 2, 4));
+    REQUIRE(r.view<gui::screens::ArrangerView>("arranger").rows.size() == 2);
+
+    // 1. Set R01 + R03 mask (0x0005), ALL (0xFFFF), and Single-Scene (0).
+    REQUIRE(r.cmd("arranger.setRackMask", 0, 0x0005));
+    CHECK(r.p().arrangement.sections[0].rackMask == 0x0005u);
+    CHECK(r.view<gui::screens::ArrangerView>("arranger").rows[0].rackMask == 0x0005u);
+    char buf[24] {};
+    CHECK(gui::screens::formatRackMask(0x0005u, buf, sizeof buf) == "R01+R03");
+
+    REQUIRE(r.cmd("arranger.setRackMask", 0, 0xFFFF));
+    CHECK(r.p().arrangement.sections[0].rackMask == 0xFFFFu);
+    CHECK(gui::screens::formatRackMask(0xFFFFu, buf, sizeof buf) == "ALL");
+
+    REQUIRE(r.cmd("arranger.setRackMask", 0, 0));
+    CHECK(r.p().arrangement.sections[0].rackMask == 0u);
+    CHECK(gui::screens::formatRackMask(0u, buf, sizeof buf) == "--");
+
+    // 2. 1-step Undo/Redo restores prior rackMask faithfully.
+    REQUIRE(r.cmd("edit.undo"));
+    CHECK(r.p().arrangement.sections[0].rackMask == 0xFFFFu);
+    REQUIRE(r.cmd("edit.undo"));
+    CHECK(r.p().arrangement.sections[0].rackMask == 0x0005u);
+    REQUIRE(r.cmd("edit.redo"));
+    CHECK(r.p().arrangement.sections[0].rackMask == 0xFFFFu);
+
+    // 3. Out-of-range row indices are rejected cleanly.
+    CHECK_FALSE(r.cmd("arranger.setRackMask", -1, 0x0001));
+    CHECK_FALSE(r.cmd("arranger.setRackMask", 99, 0x0001));
+}
+
+TEST_CASE("WF-MR-09: AFS targetKind/targetRack/moveOwner transfers Master -> Rack -> Track across Racks cleanly",
+          "[app][multirack][wf09]")
+{
+    app::EngineHost host(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&host](const edit::ChangeSet& c, const model::Project& p) { host.sync().apply(c, p); });
+    FakeAnalogLoop analogLoop;
+    app::AppContext context;
+    context.bus = &bus;
+    context.engine = &host;
+    context.analogLoop = &analogLoop;
+    app::UiRouter router;
+    app::registerFrameArea(router, context);
+
+    auto& values = router.values();
+    auto& slot = host.engine().analogFilter();
+    const auto blocks = [&host](int n) {
+        for (int i = 0; i < n; ++i)
+            host.engine().processBlock();
+    };
+    router.frame(0.0);
+    CHECK(analogLoop.selectLoopCalls == 1);
+
+    // Assign AFS to Rack 3 (index 2).
+    values.set("afs.active", 0, 1.0f);
+    values.set("afs.targetKind", 0, 1.0f); // Rack
+    values.set("afs.targetRack", 0, 2.0f); // R03
+    blocks(8);
+    CHECK(bus.project().settings.afs.enabled);
+    CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Rack);
+    CHECK(bus.project().settings.afs.targetRack == 2);
+    CHECK(slot.active());
+    CHECK(slot.targetKind() == model::AfsTargetKind::Rack);
+    CHECK(slot.targetRack() == 2);
+
+    // Atomic afs.moveOwner -> Track R02>T05 (kind=2, rack=1, track1=5).
+    REQUIRE(router.command({"afs.moveOwner", 2, 1, 5}));
+    blocks(8);
+    CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Track);
+    CHECK(bus.project().settings.afs.targetRack == 1);
+    CHECK(bus.project().settings.afs.sendTrack == 4);
+    CHECK(slot.targetKind() == model::AfsTargetKind::Track);
+    CHECK(slot.targetRack() == 1);
+    CHECK(slot.track() == 4);
+
+    // Undo restores Rack 3 owner without reopening analogLoop.
+    REQUIRE(bus.undo());
+    blocks(8);
+    CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Rack);
+    CHECK(bus.project().settings.afs.targetRack == 2);
+    CHECK(analogLoop.selectLoopCalls == 1);
 }

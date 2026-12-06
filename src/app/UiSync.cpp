@@ -167,30 +167,17 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         }
     }
 
-    std::array<float, base::kRackBuses> rackPeak {};
-    if (feed != nullptr && playingScene == viewScene)
-    {
-        for (int t = 0; t < base::kTracks; ++t)
-        {
-            const int rbIdx = st.tracks[static_cast<std::size_t>(t)].rackBus;
-            if (rbIdx >= 0 && rbIdx < base::kRackBuses)
-            {
-                const auto rbi = static_cast<std::size_t>(rbIdx);
-                rackPeak[rbi] = std::max({rackPeak[rbi], feed->peak[t][0], feed->peak[t][1]});
-            }
-        }
-    }
     for (int r = 0; r < base::kRacks; ++r)
     {
         const auto ri = static_cast<std::size_t>(r);
         const auto& rb = p.scenes[ri].bus;
         auto& rack = st.racks[ri];
-        const float rackGain = (rb.mute || rb.volume <= 0) ? 0.0f : dsp::GainLaw::gain(std::clamp(rb.volume, 0, 127));
-        const float maxPeak = rackPeak[ri] * rackGain;
+        const bool silenced = feed == nullptr || rb.mute || rb.volume <= 0;
+        const float maxPeak = silenced ? 0.0f : std::max(feed->rackPeak[r][0], feed->rackPeak[r][1]);
         const float db = maxPeak > 1e-6f ? std::max(-120.0f, 20.0f * std::log10(maxPeak)) : -120.0f;
         rack.levelDb = db;
         rack.peakDb = db;
-        rack.grDb = 0.0f;
+        rack.grDb = (! silenced && std::isfinite(feed->rackGrDb[r])) ? feed->rackGrDb[r] : 0.0f;
     }
 
     if (cache != nullptr)
@@ -212,6 +199,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     st.bpm.format("%.1f", bpm);
     st.playing = feed != nullptr && feed->playing;
     st.sceneTriggeredMask = feed != nullptr ? feed->sceneTriggeredMask : 0u;
+    st.activeRacksMask = feed != nullptr ? feed->activeRacksMask : 0u;
+    st.playingRacksMask = feed != nullptr ? feed->playingRacksMask : 0u;
     if (feed != nullptr)
     {
         // BAR : BEAT : STEP of the transport (4/4, 16th steps), 1-based.
@@ -232,6 +221,13 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
     {
         m.sendPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks][c];
         m.masterPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 1][c];
+    }
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        for (int c = 0; c < 2; ++c)
+            m.rackPeak[ri][static_cast<std::size_t>(c)] = feed.rackPeak[r][c];
+        m.rackGrDb[ri] = std::isfinite(feed.rackGrDb[r]) ? feed.rackGrDb[r] : 0.0f;
     }
     gui::PlayheadSnapshot ph;
     ph.trackPosition = feed.position;

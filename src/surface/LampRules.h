@@ -88,6 +88,15 @@ constexpr std::uint8_t mutedPadLevel(int setting) noexcept // the setting's inde
                : std::uint8_t {0};
 }
 
+inline constexpr std::uint8_t kHardwareRgbMax = 74; // 0x4A: subucom_spi0.1 TX[1..96] clamp
+constexpr std::uint8_t scaleToHardwareRgb(std::uint8_t channel, std::uint8_t level) noexcept
+{
+    const unsigned scaled =
+        (static_cast<unsigned>(channel) * level * kHardwareRgbMax + 255u * 255u / 2) / (255u * 255u);
+    const unsigned clamped = scaled > kHardwareRgbMax ? kHardwareRgbMax : scaled;
+    return static_cast<std::uint8_t>(clamped == 0 && channel != 0 && level != 0 ? 1u : clamped);
+}
+
 LampOutput resolve(const LampState&, double nowMs, LampBrightness = LampBrightness::Normal) noexcept;
 
 // One state per control (only controls with a lamp are sent).

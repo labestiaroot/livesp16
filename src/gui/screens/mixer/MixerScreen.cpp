@@ -130,10 +130,23 @@ public:
         m.otherSolo = anySolo_ && ! m.solo;
         outText_[static_cast<std::size_t>(r0)].format("R%02d", r1);
         m.outAssign = outText_[static_cast<std::size_t>(r0)].view();
-        for (int ch = 0; ch < 2; ++ch)
+        const auto& feeds = h.feeds();
+        if (feeds.live())
         {
-            m.levelDb[ch] = rack.levelDb;
-            m.peakDb[ch] = rack.peakDb;
+            const auto& lv = feeds.rack(r1);
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                m.levelDb[ch] = rack.mute ? -120.0f : lv.db[ch];
+                m.peakDb[ch] = rack.mute ? -120.0f : lv.peakDb[ch];
+            }
+        }
+        else
+        {
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                m.levelDb[ch] = rack.mute ? -120.0f : rack.levelDb;
+                m.peakDb[ch] = rack.mute ? -120.0f : rack.peakDb;
+            }
         }
         return m;
     }
@@ -158,7 +171,9 @@ public:
                     const float grX = sr.x + ChannelStrip::kW - 10.0f;
                     const float grH = ChannelStrip::kMeterBottom - ChannelStrip::kMeterTop;
                     dl.fill({grX, ChannelStrip::kMeterTop, 4.0f, grH}, ctx.palette.surface3, 1.0f);
-                    const float grMag = std::clamp(std::fabs(rack.grDb), 0.0f, 24.0f);
+                    const auto& feeds = host_->feeds();
+                    const float rawGr = feeds.live() ? feeds.rackGrDb(r) : rack.grDb;
+                    const float grMag = rack.mute ? 0.0f : std::clamp(std::fabs(rawGr), 0.0f, 24.0f);
                     if (grMag > 0.05f)
                         dl.fill({grX, ChannelStrip::kMeterTop, 4.0f, grH * (grMag / 24.0f)}, ctx.palette.warn, 1.0f);
                 }
@@ -182,21 +197,38 @@ public:
         if (host_ == nullptr)
             return false;
         const auto& f = host_->feeds();
-        if (f.master().db[0] > -120.0f || f.send().db[0] > -120.0f)
+        if (f.master().db[0] > -120.0f || f.master().db[1] > -120.0f || f.send().db[0] > -120.0f ||
+            f.send().db[1] > -120.0f)
             return true;
+        const bool live = f.live();
         if (isRackLayer())
         {
             for (int r = 0; r < base::kRackBuses; ++r)
             {
                 const auto& rack = host_->state().racks[static_cast<std::size_t>(r)];
-                if (rack.levelDb > -120.0f || std::fabs(rack.grDb) > 0.05f)
+                if (rack.mute)
+                    continue;
+                if (live)
+                {
+                    const auto& lv = f.rack(r + 1);
+                    if (lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f ||
+                        lv.peakDb[1] > -120.0f || std::fabs(f.rackGrDb(r + 1)) > 0.05f)
+                        return true;
+                }
+                else if (rack.levelDb > -120.0f || std::fabs(rack.grDb) > 0.05f)
                     return true;
             }
             return false;
         }
         for (int t = 1; t <= kTracks; ++t)
-            if (f.track(t).db[0] > -120.0f || f.track(t).db[1] > -120.0f)
+        {
+            const auto& s = host_->state().tracks[static_cast<std::size_t>(t - 1)];
+            if (s.muted || trackFlag(*host_, "track.mute", t))
+                continue;
+            const auto& lv = f.track(t);
+            if (lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f || lv.peakDb[1] > -120.0f)
                 return true;
+        }
         return false;
     }
 
@@ -250,8 +282,15 @@ public:
         if (zoneOf(index) != AnalogFilter)
             return;
         const int k = insertTrack();
+        const int kind = std::clamp(static_cast<int>(std::lround(afsValue(host_, "afs.targetKind"))), 0, 2);
         const bool active = afsValue(host_, "afs.active") >= 0.5f;
-        st.value = kAnalogValues[k];
+        if (kind == 0 && k == 0)
+            st.value = kAnalogValues[0];
+        else
+        {
+            analogOwnerText_.set(formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_));
+            st.value = analogOwnerText_.view();
+        }
         st.on = active;
     }
     bool railRect(int, const RailItemSpec&, RectF&) const override { return false; }
@@ -359,7 +398,10 @@ private:
         dl.text(r.x + 12, r.y + 16, Align::Left, TextStyleId::Caption, p.text2, "ANALOG FILTER");
         const RectF box {r.x + 12, r.y + 36, r.w - 24, 36};
         dl.fill(box, p.surface1, tk::radiusS);
-        const auto value = kAnalogValues[insertTrack()];
+        const int k = insertTrack();
+        const int kind = std::clamp(static_cast<int>(std::lround(afsValue(host_, "afs.targetKind"))), 0, 2);
+        const auto value = (kind == 0 && k == 0) ? kAnalogValues[0]
+                                                 : formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         const float offW = ctx.measure ? ctx.measure(TextStyleId::Caption, "OFF") : 24;
         const float valueW = r.w - 24 - 12 - (st.on ? 32 : offW + 14);
         dl.text(r.x + 20, box.y + 18, Align::Left,
@@ -520,7 +562,16 @@ private:
                 return;
             const auto* p = afsParam(kRows[row]);
             const bool numeric = p->labels.empty();
-            host_->values().set(kRows[row], 0, numeric ? value : p->column.minValue + static_cast<float>(option));
+            const float nextVal = numeric ? value : p->column.minValue + static_cast<float>(option);
+            if (kRows[row] == std::string_view("afs.insertTrack"))
+            {
+                const int trk = std::clamp(static_cast<int>(std::lround(nextVal)), 0, kTracks);
+                const int kind = trk == 0 ? 0 : 2;
+                const int rack = trk == 0 ? 0 : host_->state().activeScene();
+                confirmMoveAfsOwner(host_, kind, rack, trk);
+                return;
+            }
+            host_->values().set(kRows[row], 0, nextVal);
             if (kRows[row] == std::string_view("afs.processor"))
                 host_->open("mixer.afs"); // the loop's page: its ports and latency (AFS-005)
         };
@@ -612,6 +663,8 @@ private:
     int dragTrack_ = 0;
     mutable bool anySolo_ = false;
     mutable std::array<FixedText<8>, base::kTracks> outText_ {};
+    mutable char analogOwnerBuf_[24] {};
+    mutable FixedText<24> analogOwnerText_ {};
 };
 
 std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)

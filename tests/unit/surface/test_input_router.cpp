@@ -193,6 +193,10 @@ struct Rig
         return bus.project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
     }
     const model::Track& track(int t) const { return track(0, t); }
+    const model::RackBus& rackBus(int s) const
+    {
+        return bus.project().scenes[static_cast<std::size_t>(s)].bus;
+    }
 };
 } // namespace
 
@@ -247,7 +251,9 @@ TEST_CASE("PLAY mode: a pad plays and selects its track; releases always reach t
 
 TEST_CASE("TRACK mode selects and plays; MUTE mode toggles mutes; the lit key turns its mode off (UI-104)")
 {
+    // Focused Rack (State 1): MUTE + pad toggles Track mute in editScene.
     Rig r;
+    r.shell.focusSceneIdx = 0;
     r.tap(Control::PadModeTrack);
     CHECK(r.router.pads().mode() == PadMode::Track);
     r.press(Control::Pad3);
@@ -266,15 +272,38 @@ TEST_CASE("TRACK mode selects and plays; MUTE mode toggles mutes; the lit key tu
     CHECK_FALSE(r.track(1).mute);
     CHECK(r.track(0).mute);
     CHECK(r.track(15).mute);
+    CHECK(r.playedTracks().empty());
     r.tap(Control::PadModeMute);
     CHECK(r.router.pads().mode() == PadMode::Play);
     runBlocks(*r.engine, 1);
     CHECK(r.engine->router().padState().mode == engine::notes::PadMode::Play);
+
+    // Global (State 0, focusSceneIdx == -1): MUTE + pad toggles RackBus mute; SHIFT + pad mutes other Racks.
+    Rig g;
+    REQUIRE(g.shell.focusSceneIdx == -1);
+    g.tap(Control::PadModeMute);
+    CHECK(g.router.pads().mode() == PadMode::Mute);
+    g.tap(Control::Pad7);
+    CHECK(g.rackBus(6).mute);
+    CHECK_FALSE(g.track(6).mute);
+    g.tap(Control::Pad7);
+    CHECK_FALSE(g.rackBus(6).mute);
+    g.press(Control::Shift);
+    g.tap(Control::Pad2);
+    g.release(Control::Shift);
+    CHECK_FALSE(g.rackBus(1).mute);
+    CHECK(g.rackBus(0).mute);
+    CHECK(g.rackBus(15).mute);
+    CHECK(g.playedTracks().empty());
+    g.tap(Control::PadModeMute);
+    CHECK(g.router.pads().mode() == PadMode::Play);
 }
 
 TEST_CASE("MUTE held: the pads toggle solos and the release restores the mode the press found")
 {
+    // Focused Rack (State 1): Hold MUTE + pad toggles Track solo.
     Rig r;
+    r.shell.focusSceneIdx = 0;
     r.tap(Control::PadModeTrack);
     r.press(Control::PadModeMute);
     CHECK(r.router.pads().muteHeld());
@@ -286,6 +315,19 @@ TEST_CASE("MUTE held: the pads toggle solos and the release restores the mode th
     // MUTE pressed and released alone: a mode key press
     r.tap(Control::PadModeMute);
     CHECK(r.router.pads().mode() == PadMode::Mute);
+
+    // Global (State 0, focusSceneIdx == -1): Hold MUTE + pad toggles RackBus solo.
+    Rig g;
+    REQUIRE(g.shell.focusSceneIdx == -1);
+    g.tap(Control::PadModeTrack);
+    g.press(Control::PadModeMute);
+    CHECK(g.router.pads().muteHeld());
+    g.tap(Control::Pad4);
+    CHECK(g.rackBus(3).solo);
+    CHECK_FALSE(g.track(3).solo);
+    CHECK(g.playedTracks().empty());
+    g.release(Control::PadModeMute);
+    CHECK(g.router.pads().mode() == PadMode::Track);
 }
 
 TEST_CASE("SLICE is refused on a MIDI track and ends when one becomes selected (manual p.49)")
@@ -1296,4 +1338,115 @@ TEST_CASE("B2: short UsbStop tap neither forwards UsbStop to ShellPort nor trigg
 
     CHECK(r.shell.ejects == 0);
     CHECK_FALSE(r.shell.forwardedControl(Control::UsbStop));
+}
+
+TEST_CASE("M-MR-08: Global Selector scroll stress (24+ turns while playing) never triggers Scene switches or engine SwitchMsg",
+          "[surface][multirack][mr04][m-mr-08]")
+{
+    Rig r;
+    REQUIRE(r.shell.focusSceneIdx == -1);
+    r.perf.setStepTrigger(0, 0, 0, 0, true);
+    r.perf.setStepTrigger(2, 0, 1, 0, true);
+    r.tap(Control::Play);
+    runBlocks(*r.engine, 2);
+    const auto feedBefore = r.engine->uiFeed();
+    REQUIRE(feedBefore.playing);
+    REQUIRE(feedBefore.scene == 0);
+    REQUIRE(feedBefore.pendingScene == -1);
+
+    const auto fwdBefore = r.shell.forwarded.size();
+    for (int i = 0; i < 24; ++i)
+    {
+        const int delta = (i % 3 == 0) ? 1 : (i % 3 == 1 ? -1 : 3);
+        const auto src = (i & 1) == 0 ? hal::kSourcePanel : hal::kSourceKeyboard;
+        r.ev(Kind::Turn, Control::Selector, delta, src);
+        r.now += 15.0;
+    }
+
+    CHECK(r.shell.focusSceneIdx == -1);
+    CHECK(r.shell.forwarded.size() == fwdBefore + 24);
+    for (std::size_t i = fwdBefore; i < r.shell.forwarded.size(); ++i)
+        CHECK(r.shell.forwarded[i].control == Control::Selector);
+    CHECK(r.perf.currentScene() == 0);
+    CHECK(r.perf.pendingScene() == -1);
+    runBlocks(*r.engine, 2);
+    const auto feedAfter = r.engine->uiFeed();
+    CHECK(feedAfter.playing);
+    CHECK(feedAfter.scene == 0);
+    CHECK(feedAfter.pendingScene == -1);
+}
+
+TEST_CASE("MR-04.4: StepKeys hold+P-lock preserves trigger on release and mid-hold Rack focus change clears heldMask cleanly",
+          "[surface][multirack][mr04][steps]")
+{
+    Rig r;
+    r.shell.focusSceneIdx = 0;
+    r.shell.selected = 0;
+    r.shell.lockable = true;
+
+    // 1. Hold STEP 5 (sets trigger), turn lockable knob (writes P-lock), release STEP 5 -> trigger kept, heldMask == 0.
+    r.press(Control::Step5);
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 4) == 1);
+    CHECK(r.router.steps().heldMask() == (1u << 4));
+    r.ev(Kind::Turn, Control::Knob1, 2);
+    r.release(Control::Step5);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.router.steps().heldStep() == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 4) == 1);
+
+    // 2. Hold STEP 3 on Rack 0, switch focusSceneIdx to Rack 2 mid-hold, turn knob, release STEP 3 -> no stuck heldMask,
+    //    and Rack 2 gets zero leaked triggers or locks.
+    r.press(Control::Step3);
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 2) == 1);
+    CHECK(r.router.steps().heldMask() == (1u << 2));
+    r.shell.focusSceneIdx = 2;
+    r.ev(Kind::Turn, Control::Knob1, 1);
+    CHECK(r.router.steps().heldMask() == 0);
+    r.release(Control::Step3);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.router.steps().heldStep() == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 2) == 1);
+    CHECK(r.perf.stepTrig(2, 0, 0, 2) == 0);
+}
+
+TEST_CASE("WF-MR-07: physical SP-16 panel combos (SHIFT+REC Undo, SHIFT+StripMode, SHIFT+TRACK) use reference=true controls only",
+          "[surface][multirack][wf07]")
+{
+    for (const Control c : {Control::Shift, Control::Rec, Control::StripMode, Control::PadModeTrack, Control::Scene,
+                            Control::Pattern, Control::Selector, Control::SelectorPush, Control::Step1, Control::Pad1,
+                            Control::Knob1})
+    {
+        INFO(hal::nameOf(c));
+        CHECK(hal::info(c).reference);
+    }
+    CHECK_FALSE(hal::info(Control::ExtUndo).reference);
+
+    Rig r;
+    r.shell.focusSceneIdx = 0;
+    r.bus.beginGroup("RECORD");
+    REQUIRE(r.perf.setStepTrigger(0, 0, 0, 1, true));
+    r.bus.endGroup();
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 1) == 1);
+
+    r.press(Control::Shift);
+    r.tap(Control::Rec);
+    r.release(Control::Shift);
+    CHECK(r.perf.stepTrig(0, 0, 0, 1) == 0);
+
+    constexpr int kScratch = static_cast<int>(model::ribbon::Mode::Scratch);
+    REQUIRE(r.perf.stripMode() == 0);
+    r.press(Control::Shift);
+    r.tap(Control::StripMode);
+    r.release(Control::Shift);
+    CHECK(r.perf.stripMode() == kScratch);
+    r.press(Control::Shift);
+    r.tap(Control::StripMode);
+    r.release(Control::Shift);
+    CHECK(r.perf.stripMode() == 0);
+
+    r.press(Control::Shift);
+    r.tap(Control::PadModeTrack);
+    r.release(Control::Shift);
+    REQUIRE(! r.shell.opened.empty());
+    CHECK(r.shell.opened.back() == Destination::LiveSampling);
 }
