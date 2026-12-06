@@ -23,6 +23,7 @@
 #include "fx/effects/Plugin.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/screens/effects/FxView.h"
+#include "gui/screens/home/DeviceChainView.h"
 #include "gui/widgets/EffectIcon.h"
 #include "model/Project.h"
 #include "params/Params.h"
@@ -54,6 +55,8 @@ struct EffectsPart
     std::array<std::vector<gui::popups::FxChoice>, 3> choices;
     gui::popups::FxSlot busPage = gui::popups::FxSlot::Send;
     gui::screens::FxLiveView live;
+    gui::screens::DeviceChainView deviceChain;
+    std::array<std::array<std::string, base::kTrackChainMax>, 3> devicePluginNames;
     // PRESETS of the four slots (FxPresetSource; a PLUGIN slot's through the plug-in's source).
     std::array<std::unique_ptr<FxPresetSource>, kSlots> presetSources;
     gui::screens::FxPresetsView presetsView;
@@ -234,6 +237,140 @@ struct EffectsPart
         domain::selectFxType(sh.bus(), slot, scene, track, type);
         return true;
     }
+
+    static bool resolveDeviceAddress(int scopeVal, int unitIndex, int scene, int track,
+                                     domain::ChainAddress& out) noexcept
+    {
+        if (scopeVal < 0 || scopeVal > 2 || unitIndex < 0)
+            return false;
+        switch (static_cast<gui::screens::DeviceScope>(scopeVal))
+        {
+        case gui::screens::DeviceScope::Master:
+            if (unitIndex >= base::kMasterChainMax)
+                return false;
+            out = {domain::ChainTarget::Master, 0, static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        case gui::screens::DeviceScope::Scene:
+            if (unitIndex >= base::kRackChainMax)
+                return false;
+            out = {domain::ChainTarget::Rack, static_cast<std::uint8_t>(scene & (base::kScenes - 1)),
+                   static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        case gui::screens::DeviceScope::Track:
+            if (unitIndex >= base::kTrackChainMax)
+                return false;
+            out = {domain::ChainTarget::Track, static_cast<std::uint8_t>(track & (base::kTracks - 1)),
+                   static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        }
+        return false;
+    }
+
+    void fillDeviceScope(int scopeIdx, domain::ChainTarget target, int busIndex, int capacity, int scene,
+                         std::uint32_t& h)
+    {
+        auto& scopeView = deviceChain.scopes[static_cast<std::size_t>(scopeIdx)];
+        scopeView = {};
+        scopeView.capacity = capacity;
+        for (int u = 0; u < base::kTrackChainMax; ++u)
+        {
+            const auto ui = static_cast<std::size_t>(u);
+            auto& dst = scopeView.slots[ui];
+            if (u >= capacity)
+            {
+                dst = {};
+                dst.available = false;
+                continue;
+            }
+            dst.available = true;
+            const domain::ChainAddress addr {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(u)};
+            const auto& s = domain::chainSlotOf(sh.project(), scene, addr);
+            dst.bypass = s.bypass;
+            h = (h ^ (static_cast<std::uint32_t>(s.type) << 2 | (s.bypass ? 2u : 0u) | (s.sync ? 1u : 0u))) *
+                16777619u;
+            const auto* d = descriptorOf(s);
+            if (d == nullptr || s.type == model::EffectType::Off)
+            {
+                dst.effect = {};
+                dst.name = {};
+                dst.pageCount = 1;
+                continue;
+            }
+            dst.effect = d->id;
+            if (s.type == model::EffectType::Plugin && ! s.plugin.name.empty())
+            {
+                devicePluginNames[static_cast<std::size_t>(scopeIdx)][ui] = s.plugin.name;
+                dst.name = devicePluginNames[static_cast<std::size_t>(scopeIdx)][ui];
+            }
+            else
+            {
+                dst.name = d->name;
+            }
+            keys.fillSlotPages(target, u, *d, s.sync, dst.page1, dst.page2, dst.pageCount);
+            if (fx::isPluginEffect(*d))
+            {
+                if (target == domain::ChainTarget::Track && u < 2)
+                {
+                    plugins.columns(u, dst.page1[base::kKnobs - 1], dst.page1);
+                    h = (h ^ plugins.changes(u)) * 16777619u;
+                }
+                else if (target == domain::ChainTarget::Master && u == 0)
+                {
+                    plugins.columns(3, dst.page1[base::kKnobs - 1], dst.page1);
+                    h = (h ^ plugins.changes(3)) * 16777619u;
+                }
+            }
+        }
+    }
+
+    const gui::screens::DeviceChainView* fillDeviceChain()
+    {
+        const int scene = sh.scene();
+        const int track = sh.track();
+        std::uint32_t h = 2166136261u;
+        h = (h ^ static_cast<std::uint32_t>(scene << 4 | track)) * 16777619u;
+        fillDeviceScope(0, domain::ChainTarget::Master, 0, base::kMasterChainMax, scene, h);
+        fillDeviceScope(1, domain::ChainTarget::Rack, scene, base::kRackChainMax, scene, h);
+        fillDeviceScope(2, domain::ChainTarget::Track, track, base::kTrackChainMax, scene, h);
+        deviceChain.changes = h;
+        return &deviceChain;
+    }
+
+    bool toggleDeviceBypass(const gui::UiCommand& c)
+    {
+        const int scene = sh.scene();
+        const int track = sh.track();
+        domain::ChainAddress addr {};
+        if (! resolveDeviceAddress(c.a, c.b, scene, track, addr))
+            return false;
+        const auto& cur = domain::chainSlotOf(sh.project(), scene, addr);
+        return domain::setChainFxBypass(sh.bus(), scene, addr, ! cur.bypass);
+    }
+
+    bool openDeviceSlot(const gui::UiCommand& c)
+    {
+        domain::ChainAddress addr {};
+        if (! resolveDeviceAddress(c.a, c.b, sh.scene(), sh.track(), addr))
+            return false;
+        if (sh.ctx.host == nullptr)
+            return false;
+        switch (static_cast<gui::screens::DeviceScope>(c.a))
+        {
+        case gui::screens::DeviceScope::Track:
+            if (c.b == 0)
+                return sh.ctx.host->open("track.fx1");
+            if (c.b == 1)
+                return sh.ctx.host->open("track.fx2");
+            return false;
+        case gui::screens::DeviceScope::Master:
+            busPage = gui::popups::FxSlot::Master;
+            return sh.ctx.host->open("mixer.busFx");
+        case gui::screens::DeviceScope::Scene:
+            busPage = gui::popups::FxSlot::Send;
+            return sh.ctx.host->open("mixer.busFx");
+        }
+        return false;
+    }
 };
 } // namespace
 
@@ -247,6 +384,9 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addView("fx.select", [part] { return static_cast<const void*>(part->fillSelect()); });
     r.addView("fx.presets", [part] { return static_cast<const void*>(part->fillPresets()); });
     r.addView("fx.live", [part] { return static_cast<const void*>(part->fillLive()); });
+    r.addView("device.chain", [part] { return static_cast<const void*>(part->fillDeviceChain()); });
+    r.addCommand("device.toggleBypass", [part](const gui::UiCommand& c) { return part->toggleDeviceBypass(c); });
+    r.addCommand("device.openSlot", [part](const gui::UiCommand& c) { return part->openDeviceSlot(c); });
     r.addCommand("fx.meter", [part](const gui::UiCommand& c) { return part->meter(c); });
     r.addCommand("fx.select", [part](const gui::UiCommand& c) { return part->choose(c); });
     r.addCommand("fx.toggleBypass",

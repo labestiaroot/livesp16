@@ -19,7 +19,64 @@ namespace
 {
 using Entry = FxKeys::Entry;
 constexpr std::string_view kPrefixes[] = {"fx1", "fx2", "send", "master"};
-constexpr std::uint8_t kBits[] = {fx::kSlotInsert, fx::kSlotInsert, fx::kSlotSend, fx::kSlotMaster};
+
+struct SlotDef
+{
+    std::string_view prefix;
+    domain::ChainTarget target;
+    int unitIndex;
+    std::uint8_t bit;
+    int legacySlot;
+};
+
+constexpr SlotDef kSlotDefs[] = {
+    {"fx1", domain::ChainTarget::Track, 0, fx::kSlotInsert, 0},
+    {"fx2", domain::ChainTarget::Track, 1, fx::kSlotInsert, 1},
+    {"send", domain::ChainTarget::Send, 0, fx::kSlotSend, 2},
+    {"master", domain::ChainTarget::Master, 0, fx::kSlotMaster, 3},
+    {"trk2", domain::ChainTarget::Track, 2, fx::kSlotInsert, -1},
+    {"trk3", domain::ChainTarget::Track, 3, fx::kSlotInsert, -1},
+    {"trk4", domain::ChainTarget::Track, 4, fx::kSlotInsert, -1},
+    {"trk5", domain::ChainTarget::Track, 5, fx::kSlotInsert, -1},
+    {"rack0", domain::ChainTarget::Rack, 0, fx::kSlotInsert, -1},
+    {"rack1", domain::ChainTarget::Rack, 1, fx::kSlotInsert, -1},
+    {"rack2", domain::ChainTarget::Rack, 2, fx::kSlotInsert, -1},
+    {"rack3", domain::ChainTarget::Rack, 3, fx::kSlotInsert, -1},
+    {"mst1", domain::ChainTarget::Master, 1, fx::kSlotMaster, -1},
+    {"mst2", domain::ChainTarget::Master, 2, fx::kSlotMaster, -1},
+    {"mst3", domain::ChainTarget::Master, 3, fx::kSlotMaster, -1},
+    {"mst4", domain::ChainTarget::Master, 4, fx::kSlotMaster, -1},
+    {"mst5", domain::ChainTarget::Master, 5, fx::kSlotMaster, -1},
+};
+
+const SlotDef* findSlotDef(domain::ChainTarget target, int unitIndex) noexcept
+{
+    for (const auto& d : kSlotDefs)
+        if (d.target == target && d.unitIndex == unitIndex)
+            return &d;
+    return nullptr;
+}
+
+domain::ChainAddress addressFor(const Entry& e, std::uint16_t scope, int& scene) noexcept
+{
+    scene = (scope >> 4) & (base::kScenes - 1);
+    const int track = scope & (base::kTracks - 1);
+    std::uint8_t bus = 0;
+    switch (e.target)
+    {
+    case domain::ChainTarget::Track:
+        bus = static_cast<std::uint8_t>(track);
+        break;
+    case domain::ChainTarget::Rack:
+        bus = static_cast<std::uint8_t>(scene);
+        break;
+    case domain::ChainTarget::Send:
+    case domain::ChainTarget::Master:
+        bus = 0;
+        break;
+    }
+    return {e.target, bus, static_cast<std::uint8_t>(e.unitIndex)};
+}
 
 int formatKnob(const void* ctx, float v, char* buf, int size) noexcept
 {
@@ -57,12 +114,12 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
     {
         if (set == nullptr || set->featureFlag == "fx.test")
             continue;
-        for (int s = 0; s < 4; ++s)
+        for (const auto& slotDef : kSlotDefs)
         {
-            const auto bit = kBits[s];
+            const auto bit = slotDef.bit;
             if ((set->slotMask & bit) == 0)
                 continue;
-            const std::string head = std::string(kPrefixes[s]) + "." + std::string(set->effect) + ".";
+            const std::string head = std::string(slotDef.prefix) + "." + std::string(set->effect) + ".";
             for (const auto& d : set->params)
             {
                 for (int div = 0; div < (fx::hasSync(d.family) ? 2 : 1); ++div)
@@ -70,7 +127,9 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
                     const fx::Grid g = div ? (d.sync.span() > 0 ? d.sync : fx::syncGrid(d.family)) : d.free;
                     const float span = static_cast<float>(g.span() > 0 ? g.span() : 1);
                     Entry e;
-                    e.slot = s;
+                    e.slot = slotDef.legacySlot;
+                    e.target = slotDef.target;
+                    e.unitIndex = slotDef.unitIndex;
                     e.bit = bit;
                     e.effect = set->effect;
                     e.def = &d;
@@ -82,7 +141,7 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
                     e.spec.kind = gui::ColumnSpec::Kind::Continuous;
                     e.spec.minValue = 0;
                     e.spec.maxValue = 1;
-                    e.spec.lockable = bit == fx::kSlotInsert; // FX-078 / FX-094
+                    e.spec.lockable = (slotDef.target == domain::ChainTarget::Track && slotDef.unitIndex < 2); // FX-078 / FX-094
                     e.spec.bipolar = d.bipolar && ! e.div;
                     e.spec.coarseStep =
                         static_cast<float>(fx::coarseMultiplier(g, d.family, e.defaultValue, e.div, false)) / span;
@@ -96,7 +155,9 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
             for (const auto& o : set->options)
             {
                 Entry e;
-                e.slot = s;
+                e.slot = slotDef.legacySlot;
+                e.target = slotDef.target;
+                e.unitIndex = slotDef.unitIndex;
                 e.bit = bit;
                 e.effect = set->effect;
                 e.opt = &o;
@@ -155,8 +216,10 @@ float FxKeys::get(std::string_view key, std::uint16_t scope) const
     const auto* e = find(key);
     if (e == nullptr)
         return 0;
-    const auto& s = domain::fxSlotOf(shared_.project(), e->slot, scope >> 4 & (base::kScenes - 1),
-                                     scope & (base::kTracks - 1));
+    int scene = 0;
+    const auto addr = addressFor(*e, scope, scene);
+    const auto& s = e->slot >= 0 ? domain::fxSlotOf(shared_.project(), e->slot, scene, scope & (base::kTracks - 1))
+                                 : domain::chainSlotOf(shared_.project(), scene, addr);
     if (engine::fxbank::effectIdOf(s.type) != e->effect)
         return e->defaultValue; // another effect holds the slot
     if (e->def != nullptr)
@@ -173,21 +236,34 @@ void FxKeys::set(std::string_view key, std::uint16_t scope, float value)
     const auto* e = find(key);
     if (e == nullptr)
         return;
-    const int scene = scope >> 4 & (base::kScenes - 1), track = scope & (base::kTracks - 1);
-    const auto& s = domain::fxSlotOf(shared_.project(), e->slot, scene, track);
+    int scene = 0;
+    const auto addr = addressFor(*e, scope, scene);
+    const int track = scope & (base::kTracks - 1);
+    const auto& s = e->slot >= 0 ? domain::fxSlotOf(shared_.project(), e->slot, scene, track)
+                                 : domain::chainSlotOf(shared_.project(), scene, addr);
     if (engine::fxbank::effectIdOf(s.type) != e->effect)
         return;
+    if (e->slot >= 0)
+    {
+        if (e->def != nullptr)
+            domain::setFxKnob(shared_.bus(), e->slot, scene, track, e->def->k, static_cast<double>(e->spec.clamp(value)));
+        else
+            domain::setFxOption(shared_.bus(), e->slot, scene, track, e->opt->key,
+                                static_cast<int>(std::lround(e->spec.clamp(value))));
+        return;
+    }
     if (e->def != nullptr)
-        domain::setFxKnob(shared_.bus(), e->slot, scene, track, e->def->k, static_cast<double>(e->spec.clamp(value)));
+        domain::setChainFxKnob(shared_.bus(), scene, addr, e->def->k, static_cast<double>(e->spec.clamp(value)));
     else
-        domain::setFxOption(shared_.bus(), e->slot, scene, track, e->opt->key,
-                            static_cast<int>(std::lround(e->spec.clamp(value))));
+        domain::setChainFxOption(shared_.bus(), scene, addr, e->opt->key,
+                                 static_cast<int>(std::lround(e->spec.clamp(value))));
 }
 
 bool FxKeys::lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const
 {
     const auto* e = find(key);
-    if (e == nullptr || e->def == nullptr || e->bit != fx::kSlotInsert || step < 1 || step > base::kStepsPerPattern)
+    if (e == nullptr || e->def == nullptr || (e->slot != 0 && e->slot != 1) || step < 1 ||
+        step > base::kStepsPerPattern)
         return false;
     const auto& pat = shared_.project().scenes[static_cast<std::size_t>(scope >> 4 & (base::kScenes - 1))]
                           .patterns[static_cast<std::size_t>(shared_.pattern())];
@@ -201,7 +277,8 @@ bool FxKeys::lockOf(std::string_view key, std::uint16_t scope, int step, float& 
 void FxKeys::setLock(std::string_view key, std::uint16_t scope, int step, float value)
 {
     const auto* e = find(key);
-    if (e == nullptr || e->def == nullptr || e->bit != fx::kSlotInsert || step < 1 || step > base::kStepsPerPattern)
+    if (e == nullptr || e->def == nullptr || (e->slot != 0 && e->slot != 1) || step < 1 ||
+        step > base::kStepsPerPattern)
         return;
     const edit::StepAt at {base::SceneIndex {scope >> 4 & (base::kScenes - 1)}, base::PatternIndex {shared_.pattern()},
                            base::TrackIndex {scope & (base::kTracks - 1)}, step - 1};
@@ -227,7 +304,7 @@ std::string_view FxKeys::keyOfKnob(int slot, std::string_view effect, int k, boo
 {
     std::string_view plain;
     for (const auto& [key, e] : entries_)
-        if (e.slot == (slot & 3) && e.def != nullptr && e.def->k == k && e.effect == effect)
+        if (e.slot >= 0 && e.slot == (slot & 3) && e.def != nullptr && e.def->k == k && e.effect == effect)
         {
             if (e.div == sync)
                 return key;
@@ -243,5 +320,87 @@ std::string_view FxKeys::optionKey(int slot, std::string_view option) const
         return {};
     const auto it = entries_.find(std::string(kPrefixes[slot & 3]) + "." + std::string(option.substr(3)));
     return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+}
+
+void FxKeys::fillSlotPages(domain::ChainTarget target, int unitIndex, const fx::EffectDescriptor& d, bool sync,
+                           std::array<std::string_view, base::kKnobs>& p1,
+                           std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const
+{
+    p1 = {};
+    p2 = {};
+    pageCount = 1;
+    const SlotDef* slotDef = findSlotDef(target, unitIndex);
+    if (slotDef == nullptr)
+        return;
+
+    auto lookupKnob = [&](std::string_view paramId) -> std::string_view
+    {
+        if (paramId.substr(0, 3) != "fx.")
+            return {};
+        const std::string baseKey = std::string(slotDef->prefix) + "." + std::string(paramId.substr(3));
+        if (sync)
+            if (const auto it = entries_.find(baseKey + ".div"); it != entries_.end())
+                return it->first;
+        const auto it = entries_.find(baseKey);
+        return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    };
+
+    auto lookupOption = [&](std::string_view optId) -> std::string_view
+    {
+        if (optId.substr(0, 3) != "fx.")
+            return {};
+        const auto it = entries_.find(std::string(slotDef->prefix) + "." + std::string(optId.substr(3)));
+        return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    };
+
+    for (int n = 0; n < base::kKnobs; ++n)
+        p1[static_cast<std::size_t>(n)] = lookupKnob(d.params[static_cast<std::size_t>(n)]);
+
+    int p2Idx = 0;
+    const auto* set = fx::effectParams(d.id, slotDef->bit);
+    if (set != nullptr)
+    {
+        for (std::size_t i = base::kKnobs; i < set->params.size() && p2Idx < base::kKnobs; ++i)
+        {
+            const std::string baseKey =
+                std::string(slotDef->prefix) + "." + std::string(d.id) + "." + std::string(set->params[i].key);
+            std::string_view resolved;
+            if (sync)
+                if (const auto it = entries_.find(baseKey + ".div"); it != entries_.end())
+                    resolved = it->first;
+            if (resolved.empty())
+                if (const auto it = entries_.find(baseKey); it != entries_.end())
+                    resolved = it->first;
+            if (! resolved.empty())
+                p2[static_cast<std::size_t>(p2Idx++)] = resolved;
+        }
+    }
+
+    if (! d.options.empty())
+    {
+        for (const auto opt : d.options)
+        {
+            if (p2Idx >= base::kKnobs)
+                break;
+            const auto key = lookupOption(opt);
+            if (! key.empty())
+                p2[static_cast<std::size_t>(p2Idx++)] = key;
+        }
+    }
+    else if (set != nullptr)
+    {
+        for (const auto& opt : set->options)
+        {
+            if (p2Idx >= base::kKnobs)
+                break;
+            const auto it =
+                entries_.find(std::string(slotDef->prefix) + "." + std::string(d.id) + "." + std::string(opt.key));
+            if (it != entries_.end())
+                p2[static_cast<std::size_t>(p2Idx++)] = it->first;
+        }
+    }
+
+    if (p2Idx > 0)
+        pageCount = 2;
 }
 } // namespace app::track

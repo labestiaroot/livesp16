@@ -8,6 +8,12 @@
 #include "gui/widgets/TrackTile.h"
 
 #include <array>
+#include <cstdint>
+
+namespace gui
+{
+struct UiState;
+}
 
 namespace gui::screens
 {
@@ -23,15 +29,34 @@ public:
     TrackTileModel model(int track, const UiContext&) const noexcept;
 
 private:
+    void syncFocusState(const UiState&) const noexcept;
     void bindStripForMode() const;
     void swapSelection(int picked);
     int sourceScene_ = -1;
     int sourceTrack_ = 0;
     mutable int globalSceneCursor_ = -1;
     mutable int drawnGlobalSceneCursor_ = -1;
+    mutable int deviceTab_ = 0; // 0 = MST, 1 = SCN, 2 = TRK
+    mutable int selectedSlot_ = 0;
+    mutable int devicePage_ = 0;
+    mutable int lastFocusedScene_ = -1;
+    mutable int lastSelectedTrack_ = 1;
+    mutable int drawnDeviceTab_ = -1;
+    mutable int drawnSelectedSlot_ = -1;
+    mutable int drawnDevicePage_ = -1;
+    mutable std::array<double, base::kScenes> sceneBreathMs_ {};
+    mutable std::array<StripSpec, 2> deviceStrip_ {};
+    mutable int deviceStripFlip_ = 0;
+    mutable bool deviceStripActive_ = false;
     ScreenHost* host_;
     TrackTileModel::Variant variant_;
     mutable int boundMode_ = -1;
+    mutable int boundTab_ = -1;
+    mutable int boundSlot_ = -1;
+    mutable int boundPage_ = -1;
+    mutable int boundTrack_ = -1;
+    mutable std::uint32_t boundChainChanges_ = 0;
+    mutable bool boundHadChain_ = false;
     mutable std::array<char[12], base::kTracks> vel_ {}, choke_ {};
 };
 

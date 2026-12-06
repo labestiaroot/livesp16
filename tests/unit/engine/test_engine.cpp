@@ -1074,3 +1074,67 @@ TEST_CASE("BUG1+A1: Engine::activateScene(1) runs mixer_.setScene(1, 0) so mutin
     CHECK((e->mixer().audibleMask() & 1u) != 0u);
     CHECK(scene1UnmutedPeak > 0.1f);
 }
+
+TEST_CASE("engine.sceneTriggeredMask: sets bit (1u << scene) on pad/step trigger and resets to 0 on silent S0 blocks",
+          "[engine][scene][feed]")
+{
+    auto e = makeEngine();
+    engine::bridge::EngineBridge bridge(*e);
+
+    auto runPeriod = [&]() {
+        std::array<float, Engine::kOutputs * kBlockFrames> flat {};
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = flat.data() + static_cast<std::size_t>(c) * kBlockFrames;
+        AudioIO io;
+        io.out = out.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+
+    // Baseline silent block has sceneTriggeredMask == 0.
+    runPeriod();
+    CHECK(e->uiFeed().sceneTriggeredMask == 0u);
+
+    // 1. Pad trigger in Scene 0 sets bit (1u << 0), then resets to 0 on the very next silent block.
+    {
+        engine::notes::LiveNote hit {};
+        hit.pad = 0;
+        hit.track = 0;
+        hit.velocity = 127;
+        REQUIRE(bridge.postNote(hit));
+    }
+    runPeriod();
+    CHECK(e->uiFeed().sceneTriggeredMask == (1u << 0));
+
+    runPeriod();
+    CHECK(e->uiFeed().sceneTriggeredMask == 0u);
+
+    // 2. Step trigger in Scene 5 sets bit (1u << 5), then resets to 0 on subsequent silent S0 blocks.
+    model::Pattern pat {};
+    pat.cells[1][0].trig = model::Trig::Full;
+    pat.cells[1][0].velocity = 127;
+    const auto* patData = engine::seq::buildPattern(pat);
+    REQUIRE(patData != nullptr);
+    e->sequencer().install(5, 0, patData);
+
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 5, 0}));
+    runPeriod();
+    REQUIRE(e->currentScene() == 5);
+    CHECK(e->uiFeed().sceneTriggeredMask == 0u);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    runPeriod();
+    CHECK(e->uiFeed().sceneTriggeredMask == (1u << 5));
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    e->sequencer().install(5, 0, nullptr);
+    engine::seq::destroyPattern(patData);
+
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 8; ++blk)
+        runPeriod();
+    CHECK(e->uiFeed().sceneTriggeredMask == 0u);
+    CHECK(e->uiFeed().activeScenesMask == 0u);
+}

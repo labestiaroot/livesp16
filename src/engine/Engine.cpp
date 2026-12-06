@@ -110,6 +110,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     b_->activeTracksMask.fill(0);
     b_->activeRacksMask = 0;
     b_->activeTrackPattern.fill(0);
+    feedAcc_.sceneTriggeredMask = 0;
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
     afs_.prepare(fs, config.topology.analogLoop || config.topology.invertAnalogReturn);
@@ -530,6 +531,7 @@ void Engine::publishFeed() noexcept
     feedAcc_.dspHigh = governor_.dspHigh();
     feedAcc_.dspLoad = governor_.load();
     feed_.store(feedAcc_);
+    feedAcc_.sceneTriggeredMask = 0;
     feedAcc_.clip = 0;
     for (auto& k : feedAcc_.peak)
         k[0] = k[1] = 0.0f;
@@ -636,6 +638,16 @@ void Engine::stepProducers() noexcept
     perf_.process(ctx_, b.timing, router_);
     ribbon_.collect(ctx_, router_);
     router_.process();
+    for (const auto& e : router_.blockEvents())
+    {
+        if (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half)
+        {
+            const int sceneIndex = b.timing.scene & (kScenes - 1);
+            feedAcc_.sceneTriggeredMask =
+                static_cast<std::uint16_t>(feedAcc_.sceneTriggeredMask | (1u << sceneIndex));
+            break;
+        }
+    }
     perf_.afterRouter(router_);
     ribbon_.observe(router_.blockEvents(), router_.padState());
 }

@@ -444,13 +444,29 @@ TEST_CASE("lamp frame TWL-03: Hold SCENE flips 16 Scenes -> 16 Tracks; SceneView
     CHECK(f[Control::Pad1].mode == LampMode::Dim);
     r.release(Control::Scene);
 
-    // SceneView State 0 vs State 1 vs PadMode::Mute override.
+    // SceneView always paints Track pads (editScene) even in State 0, while HOLD SCENE / HOLD PATTERN paint Scene pads on stage 0.
     r.shell.inScene = true;
     r.shell.focusSceneIdx = -1;
     f = r.frame();
     CHECK(f[Control::Scene].mode == LampMode::On);
+    CHECK(f[Control::Pad5].mode == LampMode::On);  // selected track 4 of Scene 0
+    CHECK(f[Control::Pad1].mode == LampMode::Dim); // track 0 of Scene 0
+
+    // HOLD SCENE on stage 0 still paints Scene pads while in SceneView.
+    r.press(Control::Scene);
+    f = r.frame();
+    CHECK(f[Control::Pad1].mode == LampMode::On);   // current Scene 0
+    CHECK(f[Control::Pad3].mode == LampMode::Dim);  // populated Scene 2
+    CHECK(f[Control::Pad2].mode == LampMode::Faint); // empty Scene 1
+    r.release(Control::Scene);
+
+    // HOLD PATTERN on stage 0 still paints Scene pads while in SceneView.
+    r.press(Control::Pattern);
+    f = r.frame();
     CHECK(f[Control::Pad1].mode == LampMode::On);
     CHECK(f[Control::Pad3].mode == LampMode::Dim);
+    CHECK(f[Control::Pad2].mode == LampMode::Faint);
+    r.release(Control::Pattern);
 
     r.shell.focusSceneIdx = 2;
     f = r.frame();

@@ -6,8 +6,11 @@
 // pattern. Scope = UiState::trackScope (scene << 4 | track). Message thread only.
 #pragma once
 
+#include "base/Limits.h"
+#include "domain/ModelSlots.h"
 #include "gui/core/ScreenHost.h"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -46,11 +49,16 @@ public:
     int knobOf(std::string_view key) const;
     std::string_view effectOf(std::string_view key) const;
     int slotOf(std::string_view key) const;
+    void fillSlotPages(domain::ChainTarget target, int unitIndex, const fx::EffectDescriptor& d, bool sync,
+                       std::array<std::string_view, base::kKnobs>& p1,
+                       std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const;
 
     struct Entry
     {
         gui::ColumnSpec spec;
-        int slot = 0;
+        int slot = -1;
+        domain::ChainTarget target = domain::ChainTarget::Track;
+        int unitIndex = 0;
         std::uint8_t bit = 0;
         std::string_view effect;
         const fx::EffectParamDef* def = nullptr;   // a knob

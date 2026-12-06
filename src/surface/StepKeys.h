@@ -6,15 +6,13 @@
 //                    pattern — queued to PATTERN QUANTIZE while playing (SCN-020), the current one again cancels
 //                    (SCN-021). PATTERN held + a pad clears that track's triggers (A p.23, a KeyChords row): the
 //                    release then restores the mode the press found.
-//   SCENE            toggles SCENE mode: the keys show the 16 scenes; a scene key shows that scene's patterns, a
-//                    pattern key commits scene + pattern; leaving without one sends nothing (SCN-027).
 //   SHIFT + PATTERN  pattern-length mode (A p.89): BAR key n = n bars; step key k = (bars − 1) × 16 + k in the last
 //                    bar of the current length, 4–64 (SCN-011; manual A p.83); PATTERN leaves.
 //   step entry       no mode on and the screen does not take the step keys: a short press of step key n toggles a
 //                    trigger of the selected track on step (bar × 16 + n) of the current pattern (SEQ-040). Holding the
 //                    key and turning a knob writes a lock instead (the shell's UID-166); its release then does not
 //                    toggle. The BAR keys choose the bar the step keys show (the shell's: ShellPort::shownBar).
-//   precedence       a SCENE / PATTERN / length mode owns the step and BAR keys even on a screen that takes them
+//   precedence       a PATTERN / length mode owns the step and BAR keys even on a screen that takes them
 //                    (SEQUENCE): the keys change patterns everywhere, as their lamps show.
 //
 // Message thread.
@@ -30,7 +28,7 @@ namespace surface
 class ShellPort;
 struct LampFrame;
 
-enum class KeyMode : std::uint8_t { Off, Pattern, Scene, ScenePatterns, Length };
+enum class KeyMode : std::uint8_t { Off, Pattern, Length };
 
 class StepKeys
 {
@@ -40,7 +38,6 @@ public:
 
     StepKeys(domain::Performer& perf, ShellPort& shell) noexcept;
 
-    void sceneKey(bool pressed);
     void patternKey(bool pressed, bool shift);
     void setSceneHeld(bool held) noexcept { sceneDown_ = held; }
     void setPatternHeld(bool held) noexcept { patternDown_ = held; }
@@ -79,7 +76,6 @@ private:
     ShellPort& shell_;
     KeyMode mode_ = KeyMode::Off;
     KeyMode modeBeforePattern_ = KeyMode::Off;
-    int chosenScene_ = 0;
     bool sceneDown_ = false;
     bool patternDown_ = false, patternUsed_ = false;
     int lastHeldStep_ = 0; // step entry: most-recent/active held step key (1–16), 0 = none

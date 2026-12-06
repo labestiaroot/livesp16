@@ -1,6 +1,6 @@
-// TWL-03.1 & TWL-03.2 Layout Grid (UID-103: strict 4 lpx multiples, zero overlap) and ContextBar v2 widget tests:
+// TWL-03.1 & PR-TWL-03D Layout Grid (UID-103: strict 4 lpx multiples, zero overlap) and ContextBar v2 widget tests:
 // validates slotA..UTILITY, SCOPE pill cycle, TrackContext, TrackTypeBypass, PresetCard hit-testing, and SceneView
-// 4x4 | 4x4 geometry.
+// v2 geometry (4x4 Tracks | EDIT Rail | Device Inspector | 1x16 Scenes Strip).
 #include "base/Limits.h"
 #include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
@@ -64,31 +64,95 @@ TEST_CASE("layout v4: ContextBar v2 slots are 4 lpx aligned, inside [0..1280, 40
     CHECK_FALSE(overlaps(L::trackTypeBox, L::bypassBox));
 }
 
-TEST_CASE("layout v4: SceneView 4x4|4x4 tiles are 4 lpx aligned, pad-ordered, and separated at x=640",
+TEST_CASE("layout v4: SceneView v2 geometry is 4 lpx aligned, inside BodyTemplate::Full, pad-ordered, and non-overlapping",
           "[gui][layout]")
 {
     namespace L = gui::layout;
-    for (int i = 1; i <= base::kScenes; ++i)
+    std::vector<gui::RectF> disjoint;
+    disjoint.reserve(16 + 1 + 6 + 3 + 1 + 6 + 16);
+
+    // 1. Left 4x4 Track Grid (176x92), bottom-left 1 to top-right 16 ordering.
+    for (int t = 1; t <= base::kTracks; ++t)
     {
-        const auto sr = L::sceneTileRect(i);
-        const auto tr = L::dualTrackTileRect(i);
-        CHECK(L::onGrid(sr));
+        const auto tr = L::sceneV2TrackRect(t);
+        CHECK(tr.w == 176.0f);
+        CHECK(tr.h == 92.0f);
         CHECK(L::onGrid(tr));
-        CHECK(L::insideTemplate(gui::BodyTemplate::Full, sr));
         CHECK(L::insideTemplate(gui::BodyTemplate::Full, tr));
-        CHECK(sr.x + sr.w < 640.0f);
-        CHECK(tr.x > 640.0f);
-        for (int j = i + 1; j <= base::kScenes; ++j)
-        {
-            CHECK_FALSE(overlaps(sr, L::sceneTileRect(j)));
-            CHECK_FALSE(overlaps(tr, L::dualTrackTileRect(j)));
-        }
+        disjoint.push_back(tr);
     }
-    // Pad order: 1 is bottom-left, 16 is top-right in both halves.
-    CHECK(L::sceneTileRect(1).x < L::sceneTileRect(4).x);
-    CHECK(L::sceneTileRect(1).y > L::sceneTileRect(13).y);
-    CHECK(L::dualTrackTileRect(1).x < L::dualTrackTileRect(4).x);
-    CHECK(L::dualTrackTileRect(1).y > L::dualTrackTileRect(13).y);
+    CHECK(L::sceneV2TrackRect(1).x < L::sceneV2TrackRect(4).x);
+    CHECK(L::sceneV2TrackRect(1).y > L::sceneV2TrackRect(13).y);
+    CHECK(L::sceneV2TrackRect(16).x > L::sceneV2TrackRect(1).x);
+    CHECK(L::sceneV2TrackRect(16).y < L::sceneV2TrackRect(1).y);
+    CHECK(L::sceneV2TrackRect(13).x == 16.0f);
+    CHECK(L::sceneV2TrackRect(13).y == 152.0f);
+    CHECK(L::sceneV2TrackRect(4).x + L::sceneV2TrackRect(4).w == 744.0f);
+    CHECK(L::sceneV2TrackRect(1).y + L::sceneV2TrackRect(1).h == 544.0f);
+
+    // 2. Central Vertical EDIT Rail (header + 6 buttons).
+    CHECK(L::onGrid(L::sceneV2EditHeaderRect));
+    CHECK(L::insideTemplate(gui::BodyTemplate::Full, L::sceneV2EditHeaderRect));
+    disjoint.push_back(L::sceneV2EditHeaderRect);
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto br = L::sceneV2EditBtnRect(i);
+        CHECK(L::onGrid(br));
+        CHECK(L::insideTemplate(gui::BodyTemplate::Full, br));
+        disjoint.push_back(br);
+    }
+
+    // 3. Right Device Inspector Panel (3 tabs, P1/P2 page button, 6 slots 408x52, and nested bypass pills).
+    for (int tab = 0; tab < 3; ++tab)
+    {
+        const auto tabR = L::sceneV2DeviceTabRect(tab);
+        CHECK(L::onGrid(tabR));
+        CHECK(L::insideTemplate(gui::BodyTemplate::Full, tabR));
+        disjoint.push_back(tabR);
+    }
+    CHECK(L::onGrid(L::sceneV2DevicePageRect));
+    CHECK(L::insideTemplate(gui::BodyTemplate::Full, L::sceneV2DevicePageRect));
+    disjoint.push_back(L::sceneV2DevicePageRect);
+
+    for (int slot = 0; slot < base::kTrackChainMax; ++slot)
+    {
+        const auto sr = L::sceneV2DeviceSlotRect(slot);
+        const auto byp = L::sceneV2DeviceBypassRect(slot);
+        CHECK(sr.w == 408.0f);
+        CHECK(sr.h == 52.0f);
+        CHECK(L::onGrid(sr));
+        CHECK(L::onGrid(byp));
+        CHECK(L::insideTemplate(gui::BodyTemplate::Full, sr));
+        CHECK(L::insideTemplate(gui::BodyTemplate::Full, byp));
+        CHECK(L::inside(sr, byp));
+        disjoint.push_back(sr);
+        for (int other = slot + 1; other < base::kTrackChainMax; ++other)
+            CHECK_FALSE(overlaps(byp, L::sceneV2DeviceBypassRect(other)));
+    }
+
+    // 4. Bottom 1x16 Scenes Strip (72x76, 4 banks of 4 aligned x = 16..1264, y = 556..632).
+    for (int s = 1; s <= base::kScenes; ++s)
+    {
+        const auto scr = L::sceneV2SceneRect(s);
+        CHECK(scr.w == 72.0f);
+        CHECK(scr.h == 76.0f);
+        CHECK(scr.y == 556.0f);
+        CHECK(scr.y + scr.h == 632.0f);
+        CHECK(L::onGrid(scr));
+        CHECK(L::insideTemplate(gui::BodyTemplate::Full, scr));
+        disjoint.push_back(scr);
+    }
+    CHECK(L::sceneV2SceneRect(1).x == 16.0f);
+    CHECK(L::sceneV2SceneRect(16).x + L::sceneV2SceneRect(16).w == 1264.0f);
+    for (int s = 1; s < base::kScenes; ++s)
+        CHECK(L::sceneV2SceneRect(s).x + L::sceneV2SceneRect(s).w < L::sceneV2SceneRect(s + 1).x);
+    CHECK(L::sceneV2SceneRect(5).x - (L::sceneV2SceneRect(4).x + L::sceneV2SceneRect(4).w) == 16.0f);
+    CHECK(L::sceneV2SceneRect(2).x - (L::sceneV2SceneRect(1).x + L::sceneV2SceneRect(1).w) == 4.0f);
+
+    // Zero unintended overlaps across all 49 disjoint SceneView v2 controls.
+    for (std::size_t i = 0; i < disjoint.size(); ++i)
+        for (std::size_t j = i + 1; j < disjoint.size(); ++j)
+            CHECK_FALSE(overlaps(disjoint[i], disjoint[j]));
 }
 
 TEST_CASE("ContextBar v2: renders TEMPO·Q, POS, DEVICES (N), SONG, UTILITY, SCOPE cycle and hits exact items",

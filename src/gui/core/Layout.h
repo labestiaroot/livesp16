@@ -167,19 +167,40 @@ constexpr RectF trackTile(int track1Based) noexcept
             tileW, tileH};
 }
 
-// SceneView Dual 4x4 | 4x4 grid (ADR-TWL-04, TWL-03.2): Left Scene/Rack 1..16 (16..632), Right Track 1..16 (648..1264).
-inline constexpr float dualTileW = 148, dualTileH = 108, dualGapX = 8, dualGapY = 16;
-constexpr RectF sceneTileRect(int n1) noexcept
+// SceneView v2 (PR-TWL-03D): Left 4x4 Track Grid (16..744, 152..544), Central Fixed Vertical EDIT Rail
+// (756..844, 152..544), Right Device Inspector Panel (856..1264, 152..544), Bottom 1x16 Scenes Strip (16..1264,
+// 556..632).
+inline constexpr float sceneV2TrackW = 176, sceneV2TrackH = 92, sceneV2Gap = 8;
+constexpr RectF sceneV2TrackRect(int t1) noexcept
 {
-    const int row = 3 - (n1 - 1) / 4, col = (n1 - 1) % 4;
-    return {16.0f + (dualTileW + dualGapX) * static_cast<float>(col),
-            contentTop + (dualTileH + dualGapY) * static_cast<float>(row), dualTileW, dualTileH};
+    const int row = 3 - (t1 - 1) / 4, col = (t1 - 1) % 4;
+    return {16.0f + 184.0f * static_cast<float>(col), 152.0f + 100.0f * static_cast<float>(row),
+            sceneV2TrackW, sceneV2TrackH};
 }
-constexpr RectF dualTrackTileRect(int n1) noexcept
+inline constexpr RectF sceneV2EditHeaderRect {756, 152, 88, 32};
+constexpr RectF sceneV2EditBtnRect(int i) noexcept
 {
-    const int row = 3 - (n1 - 1) / 4, col = (n1 - 1) % 4;
-    return {648.0f + (dualTileW + dualGapX) * static_cast<float>(col),
-            contentTop + (dualTileH + dualGapY) * static_cast<float>(row), dualTileW, dualTileH};
+    return {756.0f, 188.0f + 60.0f * static_cast<float>(i), 88.0f, 56.0f}; // i = 0..5 -> ends y=544
+}
+constexpr RectF sceneV2DeviceTabRect(int tab) noexcept
+{
+    return {856.0f + 112.0f * static_cast<float>(tab), 152.0f, 108.0f, 48.0f}; // tab = 0..2 ([MST],[SCN],[TRK])
+}
+inline constexpr RectF sceneV2DevicePageRect {1192, 152, 72, 48};
+constexpr RectF sceneV2DeviceSlotRect(int slot) noexcept
+{
+    return {856.0f, 212.0f + 56.0f * static_cast<float>(slot), 408.0f, 52.0f}; // slot = 0..5 -> ends y=544
+}
+constexpr RectF sceneV2DeviceBypassRect(int slot) noexcept
+{
+    return {856.0f + 328.0f, 212.0f + 56.0f * static_cast<float>(slot) + 8.0f, 72.0f, 36.0f};
+}
+constexpr RectF sceneV2SceneRect(int s1) noexcept
+{
+    const int idx = s1 - 1;
+    const int grp = idx / 4, inGrp = idx % 4;
+    return {16.0f + 316.0f * static_cast<float>(grp) + 76.0f * static_cast<float>(inGrp),
+            556.0f, 72.0f, 76.0f};
 }
 
 // Popups (03-layout-grid.md "Popups and modals", popups-and-feedback.md "Catalogue").

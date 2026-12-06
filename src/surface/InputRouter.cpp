@@ -141,7 +141,13 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     case ChordAction::PauseTrack:
         if (padsCaptured)
             return false;
-        pads_.pause(pad, e.value, nowMs);
+        if (shell_.inSceneView())
+        {
+            pads_.audition(pad, e.value, nowMs);
+            trace("SURFACE chord shift+pad%d -> audition track %d", pad + 1, pad + 1);
+        }
+        else
+            pads_.pause(pad, e.value, nowMs);
         return true;
     case ChordAction::ExitToBootmenu:
         bootmenuExitDownMs_ = nowMs;
@@ -168,10 +174,20 @@ void InputRouter::setDirectPads(bool on) noexcept
 void InputRouter::updateSilence()
 {
     const bool modifierSilent = sceneHeld_ || patternHeld_ || pads_.trackHeld();
-    const bool sceneState0 =
-        shell_.inSceneView() && shell_.focusedScene() < 0 && pads_.mode() != domain::PadMode::Mute && ! pads_.muteHeld();
+    const bool sceneViewSilent =
+        shell_.inSceneView() && ! shift_ && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute;
     const bool captured = direct_ && (shell_.captures() & kCapturePads) != 0;
-    perf_.setPadsSilent(modifierSilent || sceneState0 || captured);
+    perf_.setPadsSilent(modifierSilent || sceneViewSilent || captured);
+    perf_.setShift(shift_ && ! shell_.inSceneView());
+    const bool wantPlayOverride =
+        shell_.inSceneView() && shift_ && ! pads_.muteHeld() &&
+        (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale);
+    if (wantPlayOverride != sceneViewPlayOverride_)
+    {
+        sceneViewPlayOverride_ = wantPlayOverride;
+        perf_.setPadMode(wantPlayOverride ? domain::PadMode::Play
+                                          : (pads_.muteHeld() ? domain::PadMode::Mute : pads_.mode()));
+    }
 }
 
 void InputRouter::handle(const hal::ControlEvent& e, double nowMs)
@@ -194,7 +210,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             bootmenuExitDownMs_ = -1;
             bootmenuExited_ = false;
         }
-        perf_.setShift(shift_);
+        perf_.setShift(shift_ && ! shell_.inSceneView());
         shell_.forward(e, nowMs);
         return;
     }
@@ -271,7 +287,12 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         if (pads_.trackHeld())
         {
             if (press)
-                pads_.silentSelect(hal::indexOf(c) - 1);
+            {
+                const int pad = hal::indexOf(c) - 1;
+                pads_.silentSelect(pad);
+                if (shell_.inSceneView())
+                    shell_.openTrackView(editScene(shell_, perf_.currentScene()), pad);
+            }
             else if (release)
                 perf_.padRelease(hal::indexOf(c) - 1);
             return;
@@ -284,13 +305,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         if (shell_.inSceneView() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
         {
             if (press)
-            {
-                const int pad = hal::indexOf(c) - 1;
-                if (shell_.focusedScene() < 0)
-                    shell_.focusScene(pad);
-                else
-                    shell_.openTrackView(shell_.focusedScene(), pad);
-            }
+                pads_.select(hal::indexOf(c) - 1);
             else if (release)
                 perf_.padRelease(hal::indexOf(c) - 1);
             return;

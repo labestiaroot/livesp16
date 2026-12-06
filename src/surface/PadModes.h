@@ -14,7 +14,7 @@
 //              restores the mode the press found, else the press works as a mode key press
 //
 // The chords (SHIFT + pad, MUTE + SHIFT + pad, PATTERN + pad) are KeyChords rows; InputRouter calls solo / muteOthers /
-// pause for them. Releases always go to the engine (it releases the note the press started). Message thread.
+// pause / audition for them. Releases always go to the engine (it releases the note the press started). Message thread.
 #pragma once
 
 #include "base/Limits.h"
@@ -43,6 +43,7 @@ public:
     void solo(int pad, double nowMs);
     void muteOthers(int pad, double nowMs);
     void pause(int pad, int velocity, double nowMs); // SHIFT + pad: the engine pauses that track
+    void audition(int pad, int velocity, double nowMs); // SHIFT + pad in SceneView: select and audition that track
     void usedWhileHeld() noexcept { soloUsed_ = true; } // a chord used a pad while MUTE was held
     // Once per UI frame: the held mode key's hold time; the selection made elsewhere (rotary, HOME) to the engine.
     void tick(double nowMs);
