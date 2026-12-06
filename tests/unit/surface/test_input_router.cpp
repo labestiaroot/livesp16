@@ -901,3 +901,18 @@ TEST_CASE("InputRouter: Selector acceleration respects accelerateSelector, panel
     REQUIRE(r.shell.forwarded.size() == 1);
     CHECK(r.shell.forwarded[0].value == 1);
 }
+
+TEST_CASE("B2: short UsbStop tap neither forwards UsbStop to ShellPort nor triggers safeEject",
+          "[surface][usbstop][b2]")
+{
+    Rig r;
+    r.press(Control::UsbStop);
+    r.now += 500.0;
+    r.router.frame(r.now);
+    r.release(Control::UsbStop);
+    r.now += 2000.0;
+    r.router.frame(r.now);
+
+    CHECK(r.shell.ejects == 0);
+    CHECK_FALSE(r.shell.forwardedControl(Control::UsbStop));
+}

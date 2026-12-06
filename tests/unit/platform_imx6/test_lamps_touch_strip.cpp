@@ -247,9 +247,9 @@ TEST_CASE("imx6 strip: contact, moves and release from the 4-byte CDC frames")
     CHECK_FALSE(d.decode(frame(10, true).data(), 2, e));
     REQUIRE(d.decode(frame(90, true).data(), 3, e));
     CHECK((e.contact && e.position == 90));
-    CHECK_FALSE(d.decode(frame(0, false).data(), 4, e)); // releaseFrames = 2 (frame 1 holds)
-    REQUIRE(d.decode(frame(0, false).data(), 5, e));
+    REQUIRE(d.decode(frame(0, false).data(), 4, e)); // default releaseFrames = 1 (immediate single-frame lift)
     CHECK((! e.contact && e.position == 90));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
     CHECK_FALSE(d.decode(frame(0, false).data(), 6, e));
 }
 
@@ -280,13 +280,12 @@ TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, 
     CHECK((e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
 
-    // Release (contact == false while previously touched): frame 1 holds (releaseFrames = 2), frame 2 emits, then idle -> false.
-    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
-    CHECK_FALSE(d.decode(frame(0, false).data(), 4, e));
+    // Release (contact == false while previously touched): default releaseFrames = 1 emits on 1st lift frame, then idle -> false.
     CHECK(d.wouldEmit(frame(0, false).data()));
-    REQUIRE(d.decode(frame(0, false).data(), 5, e));
+    REQUIRE(d.decode(frame(0, false).data(), 4, e));
     CHECK((! e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), 5, e));
     CHECK_FALSE(d.decode(frame(0, false).data(), 6, e));
 
     // reset() returns to inactive state without emitting on no-contact frames.
@@ -425,11 +424,13 @@ TEST_CASE("imx6 strip: 1-frame dropout recovery, edge-glitch rejection, and mono
     REQUIRE(d.decode(frame(64, true).data(), t++, e));
     CHECK((e.contact && e.position == 64));
 
-    // 1-frame contact=false dropout followed by recovery at 64 suppresses spurious release.
-    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
-    CHECK_FALSE(d.decode(frame(0, false).data(), t++, e));
-    CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
-    CHECK_FALSE(d.decode(frame(64, true).data(), t++, e));
+    // With default releaseFrames = 1, a contact=false frame emits release immediately and next contact=true re-engages.
+    CHECK(d.wouldEmit(frame(0, false).data()));
+    REQUIRE(d.decode(frame(0, false).data(), t++, e));
+    CHECK((! e.contact && e.position == 64));
+    CHECK(d.wouldEmit(frame(64, true).data()));
+    REQUIRE(d.decode(frame(64, true).data(), t++, e));
+    CHECK((e.contact && e.position == 64));
 
     // Single-frame edge glitch to 0 or 127 (>= edgeGlitchDelta = 24) is held/rejected; wouldEmit matches decode.
     CHECK_FALSE(d.wouldEmit(frame(0, true).data()));
@@ -454,4 +455,38 @@ TEST_CASE("imx6 strip: 1-frame dropout recovery, edge-glitch rejection, and mono
         REQUIRE(d.decode(frame(p, true).data(), t++, e));
         CHECK((e.contact && e.position == p));
     }
+}
+
+TEST_CASE("imx6 strip BUG3: default StripConfig releaseFrames == 1 and explicit StripConfig{.releaseFrames = 2} multi-frame release",
+          "[imx6][strip][bug3]")
+{
+    auto frame = [](int position, bool contact) {
+        const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
+        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+    };
+
+    CHECK(StripConfig {}.releaseFrames == 1);
+
+    StripDecoder d(StripConfig {.releaseFrames = 2});
+    hal::StripEvent e {};
+    std::int64_t t = 1;
+
+    REQUIRE(d.decode(frame(72, true).data(), t++, e));
+    CHECK((e.contact && e.position == 72));
+
+    // 1st contact=false frame is held (1-frame dropout recovery).
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), t++, e));
+    CHECK_FALSE(d.wouldEmit(frame(72, true).data()));
+    CHECK_FALSE(d.decode(frame(72, true).data(), t++, e));
+
+    // 2 consecutive contact=false frames emit release with last touched position.
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), t++, e));
+    CHECK(d.wouldEmit(frame(0, false).data()));
+    REQUIRE(d.decode(frame(0, false).data(), t++, e));
+    CHECK((! e.contact && e.position == 72));
+    CHECK_FALSE(d.wouldEmit(frame(0, false).data()));
+    CHECK_FALSE(d.decode(frame(0, false).data(), t++, e));
 }
