@@ -164,17 +164,26 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         case ParamId::TrackOutput: return t.ok && output(e, mix::RoutingParam::OutAssign, scope, v);
         case ParamId::TrackThruBypass: return t.ok && output(e, mix::RoutingParam::ThruBypass, scope, v);
         case ParamId::RoutingAssign:
-            return sceneOf(scope).ok &&
-                   output(e, mix::RoutingParam::AssignMode, base::Scope::ofScene(scope.scene), v);
+            if (scope.scene.valid())
+                return output(e, mix::RoutingParam::AssignMode, base::Scope::ofScene(scope.scene), v);
+            for (int s = 0; s < kScenes; ++s)
+                output(e, mix::RoutingParam::AssignMode, base::Scope::ofScene(base::SceneIndex {s}), v);
+            return true;
         case ParamId::RoutingHeadphone:
-            return sceneOf(scope).ok &&
-                   output(e, mix::RoutingParam::HeadphoneCue, base::Scope::ofScene(scope.scene), v);
+            if (scope.scene.valid())
+                return output(e, mix::RoutingParam::HeadphoneCue, base::Scope::ofScene(scope.scene), v);
+            for (int s = 0; s < kScenes; ++s)
+                output(e, mix::RoutingParam::HeadphoneCue, base::Scope::ofScene(base::SceneIndex {s}), v);
+            return true;
         case ParamId::RoutingFxMode:
         {
-            const Where s = sceneOf(scope);
-            if (! s.ok)
-                return false;
-            e.setFxMode(s.scene, roundi(v));
+            if (scope.scene.valid())
+            {
+                e.setFxMode(scope.scene.value() & (kScenes - 1), roundi(v));
+                return true;
+            }
+            for (int s = 0; s < kScenes; ++s)
+                e.setFxMode(s, roundi(v));
             return true;
         }
 

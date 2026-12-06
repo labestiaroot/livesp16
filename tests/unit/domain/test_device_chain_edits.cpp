@@ -135,29 +135,39 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     CHECK(domain::chainSlotOf(bus.project(), 0, t2).sidechain == validKey);
     REQUIRE(bus.undo());
 
-    // Prophet-6 single-owner exclusivity per scene (RED-01).
+    // Prophet-6 single-owner exclusivity across Master, Rack, and Track (RED-01).
     CHECK_FALSE(domain::prophet6Owner(bus.project(), 0).has_value());
-    CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Rack, 0, 0})); // Rack/Send cannot own AFS
-    CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Send, 0, 0}));
+    CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Send, 0, 0})); // Send cannot own AFS
+
+    REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Rack, 5, 0}, model::AfsRouteMode::Pre));
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Rack, 5, 0});
+    CHECK(bus.project().settings.afs.enabled);
+    CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Rack);
+    CHECK(bus.project().settings.afs.targetRack == 5);
+    CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Pre);
+    CHECK(bus.project().settings.afs.sendTrack == -1);
 
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 3, 2}, model::AfsRouteMode::Pre));
     REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 3, 0});
-    CHECK(bus.project().scenes[0].afs->enabled);
-    CHECK(bus.project().scenes[0].afs->routeMode == model::AfsRouteMode::Pre);
-    CHECK(bus.project().scenes[0].afs->sendTrack == 3);
+    CHECK(bus.project().settings.afs.enabled);
+    CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Track);
+    CHECK(bus.project().settings.afs.targetRack == 0);
+    CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Pre);
+    CHECK(bus.project().settings.afs.sendTrack == 3);
     CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 3, 0}, model::AfsRouteMode::Pre));
 
     // Re-assigning to Track 9 detaches Track 3 atomically.
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 9, 0}, model::AfsRouteMode::Post));
     REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 9, 0});
-    CHECK(bus.project().scenes[0].afs->sendTrack == 9);
-    CHECK(bus.project().scenes[0].afs->routeMode == model::AfsRouteMode::Post);
+    CHECK(bus.project().settings.afs.sendTrack == 9);
+    CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Post);
 
     // Assigning to Master detaches Track 9 atomically.
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Master, 0, 0}));
     REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Master, 0, 0});
-    CHECK(bus.project().scenes[0].afs->routeMode == model::AfsRouteMode::Master);
-    CHECK(bus.project().scenes[0].afs->sendTrack == -1);
+    CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Master);
+    CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Master);
+    CHECK(bus.project().settings.afs.sendTrack == -1);
 
     // Clear and undo/redo restores each prior owner bit-exactly.
     REQUIRE(domain::clearProphet6(bus, 0));
@@ -170,6 +180,8 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 9, 0});
     REQUIRE(bus.undo());
     CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 3, 0});
+    REQUIRE(bus.undo());
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Rack, 5, 0});
     REQUIRE(bus.undo());
     CHECK(bus.project() == *initial);
 }

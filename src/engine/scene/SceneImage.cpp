@@ -40,7 +40,6 @@ TrackImage trackImageOf(const model::Track& t) noexcept
     im.transpose = clampTo<std::int8_t>(t.seq.transpose, -24, 24); // lint-ok: ±2 octaves (A p.50)
     im.midiNote = clampTo<std::uint8_t>(t.midi.notes[0], 0, kKnobMax);
     im.outAssign = static_cast<std::uint8_t>(t.output);
-    im.rackBus = (t.rackBus >= 0 && t.rackBus < base::kRackBuses) ? t.rackBus : std::int8_t {-1};
     im.thruBypass = t.thruBypass;
 
     auto& p = im.playback;
@@ -92,7 +91,7 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
     const int s = scene & (base::kScenes - 1);
     const auto& sc = project.scenes[static_cast<std::size_t>(s)];
     im->scene = static_cast<std::uint8_t>(s);
-    im->bpm = sc.bpm ? static_cast<float>(*sc.bpm) : 0.0f;
+    im->bpm = 0.0f; // Scene::bpm is deprecated metadata; audio transport uses global project BPM
     for (int t = 0; t < base::kTracks; ++t)
         im->tracks[static_cast<std::size_t>(t)] = trackImageOf(sc.tracks[static_cast<std::size_t>(t)]);
     for (int p = 0; p < base::kPatterns; ++p)
@@ -108,13 +107,13 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
         im->patternMute[static_cast<std::size_t>(p)] = mute;
         im->patternSolo[static_cast<std::size_t>(p)] = solo;
     }
-    im->assignMode = sc.routing.assignMode;
-    im->headphoneCue = clampTo<std::uint8_t>(sc.routing.headphoneSource, 0, UINT8_MAX);
-    im->afs = afsConfigOf(sc.afs ? *sc.afs : project.settings.afs);
+    im->assignMode = project.routing.assignMode;
+    im->headphoneCue = clampTo<std::uint8_t>(project.routing.headphoneSource, 0, UINT8_MAX);
+    im->afs = afsConfigOf(project.settings.afs);
     im->fx = fxbank::sceneState(project, s, fx, quirkMask);
-    for (int r = 0; r < base::kRackBuses; ++r)
+    for (int r = 0; r < base::kRacks; ++r)
     {
-        const auto& src = sc.rackBuses[static_cast<std::size_t>(r)];
+        const auto& src = project.scenes[static_cast<std::size_t>(r)].bus;
         auto& dst = im->rackBuses[static_cast<std::size_t>(r)];
         dst.volume = clampTo<std::uint8_t>(src.volume, 0, kKnobMax);
         dst.send = clampTo<std::uint8_t>(src.sendA, 0, kKnobMax);
@@ -133,8 +132,11 @@ afs::AfsConfig afsConfigOf(const model::AfsSettings& a) noexcept
 {
     afs::AfsConfig c;
     c.active = a.enabled;
-    const bool master = a.routeMode == model::AfsRouteMode::Master || a.sendTrack < 0 || a.sendTrack >= base::kTracks;
-    c.track = static_cast<std::int8_t>(master ? -1 : a.sendTrack);
+    const bool master = a.targetKind == model::AfsTargetKind::Master ||
+                        a.routeMode == model::AfsRouteMode::Master ||
+                        (a.targetKind == model::AfsTargetKind::Track &&
+                         (a.sendTrack < 0 || a.sendTrack >= base::kTracks));
+    c.track = static_cast<std::int8_t>(master || a.targetKind == model::AfsTargetKind::Rack ? -1 : a.sendTrack);
     c.postFx = ! master && (a.routeMode == model::AfsRouteMode::Post ||
                             (a.routeMode != model::AfsRouteMode::Pre && a.sendMode == 1));
     return c;

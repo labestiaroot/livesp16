@@ -131,31 +131,7 @@ private:
     std::string id_;
 };
 
-// Scene-level Prophet-6 (AFS) override command: atomically switches single-owner hardware filter loop within a scene.
-class SetSceneAfsExclusive final : public edit::Command
-{
-public:
-    SetSceneAfsExclusive(int scene, std::optional<model::AfsSettings> afs)
-        : Command(edit::CommandKind::Other), scene_(scene), afs_(std::move(afs))
-    {
-    }
-    std::string_view label() const override { return "PROPHET-6 FILTER"; }
-    void apply(model::Project& p) override { p.scenes[static_cast<std::size_t>(scene_)].afs = afs_; }
-    std::unique_ptr<edit::Command> inverse(const model::Project& before) const override
-    {
-        return std::make_unique<SetSceneAfsExclusive>(scene_, before.scenes[static_cast<std::size_t>(scene_)].afs);
-    }
-    void collectChanges(edit::ChangeSet& c) const override
-    {
-        c.add(edit::StructuralChange {
-            edit::Structure::Effect, base::Scope::ofScene(base::SceneIndex {scene_}), {}});
-    }
-    std::size_t sizeBytes() const override { return sizeof(*this); }
-
-private:
-    int scene_;
-    std::optional<model::AfsSettings> afs_;
-};
+// Project-global Prophet-6 (AFS) uses edit::SetProjectAfs directly (single-owner across Master / Rack / Track).
 
 bool validScene(int scene) noexcept { return scene >= 0 && scene < base::kScenes; }
 
@@ -264,10 +240,9 @@ bool commitFxSlot(edit::CommandBus& bus, int slot, int scene, int track, model::
 
 namespace
 {
-double tempoOf(const model::Project& p, int scene) noexcept
+double tempoOf(const model::Project& p, int /*scene*/) noexcept
 {
-    const auto& s = p.scenes[static_cast<std::size_t>(scene & (base::kScenes - 1))];
-    return s.bpm ? *s.bpm : p.settings.tempo;
+    return p.settings.tempo;
 }
 } // namespace
 
@@ -667,55 +642,70 @@ std::optional<ChainAddress> prophet6Owner(const model::Project& p, int scene) no
 {
     if (! validScene(scene))
         return std::nullopt;
-    const auto& sc = p.scenes[static_cast<std::size_t>(scene)];
-    const auto& afs = sc.afs ? *sc.afs : p.settings.afs;
+    const auto& afs = p.settings.afs;
     if (! afs.enabled || afs.routeMode == model::AfsRouteMode::Off)
         return std::nullopt;
-    if (afs.routeMode == model::AfsRouteMode::Master)
+    if (afs.targetKind == model::AfsTargetKind::Master || afs.routeMode == model::AfsRouteMode::Master)
         return ChainAddress {ChainTarget::Master, 0, 0};
-    if (afs.sendTrack >= 0 && afs.sendTrack < base::kTracks)
+    if (afs.targetKind == model::AfsTargetKind::Rack)
+    {
+        if (afs.targetRack >= 0 && afs.targetRack < base::kRacks)
+            return ChainAddress {ChainTarget::Rack, static_cast<std::uint8_t>(afs.targetRack), 0};
+        return std::nullopt;
+    }
+    if (afs.targetRack == scene && afs.sendTrack >= 0 && afs.sendTrack < base::kTracks)
         return ChainAddress {ChainTarget::Track, static_cast<std::uint8_t>(afs.sendTrack), 0};
     return std::nullopt;
 }
 
 bool assignProphet6Exclusive(edit::CommandBus& bus, int scene, const ChainAddress& addr, model::AfsRouteMode mode)
 {
-    if (! validScene(scene) || ! isValidChainAddress(addr))
+    if (! validScene(scene) || ! isValidChainAddress(addr) || addr.target == ChainTarget::Send)
         return false;
-    if (addr.target != ChainTarget::Track && addr.target != ChainTarget::Master)
-        return false;
-    const auto& sc = bus.project().scenes[static_cast<std::size_t>(scene)];
-    model::AfsSettings next = sc.afs ? *sc.afs : bus.project().settings.afs;
+    model::AfsSettings next = bus.project().settings.afs;
     next.enabled = true;
     if (addr.target == ChainTarget::Master)
     {
+        next.targetKind = model::AfsTargetKind::Master;
+        next.targetRack = 0;
         next.routeMode = model::AfsRouteMode::Master;
+        next.sendTrack = -1;
+    }
+    else if (addr.target == ChainTarget::Rack)
+    {
+        next.targetKind = model::AfsTargetKind::Rack;
+        next.targetRack = static_cast<int>(addr.busIndex);
+        next.routeMode = (mode == model::AfsRouteMode::Pre) ? model::AfsRouteMode::Pre : model::AfsRouteMode::Post;
         next.sendTrack = -1;
     }
     else
     {
+        next.targetKind = model::AfsTargetKind::Track;
+        next.targetRack = scene;
         next.routeMode = (mode == model::AfsRouteMode::Pre) ? model::AfsRouteMode::Pre : model::AfsRouteMode::Post;
         next.sendTrack = static_cast<int>(addr.busIndex);
     }
-    if (sc.afs && *sc.afs == next)
+    auto cmd = std::make_unique<edit::SetProjectAfs>(next);
+    if (cmd->value() == bus.project().settings.afs)
         return false;
-    return bus.execute(std::make_unique<SetSceneAfsExclusive>(scene, next));
+    return bus.execute(std::move(cmd));
 }
 
-bool clearProphet6(edit::CommandBus& bus, int scene)
+bool clearProphet6(edit::CommandBus& bus, int /*scene*/)
 {
-    if (! validScene(scene))
-        return false;
-    const auto& sc = bus.project().scenes[static_cast<std::size_t>(scene)];
-    const auto& cur = sc.afs ? *sc.afs : bus.project().settings.afs;
-    if (! cur.enabled && cur.routeMode == model::AfsRouteMode::Off && cur.sendTrack == -1)
+    const auto& cur = bus.project().settings.afs;
+    if (! cur.enabled && cur.routeMode == model::AfsRouteMode::Off && cur.sendTrack == -1 &&
+        cur.targetKind == model::AfsTargetKind::Master && cur.targetRack == 0)
         return false;
     model::AfsSettings next = cur;
     next.enabled = false;
     next.routeMode = model::AfsRouteMode::Off;
+    next.targetKind = model::AfsTargetKind::Master;
+    next.targetRack = 0;
     next.sendTrack = -1;
-    if (sc.afs && *sc.afs == next)
+    auto cmd = std::make_unique<edit::SetProjectAfs>(next);
+    if (cmd->value() == cur)
         return false;
-    return bus.execute(std::make_unique<SetSceneAfsExclusive>(scene, next));
+    return bus.execute(std::move(cmd));
 }
 } // namespace domain

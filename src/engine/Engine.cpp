@@ -151,8 +151,7 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         router_.setTrackParam(s, t, F::MidiNote1, tr.midiNote);
         router_.setTrackParam(s, t, F::Transpose, tr.transpose);
         mixer_.setStrip(s, t, tr.strip, 0);
-        const int effRack = (tr.rackBus >= 0 && tr.rackBus < kRackBuses) ? tr.rackBus : s;
-        mixer_.setTrackRackBus(s, t, effRack);
+        mixer_.setTrackRackBus(s, t, s);
         lfos_.setParams(s, t, tr.lfo);
         perf_.setRetrig(s, t, tr.retrig.count, tr.retrig.speedIndex);
         sequencer_.setGateSteps(s, t, tr.gateSteps);

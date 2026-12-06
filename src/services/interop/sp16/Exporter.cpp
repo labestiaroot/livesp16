@@ -77,6 +77,19 @@ std::optional<std::string_view> studioDspName(model::EffectType t) noexcept
     }
 }
 
+std::string effectLabel(model::EffectType t)
+{
+    if (t == model::EffectType::VintagePitch)
+        return "VINTAGE PITCH";
+    if (t == model::EffectType::Plugin)
+        return "PLUGIN";
+    if (const auto studioName = studioDspName(t))
+        return std::string(*studioName);
+    if (const auto s = spelling(t, kEffects))
+        return std::string(*s);
+    return "Effect";
+}
+
 void effectToIr(Ctx& c, const model::EffectSlot& in, ir::Effect& out, const std::string& path, bool insert)
 {
     const ir::Effect orig = out;
@@ -369,6 +382,11 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
         auto& fx = out.insertFx[k] ? *out.insertFx[k] : out.insertFx[k].emplace();
         effectToIr(c, in.insertFx[k], fx, path + kArrow + "FX" + std::to_string(k + 1), true);
     }
+    for (std::size_t k = 0; k < in.extraInsertFx.size(); ++k)
+        if (in.extraInsertFx[k].type != model::EffectType::Off)
+            c.lost(path + kArrow + "FX" + std::to_string(base::kInsertsPerTrack + k + 1),
+                   effectLabel(in.extraInsertFx[k].type), "",
+                   "SP16:LIVE v5 extra Track FX slot (stock supports 2 inserts)", As);
     auto& sd = out.send ? *out.send : out.send.emplace();
     sd.channel = in.send.channel;
     sd.amount = in.send.amount;
@@ -675,7 +693,24 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
     pp.minorVersionNo = orig.props.minorVersionNo ? *orig.props.minorVersionNo : 1;
     if (s.recQuantize != model::QuantizeUnit::Off)
         c.lost("Project.recQuantize", "on", "", "freesp16's own REC QUANTIZE", As);
+    if (s.afs.targetKind == model::AfsTargetKind::Rack)
+        c.approx("Project.afs", "Rack " + std::to_string(s.afs.targetRack + 1), "Master",
+                 "SP16:LIVE v5 Rack-targeted Prophet-6 AFS (stock targets Master or Track)", As);
+    else if (s.afs.targetKind == model::AfsTargetKind::Track && s.afs.targetRack != s.currentScene)
+        c.approx("Project.afs",
+                 "Rack " + std::to_string(s.afs.targetRack + 1) + " Track " + std::to_string(s.afs.sendTrack + 1),
+                 "Track " + std::to_string(s.afs.sendTrack + 1),
+                 "SP16:LIVE v5 cross-rack Prophet-6 AFS (stock scopes Track AFS to active scene)", As);
+    for (std::size_t k = 0; k < p.extraSendFx.size(); ++k)
+        if (p.extraSendFx[k].type != model::EffectType::Off)
+            c.lost("Project" + kArrow + "SendFx" + std::to_string(k + 2), effectLabel(p.extraSendFx[k].type), "",
+                   "SP16:LIVE v5 extra Send FX slot (stock supports 1 Send FX)", As);
+    for (std::size_t k = 0; k < p.extraMasterFx.size(); ++k)
+        if (p.extraMasterFx[k].type != model::EffectType::Off)
+            c.lost("Project" + kArrow + "MasterFx" + std::to_string(k + 2), effectLabel(p.extraMasterFx[k].type), "",
+                   "SP16:LIVE v5 extra Master FX slot (stock supports 1 Master FX)", As);
 
+    int unmutedRacks = 0;
     for (int si = 0; si < base::kScenes; ++si)
     {
         const auto& sc = p.scenes[static_cast<std::size_t>(si)];
@@ -685,6 +720,15 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
         if (! isc)
             isc.emplace();
         const auto where = scenePath(si);
+        if (! sc.bus.mute)
+            ++unmutedRacks;
+        if (sc.bus.launchMode == model::LaunchMode::Layered)
+            c.lost(where + ".launchMode", "Layered", "Exclusive",
+                   "SP16:LIVE v5 multi-rack LaunchMode::Layered (stock scenes are exclusive)", As);
+        for (std::size_t k = 0; k < sc.bus.deviceChain.size(); ++k)
+            if (sc.bus.deviceChain[k].type != model::EffectType::Off)
+                c.lost(where + kArrow + "RackFx" + std::to_string(k + 1), effectLabel(sc.bus.deviceChain[k].type), "",
+                       "SP16:LIVE v5 RackBus deviceChain effect (no stock counterpart)", As);
         isc->props.colour = sc.colour;
         isc->props.name = sc.name;
         isc->props.bpm = sc.bpm ? *sc.bpm : 0.0;
@@ -710,28 +754,31 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
             ip->steps = patternSteps(pat, sc, origScene, origPat, origVersion, tally);
         }
         auto& send = isc->sendFx ? *isc->sendFx : isc->sendFx.emplace();
-        effectToIr(c, sc.sendFx, send, where + kArrow + "SendFx", false);
+        effectToIr(c, p.sendFx, send, where + kArrow + "SendFx", false);
         auto& master = isc->masterFx ? *isc->masterFx : isc->masterFx.emplace();
-        effectToIr(c, sc.masterFx, master, where + kArrow + "MasterFx", false);
+        effectToIr(c, p.masterFx, master, where + kArrow + "MasterFx", false);
 
         auto& rt = isc->routing ? *isc->routing : isc->routing.emplace();
         const ir::Routing ort = rt;
-        rt.assignMode = std::string(*spelling(sc.routing.assignMode, kAssignModes));
+        rt.assignMode = std::string(*spelling(p.routing.assignMode, kAssignModes));
         if (ort.headphone && ort.headphone->t != Var::T::String)
-            rt.headphone = Var::ofInt(sc.routing.headphoneSource);
+            rt.headphone = Var::ofInt(p.routing.headphoneSource);
         else
-            rt.headphone = Var::ofString(std::string(*spelling(std::clamp(sc.routing.headphoneSource, 0, 12), kHeadphone)));
+            rt.headphone = Var::ofString(std::string(*spelling(std::clamp(p.routing.headphoneSource, 0, 12), kHeadphone)));
         {
-            auto name = std::string(*spelling(sc.routing.fxMode, kFxModes)); // "EffectModeBoth"
+            auto name = std::string(*spelling(p.routing.fxMode, kFxModes)); // "EffectModeBoth"
             if (ort.fxMode && ! ort.fxMode->starts_with("EffectMode"))
                 name = name.substr(10);
             rt.fxMode = name;
         }
-        // Real files hold the AFS settings in every scene: a scene without its own gets the project's.
-        afsToIr(sc.afs ? *sc.afs : s.afs, rt.afsEnabled, rt.afsRouteMode, rt.afsSendMode, rt.afsSendTrack);
+        // Real files hold the AFS settings in every scene.
+        afsToIr(s.afs, rt.afsEnabled, rt.afsRouteMode, rt.afsSendMode, rt.afsSendTrack);
         for (std::size_t t = 0; t < rt.output.size(); ++t)
             rt.output[t] = std::string(*spelling(sc.tracks[t].output, kOutputs));
     }
+    if (unmutedRacks > 1)
+        c.lost("Project.racks", std::to_string(unmutedRacks) + " unmuted racks", "1 active scene",
+               "SP16:LIVE v5 concurrent unmuted racks (stock plays one scene at a time)", As);
 
     if (p.arrangement.sections.size() > static_cast<std::size_t>(kSectionCount))
         c.approx("Arrangement", std::to_string(p.arrangement.sections.size()) + " rows",

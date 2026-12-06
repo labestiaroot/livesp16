@@ -150,8 +150,9 @@ TEST_CASE("scopes: a parameter needs its own scope", "[params]")
     CHECK_FALSE(project->scenes[1].bpm);
     CHECK(params::set(*project, ParamId::SceneBpm, scene2, 0)); // back to the project tempo
     CHECK_FALSE(project->scenes[2].bpm);
-    CHECK(params::set(*project, ParamId::RoutingFxMode, scene2, 2));
-    CHECK(project->scenes[2].routing.fxMode == model::FxMode::Master);
+    CHECK(params::set(*project, ParamId::RoutingFxMode, base::Scope::project(), 2));
+    CHECK(project->routing.fxMode == model::FxMode::Master);
+    CHECK_FALSE(params::get(model::Scene {}, ParamId::RoutingFxMode));
 }
 
 TEST_CASE("encoder steps, MIDI and normalised positions", "[params]")

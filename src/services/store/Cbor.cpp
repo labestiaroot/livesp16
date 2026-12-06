@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <unordered_set>
 
 namespace services::store::cbor
 {
@@ -129,6 +130,8 @@ private:
     {
         if (depth > limits_.depth)
             return fail("nested too deeply");
+        if (++totalValues_ > limits_.maxTotalValues)
+            return fail("too many CBOR values");
         std::uint8_t initial = 0;
         if (! byte(initial))
             return false;
@@ -165,6 +168,8 @@ private:
             }
             case kArray:
             {
+                if (n > limits_.maxArrayEntries)
+                    return fail("array exceeds maxArrayEntries");
                 if (n > left()) // every item takes at least one byte
                     return fail("length beyond the end");
                 Array a;
@@ -180,10 +185,17 @@ private:
             }
             case kMap:
             {
+                if (n > limits_.maxMapEntries)
+                    return fail("map exceeds maxMapEntries");
                 if (n > left() / 2)
                     return fail("length beyond the end");
+                constexpr std::size_t kLinearDuplicateLimit = 32;
+                const auto count = static_cast<std::size_t>(n);
+                const bool useHash = count > kLinearDuplicateLimit;
+                std::unordered_set<std::int64_t> seenInts;
+                std::unordered_set<std::string_view> seenTexts;
                 Map m;
-                m.reserve(static_cast<std::size_t>(n));
+                m.reserve(count); // guarantees element stability for seenTexts string_views
                 for (std::uint64_t i = 0; i < n; ++i)
                 {
                     Value k, v;
@@ -191,10 +203,28 @@ private:
                         return false;
                     if (! k.isInt() && ! k.isText())
                         return fail("map key is not an integer or text");
-                    for (const auto& [ek, ev] : m)
-                        if (ek == k)
-                            return fail("duplicate map key");
+                    if (useHash)
+                    {
+                        if (k.isInt())
+                        {
+                            if (! seenInts.insert(k.asInt()).second)
+                                return fail("duplicate map key");
+                        }
+                        else
+                        {
+                            if (seenTexts.find(std::string_view(k.asText())) != seenTexts.end())
+                                return fail("duplicate map key");
+                        }
+                    }
+                    else
+                    {
+                        for (const auto& [ek, ev] : m)
+                            if (ek == k)
+                                return fail("duplicate map key");
+                    }
                     m.emplace_back(std::move(k), std::move(v));
+                    if (useHash && m.back().first.isText())
+                        seenTexts.insert(std::string_view(m.back().first.asText()));
                 }
                 out = Value(std::move(m));
                 return true;
@@ -241,6 +271,7 @@ private:
     std::span<const std::byte> in_;
     Limits limits_;
     std::size_t pos_ = 0;
+    std::size_t totalValues_ = 0;
     std::string error_;
 };
 } // namespace
@@ -271,7 +302,7 @@ std::int64_t Value::asInt() const noexcept
     if (isFloat())
     {
         const double d = std::get<double>(v_);
-        if (! (d >= -9.2e18 && d <= 9.2e18))
+        if (! std::isfinite(d) || d < -0x1p63 || d >= 0x1p63)
             return 0;
         return static_cast<std::int64_t>(d);
     }

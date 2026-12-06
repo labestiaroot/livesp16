@@ -87,6 +87,9 @@ private:
 struct Limits
 {
     int depth = 64;
+    std::size_t maxMapEntries = 65536;
+    std::size_t maxArrayEntries = 65536;
+    std::size_t maxTotalValues = 500000;
 };
 
 Bytes encode(const Value& value);

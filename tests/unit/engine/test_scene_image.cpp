@@ -79,7 +79,7 @@ TEST_CASE("scene.image: built from the model", "[engine][scene]")
     const auto p = makeProject();
     const auto im = engine::scene::buildSceneImage(p, 2, e->fx());
     REQUIRE(im->scene == 2);
-    CHECK(im->bpm == 133.0f);
+    CHECK(im->bpm == 0.0f); // Scene::bpm is deprecated metadata; transport uses Project::settings.tempo
     CHECK(im->tracks[4].strip.volume == 16);
     CHECK(im->tracks[4].strip.pan == -4);
     CHECK(im->tracks[4].chokeGroup == 0);
@@ -122,7 +122,7 @@ TEST_CASE("scene.image: install fills the per-scene tables", "[engine][scene]")
     CHECK(e->switcher().patternLength(2, 3) == 32);
     CHECK(e->switcher().patternMute(2, 3) == (1u << 5));
     CHECK(e->switcher().patternSolo(2, 3) == (1u << 2));
-    CHECK(e->switcher().sceneBpm(2) == 133.0f);
+    CHECK(e->switcher().sceneBpm(2) == 0.0f);
     // Scene 2 is not current: the single-scene stages keep scene 1's values.
     CHECK(e->sources().envelopes().params(7) == before0);
     // Scene 1 untouched.

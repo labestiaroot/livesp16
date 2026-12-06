@@ -134,24 +134,24 @@ FxSlotState sceneState(const model::Project& p, int scene, const FxSlotBank& ban
     const int s = scene >= 0 && scene < base::kScenes ? scene : 0;
     const auto& sc = p.scenes[static_cast<std::size_t>(s)];
     st.scene = static_cast<std::uint8_t>(s);
-    st.fxMode = static_cast<std::uint8_t>(sc.routing.fxMode);
+    st.fxMode = static_cast<std::uint8_t>(p.routing.fxMode);
     st.quirkMask = quirkMask;
     const auto ins = bank.types(::fx::SlotKind::Insert);
     for (int t = 0; t < base::kTracks; ++t)
         for (int u = 0; u < kInsertUnits; ++u)
             st.slot[static_cast<std::size_t>(insertSlot(t, u))] =
                 settingsOf(sc.tracks[static_cast<std::size_t>(t)].chainSlot(u), ::fx::SlotKind::Insert, ins);
-    for (int r = 0; r < base::kRackBuses; ++r)
+    for (int r = 0; r < base::kRacks; ++r)
         for (int u = 0; u < kRackUnits; ++u)
             st.slot[static_cast<std::size_t>(rackSlot(r, u))] =
-                settingsOf(sc.rackBuses[static_cast<std::size_t>(r)].chainSlot(u), ::fx::SlotKind::Insert, ins);
+                settingsOf(p.scenes[static_cast<std::size_t>(r)].bus.chainSlot(u), ::fx::SlotKind::Insert, ins);
     const auto snd = bank.types(::fx::SlotKind::Send);
     for (int u = 0; u < kSendUnits; ++u)
-        st.slot[static_cast<std::size_t>(sendSlot(u))] = settingsOf(sc.sendChainSlot(u), ::fx::SlotKind::Send, snd);
+        st.slot[static_cast<std::size_t>(sendSlot(u))] = settingsOf(p.sendChainSlot(u), ::fx::SlotKind::Send, snd);
     const auto mst = bank.types(::fx::SlotKind::Master);
     for (int u = 0; u < kMasterUnits; ++u)
         st.slot[static_cast<std::size_t>(masterSlot(u))] =
-            settingsOf(sc.masterChainSlot(u), ::fx::SlotKind::Master, mst);
+            settingsOf(p.masterChainSlot(u), ::fx::SlotKind::Master, mst);
     return st;
 }
 } // namespace engine::fxbank

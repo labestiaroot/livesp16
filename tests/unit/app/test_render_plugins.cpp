@@ -333,20 +333,20 @@ TEST_CASE("Render with plug-ins: the plug-ins as they are live now, not as last 
     REQUIRE(rig.host->tracks().node(0, kSynth)->instance().setValue(kSynthGain, 0.5));
     for (int k = 0; k < 4; ++k)
         rig.block();
-    REQUIRE(rig.bus.project().scenes[0].masterFx.plugin.state.empty());
+    REQUIRE(rig.bus.project().masterFx.plugin.state.empty());
     auto copy = std::make_unique<model::Project>(rig.bus.project());
     const auto plugins = rig.host->forRender(*copy);
-    const auto& master = copy->scenes[0].masterFx.plugin.state;
+    const auto& master = copy->masterFx.plugin.state;
     CHECK(master.rfind("sha256:", 0) == 0);
     CHECK(copy->scenes[0].tracks[kSynth].plugin.state.rfind("sha256:", 0) == 0);
-    CHECK(rig.bus.project().scenes[0].masterFx.plugin.state.empty()); // the copy only
+    CHECK(rig.bus.project().masterFx.plugin.state.empty()); // the copy only
     CHECK_FALSE(fs::exists(rig.bundle / "plugins"));                  // nothing written
     const float now = level(render(*copy, job, plugins));
     CHECK(now == Catch::Approx(saved * 0.5f * 60.0f / 25.0f).epsilon(1e-4));
 
     // The autosave still writes what the render heard, under the same id.
     CHECK(rig.host->save() == 2);
-    CHECK(rig.bus.project().scenes[0].masterFx.plugin.state == master);
+    CHECK(rig.bus.project().masterFx.plugin.state == master);
     CHECK(rig.bus.project().scenes[0].tracks[kSynth].plugin.state == copy->scenes[0].tracks[kSynth].plugin.state);
 }
 

@@ -2,7 +2,9 @@
   "settings": {
     "monitorVolume": 0,
     "afs": {
-      "routeMode": 3
+      "routeMode": 3,
+      "sendTrack": 0,
+      "targetKind": 2
     },
     "patternQuantize": 3
   },
@@ -235,15 +237,8 @@
           ]
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "launchMode": 1
       }
     },
     "1": {
@@ -424,15 +419,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "2": {
@@ -613,15 +602,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "3": {
@@ -802,15 +785,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "4": {
@@ -991,15 +968,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "5": {
@@ -1180,15 +1151,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "6": {
@@ -1369,15 +1334,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "7": {
@@ -1558,15 +1517,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "8": {
@@ -1747,15 +1700,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "9": {
@@ -1936,15 +1883,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "10": {
@@ -2125,15 +2066,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "11": {
@@ -2314,15 +2249,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "12": {
@@ -2503,15 +2432,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "13": {
@@ -2692,15 +2615,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "14": {
@@ -2881,15 +2798,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     },
     "15": {
@@ -3070,15 +2981,9 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "fxMode": 1
-      },
-      "afs": {
-        "routeMode": 3,
-        "sendTrack": 0
+      "bus": {
+        "mute": true,
+        "launchMode": 1
       }
     }
   },
@@ -3109,6 +3014,12 @@
       "path": "$Ext0/%Smp/tone.wav",
       "name": "tone.wav"
     }
-  ]
+  ],
+  "sendFx": {
+    "type": 7
+  },
+  "routing": {
+    "fxMode": 1
+  }
 }
 

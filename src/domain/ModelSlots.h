@@ -57,11 +57,11 @@ inline edit::ExchangeSlot<model::EffectSlot> effectValue(int slot, int scene, in
         return {[](P& p, const W& w) noexcept -> model::EffectSlot& { return slots::trackOf(p, w).insertFx[1]; },
                 slots::trackChange(edit::Structure::Effect, scene, track)};
     case 2:
-        return {[](P& p, const W& w) noexcept -> model::EffectSlot& { return slots::sceneOf(p, w).sendFx; },
-                slots::sceneChange(edit::Structure::Effect, scene)};
+        return {[](P& p, const W&) noexcept -> model::EffectSlot& { return p.sendFx; },
+                {edit::Structure::Effect, base::Scope::project(), {}}};
     default:
-        return {[](P& p, const W& w) noexcept -> model::EffectSlot& { return slots::sceneOf(p, w).masterFx; },
-                slots::sceneChange(edit::Structure::Effect, scene)};
+        return {[](P& p, const W&) noexcept -> model::EffectSlot& { return p.masterFx; },
+                {edit::Structure::Effect, base::Scope::project(), {}}};
     }
 }
 
@@ -164,19 +164,19 @@ model::EffectSlot& trackChainGetter(model::Project& p, const edit::StructuralCha
     return slots::trackOf(p, w).chainSlot(Unit);
 }
 template <int Bus, int Unit>
-model::EffectSlot& rackChainGetter(model::Project& p, const edit::StructuralChange& w) noexcept
+model::EffectSlot& rackChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
 {
-    return slots::sceneOf(p, w).rackBuses[static_cast<std::size_t>(Bus)].chainSlot(Unit);
+    return p.scenes[static_cast<std::size_t>(Bus)].bus.chainSlot(Unit);
 }
 template <int Unit>
-model::EffectSlot& sendChainGetter(model::Project& p, const edit::StructuralChange& w) noexcept
+model::EffectSlot& sendChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
 {
-    return slots::sceneOf(p, w).sendChainSlot(Unit);
+    return p.sendChainSlot(Unit);
 }
 template <int Unit>
-model::EffectSlot& masterChainGetter(model::Project& p, const edit::StructuralChange& w) noexcept
+model::EffectSlot& masterChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
 {
-    return slots::sceneOf(p, w).masterChainSlot(Unit);
+    return p.masterChainSlot(Unit);
 }
 
 using SlotGetter = model::EffectSlot& (*)(model::Project&, const edit::StructuralChange&) noexcept;
@@ -227,23 +227,23 @@ inline edit::ExchangeSlot<model::EffectSlot> chainEffectValue(const ChainAddress
     }
     case ChainTarget::Rack:
     {
-        const int bus = std::clamp(static_cast<int>(addr.busIndex), 0, base::kRackBuses - 1);
+        const int bus = std::clamp(static_cast<int>(addr.busIndex), 0, base::kRacks - 1);
         const int unit = std::clamp(static_cast<int>(addr.unitIndex), 0, base::kRackChainMax - 1);
         return {detail::kRackGetters[static_cast<std::size_t>(bus)][static_cast<std::size_t>(unit)],
-                slots::sceneChange(edit::Structure::Effect, scene)};
+                slots::sceneChange(edit::Structure::Effect, bus)};
     }
     case ChainTarget::Send:
     {
         const int unit = std::clamp(static_cast<int>(addr.unitIndex), 0, base::kSendChainMax - 1);
         return {detail::kSendGetters[static_cast<std::size_t>(unit)],
-                slots::sceneChange(edit::Structure::Effect, scene)};
+                {edit::Structure::Effect, base::Scope::project(), {}}};
     }
     case ChainTarget::Master:
     default:
     {
         const int unit = std::clamp(static_cast<int>(addr.unitIndex), 0, base::kMasterChainMax - 1);
         return {detail::kMasterGetters[static_cast<std::size_t>(unit)],
-                slots::sceneChange(edit::Structure::Effect, scene)};
+                {edit::Structure::Effect, base::Scope::project(), {}}};
     }
     }
 }

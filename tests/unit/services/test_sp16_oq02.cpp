@@ -110,6 +110,11 @@ TEST_CASE("oq02: exportPrj <-> importPrj round-trip with Arrangement, SliceData,
     auto p = model::newProject();
     p->settings.tempo = 120.0;
     p->settings.playArrangement = true;
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        p->scenes[static_cast<std::size_t>(r)].bus.launchMode = model::LaunchMode::Exclusive;
+        p->scenes[static_cast<std::size_t>(r)].bus.mute = (r != 0);
+    }
 
     // Multi-row Arrangement: both fixed BPM and inherited BPM (nullopt).
     p->arrangement.sections = {

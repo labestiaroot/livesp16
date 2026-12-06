@@ -15,6 +15,8 @@
 #include "model/Reflect.h"
 #include "services/store/Cbor.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -206,7 +208,13 @@ void decodeStruct(const cbor::Value& in, S& out, Path& path, DecodeReport& repor
         {
             ++report.unknownFields;
             if constexpr (model::HasUnknown<S>)
-                out.unknown.fields.emplace_back(key.asInt(), cbor::encode(value));
+            {
+                constexpr std::size_t kMaxUnknownFields = 256;
+                if (out.unknown.fields.size() < kMaxUnknownFields)
+                    out.unknown.fields.emplace_back(key.asInt(), cbor::encode(value));
+                else
+                    report.warn(path.text, "unknown fields limit reached (256); extra tags ignored");
+            }
         }
     }
 }
@@ -322,13 +330,18 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
             report.warn(path.text, "not an array");
             return;
         }
+        const auto& a = in.asArray();
+        constexpr std::size_t kMaxVectorElements = 65536;
+        const std::size_t count = std::min(a.size(), kMaxVectorElements);
+        if (a.size() > kMaxVectorElements)
+            report.warn(path.text, "array truncated to " + std::to_string(kMaxVectorElements) + " elements");
         out.clear();
-        out.reserve(in.asArray().size());
-        for (std::size_t i = 0; i < in.asArray().size(); ++i)
+        out.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
         {
             out.emplace_back();
             const auto scope = path.index(i);
-            decodeValue(in.asArray()[i], out.back(), path, report);
+            decodeValue(a[i], out.back(), path, report);
         }
     }
     else
@@ -348,5 +361,183 @@ void fromCbor(const cbor::Value& in, S& out, DecodeReport& report, std::string r
 {
     codec::Path path {std::move(root)};
     codec::decodeStruct(in, out, path, report);
+}
+
+inline void sanitizeProject(model::Project& project, DecodeReport& report)
+{
+    auto& s = project.settings;
+    if (! std::isfinite(s.tempo) || s.tempo < 20.0 || s.tempo > 999.0)
+    {
+        report.warn("settings.tempo", "invalid tempo (reset to 120.0)");
+        s.tempo = 120.0;
+    }
+    if (s.swing < 0 || s.swing > 75)
+    {
+        report.warn("settings.swing", "out of range (clamped to 0..75)");
+        s.swing = std::clamp(s.swing, 0, 75);
+    }
+    if (s.currentScene < 0 || s.currentScene >= base::kScenes)
+    {
+        report.warn("settings.currentScene", "out of range (clamped)");
+        s.currentScene = std::clamp(s.currentScene, 0, base::kScenes - 1);
+    }
+    if (s.currentPattern < 0 || s.currentPattern >= base::kPatterns)
+    {
+        report.warn("settings.currentPattern", "out of range (clamped)");
+        s.currentPattern = std::clamp(s.currentPattern, 0, base::kPatterns - 1);
+    }
+    if (s.afs.targetRack < 0 || s.afs.targetRack >= base::kRacks)
+    {
+        report.warn("settings.afs.targetRack", "out of range (clamped)");
+        s.afs.targetRack = std::clamp(s.afs.targetRack, 0, base::kRacks - 1);
+    }
+    if (s.afs.sendTrack < -1 || s.afs.sendTrack >= base::kTracks)
+    {
+        report.warn("settings.afs.sendTrack", "out of range (clamped)");
+        s.afs.sendTrack = std::clamp(s.afs.sendTrack, -1, base::kTracks - 1);
+    }
+    if (static_cast<std::uint8_t>(s.afs.targetKind) > static_cast<std::uint8_t>(model::AfsTargetKind::Track))
+    {
+        report.warn("settings.afs.targetKind", "invalid targetKind (reset to Master)");
+        s.afs.targetKind = model::AfsTargetKind::Master;
+    }
+    if (static_cast<std::uint8_t>(s.afs.routeMode) > static_cast<std::uint8_t>(model::AfsRouteMode::Master))
+    {
+        report.warn("settings.afs.routeMode", "invalid routeMode (reset to Off)");
+        s.afs.routeMode = model::AfsRouteMode::Off;
+    }
+
+    for (int u = 0; u < model::Project::sendChainCount(); ++u)
+    {
+        auto& sc = project.sendChainSlot(u).sidechain;
+        const auto clampedSc = sc.clamped();
+        if (! (sc == clampedSc))
+        {
+            sc = clampedSc;
+            report.warn("sendChain[" + std::to_string(u) + "].sidechain", "clamped");
+        }
+    }
+    for (int u = 0; u < model::Project::masterChainCount(); ++u)
+    {
+        auto& sc = project.masterChainSlot(u).sidechain;
+        const auto clampedSc = sc.clamped();
+        if (! (sc == clampedSc))
+        {
+            sc = clampedSc;
+            report.warn("masterChain[" + std::to_string(u) + "].sidechain", "clamped");
+        }
+    }
+
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        auto& scene = project.scenes[static_cast<std::size_t>(r)];
+        const std::string rackPath = "scenes[" + std::to_string(r) + "]";
+        auto& bus = scene.bus;
+        if (bus.colour < -1 || bus.colour >= model::kPaletteColours)
+        {
+            report.warn(rackPath + ".bus.colour", "out of range (clamped)");
+            bus.colour = std::clamp(bus.colour, -1, model::kPaletteColours - 1);
+        }
+        if (bus.volume < 0 || bus.volume > 127)
+        {
+            report.warn(rackPath + ".bus.volume", "out of range (clamped)");
+            bus.volume = std::clamp(bus.volume, 0, 127);
+        }
+        if (bus.pan < -64 || bus.pan > 64)
+        {
+            report.warn(rackPath + ".bus.pan", "out of range (clamped)");
+            bus.pan = std::clamp(bus.pan, -64, 64);
+        }
+        if (bus.sendA < 0 || bus.sendA > 127)
+        {
+            report.warn(rackPath + ".bus.sendA", "out of range (clamped)");
+            bus.sendA = std::clamp(bus.sendA, 0, 127);
+        }
+        if (bus.sendB < 0 || bus.sendB > 127)
+        {
+            report.warn(rackPath + ".bus.sendB", "out of range (clamped)");
+            bus.sendB = std::clamp(bus.sendB, 0, 127);
+        }
+        if (bus.launchMode != model::LaunchMode::Layered && bus.launchMode != model::LaunchMode::Exclusive)
+        {
+            report.warn(rackPath + ".bus.launchMode", "invalid launchMode (reset to Layered)");
+            bus.launchMode = model::LaunchMode::Layered;
+        }
+        for (int u = 0; u < model::RackBus::chainSlotCount(); ++u)
+        {
+            auto& sc = bus.chainSlot(u).sidechain;
+            const auto clampedSc = sc.clamped();
+            if (! (sc == clampedSc))
+            {
+                sc = clampedSc;
+                report.warn(rackPath + ".bus.deviceChain[" + std::to_string(u) + "].sidechain", "clamped");
+            }
+        }
+
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            auto& track = scene.tracks[static_cast<std::size_t>(t)];
+            const std::string trackPath = rackPath + ".tracks[" + std::to_string(t) + "]";
+            if (track.chokeGroup < 0 || track.chokeGroup > 8)
+            {
+                report.warn(trackPath + ".chokeGroup", "out of range (clamped)");
+                track.chokeGroup = std::clamp(track.chokeGroup, 0, 8);
+            }
+            if (track.volume < 0 || track.volume > 127)
+            {
+                report.warn(trackPath + ".volume", "out of range (clamped)");
+                track.volume = std::clamp(track.volume, 0, 127);
+            }
+            if (track.pan < -64 || track.pan > 64)
+            {
+                report.warn(trackPath + ".pan", "out of range (clamped)");
+                track.pan = std::clamp(track.pan, -64, 64);
+            }
+            for (int u = 0; u < model::Track::chainSlotCount(); ++u)
+            {
+                auto& sc = track.chainSlot(u).sidechain;
+                const auto clampedSc = sc.clamped();
+                if (! (sc == clampedSc))
+                {
+                    sc = clampedSc;
+                    report.warn(trackPath + ".chainSlot[" + std::to_string(u) + "].sidechain", "clamped");
+                }
+            }
+        }
+    }
+}
+
+inline bool validateFxMap(const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
+                          DecodeReport& report)
+{
+    static_assert(base::kMaxActiveTrackChains <= 64, "fxMap occupancy mask requires <= 64 active track chains");
+    std::uint64_t mask = 0;
+    bool valid = true;
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const int idx = static_cast<int>(fxMap[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)]);
+            if (idx == -1)
+                continue;
+            if (idx < -1 || idx >= base::kMaxActiveTrackChains)
+            {
+                report.warn("fxMap[" + std::to_string(r) + "][" + std::to_string(t) + "]",
+                            "chain index out of range: " + std::to_string(idx));
+                valid = false;
+                continue;
+            }
+            const std::uint64_t bit = std::uint64_t {1} << static_cast<unsigned>(idx);
+            if ((mask & bit) != 0)
+            {
+                report.warn("fxMap[" + std::to_string(r) + "][" + std::to_string(t) + "]",
+                            "duplicate chain index: " + std::to_string(idx));
+                valid = false;
+                continue;
+            }
+            mask |= bit;
+        }
+    }
+    return valid;
 }
 } // namespace services::store

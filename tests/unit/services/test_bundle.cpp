@@ -100,8 +100,8 @@ TEST_CASE("bundle: the delays' MODE (the slot's type1) saves and opens in every 
     auto& ins = sc.tracks[4].insertFx;
     ins[0].type = ins[1].type = model::EffectType::InsertDelay;
     ins[1].type1 = 1; // TAPE on FX2, DIGITAL on FX1
-    sc.sendFx.type = sc.masterFx.type = model::EffectType::SendDelay;
-    sc.sendFx.type1 = sc.masterFx.type1 = 1;
+    p->sendFx.type = p->masterFx.type = model::EffectType::SendDelay;
+    p->sendFx.type1 = p->masterFx.type1 = 1;
     // a delay set to TAPE, then replaced by REVERB in the same slot: its settings wait in the slot's memory (FX-007)
     auto& other = sc.tracks[5].insertFx[0];
     other.type = model::EffectType::Reverb;
@@ -115,8 +115,8 @@ TEST_CASE("bundle: the delays' MODE (the slot's type1) saves and opens in every 
     const auto& back = opened.value().project->scenes[2];
     CHECK(back.tracks[4].insertFx[0].type1 == 0);
     CHECK(back.tracks[4].insertFx[1].type1 == 1);
-    CHECK(back.sendFx.type1 == 1);
-    CHECK(back.masterFx.type1 == 1);
+    CHECK(opened.value().project->sendFx.type1 == 1);
+    CHECK(opened.value().project->masterFx.type1 == 1);
     REQUIRE(back.tracks[5].insertFx[0].memory.size() == 1);
     CHECK(back.tracks[5].insertFx[0].memory[0].type == model::EffectType::InsertDelay);
     CHECK(back.tracks[5].insertFx[0].memory[0].type1 == 1);

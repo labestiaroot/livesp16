@@ -7,8 +7,9 @@
 namespace base
 {
 inline constexpr int kScenes = 16;            // BM: 16 scenes per project
+inline constexpr int kRacks = kScenes;        // v5: 16 concurrent Racks per project
 inline constexpr int kTracks = 16;            // BM: 16 tracks per scene
-inline constexpr int kRackBuses = 16;         // two-layer model: 16 rack buses per scene
+inline constexpr int kRackBuses = 16;         // two-layer model: 16 rack buses per scene (legacy alias)
 inline constexpr int kGlobalVoices = 48;      // shared polyphonic voice pool across all scenes/tracks
 inline constexpr int kSoftVoiceCap = 32;      // DspBudgetGovernor soft cap on new polyphonic voices (ADR-TWL-03)
 inline constexpr int kPatterns = 16;          // A: 16 patterns per scene (stock files store 4 PatternData nodes)
@@ -18,13 +19,16 @@ inline constexpr int kKnobs = 6;              // the six parameter encoders unde
 inline constexpr int kInsertsPerTrack = 2;    // FX1, FX2 (legacy base insert count)
 inline constexpr int kTrackChainMax = 6;      // DeviceChain: 2 base inserts + 4 extras per track (ADR-TWL-02)
 inline constexpr int kRackChainMax = 4;       // DeviceChain: 4 slots per rack bus (ADR-TWL-02)
-inline constexpr int kSendChainMax = 4;       // DeviceChain: 1 base send + 3 extras per scene (ADR-TWL-02)
-inline constexpr int kMasterChainMax = 6;     // DeviceChain: 1 base master + 5 extras per scene (ADR-TWL-02)
+inline constexpr int kSendChainMax = 4;       // DeviceChain: 1 base send + 3 extras per project (ADR-TWL-02)
+inline constexpr int kMasterChainMax = 6;     // DeviceChain: 1 base master + 5 extras per project (ADR-TWL-02)
 inline constexpr int kExtraInsertsPerTrack = kTrackChainMax - kInsertsPerTrack;
 inline constexpr int kExtraSendSlots = kSendChainMax - 1;
 inline constexpr int kExtraMasterSlots = kMasterChainMax - 1;
+inline constexpr int kMaxActiveTrackChains = 64; // v5: sparse pool of active Track FX chains across 256 tracks
 inline constexpr int kTotalFxChainSlots =
     kTracks * kTrackChainMax + kRackBuses * kRackChainMax + kSendChainMax + kMasterChainMax; // 96 + 64 + 4 + 6 = 170
+inline constexpr int kSparseTotalFxChainSlots =
+    kMaxActiveTrackChains * kTrackChainMax + kRacks * kRackChainMax + kSendChainMax + kMasterChainMax; // 384 + 64 + 4 + 6 = 458
 inline constexpr int kPads = 16;
 inline constexpr int kMidiChannels = 16;
 inline constexpr int kMidiNotesPerStep = 4;   // NOTE + NOTE2..4

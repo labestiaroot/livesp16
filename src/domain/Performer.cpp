@@ -534,20 +534,18 @@ int Performer::queuedPatternFor(int scene, int track) const noexcept
 
 // ---- rack buses ---------------------------------------------------------------------------------------------------
 
-const model::RackBus& Performer::rackBus(int scene, int rack) const noexcept
+const model::RackBus& Performer::rackBus(int /*scene*/, int rack) const noexcept
 {
-    return bus_.project()
-        .scenes[static_cast<std::size_t>(wrap(scene, base::kScenes))]
-        .rackBuses[static_cast<std::size_t>(wrap(rack, base::kRackBuses))];
+    return bus_.project().scenes[static_cast<std::size_t>(wrap(rack, base::kRacks))].bus;
 }
 
 bool Performer::commitRackBus(int scene, int rack, const model::RackBus& next, bool coalesce)
 {
     const int s = wrap(scene, base::kScenes);
-    const int r = wrap(rack, base::kRackBuses);
-    bus_.execute(std::make_unique<edit::SetRackBus>(s, r, next, coalesce ? edit::Coalesce::Yes : edit::Coalesce::No));
+    const int r = wrap(rack, base::kRacks);
+    bus_.execute(std::make_unique<edit::SetRackBus>(r, next, coalesce ? edit::Coalesce::Yes : edit::Coalesce::No));
     if (bridge_ != nullptr)
-        bridge_->setRackBus(s, r, toRackParams(rackBus(s, r)));
+        bridge_->setRackBus(s, r, toRackParams(rackBus(r, r)));
     return true;
 }
 
@@ -570,17 +568,6 @@ bool Performer::setRackVolume(int scene, int rack, int volume)
     model::RackBus next = rackBus(scene, rack);
     next.volume = std::clamp(volume, 0, 127);
     return commitRackBus(scene, rack, next, true);
-}
-
-bool Performer::setTrackRackBus(int scene, int track, int rackBusIndex)
-{
-    const int s = wrap(scene, base::kScenes);
-    const int t = wrap(track, base::kTracks);
-    const int rb = (rackBusIndex >= 0 && rackBusIndex < base::kRackBuses) ? rackBusIndex : -1;
-    bus_.execute(std::make_unique<edit::SetTrackRackBus>(s, t, rb));
-    if (bridge_ != nullptr)
-        bridge_->setTrackRackBus(s, t, rb);
-    return true;
 }
 
 // ---- edits --------------------------------------------------------------------------------------------------------

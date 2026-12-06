@@ -20,11 +20,14 @@ constexpr Knot kHoldRelease[] = {{0, 0}, {20, 1}, {30, 2}, {60, 8}, {92, 16}, {9
 
 std::uint8_t clampIndex(EnvStage s, float value) noexcept
 {
-    const float top = hasInfinity(s) ? static_cast<float>(kInfinityIndex) : static_cast<float>(kMaxFiniteIndex);
-    if (! (value > 0.0f)) // also NaN
+    const std::uint8_t topIdx = hasInfinity(s) ? kInfinityIndex : kMaxFiniteIndex;
+    if (! std::isfinite(value))
+        return value > 0.0f ? topIdx : std::uint8_t {0};
+    if (value <= 0.0f)
         return 0;
+    const float top = static_cast<float>(topIdx);
     const float r = std::floor(value + 0.5f);
-    return static_cast<std::uint8_t>(r > top ? top : r);
+    return static_cast<std::uint8_t>(r > top ? topIdx : static_cast<std::uint8_t>(r));
 }
 
 double envUnits(EnvStage s, std::uint8_t index) noexcept
@@ -41,7 +44,7 @@ double envSecondsExact(EnvStage s, std::uint8_t index, bool sync, double bpm) no
 {
     if (isInfinite(s, index))
         return std::numeric_limits<double>::infinity();
-    const double b = bpm < 20.0 ? 20.0 : (bpm > 999.0 ? 999.0 : bpm);
+    const double b = ! std::isfinite(bpm) ? 120.0 : (bpm < 20.0 ? 20.0 : (bpm > 999.0 ? 999.0 : bpm));
     return envUnits(s, index) * (sync ? 15.0 / b : kUnitSeconds);
 }
 
@@ -64,12 +67,15 @@ double storedFromIndex(EnvStage s, std::uint8_t index) noexcept
 
 std::uint8_t indexFromStored(EnvStage s, double v) noexcept
 {
-    if (! (v > 0.0)) // also NaN
+    const std::uint8_t topIdx = hasInfinity(s) ? kInfinityIndex : kMaxFiniteIndex;
+    if (! std::isfinite(v))
+        return v > 0.0 ? topIdx : std::uint8_t {0};
+    if (v <= 0.0)
         return 0;
     if (v >= 1.0)
-        return hasInfinity(s) ? kInfinityIndex : kMaxFiniteIndex;
+        return topIdx;
     const double r = std::floor(v * storedScale(s) + 0.5);
-    return static_cast<std::uint8_t>(r > kMaxFiniteIndex ? kMaxFiniteIndex : r);
+    return static_cast<std::uint8_t>(r > kMaxFiniteIndex ? kMaxFiniteIndex : static_cast<std::uint8_t>(r));
 }
 
 int formatEnvTime(EnvStage s, std::uint8_t index, bool sync, char* buf, int bufSize) noexcept

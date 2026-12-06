@@ -217,12 +217,14 @@ TEST_CASE("afs.loop: MEASURE finds the loop's latency (its own plus the engine's
 TEST_CASE("afs.scene: the stock DaveSmith settings resolve to the slot's point", "[engine][afs]")
 {
     using model::AfsRouteMode;
-    const auto of = [](bool on, AfsRouteMode route, int sendMode, int track) {
+    const auto of = [](bool on, AfsRouteMode route, int sendMode, int track,
+                       model::AfsTargetKind kind = model::AfsTargetKind::Track) {
         model::AfsSettings a;
         a.enabled = on;
         a.routeMode = route;
         a.sendMode = sendMode;
         a.sendTrack = track;
+        a.targetKind = (route == AfsRouteMode::Master || track < 0) ? model::AfsTargetKind::Master : kind;
         return engine::scene::afsConfigOf(a);
     };
     CHECK(of(true, AfsRouteMode::Master, 1, 4) == AfsConfig {.active = true, .track = -1});
@@ -231,6 +233,8 @@ TEST_CASE("afs.scene: the stock DaveSmith settings resolve to the slot's point",
     CHECK(of(false, AfsRouteMode::Post, 0, 4) == AfsConfig {.active = false, .track = 4, .postFx = true});
     CHECK(of(true, AfsRouteMode::Off, 1, 15) == AfsConfig {.active = true, .track = 15, .postFx = true}); // send mode
     CHECK(of(true, AfsRouteMode::Pre, 0, 16) == AfsConfig {.active = true, .track = -1});                // out of range
+    CHECK(of(true, AfsRouteMode::Pre, 0, 4, model::AfsTargetKind::Rack) ==
+          AfsConfig {.active = true, .track = -1, .postFx = false});
 }
 
 TEST_CASE("afs.loop: setInvertReturn phase-inverts both L and R return buffers (RED-01)", "[engine][afs]")

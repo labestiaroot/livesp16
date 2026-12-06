@@ -152,31 +152,7 @@ private:
     std::uint8_t pattern_;
 };
 
-// Scene-level AFS override used to clear/bypass a track-owned AFS route on destination without altering source or
-// project-level AFS settings.
-class SetSceneAfs final : public edit::Command
-{
-public:
-    SetSceneAfs(int scene, std::optional<model::AfsSettings> afs)
-        : Command(edit::CommandKind::Other), scene_(scene), afs_(std::move(afs))
-    {
-    }
-    std::string_view label() const override { return "ANALOG FILTER"; }
-    void apply(Project& p) override { p.scenes[at(scene_)].afs = afs_; }
-    std::unique_ptr<edit::Command> inverse(const Project& before) const override
-    {
-        return std::make_unique<SetSceneAfs>(scene_, before.scenes[at(scene_)].afs);
-    }
-    void collectChanges(edit::ChangeSet& c) const override
-    {
-        c.add(edit::StructuralChange {edit::Structure::Effect, base::Scope::ofScene(sceneIx(scene_)), {}});
-    }
-    std::size_t sizeBytes() const override { return sizeof(*this); }
-
-private:
-    int scene_;
-    std::optional<model::AfsSettings> afs_;
-};
+// Project-global AFS clearance uses edit::SetProjectAfs (CTRL-MR-08).
 
 using Lanes = std::vector<model::MotionLane>;
 
@@ -346,31 +322,13 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
     return changed;
 }
 
-void remapTrackRackBus(Track& tr, int srcScene, int dstScene) noexcept
-{
-    if (srcScene >= 0 && dstScene >= 0 && dstScene < base::kRackBuses && tr.rackBus == srcScene)
-        tr.rackBus = static_cast<std::int8_t>(dstScene);
-}
-
-void remapSceneForSlot(Scene& sc, int srcScene, int dstScene) noexcept
-{
-    for (int t = 0; t < base::kTracks; ++t)
-        remapTrackRackBus(sc.tracks[at(t)], srcScene, dstScene);
-    if (srcScene != dstScene && srcScene >= 0 && srcScene < base::kRackBuses && dstScene >= 0 &&
-        dstScene < base::kRackBuses)
-    {
-        std::swap(sc.rackBuses[at(srcScene)], sc.rackBuses[at(dstScene)]);
-    }
-}
-
-void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, int srcScene,
+void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, int /*srcScene*/,
                      const Track& srcTrack, bool srcOwnsAfs, std::uint8_t srcTrackPattern,
                      const std::vector<Column>* srcColumns, int dstScene, int dstTrack, bool withSequence)
 {
     const auto& dstSceneObj = p.scenes[at(dstScene)];
     const auto& old = dstSceneObj.tracks[at(dstTrack)];
     auto next = std::make_unique<Track>(srcTrack);
-    remapTrackRackBus(*next, srcScene, dstScene);
     if (! withSequence)
         next->motion = old.motion; // the lanes belong to the patterns: without them they stay
     sanitizeTrackSidechainsAgainst(dstSceneObj, *next, dstTrack);
@@ -395,11 +353,13 @@ void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Projec
     }
     if (const bool dstOwnsAfs = trackOwnsAfs(p, dstScene, dstTrack); srcOwnsAfs != dstOwnsAfs && dstOwnsAfs)
     {
-        model::AfsSettings cleared = p.scenes[at(dstScene)].afs ? *p.scenes[at(dstScene)].afs : p.settings.afs;
+        model::AfsSettings cleared = p.settings.afs;
         cleared.enabled = false;
         cleared.routeMode = model::AfsRouteMode::Off;
+        cleared.targetKind = model::AfsTargetKind::Master;
+        cleared.targetRack = 0;
         cleared.sendTrack = -1;
-        g.add(std::make_unique<SetSceneAfs>(dstScene, cleared));
+        g.add(std::make_unique<edit::SetProjectAfs>(cleared));
     }
 }
 } // namespace
@@ -551,7 +511,6 @@ std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene
         if (! samplesKnown(p, t))
             return nullptr;
     auto next = std::make_unique<Scene>(*scene_);
-    remapSceneForSlot(*next, sceneSource_, scene);
     if (*next == p.scenes[at(scene)])
         return nullptr;
     return edit::makeExchange("PASTE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(next));
@@ -613,8 +572,10 @@ bool trackOwnsAfs(const Project& p, int scene, int track) noexcept
 {
     if (! sceneOk(scene) || ! trackOk(track))
         return false;
-    const auto& a = p.scenes[at(scene)].afs ? *p.scenes[at(scene)].afs : p.settings.afs;
-    return a.enabled && a.routeMode != model::AfsRouteMode::Master && a.sendTrack == track;
+    const auto& a = p.settings.afs;
+    return a.enabled && a.targetKind == model::AfsTargetKind::Track &&
+           a.routeMode != model::AfsRouteMode::Master && a.routeMode != model::AfsRouteMode::Off &&
+           a.targetRack == scene && a.sendTrack == track;
 }
 
 bool copyTrackAfsNotice(const Project& p, int srcScene, int srcTrack, int dstScene, int dstTrack) noexcept
@@ -692,7 +653,6 @@ std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int d
     if (! sceneOk(srcScene) || ! sceneOk(dstScene) || srcScene == dstScene || ! sceneSamplesKnown(p, srcScene))
         return nullptr;
     auto next = std::make_unique<Scene>(p.scenes[at(srcScene)]);
-    remapSceneForSlot(*next, srcScene, dstScene);
     if (*next == p.scenes[at(dstScene)])
         return nullptr;
     return edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)), std::move(next));
@@ -704,9 +664,7 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
     if (! sceneOk(a) || ! sceneOk(b) || a == b)
         return nullptr;
     auto intoA = std::make_unique<Scene>(p.scenes[at(b)]);
-    remapSceneForSlot(*intoA, b, a);
     auto intoB = std::make_unique<Scene>(p.scenes[at(a)]);
-    remapSceneForSlot(*intoB, a, b);
     if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)])
         return nullptr;
     auto g = std::make_unique<edit::CommandGroup>("SWAP SCENE");

@@ -38,6 +38,7 @@ struct Section // one arranger row
     int scene = 0, pattern = 0;
     int repeats = 1;
     std::optional<double> bpm {};
+    std::uint16_t rackMask = 0; // 0 = single-rack fallback (1u << scene); non-zero = bitmask of concurrent Racks
     Unknown unknown {};
     friend bool operator== (const Section&, const Section&) = default;
 };
@@ -126,11 +127,54 @@ struct Project
     MidiSettings midi {};
     std::vector<MidiLearn> midiLearn {};
     std::vector<SampleRef> samples {};
+    EffectSlot sendFx {};
+    EffectSlot masterFx {};
+    std::array<EffectSlot, base::kExtraSendSlots> extraSendFx {};
+    std::array<EffectSlot, base::kExtraMasterSlots> extraMasterFx {};
+    ProjectRouting routing {};
     Unknown unknown {};
     friend bool operator== (const Project&, const Project&) = default;
 
     const SampleRef* sample(std::string_view id) const noexcept;
     int effectivePattern(int scene, int track) const noexcept;
+
+    static constexpr int sendChainCount() noexcept { return base::kSendChainMax; }
+    EffectSlot& sendChainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
+        return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
+    }
+    const EffectSlot& sendChainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
+        return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
+    }
+
+    static constexpr int masterChainCount() noexcept { return base::kMasterChainMax; }
+    EffectSlot& masterChainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kMasterChainMax ? base::kMasterChainMax - 1 : i);
+        return idx == 0 ? masterFx : extraMasterFx[static_cast<std::size_t>(idx - 1)];
+    }
+    const EffectSlot& masterChainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kMasterChainMax ? base::kMasterChainMax - 1 : i);
+        return idx == 0 ? masterFx : extraMasterFx[static_cast<std::size_t>(idx - 1)];
+    }
+
+    Rack& rack(int r) noexcept
+    {
+        const int idx = r < 0 ? 0 : (r >= base::kRacks ? base::kRacks - 1 : r);
+        return scenes[static_cast<std::size_t>(idx)];
+    }
+    const Rack& rack(int r) const noexcept
+    {
+        const int idx = r < 0 ? 0 : (r >= base::kRacks ? base::kRacks - 1 : r);
+        return scenes[static_cast<std::size_t>(idx)];
+    }
+
+    RackBus& rackBus(int r) noexcept { return rack(r).bus; }
+    const RackBus& rackBus(int r) const noexcept { return rack(r).bus; }
 };
 
 // A new project as the manual describes it: the header defaults plus the per-index ones (track n and scene n take

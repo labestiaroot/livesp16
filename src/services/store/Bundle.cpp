@@ -23,6 +23,224 @@ namespace
 constexpr std::string_view kManifest = "manifest.cbor";
 constexpr std::string_view kProjectChunk = "project.cbor";
 constexpr int kScenesTag = 3; // Project::scenes in fields.def
+constexpr std::int64_t kLegacyTrackRackBusTag = 28;
+constexpr std::array<std::int64_t, 7> kLegacySceneTags {6, 7, 8, 9, 10, 13, 14};
+
+const std::vector<std::byte>* findUnknown(const model::Unknown& u, std::int64_t tag) noexcept
+{
+    for (const auto& [t, bytes] : u.fields)
+        if (t == tag)
+            return &bytes;
+    return nullptr;
+}
+
+void eraseUnknown(model::Unknown& u, std::int64_t tag, int& unknownFieldsCount)
+{
+    const auto erased = std::erase_if(u.fields, [tag](const auto& f) { return f.first == tag; });
+    if (erased > 0)
+        unknownFieldsCount = std::max(0, unknownFieldsCount - static_cast<int>(erased));
+}
+
+bool sameLegacyAfs(const model::AfsSettings& a, const model::AfsSettings& b) noexcept
+{
+    return a.enabled == b.enabled && a.routeMode == b.routeMode &&
+           a.sendMode == b.sendMode && a.sendTrack == b.sendTrack;
+}
+
+template <typename T>
+bool decodeUnknownField(const std::vector<std::byte>& bytes, T& target, DecodeReport& report, const std::string& path)
+{
+    auto v = cbor::decode(bytes);
+    if (! v)
+    {
+        report.warn(path, "invalid legacy field CBOR: " + v.error().detail);
+        return false;
+    }
+    codec::Path codecPath {path};
+    codec::decodeValue(v.value(), target, codecPath, report);
+    return true;
+}
+
+void migrateLegacyBundle(model::Project& project, const std::array<bool, base::kScenes>& legacyScenes,
+                         DecodeReport& report)
+{
+    const bool anyLegacyScene = std::any_of(legacyScenes.begin(), legacyScenes.end(), [](bool v) { return v; });
+    bool hasRemovedTags = false;
+    for (const auto& scene : project.scenes)
+    {
+        for (const auto tag : kLegacySceneTags)
+            if (findUnknown(scene.unknown, tag) != nullptr)
+                hasRemovedTags = true;
+        for (const auto& track : scene.tracks)
+            if (findUnknown(track.unknown, kLegacyTrackRackBusTag) != nullptr)
+                hasRemovedTags = true;
+    }
+    if (! anyLegacyScene && ! hasRemovedTags)
+        return;
+
+    const int cur = std::clamp(project.settings.currentScene, 0, base::kScenes - 1);
+
+    // 1. Validate & strip legacy Track::rackBus (tag 28)
+    for (int s = 0; s < base::kScenes; ++s)
+    {
+        auto& scene = project.scenes[static_cast<std::size_t>(s)];
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            auto& track = scene.tracks[static_cast<std::size_t>(t)];
+            if (const auto* bytes = findUnknown(track.unknown, kLegacyTrackRackBusTag))
+            {
+                auto v = cbor::decode(*bytes);
+                if (! v || ! v.value().isInt() || v.value().asInt() < -1 || v.value().asInt() >= base::kRackBuses)
+                {
+                    report.warn("scenes[" + std::to_string(s) + "].tracks[" + std::to_string(t) + "].rackBus",
+                                "legacy rackBus out of range (ignored)");
+                }
+                eraseUnknown(track.unknown, kLegacyTrackRackBusTag, report.unknownFields);
+            }
+        }
+    }
+
+    // 2. Collapse diagonal legacy Scene::rackBuses (tag 10) -> scenes[s].bus
+    for (int s = 0; s < base::kScenes; ++s)
+    {
+        auto& scene = project.scenes[static_cast<std::size_t>(s)];
+        const auto* bytes = findUnknown(scene.unknown, 10);
+        if (bytes == nullptr)
+            continue;
+        auto decoded = cbor::decode(*bytes);
+        const std::string rackBusesPath = "scenes[" + std::to_string(s) + "].rackBuses";
+        if (! decoded || ! decoded.value().isMap())
+        {
+            report.warn(rackBusesPath, "invalid legacy rackBuses (expected map)");
+        }
+        else
+        {
+            for (const auto& [k, val] : decoded.value().asMap())
+            {
+                if (! k.isInt())
+                {
+                    report.warn(rackBusesPath, "non-integer key in legacy rackBuses (ignored)");
+                    continue;
+                }
+                const std::int64_t busIdx = k.asInt();
+                if (busIdx < 0 || busIdx >= base::kRackBuses)
+                {
+                    report.warn(rackBusesPath,
+                                "legacy rackBus index out of range: " + std::to_string(busIdx) + " (ignored)");
+                    continue;
+                }
+                if (busIdx == static_cast<std::int64_t>(s))
+                {
+                    fromCbor(val, scene.bus, report, "scenes[" + std::to_string(s) + "].bus");
+                }
+                else
+                {
+                    model::RackBus nonDiag {};
+                    fromCbor(val, nonDiag, report, rackBusesPath + "[" + std::to_string(busIdx) + "]");
+                    if (! (nonDiag == model::RackBus {}))
+                        report.warn(rackBusesPath + "[" + std::to_string(busIdx) + "]",
+                                    "non-diagonal legacy rackBus settings dropped during v5 migration");
+                }
+            }
+        }
+        eraseUnknown(scene.unknown, 10, report.unknownFields);
+    }
+
+    // 3. Promote project-global resources from scenes[cur] (tags 6, 13, 7, 14, 8, 9)
+    {
+        const auto& curScene = project.scenes[static_cast<std::size_t>(cur)];
+        const std::string curPath = "scenes[" + std::to_string(cur) + "]";
+        if (const auto* bytes = findUnknown(curScene.unknown, 6))
+            decodeUnknownField(*bytes, project.sendFx, report, curPath + ".sendFx");
+        if (const auto* bytes = findUnknown(curScene.unknown, 13))
+            decodeUnknownField(*bytes, project.extraSendFx, report, curPath + ".extraSendFx");
+        if (const auto* bytes = findUnknown(curScene.unknown, 7))
+            decodeUnknownField(*bytes, project.masterFx, report, curPath + ".masterFx");
+        if (const auto* bytes = findUnknown(curScene.unknown, 14))
+            decodeUnknownField(*bytes, project.extraMasterFx, report, curPath + ".extraMasterFx");
+        if (const auto* bytes = findUnknown(curScene.unknown, 8))
+            decodeUnknownField(*bytes, project.routing, report, curPath + ".routing");
+        if (const auto* bytes = findUnknown(curScene.unknown, 9))
+        {
+            if (decodeUnknownField(*bytes, project.settings.afs, report, curPath + ".afs"))
+            {
+                project.settings.afs.targetKind =
+                    project.settings.afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
+                project.settings.afs.targetRack = cur;
+            }
+        }
+    }
+
+    // 4. Warn if other scenes s != cur held differing legacy globals, then strip all legacy tags
+    for (int s = 0; s < base::kScenes; ++s)
+    {
+        auto& scene = project.scenes[static_cast<std::size_t>(s)];
+        const std::string scenePath = "scenes[" + std::to_string(s) + "]";
+        if (s != cur)
+        {
+            if (const auto* bytes = findUnknown(scene.unknown, 6))
+            {
+                model::EffectSlot tmp {};
+                if (decodeUnknownField(*bytes, tmp, report, scenePath + ".sendFx") && ! (tmp == project.sendFx))
+                    report.warn(scenePath + ".sendFx",
+                                "legacy sendFx differs from active scene " + std::to_string(cur) + " (kept active)");
+            }
+            if (const auto* bytes = findUnknown(scene.unknown, 13))
+            {
+                std::array<model::EffectSlot, base::kExtraSendSlots> tmp {};
+                if (decodeUnknownField(*bytes, tmp, report, scenePath + ".extraSendFx") &&
+                    ! (tmp == project.extraSendFx))
+                    report.warn(scenePath + ".extraSendFx",
+                                "legacy extraSendFx differs from active scene " + std::to_string(cur) +
+                                    " (kept active)");
+            }
+            if (const auto* bytes = findUnknown(scene.unknown, 7))
+            {
+                model::EffectSlot tmp {};
+                if (decodeUnknownField(*bytes, tmp, report, scenePath + ".masterFx") && ! (tmp == project.masterFx))
+                    report.warn(scenePath + ".masterFx",
+                                "legacy masterFx differs from active scene " + std::to_string(cur) + " (kept active)");
+            }
+            if (const auto* bytes = findUnknown(scene.unknown, 14))
+            {
+                std::array<model::EffectSlot, base::kExtraMasterSlots> tmp {};
+                if (decodeUnknownField(*bytes, tmp, report, scenePath + ".extraMasterFx") &&
+                    ! (tmp == project.extraMasterFx))
+                    report.warn(scenePath + ".extraMasterFx",
+                                "legacy extraMasterFx differs from active scene " + std::to_string(cur) +
+                                    " (kept active)");
+            }
+            if (const auto* bytes = findUnknown(scene.unknown, 8))
+            {
+                model::SceneRouting tmp {};
+                if (decodeUnknownField(*bytes, tmp, report, scenePath + ".routing") && ! (tmp == project.routing))
+                    report.warn(scenePath + ".routing",
+                                "legacy routing differs from active scene " + std::to_string(cur) + " (kept active)");
+            }
+            if (const auto* bytes = findUnknown(scene.unknown, 9))
+            {
+                model::AfsSettings tmp {};
+                if (decodeUnknownField(*bytes, tmp, report, scenePath + ".afs") &&
+                    ! sameLegacyAfs(tmp, project.settings.afs))
+                    report.warn(scenePath + ".afs",
+                                "legacy afs differs from active scene " + std::to_string(cur) + " (kept active)");
+            }
+        }
+        for (const auto tag : kLegacySceneTags)
+            eraseUnknown(scene.unknown, tag, report.unknownFields);
+    }
+
+    // 5. Legacy multi-scene bundles default all 16 Racks to Exclusive with only cur unmuted
+    if (anyLegacyScene)
+    {
+        for (int r = 0; r < base::kRacks; ++r)
+        {
+            auto& bus = project.scenes[static_cast<std::size_t>(r)].bus;
+            bus.launchMode = model::LaunchMode::Exclusive;
+            bus.mute = (r != cur);
+        }
+    }
+}
 
 struct ChunkEntry
 {
@@ -156,6 +374,13 @@ std::string sceneChunkName(int scene)
 {
     char name[24];
     std::snprintf(name, sizeof name, "scene-%02d.cbor", scene + 1);
+    return name;
+}
+
+std::string rackChunkName(int rack)
+{
+    char name[24];
+    std::snprintf(name, sizeof name, "rack-%02d.cbor", rack + 1);
     return name;
 }
 
@@ -336,8 +561,9 @@ Result<OpenedProject> openBundle(const fs::path& bundle, const OpenOptions& opti
         fromCbor(v.value(), target, part.report, path);
     };
 
-    // project.cbor first (it is small), then the scenes, each into its own Scene, on up to `threads` threads.
+    // project.cbor first (it is small), then the scenes/racks, each into its own Scene, on up to `threads` threads.
     std::array<Part, 1 + base::kScenes> parts {};
+    std::array<bool, base::kScenes> legacyScenes {};
     load(kProjectChunk, kProjectSchema, "", *out.project, parts[0]);
     // Schema 1 kept SWING as 50–75 (50 = straight, the default, so never stored): now the shown 0–75.
     if (const auto* e = m.find(kProjectChunk); e != nullptr && e->schema < 2 && out.project->settings.swing > 0)
@@ -346,8 +572,15 @@ Result<OpenedProject> openBundle(const fs::path& bundle, const OpenOptions& opti
     const auto work = [&]
     {
         for (int s; (s = next.fetch_add(1)) < base::kScenes;)
-            load(sceneChunkName(s), kSceneSchema, "scenes[" + std::to_string(s) + "]",
+        {
+            const auto rackFile = rackChunkName(s);
+            const auto sceneFile = sceneChunkName(s);
+            const std::string& chosen = m.find(rackFile) != nullptr ? rackFile : sceneFile;
+            if (const auto* e = m.find(chosen); e != nullptr && e->schema < 2)
+                legacyScenes[static_cast<std::size_t>(s)] = true;
+            load(chosen, kSceneSchema, "scenes[" + std::to_string(s) + "]",
                  out.project->scenes[static_cast<std::size_t>(s)], parts[static_cast<std::size_t>(s) + 1]);
+        }
     };
     const int threads = std::clamp(options.threads > 0 ? options.threads : base::os::coreCount(), 1, 4);
     std::vector<base::os::Thread> helpers;
@@ -367,6 +600,8 @@ Result<OpenedProject> openBundle(const fs::path& bundle, const OpenOptions& opti
                 out.report.warnings.push_back(std::move(w));
         out.report.unknownFields += part.report.unknownFields;
     }
+    migrateLegacyBundle(*out.project, legacyScenes, out.report);
+    sanitizeProject(*out.project, out.report);
     return out;
 }
 } // namespace services::store

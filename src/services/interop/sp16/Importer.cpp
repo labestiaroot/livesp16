@@ -83,6 +83,13 @@ std::string loose(std::string_view s)
     return out;
 }
 
+double finiteClamp(double v, double lo, double hi, double fallback) noexcept
+{
+    if (! std::isfinite(v))
+        return std::clamp(fallback, lo, hi);
+    return std::clamp(v, lo, hi);
+}
+
 std::string fmt(double v)
 {
     char b[32];
@@ -113,9 +120,10 @@ struct Ctx
     {
         if (! p)
             return;
-        const auto v = std::clamp(*p, lo, hi);
-        if (v != *p)
-            approx(path, "int " + std::to_string(*p), std::to_string(v),
+        const std::int64_t raw = p.value_or(0);
+        const auto v = std::clamp(raw, lo, hi);
+        if (v != raw)
+            approx(path, "int " + std::to_string(raw), std::to_string(v),
                    "clamped to " + std::to_string(lo) + "…" + std::to_string(hi), e);
         out = static_cast<T>(v);
     }
@@ -128,9 +136,12 @@ struct Ctx
     {
         if (! p)
             return;
-        const auto v = std::clamp(*p, lo, hi);
-        if (v != *p)
-            approx(path, "double " + fmt(*p), fmt(v), "clamped to " + fmt(lo) + "…" + fmt(hi), e);
+        const double raw = p.value_or(out);
+        const auto v = finiteClamp(raw, lo, hi, out);
+        if (! std::isfinite(raw))
+            approx(path, "double " + fmt(raw), fmt(v), "non-finite value replaced with default", e);
+        else if (v != raw)
+            approx(path, "double " + fmt(raw), fmt(v), "clamped to " + fmt(lo) + "…" + fmt(hi), e);
         out = v;
     }
     template <typename E, std::size_t N>
@@ -201,7 +212,7 @@ void quantize(Ctx& c, const ir::V& p, model::QuantizeUnit& out, const std::strin
 
 double envIndex(double n, bool infinite)
 {
-    if (! (n > 0.0))
+    if (! std::isfinite(n) || ! (n > 0.0))
         return 0.0;
     if (n >= 1.0)
         return infinite ? 128.0 : 127.0;
@@ -230,9 +241,13 @@ void mapEffect(Ctx& c, const ir::Effect& in, model::EffectSlot& out, const std::
                     c.lost(knob, describe(pair), "expected [name, value]", Ob);
                     continue;
                 }
-                out.params[k] = std::clamp(*v, 0.0, 1.0);
-                if (out.params[k] != *v)
-                    c.approx(knob, "double " + fmt(*v), fmt(out.params[k]), "clamped to 0…1", Ob);
+                const double raw = v.value_or(out.params[k]);
+                const double clamped = finiteClamp(raw, 0.0, 1.0, out.params[k]);
+                if (! std::isfinite(raw))
+                    c.approx(knob, "double " + fmt(raw), fmt(clamped), "non-finite value replaced with default", Ob);
+                else if (clamped != raw)
+                    c.approx(knob, "double " + fmt(raw), fmt(clamped), "clamped to 0…1", Ob);
+                out.params[k] = clamped;
                 if (pair.a[0].t != Var::T::String || pair.a[0].s != "None")
                     c.info(knob, describe(pair.a[0]), "", "parameter name not used (kept in the source)", Ob);
             }
@@ -323,7 +338,16 @@ void mapMidi(Ctx& c, const ir::Track& t, model::TrackType type, model::MidiTrack
         if (n->length)
         {
             if (n->length->t == Var::T::Double)
-                m.length = std::clamp(n->length->d, 0.25, 64.0);
+            {
+                const double v = n->length->d;
+                const double clamped = finiteClamp(v, 0.25, 64.0, m.length);
+                if (! std::isfinite(v))
+                    c.approx(p + "length", "double " + fmt(v), fmt(clamped),
+                             "non-finite value replaced with default", Ob);
+                else if (clamped != v)
+                    c.approx(p + "length", "double " + fmt(v), fmt(clamped), "clamped to 0.25…64", Ob);
+                m.length = clamped;
+            }
             else if (const auto q = asInt(*n->length))
                 m.length = std::clamp(static_cast<double>(*q) / 4.0, 0.25, 64.0); // quarter steps (assumed)
             else
@@ -449,13 +473,35 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
     if (const auto& e = t.ampEnv)
     {
         // Stock: k/127 for all three; the model: attack k/127, hold/release k/128 with 1 = INFINITY (128).
+        const auto ep = path + kArrow + "AmpEnvelopeData.";
         if (e->attack)
-            out.ampEnv.attack = envIndex(*e->attack, false) / 127.0;
+        {
+            const double raw = e->attack.value_or(out.ampEnv.attack);
+            if (! std::isfinite(raw))
+                c.approx(ep + "attackNorm", "double " + fmt(raw), fmt(out.ampEnv.attack),
+                         "non-finite value replaced with default", Ob);
+            else
+                out.ampEnv.attack = envIndex(raw, false) / 127.0;
+        }
         if (e->hold)
-            out.ampEnv.hold = envIndex(*e->hold, true) / 128.0;
+        {
+            const double raw = e->hold.value_or(out.ampEnv.hold);
+            if (! std::isfinite(raw))
+                c.approx(ep + "holdNorm", "double " + fmt(raw), fmt(out.ampEnv.hold),
+                         "non-finite value replaced with default", Ob);
+            else
+                out.ampEnv.hold = envIndex(raw, true) / 128.0;
+        }
         if (e->release)
-            out.ampEnv.release = envIndex(*e->release, true) / 128.0;
-        const auto p = path + kArrow + "AmpEnvelopeData.";
+        {
+            const double raw = e->release.value_or(out.ampEnv.release);
+            if (! std::isfinite(raw))
+                c.approx(ep + "releaseNorm", "double " + fmt(raw), fmt(out.ampEnv.release),
+                         "non-finite value replaced with default", Ob);
+            else
+                out.ampEnv.release = envIndex(raw, true) / 128.0;
+        }
+        const auto p = ep;
         c.integer(e->volume, out.ampEnv.volume, 0, 127, p + "volumeIndex", Ob);
         c.flag(e->sync, out.ampEnv.sync);
         c.flag(e->velocitySensitive, out.ampEnv.velocitySensitive);
@@ -806,26 +852,32 @@ void mapPattern(Ctx& c, const ir::Pattern& in, model::Pattern& out, const model:
                "placed where they are stored", Ob);
 }
 
-void mapRouting(Ctx& c, const ir::Scene& isc, const ir::Routing& rt, model::Scene& sc, const std::string& path)
+void mapGlobalRouting(Ctx& c, const ir::Routing& rt, model::ProjectRouting& routing, model::AfsSettings& afs,
+                      int targetRack, const std::string& path)
 {
-    c.named(rt.assignMode, sc.routing.assignMode, kAssignModes, {"AssignMode_"}, path + ".assignMode", Ob);
+    c.named(rt.assignMode, routing.assignMode, kAssignModes, {"AssignMode_"}, path + ".assignMode", Ob);
     if (const auto& h = rt.headphone)
     {
         if (h->t == Var::T::String)
-            c.named(ir::S(h->s), sc.routing.headphoneSource, kHeadphone, {"HeadphoneOutCh_"}, path + ".headphoneOutCh",
+            c.named(ir::S(h->s), routing.headphoneSource, kHeadphone, {"HeadphoneOutCh_"}, path + ".headphoneOutCh",
                     Ob);
         else if (const auto i = asInt(*h); i && *i != -1)
-            c.integer(i, sc.routing.headphoneSource, 0, 12, path + ".headphoneOutCh", As);
+            c.integer(i, routing.headphoneSource, 0, 12, path + ".headphoneOutCh", As);
     }
-    c.named(rt.fxMode, sc.routing.fxMode, kFxModes, {"EffectMode"}, path + ".effectMode", Ob);
+    c.named(rt.fxMode, routing.fxMode, kFxModes, {"EffectMode"}, path + ".effectMode", Ob);
     if (rt.afsEnabled || rt.afsRouteMode || rt.afsSendMode || rt.afsSendTrack)
     {
-        auto& afs = sc.afs.emplace();
         c.flag(rt.afsEnabled, afs.enabled);
         c.named(rt.afsRouteMode, afs.routeMode, kAfsRoutes, {"DaveSmithRouteMode_"}, path + ".daveSmithRouteMode", Ob);
         c.named(rt.afsSendMode, afs.sendMode, kAfsSends, {"DaveSmithSendMode_"}, path + ".daveSmithSendMode", Ob);
         c.integer(rt.afsSendTrack, afs.sendTrack, -1, base::kTracks - 1, path + ".daveSmithSendTrack", Ob);
     }
+    afs.targetKind = afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
+    afs.targetRack = targetRack;
+}
+
+void mapTrackOutputs(Ctx& c, const ir::Scene& isc, const ir::Routing& rt, model::Scene& sc, const std::string& path)
+{
     // The output may be in both TrackRoutingData (observed) and TrackData (Appendix B): the routing table wins, and a
     // TrackData value that disagrees is reported.
     for (std::size_t t = 0; t < sc.tracks.size(); ++t)
@@ -859,14 +911,14 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     {
         // Read as the shown 0–75 (%), the model's own unit (an assumption to confirm).
         const double x = *in.swingRate;
-        if (x >= 0.0 && x <= 75.0)
+        if (std::isfinite(x) && x >= 0.0 && x <= 75.0)
         {
             s.swing = static_cast<int>(std::lround(x));
             if (x != 0.0)
                 c.approx(w + "swingRate", fmt(x), std::to_string(s.swing) + " %", "read as the shown 0–75", As);
         }
         else
-            c.lost(w + "swingRate", fmt(x), "outside 0–75", As);
+            c.lost(w + "swingRate", fmt(x), std::isfinite(x) ? "outside 0–75" : "non-finite value", As);
     }
     const auto& tempo = params::spec(params::ParamId::ProjectTempo);
     c.number(in.bpm, s.tempo, tempo.minValue, tempo.maxValue, w + "projectBpm", Doc);
@@ -875,6 +927,8 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     c.flag(in.padSequenceStart, s.padStartsSequence);
     c.integer(in.sceneIndex, s.currentScene, 0, base::kScenes - 1, w + "sceneIndex", Doc);
     c.integer(in.patternIndex, s.currentPattern, 0, base::kPatterns - 1, w + "patternIndex", Doc);
+    s.afs.targetKind = s.afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
+    s.afs.targetRack = s.currentScene;
     p.origin.sourceVersion = in.versionNo ? static_cast<int>(*in.versionNo) : 0;
     p.origin.sourceMinorVersion = in.minorVersionNo ? static_cast<int>(*in.minorVersionNo) : 0;
 }
@@ -972,8 +1026,12 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
                         sec.scene = std::clamp(r.scene(), 0, base::kScenes - 1);
                         sec.pattern = std::clamp(r.pattern(), 0, base::kPatterns - 1);
                         sec.repeats = std::clamp(r.repeats(), 1, 99);
-                        if (const float bpm = r.fixedBpm(); bpm > 0.0f)
-                            sec.bpm = std::clamp(static_cast<double>(bpm), tempo.minValue, tempo.maxValue);
+                        if (const float bpm = r.fixedBpm(); ! std::isfinite(bpm))
+                            c.approx("Arrangement.Sections[" + std::to_string(i + 1) + "].bpm",
+                                     fmt(static_cast<double>(bpm)), "default", "non-finite BPM ignored", Fw);
+                        else if (bpm > 0.0f)
+                            sec.bpm = finiteClamp(static_cast<double>(bpm), tempo.minValue, tempo.maxValue,
+                                                  p.settings.tempo);
                         p.arrangement.sections.push_back(std::move(sec));
                     }
                 }
@@ -1016,13 +1074,15 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
     const auto importedPattern =
         static_cast<std::uint8_t>(std::clamp(p.settings.currentPattern, 0, base::kPatterns - 1));
     p.settings.patternScope = model::PatternScope::Global;
-    for (auto& scene : p.scenes)
+    for (int r = 0; r < base::kRacks; ++r)
     {
+        auto& scene = p.scenes[static_cast<std::size_t>(r)];
         scene.scenePattern = importedPattern;
         scene.trackPatterns.fill(importedPattern);
-        scene.rackBuses = {};
-        for (auto& track : scene.tracks)
-            track.rackBus = -1;
+        scene.bus.launchMode = model::LaunchMode::Exclusive;
+        scene.bus.volume = 100;
+        scene.bus.pan = 0;
+        scene.bus.mute = (r != p.settings.currentScene);
     }
     int versionNo = 3;
     if (! in.props.versionNo)
@@ -1050,12 +1110,18 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
             c.integer(isc->props.colour, sc.colour, -1, model::kPaletteColours - 1, where + ".colourIndex", Ob);
         if (isc->props.name)
             sc.name = *isc->props.name;
-        if (isc->props.bpm && *isc->props.bpm > 0.0)
+        if (isc->props.bpm)
         {
-            const auto& tempo = params::spec(params::ParamId::ProjectTempo);
-            double bpm = 120.0;
-            c.number(isc->props.bpm, bpm, tempo.minValue, tempo.maxValue, where + ".bpm", Doc);
-            sc.bpm = bpm;
+            const double rawBpm = isc->props.bpm.value_or(0.0);
+            if (! std::isfinite(rawBpm))
+                c.approx(where + ".bpm", "double " + fmt(rawBpm), "default", "non-finite BPM ignored", Doc);
+            else if (rawBpm > 0.0)
+            {
+                const auto& tempo = params::spec(params::ParamId::ProjectTempo);
+                double bpm = 120.0;
+                c.number(isc->props.bpm, bpm, tempo.minValue, tempo.maxValue, where + ".bpm", Doc);
+                sc.bpm = bpm;
+            }
         }
         // Pass 2a: every track's type first — the lock rules of the patterns depend on it.
         for (int t = 0; t < base::kTracks; ++t)
@@ -1076,12 +1142,17 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
         for (int t = 0; t < base::kTracks; ++t)
             if (const auto& it = isc->tracks[static_cast<std::size_t>(t)])
                 mapTrack(c, *it, sc.tracks[static_cast<std::size_t>(t)], p, trackPath(s, t), sampleIds, options);
-        if (isc->sendFx)
-            mapEffect(c, *isc->sendFx, sc.sendFx, where + kArrow + "SendFx", false);
-        if (isc->masterFx)
-            mapEffect(c, *isc->masterFx, sc.masterFx, where + kArrow + "MasterFx", false);
+        if (s == p.settings.currentScene)
+        {
+            if (isc->sendFx)
+                mapEffect(c, *isc->sendFx, p.sendFx, where + kArrow + "SendFx", false);
+            if (isc->masterFx)
+                mapEffect(c, *isc->masterFx, p.masterFx, where + kArrow + "MasterFx", false);
+            if (isc->routing)
+                mapGlobalRouting(c, *isc->routing, p.routing, p.settings.afs, s, where + kArrow + "RoutingData");
+        }
         if (isc->routing)
-            mapRouting(c, *isc, *isc->routing, sc, where + kArrow + "RoutingData");
+            mapTrackOutputs(c, *isc, *isc->routing, sc, where + kArrow + "RoutingData");
         // Pass 2b: the patterns.
         for (int q = 0; q < base::kPatterns; ++q)
             if (const auto& ip = isc->patterns[static_cast<std::size_t>(q)])
@@ -1090,6 +1161,51 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
                 mapPattern(c, *ip, sc.patterns[static_cast<std::size_t>(q)], sc, versionNo,
                            where + kArrow + "Pattern " + std::to_string(q + 1), tally);
             }
+    }
+    const int currentScene = p.settings.currentScene;
+    for (int s = 0; s < base::kScenes; ++s)
+    {
+        if (s == currentScene)
+            continue;
+        const auto& isc = in.scenes[static_cast<std::size_t>(s)];
+        if (! isc)
+            continue;
+        const auto where = scenePath(s);
+        MigrationReport scratchReport;
+        Ctx scratch {scratchReport};
+        if (isc->sendFx)
+        {
+            model::EffectSlot tmpSend {};
+            mapEffect(scratch, *isc->sendFx, tmpSend, where + kArrow + "SendFx", false);
+            if (! (tmpSend == p.sendFx))
+                c.approx(where + kArrow + "SendFx", "scene-specific SendFx",
+                         "Scene " + std::to_string(currentScene + 1) + "'s SendFx",
+                         "Send FX is project-global in v5; secondary scene override ignored", Ob);
+        }
+        if (isc->masterFx)
+        {
+            model::EffectSlot tmpMaster {};
+            mapEffect(scratch, *isc->masterFx, tmpMaster, where + kArrow + "MasterFx", false);
+            if (! (tmpMaster == p.masterFx))
+                c.approx(where + kArrow + "MasterFx", "scene-specific MasterFx",
+                         "Scene " + std::to_string(currentScene + 1) + "'s MasterFx",
+                         "Master FX is project-global in v5; secondary scene override ignored", Ob);
+        }
+        if (isc->routing)
+        {
+            model::ProjectRouting tmpRouting = p.routing;
+            model::AfsSettings tmpAfs = p.settings.afs;
+            mapGlobalRouting(scratch, *isc->routing, tmpRouting, tmpAfs, currentScene, where + kArrow + "RoutingData");
+            if (! (tmpRouting == p.routing))
+                c.approx(where + kArrow + "RoutingData", "scene-specific RoutingData",
+                         "Scene " + std::to_string(currentScene + 1) + "'s RoutingData",
+                         "routing is project-global in v5; secondary scene override ignored", Ob);
+            if (tmpAfs.enabled != p.settings.afs.enabled || tmpAfs.routeMode != p.settings.afs.routeMode ||
+                tmpAfs.sendMode != p.settings.afs.sendMode || tmpAfs.sendTrack != p.settings.afs.sendTrack)
+                c.approx(where + kArrow + "RoutingData.afs", "scene-specific AFS",
+                         "Scene " + std::to_string(currentScene + 1) + "'s AFS",
+                         "Prophet-6 AFS is project-global in v5; secondary scene override ignored", Ob);
+        }
     }
     mapSettingsTail(c, in, p);
 

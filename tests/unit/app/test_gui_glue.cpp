@@ -290,11 +290,10 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     {
         auto proj = std::make_unique<model::Project>();
         proj->scenes[0].name = "INTRO";
-        proj->scenes[0].tracks[0].rackBus = 0;
         proj->scenes[0].tracks[0].mute = true;
         proj->scenes[0].tracks[1].type = model::TrackType::Thru;
         proj->scenes[0].tracks[1].inputSource = 0;
-        proj->scenes[0].rackBuses[0].name = "DRUMS";
+        proj->scenes[0].bus.name = "DRUMS";
         // Leave scene 2 (index 1) empty of content (no name, Sample tracks, no steps)
         // while distinguishing track 1 (solo) for scene-switch cache invalidation check.
         proj->scenes[1].tracks[0].solo = true;
@@ -332,7 +331,7 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK(st.tracks[1].typeBadge == "THRU");
     CHECK_FALSE(st.tracks[1].missing);
     CHECK(st.racks[0].name.view() == "DRUMS");
-    CHECK(st.racks[0].assignedTrackCount == 16);
+    CHECK(st.racks[0].assignedTrackCount == 1);
     CHECK(st.racks[0].hasContent); // assigned track + rack name
     CHECK(st.racks[1].name.view().empty());
     CHECK_FALSE(domain::scenes::hasContent(bus.project(), 1));
@@ -351,7 +350,7 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     {
         // Mutate a copy WITHOUT bumping projectRevision to prove static rack fields came from cache hit.
         model::Project staleProbe = bus.project();
-        staleProbe.scenes[0].rackBuses[0].name = "SHOULD_NOT_APPEAR_ON_CACHE_HIT";
+        staleProbe.scenes[0].bus.name = "SHOULD_NOT_APPEAR_ON_CACHE_HIT";
         app::fillUiState(st, staleProbe, &feed, &inputs, &cache, bus.revision());
     }
     CHECK(st.racks[0].name.view() == "DRUMS");
@@ -406,18 +405,29 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
         proj->scenes[0].name = "PLAYING_S1";
         proj->scenes[0].tracks[0].mute = true;
 
-        // Scene 3 (index 2): distinct THRU + 1 active device for focusedScene switch verification.
+        // Scene 3 (index 2): distinct THRU for focusedScene switch verification.
         proj->scenes[2].tracks[0].type = model::TrackType::Thru;
         proj->scenes[2].tracks[0].name = "F3_THRU";
-        proj->scenes[2].sendFx.type = model::EffectType::Reverb;
-        proj->scenes[2].sendFx.bypass = false;
 
-        // Scene 4 (index 3): full 16-track state + DeviceChain slots across track, send, master, and rack buses (total 8 active).
+        // Project-global Send/Master chains (3 active) + Rack 0 & Rack 2 chains (2 active).
+        proj->sendChainSlot(0).type = model::EffectType::SendDelay; // +1
+        proj->sendChainSlot(0).bypass = false;
+        proj->sendChainSlot(1).type = model::EffectType::Chorus;    // +1
+        proj->sendChainSlot(1).bypass = false;
+        proj->masterChainSlot(0).type = model::EffectType::Compressor; // +1
+        proj->masterChainSlot(0).bypass = false;
+        proj->masterChainSlot(1).type = model::EffectType::Phaser;     // bypassed -> +0
+        proj->masterChainSlot(1).bypass = true;
+        proj->scenes[0].bus.chainSlot(0).type = model::EffectType::ParametricEq2; // +1
+        proj->scenes[0].bus.chainSlot(0).bypass = false;
+        proj->scenes[2].bus.chainSlot(0).type = model::EffectType::LoFi;          // +1
+        proj->scenes[2].bus.chainSlot(0).bypass = false;
+
+        // Scene 4 (index 3): full 16-track state + 3 active track devices (total 8 active).
         auto& s3 = proj->scenes[3];
         s3.name = "FOCUS_S4";
         s3.tracks[0].type = model::TrackType::Plugin;
         s3.tracks[0].name = "F4_PLUG";
-        s3.tracks[0].rackBus = 0;
         s3.tracks[0].plugin.id = "org.test.p";
         s3.tracks[0].plugin.bypass = false;                                  // +1
         s3.tracks[0].insertFx[0].type = model::EffectType::Reverb;           // +1
@@ -430,25 +440,11 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
         s3.tracks[1].type = model::TrackType::Midi;
         s3.tracks[1].name = "F4_MIDI";
         s3.tracks[1].solo = true;
-        s3.tracks[1].rackBus = 1;
 
         for (int t = 0; t < base::kTracks; ++t)
             s3.trackPatterns[static_cast<std::size_t>(t)] = static_cast<std::uint8_t>(t);
         s3.tracks[15].type = model::TrackType::As1;
         s3.tracks[15].name = "F4_T16";
-
-        s3.sendChainSlot(0).type = model::EffectType::SendDelay; // +1
-        s3.sendChainSlot(0).bypass = false;
-        s3.sendChainSlot(1).type = model::EffectType::Chorus;    // +1
-        s3.sendChainSlot(1).bypass = false;
-        s3.masterChainSlot(0).type = model::EffectType::Compressor; // +1
-        s3.masterChainSlot(0).bypass = false;
-        s3.masterChainSlot(1).type = model::EffectType::Phaser;     // bypassed -> +0
-        s3.masterChainSlot(1).bypass = true;
-        s3.rackBuses[0].chainSlot(0).type = model::EffectType::ParametricEq2; // +1
-        s3.rackBuses[0].chainSlot(0).bypass = false;
-        s3.rackBuses[2].chainSlot(0).type = model::EffectType::LoFi;          // +1
-        s3.rackBuses[2].chainSlot(0).bypass = false;
 
         bus.replaceProject(std::move(proj));
     }
@@ -471,7 +467,7 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
     CHECK(st.scene == 1);
     CHECK(st.tracks[0].typeBadge == "SMPL");
     CHECK(st.tracks[0].muted);
-    CHECK(st.activeDeviceCount == 0);
+    CHECK(st.activeDeviceCount == 5);
 
     // Focus Scene 4 (index 3) while feed.scene == 0: st.scene stays 1, tracks[0..15] & activeDeviceCount reflect scenes[3].
     st.focusedScene = 3;
@@ -497,8 +493,9 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
             CHECK_FALSE(st.tracks[ti].soloed);
         }
     }
-    CHECK(st.racks[0].deviceCount == 4);
+    CHECK(st.racks[0].deviceCount == 1);
     CHECK(st.racks[2].deviceCount == 1);
+    CHECK(st.racks[3].deviceCount == 3);
     CHECK(st.activeDeviceCount == 8);
 
     // Unchanged focusedScene hits UiSyncCache.
@@ -517,7 +514,7 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
     CHECK(st.tracks[0].typeBadge == "THRU");
     CHECK(st.tracks[0].name == "F3_THRU");
     CHECK(st.tracks[0].activePattern == 1);
-    CHECK(st.activeDeviceCount == 1);
+    CHECK(st.activeDeviceCount == 5);
 
     // Clearing focusedScene (-1) invalidates UiSyncCache back to playing feed.scene (0).
     st.focusedScene = -1;
@@ -526,7 +523,7 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
     CHECK(st.scene == 1);
     CHECK(st.tracks[0].typeBadge == "SMPL");
     CHECK(st.tracks[0].muted);
-    CHECK(st.activeDeviceCount == 0);
+    CHECK(st.activeDeviceCount == 5);
 }
 
 TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home and Meter screens", "[app][gui][idle]")
@@ -612,28 +609,22 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
     CHECK(gui.idle());
 }
 
-TEST_CASE("BUG2: fillUiState scales rackBus levelDb/peakDb by GainLaw::gain(volume) and drops to -120 dB on mute or volume 0",
+TEST_CASE("BUG2: fillUiState scales RackBus levelDb/peakDb by GainLaw::gain(volume) and drops to -120 dB on mute or volume 0",
           "[app][uisync][bug2]")
 {
     auto proj = model::newProject();
-    // Scene 0: Track 0 -> Rack 0 (legacy -1 also resolves to Rack 0), Track 1 -> Rack 2, Track 2 -> Rack 3.
-    proj->scenes[0].tracks[0].rackBus = -1;
-    proj->scenes[0].tracks[1].rackBus = 2;
-    proj->scenes[0].tracks[2].rackBus = 3;
-    proj->scenes[0].rackBuses[0].volume = 50;  // GainLaw::gain(50) = 0.25 (-12.04 dB)
-    proj->scenes[0].rackBuses[0].mute = false;
-    proj->scenes[0].rackBuses[2].volume = 100;
-    proj->scenes[0].rackBuses[2].mute = true;  // muted -> -120.0f
-    proj->scenes[0].rackBuses[3].volume = 0;   // volume 0 -> -120.0f
-    proj->scenes[0].rackBuses[3].mute = false;
+    proj->scenes[0].bus.volume = 50; // GainLaw::gain(50) = 0.25 (-12.04 dB)
+    proj->scenes[0].bus.mute = false;
+    proj->scenes[2].bus.volume = 100;
+    proj->scenes[2].bus.mute = true; // muted -> -120.0f
+    proj->scenes[3].bus.volume = 0;  // volume 0 -> -120.0f
+    proj->scenes[3].bus.mute = false;
 
     engine::UiFeed feed {};
     feed.scene = 0;
     feed.pattern = 0;
     feed.playing = true;
-    feed.peak[0][0] = 0.8f; // Rack 0
-    feed.peak[1][1] = 0.8f; // Rack 2
-    feed.peak[2][0] = 0.8f; // Rack 3
+    feed.peak[0][0] = 0.8f;
 
     gui::UiState st;
     app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
@@ -643,6 +634,17 @@ TEST_CASE("BUG2: fillUiState scales rackBus levelDb/peakDb by GainLaw::gain(volu
     CHECK(st.racks[0].peakDb == Catch::Approx(expected0).margin(0.01f));
     CHECK(st.racks[2].levelDb == Catch::Approx(-120.0f));
     CHECK(st.racks[2].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[3].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[3].peakDb == Catch::Approx(-120.0f));
+
+    // Focus/play Rack 2 (muted) and Rack 3 (volume 0): both stay -120 dB despite hot track peak.
+    feed.scene = 2;
+    app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
+    CHECK(st.racks[2].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[2].peakDb == Catch::Approx(-120.0f));
+
+    feed.scene = 3;
+    app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
     CHECK(st.racks[3].levelDb == Catch::Approx(-120.0f));
     CHECK(st.racks[3].peakDb == Catch::Approx(-120.0f));
 }

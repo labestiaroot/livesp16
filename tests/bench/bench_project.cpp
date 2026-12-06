@@ -165,7 +165,7 @@ int main(int argc, char** argv)
                                 b.patterns[i].locks.size());
                     break;
                 }
-            if (! (a.name == b.name) || ! (a.bpm == b.bpm) || ! (a.routing == b.routing))
+            if (! (a.name == b.name) || ! (a.bpm == b.bpm) || ! (a.bus == b.bus))
                 std::printf("differs: scene %zu header\n", s);
         }
     }

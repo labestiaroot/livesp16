@@ -116,15 +116,11 @@ std::unique_ptr<model::Project> makeRichTwoLayerProject()
         auto& sc = p->scenes[static_cast<std::size_t>(s)];
         sc.scenePattern = static_cast<std::uint8_t>((s * 2 + 1) % base::kPatterns);
         for (int t = 0; t < base::kTracks; ++t)
-        {
             sc.trackPatterns[static_cast<std::size_t>(t)] =
                 static_cast<std::uint8_t>((s + t * 3 + 2) % base::kPatterns);
-            if ((s + t) % 3 == 0)
-                sc.tracks[static_cast<std::size_t>(t)].rackBus = static_cast<std::int8_t>((s + t) % base::kRackBuses);
-        }
     }
 
-    auto& bus0 = p->scenes[0].rackBuses[0];
+    auto& bus0 = p->scenes[0].bus;
     bus0.name = "Kick Bus";
     bus0.colour = 3;
     bus0.volume = 115;
@@ -135,8 +131,9 @@ std::unique_ptr<model::Project> makeRichTwoLayerProject()
     bus0.sendB = 96;
     bus0.output = model::OutputAssign::Out34;
     bus0.launchQuantize = model::QuantizeUnit::Bar;
+    bus0.launchMode = model::LaunchMode::Exclusive;
 
-    auto& bus15 = p->scenes[15].rackBuses[15];
+    auto& bus15 = p->scenes[15].bus;
     bus15.name = "Master Return";
     bus15.colour = 15;
     bus15.volume = 72;
@@ -147,9 +144,7 @@ std::unique_ptr<model::Project> makeRichTwoLayerProject()
     bus15.sendB = 0;
     bus15.output = model::OutputAssign::Mono7;
     bus15.launchQuantize = model::QuantizeUnit::Off;
-
-    p->scenes[2].tracks[5].rackBus = 0;
-    p->scenes[15].tracks[15].rackBus = 15;
+    bus15.launchMode = model::LaunchMode::Layered;
     return p;
 }
 } // namespace
@@ -171,11 +166,8 @@ TEST_CASE("two-layer persistence: .sixteen bundle round-trips pattern scopes, Ra
     const auto& back = *opened.value().project;
     CHECK(back == *p);
     CHECK(back.settings.patternScope == model::PatternScope::Track);
-    CHECK(back.scenes[0].rackBuses[0] == p->scenes[0].rackBuses[0]);
-    CHECK(back.scenes[15].rackBuses[15] == p->scenes[15].rackBuses[15]);
-    CHECK(back.scenes[2].tracks[5].rackBus == 0);
-    CHECK(back.scenes[15].tracks[15].rackBus == 15);
-    CHECK(back.scenes[0].tracks[1].rackBus == -1);
+    CHECK(back.scenes[0].bus == p->scenes[0].bus);
+    CHECK(back.scenes[15].bus == p->scenes[15].bus);
     for (int s = 0; s < base::kScenes; ++s)
         for (int t = 0; t < base::kTracks; ++t)
             CHECK(back.effectivePattern(s, t) == p->effectivePattern(s, t));
@@ -184,9 +176,8 @@ TEST_CASE("two-layer persistence: .sixteen bundle round-trips pattern scopes, Ra
     auto modified = std::make_unique<model::Project>(back);
     modified->settings.patternScope = model::PatternScope::Scene;
     modified->scenes[2].scenePattern = 13;
-    modified->scenes[2].rackBuses[7].name = "Perc";
-    modified->scenes[2].rackBuses[7].volume = 84;
-    modified->scenes[2].tracks[9].rackBus = 7;
+    modified->scenes[2].bus.name = "Perc";
+    modified->scenes[2].bus.volume = 84;
 
     Dirty dirty = Dirty::none();
     dirty.project = true;
@@ -220,7 +211,7 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     REQUIRE(base::os::writeFileSynced((bundle / "project.cbor").string(), projBytes).ok());
     cbor::Value projEntry(cbor::Map {});
     projEntry.set(1, "project.cbor");
-    projEntry.set(2, services::store::kProjectSchema);
+    projEntry.set(2, 2); // legacy v4 project schema
     projEntry.set(3, static_cast<unsigned long long>(projBytes.size()));
     projEntry.set(4, static_cast<unsigned long long>(services::store::crc32c(projBytes)));
     manifestChunks.push_back(std::move(projEntry));
@@ -243,7 +234,7 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
 
         cbor::Value sceneEntry(cbor::Map {});
         sceneEntry.set(1, chunkName);
-        sceneEntry.set(2, services::store::kSceneSchema);
+        sceneEntry.set(2, 1); // legacy v4 scene schema
         sceneEntry.set(3, static_cast<unsigned long long>(sceneBytes.size()));
         sceneEntry.set(4, static_cast<unsigned long long>(services::store::crc32c(sceneBytes)));
         manifestChunks.push_back(std::move(sceneEntry));
@@ -271,27 +262,25 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     CHECK(p.scenes[1].name == "Legacy Scene");
     CHECK(p.scenes[1].tracks[0].volume == 88);
 
-    const model::RackBus defaultBus {};
+    model::RackBus expectedDefaultBus {};
+    expectedDefaultBus.launchMode = model::LaunchMode::Exclusive;
     for (int s = 0; s < base::kScenes; ++s)
     {
         const auto& sc = p.scenes[static_cast<std::size_t>(s)];
         CHECK(sc.scenePattern == 0);
-        for (int b = 0; b < base::kRackBuses; ++b)
-            CHECK(sc.rackBuses[static_cast<std::size_t>(b)] == defaultBus);
+        expectedDefaultBus.mute = (s != p.settings.currentScene);
+        CHECK(sc.bus == expectedDefaultBus);
         for (int t = 0; t < base::kTracks; ++t)
-        {
             CHECK(sc.trackPatterns[static_cast<std::size_t>(t)] == 0);
-            CHECK(sc.tracks[static_cast<std::size_t>(t)].rackBus == -1);
-        }
     }
 
-    // Malformed CBOR values on two-layer tags emit warnings and retain defaults safely.
+    // Malformed CBOR values on Rack/pattern tags emit warnings and retain defaults safely.
     cbor::Value badScene(cbor::Map {});
-    badScene.set(10, cbor::Array {1, 2, 3});  // rackBuses: expects map, got array
+    badScene.set(15, cbor::Array {1, 2, 3});  // bus: expects map, got array
     badScene.set(11, "bad");                  // scenePattern: expects uint8, got text
     badScene.set(12, cbor::Map {{0, 1}});     // trackPatterns: expects array, got map
     cbor::Value badTrack(cbor::Map {});
-    badTrack.set(28, 999);                    // rackBus: out of int8_t range
+    badTrack.set(3, "not-an-int");            // chokeGroup: expects int, got text
     badScene.set(4, cbor::Map {{0, std::move(badTrack)}});
 
     DecodeReport dmgReport;
@@ -299,8 +288,8 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     services::store::fromCbor(badScene, dmgScene, dmgReport, "scenes[0]");
     CHECK(dmgReport.warnings.size() == 4);
     CHECK(dmgScene.scenePattern == 0);
-    CHECK(dmgScene.tracks[0].rackBus == -1);
-    CHECK(dmgScene.rackBuses[0] == defaultBus);
+    CHECK(dmgScene.tracks[0].chokeGroup == 0);
+    CHECK(dmgScene.bus == model::RackBus {});
 }
 
 TEST_CASE("two-layer persistence: stock .prj import initializes Global scope, empty RackBuses and pattern mirroring",
@@ -319,17 +308,17 @@ TEST_CASE("two-layer persistence: stock .prj import initializes Global scope, em
         if (std::string_view(name) == "full")
             CHECK(expectedPat == 5);
 
-        const model::RackBus defaultBus {};
+        model::RackBus expectedBus {};
+        expectedBus.launchMode = model::LaunchMode::Exclusive;
         for (int s = 0; s < base::kScenes; ++s)
         {
             const auto& sc = p.scenes[static_cast<std::size_t>(s)];
             CHECK(static_cast<int>(sc.scenePattern) == expectedPat);
-            for (int b = 0; b < base::kRackBuses; ++b)
-                CHECK(sc.rackBuses[static_cast<std::size_t>(b)] == defaultBus);
+            expectedBus.mute = (s != p.settings.currentScene);
+            CHECK(sc.bus == expectedBus);
             for (int t = 0; t < base::kTracks; ++t)
             {
                 CHECK(static_cast<int>(sc.trackPatterns[static_cast<std::size_t>(t)]) == expectedPat);
-                CHECK(sc.tracks[static_cast<std::size_t>(t)].rackBus == -1);
                 CHECK(p.effectivePattern(s, t) == expectedPat);
             }
         }
@@ -406,7 +395,11 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
         if (::geteuid() == 0)
             SKIP("running as root bypasses 0555 directory write restrictions");
 
-        const auto roDir = scratch.dir / "readonly-parent";
+        // Run under system temp (/tmp on WSL/Linux) so POSIX 0555 directory write restrictions are enforced by ext4/tmpfs.
+        const auto roRoot = fs::temp_directory_path() / ("livesp16_twl_ro_" + std::to_string(base::os::processId()));
+        std::error_code prepEc;
+        fs::remove_all(roRoot, prepEc);
+        const auto roDir = roRoot / "readonly-parent";
         fs::create_directories(roDir);
         const auto roBundle = roDir / "Song.sixteen";
         REQUIRE(saveBundle(*v1, roBundle).ok());
@@ -415,10 +408,10 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
         auto v2 = makeRichTwoLayerProject();
         v2->settings.patternScope = model::PatternScope::Scene;
         v2->scenes[0].scenePattern = 15;
-        v2->scenes[0].rackBuses[0].volume = 12;
-        v2->scenes[0].tracks[0].rackBus = 11;
+        v2->scenes[0].bus.volume = 12;
 
         scratch.lockedDirs.push_back(roDir);
+        scratch.lockedDirs.push_back(roRoot);
         fs::permissions(roDir,
                         fs::perms::owner_read | fs::perms::owner_exec | fs::perms::group_read | fs::perms::group_exec |
                             fs::perms::others_read | fs::perms::others_exec,
@@ -437,6 +430,7 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
         REQUIRE(opened.ok());
         CHECK(opened.value().report.warnings.empty());
         CHECK(*opened.value().project == *v1);
+        fs::remove_all(roRoot, prepEc);
     }
 }
 
@@ -458,19 +452,19 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     sc.tracks[0].extraInsertFx[3].sidechain = {model::BusKind::Rack, 2, model::SidechainTap::PostInsert};
 
     // RackBus::deviceChain[0..3]
-    sc.rackBuses[4].deviceChain[0].type = model::EffectType::ParametricEq2;
-    sc.rackBuses[4].deviceChain[0].sidechain = {model::BusKind::Track, 5, model::SidechainTap::PreFader};
-    sc.rackBuses[4].deviceChain[3].type = model::EffectType::Chorus;
-    sc.rackBuses[4].deviceChain[3].params[5] = 0.55;
+    sc.bus.deviceChain[0].type = model::EffectType::ParametricEq2;
+    sc.bus.deviceChain[0].sidechain = {model::BusKind::Track, 5, model::SidechainTap::PreFader};
+    sc.bus.deviceChain[3].type = model::EffectType::Chorus;
+    sc.bus.deviceChain[3].params[5] = 0.55;
 
-    // Scene::extraSendFx[0..2] and Scene::extraMasterFx[0..4]
-    sc.extraSendFx[0].type = model::EffectType::SendDelay;
-    sc.extraSendFx[2].type = model::EffectType::Reverb;
-    sc.extraSendFx[2].sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
-    sc.extraMasterFx[0].type = model::EffectType::Compressor;
-    sc.extraMasterFx[0].sidechain = {model::BusKind::Rack, 4, model::SidechainTap::PostFader};
-    sc.extraMasterFx[4].type = model::EffectType::Distortion;
-    sc.extraMasterFx[4].bypass = true;
+    // Project::extraSendFx[0..2] and Project::extraMasterFx[0..4]
+    p->extraSendFx[0].type = model::EffectType::SendDelay;
+    p->extraSendFx[2].type = model::EffectType::Reverb;
+    p->extraSendFx[2].sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
+    p->extraMasterFx[0].type = model::EffectType::Compressor;
+    p->extraMasterFx[0].sidechain = {model::BusKind::Rack, 4, model::SidechainTap::PostFader};
+    p->extraMasterFx[4].type = model::EffectType::Distortion;
+    p->extraMasterFx[4].bypass = true;
 
     REQUIRE(saveBundle(*p, bundle).ok());
     const auto opened = openBundle(bundle);
@@ -483,13 +477,13 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
           model::SidechainSource {model::BusKind::Track, 3, model::SidechainTap::PostFader});
     CHECK(back.scenes[1].tracks[0].extraInsertFx[3].sidechain ==
           model::SidechainSource {model::BusKind::Rack, 2, model::SidechainTap::PostInsert});
-    CHECK(back.scenes[1].rackBuses[4].deviceChain[0].sidechain ==
+    CHECK(back.scenes[1].bus.deviceChain[0].sidechain ==
           model::SidechainSource {model::BusKind::Track, 5, model::SidechainTap::PreFader});
-    CHECK(back.scenes[1].extraSendFx[2].type == model::EffectType::Reverb);
-    CHECK(back.scenes[1].extraMasterFx[4].type == model::EffectType::Distortion);
+    CHECK(back.extraSendFx[2].type == model::EffectType::Reverb);
+    CHECK(back.extraMasterFx[4].type == model::EffectType::Distortion);
 
     // Legacy CBOR omitting Track tag 29 (extraInsertFx), RackBus tag 11 (deviceChain),
-    // Scene tags 13/14 (extraSendFx/extraMasterFx), and EffectSlot tag 11 (sidechain).
+    // and EffectSlot tag 11 (sidechain).
     cbor::Value legacySlot(cbor::Map {});
     legacySlot.set(1, static_cast<int>(model::EffectType::Chorus));
     legacySlot.set(7, true); // bypass
@@ -505,7 +499,7 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     cbor::Value legacyScene(cbor::Map {});
     legacyScene.set(1, "Legacy170");
     legacyScene.set(4, cbor::Map {{2, std::move(legacyTrack)}});
-    legacyScene.set(10, cbor::Map {{0, std::move(legacyRack)}});
+    legacyScene.set(15, std::move(legacyRack));
 
     DecodeReport report;
     auto decodedScene = std::make_unique<model::Scene>();
@@ -519,35 +513,29 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     for (int u = 0; u < base::kExtraInsertsPerTrack; ++u)
         CHECK(decodedScene->tracks[2].extraInsertFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
     for (int u = 0; u < base::kRackChainMax; ++u)
-        CHECK(decodedScene->rackBuses[0].deviceChain[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-    for (int u = 0; u < base::kExtraSendSlots; ++u)
-        CHECK(decodedScene->extraSendFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-    for (int u = 0; u < base::kExtraMasterSlots; ++u)
-        CHECK(decodedScene->extraMasterFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-    CHECK(decodedScene->rackBuses[0].name == "LegacyRack");
+        CHECK(decodedScene->bus.deviceChain[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+    CHECK(decodedScene->bus.name == "LegacyRack");
 
     // Stock .prj import initializes all extra DeviceChain slots and SidechainSource fields cleanly.
     INTEROP_FIXTURE(g, "full");
     const auto im = services::interop::sp16::importPrj(interop_test::bytesOf(g.prj));
     REQUIRE(im.ok());
     const auto& imported = *im.value().project;
+    for (int u = 0; u < base::kExtraSendSlots; ++u)
+    {
+        CHECK(imported.extraSendFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+        CHECK(imported.extraSendFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
+    }
+    for (int u = 0; u < base::kExtraMasterSlots; ++u)
+    {
+        CHECK(imported.extraMasterFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
+        CHECK(imported.extraMasterFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
+    }
     for (int s = 0; s < base::kScenes; ++s)
     {
         const auto& scIn = imported.scenes[static_cast<std::size_t>(s)];
-        for (int u = 0; u < base::kExtraSendSlots; ++u)
-        {
-            CHECK(scIn.extraSendFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-            CHECK(scIn.extraSendFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
-        }
-        for (int u = 0; u < base::kExtraMasterSlots; ++u)
-        {
-            CHECK(scIn.extraMasterFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-            CHECK(scIn.extraMasterFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
-        }
-        for (int r = 0; r < base::kRackBuses; ++r)
-            for (int u = 0; u < base::kRackChainMax; ++u)
-                CHECK(scIn.rackBuses[static_cast<std::size_t>(r)].deviceChain[static_cast<std::size_t>(u)].type ==
-                      model::EffectType::Off);
+        for (int u = 0; u < base::kRackChainMax; ++u)
+            CHECK(scIn.bus.deviceChain[static_cast<std::size_t>(u)].type == model::EffectType::Off);
         for (int t = 0; t < base::kTracks; ++t)
             for (int u = 0; u < base::kExtraInsertsPerTrack; ++u)
                 CHECK(scIn.tracks[static_cast<std::size_t>(t)].extraInsertFx[static_cast<std::size_t>(u)].type ==

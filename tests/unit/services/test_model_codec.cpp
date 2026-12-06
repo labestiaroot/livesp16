@@ -121,15 +121,15 @@ TEST_CASE("model codec: a PLUGIN FX slot's plug-in round-trips (EffectSlot tag 9
     fx.params[5] = 0.4;
     fx.bypass = true;
     fx.plugin = {"org.example.gain", "Gain", "/media/usb/Plugins/gain.clap", "sha256:0123", {}, {}};
-    p->scenes[0].masterFx.type = model::EffectType::Chorus; // a PLUGIN kept while the slot holds another type
-    p->scenes[0].masterFx.plugin.id = "org.example.verb";
+    p->masterFx.type = model::EffectType::Chorus; // a PLUGIN kept while the slot holds another type
+    p->masterFx.plugin.id = "org.example.verb";
     DecodeReport report;
     const auto back = roundTrip(*p, report);
     CHECK(report.warnings.empty());
     CHECK(back->scenes[3].tracks[7].insertFx[1] == fx);
     CHECK(back->scenes[3].tracks[7].insertFx[1].type == model::EffectType::Plugin);
     CHECK(back->scenes[3].tracks[7].insertFx[1].plugin.path == "/media/usb/Plugins/gain.clap");
-    CHECK(back->scenes[0].masterFx.plugin.id == "org.example.verb");
+    CHECK(back->masterFx.plugin.id == "org.example.verb");
     CHECK(*back == *p);
     const auto slot = toCbor(fx);
     REQUIRE(slot.find(9) != nullptr);
@@ -140,7 +140,7 @@ TEST_CASE("model codec: a PLUGIN FX slot's preset reference round-trips (PluginF
           "[services][codec][plugin]")
 {
     auto p = model::newProject();
-    auto& fx = p->scenes[2].sendFx;
+    auto& fx = p->sendFx;
     fx.type = model::EffectType::Plugin;
     fx.plugin.id = "org.example.verb";
     fx.plugin.state = "sha256:89ab";
@@ -149,7 +149,7 @@ TEST_CASE("model codec: a PLUGIN FX slot's preset reference round-trips (PluginF
     DecodeReport report;
     const auto back = roundTrip(*p, report);
     CHECK(report.warnings.empty());
-    CHECK(back->scenes[2].sendFx.plugin.preset == fx.plugin.preset);
+    CHECK(back->sendFx.plugin.preset == fx.plugin.preset);
     CHECK(*back == *p);
     fx.plugin.preset.clear(); // a user preset, INIT or none: not on disk
     REQUIRE(toCbor(fx).find(9) != nullptr);

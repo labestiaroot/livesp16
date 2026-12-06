@@ -57,11 +57,7 @@ TEST_CASE("scenes: scene copy / paste / swap / delete and undo")
     CHECK_FALSE(clip.pasteScene(bus.project(), 0));      // no change
     REQUIRE(run(bus, clip.pasteScene(bus.project(), 5)));
     {
-        auto expected5 = original->scenes[0];
-        std::swap(expected5.rackBuses[0], expected5.rackBuses[5]);
-        CHECK(bus.project().scenes[5] == expected5);
-        for (const auto& tr : bus.project().scenes[5].tracks)
-            CHECK(tr.rackBus == -1);
+        CHECK(bus.project().scenes[5] == original->scenes[0]);
     }
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -69,11 +65,7 @@ TEST_CASE("scenes: scene copy / paste / swap / delete and undo")
     REQUIRE(run(bus, swapScenes(bus.project(), 0, 3)));
     CHECK(bus.project().scenes[3].name == "INTRO");
     {
-        auto expected0 = original->scenes[3];
-        std::swap(expected0.rackBuses[0], expected0.rackBuses[3]);
-        CHECK(bus.project().scenes[0] == expected0);
-        for (const auto& tr : bus.project().scenes[0].tracks)
-            CHECK(tr.rackBus == -1);
+        CHECK(bus.project().scenes[0] == original->scenes[3]);
     }
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -210,7 +202,6 @@ TEST_CASE("scenes: tracks with and without their sequence, the pool check")
 
     REQUIRE(run(bus, resetTrack(bus.project(), 0, 2, true)));
     CHECK(bus.project().scenes[0].tracks[2] == defaultTrack(2));
-    CHECK(bus.project().scenes[0].tracks[2].rackBus == -1);
     CHECK_FALSE(hasContent(pattern(bus, 0, 0)));
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -268,16 +259,17 @@ std::unique_ptr<model::Project> richProjectForCopyTests()
     auto p = sample();
     p->samples.push_back(makePoolSample("sha256:kick"));
 
+    p->sendFx.type = model::EffectType::SendDelay;
+    p->masterFx.type = model::EffectType::Compressor;
+    p->routing.assignMode = model::AssignMode::EightChannel;
+
     auto& s0 = p->scenes[0];
     s0.colour = 5;
     s0.bpm = 134.25;
     s0.scenePattern = 6;
     s0.trackPatterns[2] = 9;
-    s0.sendFx.type = model::EffectType::SendDelay;
-    s0.masterFx.type = model::EffectType::Compressor;
-    s0.routing.assignMode = model::AssignMode::EightChannel;
-    s0.rackBuses[4].name = "DRUMS";
-    s0.rackBuses[4].volume = 92;
+    s0.bus.name = "DRUMS";
+    s0.bus.volume = 92;
 
     auto& src = s0.tracks[2];
     src.type = model::TrackType::Sample;
@@ -293,7 +285,6 @@ std::unique_ptr<model::Project> richProjectForCopyTests()
     src.name = "KICK_PRO";
     src.motionRec = true;
     src.output = model::OutputAssign::Out34;
-    src.rackBus = 4;
 
     src.playback.start = 120;
     src.playback.loopStart = 240;
@@ -407,7 +398,6 @@ TEST_CASE("scenes: copyTrackTo across scenes clones all track fields, 16 pattern
         CHECK(dstTrack.seq == srcTrack.seq);
         CHECK(dstTrack.lfo == srcTrack.lfo);
         CHECK(dstTrack.midi == srcTrack.midi);
-        CHECK(dstTrack.rackBus == srcTrack.rackBus);
         CHECK(dstTrack.motion == srcTrack.motion);
         CHECK(afterCopy->scenes[5].trackPatterns[11] == original->scenes[0].trackPatterns[2]);
         CHECK(afterCopy->scenes[5].trackPatterns[11] == 9);
@@ -450,7 +440,6 @@ TEST_CASE("scenes: copyTrackTo across scenes clones all track fields, 16 pattern
         CHECK(dstTrack.seq == srcTrack.seq);
         CHECK(dstTrack.lfo == srcTrack.lfo);
         CHECK(dstTrack.midi == srcTrack.midi);
-        CHECK(dstTrack.rackBus == srcTrack.rackBus);
         CHECK(dstTrack.motion == original->scenes[5].tracks[11].motion);
         CHECK(afterCopy->scenes[5].trackPatterns[11] == 3);
         for (int pat = 0; pat < base::kPatterns; ++pat)
@@ -537,7 +526,6 @@ TEST_CASE("scenes: resetTrack resets trackPatterns withSequence=true and copySce
     REQUIRE(run(bus, resetTrack(bus.project(), 0, 2, true)));
     const auto afterReset = std::make_unique<model::Project>(bus.project());
     CHECK(afterReset->scenes[0].tracks[2] == defaultTrack(2));
-    CHECK(afterReset->scenes[0].tracks[2].rackBus == -1);
     CHECK(afterReset->scenes[0].trackPatterns[2] == 0);
     for (int pat = 0; pat < base::kPatterns; ++pat)
     {
@@ -553,13 +541,7 @@ TEST_CASE("scenes: resetTrack resets trackPatterns withSequence=true and copySce
 
     REQUIRE(run(bus, copySceneTo(bus.project(), 0, 9)));
     const auto afterSceneCopy = std::make_unique<model::Project>(bus.project());
-    {
-        auto expectedScene9 = original->scenes[0];
-        std::swap(expectedScene9.rackBuses[0], expectedScene9.rackBuses[9]);
-        CHECK(afterSceneCopy->scenes[9] == expectedScene9);
-        for (int t = 0; t < base::kTracks; ++t)
-            CHECK(afterSceneCopy->scenes[9].tracks[static_cast<std::size_t>(t)].rackBus == (t == 2 ? 4 : -1));
-    }
+    CHECK(afterSceneCopy->scenes[9] == original->scenes[0]);
     CHECK_FALSE(copySceneTo(*afterSceneCopy, 0, 9)); // already identical -> no-op null
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -574,8 +556,9 @@ TEST_CASE("scenes: resetTrack resets trackPatterns withSequence=true and copySce
 TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool readiness")
 {
     auto p = richProjectForCopyTests();
-    // S0 T2 owns AFS via scene override; S5 T11 does not.
-    p->scenes[0].afs = model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, {}};
+    // S0 T2 owns project-global AFS; S5 T11 does not.
+    p->settings.afs =
+        model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, model::AfsTargetKind::Track, 0, {}};
     edit::CommandBus bus(std::move(p));
     const auto original = std::make_unique<model::Project>(bus.project());
 
@@ -596,18 +579,17 @@ TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool 
 
     // Copying a non-AFS source onto an AFS-owning destination disables destination track-owned AFS route.
     auto p2 = std::make_unique<model::Project>(*original);
-    p2->scenes[5].afs = model::AfsSettings {true, model::AfsRouteMode::Post, 1, 11, {}};
+    p2->settings.afs =
+        model::AfsSettings {true, model::AfsRouteMode::Post, 1, 11, model::AfsTargetKind::Track, 5, {}};
     bus.replaceProject(std::move(p2));
     CHECK(trackOwnsAfs(bus.project(), 5, 11));
     CHECK_FALSE(trackOwnsAfs(bus.project(), 0, 3));
     CHECK(copyTrackAfsNotice(bus.project(), 0, 3, 5, 11));
     REQUIRE(run(bus, copyTrackTo(bus.project(), 0, 3, 5, 11, false)));
     CHECK_FALSE(trackOwnsAfs(bus.project(), 5, 11));
-    REQUIRE(bus.project().scenes[5].afs.has_value());
-    CHECK_FALSE(bus.project().scenes[5].afs->enabled);
-    CHECK(bus.project().scenes[5].afs->routeMode == model::AfsRouteMode::Off);
-    CHECK(bus.project().scenes[5].afs->sendTrack == -1);
-    CHECK(trackOwnsAfs(bus.project(), 0, 2)); // source scene AFS untouched
+    CHECK_FALSE(bus.project().settings.afs.enabled);
+    CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Off);
+    CHECK(bus.project().settings.afs.sendTrack == -1);
     REQUIRE(bus.undo());
     CHECK(trackOwnsAfs(bus.project(), 5, 11));
 
@@ -620,8 +602,8 @@ TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool 
 
     // Master-routed AFS is not track-owned even if sendTrack matches.
     auto p3 = std::make_unique<model::Project>(*original);
-    p3->settings.afs = model::AfsSettings {true, model::AfsRouteMode::Master, 0, 2, {}};
-    p3->scenes[0].afs.reset();
+    p3->settings.afs =
+        model::AfsSettings {true, model::AfsRouteMode::Master, 0, 2, model::AfsTargetKind::Master, 0, {}};
     CHECK_FALSE(trackOwnsAfs(*p3, 0, 2));
 
     // Sample-pool readiness checks.
@@ -716,146 +698,62 @@ TEST_CASE("scenes: sanitizeTrackSidechains via copyTrackTo / pasteTrack clears s
     }
 }
 
-TEST_CASE("BUG2: newProject, defaultScene, resetTrack initialize rackBus == -1 sentinel, and scene/track "
-          "copy/paste/swap preserve -1, remap srcScene -> dstScene, preserve custom rackBus, and swap rackBuses",
-          "[domain][scenes][bug2]")
+TEST_CASE("MR-01: Unified 16-Rack Scene::bus copy, paste, swap, and reset with bit-exact undo/redo",
+          "[domain][scenes][multirack]")
 {
     auto p = model::newProject();
     for (int s = 0; s < base::kScenes; ++s)
     {
         const auto ds = defaultScene(s);
-        for (int t = 0; t < base::kTracks; ++t)
-        {
-            CHECK(p->scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].rackBus == -1);
-            CHECK(ds.tracks[static_cast<std::size_t>(t)].rackBus == -1);
-        }
+        CHECK(p->scenes[static_cast<std::size_t>(s)].bus == model::RackBus {});
+        CHECK(ds.bus == model::RackBus {});
     }
 
-    // Scene 2: explicit owning-scene route (==2), explicit custom route (==11), and default sentinel (==-1).
     p->scenes[2].tracks[0].volume = 81;
-    p->scenes[2].tracks[0].rackBus = 2; // matches srcScene -> remaps to dstScene
-    p->scenes[2].tracks[1].volume = 82;
-    p->scenes[2].tracks[1].rackBus = 11; // explicit custom -> preserved
-    p->scenes[2].tracks[2].volume = 83;  // keeps rackBus == -1 ("follow owning scene") sentinel
-    p->scenes[2].rackBuses[2].name = "RACK_S2";
-    p->scenes[2].rackBuses[2].volume = 91;
-    p->scenes[2].rackBuses[7].name = "RACK_7_ON_S2";
-    p->scenes[2].rackBuses[7].volume = 64;
+    p->scenes[2].bus.name = "RACK_S2";
+    p->scenes[2].bus.volume = 91;
+    p->scenes[2].bus.launchMode = model::LaunchMode::Exclusive;
 
-    // Scene 7: explicit owning-scene route (==7), explicit custom route (==12), and default sentinel (==-1).
     p->scenes[7].tracks[0].volume = 72;
-    p->scenes[7].tracks[0].rackBus = 7; // matches srcScene on reverse swap -> remaps to 2
-    p->scenes[7].tracks[1].volume = 73;
-    p->scenes[7].tracks[1].rackBus = 12; // explicit custom -> preserved
-    p->scenes[7].tracks[2].volume = 74;  // keeps rackBus == -1 sentinel
-    p->scenes[7].rackBuses[7].name = "RACK_S7";
-    p->scenes[7].rackBuses[7].volume = 73;
-    p->scenes[7].rackBuses[2].name = "RACK_2_ON_S7";
-    p->scenes[7].rackBuses[2].volume = 55;
+    p->scenes[7].bus.name = "RACK_S7";
+    p->scenes[7].bus.volume = 73;
+    p->scenes[7].bus.launchMode = model::LaunchMode::Layered;
 
     edit::CommandBus bus(std::move(p));
     const auto baseline = std::make_unique<model::Project>(bus.project());
-
-    // 1. resetTrack restores rackBus == -1 sentinel (both withSequence=false and true), overriding any explicit/custom route.
-    REQUIRE(run(bus, resetTrack(bus.project(), 2, 0, false)));
-    CHECK(bus.project().scenes[2].tracks[0].rackBus == -1);
-    REQUIRE(bus.undo());
-    REQUIRE(run(bus, resetTrack(bus.project(), 2, 1, false)));
-    CHECK(bus.project().scenes[2].tracks[1].rackBus == -1);
-    REQUIRE(bus.undo());
-    REQUIRE(run(bus, resetTrack(bus.project(), 2, 1, true)));
-    CHECK(bus.project().scenes[2].tracks[1].rackBus == -1);
-    REQUIRE(bus.undo());
-    CHECK(bus.project() == *baseline);
-
-    // 2. copyTrackTo remaps srcScene -> dstScene, preserves custom rackBus, and keeps -1 sentinel as -1.
-    REQUIRE(run(bus, copyTrackTo(bus.project(), 2, 0, 7, 4, false)));
-    CHECK(bus.project().scenes[7].tracks[4].rackBus == 7);
-    REQUIRE(run(bus, copyTrackTo(bus.project(), 2, 1, 7, 5, false)));
-    CHECK(bus.project().scenes[7].tracks[5].rackBus == 11);
-    REQUIRE(run(bus, copyTrackTo(bus.project(), 2, 2, 7, 6, false)));
-    CHECK(bus.project().scenes[7].tracks[6].rackBus == -1);
-    CHECK(bus.project().scenes[7].tracks[6].volume == 83);
-    REQUIRE(bus.undo());
-    REQUIRE(bus.undo());
-    REQUIRE(bus.undo());
-    CHECK(bus.project() == *baseline);
-
-    // 3. copyTrackToScenes remaps srcScene -> each dstScene, preserves custom rackBus, and keeps -1 sentinel as -1.
-    const std::uint16_t mask = (std::uint16_t {1} << 4) | (std::uint16_t {1} << 9);
-    REQUIRE(run(bus, copyTrackToScenes(bus.project(), 2, 0, mask, false)));
-    CHECK(bus.project().scenes[4].tracks[0].rackBus == 4);
-    CHECK(bus.project().scenes[9].tracks[0].rackBus == 9);
-    REQUIRE(bus.undo());
-    REQUIRE(run(bus, copyTrackToScenes(bus.project(), 2, 1, mask, false)));
-    CHECK(bus.project().scenes[4].tracks[1].rackBus == 11);
-    CHECK(bus.project().scenes[9].tracks[1].rackBus == 11);
-    REQUIRE(bus.undo());
-    REQUIRE(run(bus, copyTrackToScenes(bus.project(), 2, 2, mask, false)));
-    CHECK(bus.project().scenes[4].tracks[2].rackBus == -1);
-    CHECK(bus.project().scenes[4].tracks[2].volume == 83);
-    CHECK(bus.project().scenes[9].tracks[2].rackBus == -1);
-    CHECK(bus.project().scenes[9].tracks[2].volume == 83);
-    REQUIRE(bus.undo());
-    CHECK(bus.project() == *baseline);
-
-    // 4. Clipboard::copyTrack / pasteTrack remaps srcScene -> dstScene, preserves custom rackBus, and keeps -1 sentinel as -1.
     Clipboard clip;
-    REQUIRE(clip.copyTrack(bus.project(), 2, 0, false));
-    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 7, 3, false)));
-    CHECK(bus.project().scenes[7].tracks[3].rackBus == 7);
-    REQUIRE(bus.undo());
-    REQUIRE(clip.copyTrack(bus.project(), 2, 1, false));
-    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 7, 3, false)));
-    CHECK(bus.project().scenes[7].tracks[3].rackBus == 11);
-    REQUIRE(bus.undo());
-    REQUIRE(clip.copyTrack(bus.project(), 2, 2, false));
-    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 7, 3, false)));
-    CHECK(bus.project().scenes[7].tracks[3].rackBus == -1);
-    CHECK(bus.project().scenes[7].tracks[3].volume == 83);
-    REQUIRE(bus.undo());
-    CHECK(bus.project() == *baseline);
 
-    // 5. copySceneTo remaps explicit 2 -> 7, preserves custom 11 and -1 sentinel, and swaps rackBuses[2] <-> rackBuses[7].
+    // 1. copySceneTo copies Scene::bus directly into destination Rack with undo/redo.
     REQUIRE(run(bus, copySceneTo(bus.project(), 2, 7)));
-    CHECK(bus.project().scenes[7].tracks[0].rackBus == 7);
-    CHECK(bus.project().scenes[7].tracks[1].rackBus == 11);
-    CHECK(bus.project().scenes[7].tracks[2].rackBus == -1);
-    CHECK(bus.project().scenes[7].tracks[2].volume == 83);
-    CHECK(bus.project().scenes[7].rackBuses[7].name == "RACK_S2");
-    CHECK(bus.project().scenes[7].rackBuses[7].volume == 91);
-    CHECK(bus.project().scenes[7].rackBuses[2].name == "RACK_7_ON_S2");
-    CHECK(bus.project().scenes[7].rackBuses[2].volume == 64);
+    CHECK(bus.project().scenes[7].tracks[0].volume == 81);
+    CHECK(bus.project().scenes[7].bus.name == "RACK_S2");
+    CHECK(bus.project().scenes[7].bus.volume == 91);
+    CHECK(bus.project().scenes[7].bus.launchMode == model::LaunchMode::Exclusive);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 6. Clipboard::copyScene / pasteScene does the exact same remapping, -1 preservation, and rackBus swap.
+    // 2. Clipboard::copyScene / pasteScene copies Scene::bus cleanly.
     REQUIRE(clip.copyScene(bus.project(), 2));
     REQUIRE(run(bus, clip.pasteScene(bus.project(), 7)));
-    CHECK(bus.project().scenes[7].tracks[0].rackBus == 7);
-    CHECK(bus.project().scenes[7].tracks[1].rackBus == 11);
-    CHECK(bus.project().scenes[7].tracks[2].rackBus == -1);
-    CHECK(bus.project().scenes[7].tracks[2].volume == 83);
-    CHECK(bus.project().scenes[7].rackBuses[7].name == "RACK_S2");
-    CHECK(bus.project().scenes[7].rackBuses[2].name == "RACK_7_ON_S2");
+    CHECK(bus.project().scenes[7].bus.name == "RACK_S2");
+    CHECK(bus.project().scenes[7].bus.volume == 91);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 7. swapScenes(2, 7) remaps explicit src->dst in both scenes, preserves custom 11/12 and -1 sentinels, and swaps
-    //    rackBuses[2] <-> rackBuses[7].
+    // 3. swapScenes(2, 7) swaps Scene::bus and tracks cleanly.
     REQUIRE(run(bus, swapScenes(bus.project(), 2, 7)));
-    CHECK(bus.project().scenes[7].tracks[0].rackBus == 7);
-    CHECK(bus.project().scenes[7].tracks[1].rackBus == 11);
-    CHECK(bus.project().scenes[7].tracks[2].rackBus == -1);
-    CHECK(bus.project().scenes[7].tracks[2].volume == 83);
-    CHECK(bus.project().scenes[7].rackBuses[7].name == "RACK_S2");
-    CHECK(bus.project().scenes[7].rackBuses[2].name == "RACK_7_ON_S2");
-    CHECK(bus.project().scenes[2].tracks[0].rackBus == 2);
-    CHECK(bus.project().scenes[2].tracks[1].rackBus == 12);
-    CHECK(bus.project().scenes[2].tracks[2].rackBus == -1);
-    CHECK(bus.project().scenes[2].tracks[2].volume == 74);
-    CHECK(bus.project().scenes[2].rackBuses[2].name == "RACK_S7");
-    CHECK(bus.project().scenes[2].rackBuses[7].name == "RACK_2_ON_S7");
+    CHECK(bus.project().scenes[7].tracks[0].volume == 81);
+    CHECK(bus.project().scenes[7].bus.name == "RACK_S2");
+    CHECK(bus.project().scenes[7].bus.volume == 91);
+    CHECK(bus.project().scenes[2].tracks[0].volume == 72);
+    CHECK(bus.project().scenes[2].bus.name == "RACK_S7");
+    CHECK(bus.project().scenes[2].bus.volume == 73);
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *baseline);
+
+    // 4. resetScene restores default Scene::bus.
+    REQUIRE(run(bus, resetScene(bus.project(), 2)));
+    CHECK(bus.project().scenes[2].bus == model::RackBus {});
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 }

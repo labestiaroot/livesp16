@@ -153,8 +153,7 @@ struct EffectsPart
         }
         h = (h ^ static_cast<std::uint32_t>(scene << 4 | track)) * 16777619u;
         slots.changes = h;
-        slots.mode =
-            static_cast<gui::screens::FxMode>(sh.project().scenes[static_cast<std::size_t>(scene)].routing.fxMode);
+        slots.mode = static_cast<gui::screens::FxMode>(sh.project().routing.fxMode);
         return &slots;
     }
 
@@ -399,9 +398,9 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addCommand("fx.setMode",
                  [part](const gui::UiCommand& c)
                  {
-                     const auto scope = base::Scope::ofScene(base::SceneIndex{c.a & (base::kScenes - 1)});
                      part->sh.bus().execute(std::make_unique<edit::SetParam>(
-                         params::ParamId::RoutingFxMode, scope, std::clamp(c.b, 0, 2), edit::Coalesce::No));
+                         params::ParamId::RoutingFxMode, base::Scope::project(), std::clamp(c.b, 0, 2),
+                         edit::Coalesce::No));
                      return true;
                  });
     if (! r.hasCommand("mixer.busPage")) // the MIXER part may own it: SELECT FX then lists SEND unless told

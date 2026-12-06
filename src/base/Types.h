@@ -42,6 +42,7 @@ struct KnobTag;
 struct PadTag;
 struct MidiChannelTag;
 using SceneIndex = Index<SceneTag, kScenes>;
+using RackIndex = SceneIndex;
 using TrackIndex = Index<TrackTag, kTracks>;
 using PatternIndex = Index<PatternTag, kPatterns>;
 using KnobIndex = Index<KnobTag, kKnobs>;

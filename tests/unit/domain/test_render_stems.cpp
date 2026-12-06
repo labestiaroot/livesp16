@@ -60,7 +60,7 @@ TEST_CASE("render stems: Pattern OutputBus isolates Master, Out34, Out56 and Out
     p->settings.tempo = 120.0;
     auto& sc = p->scenes[0];
     // EightChannel (8CH): every pair OUT1-2..OUT7-8 is mutually isolated.
-    sc.routing.assignMode = model::AssignMode::EightChannel;
+    p->routing.assignMode = model::AssignMode::EightChannel;
     sc.tracks[0].output = model::OutputAssign::Master;
     sc.tracks[1].output = model::OutputAssign::Out34;
     sc.tracks[2].output = model::OutputAssign::Out56;
@@ -118,7 +118,7 @@ TEST_CASE("render stems: Pattern OutputBus isolates Master, Out34, Out56 and Out
 
     // MasterPlus6 (M+6CH): Out34/Out56/Out78 carry only their assigned tracks (< -90 dBFS for others),
     // while Main carries the master mix.
-    sc.routing.assignMode = model::AssignMode::MasterPlus6;
+    p->routing.assignMode = model::AssignMode::MasterPlus6;
     for (std::size_t targetIdx = 1; targetIdx < windows.size(); ++targetIdx)
     {
         INFO("M+6CH target bus index " << targetIdx);
@@ -140,7 +140,7 @@ TEST_CASE("render stems: Pattern OutputBus isolates Master, Out34, Out56 and Out
     // Complete-buffer silence check in 8CH: a project with only track 1 on Out34 produces < -90 dBFS on Main/Out56/Out78.
     auto pSolo = model::newProject();
     pSolo->settings.tempo = 120.0;
-    pSolo->scenes[0].routing.assignMode = model::AssignMode::EightChannel;
+    pSolo->routing.assignMode = model::AssignMode::EightChannel;
     pSolo->scenes[0].tracks[1].output = model::OutputAssign::Out34;
     pSolo->scenes[0].patterns[0].length = 16;
     pSolo->scenes[0].patterns[0].cells[1][0].trig = model::Trig::Full;
