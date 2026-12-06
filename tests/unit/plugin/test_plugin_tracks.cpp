@@ -188,10 +188,20 @@ TEST_CASE("plugin tracks: only the current and queued scenes are live; switches 
         tracks.idle(now += 10);
         CHECK(tracks.busy());
         tracks.setScenes(0, -1);
-        CHECK_FALSE(tracks.busy());
+        // Scene 0 immediately reclaims `kept` in Phase::Live and keeps sounding; under Multi-Rack, Scene 1 was
+        // activated/processed on the audio thread at line 187 (`processingNow() == true`) so it rings out/detaches
+        // over `idle()` ticks before `tracks.busy()` returns false.
         CHECK(tracks.node(0, kTrack) == kept);
         CHECK(tracks.live(0, kTrack));
         CHECK(rig.block() > 0.0f);
+        for (int k = 0; k < 250 && tracks.busy(); ++k)
+        {
+            rig.block();
+            tracks.idle(now += 10);
+        }
+        CHECK_FALSE(tracks.busy());
+        CHECK(tracks.node(0, kTrack) == kept);
+        CHECK(tracks.live(0, kTrack));
     }
     for (int k = 0; k < 4; ++k)
         rig.block();

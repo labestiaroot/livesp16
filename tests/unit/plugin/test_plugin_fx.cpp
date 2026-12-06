@@ -315,13 +315,16 @@ TEST_CASE("plugin fx: processing starts and stops on the audio thread", "[plugin
         REQUIRE(node != nullptr);
         REQUIRE(node->instance().processingNow());
         node->retain();
+        // Multi-Rack v5: switching UI/engine focus to Scene 1 leaves Scene 0's FX running until slots->setScenes() tears it down.
         rig->switchTo(1);
-        CHECK_FALSE(node->instance().processingNow()); // stopped at the switch, on the audio thread
-        CHECK(probe.stops() >= 1);
+        CHECK(node->instance().processingNow());
+        CHECK(probe.stops() == 0);
         slots->setScenes(1, -1);
         CHECK_FALSE(slots->live(0, kFx1));
         for (int k = 0; k < 4; ++k)
             rig->block();
+        CHECK_FALSE(node->instance().processingNow());
+        CHECK(probe.stops() >= 1);
         slots->idle(0);
         rig->bridge->collect();
         CHECK(rig->e->fxPlugin(0, kFx1) == nullptr);

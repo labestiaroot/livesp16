@@ -25,19 +25,19 @@ GovernorInput governorInput(const fxbank::FxSlotBank& bank) noexcept
     GovernorInput in;
     if (! bank.anyActive())
         return in;
-    const auto& mask = bank.activeSlotsMask();
-    for (int w = 0; w < 3; ++w)
+    const auto& mask = bank.sparseActiveSlotsMask();
+    for (int w = 0; w < fxbank::kSparseMaskWords; ++w)
     {
         std::uint64_t m = mask[static_cast<std::size_t>(w)];
         while (m != 0)
         {
             const int bit = std::countr_zero(m);
             const int s = (w << 6) + bit;
-            if (s < fxbank::kFxSlots)
+            if (s < fxbank::kSparseFxSlots)
             {
-                if (s >= fxbank::kSendSlotBase && s < fxbank::kMasterSlotBase)
+                if (s >= fxbank::kSparseSendSlotBase && s < fxbank::kSparseMasterSlotBase)
                 {
-                    const auto& send = bank.slot(s);
+                    const auto& send = bank.physicalSlot(s);
                     const auto* d = send.descriptor(send.current());
                     if (d != nullptr && d->id == "reverb")
                         in.reverb = 1;

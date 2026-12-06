@@ -1047,20 +1047,33 @@ TEST_CASE("BUG1+A1: Engine::activateScene(1) runs mixer_.setScene(1, 0) so mutin
 
     // Scene 0 active: unmuted audio passes.
     REQUIRE(e->currentScene() == 0);
-    CHECK((e->mixer().audibleMask() & 1u) != 0u);
+    CHECK((e->mixer().audibleMask(0) & 1u) != 0u);
+    CHECK((e->mixer().audibleMask(1) & 1u) == 0u);
     CHECK(renderLinePeak(6) > 0.1f);
 
-    // Switch to Scene 1 via EngineBridge -> activateScene(1) -> mixer_.setScene(1, 0) mutes Scene 1 audio.
+    // Switch focus to Scene 1 via EngineBridge -> non-destructive focus keeps concurrent Rack 0 audio alive.
     REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 1, 0}));
-    const float scene1MutedPeak = renderLinePeak(6);
+    const float focusSwitchPeak = renderLinePeak(6);
     REQUIRE(e->currentScene() == 1);
-    CHECK((e->mixer().audibleMask() & 1u) == 0u);
-    CHECK(scene1MutedPeak == 0.0f);
+    CHECK((e->mixer().audibleMask(1) & 1u) == 0u);
+    CHECK((e->mixer().audibleMask(0) & 1u) != 0u);
+    CHECK(focusSwitchPeak > 0.1f);
 
-    // Switch back to Scene 0 -> audio resumes; then unmute Scene 1 and switch to Scene 1 -> audio plays.
-    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 0, 0}));
-    CHECK(renderLinePeak(6) > 0.1f);
-    REQUIRE(e->currentScene() == 0);
+    // Muting Rack 0 silences Rack 0's contribution while Scene 1 Track 0 is muted -> 0.0f.
+    engine::mix::RackBusParams rack0Muted {};
+    rack0Muted.mute = true;
+    REQUIRE(bridge.setRackBus(0, 0, rack0Muted));
+    CHECK(renderLinePeak(8) == 0.0f);
+
+    // Unmuting Rack 0 restores Rack 0 audio cleanly.
+    rack0Muted.mute = false;
+    REQUIRE(bridge.setRackBus(0, 0, rack0Muted));
+    CHECK(renderLinePeak(8) > 0.1f);
+
+    // With Rack 0 muted, unmuting Scene 1 Track 0 makes Rack 1 render on its own.
+    rack0Muted.mute = true;
+    REQUIRE(bridge.setRackBus(0, 0, rack0Muted));
+    CHECK(renderLinePeak(8) == 0.0f);
 
     proj.scenes[1].tracks[0].mute = false;
     {
@@ -1068,10 +1081,8 @@ TEST_CASE("BUG1+A1: Engine::activateScene(1) runs mixer_.setScene(1, 0) so mutin
         base::rt::ScopedRealtimeThread rt;
         e->installScene(*im1);
     }
-    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 1, 0}));
-    const float scene1UnmutedPeak = renderLinePeak(6);
-    REQUIRE(e->currentScene() == 1);
-    CHECK((e->mixer().audibleMask() & 1u) != 0u);
+    const float scene1UnmutedPeak = renderLinePeak(8);
+    CHECK((e->mixer().audibleMask(1) & 1u) != 0u);
     CHECK(scene1UnmutedPeak > 0.1f);
 }
 
@@ -1137,4 +1148,120 @@ TEST_CASE("engine.sceneTriggeredMask: sets bit (1u << scene) on pad/step trigger
         runPeriod();
     CHECK(e->uiFeed().sceneTriggeredMask == 0u);
     CHECK(e->uiFeed().activeScenesMask == 0u);
+}
+
+TEST_CASE("engine.idle_sleep_2d_wakeup_and_denormals: 16-rack 2D idle sleep, <=1 block M-MR-07 wakeup & 1e-40f denormals",
+          "[engine][idle][multirack][MR-03.3][MR-03.4][M-MR-07]")
+{
+    auto e = makeEngine();
+    engine::parallel::ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+    e->setForkJoin(&fj);
+
+    auto runOneBlock = [&](const std::array<float, kBlockFrames>& inL, const std::array<float, kBlockFrames>& inR,
+                           std::array<float, kBlockFrames>& outL, std::array<float, kBlockFrames>& outR) {
+        std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+        std::array<float*, Engine::kOutputs> outPtrs {};
+        outPtrs[0] = outL.data();
+        outPtrs[1] = outR.data();
+        AudioIO io;
+        io.in = inPtrs.data();
+        io.numIn = 2;
+        io.out = outPtrs.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+
+    std::array<float, kBlockFrames> inL {}, inR {}, outL {}, outR {};
+
+    // 1. All 16 Racks quiet -> sleepingRacksMask() == 0xFFFFu and canFastIdleMultiRack() skips ForkJoin workers.
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 4; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    REQUIRE(e->sleepingRacksMask() == 0xFFFFu);
+    CHECK(e->buffers().activeScenesMask == 0u);
+    const std::uint64_t skipsBefore = fj.skippedWorkers();
+    for (int blk = 0; blk < 4; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    CHECK(fj.skippedWorkers() >= skipsBefore + 4u);
+
+    // 2. Kills M-MR-07: wake (rack = 5, track = 11) from sleepingRacksMask == 0xFFFFu in <= 1 block with frame 0 intact.
+    voicetest::TestBuffer trigSample(std::vector<float>(256, 0.35f));
+    dsp::retain(trigSample.get());
+    e->setSample(5, 11, trigSample.get());
+    {
+        engine::notes::NoteEvent ev {};
+        ev.rack = 5;
+        ev.track = 11;
+        ev.velocity = 127;
+        ev.kind = engine::notes::NoteKind::On;
+        ev.source = engine::notes::NoteSource::Sequencer;
+        ev.frame = 0;
+        REQUIRE(e->router().push(ev));
+    }
+    runOneBlock(inL, inR, outL, outR);
+    CHECK((e->sleepingRacksMask() & (1u << 5)) == 0u);
+    CHECK((e->sleepingTracksMask(5) & (1u << 11)) == 0u);
+    CHECK((e->buffers().activeTracksMask[5] & (1u << 11)) != 0u);
+    CHECK(std::fabs(outL[0]) > 0.05f); // frame 0 delivered intact without transient drop
+
+    // Settle sample back to full 16-rack sleep.
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    e->setSample(5, 11, nullptr);
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 6; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    REQUIRE(e->sleepingRacksMask() == 0xFFFFu);
+
+    // 3. -89.9 dBFS stays awake on Rack 5 Track 11 while -90.1 dBFS sleeps Rack 5 again.
+    e->router().setTrackParam(5, 11, engine::notes::TrackField::Type, static_cast<float>(model::TrackType::Thru));
+    e->router().setTrackParam(5, 11, engine::notes::TrackField::Input, static_cast<float>(model::input::kCodeLine));
+    e->sources().setRackType(5, 11, model::TrackType::Thru);
+    e->sources().setRackInput(5, 11, model::input::kCodeLine);
+    const float amp899 = std::pow(10.0f, -89.9f / 20.0f);
+    inL.fill(amp899);
+    inR.fill(amp899);
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 6; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    CHECK((e->sleepingRacksMask() & (1u << 5)) == 0u);
+    CHECK((e->sleepingTracksMask(5) & (1u << 11)) == 0u);
+
+    const float amp901 = std::pow(10.0f, -90.1f / 20.0f);
+    inL.fill(amp901);
+    inR.fill(amp901);
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 6; ++blk)
+        runOneBlock(inL, inR, outL, outR);
+    CHECK((e->sleepingTracksMask(5) & (1u << 11)) != 0u);
+    CHECK(e->sleepingRacksMask() == 0xFFFFu);
+
+    // 4. Denormals (1e-40f) across multiple simultaneous Racks (0, 5, 11, 15) sanitize cleanly with 0 RT allocs.
+    for (int r : {0, 11, 15})
+    {
+        e->router().setTrackParam(r, 0, engine::notes::TrackField::Type, static_cast<float>(model::TrackType::Thru));
+        e->router().setTrackParam(r, 0, engine::notes::TrackField::Input, static_cast<float>(model::input::kCodeLine));
+        e->sources().setRackType(r, 0, model::TrackType::Thru);
+        e->sources().setRackInput(r, 0, model::input::kCodeLine);
+    }
+    inL.fill(1e-40f);
+    inR.fill(-1e-40f);
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 4; ++blk)
+    {
+        runOneBlock(inL, inR, outL, outR);
+        for (int f = 0; f < kBlockFrames; ++f)
+        {
+            CHECK(std::isfinite(outL[static_cast<std::size_t>(f)]));
+            CHECK(std::isfinite(outR[static_cast<std::size_t>(f)]));
+            CHECK(outL[static_cast<std::size_t>(f)] == 0.0f);
+            CHECK(outR[static_cast<std::size_t>(f)] == 0.0f);
+        }
+    }
+    CHECK(e->sleepingRacksMask() == 0xFFFFu);
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    fj.stop();
+    helper.join();
 }

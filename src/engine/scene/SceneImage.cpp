@@ -136,6 +136,8 @@ afs::AfsConfig afsConfigOf(const model::AfsSettings& a) noexcept
                         a.routeMode == model::AfsRouteMode::Master ||
                         (a.targetKind == model::AfsTargetKind::Track &&
                          (a.sendTrack < 0 || a.sendTrack >= base::kTracks));
+    c.targetKind = master ? model::AfsTargetKind::Master : a.targetKind;
+    c.targetRack = static_cast<std::int8_t>(master ? 0 : std::clamp(a.targetRack, 0, base::kRacks - 1));
     c.track = static_cast<std::int8_t>(master || a.targetKind == model::AfsTargetKind::Rack ? -1 : a.sendTrack);
     c.postFx = ! master && (a.routeMode == model::AfsRouteMode::Post ||
                             (a.routeMode != model::AfsRouteMode::Pre && a.sendMode == 1));

@@ -196,11 +196,14 @@ void ExternalLoop::finishAnalysis() noexcept
 
 AnalogFilterSlot::AnalogFilterSlot() noexcept
 {
-    for (int t = 0; t < kTracks; ++t)
-    {
-        hooks_[static_cast<std::size_t>(t)].slot = this;
-        hooks_[static_cast<std::size_t>(t)].track = t;
-    }
+    for (int r = 0; r < base::kRacks; ++r)
+        for (int t = 0; t < kTracks; ++t)
+        {
+            auto& h = hooks_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
+            h.slot = this;
+            h.rack = r;
+            h.track = t;
+        }
     std::fill(std::begin(dipGain_), std::end(dipGain_), 1.0f);
 }
 
@@ -213,7 +216,7 @@ void AnalogFilterSlot::prepare(double sampleRate, bool invertReturn) noexcept
     cur_ = target_ = wanted(); // no dip across a prepare
     phase_ = Dip::None;
     count_ = kDipSamples;
-    dipPaths_ = 0;
+    clearDipPaths();
     dipBlock_ = false;
     std::fill(std::begin(dipGain_), std::end(dipGain_), 1.0f);
     driveCur_ = driveTarget_ = driveGain(drive_);
@@ -235,7 +238,24 @@ void AnalogFilterSlot::setConfig(const AfsConfig& c) noexcept
 {
     config_ = c;
     config_.track = static_cast<std::int8_t>(c.track < 0 ? -1 : std::min<int>(c.track, kTracks - 1));
+    config_.targetRack = static_cast<std::int8_t>(std::clamp<int>(c.targetRack, 0, base::kRacks - 1));
+    if (config_.targetKind == model::AfsTargetKind::Master && config_.track >= 0)
+        config_.targetKind = model::AfsTargetKind::Track;
     request();
+}
+
+void AnalogFilterSlot::setTarget(model::AfsTargetKind kind, int targetRack, int targetTrack, bool active,
+                                 bool postFx) noexcept
+{
+    AfsConfig c;
+    c.active = active;
+    c.postFx = postFx;
+    c.targetKind = kind;
+    c.targetRack = static_cast<std::int8_t>(std::clamp(targetRack, 0, base::kRacks - 1));
+    c.track = (kind == model::AfsTargetKind::Track)
+                  ? static_cast<std::int8_t>(targetTrack < 0 ? -1 : std::min(targetTrack, kTracks - 1))
+                  : static_cast<std::int8_t>(-1);
+    setConfig(c);
 }
 
 void AnalogFilterSlot::setDrive(int index1023) noexcept
@@ -254,15 +274,55 @@ void AnalogFilterSlot::ping() noexcept
         loop_.failPing();
 }
 
+void AnalogFilterSlot::addDipPath(const Point& p) noexcept
+{
+    switch (p.kind)
+    {
+    case model::AfsTargetKind::Master:
+        dipMasterPath_ = true;
+        break;
+    case model::AfsTargetKind::Rack:
+        if (p.rack >= 0 && p.rack < base::kRacks)
+            dipRackPaths_ = static_cast<std::uint16_t>(dipRackPaths_ | (1u << p.rack));
+        break;
+    case model::AfsTargetKind::Track:
+        if (p.rack >= 0 && p.rack < base::kRacks && p.track >= 0 && p.track < kTracks)
+            dipTrackPaths_[static_cast<std::size_t>(p.rack)] = static_cast<std::uint16_t>(
+                dipTrackPaths_[static_cast<std::size_t>(p.rack)] | (1u << p.track));
+        break;
+    }
+}
+
+void AnalogFilterSlot::clearDipPaths() noexcept
+{
+    dipTrackPaths_.fill(0);
+    dipRackPaths_ = 0;
+    dipMasterPath_ = false;
+}
+
 AnalogFilterSlot::Point AnalogFilterSlot::wanted() const noexcept
 {
     Point p;
-    if (config_.track < 0)
-        p.route = Route::Master;
+    if (config_.targetKind == model::AfsTargetKind::Rack)
+    {
+        p.kind = model::AfsTargetKind::Rack;
+        p.route = config_.postFx ? Route::RackPostFx : Route::RackPreFx;
+        p.rack = static_cast<std::int8_t>(std::clamp<int>(config_.targetRack, 0, base::kRacks - 1));
+        p.track = -1;
+    }
+    else if (config_.targetKind == model::AfsTargetKind::Track && config_.track >= 0)
+    {
+        p.kind = model::AfsTargetKind::Track;
+        p.route = config_.postFx ? Route::TrackPostFx : Route::TrackPreFx;
+        p.rack = static_cast<std::int8_t>(std::clamp<int>(config_.targetRack, 0, base::kRacks - 1));
+        p.track = static_cast<std::int8_t>(std::clamp<int>(config_.track, 0, kTracks - 1));
+    }
     else
     {
-        p.route = config_.postFx ? Route::TrackPostFx : Route::TrackPreFx;
-        p.track = config_.track;
+        p.kind = model::AfsTargetKind::Master;
+        p.route = Route::Master;
+        p.rack = 0;
+        p.track = -1;
     }
     p.active = config_.active;
     p.loop = sendPort_ && returnPort_;
@@ -291,12 +351,17 @@ void AnalogFilterSlot::request() noexcept
             return;
         }
         phase_ = Dip::Down; // a running crossfade goes on under the dip; switchPoint() ends it
-        dipPaths_ = pathBit(cur_) | pathBit(w);
+        clearDipPaths();
+        addDipPath(cur_);
+        addDipPath(w);
         break;
-    case Dip::Down: dipPaths_ |= pathBit(w); break;
+    case Dip::Down:
+        addDipPath(w);
+        break;
     case Dip::Up:
         phase_ = Dip::Down; // from the gain reached so far
-        dipPaths_ |= pathBit(cur_) | pathBit(w);
+        addDipPath(cur_);
+        addDipPath(w);
         break;
     }
 }
@@ -420,28 +485,54 @@ void AnalogFilterSlot::beginBlock(bool sendPort, const float* returnL, const flo
             phase_ = Dip::None; // this block's curve still applies to dipPaths_
     }
     else
-        dipPaths_ = 0;
+        clearDipPaths();
     crossfadeCurves(); // the primed crossfade's ramps of this block (or its end)
 }
 
 std::uint32_t AnalogFilterSlot::keepAliveMask() const noexcept
 {
-    if (cur_.route == Route::Master || cur_.track < 0)
+    return keepAliveMask(0);
+}
+
+std::uint16_t AnalogFilterSlot::keepAliveMask(int rack) const noexcept
+{
+    if (rack < 0 || rack >= base::kRacks || cur_.kind != model::AfsTargetKind::Track || cur_.rack != rack || cur_.track < 0)
         return 0;
     if (! looping() && ! xfBlock_ && xf_ == Xfade::None)
         return 0;
-    return 1u << cur_.track; // a silent source: the return still sounds (also while it primes / crossfades)
+    return static_cast<std::uint16_t>(1u << cur_.track); // a silent source: the return still sounds
 }
 
-void AnalogFilterSlot::wrapHooks(mix::Hooks& h) noexcept
+std::uint16_t AnalogFilterSlot::keepAliveRacksMask() const noexcept
 {
-    std::uint32_t need = dipBlock_ ? (dipPaths_ & 0xFFFFu) : 0u;
-    if (cur_.route != Route::Master && cur_.track >= 0)
-        need |= 1u << cur_.track; // whatever ACTIVE says: Prime / CrossfadeIn / CrossfadeOut run in this hook too
+    std::uint16_t mask = 0;
+    if ((looping() || xfBlock_ || xf_ != Xfade::None) &&
+        (cur_.kind == model::AfsTargetKind::Rack || cur_.kind == model::AfsTargetKind::Track) &&
+        cur_.rack >= 0 && cur_.rack < base::kRacks)
+    {
+        mask = static_cast<std::uint16_t>(mask | (1u << cur_.rack));
+    }
+    if (dipBlock_)
+    {
+        mask = static_cast<std::uint16_t>(mask | dipRackPaths_);
+        for (int r = 0; r < base::kRacks; ++r)
+            if (dipTrackPaths_[static_cast<std::size_t>(r)] != 0)
+                mask = static_cast<std::uint16_t>(mask | (1u << r));
+    }
+    return mask;
+}
+
+void AnalogFilterSlot::wrapHooks(mix::Hooks& h, int rack) noexcept
+{
+    if (rack < 0 || rack >= base::kRacks)
+        return;
+    std::uint16_t need = dipBlock_ ? dipTrackPaths_[static_cast<std::size_t>(rack)] : 0u;
+    if (cur_.kind == model::AfsTargetKind::Track && cur_.rack == rack && cur_.track >= 0)
+        need = static_cast<std::uint16_t>(need | (1u << cur_.track));
     for (int t = 0; t < kTracks; ++t)
         if ((need >> t) & 1u)
         {
-            auto& hook = hooks_[static_cast<std::size_t>(t)];
+            auto& hook = hooks_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(t)];
             hook.inner = h.insert[static_cast<std::size_t>(t)];
             h.insert[static_cast<std::size_t>(t)] = &hook;
         }
@@ -449,15 +540,24 @@ void AnalogFilterSlot::wrapHooks(mix::Hooks& h) noexcept
 
 void AnalogFilterSlot::TrackHook::process(float* l, float* r) noexcept
 {
-    slot->processAt(Route::TrackPreFx, track, l, r);
+    slot->processAt(Route::TrackPreFx, rack, track, l, r);
     if (inner != nullptr)
         inner->process(l, r);
-    slot->processAt(Route::TrackPostFx, track, l, r);
+    slot->processAt(Route::TrackPostFx, rack, track, l, r);
 }
 
-void AnalogFilterSlot::processAt(Route route, int track, float* l, float* r) noexcept
+void AnalogFilterSlot::processAt(Route route, int rack, int track, float* l, float* r) noexcept
 {
-    const bool point = route == cur_.route && (route == Route::Master || track == cur_.track);
+    bool point = false;
+    if (route == cur_.route)
+    {
+        if (route == Route::Master)
+            point = true;
+        else if (route == Route::RackPreFx || route == Route::RackPostFx)
+            point = (rack == cur_.rack);
+        else
+            point = (rack == cur_.rack && track == cur_.track);
+    }
     if (point)
     {
         visited_ = true;
@@ -472,10 +572,10 @@ void AnalogFilterSlot::processAt(Route route, int track, float* l, float* r) noe
         {
             if (cur_.route != Route::Master)
             {
-                // A track point crossfades: the master's drive gain goes from DRIVE (wet 0) to unity (wet 1), once.
+                // A track or rack point crossfades: master's drive gain goes from DRIVE (wet 0) to unity (wet 1).
                 driveBlend(l, r);
                 if (! overRan_)
-                    meterOver(l, r); // the track point did not run this block: OVER watches the master
+                    meterOver(l, r); // the non-master point did not run this block: OVER watches the master
             }
             // A MASTER crossfade drove and metered at the point above.
         }
@@ -488,10 +588,13 @@ void AnalogFilterSlot::processAt(Route route, int track, float* l, float* r) noe
     }
     if (dipBlock_)
     {
-        const bool master = route == Route::Master && ((dipPaths_ >> kMasterPath) & 1u) != 0;
-        const bool trackPath =
-            route == Route::TrackPostFx && track >= 0 && ((dipPaths_ >> (track & (kTracks - 1))) & 1u) != 0;
-        if (master || trackPath)
+        const bool master = route == Route::Master && dipMasterPath_;
+        const bool rackPath =
+            route == Route::RackPostFx && rack >= 0 && rack < base::kRacks && ((dipRackPaths_ >> rack) & 1u) != 0;
+        const bool trackPath = route == Route::TrackPostFx && rack >= 0 && rack < base::kRacks && track >= 0 &&
+                               track < kTracks &&
+                               ((dipTrackPaths_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
+        if (master || rackPath || trackPath)
             applyDip(l, r);
     }
 }

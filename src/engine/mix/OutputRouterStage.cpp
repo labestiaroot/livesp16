@@ -154,7 +154,19 @@ void OutputRouterStage::process(BlockBuffers& b, const Mixer& m) noexcept
 {
     const TrackOutputs tracks {b.track.data(), m.stripOutputMask()};
     const float* master[2] = {b.master.l, b.master.r};
-    router_.process(tracks, master, outputs_);
+    std::uint16_t routedRackMask = 0;
+    std::array<std::uint8_t, kRackBuses> rackAssigns {};
+    for (std::uint32_t rm = m.rackOutputMask(); rm != 0u; rm &= rm - 1u)
+    {
+        const int r = __builtin_ctz(rm);
+        const std::uint8_t oa = m.rackBus(r).outAssign;
+        if (oa != 0u)
+        {
+            rackAssigns[static_cast<std::size_t>(r)] = oa;
+            routedRackMask = static_cast<std::uint16_t>(routedRackMask | (1u << r));
+        }
+    }
+    router_.process(tracks, master, outputs_, b.rackBus.data(), routedRackMask, rackAssigns.data());
     if (((present_ >> kPhonesBit) & 1u) == 0)
         return; // no headphone port: nothing to compute
     buses_.auxL = b.auxActive ? b.aux.l : nullptr;

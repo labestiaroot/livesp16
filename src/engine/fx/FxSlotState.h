@@ -2,11 +2,17 @@
 // sequencer's lock applier passes, and the meter feed the effect panels read. Trivially copyable, fixed size, no
 // engine state: prepared off the audio thread and installed (copy) at a block start.
 //
-// Unified 170-slot DeviceChain layout (ADR-TWL-02, matching domain/ModelSlots.h):
+// Unified 170-slot logical layout (ADR-TWL-02, matching domain/ModelSlots.h):
 //   0..95     Track[0..15] x Unit[0..5]   (insertSlot(track, unit))
 //   96..159   RackBus[0..15] x Unit[0..3] (rackSlot(rack, unit))
 //   160..163  Send x Unit[0..3]           (sendSlot(unit), kSendSlot = 160)
 //   164..169  Master x Unit[0..5]         (masterSlot(unit), kMasterSlot = 164)
+//
+// Sparse 458-slot physical engine layout (ADR-TWL-05, PR-MR-03):
+//   0..383    TrackChain[0..63] x Unit[0..5] (sparseInsertSlot(chain, unit), fxMap_[rack][track])
+//   384..447  RackBus[0..15] x Unit[0..3]    (sparseRackSlot(rack, unit))
+//   448..451  Send x Unit[0..3]              (sparseSendSlot(unit))
+//   452..457  Master x Unit[0..5]            (sparseMasterSlot(unit))
 // Type index: the position in the slot kind's list (fx/EffectRegistryOrder.h engineTypes), -1 = Off.
 // Knob k: the effect's internal index (FX-060, fx::EffectParamDef::k), not the page position.
 #pragma once
@@ -33,10 +39,23 @@ constexpr int kSendSlot = kSendSlotBase;                      // Send unit 0
 constexpr int kMasterUnits = base::kMasterChainMax;           // 6
 constexpr int kMasterSlotBase = kSendSlotBase + kSendUnits;   // 164
 constexpr int kMasterSlot = kMasterSlotBase;                  // Master unit 0
-constexpr int kFxSlots = base::kTotalFxChainSlots;            // 170
+constexpr int kFxSlots = base::kTotalFxChainSlots;            // 170 (logical)
 constexpr int kSlotOptions = 8;
 
+// Physical sparse 458-slot engine pool constants (ADR-TWL-05, PR-MR-03).
+constexpr int kMaxTrackChains = base::kMaxActiveTrackChains;              // 64
+constexpr int kTrackChainCount = kMaxTrackChains;                         // 64
+constexpr int kSparseInsertSlots = kMaxTrackChains * kInsertUnits;        // 384
+constexpr int kSparseRackSlotBase = kSparseInsertSlots;                   // 384
+constexpr int kSparseSendSlotBase = kSparseRackSlotBase + kRackSlots;     // 448
+constexpr int kSparseMasterSlotBase = kSparseSendSlotBase + kSendUnits;   // 452
+constexpr int kSparseFxSlots = base::kSparseTotalFxChainSlots;            // 458
+constexpr int kSparseMaskWords = 8;                                       // 512 >= 458 bits
+
 static_assert(kMasterSlotBase + kMasterUnits == kFxSlots, "FX slot count must match base::kTotalFxChainSlots");
+static_assert(kSparseMasterSlotBase + kMasterUnits == kSparseFxSlots,
+              "Sparse FX slot count must match base::kSparseTotalFxChainSlots");
+static_assert(kSparseFxSlots <= kSparseMaskWords * 64, "Sparse FX mask words hold one bit per slot");
 
 constexpr int insertSlot(int track, int unit) noexcept
 {
@@ -56,6 +75,26 @@ constexpr int sendSlot(int unit = 0) noexcept
 constexpr int masterSlot(int unit = 0) noexcept
 {
     return kMasterSlotBase + unit;
+}
+
+constexpr int sparseInsertSlot(int chain, int unit) noexcept
+{
+    return kInsertUnits * chain + unit;
+}
+
+constexpr int sparseRackSlot(int rack, int unit) noexcept
+{
+    return kSparseRackSlotBase + kRackUnits * rack + unit;
+}
+
+constexpr int sparseSendSlot(int unit = 0) noexcept
+{
+    return kSparseSendSlotBase + unit;
+}
+
+constexpr int sparseMasterSlot(int unit = 0) noexcept
+{
+    return kSparseMasterSlotBase + unit;
 }
 
 struct FxSlotSettings
@@ -96,6 +135,7 @@ struct FxMeterFeed
     std::array<std::uint64_t, 3> runningMask {};  // bit s = slot s has an effect running (192 >= 170 bits)
     std::uint32_t triggerFlash = 0;               // tracks triggered in the last block (Ducker SOURCE flash)
     std::array<std::int8_t, kFxSlots> current{};  // current type index per slot, -1 = Off
+    std::array<float, base::kRacks> rackGrDb{};   // max gain reduction (dB) across each Rack's 4 FX units
 
     constexpr bool isRunning(int slot) const noexcept
     {

@@ -117,7 +117,10 @@ public:
     void setReferenceQuirk(bool on) noexcept { quirk_ = on; } // FX-052 reference profile: the F209 mode re-select quirk
 
     // Step 12. master = the mixer's master (BlockBuffers::master: post master fader, pre trim), two channels.
-    void process(const TrackOutputs& tracks, const float* const* master, OutputBuffers& out) noexcept;
+    // Optional rackBus/rackOutMask/rackAssigns route Project RackBuses[0..15] with OutAssign != Master.
+    void process(const TrackOutputs& tracks, const float* const* master, OutputBuffers& out,
+                 const StereoBlock* rackBus = nullptr, std::uint16_t rackOutMask = 0,
+                 const std::uint8_t* rackAssigns = nullptr) noexcept;
 
     const float* resampleTap(int ch) const noexcept { return ch == 1 ? tapR_ : tapL_; } // REN-007 / SMP-001
 
@@ -145,6 +148,7 @@ private:
         routing::SelectorFade fade;
     };
     void addTrack(int track, const StereoBlock& b, const float* gain) noexcept;
+    void addAssignedBlock(OutAssign a, const StereoBlock& b, const float* gain) noexcept;
     bool resolve(OutAssign a, int& pair, int& mono) const noexcept; // false = not routed (master only)
     float* pairFor(int pair) noexcept;                              // the pair's block, cleared on first use
     void updateRouted() noexcept;

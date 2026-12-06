@@ -217,24 +217,42 @@ TEST_CASE("afs.loop: MEASURE finds the loop's latency (its own plus the engine's
 TEST_CASE("afs.scene: the stock DaveSmith settings resolve to the slot's point", "[engine][afs]")
 {
     using model::AfsRouteMode;
+    using model::AfsTargetKind;
     const auto of = [](bool on, AfsRouteMode route, int sendMode, int track,
-                       model::AfsTargetKind kind = model::AfsTargetKind::Track) {
+                       AfsTargetKind kind = AfsTargetKind::Track, int rack = 0) {
         model::AfsSettings a;
         a.enabled = on;
         a.routeMode = route;
         a.sendMode = sendMode;
         a.sendTrack = track;
-        a.targetKind = (route == AfsRouteMode::Master || track < 0) ? model::AfsTargetKind::Master : kind;
+        a.targetRack = rack;
+        a.targetKind = (route == AfsRouteMode::Master || (kind == AfsTargetKind::Track && track < 0))
+                           ? AfsTargetKind::Master
+                           : kind;
         return engine::scene::afsConfigOf(a);
     };
-    CHECK(of(true, AfsRouteMode::Master, 1, 4) == AfsConfig {.active = true, .track = -1});
-    CHECK(of(true, AfsRouteMode::Off, 0, -1) == AfsConfig {.active = true, .track = -1});
-    CHECK(of(true, AfsRouteMode::Pre, 1, 4) == AfsConfig {.active = true, .track = 4, .postFx = false});
-    CHECK(of(false, AfsRouteMode::Post, 0, 4) == AfsConfig {.active = false, .track = 4, .postFx = true});
-    CHECK(of(true, AfsRouteMode::Off, 1, 15) == AfsConfig {.active = true, .track = 15, .postFx = true}); // send mode
-    CHECK(of(true, AfsRouteMode::Pre, 0, 16) == AfsConfig {.active = true, .track = -1});                // out of range
-    CHECK(of(true, AfsRouteMode::Pre, 0, 4, model::AfsTargetKind::Rack) ==
-          AfsConfig {.active = true, .track = -1, .postFx = false});
+    CHECK(of(true, AfsRouteMode::Master, 1, 4) ==
+          AfsConfig {.active = true, .track = -1, .postFx = false, .targetKind = AfsTargetKind::Master, .targetRack = 0});
+    CHECK(of(true, AfsRouteMode::Off, 0, -1) ==
+          AfsConfig {.active = true, .track = -1, .postFx = false, .targetKind = AfsTargetKind::Master, .targetRack = 0});
+    CHECK(of(true, AfsRouteMode::Pre, 1, 4) ==
+          AfsConfig {.active = true, .track = 4, .postFx = false, .targetKind = AfsTargetKind::Track, .targetRack = 0});
+    CHECK(of(false, AfsRouteMode::Post, 0, 4) ==
+          AfsConfig {.active = false, .track = 4, .postFx = true, .targetKind = AfsTargetKind::Track, .targetRack = 0});
+    CHECK(of(true, AfsRouteMode::Off, 1, 15) ==
+          AfsConfig {.active = true, .track = 15, .postFx = true, .targetKind = AfsTargetKind::Track, .targetRack = 0}); // send mode
+    CHECK(of(true, AfsRouteMode::Pre, 0, 16) ==
+          AfsConfig {.active = true, .track = -1, .postFx = false, .targetKind = AfsTargetKind::Master, .targetRack = 0}); // out of range
+    CHECK(of(true, AfsRouteMode::Pre, 0, 4, AfsTargetKind::Rack) ==
+          AfsConfig {.active = true, .track = -1, .postFx = false, .targetKind = AfsTargetKind::Rack, .targetRack = 0});
+    CHECK(of(true, AfsRouteMode::Post, 0, 4, AfsTargetKind::Rack, 5) ==
+          AfsConfig {.active = true, .track = -1, .postFx = true, .targetKind = AfsTargetKind::Rack, .targetRack = 5});
+    CHECK(of(true, AfsRouteMode::Pre, 0, 7, AfsTargetKind::Track, 5) ==
+          AfsConfig {.active = true, .track = 7, .postFx = false, .targetKind = AfsTargetKind::Track, .targetRack = 5});
+    CHECK(of(true, AfsRouteMode::Post, 0, 7, AfsTargetKind::Track, 99) ==
+          AfsConfig {.active = true, .track = 7, .postFx = true, .targetKind = AfsTargetKind::Track, .targetRack = 15});
+    CHECK(of(true, AfsRouteMode::Pre, 0, 7, AfsTargetKind::Rack, -3) ==
+          AfsConfig {.active = true, .track = -1, .postFx = false, .targetKind = AfsTargetKind::Rack, .targetRack = 0});
 }
 
 TEST_CASE("afs.loop: setInvertReturn phase-inverts both L and R return buffers (RED-01)", "[engine][afs]")
@@ -559,4 +577,89 @@ TEST_CASE("afs.crossfade: FilterSend exact ramp and rapid mid-prime ON -> OFF re
     CHECK_FALSE(rig.engine->analogFilter().active());
     CHECK_FALSE(rig.engine->analogFilter().crossfading());
     CHECK_FALSE(rig.engine->analogFilter().dipping());
+}
+
+TEST_CASE("afs.multirack: Master/Rack/Track targets, keepAliveRacksMask, single-owner exclusivity & RED-01",
+          "[engine][afs][multirack][MR-01.2][MR-03.2]")
+{
+    auto e = makeEngine({.active = false, .track = -1});
+    e->analogFilter().setInvertReturn(true); // RED-01: hardware return is 180-deg inverted
+
+    // Activate Thru on Track (4, 9) and Rack 6 Track 0 so both Racks participate concurrently.
+    e->router().setTrackParam(4, 9, engine::notes::TrackField::Type, static_cast<float>(model::TrackType::Thru));
+    e->router().setTrackParam(4, 9, engine::notes::TrackField::Input, static_cast<float>(model::input::kCodeLine));
+    e->sources().setRackType(4, 9, model::TrackType::Thru);
+    e->sources().setRackInput(4, 9, model::input::kCodeLine);
+    e->router().setTrackParam(6, 0, engine::notes::TrackField::Type, static_cast<float>(model::TrackType::Thru));
+    e->router().setTrackParam(6, 0, engine::notes::TrackField::Input, static_cast<float>(model::input::kCodeLine));
+    e->sources().setRackType(6, 0, model::TrackType::Thru);
+    e->sources().setRackInput(6, 0, model::input::kCodeLine);
+
+    std::array<float, kBlockFrames> inL {}, inR {}, retL {}, retR {};
+    std::array<float, kBlockFrames> oL {}, oR {}, sL {}, sR {};
+    inL.fill(0.20f);
+    inR.fill(0.20f);
+    retL.fill(-0.125f); // inverted hardware return -> +0.125f after RED-01 negation
+    retR.fill(-0.125f);
+
+    const auto stepLoop = [&] {
+        std::array<const float*, 4> in {inL.data(), inR.data(), retL.data(), retR.data()};
+        std::array<float*, Engine::kOutputs> outs {};
+        outs[0] = oL.data();
+        outs[1] = oR.data();
+        constexpr int fs = 2 * static_cast<int>(engine::OutPort::FilterSend);
+        outs[fs] = sL.data();
+        outs[fs + 1] = sR.data();
+        AudioIO io;
+        io.in = in.data();
+        io.numIn = 4;
+        io.out = outs.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+
+    // 1. Target = Rack 6 (PostFx): keepAliveRacksMask() lights ONLY bit 6; single-owner return replaces Rack 6.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->analogFilter().setTarget(model::AfsTargetKind::Rack, 6, -1, true, true);
+    }
+    for (int b = 0; b < 8; ++b)
+        stepLoop();
+    CHECK(e->analogFilter().targetKind() == model::AfsTargetKind::Rack);
+    CHECK(e->analogFilter().targetRack() == 6);
+    CHECK(e->analogFilter().looping());
+    CHECK(e->analogFilter().keepAliveRacksMask() == (1u << 6));
+    CHECK(e->analogFilter().keepAliveMask(6) == 0u);
+    CHECK(e->analogFilter().keepAliveMask(4) == 0u);
+    // Dry Rack 4 (0.20) + Rack 6 (AFS +0.125) -> 0.325f; verify RED-01 positive return polarity.
+    CHECK(oL[kBlockFrames - 1] == Catch::Approx(0.20f + 0.125f).margin(1e-4f));
+
+    // 2. Switch single owner to Track (4, 9) PreFx: Rack 6 drops out of keepAliveRacksMask, bit 4 lights,
+    //    and keepAliveMask(4) == (1u << 9) (<= 1 active AFS owner).
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->analogFilter().setTarget(model::AfsTargetKind::Track, 4, 9, true, false);
+    }
+    for (int b = 0; b < 8; ++b)
+        stepLoop();
+    CHECK(e->analogFilter().targetKind() == model::AfsTargetKind::Track);
+    CHECK(e->analogFilter().targetRack() == 4);
+    CHECK(e->analogFilter().track() == 9);
+    CHECK(e->analogFilter().keepAliveRacksMask() == (1u << 4));
+    CHECK(e->analogFilter().keepAliveMask(4) == (1u << 9));
+    CHECK(e->analogFilter().keepAliveMask(6) == 0u);
+    CHECK(oL[kBlockFrames - 1] == Catch::Approx(0.125f + 0.20f).margin(1e-4f));
+
+    // 3. Switch to Master: keepAliveRacksMask() clears completely and MAIN receives inverted return (+0.125f).
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->analogFilter().setTarget(model::AfsTargetKind::Master, 0, -1, true, false);
+    }
+    for (int b = 0; b < 8; ++b)
+        stepLoop();
+    CHECK(e->analogFilter().targetKind() == model::AfsTargetKind::Master);
+    CHECK(e->analogFilter().keepAliveRacksMask() == 0u);
+    CHECK(oL[kBlockFrames - 1] == Catch::Approx(0.125f).margin(1e-4f));
 }
