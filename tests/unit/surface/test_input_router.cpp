@@ -1073,15 +1073,73 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     CHECK(r.shell.inMix);
     CHECK(r.shell.focusSceneIdx == 5);
 
-    // 4. SceneView State 0 -> PAD S -> PAD T -> TrackView; Mute guard blocks TrackView navigation.
+    // 4. SceneView v2 Pad UX:
+    //    - PAD tap -> silent track focus (padsSilent() == true, 0 triggers, stays in home, focusedScene unchanged)
+    //    - HOLD SHIFT + PAD -> auditions track on editScene even with directPads or Slice/Scale mode active
+    //    - Outside SceneView, HOLD SHIFT + PAD remains PauseTrack
+    //    - HOLD TRACK + PAD -> silent select + opens track.menu (openTrackView(editScene, pad))
+    //    - Mute guard blocks TrackView navigation
     r.shell.inMix = false;
     r.shell.inScene = true;
     r.shell.focusSceneIdx = -1;
+    r.shell.selected = 0;
     r.shell.openedTrackViews.clear();
-    r.tap(Control::Pad2); // State 0 -> State 1 (focusedScene = 1), silent
-    CHECK(r.shell.focusSceneIdx == 1);
+    r.router.frame(r.now);
+    CHECK(r.perf.padsSilent());
+    r.tap(Control::Pad2); // silent track focus (pad 1)
+    CHECK(r.shell.selected == 1);
+    CHECK(r.shell.focusSceneIdx == -1);
+    CHECK(r.shell.inScene);
+    CHECK_FALSE(r.shell.inTrack);
+    CHECK(r.shell.openedTrackViews.empty());
     CHECK(r.playedTracks().empty());
-    r.tap(Control::Pad8); // State 1 -> TrackView (1, 7)
+
+    // HOLD SHIFT + PAD in SceneView auditions even when Slice/Scale was active and directPads is enabled.
+    r.shell.focusSceneIdx = 1;
+    r.tap(Control::PadModeScale);
+    REQUIRE(r.router.pads().mode() == PadMode::Scale);
+    r.router.setDirectPads(true);
+    r.press(Control::Shift);
+    CHECK_FALSE(r.perf.padsSilent());
+    CHECK(r.perf.padMode() == PadMode::Play);
+    r.tap(Control::Pad6);
+    CHECK(r.shell.selected == 5);
+    CHECK(r.shell.inScene);
+    CHECK(r.shell.openedTrackViews.empty());
+    r.release(Control::Shift);
+    CHECK(r.perf.padMode() == PadMode::Scale);
+    r.router.setDirectPads(false);
+
+    r.press(Control::Shift);
+    runBlocks(*r.engine, 1);
+    r.tap(Control::Pad8); // auditions track 7 in SceneView
+    CHECK(r.shell.selected == 7);
+    CHECK(r.playedTracks() == std::vector<int> {7});
+    r.release(Control::Shift);
+    r.tap(Control::PadModeScale); // back to Play
+
+    // Outside SceneView, HOLD SHIFT + PAD remains PauseTrack (does not select or trigger NoteSource::Pad on track 3).
+    r.shell.inScene = false;
+    r.shell.inTrack = true;
+    r.shell.selected = 0;
+    r.router.frame(r.now);
+    r.press(Control::Shift);
+    runBlocks(*r.engine, 1);
+    CHECK(r.router.shift());
+    r.tap(Control::Pad4);
+    CHECK(r.shell.selected == 0);
+    CHECK(r.playedTracks().empty());
+    r.release(Control::Shift);
+
+    // Back in SceneView: HOLD TRACK + PAD opens TrackView (editScene = 1, pad = 7) silently.
+    r.shell.inTrack = false;
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = 1;
+    r.press(Control::PadModeTrack);
+    CHECK(r.perf.padsSilent());
+    r.tap(Control::Pad8);
+    r.release(Control::PadModeTrack);
+    CHECK(r.playedTracks().empty());
     CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>> {{1, 7}});
     CHECK(r.shell.inTrack);
 

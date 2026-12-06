@@ -74,14 +74,23 @@ TEST_CASE("surface in the app: chords open the screens, BACK returns to their pa
     CHECK(r.screen() == "track.playback");
 }
 
-TEST_CASE("surface in the app: pads navigate SceneView -> TrackView, select/mute, and REC/MUTE reach status row")
+TEST_CASE("surface in the app: pads select silently, HOLD SCENE/TRACK navigate SceneView -> TrackView, and REC/MUTE reach status row")
 {
     Rig r;
-    // On SceneView State 0 (home), first Pad4 focuses Scene 4 without changing selectedTrack; second Pad4 opens TrackView (R04 > T04).
+    // On SceneView (home), plain Pad4 silently selects Track 4 without changing focusedScene or leaving home.
     r.tap(Control::Pad4);
+    CHECK(r.gui.shell().state().selectedTrack == 4);
+    CHECK(r.gui.shell().state().focusedScene == -1);
+    CHECK(r.screen() == "home");
+    // HOLD SCENE + Pad4 focuses Scene 4; HOLD TRACK + Pad4 opens TrackView (R04 > T04).
+    r.ev(Kind::Press, Control::Scene);
+    r.tap(Control::Pad4);
+    r.ev(Kind::Release, Control::Scene, 0);
     CHECK(r.gui.shell().state().focusedScene == 3);
     CHECK(r.screen() == "home");
+    r.ev(Kind::Press, Control::PadModeTrack);
     r.tap(Control::Pad4);
+    r.ev(Kind::Release, Control::PadModeTrack, 0);
     CHECK(r.screen() == "track.menu");
     CHECK(r.gui.shell().state().selectedTrack == 4);
     r.tap(Control::Pad6); // Inside TrackView, pads select & play normally.
@@ -283,8 +292,11 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     CHECK(engine.engine().switcher().activePatternFor(0, 0) == 1);
     CHECK(engine.engine().switcher().activePatternFor(1, 0) == 1);
 
-    // On SceneView State 1 (focusedScene = 0) -> Hold PATTERN + STEP switches Scene 0 only.
+    // On SceneView State 1 (focusedScene = 0 via HOLD SCENE + Pad1) -> Hold PATTERN + STEP switches Scene 0 only.
+    ev(Kind::Press, Control::Scene);
     tap(Control::Pad1);
+    ev(Kind::Release, Control::Scene, 0);
+
     REQUIRE(gui.shell().state().focusedScene == 0);
     ev(Kind::Press, Control::Pattern);
     tap(Control::Step4); // Pattern 3 for all 16 tracks of scene 0
@@ -294,8 +306,10 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
         CHECK(engine.engine().switcher().activePatternFor(0, t) == 3);
     CHECK(engine.engine().switcher().activePatternFor(1, 0) == 1);
 
-    // In TrackView (selectedTrack = 1) -> Hold PATTERN + STEP switches Track (0, 0) only.
+    // In TrackView (selectedTrack = 1 via HOLD TRACK + Pad1) -> Hold PATTERN + STEP switches Track (0, 0) only.
+    ev(Kind::Press, Control::PadModeTrack);
     tap(Control::Pad1);
+    ev(Kind::Release, Control::PadModeTrack, 0);
     REQUIRE(gui.shell().current().id == "track.menu");
     ev(Kind::Press, Control::Pattern);
     tap(Control::Step6); // Pattern 5 for (0, 0) only
@@ -308,18 +322,50 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 2. SceneView 2-step pad flow: State 0 silent PAD 3 -> State 1 PAD 5 -> TrackView (R03 > T05), BACK -> State 1 -> State 0.
+    // 2. SceneView v2 Pad UX: plain PAD silent focus, SHIFT+PAD audition, HOLD SCENE+PAD focus, HOLD TRACK+PAD -> TrackView.
     drainAudio(1);
     tap(Control::Pad3);
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().selectedTrack == 3);
+    CHECK(gui.shell().state().focusedScene == -1);
+    drainAudio(1);
+    for (const auto& n : engine.engine().router().blockEvents())
+        CHECK(n.kind != engine::notes::NoteKind::On);
+
+    // SHIFT + PAD6 auditions Track 6 in SceneView without leaving home.
+    ev(Kind::Press, Control::Shift);
+    drainAudio(1);
+    tap(Control::Pad6);
+    ev(Kind::Release, Control::Shift, 0);
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().selectedTrack == 6);
+    drainAudio(1);
+    {
+        bool sawPad6 = false;
+        for (const auto& n : engine.engine().router().blockEvents())
+            if (n.kind == engine::notes::NoteKind::On && n.track == 5)
+                sawPad6 = true;
+        CHECK(sawPad6);
+    }
+
+    // HOLD SCENE + PAD3 focuses Scene 3 silently; HOLD TRACK + PAD5 opens TrackView (R03 > T05) silently.
+    ev(Kind::Press, Control::Scene);
+    tap(Control::Pad3);
+    ev(Kind::Release, Control::Scene, 0);
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == 2);
     drainAudio(1);
     for (const auto& n : engine.engine().router().blockEvents())
-        CHECK(n.kind != engine::notes::NoteKind::On); // State 0 focus is silent
+        CHECK(n.kind != engine::notes::NoteKind::On);
 
+    ev(Kind::Press, Control::PadModeTrack);
     tap(Control::Pad5);
+    ev(Kind::Release, Control::PadModeTrack, 0);
     CHECK(gui.shell().current().id == "track.menu");
     CHECK(gui.shell().state().selectedTrack == 5);
+    drainAudio(1);
+    for (const auto& n : engine.engine().router().blockEvents())
+        CHECK(n.kind != engine::notes::NoteKind::On);
 
     // Inside TrackView, pads play audio normally.
     tap(Control::Pad7);
@@ -339,7 +385,10 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == -1);
 
-    // PadMode::Mute in SceneView mutes without navigating to TrackView (active scene is Scene 3 from Pad3 focus above).
+    // PadMode::Mute in SceneView mutes without navigating to TrackView (active scene is Scene 3 via HOLD SCENE + Pad3).
+    ev(Kind::Press, Control::Scene);
+    tap(Control::Pad3);
+    ev(Kind::Release, Control::Scene, 0);
     tap(Control::PadModeMute);
     tap(Control::Pad4);
     CHECK(gui.shell().current().id == "home");
@@ -452,8 +501,10 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     REQUIRE(gui.shell().state().focusedScene == -1);
     REQUIRE(gui.shell().state().scene == 1);
 
-    // 1. Pad5 -> Pad3: focuses Scene 5 (idx 4), updates st.scene while stopped, opens TrackView (R05 > T03).
+    // 1. Hold SCENE + Pad5 -> silent Pad3 -> Hold TRACK + Pad3: focuses Scene 5 (idx 4), opens TrackView (R05 > T03).
+    ev(Kind::Press, Control::Scene);
     tap(Control::Pad5);
+    ev(Kind::Release, Control::Scene, 0);
     frame();
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == 4);
@@ -461,6 +512,13 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     CHECK(bus.project().settings.currentScene == 4);
 
     tap(Control::Pad3);
+    frame();
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().selectedTrack == 3);
+
+    ev(Kind::Press, Control::PadModeTrack);
+    tap(Control::Pad3);
+    ev(Kind::Release, Control::PadModeTrack, 0);
     frame();
     CHECK(gui.shell().current().id == "track.menu");
     CHECK(gui.shell().state().focusedScene == 4);
@@ -520,14 +578,19 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 3. Tap on Scene 9 tile (idx 8) + tap on Track 2 tile: updates focusedScene, st.scene, and TrackView Shared::scene().
-    touchRect(gui::layout::sceneTileRect(9));
+    // 3. Tap on Scene 9 cell + tap on Track 2 tile (select) + second tap (open): updates focusedScene, st.scene, and TrackView Shared::scene().
+    touchRect(gui::layout::sceneV2SceneRect(9));
     frame();
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == 8);
     CHECK(gui.shell().state().scene == 9);
 
-    touchRect(gui::layout::dualTrackTileRect(2));
+    touchRect(gui::layout::sceneV2TrackRect(2));
+    frame();
+    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().state().selectedTrack == 2);
+
+    touchRect(gui::layout::sceneV2TrackRect(2));
     frame();
     CHECK(gui.shell().current().id == "track.menu");
     CHECK(gui.shell().state().focusedScene == 8);
@@ -613,8 +676,10 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     REQUIRE(gui.shell().state().scene == 1);
     REQUIRE(gui.shell().state().activeDeviceCount == 0);
 
-    // Focus Scene 3 (index 2) while playing: must NOT stop audio, must NOT queue scene launch, must keep st.scene == 1.
+    // Focus Scene 3 (index 2) while playing via HOLD SCENE + Pad3: must NOT stop audio, must NOT queue scene launch, must keep st.scene == 1.
+    ev(Kind::Press, Control::Scene);
     tap(Control::Pad3);
+    ev(Kind::Release, Control::Scene, 0);
     drainAudio(4);
     frame();
     CHECK(engine.feed().playing);
@@ -631,8 +696,10 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     CHECK(gui.shell().state().tracks[0].deviceCount == 2);
     CHECK(gui.shell().state().activeDeviceCount == 4);
 
-    // Entering TrackView on Scene 3 while playing keeps audio running on Scene 1 and TrackView on Scene 3.
+    // Entering TrackView on Scene 3 while playing via HOLD TRACK + Pad1 keeps audio running on Scene 1 and TrackView on Scene 3.
+    ev(Kind::Press, Control::PadModeTrack);
     tap(Control::Pad1);
+    ev(Kind::Release, Control::PadModeTrack, 0);
     drainAudio(2);
     frame();
     CHECK(gui.shell().current().id == "track.menu");
