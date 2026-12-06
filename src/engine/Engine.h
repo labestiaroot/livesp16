@@ -151,6 +151,7 @@ struct UiFeed
     float nudgeOffsetMs = 0.0f;             // external sync nudge phase offset in ms (0 when centered or internal)
     std::uint16_t activeScenesMask = 0;
     std::uint16_t activeRacksMask = 0;
+    std::uint16_t sceneTriggeredMask = 0;
     std::uint16_t activeVoices = 0;
     bool dspHigh = false;
     float dspLoad = 0.0f;

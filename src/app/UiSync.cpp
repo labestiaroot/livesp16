@@ -215,6 +215,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         bpm = static_cast<double>(feed->syncBpm);
     st.bpm.format("%.1f", bpm);
     st.playing = feed != nullptr && feed->playing;
+    st.sceneTriggeredMask = feed != nullptr ? feed->sceneTriggeredMask : 0u;
     if (feed != nullptr)
     {
         // BAR : BEAT : STEP of the transport (4/4, 16th steps), 1-based.

@@ -101,6 +101,7 @@ struct UiState
     float masterGain = 1.0f;
     std::array<TrackSummary, base::kTracks> tracks{};
     std::array<RackSummary, base::kRackBuses> racks{};
+    std::uint16_t sceneTriggeredMask = 0;
     int focusedScene = -1;       // -1 = State 0 Global in SceneView; 0..15 = State 1 focused Scene 1..16
     int patternScope = 0;        // 0 = Global, 1 = Scene, 2 = Track
     int activeDeviceCount = 0;
