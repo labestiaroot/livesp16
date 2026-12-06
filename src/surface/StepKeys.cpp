@@ -11,45 +11,57 @@ namespace surface
 {
 namespace
 {
+model::PatternScope resolvePatternScope(const ShellPort& shell) noexcept
+{
+    if (shell.inSceneView())
+        return shell.focusedScene() < 0 ? model::PatternScope::Global : model::PatternScope::Scene;
+    if (shell.inTrackView())
+        return model::PatternScope::Track;
+    return static_cast<model::PatternScope>(std::clamp(shell.patternScope(), 0, 2));
+}
+
 void resolvePatternFocus(const ShellPort& shell, const domain::Performer& perf, model::PatternScope& scope, int& scene,
                          int& track) noexcept
 {
-    scene = perf.currentScene();
+    scope = resolvePatternScope(shell);
+    scene = editScene(shell, perf.currentScene());
     track = shell.selectedTrack();
-    if (shell.inSceneView())
-    {
-        if (shell.focusedScene() < 0)
-            scope = model::PatternScope::Global;
-        else
-        {
-            scope = model::PatternScope::Scene;
-            scene = shell.focusedScene();
-        }
-        return;
-    }
-    if (shell.inTrackView())
-    {
-        scope = model::PatternScope::Track;
-        if (shell.focusedScene() >= 0)
-            scene = shell.focusedScene();
-        return;
-    }
-    scope = static_cast<model::PatternScope>(std::clamp(shell.patternScope(), 0, 2));
-    if (shell.focusedScene() >= 0)
-        scene = shell.focusedScene();
 }
 } // namespace
 
 StepKeys::StepKeys(domain::Performer& perf, ShellPort& shell) noexcept : perf_(perf), shell_(shell) {}
 
+int StepKeys::editPatternFor(int scene, int track) const noexcept
+{
+    if (resolvePatternScope(shell_) == model::PatternScope::Global && scene == perf_.currentScene())
+        return perf_.currentPattern();
+    return perf_.activePatternFor(scene, track);
+}
+
+void StepKeys::releaseHeldStep(int key) noexcept
+{
+    if (key < 1 || key > kKeys)
+        return;
+    const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (key - 1));
+    heldMask_ = static_cast<std::uint16_t>(heldMask_ & ~bit);
+    addedMask_ = static_cast<std::uint16_t>(addedMask_ & ~bit);
+    lockedMask_ = static_cast<std::uint16_t>(lockedMask_ & ~bit);
+    if (heldMask_ == 0)
+        lastHeldStep_ = 0;
+    else if (lastHeldStep_ == key)
+        lastHeldStep_ = std::countr_zero(heldMask_) + 1;
+}
+
 int StepKeys::shownScene() const noexcept
 {
-    return mode_ == KeyMode::ScenePatterns ? chosenScene_ : perf_.currentScene();
+    return mode_ == KeyMode::ScenePatterns ? chosenScene_ : editScene(shell_, perf_.currentScene());
 }
 
 int StepKeys::bars() const noexcept
 {
-    const int length = perf_.patternLength(perf_.currentScene(), perf_.currentPattern());
+    const int scene = editScene(shell_, perf_.currentScene());
+    const int pattern = editPatternFor(scene, shell_.selectedTrack());
+    const int length = perf_.patternLength(scene, pattern);
     return std::clamp((length + kKeys - 1) / kKeys, 1, kBars);
 }
 
@@ -99,7 +111,9 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
 {
     if (key < 1 || key > kKeys)
         return false;
-    const int scene = perf_.currentScene(), pattern = perf_.currentPattern();
+    const int scene = editScene(shell_, perf_.currentScene());
+    const int track = shell_.selectedTrack();
+    const int pattern = editPatternFor(scene, track);
     switch (mode_)
     {
     case KeyMode::Off:
@@ -108,7 +122,6 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
         // unless hold + turn locked it meanwhile.
         const int step = (shownBar() - 1) * kKeys + key - 1;
         const bool inside = step < perf_.patternLength(scene, pattern);
-        const int track = shell_.selectedTrack();
         const bool slice = sliceMode && activeSlice >= 0;
         const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (key - 1));
         if (pressed)
@@ -145,13 +158,7 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
                 else
                     perf_.setStepTrigger(scene, pattern, track, step, false);
             }
-            heldMask_ = static_cast<std::uint16_t>(heldMask_ & ~bit);
-            addedMask_ = static_cast<std::uint16_t>(addedMask_ & ~bit);
-            lockedMask_ = static_cast<std::uint16_t>(lockedMask_ & ~bit);
-            if (heldMask_ == 0)
-                lastHeldStep_ = 0;
-            else if (lastHeldStep_ == key)
-                lastHeldStep_ = std::countr_zero(heldMask_) + 1;
+            releaseHeldStep(key);
         }
         return false; // the shell sees the step keys too (hold + turn = a lock)
     }
@@ -183,7 +190,10 @@ bool StepKeys::barKey(int bar)
     if (bar < 1 || bar > kBars)
         return false;
     if (mode_ == KeyMode::Length)
-        perf_.setPatternLength(perf_.currentScene(), perf_.currentPattern(), bar * kKeys);
+    {
+        const int scene = editScene(shell_, perf_.currentScene());
+        perf_.setPatternLength(scene, editPatternFor(scene, shell_.selectedTrack()), bar * kKeys);
+    }
     else if (mode_ == KeyMode::Off)
         shell_.showBar(std::min(bar, bars()) - 1);
     return true;
@@ -219,8 +229,9 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
         model::PatternScope scope = model::PatternScope::Global;
         int focusScene = curScene, focusTrack = shell_.selectedTrack();
         resolvePatternFocus(shell_, perf_, scope, focusScene, focusTrack);
-        const int activePat =
-            scope == model::PatternScope::Global ? curPattern : perf_.activePatternFor(focusScene, focusTrack);
+        const int activePat = (scope == model::PatternScope::Global && focusScene == curScene)
+                                  ? curPattern
+                                  : perf_.activePatternFor(focusScene, focusTrack);
         const int scopedQueued = perf_.queuedPatternFor(focusScene, focusTrack);
         const int queuedPat = scope == model::PatternScope::Global && pendPattern >= 0 ? pendPattern : scopedQueued;
         const std::uint32_t col = scope == model::PatternScope::Track
@@ -258,12 +269,14 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
     case KeyMode::ScenePatterns:
     {
         const int shown = shownScene();
+        const int shownCurrent = mode_ == KeyMode::Pattern ? editPatternFor(shown, shell_.selectedTrack())
+                                                           : (shown == curScene ? curPattern : -1);
         const auto content = perf_.patternContent(shown);
         for (int q = 0; q < kKeys; ++q)
         {
             const auto i = static_cast<std::size_t>(q);
             rgb[i] = ledColour(perf_.sceneColour(shown));
-            slots[i] = shown == curScene && q == curPattern   ? SlotState::Current
+            slots[i] = q == shownCurrent                          ? SlotState::Current
                        : shown == pendScene && q == pendPattern ? SlotState::Pending
                        : (content >> q & 1u) != 0               ? SlotState::Recorded
                                                                 : SlotState::Empty;
@@ -275,9 +288,11 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
     }
     // Step entry: the shown bar of the selected track (UI-153), its locked steps, the playing step white.
     const int track = shell_.selectedTrack();
-    const int length = perf_.patternLength(curScene, curPattern);
+    const int editSc = editScene(shell_, curScene);
+    const int editPat = editPatternFor(editSc, track);
+    const int length = perf_.patternLength(editSc, editPat);
     const int first = (bar - 1) * kKeys;
-    const std::uint32_t trackRgb = ledColour(perf_.track(curScene, track).colour);
+    const std::uint32_t trackRgb = ledColour(perf_.track(editSc, track).colour);
     std::array<std::uint8_t, kKeys> trig {};
     std::array<std::uint32_t, kKeys> stepRgb {};
     std::uint16_t blinkMask = 0;
@@ -287,9 +302,9 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
         const auto idx = static_cast<std::size_t>(k);
         if (step < length)
         {
-            trig[idx] = static_cast<std::uint8_t>(perf_.stepTrig(curScene, curPattern, track, step));
-            const int sl = perf_.stepSlice(curScene, curPattern, track, step);
-            stepRgb[idx] = sl >= 0 ? ledColour(perf_.sliceColour(curScene, track, sl)) : trackRgb;
+            trig[idx] = static_cast<std::uint8_t>(perf_.stepTrig(editSc, editPat, track, step));
+            const int sl = perf_.stepSlice(editSc, editPat, track, step);
+            stepRgb[idx] = sl >= 0 ? ledColour(perf_.sliceColour(editSc, track, sl)) : trackRgb;
             if (sliceMode && activeSlice >= 0 && trig[idx] != 0 && sl == activeSlice)
                 blinkMask = static_cast<std::uint16_t>(blinkMask | (1u << k));
         }
@@ -299,7 +314,7 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
     const std::uint16_t locked =
         sliceMode || first >= length
             ? std::uint16_t {0}
-            : static_cast<std::uint16_t>(perf_.lockedSteps(curScene, curPattern, track) >> first &
+            : static_cast<std::uint16_t>(perf_.lockedSteps(editSc, editPat, track) >> first &
                                          ((std::uint64_t {1} << std::min(kKeys, length - first)) - 1));
     const int play = playingBar == bar ? playStep % kKeys + 1 : 0;
     sequenceStepLamps(trig, locked, stepRgb, blinkMask, play, f);

@@ -45,12 +45,12 @@ void PadModes::post()
 
 bool PadModes::selectedIsNoteTrack() const noexcept
 {
-    return perf_.track(perf_.currentScene(), shell_.selectedTrack()).noteTrack;
+    return perf_.track(editScene(shell_, perf_.currentScene()), shell_.selectedTrack()).noteTrack;
 }
 
 void PadModes::clampSelectedSlice() noexcept
 {
-    const int maxSlice = std::max(0, perf_.sliceCount(perf_.currentScene(), shell_.selectedTrack()) - 1);
+    const int maxSlice = std::max(0, perf_.sliceCount(editScene(shell_, perf_.currentScene()), shell_.selectedTrack()) - 1);
     selectedSlice_ = std::clamp(selectedSlice_, 0, maxSlice);
 }
 
@@ -58,7 +58,7 @@ int PadModes::selectedSlice() const noexcept
 {
     if (selectedIsNoteTrack())
         return -1;
-    const int n = perf_.sliceCount(perf_.currentScene(), shell_.selectedTrack());
+    const int n = perf_.sliceCount(editScene(shell_, perf_.currentScene()), shell_.selectedTrack());
     if (n <= 0)
         return -1;
     return std::clamp(selectedSlice_, 0, n - 1);
@@ -70,7 +70,7 @@ int PadModes::activeSlice() const noexcept
         return -1;
     if (mode_ == PadMode::Slice && heldSliceMask_ != 0 && activeSlicePad_ >= 0)
     {
-        const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), activeSlicePad_);
+        const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), activeSlicePad_);
         if (sl >= 0)
             return sl;
     }
@@ -273,9 +273,9 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
         if (perf_.padPress(pad, velocity) > 0)
             hit(pad, pad, nowMs);
         break;
-    case PadMode::Mute: perf_.toggleMute(perf_.currentScene(), pad); break;
+    case PadMode::Mute: perf_.toggleMute(editScene(shell_, perf_.currentScene()), pad); break;
     case PadMode::Slice:
-        if (const int sl = perf_.sliceForPad(perf_.currentScene(), shell_.selectedTrack(), pad); sl >= 0)
+        if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad); sl >= 0)
         {
             selectedSlice_ = sl;
             heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
@@ -297,7 +297,7 @@ void PadModes::solo(int pad, double nowMs)
     soloUsed_ = true;
     if (heldMode_ == PadMode::Mute)
         heldMode_ = PadMode::Play; // OVER 1sec: the held key no longer switches the mode
-    perf_.toggleSolo(perf_.currentScene(), pad);
+    perf_.toggleSolo(editScene(shell_, perf_.currentScene()), pad);
 }
 
 void PadModes::muteOthers(int pad, double nowMs)
@@ -309,7 +309,7 @@ void PadModes::muteOthers(int pad, double nowMs)
         if (heldMode_ == PadMode::Mute)
             heldMode_ = PadMode::Play;
     }
-    perf_.muteOthers(perf_.currentScene(), pad);
+    perf_.muteOthers(editScene(shell_, perf_.currentScene()), pad);
 }
 
 void PadModes::pause(int pad, int velocity, double nowMs)

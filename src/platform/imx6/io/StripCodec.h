@@ -28,7 +28,7 @@ constexpr StripSample decodeStripFrame(const std::uint8_t* f) noexcept
 
 struct StripConfig
 {
-    int releaseFrames = 2;    // consecutive contact=false frames required to emit release
+    int releaseFrames = 1;    // /dev/cdc_spi2.0 AD7147 driver is event-driven and emits a single contact=false frame on lift
     int edgeGlitchDelta = 24; // single-frame jump to 0 or 127 of >= delta is held 1 frame to reject lift spikes
 };
 
