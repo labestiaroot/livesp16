@@ -41,7 +41,7 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     m.playing = t == domain::TransportState::Playing;
     m.paused = t == domain::TransportState::Paused;
     const auto km = steps_.mode();
-    m.sceneMode = sceneHeld_ || shell_.inSceneView() || km == KeyMode::Scene || km == KeyMode::ScenePatterns;
+    m.sceneMode = sceneHeld_ || shell_.inSceneView();
     m.patternMode = patternHeld_ || km == KeyMode::Pattern || km == KeyMode::Length;
     m.hold = perf_.stripHold();
     m.stripMode = static_cast<StripMode>(std::clamp(perf_.stripMode(), 0, static_cast<int>(StripMode::Scratch)));
@@ -121,12 +121,7 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
         }
     }
     else if (shell_.inSceneView() && ! pads_.trackHeld() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
-    {
-        if (shell_.focusedScene() < 0)
-            paintScenePads(-1);
-        else
-            paintTrackPads(shell_.focusedScene());
-    }
+        paintTrackPads(editScene(shell_, scene));
     else
     {
         const bool anySolo = perf_.anySolo(scene);

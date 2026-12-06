@@ -54,7 +54,7 @@ void StepKeys::releaseHeldStep(int key) noexcept
 
 int StepKeys::shownScene() const noexcept
 {
-    return mode_ == KeyMode::ScenePatterns ? chosenScene_ : editScene(shell_, perf_.currentScene());
+    return editScene(shell_, perf_.currentScene());
 }
 
 int StepKeys::bars() const noexcept
@@ -81,12 +81,6 @@ void StepKeys::selectScopedPattern(int pattern0)
     int scene = 0, track = 0;
     resolvePatternFocus(shell_, perf_, scope, scene, track);
     perf_.requestScopedPattern(scope, scene, track, pattern0);
-}
-
-void StepKeys::sceneKey(bool pressed)
-{
-    if (pressed)
-        mode_ = mode_ == KeyMode::Scene || mode_ == KeyMode::ScenePatterns ? KeyMode::Off : KeyMode::Scene;
 }
 
 void StepKeys::patternKey(bool pressed, bool shift)
@@ -166,17 +160,6 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
         if (pressed)
             select(scene, key - 1);
         return true;
-    case KeyMode::Scene:
-        if (pressed)
-        {
-            chosenScene_ = key - 1; // stage 2: the keys show that scene's patterns
-            mode_ = KeyMode::ScenePatterns;
-        }
-        return true;
-    case KeyMode::ScenePatterns:
-        if (pressed)
-            select(chosenScene_, key - 1);
-        return true;
     case KeyMode::Length:
         if (pressed)
             perf_.setPatternLength(scene, pattern, (bars() - 1) * kKeys + key);
@@ -253,24 +236,10 @@ void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing,
     switch (mode_)
     {
     case KeyMode::Length: lengthModeLamps(bars(), f); return;
-    case KeyMode::Scene:
-        for (int s = 0; s < kKeys; ++s)
-        {
-            const auto i = static_cast<std::size_t>(s);
-            rgb[i] = ledColour(perf_.sceneColour(s));
-            slots[i] = s == curScene                ? SlotState::Current
-                       : s == pendScene             ? SlotState::Pending
-                       : perf_.sceneHasContent(s) ? SlotState::Recorded
-                                                    : SlotState::Empty;
-        }
-        slotStepLamps(slots, rgb, f);
-        return;
     case KeyMode::Pattern:
-    case KeyMode::ScenePatterns:
     {
         const int shown = shownScene();
-        const int shownCurrent = mode_ == KeyMode::Pattern ? editPatternFor(shown, shell_.selectedTrack())
-                                                           : (shown == curScene ? curPattern : -1);
+        const int shownCurrent = editPatternFor(shown, shell_.selectedTrack());
         const auto content = perf_.patternContent(shown);
         for (int q = 0; q < kKeys; ++q)
         {

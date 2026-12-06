@@ -109,6 +109,7 @@ private:
     SurfaceOptions options_ {};
     bool shift_ = false;
     bool direct_ = false;
+    bool sceneViewPlayOverride_ = false;
     bool sceneHeld_ = false;
     bool sceneStepUsed_ = false;
     int sceneJumpScene_ = -1;

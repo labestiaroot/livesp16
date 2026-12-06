@@ -318,4 +318,13 @@ void PadModes::pause(int pad, int velocity, double nowMs)
     sync();
     perf_.padPress(pad, velocity); // with SHIFT held the engine pauses that track (A p.89); the release pairs it
 }
+
+void PadModes::audition(int pad, int velocity, double nowMs)
+{
+    if (pad < 0 || pad >= base::kPads)
+        return;
+    select(pad);
+    if (perf_.padPress(pad, velocity) > 0)
+        hit(pad, pad, nowMs);
+}
 } // namespace surface
