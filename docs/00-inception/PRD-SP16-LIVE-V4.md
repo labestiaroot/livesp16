@@ -1,9 +1,11 @@
-# Product Requirements Document (PRD): `SP16:LIVE` v4.4 — Two-Layer OS, `SceneView` `4×4|4×4`, Sealed 3-Modifier Matrix & Studio `DeviceChain`
+# Product Requirements Document (PRD): `SP16:LIVE 0.0.1` (`0.0.1-dev`) — Historical Draft 4 (`V4`) Two-Layer OS, `SceneView` `4×4|4×4`, Sealed 3-Modifier Matrix & Studio `DeviceChain`
 
-> **Document ID:** `PRD-SP16-LIVE-V4` · **Version:** `4.4.0` · **Wave:** `Wave 0 (Inception & Spec-First — PR-TWL-00 / v4.4 Sync)`
-> **Product:** `SP16:LIVE` (`projects/livesp16/`, App ID `org.livesp16.app`, `AGPL-3.0-only`, Pure C++20, **`0% JUCE`**)
+> **Document ID:** `PRD-SP16-LIVE-V4` · **Status:** `Historical Draft 4 Spec for SP16:LIVE 0.0.1 (0.0.1-dev) — Superseded for the concurrent engine by` [`ADR-TWL-05`](./ADR-TWL-05-multi-rack-concurrent-engine.md) & [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md)
+> **Draft Revision Note:** `V4`/`V5` in filenames and Document IDs (`PRD-SP16-LIVE-V4`, `PRD-SP16-LIVE-V5-MULTIRACK`, `ADR-TWL-05`) are historical **specification draft revisions**, NOT product release numbers (`SP16:LIVE 0.0.1` / `0.0.1-dev`).
+> **Authoritative 2-Plane `1,016,612 KiB` DDR3 RAM Budget:** See [`ADR-TWL-05` §7.1](./ADR-TWL-05-multi-rack-concurrent-engine.md#71-two-plane-target-memory--cpu-budget-imx6quad-1016612-kib-ddr3-0-swap) and [`PRD-SP16-LIVE-V5-MULTIRACK.md` §6](./PRD-SP16-LIVE-V5-MULTIRACK.md#6-real-time-slas-two-plane-memory--hardware-budgets) (Plane A synthetic `S2` `< 120–150 MB` RSS; Plane B operational `<= 700–720 MB` RSS with `SamplePool::defaultLimitBytes()` = `512 MB` + `64 MB` LRU + `DevicePool`/CLAP `64–128 MB`).
+> **Product:** `SP16:LIVE 0.0.1` (`projects/livesp16/`, App ID `org.livesp16.app`, `AGPL-3.0-only`, Pure C++20, **`0% JUCE`**)
 > **Dual-Track Branching:** `main` (`nightly` = classic BASE) · `two-layer` (`nightly-twl` = Two-Layer `PR-TWL-01`, `PR-TWL-02`, `PR-TWL-03`, `PR-TWL-03B`, `PR-TWL-04`+)
-> **Hardware Target:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad` `MCIMX6Q5EYM10AD`, `4× Cortex-A9 @ 996 MHz`, `VFPv3-D32 + NEON`, `1 GiB DDR3`, `0` swap, `Linux 3.0.101-2790-gc248ed7 #4 SMP PREEMPT`, `armel softfp <= GLIBC_2.13`)
+> **Hardware Target:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad` `MCIMX6Q5EYM10AD`, `4× Cortex-A9 @ 996 MHz`, `VFPv3-D32 + NEON`, `1 GiB DDR3` / `1,016,612 KiB`, `0` swap, `Linux 3.0.101-2790-gc248ed7 #4 SMP PREEMPT`, `armel softfp <= GLIBC_2.13`)
 > **Clean-Room & Safety Policy:** `INV-FW-03` (zero dm-crypt key names/bytes, zero RFC 1918 IPs, zero host paths) · `sp16_safety_preflight` mandatory gate
 
 ---
