@@ -267,7 +267,7 @@ void Ribbon::stopRepeats() noexcept
 {
     if (mode_ == Mode::Repeat && effectivePosition() >= 0)
     {
-        stoppedRepeats_ = repeatTargets();
+        stoppedRepeats_ = 0xFFFFu;
         repeatActive_ = false;
     }
     deferred_ = 0;

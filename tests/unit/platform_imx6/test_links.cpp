@@ -278,8 +278,7 @@ TEST_CASE("imx6 links: the strip link turns CDC frames into strip events")
     const std::uint8_t touch[4] = {static_cast<std::uint8_t>(0x7f - 33), 0x80, 0, 0};
     const std::uint8_t lift[4] = {0x7f, 0x00, 0, 0};
     REQUIRE(::write(pair.test, touch, 4) == 4);
-    REQUIRE(::write(pair.test, lift, 4) == 4);
-    REQUIRE(::write(pair.test, lift, 4) == 4); // 2nd lift frame satisfies StripConfig::releaseFrames = 2
+    REQUIRE(::write(pair.test, lift, 4) == 4); // single lift frame satisfies default StripConfig::releaseFrames = 1
     std::vector<hal::StripEvent> events;
     REQUIRE(waitFor([&] {
         hal::StripEvent e;

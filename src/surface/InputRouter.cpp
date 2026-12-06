@@ -147,7 +147,6 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     case ChordAction::SafeEject:
         usbStopDownMs_ = nowMs;
         ejected_ = false;
-        shell_.forward(e, nowMs);
         return true;
     case ChordAction::Shell: shell_.forward(e, nowMs); return true;
     }
@@ -337,7 +336,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             bootmenuExitDownMs_ = -1;
             bootmenuExited_ = false;
         }
-        break;
+        return;
     default: break;
     }
     shell_.forward(e, nowMs);
