@@ -120,9 +120,10 @@ struct Ctx
     {
         if (! p)
             return;
-        const auto v = std::clamp(*p, lo, hi);
-        if (v != *p)
-            approx(path, "int " + std::to_string(*p), std::to_string(v),
+        const std::int64_t raw = p.value_or(0);
+        const auto v = std::clamp(raw, lo, hi);
+        if (v != raw)
+            approx(path, "int " + std::to_string(raw), std::to_string(v),
                    "clamped to " + std::to_string(lo) + "…" + std::to_string(hi), e);
         out = static_cast<T>(v);
     }
@@ -135,11 +136,12 @@ struct Ctx
     {
         if (! p)
             return;
-        const auto v = finiteClamp(*p, lo, hi, out);
-        if (! std::isfinite(*p))
-            approx(path, "double " + fmt(*p), fmt(v), "non-finite value replaced with default", e);
-        else if (v != *p)
-            approx(path, "double " + fmt(*p), fmt(v), "clamped to " + fmt(lo) + "…" + fmt(hi), e);
+        const double raw = p.value_or(out);
+        const auto v = finiteClamp(raw, lo, hi, out);
+        if (! std::isfinite(raw))
+            approx(path, "double " + fmt(raw), fmt(v), "non-finite value replaced with default", e);
+        else if (v != raw)
+            approx(path, "double " + fmt(raw), fmt(v), "clamped to " + fmt(lo) + "…" + fmt(hi), e);
         out = v;
     }
     template <typename E, std::size_t N>
@@ -239,11 +241,12 @@ void mapEffect(Ctx& c, const ir::Effect& in, model::EffectSlot& out, const std::
                     c.lost(knob, describe(pair), "expected [name, value]", Ob);
                     continue;
                 }
-                const double clamped = finiteClamp(*v, 0.0, 1.0, out.params[k]);
-                if (! std::isfinite(*v))
-                    c.approx(knob, "double " + fmt(*v), fmt(clamped), "non-finite value replaced with default", Ob);
-                else if (clamped != *v)
-                    c.approx(knob, "double " + fmt(*v), fmt(clamped), "clamped to 0…1", Ob);
+                const double raw = v.value_or(out.params[k]);
+                const double clamped = finiteClamp(raw, 0.0, 1.0, out.params[k]);
+                if (! std::isfinite(raw))
+                    c.approx(knob, "double " + fmt(raw), fmt(clamped), "non-finite value replaced with default", Ob);
+                else if (clamped != raw)
+                    c.approx(knob, "double " + fmt(raw), fmt(clamped), "clamped to 0…1", Ob);
                 out.params[k] = clamped;
                 if (pair.a[0].t != Var::T::String || pair.a[0].s != "None")
                     c.info(knob, describe(pair.a[0]), "", "parameter name not used (kept in the source)", Ob);
@@ -473,27 +476,30 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
         const auto ep = path + kArrow + "AmpEnvelopeData.";
         if (e->attack)
         {
-            if (! std::isfinite(*e->attack))
-                c.approx(ep + "attackNorm", "double " + fmt(*e->attack), fmt(out.ampEnv.attack),
+            const double raw = e->attack.value_or(out.ampEnv.attack);
+            if (! std::isfinite(raw))
+                c.approx(ep + "attackNorm", "double " + fmt(raw), fmt(out.ampEnv.attack),
                          "non-finite value replaced with default", Ob);
             else
-                out.ampEnv.attack = envIndex(*e->attack, false) / 127.0;
+                out.ampEnv.attack = envIndex(raw, false) / 127.0;
         }
         if (e->hold)
         {
-            if (! std::isfinite(*e->hold))
-                c.approx(ep + "holdNorm", "double " + fmt(*e->hold), fmt(out.ampEnv.hold),
+            const double raw = e->hold.value_or(out.ampEnv.hold);
+            if (! std::isfinite(raw))
+                c.approx(ep + "holdNorm", "double " + fmt(raw), fmt(out.ampEnv.hold),
                          "non-finite value replaced with default", Ob);
             else
-                out.ampEnv.hold = envIndex(*e->hold, true) / 128.0;
+                out.ampEnv.hold = envIndex(raw, true) / 128.0;
         }
         if (e->release)
         {
-            if (! std::isfinite(*e->release))
-                c.approx(ep + "releaseNorm", "double " + fmt(*e->release), fmt(out.ampEnv.release),
+            const double raw = e->release.value_or(out.ampEnv.release);
+            if (! std::isfinite(raw))
+                c.approx(ep + "releaseNorm", "double " + fmt(raw), fmt(out.ampEnv.release),
                          "non-finite value replaced with default", Ob);
             else
-                out.ampEnv.release = envIndex(*e->release, true) / 128.0;
+                out.ampEnv.release = envIndex(raw, true) / 128.0;
         }
         const auto p = ep;
         c.integer(e->volume, out.ampEnv.volume, 0, 127, p + "volumeIndex", Ob);
@@ -1021,8 +1027,8 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
                         sec.pattern = std::clamp(r.pattern(), 0, base::kPatterns - 1);
                         sec.repeats = std::clamp(r.repeats(), 1, 99);
                         if (const float bpm = r.fixedBpm(); ! std::isfinite(bpm))
-                            c.approx("Arrangement.Sections[" + std::to_string(i + 1) + "].bpm", fmt(bpm), "default",
-                                     "non-finite BPM ignored", Fw);
+                            c.approx("Arrangement.Sections[" + std::to_string(i + 1) + "].bpm",
+                                     fmt(static_cast<double>(bpm)), "default", "non-finite BPM ignored", Fw);
                         else if (bpm > 0.0f)
                             sec.bpm = finiteClamp(static_cast<double>(bpm), tempo.minValue, tempo.maxValue,
                                                   p.settings.tempo);
@@ -1106,9 +1112,10 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
             sc.name = *isc->props.name;
         if (isc->props.bpm)
         {
-            if (! std::isfinite(*isc->props.bpm))
-                c.approx(where + ".bpm", "double " + fmt(*isc->props.bpm), "default", "non-finite BPM ignored", Doc);
-            else if (*isc->props.bpm > 0.0)
+            const double rawBpm = isc->props.bpm.value_or(0.0);
+            if (! std::isfinite(rawBpm))
+                c.approx(where + ".bpm", "double " + fmt(rawBpm), "default", "non-finite BPM ignored", Doc);
+            else if (rawBpm > 0.0)
             {
                 const auto& tempo = params::spec(params::ParamId::ProjectTempo);
                 double bpm = 120.0;
