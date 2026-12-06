@@ -7,6 +7,7 @@
 #include "app/UiSync.h"
 
 #include "domain/SceneOps.h"
+#include "dsp/GainLaw.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "gui/core/Shell.h"
@@ -331,7 +332,7 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK(st.tracks[1].typeBadge == "THRU");
     CHECK_FALSE(st.tracks[1].missing);
     CHECK(st.racks[0].name.view() == "DRUMS");
-    CHECK(st.racks[0].assignedTrackCount == 1);
+    CHECK(st.racks[0].assignedTrackCount == 16);
     CHECK(st.racks[0].hasContent); // assigned track + rack name
     CHECK(st.racks[1].name.view().empty());
     CHECK_FALSE(domain::scenes::hasContent(bus.project(), 1));
@@ -357,7 +358,7 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK(st.bpm.view() == "132.5");
     CHECK(st.playing);
     CHECK(st.position.view() == "001:02:02");
-    CHECK(st.racks[0].levelDb == Catch::Approx(20.0f * std::log10(0.5f)).margin(0.01f));
+    CHECK(st.racks[0].levelDb == Catch::Approx(20.0f * std::log10(0.5f * dsp::GainLaw::gain(100))).margin(0.01f));
 
     // 3. Keeps s.loading >= 0 -> s.hasContent == true accurate even on cache hit.
     st.tracks[0].loading = 0.25f;
@@ -609,4 +610,39 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
     nowMs += 300.0;
     CHECK_FALSE(gui.frame(surface, nowMs));
     CHECK(gui.idle());
+}
+
+TEST_CASE("BUG2: fillUiState scales rackBus levelDb/peakDb by GainLaw::gain(volume) and drops to -120 dB on mute or volume 0",
+          "[app][uisync][bug2]")
+{
+    auto proj = model::newProject();
+    // Scene 0: Track 0 -> Rack 0 (legacy -1 also resolves to Rack 0), Track 1 -> Rack 2, Track 2 -> Rack 3.
+    proj->scenes[0].tracks[0].rackBus = -1;
+    proj->scenes[0].tracks[1].rackBus = 2;
+    proj->scenes[0].tracks[2].rackBus = 3;
+    proj->scenes[0].rackBuses[0].volume = 50;  // GainLaw::gain(50) = 0.25 (-12.04 dB)
+    proj->scenes[0].rackBuses[0].mute = false;
+    proj->scenes[0].rackBuses[2].volume = 100;
+    proj->scenes[0].rackBuses[2].mute = true;  // muted -> -120.0f
+    proj->scenes[0].rackBuses[3].volume = 0;   // volume 0 -> -120.0f
+    proj->scenes[0].rackBuses[3].mute = false;
+
+    engine::UiFeed feed {};
+    feed.scene = 0;
+    feed.pattern = 0;
+    feed.playing = true;
+    feed.peak[0][0] = 0.8f; // Rack 0
+    feed.peak[1][1] = 0.8f; // Rack 2
+    feed.peak[2][0] = 0.8f; // Rack 3
+
+    gui::UiState st;
+    app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
+
+    const float expected0 = 20.0f * std::log10(0.8f * dsp::GainLaw::gain(50));
+    CHECK(st.racks[0].levelDb == Catch::Approx(expected0).margin(0.01f));
+    CHECK(st.racks[0].peakDb == Catch::Approx(expected0).margin(0.01f));
+    CHECK(st.racks[2].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[2].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[3].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[3].peakDb == Catch::Approx(-120.0f));
 }

@@ -7,6 +7,7 @@
 #include "dsp/SampleBuffer.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
+#include "engine/scene/SceneImage.h"
 #include "fx/EffectRegistry.h"
 #include "fx/EffectRegistryOrder.h"
 #include "model/Pattern.h"
@@ -993,4 +994,83 @@ TEST_CASE("engine.s0_fast_idle: stopped empty engine sleeps cleanly for 128 bloc
 #if APP_RT_CHECKS
     CHECK(base::rt::violationCount() == 0);
 #endif
+}
+
+TEST_CASE("BUG1+A1: Engine::activateScene(1) runs mixer_.setScene(1, 0) so muting Scene 1 silences Scene 1 audio",
+          "[engine][scene][bug1][a1]")
+{
+    auto e = makeEngine();
+    engine::bridge::EngineBridge bridge(*e);
+
+    auto renderLinePeak = [&](int blocks) {
+        std::array<float, kBlockFrames> inL {}, inR {};
+        inL.fill(0.25f);
+        inR.fill(0.25f);
+        std::array<const float*, 2> in {inL.data(), inR.data()};
+        std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(kBlockFrames));
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        float lastPeak = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            AudioIO io;
+            io.in = in.data();
+            io.numIn = 2;
+            io.out = out.data();
+            io.numOut = Engine::kOutputs;
+            io.frames = kBlockFrames;
+            base::rt::ScopedRealtimeThread rt;
+            e->process(io);
+            lastPeak = 0.0f;
+            for (float v : bufs[0])
+                lastPeak = std::max(lastPeak, std::abs(v));
+        }
+        return lastPeak;
+    };
+
+    model::Project proj {};
+    proj.scenes[0].tracks[0].type = model::TrackType::Thru;
+    proj.scenes[0].tracks[0].inputSource = model::input::kCodeLine;
+    proj.scenes[0].tracks[0].mute = false;
+
+    proj.scenes[1].tracks[0].type = model::TrackType::Thru;
+    proj.scenes[1].tracks[0].inputSource = model::input::kCodeLine;
+    proj.scenes[1].tracks[0].mute = true; // Scene 1 Track 0 muted while Scene 0 Track 0 is unmuted
+
+    for (int s : {0, 1})
+    {
+        const auto im = engine::scene::buildSceneImage(proj, s, e->fx());
+        base::rt::ScopedRealtimeThread rt;
+        e->installScene(*im);
+    }
+
+    // Scene 0 active: unmuted audio passes.
+    REQUIRE(e->currentScene() == 0);
+    CHECK((e->mixer().audibleMask() & 1u) != 0u);
+    CHECK(renderLinePeak(6) > 0.1f);
+
+    // Switch to Scene 1 via EngineBridge -> activateScene(1) -> mixer_.setScene(1, 0) mutes Scene 1 audio.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 1, 0}));
+    const float scene1MutedPeak = renderLinePeak(6);
+    REQUIRE(e->currentScene() == 1);
+    CHECK((e->mixer().audibleMask() & 1u) == 0u);
+    CHECK(scene1MutedPeak == 0.0f);
+
+    // Switch back to Scene 0 -> audio resumes; then unmute Scene 1 and switch to Scene 1 -> audio plays.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 0, 0}));
+    CHECK(renderLinePeak(6) > 0.1f);
+    REQUIRE(e->currentScene() == 0);
+
+    proj.scenes[1].tracks[0].mute = false;
+    {
+        const auto im1 = engine::scene::buildSceneImage(proj, 1, e->fx());
+        base::rt::ScopedRealtimeThread rt;
+        e->installScene(*im1);
+    }
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 1, 0}));
+    const float scene1UnmutedPeak = renderLinePeak(6);
+    REQUIRE(e->currentScene() == 1);
+    CHECK((e->mixer().audibleMask() & 1u) != 0u);
+    CHECK(scene1UnmutedPeak > 0.1f);
 }

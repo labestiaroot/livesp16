@@ -83,4 +83,10 @@ public:
     virtual void cyclePatternScope() {}
     virtual void openMixerOrToggleLayer() {}
 };
+
+inline int editScene(const ShellPort& shell, int fallbackScene) noexcept
+{
+    const int f = shell.focusedScene();
+    return f >= 0 ? f : fallbackScene;
+}
 } // namespace surface

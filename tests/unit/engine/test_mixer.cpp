@@ -656,7 +656,7 @@ TEST_CASE("mixer.two_layer.scene_image_wiring: SceneImage wires rackBus, rackBus
     e->installScene(*im);
     CHECK(e->mixer().trackRackBus(2, 0) == 3);
     CHECK(e->mixer().trackRackBus(2, 1) == 3);
-    CHECK(e->mixer().trackRackBus(2, 2) == -1);
+    CHECK(e->mixer().trackRackBus(2, 2) == 2);
     CHECK(e->mixer().rackBus(2, 3) == im->rackBuses[3]);
     CHECK(e->switcher().activePatternFor(2, 0) == 9);
     CHECK(e->switcher().activePatternFor(2, 1) == 12);
@@ -707,4 +707,75 @@ TEST_CASE("mixer.two_layer.nan_containment: NaN and Inf injected in a Track keep
     }
     // Clean tracks (Track 1 = 0.25 + Track 2 = 0.125) still pass through mainBus cleanly on non-NaN frames.
     CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.375f).margin(1e-5f));
+}
+
+TEST_CASE("BUG2: Engine routes legacy track (rackBus == -1) in Scene s through scenes[s].rackBuses[s]",
+          "[mixer][twl][bug2]")
+{
+    auto e = std::make_unique<engine::Engine>();
+    e->prepare(engine::EngineConfig {});
+
+    auto renderLinePeak = [&](int blocks) {
+        std::array<float, kN> inL {}, inR {};
+        inL.fill(0.25f);
+        inR.fill(0.25f);
+        std::array<const float*, 2> in {inL.data(), inR.data()};
+        std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(kN));
+        std::array<float*, engine::Engine::kOutputs> out {};
+        for (int c = 0; c < engine::Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        float lastPeak = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            engine::AudioIO io;
+            io.in = in.data();
+            io.numIn = 2;
+            io.out = out.data();
+            io.numOut = engine::Engine::kOutputs;
+            io.frames = kN;
+            base::rt::ScopedRealtimeThread rt;
+            e->process(io);
+            lastPeak = 0.0f;
+            for (float v : bufs[0])
+                lastPeak = std::max(lastPeak, std::abs(v));
+        }
+        return lastPeak;
+    };
+
+    model::Project proj {};
+    auto& sc2 = proj.scenes[2];
+    sc2.tracks[0].type = model::TrackType::Thru;
+    sc2.tracks[0].inputSource = model::input::kCodeLine;
+    sc2.tracks[0].rackBus = -1; // legacy sentinel
+    sc2.rackBuses[2].volume = 100;
+    sc2.rackBuses[2].mute = false;
+
+    auto installScene2 = [&]() {
+        const auto im = engine::scene::buildSceneImage(proj, 2, e->fx());
+        base::rt::ScopedRealtimeThread rt;
+        e->installScene(*im);
+    };
+
+    installScene2();
+    e->switcher().request(2, 0);
+    const float audiblePeak = renderLinePeak(6);
+    REQUIRE(e->currentScene() == 2);
+    CHECK(e->mixer().trackRackBus(2, 0) == 2);
+    CHECK(audiblePeak > 0.1f);
+
+    // Muting rackBuses[2] silences the legacy (-1) track in Scene 2.
+    sc2.rackBuses[2].mute = true;
+    installScene2();
+    CHECK(renderLinePeak(6) == 0.0f);
+
+    // Unmuting and setting rackBuses[2].volume = 0 also silences the legacy (-1) track in Scene 2.
+    sc2.rackBuses[2].mute = false;
+    sc2.rackBuses[2].volume = 0;
+    installScene2();
+    CHECK(renderLinePeak(6) == 0.0f);
+
+    // Restoring rackBuses[2].volume = 100 brings audio back.
+    sc2.rackBuses[2].volume = 100;
+    installScene2();
+    CHECK(renderLinePeak(6) > 0.1f);
 }

@@ -46,6 +46,8 @@ public:
     void setPatternHeld(bool held) noexcept { patternDown_ = held; }
     void padWhilePatternHeld() noexcept { patternUsed_ = true; }
     void selectScopedPattern(int pattern0);
+    int editPatternFor(int scene, int track) const noexcept;
+    void releaseHeldStep(int key) noexcept;
     // A step key (1–16) press / release; true = the surface took it (a mode is on: nothing else may act on it).
     bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1);
     // A BAR key (1–4) press; true = taken.

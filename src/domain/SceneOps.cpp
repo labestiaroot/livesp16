@@ -346,13 +346,31 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
     return changed;
 }
 
-void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, const Track& srcTrack,
-                     bool srcOwnsAfs, std::uint8_t srcTrackPattern, const std::vector<Column>* srcColumns,
-                     int dstScene, int dstTrack, bool withSequence)
+void remapTrackRackBus(Track& tr, int srcScene, int dstScene) noexcept
+{
+    if (srcScene >= 0 && dstScene >= 0 && dstScene < base::kRackBuses && tr.rackBus == srcScene)
+        tr.rackBus = static_cast<std::int8_t>(dstScene);
+}
+
+void remapSceneForSlot(Scene& sc, int srcScene, int dstScene) noexcept
+{
+    for (int t = 0; t < base::kTracks; ++t)
+        remapTrackRackBus(sc.tracks[at(t)], srcScene, dstScene);
+    if (srcScene != dstScene && srcScene >= 0 && srcScene < base::kRackBuses && dstScene >= 0 &&
+        dstScene < base::kRackBuses)
+    {
+        std::swap(sc.rackBuses[at(srcScene)], sc.rackBuses[at(dstScene)]);
+    }
+}
+
+void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, int srcScene,
+                     const Track& srcTrack, bool srcOwnsAfs, std::uint8_t srcTrackPattern,
+                     const std::vector<Column>* srcColumns, int dstScene, int dstTrack, bool withSequence)
 {
     const auto& dstSceneObj = p.scenes[at(dstScene)];
     const auto& old = dstSceneObj.tracks[at(dstTrack)];
     auto next = std::make_unique<Track>(srcTrack);
+    remapTrackRackBus(*next, srcScene, dstScene);
     if (! withSequence)
         next->motion = old.motion; // the lanes belong to the patterns: without them they stay
     sanitizeTrackSidechainsAgainst(dstSceneObj, *next, dstTrack);
@@ -461,6 +479,8 @@ void Clipboard::clear()
     track_.reset();
     columns_.clear();
     motion_.clear();
+    sceneSource_ = -1;
+    trackScene_ = -1;
     trackPattern_ = 0;
     trackOwnsAfs_ = false;
 }
@@ -471,6 +491,7 @@ bool Clipboard::copyScene(const Project& p, int scene)
         return false;
     clear();
     scene_ = std::make_unique<Scene>(p.scenes[at(scene)]);
+    sceneSource_ = scene;
     kind_ = Kind::Scene;
     return true;
 }
@@ -511,6 +532,7 @@ bool Clipboard::copyTrack(const Project& p, int scene, int track, bool withSeque
         return false;
     clear();
     track_ = std::make_unique<Track>(p.scenes[at(scene)].tracks[at(track)]);
+    trackScene_ = scene;
     trackPattern_ = p.scenes[at(scene)].trackPatterns[at(track)];
     trackOwnsAfs_ = trackOwnsAfs(p, scene, track);
     withSequence_ = withSequence;
@@ -523,12 +545,16 @@ bool Clipboard::copyTrack(const Project& p, int scene, int track, bool withSeque
 
 std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene) const
 {
-    if (kind_ != Kind::Scene || ! sceneOk(scene) || *scene_ == p.scenes[at(scene)])
+    if (kind_ != Kind::Scene || ! sceneOk(scene))
         return nullptr;
     for (const auto& t : scene_->tracks)
         if (! samplesKnown(p, t))
             return nullptr;
-    return edit::makeExchange("PASTE SCENE", edit::sceneSlot(sceneIx(scene)), std::make_unique<Scene>(*scene_));
+    auto next = std::make_unique<Scene>(*scene_);
+    remapSceneForSlot(*next, sceneSource_, scene);
+    if (*next == p.scenes[at(scene)])
+        return nullptr;
+    return edit::makeExchange("PASTE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(next));
 }
 
 std::unique_ptr<edit::Command> Clipboard::pastePattern(const Project& p, int scene, int pattern) const
@@ -578,8 +604,8 @@ std::unique_ptr<edit::Command> Clipboard::pasteTrack(const Project& p, int scene
         return nullptr;
     const bool sequences = withSequence && withSequence_;
     auto g = std::make_unique<edit::CommandGroup>("PASTE TRACK");
-    appendCopyTrack(*g, "PASTE TRACK", p, *track_, trackOwnsAfs_, trackPattern_, sequences ? &columns_ : nullptr,
-                    scene, track, sequences);
+    appendCopyTrack(*g, "PASTE TRACK", p, trackScene_, *track_, trackOwnsAfs_, trackPattern_,
+                    sequences ? &columns_ : nullptr, scene, track, sequences);
     return finish(std::move(g));
 }
 
@@ -632,7 +658,7 @@ std::unique_ptr<edit::Command> copyTrackTo(const Project& p, int srcScene, int s
         for (const auto& pat : p.scenes[at(srcScene)].patterns)
             cols.push_back(columnOf(pat, srcTrack));
     auto g = std::make_unique<edit::CommandGroup>("COPY TRACK");
-    appendCopyTrack(*g, "COPY TRACK", p, p.scenes[at(srcScene)].tracks[at(srcTrack)],
+    appendCopyTrack(*g, "COPY TRACK", p, srcScene, p.scenes[at(srcScene)].tracks[at(srcTrack)],
                     trackOwnsAfs(p, srcScene, srcTrack), p.scenes[at(srcScene)].trackPatterns[at(srcTrack)],
                     withSequence ? &cols : nullptr, dstScene, dstTrack, withSequence);
     return finish(std::move(g));
@@ -655,7 +681,7 @@ std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene,
     {
         if ((dstSceneMask & (std::uint16_t {1} << dstScene)) == 0 || dstScene == srcScene)
             continue;
-        appendCopyTrack(*g, "COPY TRACK TO SCENES", p, srcTrackObj, srcOwnsAfs, srcTrackPat,
+        appendCopyTrack(*g, "COPY TRACK TO SCENES", p, srcScene, srcTrackObj, srcOwnsAfs, srcTrackPat,
                         withSequence ? &cols : nullptr, dstScene, srcTrack, withSequence);
     }
     return finish(std::move(g));
@@ -663,21 +689,31 @@ std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene,
 
 std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int dstScene)
 {
-    if (! sceneOk(srcScene) || ! sceneOk(dstScene) || srcScene == dstScene || ! sceneSamplesKnown(p, srcScene) ||
-        p.scenes[at(srcScene)] == p.scenes[at(dstScene)])
+    if (! sceneOk(srcScene) || ! sceneOk(dstScene) || srcScene == dstScene || ! sceneSamplesKnown(p, srcScene))
         return nullptr;
-    return edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)),
-                              std::make_unique<Scene>(p.scenes[at(srcScene)]));
+    auto next = std::make_unique<Scene>(p.scenes[at(srcScene)]);
+    remapSceneForSlot(*next, srcScene, dstScene);
+    if (*next == p.scenes[at(dstScene)])
+        return nullptr;
+    return edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)), std::move(next));
 }
 
 // ---- swaps and resets
 std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
 {
-    if (! sceneOk(a) || ! sceneOk(b) || a == b || p.scenes[at(a)] == p.scenes[at(b)])
+    if (! sceneOk(a) || ! sceneOk(b) || a == b)
+        return nullptr;
+    auto intoA = std::make_unique<Scene>(p.scenes[at(b)]);
+    remapSceneForSlot(*intoA, b, a);
+    auto intoB = std::make_unique<Scene>(p.scenes[at(a)]);
+    remapSceneForSlot(*intoB, a, b);
+    if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)])
         return nullptr;
     auto g = std::make_unique<edit::CommandGroup>("SWAP SCENE");
-    g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(a)), std::make_unique<Scene>(p.scenes[at(b)])));
-    g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(b)), std::make_unique<Scene>(p.scenes[at(a)])));
+    if (*intoA != p.scenes[at(a)])
+        g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(a)), std::move(intoA)));
+    if (*intoB != p.scenes[at(b)])
+        g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(b)), std::move(intoB)));
     return g;
 }
 

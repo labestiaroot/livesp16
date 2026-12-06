@@ -462,3 +462,23 @@ TEST_CASE("lamp frame TWL-03: Hold SCENE flips 16 Scenes -> 16 Tracks; SceneView
     f = r.frame();
     CHECK(f[Control::Pad2].mode == LampMode::Off); // Mute mode wins over SceneView State 1
 }
+
+TEST_CASE("lamp frame BUG1+A1: StepKeys::lamps reflects focused Scene N triggers and pattern length while Performer plays Scene 0",
+          "[surface][lamps][bug1][a1]")
+{
+    Rig r;
+    REQUIRE(r.perf.currentScene() == 0);
+    r.perf.setStepTrigger(0, 0, 0, 0, true); // Scene 0 Step1 on
+    r.perf.setPatternLength(0, 0, 16);
+
+    r.perf.setStepTrigger(3, 0, 0, 4, true); // Scene 3 Step5 on
+    r.perf.setPatternLength(3, 0, 32);
+
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = 3;
+
+    auto f = r.frame();
+    CHECK(f[Control::Step1].mode == LampMode::Off); // Scene 0 Step1 does NOT bleed into focused Scene 3
+    CHECK(f[Control::Step5].mode == LampMode::On);  // Scene 3 Step5 shows
+    CHECK(f[Control::Bar2].mode == LampMode::Dim);  // Scene 3's 2-bar length shows
+}

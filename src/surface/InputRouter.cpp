@@ -116,13 +116,16 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
         trace("SURFACE chord shift+pattern -> length mode %s", steps_.mode() == KeyMode::Length ? "on" : "off");
         return true;
     case ChordAction::ClearTriggers:
+    {
         if (padsCaptured)
             return false;
         steps_.padWhilePatternHeld();
         patternUsed_ = true;
-        perf_.clearTriggers(perf_.currentScene(), perf_.currentPattern(), pad);
+        const int scene = editScene(shell_, perf_.currentScene());
+        perf_.clearTriggers(scene, steps_.editPatternFor(scene, pad), pad);
         trace("SURFACE chord shift+pattern+pad%d -> clear triggers", pad + 1);
         return true;
+    }
     case ChordAction::Solo:
         if (padsCaptured)
             return false;
@@ -148,7 +151,6 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     case ChordAction::SafeEject:
         usbStopDownMs_ = nowMs;
         ejected_ = false;
-        shell_.forward(e, nowMs);
         return true;
     case ChordAction::Shell: shell_.forward(e, nowMs); return true;
     }
@@ -312,6 +314,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
                 sceneStepUsed_ = true;
                 perf_.requestPattern(hal::indexOf(c) - 1, perf_.currentPattern());
             }
+            else if (release)
+                steps_.releaseHeldStep(hal::indexOf(c));
             return;
         }
         if (patternHeld_)
@@ -321,6 +325,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
                 patternUsed_ = true;
                 steps_.selectScopedPattern(hal::indexOf(c) - 1);
             }
+            else if (release)
+                steps_.releaseHeldStep(hal::indexOf(c));
             return;
         }
         if (((cap & kCaptureSteps) != 0 && ! keyMode) ||
@@ -511,7 +517,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             bootmenuExitDownMs_ = -1;
             bootmenuExited_ = false;
         }
-        break;
+        return;
     default: break;
     }
     shell_.forward(e, nowMs);

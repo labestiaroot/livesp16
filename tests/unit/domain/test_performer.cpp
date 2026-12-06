@@ -5,16 +5,19 @@
 #include "domain/Performer.h"
 
 #include "base/rt/RealtimeContract.h"
+#include "dsp/SampleBuffer.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
 #include "model/Project.h"
+#include "model/RibbonLaw.h"
 #include "params/Params.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <array>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -433,4 +436,122 @@ TEST_CASE("Performer::padPressure posts clamped NoteKind::Pressure unless padsSi
     runBlocks(*r.engine, 1);
     for (const auto& n : r.engine->router().blockEvents())
         CHECK(n.kind != engine::notes::NoteKind::Pressure);
+}
+
+TEST_CASE("A2+A3: toggleScratchMode restores Repeat/User1/User2 on exit and toggleStripHold is ignored in Scratch",
+          "[domain][ribbon][a2][a3]")
+{
+    Rig r;
+    // Cycle Pitch -> Repeat, toggle Scratch on/off -> restores Repeat.
+    r.perf.nextStripMode();
+    REQUIRE(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::Repeat));
+    r.perf.toggleStripHold();
+    r.settle();
+    REQUIRE(r.perf.stripHold());
+    REQUIRE(r.engine->ribbon().hold());
+
+    r.perf.toggleScratchMode();
+    r.settle();
+    CHECK(r.perf.stripScratch());
+    CHECK(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::Scratch));
+    CHECK_FALSE(r.perf.stripHold());
+    CHECK_FALSE(r.engine->ribbon().hold());
+    CHECK(r.engine->ribbon().mode() == engine::mod::RibbonMode::Scratch);
+
+    // A2: toggleStripHold() while in Scratch must NOT toggle stripHold() or post RibbonHold.
+    const std::uint64_t appliedBefore = r.bridge.applied();
+    r.perf.toggleStripHold();
+    CHECK_FALSE(r.perf.stripHold());
+    r.settle();
+    CHECK(r.bridge.applied() == appliedBefore);
+    CHECK_FALSE(r.engine->ribbon().hold());
+
+    // A3: exiting Scratch restores Repeat.
+    r.perf.toggleScratchMode();
+    r.settle();
+    CHECK_FALSE(r.perf.stripScratch());
+    CHECK(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::Repeat));
+    CHECK(r.engine->ribbon().mode() == engine::mod::RibbonMode::Repeat);
+
+    // A3: Repeat -> User1 -> Scratch -> User1.
+    r.perf.nextStripMode();
+    REQUIRE(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::User1));
+    r.perf.toggleScratchMode();
+    CHECK(r.perf.stripScratch());
+    r.perf.toggleScratchMode();
+    r.settle();
+    CHECK_FALSE(r.perf.stripScratch());
+    CHECK(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::User1));
+    CHECK(r.engine->ribbon().mode() == engine::mod::RibbonMode::User1);
+
+    // A3: User1 -> User2 -> Scratch -> User2.
+    r.perf.nextStripMode();
+    REQUIRE(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::User2));
+    r.perf.toggleScratchMode();
+    CHECK(r.perf.stripScratch());
+    r.perf.toggleScratchMode();
+    r.settle();
+    CHECK_FALSE(r.perf.stripScratch());
+    CHECK(r.perf.stripMode() == static_cast<int>(model::ribbon::Mode::User2));
+    CHECK(r.engine->ribbon().mode() == engine::mod::RibbonMode::User2);
+}
+
+TEST_CASE("B1: rapid double stop within settle window while feedPlaying emits Stop (not HardStop); settled stop emits HardStop",
+          "[domain][transport][b1]")
+{
+    auto* buf = dsp::allocateSampleBuffer(44100, 1, 44100.0);
+    REQUIRE(buf != nullptr);
+    float* ch = dsp::writableChannel(buf, 0);
+    for (int i = 0; i < 44100; ++i)
+        ch[i] = 0.25f * static_cast<float>(std::sin(i * 0.05));
+
+    {
+        Rig r;
+        REQUIRE(r.bridge.installPreview(buf));
+        r.perf.play();
+        r.settle(int(Performer::kSettleBlocks) + 1);
+        REQUIRE(r.engine->preview().active());
+        REQUIRE(r.engine->uiFeed().playing);
+
+        // 1st stop sets state_=Stopped and postedAt_=feedBlocks_; simulate Engine still playing within settle window.
+        r.perf.stop();
+        r.bridge.transport(engine::TransportCmd::Play);
+        r.settle(1); // feedBlocks_ = postedAt_ + 1 (< postedAt_ + kSettleBlocks), feedPlaying_ == true
+        REQUIRE(r.engine->transport().state() == engine::transport::State::Playing);
+        REQUIRE(r.engine->preview().active());
+        REQUIRE(r.perf.transport() == TransportState::Stopped);
+
+        // Rapid 2nd stop inside settle window while feedPlaying_==true -> emits Stop (preserves PreviewVoice), NOT HardStop!
+        r.perf.stop();
+        runBlocks(*r.engine, 4);
+        CHECK(r.engine->transport().state() == engine::transport::State::Stopped);
+        CHECK(r.engine->preview().active());
+
+        // Once settled/stopped (feedPlaying_ == false even at postedAt_ + 1), subsequent stop() emits HardStop.
+        r.settle(1);
+        REQUIRE_FALSE(r.engine->uiFeed().playing);
+        r.perf.stop();
+        runBlocks(*r.engine, 4);
+        CHECK_FALSE(r.engine->preview().active());
+
+        // Outside settle window (feedBlocks_ >= postedAt_ + kSettleBlocks) also emits HardStop.
+        REQUIRE(r.bridge.installPreview(nullptr));
+        runBlocks(*r.engine, 4);
+        REQUIRE(r.bridge.installPreview(buf));
+        r.perf.play();
+        r.settle(int(Performer::kSettleBlocks) + 1);
+        REQUIRE(r.engine->preview().active());
+        r.perf.stop();
+        r.settle(int(Performer::kSettleBlocks));
+        REQUIRE_FALSE(r.engine->uiFeed().playing);
+        r.perf.stop();
+        runBlocks(*r.engine, 4);
+        CHECK_FALSE(r.engine->preview().active());
+
+        REQUIRE(r.bridge.installPreview(nullptr));
+        runBlocks(*r.engine, 4);
+        r.bridge.collect();
+    }
+    CHECK(buf->refs.load() == 0);
+    dsp::freeSampleBuffer(buf);
 }

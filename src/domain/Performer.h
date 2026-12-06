@@ -209,8 +209,8 @@ private:
     int pendingScene_ = -1, pendingPattern_ = -1;
     std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> pendingScoped_ {};
     std::unique_ptr<model::musictime::TapTempo> tap_;
-    int stripMode_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
+    int stripMode_ = 0, modeBeforeScratch_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
     int stripRepeatZones_ = 0, stripRepeatPriority_ = 0, stripScratchDirect_ = -1;
-    bool stripHold_ = false, stripContact_ = false;
+    bool stripHold_ = false, stripContact_ = false, feedPlaying_ = false;
 };
 } // namespace domain

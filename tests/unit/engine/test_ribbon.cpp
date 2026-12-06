@@ -1265,3 +1265,66 @@ TEST_CASE("ribbon.repeat: onPadPressure modulates repeat velocity per pad mode w
         CHECK(sliceCount >= 2);
     }
 }
+
+TEST_CASE("ribbon.repeat BUG3: stopRepeats suppresses repeats across selectTrack until a new strip touch",
+          "[ribbon][bug3]")
+{
+    auto runWithHold = [](bool useHold) {
+        auto r = makeRibbon();
+        r.setMode(Mode::Repeat);
+        r.setApplyTo(ApplyTo::SelectedTrack);
+        r.setHold(useHold);
+
+        engine::notes::PadState pads {};
+        pads.mode = engine::notes::PadMode::Play;
+        pads.selected = 2;
+
+        r.onStrip(80, true);
+        if (useHold)
+            r.onStrip(80, false); // latched via HOLD
+
+        std::array<NoteEvent, Ribbon::kMaxHits> hits {};
+        std::array<NoteEvent, 1> obs {padEvent(2, true, 100)};
+        r.observe(obs, pads);
+        obs[0] = padEvent(2, false, 0);
+        r.observe(obs, pads); // release pad so repeatTargets() tracks pads.selected
+
+        int initialHits = 0;
+        for (long n = 0; n < 200; ++n)
+        {
+            initialHits += r.collectHits(block(n, 120.0, true), hits);
+            r.observe({}, pads);
+        }
+        REQUIRE(initialHits >= 2);
+
+        // Stop repeats, then change selected track via pads.selected -> 0 hits even though contact/HOLD remains active.
+        r.stopRepeats();
+        pads.selected = 5;
+        r.observe({}, pads);
+        int afterStopHits = 0;
+        for (long n = 200; n < 500; ++n)
+        {
+            afterStopHits += r.collectHits(block(n, 120.0, true), hits);
+            r.observe({}, pads);
+        }
+        CHECK(afterStopHits == 0);
+
+        // New strip touch (after lifting if still held down) re-arms repeat on the newly selected track 5.
+        if (! useHold)
+            r.onStrip(80, false);
+        r.onStrip(80, true);
+        int rearmedHits = 0;
+        for (long n = 500; n < 700; ++n)
+        {
+            const int k = r.collectHits(block(n, 120.0, true), hits);
+            for (int i = 0; i < k; ++i)
+                CHECK(hits[static_cast<std::size_t>(i)].track == 5);
+            rearmedHits += k;
+            r.observe({}, pads);
+        }
+        CHECK(rearmedHits >= 2);
+    };
+
+    runWithHold(false);
+    runWithHold(true);
+}
