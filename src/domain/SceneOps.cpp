@@ -348,7 +348,7 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
 
 void remapTrackRackBus(Track& tr, int srcScene, int dstScene) noexcept
 {
-    if (dstScene >= 0 && dstScene < base::kRackBuses && (tr.rackBus < 0 || tr.rackBus == srcScene))
+    if (srcScene >= 0 && dstScene >= 0 && dstScene < base::kRackBuses && tr.rackBus == srcScene)
         tr.rackBus = static_cast<std::int8_t>(dstScene);
 }
 
@@ -408,13 +408,8 @@ Scene defaultScene(int scene)
 {
     Scene s;
     s.colour = scene % model::kPaletteColours;
-    const std::int8_t defaultBus =
-        (scene >= 0 && scene < base::kRackBuses) ? static_cast<std::int8_t>(scene) : std::int8_t {-1};
     for (int t = 0; t < base::kTracks; ++t)
-    {
         s.tracks[at(t)].colour = t % model::kPaletteColours;
-        s.tracks[at(t)].rackBus = defaultBus;
-    }
     return s;
 }
 
@@ -800,8 +795,6 @@ std::unique_ptr<edit::Command> resetTrack(const Project& p, int scene, int track
     auto g = std::make_unique<edit::CommandGroup>("DELETE TRACK");
     const auto& old = p.scenes[at(scene)].tracks[at(track)];
     auto fresh = std::make_unique<Track>(defaultTrack(track));
-    if (scene >= 0 && scene < base::kRackBuses)
-        fresh->rackBus = static_cast<std::int8_t>(scene);
     if (! withSequence)
         fresh->motion = old.motion;
     if (*fresh != old)
