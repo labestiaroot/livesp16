@@ -45,6 +45,8 @@ bool PluginInstrument::render(const engine::BlockContext& ctx, float* l, float* 
         choked_ = false;
         // sp16plugins 4.5: the first STOP releases every note (a wildcard NOTE_OFF: tails ring), the second chokes
         // them; after the block's own notes at frame 0 (the sequencer's offs), before any struck later in it.
+        if (pendingAllOff_.exchange(false, std::memory_order_acq_rel))
+            allNotesOff(0);
         if (ctx.stoppedThisBlock)
             allNotesOff(0);
         if (ctx.hardStopThisBlock)
@@ -53,8 +55,12 @@ bool PluginInstrument::render(const engine::BlockContext& ctx, float* l, float* 
             choke.kind = engine::notes::NoteKind::Choke;
             instance_->pushNote(choke);
         }
-        return instance_->process(ctx, nullptr, nullptr, l, r);
+        const bool wrote = instance_->process(ctx, nullptr, nullptr, l, r);
+        if (detaching_.load(std::memory_order_acquire) && ! instance_->processingNow())
+            detaching_.store(false, std::memory_order_release);
+        return wrote;
     }
+    pendingAllOff_.store(false, std::memory_order_release);
     if (! choked_)
     {
         engine::notes::NoteEvent choke; // every note, after this block's own (a note struck in it included)
@@ -64,6 +70,8 @@ bool PluginInstrument::render(const engine::BlockContext& ctx, float* l, float* 
         choked_ = true;
     }
     instance_->process(ctx, nullptr, nullptr, unheardL_.data(), unheardR_.data()); // its edits, flushes: not heard
+    if (detaching_.load(std::memory_order_acquire) && ! instance_->processingNow())
+        detaching_.store(false, std::memory_order_release);
     return false;
 }
 

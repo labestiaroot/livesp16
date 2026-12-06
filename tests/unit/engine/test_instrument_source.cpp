@@ -224,28 +224,45 @@ TEST_CASE("instrument: at a scene switch the outgoing scene's instrument fades i
     REQUIRE(rig.bridge->installRaw(InstallKind::Instrument, 1, 0, b, &destroyMock));
     rig.note(0, 100);
     rig.block();
-    CHECK(rig.e->sources().instrument(0) == a);
+    CHECK(rig.e->sources().instrument(0, 0) == a);
     CHECK(a->held);
 
+    // Multi-Rack 2D [16][16]: switching currentScene/focusedRack preserves Rack 0's instrument concurrently
+    // while focusing Rack 1's own (1, 0) slot.
     REQUIRE(rig.bridge->post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 1, 0}));
     for (int k = 0; k < 4 && rig.e->currentScene() != 1; ++k)
         rig.block();
     REQUIRE(rig.e->currentScene() == 1);
+    CHECK(rig.e->sources().instrument(0, 0) == a);
     CHECK(rig.e->sources().instrument(0) == b);
-    CHECK(a->allOffs == 1);
-    CHECK_FALSE(a->held);
-    CHECK(rig.e->sources().fadingInstruments(0) == 1);
-    CHECK(rig.block() > 0.0f); // the tail of `a` still sounds
-    for (int k = 0; k < 8; ++k)
-        rig.block();
-    CHECK(rig.e->sources().fadingInstruments(0) == 0);
-    CHECK(rig.block() == 0.0f);
+    CHECK(rig.e->sources().instrument(1, 0) == b);
+    CHECK(a->held);
 
-    // Back to scene 1 with a note on `b`, then replace scene 1's `a` slot: removed from the fades too.
+    // Triggering Rack 1's instrument does not disturb Rack 0's `a` (2D coexistence).
     rig.note(0, 100);
     rig.block();
     CHECK(b->held);
+    CHECK(a->held);
     CHECK(a->ons == 1);
+
+    // Switch back to scene 0 so `stepTracks` renders Rack 0, then verify same-cell `fade = true` on (0, 0).
+    REQUIRE(rig.bridge->post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 0, 0}));
+    for (int k = 0; k < 4 && rig.e->currentScene() != 0; ++k)
+        rig.block();
+    REQUIRE(rig.e->currentScene() == 0);
+
+    // Same-cell fade replacement (`fade = true`) on (0, 0): outgoing `a` enters fading_ instead of choking.
+    auto idleNext = std::make_unique<MockInstrument>(0.5f);
+    rig.e->sources().setInstrument(0, 0, idleNext.get(), true);
+    CHECK(a->allOffs == 1);
+    CHECK_FALSE(a->held);
+    CHECK(rig.e->sources().fadingInstruments(0, 0) == 1);
+    CHECK(rig.block() > 0.0f); // `a`'s release tail + `b` still sound
+    for (int k = 0; k < 8; ++k)
+        rig.block();
+    CHECK(rig.e->sources().fadingInstruments(0, 0) == 0);
+    rig.e->sources().setInstrument(0, 0, a, false);
+    rig.e->sources().forget(idleNext.get());
 }
 
 TEST_CASE("instrument: a fade pushed out by newer ones is told it is dropped", "[engine][plugin][scene]")
@@ -258,9 +275,10 @@ TEST_CASE("instrument: a fade pushed out by newer ones is told it is dropped", "
         rig.e->router().setTrackParam(s, 0, engine::notes::TrackField::Type,
                                       static_cast<float>(model::TrackType::Plugin));
         inst[static_cast<std::size_t>(s)] = new MockInstrument(0.25f);
-        inst[static_cast<std::size_t>(s)]->tailBlocks = 1000; // still ringing at every switch below
+        inst[static_cast<std::size_t>(s)]->tailBlocks = 1000; // still ringing throughout
         REQUIRE(rig.bridge->installRaw(InstallKind::Instrument, s, 0, inst[static_cast<std::size_t>(s)], &destroyMock));
     }
+    // Across 4 distinct Racks (2D [16][16]), switching scenes preserves every Rack's instrument with zero drops.
     for (int s = 0; s < 4; ++s)
     {
         if (s > 0)
@@ -274,15 +292,36 @@ TEST_CASE("instrument: a fade pushed out by newer ones is told it is dropped", "
         rig.note(0, 100);
         rig.block();
         REQUIRE(inst[static_cast<std::size_t>(s)]->held);
+        CHECK(inst[static_cast<std::size_t>(s)]->drops == 0);
     }
-    // Scenes 1 and 2 still fade; scene 0's instrument, pushed out by the third switch, was told and renders no more.
-    CHECK(rig.e->sources().fadingInstruments(0) == 2);
-    CHECK(inst[0]->drops == 1);
-    CHECK(inst[1]->drops == 0);
-    CHECK(inst[2]->drops == 0);
-    CHECK(inst[3]->drops == 0);
-    const int renders = inst[0]->renders;
+
+    // Replacing the same (rack=0, track=0) cell with fade=true > kFading (2) pushes out and drops the oldest fade.
+    std::array<std::unique_ptr<MockInstrument>, 4> cellChain;
+    for (std::size_t k = 0; k < 4; ++k)
+    {
+        cellChain[k] = std::make_unique<MockInstrument>(0.25f);
+        cellChain[k]->tailBlocks = 1000;
+        rig.e->sources().setInstrument(0, 0, cellChain[k].get(), true);
+        engine::notes::LiveNote ln;
+        ln.rack = 0;
+        ln.track = 0;
+        ln.velocity = 100;
+        REQUIRE(rig.bridge->postNote(ln));
+        rig.block();
+        REQUIRE(cellChain[k]->held);
+    }
+    CHECK(rig.e->sources().fadingInstruments(0, 0) == 2);
+    CHECK(cellChain[0]->drops == 1);
+    CHECK(cellChain[1]->drops == 0);
+    CHECK(cellChain[2]->drops == 0);
+    CHECK(cellChain[3]->drops == 0);
+    const int frozenRenders = cellChain[0]->renders;
     for (int k = 0; k < 4; ++k)
         rig.block();
-    CHECK(inst[0]->renders == renders);
+    CHECK(cellChain[0]->renders == frozenRenders);
+
+    // Restore bridge-owned instrument before stack unique_ptrs tear down.
+    rig.e->sources().setInstrument(0, 0, inst[0], false);
+    for (const auto& up : cellChain)
+        rig.e->sources().forget(up.get());
 }

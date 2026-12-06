@@ -177,7 +177,7 @@ TEST_CASE("engine.scratch: ControlId::RibbonScratchLaw and end-to-end Engine aud
 
     // Advance playback into the middle of the 2 s sample (~0.35).
     runEngineBlocks(*e, 480);
-    const float posBeforeScratch = e->sources().sample(0).voice().playPosition();
+    const float posBeforeScratch = e->sources().playPosition(0);
     REQUIRE(posBeforeScratch > 0.25f);
     REQUIRE(posBeforeScratch < 0.50f);
 
@@ -198,7 +198,7 @@ TEST_CASE("engine.scratch: ControlId::RibbonScratchLaw and end-to-end Engine aud
             downPeak = std::max(downPeak, std::fabs(s));
         }
     }
-    const float posAfterDown = e->sources().sample(0).voice().playPosition();
+    const float posAfterDown = e->sources().playPosition(0);
     CHECK(downPeak > 0.05f);
     CHECK(posAfterDown < posBeforeScratch - 0.01f);
 
@@ -215,7 +215,7 @@ TEST_CASE("engine.scratch: ControlId::RibbonScratchLaw and end-to-end Engine aud
             upPeak = std::max(upPeak, std::fabs(s));
         }
     }
-    const float posAfterUp = e->sources().sample(0).voice().playPosition();
+    const float posAfterUp = e->sources().playPosition(0);
     CHECK(upPeak > 0.05f);
     CHECK(posAfterUp > posAfterDown + 0.01f);
 
@@ -228,7 +228,7 @@ TEST_CASE("engine.scratch: ControlId::RibbonScratchLaw and end-to-end Engine aud
         REQUIRE(std::isfinite(s));
         tailPeak = std::max(tailPeak, std::fabs(s));
     }
-    const float posAfterRelease = e->sources().sample(0).voice().playPosition();
+    const float posAfterRelease = e->sources().playPosition(0);
     CHECK(tailPeak > 0.05f);
     CHECK(posAfterRelease > posAfterUp + 0.01f);
 }

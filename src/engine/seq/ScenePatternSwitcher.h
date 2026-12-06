@@ -116,6 +116,7 @@ public:
                               const std::array<std::uint8_t, kTracks>& trackPatterns) noexcept;
     void requestForScope(model::PatternScope scope, int scene, int track, int pattern) noexcept;
     void cancelScoped(model::PatternScope scope, int scene, int track) noexcept;
+    void setPlayingRacksMask(std::uint16_t mask) noexcept { playingRacksMask_ = mask; }
     void applyQueue(float value) noexcept;                        // a scene.queue value (kQueue*)
     void setSwitchable(bool) noexcept;                            // SCN-023: false while SAMPLING/EDIT is open
     void setUnit(SwitchUnit) noexcept;
@@ -161,6 +162,8 @@ public:
     std::uint8_t activePatternFor(int scene, int track) const noexcept;
     std::int8_t queuedPatternFor(int scene, int track) const noexcept;
     std::uint8_t lastSwitchFrame() const noexcept { return lastSwitchFrame_; }
+    std::uint16_t playingRacksMask() const noexcept { return playingRacksMask_; }
+    std::uint32_t patternVersion() const noexcept { return patternVersion_; }
     int patternLength(int scene, int pattern) const noexcept { return length_[scene & kSceneMask][pattern & kPatternMask]; }
     int currentLength() const noexcept { return length_[state_.scene][state_.pattern]; }
     std::uint16_t patternMute(int scene, int pattern) const noexcept { return mute_[scene & kSceneMask][pattern & kPatternMask]; }
@@ -197,6 +200,8 @@ private:
     std::array<std::array<std::int8_t, kTracks>, kScenes> queuedTrackPattern_ {};
     std::array<std::uint16_t, kScenes> scopedPendingTrackMask_ {};
     std::uint16_t scopedPendingScenesMask_ = 0;
+    std::uint16_t playingRacksMask_ = 0xFFFFu;
+    std::uint32_t patternVersion_ = 1;
     std::uint8_t lastSwitchFrame_ = 0;
 };
 } // namespace engine::seq

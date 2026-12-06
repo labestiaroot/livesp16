@@ -124,7 +124,7 @@ TEST_CASE("engine.stretch: a MASTER TEMPO pad hit follows the transport tempo at
             REQUIRE(b.postNote(pad(0, 0)));
             const auto again = render(*e, 8192, 256);
             CHECK(e->stretchBank().installedName() == "pvoc");
-            CHECK(e->sources().sample(0).voice().stretching());
+            CHECK(e->sources().stretching(0));
             CHECK(std::fabs(voicetest::frequency(again.l, 2048, 8192) - 440.0) <= 2.0);
             e->stretchBank().collect();
             REQUIRE(b.installSample(0, 0, nullptr));
@@ -163,7 +163,7 @@ TEST_CASE("engine.stretch: priming is granted in track order, the same with the 
             l = render(*e, 64 * 16, 64).l;
             int stretching = 0;
             for (int t = 0; t < base::kTracks; ++t)
-                stretching += e->sources().sample(t).voice().stretching() ? 1 : 0;
+                stretching += e->sources().stretching(t) ? 1 : 0;
             CHECK(stretching == base::kTracks);
             REQUIRE(b.postNote(pad(0, 0)));
             const auto more = render(*e, 2048, 64).l;
@@ -208,13 +208,12 @@ TEST_CASE("engine.slice: the table swaps in at a block start; SLICE pad hits pla
 
         REQUIRE(b.postNote(pad(3, 3))); // pad 4 → slice 16·1 + 3 = slice 20
         render(*e, 128, 64);
-        const auto& src = e->sources().sample(2);
-        CHECK(src.playingSlice() == 19);
-        CHECK(src.voice().position() >= 19 * 256);
-        CHECK(src.voice().position() < 20 * 256);
-        CHECK_FALSE(e->sources().sample(3).voice().active()); // the pad's own track stays silent
+        CHECK(e->sources().playingSlice(2) == 19);
+        CHECK(e->sources().position(2) >= 19 * 256);
+        CHECK(e->sources().position(2) < 20 * 256);
+        CHECK_FALSE(e->sources().sounding(3)); // the pad's own track stays silent
         render(*e, 512, 64);
-        CHECK_FALSE(src.voice().mainActive()); // the slice ended at its end (256 frames)
+        CHECK_FALSE(e->sources().sounding(2)); // the slice ended at its end (256 frames)
 
         // A re-slice: the new table replaces the old one at the next block start; the old one retires.
         auto t8 = grid(8, 0, frames);
@@ -226,11 +225,11 @@ TEST_CASE("engine.slice: the table swaps in at a block start; SLICE pad hits pla
         CHECK(b.collect() == 1); // the 64-slice table
         REQUIRE(b.postNote(pad(12, 12))); // pad 13: an 8-slice grid has none
         render(*e, 128, 64);
-        CHECK_FALSE(src.voice().active());
+        CHECK_FALSE(e->sources().sounding(2));
         REQUIRE(b.postNote(pad(7, 7))); // pad 8 = slice 8 of 8
         render(*e, 128, 64);
-        CHECK(src.playingSlice() == 7);
-        CHECK(src.voice().position() >= 7 * frames / 8);
+        CHECK(e->sources().playingSlice(2) == 7);
+        CHECK(e->sources().position(2) >= 7 * frames / 8);
         REQUIRE(b.installSample(0, 2, nullptr));
         render(*e, 1024, 64);
     }

@@ -30,12 +30,19 @@ void MidiStage::event(int kind, int track, int scene, int value, float amount) n
     engine_->events().pushEvent(e);
 }
 
+bool MidiStage::trackIs(int scene, int track, bool sampleOnly) const noexcept
+{
+    if (engine_ == nullptr)
+        return true;
+    const auto type = engine_->router().settings(scene, track).type;
+    return type == model::TrackType::Sample || (! sampleOnly && type == model::TrackType::Thru);
+}
+
 bool MidiStage::trackIs(int track, bool sampleOnly) const noexcept
 {
     if (engine_ == nullptr)
         return true;
-    const auto type = engine_->router().settings(engine_->router().scene(), track).type;
-    return type == model::TrackType::Sample || (! sampleOnly && type == model::TrackType::Thru);
+    return trackIs(engine_->router().focusedRack(), track, sampleOnly);
 }
 
 void MidiStage::processIn(const BlockContext& ctx) noexcept
@@ -243,8 +250,9 @@ void MidiStage::channelMessage(const MidiInEvent& e, int frame) noexcept
             if (engine_ == nullptr)
                 return;
             const int v14 = d1 | (d2 << 7);
+            const int rack = engine_->router().focusedRack();
             for (int t = 0; t < base::kTracks; ++t)
-                if (inChannel_[static_cast<std::size_t>(t)] == ch + 1 && trackIs(t, true))
+                if (inChannel_[static_cast<std::size_t>(t)] == ch + 1 && trackIs(rack, t, true))
                     engine_->ribbon().onPitchBend(t, v14);
             return;
         }
@@ -263,15 +271,16 @@ void MidiStage::note(const MidiInEvent& e, int frame) noexcept
         router.midiOff(frame, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(ch), e.port);
         return;
     }
+    const int rack = router.focusedRack();
     const auto play = [&](int t, int semis) noexcept
     {
-        if (router.pushMidi(t, frame, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(ch), e.port,
+        if (router.pushMidi(rack, t, frame, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(ch), e.port,
                             static_cast<std::uint8_t>(vel), semis))
             ++notesIn_;
     };
     if (key < kTrackNotes) // notes 0–15, any channel → track n + 1 (SAMPLE only)
     {
-        if (trackIs(key, true))
+        if (trackIs(rack, key, true))
             play(key, 0);
         return;
     }
@@ -280,13 +289,12 @@ void MidiStage::note(const MidiInEvent& e, int frame) noexcept
         ++ignored_;
         return;
     }
-    const int scene = engine_->currentScene();
     for (int t = 0; t < base::kTracks; ++t) // notes 24–72 on the channel → each SAMPLE track of it, note − 48
     {
-        if (inChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIs(t, true))
+        if (inChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIs(rack, t, true))
             continue;
         int semis = key - kPitchedRoot;
-        if (engine_->playback(scene, t).stretch == model::StretchMode::MasterTempo)
+        if (engine_->playback(rack, t).stretch == model::StretchMode::MasterTempo)
             semis = clampi(semis, -kMasterTempoRange, kMasterTempoRange);
         play(t, semis);
     }
@@ -323,15 +331,16 @@ void MidiStage::controlChange(int ch, int cc, int value, int frame) noexcept
         select(scene, sel);
         return;
     }
-    const int scene = engine_->currentScene();
+    const int scene = engine_->router().focusedRack();
     for (int t = 0; t < base::kTracks; ++t)
     {
-        if (inChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIs(t, false))
+        if (inChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIs(scene, t, false))
             continue; // SAMPLE and THRU tracks of the channel (A.3)
         if (cc == kCcAllNotesOff || cc == kCcAllSoundOff)
         {
             notes::NoteEvent off {};
             off.track = static_cast<std::uint8_t>(t);
+            off.rack = static_cast<std::uint8_t>(scene);
             off.kind = notes::NoteKind::AllOff;
             off.source = notes::NoteSource::Midi;
             off.frame = static_cast<std::uint8_t>(frame);

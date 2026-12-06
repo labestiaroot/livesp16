@@ -68,6 +68,8 @@ public:
     // ---- audio thread ----
     void setParams(int scene, int track, const LfoParams& p) noexcept; // takes effect at this block's process()
     void setSyncTable(model::lfo::SyncTable t) noexcept;              // STEPS (default) or MUSICAL divisions
+    void setConcurrentRacks(bool on) noexcept { concurrentRacks_ = on; }
+    bool concurrentRacks() const noexcept { return concurrentRacks_; }
     // Restarts, locks, one value per LFO → the matrix (see the file comment).
     void process(const BlockContext& ctx, int scene, std::span<const notes::NoteEvent> events, ModMatrix& matrix) noexcept;
 
@@ -105,6 +107,7 @@ private:
     std::uint16_t activeLfosMask_ = 0;                 // bit t = LFO t has non-bypassed dest & depth > 0
     std::uint16_t appliedMask_ = 0;                    // bit t = ModMatrix currently holds an LFO entry for t
     int scene_ = -1;
+    bool concurrentRacks_ = false;
     model::lfo::SyncTable table_ = model::lfo::SyncTable::Steps;
 };
 

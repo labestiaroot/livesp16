@@ -51,12 +51,27 @@ public:
     // ---- message thread (any thread) ----
     void setBypass(bool on) noexcept { bypass_.store(on, std::memory_order_release); }
     bool bypassed() const noexcept { return bypass_.load(std::memory_order_acquire); }
+    void requestAllNotesOff() noexcept
+    {
+        pendingAllOff_.store(true, std::memory_order_release);
+        detaching_.store(true, std::memory_order_release);
+    }
+    void beginDetaching() noexcept { detaching_.store(true, std::memory_order_release); }
+    void cancelAllNotesOff() noexcept
+    {
+        pendingAllOff_.store(false, std::memory_order_release);
+        detaching_.store(false, std::memory_order_release);
+    }
 
     // ---- audio thread ----
     void push(const engine::notes::NoteEvent& e) noexcept override;
     void allNotesOff(int frame) noexcept override;
     bool render(const engine::BlockContext& ctx, float* l, float* r) noexcept override;
-    bool sounding() const noexcept override { return instance_->sounding(); }
+    bool sounding() const noexcept override
+    {
+        return instance_->sounding() || pendingAllOff_.load(std::memory_order_acquire) ||
+               (detaching_.load(std::memory_order_acquire) && instance_->processingNow());
+    }
     // Pushed out of the engine's fades: this block detaches the instance (the detach block chokes what it holds and
     // stops processing on this thread), unheard, so the host can retire it.
     void drop(const engine::BlockContext& ctx) noexcept override;
@@ -66,6 +81,8 @@ private:
     std::unique_ptr<clap::Instance> instance_;
     mutable std::atomic<int> refs_ {1};
     std::atomic<bool> bypass_ = false;
+    std::atomic<bool> pendingAllOff_ {false};
+    std::atomic<bool> detaching_ {false};
     // audio thread
     bool choked_ = false; // this BYPASS's choke was sent
     alignas(16) std::array<float, engine::kBlockFrames> unheardL_ = {}, unheardR_ = {};

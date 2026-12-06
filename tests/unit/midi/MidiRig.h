@@ -92,6 +92,7 @@ public:
                engine::notes::NoteKind kind = engine::notes::NoteKind::On)
     {
         engine::notes::NoteEvent n;
+        n.rack = static_cast<std::uint8_t>(e->router().scene());
         n.track = static_cast<std::uint8_t>(track);
         n.velocity = static_cast<std::uint8_t>(velocity);
         n.kind = kind;

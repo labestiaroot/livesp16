@@ -100,6 +100,7 @@ public:
     bool loops() const noexcept { return loop_; }
     const ArrangementPlan* plan() const noexcept { return plan_; }
     RowState playing() const noexcept;                         // ARR-007
+    std::uint16_t currentRackMask() const noexcept;
     std::int64_t songPosition16th() const noexcept { return songPositionAt(lastPpq_); } // at the next block start
     std::int64_t songPositionAt(double ppq) const noexcept;    // SPP out (ARR-008), any PPQ of this block
     std::uint32_t rowChanges() const noexcept { return rowChanges_; } // rows entered so far (diagnostics, tests)

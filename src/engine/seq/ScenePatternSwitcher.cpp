@@ -45,6 +45,8 @@ void ScenePatternSwitcher::reset() noexcept
         row.fill(-1);
     scopedPendingTrackMask_.fill(0);
     scopedPendingScenesMask_ = 0;
+    playingRacksMask_ = 0xFFFFu;
+    ++patternVersion_;
     lastSwitchFrame_ = 0;
 }
 
@@ -90,6 +92,7 @@ void ScenePatternSwitcher::installScenePatterns(int scene, std::uint8_t scenePat
         const std::uint8_t p = trackPatterns[ti];
         activeTrackPattern_[si][ti] = validPattern(p) ? p : fallback;
     }
+    ++patternVersion_;
 }
 
 void ScenePatternSwitcher::requestForScope(model::PatternScope scope, int scene, int track, int pattern) noexcept
@@ -189,6 +192,7 @@ void ScenePatternSwitcher::applyScopedQueue() noexcept
         scopedPendingTrackMask_[si] = 0;
     }
     scopedPendingScenesMask_ = 0;
+    ++patternVersion_;
 }
 
 void ScenePatternSwitcher::applyQueue(float value) noexcept
@@ -290,6 +294,7 @@ void ScenePatternSwitcher::switchTo(double at, int frame, SwitchResult& r) noexc
     state_.scene = static_cast<std::uint8_t>(scene);
     state_.pattern = static_cast<std::uint8_t>(pattern);
     activeTrackPattern_[state_.scene].fill(state_.pattern);
+    ++patternVersion_;
     state_.pendingScene = state_.pendingPattern = -1;
     applyBpm_ = atPassEnd_ = false;
     masksDirty_ = true; // SCN-012: the new pattern's masks, from the switch frame

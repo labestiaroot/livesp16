@@ -31,7 +31,6 @@ float lockOr(const notes::NoteEvent& e, LockSlot slot, float fallback) noexcept
         return v;
     return fallback;
 }
-bool isNoteOut(model::TrackType t) noexcept { return t == model::TrackType::Midi || t == model::TrackType::As1; }
 } // namespace
 
 void MidiStage::send(std::uint32_t ports, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, int size,
@@ -88,21 +87,43 @@ void MidiStage::sendBankProgram(int scene, std::uint16_t mask, std::uint32_t por
 void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
 {
     auto& router = engine_->router();
-    const int scene = router.scene();
-    std::uint16_t mask = 0, mono = 0;
-    for (int t = 0; t < base::kTracks; ++t)
+    const std::uint16_t outRacks = router.midiOutRacksMask();
+    if (newlyGatedRacks_ == 0 && (ports == 0 || (outRacks == 0 && noteMaskAny_ == 0)))
+        return;
+
+    const int scene = router.focusedRack();
+    for (std::uint32_t m = newlyGatedRacks_, r = 0; m != 0; ++r, m >>= 1)
+        if (m & 1u)
+            outSched_.rackNotesOff(static_cast<int>(r));
+    newlyGatedRacks_ = 0;
+
+    std::array<std::uint16_t, base::kScenes> rackMask {};
+    std::array<std::uint16_t, base::kScenes> rackMono {};
+    std::uint16_t anyMask = 0;
+    std::uint16_t nextNoteAny = 0;
+    for (std::uint32_t rm = static_cast<std::uint16_t>(outRacks | noteMaskAny_); rm != 0; rm &= rm - 1)
     {
-        const auto type = router.settings(scene, t).type;
-        if (isNoteOut(type))
-            mask = static_cast<std::uint16_t>(mask | (1u << t));
-        if (type == model::TrackType::As1)
-            mono = static_cast<std::uint16_t>(mono | (1u << t));
+        const int r = __builtin_ctz(rm);
+        const auto ri = static_cast<std::size_t>(r);
+        std::uint16_t mask = 0, mono = 0;
+        if (! ((gatedRacksMask_ >> r) & 1u))
+        {
+            mask = router.midiOutMask(r);
+            mono = router.as1Mask(r);
+        }
+        for (std::uint32_t left = static_cast<std::uint32_t>(noteMask_[ri] & ~mask), t = 0; left != 0;
+             ++t, left >>= 1)
+            if (left & 1u)
+                outSched_.rackTrackNotesOff(r, static_cast<int>(t)); // the track left MIDI / AS-1 or rack gated
+        noteMask_[ri] = mask;
+        if (mask != 0)
+            nextNoteAny = static_cast<std::uint16_t>(nextNoteAny | (1u << r));
+        rackMask[ri] = mask;
+        rackMono[ri] = mono;
+        anyMask = static_cast<std::uint16_t>(anyMask | mask);
     }
-    for (std::uint32_t left = static_cast<std::uint32_t>(noteMask_ & ~mask), t = 0; left != 0; ++t, left >>= 1)
-        if (left & 1u)
-            outSched_.trackNotesOff(static_cast<int>(t)); // the track left MIDI / AS-1: its notes end
-    noteMask_ = mask;
-    if (ports == 0 || mask == 0)
+    noteMaskAny_ = nextNoteAny;
+    if (ports == 0 || anyMask == 0)
         return;
 
     // BANK / PROGRAM: on a scene change, the first Start, and on request (popup, type change, project load). Not
@@ -114,10 +135,18 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
         startedOnce_ = true;
     if (sceneChanged || ctx.startedThisBlock)
         setCcResend(ccResend_); // the ON CHANGE cache starts over
-    if (sceneChanged || firstStart || bankPending_)
+    if (firstStart || bankPending_)
     {
         bankPending_ = false;
-        sendBankProgram(scene, mask, ports);
+        for (std::uint32_t rm = nextNoteAny; rm != 0; rm &= rm - 1)
+        {
+            const int r = __builtin_ctz(rm);
+            sendBankProgram(r, rackMask[static_cast<std::size_t>(r)], ports);
+        }
+    }
+    else if (sceneChanged && rackMask[static_cast<std::size_t>(scene)] != 0)
+    {
+        sendBankProgram(scene, rackMask[static_cast<std::size_t>(scene)], ports);
     }
     if (! out_[static_cast<std::size_t>(Enable::NoteCc)]) // OUT NOTE/CC (A.1)
         return;
@@ -125,17 +154,19 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
     const double framesPerStep = 0.25 * 60.0 / (ctx.bpm > 0.0 ? ctx.bpm : 120.0) * sampleRate_;
     for (const auto& e : router.blockEvents())
     {
-        const int t = e.track;
-        if (! (mask >> t & 1u))
+        const int r = e.rack & (base::kScenes - 1);
+        const int t = e.track & kTracksMask;
+        const auto ri = static_cast<std::size_t>(r);
+        if (! (rackMask[ri] >> t & 1u))
             continue;
         if (e.kind == notes::NoteKind::AllOff || e.kind == notes::NoteKind::Choke)
         {
-            outSched_.trackNotesOff(t);
+            outSched_.rackTrackNotesOff(r, t);
             continue;
         }
         if (e.kind != notes::NoteKind::On && e.kind != notes::NoteKind::Half)
             continue; // Off: the LENGTH gate ends the note (the sequencer's gate has the same length)
-        const auto& s = tracks_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(t)];
+        const auto& s = tracks_[ri][static_cast<std::size_t>(t)];
         const int ch = (outChannel_[static_cast<std::size_t>(t)] - 1) & (kChannels - 1);
         const std::int64_t at = blockStart_ + e.frame;
         // CC1 / CC2 (A p.51: "sent when pressing pads of a MIDI track or triggered by a sequence"): the ACTIVE values,
@@ -155,7 +186,7 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
         const float steps = lockOr(e, LockSlot::MidiLength, s.length);
         const auto length = static_cast<std::int64_t>(std::llround(static_cast<double>(steps) * framesPerStep));
         const int root = lockOr(e, LockSlot::MidiNote, static_cast<int>(s.notes[0])) + e.semitones;
-        const int chord = (mono >> t & 1u) ? kAs1Tx.maxNotes : kGenericTx.maxNotes;
+        const int chord = (rackMono[ri] >> t & 1u) ? kAs1Tx.maxNotes : kGenericTx.maxNotes;
         std::array<int, base::kMidiNotesPerStep> played {-1, -1, -1, -1};
         for (int i = 0; i < chord; ++i)
         {
@@ -174,7 +205,7 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
             played[ii] = n;
             for (std::uint32_t m = ports, p = 0; m != 0; ++p, m >>= 1)
                 if (m & 1u)
-                    outSched_.note(static_cast<int>(p), ch, n, vel, at, length, t);
+                    outSched_.note(static_cast<int>(p), ch, n, vel, at, length, t, r);
         }
     }
 }

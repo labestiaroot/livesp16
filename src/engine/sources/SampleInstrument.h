@@ -65,6 +65,10 @@ public:
     float playPosition() const noexcept { return voice_.playPosition(); } // PlayheadFeed (PLY-045)
     voice::TrackVoice& voice() noexcept { return voice_; }
     const voice::TrackVoice& voice() const noexcept { return voice_; }
+    const voice::PlaybackParams& playback() const noexcept { return base_; }
+    const voice::SliceMap* sliceMap() const noexcept { return sliceMap_; }
+    static bool applySliceToParams(const voice::SliceMap* map, std::int64_t sampleFrames, voice::PlaybackParams& p,
+                                   int slice) noexcept;
     // The pitch (cents) the track's notes play before modulation: the stored pitch or the last trigger's step lock
     // (the mod matrix's base for playback.pitch, FX-084: "the stored or locked value").
     float basePitchCents() const noexcept { return basePitch_; }

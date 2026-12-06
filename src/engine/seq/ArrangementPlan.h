@@ -25,6 +25,7 @@ struct SectionRow
 {
     std::uint8_t scene = 0, pattern = 0, repeats = 1;
     float bpm = 0.0f;
+    std::uint16_t rackMask = 0; // non-zero = active concurrent Racks; 0 = fallback (1u << scene)
 };
 
 struct ArrangementPlan

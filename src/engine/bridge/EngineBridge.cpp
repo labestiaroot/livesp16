@@ -673,6 +673,7 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::LiveNudge: smp.live().setNudge(v); break;
         case ControlId::LiveTakeReady: smp.live().takeReady(m.a, static_cast<std::uint32_t>(m.value)); break;
         case ControlId::LiveUnload: smp.live().unload(m.a); break;
+        case ControlId::FocusedRack: e.setFocusedRack(m.a); break;
         case ControlId::Count: break;
     }
 }

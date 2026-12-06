@@ -21,6 +21,7 @@ std::int64_t RetriggerScheduler::onStep(const notes::NoteEvent& step, RetrigSpec
     p.divisor = divisor;
     p.next = 1;
     p.count = static_cast<std::uint8_t>(count);
+    p.rack = static_cast<std::uint8_t>(step.rack & (base::kRacks - 1));
     p.velocity = step.velocity;
     p.semitones = step.semitones;
     p.key = step.key;
