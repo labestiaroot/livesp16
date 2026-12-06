@@ -9,11 +9,13 @@
 #include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
+#include "gui/screens/home/DeviceChainView.h"
 #include "gui/theme/Draw.h"
 #include "gui/theme/Glyphs.h"
 #include "gui/widgets/Button.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 namespace gui::screens
@@ -24,6 +26,35 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 constexpr int kTracks = base::kTracks;
+constexpr int kEditButtons = 6;
+constexpr int kDeviceTabs = 3;
+
+constexpr bool checkRect(const RectF& r) noexcept
+{
+    return L::onGrid(r) && L::insideTemplate(BodyTemplate::Full, r);
+}
+constexpr bool checkSceneV2Layout() noexcept
+{
+    if (! checkRect(L::sceneV2EditHeaderRect) || ! checkRect(L::sceneV2DevicePageRect))
+        return false;
+    for (int t = 1; t <= kTracks; ++t)
+        if (! checkRect(L::sceneV2TrackRect(t)))
+            return false;
+    for (int i = 0; i < kEditButtons; ++i)
+        if (! checkRect(L::sceneV2EditBtnRect(i)))
+            return false;
+    for (int tab = 0; tab < kDeviceTabs; ++tab)
+        if (! checkRect(L::sceneV2DeviceTabRect(tab)))
+            return false;
+    for (int slot = 0; slot < base::kTrackChainMax; ++slot)
+        if (! checkRect(L::sceneV2DeviceSlotRect(slot)) || ! checkRect(L::sceneV2DeviceBypassRect(slot)))
+            return false;
+    for (int s = 1; s <= base::kScenes; ++s)
+        if (! checkRect(L::sceneV2SceneRect(s)))
+            return false;
+    return true;
+}
+static_assert(checkSceneV2Layout(), "SceneView v2 rects must lie on 4 lpx grid inside BodyTemplate::Full");
 
 constexpr StripSpec kHomeStrip {
     "TRACK {track}",
@@ -37,6 +68,23 @@ constexpr std::string_view kNumbers[] = {"#01", "#02", "#03", "#04", "#05", "#06
                                          "#09", "#10", "#11", "#12", "#13", "#14", "#15", "#16"};
 static_assert(std::size(kNumbers) == kTracks);
 
+constexpr std::array<std::string_view, kEditButtons> kEditLabels {"COPY", "PAST", "DUP", "DEL", "UNDO", "REDO"};
+constexpr std::array<std::string_view, kDeviceTabs> kDeviceTabLabels {"MST", "SCN", "TRK"};
+
+const DeviceChainView& resolveDeviceChain(const ScreenHost* host, DeviceChainView& fallback) noexcept
+{
+    if (host != nullptr)
+        if (const auto* v = host->viewAs<DeviceChainView>("device.chain"))
+            return *v;
+    fallback = {};
+    fallback.scopes[0].capacity = base::kTrackChainMax;
+    fallback.scopes[1].capacity = base::kRackChainMax;
+    for (int i = base::kRackChainMax; i < base::kTrackChainMax; ++i)
+        fallback.scopes[1].slots[static_cast<std::size_t>(i)].available = false;
+    fallback.scopes[2].capacity = base::kTrackChainMax;
+    return fallback;
+}
+
 void drawMiniMeter(DrawList& dl, RectF b, float db, std::uint32_t colour, std::uint32_t offColour)
 {
     const float meterX = b.x + b.w - 14.0f;
@@ -49,91 +97,11 @@ void drawMiniMeter(DrawList& dl, RectF b, float db, std::uint32_t colour, std::u
                 k < segs ? colour : offColour, 1.0f);
 }
 
-void drawSceneTile(DrawList& dl, const UiContext& ctx, int n1, const UiState& state, int globalSceneCursor)
+void drawV2TrackTile(DrawList& dl, const UiContext& ctx, int t, const TrackTileModel& m)
 {
     const auto& p = ctx.palette;
-    const RectF b = L::sceneTileRect(n1);
-    const int idx = n1 - 1;
-    const auto& rack = state.racks[static_cast<std::size_t>(idx)];
-    const int colIdx = rack.colour >= 0 ? (rack.colour & (base::kScenes - 1)) + 1 : n1;
-    const auto colour = theme::trackColour(colIdx);
-    const bool activeScene = (n1 == state.scene);
-    const bool isFocused = (state.focusedScene == idx);
-    const bool isGlobalCursor = (state.focusedScene < 0 && globalSceneCursor >= 0 && globalSceneCursor == idx);
-
-    dl.fill(b, rack.mute ? theme::withOpacity(p.surface2, 0.4f) : p.surface2, tk::radiusM);
-    if (activeScene)
-        dl.fill(b, theme::withOpacity(colour, 0.12f), tk::radiusM);
-    if (rack.solo)
-        dl.fill({b.x + 8, b.y, b.w - 16, 2}, p.warn, 1);
-
-    // Top row: scene/rack chip + mute/solo/device badges
-    char num[4];
-    std::snprintf(num, sizeof num, "%d", n1);
-    dl.fill({b.x + 8, b.y + 8, 28, 22}, (rack.hasContent || activeScene) ? colour : theme::trackColour(colIdx, true),
-            tk::radiusXs);
-    dl.text(b.x + 22, b.y + 19, Align::Centre, TextStyleId::Caption,
-            (rack.hasContent || activeScene) ? p.onAccent : p.text1, num);
-
-    float bx = b.x + 40;
-    if (rack.mute)
-    {
-        dl.fill({bx, b.y + 8, 20, 22}, p.surface1, tk::radiusXs);
-        dl.text(bx + 10, b.y + 19, Align::Centre, TextStyleId::Caption, p.accent, "M");
-        bx += 24;
-    }
-    if (rack.solo)
-    {
-        dl.fill({bx, b.y + 8, 20, 22}, p.surface1, tk::radiusXs);
-        dl.text(bx + 10, b.y + 19, Align::Centre, TextStyleId::Caption, p.warn, "S");
-        bx += 24;
-    }
-    if (rack.deviceCount > 0 && bx + 34 <= b.x + b.w - 18)
-    {
-        char dev[24];
-        std::snprintf(dev, sizeof dev, "%dFX", rack.deviceCount);
-        dl.fill({bx, b.y + 8, 32, 22}, p.surface3, tk::radiusXs);
-        dl.text(bx + 16, b.y + 19, Align::Centre, TextStyleId::Caption, p.text2, dev);
-    }
-
-    // Name / fallback label
-    const float textW = b.w - 28;
-    const auto rname = rack.name.view();
-    if (! rname.empty())
-    {
-        char buf[32];
-        dl.text(b.x + 10, b.y + 52, Align::Left, TextStyleId::BodyStrong, p.text1,
-                TrackTile::middleTruncate(rname, textW, TextStyleId::BodyStrong, ctx.measure, buf, sizeof buf));
-    }
-    else
-    {
-        char defName[24];
-        std::snprintf(defName, sizeof defName, "SCN %02d", n1);
-        dl.text(b.x + 10, b.y + 52, Align::Left, TextStyleId::BodyStrong,
-                (rack.hasContent || activeScene) ? p.text1 : p.text3, defName);
-    }
-
-    // Bottom row: Rack tag + assigned tracks count
-    char tag[24];
-    if (rack.assignedTrackCount > 0)
-        std::snprintf(tag, sizeof tag, "R%02d \xC2\xB7 %dT", n1, rack.assignedTrackCount);
-    else
-        std::snprintf(tag, sizeof tag, "R%02d", n1);
-    dl.text(b.x + 10, b.y + 84, Align::Left, TextStyleId::Caption, activeScene ? colour : p.text2, tag);
-
-    drawMiniMeter(dl, b, rack.levelDb, colour, p.surface3);
-
-    if (isFocused || isGlobalCursor)
-        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, p.accent, 2.0f, tk::radiusM);
-    else if (activeScene)
-        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, colour, 1.6f, tk::radiusM);
-}
-
-void drawDualTrackTile(DrawList& dl, const UiContext& ctx, int t, const TrackTileModel& m)
-{
-    const auto& p = ctx.palette;
-    const RectF b = L::dualTrackTileRect(t);
-    static const TrackSummary kEmpty{};
+    const RectF b = L::sceneV2TrackRect(t);
+    static const TrackSummary kEmpty {};
     const auto& s = m.summary != nullptr ? *m.summary : kEmpty;
     const int colourIndex = m.colour > 0 ? m.colour : t;
     const auto colour = theme::trackColour(colourIndex);
@@ -145,125 +113,326 @@ void drawDualTrackTile(DrawList& dl, const UiContext& ctx, int t, const TrackTil
         dl.fill({b.x + 8, b.y, b.w - 16, 2}, p.warn, 1);
 
     // Top row: track number chip + typeBadge + mute/solo
-    char num[4];
-    std::snprintf(num, sizeof num, "%d", t);
-    dl.fill({b.x + 8, b.y + 8, 28, 22}, s.hasContent ? colour : theme::trackColour(colourIndex, true), tk::radiusXs);
-    dl.text(b.x + 22, b.y + 19, Align::Centre, TextStyleId::Caption, s.hasContent ? p.onAccent : p.text1, num);
+    char num[24];
+    std::snprintf(num, sizeof num, "%d", std::clamp(t, 1, kTracks));
+    dl.fill({b.x + 8, b.y + 6, 28, 22}, s.hasContent ? colour : theme::trackColour(colourIndex, true), tk::radiusXs);
+    dl.text(b.x + 22, b.y + 17, Align::Centre, TextStyleId::Caption, s.hasContent ? p.onAccent : p.text1, num);
 
     const auto badgeText = s.typeBadge.empty() ? std::string_view("SMPL") : s.typeBadge;
-    dl.fill({b.x + 40, b.y + 8, 44, 22}, s.hasContent ? p.surface3 : p.surface1, tk::radiusXs);
-    dl.text(b.x + 62, b.y + 19, Align::Centre, TextStyleId::Caption, s.hasContent ? p.text1 : p.text3, badgeText);
+    dl.fill({b.x + 40, b.y + 6, 44, 22}, s.hasContent ? p.surface3 : p.surface1, tk::radiusXs);
+    dl.text(b.x + 62, b.y + 17, Align::Centre, TextStyleId::Caption, s.hasContent ? p.text1 : p.text3, badgeText);
 
     float bx = b.x + 88;
     if (s.muted)
     {
-        dl.fill({bx, b.y + 8, 20, 22}, p.surface1, tk::radiusXs);
-        dl.text(bx + 10, b.y + 19, Align::Centre, TextStyleId::Caption, p.accent, "M");
+        dl.fill({bx, b.y + 6, 20, 22}, p.surface1, tk::radiusXs);
+        dl.text(bx + 10, b.y + 17, Align::Centre, TextStyleId::Caption, p.accent, "M");
         bx += 22;
     }
     if (s.soloed && bx + 20 <= b.x + b.w - 18)
     {
-        dl.fill({bx, b.y + 8, 20, 22}, p.surface1, tk::radiusXs);
-        dl.text(bx + 10, b.y + 19, Align::Centre, TextStyleId::Caption, p.warn, "S");
+        dl.fill({bx, b.y + 6, 20, 22}, p.surface1, tk::radiusXs);
+        dl.text(bx + 10, b.y + 17, Align::Centre, TextStyleId::Caption, p.warn, "S");
     }
 
     // Middle row: name or loading bar
     const float textW = b.w - 28;
     if (m.loading >= 0)
     {
-        dl.fill({b.x + 10, b.y + 52, textW, 4}, p.surface3, 2);
-        dl.fill({b.x + 10, b.y + 52, std::max(4.0f, textW * std::min(1.0f, m.loading)), 4}, p.accent, 2);
+        dl.fill({b.x + 10, b.y + 42, textW, 4}, p.surface3, 2);
+        dl.fill({b.x + 10, b.y + 42, std::max(4.0f, textW * std::min(1.0f, m.loading)), 4}, p.accent, 2);
     }
     else if (s.hasContent && ! s.name.empty())
     {
         char buf[64];
-        dl.text(b.x + 10, b.y + 52, Align::Left, TextStyleId::BodyStrong, s.missing ? p.text3 : p.text1,
+        dl.text(b.x + 10, b.y + 44, Align::Left, TextStyleId::BodyStrong, s.missing ? p.text3 : p.text1,
                 TrackTile::middleTruncate(s.name, textW, TextStyleId::BodyStrong, ctx.measure, buf, sizeof buf));
     }
     else
-        dl.text(b.x + 10, b.y + 52, Align::Left, TextStyleId::BodyStrong, p.text3, "----");
+        dl.text(b.x + 10, b.y + 44, Align::Left, TextStyleId::BodyStrong, p.text3, "----");
 
-    // Bottom row: P01..P16 pattern pill + R01..R16/MST rack tag
+    // Bottom row: P01..P16 pattern pill + R01..R16/MST rack tag + device count
     const int pat = std::clamp(s.activePattern, 1, base::kPatterns);
     char patBuf[24];
     std::snprintf(patBuf, sizeof patBuf, "P%02d", pat);
-    dl.fill({b.x + 8, b.y + 76, 36, 20}, p.surface1, tk::radiusXs);
-    dl.text(b.x + 26, b.y + 86, Align::Centre, TextStyleId::Caption, p.text2, patBuf);
+    dl.fill({b.x + 8, b.y + 64, 36, 20}, p.surface1, tk::radiusXs);
+    dl.text(b.x + 26, b.y + 74, Align::Centre, TextStyleId::Caption, p.text2, patBuf);
 
     char rackBuf[24];
     if (s.rackBus >= 0 && s.rackBus < base::kRackBuses)
         std::snprintf(rackBuf, sizeof rackBuf, "R%02d", s.rackBus + 1);
     else
         std::snprintf(rackBuf, sizeof rackBuf, "MST");
-    dl.fill({b.x + 48, b.y + 76, 36, 20}, p.surface1, tk::radiusXs);
-    dl.text(b.x + 66, b.y + 86, Align::Centre, TextStyleId::Caption, s.rackBus >= 0 ? colour : p.text2, rackBuf);
+    dl.fill({b.x + 48, b.y + 64, 36, 20}, p.surface1, tk::radiusXs);
+    dl.text(b.x + 66, b.y + 74, Align::Centre, TextStyleId::Caption, s.rackBus >= 0 ? colour : p.text2, rackBuf);
 
     if (s.deviceCount > 0)
     {
         char devBuf[24];
         std::snprintf(devBuf, sizeof devBuf, "%dD", s.deviceCount);
-        dl.fill({b.x + 88, b.y + 76, 32, 20}, p.surface3, tk::radiusXs);
-        dl.text(b.x + 104, b.y + 86, Align::Centre, TextStyleId::Caption, p.text2, devBuf);
+        dl.fill({b.x + 88, b.y + 64, 32, 20}, p.surface3, tk::radiusXs);
+        dl.text(b.x + 104, b.y + 74, Align::Centre, TextStyleId::Caption, p.text2, devBuf);
     }
 
     drawMiniMeter(dl, b, m.levelDb, colour, p.surface3);
 
     if (m.selected || m.focused)
-        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, m.selected ? colour : p.accent, 1.6f, tk::radiusM);
+        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, m.selected ? colour : p.accent, 1.8f, tk::radiusM);
 }
 
-constexpr RectF kShiftBar {16.0f, 560.0f, 1248.0f, 72.0f};
-constexpr RectF kShiftFocusPill {28.0f, 568.0f, 200.0f, 56.0f};
-constexpr RectF shiftActionRect(int slot) noexcept
-{
-    return {244.0f + 256.0f * static_cast<float>(slot), 568.0f, 240.0f, 56.0f};
-}
-static_assert(L::onGrid(kShiftBar));
-static_assert(L::onGrid(kShiftFocusPill));
-static_assert(L::onGrid(shiftActionRect(0)));
-static_assert(L::insideTemplate(BodyTemplate::Full, kShiftBar));
-
-void drawSceneShiftBar(DrawList& dl, const UiContext& ctx, const UiState& state)
+void drawEditRail(DrawList& dl, const UiContext& ctx, const UiState& state, int deviceTab)
 {
     const auto& p = ctx.palette;
-    dl.fill(kShiftBar, p.surface1, tk::radiusM);
-    dl.stroke(kShiftBar, p.accent, 1.5f, tk::radiusM);
+    const RectF hdr = L::sceneV2EditHeaderRect;
+    dl.fill(hdr, p.surface1, tk::radiusS);
+    dl.stroke(hdr, p.border, 1.0f, tk::radiusS);
 
-    dl.fill(kShiftFocusPill, p.surface2, tk::radiusS);
-    char label[32];
-    if (state.focusedScene < 0)
+    char badge[24];
+    std::uint32_t badgeInk = p.text2;
+    if (deviceTab == 2)
     {
-        const int s1 = std::clamp(state.scene, 1, base::kScenes);
-        std::snprintf(label, sizeof label, "SCENE %02d", s1);
-        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 18.0f, Align::Centre,
-                TextStyleId::Caption, p.text3, "SHIFT ACTION");
-        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 39.0f, Align::Centre,
-                TextStyleId::Label, p.text1, label);
+        std::snprintf(badge, sizeof badge, "T%02d", std::clamp(state.selectedTrack, 1, kTracks));
+        badgeInk = p.accent;
+    }
+    else if (state.focusedScene >= 0)
+    {
+        std::snprintf(badge, sizeof badge, "S%02d", std::clamp(state.focusedScene + 1, 1, base::kScenes));
+        badgeInk = p.accent;
     }
     else
     {
-        const int s1 = std::clamp(state.focusedScene + 1, 1, base::kScenes);
-        const int t1 = std::clamp(state.selectedTrack, 1, kTracks);
-        std::snprintf(label, sizeof label, "R%02d \xE2\x80\xBA T%02d", s1, t1);
-        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 18.0f, Align::Centre,
-                TextStyleId::Caption, p.text3, "SHIFT ACTION");
-        dl.text(kShiftFocusPill.x + kShiftFocusPill.w / 2, kShiftFocusPill.y + 39.0f, Align::Centre,
-                TextStyleId::Label, p.accent, label);
+        std::snprintf(badge, sizeof badge, "GLB");
+    }
+    dl.text(hdr.x + hdr.w / 2, hdr.y + hdr.h / 2 + 1, Align::Centre, TextStyleId::Label, badgeInk, badge);
+
+    for (int i = 0; i < kEditButtons; ++i)
+    {
+        const ButtonStyle st = (i == 3) ? ButtonStyle::Destructive : ButtonStyle::Plain;
+        Button::draw(dl, ctx, L::sceneV2EditBtnRect(i), {kEditLabels[static_cast<std::size_t>(i)], st});
+    }
+}
+
+void drawDeviceInspector(DrawList& dl, const UiContext& ctx, const DeviceChainView& chain, int deviceTab,
+                         int selectedSlot, int devicePage)
+{
+    const auto& p = ctx.palette;
+    const int tab = std::clamp(deviceTab, 0, kDeviceTabs - 1);
+    for (int i = 0; i < kDeviceTabs; ++i)
+    {
+        const RectF r = L::sceneV2DeviceTabRect(i);
+        const bool active = (i == tab);
+        dl.fill(r, active ? p.surface3 : p.surface2, tk::radiusS);
+        if (active)
+            dl.stroke({r.x + 0.8f, r.y + 0.8f, r.w - 1.6f, r.h - 1.6f}, p.accent, 1.5f, tk::radiusS);
+        dl.text(r.x + r.w / 2, r.y + r.h / 2 + 1, Align::Centre, TextStyleId::Label, active ? p.accent : p.text2,
+                kDeviceTabLabels[static_cast<std::size_t>(i)]);
     }
 
-    Button::draw(dl, ctx, shiftActionRect(0), {"COPY", ButtonStyle::Plain});
-    Button::draw(dl, ctx, shiftActionRect(1), {"PASTE", ButtonStyle::Plain});
-    Button::draw(dl, ctx, shiftActionRect(2), {"COPY TO", ButtonStyle::Plain});
-    Button::draw(dl, ctx, shiftActionRect(3), {"DELETE", ButtonStyle::Destructive});
+    const auto& scopeView = chain.scopes[static_cast<std::size_t>(tab)];
+    const int cap = std::clamp(scopeView.capacity, 1, base::kTrackChainMax);
+    const int selSlot = std::clamp(selectedSlot, 0, cap - 1);
+    const auto& selSummary = scopeView.slots[static_cast<std::size_t>(selSlot)];
+    const int selPages = std::max(1, selSummary.pageCount);
+    const int curPage = selPages > 1 ? (devicePage & 1) : 0;
+
+    // [P1] / [P2] button
+    {
+        const RectF pr = L::sceneV2DevicePageRect;
+        const bool multiPage = selPages > 1;
+        dl.fill(pr, multiPage ? p.surface2 : p.surface1, tk::radiusS);
+        if (multiPage && curPage == 1)
+            dl.stroke({pr.x + 0.8f, pr.y + 0.8f, pr.w - 1.6f, pr.h - 1.6f}, p.accent, 1.5f, tk::radiusS);
+        dl.text(pr.x + pr.w / 2, pr.y + pr.h / 2 + 1, Align::Centre, TextStyleId::Label,
+                multiPage ? (curPage == 1 ? p.accent : p.text1) : p.text3, curPage == 1 ? "P2" : "P1");
+    }
+
+    for (int slot = 0; slot < base::kTrackChainMax; ++slot)
+    {
+        const RectF r = L::sceneV2DeviceSlotRect(slot);
+        const auto& s = scopeView.slots[static_cast<std::size_t>(slot)];
+        if (! s.available || slot >= cap)
+        {
+            dl.fill(r, p.surface1, tk::radiusS);
+            dl.text(r.x + r.w / 2, r.y + r.h / 2 + 1, Align::Centre, TextStyleId::Label, p.text3, "\xE2\x80\x94");
+            continue;
+        }
+        const bool isSelected = (slot == selSlot);
+        const bool populated = ! s.effect.empty();
+        dl.fill(r, p.surface2, tk::radiusS);
+        if (isSelected)
+            dl.stroke({r.x + 0.8f, r.y + 0.8f, r.w - 1.6f, r.h - 1.6f}, p.accent, 1.8f, tk::radiusS);
+
+        char idxBuf[4];
+        std::snprintf(idxBuf, sizeof idxBuf, "%d", slot + 1);
+        dl.fill({r.x + 8, r.y + 12, 28, 28}, isSelected ? p.accentWeak : p.surface1, tk::radiusXs);
+        dl.text(r.x + 22, r.y + 26, Align::Centre, TextStyleId::Caption, isSelected ? p.accent : p.text2, idxBuf);
+
+        if (populated)
+        {
+            const float maxNameW = s.pageCount > 1 ? 228.0f : 272.0f;
+            const auto label = ! s.name.empty() ? s.name : s.effect;
+            char nameBuf[64];
+            dl.text(r.x + 44, r.y + 26, Align::Left, TextStyleId::BodyStrong, s.bypass ? p.text2 : p.text1,
+                    TrackTile::middleTruncate(label, maxNameW, TextStyleId::BodyStrong, ctx.measure, nameBuf,
+                                              sizeof nameBuf));
+            if (s.pageCount > 1)
+                dl.text(r.x + 320, r.y + 26, Align::Right, TextStyleId::Caption, p.text2, "P1/P2");
+
+            const RectF byp = L::sceneV2DeviceBypassRect(slot);
+            dl.fill(byp, s.bypass ? p.surface1 : p.surface3, tk::radiusXs);
+            dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f}, s.bypass ? p.warn : p.accent, 1.2f,
+                      tk::radiusXs);
+            dl.text(byp.x + byp.w / 2, byp.y + byp.h / 2 + 1, Align::Centre, TextStyleId::Caption,
+                    s.bypass ? p.warn : p.accent, s.bypass ? "BYP" : "ON");
+        }
+        else
+        {
+            dl.text(r.x + 44, r.y + 26, Align::Left, TextStyleId::Body, p.text3, "EMPTY");
+        }
+    }
+}
+
+void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& state, int globalSceneCursor,
+                     double breathStartMs)
+{
+    const auto& p = ctx.palette;
+    const RectF b = L::sceneV2SceneRect(n1);
+    const int idx = n1 - 1;
+    const auto& rack = state.racks[static_cast<std::size_t>(idx)];
+    const int colIdx = rack.colour >= 0 ? (rack.colour & (base::kScenes - 1)) + 1 : n1;
+    const auto colour = theme::trackColour(colIdx);
+    const bool activeScene = (n1 == state.scene);
+    const bool hasOrangeFocus =
+        (state.focusedScene == idx) || (state.focusedScene < 0 && globalSceneCursor >= 0 && globalSceneCursor == idx);
+
+    dl.fill(b, rack.mute ? theme::withOpacity(p.surface2, 0.4f) : p.surface2, tk::radiusS);
+    if (activeScene)
+        dl.fill(b, theme::withOpacity(colour, 0.14f), tk::radiusS);
+
+    const double since = ctx.nowMs - breathStartMs;
+    if (since >= 0 && since < tk::motionPadFlashMs)
+        dl.fill(b, theme::withOpacity(colour, 0.28f * (1.0f - static_cast<float>(since / tk::motionPadFlashMs))),
+                tk::radiusS);
+
+    if (rack.solo)
+        dl.fill({b.x + 6, b.y, b.w - 12, 2}, p.warn, 1);
+
+    // Top row: scene colour chip 01..16 + M/S badges
+    char num[24];
+    std::snprintf(num, sizeof num, "%02d", std::clamp(n1, 1, base::kScenes));
+    dl.fill({b.x + 6, b.y + 6, 26, 18}, (rack.hasContent || activeScene) ? colour : theme::trackColour(colIdx, true),
+            tk::radiusXs);
+    dl.text(b.x + 19, b.y + 15, Align::Centre, TextStyleId::Caption,
+            (rack.hasContent || activeScene) ? p.onAccent : p.text1, num);
+
+    float bx = b.x + 34;
+    if (rack.mute)
+    {
+        dl.fill({bx, b.y + 6, 16, 18}, p.surface1, tk::radiusXs);
+        dl.text(bx + 8, b.y + 15, Align::Centre, TextStyleId::Caption, p.accent, "M");
+        bx += 18;
+    }
+    if (rack.solo && bx + 16 <= b.x + b.w - 4)
+    {
+        dl.fill({bx, b.y + 6, 16, 18}, p.surface1, tk::radiusXs);
+        dl.text(bx + 8, b.y + 15, Align::Centre, TextStyleId::Caption, p.warn, "S");
+    }
+
+    // Middle row: rack/scene name or R01..R16 fallback
+    const auto rname = rack.name.view();
+    if (! rname.empty())
+    {
+        char buf[32];
+        dl.text(b.x + 6, b.y + 36, Align::Left, TextStyleId::Caption, p.text1,
+                TrackTile::middleTruncate(rname, b.w - 12, TextStyleId::Caption, ctx.measure, buf, sizeof buf));
+    }
+    else
+    {
+        char tag[24];
+        std::snprintf(tag, sizeof tag, "R%02d", std::clamp(n1, 1, base::kScenes));
+        dl.text(b.x + 6, b.y + 36, Align::Left, TextStyleId::Caption, activeScene ? colour : p.text2, tag);
+    }
+
+    if (rack.deviceCount > 0)
+    {
+        char dev[24];
+        std::snprintf(dev, sizeof dev, "%dFX", rack.deviceCount);
+        dl.text(b.x + 6, b.y + 51, Align::Left, TextStyleId::Caption, p.text2, dev);
+    }
+    else if (! rname.empty())
+    {
+        char tag[24];
+        std::snprintf(tag, sizeof tag, "R%02d", std::clamp(n1, 1, base::kScenes));
+        dl.text(b.x + 6, b.y + 51, Align::Left, TextStyleId::Caption, activeScene ? colour : p.text3, tag);
+    }
+
+    // Bottom mini level bar
+    const int segs = TrackTile::levelSegments(rack.levelDb);
+    const float barW = b.w - 12.0f;
+    dl.fill({b.x + 6, b.y + 64, barW, 5}, p.surface3, 2);
+    if (segs > 0)
+        dl.fill({b.x + 6, b.y + 64, barW * static_cast<float>(segs) / static_cast<float>(TrackTile::kLevelSegments), 5},
+                colour, 2);
+
+    if (hasOrangeFocus)
+        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, p.accent, 2.0f, tk::radiusS);
+    else if (activeScene)
+        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, colour, 1.6f, tk::radiusS);
 }
 } // namespace
 
-TrackGrid::TrackGrid(const BodyArgs& a, TrackTileModel::Variant v) noexcept : host_(a.host), variant_(v) {}
+TrackGrid::TrackGrid(const BodyArgs& a, TrackTileModel::Variant v) noexcept : host_(a.host), variant_(v)
+{
+    sceneBreathMs_.fill(-1e9);
+    if (host_ != nullptr)
+    {
+        lastFocusedScene_ = host_->state().focusedScene;
+        lastSelectedTrack_ = host_->state().selectedTrack;
+        deviceTab_ = lastFocusedScene_ >= 0 ? 1 : 0;
+    }
+}
 
 RectF TrackGrid::bounds() const noexcept
 {
     return variant_ == TrackTileModel::Variant::Home ? RectF{16, L::contentTop, 1248, L::contentH}
                                                      : RectF{16, L::contentTop, 1144, L::contentH};
+}
+
+void TrackGrid::syncFocusState(const UiState& state) const noexcept
+{
+    if (variant_ != TrackTileModel::Variant::Home)
+        return;
+    bool changedTab = false;
+    if (state.selectedTrack != lastSelectedTrack_)
+    {
+        deviceTab_ = 2;
+        devicePage_ = 0;
+        changedTab = true;
+    }
+    else if (state.focusedScene != lastFocusedScene_)
+    {
+        if (lastFocusedScene_ < 0 && state.focusedScene >= 0)
+        {
+            deviceTab_ = 1;
+            devicePage_ = 0;
+            changedTab = true;
+        }
+        else if (lastFocusedScene_ >= 0 && state.focusedScene < 0)
+        {
+            deviceTab_ = 0;
+            devicePage_ = 0;
+            changedTab = true;
+        }
+    }
+    lastFocusedScene_ = state.focusedScene;
+    lastSelectedTrack_ = state.selectedTrack;
+    if (changedTab)
+    {
+        DeviceChainView fb;
+        const auto& cv = resolveDeviceChain(host_, fb);
+        const int cap = std::clamp(cv.scopes[static_cast<std::size_t>(deviceTab_)].capacity, 1, base::kTrackChainMax);
+        selectedSlot_ = std::clamp(selectedSlot_, 0, cap - 1);
+    }
 }
 
 TrackTileModel TrackGrid::model(int t, const UiContext& ctx) const noexcept
@@ -306,33 +475,95 @@ void TrackGrid::bindStripForMode() const
 {
     if (host_ == nullptr || variant_ != TrackTileModel::Variant::Home)
         return;
-    const int mode = trackMode(*host_, host_->state().selectedTrack);
-    if (mode == boundMode_)
+    const auto* liveChain = host_->viewAs<DeviceChainView>("device.chain");
+    const bool hasChain = liveChain != nullptr;
+    const std::uint32_t chainChanges = hasChain ? liveChain->changes : 0;
+    const int tab = std::clamp(deviceTab_, 0, kDeviceTabs - 1);
+    const int track = host_->state().selectedTrack;
+    const int mode = std::clamp(trackMode(*host_, track), 0, 4);
+
+    DeviceChainView fb;
+    const auto& cv = hasChain ? *liveChain : resolveDeviceChain(nullptr, fb);
+    const auto& sv = cv.scopes[static_cast<std::size_t>(tab)];
+    const int cap = std::clamp(sv.capacity, 1, base::kTrackChainMax);
+    const int slot = std::clamp(selectedSlot_, 0, cap - 1);
+    const auto& slotSummary = sv.slots[static_cast<std::size_t>(slot)];
+    const int page = slotSummary.pageCount > 1 ? (devicePage_ & 1) : 0;
+
+    if (hasChain == boundHadChain_ && chainChanges == boundChainChanges_ && tab == boundTab_ && slot == boundSlot_ &&
+        page == boundPage_ && track == boundTrack_ && mode == boundMode_)
         return;
-    boundMode_ = mode;
-    constexpr const StripSpec* kByMode[] = {nullptr, &kHomeMidiStrip, &kHomeThruStrip, &kHomeAs1Strip, nullptr};
-    host_->bindStrip(kByMode[std::clamp(mode, 0, 4)]); // trackMode: SAMPLE, MIDI, THRU, AS-1, PLUGIN
+
+    boundHadChain_ = hasChain;
+    boundChainChanges_ = chainChanges;
+    boundTab_ = tab;
+    boundSlot_ = slot;
+    boundPage_ = page;
+    boundTrack_ = track;
+
+    const auto& keys = (page == 1 && slotSummary.pageCount > 1) ? slotSummary.page2 : slotSummary.page1;
+    bool hasKeys = false;
+    for (const auto& k : keys)
+        if (! k.empty())
+        {
+            hasKeys = true;
+            break;
+        }
+    if (hasKeys)
+    {
+        auto& ds = deviceStrip_[static_cast<std::size_t>(deviceStripFlip_)];
+        deviceStripFlip_ = 1 - deviceStripFlip_;
+        ds.tab = ! slotSummary.name.empty() ? slotSummary.name : std::string_view("DEVICE");
+        ds.columns = keys;
+        ds.groupMask = 0;
+        boundMode_ = -1;
+        deviceStripActive_ = true;
+        host_->bindStrip(&ds);
+        return;
+    }
+    if (deviceStripActive_ || mode != boundMode_)
+    {
+        deviceStripActive_ = false;
+        boundMode_ = mode;
+        constexpr const StripSpec* kByMode[] = {nullptr, &kHomeMidiStrip, &kHomeThruStrip, &kHomeAs1Strip, nullptr};
+        host_->bindStrip(kByMode[mode]); // trackMode: SAMPLE, MIDI, THRU, AS-1, PLUGIN
+    }
 }
 
 void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
 {
-    bindStripForMode();
     if (variant_ == TrackTileModel::Variant::Home)
     {
         static const UiState kDefaultState{};
         const auto& state = host_ != nullptr ? host_->state() : kDefaultState;
+        syncFocusState(state);
+        bindStripForMode();
         if (state.focusedScene >= 0)
             globalSceneCursor_ = -1;
+        for (int s = 0; s < base::kScenes; ++s)
+            if (((state.sceneTriggeredMask >> s) & 1u) != 0)
+                sceneBreathMs_[static_cast<std::size_t>(s)] = ctx.nowMs;
+
+        DeviceChainView fallbackChain;
+        const auto& chain = resolveDeviceChain(host_, fallbackChain);
+
         drawnGlobalSceneCursor_ = globalSceneCursor_;
-        for (int n = 1; n <= base::kScenes; ++n)
-            drawSceneTile(dl, ctx, n, state, globalSceneCursor_);
-        draw::vline(dl, 640.0f, L::contentTop + 4.0f, L::contentBottom - 4.0f, ctx.palette.border);
+        drawnDeviceTab_ = deviceTab_;
+        drawnSelectedSlot_ = selectedSlot_;
+        drawnDevicePage_ = devicePage_;
+
         for (int t = 1; t <= kTracks; ++t)
-            drawDualTrackTile(dl, ctx, t, model(t, ctx));
-        if (state.shift)
-            drawSceneShiftBar(dl, ctx, state);
+            drawV2TrackTile(dl, ctx, t, model(t, ctx));
+        draw::vline(dl, 750.0f, L::contentTop + 4.0f, 540.0f, ctx.palette.border);
+        drawEditRail(dl, ctx, state, deviceTab_);
+        draw::vline(dl, 850.0f, L::contentTop + 4.0f, 540.0f, ctx.palette.border);
+        drawDeviceInspector(dl, ctx, chain, deviceTab_, selectedSlot_, devicePage_);
+        draw::hline(dl, 16.0f, 1264.0f, 550.0f, ctx.palette.border);
+        for (int n = 1; n <= base::kScenes; ++n)
+            drawV2SceneCell(dl, ctx, n, state, globalSceneCursor_, sceneBreathMs_[static_cast<std::size_t>(n - 1)]);
         return;
     }
+    bindStripForMode();
     for (int t = 1; t <= kTracks; ++t)
         TrackTile::draw(dl, ctx, L::trackTile(t), model(t, ctx));
 }
@@ -353,11 +584,18 @@ bool TrackGrid::dirty(double nowMs) const
     }
     if (variant_ == TrackTileModel::Variant::Home)
     {
-        if (globalSceneCursor_ != drawnGlobalSceneCursor_)
+        if (globalSceneCursor_ != drawnGlobalSceneCursor_ || deviceTab_ != drawnDeviceTab_ ||
+            selectedSlot_ != drawnSelectedSlot_ || devicePage_ != drawnDevicePage_ ||
+            state.sceneTriggeredMask != 0)
             return true;
-        for (int r = 0; r < base::kRackBuses; ++r)
-            if (state.racks[static_cast<std::size_t>(r)].levelDb > -120.0f)
+        for (int s = 0; s < base::kScenes; ++s)
+        {
+            const auto si = static_cast<std::size_t>(s);
+            if (nowMs - sceneBreathMs_[si] < tk::motionPadFlashMs + 20)
                 return true;
+            if (state.racks[si].levelDb > -120.0f)
+                return true;
+        }
     }
     return false;
 }
@@ -394,8 +632,12 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
         return false;
     auto& state = host_->state();
     const bool home = variant_ == TrackTileModel::Variant::Home;
-    if (home && state.focusedScene >= 0)
-        globalSceneCursor_ = -1;
+    if (home)
+    {
+        syncFocusState(state);
+        if (state.focusedScene >= 0)
+            globalSceneCursor_ = -1;
+    }
     if (e.control == hal::Control::Selector && e.kind == Kind::Turn) // selection follows the rotary, wraps 1 → 16
     {
         if (home && state.focusedScene < 0)
@@ -416,6 +658,11 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             return true;
         }
         host_->selectTrack(((state.selectedTrack - 1 + e.value) % kTracks + kTracks) % kTracks + 1);
+        if (home)
+        {
+            syncFocusState(state);
+            bindStripForMode();
+        }
         return true;
     }
     if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
@@ -431,6 +678,8 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 globalSceneCursor_ = -1;
                 state.focusedScene = target;
                 host_->command({"scene.focus", target});
+                syncFocusState(state);
+                bindStripForMode();
             }
             else
                 host_->open(state.shift && trackMode(*host_, state.selectedTrack) == 0 ? "track.browse" : "track.menu");
@@ -452,40 +701,151 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 }
             return false;
         }
-        if (state.shift && contains(kShiftBar, tx, ty))
+
+        // Left 4x4 Tracks
+        for (int t = 1; t <= kTracks; ++t)
+            if (contains(L::sceneV2TrackRect(t), tx, ty))
+            {
+                if (state.padMuteView != UiState::PadMuteView::None)
+                {
+                    host_->command({state.padMuteView == UiState::PadMuteView::Solo ? "track.toggleSolo"
+                                                                                    : "track.toggleMute",
+                                    t - 1});
+                    return true;
+                }
+                if (state.selectedTrack == t && deviceTab_ == 2)
+                {
+                    host_->open("track.menu");
+                    return true;
+                }
+                host_->selectTrack(t);
+                deviceTab_ = 2;
+                devicePage_ = 0;
+                {
+                    DeviceChainView fb;
+                    const auto& cv = resolveDeviceChain(host_, fb);
+                    const int cap = std::clamp(cv.scopes[2].capacity, 1, base::kTrackChainMax);
+                    selectedSlot_ = std::clamp(selectedSlot_, 0, cap - 1);
+                }
+                lastFocusedScene_ = state.focusedScene;
+                lastSelectedTrack_ = state.selectedTrack;
+                bindStripForMode();
+                return true;
+            }
+
+        // Central Vertical EDIT Rail
+        for (int i = 0; i < kEditButtons; ++i)
+            if (contains(L::sceneV2EditBtnRect(i), tx, ty))
+            {
+                const int activeScene = std::clamp(state.scene - 1, 0, base::kScenes - 1);
+                const int targetScene =
+                    state.focusedScene >= 0 ? std::clamp(state.focusedScene, 0, base::kScenes - 1) : activeScene;
+                const int targetTrack = std::clamp(state.selectedTrack - 1, 0, kTracks - 1);
+                const bool isTrackCtx = (deviceTab_ == 2);
+                switch (i)
+                {
+                case 0:
+                    if (isTrackCtx)
+                    {
+                        if (host_->command({"track.copy", targetScene, targetTrack, 1}))
+                            host_->showToast("Track copied");
+                    }
+                    else
+                    {
+                        if (host_->command({"scene.copy", targetScene, 0, 0}))
+                            host_->showToast("Scene copied");
+                    }
+                    break;
+                case 1:
+                    if (isTrackCtx)
+                        host_->command({"track.paste", targetScene, targetTrack, 1});
+                    else
+                        host_->command({"scene.paste", targetScene, 0, 0});
+                    break;
+                case 2:
+                    host_->open(isTrackCtx ? "track.copyToTrack" : "scene.copyToScene");
+                    break;
+                case 3:
+                    host_->open(isTrackCtx ? "confirm.deleteTrack" : "confirm.deleteScene");
+                    break;
+                case 4:
+                    host_->command({"edit.undo"});
+                    break;
+                case 5:
+                    host_->command({"edit.redo"});
+                    break;
+                default:
+                    break;
+                }
+                return true;
+            }
+
+        // Right Device Inspector Panel: tabs [MST] [SCN] [TRK]
+        for (int tab = 0; tab < kDeviceTabs; ++tab)
+            if (contains(L::sceneV2DeviceTabRect(tab), tx, ty))
+            {
+                deviceTab_ = tab;
+                devicePage_ = 0;
+                DeviceChainView fb;
+                const auto& cv = resolveDeviceChain(host_, fb);
+                const int cap =
+                    std::clamp(cv.scopes[static_cast<std::size_t>(tab)].capacity, 1, base::kTrackChainMax);
+                selectedSlot_ = std::clamp(selectedSlot_, 0, cap - 1);
+                lastFocusedScene_ = state.focusedScene;
+                lastSelectedTrack_ = state.selectedTrack;
+                bindStripForMode();
+                return true;
+            }
+
+        // Right Device Inspector Panel: [P1/P2]
+        if (contains(L::sceneV2DevicePageRect, tx, ty))
         {
-            const int activeScene = std::clamp(state.scene - 1, 0, base::kScenes - 1);
-            const int targetScene =
-                state.focusedScene >= 0 ? std::clamp(state.focusedScene, 0, base::kScenes - 1) : activeScene;
-            const int targetTrack = std::clamp(state.selectedTrack - 1, 0, kTracks - 1);
-            if (contains(shiftActionRect(0), tx, ty))
+            DeviceChainView fb;
+            const auto& cv = resolveDeviceChain(host_, fb);
+            const int tab = std::clamp(deviceTab_, 0, kDeviceTabs - 1);
+            const auto& sv = cv.scopes[static_cast<std::size_t>(tab)];
+            const int cap = std::clamp(sv.capacity, 1, base::kTrackChainMax);
+            const int sel = std::clamp(selectedSlot_, 0, cap - 1);
+            if (sv.slots[static_cast<std::size_t>(sel)].pageCount > 1)
             {
-                if (state.focusedScene < 0)
-                {
-                    if (host_->command({"scene.copy", targetScene, 0, 0}))
-                        host_->showToast("Scene copied");
-                }
-                else
-                {
-                    if (host_->command({"track.copy", targetScene, targetTrack, 1}))
-                        host_->showToast("Track copied");
-                }
+                devicePage_ = 1 - (devicePage_ & 1);
+                bindStripForMode();
             }
-            else if (contains(shiftActionRect(1), tx, ty))
-            {
-                if (state.focusedScene < 0)
-                    host_->command({"scene.paste", targetScene, 0, 0});
-                else
-                    host_->command({"track.paste", targetScene, targetTrack, 1});
-            }
-            else if (contains(shiftActionRect(2), tx, ty))
-                host_->open(state.focusedScene < 0 ? "scene.copyToScene" : "track.copyToTrack");
-            else if (contains(shiftActionRect(3), tx, ty))
-                host_->open(state.focusedScene < 0 ? "confirm.deleteScene" : "confirm.deleteTrack");
             return true;
         }
+
+        // Right Device Inspector Panel: 6 Device Slots
+        for (int slot = 0; slot < base::kTrackChainMax; ++slot)
+            if (contains(L::sceneV2DeviceSlotRect(slot), tx, ty))
+            {
+                DeviceChainView fb;
+                const auto& cv = resolveDeviceChain(host_, fb);
+                const int tab = std::clamp(deviceTab_, 0, kDeviceTabs - 1);
+                const auto& sv = cv.scopes[static_cast<std::size_t>(tab)];
+                const int cap = std::clamp(sv.capacity, 1, base::kTrackChainMax);
+                if (slot >= cap || ! sv.slots[static_cast<std::size_t>(slot)].available)
+                    return true;
+                const auto& s = sv.slots[static_cast<std::size_t>(slot)];
+                const bool populated = ! s.effect.empty();
+                if (populated && contains(L::sceneV2DeviceBypassRect(slot), tx, ty))
+                {
+                    host_->command({"device.toggleBypass", tab, slot, 0});
+                    return true;
+                }
+                if (slot == selectedSlot_ && populated)
+                    host_->command({"device.openSlot", tab, slot, 0});
+                else
+                {
+                    selectedSlot_ = slot;
+                    devicePage_ = 0;
+                    bindStripForMode();
+                }
+                return true;
+            }
+
+        // Bottom 1x16 Scenes Strip
         for (int n = 1; n <= base::kScenes; ++n)
-            if (contains(L::sceneTileRect(n), tx, ty))
+            if (contains(L::sceneV2SceneRect(n), tx, ty))
             {
                 if (state.padMuteView != UiState::PadMuteView::None)
                 {
@@ -497,20 +857,17 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 globalSceneCursor_ = -1;
                 state.focusedScene = n - 1;
                 host_->command({"scene.focus", n - 1});
-                return true;
-            }
-        for (int t = 1; t <= kTracks; ++t)
-            if (contains(L::dualTrackTileRect(t), tx, ty))
-            {
-                if (state.padMuteView != UiState::PadMuteView::None)
+                deviceTab_ = 1;
+                devicePage_ = 0;
                 {
-                    host_->command({state.padMuteView == UiState::PadMuteView::Solo ? "track.toggleSolo"
-                                                                                    : "track.toggleMute",
-                                    t - 1});
-                    return true;
+                    DeviceChainView fb;
+                    const auto& cv = resolveDeviceChain(host_, fb);
+                    const int cap = std::clamp(cv.scopes[1].capacity, 1, base::kTrackChainMax);
+                    selectedSlot_ = std::clamp(selectedSlot_, 0, cap - 1);
                 }
-                host_->selectTrack(t);
-                host_->open("track.menu");
+                lastFocusedScene_ = state.focusedScene;
+                lastSelectedTrack_ = state.selectedTrack;
+                bindStripForMode();
                 return true;
             }
     }
