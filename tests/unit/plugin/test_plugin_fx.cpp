@@ -63,14 +63,14 @@ struct Rig
     {
         auto& sc = project->scenes[static_cast<std::size_t>(scene)];
         if (slot >= engine::fxbank::kMasterSlotBase)
-            return sc.masterChainSlot(slot - engine::fxbank::kMasterSlotBase);
+            return project->masterChainSlot(slot - engine::fxbank::kMasterSlotBase);
         if (slot >= engine::fxbank::kSendSlotBase)
-            return sc.sendChainSlot(slot - engine::fxbank::kSendSlotBase);
+            return project->sendChainSlot(slot - engine::fxbank::kSendSlotBase);
         if (slot >= engine::fxbank::kRackSlotBase)
         {
             const int rel = slot - engine::fxbank::kRackSlotBase;
-            return sc.rackBuses[static_cast<std::size_t>(rel / engine::fxbank::kRackUnits)]
-                .chainSlot(rel % engine::fxbank::kRackUnits);
+            return project->scenes[static_cast<std::size_t>(rel / engine::fxbank::kRackUnits)]
+                .bus.chainSlot(rel % engine::fxbank::kRackUnits);
         }
         return sc.tracks[static_cast<std::size_t>(slot / engine::fxbank::kInsertUnits)]
             .chainSlot(slot % engine::fxbank::kInsertUnits);

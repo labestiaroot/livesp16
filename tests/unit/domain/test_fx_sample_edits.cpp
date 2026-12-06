@@ -29,7 +29,7 @@ TEST_CASE("domain: FX type changes keep per-type memory, defaults and the slot k
     CHECK(fx1.type1 == 4); // FX-1262: the new Ducker's SOURCE is its own track
 
     REQUIRE(domain::setFxBypass(bus, 3, 2, 0, true));
-    CHECK(bus.project().scenes[2].masterFx.bypass);
+    CHECK(bus.project().masterFx.bypass);
     const auto before = bus.project().scenes[2].tracks[4].insertFx[0];
     REQUIRE(domain::selectFxType(bus, 0, 2, 4, EffectType::Off));
     CHECK(fx1.params == std::array<double, 6> {}); // FX-091

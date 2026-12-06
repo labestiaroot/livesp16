@@ -83,8 +83,11 @@ TEST_CASE("render: a pattern for its length × repeats, deterministic")
     const auto again = run(*p, job, b);
     CHECK(again.left == r.left);
 
-    p->scenes[0].bpm = 60.0; // the scene's tempo
+    p->scenes[0].bpm = 60.0; // deprecated per-scene metadata ignored by transport
     job.repeats = 1;
+    CHECK(run(*p, job, b).nominalFrames == 88200);
+
+    p->settings.tempo = 60.0; // global project tempo controls transport
     CHECK(run(*p, job, b).nominalFrames == 2 * 88200);
 }
 

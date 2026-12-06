@@ -4,7 +4,8 @@
     "monitorVolume": 127,
     "afs": {
       "enabled": true,
-      "routeMode": 2
+      "routeMode": 2,
+      "targetRack": 2
     },
     "softLimiter": true,
     "swing": 16,
@@ -373,11 +374,12 @@
           ]
         }
       },
-      "sendFx": {
-        "type": 8
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "1": {
       "name": "VERSE",
@@ -600,11 +602,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "2": {
       "name": "DROP",
@@ -803,15 +806,11 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
-      "routing": {
-        "assignMode": 1,
-        "fxMode": 1
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "launchMode": 1
+      }
     },
     "3": {
       "colour": 3,
@@ -1008,11 +1007,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "4": {
       "colour": 4,
@@ -1209,11 +1209,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "5": {
       "colour": 5,
@@ -1410,11 +1411,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "6": {
       "colour": 6,
@@ -1611,11 +1613,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "7": {
       "colour": 7,
@@ -1812,11 +1815,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "8": {
       "colour": 8,
@@ -2013,11 +2017,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "9": {
       "colour": 9,
@@ -2214,11 +2219,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "10": {
       "colour": 10,
@@ -2415,11 +2421,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "11": {
       "colour": 11,
@@ -2616,11 +2623,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "12": {
       "colour": 12,
@@ -2817,11 +2825,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "13": {
       "colour": 13,
@@ -3018,11 +3027,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "14": {
       "colour": 14,
@@ -3219,11 +3229,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     },
     "15": {
       "colour": 15,
@@ -3420,11 +3431,12 @@
           }
         }
       },
-      "sendFx": {
-        "type": 7
-      },
       "scenePattern": 5,
-      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      "trackPatterns": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      "bus": {
+        "mute": true,
+        "launchMode": 1
+      }
     }
   },
   "arrangement": {
@@ -3490,6 +3502,13 @@
       "path": "$Int0/%Other/kick.wav",
       "name": "kick.wav"
     }
-  ]
+  ],
+  "sendFx": {
+    "type": 7
+  },
+  "routing": {
+    "assignMode": 1,
+    "fxMode": 1
+  }
 }
 

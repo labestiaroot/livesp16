@@ -24,7 +24,14 @@ TEST_CASE("domain: SELECT EFFECT PLUGIN in FX1, FX2, SEND and MASTER", "[domain]
         CHECK(fx.plugin.path == "/p/gain.clap");
         CHECK(fx.plugin.state.empty());
         CHECK(fx.params[5] == 1.0); // MIX 100 % in every slot kind
-        CHECK(domain::fxSlotOf(bus.project(), slot, 1, 5).type == model::EffectType::Off);                // per scene
+        if (slot < 2)
+        {
+            CHECK(domain::fxSlotOf(bus.project(), slot, 1, 5).type == model::EffectType::Off); // per scene
+        }
+        else
+        {
+            CHECK(domain::fxSlotOf(bus.project(), slot, 1, 5).type == model::EffectType::Plugin); // project-global
+        }
         CHECK_FALSE(domain::selectFxPlugin(bus, slot, 2, 5, "org.example.gain", "Gain", "/p/gain.clap")); // unchanged
         REQUIRE(bus.undo());
         CHECK(fx.type == model::EffectType::Off);

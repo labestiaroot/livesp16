@@ -210,74 +210,34 @@ TEST_CASE("two-layer commands: SetPatternForScope clamping, ChangeSet and coales
     CHECK(g.bus.project().scenes[1].trackPatterns[2] == 0);
 }
 
-TEST_CASE("two-layer commands: SetTrackRackBus assignments, clamping, coalescing, ChangeSet and Undo/Redo",
+TEST_CASE("two-layer commands: SetProjectAfs updates global AFS with clamping, ChangeSet and Undo/Redo",
           "[edit][two-layer]")
 {
     BusFixture f;
+    model::AfsSettings afs;
+    afs.enabled = true;
+    afs.routeMode = model::AfsRouteMode::Post;
+    afs.sendMode = 9;
+    afs.targetKind = model::AfsTargetKind::Rack;
+    afs.targetRack = 99;
+    afs.sendTrack = 5;
 
-    // Valid assignments -1..15
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetTrackRackBus>(2, 5, 0)));
-    CHECK(f.bus.undoLabel() == "TRACK RACK BUS");
-    CHECK(f.bus.project().scenes[2].tracks[5].rackBus == 0);
-
-    f.now += 200;
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetTrackRackBus>(2, 5, 15)));
-    CHECK(f.bus.project().scenes[2].tracks[5].rackBus == 15);
-    CHECK(f.bus.history().undoDepth() == 1); // coalesced on same (scene, track)
+    REQUIRE(f.bus.execute(std::make_unique<edit::SetProjectAfs>(afs)));
+    CHECK(f.bus.undoLabel() == "ANALOG FILTER");
+    CHECK(f.bus.project().settings.afs.enabled);
+    CHECK(f.bus.project().settings.afs.targetKind == model::AfsTargetKind::Rack);
+    CHECK(f.bus.project().settings.afs.targetRack == base::kRacks - 1);
+    CHECK(f.bus.project().settings.afs.sendTrack == -1);
+    CHECK(f.bus.project().settings.afs.sendMode == 1);
 
     const auto dirty = f.bus.takeDirtyChunks();
-    CHECK_FALSE(dirty.project);
-    CHECK(dirty.scenes.count() == 1);
-    CHECK(dirty.scenes.test(2));
+    CHECK(dirty.project);
+    CHECK(dirty.scenes.none());
 
-    // Undo restores -1; Redo restores 15.
     REQUIRE(f.bus.undo());
-    CHECK(f.bus.project().scenes[2].tracks[5].rackBus == -1);
+    CHECK_FALSE(f.bus.project().settings.afs.enabled);
     REQUIRE(f.bus.redo());
-    CHECK(f.bus.project().scenes[2].tracks[5].rackBus == 15);
-
-    // Past 1s window creates a new undo step, and -1 direct assignment works.
-    f.now += 1500;
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetTrackRackBus>(2, 5, -1)));
-    CHECK(f.bus.project().scenes[2].tracks[5].rackBus == -1);
-    CHECK(f.bus.history().undoDepth() == 2);
-
-    // Out-of-bounds clamping (-99 -> -1, 99 -> 15, scene/track clamped).
-    auto clampLow = std::make_unique<edit::SetTrackRackBus>(-5, -3, -99, edit::Coalesce::No);
-    CHECK(clampLow->kind() == edit::CommandKind::SetTrackRackBus);
-    CHECK(clampLow->scene() == 0);
-    CHECK(clampLow->track() == 0);
-    CHECK(clampLow->rackBus() == -1);
-    CHECK(clampLow->sizeBytes() == sizeof(edit::SetTrackRackBus));
-
-    auto clampHigh = std::make_unique<edit::SetTrackRackBus>(99, 99, 99, edit::Coalesce::No);
-    CHECK(clampHigh->scene() == base::kScenes - 1);
-    CHECK(clampHigh->track() == base::kTracks - 1);
-    CHECK(clampHigh->rackBus() == base::kRackBuses - 1);
-
-    edit::ChangeSet cs;
-    clampHigh->collectChanges(cs);
-    REQUIRE(cs.structural().size() == 1);
-    CHECK(cs.structural()[0].kind == edit::Structure::Track);
-    CHECK(cs.structural()[0].scope ==
-          base::Scope::ofTrack(base::SceneIndex {base::kScenes - 1}, base::TrackIndex {base::kTracks - 1}));
-
-    REQUIRE(f.bus.execute(std::move(clampHigh)));
-    CHECK(f.bus.project().scenes[base::kScenes - 1].tracks[base::kTracks - 1].rackBus == base::kRackBuses - 1);
-
-    // Different track never coalesces.
-    f.now += 100;
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetTrackRackBus>(0, 1, 7)));
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetTrackRackBus>(0, 2, 8)));
-    CHECK(f.bus.project().scenes[0].tracks[1].rackBus == 7);
-    CHECK(f.bus.project().scenes[0].tracks[2].rackBus == 8);
-
-    REQUIRE(f.bus.undo());
-    CHECK(f.bus.project().scenes[0].tracks[2].rackBus == -1);
-    REQUIRE(f.bus.undo());
-    CHECK(f.bus.project().scenes[0].tracks[1].rackBus == -1);
-    REQUIRE(f.bus.undo());
-    CHECK(f.bus.project().scenes[base::kScenes - 1].tracks[base::kTracks - 1].rackBus == -1);
+    CHECK(f.bus.project().settings.afs.targetKind == model::AfsTargetKind::Rack);
 }
 
 TEST_CASE("two-layer commands: SetRackBus fields, clamping, DeepSize tracking, coalescing, ChangeSet and Undo/Redo",
@@ -287,29 +247,29 @@ TEST_CASE("two-layer commands: SetRackBus fields, clamping, DeepSize tracking, c
 
     const auto custom = makeCustomBus("Drums", 5, 112, -24, 40, 88, true, true, model::OutputAssign::Out34,
                                       model::QuantizeUnit::Bar);
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetRackBus>(3, 4, custom)));
+    REQUIRE(f.bus.execute(std::make_unique<edit::SetRackBus>(4, custom)));
     CHECK(f.bus.undoLabel() == "RACK BUS");
-    CHECK(f.bus.project().scenes[3].rackBuses[4] == custom);
+    CHECK(f.bus.project().scenes[4].bus == custom);
 
     const auto dirty = f.bus.takeDirtyChunks();
     CHECK_FALSE(dirty.project);
     CHECK(dirty.scenes.count() == 1);
-    CHECK(dirty.scenes.test(3));
+    CHECK(dirty.scenes.test(4));
 
-    // Coalescing on same (scene, bus) within 1s preserves the original default inverse.
+    // Coalescing on same bus within 1s preserves the original default inverse.
     f.now += 300;
     auto updated = custom;
     updated.volume = 64;
     updated.pan = 32;
     updated.mute = false;
-    REQUIRE(f.bus.execute(std::make_unique<edit::SetRackBus>(3, 4, updated)));
+    REQUIRE(f.bus.execute(std::make_unique<edit::SetRackBus>(4, updated)));
     CHECK(f.bus.history().undoDepth() == 1);
-    CHECK(f.bus.project().scenes[3].rackBuses[4] == updated);
+    CHECK(f.bus.project().scenes[4].bus == updated);
 
     REQUIRE(f.bus.undo());
-    CHECK(f.bus.project().scenes[3].rackBuses[4] == model::RackBus {});
+    CHECK(f.bus.project().scenes[4].bus == model::RackBus {});
     REQUIRE(f.bus.redo());
-    CHECK(f.bus.project().scenes[3].rackBuses[4] == updated);
+    CHECK(f.bus.project().scenes[4].bus == updated);
 
     // Out-of-bounds field clamping + index clamping.
     const auto rawExtreme = makeCustomBus("Extreme", -99, -50, -200, -10, 500, false, true, model::OutputAssign::Mono8,
@@ -327,8 +287,8 @@ TEST_CASE("two-layer commands: SetRackBus fields, clamping, DeepSize tracking, c
     const auto rawHigh = makeCustomBus("High", 99, 999, 200, 999, -1, true, false, model::OutputAssign::Out78,
                                        model::QuantizeUnit::Beat);
     auto clampedHigh = std::make_unique<edit::SetRackBus>(99, 99, rawHigh, edit::Coalesce::No);
-    CHECK(clampedHigh->scene() == base::kScenes - 1);
-    CHECK(clampedHigh->bus() == base::kRackBuses - 1);
+    CHECK(clampedHigh->scene() == base::kRacks - 1);
+    CHECK(clampedHigh->bus() == base::kRacks - 1);
     CHECK(clampedHigh->value().colour == model::kPaletteColours - 1);
     CHECK(clampedHigh->value().volume == 127);
     CHECK(clampedHigh->value().pan == 64);
@@ -339,23 +299,23 @@ TEST_CASE("two-layer commands: SetRackBus fields, clamping, DeepSize tracking, c
     clampedHigh->collectChanges(cs);
     REQUIRE(cs.structural().size() == 1);
     CHECK(cs.structural()[0].kind == edit::Structure::Scene);
-    CHECK(cs.structural()[0].scope == base::Scope::ofScene(base::SceneIndex {base::kScenes - 1}));
+    CHECK(cs.structural()[0].scope == base::Scope::ofScene(base::SceneIndex {base::kRacks - 1}));
 
     REQUIRE(f.bus.execute(std::move(clampedLow)));
     REQUIRE(f.bus.execute(std::move(clampedHigh)));
-    CHECK(f.bus.project().scenes[0].rackBuses[0].volume == 0);
-    CHECK(f.bus.project().scenes[0].rackBuses[0].pan == -64);
-    CHECK(f.bus.project().scenes[base::kScenes - 1].rackBuses[base::kRackBuses - 1].colour == model::kPaletteColours - 1);
-    CHECK(f.bus.project().scenes[base::kScenes - 1].rackBuses[base::kRackBuses - 1].volume == 127);
-    CHECK(f.bus.project().scenes[base::kScenes - 1].rackBuses[base::kRackBuses - 1].pan == 64);
-    CHECK(f.bus.project().scenes[base::kScenes - 1].rackBuses[base::kRackBuses - 1].sendA == 127);
-    CHECK(f.bus.project().scenes[base::kScenes - 1].rackBuses[base::kRackBuses - 1].sendB == 0);
+    CHECK(f.bus.project().scenes[0].bus.volume == 0);
+    CHECK(f.bus.project().scenes[0].bus.pan == -64);
+    CHECK(f.bus.project().scenes[base::kRacks - 1].bus.colour == model::kPaletteColours - 1);
+    CHECK(f.bus.project().scenes[base::kRacks - 1].bus.volume == 127);
+    CHECK(f.bus.project().scenes[base::kRacks - 1].bus.pan == 64);
+    CHECK(f.bus.project().scenes[base::kRacks - 1].bus.sendA == 127);
+    CHECK(f.bus.project().scenes[base::kRacks - 1].bus.sendB == 0);
 
     // DeepSize tracking: long bus name past SSO increases sizeBytes() and UndoStack::bytes() accurately.
     BusFixture mem;
     auto bigBus = makeCustomBus(std::string(4096, 'R'), 2, 80, 10, 15, 25, false, false, model::OutputAssign::Master,
                                 model::QuantizeUnit::Step);
-    auto bigCmd = std::make_unique<edit::SetRackBus>(1, 2, bigBus, edit::Coalesce::No);
+    auto bigCmd = std::make_unique<edit::SetRackBus>(2, bigBus, edit::Coalesce::No);
     const std::size_t expectedBigSize = sizeof(edit::SetRackBus) + edit::heapBytes(bigCmd->value());
     CHECK(bigCmd->sizeBytes() == expectedBigSize);
     CHECK(expectedBigSize >= sizeof(edit::SetRackBus) + 4096);
@@ -367,10 +327,10 @@ TEST_CASE("two-layer commands: SetRackBus fields, clamping, DeepSize tracking, c
     // Undo moves the 4 KiB RackBus onto the redo stack; history::bytes() reflects the large redo entry.
     REQUIRE(mem.bus.undo());
     CHECK(mem.bus.history().bytes() >= sizeof(edit::SetRackBus) + 4096);
-    CHECK(mem.bus.project().scenes[1].rackBuses[2] == model::RackBus {});
+    CHECK(mem.bus.project().scenes[2].bus == model::RackBus {});
 
     // Redo moves the small RackBus back to undo.
     REQUIRE(mem.bus.redo());
-    CHECK(mem.bus.project().scenes[1].rackBuses[2] == bigBus);
+    CHECK(mem.bus.project().scenes[2].bus == bigBus);
     CHECK(mem.bus.history().bytes() == sizeof(edit::SetRackBus));
 }

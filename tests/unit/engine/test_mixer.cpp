@@ -618,23 +618,21 @@ TEST_CASE("mixer.two_layer.mute_solo: Layer-1 Rack Mute/Solo vs Layer-2 Track Mu
     CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.3f).margin(1e-6f));
 }
 
-TEST_CASE("mixer.two_layer.scene_image_wiring: SceneImage wires rackBus, rackBuses, scenePattern, and trackPatterns",
+TEST_CASE("mixer.two_layer.scene_image_wiring: SceneImage wires rackBuses from Scene::bus, scenePattern, and trackPatterns",
           "[mixer][twl]")
 {
     auto e = std::make_unique<engine::Engine>();
     e->prepare(engine::EngineConfig {});
 
     model::Project proj {};
+    auto& bus3 = proj.scenes[3].bus;
+    bus3.volume = 80;
+    bus3.pan = -32;
+    bus3.sendA = 64;
+    bus3.mute = false;
+    bus3.solo = false;
+    bus3.output = model::OutputAssign::Out34;
     auto& sc2 = proj.scenes[2];
-    sc2.tracks[0].rackBus = 3;
-    sc2.tracks[1].rackBus = 3;
-    sc2.tracks[2].rackBus = -1;
-    sc2.rackBuses[3].volume = 80;
-    sc2.rackBuses[3].pan = -32;
-    sc2.rackBuses[3].sendA = 64;
-    sc2.rackBuses[3].mute = false;
-    sc2.rackBuses[3].solo = false;
-    sc2.rackBuses[3].output = model::OutputAssign::Out34;
     sc2.scenePattern = 5;
     sc2.trackPatterns.fill(5);
     sc2.trackPatterns[0] = 9;
@@ -642,9 +640,6 @@ TEST_CASE("mixer.two_layer.scene_image_wiring: SceneImage wires rackBus, rackBus
 
     const auto im = engine::scene::buildSceneImage(proj, 2, e->fx());
     REQUIRE(im->scene == 2);
-    CHECK(im->tracks[0].rackBus == 3);
-    CHECK(im->tracks[1].rackBus == 3);
-    CHECK(im->tracks[2].rackBus == -1);
     CHECK(im->rackBuses[3].volume == 80);
     CHECK(im->rackBuses[3].pan == -32);
     CHECK(im->rackBuses[3].send == 64);
@@ -654,8 +649,8 @@ TEST_CASE("mixer.two_layer.scene_image_wiring: SceneImage wires rackBus, rackBus
     CHECK(im->trackPatterns[1] == 12);
 
     e->installScene(*im);
-    CHECK(e->mixer().trackRackBus(2, 0) == 3);
-    CHECK(e->mixer().trackRackBus(2, 1) == 3);
+    CHECK(e->mixer().trackRackBus(2, 0) == 2);
+    CHECK(e->mixer().trackRackBus(2, 1) == 2);
     CHECK(e->mixer().trackRackBus(2, 2) == 2);
     CHECK(e->mixer().rackBus(2, 3) == im->rackBuses[3]);
     CHECK(e->switcher().activePatternFor(2, 0) == 9);
@@ -709,7 +704,7 @@ TEST_CASE("mixer.two_layer.nan_containment: NaN and Inf injected in a Track keep
     CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.375f).margin(1e-5f));
 }
 
-TEST_CASE("BUG2: Engine routes legacy track (rackBus == -1) in Scene s through scenes[s].rackBuses[s]",
+TEST_CASE("BUG2: Engine routes track in Rack s through scenes[s].bus",
           "[mixer][twl][bug2]")
 {
     auto e = std::make_unique<engine::Engine>();
@@ -746,9 +741,8 @@ TEST_CASE("BUG2: Engine routes legacy track (rackBus == -1) in Scene s through s
     auto& sc2 = proj.scenes[2];
     sc2.tracks[0].type = model::TrackType::Thru;
     sc2.tracks[0].inputSource = model::input::kCodeLine;
-    sc2.tracks[0].rackBus = -1; // legacy sentinel
-    sc2.rackBuses[2].volume = 100;
-    sc2.rackBuses[2].mute = false;
+    sc2.bus.volume = 100;
+    sc2.bus.mute = false;
 
     auto installScene2 = [&]() {
         const auto im = engine::scene::buildSceneImage(proj, 2, e->fx());
@@ -763,19 +757,19 @@ TEST_CASE("BUG2: Engine routes legacy track (rackBus == -1) in Scene s through s
     CHECK(e->mixer().trackRackBus(2, 0) == 2);
     CHECK(audiblePeak > 0.1f);
 
-    // Muting rackBuses[2] silences the legacy (-1) track in Scene 2.
-    sc2.rackBuses[2].mute = true;
+    // Muting scenes[2].bus silences the track in Rack 2.
+    sc2.bus.mute = true;
     installScene2();
     CHECK(renderLinePeak(6) == 0.0f);
 
-    // Unmuting and setting rackBuses[2].volume = 0 also silences the legacy (-1) track in Scene 2.
-    sc2.rackBuses[2].mute = false;
-    sc2.rackBuses[2].volume = 0;
+    // Unmuting and setting scenes[2].bus.volume = 0 also silences the track in Rack 2.
+    sc2.bus.mute = false;
+    sc2.bus.volume = 0;
     installScene2();
     CHECK(renderLinePeak(6) == 0.0f);
 
-    // Restoring rackBuses[2].volume = 100 brings audio back.
-    sc2.rackBuses[2].volume = 100;
+    // Restoring scenes[2].bus.volume = 100 brings audio back.
+    sc2.bus.volume = 100;
     installScene2();
     CHECK(renderLinePeak(6) > 0.1f);
 }

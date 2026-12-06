@@ -169,7 +169,12 @@ TEST_CASE("export: a project made in freesp16 gives a complete observed-schema t
     sc.tracks[5].ampEnv.release = 64.0 / 128.0;
     sc.tracks[6].insertFx[1].type = model::EffectType::Ducker;
     sc.tracks[6].insertFx[1].type1 = 4;
-    sc.routing.fxMode = model::FxMode::Send;
+    p->routing.fxMode = model::FxMode::Send;
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        p->scenes[static_cast<std::size_t>(r)].bus.launchMode = model::LaunchMode::Exclusive;
+        p->scenes[static_cast<std::size_t>(r)].bus.mute = (r != 0);
+    }
     sc.tracks[7].output = model::OutputAssign::Out56;
     auto& pat = sc.patterns[3];
     pat.length = 32;
@@ -368,13 +373,18 @@ TEST_CASE("export: a deleted step whose record named another position is written
 TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean loss entries", "[services][interop]")
 {
     auto p = model::newProject();
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        p->scenes[static_cast<std::size_t>(r)].bus.launchMode = model::LaunchMode::Exclusive;
+        p->scenes[static_cast<std::size_t>(r)].bus.mute = (r != 0);
+    }
     auto& sc = p->scenes[0];
     sc.tracks[0].insertFx[0].type = model::EffectType::Utility;
     sc.tracks[0].insertFx[1].type = model::EffectType::StudioEq;
     sc.tracks[1].insertFx[0].type = model::EffectType::StudioComp;
     sc.tracks[1].insertFx[1].type = model::EffectType::AutoFilter;
-    sc.sendFx.type = model::EffectType::Saturator;
-    sc.masterFx.type = model::EffectType::MasterLimiter;
+    p->sendFx.type = model::EffectType::Saturator;
+    p->masterFx.type = model::EffectType::MasterLimiter;
 
     const auto e = exportOf(*p, nullptr);
     const auto* scene0 = child(e.tree, "SceneData0");
@@ -405,13 +415,14 @@ TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean 
     const std::set<std::string> expected{"UTILITY",     "STUDIO EQ", "STUDIO COMP",
                                          "AUTO FILTER", "SATURATOR", "MASTER LIMITER"};
     CHECK(seen == expected);
-    CHECK(e.report.count(Severity::Lost) == 6);
+    // 4 per-track insert slots + project-global SendFx & MasterFx replicated into kScenes stock SceneData nodes:
+    CHECK(e.report.count(Severity::Lost) == 4 + 2 * base::kScenes);
 
     const auto again = importOf(e.tree);
     CHECK(again->scenes[0].tracks[0].insertFx[0].type == model::EffectType::Off);
     CHECK(again->scenes[0].tracks[0].insertFx[1].type == model::EffectType::Off);
     CHECK(again->scenes[0].tracks[1].insertFx[0].type == model::EffectType::Off);
     CHECK(again->scenes[0].tracks[1].insertFx[1].type == model::EffectType::Off);
-    CHECK(again->scenes[0].sendFx.type == model::EffectType::Off);
-    CHECK(again->scenes[0].masterFx.type == model::EffectType::Off);
+    CHECK(again->sendFx.type == model::EffectType::Off);
+    CHECK(again->masterFx.type == model::EffectType::Off);
 }

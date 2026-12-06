@@ -77,6 +77,9 @@ inline std::string patternDiff(const model::Pattern& a, const model::Pattern& b)
 inline void sameProject(const model::Project& a, const model::Project& b)
 {
     CHECK(a.settings == b.settings);
+    CHECK(a.routing == b.routing);
+    CHECK(a.sendFx == b.sendFx);
+    CHECK(a.masterFx == b.masterFx);
     for (std::size_t s = 0; s < a.scenes.size(); ++s)
     {
         INFO("scene " << s + 1);
@@ -85,22 +88,10 @@ inline void sameProject(const model::Project& a, const model::Project& b)
         CHECK(x.name == y.name);
         CHECK(x.colour == y.colour);
         CHECK(x.bpm == y.bpm);
-        CHECK(x.routing == y.routing);
-        CHECK(x.afs.value_or(a.settings.afs) == y.afs.value_or(b.settings.afs)); // none = the project's
-        CHECK(x.sendFx == y.sendFx);
-        CHECK(x.masterFx == y.masterFx);
         for (std::size_t t = 0; t < x.tracks.size(); ++t)
         {
             INFO("track " << t + 1);
-            // Stock .prj import leaves Track::rackBus at -1 (meaning default scene bus `s`), while model::newProject()
-            // initializes Track::rackBus == s. Normalize legacy -1 to `s` when comparing exported/imported tracks.
-            auto xt = x.tracks[t];
-            auto yt = y.tracks[t];
-            if (xt.rackBus < 0)
-                xt.rackBus = static_cast<std::int8_t>(s);
-            if (yt.rackBus < 0)
-                yt.rackBus = static_cast<std::int8_t>(s);
-            CHECK(xt == yt);
+            CHECK(x.tracks[t] == y.tracks[t]);
         }
         for (std::size_t q = 0; q < x.patterns.size(); ++q)
         {

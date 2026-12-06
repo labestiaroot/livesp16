@@ -1,7 +1,9 @@
-Imported 16 scenes, 256 tracks (1 MIDI, 0 AS-1), 0 notes, 8 locks, 2 samples (2 missing); 2 values approximated, 2 values lost.
+Imported 16 scenes, 256 tracks (1 MIDI, 0 AS-1), 0 notes, 8 locks, 2 samples (2 missing); 32 values approximated, 2 values lost.
 approx  Project.swingRate: 20 → 20 % (read as the shown 0–75; assumed)
 approx  Scene 1 › Track 4.midimode: int -1 → MIDI (not a MIDI mode (0 MIDI, 1 AS-1); firmware)
 lost  Scene 1 › Track 1 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/Kit/kick.wav" → default (sample not found (kept as missing); observed)
 lost  Scene 1 › Track 2 › PlaybackData.audioSourceUrl: string "$Ext0/%Smp/Kit/tone.wav" → default (sample not found (kept as missing); observed)
 info  Scene 1 › Track 2 › FX2.bType1: string "FilterTypeLowPass" (option of another effect type (kept in the source); observed)
 info  Scene 1 › Track 2 › FX2.bType2: string "FilterOrder2" (option of another effect type (kept in the source); observed)
+approx  Scene * › SendFx: scene-specific SendFx → Scene 1's SendFx (Send FX is project-global in v5; secondary scene override ignored; observed) ×15
+approx  Scene * › MasterFx: scene-specific MasterFx → Scene 1's MasterFx (Master FX is project-global in v5; secondary scene override ignored; observed) ×15

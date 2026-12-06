@@ -1,4 +1,5 @@
-// Two-layer model contracts (PR-TWL-01): 16x16 RackBus defaults, PatternScope, and Project::effectivePattern clamping.
+// Unified 16-Rack / Two-layer model contracts (PR-TWL-01 / PR-MR-01):
+// 16 RackBus defaults, LaunchMode, PatternScope, and Project::effectivePattern clamping.
 #include "base/Limits.h"
 #include "model/Project.h"
 
@@ -8,8 +9,9 @@
 #include <cstdint>
 #include <limits>
 
-TEST_CASE("two-layer model: RackBus, Track::rackBus, Scene and PatternScope defaults", "[model][two-layer]")
+TEST_CASE("two-layer model: RackBus, Scene::bus, and PatternScope defaults", "[model][two-layer]")
 {
+    STATIC_REQUIRE(base::kRacks == 16);
     STATIC_REQUIRE(base::kRackBuses == 16);
     STATIC_REQUIRE(model::PatternScope::Global != model::PatternScope::Scene);
     STATIC_REQUIRE(model::PatternScope::Scene != model::PatternScope::Track);
@@ -26,9 +28,7 @@ TEST_CASE("two-layer model: RackBus, Track::rackBus, Scene and PatternScope defa
     CHECK(defBus.sendB == 0);
     CHECK(defBus.output == model::OutputAssign::Master);
     CHECK(defBus.launchQuantize == model::QuantizeUnit::Pattern);
-
-    const model::Track defTrack;
-    CHECK(defTrack.rackBus == -1);
+    CHECK(defBus.launchMode == model::LaunchMode::Layered);
 
     const auto proj = model::newProject();
     CHECK(proj->settings.patternScope == model::PatternScope::Global);
@@ -38,14 +38,10 @@ TEST_CASE("two-layer model: RackBus, Track::rackBus, Scene and PatternScope defa
     {
         const auto& sc = proj->scenes[s];
         CHECK(sc.scenePattern == 0);
-        CHECK(sc.rackBuses.size() == static_cast<std::size_t>(base::kRackBuses));
-        for (const auto& bus : sc.rackBuses)
-            CHECK(bus == defBus);
+        CHECK(sc.bus == defBus);
+        CHECK(proj->rackBus(static_cast<int>(s)) == defBus);
         for (std::size_t t = 0; t < sc.tracks.size(); ++t)
-        {
             CHECK(sc.trackPatterns[t] == 0);
-            CHECK(sc.tracks[t].rackBus == -1);
-        }
     }
 }
 

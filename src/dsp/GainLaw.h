@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <limits>
 
 namespace dsp
@@ -17,6 +18,21 @@ class GainLaw
 {
 public:
     static constexpr int kMaxIndex = 127;
+
+    static int clampIndex(int index) noexcept
+    {
+        return index < 0 ? 0 : (index > kMaxIndex ? kMaxIndex : index);
+    }
+
+    template <std::floating_point F>
+    static int clampIndex(F index) noexcept
+    {
+        if (! std::isfinite(index) || index <= static_cast<F>(0))
+            return 0;
+        if (index >= static_cast<F>(kMaxIndex))
+            return kMaxIndex;
+        return static_cast<int>(index);
+    }
 
     static double gainExact(int index) noexcept
     {
@@ -35,6 +51,12 @@ public:
         return std::exp2(std::log(x) / std::log(1.27));
     }
 
+    template <std::floating_point F>
+    static double gainExact(F index) noexcept
+    {
+        return gainExact(clampIndex(index));
+    }
+
     // Table lookup, safe on the audio thread (the table is built on the first call: make that call off the audio
     // thread, as the mixer's constructor does).
     static float gain(int index) noexcept
@@ -46,13 +68,25 @@ public:
                 t[static_cast<std::size_t>(i)] = static_cast<float>(gainExact(i));
             return t;
         }();
-        return table[static_cast<std::size_t>(index < 0 ? 0 : (index > kMaxIndex ? kMaxIndex : index))];
+        return table[static_cast<std::size_t>(clampIndex(index))];
+    }
+
+    template <std::floating_point F>
+    static float gain(F index) noexcept
+    {
+        return gain(clampIndex(index));
     }
 
     static double decibels(int index) noexcept
     {
         const double g = gainExact(index);
         return g > 0.0 ? 20.0 * std::log10(g) : -std::numeric_limits<double>::infinity();
+    }
+
+    template <std::floating_point F>
+    static double decibels(F index) noexcept
+    {
+        return decibels(clampIndex(index));
     }
 };
 } // namespace dsp

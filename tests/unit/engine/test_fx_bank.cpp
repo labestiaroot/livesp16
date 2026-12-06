@@ -127,8 +127,8 @@ TEST_CASE("fx.model: EffectType ↔ effect id, model slots and a whole scene as 
     FxSlotBank bank;
     banktest::build(bank);
     auto p = std::make_unique<model::Project>();
+    p->routing.fxMode = model::FxMode::Master;
     auto& sc = p->scenes[3];
-    sc.routing.fxMode = model::FxMode::Master;
     auto& ins = sc.tracks[5].insertFx[1];
     ins.type = model::EffectType::Compressor;
     ins.params = {0.1, 0.2, 0.3, 0.4, 0.5, 1.5}; // k order; out of range → clamped
@@ -136,10 +136,10 @@ TEST_CASE("fx.model: EffectType ↔ effect id, model slots and a whole scene as 
     ins.type2 = 2;
     ins.lookAhead = true; // the insert compressor has no look-ahead option
     ins.bypass = true;
-    sc.sendFx.type = model::EffectType::Compressor;
-    sc.sendFx.lookAhead = true;
-    sc.masterFx.type = model::EffectType::InsertDelay; // an insert-only type: Off on the Master
-    sc.masterFx.bypass = true;
+    p->sendFx.type = model::EffectType::Compressor;
+    p->sendFx.lookAhead = true;
+    p->masterFx.type = model::EffectType::InsertDelay; // an insert-only type: Off on the Master
+    p->masterFx.bypass = true;
     const auto st = sceneState(*p, 3, bank, kQuirkProfileReference);
     CHECK(st.scene == 3);
     CHECK(st.fxMode == static_cast<std::uint8_t>(FxMode::Master));

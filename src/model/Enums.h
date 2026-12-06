@@ -128,7 +128,14 @@ inline constexpr int kLockSlotCount = static_cast<int>(LockSlot::Count_);
 inline constexpr int kPaletteColours = 16; // lint-ok: the palette's size, not the track count
 
 // Active pattern selection scope (PR-TWL-01). Stored by number in the native format: append values, never renumber.
+// Scene = 1 acts as Rack/Scene scope in v5.
 enum class PatternScope : std::uint8_t { Global, Scene, Track };
+
+// Concurrent Rack launch mode (ADR-TWL-05). Stored by number: append only.
+enum class LaunchMode : std::uint8_t { Layered = 0, Exclusive = 1 };
+
+// Single-owner Prophet-6 AFS target tier (ADR-TWL-05, CTRL-MR-08). Stored by number: append only.
+enum class AfsTargetKind : std::uint8_t { Master = 0, Rack = 1, Track = 2 };
 
 // Sidechain key bus & tap point for DeviceChain slots (ADR-TWL-03; append-only numbering).
 enum class BusKind : std::uint8_t

@@ -154,7 +154,6 @@ public:
     bool toggleRackMute(int scene, int rack);
     bool toggleRackSolo(int scene, int rack);
     bool setRackVolume(int scene, int rack, int volume);
-    bool setTrackRackBus(int scene, int track, int rackBus);
 
     // ---- edits (true = the document changed) ----
     bool toggleMute(int scene, int track);

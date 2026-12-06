@@ -306,15 +306,15 @@ APP_PARAM(SceneColour, APP_ON(Scene, Scene, colour, colour),
 APP_PARAM(SceneBpm, APP_ON(Scene, Scene, bpm, bpm),
     .key = "scene.bpm", .label = "SCENE BPM", .shortLabel = "BPM", .group = "SCENE", .type = ParamType::Continuous,
     .minValue = 0, .maxValue = 300, .coarseStep = 1, .fineStep = 0.1, .specialValue = 0, .specialLabel = "--", .scope = ParamScope::Scene) // 0 = the project's
-APP_PARAM(RoutingAssign, APP_ON(Scene, SceneRouting, assignMode, routing.assignMode),
+APP_PARAM(RoutingAssign, APP_ON(Project, SceneRouting, assignMode, routing.assignMode),
     .key = "routing.assign", .label = "ASSIGN MODE", .shortLabel = "ASSIGN", .group = "ROUTING", .type = ParamType::Enum,
-    .minValue = 0, .maxValue = 1, .enumLabels = kAssignModeLabels, .scope = ParamScope::Scene)
-APP_PARAM(RoutingHeadphone, APP_ON(Scene, SceneRouting, headphoneSource, routing.headphoneSource),
+    .minValue = 0, .maxValue = 1, .enumLabels = kAssignModeLabels, .scope = ParamScope::Project)
+APP_PARAM(RoutingHeadphone, APP_ON(Project, SceneRouting, headphoneSource, routing.headphoneSource),
     .key = "routing.headphone", .label = "HP CUE", .shortLabel = "HPCUE", .group = "ROUTING", .type = ParamType::Enum,
-    .minValue = 0, .maxValue = 12, .enumLabels = kHeadphoneLabels, .scope = ParamScope::Scene)
-APP_PARAM(RoutingFxMode, APP_ON(Scene, SceneRouting, fxMode, routing.fxMode),
+    .minValue = 0, .maxValue = 12, .enumLabels = kHeadphoneLabels, .scope = ParamScope::Project)
+APP_PARAM(RoutingFxMode, APP_ON(Project, SceneRouting, fxMode, routing.fxMode),
     .key = "routing.fxMode", .label = "FX MODE", .shortLabel = "FXMODE", .group = "ROUTING", .type = ParamType::Enum,
-    .minValue = 0, .maxValue = 2, .enumLabels = kFxModeLabels, .scope = ParamScope::Scene)
+    .minValue = 0, .maxValue = 2, .enumLabels = kFxModeLabels, .scope = ParamScope::Project)
 
 // ---- PROJECT
 APP_PARAM(ProjectMasterVolume, APP_ON(Project, ProjectSettings, masterVolume, settings.masterVolume),

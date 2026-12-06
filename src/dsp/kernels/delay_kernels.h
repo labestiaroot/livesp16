@@ -85,6 +85,13 @@ inline std::uint32_t truncU32(float x) noexcept
         return 4294967295u;
     return static_cast<std::uint32_t>(x);
 }
+inline float clampFeedback(float fb) noexcept
+{
+    if (! std::isfinite(fb) || ! (fb > 0.0f))
+        return 0.0f;
+    return fb > 0.99f ? 0.99f : fb;
+}
+
 // N_ramp = trunc(f32(f32(3.3333333 · 0.001) · fs)): 147 @ 44.1 kHz, 160 @ 48 kHz, 320 @ 96 kHz
 inline int rampSamples(double fs) noexcept
 {
@@ -448,6 +455,8 @@ public:
             {
                 const float dry = channels[ch][i];
                 low += lowPass_ * (dry - low);
+                if (! std::isfinite(low))
+                    low = 0.0f;
                 const float x = std::clamp(low, -1.0f, 1.0f);
                 const float coloured = 0.985f * (x - x * x * x / 3.0f);
                 channels[ch][i] = fading ? interp::linear(dry, coloured, blend[i]) : coloured;
@@ -510,8 +519,8 @@ public:
     void setDelay(float ms) noexcept // 0xec9bc with glide = 1
     {
         float x = ms;
-        if (! (x > 0.0f))
-            x = std::isnan(x) ? x : 0.0f;
+        if (! std::isfinite(x) || ! (x > 0.0f))
+            x = 0.0f;
         x = maxMs_ > x ? x : maxMs_;
         const float ref = pend_ ? pms_ : ms_;
         if (nearlyEqual(x, ref))
@@ -549,6 +558,24 @@ public:
         int rem = n, done = 0;
         for (;;)
         {
+            if (D_ <= 0)
+            {
+                for (int ch = 0; ch < Ch; ++ch)
+                    zero(out[ch] + done, rem);
+                if (pend_ && ! gate_.ramping() && nearlyEqual(gate_.current(), 0.0f))
+                {
+                    ms_ = pms_;
+                    D_ = pD_;
+                    pos_ = ring_[0].wrap(ring_[0].w() - (D_ - done));
+                    pend_ = false;
+                    if (! warmUp || full_ || warm_)
+                        gate_.open();
+                    if (D_ > 0)
+                        continue;
+                }
+                tap_.snap(D_);
+                return;
+            }
             int c = rem < D_ ? rem : D_;
             if (gate_.closing())
             {

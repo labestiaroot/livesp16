@@ -1,4 +1,4 @@
-// One scene: 16 tracks, 16 patterns, Send and Master FX, routing, AFS (plan §4.1; stock SceneData).
+// One rack / scene: stereo RackBus strip, 16 tracks, 16 patterns (plan §4.1, ADR-TWL-05).
 #pragma once
 
 #include "base/Limits.h"
@@ -25,6 +25,7 @@ struct RackBus
     OutputAssign output = OutputAssign::Master;
     QuantizeUnit launchQuantize = QuantizeUnit::Pattern;
     std::array<EffectSlot, base::kRackChainMax> deviceChain {};
+    LaunchMode launchMode = LaunchMode::Layered;
     Unknown unknown {};
     friend bool operator== (const RackBus&, const RackBus&) = default;
 
@@ -41,7 +42,7 @@ struct RackBus
     }
 };
 
-struct SceneRouting // RoutingData
+struct SceneRouting // RoutingData (project-global in v5)
 {
     AssignMode assignMode = AssignMode::MasterPlus6;
     int headphoneSource = 0; // HP CUE: 0 = master, else a pair/channel
@@ -49,13 +50,16 @@ struct SceneRouting // RoutingData
     Unknown unknown {};
     friend bool operator== (const SceneRouting&, const SceneRouting&) = default;
 };
+using ProjectRouting = SceneRouting;
 
-struct AfsSettings // the analog filter send (stock DaveSmith*): per project and per scene (A p.24)
+struct AfsSettings // the analog filter send (stock DaveSmith*): project-global single-owner (RED-01 / CTRL-MR-08)
 {
     bool enabled = false;
     AfsRouteMode routeMode = AfsRouteMode::Off;
     int sendMode = 0;
     int sendTrack = -1; // −1 = none
+    AfsTargetKind targetKind = AfsTargetKind::Master;
+    int targetRack = 0; // 0..kRacks-1
     Unknown unknown {};
     friend bool operator== (const AfsSettings&, const AfsSettings&) = default;
 };
@@ -64,43 +68,14 @@ struct Scene
 {
     std::string name {};
     int colour = -1;              // −1 = none
-    std::optional<double> bpm {}; // none = the project tempo
+    std::optional<double> bpm {}; // deprecated legacy metadata (ignored by audio transport)
     std::array<Track, base::kTracks> tracks;
     std::array<Pattern, base::kPatterns> patterns;
-    EffectSlot sendFx {};
-    EffectSlot masterFx {};
-    std::array<EffectSlot, base::kExtraSendSlots> extraSendFx {};
-    std::array<EffectSlot, base::kExtraMasterSlots> extraMasterFx {};
-    SceneRouting routing {};
-    std::optional<AfsSettings> afs {}; // none = the project's
-    std::array<RackBus, base::kRackBuses> rackBuses {};
     std::uint8_t scenePattern = 0;
     std::array<std::uint8_t, base::kTracks> trackPatterns {};
+    RackBus bus {};
     Unknown unknown {};
     friend bool operator== (const Scene&, const Scene&) = default;
-
-    static constexpr int sendChainCount() noexcept { return base::kSendChainMax; }
-    EffectSlot& sendChainSlot(int i) noexcept
-    {
-        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
-        return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
-    }
-    const EffectSlot& sendChainSlot(int i) const noexcept
-    {
-        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
-        return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
-    }
-
-    static constexpr int masterChainCount() noexcept { return base::kMasterChainMax; }
-    EffectSlot& masterChainSlot(int i) noexcept
-    {
-        const int idx = i < 0 ? 0 : (i >= base::kMasterChainMax ? base::kMasterChainMax - 1 : i);
-        return idx == 0 ? masterFx : extraMasterFx[static_cast<std::size_t>(idx - 1)];
-    }
-    const EffectSlot& masterChainSlot(int i) const noexcept
-    {
-        const int idx = i < 0 ? 0 : (i >= base::kMasterChainMax ? base::kMasterChainMax - 1 : i);
-        return idx == 0 ? masterFx : extraMasterFx[static_cast<std::size_t>(idx - 1)];
-    }
 };
+using Rack = Scene;
 } // namespace model

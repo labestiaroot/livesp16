@@ -4,7 +4,7 @@
 //     manifest.cbor            {1: format "freesp16-bundle", 2: bundle schema, 3: app version,
 //                               4: [{1: chunk file, 2: chunk schema, 3: size, 4: crc32c}]}
 //     project.cbor             the Project without its scenes
-//     scene-01.cbor … scene-16.cbor
+//     scene-01.cbor … scene-16.cbor (or rack-01.cbor … rack-16.cbor)
 //     plugins/ samples/ source/ and any file a newer build added: carried over by every save, never read here
 //
 // Saves go through AtomicWriter (one complete bundle at every instant). A save names the dirty chunks: the others are
@@ -27,8 +27,8 @@ namespace services::store
 {
 inline constexpr std::string_view kBundleFormat = "freesp16-bundle";
 inline constexpr int kBundleSchema = 1;  // the manifest's layout
-inline constexpr int kProjectSchema = 2; // project.cbor (2: SWING in % of a step, 0–75)
-inline constexpr int kSceneSchema = 1;   // scene-NN.cbor
+inline constexpr int kProjectSchema = 3; // project.cbor (2: SWING 0–75; 3: project-global sendFx/masterFx/extra*/routing)
+inline constexpr int kSceneSchema = 2;   // scene-NN.cbor / rack-NN.cbor (2: Unified Rack/Scene with Scene::bus at tag 15)
 
 struct Dirty
 {
@@ -56,6 +56,7 @@ struct OpenedProject
 };
 
 std::string sceneChunkName(int scene); // "scene-01.cbor" … "scene-16.cbor"
+std::string rackChunkName(int rack);   // "rack-01.cbor" … "rack-16.cbor"
 
 base::Result<void> saveBundle(const model::Project& project, const std::filesystem::path& bundle,
                               const SaveOptions& options = {});

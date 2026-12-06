@@ -105,7 +105,7 @@ TEST_CASE("domain: a preset keeps its steps across slot kinds; SEND stays wet; D
     const auto payload = domain::fxPresetPayload(domain::fxSlotOf(bus.project(), 0, 0, 0), 0);
     REQUIRE(domain::selectFxType(bus, 2, 0, 0, EffectType::SendDelay));
     REQUIRE(domain::loadFxPreset(bus, 2, 0, 0, payload, "Copied", PresetOrigin::User));
-    const auto& send = bus.project().scenes[0].sendFx;
+    const auto& send = bus.project().sendFx;
     CHECK(domain::fxPresetPayload(send, 2).find(";time=750;") != std::string::npos);
     CHECK(send.params[5] == Catch::Approx(0.3)); // a user preset sets MIX too
 

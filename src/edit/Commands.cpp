@@ -136,7 +136,7 @@ namespace
 int clampScene(int scene) noexcept { return std::clamp(scene, 0, base::kScenes - 1); }
 int clampTrack(int track) noexcept { return std::clamp(track, 0, base::kTracks - 1); }
 int clampPattern(int pattern) noexcept { return std::clamp(pattern, 0, base::kPatterns - 1); }
-int clampBus(int bus) noexcept { return std::clamp(bus, 0, base::kRackBuses - 1); }
+int clampBus(int bus) noexcept { return std::clamp(bus, 0, base::kRacks - 1); }
 
 model::RackBus clampRackBus(model::RackBus bus)
 {
@@ -145,7 +145,48 @@ model::RackBus clampRackBus(model::RackBus bus)
     bus.pan = std::clamp(bus.pan, -64, 64);
     bus.sendA = std::clamp(bus.sendA, 0, 127);
     bus.sendB = std::clamp(bus.sendB, 0, 127);
+    bus.launchMode = (bus.launchMode == model::LaunchMode::Exclusive) ? model::LaunchMode::Exclusive
+                                                                       : model::LaunchMode::Layered;
     return bus;
+}
+
+model::AfsSettings clampProjectAfs(model::AfsSettings afs) noexcept
+{
+    const auto kindVal = static_cast<std::uint8_t>(afs.targetKind);
+    if (kindVal > static_cast<std::uint8_t>(model::AfsTargetKind::Track))
+        afs.targetKind = model::AfsTargetKind::Master;
+    const auto routeVal = static_cast<std::uint8_t>(afs.routeMode);
+    if (routeVal > static_cast<std::uint8_t>(model::AfsRouteMode::Master))
+        afs.routeMode = model::AfsRouteMode::Off;
+    afs.sendMode = std::clamp(afs.sendMode, 0, 1);
+    afs.targetRack = std::clamp(afs.targetRack, 0, base::kRacks - 1);
+    afs.sendTrack = std::clamp(afs.sendTrack, -1, base::kTracks - 1);
+    if (afs.routeMode == model::AfsRouteMode::Master)
+    {
+        afs.targetKind = model::AfsTargetKind::Master;
+        afs.targetRack = 0;
+        afs.sendTrack = -1;
+    }
+    else if (afs.targetKind == model::AfsTargetKind::Master)
+    {
+        if (afs.sendTrack >= 0 && afs.routeMode != model::AfsRouteMode::Off)
+            afs.targetKind = model::AfsTargetKind::Track;
+        else
+        {
+            afs.targetRack = 0;
+            afs.sendTrack = -1;
+        }
+    }
+    else if (afs.targetKind == model::AfsTargetKind::Rack)
+    {
+        afs.sendTrack = -1;
+    }
+    else if (afs.sendTrack < 0)
+    {
+        afs.targetKind = model::AfsTargetKind::Master;
+        afs.targetRack = 0;
+    }
+    return afs;
 }
 
 SetPatternForScope::RoutingSnapshot captureRouting(const model::Project& p) noexcept
@@ -266,65 +307,29 @@ void SetPatternForScope::collectChanges(ChangeSet& changes) const
     }
 }
 
-SetTrackRackBus::SetTrackRackBus(int scene, int track, int rackBus, Coalesce coalesce) noexcept
-    : Command(CommandKind::SetTrackRackBus), scene_(clampScene(scene)), track_(clampTrack(track)),
-      rackBus_(std::clamp(rackBus, -1, base::kRackBuses - 1)), coalesce_(coalesce)
+SetRackBus::SetRackBus(int bus, model::RackBus value, Coalesce coalesce)
+    : Command(CommandKind::SetRackBus), bus_(clampBus(bus)), value_(clampRackBus(std::move(value))), coalesce_(coalesce)
 {
 }
 
-SetTrackRackBus::SetTrackRackBus(int scene, int track, std::int8_t rawRackBus, Coalesce coalesce, bool raw) noexcept
-    : Command(CommandKind::SetTrackRackBus), scene_(clampScene(scene)), track_(clampTrack(track)),
-      rackBus_(static_cast<int>(rawRackBus)), coalesce_(coalesce), raw_(raw)
+SetRackBus::SetRackBus(int /*scene*/, int bus, model::RackBus value, Coalesce coalesce)
+    : SetRackBus(bus, std::move(value), coalesce)
 {
 }
 
-void SetTrackRackBus::apply(model::Project& project)
-{
-    const int v = raw_ ? rackBus_ : std::clamp(rackBus_, -1, base::kRackBuses - 1);
-    project.scenes[index(scene_)].tracks[index(track_)].rackBus = static_cast<std::int8_t>(v);
-}
-
-std::unique_ptr<Command> SetTrackRackBus::inverse(const model::Project& before) const
-{
-    const std::int8_t old = before.scenes[index(scene_)].tracks[index(track_)].rackBus;
-    return std::unique_ptr<Command>(new SetTrackRackBus(scene_, track_, old, coalesce_, true));
-}
-
-bool SetTrackRackBus::absorbs(const Command& newer) const
-{
-    if (newer.kind() != CommandKind::SetTrackRackBus || coalesce_ == Coalesce::No)
-        return false;
-    const auto& o = static_cast<const SetTrackRackBus&>(newer);
-    return o.coalesce_ == Coalesce::Yes && o.scene_ == scene_ && o.track_ == track_;
-}
-
-void SetTrackRackBus::collectChanges(ChangeSet& changes) const
-{
-    changes.add(StructuralChange {
-        Structure::Track, base::Scope::ofTrack(base::SceneIndex {scene_}, base::TrackIndex {track_}), {}});
-}
-
-SetRackBus::SetRackBus(int scene, int bus, model::RackBus value, Coalesce coalesce)
-    : Command(CommandKind::SetRackBus), scene_(clampScene(scene)), bus_(clampBus(bus)),
-      value_(clampRackBus(std::move(value))), coalesce_(coalesce)
-{
-}
-
-SetRackBus::SetRackBus(int scene, int bus, model::RackBus value, Coalesce coalesce, bool raw)
-    : Command(CommandKind::SetRackBus), scene_(clampScene(scene)), bus_(clampBus(bus)), value_(std::move(value)),
-      coalesce_(coalesce), raw_(raw)
+SetRackBus::SetRackBus(int bus, model::RackBus value, Coalesce coalesce, bool raw)
+    : Command(CommandKind::SetRackBus), bus_(clampBus(bus)), value_(std::move(value)), coalesce_(coalesce), raw_(raw)
 {
 }
 
 void SetRackBus::apply(model::Project& project)
 {
-    project.scenes[index(scene_)].rackBuses[index(bus_)] = raw_ ? value_ : clampRackBus(value_);
+    project.scenes[index(bus_)].bus = raw_ ? value_ : clampRackBus(value_);
 }
 
 std::unique_ptr<Command> SetRackBus::inverse(const model::Project& before) const
 {
-    return std::unique_ptr<Command>(
-        new SetRackBus(scene_, bus_, before.scenes[index(scene_)].rackBuses[index(bus_)], coalesce_, true));
+    return std::unique_ptr<Command>(new SetRackBus(bus_, before.scenes[index(bus_)].bus, coalesce_, true));
 }
 
 bool SetRackBus::absorbs(const Command& newer) const
@@ -332,12 +337,46 @@ bool SetRackBus::absorbs(const Command& newer) const
     if (newer.kind() != CommandKind::SetRackBus || coalesce_ == Coalesce::No)
         return false;
     const auto& o = static_cast<const SetRackBus&>(newer);
-    return o.coalesce_ == Coalesce::Yes && o.scene_ == scene_ && o.bus_ == bus_;
+    return o.coalesce_ == Coalesce::Yes && o.bus_ == bus_;
 }
 
 void SetRackBus::collectChanges(ChangeSet& changes) const
 {
-    changes.add(StructuralChange {Structure::Scene, base::Scope::ofScene(base::SceneIndex {scene_}), {}});
+    changes.add(StructuralChange {Structure::Scene, base::Scope::ofScene(base::SceneIndex {bus_}), {}});
+}
+
+SetProjectAfs::SetProjectAfs(model::AfsSettings value, Coalesce coalesce) noexcept
+    : Command(CommandKind::SetProjectAfs), value_(clampProjectAfs(value)), coalesce_(coalesce)
+{
+}
+
+SetProjectAfs::SetProjectAfs(model::AfsSettings value, Coalesce coalesce, bool raw) noexcept
+    : Command(CommandKind::SetProjectAfs), value_(value), coalesce_(coalesce), raw_(raw)
+{
+}
+
+void SetProjectAfs::apply(model::Project& project)
+{
+    project.settings.afs = raw_ ? value_ : clampProjectAfs(value_);
+}
+
+std::unique_ptr<Command> SetProjectAfs::inverse(const model::Project& before) const
+{
+    return std::unique_ptr<Command>(new SetProjectAfs(before.settings.afs, coalesce_, true));
+}
+
+bool SetProjectAfs::absorbs(const Command& newer) const
+{
+    if (newer.kind() != CommandKind::SetProjectAfs || coalesce_ == Coalesce::No)
+        return false;
+    const auto& o = static_cast<const SetProjectAfs&>(newer);
+    return o.coalesce_ == Coalesce::Yes;
+}
+
+void SetProjectAfs::collectChanges(ChangeSet& changes) const
+{
+    changes.add(StructuralChange {Structure::Name, base::Scope::project(), {}});
+    changes.add(StructuralChange {Structure::Effect, base::Scope::project(), {}});
 }
 
 // ---- exchange slots

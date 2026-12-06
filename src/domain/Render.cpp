@@ -46,10 +46,9 @@ constexpr float kSilence = 3.1622776e-5f; // −90 dBFS
 constexpr double kNormalizeTarget = 0.8912509381337456; // −1 dBFS (REN-011)
 constexpr int kSettleBlocks = 16; // the project's messages (≤ 512 a block) and sample swaps are in before PLAY
 
-double tempoOf(const model::Project& p, int scene) noexcept
+double tempoOf(const model::Project& p, int /*scene*/) noexcept
 {
-    const auto& s = p.scenes[at(scene & (base::kScenes - 1))];
-    return s.bpm && *s.bpm >= arrangement::kMinBpm ? *s.bpm : p.settings.tempo;
+    return p.settings.tempo;
 }
 
 std::int64_t framesOf(double sixteenths, double bpm, double rate) noexcept
@@ -88,10 +87,10 @@ std::unique_ptr<model::Project> prepared(const model::Project& source, const Job
                 pat.trackSolos[at(t)] = false;
                 pat.trackMutes[at(t)] = t != keep;
             }
-        for (int u = 0; u < base::kSendChainMax; ++u)
-            scene.sendChainSlot(u).type = model::EffectType::Off;
-        for (int u = 0; u < base::kMasterChainMax; ++u)
-            scene.masterChainSlot(u).type = model::EffectType::Off;
+        for (int u = 0; u < p->sendChainCount(); ++u)
+            p->sendChainSlot(u).type = model::EffectType::Off;
+        for (int u = 0; u < p->masterChainCount(); ++u)
+            p->masterChainSlot(u).type = model::EffectType::Off;
     }
     return p;
 }

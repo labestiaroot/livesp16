@@ -213,7 +213,7 @@ TEST_CASE("track area: SELECT FX, bypass, FX mode and the effect knob keys", "[a
     CHECK(a.cmd("fx.toggleBypass", 0, 0, 0));
     CHECK(slot.bypass);
     CHECK(a.cmd("fx.setMode", 0, 2));
-    CHECK(a.bus.project().scenes[0].routing.fxMode == model::FxMode::Master);
+    CHECK(a.bus.project().routing.fxMode == model::FxMode::Master);
     REQUIRE(a.bus.undo()); // mode
     REQUIRE(a.bus.undo()); // bypass
     CHECK_FALSE(slot.bypass);
@@ -234,8 +234,9 @@ TEST_CASE("track area: the delays' MODE is DIGITAL or TAPE, an option of the del
     const auto* fxv = a.view<gui::screens::FxSlotsView>("fx.slots");
     REQUIRE(fxv != nullptr);
     auto& values = a.router.values();
-    const auto& sc = a.bus.project().scenes[0];
-    const model::EffectSlot* slots[] = {&sc.tracks[0].insertFx[0], &sc.sendFx, &sc.masterFx};
+    const auto& p = a.bus.project();
+    const auto& sc = p.scenes[0];
+    const model::EffectSlot* slots[] = {&sc.tracks[0].insertFx[0], &p.sendFx, &p.masterFx};
     constexpr std::string_view keys[] = {"fx1.delay.type1", "send.delayBus.type1", "master.delayBus.type1"};
     constexpr std::size_t views[] = {0, 2, 3}; // FX1, SEND, MASTER
     for (std::size_t i = 0; i < std::size(keys); ++i)
@@ -260,8 +261,8 @@ TEST_CASE("track area: the delays' MODE is DIGITAL or TAPE, an option of the del
         CHECK(values.get(keys[i], 0) == 1.0f);
     }
     REQUIRE(a.bus.undo()); // the MASTER's MODE
-    CHECK(sc.masterFx.type1 == 0);
-    CHECK(sc.sendFx.type1 == 1);
+    CHECK(p.masterFx.type1 == 0);
+    CHECK(p.sendFx.type1 == 1);
     // REVERB in the delay's place starts from its own type1; an edit meant for the delay (a late knob turn, a MIDI
     // learn) leaves it alone, and the delay comes back in TAPE (FX-007)
     REQUIRE(domain::selectFxType(a.bus, 0, 0, 0, model::EffectType::Reverb));
@@ -479,7 +480,7 @@ TEST_CASE("track area: BROWSE handles read-only directory delete failure safely 
     if (::geteuid() == 0)
         return; // DAC chmod 0555 does not block UID 0
 
-    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-browse-ro-delete";
+    const auto lib = fs::temp_directory_path() / ("livesp16-track-browse-ro-delete-" + std::to_string(::getpid()));
     const auto lockedDir = lib / "Samples" / "Locked";
     struct PermGuard
     {

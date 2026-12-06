@@ -77,7 +77,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             s.soloed = x.solo;
             s.missing = false;
             s.activePattern = p.effectivePattern(viewScene, t) + 1;
-            s.rackBus = (x.rackBus >= 0 && x.rackBus < base::kRackBuses) ? static_cast<int>(x.rackBus) : viewScene;
+            s.rackBus = viewScene;
             const int devs = trackDeviceCount(x);
             s.deviceCount = devs;
             totalDevices += devs;
@@ -100,24 +100,24 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             s.stretchBadge = kStretch[static_cast<std::size_t>(x.playback.stretch) % std::size(kStretch)];
             s.loopGlyph = x.playback.loop ? kLoop : kOneShot;
         }
-        for (int u = 0; u < scene.sendChainCount(); ++u)
+        for (int u = 0; u < p.sendChainCount(); ++u)
         {
-            const auto& fx = scene.sendChainSlot(u);
+            const auto& fx = p.sendChainSlot(u);
             if (fx.type != model::EffectType::Off && ! fx.bypass)
                 ++totalDevices;
         }
-        for (int u = 0; u < scene.masterChainCount(); ++u)
+        for (int u = 0; u < p.masterChainCount(); ++u)
         {
-            const auto& fx = scene.masterChainSlot(u);
+            const auto& fx = p.masterChainSlot(u);
             if (fx.type != model::EffectType::Off && ! fx.bypass)
                 ++totalDevices;
         }
 
-        for (int r = 0; r < base::kRackBuses; ++r)
+        for (int r = 0; r < base::kRacks; ++r)
         {
             const auto ri = static_cast<std::size_t>(r);
-            const auto& rb = scene.rackBuses[ri];
             const auto& scRef = p.scenes[ri];
+            const auto& rb = scRef.bus;
             auto& rack = st.racks[ri];
             rack.name.set(! rb.name.empty() ? std::string_view(rb.name) : std::string_view(scRef.name));
             rack.colour = rb.colour >= 0 ? rb.colour : scRef.colour;
@@ -131,14 +131,10 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             for (int t = 0; t < base::kTracks; ++t)
             {
                 const auto ti = static_cast<std::size_t>(t);
-                const auto& tr = scene.tracks[ti];
-                const int effRack =
-                    (tr.rackBus >= 0 && tr.rackBus < base::kRackBuses) ? static_cast<int>(tr.rackBus) : viewScene;
-                if (effRack == r)
-                {
+                const auto& tr = scRef.tracks[ti];
+                if (! tr.playback.sample.empty() || tr.type != model::TrackType::Sample)
                     ++assigned;
-                    rackDevs += st.tracks[ti].deviceCount;
-                }
+                rackDevs += trackDeviceCount(tr);
             }
             for (int u = 0; u < rb.chainSlotCount(); ++u)
             {
@@ -184,10 +180,10 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             }
         }
     }
-    for (int r = 0; r < base::kRackBuses; ++r)
+    for (int r = 0; r < base::kRacks; ++r)
     {
         const auto ri = static_cast<std::size_t>(r);
-        const auto& rb = scene.rackBuses[ri];
+        const auto& rb = p.scenes[ri].bus;
         auto& rack = st.racks[ri];
         const float rackGain = (rb.mute || rb.volume <= 0) ? 0.0f : dsp::GainLaw::gain(std::clamp(rb.volume, 0, 127));
         const float maxPeak = rackPeak[ri] * rackGain;

@@ -174,9 +174,17 @@ public:
         {
             a.sendTrack = v - 1;
             if (v == 0)
+            {
+                a.targetKind = model::AfsTargetKind::Master;
+                a.targetRack = 0;
                 a.routeMode = model::AfsRouteMode::Master;
+            }
             else
+            {
+                a.targetKind = model::AfsTargetKind::Track;
+                a.targetRack = scene();
                 order(cfg.postFx);
+            }
         }
         else if (key == "afs.insertOrder")
         {
@@ -423,9 +431,9 @@ struct FrameState
 
     const gui::screens::MixerView* mixerView()
     {
-        const auto& scene = project().scenes[at(current().first)];
-        mixer.sendFx = domain::frame::effectName(scene.sendFx.type);
-        mixer.masterFx = domain::frame::effectName(scene.masterFx.type);
+        const auto& proj = project();
+        mixer.sendFx = domain::frame::effectName(proj.sendFx.type);
+        mixer.masterFx = domain::frame::effectName(proj.masterFx.type);
         mixer.busPage = busPage;
         return &mixer;
     }
@@ -720,13 +728,12 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
         return true;
     });
     const auto updateRack = [s](int rack0, auto&& fn, edit::Coalesce col) {
-        const int scene = s->current().first;
-        const int rack = rack0 & (base::kRackBuses - 1);
-        model::RackBus next = s->project().scenes[at(scene)].rackBuses[at(rack)];
+        const int rack = rack0 & (base::kRacks - 1);
+        model::RackBus next = s->project().scenes[at(rack)].bus;
         fn(next);
-        const bool ok = s->run(std::make_unique<edit::SetRackBus>(scene, rack, next, col));
+        const bool ok = s->run(std::make_unique<edit::SetRackBus>(rack, next, col));
         if (ok && s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().setRackBus(scene, rack, toRackParams(next));
+            s->ctx.engine->bridge().setRackBus(s->current().first, rack, toRackParams(next));
         return ok;
     };
     r.addCommand("rack.toggleMute", [updateRack](const UiCommand& c) {

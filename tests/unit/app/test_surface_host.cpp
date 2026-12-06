@@ -419,16 +419,16 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     for (const auto& n : engine.engine().router().blockEvents())
         CHECK(n.kind != engine::notes::NoteKind::On);
 
-    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume (on focusedScene = 1), fx.toggleBypass, scene.launchQuantize.
+    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume (global Rack 1), fx.toggleBypass, scene.launchQuantize.
     REQUIRE(gui.router().command({"rack.toggleMute", 1}));
-    CHECK(bus.project().scenes[1].rackBuses[1].mute);
-    CHECK_FALSE(bus.project().scenes[0].rackBuses[1].mute);
+    CHECK(bus.project().scenes[1].bus.mute);
+    CHECK_FALSE(bus.project().scenes[0].bus.mute);
     REQUIRE(gui.router().command({"rack.toggleSolo", 1}));
-    CHECK(bus.project().scenes[1].rackBuses[1].solo);
-    CHECK_FALSE(bus.project().scenes[0].rackBuses[1].solo);
+    CHECK(bus.project().scenes[1].bus.solo);
+    CHECK_FALSE(bus.project().scenes[0].bus.solo);
     REQUIRE(gui.router().command({"rack.setVolume", 1, 88}));
-    CHECK(bus.project().scenes[1].rackBuses[1].volume == 88);
-    CHECK(bus.project().scenes[0].rackBuses[1].volume == 100);
+    CHECK(bus.project().scenes[1].bus.volume == 88);
+    CHECK(bus.project().scenes[0].bus.volume == 100);
     REQUIRE(gui.router().command({"fx.toggleBypass", 0, 0, 2}));
     CHECK(bus.project().scenes[0].tracks[2].insertFx[0].bypass);
     REQUIRE(gui.router().command({"scene.launchQuantize", 2}));
@@ -532,14 +532,14 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
         CHECK(seq->cells[1].kind == gui::StepKind::Empty);
     }
     REQUIRE(gui.router().command({"track.toggleMute", 2}));
-    REQUIRE(gui.router().command({"rack.toggleMute", 1}));
-    REQUIRE(gui.router().command({"rack.setVolume", 1, 77}));
+    REQUIRE(gui.router().command({"rack.toggleMute", 4}));
+    REQUIRE(gui.router().command({"rack.setVolume", 4, 77}));
     CHECK(bus.project().scenes[4].tracks[2].mute);
-    CHECK(bus.project().scenes[4].rackBuses[1].mute);
-    CHECK(bus.project().scenes[4].rackBuses[1].volume == 77);
+    CHECK(bus.project().scenes[4].bus.mute);
+    CHECK(bus.project().scenes[4].bus.volume == 77);
     CHECK_FALSE(bus.project().scenes[0].tracks[2].mute);
-    CHECK_FALSE(bus.project().scenes[0].rackBuses[1].mute);
-    CHECK(bus.project().scenes[0].rackBuses[1].volume == 100);
+    CHECK_FALSE(bus.project().scenes[0].bus.mute);
+    CHECK(bus.project().scenes[0].bus.volume == 100);
 
     tap(Control::Back);
     tap(Control::Back);
@@ -566,11 +566,11 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
         CHECK(seq->cells[0].kind == gui::StepKind::Empty);
     }
     REQUIRE(gui.router().command({"track.toggleSolo", 4}));
-    REQUIRE(gui.router().command({"rack.toggleSolo", 2}));
+    REQUIRE(gui.router().command({"rack.toggleSolo", 6}));
     CHECK(bus.project().scenes[6].tracks[4].solo);
-    CHECK(bus.project().scenes[6].rackBuses[2].solo);
+    CHECK(bus.project().scenes[6].bus.solo);
     CHECK_FALSE(bus.project().scenes[0].tracks[4].solo);
-    CHECK_FALSE(bus.project().scenes[0].rackBuses[2].solo);
+    CHECK_FALSE(bus.project().scenes[0].bus.solo);
 
     tap(Control::Back);
     tap(Control::Back);
@@ -620,7 +620,6 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
         proj->scenes[2].name = "FOCUS_S3";
         proj->scenes[2].tracks[0].type = model::TrackType::Plugin;
         proj->scenes[2].tracks[0].name = "S3_SYNTH";
-        proj->scenes[2].tracks[0].rackBus = 0;
         proj->scenes[2].tracks[0].plugin.id = "org.test.synth";
         proj->scenes[2].tracks[0].plugin.bypass = false;
         proj->scenes[2].tracks[0].insertFx[0].type = model::EffectType::Reverb;
@@ -628,10 +627,10 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
         proj->scenes[2].trackPatterns[0] = 3; // P04
         proj->scenes[2].patterns[3].length = 12;
         proj->scenes[2].patterns[3].cells[0][1].trig = model::Trig::Full;
-        proj->scenes[2].sendFx.type = model::EffectType::SendDelay;
-        proj->scenes[2].sendFx.bypass = false;
-        proj->scenes[2].rackBuses[0].deviceChain[0].type = model::EffectType::Compressor;
-        proj->scenes[2].rackBuses[0].deviceChain[0].bypass = false;
+        proj->sendFx.type = model::EffectType::SendDelay;
+        proj->sendFx.bypass = false;
+        proj->scenes[2].bus.deviceChain[0].type = model::EffectType::Compressor;
+        proj->scenes[2].bus.deviceChain[0].bypass = false;
         bus.replaceProject(std::move(proj));
     }
     app::GuiHost gui(bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas");
@@ -674,7 +673,7 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     REQUIRE(engine.feed().scene == 0);
     REQUIRE(gui.shell().state().playing);
     REQUIRE(gui.shell().state().scene == 1);
-    REQUIRE(gui.shell().state().activeDeviceCount == 0);
+    REQUIRE(gui.shell().state().activeDeviceCount == 2); // project-global sendFx + always-running Rack 2 deviceChain on Scene 1
 
     // Focus Scene 3 (index 2) while playing via HOLD SCENE + Pad3: must NOT stop audio, must NOT queue scene launch, must keep st.scene == 1.
     ev(Kind::Press, Control::Scene);

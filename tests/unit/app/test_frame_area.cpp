@@ -129,7 +129,7 @@ TEST_CASE("Frame area: MIXER, ANALOG FILTER and BPM/QUANTIZE")
 {
     Rig r;
     auto p = model::newProject();
-    p->scenes[0].sendFx.type = model::EffectType::Reverb;
+    p->sendFx.type = model::EffectType::Reverb;
     r.bus.replaceProject(std::move(p));
     const auto& m = r.view<gui::screens::MixerView>("mixer");
     CHECK(m.sendFx != "NONE");
@@ -387,21 +387,15 @@ TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.
     p->scenes[0].tracks[2].volume = 79;
     p->scenes[0].tracks[4].volume = 61;
     p->scenes[0].patterns[0].cells[2][0].trig = model::Trig::Full;
-    p->scenes[0].afs = model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, {}};
-    p->scenes[1].afs = model::AfsSettings {true, model::AfsRouteMode::Post, 1, 3, {}};
+    p->settings.afs = model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, model::AfsTargetKind::Track, 0, {}};
     p->scenes[3].tracks[2].volume = 55;
     r.bus.replaceProject(std::move(p));
 
-    // track.copyTo where source owns AFS -> toast carries "(AFS bypassed)"
-    REQUIRE(r.cmd("track.copyTo", 0 * base::kTracks + 2, 1 * base::kTracks + 3, 1));
-    REQUIRE(host.toasts.size() == 1);
-    CHECK(host.toasts.back() == "Copied R01>T03 -> R02>T04"); // both S0>T2 and S1>T3 owned AFS -> no notice
-    REQUIRE(r.bus.undo());
-
+    // track.copyTo where source owns AFS -> toast carries "(AFS bypassed)" and preserves source AFS.
     REQUIRE(r.cmd("track.copyTo", 0 * base::kTracks + 2, 2 * base::kTracks + 4, 1));
     CHECK(host.toasts.back() == "Copied R01>T03 -> R03>T05 (AFS bypassed)");
     CHECK(r.p().scenes[2].tracks[4].volume == 79);
-    CHECK(r.p().scenes[0].afs->sendTrack == 2); // source AFS preserved
+    CHECK(r.p().settings.afs.sendTrack == 2); // source AFS preserved
 
     // Invalid track.copyTo bounds / same slot
     CHECK_FALSE(r.cmd("track.copyTo", -1, 5, 1));
@@ -419,11 +413,11 @@ TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.
     // Non-AFS source into target scenes without AFS -> clean plural toast without AFS notice.
     REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 4, (1 << 7) | (1 << 8), 0));
     CHECK(host.toasts.back() == "Copied R01>T05 to 2 scenes");
-    // Paste non-AFS clipboard track onto AFS-owning S1 T3 -> "AFS bypassed on destination track"!
+    // Paste non-AFS clipboard track onto AFS-owning S0 T2 -> "AFS bypassed on destination track"!
     REQUIRE(r.cmd("track.copy", 0, 3, 1));
-    REQUIRE(r.cmd("track.paste", 1, 3, 1));
+    REQUIRE(r.cmd("track.paste", 0, 2, 1));
     CHECK(host.toasts.back() == "AFS bypassed on destination track");
-    CHECK_FALSE(r.p().scenes[1].afs->enabled);
+    CHECK_FALSE(r.p().settings.afs.enabled);
 
     // scene.copyTo toast and refusals
     CHECK_FALSE(r.cmd("scene.copyTo", 0, 0));
