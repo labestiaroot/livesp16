@@ -58,10 +58,10 @@ TEST_CASE("scenes: scene copy / paste / swap / delete and undo")
     REQUIRE(run(bus, clip.pasteScene(bus.project(), 5)));
     {
         auto expected5 = original->scenes[0];
-        for (auto& tr : expected5.tracks)
-            tr.rackBus = 5;
         std::swap(expected5.rackBuses[0], expected5.rackBuses[5]);
         CHECK(bus.project().scenes[5] == expected5);
+        for (const auto& tr : bus.project().scenes[5].tracks)
+            CHECK(tr.rackBus == -1);
     }
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -70,10 +70,10 @@ TEST_CASE("scenes: scene copy / paste / swap / delete and undo")
     CHECK(bus.project().scenes[3].name == "INTRO");
     {
         auto expected0 = original->scenes[3];
-        for (auto& tr : expected0.tracks)
-            tr.rackBus = 0;
         std::swap(expected0.rackBuses[0], expected0.rackBuses[3]);
         CHECK(bus.project().scenes[0] == expected0);
+        for (const auto& tr : bus.project().scenes[0].tracks)
+            CHECK(tr.rackBus == -1);
     }
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -209,11 +209,8 @@ TEST_CASE("scenes: tracks with and without their sequence, the pool check")
     REQUIRE(bus.undo());
 
     REQUIRE(run(bus, resetTrack(bus.project(), 0, 2, true)));
-    {
-        auto expectedDefault2 = defaultTrack(2);
-        expectedDefault2.rackBus = 0;
-        CHECK(bus.project().scenes[0].tracks[2] == expectedDefault2);
-    }
+    CHECK(bus.project().scenes[0].tracks[2] == defaultTrack(2));
+    CHECK(bus.project().scenes[0].tracks[2].rackBus == -1);
     CHECK_FALSE(hasContent(pattern(bus, 0, 0)));
     REQUIRE(bus.undo());
     CHECK(bus.project() == *original);
@@ -539,11 +536,8 @@ TEST_CASE("scenes: resetTrack resets trackPatterns withSequence=true and copySce
 
     REQUIRE(run(bus, resetTrack(bus.project(), 0, 2, true)));
     const auto afterReset = std::make_unique<model::Project>(bus.project());
-    {
-        auto expectedDefault2 = defaultTrack(2);
-        expectedDefault2.rackBus = 0;
-        CHECK(afterReset->scenes[0].tracks[2] == expectedDefault2);
-    }
+    CHECK(afterReset->scenes[0].tracks[2] == defaultTrack(2));
+    CHECK(afterReset->scenes[0].tracks[2].rackBus == -1);
     CHECK(afterReset->scenes[0].trackPatterns[2] == 0);
     for (int pat = 0; pat < base::kPatterns; ++pat)
     {
@@ -561,11 +555,10 @@ TEST_CASE("scenes: resetTrack resets trackPatterns withSequence=true and copySce
     const auto afterSceneCopy = std::make_unique<model::Project>(bus.project());
     {
         auto expectedScene9 = original->scenes[0];
-        for (int t = 0; t < base::kTracks; ++t)
-            if (t != 2)
-                expectedScene9.tracks[static_cast<std::size_t>(t)].rackBus = 9;
         std::swap(expectedScene9.rackBuses[0], expectedScene9.rackBuses[9]);
         CHECK(afterSceneCopy->scenes[9] == expectedScene9);
+        for (int t = 0; t < base::kTracks; ++t)
+            CHECK(afterSceneCopy->scenes[9].tracks[static_cast<std::size_t>(t)].rackBus == (t == 2 ? 4 : -1));
     }
     CHECK_FALSE(copySceneTo(*afterSceneCopy, 0, 9)); // already identical -> no-op null
     REQUIRE(bus.undo());
@@ -723,8 +716,8 @@ TEST_CASE("scenes: sanitizeTrackSidechains via copyTrackTo / pasteTrack clears s
     }
 }
 
-TEST_CASE("BUG2: newProject, defaultScene, resetTrack, and scene/track copy/paste/swap remap default rackBus while "
-          "preserving custom rackBus",
+TEST_CASE("BUG2: newProject, defaultScene, resetTrack initialize rackBus == -1 sentinel, and scene/track "
+          "copy/paste/swap preserve -1, remap srcScene -> dstScene, preserve custom rackBus, and swap rackBuses",
           "[domain][scenes][bug2]")
 {
     auto p = model::newProject();
@@ -733,21 +726,28 @@ TEST_CASE("BUG2: newProject, defaultScene, resetTrack, and scene/track copy/past
         const auto ds = defaultScene(s);
         for (int t = 0; t < base::kTracks; ++t)
         {
-            CHECK(p->scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].rackBus == s);
-            CHECK(ds.tracks[static_cast<std::size_t>(t)].rackBus == s);
+            CHECK(p->scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].rackBus == -1);
+            CHECK(ds.tracks[static_cast<std::size_t>(t)].rackBus == -1);
         }
     }
 
-    // Set Scene 2 rackBuses[2] and rackBuses[7] distinct properties, plus default (==2) and custom (==11) tracks.
+    // Scene 2: explicit owning-scene route (==2), explicit custom route (==11), and default sentinel (==-1).
     p->scenes[2].tracks[0].volume = 81;
     p->scenes[2].tracks[0].rackBus = 2; // matches srcScene -> remaps to dstScene
     p->scenes[2].tracks[1].volume = 82;
     p->scenes[2].tracks[1].rackBus = 11; // explicit custom -> preserved
+    p->scenes[2].tracks[2].volume = 83;  // keeps rackBus == -1 ("follow owning scene") sentinel
     p->scenes[2].rackBuses[2].name = "RACK_S2";
     p->scenes[2].rackBuses[2].volume = 91;
     p->scenes[2].rackBuses[7].name = "RACK_7_ON_S2";
     p->scenes[2].rackBuses[7].volume = 64;
 
+    // Scene 7: explicit owning-scene route (==7), explicit custom route (==12), and default sentinel (==-1).
+    p->scenes[7].tracks[0].volume = 72;
+    p->scenes[7].tracks[0].rackBus = 7; // matches srcScene on reverse swap -> remaps to 2
+    p->scenes[7].tracks[1].volume = 73;
+    p->scenes[7].tracks[1].rackBus = 12; // explicit custom -> preserved
+    p->scenes[7].tracks[2].volume = 74;  // keeps rackBus == -1 sentinel
     p->scenes[7].rackBuses[7].name = "RACK_S7";
     p->scenes[7].rackBuses[7].volume = 73;
     p->scenes[7].rackBuses[2].name = "RACK_2_ON_S7";
@@ -756,25 +756,32 @@ TEST_CASE("BUG2: newProject, defaultScene, resetTrack, and scene/track copy/past
     edit::CommandBus bus(std::move(p));
     const auto baseline = std::make_unique<model::Project>(bus.project());
 
-    // 1. resetTrack sets rackBus == scene (both withSequence=false and true), overriding any custom rackBus.
+    // 1. resetTrack restores rackBus == -1 sentinel (both withSequence=false and true), overriding any explicit/custom route.
+    REQUIRE(run(bus, resetTrack(bus.project(), 2, 0, false)));
+    CHECK(bus.project().scenes[2].tracks[0].rackBus == -1);
+    REQUIRE(bus.undo());
     REQUIRE(run(bus, resetTrack(bus.project(), 2, 1, false)));
-    CHECK(bus.project().scenes[2].tracks[1].rackBus == 2);
+    CHECK(bus.project().scenes[2].tracks[1].rackBus == -1);
     REQUIRE(bus.undo());
     REQUIRE(run(bus, resetTrack(bus.project(), 2, 1, true)));
-    CHECK(bus.project().scenes[2].tracks[1].rackBus == 2);
+    CHECK(bus.project().scenes[2].tracks[1].rackBus == -1);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 2. copyTrackTo remaps srcScene -> dstScene and preserves custom rackBus.
+    // 2. copyTrackTo remaps srcScene -> dstScene, preserves custom rackBus, and keeps -1 sentinel as -1.
     REQUIRE(run(bus, copyTrackTo(bus.project(), 2, 0, 7, 4, false)));
     CHECK(bus.project().scenes[7].tracks[4].rackBus == 7);
     REQUIRE(run(bus, copyTrackTo(bus.project(), 2, 1, 7, 5, false)));
     CHECK(bus.project().scenes[7].tracks[5].rackBus == 11);
+    REQUIRE(run(bus, copyTrackTo(bus.project(), 2, 2, 7, 6, false)));
+    CHECK(bus.project().scenes[7].tracks[6].rackBus == -1);
+    CHECK(bus.project().scenes[7].tracks[6].volume == 83);
+    REQUIRE(bus.undo());
     REQUIRE(bus.undo());
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 3. copyTrackToScenes remaps srcScene -> each dstScene and preserves custom rackBus.
+    // 3. copyTrackToScenes remaps srcScene -> each dstScene, preserves custom rackBus, and keeps -1 sentinel as -1.
     const std::uint16_t mask = (std::uint16_t {1} << 4) | (std::uint16_t {1} << 9);
     REQUIRE(run(bus, copyTrackToScenes(bus.project(), 2, 0, mask, false)));
     CHECK(bus.project().scenes[4].tracks[0].rackBus == 4);
@@ -784,9 +791,15 @@ TEST_CASE("BUG2: newProject, defaultScene, resetTrack, and scene/track copy/past
     CHECK(bus.project().scenes[4].tracks[1].rackBus == 11);
     CHECK(bus.project().scenes[9].tracks[1].rackBus == 11);
     REQUIRE(bus.undo());
+    REQUIRE(run(bus, copyTrackToScenes(bus.project(), 2, 2, mask, false)));
+    CHECK(bus.project().scenes[4].tracks[2].rackBus == -1);
+    CHECK(bus.project().scenes[4].tracks[2].volume == 83);
+    CHECK(bus.project().scenes[9].tracks[2].rackBus == -1);
+    CHECK(bus.project().scenes[9].tracks[2].volume == 83);
+    REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 4. Clipboard::copyTrack / pasteTrack remaps srcScene -> dstScene and preserves custom rackBus.
+    // 4. Clipboard::copyTrack / pasteTrack remaps srcScene -> dstScene, preserves custom rackBus, and keeps -1 sentinel as -1.
     Clipboard clip;
     REQUIRE(clip.copyTrack(bus.project(), 2, 0, false));
     REQUIRE(run(bus, clip.pasteTrack(bus.project(), 7, 3, false)));
@@ -796,12 +809,19 @@ TEST_CASE("BUG2: newProject, defaultScene, resetTrack, and scene/track copy/past
     REQUIRE(run(bus, clip.pasteTrack(bus.project(), 7, 3, false)));
     CHECK(bus.project().scenes[7].tracks[3].rackBus == 11);
     REQUIRE(bus.undo());
+    REQUIRE(clip.copyTrack(bus.project(), 2, 2, false));
+    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 7, 3, false)));
+    CHECK(bus.project().scenes[7].tracks[3].rackBus == -1);
+    CHECK(bus.project().scenes[7].tracks[3].volume == 83);
+    REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 5. copySceneTo remaps default rackBus 2 -> 7, preserves custom 11, and swaps rackBuses[2] <-> rackBuses[7].
+    // 5. copySceneTo remaps explicit 2 -> 7, preserves custom 11 and -1 sentinel, and swaps rackBuses[2] <-> rackBuses[7].
     REQUIRE(run(bus, copySceneTo(bus.project(), 2, 7)));
     CHECK(bus.project().scenes[7].tracks[0].rackBus == 7);
     CHECK(bus.project().scenes[7].tracks[1].rackBus == 11);
+    CHECK(bus.project().scenes[7].tracks[2].rackBus == -1);
+    CHECK(bus.project().scenes[7].tracks[2].volume == 83);
     CHECK(bus.project().scenes[7].rackBuses[7].name == "RACK_S2");
     CHECK(bus.project().scenes[7].rackBuses[7].volume == 91);
     CHECK(bus.project().scenes[7].rackBuses[2].name == "RACK_7_ON_S2");
@@ -809,23 +829,31 @@ TEST_CASE("BUG2: newProject, defaultScene, resetTrack, and scene/track copy/past
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 6. Clipboard::copyScene / pasteScene does the exact same remapping and rackBus swap.
+    // 6. Clipboard::copyScene / pasteScene does the exact same remapping, -1 preservation, and rackBus swap.
     REQUIRE(clip.copyScene(bus.project(), 2));
     REQUIRE(run(bus, clip.pasteScene(bus.project(), 7)));
     CHECK(bus.project().scenes[7].tracks[0].rackBus == 7);
     CHECK(bus.project().scenes[7].tracks[1].rackBus == 11);
+    CHECK(bus.project().scenes[7].tracks[2].rackBus == -1);
+    CHECK(bus.project().scenes[7].tracks[2].volume == 83);
     CHECK(bus.project().scenes[7].rackBuses[7].name == "RACK_S2");
     CHECK(bus.project().scenes[7].rackBuses[2].name == "RACK_7_ON_S2");
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 7. swapScenes(2, 7) remaps tracks in both scenes, preserves custom 11, and swaps rackBuses[2] <-> rackBuses[7].
+    // 7. swapScenes(2, 7) remaps explicit src->dst in both scenes, preserves custom 11/12 and -1 sentinels, and swaps
+    //    rackBuses[2] <-> rackBuses[7].
     REQUIRE(run(bus, swapScenes(bus.project(), 2, 7)));
     CHECK(bus.project().scenes[7].tracks[0].rackBus == 7);
     CHECK(bus.project().scenes[7].tracks[1].rackBus == 11);
+    CHECK(bus.project().scenes[7].tracks[2].rackBus == -1);
+    CHECK(bus.project().scenes[7].tracks[2].volume == 83);
     CHECK(bus.project().scenes[7].rackBuses[7].name == "RACK_S2");
     CHECK(bus.project().scenes[7].rackBuses[2].name == "RACK_7_ON_S2");
     CHECK(bus.project().scenes[2].tracks[0].rackBus == 2);
+    CHECK(bus.project().scenes[2].tracks[1].rackBus == 12);
+    CHECK(bus.project().scenes[2].tracks[2].rackBus == -1);
+    CHECK(bus.project().scenes[2].tracks[2].volume == 74);
     CHECK(bus.project().scenes[2].rackBuses[2].name == "RACK_S7");
     CHECK(bus.project().scenes[2].rackBuses[7].name == "RACK_2_ON_S7");
     REQUIRE(bus.undo());
