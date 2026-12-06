@@ -148,10 +148,10 @@ float* OutputRouter::pairFor(int pair) noexcept
     return l;
 }
 
-void OutputRouter::addTrack(int track, const StereoBlock& b, const float* gain) noexcept
+void OutputRouter::addAssignedBlock(OutAssign a, const StereoBlock& b, const float* gain) noexcept
 {
     int pair = -1, mono = -1;
-    if (! resolve(assign_[static_cast<std::size_t>(track)].current, pair, mono))
+    if (! resolve(a, pair, mono))
         return;
     if (pair >= 0)
     {
@@ -177,6 +177,11 @@ void OutputRouter::addTrack(int track, const StereoBlock& b, const float* gain) 
         routing::addMonoGain(dst, b.l, b.r, gain, kN);
 }
 
+void OutputRouter::addTrack(int track, const StereoBlock& b, const float* gain) noexcept
+{
+    addAssignedBlock(assign_[static_cast<std::size_t>(track)].current, b, gain);
+}
+
 void OutputRouter::stepSelectors() noexcept
 {
     if (stepSelector(mode_, pendingMode_, modeFade_, quirk_))
@@ -186,7 +191,9 @@ void OutputRouter::stepSelectors() noexcept
             dirty_ = true;
 }
 
-void OutputRouter::process(const TrackOutputs& tracks, const float* const* master, OutputBuffers& out) noexcept
+void OutputRouter::process(const TrackOutputs& tracks, const float* const* master, OutputBuffers& out,
+                           const StereoBlock* rackBus, std::uint16_t rackOutMask,
+                           const std::uint8_t* rackAssigns) noexcept
 {
     tapL_ = master != nullptr ? master[0] : nullptr;
     tapR_ = master != nullptr ? master[1] : nullptr;
@@ -225,6 +232,14 @@ void OutputRouter::process(const TrackOutputs& tracks, const float* const* maste
         }
         if (feed)
             addTrack(t, tracks.track[t], g);
+    }
+    if (rackBus != nullptr && rackOutMask != 0u && rackAssigns != nullptr)
+    {
+        for (std::uint32_t rm = rackOutMask; rm != 0u; rm &= rm - 1u)
+        {
+            const int r = __builtin_ctz(rm);
+            addAssignedBlock(outAssignFromIndex(static_cast<int>(rackAssigns[r])), rackBus[r], nullptr);
+        }
     }
 
     // OUT 1-2 in M + 6CH: the master itself (no copy unless the mode fade runs; no track can be routed to it).

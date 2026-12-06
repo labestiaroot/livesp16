@@ -39,6 +39,10 @@ namespace engine::voice
 {
 class GlobalVoicePool;
 }
+namespace engine::afs
+{
+class AnalogFilterSlot;
+}
 
 namespace engine::mix
 {
@@ -118,23 +122,48 @@ public:
     void setForkJoin(parallel::ForkJoin* fj) noexcept { forkJoin_ = fj; }
     void setVoicePool(voice::GlobalVoicePool* pool) noexcept { voicePool_ = pool; }
     void setSidechainGraph(fxbank::SidechainGraph* g) noexcept { sidechain_ = g; }
+    void setAnalogFilter(afs::AnalogFilterSlot* afs) noexcept { afs_ = afs; }
     parallel::ForkJoin* forkJoin() const noexcept { return forkJoin_; }
 
     // ---- audio thread ----
     void setScene(int scene) noexcept { scene_ = scene & (kScenes - 1); }
+    void setFocusedRack(int rack) noexcept { focusedRack_ = rack & (kScenes - 1); }
     void setAwakeMask(std::uint32_t mask) noexcept { awakeMask_ = mask & kAllTracks; }
     void setHelperTracks(std::uint32_t mask) noexcept { helper_ = mask & kAllTracks; }
     // Tracks that render this block even when their source is silent (a cleared block: the analog filter's return
     // of a track still sounds). Set before process(), every block.
     void setKeepAlive(std::uint32_t mask) noexcept { keepAlive_ = mask & kAllTracks; }
     std::uint32_t helperTracks() const noexcept { return helper_; }
-    // One block of step 9 (b.inputs: the post-limiter input channels; the hooks: FxSlotBank::fillHooks).
+    // One block of step 9 (1D compat path for standalone TrackSlots / Mixer tests).
     void process(BlockBuffers& b, const Hooks& hooks) noexcept;
+    // Dual-Mode Multi-Rack Stage A (PR-MR-03 Wave 3B):
+    //   1 active Rack -> Track-level ForkJoin into b.rackBus[rack]
+    //   >=2 active Racks -> Rack-level Greedy LPT ForkJoin with 1 KB stack StageAScratch
+    void processSingleRack(int rack, BlockBuffers& b, std::uint16_t awakeMask, std::uint16_t keepAliveMask,
+                           std::uint16_t ghostMask, std::uint32_t helperMask) noexcept;
+    void processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
+                          const std::array<std::uint16_t, kScenes>& awakeMasks,
+                          const std::array<std::uint16_t, kScenes>& keepAliveMasks,
+                          const std::array<std::uint16_t, kScenes>& ghostMasks,
+                          std::uint32_t rackHelperMask) noexcept;
     // One track (process() calls it; public for the benches).
     void renderTrack(int track) noexcept;
 
 private:
+    struct MultiRackCtx
+    {
+        TrackSlots* self = nullptr;
+        BlockBuffers* b = nullptr;
+        const std::array<std::uint16_t, kScenes>* awakeMasks = nullptr;
+        const std::array<std::uint16_t, kScenes>* keepAliveMasks = nullptr;
+        const std::array<std::uint16_t, kScenes>* ghostMasks = nullptr;
+    };
+
     static void job(void* self, std::uint32_t mask) noexcept;
+    static void singleRackJob(void* self, std::uint32_t mask) noexcept;
+    static void multiRackJob(void* ctx, std::uint32_t mask) noexcept;
+    void renderSingleRackTrack(int track) noexcept;
+    void renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept;
 
     sources::SourceBank* sources_ = nullptr;
     fxbank::FxSlotBank* fx_ = nullptr;
@@ -142,7 +171,9 @@ private:
     parallel::ForkJoin* forkJoin_ = nullptr;
     voice::GlobalVoicePool* voicePool_ = nullptr;
     fxbank::SidechainGraph* sidechain_ = nullptr;
+    afs::AnalogFilterSlot* afs_ = nullptr;
     int scene_ = 0;
+    int focusedRack_ = 0;
     std::uint32_t awakeMask_ = kAllTracks;
     std::uint32_t helper_ = kDefaultHelperTracks;
     // The block being rendered (set by process(), read by renderTrack on both threads).
@@ -150,5 +181,6 @@ private:
     const Hooks* hooks_ = nullptr;
     std::array<bool, kTracks> active_ {};
     std::uint32_t keepAlive_ = 0;
+    std::uint32_t ghostMask_ = 0;
 };
 } // namespace engine::mix

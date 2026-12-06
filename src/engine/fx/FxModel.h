@@ -37,4 +37,11 @@ FxSlotSettings settingsOf(const model::EffectSlot&, ::fx::SlotKind,
 
 // Every slot of one scene (Off ones included), its FX mode and the project's quirk profile: what applyScene installs.
 FxSlotState sceneState(const model::Project&, int scene, const FxSlotBank&, std::uint32_t quirkMask) noexcept;
+
+// Multi-rack sparse 64-chain projection helpers (ADR-TWL-05, M-MR-05):
+bool trackHasActiveEffects(const model::Track&) noexcept;
+// Computes deterministic fxMap_[16][16] (0..63, -1 = unassigned). Returns false if >64 tracks have active chains.
+bool buildSparseFxMap(const model::Project&,
+                      std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& outMap,
+                      std::uint64_t& outMask) noexcept;
 } // namespace engine::fxbank

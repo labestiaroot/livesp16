@@ -50,6 +50,7 @@
 #include "engine/Block.h"
 #include "engine/BlockBuffers.h"
 #include "engine/mix/Mixer.h"
+#include "model/Enums.h"
 
 #include <array>
 #include <atomic>
@@ -57,16 +58,19 @@
 
 namespace engine::afs
 {
-enum class Route : std::uint8_t { Master, TrackPreFx, TrackPostFx };
+enum class Route : std::uint8_t { Master, TrackPreFx, TrackPostFx, RackPreFx, RackPostFx };
 
-// The slot's settings of a scene (the model's AfsSettings, resolved: scene/SceneImage.cpp afsImageOf).
+// The slot's settings of the project (model::AfsSettings, resolved: scene/SceneImage.cpp afsConfigOf).
 struct AfsConfig
 {
     bool active = false;
-    std::int8_t track = -1; // −1 = MASTER, else the 0-based track
-    bool postFx = false;    // INSERT ORDER POST FX (tracks only)
+    std::int8_t track = -1; // -1 = MASTER (or Rack when targetKind == Rack), else the 0-based track
+    bool postFx = false;    // INSERT ORDER POST FX (tracks / racks)
+    model::AfsTargetKind targetKind = model::AfsTargetKind::Master;
+    std::int8_t targetRack = 0; // 0..kRacks-1
     friend bool operator== (const AfsConfig&, const AfsConfig&) = default;
 };
+using FilterConfig = AfsConfig;
 
 // The drive law (F107): 1 + 3·(i/1023)².
 inline float driveGain(int index1023) noexcept
@@ -149,7 +153,9 @@ public:
     bool loopAvailable() const noexcept { return loopSeen_.load(std::memory_order_relaxed); } // send + return present
 
     // ---- audio thread ----
-    void setConfig(const AfsConfig& c) noexcept; // the current scene's settings (with the AFS-006 dip on a change)
+    void setConfig(const AfsConfig& c) noexcept; // settings (with the AFS-006 dip or 256-sample crossfade on change)
+    void setTarget(model::AfsTargetKind kind, int targetRack, int targetTrack, bool active,
+                   bool postFx = false) noexcept;
     void setDrive(int index1023) noexcept;       // the DRIVE pot (F107 ramp)
     void ping() noexcept;                        // measure the loop's latency now (fails when the loop does not run)
 
@@ -158,15 +164,26 @@ public:
     // routeOutputs after the output stage wrote the ports; endBlock last.
     void beginBlock(bool sendPort, const float* returnL, const float* returnR) noexcept;
     std::uint32_t keepAliveMask() const noexcept;
-    void wrapHooks(mix::Hooks& h) noexcept;
-    void processAt(Route, int track, float* l, float* r) noexcept; // called at the matching point
-    void processMaster(BlockBuffers& b) noexcept { processAt(Route::Master, -1, b.master.l, b.master.r); }
+    std::uint16_t keepAliveMask(int rack) const noexcept;
+    std::uint16_t keepAliveRacksMask() const noexcept;
+    void wrapHooks(mix::Hooks& h) noexcept { wrapHooks(h, 0); }
+    void wrapHooks(mix::Hooks& h, int rack) noexcept;
+    void processAt(Route route, int track, float* l, float* r) noexcept { processAt(route, 0, track, l, r); }
+    void processAt(Route, int rack, int track, float* l, float* r) noexcept; // called at the matching point
+    void processRack(int rack, bool postFx, float* l, float* r) noexcept
+    {
+        processAt(postFx ? Route::RackPostFx : Route::RackPreFx, rack, -1, l, r);
+    }
+    void processMaster(BlockBuffers& b) noexcept { processAt(Route::Master, 0, -1, b.master.l, b.master.r); }
     void routeOutputs(BlockBuffers& b) const noexcept; // the FilterSend port while the loop runs
     void endBlock() noexcept;
 
     // ---- inspection (tests) ----
     Route route() const noexcept { return cur_.route; }
-    int track() const noexcept { return cur_.track; } // −1 on Master
+    model::AfsTargetKind targetKind() const noexcept { return cur_.kind; }
+    int targetRack() const noexcept { return cur_.rack; }
+    int targetTrack() const noexcept { return cur_.track; }
+    int track() const noexcept { return cur_.track; } // -1 on Master / Rack
     bool active() const noexcept { return cur_.active; }
     bool looping() const noexcept { return cur_.active && cur_.loop; } // the loop is in use (else the signal passes)
     bool dipping() const noexcept { return phase_ != Dip::None; }
@@ -180,18 +197,22 @@ public:
 private:
     struct Point
     {
+        model::AfsTargetKind kind = model::AfsTargetKind::Master;
         Route route = Route::Master;
+        std::int8_t rack = 0;
         std::int8_t track = -1;
         bool active = false;
         bool loop = false; // the loop in use (both ports present), else pass-through
-        bool samePoint(const Point& o) const noexcept { return route == o.route && track == o.track; }
+        bool samePoint(const Point& o) const noexcept
+        {
+            return kind == o.kind && route == o.route && rack == o.rack && track == o.track;
+        }
         friend bool operator== (const Point&, const Point&) = default;
     };
     enum class Dip : std::uint8_t { None, Down, Up };
     // The primed ACTIVE crossfade: Prime (wet weight → 0, send → 1, the loop fills), In (wet → 1, send → 1), Out (wet →
     // 0, send → 0). It ends at the block boundary after its ramps reached their ends: then cur_ = target_.
     enum class Xfade : std::uint8_t { None, Prime, In, Out };
-    static constexpr int kMasterPath = 16; // dip path bits: 0…15 tracks (after their inserts), 16 the master
 
     class TrackHook final : public mix::BusInsert
     {
@@ -199,11 +220,14 @@ private:
         void process(float* l, float* r) noexcept override;
         AnalogFilterSlot* slot = nullptr;
         mix::BusInsert* inner = nullptr;
+        int rack = 0;
         int track = 0;
     };
 
     Point wanted() const noexcept; // the point the settings and the ports ask for
     void request() noexcept;       // compare wanted() with the target; start or extend the dip
+    void addDipPath(const Point& p) noexcept;
+    void clearDipPaths() noexcept;
     void switchPoint() noexcept;
     bool crossfades(const Point& w) const noexcept; // a same-point ACTIVE toggle with a live loop and a known lag
     void steer(bool on) noexcept;                   // start or reverse the primed crossfade toward ACTIVE `on`
@@ -211,17 +235,13 @@ private:
     void crossfadeCurves() noexcept;                // beginBlock: this block's send and wet ramps
     void crossfade(Route route, float* l, float* r) noexcept; // at the point while xfBlock_
     void driveBlend(float* l, float* r) noexcept;   // master drive gain blended to unity by the wet weight (tracks)
-    static std::uint32_t pathBit(const Point& p) noexcept
-    {
-        return p.route == Route::Master ? 1u << kMasterPath : 1u << (p.track & (kTracks - 1));
-    }
     void run(float* l, float* r) noexcept;   // drive → OVER → loop, at the current point
     void drive(float* l, float* r) noexcept; // the drive gain and its ramp
     void meterOver(const float* l, const float* r) noexcept;
     void applyDip(float* l, float* r) const noexcept;
 
     ExternalLoop loop_;
-    std::array<TrackHook, kTracks> hooks_ {};
+    std::array<std::array<TrackHook, kTracks>, base::kRacks> hooks_ {};
     AfsConfig config_ {};
     bool sendPort_ = false, returnPort_ = false;
     std::atomic<bool> loopSeen_ {false};
@@ -229,7 +249,9 @@ private:
     Point cur_ {}, target_ {};
     Dip phase_ = Dip::None;
     int count_ = kDipSamples;    // gain = count / 128
-    std::uint32_t dipPaths_ = 0; // the paths the running dip applies to
+    std::array<std::uint16_t, base::kRacks> dipTrackPaths_ {};
+    std::uint16_t dipRackPaths_ = 0;
+    bool dipMasterPath_ = false;
     alignas(16) float dipGain_[kBlockFrames] {};
     bool dipBlock_ = false; // this block's dip gain is not all 1
 

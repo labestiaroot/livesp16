@@ -12,6 +12,14 @@
 
 namespace engine
 {
+// Per-worker L1-resident scratch buffers for Stage A track rendering + send tap accumulation (<= 1 KB).
+struct alignas(16) StageAScratch
+{
+    StereoBlock trackBuf {};
+    StereoBlock sendBuf {};
+};
+static_assert(sizeof(StageAScratch) <= 1024, "StageAScratch must stay within 1 KB L1 footprint");
+
 struct BlockBuffers
 {
     std::array<StereoBlock, kTracks> track {}; // step 9: one block per track (post-fader after the mixer)

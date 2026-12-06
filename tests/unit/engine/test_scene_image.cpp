@@ -140,27 +140,39 @@ TEST_CASE("scene.image: the current scene follows at once, another at the switch
         e->installScene(*im);
     }
     REQUIRE(e->currentScene() == 0);
-    CHECK(e->sources().envelopes().params(7) == e->envelope(0, 7));
-    CHECK(e->sources().envelopes().params(7).velocity == 90);
+    CHECK(e->envelope(0, 7).velocity == 90);
+    CHECK(e->voicePool().envParams(0, 7) == e->envelope(0, 7));
+    CHECK(e->envelope(3, 7).velocity == 93);
+    CHECK(e->voicePool().envParams(3, 7) == e->envelope(3, 7));
     CHECK(e->outputs().thruBypassMask() == 0xAAAA);
 
     e->switcher().request(3, 0);
     runBlocks(*e, 4);
     REQUIRE(e->currentScene() == 3);
-    CHECK(e->sources().envelopes().params(7) == e->envelope(3, 7));
-    CHECK(e->sources().envelopes().params(7).velocity == 93);
+    // Non-destructive Multi-Rack focus update: Rack 0 and Rack 3 preserve distinct 2D envelopes simultaneously.
+    CHECK(e->envelope(0, 7).velocity == 90);
+    CHECK(e->voicePool().envParams(0, 7) == e->envelope(0, 7));
+    CHECK(e->envelope(3, 7).velocity == 93);
+    CHECK(e->voicePool().envParams(3, 7) == e->envelope(3, 7));
     CHECK(e->outputs().scene() == 3);
 
-    // A live edit of the current scene reaches the stage; one of another scene waits for its switch.
+    // Live per-rack envelope edits reflect immediately on both Rack 3 and Rack 1 without interfering.
     auto env = e->envelope(3, 4);
     env.velocity = 11;
     e->setEnvelope(3, 4, env);
-    CHECK(e->sources().envelopes().params(4).velocity == 11);
+    CHECK(e->envelope(3, 4).velocity == 11);
+    CHECK(e->voicePool().envParams(3, 4).velocity == 11);
     env.velocity = 12;
     e->setEnvelope(1, 4, env);
-    CHECK(e->sources().envelopes().params(4).velocity == 11);
+    CHECK(e->envelope(1, 4).velocity == 12);
+    CHECK(e->voicePool().envParams(1, 4).velocity == 12);
+    CHECK(e->envelope(3, 4).velocity == 11);
+    CHECK(e->voicePool().envParams(3, 4).velocity == 11);
     e->switcher().request(1, 0);
     runBlocks(*e, 4);
     REQUIRE(e->currentScene() == 1);
-    CHECK(e->sources().envelopes().params(4).velocity == 12);
+    CHECK(e->envelope(1, 4).velocity == 12);
+    CHECK(e->voicePool().envParams(1, 4).velocity == 12);
+    CHECK(e->envelope(3, 4).velocity == 11);
+    CHECK(e->voicePool().envParams(3, 4).velocity == 11);
 }

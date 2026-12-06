@@ -204,3 +204,98 @@ TEST_CASE("fx.sidechain: FxSlotBank delivers resolved N / N-1 sidechain key to H
         graph.endBlock();
     }
 }
+
+TEST_CASE("fx.sidechain.sparse_multirack: 82-bus sparse routing, ghost-key mute guard & iterative cycle rejection",
+          "[engine][fx][sidechain][multirack][MR-03.1]")
+{
+    STATIC_REQUIRE(SidechainGraph::kBusCount == 82);
+    STATIC_REQUIRE(SidechainGraph::kTotalTaps == 246);
+    STATIC_REQUIRE(SidechainGraph::kLogicalNodes == 274);
+
+    SidechainGraph graph;
+    graph.clear();
+
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap {};
+    for (auto& row : fxMap)
+        row.fill(-1);
+    fxMap[0][0] = 0; // chain 0 -> (Rack 0, Track 0)
+    fxMap[0][1] = 1; // chain 1 -> (Rack 0, Track 1)
+    fxMap[3][2] = 2; // chain 2 -> (Rack 3, Track 2)
+    fxMap[4][0] = 3; // chain 3 -> (Rack 4, Track 0)
+    fxMap[7][5] = 4; // chain 4 -> (Rack 7, Track 5)
+
+    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes {};
+    // Focused same-rack forward edge: (0,1) <- (0,0) PostFader (block N)
+    const int slotSameRack = sparseInsertSlot(1, 0);
+    routes[static_cast<std::size_t>(slotSameRack)] = {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
+    // Cross-rack Stage A edge: (3,2) <- (0,0) PostFader (deterministic N-1)
+    const int slotCrossRack = sparseInsertSlot(2, 0);
+    routes[static_cast<std::size_t>(slotCrossRack)] = {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
+    // Downstream Tier A -> Tier B: Rack 2 <- (0,0) PostFader (block N)
+    const int slotRack2 = sparseRackSlot(2, 0);
+    routes[static_cast<std::size_t>(slotRack2)] = {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
+    // Ghost-key PreFader subscription on muted source (7, 5)
+    const int slotGhostConsumer = sparseInsertSlot(3, 0);
+    routes[static_cast<std::size_t>(slotGhostConsumer)] = {model::BusKind::Track, 7, 5, model::SidechainTap::PreFader};
+
+    graph.compileSparse(routes, fxMap, 0);
+    REQUIRE(graph.isSparseCompiled());
+    REQUIRE(graph.hasActiveEdges());
+    CHECK_FALSE(graph.usesPrevBlockSparse(slotSameRack));
+    CHECK(graph.usesPrevBlockSparse(slotCrossRack));
+    CHECK_FALSE(graph.usesPrevBlockSparse(slotRack2));
+    CHECK(graph.hasSubscribedTrackTap(0, 0));
+    CHECK(graph.hasSubscribedTrackTap(7, 5));
+    CHECK(graph.hasGhostKey(7, 5));
+    CHECK((graph.ghostKeyRacksMask() & (1u << 7)) != 0u);
+
+    // Mute (Rack 0, Track 0) via setMutedMask: PostFader consumers resolve cleanly to silence (0.0f),
+    // while PreFader ghost-key tap on muted (Rack 7, Track 5) still delivers valid key signal.
+    std::array<std::uint16_t, base::kRacks> mutedTracks {};
+    mutedTracks[0] = static_cast<std::uint16_t>(1u << 0);
+    mutedTracks[7] = static_cast<std::uint16_t>(1u << 5);
+    graph.setMutedMask(static_cast<std::uint16_t>(1u << 7), mutedTracks);
+
+    alignas(16) std::array<float, base::kBlockFrames> tap0 {}, tapGhost {};
+    tap0.fill(0.6f);
+    tapGhost.fill(0.35f);
+    const float* keyL = nullptr;
+    const float* keyR = nullptr;
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int blk = 0; blk < 2; ++blk)
+        {
+            graph.beginBlock();
+            graph.publishTrackTap(0, 0, model::SidechainTap::PostFader, tap0.data(), tap0.data());
+            graph.publishTrackTap(7, 5, model::SidechainTap::PreFader, tapGhost.data(), tapGhost.data());
+
+            graph.resolveKeySparse(slotSameRack, keyL, keyR);
+            REQUIRE(keyL != nullptr);
+            CHECK(keyL[0] == 0.0f); // muted PostFader source resolves to silence
+
+            graph.resolveKeySparse(slotGhostConsumer, keyL, keyR);
+            REQUIRE(keyL != nullptr);
+            const float expectedGhost = (blk == 0) ? 0.0f : 0.35f; // cross-rack N-1 ghost key intact
+            CHECK(keyL[0] == expectedGhost);
+            graph.endBlock();
+        }
+    }
+
+    // Iterative DFS non-mutating cross-rack cycle rejection:
+    // (Rack 2, Track 1) <- (Rack 7, Track 4) <- (Rack 11, Rack) <- (Rack 2, Track 1)
+    SidechainGraph acyclicGraph;
+    acyclicGraph.clear();
+    const SidechainGraph::RouteEndpoint r2t1 {model::BusKind::Track, 2, 1, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r7t4 {model::BusKind::Track, 7, 4, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r11 {model::BusKind::Rack, 11, 0, model::SidechainTap::PostFader};
+
+    REQUIRE(acyclicGraph.setRoute(sparseInsertSlot(10, 0), r2t1, r7t4));
+    REQUIRE(acyclicGraph.setRoute(sparseInsertSlot(11, 0), r7t4, r11));
+    CHECK(acyclicGraph.wouldCreateCycle(r11, r2t1));
+    CHECK_FALSE(acyclicGraph.validateRoute(r11, r2t1));
+    CHECK_FALSE(acyclicGraph.setRoute(sparseRackSlot(11, 0), r11, r2t1));
+    // Existing routes remain intact after rejected cycle attempt.
+    CHECK(acyclicGraph.hasSubscribedTrackTap(7, 4));
+    CHECK(acyclicGraph.hasSubscribedRackTap(11));
+}

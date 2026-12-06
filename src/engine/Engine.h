@@ -151,8 +151,13 @@ struct UiFeed
     float nudgeOffsetMs = 0.0f;             // external sync nudge phase offset in ms (0 when centered or internal)
     std::uint16_t activeScenesMask = 0;
     std::uint16_t activeRacksMask = 0;
+    std::uint16_t playingRacksMask = 0;
     std::uint16_t sceneTriggeredMask = 0;
     std::uint16_t activeVoices = 0;
+    float rackPeak[base::kRacks][2] {};
+    float rackGrDb[base::kRacks] {};
+    std::uint16_t rackClip = 0;
+    std::uint8_t focusedRack = 0;
     bool dspHigh = false;
     float dspLoad = 0.0f;
 };
@@ -231,6 +236,11 @@ public:
     void setFocusedRack(int rack) noexcept;
     int focusedRack() const noexcept { return router_.focusedRack(); }
     std::uint16_t emitRacksMask() const noexcept { return emitRacksMask_; }
+    std::uint16_t sleepingRacksMask() const noexcept { return sleepingRacks_; }
+    std::uint16_t sleepingTracksMask(int rack) const noexcept
+    {
+        return (rack >= 0 && rack < kScenes) ? sleepingTracks_[static_cast<std::size_t>(rack)] : 0xFFFFu;
+    }
     int currentScene() const noexcept { return b_->timing.scene; }
     // Live edits of the mirror (scene s, track t): applied to the stage when s is current.
     // setSample adopts one reference of `buffer` (the poster retained it) and releases the one it held (RT-safe: the
@@ -327,8 +337,7 @@ private:
     void stepModulation() noexcept;
     void stepMidiOut() noexcept;
     void stepTracks() noexcept;
-    bool canFastIdleTracks(std::uint16_t insertActiveMask, std::uint16_t rackActiveMask, std::uint32_t keepAlive,
-                           bool mixerSettling) const noexcept;
+    bool canFastIdleMultiRack(std::uint16_t keepAliveRacks, bool mixerSettling) const noexcept;
     void stepSend() noexcept;
     void stepMaster() noexcept;
     void stepOutputs() noexcept;
@@ -358,6 +367,20 @@ private:
     mix::Hooks hooks_ {};
     afs::AnalogFilterSlot afs_;
     std::array<afs::AfsConfig, kScenes> afsScenes_ {};
+    struct RackAfsHook final : mix::BusInsert
+    {
+        afs::AnalogFilterSlot* afs = nullptr;
+        mix::BusInsert* inner = nullptr;
+        int rack = 0;
+        void process(float* l, float* r) noexcept override
+        {
+            afs->processRack(rack, false, l, r);
+            if (inner != nullptr)
+                inner->process(l, r);
+            afs->processRack(rack, true, l, r);
+        }
+    };
+    std::array<RackAfsHook, kRackBuses> rackAfsHooks_ {};
     bool filterSendPort_ = false; // this period's device has the FilterSend output
     mix::TrackSlots slots_;
     mix::OutputRouterStage outputs_;
@@ -379,9 +402,12 @@ private:
     voice::SlicePadLocks slicePads_;
     voice::stretch::StretcherBank stretch_;
     voice::GlobalVoicePool voicePool_;
-    std::array<std::uint8_t, kTracks> idleBlocks_ {};
-    std::uint16_t sleepingTracks_ = 0;
-    std::uint16_t lastAudibleMask_ = 0xFFFFu;
+    std::array<std::array<std::uint8_t, kTracks>, kScenes> idleBlocks_ {};
+    std::array<std::uint16_t, kScenes> sleepingTracks_ {};
+    std::uint16_t sleepingRacks_ = 0;
+    std::uint32_t lastMixerGatesRev_ = 0;
+    bool fxHooksDirty_ = true;
+    std::array<std::uint16_t, kScenes> lastAudibleTracksMask_ {};
     std::uint16_t lastAudibleRackMask_ = 0xFFFFu;
     std::uint16_t emitRacksMask_ = 0xFFFFu;
     std::uint16_t prevEmitRacksMask_ = 0xFFFFu;

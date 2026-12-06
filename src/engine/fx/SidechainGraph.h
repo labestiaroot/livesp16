@@ -1,14 +1,16 @@
-// Sidechain topological DAG compiler and double-buffered N / N-1 key ring (ADR-TWL-03).
+// Sidechain topological DAG compiler and double-buffered N / N-1 sparse key ring (ADR-TWL-03 / ADR-TWL-05).
+//
+// Physical sparse tap ring: 64 Track FX keys (0..63) + 16 Rack buses (64..79) + Send (80) + Master (81) = 82 buses
+// x 3 taps (PostFader, PreFader, PostInsert) = 246 double-buffered stereo taps (64 frames each, 0 RT allocations).
 //
 // Execution tiers per block:
-//   Tier A: Tracks 0..15 (sorted into acyclic intra-tier topological waves)
+//   Tier A: Tracks (sorted into acyclic intra-tier topological waves)
 //   Tier B: RackBuses 0..15 (sorted into acyclic intra-tier topological waves)
 //   Tier C: Send -> Master
 //
-// Edges pointing downstream across tiers (Track->Rack/Send/Master, Rack->Send/Master, Send->Master) or forward
-// across intra-tier waves read the current block N key with zero extra latency. Self-edges (X->X), upstream edges
-// (Rack/Send/Master->Track, Send/Master->Rack, Master->Send), and cycle back-edges fall back deterministically
-// to the double-buffered 1-block (64-frame) previous-block key (N-1) with zero deadlocks and zero RT heap allocations.
+// Edges pointing downstream across tiers or forward across intra-tier waves read the current block N key with zero
+// extra latency. Self-edges (X->X), upstream edges, and cycle back-edges fall back deterministically to N-1.
+// Acyclic validation (wouldCreateCycle / validateRoute) performs iterative multi-rack DFS without mutating state.
 #pragma once
 
 #include "engine/Block.h"
@@ -25,14 +27,58 @@ class SidechainGraph
 {
 public:
     static constexpr int kTapCount = 3; // PostFader(0), PreFader(1), PostInsert(2)
-    static constexpr int kBusCount = base::kTracks + base::kRackBuses + 2; // 16 tracks + 16 racks + Send + Master
-    static constexpr int kTotalTaps = kBusCount * kTapCount;               // 102 stereo taps
+    static constexpr int kTrackKeys = kMaxTrackChains;                         // 64
+    static constexpr int kBusCount = kTrackKeys + base::kRacks + 2;            // 64 + 18 = 82 buses
+    static constexpr int kTotalTaps = kBusCount * kTapCount;                   // 246 stereo taps
+    static constexpr int kLogicalNodes = base::kRacks * base::kTracks + base::kRacks + 2; // 274 endpoints
+
+    struct RouteEndpoint
+    {
+        model::BusKind kind = model::BusKind::None;
+        std::int8_t rack = 0;  // 0..15 (Track / Rack)
+        std::int8_t track = 0; // 0..15 (Track)
+        model::SidechainTap tap = model::SidechainTap::PostFader;
+
+        constexpr bool isActive() const noexcept { return kind != model::BusKind::None; }
+        friend constexpr bool operator== (const RouteEndpoint&, const RouteEndpoint&) = default;
+    };
 
     SidechainGraph() noexcept = default;
+
+    // Sparse key index helpers (0..63 track keys, 64..79 racks, 80 send, 81 master).
+    static constexpr int trackKey(int chainIdx) noexcept
+    {
+        return (chainIdx >= 0 && chainIdx < kTrackKeys) ? chainIdx : -1;
+    }
+    static constexpr int rackKey(int rack) noexcept
+    {
+        return (rack >= 0 && rack < base::kRacks) ? (kTrackKeys + rack) : -1;
+    }
+    static constexpr int sendKey() noexcept { return kTrackKeys + base::kRacks; }
+    static constexpr int masterKey() noexcept { return kTrackKeys + base::kRacks + 1; }
 
     // Audio or message thread: compiles POD topological waves and cycle back-edge N-1 flags (zero heap allocs).
     void compile(const std::array<model::SidechainSource, kFxSlots>& sources) noexcept;
     void compile(const FxSlotState& state) noexcept;
+    void compileSparse(const std::array<model::SidechainSource, kSparseFxSlots>& sources,
+                       const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
+                       int focusedRack = 0) noexcept;
+    void compileSparse(const std::array<RouteEndpoint, kSparseFxSlots>& sources,
+                       const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
+                       int focusedRack = 0) noexcept;
+
+    // Non-mutating multi-rack cycle check (iterative DFS over all 274 logical endpoints, 0 heap allocs).
+    bool wouldCreateCycle(const RouteEndpoint& consumer, const RouteEndpoint& source) const noexcept;
+    bool validateRoute(const RouteEndpoint& consumer, const RouteEndpoint& source) const noexcept;
+    bool wouldCreateCycle(int logicalSlot, model::SidechainSource src) const noexcept;
+    bool validateRoute(int logicalSlot, model::SidechainSource src) const noexcept;
+    // Mutates route only if validateRoute() passes; returns false and leaves graph intact on cycle or OOB.
+    bool setRoute(int physicalSlot, const RouteEndpoint& consumer, const RouteEndpoint& source) noexcept;
+
+    // Muted-source guards (CTRL-MR-06): muted PostFader sources resolve cleanly to silence (0.0f).
+    void setMutedMask(std::uint16_t mutedRacksMask,
+                      const std::array<std::uint16_t, base::kRacks>& mutedTracksMask) noexcept;
+    void setFocusedRack(int rack) noexcept { focusedRack_ = rack & (base::kRacks - 1); }
 
     // Resets all tap ring buffers to silence (message thread prepare() / hardStop()).
     void clear() noexcept;
@@ -55,12 +101,15 @@ public:
 
     // Audio thread tap publication (disjoint per bus/tap; safe across ForkJoin worker threads within a wave).
     void publishTrackTap(int track, model::SidechainTap tap, const float* l, const float* r) noexcept;
+    void publishTrackTap(int rack, int track, model::SidechainTap tap, const float* l, const float* r) noexcept;
+    void publishChainTap(int chainIdx, model::SidechainTap tap, const float* l, const float* r) noexcept;
     void publishRackTap(int rack, model::SidechainTap tap, const float* l, const float* r) noexcept;
     void publishSendTap(model::SidechainTap tap, const float* l, const float* r) noexcept;
     void publishMasterTap(model::SidechainTap tap, const float* l, const float* r) noexcept;
 
-    // Audio thread key lookup for a given global FX slot (0..169). Sets outL/outR to nullptr when no key is active.
+    // Audio thread key lookup: logical slot (0..169) and physical sparse slot (0..457).
     void resolveKey(int fxSlot, const float*& outL, const float*& outR) const noexcept;
+    void resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept;
 
     // Topological waves for Tier A (Tracks) and Tier B (Racks).
     int trackWaveCount() const noexcept { return trackWaveCount_; }
@@ -74,11 +123,17 @@ public:
         return (w >= 0 && w < rackWaveCount_) ? rackWaves_[static_cast<std::size_t>(w)] : 0u;
     }
 
-    // Fast checks for Mixer/TrackSlot to skip unused tap copies.
+    // Fast checks for Mixer/TrackSlot/Zero-Cost Gate.
     bool hasActiveEdges() const noexcept { return hasActiveEdges_; }
+    bool isSparseCompiled() const noexcept { return sparseMode_; }
     bool hasSubscribedTrackTap(int track) const noexcept
     {
-        return track >= 0 && track < base::kTracks && ((subscribedTrackMask_ >> track) & 1u) != 0;
+        return hasSubscribedTrackTap(focusedRack_, track);
+    }
+    bool hasSubscribedTrackTap(int rack, int track) const noexcept
+    {
+        return rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks &&
+               ((subscribedTrackMask_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
     }
     bool hasSubscribedRackTap(int rack) const noexcept
     {
@@ -87,10 +142,33 @@ public:
     bool hasSubscribedSendTap() const noexcept { return subscribedSend_; }
     bool hasSubscribedMasterTap() const noexcept { return subscribedMaster_; }
 
+    // Ghost-key masks (CTRL-MR-06 / ADR-TWL-05 §5.3): PreFader/PostInsert taps on muted sources stay valid/silent-safe.
+    std::uint16_t ghostKeyMask(int rack) const noexcept
+    {
+        return (rack >= 0 && rack < base::kRacks) ? ghostKeyMask_[static_cast<std::size_t>(rack)] : 0u;
+    }
+    std::uint16_t ghostKeyRacksMask() const noexcept { return ghostKeyRacksMask_; }
+    bool hasGhostKey(int rack, int track) const noexcept
+    {
+        return rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks &&
+               ((ghostKeyMask_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
+    }
+
     // Inspection helpers (tests / verification).
+    int trackKeyFor(int rack, int track) const noexcept
+    {
+        if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks)
+            return -1;
+        return trackSourceKey_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
+    }
     bool usesPrevBlock(int fxSlot) const noexcept
     {
         return fxSlot >= 0 && fxSlot < kFxSlots && usePrevBlock_[static_cast<std::size_t>(fxSlot)];
+    }
+    bool usesPrevBlockSparse(int physicalSlot) const noexcept
+    {
+        return physicalSlot >= 0 && physicalSlot < kSparseFxSlots &&
+               sparseUsePrevBlock_[static_cast<std::size_t>(physicalSlot)];
     }
     const model::SidechainSource& slotSource(int fxSlot) const noexcept
     {
@@ -99,48 +177,49 @@ public:
     }
 
 private:
-    static constexpr int tapIndex(model::BusKind kind, int busIndex, model::SidechainTap tap) noexcept
+    static int busKeyTapIndex(int busKey, model::SidechainTap tap) noexcept
     {
         const int t = static_cast<int>(tap);
-        if (t < 0 || t >= kTapCount)
+        if (busKey < 0 || busKey >= kBusCount || t < 0 || t >= kTapCount)
             return -1;
-        switch (kind)
-        {
-        case model::BusKind::Track:
-            return (busIndex >= 0 && busIndex < base::kTracks) ? (busIndex * kTapCount + t) : -1;
-        case model::BusKind::Rack:
-            return (busIndex >= 0 && busIndex < base::kRackBuses)
-                       ? ((base::kTracks + busIndex) * kTapCount + t)
-                       : -1;
-        case model::BusKind::Send:
-            return (base::kTracks + base::kRackBuses) * kTapCount + t;
-        case model::BusKind::Master:
-            return (base::kTracks + base::kRackBuses + 1) * kTapCount + t;
-        case model::BusKind::None:
-        default:
-            return -1;
-        }
+        return busKey * kTapCount + t;
     }
-
+    int tapIndexForEndpoint(const RouteEndpoint& ep) const noexcept;
     void publishTap(int idx, const float* l, const float* r) noexcept;
+    bool isSourceMuted(const RouteEndpoint& ep) const noexcept;
+    void resolveEndpoint(const RouteEndpoint& ep, bool prevBlock, const float*& outL, const float*& outR) const noexcept;
+    void rebuildSparseDerived() noexcept;
 
     std::array<model::SidechainSource, kFxSlots> sources_ {};
     std::array<bool, kFxSlots> usePrevBlock_ {};
+
+    std::array<RouteEndpoint, kSparseFxSlots> sparseConsumers_ {};
+    std::array<RouteEndpoint, kSparseFxSlots> sparseSources_ {};
+    std::array<bool, kSparseFxSlots> sparseUsePrevBlock_ {};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> trackSourceKey_ {};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMapCopy_ {};
 
     std::array<std::uint16_t, base::kTracks> trackWaves_ {0xFFFFu};
     int trackWaveCount_ = 1;
     std::array<std::uint16_t, base::kRackBuses> rackWaves_ {0xFFFFu};
     int rackWaveCount_ = 1;
 
-    std::uint16_t subscribedTrackMask_ = 0;
+    std::array<std::uint16_t, base::kRacks> subscribedTrackMask_ {};
     std::uint16_t subscribedRackMask_ = 0;
-    std::array<std::uint8_t, base::kTracks> subscribedTrackTaps_ {};
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> subscribedTrackTaps_ {};
     std::array<std::uint8_t, base::kRackBuses> subscribedRackTaps_ {};
     std::uint8_t subscribedSendTaps_ = 0;
     std::uint8_t subscribedMasterTaps_ = 0;
     bool subscribedSend_ = false;
     bool subscribedMaster_ = false;
     bool hasActiveEdges_ = false;
+    bool sparseMode_ = false;
+    int focusedRack_ = 0;
+
+    std::array<std::uint16_t, base::kRacks> ghostKeyMask_ {};
+    std::uint16_t ghostKeyRacksMask_ = 0;
+    std::uint16_t mutedRacksMask_ = 0;
+    std::array<std::uint16_t, base::kRacks> mutedTracksMask_ {};
 
     // Double-buffered 64-frame stereo key ring (bank 0 / bank 1).
     int curBank_ = 0;

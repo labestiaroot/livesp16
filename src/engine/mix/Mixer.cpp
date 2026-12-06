@@ -5,6 +5,8 @@
 #include "base/simd/F32x4.h"
 #include "dsp/BlockOps.h"
 #include "dsp/GainLaw.h"
+#include "engine/afs/AnalogFilterSlot.h"
+#include "engine/fx/FxSlotBank.h"
 #include "engine/fx/SidechainGraph.h"
 #include "engine/mix/TrackSlot.h"
 #include "engine/parallel/ForkJoin.h"
@@ -195,13 +197,17 @@ Mixer::Mixer() noexcept
 {
     (void) dsp::GainLaw::gain(0); // build the lazy tables here (message thread), never first on the audio thread
     (void) outputTrimGain(0);
+    audible_.fill(0xFFFFu);
     for (auto& sc : trackRackBus_)
         sc.fill(-1);
-    for (int t = 0; t < kTracks; ++t)
-        retarget(t, 0);
+    for (int s = 0; s < kScenes; ++s)
+    {
+        for (int t = 0; t < kTracks; ++t)
+            retarget(s, t, 0);
+        updateGates(s, 0);
+    }
     for (int r = 0; r < kRackBuses; ++r)
         retargetRack(r, 0);
-    updateGates(0);
     updateRackGates(0);
     prepare(44100.0, kN);
 }
@@ -210,11 +216,16 @@ void Mixer::prepare(double, int)
 {
     // Every ramp lands on its target: the mixer starts settled at its parameters (our choice: no start-up ramps —
     // the research model's smoothers start at 1.0 and its mute fades in over the first 128 samples).
-    for (int t = 0; t < kTracks; ++t)
+    for (int s = 0; s < kScenes; ++s)
     {
-        for (auto& r : ramps_[static_cast<std::size_t>(t)])
-            r.reset(r.target());
-        mute_[static_cast<std::size_t>(t)].reset(((audible_ >> t) & 1u) == 0);
+        const auto si = static_cast<std::size_t>(s);
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            for (auto& r : ramps_[si][ti])
+                r.reset(r.target());
+            mute_[si][ti].reset(((audible_[si] >> t) & 1u) == 0);
+        }
     }
     for (int r = 0; r < kRackBuses; ++r)
     {
@@ -222,24 +233,59 @@ void Mixer::prepare(double, int)
             lane.reset(lane.target());
         rackMute_[static_cast<std::size_t>(r)].reset(((audibleRacks_ >> r) & 1u) == 0);
     }
-    busyRamps_ = 0;
+    busyRamps_.fill(0);
+    unsettledMutes_.fill(0);
+    hardCut_.fill(0);
+    busyRackTrackMask_ = 0;
     busyRackRamps_ = 0;
-    hardCut_ = 0;
     unsettledRackMutes_ = 0;
     rackOut_ = 0;
     rackResult_.fill({});
+    rackTrackSummary_.fill({});
+    for (auto& row : trackPeak_)
+        row.fill(0.0f);
     returnRamp_.reset(faderGain(global(GlobalParam::SendReturnVolume)));
     masterRamp_.reset(faderGain(global(GlobalParam::MasterVolume)));
     trimRamp_.reset(outputTrimGain(global(GlobalParam::OutputTrim)));
     return_.clear();
     returnActive_ = false;
     meters_ = {};
+    metersDirty_ = false;
+    rackMetersDirty_ = false;
+    mainBusDirty_ = true;
+    lastMainBusBuffers_ = nullptr;
 }
 
 const StripParams& Mixer::strip(int scene, int track) const noexcept
 {
     return params_[static_cast<std::size_t>(clampi(scene, 0, kScenes - 1))]
                   [static_cast<std::size_t>(clampi(track, 0, kTracks - 1))];
+}
+
+StripParams Mixer::applied(int rack, int track) const noexcept
+{
+    return effective(clampi(rack, 0, kScenes - 1), clampi(track, 0, kTracks - 1));
+}
+
+bool Mixer::stepsMuted(int rack, int track) const noexcept
+{
+    return rack >= 0 && rack < kScenes && track >= 0 && track < kTracks &&
+           ((stepMuted_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
+}
+
+std::uint16_t Mixer::audibleMask(int rack) const noexcept
+{
+    return (rack >= 0 && rack < kScenes) ? audible_[static_cast<std::size_t>(rack)] : 0u;
+}
+
+void Mixer::updateBusyRackTrackBit(int rack) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack);
+    const bool busy = busyRamps_[ri] != 0u || unsettledMutes_[ri] != 0u || hardCut_[ri] != 0u;
+    if (busy)
+        busyRackTrackMask_ = static_cast<std::uint16_t>(busyRackTrackMask_ | (1u << rack));
+    else
+        busyRackTrackMask_ = static_cast<std::uint16_t>(busyRackTrackMask_ & ~(1u << rack));
 }
 
 void Mixer::setTrackRackBus(int scene, int track, int rackBus) noexcept
@@ -277,27 +323,30 @@ int Mixer::trackRackBus(int scene, int track) const noexcept
     return trackRackBus_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)];
 }
 
-void Mixer::setRackBus(int scene, int rack, const RackBusParams& p, int frame) noexcept
+void Mixer::setRackBus(int /*scene*/, int rack, const RackBusParams& p, int frame) noexcept
 {
-    if (scene < 0 || scene >= kScenes || rack < 0 || rack >= kRackBuses)
+    if (rack < 0 || rack >= kRackBuses)
         return;
-    rackParams_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(rack)] = sanitiseRack(p);
-    if (scene != scene_)
-        return;
+    const auto ri = static_cast<std::size_t>(rack);
+    const RackBusParams clean = sanitiseRack(p);
+    const bool gateChanged = (rackParams_[ri].mute != clean.mute || rackParams_[ri].solo != clean.solo);
+    rackParams_[ri] = clean;
     retargetRack(rack, frame);
-    updateRackGates(frame);
+    if (gateChanged)
+        updateRackGates(frame);
 }
 
-const RackBusParams& Mixer::rackBus(int scene, int rack) const noexcept
+const RackBusParams& Mixer::rackBus(int rack) const noexcept
 {
-    return rackParams_[static_cast<std::size_t>(clampi(scene, 0, kScenes - 1))]
-                      [static_cast<std::size_t>(clampi(rack, 0, kRackBuses - 1))];
+    return rackParams_[static_cast<std::size_t>(clampi(rack, 0, kRackBuses - 1))];
 }
 
-StripParams Mixer::effective(int track) const noexcept
+StripParams Mixer::effective(int rack, int track) const noexcept
 {
-    StripParams p = params_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(track)];
-    const LockState& l = locks_[static_cast<std::size_t>(track)];
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    StripParams p = params_[ri][ti];
+    const LockState& l = locks_[ri][ti];
     if (l.mask & 1u)
         p.volume = static_cast<std::uint8_t>(clampi(roundIndex(l.volume), 0, 127));
     if (l.mask & 2u)
@@ -307,10 +356,9 @@ StripParams Mixer::effective(int track) const noexcept
     if (l.mask & 8u)
         p.mute = l.mute;
     // Modulation on top of the stored or locked value: an override replaces it, the offsets add, one clamp.
-    const auto ti = static_cast<std::size_t>(track);
-    const auto& m = mod_[ti];
-    const auto& o = override_[ti];
-    const std::uint8_t ov = overridden_[ti];
+    const auto& m = mod_[ri][ti];
+    const auto& o = override_[ri][ti];
+    const std::uint8_t ov = overridden_[ri][ti];
     const auto modded = [&](int w, int base, int lo, int hi) noexcept {
         const auto wi = static_cast<std::size_t>(w);
         if ((ov >> w) & 1u)
@@ -323,48 +371,56 @@ StripParams Mixer::effective(int track) const noexcept
     return p;
 }
 
-void Mixer::setModulation(int track, StripMod which, float offset, bool hasOverride, float override) noexcept
+void Mixer::setModulation(int rack, int track, StripMod which, float offset, bool hasOverride, float override) noexcept
 {
     const auto w = static_cast<std::size_t>(which);
-    if (track < 0 || track >= kTracks || w >= 3)
+    if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks || w >= 3)
         return;
+    const auto ri = static_cast<std::size_t>(rack);
     const auto ti = static_cast<std::size_t>(track);
     const auto bit = static_cast<std::uint8_t>(1u << w);
-    const bool had = (overridden_[ti] & bit) != 0;
-    float& m = mod_[ti][w];
-    float& o = override_[ti][w];
+    const bool had = (overridden_[ri][ti] & bit) != 0;
+    float& m = mod_[ri][ti][w];
+    float& o = override_[ri][ti][w];
     if (m == offset && had == hasOverride && (! hasOverride || o == override))
         return;
     m = offset;
     o = hasOverride ? override : 0.0f;
-    overridden_[ti] = static_cast<std::uint8_t>(hasOverride ? overridden_[ti] | bit : overridden_[ti] & ~bit);
-    retarget(track, 0);
+    overridden_[ri][ti] = static_cast<std::uint8_t>(hasOverride ? overridden_[ri][ti] | bit : overridden_[ri][ti] & ~bit);
+    retarget(rack, track, 0);
 }
 
-void Mixer::retarget(int track, int frame) noexcept
+void Mixer::retarget(int rack, int track, int frame) noexcept
 {
-    const StripParams p = effective(track);
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    const StripParams p = effective(rack, track);
     float gl = 1.0f, gr = 1.0f;
     panGains(p.pan, gl, gr);
-    auto& r = ramps_[static_cast<std::size_t>(track)];
+    auto& r = ramps_[ri][ti];
     r[kernels::PanL].setTarget(gl, frame);
     r[kernels::PanR].setTarget(gr, frame);
     r[kernels::Send].setTarget(sendGain(p.send), frame);
     r[kernels::Fader].setTarget(faderGain(p.volume), frame);
     for (const auto& lane : r)
         if (! lane.idle())
-            busyRamps_ |= 1u << track;
+        {
+            busyRamps_[ri] = static_cast<std::uint16_t>(busyRamps_[ri] | (1u << track));
+            updateBusyRackTrackBit(rack);
+            break;
+        }
 }
 
-void Mixer::updateGates(int frame) noexcept
+void Mixer::updateGates(int rack, int frame) noexcept
 {
     // MIX-003 / SCN-012 (OQ-11): a track feeds the buses only if it is muted at neither the track nor the pattern level
     // and, when any solo is set at either level, it is soloed at either level. Changes go through the mute ramp.
-    std::uint16_t mute = patternMute_, solo = patternSolo_, baseMute = patternMute_, lockMute = 0, steps = 0;
+    const auto ri = static_cast<std::size_t>(rack);
+    std::uint16_t mute = patternMute_[ri], solo = patternSolo_[ri], baseMute = patternMute_[ri], lockMute = 0, steps = 0;
     for (int t = 0; t < kTracks; ++t)
     {
-        const StripParams p = effective(t);
-        const auto& own = params_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(t)];
+        const StripParams p = effective(rack, t);
+        const auto& own = params_[ri][static_cast<std::size_t>(t)];
         mute = static_cast<std::uint16_t>(mute | (p.mute ? 1u << t : 0u));
         solo = static_cast<std::uint16_t>(solo | (p.solo ? 1u << t : 0u));
         baseMute = static_cast<std::uint16_t>(baseMute | (own.mute ? 1u << t : 0u));
@@ -373,27 +429,36 @@ void Mixer::updateGates(int frame) noexcept
             lockMute = static_cast<std::uint16_t>(lockMute | 1u << t); // a step's MUTE lock (it silences its step)
     }
     const std::uint16_t soloMask = solo != 0 ? solo : 0xFFFFu;
-    // A track whose MUTE MODE is STOP STEPS keeps sounding when muted / unsoloed (its ringing notes, live hits) and the
-    // router skips its sequencer steps instead (the track's own and the pattern's mutes, solo — not a step's MUTE lock,
-    // which still silences its own step). The other tracks (STOP SOUND) are gated here.
-    stepMuted_ = static_cast<std::uint16_t>(steps & ~(~baseMute & soloMask));
+    stepMuted_[ri] = static_cast<std::uint16_t>(steps & ~(~baseMute & soloMask));
     const auto audible = static_cast<std::uint16_t>((~mute & soloMask & ~steps) | (~lockMute & steps));
-    std::uint32_t changed = static_cast<std::uint16_t>(audible ^ audible_);
+    std::uint32_t changed = static_cast<std::uint16_t>(audible ^ audible_[ri]);
     for (std::uint32_t t = 0; changed != 0; ++t, changed >>= 1)
         if (changed & 1u)
-            mute_[t].set(((audible >> t) & 1u) == 0, frame);
-    audible_ = audible;
+            mute_[ri][t].set(((audible >> t) & 1u) == 0, frame);
+    audible_[ri] = audible;
+    std::uint16_t unsettled = 0;
+    for (int t = 0; t < kTracks; ++t)
+        if (! mute_[ri][static_cast<std::size_t>(t)].settled())
+            unsettled = static_cast<std::uint16_t>(unsettled | (1u << t));
+    unsettledMutes_[ri] = unsettled;
+    updateBusyRackTrackBit(rack);
+    ++gatesRevision_;
 }
 
-void Mixer::setStrip(int scene, int track, const StripParams& p, int frame) noexcept
+void Mixer::setStrip(int rack, int track, const StripParams& p, int frame) noexcept
 {
-    if (scene < 0 || scene >= kScenes || track < 0 || track >= kTracks)
+    if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
         return;
-    params_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] = sanitise(p);
-    if (scene != scene_)
-        return;
-    retarget(track, frame);
-    updateGates(frame);
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    const StripParams clean = sanitise(p);
+    const StripParams& old = params_[ri][ti];
+    const bool gateChanged =
+        (old.mute != clean.mute || old.solo != clean.solo || old.stopSteps != clean.stopSteps);
+    params_[ri][ti] = clean;
+    retarget(rack, track, frame);
+    if (gateChanged)
+        updateGates(rack, frame);
 }
 
 void Mixer::setGlobal(GlobalParam p, float value, int frame) noexcept
@@ -422,39 +487,41 @@ void Mixer::setGlobal(GlobalParam p, float value, int frame) noexcept
     }
 }
 
-void Mixer::setPatternMuteSolo(std::uint16_t mute, std::uint16_t solo, int frame) noexcept
+void Mixer::setPatternMuteSoloForRack(int rack, std::uint16_t mute, std::uint16_t solo, int frame) noexcept
 {
-    patternMute_ = mute;
-    patternSolo_ = solo;
-    updateGates(frame);
+    if (rack < 0 || rack >= kScenes)
+        return;
+    const auto ri = static_cast<std::size_t>(rack);
+    if (patternMute_[ri] == mute && patternSolo_[ri] == solo)
+        return;
+    patternMute_[ri] = mute;
+    patternSolo_[ri] = solo;
+    updateGates(rack, frame);
 }
 
-void Mixer::setScene(int scene, int frame) noexcept
+void Mixer::setScene(int scene, int /*frame*/) noexcept
 {
-    if (scene < 0 || scene >= kScenes || scene == scene_)
-        return;
-    scene_ = scene;
-    for (int t = 0; t < kTracks; ++t)
-        retarget(t, frame);
-    for (int r = 0; r < kRackBuses; ++r)
-        retargetRack(r, frame);
-    updateGates(frame);
-    updateRackGates(frame);
+    // Non-destructive focus index update only (ADR-TWL-05): all 16 Racks remain concurrently armed and live.
+    scene_ = scene & (kScenes - 1);
 }
 
 void Mixer::retargetRack(int rack, int frame) noexcept
 {
-    const RackBusParams& p = rackParams_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(rack)];
+    const auto ri = static_cast<std::size_t>(rack);
+    const RackBusParams& p = rackParams_[ri];
     float gl = 1.0f, gr = 1.0f;
     panGains(p.pan, gl, gr);
-    auto& r = rackRamps_[static_cast<std::size_t>(rack)];
+    auto& r = rackRamps_[ri];
     r[kernels::PanL].setTarget(gl, frame);
     r[kernels::PanR].setTarget(gr, frame);
     r[kernels::Send].setTarget(sendGain(p.send), frame);
     r[kernels::Fader].setTarget(faderGain(p.volume), frame);
     for (const auto& lane : r)
         if (! lane.idle())
+        {
             busyRackRamps_ |= 1u << rack;
+            break;
+        }
 }
 
 void Mixer::updateRackGates(int frame) noexcept
@@ -462,7 +529,7 @@ void Mixer::updateRackGates(int frame) noexcept
     std::uint16_t mute = 0, solo = 0;
     for (int r = 0; r < kRackBuses; ++r)
     {
-        const auto& p = rackParams_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(r)];
+        const auto& p = rackParams_[static_cast<std::size_t>(r)];
         if (p.mute)
             mute = static_cast<std::uint16_t>(mute | (1u << r));
         if (p.solo)
@@ -480,6 +547,7 @@ void Mixer::updateRackGates(int frame) noexcept
         if (! rackMute_[static_cast<std::size_t>(r)].settled())
             unsettled = static_cast<std::uint16_t>(unsettled | (1u << r));
     unsettledRackMutes_ = unsettled;
+    ++gatesRevision_;
 }
 
 bool Mixer::finishRackLanes(int rack, const float* acc) noexcept
@@ -494,9 +562,12 @@ bool Mixer::finishRackLanes(int rack, const float* acc) noexcept
     return ! busy;
 }
 
-void Mixer::applyLockValues(int track, std::uint8_t mask, std::uint8_t hold, const float* values, int frame) noexcept
+void Mixer::applyLockValues(int rack, int track, std::uint8_t mask, std::uint8_t hold, const float* values,
+                            int frame) noexcept
 {
-    LockState& l = locks_[static_cast<std::size_t>(track)];
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    LockState& l = locks_[ri][ti];
     for (int k = 0; k < 4; ++k)
     {
         const auto bit = static_cast<std::uint8_t>(1u << k);
@@ -515,21 +586,24 @@ void Mixer::applyLockValues(int track, std::uint8_t mask, std::uint8_t hold, con
         else if ((l.hold & bit) == 0)
             l.mask = static_cast<std::uint8_t>(l.mask & ~bit); // Revert: back to the strip's own value
     }
-    retarget(track, frame);
-    updateGates(frame);
+    retarget(rack, track, frame);
+    updateGates(rack, frame);
 }
 
-void Mixer::hardMute(int track) noexcept
+void Mixer::hardMute(int rack, int track) noexcept
 {
-    if (track < 0 || track >= kTracks)
+    if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
         return;
-    mute_[static_cast<std::size_t>(track)].cut();
-    hardCut_ = static_cast<std::uint16_t>(hardCut_ | 1u << track);
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    mute_[ri][ti].cut();
+    hardCut_[ri] = static_cast<std::uint16_t>(hardCut_[ri] | (1u << track));
+    updateBusyRackTrackBit(rack);
 }
 
-bool Mixer::finishLanes(int track, const float* acc) noexcept
+bool Mixer::finishLanes(int rack, int track, const float* acc) noexcept
 {
-    auto& r = ramps_[static_cast<std::size_t>(track)];
+    auto& r = ramps_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
     bool busy = false;
     for (int k = 0; k < kernels::kLanes; ++k)
     {
@@ -541,35 +615,60 @@ bool Mixer::finishLanes(int track, const float* acc) noexcept
 
 void Mixer::beginTracks(BlockBuffers& b) noexcept
 {
-    b.mainBus.clear();
+    if (mainBusDirty_ || lastMainBusBuffers_ != &b)
+    {
+        b.mainBus.clear();
+        mainBusDirty_ = false;
+        lastMainBusBuffers_ = &b;
+    }
     b.activeRacksMask = 0;
     sendUsed_ = false; // the send bus is cleared by its first tap (or by processSend): most blocks have no send
     stripOut_ = 0;
     rackOut_ = 0;
-    std::memset(&meters_, 0, sizeof meters_);
+    if (metersDirty_)
+    {
+        std::memset(&meters_, 0, sizeof meters_);
+        metersDirty_ = false;
+        rackMetersDirty_ = false;
+    }
 }
 
-void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noexcept
+void Mixer::clearRackMeters() noexcept
 {
-    const auto ti = static_cast<std::size_t>(t & (kTracks - 1));
-    auto& res = result_[ti];
-    res = {};
-    const bool busy = ((busyRamps_ >> ti) & 1u) != 0;
-    if (! active && ! busy && mute_[ti].settled())
+    if (rackMetersDirty_)
     {
-        if (sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ti)))
+        std::memset(meters_.rackPeak, 0, sizeof meters_.rackPeak);
+        meters_.rackClip = 0;
+        rackMetersDirty_ = false;
+    }
+}
+
+void Mixer::stripTrackCell(int rack, int track, StereoBlock& blk, StereoBlock& sendTap, float* gainsScratch,
+                           float* muteGainScratch, fxbank::FxSlotBank* fx, afs::AnalogFilterSlot* afs,
+                           BusInsert* legacyInsert, bool active, bool ghostKey, TrackResult& res) noexcept
+{
+    res = {};
+    const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
+    const auto ti = static_cast<std::size_t>(track & (kTracks - 1));
+    const bool busy = ((busyRamps_[ri] >> ti) & 1u) != 0;
+    const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ri), static_cast<int>(ti));
+    if (! active && ! busy && mute_[ri][ti].settled())
+    {
+        if (scSub)
         {
-            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PreFader, nullptr, nullptr);
-            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostInsert, nullptr, nullptr);
-            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostFader, nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader,
+                                        nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostInsert,
+                                        nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostFader,
+                                        nullptr, nullptr);
         }
         return;
     }
-    auto& blk = b.track[ti];
-    auto& r = ramps_[ti];
-    float* gains = gains_[ti];
-    float* muteGain = muteGain_[ti];
-    const MuteRamp::Kind mk = mute_[ti].fill(active ? muteGain : nullptr, kN);
+
+    auto& r = ramps_[ri][ti];
+    const MuteRamp::Kind mk = mute_[ri][ti].fill(active ? muteGainScratch : nullptr, kN);
+    res.muteSettled = mute_[ri][ti].settled();
 
     kernels::Ramp4 lanes;
     alignas(16) float acc[kernels::kLanes];
@@ -584,54 +683,86 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
             lanes.end[k] = g.endIn(kN);
         }
 
+    const auto runTrackFxAndAfs = [&]() noexcept {
+        if (legacyInsert != nullptr)
+        {
+            sanitizeBlock(blk.l, blk.r, kN);
+            legacyInsert->process(blk.l, blk.r);
+            return;
+        }
+        const bool needTrackFx = fx != nullptr && ! fx->insertIdle(static_cast<int>(ri), static_cast<int>(ti));
+        const bool needAfs =
+            afs != nullptr && ((afs->targetKind() == model::AfsTargetKind::Track &&
+                                afs->targetRack() == static_cast<int>(ri) &&
+                                afs->targetTrack() == static_cast<int>(ti)) ||
+                               afs->dipping());
+        if (needTrackFx || needAfs)
+            sanitizeBlock(blk.l, blk.r, kN);
+        if (needAfs)
+            afs->processAt(afs::Route::TrackPreFx, static_cast<int>(ri), static_cast<int>(ti), blk.l, blk.r);
+        if (needTrackFx)
+            fx->processTrackChain(static_cast<int>(ri), static_cast<int>(ti), blk.l, blk.r);
+        if (needAfs)
+            afs->processAt(afs::Route::TrackPostFx, static_cast<int>(ri), static_cast<int>(ti), blk.l, blk.r);
+    };
+
     if (! active || mk == MuteRamp::Kind::Closed)
     {
-        // Silent or fully muted: nothing reaches the buses, the ramps advance exactly as if they had run.
         if (busy)
         {
-            kernels::rampFill(lanes, gains, acc, kN);
-            res.rampsIdle = finishLanes(static_cast<int>(ti), acc);
+            kernels::rampFill(lanes, gainsScratch, acc, kN);
+            res.rampsIdle = finishLanes(static_cast<int>(ri), static_cast<int>(ti), acc);
         }
-        if (sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ti)))
+        if (active && ghostKey && sidechain_ != nullptr)
         {
-            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PreFader, nullptr, nullptr);
-            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostInsert, nullptr, nullptr);
-            sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostFader, nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader,
+                                        blk.l, blk.r);
+            runTrackFxAndAfs();
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostInsert,
+                                        blk.l, blk.r);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostFader,
+                                        nullptr, nullptr);
+        }
+        else if (scSub)
+        {
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader,
+                                        nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostInsert,
+                                        nullptr, nullptr);
+            sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostFader,
+                                        nullptr, nullptr);
         }
         return;
     }
-    const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(static_cast<int>(ti));
+
     if (scSub)
-        sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PreFader, blk.l, blk.r);
-    if (h.insert[ti] != nullptr)
-    {
-        sanitizeBlock(blk.l, blk.r, kN);
-        h.insert[ti]->process(blk.l, blk.r);
-    }
+        sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader, blk.l,
+                                    blk.r);
+    runTrackFxAndAfs();
     if (scSub)
-        sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostInsert, blk.l, blk.r);
+        sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostInsert, blk.l,
+                                    blk.r);
 
     kernels::StripArgs a;
     a.l = blk.l;
-    a.r = blk.r; // the main bus is summed by endTracks (track order)
-    a.mute = mk == MuteRamp::Kind::Buffer ? muteGain : nullptr;
+    a.r = blk.r;
+    a.mute = mk == MuteRamp::Kind::Buffer ? muteGainScratch : nullptr;
     alignas(16) float constant[kernels::kLanes];
     const auto& sendLane = r[kernels::Send];
     const bool sendOn = sendLane.current() != 0.0f || sendLane.target() != 0.0f;
     if (sendOn)
     {
-        auto& tap = sendTap_[ti];
-        std::fill(std::begin(tap.l), std::end(tap.l), -0.0f); // −0 + y = y for every y: the tap is exact
-        std::fill(std::begin(tap.r), std::end(tap.r), -0.0f);
-        a.sendL = tap.l;
-        a.sendR = tap.r;
+        std::fill(std::begin(sendTap.l), std::end(sendTap.l), -0.0f); // −0 + y = y for every y: the tap is exact
+        std::fill(std::begin(sendTap.r), std::end(sendTap.r), -0.0f);
+        a.sendL = sendTap.l;
+        a.sendR = sendTap.r;
         res.send = true;
     }
     if (busy)
     {
-        kernels::rampFill(lanes, gains, acc, kN);
-        res.rampsIdle = finishLanes(static_cast<int>(ti), acc);
-        a.gains = gains;
+        kernels::rampFill(lanes, gainsScratch, acc, kN);
+        res.rampsIdle = finishLanes(static_cast<int>(ri), static_cast<int>(ti), acc);
+        a.gains = gainsScratch;
         a.rampGains = true;
         res.meter = kernels::strip(a, kN);
     }
@@ -647,19 +778,31 @@ void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noex
             res.meter = kernels::strip(a, kN);
     }
     if (scSub)
-        sidechain_->publishTrackTap(static_cast<int>(ti), model::SidechainTap::PostFader, blk.l, blk.r);
+        sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostFader, blk.l,
+                                    blk.r);
     res.out = true;
+}
+
+void Mixer::stripTrack(int t, BlockBuffers& b, const Hooks& h, bool active) noexcept
+{
+    const auto ti = static_cast<std::size_t>(t & (kTracks - 1));
+    const bool ghostKey = sidechain_ != nullptr && sidechain_->hasGhostKey(scene_, static_cast<int>(ti));
+    stripTrackCell(scene_, static_cast<int>(ti), b.track[ti], sendTap_[ti], gains_[ti].data(), muteGain_[ti].data(),
+                   nullptr, nullptr, h.insert[ti], active, ghostKey, result_[ti]);
 }
 
 void Mixer::endTracks(BlockBuffers& b) noexcept
 {
+    const auto si = static_cast<std::size_t>(scene_);
     std::uint16_t rackWritten = 0;
     for (int t = 0; t < kTracks; ++t)
     {
         const auto ti = static_cast<std::size_t>(t);
         const TrackResult& res = result_[ti];
         if (res.rampsIdle)
-            busyRamps_ &= ~(1u << t);
+            busyRamps_[si] = static_cast<std::uint16_t>(busyRamps_[si] & ~(1u << t));
+        if (res.muteSettled)
+            unsettledMutes_[si] = static_cast<std::uint16_t>(unsettledMutes_[si] & ~(1u << t));
         if (! res.out)
             continue;
         auto& blk = b.track[ti];
@@ -668,7 +811,7 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
                                   (res.meter.peakR > 0.0f && res.meter.peakR < base::kDenormalThreshold);
         if (needSanitize)
             sanitizeBlock(blk.l, blk.r, kN);
-        const int rack = trackRackBus_[static_cast<std::size_t>(scene_)][ti];
+        const int rack = trackRackBus_[si][ti];
         if (rack >= 0 && rack < kRackBuses)
         {
             const auto ri = static_cast<std::size_t>(rack);
@@ -685,6 +828,7 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
         {
             dsp::add(b.mainBus.l, blk.l, kN);
             dsp::add(b.mainBus.r, blk.r, kN);
+            mainBusDirty_ = true;
         }
         if (res.send)
         {
@@ -697,13 +841,134 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
             dsp::add(b.sendBus.r, sendTap_[ti].r, kN);
         }
         storeMeter(meters_, t, res.meter);
+        metersDirty_ = true;
+        trackPeak_[si][ti] = std::max(res.meter.peakL, res.meter.peakR);
         stripOut_ = static_cast<std::uint16_t>(stripOut_ | 1u << t); // the assign feed is valid
     }
     // A hard-muted track that is still audible fades back in from the next block.
-    for (std::uint32_t cut = hardCut_, t = 0; cut != 0; ++t, cut >>= 1)
-        if ((cut & 1u) != 0 && ((audible_ >> t) & 1u) != 0)
-            mute_[t].set(false, 0);
-    hardCut_ = 0;
+    for (std::uint32_t cut = hardCut_[si], t = 0; cut != 0; ++t, cut >>= 1)
+        if ((cut & 1u) != 0 && ((audible_[si] >> t) & 1u) != 0)
+        {
+            mute_[si][t].set(false, 0);
+            unsettledMutes_[si] = static_cast<std::uint16_t>(unsettledMutes_[si] | (1u << t));
+        }
+    hardCut_[si] = 0;
+    updateBusyRackTrackBit(scene_);
+}
+
+void Mixer::endTracksSingleRack(int rack, BlockBuffers& b) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
+    const bool isFocused = static_cast<int>(ri) == scene_;
+    bool rackWritten = false;
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const auto ti = static_cast<std::size_t>(t);
+        const TrackResult& res = result_[ti];
+        if (res.rampsIdle)
+            busyRamps_[ri] = static_cast<std::uint16_t>(busyRamps_[ri] & ~(1u << t));
+        if (res.muteSettled)
+            unsettledMutes_[ri] = static_cast<std::uint16_t>(unsettledMutes_[ri] & ~(1u << t));
+        if (! res.out)
+        {
+            trackPeak_[ri][ti] = 0.0f;
+            continue;
+        }
+        auto& blk = b.track[ti];
+        const bool needSanitize = ! std::isfinite(res.meter.sumL + res.meter.sumR) ||
+                                  (res.meter.peakL > 0.0f && res.meter.peakL < base::kDenormalThreshold) ||
+                                  (res.meter.peakR > 0.0f && res.meter.peakR < base::kDenormalThreshold);
+        if (needSanitize)
+            sanitizeBlock(blk.l, blk.r, kN);
+        if (! rackWritten)
+        {
+            std::memcpy(&b.rackBus[ri], &blk, sizeof(StereoBlock));
+            rackWritten = true;
+        }
+        else
+        {
+            dsp::add(b.rackBus[ri].l, blk.l, kN);
+            dsp::add(b.rackBus[ri].r, blk.r, kN);
+        }
+        b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | (1u << ri));
+        if (res.send)
+        {
+            if (needSanitize)
+                sanitizeBlock(sendTap_[ti].l, sendTap_[ti].r, kN);
+            if (! sendUsed_)
+                b.sendBus.clear();
+            sendUsed_ = true;
+            dsp::add(b.sendBus.l, sendTap_[ti].l, kN);
+            dsp::add(b.sendBus.r, sendTap_[ti].r, kN);
+        }
+        trackPeak_[ri][ti] = std::max(res.meter.peakL, res.meter.peakR);
+        if (isFocused)
+        {
+            storeMeter(meters_, t, res.meter);
+            metersDirty_ = true;
+            stripOut_ = static_cast<std::uint16_t>(stripOut_ | (1u << t));
+        }
+    }
+    for (std::uint32_t cut = hardCut_[ri], t = 0; cut != 0; ++t, cut >>= 1)
+        if ((cut & 1u) != 0 && ((audible_[ri] >> t) & 1u) != 0)
+        {
+            mute_[ri][t].set(false, 0);
+            unsettledMutes_[ri] = static_cast<std::uint16_t>(unsettledMutes_[ri] | (1u << t));
+        }
+    hardCut_[ri] = 0;
+    updateBusyRackTrackBit(static_cast<int>(ri));
+}
+
+void Mixer::recordRackTrackSummary(int rack, const RackTrackSummary& summary, const StereoBlock* rackSendTap,
+                                   const std::array<kernels::StereoMeter, kTracks>* focusedMeters) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
+    rackTrackSummary_[ri] = summary;
+    if (summary.sendUsed && rackSendTap != nullptr)
+        std::memcpy(&rackTrackSendTap_[ri], rackSendTap, sizeof(StereoBlock));
+    if (static_cast<int>(ri) == scene_ && focusedMeters != nullptr)
+    {
+        for (int t = 0; t < kTracks; ++t)
+            if (((summary.focusedStripOut >> t) & 1u) != 0)
+            {
+                storeMeter(meters_, t, (*focusedMeters)[static_cast<std::size_t>(t)]);
+                metersDirty_ = true;
+            }
+        stripOut_ = summary.focusedStripOut;
+    }
+}
+
+void Mixer::endTracksMultiRack(BlockBuffers& b, std::uint16_t workRacksMask) noexcept
+{
+    b.activeTracks = 0;
+    for (std::uint32_t rm = workRacksMask; rm != 0; rm &= rm - 1)
+    {
+        const int r = __builtin_ctz(rm);
+        const auto ri = static_cast<std::size_t>(r);
+        const RackTrackSummary& sum = rackTrackSummary_[ri];
+        busyRamps_[ri] = static_cast<std::uint16_t>(busyRamps_[ri] & ~sum.rampsIdleMask);
+        unsettledMutes_[ri] = static_cast<std::uint16_t>(unsettledMutes_[ri] & ~sum.settledMuteMask);
+        if (sum.rackHasOut)
+            b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | (1u << r));
+        if (r == scene_)
+            b.activeTracks = sum.focusedActiveTracks;
+        if (sum.sendUsed)
+        {
+            if (! sendUsed_)
+                b.sendBus.clear();
+            sendUsed_ = true;
+            dsp::add(b.sendBus.l, rackTrackSendTap_[ri].l, kN);
+            dsp::add(b.sendBus.r, rackTrackSendTap_[ri].r, kN);
+        }
+        for (std::uint32_t cut = hardCut_[ri], t = 0; cut != 0; ++t, cut >>= 1)
+            if ((cut & 1u) != 0 && ((audible_[ri] >> t) & 1u) != 0)
+            {
+                mute_[ri][t].set(false, 0);
+                unsettledMutes_[ri] = static_cast<std::uint16_t>(unsettledMutes_[ri] | (1u << t));
+            }
+        hardCut_[ri] = 0;
+        updateBusyRackTrackBit(r);
+    }
 }
 
 void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexcept
@@ -840,7 +1105,14 @@ void Mixer::endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept
             sanitizeBlock(blk.l, blk.r, kN);
         dsp::add(b.mainBus.l, blk.l, kN);
         dsp::add(b.mainBus.r, blk.r, kN);
+        mainBusDirty_ = true;
         rackOut_ = static_cast<std::uint16_t>(rackOut_ | (1u << r));
+        meters_.rackPeak[ri][0] = res.meter.peakL;
+        meters_.rackPeak[ri][1] = res.meter.peakR;
+        if (res.meter.peakL >= 1.0f || res.meter.peakR >= 1.0f)
+            meters_.rackClip = static_cast<std::uint16_t>(meters_.rackClip | (1u << r));
+        metersDirty_ = true;
+        rackMetersDirty_ = true;
         if (res.send)
         {
             if (needSanitize)
@@ -857,6 +1129,7 @@ void Mixer::endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept
 void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj) noexcept
 {
     rackOut_ = 0;
+    clearRackMeters();
     std::uint16_t fxHookMask = 0;
     for (int r = 0; r < kRackBuses; ++r)
         if (h.rackFx[static_cast<std::size_t>(r)] != nullptr)
@@ -878,7 +1151,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
         rackResult_[static_cast<std::size_t>(r)] = {};
         if (((b.activeRacksMask >> r) & 1u) != 0)
         {
-            const auto& rp = rackParams_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(r)];
+            const auto& rp = rackParams_[static_cast<std::size_t>(r)];
             const std::uint16_t fxCost = h.rackFx[static_cast<std::size_t>(r)] != nullptr ? 2u : 0u;
             costs[static_cast<std::size_t>(r)] = static_cast<std::uint16_t>(1u + (rp.send > 0 ? 1u : 0u) + fxCost);
         }
@@ -951,6 +1224,7 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     returnActive_ = true;
     b.sendActive = true;
     storeMeter(meters_, kMeterSend, kernels::meter(return_.l, return_.r, kN));
+    metersDirty_ = true;
 }
 
 void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
@@ -974,7 +1248,10 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     if (scSub)
         sidechain_->publishMasterTap(model::SidechainTap::PreFader, b.mainBus.l, b.mainBus.r);
     if (h.masterFx != nullptr)
+    {
         h.masterFx->process(b.mainBus.l, b.mainBus.r);
+        mainBusDirty_ = true;
+    }
     if (scSub)
         sidechain_->publishMasterTap(model::SidechainTap::PostInsert, b.mainBus.l, b.mainBus.r);
     auto& m = b.master;
@@ -1000,6 +1277,7 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     if (scSub)
         sidechain_->publishMasterTap(model::SidechainTap::PostFader, m.l, m.r);
     storeMeter(meters_, kMeterMaster, kernels::meter(m.l, m.r, kN));
+    metersDirty_ = true;
     if (trimInMaster_) // MIX-060 output trim (main); otherwise the output stage trims every output
         applyGain(trimRamp_, busGain2_, m.l, m.r, m.l, m.r);
     else

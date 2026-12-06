@@ -154,4 +154,44 @@ FxSlotState sceneState(const model::Project& p, int scene, const FxSlotBank& ban
             settingsOf(p.masterChainSlot(u), ::fx::SlotKind::Master, mst);
     return st;
 }
+
+bool trackHasActiveEffects(const model::Track& track) noexcept
+{
+    for (int u = 0; u < base::kTrackChainMax; ++u)
+    {
+        const auto& sl = track.chainSlot(u);
+        if (sl.type != model::EffectType::Off || sl.sidechain.isActive())
+            return true;
+    }
+    return false;
+}
+
+bool buildSparseFxMap(const model::Project& p,
+                      std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& outMap,
+                      std::uint64_t& outMask) noexcept
+{
+    for (auto& row : outMap)
+        row.fill(-1);
+    outMask = 0;
+    int nextChain = 0;
+    bool fits = true;
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto& rack = p.scenes[static_cast<std::size_t>(r)];
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            if (! trackHasActiveEffects(rack.tracks[static_cast<std::size_t>(t)]))
+                continue;
+            if (nextChain >= kMaxTrackChains)
+            {
+                fits = false;
+                continue;
+            }
+            outMap[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(nextChain);
+            outMask |= (std::uint64_t {1} << nextChain);
+            ++nextChain;
+        }
+    }
+    return fits;
+}
 } // namespace engine::fxbank

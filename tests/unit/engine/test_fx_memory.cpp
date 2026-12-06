@@ -206,8 +206,11 @@ TEST_CASE("fx.memory: the framework's own footprint (test effects only)", "[fx][
     bank->build(reg, banktest::kTestFlags);
     bank->prepare(48000.0, base::kBlockFrames);
     const std::size_t held = heapInUse() - before;
-    std::printf("fx.memory: framework (34 slots, None + GainTest per slot): %.1f KiB (sizeof bank %zu, "
+    std::printf("fx.memory: framework (%d sparse slots, None + GainTest per slot): %.1f KiB (sizeof bank %zu, "
                 "sizeof FxProcessor %zu, sizeof FxShell %zu)\n",
-                static_cast<double>(held) / 1024.0, sizeof(FxSlotBank), sizeof(FxProcessor), sizeof(FxShell));
-    CHECK(held < 1024u * 1024u);
+                engine::fxbank::kSparseFxSlots, static_cast<double>(held) / 1024.0, sizeof(FxSlotBank),
+                sizeof(FxProcessor), sizeof(FxShell));
+    // Baseline 1 MiB framework budget was calibrated for 34 slots; 458 sparse slots hold ~1.25 MiB (cap 2 MiB).
+    constexpr std::size_t kFrameworkCap = 2u * 1024u * 1024u;
+    CHECK(held < kFrameworkCap);
 }

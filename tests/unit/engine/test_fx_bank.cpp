@@ -753,3 +753,184 @@ TEST_CASE("fx.bank: end-to-end SidechainGraph routes Track A key to duck Track B
     }
     CHECK(duckedRms < 0.4 * unduckedRms);
 }
+
+TEST_CASE("fx.bank.sparse_64_cap_clear_and_rack_gr: 64-chain sparse pool hard cap, #65 rejection, rack tail clear & GR telemetry",
+          "[fx][bank][multirack][MR-03.1][M-MR-05]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    const int gt = gainTestType(bank);
+    REQUIRE(gt >= 0);
+
+    // Phase 1A: Pure RT-thread sparse chain leasing (0..63) + #65 rejection -> 0 RT allocations.
+    int countAfter64 = 0;
+    int chain65 = 0;
+    bool setType65Ok = true;
+    int chain65After = 0;
+    int countAfterReject = 0;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int r = 0; r < base::kRacks; ++r)
+            for (int t = 0; t < 4; ++t)
+                static_cast<void>(bank.allocateTrackChain(r, t));
+        countAfter64 = bank.allocatedChainCount();
+
+        // Attempt #65 must fail cleanly with 0 RT allocations and without disturbing existing 64 chains.
+        chain65 = bank.allocateTrackChain(15, 15);
+        setType65Ok = bank.setTrackType(15, 15, 0, gt);
+        chain65After = bank.trackChainFor(15, 15);
+        countAfterReject = bank.allocatedChainCount();
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    CHECK(countAfter64 == kMaxTrackChains);
+    CHECK(chain65 == -1);
+    CHECK_FALSE(setType65Ok);
+    CHECK(chain65After == -1);
+    CHECK(countAfterReject == kMaxTrackChains);
+
+    // Phase 1B: Configure gainTest on chains 0..63 (adopting an OnDemand instance for overflow chain 63),
+    // then verify RT processing on chain 0 and chain 63 + #65 setTrackType rejection on RT thread.
+    for (int r = 0; r < base::kRacks; ++r)
+        for (int t = 0; t < 4; ++t)
+            REQUIRE(bank.setTrackType(r, t, 0, gt));
+
+    const int chain0 = bank.trackChainFor(0, 0);
+    const int chain63 = bank.trackChainFor(15, 3);
+    REQUIRE(chain0 >= 0);
+    REQUIRE(chain63 >= 0);
+    {
+        auto inst63 = bank.acquireInstance(insertSlot(0, 0), gt);
+        REQUIRE(inst63 != nullptr);
+        REQUIRE(bank.adoptPhysical(sparseInsertSlot(chain63, 0), gt, inst63.release()) == nullptr);
+    }
+    bank.setTrackKnob(0, 0, 0, gt, 0, 0.5f);
+    bank.setTrackKnob(15, 3, 0, gt, 0, 0.25f);
+    bool setType65InRt = true;
+    Block b0 {}, b63 {};
+    {
+        base::rt::ScopedRealtimeThread rt;
+        setType65InRt = bank.setTrackType(15, 15, 0, gt);
+        for (int blk = 0; blk < 4; ++blk)
+        {
+            bank.beginBlock(banktest::context(), false);
+            for (int i = 0; i < N; ++i)
+            {
+                b0.l[i] = b0.r[i] = 1.0f;
+                b63.l[i] = b63.r[i] = 1.0f;
+            }
+            bank.processTrackChain(0, 0, b0.l, b0.r);
+            bank.processTrackChain(15, 3, b63.l, b63.r);
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    CHECK_FALSE(setType65InRt);
+    CHECK(b0.l[N - 1] == Catch::Approx(0.4096f).margin(1e-4f));
+    CHECK(b63.l[N - 1] == Catch::Approx(0.1024f).margin(1e-4f));
+
+    // Releasing one chain drops count to 63 and allows (15, 15) to take the freed chain slot.
+    REQUIRE(bank.releaseTrackChain(0, 0));
+    CHECK(bank.allocatedChainCount() == kMaxTrackChains - 1);
+    CHECK(bank.setTrackType(15, 15, 0, gt));
+    CHECK(bank.allocatedChainCount() == kMaxTrackChains);
+
+    // Phase 2: silenceAndClearRack(r) silences muted Rack r tails (rack + track FX) without disturbing active Rack 7.
+    const int rev = typeIndexOf(bank.types(SlotKind::Insert), "reverb");
+    REQUIRE(rev >= 0);
+    bank.setType(rackSlot(2, 0), rev);
+    bank.setKnob(rackSlot(2, 0), rev, 0, 0.0f);
+    bank.setKnob(rackSlot(2, 0), rev, 2, 0.8f);
+    bank.setKnob(rackSlot(2, 0), rev, 5, 1.0f);
+    bank.setType(rackSlot(7, 0), rev);
+    bank.setKnob(rackSlot(7, 0), rev, 0, 0.0f);
+    bank.setKnob(rackSlot(7, 0), rev, 2, 0.8f);
+    bank.setKnob(rackSlot(7, 0), rev, 5, 1.0f);
+    REQUIRE(bank.setTrackType(2, 0, 0, rev));
+    bank.setTrackKnob(2, 0, 0, rev, 0, 0.0f);
+    bank.setTrackKnob(2, 0, 0, rev, 2, 0.8f);
+    bank.setTrackKnob(2, 0, 0, rev, 5, 1.0f);
+    bool r2IdleBefore = true;
+    bool r2TracksIdleBefore = true;
+    bool r7IdleBefore = true;
+    bool r2Silenced = false;
+    bool r2TrackSilenced = false;
+    bool r7StillTail = false;
+    bool r7IdleAfter = true;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        Block b2 {}, b7 {}, t2 {};
+        for (int k = 0; k < 4; ++k)
+        {
+            b2.fill(0.8f, 0.8f);
+            b7.fill(0.8f, 0.8f);
+            t2.fill(0.8f, 0.8f);
+            bank.beginBlock(banktest::context(), false);
+            bank.processRackChain(2, b2.l, b2.r);
+            bank.processRackChain(7, b7.l, b7.r);
+            bank.processTrackChain(2, 0, t2.l, t2.r);
+        }
+        r2IdleBefore = bank.rackIdle(2);
+        r2TracksIdleBefore = bank.rackTracksIdle(2);
+        r7IdleBefore = bank.rackIdle(7);
+
+        bank.silenceAndClearRack(2);
+        for (int k = 0; k < 8; ++k)
+        {
+            std::memset(&b2, 0, sizeof(b2));
+            std::memset(&b7, 0, sizeof(b7));
+            std::memset(&t2, 0, sizeof(t2));
+            bank.beginBlock(banktest::context(), false);
+            bank.processRackChain(2, b2.l, b2.r);
+            bank.processRackChain(7, b7.l, b7.r);
+            bank.processTrackChain(2, 0, t2.l, t2.r);
+            if (silent(b2))
+                r2Silenced = true;
+            if (silent(t2))
+                r2TrackSilenced = true;
+            if (! silent(b7))
+                r7StillTail = true;
+        }
+        r7IdleAfter = bank.rackIdle(7);
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    REQUIRE_FALSE(r2IdleBefore);
+    REQUIRE_FALSE(r2TracksIdleBefore);
+    REQUIRE_FALSE(r7IdleBefore);
+    CHECK(r2Silenced);
+    CHECK(r2TrackSilenced);
+    CHECK(r7StillTail);
+    CHECK_FALSE(r7IdleAfter);
+
+    // Phase 3: rackGrDb(r) reports active compressor gain reduction (> 0 dB) on Rack 3 and 0 dB on idle Rack 4.
+    const int comp = typeIndexOf(bank.types(SlotKind::Insert), "studioComp");
+    REQUIRE(comp >= 0);
+    bank.setType(rackSlot(3, 0), comp);
+    bank.setKnob(rackSlot(3, 0), comp, 0, 0.3f); // low threshold
+    bank.setKnob(rackSlot(3, 0), comp, 1, 1.0f); // high ratio
+    bank.setKnob(rackSlot(3, 0), comp, 2, 0.0f); // fast attack
+    bank.setKnob(rackSlot(3, 0), comp, 5, 1.0f); // 100% wet
+    float gr3 = 0.0f;
+    float gr4 = -1.0f;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        Block hot {};
+        for (int blk = 0; blk < 6; ++blk)
+        {
+            hot.fill(0.9f, 0.9f);
+            bank.beginBlock(banktest::context(), false);
+            bank.processRackChain(3, hot.l, hot.r);
+        }
+        gr3 = bank.rackGrDb(3);
+        gr4 = bank.rackGrDb(4);
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    CHECK(gr3 > 0.0f);
+    CHECK(gr4 == 0.0f);
+}

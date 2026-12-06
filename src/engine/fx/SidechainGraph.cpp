@@ -1,5 +1,6 @@
 #include "engine/fx/SidechainGraph.h"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -7,13 +8,76 @@ namespace engine::fxbank
 {
 namespace
 {
-template <int Count, int Base, int UnitsPerBus>
-void sortIntraTierWaves(std::array<std::uint16_t, Count>& deps,
-                        const std::array<model::SidechainSource, kFxSlots>& sources,
-                        model::BusKind sameKind,
-                        std::array<bool, kFxSlots>& usePrevBlock,
-                        std::array<std::uint16_t, Count>& outWaves,
-                        int& outWaveCount) noexcept
+bool isValidEndpoint(const SidechainGraph::RouteEndpoint& ep) noexcept
+{
+    switch (ep.kind)
+    {
+    case model::BusKind::Track:
+        return ep.rack >= 0 && ep.rack < base::kRacks && ep.track >= 0 && ep.track < base::kTracks;
+    case model::BusKind::Rack:
+        return ep.rack >= 0 && ep.rack < base::kRacks;
+    case model::BusKind::Send:
+    case model::BusKind::Master:
+        return true;
+    case model::BusKind::None:
+    default:
+        return false;
+    }
+}
+
+int endpointNodeId(const SidechainGraph::RouteEndpoint& ep) noexcept
+{
+    switch (ep.kind)
+    {
+    case model::BusKind::Track:
+        return static_cast<int>(ep.rack) * base::kTracks + static_cast<int>(ep.track);
+    case model::BusKind::Rack:
+        return base::kRacks * base::kTracks + static_cast<int>(ep.rack);
+    case model::BusKind::Send:
+        return base::kRacks * base::kTracks + base::kRacks;
+    case model::BusKind::Master:
+        return base::kRacks * base::kTracks + base::kRacks + 1;
+    case model::BusKind::None:
+    default:
+        return -1;
+    }
+}
+
+SidechainGraph::RouteEndpoint endpointFromSource(const model::SidechainSource& src, int defaultRack) noexcept
+{
+    const auto c = src.clamped();
+    SidechainGraph::RouteEndpoint ep;
+    ep.kind = c.kind;
+    ep.tap = c.tap;
+    switch (c.kind)
+    {
+    case model::BusKind::Track:
+        ep.rack = static_cast<std::int8_t>(defaultRack);
+        ep.track = static_cast<std::int8_t>(c.index);
+        break;
+    case model::BusKind::Rack:
+        ep.rack = static_cast<std::int8_t>(c.index);
+        ep.track = 0;
+        break;
+    case model::BusKind::Send:
+    case model::BusKind::Master:
+    case model::BusKind::None:
+    default:
+        ep.rack = 0;
+        ep.track = 0;
+        break;
+    }
+    return ep;
+}
+
+template <int Count, int UnitsPerBus, typename SlotAtFn, typename SourceAtFn>
+void sortWavesGeneric(std::array<std::uint16_t, Count>& deps,
+                      model::BusKind sameKind,
+                      SlotAtFn&& slotAt,
+                      SourceAtFn&& sourceAt,
+                      std::array<bool, kSparseFxSlots>& usePrevBlock,
+                      std::array<std::uint16_t, Count>& outWaves,
+                      int& outWaveCount) noexcept
 {
     static_assert(Count <= 16, "16-bit mask covers up to 16 buses per tier"); // lint-ok: uint16_t bitmask width
     outWaveCount = 0;
@@ -37,12 +101,16 @@ void sortIntraTierWaves(std::array<std::uint16_t, Count>& deps,
         const int node = std::countr_zero(remaining);
         for (int u = 0; u < UnitsPerBus; ++u)
         {
-            const int s = Base + node * UnitsPerBus + u;
-            const auto& sc = sources[static_cast<std::size_t>(s)];
-            if (sc.kind == sameKind && sc.index < Count && ((remaining >> sc.index) & 1u) != 0)
+            const int s = slotAt(node, u);
+            if (s < 0 || s >= kSparseFxSlots)
+                continue;
+            const auto& sc = sourceAt(s);
+            const int idx = (sameKind == model::BusKind::Track) ? static_cast<int>(sc.track) : static_cast<int>(sc.rack);
+            if (sc.kind == sameKind && idx >= 0 && idx < Count && ((remaining >> idx) & 1u) != 0)
                 usePrevBlock[static_cast<std::size_t>(s)] = true;
         }
-        deps[static_cast<std::size_t>(node)] = static_cast<std::uint16_t>(deps[static_cast<std::size_t>(node)] & ~remaining);
+        deps[static_cast<std::size_t>(node)] =
+            static_cast<std::uint16_t>(deps[static_cast<std::size_t>(node)] & ~remaining);
         outWaves[static_cast<std::size_t>(outWaveCount++)] = static_cast<std::uint16_t>(1u << node);
         remaining = static_cast<std::uint16_t>(remaining & ~(1u << node));
     }
@@ -64,16 +132,33 @@ void SidechainGraph::compile(const FxSlotState& state) noexcept
 
 void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>& sources) noexcept
 {
+    sparseMode_ = false;
+    focusedRack_ = 0;
     usePrevBlock_.fill(false);
-    subscribedTrackMask_ = 0;
+    sparseUsePrevBlock_.fill(false);
+    sparseConsumers_.fill({});
+    sparseSources_.fill({});
+    for (auto& row : trackSourceKey_)
+        row.fill(-1);
+    for (int t = 0; t < base::kTracks; ++t)
+        trackSourceKey_[0][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(t);
+    for (auto& row : fxMapCopy_)
+        row.fill(-1);
+    for (int t = 0; t < base::kTracks; ++t)
+        fxMapCopy_[0][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(t);
+
+    subscribedTrackMask_.fill(0);
     subscribedRackMask_ = 0;
-    subscribedTrackTaps_.fill(0);
+    for (auto& row : subscribedTrackTaps_)
+        row.fill(0);
     subscribedRackTaps_.fill(0);
     subscribedSendTaps_ = 0;
     subscribedMasterTaps_ = 0;
     subscribedSend_ = false;
     subscribedMaster_ = false;
     hasActiveEdges_ = false;
+    ghostKeyMask_.fill(0);
+    ghostKeyRacksMask_ = 0;
 
     std::array<std::uint16_t, base::kTracks> trackDeps {};
     std::array<std::uint16_t, base::kRackBuses> rackDeps {};
@@ -82,6 +167,22 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
     {
         const auto sc = sources[static_cast<std::size_t>(s)].clamped();
         sources_[static_cast<std::size_t>(s)] = sc;
+
+        RouteEndpoint dstEp;
+        if (s < kInsertSlots)
+            dstEp = {model::BusKind::Track, 0, static_cast<std::int8_t>(s / kInsertUnits), model::SidechainTap::PostFader};
+        else if (s < kSendSlotBase)
+            dstEp = {model::BusKind::Rack, static_cast<std::int8_t>((s - kRackSlotBase) / kRackUnits), 0,
+                     model::SidechainTap::PostFader};
+        else if (s < kMasterSlotBase)
+            dstEp = {model::BusKind::Send, 0, 0, model::SidechainTap::PostFader};
+        else
+            dstEp = {model::BusKind::Master, 0, 0, model::SidechainTap::PostFader};
+
+        sparseConsumers_[static_cast<std::size_t>(s)] = dstEp;
+        const RouteEndpoint srcEp = endpointFromSource(sc, 0);
+        sparseSources_[static_cast<std::size_t>(s)] = srcEp;
+
         if (! sc.isActive())
             continue;
         hasActiveEdges_ = true;
@@ -89,12 +190,19 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
         switch (sc.kind)
         {
         case model::BusKind::Track:
-            subscribedTrackMask_ = static_cast<std::uint16_t>(subscribedTrackMask_ | (1u << sc.index));
-            subscribedTrackTaps_[sc.index] = static_cast<std::uint8_t>(subscribedTrackTaps_[sc.index] | tapBit);
+            subscribedTrackMask_[0] = static_cast<std::uint16_t>(subscribedTrackMask_[0] | (1u << sc.index));
+            subscribedTrackTaps_[0][sc.index] = static_cast<std::uint8_t>(subscribedTrackTaps_[0][sc.index] | tapBit);
+            if (sc.tap == model::SidechainTap::PreFader || sc.tap == model::SidechainTap::PostInsert)
+            {
+                ghostKeyMask_[0] = static_cast<std::uint16_t>(ghostKeyMask_[0] | (1u << sc.index));
+                ghostKeyRacksMask_ |= 1u;
+            }
             break;
         case model::BusKind::Rack:
             subscribedRackMask_ = static_cast<std::uint16_t>(subscribedRackMask_ | (1u << sc.index));
             subscribedRackTaps_[sc.index] = static_cast<std::uint8_t>(subscribedRackTaps_[sc.index] | tapBit);
+            if (sc.tap == model::SidechainTap::PreFader || sc.tap == model::SidechainTap::PostInsert)
+                ghostKeyRacksMask_ = static_cast<std::uint16_t>(ghostKeyRacksMask_ | (1u << sc.index));
             break;
         case model::BusKind::Send:
             subscribedSend_ = true;
@@ -114,14 +222,14 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
             if (sc.kind == model::BusKind::Track)
             {
                 if (static_cast<int>(sc.index) == dstTrack)
-                    usePrevBlock_[static_cast<std::size_t>(s)] = true;
+                    sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
                 else
                     trackDeps[static_cast<std::size_t>(dstTrack)] =
                         static_cast<std::uint16_t>(trackDeps[static_cast<std::size_t>(dstTrack)] | (1u << sc.index));
             }
             else
             {
-                usePrevBlock_[static_cast<std::size_t>(s)] = true; // upstream Tier B/C -> Tier A uses N-1
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true; // upstream Tier B/C -> Tier A uses N-1
             }
         }
         else if (s < kSendSlotBase)
@@ -130,34 +238,394 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
             if (sc.kind == model::BusKind::Rack)
             {
                 if (static_cast<int>(sc.index) == dstRack)
-                    usePrevBlock_[static_cast<std::size_t>(s)] = true;
+                    sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
                 else
                     rackDeps[static_cast<std::size_t>(dstRack)] =
                         static_cast<std::uint16_t>(rackDeps[static_cast<std::size_t>(dstRack)] | (1u << sc.index));
             }
             else if (sc.kind == model::BusKind::Send || sc.kind == model::BusKind::Master)
             {
-                usePrevBlock_[static_cast<std::size_t>(s)] = true; // upstream Tier C -> Tier B uses N-1
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true; // upstream Tier C -> Tier B uses N-1
             }
         }
         else if (s < kMasterSlotBase)
         {
-            // Send chain (Tier C1): Track & Rack are already finished in block N; Send/Master use N-1.
             if (sc.kind == model::BusKind::Send || sc.kind == model::BusKind::Master)
-                usePrevBlock_[static_cast<std::size_t>(s)] = true;
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
         }
         else
         {
-            // Master chain (Tier C2): Track, Rack & Send are finished in block N; Master self-key uses N-1.
             if (sc.kind == model::BusKind::Master)
-                usePrevBlock_[static_cast<std::size_t>(s)] = true;
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
         }
     }
 
-    sortIntraTierWaves<base::kTracks, 0, kInsertUnits>(trackDeps, sources_, model::BusKind::Track, usePrevBlock_,
-                                                       trackWaves_, trackWaveCount_);
-    sortIntraTierWaves<base::kRackBuses, kRackSlotBase, kRackUnits>(rackDeps, sources_, model::BusKind::Rack,
-                                                                    usePrevBlock_, rackWaves_, rackWaveCount_);
+    sortWavesGeneric<base::kTracks, kInsertUnits>(
+        trackDeps, model::BusKind::Track, [](int t, int u) noexcept { return insertSlot(t, u); },
+        [this](int s) noexcept -> const RouteEndpoint& { return sparseSources_[static_cast<std::size_t>(s)]; },
+        sparseUsePrevBlock_, trackWaves_, trackWaveCount_);
+    sortWavesGeneric<base::kRackBuses, kRackUnits>(
+        rackDeps, model::BusKind::Rack, [](int r, int u) noexcept { return rackSlot(r, u); },
+        [this](int s) noexcept -> const RouteEndpoint& { return sparseSources_[static_cast<std::size_t>(s)]; },
+        sparseUsePrevBlock_, rackWaves_, rackWaveCount_);
+
+    for (int s = 0; s < kFxSlots; ++s)
+        usePrevBlock_[static_cast<std::size_t>(s)] = sparseUsePrevBlock_[static_cast<std::size_t>(s)];
+}
+
+void SidechainGraph::compileSparse(const std::array<model::SidechainSource, kSparseFxSlots>& sources,
+                                   const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
+                                   int focusedRack) noexcept
+{
+    std::array<RouteEndpoint, kSparseFxSlots> eps {};
+    std::array<int, kMaxTrackChains> chainRack {};
+    chainRack.fill(0);
+    for (int r = 0; r < base::kRacks; ++r)
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const int c = fxMap[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
+            if (c >= 0 && c < kMaxTrackChains)
+                chainRack[static_cast<std::size_t>(c)] = r;
+        }
+
+    for (int s = 0; s < kSparseFxSlots; ++s)
+    {
+        int defaultRack = focusedRack & (base::kRacks - 1);
+        if (s < kSparseInsertSlots)
+            defaultRack = chainRack[static_cast<std::size_t>(s / kInsertUnits)];
+        else if (s < kSparseSendSlotBase)
+            defaultRack = (s - kSparseRackSlotBase) / kRackUnits;
+        eps[static_cast<std::size_t>(s)] = endpointFromSource(sources[static_cast<std::size_t>(s)], defaultRack);
+    }
+    compileSparse(eps, fxMap, focusedRack);
+}
+
+void SidechainGraph::compileSparse(const std::array<RouteEndpoint, kSparseFxSlots>& sources,
+                                   const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
+                                   int focusedRack) noexcept
+{
+    sparseMode_ = true;
+    focusedRack_ = focusedRack & (base::kRacks - 1);
+    fxMapCopy_ = fxMap;
+
+    std::array<std::int8_t, kMaxTrackChains> chainRack {};
+    std::array<std::int8_t, kMaxTrackChains> chainTrack {};
+    chainRack.fill(-1);
+    chainTrack.fill(-1);
+    for (int r = 0; r < base::kRacks; ++r)
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const int c = fxMap[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
+            if (c >= 0 && c < kMaxTrackChains)
+            {
+                chainRack[static_cast<std::size_t>(c)] = static_cast<std::int8_t>(r);
+                chainTrack[static_cast<std::size_t>(c)] = static_cast<std::int8_t>(t);
+            }
+        }
+
+    for (int s = 0; s < kSparseFxSlots; ++s)
+    {
+        RouteEndpoint dstEp;
+        if (s < kSparseInsertSlots)
+        {
+            const int c = s / kInsertUnits;
+            if (chainRack[static_cast<std::size_t>(c)] >= 0)
+                dstEp = {model::BusKind::Track, chainRack[static_cast<std::size_t>(c)],
+                         chainTrack[static_cast<std::size_t>(c)], model::SidechainTap::PostFader};
+        }
+        else if (s < kSparseSendSlotBase)
+        {
+            dstEp = {model::BusKind::Rack, static_cast<std::int8_t>((s - kSparseRackSlotBase) / kRackUnits), 0,
+                     model::SidechainTap::PostFader};
+        }
+        else if (s < kSparseMasterSlotBase)
+        {
+            dstEp = {model::BusKind::Send, 0, 0, model::SidechainTap::PostFader};
+        }
+        else
+        {
+            dstEp = {model::BusKind::Master, 0, 0, model::SidechainTap::PostFader};
+        }
+        sparseConsumers_[static_cast<std::size_t>(s)] = dstEp;
+        sparseSources_[static_cast<std::size_t>(s)] = sources[static_cast<std::size_t>(s)];
+    }
+
+    rebuildSparseDerived();
+}
+
+void SidechainGraph::rebuildSparseDerived() noexcept
+{
+    sparseUsePrevBlock_.fill(false);
+    usePrevBlock_.fill(false);
+    for (auto& row : trackSourceKey_)
+        row.fill(-1);
+
+    std::uint64_t usedKeysMask = 0;
+    for (int r = 0; r < base::kRacks; ++r)
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const int c = fxMapCopy_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
+            if (c >= 0 && c < kTrackKeys)
+            {
+                trackSourceKey_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(c);
+                usedKeysMask |= (std::uint64_t {1} << c);
+            }
+        }
+
+    subscribedTrackMask_.fill(0);
+    subscribedRackMask_ = 0;
+    for (auto& row : subscribedTrackTaps_)
+        row.fill(0);
+    subscribedRackTaps_.fill(0);
+    subscribedSendTaps_ = 0;
+    subscribedMasterTaps_ = 0;
+    subscribedSend_ = false;
+    subscribedMaster_ = false;
+    hasActiveEdges_ = false;
+    ghostKeyMask_.fill(0);
+    ghostKeyRacksMask_ = 0;
+
+    std::array<std::uint16_t, base::kTracks> focusedTrackDeps {};
+    std::array<std::uint16_t, base::kRackBuses> rackDeps {};
+
+    for (int s = 0; s < kSparseFxSlots; ++s)
+    {
+        const auto& dst = sparseConsumers_[static_cast<std::size_t>(s)];
+        const auto& sc = sparseSources_[static_cast<std::size_t>(s)];
+        if (! dst.isActive() || ! isValidEndpoint(sc))
+            continue;
+        hasActiveEdges_ = true;
+
+        const auto tapBit = static_cast<std::uint8_t>(1u << static_cast<int>(sc.tap));
+        switch (sc.kind)
+        {
+        case model::BusKind::Track:
+        {
+            const auto r = static_cast<std::size_t>(sc.rack);
+            const auto t = static_cast<std::size_t>(sc.track);
+            subscribedTrackMask_[r] = static_cast<std::uint16_t>(subscribedTrackMask_[r] | (1u << t));
+            subscribedTrackTaps_[r][t] = static_cast<std::uint8_t>(subscribedTrackTaps_[r][t] | tapBit);
+            if (trackSourceKey_[r][t] < 0 && usedKeysMask != ~std::uint64_t {0})
+            {
+                const int key = std::countr_one(usedKeysMask);
+                usedKeysMask |= (std::uint64_t {1} << key);
+                trackSourceKey_[r][t] = static_cast<std::int8_t>(key);
+            }
+            if (sc.tap == model::SidechainTap::PreFader || sc.tap == model::SidechainTap::PostInsert)
+            {
+                ghostKeyMask_[r] = static_cast<std::uint16_t>(ghostKeyMask_[r] | (1u << t));
+                ghostKeyRacksMask_ = static_cast<std::uint16_t>(ghostKeyRacksMask_ | (1u << r));
+            }
+            break;
+        }
+        case model::BusKind::Rack:
+            subscribedRackMask_ = static_cast<std::uint16_t>(subscribedRackMask_ | (1u << sc.rack));
+            subscribedRackTaps_[static_cast<std::size_t>(sc.rack)] =
+                static_cast<std::uint8_t>(subscribedRackTaps_[static_cast<std::size_t>(sc.rack)] | tapBit);
+            if (sc.tap == model::SidechainTap::PreFader || sc.tap == model::SidechainTap::PostInsert)
+                ghostKeyRacksMask_ = static_cast<std::uint16_t>(ghostKeyRacksMask_ | (1u << sc.rack));
+            break;
+        case model::BusKind::Send:
+            subscribedSend_ = true;
+            subscribedSendTaps_ = static_cast<std::uint8_t>(subscribedSendTaps_ | tapBit);
+            break;
+        case model::BusKind::Master:
+            subscribedMaster_ = true;
+            subscribedMasterTaps_ = static_cast<std::uint8_t>(subscribedMasterTaps_ | tapBit);
+            break;
+        case model::BusKind::None:
+            break;
+        }
+
+        if (s < kSparseInsertSlots)
+        {
+            if (sc.kind == model::BusKind::Track)
+            {
+                if (sc.rack == dst.rack && sc.track == dst.track)
+                    sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
+                else if (sc.rack == dst.rack && static_cast<int>(dst.rack) == focusedRack_)
+                    focusedTrackDeps[static_cast<std::size_t>(dst.track)] = static_cast<std::uint16_t>(
+                        focusedTrackDeps[static_cast<std::size_t>(dst.track)] | (1u << sc.track));
+                else
+                    sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true; // cross-rack Stage A edges use N-1 safely
+            }
+            else
+            {
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true; // upstream Tier B/C -> Tier A uses N-1
+            }
+        }
+        else if (s < kSparseSendSlotBase)
+        {
+            const int dstRack = (s - kSparseRackSlotBase) / kRackUnits;
+            if (sc.kind == model::BusKind::Rack)
+            {
+                if (static_cast<int>(sc.rack) == dstRack)
+                    sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
+                else
+                    rackDeps[static_cast<std::size_t>(dstRack)] =
+                        static_cast<std::uint16_t>(rackDeps[static_cast<std::size_t>(dstRack)] | (1u << sc.rack));
+            }
+            else if (sc.kind == model::BusKind::Send || sc.kind == model::BusKind::Master)
+            {
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
+            }
+        }
+        else if (s < kSparseMasterSlotBase)
+        {
+            if (sc.kind == model::BusKind::Send || sc.kind == model::BusKind::Master)
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
+        }
+        else
+        {
+            if (sc.kind == model::BusKind::Master)
+                sparseUsePrevBlock_[static_cast<std::size_t>(s)] = true;
+        }
+    }
+
+    sortWavesGeneric<base::kTracks, kInsertUnits>(
+        focusedTrackDeps, model::BusKind::Track,
+        [this](int t, int u) noexcept
+        {
+            const int c = fxMapCopy_[static_cast<std::size_t>(focusedRack_)][static_cast<std::size_t>(t)];
+            return c >= 0 ? sparseInsertSlot(c, u) : -1;
+        },
+        [this](int s) noexcept -> const RouteEndpoint& { return sparseSources_[static_cast<std::size_t>(s)]; },
+        sparseUsePrevBlock_, trackWaves_, trackWaveCount_);
+    sortWavesGeneric<base::kRackBuses, kRackUnits>(
+        rackDeps, model::BusKind::Rack, [](int r, int u) noexcept { return sparseRackSlot(r, u); },
+        [this](int s) noexcept -> const RouteEndpoint& { return sparseSources_[static_cast<std::size_t>(s)]; },
+        sparseUsePrevBlock_, rackWaves_, rackWaveCount_);
+
+    // Mirror logical indices 0..169 for compatibility callers inspecting usePrevBlock_.
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        const int c = fxMapCopy_[static_cast<std::size_t>(focusedRack_)][static_cast<std::size_t>(t)];
+        for (int u = 0; u < kInsertUnits; ++u)
+        {
+            const int ls = insertSlot(t, u);
+            usePrevBlock_[static_cast<std::size_t>(ls)] =
+                c >= 0 ? sparseUsePrevBlock_[static_cast<std::size_t>(sparseInsertSlot(c, u))] : false;
+        }
+    }
+    for (int r = 0; r < base::kRackBuses; ++r)
+        for (int u = 0; u < kRackUnits; ++u)
+            usePrevBlock_[static_cast<std::size_t>(rackSlot(r, u))] =
+                sparseUsePrevBlock_[static_cast<std::size_t>(sparseRackSlot(r, u))];
+    for (int u = 0; u < kSendUnits; ++u)
+        usePrevBlock_[static_cast<std::size_t>(sendSlot(u))] =
+            sparseUsePrevBlock_[static_cast<std::size_t>(sparseSendSlot(u))];
+    for (int u = 0; u < kMasterUnits; ++u)
+        usePrevBlock_[static_cast<std::size_t>(masterSlot(u))] =
+            sparseUsePrevBlock_[static_cast<std::size_t>(sparseMasterSlot(u))];
+}
+
+bool SidechainGraph::wouldCreateCycle(const RouteEndpoint& consumer, const RouteEndpoint& source) const noexcept
+{
+    if (! source.isActive())
+        return false;
+    const int dstNode = endpointNodeId(consumer);
+    const int srcNode = endpointNodeId(source);
+    if (dstNode < 0 || srcNode < 0)
+        return false;
+    if (dstNode == srcNode)
+        return true; // direct self-cycle A -> A
+
+    std::array<std::uint64_t, (kLogicalNodes + 63) / 64> visited {};
+    std::array<std::uint16_t, kLogicalNodes> stack {};
+    int top = 0;
+
+    const auto markVisited = [&visited](int node) noexcept
+    {
+        const auto w = static_cast<std::size_t>(node >> 6);
+        const std::uint64_t bit = std::uint64_t {1} << (node & 63);
+        const bool was = (visited[w] & bit) != 0;
+        visited[w] |= bit;
+        return ! was;
+    };
+
+    markVisited(srcNode);
+    stack[static_cast<std::size_t>(top++)] = static_cast<std::uint16_t>(srcNode);
+
+    const int limit = sparseMode_ ? kSparseFxSlots : kFxSlots;
+    while (top > 0)
+    {
+        const int cur = stack[static_cast<std::size_t>(--top)];
+        for (int s = 0; s < limit; ++s)
+        {
+            const auto& edgeConsumer = sparseConsumers_[static_cast<std::size_t>(s)];
+            const auto& edgeSource = sparseSources_[static_cast<std::size_t>(s)];
+            if (! edgeConsumer.isActive() || ! edgeSource.isActive())
+                continue;
+            if (endpointNodeId(edgeConsumer) != cur)
+                continue;
+            const int next = endpointNodeId(edgeSource);
+            if (next < 0)
+                continue;
+            if (next == dstNode)
+                return true;
+            if (markVisited(next) && top < kLogicalNodes)
+                stack[static_cast<std::size_t>(top++)] = static_cast<std::uint16_t>(next);
+        }
+    }
+    return false;
+}
+
+bool SidechainGraph::validateRoute(const RouteEndpoint& consumer, const RouteEndpoint& source) const noexcept
+{
+    if (! isValidEndpoint(consumer))
+        return false;
+    if (! source.isActive())
+        return true;
+    if (! isValidEndpoint(source))
+        return false;
+    return ! wouldCreateCycle(consumer, source);
+}
+
+bool SidechainGraph::wouldCreateCycle(int logicalSlot, model::SidechainSource src) const noexcept
+{
+    if (logicalSlot < 0 || logicalSlot >= kFxSlots)
+        return false;
+    RouteEndpoint consumer;
+    if (logicalSlot < kInsertSlots)
+        consumer = {model::BusKind::Track, static_cast<std::int8_t>(focusedRack_),
+                    static_cast<std::int8_t>(logicalSlot / kInsertUnits), model::SidechainTap::PostFader};
+    else if (logicalSlot < kSendSlotBase)
+        consumer = {model::BusKind::Rack, static_cast<std::int8_t>((logicalSlot - kRackSlotBase) / kRackUnits), 0,
+                    model::SidechainTap::PostFader};
+    else if (logicalSlot < kMasterSlotBase)
+        consumer = {model::BusKind::Send, 0, 0, model::SidechainTap::PostFader};
+    else
+        consumer = {model::BusKind::Master, 0, 0, model::SidechainTap::PostFader};
+    return wouldCreateCycle(consumer, endpointFromSource(src, focusedRack_));
+}
+
+bool SidechainGraph::validateRoute(int logicalSlot, model::SidechainSource src) const noexcept
+{
+    if (logicalSlot < 0 || logicalSlot >= kFxSlots)
+        return false;
+    if (! src.isActive())
+        return true;
+    return ! wouldCreateCycle(logicalSlot, src);
+}
+
+bool SidechainGraph::setRoute(int physicalSlot, const RouteEndpoint& consumer, const RouteEndpoint& source) noexcept
+{
+    if (physicalSlot < 0 || physicalSlot >= kSparseFxSlots)
+        return false;
+    if (! validateRoute(consumer, source))
+        return false;
+    sparseMode_ = true;
+    sparseConsumers_[static_cast<std::size_t>(physicalSlot)] = consumer;
+    sparseSources_[static_cast<std::size_t>(physicalSlot)] = source;
+    rebuildSparseDerived();
+    return true;
+}
+
+void SidechainGraph::setMutedMask(std::uint16_t mutedRacksMask,
+                                  const std::array<std::uint16_t, base::kRacks>& mutedTracksMask) noexcept
+{
+    mutedRacksMask_ = mutedRacksMask;
+    mutedTracksMask_ = mutedTracksMask;
 }
 
 void SidechainGraph::clear() noexcept
@@ -168,6 +636,29 @@ void SidechainGraph::clear() noexcept
     for (auto& bank : ring_)
         for (auto& blk : bank)
             blk.clear();
+}
+
+int SidechainGraph::tapIndexForEndpoint(const RouteEndpoint& ep) const noexcept
+{
+    if (! isValidEndpoint(ep))
+        return -1;
+    switch (ep.kind)
+    {
+    case model::BusKind::Track:
+    {
+        const int key = trackSourceKey_[static_cast<std::size_t>(ep.rack)][static_cast<std::size_t>(ep.track)];
+        return busKeyTapIndex(key, ep.tap);
+    }
+    case model::BusKind::Rack:
+        return busKeyTapIndex(rackKey(ep.rack), ep.tap);
+    case model::BusKind::Send:
+        return busKeyTapIndex(sendKey(), ep.tap);
+    case model::BusKind::Master:
+        return busKeyTapIndex(masterKey(), ep.tap);
+    case model::BusKind::None:
+    default:
+        return -1;
+    }
 }
 
 void SidechainGraph::publishTap(int idx, const float* l, const float* r) noexcept
@@ -189,12 +680,32 @@ void SidechainGraph::publishTap(int idx, const float* l, const float* r) noexcep
 
 void SidechainGraph::publishTrackTap(int track, model::SidechainTap tap, const float* l, const float* r) noexcept
 {
-    if (track < 0 || track >= base::kTracks || ((subscribedTrackMask_ >> track) & 1u) == 0)
+    publishTrackTap(focusedRack_, track, tap, l, r);
+}
+
+void SidechainGraph::publishTrackTap(int rack, int track, model::SidechainTap tap, const float* l,
+                                     const float* r) noexcept
+{
+    if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks)
+        return;
+    const auto rIdx = static_cast<std::size_t>(rack);
+    if (((subscribedTrackMask_[rIdx] >> track) & 1u) == 0)
         return;
     const auto tapBit = static_cast<std::uint8_t>(1u << static_cast<int>(tap));
-    if ((subscribedTrackTaps_[static_cast<std::size_t>(track)] & tapBit) == 0)
+    if ((subscribedTrackTaps_[rIdx][static_cast<std::size_t>(track)] & tapBit) == 0)
         return;
-    publishTap(tapIndex(model::BusKind::Track, track, tap), l, r);
+    const int key = trackSourceKey_[rIdx][static_cast<std::size_t>(track)];
+    if (key < 0)
+        return;
+    publishTap(busKeyTapIndex(key, tap), l, r);
+}
+
+void SidechainGraph::publishChainTap(int chainIdx, model::SidechainTap tap, const float* l, const float* r) noexcept
+{
+    const int key = trackKey(chainIdx);
+    if (key < 0)
+        return;
+    publishTap(busKeyTapIndex(key, tap), l, r);
 }
 
 void SidechainGraph::publishRackTap(int rack, model::SidechainTap tap, const float* l, const float* r) noexcept
@@ -204,7 +715,7 @@ void SidechainGraph::publishRackTap(int rack, model::SidechainTap tap, const flo
     const auto tapBit = static_cast<std::uint8_t>(1u << static_cast<int>(tap));
     if ((subscribedRackTaps_[static_cast<std::size_t>(rack)] & tapBit) == 0)
         return;
-    publishTap(tapIndex(model::BusKind::Rack, rack, tap), l, r);
+    publishTap(busKeyTapIndex(rackKey(rack), tap), l, r);
 }
 
 void SidechainGraph::publishSendTap(model::SidechainTap tap, const float* l, const float* r) noexcept
@@ -214,7 +725,7 @@ void SidechainGraph::publishSendTap(model::SidechainTap tap, const float* l, con
     const auto tapBit = static_cast<std::uint8_t>(1u << static_cast<int>(tap));
     if ((subscribedSendTaps_ & tapBit) == 0)
         return;
-    publishTap(tapIndex(model::BusKind::Send, 0, tap), l, r);
+    publishTap(busKeyTapIndex(sendKey(), tap), l, r);
 }
 
 void SidechainGraph::publishMasterTap(model::SidechainTap tap, const float* l, const float* r) noexcept
@@ -224,29 +735,44 @@ void SidechainGraph::publishMasterTap(model::SidechainTap tap, const float* l, c
     const auto tapBit = static_cast<std::uint8_t>(1u << static_cast<int>(tap));
     if ((subscribedMasterTaps_ & tapBit) == 0)
         return;
-    publishTap(tapIndex(model::BusKind::Master, 0, tap), l, r);
+    publishTap(busKeyTapIndex(masterKey(), tap), l, r);
 }
 
-void SidechainGraph::resolveKey(int fxSlot, const float*& outL, const float*& outR) const noexcept
+bool SidechainGraph::isSourceMuted(const RouteEndpoint& ep) const noexcept
 {
-    if (fxSlot < 0 || fxSlot >= kFxSlots)
+    if (ep.tap != model::SidechainTap::PostFader)
+        return false;
+    if (ep.kind == model::BusKind::Rack)
+        return ep.rack >= 0 && ep.rack < base::kRacks && ((mutedRacksMask_ >> ep.rack) & 1u) != 0;
+    if (ep.kind == model::BusKind::Track)
+        return ep.rack >= 0 && ep.rack < base::kRacks && ep.track >= 0 && ep.track < base::kTracks &&
+               (((mutedRacksMask_ >> ep.rack) & 1u) != 0 ||
+                ((mutedTracksMask_[static_cast<std::size_t>(ep.rack)] >> ep.track) & 1u) != 0);
+    return false;
+}
+
+void SidechainGraph::resolveEndpoint(const RouteEndpoint& ep, bool prevBlock, const float*& outL,
+                                     const float*& outR) const noexcept
+{
+    if (! ep.isActive())
     {
         outL = outR = nullptr;
         return;
     }
-    const auto& sc = sources_[static_cast<std::size_t>(fxSlot)];
-    if (! sc.isActive())
+    if (isSourceMuted(ep))
     {
-        outL = outR = nullptr;
+        outL = silence_.data();
+        outR = silence_.data();
         return;
     }
-    const int idx = tapIndex(sc.kind, sc.index, sc.tap);
+    const int idx = tapIndexForEndpoint(ep);
     if (idx < 0 || idx >= kTotalTaps)
     {
-        outL = outR = nullptr;
+        outL = silence_.data();
+        outR = silence_.data();
         return;
     }
-    if (usePrevBlock_[static_cast<std::size_t>(fxSlot)])
+    if (prevBlock)
     {
         if (prevValid_[static_cast<std::size_t>(idx)])
         {
@@ -274,5 +800,52 @@ void SidechainGraph::resolveKey(int fxSlot, const float*& outL, const float*& ou
             outR = silence_.data();
         }
     }
+}
+
+void SidechainGraph::resolveKey(int fxSlot, const float*& outL, const float*& outR) const noexcept
+{
+    if (fxSlot < 0 || fxSlot >= kFxSlots)
+    {
+        outL = outR = nullptr;
+        return;
+    }
+    if (! sparseMode_)
+    {
+        resolveEndpoint(sparseSources_[static_cast<std::size_t>(fxSlot)],
+                        sparseUsePrevBlock_[static_cast<std::size_t>(fxSlot)], outL, outR);
+        return;
+    }
+    int p = -1;
+    if (fxSlot < kInsertSlots)
+    {
+        const int t = fxSlot / kInsertUnits;
+        const int u = fxSlot % kInsertUnits;
+        const int c = fxMapCopy_[static_cast<std::size_t>(focusedRack_)][static_cast<std::size_t>(t)];
+        p = c >= 0 ? sparseInsertSlot(c, u) : -1;
+    }
+    else if (fxSlot < kSendSlotBase)
+    {
+        p = kSparseRackSlotBase + (fxSlot - kRackSlotBase);
+    }
+    else if (fxSlot < kMasterSlotBase)
+    {
+        p = kSparseSendSlotBase + (fxSlot - kSendSlotBase);
+    }
+    else
+    {
+        p = kSparseMasterSlotBase + (fxSlot - kMasterSlotBase);
+    }
+    resolveKeySparse(p, outL, outR);
+}
+
+void SidechainGraph::resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept
+{
+    if (physicalSlot < 0 || physicalSlot >= kSparseFxSlots)
+    {
+        outL = outR = nullptr;
+        return;
+    }
+    resolveEndpoint(sparseSources_[static_cast<std::size_t>(physicalSlot)],
+                    sparseUsePrevBlock_[static_cast<std::size_t>(physicalSlot)], outL, outR);
 }
 } // namespace engine::fxbank
