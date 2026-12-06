@@ -71,7 +71,9 @@ private:
     std::unique_ptr<model::Track> track_;
     std::vector<Column> columns_; // Steps: per copied track (one, or kTracks); Track with sequence: per pattern
     std::vector<std::vector<model::MotionLane>> motion_; // Pattern: each track's lanes of the copied pattern
+    int sceneSource_ = -1;
     int stepsTrack_ = -1, stepsFirst_ = 0, stepsCount_ = 0;
+    int trackScene_ = -1;
     std::uint8_t trackPattern_ = 0;
     bool trackOwnsAfs_ = false;
     bool withSequence_ = false;

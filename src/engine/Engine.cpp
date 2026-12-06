@@ -150,7 +150,8 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         router_.setTrackParam(s, t, F::MidiNote1, tr.midiNote);
         router_.setTrackParam(s, t, F::Transpose, tr.transpose);
         mixer_.setStrip(s, t, tr.strip, 0);
-        mixer_.setTrackRackBus(s, t, tr.rackBus);
+        const int effRack = (tr.rackBus >= 0 && tr.rackBus < kRackBuses) ? tr.rackBus : s;
+        mixer_.setTrackRackBus(s, t, effRack);
         lfos_.setParams(s, t, tr.lfo);
         perf_.setRetrig(s, t, tr.retrig.count, tr.retrig.speedIndex);
         sequencer_.setGateSteps(s, t, tr.gateSteps);
@@ -208,6 +209,7 @@ void Engine::activateScene(int s) noexcept
         fx_.applyScene(fxScenes_[static_cast<std::size_t>(s)]);
         afs_.setConfig(afsScenes_[static_cast<std::size_t>(s)]); // AFS-007: the analog filter's routing per scene
     }
+    mixer_.setScene(s, 0);
     outputs_.setScene(s);
     router_.setScene(s); // the new scene's track types, triggers, scales (and the MIDI stage's per-scene values)
     slots_.setScene(s);

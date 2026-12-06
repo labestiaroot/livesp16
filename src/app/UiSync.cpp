@@ -24,6 +24,20 @@ std::string_view fileName(std::string_view path) noexcept
         path.remove_prefix(slash + 1);
     return path;
 }
+
+int trackDeviceCount(const model::Track& tr) noexcept
+{
+    int devs = 0;
+    for (int u = 0; u < tr.chainSlotCount(); ++u)
+    {
+        const auto& fx = tr.chainSlot(u);
+        if (fx.type != model::EffectType::Off && ! fx.bypass)
+            ++devs;
+    }
+    if (tr.type == model::TrackType::Plugin && ! tr.plugin.id.empty() && ! tr.plugin.bypass)
+        ++devs;
+    return devs;
+}
 } // namespace
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
@@ -63,16 +77,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             s.soloed = x.solo;
             s.missing = false;
             s.activePattern = p.effectivePattern(viewScene, t) + 1;
-            s.rackBus = (x.rackBus >= 0 && x.rackBus < base::kRackBuses) ? static_cast<int>(x.rackBus) : -1;
-            int devs = 0;
-            for (int u = 0; u < x.chainSlotCount(); ++u)
-            {
-                const auto& fx = x.chainSlot(u);
-                if (fx.type != model::EffectType::Off && ! fx.bypass)
-                    ++devs;
-            }
-            if (x.type == model::TrackType::Plugin && ! x.plugin.id.empty() && ! x.plugin.bypass)
-                ++devs;
+            s.rackBus = (x.rackBus >= 0 && x.rackBus < base::kRackBuses) ? static_cast<int>(x.rackBus) : viewScene;
+            const int devs = trackDeviceCount(x);
             s.deviceCount = devs;
             totalDevices += devs;
             if (x.type == model::TrackType::Thru) // its SOURCE: the LINE IN / USB channel(s) it passes through
@@ -120,11 +126,15 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             rack.mute = rb.mute;
             rack.solo = rb.solo;
             int assigned = 0;
+            int rackBusDevs = 0;
             int rackDevs = 0;
             for (int t = 0; t < base::kTracks; ++t)
             {
                 const auto ti = static_cast<std::size_t>(t);
-                if (scene.tracks[ti].rackBus == r)
+                const auto& tr = scene.tracks[ti];
+                const int effRack =
+                    (tr.rackBus >= 0 && tr.rackBus < base::kRackBuses) ? static_cast<int>(tr.rackBus) : viewScene;
+                if (effRack == r)
                 {
                     ++assigned;
                     rackDevs += st.tracks[ti].deviceCount;
@@ -135,6 +145,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
                 const auto& fx = rb.chainSlot(u);
                 if (fx.type != model::EffectType::Off && ! fx.bypass)
                 {
+                    ++rackBusDevs;
                     ++rackDevs;
                     ++totalDevices;
                 }
@@ -142,7 +153,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             rack.assignedTrackCount = assigned;
             rack.deviceCount = rackDevs;
             const bool scContent = cache != nullptr ? cache->sceneHasContent[ri] : domain::scenes::hasContent(p, r);
-            rack.hasContent = assigned > 0 || ! rb.name.empty() || scContent;
+            rack.hasContent = ! rb.name.empty() || scContent || rackBusDevs > 0;
         }
         st.activeDeviceCount = totalDevices;
     }
@@ -161,7 +172,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     }
 
     std::array<float, base::kRackBuses> rackPeak {};
-    if (feed != nullptr)
+    if (feed != nullptr && playingScene == viewScene)
     {
         for (int t = 0; t < base::kTracks; ++t)
         {
@@ -176,8 +187,10 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     for (int r = 0; r < base::kRackBuses; ++r)
     {
         const auto ri = static_cast<std::size_t>(r);
+        const auto& rb = scene.rackBuses[ri];
         auto& rack = st.racks[ri];
-        const float maxPeak = rackPeak[ri];
+        const float rackGain = (rb.mute || rb.volume <= 0) ? 0.0f : dsp::GainLaw::gain(std::clamp(rb.volume, 0, 127));
+        const float maxPeak = rackPeak[ri] * rackGain;
         const float db = maxPeak > 1e-6f ? std::max(-120.0f, 20.0f * std::log10(maxPeak)) : -120.0f;
         rack.levelDb = db;
         rack.peakDb = db;

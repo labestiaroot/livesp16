@@ -78,7 +78,11 @@ std::unique_ptr<Project> newProject()
         auto& scene = p->scenes[static_cast<std::size_t>(s)];
         scene.colour = s % kPaletteColours;
         for (int t = 0; t < base::kTracks; ++t)
-            scene.tracks[static_cast<std::size_t>(t)].colour = t % kPaletteColours;
+        {
+            auto& tr = scene.tracks[static_cast<std::size_t>(t)];
+            tr.colour = t % kPaletteColours;
+            tr.rackBus = static_cast<std::int8_t>(s);
+        }
     }
     return p;
 }
