@@ -10,6 +10,7 @@
 #include "gui/core/ColumnSpec.h"
 #include "gui/core/ScreenHost.h"
 
+#include <functional>
 #include <span>
 #include <string_view>
 
@@ -37,4 +38,12 @@ inline float afsValue(ScreenHost* host, std::string_view key) noexcept
     const auto* p = afsParam(key);
     return p != nullptr ? p->defaultValue : 0.0f;
 }
+
+// Single-owner Prophet-6 AFS helpers (WF-MR-09: Master / R01 / R01>T05).
+std::string_view formatAfsTarget(int targetKind, int targetRack, int insertTrack1Based, char* buf, int size) noexcept;
+std::string_view formatAfsOwner(ScreenHost* host, char* buf, int size) noexcept;
+bool afsOwnerDiffers(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based) noexcept;
+void applyAfsOwner(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based);
+void confirmMoveAfsOwner(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based,
+                         std::function<void()> onMoved = {});
 } // namespace gui::screens

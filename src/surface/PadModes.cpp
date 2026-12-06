@@ -273,7 +273,12 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
         if (perf_.padPress(pad, velocity) > 0)
             hit(pad, pad, nowMs);
         break;
-    case PadMode::Mute: perf_.toggleMute(editScene(shell_, perf_.currentScene()), pad); break;
+    case PadMode::Mute:
+        if (shell_.focusedScene() < 0)
+            perf_.toggleRackMute(0, pad);
+        else
+            perf_.toggleMute(editScene(shell_, perf_.currentScene()), pad);
+        break;
     case PadMode::Slice:
         if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad); sl >= 0)
         {
@@ -294,22 +299,32 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
 void PadModes::solo(int pad, double nowMs)
 {
     (void) nowMs;
+    if (pad < 0 || pad >= base::kPads)
+        return;
     soloUsed_ = true;
     if (heldMode_ == PadMode::Mute)
         heldMode_ = PadMode::Play; // OVER 1sec: the held key no longer switches the mode
-    perf_.toggleSolo(editScene(shell_, perf_.currentScene()), pad);
+    if (shell_.focusedScene() < 0)
+        perf_.toggleRackSolo(0, pad);
+    else
+        perf_.toggleSolo(editScene(shell_, perf_.currentScene()), pad);
 }
 
 void PadModes::muteOthers(int pad, double nowMs)
 {
     (void) nowMs;
+    if (pad < 0 || pad >= base::kPads)
+        return;
     if (muteDown_)
     {
         soloUsed_ = true;
         if (heldMode_ == PadMode::Mute)
             heldMode_ = PadMode::Play;
     }
-    perf_.muteOthers(editScene(shell_, perf_.currentScene()), pad);
+    if (shell_.focusedScene() < 0)
+        perf_.muteOtherRacks(pad);
+    else
+        perf_.muteOthers(editScene(shell_, perf_.currentScene()), pad);
 }
 
 void PadModes::pause(int pad, int velocity, double nowMs)

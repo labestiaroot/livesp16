@@ -47,9 +47,36 @@ void StepKeys::releaseHeldStep(int key) noexcept
     addedMask_ = static_cast<std::uint16_t>(addedMask_ & ~bit);
     lockedMask_ = static_cast<std::uint16_t>(lockedMask_ & ~bit);
     if (heldMask_ == 0)
+    {
         lastHeldStep_ = 0;
+        heldScene_ = -1;
+        heldTrack_ = -1;
+        heldPattern_ = -1;
+    }
     else if (lastHeldStep_ == key)
         lastHeldStep_ = std::countr_zero(heldMask_) + 1;
+}
+
+void StepKeys::clearHeld() noexcept
+{
+    heldMask_ = 0;
+    addedMask_ = 0;
+    lockedMask_ = 0;
+    lastHeldStep_ = 0;
+    heldScene_ = -1;
+    heldTrack_ = -1;
+    heldPattern_ = -1;
+}
+
+void StepKeys::sync() noexcept
+{
+    if (heldMask_ == 0)
+        return;
+    const int scene = editScene(shell_, perf_.currentScene());
+    const int track = shell_.selectedTrack();
+    const int pattern = editPatternFor(scene, track);
+    if (scene != heldScene_ || track != heldTrack_ || pattern != heldPattern_)
+        clearHeld();
 }
 
 int StepKeys::shownScene() const noexcept
@@ -99,12 +126,15 @@ void StepKeys::patternKey(bool pressed, bool shift)
         mode_ = mode_ == KeyMode::Length ? KeyMode::Off : KeyMode::Length;
     else
         mode_ = mode_ == KeyMode::Pattern || mode_ == KeyMode::Length ? KeyMode::Off : KeyMode::Pattern;
+    if (mode_ != KeyMode::Off)
+        clearHeld();
 }
 
 bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
 {
     if (key < 1 || key > kKeys)
         return false;
+    sync();
     const int scene = editScene(shell_, perf_.currentScene());
     const int track = shell_.selectedTrack();
     const int pattern = editPatternFor(scene, track);
@@ -120,6 +150,9 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
         const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (key - 1));
         if (pressed)
         {
+            heldScene_ = scene;
+            heldTrack_ = track;
+            heldPattern_ = pattern;
             heldMask_ = static_cast<std::uint16_t>(heldMask_ | bit);
             lastHeldStep_ = key;
             lockedMask_ = static_cast<std::uint16_t>(lockedMask_ & ~bit);
@@ -145,7 +178,8 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
         }
         else if ((heldMask_ & bit) != 0)
         {
-            if (inside && (addedMask_ & bit) == 0 && (lockedMask_ & bit) == 0)
+            if (heldScene_ == scene && heldTrack_ == track && heldPattern_ == pattern && inside &&
+                (addedMask_ & bit) == 0 && (lockedMask_ & bit) == 0)
             {
                 if (slice)
                     perf_.toggleSliceStep(scene, pattern, track, step, activeSlice);
@@ -159,10 +193,14 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
     case KeyMode::Pattern:
         if (pressed)
             select(scene, key - 1);
+        else
+            releaseHeldStep(key);
         return true;
     case KeyMode::Length:
         if (pressed)
             perf_.setPatternLength(scene, pattern, (bars() - 1) * kKeys + key);
+        else
+            releaseHeldStep(key);
         return true;
     }
     return false;

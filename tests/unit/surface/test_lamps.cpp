@@ -444,13 +444,18 @@ TEST_CASE("lamp frame TWL-03: Hold SCENE flips 16 Scenes -> 16 Tracks; SceneView
     CHECK(f[Control::Pad1].mode == LampMode::Dim);
     r.release(Control::Scene);
 
-    // SceneView always paints Track pads (editScene) even in State 0, while HOLD SCENE / HOLD PATTERN paint Scene pads on stage 0.
+    // SceneView State 0 (Global, focusSceneIdx == -1) paints 16 Rack/Scene pads; State 1 (>= 0) paints 16 Track pads.
     r.shell.inScene = true;
     r.shell.focusSceneIdx = -1;
     f = r.frame();
     CHECK(f[Control::Scene].mode == LampMode::On);
-    CHECK(f[Control::Pad5].mode == LampMode::On);  // selected track 4 of Scene 0
-    CHECK(f[Control::Pad1].mode == LampMode::Dim); // track 0 of Scene 0
+    CHECK(f[Control::Pad1].mode == LampMode::On);    // current Scene 0 / Rack 1
+    CHECK(f[Control::Pad3].mode == LampMode::Dim);   // populated Scene 2 / Rack 3
+    CHECK(f[Control::Pad2].mode == LampMode::Faint); // empty Scene 1 / Rack 2
+    CHECK(kHardwareRgbMax <= 74);
+    CHECK(scaleToHardwareRgb(255, 255) == 74);
+    const auto outPad1 = resolve(f[Control::Pad1], 0.0);
+    CHECK(scaleToHardwareRgb(static_cast<std::uint8_t>((outPad1.rgb >> 16) & 0xffu), outPad1.level) <= 74);
 
     // HOLD SCENE on stage 0 still paints Scene pads while in SceneView.
     r.press(Control::Scene);

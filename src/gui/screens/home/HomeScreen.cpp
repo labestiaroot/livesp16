@@ -292,8 +292,8 @@ void drawDeviceInspector(DrawList& dl, const UiContext& ctx, const DeviceChainVi
     }
 }
 
-void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& state, int globalSceneCursor,
-                     double breathStartMs)
+void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& state, const EngineFeeds* feeds,
+                     int globalSceneCursor, double breathStartMs)
 {
     const auto& p = ctx.palette;
     const RectF b = L::sceneV2SceneRect(n1);
@@ -302,11 +302,22 @@ void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& 
     const int colIdx = rack.colour >= 0 ? (rack.colour & (base::kScenes - 1)) + 1 : n1;
     const auto colour = theme::trackColour(colIdx);
     const bool activeScene = (n1 == state.scene);
-    const bool hasOrangeFocus =
-        (state.focusedScene == idx) || (state.focusedScene < 0 && globalSceneCursor >= 0 && globalSceneCursor == idx);
+    const int cursorIdx =
+        globalSceneCursor >= 0 ? std::clamp(globalSceneCursor, 0, base::kScenes - 1)
+                               : std::clamp(state.scene - 1, 0, base::kScenes - 1);
+    const bool hasAccentCursor = (state.focusedScene == idx) || (state.focusedScene < 0 && idx == cursorIdx);
+    const float liveDb = (feeds != nullptr && feeds->live())
+                             ? std::max(feeds->rack(n1).db[0], feeds->rack(n1).db[1])
+                             : rack.levelDb;
+    const float rackDb = rack.mute ? -120.0f : liveDb;
+    const bool maskPlaying = (((state.playingRacksMask | state.activeRacksMask) >> idx) & 1u) != 0;
+    const bool liveActive = feeds != nullptr && feeds->live() && rackDb > -90.0f;
+    const bool isPlaying = ! rack.mute && (maskPlaying || liveActive || (state.playing && activeScene));
 
     dl.fill(b, rack.mute ? theme::withOpacity(p.surface2, 0.4f) : p.surface2, tk::radiusS);
-    if (activeScene)
+    if (isPlaying)
+        dl.fill(b, theme::withOpacity(p.play, 0.14f), tk::radiusS);
+    else if (activeScene)
         dl.fill(b, theme::withOpacity(colour, 0.14f), tk::radiusS);
 
     const double since = ctx.nowMs - breathStartMs;
@@ -317,7 +328,7 @@ void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& 
     if (rack.solo)
         dl.fill({b.x + 6, b.y, b.w - 12, 2}, p.warn, 1);
 
-    // Top row: scene colour chip 01..16 + M/S badges
+    // Top row: scene colour chip 01..16 + M/S/PLAY badges
     char num[24];
     std::snprintf(num, sizeof num, "%02d", std::clamp(n1, 1, base::kScenes));
     dl.fill({b.x + 6, b.y + 6, 26, 18}, (rack.hasContent || activeScene) ? colour : theme::trackColour(colIdx, true),
@@ -336,6 +347,20 @@ void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& 
     {
         dl.fill({bx, b.y + 6, 16, 18}, p.surface1, tk::radiusXs);
         dl.text(bx + 8, b.y + 15, Align::Centre, TextStyleId::Caption, p.warn, "S");
+        bx += 18;
+    }
+    if (isPlaying)
+    {
+        if (bx + 34 <= b.x + b.w - 4)
+        {
+            dl.fill({b.x + b.w - 38, b.y + 6, 32, 18}, p.surface1, tk::radiusXs);
+            dl.text(b.x + b.w - 22, b.y + 15, Align::Centre, TextStyleId::Caption, p.play, "PLAY");
+        }
+        else if (bx + 16 <= b.x + b.w - 4)
+        {
+            dl.fill({b.x + b.w - 22, b.y + 6, 16, 18}, p.surface1, tk::radiusXs);
+            dl.text(b.x + b.w - 14, b.y + 15, Align::Centre, TextStyleId::Caption, p.play, "\xE2\x96\xB6");
+        }
     }
 
     // Middle row: rack/scene name or R01..R16 fallback
@@ -366,18 +391,17 @@ void drawV2SceneCell(DrawList& dl, const UiContext& ctx, int n1, const UiState& 
         dl.text(b.x + 6, b.y + 51, Align::Left, TextStyleId::Caption, activeScene ? colour : p.text3, tag);
     }
 
-    // Bottom mini level bar
-    const int segs = TrackTile::levelSegments(rack.levelDb);
+    // Bottom mini level bar (from EngineFeeds::rack when live, fallback to state.racks[idx].levelDb)
+    const int segs = TrackTile::levelSegments(rackDb);
     const float barW = b.w - 12.0f;
     dl.fill({b.x + 6, b.y + 64, barW, 5}, p.surface3, 2);
     if (segs > 0)
         dl.fill({b.x + 6, b.y + 64, barW * static_cast<float>(segs) / static_cast<float>(TrackTile::kLevelSegments), 5},
-                colour, 2);
+                isPlaying ? p.play : colour, 2);
 
-    if (hasOrangeFocus)
+    // Single unambiguous accent cursor/focus border (zero dual competing borders).
+    if (hasAccentCursor)
         dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, p.accent, 2.0f, tk::radiusS);
-    else if (activeScene)
-        dl.stroke({b.x + 0.8f, b.y + 0.8f, b.w - 1.6f, b.h - 1.6f}, colour, 1.6f, tk::radiusS);
 }
 } // namespace
 
@@ -559,8 +583,9 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         draw::vline(dl, 850.0f, L::contentTop + 4.0f, 540.0f, ctx.palette.border);
         drawDeviceInspector(dl, ctx, chain, deviceTab_, selectedSlot_, devicePage_);
         draw::hline(dl, 16.0f, 1264.0f, 550.0f, ctx.palette.border);
+        const auto* feeds = host_ != nullptr ? &host_->feeds() : nullptr;
         for (int n = 1; n <= base::kScenes; ++n)
-            drawV2SceneCell(dl, ctx, n, state, globalSceneCursor_, sceneBreathMs_[static_cast<std::size_t>(n - 1)]);
+            drawV2SceneCell(dl, ctx, n, state, feeds, globalSceneCursor_, sceneBreathMs_[static_cast<std::size_t>(n - 1)]);
         return;
     }
     bindStripForMode();
@@ -593,7 +618,11 @@ bool TrackGrid::dirty(double nowMs) const
             const auto si = static_cast<std::size_t>(s);
             if (nowMs - sceneBreathMs_[si] < tk::motionPadFlashMs + 20)
                 return true;
-            if (state.racks[si].levelDb > -120.0f)
+            if (state.racks[si].mute)
+                continue;
+            const float rackDb = feeds.live() ? std::max(feeds.rack(s + 1).db[0], feeds.rack(s + 1).db[1])
+                                              : state.racks[si].levelDb;
+            if (rackDb > -120.0f)
                 return true;
         }
     }
@@ -646,7 +675,6 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 globalSceneCursor_ >= 0 ? globalSceneCursor_ : std::clamp(state.scene - 1, 0, base::kScenes - 1);
             const int next = ((cur + e.value) % base::kScenes + base::kScenes) % base::kScenes;
             globalSceneCursor_ = next;
-            host_->command({"scene.selectGlobal", next});
             return true;
         }
         if (home && state.shift)
@@ -738,8 +766,10 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             if (contains(L::sceneV2EditBtnRect(i), tx, ty))
             {
                 const int activeScene = std::clamp(state.scene - 1, 0, base::kScenes - 1);
+                const int globalTarget =
+                    globalSceneCursor_ >= 0 ? std::clamp(globalSceneCursor_, 0, base::kScenes - 1) : activeScene;
                 const int targetScene =
-                    state.focusedScene >= 0 ? std::clamp(state.focusedScene, 0, base::kScenes - 1) : activeScene;
+                    state.focusedScene >= 0 ? std::clamp(state.focusedScene, 0, base::kScenes - 1) : globalTarget;
                 const int targetTrack = std::clamp(state.selectedTrack - 1, 0, kTracks - 1);
                 const bool isTrackCtx = (deviceTab_ == 2);
                 switch (i)

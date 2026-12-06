@@ -23,6 +23,8 @@ struct MeterSnapshot
 {
     std::array<std::array<float, 2>, base::kTracks> trackPeak {}; // linear
     std::array<float, 2> masterPeak {}, sendPeak {};
+    std::array<std::array<float, 2>, base::kRacks> rackPeak {}; // linear
+    std::array<float, base::kRacks> rackGrDb {};
 };
 struct PlayheadSnapshot
 {
@@ -57,6 +59,14 @@ public:
     {
         return tracks_[static_cast<std::size_t>((track1Based - 1) & (base::kTracks - 1))];
     }
+    const Level& rack(int rack1Based) const noexcept
+    {
+        return racks_[static_cast<std::size_t>((rack1Based - 1) & (base::kRacks - 1))];
+    }
+    float rackGrDb(int rack1Based) const noexcept
+    {
+        return rackGrDb_[static_cast<std::size_t>((rack1Based - 1) & (base::kRacks - 1))];
+    }
     const Level& master() const noexcept { return master_; }
     const Level& send() const noexcept { return send_; }
     double lastHitMs(int track1Based) const noexcept
@@ -76,6 +86,8 @@ private:
     double lastPollMs_ = -1e18;
     std::uint64_t polls_ = 0;
     std::array<Level, base::kTracks> tracks_ {};
+    std::array<Level, base::kRacks> racks_ {};
+    std::array<float, base::kRacks> rackGrDb_ {};
     std::array<double, base::kTracks> hitMs_ {};
     Level master_ {}, send_ {};
 };

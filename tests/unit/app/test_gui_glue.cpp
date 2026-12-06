@@ -10,6 +10,7 @@
 #include "dsp/GainLaw.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
+#include "gui/core/Feeds.h"
 #include "gui/core/Shell.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
@@ -346,7 +347,10 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     feed.bpm = 132.5f;
     feed.playing = true;
     feed.ppq = 1.25; // bar 1, beat 2, step 2 -> 001:02:02
-    feed.peak[0][0] = 0.5f;
+    feed.rackPeak[0][0] = 0.5f;
+    feed.rackGrDb[0] = -3.2f;
+    feed.activeRacksMask = 0x0005u;
+    feed.playingRacksMask = 0x0001u;
     {
         // Mutate a copy WITHOUT bumping projectRevision to prove static rack fields came from cache hit.
         model::Project staleProbe = bus.project();
@@ -357,7 +361,11 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK(st.bpm.view() == "132.5");
     CHECK(st.playing);
     CHECK(st.position.view() == "001:02:02");
-    CHECK(st.racks[0].levelDb == Catch::Approx(20.0f * std::log10(0.5f * dsp::GainLaw::gain(100))).margin(0.01f));
+    CHECK(st.racks[0].levelDb == Catch::Approx(20.0f * std::log10(0.5f)).margin(0.01f));
+    CHECK(st.racks[0].peakDb == Catch::Approx(20.0f * std::log10(0.5f)).margin(0.01f));
+    CHECK(st.racks[0].grDb == Catch::Approx(-3.2f).margin(0.01f));
+    CHECK(st.activeRacksMask == 0x0005u);
+    CHECK(st.playingRacksMask == 0x0001u);
 
     // 3. Keeps s.loading >= 0 -> s.hasContent == true accurate even on cache hit.
     st.tracks[0].loading = 0.25f;
@@ -624,27 +632,129 @@ TEST_CASE("BUG2: fillUiState scales RackBus levelDb/peakDb by GainLaw::gain(volu
     feed.scene = 0;
     feed.pattern = 0;
     feed.playing = true;
-    feed.peak[0][0] = 0.8f;
+    const float postFader0 = 0.8f * dsp::GainLaw::gain(50);
+    feed.rackPeak[0][0] = postFader0;
+    feed.rackGrDb[0] = -2.5f;
+    feed.rackPeak[2][0] = 0.9f;
+    feed.rackGrDb[2] = -6.0f;
+    feed.rackPeak[3][0] = 0.9f;
+    feed.rackGrDb[3] = -4.0f;
 
     gui::UiState st;
     app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
 
-    const float expected0 = 20.0f * std::log10(0.8f * dsp::GainLaw::gain(50));
+    const float expected0 = 20.0f * std::log10(postFader0);
     CHECK(st.racks[0].levelDb == Catch::Approx(expected0).margin(0.01f));
     CHECK(st.racks[0].peakDb == Catch::Approx(expected0).margin(0.01f));
+    CHECK(st.racks[0].grDb == Catch::Approx(-2.5f).margin(0.01f));
     CHECK(st.racks[2].levelDb == Catch::Approx(-120.0f));
     CHECK(st.racks[2].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[2].grDb == Catch::Approx(0.0f));
     CHECK(st.racks[3].levelDb == Catch::Approx(-120.0f));
     CHECK(st.racks[3].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[3].grDb == Catch::Approx(0.0f));
 
-    // Focus/play Rack 2 (muted) and Rack 3 (volume 0): both stay -120 dB despite hot track peak.
+    gui::EngineFeeds feeds;
+    app::supplyFeeds(feeds, feed);
+    feeds.poll(100.0, &st);
+    CHECK(feeds.rack(1).db[0] == Catch::Approx(expected0).margin(0.01f));
+    CHECK(feeds.rackGrDb(1) == Catch::Approx(-2.5f).margin(0.01f));
+
+    // Focus/play Rack 2 (muted) and Rack 3 (volume 0): both stay -120 dB despite hot rackPeak.
     feed.scene = 2;
     app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
     CHECK(st.racks[2].levelDb == Catch::Approx(-120.0f));
     CHECK(st.racks[2].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[2].grDb == Catch::Approx(0.0f));
 
     feed.scene = 3;
     app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
     CHECK(st.racks[3].levelDb == Catch::Approx(-120.0f));
     CHECK(st.racks[3].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[3].grDb == Catch::Approx(0.0f));
+}
+
+TEST_CASE("WF-MR-03: EngineFeeds::rack/rackGrDb via supplyFeeds and MixerScreen Layer 1/2 idle vs hot Rack meters",
+          "[app][multirack][wf03]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    std::vector<float> outL(engine::kBlockFrames, 0.0f);
+    std::vector<float> outR(engine::kBlockFrames, 0.0f);
+    std::array<float*, 2> outPtrs {outL.data(), outR.data()};
+    hal::AudioIO io;
+    io.outputs = outPtrs;
+    io.frames = engine::kBlockFrames;
+    for (int i = 0; i < 8; ++i)
+        engine.process(io);
+
+    edit::CommandBus bus;
+    {
+        auto p = model::newProject();
+        p->scenes[1].bus.mute = true; // Rack 2 muted
+        bus.replaceProject(std::move(p));
+    }
+
+    // 1. Direct supplyFeeds -> EngineFeeds::rack(r) and rackGrDb(r) propagation.
+    engine::UiFeed hotFeed {};
+    hotFeed.rackPeak[0][0] = 0.5f;
+    hotFeed.rackPeak[0][1] = 0.25f;
+    hotFeed.rackGrDb[0] = -4.5f;
+    hotFeed.rackPeak[1][0] = 0.9f;
+    hotFeed.rackGrDb[1] = -8.0f;
+
+    gui::EngineFeeds feeds;
+    gui::UiState st;
+    app::fillUiState(st, bus.project(), &hotFeed, nullptr, nullptr, bus.revision());
+    app::supplyFeeds(feeds, hotFeed);
+    feeds.poll(100.0, &st);
+    CHECK(feeds.rack(1).db[0] == Catch::Approx(20.0f * std::log10(0.5f)).margin(0.01f));
+    CHECK(feeds.rack(1).db[1] == Catch::Approx(20.0f * std::log10(0.25f)).margin(0.01f));
+    CHECK(feeds.rackGrDb(1) == Catch::Approx(-4.5f).margin(0.01f));
+    // Muted Rack 2 stays -120 dB and 0 dB GR in UiState even when engine feed has residual energy.
+    CHECK(st.racks[1].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[1].grDb == Catch::Approx(0.0f));
+
+    // 2. Real GuiHost + MixerScreen in Layer 1 (Racks) and Layer 2 (Tracks): silent feed settles to idle().
+    app::GuiHost gui {bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({1280, 768});
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs));
+    gui.shell().state().mixerLayer = 0;
+    hal::ControlEvent openMixer {};
+    openMixer.kind = hal::ControlEvent::Kind::Press;
+    openMixer.control = hal::Control::ExtMixer;
+    openMixer.value = 127;
+    openMixer.source = hal::kSourceKeyboard;
+    gui.control(openMixer, nowMs);
+    nowMs += 10.0;
+    openMixer.kind = hal::ControlEvent::Kind::Release;
+    openMixer.value = 0;
+    gui.control(openMixer, nowMs);
+    nowMs += 10.0;
+    REQUIRE(gui.frame(surface, nowMs));
+    REQUIRE(gui.shell().current().id == "mixer");
+    REQUIRE(gui.shell().state().mixerLayer == 0);
+
+    nowMs += 350.0;
+    CHECK_FALSE(gui.frame(surface, nowMs));
+    CHECK(gui.idle());
+    const auto drawnL1 = gui.framesDrawn();
+    CHECK_FALSE(gui.frame(surface, nowMs + 20.0));
+    CHECK(gui.framesDrawn() == drawnL1);
+
+    // Toggle to Layer 2 (Tracks) via physical MIXER/HOME key (openMixerOrToggleLayer): also settles to idle().
+    openMixer.control = hal::Control::Home;
+    openMixer.kind = hal::ControlEvent::Kind::Press;
+    openMixer.value = 127;
+    gui.control(openMixer, nowMs);
+    nowMs += 10.0;
+    openMixer.kind = hal::ControlEvent::Kind::Release;
+    openMixer.value = 0;
+    gui.control(openMixer, nowMs);
+    nowMs += 10.0;
+    REQUIRE(gui.shell().state().mixerLayer == 1);
+    CHECK(gui.frame(surface, nowMs));
+    nowMs += 350.0;
+    CHECK_FALSE(gui.frame(surface, nowMs));
+    CHECK(gui.idle());
 }

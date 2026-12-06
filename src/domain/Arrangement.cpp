@@ -145,7 +145,8 @@ bool validRow(const Project& p, int row) noexcept { return row >= 0 && row < row
 double roundTenth(double v) noexcept { return std::round(v * 10.0) / 10.0; }
 bool sameRow(const Section& a, const Section& b) noexcept
 {
-    return a.scene == b.scene && a.pattern == b.pattern && a.repeats == b.repeats && a.bpm == b.bpm;
+    return a.scene == b.scene && a.pattern == b.pattern && a.repeats == b.repeats && a.bpm == b.bpm &&
+           a.rackMask == b.rackMask;
 }
 } // namespace
 
@@ -256,6 +257,17 @@ std::unique_ptr<edit::Command> editField(const Project& p, int row, RowField f, 
         return nullptr;
     static constexpr std::string_view kLabels[] = {"SCENE", "PATTERN", "REPEAT", "BPM"};
     return std::make_unique<SetRow>(row, std::move(s), kLabels[static_cast<std::size_t>(f)], static_cast<int>(f));
+}
+
+std::unique_ptr<edit::Command> editRackMask(const Project& p, int row, std::uint16_t rackMask)
+{
+    if (! validRow(p, row))
+        return nullptr;
+    Section s = p.arrangement.sections[at(row)];
+    if (s.rackMask == rackMask)
+        return nullptr;
+    s.rackMask = rackMask;
+    return std::make_unique<SetRow>(row, std::move(s), "RACK MASK", -1);
 }
 
 std::unique_ptr<edit::Command> deleteRow(const Project& p, int row)

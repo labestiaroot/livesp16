@@ -1,8 +1,13 @@
 #include "gui/screens/mixer/Afs.h"
 
+#include "base/Limits.h"
+#include "gui/core/UiState.h"
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 namespace gui::screens
 {
@@ -17,6 +22,7 @@ constexpr std::string_view kInsertTrack[] = {"MASTER",   "TRACK 1",  "TRACK 2", 
 constexpr std::string_view kInsertOrder[] = {"PRE FX", "POST FX"};
 constexpr std::string_view kProcessor[] = {"EXTERNAL"}; // the analog filter itself (send / return); no digital model
 constexpr std::string_view kSlope[] = {"24 dB", "12 dB"};
+constexpr std::string_view kTargetKind[] = {"MASTER", "RACK", "TRACK"};
 
 int put(char* buf, int n, const char* text) noexcept
 {
@@ -79,11 +85,16 @@ int formatLatency(const void*, float v, char* buf, int n) noexcept
         return put(buf, n, "--");
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld smp", i);
 }
+int formatRackOneBased(const void*, float v, char* buf, int n) noexcept
+{
+    const int r0 = std::clamp(static_cast<int>(std::lround(v)), 0, base::kRacks - 1);
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "R%02d", r0 + 1);
+}
 
 struct Labels
 {
     std::span<const std::string_view> offOn {kOffOn}, insertTrack {kInsertTrack}, insertOrder {kInsertOrder},
-        processor {kProcessor}, slope {kSlope};
+        processor {kProcessor}, slope {kSlope}, targetKind {kTargetKind};
 };
 constexpr Labels kLabels {};
 
@@ -130,7 +141,21 @@ const AfsParam kParams[] = {
     {"afs.lfoAmount", intColumn("LFO AMOUNT", -100, 100, 1, &formatSignedPercent, true), 0, {}},
     {"afs.ping", intColumn("MEASURE LATENCY", 0, 65535, 1, &formatInt), 0, {}},
     {"afs.latency", intColumn("LOOP LATENCY", -1, 4096, 1, &formatLatency), 0, {}},
+    {"afs.targetKind", enumColumn("TARGET KIND", kLabels.targetKind), 0, kTargetKind},
+    {"afs.targetRack", intColumn("TARGET RACK", 0, static_cast<float>(base::kRacks - 1), 1, &formatRackOneBased), 0, {}},
 };
+
+void currentAfsOwner(ScreenHost* host, int& outKind, int& outRack, int& outTrack) noexcept
+{
+    outTrack = std::clamp(static_cast<int>(std::lround(afsValue(host, "afs.insertTrack"))), 0, base::kTracks);
+    outKind = std::clamp(static_cast<int>(std::lround(afsValue(host, "afs.targetKind"))), 0, 2);
+    outRack = std::clamp(static_cast<int>(std::lround(afsValue(host, "afs.targetRack"))), 0, base::kRacks - 1);
+    if (host != nullptr && host->values().spec("afs.targetKind") == nullptr && outTrack > 0)
+    {
+        outKind = 2;
+        outRack = host->state().activeScene();
+    }
+}
 } // namespace
 
 std::span<const AfsParam> afsParams() noexcept
@@ -144,5 +169,101 @@ const AfsParam* afsParam(std::string_view key) noexcept
         if (p.key == key)
             return &p;
     return nullptr;
+}
+
+std::string_view formatAfsTarget(int targetKind, int targetRack, int insertTrack1Based, char* buf, int size) noexcept
+{
+    if (buf == nullptr || size <= 0)
+        return {};
+    const int kind = std::clamp(targetKind, 0, 2);
+    const int r1 = std::clamp(targetRack, 0, base::kRacks - 1) + 1;
+    const int t1 = std::clamp(insertTrack1Based, 0, base::kTracks);
+    int n = 0;
+    if (kind == 1)
+        n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d", r1);
+    else if (kind == 2 && t1 >= 1)
+        n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d>T%02d", r1, t1);
+    else if (kind == 2)
+        n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d", r1);
+    else
+        n = std::snprintf(buf, static_cast<std::size_t>(size), "Master");
+    return n > 0 ? std::string_view(buf, static_cast<std::size_t>(std::min(n, size - 1))) : std::string_view {};
+}
+
+std::string_view formatAfsOwner(ScreenHost* host, char* buf, int size) noexcept
+{
+    int kind = 0, rack = 0, track = 0;
+    currentAfsOwner(host, kind, rack, track);
+    return formatAfsTarget(kind, rack, track, buf, size);
+}
+
+bool afsOwnerDiffers(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based) noexcept
+{
+    if (host == nullptr || afsValue(host, "afs.active") < 0.5f)
+        return false;
+    int curKind = 0, curRack = 0, curTrack = 0;
+    currentAfsOwner(host, curKind, curRack, curTrack);
+    const int kind = std::clamp(targetKind, 0, 2);
+    const int rack = std::clamp(targetRack, 0, base::kRacks - 1);
+    const int track = kind == 2 ? std::clamp(insertTrack1Based, 1, base::kTracks) : 0;
+    if (curKind != kind)
+        return true;
+    if (kind == 0)
+        return false;
+    if (curRack != rack)
+        return true;
+    return kind == 2 && curTrack != track;
+}
+
+void applyAfsOwner(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based)
+{
+    if (host == nullptr)
+        return;
+    const int kind = std::clamp(targetKind, 0, 2);
+    const int rack = std::clamp(targetRack, 0, base::kRacks - 1);
+    const int track = kind == 2 ? std::clamp(insertTrack1Based, 1, base::kTracks) : 0;
+    if (host->values().spec("afs.insertTrack") != nullptr)
+        host->values().set("afs.insertTrack", 0, static_cast<float>(track));
+    if (host->values().spec("afs.targetRack") != nullptr)
+        host->values().set("afs.targetRack", 0, static_cast<float>(rack));
+    if (host->values().spec("afs.targetKind") != nullptr)
+        host->values().set("afs.targetKind", 0, static_cast<float>(kind));
+    if (host->values().spec("afs.active") != nullptr)
+        host->values().set("afs.active", 0, 1.0f);
+    if (host->values().spec("afs.targetKind") == nullptr)
+        host->command({"afs.moveOwner", kind, rack, track});
+}
+
+void confirmMoveAfsOwner(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based,
+                         std::function<void()> onMoved)
+{
+    if (host == nullptr)
+        return;
+    if (! afsOwnerDiffers(host, targetKind, targetRack, insertTrack1Based))
+    {
+        applyAfsOwner(host, targetKind, targetRack, insertTrack1Based);
+        if (onMoved)
+            onMoved();
+        return;
+    }
+    char curBuf[24], nextBuf[24];
+    const auto curOwner = formatAfsOwner(host, curBuf, sizeof curBuf);
+    const auto nextOwner = formatAfsTarget(targetKind, targetRack, insertTrack1Based, nextBuf, sizeof nextBuf);
+    MessageRequest req;
+    req.icon = glyph::Kind::Caution;
+    req.title = "Prophet-6 AFS in use";
+    req.lines = {"Prophet-6 in use by " + std::string(curOwner) + " \xE2\x80\x94 move to " + std::string(nextOwner) + "?"};
+    req.buttons = {{"Cancel", ButtonStyle::Plain}, {"Move Here", ButtonStyle::Primary}};
+    req.defaultButton = 0;
+    req.onResult = [host, targetKind, targetRack, insertTrack1Based, cb = std::move(onMoved)](int button)
+    {
+        if (button == 1)
+        {
+            applyAfsOwner(host, targetKind, targetRack, insertTrack1Based);
+            if (cb)
+                cb();
+        }
+    };
+    host->showMessage(std::move(req));
 }
 } // namespace gui::screens

@@ -49,6 +49,7 @@ std::unique_ptr<edit::Command> appendRow(const model::Project&, model::Section);
 std::unique_ptr<edit::Command> editRow(const model::Project&, int row, model::Section);
 // A knob turned on row `row`: consecutive turns of one row's field merge into one undo step (EDT-U2).
 std::unique_ptr<edit::Command> editField(const model::Project&, int row, RowField, double value);
+std::unique_ptr<edit::Command> editRackMask(const model::Project&, int row, std::uint16_t rackMask);
 std::unique_ptr<edit::Command> deleteRow(const model::Project&, int row);
 std::unique_ptr<edit::Command> moveRow(const model::Project&, int from, int to);
 std::unique_ptr<edit::Command> duplicateRow(const model::Project&, int row); // the copy goes right after it

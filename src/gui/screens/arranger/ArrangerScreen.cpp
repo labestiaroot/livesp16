@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -43,6 +44,15 @@ constexpr DataColumn kColumns[] = {{0, 80, "NO.", {}},          {80, 152, "POSIT
                                    {232, 152, "LENGTH", "BAR.STEP"}, {384, 136, "SCENE", {}},
                                    {520, 136, "PATTERN", {}},   {656, 136, "REPEAT", {}},
                                    {792, 144, "BPM", {}}};
+constexpr bool checkArrangerColumnsOnGrid() noexcept
+{
+    for (const auto& c : kColumns)
+        if (! L::onGrid(c.x) || ! L::onGrid(c.w))
+            return false;
+    return L::onGrid(RectF {224, L::contentTop, 936, L::contentH}) &&
+           L::insideTemplate(BodyTemplate::RailContentMeter, RectF {224, L::contentTop, 936, L::contentH});
+}
+static_assert(checkArrangerColumnsOnGrid(), "Arranger columns must lie on 4 lpx grid");
 constexpr double kFollowAfterMs = 4000; // UID-583
 constexpr int kRailPlay = 0, kRailCopy = 1, kRailPaste = 2, kRailDelete = 3;
 constexpr int kMaxRepeats = 99;
@@ -70,6 +80,11 @@ int formatInt(const void*, float v, char* buf, int n) noexcept
 {
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", std::lround(v));
 }
+int formatRowRackMask(const void*, float v, char* buf, int n) noexcept
+{
+    const auto mask = static_cast<std::uint16_t>(std::clamp(std::lround(v), 0L, 65535L));
+    return static_cast<int>(formatRackMask(mask, buf, n).size());
+}
 constexpr ColumnSpec column(std::string_view label, ColumnSpec::Kind kind, float lo, float hi, float coarse,
                             float fine, int (*format)(const void*, float, char*, int) noexcept) noexcept
 {
@@ -94,6 +109,7 @@ const RowColumn kRowColumns[] = {
     {"arrangement.row.pattern", column("PATTERN", ColumnSpec::Kind::Integer, 0, 15, 1, 1, &formatOneBased), 0},
     {"arrangement.row.repeat", column("REPEAT", ColumnSpec::Kind::Integer, 1, 99, 1, 1, &formatInt), 1},
     {"arrangement.row.bpm", column("BPM", ColumnSpec::Kind::Continuous, 0, 300, 1, 0.1f, &formatRowBpm), 0},
+    {"arrangement.row.rackMask", column("RACKS", ColumnSpec::Kind::Integer, 0, 65535, 1, 1, &formatRowRackMask), 0},
 };
 
 int& rememberedFocus()
@@ -158,10 +174,29 @@ public:
             DataTable::cell(dl, m, pal, rr, 1, t[1].view(), 0, strong);
             t[2].format("%03d.%02d", static_cast<int>(len / 16), static_cast<int>(len % 16));
             DataTable::cell(dl, m, pal, rr, 2, t[2].view(), 0, strong);
-            const auto colour = theme::sceneColour((sec.scene & kLast) + 1);
-            dl.fill({rr.x + 418, rr.y + 12, 20, 20}, colour, tk::radiusXs);
-            t[3].format("%02d", (sec.scene & kLast) + 1);
-            DataTable::cell(dl, m, pal, rr, 3, t[3].view(), 0, strong, 76, Align::Left);
+            const auto singleColIdx = [&]() -> int {
+                if (sec.rackMask != 0 && std::popcount(sec.rackMask) == 1)
+                    return std::countr_zero(sec.rackMask) & kLast;
+                return sec.scene & kLast;
+            }();
+            const auto colour = theme::sceneColour(singleColIdx + 1);
+            if (sec.rackMask == 0 && sec.scene < 0)
+            {
+                t[3].set("--");
+                DataTable::cell(dl, m, pal, rr, 3, t[3].view(), pal.text2, strong);
+            }
+            else if (sec.rackMask == 0 || std::popcount(sec.rackMask) == 1)
+            {
+                dl.fill({rr.x + 418, rr.y + 12, 20, 20}, colour, tk::radiusXs);
+                t[3].format("%02d", singleColIdx + 1);
+                DataTable::cell(dl, m, pal, rr, 3, t[3].view(), 0, strong, 76, Align::Left);
+            }
+            else
+            {
+                char maskBuf[20];
+                t[3].set(formatRackMask(sec.rackMask, maskBuf, sizeof maskBuf));
+                DataTable::cell(dl, m, pal, rr, 3, t[3].view(), pal.accent, strong);
+            }
             dl.fill({rr.x + 558, rr.y + 19, 6, 6}, colour, 3);
             t[4].format("%02d", (sec.pattern & kLast) + 1);
             DataTable::cell(dl, m, pal, rr, 4, t[4].view(), 0, strong, 4);
@@ -508,12 +543,59 @@ private:
         if (e.value != touch::kDown)
             return true;
         const auto m = model(ctx.nowMs);
-        const int r = DataTable::rowAt(m, touch::x(e), touch::y(e));
+        const float tx = touch::x(e), ty = touch::y(e);
+        const int r = DataTable::rowAt(m, tx, ty);
         if (r < 0)
             return false;
+        const bool alreadyFocused = (r == focus_);
         focus_ = r; // a tap focuses the row (one level only)
         moved(ctx.nowMs);
+        if (alreadyFocused && r < rowCount())
+        {
+            const float col3X0 = m.panel.x + kColumns[3].x;
+            const float col3X1 = col3X0 + kColumns[3].w;
+            if (tx >= col3X0 && tx < col3X1)
+                editRackMaskPopup(r);
+        }
         return true;
+    }
+    void editRackMaskPopup(int row)
+    {
+        if (host_ == nullptr || row < 0 || row >= rowCount())
+            return;
+        const auto& sec = rows()[static_cast<std::size_t>(row)];
+        const std::uint16_t curMask =
+            sec.rackMask != 0 ? sec.rackMask : static_cast<std::uint16_t>(1u << (sec.scene & kLast));
+        ListRequest req;
+        req.title = "ROW RACKS";
+        req.items.push_back({"ALL RACKS", sec.rackMask == 0xFFFFu ? "ON" : "", {}, -1});
+        req.items.push_back({"SINGLE SCENE", sec.rackMask == 0 ? "ON" : "", {}, -2});
+        req.chips.push_back({});
+        req.chips.push_back({});
+        static constexpr std::array<std::string_view, base::kRacks> kRackLabels {
+            "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08",
+            "R09", "R10", "R11", "R12", "R13", "R14", "R15", "R16"};
+        for (int r = 0; r < base::kRacks; ++r)
+        {
+            const bool on = ((curMask >> r) & 1u) != 0;
+            req.items.push_back({kRackLabels[static_cast<std::size_t>(r)], on ? "ON" : "OFF", {}, r});
+            req.chips.push_back({r + 1, r + 1, ! on, ! on});
+        }
+        req.current = 0;
+        req.onChoose = [this, row, curMask](int, const ListItem& it)
+        {
+            if (host_ == nullptr)
+                return;
+            std::uint16_t nextMask = curMask;
+            if (it.value == -1)
+                nextMask = 0xFFFFu;
+            else if (it.value == -2)
+                nextMask = 0u;
+            else if (it.value >= 0 && it.value < base::kRacks)
+                nextMask = static_cast<std::uint16_t>(curMask ^ (std::uint16_t {1} << it.value));
+            host_->command({"arranger.setRackMask", row, static_cast<int>(nextMask)});
+        };
+        host_->showList(std::move(req));
     }
 
     struct RowStrip
@@ -555,6 +637,34 @@ float arrangerDefault(std::string_view key) noexcept
         if (c.key == key)
             return c.defaultValue;
     return 0;
+}
+std::string_view formatRackMask(std::uint16_t mask, char* buf, int size) noexcept
+{
+    if (buf == nullptr || size <= 0)
+        return {};
+    int n = 0;
+    const int pop = std::popcount(mask);
+    if (pop == 0)
+        n = std::snprintf(buf, static_cast<std::size_t>(size), "--");
+    else if (mask == 0xFFFFu)
+        n = std::snprintf(buf, static_cast<std::size_t>(size), "ALL");
+    else
+    {
+        std::array<int, 3> first {};
+        int found = 0;
+        for (int r = 0; r < base::kRacks && found < 3; ++r)
+            if (((mask >> r) & 1u) != 0)
+                first[static_cast<std::size_t>(found++)] = r + 1;
+        if (pop == 1)
+            n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d", first[0]);
+        else if (pop == 2)
+            n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d+R%02d", first[0], first[1]);
+        else if (pop == 3)
+            n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d+R%02d+R%02d", first[0], first[1], first[2]);
+        else
+            n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d+R%02d+%d", first[0], first[1], pop - 2);
+    }
+    return n > 0 ? std::string_view(buf, static_cast<std::size_t>(std::min(n, size - 1))) : std::string_view {};
 }
 
 void registerArranger(ScreenRegistry& screens, BodyRegistry& bodies)

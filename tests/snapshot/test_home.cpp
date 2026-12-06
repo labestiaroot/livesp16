@@ -592,52 +592,51 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
     settle();
     const auto baseline = snapshot::render(dl, 1280, 768);
 
-    // State 0 (Global, focusedScene == -1): Selector turn cycles scene.selectGlobal with 0 <-> 15 wrap,
-    // highlights the cursored tile in the bottom 1x16 Scenes Strip, and does NOT enter State 1 or track.menu.
+    // State 0 (Global, focusedScene == -1): Selector turn moves the global Scene cursor locally with 0 <-> 15 wrap
+    // in the bottom 1x16 Scenes Strip, emitting ZERO commands to Engine (M-MR-08 / WF-MR-04), and does NOT enter State 1 or track.menu.
     turnSelector(1);
     CHECK(shell.current().id == "home");
     CHECK(shell.state().focusedScene == -1);
-    REQUIRE(sent.size() == 1);
-    CHECK(sent.back() == "scene.selectGlobal 1 0 0");
+    REQUIRE(sent.empty());
     settle();
     const auto imgCursor1 = snapshot::render(dl, 1280, 768);
     const auto diff1 = snapshot::compare(baseline, imgCursor1, "home-global-cursor-1");
     CHECK(diff1.differing > 0);
     CHECK(diff1.y0 >= 555);
     CHECK(diff1.y1 <= 634);
-    CHECK(diff1.x0 >= static_cast<int>(L::sceneV2SceneRect(2).x) - 1);
+    CHECK(diff1.x0 >= static_cast<int>(L::sceneV2SceneRect(1).x) - 1);
     CHECK(diff1.x1 <= static_cast<int>(L::sceneV2SceneRect(2).x + L::sceneV2SceneRect(2).w) + 1);
 
     turnSelector(-2); // wraps 1 -> 0 -> 15
     CHECK(shell.current().id == "home");
     CHECK(shell.state().focusedScene == -1);
-    REQUIRE(sent.size() == 2);
-    CHECK(sent.back() == "scene.selectGlobal 15 0 0");
+    REQUIRE(sent.empty());
     settle();
     const auto imgCursor15 = snapshot::render(dl, 1280, 768);
     const auto diff15 = snapshot::compare(baseline, imgCursor15, "home-global-cursor-15");
     CHECK(diff15.differing > 0);
     CHECK(diff15.y0 >= 555);
     CHECK(diff15.y1 <= 634);
-    CHECK(diff15.x0 >= static_cast<int>(L::sceneV2SceneRect(16).x) - 1);
+    CHECK(diff15.x0 >= static_cast<int>(L::sceneV2SceneRect(1).x) - 1);
     CHECK(diff15.x1 <= static_cast<int>(L::sceneV2SceneRect(16).x + L::sceneV2SceneRect(16).w) + 1);
     CHECK(snapshot::compare(imgCursor1, imgCursor15, "home-global-cursor-1-vs-15").differing > 0);
 
     turnSelector(1); // wraps 15 -> 0
     CHECK(shell.state().focusedScene == -1);
-    REQUIRE(sent.size() == 3);
-    CHECK(sent.back() == "scene.selectGlobal 0 0 0");
+    REQUIRE(sent.empty());
+    settle();
+    const auto imgWrapped0 = snapshot::render(dl, 1280, 768);
+    CHECK(snapshot::compare(baseline, imgWrapped0, "home-global-wrap-0").differing == 0);
 
     turnSelector(3); // cursor at Scene 4 (index 3)
     CHECK(shell.state().focusedScene == -1);
-    REQUIRE(sent.size() == 4);
-    CHECK(sent.back() == "scene.selectGlobal 3 0 0");
+    REQUIRE(sent.empty());
 
     // SelectorPush in State 0 enters State 1 (focusedScene == target, scene.focus) without opening track.menu.
     pushSelector();
     CHECK(shell.current().id == "home");
     CHECK(shell.state().focusedScene == 3);
-    REQUIRE(sent.size() == 5);
+    REQUIRE(sent.size() == 1);
     CHECK(sent.back() == "scene.focus 3 0 0");
     settle();
 
