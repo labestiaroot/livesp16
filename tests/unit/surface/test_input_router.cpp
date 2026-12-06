@@ -188,7 +188,11 @@ struct Rig
                 out.push_back(n.track);
         return out;
     }
-    const model::Track& track(int t) const { return bus.project().scenes[0].tracks[static_cast<std::size_t>(t)]; }
+    const model::Track& track(int s, int t) const
+    {
+        return bus.project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
+    }
+    const model::Track& track(int t) const { return track(0, t); }
 };
 } // namespace
 
@@ -403,7 +407,9 @@ TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches sc
 
     // Bare PATTERN + PAD 6 (without SHIFT) MUST NOT clear triggers; it opens SEQ for Scene 5 on release and silences pads.
     r.perf.setStepTrigger(0, 3, 5, 0, true);
+    r.perf.setStepTrigger(5, 3, 5, 0, true);
     REQUIRE(r.perf.stepTrig(0, 3, 5, 0) == 1);
+    REQUIRE(r.perf.stepTrig(5, 3, 5, 0) == 1);
     r.press(Control::Pattern);
     r.tap(Control::Pad6);
     r.release(Control::Pattern);
@@ -411,13 +417,14 @@ TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches sc
     CHECK(r.shell.openedSeqScenes == std::vector<int> {5});
     CHECK(r.playedTracks().empty());
 
-    // SHIFT + PATTERN + PAD 6 clears triggers cleanly without triggering pad audio.
+    // SHIFT + PATTERN + PAD 6 clears triggers on focused Scene 5 cleanly without touching Scene 0 or triggering pad audio.
     r.press(Control::Shift);
     r.press(Control::Pattern);
     r.tap(Control::Pad6);
     r.release(Control::Pattern);
     r.release(Control::Shift);
-    CHECK(r.perf.stepTrig(0, 3, 5, 0) == 0);
+    CHECK(r.perf.stepTrig(5, 3, 5, 0) == 0);
+    CHECK(r.perf.stepTrig(0, 3, 5, 0) == 1);
     CHECK(r.router.steps().mode() == surface::KeyMode::Off);
     CHECK(r.playedTracks().empty());
 }
@@ -1078,13 +1085,14 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>> {{1, 7}});
     CHECK(r.shell.inTrack);
 
-    // PadMode::Mute in SceneView mutes without entering TrackView.
+    // PadMode::Mute in SceneView mutes focused Scene 1 without muting Scene 0 or entering TrackView.
     r.shell.inTrack = false;
     r.shell.inScene = true;
     r.shell.focusSceneIdx = 1;
     r.tap(Control::PadModeMute);
     r.tap(Control::Pad4);
-    CHECK(r.track(3).mute);
+    CHECK(r.track(1, 3).mute);
+    CHECK_FALSE(r.track(0, 3).mute);
     CHECK(r.shell.inScene);
     CHECK(r.shell.openedTrackViews.size() == 1);
     r.tap(Control::PadModeMute);
@@ -1104,4 +1112,130 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     // 6. Clean Tap HOME (without SHIFT) invokes openMixerOrToggleLayer().
     r.tap(Control::Home);
     CHECK(r.shell.mixerToggles == 1);
+}
+
+TEST_CASE("BUG1+A1: Scene N focused while Scene J playing routes PadModes, StepKeys, and ClearTriggers to Scene N",
+          "[surface][bug1][a1]")
+{
+    Rig r;
+    // Engine/Performer playing Scene J = 0 while Shell focuses Scene N = 3.
+    REQUIRE(r.perf.currentScene() == 0);
+    r.shell.inScene = true;
+    r.shell.focusSceneIdx = 3;
+
+    // 1. PadModes: PadMode::Mute toggleMute, Mute+Pad toggleSolo, Shift+Mute+Pad muteOthers edit Scene 3 only.
+    r.tap(Control::PadModeMute);
+    r.tap(Control::Pad4); // toggleMute(3, 3)
+    CHECK(r.track(3, 3).mute);
+    CHECK_FALSE(r.track(0, 3).mute);
+    r.tap(Control::PadModeMute);
+
+    r.press(Control::PadModeMute);
+    r.tap(Control::Pad5); // toggleSolo(3, 4)
+    r.release(Control::PadModeMute);
+    CHECK(r.track(3, 4).solo);
+    CHECK_FALSE(r.track(0, 4).solo);
+
+    r.press(Control::Shift);
+    r.press(Control::PadModeMute);
+    r.tap(Control::Pad2); // muteOthers(3, 1)
+    r.release(Control::PadModeMute);
+    r.release(Control::Shift);
+    CHECK_FALSE(r.track(3, 1).mute);
+    CHECK(r.track(3, 0).mute);
+    CHECK(r.track(3, 2).mute);
+    for (int t = 0; t < base::kTracks; ++t)
+        CHECK_FALSE(r.track(0, t).mute);
+
+    // 2. PadModes::Slice queries & step toggling use focused Scene 3's slice count and pattern, leaving Scene 0 untouched.
+    r.shell.inScene = false;
+    r.shell.inTrack = true;
+    r.shell.selected = 0;
+    REQUIRE(domain::slice::setCount(r.bus, 0, 0, 2)); // Scene 0 Track 0 has only 2 slices
+    REQUIRE(domain::slice::setCount(r.bus, 3, 0, 8)); // Scene 3 Track 0 has 8 slices
+    r.tap(Control::PadModeSlice);
+    REQUIRE(r.router.pads().mode() == PadMode::Slice);
+    r.tap(Control::Pad6); // slice 5 (valid in Scene 3, out-of-range in Scene 0)
+    CHECK(r.router.pads().selectedSlice() == 5);
+    CHECK(r.router.pads().activeSlice() == 5);
+    r.tap(Control::Step3);
+    CHECK(r.perf.stepTrig(3, 0, 0, 2) == 1);
+    CHECK(r.perf.stepSlice(3, 0, 0, 2) == 5);
+    CHECK(r.perf.stepTrig(0, 0, 0, 2) == 0);
+    CHECK(r.perf.stepSlice(0, 0, 0, 2) == -1);
+    r.tap(Control::PadModeSlice);
+
+    // 3. StepKeys in KeyMode::Off toggles Scene 3 triggers only, and SHIFT+PATTERN sets Scene 3 pattern length.
+    r.shell.selected = 1;
+    r.tap(Control::Step7);
+    CHECK(r.perf.stepTrig(3, 0, 1, 6) == 1);
+    CHECK(r.perf.stepTrig(0, 0, 1, 6) == 0);
+
+    r.press(Control::Shift);
+    r.tap(Control::Pattern);
+    r.release(Control::Shift);
+    REQUIRE(r.router.steps().mode() == surface::KeyMode::Length);
+    r.tap(Control::Bar2);
+    CHECK(r.perf.patternLength(3, 0) == 32);
+    CHECK(r.perf.patternLength(0, 0) == 16);
+    r.tap(Control::Pattern);
+
+    // 4. InputRouter SHIFT+PATTERN+PAD ClearTriggers clears Scene 3 and leaves Scene 0 untouched.
+    r.perf.setStepTrigger(0, 0, 4, 1, true);
+    r.perf.setStepTrigger(3, 0, 4, 1, true);
+    r.press(Control::Shift);
+    r.press(Control::Pattern);
+    r.tap(Control::Pad5);
+    r.release(Control::Pattern);
+    r.release(Control::Shift);
+    CHECK(r.perf.stepTrig(3, 0, 4, 1) == 0);
+    CHECK(r.perf.stepTrig(0, 0, 4, 1) == 1);
+}
+
+TEST_CASE("A4: STEP down -> SCENE down -> STEP up clears heldMask and lastHeldStep without toggling on SCENE release",
+          "[surface][steps][a4]")
+{
+    Rig r;
+    r.shell.selected = 0;
+
+    // Empty step: press sets trig=1; SCENE down + STEP up releases held state cleanly; SCENE release does not toggle.
+    r.press(Control::Step4);
+    REQUIRE(r.perf.stepTrig(0, 0, 0, 3) == 1);
+    CHECK(r.router.steps().heldMask() == (1u << 3));
+    CHECK(r.router.steps().heldStep() == 4);
+
+    r.press(Control::Scene);
+    r.release(Control::Step4);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.router.steps().heldStep() == 0);
+    r.release(Control::Scene);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.router.steps().heldStep() == 0);
+    CHECK(r.perf.stepTrig(0, 0, 0, 3) == 1);
+
+    // Already-populated step: STEP down -> SCENE down -> STEP up -> SCENE up does not leave stuck hold or toggle off.
+    r.press(Control::Step4);
+    CHECK(r.router.steps().heldMask() == (1u << 3));
+    CHECK(r.router.steps().heldStep() == 4);
+    r.press(Control::Scene);
+    r.release(Control::Step4);
+    CHECK(r.router.steps().heldMask() == 0);
+    CHECK(r.router.steps().heldStep() == 0);
+    r.release(Control::Scene);
+    CHECK(r.perf.stepTrig(0, 0, 0, 3) == 1);
+}
+
+TEST_CASE("B2: short UsbStop tap neither forwards UsbStop to ShellPort nor triggers safeEject",
+          "[surface][usbstop][b2]")
+{
+    Rig r;
+    r.press(Control::UsbStop);
+    r.now += 500.0;
+    r.router.frame(r.now);
+    r.release(Control::UsbStop);
+    r.now += 2000.0;
+    r.router.frame(r.now);
+
+    CHECK(r.shell.ejects == 0);
+    CHECK_FALSE(r.shell.forwardedControl(Control::UsbStop));
 }
