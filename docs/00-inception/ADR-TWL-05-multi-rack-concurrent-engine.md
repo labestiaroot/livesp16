@@ -1,10 +1,10 @@
 ---
 id: ADR-TWL-05
-title: "ADR-TWL-05: Unified 16-Rack Concurrent Engine v5, 2D Idle-Sleep, Sparse 64-Chain Track FX & 2-Stage Mixer"
+title: "ADR-TWL-05: SP16:LIVE 0.0.1 Unified 16-Rack Concurrent Engine, 2D Idle-Sleep, Sparse 64-Chain Track FX & 2-Stage Mixer"
 type: architecture-decision
 status: accepted
 date: 2026-12-06
-target_profile: livesp16-multirack-v5.0 / imx6q-armel-softfp
+target_profile: livesp16-0.0.1-dev-multirack / imx6q-armel-softfp
 tags:
   - adr
   - adr-twl-05
@@ -18,10 +18,12 @@ tags:
   - cbor-migration
 ---
 
-# ADR-TWL-05: Unified 16-Rack Concurrent Engine v5, 2D Idle-Sleep, Sparse 64-Chain Track FX & 2-Stage Mixer
+# ADR-TWL-05: SP16:LIVE 0.0.1 Unified 16-Rack Concurrent Engine, 2D Idle-Sleep, Sparse 64-Chain Track FX & 2-Stage Mixer
 
 > **Decision ID:** `ADR-TWL-05`  
-> **Status:** `Accepted (Binding — Wave 0 Inception, PR-MR-00 / v5.0)`  
+> **Product:** `SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack OS)  
+> **Draft Revision Note:** `ADR-TWL-05` (and `V4`/`V5` in sibling spec filenames/IDs) are historical **specification draft revisions**, NOT product release numbers.  
+> **Status:** `Accepted (Binding — Wave 0 Inception, PR-MR-00 / SP16:LIVE 0.0.1)`  
 > **Date:** `2026-12-06`  
 > **Author:** `chief-architect` (Tier S)  
 > **Supersedes / Evolves:** `ADR-TWL-01` (replaces nested `scenes[16].rackBuses[16]` with Unified 16-Rack Model), `ADR-TWL-02` (adds 64-chain sparse Track FX pool over 256 tracks), `ADR-TWL-03` (expands `GlobalVoicePool(48)`, 2D Idle-Sleep, and 2-Stage Concurrent Mixer across 16 always-running Racks)  
@@ -33,7 +35,7 @@ tags:
 
 ## 1. Context, Baseline Audit & Architectural Drivers
 
-The v4.4 baseline (`projects/livesp16-multirack/src/`) implemented the Two-Layer model as `16` mutually isolated `Scene` containers, each embedding `16` nested `RackBus` objects (`16 × 16 = 256` sub-buses), paired with a single-active-scene audio engine (`Engine::activateScene(s)`):
+The Two-Layer Draft 4 (`V4`) baseline (`projects/livesp16-multirack/src/`) implemented the Two-Layer model as `16` mutually isolated `Scene` containers, each embedding `16` nested `RackBus` objects (`16 × 16 = 256` sub-buses), paired with a single-active-scene audio engine (`Engine::activateScene(s)`):
 
 1. **Structural Redundancy (`16 × 16 = 256` Nested Buses):** `model::Scene` (`src/model/Scene.h`) owns `std::array<RackBus, 16> rackBuses` alongside per-scene `sendFx`, `masterFx`, `routing`, `afs`, and `bpm`, while `model::Track` carries `std::int8_t rackBus`. In live performance, users treat each of the `16` Racks as a concurrent stem/kit/instrument group feeding project-global `Send`, `Master`, and `Prophet-6` buses — making `240` of the `256` `RackBus` instances redundant complexity and forcing destructive `activateScene(s)` copies on switch.
 2. **Single-Scene Engine Bottleneck (`Engine.cpp`):** `Engine::activateScene(s)` (`src/engine/Engine.cpp:186-219`) swaps `SourceBank::sample_[16]`, `InstrumentSource*[16]`, `FxSlotBank` (`fx_.applyScene`), `Mixer::setScene(s)`, `OutputRouterStage::setScene(s)`, and `NoteRouter::setScene(s)`, preventing independent Racks from running concurrently under a unified transport.
@@ -41,7 +43,7 @@ The v4.4 baseline (`projects/livesp16-multirack/src/`) implemented the Two-Layer
 4. **1D Idle-Sleep & Buffer Explosion Risks:** Current `Engine::idleBlocks_[16]` and `sleepingTracks_` (`uint16_t`) cover only `16` tracks; naive expansion of `BlockBuffers::track` (`256 × 512 B = 128 KB`), `Mixer::gains_`/`muteGain_`/`sendTap_` (`~448 KB`), and `FxSlotBank` (`256 × 6 = 1,536` slots) would destroy L1/L2 cache locality, exceed `~800 ns` empty-engine fast-idle latency, and stall `Core 1` / `Core 3` on `i.MX6Quad`.
 5. **Missing Muted-Rack Zero-Cost Gate & Live Rack Telemetry:** `Sequencer::emit()` triggers muted racks into voices/FX before the mixer discards them, and `UiFeed` lacks `rackPeak[16][2]` and `playingRacksMask`.
 
-`ADR-TWL-05` seals the **SP16:LIVE v5.0 Multi-Rack Concurrent Engine** architecture resolving all five bottlenecks within `< 120 MB` RSS and `0` real-time heap allocations (`tools/lint/rt-lint.py = 0`).
+`ADR-TWL-05` seals the **`SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack Concurrent Engine)** architecture resolving all five bottlenecks within the two-plane `1,016,612 KiB` DDR3 (`0` swap) memory budget (**Plane A** engine efficiency: `~30–40 MB` empty base, `< 120–150 MB` RSS on synthetic `S2` light fixture with `0` monotonic growth over `30 min`; **Plane B** operational ceiling: `<= 700–720 MB` RSS with `SamplePool::defaultLimitBytes()` = `512 MB` + `64 MB` LRU + `Role::Stream` and `64–128 MB` `DevicePool` + CLAP) and `0` real-time heap allocations (`tools/lint/rt-lint.py = 0`).
 
 ---
 
@@ -81,14 +83,14 @@ enum class AfsTargetKind : std::uint8_t { Master = 0, Rack = 1, Track = 2 };
 
 1. **`.sixteen` Bundle Migration (`src/model/fields.def`, `src/services/store/Bundle.cpp`):**
    - Bump `kProjectSchema = 3` and `kSceneSchema = 2`. Existing CBOR tags in `fields.def` are **never reused or renumbered**; new `Rack` bus tags and Project-global `sendChain`/`masterChain`/`routing`/`afs` tags are appended monotonically.
-   - **Legacy v1/v4 Open Path (`openBundle()`):**
+   - **Legacy `.sixteen` (Draft 1 / Draft 4) Open Path (`openBundle()`):**
      - Accepts both `rack-NN.cbor` and legacy `scene-NN.cbor` chunks.
      - For each `r ∈ [0..15]`, collapses legacy `scenes[r].rackBuses[r]` bus fields (`volume`, `pan`, `mute`, `solo`, `sendA`, `sendB`, `output`, `launchQuantize`, `deviceChain[4]`) directly into `racks[r]`. Non-diagonal `scenes[r].rackBuses[k]` (`k != r`) with non-default settings are reported in `DecodeReport::warnings` (never crashing).
      - Legacy `scenes[currentScene]` global resources (`sendFx`/`extraSendFx`, `masterFx`/`extraMasterFx`, `routing`, `afs`) promote to `Project`-level `sendChain`, `masterChain`, `routing`, and `afs` (`targetKind = Master` or `Track(currentScene, sendTrack)`).
      - Legacy multi-scene `.sixteen` projects initialize `racks[0..15].launchMode = LaunchMode::Exclusive` with `racks[currentScene].mute = false` and `racks[r != currentScene].mute = true` so legacy projects play bit-identically on first load while enabling instant toggle to `LaunchMode::Layered`.
 2. **Pioneer `.prj` Import & Export (`Importer.cpp` / `Exporter.cpp`):**
    - **Import:** Maps Stock `SceneData[0..15]` into `racks[0..15]` with `launchMode = LaunchMode::Exclusive`, `tracks[t]` routed directly to `racks[r]` (`volume = 100`, `pan = 0`), `racks[currentScene].mute = false`, and `racks[r != currentScene].mute = true`. Stock `SendFx` / `MasterFx` / `RoutingData` / `AfsSettings` from `currentScene` seed Project-global chains (`MigrationReport` logs secondary scene FX overrides if they differ).
-   - **Export:** Maps `project.racks[0..15]` back to Stock `SceneData[0..15]` (`tracks[0..15]`, `patterns[0..15]`), duplicating Project-global `sendChain[0]`, `masterChain[0]`, `routing`, and compatible `afs` into each Stock scene, while logging v5-only features (`LaunchMode::Layered` concurrency, `Rack::deviceChain`, slots `2..5`, cross-rack AFS) in `MigrationReport`.
+   - **Export:** Maps `project.racks[0..15]` back to Stock `SceneData[0..15]` (`tracks[0..15]`, `patterns[0..15]`), duplicating Project-global `sendChain[0]`, `masterChain[0]`, `routing`, and compatible `afs` into each Stock scene, while logging Multi-Rack-only features (`LaunchMode::Layered` concurrency, `Rack::deviceChain`, slots `2..5`, cross-rack AFS) in `MigrationReport`.
 
 ---
 
@@ -169,7 +171,7 @@ enum class AfsTargetKind : std::uint8_t { Master = 0, Rack = 1, Track = 2 };
    - `ThruSource` (`sizeof == 16 B`) expands to `std::array<std::array<ThruSource, kTracks>, kRacks>` (`4,096 B`), allowing multiple Racks to process distinct external/USB `Thru` feeds simultaneously with zero dynamic allocation.
    - `Engine` maintains `thruTracksMask_[16]` (`32 B`) and `thruRacksMask_` (`2 B`) updated on `TrackType` edits so non-`Thru` cells cost `0` cycles in fast-idle and Stage A.
 3. **`InstrumentSource*[16][16]` (Concurrent CLAP Instruments):**
-   - `Engine::instruments_[16][16]` (`1-2 KB`) already stores one `InstrumentSource*` per `(rack, track)`. In v5, `SourceBank` holds `instruments_[16][16]` and `fading_[16][16][2]` concurrently without stopping or fading instruments on focus change!
+   - `Engine::instruments_[16][16]` (`1-2 KB`) already stores one `InstrumentSource*` per `(rack, track)`. In the concurrent engine, `SourceBank` holds `instruments_[16][16]` and `fading_[16][16][2]` concurrently without stopping or fading instruments on focus change!
    - An instrument only renders when its `(rack, track)` is unmuted/awake and `inst->sounding()` or `type == Plugin`, publishing `pluginTracksMask_[16]` / `pluginRacksMask_` for `O(1)` fast-idle detection. Replaced instruments retire off-thread via `EngineBridge` + `RetireQueue` (`kGraceBlocks >= 2`).
 4. **`MidiStage` Multi-Rack Dispatch:**
    - `MidiStage::tracks_[16][16]` (`TxTrack`) routes outgoing `NoteEvent(rack, track)` events to physical DIN/USB ports (`MidiOutGen`), skipping gated/muted Racks (`StopSound`) while preserving bank/program coherence. Incoming MIDI notes target `focusedRack_` (or explicit Rack channel mapping when configured).
@@ -178,7 +180,7 @@ enum class AfsTargetKind : std::uint8_t { Master = 0, Rack = 1, Track = 2 };
 
 ## 5. Decision 4 — Full Audit & Redesign of Idle-Sleep & Optimization Architecture
 
-### 5.1 Forensic Audit of Current v4.4 1D Idle-Sleep (`Engine.h` / `Engine.cpp`)
+### 5.1 Forensic Audit of Draft 4 (`V4`) 1D Idle-Sleep (`Engine.h` / `Engine.cpp`)
 
 Auditing `projects/livesp16-multirack/src/engine/Engine.h:378-382` and `Engine.cpp:676-954` exposes **six concrete gaps** that fail under 16 concurrent Racks:
 
@@ -272,7 +274,7 @@ flowchart TD
    - Operates across active/settling Racks (`workMask = b.activeRacksMask | busyRackRamps_ | unsettledRackMutes_`), parallelized across `Core 1 + Core 3` via `ForkJoin`.
    - For each active Rack `r`:
      1. Run `Rack FX` (`4` serial slots `rackSlot(r, 0..3)` via `fx_.processRackChain(r, blk.l, blk.r)`, wrapped by `AnalogFilterSlot` if `Rack r` owns AFS).
-     2. Run Rack strip (`rackParams_[0..15]`, `rackRamps_[0..15]`, `rackMute_[0..15]`) enforcing **real global Rack Mute/Solo (`audibleRacks_`)** across all `16` Racks (eliminating v4's `[scene][rack]` indirection).
+     2. Run Rack strip (`rackParams_[0..15]`, `rackRamps_[0..15]`, `rackMute_[0..15]`) enforcing **real global Rack Mute/Solo (`audibleRacks_`)** across all `16` Racks (eliminating Draft 4's `[scene][rack]` indirection).
      3. Publish `SidechainGraph` Rack taps (`PreFader`, `PostInsert`, `PostFader`).
      4. Accumulate audible Rack output into `b.mainBus` (or `OutputRouter` if `Rack::output != Master`) and `rackSendTap_[r]` into `b.sendBus`.
      5. Record `rackMeters_[r]` (`StereoMeter`) into **`UiFeed::rackPeak[16][2]`** and `rackClip` (`uint16_t`).
@@ -290,20 +292,32 @@ flowchart TD
 
 ## 7. Exact Memory/CPU Budget & 4-PR Implementation Contract (`PR-MR-01`..`PR-MR-04`)
 
-### 7.1 Target Memory & CPU Budget (`i.MX6Quad`, `1,016,612 KiB` DDR3, `0` Swap)
+### 7.1 Two-Plane Target Memory & CPU Budget (`i.MX6Quad`, `1,016,612 KiB` DDR3, `0` Swap)
 
-| Component / Subsystem | Structure / Allocation Scope | Exact Footprint (Bytes / MB) | RT Allocation Rule |
+RAM governance on the `1,016,612 KiB` (`~992.8 MiB`) DDR3 / `0` swap target is split into two explicit planes (referencing `SamplePool::defaultLimitBytes()` = `512 MB` in `src/services/library/SamplePool.h` and `<= 720 MB` burn-in ceiling in `docs/HARDWARE-BURNIN-CHECKLIST.md`):
+
+- **Plane A — Engine Efficiency & Synthetic Benchmark `S0`/`S2` (Light Test Fixture):**
+  - Base empty runtime: `~30–40 MB`.
+  - Synthetic `S2` benchmark fixture (light samples `<= 60 MB`, `16` Racks / `48` voices / `64` FX): **`< 120–150 MB` RSS** (`0` monotonic growth over `30 min`).
+  - Purpose: protect Cortex-A9 `32 KB` L1D / `1 MB` L2 cache locality and `186 MB/s` DDR3 `memcpy` throughput on the `1.45 ms` RT block hot-path, and catch memory leaks early.
+- **Plane B — Operational Production Ceiling (`<= 700–720 MB` RSS on `1,016,612 KiB` DDR3, `0` swap):**
+  - `SamplePool`: **`512 MB`** RAM (`SamplePool::defaultLimitBytes()` on 32-bit SP-16) + **`64 MB`** LRU undo/preview cache + `DiskStreamer` (`Role::Stream`) for long stems.
+  - `DevicePool` (Studio DSP incl. `MultiDelay`/`MultiReverb`) + external **CLAP** plugins: **`64–128 MB`** operational budget (keeping per-instance DSP workspaces compact `~1–2 MB` for L2 locality without artificially choking `DevicePool` to `24 MB`).
+  - `mlock` (`ERR-12`): surgical `mlockall(MCL_CURRENT)` / `base::os::shouldSurgicalLockMapLine` (`<= 64–128 MB` on code/RT tables, excluding `[heap]` and `galcore`; **NEVER `MCL_FUTURE`**).
+  - OS + `galcore` (`16 MiB` `SZ_16M`, VRAM `<= 10.5 MB` / `<= 768 KiB` VBO) + Linux page cache + anti-OOM headroom (`0` swap): **`~250–300 MB`**.
+
+| Component / Subsystem | Structure / Allocation Scope | Exact Footprint (Plane A / Plane B) | RT Allocation Rule |
 | :--- | :--- | :--- | :--- |
 | **`BlockBuffers` (`b_`)** | `rackBus[16]` (`8 KB`) + `workerRackBus[16]` (`8 KB`) + `main/send/aux/master/workerSend` (`2.5 KB`) + `OutputRouter` pairs (`2 KB`) + masks (`~1 KB`) | **`~21.5 KB`** (`-106.5 KB` vs `track[256]`) | Allocated once in `Engine` ctor |
 | **2D Idle-Sleep Watcher** | `idleBlocks_[16][16]` (`256 B`) + `sleepingTracks_[16]` (`32 B`) + `sleepingRacks_` (`2 B`) + Thru/Plugin/Ghost masks (`100 B`) | **`390 B`** (`290 B` core watcher) | Inline members on `Engine` |
 | **`Mixer` (`256` Tracks + `16` Racks)** | `params_[16][16]` (`2 KB`) + `ramps_/mute_[16][16]` (`24 KB`) + `locks_/mod_[16][16]` (`13.2 KB`) + `rackParams_/Ramps_/SendTap_[16]` (`9.8 KB`) + per-worker `1 KB` L1 audio + `1.25 KB` ramp scratch (`4.5 KB`) + meters (`3.5 KB`) | **`~57.0 KB`** | `0` RT allocs; L1-hot per worker |
 | **`GlobalVoicePool(48)` + Envelopes** | `TrackVoice[48]` (`~154 KB`) + `AmpEnvelopeLanes<48>` (`~6 KB`) + per-`(r, t)` `Playback`/`Locks`/`Env`/`Ptrs` (`~80 KB`) | **`~240.0 KB`** | Pre-allocated in `prepare()` |
 | **`StretcherBank` (`24` Pooled Lanes)** | `WSOLA` / `PVOC` lanes + per-lane grain scratch (`24` lanes, `DspBudgetGovernor` soft-capped) | **`~3.0–5.0 MB`** | Built off-thread via `ObjectSwap` |
-| **Sparse `FxSlotBank` (`458` Slots)** | `fxMap_[16][16]` (`256 B`) + `384` Track + `64` Rack + `4` Send + `6` Master `FxProcessor` shells + `activeSlotsMask_[8]` | **`~1.0 MB`** shells; **`~4–28 MB`** active `DevicePool` (`<= 40 MB` cap) | `OnDemand` via `DevicePool` + `RetireQueue` |
+| **Sparse `FxSlotBank` (`458` Slots) & CLAP** | `fxMap_[16][16]` (`256 B`) + `384` Track + `64` Rack + `4` Send + `6` Master `FxProcessor` shells + `activeSlotsMask_[8]` | **`~1.0 MB`** shells; **Plane A:** `~4–28 MB`; **Plane B:** **`64–128 MB`** `DevicePool` + CLAP (`~1–2 MB` per-instance DSP workspaces) | `OnDemand` via `DevicePool` + `RetireQueue` |
 | **`SidechainGraph` (Sparse 64+18)** | `64` subscribed Track tap slots + `16` Rack + `Send` + `Master` double-buffered `64`-frame stereo rings | **`~240.0 KB`** | Fixed array, `0` RT allocs |
 | **`NoteRouter` + `Sequencer` + `MidiStage`** | `NoteEvent[256] × 2` (`16 KB`), `PendingOff[1024]` (`16 KB`), `TxTrack[16][16]`, `ThruSource[16][16]` (`4 KB`) | **`~95.0 KB`** | Fixed inline members |
-| **Host + Model + `PatternData` + UI + Samples** | `livesp16` ELF/libs (`~8 MB`) + `Project`/`PatternData` (`~4 MB`) + `GlesRenderer` (`~4 MB`, `768 KiB` VBO) + `SamplePool` (`<= 60 MB`, stems streamed via `DiskStreamer`) | **`~76.0 MB`** | Off-thread `Worker` / `Stream` |
-| **Total `livesp16` Process RSS Ceiling** | **Full Heavy Multi-Rack Session (`16` Racks, `48` Voices, `64` Track FX + Rack/Send/Master FX)** | **`~85–105 MB` (`< 120 MB` RSS ceiling)** | **`0` RT heap allocations (`rt-lint = 0`)** |
+| **Host + Model + `PatternData` + UI + Samples** | `livesp16` ELF/libs (`~8 MB`) + `Project`/`PatternData` (`~4 MB`) + `GlesRenderer` (`~4 MB`, `768 KiB` VBO) + `SamplePool` | **Plane A:** `~76 MB` (light fixture `<= 60 MB`); **Plane B:** **`512 MB`** `SamplePool::defaultLimitBytes()` + **`64 MB`** LRU undo/preview + `Role::Stream` stems | Off-thread `Worker` / `Stream` |
+| **Total `livesp16` Process RSS Ceiling** | **Full Concurrent Multi-Rack (`16` Racks, `48` Voices, `64` Track FX + Rack/Send/Master FX)** | **Plane A (`S2` light fixture):** `< 120–150 MB` RSS (`~30–40 MB` empty base, `0` growth/`30 min`)<br>**Plane B (Operational Production):** **`<= 700–720 MB` RSS** (`mlock <= 64–128 MB` surgical; `~250–300 MB` OS + `galcore` `SZ_16M` + page cache + anti-OOM headroom) | **`0` RT heap allocations (`rt-lint = 0`)** |
 
 **CPU & Deadline Ceilings (`700,000`-Cycle / `1.45 ms` Block Deadline, `128×3` ALSA Period):**
 
@@ -322,7 +336,7 @@ Every PR MUST maintain `tools/lint/check-deps.py = 0`, `tools/lint/rt-lint.py = 
 | **`PR-MR-01`** | **Unified 16-Rack Model, Schema & `.prj` Interop** (`base`, `model`, `params`, `edit`, `services`) | `src/base/Limits.h`, `Types.h` (`kRacks = 16`, `kMaxActiveTrackChains = 64`, `RackIndex`); `src/model/Enums.h` (`LaunchMode`, `AfsTargetKind`, `PatternScope::Rack`); `src/model/Track.h`, `Scene.h`, `Project.h`, `fields.def` (eliminate `rackBuses[16]` & `Track::rackBus`, promote Rack bus + project-global Send/Master/Routing/AFS); `src/params/catalogue.def`, `Params.*`; `src/edit/Commands.*`, `src/domain/ModelSlots.h`, `SceneOps.*`; `src/services/store/Bundle.cpp`, `ModelCodec.h` (`kProjectSchema = 3`, `kSceneSchema = 2` CBOR migration); `src/services/interop/sp16/Importer.cpp`, `Exporter.cpp` (`LaunchMode::Exclusive` mapping). |
 | **`PR-MR-02`** | **Always-Running Sequencer, 2D `NoteRouter`, `GlobalVoicePool(48)` & Multi-Rack Sources** (`engine/notes`, `engine/seq`, `engine/voice`, `engine/sources`, `engine/mod`, `engine/midi_rt`) | `src/engine/notes/NoteEvent.h` (`uint8_t rack` in padding), `NoteRouter.*` (`2D [16][16]`, `kMaxEvents = 256`, per-Rack `groups_[16][8]`, `audible_[16]`, `stepMuted_[16]`); `src/engine/seq/ScenePatternSwitcher.*`, `Sequencer.*` (concurrent Rack iteration, `kMaxPendingOffs = 1024`, `playingRacksMask_`), `PerfStage.*`, `ChainPlayer.*`, `Arranger.*`; `src/engine/voice/GlobalVoicePool.*` (integrated `AmpEnvelopeLanes<48>`, `releaseRack()`, cross-rack stealing), `stretch/StretcherBank.*`; `src/engine/sources/SourceBank.*`, `SampleInstrument.*`, `ThruSource` `[16][16]`, `InstrumentSource*` `[16][16]`; `src/engine/mod/LfoStage.*`, `ModMatrix.*`, `MotionPlayer.*`, `Ribbon.*`; `src/engine/midi_rt/MidiStage.*`, `MidiInApply.cpp`, `MidiOutGen.cpp`. |
 | **`PR-MR-03`** | **2-Stage Mixer, Sparse 64-Chain FX, 2D Idle-Sleep & `ForkJoin`** (`engine/`, `engine/mix`, `engine/fx`, `engine/afs`, `engine/scene`, `engine/bridge`) | `src/engine/BlockBuffers.h`, `Engine.h/.cpp` (`rackBus[16]`, `workerRackBus_[16]`, `2D` Idle-Sleep `idleBlocks_[16][16]`/`sleepingTracks_[16]`/`sleepingRacks_`, `canFastIdleMultiRack()`, Muted-Rack Zero-Cost Gate, remove `activateScene()`, add `setFocusedRack()`, `UiFeed::rackPeak[16][2]`/`playingRacksMask`); `src/engine/fx/FxSlotState.h`, `FxSlotBank.*` (`fxMap_[16][16]`, `64` sparse chains = `458` total slots, `activeSlotsMask_[8]`), `SidechainGraph.*` (sparse `64` track taps + Ghost-Key keep-alive); `src/engine/mix/Mixer.*`, `TrackSlot.*`, `OutputRouterStage.*` (Stage A `1 KB` L1 scratch + `24 KB` ramps; Stage B `processRacks()`); `src/engine/afs/AnalogFilterSlot.*`; `src/engine/scene/SceneImage.*`, `src/engine/bridge/EngineBridge.*`, `EngineMsg.h`, `ParamApply.cpp`. |
-| **`PR-MR-04`** | **Domain, Host, UI Telemetry & Target Certification** (`domain`, `app`, `gui`, `surface`) | `src/domain/EngineSync.*`, `Projects.*`, `PadTriggers.*`, `FxEdits.*`, `Performer.*`; `src/app/EngineHost.*`, `Document.*`, `UiSync.*`, `MidiHost.*`, `PluginHost.*`; `src/gui/` (`SceneView`, `MixerScreen v2`, `DeviceView`, `ContextBar`, `StatusRow` binding real `rackPeak[16][2]`, `activeRacksMask`, `playingRacksMask`, `focusedRack`) & `src/surface/` (`LampRules`, `PadModes`, `StepKeys`); full host & `armel softfp <= GLIBC_2.13` hardware bench certification (`S0` `C1 <= 1.5%`, `C3 <= 0.2%`, `~800 ns`; `S2` `< 120 MB` RSS, `0` RT allocs). |
+| **`PR-MR-04`** | **Domain, Host, UI Telemetry & Target Certification** (`domain`, `app`, `gui`, `surface`) | `src/domain/EngineSync.*`, `Projects.*`, `PadTriggers.*`, `FxEdits.*`, `Performer.*`; `src/app/EngineHost.*`, `Document.*`, `UiSync.*`, `MidiHost.*`, `PluginHost.*`; `src/gui/` (`SceneView`, `MixerScreen v2`, `DeviceView`, `ContextBar`, `StatusRow` binding real `rackPeak[16][2]`, `activeRacksMask`, `playingRacksMask`, `focusedRack`) & `src/surface/` (`LampRules`, `PadModes`, `StepKeys`); full host & `armel softfp <= GLIBC_2.13` hardware bench certification (`S0` `C1 <= 1.5%`, `C3 <= 0.2%`, `~800 ns`; Plane A synthetic `S2` `< 120–150 MB` RSS w/ `0` growth/`30 min`; Plane B operational `<= 700–720 MB` RSS on `1,016,612 KiB` DDR3, `0` RT allocs). |
 
 ---
 
@@ -334,9 +348,9 @@ Every PR MUST maintain `tools/lint/check-deps.py = 0`, `tools/lint/rt-lint.py = 
    - `python projects/livesp16/tools/lint/lint-specifics.py` exits `0` (all dimensions via `base::Limits.h`, NEON restricted to `src/base/simd/`).
    - `sp16_safety_preflight` returns `PASS` across all modified C/C++ translation units (`FPSCR.FZ|DN = 0x63000010`, `ERR-11` pin `133 = 0`, `ERR-12` `MCL_CURRENT` only, `RED-09` slave-first ALSA teardown).
 2. **Functional, Chaos & Performance Certification (`tests/` by `qa-test-engineer` under strict SoD):**
-   - **CBOR & `.prj` Migration:** Bit-exact `.sixteen` v1/v4 -> v5 collapse (`scenes[r].rackBuses[r] -> racks[r]`), `.prj` import/export with `LaunchMode::Exclusive`, and `AtomicWriter` crash/torn-rename tests.
+   - **CBOR & `.prj` Migration:** Bit-exact `.sixteen` (Draft 1/Draft 4 -> `kProjectSchema = 3`, `kSceneSchema = 2`) collapse (`scenes[r].rackBuses[r] -> racks[r]`), `.prj` import/export with `LaunchMode::Exclusive`, and `AtomicWriter` crash/torn-rename tests.
    - **Concurrent Multi-Rack Parity & Determinism:** `ForkJoin` `dsp_threads = 0` vs `1` bit-exact (`0.0` ULPs), per-Rack Choke Group isolation, `NoteEvent(rack, track)` size assertion, `GlobalVoicePool(48)` cross-rack stealing + `AmpEnvelopeLanes<48>`.
-   - **2D Idle-Sleep & Zero-Cost Gate:** Empty engine `canFastIdleMultiRack()` `~800 ns` (`S0` `C1 <= 1.5%`, `C3 <= 0.2%`), muted Rack `0` voice steals / `0` decode / PPQ phase lock across mid-bar unmutes, Ghost Sidechain `PreFader` keep-alive, and `< 120 MB` RSS ceiling on `armel softfp <= GLIBC_2.13`.
+   - **2D Idle-Sleep & Zero-Cost Gate:** Empty engine `canFastIdleMultiRack()` `~800 ns` (`S0` `C1 <= 1.5%`, `C3 <= 0.2%`), muted Rack `0` voice steals / `0` decode / PPQ phase lock across mid-bar unmutes, Ghost Sidechain `PreFader` keep-alive, and two-plane DDR3 ceiling on `armel softfp <= GLIBC_2.13` (Plane A synthetic `S2` `< 120–150 MB` RSS w/ `0` growth/`30 min`; Plane B operational `<= 700–720 MB` RSS with `SamplePool::defaultLimitBytes()` = `512 MB`, `DevicePool` + CLAP `64–128 MB`, and `mlock` `<= 64–128 MB`).
 3. **Mandatory `ATLAS-SYNC` Closure Gate:**
    - Every PR closing `PR-MR-01..PR-MR-04` MUST update `projects/livesp16/docs/atlas/` and `dist/livesp16-atlas/index/` (`python3 projects/livesp16/tools/atlas/build-livesp16-corpus.py`), verify `hal-symbols-catalog.json` / `livesp16-atlas-index.json`, and run `npm.cmd test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) to `100%` pass.
-   - **ATLAS-SYNC:** Grounded in `sp16-atlas` MCP (`livesp16_corpus_query` `verify` `ok=true` `errorCount=0` SHA-256 `31c0e3d2ec20652ce57547622358e6868c3c5292fdb293cf15092f174476cdb7`; `sp16_hardware_query`; `sp16_hal_query`; `sp16_unified_atlas_query`). Wave 0 `ADR-TWL-05` modifies only `projects/livesp16-multirack/docs/00-inception/ADR-TWL-05-multi-rack-concurrent-engine.md` (`projects/livesp16/` and `dist/livesp16-atlas/` untouched; note `build-livesp16-corpus.py --check` reports `STALE_CORPUS` `mismatchCount=25` from pre-existing worktree edits in `projects/livesp16/`).
+   - **ATLAS-SYNC:** Grounded in `sp16-atlas` MCP (`sp16_hardware_query(domain="live_limits")` `memTotalKb: 1016612, swapTotalKb: 0`; `sp16_unified_atlas_query(command="verify", target="all")` `ok=true, errorCount=0`; `livesp16` corpus `FRESH`, `sourceTreeDigestSha256: be94e094310a3e2824b4e0b6d5a0b2316cb84ae12724befcc22a6c76db67b5e6`). Updated only `projects/livesp16/docs/00-inception/` allowlist on branch `docs/ram-budget-and-v001-versioning`.

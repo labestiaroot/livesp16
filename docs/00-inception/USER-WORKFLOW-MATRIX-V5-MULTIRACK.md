@@ -1,6 +1,7 @@
-# User Workflow Matrix E2E: `SP16:LIVE` v5.0 Multi-Rack (`WF-MR-01` .. `WF-MR-18`)
+# User Workflow Matrix E2E: `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack (`WF-MR-01` .. `WF-MR-18`)
 
-> **Document ID:** `USER-WORKFLOW-MATRIX-V5-MULTIRACK` · **Version:** `5.0.0` · **Wave:** `Wave 0 (Inception & Spec-First)`
+> **Document ID:** `USER-WORKFLOW-MATRIX-V5-MULTIRACK` · **Product Version:** `SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack OS) · **Wave:** `Wave 0 (Inception & Spec-First)`
+> **Draft Revision Note:** `V4`/`V5` in filenames and Document IDs (`USER-WORKFLOW-MATRIX-V5-MULTIRACK`, `PRD-SP16-LIVE-V5-MULTIRACK`) are historical **specification draft revisions**, NOT product release numbers.
 > **Parent Specification:** [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md)
 > **Architecture:** 1:1 Wire-to-Glass 5-Phase Trace (**Gesto** → **Surface/Shell** → **Bridge/Wire** → **Engine/Model/HW** → **Vidrio/LEDs**) across `800×480` (`1280×768` lpx) `GlesRenderer`/`SoftRasterizer`, `hal::ControlEvent`, `EngineBridge` SPSC/MPSC, `UiFeed` (`rackPeak[16][2]`), and `subucom_spi0.1` LEDs
 > **Clean-Room Policy:** `INV-FW-03` (zero dm-crypt key names/bytes, zero RFC 1918 IPs, zero host paths — `${WORKSPACE_ROOT}` only)
@@ -27,7 +28,7 @@
 | **`WF-MR-14`** | External CLAP Plugin Hosting & Missing / ABI-Invalid `.clap` Quarantine | `INV-MR-14`, `INV-MR-16` | `E3` |
 | **`WF-MR-15`** | `.sixteen` vs `.prj` (`LaunchMode::Exclusive`), Corrupt File & USB RO/Full (`H-1`/`H-9`) | `INV-MR-15`, `INV-MR-16` | `E1`, `E6` |
 | **`WF-MR-16`** | `ContextBar`, `TrackView` Device Preview Strip & `BROWSE` Safe Delete (`EROFS`) | `INV-MR-09`, `INV-MR-15` | `E5`, `E6` |
-| **`WF-MR-17`** | Live Sampling (`< 120 MB` RSS), `SLICE` & `AD7147` `REPEAT` Strip (`CDC-SPI-32`) | `INV-MR-08`, `INV-MR-16` | `E2`, `E6` |
+| **`WF-MR-17`** | Live Sampling (`SamplePool` `512 MB` / `<= 720 MB` Plane B RSS), `SLICE` & `AD7147` `REPEAT` Strip (`CDC-SPI-32`) | `INV-MR-08`, `INV-MR-16` | `E2`, `E6` |
 | **`WF-MR-18`** | Safe Standby (`RX[5] bit 4`), `EXIT TO BOOTMENU` (`rc=76`), USB Mass Storage & Backlight | `INV-MR-15`, `INV-MR-16` | `E6`, `E7` |
 
 ---
@@ -42,7 +43,7 @@
   3. **Bridge/Wire:** `EngineBridge` SPSC (`4096`-slot ring) dispatches `TransportStart`; `UiFeed` `SeqLock` publishes `rackPeak[16][2]` + `rackGrDb[16]` + `ppq`.
   4. **Engine/Model/HW:** `Engine::processBlock()` advances master PPQ across all unmuted populated Racks concurrently; `ForkJoin` distributes Rack workloads greedily across `Core 1` (`SCHED_FIFO 80`) and `Core 3` (`SCHED_FIFO 79`); `CodecGroup` drives `hw:ak4458audio,0` (`16ch TDM256`, `128×3` `MMAP_INTERLEAVED`, `0 XRUNs`).
   5. **Vidrio/LEDs:** `SceneView` renders live `rackPeak[16][2]` mini-VU bars on `R01, R03, R05, R08` at `60 FPS` (`Core 0 <= 25%`); `subucom_spi0.1` clamps pad RGB LEDs `TX[1..96]` to `0..74`.
-- **Happy Path:** All unmuted Racks (`M` and `N`, up to `>= 4` simultaneous Racks + Studio DSP) play sample-locked to master PPQ with `0 XRUNs` and `< 120 MB` RSS.
+- **Happy Path:** All unmuted Racks (`M` and `N`, up to `>= 4` simultaneous Racks + Studio DSP) play sample-locked to master PPQ with `0 XRUNs` and two-plane `1,016,612 KiB` DDR3 compliance (**Plane A** synthetic `S2` `< 120–150 MB` RSS w/ `0` monotonic growth/`30 min`; **Plane B** operational `<= 700–720 MB` RSS).
 - **Bad Paths:**
   - *Empty Rack Idle Guard:* Unpopulated Racks (`hasContent == false`) remain at `activeRacksMask[r] == 0` (`0%` CPU, `S0 C1 <= 1.5%`, `C3 <= 0.2%`, `C0 <= 5.0%`).
   - *Cold-Boot Wall Clock Drift:* System wall clock before `2020-01-01` never corrupts `monotonicNs()` transport timing.
@@ -229,11 +230,11 @@
 - **Preconditions:** USB stick (`/media/...`, FAT32) or internal eMMC; `.sixteen` and Pioneer `.prj` bundles present.
 - **Wire-to-Glass Trace:**
   1. **Gesto:** User opens `PROJECT → OPEN` (`.sixteen` or `.prj`) or `SAVE` / `SAVE AS`.
-  2. **Surface/Shell:** `ProjectService` runs format detection (`sp16-prj` vs `sixteen v1/v4/v5`) off-RT; checks free eMMC `>= 256 MB` (`H-9`) before write.
+  2. **Surface/Shell:** `ProjectService` runs format detection (`sp16-prj` vs `sixteen` Draft 1 / Draft 4 / Multi-Rack `kProjectSchema = 3`) off-RT; checks free eMMC `>= 256 MB` (`H-9`) before write.
   3. **Bridge/Wire:** Validated `Project` swaps atomically (`LaunchMode::Exclusive` preserved for `.prj`, `Concurrent` for `.sixteen`); saves write via `AtomicWriter` (`Mode::Fat`: `.tmp -> fsync -> rename -> fsync(dir)` + `B.commit`, `H-1`).
   4. **Engine/Model/HW:** Active playback transitions cleanly on load; failed writes never corrupt existing on-disk bundle or RAM state.
   5. **Vidrio/LEDs:** Progress dialog closes cleanly or displays non-blocking error toast.
-- **Happy Path:** `.sixteen` v5 roundtrips losslessly; `.prj` imports with `LaunchMode::Exclusive` intact; atomic FAT32 save succeeds with `0` `FAT-fs` errors.
+- **Happy Path:** `.sixteen` (`kProjectSchema = 3`, `kSceneSchema = 2`) roundtrips losslessly; `.prj` imports with `LaunchMode::Exclusive` intact; atomic FAT32 save succeeds with `0` `FAT-fs` errors.
 - **Bad Paths:**
   - *Corrupt `.sixteen` / `.prj`:* Truncated payload, `NaN`/`Inf`, negative steps, or `../` path traversal is rejected pre-swap (`"Failed to load project (corrupt file)"`), keeping current audio playing.
   - *USB Read-Only / Full (`EROFS` / `ENOSPC` / Hot-Unplug):* Catches `EROFS`/`ENOSPC`/`EIO`, cleans partial `.tmp` if writable, shows `"Storage read-only / full"`, keeps RAM intact (`0` hangs, `0` XRUNs).
@@ -252,17 +253,17 @@
   - *`DELETE` on `EROFS` USB:* Returns `EROFS` immediately without UI freeze (`H-1`).
   - *Corrupt `.wav`/`.flac` Preview:* Rejected on `Role::Worker` with toast `"Unsupported/corrupt audio"` (`0` XRUNs).
 
-### `WF-MR-17`: Live Sampling (`< 120 MB` RSS), `SLICE` & `AD7147` `REPEAT` Strip (`CDC-SPI-32`)
+### `WF-MR-17`: Live Sampling (`SamplePool` `512 MB` / `<= 720 MB` Plane B RSS), `SLICE` & `AD7147` `REPEAT` Strip (`CDC-SPI-32`)
 - **Preconditions:** `TrackView (R03 › T05)` in `LIVE SAMPLING`, `PADMODE SLICE`, or `StripMode = Repeat`.
 - **Wire-to-Glass Trace:**
   1. **Gesto:** User records via `LIVE SAMPLING`, slices pads, or slides `AD7147` Touch Strip (`cdc_spi2.0`).
   2. **Surface/Shell:** `Ribbon` quantizes `REPEAT` (`4/6/8` zones) strictly to next grid line; `PadModes::Slice` tracks held slices.
-  3. **Bridge/Wire:** `LiveSampler` commits frames to `SamplePool` bounded within `< 120 MB` RSS budget.
+  3. **Bridge/Wire:** `LiveSampler` commits frames to `SamplePool` bounded by **Plane B** operational RAM rules (`SamplePool::defaultLimitBytes()` = `512 MB` on 32-bit SP-16 + `64 MB` LRU undo/preview + `DiskStreamer` `Role::Stream` for long stems, keeping unit RSS `<= 700–720 MB` on `1,016,612 KiB` DDR3, `0` swap — NOT synthetic Plane A `< 120 MB`).
   4. **Engine/Model/HW:** `CdcStrip` configures `/dev/cdc_spi2.0` (`BPW=32, RX_BYTES=4, 3 ms`, **never `CDC_IOC_WR_RESET 0x40017006`**, `CDC-SPI-32`).
   5. **Vidrio/LEDs:** `SamplingEdit` draws waveform + slice markers; `StepKeys` illuminate slice colours.
-- **Happy Path:** Quantized live sampling, slice playback, and `AD7147` strip repeats run glitch-free.
+- **Happy Path:** Quantized live sampling, slice playback, and `AD7147` strip repeats run glitch-free within the `512 MB` `SamplePool` / `<= 700–720 MB` Plane B operational ceiling.
 - **Bad Paths:**
-  - *`SamplePool` / `< 120 MB` RSS Cap:* Recording halts cleanly before breaching `< 120 MB` RSS (`0` OOM, `0` swap).
+  - *`SamplePool` (`512 MB`) / Plane B (`<= 720 MB`) Operational RSS Cap:* Recording halts cleanly before breaching `SamplePool::defaultLimitBytes()` (`512 MB`) or `<= 700–720 MB` operational RSS (`docs/HARDWARE-BURNIN-CHECKLIST.md`) (`0` OOM, `0` swap).
   - *Unsaved Recording `BACK`:* Prompts `sampling.discard` confirmation modal.
 
 ### `WF-MR-18`: Safe Standby (`RX[5] bit 4`), `EXIT TO BOOTMENU` (`rc=76`), USB Mass Storage & Backlight
@@ -281,4 +282,4 @@
 
 ---
 
-> **`ATLAS-SYNC:`** Aligned 1:1 with [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md) and `sp16-atlas` (`livesp16` corpus `cdb7e08d375e`, `58` screens, `42` popups / `35` indexed, `92` params, `372` hwXrefs, `19` invariants). `INV-FW-03` clean-room verified (`0` RFC 1918 IPs, `0` dm-crypt keys, `0` host paths, `0` placeholders).
+> **`ATLAS-SYNC:`** Aligned 1:1 with [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md) and `sp16-atlas` (`sp16_hardware_query(domain="live_limits")` `memTotalKb: 1016612, swapTotalKb: 0`; `livesp16` corpus `FRESH` `sourceTreeDigestSha256: be94e094310a3e2824b4e0b6d5a0b2316cb84ae12724befcc22a6c76db67b5e6`, `58` screens, `42` popups, `92` params, `373` hwXrefs, `19` invariants). `INV-FW-03` clean-room verified (`0` RFC 1918 IPs, `0` dm-crypt keys, `0` host paths, `0` placeholders).

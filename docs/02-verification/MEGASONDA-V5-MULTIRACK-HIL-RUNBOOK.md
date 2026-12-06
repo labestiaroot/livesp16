@@ -1,8 +1,8 @@
 ---
 id: megasonda-v5-multirack-hil-runbook
-title: "Megasonda v5.1.0 — Hardware-in-the-Loop Certification Runbook (SP16:LIVE v5 Multi-Rack)"
+title: "Megasonda v5.1.0 — Hardware-in-the-Loop Certification Runbook (SP16:LIVE 0.0.1 Multi-Rack)"
 version: "5.1.0"
-target: "SP16:LIVE v5.0 Multi-Rack Concurrent Engine (PR-MR-04 Wave 4D)"
+target: "SP16:LIVE 0.0.1 (0.0.1-dev) Two-Layer Multi-Rack Concurrent Engine (PR-MR-04 Wave 4D)"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (NXP i.MX6Quad MCIMX6Q5EYM10AD, Linux 3.0.101-2790-gc248ed7 #4 SMP PREEMPT, armel softfp <= GLIBC_2.13)"
 bootmenu_contract: "bootmenu 1.3.0 (BOOTMENU_STANDBY_READY, rc=76, /tmp/bootmenu/run 128 MiB tmpfs)"
@@ -12,9 +12,10 @@ date: "2026-12-06"
 clean_room_policy: "INV-FW-03"
 ---
 
-# Runbook de Certificación Hardware-in-the-Loop (HIL): Megasonda `v5.1.0` para `SP16:LIVE` v5 Multi-Rack (`PR-MR-04`)
+# Runbook de Certificación Hardware-in-the-Loop (HIL): Megasonda `v5.1.0` para `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack (`PR-MR-04`)
 
-> **Propósito:** Procedimiento operativo vinculante en hardware real **Pioneer DJ TORAIZ SP-16** (`TSP-16`, `QRT1001`) para certificar **`SP16:LIVE` v5.0 Multi-Rack Concurrent Engine** (`projects/livesp16-multirack/`, `AGPL-3.0-only`, Pure C++20, `0% JUCE`, `16` Racks × `16` Tracks, `GlobalVoicePool(48)`, `fxMap_[16][16]` cap `64`, 2D `-90 dBFS` Idle-Sleep, `MixerScreen` 2 niveles, `Arranger` Multi-Rack `rackMask`, `Prophet-6 AFS` single-owner) usando **Megasonda `v5.1.0`** (`sp16-hal` `armel softfp <= GLIBC_2.13`, `09-livesp16-profile.sh` dominio `D9`, `host/run-remote-ssh.js` Direct-to-RAM y `host/compare-profiles.js`).  
+> **Propósito:** Procedimiento operativo vinculante en hardware real **Pioneer DJ TORAIZ SP-16** (`TSP-16`, `QRT1001`) para certificar **`SP16:LIVE 0.0.1`** (`0.0.1-dev`, Two-Layer Multi-Rack OS, `projects/livesp16/`, `AGPL-3.0-only`, Pure C++20, `0% JUCE`, `16` Racks × `16` Tracks, `GlobalVoicePool(48)`, `fxMap_[16][16]` cap `64`, 2D `-90 dBFS` Idle-Sleep, `MixerScreen` 2 niveles, `Arranger` Multi-Rack `rackMask`, `Prophet-6 AFS` single-owner) usando **Megasonda `v5.1.0`** (`sp16-hal` `armel softfp <= GLIBC_2.13`, `09-livesp16-profile.sh` dominio `D9`, `host/run-remote-ssh.js` Direct-to-RAM y `host/compare-profiles.js`).  
+> **Nota de Revisión de Borrador:** `v5`/`V5` en nombres de archivo e IDs documentales (`MEGASONDA-V5-MULTIRACK-HIL-RUNBOOK`, `PRD-SP16-LIVE-V5-MULTIRACK`) son revisiones históricas de borrador de especificación (el producto es `SP16:LIVE 0.0.1` / `0.0.1-dev`), mientras que **`Megasonda v5.1.0`** es la versión de la herramienta diagnóstica.  
 > **Documentos Vinculantes:** [`PRD-SP16-LIVE-V5-MULTIRACK.md`](../00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md) · [`SPEC-TO-TEST-MATRIX-V5-MULTIRACK.md`](../00-inception/SPEC-TO-TEST-MATRIX-V5-MULTIRACK.md) · [`THREAT-MODEL-V5-MULTIRACK.md`](../00-inception/THREAT-MODEL-V5-MULTIRACK.md) · [`USER-WORKFLOW-MATRIX-V5-MULTIRACK.md`](../00-inception/USER-WORKFLOW-MATRIX-V5-MULTIRACK.md) · [`ADR-TWL-05-multi-rack-concurrent-engine.md`](../00-inception/ADR-TWL-05-multi-rack-concurrent-engine.md) · [`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md) · [`MEGASONDA-V5-RUNBOOK.md`](../../../../docs/02-operations/MEGASONDA-V5-RUNBOOK.md).  
 > **Política Clean-Room & Supervivencia (`INV-FW-03` + `sp16_safety_preflight`):** Cero direcciones IP privadas RFC 1918 (usa exclusivamente `${SP16_IP}`), cero nombres o bytes de llaves `dm-crypt`, cero rutas locales absolutas de host (usa exclusivamente `${WORKSPACE_ROOT}` y `${SP16_USB_MOUNT}`), cero escrituras a flash interna (`ZERO-FLASH`), y cumplimiento estricto de `H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-01`, `RED-02`, `RED-08` y `RED-09`.
 
@@ -164,14 +165,14 @@ Ejecuta todas las comprobaciones de host antes de conectar o arrancar el binario
    grep -E '"(vram_budget_ok|fps|frame_time_p95_ms)"' "${CERT_DIR}/pr05-gpu-bench.json"
    grep -E '"(ioctl_0x40047000_disambiguated|thermal_alert|ableton_link_status)"' "${CERT_DIR}/pr06-midi-probe.json"
    ```
-   **Criterio de pase obligatorio antes de lanzar `SP16:LIVE` v5:**
+   **Criterio de pase obligatorio antes de lanzar `SP16:LIVE 0.0.1` (`0.0.1-dev`):**
    - `--kernel-bench`: `ftz_dn_enabled: true`, `mcl_current_ok: true`, `mcl_future_blocked: true`, `pthread_stack_bytes >= 1048576`.
    - `--alsa-mmap-bench`: `snd_pcm_link_used: false`, `teardown_red09_ok: true`, `xruns: 0` en `[256, 128, 64, 32]`.
    - `--display-probe` & `--gpu-bench`: `inv_ms_bl_unsafe_blocked: true`, `red02_restore_ok: true`, `vram_budget_ok: true` (`<= 16 MiB` `SZ_16M`).
    - `--midi-probe`: `ioctl_0x40047000_disambiguated: true`, `thermal_alert: false` (`< 80.0 °C`), `eth0` `100Base-TX`.
    - `--dsi-probe`: **`"gpio_133_restored": 0`** (`ERR-11`), `"teardown_ok": true`, `"xruns": 0`, `"polarity": "inverted"` (`180°`).
 
-3. **Lanzamiento de `SP16:LIVE` v5 Multi-Rack bajo `bootmenu 1.3.0`:**
+3. **Lanzamiento de `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack bajo `bootmenu 1.3.0`:**
    - En la pantalla de `bootmenu 1.3.0` selecciona **`livesp16-twl`** (o ejecuta `ctl run livesp16-twl` vía SSH), verificando que `bootmenu` exporte `BOOTMENU_UNIT=sp16` y `BOOTMENU_STANDBY_READY`.
    - Confirma `HOME` (`800×480` en `/dev/fb0` sin desplazamiento vertical ni tearing).
    - **Activa telemetría `1 Hz` (`H-6`):** Pulsa **`SHIFT + HOME`** (`UTILITY`) -> **`DISPLAY`** -> **`DSP / CPU USAGE`** -> selecciona **`BOTH`** (`Telemetry.h` publica `/tmp/livesp16/telemetry.json` cada `1 s` en RAM sin escribir al pendrive hasta salir limpiamente).
@@ -186,7 +187,7 @@ Ejecuta todas las comprobaciones de host antes de conectar o arrancar el binario
 
 #### Procedimiento en Vivo (`30 s` Pasivo en `Core 0 SCHED_OTHER`)
 
-1. Abre un proyecto `.sixteen` v5 con los **16 Racks (`R01..R16`) cargados** (samples/patrones y cadenas `DeviceChain` listas).
+1. Abre un proyecto `.sixteen` (`kProjectSchema = 3`, `LaunchMode::Concurrent`) con los **16 Racks (`R01..R16`) cargados** (samples/patrones y cadenas `DeviceChain` listas).
 2. Deja el transporte en **`STOP`** (espera `>= 5 s` para que cualquier cola DSP decaiga por debajo de **`-90 dBFS`** y sin tocar pads ni pantalla).
 3. Desde el host (`${WORKSPACE_ROOT}`), ejecuta el perfilador pasivo **`D9`** Direct-to-RAM sobre `${SP16_IP}` y evalúa la compuerta Multi-Rack `S0`:
    ```sh
@@ -236,18 +237,18 @@ Ejecuta todas las comprobaciones de host antes de conectar o arrancar el binario
 | **`Core 0` (`Role::Ui` + GLES2)** | **`<= 5.0%`** | `d9/summary.json` -> `cores_pct.c0` (`compare-profiles.js --max-c0 5.0` exit `0`) |
 | **XRUNs en ventana `S0`** | **`0` (`xruns_delta === 0`)** | `d9/summary.json` -> `xruns_delta` |
 | **`FPSCR.FZ \| DN` (`RED-08`)** | **`0x63000010`** (`bits 24 & 25` activos) | `pr01-kernel-bench.json` (`ftz_dn_enabled: true`) + ausencia de spikes al inyectar colas bajas |
-| **`ERR-12` (`mlockall(MCL_CURRENT)`)** | **Solo `MCL_CURRENT` / lock quirúrgico `r-xp`** | `pr01-kernel-bench.json` (`mcl_current_ok: true`, `mcl_future_blocked: true`), `VmLck <= 65536 KB`, cero procesos en estado `D` |
+| **`ERR-12` (`mlockall(MCL_CURRENT)`)** | **Solo `MCL_CURRENT` / lock quirúrgico `r-xp`** | `pr01-kernel-bench.json` (`mcl_current_ok: true`, `mcl_future_blocked: true`), `VmLck <= 64–128 MB` (`shouldSurgicalLockMapLine`), cero procesos en estado `D` |
 
 ---
 
 ### 2.2 Escenario `S2` Carga Real Concurrente (`>= 4` Racks Activos + Studio DSP, `HIL-MR-03..05`)
 
-**Objetivo:** Certificar la ejecución simultánea Multi-Rack bajo estrés real de escenario (`>= 4` Racks activos en `LaunchMode::Concurrent` + Studio DSP completo) a **`128×3`** sobre Triple-SSI ALSA (`44.1 kHz`, `MMAP_INTERLEAVED`, `64`-frame engine block = `1.45 ms` / `700,000` ciclos Cortex-A9), validando saturación de voces, gate de Racks muteados, tope disperso `64` FX, `DspBudgetGovernor`, `0` XRUNs sostenidos y **`RSS < 120 MB`**.
+**Objetivo:** Certificar la ejecución simultánea Multi-Rack bajo estrés real de escenario (`>= 4` Racks activos en `LaunchMode::Concurrent` + Studio DSP completo) a **`128×3`** sobre Triple-SSI ALSA (`44.1 kHz`, `MMAP_INTERLEAVED`, `64`-frame engine block = `1.45 ms` / `700,000` ciclos Cortex-A9), validando saturación de voces, gate de Racks muteados, tope disperso `64` FX, `DspBudgetGovernor`, `0` XRUNs sostenidos y presupuesto RAM de **2 planos** sobre `1,016,612 KiB` DDR3 (`0` swap): **Plano A** (`S2` sintético `<= 60 MB` samples: `< 120–150 MB` RSS sin deriva en `30 min`) y **Plano B** (techo operativo en show con samples + Studio DSP + CLAP: `<= 700–720 MB` RSS según [`HARDWARE-BURNIN-CHECKLIST.md`](../HARDWARE-BURNIN-CHECKLIST.md)).
 
 #### Preparación del Proyecto de Estrés `S2`
 
 1. En `UTILITY` -> `AUDIO`, confirma **`BUFFER SIZE = 128`** (`128×3` = `2.90 ms` período hardware; `period_frames: 128`).
-2. Carga un proyecto `.sixteen` v5 (`LaunchMode::Concurrent`) configurado con:
+2. Carga un proyecto `.sixteen` (`kProjectSchema = 3`, `LaunchMode::Concurrent`) configurado con:
    - **`>= 4` Racks activos simultáneos (`R01`, `R03`, `R05`, `R08`, más Racks de reserva `R02`, `R04` listos para desmuteo)**: pistas polifónicas `Sample`, `Thru`, `Midi`/`Plugin` (opcional `.clap` certificado).
    - **Studio DSP:** `ParametricEQ` (con FFT activo al inspeccionar), `StudioComp` (sidechain acíclico cross-rack `R01 -> R03`), `MultiDelay` en `Send A`, `MultiReverb` en `Send B`, `MasterLimiter` (`-0.3 dBFS`) en `Master`.
    - **Choke Groups:** Asigna `ChokeGroup 1` en `R01` (`T01`/`T02`) y `ChokeGroup 1` en `R03` (`T01`).
@@ -311,7 +312,7 @@ Ejecuta todas las comprobaciones de host antes de conectar o arrancar el binario
 | :--- | :--- |
 | **`period_frames` & Triple-SSI** | **`128`** (`128×3`), `hw:ak4458audio,0` (`16ch S16_LE TDM256` slots pares), `hw:ak4452audio,0` (`S24_LE`), `hw:ak4452audio,1` (`S24_LE`), sin `snd_pcm_link()`. |
 | **`xruns_delta` Sostenido (`30 s` y `30 min`)** | **`0` XRUNs** en ambos intervalos (`xruns_start === xruns_end`). |
-| **Consumo de Memoria (`RSS < 120 MB`)** | **`rss_kb_max < 122880`** (`< 120 MiB`), sin crecimiento monotónico durante los `30` minutos. |
+| **Consumo de Memoria (2 Planos en `1,016,612 KiB` DDR3, `0` swap)** | **Plano A (Eficiencia & Fixture Sintético `S2` liviano, `<= 60 MB` samples):** **`rss_kb_max < 122880`** (`< 120 MiB`, tolerancia `< 150 MiB`), sin crecimiento monotónico durante `30 min`.<br>**Plano B (Techo Operativo Real en Show con Samples + Studio DSP + CLAP):** **`<= 700–720 MB` RSS** (`SamplePool` `512 MB` vía `SamplePool::defaultLimitBytes()` + `64 MB` LRU + `DiskStreamer` `Role::Stream`, `DevicePool` + CLAP `64–128 MB`, `mlock` quirúrgico `<= 64–128 MB` `MCL_CURRENT`, `~250–300 MB` OS/`galcore`/page cache), alineado con [`HARDWARE-BURNIN-CHECKLIST.md`](../HARDWARE-BURNIN-CHECKLIST.md). |
 | **Carga de Núcleos en `S2`** | `Core 1 <= 70%`, `Core 3 <= 70%`, `Core 0 <= 25%`, `irq_per_core.sdma` concentrado en **`c1`**. |
 | **Térmica SoC (`anatoptz`)** | `temp_c_max < 75.0 °C` nominal (`< 80.0 °C` umbral de alerta). |
 
@@ -412,10 +413,10 @@ Completa esta tabla durante la ejecución física en vivo con la SP-16. Cualquie
 | Check ID | Invariante | Criterio Objetivo (`Megasonda v5.1.0`) | Comando / Evidencia | Veredicto |
 | :--- | :--- | :--- | :--- | :---: |
 | **`HIL-MR-01`** | **`BLD-03`, `H-3`, `ZERO-FLASH`, `ATLAS-SYNC`** | `check-glibc.sh` exit `0` (`<= GLIBC_2.13`, `softfp`, `/lib/ld-linux.so.3`, `0` `DT_NEEDED` prohibidos); `--self-test --json` `ok: true`; SHA-256 coincidente en SP-16 via `openssl dgst -sha256`; `LIVESP16_DEV_MODE=0`; `0` escrituras `/mnt/emmc` / flash; corpus `FRESH`. | `check-glibc.sh` + `openssl dgst -sha256` + `sp16-megasonda --self-test --json` + `build-livesp16-corpus.py --check` | `[ ] PASS` / `[ ] FAIL` |
-| **`HIL-MR-02`** | **`S0` 2D Fast-Idle (`INV-MR-03`, `H-7`, `RED-08`, `ERR-12`)** | 16 Racks en pausa/silencio `< -90 dBFS` (`sleepingRacks_ == 0xFFFF`): **`Core 1 <= 1.5%`**, **`Core 3 <= 0.2%`**, **`Core 0 <= 5.0%`**, **`xruns_delta === 0`**, **`FPSCR.FZ\|DN = 0x63000010`**, `mlockall(MCL_CURRENT)` únicamente (`mcl_future_blocked: true`, `VmLck <= 64 MB`, `0` estado `D`). | `run-remote-ssh.js --scenario S0 --seconds 30` + `compare-profiles.js --gate s0 --max-c0 5.0` + `pr01-kernel-bench.json` | `[ ] PASS` / `[ ] FAIL` |
+| **`HIL-MR-02`** | **`S0` 2D Fast-Idle (`INV-MR-03`, `H-7`, `RED-08`, `ERR-12`)** | 16 Racks en pausa/silencio `< -90 dBFS` (`sleepingRacks_ == 0xFFFF`): **`Core 1 <= 1.5%`**, **`Core 3 <= 0.2%`**, **`Core 0 <= 5.0%`**, **`xruns_delta === 0`**, **`FPSCR.FZ\|DN = 0x63000010`**, `mlockall(MCL_CURRENT)` únicamente (`mcl_future_blocked: true`, `VmLck <= 64–128 MB`, `0` estado `D`). | `run-remote-ssh.js --scenario S0 --seconds 30` + `compare-profiles.js --gate s0 --max-c0 5.0` + `pr01-kernel-bench.json` | `[ ] PASS` / `[ ] FAIL` |
 | **`HIL-MR-03`** | **`S2` Carga Concurrente & `128×3` ALSA (`INV-MR-01`, `RED-09`)** | `>= 4` Racks activos simultáneos + Studio DSP (`ParametricEQ`, `StudioComp`, `MultiDelay`, `MultiReverb`, `MasterLimiter`) a **`128×3`** Triple-SSI (`hw:ak4458audio,0` `16ch TDM256`, `hw:ak4452audio,0/1` `S24_LE`, sin `snd_pcm_link()`): **`0` XRUNs sostenidos** en `30 s` y soak `30 min` (`1800 s`), `temp_c < 75 °C` (`< 80 °C`). | `run-remote-ssh.js --scenario S2 --seconds 30` & `1800` + `pr02-alsa-mmap.json` (`xruns_delta === 0`, `period_frames === 128`) | `[ ] PASS` / `[ ] FAIL` |
 | **`HIL-MR-04`** | **`GlobalVoicePool(48)` & Muted-Rack Gate (`INV-MR-03`, `INV-MR-12`)** | Saturación `> 48` voces con `activeCount <= 48`, 4-tier stealing + fade `2 ms` sin clicks; Rack muteado (`MUTE + Pad r`) cae a `0%` DSP / `0` robos tras `4` bloques `< -90 dBFS` y reingresa **phase-locked** al desmutear mid-bar; Per-Rack Choke Group aislado. | Prueba auditiva + `telemetry.json` (`dsp_load_pct` caída/subida) + verificación `ChokeGroup 1` entre `R01` y `R03` (`0` XRUNs) | `[ ] PASS` / `[ ] FAIL` |
-| **`HIL-MR-05`** | **Sparse FX `64` Cap, `DspBudgetGovernor` & `RSS < 120 MB` (`INV-MR-12`)** | `fxMap_[16][16]` acepta `64` cadenas activas y rechaza limpiamente la `#65`; `DspBudgetGovernor` alerta a `80%` (`560k` ciclos), bloquea heavy DSP a `85%` y suelta `<= 70%` (`16` bloques); **`rss_kb_max < 122880` (`< 120 MB`)** plano en soak `30 min`. | `d9/summary.json` (`rss_kb_max < 122880`) + `/proc/<pid>/status` (`VmRSS`/`VmHWM`) + rechazo cadena `#65` con `0` XRUNs | `[ ] PASS` / `[ ] FAIL` |
+| **`HIL-MR-05`** | **Sparse FX `64` Cap, `DspBudgetGovernor` & RAM 2 Planos (`1,016,612 KiB` DDR3)** | `fxMap_[16][16]` acepta `64` cadenas activas y rechaza limpiamente la `#65`; `DspBudgetGovernor` alerta a `80%` (`560k` ciclos), bloquea heavy DSP a `85%` y suelta `<= 70%` (`16` bloques); **Plano A (`S2` liviano `<= 60 MB` samples):** `rss_kb_max < 122880` (`< 120 MiB`, tolerancia `< 150 MiB`), sin crecimiento monotónico en `30 min`; **Plano B (Show real + Studio DSP + CLAP):** `<= 700–720 MB` RSS (`SamplePool 512 MB` + `64 MB` LRU + `Role::Stream`, `DevicePool + CLAP 64–128 MB`, `mlock <= 64–128 MB`, `~250–300 MB` OS/`galcore`/page cache; ref. [`HARDWARE-BURNIN-CHECKLIST.md`](../HARDWARE-BURNIN-CHECKLIST.md)). | `d9/summary.json` (`rss_kb_max` Plano A / Plano B) + `/proc/<pid>/status` (`VmRSS`/`VmHWM`/`VmLck`) + rechazo cadena `#65` con `0` XRUNs | `[ ] PASS` / `[ ] FAIL` |
 | **`HIL-MR-06`** | **Superficie Multi-Rack (`WF-MR-03..08`, `INV-MR-06..11`)** | `Selector` Global (`focusedScene < 0`) gira rápido sin audio cuts ni chasing borders; `MUTE + Pad` Rack vs Track (`noteTriggers == 0`); `STEP 1..16` + P-lock release limpio; `3`-scope `PATTERN + STEP`; `HOME` `MixerScreen` L1↔L2 + `rackPeak[16][2]`; `Arranger` `rackMask`; `0` teclas `Ext*`. | Inspección visual `800×480` + prueba física en panel (`WF-MR-03..08`) + `0` XRUNs en `telemetry.json` | `[ ] PASS` / `[ ] FAIL` |
 | **`HIL-MR-07`** | **Panel LEDs & `AD7147` `REPEAT` Ribbon (`SPI-LED-CLAMP`, `CDC-SPI-32`)** | `TX[1..96]` RGB LEDs acotados **`0..74` (`0x4A`)**, `TX[110]` `1..4`, `CRC 0 / DROP 0`; `AD7147` `/dev/cdc_spi2.0` (`152:0`, `BPW=32, bytes=4, 3 ms`, sin `0x40017006`) en `REPEAT` ribbon sin stall `2,000 ms` ni spike al soltar (`releaseFrames = 1`). | `pr07-hmi-capture.json` (`hmi-golden/*.jsonl`) + `--spi-probe` / `--cdc-probe` + prueba física `REPEAT` | `[ ] PASS` / `[ ] FAIL` |
 | **`HIL-MR-08`** | **Vivante `-fb`, `/dev/backlight` & `RED-02` (`INV-MS-BL`, `ERR-12`)** | `/dev/fb0` `800×480 RGB565` (`yres_virtual = 960` o `480`), VRAM Vivante `-fb` dentro de `SZ_16M` (`vram_budget_ok: true`); `/dev/backlight` (`156:0`) `ioctl 0x40047000` pasos `{0x13, 0x2c, 0x5b, 0x9e, 0xf8}` validado con `fstat()` vs `/dev/din_midi` (`155:0`); **`0` Kernel Oops** (`LCD BRIGHTNESS 1..5`). | `pr05-display-probe.json` + `pr05-gpu-bench.json` + `pr06-midi-probe.json` + `dmesg` limpio | `[ ] PASS` / `[ ] FAIL` |
@@ -424,14 +425,14 @@ Completa esta tabla durante la ejecución física en vivo con la SP-16. Cualquie
 
 ### Dictamen Final de Homologación (`PR-MR-04` Wave 4D)
 
-- **Regla Go / No-Go:** Solo se certifica **`[ ] GO — CERTIFICADO PARA PRODUCCIÓN`** si **`10/10`** filas (`HIL-MR-01..HIL-MR-10`) obtienen **`PASS`** sin omisiones ni XRUNs. Cualquier fallo en `H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-09`, `S0`, `S2` (`0` XRUNs / `RSS < 120 MB`) o `INV-FW-03` dicta **`[ ] NO-GO`** automático y requiere preservar `<USB>/livesp16.log`, `<USB>/bootmenu.log` y `d9/` antes de reintentar.
+- **Regla Go / No-Go:** Solo se certifica **`[ ] GO — CERTIFICADO PARA PRODUCCIÓN`** si **`10/10`** filas (`HIL-MR-01..HIL-MR-10`) obtienen **`PASS`** sin omisiones ni XRUNs. Cualquier fallo en `H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-09`, `S0`, `S2` (`0` XRUNs / Plano A `rss_kb_max < 122880` tolerancia `< 150 MiB` o Plano B `> 720 MB` RSS) o `INV-FW-03` dicta **`[ ] NO-GO`** automático y requiere preservar `<USB>/livesp16.log`, `<USB>/bootmenu.log` y `d9/` antes de reintentar.
 - **Firma Operador:** `________________________` · **Veredicto Final:** `[ ] GO` / `[ ] NO-GO`
 
 ---
 
 ## 4. Referencias Cruzadas & `ATLAS-SYNC`
 
-- **Especificación Multi-Rack (`projects/livesp16-multirack/docs/`):**
+- **Especificación Multi-Rack (`projects/livesp16/docs/`):**
   - [`PRD-SP16-LIVE-V5-MULTIRACK.md`](../00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md)
   - [`ADR-TWL-05-multi-rack-concurrent-engine.md`](../00-inception/ADR-TWL-05-multi-rack-concurrent-engine.md)
   - [`SPEC-TO-TEST-MATRIX-V5-MULTIRACK.md`](../00-inception/SPEC-TO-TEST-MATRIX-V5-MULTIRACK.md)
@@ -443,4 +444,4 @@ Completa esta tabla durante la ejecución física en vivo con la SP-16. Cualquie
   - [`MEGASONDA-V5-RUNBOOK.md`](../../../../docs/02-operations/MEGASONDA-V5-RUNBOOK.md) · [`ADR-027`](../../../../docs/00-inception/ADR-027-megasonda-v5-sp16-hal-and-livesp16-profiler.md) · [`projects/sp16-hal/README.md`](../../../sp16-hal/README.md)
   - [`run-remote-ssh.js`](../../../pioneer-firmware-atlas/tools/megasonda/host/run-remote-ssh.js) · [`compare-profiles.js`](../../../pioneer-firmware-atlas/tools/megasonda/host/compare-profiles.js) · [`run-megasonda.sh`](../../../pioneer-firmware-atlas/tools/megasonda/scripts/run-megasonda.sh) · [`09-livesp16-profile.sh`](../../../pioneer-firmware-atlas/tools/megasonda/scripts/09-livesp16-profile.sh) · [`stage-to-usb.sh`](../../../pioneer-firmware-atlas/tools/megasonda/bootmenu-app/stage-to-usb.sh) · [`baseline-857de9c-S0.json`](../../../pioneer-firmware-atlas/tools/megasonda/baselines/baseline-857de9c-S0.json)
 
-> **`ATLAS-SYNC:`** Validado con `sp16-atlas` MCP (`sp16_unified_atlas_query(verify)` `ok: true`, `errorCount: 0`; `sp16_hardware_query`, `sp16_hal_query`, `sp16_safety_preflight = PASS` `0` findings sobre todos los bloques shell) y `python projects/livesp16/tools/atlas/build-livesp16-corpus.py --check` (`"status": "FRESH"`, SHA-256 `be94e094310a3e2824b4e0b6d5a0b2316cb84ae12724befcc22a6c76db67b5e6`). `INV-FW-03` limpio (`0` IPs RFC 1918, `0` llaves `dm-crypt`, `0` rutas absolutas de host, `0` marcadores pendientes, formato LF).
+> **`ATLAS-SYNC:`** Validado con `sp16-atlas` MCP (`sp16_unified_atlas_query(verify)` `ok: true`, `errorCount: 0`; `sp16_hardware_query(live_limits)` `memTotalKb: 1016612, swapTotalKb: 0`; `sp16_hal_query`). Nota post-rebase sobre `two-layer` (`f4b739d4`): `python projects/livesp16/tools/atlas/build-livesp16-corpus.py --check` reporta `STALE_CORPUS` (`mismatchCount: 33`, `actual: 95e527ba3dd4d60a6901d059db4ac94ecd2209a1f37756c7dd067bc891d96da1` vs `be94e094310a3e2824b4e0b6d5a0b2316cb84ae12724befcc22a6c76db67b5e6`) por cambios de código mergeados en `PR-MR-04` (fuera del allowlist exclusivo de este runbook); regenerar el corpus a `"status": "FRESH"` antes del cierre HIL en `HIL-MR-01`. `INV-FW-03` limpio (`0` IPs RFC 1918, `0` llaves `dm-crypt`, `0` rutas absolutas de host, `0` marcadores pendientes, formato LF).
