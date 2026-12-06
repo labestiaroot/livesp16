@@ -54,6 +54,20 @@ void Sequencer::prepare(double sampleRate) noexcept
     startRequest_ = false;
     numOffs_ = 0;
     blockStart_ = clock_ = 0;
+    emitRacksMask_ = 0xFFFFu;
+    newlyMutedRacksMask_ = 0;
+    for (auto& row : activeTrackPattern_)
+        row.fill(0);
+    for (auto& row : prevTrackPattern_)
+        row.fill(0);
+}
+
+void Sequencer::syncPatternsFrom(const ScenePatternSwitcher& switcher) noexcept
+{
+    for (int r = 0; r < kRacks; ++r)
+        for (int t = 0; t < kTracks; ++t)
+            activeTrackPattern_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] =
+                switcher.activePatternFor(r, t);
 }
 
 void Sequencer::setSwing(int percent) noexcept
@@ -87,9 +101,12 @@ std::int64_t Sequencer::gateFrames(const notes::NoteEvent& step) const noexcept
     if (! playing_ || ppf_ <= 0.0 || (step.kind != notes::NoteKind::On && step.kind != notes::NoteKind::Half))
         return 0;
     // The pattern that emitted it: the old one before a switch boundary in this block.
-    const int scene = boundary_ && step.frame < boundaryFrame_ ? prev_.scene : cur_.scene;
-    const float gate = gateOf(gate_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(step.track & kTrackMask)],
-                              step.locks);
+    const int scene = (concurrentRacks_ || step.rack != 0)
+                          ? (step.rack & kSceneMask)
+                          : (boundary_ && step.frame < boundaryFrame_ ? prev_.scene : cur_.scene);
+    const float gate =
+        gateOf(gate_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(step.track & kTrackMask)],
+               step.locks);
     if (gate <= 0.0f)
         return 0;
     const auto frames = std::llround(static_cast<double>(gate) * kStepPpq / ppf_);
@@ -159,9 +176,10 @@ Sequencer::PendingOff Sequencer::heapPop() noexcept
     return offs_[static_cast<std::size_t>(--numOffs_)];
 }
 
-bool Sequencer::pushOff(int track, std::int32_t noteId, int frame, notes::NoteRouter& router) noexcept
+bool Sequencer::pushOff(int rack, int track, std::int32_t noteId, int frame, notes::NoteRouter& router) noexcept
 {
     notes::NoteEvent e {};
+    e.rack = static_cast<std::uint8_t>(rack & kSceneMask);
     e.track = static_cast<std::uint8_t>(track & kTrackMask);
     e.kind = notes::NoteKind::Off;
     e.source = notes::NoteSource::Sequencer;
@@ -178,23 +196,32 @@ bool Sequencer::pushOff(int track, std::int32_t noteId, int frame, notes::NoteRo
 
 void Sequencer::scheduleOff(int track, std::int32_t noteId, std::int64_t at, notes::NoteRouter& router) noexcept
 {
-    if (at < clock_ && pushOff(track, noteId, static_cast<int>(at - blockStart_), router))
+    scheduleOff(cur_.scene, track, noteId, at, router);
+}
+
+void Sequencer::scheduleOff(int rack, int track, std::int32_t noteId, std::int64_t at,
+                            notes::NoteRouter& router) noexcept
+{
+    const int r = rack & kSceneMask;
+    const int t = track & kTrackMask;
+    if (at < clock_ && pushOff(r, t, noteId, static_cast<int>(at - blockStart_), router))
         return; // inside this block
     if (at < clock_)
         at = clock_; // refused: retried at the next block start
-    if (numOffs_ == kMaxPendingOffs)
+    const int cap = pendingOffCap();
+    if (numOffs_ >= cap)
     {
         const PendingOff first = heapPop(); // the earliest one goes now: never lose an Off
         ++offsForced_;
-        if (! pushOff(first.track, first.noteId, 0, router))
+        if (! pushOff(first.rack, first.track, first.noteId, 0, router))
             heapPush(first); // the router is full too: this one waits (the new one replaces nothing)
-        if (numOffs_ == kMaxPendingOffs)
+        if (numOffs_ >= cap)
         {
-            pushOff(track, noteId, kBlockFrames - 1, router); // no room at all: end it with this block
+            pushOff(r, t, noteId, kBlockFrames - 1, router); // no room at all: end it with this block
             return;
         }
     }
-    heapPush({at, noteId, static_cast<std::uint8_t>(track & kTrackMask)});
+    heapPush({at, noteId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t)});
 }
 
 void Sequencer::flushOffs(notes::NoteRouter& router, std::int64_t until, bool all) noexcept
@@ -203,10 +230,42 @@ void Sequencer::flushOffs(notes::NoteRouter& router, std::int64_t until, bool al
     {
         const PendingOff& o = offs_[0];
         const int frame = all ? 0 : static_cast<int>(o.at > blockStart_ ? o.at - blockStart_ : 0);
-        if (! pushOff(o.track, o.noteId, frame, router))
+        if (! pushOff(o.rack, o.track, o.noteId, frame, router))
             return; // the router is full: the rest go at the next block start
         heapPop();
     }
+}
+
+void Sequencer::flushMutedRackOffs(notes::NoteRouter& router) noexcept
+{
+    if (newlyMutedRacksMask_ == 0 || numOffs_ == 0)
+    {
+        newlyMutedRacksMask_ = 0;
+        return;
+    }
+    int kept = 0;
+    bool heapDirty = false;
+    for (int i = 0; i < numOffs_; ++i)
+    {
+        const PendingOff o = offs_[static_cast<std::size_t>(i)];
+        if (((newlyMutedRacksMask_ >> (o.rack & kSceneMask)) & 1u) != 0)
+        {
+            if (pushOff(o.rack, o.track, o.noteId, 0, router))
+            {
+                heapDirty = true;
+                continue;
+            }
+        }
+        offs_[static_cast<std::size_t>(kept++)] = o;
+    }
+    numOffs_ = kept;
+    if (heapDirty && numOffs_ > 1)
+        std::make_heap(offs_.begin(), offs_.begin() + numOffs_, laterOff<PendingOff, PendingOff>);
+    std::uint16_t stillPending = 0;
+    for (int i = 0; i < numOffs_; ++i)
+        stillPending =
+            static_cast<std::uint16_t>(stillPending | (1u << (offs_[static_cast<std::size_t>(i)].rack & kSceneMask)));
+    newlyMutedRacksMask_ &= stillPending;
 }
 
 // ---- playback ----
@@ -246,11 +305,14 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
     if (! playing_)
     {
         flushOffs(router, 0, true); // stop / pause: every note the sequencer started ends now
+        newlyMutedRacksMask_ = 0;
+        prevTrackPattern_ = activeTrackPattern_;
         if (! ctx.playing && ! preCount_)
             clearSuppress(); // stop ends the pass (the count-in keeps a hit recorded onto step 1)
         return;
     }
     flushOffs(router, clock_, false);
+    flushMutedRackOffs(router);
 
     if (const auto* pd = installed(cur_.scene, cur_.pattern))
     {
@@ -262,7 +324,10 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
         playStep_ = 0;
 
     if (preCount_)
+    {
+        prevTrackPattern_ = activeTrackPattern_;
         return; // the transport plays the count-in, no pattern (SEQ-044)
+    }
 
     const auto& b = timing.boundary;
     if (b.has && hadPrev && b.ppq > p0 && b.ppq < p1)
@@ -270,11 +335,25 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
         // Old pattern: [p0, B) and frames [0, boundary.frame); new pattern: [B, p1), from boundary.frame on.
         boundary_ = true;
         boundaryFrame_ = b.frame;
-        emit(prev_, p0, b.ppq, false, router, b.frame);
-        emit(cur_, b.ppq, p1, true, router, kBlockFrames);
+        if (concurrentRacks_)
+        {
+            emitConcurrent(prev_, p0, b.ppq, false, router, b.frame);
+            emitConcurrent(cur_, b.ppq, p1, true, router, kBlockFrames);
+        }
+        else
+        {
+            emit(prev_, p0, b.ppq, false, router, b.frame);
+            emit(cur_, b.ppq, p1, true, router, kBlockFrames);
+        }
     }
     else
-        emit(cur_, p0, p1, true, router, kBlockFrames);
+    {
+        if (concurrentRacks_)
+            emitConcurrent(cur_, p0, p1, true, router, kBlockFrames);
+        else
+            emit(cur_, p0, p1, true, router, kBlockFrames);
+    }
+    prevTrackPattern_ = activeTrackPattern_;
 }
 
 // The switcher's pass start moves forward by whole passes at every wrap (ScenePatternSwitcher.h, boundary contract):
@@ -305,6 +384,8 @@ Sequencer::Where Sequencer::follow(const BlockContext& ctx, const BlockBuffers::
 
 void Sequencer::emit(const Where& w, double a, double b, bool current, notes::NoteRouter& router, int frameEnd) noexcept
 {
+    if (rackMutedAndSettled(w.scene))
+        return;
     const PatternData* pd = installed(w.scene, w.pattern);
     if (pd == nullptr)
         return;
@@ -361,6 +442,7 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
             if (frame >= frameEnd)
                 continue; // the old pattern's events stop before the boundary frame
             notes::NoteEvent e {};
+            e.rack = static_cast<std::uint8_t>(w.scene & kSceneMask);
             e.track = static_cast<std::uint8_t>(t);
             e.velocity = c.velocity;
             e.semitones = 0;
@@ -370,7 +452,8 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
             e.ducks = c.kind != notes::NoteKind::LockOnly;
             e.locks = pd->lockOf(c);
             // The step's gate: its LENGTH lock, else the track's; a gated note carries its own id for the Off.
-            const float gate = c.kind == notes::NoteKind::LockOnly ? 0.0f : gateOf(gates[static_cast<std::size_t>(t)], e.locks);
+            const float gate =
+                c.kind == notes::NoteKind::LockOnly ? 0.0f : gateOf(gates[static_cast<std::size_t>(t)], e.locks);
             if (gate > 0.0f)
                 e.noteId = router.newNoteId();
             if (! router.push(e))
@@ -382,7 +465,113 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
             if (gate > 0.0f)
             {
                 const auto frames = std::llround(static_cast<double>(gate) * kStepPpq / ppf);
-                scheduleOff(t, e.noteId, blockStart_ + frame + (frames < 1 ? 1 : frames), router);
+                scheduleOff(w.scene, t, e.noteId, blockStart_ + frame + (frames < 1 ? 1 : frames), router);
+            }
+        }
+    }
+}
+
+void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current, notes::NoteRouter& router,
+                               int frameEnd) noexcept
+{
+    const double lo = a - kEpsPpq, hi = b - kEpsPpq;
+    if (current)
+    {
+        const PatternData* curPd = installed(w.scene, w.pattern);
+        const int curLen = curPd != nullptr && curPd->length > 0 ? curPd->length : kDefaultLength;
+        int nLoCur = static_cast<int>(std::ceil((lo - w.start - swing_ - kStepPpq) / kStepPpq));
+        const int nMinCur = w.first ? 0 : -curLen;
+        if (nLoCur < nMinCur)
+            nLoCur = nMinCur;
+        advancePass(w.pass + floorDiv(static_cast<long long>(nLoCur), curLen));
+    }
+    const double p0 = p0_, ppf = ppf_;
+    const double offsetPpq = kStepPpq / kOffsetsPerStep;
+    const auto& patTable = current ? activeTrackPattern_ : prevTrackPattern_;
+    std::uint64_t noBits = 0;
+    const double alignedSteps = w.start / kStepPpq;
+    const bool startGridAligned = w.start >= 0.0 && std::fabs(alignedSteps - std::round(alignedSteps)) < 1e-6;
+    const int baseStep = startGridAligned ? static_cast<int>(std::llround(alignedSteps)) : 0;
+
+    for (int r = 0; r < kRacks; ++r)
+    {
+        if (rackMutedAndSettled(r))
+            continue; // Muted-Rack Zero-Cost Gate: 0 NoteEvents, 0 voices stolen
+        const auto ri = static_cast<std::size_t>(r);
+        const auto& offsets = trackOffset_[ri];
+        const auto& gates = gate_[ri];
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            const int pat = patTable[ri][ti] & kPatternMask;
+            const PatternData* pd = installed(r, pat);
+            if (pd == nullptr || pd->triggerMask[ti] == 0)
+                continue;
+            const int len = pd->length > 0 ? pd->length : 1;
+            int nLo = static_cast<int>(std::ceil((lo - w.start - swing_ - kStepPpq) / kStepPpq));
+            int nHi = static_cast<int>(std::ceil((hi - w.start + kStepPpq) / kStepPpq));
+            const int nMin = w.first ? 0 : -len;
+            if (nLo < nMin)
+                nLo = nMin;
+            if (nHi - nLo > kMaxGridPerSegment)
+                nHi = nLo + kMaxGridPerSegment;
+            const int gridBase = (r == w.scene && pat == w.pattern) ? 0 : baseStep;
+
+            for (int n = nLo; n < nHi; ++n)
+            {
+                const int s = wrapStep(gridBase + n, len);
+                if ((pd->triggerMask[ti] >> s & 1u) == 0)
+                    continue;
+                const double grid = w.start + n * kStepPpq + ((s & 1) != 0 ? swing_ : 0.0);
+                const StepCell& c = pd->cells[static_cast<std::size_t>(s)][ti];
+                const int off = c.ownOffset() ? c.offset24 : offsets[ti];
+                const double at = grid + off * offsetPpq;
+                if (at < lo || at >= hi)
+                    continue;
+                if (current && r == w.scene)
+                {
+                    const long long pass = w.pass + floorDiv(static_cast<long long>(n), len);
+                    auto& rec = pass == supBase_       ? suppress_[ti]
+                                : pass == supBase_ + 1 ? suppressNext_[ti]
+                                                       : noBits;
+                    if ((rec >> s & 1u) != 0)
+                    {
+                        rec &= ~(std::uint64_t {1} << s);
+                        continue;
+                    }
+                    if ((erase_ >> t & 1u) != 0)
+                    {
+                        push(EngineEvent::Kind::ErasedStep, t, s, 0, 0, EngineEvent::kOriginLive, {}, r, pat);
+                        continue;
+                    }
+                }
+                const int frame = frameAt(at, p0, ppf);
+                if (frame >= frameEnd)
+                    continue;
+                notes::NoteEvent e {};
+                e.rack = static_cast<std::uint8_t>(r);
+                e.track = static_cast<std::uint8_t>(t);
+                e.velocity = c.velocity;
+                e.semitones = 0;
+                e.kind = c.kind;
+                e.source = notes::NoteSource::Sequencer;
+                e.frame = static_cast<std::uint8_t>(frame);
+                e.ducks = c.kind != notes::NoteKind::LockOnly;
+                e.locks = pd->lockOf(c);
+                const float gate = c.kind == notes::NoteKind::LockOnly ? 0.0f : gateOf(gates[ti], e.locks);
+                if (gate > 0.0f)
+                    e.noteId = router.newNoteId();
+                if (! router.push(e))
+                {
+                    ++routerDropped_;
+                    continue;
+                }
+                ++pushed_;
+                if (gate > 0.0f)
+                {
+                    const auto frames = std::llround(static_cast<double>(gate) * kStepPpq / ppf);
+                    scheduleOff(r, t, e.noteId, blockStart_ + frame + (frames < 1 ? 1 : frames), router);
+                }
             }
         }
     }
@@ -397,6 +586,7 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
     const bool repeat = e.source == notes::NoteSource::Repeat;
     if (e.source != notes::NoteSource::Pad && e.source != notes::NoteSource::Midi && ! repeat)
         return; // SEQ-016: pad and MIDI hits are recorded, and the touch strip's REPEAT hits (ours, RIB-008)
+    const int rack = e.rack & kSceneMask;
     const int track = e.track & kTrackMask;
     // A pitched hit (a MIDI note, a SCALE pad or the touch strip's REPEAT of a held SCALE pad) keeps its semitones;
     // a SLICE-mode hit keeps its slice lock index.
@@ -418,11 +608,13 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
     if (repeat && (! playing_ || preCount_))
         return;
     const std::uint8_t origin = repeat ? EngineEvent::kOriginRepeat : EngineEvent::kOriginLive;
+    const int recScene = concurrentRacks_ ? rack : cur_.scene;
+    const int recPattern = concurrentRacks_ ? activePattern(rack, track) : cur_.pattern;
     if (preCount_)
     {
         // SEQ-044 (our choice): a hit late in the count-in (closer to step 1 than to the count-in's last grid point) is
         // recorded onto step 1 of the first pass, which starts at PPQ 0.
-        const Where first {cur_.scene, cur_.pattern, 0.0, 0, true};
+        const Where first {recScene, recPattern, 0.0, 0, true};
         const double hit = p0_ + (e.frame + e.recordFrames) * ppf_; // where it was heard
         record(track, e.velocity, hit, first, true, EngineEvent::kOriginLive, pitch);
         return;
@@ -435,8 +627,8 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
         // step 1 must not sound again when the pass starts).
         startRequest_ = true;
         suppress_[static_cast<std::size_t>(track)] |= 1u;
-        push(EngineEvent::Kind::RecordedHit, track, 0, e.velocity, 0, EngineEvent::kOriginLive, pitch, cur_.scene,
-             cur_.pattern);
+        push(EngineEvent::Kind::RecordedHit, track, 0, e.velocity, 0, EngineEvent::kOriginLive, pitch, recScene,
+             recPattern);
         return;
     }
     // Where the hit was heard (a pad's recordFrames: the output latency back, Engine::heardOffset), not where the
@@ -449,7 +641,14 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
         record(track, e.velocity, hit, older_, false, origin, pitch); // heard before the switch
         return;
     }
-    record(track, e.velocity, hit, before ? prev_ : cur_, ! before, origin, pitch);
+    Where target = before ? prev_ : cur_;
+    if (concurrentRacks_)
+    {
+        target.scene = recScene;
+        target.pattern = before ? prevTrackPattern_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)]
+                                : recPattern;
+    }
+    record(track, e.velocity, hit, target, ! before, origin, pitch);
 }
 
 void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, bool current, std::uint8_t origin,

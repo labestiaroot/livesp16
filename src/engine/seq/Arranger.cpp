@@ -144,6 +144,7 @@ void Arranger::cue(ScenePatternSwitcher& sw) noexcept
     }
     if (s.bpm > 0.0f)
         rowBegan_ = true; // a fixed BPM rules while the row is cued (afterSwitch sends it only when it differs)
+    sw.setPlayingRacksMask(currentRackMask());
 }
 
 void Arranger::enterRow(ScenePatternSwitcher& sw, int row, int remaining, double at) noexcept
@@ -156,6 +157,7 @@ void Arranger::enterRow(ScenePatternSwitcher& sw, int row, int remaining, double
     ++rowChanges_;
     const auto& s = plan_->rows[static_cast<std::size_t>(row)];
     sw.requestAtPassEnd(s.scene, s.pattern); // lands on `at` (this block's pass end); the current one = cancel
+    sw.setPlayingRacksMask(currentRackMask());
 }
 
 bool Arranger::needsSwitch(const ScenePatternSwitcher& sw, int row) const noexcept
@@ -202,6 +204,7 @@ bool Arranger::advance(const BlockContext& ctx, const BlockBuffers::Timing& timi
         const auto& s = plan_->rows[static_cast<std::size_t>(row_)];
         if (needsSwitch(sw, row_))
             sw.request(s.scene, s.pattern); // not cued yet (posted with PLAY): the start boundary takes it
+        sw.setPlayingRacksMask(currentRackMask());
     }
     if (! active_ && sw.state().pendingPattern >= 0)
         sw.cancel(); // song mode came on while playing: a request made before it does not land first
@@ -293,6 +296,17 @@ RowState Arranger::playing() const noexcept
         s.repeats = static_cast<std::uint8_t>(repeatsOf(row_));
     }
     return s;
+}
+
+std::uint16_t Arranger::currentRackMask() const noexcept
+{
+    if (! engaged())
+        return 0xFFFFu;
+    const int idx = active_ ? row_ : cueRow_;
+    if (idx < 0 || idx >= plan_->count)
+        return 0xFFFFu;
+    const auto& r = plan_->rows[static_cast<std::size_t>(idx)];
+    return r.rackMask != 0 ? r.rackMask : static_cast<std::uint16_t>(1u << (r.scene & (base::kRacks - 1)));
 }
 
 std::int64_t Arranger::songPositionAt(double ppq) const noexcept

@@ -42,6 +42,7 @@ inline constexpr std::int32_t kNoNote = 0; // noteId of events that name no note
 
 struct NoteEvent
 {
+    std::uint8_t rack = 0;     // 0–15 (packed into prior 1-byte padding before noteId)
     std::uint8_t track = 0;    // 0–15
     std::uint8_t velocity = 0; // 1–127 (Off / Choke: 0)
     std::int8_t semitones = 0; // pad scale / MIDI note offset, added in cents by the voice (PLY-022)
@@ -57,6 +58,7 @@ struct NoteEvent
     float value = 0.0f;              // Bend / Pressure / Cc / Expr
     const LockSet* locks = nullptr;  // null = no locks (pads)
 };
+static_assert(sizeof(NoteEvent) <= 32);
 
 // A consumer of one track's routed notes (plan §5.3): SampleInstrument, the MIDI-out and AS-1 sinks, a plugin.
 // Called on the audio thread in frame order, after the router's rules; never allocates.

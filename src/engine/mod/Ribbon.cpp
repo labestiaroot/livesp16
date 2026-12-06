@@ -91,6 +91,7 @@ void Ribbon::prepare(double sampleRate) noexcept
     sampleRate_ = sampleRate > 0.0 ? sampleRate : base::kEngineRate;
     repeatActive_ = false;
     phase_ = 0.0;
+    focusedRack_ = 0;
     // The router forgets its held pads in prepare (their releases never come): so does the ribbon.
     heldCount_.fill(0);
     sincePress_.fill(1e9);
@@ -338,6 +339,7 @@ int Ribbon::collectHits(const BlockContext& ctx, std::span<notes::NoteEvent, kMa
         notes::NoteEvent& e = out[static_cast<std::size_t>(n++)];
         e = notes::NoteEvent {};
         e.track = static_cast<std::uint8_t>(t);
+        e.rack = static_cast<std::uint8_t>(focusedRack_);
         const int pr = pressure_[ti];
         if (isHeld || first)
         {
@@ -369,7 +371,7 @@ void Ribbon::observe(std::span<const notes::NoteEvent> events, const notes::PadS
 {
     for (const auto& e : events)
     {
-        if (e.source != notes::NoteSource::Pad || e.track >= kTracks)
+        if (e.source != notes::NoteSource::Pad || e.track >= kTracks || (e.rack & (kScenes - 1)) != focusedRack_)
             continue;
         const auto t = static_cast<std::size_t>(e.track);
         if (e.kind == notes::NoteKind::On)

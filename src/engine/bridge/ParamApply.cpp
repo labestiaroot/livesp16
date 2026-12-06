@@ -91,6 +91,12 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         if (! t.ok)
             return false;
         e.router().setTrackParam(t.scene, t.track, f, v);
+        if (f == notes::TrackField::ChokeGroup)
+            e.sources().setChokeGroup(t.scene, t.track, roundi(v));
+        else if (f == notes::TrackField::Type)
+            e.sources().setRackType(t.scene, t.track, e.router().settings(t.scene, t.track).type);
+        else if (f == notes::TrackField::Input)
+            e.sources().setRackInput(t.scene, t.track, e.router().settings(t.scene, t.track).input);
         e.midi().setTrackParam(t.scene, t.track, id, v); // NOTE 1 is also what the MIDI stage sends
         return true;
     }

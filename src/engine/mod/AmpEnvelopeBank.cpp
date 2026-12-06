@@ -578,4 +578,5 @@ template <int N> void AmpEnvelopeLanes<N>::process(int lane, float* l, float* r)
 
 template class AmpEnvelopeLanes<1>;
 template class AmpEnvelopeLanes<kTracks>;
+template class AmpEnvelopeLanes<base::kGlobalVoices>;
 } // namespace engine::mod

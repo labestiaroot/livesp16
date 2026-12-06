@@ -280,6 +280,7 @@ void PluginTracks::setScenes(int current, int queued)
                 // Back before it rang out: still whole and installed (attached again if the engine dropped it from its
                 // fades meanwhile, which let go of its audio side).
                 s.phase = Phase::Live;
+                s.node->cancelAllNotesOff();
                 s.node->instance().attach();
             }
             else if (! wanted(sc) && s.phase == Phase::Live)
@@ -363,7 +364,13 @@ void PluginTracks::beginDown(int scene, int track, bool ringOut)
     s.downTimed = false;
     s.detachAsked = false;
     if (! ringOut || ! s.node->instance().processingNow())
+    {
+        if (s.node->instance().processingNow())
+            s.node->beginDetaching();
         stepDown(scene, track, 0);
+    }
+    else
+        s.node->requestAllNotesOff();
 }
 
 bool PluginTracks::stepDown(int scene, int track, std::uint32_t nowMs)
@@ -381,7 +388,10 @@ bool PluginTracks::stepDown(int scene, int track, std::uint32_t nowMs)
     }
     s.detachAsked = true;
     if (! s.node->instance().detach())
+    {
+        s.node->beginDetaching();
         return false; // the audio thread lets go at its next render
+    }
     if (! bridge_.installRaw(engine::bridge::InstallKind::Instrument, scene, track, nullptr, nullptr))
         return false; // queue full: try again next frame
     s.node->release(); // the engine's reference is released by collect() after the grace period

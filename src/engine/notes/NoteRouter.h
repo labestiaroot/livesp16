@@ -54,6 +54,7 @@ namespace engine::notes
 struct LiveNote
 {
     std::int8_t pad = -1;
+    std::int8_t rack = -1; // −1 = focusedRack_, 0–15 = explicit Rack
     std::uint8_t track = 0, velocity = 0, key = 60, channel = 0, port = 0;
     std::int32_t recordFrames = 0;
     std::int64_t timeNs = 0;
@@ -68,6 +69,18 @@ public:
     virtual void push(const NoteEvent&) noexcept = 0;              // in frame order, after the rules
     virtual void setType(int track, TrackType) noexcept = 0;       // TRK-002: the old source fades out
     virtual void setInput(int track, int inputCode) noexcept = 0;  // THRU SOURCE
+    virtual void setRackType(int rack, int track, TrackType t) noexcept
+    {
+        (void) rack;
+        setType(track, t);
+    }
+    virtual void setRackInput(int rack, int track, int code) noexcept
+    {
+        (void) rack;
+        setInput(track, code);
+    }
+    void setType(int rack, int track, TrackType t) noexcept { setRackType(rack, track, t); }
+    void setInput(int rack, int track, int code) noexcept { setRackInput(rack, track, code); }
 };
 
 class LiveHitSink
@@ -82,8 +95,9 @@ public:
 class NoteRouter
 {
 public:
-    static constexpr int kMaxEvents = 64;     // per block; further events of a block are refused
-    static constexpr int kMaxLiveEvents = 48; // live notes per block; the other 16 are kept for producers
+    static constexpr int kRacks = base::kRacks;
+    static constexpr int kMaxEvents = 256;    // per block; further events of a block are refused
+    static constexpr int kMaxLiveEvents = 48; // live notes per block; the rest are kept for producers
     static constexpr int kMaxHeldMidi = 64;   // MIDI notes held at once (further note-ons play unpaired: one shot)
 
     NoteRouter() noexcept;
@@ -105,6 +119,8 @@ public:
     // live share is full (the note is not played).
     bool pushMidi(int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port, std::uint8_t velocity,
                   int semitones) noexcept;
+    bool pushMidi(int rack, int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port,
+                  std::uint8_t velocity, int semitones) noexcept;
     void midiOff(int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port) noexcept;
     std::int32_t newNoteId() noexcept;       // for producers that pair their own On / Off
 
@@ -112,10 +128,21 @@ public:
     // Parameter changes of the [scene][track] settings; type and input changes of the current scene reach the sinks.
     void setTrackParam(int scene, int track, TrackField, float value) noexcept;
     void setPadMode(PadMode) noexcept;
-    void setSelected(int track) noexcept { pads_.selected = static_cast<std::uint8_t>(track & (kTracks - 1)); }
+    void setSelected(int track) noexcept { pads_.selected = static_cast<std::uint8_t>(track & kTrackMask); }
     void setShift(bool held) noexcept { pads_.shift = held; }
     void setScene(int scene) noexcept;
-    void trackSilent(int track) noexcept; // the track's sound ended (sample end, choke): its TOGGLE latch clears
+    void setFocusedRack(int rack) noexcept;
+    void setAudibleRacks(std::uint16_t mask) noexcept { audibleRacks_ = mask; }
+    void setAudibleTracks(int rack, std::uint16_t mask) noexcept
+    {
+        audible_[static_cast<std::size_t>(rack & kRackMask)] = mask;
+    }
+    void setStepMutedTracks(int rack, std::uint16_t mask) noexcept
+    {
+        stepMuted_[static_cast<std::size_t>(rack & kRackMask)] = mask;
+    }
+    void trackSilent(int track) noexcept { trackSilent(scene_, track); } // the track's sound ended: its TOGGLE latch clears
+    void trackSilent(int rack, int track) noexcept;
     void process() noexcept;              // sort by frame, apply the rules, drive the sinks
     // Before process: drops the pending events `take(e)` claims (the strip's REPEAT quantising pad presses); the
     // others keep their order. Returns how many were taken.
@@ -138,64 +165,89 @@ public:
     {
         return {applied_.data(), static_cast<std::size_t>(numApplied_)};
     }
-    std::uint16_t duckMask() const noexcept { return duckMask_; }
-    int duckFrame(int track) const noexcept { return duckFrame_[static_cast<std::size_t>(track & (kTracks - 1))]; }
+    std::uint16_t duckMask() const noexcept { return duckMask(scene_); }
+    std::uint16_t duckMask(int rack) const noexcept { return duckMask_[static_cast<std::size_t>(rack & kRackMask)]; }
+    int duckFrame(int track) const noexcept { return duckFrame(scene_, track); }
+    int duckFrame(int rack, int track) const noexcept
+    {
+        return duckFrame_[static_cast<std::size_t>(rack & kRackMask)][static_cast<std::size_t>(track & kTrackMask)];
+    }
     const TrackSettings& settings(int scene, int track) const noexcept
     {
-        return settings_[scene & (kScenes - 1)][track & (kTracks - 1)];
+        return settings_[scene & kRackMask][track & kTrackMask];
     }
     const PadState& padState() const noexcept { return pads_; }
     int scene() const noexcept { return scene_; }
+    int focusedRack() const noexcept { return focusedRack_; }
+    std::uint16_t audibleRacks() const noexcept { return audibleRacks_; }
+    std::uint16_t audibleTracks(int rack) const noexcept { return audible_[static_cast<std::size_t>(rack & kRackMask)]; }
+    std::uint16_t stepMutedTracks(int rack) const noexcept { return stepMuted_[static_cast<std::size_t>(rack & kRackMask)]; }
     std::uint16_t chokeMask(int scene, int group) const noexcept
     {
-        return group >= 1 && group <= kChokeGroups ? groups_[static_cast<std::size_t>(scene & (kScenes - 1))][static_cast<std::size_t>(group - 1)] : 0;
+        return group >= 1 && group <= kChokeGroups ? groups_[static_cast<std::size_t>(scene & kRackMask)][static_cast<std::size_t>(group - 1)] : 0;
     }
-    std::int32_t latched(int track) const noexcept { return latch_[static_cast<std::size_t>(track & (kTracks - 1))]; }
+    std::int32_t latched(int track) const noexcept { return latched(scene_, track); }
+    std::int32_t latched(int rack, int track) const noexcept
+    {
+        return latch_[static_cast<std::size_t>(rack & kRackMask)][static_cast<std::size_t>(track & kTrackMask)];
+    }
     int pending() const noexcept { return numEvents_; }
     std::span<const NoteEvent> pendingEvents() const noexcept
     {
         return {events_.data(), static_cast<std::size_t>(numEvents_)};
     }
     std::uint64_t dropped() const noexcept { return dropped_; }
-    std::uint16_t hits(int track) const noexcept { return hits_[static_cast<std::size_t>(track & (kTracks - 1))]; }
+    std::uint16_t hits(int track) const noexcept { return hits(scene_, track); }
+    std::uint16_t hits(int rack, int track) const noexcept
+    {
+        return hits_[static_cast<std::size_t>(rack & kRackMask)][static_cast<std::size_t>(track & kTrackMask)];
+    }
 
 private:
+    static constexpr int kRackMask = kRacks - 1;
+    static constexpr int kTrackMask = kTracks - 1;
+
     struct HeldMidi
     {
         std::int32_t noteId = kNoNote; // kNoNote = free
-        std::uint8_t port = 0, channel = 0, key = 0, track = 0;
+        std::uint8_t port = 0, channel = 0, key = 0, track = 0, rack = 0;
         std::int8_t semitones = 0;
     };
 
     bool pushLiveNote(NoteEvent e, int pad) noexcept; // TOGGLE latching, then push
-    void releaseLatch(int track, int frame) noexcept;
-    bool muted(int track) const noexcept;
+    void releaseLatch(int rack, int track, int frame) noexcept;
+    bool muted(int rack, int track) const noexcept;
 
     TrackSinks* sinks_ = nullptr;
     mix::Mixer* mixer_ = nullptr;
     LiveHitSink* liveHits_ = nullptr;
     voice::SlicePadLocks* slicePads_ = nullptr;
     int scene_ = 0;
+    int focusedRack_ = 0;
     std::int32_t nextId_ = 0;
-    TrackSettings settings_[kScenes][kTracks];
-    std::array<std::array<std::uint16_t, kChokeGroups>, kScenes> groups_ {}; // bit t = track t is in group g+1
+    TrackSettings settings_[kRacks][kTracks];
+    std::array<std::array<std::uint16_t, kChokeGroups>, kRacks> groups_ {}; // bit t = track t is in group g+1
     PadState pads_ {};
     struct HeldPad
     {
         std::int8_t track = -1; // −1: nothing to release (idle, or a TOGGLE press)
+        std::int8_t rack = 0;
         std::int8_t semitones = 0;
         std::int32_t noteId = kNoNote;
     };
     std::array<HeldPad, base::kPads> heldPads_ {};
     std::array<HeldMidi, kMaxHeldMidi> heldMidi_ {};
-    std::array<std::int32_t, kTracks> latch_ {}; // TOGGLE: the latched note per track
+    std::array<std::array<std::int32_t, kTracks>, kRacks> latch_ {}; // TOGGLE: the latched note per (rack, track)
     std::array<NoteEvent, kMaxEvents> events_, applied_;
     int numEvents_ = 0, numApplied_ = 0;
     std::uint64_t dropped_ = 0;
-    std::array<std::uint16_t, kTracks> hits_ {};
-    std::array<std::int8_t, kTracks> chokedAt_ {}, startedAt_ {}; // this block's choke / On frame per track (−1 none)
-    std::array<std::int8_t, kTracks> duckFrame_ {};
-    std::uint16_t duckMask_ = 0;
-    std::uint32_t mixerLocked_ = 0; // bit t = the last note of track t locked a mixer slot (its revert is due)
+    std::array<std::array<std::uint16_t, kTracks>, kRacks> hits_ {};
+    std::array<std::array<std::int8_t, kTracks>, kRacks> chokedAt_ {}, startedAt_ {}; // this block's choke / On frame per (rack, track) (−1 none)
+    std::array<std::array<std::int8_t, kTracks>, kRacks> duckFrame_ {};
+    std::array<std::uint16_t, kRacks> duckMask_ {};
+    std::array<std::uint32_t, kRacks> mixerLocked_ {}; // bit t = last note of (rack, track) locked a mixer slot
+    std::array<std::uint16_t, kRacks> audible_ {};
+    std::array<std::uint16_t, kRacks> stepMuted_ {};
+    std::uint16_t audibleRacks_ = 0xFFFFu;
 };
 } // namespace engine::notes

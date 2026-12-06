@@ -228,6 +228,9 @@ public:
     // Applies scene `s`'s tables to the single-scene stages (sample, playback, envelope, FX, routing scene). The
     // engine calls it at a scene switch; installScene calls it for the current scene.
     void activateScene(int s) noexcept;
+    void setFocusedRack(int rack) noexcept;
+    int focusedRack() const noexcept { return router_.focusedRack(); }
+    std::uint16_t emitRacksMask() const noexcept { return emitRacksMask_; }
     int currentScene() const noexcept { return b_->timing.scene; }
     // Live edits of the mirror (scene s, track t): applied to the stage when s is current.
     // setSample adopts one reference of `buffer` (the poster retained it) and releases the one it held (RT-safe: the
@@ -380,6 +383,8 @@ private:
     std::uint16_t sleepingTracks_ = 0;
     std::uint16_t lastAudibleMask_ = 0xFFFFu;
     std::uint16_t lastAudibleRackMask_ = 0xFFFFu;
+    std::uint16_t emitRacksMask_ = 0xFFFFu;
+    std::uint16_t prevEmitRacksMask_ = 0xFFFFu;
     std::uint8_t mixerSettleBlocks_ = 0;
     std::unique_ptr<std::array<fxbank::FxSlotState, kScenes>> fxScenesStore_;
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;

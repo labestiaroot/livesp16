@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 
@@ -83,6 +84,7 @@ void StretcherBank::prepare(double sampleRate, int maxBlock)
     sampleRate_ = sampleRate > 0.0 ? sampleRate : base::kEngineRate;
     maxBlock_ = std::max(1, maxBlock);
     prepared_ = true;
+    laneLeaseMask_ = 0;
     auto set = build(selected_);
     if (! set)
     {
@@ -126,7 +128,8 @@ void StretcherBank::collect() { swap_.collect(blockSeen_.load(std::memory_order_
 
 void StretcherBank::setSampleTempo(int scene, int track, float bpm) noexcept
 {
-    tempo_[tempoIndex(scene, track)].store(bpm > 0.0f ? bpm : 0.0f, std::memory_order_relaxed);
+    const float safeBpm = (std::isfinite(bpm) && bpm > 0.0f) ? bpm : 0.0f;
+    tempo_[tempoIndex(scene, track)].store(safeBpm, std::memory_order_relaxed);
 }
 
 void StretcherBank::beginBlock(const GovernorInput& fx) noexcept
@@ -149,13 +152,37 @@ TimeStretcher* StretcherBank::lane(int track) noexcept
 {
     if (current_ == nullptr || current_->none)
         return nullptr;
-    return current_->lanes[static_cast<std::size_t>(track & (kLanes - 1))].get();
+    return current_->lanes[static_cast<std::size_t>(laneIndex(track))].get();
+}
+
+int StretcherBank::acquireLane() noexcept
+{
+    if (current_ == nullptr || current_->none || decision_.holdNew)
+        return -1;
+    for (int i = 0; i < kLanes; ++i)
+    {
+        const std::uint32_t bit = std::uint32_t {1} << i;
+        if ((laneLeaseMask_ & bit) == 0u)
+        {
+            laneLeaseMask_ |= bit;
+            return i;
+        }
+    }
+    return -1;
+}
+
+void StretcherBank::releaseLane(int lane) noexcept
+{
+    if (lane < 0 || lane >= kLanes)
+        return;
+    laneLeaseMask_ &= ~(std::uint32_t {1} << lane);
 }
 
 float* StretcherBank::scratch(int lane, int c) noexcept
 {
-    return current_ != nullptr ? current_->scratch[static_cast<std::size_t>(2 * (lane & (kLanes - 1)) + (c & 1))].get()
-                               : nullptr;
+    return current_ != nullptr
+               ? current_->scratch[static_cast<std::size_t>(2 * laneIndex(lane) + (c & 1))].get()
+               : nullptr;
 }
 
 int StretcherBank::grantPrimes(int wanted) noexcept

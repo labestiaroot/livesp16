@@ -16,13 +16,27 @@ bool isHit(NoteKind k) noexcept { return k == NoteKind::On || k == NoteKind::Hal
 bool isLive(NoteSource s) noexcept { return s == NoteSource::Pad || s == NoteSource::Midi; }
 } // namespace
 
-NoteRouter::NoteRouter() noexcept = default;
+NoteRouter::NoteRouter() noexcept
+{
+    audible_.fill(0xFFFFu);
+}
 
 void NoteRouter::prepare()
 {
     heldPads_.fill(HeldPad {});
     heldMidi_.fill(HeldMidi {});
-    latch_.fill(kNoNote);
+    for (auto& row : latch_)
+        row.fill(kNoNote);
+    for (auto& row : hits_)
+        row.fill(0);
+    for (auto& row : duckFrame_)
+        row.fill(0);
+    duckMask_.fill(0);
+    mixerLocked_.fill(0);
+    audible_.fill(0xFFFFu);
+    stepMuted_.fill(0);
+    audibleRacks_ = 0xFFFFu;
+    focusedRack_ = scene_;
     numEvents_ = numApplied_ = 0;
 }
 
@@ -42,7 +56,7 @@ std::int32_t NoteRouter::newNoteId() noexcept
 
 bool NoteRouter::push(const NoteEvent& e) noexcept
 {
-    if (e.track >= kTracks)
+    if (e.rack >= kRacks || e.track >= kTracks)
         return true; // nothing to route: consumed
     if (numEvents_ == kMaxEvents)
     {
@@ -58,13 +72,16 @@ bool NoteRouter::push(const NoteEvent& e) noexcept
     return true;
 }
 
-void NoteRouter::releaseLatch(int track, int frame) noexcept
+void NoteRouter::releaseLatch(int rack, int track, int frame) noexcept
 {
-    auto& l = latch_[static_cast<std::size_t>(track)];
+    const int r = rack & kRackMask;
+    const int t = track & kTrackMask;
+    auto& l = latch_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
     if (l == kNoNote)
         return;
     NoteEvent off {};
-    off.track = static_cast<std::uint8_t>(track);
+    off.rack = static_cast<std::uint8_t>(r);
+    off.track = static_cast<std::uint8_t>(t);
     off.kind = NoteKind::Off;
     off.source = NoteSource::Pad;
     off.frame = static_cast<std::uint8_t>(frame);
@@ -73,19 +90,20 @@ void NoteRouter::releaseLatch(int track, int frame) noexcept
     push(off);
 }
 
-// A live press (velocity > 0) of a resolved track: a TOGGLE track latches its first press and releases on the next.
-// Returns whether the note was consumed; heldPads_ / heldMidi_ remember what the release must send.
+// A live press (velocity > 0) of a resolved (rack, track): a TOGGLE track latches its first press and releases on the
+// next. Returns whether the note was consumed; heldPads_ / heldMidi_ remember what the release must send.
 bool NoteRouter::pushLiveNote(NoteEvent e, int pad) noexcept
 {
-    const int t = e.track;
-    auto& latch = latch_[static_cast<std::size_t>(t)];
-    if (settings_[scene_][t].triggerMode == TriggerMode::Toggle)
+    const int r = e.rack & kRackMask;
+    const int t = e.track & kTrackMask;
+    auto& latch = latch_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
+    if (settings_[r][t].triggerMode == TriggerMode::Toggle)
     {
         if (pad >= 0)
             heldPads_[static_cast<std::size_t>(pad)] = HeldPad {}; // a TOGGLE lift does nothing
         if (latch != kNoNote)
         {
-            releaseLatch(t, 0);
+            releaseLatch(r, t, 0);
             return true;
         }
         e.noteId = newNoteId();
@@ -94,12 +112,13 @@ bool NoteRouter::pushLiveNote(NoteEvent e, int pad) noexcept
     }
     e.noteId = newNoteId();
     if (pad >= 0)
-        heldPads_[static_cast<std::size_t>(pad)] = HeldPad {static_cast<std::int8_t>(t), e.semitones, e.noteId};
+        heldPads_[static_cast<std::size_t>(pad)] =
+            HeldPad {static_cast<std::int8_t>(t), static_cast<std::int8_t>(r), e.semitones, e.noteId};
     else
         for (auto& h : heldMidi_)
             if (h.noteId == kNoNote)
             {
-                h = HeldMidi {e.noteId, e.port, e.channel, e.key, e.track, e.semitones};
+                h = HeldMidi {e.noteId, e.port, e.channel, e.key, e.track, e.rack, e.semitones};
                 break;
             }
     return push(e);
@@ -109,7 +128,9 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
 {
     if (numEvents_ >= kMaxLiveEvents)
         return false; // not dropped: the engine keeps it queued for the next block
+    const int targetRack = t.rack >= 0 ? (t.rack & kRackMask) : focusedRack_;
     NoteEvent e {};
+    e.rack = static_cast<std::uint8_t>(targetRack);
     e.frame = 0; // live notes play at the next block's start (one block of latency)
     e.recordFrames = t.recordFrames; // …and are recorded where they were heard
     e.velocity = t.velocity;
@@ -126,6 +147,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
             const auto& held = heldPads_[static_cast<std::size_t>(t.pad)];
             if (held.track >= 0)
             {
+                e.rack = static_cast<std::uint8_t>(held.rack);
                 e.track = static_cast<std::uint8_t>(held.track);
                 e.semitones = held.semitones;
                 e.noteId = held.noteId;
@@ -138,7 +160,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
                     case PadMode::Track: e.track = static_cast<std::uint8_t>(t.pad); break;
                     case PadMode::Mute: return true;
                     case PadMode::Slice:
-                        if (isNoteTrack(settings_[scene_][pads_.selected].type))
+                        if (isNoteTrack(settings_[targetRack][pads_.selected].type))
                             return true;
                         e.track = pads_.selected;
                         break;
@@ -150,7 +172,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
             return push(e);
         }
         e.source = NoteSource::Midi;
-        e.track = static_cast<std::uint8_t>(t.track & (kTracks - 1));
+        e.track = static_cast<std::uint8_t>(t.track & kTrackMask);
         return push(e);
     }
     e.kind = t.velocity > 0 ? NoteKind::On : NoteKind::Off;
@@ -163,6 +185,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
         {
             if (held.track < 0)
                 return true;
+            e.rack = static_cast<std::uint8_t>(held.rack);
             e.track = static_cast<std::uint8_t>(held.track);
             e.semitones = held.semitones;
             e.noteId = held.noteId;
@@ -173,7 +196,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
         {
             const bool padTrack = pads_.mode == PadMode::Play || pads_.mode == PadMode::Track;
             const int track = padTrack ? pad : pads_.selected;
-            latch_[static_cast<std::size_t>(track)] = kNoNote;
+            latch_[static_cast<std::size_t>(targetRack)][static_cast<std::size_t>(track)] = kNoNote;
             e.track = static_cast<std::uint8_t>(track);
             e.kind = NoteKind::Choke;
             e.velocity = 0;
@@ -187,7 +210,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
             case PadMode::Mute: return true; // SHIFT + pad in MUTE mode: mute others, no sound (PAD-006)
             case PadMode::Slice: // the pad's slice as a slice-number lock (SlicePadLocks)
                 e.track = pads_.selected;
-                if (isNoteTrack(settings_[scene_][pads_.selected].type))
+                if (isNoteTrack(settings_[targetRack][pads_.selected].type))
                     return true; // SLICE mode cannot be used on MIDI / AS-1 tracks (the manual): silent
                 if (slicePads_ != nullptr)
                 {
@@ -199,7 +222,7 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
                 break;
             case PadMode::Scale:
                 e.track = pads_.selected;
-                semis += scalePadSemitones(settings_[scene_][pads_.selected], pad);
+                semis += scalePadSemitones(settings_[targetRack][pads_.selected], pad);
                 break;
         }
         e.semitones = clampSemis(semis);
@@ -207,13 +230,15 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
     }
     // MIDI note (pad −1): the MIDI-in stage mapped it to a track; note 60 = no transpose.
     e.source = NoteSource::Midi;
-    e.track = static_cast<std::uint8_t>(t.track & (kTracks - 1));
+    e.track = static_cast<std::uint8_t>(t.track & kTrackMask);
     e.semitones = clampSemis(static_cast<int>(t.key) - 60);
     if (t.velocity > 0)
         return pushLiveNote(e, -1);
     for (auto& h : heldMidi_) // note off: the note of the same port / channel / key (a TOGGLE note has none)
-        if (h.noteId != kNoNote && h.port == t.port && h.channel == t.channel && h.key == t.key)
+        if (h.noteId != kNoNote && h.port == t.port && h.channel == t.channel && h.key == t.key
+            && (t.rack < 0 || h.rack == targetRack))
         {
+            e.rack = h.rack;
             e.track = h.track;
             e.semitones = h.semitones;
             e.noteId = h.noteId;
@@ -226,10 +251,17 @@ bool NoteRouter::pushLive(const LiveNote& t) noexcept
 bool NoteRouter::pushMidi(int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port,
                           std::uint8_t velocity, int semitones) noexcept
 {
+    return pushMidi(focusedRack_, track, frame, key, channel, port, velocity, semitones);
+}
+
+bool NoteRouter::pushMidi(int rack, int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port,
+                          std::uint8_t velocity, int semitones) noexcept
+{
     if (numEvents_ >= kMaxLiveEvents || velocity == 0)
         return false;
     NoteEvent e {};
-    e.track = static_cast<std::uint8_t>(track & (kTracks - 1));
+    e.rack = static_cast<std::uint8_t>(rack & kRackMask);
+    e.track = static_cast<std::uint8_t>(track & kTrackMask);
     e.frame = static_cast<std::uint8_t>(frame < 0 ? 0 : (frame >= kBlockFrames ? kBlockFrames - 1 : frame));
     e.velocity = velocity;
     e.kind = NoteKind::On;
@@ -247,6 +279,7 @@ void NoteRouter::midiOff(int frame, std::uint8_t key, std::uint8_t channel, std:
         if (h.noteId != kNoNote && h.port == port && h.channel == channel && h.key == key)
         {
             NoteEvent e {};
+            e.rack = h.rack;
             e.track = h.track;
             e.frame = static_cast<std::uint8_t>(frame < 0 ? 0 : (frame >= kBlockFrames ? kBlockFrames - 1 : frame));
             e.kind = NoteKind::Off;
@@ -263,7 +296,7 @@ void NoteRouter::midiOff(int frame, std::uint8_t key, std::uint8_t channel, std:
 
 void NoteRouter::setChoke(int scene, int track, int group) noexcept
 {
-    const int s = scene & (kScenes - 1), t = track & (kTracks - 1);
+    const int s = scene & kRackMask, t = track & kTrackMask;
     const auto bit = static_cast<std::uint16_t>(1u << t);
     for (auto& g : groups_[static_cast<std::size_t>(s)])
         g = static_cast<std::uint16_t>(g & ~bit);
@@ -275,26 +308,25 @@ void NoteRouter::setChoke(int scene, int track, int group) noexcept
 
 void NoteRouter::setTrackParam(int scene, int track, TrackField field, float value) noexcept
 {
-    const int s = scene & (kScenes - 1), t = track & (kTracks - 1);
+    const int s = scene & kRackMask, t = track & kTrackMask;
     TrackSettings& ts = settings_[s][t];
     if (field == TrackField::ChokeGroup)
     {
         setChoke(s, t, static_cast<int>(value + 0.5f));
         return;
     }
-    if (! applyTrackParam(ts, field, value) || s != scene_)
+    if (! applyTrackParam(ts, field, value))
         return;
     if (field == TrackField::TriggerMode && ts.triggerMode != TriggerMode::Toggle)
-        releaseLatch(t, 0);
-    if (sinks_ == nullptr)
+        releaseLatch(s, t, 0);
+    if (field == TrackField::Type)
+        latch_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = kNoNote;
+    if (s != scene_ || sinks_ == nullptr)
         return;
     if (field == TrackField::Type)
-    {
-        latch_[static_cast<std::size_t>(t)] = kNoNote;
-        sinks_->setType(t, ts.type);
-    }
+        sinks_->setType(s, t, ts.type);
     else if (field == TrackField::Input)
-        sinks_->setInput(t, ts.input);
+        sinks_->setInput(s, t, ts.input);
 }
 
 void NoteRouter::setPadMode(PadMode m) noexcept { pads_.mode = m; }
@@ -302,34 +334,56 @@ void NoteRouter::setPadMode(PadMode m) noexcept { pads_.mode = m; }
 void NoteRouter::setScene(int scene) noexcept
 {
     for (int t = 0; t < kTracks; ++t)
-        releaseLatch(t, 0); // a latch belongs to the scene it was played in
-    scene_ = scene & (kScenes - 1);
+        releaseLatch(scene_, t, 0); // a latch belongs to the scene it was played in
+    scene_ = scene & kRackMask;
+    focusedRack_ = scene_;
     if (sinks_ == nullptr)
         return;
     for (int t = 0; t < kTracks; ++t)
     {
-        sinks_->setType(t, settings_[scene_][t].type);
-        sinks_->setInput(t, settings_[scene_][t].input);
+        sinks_->setType(scene_, t, settings_[scene_][t].type);
+        sinks_->setInput(scene_, t, settings_[scene_][t].input);
     }
 }
 
-void NoteRouter::trackSilent(int track) noexcept { latch_[static_cast<std::size_t>(track & (kTracks - 1))] = kNoNote; }
-
-bool NoteRouter::muted(int t) const noexcept
+void NoteRouter::setFocusedRack(int rack) noexcept
 {
-    return mixer_ != nullptr && (((mixer_->audibleMask() >> t) & 1u) == 0 || mixer_->stepsMuted(t));
+    focusedRack_ = rack & kRackMask;
+    scene_ = focusedRack_;
+}
+
+void NoteRouter::trackSilent(int rack, int track) noexcept
+{
+    latch_[static_cast<std::size_t>(rack & kRackMask)][static_cast<std::size_t>(track & kTrackMask)] = kNoNote;
+}
+
+bool NoteRouter::muted(int rack, int track) const noexcept
+{
+    const int r = rack & kRackMask;
+    const int t = track & kTrackMask;
+    if (((audibleRacks_ >> r) & 1u) == 0)
+        return true;
+    const auto ri = static_cast<std::size_t>(r);
+    if (((audible_[ri] >> t) & 1u) == 0 || ((stepMuted_[ri] >> t) & 1u) != 0)
+        return true;
+    if (mixer_ != nullptr && r == scene_)
+        return ((mixer_->audibleMask() >> t) & 1u) == 0 || mixer_->stepsMuted(t);
+    if (mixer_ != nullptr)
+        return mixer_->strip(r, t).mute;
+    return false;
 }
 
 void NoteRouter::process() noexcept
 {
-    // Stable counting sort by frame into applied_ (≤ 64 events × 64 frames: O(n + 64), no compares).
+    // Stable counting sort by frame into applied_ (≤ 256 events × 64 frames: O(n + 64), no compares).
     if (numEvents_ > 1)
     {
-        std::array<std::uint8_t, kBlockFrames + 1> start {};
+        std::array<std::uint16_t, kBlockFrames + 1> start {};
         for (int i = 0; i < numEvents_; ++i)
             ++start[static_cast<std::size_t>(events_[static_cast<std::size_t>(i)].frame) + 1];
         for (int f = 1; f <= kBlockFrames; ++f)
-            start[static_cast<std::size_t>(f)] = static_cast<std::uint8_t>(start[static_cast<std::size_t>(f)] + start[static_cast<std::size_t>(f - 1)]);
+            start[static_cast<std::size_t>(f)] =
+                static_cast<std::uint16_t>(start[static_cast<std::size_t>(f)] + start[static_cast<std::size_t>(f - 1)]);
         for (int i = 0; i < numEvents_; ++i)
         {
             const NoteEvent& e = events_[static_cast<std::size_t>(i)];
@@ -339,19 +393,25 @@ void NoteRouter::process() noexcept
     else if (numEvents_ == 1)
         applied_[0] = events_[0];
 
-    const auto& groups = groups_[static_cast<std::size_t>(scene_)];
-    chokedAt_.fill(-1);
-    startedAt_.fill(-1);
-    duckMask_ = 0;
+    for (auto& row : chokedAt_)
+        row.fill(-1);
+    for (auto& row : startedAt_)
+        row.fill(-1);
+    duckMask_.fill(0);
     for (int i = 0; i < numEvents_; ++i)
     {
         NoteEvent& e = applied_[static_cast<std::size_t>(i)];
-        const int t = e.track & (kTracks - 1); // push() refused larger tracks
-        const TrackSettings& ts = settings_[scene_][t];
+        const int r = e.rack & kRackMask; // push() refused larger racks
+        const int t = e.track & kTrackMask;
+        const auto ri = static_cast<std::size_t>(r);
+        const auto ti = static_cast<std::size_t>(t);
+        const TrackSettings& ts = settings_[r][t];
+        const auto& groups = groups_[ri];
         const bool step = e.source == NoteSource::Sequencer || e.source == NoteSource::Retrigger;
-        // MUTE MODE = STOP STEPS (Mixer::stepsMuted): a muted track's sequencer step does nothing — a lock-only event
-        // without locks, so no stage (voice, choke, LFO, MIDI out, ducker) sees a hit; live notes still play.
-        if (e.source == NoteSource::Sequencer && isHit(e.kind) && mixer_ != nullptr && mixer_->stepsMuted(t))
+        // MUTE MODE = STOP STEPS: a muted track's sequencer step does nothing — a lock-only event without locks,
+        // so no stage (voice, choke, LFO, MIDI out, ducker) sees a hit; live notes still play.
+        const bool isStepsMuted = ((stepMuted_[ri] >> t) & 1u) != 0 || (mixer_ != nullptr && r == scene_ && mixer_->stepsMuted(t));
+        if (e.source == NoteSource::Sequencer && isHit(e.kind) && isStepsMuted)
         {
             e.kind = NoteKind::LockOnly;
             e.locks = nullptr;
@@ -359,7 +419,7 @@ void NoteRouter::process() noexcept
         const bool hit = isHit(e.kind);
         if (hit)
         {
-            ++hits_[static_cast<std::size_t>(t)]; // the pad-flash feed (wraps)
+            ++hits_[ri][ti]; // the pad-flash feed (wraps)
             if (step && ts.transpose != 0)
                 e.semitones = clampSemis(e.semitones + ts.transpose);
             if (isLive(e.source))
@@ -371,44 +431,47 @@ void NoteRouter::process() noexcept
                 e.gate = e.gate || gate;
             }
         }
-        // TRK-020; a muted track never chokes (A p.23). Once choked in this block, a track needs no second stop
-        // until a new On of its own.
-        if (e.kind == NoteKind::On && ts.chokeGroup > 0 && sinks_ != nullptr && ! muted(t))
+        // TRK-020; a muted track never chokes (A p.23). Strictly scoped to Rack `r` (0 cross-choke across Racks).
+        if (e.kind == NoteKind::On && ts.chokeGroup > 0 && sinks_ != nullptr && ! muted(r, t))
             for (std::uint32_t m = groups[static_cast<std::size_t>(ts.chokeGroup - 1)] & ~(1u << t), u = 0; m != 0;
                  ++u, m >>= 1)
             {
-                if (! (m & 1u) || (chokedAt_[u] >= 0 && startedAt_[u] < chokedAt_[u]))
+                if (! (m & 1u) || (chokedAt_[ri][u] >= 0 && startedAt_[ri][u] < chokedAt_[ri][u]))
                     continue;
                 NoteEvent c {};
+                c.rack = static_cast<std::uint8_t>(r);
                 c.track = static_cast<std::uint8_t>(u);
                 c.kind = NoteKind::Choke;
                 c.source = e.source;
                 c.frame = e.frame;
                 sinks_->push(c);
-                latch_[u] = kNoNote;
-                chokedAt_[u] = static_cast<std::int8_t>(e.frame);
+                latch_[ri][u] = kNoNote;
+                chokedAt_[ri][u] = static_cast<std::int8_t>(e.frame);
             }
         if (e.kind == NoteKind::On)
-            startedAt_[static_cast<std::size_t>(t)] = static_cast<std::int8_t>(e.frame);
+            startedAt_[ri][ti] = static_cast<std::int8_t>(e.frame);
         if (e.kind == NoteKind::Choke)
-            latch_[static_cast<std::size_t>(t)] = kNoNote;
-        if (mixer_ != nullptr && (hit || e.kind == NoteKind::LockOnly))
+            latch_[ri][ti] = kNoNote;
+        if (mixer_ != nullptr && r == scene_ && (hit || e.kind == NoteKind::LockOnly))
         {
             // Mixer::applyLocks retargets the strip and re-evaluates the mute/solo gates: only when this note locks a
             // mixer slot or a previous note of the track did (whose Revert this one is), else a no-op.
             const auto bit = 1u << t;
             const bool locks = e.locks != nullptr && e.locks->values != nullptr && (e.locks->mask & kMixerLockSlots) != 0;
-            if (locks || (mixerLocked_ & bit) != 0)
+            if (locks || (mixerLocked_[ri] & bit) != 0)
             {
                 mixer_->applyLocks(t, e.locks, e.frame);
-                mixerLocked_ = locks ? (mixerLocked_ | bit) : (mixerLocked_ & ~bit);
+                mixerLocked_[ri] = locks ? (mixerLocked_[ri] | bit) : (mixerLocked_[ri] & ~bit);
             }
         }
-        e.ducks = hit && ! (mixer_ != nullptr && mixer_->strip(scene_, t).mute);
+        const bool rackAudible = ((audibleRacks_ >> r) & 1u) != 0;
+        const bool trackAudible = ((audible_[ri] >> t) & 1u) != 0;
+        const bool stripMuted = mixer_ != nullptr && mixer_->strip(r, t).mute;
+        e.ducks = hit && rackAudible && trackAudible && ! stripMuted;
         if (e.ducks) // the Ducker feed (FX-1240…1242): unmuted On / Half only, the later one in frame order wins
         {
-            duckMask_ = static_cast<std::uint16_t>(duckMask_ | 1u << t);
-            duckFrame_[static_cast<std::size_t>(t)] = static_cast<std::int8_t>(e.frame);
+            duckMask_[ri] = static_cast<std::uint16_t>(duckMask_[ri] | 1u << t);
+            duckFrame_[ri][ti] = static_cast<std::int8_t>(e.frame);
         }
         if (sinks_ != nullptr)
             sinks_->push(e);

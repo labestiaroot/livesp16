@@ -89,6 +89,8 @@ public:
     void setCcResend(CcResend r) noexcept;
     void resetNudge() noexcept { nudgeOffset_ = 0.0; } // RESET (A p.72)
     void requestBankProgram() noexcept { bankPending_ = true; } // popup confirm, type change, project load
+    void setGatedRacksMask(std::uint16_t mask) noexcept;
+    std::uint16_t gatedRacksMask() const noexcept { return gatedRacksMask_; }
     void setBeatGrid(const BeatGrid& g) noexcept { grid_ = g; } // tests; the listener publishes through the hub
     void setAudioGrid(const BeatGrid& g) noexcept { audioGrid_ = g; } // tests; AudioBeatSync publishes through the hub
     // MIDI / AS-1 track values per [scene][track] (Engine::installScene, ParamApply).
@@ -140,6 +142,7 @@ private:
     void controlChange(int ch, int cc, int value, int frame) noexcept;
     void applyCc(int scene, int track, int cc, int value) noexcept;
     void select(int scene, int pattern) noexcept;
+    bool trackIs(int scene, int track, bool sampleOnly) const noexcept;
     bool trackIs(int track, bool sampleOnly) const noexcept; // SAMPLE (and THRU unless sampleOnly)
     void event(int kind, int track, int scene, int value, float amount) noexcept;
     // MidiOutGen.cpp
@@ -178,7 +181,9 @@ private:
     BeatGrid grid_ {}, audioGrid_ {};
     std::uint32_t gridSeq_ = 0, audioGridSeq_ = 0;
     std::int64_t blockStart_ = 0;
-    std::uint16_t noteMask_ = 0; // tracks that were MIDI / AS-1 last block
+    std::array<std::uint16_t, base::kScenes> noteMask_ {}; // tracks that were MIDI / AS-1 last block per rack
+    std::uint16_t gatedRacksMask_ = 0;
+    std::uint16_t newlyGatedRacks_ = 0;
     std::array<std::uint32_t, kMaxPorts> generation_ {};
     int remoteScene_ = -1;
     std::int64_t remoteSceneAt_ = 0;

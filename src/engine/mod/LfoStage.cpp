@@ -2,6 +2,7 @@
 
 #include "engine/mix/Mixer.h"
 #include "engine/sources/SourceBank.h"
+#include "engine/voice/GlobalVoicePool.h"
 
 #include <bit>
 
@@ -56,6 +57,7 @@ void LfoStage::prepare(double sampleRate) noexcept
     activeLfosMask_ = 0;
     appliedMask_ = 0;
     dirty_ = 0xFFFF;
+    concurrentRacks_ = false;
     if (scene_ >= 0)
         updateActiveMask(scene_);
 }
@@ -196,6 +198,8 @@ void LfoStage::process(const BlockContext& ctx, int scene, std::span<const notes
     {
         if (e.track >= kTracks)
             continue;
+        if (concurrentRacks_ && (e.rack & (kScenes - 1)) != scene)
+            continue;
         const auto t = static_cast<std::size_t>(e.track);
         if (e.source == notes::NoteSource::Sequencer &&
             (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half || e.kind == notes::NoteKind::LockOnly))
@@ -266,21 +270,41 @@ bool TrackModSink::apply(int track, params::ParamId dest, const ModValue* v) noe
         {
             // −24…+24 st normalised; the sum in one voice slot, clamped against the pitch the notes play (the stored
             // pitch or the step's lock), so an Override lands on its value and an Offset stays in range.
+            const int rack = sources_->focusedRack();
             auto& s = sources_->sample(track);
+            auto* pool = sources_->voicePool();
             float cents = 0.0f;
             if (v != nullptr)
             {
-                const float base = s.basePitchCents();
+                const float base = pool != nullptr ? sources_->basePitchCents(rack, track) : s.basePitchCents();
                 const float base01 = (base + kPitchSpanCents * 0.5f) / kPitchSpanCents;
                 cents = v->apply(clampF(base01, 0.0f, 1.0f)) * kPitchSpanCents - kPitchSpanCents * 0.5f - base;
             }
             s.voice().setModCents(static_cast<int>(voice::ModSource::Lfo), cents);
+            if (pool != nullptr)
+                pool->setTrackModCents(rack, track, static_cast<int>(voice::ModSource::Lfo), cents);
             return true;
         }
-        case ParamId::EnvVelocity: sources_->envelopes().setModulation(track, AmpEnvField::Velocity, v); return true;
-        case ParamId::EnvAttack: sources_->envelopes().setModulation(track, AmpEnvField::Attack, v); return true;
-        case ParamId::EnvHold: sources_->envelopes().setModulation(track, AmpEnvField::Hold, v); return true;
-        case ParamId::EnvRelease: sources_->envelopes().setModulation(track, AmpEnvField::Release, v); return true;
+        case ParamId::EnvVelocity:
+            sources_->envelopes().setModulation(track, AmpEnvField::Velocity, v);
+            if (auto* pool = sources_->voicePool(); pool != nullptr)
+                pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Velocity, v);
+            return true;
+        case ParamId::EnvAttack:
+            sources_->envelopes().setModulation(track, AmpEnvField::Attack, v);
+            if (auto* pool = sources_->voicePool(); pool != nullptr)
+                pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Attack, v);
+            return true;
+        case ParamId::EnvHold:
+            sources_->envelopes().setModulation(track, AmpEnvField::Hold, v);
+            if (auto* pool = sources_->voicePool(); pool != nullptr)
+                pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Hold, v);
+            return true;
+        case ParamId::EnvRelease:
+            sources_->envelopes().setModulation(track, AmpEnvField::Release, v);
+            if (auto* pool = sources_->voicePool(); pool != nullptr)
+                pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Release, v);
+            return true;
         default: break;
     }
     if (mixer_ == nullptr)

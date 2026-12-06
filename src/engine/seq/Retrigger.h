@@ -120,6 +120,7 @@ public:
         {
             const std::int64_t rel = p.nextAt - blockStart_;
             notes::NoteEvent e {};
+            e.rack = p.rack;
             e.track = static_cast<std::uint8_t>(t);
             e.velocity = p.velocity;
             e.semitones = p.semitones;
@@ -140,7 +141,11 @@ public:
                 std::int64_t off = at + p.gate;
                 if (! last && off > following)
                     off = following;
-                sink.scheduleOff(t, e.noteId, off > at ? off : at + 1);
+                const std::int64_t offAt = off > at ? off : at + 1;
+                if constexpr (requires { sink.scheduleOff(static_cast<int>(p.rack), t, e.noteId, offAt); })
+                    sink.scheduleOff(static_cast<int>(p.rack), t, e.noteId, offAt);
+                else
+                    sink.scheduleOff(t, e.noteId, offAt);
             }
             ++n;
             if (last)
@@ -187,6 +192,7 @@ private:
         std::int64_t origin = 0, nextAt = 0; // absolute frames: the step, the next repeat
         double step = 0.0, divisor = 1.0;    // repeat k at origin + round(k · step / divisor)
         std::uint8_t next = 0, count = 0;    // index of the next repeat (1 …), the step's count
+        std::uint8_t rack = 0;
         std::uint8_t velocity = 0;
         std::int8_t semitones = 0;
         std::uint8_t key = 60;

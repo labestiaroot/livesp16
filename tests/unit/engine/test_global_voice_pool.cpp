@@ -7,6 +7,7 @@
 #include "base/rt/RealtimeContract.h"
 #include "engine/Engine.h"
 #include "engine/voice/GlobalVoicePool.h"
+#include "engine/voice/stretch/StretcherBank.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -454,4 +455,227 @@ TEST_CASE("global_voice_pool.engine: Engine::voicePool() renders multi-scene voi
     engine->processBlock();
     CHECK(engine->voicePool().activeCount() == 0);
     CHECK(engine->voicePool().activeScenesMask() == 0);
+}
+
+TEST_CASE("global_voice_pool.stealing_4tier: deterministic 4-tier O(48) stealing with Tier 2 gatedRacksMask",
+          "[engine][voice][pool][MR-02.4]")
+{
+    auto pool = std::make_unique<GlobalVoicePool>();
+    pool->prepare(kRate, kBlockFrames);
+
+    // Populate 48 voices across Racks 0..2:
+    // - slot 5: Rack 1, Track 5, inReleaseTail=true, peak=0.80f (Tier 1 winner!)
+    // - slot 10: Rack 3, Track 0, gatedRacksMask bit 3 set, peak=0.40f (Tier 2 winner once slot 5 is gone)
+    // - slot 18: Rack 3, Track 1, gatedRacksMask bit 3 set, peak=0.40f (Tier 2 tie-breaker: newer triggerSeq than slot 10)
+    // - slot 25: Rack 2, Track 4, cg=2, active, peak=0.95f (Tier 3 winner for Rack 2 cg=2)
+    // - slot 30: Rack 4, Track 4, cg=2, active, peak=0.02f (different Rack: NOT Tier 3 for Rack 2, Tier 4 lowest peak!)
+    for (int i = 0; i < base::kGlobalVoices; ++i)
+    {
+        int r = 0;
+        int t = i % base::kTracks;
+        int cg = 0;
+        float peak = 0.70f;
+        bool tail = false;
+        if (i == 5)
+        {
+            r = 1;
+            t = 5;
+            peak = 0.80f;
+            tail = true;
+        }
+        else if (i == 10 || i == 18)
+        {
+            r = 3;
+            t = i == 10 ? 0 : 1;
+            peak = 0.40f;
+        }
+        else if (i == 25)
+        {
+            r = 2;
+            t = 4;
+            cg = 2;
+            peak = 0.95f;
+        }
+        else if (i == 30)
+        {
+            r = 4;
+            t = 4;
+            cg = 2;
+            peak = 0.02f;
+        }
+        REQUIRE(pool->allocateSlot(r, t, cg, peak, tail) == i);
+    }
+
+    // Gate Rack 3 (Tier 2) and request allocation for Rack 2 Track 4 cg=2:
+    pool->setGatedRacksMask(static_cast<std::uint16_t>(1u << 3));
+
+    // Tier 1 beats Tier 2, Tier 3, and Tier 4: steals slot 5 (inReleaseTail).
+    CHECK(pool->allocateSlot(2, 4, 2, 0.9f, false) == 5);
+    // Tier 2 beats Tier 3 (slot 25 same Rack/cg) and Tier 4 (slot 30 peak 0.02f): steals older gated slot 10, then 18.
+    CHECK(pool->allocateSlot(2, 4, 2, 0.9f, false) == 10);
+    CHECK(pool->allocateSlot(2, 4, 2, 0.9f, false) == 18);
+    // Now no Tier 1 or Tier 2 victims remain; Tier 3 steals same (Rack 2, cg=2) slot 25 instead of lower-peak Rack 4 slot 30!
+    CHECK(pool->allocateSlot(2, 9, 2, 0.9f, false) == 25);
+    // Different Rack (Rack 5, cg=2) cannot steal Rack 4's cg=2 via Tier 3, falls to Tier 4 lowest peakEnv = slot 30!
+    CHECK(pool->allocateSlot(5, 9, 2, 0.9f, false) == 30);
+}
+
+TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, track) and StretcherBank(24) zero-leak leases",
+          "[engine][voice][pool][MR-02.4]")
+{
+    TestBuffer buf(voicetest::sine(8192, 220.0, kRate, 0.5f), voicetest::sine(8192, 330.0, kRate, 0.5f));
+    auto pool = std::make_unique<GlobalVoicePool>();
+    auto stretch = std::make_unique<engine::voice::stretch::StretcherBank>();
+    pool->prepare(kRate, kBlockFrames);
+    stretch->prepare(kRate, kBlockFrames);
+    pool->attachStretchBank(stretch.get());
+
+    engine::mod::AmpEnvParams fastEnv {};
+    fastEnv.attack = 0;
+    fastEnv.hold = 0;
+    fastEnv.release = 0; // 32-frame minimum release floor
+
+    engine::mod::AmpEnvParams slowEnv {};
+    slowEnv.attack = 80;
+    slowEnv.hold = 128; // INF while held
+    slowEnv.release = 64;
+
+    pool->setEnvParams(0, 1, fastEnv, 120.0);
+    pool->setEnvParams(2, 3, slowEnv, 120.0);
+
+    auto stretchParams = playback(0, engine::voice::kWholeSample, true);
+    stretchParams.stretch = engine::voice::StretchMode::MasterTempo;
+
+    engine::notes::NoteEvent evFast {};
+    evFast.rack = 0;
+    evFast.track = 1;
+    evFast.velocity = 127;
+    evFast.kind = engine::notes::NoteKind::On;
+    evFast.noteId = 101;
+    evFast.gate = false;
+
+    engine::notes::NoteEvent evSlow {};
+    evSlow.rack = 2;
+    evSlow.track = 3;
+    evSlow.velocity = 127;
+    evSlow.kind = engine::notes::NoteKind::On;
+    evSlow.noteId = 202;
+    evSlow.gate = true;
+
+    std::array<float, kBlockFrames> l {}, r {};
+    int slotFast = -1;
+    int slotSlow = -1;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slotFast = pool->trigger(evFast, 0, buf.get(), stretchParams, fastEnv, 0.0f, false);
+        slotSlow = pool->trigger(evSlow, 0, buf.get(), stretchParams, slowEnv, 0.0f, true);
+        REQUIRE(slotFast >= 0);
+        REQUIRE(slotSlow >= 0);
+        CHECK(stretch->leasedLanesMask() != 0u);
+        pool->prepareBlock(120.0, *stretch, 0, false, 0.0f, false, false, false, 0);
+        static_cast<void>(pool->renderTrack(0, 1, l.data(), r.data()));
+        static_cast<void>(pool->renderTrack(2, 3, l.data(), r.data()));
+    }
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    // Fast one-shot envelope decays quickly after minimum release floor (~1-2 blocks), slow gated stays held.
+    for (int b = 0; b < 4; ++b)
+    {
+        l.fill(0.0f);
+        r.fill(0.0f);
+        static_cast<void>(pool->renderTrack(0, 1, l.data(), r.data()));
+        static_cast<void>(pool->renderTrack(2, 3, l.data(), r.data()));
+    }
+    CHECK_FALSE(pool->slotMeta(slotFast).occupied);
+    CHECK(pool->slotMeta(slotSlow).occupied);
+
+    // NoteOff matching noteId=202 releases slow gated slot into tail, and releaseRack / hardStop returns all stretch lanes.
+    pool->noteOff(2, 3, 202, 0);
+    CHECK(pool->slotMeta(slotSlow).occupied);
+    pool->releaseRack(2, 0);
+    CHECK(pool->activeCount() == 0);
+    CHECK(pool->activeScenesMask() == 0);
+    CHECK(stretch->leasedLanesMask() == 0u);
+}
+
+TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks + releaseRack + hardStop leaves 0 leaked slots or stretch lanes",
+          "[engine][voice][pool][M-MR-06]")
+{
+    TestBuffer shortBuf(voicetest::sine(128, 330.0, kRate, 0.4f));
+    auto pool = std::make_unique<GlobalVoicePool>();
+    auto stretch = std::make_unique<engine::voice::stretch::StretcherBank>();
+    pool->prepare(kRate, kBlockFrames);
+    stretch->prepare(kRate, kBlockFrames);
+    pool->attachStretchBank(stretch.get());
+
+    engine::mod::AmpEnvParams oneShotEnv {};
+    oneShotEnv.attack = 0;
+    oneShotEnv.hold = 0;
+    oneShotEnv.release = 0;
+
+    auto stretchParams = playback(0, engine::voice::kWholeSample, false);
+    stretchParams.stretch = engine::voice::StretchMode::MasterTempo;
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int i = 0; i < 64; ++i)
+        {
+            engine::notes::NoteEvent ev {};
+            ev.rack = static_cast<std::uint8_t>(i % 8);
+            ev.track = static_cast<std::uint8_t>((i / 8) % base::kTracks);
+            ev.velocity = 110;
+            ev.kind = engine::notes::NoteKind::On;
+            ev.noteId = 1000 + i;
+            const int slot = pool->trigger(ev, (i % 3) + 1, shortBuf.get(), stretchParams, oneShotEnv, 0.0f, false);
+            REQUIRE(slot >= 0);
+            REQUIRE(slot < base::kGlobalVoices);
+        }
+    }
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    CHECK(pool->activeCount() == base::kGlobalVoices);
+
+    // Explicitly release Racks 0..3 via releaseRack -> must clear those Racks and their stretch leases immediately.
+    for (int r = 0; r < 4; ++r)
+    {
+        pool->releaseRack(r, 0);
+        CHECK(pool->voicesForRack(r) == 0);
+        CHECK(pool->activeTracksMask(r) == 0);
+    }
+
+    // Let remaining short voices prime and finish naturally across Racks 4..7.
+    std::array<float, kBlockFrames> l {}, r {};
+    for (int b = 0; b < 32; ++b)
+    {
+        stretch->beginBlock({});
+        pool->prepareBlock(120.0, *stretch, 0, false, 0.0f, false, false, false, 0);
+        for (int rack = 4; rack < 8; ++rack)
+        {
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                l.fill(0.0f);
+                r.fill(0.0f);
+                static_cast<void>(pool->renderTrack(rack, t, l.data(), r.data()));
+            }
+        }
+    }
+
+    CHECK(pool->activeCount() == 0);
+    CHECK(pool->activeScenesMask() == 0);
+    for (int rack = 0; rack < base::kRacks; ++rack)
+    {
+        CHECK(pool->voicesForRack(rack) == 0);
+        CHECK(pool->activeTracksMask(rack) == 0);
+    }
+    CHECK(stretch->leasedLanesMask() == 0u);
+
+    pool->hardStop();
+    CHECK(pool->activeCount() == 0);
+    CHECK(stretch->leasedLanesMask() == 0u);
+    for (int i = 0; i < base::kGlobalVoices; ++i)
+        CHECK_FALSE(pool->slotMeta(i).occupied);
 }

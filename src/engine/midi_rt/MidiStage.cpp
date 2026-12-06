@@ -41,7 +41,9 @@ void MidiStage::prepare(double sampleRate) noexcept
     startedOnce_ = false;
     nudgeOffset_ = 0.0;
     blockStart_ = 0;
-    noteMask_ = 0;
+    noteMask_.fill(0);
+    gatedRacksMask_ = 0;
+    newlyGatedRacks_ = 0;
     remoteScene_ = -1;
     activityAt_.fill(-(1LL << 40));
     for (int p = 0; p < kMaxPorts; ++p)
@@ -92,6 +94,12 @@ void MidiStage::setCcResend(CcResend r) noexcept
     for (auto& port : ccCache_)
         for (auto& ch : port)
             ch.fill(-1);
+}
+
+void MidiStage::setGatedRacksMask(std::uint16_t mask) noexcept
+{
+    newlyGatedRacks_ = static_cast<std::uint16_t>(newlyGatedRacks_ | (mask & ~gatedRacksMask_));
+    gatedRacksMask_ = mask;
 }
 
 void MidiStage::setTrack(int scene, int track, const TxTrack& t) noexcept

@@ -60,7 +60,8 @@ void OutScheduler::removePendingOff(int port, int ch, int note) noexcept
     }
 }
 
-void OutScheduler::note(int port, int ch, int note, int vel, std::int64_t t, std::int64_t length, int owner) noexcept
+void OutScheduler::note(int port, int ch, int note, int vel, std::int64_t t, std::int64_t length, int owner,
+                        int rack) noexcept
 {
     if (port < 0 || port >= kMaxPorts || note < 0 || note > 127)
         return;
@@ -82,7 +83,7 @@ void OutScheduler::note(int port, int ch, int note, int vel, std::int64_t t, std
         return;
     }
     offs_[static_cast<std::size_t>(numOffs_++)] = {t + (length < 1 ? 1 : length), u8(port), u8(ch), u8(note),
-                                                   static_cast<std::int8_t>(owner)};
+                                                   static_cast<std::int8_t>(owner), u8(rack)};
 }
 
 void OutScheduler::noteOff(int port, int ch, int note, std::int64_t t) noexcept
@@ -132,6 +133,40 @@ void OutScheduler::trackNotesOff(int track) noexcept
     {
         const PendingOff o = offs_[static_cast<std::size_t>(i)];
         if (o.owner == track)
+        {
+            offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
+            message(o.port, u8(0x80 | o.ch), o.note, 0, 3, blockStart_);
+            setSounding(o.port, o.ch, o.note, false);
+        }
+        else
+            ++i;
+    }
+}
+
+void OutScheduler::rackNotesOff(int rack) noexcept
+{
+    const auto r = u8(rack);
+    for (int i = 0; i < numOffs_;)
+    {
+        const PendingOff o = offs_[static_cast<std::size_t>(i)];
+        if (o.owner >= 0 && o.rack == r)
+        {
+            offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
+            message(o.port, u8(0x80 | o.ch), o.note, 0, 3, blockStart_);
+            setSounding(o.port, o.ch, o.note, false);
+        }
+        else
+            ++i;
+    }
+}
+
+void OutScheduler::rackTrackNotesOff(int rack, int track) noexcept
+{
+    const auto r = u8(rack);
+    for (int i = 0; i < numOffs_;)
+    {
+        const PendingOff o = offs_[static_cast<std::size_t>(i)];
+        if (o.owner == track && o.rack == r)
         {
             offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
             message(o.port, u8(0x80 | o.ch), o.note, 0, 3, blockStart_);

@@ -34,8 +34,9 @@ public:
 
     // The block whose messages are collected: [blockStart, blockStart + 64).
     void beginBlock(std::int64_t blockStart) noexcept { blockStart_ = blockStart; }
-    // owner = the track that plays the note (its notes end with trackNotesOff), −1 = none.
-    void note(int port, int ch, int note, int vel, std::int64_t frame, std::int64_t lengthFrames, int owner = -1) noexcept;
+    // owner = the track that plays the note (its notes end with trackNotesOff / rackTrackNotesOff), −1 = none.
+    void note(int port, int ch, int note, int vel, std::int64_t frame, std::int64_t lengthFrames, int owner = -1,
+              int rack = 0) noexcept;
     void noteOff(int port, int ch, int note, std::int64_t frame) noexcept;
     void cc(int port, int ch, int cc, int value, std::int64_t frame) noexcept;
     // `frac` = exact time − frame in 1/65536 frame (clock ticks keep their exact time).
@@ -44,6 +45,8 @@ public:
     void allNotesOff(int port) noexcept; // every sounding note of the port, at the block start
     void allNotesOff() noexcept;         // every port
     void trackNotesOff(int track) noexcept;
+    void rackNotesOff(int rack) noexcept;
+    void rackTrackNotesOff(int rack, int track) noexcept;
     // The pending Note Offs due in this block, then the block's messages sorted by time → the hub.
     void endBlock() noexcept;
 
@@ -71,6 +74,7 @@ private:
         std::int64_t at;
         std::uint8_t port, ch, note;
         std::int8_t owner;
+        std::uint8_t rack = 0;
     };
     MidiHub* hub_ = nullptr;
     std::int64_t blockStart_ = 0;

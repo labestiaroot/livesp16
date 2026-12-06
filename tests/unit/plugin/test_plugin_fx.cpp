@@ -256,18 +256,20 @@ TEST_CASE("plugin fx: the scene window; a state edit is autosaved and restored",
     CHECK(slots.generation(0, kMaster) != gen0); // the GUI's handles went with it
     CHECK(slots.controls(0, kMaster) == nullptr);
     CHECK_FALSE(slots.busy());
+    // Under concurrent Multi-Rack (`ADR-TWL-05`), scene 0 and scene 1 both stay live (`tracks.setScenes(0, 1)`)
+    // and sum in `mainBus`: scene 0 (dry/unslotted here) + scene 1 (`wet`) = `2.0f * wet`.
     rig.note();
-    CHECK(rig.settled() == Catch::Approx(wet));
+    CHECK(rig.settled() == Catch::Approx(2.0f * wet));
 
     CHECK(slots.saveDirty(store).value() == 1); // the state taken when it went down
     CHECK(slots.ref(0, kMaster)->stateFile != saved);
 
-    // Back: a new instance with the edited state.
+    // Back: a new instance with the edited state (×0.75 = 3×wet summed across both active Racks -> `6.0f * wet`).
     slots.setScenes(1, 0);
     rig.switchTo(0);
     slots.setScenes(0, -1);
     rig.note();
-    CHECK(rig.settled() == Catch::Approx(3.0f * wet));
+    CHECK(rig.settled() == Catch::Approx(6.0f * wet));
     auto st = slots.state(0, kMaster);
     REQUIRE(st);
     CHECK(st.value().size() == 1);

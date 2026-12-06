@@ -86,6 +86,8 @@ public:
     void onPadPressure(int pad, int pressure, const notes::PadState& pads) noexcept;
     void onPressure(int track, int pressure) noexcept;
     void onPitchBend(int track, int value14) noexcept; // RIB-007, MID-032; 8192 = centre
+    void setFocusedRack(int rack) noexcept { focusedRack_ = rack & (kScenes - 1); }
+    int focusedRack() const noexcept { return focusedRack_; }
     void setMode(Mode) noexcept;                        // a change cancels HOLD (RIB-005)
     void setHold(bool) noexcept;
     void setApplyTo(ApplyTo) noexcept;
@@ -105,7 +107,8 @@ public:
         if (! quantizing(ctx))
             return;
         router.takePending([&](const notes::NoteEvent& e) {
-            if (e.source != notes::NoteSource::Pad || e.kind != notes::NoteKind::On || e.track >= kTracks)
+            if (e.source != notes::NoteSource::Pad || e.kind != notes::NoteKind::On || e.track >= kTracks ||
+                (e.rack & (kScenes - 1)) != focusedRack_)
                 return false;
             deferPress(e);
             return true;
@@ -228,6 +231,7 @@ private:
     std::array<float, kTracks> bend_ {}, bendPub_ {}; // pitch bend offsets (normalised) wanted / published
     std::uint16_t bendMask_ = 0, bendPubMask_ = 0;
     bool dirty_ = true, bendDirty_ = false;
+    int focusedRack_ = 0;
     std::uint64_t refused_ = 0;
 };
 

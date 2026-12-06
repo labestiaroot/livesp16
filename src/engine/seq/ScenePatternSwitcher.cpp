@@ -45,6 +45,7 @@ void ScenePatternSwitcher::reset() noexcept
         row.fill(-1);
     scopedPendingTrackMask_.fill(0);
     scopedPendingScenesMask_ = 0;
+    playingRacksMask_ = 0xFFFFu;
     lastSwitchFrame_ = 0;
 }
 

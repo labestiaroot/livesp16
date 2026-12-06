@@ -69,17 +69,23 @@ int SampleInstrument::resolveSlice(const notes::NoteEvent& e, std::uint64_t mask
     return slice;
 }
 
-bool SampleInstrument::applySlice(voice::PlaybackParams& p, int slice) const noexcept
+bool SampleInstrument::applySliceToParams(const voice::SliceMap* map, std::int64_t sampleFrames,
+                                            voice::PlaybackParams& p, int slice) noexcept
 {
     if (slice < 0)
         return true;
     voice::SliceRegion r;
-    if (! voice::sliceRegion(sliceMap_, voice_.sample() != nullptr ? voice_.sample()->frames : 0, slice, r))
+    if (! voice::sliceRegion(map, sampleFrames, slice, r))
         return false;
     p.region.start = r.start;
     p.region.loopStart = r.start; // the loop runs inside the slice (SLC-004), from the slice start (our choice)
     p.region.length = r.end - r.start;
     return true;
+}
+
+bool SampleInstrument::applySlice(voice::PlaybackParams& p, int slice) const noexcept
+{
+    return applySliceToParams(sliceMap_, voice_.sample() != nullptr ? voice_.sample()->frames : 0, p, slice);
 }
 
 voice::PlaybackParams SampleInstrument::withNoteSlice(voice::PlaybackParams p) const noexcept

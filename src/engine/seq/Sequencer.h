@@ -1,6 +1,6 @@
 // Step 6 of the engine block (plan §5.1; ported from v1 engine/sequencer/Sequencer): plays the current pattern of the
-// current scene for every track into the NoteRouter, pairs every note it starts with its Off (plan §5.3), and records
-// live hits.
+// current scene (or all unmuted Racks concurrently in v5 Multi-Rack mode) for every track into the NoteRouter, pairs
+// every note it starts with its Off (plan §5.3), and records live hits.
 //
 //   timing     step s of a pattern sits at patternStartPpq + s × 0.25 (SEQ-002/003); odd steps (2nd, 4th, …) are
 //              delayed by swing × 0.25 (SEQ-004: project.swing 0–75 % of a step); the step's offset — its own
@@ -50,6 +50,8 @@
 
 namespace engine::seq
 {
+class ScenePatternSwitcher;
+
 struct RecordPitch // a pitched hit's semitones and/or slice lock index (EngineEvent::pitched / semitones / slice)
 {
     bool pitched = false;
@@ -60,8 +62,10 @@ struct RecordPitch // a pitched hit's semitones and/or slice lock index (EngineE
 class Sequencer final : public notes::LiveHitSink
 {
 public:
+    static constexpr int kRacks = base::kRacks;
     static constexpr double kStepPpq = model::musictime::kQuartersPerStep;
-    static constexpr int kMaxPendingOffs = kTracks * 16; // lint-ok: 16 overlapping notes per track
+    static constexpr int kSingleRackPendingOffs = kTracks * 16; // lint-ok: single-rack test cap (256)
+    static constexpr int kMaxPendingOffs = kRacks * kTracks * 4; // 1024: concurrent 16x16x4 overlapping notes
     static constexpr float kMaxGateSteps = 64.0f;        // MIDI LENGTH 0.25–64 steps
     static constexpr int kMaxSwing = 75; // project.swing %
 
@@ -83,6 +87,31 @@ public:
     {
         return patterns_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(pattern & kPatternMask)];
     }
+    void setConcurrentRacks(bool on) noexcept { concurrentRacks_ = on; }
+    bool concurrentRacks() const noexcept { return concurrentRacks_; }
+    void setEmitRacksMask(std::uint16_t mask) noexcept
+    {
+        const auto newlyMuted = static_cast<std::uint16_t>(emitRacksMask_ & ~mask);
+        newlyMutedRacksMask_ = static_cast<std::uint16_t>((newlyMutedRacksMask_ | newlyMuted) & ~mask);
+        emitRacksMask_ = mask;
+    }
+    std::uint16_t emitRacksMask() const noexcept { return emitRacksMask_; }
+    bool rackMutedAndSettled(int rack) const noexcept { return ((emitRacksMask_ >> (rack & kSceneMask)) & 1u) == 0; }
+    void setActivePattern(int rack, int track, int pattern) noexcept
+    {
+        if (rack < 0 || rack >= kRacks || track < 0 || track >= kTracks)
+            return;
+        activeTrackPattern_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] =
+            static_cast<std::uint8_t>(pattern & kPatternMask);
+    }
+    std::uint8_t activePattern(int rack, int track) const noexcept
+    {
+        if (rack < 0 || rack >= kRacks || track < 0 || track >= kTracks)
+            return 0;
+        return activeTrackPattern_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
+    }
+    void syncPatternsFrom(const ScenePatternSwitcher& switcher) noexcept;
+
     void setSwing(int percent) noexcept; // project.swing 0–75 % of a step (SEQ-004)
     void setTrackOffset(int scene, int track, int offset24) noexcept;
     void setGateSteps(int scene, int track, float steps) noexcept; // 0 = no Off (sample tracks); 0.25–64
@@ -100,6 +129,7 @@ public:
     // the first repeat: one key never overlaps itself).
     std::int64_t gateFrames(const notes::NoteEvent& step) const noexcept;
     void scheduleOff(int track, std::int32_t noteId, std::int64_t at, notes::NoteRouter& router) noexcept;
+    void scheduleOff(int rack, int track, std::int32_t noteId, std::int64_t at, notes::NoteRouter& router) noexcept;
     void clampOff(std::int32_t noteId, std::int64_t at) noexcept;
     bool takeStartRequest() noexcept // PAD STARTS SEQ: the engine posts Play to the transport
     {
@@ -129,7 +159,7 @@ public:
     std::int64_t clock() const noexcept { return clock_; }           // absolute frame of the next block
 
 private:
-    static constexpr int kSceneMask = kScenes - 1, kPatternMask = base::kPatterns - 1, kTrackMask = kTracks - 1;
+    static constexpr int kSceneMask = kRacks - 1, kPatternMask = base::kPatterns - 1, kTrackMask = kTracks - 1;
 
     // The pattern a segment plays: `start` = timing.patternStartPpq, `pass` = that pass's number since the run began,
     // `first` = no earlier pass of this run exists (a step of "pass −1" only fires when it is false).
@@ -144,11 +174,15 @@ private:
     {
         std::int64_t at = 0; // absolute frame
         std::int32_t noteId = notes::kNoNote;
+        std::uint8_t rack = 0;
         std::uint8_t track = 0;
     };
 
+    int pendingOffCap() const noexcept { return concurrentRacks_ ? kMaxPendingOffs : kSingleRackPendingOffs; }
     Where follow(const BlockContext& ctx, const BlockBuffers::Timing& timing) const noexcept;
     void emit(const Where& w, double a, double b, bool current, notes::NoteRouter& router, int frameEnd) noexcept;
+    void emitConcurrent(const Where& w, double a, double b, bool current, notes::NoteRouter& router,
+                        int frameEnd) noexcept;
     void record(int track, int velocity, double hitPpq, const Where& w, bool current,
                 std::uint8_t origin = EngineEvent::kOriginLive, RecordPitch pitch = {}) noexcept;
     void push(EngineEvent::Kind kind, int track, int step, int value, int offset24,
@@ -160,14 +194,20 @@ private:
     static float gateOf(float trackGate, const notes::LockSet* locks) noexcept;
     // Pending Offs (min-heap on `at`).
     void flushOffs(notes::NoteRouter& router, std::int64_t until, bool all) noexcept;
-    bool pushOff(int track, std::int32_t noteId, int frame, notes::NoteRouter& router) noexcept;
+    void flushMutedRackOffs(notes::NoteRouter& router) noexcept;
+    bool pushOff(int rack, int track, std::int32_t noteId, int frame, notes::NoteRouter& router) noexcept;
     void heapPush(const PendingOff&) noexcept;
     PendingOff heapPop() noexcept;
 
     EventSink* events_ = nullptr;
-    std::array<std::array<const PatternData*, base::kPatterns>, kScenes> patterns_ {};
-    std::array<std::array<std::int8_t, kTracks>, kScenes> trackOffset_ {};
-    std::array<std::array<float, kTracks>, kScenes> gate_ {};
+    std::array<std::array<const PatternData*, base::kPatterns>, kRacks> patterns_ {};
+    std::array<std::array<std::int8_t, kTracks>, kRacks> trackOffset_ {};
+    std::array<std::array<float, kTracks>, kRacks> gate_ {};
+    std::array<std::array<std::uint8_t, kTracks>, kRacks> activeTrackPattern_ {};
+    std::array<std::array<std::uint8_t, kTracks>, kRacks> prevTrackPattern_ {};
+    bool concurrentRacks_ = false;
+    std::uint16_t emitRacksMask_ = 0xFFFFu;
+    std::uint16_t newlyMutedRacksMask_ = 0;
     double swing_ = 0.0; // in PPQ
     double sampleRate_ = base::kEngineRate;
     model::QuantizeUnit quantize_ = model::QuantizeUnit::Step; // PAD QUANTIZE default 1/16 (SEQ-042)

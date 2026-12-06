@@ -1,72 +1,328 @@
 #include "engine/sources/SourceBank.h"
 
+#include "engine/voice/GlobalVoicePool.h"
+
 namespace engine::sources
 {
-SourceBank::SourceBank() noexcept = default;
+SourceBank::SourceBank() noexcept
+{
+    for (auto& row : heldSlice_)
+        row.fill(-1);
+    for (auto& row : liveSlice_)
+        row.fill(-1);
+}
+
 SourceBank::~SourceBank() = default;
 
 void SourceBank::prepare(double sampleRate, int maxBlock)
 {
     envelopes_.prepare(sampleRate);
-    for (int t = 0; t < kTracks; ++t)
+    for (int t = 0; t < base::kTracks; ++t)
     {
         auto& s = sample_[idx(t)];
         s.attach(&envelopes_, t);
         s.prepare(sampleRate, maxBlock);
-        thru_[idx(t)].setActive(types_[idx(t)] == notes::TrackType::Thru);
-        thru_[idx(t)].prepare(sampleRate);
     }
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        const auto ri = rackIdx(r);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = idx(t);
+            thru_[ri][ti].setActive(types_[ri][ti] == notes::TrackType::Thru);
+            thru_[ri][ti].prepare(sampleRate);
+            playbackLocks_[ri][ti].reset();
+            heldSlice_[ri][ti] = -1;
+            liveSlice_[ri][ti] = -1;
+            basePitch_[ri][ti] = 0.0f;
+        }
+    }
+    rebuildMasks();
+}
+
+void SourceBank::setFocusedRack(int rack) noexcept
+{
+    if (! validRack(rack))
+        return;
+    multiRack_ = true;
+    focusedRack_ = rack;
+}
+
+void SourceBank::setSample(int rack, int track, const voice::SampleBuffer* buffer) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    multiRack_ = true;
+    samples_[rackIdx(rack)][idx(track)] = buffer;
+    if (rack == focusedRack_)
+        sample_[idx(track)].setSample(buffer);
+    if (buffer == nullptr && voicePool_ != nullptr)
+        voicePool_->clearTrackSample(rack, track);
+}
+
+void SourceBank::setPlayback(int rack, int track, const voice::PlaybackParams& params) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    multiRack_ = true;
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    playback_[ri][ti] = params;
+    if (rack == focusedRack_)
+        sample_[ti].setPlayback(params);
+    voice::PlaybackParams resolved = playbackLocks_[ri][ti].resolve(params, 0, nullptr, nullptr);
+    basePitch_[ri][ti] = resolved.pitchCents;
+    if (voicePool_ != nullptr)
+    {
+        const int activeSlice = voicePool_->playingSlice(rack, track);
+        if (activeSlice >= 0)
+        {
+            const voice::SampleBuffer* buf =
+                samples_[ri][ti] != nullptr ? samples_[ri][ti] : (rack == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
+            const voice::SliceMap* sliceMap =
+                (sliceMaps_[ri][ti] != nullptr || rack != focusedRack_) ? sliceMaps_[ri][ti] : sample_[ti].sliceMap();
+            SampleInstrument::applySliceToParams(sliceMap, buf != nullptr ? buf->frames : 0, resolved, activeSlice);
+        }
+        voicePool_->updateTrackPlayback(rack, track, resolved);
+    }
+}
+
+void SourceBank::setSliceMap(int rack, int track, const voice::SliceMap* map) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    multiRack_ = true;
+    sliceMaps_[rackIdx(rack)][idx(track)] = map;
+    if (rack == focusedRack_)
+        sample_[idx(track)].setSliceMap(map);
+}
+
+void SourceBank::setChokeGroup(int rack, int track, int group) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    multiRack_ = true;
+    const int clamped = group < 0 ? 0 : (group > 255 ? 255 : group);
+    chokeGroups_[rackIdx(rack)][idx(track)] = static_cast<std::uint8_t>(clamped);
+}
+
+void SourceBank::updateTrackMasks(int rack, int track) noexcept
+{
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    const auto bit = static_cast<std::uint16_t>(1u << ti);
+
+    if (types_[ri][ti] == notes::TrackType::Thru)
+        thruTracksMask_[ri] = static_cast<std::uint16_t>(thruTracksMask_[ri] | bit);
+    else
+        thruTracksMask_[ri] = static_cast<std::uint16_t>(thruTracksMask_[ri] & ~bit);
+
+    const bool pluginPresent = instruments_[ri][ti] != nullptr || fadingInstruments(rack, track) > 0;
+    if (pluginPresent)
+        pluginTracksMask_[ri] = static_cast<std::uint16_t>(pluginTracksMask_[ri] | bit);
+    else
+        pluginTracksMask_[ri] = static_cast<std::uint16_t>(pluginTracksMask_[ri] & ~bit);
+
+    const auto rackBit = static_cast<std::uint16_t>(1u << ri);
+    if (thruTracksMask_[ri] != 0)
+        thruRacksMask_ = static_cast<std::uint16_t>(thruRacksMask_ | rackBit);
+    else
+        thruRacksMask_ = static_cast<std::uint16_t>(thruRacksMask_ & ~rackBit);
+
+    if (pluginTracksMask_[ri] != 0)
+        pluginRacksMask_ = static_cast<std::uint16_t>(pluginRacksMask_ | rackBit);
+    else
+        pluginRacksMask_ = static_cast<std::uint16_t>(pluginRacksMask_ & ~rackBit);
+}
+
+void SourceBank::rebuildMasks() noexcept
+{
+    thruRacksMask_ = 0;
+    pluginRacksMask_ = 0;
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        const auto ri = rackIdx(r);
+        std::uint16_t tm = 0;
+        std::uint16_t pm = 0;
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = idx(t);
+            const auto bit = static_cast<std::uint16_t>(1u << ti);
+            if (types_[ri][ti] == notes::TrackType::Thru)
+                tm = static_cast<std::uint16_t>(tm | bit);
+            if (instruments_[ri][ti] != nullptr || fadingInstruments(r, t) > 0)
+                pm = static_cast<std::uint16_t>(pm | bit);
+        }
+        thruTracksMask_[ri] = tm;
+        pluginTracksMask_[ri] = pm;
+        if (tm != 0)
+            thruRacksMask_ = static_cast<std::uint16_t>(thruRacksMask_ | (1u << ri));
+        if (pm != 0)
+            pluginRacksMask_ = static_cast<std::uint16_t>(pluginRacksMask_ | (1u << ri));
+    }
+}
+
+void SourceBank::pushToVoicePool(int rack, int track, const notes::NoteEvent& e) noexcept
+{
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    const voice::SampleBuffer* buf =
+        samples_[ri][ti] != nullptr ? samples_[ri][ti] : (rack == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
+    const voice::PlaybackParams& baseParams =
+        (samples_[ri][ti] == nullptr && rack == focusedRack_) ? sample_[ti].playback() : playback_[ri][ti];
+    const voice::SliceMap* sliceMap =
+        (sliceMaps_[ri][ti] != nullptr || rack != focusedRack_) ? sliceMaps_[ri][ti] : sample_[ti].sliceMap();
+
+    const std::uint64_t mask = e.locks != nullptr ? e.locks->mask : 0;
+    const float* values = e.locks != nullptr ? e.locks->values : nullptr;
+    const std::uint8_t* change = e.locks != nullptr ? e.locks->change : nullptr;
+    voice::PlaybackParams resolved = playbackLocks_[ri][ti].resolve(baseParams, mask, values, change);
+
+    int resolvedSlice = -1;
+    if (e.kind == notes::NoteKind::On)
+    {
+        basePitch_[ri][ti] = resolved.pitchCents;
+        constexpr std::uint64_t sliceBit = std::uint64_t {1} << voice::kLockSlotSlice;
+        int slice = heldSlice_[ri][ti];
+        if (values != nullptr && (mask & sliceBit) != 0)
+        {
+            const float v = values[voice::kLockSlotSlice];
+            slice = v < 0.0f ? -1 : static_cast<int>(v + 0.5f);
+            const bool hold = change != nullptr && change[voice::kLockSlotSlice] != 0;
+            heldSlice_[ri][ti] = static_cast<std::int8_t>(hold ? slice : -1);
+        }
+        if (e.source == notes::NoteSource::Pad)
+            liveSlice_[ri][ti] = static_cast<std::int8_t>((mask & sliceBit) != 0 ? slice : -1);
+        else if (e.source == notes::NoteSource::Repeat && (mask & sliceBit) == 0)
+            slice = liveSlice_[ri][ti];
+
+        if (! SampleInstrument::applySliceToParams(sliceMap, buf != nullptr ? buf->frames : 0, resolved, slice))
+            return;
+        resolvedSlice = slice;
+    }
+    else if ((e.kind == notes::NoteKind::Half || e.kind == notes::NoteKind::LockOnly) && mask != 0)
+    {
+        basePitch_[ri][ti] = resolved.pitchCents;
+        const int activeSlice = voicePool_->playingSlice(rack, track);
+        if (activeSlice >= 0)
+            SampleInstrument::applySliceToParams(sliceMap, buf != nullptr ? buf->frames : 0, resolved, activeSlice);
+    }
+
+    const float modCents = static_cast<float>(e.semitones) * voice::kPitchCentsPerUnit;
+    const mod::AmpEnvParams& env = voicePool_->envParams(rack, track);
+    const int slot = voicePool_->trigger(e, chokeGroups_[ri][ti], buf, resolved, env, modCents, e.gate);
+    if (e.kind == notes::NoteKind::On && slot >= 0)
+        voicePool_->setSlotSlice(slot, resolvedSlice);
 }
 
 void SourceBank::push(const notes::NoteEvent& e) noexcept
 {
-    const int t = e.track;
-    switch (types_[idx(t)])
+    const int r = static_cast<int>(e.rack);
+    const int t = static_cast<int>(e.track);
+    if (! validRack(r) || ! validTrack(t))
+        return;
+    const auto ri = rackIdx(r);
+    const auto ti = idx(t);
+    switch (types_[ri][ti])
     {
-        case notes::TrackType::Sample: sample_[idx(t)].push(e); return;
-        case notes::TrackType::Thru: return; // no notes: the input plays
+        case notes::TrackType::Sample:
+            if (voicePool_ != nullptr)
+                pushToVoicePool(r, t, e);
+            else if (r == focusedRack_)
+                sample_[ti].push(e);
+            return;
+        case notes::TrackType::Thru:
+            return; // no notes: the input plays
         case notes::TrackType::Midi:
         case notes::TrackType::As1:
         case notes::TrackType::Plugin:
-            if (auto* inst = instruments_[idx(t)]; inst != nullptr)
+            if (auto* inst = instruments_[ri][ti]; inst != nullptr)
             {
                 inst->push(e);
                 return;
             }
-            if (auto* sink = noteSinks_[idx(t)]; sink != nullptr)
+            if (auto* sink = noteSinks_[ri][ti]; sink != nullptr)
+            {
                 sink->push(e);
+                return;
+            }
+            if (! multiRack_ && r != focusedRack_)
+            {
+                const auto fi = rackIdx(focusedRack_);
+                if (auto* inst = instruments_[fi][ti]; inst != nullptr)
+                {
+                    inst->push(e);
+                    return;
+                }
+                if (auto* sink = noteSinks_[fi][ti]; sink != nullptr)
+                    sink->push(e);
+            }
             return;
     }
 }
 
 void SourceBank::setType(int track, notes::TrackType type) noexcept
 {
-    auto& current = types_[idx(track)];
-    if (type == current)
-        return;
-    if (current == notes::TrackType::Sample)
-        sample_[idx(track)].stop();
-    else if (current == notes::TrackType::Plugin && instruments_[idx(track)] != nullptr)
-        instruments_[idx(track)]->allNotesOff(0); // its release tail still renders (render: sounding)
-    else if (notes::isNoteTrack(current))
-        if (auto* sink = noteSinks_[idx(track)]; sink != nullptr)
-            sink->allNotesOff(0);
-    current = type;
-    thru_[idx(track)].setActive(type == notes::TrackType::Thru);
+    setRackType(focusedRack_, track, type);
 }
 
-void SourceBank::setInput(int track, int inputCode) noexcept { thru_[idx(track)].setInput(inputCode); }
-
-void SourceBank::setInstrument(int track, InstrumentSource* inst, bool fade) noexcept
+void SourceBank::setInput(int track, int inputCode) noexcept
 {
-    auto& cur = instruments_[idx(track)];
+    setRackInput(focusedRack_, track, inputCode);
+}
+
+void SourceBank::setRackType(int rack, int track, notes::TrackType type) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    auto& current = types_[ri][ti];
+    if (type != current)
+    {
+        if (current == notes::TrackType::Sample)
+        {
+            if (voicePool_ != nullptr)
+                voicePool_->releaseTrack(rack, track, 0);
+            if (rack == focusedRack_)
+                sample_[ti].stop();
+        }
+        else if (current == notes::TrackType::Plugin && instruments_[ri][ti] != nullptr)
+            instruments_[ri][ti]->allNotesOff(0); // its release tail still renders (render: sounding)
+        else if (notes::isNoteTrack(current))
+            if (auto* sink = noteSinks_[ri][ti]; sink != nullptr)
+                sink->allNotesOff(0);
+        current = type;
+        thru_[ri][ti].setActive(type == notes::TrackType::Thru);
+        updateTrackMasks(rack, track);
+    }
+    if (! multiRack_ && rack != focusedRack_)
+        setRackType(focusedRack_, track, type);
+}
+
+void SourceBank::setRackInput(int rack, int track, int inputCode) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    thru_[rackIdx(rack)][idx(track)].setInput(inputCode);
+    if (! multiRack_ && rack != focusedRack_)
+        thru_[rackIdx(focusedRack_)][idx(track)].setInput(inputCode);
+}
+
+void SourceBank::setInstrumentImpl(int rack, int track, InstrumentSource* inst, bool fade) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    auto& cur = instruments_[ri][ti];
     if (cur == inst)
         return;
     forget(inst); // an instrument coming back while it fades takes over from where it is
     if (cur != nullptr && fade)
     {
         cur->allNotesOff(0);
-        auto& f = fading_[idx(track)];
+        auto& f = fading_[ri][ti];
         if (auto* oldest = f[kFading - 1]; oldest != nullptr && ctx_ != nullptr)
             oldest->drop(*ctx_);              // it is never rendered again: it lets go now, not when it is torn down
         for (int i = kFading - 1; i > 0; --i) // the oldest fade is dropped
@@ -74,50 +330,132 @@ void SourceBank::setInstrument(int track, InstrumentSource* inst, bool fade) noe
         f[0] = cur;
     }
     cur = inst;
+    updateTrackMasks(rack, track);
 }
 
 void SourceBank::forget(const InstrumentSource* inst) noexcept
 {
     if (inst == nullptr)
         return;
-    for (auto& f : fading_)
-        for (auto& p : f)
-            if (p == inst)
-                p = nullptr;
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        const auto ri = rackIdx(r);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = idx(t);
+            bool cleared = false;
+            for (auto& p : fading_[ri][ti])
+            {
+                if (p == inst)
+                {
+                    p = nullptr;
+                    cleared = true;
+                }
+            }
+            if (cleared)
+                updateTrackMasks(r, t);
+        }
+    }
 }
 
-int SourceBank::fadingInstruments(int track) const noexcept
+int SourceBank::fadingInstruments(int rack, int track) const noexcept
 {
+    if (! validRack(rack) || ! validTrack(track))
+        return 0;
     int n = 0;
-    for (const auto* p : fading_[idx(track)])
+    for (const auto* p : fading_[rackIdx(rack)][idx(track)])
         n += p != nullptr ? 1 : 0;
     return n;
 }
 
 void SourceBank::stopPlayback(bool hardStop) noexcept
 {
-    for (int t = 0; t < kTracks; ++t)
+    for (int t = 0; t < base::kTracks; ++t)
     {
-        const auto i = idx(t);
-        sample_[i].stopPlayback(false);
-        sample_[i].allNotesOff(0);
-        if (auto* inst = instruments_[i]; inst != nullptr)
-            inst->allNotesOff(0);
-        if (hardStop)
-            fading_[i].fill(nullptr);
-        if (auto* sink = noteSinks_[i]; sink != nullptr)
-            sink->allNotesOff(0);
+        const auto ti = idx(t);
+        sample_[ti].stopPlayback(false);
+        sample_[ti].allNotesOff(0);
     }
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        const auto ri = rackIdx(r);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = idx(t);
+            if (auto* inst = instruments_[ri][ti]; inst != nullptr)
+                inst->allNotesOff(0);
+            if (hardStop)
+                fading_[ri][ti].fill(nullptr);
+            if (auto* sink = noteSinks_[ri][ti]; sink != nullptr)
+                sink->allNotesOff(0);
+        }
+    }
+    if (hardStop)
+        rebuildMasks();
+    if (voicePool_ != nullptr)
+        voicePool_->stopPlayback(! hardStop);
 }
 
-bool SourceBank::sounding(int track) const noexcept
+float SourceBank::playPosition(int rack, int track) const noexcept
 {
-    const auto t = idx(track);
-    if (sample_[t].sounding() || thru_[t].sounding())
+    if (! validRack(rack) || ! validTrack(track))
+        return -1.0f;
+    if (voicePool_ != nullptr)
+        return voicePool_->playPosition(rack, track);
+    return (rack == focusedRack_) ? sample_[idx(track)].playPosition() : -1.0f;
+}
+
+std::int64_t SourceBank::position(int rack, int track) const noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return -1;
+    if (voicePool_ != nullptr)
+        return voicePool_->position(rack, track);
+    return (rack == focusedRack_) ? sample_[idx(track)].voice().position() : -1;
+}
+
+bool SourceBank::stretching(int rack, int track) const noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return false;
+    if (voicePool_ != nullptr)
+        return voicePool_->stretching(rack, track);
+    return (rack == focusedRack_) ? sample_[idx(track)].voice().stretching() : false;
+}
+
+int SourceBank::playingSlice(int rack, int track) const noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return -1;
+    if (voicePool_ != nullptr)
+        return voicePool_->playingSlice(rack, track);
+    return (rack == focusedRack_) ? sample_[idx(track)].playingSlice() : -1;
+}
+
+float SourceBank::basePitchCents(int rack, int track) const noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return 0.0f;
+    if (voicePool_ != nullptr)
+        return basePitch_[rackIdx(rack)][idx(track)];
+    return (rack == focusedRack_) ? sample_[idx(track)].basePitchCents() : basePitch_[rackIdx(rack)][idx(track)];
+}
+
+bool SourceBank::sounding(int rack, int track) const noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return false;
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    if (rack == focusedRack_ && sample_[ti].sounding())
         return true;
-    if (instruments_[t] != nullptr && instruments_[t]->sounding())
+    if (voicePool_ != nullptr && ((voicePool_->activeTracksMask(rack) >> ti) & 1u) != 0)
         return true;
-    return fadingInstruments(track) > 0;
+    if (thru_[ri][ti].sounding())
+        return true;
+    if (instruments_[ri][ti] != nullptr && instruments_[ri][ti]->sounding())
+        return true;
+    return fadingInstruments(rack, track) > 0;
 }
 
 namespace
@@ -140,25 +478,34 @@ bool renderInstrument(InstrumentSource& inst, const BlockContext& ctx, float* l,
 }
 } // namespace
 
-bool SourceBank::render(int track, const float* const* in, int numIn, float* l, float* r) noexcept
+bool SourceBank::renderImpl(int rack, int track, const float* const* in, int numIn, float* l, float* r) noexcept
 {
-    const auto t = idx(track);
-    bool wrote = sample_[t].render(l, r); // a SAMPLE note keeps fading after a type change
-    if (thru_[t].render(in, numIn, l, r, wrote))
+    if (! validRack(rack) || ! validTrack(track) || l == nullptr || r == nullptr)
+        return false;
+    const auto ri = rackIdx(rack);
+    const auto ti = idx(track);
+    bool wrote = (rack == focusedRack_) ? sample_[ti].render(l, r) : false; // SAMPLE note keeps fading after type change
+    if (thru_[ri][ti].render(in, numIn, l, r, wrote))
         wrote = true;
     static const BlockContext kIdle {};
     const BlockContext& ctx = ctx_ != nullptr ? *ctx_ : kIdle;
-    if (auto* inst = instruments_[t];
-        inst != nullptr && (types_[t] == notes::TrackType::Plugin || inst->sounding()))
+    if (auto* inst = instruments_[ri][ti];
+        inst != nullptr && (types_[ri][ti] == notes::TrackType::Plugin || inst->sounding()))
         wrote = renderInstrument(*inst, ctx, l, r, wrote) || wrote;
-    for (auto& f : fading_[t])
+    bool fadeCleared = false;
+    for (auto& f : fading_[ri][ti])
     {
         if (f == nullptr)
             continue;
         wrote = renderInstrument(*f, ctx, l, r, wrote) || wrote;
         if (! f->sounding())
+        {
             f = nullptr;
+            fadeCleared = true;
+        }
     }
+    if (fadeCleared)
+        updateTrackMasks(rack, track);
     return wrote;
 }
 } // namespace engine::sources

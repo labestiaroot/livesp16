@@ -170,4 +170,5 @@ using AmpEnvelopeBank = AmpEnvelopeLanes<kTracks>;
 
 extern template class AmpEnvelopeLanes<1>;
 extern template class AmpEnvelopeLanes<kTracks>;
+extern template class AmpEnvelopeLanes<base::kGlobalVoices>;
 } // namespace engine::mod
