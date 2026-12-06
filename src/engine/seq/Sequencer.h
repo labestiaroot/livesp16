@@ -208,6 +208,7 @@ private:
     bool concurrentRacks_ = false;
     std::uint16_t emitRacksMask_ = 0xFFFFu;
     std::uint16_t newlyMutedRacksMask_ = 0;
+    std::uint32_t syncedPatternVersion_ = 0;
     double swing_ = 0.0; // in PPQ
     double sampleRate_ = base::kEngineRate;
     model::QuantizeUnit quantize_ = model::QuantizeUnit::Step; // PAD QUANTIZE default 1/16 (SEQ-042)

@@ -163,6 +163,7 @@ public:
     std::int8_t queuedPatternFor(int scene, int track) const noexcept;
     std::uint8_t lastSwitchFrame() const noexcept { return lastSwitchFrame_; }
     std::uint16_t playingRacksMask() const noexcept { return playingRacksMask_; }
+    std::uint32_t patternVersion() const noexcept { return patternVersion_; }
     int patternLength(int scene, int pattern) const noexcept { return length_[scene & kSceneMask][pattern & kPatternMask]; }
     int currentLength() const noexcept { return length_[state_.scene][state_.pattern]; }
     std::uint16_t patternMute(int scene, int pattern) const noexcept { return mute_[scene & kSceneMask][pattern & kPatternMask]; }
@@ -200,6 +201,7 @@ private:
     std::array<std::uint16_t, kScenes> scopedPendingTrackMask_ {};
     std::uint16_t scopedPendingScenesMask_ = 0;
     std::uint16_t playingRacksMask_ = 0xFFFFu;
+    std::uint32_t patternVersion_ = 1;
     std::uint8_t lastSwitchFrame_ = 0;
 };
 } // namespace engine::seq

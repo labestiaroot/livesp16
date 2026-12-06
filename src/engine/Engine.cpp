@@ -514,8 +514,7 @@ void Engine::accumulateFeed() noexcept
 
 void Engine::publishFeed() noexcept
 {
-    for (int t = 0; t < kTracks; ++t)
-        feedAcc_.position[static_cast<std::size_t>(t)] = sources_.playPosition(focusedRack(), t);
+    sources_.fillPlayPositions(focusedRack(), feedAcc_.position.data());
     feedAcc_.ppq = transport_.ppq();
     feedAcc_.patternStartPpq = b_->timing.patternStartPpq;
     {
@@ -719,11 +718,8 @@ void Engine::stepModulation() noexcept
         const int t = __builtin_ctz(m);
         pc.triggerOffset[static_cast<std::size_t>(t)] = static_cast<std::int16_t>(router_.duckFrame(t));
     }
-    std::uint16_t midi = 0;
-    for (int t = 0; t < kTracks; ++t)
-        if (sources_.type(t) == notes::TrackType::Midi)
-            midi = static_cast<std::uint16_t>(midi | 1u << t);
-    pc.midiTrackMask = midi;
+    const int focused = router_.focusedRack();
+    pc.midiTrackMask = static_cast<std::uint16_t>(router_.midiOutMask(focused) & ~router_.as1Mask(focused));
     return pc;
 }
 
@@ -734,6 +730,8 @@ bool Engine::canFastIdleTracks(std::uint16_t insertActiveMask, std::uint16_t rac
         sources_.pluginRacksMask() != 0 || ribbon_.scratchActive() || ! router_.blockEvents().empty() ||
         keepAlive != 0 || insertActiveMask != 0 || rackActiveMask != 0)
         return false;
+    if (sources_.voicePool() != nullptr && sources_.thruRacksMask() == 0)
+        return true;
     for (int t = 0; t < kTracks; ++t)
     {
         const auto type = sources_.type(t);
@@ -814,13 +812,16 @@ void Engine::stepTracks() noexcept
     const std::uint16_t scratchTargets = ribbon_.scratchTargets();
     voicePool_.prepareBlock(ctx_.bpm, stretch_, focusedRack(), scratchMode, scratchPos, scratchContact, scratchHold,
                             scratchDirect, scratchTargets);
-    for (int t = 0; t < kTracks; ++t)
+    if (sources_.voicePool() == nullptr)
     {
-        auto& src = sources_.sample(t);
-        const bool scratch = scratchMode && ((scratchTargets & (1u << t)) != 0);
-        src.voice().setScratch(scratch, scratchPos, scratchContact, scratchHold, scratchDirect);
-        src.voice().setTempo(ctx_.bpm, stretch_.sampleTempo(scene, t));
-        src.voice().grantPrimes(stretch_.grantPrimes(src.masterTempoStarts()));
+        for (int t = 0; t < kTracks; ++t)
+        {
+            auto& src = sources_.sample(t);
+            const bool scratch = scratchMode && ((scratchTargets & (1u << t)) != 0);
+            src.voice().setScratch(scratch, scratchPos, scratchContact, scratchHold, scratchDirect);
+            src.voice().setTempo(ctx_.bpm, stretch_.sampleTempo(scene, t));
+            src.voice().grantPrimes(stretch_.grantPrimes(src.masterTempoStarts()));
+        }
     }
     const std::uint16_t poolTrackMask = voicePool_.activeTracksMask(scene);
     const bool hasFj = slots_.forkJoin() != nullptr;
@@ -834,7 +835,7 @@ void Engine::stepTracks() noexcept
         const auto type = sources_.type(t);
         const bool hasTrigger = router_.hits(t) != 0;
         const bool poolSounding = ((poolTrackMask >> t) & 1u) != 0;
-        const bool sampleSounding = sources_.sample(t).sounding();
+        const bool sampleSounding = sources_.voicePool() == nullptr && sources_.sample(t).sounding();
         const bool pluginActive = type == notes::TrackType::Plugin && sources_.instrument(t) != nullptr;
         const bool fadingInst = sources_.fadingInstruments(t) > 0;
         const bool thruActive = type == notes::TrackType::Thru && sources_.thru(t).active();
@@ -877,8 +878,7 @@ void Engine::stepTracks() noexcept
         {
             std::uint16_t cost = 0;
             const bool sounding = sources_.sounding(t) || poolSounding;
-            const bool stretching =
-                sources_.sample(t).voice().stretching() || sources_.sample(t).masterTempoStarts() > 0;
+            const bool stretching = sources_.stretching(t);
             if (sounding)
                 cost = static_cast<std::uint16_t>(cost + 2u);
             else if (thruActive)
@@ -901,12 +901,16 @@ void Engine::stepTracks() noexcept
     }
     slots_.setScene(scene);
     slots_.setAwakeMask(awakeMask);
-    // GlobalVoicePool::renderTrack uses shared scratch/mask state; keep active pool tracks on the main thread.
-    const std::uint32_t helper =
-        hasFj ? (mix::computeHelperPartition(costs) & ~static_cast<std::uint32_t>(poolTrackMask)) : 0u;
+    voicePool_.setDeferredReap(hasFj);
+    const std::uint32_t helper = hasFj ? mix::computeHelperPartition(costs) : 0u;
     slots_.setHelperTracks(helper);
     slots_.setKeepAlive(keepAlive);
     slots_.process(b, hooks_);
+    if (hasFj)
+    {
+        voicePool_.reapFinished();
+        voicePool_.setDeferredReap(false);
+    }
     fx_.claimTailRacks(b);
     mixer_.processRacks(b, hooks_, slots_.forkJoin());
 

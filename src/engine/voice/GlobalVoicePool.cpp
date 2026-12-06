@@ -1,19 +1,58 @@
 #include "engine/voice/GlobalVoicePool.h"
 
+#include "base/simd/F32x4.h"
+#include "dsp/BlockOps.h"
 #include "engine/voice/stretch/StretcherBank.h"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace engine::voice
 {
 namespace
 {
-float sanitizeSample(float x) noexcept
+void sanitizeChannel(float* x) noexcept
 {
-    if (! std::isfinite(x) || (x != 0.0f && x > -base::kDenormalThreshold && x < base::kDenormalThreshold))
-        return 0.0f;
-    return x;
+    using base::simd::F32x4;
+    using base::simd::M32x4;
+    const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
+    const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
+    const F32x4 zero = F32x4::zero();
+    for (int f = 0; f < kBlockFrames; f += 4)
+    {
+        const F32x4 v = F32x4::load(x + f);
+        const F32x4 a = abs(v);
+        const M32x4 ok = greaterEqual(a, lo) & lessEqual(a, hi);
+        select(ok, v, zero).store(x + f);
+    }
+}
+
+float sanitizeAndPeak(float* l, float* r) noexcept
+{
+    using base::simd::F32x4;
+    using base::simd::M32x4;
+    const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
+    const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
+    const F32x4 zero = F32x4::zero();
+    F32x4 p = zero;
+    for (int f = 0; f < kBlockFrames; f += 4)
+    {
+        const F32x4 vl = F32x4::load(l + f);
+        const F32x4 vr = F32x4::load(r + f);
+        const F32x4 al = abs(vl);
+        const F32x4 ar = abs(vr);
+        const M32x4 okL = greaterEqual(al, lo) & lessEqual(al, hi);
+        const M32x4 okR = greaterEqual(ar, lo) & lessEqual(ar, hi);
+        const F32x4 sl = select(okL, vl, zero);
+        const F32x4 sr = select(okR, vr, zero);
+        sl.store(l + f);
+        sr.store(r + f);
+        p = max(p, max(abs(sl), abs(sr)));
+    }
+    return base::simd::horizontalMax(p);
 }
 } // namespace
 
@@ -42,37 +81,54 @@ void GlobalVoicePool::releaseStretchLane(int slot) noexcept
     if (stretchLane_[idx] >= 0 && stretchBank_ != nullptr)
         stretchBank_->releaseLane(stretchLane_[idx]);
     stretchLane_[idx] = -1;
+    masterTempoSlotsMask_ &= ~(std::uint64_t {1} << slot);
     voices_[idx].attachStretch(nullptr, -1);
 }
 
 void GlobalVoicePool::ensureStretchLane(int slot, StretchMode mode) noexcept
 {
     const auto idx = static_cast<std::size_t>(slot);
-    if (mode == StretchMode::MasterTempo && stretchBank_ != nullptr)
+    const std::uint64_t slotBit = std::uint64_t {1} << slot;
+    if (mode == StretchMode::MasterTempo)
     {
-        if (stretchLane_[idx] < 0)
+        masterTempoSlotsMask_ |= slotBit;
+        if (stretchBank_ != nullptr)
         {
-            const int lane = stretchBank_->acquireLane();
-            if (lane >= 0)
+            if (stretchLane_[idx] < 0)
             {
-                voices_[idx].attachStretch(stretchBank_, lane);
-                stretchLane_[idx] = static_cast<std::int8_t>(lane);
+                const int lane = stretchBank_->acquireLane();
+                if (lane >= 0)
+                {
+                    voices_[idx].attachStretch(stretchBank_, lane);
+                    stretchLane_[idx] = static_cast<std::int8_t>(lane);
+                }
+                else
+                {
+                    voices_[idx].attachStretch(nullptr, -1);
+                }
             }
             else
             {
-                voices_[idx].attachStretch(nullptr, -1);
+                voices_[idx].attachStretch(stretchBank_, stretchLane_[idx]);
             }
         }
         else
         {
-            voices_[idx].attachStretch(stretchBank_, stretchLane_[idx]);
+            voices_[idx].attachStretch(nullptr, -1);
         }
         return;
     }
     if (stretchLane_[idx] >= 0 && ! voices_[idx].stretching())
         releaseStretchLane(slot);
     else if (stretchLane_[idx] < 0)
+    {
+        masterTempoSlotsMask_ &= ~slotBit;
         voices_[idx].attachStretch(nullptr, -1);
+    }
+    else
+    {
+        masterTempoSlotsMask_ |= slotBit;
+    }
 }
 
 void GlobalVoicePool::applyTrackModsToSlot(int slot, int rack, int track) noexcept
@@ -105,6 +161,14 @@ void GlobalVoicePool::prepare(double sampleRate, int maxBlock) // rt-ok: message
     nextSeq_ = 0;
     softVoiceCap_ = base::kGlobalVoices;
     gatedRacksMask_ = 0;
+    masterTempoSlotsMask_ = 0;
+    prepareDirty_ = true;
+    wasScratchMode_ = false;
+    lastPrepareBpm_ = 0.0;
+    lastTempoVersion_ = 0;
+    lastStretchGen_ = 0;
+    slotReapAction_.fill(0);
+    hasPendingReap_.store(false, std::memory_order_relaxed);
     envelopes_.prepare(voiceRate);
     envelopes_.setTempo(bpm_);
     for (auto& row : envParams_)
@@ -137,6 +201,7 @@ bool GlobalVoicePool::setSampleRate(double sampleRate) noexcept
         return false;
     }
     sampleRate_ = sampleRate;
+    prepareDirty_ = true;
     envelopes_.prepare(sampleRate_);
     envelopes_.setTempo(bpm_);
     for (int i = 0; i < base::kGlobalVoices; ++i)
@@ -155,32 +220,70 @@ void GlobalVoicePool::prepareBlock(double projectBpm, stretch::StretcherBank& st
 {
     if (activeCount_ == 0)
         return;
+
+    const std::uint32_t tempoVer = stretch.tempoVersion();
+    const std::uint32_t stretchGen = stretch.generation();
+    if (! prepareDirty_ && ! scratchMode && ! wasScratchMode_ && masterTempoSlotsMask_ == 0 &&
+        projectBpm == lastPrepareBpm_ && tempoVer == lastTempoVersion_ && stretchGen == lastStretchGen_)
+        return;
+
     for (std::uint32_t rm = activeScenesMask_; rm != 0; rm &= rm - 1)
     {
         const int r = __builtin_ctz(rm);
-        for (std::uint32_t tm = activeTracksMask_[static_cast<std::size_t>(r)]; tm != 0; tm &= tm - 1)
+        const auto ri = static_cast<std::size_t>(r);
+        for (std::uint32_t tm = activeTracksMask_[ri]; tm != 0; tm &= tm - 1)
         {
             const int t = __builtin_ctz(tm);
+            const auto ti = static_cast<std::size_t>(t);
             const float sampleBpm = stretch.sampleTempo(r, t);
             const bool scratch = scratchMode && (r == focusedRack) && ((scratchTargets & (1u << t)) != 0);
-            for (int slot = 0; slot < base::kGlobalVoices; ++slot)
+            for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
             {
-                const auto idx = static_cast<std::size_t>(slot);
-                const auto& m = meta_[idx];
-                if (! m.occupied || m.scene != r || m.track != t)
-                    continue;
-                auto& v = voices_[idx];
+                const int slot = __builtin_ctzll(sm);
+                auto& v = voices_[static_cast<std::size_t>(slot)];
                 v.setTempo(projectBpm, sampleBpm);
                 v.grantPrimes(stretch.grantPrimes(v.masterTempoStarts()));
                 v.setScratch(scratch, scratchPos, scratchContact, scratchHold, scratchDirect);
             }
         }
     }
+
+    lastPrepareBpm_ = projectBpm;
+    lastTempoVersion_ = tempoVer;
+    lastStretchGen_ = stretchGen;
+    wasScratchMode_ = scratchMode;
+    prepareDirty_ = false;
+}
+
+void GlobalVoicePool::reapFinished() noexcept
+{
+    if (! hasPendingReap_.exchange(false, std::memory_order_acq_rel))
+        return;
+    bool freed = false;
+    for (int i = 0; i < base::kGlobalVoices; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const std::uint8_t action = slotReapAction_[idx];
+        if (action == 0)
+            continue;
+        slotReapAction_[idx] = 0;
+        if (action == 1)
+        {
+            freeSlot(i);
+            freed = true;
+        }
+        else if (action == 2)
+        {
+            releaseStretchLane(i);
+        }
+    }
+    if (freed)
+        rebuildActiveMasks();
 }
 
 void GlobalVoicePool::setTempo(double bpm) noexcept
 {
-    if (! std::isfinite(bpm) || bpm <= 0.0)
+    if (! std::isfinite(bpm) || bpm <= 0.0 || bpm == bpm_)
         return;
     bpm_ = bpm;
     envelopes_.setTempo(bpm_);
@@ -190,14 +293,15 @@ void GlobalVoicePool::setEnvParams(int rack, int track, const mod::AmpEnvParams&
 {
     if (! validScene(rack) || ! validTrack(track))
         return;
-    envParams_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = params;
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    envParams_[ri][ti] = params;
     if (std::isfinite(bpm) && bpm > 0.0)
         bpm_ = bpm;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto& m = meta_[idx];
-        if (m.occupied && m.scene == rack && m.track == track && slotUsesEnv_[idx])
+        const int i = __builtin_ctzll(sm);
+        if (slotUsesEnv_[static_cast<std::size_t>(i)])
             envelopes_.setParams(i, params, bpm_);
     }
 }
@@ -224,31 +328,35 @@ int GlobalVoicePool::voicesForRack(int rack) const noexcept
 {
     if (! validScene(rack))
         return 0;
+    const auto ri = static_cast<std::size_t>(rack);
     int count = 0;
-    for (const auto& m : meta_)
+    for (std::uint32_t tm = activeTracksMask_[ri]; tm != 0; tm &= tm - 1)
     {
-        if (m.occupied && m.scene == rack)
-            ++count;
+        const int t = __builtin_ctz(tm);
+        count += std::popcount(trackSlotMask_[ri][static_cast<std::size_t>(t)]);
     }
     return count;
 }
 
 int GlobalVoicePool::selectStealVictim(int scene, int track, std::uint8_t cg) const noexcept
 {
+    if (activeCount_ < softVoiceCap_)
+    {
+        const std::uint64_t allSlotsMask = (std::uint64_t {1} << base::kGlobalVoices) - 1;
+        const std::uint64_t freeMask = (~occupiedMask_) & allSlotsMask;
+        if (freeMask != 0)
+            return __builtin_ctzll(freeMask);
+    }
+
     int releaseVictim = -1;
     int gatedVictim = -1;
     int groupVictim = -1;
     int globalVictim = -1;
 
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t om = occupiedMask_; om != 0; om &= om - 1)
     {
+        const int i = __builtin_ctzll(om);
         const auto& m = meta_[static_cast<std::size_t>(i)];
-        if (! m.occupied)
-        {
-            if (activeCount_ < softVoiceCap_)
-                return i;
-            continue;
-        }
 
         // Tier 1: slots in release tail with lowest peakEnv (oldest triggerSeq on tie).
         if (m.inReleaseTail)
@@ -315,11 +423,10 @@ int GlobalVoicePool::acquireSlot(int scene, int track, std::uint8_t cg, int stea
 {
     if (activeCount_ < softVoiceCap_)
     {
-        for (int i = 0; i < base::kGlobalVoices; ++i)
-        {
-            if (! meta_[static_cast<std::size_t>(i)].occupied)
-                return i;
-        }
+        const std::uint64_t allSlotsMask = (std::uint64_t {1} << base::kGlobalVoices) - 1;
+        const std::uint64_t freeMask = (~occupiedMask_) & allSlotsMask;
+        if (freeMask != 0)
+            return __builtin_ctzll(freeMask);
     }
     const int victim = selectStealVictim(scene, track, cg);
     const auto idx = static_cast<std::size_t>(victim);
@@ -331,6 +438,7 @@ int GlobalVoicePool::acquireSlot(int scene, int track, std::uint8_t cg, int stea
 void GlobalVoicePool::freeSlot(int slot) noexcept
 {
     const auto idx = static_cast<std::size_t>(slot);
+    slotReapAction_[idx] = 0;
     releaseStretchLane(slot);
     const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
     voices_[idx].prepare(rate, maxBlock_);
@@ -353,6 +461,7 @@ int GlobalVoicePool::allocateSlot(int scene, int track, int chokeGroup, float pe
     const std::uint8_t cg = clampChokeGroup(chokeGroup);
     const int slot = acquireSlot(scene, track, cg, 0);
     const auto idx = static_cast<std::size_t>(slot);
+    slotReapAction_[idx] = 0;
     releaseStretchLane(slot);
     if (slotUsesEnv_[idx])
     {
@@ -369,6 +478,7 @@ int GlobalVoicePool::allocateSlot(int scene, int track, int chokeGroup, float pe
     m.peakEnv = sanitizePeak(peakEnv);
     m.inReleaseTail = inReleaseTail;
     m.occupied = true;
+    prepareDirty_ = true;
     rebuildActiveMasks();
     return slot;
 }
@@ -384,6 +494,7 @@ int GlobalVoicePool::trigger(int scene, int track, int chokeGroup, const SampleB
     const int f = clampFrame(frame);
     const int slot = acquireSlot(scene, track, cg, f);
     const auto idx = static_cast<std::size_t>(slot);
+    slotReapAction_[idx] = 0;
     if (slotUsesEnv_[idx])
     {
         envelopes_.reset(slot);
@@ -408,6 +519,7 @@ int GlobalVoicePool::trigger(int scene, int track, int chokeGroup, const SampleB
     m.peakEnv = sanitizePeak(envPeak);
     m.inReleaseTail = false;
     m.occupied = true;
+    prepareDirty_ = true;
     rebuildActiveMasks();
     return slot;
 }
@@ -435,13 +547,16 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
             return -1;
         case notes::NoteKind::LockOnly:
         case notes::NoteKind::Half:
-            for (int i = 0; i < base::kGlobalVoices; ++i)
+        {
+            const auto ri = static_cast<std::size_t>(rack);
+            const auto ti = static_cast<std::size_t>(track);
+            for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
             {
+                const int i = __builtin_ctzll(sm);
                 const auto idx = static_cast<std::size_t>(i);
-                const auto& m = meta_[idx];
-                if (! m.occupied || m.scene != rack || m.track != track)
-                    continue;
                 voices_[idx].update(params);
+                if (params.stretch == StretchMode::MasterTempo)
+                    masterTempoSlotsMask_ |= (std::uint64_t {1} << i);
                 if (slotUsesEnv_[idx])
                 {
                     notes::NoteEvent envEv = ev;
@@ -450,7 +565,9 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
                     envelopes_.trigger(envEv, ev.kind == notes::NoteKind::Half ? gate : false);
                 }
             }
+            prepareDirty_ = true;
             return -1;
+        }
         case notes::NoteKind::Bend:
         case notes::NoteKind::Pressure:
         case notes::NoteKind::Cc:
@@ -466,6 +583,7 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
     const std::uint8_t cg = clampChokeGroup(chokeGroup);
     const int slot = acquireSlot(rack, track, cg, frame);
     const auto idx = static_cast<std::size_t>(slot);
+    slotReapAction_[idx] = 0;
     const float tailGain = slotUsesEnv_[idx] ? envelopes_.currentGain(slot) : 1.0f;
 
     envelopes_.reset(slot);
@@ -501,6 +619,7 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
     m.peakEnv = sanitizePeak(initPeak);
     m.inReleaseTail = false;
     m.occupied = true;
+    prepareDirty_ = true;
     rebuildActiveMasks();
     return slot;
 }
@@ -535,8 +654,11 @@ void GlobalVoicePool::setSlotSlice(int slot, int slice) noexcept
 void GlobalVoicePool::hardStop() noexcept
 {
     const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    slotReapAction_.fill(0);
+    hasPendingReap_.store(false, std::memory_order_relaxed);
+    for (std::uint64_t om = occupiedMask_; om != 0; om &= om - 1)
     {
+        const int i = __builtin_ctzll(om);
         const auto idx = static_cast<std::size_t>(i);
         releaseStretchLane(i);
         voices_[idx].prepare(rate, maxBlock_);
@@ -545,6 +667,8 @@ void GlobalVoicePool::hardStop() noexcept
         slotUsesEnv_[idx] = false;
         meta_[idx] = {};
     }
+    masterTempoSlotsMask_ = 0;
+    prepareDirty_ = true;
     rebuildActiveMasks();
 }
 
@@ -556,11 +680,10 @@ void GlobalVoicePool::stopPlayback(bool loopsOnly) noexcept
         return;
     }
     bool changed = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t om = occupiedMask_; om != 0; om &= om - 1)
     {
+        const int i = __builtin_ctzll(om);
         const auto idx = static_cast<std::size_t>(i);
-        if (! meta_[idx].occupied)
-            continue;
         auto& v = voices_[idx];
         const bool wasDeferred = v.deferred();
         v.stopPlayback(true);
@@ -579,13 +702,14 @@ void GlobalVoicePool::releaseTrack(int scene, int track, int frame) noexcept
     if (! validScene(scene) || ! validTrack(track))
         return;
     const int f = clampFrame(frame);
+    const auto ri = static_cast<std::size_t>(scene);
+    const auto ti = static_cast<std::size_t>(track);
     bool changed = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
+        const int i = __builtin_ctzll(sm);
         const auto idx = static_cast<std::size_t>(i);
         auto& m = meta_[idx];
-        if (! m.occupied || m.scene != scene || m.track != track)
-            continue;
         if (voices_[idx].sample() != nullptr || voices_[idx].active() || voices_[idx].deferred())
         {
             voices_[idx].stop(f, TrackVoice::kFadeMs);
@@ -608,16 +732,18 @@ void GlobalVoicePool::releaseRack(int rack, int frame) noexcept
     if (! validScene(rack))
         return;
     const int f = clampFrame(frame);
+    const auto ri = static_cast<std::size_t>(rack);
     bool changed = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint32_t tm = activeTracksMask_[ri]; tm != 0; tm &= tm - 1)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        auto& m = meta_[idx];
-        if (! m.occupied || m.scene != rack)
-            continue;
-        voices_[idx].stop(f, TrackVoice::kFadeMs);
-        freeSlot(i);
-        changed = true;
+        const int t = __builtin_ctz(tm);
+        for (std::uint64_t sm = trackSlotMask_[ri][static_cast<std::size_t>(t)]; sm != 0; sm &= sm - 1)
+        {
+            const int i = __builtin_ctzll(sm);
+            voices_[static_cast<std::size_t>(i)].stop(f, TrackVoice::kFadeMs);
+            freeSlot(i);
+            changed = true;
+        }
     }
     if (changed)
         rebuildActiveMasks();
@@ -628,13 +754,14 @@ void GlobalVoicePool::noteOff(int rack, int track, std::int32_t noteId, int fram
     if (! validScene(rack) || ! validTrack(track))
         return;
     const int f = clampFrame(frame);
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
     bool changed = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
+        const int i = __builtin_ctzll(sm);
         const auto idx = static_cast<std::size_t>(i);
         auto& m = meta_[idx];
-        if (! m.occupied || m.scene != rack || m.track != track)
-            continue;
         if (noteId != notes::kNoNote && noteId >= 0 && m.noteId != noteId)
             continue;
         if (slotUsesEnv_[idx])
@@ -668,24 +795,30 @@ void GlobalVoicePool::chokeGroup(int scene, int group, int frame) noexcept
         return;
     const int f = clampFrame(frame);
     const std::uint8_t cg = clampChokeGroup(group);
+    const auto ri = static_cast<std::size_t>(scene);
     bool changed = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint32_t tm = activeTracksMask_[ri]; tm != 0; tm &= tm - 1)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        auto& m = meta_[idx];
-        if (! m.occupied || m.scene != scene || m.chokeGroup != cg)
-            continue;
-        if (voices_[idx].sample() != nullptr || voices_[idx].active() || voices_[idx].deferred())
+        const int t = __builtin_ctz(tm);
+        for (std::uint64_t sm = trackSlotMask_[ri][static_cast<std::size_t>(t)]; sm != 0; sm &= sm - 1)
         {
-            voices_[idx].stop(f, TrackVoice::kFadeMs);
-            if (slotUsesEnv_[idx])
-                envelopes_.kill(i, f);
-            m.inReleaseTail = true;
-        }
-        else
-        {
-            freeSlot(i);
-            changed = true;
+            const int i = __builtin_ctzll(sm);
+            const auto idx = static_cast<std::size_t>(i);
+            auto& m = meta_[idx];
+            if (m.chokeGroup != cg)
+                continue;
+            if (voices_[idx].sample() != nullptr || voices_[idx].active() || voices_[idx].deferred())
+            {
+                voices_[idx].stop(f, TrackVoice::kFadeMs);
+                if (slotUsesEnv_[idx])
+                    envelopes_.kill(i, f);
+                m.inReleaseTail = true;
+            }
+            else
+            {
+                freeSlot(i);
+                changed = true;
+            }
         }
     }
     if (changed)
@@ -696,13 +829,13 @@ void GlobalVoicePool::clearTrackSample(int rack, int track) noexcept
 {
     if (! validScene(rack) || ! validTrack(track))
         return;
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
     bool changed = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
+        const int i = __builtin_ctzll(sm);
         const auto idx = static_cast<std::size_t>(i);
-        const auto& m = meta_[idx];
-        if (! m.occupied || m.scene != rack || m.track != track)
-            continue;
         voices_[idx].setSample(nullptr);
         if (! voices_[idx].active() && ! voices_[idx].deferred())
         {
@@ -718,12 +851,15 @@ void GlobalVoicePool::updateTrackPlayback(int rack, int track, const PlaybackPar
 {
     if (! validScene(rack) || ! validTrack(track))
         return;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto& m = meta_[idx];
-        if (m.occupied && m.scene == rack && m.track == track)
-            voices_[idx].update(params);
+        const int i = __builtin_ctzll(sm);
+        voices_[static_cast<std::size_t>(i)].update(params);
+        if (params.stretch == StretchMode::MasterTempo)
+            masterTempoSlotsMask_ |= (std::uint64_t {1} << i);
+        prepareDirty_ = true;
     }
 }
 
@@ -732,14 +868,13 @@ void GlobalVoicePool::setTrackModCents(int rack, int track, int source, float ce
     if (! validScene(rack) || ! validTrack(track) || source < 0 || source >= kModSources)
         return;
     const float safeCents = std::isfinite(cents) ? cents : 0.0f;
-    trackModCents_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)][static_cast<std::size_t>(source)] =
-        safeCents;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    trackModCents_[ri][ti][static_cast<std::size_t>(source)] = safeCents;
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto& m = meta_[idx];
-        if (m.occupied && m.scene == rack && m.track == track)
-            voices_[idx].setModCents(source, safeCents);
+        const int i = __builtin_ctzll(sm);
+        voices_[static_cast<std::size_t>(i)].setModCents(source, safeCents);
     }
 }
 
@@ -762,11 +897,10 @@ void GlobalVoicePool::setTrackEnvModulation(int rack, int track, mod::AmpEnvFiel
         trackEnvMod_[ri][ti][static_cast<std::size_t>(f)] = *v;
         trackEnvModMask_[ri][ti] = static_cast<std::uint8_t>(trackEnvModMask_[ri][ti] | bit);
     }
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto& m = meta_[idx];
-        if (m.occupied && m.scene == rack && m.track == track && slotUsesEnv_[idx])
+        const int i = __builtin_ctzll(sm);
+        if (slotUsesEnv_[static_cast<std::size_t>(i)])
             envelopes_.setModulation(i, field, v);
     }
 }
@@ -775,12 +909,15 @@ int GlobalVoicePool::latestSlotFor(int rack, int track) const noexcept
 {
     if (! validScene(rack) || ! validTrack(track))
         return -1;
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
     int bestSlot = -1;
     std::uint64_t bestSeq = 0;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
     {
+        const int i = __builtin_ctzll(sm);
         const auto& m = meta_[static_cast<std::size_t>(i)];
-        if (m.occupied && m.scene == rack && m.track == track && (bestSlot < 0 || m.triggerSeq > bestSeq))
+        if (bestSlot < 0 || m.triggerSeq > bestSeq)
         {
             bestSlot = i;
             bestSeq = m.triggerSeq;
@@ -816,26 +953,74 @@ int GlobalVoicePool::playingSlice(int rack, int track) const noexcept
     return voices_[idx].mainActive() ? static_cast<int>(meta_[idx].slice) : -1;
 }
 
+void GlobalVoicePool::fillPlayPositions(int rack, float* out16) const noexcept
+{
+    if (out16 == nullptr)
+        return;
+    std::fill_n(out16, base::kTracks, -1.0f);
+    if (! validScene(rack))
+        return;
+    const auto ri = static_cast<std::size_t>(rack);
+    for (std::uint32_t tm = activeTracksMask_[ri]; tm != 0; tm &= tm - 1)
+    {
+        const int t = __builtin_ctz(tm);
+        std::uint64_t sm = trackSlotMask_[ri][static_cast<std::size_t>(t)];
+        int bestSlot = -1;
+        if ((sm & (sm - 1)) == 0 && sm != 0) [[likely]]
+        {
+            bestSlot = __builtin_ctzll(sm);
+        }
+        else
+        {
+            std::uint64_t bestSeq = 0;
+            for (; sm != 0; sm &= sm - 1)
+            {
+                const int i = __builtin_ctzll(sm);
+                const auto seq = meta_[static_cast<std::size_t>(i)].triggerSeq;
+                if (bestSlot < 0 || seq > bestSeq)
+                {
+                    bestSlot = i;
+                    bestSeq = seq;
+                }
+            }
+        }
+        if (bestSlot >= 0)
+            out16[t] = voices_[static_cast<std::size_t>(bestSlot)].playPosition();
+    }
+}
+
 void GlobalVoicePool::rebuildActiveMasks() noexcept
 {
     int count = 0;
     std::uint16_t scenes = 0;
+    std::uint64_t occ = 0;
     activeTracksMask_.fill(0);
-    for (const auto& m : meta_)
+    for (auto& row : trackSlotMask_)
+        row.fill(0);
+    for (int i = 0; i < base::kGlobalVoices; ++i)
     {
+        const auto& m = meta_[static_cast<std::size_t>(i)];
         if (! m.occupied)
             continue;
         ++count;
+        const std::uint64_t slotBit = std::uint64_t {1} << i;
+        occ |= slotBit;
         if (validScene(m.scene))
         {
             const auto si = static_cast<std::size_t>(m.scene);
             scenes = static_cast<std::uint16_t>(scenes | (1u << m.scene));
             if (validTrack(m.track))
+            {
+                const auto ti = static_cast<std::size_t>(m.track);
                 activeTracksMask_[si] = static_cast<std::uint16_t>(activeTracksMask_[si] | (1u << m.track));
+                trackSlotMask_[si][ti] |= slotBit;
+            }
         }
     }
     activeCount_ = count;
     activeScenesMask_ = scenes;
+    occupiedMask_ = occ;
+    masterTempoSlotsMask_ &= occ;
 }
 
 bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR) noexcept
@@ -843,62 +1028,43 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
     if (! validScene(scene) || ! validTrack(track) || dstL == nullptr || dstR == nullptr)
         return false;
 
-    bool renderedAny = false;
+    std::uint64_t sm = trackSlotMask_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)];
+    if (sm == 0)
+        return false;
+
     bool occupancyChanged = false;
-    for (int i = 0; i < base::kGlobalVoices; ++i)
+    auto finalizeSlot = [&](int i, std::size_t idx, TrackVoice& v, VoiceSlotMeta& m, float* tailL, float* tailR,
+                            bool hasTail) noexcept
     {
-        const auto idx = static_cast<std::size_t>(i);
-        auto& m = meta_[idx];
-        if (! m.occupied || m.scene != scene || m.track != track)
-            continue;
-
-        auto& v = voices_[idx];
-        std::memset(scratchTailL_, 0, sizeof(scratchTailL_));
-        std::memset(scratchTailR_, 0, sizeof(scratchTailR_));
-        v.render(scratchMainL_, scratchMainR_, scratchTailL_, scratchTailR_);
-        if (slotUsesEnv_[idx])
-            envelopes_.process(i, scratchMainL_, scratchMainR_);
-
-        if (! renderedAny)
-        {
-            std::memset(dstL, 0, sizeof(float) * kBlockFrames);
-            std::memset(dstR, 0, sizeof(float) * kBlockFrames);
-            renderedAny = true;
-        }
-
-        float peak = 0.0f;
-        float tailPeak = 0.0f;
-        for (int f = 0; f < kBlockFrames; ++f)
-        {
-            const float tl = sanitizeSample(scratchTailL_[f]);
-            const float tr = sanitizeSample(scratchTailR_[f]);
-            const float atl = tl < 0.0f ? -tl : tl;
-            const float atr = tr < 0.0f ? -tr : tr;
-            if (atl > tailPeak)
-                tailPeak = atl;
-            if (atr > tailPeak)
-                tailPeak = atr;
-
-            const float l = sanitizeSample(scratchMainL_[f] + tl);
-            const float r = sanitizeSample(scratchMainR_[f] + tr);
-            dstL[f] += l;
-            dstR[f] += r;
-            const float al = l < 0.0f ? -l : l;
-            const float ar = r < 0.0f ? -r : r;
-            if (al > peak)
-                peak = al;
-            if (ar > peak)
-                peak = ar;
-        }
-
-        m.peakEnv = peak;
         const bool envDone = slotUsesEnv_[idx] && envelopes_.finished(i);
-        if (! v.deferred() && ((! v.active()) || (envDone && tailPeak == 0.0f)))
+        bool releaseEmpty = false;
+        if (! v.deferred() && envDone) [[unlikely]]
         {
-            freeSlot(i);
-            occupancyChanged = true;
+            if (! hasTail)
+            {
+                releaseEmpty = true;
+            }
+            else
+            {
+                sanitizeChannel(tailL);
+                sanitizeChannel(tailR);
+                releaseEmpty = (dsp::peakAbs(tailL, kBlockFrames) == 0.0f && dsp::peakAbs(tailR, kBlockFrames) == 0.0f);
+            }
         }
-        else if (! v.deferred() && envDone)
+        if (! v.deferred() && ((! v.active()) || releaseEmpty))
+        {
+            if (deferredReap_)
+            {
+                slotReapAction_[idx] = 1;
+                hasPendingReap_.store(true, std::memory_order_release);
+            }
+            else
+            {
+                freeSlot(i);
+                occupancyChanged = true;
+            }
+        }
+        else if (! v.deferred() && envDone) [[unlikely]]
         {
             if (v.mainActive())
                 v.stop(0, 0.1f);
@@ -907,16 +1073,100 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
         else
         {
             if (stretchLane_[idx] >= 0 && ! v.stretching() && ! v.deferred() && v.masterTempoStarts() == 0)
-                releaseStretchLane(i);
+            {
+                if (deferredReap_)
+                {
+                    slotReapAction_[idx] = 2;
+                    hasPendingReap_.store(true, std::memory_order_release);
+                }
+                else
+                {
+                    releaseStretchLane(i);
+                }
+            }
             const auto st = envelopes_.stage(i);
             const bool envReleasing =
                 slotUsesEnv_[idx] &&
                 (st == mod::AmpEnvStage::Release || st == mod::AmpEnvStage::Kill || st == mod::AmpEnvStage::BypassOut);
             m.inReleaseTail = m.inReleaseTail || (! v.mainActive() && v.active()) || envReleasing;
         }
+    };
+
+    // Single-slot fast path: render directly into dstL/dstR with zero intermediate buffer copies.
+    if ((sm & (sm - 1)) == 0) [[likely]]
+    {
+        const int i = __builtin_ctzll(sm);
+        const auto idx = static_cast<std::size_t>(i);
+        auto& m = meta_[idx];
+        auto& v = voices_[idx];
+
+        alignas(16) float tailL[kBlockFrames];
+        alignas(16) float tailR[kBlockFrames];
+        const bool hasTail = v.hasTailOrEvents();
+        if (hasTail) [[unlikely]]
+        {
+            std::memset(tailL, 0, sizeof(tailL));
+            std::memset(tailR, 0, sizeof(tailR));
+        }
+        v.render(dstL, dstR, tailL, tailR);
+        if (slotUsesEnv_[idx])
+            envelopes_.process(i, dstL, dstR);
+        if (hasTail) [[unlikely]]
+        {
+            dsp::add(dstL, tailL, kBlockFrames);
+            dsp::add(dstR, tailR, kBlockFrames);
+        }
+
+        m.peakEnv = (slotUsesEnv_[idx] && activeCount_ < softVoiceCap_ - 4) ? envelopes_.currentGain(i)
+                                                                            : sanitizeAndPeak(dstL, dstR);
+        finalizeSlot(i, idx, v, m, tailL, tailR, hasTail);
+        if (occupancyChanged)
+            rebuildActiveMasks();
+        return true;
+    }
+
+    // Multi-slot path: render first slot directly into dstL/dstR, accumulate remaining slots via stack scratch.
+    bool first = true;
+    alignas(16) float tailL[kBlockFrames];
+    alignas(16) float tailR[kBlockFrames];
+    alignas(16) float localL[kBlockFrames];
+    alignas(16) float localR[kBlockFrames];
+    for (; sm != 0; sm &= sm - 1)
+    {
+        const int i = __builtin_ctzll(sm);
+        const auto idx = static_cast<std::size_t>(i);
+        auto& m = meta_[idx];
+        auto& v = voices_[idx];
+
+        const bool hasTail = v.hasTailOrEvents();
+        if (hasTail)
+        {
+            std::memset(tailL, 0, sizeof(tailL));
+            std::memset(tailR, 0, sizeof(tailR));
+        }
+        float* const outL = first ? dstL : localL;
+        float* const outR = first ? dstR : localR;
+        v.render(outL, outR, tailL, tailR);
+        if (slotUsesEnv_[idx])
+            envelopes_.process(i, outL, outR);
+        if (hasTail)
+        {
+            dsp::add(outL, tailL, kBlockFrames);
+            dsp::add(outR, tailR, kBlockFrames);
+        }
+
+        m.peakEnv = (slotUsesEnv_[idx] && activeCount_ < softVoiceCap_ - 4) ? envelopes_.currentGain(i)
+                                                                            : sanitizeAndPeak(outL, outR);
+        if (! first)
+        {
+            dsp::add(dstL, localL, kBlockFrames);
+            dsp::add(dstR, localR, kBlockFrames);
+        }
+        first = false;
+        finalizeSlot(i, idx, v, m, tailL, tailR, hasTail);
     }
     if (occupancyChanged)
         rebuildActiveMasks();
-    return renderedAny;
+    return true;
 }
 } // namespace engine::voice

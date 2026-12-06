@@ -56,6 +56,7 @@ void Sequencer::prepare(double sampleRate) noexcept
     blockStart_ = clock_ = 0;
     emitRacksMask_ = 0xFFFFu;
     newlyMutedRacksMask_ = 0;
+    syncedPatternVersion_ = 0;
     for (auto& row : activeTrackPattern_)
         row.fill(0);
     for (auto& row : prevTrackPattern_)
@@ -64,6 +65,10 @@ void Sequencer::prepare(double sampleRate) noexcept
 
 void Sequencer::syncPatternsFrom(const ScenePatternSwitcher& switcher) noexcept
 {
+    const std::uint32_t ver = switcher.patternVersion();
+    if (syncedPatternVersion_ == ver)
+        return;
+    syncedPatternVersion_ = ver;
     for (int r = 0; r < kRacks; ++r)
         for (int t = 0; t < kTracks; ++t)
             activeTrackPattern_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] =
@@ -276,6 +281,19 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
     const int frames = ctx.frames > 0 ? ctx.frames : kBlockFrames;
     blockStart_ = clock_;
     clock_ += frames;
+    const double p0 = ctx.ppqStart, p1 = ctx.ppqEnd;
+    const bool willPlay = ctx.playing && p1 > p0;
+    if (! willPlay && ! playing_ && hasPrev_ && newlyMutedRacksMask_ == 0 && numOffs_ == 0 && ! ctx.playing &&
+        ! timing.preCount && cur_.scene == timing.scene && cur_.pattern == timing.pattern &&
+        cur_.start == timing.patternStartPpq)
+    {
+        hasOlder_ = false;
+        preCount_ = false;
+        p0_ = p0;
+        ppf_ = ctx.bpm / (60.0 * sampleRate_);
+        boundary_ = false;
+        return;
+    }
     const Where now = follow(ctx, timing);
     // The run before a pattern switch, for hits heard before it and taken after it (onLiveHit).
     if (ctx.startedThisBlock || ! ctx.playing)
@@ -296,11 +314,10 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
     cur_ = now;
     hasPrev_ = true;
 
-    const double p0 = ctx.ppqStart, p1 = ctx.ppqEnd;
-    playing_ = ctx.playing && p1 > p0;
     preCount_ = timing.preCount;
     p0_ = p0;
-    ppf_ = playing_ ? (p1 - p0) / frames : ctx.bpm / (60.0 * sampleRate_);
+    ppf_ = willPlay ? (p1 - p0) / frames : ctx.bpm / (60.0 * sampleRate_);
+    playing_ = willPlay;
     boundary_ = false;
     if (! playing_)
     {

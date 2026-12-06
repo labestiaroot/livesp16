@@ -104,8 +104,20 @@ public:
     }
     bool sounding(int track) const noexcept { return sounding(focusedRack_, track); }
     bool sounding(int rack, int track) const noexcept;
+    bool hasNonPoolSource(int rack, int track) const noexcept
+    {
+        if (! validRack(rack) || ! validTrack(track))
+            return false;
+        const auto ri = rackIdx(rack);
+        const auto ti = idx(track);
+        const std::uint16_t mask = static_cast<std::uint16_t>(thruTracksMask_[ri] | pluginTracksMask_[ri]);
+        if (((mask >> ti) & 1u) != 0)
+            return true;
+        return voicePool_ == nullptr && rack == focusedRack_ && sample_[ti].sounding();
+    }
     float playPosition(int track) const noexcept { return playPosition(focusedRack_, track); }
     float playPosition(int rack, int track) const noexcept;
+    void fillPlayPositions(int rack, float* out16) const noexcept;
     std::int64_t position(int track) const noexcept { return position(focusedRack_, track); }
     std::int64_t position(int rack, int track) const noexcept;
     bool stretching(int track) const noexcept { return stretching(focusedRack_, track); }

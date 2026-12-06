@@ -130,6 +130,7 @@ void StretcherBank::setSampleTempo(int scene, int track, float bpm) noexcept
 {
     const float safeBpm = (std::isfinite(bpm) && bpm > 0.0f) ? bpm : 0.0f;
     tempo_[tempoIndex(scene, track)].store(safeBpm, std::memory_order_relaxed);
+    tempoVersion_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void StretcherBank::beginBlock(const GovernorInput& fx) noexcept

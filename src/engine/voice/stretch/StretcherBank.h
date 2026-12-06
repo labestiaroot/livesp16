@@ -61,6 +61,7 @@ public:
     bool holding() const noexcept { return holdFlag_.load(std::memory_order_relaxed); } // the caution chip
     int tierNow() const noexcept { return tierFlag_.load(std::memory_order_relaxed); }
     std::uint32_t installs() const noexcept { return installs_.load(std::memory_order_relaxed); }
+    std::uint32_t tempoVersion() const noexcept { return tempoVersion_.load(std::memory_order_relaxed); }
 
     // ---- audio thread ----
     void beginBlock(const GovernorInput& fx) noexcept;
@@ -118,6 +119,7 @@ private:
     std::uint32_t laneLeaseMask_ = 0;
     std::atomic<bool> holdFlag_ {false};
     std::atomic<int> tierFlag_ {0};
+    std::atomic<std::uint32_t> tempoVersion_ {1};
     std::array<std::atomic<float>, base::kScenes * base::kTracks> tempo_ {};
 };
 } // namespace engine::voice::stretch

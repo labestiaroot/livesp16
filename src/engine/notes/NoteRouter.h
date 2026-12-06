@@ -182,6 +182,9 @@ public:
     std::uint16_t audibleRacks() const noexcept { return audibleRacks_; }
     std::uint16_t audibleTracks(int rack) const noexcept { return audible_[static_cast<std::size_t>(rack & kRackMask)]; }
     std::uint16_t stepMutedTracks(int rack) const noexcept { return stepMuted_[static_cast<std::size_t>(rack & kRackMask)]; }
+    std::uint16_t midiOutMask(int rack) const noexcept { return midiOutMask_[static_cast<std::size_t>(rack & kRackMask)]; }
+    std::uint16_t as1Mask(int rack) const noexcept { return as1Mask_[static_cast<std::size_t>(rack & kRackMask)]; }
+    std::uint16_t midiOutRacksMask() const noexcept { return midiOutRacksMask_; }
     std::uint16_t chokeMask(int scene, int group) const noexcept
     {
         return group >= 1 && group <= kChokeGroups ? groups_[static_cast<std::size_t>(scene & kRackMask)][static_cast<std::size_t>(group - 1)] : 0;
@@ -217,6 +220,7 @@ private:
     bool pushLiveNote(NoteEvent e, int pad) noexcept; // TOGGLE latching, then push
     void releaseLatch(int rack, int track, int frame) noexcept;
     bool muted(int rack, int track) const noexcept;
+    void updateTypeMasks(int rack, int track, TrackType type) noexcept;
 
     TrackSinks* sinks_ = nullptr;
     mix::Mixer* mixer_ = nullptr;
@@ -248,6 +252,10 @@ private:
     std::array<std::uint32_t, kRacks> mixerLocked_ {}; // bit t = last note of (rack, track) locked a mixer slot
     std::array<std::uint16_t, kRacks> audible_ {};
     std::array<std::uint16_t, kRacks> stepMuted_ {};
+    std::array<std::uint16_t, kRacks> midiOutMask_ {};
+    std::array<std::uint16_t, kRacks> as1Mask_ {};
+    std::uint16_t midiOutRacksMask_ = 0;
     std::uint16_t audibleRacks_ = 0xFFFFu;
+    bool anyDuckMask_ = false;
 };
 } // namespace engine::notes

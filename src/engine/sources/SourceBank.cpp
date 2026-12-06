@@ -2,6 +2,8 @@
 
 #include "engine/voice/GlobalVoicePool.h"
 
+#include <algorithm>
+
 namespace engine::sources
 {
 SourceBank::SourceBank() noexcept
@@ -403,6 +405,23 @@ float SourceBank::playPosition(int rack, int track) const noexcept
     if (voicePool_ != nullptr)
         return voicePool_->playPosition(rack, track);
     return (rack == focusedRack_) ? sample_[idx(track)].playPosition() : -1.0f;
+}
+
+void SourceBank::fillPlayPositions(int rack, float* out16) const noexcept
+{
+    if (out16 == nullptr)
+        return;
+    if (voicePool_ != nullptr)
+    {
+        voicePool_->fillPlayPositions(rack, out16);
+        return;
+    }
+    std::fill_n(out16, base::kTracks, -1.0f);
+    if (validRack(rack) && rack == focusedRack_)
+    {
+        for (int t = 0; t < base::kTracks; ++t)
+            out16[t] = sample_[idx(t)].playPosition();
+    }
 }
 
 std::int64_t SourceBank::position(int rack, int track) const noexcept

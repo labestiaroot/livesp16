@@ -32,9 +32,16 @@ void NoteRouter::prepare()
     for (auto& row : duckFrame_)
         row.fill(0);
     duckMask_.fill(0);
+    anyDuckMask_ = false;
     mixerLocked_.fill(0);
     audible_.fill(0xFFFFu);
     stepMuted_.fill(0);
+    midiOutMask_.fill(0);
+    as1Mask_.fill(0);
+    midiOutRacksMask_ = 0;
+    for (int r = 0; r < kRacks; ++r)
+        for (int t = 0; t < kTracks; ++t)
+            updateTypeMasks(r, t, settings_[r][t].type);
     audibleRacks_ = 0xFFFFu;
     focusedRack_ = scene_;
     numEvents_ = numApplied_ = 0;
@@ -306,6 +313,25 @@ void NoteRouter::setChoke(int scene, int track, int group) noexcept
         groups_[static_cast<std::size_t>(s)][static_cast<std::size_t>(gr - 1)] |= bit;
 }
 
+void NoteRouter::updateTypeMasks(int rack, int track, TrackType type) noexcept
+{
+    const int r = rack & kRackMask;
+    const auto ri = static_cast<std::size_t>(r);
+    const auto bit = static_cast<std::uint16_t>(1u << (track & kTrackMask));
+    if (type == TrackType::Midi || type == TrackType::As1)
+        midiOutMask_[ri] = static_cast<std::uint16_t>(midiOutMask_[ri] | bit);
+    else
+        midiOutMask_[ri] = static_cast<std::uint16_t>(midiOutMask_[ri] & ~bit);
+    if (type == TrackType::As1)
+        as1Mask_[ri] = static_cast<std::uint16_t>(as1Mask_[ri] | bit);
+    else
+        as1Mask_[ri] = static_cast<std::uint16_t>(as1Mask_[ri] & ~bit);
+    if (midiOutMask_[ri] != 0)
+        midiOutRacksMask_ = static_cast<std::uint16_t>(midiOutRacksMask_ | (1u << r));
+    else
+        midiOutRacksMask_ = static_cast<std::uint16_t>(midiOutRacksMask_ & ~(1u << r));
+}
+
 void NoteRouter::setTrackParam(int scene, int track, TrackField field, float value) noexcept
 {
     const int s = scene & kRackMask, t = track & kTrackMask;
@@ -320,7 +346,10 @@ void NoteRouter::setTrackParam(int scene, int track, TrackField field, float val
     if (field == TrackField::TriggerMode && ts.triggerMode != TriggerMode::Toggle)
         releaseLatch(s, t, 0);
     if (field == TrackField::Type)
+    {
         latch_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = kNoNote;
+        updateTypeMasks(s, t, ts.type);
+    }
     if (s != scene_ || sinks_ == nullptr)
         return;
     if (field == TrackField::Type)
@@ -375,6 +404,19 @@ bool NoteRouter::muted(int rack, int track) const noexcept
 
 void NoteRouter::process() noexcept
 {
+    if (numEvents_ == 0)
+    {
+        if (anyDuckMask_)
+        {
+            duckMask_.fill(0);
+            anyDuckMask_ = false;
+        }
+        numApplied_ = 0;
+        if (slicePads_ != nullptr)
+            slicePads_->endBlock();
+        return;
+    }
+
     // Stable counting sort by frame into applied_ (≤ 256 events × 64 frames: O(n + 64), no compares).
     if (numEvents_ > 1)
     {
@@ -390,14 +432,24 @@ void NoteRouter::process() noexcept
             applied_[start[e.frame]++] = e;
         }
     }
-    else if (numEvents_ == 1)
+    else
         applied_[0] = events_[0];
 
-    for (auto& row : chokedAt_)
-        row.fill(-1);
-    for (auto& row : startedAt_)
-        row.fill(-1);
-    duckMask_.fill(0);
+    std::uint16_t touchedRacks = 0;
+    for (int i = 0; i < numEvents_; ++i)
+        touchedRacks =
+            static_cast<std::uint16_t>(touchedRacks | (1u << (applied_[static_cast<std::size_t>(i)].rack & kRackMask)));
+    for (std::uint32_t rm = touchedRacks; rm != 0; rm &= rm - 1)
+    {
+        const auto ri = static_cast<std::size_t>(__builtin_ctz(rm));
+        chokedAt_[ri].fill(-1);
+        startedAt_[ri].fill(-1);
+    }
+    if (anyDuckMask_)
+    {
+        duckMask_.fill(0);
+        anyDuckMask_ = false;
+    }
     for (int i = 0; i < numEvents_; ++i)
     {
         NoteEvent& e = applied_[static_cast<std::size_t>(i)];
@@ -472,6 +524,7 @@ void NoteRouter::process() noexcept
         {
             duckMask_[ri] = static_cast<std::uint16_t>(duckMask_[ri] | 1u << t);
             duckFrame_[ri][ti] = static_cast<std::int8_t>(e.frame);
+            anyDuckMask_ = true;
         }
         if (sinks_ != nullptr)
             sinks_->push(e);

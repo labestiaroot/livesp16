@@ -14,7 +14,9 @@ void TrackSlots::renderTrack(int track) noexcept
     const auto t = static_cast<std::size_t>(track & (kTracks - 1));
     auto& blk = b_->track[t];
     const bool awake = ((awakeMask_ >> t) & 1u) != 0;
-    bool on = awake && sources_ != nullptr &&
+    const bool trySources =
+        sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(scene_, static_cast<int>(t)));
+    bool on = awake && trySources &&
               sources_->render(static_cast<int>(t), b_->inputs.data(), static_cast<int>(b_->inputs.size()), blk.l, blk.r);
     if (awake && voicePool_ != nullptr && ((voicePool_->activeTracksMask(scene_) >> t) & 1u) != 0)
     {

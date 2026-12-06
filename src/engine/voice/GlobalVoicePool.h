@@ -1,6 +1,6 @@
 // Shared polyphonic voice pool (ADR-TWL-03, ADR-TWL-05, TWL-02.1, MR-02.4): 48 pre-allocated stereo TrackVoices
 // with integrated AmpEnvelopeLanes<48> shared across all 16 Racks x 16 Tracks, pooled StretcherBank(24) leases,
-// deterministic 4-tier stealing, 2 ms click-free cut fades, and zero RT allocations.
+// deterministic 4-tier stealing, 2 ms click-free cut fades, lock-free deferred reap for ForkJoin, and zero RT allocs.
 #pragma once
 
 #include "base/Limits.h"
@@ -10,6 +10,7 @@
 #include "engine/voice/TrackVoice.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace engine::voice::stretch
@@ -50,6 +51,11 @@ public:
     void prepareBlock(double projectBpm, stretch::StretcherBank& stretch, int focusedRack, bool scratchMode,
                       float scratchPos, bool scratchContact, bool scratchHold, bool scratchDirect,
                       std::uint16_t scratchTargets) noexcept;
+
+    // ForkJoin thread-safety: when true, renderTrack() defers slot frees/lane releases to reapFinished() after join.
+    void setDeferredReap(bool on) noexcept { deferredReap_ = on; }
+    bool deferredReap() const noexcept { return deferredReap_; }
+    void reapFinished() noexcept;
 
     // Audio thread: legacy 9-arg voice trigger on (scene, track), returning slot index [0, kGlobalVoices) or -1.
     int trigger(int scene, int track, int chokeGroup, const SampleBuffer* sample, const PlaybackParams& params,
@@ -102,9 +108,10 @@ public:
     float playPosition(int rack, int track) const noexcept;
     std::int64_t position(int rack, int track) const noexcept;
     int playingSlice(int rack, int track) const noexcept;
+    void fillPlayPositions(int rack, float* out16) const noexcept;
 
     // Mixes all active slots belonging to (scene, track) into dstL/dstR (adding when multiple slots match).
-    // Returns true if at least one slot rendered audio.
+    // Safe across ForkJoin workers on disjoint (scene, track) pairs. Returns true if at least one slot rendered.
     bool renderTrack(int scene, int track, float* dstL, float* dstR) noexcept;
 
 private:
@@ -141,8 +148,21 @@ private:
     std::uint16_t activeScenesMask_ = 0;
     std::uint16_t gatedRacksMask_ = 0;
     std::array<std::uint16_t, base::kScenes> activeTracksMask_ {};
+    std::uint64_t occupiedMask_ = 0;
+    std::uint64_t masterTempoSlotsMask_ = 0;
+    std::array<std::array<std::uint64_t, base::kTracks>, base::kScenes> trackSlotMask_ {};
     stretch::StretcherBank* stretchBank_ = nullptr;
     std::array<std::int8_t, base::kGlobalVoices> stretchLane_ {};
+
+    bool prepareDirty_ = true;
+    bool wasScratchMode_ = false;
+    double lastPrepareBpm_ = 0.0;
+    std::uint32_t lastTempoVersion_ = 0;
+    std::uint32_t lastStretchGen_ = 0;
+
+    bool deferredReap_ = false;
+    std::array<std::uint8_t, base::kGlobalVoices> slotReapAction_ {};
+    std::atomic<bool> hasPendingReap_ {false};
 
     mod::AmpEnvelopeLanes<base::kGlobalVoices> envelopes_ {};
     std::array<std::array<mod::AmpEnvParams, base::kTracks>, base::kScenes> envParams_ {};
@@ -152,10 +172,5 @@ private:
     std::array<TrackVoice, base::kGlobalVoices> voices_ {};
     std::array<VoiceSlotMeta, base::kGlobalVoices> meta_ {};
     std::array<bool, base::kGlobalVoices> slotUsesEnv_ {};
-
-    alignas(16) float scratchMainL_[kBlockFrames] {};
-    alignas(16) float scratchMainR_[kBlockFrames] {};
-    alignas(16) float scratchTailL_[kBlockFrames] {};
-    alignas(16) float scratchTailR_[kBlockFrames] {};
 };
 } // namespace engine::voice
