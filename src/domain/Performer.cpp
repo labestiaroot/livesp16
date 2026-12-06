@@ -26,6 +26,7 @@ static_assert(static_cast<int>(PadMode::Scale) == static_cast<int>(engine::notes
               static_cast<int>(PadMode::Track) == static_cast<int>(engine::notes::PadMode::Track) &&
               static_cast<int>(PadMode::Mute) == static_cast<int>(engine::notes::PadMode::Mute) &&
               static_cast<int>(PadMode::Slice) == static_cast<int>(engine::notes::PadMode::Slice));
+static_assert(static_cast<int>(model::ribbon::Mode::Pitch) == 0);
 
 constexpr std::string_view kRecordLabel = "RECORD"; // edit::CommandGroup's recording-pass label
 // The panel's range: 4 steps to 4 bars (manual A p.83, the correction of p.10: "a minimum of 4 steps", not 8; SCN-011).
@@ -73,9 +74,16 @@ void Performer::nextStripMode() noexcept
 
 void Performer::toggleScratchMode() noexcept
 {
-    stripMode_ = static_cast<int>(
-        stripMode_ == static_cast<int>(model::ribbon::Mode::Scratch) ? model::ribbon::Mode::Pitch
-                                                                      : model::ribbon::Mode::Scratch);
+    constexpr int kScratch = static_cast<int>(model::ribbon::Mode::Scratch);
+    if (stripMode_ != kScratch)
+    {
+        modeBeforeScratch_ = stripMode_;
+        stripMode_ = kScratch;
+    }
+    else
+    {
+        stripMode_ = modeBeforeScratch_;
+    }
     stripHold_ = false;
     stripLatched_ = -1;
     if (bridge_ != nullptr)
@@ -84,6 +92,8 @@ void Performer::toggleScratchMode() noexcept
 
 void Performer::toggleStripHold() noexcept
 {
+    if (stripMode_ == static_cast<int>(model::ribbon::Mode::Scratch))
+        return;
     stripHold_ = ! stripHold_;
     if (! stripHold_)
         stripLatched_ = -1;
@@ -279,7 +289,9 @@ void Performer::play()
 void Performer::stop()
 {
     // STOP returns to step 1 and cuts loops; pressed again while stopped it cuts the remaining voices and FX tails.
-    if (state_ == TransportState::Stopped)
+    // Guard against fast double-tap while the engine feed still reports playing within the settle window.
+    const bool stopPending = feedBlocks_ > 0 && feedBlocks_ < postedAt_ + kSettleBlocks && feedPlaying_;
+    if (state_ == TransportState::Stopped && ! stopPending)
         transportCmd(TransportCmd::HardStop, 0.0);
     else
         transportCmd(TransportCmd::Stop, 1.0);
@@ -341,6 +353,7 @@ void Performer::observe(bool playing, int scene, int pattern, std::uint64_t bloc
     feedBlocks_ = blocks;
     if (blocks == 0)
         return; // no engine block yet: the model's current scene / pattern count
+    feedPlaying_ = playing;
     feedScene_ = wrap(scene, base::kScenes);
     feedPattern_ = wrap(pattern, base::kPatterns);
     if (pendingPattern_ >= 0 && feedScene_ == pendingScene_ && feedPattern_ == pendingPattern_)
