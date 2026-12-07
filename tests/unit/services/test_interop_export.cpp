@@ -370,7 +370,7 @@ TEST_CASE("export: a deleted step whose record named another position is written
     CHECK(importOf(e.tree)->scenes[0].patterns[0].cells[3][7].trig == model::Trig::Off);
 }
 
-TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean loss entries", "[services][interop]")
+TEST_CASE("export: all 8 SP16:LIVE Studio DSP effects degrade to Off with clean loss entries", "[services][interop]")
 {
     auto p = model::newProject();
     for (int r = 0; r < base::kRacks; ++r)
@@ -383,6 +383,8 @@ TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean 
     sc.tracks[0].insertFx[1].type = model::EffectType::StudioEq;
     sc.tracks[1].insertFx[0].type = model::EffectType::StudioComp;
     sc.tracks[1].insertFx[1].type = model::EffectType::AutoFilter;
+    sc.tracks[2].insertFx[0].type = model::EffectType::MultiDelay;
+    sc.tracks[2].insertFx[1].type = model::EffectType::MultiReverb;
     p->sendFx.type = model::EffectType::Saturator;
     p->masterFx.type = model::EffectType::MasterLimiter;
 
@@ -391,11 +393,14 @@ TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean 
     REQUIRE(scene0 != nullptr);
     const auto* t0 = child(*scene0, "TrackData0");
     const auto* t1 = child(*scene0, "TrackData1");
+    const auto* t2 = child(*scene0, "TrackData2");
     REQUIRE(t0 != nullptr);
     REQUIRE(t1 != nullptr);
+    REQUIRE(t2 != nullptr);
 
     for (const Node* fxNode : {child(*t0, "InsertFx0"), child(*t0, "InsertFx1"), child(*t1, "InsertFx0"),
-                               child(*t1, "InsertFx1"), child(*scene0, "SendFx"), child(*scene0, "MasterFx")})
+                               child(*t1, "InsertFx1"), child(*t2, "InsertFx0"), child(*t2, "InsertFx1"),
+                               child(*scene0, "SendFx"), child(*scene0, "MasterFx")})
     {
         REQUIRE(fxNode != nullptr);
         REQUIRE(fxNode->prop("effectType") != nullptr);
@@ -412,17 +417,19 @@ TEST_CASE("export: all 6 SP16:LIVE Studio DSP effects degrade to Off with clean 
             seen.insert(item.stockValue);
         }
     }
-    const std::set<std::string> expected{"UTILITY",     "STUDIO EQ", "STUDIO COMP",
-                                         "AUTO FILTER", "SATURATOR", "MASTER LIMITER"};
+    const std::set<std::string> expected{"UTILITY",     "STUDIO EQ", "STUDIO COMP",    "AUTO FILTER",
+                                         "SATURATOR",   "MASTER LIMITER", "MULTI DELAY", "MULTI REVERB"};
     CHECK(seen == expected);
-    // 4 per-track insert slots + project-global SendFx & MasterFx replicated into kScenes stock SceneData nodes:
-    CHECK(e.report.count(Severity::Lost) == 4 + 2 * base::kScenes);
+    // 6 per-track insert slots + project-global SendFx & MasterFx replicated into kScenes stock SceneData nodes:
+    CHECK(e.report.count(Severity::Lost) == 6 + 2 * base::kScenes);
 
     const auto again = importOf(e.tree);
     CHECK(again->scenes[0].tracks[0].insertFx[0].type == model::EffectType::Off);
     CHECK(again->scenes[0].tracks[0].insertFx[1].type == model::EffectType::Off);
     CHECK(again->scenes[0].tracks[1].insertFx[0].type == model::EffectType::Off);
     CHECK(again->scenes[0].tracks[1].insertFx[1].type == model::EffectType::Off);
+    CHECK(again->scenes[0].tracks[2].insertFx[0].type == model::EffectType::Off);
+    CHECK(again->scenes[0].tracks[2].insertFx[1].type == model::EffectType::Off);
     CHECK(again->sendFx.type == model::EffectType::Off);
     CHECK(again->masterFx.type == model::EffectType::Off);
 }
