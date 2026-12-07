@@ -62,7 +62,8 @@ TEST_CASE("routing.chain: a reverb-only send gives silence on OUT 3-4; Send/Mast
         c.dc(1);
     REQUIRE(c.port(OutPort::Out34, 0) != nullptr);
     CHECK(c.port(OutPort::Out34, 0)[9] == 0.5f);
-    CHECK(c.port(OutPort::Main, 0)[9] == 0.5f * 2.0f + 0.3f);
+    // Pre-Master Return Summing: Send return (0.3) sums into mainBus BEFORE Master FX (Doubler x2) -> (0.5 + 0.3) * 2.0.
+    CHECK(c.port(OutPort::Main, 0)[9] == Catch::Approx((0.5f + 0.3f) * 2.0f).margin(1e-6f));
 }
 
 TEST_CASE("routing.chain: the assign feed is post-pan and post-fader; a muted track feeds nothing (MIX-031)", "[routing]")

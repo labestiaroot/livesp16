@@ -1,7 +1,7 @@
 // Sidechain topological DAG compiler and double-buffered N / N-1 sparse key ring (ADR-TWL-03 / ADR-TWL-05).
 //
-// Physical sparse tap ring: 64 Track FX keys (0..63) + 16 Rack buses (64..79) + Send (80) + Master (81) = 82 buses
-// x 3 taps (PostFader, PreFader, PostInsert) = 246 double-buffered stereo taps (64 frames each, 0 RT allocations).
+// Physical sparse tap ring: 64 Track FX keys (0..63) + 16 Rack buses (64..79) + Send A (80) + Send B (81) + Master (82) = 83 buses
+// x 3 taps (PostFader, PreFader, PostInsert) = 249 double-buffered stereo taps (64 frames each, 0 RT allocations).
 //
 // Execution tiers per block:
 //   Tier A: Tracks (sorted into acyclic intra-tier topological waves)
@@ -28,15 +28,15 @@ class SidechainGraph
 public:
     static constexpr int kTapCount = 3; // PostFader(0), PreFader(1), PostInsert(2)
     static constexpr int kTrackKeys = kMaxTrackChains;                         // 64
-    static constexpr int kBusCount = kTrackKeys + base::kRacks + 2;            // 64 + 18 = 82 buses
-    static constexpr int kTotalTaps = kBusCount * kTapCount;                   // 246 stereo taps
-    static constexpr int kLogicalNodes = base::kRacks * base::kTracks + base::kRacks + 2; // 274 endpoints
+    static constexpr int kBusCount = kTrackKeys + base::kRacks + base::kSendBuses + 1; // 64 + 16 + 2 + 1 = 83 buses
+    static constexpr int kTotalTaps = kBusCount * kTapCount;                   // 249 stereo taps
+    static constexpr int kLogicalNodes = base::kRacks * base::kTracks + base::kRacks + base::kSendBuses + 1; // 275 endpoints
 
     struct RouteEndpoint
     {
         model::BusKind kind = model::BusKind::None;
         std::int8_t rack = 0;  // 0..15 (Track / Rack)
-        std::int8_t track = 0; // 0..15 (Track)
+        std::int8_t track = 0; // 0..15 (Track) or 0..1 (Send bus A/B)
         model::SidechainTap tap = model::SidechainTap::PostFader;
 
         constexpr bool isActive() const noexcept { return kind != model::BusKind::None; }
@@ -45,7 +45,7 @@ public:
 
     SidechainGraph() noexcept = default;
 
-    // Sparse key index helpers (0..63 track keys, 64..79 racks, 80 send, 81 master).
+    // Sparse key index helpers (0..63 track keys, 64..79 racks, 80 send A, 81 send B, 82 master).
     static constexpr int trackKey(int chainIdx) noexcept
     {
         return (chainIdx >= 0 && chainIdx < kTrackKeys) ? chainIdx : -1;
@@ -54,8 +54,11 @@ public:
     {
         return (rack >= 0 && rack < base::kRacks) ? (kTrackKeys + rack) : -1;
     }
-    static constexpr int sendKey() noexcept { return kTrackKeys + base::kRacks; }
-    static constexpr int masterKey() noexcept { return kTrackKeys + base::kRacks + 1; }
+    static constexpr int sendKey(int bus = 0) noexcept
+    {
+        return (bus >= 0 && bus < base::kSendBuses) ? (kTrackKeys + base::kRacks + bus) : -1;
+    }
+    static constexpr int masterKey() noexcept { return kTrackKeys + base::kRacks + base::kSendBuses; }
 
     // Audio or message thread: compiles POD topological waves and cycle back-edge N-1 flags (zero heap allocs).
     void compile(const std::array<model::SidechainSource, kFxSlots>& sources) noexcept;
@@ -104,10 +107,14 @@ public:
     void publishTrackTap(int rack, int track, model::SidechainTap tap, const float* l, const float* r) noexcept;
     void publishChainTap(int chainIdx, model::SidechainTap tap, const float* l, const float* r) noexcept;
     void publishRackTap(int rack, model::SidechainTap tap, const float* l, const float* r) noexcept;
-    void publishSendTap(model::SidechainTap tap, const float* l, const float* r) noexcept;
+    void publishSendTap(int bus, model::SidechainTap tap, const float* l, const float* r) noexcept;
+    void publishSendTap(model::SidechainTap tap, const float* l, const float* r) noexcept
+    {
+        publishSendTap(0, tap, l, r);
+    }
     void publishMasterTap(model::SidechainTap tap, const float* l, const float* r) noexcept;
 
-    // Audio thread key lookup: logical slot (0..169) and physical sparse slot (0..457).
+    // Audio thread key lookup: logical slot (0..173) and physical sparse slot (0..461).
     void resolveKey(int fxSlot, const float*& outL, const float*& outR) const noexcept;
     void resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept;
 
@@ -139,7 +146,10 @@ public:
     {
         return rack >= 0 && rack < base::kRackBuses && ((subscribedRackMask_ >> rack) & 1u) != 0;
     }
-    bool hasSubscribedSendTap() const noexcept { return subscribedSend_; }
+    bool hasSubscribedSendTap(int bus = 0) const noexcept
+    {
+        return bus >= 0 && bus < base::kSendBuses && subscribedSend_[static_cast<std::size_t>(bus)];
+    }
     bool hasSubscribedMasterTap() const noexcept { return subscribedMaster_; }
 
     // Ghost-key masks (CTRL-MR-06 / ADR-TWL-05 §5.3): PreFader/PostInsert taps on muted sources stay valid/silent-safe.
@@ -208,9 +218,9 @@ private:
     std::uint16_t subscribedRackMask_ = 0;
     std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> subscribedTrackTaps_ {};
     std::array<std::uint8_t, base::kRackBuses> subscribedRackTaps_ {};
-    std::uint8_t subscribedSendTaps_ = 0;
+    std::array<std::uint8_t, base::kSendBuses> subscribedSendTaps_ {};
     std::uint8_t subscribedMasterTaps_ = 0;
-    bool subscribedSend_ = false;
+    std::array<bool, base::kSendBuses> subscribedSend_ {};
     bool subscribedMaster_ = false;
     bool hasActiveEdges_ = false;
     bool sparseMode_ = false;

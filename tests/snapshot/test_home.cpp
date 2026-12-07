@@ -680,3 +680,25 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
     shell.state().shift = false;
     CHECK(shell.current().id == "track.browse");
 }
+
+TEST_CASE("T4.4a: HomeScreen renders PLAY badge on Racks when playingRacksMask != 0", "[snapshot][home][t4-4a]")
+{
+    snapshot::ShellFixture fx;
+    REQUIRE(fx.shell->current().id == "home");
+    fx.shell->state().playing = false;
+    fx.shell->state().playingRacksMask = 0u;
+    const gui::DrawList dlOff = fx.settle();
+    CHECK_FALSE(hasText(dlOff, "PLAY"));
+
+    fx.shell->state().playingRacksMask = static_cast<std::uint16_t>((1u << 2) | (1u << 5));
+    const gui::DrawList dlOn = fx.settle();
+    int playBadges = 0;
+    for (const auto& c : dlOn.commands())
+        if (c.op == gui::DrawCmd::Op::Text && dlOn.textOf(c) == "PLAY")
+            ++playBadges;
+    CHECK(playBadges == 2);
+
+    const auto imgOff = snapshot::render(dlOff, 1280, 768);
+    const auto imgOn = snapshot::render(dlOn, 1280, 768);
+    CHECK(snapshot::compare(imgOff, imgOn, "home-play-badge-mask").differing > 0);
+}

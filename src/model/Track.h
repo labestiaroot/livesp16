@@ -125,11 +125,14 @@ struct PluginFx
 };
 
 // External sidechain key routing for a DeviceChain EffectSlot (ADR-TWL-03).
+// For BusKind::Track, `rack` = -1 denotes the same/host rack (legacy .sixteen compat) and 0..kRacks-1 is cross-rack.
+// For BusKind::Send, `index` = 0 addresses Send A and `index` = 1 addresses Send B.
 struct SidechainSource
 {
     BusKind kind = BusKind::None;
     std::uint8_t index = 0;
     SidechainTap tap = SidechainTap::PostFader;
+    int rack = -1; // -1 = same/host rack (legacy compat); 0..kRacks-1 = explicit cross-rack index
 
     constexpr bool isActive() const noexcept { return kind != BusKind::None; }
     constexpr SidechainSource clamped() const noexcept
@@ -139,22 +142,34 @@ struct SidechainSource
         {
         case BusKind::None:
             out.index = 0;
+            out.rack = -1;
             break;
         case BusKind::Track:
             if (out.index >= base::kTracks)
                 out.index = static_cast<std::uint8_t>(base::kTracks - 1);
+            if (out.rack < -1)
+                out.rack = -1;
+            else if (out.rack >= base::kRacks)
+                out.rack = base::kRacks - 1;
             break;
         case BusKind::Rack:
             if (out.index >= base::kRackBuses)
                 out.index = static_cast<std::uint8_t>(base::kRackBuses - 1);
+            out.rack = -1;
             break;
         case BusKind::Send:
+            if (out.index >= base::kSendBuses)
+                out.index = static_cast<std::uint8_t>(base::kSendBuses - 1);
+            out.rack = -1;
+            break;
         case BusKind::Master:
             out.index = 0;
+            out.rack = -1;
             break;
         default:
             out.kind = BusKind::None;
             out.index = 0;
+            out.rack = -1;
             break;
         }
         if (static_cast<std::uint8_t>(out.tap) > static_cast<std::uint8_t>(SidechainTap::PostInsert))
@@ -183,7 +198,8 @@ struct EffectSlot // InsertFx0/1, SendFx, MasterFx, and DeviceChain units
 struct Send // SendData
 {
     int channel = 0;
-    int amount = 0; // 0–127
+    int amount = 0;  // Send A amount: 0–127
+    int amountB = 0; // Send B amount: 0–127
     Unknown unknown {};
     friend bool operator== (const Send&, const Send&) = default;
 };

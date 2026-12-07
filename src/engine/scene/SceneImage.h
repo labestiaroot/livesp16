@@ -76,6 +76,7 @@ struct SceneImage
     std::array<std::uint16_t, base::kPatterns> patternMute {}, patternSolo {};
     model::AssignMode assignMode = model::AssignMode::MasterPlus6;
     std::uint8_t headphoneCue = 0;
+    std::uint8_t sendBReturnVolume = 100;
     afs::AfsConfig afs {}; // the analog filter's ACTIVE / INSERT TRACK / INSERT ORDER (the scene's or the project's)
     fxbank::FxSlotState fx {};
     std::array<mix::RackBusParams, base::kRackBuses> rackBuses {};

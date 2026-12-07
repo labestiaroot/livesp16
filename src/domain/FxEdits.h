@@ -43,10 +43,18 @@ namespace model
 struct EffectSlot;
 struct PresetMark;
 struct Project;
+struct Track;
 } // namespace model
 
 namespace domain
 {
+// Returns true if at least one of the Track's 6 insert slots holds a non-Off effect.
+bool trackHasActiveFxChain(const model::Track&) noexcept;
+// Counts how many (scene, track) pairs across 0..kRacks-1 x 0..kTracks-1 have an active Track FX chain.
+int activeTrackFxChainCount(const model::Project&) noexcept;
+// Returns true if `(scene, track)` already owns an active Track FX chain or total count < base::kMaxActiveTrackChains.
+bool canActivateTrackFxChain(const model::Project&, int scene, int track) noexcept;
+
 // The fx::kSlot* bit of a slot (FxSlot order).
 std::uint8_t fxSlotBit(int slot) noexcept;
 const model::EffectSlot& fxSlotOf(const model::Project&, int slot, int scene, int track) noexcept;
@@ -62,7 +70,8 @@ bool commitFxSlot(edit::CommandBus&, int slot, int scene, int track, model::Effe
 // The pure rewrite selectFxType applies.
 model::EffectSlot withFxType(const model::EffectSlot&, model::EffectType, int slot, int track);
 
-bool selectFxType(edit::CommandBus&, int slot, int scene, int track, model::EffectType);
+bool selectFxType(edit::CommandBus&, int slot, int scene, int track, model::EffectType,
+                  std::string* errorOut = nullptr);
 bool setFxBypass(edit::CommandBus&, int slot, int scene, int track, bool on);
 bool setFxKnob(edit::CommandBus&, int slot, int scene, int track, int k, double value01);
 // The option's model value (0 for an option the model does not keep).
@@ -71,7 +80,7 @@ bool setFxOption(edit::CommandBus&, int slot, int scene, int track, std::string_
 
 // SELECT EFFECT PLUGIN: `id` "" = NONE (the slot goes Off). False when unchanged (the slot already hosts `id`).
 bool selectFxPlugin(edit::CommandBus&, int slot, int scene, int track, const std::string& id, const std::string& name,
-                    const std::string& path);
+                    const std::string& path, std::string* errorOut = nullptr);
 // False when the slot keeps no plug-in, or already holds `stateId` (a slot that holds another type now keeps it too).
 bool recordFxPluginState(edit::CommandBus&, int slot, int scene, int track, const std::string& stateId);
 // `presetRef`: the bundled preset the state came from ("" = none: a user preset, INIT, a state). False when the slot
@@ -86,17 +95,18 @@ bool setFxPluginMark(edit::CommandBus&, int slot, int scene, int track, const mo
 // and track.
 int fxEngineSlot(int slot, int track) noexcept;
 void fxSlotOfEngine(int engineSlot, int& slot, int& track) noexcept;
-// Unified 170-slot engine addressing (0..169 <-> ChainAddress).
+// Unified 174-slot engine addressing (0..173 <-> ChainAddress).
 int fxEngineSlot(const ChainAddress& addr) noexcept;
 ChainAddress fxChainAddressOfEngine(int engineSlot) noexcept;
 
-// ---- Unified DeviceChain (6/4/4/6 = 170 slots) & Sidechain / Prophet-6 edits (ADR-TWL-02, ADR-TWL-03) ----
+// ---- Unified DeviceChain (6/4/4+4/6 = 174 slots) & Sidechain / Prophet-6 edits (ADR-TWL-02, ADR-TWL-03) ----
 std::uint8_t chainSlotBit(ChainTarget target) noexcept;
 const model::EffectSlot& chainSlotOf(const model::Project&, int scene, const ChainAddress&) noexcept;
 model::EffectSlot& mutableChainSlotOf(model::Project&, int scene, const ChainAddress&) noexcept;
 bool chainTypeAllowed(ChainTarget target, model::EffectType) noexcept;
 
-bool selectChainFxType(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType);
+bool selectChainFxType(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType,
+                       std::string* errorOut = nullptr);
 bool setChainFxBypass(edit::CommandBus&, int scene, const ChainAddress&, bool on);
 bool setChainFxKnob(edit::CommandBus&, int scene, const ChainAddress&, int k, double value01);
 bool setChainFxOption(edit::CommandBus&, int scene, const ChainAddress&, std::string_view key, int value);
@@ -107,14 +117,19 @@ bool setChainFxPluginState(edit::CommandBus&, int scene, const ChainAddress&, co
 bool setChainFxPluginMark(edit::CommandBus&, int scene, const ChainAddress&, const model::PresetMark& mark,
                           std::string_view label = "SAVE PRESET");
 
-// Inserts `type` at `addr.unitIndex`, shifting trailing slots right if space remains (fails if full or invalid).
-bool insertDevice(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType);
+// Inserts `type` at `addr.unitIndex`, shifting trailing slots right if space remains (fails if full, invalid, or 64-chain cap reached).
+bool insertDevice(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType,
+                  std::string* errorOut = nullptr);
 // Removes device at `addr.unitIndex`, compacting trailing slots left (1 undo step).
 bool removeDevice(edit::CommandBus&, int scene, const ChainAddress&);
 // Reorders a device within one bus chain from `fromUnit` to `toUnit` (1 undo step).
 bool moveDevice(edit::CommandBus&, int scene, ChainTarget target, int busIndex, int fromUnit, int toUnit);
-// Sets external sidechain key on a DeviceChain slot (rejects out-of-range sources and direct self-sidechain X -> X).
-bool setDeviceSidechain(edit::CommandBus&, int scene, const ChainAddress&, model::SidechainSource);
+// Transitive multi-rack DFS cycle check across all Track/RackBus/SendA/SendB/Master chains + implicit audio flow.
+bool wouldCreateSidechainCycle(const model::Project&, int scene, const ChainAddress& addr,
+                               model::SidechainSource source) noexcept;
+// Sets external sidechain key on a DeviceChain slot (rejects out-of-range sources, self-sidechain, and transitive cycles).
+bool setDeviceSidechain(edit::CommandBus&, int scene, const ChainAddress&, model::SidechainSource,
+                        std::string* errorOut = nullptr);
 
 // Single-owner Prophet-6 hardware analog filter loop (RED-01 / ERR-11): atomically detaches any prior owner in `scene`.
 std::optional<ChainAddress> prophet6Owner(const model::Project&, int scene) noexcept;

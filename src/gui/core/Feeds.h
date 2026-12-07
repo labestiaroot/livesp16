@@ -22,7 +22,7 @@ float toDb(float linear) noexcept; // linear peak → dBFS, −120 for silence
 struct MeterSnapshot
 {
     std::array<std::array<float, 2>, base::kTracks> trackPeak {}; // linear
-    std::array<float, 2> masterPeak {}, sendPeak {};
+    std::array<float, 2> masterPeak {}, sendPeak {}, sendBPeak {};
     std::array<std::array<float, 2>, base::kRacks> rackPeak {}; // linear
     std::array<float, base::kRacks> rackGrDb {};
 };
@@ -69,6 +69,7 @@ public:
     }
     const Level& master() const noexcept { return master_; }
     const Level& send() const noexcept { return send_; }
+    const Level& sendB() const noexcept { return sendB_; }
     double lastHitMs(int track1Based) const noexcept
     {
         return hitMs_[static_cast<std::size_t>((track1Based - 1) & (base::kTracks - 1))];
@@ -89,6 +90,6 @@ private:
     std::array<Level, base::kRacks> racks_ {};
     std::array<float, base::kRacks> rackGrDb_ {};
     std::array<double, base::kTracks> hitMs_ {};
-    Level master_ {}, send_ {};
+    Level master_ {}, send_ {}, sendB_ {};
 };
 } // namespace gui

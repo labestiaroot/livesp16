@@ -1,7 +1,8 @@
-// The PLUGIN tracks of the open project in the engine (plan §10.2): plugin::host::PluginTracks driven by the project.
-// Every frame the wanted slots are read from the project (a PLUGIN track with a plug-in id: the id and the state's
-// content id, Track::plugin) and only the differences are mounted / unmounted, so a project open, undo and the
-// TRACK screens take the same path. The engine's current and queued scene (UiFeed) move PluginTracks' live window.
+// The PLUGIN tracks of the open project in the engine (plan §10.2 / ADR-TWL-05 Multi-Rack): plugin::host::PluginTracks
+// driven by the project. Every frame the wanted slots are read from the project (a PLUGIN track with a plug-in id:
+// the id and the state's content id, Track::plugin) and only the differences are mounted / unmounted, so a project
+// open, undo and the TRACK screens take the same path. All populated Racks 0..15 stay live concurrently across UI
+// focus / scene switches.
 //
 // The binaries come from the scanner (plugin/scan): the first PLUGIN track starts a scan of the CLAP search path
 // (in the background in the app; its cache makes later starts quick); slots wait for it. A plug-in that is not
@@ -82,6 +83,8 @@ public:
         std::uint32_t autosaveMs = 2000; // how often changed states are written
         std::string installFolder;       // shown where to put .clap files
         std::string presetsFolder;       // the user presets' root (<shared>/Presets/Plugins; "" = none can be saved)
+        std::size_t rssCeilingMb = 700;  // SP16:LIVE Plane B DDR3 RSS ceiling (<= 700-720 MiB); 0 = disabled
+        int maxLivePlugins = 0;          // optional cap on total live CLAP instances (0 = unlimited)
     };
     using BundleDir = std::function<std::filesystem::path()>; // the open project's bundle (empty = none yet)
 
@@ -132,6 +135,7 @@ public:
     bool scanning() const noexcept { return worker_.joinable(); }
     plugin::host::PluginTracks& tracks() noexcept { return tracks_; }
     plugin::host::PluginFxSlots& fx() noexcept { return fx_; } // PLUGIN FX slots (engine::fxbank slot order)
+    int livePluginCount() const noexcept { return tracks_.liveCount() + fx_.liveCount(); }
     const std::string& lastError() const noexcept { return lastError_; }
 
     // PRESETS: the library and the slot of (scene, track)'s PLUGIN instrument (null: no live plug-in there). The slot
@@ -157,6 +161,7 @@ private:
     // False when the project was replaced (OPEN, CREATE NEW) since the last frame: the slots still hold the one before;
     // its held states are dropped.
     bool sameProject();
+    bool canMountPlugin();
     void reconcile();
     // The changed states into store `dir`, their ids into the project (`settle`: Instance::saveSettledState).
     base::Result<int> saveInto(const std::filesystem::path& dir, bool settle); // the first failure, the rest tried

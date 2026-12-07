@@ -205,12 +205,15 @@ TEST_CASE("fx.sidechain: FxSlotBank delivers resolved N / N-1 sidechain key to H
     }
 }
 
-TEST_CASE("fx.sidechain.sparse_multirack: 82-bus sparse routing, ghost-key mute guard & iterative cycle rejection",
+TEST_CASE("fx.sidechain.sparse_multirack: 83-bus sparse routing, Send A/B, ghost-key mute guard & iterative cycle rejection",
           "[engine][fx][sidechain][multirack][MR-03.1]")
 {
-    STATIC_REQUIRE(SidechainGraph::kBusCount == 82);
-    STATIC_REQUIRE(SidechainGraph::kTotalTaps == 246);
-    STATIC_REQUIRE(SidechainGraph::kLogicalNodes == 274);
+    STATIC_REQUIRE(SidechainGraph::kBusCount == 83);
+    STATIC_REQUIRE(SidechainGraph::kTotalTaps == 249);
+    STATIC_REQUIRE(SidechainGraph::kLogicalNodes == 275);
+    STATIC_REQUIRE(SidechainGraph::sendKey(0) == 80);
+    STATIC_REQUIRE(SidechainGraph::sendKey(1) == 81);
+    STATIC_REQUIRE(SidechainGraph::masterKey() == 82);
 
     SidechainGraph graph;
     graph.clear();
@@ -298,4 +301,84 @@ TEST_CASE("fx.sidechain.sparse_multirack: 82-bus sparse routing, ghost-key mute 
     // Existing routes remain intact after rejected cycle attempt.
     CHECK(acyclicGraph.hasSubscribedTrackTap(7, 4));
     CHECK(acyclicGraph.hasSubscribedRackTap(11));
+}
+
+TEST_CASE("fx.sidechain.cross_rack_studiocomp: acyclic Rack 1 Track 2 key modulates StudioComp GR on Rack 0 Track 0",
+          "[engine][fx][sidechain][multirack][p1-2]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
+    REQUIRE(scIdx >= 0);
+
+    // Allocate chain 0 -> (Rack 0, Track 0) with StudioComp, chain 1 -> (Rack 1, Track 2) key source.
+    REQUIRE(bank.allocateTrackChain(0, 0) == 0);
+    REQUIRE(bank.allocateTrackChain(1, 2) == 1);
+    const int physConsumer = bank.insertSlotForRack(0, 0, 0);
+    const int physKey = bank.insertSlotForRack(1, 2, 0);
+    REQUIRE(physConsumer >= 0);
+    REQUIRE(physKey >= 0);
+
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap {};
+    for (auto& row : fxMap)
+        row.fill(-1);
+    fxMap[0][0] = 0;
+    fxMap[1][2] = 1;
+
+    // Configure StudioComp on (Rack 0, Track 0) with low threshold (0.0 -> -60 dB), high ratio (1.0), fast attack (0.0),
+    // and 100% mix (1.0), keyed by Rack 1 Track 2 PostFader.
+    const SidechainGraph::RouteEndpoint dst {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint src {model::BusKind::Track, 1, 2, model::SidechainTap::PostFader};
+    REQUIRE(graph.validateRoute(dst, src));
+    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> sparseRoutes {};
+    sparseRoutes[static_cast<std::size_t>(physConsumer)] = src;
+    graph.compileSparse(sparseRoutes, fxMap, 0);
+    REQUIRE(graph.hasActiveEdges());
+    REQUIRE(graph.hasSubscribedTrackTap(1, 2));
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(0, 0, 0, scIdx));
+        REQUIRE(bank.setTrackKnob(0, 0, 0, scIdx, 0, 0.0f)); // Threshold: min
+        REQUIRE(bank.setTrackKnob(0, 0, 0, scIdx, 1, 1.0f)); // Ratio: max
+        REQUIRE(bank.setTrackKnob(0, 0, 0, scIdx, 2, 0.0f)); // Attack: fastest
+        REQUIRE(bank.setTrackKnob(0, 0, 0, scIdx, 5, 1.0f)); // Mix: 100%
+        REQUIRE(bank.setTrackSidechain(0, 0, 0, {model::BusKind::Track, 2, model::SidechainTap::PostFader, 1}));
+
+        alignas(16) std::array<float, base::kBlockFrames> keyBuf {}, targetBuf {};
+        // First pass: silent key (0.0f) on Rack 1 Track 2 -> StudioComp does NOT compress quiet 0.01f target!
+        for (int b = 0; b < 6; ++b)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            keyBuf.fill(0.0f);
+            graph.publishTrackTap(1, 2, model::SidechainTap::PostFader, keyBuf.data(), keyBuf.data());
+            targetBuf.fill(0.01f);
+            bank.processTrackChain(0, 0, targetBuf.data(), targetBuf.data());
+            graph.endBlock();
+        }
+        const float silentKeyOut = targetBuf[base::kBlockFrames - 1];
+        const float silentKeyGr = bank.physicalSlot(physConsumer).telemetry(0);
+        CHECK(silentKeyGr == Catch::Approx(0.0f).margin(1e-3f));
+
+        // Second pass: loud key (0.9f) on Rack 1 Track 2 -> StudioComp triggers substantial GR and ducks Rack 0 Track 0!
+        for (int b = 0; b < 8; ++b)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            keyBuf.fill(0.9f);
+            graph.publishTrackTap(1, 2, model::SidechainTap::PostFader, keyBuf.data(), keyBuf.data());
+            targetBuf.fill(0.01f);
+            bank.processTrackChain(0, 0, targetBuf.data(), targetBuf.data());
+            graph.endBlock();
+        }
+        const float loudKeyOut = targetBuf[base::kBlockFrames - 1];
+        const float loudKeyGr = bank.physicalSlot(physConsumer).telemetry(0);
+        CHECK(loudKeyGr > 0.2f);
+        CHECK(loudKeyOut < silentKeyOut * 0.5f);
+    }
 }

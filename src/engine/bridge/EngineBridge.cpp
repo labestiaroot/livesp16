@@ -33,6 +33,7 @@ bool dispatchLiveNote(Engine& e, notes::LiveNote& n) noexcept
 
 EngineBridge::EngineBridge(Engine& engine) noexcept : engine_(engine)
 {
+    unallocTrackSent_.fill(-1);
     engine_.setDrainHook(&drainThunk, this);
 }
 
@@ -40,12 +41,12 @@ EngineBridge::~EngineBridge() // rt-ok: message thread (the engine is stopped)
 {
     engine_.setDrainHook(nullptr, nullptr);
     if (hasPending_)
-        freeMsg(pending_);
+        freeMsg(pending_.msg);
     // The audio thread was this queue's consumer; it is stopped, so the message thread drains what it left.
     msgs_.releaseOwnership();
-    EngineMsg m;
+    SeqMsg m;
     while (msgs_.pop(m))
-        freeMsg(m);
+        freeMsg(m.msg);
     auto drop = [](Held& h) noexcept {
         if (h.object != nullptr && h.destroy != nullptr)
             h.destroy(h.object);
@@ -84,7 +85,8 @@ EngineBridge::~EngineBridge() // rt-ok: message thread (the engine is stopped)
 
 bool EngineBridge::post(const EngineMsg& m) noexcept
 {
-    if (msgs_.push(m))
+    const std::uint64_t seq = postSeq_.fetch_add(1, std::memory_order_relaxed);
+    if (msgs_.push(SeqMsg {m, seq}))
         return true;
     dropped_.fetch_add(1, std::memory_order_relaxed);
     return false;
@@ -119,6 +121,7 @@ bool EngineBridge::setRackBus(int scene, int rack, const mix::RackBusParams& par
     m.rack = static_cast<std::uint8_t>(rack & (kRackBuses - 1));
     m.volume = params.volume;
     m.send = params.send;
+    m.sendB = params.sendB;
     m.outAssign = params.outAssign;
     m.pan = params.pan;
     m.mute = params.mute;
@@ -148,6 +151,7 @@ bool EngineBridge::setFxSidechain(int scene, int slot, model::SidechainSource so
     m.scKind = static_cast<std::uint8_t>(clamped.kind);
     m.scIndex = clamped.index;
     m.scTap = static_cast<std::uint8_t>(clamped.tap);
+    m.scRack = static_cast<std::int8_t>(clamped.rack);
     return post(m);
 }
 
@@ -164,9 +168,12 @@ int EngineBridge::queuedPatternFor(int scene, int track) const noexcept
 bool EngineBridge::installRaw(InstallKind kind, int scene, int index, const void* object,
                               void (*destroy)(const void*) noexcept) noexcept
 {
-    const InstallMsg m {kind, static_cast<std::uint8_t>(scene), static_cast<std::uint8_t>(index), object, destroy};
-    if (post(m))
+    const std::uint64_t seq = postSeq_.fetch_add(1, std::memory_order_relaxed);
+    const InstallMsg m {kind, static_cast<std::uint8_t>(scene), static_cast<std::uint8_t>(index),
+                        0xFFFFu, object, destroy};
+    if (msgs_.push(SeqMsg {m, seq}))
         return true;
+    dropped_.fetch_add(1, std::memory_order_relaxed);
     freeMsg(m);
     return false;
 }
@@ -192,53 +199,110 @@ std::size_t EngineBridge::collect() // rt-ok: message thread
     return retired_.collect(b) + engine_.fx().devicePool().collect(b);
 }
 
-void EngineBridge::refreshFxSent(int slot, std::uint64_t presentMask, int missing) noexcept
+void EngineBridge::refreshFxSent(int physSlot, std::uint64_t presentMask, int missing) noexcept
 {
-    auto& sent = fxSent_[static_cast<std::size_t>(slot)];
+    auto& sent = fxSent_[static_cast<std::size_t>(physSlot)];
     if (sent.type < 0)
         return;
-    const std::uint64_t handled = fxHandled_[static_cast<std::size_t>(slot)].load(std::memory_order_acquire);
+    const std::uint64_t handled = fxHandled_[static_cast<std::size_t>(physSlot)].load(std::memory_order_acquire);
     const bool arrived = sent.type < 64 && ((presentMask >> sent.type) & 1u) != 0;
     const bool superseded = missing >= 0 && missing != sent.type;
     if (handled >= sent.seq || arrived || superseded)
         sent = {};
 }
 
-bool EngineBridge::sendFx(int slot, int type) // rt-ok: message thread (allocates and prepares the instance)
+bool EngineBridge::sendFxPhysical(int physSlot, int type) // rt-ok: message thread (allocates and prepares the instance)
 {
+    if (physSlot < 0 || physSlot >= fxbank::kSparseFxSlots)
+        return false;
+    auto e = engine_.fx().acquireInstancePhysical(physSlot, type);
+    if (! e)
+        return false;
+    const std::uint64_t seq = fxSentCount_[static_cast<std::size_t>(physSlot)] + 1;
+    auto destroy = [](const void* p) noexcept {
+        delete static_cast<const ::fx::EffectBase*>(p); // rt-ok: message thread (collect)
+    };
+    const InstallMsg m {InstallKind::FxInstance, 0, static_cast<std::uint8_t>(type),
+                        static_cast<std::uint16_t>(physSlot), e.release(), destroy};
+    const std::uint64_t postSeq = postSeq_.fetch_add(1, std::memory_order_relaxed);
+    if (! msgs_.push(SeqMsg {m, postSeq}))
+    {
+        dropped_.fetch_add(1, std::memory_order_relaxed);
+        freeMsg(m);
+        return false;
+    }
+    fxSentCount_[static_cast<std::size_t>(physSlot)] = seq;
+    fxSent_[static_cast<std::size_t>(physSlot)] = {type, block_.load(std::memory_order_acquire), seq};
+    return true;
+}
+
+bool EngineBridge::prefetchFxPhysical(int physSlot, int type) // rt-ok: message thread
+{
+    if (physSlot < 0 || physSlot >= fxbank::kSparseFxSlots || type < 0 || type >= 64)
+        return false;
+    const auto& p = engine_.fx().physicalSlot(physSlot);
+    if (p.instances() != ::fx::Instances::OnDemand || type >= p.typeCount() || ((p.presentMask() >> type) & 1u) != 0)
+        return false;
+    refreshFxSent(physSlot, p.presentMask(), p.missing());
+    const auto& sent = fxSent_[static_cast<std::size_t>(physSlot)];
+    if (sent.type == type && block_.load(std::memory_order_acquire) < sent.block + kFxResendBlocks)
+        return false;
+    return sendFxPhysical(physSlot, type);
+}
+
+bool EngineBridge::prefetchFxForRack(int rack, int slot, int type) // rt-ok: message thread
+{
+    if (slot < 0 || slot >= fxbank::kFxSlots || type < 0 || type >= 64)
+        return false;
+    if (slot >= fxbank::kRackSlotBase)
+        return prefetchFxPhysical(fxbank::kSparseRackSlotBase + (slot - fxbank::kRackSlotBase), type);
+    const int r = rack & (base::kRacks - 1);
+    const int track = slot / fxbank::kInsertUnits;
+    const int unit = slot % fxbank::kInsertUnits;
+    const int phys = engine_.fx().insertSlotForRack(r, track, unit);
+    const auto uIdx = static_cast<std::size_t>(r * fxbank::kInsertSlots + slot);
+    if (phys >= 0)
+    {
+        unallocTrackSent_[uIdx] = -1;
+        return prefetchFxPhysical(phys, type);
+    }
+    if (engine_.fx().instances() != ::fx::Instances::OnDemand)
+        return false;
+    if (unallocTrackSent_[uIdx] == static_cast<std::int8_t>(type))
+        return false;
     auto e = engine_.fx().acquireInstance(slot, type);
     if (! e)
         return false;
-    const std::uint64_t seq = fxSentCount_[static_cast<std::size_t>(slot)] + 1;
-    if (! install(InstallKind::FxInstance, slot, type, std::move(e)))
+    auto destroy = [](const void* p) noexcept {
+        delete static_cast<const ::fx::EffectBase*>(p); // rt-ok: message thread (collect)
+    };
+    const std::uint16_t tag = static_cast<std::uint16_t>(0x8000u | (r << 8) | slot);
+    const InstallMsg m {InstallKind::FxInstance, 0, static_cast<std::uint8_t>(type), tag, e.release(), destroy};
+    const std::uint64_t postSeq = postSeq_.fetch_add(1, std::memory_order_relaxed);
+    if (! msgs_.push(SeqMsg {m, postSeq}))
+    {
+        dropped_.fetch_add(1, std::memory_order_relaxed);
+        freeMsg(m);
         return false;
-    fxSentCount_[static_cast<std::size_t>(slot)] = seq;
-    fxSent_[static_cast<std::size_t>(slot)] = {type, block_.load(std::memory_order_acquire), seq};
+    }
+    unallocTrackSent_[uIdx] = static_cast<std::int8_t>(type);
     return true;
 }
 
 bool EngineBridge::prefetchFx(int slot, int type) // rt-ok: message thread
 {
-    if (slot < 0 || slot >= fxbank::kFxSlots || type < 0 || type >= 64)
-        return false;
-    const auto& p = engine_.fx().slot(slot);
-    if (p.instances() != ::fx::Instances::OnDemand || type >= p.typeCount() || ((p.presentMask() >> type) & 1u) != 0)
-        return false;
-    refreshFxSent(slot, p.presentMask(), p.missing());
-    const auto& sent = fxSent_[static_cast<std::size_t>(slot)];
-    if (sent.type == type && block_.load(std::memory_order_acquire) < sent.block + kFxResendBlocks)
-        return false;
-    return sendFx(slot, type);
+    return prefetchFxForRack(engine_.fx().focusedRack(), slot, type);
 }
 
 int EngineBridge::prefetchFxScene(const fxbank::FxSlotState& scene) // rt-ok: message thread
 {
     int sent = 0;
+    const int rack = scene.scene & (base::kRacks - 1);
     for (int s = 0; s < fxbank::kFxSlots; ++s)
     {
         const int t = scene.slot[static_cast<std::size_t>(s)].type;
         if (t >= 0)
-            sent += prefetchFx(s, t) ? 1 : 0;
+            sent += prefetchFxForRack(rack, s, t) ? 1 : 0;
     }
     return sent;
 }
@@ -246,23 +310,24 @@ int EngineBridge::prefetchFxScene(const fxbank::FxSlotState& scene) // rt-ok: me
 int EngineBridge::serviceFx() // rt-ok: message thread
 {
     int posted = 0;
-    for (int s = 0; s < fxbank::kFxSlots; ++s)
+    for (int p = 0; p < fxbank::kSparseFxSlots; ++p)
     {
-        const auto& p = engine_.fx().slot(s);
-        if (p.instances() != ::fx::Instances::OnDemand)
-            return 0; // one policy for the whole bank
-        refreshFxSent(s, p.presentMask(), p.missing());
-        const int want = p.missing();
+        const auto& proc = engine_.fx().physicalSlot(p);
+        if (proc.instances() != ::fx::Instances::OnDemand)
+            continue;
+        refreshFxSent(p, proc.presentMask(), proc.missing());
+        const int want = proc.missing();
         if (want < 0)
             continue;
-        posted += prefetchFx(s, want) ? 1 : 0;
+        posted += prefetchFxPhysical(p, want) ? 1 : 0;
     }
     return posted;
 }
 
 bool EngineBridge::postNote(const notes::LiveNote& n) noexcept
 {
-    if (notes_.push(n))
+    const std::uint64_t seq = postSeq_.fetch_add(1, std::memory_order_relaxed);
+    if (notes_.push(SeqNote {n, seq}))
         return true;
     dropped_.fetch_add(1, std::memory_order_relaxed);
     return false;
@@ -297,53 +362,51 @@ void EngineBridge::drain(Engine& e) noexcept
     // D7: drain instances released on previous blocks before applying bursts, then again at exit.
     drainReleasedFx(e);
 
-    // Live notes first (latency): the router takes what fits its live share; the rest waits for the next block.
-    if (hasPendingNote_)
+    // Chronological merge-drain of msgs_ and notes_ via postSeq_ (P2): same-block messages posted prior to a
+    // pad/MIDI hit apply first, while pad/MIDI hits posted prior to a later state change still see their own state.
+    int budget = kMaxPerBlock;
+    bool msgStalled = false;
+    bool noteStalled = false;
+    for (;;)
     {
-        if (! dispatchLiveNote(e, pendingNote_))
-            deferred_.fetch_add(1, std::memory_order_relaxed);
-        else
-            hasPendingNote_ = false;
-    }
-    if (! hasPendingNote_)
-    {
-        notes::LiveNote n;
-        while (notes_.pop(n))
+        if (! hasPending_ && ! msgStalled && budget > 0)
+            hasPending_ = msgs_.pop(pending_);
+        if (! hasPendingNote_ && ! noteStalled)
+            hasPendingNote_ = notes_.pop(pendingNote_);
+
+        const bool canMsg = hasPending_ && ! msgStalled && budget > 0;
+        const bool canNote = hasPendingNote_ && ! noteStalled;
+        if (! canMsg && ! canNote)
+            break;
+
+        const bool runMsg =
+            canMsg && (! canNote || static_cast<std::int64_t>(pending_.seq - pendingNote_.seq) <= 0);
+        if (runMsg)
         {
-            if (! dispatchLiveNote(e, n))
+            if (! apply(e, pending_.msg))
             {
-                pendingNote_ = n;
-                hasPendingNote_ = true;
                 deferred_.fetch_add(1, std::memory_order_relaxed);
-                break;
+                msgStalled = true;
+            }
+            else
+            {
+                hasPending_ = false;
+                --budget;
+            }
+        }
+        else
+        {
+            if (! dispatchLiveNote(e, pendingNote_.note))
+            {
+                deferred_.fetch_add(1, std::memory_order_relaxed);
+                noteStalled = true;
+            }
+            else
+            {
+                hasPendingNote_ = false;
             }
         }
     }
-
-    int budget = kMaxPerBlock;
-    bool stalled = false;
-    if (hasPending_)
-    {
-        if (! apply(e, pending_))
-        {
-            deferred_.fetch_add(1, std::memory_order_relaxed);
-            stalled = true;
-        }
-        else
-        {
-            hasPending_ = false;
-            --budget;
-        }
-    }
-    EngineMsg m;
-    while (! stalled && budget-- > 0 && msgs_.pop(m))
-        if (! apply(e, m))
-        {
-            pending_ = m;
-            hasPending_ = true;
-            deferred_.fetch_add(1, std::memory_order_relaxed);
-            break;
-        }
 
     drainReleasedFx(e);
 }
@@ -516,10 +579,25 @@ bool EngineBridge::applyInstall(Engine& e, const InstallMsg& m) noexcept
                 return false;
             auto* inst = const_cast<::fx::EffectBase*>( // lint-ok: the slot runs the instance it adopts
                 static_cast<const ::fx::EffectBase*>(m.object));
-            if (auto* rejected = e.fx().adopt(s, i, inst))
-                retired_.retire(rejected, m.destroy, block_.load(std::memory_order_relaxed));
-            if (s >= 0 && s < fxbank::kFxSlots)
-                fxHandled_[static_cast<std::size_t>(s)].fetch_add(1, std::memory_order_release);
+            if ((m.physSlot & 0x8000u) != 0)
+            {
+                const int rack = (m.physSlot >> 8) & (base::kRacks - 1);
+                const int logicalSlot = m.physSlot & 0xFF;
+                if (auto* rejected = e.fx().adoptForRack(rack, logicalSlot, i, inst))
+                    retired_.retire(rejected, m.destroy, block_.load(std::memory_order_relaxed));
+                const int phys = e.fx().insertSlotForRack(rack, logicalSlot / fxbank::kInsertUnits,
+                                                          logicalSlot % fxbank::kInsertUnits);
+                if (phys >= 0 && phys < fxbank::kSparseFxSlots)
+                    fxHandled_[static_cast<std::size_t>(phys)].fetch_add(1, std::memory_order_release);
+            }
+            else
+            {
+                const int phys = static_cast<int>(m.physSlot);
+                if (auto* rejected = e.fx().adoptPhysical(phys, i, inst))
+                    retired_.retire(rejected, m.destroy, block_.load(std::memory_order_relaxed));
+                if (phys >= 0 && phys < fxbank::kSparseFxSlots)
+                    fxHandled_[static_cast<std::size_t>(phys)].fetch_add(1, std::memory_order_release);
+            }
             return true;
         }
     }
@@ -556,6 +634,7 @@ void EngineBridge::applyRack(Engine& e, const RackMsg& m) noexcept
             mix::RackBusParams p;
             p.volume = m.volume;
             p.send = m.send;
+            p.sendB = m.sendB;
             p.pan = m.pan;
             p.mute = m.mute;
             p.solo = m.solo;
@@ -578,7 +657,7 @@ void EngineBridge::applyFx(Engine& e, const FxMsg& m) noexcept
         case FxOp::Sidechain:
             e.setFxSidechain(m.scene, m.slot,
                              model::SidechainSource {static_cast<model::BusKind>(m.scKind), m.scIndex,
-                                                     static_cast<model::SidechainTap>(m.scTap)});
+                                                     static_cast<model::SidechainTap>(m.scTap), m.scRack});
             break;
     }
 }

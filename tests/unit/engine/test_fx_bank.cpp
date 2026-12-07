@@ -288,14 +288,19 @@ TEST_CASE("fx.bank: Send Off mutes, Send runs on the bus; FX mode disables the o
     CHECK(bank.slot(kSendSlot).disabled());
     CHECK_FALSE(bank.slot(kMasterSlot).disabled());
     bool silentFrom147 = true;
+    Block b2;
     for (int k = 0; k < 6; ++k)
     {
         b = in;
+        b2 = in;
         const bool audible = bank.processSend(b.l, b.r);
+        bank.processSendChain(1, b2.l, b2.r);
         if (k >= 3 && audible && ! silent(b))
             silentFrom147 = false;
     }
     CHECK(silentFrom147);
+    CHECK(bank.sendAIdle());
+    CHECK(bank.sendBIdle());
     CHECK(bank.sendIdle());
     banktest::post(bank, "fx.mode", 1.0f, 0); // Send mode: Master disabled, Send re-activated
     CHECK(bank.slot(kMasterSlot).disabled());

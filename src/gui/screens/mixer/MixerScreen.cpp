@@ -55,9 +55,40 @@ enum Zone : int
     Strips
 };
 constexpr int kRailAnalog = 0, kRailMode = 1, kRailType = 2, kRailOutput = 3, kRailLayer = 4;
-constexpr int kBusSend = 0, kBusMaster = 1; // the "mixer.busPage" command's slot
+constexpr int kBusSend = 0, kBusMaster = 1, kBusSendB = 2; // the "mixer.busPage" command's slot
 
-class MixerBody final : public Widget, public RailOwner
+constexpr float kRetTop = 184.0f, kRetBottom = 536.0f;
+constexpr RectF kRetMetersZone {1168.0f, kRetTop, 96.0f, kRetBottom - kRetTop};
+constexpr RectF kSendAChip {1168.0f, 544.0f, 44.0f, 44.0f};
+constexpr RectF kSendBChip {1220.0f, 544.0f, 44.0f, 44.0f};
+constexpr RectF kMasterChip {1168.0f, 592.0f, 96.0f, 40.0f};
+
+static_assert(L::onGrid(kRetMetersZone) && L::onGrid(kSendAChip) && L::onGrid(kSendBChip) && L::onGrid(kMasterChip),
+              "Mixer return meters and Device Chain chips must lie on 4 lpx grid");
+
+constexpr StripSpec kTrackMixerStrip {"TRACK {track}",
+                                      {"track.volume", "track.pan", "send.amount", "send.amountB",
+                                       "project.sendVolume", "project.sendBVolume"},
+                                      1u << 4};
+
+int busVolumeIndexAtY(float y) noexcept
+{
+    int best = 0;
+    float bestDist = 1e9f;
+    for (int i = 0; i <= 127; ++i)
+    {
+        const float my = gui::meterY(volumeDb(static_cast<float>(i)), kRetTop, kRetBottom);
+        const float d = std::fabs(my - y);
+        if (d < bestDist)
+        {
+            bestDist = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+class MixerBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
     explicit MixerBody(const BodyArgs& a) noexcept : host_(a.host) {}
@@ -124,7 +155,7 @@ public:
         m.selected = r1 == activeRack;
         m.faderDb = volumeDb(static_cast<float>(std::clamp(rack.volume, 0, 127)));
         m.pan = static_cast<float>(std::clamp(rack.pan, -64, 63)) / 64.0f;
-        m.send01 = 0.0f;
+        m.send01 = static_cast<float>(std::clamp(rack.sendA, 0, 127)) / 127.0f;
         m.mute = rack.mute;
         m.solo = rack.solo;
         m.otherSolo = anySolo_ && ! m.solo;
@@ -153,8 +184,108 @@ public:
 
     bool isRackLayer() const noexcept { return host_ == nullptr || host_->state().mixerLayer == 0; }
 
+    void syncStripBinding() const
+    {
+        if (host_ == nullptr)
+            return;
+        const bool rack = isRackLayer();
+        const int activeRack = rack ? ((host_->state().focusedScene >= 0 ? host_->state().focusedScene
+                                                                         : (host_->state().scene - 1)) &
+                                       (base::kRackBuses - 1))
+                                    : -1;
+        if (boundValid_ && boundRackLayer_ == rack && boundRack_ == activeRack)
+            return;
+        boundValid_ = true;
+        boundRackLayer_ = rack;
+        boundRack_ = activeRack;
+        if (! rack)
+        {
+            host_->bindStrip(&kTrackMixerStrip);
+            return;
+        }
+        stripFlip_ ^= 1;
+        rackTab_[static_cast<std::size_t>(stripFlip_)].format("RACK %d", activeRack + 1);
+        auto& sp = rackStripSpecs_[static_cast<std::size_t>(stripFlip_)];
+        sp = {rackTab_[static_cast<std::size_t>(stripFlip_)].view(),
+              {"rack.volume", "rack.pan", "rack.sendA", "rack.sendB", "project.sendVolume", "project.sendBVolume"},
+              1u << 4};
+        host_->bindStrip(&sp);
+    }
+
+    void drawSendBMicroBar(DrawList& dl, const UiContext& ctx, int strip1Based, float sendB01, std::uint32_t colour,
+                           bool dim) const
+    {
+        const auto sr = ChannelStrip::rect(strip1Based);
+        const RectF bar {sr.x + 44.0f, 180.0f, 8.0f, 24.0f};
+        dl.fill(bar, ctx.palette.surface3, 2.0f);
+        const float clamped = std::clamp(sendB01, 0.0f, 1.0f);
+        if (clamped > 0.01f)
+        {
+            const float h = std::max(2.0f, bar.h * clamped);
+            dl.fill({bar.x, bar.bottom() - h, bar.w, h}, dim ? theme::withOpacity(colour, 0.4f) : colour, 2.0f);
+        }
+        dl.text(bar.x + 4.0f, bar.y + 12.0f, Align::Centre, TextStyleId::Caption,
+                dim ? ctx.palette.text3 : ctx.palette.text2, "B");
+    }
+
+    MeterModel sendBMeter(const UiContext& ctx) const
+    {
+        MeterModel m;
+        m.caption = "SND B";
+        if (host_ != nullptr)
+        {
+            const auto& l = host_->feeds().sendB();
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                m.db[ch] = l.db[ch];
+                m.peakDb[ch] = l.peakDb[ch];
+                m.clip[ch] = ctx.nowMs - l.clipAtMs[ch] < EngineFeeds::kClipLatchMs;
+            }
+            m.faderDb = volumeDb(trackParam(*host_, "project.sendBVolume", 1, 100));
+        }
+        return m;
+    }
+
+    void drawReturnPairAndChips(DrawList& dl, const UiContext& ctx) const
+    {
+        const auto& p = ctx.palette;
+        const auto sendA = bus(ctx, "send", "project.sendVolume");
+        const auto sendB = sendBMeter(ctx);
+        const auto master = bus(ctx, "master", "project.masterVolume");
+        const struct
+        {
+            std::string_view caption;
+            float captionY;
+            MeterModel m;
+        } cols[] = {{"SEND", 156.0f, sendA}, {"SND B", 172.0f, sendB}, {"MASTER", 156.0f, master}};
+        for (int i = 0; i < 3; ++i)
+        {
+            const float colX = 1168.0f + 32.0f * static_cast<float>(i);
+            const float cx = colX + 16.0f;
+            dl.text(cx, cols[i].captionY, Align::Centre, TextStyleId::Caption, p.text2, cols[i].caption);
+            auto m = cols[i].m;
+            m.markerOver = true;
+            Meter::drawBars(dl, ctx, colX + 8.0f, kRetTop, kRetBottom, 10.0f, m);
+        }
+
+        const auto* mv = host_ != nullptr ? host_->viewAs<MixerView>("mixer") : nullptr;
+        const int sendADevs = mv != nullptr ? mv->sendADevices : 0;
+        const int sendBDevs = mv != nullptr ? mv->sendBDevices : 0;
+        const int masterDevs = mv != nullptr ? mv->masterDevices : 0;
+        const auto drawChip = [&](const RectF& r, std::string_view label, int devs) {
+            dl.fill(r, devs > 0 ? p.accentWeak : p.surface2, tk::radiusS);
+            dl.stroke(r, devs > 0 ? p.accent : p.borderStrong, 1.0f, tk::radiusS);
+            dl.text(r.x + r.w / 2.0f, r.y + r.h / 2.0f + 1.0f, Align::Centre, TextStyleId::Caption,
+                    devs > 0 ? p.accent : p.text1, label);
+        };
+        drawChip(kSendAChip, "FX A", sendADevs);
+        drawChip(kSendBChip, "FX B", sendBDevs);
+        drawChip(kMasterChip, "MST FX", masterDevs);
+    }
+
     void build(DrawList& dl, const UiContext& ctx) const override
     {
+        syncStripBinding();
         anySolo_ = false;
         if (isRackLayer())
         {
@@ -163,10 +294,13 @@ public:
                     anySolo_ |= host_->state().racks[static_cast<std::size_t>(r)].solo;
             for (int r = 1; r <= base::kRackBuses; ++r)
             {
-                ChannelStrip::draw(dl, ctx, rackStrip(r));
+                const auto stripModel = rackStrip(r);
+                ChannelStrip::draw(dl, ctx, stripModel);
                 if (host_ != nullptr)
                 {
                     const auto& rack = host_->state().racks[static_cast<std::size_t>(r - 1)];
+                    drawSendBMicroBar(dl, ctx, r, static_cast<float>(std::clamp(rack.sendB, 0, 127)) / 127.0f,
+                                      stripModel.colour, rack.mute);
                     const auto sr = ChannelStrip::rect(r);
                     const float grX = sr.x + ChannelStrip::kW - 10.0f;
                     const float grH = ChannelStrip::kMeterBottom - ChannelStrip::kMeterTop;
@@ -186,10 +320,15 @@ public:
                     anySolo_ |= trackFlag(*host_, "track.solo", t) ||
                                 host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
             for (int t = 1; t <= kTracks; ++t)
-                ChannelStrip::draw(dl, ctx, strip(t));
+            {
+                const auto stripModel = strip(t);
+                ChannelStrip::draw(dl, ctx, stripModel);
+                if (host_ != nullptr && ! stripModel.midi)
+                    drawSendBMicroBar(dl, ctx, t, trackParam(*host_, "send.amountB", t) / 127.0f,
+                                      stripModel.colour, stripModel.mute);
+            }
         }
-        Meter::drawBusPair(dl, ctx, "SEND", bus(ctx, "send", "project.sendVolume"), "MASTER",
-                           bus(ctx, "master", "project.masterVolume"));
+        drawReturnPairAndChips(dl, ctx);
     }
 
     bool dirty(double) const override
@@ -198,7 +337,7 @@ public:
             return false;
         const auto& f = host_->feeds();
         if (f.master().db[0] > -120.0f || f.master().db[1] > -120.0f || f.send().db[0] > -120.0f ||
-            f.send().db[1] > -120.0f)
+            f.send().db[1] > -120.0f || f.sendB().db[0] > -120.0f || f.sendB().db[1] > -120.0f)
             return true;
         const bool live = f.live();
         if (isRackLayer())
@@ -368,24 +507,32 @@ private:
     std::string_view busEffectName(int bus) const noexcept
     {
         const auto* v = host_ != nullptr ? host_->viewAs<MixerView>("mixer") : nullptr;
-        const auto name = v == nullptr ? std::string_view {} : (bus == kBusSend ? v->sendFx : v->masterFx);
+        const auto name = v == nullptr           ? std::string_view {}
+                          : bus == kBusSend      ? v->sendFx
+                          : bus == kBusSendB     ? v->sendBFx
+                                                 : v->masterFx;
         return name.empty() ? std::string_view("NONE") : name;
     }
-    // The bus a TYPE row stands for: SEND / MASTER in mode BOTH (top / bottom row), the running one otherwise.
+    // The bus a TYPE row stands for: SNA / SNB / MST in mode BOTH, Send A/B in SEND, MST in MASTER.
     int busRowAt(float y) const noexcept
     {
         const int mode = fxMode();
+        const auto r = L::railItemOf(kRailType, kRailCount, kRailW);
         if (mode == 1)
-            return kBusSend;
+            return y < r.y + 44.0f ? kBusSend : kBusSendB;
         if (mode == 2)
             return kBusMaster;
-        const auto r = L::railItemOf(kRailType, kRailCount, kRailW);
-        return y < r.y + 54.0f ? kBusSend : kBusMaster;
+        if (y < r.y + 44.0f)
+            return kBusSend;
+        if (y < r.y + 64.0f)
+            return kBusSendB;
+        return kBusMaster;
     }
     void openBusPage(int bus)
     {
         const int mode = fxMode(); // a parity mode shows its running bus (the page's segment switches both)
-        host_->command({"mixer.busPage", mode == 1 ? kBusSend : mode == 2 ? kBusMaster : bus});
+        const int resolved = (mode == 1 && bus == kBusMaster) ? kBusSend : (mode == 2 ? kBusMaster : bus);
+        host_->command({"mixer.busPage", resolved});
         host_->open("mixer.busFx");
     }
 
@@ -435,26 +582,29 @@ private:
         const auto& p = ctx.palette;
         const auto r = L::railItemOf(kRailType, kRailCount, kRailW);
         dl.fill(r, st.pressed ? p.surface3 : p.surface2, tk::radiusM);
-        dl.text(r.x + 12, r.y + 16, Align::Left, TextStyleId::Caption, p.text2, "FX TYPE");
-        dl.text(r.x + r.w - 16, r.y + 16, Align::Centre, TextStyleId::Title, p.text3, "\xE2\x80\xBA");
+        dl.text(r.x + 12, r.y + 12, Align::Left, TextStyleId::Caption, p.text2, "FX TYPE");
+        dl.text(r.x + r.w - 16, r.y + 12, Align::Centre, TextStyleId::Title, p.text3, "\xE2\x80\xBA");
         const int mode = fxMode();
         const struct
         {
             std::string_view slot, fx;
-        } rows[] = {{"SND", busEffectName(kBusSend)}, {"MST", busEffectName(kBusMaster)}};
+            int busId;
+        } rows[] = {{"SNA", busEffectName(kBusSend), kBusSend},
+                    {"SNB", busEffectName(kBusSendB), kBusSendB},
+                    {"MST", busEffectName(kBusMaster), kBusMaster}};
         const float nameW = r.w - 58;
         int row = 0;
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
         {
-            if ((mode == 1 && i == 1) || (mode == 2 && i == 0))
+            if ((mode == 1 && rows[i].busId == kBusMaster) || (mode == 2 && rows[i].busId != kBusMaster))
                 continue;
-            const float yy = r.y + 30 + 24.0f * static_cast<float>(row++);
-            dl.fill({r.x + 12, yy, r.w - 24, 22}, p.surface1, tk::radiusXs);
-            dl.text(r.x + 16, yy + 11, Align::Left, TextStyleId::Caption, p.text3, rows[i].slot);
+            const float yy = r.y + 24.0f + 20.0f * static_cast<float>(row++);
+            dl.fill({r.x + 12, yy, r.w - 24, 16}, p.surface1, tk::radiusXs);
+            dl.text(r.x + 16, yy + 8, Align::Left, TextStyleId::Caption, p.text3, rows[i].slot);
             char buf[24];
             const auto name = TrackTile::middleTruncate(rows[i].fx, nameW, TextStyleId::Caption, ctx.measure, buf,
                                                         sizeof buf);
-            dl.text(r.x + 48, yy + 11, Align::Left, TextStyleId::Caption, rows[i].fx == "NONE" ? p.text2 : p.text1,
+            dl.text(r.x + 48, yy + 8, Align::Left, TextStyleId::Caption, rows[i].fx == "NONE" ? p.text2 : p.text1,
                     name);
         }
         if (st.focused)
@@ -520,6 +670,7 @@ private:
             const int newLayer = host_->state().mixerLayer == 0 ? 1 : 0;
             host_->state().mixerLayer = newLayer;
             host_->command({"mixer.toggleLayer", newLayer});
+            syncStripBinding();
             break;
         }
         default:
@@ -584,6 +735,12 @@ private:
         if (e.value == touch::kUp)
         {
             dragTrack_ = 0;
+            dragBus_ = 0;
+            return true;
+        }
+        if (e.value == touch::kDrag && dragBus_ > 0)
+        {
+            setBusFaderFromY(dragBus_, y);
             return true;
         }
         if (e.value == touch::kDrag && dragTrack_ > 0)
@@ -593,6 +750,27 @@ private:
         }
         if (e.value != touch::kDown)
             return false;
+        if (contains(kSendAChip, x, y))
+        {
+            openBusPage(kBusSend);
+            return true;
+        }
+        if (contains(kSendBChip, x, y))
+        {
+            openBusPage(kBusSendB);
+            return true;
+        }
+        if (contains(kMasterChip, x, y))
+        {
+            openBusPage(kBusMaster);
+            return true;
+        }
+        if (contains(kRetMetersZone, x, y))
+        {
+            dragBus_ = x < 1200.0f ? 1 : (x < 1232.0f ? 2 : 3);
+            setBusFaderFromY(dragBus_, y);
+            return true;
+        }
         if (isRackLayer())
         {
             for (int r1 = 1; r1 <= base::kRackBuses; ++r1)
@@ -659,9 +837,25 @@ private:
         setTrackParam(*host_, "track.volume", t, static_cast<float>(vol));
     }
 
+    void setBusFaderFromY(int busId, float y)
+    {
+        const int vol = busVolumeIndexAtY(y);
+        const std::string_view key = busId == 1   ? std::string_view("project.sendVolume")
+                                     : busId == 2 ? std::string_view("project.sendBVolume")
+                                                  : std::string_view("project.masterVolume");
+        setTrackParam(*host_, key, 1, static_cast<float>(vol));
+    }
+
     ScreenHost* host_;
     int dragTrack_ = 0;
+    int dragBus_ = 0;
     mutable bool anySolo_ = false;
+    mutable bool boundValid_ = false;
+    mutable bool boundRackLayer_ = true;
+    mutable int boundRack_ = -1;
+    mutable int stripFlip_ = 0;
+    mutable std::array<FixedText<24>, 2> rackTab_ {};
+    mutable std::array<StripSpec, 2> rackStripSpecs_ {};
     mutable std::array<FixedText<8>, base::kTracks> outText_ {};
     mutable char analogOwnerBuf_[24] {};
     mutable FixedText<24> analogOwnerText_ {};
@@ -673,9 +867,9 @@ std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)
 }
 
 constexpr StripSpec kMixerStrip {"TRACK {track}",
-                                 {"track.volume", "track.pan", "send.amount", "project.headphoneVolume",
-                                  "project.sendVolume", "project.masterVolume"},
-                                 1u << 3};
+                                 {"track.volume", "track.pan", "send.amount", "send.amountB",
+                                  "project.sendVolume", "project.sendBVolume"},
+                                 1u << 4};
 // The rail: the selectors run this screen's popups (railActivate); FX SETTING's MODE and TYPE zones are two items
 // drawn as one card.
 constexpr RailItemSpec kMixerRail[] = {{RailItemSpec::Kind::Option, "ANALOG FILTER"},

@@ -390,6 +390,9 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     auto& sd = out.send ? *out.send : out.send.emplace();
     sd.channel = in.send.channel;
     sd.amount = in.send.amount;
+    if (in.send.amountB != 0)
+        c.lost(path + kArrow + "SendData.sendAmountB", std::to_string(in.send.amountB), "",
+               "SP16:LIVE v5 Track Send B amount (stock supports 1 Send bus)", As);
 
     auto& l = out.lfo ? *out.lfo : out.lfo.emplace();
     const auto lp = path + kArrow + "LfoData.";
@@ -705,6 +708,16 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
         if (p.extraSendFx[k].type != model::EffectType::Off)
             c.lost("Project" + kArrow + "SendFx" + std::to_string(k + 2), effectLabel(p.extraSendFx[k].type), "",
                    "SP16:LIVE v5 extra Send FX slot (stock supports 1 Send FX)", As);
+    if (p.sendBFx.type != model::EffectType::Off)
+        c.lost("Project" + kArrow + "SendBFx1", effectLabel(p.sendBFx.type), "",
+               "SP16:LIVE v5 Send B FX bus (stock supports 1 Send FX bus)", As);
+    for (std::size_t k = 0; k < p.extraSendBFx.size(); ++k)
+        if (p.extraSendBFx[k].type != model::EffectType::Off)
+            c.lost("Project" + kArrow + "SendBFx" + std::to_string(k + 2), effectLabel(p.extraSendBFx[k].type), "",
+                   "SP16:LIVE v5 Send B extra FX slot (stock supports 1 Send FX bus)", As);
+    if (s.sendBReturnVolume != 100)
+        c.lost("Project.sendBReturnVolume", std::to_string(s.sendBReturnVolume), "",
+               "SP16:LIVE v5 Send B return volume (stock supports 1 Send FX bus)", As);
     for (std::size_t k = 0; k < p.extraMasterFx.size(); ++k)
         if (p.extraMasterFx[k].type != model::EffectType::Off)
             c.lost("Project" + kArrow + "MasterFx" + std::to_string(k + 2), effectLabel(p.extraMasterFx[k].type), "",
@@ -729,6 +742,9 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
             if (sc.bus.deviceChain[k].type != model::EffectType::Off)
                 c.lost(where + kArrow + "RackFx" + std::to_string(k + 1), effectLabel(sc.bus.deviceChain[k].type), "",
                        "SP16:LIVE v5 RackBus deviceChain effect (no stock counterpart)", As);
+        if (sc.bus.sendB != 0)
+            c.lost(where + ".sendB", std::to_string(sc.bus.sendB), "",
+                   "SP16:LIVE v5 RackBus Send B level (no stock counterpart)", As);
         isc->props.colour = sc.colour;
         isc->props.name = sc.name;
         isc->props.bpm = sc.bpm ? *sc.bpm : 0.0;

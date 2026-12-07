@@ -1,5 +1,6 @@
 #include "domain/SceneOps.h"
 
+#include "domain/FxEdits.h"
 #include "edit/ChangeSet.h"
 #include "edit/Commands.h"
 
@@ -299,8 +300,9 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
                 sc = {};
                 break;
             case model::BusKind::Track:
-                if (sc.index >= base::kTracks || static_cast<int>(sc.index) == trackIndex ||
-                    trackReaches(scene, static_cast<int>(sc.index), trackIndex))
+                if (sc.index >= base::kTracks || sc.rack < -1 || sc.rack >= base::kRacks ||
+                    (sc.rack == -1 && (static_cast<int>(sc.index) == trackIndex ||
+                                       trackReaches(scene, static_cast<int>(sc.index), trackIndex))))
                 {
                     sc = {};
                 }
@@ -308,11 +310,19 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
             case model::BusKind::Rack:
                 if (sc.index >= base::kRackBuses)
                     sc = {};
+                else
+                    sc.rack = -1;
                 break;
             case model::BusKind::Send:
+                if (sc.index >= base::kSendBuses)
+                    sc = {};
+                else
+                    sc.rack = -1;
+                break;
             case model::BusKind::Master:
                 if (sc.index != 0)
                     sc.index = 0;
+                sc.rack = -1;
                 break;
             }
         }
@@ -324,14 +334,47 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
 
 void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, int /*srcScene*/,
                      const Track& srcTrack, bool srcOwnsAfs, std::uint8_t srcTrackPattern,
-                     const std::vector<Column>* srcColumns, int dstScene, int dstTrack, bool withSequence)
+                     const std::vector<Column>* srcColumns, int dstScene, int dstTrack, bool withSequence,
+                     int& remainingTrackFxBudget, std::string* warningOut)
 {
     const auto& dstSceneObj = p.scenes[at(dstScene)];
     const auto& old = dstSceneObj.tracks[at(dstTrack)];
     auto next = std::make_unique<Track>(srcTrack);
     if (! withSequence)
         next->motion = old.motion; // the lanes belong to the patterns: without them they stay
+
+    const bool srcHasFx = trackHasActiveFxChain(*next);
+    const bool dstHasFx = trackHasActiveFxChain(old);
+    if (srcHasFx && ! dstHasFx)
+    {
+        if (remainingTrackFxBudget <= 0)
+        {
+            next->insertFx = {};
+            next->extraInsertFx = {};
+            if (warningOut != nullptr)
+                *warningOut = "64-track FX chain limit reached: Track FX omitted";
+        }
+        else
+        {
+            --remainingTrackFxBudget;
+        }
+    }
+    else if (! srcHasFx && dstHasFx)
+    {
+        ++remainingTrackFxBudget;
+    }
+
     sanitizeTrackSidechainsAgainst(dstSceneObj, *next, dstTrack);
+    for (int u = 0; u < base::kTrackChainMax; ++u)
+    {
+        auto& sc = next->chainSlot(u).sidechain;
+        if (! sc.isActive())
+            continue;
+        const ChainAddress cAddr {ChainTarget::Track, static_cast<std::uint8_t>(dstTrack),
+                                  static_cast<std::uint8_t>(u)};
+        if (wouldCreateSidechainCycle(p, dstScene, cAddr, sc))
+            sc = {};
+    }
     if (*next != old)
     {
         g.add(edit::makeExchange(label, edit::trackSlot(sceneIx(dstScene), base::TrackIndex {dstTrack}),
@@ -503,14 +546,35 @@ bool Clipboard::copyTrack(const Project& p, int scene, int track, bool withSeque
     return true;
 }
 
-std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene) const
+std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene,
+                                                       std::string* warningOut) const
 {
+    if (warningOut != nullptr)
+        warningOut->clear();
     if (kind_ != Kind::Scene || ! sceneOk(scene))
         return nullptr;
     for (const auto& t : scene_->tracks)
         if (! samplesKnown(p, t))
             return nullptr;
     auto next = std::make_unique<Scene>(*scene_);
+    int budget = base::kMaxActiveTrackChains - activeTrackFxChainCount(p);
+    for (const auto& t : p.scenes[at(scene)].tracks)
+        if (trackHasActiveFxChain(t))
+            ++budget;
+    for (auto& t : next->tracks)
+    {
+        if (! trackHasActiveFxChain(t))
+            continue;
+        if (budget > 0)
+            --budget;
+        else
+        {
+            t.insertFx = {};
+            t.extraInsertFx = {};
+            if (warningOut != nullptr)
+                *warningOut = "64-track FX chain limit reached: Track FX omitted";
+        }
+    }
     if (*next == p.scenes[at(scene)])
         return nullptr;
     return edit::makeExchange("PASTE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(next));
@@ -557,14 +621,18 @@ std::unique_ptr<edit::Command> Clipboard::pasteSteps(const Project& p, int scene
     return exchangePattern("PASTE STEPS", scene, pattern, std::move(next));
 }
 
-std::unique_ptr<edit::Command> Clipboard::pasteTrack(const Project& p, int scene, int track, bool withSequence) const
+std::unique_ptr<edit::Command> Clipboard::pasteTrack(const Project& p, int scene, int track, bool withSequence,
+                                                       std::string* warningOut) const
 {
+    if (warningOut != nullptr)
+        warningOut->clear();
     if (kind_ != Kind::Track || ! sceneOk(scene) || ! trackOk(track) || ! samplesKnown(p, *track_))
         return nullptr;
     const bool sequences = withSequence && withSequence_;
+    int remainingBudget = base::kMaxActiveTrackChains - activeTrackFxChainCount(p);
     auto g = std::make_unique<edit::CommandGroup>("PASTE TRACK");
     appendCopyTrack(*g, "PASTE TRACK", p, trackScene_, *track_, trackOwnsAfs_, trackPattern_,
-                    sequences ? &columns_ : nullptr, scene, track, sequences);
+                    sequences ? &columns_ : nullptr, scene, track, sequences, remainingBudget, warningOut);
     return finish(std::move(g));
 }
 
@@ -609,8 +677,10 @@ bool sanitizeTrackSidechains(model::Scene& scene, int trackIndex) noexcept
 }
 
 std::unique_ptr<edit::Command> copyTrackTo(const Project& p, int srcScene, int srcTrack, int dstScene, int dstTrack,
-                                           bool withSequence)
+                                           bool withSequence, std::string* warningOut)
 {
+    if (warningOut != nullptr)
+        warningOut->clear();
     if (! sceneOk(srcScene) || ! trackOk(srcTrack) || ! sceneOk(dstScene) || ! trackOk(dstTrack) ||
         (srcScene == dstScene && srcTrack == dstTrack) || ! trackSamplesKnown(p, srcScene, srcTrack))
         return nullptr;
@@ -618,16 +688,20 @@ std::unique_ptr<edit::Command> copyTrackTo(const Project& p, int srcScene, int s
     if (withSequence)
         for (const auto& pat : p.scenes[at(srcScene)].patterns)
             cols.push_back(columnOf(pat, srcTrack));
+    int remainingBudget = base::kMaxActiveTrackChains - activeTrackFxChainCount(p);
     auto g = std::make_unique<edit::CommandGroup>("COPY TRACK");
     appendCopyTrack(*g, "COPY TRACK", p, srcScene, p.scenes[at(srcScene)].tracks[at(srcTrack)],
                     trackOwnsAfs(p, srcScene, srcTrack), p.scenes[at(srcScene)].trackPatterns[at(srcTrack)],
-                    withSequence ? &cols : nullptr, dstScene, dstTrack, withSequence);
+                    withSequence ? &cols : nullptr, dstScene, dstTrack, withSequence, remainingBudget, warningOut);
     return finish(std::move(g));
 }
 
 std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene, int srcTrack,
-                                                 std::uint16_t dstSceneMask, bool withSequence)
+                                                 std::uint16_t dstSceneMask, bool withSequence,
+                                                 std::string* warningOut)
 {
+    if (warningOut != nullptr)
+        warningOut->clear();
     if (! sceneOk(srcScene) || ! trackOk(srcTrack) || ! trackSamplesKnown(p, srcScene, srcTrack))
         return nullptr;
     std::vector<Column> cols;
@@ -637,22 +711,44 @@ std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene,
     const auto& srcTrackObj = p.scenes[at(srcScene)].tracks[at(srcTrack)];
     const bool srcOwnsAfs = trackOwnsAfs(p, srcScene, srcTrack);
     const std::uint8_t srcTrackPat = p.scenes[at(srcScene)].trackPatterns[at(srcTrack)];
+    int remainingBudget = base::kMaxActiveTrackChains - activeTrackFxChainCount(p);
     auto g = std::make_unique<edit::CommandGroup>("COPY TRACK TO SCENES");
     for (int dstScene = 0; dstScene < base::kScenes; ++dstScene)
     {
         if ((dstSceneMask & (std::uint16_t {1} << dstScene)) == 0 || dstScene == srcScene)
             continue;
         appendCopyTrack(*g, "COPY TRACK TO SCENES", p, srcScene, srcTrackObj, srcOwnsAfs, srcTrackPat,
-                        withSequence ? &cols : nullptr, dstScene, srcTrack, withSequence);
+                        withSequence ? &cols : nullptr, dstScene, srcTrack, withSequence, remainingBudget,
+                        warningOut);
     }
     return finish(std::move(g));
 }
 
-std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int dstScene)
+std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int dstScene, std::string* warningOut)
 {
+    if (warningOut != nullptr)
+        warningOut->clear();
     if (! sceneOk(srcScene) || ! sceneOk(dstScene) || srcScene == dstScene || ! sceneSamplesKnown(p, srcScene))
         return nullptr;
     auto next = std::make_unique<Scene>(p.scenes[at(srcScene)]);
+    int budget = base::kMaxActiveTrackChains - activeTrackFxChainCount(p);
+    for (const auto& t : p.scenes[at(dstScene)].tracks)
+        if (trackHasActiveFxChain(t))
+            ++budget;
+    for (auto& t : next->tracks)
+    {
+        if (! trackHasActiveFxChain(t))
+            continue;
+        if (budget > 0)
+            --budget;
+        else
+        {
+            t.insertFx = {};
+            t.extraInsertFx = {};
+            if (warningOut != nullptr)
+                *warningOut = "64-track FX chain limit reached: Track FX omitted";
+        }
+    }
     if (*next == p.scenes[at(dstScene)])
         return nullptr;
     return edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)), std::move(next));

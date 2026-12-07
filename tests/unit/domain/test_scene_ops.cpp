@@ -1,5 +1,6 @@
 // domain::scenes: the SCENE MANAGER's copy / paste / swap / delete of scenes, patterns, step ranges and tracks, the
 // scene name and the selection — each edit one undo step restored bit-exactly, refusals as null.
+#include "domain/FxEdits.h"
 #include "domain/SceneOps.h"
 
 #include "edit/CommandBus.h"
@@ -754,6 +755,57 @@ TEST_CASE("MR-01: Unified 16-Rack Scene::bus copy, paste, swap, and reset with b
     // 4. resetScene restores default Scene::bus.
     REQUIRE(run(bus, resetScene(bus.project(), 2)));
     CHECK(bus.project().scenes[2].bus == model::RackBus {});
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *baseline);
+}
+
+TEST_CASE("P1-1 (SceneOps): 64-track FX chain limit strips Track FX cleanly and populates warningOut on pasteTrack / copyTrackTo",
+          "[domain][scenes][multirack][p1-1]")
+{
+    auto p = model::newProject();
+    // Fill 64 active Track FX chains (Racks 0..3 x Tracks 0..15).
+    for (int r = 0; r < 4; ++r)
+        for (int t = 0; t < base::kTracks; ++t)
+            p->scenes[static_cast<std::size_t>(r)].tracks[static_cast<std::size_t>(t)].insertFx[0].type =
+                model::EffectType::Chorus;
+    p->scenes[0].tracks[0].volume = 61;
+    p->scenes[0].tracks[0].extraInsertFx[0].type = model::EffectType::InsertDelay;
+
+    edit::CommandBus bus(std::move(p));
+    REQUIRE(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
+    const auto baseline = std::make_unique<model::Project>(bus.project());
+
+    // 1. Clipboard::pasteTrack onto an inactive track (Rack 4, Track 0) strips Track FX and populates warningOut.
+    Clipboard clip;
+    REQUIRE(clip.copyTrack(bus.project(), 0, 0, false));
+    std::string warning;
+    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 4, 0, false, &warning)));
+    CHECK_FALSE(warning.empty());
+    CHECK(bus.project().scenes[4].tracks[0].volume == 61);
+    for (int u = 0; u < base::kTrackChainMax; ++u)
+        CHECK(bus.project().scenes[4].tracks[0].chainSlot(u).type == model::EffectType::Off);
+    CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *baseline);
+
+    // 2. copyTrackTo onto an inactive track (Rack 5, Track 2) strips Track FX and populates warningOut.
+    warning.clear();
+    REQUIRE(run(bus, copyTrackTo(bus.project(), 0, 0, 5, 2, false, &warning)));
+    CHECK_FALSE(warning.empty());
+    CHECK(bus.project().scenes[5].tracks[2].volume == 61);
+    for (int u = 0; u < base::kTrackChainMax; ++u)
+        CHECK(bus.project().scenes[5].tracks[2].chainSlot(u).type == model::EffectType::Off);
+    CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *baseline);
+
+    // 3. Pasting onto an already-active Track FX slot (Rack 0, Track 1) consumes zero new budget -> preserves FX & empty warning.
+    warning = "sentinel";
+    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 0, 1, false, &warning)));
+    CHECK(warning.empty());
+    CHECK(bus.project().scenes[0].tracks[1].insertFx[0].type == model::EffectType::Chorus);
+    CHECK(bus.project().scenes[0].tracks[1].extraInsertFx[0].type == model::EffectType::InsertDelay);
+    CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 }

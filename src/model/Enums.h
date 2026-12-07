@@ -138,6 +138,7 @@ enum class LaunchMode : std::uint8_t { Layered = 0, Exclusive = 1 };
 enum class AfsTargetKind : std::uint8_t { Master = 0, Rack = 1, Track = 2 };
 
 // Sidechain key bus & tap point for DeviceChain slots (ADR-TWL-03; append-only numbering).
+// For BusKind::Send, SidechainSource::index = 0 addresses Send A and index = 1 addresses Send B.
 enum class BusKind : std::uint8_t
 {
     None = 0,

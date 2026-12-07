@@ -169,8 +169,10 @@ TEST_CASE("fx.memory: every type x slot pre-allocated fits 24 MiB at 48 kHz", "[
                 "%.2f MiB @ 96 kHz\n",
                 static_cast<double>(m441) / 1048576.0, static_cast<double>(m48) / 1048576.0,
                 static_cast<double>(m96) / 1048576.0);
-    // Baseline 24 MiB AllTypes budget was calibrated for 34 slots; scale proportionally to kFxSlots (170).
-    constexpr std::size_t kAllTypesCap48 = 24u * 1024u * 1024u * (engine::fxbank::kFxSlots / 34u);
+    // Baseline 24 MiB AllTypes budget was calibrated for 34 slots; scale proportionally to kFxSlots (174).
+    STATIC_REQUIRE(engine::fxbank::kFxSlots == 174);
+    STATIC_REQUIRE(engine::fxbank::kSparseFxSlots == 462);
+    constexpr std::size_t kAllTypesCap48 = (std::size_t {24} * 1024u * 1024u * engine::fxbank::kFxSlots + 33u) / 34u;
     CHECK(m48 <= kAllTypesCap48);
     CHECK(m441 <= m48);
     CHECK(m96 > m48); // 96 kHz exceeds the cap: the on-demand ring policy applies there
@@ -210,7 +212,8 @@ TEST_CASE("fx.memory: the framework's own footprint (test effects only)", "[fx][
                 "sizeof FxProcessor %zu, sizeof FxShell %zu)\n",
                 engine::fxbank::kSparseFxSlots, static_cast<double>(held) / 1024.0, sizeof(FxSlotBank),
                 sizeof(FxProcessor), sizeof(FxShell));
-    // Baseline 1 MiB framework budget was calibrated for 34 slots; 458 sparse slots hold ~1.25 MiB (cap 2 MiB).
+    // Baseline 1 MiB framework budget was calibrated for 34 slots; 462 sparse slots hold ~1.25 MiB (cap 2 MiB).
+    STATIC_REQUIRE(engine::fxbank::kSparseFxSlots == 462);
     constexpr std::size_t kFrameworkCap = 2u * 1024u * 1024u;
     CHECK(held < kFrameworkCap);
 }

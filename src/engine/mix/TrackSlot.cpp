@@ -137,9 +137,9 @@ void TrackSlots::renderSingleRackTrack(int track) noexcept
     }
     active_[ti] = on;
     if (mixer_ != nullptr)
-        mixer_->stripTrackCell(scene_, t, blk, mixer_->trackSendTapScratch(t), mixer_->trackGainsScratch(t).data(),
-                               mixer_->trackMuteScratch(t).data(), fx_, afs_, nullptr, on,
-                               ((ghostMask_ >> t) & 1u) != 0, mixer_->trackResultSlot(t));
+        mixer_->stripTrackCell(scene_, t, blk, mixer_->trackSendTapScratch(t), &mixer_->trackSendBTapScratch(t),
+                               mixer_->trackGainsScratch(t).data(), mixer_->trackMuteScratch(t).data(), fx_, afs_,
+                               nullptr, on, ((ghostMask_ >> t) & 1u) != 0, mixer_->trackResultSlot(t));
 }
 
 void TrackSlots::singleRackJob(void* self, std::uint32_t mask) noexcept
@@ -215,7 +215,9 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
     StageAScratch scratch {};
     alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
     alignas(16) float muteGain[kBlockFrames] {};
+    StereoBlock trackSendBBuf {};
     StereoBlock rackSendAccum {};
+    StereoBlock rackSendBAccum {};
     std::array<kernels::StereoMeter, kTracks> focusedMeters {};
     Mixer::RackTrackSummary summary {};
 
@@ -269,10 +271,12 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
             return;
 
         Mixer::TrackResult tr {};
-        mixer_->stripTrackCell(rack, t, scratch.trackBuf, scratch.sendBuf, gains, muteGain, fx_, afs_, nullptr, on,
-                               ghost, tr);
+        mixer_->stripTrackCell(rack, t, scratch.trackBuf, scratch.sendBuf, &trackSendBBuf, gains, muteGain, fx_, afs_,
+                               nullptr, on, ghost, tr);
         if (tr.rampsIdle)
             summary.rampsIdleMask = static_cast<std::uint16_t>(summary.rampsIdleMask | (1u << t));
+        if (tr.sendBRampIdle)
+            summary.sendBRampsIdleMask = static_cast<std::uint16_t>(summary.sendBRampsIdleMask | (1u << t));
         if (! tr.muteSettled)
             summary.settledMuteMask = static_cast<std::uint16_t>(summary.settledMuteMask & ~(1u << t));
         if (! tr.out)
@@ -334,6 +338,31 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
                 dsp::add(rackSendAccum.r, scratch.sendBuf.r, kBlockFrames);
             }
         }
+        if (tr.sendB)
+        {
+            if (needSanitize)
+            {
+                for (int i = 0; i < kBlockFrames; ++i)
+                {
+                    const float l = trackSendBBuf.l[i];
+                    const float r = trackSendBBuf.r[i];
+                    const float al = l < 0.0f ? -l : l;
+                    const float ar = r < 0.0f ? -r : r;
+                    trackSendBBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
+                    trackSendBBuf.r[i] = (std::isfinite(r) && ar >= base::kDenormalThreshold) ? r : 0.0f;
+                }
+            }
+            if (! summary.sendBUsed)
+            {
+                std::memcpy(&rackSendBAccum, &trackSendBBuf, sizeof(StereoBlock));
+                summary.sendBUsed = true;
+            }
+            else
+            {
+                dsp::add(rackSendBAccum.l, trackSendBBuf.l, kBlockFrames);
+                dsp::add(rackSendBAccum.r, trackSendBBuf.r, kBlockFrames);
+            }
+        }
 
         mixer_->setTrackPeak(rack, t, std::max(tr.meter.peakL, tr.meter.peakR));
         if (isFocused)
@@ -360,6 +389,7 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
 
     if (mixer_ != nullptr)
         mixer_->recordRackTrackSummary(rack, summary, summary.sendUsed ? &rackSendAccum : nullptr,
+                                       summary.sendBUsed ? &rackSendBAccum : nullptr,
                                        isFocused ? &focusedMeters : nullptr);
 }
 

@@ -185,3 +185,110 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     REQUIRE(bus.undo());
     CHECK(bus.project() == *initial);
 }
+
+TEST_CASE("P1-1 (WF-MR-11): 64-Track-FX chain cap allows 64 active chains and cleanly rejects the 65th",
+          "[domain][fx][multirack][p1-1][wf-mr-11]")
+{
+    edit::CommandBus bus;
+    // Activate 64 (scene, track) chains across Racks 0..3 (16 tracks each).
+    for (int r = 0; r < 4; ++r)
+    {
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            std::string err;
+            REQUIRE(domain::selectChainFxType(bus, r, {ChainTarget::Track, static_cast<std::uint8_t>(t), 0},
+                                              model::EffectType::Chorus, &err));
+            CHECK(err.empty());
+        }
+    }
+    REQUIRE(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
+    REQUIRE_FALSE(domain::canActivateTrackFxChain(bus.project(), 4, 0));
+    REQUIRE(domain::canActivateTrackFxChain(bus.project(), 0, 0));
+
+    // Adding a second device on an already-active chain (0, 0) succeeds.
+    {
+        std::string err;
+        REQUIRE(domain::insertDevice(bus, 0, {ChainTarget::Track, 0, 1}, model::EffectType::Distortion, &err));
+        CHECK(err.empty());
+    }
+
+    // Attempting a 65th Track FX chain via all 4 entrypoints fails cleanly with errorOut and zero model mutation.
+    const auto snap64 = std::make_unique<model::Project>(bus.project());
+    {
+        std::string err;
+        CHECK_FALSE(domain::insertDevice(bus, 4, {ChainTarget::Track, 0, 0}, model::EffectType::Chorus, &err));
+        CHECK_FALSE(err.empty());
+        CHECK(bus.project() == *snap64);
+    }
+    {
+        std::string err;
+        CHECK_FALSE(domain::selectChainFxType(bus, 4, {ChainTarget::Track, 0, 0}, model::EffectType::Chorus, &err));
+        CHECK_FALSE(err.empty());
+        CHECK(bus.project() == *snap64);
+    }
+    {
+        std::string err;
+        CHECK_FALSE(domain::selectFxType(bus, 0, 4, 0, model::EffectType::Chorus, &err));
+        CHECK_FALSE(err.empty());
+        CHECK(bus.project() == *snap64);
+    }
+    {
+        std::string err;
+        CHECK_FALSE(domain::selectFxPlugin(bus, 0, 4, 0, "test.stereo", "Stereo", "/tmp/fx.clap", &err));
+        CHECK_FALSE(err.empty());
+        CHECK(bus.project() == *snap64);
+    }
+}
+
+TEST_CASE("P1-2 (WF-MR-12): Cross-rack transitive Sidechain cycle rejection & Send B -> Master -> Track cycle",
+          "[domain][fx][sidechain][multirack][p1-2][wf-mr-12]")
+{
+    edit::CommandBus bus;
+
+    // 1. Cross-rack Track <-> Track cycle: Rack 0 Track 0 <- Rack 1 Track 0, then Rack 1 Track 0 <- Rack 0 Track 0.
+    const ChainAddress r0t0 {ChainTarget::Track, 0, 0};
+    const ChainAddress r1t0 {ChainTarget::Track, 0, 0};
+    {
+        std::string err;
+        REQUIRE(domain::setDeviceSidechain(
+            bus, 0, r0t0, {model::BusKind::Track, 0, model::SidechainTap::PostFader, 1}, &err));
+        CHECK(err.empty());
+    }
+    const auto snap1 = std::make_unique<model::Project>(bus.project());
+    {
+        std::string err;
+        CHECK_FALSE(domain::setDeviceSidechain(
+            bus, 1, r1t0, {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0}, &err));
+        CHECK_FALSE(err.empty());
+        CHECK(bus.project() == *snap1);
+    }
+
+    // 2. Transitive cycle through global Send B and Master:
+    //    Send B <- Rack 2 Track 3 (Send B keyed by (2, 3));
+    //    Master <- Send B (already implicit when fxMode != Master, also test explicit);
+    //    Rack 2 Track 3 <- Master -> must be rejected with errorOut!
+    const ChainAddress sendB {ChainTarget::Send, 1, 0};
+    const ChainAddress master {ChainTarget::Master, 0, 0};
+    const ChainAddress r2t3 {ChainTarget::Track, 3, 0};
+    REQUIRE(domain::setDeviceSidechain(bus, 0, sendB, {model::BusKind::Track, 3, model::SidechainTap::PostFader, 2}));
+    REQUIRE(domain::setDeviceSidechain(bus, 0, master, {model::BusKind::Send, 1, model::SidechainTap::PostFader, -1}));
+
+    const auto snap2 = std::make_unique<model::Project>(bus.project());
+    {
+        std::string err;
+        CHECK(domain::wouldCreateSidechainCycle(
+            bus.project(), 2, r2t3, {model::BusKind::Master, 0, model::SidechainTap::PostFader, -1}));
+        CHECK_FALSE(domain::setDeviceSidechain(
+            bus, 2, r2t3, {model::BusKind::Master, 0, model::SidechainTap::PostFader, -1}, &err));
+        CHECK_FALSE(err.empty());
+        CHECK(bus.project() == *snap2);
+    }
+
+    // Valid acyclic cross-rack tap (Rack 1 Track 2 -> Rack 0 Track 1) is accepted cleanly.
+    {
+        std::string err;
+        REQUIRE(domain::setDeviceSidechain(
+            bus, 0, {ChainTarget::Track, 1, 0}, {model::BusKind::Track, 2, model::SidechainTap::PostFader, 1}, &err));
+        CHECK(err.empty());
+    }
+}

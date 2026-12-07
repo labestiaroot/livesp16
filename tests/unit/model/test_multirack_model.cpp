@@ -310,6 +310,6 @@ TEST_CASE("multirack model: Section::rackMask, Track::chokeGroup, and SidechainS
 
     const model::SidechainSource badTap {
         model::BusKind::Send, 5, static_cast<model::SidechainTap>(99)};
-    CHECK(badTap.clamped().index == 0);
+    CHECK(badTap.clamped().index == static_cast<std::uint8_t>(base::kSendBuses - 1));
     CHECK(badTap.clamped().tap == model::SidechainTap::PostFader);
 }

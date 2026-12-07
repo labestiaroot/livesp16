@@ -24,35 +24,44 @@ struct SlotDef
 {
     std::string_view prefix;
     domain::ChainTarget target;
+    int busIndex;
     int unitIndex;
     std::uint8_t bit;
     int legacySlot;
 };
 
 constexpr SlotDef kSlotDefs[] = {
-    {"fx1", domain::ChainTarget::Track, 0, fx::kSlotInsert, 0},
-    {"fx2", domain::ChainTarget::Track, 1, fx::kSlotInsert, 1},
-    {"send", domain::ChainTarget::Send, 0, fx::kSlotSend, 2},
-    {"master", domain::ChainTarget::Master, 0, fx::kSlotMaster, 3},
-    {"trk2", domain::ChainTarget::Track, 2, fx::kSlotInsert, -1},
-    {"trk3", domain::ChainTarget::Track, 3, fx::kSlotInsert, -1},
-    {"trk4", domain::ChainTarget::Track, 4, fx::kSlotInsert, -1},
-    {"trk5", domain::ChainTarget::Track, 5, fx::kSlotInsert, -1},
-    {"rack0", domain::ChainTarget::Rack, 0, fx::kSlotInsert, -1},
-    {"rack1", domain::ChainTarget::Rack, 1, fx::kSlotInsert, -1},
-    {"rack2", domain::ChainTarget::Rack, 2, fx::kSlotInsert, -1},
-    {"rack3", domain::ChainTarget::Rack, 3, fx::kSlotInsert, -1},
-    {"mst1", domain::ChainTarget::Master, 1, fx::kSlotMaster, -1},
-    {"mst2", domain::ChainTarget::Master, 2, fx::kSlotMaster, -1},
-    {"mst3", domain::ChainTarget::Master, 3, fx::kSlotMaster, -1},
-    {"mst4", domain::ChainTarget::Master, 4, fx::kSlotMaster, -1},
-    {"mst5", domain::ChainTarget::Master, 5, fx::kSlotMaster, -1},
+    {"fx1", domain::ChainTarget::Track, 0, 0, fx::kSlotInsert, 0},
+    {"fx2", domain::ChainTarget::Track, 0, 1, fx::kSlotInsert, 1},
+    {"send", domain::ChainTarget::Send, 0, 0, fx::kSlotSend, 2},
+    {"master", domain::ChainTarget::Master, 0, 0, fx::kSlotMaster, 3},
+    {"trk2", domain::ChainTarget::Track, 0, 2, fx::kSlotInsert, -1},
+    {"trk3", domain::ChainTarget::Track, 0, 3, fx::kSlotInsert, -1},
+    {"trk4", domain::ChainTarget::Track, 0, 4, fx::kSlotInsert, -1},
+    {"trk5", domain::ChainTarget::Track, 0, 5, fx::kSlotInsert, -1},
+    {"rack0", domain::ChainTarget::Rack, 0, 0, fx::kSlotInsert, -1},
+    {"rack1", domain::ChainTarget::Rack, 0, 1, fx::kSlotInsert, -1},
+    {"rack2", domain::ChainTarget::Rack, 0, 2, fx::kSlotInsert, -1},
+    {"rack3", domain::ChainTarget::Rack, 0, 3, fx::kSlotInsert, -1},
+    {"senda1", domain::ChainTarget::Send, 0, 1, fx::kSlotSend, -1},
+    {"senda2", domain::ChainTarget::Send, 0, 2, fx::kSlotSend, -1},
+    {"senda3", domain::ChainTarget::Send, 0, 3, fx::kSlotSend, -1},
+    {"sendb0", domain::ChainTarget::Send, 1, 0, fx::kSlotSend, -1},
+    {"sendb1", domain::ChainTarget::Send, 1, 1, fx::kSlotSend, -1},
+    {"sendb2", domain::ChainTarget::Send, 1, 2, fx::kSlotSend, -1},
+    {"sendb3", domain::ChainTarget::Send, 1, 3, fx::kSlotSend, -1},
+    {"mst1", domain::ChainTarget::Master, 0, 1, fx::kSlotMaster, -1},
+    {"mst2", domain::ChainTarget::Master, 0, 2, fx::kSlotMaster, -1},
+    {"mst3", domain::ChainTarget::Master, 0, 3, fx::kSlotMaster, -1},
+    {"mst4", domain::ChainTarget::Master, 0, 4, fx::kSlotMaster, -1},
+    {"mst5", domain::ChainTarget::Master, 0, 5, fx::kSlotMaster, -1},
 };
 
-const SlotDef* findSlotDef(domain::ChainTarget target, int unitIndex) noexcept
+const SlotDef* findSlotDef(domain::ChainTarget target, int busIndex, int unitIndex) noexcept
 {
+    const int wantedBus = (target == domain::ChainTarget::Send) ? (busIndex & 1) : 0;
     for (const auto& d : kSlotDefs)
-        if (d.target == target && d.unitIndex == unitIndex)
+        if (d.target == target && d.busIndex == wantedBus && d.unitIndex == unitIndex)
             return &d;
     return nullptr;
 }
@@ -71,6 +80,8 @@ domain::ChainAddress addressFor(const Entry& e, std::uint16_t scope, int& scene)
         bus = static_cast<std::uint8_t>(scene);
         break;
     case domain::ChainTarget::Send:
+        bus = static_cast<std::uint8_t>(e.busIndex & 1);
+        break;
     case domain::ChainTarget::Master:
         bus = 0;
         break;
@@ -129,6 +140,7 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
                     Entry e;
                     e.slot = slotDef.legacySlot;
                     e.target = slotDef.target;
+                    e.busIndex = slotDef.busIndex;
                     e.unitIndex = slotDef.unitIndex;
                     e.bit = bit;
                     e.effect = set->effect;
@@ -157,6 +169,7 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
                 Entry e;
                 e.slot = slotDef.legacySlot;
                 e.target = slotDef.target;
+                e.busIndex = slotDef.busIndex;
                 e.unitIndex = slotDef.unitIndex;
                 e.bit = bit;
                 e.effect = set->effect;
@@ -322,14 +335,48 @@ std::string_view FxKeys::optionKey(int slot, std::string_view option) const
     return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
 }
 
+std::string_view FxKeys::knobKey(const domain::ChainAddress& addr, const fx::EffectDescriptor&,
+                                 std::string_view param, bool sync) const
+{
+    if (param.substr(0, 3) != "fx.")
+        return {};
+    const SlotDef* slotDef = findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
+    if (slotDef == nullptr)
+        return {};
+    std::string k = std::string(slotDef->prefix) + "." + std::string(param.substr(3));
+    if (sync)
+        if (const auto it = entries_.find(k + ".div"); it != entries_.end())
+            return it->first;
+    const auto it = entries_.find(k);
+    return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+}
+
+std::string_view FxKeys::optionKey(const domain::ChainAddress& addr, std::string_view option) const
+{
+    if (option.substr(0, 3) != "fx.")
+        return {};
+    const SlotDef* slotDef = findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
+    if (slotDef == nullptr)
+        return {};
+    const auto it = entries_.find(std::string(slotDef->prefix) + "." + std::string(option.substr(3)));
+    return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+}
+
 void FxKeys::fillSlotPages(domain::ChainTarget target, int unitIndex, const fx::EffectDescriptor& d, bool sync,
                            std::array<std::string_view, base::kKnobs>& p1,
+                           std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const
+{
+    fillSlotPages(target, 0, unitIndex, d, sync, p1, p2, pageCount);
+}
+
+void FxKeys::fillSlotPages(domain::ChainTarget target, int busIndex, int unitIndex, const fx::EffectDescriptor& d,
+                           bool sync, std::array<std::string_view, base::kKnobs>& p1,
                            std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const
 {
     p1 = {};
     p2 = {};
     pageCount = 1;
-    const SlotDef* slotDef = findSlotDef(target, unitIndex);
+    const SlotDef* slotDef = findSlotDef(target, busIndex, unitIndex);
     if (slotDef == nullptr)
         return;
 

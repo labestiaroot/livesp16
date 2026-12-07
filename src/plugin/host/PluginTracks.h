@@ -1,9 +1,9 @@
-// The PLUGIN tracks of a project (plan §10.2 "Scenes"): which plug-in each (scene, track) holds, and which of them
-// are live. Only the current scene's and the queued scene's plug-ins are instances (created, state restored,
-// activated, installed into the engine through the bridge); every other slot is stored state. setScenes() moves
-// that window: newly needed slots come up at once, slots that leave it are taken down in steps driven by idle()
-// (save the state; let the outgoing scene's voices fade — the engine keeps rendering them after a switch — for up
-// to kTailWaitMs; detach so the audio thread stops processing; uninstall; release). Message thread.
+// The PLUGIN tracks of a project (plan §10.2 / ADR-TWL-05 Multi-Rack): which plug-in each (scene, track) holds, and
+// which of them are live. Under concurrent Multi-Rack, every populated slot across Racks 0..15 stays live (created,
+// state restored, activated, installed into the engine through the bridge) so UI focus / scene switches never tear
+// down or silence mounted CLAP instruments. Explicit unmount() / replace() takes a live slot down in atomic steps
+// driven by idle() (save the state when replaced; detach so the audio thread stops processing; uninstall; release).
+// Message thread.
 #pragma once
 
 #include "plugin/adapters/PluginInstrument.h"
@@ -89,6 +89,7 @@ public:
     // leaves the window and comes back.
     bool failed(int scene, int track) const noexcept;
     bool busy() const noexcept; // slots still being taken down
+    int liveCount() const noexcept; // slots currently holding a live or detaching instance
     adapters::PluginInstrument* node(int scene, int track) noexcept;
     // The slot's state: the live instance's (saved now, with the edits still queued) or the stored bytes.
     base::Result<std::vector<std::byte>> state(int scene, int track);
@@ -121,7 +122,7 @@ private:
     static bool valid(int scene, int track) noexcept;
     base::Result<void> place(int scene, int track, const std::string& path, const std::string& pluginId,
                              std::span<const std::byte> state, bool bypass, const std::string& presetRef);
-    bool wanted(int scene) const noexcept { return scene == current_ || scene == queued_; }
+    bool wanted(int scene) const noexcept { return scene >= 0 && scene < base::kScenes; }
     void bringUp(int scene, int track);
     void beginDown(int scene, int track, bool ringOut);
     bool stepDown(int scene, int track, std::uint32_t nowMs); // true when finished

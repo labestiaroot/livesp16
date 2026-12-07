@@ -55,12 +55,125 @@ engine::mix::RackBusParams toRackParams(const model::RackBus& rb) noexcept
     engine::mix::RackBusParams p;
     p.volume = static_cast<std::uint8_t>(std::clamp(rb.volume, 0, 127));
     p.send = static_cast<std::uint8_t>(std::clamp(rb.sendA, 0, 127));
+    p.sendB = static_cast<std::uint8_t>(std::clamp(rb.sendB, 0, 127));
     p.pan = static_cast<std::int8_t>(std::clamp(rb.pan, -64, 64));
     p.mute = rb.mute;
     p.solo = rb.solo;
     p.outAssign = static_cast<std::uint8_t>(rb.output);
     return p;
 }
+
+int formatRackPan(const void*, float v, char* buf, int n) noexcept
+{
+    const long p = std::lround(v);
+    if (p == 0)
+        return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "C");
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%c%ld", p < 0 ? 'L' : 'R', p < 0 ? -p : p);
+}
+
+int formatRackInt(const void*, float v, char* buf, int n) noexcept
+{
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", std::lround(v));
+}
+
+class RackValues final : public gui::ParamSource
+{
+public:
+    explicit RackValues(AppContext& c) noexcept : c_(c)
+    {
+        volSpec_ = {
+            .label = "VOLUME",
+            .kind = gui::ColumnSpec::Kind::Integer,
+            .minValue = 0.0f,
+            .maxValue = 127.0f,
+            .coarseStep = 1.0f,
+            .fineStep = 1.0f,
+            .format = &formatRackInt,
+        };
+        panSpec_ = {
+            .label = "PAN",
+            .kind = gui::ColumnSpec::Kind::Integer,
+            .minValue = -64.0f,
+            .maxValue = 64.0f,
+            .bipolar = true,
+            .coarseStep = 1.0f,
+            .fineStep = 1.0f,
+            .format = &formatRackPan,
+        };
+        sendASpec_ = {
+            .label = "SEND A",
+            .kind = gui::ColumnSpec::Kind::Integer,
+            .minValue = 0.0f,
+            .maxValue = 127.0f,
+            .coarseStep = 1.0f,
+            .fineStep = 1.0f,
+            .format = &formatRackInt,
+        };
+        sendBSpec_ = {
+            .label = "SEND B",
+            .kind = gui::ColumnSpec::Kind::Integer,
+            .minValue = 0.0f,
+            .maxValue = 127.0f,
+            .coarseStep = 1.0f,
+            .fineStep = 1.0f,
+            .format = &formatRackInt,
+        };
+    }
+
+    const gui::ColumnSpec* spec(std::string_view key) const override
+    {
+        if (key == "rack.volume")
+            return &volSpec_;
+        if (key == "rack.pan")
+            return &panSpec_;
+        if (key == "rack.sendA")
+            return &sendASpec_;
+        if (key == "rack.sendB")
+            return &sendBSpec_;
+        return nullptr;
+    }
+
+    float get(std::string_view key, std::uint16_t scope) const override
+    {
+        const int rack = (scope >> 4) & (base::kRacks - 1);
+        const auto& rb = c_.bus->project().scenes[at(rack)].bus;
+        if (key == "rack.volume")
+            return static_cast<float>(std::clamp(rb.volume, 0, 127));
+        if (key == "rack.pan")
+            return static_cast<float>(std::clamp(rb.pan, -64, 64));
+        if (key == "rack.sendA")
+            return static_cast<float>(std::clamp(rb.sendA, 0, 127));
+        if (key == "rack.sendB")
+            return static_cast<float>(std::clamp(rb.sendB, 0, 127));
+        return 0.0f;
+    }
+
+    void set(std::string_view key, std::uint16_t scope, float value) override
+    {
+        const int rack = (scope >> 4) & (base::kRacks - 1);
+        model::RackBus next = c_.bus->project().scenes[at(rack)].bus;
+        if (key == "rack.volume")
+            next.volume = std::clamp(static_cast<int>(std::lround(value)), 0, 127);
+        else if (key == "rack.pan")
+            next.pan = std::clamp(static_cast<int>(std::lround(value)), -64, 64);
+        else if (key == "rack.sendA")
+            next.sendA = std::clamp(static_cast<int>(std::lround(value)), 0, 127);
+        else if (key == "rack.sendB")
+            next.sendB = std::clamp(static_cast<int>(std::lround(value)), 0, 127);
+        else
+            return;
+        if (c_.bus->execute(std::make_unique<edit::SetRackBus>(rack, next, edit::Coalesce::Yes)) && c_.engine != nullptr)
+        {
+            const int curScene = c_.state() != nullptr ? c_.state()->activeScene()
+                                                       : (c_.bus->project().settings.currentScene & (base::kScenes - 1));
+            c_.engine->bridge().setRackBus(curScene, rack, toRackParams(next));
+        }
+    }
+
+private:
+    AppContext& c_;
+    gui::ColumnSpec volSpec_ {}, panSpec_ {}, sendASpec_ {}, sendBSpec_ {};
+};
 
 class SetScopeOnlyQuiet final : public edit::Command
 {
@@ -271,7 +384,7 @@ private:
 
 struct FrameState
 {
-    explicit FrameState(AppContext& c) : ctx(c), afs(c) {}
+    explicit FrameState(AppContext& c) : ctx(c), afs(c), rackValues(c) {}
     AppContext& ctx;
 
     arr::RowClipboard rows;
@@ -292,8 +405,10 @@ struct FrameState
     gui::screens::BpmQuantizeView bpm;
     std::unique_ptr<domain::InputBpm> inputBpm; // AUDIO INPUT BPM: made on the panel's first read
     double nowMs = 0;                           // the last UI frame's time
+    double lastDspWarnToastMs = -1e9;
     int rememberedQuantize = domain::frame::kRecordQuantizeDefault;
     AfsValues afs;
+    RackValues rackValues;
 
     const model::Project& project() const { return ctx.bus->project(); }
     bool run(std::unique_ptr<edit::Command> c) { return ctx.bus->execute(std::move(c)); } // false: none, or refused
@@ -463,8 +578,28 @@ struct FrameState
     const gui::screens::MixerView* mixerView()
     {
         const auto& proj = project();
-        mixer.sendFx = domain::frame::effectName(proj.sendFx.type);
-        mixer.masterFx = domain::frame::effectName(proj.masterFx.type);
+        const auto chainName = [](auto getter, int count, int& activeOut) -> std::string_view {
+            activeOut = 0;
+            std::string_view first = "NONE";
+            for (int u = 0; u < count; ++u)
+            {
+                const auto& slot = getter(u);
+                if (slot.type != model::EffectType::Off)
+                {
+                    if (first == "NONE")
+                        first = domain::frame::effectName(slot.type);
+                    if (! slot.bypass)
+                        ++activeOut;
+                }
+            }
+            return first;
+        };
+        mixer.sendFx = chainName([&proj](int u) -> const auto& { return proj.sendChainSlot(u); },
+                                 proj.sendChainCount(), mixer.sendADevices);
+        mixer.sendBFx = chainName([&proj](int u) -> const auto& { return proj.sendBChainSlot(u); },
+                                  proj.sendBChainCount(), mixer.sendBDevices);
+        mixer.masterFx = chainName([&proj](int u) -> const auto& { return proj.masterChainSlot(u); },
+                                   proj.masterChainCount(), mixer.masterDevices);
         mixer.busPage = busPage;
         return &mixer;
     }
@@ -544,6 +679,42 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         if (s->inputBpm)
             s->inputBpm->idle(now); // the panel closed: the tap goes off
         s->follow();
+        if (s->ctx.host != nullptr)
+        {
+            auto& st = s->ctx.host->state();
+            constexpr std::string_view kDspBudgetNotice = "DSP budget >= 85% \xE2\x80\x94 voice/FX governor active";
+            if (! st.pendingNoticeToast && s->ctx.engine != nullptr)
+            {
+                const auto feed = s->ctx.engine->feed();
+                if (std::isfinite(feed.dspLoad) && feed.dspLoad >= 0.85f)
+                {
+                    if (! st.dspBudgetWarned)
+                    {
+                        st.dspBudgetWarned = true;
+                        st.notice.set(kDspBudgetNotice);
+                        st.pendingNoticeToast = true;
+                    }
+                }
+                else if (! feed.dspHigh && (! std::isfinite(feed.dspLoad) || feed.dspLoad < 0.70f))
+                {
+                    if (st.dspBudgetWarned)
+                    {
+                        st.dspBudgetWarned = false;
+                        if (st.notice.view() == kDspBudgetNotice)
+                            st.notice.set({});
+                    }
+                }
+            }
+            if (st.pendingNoticeToast)
+            {
+                st.pendingNoticeToast = false;
+                if (! st.notice.view().empty() && (s->lastDspWarnToastMs < 0 || now - s->lastDspWarnToastMs >= 5000.0))
+                {
+                    s->ctx.host->showToast(st.notice.view());
+                    s->lastDspWarnToastMs = now;
+                }
+            }
+        }
     });
     s->selectSaved(); // the project opened before the GUI (resume)
     s->opened = s->ctx.bus->subscribe([w = std::weak_ptr<FrameState>(s)](const edit::ChangeSet& c) {
@@ -762,7 +933,7 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
 {
     r.addView("mixer", [s] { return static_cast<const void*>(s->mixerView()); });
     r.addCommand("mixer.busPage", [s](const UiCommand& c) {
-        s->busPage = c.a != 0 ? 1 : 0;
+        s->busPage = std::clamp(c.a, 0, 2);
         return true;
     });
     r.addCommand("mixer.toggleLayer", [s](const UiCommand& c) {
@@ -818,6 +989,15 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
     r.addCommand("rack.setVolume", [updateRack](const UiCommand& c) {
         return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.volume = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
     });
+    r.addCommand("rack.setPan", [updateRack](const UiCommand& c) {
+        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.pan = std::clamp(v, -64, 64); }, edit::Coalesce::Yes);
+    });
+    r.addCommand("rack.setSendA", [updateRack](const UiCommand& c) {
+        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.sendA = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
+    });
+    r.addCommand("rack.setSendB", [updateRack](const UiCommand& c) {
+        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.sendB = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
+    });
     r.addCommand("afs.moveOwner", [s](const UiCommand& c) {
         auto a = domain::frame::afsOf(s->project(), s->current().first);
         const auto cfg = engine::scene::afsConfigOf(a);
@@ -857,6 +1037,7 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
                                                        static_cast<double>(q), edit::Coalesce::No));
     });
     r.addValues("afs.", &s->afs);
+    r.addValues("rack.", &s->rackValues);
     r.addFrame([s](double) { s->afs.frame(); });
 
     r.addView("bpmQuantize", [s] { return static_cast<const void*>(s->bpmView()); });

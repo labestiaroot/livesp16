@@ -147,7 +147,10 @@ FxSlotState sceneState(const model::Project& p, int scene, const FxSlotBank& ban
                 settingsOf(p.scenes[static_cast<std::size_t>(r)].bus.chainSlot(u), ::fx::SlotKind::Insert, ins);
     const auto snd = bank.types(::fx::SlotKind::Send);
     for (int u = 0; u < kSendUnits; ++u)
-        st.slot[static_cast<std::size_t>(sendSlot(u))] = settingsOf(p.sendChainSlot(u), ::fx::SlotKind::Send, snd);
+    {
+        st.slot[static_cast<std::size_t>(sendASlot(u))] = settingsOf(p.sendChainSlot(u), ::fx::SlotKind::Send, snd);
+        st.slot[static_cast<std::size_t>(sendBSlot(u))] = settingsOf(p.sendBChainSlot(u), ::fx::SlotKind::Send, snd);
+    }
     const auto mst = bank.types(::fx::SlotKind::Master);
     for (int u = 0; u < kMasterUnits; ++u)
         st.slot[static_cast<std::size_t>(masterSlot(u))] =

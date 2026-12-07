@@ -178,6 +178,9 @@ APP_PARAM(SendAmount, APP_ON(Track, Send, amount, send.amount),
     .key = "send.amount", .label = "SEND AMOUNT", .shortLabel = "SEND", .group = "MIXER", .type = ParamType::Integer,
     .minValue = 0, .maxValue = 127, .flags = kLockable | kLfoTarget | kStripTarget, .midiCc = 17,
     .scope = ParamScope::Track, .lockSlot = model::LockSlot::SendAmount)
+APP_PARAM(SendAmountB, APP_ON(Track, Send, amountB, send.amountB),
+    .key = "send.amountB", .label = "SEND B", .shortLabel = "SEND B", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .scope = ParamScope::Track)
 
 // ---- LFO
 APP_PARAM(LfoSpeed, APP_ON(Track, Lfo, speed, lfo.speed),
@@ -325,6 +328,9 @@ APP_PARAM(ProjectHeadphoneVolume, APP_ON(Project, ProjectSettings, headphoneVolu
     .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
 APP_PARAM(ProjectSendVolume, APP_ON(Project, ProjectSettings, sendTrackVolume, settings.sendTrackVolume),
     .key = "project.sendVolume", .label = "SEND", .shortLabel = "SEND", .group = "MIXER", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+APP_PARAM(ProjectSendBVolume, APP_ON(Project, ProjectSettings, sendBReturnVolume, settings.sendBReturnVolume),
+    .key = "project.sendBVolume", .label = "SEND B", .shortLabel = "SEND B", .group = "MIXER", .type = ParamType::Integer,
     .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
 APP_PARAM(ProjectMonitorVolume, APP_ON(Project, ProjectSettings, monitorVolume, settings.monitorVolume),
     .key = "project.monitorVolume", .label = "MONITOR LEVEL", .shortLabel = "MONITOR", .group = "MIXER",

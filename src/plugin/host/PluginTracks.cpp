@@ -5,6 +5,7 @@
 #include "plugin/scan/Scanner.h"
 
 #include "base/Log.h"
+#include "base/os/Fpu.h"
 #include "engine/bridge/EngineBridge.h"
 
 namespace plugin::host
@@ -61,6 +62,16 @@ bool PluginTracks::busy() const noexcept
     return false;
 }
 
+int PluginTracks::liveCount() const noexcept
+{
+    int count = 0;
+    for (const auto& scene : slots_)
+        for (const auto& s : scene)
+            if (s.phase == Phase::Live || s.phase == Phase::Detaching)
+                ++count;
+    return count;
+}
+
 adapters::PluginInstrument* PluginTracks::node(int scene, int track) noexcept
 {
     return valid(scene, track) ? at(scene, track).node : nullptr;
@@ -78,6 +89,7 @@ base::Result<void> PluginTracks::place(int scene, int track, const std::string& 
     if (! valid(scene, track))
         return base::Result<void>::failure("No such track", std::to_string(scene) + "/" + std::to_string(track));
     // Check the plug-in can be created before the slot changes (the binary stays loaded in the registry).
+    const base::os::ScopedDenormalsOff ftz;
     auto probe = clap::Instance::create(registry_, path, pluginId, clap::Role::Instrument, info_);
     if (! probe)
         return probe.error();
@@ -196,6 +208,7 @@ std::optional<PluginRef> PluginTracks::ref(int scene, int track) const
 
 base::Result<int> PluginTracks::saveDirty(const clap::StateStore& store, bool settle)
 {
+    const base::os::ScopedDenormalsOff ftz;
     int written = 0;
     for (int sc = 0; sc < base::kScenes; ++sc)
         for (int t = 0; t < base::kTracks; ++t)
@@ -268,28 +281,21 @@ void PluginTracks::setScenes(int current, int queued)
         for (int t = 0; t < base::kTracks; ++t)
         {
             Slot& s = at(sc, t);
-            if (! wanted(sc) && s.failed)
-            {
-                s.failed = false; // tried again (once) when its scene comes back
-                s.busyTries = 0;
-            }
             if (wanted(sc) && s.phase == Phase::Stored && ! s.failed)
                 bringUp(sc, t);
             else if (wanted(sc) && s.phase == Phase::Detaching && ! s.unmountWhenDown && ! s.detachAsked)
             {
-                // Back before it rang out: still whole and installed (attached again if the engine dropped it from its
-                // fades meanwhile, which let go of its audio side).
+                // Still whole and installed (attached again if the engine dropped it from its fades meanwhile).
                 s.phase = Phase::Live;
                 s.node->cancelAllNotesOff();
                 s.node->instance().attach();
             }
-            else if (! wanted(sc) && s.phase == Phase::Live)
-                beginDown(sc, t, true);
         }
 }
 
 void PluginTracks::bringUp(int scene, int track)
 {
+    const base::os::ScopedDenormalsOff ftz;
     Slot& s = at(scene, track);
     const bool adopted = s.waiting != nullptr; // replace(): an inited instance that holds s.state already
     auto made = adopted ? base::Result<std::unique_ptr<clap::Instance>>(std::move(s.waiting))
@@ -348,6 +354,7 @@ void PluginTracks::bringUp(int scene, int track)
 
 void PluginTracks::beginDown(int scene, int track, bool ringOut)
 {
+    const base::os::ScopedDenormalsOff ftz;
     Slot& s = at(scene, track);
     if (s.node == nullptr)
         return;
@@ -408,6 +415,7 @@ bool PluginTracks::stepDown(int scene, int track, std::uint32_t nowMs)
 
 void PluginTracks::idle(std::uint32_t nowMs)
 {
+    const base::os::ScopedDenormalsOff ftz;
     for (int sc = 0; sc < base::kScenes; ++sc)
         for (int t = 0; t < base::kTracks; ++t)
         {
@@ -428,6 +436,7 @@ base::Result<std::vector<std::byte>> PluginTracks::stateNow(int scene, int track
 {
     if (! mounted(scene, track))
         return base::Result<std::vector<std::byte>>::failure("No plug-in on this track");
+    const base::os::ScopedDenormalsOff ftz;
     Slot& s = at(scene, track);
     if (s.node != nullptr && s.phase == Phase::Live && s.node->instance().stateDirty())
         if (auto st = s.node->instance().saveSettledState(); st)
@@ -442,6 +451,7 @@ base::Result<std::vector<std::byte>> PluginTracks::state(int scene, int track)
 {
     if (! mounted(scene, track))
         return base::Result<std::vector<std::byte>>::failure("No plug-in on this track");
+    const base::os::ScopedDenormalsOff ftz;
     Slot& s = at(scene, track);
     if (s.node != nullptr && s.phase == Phase::Live)
     {
