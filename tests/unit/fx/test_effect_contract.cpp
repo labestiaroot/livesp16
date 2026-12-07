@@ -11,9 +11,11 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <random>
 #include <vector>
@@ -199,4 +201,121 @@ TEST_CASE("fx.contract: the registry lists, flags and validation (FX-040, UID-20
     // SELECT FX never lists the test effects (no flag given); the real effects are listed once registered
     for (const auto* d : listFor(EffectRegistry::builtin(), SlotKind::Insert))
         CHECK(d->featureFlag != kTestEffectFlag);
+}
+
+TEST_CASE("fx.contract: FxShell non-finite signal & sidechain sanitizing + 32-block clean recovery",
+          "[fx][contract][fuzz]")
+{
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    const float pinf = std::numeric_limits<float>::infinity();
+    const float ninf = -std::numeric_limits<float>::infinity();
+
+    const auto& reg = EffectRegistry::builtin();
+    const double fs = 48000.0;
+    const auto cleanAudio = noise(32 * N, 12345u);
+    const auto cleanSc = noise(32 * N, 54321u);
+
+    for (const auto& d : reg.all())
+    {
+        if (d.id == "none")
+            continue;
+
+        for (auto kind : {SlotKind::Insert, SlotKind::Send, SlotKind::Master})
+        {
+            if (! allows(d.slots, kind))
+                continue;
+
+            INFO("effect=" << d.id << " slot=" << static_cast<int>(kind));
+            auto e = d.create();
+            e->prepare(fs, N);
+
+            alignas(16) float scL[N]{}, scR[N]{};
+            FxShell shell;
+            shell.prepare(*e, d.shell, fs, kind, scL, scR);
+            for (int k = 0; k < 6; ++k)
+                shell.setParam(k, 0.5f);
+            shell.setParam(5, 0.75f); // mix active
+            shell.activate(false);
+
+            alignas(16) float l[N], r[N], sideL[N], sideR[N];
+            ProcessContext ctx = fxtest::context(fs, 120.0);
+            ctx.transportRunning = true;
+
+            int latchedBlocks = 0;
+            bool poisonedOutFinite = true;
+            bool shellMixFinite = true;
+            bool telemetryFinite = true;
+            {
+                base::rt::ScopedRealtimeThread rt;
+
+                // 1. Settle shell fade-in with clean audio
+                for (int b = 0; b < 8; ++b)
+                {
+                    std::fill(std::begin(l), std::end(l), 0.1f);
+                    std::fill(std::begin(r), std::end(r), -0.1f);
+                    std::fill(std::begin(sideL), std::end(sideL), 0.1f);
+                    std::fill(std::begin(sideR), std::end(sideR), -0.1f);
+                    ctx.sidechainL = sideL;
+                    ctx.sidechainR = sideR;
+                    shell.process(l, r, ctx);
+                }
+
+                // 2. Feed poisoned block: NaN, +Inf, -Inf in BOTH signal and sidechain
+                for (int i = 0; i < N; ++i)
+                {
+                    const float bad = (i % 3 == 0) ? qnan : ((i % 3 == 1) ? pinf : ninf);
+                    l[i] = bad;
+                    r[i] = -bad;
+                    sideL[i] = (i % 3 == 0) ? pinf : ((i % 3 == 1) ? ninf : qnan);
+                    sideR[i] = bad;
+                }
+                ctx.sidechainL = sideL;
+                ctx.sidechainR = sideR;
+                shell.process(l, r, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                        poisonedOutFinite = false;
+                }
+
+                // 3. Run 32 clean recovery blocks -> zero latched blocks, all samples & telemetry finite
+                for (int b = 0; b < 32; ++b)
+                {
+                    const std::size_t off = static_cast<std::size_t>(b * N);
+                    std::memcpy(l, cleanAudio.data() + off, sizeof(l));
+                    std::memcpy(r, cleanAudio.data() + off, sizeof(r));
+                    std::memcpy(sideL, cleanSc.data() + off, sizeof(sideL));
+                    std::memcpy(sideR, cleanSc.data() + off, sizeof(sideR));
+                    ctx.sidechainL = sideL;
+                    ctx.sidechainR = sideR;
+                    shell.process(l, r, ctx);
+
+                    bool blockOk = true;
+                    for (int i = 0; i < N; ++i)
+                    {
+                        if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                            blockOk = false;
+                    }
+                    if (! blockOk)
+                        ++latchedBlocks;
+
+                    if (! std::isfinite(shell.dry()) || ! std::isfinite(shell.wet()))
+                        shellMixFinite = false;
+
+                    for (int t = 0; t <= 5; ++t)
+                        if (! std::isfinite(e->telemetry(t)))
+                            telemetryFinite = false;
+                    if (! std::isfinite(e->telemetry(kTelemetryDry)) || ! std::isfinite(e->telemetry(kTelemetryWet)))
+                        telemetryFinite = false;
+                }
+            }
+#if APP_RT_CHECKS
+            CHECK(base::rt::violationCount() == 0);
+#endif
+            CHECK(poisonedOutFinite);
+            CHECK(latchedBlocks == 0);
+            CHECK(shellMixFinite);
+            CHECK(telemetryFinite);
+        }
+    }
 }

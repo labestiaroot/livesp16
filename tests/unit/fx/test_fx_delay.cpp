@@ -5,14 +5,16 @@
 // memory each instance and the 34-slot bank pre-allocate.
 #include "unit/fx/FxTestUtil.h"
 
+#include "base/rt/RealtimeContract.h"
+#include "fx/FxProcessor.h"
 #include "fx/FxShell.h"
 #include "fx/effects/InsertDelay.h"
 #include "fx/effects/Reverb.h"
 #include "fx/effects/SendDelay.h"
 
 #include <catch_amalgamated.hpp>
-#include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -521,4 +523,93 @@ TEST_CASE("delay: tape high frequencies decay faster on successive feedback repe
     auto bus = make<SendDelay>(48000, {{0, 0}, {1, 1}, {2, 1}, {3, 0}, {4, 0}});
     check(*ins);
     check(*bus);
+}
+
+TEST_CASE("fx.delayBus: FxProcessor 4s tail holdout survives 2000 silent blocks and emits 4.0s echo",
+          "[fx][delayBus][tail]")
+{
+    const double fs = 44100.0;
+    const auto* desc = EffectRegistry::builtin().find("delayBus");
+    REQUIRE(desc != nullptr);
+    const EffectDescriptor* types[] = {desc};
+
+    FxProcessor proc;
+    proc.build(SlotKind::Send, types, Instances::AllTypes);
+    REQUIRE(proc.prepare(fs, N));
+    proc.setParam(0, 0, 1.0f); // 4000 ms
+    proc.setParam(0, 1, 0.8f); // feedback 0.8
+    proc.setParam(0, 5, 1.0f); // wet 1.0
+    proc.requestType(0);
+
+    const auto ctx = fxtest::context(fs, 120.0);
+    alignas(16) float l[N], r[N];
+
+    // Settle N_shell and Send input MuteSmoother fade-in
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int b = 0; b < 16; ++b)
+        {
+            std::fill(std::begin(l), std::end(l), 0.0f);
+            std::fill(std::begin(r), std::end(r), 0.0f);
+            proc.process(l, r, ctx);
+        }
+    }
+    REQUIRE(proc.current() == 0);
+    REQUIRE(proc.shell(0)->settledRunning());
+
+    // Inject clean burst at block 0, then feed 2000 silent blocks (~2.90 s @ 44.1 kHz)
+    bool allFinite = true;
+    bool sleepingAt2000 = true;
+    bool sleepingBeforeEcho = true;
+    float echoPeakAround2756 = 0.0f;
+    float preEchoPeak = 0.0f;
+    int firstEchoBlock = -1;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int i = 0; i < N; ++i)
+        {
+            const float s = 0.7f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 44100.0f);
+            l[i] = s;
+            r[i] = s;
+        }
+        proc.process(l, r, ctx);
+
+        for (int b = 1; b <= 2800; ++b)
+        {
+            std::fill(std::begin(l), std::end(l), 0.0f);
+            std::fill(std::begin(r), std::end(r), 0.0f);
+            const bool active = proc.process(l, r, ctx);
+            if (! active)
+            {
+                std::fill(std::begin(l), std::end(l), 0.0f);
+                std::fill(std::begin(r), std::end(r), 0.0f);
+            }
+            float blkPeak = 0.0f;
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                    allFinite = false;
+                blkPeak = std::max({blkPeak, std::abs(l[i]), std::abs(r[i])});
+            }
+            if (b == 2000)
+                sleepingAt2000 = proc.tailSleeping();
+            if (b == 2755)
+                sleepingBeforeEcho = proc.tailSleeping();
+            if (b >= 100 && b < 2750)
+                preEchoPeak = std::max(preEchoPeak, blkPeak);
+            if (b >= 2754 && b <= 2762)
+                echoPeakAround2756 = std::max(echoPeakAround2756, blkPeak);
+            if (b >= 2750 && firstEchoBlock < 0 && blkPeak > 0.05f)
+                firstEchoBlock = b;
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    CHECK(allFinite);
+    CHECK_FALSE(sleepingAt2000);
+    CHECK_FALSE(sleepingBeforeEcho);
+    CHECK(preEchoPeak < 1e-5f);
+    CHECK(firstEchoBlock == 2756);
+    CHECK(echoPeakAround2756 > 0.2f);
 }

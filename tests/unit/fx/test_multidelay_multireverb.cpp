@@ -1257,3 +1257,184 @@ TEST_CASE("fx.multi: adversarial fuzzing (NaN/Inf/OOB params/algos/BPM/sampleRat
         CHECK(peakStereo(cleanOut) > 0.02f);
     }
 }
+
+TEST_CASE("fx.multiReverb: low-rate ER tap latency (no 0-sample leak) and wake/crossfade holdout",
+          "[fx][multiReverb][er][tail]")
+{
+    // 1. BUG-10: ER tap bank reads before writing so clamped age == kN (64) does not leak at sample 0
+    struct ErCase
+    {
+        double fs;
+        int algo;
+        float hpfHz;
+        float lpfHz;
+        float diffProd;
+        float earlyBias;
+        float erGainL0;
+        float erMix;
+    };
+    const ErCase cases[] = {
+        // 24 kHz Plate: erMs[0]=2.1 ms -> 50.4 -> clamped to 64
+        {24000.0, MultiReverb::kPlate, 180.0f, 16500.0f, 0.78f * 0.78f * 0.70f * 0.70f, 0.15f, 0.30f, 0.08f},
+        // 16 kHz Room: erMs[0]=3.7 ms -> 59.2 -> clamped to 64
+        {16000.0, MultiReverb::kRoom, 110.0f, 14000.0f, 0.62f * 0.54f, 0.45f, 0.48f, 0.55f},
+        // 44.1 kHz Plate: erMs[0]=2.1 ms -> 93 (> 64)
+        {44100.0, MultiReverb::kPlate, 180.0f, 16500.0f, 0.78f * 0.78f * 0.70f * 0.70f, 0.15f, 0.30f, 0.08f},
+    };
+
+    for (const auto& c : cases)
+    {
+        INFO("fs=" << c.fs << " algo=" << c.algo);
+        MultiReverb rev;
+        rev.prepare(c.fs, N);
+        rev.setOption(MultiReverb::kOptAlgorithm, c.algo);
+        rev.setParam(0, 0.5f); // inGain = 0.22f
+        rev.setParam(1, 0.0f); // 0 ms preDelay
+        rev.setParam(2, 0.0f); // damping 18 kHz
+        rev.setParam(3, 0.5f); // size
+        rev.setParam(4, 0.0f); // mod 0
+        rev.reset();
+
+        StereoBuf imp;
+        imp.l.assign(static_cast<std::size_t>(2 * N), 0.0f);
+        imp.r.assign(static_cast<std::size_t>(2 * N), 0.0f);
+        imp.l[0] = 1.0f;
+        imp.r[0] = 1.0f;
+        const auto out = runEffect(rev, imp, c.fs, 120.0);
+        REQUIRE(allFinite(out));
+
+        const double hpA = 1.0 / (1.0 + 2.0 * kPi * static_cast<double>(c.hpfHz) / c.fs);
+        const double lpC = 1.0 - std::exp(-2.0 * kPi * static_cast<double>(c.lpfHz) / c.fs);
+        const double inputAt0 = 0.22 * hpA * lpC;
+        const double expectedFeedthrough = inputAt0 * static_cast<double>(c.diffProd) * static_cast<double>(c.earlyBias);
+        const double leakedTap0 = inputAt0 * static_cast<double>(c.erGainL0) * static_cast<double>(c.erMix);
+
+        CHECK(std::abs(static_cast<double>(out.l[0]) - expectedFeedthrough) < 1e-5);
+        CHECK(static_cast<double>(out.l[0]) < expectedFeedthrough + 0.25 * leakedTap0);
+
+        // At <= 30 kHz where erTapAge[0] is clamped to kN (64), delayed ER energy must be non-zero in block 1
+        if (c.fs <= 30000.0)
+        {
+            float blk1Peak = 0.0f;
+            for (int i = N; i < 2 * N; ++i)
+                blk1Peak = std::max(blk1Peak, std::abs(out.l[static_cast<std::size_t>(i)]));
+            CHECK(blk1Peak > 1e-3f);
+        }
+    }
+
+    // 2. BUG-10: MultiReverb sleeping/waking after algorithm switch & active beginCrossfade()
+    const double fs = 48000.0;
+    const auto ctx = fxtest::context(fs, 120.0);
+
+    // 2a. Sleep in kRoom -> switch to kHall while sleeping -> wake with impulse
+    {
+        MultiReverb rev;
+        rev.prepare(fs, N);
+        rev.setParam(0, 0.0f); // short decay to sleep quickly
+        rev.setParam(1, 0.0f); // 0 ms pre-delay
+        rev.setOption(MultiReverb::kOptAlgorithm, MultiReverb::kRoom);
+        rev.reset();
+        const int roomHoldout = rev.tailHoldoutBlocks();
+
+        alignas(16) float l[N]{}, r[N]{};
+        l[0] = 0.5f;
+        r[0] = 0.5f;
+        bool enteredSleep = false;
+        int hallHoldoutAfterSwitch = 0;
+        bool sleepingAtRoomHoldout = true;
+        bool wakeFinite = true;
+        float tailPeak = 0.0f;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            rev.process(l, r, ctx);
+            for (int b = 0; b < 300 && ! rev.sleeping(); ++b)
+            {
+                std::fill(std::begin(l), std::end(l), 0.0f);
+                std::fill(std::begin(r), std::end(r), 0.0f);
+                rev.process(l, r, ctx);
+            }
+            enteredSleep = rev.sleeping();
+
+            rev.setOption(MultiReverb::kOptAlgorithm, MultiReverb::kHall);
+            std::fill(std::begin(l), std::end(l), 0.0f);
+            std::fill(std::begin(r), std::end(r), 0.0f);
+            rev.process(l, r, ctx);
+            hallHoldoutAfterSwitch = rev.tailHoldoutBlocks();
+
+            // Wake up with clean impulse and verify tail stays awake past roomHoldout
+            l[0] = 0.8f;
+            r[0] = 0.8f;
+            rev.process(l, r, ctx);
+            for (int b = 1; b <= roomHoldout + 4; ++b)
+            {
+                std::fill(std::begin(l), std::end(l), 0.0f);
+                std::fill(std::begin(r), std::end(r), 0.0f);
+                rev.process(l, r, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                        wakeFinite = false;
+                    tailPeak = std::max({tailPeak, std::abs(l[i]), std::abs(r[i])});
+                }
+            }
+            sleepingAtRoomHoldout = rev.sleeping();
+        }
+        REQUIRE(enteredSleep);
+        CHECK(rev.activeAlgorithm() == MultiReverb::kHall);
+        CHECK(hallHoldoutAfterSwitch > roomHoldout);
+        CHECK(wakeFinite);
+        CHECK_FALSE(sleepingAtRoomHoldout);
+        CHECK(tailPeak > 1e-3f);
+    }
+
+    // 2b. Active playback switch kRoom -> kHall triggering beginCrossfade()
+    {
+        MultiReverb rev;
+        rev.prepare(fs, N);
+        rev.setParam(0, 0.7f);
+        rev.setParam(1, 0.3f);
+        rev.setOption(MultiReverb::kOptAlgorithm, MultiReverb::kRoom);
+        rev.reset();
+        const int roomHoldout = rev.tailHoldoutBlocks();
+
+        alignas(16) float l[N]{}, r[N]{};
+        bool startedXfade = false;
+        int holdoutDuringXfade = 0;
+        bool finishedXfade = false;
+        bool finiteAll = true;
+        float postXfadePeak = 0.0f;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            l[0] = 0.8f;
+            r[0] = 0.8f;
+            rev.process(l, r, ctx);
+
+            rev.setOption(MultiReverb::kOptAlgorithm, MultiReverb::kHall);
+            std::fill(std::begin(l), std::end(l), 0.0f);
+            std::fill(std::begin(r), std::end(r), 0.0f);
+            rev.process(l, r, ctx);
+            startedXfade = rev.crossfading();
+            holdoutDuringXfade = rev.tailHoldoutBlocks();
+
+            for (int b = 0; b < 32; ++b)
+            {
+                std::fill(std::begin(l), std::end(l), 0.0f);
+                std::fill(std::begin(r), std::end(r), 0.0f);
+                rev.process(l, r, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                        finiteAll = false;
+                    if (b >= 8)
+                        postXfadePeak = std::max({postXfadePeak, std::abs(l[i]), std::abs(r[i])});
+                }
+            }
+            finishedXfade = ! rev.crossfading();
+        }
+        CHECK(startedXfade);
+        CHECK(holdoutDuringXfade > roomHoldout);
+        CHECK(finishedXfade);
+        CHECK(finiteAll);
+        CHECK(postXfadePeak > 1e-4f);
+    }
+}
