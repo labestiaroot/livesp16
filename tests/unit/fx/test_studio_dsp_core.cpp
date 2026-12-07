@@ -952,6 +952,11 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
         bool recoveryFinite = true;
         float recoveryPeak = 0.0f;
         bool vectorScalarMatch = true;
+        bool lowCutOverflowFinite = true;
+        bool lowCutOverflowParity = true;
+        bool lowCutRecoveryFinite = true;
+        bool lowCutRecoveryParity = true;
+        float lowCutRecoveryPeak = 0.0f;
         const auto clean = makeSine(8 * N, 1000.0, 48000.0, 0.5f);
         {
             base::rt::ScopedRealtimeThread rt;
@@ -1062,6 +1067,76 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
                 }
             }
             recoveryPeak = std::min(recoveryPeak, postOverflowPeak);
+
+            // M2b-probe: p_[0]=1.0f (max drive), p_[3]=0.8f (non-zero bias so dcBuf[i] != 0),
+            // p_[4]=1.0f (250 Hz lowCut), p_[5]=1.0f. Feed 2 consecutive blocks of constant +3.0e38f
+            // so lowCutHpf_ overflows internally after Saturator::run()'s input scrub, sending NaN
+            // into processShaperBlock in both 1X and 2X across process() and processScalar().
+            for (Saturator* s : {&sVec, &sSca})
+            {
+                s->setParam(0, 1.0f);
+                s->setParam(3, 0.8f);
+                s->setParam(4, 1.0f);
+                s->setParam(5, 1.0f);
+                s->reset();
+            }
+            for (int b = 0; b < 2; ++b)
+            {
+                std::fill(std::begin(vL), std::end(vL), 3.0e38f);
+                std::fill(std::begin(vR), std::end(vR), 3.0e38f);
+                std::fill(std::begin(cL), std::end(cL), 3.0e38f);
+                std::fill(std::begin(cR), std::end(cR), 3.0e38f);
+                sVec.process(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        lowCutOverflowFinite = false;
+                    if (! (std::fabs(vL[i] - cL[i]) < 1e-6f) || ! (std::fabs(vR[i] - cR[i]) < 1e-6f))
+                        lowCutOverflowParity = false;
+                }
+            }
+            // Immediate clean blocks without reset(): remain finite with vector/scalar parity
+            for (int b = 0; b < 4; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.process(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        lowCutRecoveryFinite = false;
+                    if (! (std::fabs(vL[i] - cL[i]) < 1e-6f) || ! (std::fabs(vR[i] - cR[i]) < 1e-6f))
+                        lowCutRecoveryParity = false;
+                }
+            }
+            // After reset(), clean sine output recovers finite audio with vector/scalar parity
+            sVec.reset();
+            sSca.reset();
+            for (int b = 0; b < 8; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.process(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        lowCutRecoveryFinite = false;
+                    if (b >= 2)
+                        lowCutRecoveryPeak = std::max({lowCutRecoveryPeak, std::abs(vL[i]), std::abs(vR[i])});
+                    if (! (std::fabs(vL[i] - cL[i]) < 1e-6f) || ! (std::fabs(vR[i] - cR[i]) < 1e-6f))
+                        lowCutRecoveryParity = false;
+                }
+            }
         }
 #if APP_RT_CHECKS
         CHECK(base::rt::violationCount() == 0);
@@ -1070,6 +1145,11 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
         CHECK(recoveryFinite);
         CHECK(vectorScalarMatch);
         CHECK(recoveryPeak > 0.05f);
+        CHECK(lowCutOverflowFinite);
+        CHECK(lowCutOverflowParity);
+        CHECK(lowCutRecoveryFinite);
+        CHECK(lowCutRecoveryParity);
+        CHECK(lowCutRecoveryPeak > 0.05f);
     }
 
     // BUG-14: prepare(edge sampleRates) on all 5 C3 effects -> subsequent process() outputs finite audio
