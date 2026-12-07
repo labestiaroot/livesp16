@@ -88,6 +88,8 @@ float MasterLimiter::Deque::pushAndMax(float v, std::uint16_t sampleIdx, std::ui
 
 void MasterLimiter::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     delaySamples_ = std::max(1, static_cast<int>(std::lround(0.002 * sampleRate)));
     laLen_ = delaySamples_ + 1;

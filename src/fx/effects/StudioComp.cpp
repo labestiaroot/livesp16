@@ -62,6 +62,8 @@ void scrubNonFinite(float* buf, int n) noexcept
 
 void StudioComp::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     delaySamples_ = std::max(1, static_cast<int>(std::lround(0.002 * sampleRate)));
     laLen_ = delaySamples_ + 1;

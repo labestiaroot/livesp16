@@ -128,6 +128,8 @@ void StudioEq::TptStage::processStereo(float* l, float* r, int n) noexcept
 
 void StudioEq::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     clear();
 }

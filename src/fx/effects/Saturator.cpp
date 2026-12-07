@@ -167,6 +167,8 @@ base::simd::F32x4 shapeVec(base::simd::F32x4 x, int curve) noexcept
 
 void Saturator::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     dcHpf_.prepare(sampleRate);
     dcHpf_.setCutoff(10.0f);

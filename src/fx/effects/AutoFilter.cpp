@@ -40,6 +40,8 @@ float nextSh(std::uint32_t& state) noexcept
 
 void AutoFilter::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     envAtt_ = static_cast<float>(std::exp(-1.0 / (0.002 * sampleRate)));
     envRel_ = static_cast<float>(std::exp(-1.0 / (0.080 * sampleRate)));
