@@ -64,10 +64,8 @@ struct EffectsPart
     // PRESETS of the four slots (FxPresetSource; a PLUGIN slot's through the plug-in's source).
     std::array<std::unique_ptr<FxPresetSource>, kSlots> presetSources;
     gui::screens::FxPresetsView presetsView;
-    int metered = -1;         // logical slot (0..173) currently metered, -1 = none
-    int meteredPhysical = -1; // physical sparse slot (0..461), -1 = none
-    int meteredRack = 0;
-    bool meteredNonFocused = false;
+    int metered = -1;     // logical slot (0..173) currently metered, -1 = none
+    int meteredRack = -1; // rack/scene (0..15) for Track/Rack slots, 0 for global slots, -1 = none
     gui::screens::DeviceScope activeScope = gui::screens::DeviceScope::Track;
     int activeRack = -1; // -1 = follow sh.scene()
     int activeBus = 0;
@@ -90,6 +88,7 @@ struct EffectsPart
     std::size_t spectrumWrite = 0;
     double spectrumSampleRate = 0.0;
     int lastSpectrumSlot = -1;
+    int lastSpectrumRack = -1;
 
     void resetSpectrum() noexcept
     {
@@ -126,10 +125,11 @@ struct EffectsPart
     {
         if (sh.ctx.engine == nullptr)
             return;
-        if (lastSpectrumSlot != metered)
+        if (lastSpectrumSlot != metered || lastSpectrumRack != meteredRack)
         {
             resetSpectrum();
             lastSpectrumSlot = metered;
+            lastSpectrumRack = meteredRack;
         }
         auto& tap = sh.ctx.engine->engine().spectrumTap();
         ensureSpectrumPrepared(sh.ctx.engine->engine().sampleRate());
@@ -377,21 +377,14 @@ struct EffectsPart
     {
         if (sh.ctx.engine == nullptr)
             return false;
-        auto& fx = sh.ctx.engine->engine().fx();
-        const auto clearNonFocused = [&]() {
-            if (meteredNonFocused && meteredPhysical >= 0 && meteredPhysical < engine::fxbank::kSparseFxSlots)
-                fx.physicalSlot(meteredPhysical).setMetered(false);
-            meteredNonFocused = false;
-        };
         if (c.a < 0)
         {
-            clearNonFocused();
             if (metered >= 0)
                 sh.ctx.engine->bridge().control(engine::bridge::ControlId::FxMeteredSlot, -1.0f);
             metered = -1;
-            meteredPhysical = -1;
-            meteredRack = 0;
+            meteredRack = -1;
             lastSpectrumSlot = -1;
+            lastSpectrumRack = -1;
             resetSpectrum();
             return true;
         }
@@ -415,59 +408,16 @@ struct EffectsPart
         {
             return false;
         }
+        if (logical >= engine::fxbank::kSendASlotBase)
+            rack = 0;
 
-        int phys = -1;
-        if (logical < engine::fxbank::kRackSlotBase)
+        if (logical != metered || rack != meteredRack)
         {
-            const int track = logical / engine::fxbank::kInsertUnits;
-            const int unit = logical % engine::fxbank::kInsertUnits;
-            phys = fx.insertSlotForRack(rack, track, unit);
-        }
-        else if (logical < engine::fxbank::kSendASlotBase)
-        {
-            const int rel = logical - engine::fxbank::kRackSlotBase;
-            phys = engine::fxbank::sparseRackSlot(rel / engine::fxbank::kRackUnits, rel % engine::fxbank::kRackUnits);
-        }
-        else if (logical < engine::fxbank::kSendBSlotBase)
-        {
-            phys = engine::fxbank::sparseSendASlot(logical - engine::fxbank::kSendASlotBase);
-        }
-        else if (logical < engine::fxbank::kMasterSlotBase)
-        {
-            phys = engine::fxbank::sparseSendBSlot(logical - engine::fxbank::kSendBSlotBase);
-        }
-        else
-        {
-            phys = engine::fxbank::sparseMasterSlot(logical - engine::fxbank::kMasterSlotBase);
-        }
-
-        const bool isTrackSlot = logical < engine::fxbank::kRackSlotBase;
-        const bool nonFocusedTrack = isTrackSlot && rack != fx.focusedRack();
-        if (nonFocusedTrack)
-        {
-            if (meteredNonFocused && meteredPhysical >= 0 && meteredPhysical != phys &&
-                meteredPhysical < engine::fxbank::kSparseFxSlots)
-                fx.physicalSlot(meteredPhysical).setMetered(false);
-            if (! meteredNonFocused && metered >= 0)
-                sh.ctx.engine->bridge().control(engine::bridge::ControlId::FxMeteredSlot, -1.0f);
-            if (phys >= 0 && phys < engine::fxbank::kSparseFxSlots)
-                fx.physicalSlot(phys).setMetered(true);
-            metered = logical;
-            meteredPhysical = phys;
-            meteredRack = rack;
-            meteredNonFocused = true;
-            return true;
-        }
-
-        const bool wasNonFocused = meteredNonFocused;
-        clearNonFocused();
-        if (logical != metered || wasNonFocused || phys != meteredPhysical)
-        {
-            if (! sh.ctx.engine->bridge().control(engine::bridge::ControlId::FxMeteredSlot, static_cast<float>(logical)))
+            if (! sh.ctx.engine->bridge().control(engine::bridge::ControlId::FxMeteredSlot,
+                                                  static_cast<float>(logical), true, rack))
                 return false;
         }
         metered = logical;
-        meteredPhysical = phys;
         meteredRack = rack;
         return true;
     }
@@ -479,20 +429,7 @@ struct EffectsPart
             return nullptr;
         live.afsActive = sh.project().settings.afs.enabled;
         const auto feed = sh.ctx.engine->feed();
-        if (meteredNonFocused)
-        {
-            if (meteredPhysical < 0 || meteredPhysical >= engine::fxbank::kSparseFxSlots)
-                return &live;
-            const auto& proc = sh.ctx.engine->engine().fx().physicalSlot(meteredPhysical);
-            live.valid = true;
-            live.in = {proc.inPeak(), proc.inPeak()};
-            live.out = {proc.outPeak(), proc.outPeak()};
-            live.telemetry = {proc.telemetry(0), proc.telemetry(1)};
-            live.triggerMask = feed.fx.triggerFlash;
-            updateSpectrum();
-            return &live;
-        }
-        if (feed.fx.meteredSlot != metered)
+        if (feed.fx.meteredSlot != metered || feed.fx.meteredRack != meteredRack)
         {
             // Drain pre-switch blocks so stale samples from the previous slot never bleed into the new slot.
             engine::fxbank::SpectrumTap::Block discard {};

@@ -685,7 +685,12 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::AfsDrive: e.analogFilter().setDrive(v); break;
         case ControlId::AfsPing: e.analogFilter().ping(); break;
         case ControlId::FxQuirkProfile: e.fx().setQuirkProfile(static_cast<std::uint32_t>(v)); break;
-        case ControlId::FxMeteredSlot: e.fx().setMeteredSlot(v); break;
+        case ControlId::FxMeteredSlot:
+            if (m.flag)
+                e.fx().setMeteredSlotForRack(m.a, v);
+            else
+                e.fx().setMeteredSlot(v);
+            break;
         case ControlId::FxRestartLfos: e.fx().setRestartLfosOnPlay(m.flag); break;
         case ControlId::RibbonMode:
         {

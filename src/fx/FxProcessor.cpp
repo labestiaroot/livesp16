@@ -120,7 +120,8 @@ bool FxProcessor::prepare(double sampleRate, int maxBlock)
     killPhase_ = 0;
     cur_ = pend_ = keep_ = -1;
     bypass_ = disabled_ = referenceStartUp_ = false;
-    inPeak_ = outPeak_ = 0.0f;
+    inPeak_.store(0.0f, std::memory_order_relaxed);
+    outPeak_.store(0.0f, std::memory_order_relaxed);
     wakeTail();
     trim();
     updateIdle();
@@ -357,14 +358,15 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
     if (idle_)
         return kind_ != SlotKind::Send;
     const float inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+    const bool metered = metered_.load(std::memory_order_relaxed);
     if (tailSleeping_)
     {
         if (canMonitorTail(ctx) && inPk < kSilentTailThreshold)
         {
-            if (metered_)
+            if (metered)
             {
-                inPeak_ = inPk;
-                outPeak_ = 0.0f;
+                inPeak_.store(inPk, std::memory_order_relaxed);
+                outPeak_.store(0.0f, std::memory_order_relaxed);
             }
             if (silentBlocks_ < std::numeric_limits<int>::max())
                 ++silentBlocks_;
@@ -372,8 +374,8 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         }
         wakeTail();
     }
-    if (metered_)
-        inPeak_ = inPk;
+    if (metered)
+        inPeak_.store(inPk, std::memory_order_relaxed);
     ProcessContext c = ctx;
     c.bpm = clampTempo(ctx.bpm);   // FX-049
     if (kind_ != SlotKind::Insert) // FX-050: no triggers on the bus slots
@@ -440,8 +442,8 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         killStep();
     }
     const float outPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
-    if (metered_)
-        outPeak_ = outPk;
+    if (metered)
+        outPeak_.store(outPk, std::memory_order_relaxed);
     if (canMonitorTail(ctx) && inPk < kSilentTailThreshold && outPk < kSilentTailThreshold)
     {
         if (silentBlocks_ < std::numeric_limits<int>::max())

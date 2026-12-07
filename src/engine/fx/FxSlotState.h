@@ -167,7 +167,9 @@ struct FxStepLocks
 struct FxMeterFeed
 {
     std::uint64_t blockIndex = 0;
-    std::int16_t meteredSlot = -1; // the slot whose IN/OUT peaks are measured (one panel at a time), -1 = none
+    std::int16_t meteredSlot = -1;     // logical slot whose IN/OUT peaks are measured, -1 = none
+    std::int16_t meteredPhysical = -1; // physical sparse slot (0..461), -1 = none
+    std::int16_t meteredRack = -1;     // rack/scene for Track/Rack slots, -1 = none
     float inPeak = 0.0f, outPeak = 0.0f;
     float telemetry[2]{};                         // the metered slot's current effect: telemetry(0), telemetry(1)
     std::array<std::uint64_t, 3> runningMask {};  // bit s = slot s has an effect running (192 >= 170 bits)
