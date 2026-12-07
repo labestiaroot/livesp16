@@ -8,7 +8,9 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 namespace fx::effects
@@ -40,6 +42,30 @@ float clamp01(float v) noexcept
 float dbToLin(float db) noexcept
 {
     return static_cast<float>(std::pow(10.0, static_cast<double>(db * 0.05f)));
+}
+
+bool hasNonFinite(const float* l, const float* r, int n) noexcept
+{
+    std::uint32_t acc = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        std::uint32_t bl, br;
+        std::memcpy(&bl, l + i, sizeof(bl));
+        std::memcpy(&br, r + i, sizeof(br));
+        acc |= ((bl & 0x7FFFFFFFu) + 0x00800000u) | ((br & 0x7FFFFFFFu) + 0x00800000u);
+    }
+    return (acc & 0x80000000u) != 0;
+}
+
+void scrubNonFinite(float* buf, int n) noexcept
+{
+    for (int i = 0; i < n; ++i)
+    {
+        std::uint32_t b;
+        std::memcpy(&b, buf + i, sizeof(b));
+        if ((((b & 0x7FFFFFFFu) + 0x00800000u) & 0x80000000u) != 0)
+            buf[i] = 0.0f;
+    }
 }
 
 float shapeScalar(float x, int curve) noexcept
@@ -74,6 +100,8 @@ float shapeScalar(float x, int curve) noexcept
     }
     case 3: // WAVEFOLD: triangle fold + smooth cubic shaping
     {
+        if (! std::isfinite(x))
+            return 0.0f;
         const float xc = x < -64.0f ? -64.0f : (x > 64.0f ? 64.0f : x);
         const float t = xc * 0.25f + 0.25f;
         const int ti = static_cast<int>(t);
@@ -120,13 +148,16 @@ base::simd::F32x4 shapeVec(base::simd::F32x4 x, int curve) noexcept
     {
         const F32x4 one = F32x4::splat(1.0f);
         const F32x4 zero = F32x4::zero();
-        const F32x4 xc = clamp(x, F32x4::splat(-64.0f), F32x4::splat(64.0f));
+        const M32x4 finite = lessEqual(abs(x), F32x4::splat(std::numeric_limits<float>::max()));
+        const F32x4 xf = select(finite, x, zero);
+        const F32x4 xc = clamp(xf, F32x4::splat(-64.0f), F32x4::splat(64.0f));
         const F32x4 t = xc * 0.25f + F32x4::splat(0.25f);
         const F32x4 fi = toFloat(truncToInt(t));
         const F32x4 fl = fi - select(lessThan(t, fi), one, zero);
         const F32x4 frac = t - fl;
         const F32x4 tri = one - abs(frac - F32x4::splat(0.5f)) * 4.0f;
-        return tri * (F32x4::splat(1.5f) - (tri * tri) * 0.5f);
+        const F32x4 y = tri * (F32x4::splat(1.5f) - (tri * tri) * 0.5f);
+        return select(finite, y, zero);
     }
     default:
         return clamp(x, F32x4::splat(-1.0f), F32x4::splat(1.0f));
@@ -136,6 +167,8 @@ base::simd::F32x4 shapeVec(base::simd::F32x4 x, int curve) noexcept
 
 void Saturator::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     dcHpf_.prepare(sampleRate);
     dcHpf_.setCutoff(10.0f);
@@ -228,6 +261,13 @@ template <bool Vec> void Saturator::run(float* left, float* right) noexcept
 
     if (p_[1] != lastTone_ || p_[4] != lastLowCut_)
         updateFilters();
+
+    if (hasNonFinite(left, right, n)) [[unlikely]]
+    {
+        scrubNonFinite(left, n);
+        scrubNonFinite(right, n);
+        lowCutHpf_.zero();
+    }
 
     lowCutHpf_.process(dsp::Svf::Mode::HighPass, left, right, n);
 
@@ -364,6 +404,15 @@ template <bool Vec> void Saturator::run(float* left, float* right) noexcept
         }
     }
 
+    if (hasNonFinite(left, right, n)) [[unlikely]]
+    {
+        scrubNonFinite(left, n);
+        scrubNonFinite(right, n);
+        dcHpf_.zero();
+        tiltSplit_.zero();
+        zeroHistory();
+    }
+
     dcHpf_.process(left, right, n);
 
     if (toneLowG_ != 1.0f || toneHighG_ != 1.0f)
@@ -373,6 +422,12 @@ template <bool Vec> void Saturator::run(float* left, float* right) noexcept
         std::memcpy(lpL, left, sizeof(lpL));
         std::memcpy(lpR, right, sizeof(lpR));
         tiltSplit_.lowPass(lpL, lpR, n);
+        if (hasNonFinite(lpL, lpR, n)) [[unlikely]]
+        {
+            scrubNonFinite(lpL, n);
+            scrubNonFinite(lpR, n);
+            tiltSplit_.zero();
+        }
         const float gl = toneLowG_;
         const float gh = toneHighG_;
         for (int i = 0; i < n; ++i)

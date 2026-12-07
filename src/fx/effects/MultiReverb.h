@@ -191,6 +191,7 @@ private:
 
     void clearState() noexcept;
     void beginCrossfade(int newAlgo) noexcept;
+    void updateQuietNeeded() noexcept;
     void updatePreDelay(bool snap) noexcept;
 
     double fs_ = 44100.0;

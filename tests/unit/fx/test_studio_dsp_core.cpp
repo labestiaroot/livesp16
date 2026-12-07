@@ -16,6 +16,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <string_view>
 #include <vector>
 
 using namespace fx;
@@ -735,14 +737,15 @@ TEST_CASE("fx.studio.saturator: 5 curves, harmonics, 1X/2X, vector/scalar bit-ex
         CHECK(goertzelMag(biased.l, 2.0 * fFund, fs, tail) > 0.02 * goertzelMag(biased.l, fFund, fs, tail));
         sat.setParam(3, 0.5f);
 
-        // 1X vs 2X oversampling on 8 kHz driven sine
+        // 1X vs 2X oversampling on 8 kHz driven sine + 2X FIR latency (BUG-15)
         const auto s8k = makeSine(frames, 8000.0, fs, 0.6f);
         sat.setOption(Saturator::kOptCurve, 4); // Digital
         sat.setOption(Saturator::kOptOversampling, 0);
+        CHECK(sat.latencySamples() == 0);
         sat.reset();
         const auto os1x = runStereo(sat, s8k, s8k, fs);
         sat.setOption(Saturator::kOptOversampling, 1);
-        CHECK(sat.latencySamples() == 0);
+        CHECK(sat.latencySamples() == 7);
         sat.reset();
         const auto os2x = runStereo(sat, s8k, s8k, fs);
         CHECK(allFinite(os2x));
@@ -904,5 +907,306 @@ TEST_CASE("fx.studio.limiter: brickwall ceiling, exact 2 ms impulse delay, stere
         CHECK(allFinite(mSoft));
         CHECK(peakAbs(mSoft.l, expectedDelay) <= static_cast<float>(ceilLin) + 1e-5f);
         CHECK(std::memcmp(mTrans.l.data(), mSoft.l.data(), mTrans.l.size() * sizeof(float)) != 0);
+    }
+}
+
+TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampleRate prepare guards",
+          "[fx][studio][fuzz]")
+{
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    const float pinf = std::numeric_limits<float>::infinity();
+    const float ninf = -std::numeric_limits<float>::infinity();
+
+    // BUG-01: Raw Saturator in WAVEFOLD (kOptCurve = 3) with NaN / +/-Inf / huge values in 1X & 2X,
+    // followed by clean finite sine audio -> finite output, vector/scalar parity, and clean recovery.
+    for (int os : {0, 1})
+    {
+        INFO("Saturator WAVEFOLD os=" << os);
+        Saturator sVec, sSca;
+        sVec.prepare(48000.0, N);
+        sSca.prepare(48000.0, N);
+
+        for (Saturator* s : {&sVec, &sSca})
+        {
+            s->setOption(Saturator::kOptCurve, 3); // WAVEFOLD
+            s->setOption(Saturator::kOptOversampling, os);
+            s->setParam(0, 0.7f); // drive
+            s->setParam(1, 0.5f); // tone
+            s->setParam(2, 0.8f); // outTrim
+            s->setParam(3, 0.5f); // bias
+            s->setParam(4, 0.2f); // lowCut
+            s->reset();
+        }
+        CHECK(sVec.latencySamples() == (os != 0 ? 7 : 0));
+
+        alignas(16) float vL[N], vR[N], cL[N], cR[N];
+        for (int i = 0; i < N; ++i)
+        {
+            const float bad = (i % 3 == 0) ? qnan : ((i % 3 == 1) ? pinf : ninf);
+            vL[i] = cL[i] = bad;
+            vR[i] = cR[i] = -bad;
+        }
+
+        const auto ctx = fxtest::context(48000.0);
+        bool badBlockFinite = true;
+        bool recoveryFinite = true;
+        float recoveryPeak = 0.0f;
+        bool vectorScalarMatch = true;
+        bool lowCutOverflowFinite = true;
+        bool lowCutOverflowParity = true;
+        bool lowCutRecoveryFinite = true;
+        bool lowCutRecoveryParity = true;
+        float lowCutRecoveryPeak = 0.0f;
+        const auto clean = makeSine(8 * N, 1000.0, 48000.0, 0.5f);
+        {
+            base::rt::ScopedRealtimeThread rt;
+            sVec.processVector(vL, vR, ctx);
+            sSca.processScalar(cL, cR, ctx);
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) || ! std::isfinite(cR[i]))
+                    badBlockFinite = false;
+            }
+
+            for (int b = 0; b < 8; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.processVector(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        recoveryFinite = false;
+                    if (b >= 2)
+                        recoveryPeak = std::max({recoveryPeak, std::abs(vL[i]), std::abs(vR[i])});
+                    if (vL[i] != cL[i] || vR[i] != cR[i])
+                        vectorScalarMatch = false;
+                }
+            }
+
+            // Huge finite extremes (+/-1e20f) must also remain finite and bit-exact without UB
+            for (int i = 0; i < N; ++i)
+            {
+                const float huge = (i & 1) ? 1.0e20f : -1.0e20f;
+                vL[i] = cL[i] = huge;
+                vR[i] = cR[i] = -huge;
+            }
+            sVec.processVector(vL, vR, ctx);
+            sSca.processScalar(cL, cR, ctx);
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || vL[i] != cL[i] || vR[i] != cR[i])
+                    badBlockFinite = false;
+            }
+
+            // Extreme finite inputs (+/-1e38f) with max drive (+36 dB): x * drive overflows to +/-Inf
+            // inside processShaperBlock in both 1X and 2X; output must remain finite, bit-exact, and recover cleanly.
+            sVec.setParam(0, 1.0f);
+            sSca.setParam(0, 1.0f);
+            for (int i = 0; i < N; ++i)
+            {
+                const float extreme = (i < N / 2) ? 1.0e38f : -1.0e38f;
+                vL[i] = cL[i] = extreme;
+                vR[i] = cR[i] = -extreme;
+            }
+            sVec.processVector(vL, vR, ctx);
+            sSca.processScalar(cL, cR, ctx);
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                    ! std::isfinite(cR[i]) || vL[i] != cL[i] || vR[i] != cR[i])
+                    badBlockFinite = false;
+            }
+
+            sVec.setParam(0, 0.7f);
+            sSca.setParam(0, 0.7f);
+            // Immediate clean blocks without reset(): remain finite and bit-exact while SVF transient decays
+            for (int b = 0; b < 4; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.processVector(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        recoveryFinite = false;
+                    if (vL[i] != cL[i] || vR[i] != cR[i])
+                        vectorScalarMatch = false;
+                }
+            }
+
+            // After reset(), clean sine output recovers full amplitude with vector/scalar parity
+            sVec.reset();
+            sSca.reset();
+            float postOverflowPeak = 0.0f;
+            for (int b = 0; b < 8; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.processVector(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        recoveryFinite = false;
+                    if (b >= 2)
+                        postOverflowPeak = std::max({postOverflowPeak, std::abs(vL[i]), std::abs(vR[i])});
+                    if (vL[i] != cL[i] || vR[i] != cR[i])
+                        vectorScalarMatch = false;
+                }
+            }
+            recoveryPeak = std::min(recoveryPeak, postOverflowPeak);
+
+            // M2b-probe: p_[0]=1.0f (max drive), p_[3]=0.8f (non-zero bias so dcBuf[i] != 0),
+            // p_[4]=1.0f (250 Hz lowCut), p_[5]=1.0f. Feed 2 consecutive blocks of constant +3.0e38f
+            // so lowCutHpf_ overflows internally after Saturator::run()'s input scrub, sending NaN
+            // into processShaperBlock in both 1X and 2X across process() and processScalar().
+            for (Saturator* s : {&sVec, &sSca})
+            {
+                s->setParam(0, 1.0f);
+                s->setParam(3, 0.8f);
+                s->setParam(4, 1.0f);
+                s->setParam(5, 1.0f);
+                s->reset();
+            }
+            for (int b = 0; b < 2; ++b)
+            {
+                std::fill(std::begin(vL), std::end(vL), 3.0e38f);
+                std::fill(std::begin(vR), std::end(vR), 3.0e38f);
+                std::fill(std::begin(cL), std::end(cL), 3.0e38f);
+                std::fill(std::begin(cR), std::end(cR), 3.0e38f);
+                sVec.process(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        lowCutOverflowFinite = false;
+                    if (! (std::fabs(vL[i] - cL[i]) < 1e-6f) || ! (std::fabs(vR[i] - cR[i]) < 1e-6f))
+                        lowCutOverflowParity = false;
+                }
+            }
+            // Immediate clean blocks without reset(): remain finite with vector/scalar parity
+            for (int b = 0; b < 4; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.process(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        lowCutRecoveryFinite = false;
+                    if (! (std::fabs(vL[i] - cL[i]) < 1e-6f) || ! (std::fabs(vR[i] - cR[i]) < 1e-6f))
+                        lowCutRecoveryParity = false;
+                }
+            }
+            // After reset(), clean sine output recovers finite audio with vector/scalar parity
+            sVec.reset();
+            sSca.reset();
+            for (int b = 0; b < 8; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.process(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        lowCutRecoveryFinite = false;
+                    if (b >= 2)
+                        lowCutRecoveryPeak = std::max({lowCutRecoveryPeak, std::abs(vL[i]), std::abs(vR[i])});
+                    if (! (std::fabs(vL[i] - cL[i]) < 1e-6f) || ! (std::fabs(vR[i] - cR[i]) < 1e-6f))
+                        lowCutRecoveryParity = false;
+                }
+            }
+        }
+#if APP_RT_CHECKS
+        CHECK(base::rt::violationCount() == 0);
+#endif
+        CHECK(badBlockFinite);
+        CHECK(recoveryFinite);
+        CHECK(vectorScalarMatch);
+        CHECK(recoveryPeak > 0.05f);
+        CHECK(lowCutOverflowFinite);
+        CHECK(lowCutOverflowParity);
+        CHECK(lowCutRecoveryFinite);
+        CHECK(lowCutRecoveryParity);
+        CHECK(lowCutRecoveryPeak > 0.05f);
+    }
+
+    // BUG-14: prepare(edge sampleRates) on all 5 C3 effects -> subsequent process() outputs finite audio
+    const double edgeRates[] = {0.0, -48000.0, static_cast<double>(qnan), static_cast<double>(pinf),
+                                static_cast<double>(ninf), 1.0e9};
+    const auto runEdgeGuard = [](EffectBase& e, const char* name, double badFs)
+    {
+        INFO("effect=" << name << " badFs=" << badFs);
+        const bool isStudioComp = std::string_view(name) == "StudioComp";
+        e.prepare(badFs, N);
+        for (int k = 0; k < 6; ++k)
+            e.setParam(k, 0.5f); // p_[0] = 0.5f => -24 dB threshold on StudioComp
+        if (isStudioComp)
+            e.setOption(StudioComp::kOptLookAhead, 1);
+        e.reset();
+        if (isStudioComp)
+            CHECK(e.latencySamples() == static_cast<int>(std::lround(0.002 * 44100.0)));
+
+        const auto sine = makeSine(4 * N, 1000.0, 44100.0, isStudioComp ? 0.9f : 0.5f);
+        const auto ctx = fxtest::context(44100.0);
+        alignas(16) float l[N], r[N];
+        bool ok = true;
+        float peak = 0.0f;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            for (int b = 0; b < 4; ++b)
+            {
+                std::memcpy(l, sine.data() + b * N, sizeof(l));
+                std::memcpy(r, sine.data() + b * N, sizeof(r));
+                e.process(l, r, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                        ok = false;
+                    peak = std::max({peak, std::abs(l[i]), std::abs(r[i])});
+                }
+            }
+        }
+        CHECK(ok);
+        CHECK(peak > 1e-4f);
+        if (isStudioComp)
+            CHECK(e.telemetry(StudioComp::kTelGainReduction) > 0.05f);
+        for (int t = 0; t <= 4; ++t)
+            CHECK(std::isfinite(e.telemetry(t)));
+    };
+
+    for (double badFs : edgeRates)
+    {
+        AutoFilter af;
+        StudioEq eq;
+        StudioComp comp;
+        Saturator sat;
+        MasterLimiter lim;
+        runEdgeGuard(af, "AutoFilter", badFs);
+        runEdgeGuard(eq, "StudioEq", badFs);
+        runEdgeGuard(comp, "StudioComp", badFs);
+        runEdgeGuard(sat, "Saturator", badFs);
+        runEdgeGuard(lim, "MasterLimiter", badFs);
     }
 }

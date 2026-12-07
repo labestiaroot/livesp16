@@ -60,6 +60,8 @@ void MasterLimiter::Deque::reset() noexcept
 
 float MasterLimiter::Deque::pushAndMax(float v, std::uint16_t sampleIdx, std::uint16_t winLen) noexcept
 {
+    if (! std::isfinite(v))
+        v = 0.0f;
     while (count > 0)
     {
         const int prev = (tail - 1 + cap) % cap;
@@ -86,6 +88,8 @@ float MasterLimiter::Deque::pushAndMax(float v, std::uint16_t sampleIdx, std::ui
 
 void MasterLimiter::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     delaySamples_ = std::max(1, static_cast<int>(std::lround(0.002 * sampleRate)));
     laLen_ = delaySamples_ + 1;
@@ -221,6 +225,10 @@ void MasterLimiter::process(float* left, float* right, const ProcessContext&) no
         gIn = gIn + gStep;
         float xL = left[i] * gIn;
         float xR = right[i] * gIn;
+        if (! std::isfinite(xL)) [[unlikely]]
+            xL = 0.0f;
+        if (! std::isfinite(xR)) [[unlikely]]
+            xR = 0.0f;
 
         if (softAmt > 0.0f)
         {
@@ -284,10 +292,20 @@ void MasterLimiter::process(float* left, float* right, const ProcessContext&) no
 
         const float sq = 0.5f * (yL * yL + yR * yR);
         rmsSq = rmsA * rmsSq + rmsB * sq;
-        if (rmsSq < 1e-24f)
+        if (! (rmsSq >= 1e-24f))
             rmsSq = 0.0f;
     }
 
+    if (! std::isfinite(eL) || eL < 0.0f)
+        eL = 1.0f;
+    if (! std::isfinite(eR) || eR < 0.0f)
+        eR = 1.0f;
+    if (! std::isfinite(rmsSq) || rmsSq < 1e-24f)
+        rmsSq = 0.0f;
+    if (! std::isfinite(grAct))
+        grAct = 0.0f;
+    if (! std::isfinite(blockMinGain))
+        blockMinGain = 1.0f;
     gainCur_ = gainTarget_;
     envL_ = eL;
     envR_ = eR;

@@ -31,7 +31,7 @@ double clampFc(double fc, double fs) noexcept
 
 float flushDenormal(float v) noexcept
 {
-    return dsp::absf(v) < 1e-24f ? 0.0f : v;
+    return (std::isfinite(v) && dsp::absf(v) >= 1e-24f) ? v : 0.0f;
 }
 } // namespace
 
@@ -128,6 +128,8 @@ void StudioEq::TptStage::processStereo(float* l, float* r, int n) noexcept
 
 void StudioEq::prepare(double sampleRate, int)
 {
+    if (! std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0)
+        sampleRate = 44100.0;
     fs_ = sampleRate;
     clear();
 }

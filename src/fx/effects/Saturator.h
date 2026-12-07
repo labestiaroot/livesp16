@@ -26,7 +26,7 @@ public:
     void process(float* left, float* right, const ProcessContext& ctx) noexcept override;
     void processScalar(float* left, float* right, const ProcessContext& ctx) noexcept;
     void processVector(float* left, float* right, const ProcessContext& ctx) noexcept;
-    int latencySamples() const noexcept override { return 0; }
+    int latencySamples() const noexcept override { return oversample_ != 0 ? kEvenTaps - 1 : 0; }
 
 private:
     template <bool Vec> void run(float* left, float* right) noexcept;

@@ -698,9 +698,7 @@ void MultiReverb::Bank::process(const float* inL, const float* inR, float* outL,
         erSumR[k] = 0.0f;
     }
 
-    // Early reflections tap bank
-    erL.write(xl, kN);
-    erR.write(xr, kN);
+    // Early reflections tap bank (read before write so erTapAge[t] >= kN is measured prior to this block's writes)
     for (int t = 0; t < kErTaps; ++t)
     {
         erL.readInt(erTapAge[t], tapBuf, kN);
@@ -713,6 +711,8 @@ void MultiReverb::Bank::process(const float* inL, const float* inR, float* outL,
         for (int k = 0; k < kN; ++k)
             erSumR[k] += tapBuf[k] * gr;
     }
+    erL.write(xl, kN);
+    erR.write(xr, kN);
 
     // Input bandwidth filter (per-algo HPF/LPF)
     {
@@ -916,14 +916,14 @@ void MultiReverb::clearState() noexcept
 
 void MultiReverb::reset() noexcept
 {
-    lastPreDelay_ = -1.0f;
-    updatePreDelay(true);
     activeBank_ = 0;
     activeAlgo_ = targetAlgo_;
     xfadePos_ = kCrossfadeFrames;
     clearState();
     bank_[0].configure(activeAlgo_, fs_, spm_, p_, true);
     bank_[1].configure(activeAlgo_, fs_, spm_, p_, true);
+    lastPreDelay_ = -1.0f;
+    updatePreDelay(true);
 }
 
 void MultiReverb::setParam(int index, float value01) noexcept
@@ -942,6 +942,20 @@ void MultiReverb::setOption(int which, int value) noexcept
     {
         clearState();
     }
+}
+
+void MultiReverb::updateQuietNeeded() noexcept
+{
+    // Holdout blocks covering pre-delay + longest active line + diffusion
+    const Bank& bk = bank_[activeBank_];
+    float longest = 0.0f;
+    for (int i = 0; i < kLines; ++i)
+        if (bk.dTgt[i] > longest)
+            longest = bk.dTgt[i];
+    const float span = pdTgt_ + longest + 24.0f * spm_;
+    const int needed = static_cast<int>(span / static_cast<float>(kN)) + 2;
+    constexpr int kMinHoldoutBlocks = 16; // minimum quiet holdout window in audio blocks (independent of track count)
+    quietNeeded_ = needed < kMinHoldoutBlocks ? kMinHoldoutBlocks : needed;
 }
 
 void MultiReverb::updatePreDelay(bool snap) noexcept
@@ -964,16 +978,7 @@ void MultiReverb::updatePreDelay(bool snap) noexcept
             pdCur_ = pdStart_ = pdTgt_;
     }
 
-    // Holdout blocks covering pre-delay + longest active line + diffusion
-    const Bank& bk = bank_[activeBank_];
-    float longest = 0.0f;
-    for (int i = 0; i < kLines; ++i)
-        if (bk.dTgt[i] > longest)
-            longest = bk.dTgt[i];
-    const float span = pdTgt_ + longest + 24.0f * spm_;
-    const int needed = static_cast<int>(span / static_cast<float>(kN)) + 2;
-    constexpr int kMinHoldoutBlocks = 16; // minimum quiet holdout window in audio blocks (independent of track count)
-    quietNeeded_ = needed < kMinHoldoutBlocks ? kMinHoldoutBlocks : needed;
+    updateQuietNeeded();
 }
 
 void MultiReverb::beginCrossfade(int newAlgo) noexcept
@@ -984,6 +989,7 @@ void MultiReverb::beginCrossfade(int newAlgo) noexcept
     activeBank_ = nextBank;
     activeAlgo_ = newAlgo;
     xfadePos_ = 0;
+    updateQuietNeeded();
 }
 
 void MultiReverb::process(float* left, float* right, const ProcessContext&) noexcept
@@ -1005,6 +1011,7 @@ void MultiReverb::process(float* left, float* right, const ProcessContext&) noex
         {
             activeAlgo_ = targetAlgo_;
             bank_[activeBank_].configure(activeAlgo_, fs_, spm_, p_, true);
+            updateQuietNeeded();
         }
         else
         {
@@ -1030,9 +1037,9 @@ void MultiReverb::process(float* left, float* right, const ProcessContext&) noex
         if (sleeping_)
         {
             sleeping_ = false;
+            bank_[activeBank_].configure(activeAlgo_, fs_, spm_, p_, true);
             lastPreDelay_ = -1.0f;
             updatePreDelay(true);
-            bank_[activeBank_].configure(activeAlgo_, fs_, spm_, p_, true);
         }
     }
 

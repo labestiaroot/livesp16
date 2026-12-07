@@ -1,9 +1,15 @@
 // FxShell — see FxShell.h. The comments name the reference slots of research docs/effects/effectbase.md and the
 // functions of the MIT model tools/fx/effectbase.py that each block mirrors.
 #include "base/Limits.h"
+#include "base/simd/F32x4.h"
 #include "fx/FxShell.h"
 
 #include "dsp/Vec.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 
 namespace fx
 {
@@ -76,6 +82,97 @@ void fillConst(float* g, float v, int n) noexcept
 {
     for (int i = 0; i < n; ++i)
         g[i] = v;
+}
+
+constexpr std::int32_t kMaxFiniteBits = 0x7F7FFFFF;
+
+constexpr bool isNonFiniteBits(std::uint32_t b) noexcept
+{
+    return (b & 0x7FFFFFFFu) > static_cast<std::uint32_t>(kMaxFiniteBits);
+}
+
+APP_ALWAYS_INLINE base::simd::M32x4 nonFiniteMask(base::simd::F32x4 v, base::simd::I32x4 maxFiniteBits) noexcept
+{
+    return greaterThan(bitsOf(abs(v)), maxFiniteBits);
+}
+
+// Fused SIMD scan (and optional copy) for non-finite samples across stereo buffers; avoids scalar store-forwarding stalls.
+template <bool Copy>
+bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, int n) noexcept
+{
+    using base::simd::F32x4;
+    using base::simd::I32x4;
+    using base::simd::M32x4;
+    const auto maxFiniteBits = I32x4::splat(kMaxFiniteBits);
+    M32x4 bad0{};
+    M32x4 bad1{};
+    int i = 0;
+#if defined(__GNUC__) && ! defined(__clang__)
+ #pragma GCC unroll 2
+#endif
+    for (; i + 8 <= n; i += 8)
+    {
+        const auto vl0 = F32x4::load(left + i);
+        const auto vl1 = F32x4::load(left + i + 4);
+        const auto vr0 = F32x4::load(right + i);
+        const auto vr1 = F32x4::load(right + i + 4);
+        if constexpr (Copy)
+        {
+            vl0.store(cl + i);
+            vl1.store(cl + i + 4);
+            vr0.store(cr + i);
+            vr1.store(cr + i + 4);
+        }
+        bad0 = bad0 | nonFiniteMask(vl0, maxFiniteBits) | nonFiniteMask(vr0, maxFiniteBits);
+        bad1 = bad1 | nonFiniteMask(vl1, maxFiniteBits) | nonFiniteMask(vr1, maxFiniteBits);
+    }
+    for (; i + 4 <= n; i += 4)
+    {
+        const auto vl = F32x4::load(left + i);
+        const auto vr = F32x4::load(right + i);
+        if constexpr (Copy)
+        {
+            vl.store(cl + i);
+            vr.store(cr + i);
+        }
+        bad0 = bad0 | nonFiniteMask(vl, maxFiniteBits) | nonFiniteMask(vr, maxFiniteBits);
+    }
+    bool tailBad = false;
+    for (; i < n; ++i)
+    {
+        const float fl = left[i];
+        const float fr = right[i];
+        if constexpr (Copy)
+        {
+            cl[i] = fl;
+            cr[i] = fr;
+        }
+        std::uint32_t bl, br;
+        std::memcpy(&bl, &fl, sizeof(bl));
+        std::memcpy(&br, &fr, sizeof(br));
+        tailBad |= isNonFiniteBits(bl) || isNonFiniteBits(br);
+    }
+    return tailBad || base::simd::any(bad0 | bad1);
+}
+
+bool copyAndCheckNonFinite(float* cl, const float* left, float* cr, const float* right, int n) noexcept
+{
+    return scanNonFinite<true>(cl, left, cr, right, n);
+}
+
+bool hasNonFinite(const float* l, const float* r, int n) noexcept
+{
+    return scanNonFinite<false>(nullptr, l, nullptr, r, n);
+}
+
+void muteAndResetBlock(float* cl, float* cr, float* left, float* right, EffectBase* effect, dsp::Hpf1& hpf) noexcept
+{
+    std::fill_n(cl, base::kBlockFrames, 0.0f);
+    std::fill_n(cr, base::kBlockFrames, 0.0f);
+    std::fill_n(left, base::kBlockFrames, 0.0f);
+    std::fill_n(right, base::kBlockFrames, 0.0f);
+    effect->reset();
+    hpf.zero();
 }
 } // namespace
 
@@ -309,6 +406,10 @@ void FxShell::updateMix() noexcept // slot 26
     {
         dry_ = effect_->telemetry(kTelemetryDry);
         wet_ = effect_->telemetry(kTelemetryWet);
+        if (! std::isfinite(dry_)) [[unlikely]]
+            dry_ = 1.0f;
+        if (! std::isfinite(wet_)) [[unlikely]]
+            wet_ = 0.0f;
     }
 }
 
@@ -485,15 +586,17 @@ bool FxShell::process(float* left, float* right, const ProcessContext& ctx) noex
             n = c;
         }
     }
-    dsp::vec::copy(cl_, left, base::kBlockFrames);
-    dsp::vec::copy(cr_, right, base::kBlockFrames);
+    if (copyAndCheckNonFinite(cl_, left, cr_, right, base::kBlockFrames)) [[unlikely]]
+        muteAndResetBlock(cl_, cr_, left, right, effect_, hpf_);
     gate_.in.apply(cl_ + i0, cr_ + i0, n); // input fade 0x1074c4 (a no-op at gain 1 in mode 0)
     effect_->process(cl_, cr_, ctx);       // slot 25: 64 frames, wet only
+    if (hasNonFinite(cl_, cr_, base::kBlockFrames)) [[unlikely]]
+        muteAndResetBlock(cl_, cr_, left, right, effect_, hpf_);
     if (law_ == nullptr)
         updateMix(); // EffectDefined: the reference copies the effect's dry/wet every block
     post(cl_ + i0, cr_ + i0, n);
-    gate_.c0 = dry_;
-    gate_.c4 = wet_;
+    gate_.c0 = std::isfinite(dry_) ? dry_ : 1.0f;
+    gate_.c4 = std::isfinite(wet_) ? wet_ : 0.0f;
     gate_.mix(left + i0, right + i0, cl_ + i0, cr_ + i0, n);
     return true;
 }

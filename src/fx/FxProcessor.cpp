@@ -332,9 +332,15 @@ void FxProcessor::updateIdle() noexcept
 int FxProcessor::tailHoldoutBlocks() const noexcept
 {
     constexpr int kOpenHoldoutBlocks = 16; // lint-ok: holdout blocks
-    if (valid(cur_) &&
-        types_[static_cast<std::size_t>(cur_)]->shell.gateMode == static_cast<std::uint8_t>(GateMode::InputFade))
-        return std::max(kOpenHoldoutBlocks, static_cast<int>(2.5 * fs_ / base::kBlockFrames + 0.5));
+    if (valid(cur_))
+    {
+        const auto* desc = types_[static_cast<std::size_t>(cur_)];
+        if (desc != nullptr && desc->shell.gateMode == static_cast<std::uint8_t>(GateMode::InputFade))
+        {
+            const double holdSeconds = (desc->id == "delayBus") ? 4.5 : 2.5;
+            return std::max(kOpenHoldoutBlocks, static_cast<int>(holdSeconds * fs_ / base::kBlockFrames + 0.5));
+        }
+    }
     return kOpenHoldoutBlocks;
 }
 
