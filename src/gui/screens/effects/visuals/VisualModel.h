@@ -64,6 +64,11 @@ struct VisualModel
     // feedback −1 … +1 (negative = inverted phase), AGE 0 … 1, and live: the A/D LIMIT activity 0 … 1
     float pitchRatio = 1.4983071f, pitchDelayMs = 0, pitchFeedback = 0, pitchAge = 0.35f, limit = 0;
     int pitchSemis = 7, pitchCents = 0;
+
+    // Live FFT spectrum overlay for eqCurve (32 log-spaced bins normalized 0..1).
+    static constexpr int kSpectrumBins = 32;
+    bool spectrumValid = false;
+    std::array<float, kSpectrumBins> spectrum {};
 };
 
 // What a VisualAdapter gets (v1 EffectVisualInputs): the six knob positions (normalised 0–1 of the bound column, the
@@ -79,6 +84,9 @@ struct VisualInputs
     // Live (FxLiveView; all 0 when the slot is not metered).
     std::array<float, 2> in {}, out {}, telemetry {};
     double lastTriggerMs = -1e9;
+    static constexpr int kSpectrumBins = VisualModel::kSpectrumBins;
+    bool spectrumValid = false;
+    std::array<float, kSpectrumBins> spectrum {};
 };
 using VisualAdapter = void (*)(const VisualInputs&, VisualModel& out) noexcept; // 0–1 → units, per kind
 

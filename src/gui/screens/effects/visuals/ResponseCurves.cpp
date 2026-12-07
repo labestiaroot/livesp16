@@ -104,6 +104,27 @@ public:
         const auto& p = ctx.palette;
         zoneBox(dl, p, zone_);
         freqGrid(dl, p, x0(), x1(), zone_.y, zone_.bottom());
+        if (model_.spectrumValid)
+        {
+            const float sx0 = x0();
+            const float sw = x1() - sx0;
+            const float top = zone_.y + 4.0f;
+            const float bot = zone_.bottom() - 4.0f;
+            const float availH = bot - top;
+            const float binW = sw / static_cast<float>(VisualModel::kSpectrumBins);
+            const float barW = std::max(2.0f, binW - 2.0f);
+            const std::uint32_t barCol = ink(model_, p, 0.22f);
+            for (int i = 0; i < VisualModel::kSpectrumBins; ++i)
+            {
+                const float mag = std::clamp(model_.spectrum[static_cast<std::size_t>(i)], 0.0f, 1.0f);
+                const float bh = mag * availH;
+                if (bh >= 1.0f)
+                {
+                    const float bx = sx0 + static_cast<float>(i) * binW + 1.0f;
+                    dl.fill({bx, bot - bh, barW, bh}, barCol, 1);
+                }
+            }
+        }
         hline(dl, x0(), x1(), zeroY(), p.borderStrong);
         dl.text(x0() - 4, zeroY(), Align::Right, TextStyleId::Caption, p.text3, "0");
         curve_.emit(dl, ink(model_, p), ink(model_, p, 0.12f));
@@ -117,6 +138,7 @@ public:
             dl.text(hx, hy + 1, Align::Centre, TextStyleId::Caption, p.text1, numbers[b]);
         }
     }
+    bool dirty(double) const override { return model_.spectrumValid; }
 
 private:
     bool built_ = false;

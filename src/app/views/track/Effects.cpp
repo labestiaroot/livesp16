@@ -30,7 +30,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 namespace app::track
@@ -70,6 +72,145 @@ struct EffectsPart
     int activeRack = -1; // -1 = follow sh.scene()
     int activeBus = 0;
     int activeUnit = 0;
+
+    static constexpr std::size_t kSpectrumWindow = 256;
+    static constexpr int kSpectrumBins = gui::screens::FxLiveView::kSpectrumBins;
+    static constexpr float kSpectrumMinHz = 40.0f;
+    static constexpr float kSpectrumMaxHz = 18000.0f;
+    static constexpr float kSpectrumFloorDb = -72.0f;
+    static constexpr float kSpectrumDecay = 0.72f;
+    static constexpr float kSpectrumAttack = 0.75f;
+    static constexpr float kSpectrumSilenceEps = 1e-4f;
+
+    std::array<float, kSpectrumWindow> spectrumRing {};
+    std::array<float, kSpectrumWindow> hannWindow {};
+    std::array<float, kSpectrumBins> goertzelCosW {};
+    std::array<float, kSpectrumBins> goertzelCoeff {};
+    std::array<float, kSpectrumBins> smoothedSpectrum {};
+    std::size_t spectrumWrite = 0;
+    double spectrumSampleRate = 0.0;
+    int lastSpectrumSlot = -1;
+
+    void resetSpectrum() noexcept
+    {
+        spectrumRing.fill(0.0f);
+        smoothedSpectrum.fill(0.0f);
+        spectrumWrite = 0;
+    }
+
+    void ensureSpectrumPrepared(double sr) noexcept
+    {
+        if (sr <= 0.0)
+            sr = base::kEngineRate;
+        if (spectrumSampleRate == sr)
+            return;
+        spectrumSampleRate = sr;
+        for (std::size_t n = 0; n < kSpectrumWindow; ++n)
+        {
+            const double phase = 2.0 * std::numbers::pi * static_cast<double>(n) / static_cast<double>(kSpectrumWindow);
+            hannWindow[n] = static_cast<float>(0.5 * (1.0 - std::cos(phase)));
+        }
+        const double ratio = static_cast<double>(kSpectrumMaxHz) / static_cast<double>(kSpectrumMinHz);
+        for (int b = 0; b < kSpectrumBins; ++b)
+        {
+            const double t = static_cast<double>(b) / static_cast<double>(kSpectrumBins - 1);
+            const double freq = static_cast<double>(kSpectrumMinHz) * std::pow(ratio, t);
+            const double omega = 2.0 * std::numbers::pi * freq / sr;
+            const double cosW = std::cos(omega);
+            goertzelCosW[static_cast<std::size_t>(b)] = static_cast<float>(cosW);
+            goertzelCoeff[static_cast<std::size_t>(b)] = static_cast<float>(2.0 * cosW);
+        }
+    }
+
+    void updateSpectrum() noexcept
+    {
+        if (sh.ctx.engine == nullptr)
+            return;
+        if (lastSpectrumSlot != metered)
+        {
+            resetSpectrum();
+            lastSpectrumSlot = metered;
+        }
+        auto& tap = sh.ctx.engine->engine().spectrumTap();
+        ensureSpectrumPrepared(sh.ctx.engine->engine().sampleRate());
+
+        engine::fxbank::SpectrumTap::Block blk {};
+        bool hasNewBlock = false;
+        while (tap.popBlock(blk))
+        {
+            hasNewBlock = true;
+            for (int i = 0; i < base::kBlockFrames; ++i)
+            {
+                spectrumRing[spectrumWrite] = blk[static_cast<std::size_t>(i)];
+                spectrumWrite = (spectrumWrite + 1) & (kSpectrumWindow - 1);
+            }
+        }
+
+        if (hasNewBlock)
+        {
+            std::array<float, kSpectrumWindow> windowed {};
+            float maxAbs = 0.0f;
+            for (std::size_t n = 0; n < kSpectrumWindow; ++n)
+            {
+                const float s = spectrumRing[(spectrumWrite + n) & (kSpectrumWindow - 1)] * hannWindow[n];
+                windowed[n] = s;
+                maxAbs = std::max(maxAbs, std::abs(s));
+            }
+            if (maxAbs > 1e-7f)
+            {
+                constexpr float kInvScale = 4.0f / static_cast<float>(kSpectrumWindow);
+                for (int b = 0; b < kSpectrumBins; ++b)
+                {
+                    const auto bi = static_cast<std::size_t>(b);
+                    const float coeff = goertzelCoeff[bi];
+                    float s1 = 0.0f;
+                    float s2 = 0.0f;
+                    for (std::size_t n = 0; n < kSpectrumWindow; ++n)
+                    {
+                        const float s0 = windowed[n] + coeff * s1 - s2;
+                        s2 = s1;
+                        s1 = s0;
+                    }
+                    const float magSq = std::max(0.0f, s1 * s1 + s2 * s2 - coeff * s1 * s2);
+                    const float mag = std::sqrt(magSq) * kInvScale;
+                    const float prev = smoothedSpectrum[bi];
+                    smoothedSpectrum[bi] =
+                        (mag > prev) ? (prev + kSpectrumAttack * (mag - prev)) : std::max(mag, prev * kSpectrumDecay);
+                }
+            }
+            else
+            {
+                for (float& v : smoothedSpectrum)
+                    v *= kSpectrumDecay;
+            }
+        }
+        else
+        {
+            for (float& v : smoothedSpectrum)
+                v *= kSpectrumDecay;
+        }
+
+        float maxBin = 0.0f;
+        for (float v : smoothedSpectrum)
+            maxBin = std::max(maxBin, v);
+
+        if (maxBin <= kSpectrumSilenceEps)
+        {
+            smoothedSpectrum.fill(0.0f);
+            live.spectrum.fill(0.0f);
+            live.spectrumValid = false;
+            return;
+        }
+
+        for (int b = 0; b < kSpectrumBins; ++b)
+        {
+            const auto bi = static_cast<std::size_t>(b);
+            const float v = smoothedSpectrum[bi];
+            const float db = (v > 1e-5f) ? (20.0f * std::log10(v)) : kSpectrumFloorDb;
+            live.spectrum[bi] = std::clamp((db - kSpectrumFloorDb) / (-kSpectrumFloorDb), 0.0f, 1.0f);
+        }
+        live.spectrumValid = true;
+    }
 
     void toastError(const std::string& err)
     {
@@ -250,6 +391,8 @@ struct EffectsPart
             metered = -1;
             meteredPhysical = -1;
             meteredRack = 0;
+            lastSpectrumSlot = -1;
+            resetSpectrum();
             return true;
         }
 
@@ -334,6 +477,7 @@ struct EffectsPart
         live = {};
         if (sh.ctx.engine == nullptr || metered < 0)
             return nullptr;
+        live.afsActive = sh.project().settings.afs.enabled;
         const auto feed = sh.ctx.engine->feed();
         if (meteredNonFocused)
         {
@@ -345,15 +489,25 @@ struct EffectsPart
             live.out = {proc.outPeak(), proc.outPeak()};
             live.telemetry = {proc.telemetry(0), proc.telemetry(1)};
             live.triggerMask = feed.fx.triggerFlash;
+            updateSpectrum();
             return &live;
         }
         if (feed.fx.meteredSlot != metered)
+        {
+            // Drain pre-switch blocks so stale samples from the previous slot never bleed into the new slot.
+            engine::fxbank::SpectrumTap::Block discard {};
+            auto& tap = sh.ctx.engine->engine().spectrumTap();
+            while (tap.popBlock(discard))
+            {
+            }
             return &live; // the engine has not switched yet
+        }
         live.valid = true;
         live.in = {feed.fx.inPeak, feed.fx.inPeak};
         live.out = {feed.fx.outPeak, feed.fx.outPeak};
         live.telemetry = {feed.fx.telemetry[0], feed.fx.telemetry[1]};
         live.triggerMask = feed.fx.triggerFlash;
+        updateSpectrum();
         return &live;
     }
 
@@ -779,8 +933,45 @@ void registerEffects(UiRouter& r, Shared& sh)
                      domain::ChainAddress addr {};
                      if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
                          return false;
-                     return domain::moveDevice(part->sh.bus(), rack, addr.target, static_cast<int>(addr.busIndex), c.b,
-                                               c.c);
+                     if (! domain::moveDevice(part->sh.bus(), rack, addr.target, static_cast<int>(addr.busIndex), c.b,
+                                              c.c))
+                         return false;
+                     const int cap = domain::chainCapacity(addr.target);
+                     if (cap > 0)
+                         part->activeUnit = std::clamp(c.c, 0, cap - 1);
+                     return true;
+                 });
+    r.addCommand("device.setScope",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const int scopeInt = std::clamp(c.a, 0, 4);
+                     const auto scope = static_cast<gui::screens::DeviceScope>(scopeInt);
+                     const int rack = part->sh.scene();
+                     part->activeScope = scope;
+                     part->activeRack = rack;
+                     part->activeUnit = 0;
+                     switch (scope)
+                     {
+                     case gui::screens::DeviceScope::Track: part->activeBus = part->sh.track(); break;
+                     case gui::screens::DeviceScope::Scene: part->activeBus = rack; break;
+                     case gui::screens::DeviceScope::SendB: part->activeBus = 1; break;
+                     case gui::screens::DeviceScope::SendA:
+                     case gui::screens::DeviceScope::Master: part->activeBus = 0; break;
+                     }
+                     return true;
+                 });
+    r.addCommand("device.selectUnit",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : part->sh.scene();
+                     domain::ChainAddress addr {};
+                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
+                         return false;
+                     part->activeScope = static_cast<gui::screens::DeviceScope>(c.a);
+                     part->activeRack = rack;
+                     part->activeBus = static_cast<int>(addr.busIndex);
+                     part->activeUnit = static_cast<int>(addr.unitIndex);
+                     return true;
                  });
     r.addCommand("device.setSidechain", [part](const gui::UiCommand& c) { return part->setDeviceSidechain(c); });
     r.addCommand("device.stepUnit",

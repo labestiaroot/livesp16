@@ -26,6 +26,8 @@ void common(const VisualInputs& in, VisualModel& m) noexcept
     m.gainReduction = in.telemetry[0]; // Compressor::kTelGainReduction
     m.envelope = in.telemetry[0];      // Ducker::kTelEnvelope
     m.lastTriggerMs = in.lastTriggerMs;
+    m.spectrumValid = in.spectrumValid;
+    m.spectrum = in.spectrum;
 }
 
 // RATE · WIDTH · PHASE · DELAY · (FEEDBACK) · MIX
@@ -66,6 +68,19 @@ void filter(const VisualInputs& in, VisualModel& m) noexcept
     m.slopeDb = in.options[1] == 1 ? 24 : 12;
 }
 
+// CUTOFF · RESONANCE · DRIVE · ENV AMT · LFO RATE · MIX; options TOPOLOGY (LP12 HP12 BP12 NOTCH LADDER24), LFO, SYNC
+void autoFilter(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+    m.cutoffHz = expMap(in.knob01[0], 20, 20000);
+    m.resonance = 0.5f + in.knob01[1] * 9.5f;
+    m.filterGainDb = in.knob01[2] * 6.0f;
+    static constexpr std::uint8_t kFilterTypes[] = {0, 1, 2, 2, 0};
+    const int topo = in.options[0];
+    m.filterType = (topo >= 0 && topo <= 4) ? kFilterTypes[topo] : 0;
+    m.slopeDb = (topo == 4) ? 24 : 12;
+}
+
 // TIME · FEEDBACK · HI CUT · (LO CUT) · (SPREAD) · MIX
 void delay(const VisualInputs& in, VisualModel& m) noexcept
 {
@@ -73,7 +88,7 @@ void delay(const VisualInputs& in, VisualModel& m) noexcept
     m.beatLines = in.sync ? 16 : 0;
     m.tapFraction = in.sync ? std::max(1.0f / 32, in.knob01[0] * 0.5f) : std::max(0.005f, in.knob01[0] * 0.5f);
     m.feedback = in.knob01[1];
-    m.spread = in.bus ? in.knob01[4] : 0;
+    m.spread = in.knob01[4];
 }
 
 // PRE DELAY · ROOM SIZE · TIME · DAMPING · SPREAD · MIX
@@ -83,6 +98,15 @@ void decay(const VisualInputs& in, VisualModel& m) noexcept
     m.preDelayFraction = in.knob01[0] * 0.2f;
     m.lengthFraction = 0.1f + 0.9f * in.knob01[2];
     m.damping = in.knob01[3];
+}
+
+// DECAY · PRE DELAY · DAMPING · SIZE · MOD / SHIM · MIX RATIO
+void multiDecay(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+    m.preDelayFraction = in.knob01[1] * 0.2f;
+    m.lengthFraction = 0.1f + 0.9f * in.knob01[0];
+    m.damping = in.knob01[2];
 }
 
 // RATIO · ATTACK · RELEASE · THRESHOLD · GAIN · MIX; options LOOK AHEAD, PEAK|RMS, SOFT KNEE
@@ -129,10 +153,14 @@ VisualAdapter visualAdapter(std::string_view kind) noexcept
         return &eq;
     if (kind == "filterCurve")
         return &filter;
+    if (kind == "autoFilterCurve")
+        return &autoFilter;
     if (kind == "delayTaps")
         return &delay;
     if (kind == "decayCurve")
         return &decay;
+    if (kind == "multiDecayCurve")
+        return &multiDecay;
     if (kind == "meters")
         return &meters;
     if (kind == "duckEnvelope")
@@ -148,11 +176,11 @@ std::unique_ptr<FxVisual> makeFxVisual(std::string_view kind, RectF zone)
         return makeLfoCurve(zone);
     if (kind == "eqCurve")
         return makeEqCurve(zone);
-    if (kind == "filterCurve")
+    if (kind == "filterCurve" || kind == "autoFilterCurve")
         return makeFilterCurve(zone);
     if (kind == "delayTaps")
         return makeDelayTaps(zone);
-    if (kind == "decayCurve")
+    if (kind == "decayCurve" || kind == "multiDecayCurve")
         return makeDecayCurve(zone);
     if (kind == "meters")
         return makeMeters(zone);

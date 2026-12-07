@@ -203,6 +203,35 @@ constexpr RectF sceneV2SceneRect(int s1) noexcept
             556.0f, 72.0f, 76.0f};
 }
 
+// DeviceView (PR-TWL-04D): 4 lpx-aligned geometry inside BodyTemplate::Full (x 16..1264, y 152..632), zero overlap with
+// fxvis::kKnobY / kKnobTop.
+constexpr RectF deviceScopeBtnRect(int i) noexcept
+{
+    return {24.0f + 128.0f * static_cast<float>(i), 156.0f, 120.0f, 44.0f};
+}
+inline constexpr RectF deviceMoveLeftRect{668, 156, 56, 44};
+inline constexpr RectF deviceMoveRightRect{732, 156, 56, 44};
+inline constexpr RectF deviceAddRect{796, 156, 108, 44};
+inline constexpr RectF deviceDelRect{912, 156, 80, 44};
+inline constexpr RectF deviceScRect{1000, 156, 140, 44};
+inline constexpr RectF deviceAfsRect{1148, 156, 108, 44};
+constexpr RectF deviceCardRect(int capacity, int slot) noexcept
+{
+    if (capacity <= 4)
+        return {24.0f + 312.0f * static_cast<float>(slot), 208.0f, 300.0f, 52.0f};
+    return {24.0f + 208.0f * static_cast<float>(slot), 208.0f, 196.0f, 52.0f};
+}
+constexpr RectF deviceCardBypassRect(int capacity, int slot) noexcept
+{
+    const auto card = deviceCardRect(capacity, slot);
+    return {card.x + card.w - 48.0f, 212.0f, 44.0f, 44.0f};
+}
+constexpr RectF deviceOptionCellRect(int col, int span = 1) noexcept
+{
+    return {24.0f + 208.0f * static_cast<float>(col), 268.0f, 192.0f + 208.0f * static_cast<float>(span - 1), 64.0f};
+}
+inline constexpr RectF deviceVisualZone{32, 340, 1216, 152};
+
 // Popups (03-layout-grid.md "Popups and modals", popups-and-feedback.md "Catalogue").
 inline constexpr float popupW = 640, popupTitleH = 48, rowH = tk::sizeHitMin, groupRowH = 36;
 inline constexpr int listVisibleRows = 8;

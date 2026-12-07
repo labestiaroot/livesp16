@@ -925,7 +925,7 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         return true;
     });
     r.addCommand("devices.open", [s](const UiCommand&) {
-        return s->ctx.host != nullptr && s->ctx.host->open("track.fx1");
+        return s->ctx.host != nullptr && s->ctx.host->open("device.fx");
     });
 }
 

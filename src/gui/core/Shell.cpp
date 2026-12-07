@@ -34,7 +34,7 @@ using Kind = hal::ControlEvent::Kind;
 using hal::Control;
 
 // Fixed-area targets (ADR-TWL-04, TWL-03.1): the screen ids the screens register.
-constexpr std::string_view kMenuTargets[] = {"track.fx1", "arranger", "utility"};
+constexpr std::string_view kMenuTargets[] = {"device.fx", "arranger", "utility"};
 constexpr std::string_view kProject = "project", kArranger = "arranger", kBpmQuantize = "bpmQuantize",
                            kTrackType = "track.type", kUtility = "utility", kMixer = "mixer",
                            kTrackSetting = "trackSetting";
@@ -495,7 +495,8 @@ void Shell::updateFrameModels(double nowMs)
     cb.menuSelected = -1;
     for (const auto id : nav_.path())
         for (int i = 0; i < 3; ++i)
-            if (id == kMenuTargets[i] || (i == 0 && id == "track.fx2"))
+            if (id == kMenuTargets[i] ||
+                (i == 0 && (id == "track.fx1" || id == "track.fx2" || id == "mixer.busFx")))
                 cb.menuSelected = i;
     const auto& tr = state_.selected();
     cb.track = state_.selectedTrack;
@@ -819,7 +820,7 @@ void Shell::contextAction(ContextBar::Item item)
         break;
     case ContextBar::Devices:
         if (! command({"devices.open", 0}))
-            open("track.fx1");
+            open(kMenuTargets[0]);
         break;
     case ContextBar::Song:
         if (current != kArranger)
