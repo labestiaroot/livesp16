@@ -64,6 +64,8 @@ std::string_view effectIdOf(EffectType t) noexcept
         case EffectType::AutoFilter: return "autoFilter";
         case EffectType::Saturator: return "saturator";
         case EffectType::MasterLimiter: return "masterLimiter";
+        case EffectType::MultiDelay: return "multiDelay";
+        case EffectType::MultiReverb: return "multiReverb";
         case EffectType::Off: break;
     }
     return {};
@@ -71,7 +73,7 @@ std::string_view effectIdOf(EffectType t) noexcept
 
 EffectType effectTypeOf(std::string_view id) noexcept
 {
-    for (int i = 1; i <= static_cast<int>(EffectType::MasterLimiter); ++i)
+    for (int i = 1; i <= static_cast<int>(EffectType::MultiReverb); ++i)
         if (effectIdOf(static_cast<EffectType>(i)) == id)
             return static_cast<EffectType>(i);
     return EffectType::Off;

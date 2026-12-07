@@ -35,6 +35,8 @@ enum class EffectType : std::uint8_t
     AutoFilter,
     Saturator,
     MasterLimiter,
+    MultiDelay,
+    MultiReverb,
 };
 enum class LfoShape : std::uint8_t { Sine, Triangle, SawUp, SawDown, Square, Random, Pulse25, Pulse12 };
 enum class LfoTriggerMode : std::uint8_t { Free, Retrigger, OneShot };
