@@ -337,6 +337,10 @@ void FxShell::updateMix() noexcept // slot 26
     {
         dry_ = effect_->telemetry(kTelemetryDry);
         wet_ = effect_->telemetry(kTelemetryWet);
+        if (! std::isfinite(dry_)) [[unlikely]]
+            dry_ = 1.0f;
+        if (! std::isfinite(wet_)) [[unlikely]]
+            wet_ = 0.0f;
     }
 }
 
