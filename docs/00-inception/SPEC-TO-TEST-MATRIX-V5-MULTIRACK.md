@@ -1,6 +1,6 @@
-# SPEC-TO-TEST-MATRIX-V5-MULTIRACK — `SP16:LIVE 0.0.1` (`0.0.1-dev`) Two-Layer Multi-Rack Concurrent Engine (`PR-MR-01`..`PR-MR-04`)
+# SPEC-TO-TEST-MATRIX-V5-MULTIRACK — `SP16:LIVE 0.0.1` (`0.0.1-dev`) Two-Layer Multi-Rack Concurrent Engine (`PR-MR-01`..`PR-MR-05`)
 
-> **Estado:** Sellado en Wave 0 (Inception & Spec-First, `SP16:LIVE 0.0.1` / `0.0.1-dev`, Two-Layer Multi-Rack Concurrent Engine) · **Estándar:** Catch2 v3.7.1 + `SoftRasterizer` + `ScriptedInput` + `base::rt::RealtimeContract` (`APP_RT_CHECKS=ON`) + `AtomicWriter` (`H-1`) + L0–L4 Forensic QA
+> **Estado:** Sellado en Wave 0 + Actualizado `PR-MR-05` (`SP16:LIVE 0.0.1` / `0.0.1-dev`, `two-layer @ 7d9be148` `PR #38`, Dual Global Send A/B Pre-Master, `174` lógicas / `462` físicas) · **Estándar:** Catch2 v3.7.1 + `SoftRasterizer` + `ScriptedInput` + `base::rt::RealtimeContract` (`APP_RT_CHECKS=ON`) + `AtomicWriter` (`H-1`) + L0–L4 Forensic QA
 > **Nota de Revisión de Borrador:** `V4`/`V5` en nombres de archivo e IDs documentales (`SPEC-TO-TEST-MATRIX-V5-MULTIRACK`, `SPEC-TO-TEST-MATRIX-V4`) son **revisiones históricas de borrador**, NO versiones de lanzamiento del producto (`SP16:LIVE 0.0.1` / `0.0.1-dev`).
 > **Axioma Constitucional:** `100% Pass Rate != 100% Coverage Real`. Ningún PR de `PR-MR-01`..`PR-MR-04` puede cerrarse sin trazabilidad 1:1 entre requisito, caso borde/adversarial, invariante de runtime, certificación en hardware y aniquilación `8/8` (`100%`) de mutantes L4 en sandbox (`M-MR-01`..`M-MR-08`).
 
@@ -10,7 +10,7 @@
 
 ### 1.1 Inventario Verificado del Corpus y Worktree
 - **Índice `sp16-atlas` (`livesp16_corpus_query` / `sp16_unified_atlas_query`):** `19` módulos fuente (`app`, `audio`, `base`, `domain`, `dsp`, `edit`, `engine`, `fx`, `gui`, `hal`, `midi`, `model`, `params`, `platform`, `plugin`, `presets`, `services`, `surface`, `sync`), `1020` archivos fuente (`463` `.cpp`, `557` `.h`), `369` archivos de prueba indexados (`331` `.cpp`, `36` `.h`, `2` `.py`), `263,879` LOC totales, `9,764` funciones, `1,717` clases, `12,135` aristas de callgraph, `58` pantallas, `42` popups, `92` parámetros, `373` xrefs hardware, `0` violaciones DAG y `0` hallazgos `rt-lint`.
-- **Worktree Multi-Rack:** `19` módulos en `src/` heredados de la línea base Two-Layer ([SPEC-TO-TEST-MATRIX-V4.md](./SPEC-TO-TEST-MATRIX-V4.md)).
+- **Worktree Multi-Rack:** `19` módulos en `src/` heredados de la línea base Two-Layer (`SPEC-TO-TEST-MATRIX-V4.md`, archivada en `knowledge-vault/99-archive/SPEC-TO-TEST-MATRIX-V4.md`). Actualizado en `PR-MR-05` (`7d9be148`, `PR #38`): `174` ranuras lógicas / `462` físicas (Dual Send A/B Pre-Master), `83` buses Sidechain / `275` nodos, `5/5` mutantes L4 adicionales aniquilados, `mallinfo2` live PASS y `unit-armel <= GLIBC_2.13`.
 - **Estado `ATLAS-SYNC`:** `python projects/livesp16/tools/atlas/build-livesp16-corpus.py --check` verificado **`FRESH`** (`sourceTreeDigestSha256: be94e094310a3e2824b4e0b6d5a0b2316cb84ae12724befcc22a6c76db67b5e6`). Cada PR `PR-MR-01`..`PR-MR-04` exige mantener `FRESH` antes de su cierre.
 
 ### 1.2 Compuertas Forenses Transversales (L0–L4)

@@ -2,7 +2,7 @@
 id: megasonda-v5-multirack-hil-runbook
 title: "Megasonda v5.1.0 — Hardware-in-the-Loop Certification Runbook (SP16:LIVE 0.0.1 Multi-Rack)"
 version: "5.1.0"
-target: "SP16:LIVE 0.0.1 (0.0.1-dev) Two-Layer Multi-Rack Concurrent Engine (PR-MR-04 Wave 4D)"
+target: "SP16:LIVE 0.0.1 (0.0.1-dev) Two-Layer Multi-Rack Concurrent Engine (two-layer @ 7d9be148, PR #38 / PR-MR-05)"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (NXP i.MX6Quad MCIMX6Q5EYM10AD, Linux 3.0.101-2790-gc248ed7 #4 SMP PREEMPT, armel softfp <= GLIBC_2.13)"
 bootmenu_contract: "bootmenu 1.3.0 (BOOTMENU_STANDBY_READY, rc=76, /tmp/bootmenu/run 128 MiB tmpfs)"
@@ -12,9 +12,9 @@ date: "2026-12-06"
 clean_room_policy: "INV-FW-03"
 ---
 
-# Runbook de Certificación Hardware-in-the-Loop (HIL): Megasonda `v5.1.0` para `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack (`PR-MR-04`)
+# Runbook de Certificación Hardware-in-the-Loop (HIL): Megasonda `v5.1.0` para `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack (`PR-MR-05` / `7d9be148`)
 
-> **Propósito:** Procedimiento operativo vinculante en hardware real **Pioneer DJ TORAIZ SP-16** (`TSP-16`, `QRT1001`) para certificar **`SP16:LIVE 0.0.1`** (`0.0.1-dev`, Two-Layer Multi-Rack OS, `projects/livesp16/`, `AGPL-3.0-only`, Pure C++20, `0% JUCE`, `16` Racks × `16` Tracks, `GlobalVoicePool(48)`, `fxMap_[16][16]` cap `64`, 2D `-90 dBFS` Idle-Sleep, `MixerScreen` 2 niveles, `Arranger` Multi-Rack `rackMask`, `Prophet-6 AFS` single-owner) usando **Megasonda `v5.1.0`** (`sp16-hal` `armel softfp <= GLIBC_2.13`, `09-livesp16-profile.sh` dominio `D9`, `host/run-remote-ssh.js` Direct-to-RAM y `host/compare-profiles.js`).  
+> **Propósito:** Procedimiento operativo vinculante en hardware real **Pioneer DJ TORAIZ SP-16** (`TSP-16`, `QRT1001`) para certificar **`SP16:LIVE 0.0.1`** (`0.0.1-dev`, Two-Layer Multi-Rack OS, `two-layer @ 7d9be148` `PR #38`, `projects/livesp16/`, `AGPL-3.0-only`, Pure C++20, `0% JUCE`, `16` Racks × `16` Tracks, `GlobalVoicePool(48)`, `fxMap_[16][16]` cap `64` / `174` lógicas / `462` físicas con Dual Global Send A/B Pre-Master, 2D `-90 dBFS` Idle-Sleep, `MixerScreen` 2 niveles, `Arranger` Multi-Rack `rackMask`, `Prophet-6 AFS` single-owner) usando **Megasonda `v5.1.0`** (`sp16-hal` `armel softfp <= GLIBC_2.13`, `09-livesp16-profile.sh` dominio `D9`, `host/run-remote-ssh.js` Direct-to-RAM y `host/compare-profiles.js`).  
 > **Nota de Revisión de Borrador:** `v5`/`V5` en nombres de archivo e IDs documentales (`MEGASONDA-V5-MULTIRACK-HIL-RUNBOOK`, `PRD-SP16-LIVE-V5-MULTIRACK`) son revisiones históricas de borrador de especificación (el producto es `SP16:LIVE 0.0.1` / `0.0.1-dev`), mientras que **`Megasonda v5.1.0`** es la versión de la herramienta diagnóstica.  
 > **Documentos Vinculantes:** [`PRD-SP16-LIVE-V5-MULTIRACK.md`](../00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md) · [`SPEC-TO-TEST-MATRIX-V5-MULTIRACK.md`](../00-inception/SPEC-TO-TEST-MATRIX-V5-MULTIRACK.md) · [`THREAT-MODEL-V5-MULTIRACK.md`](../00-inception/THREAT-MODEL-V5-MULTIRACK.md) · [`USER-WORKFLOW-MATRIX-V5-MULTIRACK.md`](../00-inception/USER-WORKFLOW-MATRIX-V5-MULTIRACK.md) · [`ADR-TWL-05-multi-rack-concurrent-engine.md`](../00-inception/ADR-TWL-05-multi-rack-concurrent-engine.md) · [`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md) · [`MEGASONDA-V5-RUNBOOK.md`](../../../../docs/02-operations/MEGASONDA-V5-RUNBOOK.md).  
 > **Política Clean-Room & Supervivencia (`INV-FW-03` + `sp16_safety_preflight`):** Cero direcciones IP privadas RFC 1918 (usa exclusivamente `${SP16_IP}`), cero nombres o bytes de llaves `dm-crypt`, cero rutas locales absolutas de host (usa exclusivamente `${WORKSPACE_ROOT}` y `${SP16_USB_MOUNT}`), cero escrituras a flash interna (`ZERO-FLASH`), y cumplimiento estricto de `H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-01`, `RED-02`, `RED-08` y `RED-09`.

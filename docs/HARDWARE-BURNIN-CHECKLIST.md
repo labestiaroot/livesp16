@@ -13,7 +13,7 @@ clean_room_policy: "INV-FW-03"
 
 > **Target Silicon:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad` `MCIMX6Q5EYM10AD` 4× Cortex-A9 @ `996 MHz`, `1 GiB` DDR3, `800×480 RGB565` Vivante `GC2000` `-fb` `SZ_16M`, Triple-SSI ALSA `AK4458VN` + `AK4452` + `AK5386VT` + Prophet-6 DSF, `armel softfp <= GLIBC_2.13`).  
 > **Prerequisites:** Completed FAT32 USB stick prepared per [`USB-INSTALL-GUIDE.md`](./USB-INSTALL-GUIDE.md). Monitor speakers on `MAIN OUT (1/2)`, headphones on `PHONES`, optional audio source on `LINE IN`, and optional `100Base-TX` Ethernet link for Pro DJ Link / Ableton Link.  
-> **Companion References:** [`docs/HARDWARE-INVARIANTS.md`](./HARDWARE-INVARIANTS.md) · [`docs/atlas/04-hal-storage-network-and-formats.md`](./atlas/04-hal-storage-network-and-formats.md) · [`docs/hardware-test.md`](./hardware-test.md).
+> **Companion References:** [`docs/HARDWARE-INVARIANTS.md`](./HARDWARE-INVARIANTS.md) · [`docs/atlas/04-hal-storage-network-and-formats.md`](./atlas/04-hal-storage-network-and-formats.md) · [`docs/02-verification/MEGASONDA-V5-MULTIRACK-HIL-RUNBOOK.md`](./02-verification/MEGASONDA-V5-MULTIRACK-HIL-RUNBOOK.md).
 
 ---
 

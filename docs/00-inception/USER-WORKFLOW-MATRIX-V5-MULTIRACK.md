@@ -1,14 +1,14 @@
-# User Workflow Matrix E2E: `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack (`WF-MR-01` .. `WF-MR-18`)
+# User Workflow Matrix E2E: `SP16:LIVE 0.0.1` (`0.0.1-dev`) Multi-Rack (`WF-MR-01` .. `WF-MR-22`)
 
-> **Document ID:** `USER-WORKFLOW-MATRIX-V5-MULTIRACK` · **Product Version:** `SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack OS) · **Wave:** `Wave 0 (Inception & Spec-First)`
-> **Draft Revision Note:** `V4`/`V5` in filenames and Document IDs (`USER-WORKFLOW-MATRIX-V5-MULTIRACK`, `PRD-SP16-LIVE-V5-MULTIRACK`) are historical **specification draft revisions**, NOT product release numbers.
+> **Document ID:** `USER-WORKFLOW-MATRIX-V5-MULTIRACK` · **Product Version:** `SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack OS, `two-layer @ 7d9be148`, `PR #38`) · **Wave:** `Wave 0 (Inception & Spec-First)`
+> **Draft Revision Note:** `V4`/`V5` in filenames and Document IDs (`USER-WORKFLOW-MATRIX-V5-MULTIRACK`, `PRD-SP16-LIVE-V5-MULTIRACK`) are historical **specification draft revisions**, NOT product release numbers. Consolidated canonical workflow matrix (`WF-TWL-02/05/19/20` merged as `WF-MR-19..22`; historical `USER-WORKFLOW-MATRIX.md` archived).
 > **Parent Specification:** [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md)
 > **Architecture:** 1:1 Wire-to-Glass 5-Phase Trace (**Gesto** → **Surface/Shell** → **Bridge/Wire** → **Engine/Model/HW** → **Vidrio/LEDs**) across `800×480` (`1280×768` lpx) `GlesRenderer`/`SoftRasterizer`, `hal::ControlEvent`, `EngineBridge` SPSC/MPSC, `UiFeed` (`rackPeak[16][2]`), and `subucom_spi0.1` LEDs
 > **Clean-Room Policy:** `INV-FW-03` (zero dm-crypt key names/bytes, zero RFC 1918 IPs, zero host paths — `${WORKSPACE_ROOT}` only)
 
 ---
 
-## 1. Workflow Coverage Index (`WF-MR-01` .. `WF-MR-18`)
+## 1. Workflow Coverage Index (`WF-MR-01` .. `WF-MR-22`)
 
 | ID | Workflow Title | Tied Invariants | Target Epic(s) |
 | :--- | :--- | :--- | :--- |
@@ -30,10 +30,14 @@
 | **`WF-MR-16`** | `ContextBar`, `TrackView` Device Preview Strip & `BROWSE` Safe Delete (`EROFS`) | `INV-MR-09`, `INV-MR-15` | `E5`, `E6` |
 | **`WF-MR-17`** | Live Sampling (`SamplePool` `512 MB` / `<= 720 MB` Plane B RSS), `SLICE` & `AD7147` `REPEAT` Strip (`CDC-SPI-32`) | `INV-MR-08`, `INV-MR-16` | `E2`, `E6` |
 | **`WF-MR-18`** | Safe Standby (`RX[5] bit 4`), `EXIT TO BOOTMENU` (`rc=76`), USB Mass Storage & Backlight | `INV-MR-15`, `INV-MR-16` | `E6`, `E7` |
+| **`WF-MR-19`** | Sole Entry to `TrackView` (`Pad r → Pad t → TrackView`) & Pad Freedom *(merged from `WF-TWL-02`)* | `INV-MR-08` | `E5` |
+| **`WF-MR-20`** | `ContextBar` 6-Slot Navigation (`PROJECT/↩`, `TEMPO·Q`, `POS`, `DEVICES`, `SONG`, `UTILITY`) *(merged from `WF-TWL-05`)* | `INV-MR-09` | `E5` |
+| **`WF-MR-21`** | Sealed 3-Modifier Hardware Matrix (`SCENE` / `PATTERN` / `TRACK` Cascades & Silent Select) *(merged from `WF-TWL-19`)* | `INV-MR-08`, `INV-MR-11` | `E5` |
+| **`WF-MR-22`** | Contextual Deep Copy/Paste/Delete (`SceneOps`, `StateStore` CLAP Snapshots, AFS/SC Sanitizer & `CopyTargetPopup`) *(merged from `WF-TWL-20`)* | `INV-MR-05`, `INV-MR-13`, `INV-MR-14` | `E1`, `E3`, `E5` |
 
 ---
 
-## 2. Detailed Wire-to-Glass E2E Workflows (`WF-MR-01` .. `WF-MR-18`)
+## 2. Detailed Wire-to-Glass E2E Workflows (`WF-MR-01` .. `WF-MR-22`)
 
 ### `WF-MR-01`: Concurrent Rack `M` + Rack `N` Playback (`Opción A: Always-Running`)
 - **Preconditions:** Native `.sixteen` project (`LaunchMode::Concurrent`) with populated patterns on `R01`, `R03`, `R05`, `R08` (`>= 4` active Racks + Studio DSP); `SceneView v2` open in Global (`focusedScene < 0`).
@@ -280,6 +284,63 @@
   - *`USB STOP` on `BOOTMENU_STICK`:* `Imx6Storage::eject()` refuses unmounting active boot stick (`BOOTMENU-EXIT`).
   - *Unsafe Backlight Path:* `Imx6Display::isUnsafeBacklightPath()` rejects `/sys/class/backlight/backlight*` (`do_DataAbort` prevention).
 
+### `WF-MR-19`: Sole Entry to `TrackView` (`Pad r → Pad t → TrackView`) & Pad Freedom *(from `WF-TWL-02`)*
+- **Preconditions:** `SceneView` in Global (`focusedScene < 0`, `PADMODE TRACK` active); `R01..R16` may be playing concurrently.
+- **Wire-to-Glass Trace:**
+  1. **Gesto:** Step 1: Press `Pad 3` (`hal::Control::Pad3`). Step 2: Press `Pad 5` (`hal::Control::Pad5`). Step 3 (inside `TrackView`): Press `Pad 1..16` repeatedly. Step 4: Press `Back` (`hal::Control::Back`).
+  2. **Surface/Shell:** `SceneView` transitions `Global (focusedScene < 0) → Rack Focused (focusedScene = 2, R03)`; `Pad 5` in Rack Focused pushes `TrackView (R03 › T05)` onto `Navigator` (`kMaxDepth = 8`). Equivalently, `Hold SCENE + PAD 3 → PAD 5` (`setPadsSilent(true)`) jumps straight to `TrackView (R03 › T05)` (`WF-MR-21`). Inside `TrackView`, `PadModes` locks pads exclusively to performance (`TRACK`/`SLICE`/`SCALE`/`MUTE`). `BACK` pops to `SceneView` Focused (`R03` preserved); second `BACK` or `Clean Tap SCENE` resets to Global (`focusedScene = -1`).
+  3. **Bridge/Wire:** `NoteRouter` routes `Pad 1..16` inside `TrackView` strictly to `Sequencer::onLiveHit()` / `GlobalVoicePool(48)` for `(R03, T05)` (or slice/chromatic pitch).
+  4. **Engine/Model/HW:** `GlobalVoicePool(48)` triggers audio on `(R03, T05)` without interrupting `R01..R16` concurrent playback; `0` RT heap allocs.
+  5. **Vidrio/LEDs:** Global LEDs = Racks `1..16`; Focused LEDs = Tracks `1..16` of `R03`; `TrackView` LEDs = Performance pads (`1..16` slices/notes/chokes).
+- **Happy Path:** Two physical pad hits (`Pad 3 → Pad 5`) deterministically open `TrackView (R03 › T05)` with `R03 › T05` breadcrumb; subsequent pad hits trigger sounds without ever leaving `TrackView`.
+- **Bad Paths:**
+  - *Direct Pad Jump Blocked:* Pressing pads on `MixerScreen v2` or `DeviceView` never triggers screen transitions into another Track.
+  - *`PADMODE MUTE` Guard:* Pressing `Pad 3` while `PADMODE MUTE` is active in `SceneView` mutes `R03` (Global) or `T05` (Focused) and MUST NOT transition to `Rack Focused` or `TrackView`.
+  - *Invalid Pad/Cell Index:* Scripted input with out-of-range track/rack index (`< 0` or `>= 16`) is clamped/rejected before `Navigator::push()`.
+
+### `WF-MR-20`: `ContextBar` 6-Slot Navigation (`PROJECT/↩`, `TEMPO·Q`, `POS`, `DEVICES`, `SONG`, `UTILITY`) *(from `WF-TWL-05`)*
+- **Preconditions:** Any root or nested screen on `1280×768` lpx canvas (`800×480` px physical).
+- **Wire-to-Glass Trace:**
+  1. **Gesto:** User taps `TEMPO · Q` (`120,52,240,72`), `DEVICES (N)` (`536,52,360,72`), `SONG` (`904,52,176,72`), or `UTILITY` (`1088,52,176,72`).
+  2. **Surface/Shell:** `Shell` opens `bpmQuantize` popup (from `TEMPO · Q`, including `Launch Q`) or pushes `DeviceView` / `ArrangerScreen` / `SettingsHub` via `Navigator`.
+  3. **Bridge/Wire:** Tempo/Quantize/LaunchQ edits commit via `EditCommand` to `ProjectSettings` and `EngineBridge`.
+  4. **Engine/Model/HW:** `TransportStage` updates BPM/Swing smoothly without dropping Pro DJ Link or MIDI clock lock.
+  5. **Vidrio/LEDs:** `ContextBar` renders strictly the 6 canonical slots (`Layout::onGrid()` `4 lpx` verified); legacy `SCENE`, `PATTERN`, and `TRACKS` slots do not exist in layout or hit-test regions.
+- **Happy Path:** All 6 `ContextBar` targets respond within 1 frame (`<= 16.6 ms` @ `60 FPS`) with accurate scope readout on `DEVICES (N)`.
+- **Bad Paths:**
+  - *BPM Out-of-Bounds Fuzzing:* Rotary/touch/MIDI attempts to set BPM `< 20.0` or `> 300.0` (or `NaN`/`Inf`) clamp cleanly to `[20.0, 300.0]` and reject `NaN`.
+  - *Removed Legacy Regions:* Automated touch hit-test scan across `ContextBar` confirms `SCENE`/`PATTERN`/`TRACKS` buttons are absent and `DEVICES (N)` owns `x = 536..896`.
+
+### `WF-MR-21`: Sealed 3-Modifier Hardware Matrix (`SCENE` / `PATTERN` / `TRACK` Cascades & Silent Select) *(from `WF-TWL-19`)*
+- **Preconditions:** Active Multi-Rack project from any screen (`SceneView`, `TrackView`, `MixerScreen v2`, `DeviceView`); `SHIFT + PATTERN + STEP 1..16` is **formally rejected** so stock `SHIFT + PATTERN` (`Pattern Length`, `A p.89`) and 2-button `Hold PATTERN + STEP 1..16` ergonomics remain intact.
+- **Wire-to-Glass Trace:**
+  1. **Gesto:**
+     - **`SCENE`:** `Clean Tap SCENE` (`SceneView` toggle Focused → Global); `Hold SCENE + PAD S` (1st pad) → release; `Hold SCENE + PAD S → PAD T` (2nd pad); `Hold SCENE + STEP 1..16` (Rack Launch); `SHIFT + SCENE` (`SceneManager`).
+     - **`PATTERN`:** `Clean Tap PATTERN` (Contextual Pattern Editor); `Hold PATTERN + STEP 1..16` (Option A 3-scope switch); `Hold PATTERN + PAD S` → release (`SequenceScreen` `SEQ`); `Hold PATTERN + PAD S → PAD T` → release (Track Pattern Editor); `Hold PATTERN + PAD S → PAD T → PAD P` (3D teleport without releasing); `SHIFT + PATTERN` (`Pattern Length` `STEP 1..16` + `BAR 1..4`); `SHIFT + PATTERN + PAD M` (`Clear Triggers`).
+     - **`TRACK`:** `Clean Tap TRACK` (`PadMode::Track`); `Hold TRACK + PAD M` (Silent Track Select); `Hold TRACK + STEP 1..16` (+ `BAR 1..4`) (Polymetric Track Length); `SHIFT + TRACK` (`Live Sampling`).
+  2. **Surface/Shell:** `InputRouter` / `KeyChords` tracks held modifier state (`SCENE`, `PATTERN`, `TRACK`, `SHIFT`) and cascade depth (`0 → S → T → P`); `PadModes` engages `setPadsSilent(true)` whenever `SCENE + PAD`, `PATTERN + PAD`, or `TRACK + PAD` is active. On `Hold SCENE + PAD S` release, `Shell` checks current screen: if `MixerScreen v2`, stays in Mixer and swaps Layer 2 to Rack `S`; otherwise navigates to `SceneView` Focused (`focusedScene = S`).
+  3. **Bridge/Wire:** Zero live note triggers (`NoteRouter` suppressed while `setPadsSilent(true)`); quantized `SCENE + STEP` / `PATTERN + STEP` commands dispatch atomically to `EngineBridge`; `SHIFT + PATTERN + PAD M` clears triggers via `edit::Command`.
+  4. **Engine/Model/HW:** Concurrent Rack audio continues glitch-free (`0` XRUNs); `PATTERN + PAD S → T → P` updates focused `(Rack S, Track T, Pattern P)` deterministically.
+  5. **Vidrio/LEDs:** `subucom_spi0.1` flips pad LEDs dynamically in real time: `Hold SCENE + PAD S` flips `16 Racks → 16 Tracks of S`; `Hold PATTERN + PAD S` flips `16 Racks → 16 Tracks of S`, and `→ PAD T` flips `16 Tracks → 16 Patterns of (S, T)` — all clamped `<= 74`.
+- **Happy Path:** Every modifier tap, silent hold, 2-step `SCENE` jump, 3-step `PATTERN` 3D teleport (`R_S › T_T › P_P`), `MixerScreen v2` Layer 2 swap, and `SHIFT + PATTERN + PAD M` clear executes deterministically with zero unintended pad audio triggers.
+- **Bad Paths:**
+  - *Accidental Wipe Prevention:* Pressing bare `PATTERN + PAD M` (without `SHIFT`) NEVER clears triggers — it enters the silent `PATTERN + PAD S` cascade; only `SHIFT + PATTERN + PAD M` executes `Clear Triggers`.
+  - *Releasing Modifier Early:* Releasing `SCENE` or `PATTERN` before pressing any pad acts as clean tap (or no-op if cancelled) and immediately restores `setPadsSilent(false)` and normal pad LEDs.
+
+### `WF-MR-22`: Contextual Deep Copy/Paste/Delete (`SceneOps`, `StateStore` CLAP Snapshots, AFS/SC Sanitizer & `CopyTargetPopup`) *(from `WF-TWL-20`)*
+- **Preconditions:** `SceneView` or `TrackView` active (`SP16:LIVE 0.0.1` Multi-Rack `PR-MR-05` `7d9be148`); source Rack/Track may contain sample/MIDI/CLAP parameters, `AnalogFilterSlot`, cross-rack `SidechainSource`, `fxMap` sparse chain, or an active `unsavedTake`.
+- **Wire-to-Glass Trace:**
+  1. **Gesto:** User uses `SceneView` Action Rail (`COPY`/`PASTE`/`DUP`/`DEL`) or `KnobStrip` (`EDIT`/`SHIFT` contextual `RACK nn` vs `R_N › T_M`), or taps `COPY TO TRACK` / `COPY TO SCENE` / `DELETE` in `TrackView`, configures `CopyTargetPopup` (`4×4` target matrix, `ALL RACKS/SCENES`, `INCLUDE SEQ: ON/OFF`), and confirms.
+  2. **Surface/Shell:** `SceneOps` checks `unsavedTake` guard first; if clean, calls `PluginHost::snapshotTrackStates(r, t)` or `snapshotSceneStates(r)` into content-addressed `StateStore`, enforces the `64`-chain sparse Track FX pool cap (`FxEdits`), runs `AnalogFilterSlot` exclusivity sanitizer and `SidechainGraph` anti-cycle sanitizer on cloned chains, and invokes `copyTrackTo(...)`, `copyTrackToScenes(...)`, or `copySceneTo(...)` inside a single atomic `edit::CommandGroup`.
+  3. **Bridge/Wire:** Synced `Rack::trackPatterns[t]` and cloned Track/Rack models commit in `1` `UndoStack` entry (`1`-step Undo/Redo) and push updated `SceneImage` across sequence-tagged `EngineBridge` SPSC (`0` RT allocs).
+  4. **Engine/Model/HW:** Cloned CLAP tracks reference independent content-addressed `StateStore` hashes (subsequent tweaks to source or clone never bleed); cloned `AnalogFilterSlot` is forced disabled/bypassed so `Prophet-6` `maxActive = 1` (`RED-01` / `ERR-11`) holds; `SidechainGraph` sanitization clears any cyclic edge before commit.
+  5. **Vidrio/LEDs:** `CopyTargetPopup` renders strictly on the `4 lpx` grid; AFS bypass, `64`-chain cap notice, or `unsavedTake` guard surfaces a clear explanatory non-blocking toast on `/dev/fb0` (`/dev/fb1`).
+- **Happy Path:** Single-track copy, multi-rack `4×4` / `ALL` broadcast (with `INCLUDE SEQ: ON` or `OFF`), and full rack copy complete atomically with `1`-step Undo/Redo, isolated CLAP states, acyclic sidechains, and `64`-chain sparse pool integrity.
+- **Bad Paths:**
+  - *`unsavedTake` Guard:* Attempting copy/delete with a pending unsaved live-sampling take aborts safely and displays an explicit warning toast (never a silent `false` return).
+  - *Prophet-6 `AnalogFilterSlot` Clone Collision:* Copying a track with active `AnalogFilterSlot` succeeds on all other parameters/devices while disabling/bypassing `AnalogFilterSlot` on the clone with an explanatory toast (`INV-MR-05`).
+  - *Sidechain Cycle or `64`-Chain Cap on Copy:* Copying a Track carrying `SidechainSource` or `fxMap` sparse FX triggers anti-cycle sanitization and `64`-chain cap validation before commit (`INV-MR-12`, `INV-MR-13`).
+
 ---
 
-> **`ATLAS-SYNC:`** Aligned 1:1 with [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md) and `sp16-atlas` (`sp16_hardware_query(domain="live_limits")` `memTotalKb: 1016612, swapTotalKb: 0`; `livesp16` corpus `FRESH` `sourceTreeDigestSha256: be94e094310a3e2824b4e0b6d5a0b2316cb84ae12724befcc22a6c76db67b5e6`, `58` screens, `42` popups, `92` params, `373` hwXrefs, `19` invariants). `INV-FW-03` clean-room verified (`0` RFC 1918 IPs, `0` dm-crypt keys, `0` host paths, `0` placeholders).
+> **`ATLAS-SYNC:`** Aligned 1:1 with [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md), `SP16:LIVE 0.0.1` (`two-layer @ 7d9be148`, `PR-MR-05` `PR #38`: Dual Global Send A/B Pre-Master, `174` logical / `462` physical slots, `83` sidechain buses), and `sp16-atlas` (`sp16_hardware_query(domain="live_limits")` `memTotalKb: 1016612, swapTotalKb: 0`). `WF-TWL-02/05/19/20` merged as `WF-MR-19..22`; historical `USER-WORKFLOW-MATRIX.md` archived in `knowledge-vault/99-archive/`. `INV-FW-03` clean-room verified (`0` RFC 1918 IPs, `0` dm-crypt keys, `0` host paths, `0` placeholders).
