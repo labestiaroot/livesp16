@@ -319,3 +319,64 @@ TEST_CASE("fx.contract: FxShell non-finite signal & sidechain sanitizing + 32-bl
         }
     }
 }
+
+TEST_CASE("fx.contract: FxShell EffectDefined sanitizes NaN/Inf dry and wet telemetry", "[fx][contract][fuzz]")
+{
+    struct NonFiniteMixEffect final : EffectBase
+    {
+        void prepare(double, int) override {}
+        void reset() noexcept override {}
+        void setParam(int, float) noexcept override {}
+        void process(float* left, float* right, const ProcessContext&) noexcept override
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                left[i] *= 0.5f;
+                right[i] *= 0.5f;
+            }
+        }
+        float telemetry(int which) const noexcept override
+        {
+            if (which == kTelemetryDry)
+                return std::numeric_limits<float>::quiet_NaN();
+            if (which == kTelemetryWet)
+                return std::numeric_limits<float>::infinity();
+            return 0.0f;
+        }
+    };
+
+    const double fs = 48000.0;
+    NonFiniteMixEffect effect;
+    effect.prepare(fs, N);
+
+    ShellPolicy policy{};
+    policy.gateMode = static_cast<std::uint8_t>(GateMode::Open);
+    policy.mixLaw = static_cast<std::uint8_t>(MixLaw::EffectDefined);
+
+    alignas(16) float scL[N]{}, scR[N]{};
+    FxShell shell;
+    shell.prepare(effect, policy, fs, SlotKind::Insert, scL, scR);
+    shell.activate(false);
+
+    alignas(16) float l[N], r[N];
+    const auto clean = noise(N, 777u);
+    const ProcessContext ctx = fxtest::context(fs, 120.0);
+    bool audioFinite = true;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        std::memcpy(l, clean.data(), sizeof(l));
+        std::memcpy(r, clean.data(), sizeof(r));
+        shell.process(l, r, ctx);
+        for (int i = 0; i < N; ++i)
+        {
+            if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                audioFinite = false;
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    CHECK(std::isfinite(shell.dry()));
+    CHECK(std::isfinite(shell.wet()));
+    CHECK(audioFinite);
+}

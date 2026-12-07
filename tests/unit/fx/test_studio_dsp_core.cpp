@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string_view>
 #include <vector>
 
 using namespace fx;
@@ -996,6 +997,71 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
                 if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || vL[i] != cL[i] || vR[i] != cR[i])
                     badBlockFinite = false;
             }
+
+            // Extreme finite inputs (+/-1e38f) with max drive (+36 dB): x * drive overflows to +/-Inf
+            // inside processShaperBlock in both 1X and 2X; output must remain finite, bit-exact, and recover cleanly.
+            sVec.setParam(0, 1.0f);
+            sSca.setParam(0, 1.0f);
+            for (int i = 0; i < N; ++i)
+            {
+                const float extreme = (i < N / 2) ? 1.0e38f : -1.0e38f;
+                vL[i] = cL[i] = extreme;
+                vR[i] = cR[i] = -extreme;
+            }
+            sVec.processVector(vL, vR, ctx);
+            sSca.processScalar(cL, cR, ctx);
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                    ! std::isfinite(cR[i]) || vL[i] != cL[i] || vR[i] != cR[i])
+                    badBlockFinite = false;
+            }
+
+            sVec.setParam(0, 0.7f);
+            sSca.setParam(0, 0.7f);
+            // Immediate clean blocks without reset(): remain finite and bit-exact while SVF transient decays
+            for (int b = 0; b < 4; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.processVector(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        recoveryFinite = false;
+                    if (vL[i] != cL[i] || vR[i] != cR[i])
+                        vectorScalarMatch = false;
+                }
+            }
+
+            // After reset(), clean sine output recovers full amplitude with vector/scalar parity
+            sVec.reset();
+            sSca.reset();
+            float postOverflowPeak = 0.0f;
+            for (int b = 0; b < 8; ++b)
+            {
+                std::memcpy(vL, clean.data() + b * N, sizeof(vL));
+                std::memcpy(vR, clean.data() + b * N, sizeof(vR));
+                std::memcpy(cL, clean.data() + b * N, sizeof(cL));
+                std::memcpy(cR, clean.data() + b * N, sizeof(cR));
+                sVec.processVector(vL, vR, ctx);
+                sSca.processScalar(cL, cR, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(vL[i]) || ! std::isfinite(vR[i]) || ! std::isfinite(cL[i]) ||
+                        ! std::isfinite(cR[i]))
+                        recoveryFinite = false;
+                    if (b >= 2)
+                        postOverflowPeak = std::max({postOverflowPeak, std::abs(vL[i]), std::abs(vR[i])});
+                    if (vL[i] != cL[i] || vR[i] != cR[i])
+                        vectorScalarMatch = false;
+                }
+            }
+            recoveryPeak = std::min(recoveryPeak, postOverflowPeak);
         }
 #if APP_RT_CHECKS
         CHECK(base::rt::violationCount() == 0);
@@ -1012,12 +1078,17 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
     const auto runEdgeGuard = [](EffectBase& e, const char* name, double badFs)
     {
         INFO("effect=" << name << " badFs=" << badFs);
+        const bool isStudioComp = std::string_view(name) == "StudioComp";
         e.prepare(badFs, N);
         for (int k = 0; k < 6; ++k)
-            e.setParam(k, 0.5f);
+            e.setParam(k, 0.5f); // p_[0] = 0.5f => -24 dB threshold on StudioComp
+        if (isStudioComp)
+            e.setOption(StudioComp::kOptLookAhead, 1);
         e.reset();
+        if (isStudioComp)
+            CHECK(e.latencySamples() == static_cast<int>(std::lround(0.002 * 44100.0)));
 
-        const auto sine = makeSine(4 * N, 1000.0, 44100.0, 0.5f);
+        const auto sine = makeSine(4 * N, 1000.0, 44100.0, isStudioComp ? 0.9f : 0.5f);
         const auto ctx = fxtest::context(44100.0);
         alignas(16) float l[N], r[N];
         bool ok = true;
@@ -1039,6 +1110,8 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
         }
         CHECK(ok);
         CHECK(peak > 1e-4f);
+        if (isStudioComp)
+            CHECK(e.telemetry(StudioComp::kTelGainReduction) > 0.05f);
         for (int t = 0; t <= 4; ++t)
             CHECK(std::isfinite(e.telemetry(t)));
     };

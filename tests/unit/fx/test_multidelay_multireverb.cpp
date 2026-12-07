@@ -1437,4 +1437,66 @@ TEST_CASE("fx.multiReverb: low-rate ER tap latency (no 0-sample leak) and wake/c
         CHECK(finiteAll);
         CHECK(postXfadePeak > 1e-4f);
     }
+
+    // 2c. Change size (p_[3]) from 0.0f -> 1.0f while sleeping, then wake immediately with NO prior silent block:
+    // bank_[activeBank_].configure() must precede updatePreDelay(true) so tailHoldoutBlocks() reflects size=1.0f.
+    {
+        MultiReverb refLarge;
+        refLarge.prepare(fs, N);
+        refLarge.setOption(MultiReverb::kOptAlgorithm, MultiReverb::kHall);
+        refLarge.setParam(0, 0.0f);
+        refLarge.setParam(1, 0.0f);
+        refLarge.setParam(3, 1.0f);
+        refLarge.reset();
+        const int expectedLargeHoldout = refLarge.tailHoldoutBlocks();
+
+        MultiReverb rev;
+        rev.prepare(fs, N);
+        rev.setOption(MultiReverb::kOptAlgorithm, MultiReverb::kHall);
+        rev.setParam(0, 0.0f); // short decay to sleep quickly
+        rev.setParam(1, 0.0f); // 0 ms pre-delay
+        rev.setParam(3, 0.0f); // small size while sleeping
+        rev.reset();
+        const int smallHoldout = rev.tailHoldoutBlocks();
+        REQUIRE(expectedLargeHoldout > smallHoldout);
+
+        alignas(16) float l[N]{}, r[N]{};
+        l[0] = 0.5f;
+        r[0] = 0.5f;
+        bool enteredSleep = false;
+        bool wokeImmediately = false;
+        int holdoutOnWake = 0;
+        bool wakeFinite = true;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            rev.process(l, r, ctx);
+            for (int b = 0; b < 300 && ! rev.sleeping(); ++b)
+            {
+                std::fill(std::begin(l), std::end(l), 0.0f);
+                std::fill(std::begin(r), std::end(r), 0.0f);
+                rev.process(l, r, ctx);
+            }
+            enteredSleep = rev.sleeping();
+
+            // Mutate size while asleep and inject wake-up impulse immediately without any intervening silent block
+            rev.setParam(3, 1.0f);
+            std::fill(std::begin(l), std::end(l), 0.0f);
+            std::fill(std::begin(r), std::end(r), 0.0f);
+            l[0] = 0.8f;
+            r[0] = 0.8f;
+            rev.process(l, r, ctx);
+            wokeImmediately = ! rev.sleeping();
+            holdoutOnWake = rev.tailHoldoutBlocks();
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                    wakeFinite = false;
+            }
+        }
+        REQUIRE(enteredSleep);
+        CHECK(wokeImmediately);
+        CHECK(wakeFinite);
+        CHECK(holdoutOnWake == expectedLargeHoldout);
+        CHECK(holdoutOnWake > smallHoldout);
+    }
 }
