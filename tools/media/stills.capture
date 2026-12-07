@@ -1,0 +1,65 @@
+# Documentation stills (scripts/capture-docs-media.sh, 1280 x 768): the techno demo as a user plays it.
+# Coordinates are canvas lpx (src/gui/core/Layout.h); controls are hal control names (src/hal/Controls.h).
+# On SP16:LIVE the HOME key is the MIXER key (open, then toggle RACKS / TRACKS); BACK returns to SceneView.
+
+samples                       # the demo's 23 samples decoded and installed
+expect home
+press play                    # the set runs: every rack's pattern 1
+wait 2600
+level
+shot sceneview-global         # SceneView v2, global state, racks playing
+
+# Focus rack 4 (ACID) in the bottom racks strip, then its track 1 (Acid Line).
+tap 280 594
+wait 400
+tap 104 498
+wait 600
+shot sceneview                # rack 4 focused: its tracks and the selected track's 5-device chain
+
+# DEVICES: the Live Chain Strip of Acid Line (EQ, comp, saturator, delay, reverb).
+tap 884 88
+wait 800
+expect device.fx
+turn enc.1 15                 # LOW GAIN up
+turn enc.4 10                 # MID GAIN up
+turn enc.6 -10                # HIGH GAIN down
+wait 600
+shot deviceview
+
+# MIXER: rack level, then track level.
+press back
+wait 300
+expect home
+press home
+wait 1200
+expect mixer
+shot mixer-racks
+tap 259 588                   # rack 2 (PERC): the track layer shows its 7 tracks
+wait 300
+press home
+wait 1200
+expect mixer
+shot mixer-tracks
+
+# The sample editor: rack 6 (FX VOX), track 2 (Break 128, 8 slices).
+press back
+wait 300
+expect home
+tap 444 594
+wait 300
+tap 288 498
+wait 300
+tap 288 498                   # a second tap on the selected track opens its TRACK MENU
+wait 600
+shot track-menu
+tap 140 360                   # PLAYBACK: the first tap focuses the card, the second opens it
+wait 200
+tap 140 360
+wait 800
+shot sampler-editor
+press back
+wait 300
+tap 1168 204                  # SAMPLING/EDIT
+wait 800
+shot sampling-edit
+level

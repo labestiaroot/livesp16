@@ -9,3 +9,5 @@ run everything from the repository root.
 | `gen/` | generators: `gen_theme.py` (theme header, run by the build), `gen_app_info.py` (app-info note, run by the build), `gen_atlas.py` (glyph atlases in `resources/atlas/`, run by hand) |
 | `prj-dump/` | reference project reader / synthesiser (the interop tests' fixtures) |
 | `sixteen-dump/` | canonical JSON dump of a project (C++, built by `tools/CMakeLists.txt`) |
+| `demo/` | documentation demo: `synth-samples.py` (a techno kit synthesised from sines, noise and FM — no third-party audio), `make-demo-project.cpp` (target `sp16live-demo-project`: 6 named, coloured racks with patterns and device chains, saved as a data folder's resume project) |
+| `media/` | documentation media: `capture-media.cpp` (target `sp16live-media-capture`: the app's GUI, engine, document and samples offscreen, driven by `*.capture` scripts of panel controls and taps), `compose-media.py` (PNGs, `hero.gif`, banner, social preview, `logo.svg`, icon drafts; Pillow). Entry point: `scripts/capture-docs-media.sh` |
