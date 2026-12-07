@@ -207,6 +207,8 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     engine::EngineConfig cfg;
     cfg.topology.outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Out34) |
                            engine::bit(engine::OutPort::Out56) | engine::bit(engine::OutPort::Out78);
+    // EngineSync::installProject prefetches used FX and kSettleBlocks drains collect() before Play, avoiding >110 MiB unused AllTypes slots.
+    cfg.fxInstances = ::fx::Instances::OnDemand;
     r.engine->prepare(cfg);
     r.bridge = std::make_unique<eb::EngineBridge>(*r.engine);
     r.sync = std::make_unique<EngineSync>(*r.bridge, r.engine->fx());
