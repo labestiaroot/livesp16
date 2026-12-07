@@ -2,6 +2,7 @@
 """Compose the SP16:LIVE documentation media from the program's own frames.
 
     python3 tools/media/compose-media.py --raw build/docs-media/raw --out docs/media
+    python3 tools/media/compose-media.py --brand-only --out docs/media
 
 Input: the PPM frames tools/media/capture-media.cpp wrote (scripts/capture-docs-media.sh). Output (docs/media/):
 the screen PNGs, hero.gif, banner.png (1600 x 400), social-preview.png (1280 x 640, < 1 MB), logo.svg and
@@ -219,29 +220,120 @@ def contour_path(contour, ox, oy, scale):
     return "".join(d)
 
 
+BRAND_CANVAS = 1024
+BRAND_RX = 180
+BRAND_TARGET_W = 736
+BRAND_LINE1_TRACKING = 0.02
+BRAND_LINE2_TRACKING = 0.06
+BRAND_LINE_GAP_RATIO = 0.24
+BRAND_WHITE = (255, 255, 255)
+BRAND_BLACK = (0, 0, 0)
+
+
+def _exact_quad_extrema(p0, p1, p2):
+    """Exact ink extrema (minx, maxx, miny, maxy) of a quadratic Bezier segment."""
+    xs, ys = [p0[0], p2[0]], [p0[1], p2[1]]
+    for idx, arr in ((0, xs), (1, ys)):
+        denom = p0[idx] - 2 * p1[idx] + p2[idx]
+        if abs(denom) > 1e-12:
+            t = (p0[idx] - p1[idx]) / denom
+            if 0.0 < t < 1.0:
+                arr.append((1 - t) ** 2 * p0[idx] + 2 * (1 - t) * t * p1[idx] + t ** 2 * p2[idx])
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def _contour_bbox(contour):
+    """Exact tight ink bounding box (minx, maxx, miny, maxy) of a TrueType contour."""
+    pts = contour
+    if not pts:
+        return None
+    if not pts[0][2]:
+        last = pts[-1]
+        start = last if last[2] else ((last[0] + pts[0][0]) / 2, (last[1] + pts[0][1]) / 2, True)
+        pts = [start] + pts if not last[2] else [last] + pts[:-1]
+    minx = maxx = pts[0][0]
+    miny = maxy = pts[0][1]
+    cur_pt = pts[0]
+    i, n = 1, len(pts)
+    while i <= n:
+        cur = pts[i % n]
+        if cur[2]:
+            minx, maxx = min(minx, cur[0]), max(maxx, cur[0])
+            miny, maxy = min(miny, cur[1]), max(maxy, cur[1])
+            cur_pt = cur
+            i += 1
+            continue
+        nxt = pts[(i + 1) % n]
+        end = nxt if nxt[2] else ((cur[0] + nxt[0]) / 2, (cur[1] + nxt[1]) / 2, True)
+        x0, x1, y0, y1 = _exact_quad_extrema(cur_pt, cur, end)
+        minx, maxx = min(minx, x0), max(maxx, x1)
+        miny, maxy = min(miny, y0), max(maxy, y1)
+        cur_pt = end
+        i += 2 if nxt[2] else 1
+    return minx, maxx, miny, maxy
+
+
+def _tt_line_bbox(tt, text, tracking_em):
+    """Exact ink bounding box (x_min, x_max, y_min, y_max) in 1.0-em units."""
+    x = 0.0
+    xs, ys = [], []
+    for i, ch in enumerate(text):
+        glyph = tt.cmap.get(ord(ch), 0)
+        for contour in tt.contours(glyph):
+            box = _contour_bbox(contour)
+            if box:
+                xs.extend((x + box[0] / tt.units, x + box[1] / tt.units))
+                ys.extend((box[2] / tt.units, box[3] / tt.units))
+        x += tt.advance(glyph) / tt.units + (tracking_em if i < len(text) - 1 else 0.0)
+    return min(xs), max(xs), min(ys), max(ys)
+
+
 def write_logo(out, theme):
     tt = TrueType(FONTS / "Inter-SemiBold.subset.ttf")
-    size = 96.0
-    scale = size / tt.units
-    tracking = 0.02 * size
-    parts = [("SP16", theme["text-1"]), (":", theme["rec"]), ("LIVE", theme["rec"])]
-    pad_x, height = 40.0, 160.0
-    baseline = height / 2 + (tt.ascender * 0.72 * scale) / 2
-    x = pad_x
+    canvas = float(BRAND_CANVAS)
+    target_w = float(BRAND_TARGET_W)
+    left_x = (canvas - target_w) / 2.0
+
+    b1 = _tt_line_bbox(tt, "SP16:", BRAND_LINE1_TRACKING)
+    b2 = _tt_line_bbox(tt, "LIVE", BRAND_LINE2_TRACKING)
+
+    size_1 = target_w / (b1[1] - b1[0])
+    size_2 = target_w / (b2[1] - b2[0])
+    scale_1, scale_2 = size_1 / tt.units, size_2 / tt.units
+
+    line1_h = (b1[3] - b1[2]) * size_1
+    line2_h = (b2[3] - b2[2]) * size_2
+    gap = BRAND_LINE_GAP_RATIO * line1_h
+    top_y = (canvas - (line1_h + gap + line2_h)) / 2.0
+
+    baseline_1 = top_y + b1[3] * size_1
+    baseline_2 = top_y + line1_h + gap + b2[3] * size_2
+
+    def line_paths(segments, start_x, baseline, size, scale, tracking_em):
+        x = start_x
+        out_groups = []
+        for text, colour in segments:
+            paths = []
+            for ch in text:
+                glyph = tt.cmap.get(ord(ch), 0)
+                paths.extend(contour_path(c, x, baseline, scale) for c in tt.contours(glyph))
+                x += tt.advance(glyph) * scale + tracking_em * size
+            out_groups.append((colour, "".join(paths)))
+        return out_groups
+
     groups = []
-    for text, colour in parts:
-        paths = []
-        for ch in text:
-            glyph = tt.cmap.get(ord(ch), 0)
-            paths.extend(contour_path(c, x, baseline, scale) for c in tt.contours(glyph))
-            x += tt.advance(glyph) * scale + tracking
-        groups.append((colour, "".join(paths)))
-    width = x - tracking + pad_x
+    groups.extend(line_paths([("SP16", BRAND_WHITE), (":", theme["rec"])],
+                             left_x - b1[0] * size_1, baseline_1, size_1, scale_1, BRAND_LINE1_TRACKING))
+    groups.extend(line_paths([("LIVE", theme["rec"])],
+                             left_x - b2[0] * size_2, baseline_2, size_2, scale_2, BRAND_LINE2_TRACKING))
+
     hexc = lambda c: "#%02X%02X%02X" % c
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" '
-           f'viewBox="0 0 {width:.0f} {height:.0f}" role="img" aria-label="SP16:LIVE">',
-           f'<title>SP16:LIVE</title>',
-           f'<rect width="{width:.0f}" height="{height:.0f}" rx="24" fill="{hexc(theme["bg"])}"/>']
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" '
+        f'viewBox="0 0 {BRAND_CANVAS} {BRAND_CANVAS}" role="img" aria-label="SP16:LIVE">',
+        f'<title>SP16:LIVE</title>',
+        f'<rect width="{BRAND_CANVAS}" height="{BRAND_CANVAS}" rx="{BRAND_RX}" fill="{hexc(BRAND_BLACK)}"/>',
+    ]
     for colour, d in groups:
         svg.append(f'<path fill="{hexc(colour)}" d="{d}"/>')
     svg.append("</svg>")
@@ -400,38 +492,81 @@ def social(raw, out, theme, max_bytes=1000 * 1000):
     return path
 
 
-def icon(out, theme, size):
-    """Draft: the app icon's 4 x 4 pad grid, its bottom row merged into a lit LIVE bar."""
-    s = 1024
+def _render_pillow_line(font_path, text, size, tracking_em, start_x=100.0, baseline=450.0):
+    fnt = ImageFont.truetype(str(font_path), size)
+    probe = Image.new("L", (1400, 600), 0)
+    d = ImageDraw.Draw(probe)
+    x = start_x
+    for i, ch in enumerate(text):
+        d.text((x, baseline), ch, font=fnt, fill=255, anchor="ls")
+        x += d.textlength(ch, font=fnt) + (tracking_em * size if i < len(text) - 1 else 0.0)
+    return fnt, probe.getbbox()
+
+
+def _fit_pillow_line(font_path, text, size_est, tracking_em, target_w):
+    """Find the uniform font size whose rendered ink width matches target_w within <= 1 px."""
+    best = None
+    start = int(round((size_est - 3.0) * 10))
+    stop = int(round((size_est + 3.0) * 10))
+    for s_tenths in range(start, stop + 1):
+        size = s_tenths / 10.0
+        fnt, bb = _render_pillow_line(font_path, text, size, tracking_em)
+        err = abs((bb[2] - bb[0]) - target_w)
+        cand = (err, abs(size - size_est), size, fnt, bb)
+        if best is None or cand[:2] < best[:2]:
+            best = cand
+        if err == 0 and abs(size - size_est) < 0.35:
+            break
+    _, _, size, fnt, bb = best
+    return size, fnt, bb
+
+
+def _compose_brand_icon(theme):
+    """Render the 1024x1024 pure-black squircle SP16: / LIVE icon master."""
+    s = BRAND_CANVAS
+    font_path = FONTS / "Inter-SemiBold.subset.ttf"
+    tt = TrueType(font_path)
+    b1_tt = _tt_line_bbox(tt, "SP16:", BRAND_LINE1_TRACKING)
+    b2_tt = _tt_line_bbox(tt, "LIVE", BRAND_LINE2_TRACKING)
+
+    s1_est = BRAND_TARGET_W / (b1_tt[1] - b1_tt[0])
+    s2_est = BRAND_TARGET_W / (b2_tt[1] - b2_tt[0])
+    size_1, fnt_1, bb_1 = _fit_pillow_line(font_path, "SP16:", s1_est, BRAND_LINE1_TRACKING, BRAND_TARGET_W)
+    size_2, fnt_2, bb_2 = _fit_pillow_line(font_path, "LIVE", s2_est, BRAND_LINE2_TRACKING, BRAND_TARGET_W)
+
+    left_x = (s - BRAND_TARGET_W) // 2
+    line1_h = bb_1[3] - bb_1[1]
+    line2_h = bb_2[3] - bb_2[1]
+    gap = round(BRAND_LINE_GAP_RATIO * line1_h)
+    top_y = round((s - (line1_h + gap + line2_h)) / 2.0)
+
+    # Probe baseline was 450.0, probe start_x was 100.0; integer shifts preserve subpixel phase.
+    baseline_1 = top_y + (450 - bb_1[1])
+    baseline_2 = top_y + line1_h + gap + (450 - bb_2[1])
+    start_x_1 = 100 + (left_x - bb_1[0])
+    start_x_2 = 100 + (left_x - bb_2[0])
+
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, s - 1, s - 1), 200, fill=(0x13, 0x16, 0x1B, 255))
-    pad, gap, margin = 164, 24, 140
-    off = (0x3A, 0x41, 0x4E)
-    # The current icon's rising diagonal (red, orange, green), continued by the LIVE bar in place of the blue pad.
-    lit = {(0, 3): theme["rec"], (1, 2): theme["warn"], (2, 1): theme["play"]}
-    for row in range(3):
-        for col in range(4):
-            x0 = margin + col * (pad + gap)
-            y0 = margin + row * (pad + gap)
-            colour = lit.get((row, col), off)
-            d.rounded_rectangle((x0, y0, x0 + pad, y0 + pad), 36, fill=colour)
-    y0 = margin + 3 * (pad + gap)
-    x0, x1 = margin, margin + 4 * pad + 3 * gap
-    glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).rounded_rectangle((x0, y0, x1, y0 + pad), 36, fill=theme["rec"] + (150,))
-    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(26)))
-    d.rounded_rectangle((x0, y0, x1, y0 + pad), 36, fill=theme["rec"])
-    f = font("Inter-SemiBold.subset.ttf", 120)
-    text = "LIVE"
-    tw = d.textlength(text, font=f) + 3 * 10
-    tx = (x0 + x1) / 2 - tw / 2 + 36
-    ty = y0 + pad / 2
-    dot_r = 26
-    d.ellipse((tx - 76 - dot_r, ty - dot_r, tx - 76 + dot_r, ty + dot_r), fill=(0x0B, 0x0D, 0x10))
-    for ch in text:
-        d.text((tx, ty), ch, font=f, fill=(0x0B, 0x0D, 0x10), anchor="lm")
-        tx += d.textlength(ch, font=f) + 10
+    d.rounded_rectangle((0, 0, s - 1, s - 1), BRAND_RX, fill=BRAND_BLACK + (255,))
+
+    def draw_segments(segments, start_x, baseline, fnt, size, tracking_em):
+        x = float(start_x)
+        for text, colour in segments:
+            for ch in text:
+                d.text((x, baseline), ch, font=fnt, fill=colour + (255,), anchor="ls")
+                x += d.textlength(ch, font=fnt) + tracking_em * size
+
+    draw_segments([("SP16", BRAND_WHITE), (":", theme["rec"])],
+                  start_x_1, baseline_1, fnt_1, size_1, BRAND_LINE1_TRACKING)
+    draw_segments([("LIVE", theme["rec"])],
+                  start_x_2, baseline_2, fnt_2, size_2, BRAND_LINE2_TRACKING)
+    return img
+
+
+def icon(out, theme, size, master=None):
+    """Write a draft app icon PNG at the requested square size."""
+    img = master if master is not None else _compose_brand_icon(theme)
     drafts = out / "drafts"
     drafts.mkdir(parents=True, exist_ok=True)
     img.resize((size, size), Image.LANCZOS).save(drafts / f"app-icon-draft-{size}.png", optimize=True)
@@ -439,21 +574,31 @@ def icon(out, theme, size):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--raw", required=True, type=Path)
+    ap.add_argument("--raw", type=Path, help="directory of raw PPM frames from capture-media")
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--brand-only", action="store_true",
+                    help="regenerate only logo.svg and drafts/app-icon-draft-{128,512}.png")
     args = ap.parse_args()
+    if not args.brand_only and args.raw is None:
+        ap.error("--raw is required unless --brand-only is specified")
     args.out.mkdir(parents=True, exist_ok=True)
     theme = load_theme()
-    written = stills(args.raw, args.out)
-    result = hero(args.raw, args.out)
-    banner(args.raw, args.out, theme)
-    social(args.raw, args.out, theme)
+    written, result = [], None
+    if not args.brand_only:
+        written = stills(args.raw, args.out)
+        result = hero(args.raw, args.out)
+        banner(args.raw, args.out, theme)
+        social(args.raw, args.out, theme)
     write_logo(args.out, theme)
+    master = _compose_brand_icon(theme)
     for size in (128, 512):
-        icon(args.out, theme, size)
-    print("compose-media: " + ", ".join(written))
-    if result:
-        print(f"compose-media: hero.gif {result[1]} frames x {result[2]} ms, {result[0].stat().st_size} bytes")
+        icon(args.out, theme, size, master=master)
+    if args.brand_only:
+        print("compose-media: brand-only -> logo.svg, drafts/app-icon-draft-128.png, drafts/app-icon-draft-512.png")
+    else:
+        print("compose-media: " + ", ".join(written))
+        if result:
+            print(f"compose-media: hero.gif {result[1]} frames x {result[2]} ms, {result[0].stat().st_size} bytes")
     return 0
 
 
