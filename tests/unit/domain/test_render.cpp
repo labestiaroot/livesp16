@@ -258,6 +258,22 @@ TEST_CASE("render: BUG-03 Track stem is bit-isolated from Send B and RackBus FX 
     stemJob.source = Source::Track;
     stemJob.track = 0;
     stemJob.repeats = 1;
+    // Verify prepareProject() directly clears Send A/B amounts, global Send A/B chains, and all RackBus sends/FX (M3a).
+    const auto prep = domain::render::prepareProject(*pFx, stemJob);
+    REQUIRE(prep != nullptr);
+    CHECK(prep->scenes[0].tracks[0].send.amount == 0);
+    CHECK(prep->scenes[0].tracks[0].send.amountB == 0);
+    CHECK(prep->scenes[0].tracks[0].output == model::OutputAssign::Master);
+    CHECK(prep->sendChainSlot(0).type == model::EffectType::Off);
+    CHECK(prep->sendBChainSlot(0).type == model::EffectType::Off);
+    for (int sc = 0; sc < base::kScenes; ++sc)
+    {
+        const auto& bus = prep->scenes[static_cast<std::size_t>(sc)].bus;
+        CHECK(bus.sendA == 0);
+        CHECK(bus.sendB == 0);
+        CHECK(bus.chainSlot(0).type == model::EffectType::Off);
+    }
+
     const auto stemFx = run(*pFx, stemJob, b);
     const auto stemClean = run(*pClean, stemJob, b);
     REQUIRE(stemFx.left.size() == stemClean.left.size());
@@ -403,6 +419,9 @@ TEST_CASE("render: BUG-04 dense 16-scene Arrangement drains EngineBridge increme
     Job job;
     job.source = Source::Arrangement;
     OfflineRender arrRender(*p, job, lookupLate);
+    CHECK(arrRender.setupDrainCount() >= static_cast<std::size_t>(base::kScenes));
+    CHECK(arrRender.peakSetupQueued() > 0u);
+    CHECK(arrRender.peakSetupQueued() < 512u);
     int guard = 0;
     while (arrRender.step(256) && ++guard < 200000)
     {

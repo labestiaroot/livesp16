@@ -540,3 +540,96 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         }
     }
 }
+
+TEST_CASE("fx.sidechain.bug08: releaseTrackChain recompiles SidechainGraph immediately with active outgoing sidechain",
+          "[engine][fx][sidechain][bug-08]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
+    REQUIRE(scIdx >= 0);
+
+    constexpr int rack = 0;
+    constexpr int srcTrack = 0;
+    constexpr int targetTrack = 1;
+    const model::SidechainSource src {model::BusKind::Track, srcTrack, model::SidechainTap::PostFader, rack};
+
+    bool setupOk = false;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        setupOk = bank.setTrackType(rack, targetTrack, 0, scIdx) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 0, 0.0f) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 1, 1.0f) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 2, 0.0f) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 5, 1.0f) &&
+                  bank.setTrackSidechain(rack, targetTrack, 0, src);
+    }
+    REQUIRE(setupOk);
+
+    const int physConsumer = bank.insertSlotForRack(rack, targetTrack, 0);
+    REQUIRE(physConsumer >= 0);
+    REQUIRE(bank.trackChainFor(rack, targetTrack) >= 0);
+    REQUIRE(graph.isSparseCompiled());
+    REQUIRE(graph.hasSubscribedTrackTap(rack, srcTrack));
+    REQUIRE(graph.hasActiveEdges());
+
+    // Confirm the active outgoing sidechain key is live before releasing the chain.
+    const float* preKeyL = nullptr;
+    const float* preKeyR = nullptr;
+    float preKey0 = -1.0f;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> tap {}, targetBuf {};
+        for (int blk = 0; blk < 8; ++blk)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            tap.fill(0.9f);
+            graph.publishTrackTap(rack, srcTrack, model::SidechainTap::PostFader, tap.data(), tap.data());
+            graph.resolveKeySparse(physConsumer, preKeyL, preKeyR);
+            if (preKeyL != nullptr)
+                preKey0 = preKeyL[0];
+            targetBuf.fill(0.01f);
+            bank.processTrackChain(rack, targetTrack, targetBuf.data(), targetBuf.data());
+            graph.endBlock();
+        }
+    }
+    REQUIRE(preKeyL != nullptr);
+    CHECK(preKey0 == 0.9f);
+    REQUIRE(bank.physicalSlot(physConsumer).telemetry(0) > 0.2f);
+
+    // Release the track chain directly WITHOUT calling setTrackSidechain(..., {}) first
+    // and WITHOUT calling allocateTrackChain() afterward: releaseTrackChain() must recompile SidechainGraph.
+    bool released = false;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        released = bank.releaseTrackChain(rack, targetTrack);
+    }
+    REQUIRE(released);
+    CHECK(bank.trackChainFor(rack, targetTrack) == -1);
+    CHECK_FALSE(graph.hasSubscribedTrackTap(rack, srcTrack));
+    CHECK_FALSE(graph.hasActiveEdges());
+
+    const float* postKeyL = nullptr;
+    const float* postKeyR = nullptr;
+    alignas(16) std::array<float, base::kBlockFrames> postTap {}, postTargetBuf {};
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.beginBlock();
+        bank.beginBlock(banktest::context(), false);
+        postTap.fill(0.9f);
+        graph.publishTrackTap(rack, srcTrack, model::SidechainTap::PostFader, postTap.data(), postTap.data());
+        graph.resolveKeySparse(physConsumer, postKeyL, postKeyR);
+        postTargetBuf.fill(0.01f);
+        bank.processTrackChain(rack, targetTrack, postTargetBuf.data(), postTargetBuf.data());
+        graph.endBlock();
+    }
+    CHECK(postKeyL == nullptr);
+    CHECK(postKeyR == nullptr);
+    CHECK_FALSE(bank.sidechains()[static_cast<std::size_t>(physConsumer)].isActive());
+    CHECK(postTargetBuf[base::kBlockFrames - 1] == 0.01f);
+}
