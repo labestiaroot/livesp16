@@ -5,6 +5,10 @@
 
 #include "dsp/Vec.h"
 
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
 namespace fx
 {
 namespace mix
@@ -76,6 +80,30 @@ void fillConst(float* g, float v, int n) noexcept
 {
     for (int i = 0; i < n; ++i)
         g[i] = v;
+}
+
+bool hasNonFinite(const float* l, const float* r, int n) noexcept
+{
+    std::uint32_t acc = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        std::uint32_t bl, br;
+        std::memcpy(&bl, l + i, sizeof(bl));
+        std::memcpy(&br, r + i, sizeof(br));
+        acc |= ((bl & 0x7FFFFFFFu) + 0x00800000u) | ((br & 0x7FFFFFFFu) + 0x00800000u);
+    }
+    return (acc & 0x80000000u) != 0;
+}
+
+void scrubNonFinite(float* buf, int n) noexcept
+{
+    for (int i = 0; i < n; ++i)
+    {
+        std::uint32_t b;
+        std::memcpy(&b, buf + i, sizeof(b));
+        if ((((b & 0x7FFFFFFFu) + 0x00800000u) & 0x80000000u) != 0)
+            buf[i] = 0.0f;
+    }
 }
 } // namespace
 
@@ -487,13 +515,27 @@ bool FxShell::process(float* left, float* right, const ProcessContext& ctx) noex
     }
     dsp::vec::copy(cl_, left, base::kBlockFrames);
     dsp::vec::copy(cr_, right, base::kBlockFrames);
+    if (hasNonFinite(cl_, cr_, base::kBlockFrames)) [[unlikely]]
+    {
+        scrubNonFinite(cl_, base::kBlockFrames);
+        scrubNonFinite(cr_, base::kBlockFrames);
+        scrubNonFinite(left, base::kBlockFrames);
+        scrubNonFinite(right, base::kBlockFrames);
+    }
     gate_.in.apply(cl_ + i0, cr_ + i0, n); // input fade 0x1074c4 (a no-op at gain 1 in mode 0)
     effect_->process(cl_, cr_, ctx);       // slot 25: 64 frames, wet only
+    if (hasNonFinite(cl_, cr_, base::kBlockFrames)) [[unlikely]]
+    {
+        scrubNonFinite(cl_, base::kBlockFrames);
+        scrubNonFinite(cr_, base::kBlockFrames);
+        effect_->reset();
+        hpf_.zero();
+    }
     if (law_ == nullptr)
         updateMix(); // EffectDefined: the reference copies the effect's dry/wet every block
     post(cl_ + i0, cr_ + i0, n);
-    gate_.c0 = dry_;
-    gate_.c4 = wet_;
+    gate_.c0 = std::isfinite(dry_) ? dry_ : 1.0f;
+    gate_.c4 = std::isfinite(wet_) ? wet_ : 0.0f;
     gate_.mix(left + i0, right + i0, cl_ + i0, cr_ + i0, n);
     return true;
 }

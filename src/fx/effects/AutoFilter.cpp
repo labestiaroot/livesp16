@@ -26,7 +26,7 @@ float clamp01(float v) noexcept
 
 float flushDenormal(float v) noexcept
 {
-    return dsp::absf(v) < 1e-24f ? 0.0f : v;
+    return (std::isfinite(v) && dsp::absf(v) >= 1e-24f) ? v : 0.0f;
 }
 
 float nextSh(std::uint32_t& state) noexcept
@@ -136,7 +136,7 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
     const float* keyL = ctx.sidechainL != nullptr ? ctx.sidechainL : left;
     const float* keyR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
 
-    const double bpm = ctx.bpm >= 0.5 ? ctx.bpm : 0.5;
+    const double bpm = (std::isfinite(ctx.bpm) && ctx.bpm >= 0.5) ? (ctx.bpm <= 999.0 ? ctx.bpm : 999.0) : 0.5;
     double lfoHz = 1.0;
     if (sync_)
     {
@@ -170,16 +170,20 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
         for (int j = 0; j < kSubBlock; ++j)
         {
             const int idx = baseIdx + j;
-            const float al = dsp::absf(keyL[idx]);
-            const float ar = dsp::absf(keyR[idx]);
+            const float kl = keyL[idx];
+            const float kr = keyR[idx];
+            const float al = std::isfinite(kl) ? dsp::absf(kl) : 0.0f;
+            const float ar = std::isfinite(kr) ? dsp::absf(kr) : 0.0f;
             const float pk = al > ar ? al : ar;
             const float c = pk > env_ ? att : rel;
             env_ = c * env_ + (1.0f - c) * pk;
-            if (env_ < 1e-24f)
+            if (! (env_ >= 1e-24f) || ! std::isfinite(env_))
                 env_ = 0.0f;
 
             lfoPhase_ = lfoPhase_ + lfoInc;
-            if (lfoPhase_ >= 1.0f)
+            if (! std::isfinite(lfoPhase_))
+                lfoPhase_ = 0.0f;
+            else if (lfoPhase_ >= 1.0f)
             {
                 lfoPhase_ = lfoPhase_ - std::floor(lfoPhase_);
                 shVal_ = nextSh(shRng_);
@@ -212,7 +216,7 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
         const double envAmt = static_cast<double>(cur_[3]) * 2.0 - 1.0;
         const double octMod = envAmt * static_cast<double>(env_) * 5.0 + static_cast<double>(lfoOut) * 3.0;
         double modHz = baseHz * std::exp2(octMod);
-        if (modHz < 20.0)
+        if (! (modHz >= 20.0))
             modHz = 20.0;
         if (modHz > static_cast<double>(maxFc))
             modHz = static_cast<double>(maxFc);

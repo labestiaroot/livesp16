@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <string_view>
 
 namespace fx::effects
@@ -31,6 +33,30 @@ float coeffMs(double ms, double fs) noexcept
     if (samples <= 1.0)
         return 0.0f;
     return static_cast<float>(std::exp(-1.0 / samples));
+}
+
+bool hasNonFinite(const float* l, const float* r, int n) noexcept
+{
+    std::uint32_t acc = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        std::uint32_t bl, br;
+        std::memcpy(&bl, l + i, sizeof(bl));
+        std::memcpy(&br, r + i, sizeof(br));
+        acc |= ((bl & 0x7FFFFFFFu) + 0x00800000u) | ((br & 0x7FFFFFFFu) + 0x00800000u);
+    }
+    return (acc & 0x80000000u) != 0;
+}
+
+void scrubNonFinite(float* buf, int n) noexcept
+{
+    for (int i = 0; i < n; ++i)
+    {
+        std::uint32_t b;
+        std::memcpy(&b, buf + i, sizeof(b));
+        if ((((b & 0x7FFFFFFFu) + 0x00800000u) & 0x80000000u) != 0)
+            buf[i] = 0.0f;
+    }
 }
 } // namespace
 
@@ -192,6 +218,12 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
     const float* srcR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
     dsp::vec::copy(kL, srcL, n);
     dsp::vec::copy(kR, srcR, n);
+    if (hasNonFinite(kL, kR, n)) [[unlikely]]
+    {
+        scrubNonFinite(kL, n);
+        scrubNonFinite(kR, n);
+        scHpf_.zero();
+    }
 
     if (scFilter_ == 1 || scFilter_ == 2)
         scHpf_.process(dsp::Svf::Mode::HighPass, kL, kR, n);
@@ -220,7 +252,12 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
         minGain_ = 1.0f;
         const float oL = dsp::vec::peakAbs(left, n);
         const float oR = dsp::vec::peakAbs(right, n);
-        outPeak_ = oL > oR ? oL : oR;
+        const float oPk = oL > oR ? oL : oR;
+        outPeak_ = std::isfinite(oPk) ? oPk : 0.0f;
+        if (! std::isfinite(inPeakL_))
+            inPeakL_ = 0.0f;
+        if (! std::isfinite(inPeakR_))
+            inPeakR_ = 0.0f;
         return;
     }
 
@@ -256,11 +293,11 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
         {
             const float sq = 0.5f * (kl * kl + kr * kr);
             rmsSq = rmsA * rmsSq + rmsB * sq;
-            if (rmsSq < 1e-24f)
+            if (! (rmsSq >= 1e-24f))
                 rmsSq = 0.0f;
             level = std::sqrt(rmsSq);
         }
-        if (level < kLevelFloor)
+        if (! (level >= kLevelFloor))
             level = kLevelFloor;
 
         const float inDb = static_cast<float>(20.0 * std::log10(static_cast<double>(level)));
@@ -284,7 +321,7 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
             const float effRel = (mode_ == 2 && gr < 6.0f) ? relSlow : rel;
             gr = effRel * gr + (1.0f - effRel) * targetGr;
         }
-        if (gr < 1e-6f)
+        if (! (gr >= 1e-6f))
             gr = 0.0f;
 
         const float gain = gr == 0.0f ? 1.0f : static_cast<float>(std::pow(10.0, static_cast<double>(-gr * 0.05f)));
@@ -312,6 +349,12 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
         }
     }
 
+    if (! std::isfinite(rmsSq) || rmsSq < 1e-24f)
+        rmsSq = 0.0f;
+    if (! std::isfinite(gr) || gr < 1e-6f)
+        gr = 0.0f;
+    if (! std::isfinite(blockMinGain))
+        blockMinGain = 1.0f;
     rmsSq_ = rmsSq;
     grDb_ = gr;
     makeupCur_ = makeupTarget_;
@@ -320,7 +363,12 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
 
     const float oL = dsp::vec::peakAbs(left, n);
     const float oR = dsp::vec::peakAbs(right, n);
-    outPeak_ = oL > oR ? oL : oR;
+    const float oPk = oL > oR ? oL : oR;
+    outPeak_ = std::isfinite(oPk) ? oPk : 0.0f;
+    if (! std::isfinite(inPeakL_))
+        inPeakL_ = 0.0f;
+    if (! std::isfinite(inPeakR_))
+        inPeakR_ = 0.0f;
 }
 } // namespace fx::effects
 
