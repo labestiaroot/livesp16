@@ -19,7 +19,9 @@ EffectRegistry& EffectRegistry::builtin()
         r.add(effects::kInsertDelayEffect);
         r.add(effects::kLoFiEffect);
         r.add(effects::kMasterLimiterEffect);
+        r.add(effects::kMultiDelayEffect);
         r.add(effects::kMultiModeFilterEffect);
+        r.add(effects::kMultiReverbEffect);
         r.add(effects::kNoneEffect);
         r.add(effects::kParametricEqEffect);
         r.add(effects::kPhaserEffect);

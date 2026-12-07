@@ -73,6 +73,8 @@ std::optional<std::string_view> studioDspName(model::EffectType t) noexcept
         case model::EffectType::AutoFilter: return "AUTO FILTER";
         case model::EffectType::Saturator: return "SATURATOR";
         case model::EffectType::MasterLimiter: return "MASTER LIMITER";
+        case model::EffectType::MultiDelay: return "MULTI DELAY";
+        case model::EffectType::MultiReverb: return "MULTI REVERB";
         default: return std::nullopt;
     }
 }
