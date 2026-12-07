@@ -1125,7 +1125,7 @@ extern const EffectDescriptor kMultiReverbEffect{
     .params = {"fx.multiReverb.decay", "fx.multiReverb.preDelay", "fx.multiReverb.damping", "fx.multiReverb.size",
                "fx.multiReverb.mod", "fx.multiReverb.mix"},
     .options = kMultiReverbOptions,
-    .visual = "decayCurve",
+    .visual = "multiDecayCurve",
     .shell = {.gateMode = static_cast<std::uint8_t>(fx::GateMode::InputFade),
               .mixLaw = static_cast<std::uint8_t>(fx::MixLaw::ReverbPiecewise),
               .wetHighPass = false,

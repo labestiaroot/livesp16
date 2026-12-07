@@ -329,7 +329,7 @@ const fx::EffectDescriptor fx::effects::kAutoFilterEffect{
     .params = {"fx.autoFilter.cutoff", "fx.autoFilter.resonance", "fx.autoFilter.drive", "fx.autoFilter.envAmt",
                "fx.autoFilter.lfoRate", "fx.autoFilter.mix"},
     .options = kAutoFilterOptions,
-    .visual = "eqCurve",
+    .visual = "autoFilterCurve",
     .shell = {.gateMode = static_cast<std::uint8_t>(fx::GateMode::Open),
               .mixLaw = static_cast<std::uint8_t>(fx::MixLaw::CrossfadeK5),
               .wetHighPass = false,
