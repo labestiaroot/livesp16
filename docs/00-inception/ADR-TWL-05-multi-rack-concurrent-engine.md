@@ -21,7 +21,7 @@ tags:
 # ADR-TWL-05: SP16:LIVE 0.0.1 Unified 16-Rack Concurrent Engine, 2D Idle-Sleep, Sparse 64-Chain Track FX & 2-Stage Mixer
 
 > **Decision ID:** `ADR-TWL-05`  
-> **Product:** `SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack OS)  
+> **Product:** `SP16:LIVE 0.0.1` (`0.0.1-dev`, Two-Layer Multi-Rack OS, `two-layer @ 7d9be148`, `PR #38`)  
 > **Draft Revision Note:** `ADR-TWL-05` (and `V4`/`V5` in sibling spec filenames/IDs) are historical **specification draft revisions**, NOT product release numbers.  
 > **Status:** `Accepted (Binding — Wave 0 Inception, PR-MR-00 / SP16:LIVE 0.0.1)`  
 > **Date:** `2026-12-06`  
@@ -256,10 +256,10 @@ flowchart TD
 ### 6.1 Stage A: Per-Track Render, Sparse FX (`fxMap[16][16]`), Strip & Direct Rack Accumulation
 
 1. **Per-Worker `1 KB` L1 Scratch Buffer:** Eliminates `b.track[256]` (`128 KB`). Each worker (`Core 1`, `Core 3`) holds one L1-resident scratch pair: `StereoBlock trackBuf` (`512 B`) + `StereoBlock sendBuf` (`512 B`) = **`1,024 B` (`1 KB`)**, plus `gains[4 * 64]` (`1,024 B`) and `muteGain[64]` (`256 B`).
-2. **Sparse Track FX Pool (`64` Active Insert Chains, `458` Total `FxProcessor` Slots):**
-   - `FxSlotBank` replaces `96` single-scene Track slots with **`64` pooled Track Insert Chains × `6` serial units = `384` Track `FxProcessor` slots**, indexed via **`std::array<std::array<std::int8_t, kTracks>, kRacks> fxMap_`** (`256 B`, `-1 = bypass/no chain`, `0..63 = allocated chain index`), alongside `64` Rack FX slots (`16 × 4`), `4` Send FX slots, and `6` Master FX slots = **`458` total slots**.
-   - `FxSlotBank::activeSlotsMask_` and `occupiedMask_` expand to `std::array<std::uint64_t, 8>` (`512 >= 458` bits) for `O(active)` bit-scans.
-   - All `458` slots run strictly under **`fx::Instances::OnDemand`** via `DevicePool` + `RetireQueue` (`kGraceBlocks >= 2`), holding `0` DSP instances when `Off`. Adding an effect on a track without a chain claims a free index from `uint64_t allocatedChainsMask_` off-thread (`EngineBridge`); removing the last non-`Off` slot returns it once retired. Attempting to allocate a `65th` active Track FX chain is rejected cleanly in `domain/` with an explicit user warning.
+2. **Sparse Track FX Pool (`64` Active Insert Chains, `174` Logical / `462` Physical `FxProcessor` Slots):**
+   - `FxSlotBank` replaces `96` single-scene Track slots with **`64` pooled Track Insert Chains × `6` serial units = `384` Track `FxProcessor` slots** (`0..383`), indexed via **`std::array<std::array<std::int8_t, kTracks>, kRacks> fxMap_`** (`256 B`, `-1 = bypass/no chain`, `0..63 = allocated chain index`), alongside `64` Rack FX slots (`16 × 4`, `384..447`), **`4` Send A (`448..451`) + `4` Send B (`452..455`)** global FX slots, and `6` Master FX slots (`456..461`) = **`462` physical sparse slots** (**`174` logical slots**: `96` Track + `64` Rack + `8` Dual Send A/B + `6` Master; see `base::kTotalFxChainSlots = 174`, `base::kSparseTotalFxChainSlots = 462`).
+   - `FxSlotBank::activeSlotsMask_` and `occupiedMask_` expand to `std::array<std::uint64_t, 8>` (`512 >= 462` bits) for `O(active)` bit-scans.
+   - All `462` slots run strictly under **`fx::Instances::OnDemand`** via `DevicePool` + `RetireQueue` (`kGraceBlocks >= 2`), holding `0` DSP instances when `Off`. Adding an effect on a track without a chain claims a free index from `uint64_t allocatedChainsMask_` off-thread (`EngineBridge`); removing the last non-`Off` slot returns it once retired. Attempting to allocate a `65th` active Track FX chain is rejected cleanly in `domain/` with an explicit user warning.
 3. **2D Track Strips (`params_[16][16]` + `24 KB` Ramps):**
    - `Mixer::params_[16][16]` (`2,048 B`), `locks_[16][16]` (`6,144 B`), and packed `StripRampState` (`4 × GainRamp` + `MuteRamp` = `96 B × 256 = 24,576 B = 24.0 KB`) persist per `(rack, track)` without per-track `1 KB` ramp scratch arrays.
    - Stage A executes for each awake `(r, t)`:
@@ -278,9 +278,9 @@ flowchart TD
      3. Publish `SidechainGraph` Rack taps (`PreFader`, `PostInsert`, `PostFader`).
      4. Accumulate audible Rack output into `b.mainBus` (or `OutputRouter` if `Rack::output != Master`) and `rackSendTap_[r]` into `b.sendBus`.
      5. Record `rackMeters_[r]` (`StereoMeter`) into **`UiFeed::rackPeak[16][2]`** and `rackClip` (`uint16_t`).
-2. **Stage C (`processSend` -> `processMaster` -> `OutputRouterStage`):**
-   - `Mixer::processSend` runs Project-global `Send FX` (`4` slots) -> `returnRamp_` -> `meters_[kMeterSend]`.
-   - `Mixer::processMaster` runs Project-global `Master FX` (`6` slots) + Send return + Input monitor + Master fader + Aux (preview/click) + Master Limiter + `AnalogFilterSlot` (`Master` owner) -> `meters_[kMeterMaster]`.
+2. **Stage C (`Dual Global Send A/B Pre-Master` -> `processMaster` -> `OutputRouterStage` — `PR-MR-05` `7d9be148`):**
+   - `Mixer::processSend` runs Project-global **Dual Send A + Send B** (`4` slots each = `8` Send slots, `-90 dBFS` Send B idle-sleep) -> `returnRamp_` -> **Pre-Master return summing** (`return_before_master`, before `Master FX`) -> `meters_[kMeterSend]`.
+   - `Mixer::processMaster` sums Dual Send A/B returns + Main + Input monitor + Master fader + Aux (preview/click) -> Project-global `Master FX` (`6` slots) -> Master Limiter + `AnalogFilterSlot` (`Master` owner) -> `meters_[kMeterMaster]`.
 3. **Real `UiFeed` Multi-Rack Additions (`Engine.h`):**
    - `float rackPeak[kRacks][2] {};` (`128 B`)
    - `std::uint16_t rackClip = 0;` (`2 B`)
@@ -313,8 +313,8 @@ RAM governance on the `1,016,612 KiB` (`~992.8 MiB`) DDR3 / `0` swap target is s
 | **`Mixer` (`256` Tracks + `16` Racks)** | `params_[16][16]` (`2 KB`) + `ramps_/mute_[16][16]` (`24 KB`) + `locks_/mod_[16][16]` (`13.2 KB`) + `rackParams_/Ramps_/SendTap_[16]` (`9.8 KB`) + per-worker `1 KB` L1 audio + `1.25 KB` ramp scratch (`4.5 KB`) + meters (`3.5 KB`) | **`~57.0 KB`** | `0` RT allocs; L1-hot per worker |
 | **`GlobalVoicePool(48)` + Envelopes** | `TrackVoice[48]` (`~154 KB`) + `AmpEnvelopeLanes<48>` (`~6 KB`) + per-`(r, t)` `Playback`/`Locks`/`Env`/`Ptrs` (`~80 KB`) | **`~240.0 KB`** | Pre-allocated in `prepare()` |
 | **`StretcherBank` (`24` Pooled Lanes)** | `WSOLA` / `PVOC` lanes + per-lane grain scratch (`24` lanes, `DspBudgetGovernor` soft-capped) | **`~3.0–5.0 MB`** | Built off-thread via `ObjectSwap` |
-| **Sparse `FxSlotBank` (`458` Slots) & CLAP** | `fxMap_[16][16]` (`256 B`) + `384` Track + `64` Rack + `4` Send + `6` Master `FxProcessor` shells + `activeSlotsMask_[8]` | **`~1.0 MB`** shells; **Plane A:** `~4–28 MB`; **Plane B:** **`64–128 MB`** `DevicePool` + CLAP (`~1–2 MB` per-instance DSP workspaces) | `OnDemand` via `DevicePool` + `RetireQueue` |
-| **`SidechainGraph` (Sparse 64+18)** | `64` subscribed Track tap slots + `16` Rack + `Send` + `Master` double-buffered `64`-frame stereo rings | **`~240.0 KB`** | Fixed array, `0` RT allocs |
+| **Sparse `FxSlotBank` (`174/462` Slots) & CLAP** | `fxMap_[16][16]` (`256 B`) + `384` Track + `64` Rack + `8` Dual Send A/B + `6` Master `FxProcessor` shells + `activeSlotsMask_[8]` | **`~1.0 MB`** shells; **Plane A:** `~4–28 MB`; **Plane B:** **`64–128 MB`** `DevicePool` + CLAP (`~1–2 MB` per-instance DSP workspaces) | `OnDemand` via `DevicePool` + `RetireQueue` |
+| **`SidechainGraph` (83 Buses / 275 Nodes)** | `64` sparse Track tap slots + `16` Rack + `Send A` + `Send B` + `Master` (`83` buses) double-buffered `64`-frame stereo rings | **`~240.0 KB`** | Fixed array, `0` RT allocs |
 | **`NoteRouter` + `Sequencer` + `MidiStage`** | `NoteEvent[256] × 2` (`16 KB`), `PendingOff[1024]` (`16 KB`), `TxTrack[16][16]`, `ThruSource[16][16]` (`4 KB`) | **`~95.0 KB`** | Fixed inline members |
 | **Host + Model + `PatternData` + UI + Samples** | `livesp16` ELF/libs (`~8 MB`) + `Project`/`PatternData` (`~4 MB`) + `GlesRenderer` (`~4 MB`, `768 KiB` VBO) + `SamplePool` | **Plane A:** `~76 MB` (light fixture `<= 60 MB`); **Plane B:** **`512 MB`** `SamplePool::defaultLimitBytes()` + **`64 MB`** LRU undo/preview + `Role::Stream` stems | Off-thread `Worker` / `Stream` |
 | **Total `livesp16` Process RSS Ceiling** | **Full Concurrent Multi-Rack (`16` Racks, `48` Voices, `64` Track FX + Rack/Send/Master FX)** | **Plane A (`S2` light fixture):** `< 120–150 MB` RSS (`~30–40 MB` empty base, `0` growth/`30 min`)<br>**Plane B (Operational Production):** **`<= 700–720 MB` RSS** (`mlock <= 64–128 MB` surgical; `~250–300 MB` OS + `galcore` `SZ_16M` + page cache + anti-OOM headroom) | **`0` RT heap allocations (`rt-lint = 0`)** |
@@ -327,7 +327,7 @@ RAM governance on the `1,016,612 KiB` (`~992.8 MiB`) DDR3 / `0` swap target is s
 | **`S1` Active Multi-Rack Typical (`4` Racks, `16` Voices, `12` FX)** | `<= 35%` | `<= 35%` | `<= 25% @ 60 FPS` | Whole-Rack `ForkJoin` + Zero-Cost Gate on muted Racks |
 | **`S2` Heavy Concurrent Stress (`16` Racks, `48` Voices, `64` FX)** | **`<= 70.0%`** (`490k` cycles) | **`<= 70.0%`** (`490k` cycles) | **`<= 25% @ 60 FPS`** | Greedy LPT `ForkJoin` + `DspBudgetGovernor (80% / 560k cycles)` |
 
-### 7.2 4-PR Implementation Contract (`PR-MR-01` .. `PR-MR-04`)
+### 7.2 5-PR Implementation Contract (`PR-MR-01` .. `PR-MR-05` — Merged @ `7d9be148`)
 
 Every PR MUST maintain `tools/lint/check-deps.py = 0`, `tools/lint/rt-lint.py = 0`, `tools/lint/lint-specifics.py = 0`, `sp16_safety_preflight = PASS`, and `ATLAS-SYNC`:
 
@@ -337,6 +337,7 @@ Every PR MUST maintain `tools/lint/check-deps.py = 0`, `tools/lint/rt-lint.py = 
 | **`PR-MR-02`** | **Always-Running Sequencer, 2D `NoteRouter`, `GlobalVoicePool(48)` & Multi-Rack Sources** (`engine/notes`, `engine/seq`, `engine/voice`, `engine/sources`, `engine/mod`, `engine/midi_rt`) | `src/engine/notes/NoteEvent.h` (`uint8_t rack` in padding), `NoteRouter.*` (`2D [16][16]`, `kMaxEvents = 256`, per-Rack `groups_[16][8]`, `audible_[16]`, `stepMuted_[16]`); `src/engine/seq/ScenePatternSwitcher.*`, `Sequencer.*` (concurrent Rack iteration, `kMaxPendingOffs = 1024`, `playingRacksMask_`), `PerfStage.*`, `ChainPlayer.*`, `Arranger.*`; `src/engine/voice/GlobalVoicePool.*` (integrated `AmpEnvelopeLanes<48>`, `releaseRack()`, cross-rack stealing), `stretch/StretcherBank.*`; `src/engine/sources/SourceBank.*`, `SampleInstrument.*`, `ThruSource` `[16][16]`, `InstrumentSource*` `[16][16]`; `src/engine/mod/LfoStage.*`, `ModMatrix.*`, `MotionPlayer.*`, `Ribbon.*`; `src/engine/midi_rt/MidiStage.*`, `MidiInApply.cpp`, `MidiOutGen.cpp`. |
 | **`PR-MR-03`** | **2-Stage Mixer, Sparse 64-Chain FX, 2D Idle-Sleep & `ForkJoin`** (`engine/`, `engine/mix`, `engine/fx`, `engine/afs`, `engine/scene`, `engine/bridge`) | `src/engine/BlockBuffers.h`, `Engine.h/.cpp` (`rackBus[16]`, `workerRackBus_[16]`, `2D` Idle-Sleep `idleBlocks_[16][16]`/`sleepingTracks_[16]`/`sleepingRacks_`, `canFastIdleMultiRack()`, Muted-Rack Zero-Cost Gate, remove `activateScene()`, add `setFocusedRack()`, `UiFeed::rackPeak[16][2]`/`playingRacksMask`); `src/engine/fx/FxSlotState.h`, `FxSlotBank.*` (`fxMap_[16][16]`, `64` sparse chains = `458` total slots, `activeSlotsMask_[8]`), `SidechainGraph.*` (sparse `64` track taps + Ghost-Key keep-alive); `src/engine/mix/Mixer.*`, `TrackSlot.*`, `OutputRouterStage.*` (Stage A `1 KB` L1 scratch + `24 KB` ramps; Stage B `processRacks()`); `src/engine/afs/AnalogFilterSlot.*`; `src/engine/scene/SceneImage.*`, `src/engine/bridge/EngineBridge.*`, `EngineMsg.h`, `ParamApply.cpp`. |
 | **`PR-MR-04`** | **Domain, Host, UI Telemetry & Target Certification** (`domain`, `app`, `gui`, `surface`) | `src/domain/EngineSync.*`, `Projects.*`, `PadTriggers.*`, `FxEdits.*`, `Performer.*`; `src/app/EngineHost.*`, `Document.*`, `UiSync.*`, `MidiHost.*`, `PluginHost.*`; `src/gui/` (`SceneView`, `MixerScreen v2`, `DeviceView`, `ContextBar`, `StatusRow` binding real `rackPeak[16][2]`, `activeRacksMask`, `playingRacksMask`, `focusedRack`) & `src/surface/` (`LampRules`, `PadModes`, `StepKeys`); full host & `armel softfp <= GLIBC_2.13` hardware bench certification (`S0` `C1 <= 1.5%`, `C3 <= 0.2%`, `~800 ns`; Plane A synthetic `S2` `< 120–150 MB` RSS w/ `0` growth/`30 min`; Plane B operational `<= 700–720 MB` RSS on `1,016,612 KiB` DDR3, `0` RT allocs). |
+| **`PR-MR-05`** (`PR #38`, `7d9be148`) | **Hardening Seams, Concurrent CLAP, Dual Send A/B Pre-Master & Forensic QA** | Physical `462`-slot / logical `174`-slot lifecycle (`adoptPhysical`), Dual Global Send A (`160..163`) + Send B (`164..167`) + Master (`168..173`) Pre-Master return summing (`return_before_master`, `-90 dBFS` Send B idle-sleep), concurrent multi-rack CLAP (`700 MiB` `canMountPlugin`, `ScopedDenormalsOff`), `64`-chain cap + `85%/70%` DSP notice, cross-rack `SidechainGraph` (`83` buses / `275` nodes), `<= 1024 B` `StageAScratch`, sequence-tagged `EngineBridge::drain()`, forensic QA (`5/5` mutants killed, `mallinfo2` live PASS, `unit-armel <= GLIBC_2.13`). |
 
 ---
 
