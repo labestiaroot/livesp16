@@ -1,0 +1,82 @@
+# The README hero animation (scripts/capture-docs-media.sh, 800 x 480, the unit's own resolution): SceneView with
+# the set running -> focus the ACID rack -> its track 1 -> DEVICES -> EQ knob moves on the Live Chain Strip.
+# One frame every 40 ms; tools/media/compose-media.py assembles hero.gif from the hero-*.ppm frames in name order.
+
+samples
+expect home
+press play
+wait 1800
+burst hero-a 50 40            # 2.0 s: SceneView, racks playing
+tap 280 594                   # focus rack 4 (ACID)
+burst hero-b 20 40
+tap 104 498                   # its track 1, Acid Line: the inspector shows its 5-device chain
+burst hero-c 20 40
+tap 884 88                    # DEVICES
+expect device.fx
+burst hero-d 15 40
+# LOW GAIN up, MID GAIN up, HIGH GAIN down: one encoder detent pair per frame.
+turn enc.1 2
+burst hero-e01 1 40
+turn enc.1 2
+burst hero-e02 1 40
+turn enc.1 2
+burst hero-e03 1 40
+turn enc.1 2
+burst hero-e04 1 40
+turn enc.1 2
+burst hero-e05 1 40
+turn enc.1 2
+burst hero-e06 1 40
+turn enc.1 2
+burst hero-e07 1 40
+turn enc.1 2
+burst hero-e08 1 40
+turn enc.1 2
+burst hero-e09 1 40
+turn enc.1 2
+burst hero-e10 1 40
+turn enc.1 2
+burst hero-e11 1 40
+turn enc.1 2
+burst hero-e12 1 40
+turn enc.4 2
+burst hero-e13 1 40
+turn enc.4 2
+burst hero-e14 1 40
+turn enc.4 2
+burst hero-e15 1 40
+turn enc.4 2
+burst hero-e16 1 40
+turn enc.4 2
+burst hero-e17 1 40
+turn enc.4 2
+burst hero-e18 1 40
+turn enc.4 2
+burst hero-e19 1 40
+turn enc.4 2
+burst hero-e20 1 40
+turn enc.4 2
+burst hero-e21 1 40
+turn enc.4 2
+burst hero-e22 1 40
+turn enc.6 -2
+burst hero-e23 1 40
+turn enc.6 -2
+burst hero-e24 1 40
+turn enc.6 -2
+burst hero-e25 1 40
+turn enc.6 -2
+burst hero-e26 1 40
+turn enc.6 -2
+burst hero-e27 1 40
+turn enc.6 -2
+burst hero-e28 1 40
+turn enc.6 -2
+burst hero-e29 1 40
+turn enc.6 -2
+burst hero-e30 1 40
+turn enc.6 -2
+burst hero-e31 1 40
+turn enc.6 -2
+burst hero-e32 1 40
+burst hero-f 25 40            # 1.0 s hold
