@@ -279,13 +279,15 @@ void MultiReverb::VarAllPass::configure(int delaySamples, float coef) noexcept
 void MultiReverb::VarAllPass::process(float* x, int n) noexcept
 {
     APP_FX_NOFUSE
-    if (x == nullptr || n <= 0 || n > dsp::reverb::kMaxN)
+    if (x == nullptr || n <= 0)
         return;
+    const int clamped = n > dsp::reverb::kMaxN ? dsp::reverb::kMaxN : n;
+    const std::size_t count = static_cast<std::size_t>(clamped);
+    const std::size_t vecEnd = count & ~std::size_t{3};
     alignas(16) float z[dsp::reverb::kMaxN], v[dsp::reverb::kMaxN];
-    ring.readInt(delay, z, n);
+    ring.readInt(delay, z, clamped);
     const float coef = g;
-    int k = 0;
-    for (; k + 4 <= n; k += 4)
+    for (std::size_t k = 0; k < vecEnd; k += 4)
     {
         using base::simd::F32x4;
         const F32x4 zz = F32x4::load(z + k);
@@ -293,13 +295,13 @@ void MultiReverb::VarAllPass::process(float* x, int n) noexcept
         vv.store(v + k);
         (zz - vv * coef).store(x + k);
     }
-    for (; k < n; ++k)
+    for (std::size_t k = vecEnd; k < count; ++k)
     {
         const float vv = x[k] + z[k] * coef;
         v[k] = vv;
         x[k] = z[k] - vv * coef;
     }
-    ring.write(v, n);
+    ring.write(v, clamped);
 }
 
 // ------------------------------------------------------------------------------------------------ ShortAllPass

@@ -87,15 +87,20 @@ public:
     template <bool Vec> void readLerp(float a0, float da, float* out, int n) const noexcept
     {
         APP_FX_NOFUSE
+        if (n <= 0)
+            return;
+        const std::size_t count = static_cast<std::size_t>(n);
+        const std::size_t vecEnd = Vec ? (count & ~std::size_t{3}) : 0;
         const float aMax = a0 > a0 + static_cast<float>(n - 1) * da ? a0 : a0 + static_cast<float>(n - 1) * da;
         const float lenf = static_cast<float>(len_);
         const float p0 = static_cast<float>(w_) - a0, step = 1.0f - da;
         const float* b = buf_.get();
         if (static_cast<float>(fill_) < aMax + 1.0f) // partly before the last clear(): those samples read as 0
         {
-            for (int k = 0; k < n; ++k)
+            for (std::size_t k = 0; k < count; ++k)
             {
-                const float a = (a0 + static_cast<float>(k) * da) - static_cast<float>(k); // age from the block start
+                const float kf = static_cast<float>(k);
+                const float a = (a0 + kf * da) - kf; // age from the block start
                 const int ai = static_cast<int>(a);
                 const float fr = a - static_cast<float>(ai);
                 const float x0 = ai <= fill_ ? b[idx(ai)] : 0.0f, x1 = ai + 1 <= fill_ ? b[idx(ai + 1)] : 0.0f;
@@ -103,7 +108,6 @@ public:
             }
             return;
         }
-        int k = 0;
         if constexpr (Vec)
         {
             using namespace base::simd;
@@ -111,7 +115,7 @@ public:
                         zero = F32x4::zero(), four = F32x4::splat(4.0f);
             const I32x4 ilen = I32x4::splat(len_), one = I32x4::splat(1), izero = I32x4::splat(0);
             F32x4 kv = F32x4::set(0.0f, 1.0f, 2.0f, 3.0f);
-            for (; k + 4 <= n; k += 4)
+            for (std::size_t k = 0; k < vecEnd; k += 4)
             {
                 F32x4 p = vp0 + kv * vstep;
                 p = select(lessThan(p, zero), p + vlen, p);
@@ -125,7 +129,7 @@ public:
                 kv = kv + four;
             }
         }
-        for (; k < n; ++k)
+        for (std::size_t k = vecEnd; k < count; ++k)
         {
             float p = p0 + static_cast<float>(k) * step;
             if (p < 0.0f)
@@ -179,12 +183,17 @@ public:
     template <bool Vec> void process(float* x, int n) noexcept // in place
     {
         APP_FX_NOFUSE
+        if (n <= 0)
+            return;
+        const int clamped = n > kMaxN ? kMaxN : n;
+        const std::size_t count = static_cast<std::size_t>(clamped);
+        const std::size_t vecEnd = Vec ? (count & ~std::size_t{3}) : 0;
         alignas(16) float z[kMaxN], v[kMaxN];
-        ring_.readInt(m_, z, n);
+        ring_.readInt(m_, z, clamped);
         const float g = g_;
-        int k = 0;
         if constexpr (Vec)
-            for (; k + 4 <= n; k += 4)
+        {
+            for (std::size_t k = 0; k < vecEnd; k += 4)
             {
                 using base::simd::F32x4;
                 const F32x4 zz = F32x4::load(z + k);
@@ -192,13 +201,14 @@ public:
                 vv.store(v + k);
                 (zz - vv * g).store(x + k);
             }
-        for (; k < n; ++k)
+        }
+        for (std::size_t k = vecEnd; k < count; ++k)
         {
             const float vv = x[k] + z[k] * g;
             v[k] = vv;
             x[k] = z[k] - vv * g;
         }
-        ring_.write(v, n);
+        ring_.write(v, clamped);
     }
 
 private:
@@ -253,6 +263,11 @@ public:
                  const float (&delay1)[kLines], int n) noexcept
     {
         APP_FX_NOFUSE
+        if (n <= 0)
+            return;
+        const int clamped = n > kMaxN ? kMaxN : n;
+        const std::size_t count = static_cast<std::size_t>(clamped);
+        const std::size_t vecEnd = Vec ? (count & ~std::size_t{3}) : 0;
         alignas(16) float y[kLines][kMaxN];
         alignas(16) float v[kLines][kMaxN];
         for (int i = 0; i < kLines; ++i)
@@ -260,27 +275,28 @@ public:
             const float d0 = delay0[i], d1 = delay1[i];
             const int di = static_cast<int>(d0);
             if (d0 == d1 && static_cast<float>(di) == d0)
-                ring_[i].readInt(di, y[i], n);
+                ring_[i].readInt(di, y[i], clamped);
             else
-                ring_[i].template readLerp<Vec>(d0, (d1 - d0) / static_cast<float>(n), y[i], n);
+                ring_[i].template readLerp<Vec>(d0, (d1 - d0) / static_cast<float>(clamped), y[i], clamped);
         }
-        int k = 0;
         if constexpr (Vec)
-            k = matrixVector(y, v, inL, inR, n);
-        matrixScalar(y, v, inL, inR, k, n);
+            matrixVector(y, v, inL, inR, vecEnd);
+        if (vecEnd < count)
+            matrixScalar(y, v, inL, inR, vecEnd, count);
         for (int i = 0; i < kLines; ++i)
-            ring_[i].write(v[i], n);
+            ring_[i].write(v[i], clamped);
         // outputs: left = v0 + v4 = 2·Σ s_lo, right = v0 − v4 = 2·Σ s_hi (lines 0 and 4 take no input)
-        int j = 0;
         if constexpr (Vec)
-            for (; j + 4 <= n; j += 4)
+        {
+            for (std::size_t j = 0; j < vecEnd; j += 4)
             {
                 using base::simd::F32x4;
                 const F32x4 a = F32x4::load(v[0] + j), c = F32x4::load(v[4] + j);
                 (a + c).store(outL + j);
                 (a - c).store(outR + j);
             }
-        for (; j < n; ++j)
+        }
+        for (std::size_t j = vecEnd; j < count; ++j)
         {
             outL[j] = v[0][j] + v[4][j];
             outR[j] = v[0][j] - v[4][j];
@@ -294,10 +310,10 @@ private:
         const F32x4 t = x * sA + swapPairs(x);
         return t * sB + swapHalves(t);
     }
-    // Four samples at a time, the four lines of each half in one vector; returns the samples done (matrixScalar
-    // finishes the tail and keeps the state). The same operations as matrixScalar, lane for lane.
-    int matrixVector(const float (&y)[kLines][kMaxN], float (&v)[kLines][kMaxN], const float* inL, const float* inR,
-                     int n) noexcept
+    // Four samples at a time, the four lines of each half in one vector (matrixScalar finishes the tail and keeps
+    // the state). The same operations as matrixScalar, lane for lane.
+    void matrixVector(const float (&y)[kLines][kMaxN], float (&v)[kLines][kMaxN], const float* inL, const float* inR,
+                      std::size_t vecEnd) noexcept
     {
         APP_FX_NOFUSE
         using namespace base::simd;
@@ -305,8 +321,8 @@ private:
         const F32x4 aLo = F32x4::load(a_), aHi = F32x4::load(a_ + 4), bLo = F32x4::load(b_), bHi = F32x4::load(b_ + 4);
         const F32x4 cLo = F32x4::load(c_), cHi = F32x4::load(c_ + 4);
         F32x4 sLo = F32x4::load(st_), sHi = F32x4::load(st_ + 4);
-        int k = 0;
-        for (; k + 4 <= n; k += 4)
+        const std::size_t safeVecEnd = vecEnd <= static_cast<std::size_t>(kMaxN) ? vecEnd : static_cast<std::size_t>(kMaxN);
+        for (std::size_t k = 0; k < safeVecEnd; k += 4)
         {
             F32x4 lo[4], hi[4];
             for (int i = 0; i < 4; ++i)
@@ -316,7 +332,7 @@ private:
             }
             transpose4(lo[0], lo[1], lo[2], lo[3]); // lo[j] = lines 0–3 at sample k + j
             transpose4(hi[0], hi[1], hi[2], hi[3]);
-            for (int j = 0; j < 4; ++j)
+            for (std::size_t j = 0; j < 4; ++j)
             {
                 sLo = sLo * aLo + lo[j] * bLo;
                 sHi = sHi * aHi + hi[j] * bHi;
@@ -335,10 +351,9 @@ private:
         }
         sLo.store(st_);
         sHi.store(st_ + 4);
-        return k;
     }
     void matrixScalar(const float (&y)[kLines][kMaxN], float (&v)[kLines][kMaxN], const float* inL, const float* inR,
-                      int k0, int n) noexcept
+                      std::size_t k0, std::size_t count) noexcept
     {
         APP_FX_NOFUSE
         float lo[4], hi[4];
@@ -347,7 +362,8 @@ private:
             lo[i] = st_[i];
             hi[i] = st_[i + 4];
         }
-        for (int k = k0; k < n; ++k)
+        const std::size_t safeEnd = count <= static_cast<std::size_t>(kMaxN) ? count : static_cast<std::size_t>(kMaxN);
+        for (std::size_t k = k0; k < safeEnd; ++k)
         {
             float p[4], m[4], uLo[4], uHi[4];
             for (int i = 0; i < 4; ++i)
