@@ -60,7 +60,7 @@ TEST_CASE("snapshot.trackSetting: ContextBar v2 slots navigate cleanly and prese
         CHECK(fx.shell->current().id == "utility");
         CHECK(fx.shell->state().selectedTrack == 5);
         tapRect(gui::layout::devicesBtn);
-        CHECK(fx.shell->current().id == "track.fx1");
+        CHECK(fx.shell->current().id == "device.fx");
         CHECK(fx.shell->state().selectedTrack == 5);
     }
 }
