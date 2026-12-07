@@ -80,8 +80,59 @@ void clearRackBusChain(model::RackBus& bus) noexcept
         bus.chainSlot(u) = {};
 }
 
+void put16(std::vector<std::byte>& b, std::uint32_t v)
+{
+    b.push_back(static_cast<std::byte>(v & 0xFFu));
+    b.push_back(static_cast<std::byte>((v >> 8) & 0xFFu));
+}
+void put32(std::vector<std::byte>& b, std::uint32_t v)
+{
+    put16(b, v & 0xFFFFu);
+    put16(b, v >> 16);
+}
+void tag(std::vector<std::byte>& b, const char (&t)[5])
+{
+    for (int i = 0; i < 4; ++i) // lint-ok: a RIFF tag has four characters
+        b.push_back(static_cast<std::byte>(t[i]));
+}
+
+// Where a plug-in sits, as the render's report names it (1-based).
+std::string placeOf(int scene, int track, int fxSlot)
+{
+    static constexpr const char* kSlots[] = {"FX1", "FX2", "SEND FX", "MASTER FX"};
+    std::string w = "scene " + std::to_string(scene + 1);
+    if (fxSlot < 2)
+        w += " track " + std::to_string(track + 1);
+    if (fxSlot >= 0)
+        w += std::string(" ") + kSlots[std::clamp(fxSlot, 0, 3)];
+    return w;
+}
+
+std::string placeOf(int scene, const ChainAddress& addr)
+{
+    std::string w = "scene " + std::to_string(scene + 1);
+    const int unit = static_cast<int>(addr.unitIndex) + 1;
+    switch (addr.target)
+    {
+    case ChainTarget::Track:
+        w += " track " + std::to_string(static_cast<int>(addr.busIndex) + 1) + " FX" + std::to_string(unit);
+        break;
+    case ChainTarget::Rack:
+        w += " rack " + std::to_string(static_cast<int>(addr.busIndex) + 1) + " FX" + std::to_string(unit);
+        break;
+    case ChainTarget::Send:
+        w += unit == 1 ? " SEND FX" : " SEND FX" + std::to_string(unit);
+        break;
+    case ChainTarget::Master:
+        w += unit == 1 ? " MASTER FX" : " MASTER FX" + std::to_string(unit);
+        break;
+    }
+    return w;
+}
+} // namespace
+
 // The project as the job hears it.
-std::unique_ptr<model::Project> prepared(const model::Project& source, const Job& job)
+std::unique_ptr<model::Project> prepareProject(const model::Project& source, const Job& job)
 {
     auto p = std::make_unique<model::Project>(source);
     const int s = job.scene & (base::kScenes - 1);
@@ -146,57 +197,6 @@ std::unique_ptr<model::Project> prepared(const model::Project& source, const Job
     return p;
 }
 
-void put16(std::vector<std::byte>& b, std::uint32_t v)
-{
-    b.push_back(static_cast<std::byte>(v & 0xFFu));
-    b.push_back(static_cast<std::byte>((v >> 8) & 0xFFu));
-}
-void put32(std::vector<std::byte>& b, std::uint32_t v)
-{
-    put16(b, v & 0xFFFFu);
-    put16(b, v >> 16);
-}
-void tag(std::vector<std::byte>& b, const char (&t)[5])
-{
-    for (int i = 0; i < 4; ++i) // lint-ok: a RIFF tag has four characters
-        b.push_back(static_cast<std::byte>(t[i]));
-}
-
-// Where a plug-in sits, as the render's report names it (1-based).
-std::string placeOf(int scene, int track, int fxSlot)
-{
-    static constexpr const char* kSlots[] = {"FX1", "FX2", "SEND FX", "MASTER FX"};
-    std::string w = "scene " + std::to_string(scene + 1);
-    if (fxSlot < 2)
-        w += " track " + std::to_string(track + 1);
-    if (fxSlot >= 0)
-        w += std::string(" ") + kSlots[std::clamp(fxSlot, 0, 3)];
-    return w;
-}
-
-std::string placeOf(int scene, const ChainAddress& addr)
-{
-    std::string w = "scene " + std::to_string(scene + 1);
-    const int unit = static_cast<int>(addr.unitIndex) + 1;
-    switch (addr.target)
-    {
-    case ChainTarget::Track:
-        w += " track " + std::to_string(static_cast<int>(addr.busIndex) + 1) + " FX" + std::to_string(unit);
-        break;
-    case ChainTarget::Rack:
-        w += " rack " + std::to_string(static_cast<int>(addr.busIndex) + 1) + " FX" + std::to_string(unit);
-        break;
-    case ChainTarget::Send:
-        w += unit == 1 ? " SEND FX" : " SEND FX" + std::to_string(unit);
-        break;
-    case ChainTarget::Master:
-        w += unit == 1 ? " MASTER FX" : " MASTER FX" + std::to_string(unit);
-        break;
-    }
-    return w;
-}
-} // namespace
-
 struct OfflineRender::Rig
 {
     std::unique_ptr<Engine> engine;
@@ -209,6 +209,8 @@ struct OfflineRender::Rig
     std::array<const float*, Engine::kInputs> in {};
     std::vector<float> silence;
     std::uint64_t blocks = 0;
+    std::size_t setupDrains = 0;
+    std::size_t peakSetupQueued = 0;
 
     ~Rig()
     {
@@ -238,6 +240,11 @@ struct OfflineRender::Rig
 
     void drainSetup()
     {
+        const std::size_t queued = bridge->queuedApprox();
+        if (queued == 0)
+            return;
+        ++setupDrains;
+        peakSetupQueued = std::max(peakSetupQueued, queued);
         while (bridge->queuedApprox() > 0)
         {
             bridge->drain(*engine);
@@ -251,7 +258,7 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     : rig_(std::make_unique<Rig>()), job_(job)
 {
     auto& r = *rig_;
-    r.project = prepared(project, job);
+    r.project = prepareProject(project, job);
     r.engine = std::make_unique<Engine>();
     engine::EngineConfig cfg;
     cfg.topology.outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Out34) |
@@ -272,6 +279,8 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     r.sync->installProject(*r.project, [&r] { r.drainSetup(); });
     hostPlugins(plugins);
     r.drainSetup();
+    setupDrains_ = r.setupDrains;
+    peakSetupQueued_ = r.peakSetupQueued;
 
     const auto& p = *r.project;
     out_.sampleRate = r.engine->sampleRate();

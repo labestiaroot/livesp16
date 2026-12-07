@@ -104,6 +104,9 @@ struct Plugins
     std::function<base::Result<std::vector<std::byte>>(const std::string& stateId)> state; // a state's bytes
 };
 
+// Prepares the job's isolated project copy (current scene/pattern, unused scenes cleared, stem isolation).
+std::unique_ptr<model::Project> prepareProject(const model::Project& source, const Job& job);
+
 class OfflineRender
 {
 public:
@@ -123,6 +126,8 @@ public:
     float fraction() const noexcept;
     // The result (once done()).
     Rendered take();
+    std::size_t setupDrainCount() const noexcept { return setupDrains_; }
+    std::size_t peakSetupQueued() const noexcept { return peakSetupQueued_; }
 
 private:
     struct Rig;
@@ -136,6 +141,8 @@ private:
     std::int64_t frames_ = 0, tailFrames_ = 0;
     bool started_ = false, tail_ = false, done_ = false, cancelled_ = false;
     int settle_ = 0;
+    std::size_t setupDrains_ = 0;
+    std::size_t peakSetupQueued_ = 0;
 };
 
 // Encodes the render as RIFF WAVE (16 / 24-bit PCM or 32-bit float; stereo) after normalising it when asked; `peakDb`
