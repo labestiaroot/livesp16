@@ -57,6 +57,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace gui::screens
@@ -72,6 +73,8 @@ constexpr int kMaxSegments = 8; // a Segmented option shows at most this many it
 constexpr RectF kPanel{16, layout::contentTop, 1248, layout::contentH};
 constexpr RectF kBanner{24, 240, 1216, 80};
 constexpr RectF kBannerButton{1032, 252, 192, 56};
+constexpr RectF kDeviceBanner{24, 268, 1216, 64};
+constexpr RectF kDeviceBannerButton{1032, 276, 192, 48};
 constexpr RectF kSelectFx{1056, 160, 192, 56}, kBypass{896, 160, 144, 56}, kBusPage{640, 160, 240, 56};
 constexpr RectF kMixHint{400, 172, 224, 32};
 constexpr RectF kPresets{312, 160, 144, 56}, kEditorMode{470, 160, 152, 56}; // PLUGIN
@@ -89,9 +92,42 @@ RectF editorRect(int w, int h) noexcept
 constexpr float kOptionY = 240, kOptionH = 80, kKnobY = fxvis::kKnobY, kKnobR = fxvis::kKnobR; // knobs on the bottom
 constexpr std::string_view kBusItems[] = {"MASTER", "SEND"};
 constexpr std::string_view kBusItemsSendB[] = {"MASTER", "SEND B"};
-constexpr RectF kDevUnitBtn {640, 160, 112, 56};
-constexpr RectF kDevSidechainBtn {760, 160, 120, 56};
+struct DeviceScopeTab
+{
+    std::string_view label;
+    DeviceScope scope;
+};
+constexpr std::array<DeviceScopeTab, 5> kDeviceScopeTabs{{
+    {"TRK", DeviceScope::Track},
+    {"RCK", DeviceScope::Scene},
+    {"SND A", DeviceScope::SendA},
+    {"SND B", DeviceScope::SendB},
+    {"MST", DeviceScope::Master},
+}};
 constexpr int kSendBSlotBase = 164;
+constexpr bool sameRect(const RectF& a, const RectF& b) noexcept
+{
+    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+const DeviceChainScopeView* chainScopeFor(const DeviceChainView* chain, int scope) noexcept
+{
+    if (chain == nullptr)
+        return nullptr;
+    switch (static_cast<DeviceScope>(scope))
+    {
+    case DeviceScope::Master:
+        return &chain->scopes[0];
+    case DeviceScope::Scene:
+        return &chain->scopes[1];
+    case DeviceScope::Track:
+        return &chain->scopes[2];
+    case DeviceScope::SendA:
+        return &chain->sendA;
+    case DeviceScope::SendB:
+        return &chain->sendB;
+    }
+    return nullptr;
+}
 constexpr RectF cell(int c0, int span = 1) noexcept
 {
     return {24 + 208 * static_cast<float>(c0), kOptionY, 192 + 208 * static_cast<float>(span - 1), kOptionH};
@@ -199,8 +235,13 @@ public:
         }
         if (fxIsNone(slot().effect))
         {
-            dl.text(640, kPanel.y + kPanel.h / 2, Align::Centre, TextStyleId::Body, p.text3,
-                    "No effect in this slot. SELECT FX to choose one.");
+            paintedIn_ = {};
+            paintedOut_ = {};
+            paintedTelemetry_ = {};
+            paintedSpectrumValid_ = false;
+            dl.text(640, deviceMode_ ? 420.0f : (kPanel.y + kPanel.h / 2), Align::Centre, TextStyleId::Body, p.text3,
+                    deviceMode_ ? "No effect in this slot. Tap + FX or an empty card to add one."
+                                : "No effect in this slot. SELECT FX to choose one.");
             return;
         }
         paintOptions(dl, ctx);
@@ -211,17 +252,40 @@ public:
     {
         if (host_ == nullptr)
             return false;
-        if (visual_ && visual_->dirty(nowMs) && ! editing()) // animating: the LFO scroll, live meters, the splice clock
-            return true;
-        if (editing())
-            if (const auto* pv = pluginView(); pv != nullptr && pv->pixels != nullptr && pv->serial != paintedSerial_)
-                return true;
         const auto* v = view();
         const auto* dv = deviceView();
         const auto* pv = pluginView();
-        return (v != nullptr ? v->changes : 0) != key_.changes ||
-               (dv != nullptr ? dv->changes : 0) != key_.deviceChanges ||
-               (pv != nullptr ? pv->changes : 0) != key_.pluginChanges;
+        const auto* dc = deviceChainView();
+        const auto* live = host_->viewAs<FxLiveView>("fx.live");
+        if ((v != nullptr ? v->changes : 0) != key_.changes ||
+            (dv != nullptr ? dv->changes : 0) != key_.deviceChanges ||
+            (pv != nullptr ? pv->changes : 0) != key_.pluginChanges ||
+            (dc != nullptr ? dc->changes : 0) != key_.chainChanges)
+            return true;
+        if (deviceMode_ && (live != nullptr && live->afsActive) != paintedAfsActive_)
+            return true;
+        if (editing())
+            return pv != nullptr && pv->pixels != nullptr && pv->serial != paintedSerial_;
+        if (visual_ && ! fxIsNone(slot().effect))
+        {
+            const bool isEq = visual_->kind() == "eqCurve";
+            if (live != nullptr)
+            {
+                if (live->spectrumValid != paintedSpectrumValid_ ||
+                    (live->spectrumValid && live->spectrum != paintedSpectrum_))
+                    return true;
+                if (live->valid &&
+                    (live->in != paintedIn_ || live->out != paintedOut_ || live->telemetry != paintedTelemetry_))
+                    return true;
+            }
+            else if (paintedSpectrumValid_)
+            {
+                return true;
+            }
+            if (! isEq && visual_->dirty(nowMs))
+                return true;
+        }
+        return false;
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -255,51 +319,115 @@ public:
         const float x = touch::x(e), y = touch::y(e);
         if (deviceMode_)
         {
-            if (contains(hitArea(kSelectFx), x, y))
-                return openDeviceSelectFx(), true;
-            if (contains(hitArea(kBypass), x, y))
+            const auto* dv = deviceView();
+            for (int i = 0; i < static_cast<int>(kDeviceScopeTabs.size()); ++i)
             {
-                if (const auto* dv = deviceView())
-                    host_->command({"device.toggleBypass", dv->scope, dv->unit, dv->rack + 1});
+                if (contains(hitArea(layout::deviceScopeBtnRect(i)), x, y))
+                {
+                    const auto scope = kDeviceScopeTabs[static_cast<std::size_t>(i)].scope;
+                    host_->command({"device.setScope", static_cast<int>(scope), 0, 0});
+                    return true;
+                }
+            }
+            if (contains(hitArea(layout::deviceMoveLeftRect), x, y))
+            {
+                if (dv != nullptr && dv->unit > 0)
+                    host_->command({"device.move", dv->scope, dv->unit, dv->unit - 1});
                 return true;
             }
-            if (contains(hitArea(kDevUnitBtn), x, y))
-                return host_->command({"device.stepUnit", 1, 0, 0}), true;
-            if (contains(hitArea(kDevSidechainBtn), x, y))
+            if (contains(hitArea(layout::deviceMoveRightRect), x, y))
+            {
+                if (dv != nullptr && dv->unit + 1 < dv->capacity)
+                    host_->command({"device.move", dv->scope, dv->unit, dv->unit + 1});
+                return true;
+            }
+            if (contains(hitArea(layout::deviceAddRect), x, y))
+                return openDeviceSelectFx(), true;
+            if (contains(hitArea(layout::deviceDelRect), x, y))
+            {
+                if (dv != nullptr)
+                    host_->command({"device.remove", dv->scope, dv->unit, 0});
+                return true;
+            }
+            if (contains(hitArea(layout::deviceScRect), x, y))
                 return openDeviceSidechainPicker(), true;
+            if (contains(hitArea(layout::deviceAfsRect), x, y))
+            {
+                host_->open("mixer.afs");
+                return true;
+            }
+            const auto* chain = deviceChainView();
+            const int scope = dv != nullptr ? dv->scope : static_cast<int>(DeviceScope::Track);
+            const auto* scopeView = chainScopeFor(chain, scope);
+            const int cap = std::clamp(scopeView != nullptr ? scopeView->capacity
+                                                            : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
+                                       1, base::kTrackChainMax);
+            for (int slotIdx = 0; slotIdx < cap; ++slotIdx)
+            {
+                const DeviceSlotSummary* sum =
+                    scopeView != nullptr ? &scopeView->slots[static_cast<std::size_t>(slotIdx)] : nullptr;
+                if (sum != nullptr && ! sum->available)
+                    continue;
+                if (! contains(layout::deviceCardRect(cap, slotIdx), x, y))
+                    continue;
+                const bool populated =
+                    sum != nullptr ? ! fxIsNone(sum->effect)
+                                   : (dv != nullptr && slotIdx == dv->unit && ! fxIsNone(dv->slot.effect));
+                if (dv != nullptr)
+                {
+                    if (populated && contains(layout::deviceCardBypassRect(cap, slotIdx), x, y))
+                    {
+                        host_->command({"device.toggleBypass", dv->scope, slotIdx, dv->rack + 1});
+                        return true;
+                    }
+                    if (! populated)
+                    {
+                        host_->command({"device.selectUnit", dv->scope, slotIdx, dv->rack + 1});
+                        openChainSelectGrid(dv->scope, slotIdx, fxChoicesForScope(dv->scope), {});
+                        return true;
+                    }
+                    host_->command({"device.selectUnit", dv->scope, slotIdx, dv->rack + 1});
+                }
+                return true;
+            }
             if (! deviceActiveInMode())
             {
-                if (contains(hitArea(kBannerButton), x, y))
+                if (contains(hitArea(bannerButtonRect()), x, y))
                 {
-                    if (const auto* dv = deviceView())
+                    if (dv != nullptr)
                         host_->command({"fx.setMode", scene() - 1, dv->scope == 0 ? 2 : 1, 0});
                     return true;
                 }
                 return false;
             }
+            if (fxIsNone(slot().effect))
+                return false;
         }
-        const bool bus = ! deviceMode_ && ! fxIsInsert(slot_);
-        if (contains(hitArea(kSelectFx), x, y))
-            return activate(0), true;
-        if (contains(hitArea(kBypass), x, y))
-            return activate(1), true;
-        if (bus && contains(hitArea(kBusPage), x, y))
-            return activate(2, x), true;
-        if (bus && ! fxActive(slot_, mode()))
+        else
         {
-            if (contains(hitArea(kBannerButton), x, y))
-                return activate(headerCount()), true;
-            return false;
+            const bool bus = ! fxIsInsert(slot_);
+            if (contains(hitArea(kSelectFx), x, y))
+                return activate(0), true;
+            if (contains(hitArea(kBypass), x, y))
+                return activate(1), true;
+            if (bus && contains(hitArea(kBusPage), x, y))
+                return activate(2, x), true;
+            if (bus && ! fxActive(slot_, mode()))
+            {
+                if (contains(hitArea(kBannerButton), x, y))
+                    return activate(headerCount()), true;
+                return false;
+            }
+            if (showsPage() && contains(optionRect(0), x, y))
+                return activateTarget(Target::PluginPage), true;
         }
-        if (showsPage() && contains(cell(0), x, y))
-            return activateTarget(Target::PluginPage), true;
         int index = headerCount();
         for (int c = 0; c < kKnobs; ++c)
         {
             const int oi = cellOption_[static_cast<std::size_t>(c)];
             if (oi < 0)
                 continue;
-            if (contains(cell(c), x, y))
+            if (contains(optionRect(c), x, y))
                 return activate(index, x), true;
             ++index;
         }
@@ -325,6 +453,7 @@ private:
         std::uint32_t changes;
         std::uint32_t deviceChanges = 0;
         std::uint32_t pluginChanges = 0;
+        std::uint32_t chainChanges = 0;
         bool operator==(const Key&) const = default;
     };
 
@@ -332,6 +461,27 @@ private:
     const DeviceSlotView* deviceView() const noexcept
     {
         return deviceMode_ ? host_->viewAs<DeviceSlotView>("fx.deviceSlot") : nullptr;
+    }
+    const DeviceChainView* deviceChainView() const noexcept
+    {
+        return deviceMode_ ? host_->viewAs<DeviceChainView>("device.chain") : nullptr;
+    }
+    RectF optionRect(int col, int span = 1) const noexcept
+    {
+        return deviceMode_ ? layout::deviceOptionCellRect(col, span) : cell(col, span);
+    }
+    RectF bannerRect() const noexcept { return deviceMode_ ? kDeviceBanner : kBanner; }
+    RectF bannerButtonRect() const noexcept { return deviceMode_ ? kDeviceBannerButton : kBannerButton; }
+    std::span<const popups::FxChoice> fxChoicesForScope(int scope) const noexcept
+    {
+        const auto* sel = host_->viewAs<popups::FxSelectView>("fx.select");
+        if (sel == nullptr)
+            return {};
+        if (scope == static_cast<int>(DeviceScope::Master))
+            return sel->master;
+        if (scope >= static_cast<int>(DeviceScope::SendA))
+            return sel->send;
+        return sel->insert;
     }
 
 public:
@@ -394,6 +544,7 @@ private:
         const auto* v = view();
         const auto* dv = deviceView();
         const auto* pv = pluginView();
+        const auto* dc = deviceChainView();
         return {slot_,
                 sendB_,
                 deviceMode_,
@@ -402,7 +553,8 @@ private:
                 slot().effect,
                 v != nullptr ? v->changes : 0,
                 dv != nullptr ? dv->changes : 0,
-                pv != nullptr ? pv->changes : 0};
+                pv != nullptr ? pv->changes : 0,
+                dc != nullptr ? dc->changes : 0};
     }
     void refresh() const
     {
@@ -495,8 +647,9 @@ private:
         host_->bindStrip(&strip);
         // Visual: keep the renderer while the kind is unchanged (CHORUS → PHASER keeps the lfoCurve).
         const std::string_view kind = fxIsNone(s.effect) ? std::string_view{} : s.visual;
-        if (! visual_ || visual_->kind() != kind)
-            visual_ = fxvis::makeFxVisual(kind);
+        const RectF targetZone = deviceMode_ ? layout::deviceVisualZone : fxvis::kZone;
+        if (! visual_ || visual_->kind() != kind || ! sameRect(visual_->bounds(), targetZone))
+            visual_ = fxvis::makeFxVisual(kind, targetZone);
         adapter_ = fxvis::visualAdapter(kind);
         if (visual_) // the engine meters this slot for the live parts (one slot at a time)
         {
@@ -576,7 +729,7 @@ private:
     int focusCount() const noexcept
     {
         int n = headerCount();
-        if (! fxIsInsert(slot_) && ! fxActive(slot_, mode()))
+        if (deviceMode_ ? ! deviceActiveInMode() : (! fxIsInsert(slot_) && ! fxActive(slot_, mode())))
             return n + 1; // the banner's USE … button
         for (const auto c : cellOption_)
             n += c >= 0 ? 1 : 0;
@@ -584,7 +737,7 @@ private:
     }
     Target focusTarget() const noexcept
     {
-        const int header = fxIsInsert(slot_) ? 2 : 3;
+        const int header = (! deviceMode_ && ! fxIsInsert(slot_)) ? 3 : 2;
         if (focus_ <= 0)
             return Target::SelectFx;
         if (focus_ == 1)
@@ -598,17 +751,181 @@ private:
             return Target::Editor;
         if (showsPage() && i-- == 0)
             return Target::PluginPage;
-        if (! fxIsInsert(slot_) && ! fxActive(slot_, mode()))
+        if (deviceMode_ ? ! deviceActiveInMode() : (! fxIsInsert(slot_) && ! fxActive(slot_, mode())))
             return Target::Banner;
         return Target::OptionCell;
     }
 
     // --- paint ---
+    void paintDeviceChain(DrawList& dl, const UiContext& ctx, const DeviceSlotView* dv) const
+    {
+        const auto& p = ctx.palette;
+        const int scope = dv != nullptr ? dv->scope : static_cast<int>(DeviceScope::Track);
+        const auto* chain = deviceChainView();
+        const auto* scopeView = chainScopeFor(chain, scope);
+        const int cap = std::clamp(scopeView != nullptr ? scopeView->capacity
+                                                        : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
+                                   1, base::kTrackChainMax);
+        const int activeUnit = dv != nullptr ? dv->unit : 0;
+        for (int slotIdx = 0; slotIdx < cap; ++slotIdx)
+        {
+            const RectF card = layout::deviceCardRect(cap, slotIdx);
+            if (slotIdx + 1 < cap)
+            {
+                const RectF next = layout::deviceCardRect(cap, slotIdx + 1);
+                dl.text((card.right() + next.x) * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre,
+                        TextStyleId::Caption, p.text3, ">");
+            }
+            const DeviceSlotSummary* sum =
+                scopeView != nullptr ? &scopeView->slots[static_cast<std::size_t>(slotIdx)] : nullptr;
+            const bool available = sum == nullptr || sum->available;
+            if (! available)
+            {
+                dl.fill(card, p.surface1, tk::radiusS);
+                dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
+                        p.text3, "\xE2\x80\x94");
+                continue;
+            }
+            const bool active = slotIdx == activeUnit;
+            std::string_view eff{};
+            std::string_view dispName{};
+            bool bypassed = false;
+            if (sum != nullptr)
+            {
+                eff = sum->effect;
+                dispName = sum->name.empty() ? sum->effect : sum->name;
+                bypassed = sum->bypass;
+            }
+            else if (active && dv != nullptr)
+            {
+                eff = dv->slot.effect;
+                dispName = dv->slot.name.empty() ? dv->slot.effect : dv->slot.name;
+                bypassed = dv->slot.bypass;
+            }
+            const bool populated = ! fxIsNone(eff);
+            if (! populated)
+            {
+                dl.fill(card, active ? p.surface2 : p.surface1, tk::radiusS);
+                dl.stroke({card.x + 0.8f, card.y + 0.8f, card.w - 1.6f, card.h - 1.6f},
+                          active ? p.accent : p.border, active ? 1.5f : 1.0f, tk::radiusS);
+                dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
+                        active ? p.text1 : p.text3, "+ EMPTY");
+                continue;
+            }
+            dl.fill(card, active ? p.surface3 : p.surface2, tk::radiusS);
+            if (active)
+                dl.stroke({card.x + 1.0f, card.y + 1.0f, card.w - 2.0f, card.h - 2.0f}, p.accent, 2.0f, tk::radiusS);
+            else
+                dl.stroke({card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, p.border, 1.0f, tk::radiusS);
+
+            const RectF byp = layout::deviceCardBypassRect(cap, slotIdx);
+            const float nameX = card.x + 10.0f;
+            const float maxNameW = std::max(24.0f, (byp.x - 6.0f) - nameX);
+            std::array<char, 64> nameBuf{};
+            auto shown = TrackTile::middleTruncate(dispName, maxNameW, TextStyleId::Label, ctx.measure,
+                                                   nameBuf.data(), nameBuf.size());
+            if (! ctx.measure)
+            {
+                const std::size_t maxChars =
+                    std::clamp<std::size_t>(static_cast<std::size_t>(maxNameW / 8.0f), 4, nameBuf.size() - 4);
+                if (shown.size() > maxChars)
+                {
+                    std::size_t keep = maxChars - 1;
+                    while (keep > 1 && (static_cast<unsigned char>(shown[keep]) & 0xC0u) == 0x80u)
+                        --keep;
+                    std::copy_n(shown.data(), keep, nameBuf.data());
+                    nameBuf[keep] = static_cast<char>(0xE2);
+                    nameBuf[keep + 1] = static_cast<char>(0x80);
+                    nameBuf[keep + 2] = static_cast<char>(0xA6);
+                    shown = {nameBuf.data(), keep + 3};
+                }
+            }
+            dl.text(nameX, card.y + card.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label,
+                    bypassed ? p.text2 : p.text1, shown);
+
+            dl.fill(byp, bypassed ? p.surface1 : (active ? p.surface2 : p.surface3), tk::radiusXs);
+            dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f}, bypassed ? p.warn : p.accent, 1.2f,
+                      tk::radiusXs);
+            dl.text(byp.x + byp.w * 0.5f, byp.y + byp.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
+                    bypassed ? p.warn : p.accent, bypassed ? "BYP" : "ON");
+        }
+    }
+
     void paintHeader(DrawList& dl, const UiContext& ctx) const
     {
         const auto& p = ctx.palette;
         const auto& s = slot();
         const auto target = focusTarget();
+        if (deviceMode_)
+        {
+            const auto* dv = deviceView();
+            const auto* live = host_->viewAs<FxLiveView>("fx.live");
+            const bool afsOn = live != nullptr && live->afsActive;
+            paintedAfsActive_ = afsOn;
+
+            for (int i = 0; i < static_cast<int>(kDeviceScopeTabs.size()); ++i)
+            {
+                const auto& tab = kDeviceScopeTabs[static_cast<std::size_t>(i)];
+                ButtonModel bm;
+                bm.label = tab.label;
+                bm.style = (dv != nullptr && dv->scope == static_cast<int>(tab.scope)) ? ButtonStyle::Primary
+                                                                                       : ButtonStyle::Plain;
+                Button::draw(dl, ctx, layout::deviceScopeBtnRect(i), bm);
+            }
+            ButtonModel moveLeft;
+            moveLeft.label = "<";
+            moveLeft.disabled = dv == nullptr || dv->unit <= 0;
+            Button::draw(dl, ctx, layout::deviceMoveLeftRect, moveLeft);
+
+            ButtonModel moveRight;
+            moveRight.label = ">";
+            moveRight.disabled = dv == nullptr || dv->unit + 1 >= dv->capacity;
+            Button::draw(dl, ctx, layout::deviceMoveRightRect, moveRight);
+
+            ButtonModel addBtn;
+            addBtn.label = "+ FX";
+            addBtn.focused = focus_ >= 0 && target == Target::SelectFx;
+            Button::draw(dl, ctx, layout::deviceAddRect, addBtn);
+
+            ButtonModel delBtn;
+            delBtn.label = "DEL";
+            delBtn.style = ButtonStyle::Destructive;
+            delBtn.disabled = dv == nullptr || fxIsNone(s.effect);
+            Button::draw(dl, ctx, layout::deviceDelRect, delBtn);
+
+            ButtonModel scBtn;
+            scBtn.label = scText_.view();
+            Button::draw(dl, ctx, layout::deviceScRect, scBtn);
+
+            ButtonModel afsBtn;
+            afsBtn.label = afsOn ? "AFS ON" : "AFS";
+            afsBtn.style = afsOn ? ButtonStyle::Primary : ButtonStyle::Plain;
+            Button::draw(dl, ctx, layout::deviceAfsRect, afsBtn);
+
+            paintDeviceChain(dl, ctx, dv);
+            draw::hline(dl, 24, 1256, 264.0f, p.border);
+
+            if (deviceActiveInMode() && ! fxIsNone(s.effect))
+            {
+                EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(s.effect) : s.icon, 32, 498, 24, p.text1);
+                dl.text(64, 510, Align::Left, TextStyleId::Caption, p.text2, caption_.view());
+                const float capW = ctx.measure ? ctx.measure(TextStyleId::Caption, caption_.view())
+                                               : 7.0f * static_cast<float>(caption_.view().size());
+                const float titleX = 64.0f + capW + 12.0f;
+                const std::string_view rawTitle = s.name.empty() ? s.effect : s.name;
+                const float maxTitleW = std::max(60.0f, 448.0f - titleX);
+                const auto title = TrackTile::middleTruncate(rawTitle, maxTitleW, TextStyleId::BodyStrong, ctx.measure,
+                                                             titleText_.data(), titleText_.size());
+                dl.text(titleX, 510, Align::Left, TextStyleId::BodyStrong, p.text1, title);
+                if (s.mixHint)
+                {
+                    dl.fill({460, 498, 232, 24}, p.surface2, 12);
+                    glyph::draw(dl, glyph::Kind::Info, 468, 502, 16, p.text2);
+                    dl.text(492, 510, Align::Left, TextStyleId::Caption, p.text2, mixText_.view());
+                }
+            }
+            return;
+        }
         const std::string_view effect = fxIsNone(s.effect) ? std::string_view("none") : s.effect;
         EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(effect) : s.icon, 40, 168, 40, p.text1);
         dl.text(96, 174, Align::Left, TextStyleId::Caption, isPlugin() && ! plugin().loaded ? p.warn : p.text2,
@@ -638,16 +955,7 @@ private:
             glyph::draw(dl, glyph::Kind::Info, 408, 180, 16, p.text2);
             dl.text(440, 189, Align::Left, TextStyleId::Body, p.text2, mixText_.view());
         }
-        if (deviceMode_)
-        {
-            ButtonModel unitBtn;
-            unitBtn.label = unitText_.view();
-            Button::draw(dl, ctx, kDevUnitBtn, unitBtn);
-            ButtonModel scBtn;
-            scBtn.label = scText_.view();
-            Button::draw(dl, ctx, kDevSidechainBtn, scBtn);
-        }
-        else if (! fxIsInsert(slot_))
+        if (! fxIsInsert(slot_))
         {
             SegmentedModel seg;
             seg.items = (sendB_ && slot_ == FxSlot::Send) ? std::span<const std::string_view>(kBusItemsSendB)
@@ -706,20 +1014,22 @@ private:
         if (inactiveBus)
         {
             // The slot is silent in this FX mode (UI-267, UID-839): a caution banner across cells 1–6 with a fix.
-            dl.fill(kBanner, p.surface2, tk::radiusM);
-            glyph::draw(dl, glyph::Kind::Caution, 44, 268, 24, p.warn);
+            const auto banR = bannerRect();
+            const auto banBtnR = bannerButtonRect();
+            dl.fill(banR, p.surface2, tk::radiusM);
+            glyph::draw(dl, glyph::Kind::Caution, 44, banR.y + (banR.h - 24.0f) * 0.5f, 24, p.warn);
             const auto tab = deviceMode_ ? tabBuf_.view()
                                          : ((sendB_ && slot_ == FxSlot::Send) ? std::string_view("SEND B FX")
                                                                               : fxTab(slot_));
             bannerText_.format("%.*s is inactive in FX mode %.*s", static_cast<int>(tab.size()), tab.data(),
                                static_cast<int>(fxModeName(mode()).size()), fxModeName(mode()).data());
-            dl.text(84, 280, Align::Left, TextStyleId::Body, p.text1, bannerText_.view());
+            dl.text(84, banR.y + banR.h * 0.5f, Align::Left, TextStyleId::Body, p.text1, bannerText_.view());
             ButtonModel fix;
             const auto* dvOpt = deviceMode_ ? deviceView() : nullptr;
             const bool isSend = deviceMode_ ? (dvOpt != nullptr && dvOpt->scope >= 3) : (slot_ == FxSlot::Send);
             fix.label = isSend ? "USE SEND" : "USE MASTER";
             fix.focused = focus_ >= 0 && focusTarget() == Target::Banner;
-            Button::draw(dl, ctx, kBannerButton, fix);
+            Button::draw(dl, ctx, banBtnR, fix);
             return;
         }
         if (showsPage())
@@ -728,7 +1038,7 @@ private:
             m.caption = "PAGE";
             m.value = pageText_.view();
             m.focused = focus_ >= 0 && focusTarget() == Target::PluginPage;
-            OptionSelector::draw(dl, ctx, cell(0), m);
+            OptionSelector::draw(dl, ctx, optionRect(0), m);
         }
         int focusIndex = headerCount();
         for (int c = 0; c < kKnobs; ++c)
@@ -740,7 +1050,7 @@ private:
             const auto& spec = *optionSpecs_[static_cast<std::size_t>(oi)];
             const bool focused = focus_ == focusIndex++;
             const float v = value(o.key);
-            const auto r = cell(c);
+            const auto r = optionRect(c);
             switch (o.control)
             {
             case Control::Toggle:
@@ -762,7 +1072,8 @@ private:
                 m.caption = sv.bracketOption == oi ? std::string_view{} : spec.label;
                 m.captionBackground = p.surface1;
                 m.focused = focused;
-                Segmented::draw(dl, ctx, {r.x, kOptionY + 24, r.w, 56}, m);
+                const float segOffset = deviceMode_ ? 20.0f : 24.0f;
+                Segmented::draw(dl, ctx, {r.x, r.y + segOffset, r.w, r.h - segOffset}, m);
                 break;
             }
             case Control::Selector:
@@ -783,16 +1094,18 @@ private:
             optionSpecs_[static_cast<std::size_t>(sv.bracketOption)] != nullptr)
         {
             const auto& o = sv.options[static_cast<std::size_t>(sv.bracketOption)];
-            const float bx = cell(o.cell).x + 96;
+            const auto optR = optionRect(o.cell);
+            const float bx = optR.x + 96;
+            const float bracketY = deviceMode_ ? 336.0f : 328.0f;
             int first = kKnobs, last = -1;
             for (int n = 0; n < kKnobs; ++n)
                 if ((sv.bracketKnobs >> n) & 1u)
                     first = std::min(first, n), last = std::max(last, n);
-            draw::vline(dl, bx, kOptionY + kOptionH, 328, p.borderStrong);
-            draw::hline(dl, std::min(bx, knobX(first)), std::max(bx, knobX(last)), 328, p.borderStrong);
+            draw::vline(dl, bx, optR.bottom(), bracketY, p.borderStrong);
+            draw::hline(dl, std::min(bx, knobX(first)), std::max(bx, knobX(last)), bracketY, p.borderStrong);
             for (int n = first; n <= last; ++n)
                 if ((sv.bracketKnobs >> n) & 1u)
-                    draw::vline(dl, knobX(n), 328, kKnobY - kKnobR - 4, p.borderStrong);
+                    draw::vline(dl, knobX(n), bracketY, kKnobY - kKnobR - 4, p.borderStrong);
         }
     }
 
@@ -820,16 +1133,26 @@ private:
         if (in.bpm <= 0)
             in.bpm = 120;
         in.slotColour = ink(ctx.palette);
-        if (const auto* live = host_->viewAs<FxLiveView>("fx.live"); live != nullptr && live->valid)
+        if (const auto* live = host_->viewAs<FxLiveView>("fx.live"); live != nullptr)
         {
-            in.in = live->in;
-            in.out = live->out;
-            in.telemetry = live->telemetry;
-            // The Ducker's chip flashes on its SOURCE track's triggers (option 2: track 1–16 → 0–15).
-            const int source = in.options[1] >= 0 ? in.options[1] : 0;
-            if (sv.visual == "duckEnvelope" && ((live->triggerMask >> source) & 1u) != 0)
-                lastTriggerMs_ = ctx.nowMs;
+            if (live->valid)
+            {
+                in.in = live->in;
+                in.out = live->out;
+                in.telemetry = live->telemetry;
+                // The Ducker's chip flashes on its SOURCE track's triggers (option 2: track 1–16 → 0–15).
+                const int source = in.options[1] >= 0 ? in.options[1] : 0;
+                if (sv.visual == "duckEnvelope" && ((live->triggerMask >> source) & 1u) != 0)
+                    lastTriggerMs_ = ctx.nowMs;
+            }
+            in.spectrumValid = live->spectrumValid;
+            in.spectrum = live->spectrum;
         }
+        paintedIn_ = in.in;
+        paintedOut_ = in.out;
+        paintedTelemetry_ = in.telemetry;
+        paintedSpectrumValid_ = in.spectrumValid;
+        paintedSpectrum_ = in.spectrum;
         in.lastTriggerMs = lastTriggerMs_;
         if (st.playing && ! wasPlaying_)
             lfoOriginMs_ = ctx.nowMs; // the LFO scroll restarts when the transport starts
@@ -839,7 +1162,7 @@ private:
         m.colour = in.slotColour;
         m.playing = st.playing;
         m.lfoStartMs = lfoOriginMs_;
-        if (fxIsInsert(slot_) && sv.bypass)
+        if ((deviceMode_ || fxIsInsert(slot_)) && sv.bypass)
             m.opacity = 0.4f;
         visual_->setModel(m);
         visual_->build(dl, ctx);
@@ -924,13 +1247,9 @@ private:
     void openDeviceSelectFx()
     {
         const auto* dv = deviceView();
-        const auto* sel = host_->viewAs<popups::FxSelectView>("fx.select");
-        if (dv == nullptr || sel == nullptr)
+        if (dv == nullptr || host_->viewAs<popups::FxSelectView>("fx.select") == nullptr)
             return;
-        const auto choices = (dv->scope == static_cast<int>(DeviceScope::Master))  ? sel->master
-                             : (dv->scope >= static_cast<int>(DeviceScope::SendA)) ? sel->send
-                                                                                   : sel->insert;
-        openChainSelectGrid(dv->scope, dv->unit, choices, dv->slot.effect);
+        openChainSelectGrid(dv->scope, dv->unit, fxChoicesForScope(dv->scope), dv->slot.effect);
     }
     void openDeviceSidechainPicker()
     {
@@ -947,12 +1266,20 @@ private:
         for (int t = 0; t < base::kTracks; ++t)
         {
             const int packed = packSidechain(1, t, curRack + 1);
-            req.items.push_back({"TRACK " + std::to_string(t + 1), {}, {}, packed});
+            auto& buf = scItemLabels_[static_cast<std::size_t>(t)];
+            const int n = std::snprintf(buf.data(), buf.size(), "TRACK %d", t + 1);
+            const std::size_t len =
+                n > 0 ? static_cast<std::size_t>(std::min(n, static_cast<int>(buf.size()) - 1)) : 0;
+            req.items.push_back({std::string_view(buf.data(), len), {}, {}, packed});
         }
         for (int r = 0; r < base::kRacks; ++r)
         {
             const int packed = packSidechain(2, r, 0);
-            req.items.push_back({"RACK " + std::to_string(r + 1), {}, {}, packed});
+            auto& buf = scItemLabels_[static_cast<std::size_t>(base::kTracks + r)];
+            const int n = std::snprintf(buf.data(), buf.size(), "RACK %d", r + 1);
+            const std::size_t len =
+                n > 0 ? static_cast<std::size_t>(std::min(n, static_cast<int>(buf.size()) - 1)) : 0;
+            req.items.push_back({std::string_view(buf.data(), len), {}, {}, packed});
         }
         req.items.push_back({"SEND A", {}, {}, packSidechain(3, 0, 0)});
         req.items.push_back({"SEND B", {}, {}, packSidechain(3, 1, 0)});
@@ -981,7 +1308,7 @@ private:
             int i = (enumIndex(spec, v) + 1) % std::max(n, 1); // push steps to the next segment
             if (x >= 0)
             {
-                const auto r = cell(o.cell);
+                const auto r = optionRect(o.cell);
                 i = std::clamp(static_cast<int>((x - r.x) / (r.w / static_cast<float>(n))), 0, n - 1);
             }
             setValue(o.key, spec.minValue + static_cast<float>(i));
@@ -1082,6 +1409,12 @@ private:
                 selectBusPage(slot_ == FxSlot::Send ? FxSlot::Master : FxSlot::Send);
             return;
         case Target::Banner:
+            if (deviceMode_)
+            {
+                if (const auto* dv = deviceView())
+                    host_->command({"fx.setMode", scene() - 1, dv->scope == 0 ? 2 : 1, 0});
+                return;
+            }
             host_->command({"fx.setMode", scene() - 1, slot_ == FxSlot::Send ? 1 : 2, 0});
             return;
         case Target::OptionCell:
@@ -1127,6 +1460,11 @@ private:
     mutable std::array<std::array<char, 24>, kMaxSegments> segmentText_{};
     mutable std::array<std::string_view, kMaxSegments> segmentItems_{};
     mutable std::array<char, 32> valueText_{};
+    mutable std::array<std::array<char, 16>, base::kTracks + base::kRacks> scItemLabels_{};
+    mutable std::array<float, 2> paintedIn_{}, paintedOut_{}, paintedTelemetry_{};
+    mutable bool paintedSpectrumValid_ = false;
+    mutable std::array<float, FxLiveView::kSpectrumBins> paintedSpectrum_{};
+    mutable bool paintedAfsActive_ = false;
 };
 
 std::unique_ptr<Widget> makeEffectPanel(const ScreenSpec& s, const BodyArgs& a)
