@@ -112,7 +112,7 @@ TEST_CASE("PluginHost: PLUGIN tracks are mounted from the project; states autosa
         auto& tracks = host->tracks();
         CHECK(tracks.live(0, kTrack));
         CHECK(tracks.mounted(5, kTrack));
-        CHECK_FALSE(tracks.live(5, kTrack)); // not in the scene window
+        CHECK(tracks.live(5, kTrack)); // Multi-Rack: all populated racks stay live concurrently
         CHECK_FALSE(tracks.mounted(1, kTrack + 1));
         CHECK_FALSE(host->lastError().empty());
         rig.engine.engine().processBlock();
@@ -289,7 +289,8 @@ TEST_CASE("PluginHost: PLUGIN FX slots are mounted from the project; their state
         CHECK(fx.live(0, fx1));
         CHECK(fx.live(0, engine::fxbank::kMasterSlot));
         CHECK(fx.mounted(4, engine::fxbank::kSendSlot));
-        CHECK_FALSE(fx.live(4, engine::fxbank::kSendSlot)); // not in the scene window
+        CHECK(fx.live(4, engine::fxbank::kSendSlot)); // global Send A shared at canonical scene 0
+        CHECK(fx.node(4, engine::fxbank::kSendSlot) == fx.node(0, engine::fxbank::kSendSlot));
         CHECK_FALSE(fx.mounted(1, engine::fxbank::insertSlot(kTrack, 1)));
         rig.block();
         CHECK(rig.engine.engine().fxPlugin(0, fx1) == fx.node(0, fx1));
@@ -787,5 +788,118 @@ TEST_CASE("PluginHost: snapshotTrackStates and snapshotSceneStates preserve unsa
     CHECK(host->fx().node(2, fx1Src)->instance().value(42) == 99.0);
     CHECK(host->fx().node(2, sendSlot)->instance().value(42) == 82.0);
     CHECK(host->fx().node(2, masterSlot)->instance().value(42) == 18.0);
+}
+
+TEST_CASE("P0-3 (M-MR-12): Multi-Rack CLAP lifecycle across 4 Racks + shared Send A/B/Master & explicit unmount",
+          "[app][plugin][multirack][p0-3][m-mr-12]")
+{
+    FxRig rig;
+    auto p = model::newProject();
+    const std::array<int, 4> racks {0, 1, 2, 5};
+    for (int r : racks)
+    {
+        p = withPlugin(*p, r, 0, "test.synth.clap");
+        p = withFxPlugin(*p, 0, r, 0, "test.stereo");
+    }
+    // Mount global Send A (160), Send B (164), and Master (168) on the project.
+    {
+        auto& sa = p->sendChainSlot(0);
+        sa.type = model::EffectType::Plugin;
+        sa.params[5] = 1.0;
+        sa.plugin.id = "test.stereo";
+        auto& sb = p->sendBChainSlot(0);
+        sb.type = model::EffectType::Plugin;
+        sb.params[5] = 1.0;
+        sb.plugin.id = "test.mono";
+        auto& ms = p->masterChainSlot(0);
+        ms.type = model::EffectType::Plugin;
+        ms.params[5] = 1.0;
+        ms.plugin.id = "test.stereo";
+    }
+    rig.bus.replaceProject(std::move(p));
+
+    auto host = rig.host();
+    std::uint32_t now = 0;
+    const auto pump = [&](int currentScene, int queuedScene = -1)
+    {
+        for (int k = 0; k < 4; ++k)
+        {
+            rig.engine.engine().processBlock();
+            host->frame(now += 16, currentScene, queuedScene);
+        }
+    };
+    pump(0);
+
+    const int fx1Slot = engine::fxbank::insertSlot(0, 0);
+    const int sendASlot = engine::fxbank::kSendASlotBase;
+    const int sendBSlot = engine::fxbank::kSendBSlotBase;
+    const int masterSlot = engine::fxbank::kMasterSlotBase;
+
+    // All 4 Racks' CLAP instruments and Track FX are live simultaneously, plus 3 global FX slots.
+    CHECK(host->tracks().liveCount() == 4);
+    CHECK(host->fx().liveCount() == 7); // 4 per-rack Track FX + Send A + Send B + Master (no global duplicates!)
+    std::array<void*, 4> instNodes {};
+    std::array<void*, 4> fxNodes {};
+    for (std::size_t i = 0; i < racks.size(); ++i)
+    {
+        const int r = racks[i];
+        REQUIRE(host->tracks().live(r, 0));
+        REQUIRE(host->fx().live(r, fx1Slot));
+        instNodes[i] = host->tracks().node(r, 0);
+        fxNodes[i] = host->fx().node(r, fx1Slot);
+    }
+    auto* sendANode = host->fx().node(0, sendASlot);
+    auto* sendBNode = host->fx().node(0, sendBSlot);
+    auto* masterNode = host->fx().node(0, masterSlot);
+    REQUIRE(sendANode != nullptr);
+    REQUIRE(sendBNode != nullptr);
+    REQUIRE(masterNode != nullptr);
+
+    // Switch UI/current scene across 0 -> 1 -> 2 -> 3 -> 5 -> 0: zero teardown, zero duplicates, zero clobbering!
+    for (int targetScene : {1, 2, 3, 5, 0})
+    {
+        REQUIRE(rig.engine.bridge().post(
+            engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(targetScene), 0}));
+        pump(targetScene, -1);
+        REQUIRE(rig.engine.engine().currentScene() == targetScene);
+        CHECK_FALSE(host->tracks().busy());
+        CHECK_FALSE(host->fx().busy());
+        CHECK(host->tracks().liveCount() == 4);
+        CHECK(host->fx().liveCount() == 7);
+        for (std::size_t i = 0; i < racks.size(); ++i)
+        {
+            const int r = racks[i];
+            CHECK(host->tracks().live(r, 0));
+            CHECK(host->fx().live(r, fx1Slot));
+            CHECK(host->tracks().node(r, 0) == instNodes[i]);
+            CHECK(host->fx().node(r, fx1Slot) == fxNodes[i]);
+        }
+        CHECK(host->fx().node(targetScene, sendASlot) == sendANode);
+        CHECK(host->fx().node(targetScene, sendBSlot) == sendBNode);
+        CHECK(host->fx().node(targetScene, masterSlot) == masterNode);
+        CHECK(rig.engine.engine().fx().plugin(sendASlot) == sendANode);
+        CHECK(rig.engine.engine().fx().plugin(sendBSlot) == sendBNode);
+        CHECK(rig.engine.engine().fx().plugin(masterSlot) == masterNode);
+    }
+
+    // Explicit unmount of Rack 2 Track 0 + Send B executes atomic Detaching -> stepDown() -> retired cleanly.
+    auto nextProj = std::make_unique<model::Project>(rig.bus.project());
+    nextProj->scenes[2].tracks[0].type = model::TrackType::Sample;
+    nextProj->sendBChainSlot(0) = {};
+    rig.bus.replaceProject(std::move(nextProj));
+    for (int k = 0; k < 16; ++k)
+    {
+        rig.engine.engine().processBlock();
+        host->frame(now += 50, 0, -1);
+    }
+    CHECK_FALSE(host->tracks().busy());
+    CHECK_FALSE(host->fx().busy());
+    CHECK_FALSE(host->tracks().mounted(2, 0));
+    CHECK_FALSE(host->fx().mounted(0, sendBSlot));
+    CHECK(host->tracks().liveCount() == 3);
+    CHECK(host->fx().liveCount() == 6);
+    CHECK(host->tracks().live(0, 0));
+    CHECK(host->tracks().live(1, 0));
+    CHECK(host->tracks().live(5, 0));
 }
 #endif

@@ -2,17 +2,19 @@
 // sequencer's lock applier passes, and the meter feed the effect panels read. Trivially copyable, fixed size, no
 // engine state: prepared off the audio thread and installed (copy) at a block start.
 //
-// Unified 170-slot logical layout (ADR-TWL-02, matching domain/ModelSlots.h):
+// Unified 174-slot logical layout (ADR-TWL-02 / Dual Global Send, matching domain/ModelSlots.h):
 //   0..95     Track[0..15] x Unit[0..5]   (insertSlot(track, unit))
 //   96..159   RackBus[0..15] x Unit[0..3] (rackSlot(rack, unit))
-//   160..163  Send x Unit[0..3]           (sendSlot(unit), kSendSlot = 160)
-//   164..169  Master x Unit[0..5]         (masterSlot(unit), kMasterSlot = 164)
+//   160..163  Send A x Unit[0..3]         (sendASlot(unit), kSendASlotBase = 160, compat kSendSlotBase = 160)
+//   164..167  Send B x Unit[0..3]         (sendBSlot(unit), kSendBSlotBase = 164)
+//   168..173  Master x Unit[0..5]         (masterSlot(unit), kMasterSlotBase = 168)
 //
-// Sparse 458-slot physical engine layout (ADR-TWL-05, PR-MR-03):
+// Sparse 462-slot physical engine layout (ADR-TWL-05, PR-MR-03 / PR-MR-05):
 //   0..383    TrackChain[0..63] x Unit[0..5] (sparseInsertSlot(chain, unit), fxMap_[rack][track])
 //   384..447  RackBus[0..15] x Unit[0..3]    (sparseRackSlot(rack, unit))
-//   448..451  Send x Unit[0..3]              (sparseSendSlot(unit))
-//   452..457  Master x Unit[0..5]            (sparseMasterSlot(unit))
+//   448..451  Send A x Unit[0..3]            (sparseSendASlot(unit), kSparseSendASlotBase = 448)
+//   452..455  Send B x Unit[0..3]            (sparseSendBSlot(unit), kSparseSendBSlotBase = 452)
+//   456..461  Master x Unit[0..5]            (sparseMasterSlot(unit), kSparseMasterSlotBase = 456)
 // Type index: the position in the slot kind's list (fx/EffectRegistryOrder.h engineTypes), -1 = Off.
 // Knob k: the effect's internal index (FX-060, fx::EffectParamDef::k), not the page position.
 #pragma once
@@ -33,24 +35,30 @@ constexpr int kInsertSlots = base::kTracks * kInsertUnits;    // 96
 constexpr int kRackUnits = base::kRackChainMax;               // 4
 constexpr int kRackSlots = base::kRackBuses * kRackUnits;     // 64
 constexpr int kRackSlotBase = kInsertSlots;                   // 96
-constexpr int kSendUnits = base::kSendChainMax;               // 4
-constexpr int kSendSlotBase = kRackSlotBase + kRackSlots;     // 160
-constexpr int kSendSlot = kSendSlotBase;                      // Send unit 0
-constexpr int kMasterUnits = base::kMasterChainMax;           // 6
-constexpr int kMasterSlotBase = kSendSlotBase + kSendUnits;   // 164
-constexpr int kMasterSlot = kMasterSlotBase;                  // Master unit 0
-constexpr int kFxSlots = base::kTotalFxChainSlots;            // 170 (logical)
+constexpr int kSendUnits = base::kSendChainMax;                  // 4
+constexpr int kSendBuses = base::kSendBuses;                     // 2
+constexpr int kSendASlotBase = kRackSlotBase + kRackSlots;       // 160
+constexpr int kSendSlotBase = kSendASlotBase;                    // backward-compat alias
+constexpr int kSendSlot = kSendASlotBase;                        // Send A unit 0
+constexpr int kSendBSlotBase = kSendASlotBase + kSendUnits;      // 164
+constexpr int kSendBSlot = kSendBSlotBase;                       // Send B unit 0
+constexpr int kMasterUnits = base::kMasterChainMax;              // 6
+constexpr int kMasterSlotBase = kSendASlotBase + kSendBuses * kSendUnits; // 168
+constexpr int kMasterSlot = kMasterSlotBase;                     // Master unit 0
+constexpr int kFxSlots = base::kTotalFxChainSlots;               // 174 (logical)
 constexpr int kSlotOptions = 8;
 
-// Physical sparse 458-slot engine pool constants (ADR-TWL-05, PR-MR-03).
-constexpr int kMaxTrackChains = base::kMaxActiveTrackChains;              // 64
-constexpr int kTrackChainCount = kMaxTrackChains;                         // 64
-constexpr int kSparseInsertSlots = kMaxTrackChains * kInsertUnits;        // 384
-constexpr int kSparseRackSlotBase = kSparseInsertSlots;                   // 384
-constexpr int kSparseSendSlotBase = kSparseRackSlotBase + kRackSlots;     // 448
-constexpr int kSparseMasterSlotBase = kSparseSendSlotBase + kSendUnits;   // 452
-constexpr int kSparseFxSlots = base::kSparseTotalFxChainSlots;            // 458
-constexpr int kSparseMaskWords = 8;                                       // 512 >= 458 bits
+// Physical sparse 462-slot engine pool constants (ADR-TWL-05, PR-MR-03 / PR-MR-05).
+constexpr int kMaxTrackChains = base::kMaxActiveTrackChains;                    // 64
+constexpr int kTrackChainCount = kMaxTrackChains;                               // 64
+constexpr int kSparseInsertSlots = kMaxTrackChains * kInsertUnits;              // 384
+constexpr int kSparseRackSlotBase = kSparseInsertSlots;                         // 384
+constexpr int kSparseSendASlotBase = kSparseRackSlotBase + kRackSlots;          // 448
+constexpr int kSparseSendSlotBase = kSparseSendASlotBase;                       // backward-compat alias
+constexpr int kSparseSendBSlotBase = kSparseSendASlotBase + kSendUnits;         // 452
+constexpr int kSparseMasterSlotBase = kSparseSendASlotBase + kSendBuses * kSendUnits; // 456
+constexpr int kSparseFxSlots = base::kSparseTotalFxChainSlots;                  // 462
+constexpr int kSparseMaskWords = 8;                                             // 512 >= 462 bits
 
 static_assert(kMasterSlotBase + kMasterUnits == kFxSlots, "FX slot count must match base::kTotalFxChainSlots");
 static_assert(kSparseMasterSlotBase + kMasterUnits == kSparseFxSlots,
@@ -67,9 +75,24 @@ constexpr int rackSlot(int rack, int unit) noexcept
     return kRackSlotBase + kRackUnits * rack + unit;
 }
 
+constexpr int sendASlot(int unit = 0) noexcept
+{
+    return kSendASlotBase + unit;
+}
+
+constexpr int sendBSlot(int unit = 0) noexcept
+{
+    return kSendBSlotBase + unit;
+}
+
+constexpr int sendBusSlot(int bus, int unit = 0) noexcept
+{
+    return kSendASlotBase + bus * kSendUnits + unit;
+}
+
 constexpr int sendSlot(int unit = 0) noexcept
 {
-    return kSendSlotBase + unit;
+    return sendASlot(unit);
 }
 
 constexpr int masterSlot(int unit = 0) noexcept
@@ -87,9 +110,24 @@ constexpr int sparseRackSlot(int rack, int unit) noexcept
     return kSparseRackSlotBase + kRackUnits * rack + unit;
 }
 
+constexpr int sparseSendASlot(int unit = 0) noexcept
+{
+    return kSparseSendASlotBase + unit;
+}
+
+constexpr int sparseSendBSlot(int unit = 0) noexcept
+{
+    return kSparseSendBSlotBase + unit;
+}
+
+constexpr int sparseSendBusSlot(int bus, int unit = 0) noexcept
+{
+    return kSparseSendASlotBase + bus * kSendUnits + unit;
+}
+
 constexpr int sparseSendSlot(int unit = 0) noexcept
 {
-    return kSparseSendSlotBase + unit;
+    return sparseSendASlot(unit);
 }
 
 constexpr int sparseMasterSlot(int unit = 0) noexcept

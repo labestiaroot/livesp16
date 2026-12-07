@@ -26,6 +26,27 @@ void destroyMotionSet(const void* p) noexcept
     engine::mod::destroyMotion(static_cast<const engine::mod::MotionSet*>(p));
 }
 
+constexpr ::fx::SlotKind slotKindOf(ChainTarget target) noexcept
+{
+    switch (target)
+    {
+    case ChainTarget::Track:
+    case ChainTarget::Rack: return ::fx::SlotKind::Insert;
+    case ChainTarget::Send: return ::fx::SlotKind::Send;
+    case ChainTarget::Master: return ::fx::SlotKind::Master;
+    }
+    return ::fx::SlotKind::Insert;
+}
+
+int resolvedSyncScene(int scene, const ChainAddress& addr) noexcept
+{
+    if (addr.target == ChainTarget::Rack)
+        return static_cast<int>(addr.busIndex) & (base::kRacks - 1);
+    if (addr.target == ChainTarget::Send || addr.target == ChainTarget::Master)
+        return (scene >= 0 && scene < base::kScenes) ? scene : 0;
+    return scene;
+}
+
 } // namespace
 
 EngineSync::EngineSync(engine::bridge::EngineBridge& bridge, const engine::fxbank::FxSlotBank& fx) noexcept
@@ -50,16 +71,17 @@ void EngineSync::sendParam(const model::Project& project, const edit::ParamChang
 bool EngineSync::syncFxSlot(const model::Project& project, int scene, const ChainAddress& addr)
 {
     const int globalSlot = toGlobalFxSlot(addr);
-    if (scene < 0 || scene >= base::kScenes || globalSlot < 0)
+    const int targetScene = resolvedSyncScene(scene, addr);
+    if (targetScene < 0 || targetScene >= base::kScenes || globalSlot < 0)
         return false;
-    const auto& modelSlot = chainSlotOf(project, scene, addr);
-    const auto kind = engine::fxbank::FxSlotBank::kindOf(globalSlot);
+    const auto& modelSlot = chainSlotOf(project, targetScene, addr);
+    const auto kind = slotKindOf(addr.target);
     const auto settings = engine::fxbank::settingsOf(modelSlot, kind, fx_.types(kind));
     bool ok = true;
-    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Type, static_cast<std::uint8_t>(scene),
+    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Type, static_cast<std::uint8_t>(targetScene),
                                               static_cast<std::uint8_t>(globalSlot), settings.type, 0, 0.0f}) &&
          ok;
-    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Bypass, static_cast<std::uint8_t>(scene),
+    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Bypass, static_cast<std::uint8_t>(targetScene),
                                               static_cast<std::uint8_t>(globalSlot), settings.type, 0,
                                               settings.bypass != 0 ? 1.0f : 0.0f}) &&
          ok;
@@ -67,20 +89,20 @@ bool EngineSync::syncFxSlot(const model::Project& project, int scene, const Chai
     {
         for (int k = 0; k < base::kKnobs; ++k)
             ok = bridge_.post(engine::bridge::FxMsg {
-                     engine::bridge::FxOp::Knob, static_cast<std::uint8_t>(scene),
+                     engine::bridge::FxOp::Knob, static_cast<std::uint8_t>(targetScene),
                      static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(k),
                      settings.params[k]}) &&
                  ok;
         for (int i = 0; i < engine::fxbank::kSlotOptions; ++i)
             if (((settings.optionMask >> i) & 1u) != 0)
                 ok = bridge_.post(engine::bridge::FxMsg {
-                         engine::bridge::FxOp::Option, static_cast<std::uint8_t>(scene),
+                         engine::bridge::FxOp::Option, static_cast<std::uint8_t>(targetScene),
                          static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(i),
                          static_cast<float>(settings.options[i])}) &&
                      ok;
         bridge_.prefetchFx(globalSlot, settings.type);
     }
-    ok = bridge_.setFxSidechain(scene, globalSlot, settings.sidechain) && ok;
+    ok = bridge_.setFxSidechain(targetScene, globalSlot, settings.sidechain) && ok;
     if (! ok)
         ++stats_.failed;
     return ok;
@@ -89,13 +111,30 @@ bool EngineSync::syncFxSlot(const model::Project& project, int scene, const Chai
 bool EngineSync::syncFxSidechain(const model::Project& project, int scene, const ChainAddress& addr)
 {
     const int globalSlot = toGlobalFxSlot(addr);
-    if (scene < 0 || scene >= base::kScenes || globalSlot < 0)
+    const int targetScene = resolvedSyncScene(scene, addr);
+    if (targetScene < 0 || targetScene >= base::kScenes || globalSlot < 0)
         return false;
-    const auto& modelSlot = chainSlotOf(project, scene, addr);
-    if (bridge_.setFxSidechain(scene, globalSlot, modelSlot.sidechain))
+    const auto& modelSlot = chainSlotOf(project, targetScene, addr);
+    if (bridge_.setFxSidechain(targetScene, globalSlot, modelSlot.sidechain))
         return true;
     ++stats_.failed;
     return false;
+}
+
+bool EngineSync::syncGlobalFx(const model::Project& project)
+{
+    const int scene = (project.settings.currentScene >= 0 && project.settings.currentScene < base::kScenes)
+                          ? project.settings.currentScene
+                          : 0;
+    bool ok = true;
+    for (int bus = 0; bus < base::kSendBuses; ++bus)
+        for (int u = 0; u < base::kSendChainMax; ++u)
+            ok = syncFxSlot(project, scene, {ChainTarget::Send, static_cast<std::uint8_t>(bus),
+                                             static_cast<std::uint8_t>(u)}) &&
+                 ok;
+    for (int u = 0; u < base::kMasterChainMax; ++u)
+        ok = syncFxSlot(project, scene, {ChainTarget::Master, 0, static_cast<std::uint8_t>(u)}) && ok;
+    return ok;
 }
 
 void EngineSync::sendAllParams(const model::Project& project)

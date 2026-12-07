@@ -177,7 +177,7 @@ TEST_CASE("mixer.solo: truth table of the MIX-003 / SCN-012 rule (OQ-11: either 
     }
 }
 
-TEST_CASE("mixer.send: pre-fader, post-mute tap; Send FX Off returns silence; the return is added after the master FX",
+TEST_CASE("mixer.send: pre-fader, post-mute tap; Send FX Off returns silence; Pre-Master return summing enters masterFx",
           "[mixer]")
 {
     mixertest::Rig rig;
@@ -190,15 +190,23 @@ TEST_CASE("mixer.send: pre-fader, post-mute tap; Send FX Off returns silence; th
     CHECK(rig.b->master.l[3] == 0.0f);                                   // Send FX Off: no return
     CHECK_FALSE(rig.m().sendReturnActive());
 
-    Scale sendFx {0.5f}, masterFx {0.0f};
+    // Pre-Master Return Summing (PR-MR-05): Send A + Send B returns sum into mainBus BEFORE masterFx.
+    Scale sendFx {0.5f}, masterKill {0.0f}, masterHalf {0.5f};
     rig.hooks.sendFx = &sendFx;
-    rig.hooks.masterFx = &masterFx; // kills the main bus: what is left on the master is the return alone
+    rig.hooks.masterFx = &masterKill; // kills mainBus AFTER Send return is summed -> master is silent
     rig.m().setStrip(0, 0, strip(100, 0, 127), 0);
     rig.m().prepare(44100.0, kN);
     rig.dc(1u);
     const float ret = dsp::GainLaw::gain(127) * 0.5f * 0.5f;
-    CHECK(rig.b->master.l[7] == ret);
     CHECK(rig.m().meters().peak[engine::mix::kMeterSend][0] == ret);
+    CHECK(rig.b->master.l[7] == 0.0f);
+
+    // Silence dry strip (volume=0) with pre-fader send=127, masterFx=0.5: Master FX processes the wet Send return!
+    rig.hooks.masterFx = &masterHalf;
+    rig.m().setStrip(0, 0, strip(0, 0, 127), 0);
+    rig.m().prepare(44100.0, kN);
+    rig.dc(1u);
+    CHECK(rig.b->master.l[7] == Catch::Approx(ret * 0.5f).margin(1e-6f));
 
     rig.m().setStrip(0, 0, strip(100, 0, 127, true), 0); // muted: feeds neither bus
     rig.m().prepare(44100.0, kN);
@@ -529,15 +537,17 @@ TEST_CASE("mixer.two_layer.rack_routing: legacy -1 unity, Tracks->RackBus->Send+
         CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.25f + 0.50f + 0.125f + 0.10f).margin(1e-6f));
         CHECK(rig.b->mainBus.r[0] == Catch::Approx(0.25f + 0.50f + 0.125f + 0.10f).margin(1e-6f));
 
-        // RackBus 2 at -inf (volume=0) with pre-fader send=127: main contribution 0, send tap active!
+        // RackBus 2 at -inf (volume=0) with pre-fader send=127: rack contribution 0, send tap active!
+        // Under Pre-Master Return Summing, return_ sums into mainBus before masterFx, so mainBus == master == return_.
         rig.m().setRackBus(0, 2, engine::mix::RackBusParams {0, 127, 0, false, false, 0}, 0);
         rig.m().prepare(44100.0, kN);
         rig.block(0b0011u, [](int t, int) { return t == 0 ? 0.25f : 0.50f; });
-        CHECK(rig.b->mainBus.l[0] == 0.0f);
-        CHECK(rig.b->mainBus.r[0] == 0.0f);
+        CHECK(rig.b->rackBus[2].l[0] == 0.0f);
+        CHECK(rig.b->rackBus[2].r[0] == 0.0f);
         const float expectedSend = 0.75f * dsp::GainLaw::gain(127) * 0.5f;
-        // Scale{0.5f} sendFx processes sendBus in place before writing return_.
+        // Scale{0.5f} sendFx processes sendBus in place before writing return_ into mainBus pre-master.
         CHECK(rig.b->sendBus.l[0] == Catch::Approx(expectedSend * 0.5f).margin(1e-5f));
+        CHECK(rig.b->mainBus.l[0] == Catch::Approx(expectedSend * 0.5f).margin(1e-5f));
         CHECK(rig.b->master.l[0] == Catch::Approx(expectedSend * 0.5f).margin(1e-5f));
 
         // RackBus 2 at +6 dB (volume=127, pan=-32, send=0).
@@ -700,8 +710,8 @@ TEST_CASE("mixer.two_layer.nan_containment: NaN and Inf injected in a Track keep
         CHECK(std::isfinite(rig.b->master.l[i]));
         CHECK(std::isfinite(rig.b->master.r[i]));
     }
-    // Clean tracks (Track 1 = 0.25 + Track 2 = 0.125) still pass through mainBus cleanly on non-NaN frames.
-    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.375f).margin(1e-5f));
+    // Clean tracks (Track 1 = 0.25 + Track 2 = 0.125) + finite Send A return summed pre-master into mainBus.
+    CHECK(rig.b->mainBus.l[0] == Catch::Approx(0.375f + rig.b->sendBus.l[0]).margin(1e-5f));
 }
 
 TEST_CASE("BUG2: Engine routes track in Rack s through scenes[s].bus",
@@ -772,4 +782,108 @@ TEST_CASE("BUG2: Engine routes track in Rack s through scenes[s].bus",
     sc2.bus.volume = 100;
     installScene2();
     CHECK(renderLinePeak(6) > 0.1f);
+}
+
+TEST_CASE("M-MR-10: Dual Global Send A/B, independent return volumes, Pre-Master nonlinear transform & -90 dBFS Send B idle-sleep",
+          "[mixer][multirack][m-mr-10]")
+{
+    struct NonlinearShaper final : engine::mix::BusInsert
+    {
+        int calls = 0;
+        void process(float* l, float* r) noexcept override
+        {
+            ++calls;
+            for (int i = 0; i < kN; ++i)
+            {
+                l[i] = l[i] * 0.5f + 0.25f * l[i] * l[i];
+                r[i] = r[i] * 0.5f + 0.25f * r[i] * r[i];
+            }
+        }
+    };
+
+    mixertest::Rig rig;
+    Scale sendAFx {0.5f}, sendBFx {0.25f};
+    NonlinearShaper masterShaper;
+    rig.hooks.sendFx = &sendAFx;
+    rig.hooks.sendBFx = &sendBFx;
+    rig.hooks.masterFx = &masterShaper;
+
+    // Track 0 (volume=0, sendA=127) -> Send A; Track 1 (volume=0, sendB=127) -> Send B;
+    // Track 2 (volume=100) -> RackBus 3 (volume=0, sendA=127, sendB=127).
+    auto s0 = strip(0, 0, 127);
+    auto s1 = strip(0, 0, 0);
+    s1.sendB = 127;
+    auto s2 = strip(100, 0, 0);
+    rig.m().setStrip(0, 0, s0, 0);
+    rig.m().setStrip(0, 1, s1, 0);
+    rig.m().setStrip(0, 2, s2, 0);
+    rig.m().setTrackRackBus(0, 2, 3);
+    engine::mix::RackBusParams rb3 {0, 127, 0, false, false, 0, 127};
+    rig.m().setRackBus(0, 3, rb3, 0);
+
+    // Independent Send A vs Send B return faders (GlobalParam::SendReturnVolume vs SendBReturnVolume).
+    rig.m().setGlobal(GlobalParam::SendReturnVolume, 100.0f);  // unity (1.0f)
+    rig.m().setGlobal(GlobalParam::SendBReturnVolume, 127.0f); // +6 dB (~1.995f)
+    rig.m().prepare(44100.0, kN);
+
+    rig.block(0b0111u, [](int t, int) {
+        if (t == 0)
+            return 0.4f;
+        if (t == 1)
+            return 0.2f;
+        return 0.2f;
+    });
+
+    const float gSend127 = dsp::GainLaw::gain(127) * 0.5f;
+    const float gRetA = dsp::GainLaw::gain(100);
+    const float gRetB = dsp::GainLaw::gain(127);
+    // Send A input = (0.4 + 0.2) * gSend127; wet * 0.5 * gRetA.
+    const float expRetA = (0.4f + 0.2f) * gSend127 * 0.5f * gRetA;
+    // Send B input = (0.2 + 0.2) * gSend127; wet * 0.25 * gRetB.
+    const float expRetB = (0.2f + 0.2f) * gSend127 * 0.25f * gRetB;
+    const float sumPreMaster = expRetA + expRetB;
+    const float expectedMaster = sumPreMaster * 0.5f + 0.25f * sumPreMaster * sumPreMaster;
+
+    CHECK(rig.m().sendReturnActive());
+    CHECK(rig.m().sendBReturnActive());
+    CHECK(rig.b->sendActive);
+    CHECK(rig.b->sendBActive);
+    CHECK(rig.b->master.l[0] == Catch::Approx(expectedMaster).margin(1e-5f));
+    // Prove it differs strictly from post-master summing (where nonlinear shaper wouldn't see wet tails).
+    CHECK(rig.b->master.l[0] != Catch::Approx(sumPreMaster).margin(1e-4f));
+
+    // Verify SendBReturnVolume clamping and getter.
+    rig.m().setGlobal(GlobalParam::SendBReturnVolume, 300.0f);
+    CHECK(rig.m().global(GlobalParam::SendBReturnVolume) == 127);
+
+    // -90 dBFS idle-sleep skip on Send B: silence all Send B feeds and verify Send B enters idle-sleep after holdout.
+    s1.sendB = 0;
+    rb3.sendB = 0;
+    rig.m().setStrip(0, 1, s1, 0);
+    rig.m().setRackBus(0, 3, rb3, 0);
+    rig.m().prepare(44100.0, kN);
+
+    struct CountingSendB final : engine::mix::BusInsert
+    {
+        int calls = 0;
+        void process(float*, float*) noexcept override { ++calls; }
+    } silentSendB;
+    rig.hooks.sendBFx = &silentSendB;
+
+    for (int b = 0; b < base::kIdleSleepHoldBlocks; ++b)
+        rig.block(0u, [](int, int) { return 0.0f; });
+    CHECK_FALSE(rig.m().sendBReturnActive());
+    CHECK_FALSE(rig.b->sendBActive);
+    const int callsAtSleep = silentSendB.calls;
+    rig.block(0u, [](int, int) { return 0.0f; });
+    CHECK(silentSendB.calls == callsAtSleep); // skipped cleanly while sleeping!
+
+    // Re-exciting Send B wakes it up immediately.
+    s1.sendB = 127;
+    rig.m().setStrip(0, 1, s1, 0);
+    rig.m().prepare(44100.0, kN);
+    rig.block(0b0010u, [](int, int) { return 0.25f; });
+    CHECK(rig.m().sendBReturnActive());
+    CHECK(rig.b->sendBActive);
+    CHECK(silentSendB.calls == callsAtSleep + 1);
 }

@@ -62,9 +62,11 @@ public:
     void installMotion(const model::Project& project, int scene);
     void installArrangement(const model::Project& project);
     void sendParam(const model::Project& project, const edit::ParamChange& change);
-    // Incremental 0..169 DeviceChain & SidechainSource synchronization via EngineBridge FxMsg.
+    // Incremental 0..173 DeviceChain & SidechainSource synchronization via EngineBridge FxMsg.
     bool syncFxSlot(const model::Project& project, int scene, const ChainAddress& addr);
     bool syncFxSidechain(const model::Project& project, int scene, const ChainAddress& addr);
+    // Syncs project-global Send A (160..163), Send B (164..167), and Master (168..173) regardless of currentScene().
+    bool syncGlobalFx(const model::Project& project);
 
     struct Stats
     {

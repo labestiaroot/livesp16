@@ -18,6 +18,7 @@ namespace model
 struct ProjectSettings // ProjectData
 {
     int masterVolume = 100, headphoneVolume = 100, sendTrackVolume = 100, monitorVolume = 100; // MONITOR LEVEL 100 (M p.33)
+    int sendBReturnVolume = 100; // Send B return volume: 0–127 (default 100 = 0 dB)
     AfsSettings afs {};
     bool softLimiter = false;
     bool playArrangement = false;
@@ -132,6 +133,8 @@ struct Project
     std::array<EffectSlot, base::kExtraSendSlots> extraSendFx {};
     std::array<EffectSlot, base::kExtraMasterSlots> extraMasterFx {};
     ProjectRouting routing {};
+    EffectSlot sendBFx {};
+    std::array<EffectSlot, base::kExtraSendSlots> extraSendBFx {};
     Unknown unknown {};
     friend bool operator== (const Project&, const Project&) = default;
 
@@ -148,6 +151,18 @@ struct Project
     {
         const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
         return idx == 0 ? sendFx : extraSendFx[static_cast<std::size_t>(idx - 1)];
+    }
+
+    static constexpr int sendBChainCount() noexcept { return base::kSendChainMax; }
+    EffectSlot& sendBChainSlot(int i) noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
+        return idx == 0 ? sendBFx : extraSendBFx[static_cast<std::size_t>(idx - 1)];
+    }
+    const EffectSlot& sendBChainSlot(int i) const noexcept
+    {
+        const int idx = i < 0 ? 0 : (i >= base::kSendChainMax ? base::kSendChainMax - 1 : i);
+        return idx == 0 ? sendBFx : extraSendBFx[static_cast<std::size_t>(idx - 1)];
     }
 
     static constexpr int masterChainCount() noexcept { return base::kMasterChainMax; }

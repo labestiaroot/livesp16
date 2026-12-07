@@ -69,6 +69,8 @@ struct RackSummary
     int colour = -1;
     int volume = 100;
     int pan = 0;
+    int sendA = 0;
+    int sendB = 0;
     bool mute = false, solo = false, hasContent = false;
     int assignedTrackCount = 0;
     int deviceCount = 0;
@@ -93,6 +95,9 @@ struct UiState
     FixedText<12> bpm{"120.0"}, quantize{"1/16"}, position{"001:01:01"};
     FixedText<20> cpu{};
     bool cpuHigh = false;
+    FixedText<96> notice {};
+    bool pendingNoticeToast = false;
+    bool dspBudgetWarned = false;
     std::string_view syncBadge{}; // empty = INTERNAL (hidden); "MIDI" / "LINK"
     bool syncLost = false;
     double midiInAtMs = -1e9, midiOutAtMs = -1e9;
@@ -144,10 +149,15 @@ struct UiState
         return (focusedScene >= 0 ? focusedScene : (scene - 1)) & (base::kScenes - 1);
     }
     // engine::ParamChange scope of a track parameter of the selected track in the active scene.
+    static constexpr std::uint16_t packTrackScope(int scene0, int track0) noexcept
+    {
+        return static_cast<std::uint16_t>(((scene0 & (base::kScenes - 1)) * base::kTracks) |
+                                          (track0 & (base::kTracks - 1)));
+    }
     std::uint16_t trackScope(int track1Based = 0) const noexcept
     {
         const int t = track1Based > 0 ? track1Based : selectedTrack;
-        return static_cast<std::uint16_t>(activeScene() << 4 | ((t - 1) & (base::kTracks - 1)));
+        return packTrackScope(activeScene(), t - 1);
     }
 };
 } // namespace gui

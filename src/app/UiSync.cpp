@@ -106,6 +106,12 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             if (fx.type != model::EffectType::Off && ! fx.bypass)
                 ++totalDevices;
         }
+        for (int u = 0; u < p.sendBChainCount(); ++u)
+        {
+            const auto& fx = p.sendBChainSlot(u);
+            if (fx.type != model::EffectType::Off && ! fx.bypass)
+                ++totalDevices;
+        }
         for (int u = 0; u < p.masterChainCount(); ++u)
         {
             const auto& fx = p.masterChainSlot(u);
@@ -123,6 +129,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             rack.colour = rb.colour >= 0 ? rb.colour : scRef.colour;
             rack.volume = std::clamp(rb.volume, 0, 127);
             rack.pan = std::clamp(rb.pan, -64, 64);
+            rack.sendA = std::clamp(rb.sendA, 0, 127);
+            rack.sendB = std::clamp(rb.sendB, 0, 127);
             rack.mute = rb.mute;
             rack.solo = rb.solo;
             int assigned = 0;
@@ -209,6 +217,29 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         st.position.format("%03lld:%02lld:%02lld", steps / 16 + 1, steps / 4 % 4 + 1, steps % 4 + 1); // lint-ok: 4/4
     }
     st.masterGain = dsp::GainLaw::gain(p.settings.masterVolume);
+
+    constexpr float kDspBudgetWarnThreshold = 0.85f;
+    constexpr float kDspBudgetClearThreshold = 0.70f;
+    constexpr std::string_view kDspBudgetNotice = "DSP budget >= 85% \xE2\x80\x94 voice/FX governor active";
+    if (feed != nullptr && std::isfinite(feed->dspLoad) && feed->dspLoad >= kDspBudgetWarnThreshold)
+    {
+        if (! st.dspBudgetWarned)
+        {
+            st.dspBudgetWarned = true;
+            st.notice.set(kDspBudgetNotice);
+            st.pendingNoticeToast = true;
+        }
+    }
+    else if (feed == nullptr ||
+             (! feed->dspHigh && (! std::isfinite(feed->dspLoad) || feed->dspLoad < kDspBudgetClearThreshold)))
+    {
+        if (st.dspBudgetWarned)
+        {
+            st.dspBudgetWarned = false;
+            if (st.notice.view() == kDspBudgetNotice)
+                st.notice.set({});
+        }
+    }
 }
 
 void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
@@ -222,6 +253,8 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
         m.sendPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks][c];
         m.masterPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 1][c];
     }
+    if (feed.fx.meteredSlot >= 164 && feed.fx.meteredSlot < 168)
+        m.sendBPeak = {feed.fx.outPeak, feed.fx.outPeak};
     for (int r = 0; r < base::kRacks; ++r)
     {
         const auto ri = static_cast<std::size_t>(r);

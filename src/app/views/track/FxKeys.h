@@ -42,6 +42,9 @@ public:
     // is on); "" when there is none. Views into this layer's table (stable).
     std::string_view knobKey(int slot, const fx::EffectDescriptor&, std::string_view param, bool sync) const;
     std::string_view optionKey(int slot, std::string_view option) const;
+    std::string_view knobKey(const domain::ChainAddress& addr, const fx::EffectDescriptor&, std::string_view param,
+                             bool sync) const;
+    std::string_view optionKey(const domain::ChainAddress& addr, std::string_view option) const;
     float defaultOf(std::string_view key) const;
     // The knob key of internal index k (FX-060) of `effect` in slot `slot` (its .div form while SYNC); "" = none.
     std::string_view keyOfKnob(int slot, std::string_view effect, int k, bool sync) const;
@@ -52,12 +55,16 @@ public:
     void fillSlotPages(domain::ChainTarget target, int unitIndex, const fx::EffectDescriptor& d, bool sync,
                        std::array<std::string_view, base::kKnobs>& p1,
                        std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const;
+    void fillSlotPages(domain::ChainTarget target, int busIndex, int unitIndex, const fx::EffectDescriptor& d,
+                       bool sync, std::array<std::string_view, base::kKnobs>& p1,
+                       std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const;
 
     struct Entry
     {
         gui::ColumnSpec spec;
         int slot = -1;
         domain::ChainTarget target = domain::ChainTarget::Track;
+        int busIndex = 0;
         int unitIndex = 0;
         std::uint8_t bit = 0;
         std::string_view effect;

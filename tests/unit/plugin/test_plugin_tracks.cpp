@@ -87,7 +87,8 @@ std::vector<std::byte> stateWithGain(DsoRegistry& reg, double gain)
 }
 } // namespace
 
-TEST_CASE("plugin tracks: only the current and queued scenes are live; switches ring out", "[plugin][engine][scene]")
+TEST_CASE("plugin tracks: populated racks 0..15 stay live across focus switches; unmount rings out and retires",
+          "[plugin][engine][scene]")
 {
     DsoRegistry reg;
     EngineRig rig;
@@ -106,61 +107,45 @@ TEST_CASE("plugin tracks: only the current and queued scenes are live; switches 
         REQUIRE(tracks.mount(5, kTrack, synth, "test.synth.clap", stateWithGain(reg, 0.5)));
         CHECK_FALSE(tracks.mount(6, kTrack, synth, "no.such.plugin"));
         CHECK_FALSE(tracks.mounted(6, kTrack));
-        CHECK(tracks.live(0, kTrack)); // the current scene
-        CHECK_FALSE(tracks.live(1, kTrack));
+        // Multi-Rack v5: every populated rack (0, 1, 5) is live immediately without 2-scene-window gating.
+        CHECK(tracks.live(0, kTrack));
+        CHECK(tracks.live(1, kTrack));
+        CHECK(tracks.live(5, kTrack));
+        CHECK(tracks.liveCount() == 3);
         tracks.setScenes(0, 1);
-        CHECK(tracks.live(1, kTrack)); // queued: ready before the switch
-        CHECK_FALSE(tracks.live(5, kTrack));
-        CHECK(tracks.mounted(5, kTrack));
+        CHECK(tracks.live(0, kTrack));
+        CHECK(tracks.live(1, kTrack));
+        CHECK(tracks.live(5, kTrack));
         rig.block();
         CHECK(rig.e->instrument(0, kTrack) == tracks.node(0, kTrack));
         CHECK(rig.e->instrument(1, kTrack) == tracks.node(1, kTrack));
+        CHECK(rig.e->instrument(5, kTrack) == tracks.node(5, kTrack));
 
         rig.note(127);
         rig.block();
         CHECK(rig.block() == Catch::Approx(0.5f));
 
-        // Switch to scene 1; scene 0 leaves the window and rings out (the note was released by the switch).
+        // Switch focus to scene 1; scene 0 stays live and continues sounding concurrently.
         rig.switchTo(1);
         tracks.setScenes(1, 5);
-        CHECK(tracks.busy());
-        CHECK(tracks.live(5, kTrack));
-        std::uint32_t now = 0;
-        int frames = 0;
-        while (tracks.busy() && frames < 200)
-        {
-            rig.block();
-            tracks.idle(now += 10);
-            ++frames;
-        }
         CHECK_FALSE(tracks.busy());
-        CHECK(frames < 20); // released and asleep well before kTailWaitMs
-        CHECK_FALSE(tracks.live(0, kTrack));
-        CHECK(tracks.mounted(0, kTrack));
-        auto st0 = tracks.state(0, kTrack);
-        REQUIRE(st0);
-        CHECK_FALSE(st0.value().empty());
-        for (int k = 0; k < 4; ++k)
-            rig.block();
-        tracks.idle(now += 10);
-        CHECK(rig.e->instrument(0, kTrack) == nullptr);
+        CHECK(tracks.live(0, kTrack));
+        CHECK(tracks.live(1, kTrack));
+        CHECK(tracks.live(5, kTrack));
+        CHECK(rig.e->instrument(0, kTrack) == tracks.node(0, kTrack));
 
-        // Scene 5's stored state came back with its instance: half the level.
+        // Switch to scene 5: scene 5's stored state is active (0.25f) summing concurrently with scene 0 (0.5f) = 0.75f.
         rig.switchTo(5);
         tracks.setScenes(5, -1);
         rig.note(127);
         rig.block();
-        CHECK(rig.block() == Catch::Approx(0.25f));
-        for (int k = 0; k < 40 && tracks.busy(); ++k)
-        {
-            rig.block();
-            tracks.idle(now += 10);
-        }
-        CHECK_FALSE(tracks.busy()); // scene 1 never played: the switch's all-notes-off did not wake it
-        CHECK_FALSE(tracks.live(1, kTrack));
+        CHECK(rig.block() == Catch::Approx(0.75f));
 
-        // Unmount the playing scene's plug-in: it is detached (fades out), uninstalled, gone.
+        // Unmount scene 0 and scene 5: both are detached, uninstalled, and silenced.
+        std::uint32_t now = 0;
+        tracks.unmount(0, kTrack);
         tracks.unmount(5, kTrack);
+        CHECK_FALSE(tracks.mounted(0, kTrack));
         CHECK_FALSE(tracks.mounted(5, kTrack));
         for (int k = 0; k < 8 && tracks.busy(); ++k)
         {
@@ -171,37 +156,28 @@ TEST_CASE("plugin tracks: only the current and queued scenes are live; switches 
         for (int k = 0; k < 4; ++k)
             rig.block();
         tracks.idle(now += 10);
+        CHECK(rig.e->instrument(0, kTrack) == nullptr);
         CHECK(rig.e->instrument(5, kTrack) == nullptr);
         CHECK(rig.block() == 0.0f);
 
-        // Scene 0 again: its saved state is restored into a new instance.
-        tracks.setScenes(0, -1);
+        // Re-mount scene 0 and verify replace() executes atomic Detaching -> stepDown() and keeps the fresh instance live.
+        REQUIRE(tracks.mount(0, kTrack, synth, "test.synth.clap"));
         CHECK(tracks.live(0, kTrack));
         rig.switchTo(0);
-
-        // Leaving and coming back before the voices rang out keeps the same instance.
         rig.note(127);
         rig.block();
-        auto* kept = tracks.node(0, kTrack);
-        tracks.setScenes(1, -1); // (the engine stays on scene 0: the note keeps it processing)
-        rig.block();
-        tracks.idle(now += 10);
-        CHECK(tracks.busy());
-        tracks.setScenes(0, -1);
-        // Scene 0 immediately reclaims `kept` in Phase::Live and keeps sounding; under Multi-Rack, Scene 1 was
-        // activated/processed on the audio thread at line 187 (`processingNow() == true`) so it rings out/detaches
-        // over `idle()` ticks before `tracks.busy()` returns false.
-        CHECK(tracks.node(0, kTrack) == kept);
-        CHECK(tracks.live(0, kTrack));
-        CHECK(rig.block() > 0.0f);
-        for (int k = 0; k < 250 && tracks.busy(); ++k)
+        auto* beforeReplace = tracks.node(0, kTrack);
+        auto fresh = Instance::create(reg, synth, "test.synth.clap", Role::Instrument);
+        REQUIRE(fresh);
+        REQUIRE(tracks.replace(0, kTrack, std::move(fresh.value()), stateWithGain(reg, 0.5), {}, {}));
+        for (int k = 0; k < 40 && tracks.busy(); ++k)
         {
             rig.block();
             tracks.idle(now += 10);
         }
         CHECK_FALSE(tracks.busy());
-        CHECK(tracks.node(0, kTrack) == kept);
         CHECK(tracks.live(0, kTrack));
+        CHECK(tracks.node(0, kTrack) != beforeReplace);
     }
     for (int k = 0; k < 4; ++k)
         rig.block();
@@ -236,15 +212,16 @@ TEST_CASE("plugin tracks: an instrument the engine dropped from its fades plays 
             REQUIRE_FALSE(node->instance().processingNow());
         };
 
-        SECTION("its slot leaving the window comes back before it was taken down")
+        SECTION("idle() re-attaches a live slot dropped from engine fades")
         {
             rig.switchTo(1);
-            tracks.setScenes(1, -1); // ringing out
-            REQUIRE(tracks.busy());
+            tracks.setScenes(1, -1);
+            CHECK(tracks.live(0, kTrack));
+            CHECK_FALSE(tracks.busy());
             dropped();
-            tracks.setScenes(0, -1); // back before the next UI frame took it down
+            tracks.idle(10); // idle() re-attaches Live slots
         }
-        SECTION("its slot stays live as the queued scene")
+        SECTION("its slot stays live across queued switch")
         {
             rig.switchTo(1);
             tracks.setScenes(1, 0);
@@ -447,11 +424,12 @@ TEST_CASE("plugin tracks: a plug-in that will not start is tried once, stays in 
         }
         CHECK(fx.activates.load() == before + 1);
 
-        // Its scene leaves the window and comes back: tried again, and this time it starts.
+        // Scene switches keep failed state without retrying; remounting retries and succeeds.
         fx.refuseActivate = false;
         tracks.setScenes(1, -1);
+        CHECK(tracks.failed(0, kTrack));
+        REQUIRE(tracks.mount(0, kTrack, synth, "test.synth.clap"));
         CHECK_FALSE(tracks.failed(0, kTrack));
-        tracks.setScenes(0, -1);
         CHECK(tracks.live(0, kTrack));
         CHECK(fx.activates.load() == before + 2);
     }

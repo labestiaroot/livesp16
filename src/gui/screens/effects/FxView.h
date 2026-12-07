@@ -32,6 +32,7 @@ enum class FxSlot : std::uint8_t
 struct FxPresetsView
 {
     std::array<PresetSource*, 4> slots{};
+    PresetSource* sendB = nullptr;
 };
 
 // Knob-strip tab and SELECT FX title note of a slot (screens/effects.md "Knob strip").
@@ -100,9 +101,30 @@ struct FxSlotView
 
 struct FxSlotsView
 {
-    std::array<FxSlotView, 4> slots{}; // by FxSlot
+    std::array<FxSlotView, 4> slots{}; // by FxSlot (Fx1, Fx2, SendA, Master)
+    FxSlotView sendB {};               // Send B unit 0 (global slot 164)
+    int busPage = 0;                   // 0 = Send A, 1 = Master, 2 = Send B
     FxMode mode = FxMode::Both;        // the current scene's FX mode (the bus page)
     std::uint32_t changes = 0;         // bumps on every change (strips rebind)
+};
+
+// Active DeviceChain slot view ("fx.deviceSlot") across all 5 scopes:
+// Track (0..95), Rack Bus (96..159), Send A (160..163), Send B (164..167), Master (168..173).
+struct DeviceSlotView
+{
+    int scope = 0; // DeviceScope (0=Master, 1=Scene/Rack, 2=Track, 3=SendA, 4=SendB)
+    int rack = 0;  // 0..15
+    int bus = 0;   // 0..15 (track, rack, or send bus 0..1)
+    int unit = 0;  // 0..5 (or 0..3)
+    int capacity = base::kTrackChainMax;
+    int globalSlot = 0; // 0..173
+    FxMode mode = FxMode::Both;
+    bool activeInMode = true;
+    int sidechainKind = 0;  // model::BusKind (0=None, 1=Track, 2=Rack, 3=Send, 4=Master)
+    int sidechainIndex = 0; // 0..15
+    int sidechainRack = -1; // -1=host rack, 0..15=cross-rack
+    FxSlotView slot {};
+    std::uint32_t changes = 0;
 };
 
 // View "fx.live": the live telemetry of the slot the panel metered with command `fx.meter` (UID-834; the engine

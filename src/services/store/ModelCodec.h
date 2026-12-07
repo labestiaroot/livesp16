@@ -376,6 +376,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         report.warn("settings.swing", "out of range (clamped to 0..75)");
         s.swing = std::clamp(s.swing, 0, 75);
     }
+    if (s.sendBReturnVolume < 0 || s.sendBReturnVolume > 127)
+    {
+        report.warn("settings.sendBReturnVolume", "out of range (clamped)");
+        s.sendBReturnVolume = std::clamp(s.sendBReturnVolume, 0, 127);
+    }
     if (s.currentScene < 0 || s.currentScene >= base::kScenes)
     {
         report.warn("settings.currentScene", "out of range (clamped)");
@@ -415,6 +420,16 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         {
             sc = clampedSc;
             report.warn("sendChain[" + std::to_string(u) + "].sidechain", "clamped");
+        }
+    }
+    for (int u = 0; u < model::Project::sendBChainCount(); ++u)
+    {
+        auto& sc = project.sendBChainSlot(u).sidechain;
+        const auto clampedSc = sc.clamped();
+        if (! (sc == clampedSc))
+        {
+            sc = clampedSc;
+            report.warn("sendBChain[" + std::to_string(u) + "].sidechain", "clamped");
         }
     }
     for (int u = 0; u < model::Project::masterChainCount(); ++u)
@@ -492,6 +507,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
             {
                 report.warn(trackPath + ".pan", "out of range (clamped)");
                 track.pan = std::clamp(track.pan, -64, 64);
+            }
+            if (track.send.amountB < 0 || track.send.amountB > 127)
+            {
+                report.warn(trackPath + ".send.amountB", "out of range (clamped)");
+                track.send.amountB = std::clamp(track.send.amountB, 0, 127);
             }
             for (int u = 0; u < model::Track::chainSlotCount(); ++u)
             {

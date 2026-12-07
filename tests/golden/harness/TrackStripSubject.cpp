@@ -6,7 +6,7 @@
 // Parameters: {"tracks": [{"fader", "pan", "send", "main_on"}], "events": [{"block", "track", "offset"?, "fader"|"pan"|
 // "send"|"main_on"} | {"block", "offset"?, "master"|"return"}], "bus"?: {"master", "return", "send_fx": "off"|"half",
 // "master_fx": "none"|"swap"}}. Inputs t<k>.L/R; outputs main.L, main.R, send.L, send.R (the bus sums after the
-// strips), and master.L, master.R with a bus (main → Master FX → + send return → master fader; trim at 0 dB, no aux,
+// strips), and master.L, master.R with a bus ((main + send return) -> Master FX -> master fader; trim at 0 dB, no aux,
 // limiter off). Events are applied before their block, as the engine's FIFO drain does, with their frame offsets.
 #include "Subject.h"
 

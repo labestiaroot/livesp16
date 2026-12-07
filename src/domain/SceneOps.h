@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -56,13 +57,15 @@ public:
     bool copySteps(const model::Project&, int scene, int pattern, int track, int first, int count);
     bool copyTrack(const model::Project&, int scene, int track, bool withSequence);
 
-    std::unique_ptr<edit::Command> pasteScene(const model::Project&, int scene) const;
+    std::unique_ptr<edit::Command> pasteScene(const model::Project&, int scene,
+                                              std::string* warningOut = nullptr) const;
     std::unique_ptr<edit::Command> pastePattern(const model::Project&, int scene, int pattern) const;
     // Source step first + i goes to `first` + i, wrapping at the target's length when the copied span fits in it
     // (EDT-005), else kept at that matrix position (mod 64, EDT-006). `track` −1 = the copied tracks as they were; a
     // single-track clip pastes onto `track` (any track when −1: its own).
     std::unique_ptr<edit::Command> pasteSteps(const model::Project&, int scene, int pattern, int track, int first) const;
-    std::unique_ptr<edit::Command> pasteTrack(const model::Project&, int scene, int track, bool withSequence) const;
+    std::unique_ptr<edit::Command> pasteTrack(const model::Project&, int scene, int track, bool withSequence,
+                                              std::string* warningOut = nullptr) const;
 
 private:
     Kind kind_ = Kind::None;
@@ -91,10 +94,12 @@ bool sanitizeTrackSidechains(model::Scene& scene, int trackIndex) noexcept;
 
 // Atomic 1-step undo/redo direct copy factories (skipping `srcScene` in `dstSceneMask`).
 std::unique_ptr<edit::Command> copyTrackTo(const model::Project&, int srcScene, int srcTrack, int dstScene, int dstTrack,
-                                           bool withSequence);
+                                           bool withSequence, std::string* warningOut = nullptr);
 std::unique_ptr<edit::Command> copyTrackToScenes(const model::Project&, int srcScene, int srcTrack,
-                                                 std::uint16_t dstSceneMask, bool withSequence);
-std::unique_ptr<edit::Command> copySceneTo(const model::Project&, int srcScene, int dstScene);
+                                                 std::uint16_t dstSceneMask, bool withSequence,
+                                                 std::string* warningOut = nullptr);
+std::unique_ptr<edit::Command> copySceneTo(const model::Project&, int srcScene, int dstScene,
+                                           std::string* warningOut = nullptr);
 
 std::unique_ptr<edit::Command> swapScenes(const model::Project&, int a, int b);
 std::unique_ptr<edit::Command> swapPatterns(const model::Project&, int sceneA, int patternA, int sceneB, int patternB);

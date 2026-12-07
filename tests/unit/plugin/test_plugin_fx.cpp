@@ -204,7 +204,8 @@ TEST_CASE("plugin fx: a CLAP effect in FX1, FX2 and MASTER, with MIX and BYPASS"
     rig.bridge->collect();
 }
 
-TEST_CASE("plugin fx: the scene window; a state edit is autosaved and restored", "[plugin][fx][engine][state]")
+TEST_CASE("plugin fx: Multi-Rack concurrent slots & shared global Master; state edit is autosaved and restored",
+          "[plugin][fx][engine][state]")
 {
     namespace fs = std::filesystem;
     const std::string dir = base::os::tempDirectory() + "/clap-fx-" + std::to_string(base::os::processId());
@@ -215,26 +216,29 @@ TEST_CASE("plugin fx: the scene window; a state edit is autosaved and restored",
     const std::string lib = plugintest::effectFixture();
     PluginTracks tracks(reg, *rig.bridge, 44100.0);
     PluginFxSlots slots(reg, *rig.bridge, 44100.0);
+    slots.setGlobalSlotsShared(true);
     REQUIRE(tracks.mount(0, kTrack, lib, "test.instrument"));
     REQUIRE(tracks.mount(1, kTrack, lib, "test.instrument"));
-    tracks.setScenes(0, 1); // both instruments play throughout
+    tracks.setScenes(0, 1); // both racks live concurrently
     rig.setPlugin(0, kMaster);
     rig.setPlugin(1, kMaster);
     rig.install(0);
     rig.install(1);
     REQUIRE(slots.mount(0, kMaster, lib, "test.stereo"));
-    REQUIRE(slots.mount(1, kMaster, lib, "test.stereo"));
-    CHECK_FALSE(slots.mount(2, kMaster, lib, "test.instrument")); // not an audio effect
-    CHECK_FALSE(slots.mounted(2, kMaster));
+    // Under setGlobalSlotsShared(true), scene 1 resolves to canonical global scene 0 without duplicating.
     CHECK(slots.live(0, kMaster));
-    CHECK_FALSE(slots.live(1, kMaster));
+    CHECK(slots.live(1, kMaster));
+    CHECK(slots.node(1, kMaster) == slots.node(0, kMaster));
+    CHECK(slots.liveCount() == 1);
+    CHECK_FALSE(slots.mount(2, kMaster, lib, "test.instrument")); // not an audio effect
+    CHECK_FALSE(slots.mounted(2, kFx1));
+    CHECK(slots.node(2, kMaster) == slots.node(0, kMaster));
     REQUIRE(slots.controls(0, kMaster) != nullptr); // the encoders' pages of a live slot
-    CHECK(slots.controls(1, kMaster) == nullptr);
     rig.note();
     const float wet = rig.settled();
     REQUIRE(wet > 0.01f);
 
-    // An edit of scene 1's plug-in: autosaved once.
+    // An edit of the global Master plug-in: autosaved once.
     CHECK(slots.saveDirty(store).value() == 0);
     REQUIRE(slots.node(0, kMaster)->instance().setValue(kGain, 50.0)); // ×0.5
     CHECK(rig.settled() == Catch::Approx(2.0f * wet));
@@ -242,34 +246,23 @@ TEST_CASE("plugin fx: the scene window; a state edit is autosaved and restored",
     const auto saved = slots.ref(0, kMaster)->stateFile;
     CHECK(saved.rfind("sha256:", 0) == 0);
     CHECK(slots.saveDirty(store).value() == 0);
-    REQUIRE(slots.node(0, kMaster)->instance().setValue(kGain, 75.0)); // not autosaved before it is taken down
+    REQUIRE(slots.node(0, kMaster)->instance().setValue(kGain, 75.0)); // queued/unsaved edit
     CHECK(rig.settled() == Catch::Approx(3.0f * wet));
 
-    // Scene 2 queued: its slot comes up before the switch; scene 1 leaves the window after it.
+    // Focus switch across scenes preserves global Master live without clobbering or generation bump!
     slots.setScenes(0, 1);
-    CHECK(slots.live(1, kMaster));
     const auto gen0 = slots.generation(0, kMaster);
     rig.switchTo(1);
     slots.setScenes(1, -1);
-    CHECK_FALSE(slots.live(0, kMaster));
-    CHECK(slots.mounted(0, kMaster));
-    CHECK(slots.generation(0, kMaster) != gen0); // the GUI's handles went with it
-    CHECK(slots.controls(0, kMaster) == nullptr);
+    CHECK(slots.live(0, kMaster));
+    CHECK(slots.generation(0, kMaster) == gen0);
+    CHECK(slots.controls(0, kMaster) != nullptr);
     CHECK_FALSE(slots.busy());
-    // Under concurrent Multi-Rack (`ADR-TWL-05`), scene 0 and scene 1 both stay live (`tracks.setScenes(0, 1)`)
-    // and sum in `mainBus`: scene 0 (dry/unslotted here) + scene 1 (`wet`) = `2.0f * wet`.
-    rig.note();
-    CHECK(rig.settled() == Catch::Approx(2.0f * wet));
-
-    CHECK(slots.saveDirty(store).value() == 1); // the state taken when it went down
-    CHECK(slots.ref(0, kMaster)->stateFile != saved);
-
-    // Back: a new instance with the edited state (×0.75 = 3×wet summed across both active Racks -> `6.0f * wet`).
-    slots.setScenes(1, 0);
-    rig.switchTo(0);
-    slots.setScenes(0, -1);
+    // Concurrent Multi-Rack: scene 0 + scene 1 both sound through the single shared global Master (×0.75 = 6.0f * wet).
     rig.note();
     CHECK(rig.settled() == Catch::Approx(6.0f * wet));
+
+    // Explicitly replacing with a fresh instance using the saved state restores ×0.50 (4.0f * wet).
     auto st = slots.state(0, kMaster);
     REQUIRE(st);
     CHECK(st.value().size() == 1);
@@ -309,17 +302,20 @@ TEST_CASE("plugin fx: processing starts and stops on the audio thread", "[plugin
         rig->bridge->collect();
         CHECK(rig->e->fxPlugin(0, kFx1) == nullptr);
     }
-    SECTION("its scene switched away, then taken down")
+    SECTION("its scene switched away stays live; explicit unmount takes it down")
     {
         auto* node = slots->node(0, kFx1);
         REQUIRE(node != nullptr);
         REQUIRE(node->instance().processingNow());
         node->retain();
-        // Multi-Rack v5: switching UI/engine focus to Scene 1 leaves Scene 0's FX running until slots->setScenes() tears it down.
+        // Multi-Rack v5: switching UI/engine focus to Scene 1 leaves Scene 0's FX live and processing!
         rig->switchTo(1);
+        slots->setScenes(1, -1);
+        CHECK(slots->live(0, kFx1));
         CHECK(node->instance().processingNow());
         CHECK(probe.stops() == 0);
-        slots->setScenes(1, -1);
+
+        slots->unmount(0, kFx1);
         CHECK_FALSE(slots->live(0, kFx1));
         for (int k = 0; k < 4; ++k)
             rig->block();
@@ -417,11 +413,13 @@ TEST_CASE("plugin fx: saves keep the knob turns still queued for the audio threa
     Rig rig; // nothing renders below unless the test runs blocks: the turns stay queued
     const std::string lib = plugintest::effectFixture();
     PluginFxSlots slots(reg, *rig.bridge, 44100.0);
+    slots.setGlobalSlotsShared(true);
     rig.setPlugin(0, kMaster);
-    rig.setPlugin(1, kMaster);
+    rig.setPlugin(1, kFx1);
     rig.install(0);
+    rig.install(1);
     REQUIRE(slots.mount(0, kMaster, lib, "test.stereo"));
-    REQUIRE(slots.mount(1, kMaster, lib, "test.stereo"));
+    REQUIRE(slots.mount(1, kFx1, lib, "test.stereo"));
     auto& inst = slots.node(0, kMaster)->instance();
 
     // An autosave right after a turn: written without it, and still dirty so the next one has it.
@@ -438,22 +436,22 @@ TEST_CASE("plugin fx: saves keep the knob turns still queued for the audio threa
     CHECK_FALSE(inst.stateDirty());
     CHECK(slots.saveDirty(store).value() == 0);
 
-    // A turn, then the scene leaves the window before any block: the state it keeps has the turn.
+    // A turn while queued, saved settled by state() before any block runs; focus switch keeps it live.
     REQUIRE(slots.node(0, kMaster)->instance().setValue(kGain, 70.0));
     slots.setScenes(1, -1);
-    CHECK_FALSE(slots.live(0, kMaster));
+    CHECK(slots.live(0, kMaster));
     auto kept = slots.state(0, kMaster);
     REQUIRE(kept);
     REQUIRE(kept.value().size() == 1);
     CHECK(static_cast<int>(kept.value()[0]) == 70);
-    // A live slot's state() is settled too.
-    REQUIRE(slots.node(1, kMaster)->instance().setValue(kGain, 40.0));
-    auto now = slots.state(1, kMaster);
+    // Another live slot's state() is settled too.
+    REQUIRE(slots.node(1, kFx1)->instance().setValue(kGain, 40.0));
+    auto now = slots.state(1, kFx1);
     REQUIRE(now);
     CHECK(static_cast<int>(now.value()[0]) == 40);
     // An unmount keeps nothing of the slot.
-    slots.unmount(1, kMaster);
-    CHECK_FALSE(slots.mounted(1, kMaster));
+    slots.unmount(1, kFx1);
+    CHECK_FALSE(slots.mounted(1, kFx1));
     slots.idle(0);
     rig.bridge->collect();
     fs::remove_all(dir);

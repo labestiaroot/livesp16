@@ -92,9 +92,10 @@ public:
     std::size_t collect();
     // D7: an instance of `type` for FX `slot` unless the slot holds one or one is on its way. False = not sent.
     bool prefetchFx(int slot, int type);
+    bool prefetchFxPhysical(int physSlot, int type);
     // D7: prefetchFx for every slot of a scene's FX (before its install or a switch to it). Returns the number sent.
     int prefetchFxScene(const fxbank::FxSlotState& scene);
-    // D7: posts the instances the slots wait for. Returns the number posted (collect() calls it).
+    // D7: posts the instances the slots wait for across all 462 physical slots. Returns the number posted.
     int serviceFx();
 
     // ---- any thread ----
@@ -131,15 +132,27 @@ private:
     bool swapHeld(Held& slot, const InstallMsg& m) noexcept; // retires the old object; false = retire queue full
     static void freeMsg(const EngineMsg& m) noexcept;        // an install that never reached the engine
 
+    struct SeqMsg
+    {
+        EngineMsg msg {};
+        std::uint64_t seq = 0;
+    };
+    struct SeqNote
+    {
+        notes::LiveNote note {};
+        std::uint64_t seq = 0;
+    };
+
     Engine& engine_;
-    base::rt::SpscQueue<EngineMsg, kMsgCapacity> msgs_;
-    base::rt::MpscQueue<notes::LiveNote, kNoteCapacity> notes_;
+    base::rt::SpscQueue<SeqMsg, kMsgCapacity> msgs_;
+    base::rt::MpscQueue<SeqNote, kNoteCapacity> notes_;
     base::rt::RetireQueue<kRetireCapacity> retired_;
+    std::atomic<std::uint64_t> postSeq_ {0};
 
     // Audio-thread side.
-    EngineMsg pending_ {};
+    SeqMsg pending_ {};
     bool hasPending_ = false;
-    notes::LiveNote pendingNote_ {};
+    SeqNote pendingNote_ {};
     bool hasPendingNote_ = false;
     std::array<std::array<Held, base::kPatterns>, base::kScenes> patterns_ {};
     std::array<std::array<Held, base::kPatterns>, base::kScenes> motion_ {};
@@ -156,11 +169,13 @@ private:
         std::uint64_t seq = 0;
     };
     static constexpr std::uint64_t kFxResendBlocks = 2048; // ≈ 3 s: a lost instance (queue full) is sent again
-    std::array<FxSent, fxbank::kFxSlots> fxSent_ {};
-    std::array<std::uint64_t, fxbank::kFxSlots> fxSentCount_ {};
-    std::array<std::atomic<std::uint64_t>, fxbank::kFxSlots> fxHandled_ {};
-    bool sendFx(int slot, int type);
-    void refreshFxSent(int slot, std::uint64_t presentMask, int missing) noexcept;
+    std::array<FxSent, fxbank::kSparseFxSlots> fxSent_ {};
+    std::array<std::uint64_t, fxbank::kSparseFxSlots> fxSentCount_ {};
+    std::array<std::atomic<std::uint64_t>, fxbank::kSparseFxSlots> fxHandled_ {};
+    std::array<std::int8_t, base::kRacks * fxbank::kInsertSlots> unallocTrackSent_ {};
+    bool sendFxPhysical(int physSlot, int type);
+    bool prefetchFxForRack(int rack, int slot, int type);
+    void refreshFxSent(int physSlot, std::uint64_t presentMask, int missing) noexcept;
 
     std::atomic<std::uint64_t> block_ {0}, switchSeq_ {0};
     std::atomic<std::uint64_t> dropped_ {0}, applied_ {0}, deferred_ {0}, ignored_ {0};

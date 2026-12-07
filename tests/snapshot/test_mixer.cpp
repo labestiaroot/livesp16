@@ -3,7 +3,9 @@
 
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
+#include "gui/screens/effects/FxView.h"
 #include "gui/screens/mixer/GainDb.h"
+#include "gui/screens/mixer/MixerView.h"
 #include "gui/widgets/ChannelStrip.h"
 #include "gui/widgets/Meter.h"
 
@@ -147,4 +149,79 @@ TEST_CASE("snapshot.mixer.busFx: the MASTER/SEND FX page", "[snapshot]")
     const auto d = fx.against("mixer_busFx");
     INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
     CHECK(d.sameBelowContextBar());
+}
+
+TEST_CASE("snapshot.mixer: Send B chips, SND B strip, SNB row & EffectScreens SEND B FX render deterministically",
+          "[snapshot][sendb]")
+{
+    snapshot::ShellFixture fx;
+    gui::screens::MixerView mv;
+    mv.sendFx = "DELAY";
+    mv.sendBFx = "CHORUS";
+    mv.masterFx = "DIST";
+    mv.sendADevices = 1;
+    mv.sendBDevices = 1;
+    mv.masterDevices = 1;
+    mv.busPage = 2;
+    fx.views["mixer"] = &mv;
+
+    gui::screens::FxSlotsView fv;
+    fv.busPage = 2;
+    fv.slots[2].effect = "delay";
+    fv.slots[2].name = "DELAY";
+    fv.slots[3].effect = "dist";
+    fv.slots[3].name = "DIST";
+    fv.sendB.effect = "chorus";
+    fv.sendB.name = "CHORUS";
+    fv.sendB.visual = "lfoCurve";
+    fv.sendB.columns = {"fx.chorus.rate", "fx.chorus.depth", "", "", "", "fx.chorus.mix"};
+    fx.views["fx.slots"] = &fv;
+
+    fx.shell->state().racks[0].name.set("DRUMS");
+    fx.shell->state().racks[0].hasContent = true;
+    fx.shell->state().racks[0].sendB = 96;
+    fx.values.set("project.sendBVolume", 0, 84.0f);
+
+    const auto collectTexts = [](const gui::DrawList& dl) {
+        std::vector<std::string> out;
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text)
+                out.emplace_back(dl.textOf(c));
+        return out;
+    };
+    const auto has = [](const std::vector<std::string>& v, std::string_view t) {
+        return std::find(v.begin(), v.end(), t) != v.end();
+    };
+
+    REQUIRE(fx.shell->open("mixer"));
+    const auto& dlMixer = fx.settle();
+    const auto mixerTexts = collectTexts(dlMixer);
+    CHECK(has(mixerTexts, "FX B"));
+    CHECK(has(mixerTexts, "SND B"));
+    CHECK(has(mixerTexts, "SNB"));
+    CHECK(has(mixerTexts, "CHORUS"));
+    const auto imgMixer = snapshot::render(dlMixer, 1280, 768);
+    CHECK(snapshot::compare(imgMixer, snapshot::render(dlMixer, 1280, 768), "mixer-sendb-l1").same());
+
+    // Tap kSendBChip (center 1242, 566) -> opens mixer.busFx with EffectScreens::busSendB() active.
+    hal::ControlEvent tap {};
+    tap.kind = hal::ControlEvent::Kind::Touch;
+    tap.control = hal::Control::Screen;
+    tap.x = static_cast<std::int16_t>(std::lround(1242.0f / gui::touch::kToCanvas));
+    tap.y = static_cast<std::int16_t>(std::lround(566.0f / gui::touch::kToCanvas));
+    tap.value = gui::touch::kDown;
+    fx.shell->dispatch(tap, fx.now);
+    tap.value = gui::touch::kUp;
+    fx.shell->dispatch(tap, fx.now);
+    REQUIRE(fx.shell->current().id == "mixer.busFx");
+
+    const auto& dlSendBFx = fx.settle();
+    const auto busTexts = collectTexts(dlSendBFx);
+    CHECK(has(busTexts, "SEND B FX"));
+    CHECK(has(busTexts, "SEND B"));
+    CHECK(has(busTexts, "MASTER"));
+    CHECK(has(busTexts, "CHORUS"));
+    const auto imgSendBFx = snapshot::render(dlSendBFx, 1280, 768);
+    CHECK(snapshot::compare(imgSendBFx, snapshot::render(dlSendBFx, 1280, 768), "mixer-sendb-fx").same());
+    CHECK(snapshot::compare(imgMixer, imgSendBFx, "mixer-vs-sendb-fx").differing > 0);
 }

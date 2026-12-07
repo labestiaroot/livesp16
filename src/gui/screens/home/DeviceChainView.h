@@ -12,7 +12,9 @@ enum class DeviceScope : std::uint8_t
 {
     Master = 0,
     Scene = 1,
-    Track = 2
+    Track = 2,
+    SendA = 3,
+    SendB = 4
 };
 
 struct DeviceSlotSummary
@@ -35,6 +37,8 @@ struct DeviceChainScopeView
 struct DeviceChainView
 {
     std::array<DeviceChainScopeView, 3> scopes {}; // 0 = Master, 1 = Scene (Rack), 2 = Track
+    DeviceChainScopeView sendA {};                 // Send A (160..163)
+    DeviceChainScopeView sendB {};                 // Send B (164..167)
     std::uint32_t changes = 0;
 };
 } // namespace gui::screens

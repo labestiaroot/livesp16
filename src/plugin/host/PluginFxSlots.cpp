@@ -5,6 +5,7 @@
 #include "plugin/scan/Scanner.h"
 
 #include "base/Log.h"
+#include "base/os/Fpu.h"
 #include "engine/bridge/EngineBridge.h"
 
 namespace plugin::host
@@ -13,6 +14,7 @@ namespace
 {
 constexpr const char* kTag = "clap-fx";
 constexpr std::uint16_t kBusyTries = 300; // frames (5 s at 60 fps)
+constexpr std::uint16_t kAllScenesMask = static_cast<std::uint16_t>((1u << base::kScenes) - 1u);
 }
 
 PluginFxSlots::PluginFxSlots(clap::DsoRegistry& registry, engine::bridge::EngineBridge& bridge, double sampleRate,
@@ -41,6 +43,22 @@ bool PluginFxSlots::valid(int scene, int slot) noexcept
     return scene >= 0 && scene < base::kScenes && slot >= 0 && slot < kSlots;
 }
 
+int PluginFxSlots::resolveScene(int scene, int slot) const noexcept
+{
+    if (! globalSlotsShared_)
+        return scene;
+    if (slot >= engine::fxbank::kSendASlotBase)
+        return 0;
+    if (slot >= engine::fxbank::kRackSlotBase)
+        return (slot - engine::fxbank::kRackSlotBase) / engine::fxbank::kRackUnits;
+    return scene;
+}
+
+bool PluginFxSlots::isSharedGlobalSlot(int scene, int slot) const noexcept
+{
+    return globalSlotsShared_ && scene == 0 && slot >= engine::fxbank::kSendASlotBase && slot < kSlots;
+}
+
 void PluginFxSlots::reset(Slot& s)
 {
     const std::uint64_t g = s.generation;
@@ -50,17 +68,20 @@ void PluginFxSlots::reset(Slot& s)
 
 bool PluginFxSlots::mounted(int scene, int slot) const noexcept
 {
-    return valid(scene, slot) && at(scene, slot).phase != Phase::Empty && ! at(scene, slot).unmountWhenDown;
+    if (! valid(scene, slot))
+        return false;
+    const int sc = resolveScene(scene, slot);
+    return at(sc, slot).phase != Phase::Empty && ! at(sc, slot).unmountWhenDown;
 }
 
 bool PluginFxSlots::failed(int scene, int slot) const noexcept
 {
-    return valid(scene, slot) && at(scene, slot).failed;
+    return valid(scene, slot) && at(resolveScene(scene, slot), slot).failed;
 }
 
 bool PluginFxSlots::live(int scene, int slot) const noexcept
 {
-    return valid(scene, slot) && at(scene, slot).phase == Phase::Live;
+    return valid(scene, slot) && at(resolveScene(scene, slot), slot).phase == Phase::Live;
 }
 
 bool PluginFxSlots::busy() const noexcept
@@ -71,24 +92,33 @@ bool PluginFxSlots::busy() const noexcept
     return false;
 }
 
+int PluginFxSlots::liveCount() const noexcept
+{
+    int count = 0;
+    for (const auto& s : slots_)
+        if (s.phase == Phase::Live || s.phase == Phase::Down)
+            ++count;
+    return count;
+}
+
 adapters::PluginEffect* PluginFxSlots::node(int scene, int slot) noexcept
 {
-    return valid(scene, slot) ? at(scene, slot).node : nullptr;
+    return valid(scene, slot) ? at(resolveScene(scene, slot), slot).node : nullptr;
 }
 
 clap::RemoteControls* PluginFxSlots::controls(int scene, int slot) noexcept
 {
-    return live(scene, slot) ? at(scene, slot).controls.get() : nullptr;
+    return live(scene, slot) ? at(resolveScene(scene, slot), slot).controls.get() : nullptr;
 }
 
 clap::PluginScreen* PluginFxSlots::screen(int scene, int slot) noexcept
 {
-    return live(scene, slot) ? at(scene, slot).screen.get() : nullptr;
+    return live(scene, slot) ? at(resolveScene(scene, slot), slot).screen.get() : nullptr;
 }
 
 std::uint64_t PluginFxSlots::generation(int scene, int slot) const noexcept
 {
-    return valid(scene, slot) ? at(scene, slot).generation : 0;
+    return valid(scene, slot) ? at(resolveScene(scene, slot), slot).generation : 0;
 }
 
 base::Result<void> PluginFxSlots::mount(int scene, int slot, const std::string& path, const std::string& pluginId,
@@ -102,13 +132,15 @@ base::Result<void> PluginFxSlots::place(int scene, int slot, const std::string& 
 {
     if (! valid(scene, slot))
         return base::Result<void>::failure("No such FX slot", std::to_string(scene) + "/" + std::to_string(slot));
+    const int sc = resolveScene(scene, slot);
     // Check the plug-in can be created as an effect before the slot changes (the binary stays loaded in the registry).
+    const base::os::ScopedDenormalsOff ftz;
     auto probe = clap::Instance::create(registry_, path, pluginId, clap::Role::Effect, info_);
     if (! probe)
         return probe.error();
     probe.value().reset();
-    unmount(scene, slot);
-    Slot& s = at(scene, slot);
+    unmount(sc, slot);
+    Slot& s = at(sc, slot);
     if (s.phase == Phase::Down)
         s.unmountWhenDown = false; // the previous plug-in is still being uninstalled: the new one follows it
     s.path = path;
@@ -120,14 +152,17 @@ base::Result<void> PluginFxSlots::place(int scene, int slot, const std::string& 
     s.stateUnsaved = ! s.state.empty();
     if (s.phase == Phase::Empty)
         s.phase = Phase::Stored;
-    if (s.phase == Phase::Stored && wanted(scene))
-        bringUp(scene, slot);
+    if (s.phase == Phase::Stored && wanted(sc))
+        bringUp(sc, slot);
     return {};
 }
 
 base::Result<void> PluginFxSlots::mount(int scene, int slot, const PluginRef& ref, const scan::Scanner& scanner,
                                         const clap::StateStore& store, const std::vector<std::byte>* held)
 {
+    if (! valid(scene, slot))
+        return base::Result<void>::failure("No such FX slot", std::to_string(scene) + "/" + std::to_string(slot));
+    const int sc = resolveScene(scene, slot);
     auto path = resolveBinary(ref, scanner);
     if (! path)
         return path.error();
@@ -146,9 +181,9 @@ base::Result<void> PluginFxSlots::mount(int scene, int slot, const PluginRef& re
         else
             stateError = st.error().message;
     }
-    if (auto r = place(scene, slot, path.value(), ref.pluginId, state, ref.presetRef); ! r)
+    if (auto r = place(sc, slot, path.value(), ref.pluginId, state, ref.presetRef); ! r)
         return r;
-    Slot& s = at(scene, slot);
+    Slot& s = at(sc, slot);
     if (! stored)
         return {};
     if (stateError.empty())
@@ -159,7 +194,7 @@ base::Result<void> PluginFxSlots::mount(int scene, int slot, const PluginRef& re
     else
     {
         lastError_ = stateError;
-        APP_LOG_WARN(kTag, "%d/%d %s: %s (%s): defaults", scene, slot, ref.pluginId.c_str(), stateError.c_str(),
+        APP_LOG_WARN(kTag, "%d/%d %s: %s (%s): defaults", sc, slot, ref.pluginId.c_str(), stateError.c_str(),
                      ref.stateFile.c_str());
     }
     return {};
@@ -172,11 +207,12 @@ base::Result<void> PluginFxSlots::replace(int scene, int slot, std::unique_ptr<c
     using R = base::Result<void>;
     if (! mounted(scene, slot) || fresh == nullptr)
         return R::failure("No plug-in in this FX slot");
-    if (fresh->info().id != at(scene, slot).pluginId || fresh->active() || fresh->role() != clap::Role::Effect)
+    const int sc = resolveScene(scene, slot);
+    if (fresh->info().id != at(sc, slot).pluginId || fresh->active() || fresh->role() != clap::Role::Effect)
         return R::failure("The plug-in changed", fresh->info().id);
-    const std::string path = at(scene, slot).path, pluginId = at(scene, slot).pluginId;
-    unmount(scene, slot); // the live one comes down (its own state goes with it: this one replaces it)
-    Slot& s = at(scene, slot);
+    const std::string path = at(sc, slot).path, pluginId = at(sc, slot).pluginId;
+    unmount(sc, slot); // the live one comes down (its own state goes with it: this one replaces it)
+    Slot& s = at(sc, slot);
     if (s.phase == Phase::Down)
         s.unmountWhenDown = false; // the uninstall waits for the bridge: the new instance follows it
     s.path = path;
@@ -185,25 +221,25 @@ base::Result<void> PluginFxSlots::replace(int scene, int slot, std::unique_ptr<c
     s.stateFile = stateFile;
     s.presetRef = presetRef;
     s.stateUnsaved = stateFile.empty() && ! s.state.empty();
-    s.waiting = wanted(scene) ? std::move(fresh) : nullptr;
+    s.waiting = wanted(sc) ? std::move(fresh) : nullptr;
     if (s.phase == Phase::Empty)
         s.phase = Phase::Stored;
-    if (s.phase == Phase::Stored && wanted(scene))
-        bringUp(scene, slot);
+    if (s.phase == Phase::Stored && wanted(sc))
+        bringUp(sc, slot);
     return {};
 }
 
 void PluginFxSlots::setPresetRef(int scene, int slot, const std::string& presetRef)
 {
     if (mounted(scene, slot))
-        at(scene, slot).presetRef = presetRef;
+        at(resolveScene(scene, slot), slot).presetRef = presetRef;
 }
 
 std::optional<PluginRef> PluginFxSlots::ref(int scene, int slot) const
 {
     if (! mounted(scene, slot))
         return std::nullopt;
-    const Slot& s = at(scene, slot);
+    const Slot& s = at(resolveScene(scene, slot), slot);
     PluginRef r;
     r.pluginId = s.pluginId;
     r.pathHint = s.path;
@@ -214,11 +250,12 @@ std::optional<PluginRef> PluginFxSlots::ref(int scene, int slot) const
 
 base::Result<int> PluginFxSlots::saveDirty(const clap::StateStore& store, bool settle)
 {
+    const base::os::ScopedDenormalsOff ftz;
     int written = 0;
     for (int sc = 0; sc < base::kScenes; ++sc)
         for (int sl = 0; sl < kSlots; ++sl)
         {
-            if (! mounted(sc, sl))
+            if (resolveScene(sc, sl) != sc || ! mounted(sc, sl))
                 continue;
             Slot& s = at(sc, sl);
             if (s.node != nullptr && s.phase == Phase::Live && s.node->instance().stateDirty())
@@ -247,7 +284,8 @@ void PluginFxSlots::unmount(int scene, int slot)
 {
     if (! valid(scene, slot))
         return;
-    Slot& s = at(scene, slot);
+    const int sc = resolveScene(scene, slot);
+    Slot& s = at(sc, slot);
     switch (s.phase)
     {
     case Phase::Empty:
@@ -257,7 +295,7 @@ void PluginFxSlots::unmount(int scene, int slot)
         return;
     case Phase::Live:
         s.unmountWhenDown = true;
-        beginDown(scene, slot);
+        beginDown(sc, slot);
         return;
     case Phase::Down:
         s.unmountWhenDown = true;
@@ -273,20 +311,14 @@ void PluginFxSlots::setScenes(int current, int queued)
         for (int sl = 0; sl < kSlots; ++sl)
         {
             Slot& s = at(sc, sl);
-            if (! wanted(sc) && s.failed)
-            {
-                s.failed = false; // tried again (once) when its scene comes back
-                s.busyTries = 0;
-            }
             if (wanted(sc) && s.phase == Phase::Stored && ! s.failed)
                 bringUp(sc, sl);
-            else if (! wanted(sc) && s.phase == Phase::Live)
-                beginDown(sc, sl);
         }
 }
 
 void PluginFxSlots::bringUp(int scene, int slot)
 {
+    const base::os::ScopedDenormalsOff ftz;
     Slot& s = at(scene, slot);
     const bool adopted = s.waiting != nullptr; // replace(): an inited instance that holds s.state already
     auto made = adopted ? base::Result<std::unique_ptr<clap::Instance>>(std::move(s.waiting))
@@ -339,6 +371,13 @@ void PluginFxSlots::bringUp(int scene, int slot)
     }
     s.busyTries = 0;
     s.node = node;
+    s.installedMask = static_cast<std::uint16_t>(1u << scene);
+    if (isSharedGlobalSlot(scene, slot))
+    {
+        for (int m = 1; m < base::kScenes; ++m)
+            if (node->installInto(bridge_, m, slot))
+                s.installedMask = static_cast<std::uint16_t>(s.installedMask | (1u << m));
+    }
     s.controls = std::make_unique<clap::RemoteControls>(node->instance());
     s.screen = std::make_unique<clap::PluginScreen>(node->instance());
     s.phase = Phase::Live;
@@ -347,6 +386,7 @@ void PluginFxSlots::bringUp(int scene, int slot)
 
 void PluginFxSlots::beginDown(int scene, int slot)
 {
+    const base::os::ScopedDenormalsOff ftz;
     Slot& s = at(scene, slot);
     if (s.node == nullptr)
         return;
@@ -367,25 +407,36 @@ void PluginFxSlots::beginDown(int scene, int slot)
 
 bool PluginFxSlots::stepDown(int scene, int slot)
 {
+    if (! valid(scene, slot))
+        return false;
     Slot& s = at(scene, slot);
-    // The engine stops it on the audio thread as it lets go of it (it was dropped at the scene switch if it is not the
-    // current scene's); the bridge releases the engine's reference once retired.
-    if (! bridge_.installRaw(engine::bridge::InstallKind::FxPlugin, scene, slot, nullptr, nullptr))
-        return false; // queue full: try again next frame
+    // The engine stops it on the audio thread as it lets go of it; the bridge releases the engine's reference once retired.
+    std::uint16_t mask = s.installedMask != 0 ? s.installedMask : static_cast<std::uint16_t>(1u << scene);
+    for (int m = 0; m < base::kScenes; ++m)
+    {
+        if (((mask >> m) & 1u) == 0)
+            continue;
+        if (! bridge_.installRaw(engine::bridge::InstallKind::FxPlugin, m, slot, nullptr, nullptr))
+        {
+            s.installedMask = mask;
+            return false; // queue full: try again next frame
+        }
+        mask = static_cast<std::uint16_t>(mask & ~(1u << m));
+    }
+    s.installedMask = 0;
     s.node->release();
     s.node = nullptr;
     s.phase = Phase::Stored;
     if (s.unmountWhenDown)
         reset(s);
-    else if (wanted(scene))
-        bringUp(scene, slot); // wanted again meanwhile (or replace()'s instance waited for this one)
     else
-        s.waiting.reset(); // its scene left the window: the state is kept, the instance not
+        bringUp(scene, slot); // multi-rack: valid scenes 0..15 stay live (e.g. replace()'s waiting instance)
     return true;
 }
 
 void PluginFxSlots::idle(std::uint32_t nowMs)
 {
+    const base::os::ScopedDenormalsOff ftz;
     for (int sc = 0; sc < base::kScenes; ++sc)
         for (int sl = 0; sl < kSlots; ++sl)
         {
@@ -394,6 +445,12 @@ void PluginFxSlots::idle(std::uint32_t nowMs)
                 stepDown(sc, sl);
             if (s.node == nullptr)
                 continue;
+            if (s.phase == Phase::Live && isSharedGlobalSlot(sc, sl) && s.installedMask != kAllScenesMask)
+            {
+                for (int m = 1; m < base::kScenes; ++m)
+                    if (((s.installedMask >> m) & 1u) == 0 && s.node->installInto(bridge_, m, sl))
+                        s.installedMask = static_cast<std::uint16_t>(s.installedMask | (1u << m));
+            }
             s.node->instance().idle(nowMs);
             s.node->refresh(); // a restart may have changed the plug-in's latency
             if (s.controls)
@@ -405,7 +462,8 @@ base::Result<std::vector<std::byte>> PluginFxSlots::stateNow(int scene, int slot
 {
     if (! mounted(scene, slot))
         return base::Result<std::vector<std::byte>>::failure("No plug-in in this FX slot");
-    Slot& s = at(scene, slot);
+    const base::os::ScopedDenormalsOff ftz;
+    Slot& s = at(resolveScene(scene, slot), slot);
     if (s.node != nullptr && s.phase == Phase::Live && s.node->instance().stateDirty())
         if (auto st = s.node->instance().saveSettledState(); st)
         {
@@ -419,7 +477,8 @@ base::Result<std::vector<std::byte>> PluginFxSlots::state(int scene, int slot)
 {
     if (! mounted(scene, slot))
         return base::Result<std::vector<std::byte>>::failure("No plug-in in this FX slot");
-    Slot& s = at(scene, slot);
+    const base::os::ScopedDenormalsOff ftz;
+    Slot& s = at(resolveScene(scene, slot), slot);
     if (s.node != nullptr && s.phase == Phase::Live)
     {
         auto st = s.node->instance().saveSettledState();

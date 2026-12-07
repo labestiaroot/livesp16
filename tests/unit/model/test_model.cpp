@@ -9,9 +9,9 @@
 TEST_CASE("model: the reflection table covers every struct with unique, stable tags", "[model]")
 {
     STATIC_REQUIRE(model::reflectionComplete<model::Project>());
-    STATIC_REQUIRE(model::fieldCount<model::Project>() == 13);
+    STATIC_REQUIRE(model::fieldCount<model::Project>() == 15);
     STATIC_REQUIRE(model::reflectionComplete<model::ProjectSettings>());
-    STATIC_REQUIRE(model::fieldCount<model::ProjectSettings>() == 16);
+    STATIC_REQUIRE(model::fieldCount<model::ProjectSettings>() == 17);
     STATIC_REQUIRE(model::reflectionComplete<model::AfsSettings>());
     STATIC_REQUIRE(model::fieldCount<model::AfsSettings>() == 6);
     STATIC_REQUIRE(model::reflectionComplete<model::Scene>());
@@ -25,7 +25,9 @@ TEST_CASE("model: the reflection table covers every struct with unique, stable t
     STATIC_REQUIRE(model::reflectionComplete<model::EffectSlot>());
     STATIC_REQUIRE(model::fieldCount<model::EffectSlot>() == 11);
     STATIC_REQUIRE(model::reflectionComplete<model::SidechainSource>());
-    STATIC_REQUIRE(model::fieldCount<model::SidechainSource>() == 3);
+    STATIC_REQUIRE(model::fieldCount<model::SidechainSource>() == 4);
+    STATIC_REQUIRE(model::reflectionComplete<model::Send>());
+    STATIC_REQUIRE(model::fieldCount<model::Send>() == 3);
     std::set<std::string_view> names;
     model::forEachField<model::Track>([&](const auto& f) { names.insert(f.name); });
     CHECK(names.size() == 28);
@@ -41,16 +43,27 @@ TEST_CASE("model: the reflection table covers every struct with unique, stable t
     CHECK_FALSE(sceneNames.contains("rackBuses"));
     std::set<std::string_view> projectNames;
     model::forEachField<model::Project>([&](const auto& f) { projectNames.insert(f.name); });
-    CHECK(projectNames.size() == 13);
+    CHECK(projectNames.size() == 15);
     CHECK(projectNames.contains("sendFx"));
+    CHECK(projectNames.contains("sendBFx"));
     CHECK(projectNames.contains("masterFx"));
     CHECK(projectNames.contains("extraSendFx"));
+    CHECK(projectNames.contains("extraSendBFx"));
     CHECK(projectNames.contains("extraMasterFx"));
     CHECK(projectNames.contains("routing"));
     std::set<std::string_view> settingsNames;
     model::forEachField<model::ProjectSettings>([&](const auto& f) { settingsNames.insert(f.name); });
-    CHECK(settingsNames.size() == 16);
+    CHECK(settingsNames.size() == 17);
     CHECK(settingsNames.contains("patternScope"));
+    CHECK(settingsNames.contains("sendBReturnVolume"));
+    std::set<std::string_view> sendNames;
+    model::forEachField<model::Send>([&](const auto& f) { sendNames.insert(f.name); });
+    CHECK(sendNames.size() == 3);
+    CHECK(sendNames.contains("amountB"));
+    std::set<std::string_view> sidechainNames;
+    model::forEachField<model::SidechainSource>([&](const auto& f) { sidechainNames.insert(f.name); });
+    CHECK(sidechainNames.size() == 4);
+    CHECK(sidechainNames.contains("rack"));
     std::set<std::string_view> rackBusNames;
     model::forEachField<model::RackBus>([&](const auto& f) { rackBusNames.insert(f.name); });
     CHECK(rackBusNames.size() == 12);

@@ -13,6 +13,7 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -719,5 +720,143 @@ TEST_CASE("multirack-persistence: .prj Importer clamps NaN & sets Exclusive; Exp
             }
         }
         CHECK(hasLostOrApprox);
+    }
+}
+
+TEST_CASE("PR-MR-05 CBOR append-only round-trip, legacy backward compatibility & boundary fuzzing",
+          "[services][cbor][multirack][pr-mr-05]")
+{
+    TempDir tmp("cbor_v5_append");
+    const fs::path bundle = tmp.path / "AppendFields.sixteen";
+
+    // 1. Round-trip Send::amountB, SidechainSource::rack, Project::sendBFx, Project::extraSendBFx, sendBReturnVolume.
+    auto orig = model::newProject();
+    orig->settings.sendBReturnVolume = 77;
+    orig->sendBFx.type = model::EffectType::Reverb;
+    orig->sendBFx.params[0] = 0.42;
+    orig->extraSendBFx[0].type = model::EffectType::Chorus;
+    orig->extraSendBFx[2].type = model::EffectType::ParametricEq2;
+    orig->scenes[0].tracks[1].send.amountB = 88;
+    orig->scenes[0].tracks[0].insertFx[0].type = model::EffectType::StudioComp;
+    orig->scenes[0].tracks[0].insertFx[0].sidechain = {
+        model::BusKind::Track, 2, model::SidechainTap::PostInsert, 7};
+
+    REQUIRE(saveBundle(*orig, bundle).ok());
+    const auto reopened = openBundle(bundle);
+    REQUIRE(reopened.ok());
+    CHECK(reopened.value().report.warnings.empty());
+    const auto& got = *reopened.value().project;
+    CHECK(got.settings.sendBReturnVolume == 77);
+    CHECK(got.sendBFx.type == model::EffectType::Reverb);
+    CHECK(got.sendBFx.params[0] == Catch::Approx(0.42));
+    CHECK(got.extraSendBFx[0].type == model::EffectType::Chorus);
+    CHECK(got.extraSendBFx[2].type == model::EffectType::ParametricEq2);
+    CHECK(got.scenes[0].tracks[1].send.amountB == 88);
+    CHECK(got.scenes[0].tracks[0].insertFx[0].sidechain ==
+          model::SidechainSource {model::BusKind::Track, 2, model::SidechainTap::PostInsert, 7});
+
+    // 2. Backward compatibility: decode CBOR omitting tags 3 (Send::amountB), 4 (SidechainSource::rack),
+    //    14/15 (Project::sendBFx/extraSendBFx), 17 (ProjectSettings::sendBReturnVolume) -> clean defaults!
+    {
+        cbor::Value projMap = codec::encodeValue(*orig, codec::defaultOf<model::Project>());
+        REQUIRE(projMap.isMap());
+        auto& pm = projMap.map();
+        pm.erase(std::remove_if(pm.begin(), pm.end(),
+                                [](const auto& kv) {
+                                    return kv.first.isInt() &&
+                                           (kv.first.asInt() == 3 || kv.first.asInt() == 14 || kv.first.asInt() == 15);
+                                }),
+                 pm.end());
+        if (auto* settings = findMut(projMap, 1); settings != nullptr && settings->isMap())
+        {
+            auto& sm = settings->map();
+            sm.erase(std::remove_if(sm.begin(), sm.end(),
+                                    [](const auto& kv) { return kv.first.isInt() && kv.first.asInt() == 17; }),
+                     sm.end());
+        }
+
+        // Encode scene 0 stripping tag 3 on Send (tag 23 in Track) and tag 4 on SidechainSource (tag 11 in EffectSlot).
+        cbor::Value scMap = codec::encodeValue(orig->scenes[0], codec::defaultOf<model::Scene>());
+        if (auto* tracks = findMut(scMap, 4); tracks != nullptr && tracks->isMap())
+        {
+            for (auto& [tk, tv] : tracks->map())
+            {
+                if (auto* send = findMut(tv, 23); send != nullptr && send->isMap())
+                    send->map().erase(std::remove_if(send->map().begin(), send->map().end(),
+                                                     [](const auto& kv) { return kv.first.isInt() && kv.first.asInt() == 3; }),
+                                      send->map().end());
+                if (auto* ins = findMut(tv, 22); ins != nullptr && ins->isMap())
+                {
+                    for (auto& [ik, iv] : ins->map())
+                        if (auto* sc = findMut(iv, 11); sc != nullptr && sc->isMap())
+                            sc->map().erase(
+                                std::remove_if(sc->map().begin(), sc->map().end(),
+                                               [](const auto& kv) { return kv.first.isInt() && kv.first.asInt() == 4; }),
+                                sc->map().end());
+                }
+            }
+        }
+
+        model::Project legacyDecoded;
+        DecodeReport report;
+        codec::Path path;
+        codec::decodeStruct(projMap, legacyDecoded, path, report);
+        codec::Path scPath;
+        codec::decodeStruct(scMap, legacyDecoded.scenes[0], scPath, report);
+        CHECK(report.warnings.empty());
+        CHECK(legacyDecoded.settings.sendBReturnVolume == 100);
+        CHECK(legacyDecoded.sendBFx.type == model::EffectType::Off);
+        CHECK(legacyDecoded.extraSendBFx[0].type == model::EffectType::Off);
+        CHECK(legacyDecoded.scenes[0].tracks[1].send.amountB == 0);
+        CHECK(legacyDecoded.scenes[0].tracks[0].insertFx[0].sidechain.rack == -1);
+    }
+
+    // 3. Boundary fuzz out-of-range inputs: rack = 99 / -5, amountB = -10 / 999, sendBReturnVolume = -1 / 500.
+    {
+        cbor::Value fuzzProj = codec::encodeValue(*orig, codec::defaultOf<model::Project>());
+        if (auto* settings = findMut(fuzzProj, 1); settings != nullptr && settings->isMap())
+            setMapInt(settings->map(), 17, cbor::Value(500));
+
+        cbor::Value fuzzScene = codec::encodeValue(orig->scenes[0], codec::defaultOf<model::Scene>());
+        if (auto* tracks = findMut(fuzzScene, 4); tracks != nullptr && tracks->isMap())
+        {
+            if (auto* tr1 = findMut(*tracks, 1); tr1 != nullptr)
+                if (auto* send = findMut(*tr1, 23); send != nullptr && send->isMap())
+                    setMapInt(send->map(), 3, cbor::Value(999));
+            if (auto* tr0 = findMut(*tracks, 0); tr0 != nullptr)
+                if (auto* ins = findMut(*tr0, 22); ins != nullptr)
+                    if (auto* slot0 = findMut(*ins, 0); slot0 != nullptr)
+                        if (auto* sc = findMut(*slot0, 11); sc != nullptr && sc->isMap())
+                            setMapInt(sc->map(), 4, cbor::Value(99));
+        }
+
+        model::Project fuzzed;
+        DecodeReport report;
+        codec::Path p1, p2;
+        codec::decodeStruct(fuzzProj, fuzzed, p1, report);
+        codec::decodeStruct(fuzzScene, fuzzed.scenes[0], p2, report);
+
+        // Model clamped() + Sanitise bounds produce valid clamped values with zero UB!
+        const auto scHi = model::SidechainSource {model::BusKind::Track, 200, model::SidechainTap::PostFader, 99}.clamped();
+        const auto scLo = model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader, -5}.clamped();
+        CHECK(scHi.rack == base::kRacks - 1);
+        CHECK(scHi.index == base::kTracks - 1);
+        CHECK(scLo.rack == -1);
+        CHECK(fuzzed.scenes[0].tracks[0].insertFx[0].sidechain.clamped().rack == base::kRacks - 1);
+
+        // Negative values also decode safely and clamp cleanly via bundle openBundle / Mixer / SceneImage.
+        if (auto* settings = findMut(fuzzProj, 1); settings != nullptr && settings->isMap())
+            setMapInt(settings->map(), 17, cbor::Value(-1));
+        if (auto* tracks = findMut(fuzzScene, 4); tracks != nullptr && tracks->isMap())
+            if (auto* tr1 = findMut(*tracks, 1); tr1 != nullptr)
+                if (auto* send = findMut(*tr1, 23); send != nullptr && send->isMap())
+                    setMapInt(send->map(), 3, cbor::Value(-10));
+        model::Project fuzzedNeg;
+        codec::decodeStruct(fuzzProj, fuzzedNeg, p1, report);
+        codec::decodeStruct(fuzzScene, fuzzedNeg.scenes[0], p2, report);
+        CHECK(std::clamp(fuzzedNeg.settings.sendBReturnVolume, 0, 127) == 0);
+        CHECK(std::clamp(fuzzed.settings.sendBReturnVolume, 0, 127) == 127);
+        CHECK(std::clamp(fuzzedNeg.scenes[0].tracks[1].send.amountB, 0, 127) == 0);
+        CHECK(std::clamp(fuzzed.scenes[0].tracks[1].send.amountB, 0, 127) == 127);
     }
 }

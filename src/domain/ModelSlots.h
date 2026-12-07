@@ -65,7 +65,12 @@ inline edit::ExchangeSlot<model::EffectSlot> effectValue(int slot, int scene, in
     }
 }
 
-// Unified 170-slot DeviceChain addressing (ADR-TWL-02): Track(96) + Rack(64) + Send(4) + Master(6) = 170.
+// Unified 174-slot DeviceChain addressing (ADR-TWL-02 / Dual Global Send):
+//   0..95     Track(16) x 6
+//   96..159   Rack(16) x 4
+//   160..163  Send A x 4
+//   164..167  Send B x 4
+//   168..173  Master x 6
 enum class ChainTarget : std::uint8_t
 {
     Track = 0,
@@ -84,9 +89,44 @@ struct ChainAddress
 
 inline constexpr int kTrackChainBase = 0;
 inline constexpr int kRackChainBase = base::kTracks * base::kTrackChainMax;
-inline constexpr int kSendChainBase = kRackChainBase + base::kRackBuses * base::kRackChainMax;
-inline constexpr int kMasterChainBase = kSendChainBase + base::kSendChainMax;
+inline constexpr int kSendAChainBase = kRackChainBase + base::kRackBuses * base::kRackChainMax;
+inline constexpr int kSendChainBase = kSendAChainBase; // backward-compat alias
+inline constexpr int kSendSlotBase = kSendAChainBase;  // backward-compat alias
+inline constexpr int kSendBChainBase = kSendAChainBase + base::kSendChainMax;
+inline constexpr int kMasterChainBase = kSendAChainBase + base::kSendBuses * base::kSendChainMax;
+inline constexpr int kMasterSlotBase = kMasterChainBase; // backward-compat alias
+inline constexpr int kTotalLogicalFxSlots = base::kTotalFxChainSlots;
+inline constexpr int kLogicalSlots = base::kTotalFxChainSlots;
 static_assert(kMasterChainBase + base::kMasterChainMax == base::kTotalFxChainSlots);
+
+constexpr bool isTrackFxSlot(int slot) noexcept
+{
+    return slot >= kTrackChainBase && slot < kRackChainBase;
+}
+constexpr bool isRackBusFxSlot(int slot) noexcept
+{
+    return slot >= kRackChainBase && slot < kSendAChainBase;
+}
+constexpr bool isSendASlot(int slot) noexcept
+{
+    return slot >= kSendAChainBase && slot < kSendBChainBase;
+}
+constexpr bool isSendBSlot(int slot) noexcept
+{
+    return slot >= kSendBChainBase && slot < kMasterChainBase;
+}
+constexpr bool isSendSlot(int slot) noexcept
+{
+    return slot >= kSendAChainBase && slot < kMasterChainBase;
+}
+constexpr bool isMasterSlot(int slot) noexcept
+{
+    return slot >= kMasterChainBase && slot < base::kTotalFxChainSlots;
+}
+constexpr bool isGlobalFxSlot(int slot) noexcept
+{
+    return slot >= kSendAChainBase && slot < base::kTotalFxChainSlots;
+}
 
 constexpr int chainCapacity(ChainTarget target) noexcept
 {
@@ -106,7 +146,7 @@ constexpr int chainBusCount(ChainTarget target) noexcept
     {
     case ChainTarget::Track: return base::kTracks;
     case ChainTarget::Rack: return base::kRackBuses;
-    case ChainTarget::Send:
+    case ChainTarget::Send: return base::kSendBuses;
     case ChainTarget::Master: return 1;
     }
     return 0;
@@ -132,7 +172,8 @@ constexpr int toGlobalFxSlot(const ChainAddress& addr) noexcept
         return kRackChainBase + static_cast<int>(addr.busIndex) * base::kRackChainMax +
                static_cast<int>(addr.unitIndex);
     case ChainTarget::Send:
-        return kSendChainBase + static_cast<int>(addr.unitIndex);
+        return kSendAChainBase + static_cast<int>(addr.busIndex) * base::kSendChainMax +
+               static_cast<int>(addr.unitIndex);
     case ChainTarget::Master:
         return kMasterChainBase + static_cast<int>(addr.unitIndex);
     }
@@ -145,14 +186,18 @@ constexpr ChainAddress fromGlobalFxSlot(int globalSlot) noexcept
     if (s < kRackChainBase)
         return {ChainTarget::Track, static_cast<std::uint8_t>(s / base::kTrackChainMax),
                 static_cast<std::uint8_t>(s % base::kTrackChainMax)};
-    if (s < kSendChainBase)
+    if (s < kSendAChainBase)
     {
         const int rel = s - kRackChainBase;
         return {ChainTarget::Rack, static_cast<std::uint8_t>(rel / base::kRackChainMax),
                 static_cast<std::uint8_t>(rel % base::kRackChainMax)};
     }
     if (s < kMasterChainBase)
-        return {ChainTarget::Send, 0, static_cast<std::uint8_t>(s - kSendChainBase)};
+    {
+        const int rel = s - kSendAChainBase;
+        return {ChainTarget::Send, static_cast<std::uint8_t>(rel / base::kSendChainMax),
+                static_cast<std::uint8_t>(rel % base::kSendChainMax)};
+    }
     return {ChainTarget::Master, 0, static_cast<std::uint8_t>(s - kMasterChainBase)};
 }
 
@@ -168,10 +213,10 @@ model::EffectSlot& rackChainGetter(model::Project& p, const edit::StructuralChan
 {
     return p.scenes[static_cast<std::size_t>(Bus)].bus.chainSlot(Unit);
 }
-template <int Unit>
+template <int Bus, int Unit>
 model::EffectSlot& sendChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
 {
-    return p.sendChainSlot(Unit);
+    return Bus == 0 ? p.sendChainSlot(Unit) : p.sendBChainSlot(Unit);
 }
 template <int Unit>
 model::EffectSlot& masterChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
@@ -197,10 +242,16 @@ constexpr std::array<std::array<SlotGetter, base::kRackChainMax>, sizeof...(Bs)>
 {
     return {makeRackRowGetters<static_cast<int>(Bs)>(std::make_index_sequence<base::kRackChainMax> {})...};
 }
-template <std::size_t... Us>
-constexpr std::array<SlotGetter, sizeof...(Us)> makeSendGetters(std::index_sequence<Us...>) noexcept
+template <int Bus, std::size_t... Us>
+constexpr std::array<SlotGetter, sizeof...(Us)> makeSendRowGetters(std::index_sequence<Us...>) noexcept
 {
-    return {&sendChainGetter<static_cast<int>(Us)>...};
+    return {&sendChainGetter<Bus, static_cast<int>(Us)>...};
+}
+template <std::size_t... Bs>
+constexpr std::array<std::array<SlotGetter, base::kSendChainMax>, sizeof...(Bs)> makeSendGetters(
+    std::index_sequence<Bs...>) noexcept
+{
+    return {makeSendRowGetters<static_cast<int>(Bs)>(std::make_index_sequence<base::kSendChainMax> {})...};
 }
 template <std::size_t... Us>
 constexpr std::array<SlotGetter, sizeof...(Us)> makeMasterGetters(std::index_sequence<Us...>) noexcept
@@ -210,7 +261,7 @@ constexpr std::array<SlotGetter, sizeof...(Us)> makeMasterGetters(std::index_seq
 
 inline constexpr auto kTrackGetters = makeTrackGetters(std::make_index_sequence<base::kTrackChainMax> {});
 inline constexpr auto kRackGetters = makeRackGetters(std::make_index_sequence<base::kRackBuses> {});
-inline constexpr auto kSendGetters = makeSendGetters(std::make_index_sequence<base::kSendChainMax> {});
+inline constexpr auto kSendGetters = makeSendGetters(std::make_index_sequence<base::kSendBuses> {});
 inline constexpr auto kMasterGetters = makeMasterGetters(std::make_index_sequence<base::kMasterChainMax> {});
 } // namespace detail
 
@@ -234,8 +285,9 @@ inline edit::ExchangeSlot<model::EffectSlot> chainEffectValue(const ChainAddress
     }
     case ChainTarget::Send:
     {
+        const int bus = std::clamp(static_cast<int>(addr.busIndex), 0, base::kSendBuses - 1);
         const int unit = std::clamp(static_cast<int>(addr.unitIndex), 0, base::kSendChainMax - 1);
-        return {detail::kSendGetters[static_cast<std::size_t>(unit)],
+        return {detail::kSendGetters[static_cast<std::size_t>(bus)][static_cast<std::size_t>(unit)],
                 {edit::Structure::Effect, base::Scope::project(), {}}};
     }
     case ChainTarget::Master:
@@ -246,6 +298,24 @@ inline edit::ExchangeSlot<model::EffectSlot> chainEffectValue(const ChainAddress
                 {edit::Structure::Effect, base::Scope::project(), {}}};
     }
     }
+}
+
+inline model::EffectSlot& rackBusChainSlot(model::Project& p, int rack, int unit) noexcept
+{
+    return p.rackBus(rack).chainSlot(unit);
+}
+inline const model::EffectSlot& rackBusChainSlot(const model::Project& p, int rack, int unit) noexcept
+{
+    return p.rackBus(rack).chainSlot(unit);
+}
+inline model::EffectSlot& fxSlot(model::Project& p, int scene, int globalSlot) noexcept
+{
+    const auto ex = chainEffectValue(fromGlobalFxSlot(globalSlot), scene);
+    return ex.get(p, ex.where);
+}
+inline const model::EffectSlot& fxSlot(const model::Project& p, int scene, int globalSlot) noexcept
+{
+    return fxSlot(const_cast<model::Project&>(p), scene, globalSlot);
 }
 
 inline edit::ExchangeSlot<model::Lfo> lfoValue(int scene, int track) noexcept

@@ -1,5 +1,6 @@
 #include "app/PluginHost.h"
 
+#include "app/Telemetry.h"
 #include "base/Log.h"
 #include "base/Sha256.h"
 #include "domain/FxEdits.h"
@@ -28,6 +29,20 @@ std::unique_ptr<plugin::scan::Scanner> runScan(const plugin::scan::ScanOptions& 
             APP_LOG_WARN("plugin", "scan cache: %s", saved.error().message.c_str());
     return s;
 }
+
+int canonicalFxScene(int scene, int engineSlot) noexcept
+{
+    if (engineSlot >= engine::fxbank::kSendASlotBase)
+        return 0; // Send A (160..163), Send B (164..167), Master (168..173) are project-global
+    if (engineSlot >= engine::fxbank::kRackSlotBase)
+        return (engineSlot - engine::fxbank::kRackSlotBase) / engine::fxbank::kRackUnits;
+    return scene;
+}
+
+bool isCanonicalFxEntry(int scene, int engineSlot) noexcept
+{
+    return canonicalFxScene(scene, engineSlot) == scene;
+}
 } // namespace
 
 PluginHost::PluginHost(plugin::clap::DsoRegistry& registry, engine::bridge::EngineBridge& bridge, double sampleRate,
@@ -36,6 +51,30 @@ PluginHost::PluginHost(plugin::clap::DsoRegistry& registry, engine::bridge::Engi
       tracks_(registry, bridge, sampleRate), presets_(opt_.presetsFolder), fx_(registry, bridge, sampleRate),
       project_(bus.generation())
 {
+    fx_.setGlobalSlotsShared(true);
+}
+
+bool PluginHost::canMountPlugin()
+{
+    if (opt_.maxLivePlugins > 0 && livePluginCount() >= opt_.maxLivePlugins)
+    {
+        lastError_ = "Live plug-in slot limit reached";
+        APP_LOG_WARN("plugin", "%s (%d/%d live)", lastError_.c_str(), livePluginCount(), opt_.maxLivePlugins);
+        return false;
+    }
+    if (opt_.rssCeilingMb > 0)
+    {
+        const std::uint64_t rssKb = app::readRssKb();
+        const std::uint64_t limitKb = static_cast<std::uint64_t>(opt_.rssCeilingMb) * 1024u;
+        if (rssKb > 0 && rssKb >= limitKb)
+        {
+            lastError_ = "Memory ceiling reached (DDR3 guard)";
+            APP_LOG_WARN("plugin", "%s: %llu KiB >= %llu KiB", lastError_.c_str(),
+                         static_cast<unsigned long long>(rssKb), static_cast<unsigned long long>(limitKb));
+            return false;
+        }
+    }
+    return true;
 }
 
 bool PluginHost::sameProject()
@@ -144,6 +183,12 @@ void PluginHost::reconcile()
                 startScan(); // in the background: the slot waits for it
             if (scanner_ == nullptr)
                 continue;
+            if ((m.id.empty() || m.failed) && ! canMountPlugin())
+            {
+                m = {track.plugin.id, track.plugin.state, true, scanGeneration_, track.plugin.bypass,
+                     track.plugin.preset};
+                continue;
+            }
             plugin::host::PluginRef ref;
             ref.pluginId = track.plugin.id;
             ref.stateFile = track.plugin.state;
@@ -182,6 +227,8 @@ void PluginHost::reconcileFx(const plugin::clap::StateStore& store)
     for (int s = 0; s < base::kScenes; ++s)
         for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
         {
+            if (! isCanonicalFxEntry(s, e))
+                continue;
             const auto addr = domain::fromGlobalFxSlot(e);
             const auto& fx = domain::chainSlotOf(project, s, addr);
             const bool wanted = fx.type == model::EffectType::Plugin && ! fx.plugin.id.empty();
@@ -210,6 +257,11 @@ void PluginHost::reconcileFx(const plugin::clap::StateStore& store)
                 startScan(); // in the background: the slot waits for it
             if (scanner_ == nullptr)
                 continue;
+            if ((m.id.empty() || m.failed) && ! canMountPlugin())
+            {
+                m = {fx.plugin.id, fx.plugin.state, true, scanGeneration_, false, fx.plugin.preset};
+                continue;
+            }
             plugin::host::PluginRef ref;
             ref.pluginId = fx.plugin.id;
             ref.pathHint = fx.plugin.path;
@@ -232,6 +284,7 @@ void PluginHost::keepFxState(int scene, int engineSlot)
 {
     if (scene < 0 || scene >= base::kScenes || engineSlot < 0 || engineSlot >= engine::fxbank::kFxSlots)
         return;
+    scene = canonicalFxScene(scene, engineSlot);
     if (! fx_.live(scene, engineSlot))
         return; // stored state is what the project already names
     // With the edits still queued (the slot may run it no more).
@@ -249,6 +302,7 @@ void PluginHost::keepActiveFxState(int scene, int engineSlot)
 {
     if (scene < 0 || scene >= base::kScenes || engineSlot < 0 || engineSlot >= engine::fxbank::kFxSlots)
         return;
+    scene = canonicalFxScene(scene, engineSlot);
     const auto addr = domain::fromGlobalFxSlot(engineSlot);
     const auto& m = mountedFx_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(engineSlot)];
     const auto& fx = domain::chainSlotOf(bus_.project(), scene, addr);
@@ -297,8 +351,12 @@ void PluginHost::snapshotSceneStates(int scene)
         return;
     for (int t = 0; t < base::kTracks; ++t)
         keepTrackState(scene, t);
-    for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
+    for (int e = 0; e < engine::fxbank::kRackSlotBase; ++e)
         keepActiveFxState(scene, e);
+    for (int u = 0; u < engine::fxbank::kRackUnits; ++u)
+        keepActiveFxState(scene, engine::fxbank::rackSlot(scene, u));
+    for (int e = engine::fxbank::kSendASlotBase; e < engine::fxbank::kFxSlots; ++e)
+        keepActiveFxState(0, e);
 }
 
 const std::vector<std::byte>* PluginHost::heldFor(const std::string& stateId, const plugin::clap::StateStore& store)
@@ -323,6 +381,8 @@ void PluginHost::recordFxStates()
     for (int s = 0; s < base::kScenes; ++s)
         for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
         {
+            if (! isCanonicalFxEntry(s, e))
+                continue;
             auto& m = mountedFx_[static_cast<std::size_t>(s)][static_cast<std::size_t>(e)];
             if (m.id.empty() || m.failed)
                 continue;
@@ -555,9 +615,10 @@ std::unique_ptr<PresetSlot> PluginHost::presetFxSlot(int scene, int slot, int tr
     if (scene < 0 || scene >= base::kScenes)
         return nullptr;
     const int e = domain::fxEngineSlot(slot, track);
-    if (! fx_.live(scene, e))
+    const int sc = canonicalFxScene(scene, e);
+    if (! fx_.live(sc, e))
         return nullptr;
-    return std::make_unique<FxSlot>(*this, scene, e);
+    return std::make_unique<FxSlot>(*this, sc, e);
 }
 
 base::Result<void> PluginHost::commitFxPreset(int scene, int engineSlot, std::vector<std::byte> before,
@@ -672,6 +733,8 @@ domain::render::Plugins PluginHost::forRender(model::Project& copy)
     for (int s = 0; s < base::kScenes; ++s)
         for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
         {
+            if (! isCanonicalFxEntry(s, e))
+                continue;
             const auto addr = domain::fromGlobalFxSlot(e);
             auto& fx = domain::mutableChainSlotOf(copy, s, addr); // the caller's copy
             const auto& m = mountedFx_[static_cast<std::size_t>(s)][static_cast<std::size_t>(e)];

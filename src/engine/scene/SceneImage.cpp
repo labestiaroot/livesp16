@@ -70,6 +70,7 @@ TrackImage trackImageOf(const model::Track& t) noexcept
     s.mute = t.mute;
     s.solo = t.solo;
     s.send = clampTo<std::uint8_t>(t.send.amount, 0, kKnobMax);
+    s.sendB = clampTo<std::uint8_t>(t.send.amountB, 0, kKnobMax);
     s.sendChannel = clampTo<std::uint8_t>(t.send.channel, 0, 1);
     s.stopSteps = t.muteMode == model::MuteMode::Steps;
 
@@ -109,6 +110,7 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
     }
     im->assignMode = project.routing.assignMode;
     im->headphoneCue = clampTo<std::uint8_t>(project.routing.headphoneSource, 0, UINT8_MAX);
+    im->sendBReturnVolume = clampTo<std::uint8_t>(project.settings.sendBReturnVolume, 0, kKnobMax);
     im->afs = afsConfigOf(project.settings.afs);
     im->fx = fxbank::sceneState(project, s, fx, quirkMask);
     for (int r = 0; r < base::kRacks; ++r)
@@ -117,6 +119,7 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
         auto& dst = im->rackBuses[static_cast<std::size_t>(r)];
         dst.volume = clampTo<std::uint8_t>(src.volume, 0, kKnobMax);
         dst.send = clampTo<std::uint8_t>(src.sendA, 0, kKnobMax);
+        dst.sendB = clampTo<std::uint8_t>(src.sendB, 0, kKnobMax);
         dst.pan = clampTo<std::int8_t>(src.pan, -64, 64); // lint-ok: the pan range
         dst.mute = src.mute;
         dst.solo = src.solo;

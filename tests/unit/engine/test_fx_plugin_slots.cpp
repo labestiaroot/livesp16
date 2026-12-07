@@ -261,55 +261,73 @@ void blocks(engine::Engine& e, int n)
 }
 } // namespace
 
-TEST_CASE("fx plugin slots: installed per scene through the bridge; a scene switch drops the outgoing scene's on "
-          "the audio thread; replaced ones are retired",
+TEST_CASE("fx plugin slots: per-rack Track FX stay live across scene switches; replaced or uninstalled ones drop on the "
+          "audio thread and retire",
           "[engine][fx][plugin][bridge]")
 {
     gReleased = 0;
     auto e = makeEngine();
     auto bridge = std::make_unique<engine::bridge::EngineBridge>(*e);
+    const int kTrackSlot = engine::fxbank::insertSlot(kTrack, 0);
     Scaler s0, s1, s1b;
-    const auto install = [&](int scene, Scaler* h)
+    const auto install = [&](int scene, int slot, Scaler* h)
     {
-        REQUIRE(bridge->installRaw(engine::bridge::InstallKind::FxPlugin, scene, kMasterSlot,
+        REQUIRE(bridge->installRaw(engine::bridge::InstallKind::FxPlugin, scene, slot,
                                    static_cast<const engine::fxbank::FxPlugin*>(h),
                                    h != nullptr ? &countRelease : nullptr));
     };
-    install(0, &s0);
-    install(1, &s1);
+    install(0, kTrackSlot, &s0);
+    install(1, kTrackSlot, &s1);
     CHECK(bridge->installRaw(engine::bridge::InstallKind::FxPlugin, 0, engine::fxbank::kFxSlots, nullptr,
                              nullptr)); // out of range: taken and ignored
     blocks(*e, 1);
-    CHECK(e->fxPlugin(0, kMasterSlot) == &s0);
-    CHECK(e->fxPlugin(1, kMasterSlot) == &s1);
-    CHECK(e->fx().plugin(kMasterSlot) == &s0); // scene 1 is current
+    CHECK(e->fxPlugin(0, kTrackSlot) == &s0);
+    CHECK(e->fxPlugin(1, kTrackSlot) == &s1);
+    CHECK(e->fx().plugin(kTrackSlot) == &s0); // focused Rack 0 points to s0
     CHECK(s0.drops == 0);
+    CHECK(s1.drops == 0);
 
-    // The audio thread here is the one blocks() runs on: this test's.
+    // Multi-Rack concurrent lifecycle: switching scene 0 -> 1 updates focus without dropping s0!
     REQUIRE(bridge->post(engine::bridge::SwitchMsg{engine::bridge::SwitchOp::Request, 1, 0}));
     for (int k = 0; k < 8 && e->currentScene() != 1; ++k)
         blocks(*e, 1);
     REQUIRE(e->currentScene() == 1);
-    CHECK(e->fx().plugin(kMasterSlot) == &s1);
-    CHECK(s0.drops == 1);
-    CHECK(s0.dropThread == std::this_thread::get_id());
+    CHECK(e->fx().plugin(kTrackSlot) == &s1);
+    CHECK(s0.drops == 0);
 
-    install(1, &s1b); // replaced in the current scene: the old one is dropped and retired
+    // Replacing (1, kTrackSlot) drops s1 on the audio thread and retires it.
+    install(1, kTrackSlot, &s1b);
     blocks(*e, 1);
     CHECK(s1.drops == 1);
-    CHECK(e->fx().plugin(kMasterSlot) == &s1b);
+    CHECK(s1.dropThread == std::this_thread::get_id());
+    CHECK(e->fx().plugin(kTrackSlot) == &s1b);
     blocks(*e, 4);
     bridge->collect();
     CHECK(gReleased == 1);
 
-    install(1, nullptr); // uninstalled
+    // Uninstalling (1, kTrackSlot) drops s1b on the audio thread and retires it.
+    install(1, kTrackSlot, nullptr);
     blocks(*e, 5);
     bridge->collect();
     CHECK(s1b.drops == 1);
     CHECK(gReleased == 2);
-    CHECK(e->fx().plugin(kMasterSlot) == nullptr);
+    CHECK(e->fx().plugin(kTrackSlot) == nullptr);
+
+    // Project-global Master slot: replacement drops the prior global plugin on the audio thread.
+    Scaler m0, m1;
+    install(0, kMasterSlot, &m0);
+    blocks(*e, 1);
+    CHECK(e->fx().plugin(kMasterSlot) == &m0);
+    install(0, kMasterSlot, &m1);
+    blocks(*e, 1);
+    CHECK(m0.drops == 1);
+    CHECK(e->fx().plugin(kMasterSlot) == &m1);
+    blocks(*e, 4);
+    bridge->collect();
+    CHECK(gReleased == 3);
 
     bridge.reset(); // the teardown releases what is held, calling nothing
-    CHECK(gReleased == 3);
-    CHECK(s0.drops == 1);
+    CHECK(gReleased == 5);
+    CHECK(s0.drops == 0);
+    CHECK(m1.drops == 0);
 }

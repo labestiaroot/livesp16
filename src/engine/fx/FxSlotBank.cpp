@@ -46,11 +46,14 @@ FxSlotBank::FxSlotBank()
         h.busIndex = r;
     }
     {
-        auto& hs = hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses)];
-        hs.bank = this;
-        hs.target = Hook::Target::Send;
-        hs.busIndex = 0;
-        auto& hm = hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses + 1)];
+        for (int b = 0; b < kSendBuses; ++b)
+        {
+            auto& hs = hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses + b)];
+            hs.bank = this;
+            hs.target = Hook::Target::Send;
+            hs.busIndex = b;
+        }
+        auto& hm = hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses + kSendBuses)];
         hm.bank = this;
         hm.target = Hook::Target::Master;
         hm.busIndex = 0;
@@ -71,7 +74,7 @@ void FxSlotBank::Hook::process(float* l, float* r) noexcept
         bank->processRackChain(busIndex, l, r);
         break;
     case Target::Send:
-        if (! bank->processSendChain(l, r)) // idle between fillHooks and now: keep the contract (silence)
+        if (! bank->processSendChain(busIndex, l, r)) // idle between fillHooks and now: keep the contract (silence)
         {
             std::memset(l, 0, sizeof(float) * base::kBlockFrames);
             std::memset(r, 0, sizeof(float) * base::kBlockFrames);
@@ -189,8 +192,8 @@ int FxSlotBank::mapLogicalToPhysical(int rack, int logicalSlot, bool allocIfMiss
         return -1;
     if (logicalSlot >= kMasterSlotBase)
         return kSparseMasterSlotBase + (logicalSlot - kMasterSlotBase);
-    if (logicalSlot >= kSendSlotBase)
-        return kSparseSendSlotBase + (logicalSlot - kSendSlotBase);
+    if (logicalSlot >= kSendASlotBase)
+        return kSparseSendASlotBase + (logicalSlot - kSendASlotBase);
     if (logicalSlot >= kRackSlotBase)
         return kSparseRackSlotBase + (logicalSlot - kRackSlotBase);
     const int track = logicalSlot / kInsertUnits;
@@ -205,8 +208,8 @@ int FxSlotBank::mapLogicalToPhysical(int rack, int logicalSlot) const noexcept
         return -1;
     if (logicalSlot >= kMasterSlotBase)
         return kSparseMasterSlotBase + (logicalSlot - kMasterSlotBase);
-    if (logicalSlot >= kSendSlotBase)
-        return kSparseSendSlotBase + (logicalSlot - kSendSlotBase);
+    if (logicalSlot >= kSendASlotBase)
+        return kSparseSendASlotBase + (logicalSlot - kSendASlotBase);
     if (logicalSlot >= kRackSlotBase)
         return kSparseRackSlotBase + (logicalSlot - kRackSlotBase);
     const int track = logicalSlot / kInsertUnits;
@@ -258,7 +261,7 @@ void FxSlotBank::projectFocusedActiveMask() const noexcept
             }
         }
     }
-    // Physical words starting at kSparseRackSlotBase (384 = 6*64) project directly onto logical words 1..2 (96..169).
+    // Physical words starting at kSparseRackSlotBase (384 = 6*64) project directly onto logical words 1..2 (96..173).
     constexpr int kBusWord0 = kSparseRackSlotBase >> 6;
     constexpr int kHalfWordBits = 32;
     const std::uint64_t w6 = sparseActiveSlotsMask_[static_cast<std::size_t>(kBusWord0)];
@@ -294,6 +297,7 @@ void FxSlotBank::fillHooks(mix::Hooks& h) noexcept
         h.insert.fill(nullptr);
         h.rackFx.fill(nullptr);
         h.sendFx = nullptr;
+        h.sendBFx = nullptr;
         h.masterFx = nullptr;
         return;
     }
@@ -303,8 +307,10 @@ void FxSlotBank::fillHooks(mix::Hooks& h) noexcept
     for (int r = 0; r < base::kRackBuses; ++r)
         h.rackFx[static_cast<std::size_t>(r)] =
             rackIdle(r) ? nullptr : &hooks_[static_cast<std::size_t>(base::kTracks + r)];
-    h.sendFx = sendIdle() ? nullptr : &hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses)];
-    h.masterFx = masterIdle() ? nullptr : &hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses + 1)];
+    h.sendFx = sendAIdle() ? nullptr : &hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses)];
+    h.sendBFx = sendBIdle() ? nullptr : &hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses + 1)];
+    h.masterFx =
+        masterIdle() ? nullptr : &hooks_[static_cast<std::size_t>(base::kTracks + base::kRackBuses + kSendBuses)];
 }
 
 std::uint32_t FxSlotBank::claimTailTracks(BlockBuffers& b) noexcept
@@ -449,11 +455,26 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstance(int s, int type)
     return devicePool_.acquire(list[static_cast<std::size_t>(type)]);
 }
 
+std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int type)
+{
+    if (! validSparseSlot(p))
+        return nullptr;
+    const auto list = types(kindOfPhysical(p));
+    if (type < 0 || static_cast<std::size_t>(type) >= list.size())
+        return nullptr;
+    return devicePool_.acquire(list[static_cast<std::size_t>(type)]);
+}
+
 ::fx::EffectBase* FxSlotBank::adopt(int s, int type, ::fx::EffectBase* e) noexcept
+{
+    return adoptForRack(focusedRack_, s, type, e);
+}
+
+::fx::EffectBase* FxSlotBank::adoptForRack(int rack, int s, int type, ::fx::EffectBase* e) noexcept
 {
     if (e == nullptr)
         return nullptr;
-    const int p = mapLogicalToPhysical(focusedRack_, s, true);
+    const int p = mapLogicalToPhysical(rack & (base::kRacks - 1), s, true);
     if (p < 0)
         return e;
     return adoptPhysical(p, type, e);
@@ -530,8 +551,9 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
             return false;
     devicePool_.prepare(sampleRate, maxBlock, ::fx::allocationModeOf(instances_));
     const auto f = ::fx::flagsFor(mode_);
-    for (int u = 0; u < kSendUnits; ++u)
-        physicalSlot(sparseSendSlot(u)).setDisabled(f.sendDisabled);
+    for (int bus = 0; bus < kSendBuses; ++bus)
+        for (int u = 0; u < kSendUnits; ++u)
+            physicalSlot(sparseSendBusSlot(bus, u)).setDisabled(f.sendDisabled);
     for (int u = 0; u < kMasterUnits; ++u)
         physicalSlot(sparseMasterSlot(u)).setDisabled(f.masterDisabled);
     for (auto& row : fxMap_)
@@ -562,6 +584,16 @@ const ::fx::FxProcessor& FxSlotBank::slot(int s) const noexcept
 float FxSlotBank::stored(int s, int type, int k) const noexcept
 {
     const int p = mapLogicalToPhysical(focusedRack_, s);
+    if (p < 0 || type < 0 || k < 0 || k >= kK)
+        return 0.0f;
+    const auto& st = state_[static_cast<std::size_t>(p)];
+    const auto i = static_cast<std::size_t>(type * kK + k);
+    return i < st.stored.size() ? st.stored[i] : 0.0f;
+}
+
+float FxSlotBank::storedTrack(int rack, int track, int unit, int type, int k) const noexcept
+{
+    const int p = insertSlotForRack(rack, track, unit);
     if (p < 0 || type < 0 || k < 0 || k >= kK)
         return 0.0f;
     const auto& st = state_[static_cast<std::size_t>(p)];
@@ -938,8 +970,9 @@ void FxSlotBank::applyScene(const FxSlotState& scene) noexcept
     for (int r = 0; r < base::kRackBuses; ++r)
         for (int u = 0; u < kRackUnits; ++u)
             applyOne(sparseRackSlot(r, u), scene.slot[static_cast<std::size_t>(rackSlot(r, u))]);
-    for (int u = 0; u < kSendUnits; ++u)
-        applyOne(sparseSendSlot(u), scene.slot[static_cast<std::size_t>(sendSlot(u))]);
+    for (int bus = 0; bus < kSendBuses; ++bus)
+        for (int u = 0; u < kSendUnits; ++u)
+            applyOne(sparseSendBusSlot(bus, u), scene.slot[static_cast<std::size_t>(sendBusSlot(bus, u))]);
     for (int u = 0; u < kMasterUnits; ++u)
         applyOne(sparseMasterSlot(u), scene.slot[static_cast<std::size_t>(masterSlot(u))]);
 
@@ -964,12 +997,13 @@ void FxSlotBank::setFxMode(::fx::FxMode m) noexcept
 {
     mode_ = m;
     const auto f = ::fx::flagsFor(mode_);
-    for (int u = 0; u < kSendUnits; ++u)
-    {
-        const int p = sparseSendSlot(u);
-        physicalSlot(p).setDisabled(f.sendDisabled);
-        updateActiveBitPhysical(p);
-    }
+    for (int bus = 0; bus < kSendBuses; ++bus)
+        for (int u = 0; u < kSendUnits; ++u)
+        {
+            const int p = sparseSendBusSlot(bus, u);
+            physicalSlot(p).setDisabled(f.sendDisabled);
+            updateActiveBitPhysical(p);
+        }
     for (int u = 0; u < kMasterUnits; ++u)
     {
         const int p = sparseMasterSlot(u);
@@ -1175,14 +1209,14 @@ void FxSlotBank::processRackChain(int rack, float* l, float* r) noexcept
         processSlotUnit(physBase + u, l, r, false);
 }
 
-bool FxSlotBank::processSendChain(float* l, float* r) noexcept
+bool FxSlotBank::processSendChain(int bus, float* l, float* r) noexcept
 {
-    if (sendIdle())
+    if (bus < 0 || bus >= kSendBuses || sendIdle(bus))
         return false;
     bool active = false;
     for (int u = 0; u < kSendUnits; ++u)
     {
-        const int p = sparseSendSlot(u);
+        const int p = sparseSendBusSlot(bus, u);
         auto& proc = physicalSlot(p);
         if (proc.idle())
             continue;

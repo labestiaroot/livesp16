@@ -270,7 +270,8 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
     // Project-global Send/Master FX & AFS apply when currentScene() or explicitly active.
     if (s == currentScene())
     {
-        for (int ls = fxbank::kSendSlotBase; ls < fxbank::kFxSlots; ++ls)
+        mixer_.setGlobal(mix::GlobalParam::SendBReturnVolume, static_cast<float>(im.sendBReturnVolume));
+        for (int ls = fxbank::kSendASlotBase; ls < fxbank::kFxSlots; ++ls)
         {
             const auto& in = im.fx.slot[static_cast<std::size_t>(ls)];
             fx_.setType(ls, in.type);
@@ -320,7 +321,7 @@ void Engine::activateScene(int s) noexcept
         }
         slicePads_.setMap(t, m);
     }
-    for (int sl = fxbank::kSendSlotBase; sl < fxbank::kFxSlots; ++sl)
+    for (int sl = fxbank::kSendASlotBase; sl < fxbank::kFxSlots; ++sl)
         fx_.setPlugin(sl, fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(sl)]);
 }
 
@@ -359,29 +360,48 @@ void Engine::setFxType(int s, int slot, int type) noexcept
     if (! validFxSlot(slot))
         return;
     s &= kScenes - 1;
-    auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
-    if (st.type != type)
-    {
-        st.type = static_cast<std::int8_t>(type < 0 ? -1 : type);
-        st.optionMask = 0; // the old type's options do not apply to the new one
-        for (auto& v : st.params)
-            v = 0.0f;
-        if (type >= 0 && (slot >= fxbank::kRackSlotBase || s == focusedRack()))
-            for (int k = 0; k < base::kKnobs; ++k)
-                st.params[k] = fx_.stored(slot, type, k);
-    }
+    const auto updateMirror = [&](int sceneIdx) noexcept {
+        auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
+        if (st.type != type)
+        {
+            st.type = static_cast<std::int8_t>(type < 0 ? -1 : type);
+            st.optionMask = 0; // the old type's options do not apply to the new one
+            for (auto& v : st.params)
+                v = 0.0f;
+            if (type >= 0)
+            {
+                if (slot < fxbank::kRackSlotBase)
+                {
+                    const int track = slot / fxbank::kInsertUnits;
+                    const int unit = slot % fxbank::kInsertUnits;
+                    for (int k = 0; k < base::kKnobs; ++k)
+                        st.params[k] = fx_.storedTrack(sceneIdx, track, unit, type, k);
+                }
+                else
+                {
+                    for (int k = 0; k < base::kKnobs; ++k)
+                        st.params[k] = fx_.stored(slot, type, k);
+                }
+            }
+        }
+    };
     if (slot < fxbank::kRackSlotBase)
     {
+        updateMirror(s);
         fx_.setTrackType(s, slot / fxbank::kInsertUnits, slot % fxbank::kInsertUnits, type);
     }
-    else if (slot < fxbank::kSendSlotBase)
+    else if (slot < fxbank::kSendASlotBase)
     {
         const int rack = (slot - fxbank::kRackSlotBase) / fxbank::kRackUnits;
-        if (rack == s || s == currentScene())
-            fx_.setType(slot, type);
+        updateMirror(s);
+        if (rack != s)
+            updateMirror(rack);
+        fx_.setType(slot, type);
     }
-    else if (s == currentScene())
+    else
     {
+        for (int r = 0; r < kScenes; ++r)
+            updateMirror(r);
         fx_.setType(slot, type);
     }
 }
@@ -391,17 +411,26 @@ void Engine::setFxBypass(int s, int slot, bool on) noexcept
     if (! validFxSlot(slot))
         return;
     s &= kScenes - 1;
-    fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].bypass = on ? 1 : 0;
+    const std::uint8_t bp = on ? 1 : 0;
     if (slot < fxbank::kRackSlotBase)
+    {
+        fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].bypass = bp;
         fx_.setTrackBypass(s, slot / fxbank::kInsertUnits, slot % fxbank::kInsertUnits, on);
-    else if (slot < fxbank::kSendSlotBase)
+    }
+    else if (slot < fxbank::kSendASlotBase)
     {
         const int rack = (slot - fxbank::kRackSlotBase) / fxbank::kRackUnits;
-        if (rack == s || s == currentScene())
-            fx_.setBypass(slot, on);
-    }
-    else if (s == currentScene())
+        fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].bypass = bp;
+        if (rack != s)
+            fxScenes_[static_cast<std::size_t>(rack)].slot[static_cast<std::size_t>(slot)].bypass = bp;
         fx_.setBypass(slot, on);
+    }
+    else
+    {
+        for (auto& sc : fxScenes_)
+            sc.slot[static_cast<std::size_t>(slot)].bypass = bp;
+        fx_.setBypass(slot, on);
+    }
 }
 
 void Engine::setFxKnob(int s, int slot, int type, int k, float v01) noexcept
@@ -409,19 +438,31 @@ void Engine::setFxKnob(int s, int slot, int type, int k, float v01) noexcept
     if (! validFxSlot(slot) || k < 0 || k >= base::kKnobs)
         return;
     s &= kScenes - 1;
-    auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
-    if (st.type == type)
-        st.params[k] = v01 < 0.0f ? 0.0f : (v01 > 1.0f ? 1.0f : v01);
+    const float clamped = v01 < 0.0f ? 0.0f : (v01 > 1.0f ? 1.0f : v01);
+    const auto updateMirror = [&](int sceneIdx) noexcept {
+        auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
+        if (st.type == type)
+            st.params[k] = clamped;
+    };
     if (slot < fxbank::kRackSlotBase)
+    {
+        updateMirror(s);
         fx_.setTrackKnob(s, slot / fxbank::kInsertUnits, slot % fxbank::kInsertUnits, type, k, v01);
-    else if (slot < fxbank::kSendSlotBase)
+    }
+    else if (slot < fxbank::kSendASlotBase)
     {
         const int rack = (slot - fxbank::kRackSlotBase) / fxbank::kRackUnits;
-        if (rack == s || s == currentScene())
-            fx_.setKnob(slot, type, k, v01);
-    }
-    else if (s == currentScene())
+        updateMirror(s);
+        if (rack != s)
+            updateMirror(rack);
         fx_.setKnob(slot, type, k, v01);
+    }
+    else
+    {
+        for (int r = 0; r < kScenes; ++r)
+            updateMirror(r);
+        fx_.setKnob(slot, type, k, v01);
+    }
 }
 
 void Engine::setFxOption(int s, int slot, int type, int which, int v) noexcept
@@ -429,22 +470,33 @@ void Engine::setFxOption(int s, int slot, int type, int which, int v) noexcept
     if (! validFxSlot(slot) || which < 0 || which >= fxbank::kSlotOptions)
         return;
     s &= kScenes - 1;
-    auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
-    if (st.type == type)
-    {
-        st.options[which] = static_cast<std::int16_t>(v);
-        st.optionMask = static_cast<std::uint8_t>(st.optionMask | 1u << which);
-    }
+    const auto updateMirror = [&](int sceneIdx) noexcept {
+        auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
+        if (st.type == type)
+        {
+            st.options[which] = static_cast<std::int16_t>(v);
+            st.optionMask = static_cast<std::uint8_t>(st.optionMask | 1u << which);
+        }
+    };
     if (slot < fxbank::kRackSlotBase)
+    {
+        updateMirror(s);
         fx_.setTrackOption(s, slot / fxbank::kInsertUnits, slot % fxbank::kInsertUnits, type, which, v);
-    else if (slot < fxbank::kSendSlotBase)
+    }
+    else if (slot < fxbank::kSendASlotBase)
     {
         const int rack = (slot - fxbank::kRackSlotBase) / fxbank::kRackUnits;
-        if (rack == s || s == currentScene())
-            fx_.setOption(slot, type, which, v);
-    }
-    else if (s == currentScene())
+        updateMirror(s);
+        if (rack != s)
+            updateMirror(rack);
         fx_.setOption(slot, type, which, v);
+    }
+    else
+    {
+        for (int r = 0; r < kScenes; ++r)
+            updateMirror(r);
+        fx_.setOption(slot, type, which, v);
+    }
 }
 
 void Engine::setFxSidechain(int s, int slot, model::SidechainSource src) noexcept
@@ -453,25 +505,34 @@ void Engine::setFxSidechain(int s, int slot, model::SidechainSource src) noexcep
         return;
     s &= kScenes - 1;
     const auto clamped = src.clamped();
-    fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].sidechain = clamped;
     if (slot < fxbank::kRackSlotBase)
+    {
+        fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].sidechain = clamped;
         fx_.setTrackSidechain(s, slot / fxbank::kInsertUnits, slot % fxbank::kInsertUnits, clamped);
-    else if (slot < fxbank::kSendSlotBase)
+    }
+    else if (slot < fxbank::kSendASlotBase)
     {
         const int rack = (slot - fxbank::kRackSlotBase) / fxbank::kRackUnits;
-        if (rack == s || s == currentScene())
-            fx_.setSidechain(slot, clamped);
-    }
-    else if (s == currentScene())
+        fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)].sidechain = clamped;
+        if (rack != s)
+            fxScenes_[static_cast<std::size_t>(rack)].slot[static_cast<std::size_t>(slot)].sidechain = clamped;
         fx_.setSidechain(slot, clamped);
+    }
+    else
+    {
+        for (auto& sc : fxScenes_)
+            sc.slot[static_cast<std::size_t>(slot)].sidechain = clamped;
+        fx_.setSidechain(slot, clamped);
+    }
 }
 
 void Engine::setFxMode(int s, int mode) noexcept
 {
-    s &= kScenes - 1;
-    fxScenes_[static_cast<std::size_t>(s)].fxMode = static_cast<std::uint8_t>(mode);
-    if (s == currentScene())
-        fx_.setFxMode(::fx::fxModeFromValue(mode));
+    (void) s;
+    const auto m = static_cast<std::uint8_t>(mode);
+    for (auto& sc : fxScenes_)
+        sc.fxMode = m;
+    fx_.setFxMode(::fx::fxModeFromValue(mode));
 }
 
 void Engine::setInstrument(int s, int t, sources::InstrumentSource* inst) noexcept
@@ -491,6 +552,7 @@ void Engine::setFxPlugin(int s, int slot, fxbank::FxPlugin* node) noexcept
     if (! validFxSlot(slot))
         return;
     s &= kScenes - 1;
+    auto* prev = fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(slot)];
     fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(slot)] = node;
     if (slot < fxbank::kRackSlotBase)
     {
@@ -502,15 +564,10 @@ void Engine::setFxPlugin(int s, int slot, fxbank::FxPlugin* node) noexcept
         if (phys >= 0)
             fx_.setPluginPhysical(phys, node);
     }
-    else if (slot < fxbank::kSendSlotBase)
+    else
     {
-        const int rack = (slot - fxbank::kRackSlotBase) / fxbank::kRackUnits;
-        if (rack == s || s == currentScene())
+        if (node != nullptr || fx_.plugin(slot) == prev)
             fx_.setPlugin(slot, node);
-    }
-    else if (s == currentScene())
-    {
-        fx_.setPlugin(slot, node);
     }
 }
 

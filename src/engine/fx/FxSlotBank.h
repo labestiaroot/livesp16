@@ -1,18 +1,20 @@
-// FxSlotBank — Two-Space Logical (170) / Physical Sparse (458) FX Bank (ADR-TWL-02 / ADR-TWL-05, PR-MR-03):
+// FxSlotBank — Two-Space Logical (174) / Physical Sparse (462) FX Bank (ADR-TWL-02 / ADR-TWL-05, PR-MR-03 / PR-MR-05):
 //
-// Logical 1D surface (0..169, projected onto focusedRack_):
+// Logical 1D surface (0..173, projected onto focusedRack_):
 //   - 16 tracks x 6 serial units (0..95)
 //   - 16 rack buses x 4 serial units (96..159)
-//   - 1 Send bus x 4 serial units (160..163)
-//   - 1 Master bus x 6 serial units (164..169)
+//   - Send A x 4 serial units (160..163)
+//   - Send B x 4 serial units (164..167)
+//   - Master x 6 serial units (168..173)
 //
-// Physical Sparse 2D pool (kSparseFxSlots = 458):
+// Physical Sparse 2D pool (kSparseFxSlots = 462):
 //   - 64 pooled Track FX chains x 6 serial units (0..383), leased via fxMap_[rack][track]
 //   - 16 Rack buses x 4 serial units (384..447)
-//   - 1 Send bus x 4 serial units (448..451)
-//   - 1 Master bus x 6 serial units (452..457)
+//   - Send A x 4 serial units (448..451)
+//   - Send B x 4 serial units (452..455)
+//   - Master x 6 serial units (456..461)
 //
-// Active slots are tracked in sparseActiveSlotsMask_[8] (512 >= 458 bits) so anyActive(), onTransportStart(),
+// Active slots are tracked in sparseActiveSlotsMask_[8] (512 >= 462 bits) so anyActive(), onTransportStart(),
 // silenceAndClear(), and idle checks run in O(active) via std::countr_zero without scanning empty slots.
 #pragma once
 
@@ -118,8 +120,11 @@ public:
     }
 
     // ---- D7 instances & DevicePool (OnDemand; fx/FxProcessor.h, fx/DevicePool.h) ----
+    ::fx::Instances instances() const noexcept { return instances_; }
     std::unique_ptr<::fx::EffectBase> acquireInstance(int slot, int type);
+    std::unique_ptr<::fx::EffectBase> acquireInstancePhysical(int physicalSlot, int type);
     ::fx::EffectBase* adopt(int slot, int type, ::fx::EffectBase* e) noexcept;
+    ::fx::EffectBase* adoptForRack(int rack, int logicalSlot, int type, ::fx::EffectBase* e) noexcept;
     ::fx::EffectBase* adoptPhysical(int physicalSlot, int type, ::fx::EffectBase* e) noexcept;
     ::fx::EffectBase* takeReleased() noexcept;
     void retireReleased(std::uint64_t blockIndex) noexcept;
@@ -141,7 +146,13 @@ public:
                    ? rangeIdlePhysical(sparseRackSlot(rack, 0), kRackUnits)
                    : true;
     }
-    bool sendIdle() const noexcept { return rangeIdlePhysical(kSparseSendSlotBase, kSendUnits); }
+    bool sendIdle(int bus) const noexcept
+    {
+        return (bus >= 0 && bus < kSendBuses) ? rangeIdlePhysical(sparseSendBusSlot(bus, 0), kSendUnits) : true;
+    }
+    bool sendAIdle() const noexcept { return sendIdle(0); }
+    bool sendBIdle() const noexcept { return sendIdle(1); }
+    bool sendIdle() const noexcept { return sendAIdle() && sendBIdle(); }
     bool masterIdle() const noexcept { return rangeIdlePhysical(kSparseMasterSlotBase, kMasterUnits); }
     bool anyActive() const noexcept
     {
@@ -154,7 +165,8 @@ public:
 
     void processTrackChain(int track, float* l, float* r) noexcept { processTrackChain(focusedRack_, track, l, r); }
     void processRackChain(int rack, float* l, float* r) noexcept;
-    bool processSendChain(float* l, float* r) noexcept;
+    bool processSendChain(int bus, float* l, float* r) noexcept;
+    bool processSendChain(float* l, float* r) noexcept { return processSendChain(0, l, r); }
     void processMasterChain(float* l, float* r) noexcept;
 
     void processInsert(int track, float* l, float* r) noexcept { processTrackChain(track, l, r); }
@@ -175,6 +187,7 @@ public:
     const ::fx::FxProcessor& slot(int s) const noexcept;
     std::span<const ::fx::EffectDescriptor* const> types(::fx::SlotKind) const noexcept;
     float stored(int s, int type, int k) const noexcept;
+    float storedTrack(int rack, int track, int unit, int type, int k) const noexcept;
     float effective(int s, int k) const noexcept;
     std::uint8_t lockMask(int s) const noexcept;
     model::SidechainSource sidechain(int s) const noexcept;
@@ -182,13 +195,13 @@ public:
     ::fx::FxMode fxMode() const noexcept { return mode_; }
     static ::fx::SlotKind kindOf(int s) noexcept
     {
-        if (s < kSendSlotBase)
+        if (s < kSendASlotBase)
             return ::fx::SlotKind::Insert;
         return s < kMasterSlotBase ? ::fx::SlotKind::Send : ::fx::SlotKind::Master;
     }
     static ::fx::SlotKind kindOfPhysical(int p) noexcept
     {
-        if (p < kSparseSendSlotBase)
+        if (p < kSparseSendASlotBase)
             return ::fx::SlotKind::Insert;
         return p < kSparseMasterSlotBase ? ::fx::SlotKind::Send : ::fx::SlotKind::Master;
     }
@@ -256,7 +269,7 @@ private:
 
     std::array<std::unique_ptr<::fx::FxProcessor>, kSparseFxSlots> slots_{};
     std::unique_ptr<::fx::FxProcessor> emptySlot_;
-    std::array<Hook, base::kTracks + base::kRackBuses + 2> hooks_{};
+    std::array<Hook, base::kTracks + base::kRackBuses + kSendBuses + 1> hooks_{};
     ::fx::ProcessContext ctx_{44100.0, 120.0, false, 0u, {}, 0};
     std::array<SlotParams, kSparseFxSlots> state_{};
     std::array<model::SidechainSource, kSparseFxSlots> sidechain_{};

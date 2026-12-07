@@ -67,8 +67,10 @@ void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
         }
         const float master[2] = {toDb(m.masterPeak[0]), toDb(m.masterPeak[1])};
         const float send[2] = {toDb(m.sendPeak[0]), toDb(m.sendPeak[1])};
+        const float sendB[2] = {toDb(m.sendBPeak[0]), toDb(m.sendBPeak[1])};
         decay(master_, master, nowMs, frameMs);
         decay(send_, send, nowMs, frameMs);
+        decay(sendB_, sendB, nowMs, frameMs);
         for (std::size_t r = 0; r < base::kRacks; ++r)
         {
             const float rackIn[2] = {toDb(m.rackPeak[r][0]), toDb(m.rackPeak[r][1])};

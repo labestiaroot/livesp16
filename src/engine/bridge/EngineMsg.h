@@ -71,7 +71,7 @@ struct RackMsg
     RackOp op {};
     std::uint8_t scene = 0, rack = 0; // rack = track index when op == TrackAssign
     std::int8_t rackBus = -1;         // -1 = direct mainBus, 0..kRackBuses-1
-    std::uint8_t volume = 100, send = 0, outAssign = 0;
+    std::uint8_t volume = 100, send = 0, sendB = 0, outAssign = 0;
     std::int8_t pan = 0;
     bool mute = false, solo = false;
 };
@@ -86,6 +86,7 @@ struct FxMsg
     std::uint8_t index = 0;                          // knob k / option index
     float value = 0.0f;                              // knob 0–1, option value, bypass ≥ 0.5
     std::uint8_t scKind = 0, scIndex = 0, scTap = 0; // model::SidechainSource for FxOp::Sidechain
+    std::int8_t scRack = -1;                         // -1 = host rack, 0..kRacks-1 = cross-rack Track source
 };
 
 enum class ControlId : std::uint8_t
@@ -174,7 +175,7 @@ enum class InstallKind : std::uint8_t
     CaptureHub,  // base::capture::CaptureHub (refcounted; destroy = its release)
     Chain,       // seq::ChainPlan
     Arrangement, // seq::ArrangementPlan
-    FxInstance,  // fx::EffectBase prepared for (scene = FX slot, index = type), D7 (EngineBridge::prefetchFx)
+    FxInstance,  // fx::EffectBase prepared for (physSlot = physical FX slot or tagged rack+slot, index = type), D7
     Instrument,  // sources::InstrumentSource of (scene, index = track): a PLUGIN track's instrument (plan §10.2)
     Preview,     // voice::SampleBuffer for the BROWSE preview voice (LIB-011): a retained reference, null = stop
     FxPlugin,    // fxbank::FxPlugin of (scene, index = FX slot): a PLUGIN slot's hosted effect (plan §10.2)
@@ -184,6 +185,7 @@ struct InstallMsg
 {
     InstallKind kind {};
     std::uint8_t scene = 0, index = 0;
+    std::uint16_t physSlot = 0xFFFFu;
     const void* object = nullptr;
     void (*destroy)(const void*) noexcept = nullptr; // frees `object` off the audio thread (null for samples)
 };

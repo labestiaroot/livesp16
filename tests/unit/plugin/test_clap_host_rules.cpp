@@ -271,10 +271,15 @@ TEST_CASE("clap rules: processing starts and stops on the audio thread", "[plugi
         rig->bridge->collect();
         CHECK(fx.delta(&P::instances) == 0);
     }
-    SECTION("its scene leaves the window: rings out, stops, goes")
+    SECTION("focus switches keep populated rack live; explicit unmount stops and retires")
     {
         rig->switchTo(1);
         tracks->setScenes(1, -1);
+        CHECK(tracks->live(0, kTrack));
+        CHECK(fx.delta(&P::stops) == 0);
+        CHECK(fx.delta(&P::instances) == 1);
+
+        tracks->unmount(0, kTrack);
         std::uint32_t now = 0;
         for (int k = 0; k < 200 && tracks->busy(); ++k)
         {
@@ -283,7 +288,7 @@ TEST_CASE("clap rules: processing starts and stops on the audio thread", "[plugi
         }
         REQUIRE_FALSE(tracks->busy());
         CHECK(fx.delta(&P::stops) == 1);
-        CHECK(fx.delta(&P::heldKeys) == 0); // the switch's all-notes-off reached it
+        CHECK(fx.delta(&P::heldKeys) == 0);
         for (int k = 0; k < 4; ++k)
             rig->block();
         rig->bridge->collect();

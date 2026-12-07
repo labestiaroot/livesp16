@@ -9,7 +9,8 @@ namespace gui::screens
 {
 struct MixerView
 {
-    std::string_view sendFx = "NONE", masterFx = "NONE";
-    int busPage = 0; // 0 SEND, 1 MASTER
+    std::string_view sendFx = "NONE", sendBFx = "NONE", masterFx = "NONE";
+    int busPage = 0; // 0 SEND A, 1 MASTER, 2 SEND B
+    int sendADevices = 0, sendBDevices = 0, masterDevices = 0;
 };
 } // namespace gui::screens
