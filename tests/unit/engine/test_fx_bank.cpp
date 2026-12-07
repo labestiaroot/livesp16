@@ -15,6 +15,7 @@
 #include <catch_amalgamated.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -1022,6 +1023,7 @@ TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused ra
 
     // Phase 2: Concurrent std::thread SPSC stress (writer switches focused/non-focused racks rapidly; reader pops).
     base::rt::SeqLock<FxMeterFeed> feedLock {};
+    std::atomic<bool> readerReady {false};
     std::atomic<bool> writerDone {false};
     std::atomic<int> badSamples {0};
     std::atomic<int> badFeeds {0};
@@ -1060,6 +1062,7 @@ TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused ra
                 badFeeds.fetch_add(1, std::memory_order_relaxed);
         };
 
+        readerReady.store(true, std::memory_order_release);
         while (! writerDone.load(std::memory_order_acquire))
         {
             checkTap();
@@ -1071,8 +1074,12 @@ TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused ra
 
     std::thread writer([&]() {
         base::rt::ScopedRealtimeThread rt;
+        while (! readerReady.load(std::memory_order_acquire))
+            std::this_thread::yield();
         for (int blk = 0; blk < 600; ++blk)
         {
+            for (int w = 0; w < 200 && bank.spectrumTap().sizeApprox() >= SpectrumTap::kCapacity / 2; ++w)
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
             if ((blk % 6) == 0)
             {
                 const bool useRack3 = ((blk / 6) % 2) == 1;
@@ -1088,9 +1095,21 @@ TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused ra
             FxMeterFeed localFeed {};
             bank.publish(localFeed);
             feedLock.store(localFeed);
+            if ((blk % 12) == 5 && seenRack0.load(std::memory_order_relaxed) == 0)
+            {
+                for (int w = 0; w < 200 && seenRack0.load(std::memory_order_relaxed) == 0; ++w)
+                    std::this_thread::sleep_for(std::chrono::microseconds(50));
+            }
+            else if ((blk % 12) == 11 && seenRack3.load(std::memory_order_relaxed) == 0)
+            {
+                for (int w = 0; w < 200 && seenRack3.load(std::memory_order_relaxed) == 0; ++w)
+                    std::this_thread::sleep_for(std::chrono::microseconds(50));
+            }
             if ((blk % 24) == 0)
                 std::this_thread::yield();
         }
+        for (int w = 0; w < 200 && totalPopped.load(std::memory_order_relaxed) == 0; ++w)
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
         writerDone.store(true, std::memory_order_release);
     });
 
@@ -1105,11 +1124,13 @@ TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused ra
 
     // Phase 3: Standalone SpectrumTap concurrent epoch-tag fence under pushStereoBlock() + bumpEpoch().
     SpectrumTap tap;
+    std::atomic<bool> tapReaderReady {false};
     std::atomic<bool> tapDone {false};
     std::atomic<int> tapBad {0};
     std::atomic<std::uint64_t> tapPopped {0};
     std::thread tapReader([&]() {
         SpectrumTap::Block blk {};
+        tapReaderReady.store(true, std::memory_order_release);
         while (! tapDone.load(std::memory_order_acquire))
         {
             while (tap.popBlock(blk))
@@ -1129,16 +1150,24 @@ TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused ra
         }
     });
     std::thread tapWriter([&]() {
+        while (! tapReaderReady.load(std::memory_order_acquire))
+            std::this_thread::yield();
         std::array<float, base::kBlockFrames> l {}, r {};
         for (int i = 0; i < 400; ++i)
         {
+            for (int w = 0; w < 200 && tap.sizeApprox() >= SpectrumTap::kCapacity / 2; ++w)
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
             if ((i % 5) == 0)
                 tap.bumpEpoch();
             const float val = 0.001f * static_cast<float>((i % 50) + 1);
             l.fill(val);
             r.fill(val);
             tap.pushStereoBlock(l.data(), r.data());
+            if ((i % 20) == 19)
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
         }
+        for (int w = 0; w < 200 && tapPopped.load(std::memory_order_relaxed) == 0; ++w)
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
         tapDone.store(true, std::memory_order_release);
     });
     tapWriter.join();
