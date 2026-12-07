@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security or Hardware-Safety Vulnerability (Private)
+    url: https://github.com/labestiaroot/livesp16/security/advisories/new
+    about: Use private vulnerability reporting for hardware safety traps, power/thermal hazards, or security flaws.
+  - name: SP16:LIVE Performer's Workflow Guide
+    url: https://github.com/labestiaroot/livesp16/blob/two-layer/docs/WORKFLOW-GUIDE.md
+    about: Check physical panel gestures, 3-scope patterns, DeviceView, and 2-level Mixer workflows.

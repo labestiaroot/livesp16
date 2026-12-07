@@ -1,0 +1,216 @@
+# SP16:LIVE Performer's Workflow Guide
+
+Keep this guide next to your Pioneer DJ TORAIZ SP-16. Every gesture below uses **real physical SP-16 panel controls and touch targets**—no external keyboard required.
+
+---
+
+## 1. Core Concepts: `Project → 16 Racks → 16 Tracks`
+
+**SP16:LIVE** (`livesp16`, `two-layer` track) organizes every project as three clean layers:
+
+```text
+Project (Global Master Clock BPM, Swing, Send A, Send B, Master Chain, Prophet-6 AFS)
+ └── 16 Racks: R01..R16 (Each Rack IS its own Stereo Bus + up to 4 Rack FX)
+      └── 16 Tracks per Rack: T01..T16 (256 Instruments total; Sample / Thru / MIDI / AS-1 / CLAP Plugin)
+           └── 16 Patterns per Track (1..64 steps, P-locks, Motion lanes) + up to 6 Track FX
+```
+
+- **Always-Running Racks:** When you press **PLAY**, every populated Rack (`R01..R16`) runs continuously and **phase-locked** to the master clock. Focusing a different Rack or opening a Track never stops or cuts audio on other Racks.
+- **Zero-Cost Mute & Phase-Locked Re-Entry:** When you mute a Rack (or its audio and effect tails decay below **`-90 dBFS`**), its voices and DSP chains drop to **0% CPU** automatically while its sequencer phase stays locked to the master transport. When you unmute it, it re-enters sample-accurately on the beat.
+- **Per-Rack Choke Groups (`1..8`):** Choke groups are isolated inside each Rack—Track choke group `1` in `R01` never chokes a sound in `R02`.
+- **Project-Global Resources:** Master `BPM`, `Send A` (up to 4 slots), `Send B` (up to 4 slots), `Master` chain (up to 6 slots), and the onboard **Prophet-6-derived analog filter** are shared project-wide.
+
+---
+
+## 2. Screen Layout & Navigation (`Global` ↔ `Rack Focused` ↔ `TrackView`)
+
+### Top ContextBar (6 Fixed Slots)
+
+Across all main views, the top ContextBar gives direct touch access to:
+1. **`PROJECT` / `BACK (↩)`** — Open Project browser on top-level screens, or step back one level.
+2. **`BPM · QUANTIZE`** — Current tempo and quantize grid; tap to open the BPM & Quantize popup (or press **`SHIFT + STRIP MODE`** on the panel).
+3. **`BAR:BEAT:STEP · SCN · PAT · SCOPE`** — Live playhead position, focused Rack/Pattern readout, and the clickable **`SCOPE`** pill (**`GLB`** / **`SCN`** / **`TRK`**).
+4. **`DEVICES (N)`** — Shows active devices on the current scope and opens **DeviceView** (`800×480` horizontal chain editor).
+5. **`SONG`** — Opens the **Arranger**.
+6. **`UTILITY`** — Opens **Utility** settings (also **`SHIFT + HOME`**).
+
+### SceneView v2 (`SCENE`)
+
+<p align="center">
+  <img src="media/sceneview.png" alt="SceneView v2 layout" width="800">
+</p>
+
+- **Top-Left `4×4` Grid:** Tracks `T01..T16` of the currently cursor-highlighted or focused Rack (`SMPL`, `THRU`, `MIDI`, `AS-1`, `PLUG`, pattern `P01..P16`, mute/solo badges, device count, and live mini meter).
+- **Center `EDIT` Rail:** Contextual **`COPY` · `PAST` · `DUP` · `DEL` · `UNDO` · `REDO`** actions targeting the selected Track (`T01..T16`), focused Rack (`S01..S16`), or Global (`GLB`)—backed by single-step Undo/Redo and unsaved-take protection.
+- **Top-Right Device Inspector:** Quick `[MST]` / `[SCN]` / `[TRK]` chain viewer with `[P1/P2]` parameter page toggle and 1-tap `ON`/`BYP` bypass buttons.
+- **Bottom `1×16` Strip:** Racks `R01..R16` with `M`/`S`/`PLAY` badges, `FX` count, live peak bar, and a single accent cursor.
+
+### The Three Navigation States
+
+| State | What **Selector** Does | What **Pads `1–16`** Do | How to Move |
+| :--- | :--- | :--- | :--- |
+| **1. Global `SceneView`** | Moves the **Rack cursor (`R01..R16`)** only—**zero audio interruption** | Focuses **Rack `r`** (moves to Rack Focused) | Turn **Selector**, push **Selector**, or press **Pad `r`** |
+| **2. Rack Focused `SceneView`** | Selects Track `T01..T16` (`SHIFT + Selector` switches Rack) | Opens **`TrackView`** (`TRACK MENU`) for **Track `t`** | Press **Pad `t`**, or **BACK** / **Clean Tap SCENE** to return to Global |
+| **3. `TrackView` (`R_r › T_t`)** | Walks track parameters, modules, and action cards | **100% Performance-Free** (`TRACK`, `SLICE`, `SCALE`, aftertouch) | **BACK** returns to Focused Rack; **Double BACK** / **SCENE** returns to Global |
+
+### Fast Silent Jumps (`SCENE` & `TRACK` Modifiers)
+
+- **Hold `SCENE` + `Pad S` → release:** Silently jumps to Rack `S` (pad LEDs flip from 16 Racks to 16 Tracks while held, and pads are muted so no sound triggers).
+- **Hold `SCENE` + `Pad S` → `Pad T`:** Silently jumps straight into `TrackView (R_S › T_T)`.
+- **Hold `TRACK` + `Pad M`:** Silently selects Track `M` without triggering audio.
+- **Clean Tap `SCENE`:** From anywhere, opens `SceneView` (or toggles Focused → Global when already in `SceneView`).
+
+---
+
+## 3. Rack & Track Mute / Solo
+
+**MUTE** follows your current navigation context automatically:
+
+| Context | `MUTE` Mode + `Pad n` | Hold `MUTE` + `Pad n` (Solo) | `SHIFT + Pad n` (in `MUTE` mode) |
+| :--- | :--- | :--- | :--- |
+| **Global `SceneView` / Mixer Layer 1 (Racks)** | Toggles **Rack `n`** Mute | Toggles **Rack `n`** Solo | Mutes all other Racks (press again to unmute all) |
+| **Rack Focused / `TrackView` / Mixer Layer 2 (Tracks)** | Toggles **Track `n`** Mute | Toggles **Track `n`** Solo | Mutes all other Tracks in the Rack |
+
+- You can choose whether a Track mute stops sound immediately (**`STOP SOUND`**) or stops triggering new steps while letting tails ring (**`STOP STEPS`**) via the `MUTE` toggle inside `TrackView`.
+- Configure muted pad LED brightness (`OFF`, `FAINT`, `LOW`, `MEDIUM`, `HIGH`) in **`UTILITY › PADS & STRIP › MUTE LED BRIGHTNESS`**.
+
+---
+
+## 4. 3-Scope Pattern Launch & `PATTERN` Cascade
+
+Tap the **`SCOPE`** pill in the top ContextBar to cycle between three pattern-switching scopes:
+- **`GLB` (Global):** Switching to Pattern `k` switches **all 16 Racks × 16 Tracks** together on the quantize boundary.
+- **`SCN` (Rack / Scene):** Switching to Pattern `k` switches **all 16 Tracks of the focused Rack** only, leaving other Racks undisturbed.
+- **`TRK` (Track):** Switching to Pattern `k` switches **only the selected Track** `(R_r, T_t)`.
+
+### Pattern Gestures (`PATTERN` Key)
+
+- **Hold `PATTERN` + `STEP 1–16`:** Quantized pattern launch in the active scope (`GLB`, `SCN`, or `TRK`). Held `STEP` LEDs show active, populated, empty, and queued-blinking patterns.
+- **Hold `SCENE` + `STEP 1–16`:** Quantized Rack/Scene pattern launch.
+- **3-Step Silent Cascade (`Hold PATTERN` + `Pad S` → `Pad T` → `Pad P`):**
+  - Hold `PATTERN` + press `Pad S` (Rack `S`), then release → opens `SEQUENCE` for Rack `S`.
+  - Hold `PATTERN` + press `Pad S` → `Pad T` (Track `T`), then release → opens the Track Pattern Editor for `(R_S › T_T)`.
+  - Hold `PATTERN` + press `Pad S` → `Pad T` → `Pad P` (without releasing) → **3D teleport** straight to `(Rack S › Track T › Pattern P)`.
+- **`SHIFT + PATTERN`:** Enters **Pattern Length** mode (`STEP 1–16` + `BAR 1–4`, `4–64` steps).
+- **`SHIFT + PATTERN + Pad M`:** Clears triggers on Track `M` (moved behind `SHIFT` so bare `PATTERN + Pad` never wipes patterns accidentally).
+
+---
+
+## 5. DeviceView, Device Chains & Studio DSP
+
+<p align="center">
+  <img src="media/deviceview.png" alt="DeviceView 5-scope FX chain strip" width="800">
+</p>
+
+Tap **`DEVICES (N)`** in the ContextBar (or double-tap any slot in `SceneView` / `TrackView`) to open **DeviceView**.
+
+### Chain Slot Limits (5 Scopes)
+
+| Scope Tab | Target | Max Slots per Chain | Notes |
+| :--- | :--- | :---: | :--- |
+| **`TRK`** | Selected Track (`T01..T16`) | **6** | Up to **64 active Track FX chains** project-wide across 256 tracks |
+| **`RCK`** | Focused Rack Bus (`R01..R16`) | **4** | Processes the summed stereo bus of that Rack (`16 × 4 = 64` slots) |
+| **`SND A`** | Global Send A Bus | **4** | Shared Send A return processing |
+| **`SND B`** | Global Send B Bus | **4** | Shared Send B return processing |
+| **`MST`** | Global Master Bus | **6** | Final stereo bus before hardware outputs |
+
+### DeviceView Controls
+
+- **`<` / `>`:** Reorder the selected device earlier or later in the serial chain.
+- **`+ FX` / `DEL`:** Insert a built-in effect or external CLAP plug-in (`sp16plugins` SPEC 0.2), or remove the selected device cleanly (`RetireQueue` reclaims it off-thread with zero audio clicks).
+- **`SC` (Sidechain):** Pick an external sidechain key (`TRACK 1–16`, `RACK 1–16`, `SEND A`, `SEND B`, `MASTER`) for `Studio Comp` or `Auto Filter`. Cyclic routings (`A → B → A`) are automatically rejected to protect audio stability.
+- **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope.
+- **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
+- **DSP Budget Governor:** Monitors engine load; warns at **80%** DSP and guards against heavy additions above **85%** to prevent audio dropouts (`0 XRUNs`).
+
+### Built-in Studio DSP Devices
+
+Alongside classic SP-16 insert/bus effects (`Chorus`, `Flanger`, `Phaser`, `Lo-Fi`, `Distortion`, `Compressor`, `Ducker`, `Insert Delay`, `Send Delay`, `Reverb`, `Vintage Pitch`, `Multi-Mode Filter`) and external **CLAP** effects, SP16:LIVE includes the Studio DSP suite:
+
+- **`UTILITY`:** Gain (`-inf..+36 dB`), stereo Width (`0..200%`), channel mode (`Stereo/Mono/L/R/Swap`), L/R phase invert, DC filter, Balance.
+- **`STUDIO EQ` / `2 BAND EQ`:** Multi-band TPT/SVF equalizer with live spectrum (`FFT`) visualization.
+- **`STUDIO COMP`:** Feed-forward stereo compressor with RMS/Peak detection, soft knee, optional `2 ms` look-ahead, sidechain HPF, external sidechain key, and live Gain Reduction metering.
+- **`AUTO FILTER`:** Zero-Delay Feedback (ZDF) SVF / 4-pole ladder filter (`LP`, `BP`, `HP`, `Notch`) with LFO, envelope follower, and external sidechain modulation.
+- **`SATURATOR`:** 2× oversampled waveshaper with symmetric/asymmetric `tanh`, soft-clip, and wavefold curves, drive, tone, and DC blocker.
+- **`MULTI DELAY`:** 6 stereo algorithms (**`DigitalStereo`**, **`PingPong`**, **`TapeWarm`**, **`BbdAnalog`**, **`DualTap`**, **`Diffused`**) with click-free `~10 ms` (`448`-frame) crossfades when switching algorithms live.
+- **`MULTI REVERB`:** 6 stereo reverb algorithms (**`Hall`**, **`Room`**, **`Plate`**, **`Chamber`**, **`Shimmer`**, **`SpringNonLinear`**) with click-free `~10 ms` (`448`-frame) algorithm crossfades and automatic `-120 dBFS` tail sleep.
+- **`MASTER LIMITER`:** Look-ahead brickwall limiter (`-6.0..-0.1 dBFS` ceiling) with live Gain Reduction readout.
+
+---
+
+## 6. 2-Level Mixer (`HOME`)
+
+Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), and press **`HOME`** again (or tap **`LAYER`** on the left rail) to toggle between its two layers:
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="media/mixer-racks.png" alt="Mixer Layer 1 — 16 Racks" width="100%"><br>
+      <sub><b>Layer 1 (`RACKS`):</b> 16 stereo Rack faders with live peak &amp; gain-reduction bars, Pan, Send A/B, Output Assign, plus fixed <code>SEND A</code>, <code>SEND B</code>, and <code>MASTER</code> strips.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="media/mixer-tracks.png" alt="Mixer Layer 2 — 16 Tracks" width="100%"><br>
+      <sub><b>Layer 2 (`TRACKS`):</b> 16 Track faders of the focused Rack with live track meters, <code>R01..R16</code> / output assignment, Pan, Send, Mute, and Solo.</sub>
+    </td>
+  </tr>
+</table>
+
+- **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
+- **Touch Faders & Encoders:** Drag directly on any strip meter to move its fader. Knobs `1–3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4–6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
+- **Left Rail Shortcuts:** `ANALOG FILTER SETTING`, `FX MODE` (`BOTH` / `SEND` / `MASTER`), `FX TYPE` (tap `SEND A` / `SEND B` / `MASTER` chips on the right to jump straight to their chains), `OUTPUT SETTING`, and `LAYER` (`RACKS` / `TRACKS`).
+
+---
+
+## 7. Onboard Prophet-6-Derived Analog Filter: Single-Owner Rule
+
+The Pioneer SP-16 has an onboard analog filter derived from the Dave Smith **Prophet-6** in hardware. In SP16:LIVE, **only one target can own the analog filter at a time**:
+- **`Master`**
+- **`Rack r`** (`R01..R16`, Pre or Post Rack FX)
+- **`Track (r, t)`** (`R01..R16 › T01..T16`, Pre or Post Track FX)
+
+If the analog filter is already active elsewhere and you enable `AFS` in `DeviceView` or `ANALOG FILTER SETTING` on a new target, SP16:LIVE prompts:
+> **`Prophet-6 in use by <Owner> — move to <Target>?` — `[Cancel]` / `[Move Here]`**
+
+Choosing **`Move Here`** performs a clickless `256`-sample fade-out on the previous owner and fades in smoothly on the new owner without interrupting audio. Cloning a track or rack that holds AFS automatically bypasses AFS on the copy so hardware ownership never collides.
+
+---
+
+## 8. Arranger (`SONG`) & Stock `.prj` Compatibility
+
+### Arranger (`SONG`)
+
+Open **`SONG`** from the top ContextBar:
+- Each Arranger row defines a **`RACKS`** bitmask (`rackMask`) so you can activate a single Rack (`01`) or multiple concurrent Racks (`R01+R03+R07`), a **`PATTERN`** (`01..16`), **`REPEAT`** count (`1..99`), and an optional **`BPM`** override (`--` keeps project tempo).
+- Toggle **`ARRANGEMENT`** on the left rail (or press **`SHIFT + SelectorPush`** on a row to start playback from that row). Racks excluded from a row's `rackMask` mute cleanly into zero-CPU idle sleep while included Racks enter phase-locked.
+
+### Stock `.prj` Import (`Exclusive` Mode)
+
+When you open an official Pioneer SP-16 **`.prj`** project (or `.tpkg` / `.scn`), SP16:LIVE maps its 16 scenes into `R01..R16` and automatically marks those Racks as **`Exclusive`** launch mode:
+- Launching an `Exclusive` Rack auto-mutes peer `Exclusive` Racks so your imported Pioneer set behaves identically to the stock firmware.
+- You can switch any Rack between **`Exclusive`** and **`Layered` (Concurrent)** at any time without losing your patterns or sounds.
+
+---
+
+## 9. Pro Sampler & Waveform Editor
+
+<p align="center">
+  <img src="media/sampler-editor.png" alt="Sampler and Waveform Editor" width="800">
+</p>
+
+- **Live Sampling (`SHIFT + TRACK`):**
+  - **Retro Capture:** Grab audio you just played or auditioned from the continuous ring buffer even if you forgot to press `REC` first.
+  - **Synced Overdub & 8-Layer Undo:** Layer takes in sync with the master transport, nudge take alignment (`NUDGE` in ms), and step back through up to **8 layers** of recording undo.
+  - **`UNSAVED TAKE` Protection:** Unsaved live takes are protected against accidental track swaps, copies, or deletes until you save or unload them.
+- **Sampling / Edit & Playback Editor:**
+  - **Smart Sample Prep:** One-tap **Auto-Trim**, **Auto-Normalize**, **Zero-Crossing** snap, Multi-Take history, and native **`.flac`** sample loading.
+  - **Transient Auto-Slice (`SLICE`):** Automatically detects transients and maps slices across pads `1–16` with per-step RGB LED slice colors.
+  - **Offline WAV Editor (`PLAYBACK › EDIT`):** Destructive **Trim**, **Normalize**, **Fade In**, **Fade Out**, and **Reverse** directly on the instrument.
+  - **Hybrid Disk Streaming:** Long stems and backing tracks stream from USB (`Role::Stream`) without filling the unit's 1 GiB DDR3 RAM.
+
+---
+
+## 10. Safe Power-Off, Exit & USB Storage
+
+- **Power Off (`POWER` button or `AUTO STANDBY`):** Requires **`bootmenu 1.3.0+`**. SP16:LIVE saves your project, preferences, and unsaved resume state with atomic FAT32 verification, mutes hardware outputs, drains all audio streams, clears the display, and hands off to `bootmenu` (`rc=76`) to unmount your USB stick cleanly before cutting power. Next boot resumes right where you left off.
+- **Return to Boot Menu (`SHIFT + USB STOP` held `1.5 s`):** Or open **`UTILITY › SYSTEM › EXIT TO BOOTMENU`** to switch back to Classic Base or Official SP-16 software without power-cycling.
+- **USB Mass Storage Mode:** Available in **`UTILITY › SYSTEM › USB MASS STORAGE MODE`** when stopped and not booted from the target USB stick (or eject secondary media with **`USB STOP`** held `2 s` when safe).

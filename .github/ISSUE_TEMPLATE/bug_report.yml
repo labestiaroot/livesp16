@@ -1,0 +1,98 @@
+name: Bug Report
+description: Report a bug on SP16:LIVE or Classic Base (SP-16 hardware or Linux desktop)
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue with **SP16:LIVE (`livesp16`)**! Please fill out the fields below so we can reproduce and fix it quickly.
+        If you discovered a **hardware-safety issue** (power loss, thermal/overcurrent hazard, unintended storage writes, kernel Oops), please report it privately via [GitHub Private Vulnerability Reporting](https://github.com/labestiaroot/livesp16/security/advisories/new) instead of opening a public issue.
+
+  - type: dropdown
+    id: track
+    attributes:
+      label: Track
+      description: Which track are you running?
+      options:
+        - SP16:LIVE (two-layer / nightly-twl)
+        - Classic Base (main / nightly)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Where did the bug occur?
+      options:
+        - Pioneer DJ TORAIZ SP-16 hardware
+        - Linux desktop (x86-64 / ARM)
+        - QEMU / Emulator / Headless
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Build / Tag or Nightly Date
+      description: "e.g. v0.0.1, nightly-twl (2026-12-07), or commit SHA"
+      placeholder: "nightly-twl / v0.0.1"
+    validations:
+      required: true
+
+  - type: input
+    id: bootmenu_version
+    attributes:
+      label: Bootmenu Version (SP-16 hardware only)
+      description: "Check bootmenu screen or bootmenu.log on your USB stick (v1.3.0+ recommended for safe power-off)"
+      placeholder: "e.g. 1.3.0 (or N/A on desktop)"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: audio_period
+    attributes:
+      label: audio_period Setting
+      description: "Selected buffer size in UTILITY > AUDIO or livesp16.conf (SP-16 default: 128; desktop default: 256)"
+      options:
+        - 128 (SP-16 default)
+        - 64 (Ultra-low latency)
+        - 256 (Desktop default)
+        - 512
+        - Custom / Unknown
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: List the exact buttons, pads, screens, or settings used before the issue happened.
+      placeholder: |
+        1. Boot SP16:LIVE from USB
+        2. Load project / create 2 Racks
+        3. Press ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs & Configuration Attachment
+      description: |
+        Please attach or paste relevant logs (drag & drop files below):
+        - `bootmenu.log` from the root of your USB stick
+        - `livesp16.log` / logs inside `livesp16-twl-data/` or `livesp16-data/`
+        - Your `livesp16-twl.conf` / `livesp16.conf` if customized
+      placeholder: "Drag & drop bootmenu.log and livesp16-data/ logs here, or paste relevant lines..."
+    validations:
+      required: false
