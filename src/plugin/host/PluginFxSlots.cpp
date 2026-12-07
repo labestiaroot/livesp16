@@ -407,6 +407,8 @@ void PluginFxSlots::beginDown(int scene, int slot)
 
 bool PluginFxSlots::stepDown(int scene, int slot)
 {
+    if (! valid(scene, slot))
+        return false;
     Slot& s = at(scene, slot);
     // The engine stops it on the audio thread as it lets go of it; the bridge releases the engine's reference once retired.
     std::uint16_t mask = s.installedMask != 0 ? s.installedMask : static_cast<std::uint16_t>(1u << scene);
@@ -427,10 +429,8 @@ bool PluginFxSlots::stepDown(int scene, int slot)
     s.phase = Phase::Stored;
     if (s.unmountWhenDown)
         reset(s);
-    else if (wanted(scene))
-        bringUp(scene, slot); // wanted again meanwhile (or replace()'s instance waited for this one)
     else
-        s.waiting.reset(); // its scene left the window: the state is kept, the instance not
+        bringUp(scene, slot); // multi-rack: valid scenes 0..15 stay live (e.g. replace()'s waiting instance)
     return true;
 }
 

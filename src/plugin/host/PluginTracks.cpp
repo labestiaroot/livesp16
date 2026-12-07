@@ -382,6 +382,8 @@ void PluginTracks::beginDown(int scene, int track, bool ringOut)
 
 bool PluginTracks::stepDown(int scene, int track, std::uint32_t nowMs)
 {
+    if (! valid(scene, track))
+        return false;
     Slot& s = at(scene, track);
     if (s.ringOut && s.node->instance().processingNow())
     {
@@ -406,10 +408,8 @@ bool PluginTracks::stepDown(int scene, int track, std::uint32_t nowMs)
     s.phase = Phase::Stored;
     if (s.unmountWhenDown)
         s = Slot {};
-    else if (wanted(scene))
-        bringUp(scene, track); // wanted again meanwhile (or replace()'s instance waited for this one)
     else
-        s.waiting.reset(); // its scene left the window: the state is kept, the instance not
+        bringUp(scene, track); // multi-rack: valid scenes 0..15 stay live (e.g. replace()'s waiting instance)
     return true;
 }
 

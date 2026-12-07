@@ -91,7 +91,6 @@ constexpr std::string_view kBusItems[] = {"MASTER", "SEND"};
 constexpr std::string_view kBusItemsSendB[] = {"MASTER", "SEND B"};
 constexpr RectF kDevUnitBtn {640, 160, 112, 56};
 constexpr RectF kDevSidechainBtn {760, 160, 120, 56};
-constexpr int kSendASlotBase = 160;
 constexpr int kSendBSlotBase = 164;
 constexpr RectF cell(int c0, int span = 1) noexcept
 {
