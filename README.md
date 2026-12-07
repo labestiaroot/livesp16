@@ -3,9 +3,9 @@
 <img src="docs/media/banner.png" alt="SP16:LIVE — 16×16 Concurrent Multi-Rack Live Performance OS for Pioneer DJ TORAIZ SP-16" width="100%">
 
 <p>
-  <a href="https://github.com/labestiaroot/livesp16/releases"><img src="https://img.shields.io/badge/version-v0.0.1-blue" alt="Version v0.0.1"></a>
+  <a href="https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/version-v0.0.1-blue" alt="Version v0.0.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="License AGPL-3.0-only"></a>
-  <a href="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml"><img src="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml?query=branch%3Atwo-layer"><img src="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml/badge.svg?branch=two-layer" alt="CI"></a>
   <a href="https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl"><img src="https://img.shields.io/badge/nightly-nightly--twl-orange" alt="Nightly SP16:LIVE"></a>
 </p>
 
@@ -14,14 +14,14 @@
 </div>
 
 <p align="center">
-  <img src="docs/media/hero.gif" alt="SP16:LIVE running a 6-rack live techno set on the TORAIZ SP-16" width="800">
+  <img src="docs/media/hero.gif" alt="SP16:LIVE UI running a 6-rack techno demo (800×480)" width="800">
 </p>
 
 ---
 
 ## What is SP16:LIVE?
 
-**SP16:LIVE** (`livesp16`, `two-layer` track) reimagines the Pioneer DJ TORAIZ SP-16 for uninterrupted live performance. Instead of switching between 16 mutually exclusive scenes, your project becomes **16 concurrent Racks × 16 Instruments** (256 tracks total), all locked to one master clock and mixed through a two-level console, dedicated Send A/B buses, a Master chain, and the SP-16's real Dave Smith Prophet-6 analog filter.
+**SP16:LIVE** (`livesp16`, `two-layer` track) reimagines the Pioneer DJ TORAIZ SP-16 for uninterrupted live performance. Instead of switching between 16 mutually exclusive scenes, your project becomes **16 concurrent Racks × 16 Instruments** (256 tracks total), all locked to one master clock and mixed through a two-level console, dedicated Send A/B buses, a Master chain, and the SP-16's onboard Prophet-6-derived analog filter.
 
 Every populated Rack runs continuously in the background when you press **PLAY**, while muted or silent Racks and effect slots automatically drop to zero DSP cost (`-90 dBFS` idle sleep) without losing phase. You can mute, solo, launch quantized patterns across three scopes (**Global**, **Rack**, or **Track**), sculpt chains of studio effects and external **CLAP** plug-ins, sample live with Retro Capture and synced Overdub, and bring Racks in and out without ever stopping the groove.
 
@@ -34,28 +34,28 @@ It runs directly from a standard **FAT32 USB stick** via `bootmenu 1.3.0+` in vo
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/media/sceneview.png" alt="SceneView v2 dual-matrix layout" width="100%"><br>
-      <sub><b>SceneView v2:</b> 4×4 Track matrix, contextual EDIT rail, live Device Inspector (MST/SCN/TRK), and 1×16 always-running Rack strip with peak meters.</sub>
+      <img src="docs/media/sceneview.png" alt="SceneView v2 UI capture (800×480)" width="100%"><br>
+      <sub><b>SceneView v2 (800×480 UI):</b> 4×4 Track matrix, contextual EDIT rail, live Device Inspector (MST/SCN/TRK), and 1×16 always-running Rack strip with peak meters.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/media/deviceview.png" alt="DeviceView 5-scope FX chain strip" width="100%"><br>
-      <sub><b>DeviceView:</b> Horizontal chain editor across 5 scopes (TRK, RCK, SND A, SND B, MST) with Studio DSP visuals, Sidechain routing, and Prophet-6 AFS lock.</sub>
+      <img src="docs/media/deviceview.png" alt="DeviceView UI capture (800×480)" width="100%"><br>
+      <sub><b>DeviceView (800×480 UI):</b> Horizontal chain editor across 5 scopes (TRK, RCK, SND A, SND B, MST) with Studio DSP visuals, Sidechain routing, and Prophet-6-derived AFS lock.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/media/mixer-racks.png" alt="2-Level Mixer Layer 1 — 16 Racks" width="100%"><br>
-      <sub><b>2-Level Mixer (Layer 1 — Racks):</b> 16 stereo Rack faders with live VU &amp; gain-reduction meters alongside Send A, Send B, and Master return strips.</sub>
+      <img src="docs/media/mixer-racks.png" alt="2-Level Mixer Layer 1 Racks UI capture (800×480)" width="100%"><br>
+      <sub><b>2-Level Mixer — Layer 1 Racks (800×480 UI):</b> 16 stereo Rack faders with live VU &amp; gain-reduction meters alongside Send A, Send B, and Master return strips.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/media/mixer-tracks.png" alt="2-Level Mixer Layer 2 — 16 Tracks" width="100%"><br>
-      <sub><b>2-Level Mixer (Layer 2 — Tracks):</b> Press <code>HOME</code> to toggle directly into the focused Rack's 16 instrument strips and Rack bus controls.</sub>
+      <img src="docs/media/mixer-tracks.png" alt="2-Level Mixer Layer 2 Tracks UI capture (800×480)" width="100%"><br>
+      <sub><b>2-Level Mixer — Layer 2 Tracks (800×480 UI):</b> Press <code>HOME</code> to toggle directly into the focused Rack's 16 instrument strips and Rack bus controls.</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/media/sampler-editor.png" alt="Sampler & Waveform Editor" width="80%"><br>
-      <sub><b>Pro Sampler &amp; Waveform Editor:</b> Retro Capture, beat-synced Overdub, 8-layer recording undo, Auto-Trim, Auto-Normalize, Zero-Crossing snap, Auto-Slice, and offline WAV editing.</sub>
+      <img src="docs/media/sampler-editor.png" alt="Sampler and Waveform Editor UI capture (800×480)" width="80%"><br>
+      <sub><b>Pro Sampler &amp; Waveform Editor (800×480 UI):</b> Retro Capture, beat-synced Overdub, 8-layer recording undo, Auto-Trim, Auto-Normalize, Zero-Crossing snap, Auto-Slice, and offline WAV editing.</sub>
     </td>
   </tr>
   <!-- Optional CLAP plug-in view screenshot:
@@ -77,14 +77,14 @@ It runs directly from a standard **FAT32 USB stick** via `bootmenu 1.3.0+` in vo
 | **Project Architecture** | 16 exclusive Scenes × 16 Tracks | 16 exclusive Scenes × 16 Tracks (modernized) | **16 concurrent Racks × 16 Instruments** (256 tracks, always-running) |
 | **Scene / Rack Switching** | One scene audible at a time | One scene audible at a time | **All Racks phase-locked on PLAY**; mix live with Rack Mute/Solo &amp; Launch |
 | **Mixer Topology** | Single-level 16-track strips | Classic 16-track strips + live meters | **2-Level Mixer (`HOME`)**: 16 Racks + Send A/B + Master ↔ 16 Rack Tracks |
-| **Effect Chains (`DeviceChain`)** | 2 track inserts + 1 Send + 1 Master | 2 track inserts + 1 Send + 1 Master | **Track (≤6), Rack (≤4), Send A (≤4), Send B (≤4), Master (≤6)**; 64 active Track chains |
-| **Built-in Studio DSP** | Basic DJ/mastering effects | + Vintage Pitch &amp; dense Reverb | **+ Utility, Studio EQ, Parametric EQ (FFT), Studio Comp (Sidechain), Auto Filter, Saturator (2×), Multi Delay (6 algos), Multi Reverb (6 algos), Master Limiter** |
-| **Sidechain &amp; Analog Filter** | Ducker; Prophet-6 on Master or 1 Track | Ducker; Prophet-6 on Master or 1 Track | **Acyclic Sidechain DAG** across Tracks/Racks/Sends + **exclusive Prophet-6 owner** across Master, Rack, or Track |
+| **Effect Chains (`DeviceChain`)** | Track `FX1`/`FX2` + `SEND` + `MASTER` | Track `FX1`/`FX2` + `SEND` + `MASTER` | **Track (≤6), Rack (≤4), Send A (≤4), Send B (≤4), Master (≤6)**; 64 active Track chains |
+| **Built-in Effects** | Built-in insert/bus FX (`Chorus`, `Flanger`, `2 Band EQ`, `Filter`, `Delay`, `Lo-Fi`, `Distortion`, `Compressor`, `Phaser`, `Ducker`) | **+ `Vintage Pitch` &amp; `Reverb`** | **+ `Utility`, `Studio EQ` (live FFT), `Studio Comp` (Sidechain), `Auto Filter`, `Saturator` (2×), `Multi Delay` (6 algos), `Multi Reverb` (6 algos), `Master Limiter`** |
+| **Sidechain &amp; Analog Filter** | Ducker; onboard Prophet-6-derived AFS on Master or 1 Track | Ducker; onboard Prophet-6-derived AFS on Master or 1 Track | **Acyclic Sidechain DAG** across Tracks/Racks/Sends + **exclusive Prophet-6-derived AFS owner** across Master, Rack, or Track |
 | **Pattern Switching** | Scene-wide pattern change | Scene-wide pattern change | **3-Scope Quantized Launch** (Global, Rack, or Track) + silent `S → T → P` cascade |
 | **Sampler &amp; Audio** | Basic recording &amp; slicing | Retro Capture, Overdub, `.flac`, offline WAV editor, `64×3` low-latency, disk streaming | **All Classic Base sampler &amp; streaming features** inside a 16×16 multi-rack engine |
 | **CLAP Plug-ins (`SPEC 0.2`)** | None | `PLUGIN` tracks &amp; FX slots | **Concurrent multi-rack `PLUGIN` tracks &amp; FX slots** with out-of-process ABI guard |
 | **Stock `.prj` Compatibility** | Native | Full round-trip import/export | **Imports `.prj` with `Exclusive` Rack mode preserved** (switch to concurrent anytime) |
-| **Display &amp; Hardware Safety** | 30 fps stock UI | 60 fps GLES2 + `/dev/fb1` overlay + atomic FAT32 + `bootmenu` safe power-off | **All Classic Base hardware protections** + `-90 dBFS` idle sleep &amp; DSP budget governor |
+| **Display &amp; Hardware Safety** | Stock Pioneer UI &amp; firmware | 60 fps GLES2 + `/dev/fb1` overlay + atomic FAT32 + `bootmenu` safe power-off | **All Classic Base hardware protections** + `-90 dBFS` idle sleep &amp; DSP budget governor |
 
 ---
 
@@ -98,7 +98,7 @@ Every performance control on **SP16:LIVE** maps to the real physical Pioneer SP-
 | **Perform** | Inside `TrackView`, all **16 pads** stay 100% performance-free (`TRACK`, `SLICE`, `SCALE`, polyphonic aftertouch). Use the **Touch Strip** (`MODE`, `HOLD`, **`SHIFT + MODE`** for `SCRATCH / SCRUB`). Press **PLAY** to launch all unmuted Racks phase-locked; press **STOP** once to fade loops and let tails ring, or twice for hard silence. |
 | **Mix** | Press **HOME** to open the **2-Level Mixer** and toggle between **Layer 1 (16 Racks + Send A/B + Master)** and **Layer 2 (16 Tracks of the focused Rack)**. Hold **SCENE + Pad `r`** inside Mixer to switch Layer 2 live to Rack `r`. Use **MUTE + Pad `n`** to mute, or **hold MUTE + Pad `n`** to solo (Racks in Global/Layer 1, Tracks in Focused/Layer 2). |
 | **Launch Patterns** | Hold **SCENE + STEP `1–16`** for quantized Rack launch. Hold **PATTERN + STEP `1–16`** for quantized pattern switching in the active **Scope** (`GLB` / `SCN` / `TRK`, toggled in the top ContextBar). Hold **PATTERN + Pad `S → T → P`** for a silent 3-step jump to `(Rack S › Track T › Pattern P)`. **SHIFT + PATTERN** sets Pattern Length; **SHIFT + PATTERN + Pad `M`** clears triggers. |
-| **Sculpt Sound** | Tap **DEVICES (N)** in the ContextBar (or any device slot in `SceneView`/`TrackView`) to open **DeviceView** (`TRK`, `RCK`, `SND A`, `SND B`, `MST`), reorder (`<`/`>`), add (`+ FX`), assign **SC** (sidechain), or move the **Prophet-6 AFS**. Hold **STEP `1–16`** + turn **Knobs `1–6`** for P-locks (**SHIFT + Knob** for fine adjust). Use the `SceneView` **EDIT** rail (`COPY/PAST/DUP/DEL/UNDO/REDO`), **SHIFT + TRACK** (`LIVE SAMPLING`), **SHIFT + REC** (`UNDO` take), and **SHIFT + STRIP MODE** (`BPM & QUANTIZE`). |
+| **Sculpt Sound** | Tap **DEVICES (N)** in the ContextBar (or any device slot in `SceneView`/`TrackView`) to open **DeviceView** (`TRK`, `RCK`, `SND A`, `SND B`, `MST`), reorder (`<`/`>`), add (`+ FX`), assign **SC** (sidechain), or move the **onboard Prophet-6-derived AFS**. Hold **STEP `1–16`** + turn **Knobs `1–6`** for P-locks (**SHIFT + Knob** for fine adjust). Use the `SceneView` **EDIT** rail (`COPY/PAST/DUP/DEL/UNDO/REDO`), **SHIFT + TRACK** (`LIVE SAMPLING`), **SHIFT + REC** (`UNDO` take), and **SHIFT + STRIP MODE** (`BPM & QUANTIZE`). |
 | **Exit / Power Safely** | Press the rear **POWER** button (`bootmenu 1.3.0+` required) to save, verify writes, mute outputs, drain audio, and cut power cleanly. To return to `bootmenu` without powering off, hold **SHIFT + USB STOP** for **`1.5 s`** or select **UTILITY › SYSTEM › EXIT TO BOOTMENU**. |
 
 > Need a reference card next to the hardware? Keep [`docs/WORKFLOW-GUIDE.md`](docs/WORKFLOW-GUIDE.md) open.
@@ -111,33 +111,32 @@ Every performance control on **SP16:LIVE** maps to the real physical Pioneer SP-
 
 ```mermaid
 flowchart LR
-    V["Voices & Producers\n(Sample / Stream / Thru / CLAP)"] --> TC["Track DeviceChain\n(up to 6 slots)"]
-    TC -->|"Track Pan & Fader"| RB["Rack Stereo Bus (R01..R16)\n+ Rack DeviceChain (up to 4 slots)"]
-    TC -->|"Track Send A / B"| SA
-    TC -->|"Track Send A / B"| SB
-    RB -->|"Rack Send A / B"| SA["Global Send A\n(up to 4 slots)"]
-    RB -->|"Rack Send A / B"| SB["Global Send B\n(up to 4 slots)"]
-    RB -->|"Rack Fader & OutAssign"| MB["Master DeviceChain\n(up to 6 slots + Master Limiter)"]
+    V["Voices & Producers (Sample / Stream / Thru / CLAP)"] --> TC["Track DeviceChain (up to 6 slots)"]
+    TC -->|"Track Pan & Fader"| RB["Rack Stereo Bus R01..R16 (+ up to 4 Rack FX)"]
+    TC -->|"Track Send A / B"| SA["Global Send A (up to 4 slots)"]
+    TC -->|"Track Send A / B"| SB["Global Send B (up to 4 slots)"]
+    RB -->|"Rack Send A / B"| SA
+    RB -->|"Rack Send A / B"| SB
+    RB -->|"Rack Fader & OutAssign"| MB["Master DeviceChain (up to 6 slots + Master Limiter)"]
     SA --> MB
     SB --> MB
-    P6["Prophet-6 Analog Filter Loop\n(Single Exclusive Owner: Track / Rack / Master)"] -.->|"Exclusive Insert"| MB
-    MB --> OUT["Outputs\n(MAIN 1-2, OUT 3-4, 5-6, 7-8, PHONES)"]
+    P6["Onboard Prophet-6-Derived Analog Filter (Single Owner: Track / Rack / Master)"] -.->|"Exclusive Insert"| MB
+    MB --> OUT["Outputs (MAIN 1-2, OUT 3-4, 5-6, 7-8, PHONES)"]
 ```
 
 ### Navigation State Machine
 
 ```mermaid
 flowchart TB
-    GLB["Global SceneView\n(Selector moves Rack cursor only; Pads = R01..R16)"] -->|"Pad r or SelectorPush"| RCK["Rack Focused SceneView\n(Pads = T01..T16 of Rack r; MUTE+Pad = Track Mute/Solo)"]
+    GLB["Global SceneView (Selector moves Rack cursor; Pads = R01..R16)"] -->|"Pad r or SelectorPush"| RCK["Rack Focused SceneView (Pads = T01..T16; MUTE+Pad = Track Mute/Solo)"]
     RCK -->|"BACK or Clean Tap SCENE"| GLB
-    RCK -->|"Pad t"| TRK["TrackView (Rack r > Track t)\n(All 16 Pads 100% performance-free)"]
+    RCK -->|"Pad t"| TRK["TrackView (Rack r > Track t; all 16 Pads performance-free)"]
     TRK -->|"BACK"| RCK
-    GLB -->|"HOME"| MIX1["Mixer Layer 1\n(16 Racks + Send A/B + Master)"]
-    RCK -->|"HOME"| MIX2["Mixer Layer 2\n(16 Tracks of Focused Rack)"]
+    GLB -->|"HOME"| MIX1["Mixer Layer 1 (16 Racks + Send A/B + Master)"]
+    RCK -->|"HOME"| MIX2["Mixer Layer 2 (16 Tracks of Focused Rack; Hold SCENE + Pad r swaps rack)"]
     TRK -->|"HOME"| MIX2
     MIX1 <-->|"HOME (Toggle Layer)"| MIX2
-    MIX2 -->|"Hold SCENE + Pad r"| MIX2
-    GLB -->|"Tap DEVICES (N)"| DEV["DeviceView (800x480)\n(5 Scopes: TRK / RCK / SND A / SND B / MST)"]
+    GLB -->|"Tap DEVICES (N)"| DEV["DeviceView 800x480 (5 Scopes: TRK / RCK / SND A / SND B / MST)"]
     RCK -->|"Tap DEVICES (N)"| DEV
     TRK -->|"Tap DEVICES (N) or Slot"| DEV
 ```
@@ -149,9 +148,9 @@ flowchart TB
 **Zero-Flash Guarantee:** `livesp16` boots from a **FAT32** USB stick into RAM via `bootmenu` and never writes to the SP-16's internal firmware or eMMC drive.
 
 1. Format a USB stick as **FAT32 (MBR)**.
-2. Download `autoexec.bin` from [`freesp16/bootmenu` (`v1.3.0+`)](https://github.com/freesp16/bootmenu/releases/latest) and the **SP16:LIVE** hardware binary from the [`nightly-twl` release](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) (or [latest release](https://github.com/labestiaroot/livesp16/releases/latest)).
+2. Download `autoexec.bin` from [`freesp16/bootmenu` (`v1.3.0+`)](https://github.com/freesp16/bootmenu/releases/latest) and the **SP16:LIVE** hardware binary from the [`v0.0.1` release](https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1) (or [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) for bleeding-edge builds).
 3. Copy `autoexec.bin` and the binary (recommended filename **`livesp16-twl`** for SP16:LIVE, or `livesp16` for Classic Base) to the **root** of the USB stick.
-4. Power on the SP-16 without the stick and wait for the stock home screen, then plug the stick into the top **USB-A** port.
+4. Power on the SP-16 without the stick and wait for the stock home screen, then plug the stick into the top-panel **USB-A** port.
 5. When `bootmenu` appears, turn **Selector** to highlight **Live Sixteen** (`livesp16-twl`) and push **Selector** to boot.
 
 ```text
@@ -222,7 +221,7 @@ Settings are `key=value` lines in `~/.config/livesp16/livesp16.conf`, `LIVESP16_
 | `window_scale` | `1` (800 × 480) or `1.6` (1280 × 768); defaults to largest fit |
 | `render` | `soft` (default) or `gles2` (OpenGL ES 2 through EGL) |
 | `audio_device` | device id from `--list_audio`, `jack`, or `file:<path.wav>` |
-| `audio_period` | frames per period (`256` default on desktop; `128` hardware factory default, `64×3` supported) |
+| `audio_period` | frames per period (`256` default on desktop; `128` default on SP-16 hardware; `64`, `128`, `256`, `512` supported) |
 | `screenshot` | write the last frame (PPM) when the app quits |
 
 On desktop, **Ctrl + mouse wheel** controls the touch strip, **F11** toggles strip `MODE`, and **F12** toggles `HOLD`.

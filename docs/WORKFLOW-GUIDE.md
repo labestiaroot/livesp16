@@ -18,7 +18,7 @@ Project (Global Master Clock BPM, Swing, Send A, Send B, Master Chain, Prophet-6
 - **Always-Running Racks:** When you press **PLAY**, every populated Rack (`R01..R16`) runs continuously and **phase-locked** to the master clock. Focusing a different Rack or opening a Track never stops or cuts audio on other Racks.
 - **Zero-Cost Mute & Phase-Locked Re-Entry:** When you mute a Rack (or its audio and effect tails decay below **`-90 dBFS`**), its voices and DSP chains drop to **0% CPU** automatically while its sequencer phase stays locked to the master transport. When you unmute it, it re-enters sample-accurately on the beat.
 - **Per-Rack Choke Groups (`1..8`):** Choke groups are isolated inside each Rack—Track choke group `1` in `R01` never chokes a sound in `R02`.
-- **Project-Global Resources:** Master `BPM`, `Send A` (up to 4 slots), `Send B` (up to 4 slots), `Master` chain (up to 6 slots), and the hardware **Prophet-6 Analog Filter** are shared project-wide.
+- **Project-Global Resources:** Master `BPM`, `Send A` (up to 4 slots), `Send B` (up to 4 slots), `Master` chain (up to 6 slots), and the onboard **Prophet-6-derived analog filter** are shared project-wide.
 
 ---
 
@@ -119,7 +119,7 @@ Tap **`DEVICES (N)`** in the ContextBar (or double-tap any slot in `SceneView` /
 - **`<` / `>`:** Reorder the selected device earlier or later in the serial chain.
 - **`+ FX` / `DEL`:** Insert a built-in effect or external CLAP plug-in (`sp16plugins` SPEC 0.2), or remove the selected device cleanly (`RetireQueue` reclaims it off-thread with zero audio clicks).
 - **`SC` (Sidechain):** Pick an external sidechain key (`TRACK 1–16`, `RACK 1–16`, `SEND A`, `SEND B`, `MASTER`) for `Studio Comp` or `Auto Filter`. Cyclic routings (`A → B → A`) are automatically rejected to protect audio stability.
-- **`AFS`:** Assign or move the hardware **Prophet-6 Analog Filter** directly to this scope.
+- **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope.
 - **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
 - **DSP Budget Governor:** Monitors engine load; warns at **80%** DSP and guards against heavy additions above **85%** to prevent audio dropouts (`0 XRUNs`).
 
@@ -161,14 +161,14 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 
 ---
 
-## 7. Prophet-6 Analog Filter: Single-Owner Rule
+## 7. Onboard Prophet-6-Derived Analog Filter: Single-Owner Rule
 
-The Pioneer SP-16 has one real Dave Smith **Prophet-6** analog filter loop in hardware. In SP16:LIVE, **only one target can own the analog filter at a time**:
+The Pioneer SP-16 has an onboard analog filter derived from the Dave Smith **Prophet-6** in hardware. In SP16:LIVE, **only one target can own the analog filter at a time**:
 - **`Master`**
 - **`Rack r`** (`R01..R16`, Pre or Post Rack FX)
 - **`Track (r, t)`** (`R01..R16 › T01..T16`, Pre or Post Track FX)
 
-If the Prophet-6 is already active elsewhere and you enable `AFS` in `DeviceView` or `ANALOG FILTER SETTING` on a new target, SP16:LIVE prompts:
+If the analog filter is already active elsewhere and you enable `AFS` in `DeviceView` or `ANALOG FILTER SETTING` on a new target, SP16:LIVE prompts:
 > **`Prophet-6 in use by <Owner> — move to <Target>?` — `[Cancel]` / `[Move Here]`**
 
 Choosing **`Move Here`** performs a clickless `256`-sample fade-out on the previous owner and fades in smoothly on the new owner without interrupting audio. Cloning a track or rack that holds AFS automatically bypasses AFS on the copy so hardware ownership never collides.
