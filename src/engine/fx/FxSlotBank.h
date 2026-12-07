@@ -288,6 +288,7 @@ private:
 
     std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap_{};
     std::array<std::array<bool, base::kTracks>, base::kRacks> pendingChainRelease_{};
+    bool hasPendingChainRelease_ = false;
     std::uint64_t allocatedChainsMask_ = 0;
     int focusedRack_ = 0;
 

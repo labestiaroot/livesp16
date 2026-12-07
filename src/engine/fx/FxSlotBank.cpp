@@ -118,6 +118,8 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
         metered_ = sparseInsertSlot(chain, meteredLogical_ % kInsertUnits);
         physicalSlot(metered_).setMetered(true);
     }
+    if (sidechainGraph_ != nullptr && (sidechainGraph_->hasActiveEdges() || sidechainGraph_->isSparseCompiled()))
+        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
     return chain;
 }
 
@@ -164,6 +166,8 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
     allocatedChainsMask_ &= ~(std::uint64_t {1} << chain);
     if (rack == focusedRack_)
         projectFocusedActiveMask();
+    if (sidechainGraph_ != nullptr)
+        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
     return true;
 }
 
@@ -807,7 +811,10 @@ bool FxSlotBank::setTrackType(int rack, int track, int unit, int type) noexcept
         if (! anyRunning)
             releaseTrackChain(rack, track);
         else
+        {
             pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = true;
+            hasPendingChainRelease_ = true;
+        }
     }
     return true;
 }
@@ -1156,6 +1163,24 @@ float FxSlotBank::rackGrDb(int rack) const noexcept
 const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& ctx, bool startedThisBlock) noexcept
 {
     ++blockIndex_;
+    if (hasPendingChainRelease_)
+    {
+        bool anyRemaining = false;
+        for (int r = 0; r < base::kRacks; ++r)
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                if (! pendingChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)])
+                    continue;
+                const int chain = trackChainFor(r, t);
+                if (chain >= 0 && rangeIdlePhysical(sparseInsertSlot(chain, 0), kInsertUnits))
+                    releaseTrackChain(r, t);
+                else if (chain >= 0)
+                    anyRemaining = true;
+                else
+                    pendingChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = false;
+            }
+        hasPendingChainRelease_ = anyRemaining;
+    }
     triggerFlash_ = ctx.triggerMask;
     if (startedThisBlock)
         onTransportStart();
@@ -1215,7 +1240,8 @@ void FxSlotBank::processTrackChain(int rack, int track, float* l, float* r) noex
         return;
     for (int u = 0; u < kInsertUnits; ++u)
         processSlotUnit(physBase + u, l, r, false);
-    if (pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] &&
+    if (sidechainGraph_ == nullptr &&
+        pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] &&
         rangeIdlePhysical(physBase, kInsertUnits))
     {
         releaseTrackChain(rack, track);

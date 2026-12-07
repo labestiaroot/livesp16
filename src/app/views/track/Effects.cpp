@@ -8,6 +8,7 @@
 // (SELECT EFFECT PLUGIN, the plug-in's knobs, page and EDITOR): app/views/track/PluginFx.h.
 #include "app/EngineHost.h"
 #include "app/FxPresetSource.h"
+#include "app/PluginHost.h"
 #include "app/views/track/FxKeys.h"
 #include "app/views/track/PluginFx.h"
 #include "app/views/track/TrackShared.h"
@@ -708,6 +709,8 @@ struct EffectsPart
         if (c.c < 0 || c.c >= static_cast<int>(l.size()) || l[static_cast<std::size_t>(c.c)] == nullptr)
             return false;
         const auto type = engine::fxbank::effectTypeOf(l[static_cast<std::size_t>(c.c)]->id);
+        if (sh.ctx.plugins != nullptr)
+            sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
         std::string err;
         if (! domain::insertDevice(sh.bus(), rack, addr, type, &err))
         {
@@ -860,6 +863,8 @@ void registerEffects(UiRouter& r, Shared& sh)
                      domain::ChainAddress addr {};
                      if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
                          return false;
+                     if (part->sh.ctx.plugins != nullptr)
+                         part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
                      return domain::removeDevice(part->sh.bus(), rack, addr);
                  });
     r.addCommand("device.move",
@@ -870,6 +875,8 @@ void registerEffects(UiRouter& r, Shared& sh)
                      domain::ChainAddress addr {};
                      if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
                          return false;
+                     if (part->sh.ctx.plugins != nullptr)
+                         part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
                      if (! domain::moveDevice(part->sh.bus(), rack, addr.target, static_cast<int>(addr.busIndex), c.b,
                                               c.c))
                          return false;

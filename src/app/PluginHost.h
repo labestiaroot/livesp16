@@ -34,6 +34,7 @@
 #pragma once
 
 #include "app/PluginPresets.h"
+#include "domain/ModelSlots.h"
 #include "domain/Render.h"
 
 #include "plugin/clap/DsoRegistry.h"
@@ -125,6 +126,7 @@ public:
     // read the latest edits and stay isolated by content hash.
     void snapshotTrackStates(int scene, int track);
     void snapshotSceneStates(int scene);
+    void snapshotChainStates(int scene, domain::ChainTarget target, int busIndex);
 
     void requestScan() { startScan(); } // SELECT PLUGIN: the first scan, if none ran yet (cheap otherwise)
     std::uint64_t scanGeneration() const noexcept { return scanGeneration_; }        // +1 per finished scan

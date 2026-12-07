@@ -359,6 +359,20 @@ void PluginHost::snapshotSceneStates(int scene)
         keepActiveFxState(0, e);
 }
 
+void PluginHost::snapshotChainStates(int scene, domain::ChainTarget target, int busIndex)
+{
+    if (! sameProject() || scene < 0 || scene >= base::kScenes)
+        return;
+    const int cap = domain::chainCapacity(target);
+    for (int u = 0; u < cap; ++u)
+    {
+        const domain::ChainAddress addr {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(u)};
+        const int e = domain::toGlobalFxSlot(addr);
+        if (e >= 0)
+            keepActiveFxState(scene, e);
+    }
+}
+
 const std::vector<std::byte>* PluginHost::heldFor(const std::string& stateId, const plugin::clap::StateStore& store)
 {
     const auto h = held_.find(stateId);
