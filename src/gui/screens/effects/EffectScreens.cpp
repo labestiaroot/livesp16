@@ -715,8 +715,8 @@ private:
                                static_cast<int>(fxModeName(mode()).size()), fxModeName(mode()).data());
             dl.text(84, 280, Align::Left, TextStyleId::Body, p.text1, bannerText_.view());
             ButtonModel fix;
-            const bool isSend = deviceMode_ ? (deviceView() != nullptr && deviceView()->scope >= 3)
-                                            : (slot_ == FxSlot::Send);
+            const auto* dvOpt = deviceMode_ ? deviceView() : nullptr;
+            const bool isSend = deviceMode_ ? (dvOpt != nullptr && dvOpt->scope >= 3) : (slot_ == FxSlot::Send);
             fix.label = isSend ? "USE SEND" : "USE MASTER";
             fix.focused = focus_ >= 0 && focusTarget() == Target::Banner;
             Button::draw(dl, ctx, kBannerButton, fix);
@@ -814,7 +814,8 @@ private:
             if (const auto* s = optionSpecs_[i])
                 in.options[i] = static_cast<int>(std::lround(value(sv.options[i].key) - s->minValue));
         in.sync = sv.sync;
-        in.bus = deviceMode_ ? (deviceView() != nullptr && deviceView()->scope != 2) : ! fxIsInsert(slot_);
+        const auto* dvVis = deviceMode_ ? deviceView() : nullptr;
+        in.bus = deviceMode_ ? (dvVis != nullptr && dvVis->scope != 2) : ! fxIsInsert(slot_);
         in.bpm = std::strtod(st.bpm.text, nullptr);
         if (in.bpm <= 0)
             in.bpm = 120;
