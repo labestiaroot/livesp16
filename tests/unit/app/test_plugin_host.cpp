@@ -27,6 +27,7 @@
 #include "gui/popups/PluginSelectView.h"
 #include "gui/screens/effects/FxPluginView.h"
 #include "gui/screens/effects/FxView.h"
+#include "gui/screens/home/DeviceChainView.h"
 #include "model/Project.h"
 #include "params/Params.h"
 #include "unit/plugin/PluginTestUtil.h"
@@ -901,5 +902,116 @@ TEST_CASE("P0-3 (M-MR-12): Multi-Rack CLAP lifecycle across 4 Racks + shared Sen
     CHECK(host->tracks().live(0, 0));
     CHECK(host->tracks().live(1, 0));
     CHECK(host->tracks().live(5, 0));
+}
+
+TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter states across device.insert, device.move, and device.remove",
+          "[app][plugin][snapshot][bug-13]")
+{
+    FxRig rig;
+    rig.bundle.clear(); // No bundle on disk: states must survive purely in memory via held_!
+    rig.bus.setApplyHook([&rig](const edit::ChangeSet& c, const model::Project& p) { rig.engine.sync().apply(c, p); });
+
+    auto p = withFxPlugin(rig.bus.project(), 0, 0, 0, "test.stereo"); // (S0, T0) unit 0
+    p = withFxPlugin(*p, 1, 0, 0, "test.mono");                        // (S0, T0) unit 1
+    {
+        auto& rackSlot0 = p->scenes[0].bus.chainSlot(0);
+        rackSlot0.type = model::EffectType::Plugin;
+        rackSlot0.params[5] = 1.0;
+        rackSlot0.plugin.id = "test.stereo";
+    }
+    rig.bus.replaceProject(std::move(p));
+    rig.engine.sync().installProject(rig.bus.project());
+
+    auto host = rig.host();
+    app::AppContext ctx;
+    ctx.bus = &rig.bus;
+    ctx.plugins = host.get();
+    ctx.engine = &rig.engine;
+    app::UiRouter router;
+    app::track::Shared shared(ctx);
+    app::track::registerEffects(router, shared);
+
+    std::uint32_t now = 0;
+    const auto pump = [&](int count = 8, std::uint32_t dt = 50)
+    {
+        for (int k = 0; k < count; ++k)
+        {
+            rig.engine.engine().processBlock();
+            host->frame(now += dt, 0, -1);
+        }
+    };
+    pump(6, 16);
+
+    const int u0 = engine::fxbank::insertSlot(0, 0);
+    const int u1 = engine::fxbank::insertSlot(0, 1);
+    const int u2 = engine::fxbank::insertSlot(0, 2);
+    const int u3 = engine::fxbank::insertSlot(0, 3);
+    const int r0 = engine::fxbank::rackSlot(0, 0);
+    const int r2 = engine::fxbank::rackSlot(0, 2);
+
+    REQUIRE(host->fx().live(0, u0));
+    REQUIRE(host->fx().live(0, u1));
+    REQUIRE(host->fx().live(0, r0));
+
+    // Edit live CLAP parameters without saving to disk.
+    REQUIRE(host->fx().node(0, u0)->instance().setValue(42, 67.0));
+    REQUIRE(host->fx().node(0, u1)->instance().setValue(42, 33.0));
+    REQUIRE(host->fx().node(0, r0)->instance().setValue(42, 55.0));
+    pump(4, 16);
+    CHECK(rig.fx(0, 0, 0).plugin.state.empty());
+    CHECK(rig.fx(1, 0, 0).plugin.state.empty());
+    CHECK_FALSE(fs::exists(rig.bundle));
+
+    // Find a built-in insert effect index (chorus) in fx.select for device.insert.
+    const auto* sel = static_cast<const gui::popups::FxSelectView*>(router.view("fx.select"));
+    REQUIRE(sel != nullptr);
+    int chorusChoice = -1;
+    for (std::size_t i = 0; i < sel->insert.size(); ++i)
+        if (sel->insert[i].icon == "chorus")
+            chorusChoice = static_cast<int>(i);
+    REQUIRE(chorusChoice > 0);
+
+    // 1. device.insert at Track unit 0 -> shifts unit 0 (67.0) -> unit 1, unit 1 (33.0) -> unit 2.
+    REQUIRE(router.command({"device.insert", static_cast<int>(gui::screens::DeviceScope::Track), 0, chorusChoice}));
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Chorus);
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(1).plugin.id == "test.stereo");
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(2).plugin.id == "test.mono");
+    pump(16, 50);
+    REQUIRE(host->fx().live(0, u1));
+    REQUIRE(host->fx().live(0, u2));
+    CHECK(host->fx().node(0, u1)->instance().value(42) == Catch::Approx(67.0));
+    CHECK(host->fx().node(0, u2)->instance().value(42) == Catch::Approx(33.0));
+
+    // 2. Edit unit 1 live to 81.0 without disk save, then device.move unit 1 -> unit 3 (unit 2 -> unit 1, unit 1 -> unit 3).
+    REQUIRE(host->fx().node(0, u1)->instance().setValue(42, 81.0));
+    pump(4, 16);
+    REQUIRE(router.command({"device.move", static_cast<int>(gui::screens::DeviceScope::Track), 1, 3}));
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(1).plugin.id == "test.mono");
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(3).plugin.id == "test.stereo");
+    pump(16, 50);
+    REQUIRE(host->fx().live(0, u1));
+    REQUIRE(host->fx().live(0, u3));
+    CHECK(host->fx().node(0, u1)->instance().value(42) == Catch::Approx(33.0));
+    CHECK(host->fx().node(0, u3)->instance().value(42) == Catch::Approx(81.0));
+
+    // 3. device.remove unit 0 (Chorus) -> shifts unit 1 (33.0) -> unit 0 and unit 3 (81.0) -> unit 2.
+    REQUIRE(router.command({"device.remove", static_cast<int>(gui::screens::DeviceScope::Track), 0, 0}));
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(0).plugin.id == "test.mono");
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(2).plugin.id == "test.stereo");
+    pump(16, 50);
+    REQUIRE(host->fx().live(0, u0));
+    REQUIRE(host->fx().live(0, u2));
+    CHECK(host->fx().node(0, u0)->instance().value(42) == Catch::Approx(33.0));
+    CHECK(host->fx().node(0, u2)->instance().value(42) == Catch::Approx(81.0));
+
+    // 4. Direct PluginHost::snapshotChainStates() on ChainTarget::Rack + OOB safety.
+    host->snapshotChainStates(-1, domain::ChainTarget::Rack, 0);
+    host->snapshotChainStates(base::kScenes, domain::ChainTarget::Rack, 0);
+    host->snapshotChainStates(0, domain::ChainTarget::Rack, 0);
+    CHECK(rig.bus.project().scenes[0].bus.chainSlot(0).plugin.state.rfind("sha256:", 0) == 0);
+    REQUIRE(domain::moveDevice(rig.bus, 0, domain::ChainTarget::Rack, 0, 0, 2));
+    pump(16, 50);
+    REQUIRE(host->fx().live(0, r2));
+    CHECK(host->fx().node(0, r2)->instance().value(42) == Catch::Approx(55.0));
 }
 #endif
