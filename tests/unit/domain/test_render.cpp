@@ -3,8 +3,11 @@
 // file names; the same job twice gives the same samples.
 #include "domain/Render.h"
 
+#include "domain/EngineSync.h"
 #include "dsp/SampleBuffer.h"
 #include "edit/CommandBus.h"
+#include "engine/Engine.h"
+#include "engine/bridge/EngineBridge.h"
 #include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
@@ -209,4 +212,271 @@ TEST_CASE("render: TO TRACK puts the files on the free SAMPLE tracks, one undo s
     // Not enough free tracks: refused.
     std::vector<model::SampleRef> many(free.size() + 1, refs[0]);
     CHECK_FALSE(placeOnTracks(bus.project(), 1, many));
+}
+
+TEST_CASE("render: BUG-03 Track stem is bit-isolated from Send B and RackBus FX across scenes", "[domain][render][bug-03]")
+{
+    Burst b(2000);
+    auto pFx = project();
+    pFx->scenes[0].tracks[0].send.amount = 127;
+    pFx->scenes[0].tracks[0].send.amountB = 127;
+
+    // Audible distorting FX in Send A, Send B, and every scene's RackBus with max bus sends.
+    auto& sA = pFx->sendChainSlot(0);
+    sA.type = model::EffectType::SendDelay;
+    sA.params = {0.2, 0.7, 0.8, 0.1, 0.5, 1.0};
+    auto& sB = pFx->sendBChainSlot(0);
+    sB.type = model::EffectType::Saturator;
+    sB.params = {0.95, 0.5, 0.5, 0.5, 0.0, 1.0};
+    for (int sc = 0; sc < base::kScenes; ++sc)
+    {
+        auto& bus = pFx->scenes[static_cast<std::size_t>(sc)].bus;
+        bus.sendA = 127;
+        bus.sendB = 127;
+        auto& rbFx = bus.chainSlot(0);
+        rbFx.type = model::EffectType::Distortion;
+        rbFx.params = {0.95, 0.2, 0.8, 0.5, 0.5, 1.0};
+    }
+
+    auto pClean = project();
+    pClean->scenes[0].tracks[0].send.amount = 0;
+    pClean->scenes[0].tracks[0].send.amountB = 0;
+
+    // Confirm Send B + RackBus FX are genuinely audible in a Pattern mix render.
+    Job patJob;
+    patJob.source = Source::Pattern;
+    patJob.repeats = 1;
+    const auto patFx = run(*pFx, patJob, b);
+    const auto patClean = run(*pClean, patJob, b);
+    float patDiff = 0.0f;
+    for (std::size_t i = 0; i < std::min(patFx.left.size(), patClean.left.size()); ++i)
+        patDiff = std::max(patDiff, std::fabs(patFx.left[i] - patClean.left[i]));
+    REQUIRE(patDiff > 0.01f);
+
+    // Track stem must match the manually cleared project within <= 1e-6f (zero Send B / RackBus bleed).
+    Job stemJob;
+    stemJob.source = Source::Track;
+    stemJob.track = 0;
+    stemJob.repeats = 1;
+    // Verify prepareProject() directly clears Send A/B amounts, global Send A/B chains, and all RackBus sends/FX (M3a).
+    const auto prep = domain::render::prepareProject(*pFx, stemJob);
+    REQUIRE(prep != nullptr);
+    CHECK(prep->scenes[0].tracks[0].send.amount == 0);
+    CHECK(prep->scenes[0].tracks[0].send.amountB == 0);
+    CHECK(prep->scenes[0].tracks[0].output == model::OutputAssign::Master);
+    CHECK(prep->sendChainSlot(0).type == model::EffectType::Off);
+    CHECK(prep->sendBChainSlot(0).type == model::EffectType::Off);
+    for (int sc = 0; sc < base::kScenes; ++sc)
+    {
+        const auto& bus = prep->scenes[static_cast<std::size_t>(sc)].bus;
+        CHECK(bus.sendA == 0);
+        CHECK(bus.sendB == 0);
+        CHECK(bus.chainSlot(0).type == model::EffectType::Off);
+    }
+
+    const auto stemFx = run(*pFx, stemJob, b);
+    const auto stemClean = run(*pClean, stemJob, b);
+    REQUIRE(stemFx.left.size() == stemClean.left.size());
+    REQUIRE(stemFx.right.size() == stemClean.right.size());
+    float maxDiff = 0.0f;
+    for (std::size_t i = 0; i < stemFx.left.size(); ++i)
+    {
+        maxDiff = std::max(maxDiff, std::fabs(stemFx.left[i] - stemClean.left[i]));
+        maxDiff = std::max(maxDiff, std::fabs(stemFx.right[i] - stemClean.right[i]));
+    }
+    CHECK(maxDiff <= 1e-6f);
+}
+
+TEST_CASE("render: BUG-04 OfflineRender clears unused scenes so 64-chain pool does not exhaust scene 15",
+          "[domain][render][bug-04]")
+{
+    Burst b(2000);
+    auto p = model::newProject();
+    p->settings.tempo = 120.0;
+
+    // Populate scenes 0..14 with 15 * 6 = 90 Track FX chains (> 64-chain physical pool limit).
+    for (int sc = 0; sc < 15; ++sc)
+        for (int t = 0; t < 6; ++t)
+            p->scenes[static_cast<std::size_t>(sc)].tracks[static_cast<std::size_t>(t)].insertFx[0].type =
+                model::EffectType::Chorus;
+
+    // Put an audible Distortion on target scene 15 track 0 + trig on step 0.
+    auto& sc15 = p->scenes[15];
+    sc15.patterns[0].length = 16;
+    sc15.patterns[0].cells[0][0].trig = model::Trig::Full;
+    sc15.tracks[0].insertFx[0].type = model::EffectType::Distortion;
+    sc15.tracks[0].insertFx[0].params = {0.95, 0.2, 0.8, 0.5, 0.5, 1.0};
+
+    const auto lookup15 = [&](int s, int t) -> const dsp::SampleBuffer* {
+        return (s == 15 && t == 0) ? b.buffer : nullptr;
+    };
+    Job job;
+    job.source = Source::Pattern;
+    job.scene = 15;
+    job.pattern = 0;
+    job.repeats = 1;
+
+    OfflineRender wetRender(*p, job, lookup15);
+    int guard = 0;
+    while (wetRender.step(256) && ++guard < 100000)
+    {
+    }
+    REQUIRE(wetRender.done());
+    const auto wet = wetRender.take();
+
+    // Contrast against dry render with scene 15 track 0 FX disabled.
+    p->scenes[15].tracks[0].insertFx[0] = {};
+    OfflineRender dryRender(*p, job, lookup15);
+    guard = 0;
+    while (dryRender.step(256) && ++guard < 100000)
+    {
+    }
+    REQUIRE(dryRender.done());
+    const auto dry = dryRender.take();
+
+    REQUIRE(wet.left.size() == dry.left.size());
+    float maxDiff = 0.0f;
+    for (std::size_t i = 0; i < wet.left.size(); ++i)
+        maxDiff = std::max(maxDiff, std::fabs(wet.left[i] - dry.left[i]));
+    CHECK(maxDiff > 0.05f);
+}
+
+TEST_CASE("render: BUG-04 dense 16-scene Arrangement drains EngineBridge incrementally without SPSC overflow",
+          "[domain][render][bug-04]")
+{
+    Burst b(2000);
+    auto p = model::newProject();
+    p->settings.tempo = 120.0;
+
+    // Populate all 16 scenes with patterns, steps, motion lanes, tracks, and FX to stress installProject().
+    for (int sc = 0; sc < base::kScenes; ++sc)
+    {
+        auto& scene = p->scenes[static_cast<std::size_t>(sc)];
+        for (int patIdx = 0; patIdx < base::kPatterns; ++patIdx)
+        {
+            auto& pat = scene.patterns[static_cast<std::size_t>(patIdx)];
+            pat.length = 16;
+            for (int t = 0; t < base::kTracks; ++t)
+                for (int step = 0; step < 16; step += 4)
+                    pat.cells[static_cast<std::size_t>(t)][static_cast<std::size_t>(step)].trig = model::Trig::Full;
+        }
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            auto& tr = scene.tracks[static_cast<std::size_t>(t)];
+            for (int u = 0; u < model::Track::chainSlotCount(); ++u)
+                tr.chainSlot(u).type = model::EffectType::Chorus;
+            tr.motion.push_back(model::MotionLane {"track.volume", 0, {{0.0, 100.0}, {8.0, 95.0}}, {}});
+        }
+        for (int u = 0; u < model::RackBus::chainSlotCount(); ++u)
+            scene.bus.chainSlot(u).type = model::EffectType::Chorus;
+        p->arrangement.sections.push_back(
+            {static_cast<std::uint8_t>(sc), static_cast<std::uint8_t>(sc), 1, static_cast<std::uint16_t>(1u << sc), {}});
+    }
+    for (int u = 0; u < p->sendChainCount(); ++u)
+        p->sendChainSlot(u).type = model::EffectType::Chorus;
+    for (int u = 0; u < p->sendBChainCount(); ++u)
+        p->sendBChainSlot(u).type = model::EffectType::Chorus;
+    for (int u = 0; u < p->masterChainCount(); ++u)
+        p->masterChainSlot(u).type = model::EffectType::Chorus;
+
+    // Verify incremental EngineSync::installProject drains cleanly with zero dropped messages past kMsgCapacity (4096).
+    {
+        engine::Engine eng;
+        engine::EngineConfig cfg;
+        cfg.fxInstances = ::fx::Instances::OnDemand;
+        eng.prepare(cfg);
+        engine::bridge::EngineBridge bridge(eng);
+        domain::EngineSync sync(bridge, eng.fx());
+        // Pre-seed 2000 param messages (simulating concurrent setup / hostPlugins traffic) so total setup > 4096.
+        for (int i = 0; i < 2000; ++i)
+            REQUIRE(bridge.setParam(params::ParamId::ProjectTempo, base::Scope::project(), 120.0f));
+        sync.setSampleHook([&](const model::Project&, int s, int t) {
+            bridge.installSample(s, t, (s == 15 && t == 0) ? b.buffer : nullptr);
+        });
+        int batches = 0;
+        sync.installProject(*p, [&]() {
+            ++batches;
+            while (bridge.queuedApprox() > 0)
+            {
+                bridge.drain(eng);
+                bridge.collect();
+            }
+        });
+        while (bridge.queuedApprox() > 0)
+        {
+            bridge.drain(eng);
+            bridge.collect();
+        }
+        CHECK(batches >= base::kScenes);
+        CHECK(bridge.dropped() == 0);
+        CHECK(bridge.applied() > engine::bridge::EngineBridge::kMsgCapacity);
+    }
+
+    // Now execute full OfflineRender Arrangement and verify late scene 15 pattern 15 plays cleanly.
+    const auto lookupLate = [&](int s, int t) -> const dsp::SampleBuffer* {
+        return (s == 15 && t == 0) ? b.buffer : nullptr;
+    };
+    Job job;
+    job.source = Source::Arrangement;
+    OfflineRender arrRender(*p, job, lookupLate);
+    CHECK(arrRender.setupDrainCount() >= static_cast<std::size_t>(base::kScenes));
+    CHECK(arrRender.peakSetupQueued() > 0u);
+    CHECK(arrRender.peakSetupQueued() < 512u);
+    int guard = 0;
+    while (arrRender.step(256) && ++guard < 200000)
+    {
+    }
+    REQUIRE(arrRender.done());
+    const auto out = arrRender.take();
+    CHECK(out.sixteenths == 16 * 16);
+    CHECK(peak(out.left, 0, 14 * 88200) < 1e-6f);
+    const std::size_t scene15Start = 15u * 88200u;
+    CHECK(peak(out.left, scene15Start, scene15Start + 3000) > 0.05f);
+    CHECK(peak(out.left, scene15Start + 44100, scene15Start + 47100) > 0.05f);
+}
+
+TEST_CASE("render: BUG-04 hostPlugins deduplicates RackBus, Send A, and Master across multi-scene Arrangement",
+          "[domain][render][bug-04]")
+{
+    auto p = model::newProject();
+    p->settings.tempo = 120.0;
+
+    // 4-scene Arrangement (scenes 0..3 active; RackBus 7 intentionally inactive).
+    for (int sc = 0; sc < 4; ++sc)
+        p->arrangement.sections.push_back({static_cast<std::uint8_t>(sc), 0, 1, {}, {}});
+
+    const auto setMissing = [](model::EffectSlot& slot, std::string id)
+    {
+        slot.type = model::EffectType::Plugin;
+        slot.params[5] = 1.0;
+        slot.plugin.id = std::move(id);
+    };
+    setMissing(p->scenes[0].bus.chainSlot(0), "missing.rack0.clap");
+    setMissing(p->scenes[7].bus.chainSlot(0), "missing.rack7.clap");
+    setMissing(p->sendChainSlot(0), "missing.sendA.clap");
+    setMissing(p->masterChainSlot(0), "missing.master.clap");
+
+    Job job;
+    job.source = Source::Arrangement;
+    OfflineRender r(*p, job, {});
+    int guard = 0;
+    while (r.step(256) && ++guard < 100000)
+    {
+    }
+    REQUIRE(r.done());
+    const auto out = r.take();
+
+    const auto countMissing = [&](std::string_view needle)
+    {
+        int n = 0;
+        for (const auto& m : out.missing)
+            if (m.find(needle) != std::string::npos)
+                ++n;
+        return n;
+    };
+    CHECK(out.missing.size() == 3);
+    CHECK(countMissing("missing.rack0.clap") == 1);
+    CHECK(countMissing("missing.sendA.clap") == 1);
+    CHECK(countMissing("missing.master.clap") == 1);
+    CHECK(countMissing("missing.rack7.clap") == 0);
 }

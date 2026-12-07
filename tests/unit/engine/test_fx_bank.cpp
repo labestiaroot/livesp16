@@ -5,6 +5,7 @@
 #include "unit/engine/FxBankTestUtil.h"
 
 #include "base/rt/RealtimeContract.h"
+#include "base/rt/SeqLock.h"
 #include "dsp/GainLaw.h"
 #include "fx/FxShell.h"
 #include "fx/effects/InsertDelay.h"
@@ -13,6 +14,8 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -938,4 +941,238 @@ TEST_CASE("fx.bank.sparse_64_cap_clear_and_rack_gr: 64-chain sparse pool hard ca
 #endif
     CHECK(gr3 > 0.0f);
     CHECK(gr4 == 0.0f);
+}
+
+TEST_CASE("fx.bank: BUG-02 concurrent SpectrumTap epoch reset and non-focused rack FxMeterFeed stress",
+          "[engine][fx][metering][bug-02]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+
+    const int scIdx = typeIndexOf(bank.types(SlotKind::Insert), "studioComp");
+    REQUIRE(scIdx >= 0);
+
+    // Configure StudioComp on focused Rack 0 Track 1 and non-focused Rack 3 Track 2.
+    const auto setupTrack = [&](int rack, int track)
+    {
+        REQUIRE(bank.setTrackType(rack, track, 0, scIdx));
+        REQUIRE(bank.setTrackKnob(rack, track, 0, scIdx, 0, 0.0f)); // min threshold -> GR active
+        REQUIRE(bank.setTrackKnob(rack, track, 0, scIdx, 1, 1.0f)); // max ratio
+        REQUIRE(bank.setTrackKnob(rack, track, 0, scIdx, 2, 0.0f)); // fastest attack
+        REQUIRE(bank.setTrackKnob(rack, track, 0, scIdx, 4, 0.5f)); // makeup gain
+        REQUIRE(bank.setTrackKnob(rack, track, 0, scIdx, 5, 1.0f)); // 100% wet
+    };
+    setupTrack(0, 1);
+    setupTrack(3, 2);
+
+    const int slotR0T1 = insertSlot(1, 0);
+    const int slotR3T2 = insertSlot(2, 0);
+    const int physR0T1 = bank.insertSlotForRack(0, 1, 0);
+    const int physR3T2 = bank.insertSlotForRack(3, 2, 0);
+    REQUIRE(physR0T1 >= 0);
+    REQUIRE(physR3T2 >= 0);
+    REQUIRE(bank.focusedRack() == 0);
+
+    // Phase 1: Deterministic pre-bumpEpoch() block isolation + non-focused rack FxMeterFeed verification.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        bank.setMeteredSlotForRack(0, slotR0T1);
+        for (int k = 0; k < 4; ++k)
+        {
+            Block b0;
+            b0.fill(0.04f, 0.04f);
+            bank.beginBlock(banktest::context(), false);
+            bank.processTrackChain(0, 1, b0.l, b0.r);
+        }
+        // Switch directly to non-focused Rack 3 Track 2 -> bumps SpectrumTap epoch.
+        bank.setMeteredSlotForRack(3, slotR3T2);
+        for (int k = 0; k < 2; ++k)
+        {
+            Block b3;
+            b3.fill(0.85f, 0.85f);
+            bank.beginBlock(banktest::context(), false);
+            bank.processTrackChain(3, 2, b3.l, b3.r);
+        }
+    }
+
+    FxMeterFeed directFeed {};
+    bank.publish(directFeed);
+    CHECK(directFeed.meteredSlot == slotR3T2);
+    CHECK(directFeed.meteredPhysical == physR3T2);
+    CHECK(directFeed.meteredRack == 3);
+    CHECK(directFeed.inPeak > 0.5f);
+    CHECK(directFeed.outPeak > 0.05f);
+    CHECK(directFeed.telemetry[0] > 0.0f);
+    CHECK(directFeed.telemetry[1] > 0.0f);
+
+    // Only the 2 post-bumpEpoch() blocks from Rack 3 Track 2 may pop; all 4 pre-switch Rack 0 blocks are discarded.
+    SpectrumTap::Block popped {};
+    int poppedCount = 0;
+    while (bank.spectrumTap().popBlock(popped))
+    {
+        ++poppedCount;
+        float blkPeak = 0.0f;
+        for (float s : popped)
+        {
+            REQUIRE(std::isfinite(s));
+            blkPeak = std::max(blkPeak, std::fabs(s));
+        }
+        CHECK(blkPeak > 0.05f); // pre-switch quiet Rack 0 (<= 0.04f) never leaked
+    }
+    CHECK(poppedCount == 2);
+
+    // Phase 2: Concurrent std::thread SPSC stress (writer switches focused/non-focused racks rapidly; reader pops).
+    base::rt::SeqLock<FxMeterFeed> feedLock {};
+    std::atomic<bool> readerReady {false};
+    std::atomic<bool> writerDone {false};
+    std::atomic<int> badSamples {0};
+    std::atomic<int> badFeeds {0};
+    std::atomic<int> seenRack0 {0};
+    std::atomic<int> seenRack3 {0};
+    std::atomic<std::uint64_t> totalPopped {0};
+
+    std::thread reader([&]() {
+        SpectrumTap::Block tapBlk {};
+        const auto checkTap = [&]() {
+            while (bank.spectrumTap().popBlock(tapBlk))
+            {
+                totalPopped.fetch_add(1, std::memory_order_relaxed);
+                for (float s : tapBlk)
+                    if (! std::isfinite(s) || std::fabs(s) > 4.0f)
+                        badSamples.fetch_add(1, std::memory_order_relaxed);
+            }
+        };
+        const auto checkFeed = [&]() {
+            const FxMeterFeed f = feedLock.load();
+            if (! std::isfinite(f.inPeak) || ! std::isfinite(f.outPeak) || ! std::isfinite(f.telemetry[0]) ||
+                ! std::isfinite(f.telemetry[1]))
+            {
+                badFeeds.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            if (f.meteredRack == 0 && f.meteredSlot == slotR0T1 && f.meteredPhysical == physR0T1 && f.inPeak > 0.05f &&
+                f.outPeak > 0.01f && f.telemetry[0] > 0.0f)
+                seenRack0.fetch_add(1, std::memory_order_relaxed);
+            else if (f.meteredRack == 3 && f.meteredSlot == slotR3T2 && f.meteredPhysical == physR3T2 &&
+                     f.inPeak > 0.1f && f.outPeak > 0.01f && f.telemetry[0] > 0.0f)
+                seenRack3.fetch_add(1, std::memory_order_relaxed);
+            else if (f.meteredSlot != -1 &&
+                     ! ((f.meteredRack == 0 && f.meteredSlot == slotR0T1 && f.meteredPhysical == physR0T1) ||
+                        (f.meteredRack == 3 && f.meteredSlot == slotR3T2 && f.meteredPhysical == physR3T2)))
+                badFeeds.fetch_add(1, std::memory_order_relaxed);
+        };
+
+        readerReady.store(true, std::memory_order_release);
+        while (! writerDone.load(std::memory_order_acquire))
+        {
+            checkTap();
+            checkFeed();
+        }
+        checkTap();
+        checkFeed();
+    });
+
+    std::thread writer([&]() {
+        base::rt::ScopedRealtimeThread rt;
+        while (! readerReady.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        for (int blk = 0; blk < 600; ++blk)
+        {
+            for (int w = 0; w < 200 && bank.spectrumTap().sizeApprox() >= SpectrumTap::kCapacity / 2; ++w)
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
+            if ((blk % 6) == 0)
+            {
+                const bool useRack3 = ((blk / 6) % 2) == 1;
+                bank.setMeteredSlotForRack(useRack3 ? 3 : 0, useRack3 ? slotR3T2 : slotR0T1);
+            }
+            Block b0, b3;
+            b0.fill(0.25f, 0.25f);
+            b3.fill(0.85f, 0.85f);
+            bank.beginBlock(banktest::context(), false);
+            bank.processTrackChain(0, 1, b0.l, b0.r);
+            bank.processTrackChain(3, 2, b3.l, b3.r);
+
+            FxMeterFeed localFeed {};
+            bank.publish(localFeed);
+            feedLock.store(localFeed);
+            if ((blk % 12) == 5 && seenRack0.load(std::memory_order_relaxed) == 0)
+            {
+                for (int w = 0; w < 200 && seenRack0.load(std::memory_order_relaxed) == 0; ++w)
+                    std::this_thread::sleep_for(std::chrono::microseconds(50));
+            }
+            else if ((blk % 12) == 11 && seenRack3.load(std::memory_order_relaxed) == 0)
+            {
+                for (int w = 0; w < 200 && seenRack3.load(std::memory_order_relaxed) == 0; ++w)
+                    std::this_thread::sleep_for(std::chrono::microseconds(50));
+            }
+            if ((blk % 24) == 0)
+                std::this_thread::yield();
+        }
+        for (int w = 0; w < 200 && totalPopped.load(std::memory_order_relaxed) == 0; ++w)
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        writerDone.store(true, std::memory_order_release);
+    });
+
+    writer.join();
+    reader.join();
+
+    CHECK(badSamples.load() == 0);
+    CHECK(badFeeds.load() == 0);
+    CHECK(totalPopped.load() > 0);
+    CHECK(seenRack0.load() > 0);
+    CHECK(seenRack3.load() > 0);
+
+    // Phase 3: Standalone SpectrumTap concurrent epoch-tag fence under pushStereoBlock() + bumpEpoch().
+    SpectrumTap tap;
+    std::atomic<bool> tapReaderReady {false};
+    std::atomic<bool> tapDone {false};
+    std::atomic<int> tapBad {0};
+    std::atomic<std::uint64_t> tapPopped {0};
+    std::thread tapReader([&]() {
+        SpectrumTap::Block blk {};
+        tapReaderReady.store(true, std::memory_order_release);
+        while (! tapDone.load(std::memory_order_acquire))
+        {
+            while (tap.popBlock(blk))
+            {
+                tapPopped.fetch_add(1, std::memory_order_relaxed);
+                for (float s : blk)
+                    if (! std::isfinite(s) || std::fabs(s) > 1.0f)
+                        tapBad.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        while (tap.popBlock(blk))
+        {
+            tapPopped.fetch_add(1, std::memory_order_relaxed);
+            for (float s : blk)
+                if (! std::isfinite(s) || std::fabs(s) > 1.0f)
+                    tapBad.fetch_add(1, std::memory_order_relaxed);
+        }
+    });
+    std::thread tapWriter([&]() {
+        while (! tapReaderReady.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        std::array<float, base::kBlockFrames> l {}, r {};
+        for (int i = 0; i < 400; ++i)
+        {
+            for (int w = 0; w < 200 && tap.sizeApprox() >= SpectrumTap::kCapacity / 2; ++w)
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
+            if ((i % 5) == 0)
+                tap.bumpEpoch();
+            const float val = 0.001f * static_cast<float>((i % 50) + 1);
+            l.fill(val);
+            r.fill(val);
+            tap.pushStereoBlock(l.data(), r.data());
+            if ((i % 20) == 19)
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+        for (int w = 0; w < 200 && tapPopped.load(std::memory_order_relaxed) == 0; ++w)
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        tapDone.store(true, std::memory_order_release);
+    });
+    tapWriter.join();
+    tapReader.join();
+
+    CHECK(tapBad.load() == 0);
+    CHECK(tapPopped.load() > 0);
 }

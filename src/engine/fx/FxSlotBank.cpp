@@ -112,6 +112,14 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
     const bool midiDisabled = ((midiMasks_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
     for (int u = 0; u < kInsertUnits; ++u)
         slots_[static_cast<std::size_t>(sparseInsertSlot(chain, u))]->setDisabled(midiDisabled);
+    if (metered_ < 0 && meteredLogical_ >= 0 && meteredLogical_ < kRackSlotBase && meteredRack_ == rack &&
+        (meteredLogical_ / kInsertUnits) == track)
+    {
+        metered_ = sparseInsertSlot(chain, meteredLogical_ % kInsertUnits);
+        physicalSlot(metered_).setMetered(true);
+    }
+    if (sidechainGraph_ != nullptr && (sidechainGraph_->hasActiveEdges() || sidechainGraph_->isSparseCompiled()))
+        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
     return chain;
 }
 
@@ -146,6 +154,8 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
             proc.setMetered(false);
             metered_ = -1;
             meteredLogical_ = -1;
+            meteredRack_ = -1;
+            spectrumTap_.bumpEpoch();
         }
         updateActiveBitPhysical(p);
         if (proc.hasReleased())
@@ -156,6 +166,8 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
     allocatedChainsMask_ &= ~(std::uint64_t {1} << chain);
     if (rack == focusedRack_)
         projectFocusedActiveMask();
+    if (sidechainGraph_ != nullptr)
+        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
     return true;
 }
 
@@ -799,7 +811,10 @@ bool FxSlotBank::setTrackType(int rack, int track, int unit, int type) noexcept
         if (! anyRunning)
             releaseTrackChain(rack, track);
         else
+        {
             pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = true;
+            hasPendingChainRelease_ = true;
+        }
     }
     return true;
 }
@@ -1021,27 +1036,41 @@ void FxSlotBank::setQuirkProfile(std::uint32_t mask) noexcept
 
 void FxSlotBank::setMeteredSlot(int s) noexcept
 {
-    if (! validSlot(s))
-    {
-        setMeteredPhysicalSlot(-1, -1);
-        return;
-    }
-    const int p = mapLogicalToPhysical(focusedRack_, s, true);
-    setMeteredPhysicalSlot(p, s);
+    setMeteredSlotForRack(focusedRack_, s);
 }
 
-void FxSlotBank::setMeteredPhysicalSlot(int p, int logicalAlias) noexcept
+void FxSlotBank::setMeteredSlotForRack(int rack, int s) noexcept
+{
+    if (! validSlot(s))
+    {
+        setMeteredPhysicalSlot(-1, -1, -1);
+        return;
+    }
+    int r = rack & (base::kRacks - 1);
+    if (s >= kSendASlotBase)
+        r = 0;
+    else if (s >= kRackSlotBase)
+        r = (s - kRackSlotBase) / kRackUnits;
+    const bool isTrackSlot = s < kRackSlotBase;
+    const int p = mapLogicalToPhysical(r, s, ! isTrackSlot || r == focusedRack_);
+    setMeteredPhysicalSlot(p, s, r);
+}
+
+void FxSlotBank::setMeteredPhysicalSlot(int p, int logicalAlias, int rack) noexcept
 {
     const int next = validSparseSlot(p) ? p : -1;
-    if (next == metered_ && logicalAlias == meteredLogical_)
+    const int nextLogical = (next >= 0 || logicalAlias >= 0) ? logicalAlias : -1;
+    const int nextRack = (nextLogical >= 0) ? rack : -1;
+    if (next == metered_ && nextLogical == meteredLogical_ && nextRack == meteredRack_)
         return;
     if (metered_ >= 0)
         physicalSlot(metered_).setMetered(false);
     metered_ = next;
-    meteredLogical_ = (next >= 0) ? logicalAlias : -1;
+    meteredLogical_ = nextLogical;
+    meteredRack_ = nextRack;
     if (metered_ >= 0)
         physicalSlot(metered_).setMetered(true);
-    spectrumTap_.releaseOwnership();
+    spectrumTap_.bumpEpoch();
 }
 
 void FxSlotBank::onTransportStart() noexcept
@@ -1134,6 +1163,24 @@ float FxSlotBank::rackGrDb(int rack) const noexcept
 const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& ctx, bool startedThisBlock) noexcept
 {
     ++blockIndex_;
+    if (hasPendingChainRelease_)
+    {
+        bool anyRemaining = false;
+        for (int r = 0; r < base::kRacks; ++r)
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                if (! pendingChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)])
+                    continue;
+                const int chain = trackChainFor(r, t);
+                if (chain >= 0 && rangeIdlePhysical(sparseInsertSlot(chain, 0), kInsertUnits))
+                    releaseTrackChain(r, t);
+                else if (chain >= 0)
+                    anyRemaining = true;
+                else
+                    pendingChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = false;
+            }
+        hasPendingChainRelease_ = anyRemaining;
+    }
     triggerFlash_ = ctx.triggerMask;
     if (startedThisBlock)
         onTransportStart();
@@ -1193,7 +1240,8 @@ void FxSlotBank::processTrackChain(int rack, int track, float* l, float* r) noex
         return;
     for (int u = 0; u < kInsertUnits; ++u)
         processSlotUnit(physBase + u, l, r, false);
-    if (pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] &&
+    if (sidechainGraph_ == nullptr &&
+        pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] &&
         rangeIdlePhysical(physBase, kInsertUnits))
     {
         releaseTrackChain(rack, track);
@@ -1252,6 +1300,8 @@ void FxSlotBank::publish(FxMeterFeed& f) const noexcept
 {
     f.blockIndex = blockIndex_;
     f.meteredSlot = static_cast<std::int16_t>(meteredLogical_);
+    f.meteredPhysical = static_cast<std::int16_t>(metered_);
+    f.meteredRack = static_cast<std::int16_t>(meteredRack_);
     f.triggerFlash = triggerFlash_;
     f.runningMask = activeSlotsMask_;
     f.current.fill(-1);

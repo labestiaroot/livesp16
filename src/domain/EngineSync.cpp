@@ -205,22 +205,37 @@ void EngineSync::installArrangement(const model::Project& project)
 
 void EngineSync::installProject(const model::Project& project)
 {
+    installProject(project, {});
+}
+
+void EngineSync::installProject(const model::Project& project, const std::function<void()>& onBatch)
+{
     sendAllParams(project);
+    if (onBatch)
+        onBatch();
     for (int s = 0; s < base::kScenes; ++s)
     {
         installScene(project, s);
         for (int p = 0; p < base::kPatterns; ++p)
             installPattern(project, s, p);
         installMotion(project, s);
+        if (onBatch)
+            onBatch();
     }
     installArrangement(project);
     if (sampleHook_)
         for (int s = 0; s < base::kScenes; ++s)
+        {
             for (int t = 0; t < base::kTracks; ++t)
             {
                 sampleHook_(project, s, t);
                 ++stats_.samples;
             }
+            if (onBatch)
+                onBatch();
+        }
+    if (onBatch)
+        onBatch();
 }
 
 void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& project)

@@ -112,9 +112,9 @@ public:
     double sampleRate() const noexcept { return fs_; }
 
     // Peak meters of the last block (only computed while enabled: one panel shows them at a time).
-    void setMetered(bool on) noexcept { metered_ = on; }
-    float inPeak() const noexcept { return inPeak_; }
-    float outPeak() const noexcept { return outPeak_; }
+    void setMetered(bool on) noexcept { metered_.store(on, std::memory_order_relaxed); }
+    float inPeak() const noexcept { return inPeak_.load(std::memory_order_relaxed); }
+    float outPeak() const noexcept { return outPeak_.load(std::memory_order_relaxed); }
 
     static double clampTempo(double bpm) noexcept; // f32(bpm) clamped to [1, 999] (FX-049; NaN passes)
 
@@ -156,7 +156,8 @@ private:
     double fs_ = 44100.0;
     int cur_ = -1, pend_ = -1;
     std::uint32_t quirkMask_ = kQuirkProfileSixteen;
-    bool bypass_ = false, disabled_ = false, idle_ = true, metered_ = false;
+    bool bypass_ = false, disabled_ = false, idle_ = true;
+    std::atomic<bool> metered_{false};
     bool referenceStartUp_ = false, tailSleeping_ = false;
     int silentBlocks_ = 0;
     dsp::MuteSmoother ms_{};     // Insert: bypass crossfade; Send: input mute
@@ -170,7 +171,7 @@ private:
     int outCount_ = 0;
     std::atomic<int> missing_{-1};
     std::atomic<std::uint64_t> present_{0};
-    float inPeak_ = 0.0f, outPeak_ = 0.0f;
+    std::atomic<float> inPeak_{0.0f}, outPeak_{0.0f};
     alignas(16) float copyL_[base::kBlockFrames]{};
     alignas(16) float copyR_[base::kBlockFrames]{};
     alignas(16) float dryL_[base::kBlockFrames]{};

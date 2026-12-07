@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -56,43 +57,27 @@ std::int64_t framesOf(double sixteenths, double bpm, double rate) noexcept
     return static_cast<std::int64_t>(std::llround(sixteenths * 15.0 / std::max(bpm, 1.0) * rate)); // 1/16 = 15/bpm s
 }
 
-// The project as the job hears it.
-std::unique_ptr<model::Project> prepared(const model::Project& source, const Job& job)
+// The scenes the job plays (bit s): its own, or the arrangement's rows'.
+std::uint32_t scenesOf(const model::Project& p, const Job& job) noexcept
 {
-    auto p = std::make_unique<model::Project>(source);
-    const int s = job.scene & (base::kScenes - 1);
-    p->settings.currentScene = s;
-    p->settings.currentPattern = job.pattern & (base::kPatterns - 1);
-    p->settings.playArrangement = job.source == Source::Arrangement;
     if (job.source != Source::Arrangement)
-        p->settings.tempo = tempoOf(source, s); // the scene's BPM from the first block on
-    if (job.source == Source::Track)
-    {
-        auto& scene = p->scenes[at(s)];
-        const int keep = job.track & (base::kTracks - 1);
-        for (int t = 0; t < base::kTracks; ++t)
-        {
-            auto& tr = scene.tracks[at(t)];
-            tr.solo = false;
-            tr.mute = t != keep;
-            if (t == keep)
-            {
-                tr.send.amount = 0;                      // no send FX on a direct output
-                tr.output = model::OutputAssign::Master; // single-track stems always tap on Main
-            }
-        }
-        for (auto& pat : scene.patterns)
-            for (int t = 0; t < base::kTracks; ++t)
-            {
-                pat.trackSolos[at(t)] = false;
-                pat.trackMutes[at(t)] = t != keep;
-            }
-        for (int u = 0; u < p->sendChainCount(); ++u)
-            p->sendChainSlot(u).type = model::EffectType::Off;
-        for (int u = 0; u < p->masterChainCount(); ++u)
-            p->masterChainSlot(u).type = model::EffectType::Off;
-    }
-    return p;
+        return 1u << (job.scene & (base::kScenes - 1));
+    std::uint32_t m = 0;
+    for (const auto& row : p.arrangement.sections)
+        m |= (1u << (row.scene & (base::kScenes - 1))) | row.rackMask;
+    return m;
+}
+
+void clearTrackChain(model::Track& tr) noexcept
+{
+    for (int u = 0; u < model::Track::chainSlotCount(); ++u)
+        tr.chainSlot(u) = {};
+}
+
+void clearRackBusChain(model::RackBus& bus) noexcept
+{
+    for (int u = 0; u < model::RackBus::chainSlotCount(); ++u)
+        bus.chainSlot(u) = {};
 }
 
 void put16(std::vector<std::byte>& b, std::uint32_t v)
@@ -109,17 +94,6 @@ void tag(std::vector<std::byte>& b, const char (&t)[5])
 {
     for (int i = 0; i < 4; ++i) // lint-ok: a RIFF tag has four characters
         b.push_back(static_cast<std::byte>(t[i]));
-}
-
-// The scenes the job plays (bit s): its own, or the arrangement's rows'.
-std::uint32_t scenesOf(const model::Project& p, const Job& job) noexcept
-{
-    if (job.source != Source::Arrangement)
-        return 1u << (job.scene & (base::kScenes - 1));
-    std::uint32_t m = 0;
-    for (const auto& row : p.arrangement.sections)
-        m |= 1u << (row.scene & (base::kScenes - 1));
-    return m;
 }
 
 // Where a plug-in sits, as the render's report names it (1-based).
@@ -157,6 +131,72 @@ std::string placeOf(int scene, const ChainAddress& addr)
 }
 } // namespace
 
+// The project as the job hears it.
+std::unique_ptr<model::Project> prepareProject(const model::Project& source, const Job& job)
+{
+    auto p = std::make_unique<model::Project>(source);
+    const int s = job.scene & (base::kScenes - 1);
+    p->settings.currentScene = s;
+    p->settings.currentPattern = job.pattern & (base::kPatterns - 1);
+    p->settings.playArrangement = job.source == Source::Arrangement;
+    if (job.source != Source::Arrangement)
+        p->settings.tempo = tempoOf(source, s); // the scene's BPM from the first block on
+
+    const std::uint32_t activeScenes = scenesOf(*p, job);
+    for (int sc = 0; sc < base::kScenes; ++sc)
+    {
+        if (((activeScenes >> sc) & 1u) != 0)
+            continue;
+        // Clear unused scenes' FX chains so they cannot exhaust the 64-chain sparse pool before target scenes allocate.
+        auto& unused = p->scenes[at(sc)];
+        for (auto& tr : unused.tracks)
+            clearTrackChain(tr);
+        clearRackBusChain(unused.bus);
+    }
+
+    if (job.source == Source::Track)
+    {
+        auto& scene = p->scenes[at(s)];
+        const int keep = job.track & (base::kTracks - 1);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            auto& tr = scene.tracks[at(t)];
+            tr.solo = false;
+            tr.mute = t != keep;
+            if (t == keep)
+            {
+                tr.send.amount = 0;                      // no send A FX on a direct stem
+                tr.send.amountB = 0;                     // no send B FX on a direct stem
+                tr.output = model::OutputAssign::Master; // single-track stems always tap on Main
+            }
+            else
+            {
+                clearTrackChain(tr);
+            }
+        }
+        for (auto& pat : scene.patterns)
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                pat.trackSolos[at(t)] = false;
+                pat.trackMutes[at(t)] = t != keep;
+            }
+        for (int u = 0; u < p->sendChainCount(); ++u)
+            p->sendChainSlot(u) = {};
+        for (int u = 0; u < p->sendBChainCount(); ++u)
+            p->sendBChainSlot(u) = {};
+        for (int u = 0; u < p->masterChainCount(); ++u)
+            p->masterChainSlot(u) = {};
+        for (int sc = 0; sc < base::kScenes; ++sc)
+        {
+            auto& bus = p->scenes[at(sc)].bus;
+            bus.sendA = 0;
+            bus.sendB = 0;
+            clearRackBusChain(bus);
+        }
+    }
+    return p;
+}
+
 struct OfflineRender::Rig
 {
     std::unique_ptr<Engine> engine;
@@ -169,6 +209,8 @@ struct OfflineRender::Rig
     std::array<const float*, Engine::kInputs> in {};
     std::vector<float> silence;
     std::uint64_t blocks = 0;
+    std::size_t setupDrains = 0;
+    std::size_t peakSetupQueued = 0;
 
     ~Rig()
     {
@@ -195,6 +237,20 @@ struct OfflineRender::Rig
             plugins->idle(static_cast<std::uint32_t>(static_cast<double>(blocks * engine::kBlockFrames) * 1000.0 /
                                                      engine->sampleRate()));
     }
+
+    void drainSetup()
+    {
+        const std::size_t queued = bridge->queuedApprox();
+        if (queued == 0)
+            return;
+        ++setupDrains;
+        peakSetupQueued = std::max(peakSetupQueued, queued);
+        while (bridge->queuedApprox() > 0)
+        {
+            bridge->drain(*engine);
+            bridge->collect();
+        }
+    }
 };
 
 OfflineRender::OfflineRender(const model::Project& project, const Job& job, const SampleLookup& samples,
@@ -202,7 +258,7 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     : rig_(std::make_unique<Rig>()), job_(job)
 {
     auto& r = *rig_;
-    r.project = prepared(project, job);
+    r.project = prepareProject(project, job);
     r.engine = std::make_unique<Engine>();
     engine::EngineConfig cfg;
     cfg.topology.outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Out34) |
@@ -220,8 +276,11 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
         i = r.silence.data();
     if (samples)
         r.sync->setSampleHook([&r, samples](const model::Project&, int s, int t) { r.bridge->installSample(s, t, samples(s, t)); });
-    r.sync->installProject(*r.project);
+    r.sync->installProject(*r.project, [&r] { r.drainSetup(); });
     hostPlugins(plugins);
+    r.drainSetup();
+    setupDrains_ = r.setupDrains;
+    peakSetupQueued_ = r.peakSetupQueued;
 
     const auto& p = *r.project;
     out_.sampleRate = r.engine->sampleRate();
@@ -279,10 +338,25 @@ void OfflineRender::hostPlugins(const Plugins& with)
                                     : base::Result<std::string>::failure("The plug-in is not installed", ref.pluginId);
             added = path ? add(path.value(), stateOf(ref, where)) : base::Result<void>(path.error());
         }
+        if (r.bridge->queuedApprox() >= eb::EngineBridge::kMaxPerBlock)
+            r.drainSetup();
         if (added)
             return;
         out_.missing.push_back(where + " " + ref.pluginId + ": " + added.error().message);
         APP_LOG_WARN("render", "%s: rendered as missing", out_.missing.back().c_str());
+    };
+    const auto hostFxSlot = [&](int s, int e, const ChainAddress& addr) {
+        const auto& fx = chainSlotOf(p, s, addr);
+        if (fx.type != model::EffectType::Plugin || fx.plugin.id.empty())
+            return;
+        plugin::host::PluginRef ref;
+        ref.pluginId = fx.plugin.id;
+        ref.pathHint = fx.plugin.path;
+        ref.stateFile = fx.plugin.state;
+        ref.presetRef = fx.plugin.preset;
+        host(ref, placeOf(s, addr), [&](const std::string& path, const std::vector<std::byte>& state) {
+            return r.plugins->addEffect(s, e, path, ref.pluginId, state, ref.presetRef);
+        });
     };
     const std::uint32_t scenes = scenesOf(p, job_);
     for (int s = 0; s < base::kScenes; ++s)
@@ -303,22 +377,36 @@ void OfflineRender::hostPlugins(const Plugins& with)
                 return r.plugins->addInstrument(s, t, path, ref.pluginId, state, ref.bypass, ref.presetRef);
             });
         }
-        for (int e = 0; e < engine::fxbank::kFxSlots; ++e)
+        // Per-scene Track inserts only (RackBus, Send A/B, and Master are shared across scenes and hosted once below).
+        for (int t = 0; t < base::kTracks; ++t)
         {
-            const auto addr = fromGlobalFxSlot(e);
-            const auto& fx = chainSlotOf(p, s, addr);
-            if (fx.type != model::EffectType::Plugin || fx.plugin.id.empty() ||
-                (keep >= 0 && (addr.target != ChainTarget::Track || static_cast<int>(addr.busIndex) != keep)))
-                continue; // a stem: its inserts only (SEND, MASTER, and RACK are off)
-            plugin::host::PluginRef ref;
-            ref.pluginId = fx.plugin.id;
-            ref.pathHint = fx.plugin.path;
-            ref.stateFile = fx.plugin.state;
-            ref.presetRef = fx.plugin.preset;
-            host(ref, placeOf(s, addr), [&](const std::string& path, const std::vector<std::byte>& state) {
-                return r.plugins->addEffect(s, e, path, ref.pluginId, state, ref.presetRef);
-            });
+            if (keep >= 0 && t != keep)
+                continue;
+            for (int u = 0; u < engine::fxbank::kInsertUnits; ++u)
+            {
+                const int e = engine::fxbank::insertSlot(t, u);
+                hostFxSlot(s, e, fromGlobalFxSlot(e));
+            }
         }
+    }
+    if (keep < 0)
+    {
+        for (int rb = 0; rb < base::kRackBuses; ++rb)
+        {
+            if (((scenes >> rb) & 1u) == 0)
+                continue;
+            for (int u = 0; u < engine::fxbank::kRackUnits; ++u)
+            {
+                const int e = engine::fxbank::rackSlot(rb, u);
+                hostFxSlot(rb, e, fromGlobalFxSlot(e));
+            }
+        }
+        const int globalScene =
+            ((scenes & (1u << p.settings.currentScene)) != 0)
+                ? p.settings.currentScene
+                : (scenes != 0 ? static_cast<int>(std::countr_zero(scenes)) : 0);
+        for (int e = engine::fxbank::kSendASlotBase; e < engine::fxbank::kFxSlots; ++e)
+            hostFxSlot(globalScene, e, fromGlobalFxSlot(e));
     }
 }
 

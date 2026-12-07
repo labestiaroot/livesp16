@@ -382,3 +382,254 @@ TEST_CASE("fx.sidechain.cross_rack_studiocomp: acyclic Rack 1 Track 2 key modula
         CHECK(loudKeyOut < silentKeyOut * 0.5f);
     }
 }
+
+TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred chain release and reallocation",
+          "[engine][fx][sidechain][bug-08]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int gainIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "gainTest");
+    const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
+    REQUIRE(gainIdx >= 0);
+    REQUIRE(scIdx >= 0);
+
+    const model::SidechainSource srcTrackA {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+
+    // Part 1: Immediate idle release of key source Track A (rack 0, track 0), then reallocate chain 0 to Track B (rack 2, track 5).
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(0, 0, 0, gainIdx)); // allocates physical chain 0 for Track A
+        REQUIRE(bank.trackChainFor(0, 0) == 0);
+        REQUIRE(bank.setTrackType(0, 1, 0, scIdx));   // allocates physical chain 1 for target Track C
+        REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 0, 0.0f));
+        REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 1, 1.0f));
+        REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 2, 0.0f));
+        REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 5, 1.0f));
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, srcTrackA));
+    }
+    const int physC = bank.insertSlotForRack(0, 1, 0);
+    REQUIRE(physC >= 0);
+    REQUIRE(graph.isSparseCompiled());
+    REQUIRE(graph.hasActiveEdges());
+    REQUIRE(graph.hasSubscribedTrackTap(0, 0));
+
+    // Track A is idle (never processed): setTrackType(..., -1) releases chain 0 immediately and recompiles SidechainGraph.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(0, 0, 0, -1));
+    }
+    CHECK(bank.trackChainFor(0, 0) == -1);
+    REQUIRE(graph.hasSubscribedTrackTap(0, 0));
+
+    // Reallocate freed physical chain 0 to unrelated Track B (rack 2, track 5).
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(2, 5, 0, gainIdx));
+        CHECK(bank.trackChainFor(2, 5) == 0);
+    }
+
+    // Publish loud 0.9f on Track B (rack 2, track 5) and silence on Track A (0, 0): Track C must NOT hear Track B!
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> tapB {}, tapZero {}, targetBuf {};
+        for (int blk = 0; blk < 6; ++blk)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            tapB.fill(0.9f);
+            tapZero.fill(0.0f);
+            graph.publishTrackTap(2, 5, model::SidechainTap::PostFader, tapB.data(), tapB.data());
+            graph.publishTrackTap(0, 0, model::SidechainTap::PostFader, tapZero.data(), tapZero.data());
+            const float* keyL = nullptr;
+            const float* keyR = nullptr;
+            graph.resolveKeySparse(physC, keyL, keyR);
+            REQUIRE(keyL != nullptr);
+            CHECK(keyL[0] == 0.0f);
+
+            targetBuf.fill(0.01f);
+            bank.processTrackChain(0, 1, targetBuf.data(), targetBuf.data());
+            graph.endBlock();
+        }
+        CHECK(bank.physicalSlot(physC).telemetry(0) == Catch::Approx(0.0f).margin(1e-3f));
+    }
+
+    // Part 2: Deferred tail release drained in beginBlock() on Track A2 (rack 0, track 3), which also had a sidechain edge.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        // Clear Track C edge first so only Part 2 edges govern the graph.
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, {}));
+        REQUIRE(bank.setTrackType(0, 1, 0, -1));
+        REQUIRE(bank.setTrackType(2, 5, 0, -1));
+
+        // Track A2 (0, 3) has active GainTest + subscribes to Track 4 (0, 4); Track D (0, 2) subscribes to Track A2 (0, 3).
+        REQUIRE(bank.setTrackType(0, 3, 0, gainIdx));
+        REQUIRE(bank.setTrackKnob(0, 3, 0, gainIdx, 0, 1.0f));
+        REQUIRE(bank.setTrackSidechain(0, 3, 0, {model::BusKind::Track, 4, model::SidechainTap::PostFader, 0}));
+        REQUIRE(bank.setTrackType(0, 2, 0, scIdx));
+        REQUIRE(bank.setTrackSidechain(0, 2, 0, {model::BusKind::Track, 3, model::SidechainTap::PostFader, 0}));
+    }
+    const int chainA2 = bank.trackChainFor(0, 3);
+    REQUIRE(chainA2 >= 0);
+    REQUIRE(graph.hasSubscribedTrackTap(0, 4));
+    REQUIRE(graph.hasSubscribedTrackTap(0, 3));
+
+    // Process audio on Track A2 so its shell is running() and cannot release immediately.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> buf {};
+        for (int blk = 0; blk < 4; ++blk)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            buf.fill(0.5f);
+            bank.processTrackChain(0, 3, buf.data(), buf.data());
+            graph.endBlock();
+        }
+
+        // Clear Track A2's sidechain and set its type Off -> enters deferred pendingChainRelease_.
+        REQUIRE(bank.setTrackSidechain(0, 3, 0, {}));
+        REQUIRE(bank.setTrackType(0, 3, 0, -1));
+        CHECK(bank.trackChainFor(0, 3) == chainA2); // still allocated while tail is running
+
+        // Pump silent blocks until beginBlock() drains pendingChainRelease_ and releases the chain.
+        for (int blk = 0; blk < 16 && bank.trackChainFor(0, 3) >= 0; ++blk)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            buf.fill(0.0f);
+            bank.processTrackChain(0, 3, buf.data(), buf.data());
+            graph.endBlock();
+        }
+    }
+    CHECK(bank.trackChainFor(0, 3) == -1);
+    CHECK_FALSE(graph.hasSubscribedTrackTap(0, 4)); // stale key subscription removed on release!
+
+    // Reallocate that freed physical chain to Track B2 (rack 3, track 6) and confirm zero stale routing.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(3, 6, 0, gainIdx));
+        CHECK(bank.trackChainFor(3, 6) == chainA2);
+
+        const int physB2 = bank.insertSlotForRack(3, 6, 0);
+        const int physD = bank.insertSlotForRack(0, 2, 0);
+        REQUIRE(physB2 >= 0);
+        REQUIRE(physD >= 0);
+
+        const float* keyL = nullptr;
+        const float* keyR = nullptr;
+        graph.resolveKeySparse(physB2, keyL, keyR);
+        CHECK(keyL == nullptr); // freed slot has no stale sidechain edge
+
+        alignas(16) std::array<float, base::kBlockFrames> tapB2 {}, tapZero {};
+        for (int blk = 0; blk < 3; ++blk)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            tapB2.fill(0.85f);
+            tapZero.fill(0.0f);
+            graph.publishTrackTap(3, 6, model::SidechainTap::PostFader, tapB2.data(), tapB2.data());
+            graph.publishTrackTap(0, 3, model::SidechainTap::PostFader, tapZero.data(), tapZero.data());
+            graph.resolveKeySparse(physD, keyL, keyR);
+            REQUIRE(keyL != nullptr);
+            CHECK(keyL[0] == 0.0f); // Track D never reads Track B2's unrelated audio
+            graph.endBlock();
+        }
+    }
+}
+
+TEST_CASE("fx.sidechain.bug08: releaseTrackChain recompiles SidechainGraph immediately with active outgoing sidechain",
+          "[engine][fx][sidechain][bug-08]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
+    REQUIRE(scIdx >= 0);
+
+    constexpr int rack = 0;
+    constexpr int srcTrack = 0;
+    constexpr int targetTrack = 1;
+    const model::SidechainSource src {model::BusKind::Track, srcTrack, model::SidechainTap::PostFader, rack};
+
+    bool setupOk = false;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        setupOk = bank.setTrackType(rack, targetTrack, 0, scIdx) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 0, 0.0f) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 1, 1.0f) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 2, 0.0f) &&
+                  bank.setTrackKnob(rack, targetTrack, 0, scIdx, 5, 1.0f) &&
+                  bank.setTrackSidechain(rack, targetTrack, 0, src);
+    }
+    REQUIRE(setupOk);
+
+    const int physConsumer = bank.insertSlotForRack(rack, targetTrack, 0);
+    REQUIRE(physConsumer >= 0);
+    REQUIRE(bank.trackChainFor(rack, targetTrack) >= 0);
+    REQUIRE(graph.isSparseCompiled());
+    REQUIRE(graph.hasSubscribedTrackTap(rack, srcTrack));
+    REQUIRE(graph.hasActiveEdges());
+
+    // Confirm the active outgoing sidechain key is live before releasing the chain.
+    const float* preKeyL = nullptr;
+    const float* preKeyR = nullptr;
+    float preKey0 = -1.0f;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> tap {}, targetBuf {};
+        for (int blk = 0; blk < 8; ++blk)
+        {
+            graph.beginBlock();
+            bank.beginBlock(banktest::context(), false);
+            tap.fill(0.9f);
+            graph.publishTrackTap(rack, srcTrack, model::SidechainTap::PostFader, tap.data(), tap.data());
+            graph.resolveKeySparse(physConsumer, preKeyL, preKeyR);
+            if (preKeyL != nullptr)
+                preKey0 = preKeyL[0];
+            targetBuf.fill(0.01f);
+            bank.processTrackChain(rack, targetTrack, targetBuf.data(), targetBuf.data());
+            graph.endBlock();
+        }
+    }
+    REQUIRE(preKeyL != nullptr);
+    CHECK(preKey0 == 0.9f);
+    REQUIRE(bank.physicalSlot(physConsumer).telemetry(0) > 0.2f);
+
+    // Release the track chain directly WITHOUT calling setTrackSidechain(..., {}) first
+    // and WITHOUT calling allocateTrackChain() afterward: releaseTrackChain() must recompile SidechainGraph.
+    bool released = false;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        released = bank.releaseTrackChain(rack, targetTrack);
+    }
+    REQUIRE(released);
+    CHECK(bank.trackChainFor(rack, targetTrack) == -1);
+    CHECK_FALSE(graph.hasSubscribedTrackTap(rack, srcTrack));
+    CHECK_FALSE(graph.hasActiveEdges());
+
+    const float* postKeyL = nullptr;
+    const float* postKeyR = nullptr;
+    alignas(16) std::array<float, base::kBlockFrames> postTap {}, postTargetBuf {};
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.beginBlock();
+        bank.beginBlock(banktest::context(), false);
+        postTap.fill(0.9f);
+        graph.publishTrackTap(rack, srcTrack, model::SidechainTap::PostFader, postTap.data(), postTap.data());
+        graph.resolveKeySparse(physConsumer, postKeyL, postKeyR);
+        postTargetBuf.fill(0.01f);
+        bank.processTrackChain(rack, targetTrack, postTargetBuf.data(), postTargetBuf.data());
+        graph.endBlock();
+    }
+    CHECK(postKeyL == nullptr);
+    CHECK(postKeyR == nullptr);
+    CHECK_FALSE(bank.sidechains()[static_cast<std::size_t>(physConsumer)].isActive());
+    CHECK(postTargetBuf[base::kBlockFrames - 1] == 0.01f);
+}

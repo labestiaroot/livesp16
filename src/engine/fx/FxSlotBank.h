@@ -107,8 +107,9 @@ public:
     void setFxMode(::fx::FxMode) noexcept;                                           // FX-008/009
     void setQuirkProfile(std::uint32_t mask) noexcept;                               // FX-052/053
     void setRestartLfosOnPlay(bool on) noexcept { restartLfos_ = on; }               // preference, default on (FX-089)
-    void setMeteredSlot(int slot) noexcept;                                          // -1 = none (logical)
-    void setMeteredPhysicalSlot(int physicalSlot, int logicalAlias = -1) noexcept;
+    void setMeteredSlot(int slot) noexcept;                                          // -1 = none (logical, focused rack)
+    void setMeteredSlotForRack(int rack, int slot) noexcept;                         // -1 = none (logical, explicit rack)
+    void setMeteredPhysicalSlot(int physicalSlot, int logicalAlias = -1, int rack = -1) noexcept;
     void onTransportStart() noexcept;                                                // FX-089: retrigger the LFOs
     void silenceAndClear() noexcept;                                                 // FX-036: second STOP
 
@@ -287,6 +288,7 @@ private:
 
     std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap_{};
     std::array<std::array<bool, base::kTracks>, base::kRacks> pendingChainRelease_{};
+    bool hasPendingChainRelease_ = false;
     std::uint64_t allocatedChainsMask_ = 0;
     int focusedRack_ = 0;
 
@@ -297,6 +299,7 @@ private:
     std::uint64_t blockIndex_ = 0;
     int metered_ = -1;
     int meteredLogical_ = -1;
+    int meteredRack_ = -1;
     bool restartLfos_ = true;
     SpectrumTap spectrumTap_ {};
 };

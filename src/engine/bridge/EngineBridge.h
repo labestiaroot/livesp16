@@ -109,6 +109,7 @@ public:
     std::uint64_t applied() const noexcept { return applied_.load(std::memory_order_relaxed); }    // messages
     std::uint64_t deferred() const noexcept { return deferred_.load(std::memory_order_relaxed); }  // kept for later
     std::uint64_t ignored() const noexcept { return ignored_.load(std::memory_order_relaxed); }    // no engine effect
+    std::size_t queuedApprox() const noexcept { return msgs_.sizeApprox() + (hasPending_ ? 1u : 0u); }
     std::uint64_t engineBlock() const noexcept { return block_.load(std::memory_order_acquire); }
     std::uint64_t switchSeq() const noexcept { return switchSeq_.load(std::memory_order_acquire); }
     int activePatternFor(int scene, int track) const noexcept;

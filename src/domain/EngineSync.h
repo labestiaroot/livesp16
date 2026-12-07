@@ -56,6 +56,8 @@ public:
     void apply(const edit::ChangeSet& changes, const model::Project& project);
     // Everything of the project (open, new, import, a resync after a dropped message).
     void installProject(const model::Project& project);
+    // Incremental project install (used by offline render to drain the bridge between scenes and prevent SPSC overflow).
+    void installProject(const model::Project& project, const std::function<void()>& onBatch);
 
     void installScene(const model::Project& project, int scene);
     void installPattern(const model::Project& project, int scene, int pattern);
