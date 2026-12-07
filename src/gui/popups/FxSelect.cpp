@@ -15,6 +15,8 @@
 #include "gui/popups/Popups.h"
 #include "gui/popups/ScanList.h"
 #include "gui/screens/TrackInfo.h"
+#include "gui/screens/effects/FxView.h"
+#include "gui/screens/home/DeviceChainView.h"
 #include "gui/theme/Theme.h"
 #include "gui/widgets/EffectIcon.h"
 #include "gui/widgets/GridPopup.h"
@@ -154,12 +156,25 @@ ListRequest selectFxPluginList(ScreenHost& h)
         labels->push_back("NO EFFECT PLUG-INS IN " + std::string(view->folder.empty() ? "Plugins/" : view->folder));
         req.items.push_back({labels->back(), {}, {}, -2, false});
     }
-    const int current = view != nullptr ? view->current[static_cast<std::size_t>(slot)] : -1;
+    const auto* dv = h.current().id == "device.fx" ? h.viewAs<screens::DeviceSlotView>("fx.deviceSlot") : nullptr;
+    const auto* slotsView =
+        h.current().id == "mixer.busFx" ? h.viewAs<screens::FxSlotsView>("fx.slots") : nullptr;
+    const bool sendB = slotsView != nullptr && slotsView->busPage == 2;
+    const int current = dv != nullptr ? (view != nullptr ? view->deviceCurrent : -1)
+                        : sendB       ? (view != nullptr ? view->sendBCurrent : -1)
+                                      : (view != nullptr ? view->current[static_cast<std::size_t>(slot)] : -1);
     req.current = current >= 0 ? current + 1 : 0;
     const auto scope = h.state().trackScope();
-    req.onChoose = [&h, labels, slot, scope](int, const ListItem& it)
+    const int devScope = dv != nullptr ? dv->scope : static_cast<int>(screens::DeviceScope::SendB);
+    const int devUnit = dv != nullptr ? dv->unit : 0;
+    const bool useDeviceCmd = dv != nullptr || sendB;
+    req.onChoose = [&h, labels, slot, scope, devScope, devUnit, useDeviceCmd](int, const ListItem& it)
     {
-        if (it.value >= -1)
+        if (it.value < -1)
+            return;
+        if (useDeviceCmd)
+            h.command({"device.pluginSelect", devScope, devUnit, it.value});
+        else
             h.command({"fx.pluginSelect", static_cast<int>(slot), scope, it.value});
     };
     return req;

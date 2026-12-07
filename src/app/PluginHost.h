@@ -122,6 +122,7 @@ public:
     // brings them back. (A TRACK TYPE or FX type change does the same by itself: the slot keeps its plug-in.)
     void keepTrackState(int scene, int track);
     void keepFxState(int scene, int slot, int track); // FxSlot order: FX1, FX2, SEND, MASTER
+    void keepChainFxState(int scene, const domain::ChainAddress& addr);
     // Before copying a track or scene: capture any live CLAP instrument + FX states (settled, 0 undo step) so clones
     // read the latest edits and stay isolated by content hash.
     void snapshotTrackStates(int scene, int track);
@@ -146,6 +147,8 @@ public:
     std::unique_ptr<PresetSlot> presetSlot(int scene, int track);
     // The same for the PLUGIN FX slot `slot` (FxSlot order: FX1, FX2, SEND, MASTER) of `track` (inserts) in `scene`.
     std::unique_ptr<PresetSlot> presetFxSlot(int scene, int slot, int track);
+    // And for any unified 174-slot DeviceChain address.
+    std::unique_ptr<PresetSlot> presetChainFxSlot(int scene, const domain::ChainAddress& addr);
 
 private:
     struct Mounted

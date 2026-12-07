@@ -33,6 +33,7 @@ struct FxPresetsView
 {
     std::array<PresetSource*, 4> slots{};
     PresetSource* sendB = nullptr;
+    PresetSource* device = nullptr;
 };
 
 // Knob-strip tab and SELECT FX title note of a slot (screens/effects.md "Knob strip").

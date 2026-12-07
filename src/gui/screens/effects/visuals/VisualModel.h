@@ -25,7 +25,7 @@ struct VisualModel
     float cycles = 4, depth = 0.8f, phase = 0.25f;
     double lfoStartMs = 0; // animation origin while playing
 
-    // eqCurve: two bands; type = the FX-069 internal value
+    // eqCurve: two or three bands; type = the FX-069 internal value
     // (LowShelving 0, HighShelving 1, Peaking 2, LowPass 3, HighPass 4)
     struct EqBand
     {
@@ -33,8 +33,11 @@ struct VisualModel
         float freqHz = 1000, gainDb = 0, q = 0.7f;
     };
     std::array<EqBand, 2> band {{{0, 120, -4.5f, 0.7f}, {1, 5000, 6, 0.7f}}};
+    EqBand band3 {};
+    bool hasBand3 = false;
+    std::uint8_t eqLowCutSlope = 0; // 0=off, 1=12 dB/oct, 2=24 dB/oct @ 80 Hz (StudioEq)
 
-    // filterCurve: type 0 LPF, 1 HPF, 2 BPF, 3 OFF (FX-069 UI values); slope 12 or 24 dB/Oct
+    // filterCurve: type 0 LPF, 1 HPF, 2 BPF, 3 OFF, 4 NOTCH (FX-069 UI values + AutoFilter NOTCH); slope 12 or 24 dB/Oct
     std::uint8_t filterType = 0, slopeDb = 12;
     float cutoffHz = 1000, filterGainDb = 0, resonance = 0.7f;
 
@@ -76,6 +79,7 @@ struct VisualModel
 // enum index; −1 = not registered), SYNC, the tempo, the live telemetry and the slot ink.
 struct VisualInputs
 {
+    std::string_view effect {};
     std::array<float, 6> knob01 {}; // lint-ok: the six knob columns (base::kKnobs)
     std::array<int, 4> options {-1, -1, -1, -1};
     bool sync = false, bus = false;

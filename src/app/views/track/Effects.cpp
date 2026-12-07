@@ -47,7 +47,17 @@ constexpr int kSlots = 4;
 
 struct EffectsPart
 {
-    explicit EffectsPart(Shared& s) : sh(s), keys(sh), plugins(sh) {}
+    explicit EffectsPart(Shared& s) : sh(s), keys(sh), plugins(sh)
+    {
+        plugins.setDeviceContext([this]() -> PluginFx::DeviceContext {
+            const int rack = effectiveRack();
+            const int track = effectiveTrack();
+            domain::ChainAddress addr {};
+            if (! resolveDeviceAddress(static_cast<int>(activeScope), activeUnit, rack, track, addr))
+                return {};
+            return {true, rack, addr};
+        });
+    }
     Shared& sh;
     FxKeys keys;
     PluginFx plugins;
@@ -358,6 +368,8 @@ struct EffectsPart
         for (int n = 0; n < base::kKnobs; ++n)
             v.columns[static_cast<std::size_t>(n)] =
                 keys.knobKey(addr, *d, d->params[static_cast<std::size_t>(n)], s.sync);
+        if (fx::isPluginEffect(*d))
+            plugins.chainColumns(addr, scene, v.columns[base::kKnobs - 1], v.columns);
         const int count = std::min<int>(static_cast<int>(d->options.size()), base::kKnobs);
         for (int i = 0; i < count; ++i)
         {
@@ -389,6 +401,7 @@ struct EffectsPart
             fillSlot(slots.slots[static_cast<std::size_t>(s)], s, scene, track);
             const auto& m = domain::fxSlotOf(sh.project(), s, scene, track);
             h = (h ^ (static_cast<std::uint32_t>(m.type) << 1 | (m.sync ? 1u : 0u))) * 16777619u;
+            h = (h ^ static_cast<std::uint32_t>(std::lround(m.params[5] * 1000.0))) * 16777619u;
             if (m.type == model::EffectType::Plugin)
                 h = (h ^ plugins.changes(s)) * 16777619u;
         }
@@ -396,6 +409,9 @@ struct EffectsPart
         fillChainSlotView(slots.sendB, sendBAddr, scene);
         const auto& sb = domain::chainSlotOf(sh.project(), scene, sendBAddr);
         h = (h ^ (static_cast<std::uint32_t>(sb.type) << 2 | (sb.bypass ? 2u : 0u) | (sb.sync ? 1u : 0u))) * 16777619u;
+        h = (h ^ static_cast<std::uint32_t>(std::lround(sb.params[5] * 1000.0))) * 16777619u;
+        if (sb.type == model::EffectType::Plugin)
+            h = (h ^ plugins.chainChanges(sendBAddr, scene)) * 16777619u;
         h = (h ^ static_cast<std::uint32_t>(scene << 4 | track)) * 16777619u;
         slots.busPage = busPageIdx;
         slots.changes = h;
@@ -498,6 +514,7 @@ struct EffectsPart
                     plugins.presets(s));
             presetsView.slots[static_cast<std::size_t>(s)] = src.get();
         }
+        presetsView.device = plugins.devicePresets();
         return &presetsView;
     }
 
@@ -620,16 +637,8 @@ struct EffectsPart
             keys.fillSlotPages(target, busIndex, u, *d, s.sync, dst.page1, dst.page2, dst.pageCount);
             if (fx::isPluginEffect(*d))
             {
-                if (target == domain::ChainTarget::Track && u < 2)
-                {
-                    plugins.columns(u, dst.page1[base::kKnobs - 1], dst.page1);
-                    h = (h ^ plugins.changes(u)) * 16777619u;
-                }
-                else if (target == domain::ChainTarget::Master && u == 0)
-                {
-                    plugins.columns(3, dst.page1[base::kKnobs - 1], dst.page1);
-                    h = (h ^ plugins.changes(3)) * 16777619u;
-                }
+                plugins.chainColumns(addr, scene, dst.page1[base::kKnobs - 1], dst.page1);
+                h = (h ^ plugins.chainChanges(addr, scene)) * 16777619u;
             }
         }
     }
@@ -686,6 +695,9 @@ struct EffectsPart
         std::uint32_t h = 2166136261u;
         h = (h ^ static_cast<std::uint32_t>(deviceSlot.globalSlot << 8 | rack)) * 16777619u;
         h = (h ^ (static_cast<std::uint32_t>(m.type) << 3 | (m.bypass ? 2u : 0u) | (m.sync ? 1u : 0u))) * 16777619u;
+        h = (h ^ static_cast<std::uint32_t>(std::lround(m.params[5] * 1000.0))) * 16777619u;
+        if (m.type == model::EffectType::Plugin)
+            h = (h ^ plugins.chainChanges(addr, rack)) * 16777619u;
         h = (h ^ static_cast<std::uint32_t>(deviceSlot.sidechainKind << 12 | deviceSlot.sidechainIndex << 4 |
                                            (deviceSlot.sidechainRack + 1))) *
             16777619u;
@@ -895,6 +907,15 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addView("fx.deviceSlot", [part] { return static_cast<const void*>(part->fillDeviceSlot()); });
     r.addCommand("device.toggleBypass", [part](const gui::UiCommand& c) { return part->toggleDeviceBypass(c); });
     r.addCommand("device.select", [part](const gui::UiCommand& c) { return part->selectDeviceFx(c); });
+    r.addCommand("device.pluginSelect",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const int rack = part->effectiveRack();
+                     domain::ChainAddress addr {};
+                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
+                         return false;
+                     return part->plugins.chooseChain(rack, addr, c.c);
+                 });
     r.addCommand("device.insert", [part](const gui::UiCommand& c) { return part->insertDeviceFx(c); });
     r.addCommand("device.remove",
                  [part](const gui::UiCommand& c)

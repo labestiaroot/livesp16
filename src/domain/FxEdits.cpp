@@ -593,6 +593,37 @@ bool selectChainFxType(edit::CommandBus& bus, int scene, const ChainAddress& add
     return commitChain(bus, scene, addr, std::move(next), "FX TYPE", edit::Coalesce::No);
 }
 
+bool selectChainFxPlugin(edit::CommandBus& bus, int scene, const ChainAddress& addr, const std::string& id,
+                         const std::string& name, const std::string& path, std::string* errorOut)
+{
+    clearError(errorOut);
+    if (! validScene(scene) || ! isValidChainAddress(addr))
+        return false;
+    if (id.empty())
+        return selectChainFxType(bus, scene, addr, model::EffectType::Off, errorOut);
+    if (! chainTypeAllowed(addr.target, model::EffectType::Plugin))
+        return false;
+    const auto& now = chainSlotOf(bus.project(), scene, addr);
+    if (now.type == model::EffectType::Plugin && now.plugin.id == id)
+        return false;
+    if (addr.target == ChainTarget::Track &&
+        ! canActivateTrackFxChain(bus.project(), scene, static_cast<int>(addr.busIndex)))
+    {
+        setError(errorOut, "64-track FX chain limit reached (64/64 active)");
+        return false;
+    }
+    auto next =
+        withFxTypeForBit(now, model::EffectType::Plugin, chainSlotBit(addr.target), static_cast<int>(addr.busIndex));
+    if (next.type != model::EffectType::Plugin)
+        return false;
+    if (next.plugin.id != id)
+        next.plugin = {};
+    next.plugin.id = id;
+    next.plugin.name = name;
+    next.plugin.path = path;
+    return commitChain(bus, scene, addr, std::move(next), "SELECT PLUGIN", edit::Coalesce::No, true);
+}
+
 bool setChainFxBypass(edit::CommandBus& bus, int scene, const ChainAddress& addr, bool on)
 {
     if (! validScene(scene) || ! isValidChainAddress(addr))
