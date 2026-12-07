@@ -5,9 +5,9 @@
     python3 tools/media/compose-media.py --brand-only --out docs/media
 
 Input: the PPM frames tools/media/capture-media.cpp wrote (scripts/capture-docs-media.sh). Output (docs/media/):
-the screen PNGs, hero.gif, banner.png (1600 x 400), social-preview.png (1280 x 640, < 1 MB), logo.svg and
-drafts/app-icon-draft-{128,512}.png. Colours come from the app theme (resources/design/tokens.json), type from the
-repository's own fonts (resources/fonts: Inter and JetBrains Mono, SIL OFL 1.1). Needs Python 3 and Pillow.
+the screen PNGs, hero.gif, banner.png (1600 x 400), social-preview.png (1280 x 640, < 1 MB), logo.svg, and
+resources/icons/app-icon.png (512 x 512 RGBA). Colours come from the app theme (resources/design/tokens.json), type
+from the repository's own fonts (resources/fonts: Inter and JetBrains Mono, SIL OFL 1.1). Needs Python 3 and Pillow.
 """
 
 import argparse
@@ -288,7 +288,7 @@ def _tt_line_bbox(tt, text, tracking_em):
     return min(xs), max(xs), min(ys), max(ys)
 
 
-def write_logo(out, theme):
+def write_logo(out, theme=None):
     tt = TrueType(FONTS / "Inter-SemiBold.subset.ttf")
     canvas = float(BRAND_CANVAS)
     target_w = float(BRAND_TARGET_W)
@@ -309,23 +309,17 @@ def write_logo(out, theme):
     baseline_1 = top_y + b1[3] * size_1
     baseline_2 = top_y + line1_h + gap + b2[3] * size_2
 
-    def line_paths(segments, start_x, baseline, size, scale, tracking_em):
+    def line_path(text, start_x, baseline, size, scale, tracking_em):
         x = start_x
-        out_groups = []
-        for text, colour in segments:
-            paths = []
-            for ch in text:
-                glyph = tt.cmap.get(ord(ch), 0)
-                paths.extend(contour_path(c, x, baseline, scale) for c in tt.contours(glyph))
-                x += tt.advance(glyph) * scale + tracking_em * size
-            out_groups.append((colour, "".join(paths)))
-        return out_groups
+        paths = []
+        for ch in text:
+            glyph = tt.cmap.get(ord(ch), 0)
+            paths.extend(contour_path(c, x, baseline, scale) for c in tt.contours(glyph))
+            x += tt.advance(glyph) * scale + tracking_em * size
+        return "".join(paths)
 
-    groups = []
-    groups.extend(line_paths([("SP16", BRAND_WHITE), (":", theme["rec"])],
-                             left_x - b1[0] * size_1, baseline_1, size_1, scale_1, BRAND_LINE1_TRACKING))
-    groups.extend(line_paths([("LIVE", theme["rec"])],
-                             left_x - b2[0] * size_2, baseline_2, size_2, scale_2, BRAND_LINE2_TRACKING))
+    d1 = line_path("SP16:", left_x - b1[0] * size_1, baseline_1, size_1, scale_1, BRAND_LINE1_TRACKING)
+    d2 = line_path("LIVE", left_x - b2[0] * size_2, baseline_2, size_2, scale_2, BRAND_LINE2_TRACKING)
 
     hexc = lambda c: "#%02X%02X%02X" % c
     svg = [
@@ -333,10 +327,10 @@ def write_logo(out, theme):
         f'viewBox="0 0 {BRAND_CANVAS} {BRAND_CANVAS}" role="img" aria-label="SP16:LIVE">',
         f'<title>SP16:LIVE</title>',
         f'<rect width="{BRAND_CANVAS}" height="{BRAND_CANVAS}" rx="{BRAND_RX}" fill="{hexc(BRAND_BLACK)}"/>',
+        f'<path fill="{hexc(BRAND_WHITE)}" d="{d1}"/>',
+        f'<path fill="{hexc(BRAND_WHITE)}" d="{d2}"/>',
+        "</svg>",
     ]
-    for colour, d in groups:
-        svg.append(f'<path fill="{hexc(colour)}" d="{d}"/>')
-    svg.append("</svg>")
     (out / "logo.svg").write_text("\n".join(svg) + "\n", encoding="utf-8", newline="\n")
 
 
@@ -521,8 +515,8 @@ def _fit_pillow_line(font_path, text, size_est, tracking_em, target_w):
     return size, fnt, bb
 
 
-def _compose_brand_icon(theme):
-    """Render the 1024x1024 pure-black squircle SP16: / LIVE icon master."""
+def _compose_brand_icon(theme=None):
+    """Render the 1024x1024 pure-black squircle monochrome white SP16: / LIVE icon master."""
     s = BRAND_CANVAS
     font_path = FONTS / "Inter-SemiBold.subset.ttf"
     tt = TrueType(font_path)
@@ -550,26 +544,26 @@ def _compose_brand_icon(theme):
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, s - 1, s - 1), BRAND_RX, fill=BRAND_BLACK + (255,))
 
-    def draw_segments(segments, start_x, baseline, fnt, size, tracking_em):
+    def draw_line(text, start_x, baseline, fnt, size, tracking_em):
         x = float(start_x)
-        for text, colour in segments:
-            for ch in text:
-                d.text((x, baseline), ch, font=fnt, fill=colour + (255,), anchor="ls")
-                x += d.textlength(ch, font=fnt) + tracking_em * size
+        for ch in text:
+            d.text((x, baseline), ch, font=fnt, fill=BRAND_WHITE + (255,), anchor="ls")
+            x += d.textlength(ch, font=fnt) + tracking_em * size
 
-    draw_segments([("SP16", BRAND_WHITE), (":", theme["rec"])],
-                  start_x_1, baseline_1, fnt_1, size_1, BRAND_LINE1_TRACKING)
-    draw_segments([("LIVE", theme["rec"])],
-                  start_x_2, baseline_2, fnt_2, size_2, BRAND_LINE2_TRACKING)
+    draw_line("SP16:", start_x_1, baseline_1, fnt_1, size_1, BRAND_LINE1_TRACKING)
+    draw_line("LIVE", start_x_2, baseline_2, fnt_2, size_2, BRAND_LINE2_TRACKING)
     return img
 
 
-def icon(out, theme, size, master=None):
-    """Write a draft app icon PNG at the requested square size."""
-    img = master if master is not None else _compose_brand_icon(theme)
-    drafts = out / "drafts"
-    drafts.mkdir(parents=True, exist_ok=True)
-    img.resize((size, size), Image.LANCZOS).save(drafts / f"app-icon-draft-{size}.png", optimize=True)
+def icon(target=None, size=512, master=None):
+    """Write the app icon PNG as an 8-bit non-interlaced RGBA (ctype=6) image."""
+    img = master if master is not None else _compose_brand_icon()
+    out_path = Path(target) if target is not None else (ROOT / "resources" / "icons" / "app-icon.png")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    # Do not pass optimize=True: Pillow may collapse monochrome RGBA to grayscale+alpha (ctype=4),
+    # which tools/gen/gen_app_info.py rejects.
+    img.resize((size, size), Image.LANCZOS).convert("RGBA").save(out_path, format="PNG")
+    return out_path
 
 
 def main():
@@ -577,7 +571,7 @@ def main():
     ap.add_argument("--raw", type=Path, help="directory of raw PPM frames from capture-media")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--brand-only", action="store_true",
-                    help="regenerate only logo.svg and drafts/app-icon-draft-{128,512}.png")
+                    help="regenerate only logo.svg and resources/icons/app-icon.png")
     args = ap.parse_args()
     if not args.brand_only and args.raw is None:
         ap.error("--raw is required unless --brand-only is specified")
@@ -590,11 +584,9 @@ def main():
         banner(args.raw, args.out, theme)
         social(args.raw, args.out, theme)
     write_logo(args.out, theme)
-    master = _compose_brand_icon(theme)
-    for size in (128, 512):
-        icon(args.out, theme, size, master=master)
+    icon_path = icon(ROOT / "resources" / "icons" / "app-icon.png", size=512)
     if args.brand_only:
-        print("compose-media: brand-only -> logo.svg, drafts/app-icon-draft-128.png, drafts/app-icon-draft-512.png")
+        print(f"compose-media: brand-only -> {args.out / 'logo.svg'}, {icon_path}")
     else:
         print("compose-media: " + ", ".join(written))
         if result:
