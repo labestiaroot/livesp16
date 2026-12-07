@@ -1,0 +1,40 @@
+name: Feature Request
+description: Suggest an improvement or workflow idea for SP16:LIVE or Classic Base
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: track
+    attributes:
+      label: Target Track
+      description: Which track does this idea apply to?
+      options:
+        - SP16:LIVE (two-layer)
+        - Classic Base (main)
+        - Both / Hardware Layer
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Musical / Performance Problem
+      description: What live performance or studio task is currently hard, slow, or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution & Panel Ergonomics
+      description: Describe how it should work on the SP-16's physical buttons, pads, encoders, and 800x480 screen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or Workarounds Considered
+      description: Optional notes on existing workarounds or trade-offs.
+    validations:
+      required: false

@@ -40,17 +40,17 @@ This archive is retained as a read-only reference for future plugin/Zynthian por
 - **Vivante `-fb` & System Libraries:** GPU rendering resolves EGL/GLES2 dynamically at runtime via `dlopen()` (`platform/shared/linux/display/EglSurface`). Proprietary `.so` binaries must **never** be committed to Git or bundled into release archives.
 - **Strict Clean-Room Rule (`INV-FW-03`):** Never commit vendor firmware, `.UPD` packages, cryptographic keys, RFC 1918 LAN IPs, host paths, proprietary assets, or decompiled code.
 
-## 6. Dual-Track Branching (`main` = BASE vs `two-layer` = TWL) & Bidirectional HAL Sync
+## 6. Dual-Track Branching (`two-layer` = SP16:LIVE vs `main` = Classic Base) & Bidirectional HAL Sync
 
 `livesp16` maintains two parallel release tracks under **Option A**:
 
 | Track | Branch | Purpose | Nightly Channel | USB Slot (`bootmenu`) |
 | --- | --- | --- | --- | --- |
-| **BASE** | `main` | Stable classic 16-track firmware & hardware burn-in baseline | `nightly` | `livesp16` / `livesp16-dev` (`livesp16-data/`) |
-| **Two-Layer** | `two-layer` | Next-generation 16×16 Two-Layer OS, `RackBus`, `GlobalVoicePool`, 3-scope patterns | `nightly-twl` | `livesp16-twl` / `livesp16-twl-dev` (`livesp16-twl-data/`) |
+| **SP16:LIVE** *(Featured)* | `two-layer` | 16×16 concurrent multi-rack live performance OS (`Rack` stereo buses, `DeviceChain`, Studio DSP, `GlobalVoicePool`, 3-scope patterns) | `nightly-twl` | `livesp16-twl` / `livesp16-twl-dev` (`livesp16-twl-data/`) |
+| **Classic Base** | `main` | Conservative classic 16-track SP-16 workflow modernized & hardware burn-in baseline | `nightly` | `livesp16` / `livesp16-dev` (`livesp16-data/`) |
 
 ### Bidirectional HAL & Optimization Rules
-1. **Never cross-merge** `main` and `two-layer` directly (so Two-Layer model/engine/UI refactors never leak into `main`, and BASE state never overwrites `two-layer`).
+1. **Never cross-merge** `main` and `two-layer` directly (so SP16:LIVE model/engine/UI refactors never leak into Classic Base `main`, and Classic Base state never overwrites `two-layer`).
 2. **Isolate hardware/HAL/OS/GPU/toolchain commits:** Fixes or optimizations touching `src/base/os/**`, `src/platform/imx6/**`, `src/gui/render/GlesRenderer.cpp`, `src/services/store/AtomicWriter.*`, `toolchain/**`, or `cmake/**` must land in dedicated atomic commits/PRs (`fix(imx6):`, `perf(imx6):`, `hal:`, `hw:`) separate from feature commits.
 3. **Propagate via `git cherry-pick -x`:** Tag PRs targeting `main` with `sync:twl` (or PRs targeting `two-layer` with `sync:base`) so [`.github/workflows/sync-cherry-pick.yml`](../.github/workflows/sync-cherry-pick.yml) automatically opens a clean `cherry-pick -x` mirror PR on the sibling track.
 4. **Parallel local checkouts via `git worktree`:** Keep `projects/livesp16/` on `two-layer` / `feat/twl-*` and `projects/livesp16-base/` on `main` so both tracks can be built, tested, and synced concurrently without branch-switch collisions.

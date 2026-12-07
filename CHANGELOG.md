@@ -1,62 +1,86 @@
 # Changelog
 
-All notable changes to `livesp16` (Live Sixteen, downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16)),
-newest first. Upstream `freesp16` release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
+All notable changes to **SP16:LIVE (`livesp16`)**, downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16),
+newest first. Format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Upstream `freesp16`
+release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 
 ## [Unreleased]
 
 ### Added
-- **Multi-bus stem export, full `.prj` interop & Touch Strip `SCRATCH / SCRUB`:**
+- **SP16:LIVE 16×16 Concurrent Multi-Rack Engine (`PR #20`, `#22`, `#33`, `#34`, `#35`, `#38`):**
+  - Unified **16 Racks × 16 Instruments (256 tracks)** architecture where every populated Rack (`R01..R16`) runs
+    phase-locked to the master transport on `PLAY` and acts as its own stereo bus (`volume`, `pan`, `mute`, `solo`,
+    `sendA`, `sendB`, `outAssign`, and 4-slot Rack FX chain).
+  - Shared **48-voice `GlobalVoicePool`** with 4-tier priority voice stealing, per-Rack isolated choke groups (`1..8`),
+    and a **2-stage concurrent Mixer** with dual global **Send A / Send B** pre-master return buses and **Master** chain.
+  - Muted-Rack and silent-tail **`-90 dBFS` 2D idle sleep**: muted Racks and silent tracks/effects drop to 0% DSP cost
+    while keeping their sequencer phase locked for sample-accurate re-entry on unmute.
+  - Multi-Rack Arranger (`rackMask` bitmask per row) and backward-compatible `.sixteen` CBOR v5 migration, plus
+    automatic `Exclusive` launch-mode preservation when importing stock Pioneer `.prj` projects.
+  - Concurrent **CLAP** plug-in tracks (`sp16plugins` SPEC 0.2) across all 16 Racks with out-of-process ABI scanning.
+- **SceneView v2, 2-Level Mixer, 3-Scope Patterns & Physical Panel Workflows (`PR #23`, `#24`, `#28`, `#32`, `#36`):**
+  - **SceneView v2:** Dual-matrix performance workspace featuring a `4×4` Track grid, contextual **`EDIT`** rail
+    (`COPY`, `PAST`, `DUP`, `DEL`, `UNDO`, `REDO`), 6-slot live **Device Inspector** (`MST`/`SCN`/`TRK` with `P1/P2`),
+    and a `1×16` always-running Rack strip with live `rackPeak` VU meters and pad breath animations.
+  - **2-Level Mixer (`HOME`):** Toggle between **Layer 1 (`16` Racks + `SEND A/B` + `MASTER`)** with live stereo Rack VU
+    and gain-reduction meters, and **Layer 2 (`16` Tracks of the focused Rack)**—plus live Rack swap via
+    `Hold SCENE + Pad r`.
+  - **3-Scope Quantized Pattern Switching & Cascades:** Switch patterns across **Global (`GLB`)**, **Rack (`SCN`)**, or
+    **Track (`TRK`)** scopes via `Hold PATTERN + STEP 1..16`, or use the silent `Hold PATTERN + Pad S → T → P` cascade
+    and `Hold SCENE + Pad S → T` quick jumps while keeping all 16 pads 100% performance-free inside `TrackView`.
+  - **Contextual Copy, Paste & Delete (`CopyTargetPopup`):** Single-step undoable copying of Tracks and Racks across a
+    `4×4` / `ALL` target matrix with atomic CLAP state snapshots, Prophet-6 exclusivity sanitization, and `unsavedTake`
+    protection.
+  - **Decoupled Selector & Contextual `MUTE + Pad`:** Turning **Selector** in Global `SceneView` browses Racks without
+    interrupting audio; `MUTE + Pad` and `Hold MUTE + Pad` automatically mute/solo Racks in Global/Layer 1 or Tracks in
+    Focused/Layer 2.
+- **DeviceChain, Studio DSP Suite & DeviceView `800×480` (`PR #27`, `#29`, `#38`, `#40`, `#41`):**
+  - **Universal `DeviceChain` & Sparse `DevicePool`:** Chain up to **6** Track devices (up to 64 active Track chains),
+    **4** Rack devices per Rack, **4** Send A and **4** Send B devices, and **6** Master devices with lock-free hot-swap
+    reclamation (`RetireQueue`), acyclic **Sidechain DAG** validation, and **DSP Budget Governor** (`80%` warn / `85%` cap).
+  - **Studio DSP Core:** Added **`Utility`**, **`Studio EQ`** (plus live FFT `ParametricEQ`), **`Studio Comp`** (with
+    external sidechain & `2 ms` look-ahead), **`Auto Filter`** (ZDF/ladder + sidechain), **`Saturator`** (2× oversampled),
+    and **`Master Limiter`**.
+  - **`Multi Delay` & `Multi Reverb`:** 6 stereo delay algorithms (`DigitalStereo`, `PingPong`, `TapeWarm`, `BbdAnalog`,
+    `DualTap`, `Diffused`) and 6 stereo reverb algorithms (`Hall`, `Room`, `Plate`, `Chamber`, `Shimmer`,
+    `SpringNonLinear`) with click-free `~10 ms` (`448`-frame) live algorithm crossfades.
+  - **DeviceView (`800×480` Live Chain Strip):** Full-screen horizontal chain editor across **5 scopes** (`TRK`, `RCK`,
+    `SND A`, `SND B`, `MST`) with `<`/`>` reordering, `+ FX`/`DEL`, `SC` sidechain picker, and single-owner **Prophet-6
+    `AFS`** assignment (`Master`, `Rack`, or `Track`).
+- **Dual-Track Nightlies & USB/SSH Deployment (`PR #21`, `#22`):**
+  - Added automated `nightly` (Classic Base) and `nightly-twl` (SP16:LIVE) pre-release channels and one-command
+    USB/SSH deployment scripts (`scripts/deploy-sp16.ps1` and `scripts/deploy-sp16.sh`).
+- **Multi-bus stem export, full `.prj` interop & Touch Strip `SCRATCH / SCRUB` (`PR #15`–`#18`):**
   - Added per-output stereo stem rendering (`MASTER`, `OUT 3-4`, `OUT 5-6`, `OUT 7-8`) in `RENDER AUDIO`.
   - Added real-time Touch Strip **Scratch / Scrub** mode (`SHIFT + MODE`) for expressive vinyl-style scrubbing.
   - Completed full round-trip `.prj` project interoperability for Arranger sections, slice grids, Touch Strip user
-    mappings, and MIDI scale settings.
-  - Added the **`SHIFT + USB STOP`** (`1.5 s` hold) hardware shortcut to return cleanly to the boot menu.
+    mappings, and MIDI scale settings, plus **`SHIFT + USB STOP`** (`1.5 s` hold) to return cleanly to `bootmenu`.
 - **Pro Sampler, Auto-Slice, `.flac` loading & offline WAV editor:**
-  - Added **Retro** audio capture (grab audio after you hear it), beat-synced **Overdub**, and 8-layer recording Undo.
-  - Added Auto-Trim, Auto-Normalize, Zero-Crossing snap, Multi-Take history, and native `.flac` sample loading.
-  - Added transient **Auto-Slice** and an offline WAV Trim / Normalize / Fade / Reverse audio editor.
-- **Expressive pads & multi-step P-lock editing:**
-  - Enabled multi-step parameter-lock editing across all 16 step keys (including Slice and Sequence modes).
-  - Added per-pad boot calibration saved to the USB stick, smart peak-hold velocity response, and polyphonic pad
-    pressure (aftertouch).
-- **Hardware protection, MIDI sync & USB storage guard:**
-  - Added a toggleable hardware output limiter, passive USB-A overcurrent alerts, and high-temperature thermal warnings.
-  - Unlocked MIDI `NUDGE` and `RESET` under external clock sync and added a confirmation dialog before entering
-    `USB MASS STORAGE MODE`.
-- **Smooth display flipping & hardware overlay:**
-  - Enabled tear-free double-buffered page flipping on the main screen and a dedicated hardware overlay plane for live
-    meters, toasts, and status badges.
-- **Ultra-low-latency `64×3` audio & hybrid disk streaming:**
-  - Added hybrid pre-roll disk streaming so long samples and stems stream smoothly from USB without filling RAM.
-  - Added the `64×3` (~`4.35 ms` round-trip) ultra-low-latency SP-16 audio profile.
+  - Added **Retro** audio capture (grab audio after you hear it), beat-synced **Overdub**, 8-layer recording Undo,
+    Auto-Trim, Auto-Normalize, Zero-Crossing snap, Multi-Take history, native `.flac` loading, transient **Auto-Slice**,
+    and an offline WAV Trim / Normalize / Fade In / Fade Out / Reverse editor.
+- **Hardware protection, smooth display & low-latency audio:**
+  - Added toggleable hardware output limiter, passive USB-A overcurrent & thermal warnings, tear-free double-buffered
+    page flipping with `/dev/fb1` overlay, hybrid disk streaming, and the `64×3` (~`4.35 ms` round-trip) low-latency
+    audio profile.
 
-### Improved
-- **Direct-DMA audio, ARM SIMD & hardware LTO builds:**
-  - Switched SP-16 audio output to a zero-copy memory-mapped direct-DMA path for lower latency and cleaner timing.
-  - Accelerated sample conversion, codec mixing, time-stretching, and RGB565 screen rendering with ARM SIMD tuning and
-    link-time optimization for SP-16 release builds.
-- **On-Demand FX, multi-core DSP & silent-tail power saving:**
-  - Balanced DSP workloads dynamically across CPU cores and moved effects to on-demand instantiation.
-  - Added automatic silent-tail idle sleep across effect slots, unused audio inputs, muted outputs, mixer channels, and
-    the analog filter path, plus adaptive UI refresh ticks when idle.
-- **Graphics pipeline & responsive controls:**
-  - Split the hardware OpenGL ES2 renderer into streamlined shaders with dirty-region scissor tracking.
-  - Added spike filtering and deadband smoothing to the touchscreen, release debounce to the Touch Strip, and smooth
-    acceleration to the main selector knob.
-- **Memory & storage tuning:**
-  - Replaced coarse full-process memory locking with targeted real-time locks and kept disk streaming and recording
-    threads off the primary DSP core for glitch-free playback.
+### Changed
+- **Idle CPU, Thermal Scaling & Dual-Core DSP (`PR #22`, `#25`, `#35`):**
+  - Added `UiSync` revision caching, idle redraw elimination on feeds/meters, `Engine`/`CodecGroup` S0 fast-paths, greedy
+    `ForkJoin` Rack scheduling across CPU cores, and Linux `3.0.101` thermal scaling support so idle multi-rack sets
+    stay cool and responsive.
+- **Graphics, Controls & Memory Tuning:**
+  - Streamlined hardware OpenGL ES2 shaders with scissor tracking, added touchscreen spike filtering/deadband smoothing,
+    Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
-- **Direct-DMA playback startup & clean shutdown:**
-  - Fixed a bug where memory-mapped ALSA playback streams could remain silent after prefill instead of starting audio
-    output.
-  - Replaced an unbounded audio wait during teardown with a bounded timeout that checks for exit immediately, preventing
-    hangs when powering off or returning to the boot menu.
-- **MIDI Song Position Pointer & device separation:**
-  - Fixed pending MIDI Song Position Pointer (`SPP`) handling before the first clock tick, hardened `PRO DJ LINK` sync
-    detection, and strictly isolated DIN MIDI and display backlight controls.
+- **Multi-Rack Focus, Sync & Surface Stability (`PR #28`, `#30`, `#38`):**
+  - Unified `focusedScene`/`currentScene` tracking across app and GUI, fixed per-scene mixer/bus routing sync and 1-frame
+    strip release behavior, and hardened dual Send A/B pre-master routing and concurrent CLAP state isolation.
+- **Direct-DMA Playback Startup, Clean Shutdown & Device Isolation (`PR #16`):**
+  - Fixed memory-mapped ALSA playback stream startup after prefill, replaced unbounded teardown waits with bounded checks
+    to prevent standby/bootmenu exit hangs, fixed pending MIDI SPP handling, hardened `PRO DJ LINK` sync detection, and
+    strictly isolated DIN MIDI and display backlight controls.
 
 ## [0.0.1] - 2026-12-02
 

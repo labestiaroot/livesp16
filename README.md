@@ -1,219 +1,279 @@
-# Live Sixteen (`livesp16`) `v0.0.1`
+<div align="center">
 
-A free, open-source sampler, sequencer, and groovebox OS for the Pioneer DJ TORAIZ SP-16. Maintained as a downstream
-fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16) (pure C++20, zero JUCE), it boots from a standard
-FAT32 USB stick without modifying or replacing the instrument's internal firmware, and also runs natively on the Linux
-desktop.
+<img src="docs/media/banner.png" alt="SP16:LIVE — 16×16 Concurrent Multi-Rack Live Performance OS for Pioneer DJ TORAIZ SP-16" width="100%">
 
-![The home screen](.github/screenshot.png)
+<p>
+  <a href="https://github.com/labestiaroot/livesp16/releases"><img src="https://img.shields.io/badge/version-v0.0.1-blue" alt="Version v0.0.1"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="License AGPL-3.0-only"></a>
+  <a href="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml"><img src="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl"><img src="https://img.shields.io/badge/nightly-nightly--twl-orange" alt="Nightly SP16:LIVE"></a>
+</p>
 
-[![Version](https://img.shields.io/badge/version-v0.0.1-blue)](#)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only-green)](LICENSE)
-[![Repository](https://img.shields.io/badge/GitHub-labestiaroot%2Flivesp16-black)](https://github.com/labestiaroot/livesp16)
-[![Upstream](https://img.shields.io/badge/upstream-freesp16%20v2-grey)](https://github.com/freesp16/freesp16)
+**Turn your Pioneer DJ TORAIZ SP-16 into a 16×16 concurrent multi-rack live performance OS. Boots from USB, never touches the internal firmware.**
 
-## Highlights
+</div>
 
-- **16 Tracks & Instruments:** Sample, Thru (live audio input routed through track effects), MIDI, TORAIZ AS-1, and
-  CLAP `PLUGIN` tracks following the [sp16plugins](https://github.com/hdslave/sp16plugins) **SPEC 0.2** standard
-  ([docs/sp16plugins-compliance.md](docs/sp16plugins-compliance.md)). Run CLAP effect plug-ins in `FX1`, `FX2`, `SEND`,
-  and `MASTER` slots alongside built-in effects, and share `Plugins/` and `Presets/` (`Presets/Plugins/` and
-  `Presets/FX/`) across every compatible app on your USB stick—complete with factory FX presets, bundled plug-in
-  presets, and `INIT` / `SAVE PRESET` undo support.
-- **Pro Sampler & Audio Editor:**
-  - **Retro Capture:** Grab audio you just played or auditioned after you hear it, without hitting record first.
-  - **Synced Overdub & Multi-Layer Undo:** Layer takes in time with the transport, backed by 8-layer undo and
-    Multi-Take history.
-  - **Smart Sample Prep & Slicing:** Auto-Trim, Auto-Normalize, Zero-Crossing snap, native `.flac` sample loading, and
-    transient **Auto-Slice**.
-  - **Offline WAV Editor:** Trim, Normalize, Fade In/Out, and Reverse audio directly on the instrument.
-- **Performance & Hardware Feel:**
-  - **Ultra-Low-Latency Audio & Streaming:** Tuned `64×3` (~`4.35 ms` round-trip) low-latency hardware audio profile,
-    plus hybrid disk streaming so long samples and stems play smoothly without filling RAM.
-  - **Touch Strip `SCRATCH / SCRUB`:** Expressive real-time scratching and scrubbing alongside Pitch Bend, Repeat, and
-    custom ribbon modes.
-  - **Expressive Pads & Step Sequencer:** Per-pad calibration saved across boots, polyphonic pad pressure (aftertouch),
-    multi-step parameter-lock editing across all 16 steps, retriggers, micro-offsets, swing (`0–75%`), 16 scenes of 16
-    patterns, pattern chains, and a full Arranger.
-  - **Prophet-6 Analog Filter Loop & Output Limiter:** Calibrated analog filter send/return loop with phase-accurate
-    routing and smooth cutoff response, plus a toggleable hardware output limiter.
-  - **Silent-Tail CPU Saving & Hardware Protection:** Idle effect slots, unused mixer paths, and filter stages
-    automatically sleep when silent to keep CPU cool, with a selectable status-row meter (**`OFF / DSP / CPU / BOTH`**),
-    a confirmation modal before entering `USB MASS STORAGE MODE`, and passive thermal / USB-A overcurrent alerts.
-- **Stock SP-16 Interop & Multi-Bus Stems:**
-  - Full round-trip import and export of official SP-16 projects (`.prj` including arranger sections, slice grids,
-    touch strip mappings, and MIDI scale settings), `.tpkg` packages, and `.scn` scenes, backed by crash-safe atomic
-    saves on FAT32 USB sticks.
-  - Render individual stereo stems (`MASTER`, `OUT 3-4`, `OUT 5-6`, `OUT 7-8`) directly in `RENDER AUDIO`.
+<p align="center">
+  <img src="docs/media/hero.gif" alt="SP16:LIVE running a 6-rack live techno set on the TORAIZ SP-16" width="800">
+</p>
 
-## How it runs on the instrument: the boot menu
+---
 
-`livesp16` does not replace the instrument's software. It is started by the
-**[boot menu](https://github.com/freesp16/bootmenu)**, a separate community project: an `autoexec.bin` that the
-instrument runs from a USB stick when the stick is plugged in. The boot menu shows the apps it finds on the stick and
-the official software, and starts the one you choose.
+## What is SP16:LIVE?
 
+**SP16:LIVE** (`livesp16`, `two-layer` track) reimagines the Pioneer DJ TORAIZ SP-16 for uninterrupted live performance. Instead of switching between 16 mutually exclusive scenes, your project becomes **16 concurrent Racks × 16 Instruments** (256 tracks total), all locked to one master clock and mixed through a two-level console, dedicated Send A/B buses, a Master chain, and the SP-16's real Dave Smith Prophet-6 analog filter.
+
+Every populated Rack runs continuously in the background when you press **PLAY**, while muted or silent Racks and effect slots automatically drop to zero DSP cost (`-90 dBFS` idle sleep) without losing phase. You can mute, solo, launch quantized patterns across three scopes (**Global**, **Rack**, or **Track**), sculpt chains of studio effects and external **CLAP** plug-ins, sample live with Retro Capture and synced Overdub, and bring Racks in and out without ever stopping the groove.
+
+It runs directly from a standard **FAT32 USB stick** via `bootmenu 1.3.0+` in volatile RAM, leaving your internal Pioneer DJ firmware and eMMC sample drive untouched—and it also compiles natively for Linux x86-64 desktops in an 800 × 480 window.
+
+---
+
+## Showcase
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/media/sceneview.png" alt="SceneView v2 dual-matrix layout" width="100%"><br>
+      <sub><b>SceneView v2:</b> 4×4 Track matrix, contextual EDIT rail, live Device Inspector (MST/SCN/TRK), and 1×16 always-running Rack strip with peak meters.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/media/deviceview.png" alt="DeviceView 5-scope FX chain strip" width="100%"><br>
+      <sub><b>DeviceView:</b> Horizontal chain editor across 5 scopes (TRK, RCK, SND A, SND B, MST) with Studio DSP visuals, Sidechain routing, and Prophet-6 AFS lock.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/media/mixer-racks.png" alt="2-Level Mixer Layer 1 — 16 Racks" width="100%"><br>
+      <sub><b>2-Level Mixer (Layer 1 — Racks):</b> 16 stereo Rack faders with live VU &amp; gain-reduction meters alongside Send A, Send B, and Master return strips.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/media/mixer-tracks.png" alt="2-Level Mixer Layer 2 — 16 Tracks" width="100%"><br>
+      <sub><b>2-Level Mixer (Layer 2 — Tracks):</b> Press <code>HOME</code> to toggle directly into the focused Rack's 16 instrument strips and Rack bus controls.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/media/sampler-editor.png" alt="Sampler & Waveform Editor" width="80%"><br>
+      <sub><b>Pro Sampler &amp; Waveform Editor:</b> Retro Capture, beat-synced Overdub, 8-layer recording undo, Auto-Trim, Auto-Normalize, Zero-Crossing snap, Auto-Slice, and offline WAV editing.</sub>
+    </td>
+  </tr>
+  <!-- Optional CLAP plug-in view screenshot:
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/media/plugin-clap.png" alt="CLAP Plug-in Host" width="80%"><br>
+      <sub><b>CLAP Plug-in Hosting:</b> External instruments and effects following the sp16plugins SPEC 0.2 standard with embedded UI and shared USB presets.</sub>
+    </td>
+  </tr>
+  -->
+</table>
+
+---
+
+## Why SP16:LIVE?
+
+| Capability | Stock SP-16 `v1.60` | Classic Base (`main`) | SP16:LIVE (`two-layer`) |
+| :--- | :--- | :--- | :--- |
+| **Project Architecture** | 16 exclusive Scenes × 16 Tracks | 16 exclusive Scenes × 16 Tracks (modernized) | **16 concurrent Racks × 16 Instruments** (256 tracks, always-running) |
+| **Scene / Rack Switching** | One scene audible at a time | One scene audible at a time | **All Racks phase-locked on PLAY**; mix live with Rack Mute/Solo &amp; Launch |
+| **Mixer Topology** | Single-level 16-track strips | Classic 16-track strips + live meters | **2-Level Mixer (`HOME`)**: 16 Racks + Send A/B + Master ↔ 16 Rack Tracks |
+| **Effect Chains (`DeviceChain`)** | 2 track inserts + 1 Send + 1 Master | 2 track inserts + 1 Send + 1 Master | **Track (≤6), Rack (≤4), Send A (≤4), Send B (≤4), Master (≤6)**; 64 active Track chains |
+| **Built-in Studio DSP** | Basic DJ/mastering effects | + Vintage Pitch &amp; dense Reverb | **+ Utility, Studio EQ, Parametric EQ (FFT), Studio Comp (Sidechain), Auto Filter, Saturator (2×), Multi Delay (6 algos), Multi Reverb (6 algos), Master Limiter** |
+| **Sidechain &amp; Analog Filter** | Ducker; Prophet-6 on Master or 1 Track | Ducker; Prophet-6 on Master or 1 Track | **Acyclic Sidechain DAG** across Tracks/Racks/Sends + **exclusive Prophet-6 owner** across Master, Rack, or Track |
+| **Pattern Switching** | Scene-wide pattern change | Scene-wide pattern change | **3-Scope Quantized Launch** (Global, Rack, or Track) + silent `S → T → P` cascade |
+| **Sampler &amp; Audio** | Basic recording &amp; slicing | Retro Capture, Overdub, `.flac`, offline WAV editor, `64×3` low-latency, disk streaming | **All Classic Base sampler &amp; streaming features** inside a 16×16 multi-rack engine |
+| **CLAP Plug-ins (`SPEC 0.2`)** | None | `PLUGIN` tracks &amp; FX slots | **Concurrent multi-rack `PLUGIN` tracks &amp; FX slots** with out-of-process ABI guard |
+| **Stock `.prj` Compatibility** | Native | Full round-trip import/export | **Imports `.prj` with `Exclusive` Rack mode preserved** (switch to concurrent anytime) |
+| **Display &amp; Hardware Safety** | 30 fps stock UI | 60 fps GLES2 + `/dev/fb1` overlay + atomic FAT32 + `bootmenu` safe power-off | **All Classic Base hardware protections** + `-90 dBFS` idle sleep &amp; DSP budget governor |
+
+---
+
+## The workflow in 60 seconds
+
+Every performance control on **SP16:LIVE** maps to the real physical Pioneer SP-16 panel and touchscreen—no external keyboard shortcuts required.
+
+| Goal | Physical Panel / Touch Action |
+| :--- | :--- |
+| **Navigate** | Turn **Selector** in Global `SceneView` to move the Rack cursor without cutting audio; push **Selector** or tap a Rack **Pad `1–16`** to focus that Rack; press a Track **Pad `1–16`** inside a focused Rack to open `TrackView`. Tap **SCENE** to toggle Global ↔ Focused; hold **SCENE + Pad `S`** (then **`Pad T`**) to jump silently to any Rack or Track; press **BACK** to step back up. |
+| **Perform** | Inside `TrackView`, all **16 pads** stay 100% performance-free (`TRACK`, `SLICE`, `SCALE`, polyphonic aftertouch). Use the **Touch Strip** (`MODE`, `HOLD`, **`SHIFT + MODE`** for `SCRATCH / SCRUB`). Press **PLAY** to launch all unmuted Racks phase-locked; press **STOP** once to fade loops and let tails ring, or twice for hard silence. |
+| **Mix** | Press **HOME** to open the **2-Level Mixer** and toggle between **Layer 1 (16 Racks + Send A/B + Master)** and **Layer 2 (16 Tracks of the focused Rack)**. Hold **SCENE + Pad `r`** inside Mixer to switch Layer 2 live to Rack `r`. Use **MUTE + Pad `n`** to mute, or **hold MUTE + Pad `n`** to solo (Racks in Global/Layer 1, Tracks in Focused/Layer 2). |
+| **Launch Patterns** | Hold **SCENE + STEP `1–16`** for quantized Rack launch. Hold **PATTERN + STEP `1–16`** for quantized pattern switching in the active **Scope** (`GLB` / `SCN` / `TRK`, toggled in the top ContextBar). Hold **PATTERN + Pad `S → T → P`** for a silent 3-step jump to `(Rack S › Track T › Pattern P)`. **SHIFT + PATTERN** sets Pattern Length; **SHIFT + PATTERN + Pad `M`** clears triggers. |
+| **Sculpt Sound** | Tap **DEVICES (N)** in the ContextBar (or any device slot in `SceneView`/`TrackView`) to open **DeviceView** (`TRK`, `RCK`, `SND A`, `SND B`, `MST`), reorder (`<`/`>`), add (`+ FX`), assign **SC** (sidechain), or move the **Prophet-6 AFS**. Hold **STEP `1–16`** + turn **Knobs `1–6`** for P-locks (**SHIFT + Knob** for fine adjust). Use the `SceneView` **EDIT** rail (`COPY/PAST/DUP/DEL/UNDO/REDO`), **SHIFT + TRACK** (`LIVE SAMPLING`), **SHIFT + REC** (`UNDO` take), and **SHIFT + STRIP MODE** (`BPM & QUANTIZE`). |
+| **Exit / Power Safely** | Press the rear **POWER** button (`bootmenu 1.3.0+` required) to save, verify writes, mute outputs, drain audio, and cut power cleanly. To return to `bootmenu` without powering off, hold **SHIFT + USB STOP** for **`1.5 s`** or select **UTILITY › SYSTEM › EXIT TO BOOTMENU**. |
+
+> Need a reference card next to the hardware? Keep [`docs/WORKFLOW-GUIDE.md`](docs/WORKFLOW-GUIDE.md) open.
+
+---
+
+## Architecture at a Glance
+
+### Audio Signal Flow
+
+```mermaid
+flowchart LR
+    V["Voices & Producers\n(Sample / Stream / Thru / CLAP)"] --> TC["Track DeviceChain\n(up to 6 slots)"]
+    TC -->|"Track Pan & Fader"| RB["Rack Stereo Bus (R01..R16)\n+ Rack DeviceChain (up to 4 slots)"]
+    TC -->|"Track Send A / B"| SA
+    TC -->|"Track Send A / B"| SB
+    RB -->|"Rack Send A / B"| SA["Global Send A\n(up to 4 slots)"]
+    RB -->|"Rack Send A / B"| SB["Global Send B\n(up to 4 slots)"]
+    RB -->|"Rack Fader & OutAssign"| MB["Master DeviceChain\n(up to 6 slots + Master Limiter)"]
+    SA --> MB
+    SB --> MB
+    P6["Prophet-6 Analog Filter Loop\n(Single Exclusive Owner: Track / Rack / Master)"] -.->|"Exclusive Insert"| MB
+    MB --> OUT["Outputs\n(MAIN 1-2, OUT 3-4, 5-6, 7-8, PHONES)"]
 ```
+
+### Navigation State Machine
+
+```mermaid
+flowchart TB
+    GLB["Global SceneView\n(Selector moves Rack cursor only; Pads = R01..R16)"] -->|"Pad r or SelectorPush"| RCK["Rack Focused SceneView\n(Pads = T01..T16 of Rack r; MUTE+Pad = Track Mute/Solo)"]
+    RCK -->|"BACK or Clean Tap SCENE"| GLB
+    RCK -->|"Pad t"| TRK["TrackView (Rack r > Track t)\n(All 16 Pads 100% performance-free)"]
+    TRK -->|"BACK"| RCK
+    GLB -->|"HOME"| MIX1["Mixer Layer 1\n(16 Racks + Send A/B + Master)"]
+    RCK -->|"HOME"| MIX2["Mixer Layer 2\n(16 Tracks of Focused Rack)"]
+    TRK -->|"HOME"| MIX2
+    MIX1 <-->|"HOME (Toggle Layer)"| MIX2
+    MIX2 -->|"Hold SCENE + Pad r"| MIX2
+    GLB -->|"Tap DEVICES (N)"| DEV["DeviceView (800x480)\n(5 Scopes: TRK / RCK / SND A / SND B / MST)"]
+    RCK -->|"Tap DEVICES (N)"| DEV
+    TRK -->|"Tap DEVICES (N) or Slot"| DEV
+```
+
+---
+
+## Install on the Instrument
+
+**Zero-Flash Guarantee:** `livesp16` boots from a **FAT32** USB stick into RAM via `bootmenu` and never writes to the SP-16's internal firmware or eMMC drive.
+
+1. Format a USB stick as **FAT32 (MBR)**.
+2. Download `autoexec.bin` from [`freesp16/bootmenu` (`v1.3.0+`)](https://github.com/freesp16/bootmenu/releases/latest) and the **SP16:LIVE** hardware binary from the [`nightly-twl` release](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) (or [latest release](https://github.com/labestiaroot/livesp16/releases/latest)).
+3. Copy `autoexec.bin` and the binary (recommended filename **`livesp16-twl`** for SP16:LIVE, or `livesp16` for Classic Base) to the **root** of the USB stick.
+4. Power on the SP-16 without the stick and wait for the stock home screen, then plug the stick into the top **USB-A** port.
+5. When `bootmenu` appears, turn **Selector** to highlight **Live Sixteen** (`livesp16-twl`) and push **Selector** to boot.
+
+```text
 USB stick (FAT32)
-├── autoexec.bin       the boot menu 1.3.0+ (from github.com/freesp16/bootmenu)
-├── livesp16           this app: the hardware build for the SP-16
-├── livesp16-data/     created for the app: its projects, samples and settings (in livesp16-data/livesp16/)
-├── Plugins/           CLAP plug-ins (.clap, sp16plugins SPEC 0.2), shared across apps on the stick
-├── Presets/           shared user presets (Presets/Plugins/ and Presets/FX/)
-├── livesp16.conf      optional settings
-├── livesp16.ini       optional: how the menu lists and starts it
-└── bootmenu.log       written by the boot menu
+├── autoexec.bin         # bootmenu 1.3.0+ (required for safe POWER standby)
+├── livesp16-twl         # SP16:LIVE binary (creates livesp16-twl-data/ automatically)
+├── livesp16             # (Optional) Classic Base side-by-side (uses livesp16-data/)
+├── Plugins/             # Shared CLAP plug-ins (.clap, sp16plugins SPEC 0.2)
+├── Presets/             # Shared presets (Presets/Plugins/ and Presets/FX/)
+├── livesp16-twl.conf    # (Optional) key=value settings exported as LIVESP16_*
+└── bootmenu.log         # Diagnostic log written by bootmenu
 ```
 
-How the two fit together (see the boot menu's
-[docs/apps.md](https://github.com/freesp16/bootmenu/blob/main/docs/apps.md)):
+- **Safe Power-Off:** Press the rear **POWER** button (`AUTO STANDBY` uses the same flow). `livesp16` saves project state, preferences, and unsaved edits with atomic write verification, mutes outputs, drains ALSA cleanly, restores the display, and exits (`rc=76`) so `bootmenu 1.3.0+` unmounts FAT32 before cutting power.
+- **Return to Boot Menu:** Hold **SHIFT + USB STOP** for **`1.5 s`** or open **UTILITY › SYSTEM › EXIT TO BOOTMENU**.
+- **Updating:** Replace the binary file (`livesp16-twl`) on the USB root; your `livesp16-twl-data/` projects, samples, and settings stay intact.
+- **Stock Coexistence:** Choose **Official SP-16 software** in `bootmenu`, or unplug the stick and power-cycle to return to 100% stock Pioneer DJ software. `livesp16` can also read stock projects and samples from internal storage (read-only) and `PIONEER DJ SAMPLER` folders on USB, and imports `.prj` projects with **`Exclusive`** Rack launch mode preserved. See [`docs/USB-INSTALL-GUIDE.md`](docs/USB-INSTALL-GUIDE.md) for detailed USB setup and troubleshooting.
 
-- The boot menu lists every compatible executable in the stick's root or in `apps/`, by its content, not its name. The
-  id is the file name without `.bin`, `.elf`, `.app` or `.enc`: `livesp16` for the release file. A copy renamed
-  `livesp16-dev` is its own app, with its own `livesp16-dev-data/` and `livesp16-dev.conf`, so two builds can share a
-  stick.
-- `livesp16` embeds its name (`Live Sixteen`), version, and 128 × 128 icon directly in the binary (generated by
-  `tools/gen/gen_app_info.py` from `resources/icons/app-icon.png`), so the menu displays them before launching it.
-- When you start it, the menu exits and `livesp16` takes over the screen, front panel, and audio while running from RAM.
-  Its data folder is mapped to `<id>-data/<id>/` on the USB stick, so nothing is written to the instrument's internal
-  memory. Key/value lines in `<id>.conf` on the stick reach the app as `<ID>_<KEY>` environment variables (for example
-  `LIVESP16_AUDIO_PERIOD` for `audio_period=` in `livesp16.conf`), and command-line flags (`args=` in `livesp16.ini`)
-  override them.
-- The menu also runs on the DJS-1000. `livesp16` is built for the SP-16 only: if started on another unit, it exits
-  safely before touching the hardware and returns to the boot menu.
-- To return to the boot menu without shutting down, open `UTILITY > SYSTEM > EXIT TO BOOTMENU` or hold
-  **`SHIFT + USB STOP`** for **`1.5 s`**. The menu remembers the last app and starts it automatically after a short
-  countdown next time.
-- The menu can also launch an encrypted copy (`livesp16.enc`, created with the menu's `tools/encrypt-app.py`),
-  decrypting it into RAM and listing it as **ENCRYPTED**.
+---
 
-`livesp16` also reads projects and samples created with the stock SP-16 software, both on internal storage and inside a
-`PIONEER DJ SAMPLER` folder on any USB stick.
+## Choose Your Track
 
-## Install on the instrument
+Both tracks share the same hardened SP-16 hardware layer and can live side-by-side on one USB stick with isolated data folders:
 
-1. Format a USB stick as **FAT32**.
-2. Download `autoexec.bin` from the [boot menu's latest release](https://github.com/freesp16/bootmenu/releases/latest)
-   and `livesp16` from [this project's latest release](https://github.com/labestiaroot/livesp16/releases/latest) (or
-   build it from source: `deliverables/unit-armel/livesp16`).
-3. Copy both files to the **root** of the stick. Keep the name `autoexec.bin` exactly; `livesp16` may be renamed (the
-   name, without `.bin`, `.elf`, `.app` or `.enc`, defines its data folder and settings file).
-4. Switch the instrument on without the stick and wait for the home screen of the stock software.
-5. Plug the stick in. The boot menu appears after a few seconds: turn **SELECT** to choose **Live Sixteen**, and push it
-   to start.
+| Track | Branch | Nightly Channel | Recommended USB Filename | Data Folder | Best For |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **SP16:LIVE** *(Featured)* | [`two-layer`](https://github.com/labestiaroot/livesp16/tree/two-layer) | [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) | `livesp16-twl` *(or `livesp16-twl-dev`)* | `livesp16-twl-data/` | Performers wanting **16×16 concurrent Racks**, 2-level Mixer, DeviceChains, Studio DSP, and 3-scope patterns |
+| **Classic Base** | [`main`](https://github.com/labestiaroot/livesp16/tree/main) | [`nightly`](https://github.com/labestiaroot/livesp16/releases/tag/nightly) | `livesp16` *(or `livesp16-dev`)* | `livesp16-data/` | Performers wanting the **conservative classic 16-track SP-16 workflow** modernized with Retro Capture, CLAP, and low-latency stability |
 
-To switch the instrument off, press the **POWER** button on the back, just like on the stock software (`AUTO STANDBY`
-uses the same safe flow). `livesp16` saves your project state, unsaved changes, and preferences, verifies every write,
-mutes the outputs, cleanly drains the audio engine, restores the display, and exits cleanly so **`bootmenu 1.3.0+`**
-can safely unmount the FAT32 stick before cutting power. If a write fails, the screen explains why and keeps the unit
-powered on so you can resolve it and press **POWER** again. With an older boot menu, **POWER** prompts `"Update Boot
-menu to enable safe power-off"` and leaves the unit on. Next time you power on, your project reopens right where you
-left off—including unsaved edits (they remain marked unsaved until you press **SAVE**).
+---
 
-To update `livesp16`, copy a new `livesp16` binary over the old one; your `livesp16-data/` folder stays intact. To
-switch back to the stock software, choose it from the boot menu, or unplug the stick and power-cycle the instrument. See
-[docs/USB-INSTALL-GUIDE.md](docs/USB-INSTALL-GUIDE.md) for detailed USB setup tips.
+## For Developers
 
-## Run on the Linux desktop
+<details>
+<summary><b>Desktop &amp; Hardware Builds, Emulator Smoke Test, Desktop Settings &amp; Source Layout</b></summary>
 
-The same app runs natively on Linux x86-64 in an 800 × 480 window, with ALSA audio (PipeWire and PulseAudio work
-through `default`), the computer keyboard laid out like the panel, and the mouse acting as the touch screen.
+### Build (Linux Desktop &amp; SP-16 Hardware)
 
-## Build
-
-Requirements: CMake 3.25 or newer, Ninja, Python 3, a C++20 compiler, and Docker for the hardware build. For the
-desktop build on Debian / Ubuntu: `libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev` (Wayland:
-also `libwayland-dev libxkbcommon-dev wayland-protocols`).
+Requirements: CMake 3.25 or newer, Ninja, Python 3, a C++20 compiler, and Docker for the `armel` hardware cross-build. On Debian / Ubuntu desktop: `libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev` (Wayland: also `libwayland-dev libxkbcommon-dev wayland-protocols`).
 
 ```bash
 git clone https://github.com/labestiaroot/livesp16.git
 cd livesp16
 cmake --preset linux-gcc && cmake --build --preset linux-gcc -j8 && ctest --preset linux-gcc -j8
 deliverables/linux-gcc/livesp16                             # the desktop app
-scripts/unit-build.sh                                       # the hardware build -> deliverables/unit-armel/livesp16
+scripts/unit-build.sh                                       # hardware build -> deliverables/unit-armel/livesp16
 scripts/smoke-boot.sh build/linux-gcc/src/app/livesp16 --display=none   # boots, plays a test tone into a WAV file
 ```
 
-Every build copies its programs (the app and `sixteen-dump`) to `deliverables/<build>/` (`deliverables/linux-gcc`,
-`deliverables/unit-armel`, …); Release builds copy them stripped, while `build/<build>/` keeps the originals with
-debug info.
+Every build copies its programs (`livesp16` and `sixteen-dump`) to `deliverables/<build>/`; Release builds strip deliverables while `build/<build>/` keeps debug info. Hardware builds run inside the `toolchain/Dockerfile` container (GCC 13, Debian wheezy `armel` `softfp <= GLIBC_2.13` sysroot). CI (`.github/workflows/ci.yml`) runs layer/lint checks (`tools/lint/`), desktop/headless/SDK/`unit-armel` builds, boot smoke tests, release benchmarks, and publishes `nightly` (`main`) and `nightly-twl` (`two-layer`).
 
-The hardware build runs inside a Docker cross-compilation toolchain (`toolchain/Dockerfile`: GCC 13, Debian wheezy armel
-sysroot) and verifies compatibility with the instrument's runtime libraries. CI (`.github/workflows/ci.yml`) runs the
-layer and lint checks (`tools/lint/`), the desktop, headless, SDK, and `unit-armel` cross-builds, and the boot smoke
-check, and publishes automated `nightly` pre-releases from `main`. For official releases and one-command USB/SSH
-deployment, see [docs/RELEASE-AND-DEPLOY.md](docs/RELEASE-AND-DEPLOY.md).
-
-### Test the hardware build in the emulator
-
-Build the unit binary with `scripts/unit-build.sh`, then run the SP-16 smoke test from a Bash shell with Docker
-available. Pass a checkout of the [DJS-1000 emulator](https://github.com/commit-collective/djs1000-emulator).
+### Test the Hardware Build in the Emulator
 
 ```bash
+scripts/unit-build.sh
 scripts/emu-smoke.sh ../djs1000-emulator
 ```
 
-The test boots the ARM app directly under QEMU with the emulator's SP-16 hardware shim. It needs no stock firmware or
-boot menu. It exercises panel input, audio, and standby, and saves the app log and screen capture in
-`build/emu-smoke/`. Rebuild an older toolchain image to pick up Xvfb. For the DJS-1000, set `EMU_UNIT=djs1000` and use
-a build with DJS-1000 support. For the separate USB boot and pad audio check, run
-`python3 scripts/usb-smoke.py --help`.
+Runs the ARM binary directly under QEMU with the [DJS-1000 emulator](https://github.com/commit-collective/djs1000-emulator) SP-16 hardware shim, exercising panel input, audio, and standby (`build/emu-smoke/`). For USB boot and pad audio verification, see `python3 scripts/usb-smoke.py --help`.
 
-### Desktop settings
+### Desktop Settings
 
-Settings are `key=value` lines in `~/.config/livesp16/livesp16.conf`, environment variables with the `LIVESP16_`
-prefix (for example `LIVESP16_WINDOW_SCALE=1.6`), or `--key=value` on the command line (`livesp16 --help` lists them
-all):
+Settings are `key=value` lines in `~/.config/livesp16/livesp16.conf`, `LIVESP16_<KEY>` environment variables (for example `LIVESP16_WINDOW_SCALE=1.6`), or `--key=value` CLI flags (`livesp16 --help` lists all options):
 
 | Setting | Values |
-|---|---|
-| `display` | `x11`, `wayland` (the default when `WAYLAND_DISPLAY` is set), `none` |
-| `window_scale` | `1` (800 × 480) or `1.6` (1280 × 768); by default the largest that fits the screen |
+| :--- | :--- |
+| `display` | `x11`, `wayland` (default when `WAYLAND_DISPLAY` is set), `none` |
+| `window_scale` | `1` (800 × 480) or `1.6` (1280 × 768); defaults to largest fit |
 | `render` | `soft` (default) or `gles2` (OpenGL ES 2 through EGL) |
-| `audio_device` | a device id from `--list_audio`, `jack`, or `file:<path.wav>` to record the output in real time |
+| `audio_device` | device id from `--list_audio`, `jack`, or `file:<path.wav>` |
+| `audio_period` | frames per period (`256` default on desktop; `128` hardware factory default, `64×3` supported) |
 | `screenshot` | write the last frame (PPM) when the app quits |
 
-On the desktop, **Ctrl + mouse wheel** plays the touch strip (releasing Ctrl lifts the finger), **F11** is the strip's
-MODE and **F12** its HOLD.
+On desktop, **Ctrl + mouse wheel** controls the touch strip, **F11** toggles strip `MODE`, and **F12** toggles `HOLD`.
 
-## Source layout
+### Source Layout (`19` Layered Modules)
 
-| Folder | What's in it |
-|---|---|
+| Folder | Role |
+| :--- | :--- |
 | `src/base` | threads, real-time helpers, OS wrappers, logging |
-| `src/model`, `src/params`, `src/edit` | data model, parameter catalogue, commands and undo |
+| `src/model`, `src/params`, `src/edit` | 16-rack data model, parameter catalogue, commands and undo |
 | `src/presets` | unified preset browser and file store for CLAP plug-in and built-in FX presets |
-| `src/dsp`, `src/fx`, `src/engine` | DSP kernels, built-in effects, analog filter stage, and real-time audio engine |
-| `src/midi`, `src/sync`, `src/audio` | MIDI ports, PRO DJ LINK sync, and USB audio interfaces |
-| `src/domain`, `src/services` | sample library, projects, stock `.prj`/`.tpkg`/`.scn` import/export, crash-safe saves, audio rendering |
-| `src/surface`, `src/gui` | panel controls, screens, popups, widgets, status meters, and GLES2 / software renderers |
+| `src/dsp`, `src/fx`, `src/engine` | Studio DSP kernels, DevicePool, sidechain DAG, analog filter stage, concurrent RT engine |
+| `src/midi`, `src/sync`, `src/audio` | MIDI ports, PRO DJ LINK sync, USB audio interfaces |
+| `src/domain`, `src/services` | sample library, `.sixteen` bundles, stock `.prj`/`.tpkg`/`.scn` interop, atomic FAT32 saves, rendering |
+| `src/surface`, `src/gui` | panel controls, SceneView v2, 2-level Mixer, DeviceView, GLES2 / software renderers |
 | `src/plugin` | CLAP plug-in host (`sp16plugins` SPEC 0.2) |
-| `src/hal`, `src/platform` | hardware interfaces and implementations: `imx6` (SP-16), `linux` (desktop), `headless` |
+| `src/hal`, `src/platform` | hardware traits and backends: `imx6` (SP-16), `linux` (desktop), `headless` |
 | `src/app` | application entry point and composition root |
-| `tests/` | unit, snapshot, golden audio, and benchmark tests |
-| `sdk/sp16-clap` | CLAP plug-in SDK (MIT) |
-| `toolchain/`, `cmake/`, `scripts/`, `tools/`, `packaging/` | cross-build toolchain, packaging, and checks |
+| `tests/`, `sdk/sp16-clap` | Catch2 unit/snapshot/golden/bench suites and MIT CLAP SDK |
+| `toolchain/`, `cmake/`, `scripts/`, `tools/` | cross-build toolchain, presets, deployment scripts, and lint/release checks |
 
-`src/` is the include root (`19` layered modules). Modules register themselves, so new screens, effects, and controllers
-do not require editing shared files; `tools/lint/check-deps.py`, `tools/lint/lint-specifics.py`, and
-`tools/lint/rt-lint.py` enforce module dependency rules, platform hygiene, and real-time audio-thread constraints.
+`tools/lint/check-deps.py`, `tools/lint/lint-specifics.py`, and `tools/lint/rt-lint.py` enforce the 19-module DAG, platform hygiene, and zero-allocation RT audio constraints.
 
-Developers looking for deeper internals can consult [docs/atlas/INDEX.md](docs/atlas/INDEX.md) for the full
-architecture reference, [docs/HARDWARE-INVARIANTS.md](docs/HARDWARE-INVARIANTS.md) for SP-16 hardware notes, and
-[docs/sp16plugins-compliance.md](docs/sp16plugins-compliance.md) for the CLAP `sp16plugins` SPEC 0.2 conformance matrix.
+### Deeper Documentation
 
-## Contributing
+- [Architecture Atlas (`docs/atlas/INDEX.md`)](docs/atlas/INDEX.md)
+- [Inception PRD &amp; ADRs (`docs/00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md`)](docs/00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md)
+- [SP-16 Hardware Invariants (`docs/HARDWARE-INVARIANTS.md`)](docs/HARDWARE-INVARIANTS.md)
+- [CLAP `sp16plugins` Compliance (`docs/sp16plugins-compliance.md`)](docs/sp16plugins-compliance.md)
+- [Release &amp; USB/SSH Deploy Guide (`docs/RELEASE-AND-DEPLOY.md`)](docs/RELEASE-AND-DEPLOY.md)
 
-Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) or open an
-[issue](https://github.com/labestiaroot/livesp16/issues).
+</details>
+
+---
+
+## Lineage &amp; Ecosystem
+
+**SP16:LIVE** (`livesp16`) is built atop a clean-room, open-source community ecosystem for Pioneer DJ hardware:
+
+- **[`freesp16/freesp16`](https://github.com/freesp16/freesp16)** — Upstream pure C++20 (`0% JUCE`) groovebox OS (`v2`), from which `livesp16` maintains its hardware-hardened Classic Base (`main`) and Multi-Rack SP16:LIVE (`two-layer`) tracks.
+- **[`freesp16/bootmenu`](https://github.com/freesp16/bootmenu)** — Community zero-flash USB boot menu (`autoexec.bin`, `v1.3.0+`) enabling side-by-side app booting and safe FAT32 standby handoff without modifying internal firmware.
+- **[`hdslave/sp16plugins`](https://github.com/hdslave/sp16plugins)** — The **SPEC 0.2** CLAP plug-in ABI and shared USB `Plugins/` / `Presets/` standard followed by `livesp16`.
+
+---
+
+## Contributing &amp; Security
+
+Bug reports, ideas, and pull requests are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) or open an [issue](https://github.com/labestiaroot/livesp16/issues). For hardware-safety or vulnerability reports, please follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-`livesp16` (downstream fork of `freesp16 v2`) is dual-licensed: AGPL-3.0-only ([LICENSE](LICENSE)), free of charge,
-or a paid commercial licence ([LICENSING.md](LICENSING.md)) for products that cannot follow the AGPL. Making and selling
-music with it needs no commercial licence. The plug-in SDK (`sdk/sp16-clap`) is MIT. Fonts and other components are
-listed with their licences in [THIRD_PARTY.md](THIRD_PARTY.md).
+`livesp16` (**SP16:LIVE**, downstream fork of `freesp16 v2`) is dual-licensed: **AGPL-3.0-only** ([LICENSE](LICENSE)), free of charge, or a paid commercial licence ([LICENSING.md](LICENSING.md)) for products that cannot follow the AGPL. Making and selling music with it needs no commercial licence. The plug-in SDK (`sdk/sp16-clap`) is **MIT**. Fonts and other components are listed with their licences in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-This is an independent community project. It is not affiliated with or endorsed by Pioneer DJ or AlphaTheta.
-TORAIZ and SP-16 are their trademarks, used here only to say which hardware this runs on. No firmware, firmware data
-or factory content is included, and nothing is written to the instrument's firmware.
+This is an independent community project. It is not affiliated with or endorsed by Pioneer DJ or AlphaTheta. TORAIZ and SP-16 are their trademarks, used here only to say which hardware this runs on. No firmware, firmware data, or factory content is included, and nothing is written to the instrument's firmware.
