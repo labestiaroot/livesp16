@@ -924,8 +924,11 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
             s->ctx.host->state().patternScope = next;
         return true;
     });
-    r.addCommand("devices.open", [s](const UiCommand&) {
-        return s->ctx.host != nullptr && s->ctx.host->open("device.fx");
+    r.addCommand("devices.open", [s](const UiCommand& c) {
+        if (s->ctx.host == nullptr)
+            return false;
+        (void) s->ctx.host->command({"device.openDefault", c.a, c.b, c.c});
+        return s->ctx.host->open("device.fx");
     });
 }
 

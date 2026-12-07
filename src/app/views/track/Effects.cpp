@@ -69,8 +69,40 @@ struct EffectsPart
     int meteredRack = -1; // rack/scene (0..15) for Track/Rack slots, 0 for global slots, -1 = none
     gui::screens::DeviceScope activeScope = gui::screens::DeviceScope::Track;
     int activeRack = -1; // -1 = follow sh.scene()
-    int activeBus = 0;
+    int activeBus = -1;  // -1 = follow sh.track() (Track) / effectiveRack() (Scene)
     int activeUnit = 0;
+
+    int effectiveRack() const noexcept
+    {
+        return (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : sh.scene();
+    }
+    int effectiveTrack() const noexcept
+    {
+        return (activeScope == gui::screens::DeviceScope::Track && activeBus >= 0 && activeBus < base::kTracks)
+                   ? activeBus
+                   : sh.track();
+    }
+    int effectiveBus(gui::screens::DeviceScope scope) const noexcept
+    {
+        switch (scope)
+        {
+        case gui::screens::DeviceScope::Track: return effectiveTrack();
+        case gui::screens::DeviceScope::Scene: return effectiveRack();
+        case gui::screens::DeviceScope::SendA: return 0;
+        case gui::screens::DeviceScope::SendB: return 1;
+        case gui::screens::DeviceScope::Master: return 0;
+        }
+        return 0;
+    }
+    bool onHomeScreen() const noexcept
+    {
+        return sh.ctx.host != nullptr && sh.ctx.host->current().id == "home";
+    }
+    bool useDeviceTarget() const noexcept
+    {
+        const auto curId = sh.ctx.host != nullptr ? sh.ctx.host->current().id : std::string_view{};
+        return curId.empty() || curId == "device.fx";
+    }
 
     static constexpr std::size_t kSpectrumWindow = 256;
     static constexpr int kSpectrumBins = gui::screens::FxLiveView::kSpectrumBins;
@@ -371,7 +403,8 @@ struct EffectsPart
         return &slots;
     }
 
-    // fx.meter: a = FxSlot (0..3) or global logical slot (0..173), b = rack/scene (0..15, <0 = current), c = track (0..15).
+    // fx.meter: a = FxSlot (0..3, when c >= 0) or global logical slot (0..173, when a >= 4 or c < 0),
+    // b = rack/scene (0..15, <0 = current), c = track (0..15) or <0 to disambiguate globalSlot 0..3 from FxSlot.
     // Resolves (rack, logicalSlot) to the 462-slot sparse physical index so Track & Rack FX on non-focused Racks
     // as well as Send A (160..163), Send B (164..167), and Master (168..173) meter cleanly.
     bool meter(const gui::UiCommand& c)
@@ -392,7 +425,7 @@ struct EffectsPart
 
         int rack = (c.b >= 0 && c.b < base::kRacks) ? c.b : sh.scene();
         int logical = -1;
-        if (c.a <= 3)
+        if (c.c >= 0 && c.a <= 3)
         {
             const int slot = c.a;
             const int track = c.c & (base::kTracks - 1);
@@ -603,8 +636,9 @@ struct EffectsPart
 
     const gui::screens::DeviceChainView* fillDeviceChain()
     {
-        const int scene = sh.scene();
-        const int track = sh.track();
+        const bool devTarget = useDeviceTarget();
+        const int scene = devTarget ? effectiveRack() : sh.scene();
+        const int track = devTarget ? effectiveTrack() : sh.track();
         std::uint32_t h = 2166136261u;
         h = (h ^ static_cast<std::uint32_t>(scene << 4 | track)) * 16777619u;
         fillDeviceScopeView(deviceChain.scopes[0], 0, domain::ChainTarget::Master, 0, base::kMasterChainMax, scene, h);
@@ -618,22 +652,21 @@ struct EffectsPart
 
     const gui::screens::DeviceSlotView* fillDeviceSlot()
     {
-        const int rack = (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : sh.scene();
-        const int track = (activeScope == gui::screens::DeviceScope::Track && activeBus >= 0 && activeBus < base::kTracks)
-                              ? activeBus
-                              : sh.track();
+        const int rack = effectiveRack();
+        const int track = effectiveTrack();
         const int scopeInt = static_cast<int>(activeScope);
         domain::ChainAddress addr {};
         if (! resolveDeviceAddress(scopeInt, activeUnit, rack, track, addr))
         {
             activeScope = gui::screens::DeviceScope::Track;
+            activeBus = -1;
             activeUnit = 0;
-            addr = {domain::ChainTarget::Track, static_cast<std::uint8_t>(track), 0};
+            addr = {domain::ChainTarget::Track, static_cast<std::uint8_t>(effectiveTrack()), 0};
         }
         deviceSlot = {};
         deviceSlot.scope = static_cast<int>(activeScope);
         deviceSlot.rack = rack;
-        deviceSlot.bus = static_cast<int>(addr.busIndex);
+        deviceSlot.bus = effectiveBus(activeScope);
         deviceSlot.unit = static_cast<int>(addr.unitIndex);
         deviceSlot.capacity = domain::chainCapacity(addr.target);
         deviceSlot.globalSlot = domain::toGlobalFxSlot(addr);
@@ -649,6 +682,7 @@ struct EffectsPart
         deviceSlot.sidechainKind = static_cast<int>(m.sidechain.kind);
         deviceSlot.sidechainIndex = static_cast<int>(m.sidechain.index);
         deviceSlot.sidechainRack = static_cast<int>(m.sidechain.rack);
+        deviceSlot.afsActive = sh.project().settings.afs.enabled;
         std::uint32_t h = 2166136261u;
         h = (h ^ static_cast<std::uint32_t>(deviceSlot.globalSlot << 8 | rack)) * 16777619u;
         h = (h ^ (static_cast<std::uint32_t>(m.type) << 3 | (m.bypass ? 2u : 0u) | (m.sync ? 1u : 0u))) * 16777619u;
@@ -656,14 +690,16 @@ struct EffectsPart
                                            (deviceSlot.sidechainRack + 1))) *
             16777619u;
         h = (h ^ static_cast<std::uint32_t>(deviceSlot.mode)) * 16777619u;
+        h = (h ^ (deviceSlot.afsActive ? 1u : 0u)) * 16777619u;
         deviceSlot.changes = h;
         return &deviceSlot;
     }
 
     bool toggleDeviceBypass(const gui::UiCommand& c)
     {
-        const int scene = (c.c > 0 && c.c <= base::kScenes) ? (c.c - 1) : sh.scene();
-        const int track = sh.track();
+        const bool home = onHomeScreen();
+        const int scene = (c.c > 0 && c.c <= base::kScenes) ? (c.c - 1) : (home ? sh.scene() : effectiveRack());
+        const int track = home ? sh.track() : effectiveTrack();
         domain::ChainAddress addr {};
         if (! resolveDeviceAddress(c.a, c.b, scene, track, addr))
             return false;
@@ -675,9 +711,9 @@ struct EffectsPart
     {
         if (choices[0].empty())
             buildLists();
-        const int rack = (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : sh.scene();
+        const int rack = effectiveRack();
         domain::ChainAddress addr {};
-        if (! resolveDeviceAddress(c.a, c.b, rack, sh.track(), addr))
+        if (! resolveDeviceAddress(c.a, c.b, rack, effectiveTrack(), addr))
             return false;
         const auto& l = lists[static_cast<std::size_t>(kindOfTarget(addr.target))];
         if (c.c < 0 || c.c >= static_cast<int>(l.size()))
@@ -701,9 +737,9 @@ struct EffectsPart
     {
         if (choices[0].empty())
             buildLists();
-        const int rack = (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : sh.scene();
+        const int rack = effectiveRack();
         domain::ChainAddress addr {};
-        if (! resolveDeviceAddress(c.a, c.b, rack, sh.track(), addr))
+        if (! resolveDeviceAddress(c.a, c.b, rack, effectiveTrack(), addr))
             return false;
         const auto& l = lists[static_cast<std::size_t>(kindOfTarget(addr.target))];
         if (c.c < 0 || c.c >= static_cast<int>(l.size()) || l[static_cast<std::size_t>(c.c)] == nullptr)
@@ -722,9 +758,9 @@ struct EffectsPart
 
     bool setDeviceSidechain(const gui::UiCommand& c)
     {
-        const int rack = (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : sh.scene();
+        const int rack = effectiveRack();
         domain::ChainAddress addr {};
-        if (! resolveDeviceAddress(c.a, c.b, rack, sh.track(), addr))
+        if (! resolveDeviceAddress(c.a, c.b, rack, effectiveTrack(), addr))
             return false;
         model::SidechainSource src {};
         src.kind = static_cast<model::BusKind>(c.c & 0x7);
@@ -745,9 +781,12 @@ struct EffectsPart
     {
         int scopeVal = c.a;
         int unitIndex = c.b;
+        const bool isGlobal = (c.a >= 5 && c.a < domain::kTotalLogicalFxSlots);
         int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : sh.scene();
+        int pinnedRack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : -1;
         int track = sh.track();
-        if (c.a >= 5 && c.a < domain::kTotalLogicalFxSlots)
+        int pinnedBus = -1;
+        if (isGlobal)
         {
             const auto decoded = domain::fromGlobalFxSlot(c.a);
             unitIndex = decoded.unitIndex;
@@ -759,10 +798,12 @@ struct EffectsPart
             case domain::ChainTarget::Rack:
                 scopeVal = static_cast<int>(gui::screens::DeviceScope::Scene);
                 rack = decoded.busIndex;
+                pinnedRack = decoded.busIndex;
                 break;
             case domain::ChainTarget::Track:
                 scopeVal = static_cast<int>(gui::screens::DeviceScope::Track);
                 track = decoded.busIndex;
+                pinnedBus = decoded.busIndex;
                 break;
             case domain::ChainTarget::Send:
                 scopeVal = static_cast<int>(decoded.busIndex == 1 ? gui::screens::DeviceScope::SendB
@@ -784,15 +825,15 @@ struct EffectsPart
             if (unitIndex == 1)
                 return sh.ctx.host->open("track.fx2");
             activeScope = scope;
-            activeRack = rack;
-            activeBus = track;
+            activeRack = pinnedRack;
+            activeBus = pinnedBus;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
         case gui::screens::DeviceScope::Scene:
             // Rack Bus (96..159): open Rack Bus Device Chain, never Send.
             activeScope = gui::screens::DeviceScope::Scene;
-            activeRack = rack;
-            activeBus = rack;
+            activeRack = pinnedRack;
+            activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
         case gui::screens::DeviceScope::SendA:
@@ -804,8 +845,8 @@ struct EffectsPart
                 return sh.ctx.host->open("mixer.busFx");
             }
             activeScope = scope;
-            activeRack = rack;
-            activeBus = 0;
+            activeRack = pinnedRack;
+            activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
         case gui::screens::DeviceScope::SendB:
@@ -817,8 +858,8 @@ struct EffectsPart
                 return sh.ctx.host->open("mixer.busFx");
             }
             activeScope = scope;
-            activeRack = rack;
-            activeBus = 1;
+            activeRack = pinnedRack;
+            activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
         case gui::screens::DeviceScope::Master:
@@ -830,8 +871,8 @@ struct EffectsPart
                 return sh.ctx.host->open("mixer.busFx");
             }
             activeScope = scope;
-            activeRack = rack;
-            activeBus = 0;
+            activeRack = pinnedRack;
+            activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
         }
@@ -858,10 +899,9 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addCommand("device.remove",
                  [part](const gui::UiCommand& c)
                  {
-                     const int rack = (part->activeRack >= 0 && part->activeRack < base::kRacks) ? part->activeRack
-                                                                                                  : part->sh.scene();
+                     const int rack = part->effectiveRack();
                      domain::ChainAddress addr {};
-                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
+                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
                          return false;
                      if (part->sh.ctx.plugins != nullptr)
                          part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
@@ -870,10 +910,9 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addCommand("device.move",
                  [part](const gui::UiCommand& c)
                  {
-                     const int rack = (part->activeRack >= 0 && part->activeRack < base::kRacks) ? part->activeRack
-                                                                                                  : part->sh.scene();
+                     const int rack = part->effectiveRack();
                      domain::ChainAddress addr {};
-                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
+                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
                          return false;
                      if (part->sh.ctx.plugins != nullptr)
                          part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
@@ -889,31 +928,25 @@ void registerEffects(UiRouter& r, Shared& sh)
                  [part](const gui::UiCommand& c)
                  {
                      const int scopeInt = std::clamp(c.a, 0, 4);
-                     const auto scope = static_cast<gui::screens::DeviceScope>(scopeInt);
-                     const int rack = part->sh.scene();
-                     part->activeScope = scope;
-                     part->activeRack = rack;
+                     part->activeScope = static_cast<gui::screens::DeviceScope>(scopeInt);
+                     part->activeRack = -1;
+                     part->activeBus = -1;
                      part->activeUnit = 0;
-                     switch (scope)
-                     {
-                     case gui::screens::DeviceScope::Track: part->activeBus = part->sh.track(); break;
-                     case gui::screens::DeviceScope::Scene: part->activeBus = rack; break;
-                     case gui::screens::DeviceScope::SendB: part->activeBus = 1; break;
-                     case gui::screens::DeviceScope::SendA:
-                     case gui::screens::DeviceScope::Master: part->activeBus = 0; break;
-                     }
                      return true;
                  });
     r.addCommand("device.selectUnit",
                  [part](const gui::UiCommand& c)
                  {
-                     const int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : part->sh.scene();
+                     const int curScene = part->sh.scene();
+                     const int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : part->effectiveRack();
                      domain::ChainAddress addr {};
-                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->sh.track(), addr))
+                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
                          return false;
                      part->activeScope = static_cast<gui::screens::DeviceScope>(c.a);
-                     part->activeRack = rack;
-                     part->activeBus = static_cast<int>(addr.busIndex);
+                     if (c.c > 0 && c.c <= base::kRacks)
+                         part->activeRack = (part->activeRack < 0 && rack == curScene) ? -1 : rack;
+                     if (part->activeScope != gui::screens::DeviceScope::Track)
+                         part->activeBus = -1;
                      part->activeUnit = static_cast<int>(addr.unitIndex);
                      return true;
                  });
@@ -922,10 +955,9 @@ void registerEffects(UiRouter& r, Shared& sh)
                  [part](const gui::UiCommand& c)
                  {
                      domain::ChainAddress addr {};
-                     const int rack = (part->activeRack >= 0 && part->activeRack < base::kRacks) ? part->activeRack
-                                                                                                  : part->sh.scene();
+                     const int rack = part->effectiveRack();
                      if (! EffectsPart::resolveDeviceAddress(static_cast<int>(part->activeScope), 0, rack,
-                                                             part->sh.track(), addr))
+                                                             part->effectiveTrack(), addr))
                          return false;
                      const int cap = domain::chainCapacity(addr.target);
                      if (cap <= 0)
@@ -934,6 +966,25 @@ void registerEffects(UiRouter& r, Shared& sh)
                      return true;
                  });
     r.addCommand("device.openSlot", [part](const gui::UiCommand& c) { return part->openDeviceSlot(c); });
+    r.addCommand("device.openDefault",
+                 [part](const gui::UiCommand&)
+                 {
+                     part->activeScope = gui::screens::DeviceScope::Track;
+                     part->activeRack = -1;
+                     part->activeBus = -1;
+                     part->activeUnit = 0;
+                     return true;
+                 });
+    if (! r.hasCommand("devices.open"))
+        r.addCommand("devices.open",
+                     [part](const gui::UiCommand&)
+                     {
+                         part->activeScope = gui::screens::DeviceScope::Track;
+                         part->activeRack = -1;
+                         part->activeBus = -1;
+                         part->activeUnit = 0;
+                         return part->sh.ctx.host != nullptr && part->sh.ctx.host->open("device.fx");
+                     });
     r.addCommand("fx.meter", [part](const gui::UiCommand& c) { return part->meter(c); });
     r.addCommand("fx.select", [part](const gui::UiCommand& c) { return part->choose(c); });
     r.addCommand("fx.toggleBypass",

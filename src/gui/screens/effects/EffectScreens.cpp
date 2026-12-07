@@ -262,7 +262,7 @@ public:
             (pv != nullptr ? pv->changes : 0) != key_.pluginChanges ||
             (dc != nullptr ? dc->changes : 0) != key_.chainChanges)
             return true;
-        if (deviceMode_ && (live != nullptr && live->afsActive) != paintedAfsActive_)
+        if (deviceMode_ && isAfsActive() != paintedAfsActive_)
             return true;
         if (editing())
             return pv != nullptr && pv->pixels != nullptr && pv->serial != paintedSerial_;
@@ -562,6 +562,16 @@ private:
         if (! bound_ || ! (k == key_))
             rebind(k);
     }
+    bool isAfsActive() const noexcept
+    {
+        if (const auto* dv = deviceView(); dv != nullptr && dv->afsActive)
+            return true;
+        const auto* live = host_->viewAs<FxLiveView>("fx.live");
+        if (live != nullptr && live->afsActive)
+            return true;
+        return host_->values().spec("afs.active") != nullptr &&
+               host_->values().get("afs.active", activeScope()) >= 0.5f;
+    }
     std::uint16_t activeScope() const noexcept
     {
         if (const auto* dv = deviceView())
@@ -654,11 +664,15 @@ private:
         if (visual_) // the engine meters this slot for the live parts (one slot at a time)
         {
             if (dv != nullptr)
-                host_->command({"fx.meter", dv->globalSlot, dv->rack, dv->bus});
+                host_->command({"fx.meter", dv->globalSlot, dv->rack, -1});
             else if (sendB_ && slot_ == FxSlot::Send)
-                host_->command({"fx.meter", kSendBSlotBase, k.scene - 1, k.track - 1});
+                host_->command({"fx.meter", kSendBSlotBase, k.scene - 1, -1});
             else
                 host_->command({"fx.meter", static_cast<int>(slot_), k.scene - 1, k.track - 1});
+        }
+        else
+        {
+            host_->command({"fx.meter", -1, 0, 0});
         }
         // Header texts.
         if (dv != nullptr)
@@ -859,8 +873,7 @@ private:
         if (deviceMode_)
         {
             const auto* dv = deviceView();
-            const auto* live = host_->viewAs<FxLiveView>("fx.live");
-            const bool afsOn = live != nullptr && live->afsActive;
+            const bool afsOn = isAfsActive();
             paintedAfsActive_ = afsOn;
 
             for (int i = 0; i < static_cast<int>(kDeviceScopeTabs.size()); ++i)
