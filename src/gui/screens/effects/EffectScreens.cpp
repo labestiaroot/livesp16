@@ -59,6 +59,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <string>
 
 namespace gui::screens
 {
@@ -79,15 +81,16 @@ constexpr RectF kSelectFx{1056, 160, 192, 56}, kBypass{896, 160, 144, 56}, kBusP
 constexpr RectF kMixHint{400, 172, 224, 32};
 constexpr RectF kPresets{312, 160, 144, 56}, kEditorMode{470, 160, 152, 56}; // PLUGIN
 constexpr RectF kEditor{16, 236, 1248, 372};                                 // the plug-in's screen's zone
-// The plug-in's w x h screen in kEditor: at its own aspect ratio, as large as it fits, centred (the rectangle drawn and
-// the one touches are mapped from). The zone is 780 x 232.5 panel pixels: a 780 x 285 screen is shown a little smaller.
-RectF editorRect(int w, int h) noexcept
+constexpr RectF kDeviceEditor{16, 340, 1248, 268};                           // DeviceView plug-in screen zone
+// The plug-in's w x h screen in `zone`: at its own aspect ratio, as large as it fits, centred (the rectangle drawn and
+// the one touches are mapped from).
+RectF editorRectIn(RectF zone, int w, int h) noexcept
 {
     if (w <= 0 || h <= 0)
-        return kEditor;
-    const float s = std::min(kEditor.w / static_cast<float>(w), kEditor.h / static_cast<float>(h));
+        return zone;
+    const float s = std::min(zone.w / static_cast<float>(w), zone.h / static_cast<float>(h));
     const float dw = s * static_cast<float>(w), dh = s * static_cast<float>(h);
-    return {kEditor.x + (kEditor.w - dw) / 2, kEditor.y + (kEditor.h - dh) / 2, dw, dh};
+    return {zone.x + (zone.w - dw) / 2, zone.y + (zone.h - dh) / 2, dw, dh};
 }
 constexpr float kOptionY = 240, kOptionH = 80, kKnobY = fxvis::kKnobY, kKnobR = fxvis::kKnobR; // knobs on the bottom
 constexpr std::string_view kBusItems[] = {"MASTER", "SEND"};
@@ -104,6 +107,9 @@ constexpr std::array<DeviceScopeTab, 5> kDeviceScopeTabs{{
     {"SND B", DeviceScope::SendB},
     {"MST", DeviceScope::Master},
 }};
+constexpr int kDeviceScopeCount = static_cast<int>(kDeviceScopeTabs.size());
+constexpr int kDeviceActionCount = 6;
+constexpr int kDeviceHeaderFixed = kDeviceScopeCount + kDeviceActionCount;
 constexpr int kSendBSlotBase = 164;
 constexpr bool sameRect(const RectF& a, const RectF& b) noexcept
 {
@@ -201,9 +207,16 @@ public:
         BusPage,
         OptionCell,
         Banner,
-        Presets,   // PLUGIN: PRESETS
-        Editor,    // PLUGIN: EDITOR | SLOT MIX
-        PluginPage // PLUGIN: the encoders' page
+        Presets,    // PLUGIN: PRESETS
+        Editor,     // PLUGIN: EDITOR | SLOT MIX
+        PluginPage, // PLUGIN: the encoders' page
+        ScopeTab,   // DeviceView: TRK / RCK / SND A / SND B / MST
+        MoveLeft,   // DeviceView: <
+        MoveRight,  // DeviceView: >
+        DeleteFx,   // DeviceView: DEL
+        Sidechain,  // DeviceView: SC
+        Afs,        // DeviceView: AFS
+        ChainCard   // DeviceView: chain cards 0..cap-1
     };
 
     EffectPanel(const BodyArgs& a, FxSlot slot, bool sendB = false, bool deviceMode = false)
@@ -262,7 +275,7 @@ public:
             (pv != nullptr ? pv->changes : 0) != key_.pluginChanges ||
             (dc != nullptr ? dc->changes : 0) != key_.chainChanges)
             return true;
-        if (deviceMode_ && (live != nullptr && live->afsActive) != paintedAfsActive_)
+        if (deviceMode_ && isAfsActive() != paintedAfsActive_)
             return true;
         if (editing())
             return pv != nullptr && pv->pixels != nullptr && pv->serial != paintedSerial_;
@@ -293,12 +306,12 @@ public:
         if (host_ == nullptr)
             return false;
         refresh();
-        if (isPlugin() && touch::isTouch(e) && e.value == touch::kDown)
+        if (isPlugin() && (! deviceMode_ || deviceActiveInMode()) && touch::isTouch(e) && e.value == touch::kDown)
         {
             const float x = touch::x(e), y = touch::y(e);
-            if (contains(hitArea(kPresets), x, y))
+            if (contains(hitArea(presetsRect()), x, y))
                 return activateTarget(Target::Presets), true;
-            if (plugin().screen && contains(hitArea(kEditorMode), x, y))
+            if (plugin().screen && contains(hitArea(editorModeRect()), x, y))
                 return activateTarget(Target::Editor), true;
         }
         if (editing() && editorInput(e))
@@ -402,6 +415,8 @@ public:
             }
             if (fxIsNone(slot().effect))
                 return false;
+            if (showsPage() && contains(optionRect(0), x, y))
+                return activateTarget(Target::PluginPage), true;
         }
         else
         {
@@ -472,6 +487,19 @@ private:
     }
     RectF bannerRect() const noexcept { return deviceMode_ ? kDeviceBanner : kBanner; }
     RectF bannerButtonRect() const noexcept { return deviceMode_ ? kDeviceBannerButton : kBannerButton; }
+    RectF presetsRect() const noexcept { return deviceMode_ ? layout::deviceOptionCellRect(4) : kPresets; }
+    RectF editorModeRect() const noexcept { return deviceMode_ ? layout::deviceOptionCellRect(5) : kEditorMode; }
+    RectF editorZone() const noexcept { return deviceMode_ ? kDeviceEditor : kEditor; }
+    RectF editorRect(int w, int h) const noexcept { return editorRectIn(editorZone(), w, h); }
+    int deviceChainCap() const noexcept
+    {
+        const auto* dv = deviceView();
+        const int scope = dv != nullptr ? dv->scope : static_cast<int>(DeviceScope::Track);
+        const auto* scopeView = chainScopeFor(deviceChainView(), scope);
+        return std::clamp(scopeView != nullptr ? scopeView->capacity
+                                               : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
+                          1, base::kTrackChainMax);
+    }
     std::span<const popups::FxChoice> fxChoicesForScope(int scope) const noexcept
     {
         const auto* sel = host_->viewAs<popups::FxSelectView>("fx.select");
@@ -489,7 +517,14 @@ public:
     PresetSource* presetSource() const override
     {
         if (deviceMode_)
-            return nullptr;
+        {
+            if (! isPlugin())
+                return nullptr;
+            const auto* v = host_ != nullptr ? host_->viewAs<FxPresetsView>("fx.presets") : nullptr;
+            if (v != nullptr && v->device != nullptr)
+                return v->device;
+            return host_ != nullptr ? plugin().presets.source : nullptr;
+        }
         const auto* v = host_ != nullptr ? host_->viewAs<FxPresetsView>("fx.presets") : nullptr;
         if (v != nullptr)
             return sendB_ ? v->sendB : v->slots[static_cast<std::size_t>(slot_)];
@@ -498,15 +533,36 @@ public:
 
 private:
     const FxPluginView* pluginView() const noexcept { return host_->viewAs<FxPluginView>("fx.plugin"); }
-    bool isPlugin() const noexcept { return ! deviceMode_ && slot().effect == "plugin"; }
-    const FxPluginSlotView& plugin() const noexcept { return fxPluginOf(pluginView(), static_cast<int>(slot_)); }
+    bool isPlugin() const noexcept { return slot().effect == "plugin"; }
+    const FxPluginSlotView& plugin() const noexcept
+    {
+        const auto* pv = pluginView();
+        if (deviceMode_)
+            return pv != nullptr ? pv->device : fxPluginOf(nullptr, 0);
+        return fxPluginOf(pv, static_cast<int>(slot_));
+    }
     bool editing() const noexcept { return isPlugin() && plugin().screen && plugin().editor; }
     bool showsPage() const noexcept // the PAGE cell: a plug-in with pages, in an active slot, not editing
     {
-        return isPlugin() && ! editing() && plugin().pageCount > 0 && (fxIsInsert(slot_) || fxActive(slot_, mode()));
+        return isPlugin() && ! editing() && plugin().pageCount > 0 &&
+               (deviceMode_ ? deviceActiveInMode() : (fxIsInsert(slot_) || fxActive(slot_, mode())));
     }
     int headerCount() const noexcept // SELECT FX, BYPASS, MASTER | SEND, then PLUGIN's PRESETS, EDITOR and PAGE
     {
+        if (deviceMode_)
+        {
+            int n = kDeviceHeaderFixed + deviceChainCap(); // scope tabs + action buttons + chain cards
+            if (deviceActiveInMode())
+            {
+                if (isPlugin())
+                    ++n;
+                if (isPlugin() && plugin().screen)
+                    ++n;
+                if (showsPage())
+                    ++n;
+            }
+            return n;
+        }
         int n = fxIsInsert(slot_) ? 2 : 3;
         if (isPlugin())
             ++n;
@@ -562,6 +618,16 @@ private:
         if (! bound_ || ! (k == key_))
             rebind(k);
     }
+    bool isAfsActive() const noexcept
+    {
+        if (const auto* dv = deviceView(); dv != nullptr && dv->afsActive)
+            return true;
+        const auto* live = host_->viewAs<FxLiveView>("fx.live");
+        if (live != nullptr && live->afsActive)
+            return true;
+        return host_->values().spec("afs.active") != nullptr &&
+               host_->values().get("afs.active", activeScope()) >= 0.5f;
+    }
     std::uint16_t activeScope() const noexcept
     {
         if (const auto* dv = deviceView())
@@ -615,27 +681,28 @@ private:
         stripIndex_ ^= 1;
         auto& strip = strips_[stripIndex_];
         const auto* dv = deviceView();
+        auto& tabBuf = tabBufs_[stripIndex_];
         if (dv != nullptr)
         {
             switch (static_cast<DeviceScope>(dv->scope))
             {
             case DeviceScope::Master:
-                tabBuf_.format("MASTER %d", dv->unit + 1);
+                tabBuf.format("MASTER %d", dv->unit + 1);
                 break;
             case DeviceScope::Scene:
-                tabBuf_.format("RACK %02d.%d", dv->rack + 1, dv->unit + 1);
+                tabBuf.format("RACK %02d.%d", dv->rack + 1, dv->unit + 1);
                 break;
             case DeviceScope::Track:
-                tabBuf_.format("TRK %02d.%d", dv->bus + 1, dv->unit + 1);
+                tabBuf.format("TRK %02d.%d", dv->bus + 1, dv->unit + 1);
                 break;
             case DeviceScope::SendA:
-                tabBuf_.format("SEND A %d", dv->unit + 1);
+                tabBuf.format("SEND A %d", dv->unit + 1);
                 break;
             case DeviceScope::SendB:
-                tabBuf_.format("SEND B %d", dv->unit + 1);
+                tabBuf.format("SEND B %d", dv->unit + 1);
                 break;
             }
-            strip.tab = tabBuf_.view();
+            strip.tab = tabBuf.view();
         }
         else
         {
@@ -654,32 +721,43 @@ private:
         if (visual_) // the engine meters this slot for the live parts (one slot at a time)
         {
             if (dv != nullptr)
-                host_->command({"fx.meter", dv->globalSlot, dv->rack, dv->bus});
+                host_->command({"fx.meter", dv->globalSlot, dv->rack, -1});
             else if (sendB_ && slot_ == FxSlot::Send)
-                host_->command({"fx.meter", kSendBSlotBase, k.scene - 1, k.track - 1});
+                host_->command({"fx.meter", kSendBSlotBase, k.scene - 1, -1});
             else
                 host_->command({"fx.meter", static_cast<int>(slot_), k.scene - 1, k.track - 1});
+        }
+        else
+        {
+            host_->command({"fx.meter", -1, 0, 0});
         }
         // Header texts.
         if (dv != nullptr)
         {
-            switch (static_cast<DeviceScope>(dv->scope))
+            if (isPlugin() && ! plugin().loaded)
             {
-            case DeviceScope::Master:
-                caption_.format("MASTER \xC2\xB7 SLOT %d/%d", dv->unit + 1, dv->capacity);
-                break;
-            case DeviceScope::Scene:
-                caption_.format("RACK %02d \xC2\xB7 SLOT %d/%d", dv->rack + 1, dv->unit + 1, dv->capacity);
-                break;
-            case DeviceScope::Track:
-                caption_.format("TRACK %02d \xC2\xB7 SLOT %d/%d", dv->bus + 1, dv->unit + 1, dv->capacity);
-                break;
-            case DeviceScope::SendA:
-                caption_.format("SEND A \xC2\xB7 SLOT %d/%d", dv->unit + 1, dv->capacity);
-                break;
-            case DeviceScope::SendB:
-                caption_.format("SEND B \xC2\xB7 SLOT %d/%d", dv->unit + 1, dv->capacity);
-                break;
+                caption_.format("PLUGIN UNAVAILABLE");
+            }
+            else
+            {
+                switch (static_cast<DeviceScope>(dv->scope))
+                {
+                case DeviceScope::Master:
+                    caption_.format("MASTER \xC2\xB7 SLOT %d/%d", dv->unit + 1, dv->capacity);
+                    break;
+                case DeviceScope::Scene:
+                    caption_.format("RACK %02d \xC2\xB7 SLOT %d/%d", dv->rack + 1, dv->unit + 1, dv->capacity);
+                    break;
+                case DeviceScope::Track:
+                    caption_.format("TRACK %02d \xC2\xB7 SLOT %d/%d", dv->bus + 1, dv->unit + 1, dv->capacity);
+                    break;
+                case DeviceScope::SendA:
+                    caption_.format("SEND A \xC2\xB7 SLOT %d/%d", dv->unit + 1, dv->capacity);
+                    break;
+                case DeviceScope::SendB:
+                    caption_.format("SEND B \xC2\xB7 SLOT %d/%d", dv->unit + 1, dv->capacity);
+                    break;
+                }
             }
             unitText_.format("UNIT %d/%d", dv->unit + 1, dv->capacity);
             switch (dv->sidechainKind)
@@ -723,6 +801,8 @@ private:
         if (columns_[kKnobs - 1] != nullptr)
             mixText_.format("%.*s is 0", static_cast<int>(columns_[kKnobs - 1]->label.size()),
                             columns_[kKnobs - 1]->label.data());
+        if (focus_ >= 0)
+            focus_ = std::min(focus_, std::max(0, focusCount() - 1));
         key_ = k;
     }
 
@@ -735,25 +815,64 @@ private:
             n += c >= 0 ? 1 : 0;
         return n;
     }
-    Target focusTarget() const noexcept
+    Target focusTargetAt(int index, int& sub) const noexcept
     {
-        const int header = (! deviceMode_ && ! fxIsInsert(slot_)) ? 3 : 2;
-        if (focus_ <= 0)
+        sub = 0;
+        if (deviceMode_)
+        {
+            if (index <= 0)
+                return Target::ScopeTab;
+            if (index < kDeviceScopeCount)
+            {
+                sub = index;
+                return Target::ScopeTab;
+            }
+            static constexpr Target kActionTargets[] = {Target::MoveLeft, Target::MoveRight, Target::SelectFx,
+                                                        Target::DeleteFx, Target::Sidechain, Target::Afs};
+            static_assert(std::size(kActionTargets) == kDeviceActionCount);
+            if (index < kDeviceHeaderFixed)
+                return kActionTargets[static_cast<std::size_t>(index - kDeviceScopeCount)];
+            const int cap = deviceChainCap();
+            if (index < kDeviceHeaderFixed + cap)
+            {
+                sub = index - kDeviceHeaderFixed;
+                return Target::ChainCard;
+            }
+            int i = index - (kDeviceHeaderFixed + cap);
+            if (! deviceActiveInMode())
+                return Target::Banner;
+            if (isPlugin() && i-- == 0)
+                return Target::Presets;
+            if (isPlugin() && plugin().screen && i-- == 0)
+                return Target::Editor;
+            if (showsPage() && i-- == 0)
+                return Target::PluginPage;
+            sub = i;
+            return Target::OptionCell;
+        }
+        const int header = ! fxIsInsert(slot_) ? 3 : 2;
+        if (index <= 0)
             return Target::SelectFx;
-        if (focus_ == 1)
+        if (index == 1)
             return Target::Bypass;
-        if (focus_ == 2 && header == 3)
+        if (index == 2 && header == 3)
             return Target::BusPage;
-        int i = focus_ - header;
+        int i = index - header;
         if (isPlugin() && i-- == 0)
             return Target::Presets;
         if (isPlugin() && plugin().screen && i-- == 0)
             return Target::Editor;
         if (showsPage() && i-- == 0)
             return Target::PluginPage;
-        if (deviceMode_ ? ! deviceActiveInMode() : (! fxIsInsert(slot_) && ! fxActive(slot_, mode())))
+        if (! fxIsInsert(slot_) && ! fxActive(slot_, mode()))
             return Target::Banner;
+        sub = i;
         return Target::OptionCell;
+    }
+    Target focusTarget() const noexcept
+    {
+        int sub = 0;
+        return focusTargetAt(focus_, sub);
     }
 
     // --- paint ---
@@ -767,6 +886,8 @@ private:
                                                         : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
                                    1, base::kTrackChainMax);
         const int activeUnit = dv != nullptr ? dv->unit : 0;
+        int focusSub = -1;
+        const bool cardFocused = focus_ >= 0 && focusTargetAt(focus_, focusSub) == Target::ChainCard;
         for (int slotIdx = 0; slotIdx < cap; ++slotIdx)
         {
             const RectF card = layout::deviceCardRect(cap, slotIdx);
@@ -810,6 +931,8 @@ private:
                           active ? p.accent : p.border, active ? 1.5f : 1.0f, tk::radiusS);
                 dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                         active ? p.text1 : p.text3, "+ EMPTY");
+                if (cardFocused && focusSub == slotIdx)
+                    draw::focusRing(dl, p, card, tk::radiusS);
                 continue;
             }
             dl.fill(card, active ? p.surface3 : p.surface2, tk::radiusS);
@@ -848,6 +971,8 @@ private:
                       tk::radiusXs);
             dl.text(byp.x + byp.w * 0.5f, byp.y + byp.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                     bypassed ? p.warn : p.accent, bypassed ? "BYP" : "ON");
+            if (cardFocused && focusSub == slotIdx)
+                draw::focusRing(dl, p, card, tk::radiusS);
         }
     }
 
@@ -855,12 +980,12 @@ private:
     {
         const auto& p = ctx.palette;
         const auto& s = slot();
-        const auto target = focusTarget();
+        int focusSub = 0;
+        const auto target = focusTargetAt(focus_, focusSub);
         if (deviceMode_)
         {
             const auto* dv = deviceView();
-            const auto* live = host_->viewAs<FxLiveView>("fx.live");
-            const bool afsOn = live != nullptr && live->afsActive;
+            const bool afsOn = isAfsActive();
             paintedAfsActive_ = afsOn;
 
             for (int i = 0; i < static_cast<int>(kDeviceScopeTabs.size()); ++i)
@@ -870,16 +995,19 @@ private:
                 bm.label = tab.label;
                 bm.style = (dv != nullptr && dv->scope == static_cast<int>(tab.scope)) ? ButtonStyle::Primary
                                                                                        : ButtonStyle::Plain;
+                bm.focused = focus_ >= 0 && target == Target::ScopeTab && focusSub == i;
                 Button::draw(dl, ctx, layout::deviceScopeBtnRect(i), bm);
             }
             ButtonModel moveLeft;
             moveLeft.label = "<";
             moveLeft.disabled = dv == nullptr || dv->unit <= 0;
+            moveLeft.focused = focus_ >= 0 && target == Target::MoveLeft;
             Button::draw(dl, ctx, layout::deviceMoveLeftRect, moveLeft);
 
             ButtonModel moveRight;
             moveRight.label = ">";
             moveRight.disabled = dv == nullptr || dv->unit + 1 >= dv->capacity;
+            moveRight.focused = focus_ >= 0 && target == Target::MoveRight;
             Button::draw(dl, ctx, layout::deviceMoveRightRect, moveRight);
 
             ButtonModel addBtn;
@@ -891,15 +1019,18 @@ private:
             delBtn.label = "DEL";
             delBtn.style = ButtonStyle::Destructive;
             delBtn.disabled = dv == nullptr || fxIsNone(s.effect);
+            delBtn.focused = focus_ >= 0 && target == Target::DeleteFx;
             Button::draw(dl, ctx, layout::deviceDelRect, delBtn);
 
             ButtonModel scBtn;
             scBtn.label = scText_.view();
+            scBtn.focused = focus_ >= 0 && target == Target::Sidechain;
             Button::draw(dl, ctx, layout::deviceScRect, scBtn);
 
             ButtonModel afsBtn;
             afsBtn.label = afsOn ? "AFS ON" : "AFS";
             afsBtn.style = afsOn ? ButtonStyle::Primary : ButtonStyle::Plain;
+            afsBtn.focused = focus_ >= 0 && target == Target::Afs;
             Button::draw(dl, ctx, layout::deviceAfsRect, afsBtn);
 
             paintDeviceChain(dl, ctx, dv);
@@ -907,17 +1038,33 @@ private:
 
             if (deviceActiveInMode() && ! fxIsNone(s.effect))
             {
+                if (isPlugin())
+                {
+                    ButtonModel presets;
+                    presets.label = "PRESETS";
+                    presets.focused = focus_ >= 0 && target == Target::Presets;
+                    Button::draw(dl, ctx, presetsRect(), presets);
+                    if (plugin().screen)
+                    {
+                        ButtonModel ed;
+                        ed.label = editing() ? "SLOT MIX" : "EDITOR";
+                        ed.focused = focus_ >= 0 && target == Target::Editor;
+                        Button::draw(dl, ctx, editorModeRect(), ed);
+                    }
+                }
                 EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(s.effect) : s.icon, 32, 498, 24, p.text1);
-                dl.text(64, 510, Align::Left, TextStyleId::Caption, p.text2, caption_.view());
+                dl.text(64, 510, Align::Left, TextStyleId::Caption,
+                        (isPlugin() && ! plugin().loaded) ? p.warn : p.text2, caption_.view());
                 const float capW = ctx.measure ? ctx.measure(TextStyleId::Caption, caption_.view())
                                                : 7.0f * static_cast<float>(caption_.view().size());
                 const float titleX = 64.0f + capW + 12.0f;
-                const std::string_view rawTitle = s.name.empty() ? s.effect : s.name;
+                const std::string_view rawTitle =
+                    (isPlugin() && ! plugin().name.empty()) ? plugin().name : (s.name.empty() ? s.effect : s.name);
                 const float maxTitleW = std::max(60.0f, 448.0f - titleX);
                 const auto title = TrackTile::middleTruncate(rawTitle, maxTitleW, TextStyleId::BodyStrong, ctx.measure,
                                                              titleText_.data(), titleText_.size());
                 dl.text(titleX, 510, Align::Left, TextStyleId::BodyStrong, p.text1, title);
-                if (s.mixHint)
+                if (s.mixHint && ! editing())
                 {
                     dl.fill({460, 498, 232, 24}, p.surface2, 12);
                     glyph::draw(dl, glyph::Kind::Info, 468, 502, 16, p.text2);
@@ -1018,7 +1165,7 @@ private:
             const auto banBtnR = bannerButtonRect();
             dl.fill(banR, p.surface2, tk::radiusM);
             glyph::draw(dl, glyph::Kind::Caution, 44, banR.y + (banR.h - 24.0f) * 0.5f, 24, p.warn);
-            const auto tab = deviceMode_ ? tabBuf_.view()
+            const auto tab = deviceMode_ ? tabBufs_[stripIndex_].view()
                                          : ((sendB_ && slot_ == FxSlot::Send) ? std::string_view("SEND B FX")
                                                                               : fxTab(slot_));
             bannerText_.format("%.*s is inactive in FX mode %.*s", static_cast<int>(tab.size()), tab.data(),
@@ -1116,6 +1263,7 @@ private:
         const auto& sv = slot();
         const auto& st = host_->state();
         fxvis::VisualInputs in;
+        in.effect = sv.effect;
         for (std::size_t n = 0; n < columns_.size(); ++n)
             if (const auto* s = columns_[n])
             {
@@ -1168,16 +1316,17 @@ private:
         visual_->build(dl, ctx);
     }
 
-    // The plug-in's screen (EDITOR): its image fitted into kEditor (editorRect, which the touches are mapped from).
+    // The plug-in's screen (EDITOR): its image fitted into editorZone() (editorRect, which the touches are mapped from).
     void paintEditor(DrawList& dl, const UiContext& ctx) const
     {
         const auto& p = ctx.palette;
-        dl.fill(kEditor, p.surface2, tk::radiusM);
+        const RectF zone = editorZone();
+        dl.fill(zone, p.surface2, tk::radiusM);
         const auto* pv = pluginView();
         paintedSerial_ = pv != nullptr ? pv->serial : 0;
         if (pv == nullptr || pv->pixels == nullptr)
         {
-            dl.text(kEditor.x + kEditor.w / 2, kEditor.y + 150, Align::Centre, TextStyleId::Body, p.text3,
+            dl.text(zone.x + zone.w / 2, zone.y + zone.h * 0.4f, Align::Centre, TextStyleId::Body, p.text3,
                     "Opening the plug-in's screen\xE2\x80\xA6");
             return;
         }
@@ -1191,10 +1340,10 @@ private:
         const bool bypassed = (deviceMode_ || fxIsInsert(slot_)) && sv.bypass;
         if (editor) // EDITOR: only the encoders' captions, under the screen
         {
+            const float labelY = editorZone().bottom() - 20;
             for (std::size_t n = 0; n < columns_.size(); ++n)
                 if (const auto* s = columns_[n])
-                    dl.text(knobX(static_cast<int>(n)), kEditor.bottom() - 20, Align::Centre, TextStyleId::Caption,
-                            p.text2, s->label);
+                    dl.text(knobX(static_cast<int>(n)), labelY, Align::Centre, TextStyleId::Caption, p.text2, s->label);
             return;
         }
         const auto baseInk = theme::withOpacity(ink(p), bypassed ? 0.4f : 1.0f);
@@ -1232,16 +1381,26 @@ private:
         GridRequest req;
         req.title = "SELECT FX";
         int curIdx = 0;
+        auto pickerFlags = std::make_shared<std::vector<bool>>();
+        pickerFlags->reserve(choices.size());
         for (std::size_t i = 0; i < choices.size(); ++i)
         {
             const auto& c = choices[i];
             req.items.push_back({c.label, c.icon, true});
+            pickerFlags->push_back(c.picker);
             if (! curEffect.empty() && c.icon == curEffect)
                 curIdx = static_cast<int>(i);
         }
         req.current = curIdx;
         ScreenHost* h = host_;
-        req.onChoose = [h, scope, unit](int index) { h->command({"device.select", scope, unit, index}); };
+        req.onChoose = [h, scope, unit, pickerFlags](int index)
+        {
+            if (index >= 0 && index < static_cast<int>(pickerFlags->size()) &&
+                (*pickerFlags)[static_cast<std::size_t>(index)])
+                h->open("fx.pluginSelect");
+            else
+                h->command({"device.select", scope, unit, index});
+        };
         host_->showGrid(std::move(req));
     }
     void openDeviceSelectFx()
@@ -1261,25 +1420,22 @@ private:
         const auto packSidechain = [](int kind, int index, int rackPlusOne) noexcept {
             return kind + (index * base::kTracks) + (rackPlusOne * 4096);
         };
+        auto labels = std::make_shared<std::array<std::string, base::kTracks + base::kRacks>>();
         req.items.push_back({"NONE", {}, {}, 0});
         const int curRack = dv->rack & (base::kRacks - 1);
         for (int t = 0; t < base::kTracks; ++t)
         {
             const int packed = packSidechain(1, t, curRack + 1);
-            auto& buf = scItemLabels_[static_cast<std::size_t>(t)];
-            const int n = std::snprintf(buf.data(), buf.size(), "TRACK %d", t + 1);
-            const std::size_t len =
-                n > 0 ? static_cast<std::size_t>(std::min(n, static_cast<int>(buf.size()) - 1)) : 0;
-            req.items.push_back({std::string_view(buf.data(), len), {}, {}, packed});
+            auto& s = (*labels)[static_cast<std::size_t>(t)];
+            s = "TRACK " + std::to_string(t + 1);
+            req.items.push_back({s, {}, {}, packed});
         }
         for (int r = 0; r < base::kRacks; ++r)
         {
             const int packed = packSidechain(2, r, 0);
-            auto& buf = scItemLabels_[static_cast<std::size_t>(base::kTracks + r)];
-            const int n = std::snprintf(buf.data(), buf.size(), "RACK %d", r + 1);
-            const std::size_t len =
-                n > 0 ? static_cast<std::size_t>(std::min(n, static_cast<int>(buf.size()) - 1)) : 0;
-            req.items.push_back({std::string_view(buf.data(), len), {}, {}, packed});
+            auto& s = (*labels)[static_cast<std::size_t>(base::kTracks + r)];
+            s = "RACK " + std::to_string(r + 1);
+            req.items.push_back({s, {}, {}, packed});
         }
         req.items.push_back({"SEND A", {}, {}, packSidechain(3, 0, 0)});
         req.items.push_back({"SEND B", {}, {}, packSidechain(3, 1, 0)});
@@ -1287,7 +1443,7 @@ private:
         ScreenHost* h = host_;
         const int scope = dv->scope;
         const int unit = dv->unit;
-        req.onChoose = [h, scope, unit](int, const ListItem& it) {
+        req.onChoose = [h, scope, unit, labels](int, const ListItem& it) {
             h->command({"device.setSidechain", scope, unit, it.value});
         };
         host_->showList(std::move(req));
@@ -1323,7 +1479,7 @@ private:
     }
     void activateTarget(Target t)
     {
-        const int base = fxIsInsert(slot_) ? 2 : 3; // then PRESETS, EDITOR (with a screen), PAGE
+        const int base = deviceMode_ ? (kDeviceHeaderFixed + deviceChainCap()) : (fxIsInsert(slot_) ? 2 : 3);
         if (t == Target::Presets)
             focus_ = base;
         else if (t == Target::Editor)
@@ -1344,7 +1500,7 @@ private:
             return false;
         const auto* pv = pluginView();
         const float x = touch::x(e), y = touch::y(e);
-        const RectF r = pv != nullptr ? editorRect(pv->width, pv->height) : kEditor;
+        const RectF r = pv != nullptr ? editorRect(pv->width, pv->height) : editorZone();
         if (e.value == touch::kDown)
             editorTouch_ = contains(r, x, y); // (the bands beside or above a fitted screen are not the plug-in's)
         if (! editorTouch_ || pv == nullptr || pv->width <= 0 || pv->height <= 0)
@@ -1360,18 +1516,82 @@ private:
     void activate(int index, float x = -1)
     {
         focus_ = index;
-        switch (focusTarget())
+        int sub = 0;
+        switch (focusTargetAt(index, sub))
         {
+        case Target::ScopeTab:
+            if (sub >= 0 && sub < static_cast<int>(kDeviceScopeTabs.size()))
+                host_->command({"device.setScope", static_cast<int>(kDeviceScopeTabs[static_cast<std::size_t>(sub)].scope),
+                                0, 0});
+            return;
+        case Target::MoveLeft:
+            if (const auto* dv = deviceView(); dv != nullptr && dv->unit > 0)
+                host_->command({"device.move", dv->scope, dv->unit, dv->unit - 1});
+            return;
+        case Target::MoveRight:
+            if (const auto* dv = deviceView(); dv != nullptr && dv->unit + 1 < dv->capacity)
+                host_->command({"device.move", dv->scope, dv->unit, dv->unit + 1});
+            return;
+        case Target::DeleteFx:
+            if (const auto* dv = deviceView(); dv != nullptr && ! fxIsNone(slot().effect))
+                host_->command({"device.remove", dv->scope, dv->unit, 0});
+            return;
+        case Target::Sidechain:
+            openDeviceSidechainPicker();
+            return;
+        case Target::Afs:
+            host_->open("mixer.afs");
+            return;
+        case Target::ChainCard:
+            if (const auto* dv = deviceView())
+            {
+                const auto* chain = deviceChainView();
+                const auto* scopeView = chainScopeFor(chain, dv->scope);
+                const DeviceSlotSummary* sum =
+                    (scopeView != nullptr && sub >= 0 && sub < base::kTrackChainMax)
+                        ? &scopeView->slots[static_cast<std::size_t>(sub)]
+                        : nullptr;
+                if (sum != nullptr && ! sum->available)
+                    return;
+                const bool populated =
+                    sum != nullptr ? ! fxIsNone(sum->effect) : (sub == dv->unit && ! fxIsNone(dv->slot.effect));
+                if (! populated)
+                {
+                    host_->command({"device.selectUnit", dv->scope, sub, dv->rack + 1});
+                    openChainSelectGrid(dv->scope, sub, fxChoicesForScope(dv->scope), {});
+                }
+                else if (sub != dv->unit)
+                {
+                    host_->command({"device.selectUnit", dv->scope, sub, dv->rack + 1});
+                }
+                else
+                {
+                    host_->command({"device.toggleBypass", dv->scope, sub, dv->rack + 1});
+                }
+            }
+            return;
         case Target::Presets: // the PRESETS browser over this slot's presets (the plug-in's)
             editorTouch_ = false;
             openPresetBrowser(*host_, presetSource());
             return;
         case Target::Editor:
             editorTouch_ = false;
+            if (deviceMode_)
+            {
+                if (const auto* dv = deviceView())
+                    host_->command({"device.plugin.editor", dv->globalSlot, dv->rack, editing() ? 0 : 1});
+                return;
+            }
             host_->command(
                 {"fx.plugin.editor", static_cast<int>(slot_), host_->state().trackScope(), editing() ? 0 : 1});
             return;
         case Target::PluginPage:
+            if (deviceMode_)
+            {
+                if (const auto* dv = deviceView())
+                    host_->command({"device.plugin.page", dv->globalSlot, dv->rack, 1});
+                return;
+            }
             host_->command({"fx.plugin.page", static_cast<int>(slot_), host_->state().trackScope(), 1});
             return;
         case Target::SelectFx:
@@ -1419,7 +1639,7 @@ private:
             return;
         case Target::OptionCell:
         {
-            int k = index - headerCount();
+            int k = sub;
             for (int c = 0; c < kKnobs; ++c)
             {
                 const int oi = cellOption_[static_cast<std::size_t>(c)];
@@ -1440,7 +1660,7 @@ private:
     FxSlot slot_;
     mutable bool sendB_ = false;
     bool deviceMode_ = false;
-    int focus_ = -1;
+    mutable int focus_ = -1;
     mutable Key key_{};
     mutable bool bound_ = false;
     mutable std::array<const ColumnSpec*, kKnobs> columns_{};
@@ -1452,7 +1672,8 @@ private:
     mutable double lfoOriginMs_ = 0, lastTriggerMs_ = -1e9;
     mutable bool wasPlaying_ = false;
     mutable std::size_t stripIndex_ = 0;
-    mutable FixedText<40> caption_, mixText_, pageText_, tabBuf_, unitText_, scText_;
+    mutable FixedText<40> caption_, mixText_, pageText_, unitText_, scText_;
+    mutable std::array<FixedText<40>, 2> tabBufs_{};
     mutable std::array<char, 128> titleText_{};
     mutable std::uint64_t paintedSerial_ = 0;
     bool editorTouch_ = false;
@@ -1460,7 +1681,6 @@ private:
     mutable std::array<std::array<char, 24>, kMaxSegments> segmentText_{};
     mutable std::array<std::string_view, kMaxSegments> segmentItems_{};
     mutable std::array<char, 32> valueText_{};
-    mutable std::array<std::array<char, 16>, base::kTracks + base::kRacks> scItemLabels_{};
     mutable std::array<float, 2> paintedIn_{}, paintedOut_{}, paintedTelemetry_{};
     mutable bool paintedSpectrumValid_ = false;
     mutable std::array<float, FxLiveView::kSpectrumBins> paintedSpectrum_{};

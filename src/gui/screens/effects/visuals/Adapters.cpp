@@ -42,10 +42,23 @@ void lfo(const VisualInputs& in, VisualModel& m) noexcept
     m.phase = in.knob01[2] * 0.5f;
 }
 
-// B1 Q · B1 FREQ · B1 GAIN · B2 Q · B2 FREQ · B2 GAIN; options BAND1 TYPE, BAND2 TYPE
+// eqCurve: 2 BAND EQ (B1 Q, B1 FREQ, B1 GAIN, B2 Q, B2 FREQ, B2 GAIN; BAND1 TYPE, BAND2 TYPE)
+//       or STUDIO EQ (LOW GAIN, LOW FREQ, MID FREQ, MID GAIN, MID Q, HIGH GAIN; CH MODE, LOW CUT)
 void eq(const VisualInputs& in, VisualModel& m) noexcept
 {
     common(in, m);
+    if (in.effect == "studioEq")
+    {
+        m.hasBand3 = true;
+        m.eqLowCutSlope = static_cast<std::uint8_t>(std::clamp(in.options[1], 0, 2));
+        m.band[0] = {0, expMap(in.knob01[1], 30.0f, 500.0f), (in.knob01[0] - 0.5f) * 36.0f, 0.7071f};
+        m.band[1] = {2, expMap(in.knob01[2], 150.0f, 8000.0f), (in.knob01[3] - 0.5f) * 36.0f,
+                     expMap(in.knob01[4], 0.3f, 10.0f)};
+        m.band3 = {1, 4000.0f, (in.knob01[5] - 0.5f) * 36.0f, 0.7071f};
+        return;
+    }
+    m.hasBand3 = false;
+    m.eqLowCutSlope = 0;
     for (int b = 0; b < 2; ++b)
     {
         auto& band = m.band[static_cast<std::size_t>(b)];
@@ -75,7 +88,7 @@ void autoFilter(const VisualInputs& in, VisualModel& m) noexcept
     m.cutoffHz = expMap(in.knob01[0], 20, 20000);
     m.resonance = 0.5f + in.knob01[1] * 9.5f;
     m.filterGainDb = in.knob01[2] * 6.0f;
-    static constexpr std::uint8_t kFilterTypes[] = {0, 1, 2, 2, 0};
+    static constexpr std::uint8_t kFilterTypes[] = {0, 1, 2, 4, 0};
     const int topo = in.options[0];
     m.filterType = (topo >= 0 && topo <= 4) ? kFilterTypes[topo] : 0;
     m.slopeDb = (topo == 4) ? 24 : 12;
@@ -109,10 +122,29 @@ void multiDecay(const VisualInputs& in, VisualModel& m) noexcept
     m.damping = in.knob01[2];
 }
 
-// RATIO · ATTACK · RELEASE · THRESHOLD · GAIN · MIX; options LOOK AHEAD, PEAK|RMS, SOFT KNEE
+// meters: COMPRESSOR (RATIO, ATTACK, RELEASE, THRESHOLD, GAIN, MIX; LOOK AHEAD, PEAK|RMS, SOFT KNEE)
+//      or STUDIO COMP (THRESHOLD, RATIO, ATTACK, RELEASE, MAKEUP, MIX; MODE, SC FILTER, LOOK AHEAD)
+//      or MASTER LIMITER (GAIN, CEILING, RELEASE, SOFT CLIP, LINK, AUTO REL; MODE)
 void meters(const VisualInputs& in, VisualModel& m) noexcept
 {
     common(in, m);
+    if (in.effect == "studioComp")
+    {
+        m.threshold = in.knob01[0];
+        m.ratio = 1.0f + 19.0f * in.knob01[1];
+        m.softKnee = true;
+        return;
+    }
+    if (in.effect == "masterLimiter")
+    {
+        const float gainDb = 24.0f * std::clamp(in.knob01[0], 0.0f, 1.0f);
+        const float ceilDb = -12.0f + 12.0f * std::clamp(in.knob01[1], 0.0f, 1.0f);
+        const float effectiveThrDb = std::clamp(ceilDb - gainDb, -48.0f, 0.0f);
+        m.threshold = std::clamp((effectiveThrDb + 48.0f) / 48.0f, 0.0f, 1.0f);
+        m.ratio = 100.0f;
+        m.softKnee = (in.options[0] == 2) || (in.knob01[3] > 0.05f);
+        return;
+    }
     m.ratio = 1 + 19 * in.knob01[0];
     m.threshold = in.knob01[3];
     m.softKnee = in.options[2] == 1;

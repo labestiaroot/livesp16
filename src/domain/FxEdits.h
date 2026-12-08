@@ -107,6 +107,8 @@ bool chainTypeAllowed(ChainTarget target, model::EffectType) noexcept;
 
 bool selectChainFxType(edit::CommandBus&, int scene, const ChainAddress&, model::EffectType,
                        std::string* errorOut = nullptr);
+bool selectChainFxPlugin(edit::CommandBus&, int scene, const ChainAddress&, const std::string& id,
+                         const std::string& name, const std::string& path, std::string* errorOut = nullptr);
 bool setChainFxBypass(edit::CommandBus&, int scene, const ChainAddress&, bool on);
 bool setChainFxKnob(edit::CommandBus&, int scene, const ChainAddress&, int k, double value01);
 bool setChainFxOption(edit::CommandBus&, int scene, const ChainAddress&, std::string_view key, int value);

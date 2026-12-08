@@ -33,6 +33,7 @@ struct FxPresetsView
 {
     std::array<PresetSource*, 4> slots{};
     PresetSource* sendB = nullptr;
+    PresetSource* device = nullptr;
 };
 
 // Knob-strip tab and SELECT FX title note of a slot (screens/effects.md "Knob strip").
@@ -123,6 +124,7 @@ struct DeviceSlotView
     int sidechainKind = 0;  // model::BusKind (0=None, 1=Track, 2=Rack, 3=Send, 4=Master)
     int sidechainIndex = 0; // 0..15
     int sidechainRack = -1; // -1=host rack, 0..15=cross-rack
+    bool afsActive = false;
     FxSlotView slot {};
     std::uint32_t changes = 0;
 };

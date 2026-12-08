@@ -10,10 +10,17 @@
 #include "app/GuiHost.h"
 #include "domain/FxEdits.h"
 #include "edit/CommandBus.h"
+#include "engine/fx/FxSlotState.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
+#include "gui/popups/FxSelectView.h"
+#include "gui/render/DrawList.h"
+#include "gui/screens/Screens.h"
 #include "gui/screens/effects/FxView.h"
+#include "gui/screens/effects/visuals/VisualDraw.h"
 #include "gui/screens/effects/visuals/VisualModel.h"
+#include "gui/screens/home/DeviceChainView.h"
+#include "gui/theme/Theme.h"
 #include "model/InputCodes.h"
 #include "model/Project.h"
 #include "platform/shared/display/MemorySurface.h"
@@ -23,8 +30,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -505,11 +514,51 @@ TEST_CASE("deviceView: autoFilterCurve and multiDecayCurve adapters and visual r
     afAdapter(in, m);
     CHECK(m.filterType == 2);
     CHECK(m.slopeDb == 12);
+    REQUIRE(afVis->setModel(m));
+    const gui::TextMeasure visMeasure{};
+    gui::FocusState visFocus{};
+    const gui::UiContext visCtx{gui::tokens::dark, visMeasure, 0.0, visFocus};
+    const auto filterYAtFreq = [&](const fxvis::VisualModel& vm, float freqHz) {
+        gui::DrawList vdl;
+        afVis->build(vdl, visCtx);
+        const float x0 = gui::layout::deviceVisualZone.x + 24.0f;
+        const float x1 = gui::layout::deviceVisualZone.right() - 24.0f;
+        const float targetX = fxvis::logX(freqHz, x0, x1);
+        const std::uint32_t fillArgb = fxvis::ink(vm, visCtx.palette, 0.12f);
+        float bestDist = std::numeric_limits<float>::max();
+        float bestY = std::numeric_limits<float>::quiet_NaN();
+        for (const auto& c : vdl.commands())
+        {
+            if (c.op != gui::DrawCmd::Op::Fill || c.argb != fillArgb)
+                continue;
+            if (c.rect.x < x0 - 1.0f || c.rect.right() > x1 + 1.0f || c.rect.w <= 0.0f)
+                continue;
+            const float d = std::abs((c.rect.x + c.rect.w * 0.5f) - targetX);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                bestY = c.rect.y;
+            }
+        }
+        REQUIRE(std::isfinite(bestY));
+        return bestY;
+    };
+    const float bpfLowY = filterYAtFreq(m, 40.0f);
+    const float bpfCutY = filterYAtFreq(m, m.cutoffHz);
+    const float bpfHighY = filterYAtFreq(m, 12000.0f);
+    CHECK(bpfCutY < bpfLowY - 25.0f);
+    CHECK(bpfCutY < bpfHighY - 25.0f);
 
-    in.options = {3, 0, 0, -1}; // NOTCH
+    in.options = {3, 0, 0, -1}; // NOTCH -> filterType == 4 (BUG-12)
     afAdapter(in, m);
-    CHECK(m.filterType == 2);
+    CHECK(m.filterType == 4);
     CHECK(m.slopeDb == 12);
+    REQUIRE(afVis->setModel(m));
+    const float notchLowY = filterYAtFreq(m, 40.0f);
+    const float notchCutY = filterYAtFreq(m, m.cutoffHz);
+    const float notchHighY = filterYAtFreq(m, 12000.0f);
+    CHECK(notchCutY > notchLowY + 25.0f);
+    CHECK(notchCutY > notchHighY + 25.0f);
 
     in.options = {4, 3, 1, -1}; // LADDER24 -> 24 dB low-pass
     afAdapter(in, m);
@@ -532,4 +581,522 @@ TEST_CASE("deviceView: autoFilterCurve and multiDecayCurve adapters and visual r
     CHECK(mdModel.preDelayFraction == Catch::Approx(0.5f * 0.2f));
     CHECK(mdModel.damping == Catch::Approx(0.4f));
     CHECK(mdVis->setModel(mdModel));
+}
+
+TEST_CASE("deviceView: BUG-05 focused track state, device.openDefault reset, and all chain commands operate on focused track",
+          "[app][gui][deviceView][bug-05]")
+{
+    app::EngineHost engine(2, 2, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+
+    {
+        auto p = model::newProject();
+        p->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::Reverb;
+        p->scenes[0].tracks[2].chainSlot(0).type = model::EffectType::MultiDelay;
+        p->scenes[0].tracks[4].chainSlot(0).type = model::EffectType::StudioEq;
+        p->scenes[0].tracks[4].chainSlot(1).type = model::EffectType::AutoFilter;
+        p->scenes[0].tracks[4].chainSlot(2).type = model::EffectType::Chorus;
+        p->sendFx.type = model::EffectType::MultiDelay;
+        bus.replaceProject(std::move(p));
+    }
+    engine.sync().installProject(bus.project());
+
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({800, 480});
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs));
+
+    const auto readChain = [&]() {
+        return static_cast<const gui::screens::DeviceChainView*>(gui.router().view("device.chain"));
+    };
+    const auto readDv = [&]() {
+        return static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
+    };
+    const auto* sel = static_cast<const gui::popups::FxSelectView*>(gui.router().view("fx.select"));
+    REQUIRE(sel != nullptr);
+    int phaserChoice = -1, flangerChoice = -1;
+    for (std::size_t i = 0; i < sel->insert.size(); ++i)
+    {
+        if (sel->insert[i].icon == "phaser")
+            phaserChoice = static_cast<int>(i);
+        else if (sel->insert[i].icon == "flanger")
+            flangerChoice = static_cast<int>(i);
+    }
+    REQUIRE(phaserChoice > 0);
+    REQUIRE(flangerChoice > 0);
+
+    // Focus Track 4 (1-based 5) and open DeviceView via devices.open (which invokes device.openDefault).
+    gui.shell().selectTrack(5);
+    REQUIRE(gui.router().command({"devices.open", 0, 0, 0}));
+    REQUIRE(gui.shell().current().id == "device.fx");
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+
+    const auto* chain = readChain();
+    REQUIRE(chain != nullptr);
+    CHECK(chain->scopes[2].slots[0].effect == "studioEq");
+    CHECK(chain->scopes[2].slots[1].effect == "autoFilter");
+    CHECK(chain->scopes[2].slots[2].effect == "chorus");
+
+    const auto* dv = readDv();
+    REQUIRE(dv != nullptr);
+    CHECK(dv->scope == 2);
+    CHECK(dv->bus == 4);
+    CHECK(dv->unit == 0);
+    CHECK(dv->slot.effect == "studioEq");
+
+    // 1. toggleDeviceBypass operates on Track 4, leaving Track 0 untouched.
+    REQUIRE(gui.router().command({"device.toggleBypass", 2, 0, 0}));
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(0).bypass);
+    CHECK_FALSE(bus.project().scenes[0].tracks[0].chainSlot(0).bypass);
+
+    // 2. selectDeviceFx operates on Track 4 unit 3.
+    REQUIRE(gui.router().command({"device.select", 2, 3, phaserChoice}));
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(3).type == model::EffectType::Phaser);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(3).type == model::EffectType::Off);
+
+    // 3. insertDeviceFx inserts at Track 4 unit 1 (shifting AutoFilter -> 2, Chorus -> 3, Phaser -> 4).
+    REQUIRE(gui.router().command({"device.insert", 2, 1, flangerChoice}));
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(1).type == model::EffectType::Flanger);
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(2).type == model::EffectType::AutoFilter);
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(4).type == model::EffectType::Phaser);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(1).type == model::EffectType::Off);
+
+    // 4. device.move operates on Track 4 (unit 1 -> unit 2).
+    REQUIRE(gui.router().command({"device.move", 2, 1, 2}));
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(1).type == model::EffectType::AutoFilter);
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(2).type == model::EffectType::Flanger);
+    CHECK(readDv()->unit == 2);
+
+    // 5. setDeviceSidechain operates on Track 4 unit 0 (sidechain from Track 1: kind=1, idx=0, rackPlusOne=1).
+    const int scPacked = 1 + (0 * base::kTracks) + (1 * 4096);
+    REQUIRE(gui.router().command({"device.setSidechain", 2, 0, scPacked}));
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(0).sidechain.kind == model::BusKind::Track);
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(0).sidechain.index == 0);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(0).sidechain.kind == model::BusKind::None);
+
+    // 6. device.stepUnit steps within Track 4 and preserves bus == 4.
+    REQUIRE(gui.router().command({"device.stepUnit", 1, 0, 0}));
+    CHECK(readDv()->unit == 3);
+    CHECK(readDv()->bus == 4);
+
+    // 7. device.remove removes from Track 4 unit 4 (Phaser), leaving Track 0 untouched.
+    REQUIRE(gui.router().command({"device.remove", 2, 4, 0}));
+    CHECK(bus.project().scenes[0].tracks[4].chainSlot(4).type == model::EffectType::Off);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Reverb);
+
+    // Switch explicitly to Send A (scope 3), then switch to Track 2 (1-based 3) and re-open via devices.open.
+    REQUIRE(gui.router().command({"device.setScope", 3, 0, 0}));
+    REQUIRE(readDv()->scope == 3);
+    REQUIRE(readDv()->bus == 0);
+
+    gui.shell().selectTrack(3); // 0-based Track 2
+    REQUIRE(gui.router().command({"devices.open", 0, 0, 0}));
+    dv = readDv();
+    REQUIRE(dv != nullptr);
+    CHECK(dv->scope == 2);
+    CHECK(dv->bus == 2);
+    CHECK(dv->unit == 0);
+    CHECK(dv->slot.effect == "multiDelay");
+    chain = readChain();
+    REQUIRE(chain != nullptr);
+    CHECK(chain->scopes[2].slots[0].effect == "multiDelay");
+}
+
+TEST_CASE("deviceView: BUG-06 rebind clears meter on non-visual slot & BUG-07 afsActive updates while fx.live == nullptr",
+          "[app][gui][deviceView][bug-06][bug-07]")
+{
+    app::EngineHost engine(2, 2, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+
+    {
+        auto p = model::newProject();
+        p->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::StudioEq;   // visual_ != nullptr
+        p->scenes[0].tracks[0].chainSlot(2).type = model::EffectType::Distortion; // visual == "none" -> !visual_
+        p->settings.afs.enabled = false;
+        bus.replaceProject(std::move(p));
+    }
+    engine.sync().installProject(bus.project());
+    pumpEngine(engine, 8);
+
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({800, 480});
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs));
+
+    // Open DeviceView via DEVICES button on visualized unit 0 -> engine meters globalSlot 0.
+    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    REQUIRE(gui.shell().current().id == "device.fx");
+    pumpEngine(engine, 6);
+    (void) gui.frame(surface, nowMs += 20.0);
+    CHECK(engine.feed().fx.meteredSlot == 0);
+    REQUIRE(gui.router().view("fx.live") != nullptr);
+
+    // BUG-06: Switch to non-visualized unit 2 (Distortion): EffectPanel::rebind() emits fx.meter(-1, 0, 0).
+    REQUIRE(gui.router().command({"device.selectUnit", 2, 2, 1}));
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    pumpEngine(engine, 6);
+    CHECK(engine.feed().fx.meteredSlot == -1);
+    CHECK(gui.router().view("fx.live") == nullptr);
+
+    // Settle idle before BUG-07 AFS toggle checks.
+    settleIdle(gui, engine, surface, nowMs);
+    REQUIRE(gui.idle());
+
+    const auto readDv = [&]() {
+        return static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
+    };
+    const auto hasText = [](const gui::DrawList& dl, std::string_view text) {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == text)
+                return true;
+        return false;
+    };
+
+    // BUG-07: With metered < 0 (fx.live == nullptr), toggling project.settings.afs.enabled updates DeviceSlotView::afsActive,
+    // bumps deviceSlot.changes, triggers dirty(), and repaints AFS ON / AFS cleanly.
+    const auto* dv0 = readDv();
+    REQUIRE(dv0 != nullptr);
+    CHECK_FALSE(dv0->afsActive);
+    const auto changes0 = dv0->changes;
+
+    gui.router().values().set("afs.active", 0, 1.0f);
+    REQUIRE(bus.project().settings.afs.enabled);
+    const auto* dv1 = readDv();
+    REQUIRE(dv1 != nullptr);
+    CHECK(dv1->afsActive);
+    CHECK(dv1->changes != changes0);
+    CHECK(gui.router().view("fx.live") == nullptr);
+    CHECK(gui.frame(surface, nowMs += 20.0));
+    gui::DrawList dlOn;
+    gui.shell().frame(dlOn, nowMs += 20.0);
+    CHECK(hasText(dlOn, "AFS ON"));
+
+    const auto changes1 = dv1->changes;
+    gui.router().values().set("afs.active", 0, 0.0f);
+    REQUIRE_FALSE(bus.project().settings.afs.enabled);
+    const auto* dv2 = readDv();
+    REQUIRE(dv2 != nullptr);
+    CHECK_FALSE(dv2->afsActive);
+    CHECK(dv2->changes != changes1);
+    CHECK(gui.frame(surface, nowMs += 20.0));
+    gui::DrawList dlOff;
+    gui.shell().frame(dlOff, nowMs += 20.0);
+    CHECK(hasText(dlOff, "AFS"));
+    CHECK_FALSE(hasText(dlOff, "AFS ON"));
+}
+
+TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and SelectorPush activation without touch",
+          "[app][gui][deviceView][bug-16]")
+{
+    app::EngineHost engine(2, 2, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+
+    {
+        auto p = model::newProject();
+        p->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::StudioEq;
+        p->scenes[0].tracks[0].chainSlot(1).type = model::EffectType::AutoFilter;
+        p->scenes[0].bus.chainSlot(0).type = model::EffectType::Distortion;
+        bus.replaceProject(std::move(p));
+    }
+    engine.sync().installProject(bus.project());
+
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({800, 480});
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs));
+
+    // Enter device.fx via command (zero touch events).
+    REQUIRE(gui.router().command({"devices.open", 0, 0, 0}));
+    REQUIRE(gui.shell().current().id == "device.fx");
+    REQUIRE(gui.shell().body() != nullptr);
+
+    const auto hasFocusRingOn = [&](const gui::RectF& r) {
+        gui::DrawList dl;
+        gui.shell().frame(dl, nowMs += 20.0);
+        const float o = gui::tokens::sizeFocusRingOffset + gui::tokens::borderFocus * 0.5f + 1.0f;
+        const float cx = r.x + r.w * 0.5f;
+        const float cy = r.y + r.h * 0.5f;
+        for (const auto& c : dl.commands())
+        {
+            if (c.op != gui::DrawCmd::Op::Stroke || c.argb != gui::tokens::dark.accent ||
+                c.strokeWidth != gui::tokens::borderFocus)
+                continue;
+            const float ccx = c.rect.x + c.rect.w * 0.5f;
+            const float ccy = c.rect.y + c.rect.h * 0.5f;
+            if (std::abs(ccx - cx) < 0.75f && std::abs(ccy - cy) < 0.75f &&
+                std::abs(c.rect.w - (r.w + 2.0f * o)) < 0.75f && std::abs(c.rect.h - (r.h + 2.0f * o)) < 0.75f)
+                return true;
+        }
+        return false;
+    };
+    const auto readDv = [&]() {
+        return static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
+    };
+
+    // Verify exact focusCount() on Track (5 scope tabs + 6 actions + 6 cards + 2 StudioEq option cells = 19):
+    // Focus 0..4: Scope tabs TRK, RCK, SND A, SND B, MST.
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(0)));
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(1))); // RCK
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    REQUIRE(readDv()->scope == 1);
+    // On RCK (cap = 4, Distortion has 0 option cells -> 5 + 6 + 4 = 15 focus stops): turning +30 clamps at card 3 (index 14).
+    turnSelector(gui, 30, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceCardRect(4, 3)));
+    turnSelector(gui, -30, nowMs); // clamps cleanly back to 0 (TRK tab)
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(0)));
+    turnSelector(gui, 1, nowMs); // RCK tab again
+
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(2))); // SND A
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(3))); // SND B
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(4))); // MST
+
+    // Return to focus 0 (TRK) and activate.
+    turnSelector(gui, -10, nowMs); // clamps cleanly to 0
+    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(0)));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    REQUIRE(readDv()->scope == 2);
+
+    // Focus 5..10: Action buttons (<, >, + FX, DEL, SC, AFS).
+    turnSelector(gui, 5, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceMoveLeftRect));
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceMoveRightRect));
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceAddRect));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(gui.shell().popupDepth() == 1); // SELECT FX grid opened via rotary
+    tapControl(gui, hal::Control::Back, nowMs);
+    CHECK(gui.shell().popupDepth() == 0);
+
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceDelRect));
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceScRect));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(gui.shell().popupDepth() == 1); // SIDECHAIN SOURCE list opened via rotary
+    tapControl(gui, hal::Control::Back, nowMs);
+    CHECK(gui.shell().popupDepth() == 0);
+
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceAfsRect));
+
+    // Focus 11..16: Chain cards 0..5, then StudioEq option cells 17..18 (clamped at 18).
+    for (int card = 0; card < 6; ++card)
+    {
+        turnSelector(gui, 1, nowMs);
+        CHECK(hasFocusRingOn(gui::layout::deviceCardRect(6, card)));
+    }
+    const auto opt0Rect = gui::layout::deviceOptionCellRect(0);
+    const auto opt1Rect = gui::layout::deviceOptionCellRect(1);
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn({opt0Rect.x, opt0Rect.y + 20.0f, opt0Rect.w, opt0Rect.h - 20.0f}));
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn({opt1Rect.x, opt1Rect.y + 20.0f, opt1Rect.w, opt1Rect.h - 20.0f}));
+    turnSelector(gui, 5, nowMs); // clamps cleanly at last option cell (focusCount() == 19)
+    CHECK(hasFocusRingOn({opt1Rect.x, opt1Rect.y + 20.0f, opt1Rect.w, opt1Rect.h - 20.0f}));
+
+    // Step back to card 1 (index 12 from index 18 -> -6), SelectorPush selects unit 1, second SelectorPush toggles bypass.
+    turnSelector(gui, -6, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceCardRect(6, 1)));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(readDv()->unit == 1);
+    CHECK_FALSE(readDv()->slot.bypass);
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(readDv()->slot.bypass);
+
+    // Move unit 1 -> 0 via rotary on "<" (index 5), then back 0 -> 1 via ">" (index 6), then DEL (index 8).
+    turnSelector(gui, -7, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceMoveLeftRect));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(readDv()->unit == 0);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::AutoFilter);
+
+    turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceMoveRightRect));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(readDv()->unit == 1);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(1).type == model::EffectType::AutoFilter);
+
+    turnSelector(gui, 2, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceDelRect));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(bus.project().scenes[0].tracks[0].chainSlot(1).type == model::EffectType::Off);
+
+    // Activate AFS button (index 10) via rotary SelectorPush -> opens mixer.afs.
+    turnSelector(gui, 2, nowMs);
+    CHECK(hasFocusRingOn(gui::layout::deviceAfsRect));
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    CHECK(gui.shell().current().id == "mixer.afs");
+}
+
+TEST_CASE("deviceView: BUG-17 tabBufs_ double-buffering, sidechain popup lifetime & quantized mix changes hash",
+          "[app][gui][deviceView][bug-17]")
+{
+    app::EngineHost engine(2, 2, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+
+    {
+        auto p = model::newProject();
+        p->scenes[0].tracks[0].insertFx[0].type = model::EffectType::Chorus; // default mix = 0 -> mixHint = true
+        p->scenes[0].tracks[0].chainSlot(2).type = model::EffectType::Chorus;
+        p->scenes[0].bus.chainSlot(0).type = model::EffectType::StudioEq;
+        p->sendChainSlot(0).type = model::EffectType::MultiDelay;
+        bus.replaceProject(std::move(p));
+    }
+    engine.sync().installProject(bus.project());
+
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({800, 480});
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs));
+
+    // 1. Double-buffered tabBufs_[2]: verify the two StripSpec* pointers handed to bindStrip hold distinct non-clobbered string_views.
+    {
+        struct StripCaptureHost final : gui::ScreenHost
+        {
+            explicit StripCaptureHost(app::UiRouter& r, gui::ParamSource& v) : router(r), vals(v)
+            {
+                spec.id = "device.fx";
+            }
+            using gui::ScreenHost::showToast;
+            app::UiRouter& router;
+            gui::ParamSource& vals;
+            gui::ScreenSpec spec{};
+            gui::UiState st;
+            gui::EngineFeeds fds;
+            std::vector<const gui::StripSpec*> bound;
+            bool open(std::string_view) override { return true; }
+            void back() override {}
+            void home() override {}
+            void selectTrack(int) override {}
+            void bindStrip(const gui::StripSpec* s) override
+            {
+                if (s != nullptr)
+                    bound.push_back(s);
+            }
+            void showToast(std::string_view) override {}
+            void dragColumn(int) override {}
+            bool command(const gui::UiCommand& c) override { return router.command(c); }
+            const void* view(std::string_view n) const override { return router.view(n); }
+            gui::UiState& state() override { return st; }
+            const gui::EngineFeeds& feeds() const override { return fds; }
+            gui::ParamSource& values() override { return vals; }
+            const gui::ScreenSpec& current() const override { return spec; }
+        };
+        gui::ScreenRegistry screens;
+        gui::BodyRegistry bodies;
+        gui::screens::registerAll(screens, bodies);
+        const auto* devSpec = screens.find("device.fx");
+        REQUIRE(devSpec != nullptr);
+        const auto makeBody = bodies.find(devSpec->bodyComponent);
+        REQUIRE(makeBody != nullptr);
+
+        StripCaptureHost capHost(gui.router(), gui.router().values());
+        auto panel = makeBody(*devSpec, gui::BodyArgs{gui::layout::bodyRects(gui::BodyTemplate::Full).content, {}, &capHost});
+        REQUIRE(panel != nullptr);
+        const gui::TextMeasure tm{};
+        gui::FocusState fs{};
+        const gui::UiContext uctx{gui::tokens::dark, tm, 1000.0, fs};
+
+        REQUIRE(gui.router().command({"device.setScope", 2, 0, 0})); // Track
+        gui::DrawList dl1;
+        panel->build(dl1, uctx);
+        REQUIRE(capHost.bound.size() == 1);
+        const gui::StripSpec* sTrack = capHost.bound.back();
+        CHECK(sTrack->tab == "TRK 01.1");
+
+        REQUIRE(gui.router().command({"device.setScope", 1, 0, 0})); // Rack
+        gui::DrawList dl2;
+        panel->build(dl2, uctx);
+        REQUIRE(capHost.bound.size() == 2);
+        const gui::StripSpec* sRack = capHost.bound.back();
+        CHECK(sRack->tab == "RACK 01.1");
+        CHECK(sTrack != sRack);
+        CHECK(sTrack->tab.data() != sRack->tab.data());
+        CHECK(sTrack->tab == "TRK 01.1"); // prior frame's string_view NOT overwritten in tabBufs_[2]!
+
+        REQUIRE(gui.router().command({"device.setScope", 3, 0, 0})); // Send A
+        gui::DrawList dl3;
+        panel->build(dl3, uctx);
+        REQUIRE(capHost.bound.size() == 3);
+        const gui::StripSpec* sSendA = capHost.bound.back();
+        CHECK(sSendA->tab == "SEND A 1");
+        CHECK(sRack->tab == "RACK 01.1"); // prior frame's string_view NOT overwritten!
+    }
+
+    // Open DeviceView via DEVICES button on GuiHost for sidechain popup lifetime & quantized mix tests.
+    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    REQUIRE(gui.shell().current().id == "device.fx");
+
+    // 2. Sidechain ListPopup labels remain valid across EffectsPart chain mutations under ASan.
+    tapRect(gui, gui::layout::deviceScRect, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    REQUIRE(gui.shell().popupDepth() == 1);
+
+    // Mutate project & refresh EffectsPart views while popup is open.
+    REQUIRE(domain::selectChainFxType(bus, 0, {domain::ChainTarget::Track, 1, 0}, model::EffectType::MultiDelay));
+    (void) gui.router().view("device.chain");
+    (void) gui.router().view("fx.deviceSlot");
+    gui::DrawList popupDl;
+    gui.shell().frame(popupDl, nowMs += 20.0);
+    auto hasLabel = [&](const gui::DrawList& dl, std::string_view text) {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == text)
+                return true;
+        return false;
+    };
+    CHECK(hasLabel(popupDl, "NONE"));
+    CHECK(hasLabel(popupDl, "TRACK 1"));
+    CHECK(hasLabel(popupDl, "TRACK 2"));
+
+    // Scroll down to RACK 1 (index 17) and confirm RACK labels remain valid under ASan after EffectsPart mutations.
+    turnSelector(gui, 17, nowMs);
+    gui::DrawList rackDl;
+    gui.shell().frame(rackDl, nowMs += 20.0);
+    CHECK(hasLabel(rackDl, "RACK 1"));
+
+    // Scroll back up to TRACK 2 (index 2) and choose it.
+    turnSelector(gui, -15, nowMs);
+    tapControl(gui, hal::Control::SelectorPush, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    CHECK(gui.shell().popupDepth() == 0);
+    const auto* dvAfterSc = static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
+    REQUIRE(dvAfterSc != nullptr);
+    CHECK(dvAfterSc->sidechainKind == 1);
+    CHECK(dvAfterSc->sidechainIndex == 1);
+
+    // 3. Quantized Mix (m.params[5]) immediately increments slots.changes & deviceSlot.changes and clears mixHint.
+    const auto* slotsBefore = static_cast<const gui::screens::FxSlotsView*>(gui.router().view("fx.slots"));
+    REQUIRE(slotsBefore != nullptr);
+    CHECK(slotsBefore->slots[0].mixHint);
+    const auto legacyChangesBefore = slotsBefore->changes;
+
+    REQUIRE(domain::setFxKnob(bus, 0, 0, 0, 5, 0.25));
+    const auto* slotsAfter = static_cast<const gui::screens::FxSlotsView*>(gui.router().view("fx.slots"));
+    REQUIRE(slotsAfter != nullptr);
+    CHECK(slotsAfter->changes != legacyChangesBefore);
+    CHECK_FALSE(slotsAfter->slots[0].mixHint);
+
+    REQUIRE(gui.router().command({"device.selectUnit", 2, 2, 1}));
+    const auto* dvMixBefore = static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
+    REQUIRE(dvMixBefore != nullptr);
+    CHECK(dvMixBefore->slot.mixHint);
+    const auto dvChangesBefore = dvMixBefore->changes;
+
+    REQUIRE(domain::setChainFxKnob(bus, 0, {domain::ChainTarget::Track, 0, 2}, 5, 0.30));
+    const auto* dvMixAfter = static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
+    REQUIRE(dvMixAfter != nullptr);
+    CHECK(dvMixAfter->changes != dvChangesBefore);
+    CHECK_FALSE(dvMixAfter->slot.mixHint);
 }

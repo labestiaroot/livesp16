@@ -20,19 +20,51 @@ namespace app::track
 {
 namespace
 {
-constexpr std::string_view kPrefixes[] = {"fx1", "fx2", "send", "master"};
 constexpr int kControls = 6;
+constexpr int kAllSlots = 24;
 constexpr int kFineDetents = plugin::clap::RemoteControls::kDetentsPerRange * plugin::clap::RemoteControls::kFineFactor;
 
+struct PluginSlotDef
+{
+    std::string_view prefix;
+    domain::ChainTarget target;
+    int busIndex;
+    int unitIndex;
+};
+
+constexpr PluginSlotDef kSlotDefs[kAllSlots] = {
+    {"fx1", domain::ChainTarget::Track, 0, 0},     {"fx2", domain::ChainTarget::Track, 0, 1},
+    {"send", domain::ChainTarget::Send, 0, 0},     {"master", domain::ChainTarget::Master, 0, 0},
+    {"trk2", domain::ChainTarget::Track, 0, 2},    {"trk3", domain::ChainTarget::Track, 0, 3},
+    {"trk4", domain::ChainTarget::Track, 0, 4},    {"trk5", domain::ChainTarget::Track, 0, 5},
+    {"rack0", domain::ChainTarget::Rack, 0, 0},    {"rack1", domain::ChainTarget::Rack, 0, 1},
+    {"rack2", domain::ChainTarget::Rack, 0, 2},    {"rack3", domain::ChainTarget::Rack, 0, 3},
+    {"senda1", domain::ChainTarget::Send, 0, 1},   {"senda2", domain::ChainTarget::Send, 0, 2},
+    {"senda3", domain::ChainTarget::Send, 0, 3},   {"sendb0", domain::ChainTarget::Send, 1, 0},
+    {"sendb1", domain::ChainTarget::Send, 1, 1},   {"sendb2", domain::ChainTarget::Send, 1, 2},
+    {"sendb3", domain::ChainTarget::Send, 1, 3},   {"mst1", domain::ChainTarget::Master, 0, 1},
+    {"mst2", domain::ChainTarget::Master, 0, 2},   {"mst3", domain::ChainTarget::Master, 0, 3},
+    {"mst4", domain::ChainTarget::Master, 0, 4},   {"mst5", domain::ChainTarget::Master, 0, 5},
+};
+
+int canonicalScene(int scene, int engineSlot) noexcept
+{
+    if (engineSlot >= engine::fxbank::kSendASlotBase)
+        return 0;
+    if (engineSlot >= engine::fxbank::kRackSlotBase)
+        return (engineSlot - engine::fxbank::kRackSlotBase) / engine::fxbank::kRackUnits;
+    return scene & (base::kScenes - 1);
+}
+
 // The keys, built once ("fx1.plugin.c1" …): the views columns() hands out.
-const std::array<std::array<std::string, kControls>, 4>& keyNames()
+const std::array<std::array<std::string, kControls>, kAllSlots>& keyNames()
 {
     static const auto names = []
     {
-        std::array<std::array<std::string, kControls>, 4> n;
-        for (std::size_t s = 0; s < 4; ++s)
+        std::array<std::array<std::string, kControls>, kAllSlots> n;
+        for (std::size_t s = 0; s < kAllSlots; ++s)
             for (std::size_t c = 0; c < kControls; ++c)
-                n[s][c] = std::string(kPrefixes[s]) + ".plugin.c" + std::to_string(c + 1);
+                n[s][c] = std::string(kSlotDefs[s].prefix) + ".plugin.c" + std::to_string(c + 1);
         return n;
     }(); // rt-ok: message-thread constant table, built at first use
     return names;
@@ -68,11 +100,21 @@ void sceneTrackOf(int scope, int& scene, int& track) noexcept
 
 PluginFx::PluginFx(Shared& shared) : sh_(shared) {}
 
+int PluginFx::slotIndexFor(const domain::ChainAddress& addr) noexcept
+{
+    const int wantedBus = (addr.target == domain::ChainTarget::Send) ? (addr.busIndex & 1) : 0;
+    for (int i = 0; i < kAllSlots; ++i)
+        if (kSlotDefs[i].target == addr.target && kSlotDefs[i].busIndex == wantedBus &&
+            kSlotDefs[i].unitIndex == static_cast<int>(addr.unitIndex))
+            return i;
+    return -1;
+}
+
 bool PluginFx::parse(std::string_view key, int& slot, int& control) noexcept
 {
-    for (int s = 0; s < 4; ++s)
+    for (int s = 0; s < kAllSlots; ++s)
     {
-        const auto p = kPrefixes[static_cast<std::size_t>(s)];
+        const auto p = kSlotDefs[s].prefix;
         constexpr std::string_view kMid = ".plugin.c";
         if (key.size() == p.size() + kMid.size() + 1 && key.substr(0, p.size()) == p &&
             key.substr(p.size(), kMid.size()) == kMid)
@@ -88,27 +130,61 @@ bool PluginFx::parse(std::string_view key, int& slot, int& control) noexcept
     return false;
 }
 
-PluginFx::Live PluginFx::live(int slot, int scene, int track) const
+PluginFx::Live PluginFx::liveEngineSlot(int scene, int engineSlot) const
 {
     Live l;
     auto* host = sh_.ctx.plugins;
-    if (host == nullptr)
+    if (host == nullptr || engineSlot < 0 || engineSlot >= engine::fxbank::kFxSlots)
         return l;
-    const int e = domain::fxEngineSlot(slot, track);
+    const int sc = canonicalScene(scene, engineSlot);
     auto& fx = host->fx();
-    if (! fx.live(scene, e))
+    if (! fx.live(sc, engineSlot))
         return l;
-    l.controls = fx.controls(scene, e);
-    l.screen = fx.screen(scene, e);
-    l.instance = &fx.node(scene, e)->instance();
-    l.generation = fx.generation(scene, e);
+    l.controls = fx.controls(sc, engineSlot);
+    l.screen = fx.screen(sc, engineSlot);
+    l.instance = &fx.node(sc, engineSlot)->instance();
+    l.generation = fx.generation(sc, engineSlot);
     return l;
+}
+
+PluginFx::Live PluginFx::live(int slot, int scene, int track) const
+{
+    if (slot < 0 || slot >= kAllSlots)
+        return {};
+    const auto& def = kSlotDefs[slot];
+    const int bus = def.target == domain::ChainTarget::Track ? (track & (base::kTracks - 1))
+                    : def.target == domain::ChainTarget::Rack ? (scene & (base::kScenes - 1))
+                    : def.target == domain::ChainTarget::Send ? (def.busIndex & 1)
+                                                              : 0;
+    const domain::ChainAddress addr {def.target, static_cast<std::uint8_t>(bus),
+                                     static_cast<std::uint8_t>(def.unitIndex)};
+    return liveEngineSlot(scene, domain::toGlobalFxSlot(addr));
+}
+
+PluginFx::Live PluginFx::liveForKey(int slotIndex) const
+{
+    if (deviceContext_)
+    {
+        const bool onDevice = sh_.ctx.host != nullptr && sh_.ctx.host->current().id == "device.fx";
+        if (slotIndex >= 4 || onDevice)
+        {
+            const auto ctx = deviceContext_();
+            if (ctx.valid && slotIndexFor(ctx.addr) == slotIndex)
+                return liveEngineSlot(ctx.scene, domain::toGlobalFxSlot(ctx.addr));
+        }
+    }
+    return live(slotIndex, sh_.scene(), sh_.track());
+}
+
+bool PluginFx::editorOfEngine(int scene, int engineSlot) const
+{
+    return editorOpen() && editor_.engineSlot == engineSlot &&
+           editor_.scene == canonicalScene(scene, engineSlot);
 }
 
 bool PluginFx::editorOf(int slot, int scene, int track) const
 {
-    // SEND and MASTER belong to no track: their EDITOR is the same whichever track is selected.
-    return editorOpen() && editor_.slot == slot && editor_.scene == scene && (slot >= 2 || editor_.track == track);
+    return editorOfEngine(scene, domain::fxEngineSlot(slot, track));
 }
 
 void PluginFx::columns(int slot, std::string_view mixKey, std::array<std::string_view, 6>& out) const
@@ -119,6 +195,38 @@ void PluginFx::columns(int slot, std::string_view mixKey, std::array<std::string
         out[static_cast<std::size_t>(c)] = names[static_cast<std::size_t>(c)];
     if (! open)
         out[kControls - 1] = mixKey;
+}
+
+void PluginFx::chainColumns(const domain::ChainAddress& addr, int scene, std::string_view mixKey,
+                            std::array<std::string_view, 6>& out) const
+{
+    const int idx = slotIndexFor(addr);
+    if (idx < 0)
+        return;
+    const bool open = editorOfEngine(scene, domain::toGlobalFxSlot(addr));
+    const auto& names = keyNames()[static_cast<std::size_t>(idx)];
+    for (int c = 0; c < kControls; ++c)
+        out[static_cast<std::size_t>(c)] = names[static_cast<std::size_t>(c)];
+    if (! open)
+        out[kControls - 1] = mixKey;
+}
+
+std::uint32_t PluginFx::chainChanges(const domain::ChainAddress& addr, int scene) const
+{
+    const int e = domain::toGlobalFxSlot(addr);
+    const auto l = liveEngineSlot(scene, e);
+    std::uint32_t h = 2166136261u;
+    h = mix(h, l.generation);
+    if (l.controls != nullptr)
+    {
+        h = mix(h, static_cast<std::uint64_t>(l.controls->pageIndex()));
+        h = mix(h, static_cast<std::uint64_t>(l.controls->pageCount()));
+        if (const auto* p = l.controls->page())
+            for (auto id : p->params)
+                h = mix(h, id);
+    }
+    h = mix(h, editorOfEngine(scene, e) ? 1u : 0u);
+    return h;
 }
 
 std::uint32_t PluginFx::changes(int slot) const
@@ -146,7 +254,7 @@ int PluginFx::formatControl(const void* ctx, float v, char* buf, int size) noexc
         return 0;
     buf[0] = '\0';
     const auto& k = *static_cast<const Key*>(ctx);
-    const auto l = k.owner->live(k.slot, k.owner->sh_.scene(), k.owner->sh_.track());
+    const auto l = k.owner->liveForKey(k.slot);
     const auto* p = l.controls != nullptr ? l.controls->paramFor(k.control, false) : nullptr;
     if (p == nullptr)
         return 0;
@@ -167,7 +275,7 @@ const gui::ColumnSpec* PluginFx::spec(std::string_view key) const
     int slot = 0, control = 0;
     if (! parse(key, slot, control))
         return nullptr;
-    const auto l = live(slot, sh_.scene(), sh_.track());
+    const auto l = liveForKey(slot);
     const auto* p = l.controls != nullptr ? l.controls->paramFor(control, false) : nullptr;
     if (p == nullptr)
         return nullptr; // an empty slot of the page: an empty column
@@ -259,17 +367,59 @@ const gui::popups::FxPluginSelectView* PluginFx::fillSelect()
     select_.plugins = choices_;
     select_.scanning = host->scanning();
     select_.folder = host->installFolder();
+    auto matchIndex = [&](const std::string& id) -> int {
+        for (std::size_t i = 0; i < owned_.size(); ++i)
+            if (owned_[i].id == id)
+                return static_cast<int>(i);
+        return -1;
+    };
     for (int s = 0; s < 4; ++s)
     {
         const auto& fx = domain::fxSlotOf(sh_.project(), s, sh_.scene(), sh_.track());
-        auto& cur = select_.current[static_cast<std::size_t>(s)];
-        cur = -1;
-        if (fx.type == model::EffectType::Plugin)
-            for (std::size_t i = 0; i < owned_.size(); ++i)
-                if (owned_[i].id == fx.plugin.id)
-                    cur = static_cast<int>(i);
+        select_.current[static_cast<std::size_t>(s)] =
+            fx.type == model::EffectType::Plugin ? matchIndex(fx.plugin.id) : -1;
+    }
+    constexpr domain::ChainAddress sendBAddr {domain::ChainTarget::Send, 1, 0};
+    const auto& sbfx = domain::chainSlotOf(sh_.project(), sh_.scene(), sendBAddr);
+    select_.sendBCurrent = sbfx.type == model::EffectType::Plugin ? matchIndex(sbfx.plugin.id) : -1;
+    select_.deviceCurrent = -1;
+    if (deviceContext_)
+    {
+        const auto ctx = deviceContext_();
+        if (ctx.valid)
+        {
+            const auto& dfx = domain::chainSlotOf(sh_.project(), ctx.scene, ctx.addr);
+            if (dfx.type == model::EffectType::Plugin)
+                select_.deviceCurrent = matchIndex(dfx.plugin.id);
+        }
     }
     return &select_;
+}
+
+bool PluginFx::chooseChain(int scene, const domain::ChainAddress& addr, int pluginIndex)
+{
+    if (pluginIndex >= static_cast<int>(owned_.size()))
+        return false;
+    const std::string id = pluginIndex < 0 ? std::string{} : owned_[static_cast<std::size_t>(pluginIndex)].id;
+    if (auto* host = sh_.ctx.plugins;
+        host != nullptr && domain::chainSlotOf(sh_.project(), scene, addr).plugin.id != id)
+        host->keepChainFxState(scene, addr);
+    std::string err;
+    bool ok = false;
+    if (pluginIndex < 0)
+        ok = domain::selectChainFxPlugin(sh_.bus(), scene, addr, {}, {}, {}, &err);
+    else
+    {
+        const auto& o = owned_[static_cast<std::size_t>(pluginIndex)];
+        ok = domain::selectChainFxPlugin(sh_.bus(), scene, addr, o.id, o.name, o.path, &err);
+    }
+    if (! ok && ! err.empty())
+    {
+        sh_.toast(err);
+        if (sh_.ctx.host != nullptr)
+            sh_.ctx.host->state().notice.set(err);
+    }
+    return ok;
 }
 
 bool PluginFx::choose(const gui::UiCommand& c)
@@ -305,16 +455,16 @@ bool PluginFx::choose(const gui::UiCommand& c)
 
 bool PluginFx::editorOpen() const
 {
-    if (editor_.scene < 0)
+    if (editor_.scene < 0 || editor_.engineSlot < 0)
         return false;
-    const auto l = live(editor_.slot, editor_.scene, editor_.track);
+    const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
     return l.screen != nullptr && l.generation == editor_.generation && l.screen->isOpen();
 }
 
 void PluginFx::closeEditor()
 {
     if (editorOpen())
-        live(editor_.slot, editor_.scene, editor_.track).screen->close();
+        liveEngineSlot(editor_.scene, editor_.engineSlot).screen->close();
     editor_ = {};
 }
 
@@ -330,6 +480,19 @@ gui::PresetSource* PluginFx::presets(int s)
     return p.get();
 }
 
+gui::PresetSource* PluginFx::devicePresets()
+{
+    auto* host = sh_.ctx.plugins;
+    if (host == nullptr || ! deviceContext_)
+        return nullptr;
+    if (devicePreset_ == nullptr)
+        devicePreset_ = std::make_unique<PresetSource>(host->presets(), [this, host]() -> std::unique_ptr<PresetSlot> {
+            const auto ctx = deviceContext_();
+            return ctx.valid ? host->presetChainFxSlot(ctx.scene, ctx.addr) : nullptr;
+        });
+    return devicePreset_.get();
+}
+
 const gui::screens::FxPluginView* PluginFx::fillView()
 {
     if (sh_.ctx.plugins == nullptr)
@@ -337,31 +500,29 @@ const gui::screens::FxPluginView* PluginFx::fillView()
     const int scene = sh_.scene(), track = sh_.track();
     for (int s = 0; s < 4; ++s) // PRESETS: each slot's source names the slot of the selection when it lists
         presets(s);
+    (void) devicePresets();
     std::uint32_t h = 2166136261u;
     view_.pixels = nullptr;
     view_.width = view_.height = view_.stride = 0;
     view_.serial = 0;
     view_.image = {};
-    for (int s = 0; s < 4; ++s)
-    {
-        auto& v = view_.slots[static_cast<std::size_t>(s)];
+    auto fillSlotView = [&](gui::screens::FxPluginSlotView& v, std::string& nameBuf, std::string& pageBuf,
+                            gui::PresetSource* presetSrc, const model::EffectSlot& fx, int sc, int engineSlot) {
         v = {};
-        v.presets.source = presets_[static_cast<std::size_t>(s)].get();
-        const auto& fx = domain::fxSlotOf(sh_.project(), s, scene, track);
+        v.presets.source = presetSrc;
         if (fx.type != model::EffectType::Plugin || fx.plugin.id.empty())
-            continue;
-        const auto l = live(s, scene, track);
-        auto& name = names_[static_cast<std::size_t>(s)];
-        name =
+            return;
+        const auto l = liveEngineSlot(sc, engineSlot);
+        nameBuf =
             l.instance != nullptr ? l.instance->info().name : (fx.plugin.name.empty() ? fx.plugin.id : fx.plugin.name);
-        v.name = name;
+        v.name = nameBuf;
         v.loaded = l.instance != nullptr;
         v.screen = l.screen != nullptr && l.screen->available();
-        v.editor = editorOf(s, scene, track);
+        v.editor = editorOfEngine(sc, engineSlot);
         if (l.controls != nullptr && l.controls->page() != nullptr)
         {
-            pages_[static_cast<std::size_t>(s)] = l.controls->page()->name;
-            v.page = pages_[static_cast<std::size_t>(s)];
+            pageBuf = l.controls->page()->name;
+            v.page = pageBuf;
             v.pageIndex = l.controls->pageIndex();
             v.pageCount = l.controls->pageCount();
         }
@@ -379,12 +540,35 @@ const gui::screens::FxPluginView* PluginFx::fillView()
             view_.image.serial = imageSerial_;
             view_.image.dirty = imageDirty_;
         }
-        h = mix(h, std::hash<std::string>{}(name));
+        h = mix(h, std::hash<std::string>{}(nameBuf));
         h = mix(h, static_cast<std::uint64_t>(v.loaded) | static_cast<std::uint64_t>(v.screen) << 1 |
                        static_cast<std::uint64_t>(v.editor) << 2);
-        h = mix(h, std::hash<std::string>{}(pages_[static_cast<std::size_t>(s)]));
+        h = mix(h, std::hash<std::string>{}(pageBuf));
         h = mix(h, static_cast<std::uint64_t>(v.pageIndex) << 16 | static_cast<std::uint64_t>(v.pageCount));
-        h = mix(h, changes(s));
+    };
+    for (int s = 0; s < 4; ++s)
+    {
+        const auto& fx = domain::fxSlotOf(sh_.project(), s, scene, track);
+        fillSlotView(view_.slots[static_cast<std::size_t>(s)], names_[static_cast<std::size_t>(s)],
+                     pages_[static_cast<std::size_t>(s)], presets_[static_cast<std::size_t>(s)].get(), fx, scene,
+                     domain::fxEngineSlot(s, track));
+        if (fx.type == model::EffectType::Plugin && ! fx.plugin.id.empty())
+            h = mix(h, changes(s));
+    }
+    view_.device = {};
+    if (deviceContext_)
+    {
+        const auto ctx = deviceContext_();
+        if (ctx.valid)
+        {
+            const auto& dfx = domain::chainSlotOf(sh_.project(), ctx.scene, ctx.addr);
+            fillSlotView(view_.device, deviceName_, devicePage_, devicePreset_.get(), dfx, ctx.scene,
+                         domain::toGlobalFxSlot(ctx.addr));
+            if (dfx.type == model::EffectType::Plugin && ! dfx.plugin.id.empty())
+                h = mix(h, chainChanges(ctx.addr, ctx.scene));
+            h = mix(h, static_cast<std::uint64_t>(domain::toGlobalFxSlot(ctx.addr)) << 8 |
+                           static_cast<std::uint64_t>(ctx.scene));
+        }
     }
     view_.changes = mix(h, static_cast<std::uint64_t>(scene << 4 | track));
     return &view_;
@@ -395,18 +579,45 @@ bool PluginFx::editor(const gui::UiCommand& c)
     const int slot = c.a & 3;
     int scene = 0, track = 0;
     sceneTrackOf(c.b, scene, track);
+    const int engineSlot = domain::fxEngineSlot(slot, track);
     if (c.c == 0)
     {
-        if (editorOf(slot, scene, track))
+        if (editorOfEngine(scene, engineSlot))
             closeEditor();
         return true;
     }
     closeEditor(); // one at a time
-    const auto l = live(slot, scene, track);
+    const auto l = liveEngineSlot(scene, engineSlot);
     if (l.screen == nullptr || ! l.screen->available() || ! l.screen->open())
         return false;
-    editor_ = {scene, track, slot, l.generation};
+    editor_ = {canonicalScene(scene, engineSlot), track, slot, engineSlot, l.generation};
     imageSerial_ += 2; // what shows next is drawn and uploaded whole
+    imageDirty_.clear();
+    return true;
+}
+
+bool PluginFx::deviceEditor(const gui::UiCommand& c)
+{
+    const int engineSlot = c.a;
+    if (engineSlot < 0 || engineSlot >= engine::fxbank::kFxSlots)
+        return false;
+    const int scene = (c.b >= 0 && c.b < base::kRacks) ? c.b : sh_.scene();
+    if (c.c == 0)
+    {
+        if (editorOfEngine(scene, engineSlot))
+            closeEditor();
+        return true;
+    }
+    closeEditor();
+    const auto l = liveEngineSlot(scene, engineSlot);
+    if (l.screen == nullptr || ! l.screen->available() || ! l.screen->open())
+        return false;
+    const auto addr = domain::fromGlobalFxSlot(engineSlot);
+    const int slotIdx = slotIndexFor(addr);
+    editor_ = {canonicalScene(scene, engineSlot),
+               addr.target == domain::ChainTarget::Track ? static_cast<int>(addr.busIndex) : sh_.track(),
+               slotIdx >= 0 ? slotIdx : 0, engineSlot, l.generation};
+    imageSerial_ += 2;
     imageDirty_.clear();
     return true;
 }
@@ -422,11 +633,24 @@ bool PluginFx::page(const gui::UiCommand& c)
     return l.controls->selectPage(((l.controls->pageIndex() + c.c) % n + n) % n);
 }
 
+bool PluginFx::devicePage(const gui::UiCommand& c)
+{
+    const int engineSlot = c.a;
+    if (engineSlot < 0 || engineSlot >= engine::fxbank::kFxSlots)
+        return false;
+    const int scene = (c.b >= 0 && c.b < base::kRacks) ? c.b : sh_.scene();
+    const auto l = liveEngineSlot(scene, engineSlot);
+    if (l.controls == nullptr || l.controls->pageCount() == 0)
+        return false;
+    const int n = l.controls->pageCount();
+    return l.controls->selectPage(((l.controls->pageIndex() + c.c) % n + n) % n);
+}
+
 bool PluginFx::touch(const gui::UiCommand& c)
 {
     if (! editorOpen())
         return false;
-    const auto l = live(editor_.slot, editor_.scene, editor_.track);
+    const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
     const bool used = l.screen->touch(c.a, c.b, c.c);
     l.controls->syncScreenBank(); // a /1 plug-in may name other knobs after an input
     return used;
@@ -436,7 +660,7 @@ bool PluginFx::selector(const gui::UiCommand& c)
 {
     if (! editorOpen())
         return false;
-    const auto l = live(editor_.slot, editor_.scene, editor_.track);
+    const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
     const bool used = c.a == 0 ? l.screen->selectorTurn(c.b) : l.screen->selectorPush();
     l.controls->syncScreenBank();
     return used;
@@ -444,13 +668,13 @@ bool PluginFx::selector(const gui::UiCommand& c)
 
 void PluginFx::frame(double now)
 {
-    if (editor_.scene < 0)
+    if (editor_.scene < 0 || editor_.engineSlot < 0)
         return;
     if (! editorOpen())
     {
         // A preset load put a new instance in the slot: its screen opens in the old one's place. Else the slot was
         // taken down (its scene left the window, unmounted): nothing to close.
-        const auto l = live(editor_.slot, editor_.scene, editor_.track);
+        const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
         if (l.screen == nullptr || l.generation == editor_.generation || ! l.screen->available() || ! l.screen->open())
         {
             editor_ = {};
@@ -464,16 +688,33 @@ void PluginFx::frame(double now)
     // to no track, editorOf()).
     const auto* host = sh_.ctx.host;
     const auto page = host != nullptr ? host->current().id : std::string_view{};
-    const bool fxPage = page == "track.fx1" || page == "track.fx2" || page == "mixer.busFx";
-    if ((host != nullptr && ! fxPage) || editor_.scene != sh_.scene() ||
-        (editor_.slot < 2 && editor_.track != sh_.track()))
+    const bool fxPage = page == "track.fx1" || page == "track.fx2" || page == "mixer.busFx" || page == "device.fx";
+    if (host != nullptr && ! fxPage)
+    {
+        closeEditor();
+        return;
+    }
+    if (page == "device.fx" && deviceContext_)
+    {
+        const auto ctx = deviceContext_();
+        const int curEngine = ctx.valid ? domain::toGlobalFxSlot(ctx.addr) : -1;
+        if (! ctx.valid || editor_.engineSlot != curEngine ||
+            editor_.scene != canonicalScene(ctx.scene, curEngine))
+        {
+            closeEditor();
+            return;
+        }
+    }
+    else if (editor_.scene != sh_.scene() ||
+             (editor_.engineSlot < domain::kRackChainBase &&
+              domain::fromGlobalFxSlot(editor_.engineSlot).busIndex != sh_.track()))
     {
         closeEditor();
         return;
     }
     if (sh_.screenBlank())
         return; // the screen saver: rendered when the screen wakes
-    const auto d = live(editor_.slot, editor_.scene, editor_.track).screen->frame(static_cast<std::uint32_t>(now));
+    const auto d = liveEngineSlot(editor_.scene, editor_.engineSlot).screen->frame(static_cast<std::uint32_t>(now));
     if (d.empty())
         return;
     imageDirty_.clear(); // what this render changed: the image's next serial uploads only these
@@ -489,7 +730,9 @@ void PluginFx::registerWith(UiRouter& r)
     r.addView("fx.plugin", [this] { return static_cast<const void*>(fillView()); });
     r.addCommand("fx.pluginSelect", [this](const gui::UiCommand& c) { return choose(c); });
     r.addCommand("fx.plugin.editor", [this](const gui::UiCommand& c) { return editor(c); });
+    r.addCommand("device.plugin.editor", [this](const gui::UiCommand& c) { return deviceEditor(c); });
     r.addCommand("fx.plugin.page", [this](const gui::UiCommand& c) { return page(c); });
+    r.addCommand("device.plugin.page", [this](const gui::UiCommand& c) { return devicePage(c); });
     r.addCommand("fx.plugin.touch", [this](const gui::UiCommand& c) { return touch(c); });
     r.addCommand("fx.plugin.selector", [this](const gui::UiCommand& c) { return selector(c); });
     r.addFrame([this](double now) { frame(now); });

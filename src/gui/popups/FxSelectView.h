@@ -49,6 +49,8 @@ struct FxPluginSelectView
 {
     std::span<const FxPluginChoice> plugins;
     std::array<int, 4> current{-1, -1, -1, -1}; // per FxSlot: the index of its plug-in in `plugins`, −1 = none listed
+    int deviceCurrent = -1;                     // active DeviceView slot's plug-in index
+    int sendBCurrent = -1;                      // Send B unit 0's plug-in index
     bool scanning = false;                      // the scan is still running: the list may grow
     std::string_view folder;                    // where to put .clap files
 };

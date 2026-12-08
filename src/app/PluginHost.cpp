@@ -317,6 +317,13 @@ void PluginHost::keepFxState(int scene, int slot, int track)
     keepActiveFxState(scene, domain::fxEngineSlot(slot, track));
 }
 
+void PluginHost::keepChainFxState(int scene, const domain::ChainAddress& addr)
+{
+    if (scene < 0 || scene >= base::kScenes || ! domain::isValidChainAddress(addr))
+        return;
+    keepActiveFxState(scene, domain::toGlobalFxSlot(addr));
+}
+
 void PluginHost::keepTrackState(int scene, int track)
 {
     if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks || ! tracks_.live(scene, track))
@@ -629,6 +636,17 @@ std::unique_ptr<PresetSlot> PluginHost::presetFxSlot(int scene, int slot, int tr
     if (scene < 0 || scene >= base::kScenes)
         return nullptr;
     const int e = domain::fxEngineSlot(slot, track);
+    const int sc = canonicalFxScene(scene, e);
+    if (! fx_.live(sc, e))
+        return nullptr;
+    return std::make_unique<FxSlot>(*this, sc, e);
+}
+
+std::unique_ptr<PresetSlot> PluginHost::presetChainFxSlot(int scene, const domain::ChainAddress& addr)
+{
+    if (scene < 0 || scene >= base::kScenes || ! domain::isValidChainAddress(addr))
+        return nullptr;
+    const int e = domain::toGlobalFxSlot(addr);
     const int sc = canonicalFxScene(scene, e);
     if (! fx_.live(sc, e))
         return nullptr;

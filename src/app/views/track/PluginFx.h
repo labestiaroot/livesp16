@@ -18,6 +18,7 @@
 #pragma once
 
 #include "app/PluginPresets.h"
+#include "domain/ModelSlots.h"
 
 #include "gui/core/ScreenHost.h"
 #include "gui/popups/FxSelectView.h"
@@ -25,6 +26,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -57,8 +59,23 @@ public:
     // or slots 1–6 while its EDITOR is open.
     void columns(int slot, std::string_view mixKey, std::array<std::string_view, 6>& out) const;
     std::uint32_t changes(int slot) const; // what columns() and the knobs' specs depend on (fx.slots' change hash)
+    // DeviceView / unified 174-slot chain support:
+    void chainColumns(const domain::ChainAddress& addr, int scene, std::string_view mixKey,
+                      std::array<std::string_view, 6>& out) const;
+    std::uint32_t chainChanges(const domain::ChainAddress& addr, int scene) const;
+    bool chooseChain(int scene, const domain::ChainAddress& addr, int pluginIndex);
     // The presets of PLUGIN slot `slot`'s plug-in (FxSlot order; null: no plug-in host).
     gui::PresetSource* presets(int slot);
+    gui::PresetSource* devicePresets();
+
+    struct DeviceContext
+    {
+        bool valid = false;
+        int scene = 0;
+        domain::ChainAddress addr {};
+    };
+    using DeviceContextFn = std::function<DeviceContext()>;
+    void setDeviceContext(DeviceContextFn fn) { deviceContext_ = std::move(fn); }
 
     // gui::ParamSource ("<slot>.plugin.c<n>")
     const gui::ColumnSpec* spec(std::string_view key) const override;
@@ -82,6 +99,9 @@ private:
         std::uint64_t generation = 0;
     };
     Live live(int slot, int scene, int track) const;
+    Live liveEngineSlot(int scene, int engineSlot) const;
+    Live liveForKey(int slotIndex) const;
+    static int slotIndexFor(const domain::ChainAddress& addr) noexcept;
     static bool parse(std::string_view key, int& slot, int& control) noexcept;
     static int formatControl(const void* ctx, float v, char* buf, int size) noexcept; // ctx = a Key
 
@@ -89,15 +109,19 @@ private:
     bool choose(const gui::UiCommand& c);
     const gui::screens::FxPluginView* fillView();
     bool editor(const gui::UiCommand& c);
+    bool deviceEditor(const gui::UiCommand& c);
     bool page(const gui::UiCommand& c);
+    bool devicePage(const gui::UiCommand& c);
     bool touch(const gui::UiCommand& c);
     bool selector(const gui::UiCommand& c);
     void frame(double nowMs);
     void closeEditor();
     bool editorOpen() const;
     bool editorOf(int slot, int scene, int track) const; // the open EDITOR is this slot's (a bus slot's: any track)
+    bool editorOfEngine(int scene, int engineSlot) const;
 
     Shared& sh_;
+    DeviceContextFn deviceContext_;
     mutable std::map<std::string, Key, std::less<>> keys_;
     // SELECT EFFECT PLUGIN
     struct Owned
@@ -111,14 +135,16 @@ private:
     // fx.plugin
     gui::screens::FxPluginView view_;
     std::array<std::string, 4> names_, pages_;
+    std::string deviceName_, devicePage_;
     std::array<std::unique_ptr<PresetSource>, 4> presets_; // per FxSlot, made with the host
+    std::unique_ptr<PresetSource> devicePreset_;
     // The open EDITOR's image: a serial of its own, and the rectangles its last render changed.
     std::uint64_t imageSerial_ = 0;
     std::vector<gui::ImageRect> imageDirty_;
     // The open EDITOR (scene −1 = none).
     struct Editor
     {
-        int scene = -1, track = 0, slot = 0;
+        int scene = -1, track = 0, slot = 0, engineSlot = -1;
         std::uint64_t generation = 0;
     };
     Editor editor_;

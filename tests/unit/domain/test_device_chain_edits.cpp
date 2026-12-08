@@ -292,3 +292,58 @@ TEST_CASE("P1-2 (WF-MR-12): Cross-rack transitive Sidechain cycle rejection & Se
         CHECK(err.empty());
     }
 }
+
+TEST_CASE("domain FxEdits: selectChainFxPlugin across Track/Rack/Send/Master, 64-chain cap & undo/redo",
+          "[domain][fx][plugin][bug-11]")
+{
+    edit::CommandBus bus;
+
+    const std::array<ChainAddress, 4> targets = {
+        ChainAddress{ChainTarget::Track, 3, 2},
+        ChainAddress{ChainTarget::Rack, 1, 1},
+        ChainAddress{ChainTarget::Send, 1, 0},
+        ChainAddress{ChainTarget::Master, 0, 1},
+    };
+
+    for (const auto& addr : targets)
+    {
+        const int scene = addr.target == ChainTarget::Rack ? static_cast<int>(addr.busIndex) : 0;
+        std::string err;
+        REQUIRE(domain::selectChainFxPlugin(bus, scene, addr, "test.stereo", "Stereo gain", "/tmp/fx.clap", &err));
+        CHECK(err.empty());
+        const auto& slot = domain::chainSlotOf(bus.project(), scene, addr);
+        CHECK(slot.type == model::EffectType::Plugin);
+        CHECK(slot.plugin.id == "test.stereo");
+        CHECK(slot.plugin.name == "Stereo gain");
+        CHECK(slot.plugin.path == "/tmp/fx.clap");
+
+        // Same plugin id is a clean no-op.
+        CHECK_FALSE(domain::selectChainFxPlugin(bus, scene, addr, "test.stereo", "Stereo gain", "/tmp/fx.clap", &err));
+
+        // Empty id clears to Off, and undo restores the plugin slot.
+        REQUIRE(domain::selectChainFxPlugin(bus, scene, addr, "", "", "", &err));
+        CHECK(domain::chainSlotOf(bus.project(), scene, addr).type == model::EffectType::Off);
+        REQUIRE(bus.undo());
+        CHECK(domain::chainSlotOf(bus.project(), scene, addr).type == model::EffectType::Plugin);
+        CHECK(domain::chainSlotOf(bus.project(), scene, addr).plugin.id == "test.stereo");
+    }
+
+    // Invalid scene or chain address is rejected cleanly without mutating the project.
+    const auto snap = std::make_unique<model::Project>(bus.project());
+    CHECK_FALSE(domain::selectChainFxPlugin(bus, -1, {ChainTarget::Track, 0, 0}, "test.mono", "Mono", "/tmp/m.clap"));
+    CHECK_FALSE(domain::selectChainFxPlugin(bus, base::kScenes, {ChainTarget::Track, 0, 0}, "test.mono", "Mono", "/tmp/m.clap"));
+    CHECK_FALSE(domain::selectChainFxPlugin(bus, 0, {ChainTarget::Track, 0, base::kTrackChainMax}, "test.mono", "Mono",
+                                            "/tmp/m.clap"));
+    CHECK(bus.project() == *snap);
+
+    // 64-track FX chain cap enforcement on selectChainFxPlugin.
+    edit::CommandBus capBus;
+    for (int r = 0; r < 4; ++r)
+        for (int t = 0; t < base::kTracks; ++t)
+            REQUIRE(domain::selectChainFxPlugin(capBus, r, {ChainTarget::Track, static_cast<std::uint8_t>(t), 0},
+                                                "test.stereo", "Stereo", "/tmp/fx.clap"));
+    std::string capErr;
+    CHECK_FALSE(domain::selectChainFxPlugin(capBus, 4, {ChainTarget::Track, 0, 0}, "test.stereo", "Stereo",
+                                            "/tmp/fx.clap", &capErr));
+    CHECK_FALSE(capErr.empty());
+}

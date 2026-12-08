@@ -39,6 +39,7 @@ struct FxPluginSlotView
 struct FxPluginView
 {
     std::array<FxPluginSlotView, 4> slots{}; // by FxSlot
+    FxPluginSlotView device{};               // active DeviceView slot (when device.fx is active)
     std::uint32_t changes = 0;               // bumps when a name, page or the loaded state changes (the panel rebinds)
     // The open EDITOR's screen (null = none open, or not rendered yet): ARGB pixels, `stride` pixels per row.
     const std::uint32_t* pixels = nullptr;

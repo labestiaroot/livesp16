@@ -31,6 +31,8 @@ float poleDb(int type, float r, float q) noexcept
         h = 1 / den; // low-pass
     else if (type == 1)
         h = r * r / den; // high-pass
+    else if (type == 4)
+        h = std::abs(a) / den; // notch
     else
         h = b / den; // band-pass
     return 20 * std::log10(std::max(h, 1e-5f));
@@ -79,12 +81,15 @@ public:
 
     bool setModel(const VisualModel& m) override
     {
-        bool changed = ! built_;
+        bool changed = ! built_ || m.hasBand3 != model_.hasBand3 || m.eqLowCutSlope != model_.eqLowCutSlope;
         for (int b = 0; b < 2; ++b)
         {
             const auto &n = m.band[static_cast<std::size_t>(b)], &o = model_.band[static_cast<std::size_t>(b)];
             changed |= n.type != o.type || n.freqHz != o.freqHz || n.gainDb != o.gainDb || n.q != o.q;
         }
+        if (m.hasBand3)
+            changed |= m.band3.type != model_.band3.type || m.band3.freqHz != model_.band3.freqHz ||
+                       m.band3.gainDb != model_.band3.gainDb || m.band3.q != model_.band3.q;
         model_ = m;
         if (! changed)
             return false;
@@ -92,7 +97,11 @@ public:
         for (int i = 0; i < kPoints; ++i)
         {
             const float f = frequencyAt(i);
-            const float db = eqBandDb(model_.band[0], f) + eqBandDb(model_.band[1], f);
+            float db = eqBandDb(model_.band[0], f) + eqBandDb(model_.band[1], f);
+            if (model_.hasBand3)
+                db += eqBandDb(model_.band3, f);
+            if (model_.eqLowCutSlope > 0)
+                db += static_cast<float>(model_.eqLowCutSlope) * poleDb(1, f / 80.0f, 0.7071f);
             xs_[static_cast<std::size_t>(i)] = logX(f, x0(), x1());
             ys_[static_cast<std::size_t>(i)] = zeroY() - clampDb(db) * 3.2f;
         }
@@ -128,10 +137,11 @@ public:
         hline(dl, x0(), x1(), zeroY(), p.borderStrong);
         dl.text(x0() - 4, zeroY(), Align::Right, TextStyleId::Caption, p.text3, "0");
         curve_.emit(dl, ink(model_, p), ink(model_, p, 0.12f));
-        static constexpr std::string_view numbers[] = {"1", "2"};
-        for (int b = 0; b < 2; ++b)
+        static constexpr std::string_view numbers[] = {"1", "2", "3"};
+        const int nBands = model_.hasBand3 ? 3 : 2;
+        for (int b = 0; b < nBands; ++b)
         {
-            const auto& band = model_.band[static_cast<std::size_t>(b)];
+            const auto& band = b < 2 ? model_.band[static_cast<std::size_t>(b)] : model_.band3;
             const float hx = logX(band.freqHz, x0(), x1()), hy = zeroY() - clampDb(band.gainDb * 0.5f) * 3.2f;
             dl.fill({hx - 12, hy - 12, 24, 24}, theme::withOpacity(p.surface3, model_.opacity), 12);
             dl.stroke({hx - 12, hy - 12, 24, 24}, ink(model_, p), 2, 12);
@@ -166,7 +176,7 @@ public:
         {
             const float f = frequencyAt(i);
             float db = 0;
-            if (model_.filterType < 3)
+            if (model_.filterType != 3)
             {
                 db = poleDb(model_.filterType, f / fc, model_.resonance);
                 if (model_.slopeDb >= 24)
@@ -185,7 +195,7 @@ public:
         zoneBox(dl, p, zone_);
         freqGrid(dl, p, x0(), x1(), zone_.y, zone_.bottom());
         curve_.emit(dl, ink(model_, p), ink(model_, p, 0.12f));
-        if (model_.filterType < 3)
+        if (model_.filterType != 3)
             vline(dl, logX(model_.cutoffHz, x0(), x1()), zone_.y + 8, zone_.bottom() - 8,
                   theme::withOpacity(p.text2, model_.opacity));
     }
