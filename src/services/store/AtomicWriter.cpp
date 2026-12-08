@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <random>
 #include <set>
 #include <system_error>
@@ -327,21 +328,32 @@ Result<void> AtomicWriter::carryOver(const Path& from, const std::function<bool(
         const auto rel = it->path().lexically_relative(from);
         if (skip && skip(rel))
             continue;
-        const auto dst = stagingFile(rel);
-        if (present(dst))
+        if (present(staging_ / rel))
             continue; // the caller wrote a newer version
-        std::error_code linkError;
-        fs::create_hard_link(it->path(), dst, linkError);
-        if (linkError)
-        {
-            std::error_code copyError;
-            fs::copy_file(it->path(), dst, copyError);
-            if (copyError)
-                return failure("copy " + str(it->path()) + " to", dst, copyError.message());
-        }
+        if (auto r = linkIn(rel, it->path()); ! r)
+            return r;
     }
     if (ec)
         return failure("read", from, ec.message());
+    return {};
+}
+
+Result<void> AtomicWriter::linkIn(const Path& relativePath, const Path& source)
+{
+    if (! initError_.empty())
+        return Result<void>::failure("Could not save: " + initError_);
+    if (relativePath.is_absolute() || relativePath.lexically_normal().string().starts_with(".."))
+        return Result<void>::failure("Could not save: " + relativePath.string() + " is outside the bundle");
+    const auto dst = stagingFile(relativePath);
+    std::error_code linkError;
+    fs::create_hard_link(source, dst, linkError);
+    if (linkError)
+    {
+        std::error_code copyError;
+        fs::copy_file(source, dst, fs::copy_options::overwrite_existing, copyError);
+        if (copyError)
+            return failure("copy " + str(source) + " to", dst, copyError.message());
+    }
     return {};
 }
 
@@ -402,11 +414,13 @@ Result<void> AtomicWriter::commit()
 
     // Runs the fault hook of one step: true = stop now (the result is in `out`).
     Result<void> out;
+    std::optional<Step> syncFault; // Fault::SyncFail: the folder sync after this step fails
     const auto injected = [&](Step step, const Path& from, const Path& to) -> bool
     {
         switch (fault(step))
         {
             case Fault::None: return false;
+            case Fault::SyncFail: syncFault = step; return false;
             case Fault::Torn:
                 if (isFolder(from))
                 {
@@ -432,6 +446,15 @@ Result<void> AtomicWriter::commit()
         fs::remove(journalOf(bundle_), ec);
         syncFolderBestEffort(parent);
     };
+    // The sync that makes a rename durable; a failure there fails the save.
+    const auto syncParent = [&](Step step) -> Result<void>
+    {
+        if (syncFault == step)
+            return failure("sync", parent, "Input/output error (simulated)");
+        if (auto r = base::os::syncDirectory(str(parent)); ! r)
+            return failure("sync", r.error());
+        return {};
+    };
 
     // 1. seal
     if (auto r = writeJournal(Step::Seal); ! r)
@@ -442,8 +465,8 @@ Result<void> AtomicWriter::commit()
         return crashed_ ? out : (cleanup(), out);
     if (const auto e = renamePath(staging_, sealed); ! e.empty())
         return cleanup(), failure("rename", staging_, e);
-    if (auto r = base::os::syncDirectory(str(parent)); ! r)
-        return cleanup(), failure("flush", r.error());
+    if (auto r = syncParent(Step::Seal); ! r)
+        return cleanup(), r;
 
     // 2. move the old bundle aside
     const bool hadOld = present(bundle_);
@@ -455,12 +478,6 @@ Result<void> AtomicWriter::commit()
             return crashed_ ? out : (cleanup(), out);
         if (const auto e = renamePath(bundle_, backup); ! e.empty())
             return cleanup(), failure("move aside", bundle_, e);
-        if (auto r = base::os::syncDirectory(str(parent)); ! r)
-        {
-            if (present(backup) && ! present(bundle_))
-                renamePath(backup, bundle_);
-            return cleanup(), failure("flush", r.error());
-        }
     }
 
     // 3. install
@@ -470,6 +487,9 @@ Result<void> AtomicWriter::commit()
             renamePath(backup, bundle_);
         cleanup();
     };
+    if (hadOld)
+        if (auto r = syncParent(Step::MoveOld); ! r)
+            return undoMove(), r;
     if (auto r = writeJournal(Step::Install); ! r)
         return undoMove(), r;
     if (injected(Step::Install, sealed, bundle_))
@@ -477,8 +497,9 @@ Result<void> AtomicWriter::commit()
     if (const auto e = renamePath(sealed, bundle_); ! e.empty())
         return undoMove(), failure("install", sealed, e);
     done_ = true; // the new bundle is in place: from here on nothing is undone
-    if (auto r = base::os::syncDirectory(str(parent)); ! r)
-        return failure("flush", r.error());
+    // Not known to be on the medium: reported, and B.bak plus the journal stay for the next recovery.
+    if (auto r = syncParent(Step::Install); ! r)
+        return r;
 
     // 4. clean
     if (hadOld)

@@ -24,6 +24,8 @@ Result<void> syncDirectory(const std::string& path);
 Result<void> replaceFile(const std::string& from, const std::string& to);
 // Bytes available to us on the file system holding `path`.
 Result<std::uint64_t> freeBytes(const std::string& path);
+// The volume holding `path` (same value for two paths on the same device: stat::st_dev).
+Result<std::uint64_t> volumeId(const std::string& path);
 // Flushes a stdio stream and makes its data durable (the log file).
 bool syncStdioFile(std::FILE* f) noexcept;
 // The file-system type holding `path` ("vfat", "ext4", "tmpfs", …), from the mount table.
@@ -68,5 +70,31 @@ public:
 private:
     void* data_ = nullptr;
     std::size_t size_ = 0;
+};
+
+// A read-only file for positional reads (samples, probes): opened with O_NOATIME when permitted (no access-time
+// writes to a FAT stick), optional POSIX_FADV_SEQUENTIAL hint, thread-safe positional pread, and POSIX_FADV_DONTNEED
+// on releaseCache() and close so large audio files do not pollute the page cache on 1 GiB hardware.
+class InputFile
+{
+public:
+    InputFile() noexcept = default;
+    ~InputFile();
+    InputFile(const InputFile&) = delete;
+    InputFile& operator= (const InputFile&) = delete;
+    InputFile(InputFile&& o) noexcept;
+    InputFile& operator= (InputFile&& o) noexcept;
+
+    static Result<InputFile> open(const std::string& path, bool sequential = true);
+    std::int64_t size() const noexcept { return size_; }
+    std::size_t read(std::int64_t offset, void* dst, std::size_t n) const noexcept;
+    void releaseCache() const noexcept;
+    bool valid() const noexcept { return fd_ >= 0; }
+
+private:
+    void close() noexcept;
+
+    int fd_ = -1;
+    std::int64_t size_ = 0;
 };
 } // namespace base::os

@@ -62,6 +62,8 @@ public:
     std::uint64_t state() const noexcept { return state_; }
     void checkpoint() noexcept; // on save: the current state is clean; seals the top entry
     void markClean() noexcept { clean_ = state_; }
+    // A save that wrote state id `state` finished (a background save: edits may have come since).
+    void markCleanAt(std::uint64_t state) noexcept { clean_ = state; }
     bool dirty() const noexcept { return state_ != clean_; }
     void seal() noexcept; // the top entry no longer coalesces with the next edit
 

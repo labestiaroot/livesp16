@@ -155,3 +155,34 @@ TEST_CASE("lib.fileops: rename keeps names FAT-safe and refuses a clash; trash a
     CHECK(folder2->filename() == "New Folder 2");
     CHECK_FALSE(f.ops.newFolder(f.tmp.dir() / "nowhere", "x"));
 }
+
+TEST_CASE("lib.fileops: a failed folder sync fails copy and keeps the source intact on cross-volume move",
+          "[library][fileops][d1.5]")
+{
+    Fixture f;
+    put(f.a / "precious.wav", "RIFF precious");
+    const auto movedAside = f.tmp.dir() / "b-moved-aside";
+    bool fsyncDirReached = false;
+    bool deleteSourceReached = false;
+    f.ops.setObserver(
+        [&](std::string_view step, const fs::path&)
+        {
+            if (step == "rename")
+            {
+                // Make target.parent_path() vanish right before syncDirectory() runs so syncDirectory returns ENOENT.
+                std::error_code ec;
+                fs::rename(f.b, movedAside, ec);
+            }
+            else if (step == "fsync-dir")
+                fsyncDirReached = true;
+            else if (step == "delete-source")
+                deleteSourceReached = true;
+        });
+    f.ops.setForceCrossVolume(true);
+    const auto r = f.ops.move(f.a / "precious.wav", f.b);
+    REQUIRE_FALSE(r.ok());
+    CHECK_FALSE(fsyncDirReached);
+    CHECK_FALSE(deleteSourceReached);
+    CHECK(fs::is_regular_file(f.a / "precious.wav")); // source MUST survive when syncDirectory fails
+    CHECK(get(f.a / "precious.wav") == "RIFF precious");
+}

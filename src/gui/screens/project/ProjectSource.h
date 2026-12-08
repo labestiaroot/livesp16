@@ -51,6 +51,19 @@ public:
     virtual bool dirty() const = 0;                     // unsaved changes
     virtual bool hasFile() const = 0;                   // saved at least once (else SAVE asks for a name)
     virtual bool exists(std::string_view name) = 0;
+    // exists() where a save to `target` writes (SAVE TO USB: the stick's projects folder).
+    virtual bool existsAt(SaveTarget target, std::string_view name)
+    {
+        return target != SaveTarget::SaveTo && exists(name);
+    }
+    // SAVE TO USB's places (the USB sticks it can save to), by name; empty: none, `why` says why. The screen asks which
+    // one when there are several (chooseUsbTarget, by index), and save(SaveTo) writes to the one chosen.
+    virtual std::vector<std::string> usbTargets(std::string& why)
+    {
+        why = "No USB stick: insert one to save to it";
+        return {};
+    }
+    virtual void chooseUsbTarget(int index) { (void) index; }
     // PRJ-004 (UTF-8 in): empty = valid, else the reason in UI wording.
     virtual std::string validateName(std::string_view utf8) const = 0;
     virtual void create(const std::string& name, std::function<void(bool ok, std::string error)> done) = 0;

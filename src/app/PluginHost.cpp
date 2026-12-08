@@ -1,17 +1,22 @@
 #include "app/PluginHost.h"
 
+#include "app/Document.h"
 #include "app/Telemetry.h"
 #include "base/Log.h"
 #include "base/Sha256.h"
+#include "base/os/Paths.h"
+#include "base/os/Process.h"
 #include "domain/FxEdits.h"
 #include "domain/PluginState.h"
 #include "edit/CommandBus.h"
+#include "model/PluginStates.h"
 #include "model/Project.h"
 #include "plugin/clap/StateFiles.h"
 #include "plugin/host/PluginRef.h"
 
 #include <map>
 #include <optional>
+#include <set>
 
 namespace app
 {
@@ -52,6 +57,10 @@ PluginHost::PluginHost(plugin::clap::DsoRegistry& registry, engine::bridge::Engi
       project_(bus.generation())
 {
     fx_.setGlobalSlotsShared(true);
+    if (opt_.sessionFolder.empty()) // tools and tests without one: a folder of this process in the temp directory
+        opt_.sessionFolder = (std::filesystem::path(base::os::tempDirectory()) /
+                              ("livesp16-plugin-session-" + std::to_string(base::os::processId())))
+                                 .string();
 }
 
 bool PluginHost::canMountPlugin()
@@ -91,10 +100,76 @@ PluginHost::~PluginHost()
         worker_.join();
 }
 
-std::filesystem::path PluginHost::storeDir() const
+std::filesystem::path PluginHost::bundleStore() const
 {
     const auto b = bundle_ ? bundle_() : std::filesystem::path{};
     return b.empty() ? b : b / "plugins";
+}
+
+plugin::clap::StateStore PluginHost::store() const
+{
+    std::vector<std::string> below;
+    if (const auto b = bundleStore(); ! b.empty())
+        below.push_back(b.string()); // a state the session does not have yet (it adopts them at the next frame)
+    return plugin::clap::StateStore(opt_.sessionFolder, std::move(below));
+}
+
+void PluginHost::adoptSession()
+{
+    std::set<std::string> named;
+    model::forEachPluginState(bus_.project(), [&named](const std::string& id) { named.insert(id); });
+    const plugin::clap::StateStore session(opt_.sessionFolder);
+    std::error_code ec;
+    for (const auto& id : session.ids()) // the project before's (its unsaved states went with it)
+        if (! named.contains(id))
+            std::filesystem::remove(session.pathOf(id), ec);
+    const auto all = store();
+    for (const auto& id : named)
+    {
+        if (std::filesystem::exists(session.pathOf(id), ec))
+            continue;
+        auto bytes = all.get(id);
+        if (! bytes) // nowhere, or damaged: a slot naming it mounts with its defaults either way
+        {
+            APP_LOG_WARN("plugin", "state %s: %s", id.c_str(), bytes.error().message.c_str());
+            continue;
+        }
+        if (auto put = session.put(bytes.value()); ! put)
+            APP_LOG_WARN("plugin", "state %s into the session: %s", id.c_str(), put.error().message.c_str());
+    }
+}
+
+services::store::Folder PluginHost::companions(const model::Project& project) const
+{
+    services::store::Folder out {"plugins", {}};
+    const auto all = store();
+    std::set<std::string> seen;
+    model::forEachPluginState(project,
+                              [&](const std::string& id)
+                              {
+                                  if (! seen.insert(id).second)
+                                      return;
+                                  const auto file = plugin::clap::StateStore::fileNameOf(id);
+                                  if (file.empty())
+                                      return;
+                                  if (auto path = all.locate(id); ! path.empty())
+                                      out.files.emplace_back(file, std::move(path));
+                                  else
+                                      APP_LOG_WARN("plugin", "state %s is nowhere: not saved (defaults)", id.c_str());
+                              });
+    return out;
+}
+
+void PluginHost::attach(Document& document)
+{
+    document.setBeforeSave([this](const std::filesystem::path& bundle) { return saveFor(bundle); });
+    document.setCompanions([this](const model::Project& project) { return companions(project); });
+}
+
+void PluginHost::detach(Document& document)
+{
+    document.setBeforeSave({});
+    document.setCompanions({});
 }
 
 void PluginHost::startScan()
@@ -152,8 +227,7 @@ void PluginHost::rescan()
 void PluginHost::reconcile()
 {
     const auto& project = bus_.project();
-    const auto dir = storeDir();
-    const plugin::clap::StateStore store(dir.string());
+    const auto store = this->store();
     for (int s = 0; s < base::kScenes; ++s)
         for (int t = 0; t < base::kTracks; ++t)
         {
@@ -202,17 +276,7 @@ void PluginHost::reconcile()
             ref.stateFile = track.plugin.state;
             ref.presetRef = track.plugin.preset;
             ref.bypass = track.plugin.bypass;
-            const std::vector<std::byte>* held = nullptr;
-            if (const auto h = held_.find(track.plugin.state); h != held_.end())
-            {
-                std::error_code ec;
-                if (! dir.empty())
-                    std::filesystem::create_directories(dir, ec);
-                if (! dir.empty() && store.put(h->second))
-                    held_.erase(h); // there is a store now
-                else
-                    held = &h->second;
-            }
+            const auto* held = heldFor(track.plugin.state, store);
             auto r = tracks_.mount(s, t, ref, *scanner_, store, held);
             m = {track.plugin.id, track.plugin.state, ! r, scanGeneration_, track.plugin.bypass, track.plugin.preset};
             if (! r)
@@ -393,13 +457,9 @@ const std::vector<std::byte>* PluginHost::heldFor(const std::string& stateId, co
     const auto h = held_.find(stateId);
     if (h == held_.end())
         return nullptr;
-    const auto dir = storeDir();
-    std::error_code ec;
-    if (! dir.empty())
-        std::filesystem::create_directories(dir, ec);
-    if (! dir.empty() && store.put(h->second))
+    if (store.put(h->second))
     {
-        held_.erase(h); // there is a store now
+        held_.erase(h); // the store takes it now
         return nullptr;
     }
     return &h->second;
@@ -430,21 +490,17 @@ void PluginHost::recordFxStates()
 
 int PluginHost::save(bool settle)
 {
-    const auto written = saveInto(storeDir(), settle);
+    const auto written = saveInto(settle);
     return written ? written.value() : 0; // (logged; the next autosave tries again)
 }
 
-base::Result<int> PluginHost::saveInto(const std::filesystem::path& dir, bool settle)
+base::Result<int> PluginHost::saveInto(bool settle)
 {
     if (! sameProject())
         return 0; // OPEN / CREATE NEW since the last frame: the slots hold the project before's states, not this one's
-    if (dir.empty())
-        return 0; // no bundle yet: the states stay in memory
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    const plugin::clap::StateStore store(dir.string());
+    const auto store = this->store();
     std::optional<base::Error> failed;              // the first state that could not be written
-    for (auto h = held_.begin(); h != held_.end();) // the states preset loads named before there was a store
+    for (auto h = held_.begin(); h != held_.end();) // the states the store could not take when they were named
     {
         auto put = store.put(h->second);
         if (! put && ! failed)
@@ -489,35 +545,9 @@ base::Result<int> PluginHost::saveInto(const std::filesystem::path& dir, bool se
 
 base::Result<void> PluginHost::saveFor(const std::filesystem::path& bundle)
 {
-    const auto current = storeDir();
-    const auto target = bundle.empty() ? current : bundle / "plugins";
-    if (auto written = saveInto(current.empty() ? target : current, true); ! written)
+    (void) bundle; // the save takes the states the project names from the session (companions())
+    if (auto written = saveInto(true); ! written)
         return written.error();
-    if (current.empty() || target.empty() || target == current)
-        return {};
-    // Another bundle: every state of the open one's store comes along (content-addressed: each once). Not only the
-    // ones the project names now: its undo history names others (a preset load's state from before, the plug-in a
-    // SELECT PLUGIN replaced), and a track or FX slot keeps its plug-in under another type.
-    std::error_code ec;
-    std::filesystem::create_directories(target, ec);
-    const plugin::clap::StateStore from(current.string()), to(target.string());
-    for (const auto& id : from.ids())
-    {
-        if (std::filesystem::exists(to.pathOf(id), ec))
-            continue;
-        auto bytes = from.get(id);
-        if (! bytes) // damaged in the open store already: a slot naming it mounts with its defaults either way
-        {
-            APP_LOG_WARN("plugin", "state %s not taken along: %s", id.c_str(), bytes.error().message.c_str());
-            continue;
-        }
-        if (auto put = to.put(bytes.value()); ! put)
-        {
-            lastError_ = put.error().message;
-            APP_LOG_WARN("plugin", "state %s into %s: %s", id.c_str(), target.string().c_str(), lastError_.c_str());
-            return put.error();
-        }
-    }
     return {};
 }
 
@@ -699,15 +729,10 @@ std::string PluginHost::keep(const std::vector<std::byte>& state)
     if (state.empty())
         return {};
     const std::string id = base::Sha256::contentId(state);
-    if (const auto dir = storeDir(); ! dir.empty())
-    {
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        auto put = plugin::clap::StateStore(dir.string()).put(state);
-        if (put)
-            return id;
-        APP_LOG_WARN("plugin", "preset state: %s (kept in memory)", put.error().message.c_str());
-    }
+    auto put = store().put(state);
+    if (put)
+        return id;
+    APP_LOG_WARN("plugin", "preset state: %s (kept in memory)", put.error().message.c_str());
     held_.emplace(id, state);
     return id;
 }
@@ -811,13 +836,11 @@ domain::render::Plugins PluginHost::forRender(model::Project& copy)
             return any->path;
         return base::Result<std::string>::failure("The plug-ins are not scanned yet", ref.pluginId);
     };
-    out.state = [bytes, dir = storeDir()](const std::string& id) -> base::Result<std::vector<std::byte>>
+    out.state = [bytes, store = store()](const std::string& id) -> base::Result<std::vector<std::byte>>
     {
         if (const auto it = bytes->find(id); it != bytes->end())
             return it->second;
-        if (dir.empty())
-            return base::Result<std::vector<std::byte>>::failure("The plug-in state is missing", id);
-        return plugin::clap::StateStore(dir.string()).get(id);
+        return store.get(id);
     };
     return out;
 }
@@ -844,6 +867,12 @@ void PluginHost::frame(std::uint32_t nowMs, int currentScene, int queuedScene)
                 }
         }
         project_ = bus_.generation();
+        adopted_ = false;
+    }
+    if (! adopted_) // the first frame, and after OPEN / CREATE NEW
+    {
+        adoptSession();
+        adopted_ = true;
     }
     adoptScan();
     tracks_.setScenes(currentScene, queuedScene);

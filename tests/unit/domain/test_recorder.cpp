@@ -281,3 +281,35 @@ TEST_CASE("a SLICE hit persists LockSlot::Slice onto the recorded step cell (onE
         CHECK_FALSE(r.rec.passOpen());
     }
 }
+
+TEST_CASE("a pitched hit on a PLUGIN track records its semitones into LockSlot::Pitch with base 0",
+          "[domain][recorder][plugin][d1.8]")
+{
+    edit::CommandBus bus;
+    domain::Recorder rec(bus);
+    const auto scope = base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {4});
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType, scope,
+                                                 static_cast<double>(model::TrackType::Plugin)));
+    // Set PlaybackPitch non-zero to verify PLUGIN tracks ignore sample PlaybackPitch and use base = 0.0.
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackPitch, scope, 5.0));
+
+    auto e = hit(4, 3, 112);
+    e.pitched = true;
+    e.semitones = 7;
+    REQUIRE(rec.onEvent(e, 0, 0));
+    CHECK(cell(bus, 0, 0, 4, 3).trig == model::Trig::Full);
+    CHECK(cell(bus, 0, 0, 4, 3).velocity == 112);
+    const auto* lock = bus.project().scenes[0].patterns[0].lock(3, 4, model::LockSlot::Pitch);
+    REQUIRE(lock != nullptr);
+    CHECK(lock->value == Catch::Approx(7.0));
+    CHECK(bus.project().scenes[0].patterns[0].lock(3, 4, model::LockSlot::MidiNote) == nullptr);
+
+    // Negative semitone hit also records verbatim into LockSlot::Pitch.
+    auto eNeg = hit(4, 7, 96);
+    eNeg.pitched = true;
+    eNeg.semitones = -4;
+    REQUIRE(rec.onEvent(eNeg, 0, 0));
+    const auto* lockNeg = bus.project().scenes[0].patterns[0].lock(7, 4, model::LockSlot::Pitch);
+    REQUIRE(lockNeg != nullptr);
+    CHECK(lockNeg->value == Catch::Approx(-4.0));
+}

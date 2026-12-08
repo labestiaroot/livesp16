@@ -467,13 +467,20 @@ Result<void> saveBundle(const model::Project& project, const fs::path& bundle, c
             if (! rewritten && fs::exists(bundle / e.file, existEc) && ! existEc)
                 entries.push_back(e); // unchanged, or a newer build's chunk: kept as it is
         }
-    // Everything else in the bundle (samples/, plugins/, source/, the unchanged chunks) is carried over.
+    for (const auto& folder : options.folders)
+        for (const auto& [file, source] : folder.files)
+            if (auto r = writer.linkIn(fs::path(folder.name) / file, source); ! r)
+                return r;
+    // Everything else in the bundle (samples/, source/, the unchanged chunks) is carried over.
     if (auto r = writer.carryOver(bundle,
                                   [&](const fs::path& rel)
                                   {
                                       const auto name = rel.generic_string();
                                       if (name == kManifest)
                                           return true;
+                                      for (const auto& folder : options.folders) // rebuilt above
+                                          if (! rel.empty() && *rel.begin() == folder.name)
+                                              return true;
                                       for (const auto& extra : options.extraFiles)
                                           if (extra.first == name)
                                               return true;

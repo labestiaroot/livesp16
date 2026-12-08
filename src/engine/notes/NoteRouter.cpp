@@ -3,6 +3,8 @@
 #include "engine/mix/Mixer.h"
 #include "engine/voice/SlicePadLocks.h"
 
+#include <cmath>
+
 namespace engine::notes
 {
 namespace
@@ -25,6 +27,8 @@ void NoteRouter::prepare()
 {
     heldPads_.fill(HeldPad {});
     heldMidi_.fill(HeldMidi {});
+    stepNotes_.fill(StepNote {});
+    nextStepNote_ = 0;
     for (auto& row : latch_)
         row.fill(kNoNote);
     for (auto& row : hits_)
@@ -386,6 +390,15 @@ void NoteRouter::trackSilent(int rack, int track) noexcept
     latch_[static_cast<std::size_t>(rack & kRackMask)][static_cast<std::size_t>(track & kTrackMask)] = kNoNote;
 }
 
+void NoteRouter::clearStepNotes(int rack, int track) noexcept
+{
+    const auto r = static_cast<std::uint8_t>(rack & kRackMask);
+    const auto t = static_cast<std::uint8_t>(track & kTrackMask);
+    for (auto& n : stepNotes_)
+        if (n.noteId != kNoNote && n.rack == r && n.track == t)
+            n = StepNote {};
+}
+
 bool NoteRouter::muted(int rack, int track) const noexcept
 {
     const int r = rack & kRackMask;
@@ -470,8 +483,20 @@ void NoteRouter::process() noexcept
         if (hit)
         {
             ++hits_[ri][ti]; // the pad-flash feed (wraps)
+            // A plug-in track's step plays its PITCH lock as semitones on the note (a sample voice reads the lock
+            // itself; a plug-in only gets a key). Fractions round to the nearest semitone.
+            float lockedPitch = 0.0f;
+            if (step && ts.type == TrackType::Plugin && e.locks != nullptr && e.locks->values != nullptr &&
+                e.locks->get(kLockSlotPitch, lockedPitch))
+                e.semitones = clampSemis(e.semitones + static_cast<int>(std::lround(lockedPitch)));
             if (step && ts.transpose != 0)
                 e.semitones = clampSemis(e.semitones + ts.transpose);
+            if (step && e.noteId != kNoNote && e.semitones != 0) // remembered for its Off
+            {
+                stepNotes_[static_cast<std::size_t>(nextStepNote_)] =
+                    StepNote {e.noteId, e.semitones, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t)};
+                nextStepNote_ = (nextStepNote_ + 1) % kStepNotes;
+            }
             if (isLive(e.source))
             {
                 bool gate = ts.triggerMode != TriggerMode::OneShot;
@@ -481,6 +506,14 @@ void NoteRouter::process() noexcept
                 e.gate = e.gate || gate;
             }
         }
+        else if (e.kind == NoteKind::Off && step && e.noteId != kNoNote) // the step's On semitones, for its key
+            for (auto& n : stepNotes_)
+                if (n.noteId == e.noteId)
+                {
+                    e.semitones = n.semitones;
+                    n = StepNote {};
+                    break;
+                }
         // TRK-020; a muted track never chokes (A p.23). Strictly scoped to Rack `r` (0 cross-choke across Racks).
         if (e.kind == NoteKind::On && ts.chokeGroup > 0 && sinks_ != nullptr && ! muted(r, t))
             for (std::uint32_t m = groups[static_cast<std::size_t>(ts.chokeGroup - 1)] & ~(1u << t), u = 0; m != 0;
@@ -496,12 +529,20 @@ void NoteRouter::process() noexcept
                 c.frame = e.frame;
                 sinks_->push(c);
                 latch_[ri][u] = kNoNote;
+                clearStepNotes(r, static_cast<int>(u));
                 chokedAt_[ri][u] = static_cast<std::int8_t>(e.frame);
             }
         if (e.kind == NoteKind::On)
             startedAt_[ri][ti] = static_cast<std::int8_t>(e.frame);
         if (e.kind == NoteKind::Choke)
+        {
             latch_[ri][ti] = kNoNote;
+            clearStepNotes(r, t);
+        }
+        else if (e.kind == NoteKind::AllOff)
+        {
+            clearStepNotes(r, t);
+        }
         if (mixer_ != nullptr && (hit || e.kind == NoteKind::LockOnly))
         {
             // Mixer::applyLocks retargets the strip and re-evaluates the mute/solo gates: only when this note locks a

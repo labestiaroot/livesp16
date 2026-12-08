@@ -157,6 +157,60 @@ TEST_CASE("store: a fault at any commit step never loses both bundles", "[servic
     CHECK(cases == 29);
 }
 
+TEST_CASE("store: a failed folder sync fails the save and never loses both bundles", "[services][store][d1.5]")
+{
+    for (const auto mode : {Mode::Posix, Mode::Fat})
+        for (const auto step : {Step::Seal, Step::MoveOld, Step::Install})
+        {
+            INFO("mode " << (mode == Mode::Fat ? "fat" : "posix") << ", step " << static_cast<int>(step));
+            const auto dir = scratch("syncfail");
+            const auto bundle = dir / "Song.sixteen";
+            REQUIRE(saveWithFault(1, bundle, mode, Step::Seal, Fault::None).ok());
+            const auto r = saveWithFault(2, bundle, mode, step, Fault::SyncFail);
+            REQUIRE_FALSE(r.ok());
+            CHECK(r.error().message.find("sync") != std::string::npos);
+            if (step == Step::Install)
+            {
+                // The new bundle is in place but not confirmed: B.bak (and journal in Fat mode) stay for recovery.
+                CHECK(versionOf(bundle) == 2);
+                CHECK(fs::is_directory(AtomicWriter::backupOf(bundle)));
+                if (mode == Mode::Fat)
+                    CHECK(fs::is_regular_file(AtomicWriter::journalOf(bundle)));
+                AtomicWriter::recoverLeftovers(dir);
+                CHECK(versionOf(bundle) == 2);
+            }
+            else
+            {
+                CHECK(versionOf(bundle) == 1); // undone at once
+                CHECK(leftovers(dir, "Song.sixteen", true) == 0);
+            }
+            CHECK(saveWithFault(3, bundle, mode, Step::Seal, Fault::None).ok());
+            CHECK(versionOf(bundle) == 3);
+            CHECK(leftovers(dir, "Song.sixteen", true) == 0);
+        }
+}
+
+TEST_CASE("store: linkIn links or copies files into staging and rejects traversal or absolute paths",
+          "[services][store][d1.1]")
+{
+    const auto dir = scratch("linkin");
+    const auto source = dir / "session" / "abc.clapstate";
+    writeText(source, "clap-state-bytes");
+    const auto bundle = dir / "Linked.sixteen";
+
+    AtomicWriter w(bundle);
+    stage(w, 1);
+    CHECK_FALSE(w.linkIn("../escape.clapstate", source).ok());
+    CHECK_FALSE(w.linkIn("plugins/../../escape.clapstate", source).ok());
+    CHECK_FALSE(w.linkIn("/tmp/absolute.clapstate", source).ok());
+    CHECK_FALSE(w.linkIn("plugins/missing.clapstate", dir / "session" / "no-such.clapstate").ok());
+    REQUIRE(w.linkIn("plugins/abc.clapstate", source).ok());
+    REQUIRE(w.commit().ok());
+
+    CHECK(readText(bundle / "plugins" / "abc.clapstate") == "clap-state-bytes");
+    CHECK_FALSE(fs::exists(dir / "escape.clapstate"));
+}
+
 TEST_CASE("store: torn renames are reported as needing a disk check", "[services][store]")
 {
     const auto dir = scratch("torn");

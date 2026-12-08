@@ -7,6 +7,7 @@
 #include "platform/imx6/io/TempPathPolicy.h"
 #include "platform/imx6/io/UnitMidi.h"
 #include "platform/imx6/io/UsbGadget.h"
+#include "platform/imx6/system/Imx6Storage.h"
 #include "platform/shared/audio/PcmFormat.h"
 
 #include <catch_amalgamated.hpp>
@@ -1317,4 +1318,36 @@ TEST_CASE("imx6 midi: fstat(155:0) char device guard and verified DIN realtime q
     CHECK(submitCalls == 1);
 
     ::close(regFd);
+}
+
+TEST_CASE("imx6 storage: unitVolumes marks BOOTMENU_STICK as system=true and keeps other /media sticks removable",
+          "[imx6][storage][d1.5]")
+{
+    using platform::shared::linux_sys::MountEntry;
+    const std::vector<MountEntry> mounts {
+        {179, 1, "/mnt/emmc", "rw,relatime", "ext4", "/dev/mmcblk0p1"},
+        {8, 1, "/media/usb1", "rw,relatime", "vfat", "/dev/sda1"},
+        {8, 17, "/media/usb2", "rw,relatime", "vfat", "/dev/sdb1"},
+    };
+
+    // Trailing slash on BOOTMENU_STICK is normalized and still marks /media/usb1 as system=true.
+    const auto vols = platform::imx6::unitVolumes(mounts, "/mnt/emmc", "/media/usb1/");
+    REQUIRE(vols.size() == 3);
+    CHECK(vols[0].id == "internal");
+    CHECK_FALSE(vols[0].removable);
+    CHECK_FALSE(vols[0].system);
+
+    CHECK(vols[1].mountPoint == "/media/usb1");
+    CHECK(vols[1].removable);
+    CHECK(vols[1].system);
+
+    CHECK(vols[2].mountPoint == "/media/usb2");
+    CHECK(vols[2].removable);
+    CHECK_FALSE(vols[2].system);
+
+    // Without bootStick specified, no removable stick is marked system.
+    const auto noBoot = platform::imx6::unitVolumes(mounts, "/mnt/emmc", "");
+    REQUIRE(noBoot.size() == 3);
+    CHECK_FALSE(noBoot[1].system);
+    CHECK_FALSE(noBoot[2].system);
 }

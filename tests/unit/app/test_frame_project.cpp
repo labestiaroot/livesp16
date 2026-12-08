@@ -9,7 +9,10 @@
 #include "model/Project.h"
 #include "services/interop/sp16/Exporter.h"
 
+#include "hal/Platform.h"
 #include "base/os/File.h"
+#include "base/os/Paths.h"
+#include "base/os/Process.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -21,6 +24,67 @@ namespace fs = std::filesystem;
 
 namespace
 {
+struct FakeStick
+{
+    fs::path path;
+    std::string label;
+    bool readOnly = false;
+    bool system = false;
+};
+
+// The headless platform with configurable removable USB volumes.
+class StickPlatform final : public hal::Platform
+{
+public:
+    StickPlatform(std::unique_ptr<hal::Platform> base, std::vector<FakeStick> sticks)
+        : base_(std::move(base)), storage_(base_->storage(), std::move(sticks))
+    {
+    }
+    std::string_view id() const noexcept override { return base_->id(); }
+    std::string describe() const override { return base_->describe(); }
+    hal::Capabilities caps() const noexcept override { return base_->caps(); }
+    const hal::BoardProfile& board() const noexcept override { return base_->board(); }
+    hal::Clock& clock() noexcept override { return base_->clock(); }
+    hal::AudioSystem& audio() noexcept override { return base_->audio(); }
+    hal::MidiSystem& midi() noexcept override { return base_->midi(); }
+    hal::Storage& storage() noexcept override { return storage_; }
+    hal::Power& power() noexcept override { return base_->power(); }
+    hal::Sensors& sensors() noexcept override { return base_->sensors(); }
+    hal::SystemTuning& tuning() noexcept override { return base_->tuning(); }
+    base::threads::ThreadMap& threadMap() noexcept override { return base_->threadMap(); }
+
+private:
+    class Storage final : public hal::Storage
+    {
+    public:
+        Storage(hal::Storage& base, std::vector<FakeStick> sticks) : base_(base), sticks_(std::move(sticks)) {}
+        hal::StoragePaths paths() const override { return base_.paths(); }
+        std::vector<hal::Volume> volumes() override
+        {
+            std::vector<hal::Volume> out;
+            for (std::size_t i = 0; i < sticks_.size(); ++i)
+            {
+                hal::Volume v;
+                v.id = "sd" + std::string(1, static_cast<char>('a' + i)) + "1";
+                v.label = sticks_[i].label.empty() ? ("STICK " + std::to_string(i + 1)) : sticks_[i].label;
+                v.mountPoint = sticks_[i].path.string();
+                v.fileSystem = "vfat";
+                v.removable = true;
+                v.readOnly = sticks_[i].readOnly;
+                v.system = sticks_[i].system;
+                out.push_back(std::move(v));
+            }
+            return out;
+        }
+
+    private:
+        hal::Storage& base_;
+        std::vector<FakeStick> sticks_;
+    };
+    std::unique_ptr<hal::Platform> base_;
+    Storage storage_;
+};
+
 fs::path scratch(const std::string& name)
 {
     const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / ("frame-project-" + name);
@@ -65,11 +129,16 @@ TEST_CASE("Frame area: PROJECT source over the document")
 
     doc.bus().execute(std::make_unique<edit::SetParam>(params::ParamId::ProjectTempo, base::Scope::project(), 99.0));
     CHECK(src.dirty());
+    ok = false;
     src.save(gui::screens::SaveTarget::Save, "", {}, [&](bool k, std::string) { ok = k; });
+    CHECK(doc.saving()); // written in the background: a frame / waitForSave finishes it
+    doc.waitForSave();
     REQUIRE(ok);
     CHECK_FALSE(src.dirty());
     float shown = -1;
+    ok = false;
     src.save(gui::screens::SaveTarget::SaveAs, "Groove_2", [&](float f) { shown = f; }, [&](bool k, std::string) { ok = k; });
+    doc.waitForSave();
     REQUIRE(ok);
     CHECK(shown == 1.0f);
     CHECK(src.currentName() == "Groove_2");
@@ -256,4 +325,153 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     CHECK_FALSE(ok);
     CHECK(why.find("freesp16 v1") != std::string::npos);
     CHECK(why.find("no manifest") == std::string::npos);
+}
+
+namespace
+{
+// Two sticks on two devices other than the projects': two tmpfs mounts (each its own volumeId).
+std::vector<fs::path> otherDevices(const fs::path& projects)
+{
+    std::vector<fs::path> out;
+    const auto pDev = base::os::volumeId(projects.string());
+    if (! pDev)
+        return out;
+    std::vector<std::uint64_t> seen {pDev.value()};
+    std::vector<fs::path> roots {fs::path(base::os::tempDirectory()), fs::path("/dev/shm")};
+    if (const auto xdg = base::os::environment("XDG_RUNTIME_DIR"); xdg && ! xdg->empty())
+        roots.emplace_back(*xdg);
+    for (const auto& root : roots)
+    {
+        const auto dev = base::os::volumeId(root.string());
+        if (! dev || std::find(seen.begin(), seen.end(), dev.value()) != seen.end())
+            continue;
+        std::error_code ec;
+        const auto dir = root / ("livesp16-stick-" + std::to_string(base::os::processId()));
+        fs::remove_all(dir, ec);
+        if (! fs::create_directories(dir, ec))
+            continue;
+        seen.push_back(dev.value());
+        out.push_back(dir);
+    }
+    return out;
+}
+
+struct UsbRig
+{
+    fs::path dir;
+    std::unique_ptr<StickPlatform> platform;
+    std::unique_ptr<app::Document> doc;
+    app::AppContext context;
+    app::UiRouter router;
+    gui::screens::ProjectSource* src = nullptr;
+    UsbRig(const std::string& name, std::vector<FakeStick> sticks) : dir(scratch(name))
+    {
+        auto created = hal::createPlatform({{"data_root", (dir / "root").string()}});
+        REQUIRE(created.ok());
+        platform = std::make_unique<StickPlatform>(std::move(created.value()), std::move(sticks));
+        app::Document::Config dc;
+        dc.dataDir = dir / "data";
+        dc.autosave = false;
+        doc = std::make_unique<app::Document>(dc);
+        (void) doc->start(0);
+        fs::create_directories(doc->projectsDir());
+        context.bus = &doc->bus();
+        context.document = doc.get();
+        context.platform = platform.get();
+        app::registerFrameArea(router, context);
+        src = static_cast<const gui::screens::ProjectView*>(router.view("project"))->source;
+    }
+    bool save(const std::string& name, std::string& error)
+    {
+        bool ok = false;
+        src->save(gui::screens::SaveTarget::SaveTo, name, {}, [&](bool k, std::string e) { ok = k, error = e; });
+        doc->waitForSave();
+        return ok;
+    }
+};
+} // namespace
+
+TEST_CASE("Frame area: SAVE TO USB saves into livesp16-projects, deduplicates by volumeId, and OPEN lists with badge",
+          "[app][project][usb][d1.4]")
+{
+    const auto projects = scratch("save-to-usb-devices");
+    auto sticks = otherDevices(projects);
+    if (sticks.size() < 2)
+        SKIP("needs two file systems other than the build folder's (tmpfs /tmp and /dev/shm)");
+    const auto dupMount = sticks[0] / "bind-alias";
+    fs::create_directories(dupMount);
+    UsbRig rig("save-to-usb",
+               {
+                   FakeStick {sticks[0], "STICK 1", false, false},
+                   FakeStick {dupMount, "STICK 1 DUP", false, false}, // same volumeId -> deduplicated
+                   FakeStick {sticks[1], "STICK 2", false, false},
+               });
+    std::string why;
+    const auto places = rig.src->usbTargets(why);
+    REQUIRE(places.size() == 2);
+    CHECK(places[0] == "STICK 1");
+    CHECK(places[1] == "STICK 2");
+    rig.src->chooseUsbTarget(1);
+    std::string error;
+    REQUIRE(rig.save("Live Set", error));
+    const auto bundle = sticks[1] / "livesp16-projects" / "Live Set.sixteen";
+    CHECK(fs::is_regular_file(bundle / "manifest.cbor"));
+    CHECK_FALSE(fs::exists(sticks[0] / "livesp16-projects"));
+    CHECK(rig.doc->bundle() == bundle); // the open file: SAVE writes there from now on
+    CHECK(rig.src->existsAt(gui::screens::SaveTarget::SaveTo, "Live Set"));
+    CHECK_FALSE(rig.src->existsAt(gui::screens::SaveTarget::SaveAs, "Live Set")); // not in the projects folder
+    const auto rows = rig.src->list(gui::screens::ProjectSort::Name);
+    const auto row = std::find_if(rows.begin(), rows.end(), [](const auto& e) { return e.name == "Live Set"; });
+    REQUIRE(row != rows.end());
+    CHECK(row->external);
+    CHECK(row->location == "STICK 2");
+    CHECK(fs::path(row->path) == bundle);
+    for (const auto& s : sticks)
+        fs::remove_all(s);
+}
+
+TEST_CASE("Frame area: SAVE TO USB refuses read-only, system/boot stick, projects' own stick, and no stick",
+          "[app][project][usb][d1.4]")
+{
+    std::string error;
+    SECTION("read-only")
+    {
+        auto sticks = otherDevices(scratch("save-to-usb-ro-devices"));
+        if (sticks.empty())
+            SKIP("needs a file system other than the build folder's");
+        UsbRig rig("save-to-usb-ro", {FakeStick {sticks[0], "STICK 1", true, false}});
+        CHECK_FALSE(rig.save("Live Set", error));
+        CHECK(error == "The USB stick is read-only");
+        CHECK_FALSE(fs::exists(sticks[0] / "livesp16-projects"));
+        fs::remove_all(sticks[0]);
+    }
+    SECTION("system/boot-stick volume is excluded even on another device")
+    {
+        auto sticks = otherDevices(scratch("save-to-usb-sys-devices"));
+        if (sticks.empty())
+            SKIP("needs a file system other than the build folder's");
+        UsbRig rig("save-to-usb-sys", {FakeStick {sticks[0], "BOOT", false, true}});
+        std::string why;
+        CHECK(rig.src->usbTargets(why).empty());
+        CHECK(why == "Projects are already saved on this USB stick. Insert another stick to save a copy.");
+        CHECK_FALSE(rig.save("Live Set", error));
+        CHECK(error == why);
+        fs::remove_all(sticks[0]);
+    }
+    SECTION("the projects' own stick: SAVE already writes there")
+    {
+        const auto dir = scratch("save-to-usb-same");
+        UsbRig rig("save-to-usb-same", {FakeStick {dir, "DATA", false, false}}); // same volumeId as data folder
+        std::string why;
+        CHECK(rig.src->usbTargets(why).empty());
+        CHECK(why == "Projects are already saved on this USB stick. Insert another stick to save a copy.");
+        CHECK_FALSE(rig.save("Live Set", error));
+        CHECK(error == why);
+    }
+    SECTION("no stick")
+    {
+        UsbRig rig("save-to-usb-none", {});
+        CHECK_FALSE(rig.save("Live Set", error));
+        CHECK(error == "No USB stick: insert one to save to it");
+    }
 }

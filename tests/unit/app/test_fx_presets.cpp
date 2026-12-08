@@ -24,6 +24,7 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <filesystem>
 
 #if defined(CLAP_FIXTURE_DIR) && defined(CLAP_PROBE_TOOL)
@@ -65,6 +66,7 @@ struct Rig
         o.background = false;
         o.autosaveMs = 1u << 30; // only the saves the test asks for
         o.presetsFolder = presets.string();
+        o.sessionFolder = (dir / "session").string();
         host = std::make_unique<app::PluginHost>(libraries, engine.bridge(), 44100.0, bus, [this] { return where; }, o);
         ctx.bus = &bus;
         ctx.plugins = host.get();
@@ -108,7 +110,7 @@ struct Rig
     }
     int gainIn(const std::string& stateId) const // the stored state's gain (the fixture's state is that one byte)
     {
-        auto st = plugin::clap::StateStore((where / "plugins").string()).get(stateId);
+        auto st = host->store().get(stateId);
         REQUIRE(st);
         REQUIRE(st.value().size() == 1);
         return static_cast<int>(st.value()[0]);
@@ -264,8 +266,8 @@ TEST_CASE("fx presets: a preset reference alone mounts the slot again only witho
     CHECK(rig.host->fx().ref(0, master)->presetRef == "plugin:c");
 }
 
-TEST_CASE("fx presets: without a bundle the states are held until the first SAVE; SAVE has the queued turns, SAVE AS "
-          "takes the FX states along",
+TEST_CASE("fx presets: without a bundle the states are in the session store; SAVE has the queued turns, a save "
+          "takes the FX states the project names along",
           "[app][plugin][presets][fx][state]")
 {
     Rig rig;
@@ -281,12 +283,12 @@ TEST_CASE("fx presets: without a bundle the states are held until the first SAVE
     REQUIRE(rig.source(kFx1).load(token, static_cast<std::size_t>(indexOf(items, "INIT (parameter defaults)")), why));
     const auto init = rig.fx(kFx1).plugin.state;
     REQUIRE_FALSE(init.empty());
-    REQUIRE(rig.bus.undo()); // back to the state the load recorded (held in memory: no store yet)
+    REQUIRE(rig.bus.undo()); // back to the state the load recorded (in the session store: no bundle yet)
     rig.settle();
     CHECK(rig.live(kEngineFx1).value(kGain) == 80.0);
     const auto held = rig.fx(kFx1).plugin.state;
 
-    // The first SAVE: the held states go into its store, with a turn still queued in the live one.
+    // The first SAVE: the states are there, with a turn still queued in the live one.
     REQUIRE(rig.live(kEngineFx1).setValue(kGain, 45.0));
     rig.where = rig.bundle;
     REQUIRE(rig.host->saveFor(rig.bundle));
@@ -306,9 +308,16 @@ TEST_CASE("fx presets: without a bundle the states are held until the first SAVE
     const auto other = rig.dir / "Copy.sixteen";
     fs::create_directories(other);
     REQUIRE(rig.host->saveFor(other));
-    const plugin::clap::StateStore copy((other / "plugins").string());
-    CHECK(copy.get(rig.fx(kFx1).plugin.state));
-    CHECK(copy.get(kept));
+    const auto companions = rig.host->companions(rig.bus.project()); // what the save puts into the bundle
+    CHECK(companions.name == "plugins");
+    for (const auto& id : {rig.fx(kFx1).plugin.state, kept})
+    {
+        const auto file = plugin::clap::StateStore::fileNameOf(id);
+        const auto it = std::find_if(companions.files.begin(), companions.files.end(),
+                                     [&](const auto& f) { return f.first == file; });
+        REQUIRE(it != companions.files.end());
+        CHECK(fs::is_regular_file(it->second));
+    }
 }
 TEST_CASE("fx presets: after SAVE AS, undo finds the states it brings back in the new bundle",
           "[app][plugin][presets][fx][state][save]")

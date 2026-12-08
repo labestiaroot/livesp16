@@ -58,6 +58,11 @@ app_unit_tests(gui DEPS app::gui)
 app_unit_tests(platform_shared DEPS app::platform_shared)
 if(TARGET app_platform_imx6_io)
     app_unit_tests(platform_imx6 DEPS app::platform_imx6_io)
+    if(TARGET tests_platform_imx6)
+        target_sources(tests_platform_imx6 PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/platform/imx6/system/Imx6Storage.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/shared/linux/system/LinuxStorage.cpp)
+    endif()
 endif()
 
 # The boot menu's app-info note in the program (tools/gen/gen_app_info.py): read back as the menu reads it. A file check, so

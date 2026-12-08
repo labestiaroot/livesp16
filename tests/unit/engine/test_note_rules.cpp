@@ -260,6 +260,141 @@ TEST_CASE("notes.transpose: seq.transpose moves the track's sequencer notes, not
     CHECK(r->router.blockEvents()[1].semitones == 0);
 }
 
+TEST_CASE("notes.plugin: PITCH lock rounds to semitones + SEQ TRANSPOSE on PLUGIN tracks; SAMPLE tracks unaffected",
+          "[notes][plugin][d1.8]")
+{
+    auto r = makeRig();
+    r->param(5, TrackField::Type, static_cast<float>(TrackType::Plugin));
+    r->router.setTrackParam(0, 5, trackFieldOf(params::ParamId::SeqTranspose), 2.0f);
+
+    std::array<float, model::kLockSlotCount> v1 {}, v2 {}, v3 {};
+    v1[static_cast<std::size_t>(kLockSlotPitch)] = 6.4f;  // rounds to +6 (+2 transpose = +8)
+    v2[static_cast<std::size_t>(kLockSlotPitch)] = 6.6f;  // rounds to +7 (+2 transpose = +9)
+    v3[static_cast<std::size_t>(kLockSlotPitch)] = -2.6f; // rounds to -3 (+2 transpose = -1)
+    const LockSet p1 {std::uint64_t {1} << kLockSlotPitch, v1.data()};
+    const LockSet p2 {std::uint64_t {1} << kLockSlotPitch, v2.data()};
+    const LockSet p3 {std::uint64_t {1} << kLockSlotPitch, v3.data()};
+
+    auto s1 = Rig::event(5, NoteKind::On, 0, NoteSource::Sequencer);
+    s1.locks = &p1;
+    auto s2 = Rig::event(5, NoteKind::On, 1, NoteSource::Sequencer);
+    s2.locks = &p2;
+    auto s3 = Rig::event(5, NoteKind::On, 2, NoteSource::Sequencer);
+    s3.locks = &p3;
+    r->router.push(s1);
+    r->router.push(s2);
+    r->router.push(s3);
+    r->router.push(Rig::event(5, NoteKind::On, 3, NoteSource::Sequencer)); // no PITCH lock: transpose only (+2)
+    auto sample = Rig::event(6, NoteKind::On, 4, NoteSource::Sequencer);
+    sample.locks = &p1;
+    r->router.push(sample);
+
+    r->block();
+    const auto ev = r->router.blockEvents();
+    REQUIRE(ev.size() == 5);
+    CHECK(ev[0].semitones == 8);
+    CHECK(ev[1].semitones == 9);
+    CHECK(ev[2].semitones == -1);
+    CHECK(ev[3].semitones == 2);
+    CHECK(ev[4].semitones == 0); // a sample voice reads the PITCH lock itself
+}
+
+TEST_CASE("notes.plugin: NOTE_OFF tracks On semitones across 100 concurrent Multi-Rack gated notes (kStepNotes=256) and "
+          "clears on AllOff/Choke",
+          "[notes][plugin][multirack][d1.8]")
+{
+    auto r = makeRig();
+    // Configure PLUGIN tracks across 10 Racks x 10 Tracks = 100 concurrent gated notes (> 64!).
+    for (int rack = 0; rack < 10; ++rack)
+        for (int track = 0; track < 10; ++track)
+        {
+            r->router.setTrackParam(rack, track, TrackField::Type, static_cast<float>(TrackType::Plugin));
+            r->router.setTrackParam(rack, track, TrackField::Transpose, static_cast<float>((rack - 5) * 2 + track));
+        }
+
+    // Push 100 concurrent Sequencer NoteOn events across 10 Racks (2 blocks of 50 so kMaxEvents is never exceeded).
+    for (int i = 0; i < 100; ++i)
+    {
+        const int rack = i / 10;
+        const int track = i % 10;
+        auto on = Rig::event(track, NoteKind::On, i % 50, NoteSource::Sequencer);
+        on.rack = static_cast<std::uint8_t>(rack);
+        on.noteId = 1000 + i;
+        r->router.push(on);
+        if (i == 49 || i == 99)
+        {
+            r->block();
+            REQUIRE(r->router.blockEvents().size() == 50);
+        }
+    }
+
+    // Now release all 100 notes: every single NoteOff must carry its exact On semitones (zero eviction past 64!).
+    for (int i = 0; i < 100; ++i)
+    {
+        const int rack = i / 10;
+        const int track = i % 10;
+        auto off = Rig::event(track, NoteKind::Off, i % 50, NoteSource::Sequencer);
+        off.rack = static_cast<std::uint8_t>(rack);
+        off.noteId = 1000 + i;
+        r->router.push(off);
+        if (i == 49 || i == 99)
+        {
+            r->block();
+            const auto ev = r->router.blockEvents();
+            REQUIRE(ev.size() == 50);
+            const int base = (i == 49) ? 0 : 50;
+            for (int k = 0; k < 50; ++k)
+            {
+                const int idx = base + k;
+                const int expectedSemi = ((idx / 10) - 5) * 2 + (idx % 10);
+                INFO("note index " << idx << " rack " << (idx / 10) << " track " << (idx % 10));
+                CHECK(ev[static_cast<std::size_t>(k)].semitones == expectedSemi);
+            }
+        }
+    }
+
+    // Stray Off without remembered On keeps semitones == 0.
+    auto stray = Rig::event(0, NoteKind::Off, 0, NoteSource::Sequencer);
+    stray.noteId = 9999;
+    r->router.push(stray);
+    r->block();
+    REQUIRE(r->router.blockEvents().size() == 1);
+    CHECK(r->router.blockEvents()[0].semitones == 0);
+
+    // AllOff and Choke clear remembered step notes on that (rack, track) without affecting other tracks.
+    for (const NoteKind clearKind : {NoteKind::AllOff, NoteKind::Choke})
+    {
+        auto onA = Rig::event(1, NoteKind::On, 0, NoteSource::Sequencer);
+        onA.rack = 2;
+        onA.noteId = 2001;
+        auto onB = Rig::event(2, NoteKind::On, 1, NoteSource::Sequencer);
+        onB.rack = 2;
+        onB.noteId = 2002;
+        r->router.push(onA);
+        r->router.push(onB);
+        r->block();
+
+        auto clr = Rig::event(1, clearKind, 2, NoteSource::Sequencer);
+        clr.rack = 2;
+        r->router.push(clr);
+        r->block();
+
+        auto offA = Rig::event(1, NoteKind::Off, 3, NoteSource::Sequencer);
+        offA.rack = 2;
+        offA.noteId = 2001;
+        auto offB = Rig::event(2, NoteKind::Off, 4, NoteSource::Sequencer);
+        offB.rack = 2;
+        offB.noteId = 2002;
+        r->router.push(offA);
+        r->router.push(offB);
+        r->block();
+        const auto ev = r->router.blockEvents();
+        REQUIRE(ev.size() == 2);
+        CHECK(ev[0].semitones == 0);  // cleared by AllOff/Choke
+        CHECK(ev[1].semitones == -4); // rack 2, track 2: (2 - 5)*2 + 2 = -4 preserved
+    }
+}
+
 TEST_CASE("notes.slice: SLICE pads carry their slice as a lock; the lock banks flip per block", "[notes]")
 {
     TestBuffer buf(dc(16000));

@@ -19,9 +19,10 @@
 
 namespace platform::imx6
 {
-// Pure (tested): the volumes of the unit from its mount table.
+// Pure (tested): the volumes of the unit from its mount table (`bootStick`: BOOTMENU_STICK mount path, marked system).
 std::vector<hal::Volume> unitVolumes(const std::vector<shared::linux_sys::MountEntry>& mounts,
-                                     const std::string& internalDisk);
+                                     const std::string& internalDisk,
+                                     const std::string& bootStick = {});
 
 class Imx6Storage final : public hal::Storage
 {

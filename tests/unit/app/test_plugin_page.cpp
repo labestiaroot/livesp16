@@ -81,6 +81,7 @@ struct Rig
         o.searchPaths = {clapDir.string()};
         o.background = false;
         o.autosaveMs = 1u << 30; // only the saves the test asks for
+        o.sessionFolder = (dir / "session").string();
         return std::make_unique<app::PluginHost>(libraries, engine.bridge(), 44100.0, *bus, where, o);
     }
     void blocks(int n = 2)
@@ -363,7 +364,7 @@ TEST_CASE("plugin page: BYPASS is an undoable track value that reaches the live 
     host->frame(64, 0, -1);
     REQUIRE(host->tracks().node(0, 0) != nullptr);
     CHECK(host->tracks().node(0, 0)->bypassed());
-    doc.setBeforeSave({});
+    host->detach(doc);
 }
 
 TEST_CASE("plugin page: a user SAVE writes the live plug-in states first; SAVE AS takes them along",
@@ -378,7 +379,7 @@ TEST_CASE("plugin page: a user SAVE writes the live plug-in states first; SAVE A
     rig.bus = &doc.bus();
     rig.where = [&doc] { return doc.bundle(); };
     auto host = rig.host();
-    doc.setBeforeSave([&host](const fs::path& b) { return host->saveFor(b); });
+    host->attach(doc);
     makePlugin(*rig.bus, rig.engine, kTestSynth, "Synth (CLAP notes)");
     host->frame(0, 0, -1);
     auto& inst = host->tracks().node(0, 0)->instance();
@@ -415,7 +416,7 @@ TEST_CASE("plugin page: a user SAVE writes the live plug-in states first; SAVE A
     CHECK(fs::is_regular_file(plugin::clap::StateStore((copy / "plugins").string()).pathOf(second)));
     auto reopened = plugin::clap::StateStore((copy / "plugins").string()).get(second);
     CHECK(reopened); // whole and verified against its id
-    doc.setBeforeSave({});
+    host->detach(doc);
 }
 
 TEST_CASE("plugin page: a user SAVE right after a knob turn, with no audio block in between, keeps it",
@@ -430,7 +431,7 @@ TEST_CASE("plugin page: a user SAVE right after a knob turn, with no audio block
     rig.bus = &doc.bus();
     rig.where = [&doc] { return doc.bundle(); };
     auto host = rig.host();
-    doc.setBeforeSave([&host](const fs::path& b) { return host->saveFor(b); });
+    host->attach(doc);
     Page page(*rig.bus, *host);
     makePlugin(*rig.bus, rig.engine, kSynth, "Example Synth");
     host->frame(0, 0, -1);
@@ -450,7 +451,7 @@ TEST_CASE("plugin page: a user SAVE right after a knob turn, with no audio block
     REQUIRE(check);
     REQUIRE(check.value()->loadState(st.value()));
     CHECK(check.value()->value(sp16example::Attack) == Catch::Approx(turned));
-    doc.setBeforeSave({});
+    host->detach(doc);
 }
 TEST_CASE("plugin page: a SAVE whose plug-in state cannot be written fails and says why; the file keeps its own",
           "[app][plugin][save]")
@@ -464,7 +465,7 @@ TEST_CASE("plugin page: a SAVE whose plug-in state cannot be written fails and s
     rig.bus = &doc.bus();
     rig.where = [&doc] { return doc.bundle(); };
     auto host = rig.host();
-    doc.setBeforeSave([&host](const fs::path& b) { return host->saveFor(b); });
+    host->attach(doc);
     makePlugin(*rig.bus, rig.engine, kTestSynth, "Synth (CLAP notes)");
     host->frame(0, 0, -1);
     auto& inst = host->tracks().node(0, 0)->instance();
@@ -473,10 +474,10 @@ TEST_CASE("plugin page: a SAVE whose plug-in state cannot be written fails and s
     REQUIRE(doc.save().ok());
     const auto saved = rig.slot().state;
 
-    // The store cannot take a state now (its folder is a file).
-    const fs::path plugins = doc.bundle() / "plugins";
-    fs::remove_all(plugins);
-    std::ofstream(plugins) << "x";
+    // The store cannot take a state now (the session store's folder is a file).
+    const fs::path session = rig.dir / "session", plugins = doc.bundle() / "plugins";
+    fs::remove_all(session);
+    std::ofstream(session) << "x";
     REQUIRE(inst.setValue(1, 0.25));
     rig.blocks();
     const auto r = doc.save();
@@ -487,7 +488,7 @@ TEST_CASE("plugin page: a SAVE whose plug-in state cannot be written fails and s
     CHECK(opened.value().project->scenes[0].tracks[0].plugin.state == saved); // not a state that is not there
 
     // The turn is not lost: once the store can take it, the next SAVE writes it.
-    fs::remove(plugins);
+    fs::remove(session);
     REQUIRE(doc.save().ok());
     opened = services::store::openBundle(doc.bundle());
     REQUIRE(opened);
@@ -500,7 +501,7 @@ TEST_CASE("plugin page: a SAVE whose plug-in state cannot be written fails and s
     REQUIRE(check);
     REQUIRE(check.value()->loadState(st.value()));
     CHECK(check.value()->value(1) == 0.25);
-    doc.setBeforeSave({});
+    host->detach(doc);
 }
 TEST_CASE("plugin page: OPEN mounts the project's own state, also where the one before held the same plug-in and state",
           "[app][plugin][save]")
@@ -514,7 +515,7 @@ TEST_CASE("plugin page: OPEN mounts the project's own state, also where the one 
     rig.bus = &doc.bus();
     rig.where = [&doc] { return doc.bundle(); };
     auto host = rig.host();
-    doc.setBeforeSave([&host](const fs::path& b) { return host->saveFor(b); });
+    host->attach(doc);
     makePlugin(*rig.bus, rig.engine, kTestSynth, "Synth (CLAP notes)");
     host->frame(0, 0, -1);
     REQUIRE(host->tracks().node(0, 0)->instance().setValue(1, 0.5));
@@ -535,6 +536,6 @@ TEST_CASE("plugin page: OPEN mounts the project's own state, also where the one 
     REQUIRE(host->tracks().live(0, 0));
     CHECK(host->tracks().node(0, 0)->instance().value(1) == 0.5); // Song's own state, not the copy's live turn
     CHECK(host->save() == 0);                                     // nothing of the copy written into Song
-    doc.setBeforeSave({});
+    host->detach(doc);
 }
 #endif

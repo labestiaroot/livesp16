@@ -5,8 +5,10 @@
 #include "gui/core/Shell.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/controllers/ControllersView.h"
+#include "gui/screens/project/ProjectSource.h"
 #include "gui/screens/touchstrip/TouchStripView.h"
 #include "gui/screens/utility/UtilityView.h"
+#include "gui/widgets/Dialog.h"
 #include "gui/widgets/Message.h"
 
 #include <catch_amalgamated.hpp>
@@ -200,4 +202,157 @@ TEST_CASE("utility popups: USB MASS STORAGE MODE confirmation defaults to CANCEL
     CHECK(r.shell->popupDepth() == 0);
     REQUIRE(r.ids.size() == 2);
     CHECK(r.ids[1] == "system.massStorage");
+}
+
+TEST_CASE("gui Message: wraps long body lines at 640 lpx width with TextMeasure and caps at 6 lines",
+          "[gui][message][d1.4]")
+{
+    // Fixed-width synthetic TextMeasure (10 lpx per char): usable body width is 640 - 72 - 24 = 544 lpx (~54 chars).
+    const gui::TextMeasure measure = [](gui::TextStyleId, std::string_view s) {
+        return static_cast<float>(s.size()) * 10.0f;
+    };
+
+    const auto bodyLines = [](const gui::Message& msg, const gui::TextMeasure& m)
+    {
+        gui::DrawList dl;
+        gui::FocusState focus {};
+        gui::UiContext ctx {gui::theme::palette(true), m, 0.0, focus};
+        msg.build(dl, ctx);
+        std::vector<std::string> out;
+        for (const auto& cmd : dl.commands())
+            if (cmd.op == gui::DrawCmd::Op::Text && cmd.style == gui::TextStyleId::Body &&
+                cmd.align == gui::Align::Left)
+                out.emplace_back(dl.textOf(cmd));
+        return out;
+    };
+
+    SECTION("wraps long sentence at spaces so every wrapped line fits within 544 lpx")
+    {
+        gui::MessageRequest req;
+        req.title = "SAVE TO USB";
+        req.lines = {"Projects are already saved on this USB stick. Insert another stick to save a copy."};
+        gui::Message msg(req, measure);
+        const auto lines = bodyLines(msg, measure);
+        REQUIRE(lines.size() == 2);
+        for (const auto& l : lines)
+            CHECK(measure(gui::TextStyleId::Body, l) <= 544.0f);
+        CHECK(lines[0] + " " + lines[1] == req.lines[0]);
+        CHECK(msg.bounds().w == Catch::Approx(640.0f));
+        CHECK(msg.bounds().h == Catch::Approx(72.0f + 20.0f * 2.0f + 96.0f));
+    }
+
+    SECTION("single word wider than popup stays whole and without TextMeasure lines remain unwrapped")
+    {
+        const std::string hugeWord(70, 'W');
+        gui::MessageRequest req;
+        req.title = "ERR";
+        req.lines = {hugeWord};
+        gui::Message wrapped(req, measure);
+        const auto wLines = bodyLines(wrapped, measure);
+        REQUIRE(wLines.size() == 1);
+        CHECK(wLines[0] == hugeWord);
+
+        gui::MessageRequest longReq;
+        longReq.title = "PLAIN";
+        longReq.lines = {"Projects are already saved on this USB stick. Insert another stick to save a copy."};
+        gui::Message unmeasured(longReq);
+        const auto uLines = bodyLines(unmeasured, {});
+        REQUIRE(uLines.size() == 1);
+        CHECK(uLines[0] == longReq.lines[0]);
+    }
+
+    SECTION("wrapped output is clamped to kMaxLines = 6")
+    {
+        gui::MessageRequest req;
+        req.title = "CAP";
+        std::string many;
+        for (int i = 0; i < 40; ++i)
+            many += (i == 0 ? "" : " ") + std::string("word1234567890");
+        req.lines = {many};
+        gui::Message msg(req, measure);
+        const auto lines = bodyLines(msg, measure);
+        CHECK(lines.size() == 6);
+    }
+}
+
+TEST_CASE("ProjectScreen: SAVE TO USB opens SAVE TO chooser for multiple sticks and respects existsAt REPLACE check",
+          "[gui][project][usb][d1.4]")
+{
+    class FakeProjectSource final : public gui::screens::ProjectSource
+    {
+    public:
+        std::vector<gui::screens::ProjectEntry> list(gui::screens::ProjectSort) override { return {}; }
+        const std::string& currentName() const override { return name_; }
+        bool dirty() const override { return false; }
+        bool hasFile() const override { return true; }
+        bool exists(std::string_view) override { return false; }
+        bool existsAt(gui::screens::SaveTarget target, std::string_view name) override
+        {
+            return target == gui::screens::SaveTarget::SaveTo && chosen == 1 && name == "LiveSet_2";
+        }
+        std::vector<std::string> usbTargets(std::string&) override { return {"STICK A", "STICK B"}; }
+        void chooseUsbTarget(int index) override { chosen = index; }
+        std::string validateName(std::string_view) const override { return {}; }
+        void create(const std::string&, std::function<void(bool, std::string)> done) override { done(true, {}); }
+        void open(const gui::screens::ProjectEntry&, std::function<void(float)>,
+                  std::function<void(bool, std::string, std::vector<std::string>)> done) override
+        {
+            done(true, {}, {});
+        }
+        void save(gui::screens::SaveTarget target, const std::string& name, std::function<void(float)>,
+                  std::function<void(bool, std::string)> done) override
+        {
+            savedTarget = target;
+            savedName = name;
+            ++saveCount;
+            done(true, {});
+        }
+        bool rename(const gui::screens::ProjectEntry&, const std::string&, std::string&) override { return true; }
+        bool duplicate(const gui::screens::ProjectEntry&, std::string&) override { return true; }
+        bool remove(const gui::screens::ProjectEntry&, std::string&) override { return true; }
+
+        std::string name_ = "LiveSet";
+        int chosen = -1;
+        int saveCount = 0;
+        gui::screens::SaveTarget savedTarget = gui::screens::SaveTarget::Save;
+        std::string savedName;
+    };
+
+    Rig r;
+    FakeProjectSource src;
+    gui::screens::ProjectView pv {&src};
+    r.views["project"] = &pv;
+
+    REQUIRE(r.shell->open("project"));
+    gui::DrawList dl;
+    r.shell->frame(dl, r.now += 50);
+
+    // Row 3 is SAVE AS: open nameDialog with [CANCEL, SAVE, SAVE TO USB].
+    r.shell->dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 3}, r.now += 50);
+    r.push();
+    r.shell->frame(dl, r.now += 50);
+    auto* dlg = dynamic_cast<gui::Dialog*>(r.shell->topPopup());
+    REQUIRE(dlg != nullptr);
+
+    // Trigger button 2 ("SAVE TO USB") -> opens "SAVE TO" chooser list with STICK A & STICK B.
+    dlg->finish(2);
+    r.shell->frame(dl, r.now += 50);
+    REQUIRE(r.shell->topPopup() != nullptr);
+
+    // Choose index 1 ("STICK B") -> existsAt(SaveTo, "LiveSet") is true -> opens REPLACE confirmation!
+    r.shell->dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 1}, r.now += 50);
+    r.push();
+    r.shell->frame(dl, r.now += 50);
+    CHECK(src.chosen == 1);
+    CHECK(src.saveCount == 0); // waiting for REPLACE confirmation
+
+    auto* replaceMsg = dynamic_cast<gui::Message*>(r.shell->topPopup());
+    REQUIRE(replaceMsg != nullptr);
+    CHECK(replaceMsg->focusedButton() == 0); // CANCEL by default
+    r.shell->dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 1}, r.now += 50);
+    r.push(); // REPLACE
+    r.shell->frame(dl, r.now += 50);
+    CHECK(src.saveCount == 1);
+    CHECK(src.savedTarget == gui::screens::SaveTarget::SaveTo);
+    CHECK(src.savedName == "LiveSet_2");
 }
