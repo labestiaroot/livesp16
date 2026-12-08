@@ -11,6 +11,7 @@
 // detach() before the engine goes. Message thread only.
 #pragma once
 
+#include "base/Limits.h"
 #include "model/SliceTable.h"
 #include "model/Track.h"
 #include "services/library/DiskStreamer.h"
@@ -20,6 +21,7 @@
 #include "services/library/TrackSamples.h"
 #include "services/library/Workers.h"
 
+#include <bitset>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -82,5 +84,6 @@ private:
     std::vector<bool> slicesValid_;
     std::vector<services::library::SampleHandle> liveOverrides_;
     std::vector<const dsp::SampleBuffer*> ownedLiveBuffers_;
+    std::bitset<base::kScenes * base::kTracks> pendingInstall_ {};
 };
 } // namespace app

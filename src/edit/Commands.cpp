@@ -342,7 +342,7 @@ bool SetRackBus::absorbs(const Command& newer) const
 
 void SetRackBus::collectChanges(ChangeSet& changes) const
 {
-    changes.add(StructuralChange {Structure::Scene, base::Scope::ofScene(base::SceneIndex {bus_}), {}});
+    changes.add(StructuralChange {Structure::RackBus, base::Scope::ofScene(base::SceneIndex {bus_}), {}});
 }
 
 SetProjectAfs::SetProjectAfs(model::AfsSettings value, Coalesce coalesce) noexcept

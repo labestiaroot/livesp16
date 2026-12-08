@@ -365,6 +365,7 @@ void EngineBridge::drain(Engine& e) noexcept
     // Chronological merge-drain of msgs_ and notes_ via postSeq_ (P2): same-block messages posted prior to a
     // pad/MIDI hit apply first, while pad/MIDI hits posted prior to a later state change still see their own state.
     int budget = kMaxPerBlock;
+    int sceneInstallsApplied = 0;
     bool msgStalled = false;
     bool noteStalled = false;
     for (;;)
@@ -383,13 +384,22 @@ void EngineBridge::drain(Engine& e) noexcept
             canMsg && (! canNote || static_cast<std::int64_t>(pending_.seq - pendingNote_.seq) <= 0);
         if (runMsg)
         {
-            if (! apply(e, pending_.msg))
+            const auto* im = std::get_if<InstallMsg>(&pending_.msg);
+            const bool isSceneInstall = im != nullptr && im->kind == InstallKind::Scene;
+            if (isSceneInstall && e.transport().playing() && sceneInstallsApplied >= 2)
+            {
+                deferred_.fetch_add(1, std::memory_order_relaxed);
+                msgStalled = true;
+            }
+            else if (! apply(e, pending_.msg))
             {
                 deferred_.fetch_add(1, std::memory_order_relaxed);
                 msgStalled = true;
             }
             else
             {
+                if (isSceneInstall)
+                    ++sceneInstallsApplied;
                 hasPending_ = false;
                 --budget;
             }

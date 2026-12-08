@@ -230,7 +230,7 @@ int FxSlotBank::mapLogicalToPhysical(int rack, int logicalSlot) const noexcept
     return chain >= 0 ? sparseInsertSlot(chain, unit) : -1;
 }
 
-void FxSlotBank::updateActiveBitPhysical(int p) noexcept
+void FxSlotBank::updateActiveBitPhysicalNoProject(int p) noexcept
 {
     if (! validSparseSlot(p))
         return;
@@ -247,7 +247,49 @@ void FxSlotBank::updateActiveBitPhysical(int p) noexcept
         sparseOccupiedMask_[w] &= ~bit;
     if (proc.hasReleased())
         releaseCandidateMask_[w] |= bit;
+}
+
+void FxSlotBank::updateActiveBitPhysical(int p) noexcept
+{
+    if (! validSparseSlot(p))
+        return;
+    updateActiveBitPhysicalNoProject(p);
     projectFocusedActiveMask();
+}
+
+void FxSlotBank::commitParallelSlotUpdates() noexcept
+{
+    const bool anySlots = hasParallelUpdates_.exchange(false, std::memory_order_acq_rel);
+    const bool anyReleases = hasParallelChainReleases_.exchange(false, std::memory_order_acq_rel);
+    if (! anySlots && ! anyReleases)
+        return;
+    if (anySlots)
+    {
+        for (int p = 0; p < kSparseFxSlots; ++p)
+        {
+            auto& flag = parallelTouched_[static_cast<std::size_t>(p)];
+            if (flag != 0)
+            {
+                flag = 0;
+                updateActiveBitPhysicalNoProject(p);
+            }
+        }
+        projectFocusedActiveMask();
+    }
+    if (anyReleases)
+    {
+        for (int r = 0; r < base::kRacks; ++r)
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                auto& rel = parallelChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
+                if (rel == 0)
+                    continue;
+                rel = 0;
+                const int chain = trackChainFor(r, t);
+                if (chain >= 0 && rangeIdlePhysical(sparseInsertSlot(chain, 0), kInsertUnits))
+                    releaseTrackChain(r, t);
+            }
+    }
 }
 
 void FxSlotBank::projectFocusedActiveMask() const noexcept
@@ -1227,7 +1269,15 @@ void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcep
     if (ran && p == metered_)
         spectrumTap_.pushStereoBlock(l, r);
     (void) isSend;
-    updateActiveBitPhysical(p);
+    if (parallelProcessing_)
+    {
+        parallelTouched_[static_cast<std::size_t>(p)] = 1;
+        hasParallelUpdates_.store(true, std::memory_order_release);
+    }
+    else
+    {
+        updateActiveBitPhysical(p);
+    }
 }
 
 void FxSlotBank::processTrackChain(int rack, int track, float* l, float* r) noexcept
@@ -1241,10 +1291,17 @@ void FxSlotBank::processTrackChain(int rack, int track, float* l, float* r) noex
     for (int u = 0; u < kInsertUnits; ++u)
         processSlotUnit(physBase + u, l, r, false);
     if (sidechainGraph_ == nullptr &&
-        pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] &&
-        rangeIdlePhysical(physBase, kInsertUnits))
+        pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)])
     {
-        releaseTrackChain(rack, track);
+        if (parallelProcessing_)
+        {
+            parallelChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = 1;
+            hasParallelChainReleases_.store(true, std::memory_order_release);
+        }
+        else if (rangeIdlePhysical(physBase, kInsertUnits))
+        {
+            releaseTrackChain(rack, track);
+        }
     }
 }
 

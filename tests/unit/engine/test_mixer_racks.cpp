@@ -368,3 +368,214 @@ TEST_CASE("mixer.racks.uifeed_and_engine_forkjoin_0ulp: UiFeed::rackPeak[16][2],
     fj.stop();
     helper.join();
 }
+
+TEST_CASE("mixer.racks.bug05: processRacks skips ForkJoin wakeup when < 2 active racks have Rack FX hooks",
+          "[mixer][racks][forkjoin][bug-05]")
+{
+    mixertest::Rig scalarRig, fjRig;
+    scalarRig.m().prepare(44100.0, kN);
+    fjRig.m().prepare(44100.0, kN);
+
+    RackGainFx sFx2 {0.6f, 0.7f}, sFx5 {0.8f, 0.5f}, sFx10 {0.4f, 0.9f};
+    RackGainFx fFx2 {0.6f, 0.7f}, fFx5 {0.8f, 0.5f}, fFx10 {0.4f, 0.9f};
+
+    engine::parallel::ForkJoin fj;
+    std::thread worker([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+
+    mixertest::Noise na, nb;
+
+    // 1. 0 Rack FX hooks across 16 active racks -> skips worker wakeup (forks() unchanged).
+    const auto forks0 = fj.forks();
+    for (int b = 0; b < 4; ++b)
+    {
+        fillRackRig(*scalarRig.b, na, 0xFFFFu);
+        fillRackRig(*fjRig.b, nb, 0xFFFFu);
+        scalarRig.m().processRacks(*scalarRig.b, scalarRig.hooks, nullptr);
+        fjRig.m().processRacks(*fjRig.b, fjRig.hooks, &fj);
+        REQUIRE(std::memcmp(&scalarRig.b->mainBus, &fjRig.b->mainBus, sizeof(scalarRig.b->mainBus)) == 0);
+    }
+    CHECK(fj.forks() == forks0);
+
+    // 2. 1 Rack FX hook (Rack 2 only) across 8 active racks -> still skips worker wakeup!
+    scalarRig.hooks.rackFx[2] = &sFx2;
+    fjRig.hooks.rackFx[2] = &fFx2;
+    const std::uint16_t oneFxActive = 0x00FFu; // Racks 0..7 active
+    const auto forks1 = fj.forks();
+    for (int b = 0; b < 4; ++b)
+    {
+        fillRackRig(*scalarRig.b, na, oneFxActive);
+        fillRackRig(*fjRig.b, nb, oneFxActive);
+        scalarRig.m().processRacks(*scalarRig.b, scalarRig.hooks, nullptr);
+        fjRig.m().processRacks(*fjRig.b, fjRig.hooks, &fj);
+        REQUIRE(std::memcmp(&scalarRig.b->mainBus, &fjRig.b->mainBus, sizeof(scalarRig.b->mainBus)) == 0);
+    }
+    CHECK(fj.forks() == forks1);
+    CHECK(fFx2.calls == 4);
+    CHECK(fFx10.calls == 0);
+
+    // 3. >= 2 Rack FX hooks (Rack 2 active + Rack 10 tail-draining via fxHookMask, and Rack 5 active) -> wakes ForkJoin!
+    scalarRig.hooks.rackFx[10] = &sFx10;
+    fjRig.hooks.rackFx[10] = &fFx10;
+    const auto forksTail = fj.forks();
+    for (int b = 0; b < 4; ++b)
+    {
+        fillRackRig(*scalarRig.b, na, oneFxActive);
+        fillRackRig(*fjRig.b, nb, oneFxActive);
+        scalarRig.m().processRacks(*scalarRig.b, scalarRig.hooks, nullptr);
+        fjRig.m().processRacks(*fjRig.b, fjRig.hooks, &fj);
+        REQUIRE(std::memcmp(&scalarRig.b->mainBus, &fjRig.b->mainBus, sizeof(scalarRig.b->mainBus)) == 0);
+    }
+    CHECK(fj.forks() > forksTail);
+    CHECK(fFx10.calls == 4);
+
+    scalarRig.hooks.rackFx[5] = &sFx5;
+    fjRig.hooks.rackFx[5] = &fFx5;
+    const auto forks2 = fj.forks();
+    for (int b = 0; b < 4; ++b)
+    {
+        fillRackRig(*scalarRig.b, na, oneFxActive);
+        fillRackRig(*fjRig.b, nb, oneFxActive);
+        scalarRig.m().processRacks(*scalarRig.b, scalarRig.hooks, nullptr);
+        fjRig.m().processRacks(*fjRig.b, fjRig.hooks, &fj);
+        REQUIRE(std::memcmp(&scalarRig.b->mainBus, &fjRig.b->mainBus, sizeof(scalarRig.b->mainBus)) == 0);
+    }
+    CHECK(fj.forks() > forks2);
+    CHECK(fFx5.calls == 4);
+
+    fj.stop();
+    worker.join();
+}
+
+TEST_CASE("engine.multirack.bug03: concurrent Track Insert FX + Rack FX across 6 racks under ForkJoin + pendingChainRelease",
+          "[engine][fx][multirack][forkjoin][bug-03]")
+{
+    constexpr std::array<int, 6> kActiveRacks {0, 1, 2, 3, 4, 5};
+    auto buildStressEngine = [&](engine::parallel::ForkJoin* fj) {
+        auto e = std::make_unique<engine::Engine>();
+        e->prepare(engine::EngineConfig {});
+        if (fj != nullptr)
+            e->setForkJoin(fj);
+
+        const int delayType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "delay");
+        const int compType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "studioComp");
+        const int distType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "distortion");
+        const int filterType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "filter");
+        REQUIRE(delayType >= 0);
+        REQUIRE(compType >= 0);
+        REQUIRE(distType >= 0);
+        REQUIRE(filterType >= 0);
+
+        model::Project proj {};
+        for (int r : kActiveRacks)
+        {
+            for (int t = 0; t < 2; ++t)
+            {
+                auto& tr = proj.scenes[static_cast<std::size_t>(r)].tracks[static_cast<std::size_t>(t)];
+                tr.type = model::TrackType::Thru;
+                tr.inputSource = model::input::kCodeLine;
+            }
+            const auto im = engine::scene::buildSceneImage(proj, r, e->fx());
+            base::rt::ScopedRealtimeThread rt;
+            e->installScene(*im);
+        }
+
+        for (int r : kActiveRacks)
+        {
+            // Concurrent Track Insert FX on Tracks 0 and 1
+            REQUIRE(e->fx().setTrackType(r, 0, 0, delayType));
+            REQUIRE(e->fx().setTrackKnob(r, 0, 0, delayType, 0, 0.20f));
+            REQUIRE(e->fx().setTrackKnob(r, 0, 0, delayType, 1, 0.25f));
+            REQUIRE(e->fx().setTrackKnob(r, 0, 0, delayType, 5, 0.70f));
+
+            REQUIRE(e->fx().setTrackType(r, 1, 0, distType));
+            REQUIRE(e->fx().setTrackKnob(r, 1, 0, distType, 0, 0.65f));
+            REQUIRE(e->fx().setTrackKnob(r, 1, 0, distType, 5, 0.80f));
+
+            // Concurrent Rack FX on each rack
+            const int rackSlot0 = engine::fxbank::rackSlot(r, 0);
+            const int rackFxType = (r % 2 == 0) ? compType : filterType;
+            e->setFxType(r, rackSlot0, rackFxType);
+            e->setFxKnob(r, rackSlot0, rackFxType, 5, 1.0f);
+        }
+        return e;
+    };
+
+    engine::parallel::ForkJoin fj;
+    std::thread worker([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+
+    auto eScalar = buildStressEngine(nullptr);
+    auto eParallel = buildStressEngine(&fj);
+
+    std::array<float, kN> inL {}, inR {};
+    std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+    std::array<std::array<float, kN>, engine::Engine::kOutputs> outS {}, outP {};
+    std::array<float*, engine::Engine::kOutputs> ptrS {}, ptrP {};
+    for (int c = 0; c < engine::Engine::kOutputs; ++c)
+    {
+        ptrS[static_cast<std::size_t>(c)] = outS[static_cast<std::size_t>(c)].data();
+        ptrP[static_cast<std::size_t>(c)] = outP[static_cast<std::size_t>(c)].data();
+    }
+
+    auto stepCompare = [&](float amp) {
+        for (int i = 0; i < kN; ++i)
+        {
+            inL[static_cast<std::size_t>(i)] = amp * std::sin(0.07f * static_cast<float>(i + 1));
+            inR[static_cast<std::size_t>(i)] = amp * std::cos(0.05f * static_cast<float>(i + 1));
+        }
+        engine::AudioIO ioS {inPtrs.data(), 2, ptrS.data(), engine::Engine::kOutputs, kN};
+        engine::AudioIO ioP {inPtrs.data(), 2, ptrP.data(), engine::Engine::kOutputs, kN};
+        base::rt::ScopedRealtimeThread rt;
+        eScalar->process(ioS);
+        eParallel->process(ioP);
+        for (int c = 0; c < engine::Engine::kOutputs; ++c)
+        {
+            for (int i = 0; i < kN; ++i)
+                REQUIRE(std::isfinite(outP[static_cast<std::size_t>(c)][static_cast<std::size_t>(i)]));
+            REQUIRE(std::memcmp(outS[static_cast<std::size_t>(c)].data(),
+                                outP[static_cast<std::size_t>(c)].data(), kN * sizeof(float)) == 0);
+        }
+    };
+
+    // Active multi-rack processing across 6 racks (Track Insert FX + Rack FX concurrently under ForkJoin).
+    for (int blk = 0; blk < 24; ++blk)
+        stepCompare(0.45f);
+
+    CHECK(fj.forks() > 0);
+    for (int r : kActiveRacks)
+    {
+        CHECK_FALSE(eParallel->fx().rackTracksIdle(r));
+        CHECK_FALSE(eParallel->fx().rackIdle(r));
+    }
+
+    // Turn off Track Insert FX & Rack FX while active (triggers tail fadeout + pendingChainRelease under ForkJoin).
+    for (auto* e : {eScalar.get(), eParallel.get()})
+    {
+        for (int r : kActiveRacks)
+        {
+            e->fx().setTrackType(r, 0, 0, -1);
+            e->fx().setTrackType(r, 1, 0, -1);
+            e->setFxType(r, engine::fxbank::rackSlot(r, 0), -1);
+        }
+    }
+
+    for (int blk = 0; blk < 128; ++blk)
+        stepCompare(0.0f);
+
+    CHECK(eParallel->fx().sparseActiveSlotsMask() == eScalar->fx().sparseActiveSlotsMask());
+    CHECK(eParallel->fx().allocatedChainCount() == eScalar->fx().allocatedChainCount());
+    for (int r : kActiveRacks)
+    {
+        CHECK(eParallel->fx().rackTracksIdle(r));
+        CHECK(eParallel->fx().rackIdle(r));
+    }
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    fj.stop();
+    worker.join();
+}

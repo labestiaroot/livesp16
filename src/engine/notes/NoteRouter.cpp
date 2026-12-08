@@ -395,10 +395,8 @@ bool NoteRouter::muted(int rack, int track) const noexcept
     const auto ri = static_cast<std::size_t>(r);
     if (((audible_[ri] >> t) & 1u) == 0 || ((stepMuted_[ri] >> t) & 1u) != 0)
         return true;
-    if (mixer_ != nullptr && r == scene_)
-        return ((mixer_->audibleMask() >> t) & 1u) == 0 || mixer_->stepsMuted(t);
     if (mixer_ != nullptr)
-        return mixer_->strip(r, t).mute;
+        return ((mixer_->audibleMask(r) >> t) & 1u) == 0 || mixer_->stepsMuted(r, t);
     return false;
 }
 
@@ -462,7 +460,7 @@ void NoteRouter::process() noexcept
         const bool step = e.source == NoteSource::Sequencer || e.source == NoteSource::Retrigger;
         // MUTE MODE = STOP STEPS: a muted track's sequencer step does nothing — a lock-only event without locks,
         // so no stage (voice, choke, LFO, MIDI out, ducker) sees a hit; live notes still play.
-        const bool isStepsMuted = ((stepMuted_[ri] >> t) & 1u) != 0 || (mixer_ != nullptr && r == scene_ && mixer_->stepsMuted(t));
+        const bool isStepsMuted = ((stepMuted_[ri] >> t) & 1u) != 0 || (mixer_ != nullptr && mixer_->stepsMuted(r, t));
         if (e.source == NoteSource::Sequencer && isHit(e.kind) && isStepsMuted)
         {
             e.kind = NoteKind::LockOnly;
@@ -504,7 +502,7 @@ void NoteRouter::process() noexcept
             startedAt_[ri][ti] = static_cast<std::int8_t>(e.frame);
         if (e.kind == NoteKind::Choke)
             latch_[ri][ti] = kNoNote;
-        if (mixer_ != nullptr && r == scene_ && (hit || e.kind == NoteKind::LockOnly))
+        if (mixer_ != nullptr && (hit || e.kind == NoteKind::LockOnly))
         {
             // Mixer::applyLocks retargets the strip and re-evaluates the mute/solo gates: only when this note locks a
             // mixer slot or a previous note of the track did (whose Revert this one is), else a no-op.
@@ -512,14 +510,14 @@ void NoteRouter::process() noexcept
             const bool locks = e.locks != nullptr && e.locks->values != nullptr && (e.locks->mask & kMixerLockSlots) != 0;
             if (locks || (mixerLocked_[ri] & bit) != 0)
             {
-                mixer_->applyLocks(t, e.locks, e.frame);
+                mixer_->applyLocks(r, t, e.locks, e.frame);
                 mixerLocked_[ri] = locks ? (mixerLocked_[ri] | bit) : (mixerLocked_[ri] & ~bit);
             }
         }
         const bool rackAudible = ((audibleRacks_ >> r) & 1u) != 0;
         const bool trackAudible = ((audible_[ri] >> t) & 1u) != 0;
-        const bool stripMuted = mixer_ != nullptr && mixer_->strip(r, t).mute;
-        e.ducks = hit && rackAudible && trackAudible && ! stripMuted;
+        const bool trackUnmutedByMixer = mixer_ == nullptr || ((mixer_->audibleMask(r) >> t) & 1u) != 0;
+        e.ducks = hit && rackAudible && trackAudible && trackUnmutedByMixer;
         if (e.ducks) // the Ducker feed (FX-1240…1242): unmuted On / Half only, the later one in frame order wins
         {
             duckMask_[ri] = static_cast<std::uint16_t>(duckMask_[ri] | 1u << t);

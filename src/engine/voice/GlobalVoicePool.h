@@ -81,6 +81,7 @@ public:
     void stopPlayback(bool loopsOnly) noexcept;
     void releaseTrack(int scene, int track, int frame) noexcept;
     void releaseRack(int rack, int frame) noexcept;
+    void fadeOutRack(int rack, int frame) noexcept;
     void noteOff(int rack, int track, std::int32_t noteId, int frame) noexcept;
     void chokeGroup(int scene, int group, int frame) noexcept;
     void clearTrackSample(int rack, int track) noexcept;

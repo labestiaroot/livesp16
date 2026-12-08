@@ -882,7 +882,7 @@ void Engine::stepTransport() noexcept
         static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
     const std::uint16_t gatedEdges = static_cast<std::uint16_t>(prevEmitRacksMask_ & ~emitMask);
     for (std::uint32_t m = gatedEdges; m != 0; m &= m - 1)
-        voicePool_.releaseRack(__builtin_ctz(m), 0);
+        voicePool_.fadeOutRack(__builtin_ctz(m), 0);
     prevEmitRacksMask_ = emitMask;
     emitRacksMask_ = emitMask;
     sequencer_.setEmitRacksMask(emitMask);
@@ -1251,6 +1251,7 @@ void Engine::stepTracks() noexcept
     b.activeTracks = 0;
     voicePool_.setDeferredReap(hasFj);
     const int activeRackCount = std::popcount(workRacksMask);
+    fx_.setParallelProcessing(hasFj && activeRackCount > 0);
     if (activeRackCount == 0)
     {
         if (hasFj)
@@ -1268,6 +1269,8 @@ void Engine::stepTracks() noexcept
         const std::uint32_t rackHelper = hasFj ? mix::computeRackHelperPartition(rackCosts) : 0u;
         slots_.processMultiRack(workRacksMask, b, awakeMasks, keepAliveMasks, ghostMasks, rackHelper);
     }
+    fx_.commitParallelSlotUpdates();
+    fx_.setParallelProcessing(false);
     if (hasFj)
     {
         voicePool_.reapFinished();
@@ -1275,7 +1278,10 @@ void Engine::stepTracks() noexcept
     }
 
     fx_.claimTailRacks(b);
+    fx_.setParallelProcessing(hasFj);
     mixer_.processRacks(b, hooks_, slots_.forkJoin());
+    fx_.commitParallelSlotUpdates();
+    fx_.setParallelProcessing(false);
 
     const std::uint16_t postPoolRacks = voicePool_.activeScenesMask();
     b.activeTracksMask.fill(0);

@@ -2,6 +2,7 @@
 // parameter; an edit through the CommandBus reaches the engine as a parameter message or a rebuilt image; undo takes
 // the same path back.
 #include "domain/EngineSync.h"
+#include "domain/SceneOps.h"
 
 #include "base/rt/RealtimeContract.h"
 #include "edit/CommandBus.h"
@@ -121,4 +122,84 @@ TEST_CASE("domain.sync: a step edit rebuilds only its pattern", "[domain]")
     r.settle();
     CHECK(r.engine->sequencer().installed(1, 4) != old);
     CHECK(r.engine->sequencer().installed(1, 4) != nullptr);
+}
+
+TEST_CASE("domain.sync: SetRackBus syncs via lightweight RackMsg with zero scene/pattern/motion/sample rebuilds",
+          "[domain][bug-01]")
+{
+    Rig r;
+    r.bus.replaceProject(model::newProject());
+    r.settle(16);
+    const auto before = r.sync.stats();
+    const auto beforeSamples = r.sampleCalls.size();
+
+    model::RackBus bus;
+    bus.volume = 55;
+    bus.pan = -20;
+    bus.sendA = 40;
+    bus.sendB = 10;
+    bus.mute = true;
+    bus.solo = false;
+    bus.output = model::OutputAssign::Out34;
+
+    REQUIRE(r.bus.execute(std::make_unique<edit::SetRackBus>(3, bus, edit::Coalesce::No)));
+    CHECK(r.sync.stats().params == before.params + 1);
+    CHECK(r.sync.stats().scenes == before.scenes);
+    CHECK(r.sync.stats().patterns == before.patterns);
+    CHECK(r.sync.stats().motions == before.motions);
+    CHECK(r.sync.stats().samples == before.samples);
+    CHECK(r.sampleCalls.size() == beforeSamples);
+
+    r.settle();
+    const auto& applied = r.engine->mixer().rackBus(3);
+    CHECK(applied.volume == 55);
+    CHECK(applied.pan == -20);
+    CHECK(applied.send == 40);
+    CHECK(applied.sendB == 10);
+    CHECK(applied.mute);
+    CHECK_FALSE(applied.solo);
+    CHECK(applied.outAssign == static_cast<std::uint8_t>(model::OutputAssign::Out34));
+
+    // Direct ChangeSet verification under EngineSync::apply for Structure::RackBus.
+    edit::ChangeSet cs;
+    cs.add(edit::StructuralChange {edit::Structure::RackBus, base::Scope::ofScene(base::SceneIndex {4}), {}});
+    const auto beforeDirect = r.sync.stats();
+    r.sync.apply(cs, r.bus.project());
+    CHECK(r.sync.stats().params == beforeDirect.params + 1);
+    CHECK(r.sync.stats().scenes == beforeDirect.scenes);
+    CHECK(r.sync.stats().patterns == beforeDirect.patterns);
+    CHECK(r.sync.stats().motions == beforeDirect.motions);
+    CHECK(r.sync.stats().samples == beforeDirect.samples);
+}
+
+TEST_CASE("domain.sync: SetTrackPattern emits Structure::TrackPattern and installs only SceneImage",
+          "[domain][bug-01]")
+{
+    Rig r;
+    auto proj = model::newProject();
+    proj->scenes[2].trackPatterns[5] = 3;
+    r.bus.replaceProject(std::move(proj));
+    for (int k = 0; k < 16 && r.bridge.applied() < r.sync.stats().params + r.sync.stats().scenes; ++k)
+        r.settle();
+
+    const auto before = r.sync.stats();
+    const auto beforeSamples = r.sampleCalls.size();
+
+    // Resetting track 5 (default track & empty patterns, only trackPatterns[5]==3 differs) emits SetTrackPattern only.
+    auto cmd = domain::scenes::resetTrack(r.bus.project(), 2, 5, true);
+    REQUIRE(cmd != nullptr);
+    edit::ChangeSet cs;
+    cmd->collectChanges(cs);
+    REQUIRE(cs.structural().size() == 1);
+    CHECK(cs.structural()[0].kind == edit::Structure::TrackPattern);
+    CHECK(cs.structural()[0].scope == trackScope(2, 5));
+    CHECK(cs.structural()[0].pattern == base::PatternIndex {0});
+
+    REQUIRE(r.bus.execute(std::move(cmd)));
+    CHECK(r.bus.project().scenes[2].trackPatterns[5] == 0);
+    CHECK(r.sync.stats().scenes == before.scenes + 1);
+    CHECK(r.sync.stats().patterns == before.patterns);
+    CHECK(r.sync.stats().motions == before.motions);
+    CHECK(r.sync.stats().samples == before.samples);
+    CHECK(r.sampleCalls.size() == beforeSamples);
 }
