@@ -1014,4 +1014,221 @@ TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter 
     REQUIRE(host->fx().live(0, r2));
     CHECK(host->fx().node(0, r2)->instance().value(42) == Catch::Approx(55.0));
 }
+
+TEST_CASE("PluginHost: BUG-11 CLAP plugins in non-legacy DeviceView chains (Track U3, Rack U1, Send B U0, Master U1)",
+          "[app][plugin][deviceView][bug-11]")
+{
+    FxRig rig;
+    auto lib = base::os::DynLib::open((rig.clapDir / "effects.clap").string());
+    REQUIRE(lib);
+    auto* probe = lib.value().function<ClapFixtureProbeFn>("clap_fixture_probe")();
+    REQUIRE(probe != nullptr);
+
+    auto opts = rig.options();
+    opts.presetsFolder = (rig.dir / "presets").string();
+    auto host = std::make_unique<app::PluginHost>(rig.libraries, rig.engine.bridge(), 44100.0, rig.bus,
+                                                  [&rig] { return rig.bundle; }, opts);
+    PageHost page;
+    page.page.id = "device.fx";
+    app::AppContext ctx;
+    ctx.bus = &rig.bus;
+    ctx.plugins = host.get();
+    ctx.engine = &rig.engine;
+    ctx.host = &page;
+    app::UiRouter router;
+    page.source = &router.values();
+    app::track::Shared shared(ctx);
+    app::track::registerEffects(router, shared);
+
+    // Trigger plugin scan and find "test.mono" (has screen) and "test.stereo".
+    const auto* selView = static_cast<const gui::popups::FxPluginSelectView*>(router.view("fx.pluginSelect"));
+    REQUIRE(selView != nullptr);
+    REQUIRE(host->scanned());
+    int monoIdx = -1, stereoIdx = -1;
+    for (std::size_t i = 0; i < selView->plugins.size(); ++i)
+    {
+        if (selView->plugins[i].id == "test.mono")
+            monoIdx = static_cast<int>(i);
+        else if (selView->plugins[i].id == "test.stereo")
+            stereoIdx = static_cast<int>(i);
+    }
+    REQUIRE(monoIdx >= 0);
+    REQUIRE(stereoIdx >= 0);
+
+    std::uint32_t now = 0;
+    const auto pump = [&](int count = 6, std::uint32_t dt = 16)
+    {
+        for (int k = 0; k < count; ++k)
+        {
+            rig.block();
+            host->frame(now += dt, 0, -1);
+            router.frame(now);
+        }
+    };
+
+    struct ChainCase
+    {
+        int scope; // gui::screens::DeviceScope
+        domain::ChainAddress addr;
+        std::string_view prefix;
+        int pluginIdx;
+        std::string_view pluginId;
+        std::string_view pluginName;
+        bool hasScreen;
+    };
+    const std::array<ChainCase, 4> cases = {{
+        {static_cast<int>(gui::screens::DeviceScope::Track), {domain::ChainTarget::Track, 0, 2}, "trk2", monoIdx,
+         "test.mono", "Mono gain", true},
+        {static_cast<int>(gui::screens::DeviceScope::Scene), {domain::ChainTarget::Rack, 0, 1}, "rack1", stereoIdx,
+         "test.stereo", "Stereo gain", false},
+        {static_cast<int>(gui::screens::DeviceScope::SendB), {domain::ChainTarget::Send, 1, 0}, "sendb0", monoIdx,
+         "test.mono", "Mono gain", true},
+        {static_cast<int>(gui::screens::DeviceScope::Master), {domain::ChainTarget::Master, 0, 1}, "mst1", stereoIdx,
+         "test.stereo", "Stereo gain", false},
+    }};
+
+    for (const auto& tc : cases)
+    {
+        CAPTURE(tc.prefix, tc.pluginId);
+        page.page.id = "device.fx";
+        REQUIRE(router.command({"device.setScope", tc.scope, 0, 0}));
+        REQUIRE(router.command({"device.selectUnit", tc.scope, static_cast<int>(tc.addr.unitIndex), 1}));
+
+        const auto* dv0 = static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"));
+        REQUIRE(dv0 != nullptr);
+        const int gSlot = domain::toGlobalFxSlot(tc.addr);
+        REQUIRE(dv0->globalSlot == gSlot);
+        const auto changesBefore = dv0->changes;
+
+        // Host via device.pluginSelect.
+        REQUIRE(router.command({"device.pluginSelect", tc.scope, static_cast<int>(tc.addr.unitIndex), tc.pluginIdx}));
+        pump();
+
+        REQUIRE(host->fx().live(0, gSlot));
+        const auto& modelSlot = domain::chainSlotOf(rig.bus.project(), 0, tc.addr);
+        CHECK(modelSlot.type == model::EffectType::Plugin);
+        CHECK(modelSlot.plugin.id == tc.pluginId);
+
+        // FxPluginSelectView reports deviceCurrent (and sendBCurrent for Send B unit 0).
+        const auto* psel = static_cast<const gui::popups::FxPluginSelectView*>(router.view("fx.pluginSelect"));
+        REQUIRE(psel != nullptr);
+        CHECK(psel->deviceCurrent == tc.pluginIdx);
+        if (tc.addr.target == domain::ChainTarget::Send && tc.addr.busIndex == 1 && tc.addr.unitIndex == 0)
+            CHECK(psel->sendBCurrent == tc.pluginIdx);
+
+        // FxPluginView::device populates cleanly and fx.deviceSlot columns use chainColumns + SLOT MIX.
+        const auto* pv = static_cast<const gui::screens::FxPluginView*>(router.view("fx.plugin"));
+        REQUIRE(pv != nullptr);
+        CHECK(pv->device.loaded);
+        CHECK(pv->device.name == tc.pluginName);
+        CHECK(pv->device.screen == tc.hasScreen);
+        CHECK_FALSE(pv->device.editor);
+        CHECK(pv->device.pageCount >= 1);
+        CHECK(pv->device.presets.source != nullptr);
+
+        const auto* dv = static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"));
+        REQUIRE(dv != nullptr);
+        CHECK(dv->changes != changesBefore);
+        CHECK(dv->slot.effect == "plugin");
+        CHECK(dv->slot.columns[0] == std::string(tc.prefix) + ".plugin.c1");
+        CHECK(dv->slot.columns[5] == std::string(tc.prefix) + ".plugin.mix");
+
+        // chainView reflects the same plugin columns.
+        const auto* dc = static_cast<const gui::screens::DeviceChainView*>(router.view("device.chain"));
+        REQUIRE(dc != nullptr);
+        const gui::screens::DeviceChainScopeView* scv =
+            tc.addr.target == domain::ChainTarget::Master  ? &dc->scopes[0]
+            : tc.addr.target == domain::ChainTarget::Rack  ? &dc->scopes[1]
+            : tc.addr.target == domain::ChainTarget::Track ? &dc->scopes[2]
+                                                           : &dc->sendB;
+        CHECK(scv->slots[tc.addr.unitIndex].effect == "plugin");
+        CHECK(scv->slots[tc.addr.unitIndex].name == tc.pluginName);
+        CHECK(scv->slots[tc.addr.unitIndex].page1[0] == std::string(tc.prefix) + ".plugin.c1");
+
+        // ParamSource spec + value get/set works for the chain slot key.
+        const auto c1Key = std::string(tc.prefix) + ".plugin.c1";
+        const auto* c1Spec = router.values().spec(c1Key);
+        REQUIRE(c1Spec != nullptr);
+        CHECK(c1Spec->label == "Gain");
+        CHECK(router.values().get(c1Key, 0) == Catch::Approx(25.0f));
+        router.values().set(c1Key, 0, 31.0f);
+        CHECK(host->fx().node(0, gSlot)->instance().value(42) == Catch::Approx(31.0));
+
+        // devicePresets() exposes PresetSource backed by presetChainFxSlot.
+        const auto* presets = static_cast<const gui::screens::FxPresetsView*>(router.view("fx.presets"));
+        REQUIRE(presets != nullptr);
+        REQUIRE(presets->device != nullptr);
+        CHECK(presets->device == pv->device.presets.source);
+        auto pSlot = host->presetChainFxSlot(0, tc.addr);
+        REQUIRE(pSlot != nullptr);
+        gui::PresetInfo pInfo{};
+        CHECK(presets->device->info(pInfo));
+        std::vector<gui::PresetItem> pItems;
+        std::uint64_t pToken = 0;
+        REQUIRE(presets->device->list(pItems, pToken));
+        std::string pMsg;
+        const std::string presetName = std::string("ChainTest_") + std::string(tc.prefix);
+        CHECK(presets->device->save(pToken, presetName, true, pMsg) == gui::PresetSource::Saved::Done);
+        REQUIRE(presets->device->list(pItems, pToken));
+        CHECK(pItems.size() >= 1);
+
+        // device.plugin.page succeeds on the active chain engineSlot.
+        CHECK(router.command({"device.plugin.page", gSlot, 0, 1}));
+
+        // device.plugin.editor opens screen (when available), switches knob 6 to .c6, renders pixels, and closes cleanly.
+        if (tc.hasScreen)
+        {
+            const int opensBefore = probe->screenOpens;
+            const int closesBefore = probe->screenCloses;
+            REQUIRE(router.command({"device.plugin.editor", gSlot, 0, 1}));
+            CHECK(probe->screenOpens == opensBefore + 1);
+            pump(2);
+            pv = static_cast<const gui::screens::FxPluginView*>(router.view("fx.plugin"));
+            REQUIRE(pv != nullptr);
+            CHECK(pv->device.editor);
+            REQUIRE(pv->pixels != nullptr);
+            CHECK(pv->width == 64);
+            CHECK(pv->height == 32);
+
+            dv = static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"));
+            REQUIRE(dv != nullptr);
+            CHECK(dv->slot.columns[5] == std::string(tc.prefix) + ".plugin.c6");
+
+            // Close via command c=0.
+            REQUIRE(router.command({"device.plugin.editor", gSlot, 0, 0}));
+            CHECK(probe->screenCloses == closesBefore + 1);
+            pv = static_cast<const gui::screens::FxPluginView*>(router.view("fx.plugin"));
+            CHECK_FALSE(pv->device.editor);
+            CHECK(pv->pixels == nullptr);
+
+            // Re-open, then verify changing active unit on device.fx auto-closes the editor on frame().
+            REQUIRE(router.command({"device.plugin.editor", gSlot, 0, 1}));
+            pump(1);
+            REQUIRE(router.command({"device.selectUnit", tc.scope, 0, 1}));
+            if (tc.addr.unitIndex == 0) // Send B U0 was already unit 0 -> switch scope away
+                REQUIRE(router.command({"device.setScope", 0, 0, 0}));
+            router.frame(now += 16);
+            CHECK(probe->screenCloses == closesBefore + 2);
+            REQUIRE(router.command({"device.setScope", tc.scope, 0, 0}));
+            REQUIRE(router.command({"device.selectUnit", tc.scope, static_cast<int>(tc.addr.unitIndex), 1}));
+        }
+        else
+        {
+            CHECK_FALSE(router.command({"device.plugin.editor", gSlot, 0, 1}));
+        }
+
+        // Clearing via device.pluginSelect(..., -1) sets EffectType::Off and unmounts.
+        REQUIRE(router.command({"device.pluginSelect", tc.scope, static_cast<int>(tc.addr.unitIndex), -1}));
+        pump(6);
+        CHECK(domain::chainSlotOf(rig.bus.project(), 0, tc.addr).type == model::EffectType::Off);
+        CHECK_FALSE(host->fx().mounted(0, gSlot));
+    }
+
+    // Also test direct domain::selectChainFxPlugin mounts via PluginHost.
+    const domain::ChainAddress rackU1 {domain::ChainTarget::Rack, 2, 1};
+    REQUIRE(domain::selectChainFxPlugin(rig.bus, 2, rackU1, "test.mono", "Mono gain",
+                                        (rig.clapDir / "effects.clap").string()));
+    pump(6);
+    CHECK(host->fx().live(2, domain::toGlobalFxSlot(rackU1)));
+}
 #endif

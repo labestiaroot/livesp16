@@ -208,3 +208,59 @@ TEST_CASE("fx live: BUG-02 non-focused rack fx.meter waits for meteredSlot AND m
     CHECK(r.host.feed().fx.meteredSlot == logicalSlot);
     CHECK(r.host.feed().fx.meteredRack == 5);
 }
+
+TEST_CASE("fx live: BUG-06 fx.meter disambiguates globalSlot 2..3 (c.c < 0) from legacy Send/Master (c.c >= 0)",
+          "[app][fx][metering][bug-06]")
+{
+    Rig r;
+    auto proj = model::newProject();
+    auto& tr0 = proj->scenes[0].tracks[0];
+    tr0.type = model::TrackType::Thru;
+    tr0.inputSource = model::input::kCodeLine;
+    tr0.volume = 100;
+    tr0.chainSlot(2).type = model::EffectType::StudioComp;
+    tr0.chainSlot(2).params = {0.0, 1.0, 0.0, 0.2, 0.5, 1.0};
+    tr0.chainSlot(3).type = model::EffectType::StudioEq;
+    tr0.chainSlot(3).params = {0.5, 0.5, 0.5, 0.7, 0.5, 0.5};
+    proj->sendChainSlot(0).type = model::EffectType::Chorus;
+    proj->masterChainSlot(0).type = model::EffectType::MasterLimiter;
+    r.bus.replaceProject(std::move(proj));
+    r.host.sync().installProject(r.bus.project());
+    r.run(8, 0.4f);
+
+    // globalSlot 2 = Track 0 (UI Track 1) Unit 3, globalSlot 3 = Track 0 Unit 4.
+    // With c.c = -1, fx.meter MUST meter globalSlot 2 and 3, NOT Send A (160) or Master (168)!
+    REQUIRE(r.cmd("fx.meter", 2, 0, -1));
+    r.run(8, 0.4f);
+    CHECK(r.host.feed().fx.meteredSlot == 2);
+    CHECK(r.host.feed().fx.meteredSlot != engine::fxbank::kSendASlotBase);
+    REQUIRE(r.live() != nullptr);
+    CHECK(r.live()->valid);
+    CHECK(r.live()->in[0] > 0.05f);
+
+    REQUIRE(r.cmd("fx.meter", 3, 0, -1));
+    r.run(8, 0.4f);
+    CHECK(r.host.feed().fx.meteredSlot == 3);
+    CHECK(r.host.feed().fx.meteredSlot != engine::fxbank::kMasterSlotBase);
+    REQUIRE(r.live() != nullptr);
+    CHECK(r.live()->valid);
+
+    // Legacy backward compatibility: c.c >= 0 still maps a == 2 -> Send A (160) and a == 3 -> Master (168).
+    REQUIRE(r.cmd("fx.meter", 2, 0, 0));
+    r.run(8, 0.0f);
+    CHECK(r.host.feed().fx.meteredSlot == engine::fxbank::kSendASlotBase);
+    REQUIRE(r.live() != nullptr);
+    CHECK(r.live()->valid);
+
+    REQUIRE(r.cmd("fx.meter", 3, 0, 0));
+    r.run(8, 0.0f);
+    CHECK(r.host.feed().fx.meteredSlot == engine::fxbank::kMasterSlotBase);
+    REQUIRE(r.live() != nullptr);
+    CHECK(r.live()->valid);
+
+    // Clearing meter (a = -1) resets meteredSlot to -1 and invalidates fx.live.
+    REQUIRE(r.cmd("fx.meter", -1, 0, 0));
+    r.run(4, 0.0f);
+    CHECK(r.host.feed().fx.meteredSlot == -1);
+    CHECK(r.live() == nullptr);
+}
