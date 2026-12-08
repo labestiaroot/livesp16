@@ -358,7 +358,10 @@ void Log::vwrite(LogLevel level, const char* tag, const char* format, va_list ar
     if (level < level_)
         return;
     char text[1024];
-    std::vsnprintf(text, sizeof text, format != nullptr ? format : "", args);
+    if (format != nullptr)
+        std::vsnprintf(text, sizeof text, format, args);
+    else
+        text[0] = '\0';
     emit(level, tag, text);
 }
 
@@ -396,7 +399,10 @@ void Log::realtime(LogLevel level, const char* tag, const char* format, ...) noe
         std::strncpy(m.tag, tag, sizeof m.tag - 1);
     va_list args;
     va_start(args, format);
-    std::vsnprintf(m.text, sizeof m.text, format != nullptr ? format : "", args);
+    if (format != nullptr)
+        std::vsnprintf(m.text, sizeof m.text, format, args);
+    else
+        m.text[0] = '\0';
     va_end(args);
     if (! rtQueue_.push(m))
         dropped_.fetch_add(1, std::memory_order_relaxed);
