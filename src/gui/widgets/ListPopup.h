@@ -24,6 +24,7 @@ public:
     bool textKey(TextKey) override;
     bool text(std::string_view utf8) override;
     void cancel() override;
+    std::string_view stripTitle() const override { return req_.title; }
 
     int focusedItem() const noexcept; // index into the request's items, -1 = none
     int firstVisibleRow() const noexcept { return first_; }

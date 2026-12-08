@@ -1,8 +1,7 @@
-// ContextBar (ADR-TWL-04, TWL-03.1): y 40–136 on surface-1 with a 1 lpx border bottom edge. Slot A = PROJECT or
-// BACK, B = TEMPO · Q (BPM | QUANTIZE), D = POS (BAR:BEAT:STEP · SCN/PAT + clickable PatternScope badge), E = three
-// menu buttons (DEVICES (N), SONG, UTILITY) on top-level screens, the selected track's box on track screens, or
-// TRACK TYPE + BYPASS on the TRACK MENU, or the PRESET card of a slot with presets.
-// Hit-testing returns which item a touch lands on; the shell decides what it opens.
+// ContextBar (PR-D2 D-01 / D-03 / D-18): y 32–112 (h=80) on surface-1 with strong industrial border.
+// Left: Slot A = [PROJECT / ↩], Slot B = [BPM] only (QUANTIZE removed), Slot D = [BAR:BEAT:STEP] only (SCOPE &
+// SCN·PAT removed). Right (Slot E, w=800): Menu = [MIXER] [BUSES (N)] [XY FX reserved] [SONG] [UTILITY], or
+// TrackContext (with Rxx·Pyy badge), or TrackTypeBypass, or PresetCard. Zero ghost hit-testing on reserved slots.
 #pragma once
 
 #include "gui/core/ScreenSpec.h"
@@ -18,9 +17,9 @@ struct ContextBarModel
     bool back = false; // slot A shows BACK (PROJECT pages and track screens, UI-343)
     std::string_view bpm = "120.0", quantize = "1/16", scene = "01", pattern = "01", position = "001:01:01";
     bool playing = false;
-    int patternScope = 0;       // 0 = GLB, 1 = SCN, 2 = TRK
-    int activeDevices = 0;      // active non-bypassed device count (DEVICES (N))
-    int menuSelected = -1;      // 0 DEVICES, 1 SONG, 2 UTILITY, -1 none
+    int patternScope = 0;       // legacy field (not drawn in ContextBar per D-03)
+    int activeDevices = 0;      // active non-bypassed device count (BUSES (N))
+    int menuSelected = -1;      // 0 MIXER, 1 BUSES, 2 SONG, 3 UTILITY, -1 none
     int pressed = -1;           // Item pressed (surface-3 for motion.fast)
     // TrackContext
     int track = 1;
@@ -29,9 +28,7 @@ struct ContextBarModel
     // TrackTypeBypass
     std::string_view trackType = "SAMPLE";
     bool bypass = false;
-    // PRESET card (gui/core/Presets.h): set by the shell when the screen's body shows a slot with presets; replaces
-    // slot E's track box or menu buttons: the track chip, the caption ("PRESET · DELAY"), the preset's name ("Dub
-    // Echo *" while modified: the "*" in warn), its origin badge and the ‹ › step buttons.
+    // PRESET card (gui/core/Presets.h): replaces slot E on preset-capable screens.
     bool preset = false;
     std::string_view presetCaption{}, presetName{}, presetOrigin{};
     bool presetModified = false, presetNone = false;
@@ -46,10 +43,12 @@ public:
         None = -1,
         SlotA = 0,
         Bpm,
-        Quantize,
+        Quantize,     // legacy enumerator kept for compile compat (removed from ContextBar per D-03)
         Position,
-        PatternScope,
-        Devices,
+        PatternScope, // legacy enumerator kept for compile compat (removed from ContextBar per D-03)
+        Mixer,
+        Buses,
+        Devices = Buses, // legacy alias for Buses
         Song,
         Utility,
         TrackBox,
@@ -66,7 +65,7 @@ public:
     const ContextBarModel& model() const noexcept { return model_; }
     RectF bounds() const noexcept override;
     void build(DrawList&, const UiContext&) const override;
-    Item hit(float x, float y) const noexcept; // canvas lpx; 44 lpx hit areas are guaranteed by the 72 lpx items
+    Item hit(float x, float y) const noexcept; // canvas lpx; 64 lpx tall controls guarantee >= 44 lpx hit areas
 
 private:
     ContextBarModel model_;

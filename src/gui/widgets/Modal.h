@@ -20,6 +20,7 @@ public:
     bool handle(const hal::ControlEvent&, UiContext&) override;
     bool dirty(double nowMs) const override { return body_ && body_->dirty(nowMs); }
     std::span<const PopupBinding> bindings() const override { return bindings_; }
+    std::string_view stripTitle() const override { return title_; }
     bool swallowsEncoders() const override { return ! bindings_.empty(); }
     Widget* body() noexcept { return body_.get(); }
 

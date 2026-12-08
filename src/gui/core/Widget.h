@@ -43,6 +43,7 @@ struct UiContext
     const TextMeasure& measure;
     double nowMs;
     FocusState& focus;
+    const ThemeStyle& style = theme::defaultStyle();
 };
 
 class Widget

@@ -2,6 +2,9 @@
 
 #include "gui/core/Layout.h"
 #include "gui/core/Timing.h"
+#include "gui/theme/Draw.h"
+
+#include <algorithm>
 
 namespace gui
 {
@@ -13,7 +16,7 @@ constexpr std::string_view kEllipsis = "\xE2\x80\xA6"; // …
 // A 12 lpx (glyph size) chevron with 8 lpx gaps on both sides (frame.md Breadcrumb), as the mockups place it.
 constexpr float kGap = tk::space[2];
 constexpr float kDspGap = tk::space[1]; // between the DSP label and its value
-constexpr TextStyleId kCrumb = TextStyleId::Title; // the breadcrumb, large enough to read from a distance
+constexpr TextStyleId kCrumb = TextStyleId::Label; // crisp compact breadcrumb in 32 lpx StatusRow (PR-D2 D-01)
 
 float chevronW(const TextMeasure& m)
 {
@@ -68,6 +71,7 @@ void StatusRow::build(DrawList& dl, const UiContext& ctx) const
 {
     const auto& p = ctx.palette;
     const float cy = layout::statusCentreY;
+    draw::hline(dl, 0, layout::canvasW, layout::statusH, p.border);
     std::array<int, kMaxSegments> idx{};
     const int n = layout(model_.breadcrumb, ctx.measure, idx);
     float x = layout::breadcrumbX;
@@ -145,8 +149,9 @@ void StatusRow::build(DrawList& dl, const UiContext& ctx) const
             dl.text(right, cy, Align::Right, TextStyleId::Label, p.text1, detail);
             right -= labelW(detail) + static_cast<float>(tk::space[3]);
         }
-        const float w = labelW(label) + 2 * static_cast<float>(tk::space[4]), h = 30;
-        dl.fill({right - w, cy - h / 2, w, h}, solo ? p.warn : p.accent, tk::radiusXs);
+        const float w = labelW(label) + 2 * static_cast<float>(tk::space[3]), h = 24;
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+        dl.fill({right - w, cy - h / 2, w, h}, solo ? p.warn : p.accent, rad);
         dl.text(right - w / 2, cy, Align::Centre, TextStyleId::Label, p.onAccent, label);
     }
 }

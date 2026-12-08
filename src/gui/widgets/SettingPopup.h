@@ -20,6 +20,7 @@ public:
     void build(DrawList&, const UiContext&) const override;
     bool handle(const hal::ControlEvent&, UiContext&) override;
     bool textKey(TextKey) override;
+    std::string_view stripTitle() const override { return req_.title; }
 
     int focusedRow() const noexcept { return focus_; }
     bool editing() const noexcept { return editing_; }

@@ -65,6 +65,11 @@ public:
     Navigator& navigator() noexcept { return nav_; }
     FocusState& focus() noexcept { return focus_; }
     const KnobStrip& strip() const noexcept { return strip_; }
+    bool stripCollapsed() const noexcept;
+    RectF bodyBounds() const noexcept;
+    float effectiveStripY() const noexcept;
+    const ThemeStyle& themeStyle() const noexcept { return themeStyle_; }
+    void setThemeStyle(ThemeStyle style) noexcept { themeStyle_ = theme::sanitizeStyle(style); }
     bool knobLockable(int knob0) const;
     const ContextBar& contextBar() const noexcept { return contextBar_; }
     Widget* body() noexcept { return body_.get(); }
@@ -128,6 +133,8 @@ private:
     APP_PRINTF_FORMAT(2, 3) void log(const char* fmt, ...) const;
     void enterScreen(double nowMs);
     void resolveStrip();
+    bool hasBoundColumns() const noexcept;
+    RectF activeModalRect() const noexcept;
     void updateFrameModels(double nowMs);
     bool dspShown() const; // ui.showDsp is ON
     void updateStripModel(double nowMs);
@@ -154,6 +161,7 @@ private:
     std::function<const void*(std::string_view)> views_;
     Navigator nav_;
     UiState state_{};
+    ThemeStyle themeStyle_ = theme::defaultStyle();
     EngineFeeds feeds_{};
     FocusState focus_{};
 
