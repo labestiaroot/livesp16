@@ -614,7 +614,12 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                     return false;
                 recovered = true;
                 auxDrops_.fetch_add(1, std::memory_order_relaxed);
-                return snd_pcm_prepare(p.pcm) >= 0;
+                if (snd_pcm_prepare(p.pcm) < 0)
+                    return false;
+                const int count = std::max(1, format_.periods - 2);
+                for (int i = 0; i < count; ++i)
+                    prefillStream(p, nullptr);
+                return true;
             });
         if (res.ok)
         {
@@ -636,8 +641,12 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                 {
                     if (! recovered)
                         auxDrops_.fetch_add(1, std::memory_order_relaxed);
-                    if (n == -EPIPE)
-                        snd_pcm_prepare(p.pcm);
+                    if (n == -EPIPE && snd_pcm_prepare(p.pcm) >= 0)
+                    {
+                        const int count = std::max(1, format_.periods - 2);
+                        for (int i = 0; i < count; ++i)
+                            prefillStream(p, nullptr);
+                    }
                     return;
                 }
                 done += chunk;
@@ -656,8 +665,13 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
     if (n == static_cast<snd_pcm_sframes_t>(period))
         return;
     auxDrops_.fetch_add(1, std::memory_order_relaxed); // full, short or an xrun: never wait for it
-    if (n == -EPIPE)
-        snd_pcm_prepare(p.pcm); // restarts at its threshold
+    if (n == -EPIPE && snd_pcm_prepare(p.pcm) >= 0)
+    {
+        std::fill(fallbackBytes.begin(), fallbackBytes.end(), 0);
+        const int count = std::max(1, format_.periods - 2);
+        for (int i = 0; i < count; ++i)
+            prefillStream(p, fallbackBytes.data());
+    }
 }
 
 void CodecGroup::readCapture(Pcm& p, std::vector<std::int32_t>& fallbackBytes, int firstInput, float gain) noexcept

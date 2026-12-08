@@ -298,8 +298,10 @@ TEST_CASE("two-layer commands: SetRackBus fields, clamping, DeepSize tracking, c
     edit::ChangeSet cs;
     clampedHigh->collectChanges(cs);
     REQUIRE(cs.structural().size() == 1);
-    CHECK(cs.structural()[0].kind == edit::Structure::Scene);
+    CHECK(cs.structural()[0].kind == edit::Structure::RackBus);
     CHECK(cs.structural()[0].scope == base::Scope::ofScene(base::SceneIndex {base::kRacks - 1}));
+    CHECK_FALSE(cs.dirty().project);
+    CHECK(cs.dirty().scenes.test(base::kRacks - 1));
 
     REQUIRE(f.bus.execute(std::move(clampedLow)));
     REQUIRE(f.bus.execute(std::move(clampedHigh)));

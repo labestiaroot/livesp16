@@ -533,3 +533,151 @@ TEST_CASE("notes.router: NoteKind::Pressure normalizes [0..1] and preserves held
     r->block();
     CHECK(r->router.blockEvents().empty());
 }
+
+TEST_CASE("notes.router.bug04d: non-focused rack parity for StepMuted, mute/solo audibleMask, Mixer locks, and ducks",
+          "[notes][multirack][bug-04d]")
+{
+    auto r = makeRig();
+    // Focus remains on Rack 0 (scene_ == 0, focusedRack_ == 0); test non-focused Rack 5 alongside Rack 0.
+    r->router.setScene(0);
+    r->router.setFocusedRack(0);
+    r->router.setAudibleRacks(static_cast<std::uint16_t>((1u << 0) | (1u << 5)));
+    r->router.setAudibleTracks(0, 0xFFFFu);
+    r->router.setAudibleTracks(5, 0xFFFFu);
+
+    auto seqOn = [](int rack, int track, int frame, const LockSet* locks = nullptr) {
+        NoteEvent e {};
+        e.rack = static_cast<std::uint8_t>(rack);
+        e.track = static_cast<std::uint8_t>(track);
+        e.velocity = 120;
+        e.kind = NoteKind::On;
+        e.source = NoteSource::Sequencer;
+        e.frame = static_cast<std::uint8_t>(frame);
+        e.locks = locks;
+        return e;
+    };
+
+    auto liveOn = [](int rack, int track, int pad) {
+        LiveNote n;
+        n.pad = static_cast<std::int8_t>(pad);
+        n.rack = static_cast<std::int8_t>(rack);
+        n.track = static_cast<std::uint8_t>(track);
+        n.velocity = 110;
+        n.key = 60;
+        return n;
+    };
+
+    // Configure identical strip states on focused Rack 0 and non-focused Rack 5:
+    //   Track 2: mute=true, stopSteps=true  (StepMuted: sequencer steps -> LockOnly, live pads still sound & duck)
+    //   Track 3: mute=true, stopSteps=false (STOP SOUND: muted in audibleMask, sequencer steps fire without ducks)
+    //   Track 4: solo=true                  (audible in audibleMask, ducks=true)
+    //   Track 1: default unmuted            (gated by Track 4 solo in audibleMask, ducks=false)
+    for (int rack : {0, 5})
+    {
+        engine::mix::StripParams stopStepsMuted {};
+        stopStepsMuted.mute = true;
+        stopStepsMuted.stopSteps = true;
+        r->mixer.setStrip(rack, 2, stopStepsMuted, 0);
+
+        engine::mix::StripParams stopSoundMuted {};
+        stopSoundMuted.mute = true;
+        stopSoundMuted.stopSteps = false;
+        r->mixer.setStrip(rack, 3, stopSoundMuted, 0);
+
+        engine::mix::StripParams soloed {};
+        soloed.solo = true;
+        r->mixer.setStrip(rack, 4, soloed, 0);
+    }
+
+    // Verify Mixer::audibleMask(rack), Mixer::stepsMuted(rack, t), and NoteRouter::muted(rack, t) parity.
+    CHECK(r->mixer.audibleMask(5) == r->mixer.audibleMask(0));
+    CHECK((r->mixer.audibleMask(5) & (1u << 2)) != 0u);
+    CHECK((r->mixer.audibleMask(5) & (1u << 3)) == 0u);
+    CHECK((r->mixer.audibleMask(5) & (1u << 4)) != 0u);
+    CHECK((r->mixer.audibleMask(5) & (1u << 1)) == 0u); // muted by solo on track 4
+    CHECK(r->mixer.stepsMuted(5, 2));
+    CHECK_FALSE(r->mixer.stepsMuted(5, 3));
+    CHECK(r->mixer.stepsMuted(5, 2) == r->mixer.stepsMuted(0, 2));
+    CHECK(r->mixer.stepsMuted(5, 3) == r->mixer.stepsMuted(0, 3));
+
+    // Sequencer hits on Rack 0 & Rack 5 Tracks 1, 2, 3, 4:
+    for (int rack : {0, 5})
+    {
+        REQUIRE(r->router.push(seqOn(rack, 1, 0)));
+        REQUIRE(r->router.push(seqOn(rack, 2, 4)));
+        REQUIRE(r->router.push(seqOn(rack, 3, 8)));
+        REQUIRE(r->router.push(seqOn(rack, 4, 12)));
+    }
+    r->router.process();
+
+    const auto evs = r->router.blockEvents();
+    REQUIRE(evs.size() == 8);
+    auto findEv = [&](int rack, int track) -> const NoteEvent& {
+        for (const auto& e : evs)
+            if (e.rack == rack && e.track == track)
+                return e;
+        FAIL("Missing routed event for rack/track");
+        return evs[0];
+    };
+
+    for (int t : {1, 2, 3, 4})
+    {
+        const auto& e0 = findEv(0, t);
+        const auto& e5 = findEv(5, t);
+        CHECK(e5.kind == e0.kind);
+        CHECK(e5.ducks == e0.ducks);
+    }
+    CHECK(findEv(5, 2).kind == NoteKind::LockOnly); // STOP STEPS downgraded step to LockOnly
+    CHECK_FALSE(findEv(5, 2).ducks);
+    CHECK(findEv(5, 3).kind == NoteKind::On); // STOP SOUND still fires On, but ducks=false
+    CHECK_FALSE(findEv(5, 3).ducks);
+    CHECK(findEv(5, 1).kind == NoteKind::On); // solo-gated track: ducks=false
+    CHECK_FALSE(findEv(5, 1).ducks);
+    CHECK(findEv(5, 4).kind == NoteKind::On); // soloed track: ducks=true
+    CHECK(findEv(5, 4).ducks);
+    CHECK(r->router.duckMask(5) == r->router.duckMask(0));
+    CHECK(r->router.duckMask(5) == (1u << 4));
+    CHECK(r->router.hits(5, 2) == 0);
+    CHECK(r->router.hits(5, 4) == 1);
+
+    // Live pad hit on Track 2 (StepMuted) in non-focused Rack 5 still plays On and sets ducks!
+    REQUIRE(r->router.pushLive(liveOn(0, 2, 2)));
+    REQUIRE(r->router.pushLive(liveOn(5, 2, 2)));
+    r->router.process();
+    CHECK(r->router.hits(5, 2) == 1);
+    CHECK(r->router.hits(5, 2) == r->router.hits(0, 2));
+    CHECK((r->router.duckMask(5) & (1u << 2)) != 0u);
+    CHECK(r->router.duckMask(5) == r->router.duckMask(0));
+
+    // Step Mixer parameter locks (volume, pan, mute) + revert on non-focused Rack 5 Track 6 vs Rack 0 Track 6:
+    // Clear solo on Track 4 so Track 6 is audible first.
+    for (int rack : {0, 5})
+        r->mixer.setStrip(rack, 4, engine::mix::StripParams {}, 0);
+
+    float lockVals[16] {};
+    lockVals[engine::mix::kLockVolume] = 35.0f;
+    lockVals[engine::mix::kLockPan] = -48.0f;
+    lockVals[engine::mix::kLockMute] = 1.0f;
+    LockSet locks;
+    locks.values = lockVals;
+    locks.mask = (1ull << engine::mix::kLockVolume) | (1ull << engine::mix::kLockPan) | (1ull << engine::mix::kLockMute);
+
+    REQUIRE(r->router.push(seqOn(0, 6, 16, &locks)));
+    REQUIRE(r->router.push(seqOn(5, 6, 16, &locks)));
+    r->router.process();
+
+    CHECK(r->mixer.applied(5, 6).volume == 35);
+    CHECK(r->mixer.applied(5, 6).pan == -48);
+    CHECK(r->mixer.applied(5, 6).mute);
+    CHECK(r->mixer.applied(5, 6) == r->mixer.applied(0, 6));
+    CHECK((r->mixer.audibleMask(5) & (1u << 6)) == 0u);
+
+    // Subsequent unlocked step reverts Rack 5 Track 6 back to strip defaults (matching Rack 0).
+    REQUIRE(r->router.push(seqOn(0, 6, 0, nullptr)));
+    REQUIRE(r->router.push(seqOn(5, 6, 0, nullptr)));
+    r->router.process();
+
+    CHECK(r->mixer.applied(5, 6) == engine::mix::StripParams {});
+    CHECK(r->mixer.applied(5, 6) == r->mixer.applied(0, 6));
+    CHECK((r->mixer.audibleMask(5) & (1u << 6)) != 0u);
+}

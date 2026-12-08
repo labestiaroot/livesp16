@@ -28,6 +28,7 @@
 #include "fx/FxProcessor.h"
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <memory>
@@ -80,6 +81,8 @@ public:
     bool insertIdle(int rack, int track) const noexcept;
     bool rackTracksIdle(int rack) const noexcept;
     void processTrackChain(int rack, int track, float* l, float* r) noexcept;
+    void setParallelProcessing(bool on) noexcept { parallelProcessing_ = on; }
+    void commitParallelSlotUpdates() noexcept;
     void silenceAndClearRack(int rack) noexcept;
     float rackGrDb(int rack) const noexcept;
     const std::array<std::uint64_t, kSparseMaskWords>& sparseActiveSlotsMask() const noexcept
@@ -231,6 +234,7 @@ private:
     void setSlotModulationPhysical(int p, int type, int k, float amount) noexcept;
     void applyTrackStepLocksToChain(int chain, const FxStepLocks& locks) noexcept;
     void markReleaseCandidate(int p) noexcept;
+    void updateActiveBitPhysicalNoProject(int p) noexcept;
     void updateActiveBitPhysical(int p) noexcept;
     void projectFocusedActiveMask() const noexcept;
     void rebuildActiveMask() noexcept;
@@ -301,6 +305,11 @@ private:
     int meteredLogical_ = -1;
     int meteredRack_ = -1;
     bool restartLfos_ = true;
+    bool parallelProcessing_ = false;
+    std::atomic<bool> hasParallelUpdates_ {false};
+    std::atomic<bool> hasParallelChainReleases_ {false};
+    std::array<std::uint8_t, kSparseFxSlots> parallelTouched_ {};
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> parallelChainRelease_ {};
     SpectrumTap spectrumTap_ {};
 };
 } // namespace engine::fxbank

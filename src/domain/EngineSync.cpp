@@ -11,6 +11,7 @@
 #include "model/Project.h"
 #include "params/Params.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 
@@ -249,7 +250,7 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
     for (const auto& c : changes.params())
         sendParam(project, c);
     // Structural changes: each scene image / pattern once per set, however many changes name it.
-    std::uint16_t scenes = 0, motions = 0, samplesAll = 0;
+    std::uint16_t scenes = 0, motions = 0, samplesAll = 0, rackBuses = 0;
     std::array<std::uint64_t, base::kScenes> patterns {};
     std::array<std::uint16_t, base::kScenes> sampleTracks {};
     static_assert(base::kPatterns <= 8 * sizeof(std::uint64_t) && base::kTracks <= 8 * sizeof(std::uint16_t) &&
@@ -272,6 +273,10 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
                 samplesAll |= sceneBit;
             }
             break;
+        case Structure::RackBus:
+            if (s >= 0)
+                rackBuses |= sceneBit;
+            break;
         case Structure::Track:
             scenes |= sceneBit;
             if (s >= 0 && c.scope.track.valid())
@@ -285,6 +290,10 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
             break;
         case Structure::LfoTarget:
             scenes |= sceneBit;
+            break;
+        case Structure::TrackPattern:
+            if (s >= 0)
+                scenes |= sceneBit;
             break;
         case Structure::Pattern:
             scenes |= sceneBit; // length and masks live in the image
@@ -317,7 +326,24 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
     }
     for (int s = 0; s < base::kScenes; ++s)
     {
-        if (scenes & (1u << s))
+        const auto sceneBit = static_cast<std::uint16_t>(1u << s);
+        if ((rackBuses & sceneBit) != 0 && (scenes & sceneBit) == 0)
+        {
+            const auto& src = project.scenes[static_cast<std::size_t>(s)].bus;
+            engine::mix::RackBusParams p;
+            p.volume = static_cast<std::uint8_t>(std::clamp(src.volume, 0, 127));
+            p.send = static_cast<std::uint8_t>(std::clamp(src.sendA, 0, 127));
+            p.sendB = static_cast<std::uint8_t>(std::clamp(src.sendB, 0, 127));
+            p.pan = static_cast<std::int8_t>(std::clamp(src.pan, -64, 64));
+            p.mute = src.mute;
+            p.solo = src.solo;
+            p.outAssign = static_cast<std::uint8_t>(src.output);
+            if (bridge_.setRackBus(s, s, p))
+                ++stats_.params;
+            else
+                ++stats_.failed;
+        }
+        if (scenes & sceneBit)
             installScene(project, s);
         for (int p = 0; p < base::kPatterns; ++p)
             if (patterns[static_cast<std::size_t>(s)] & (1ull << p))

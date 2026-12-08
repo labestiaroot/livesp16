@@ -127,8 +127,8 @@ private:
     std::vector<model::MotionLane> lanes_;
 };
 
-// Active pattern index of a track inside a scene (Scene::trackPatterns[track]), emitting Structure::Scene so
-// EngineSync re-installs SceneImage with 0 RT allocations.
+// Active pattern index of a track inside a scene (Scene::trackPatterns[track]), emitting Structure::TrackPattern so
+// EngineSync re-installs SceneImage without rebuilding all patterns, motions, or samples.
 class SetTrackPattern final : public edit::Command
 {
 public:
@@ -144,7 +144,9 @@ public:
     }
     void collectChanges(edit::ChangeSet& c) const override
     {
-        c.add(edit::StructuralChange {edit::Structure::Scene, base::Scope::ofScene(sceneIx(scene_)), {}});
+        c.add(edit::StructuralChange {edit::Structure::TrackPattern,
+                                      base::Scope::ofTrack(sceneIx(scene_), base::TrackIndex {track_}),
+                                      base::PatternIndex {pattern_}});
     }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 

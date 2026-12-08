@@ -50,19 +50,6 @@ using SwitchOp = engine::bridge::SwitchOp;
 
 std::size_t at(int i) noexcept { return static_cast<std::size_t>(i); }
 
-engine::mix::RackBusParams toRackParams(const model::RackBus& rb) noexcept
-{
-    engine::mix::RackBusParams p;
-    p.volume = static_cast<std::uint8_t>(std::clamp(rb.volume, 0, 127));
-    p.send = static_cast<std::uint8_t>(std::clamp(rb.sendA, 0, 127));
-    p.sendB = static_cast<std::uint8_t>(std::clamp(rb.sendB, 0, 127));
-    p.pan = static_cast<std::int8_t>(std::clamp(rb.pan, -64, 64));
-    p.mute = rb.mute;
-    p.solo = rb.solo;
-    p.outAssign = static_cast<std::uint8_t>(rb.output);
-    return p;
-}
-
 int formatRackPan(const void*, float v, char* buf, int n) noexcept
 {
     const long p = std::lround(v);
@@ -162,12 +149,7 @@ public:
             next.sendB = std::clamp(static_cast<int>(std::lround(value)), 0, 127);
         else
             return;
-        if (c_.bus->execute(std::make_unique<edit::SetRackBus>(rack, next, edit::Coalesce::Yes)) && c_.engine != nullptr)
-        {
-            const int curScene = c_.state() != nullptr ? c_.state()->activeScene()
-                                                       : (c_.bus->project().settings.currentScene & (base::kScenes - 1));
-            c_.engine->bridge().setRackBus(curScene, rack, toRackParams(next));
-        }
+        c_.bus->execute(std::make_unique<edit::SetRackBus>(rack, next, edit::Coalesce::Yes));
     }
 
 private:
@@ -948,10 +930,7 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
         const int rack = rack0 & (base::kRacks - 1);
         model::RackBus next = s->project().scenes[at(rack)].bus;
         fn(next);
-        const bool ok = s->run(std::make_unique<edit::SetRackBus>(rack, next, col));
-        if (ok && s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().setRackBus(s->current().first, rack, toRackParams(next));
-        return ok;
+        return s->run(std::make_unique<edit::SetRackBus>(rack, next, col));
     };
     r.addCommand("rack.toggleMute", [updateRack](const UiCommand& c) {
         return updateRack(c.a, [](model::RackBus& rb) { rb.mute = ! rb.mute; }, edit::Coalesce::No);
@@ -968,7 +947,6 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
                 othersMuted = false;
         const bool unmuteAll = othersMuted && ! p.scenes[at(me)].bus.mute;
         auto group = std::make_unique<edit::CommandGroup>("RACK MUTE");
-        std::array<bool, base::kRacks> changed {};
         for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
         {
             const bool want = unmuteAll ? false : (rIdx != me);
@@ -976,18 +954,10 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
             if (next.mute != want)
             {
                 next.mute = want;
-                changed[at(rIdx)] = true;
                 group->add(std::make_unique<edit::SetRackBus>(rIdx, next, edit::Coalesce::No));
             }
         }
-        if (group->empty() || ! s->run(std::move(group)))
-            return false;
-        if (s->ctx.engine != nullptr)
-            for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
-                if (changed[at(rIdx)])
-                    s->ctx.engine->bridge().setRackBus(s->current().first, rIdx,
-                                                      toRackParams(s->project().scenes[at(rIdx)].bus));
-        return true;
+        return ! group->empty() && s->run(std::move(group));
     });
     r.addCommand("rack.setVolume", [updateRack](const UiCommand& c) {
         return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.volume = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);

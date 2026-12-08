@@ -93,18 +93,6 @@ private:
     model::PatternScope scope_;
     int scene_, track_, pattern_;
 };
-
-engine::mix::RackBusParams toRackParams(const model::RackBus& rb) noexcept
-{
-    engine::mix::RackBusParams p;
-    p.volume = static_cast<std::uint8_t>(std::clamp(rb.volume, 0, 127));
-    p.send = static_cast<std::uint8_t>(std::clamp(rb.sendA, 0, 127));
-    p.pan = static_cast<std::int8_t>(std::clamp(rb.pan, -64, 64));
-    p.mute = rb.mute;
-    p.solo = rb.solo;
-    p.outAssign = static_cast<std::uint8_t>(rb.output);
-    return p;
-}
 } // namespace
 
 Performer::Performer(edit::CommandBus& bus, engine::bridge::EngineBridge* bridge)
@@ -539,13 +527,10 @@ const model::RackBus& Performer::rackBus(int /*scene*/, int rack) const noexcept
     return bus_.project().scenes[static_cast<std::size_t>(wrap(rack, base::kRacks))].bus;
 }
 
-bool Performer::commitRackBus(int scene, int rack, const model::RackBus& next, bool coalesce)
+bool Performer::commitRackBus(int /*scene*/, int rack, const model::RackBus& next, bool coalesce)
 {
-    const int s = wrap(scene, base::kScenes);
     const int r = wrap(rack, base::kRacks);
     bus_.execute(std::make_unique<edit::SetRackBus>(r, next, coalesce ? edit::Coalesce::Yes : edit::Coalesce::No));
-    if (bridge_ != nullptr)
-        bridge_->setRackBus(s, r, toRackParams(rackBus(r, r)));
     return true;
 }
 
@@ -573,7 +558,6 @@ bool Performer::muteOtherRacks(int keepRack)
             othersMuted = false;
     const bool unmuteAll = othersMuted && ! p.scenes[static_cast<std::size_t>(me)].bus.mute;
     auto group = std::make_unique<edit::CommandGroup>("RACK MUTE");
-    std::array<bool, base::kRacks> changed {};
     for (int r = 0; r < base::kRacks; ++r)
     {
         const bool want = unmuteAll ? false : (r != me);
@@ -581,17 +565,12 @@ bool Performer::muteOtherRacks(int keepRack)
         if (next.mute != want)
         {
             next.mute = want;
-            changed[static_cast<std::size_t>(r)] = true;
             group->add(std::make_unique<edit::SetRackBus>(r, next, edit::Coalesce::No));
         }
     }
     if (group->empty())
         return false;
     bus_.execute(std::move(group));
-    if (bridge_ != nullptr)
-        for (int r = 0; r < base::kRacks; ++r)
-            if (changed[static_cast<std::size_t>(r)])
-                bridge_->setRackBus(r, r, toRackParams(rackBus(r, r)));
     return true;
 }
 

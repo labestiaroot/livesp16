@@ -6,9 +6,11 @@
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
 #include "engine/bridge/ParamApply.h"
+#include "engine/scene/SceneImage.h"
 #include "engine/seq/ChainPlan.h"
 #include "engine/seq/PatternData.h"
 #include "model/Pattern.h"
+#include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -203,4 +205,69 @@ TEST_CASE("bridge.notes: live notes through the MPSC queue", "[engine][bridge]")
     REQUIRE(b.postNote(n));
     runBlocks(*e, 1);
     CHECK(e->router().hits(3) != before);
+}
+
+TEST_CASE("bridge.scene_pacing: 6 Scene installs spread <= 2/block while playing without blocking LiveNotes, 6/block stopped",
+          "[engine][bridge][bug-01]")
+{
+    auto e = makeEngine();
+    EngineBridge b(*e);
+    auto proj = model::newProject();
+    for (int s = 0; s < base::kScenes; ++s)
+        proj->scenes[static_cast<std::size_t>(s)].tracks[0].volume = 20 + s;
+
+    // 1. Transport playing: 6 InstallKind::Scene messages spread across 3 blocks (<= 2 per block).
+    REQUIRE(b.transport(engine::TransportCmd::Play));
+    runBlocks(*e, 1);
+    REQUIRE(e->transport().playing());
+
+    const auto appliedBefore = b.applied();
+    for (int s = 0; s < 6; ++s)
+    {
+        auto img = engine::scene::buildSceneImage(*proj, s, e->fx());
+        REQUIRE(b.install(engine::bridge::InstallKind::Scene, s, 0, std::move(img)));
+    }
+    engine::notes::LiveNote live;
+    live.pad = 4;
+    live.track = 4;
+    live.velocity = 110;
+    const auto hitsBefore = e->router().hits(4);
+    REQUIRE(b.postNote(live));
+
+    // Block 1: at most 2 scene installs applied, remaining 4 stay queued, LiveNote still dispatches immediately!
+    runBlocks(*e, 1);
+    CHECK(b.applied() == appliedBefore + 2);
+    CHECK(b.queuedApprox() == 4);
+    CHECK(b.deferred() >= 1);
+    CHECK(e->router().hits(4) == hitsBefore + 1);
+
+    // Block 2: 2 more applied (total 4), 2 remaining.
+    runBlocks(*e, 1);
+    CHECK(b.applied() == appliedBefore + 4);
+    CHECK(b.queuedApprox() == 2);
+
+    // Block 3: final 2 applied (total 6), queue empty.
+    runBlocks(*e, 1);
+    CHECK(b.applied() == appliedBefore + 6);
+    CHECK(b.queuedApprox() == 0);
+    for (int s = 0; s < 6; ++s)
+        CHECK(e->mixer().strip(s, 0).volume == 20 + s);
+    b.collect();
+
+    // 2. Transport stopped: all 6 InstallKind::Scene messages drain in 1 block without the 2/block cap.
+    REQUIRE(b.transport(engine::TransportCmd::HardStop));
+    runBlocks(*e, 1);
+    REQUIRE_FALSE(e->transport().playing());
+
+    const auto appliedStoppedBefore = b.applied();
+    for (int s = 6; s < 12; ++s)
+    {
+        auto img = engine::scene::buildSceneImage(*proj, s, e->fx());
+        REQUIRE(b.install(engine::bridge::InstallKind::Scene, s, 0, std::move(img)));
+    }
+    runBlocks(*e, 1);
+    CHECK(b.applied() == appliedStoppedBefore + 6);
+    CHECK(b.queuedApprox() == 0);
+    for (int s = 6; s < 12; ++s)
+        CHECK(e->mixer().strip(s, 0).volume == 20 + s);
 }

@@ -28,8 +28,10 @@ enum class Structure : std::uint8_t
 {
     Project,      // the whole document (open, new, import)
     Scene,        // a whole scene (paste, clear, load)
+    RackBus,      // a rack bus strip (volume, pan, sends, mute, solo, output)
     Track,        // a whole track of a scene (copy, load, type change)
     Pattern,      // a whole pattern of a scene
+    TrackPattern, // active pattern index of a track inside a scene
     Cells,        // step cells of a pattern
     Locks,        // step locks of a pattern
     Name,         // a scene or track name
