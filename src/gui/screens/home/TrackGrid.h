@@ -1,7 +1,6 @@
-// The 4 × 4 TrackTile grid of HOME and TRACK SETTING (v1 ui/screens/home/TrackGrid.h; home.md, track-setting.md;
-// UID-500…504, UID-525…531): tiles in pad order at the fixed grid (layout::trackTile), selection following taps and
-// the rotary (wraps 1 → 16), trigger flashes and mini levels from the feeds (UID-503). HOME opens TRACK MENU on a
-// second tap or a rotary push (UID-155, UI-401). In TRACK SETTING, choose a pair of pads to exchange their tracks.
+// The Dual 4 × 4 asymmetric SceneView (PR-D2 D-04: RACKS 4×4 + TRACKS 4×4) of HOME and the 4 × 4 TrackTile grid of
+// TRACK SETTING (UID-500…504, UID-525…531). HOME uses focus fade-out + rigid 2 lpx accent frame, live Rack/Track
+// mini-VUs, SHIFT-only edit overlay, and physical Bar1..Bar4 bar focus (D-11).
 #pragma once
 
 #include "gui/core/ScreenHost.h"
@@ -29,34 +28,20 @@ public:
     TrackTileModel model(int track, const UiContext&) const noexcept;
 
 private:
-    void syncFocusState(const UiState&) const noexcept;
     void bindStripForMode() const;
     void swapSelection(int picked);
     int sourceScene_ = -1;
     int sourceTrack_ = 0;
     mutable int globalSceneCursor_ = -1;
     mutable int drawnGlobalSceneCursor_ = -1;
-    mutable int deviceTab_ = 0; // 0 = MST, 1 = SCN, 2 = TRK
-    mutable int selectedSlot_ = 0;
-    mutable int devicePage_ = 0;
-    mutable int lastFocusedScene_ = -1;
-    mutable int lastSelectedTrack_ = 1;
-    mutable int drawnDeviceTab_ = -1;
-    mutable int drawnSelectedSlot_ = -1;
-    mutable int drawnDevicePage_ = -1;
+    mutable int drawnFocusedScene_ = -2;
+    mutable int drawnShownBar_ = -1;
+    mutable bool drawnShift_ = false;
     mutable std::array<double, base::kScenes> sceneBreathMs_ {};
-    mutable std::array<StripSpec, 2> deviceStrip_ {};
-    mutable int deviceStripFlip_ = 0;
-    mutable bool deviceStripActive_ = false;
     ScreenHost* host_;
     TrackTileModel::Variant variant_;
     mutable int boundMode_ = -1;
-    mutable int boundTab_ = -1;
-    mutable int boundSlot_ = -1;
-    mutable int boundPage_ = -1;
     mutable int boundTrack_ = -1;
-    mutable std::uint32_t boundChainChanges_ = 0;
-    mutable bool boundHadChain_ = false;
     mutable std::array<char[12], base::kTracks> vel_ {}, choke_ {};
 };
 

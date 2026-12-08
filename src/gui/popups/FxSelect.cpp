@@ -25,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,32 +43,26 @@ constexpr FxChoice kNoneOnly[] = {{"NONE", "none", false}};
 struct GridState
 {
     std::span<const FxChoice> list;
-    std::string note; // "FX1 · TRACK 5"
+    std::string note; // "FX1 · TRACK 5" or "TRACK 05 · SLOT 1"
 };
 
-GridRequest request(ScreenHost& h, FxSlot slot)
+bool isDeviceHostScreen(std::string_view id) noexcept
 {
-    const auto* view = h.viewAs<FxSelectView>("fx.select");
+    return id == "device.matrix" || id == "device.fx";
+}
+
+GridRequest buildGridRequest(ScreenHost& h, std::span<const FxChoice> list, std::string note, int current,
+                             std::function<void(int)> onChoose)
+{
     auto state = std::make_shared<GridState>();
-    const auto kind = view == nullptr          ? std::span<const FxChoice>(kNoneOnly)
-                      : isInsert(slot)          ? view->insert
-                      : slot == FxSlot::Send    ? view->send
-                                                : view->master;
-    state->list = kind.empty() ? std::span<const FxChoice>(kNoneOnly) : kind;
-    const int track = h.state().selectedTrack;
-    char note[48];
-    const auto tab = slotTab(slot);
-    if (isInsert(slot))
-        std::snprintf(note, sizeof note, "%.*s \xC2\xB7 TRACK %d", static_cast<int>(tab.size()), tab.data(), track);
-    else
-        std::snprintf(note, sizeof note, "%.*s", static_cast<int>(tab.size()), tab.data());
-    state->note = note;
+    state->list = list.empty() ? std::span<const FxChoice>(kNoneOnly) : list;
+    state->note = std::move(note);
 
     GridRequest r;
     r.title = "SELECT FX";
     for (const auto& c : state->list)
         r.items.push_back({c.label, c.icon, true});
-    r.current = view != nullptr ? view->current[static_cast<std::size_t>(slot)] : 0;
+    r.current = current;
     r.drawCell = [state](DrawList& dl, const GridCell& c)
     {
         EffectIcon::draw(dl, c.icon, c.icon48.x, c.icon48.y, 48, c.ink);
@@ -77,7 +72,10 @@ GridRequest request(ScreenHost& h, FxSlot slot)
         const float cx = c.cell.x, cy = c.cell.y;
         if (state->list[static_cast<std::size_t>(c.item)].extension)
         {
-            dl.fill({cx + 12, cy + 10, 40, 22}, p.surface3, 4);
+            const float rad = static_cast<float>(gui::tokens::radiusS);
+            const RectF badge {cx + 12, cy + 10, 40, 22};
+            dl.fill(badge, p.surface3, rad);
+            dl.stroke(badge, p.borderStrong, 1.0f, rad);
             dl.text(cx + 32, cy + 21, Align::Centre, TextStyleId::Caption, p.text2, "EXT");
         }
         if (c.slotOnPage != 0)
@@ -96,17 +94,85 @@ GridRequest request(ScreenHost& h, FxSlot slot)
             dl.text(bx + kCountX, by + kPagerY, Align::Right, TextStyleId::Caption, p.text2, count);
         }
     };
-    const auto scope = h.state().trackScope();
-    r.onChoose = [&h, slot, scope, state](int index)
+    r.onChoose = [state, &h, choose = std::move(onChoose)](int index)
     {
         if (index < 0 || index >= static_cast<int>(state->list.size()))
             return;
         if (state->list[static_cast<std::size_t>(index)].picker)
             h.open("fx.pluginSelect"); // the plug-in is the choice
         else
-            h.command({"fx.select", static_cast<int>(slot), scope, index});
+            choose(index);
     };
     return r;
+}
+
+GridRequest request(ScreenHost& h, FxSlot slot)
+{
+    const auto* view = h.viewAs<FxSelectView>("fx.select");
+    const auto kind = view == nullptr          ? std::span<const FxChoice>(kNoneOnly)
+                      : isInsert(slot)          ? view->insert
+                      : slot == FxSlot::Send    ? view->send
+                                                : view->master;
+    const int track = h.state().selectedTrack;
+    char note[48];
+    const auto tab = slotTab(slot);
+    if (isInsert(slot))
+        std::snprintf(note, sizeof note, "%.*s \xC2\xB7 TRACK %d", static_cast<int>(tab.size()), tab.data(), track);
+    else
+        std::snprintf(note, sizeof note, "%.*s", static_cast<int>(tab.size()), tab.data());
+
+    const int current = view != nullptr ? view->current[static_cast<std::size_t>(slot)] : 0;
+    const auto scope = h.state().trackScope();
+    return buildGridRequest(h, kind, note, current,
+                            [&h, slot, scope](int index)
+                            { h.command({"fx.select", static_cast<int>(slot), scope, index}); });
+}
+
+GridRequest requestForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
+{
+    const auto* view = h.viewAs<FxSelectView>("fx.select");
+    const auto scopeEnum = static_cast<screens::DeviceScope>(dv.scope);
+    const auto kind = view == nullptr                          ? std::span<const FxChoice>(kNoneOnly)
+                      : scopeEnum == screens::DeviceScope::Master ? view->master
+                      : (scopeEnum == screens::DeviceScope::SendA || scopeEnum == screens::DeviceScope::SendB)
+                          ? view->send
+                          : view->insert;
+    char note[48];
+    switch (scopeEnum)
+    {
+    case screens::DeviceScope::Master:
+        std::snprintf(note, sizeof note, "MASTER \xC2\xB7 SLOT %d", dv.unit + 1);
+        break;
+    case screens::DeviceScope::Scene:
+        std::snprintf(note, sizeof note, "RACK %02d \xC2\xB7 SLOT %d", dv.rack + 1, dv.unit + 1);
+        break;
+    case screens::DeviceScope::Track:
+        std::snprintf(note, sizeof note, "TRACK %02d \xC2\xB7 SLOT %d", dv.bus + 1, dv.unit + 1);
+        break;
+    case screens::DeviceScope::SendA:
+        std::snprintf(note, sizeof note, "SEND A \xC2\xB7 SLOT %d", dv.unit + 1);
+        break;
+    case screens::DeviceScope::SendB:
+        std::snprintf(note, sizeof note, "SEND B \xC2\xB7 SLOT %d", dv.unit + 1);
+        break;
+    }
+    int current = 0;
+    if (! dv.slot.effect.empty())
+    {
+        for (std::size_t i = 0; i < kind.size(); ++i)
+        {
+            if (kind[i].icon == dv.slot.effect)
+            {
+                current = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    const int devScope = dv.scope;
+    const int devUnit = dv.unit;
+    return buildGridRequest(h, kind, note, current,
+                            [&h, devScope, devUnit](int index)
+                            { h.command({"device.select", devScope, devUnit, index}); });
 }
 
 // The slot shown: FX2 on its page, the bus page last shown under MASTER/SEND FX, else FX1 of the selected track.
@@ -121,6 +187,11 @@ FxSlot shownSlot(ScreenHost& h)
 
 std::unique_ptr<PopupWidget> makeSelectFx(const PopupSpec&, ScreenHost& h)
 {
+    if (isDeviceHostScreen(h.current().id))
+    {
+        if (const auto* dv = h.viewAs<screens::DeviceSlotView>("fx.deviceSlot"))
+            return std::make_unique<GridPopup>(requestForDevice(h, *dv));
+    }
     return std::make_unique<GridPopup>(request(h, shownSlot(h)));
 }
 
@@ -156,7 +227,7 @@ ListRequest selectFxPluginList(ScreenHost& h)
         labels->push_back("NO EFFECT PLUG-INS IN " + std::string(view->folder.empty() ? "Plugins/" : view->folder));
         req.items.push_back({labels->back(), {}, {}, -2, false});
     }
-    const auto* dv = h.current().id == "device.fx" ? h.viewAs<screens::DeviceSlotView>("fx.deviceSlot") : nullptr;
+    const auto* dv = isDeviceHostScreen(h.current().id) ? h.viewAs<screens::DeviceSlotView>("fx.deviceSlot") : nullptr;
     const auto* slotsView =
         h.current().id == "mixer.busFx" ? h.viewAs<screens::FxSlotsView>("fx.slots") : nullptr;
     const bool sendB = slotsView != nullptr && slotsView->busPage == 2;

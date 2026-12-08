@@ -46,6 +46,7 @@
 #include "gui/theme/Theme.h"
 #include "gui/widgets/Button.h"
 #include "gui/widgets/EffectIcon.h"
+#include "gui/widgets/FolderTabs.h"
 #include "gui/widgets/OptionSelector.h"
 #include "gui/widgets/PresetBrowser.h"
 #include "gui/widgets/Segmented.h"
@@ -75,13 +76,68 @@ constexpr int kMaxSegments = 8; // a Segmented option shows at most this many it
 constexpr RectF kPanel{16, layout::contentTop, 1248, layout::contentH};
 constexpr RectF kBanner{24, 240, 1216, 80};
 constexpr RectF kBannerButton{1032, 252, 192, 56};
-constexpr RectF kDeviceBanner{24, 268, 1216, 64};
-constexpr RectF kDeviceBannerButton{1032, 276, 192, 48};
+constexpr RectF kDeviceBanner{24, 240, 1232, 64};
+constexpr RectF kDeviceBannerButton{1048, 248, 192, 48};
 constexpr RectF kSelectFx{1056, 160, 192, 56}, kBypass{896, 160, 144, 56}, kBusPage{640, 160, 240, 56};
 constexpr RectF kMixHint{400, 172, 224, 32};
 constexpr RectF kPresets{312, 160, 144, 56}, kEditorMode{470, 160, 152, 56}; // PLUGIN
 constexpr RectF kEditor{16, 236, 1248, 372};                                 // the plug-in's screen's zone
-constexpr RectF kDeviceEditor{16, 340, 1248, 268};                           // DeviceView plug-in screen zone
+constexpr RectF kDeviceEditor{16, 336, 1248, 312};                           // DeviceView plug-in screen zone (D-05)
+
+// PR-D2 D-05 / D-18 DeviceView geometry: FolderTabs scope header + rigid action bar + expanded 308 lpx visual zone
+// (zero redundant circular digital knobs above KnobStrip; strict 4 lpx grid inside BodyTemplate::Full).
+constexpr float kDevTabH = 40.0f;
+constexpr float kDevTabW = 108.0f;
+constexpr float kDevTabGap = 4.0f;
+constexpr float kDevTabStripW = kDevTabW * 5.0f + kDevTabGap * 4.0f; // 556 lpx
+constexpr float kDevActionY = layout::contentTop;
+constexpr float kDevActionH = 36.0f;
+constexpr RectF kDevMoveLeft{688.0f, kDevActionY, 48.0f, kDevActionH};
+constexpr RectF kDevMoveRight{740.0f, kDevActionY, 48.0f, kDevActionH};
+constexpr RectF kDevAdd{796.0f, kDevActionY, 100.0f, kDevActionH};
+constexpr RectF kDevDel{904.0f, kDevActionY, 72.0f, kDevActionH};
+constexpr RectF kDevSc{984.0f, kDevActionY, 164.0f, kDevActionH};
+constexpr RectF kDevAfs{1156.0f, kDevActionY, 108.0f, kDevActionH};
+constexpr RectF kDevVisualZone{32.0f, 340.0f, 1216.0f, 308.0f}; // 308 lpx height (within 296..320 lpx D-05 target)
+constexpr float kDevDividerY = 232.0f;
+
+constexpr RectF devCardRect(int capacity, int slot) noexcept
+{
+    if (capacity <= 4)
+        return {24.0f + 312.0f * static_cast<float>(slot), 176.0f, 296.0f, 52.0f};
+    return {24.0f + 208.0f * static_cast<float>(slot), 176.0f, 192.0f, 52.0f};
+}
+constexpr RectF devCardBypassRect(int capacity, int slot) noexcept
+{
+    const auto card = devCardRect(capacity, slot);
+    return {card.x + card.w - 48.0f, 180.0f, 44.0f, 44.0f};
+}
+constexpr RectF devOptionCellRect(int col, int span = 1) noexcept
+{
+    return {24.0f + 208.0f * static_cast<float>(col), 240.0f, 192.0f + 208.0f * static_cast<float>(span - 1), 60.0f};
+}
+constexpr std::array<FolderTabItem, 5> kDevFolderTabs{{
+    {"TRK"},
+    {"RCK"},
+    {"SND A"},
+    {"SND B"},
+    {"MST"},
+}};
+
+constexpr bool checkDeviceViewD2Layout() noexcept
+{
+    return layout::onGrid(kPanel) && layout::onGrid(kDevMoveLeft) && layout::onGrid(kDevMoveRight) &&
+           layout::onGrid(kDevAdd) && layout::onGrid(kDevDel) && layout::onGrid(kDevSc) && layout::onGrid(kDevAfs) &&
+           layout::onGrid(devCardRect(4, 3)) && layout::onGrid(devCardRect(6, 5)) &&
+           layout::onGrid(devCardBypassRect(6, 5)) && layout::onGrid(devOptionCellRect(0)) &&
+           layout::onGrid(devOptionCellRect(5)) && layout::onGrid(kDevVisualZone) && layout::onGrid(kDeviceEditor) &&
+           layout::onGrid(kDeviceBanner) && layout::onGrid(kDeviceBannerButton) &&
+           layout::insideTemplate(BodyTemplate::Full, kDevVisualZone) &&
+           layout::insideTemplate(BodyTemplate::Full, kDevAfs) &&
+           kDevVisualZone.h >= 296.0f && kDevVisualZone.h <= 320.0f &&
+           (kPanel.x + kDevTabStripW) < kDevMoveLeft.x;
+}
+static_assert(checkDeviceViewD2Layout(), "PR-D2 D-05 DeviceView geometry must lie on 4 lpx grid with 296-320 lpx visual");
 // The plug-in's w x h screen in `zone`: at its own aspect ratio, as large as it fits, centred (the rectangle drawn and
 // the one touches are mapped from).
 RectF editorRectIn(RectF zone, int w, int h) noexcept
@@ -233,12 +289,17 @@ public:
             return;
         refresh();
         const auto& p = ctx.palette;
-        dl.fill(kPanel, p.surface1, tk::radiusM);
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+        if (deviceMode_)
+            FolderTabs::draw(dl, ctx, deviceTabsModel(deviceView()));
+        else
+            dl.fill(kPanel, p.surface1, rad);
         paintHeader(dl, ctx);
         if (editing())
         {
             paintEditor(dl, ctx);
-            paintKnobs(dl, ctx, true);
+            if (! deviceMode_)
+                paintKnobs(dl, ctx, true);
             return;
         }
         if (deviceMode_ && ! deviceActiveInMode())
@@ -252,14 +313,15 @@ public:
             paintedOut_ = {};
             paintedTelemetry_ = {};
             paintedSpectrumValid_ = false;
-            dl.text(640, deviceMode_ ? 420.0f : (kPanel.y + kPanel.h / 2), Align::Centre, TextStyleId::Body, p.text3,
-                    deviceMode_ ? "No effect in this slot. Tap + FX or an empty card to add one."
-                                : "No effect in this slot. SELECT FX to choose one.");
+            dl.text(640, deviceMode_ ? (kDevVisualZone.y + kDevVisualZone.h * 0.45f) : (kPanel.y + kPanel.h / 2),
+                    Align::Centre, TextStyleId::Body, p.text3,
+                    deviceMode_ ? "EMPTY SLOT" : "No effect in this slot. SELECT FX to choose one.");
             return;
         }
         paintOptions(dl, ctx);
         paintVisual(dl, ctx);
-        paintKnobs(dl, ctx);
+        if (! deviceMode_)
+            paintKnobs(dl, ctx);
     }
     bool dirty(double nowMs) const override
     {
@@ -333,38 +395,36 @@ public:
         if (deviceMode_)
         {
             const auto* dv = deviceView();
-            for (int i = 0; i < static_cast<int>(kDeviceScopeTabs.size()); ++i)
+            const int hitTab = FolderTabs::hitTest(deviceTabsModel(dv), x, y);
+            if (hitTab >= 0 && hitTab < static_cast<int>(kDeviceScopeTabs.size()))
             {
-                if (contains(hitArea(layout::deviceScopeBtnRect(i)), x, y))
-                {
-                    const auto scope = kDeviceScopeTabs[static_cast<std::size_t>(i)].scope;
-                    host_->command({"device.setScope", static_cast<int>(scope), 0, 0});
-                    return true;
-                }
+                const auto scope = kDeviceScopeTabs[static_cast<std::size_t>(hitTab)].scope;
+                host_->command({"device.setScope", static_cast<int>(scope), 0, 0});
+                return true;
             }
-            if (contains(hitArea(layout::deviceMoveLeftRect), x, y))
+            if (contains(hitArea(kDevMoveLeft), x, y))
             {
                 if (dv != nullptr && dv->unit > 0)
                     host_->command({"device.move", dv->scope, dv->unit, dv->unit - 1});
                 return true;
             }
-            if (contains(hitArea(layout::deviceMoveRightRect), x, y))
+            if (contains(hitArea(kDevMoveRight), x, y))
             {
                 if (dv != nullptr && dv->unit + 1 < dv->capacity)
                     host_->command({"device.move", dv->scope, dv->unit, dv->unit + 1});
                 return true;
             }
-            if (contains(hitArea(layout::deviceAddRect), x, y))
+            if (contains(hitArea(kDevAdd), x, y))
                 return openDeviceSelectFx(), true;
-            if (contains(hitArea(layout::deviceDelRect), x, y))
+            if (contains(hitArea(kDevDel), x, y))
             {
                 if (dv != nullptr)
                     host_->command({"device.remove", dv->scope, dv->unit, 0});
                 return true;
             }
-            if (contains(hitArea(layout::deviceScRect), x, y))
+            if (contains(hitArea(kDevSc), x, y))
                 return openDeviceSidechainPicker(), true;
-            if (contains(hitArea(layout::deviceAfsRect), x, y))
+            if (contains(hitArea(kDevAfs), x, y))
             {
                 host_->open("mixer.afs");
                 return true;
@@ -381,14 +441,14 @@ public:
                     scopeView != nullptr ? &scopeView->slots[static_cast<std::size_t>(slotIdx)] : nullptr;
                 if (sum != nullptr && ! sum->available)
                     continue;
-                if (! contains(layout::deviceCardRect(cap, slotIdx), x, y))
+                if (! contains(devCardRect(cap, slotIdx), x, y))
                     continue;
                 const bool populated =
                     sum != nullptr ? ! fxIsNone(sum->effect)
                                    : (dv != nullptr && slotIdx == dv->unit && ! fxIsNone(dv->slot.effect));
                 if (dv != nullptr)
                 {
-                    if (populated && contains(layout::deviceCardBypassRect(cap, slotIdx), x, y))
+                    if (populated && contains(devCardBypassRect(cap, slotIdx), x, y))
                     {
                         host_->command({"device.toggleBypass", dv->scope, slotIdx, dv->rack + 1});
                         return true;
@@ -446,14 +506,17 @@ public:
                 return activate(index, x), true;
             ++index;
         }
-        // A drag on a knob glyph turns its strip column (UID-163, effects.md "Interactions"): the shell turns it.
-        for (int n = 0; n < kKnobs; ++n)
-            if (columns_[static_cast<std::size_t>(n)] != nullptr && std::fabs(x - knobX(n)) <= kKnobR + 8 &&
-                std::fabs(y - kKnobY) <= kKnobR + 8)
-            {
-                host_->dragColumn(n);
-                return true;
-            }
+        // Legacy screens only: drag on a knob glyph turns its strip column (PR-D2 D-05 removes circular knobs in DeviceView).
+        if (! deviceMode_)
+        {
+            for (int n = 0; n < kKnobs; ++n)
+                if (columns_[static_cast<std::size_t>(n)] != nullptr && std::fabs(x - knobX(n)) <= kKnobR + 8 &&
+                    std::fabs(y - kKnobY) <= kKnobR + 8)
+                {
+                    host_->dragColumn(n);
+                    return true;
+                }
+        }
         return false;
     }
 
@@ -483,14 +546,34 @@ private:
     }
     RectF optionRect(int col, int span = 1) const noexcept
     {
-        return deviceMode_ ? layout::deviceOptionCellRect(col, span) : cell(col, span);
+        return deviceMode_ ? devOptionCellRect(col, span) : cell(col, span);
     }
     RectF bannerRect() const noexcept { return deviceMode_ ? kDeviceBanner : kBanner; }
     RectF bannerButtonRect() const noexcept { return deviceMode_ ? kDeviceBannerButton : kBannerButton; }
-    RectF presetsRect() const noexcept { return deviceMode_ ? layout::deviceOptionCellRect(4) : kPresets; }
-    RectF editorModeRect() const noexcept { return deviceMode_ ? layout::deviceOptionCellRect(5) : kEditorMode; }
+    RectF presetsRect() const noexcept { return deviceMode_ ? devOptionCellRect(4) : kPresets; }
+    RectF editorModeRect() const noexcept { return deviceMode_ ? devOptionCellRect(5) : kEditorMode; }
     RectF editorZone() const noexcept { return deviceMode_ ? kDeviceEditor : kEditor; }
     RectF editorRect(int w, int h) const noexcept { return editorRectIn(editorZone(), w, h); }
+    FolderTabsModel deviceTabsModel(const DeviceSlotView* dv) const noexcept
+    {
+        int active = 0;
+        if (dv != nullptr)
+        {
+            for (int i = 0; i < kDeviceScopeCount; ++i)
+                if (static_cast<int>(kDeviceScopeTabs[static_cast<std::size_t>(i)].scope) == dv->scope)
+                    active = i;
+        }
+        return FolderTabsModel {
+            .container = kPanel,
+            .tabHeight = kDevTabH,
+            .tabWidth = kDevTabW,
+            .tabStripW = kDevTabStripW,
+            .tabGap = kDevTabGap,
+            .tabs = kDevFolderTabs,
+            .active = active,
+            .pressed = -1,
+        };
+    }
     int deviceChainCap() const noexcept
     {
         const auto* dv = deviceView();
@@ -714,7 +797,7 @@ private:
         host_->bindStrip(&strip);
         // Visual: keep the renderer while the kind is unchanged (CHORUS → PHASER keeps the lfoCurve).
         const std::string_view kind = fxIsNone(s.effect) ? std::string_view{} : s.visual;
-        const RectF targetZone = deviceMode_ ? layout::deviceVisualZone : fxvis::kZone;
+        const RectF targetZone = deviceMode_ ? kDevVisualZone : fxvis::kZone;
         if (! visual_ || visual_->kind() != kind || ! sameRect(visual_->bounds(), targetZone))
             visual_ = fxvis::makeFxVisual(kind, targetZone);
         adapter_ = fxvis::visualAdapter(kind);
@@ -879,6 +962,7 @@ private:
     void paintDeviceChain(DrawList& dl, const UiContext& ctx, const DeviceSlotView* dv) const
     {
         const auto& p = ctx.palette;
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
         const int scope = dv != nullptr ? dv->scope : static_cast<int>(DeviceScope::Track);
         const auto* chain = deviceChainView();
         const auto* scopeView = chainScopeFor(chain, scope);
@@ -890,10 +974,10 @@ private:
         const bool cardFocused = focus_ >= 0 && focusTargetAt(focus_, focusSub) == Target::ChainCard;
         for (int slotIdx = 0; slotIdx < cap; ++slotIdx)
         {
-            const RectF card = layout::deviceCardRect(cap, slotIdx);
+            const RectF card = devCardRect(cap, slotIdx);
             if (slotIdx + 1 < cap)
             {
-                const RectF next = layout::deviceCardRect(cap, slotIdx + 1);
+                const RectF next = devCardRect(cap, slotIdx + 1);
                 dl.text((card.right() + next.x) * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre,
                         TextStyleId::Caption, p.text3, ">");
             }
@@ -902,7 +986,7 @@ private:
             const bool available = sum == nullptr || sum->available;
             if (! available)
             {
-                dl.fill(card, p.surface1, tk::radiusS);
+                dl.fill(card, p.surface1, rad);
                 dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                         p.text3, "\xE2\x80\x94");
                 continue;
@@ -926,22 +1010,23 @@ private:
             const bool populated = ! fxIsNone(eff);
             if (! populated)
             {
-                dl.fill(card, active ? p.surface2 : p.surface1, tk::radiusS);
+                dl.fill(card, active ? p.surface2 : p.surface1, rad);
                 dl.stroke({card.x + 0.8f, card.y + 0.8f, card.w - 1.6f, card.h - 1.6f},
-                          active ? p.accent : p.border, active ? 1.5f : 1.0f, tk::radiusS);
+                          active ? p.accent : p.border, active ? ctx.style.focusOutlineWidth : 1.0f, rad);
                 dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                         active ? p.text1 : p.text3, "+ EMPTY");
                 if (cardFocused && focusSub == slotIdx)
-                    draw::focusRing(dl, p, card, tk::radiusS);
+                    draw::focusRing(dl, p, card, rad);
                 continue;
             }
-            dl.fill(card, active ? p.surface3 : p.surface2, tk::radiusS);
+            dl.fill(card, active ? p.surface3 : p.surface2, rad);
             if (active)
-                dl.stroke({card.x + 1.0f, card.y + 1.0f, card.w - 2.0f, card.h - 2.0f}, p.accent, 2.0f, tk::radiusS);
+                dl.stroke({card.x + 1.0f, card.y + 1.0f, card.w - 2.0f, card.h - 2.0f}, p.accent,
+                          ctx.style.focusOutlineWidth, rad);
             else
-                dl.stroke({card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, p.border, 1.0f, tk::radiusS);
+                dl.stroke({card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, p.border, 1.0f, rad);
 
-            const RectF byp = layout::deviceCardBypassRect(cap, slotIdx);
+            const RectF byp = devCardBypassRect(cap, slotIdx);
             const float nameX = card.x + 10.0f;
             const float maxNameW = std::max(24.0f, (byp.x - 6.0f) - nameX);
             std::array<char, 64> nameBuf{};
@@ -966,19 +1051,20 @@ private:
             dl.text(nameX, card.y + card.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label,
                     bypassed ? p.text2 : p.text1, shown);
 
-            dl.fill(byp, bypassed ? p.surface1 : (active ? p.surface2 : p.surface3), tk::radiusXs);
+            dl.fill(byp, bypassed ? p.surface1 : (active ? p.surface2 : p.surface3), rad);
             dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f}, bypassed ? p.warn : p.accent, 1.2f,
-                      tk::radiusXs);
+                      rad);
             dl.text(byp.x + byp.w * 0.5f, byp.y + byp.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                     bypassed ? p.warn : p.accent, bypassed ? "BYP" : "ON");
             if (cardFocused && focusSub == slotIdx)
-                draw::focusRing(dl, p, card, tk::radiusS);
+                draw::focusRing(dl, p, card, rad);
         }
     }
 
     void paintHeader(DrawList& dl, const UiContext& ctx) const
     {
         const auto& p = ctx.palette;
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
         const auto& s = slot();
         int focusSub = 0;
         const auto target = focusTargetAt(focus_, focusSub);
@@ -988,53 +1074,47 @@ private:
             const bool afsOn = isAfsActive();
             paintedAfsActive_ = afsOn;
 
-            for (int i = 0; i < static_cast<int>(kDeviceScopeTabs.size()); ++i)
-            {
-                const auto& tab = kDeviceScopeTabs[static_cast<std::size_t>(i)];
-                ButtonModel bm;
-                bm.label = tab.label;
-                bm.style = (dv != nullptr && dv->scope == static_cast<int>(tab.scope)) ? ButtonStyle::Primary
-                                                                                       : ButtonStyle::Plain;
-                bm.focused = focus_ >= 0 && target == Target::ScopeTab && focusSub == i;
-                Button::draw(dl, ctx, layout::deviceScopeBtnRect(i), bm);
-            }
+            // Focus ring on FolderTabs when navigated by rotary Selector.
+            if (focus_ >= 0 && target == Target::ScopeTab && focusSub >= 0 && focusSub < kDeviceScopeCount)
+                draw::focusRing(dl, p, FolderTabs::tabRect(deviceTabsModel(dv), focusSub), rad);
+
             ButtonModel moveLeft;
             moveLeft.label = "<";
             moveLeft.disabled = dv == nullptr || dv->unit <= 0;
             moveLeft.focused = focus_ >= 0 && target == Target::MoveLeft;
-            Button::draw(dl, ctx, layout::deviceMoveLeftRect, moveLeft);
+            Button::draw(dl, ctx, kDevMoveLeft, moveLeft);
 
             ButtonModel moveRight;
             moveRight.label = ">";
             moveRight.disabled = dv == nullptr || dv->unit + 1 >= dv->capacity;
             moveRight.focused = focus_ >= 0 && target == Target::MoveRight;
-            Button::draw(dl, ctx, layout::deviceMoveRightRect, moveRight);
+            Button::draw(dl, ctx, kDevMoveRight, moveRight);
 
             ButtonModel addBtn;
-            addBtn.label = "+ FX";
+            addBtn.label = "+ ADD";
             addBtn.focused = focus_ >= 0 && target == Target::SelectFx;
-            Button::draw(dl, ctx, layout::deviceAddRect, addBtn);
+            Button::draw(dl, ctx, kDevAdd, addBtn);
 
             ButtonModel delBtn;
             delBtn.label = "DEL";
             delBtn.style = ButtonStyle::Destructive;
             delBtn.disabled = dv == nullptr || fxIsNone(s.effect);
             delBtn.focused = focus_ >= 0 && target == Target::DeleteFx;
-            Button::draw(dl, ctx, layout::deviceDelRect, delBtn);
+            Button::draw(dl, ctx, kDevDel, delBtn);
 
             ButtonModel scBtn;
             scBtn.label = scText_.view();
             scBtn.focused = focus_ >= 0 && target == Target::Sidechain;
-            Button::draw(dl, ctx, layout::deviceScRect, scBtn);
+            Button::draw(dl, ctx, kDevSc, scBtn);
 
             ButtonModel afsBtn;
             afsBtn.label = afsOn ? "AFS ON" : "AFS";
             afsBtn.style = afsOn ? ButtonStyle::Primary : ButtonStyle::Plain;
             afsBtn.focused = focus_ >= 0 && target == Target::Afs;
-            Button::draw(dl, ctx, layout::deviceAfsRect, afsBtn);
+            Button::draw(dl, ctx, kDevAfs, afsBtn);
 
             paintDeviceChain(dl, ctx, dv);
-            draw::hline(dl, 24, 1256, 264.0f, p.border);
+            draw::hline(dl, 24, 1256, kDevDividerY, p.border);
 
             if (deviceActiveInMode() && ! fxIsNone(s.effect))
             {
@@ -1052,23 +1132,24 @@ private:
                         Button::draw(dl, ctx, editorModeRect(), ed);
                     }
                 }
-                EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(s.effect) : s.icon, 32, 498, 24, p.text1);
-                dl.text(64, 510, Align::Left, TextStyleId::Caption,
+                EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(s.effect) : s.icon, 32, 308, 24, p.text1);
+                dl.text(64, 320, Align::Left, TextStyleId::Caption,
                         (isPlugin() && ! plugin().loaded) ? p.warn : p.text2, caption_.view());
                 const float capW = ctx.measure ? ctx.measure(TextStyleId::Caption, caption_.view())
                                                : 7.0f * static_cast<float>(caption_.view().size());
                 const float titleX = 64.0f + capW + 12.0f;
                 const std::string_view rawTitle =
                     (isPlugin() && ! plugin().name.empty()) ? plugin().name : (s.name.empty() ? s.effect : s.name);
-                const float maxTitleW = std::max(60.0f, 448.0f - titleX);
+                const float maxTitleW = std::max(60.0f, 640.0f - titleX);
                 const auto title = TrackTile::middleTruncate(rawTitle, maxTitleW, TextStyleId::BodyStrong, ctx.measure,
                                                              titleText_.data(), titleText_.size());
-                dl.text(titleX, 510, Align::Left, TextStyleId::BodyStrong, p.text1, title);
+                dl.text(titleX, 320, Align::Left, TextStyleId::BodyStrong, p.text1, title);
                 if (s.mixHint && ! editing())
                 {
-                    dl.fill({460, 498, 232, 24}, p.surface2, 12);
-                    glyph::draw(dl, glyph::Kind::Info, 468, 502, 16, p.text2);
-                    dl.text(492, 510, Align::Left, TextStyleId::Caption, p.text2, mixText_.view());
+                    dl.fill({660, 308, 232, 24}, p.surface2, rad);
+                    dl.stroke({660, 308, 232, 24}, p.border, 1.0f, rad);
+                    glyph::draw(dl, glyph::Kind::Info, 668, 312, 16, p.text2);
+                    dl.text(692, 320, Align::Left, TextStyleId::Caption, p.text2, mixText_.view());
                 }
             }
             return;
@@ -1098,7 +1179,8 @@ private:
         }
         if (! fxIsNone(s.effect) && s.mixHint && ! isPlugin())
         {
-            dl.fill(kMixHint, p.surface2, 16);
+            dl.fill(kMixHint, p.surface2, rad);
+            dl.stroke(kMixHint, p.border, 1.0f, rad);
             glyph::draw(dl, glyph::Kind::Info, 408, 180, 16, p.text2);
             dl.text(440, 189, Align::Left, TextStyleId::Body, p.text2, mixText_.view());
         }
@@ -1163,7 +1245,8 @@ private:
             // The slot is silent in this FX mode (UI-267, UID-839): a caution banner across cells 1–6 with a fix.
             const auto banR = bannerRect();
             const auto banBtnR = bannerButtonRect();
-            dl.fill(banR, p.surface2, tk::radiusM);
+            const float banRad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+            dl.fill(banR, p.surface2, banRad);
             glyph::draw(dl, glyph::Kind::Caution, 44, banR.y + (banR.h - 24.0f) * 0.5f, 24, p.warn);
             const auto tab = deviceMode_ ? tabBufs_[stripIndex_].view()
                                          : ((sendB_ && slot_ == FxSlot::Send) ? std::string_view("SEND B FX")
@@ -1236,14 +1319,14 @@ private:
             }
             }
         }
-        // UID-828: a bracket from the bound option's bottom centre to the knobs it governs (LO-FI PRE | POST → 4–5).
-        if (sv.bracketOption >= 0 && sv.bracketKnobs != 0 && sv.bracketOption < kKnobs &&
+        // UID-828: bracket from bound option to its knobs (legacy mode only; DeviceView removes circular knobs for 308 lpx visual).
+        if (! deviceMode_ && sv.bracketOption >= 0 && sv.bracketKnobs != 0 && sv.bracketOption < kKnobs &&
             optionSpecs_[static_cast<std::size_t>(sv.bracketOption)] != nullptr)
         {
             const auto& o = sv.options[static_cast<std::size_t>(sv.bracketOption)];
             const auto optR = optionRect(o.cell);
             const float bx = optR.x + 96;
-            const float bracketY = deviceMode_ ? 336.0f : 328.0f;
+            constexpr float bracketY = 328.0f;
             int first = kKnobs, last = -1;
             for (int n = 0; n < kKnobs; ++n)
                 if ((sv.bracketKnobs >> n) & 1u)
@@ -1321,7 +1404,8 @@ private:
     {
         const auto& p = ctx.palette;
         const RectF zone = editorZone();
-        dl.fill(zone, p.surface2, tk::radiusM);
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+        dl.fill(zone, p.surface2, rad);
         const auto* pv = pluginView();
         paintedSerial_ = pv != nullptr ? pv->serial : 0;
         if (pv == nullptr || pv->pixels == nullptr)
