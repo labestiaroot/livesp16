@@ -60,7 +60,9 @@ public:
     void tick(double nowMs, bool playing); // message thread
     bool writeNow();                       // starts a write; false when nothing is unsaved or one runs
     base::Result<void> writeBlocking();    // waits for a write in flight, then writes on the caller if needed
-    void onSaved();                        // the user saved the bundle: the copy is stale
+    // The user saved the bundle: the copy is stale. `since`: chunks edited after the save's snapshot (a background
+    // save), still unsaved, so the next copy holds them.
+    void onSaved(const edit::DirtyChunks& since = {});
 
     bool busy() const noexcept { return job_ != nullptr; }
     int writes() const noexcept { return writes_; }

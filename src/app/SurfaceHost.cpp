@@ -100,9 +100,12 @@ public:
         storage.syncAll();
         int removable = 0;
         int ejected = 0;
+        bool kept = false;
         std::string lastError;
         for (const auto& v : storage.volumes())
-            if (v.removable)
+            if (v.removable && v.system)
+                kept = true; // the boot stick: the menu, its log and our data live there
+            else if (v.removable)
             {
                 ++removable;
                 if (auto r = storage.eject(v.id); r)
@@ -114,11 +117,12 @@ public:
                 }
             }
         if (ejected > 0)
-            shell_.showToast("USB STOP: the media can be removed");
+            shell_.showToast(kept ? "USB STOP: the media can be removed, the boot stick stays"
+                                  : "USB STOP: the media can be removed");
         else if (removable > 0 && ! lastError.empty())
             shell_.showToast("USB STOP: " + lastError);
         else
-            shell_.showToast("USB STOP: nothing to remove");
+            shell_.showToast(kept ? "USB STOP: the boot stick stays mounted" : "USB STOP: nothing to remove");
     }
     void exitToBootmenu() override
     {

@@ -293,3 +293,44 @@ TEST_CASE("bundle: a value set back to the member default reopens as set, not as
     CHECK(opened.value().project->scenes[1].tracks[7].colour == 7);
     CHECK(*opened.value().project == *p);
 }
+
+TEST_CASE("bundle: SaveOptions::folders rebuilds named folders, prunes unreferenced files, and keeps samples",
+          "[services][bundle][d1.1]")
+{
+    const auto dir = scratch("folders");
+    const auto bundle = dir / "Song.sixteen";
+    const auto session = dir / "session";
+    fs::create_directories(session);
+    std::ofstream(session / "a.clapstate") << "state-a";
+    std::ofstream(session / "b.clapstate") << "state-b";
+
+    auto p = sampleProject();
+    SaveOptions opt;
+    opt.folders.push_back({"plugins", {{"a.clapstate", session / "a.clapstate"}}});
+    REQUIRE(saveBundle(*p, bundle, opt).ok());
+    CHECK(readText(bundle / "plugins" / "a.clapstate") == "state-a");
+    CHECK_FALSE(fs::exists(bundle / "plugins" / "b.clapstate"));
+
+    // Add a sample (preserved) and a stray plugin state (pruned on next save).
+    fs::create_directories(bundle / "samples");
+    std::ofstream(bundle / "samples" / "kick.wav") << "RIFF";
+    std::ofstream(bundle / "plugins" / "stray.clapstate") << "orphan";
+
+    // Rebuild plugins/ using a file already inside the bundle + a new file from session.
+    SaveOptions opt2;
+    opt2.folders.push_back(
+        {"plugins", {{"a.clapstate", bundle / "plugins" / "a.clapstate"}, {"b.clapstate", session / "b.clapstate"}}});
+    REQUIRE(saveBundle(*p, bundle, opt2).ok());
+    CHECK(readText(bundle / "plugins" / "a.clapstate") == "state-a");
+    CHECK(readText(bundle / "plugins" / "b.clapstate") == "state-b");
+    CHECK_FALSE(fs::exists(bundle / "plugins" / "stray.clapstate"));
+    CHECK(readText(bundle / "samples" / "kick.wav") == "RIFF");
+
+    // Empty folder file list prunes all previous plugin states cleanly.
+    SaveOptions opt3;
+    opt3.folders.push_back({"plugins", {}});
+    REQUIRE(saveBundle(*p, bundle, opt3).ok());
+    CHECK_FALSE(fs::exists(bundle / "plugins" / "a.clapstate"));
+    CHECK_FALSE(fs::exists(bundle / "plugins" / "b.clapstate"));
+    CHECK(readText(bundle / "samples" / "kick.wav") == "RIFF");
+}

@@ -219,6 +219,7 @@ private:
 
     bool pushLiveNote(NoteEvent e, int pad) noexcept; // TOGGLE latching, then push
     void releaseLatch(int rack, int track, int frame) noexcept;
+    void clearStepNotes(int rack, int track) noexcept;
     bool muted(int rack, int track) const noexcept;
     void updateTypeMasks(int rack, int track, TrackType type) noexcept;
 
@@ -242,6 +243,19 @@ private:
     std::array<HeldPad, base::kPads> heldPads_ {};
     std::array<HeldMidi, kMaxHeldMidi> heldMidi_ {};
     std::array<std::array<std::int32_t, kTracks>, kRacks> latch_ {}; // TOGGLE: the latched note per (rack, track)
+    // A sequencer note's semitones as its On played them (the PITCH lock on a plug-in track, SEQ TRANSPOSE): its Off
+    // gets the same, so a plug-in matching NOTE_OFF by key hears it. Slots by note id; the oldest is overwritten.
+    // Sized to 256 (16 racks x 16 tracks) so concurrent multi-rack gated CLAP notes never evict each other.
+    struct StepNote
+    {
+        std::int32_t noteId = kNoNote;
+        std::int8_t semitones = 0;
+        std::uint8_t rack = 0;
+        std::uint8_t track = 0;
+    };
+    static constexpr int kStepNotes = 256;
+    std::array<StepNote, kStepNotes> stepNotes_ {};
+    int nextStepNote_ = 0;
     std::array<NoteEvent, kMaxEvents> events_, applied_;
     int numEvents_ = 0, numApplied_ = 0;
     std::uint64_t dropped_ = 0;

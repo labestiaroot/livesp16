@@ -143,3 +143,32 @@ TEST_CASE("standby handoff: prepareStandalone uses receipt when offered, else pe
         CHECK_FALSE(standby.ready());
     }
 }
+
+TEST_CASE("standby handoff: after a read-only/full persist failure, Persist{} switches off cleanly without writing",
+          "[app][launcher][d1.3]")
+{
+    const auto receipt = scratch("readonly-fallback") / "ready";
+    app::StandbyHandoff standby(receipt.string());
+    REQUIRE(standby.offered());
+
+    // First attempt fails (e.g. stick remounted EROFS or full): receipt is NOT written, unit stays on.
+    int writeAttempts = 0;
+    const auto first = standby.prepare(
+        [&]
+        {
+            ++writeAttempts;
+            return base::Result<void>::failure("Could not write the unsaved changes", "Read-only file system");
+        });
+    REQUIRE_FALSE(first.ok());
+    CHECK(first.error().message == "Could not write the unsaved changes");
+    CHECK(writeAttempts == 1);
+    CHECK_FALSE(standby.ready());
+    CHECK_FALSE(fs::exists(receipt));
+
+    // User chooses SWITCH OFF anyway: standby.prepare(StandbyHandoff::Persist {}) skips writes and arms handoff.
+    const auto force = standby.prepare(app::StandbyHandoff::Persist {});
+    REQUIRE(force.ok());
+    CHECK(writeAttempts == 1); // zero additional disk writes attempted
+    CHECK(standby.ready());
+    CHECK(fs::is_regular_file(receipt));
+}

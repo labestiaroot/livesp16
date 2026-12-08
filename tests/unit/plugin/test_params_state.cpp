@@ -283,3 +283,42 @@ TEST_CASE("params state: through the state store, autosave and a remount of a PL
     }
     bridge.collect();
 }
+
+TEST_CASE("StateStore: dual lookup (dir + readAlso) locates, verifies, and rejects malformed ids",
+          "[plugin][state][d1.1]")
+{
+    TempDir primaryDir;
+    TempDir fallbackDir;
+    const plugin::clap::StateStore primaryOnly(primaryDir.path);
+    const plugin::clap::StateStore fallbackOnly(fallbackDir.path);
+
+    const auto onlyPrimary = primaryOnly.put(bytes("primary-state")).value();
+    const auto onlyFallback = fallbackOnly.put(bytes("fallback-state")).value();
+
+    const plugin::clap::StateStore layered(primaryDir.path, {fallbackDir.path});
+    CHECK(plugin::clap::StateStore::fileNameOf(onlyPrimary).ends_with(".clapstate"));
+    CHECK(plugin::clap::StateStore::fileNameOf("not-a-sha").empty());
+    CHECK(plugin::clap::StateStore::fileNameOf("sha256:../escape").empty());
+    CHECK(plugin::clap::StateStore::fileNameOf("sha256:deadbeef").empty()); // wrong hex length
+
+    CHECK(layered.locate(onlyPrimary) == primaryOnly.pathOf(onlyPrimary));
+    CHECK(layered.locate(onlyFallback) == fallbackOnly.pathOf(onlyFallback));
+    CHECK(layered.locate("sha256:" + std::string(64, '0')).empty());
+    CHECK(layered.locate("sha256:../bad").empty());
+
+    const auto gotPrimary = layered.get(onlyPrimary);
+    REQUIRE(gotPrimary);
+    CHECK(text(gotPrimary.value()) == "primary-state");
+
+    const auto gotFallback = layered.get(onlyFallback);
+    REQUIRE(gotFallback);
+    CHECK(text(gotFallback.value()) == "fallback-state");
+
+    CHECK_FALSE(layered.get("sha256:../bad").ok());
+    CHECK_FALSE(layered.get("sha256:" + std::string(64, 'f')).ok());
+
+    // ids() enumerates only the primary directory, not readAlso fallback stores.
+    const auto ids = layered.ids();
+    REQUIRE(ids.size() == 1);
+    CHECK(ids[0] == onlyPrimary);
+}

@@ -6,14 +6,21 @@
 //
 // The binaries come from the scanner (plugin/scan): the first PLUGIN track starts a scan of the CLAP search path
 // (in the background in the app; its cache makes later starts quick); slots wait for it. A plug-in that is not
-// installed stays unmounted until the next scan (rescan()). States live in the bundle's plugins/ store
-// (clap::StateStore); autosave writes the changed ones and records their ids in the project (domain/PluginState, no
-// undo step). A project that has no bundle yet keeps them in memory until it has one; a project replaced (OPEN, CREATE
-// NEW) takes what was held in memory with it, a save before the next frame writes none of its states, and the next
-// frame mounts every slot of the new one afresh. A user SAVE
-// writes them first (saveFor, the Document's before-save hook), with the knob turns still queued for the audio thread
-// in them (Instance::saveSettledState), so a save right after a knob turn keeps it. A track's BYPASS
-// (Track::plugin.bypass) reaches its plug-in without mounting it again.
+// installed stays unmounted until the next scan (rescan()). A track's BYPASS (Track::plugin.bypass) reaches its plug-in
+// without mounting it again.
+//
+// STATES (clap::StateStore, content-addressed) are written into the SESSION store (Options::sessionFolder, the app's
+// <data>/System/plugin-session), never into the project's bundle: autosave writes the changed ones every few seconds
+// and records their ids in the project (domain/PluginState, no undo step), preset loads put theirs there. When a
+// project comes in (the first frame, OPEN, CREATE NEW), the session adopts it: it keeps exactly the states that project
+// names, copied from the bundle's plugins/ when only there, and drops the rest. From then on everything the session
+// can bring back (undo, redo, an autosave copy after a crash) is in the session store, whatever happens to the bundle
+// (SAVE AS, a rename, SAVE TO USB); reads fall back to the bundle's store for a state not adopted yet.
+// A user SAVE (attach(): the Document's hooks) writes the changed states first (saveFor), with the knob turns still
+// queued for the audio thread in them (Instance::saveSettledState), and the save then rebuilds the bundle's plugins/
+// from exactly the states the saved project names (companions()): a bundle never holds a state nothing names, and
+// the states a session goes through while a plug-in is edited stay out of it. A project replaced (OPEN, CREATE NEW)
+// before the next frame: a save writes none of its states, and the next frame mounts every slot of the new one afresh.
 //
 // PRESETS (app/PluginPresets over presetSlot()): a preset loaded on a track replaces its instance with the fresh one
 // it was tried on and makes the project name the new state and preset (Track::plugin.preset) as one undo step, the
@@ -41,6 +48,7 @@
 #include "plugin/host/PluginFxSlots.h"
 #include "plugin/host/PluginTracks.h"
 #include "plugin/scan/Scanner.h"
+#include "services/store/Bundle.h"
 
 #include "base/Limits.h"
 #include "engine/fx/FxSlotState.h"
@@ -73,6 +81,8 @@ class EngineBridge;
 
 namespace app
 {
+class Document;
+
 class PluginHost
 {
 public:
@@ -84,6 +94,7 @@ public:
         std::uint32_t autosaveMs = 2000; // how often changed states are written
         std::string installFolder;       // shown where to put .clap files
         std::string presetsFolder;       // the user presets' root (<shared>/Presets/Plugins; "" = none can be saved)
+        std::string sessionFolder;       // the session store ("" = one in the temp directory: tools, tests)
         std::size_t rssCeilingMb = 700;  // SP16:LIVE Plane B DDR3 RSS ceiling (<= 700-720 MiB); 0 = disabled
         int maxLivePlugins = 0;          // optional cap on total live CLAP instances (0 = unlimited)
     };
@@ -99,16 +110,22 @@ public:
 
     // The UI frame: current / queued scene (0-based, −1 = none) from the engine's feed.
     void frame(std::uint32_t nowMs, int currentScene, int queuedScene);
-    // Writes the changed states now into the open bundle (autosave; `settle`: with the edits still queued for the
+    // Writes the changed states now into the session store (autosave; `settle`: with the edits still queued for the
     // audio thread, as at shut-down); the number written.
     int save(bool settle = false);
     // A user SAVE / SAVE AS / CREATE NEW into `bundle` (app::Document's before-save hook): the changed states are
-    // written now and their ids recorded in the project, so the chunks the save writes name them. The open bundle's
-    // store is written first (a SAVE AS that fails leaves the open file complete); into another bundle every state of
-    // that store is then put into that bundle's store too, the ones undo can bring back included (a never-saved
-    // project: straight into it). A state that could not be written fails it (the save must not write a project
-    // naming a state that is not there); the ones written before it are recorded.
+    // written now and their ids recorded in the project, so the chunks the save writes name them. A state that could
+    // not be written fails it (the save must not write a project naming a state that is not there); the ones written
+    // before it are recorded.
     base::Result<void> saveFor(const std::filesystem::path& bundle);
+    // What the bundle's plugins/ holds after a save of `project` (app::Document's companions hook): every state it
+    // names, each from where it is now (the session store, else the bundle's own).
+    services::store::Folder companions(const model::Project& project) const;
+    // The Document's save hooks: saveFor() and companions() (detach() before this host goes).
+    void attach(Document& document);
+    void detach(Document& document);
+    // The states: written into the session store, read from it and then from the bundle's plugins/.
+    plugin::clap::StateStore store() const;
     void rescan(); // probe the search path again (a plug-in was installed)
     // RENDER AUDIO: what a render of `copy` (a copy of the open project, taken now) needs to host its plug-ins as the
     // user hears them. Every PLUGIN track's and PLUGIN FX slot's state id in `copy` becomes that of the slot's state
@@ -168,15 +185,17 @@ private:
     bool sameProject();
     bool canMountPlugin();
     void reconcile();
-    // The changed states into store `dir`, their ids into the project (`settle`: Instance::saveSettledState).
-    base::Result<int> saveInto(const std::filesystem::path& dir, bool settle); // the first failure, the rest tried
+    // The changed states into the session store, their ids into the project (`settle`: Instance::saveSettledState).
+    base::Result<int> saveInto(bool settle); // the first failure, the rest tried
+    // The session store keeps exactly the states the project names (copied from the bundle when only there).
+    void adoptSession();
     void reconcileFx(const plugin::clap::StateStore& store);
     void keepFxState(int scene, int engineSlot);
     void keepActiveFxState(int scene, int engineSlot);
     // The bytes of `stateId` while held (put into `store` first when there is one now: then null).
     const std::vector<std::byte>* heldFor(const std::string& stateId, const plugin::clap::StateStore& store);
     void recordFxStates();
-    std::filesystem::path storeDir() const;
+    std::filesystem::path bundleStore() const; // the bundle's plugins/ ("" = no bundle yet)
     // A preset's state: put into the open store (else held); its content id ("" for no state).
     std::string keep(const std::vector<std::byte>& state);
     base::Result<void> commitPreset(int scene, int track, std::vector<std::byte> before,
@@ -203,6 +222,7 @@ private:
     std::unique_ptr<plugin::scan::Scanner> scanned_; // a finished background scan (under scanMutex_)
     std::atomic<bool> scanDone_{false};
     std::uint32_t savedMs_ = 0;
+    bool adopted_ = false; // the session store has adopted the project
     std::string lastError_;
     std::uint64_t project_; // the bus's generation the slots were reconciled with
 };

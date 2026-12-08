@@ -1,8 +1,9 @@
 // The unit's screen (plan §12, §13.1): the 800 × 480 LCD on /dev/fb0 (RGB565). GLES2 through the Vivante GC2000's
-// -fb driver flavour (fbGetDisplayByIndex / fbCreateWindow, FB_MULTI_BUFFER=2 when the frame buffer has room for two
-// pages), else the soft renderer: the GUI draws an XRGB8888 back buffer, present() converts the damaged areas into the
-// frame buffer. restore() pans the frame buffer back to 0,0 for the stock application. The backlight is the
-// pwm-backlight class device (LCD BRIGHTNESS, the dimmed screen of AUTO STANDBY).
+// -fb driver flavour (fbGetDisplayByIndex / fbCreateWindow, FB_MULTI_BUFFER=2 only when /dev/fb0 already has two pages
+// pre-allocated, else forced to 1 so neither we nor libEGL-fb ever call FBIOPUT_VSCREENINFO and reallocate DMA
+// smem_start out from under boot-time Xfbdev :0), else the soft renderer: the GUI draws an XRGB8888 back buffer,
+// present() converts the damaged areas into the frame buffer. restore() clears and pans /dev/fb0 back to 0,0 for the
+// stock application without calling FBIOPUT_VSCREENINFO. The backlight is /dev/backlight (156:0) or pwm-backlight.1.
 //
 // Under an X server (the stock image's, as v1 ran, or the emulator's display) the screen is an override-redirect window
 // covering the X screen instead: the soft surface through the shared X11 surface, GLES2 through the Vivante -x11
@@ -55,8 +56,6 @@ private:
     std::unique_ptr<Imx6Overlay> overlay_;
     int fb_ = -1; // kept open for restore()
     hal::Size size_ {800, 480};
-    std::uint32_t initialYresVirtual_ = 0;
-    bool resizedVirtual_ = false;
     int pageCount_ = 1;
     int backlightMax_ = 0;
     float level_ = 1.0f;

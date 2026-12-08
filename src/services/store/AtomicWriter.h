@@ -21,7 +21,10 @@
 // never deleted by the app.
 //
 // On failure (not a crash) commit() undoes what it did: the old bundle stays intact, the staging folder is removed and
-// the error names the path and the OS error. Single files (sidecars, settings, resume) use writeFileAtomically:
+// the error names the path and the OS error. A folder sync that fails (EIO, EROFS: the stick is dying or was
+// remounted read-only) is a failure too: before install it is undone like any other; after install the new bundle
+// is in place but not known to be on the medium, so the save is reported as failed and B.bak stays for recovery.
+// Single files (sidecars, settings, resume) use writeFileAtomically:
 // <file>.tmp-<pid>-<random> → sync → rename over the target → sync the folder. Worker threads only.
 #pragma once
 
@@ -59,6 +62,8 @@ public:
     // Hard-links (copies where links are refused) every file of `from` into the staging folder unless
     // `skip(relativePath)` says so or the caller already wrote it. Keeps a bundle's samples/ and unknown files.
     base::Result<void> carryOver(const Path& from, const std::function<bool(const Path&)>& skip = {});
+    // One file into the staging folder at `relativePath`, hard-linked from `source` (copied where links are refused).
+    base::Result<void> linkIn(const Path& relativePath, const Path& source);
 
     base::Result<void> commit();
 
@@ -77,8 +82,9 @@ public:
 
     // Fault injection (tests): called before each step. Crash stops there as a killed process would (nothing undone,
     // the staging folder stays); Torn (rename steps) leaves both names of the rename (a copy) and then crashes; Fail
-    // makes the step fail with an I/O error (commit() undoes and reports).
-    enum class Fault { None, Crash, Torn, Fail };
+    // makes the step fail with an I/O error (commit() undoes and reports); SyncFail lets the step run and fails the
+    // folder sync after it, as a dying stick does (before install: undone; after install: reported, B.bak kept).
+    enum class Fault { None, Crash, Torn, Fail, SyncFail };
     void setFaultHook(std::function<Fault(Step)> hook) { faultHook_ = std::move(hook); }
 
     static Path sealedOf(const Path& bundle);

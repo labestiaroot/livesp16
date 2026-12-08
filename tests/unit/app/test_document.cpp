@@ -6,11 +6,14 @@
 #include "edit/Commands.h"
 #include "model/Project.h"
 #include "params/Params.h"
+#include "services/store/Bundle.h"
 
 #include <catch_amalgamated.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 namespace fs = std::filesystem;
 using params::ParamId;
@@ -190,4 +193,111 @@ TEST_CASE("document: a save that fails leaves no new bundle behind, whatever the
         CHECK(fs::is_regular_file(d.projectsDir() / "Kept.sixteen" / "manifest.cbor"));
     }
     d.setBeforeSave({});
+}
+
+TEST_CASE("document: a save rebuilds the companions' folder from exactly the files the hook names",
+          "[app][document][d1.1]")
+{
+    const auto dir = scratch("companions");
+    app::Document d(config(dir, false));
+    d.start(0);
+    const auto session = dir / "session";
+    fs::create_directories(session);
+    for (const char* f : {"a.clapstate", "b.clapstate"})
+        std::ofstream(session / f) << f;
+    std::vector<std::string> named {"a.clapstate"};
+    d.setCompanions(
+        [&](const model::Project&)
+        {
+            services::store::Folder f {"plugins", {}};
+            for (const auto& n : named)
+                f.files.emplace_back(n, session / n);
+            return f;
+        });
+    REQUIRE(d.saveAs(d.projectsDir() / "Song.sixteen").ok());
+    const auto store = d.bundle() / "plugins";
+    CHECK(fs::is_regular_file(store / "a.clapstate"));
+    CHECK_FALSE(fs::exists(store / "b.clapstate"));
+    std::ofstream(store / "stray.clapstate") << "left by an older version";
+
+    named = {"a.clapstate", "b.clapstate"}; // the project names another one now
+    setTempo(d, 101);
+    REQUIRE(d.save().ok());
+    CHECK(fs::is_regular_file(store / "a.clapstate"));
+    CHECK(fs::is_regular_file(store / "b.clapstate"));
+    CHECK_FALSE(fs::exists(store / "stray.clapstate")); // named by nothing: not carried over
+
+    named.clear();
+    setTempo(d, 102);
+    REQUIRE(d.save().ok());
+    CHECK_FALSE(fs::exists(store / "a.clapstate"));
+    d.setCompanions({});
+}
+
+TEST_CASE("document: a background save finishes in frame(); edits made meanwhile stay unsaved and reach autosave",
+          "[app][document][d1.2]")
+{
+    const auto dir = scratch("background");
+    app::Document d(config(dir, true));
+    d.start(0);
+    setTempo(d, 121);
+    int calls = 0;
+    base::Result<void> got;
+    d.saveInBackground(d.projectsDir() / "Bg.sixteen",
+                       [&](base::Result<void> r)
+                       {
+                           ++calls;
+                           got = std::move(r);
+                       });
+    CHECK(d.saving());
+    CHECK(d.bundle() == d.projectsDir() / "Bg.sixteen"); // the document's file at once
+    setTempo(d, 140);                                     // edit while the worker writes the snapshot
+    for (int i = 0; i < 2000 && d.saving(); ++i)
+    {
+        d.frame(0, false);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE_FALSE(d.saving());
+    CHECK(calls == 1);
+    CHECK(got.ok());
+    CHECK(d.bus().dirty()); // checkpointAt() keeps post-snapshot edits dirty
+    auto opened = services::store::openBundle(d.bundle());
+    REQUIRE(opened);
+    CHECK(opened.value().project->settings.tempo == 121);
+
+    // Autosave::onSaved(since) kept the post-snapshot edit pending so shutdown writes it into the autosave copy.
+    d.shutdown();
+    CHECK(fs::exists(dir / "System" / "autosave" / "Bg.sixteen"));
+    {
+        app::Document resumed(config(dir, true));
+        resumed.start(0);
+        CHECK(tempo(resumed) == 140);
+        CHECK(resumed.bus().dirty());
+    }
+
+    SECTION("waitForSave() finishes it on the caller and cleans state when no concurrent edit occurred")
+    {
+        app::Document d2(config(scratch("background-wait"), false));
+        d2.start(0);
+        setTempo(d2, 130);
+        int c2 = 0;
+        base::Result<void> g2;
+        d2.saveInBackground(d2.projectsDir() / "Wait.sixteen", [&](base::Result<void> r) { ++c2, g2 = std::move(r); });
+        d2.waitForSave();
+        CHECK_FALSE(d2.saving());
+        CHECK(c2 == 1);
+        CHECK(g2.ok());
+        CHECK_FALSE(d2.bus().dirty());
+    }
+    SECTION("a save that cannot start (the before-save hook refuses it) answers at once")
+    {
+        app::Document ro(config(scratch("background-refused"), false));
+        ro.start(0);
+        bool answered = false;
+        ro.setBeforeSave([](const fs::path&) -> base::Result<void> { return base::Result<void>::failure("no"); });
+        ro.saveInBackground(ro.projectsDir() / "X.sixteen", [&](base::Result<void> r) { answered = ! r.ok(); });
+        CHECK(answered);
+        CHECK_FALSE(ro.saving());
+        ro.setBeforeSave({});
+    }
 }

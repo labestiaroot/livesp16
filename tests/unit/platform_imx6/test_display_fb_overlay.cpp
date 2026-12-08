@@ -482,3 +482,53 @@ TEST_CASE("OverlayController presentXrgb converts XRGB8888 + color-key, rotates 
     CHECK_FALSE(ctrl.show());
     CHECK_FALSE(ctrl.hide());
 }
+
+TEST_CASE("D1.9 fb0: maxSupportedPages returns 1 on stock 800x480 and 2 ONLY when yres_virtual>=2*yres and smem_len "
+          "are ALREADY pre-allocated (zero FBIOPUT_VSCREENINFO resize)",
+          "[imx6][fb][flip][d1.9]")
+{
+    constexpr std::uint32_t kOnePageBytes = 1600u * 480u;       // 768,000 bytes (800x480 RGB565)
+    constexpr std::uint32_t kTwoPageBytes = 2u * kOnePageBytes; // 1,536,000 bytes
+
+    // Stock SP-16 boot-time fb0 (yres_virtual == 480): MUST report 1 page even when smem_len >= 2 pages so
+    // Imx6Display never invokes FBIOPUT_VSCREENINFO to grow yres_virtual and relocate DMA smem_start.
+    const FbScreenConfig stockSingleVram {800u, 480u, 800u, 480u, 0u, 0u, 16u, 1600u, kOnePageBytes};
+    const FbScreenConfig stockLargeVram {800u, 480u, 800u, 480u, 0u, 0u, 16u, 1600u, kTwoPageBytes};
+    CHECK(maxSupportedPages(stockSingleVram) == 1u);
+    CHECK(maxSupportedPages(stockLargeVram) == 1u);
+
+    // Partial virtual height (e.g. 959) or 1 byte short of 2 pages in smem_len -> MUST report 1 page.
+    CHECK(maxSupportedPages({800u, 480u, 800u, 959u, 0u, 0u, 16u, 1600u, kTwoPageBytes}) == 1u);
+    CHECK(maxSupportedPages({800u, 480u, 800u, 960u, 0u, 0u, 16u, 1600u, kTwoPageBytes - 1u}) == 1u);
+
+    // Pre-allocated 2-page geometry (yres_virtual >= 960 AND smem_len >= 2 * line_length * yres) -> returns 2.
+    const FbScreenConfig preallocatedTwo {800u, 480u, 800u, 960u, 0u, 0u, 16u, 1600u, kTwoPageBytes};
+    CHECK(maxSupportedPages(preallocatedTwo) == 2u);
+    CHECK(maxSupportedPages({800u, 480u, 800u, 1440u, 0u, 0u, 16u, 1600u, kTwoPageBytes + kOnePageBytes}) == 2u);
+
+    // With pre-allocated 2-page geometry, negotiateMultiBuffer performs ZERO putVar (FBIOPUT_VSCREENINFO) calls.
+    int putCalls = 0;
+    const auto neg = negotiateMultiBuffer(
+        [&](FbScreenConfig& out) noexcept
+        {
+            out = preallocatedTwo;
+            return true;
+        },
+        [&](const FbScreenConfig&) noexcept
+        {
+            ++putCalls;
+            return true;
+        });
+    CHECK(putCalls == 0);
+    CHECK(neg.pageCount == 2);
+    CHECK_FALSE(neg.resizedVirtual);
+    CHECK(red02RestoreParams(neg).restoreYresVirtual == 0u);
+
+    // Stock single-page FbPageFlipper stays pinned at page 0 (yoffset == 0) with zero panning/resizing.
+    FbPageFlipper single(static_cast<int>(maxSupportedPages(stockSingleVram)), 480u, 800u, 0);
+    CHECK(single.pageCount() == 1);
+    CHECK(single.frontPage() == 0);
+    CHECK(single.backPage() == 0);
+    CHECK(single.panYOffset(single.backPage()) == 0u);
+    CHECK(single.advanceFront() == 0);
+}

@@ -69,6 +69,14 @@ public:
 
     // Saved: the current state is clean.
     void checkpoint() noexcept { history_.checkpoint(); }
+    // A background save: the state it snapshots (the top entry sealed: no later edit merges into it), and once written,
+    // that state is the clean one (edits made meanwhile stay unsaved).
+    std::uint64_t beginCheckpoint() noexcept
+    {
+        history_.seal();
+        return history_.state();
+    }
+    void checkpointAt(std::uint64_t state) noexcept { history_.markCleanAt(state); }
     // The document differs from its bundle without an edit (an autosave copy restored at start-up, a failed save):
     // dirty, with these chunks to write.
     void markModified(const DirtyChunks& chunks) noexcept

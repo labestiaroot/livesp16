@@ -1,5 +1,6 @@
 #include "base/os/File.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -107,9 +108,13 @@ Result<void> syncFile(const std::string& path)
     if (fd < 0)
         return ioError("Could not save to the medium", path);
     const bool ok = ::fdatasync(fd) == 0;
+    const int e = errno;
     ::close(fd);
     if (! ok)
+    {
+        errno = e;
         return ioError("Could not save to the medium", path);
+    }
     return {};
 }
 
@@ -122,12 +127,17 @@ Result<void> syncDirectory(const std::string& path)
             return {};
         return ioError("Could not save to the medium", path);
     }
-    // FAT (vfat), FUSE and read-only mounts may refuse fsync on a directory (EINVAL, ENOTSUP, EROFS, EBADF): the
-    // entries are written with the files' own syncs there.
-    const bool ok = ::fsync(fd) == 0 || errno == EINVAL || errno == ENOTSUP || errno == EROFS || errno == EBADF;
+    // FAT (vfat) and FUSE mounts may refuse fsync on a directory (EINVAL, ENOTSUP, EBADF): the entries are written
+    // with the files' own syncs there. EROFS / EIO must fail so a stick remounted read-only cannot silently succeed.
+    const int r = ::fsync(fd);
+    const int e = errno;
     ::close(fd);
+    const bool ok = r == 0 || e == EINVAL || e == ENOTSUP || e == EBADF;
     if (! ok)
+    {
+        errno = e;
         return ioError("Could not save to the medium", path);
+    }
     return {};
 }
 
@@ -144,6 +154,14 @@ Result<std::uint64_t> freeBytes(const std::string& path)
     if (::statvfs(path.c_str(), &s) != 0)
         return ioError("Could not read the free space", path);
     return static_cast<std::uint64_t>(s.f_bavail) * s.f_frsize;
+}
+
+Result<std::uint64_t> volumeId(const std::string& path)
+{
+    struct stat st {};
+    if (::stat(path.c_str(), &st) != 0)
+        return ioError("Could not inspect a path", path);
+    return static_cast<std::uint64_t>(st.st_dev);
 }
 
 bool syncStdioFile(std::FILE* f) noexcept
@@ -297,5 +315,110 @@ FolderLock& FolderLock::operator= (FolderLock&& o) noexcept
         o.locked_ = false;
     }
     return *this;
+}
+
+Result<InputFile> InputFile::open(const std::string& path, bool sequential)
+{
+    const int baseFlags = O_RDONLY | O_CLOEXEC;
+#ifdef O_NOATIME
+    int fd = ::open(path.c_str(), baseFlags | O_NOATIME);
+    if (fd < 0 && errno == EPERM)
+        fd = ::open(path.c_str(), baseFlags);
+#else
+    int fd = ::open(path.c_str(), baseFlags);
+#endif
+    if (fd < 0)
+        return ioError("Could not read a file", path);
+    struct stat64 st {};
+    if (::fstat64(fd, &st) != 0)
+    {
+        const auto err = ioError("Could not read a file", path);
+        ::close(fd);
+        return err;
+    }
+    if (! S_ISREG(st.st_mode) || st.st_size < 0)
+    {
+        errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+        const auto err = ioError("Could not read a file", path);
+        ::close(fd);
+        return err;
+    }
+#if defined(POSIX_FADV_SEQUENTIAL)
+    if (sequential)
+        (void) ::posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+#else
+    (void) sequential;
+#endif
+    InputFile f;
+    f.fd_ = fd;
+    f.size_ = static_cast<std::int64_t>(st.st_size);
+    return f;
+}
+
+InputFile::~InputFile() { close(); }
+
+InputFile::InputFile(InputFile&& o) noexcept : fd_(o.fd_), size_(o.size_)
+{
+    o.fd_ = -1;
+    o.size_ = 0;
+}
+
+InputFile& InputFile::operator= (InputFile&& o) noexcept
+{
+    if (this != &o)
+    {
+        close();
+        fd_ = o.fd_;
+        size_ = o.size_;
+        o.fd_ = -1;
+        o.size_ = 0;
+    }
+    return *this;
+}
+
+std::size_t InputFile::read(std::int64_t offset, void* dst, std::size_t n) const noexcept
+{
+    if (fd_ < 0 || dst == nullptr || offset < 0 || offset >= size_ || n == 0)
+        return 0;
+    const std::uint64_t rem = static_cast<std::uint64_t>(size_ - offset);
+    const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(n, rem));
+    auto* out = static_cast<unsigned char*>(dst);
+    std::size_t total = 0;
+    while (total < want)
+    {
+        const std::int64_t at = offset + static_cast<std::int64_t>(total);
+        if (at < 0 || at > static_cast<std::int64_t>(std::numeric_limits<off_t>::max()))
+            break;
+        const ssize_t r = ::pread(fd_, out + total, want - total, static_cast<off_t>(at));
+        if (r < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (r == 0)
+            break;
+        total += static_cast<std::size_t>(r);
+    }
+    return total;
+}
+
+void InputFile::releaseCache() const noexcept
+{
+#if defined(POSIX_FADV_DONTNEED)
+    if (fd_ >= 0)
+        (void) ::posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED);
+#endif
+}
+
+void InputFile::close() noexcept
+{
+    if (fd_ >= 0)
+    {
+        releaseCache();
+        ::close(fd_);
+        fd_ = -1;
+        size_ = 0;
+    }
 }
 } // namespace base::os

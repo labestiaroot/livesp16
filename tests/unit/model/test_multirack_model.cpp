@@ -8,6 +8,7 @@
 #include "base/Limits.h"
 #include "dsp/GainLaw.h"
 #include "model/EnvTime.h"
+#include "model/PluginStates.h"
 #include "model/Project.h"
 #include "model/Reflect.h"
 
@@ -312,4 +313,36 @@ TEST_CASE("multirack model: Section::rackMask, Track::chokeGroup, and SidechainS
         model::BusKind::Send, 5, static_cast<model::SidechainTap>(99)};
     CHECK(badTap.clamped().index == static_cast<std::uint8_t>(base::kSendBuses - 1));
     CHECK(badTap.clamped().tap == model::SidechainTap::PostFader);
+}
+
+TEST_CASE("multirack model: forEachPluginState visits every Multi-Rack instrument and FX chain slot and skips empty",
+          "[model][multirack][plugin][d1.1]")
+{
+    auto p = model::newProject();
+    p->scenes[0].tracks[2].plugin.state = "sha256:track-inst";
+    p->scenes[3].tracks[5].insertFx[0].plugin.state = "sha256:insert-0";
+    p->scenes[3].tracks[5].insertFx[1].plugin.state = "sha256:insert-1";
+    p->scenes[3].tracks[5].extraInsertFx[0].plugin.state = "sha256:extra-insert-0";
+    p->scenes[7].bus.deviceChain[1].plugin.state = "sha256:rack-bus-1";
+    p->sendFx.plugin.state = "sha256:send-a-0";
+    p->extraSendFx[0].plugin.state = "sha256:send-a-extra";
+    p->sendBFx.plugin.state = "sha256:send-b-0";
+    p->extraSendBFx[0].plugin.state = "sha256:send-b-extra";
+    p->masterFx.plugin.state = "sha256:master-0";
+    p->extraMasterFx[0].plugin.state = "sha256:master-extra";
+
+    std::vector<std::string> found;
+    model::forEachPluginState(*p, [&](const std::string& id) { found.push_back(id); });
+
+    const std::vector<std::string> expected {
+        "sha256:track-inst",    "sha256:insert-0",      "sha256:insert-1",     "sha256:extra-insert-0",
+        "sha256:rack-bus-1",    "sha256:send-a-0",      "sha256:send-a-extra", "sha256:send-b-0",
+        "sha256:send-b-extra",  "sha256:master-0",      "sha256:master-extra",
+    };
+    CHECK(found.size() == expected.size());
+    for (const auto& id : expected)
+    {
+        INFO("expected id: " << id);
+        CHECK(std::find(found.begin(), found.end(), id) != found.end());
+    }
 }

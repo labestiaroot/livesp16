@@ -147,27 +147,60 @@ void runSave(ScreenHost& shell, SaveTarget target, const std::string& name)
         });
 }
 
+// A save to `target` as `name`: asks REPLACE first when that place has a project of that name.
+void saveChecked(ScreenHost& shell, SaveTarget target, const std::string& name)
+{
+    if (projectSource(&shell).existsAt(target, name) &&
+        (target == SaveTarget::SaveTo || name != projectSource(&shell).currentName()))
+    {
+        message(shell, glyph::Kind::Caution, "SAVE AS", {"Replace the existing project " + name + "?"},
+                {{"CANCEL", ButtonStyle::Plain}, {"REPLACE", ButtonStyle::Destructive}}, 0,
+                [&shell, target, name](int b)
+                {
+                    if (b == 1)
+                        runSave(shell, target, name);
+                });
+        return;
+    }
+    runSave(shell, target, name);
+}
+
+// SAVE TO USB: no stick says why, one stick saves there, several ask which one first.
+void saveToUsb(ScreenHost& shell, const std::string& name)
+{
+    auto& src = projectSource(&shell);
+    std::string why;
+    auto places = std::make_shared<std::vector<std::string>>(src.usbTargets(why));
+    if (places->empty())
+        return error(shell, why);
+    if (places->size() == 1)
+    {
+        src.chooseUsbTarget(0);
+        return saveChecked(shell, SaveTarget::SaveTo, name);
+    }
+    ListRequest r;
+    r.title = "SAVE TO";
+    for (std::size_t i = 0; i < places->size(); ++i)
+        r.items.push_back({.label = (*places)[i], .value = static_cast<int>(i)});
+    r.current = 0;
+    r.onChoose = [&shell, name, places](int index, const ListItem&) // `places` keeps the labels alive
+    {
+        projectSource(&shell).chooseUsbTarget(index);
+        saveChecked(shell, SaveTarget::SaveTo, name);
+    };
+    shell.showList(std::move(r));
+}
+
 void saveAs(ScreenHost& shell, std::string proposal)
 {
     nameDialog(shell, "SAVE AS", "Save current PROJECT as:", std::move(proposal),
                {{"CANCEL", ButtonStyle::Plain}, {"SAVE", ButtonStyle::Primary}, {"SAVE TO USB", ButtonStyle::Plain}},
                [&shell](int button, std::string name)
                {
-                   if (button == 0)
-                       return;
-                   const auto target = button == 2 ? SaveTarget::SaveTo : SaveTarget::SaveAs;
-                   if (projectSource(&shell).exists(name) && name != projectSource(&shell).currentName())
-                   {
-                       message(shell, glyph::Kind::Caution, "SAVE AS", {"Replace the existing project " + name + "?"},
-                               {{"CANCEL", ButtonStyle::Plain}, {"REPLACE", ButtonStyle::Destructive}}, 0,
-                               [&shell, target, name](int b)
-                               {
-                                   if (b == 1)
-                                       runSave(shell, target, name);
-                               });
-                       return;
-                   }
-                   runSave(shell, target, name);
+                   if (button == 2)
+                       saveToUsb(shell, name);
+                   else if (button == 1)
+                       saveChecked(shell, SaveTarget::SaveAs, name);
                });
 }
 

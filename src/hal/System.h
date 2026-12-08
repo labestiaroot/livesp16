@@ -30,6 +30,7 @@ struct Volume
     std::string fileSystem; // "vfat", "ext4", …
     bool removable = false;
     bool readOnly = false;
+    bool system = false;    // hosts the boot menu / live data (USB STOP keeps it mounted)
 };
 
 class Storage

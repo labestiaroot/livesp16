@@ -67,6 +67,14 @@ bool isInternalDataPath(const std::string& dataPath, const std::string& internal
     return ! dataPath.starts_with("/media/");
 }
 
+std::string normalizeMount(const std::string& path)
+{
+    std::size_t end = path.size();
+    while (end > 1 && path[end - 1] == '/')
+        --end;
+    return path.substr(0, end);
+}
+
 std::vector<sys::MountEntry> mounts()
 {
     std::ifstream in("/proc/self/mountinfo");
@@ -76,7 +84,8 @@ std::vector<sys::MountEntry> mounts()
 }
 } // namespace
 
-std::vector<hal::Volume> unitVolumes(const std::vector<sys::MountEntry>& mounts, const std::string& internalDisk)
+std::vector<hal::Volume> unitVolumes(const std::vector<sys::MountEntry>& mounts, const std::string& internalDisk,
+                                     const std::string& bootStick)
 {
     std::vector<hal::Volume> out;
     const auto it = std::find_if(mounts.rbegin(), mounts.rend(),
@@ -91,8 +100,13 @@ std::vector<hal::Volume> unitVolumes(const std::vector<sys::MountEntry>& mounts,
         v.readOnly = (',' + it->options + ',').find(",ro,") != std::string::npos;
         out.push_back(std::move(v));
     }
+    const std::string normalizedBoot = normalizeMount(bootStick);
     for (auto& v : sys::removableVolumes(mounts, {"/media/"}))
+    {
+        if (! normalizedBoot.empty() && normalizeMount(v.mountPoint) == normalizedBoot)
+            v.system = true;
         out.push_back(std::move(v));
+    }
     return out;
 }
 
@@ -161,8 +175,12 @@ std::vector<hal::Volume> Imx6Storage::volumes()
         }
         out.push_back(std::move(dataVol));
     }
-    for (auto& v : unitVolumes(mounts(), internal_))
+    const auto bootStick = base::os::environment("BOOTMENU_STICK");
+    const std::string bootPath = bootStick ? *bootStick : std::string();
+    for (auto& v : unitVolumes(mounts(), internal_, bootPath))
     {
+        if (! v.system && ! bootPath.empty() && sameDevice(v.mountPoint, bootPath))
+            v.system = true;
         if (v.id == "internal" && ! v.readOnly && isPathReadOnlyOrLowSpace(v.mountPoint, kMinInternalFreeBytes))
         {
             v.readOnly = true;
@@ -184,12 +202,13 @@ std::vector<hal::Volume> Imx6Storage::volumes()
 base::Result<void> Imx6Storage::eject(const std::string& volumeId)
 {
     using R = base::Result<void>;
-    const auto vols = unitVolumes(mounts(), internal_);
+    const auto bootStick = base::os::environment("BOOTMENU_STICK");
+    const std::string bootPath = bootStick ? *bootStick : std::string();
+    const auto vols = unitVolumes(mounts(), internal_, bootPath);
     const auto it = std::find_if(vols.begin(), vols.end(), [&](const hal::Volume& v) { return v.id == volumeId; });
     if (it == vols.end() || ! it->removable)
         return R::failure("Volume not found", volumeId);
-    if (const auto bootStick = base::os::environment("BOOTMENU_STICK");
-        bootStick && ! bootStick->empty() && it->mountPoint == *bootStick)
+    if (it->system || (! bootPath.empty() && sameDevice(it->mountPoint, bootPath)))
     {
         syncAll();
         return R::failure("Boot stick is in use (exit to bootmenu to remove)", it->mountPoint);

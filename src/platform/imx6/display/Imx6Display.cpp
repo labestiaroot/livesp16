@@ -317,35 +317,18 @@ int Imx6Display::negotiateFbPages() noexcept
     }
 
     fb_var_screeninfo var {};
-    auto getVar = [this, &var](io::FbScreenConfig& cfg) noexcept -> bool
+    fb_fix_screeninfo fix {};
+    if (::ioctl(fb_, FBIOGET_VSCREENINFO, &var) != 0 || ::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) != 0)
     {
-        if (::ioctl(fb_, FBIOGET_VSCREENINFO, &var) != 0)
-            return false;
-        varToConfig(var, cfg);
-        return true;
-    };
-    auto putVar = [this, &var](const io::FbScreenConfig& cfg) noexcept -> bool
-    {
-        fb_var_screeninfo next = var;
-        next.yres_virtual = cfg.yresVirtual;
-        return ::ioctl(fb_, FBIOPUT_VSCREENINFO, &next) == 0;
-    };
-    auto getFix = [this](io::FbScreenConfig& cfg) noexcept -> bool
-    {
-        fb_fix_screeninfo fix {};
-        if (::ioctl(fb_, FBIOGET_FSCREENINFO, &fix) != 0)
-            return false;
-        fixToConfig(fix, cfg);
-        return true;
-    };
-
-    const auto neg = io::negotiateMultiBuffer(getVar, putVar, getFix);
-    if (! resizedVirtual_)
-    {
-        initialYresVirtual_ = neg.initialYresVirtual;
-        resizedVirtual_ = neg.resizedVirtual;
+        pageCount_ = 1;
+        return pageCount_;
     }
-    pageCount_ = neg.pageCount;
+    io::FbScreenConfig cfg {};
+    varToConfig(var, cfg);
+    fixToConfig(fix, cfg);
+    // Never call FBIOPUT_VSCREENINFO: resizing yres_virtual on i.MX6 Linux 3.0.101 reallocates
+    // mxc_ipuv3_fb DMA smem_start and permanently detaches boot-time Xfbdev :0 from LCD scanout.
+    pageCount_ = static_cast<int>(io::maxSupportedPages(cfg));
     return pageCount_;
 }
 
@@ -371,9 +354,13 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createSurface(hal
 base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createGles2()
 {
     using R = base::Result<std::unique_ptr<hal::RenderSurface>>;
-    // Two pages when the frame buffer has room: eglSwapBuffers pans between them instead of copying.
+    // Two pages only when /dev/fb0 already has room for two pages; force FB_MULTI_BUFFER=1 otherwise so Vivante
+    // libEGL-fb never calls FBIOPUT_VSCREENINFO to grow yres_virtual and reallocate DMA smem_start.
     const int pages = negotiateFbPages();
-    ::setenv("FB_MULTI_BUFFER", pages == 2 ? "2" : "1", 1);
+    if (pages >= 2)
+        ::setenv("FB_MULTI_BUFFER", "2", 0);
+    else
+        ::setenv("FB_MULTI_BUFFER", "1", 1);
     auto& api = fbApi();
     if (! api.egl.loaded())
     {
@@ -477,21 +464,6 @@ void Imx6Display::restore() noexcept
         var.xoffset = 0;
         var.yoffset = 0;
         (void) ::ioctl(fb_, FBIOPAN_DISPLAY, &var);
-        if (resizedVirtual_ && initialYresVirtual_ > 0 && var.yres_virtual != initialYresVirtual_)
-        {
-            var.xoffset = 0;
-            var.yoffset = 0;
-            var.yres_virtual = initialYresVirtual_;
-            if (::ioctl(fb_, FBIOPUT_VSCREENINFO, &var) == 0)
-                resizedVirtual_ = false;
-            var.xoffset = 0;
-            var.yoffset = 0;
-            (void) ::ioctl(fb_, FBIOPAN_DISPLAY, &var);
-        }
-        else
-        {
-            resizedVirtual_ = false;
-        }
     }
     pageCount_ = 1;
     int vsyncArg = 0;

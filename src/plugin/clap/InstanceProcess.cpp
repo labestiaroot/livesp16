@@ -3,6 +3,7 @@
 // Real-time: no allocation, no lock, no system call (the buffers were sized by activate()).
 #include "plugin/clap/Instance.h"
 
+#include "base/os/Fpu.h"
 #include "base/rt/RealtimeContract.h"
 
 #include <clap/ext/params.h>
@@ -38,9 +39,10 @@ clap_event_transport_t transportOf(const engine::BlockContext& ctx) noexcept
 
 // A call into a plug-in on the audio side. One in CLAP's offline render mode may allocate there (clap/ext/render.h: no
 // real-time constraint), so APP_RT_CHECKS' allocation check is lifted for that call only; the host's code around it is
-// still checked.
+// still checked. A plug-in that changes the thread's float mode (flush-to-zero, default NaN) has it put back.
 template <class Call> decltype(auto) call(bool offline, Call&& c) noexcept
 {
+    const base::os::KeepDenormalMode keepDenormals;
     if (! offline)
         return c();
     base::rt::ScopedAllowAllocation offlineCall;

@@ -77,7 +77,9 @@ Result FileOps::copyTo(const fs::path& source, const fs::path& target) const
         }
         if (ec)
             return fail("read", source, ec);
-        (void) base::os::syncDirectory(target.string());
+        // A move deletes the source after this: the copy must be on the medium, not only in the cache.
+        if (auto synced = base::os::syncDirectory(target.string()); ! synced)
+            return base::Error {"Cannot copy " + source.filename().string(), synced.error().detail};
         return target;
     }
     std::ifstream in(source, std::ios::binary);
@@ -123,8 +125,9 @@ Result FileOps::copyTo(const fs::path& source, const fs::path& target) const
         return ec ? fail("copy", source, ec) : Result(base::Error {"Cannot copy " + source.filename().string(), why});
     }
     step("rename", target);
-    if (base::os::syncDirectory(target.parent_path().string()))
-        step("fsync-dir", target.parent_path());
+    if (auto synced = base::os::syncDirectory(target.parent_path().string()); ! synced)
+        return base::Error {"Cannot copy " + source.filename().string(), synced.error().detail};
+    step("fsync-dir", target.parent_path());
     return target;
 }
 

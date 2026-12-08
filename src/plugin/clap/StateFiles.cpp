@@ -41,7 +41,7 @@ base::Result<void> writeFileAtomically(const std::string& path, std::span<const 
 }
 
 // ---- StateStore ----
-std::string StateStore::pathOf(const std::string& id) const
+std::string StateStore::fileNameOf(const std::string& id)
 {
     constexpr std::string_view kPrefix = "sha256:";
     constexpr std::size_t kHexDigits = 64;
@@ -50,7 +50,27 @@ std::string StateStore::pathOf(const std::string& id) const
     const std::string hex = id.substr(kPrefix.size());
     if (! std::all_of(hex.begin(), hex.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
         return {};
-    return dir_ + "/" + hex + kStateExt;
+    return hex + kStateExt;
+}
+
+std::string StateStore::pathOf(const std::string& id) const
+{
+    const auto name = fileNameOf(id);
+    return name.empty() ? std::string() : dir_ + "/" + name;
+}
+
+std::string StateStore::locate(const std::string& id) const
+{
+    const auto name = fileNameOf(id);
+    if (name.empty())
+        return {};
+    std::error_code ec;
+    if (const auto path = dir_ + "/" + name; fs::exists(path, ec))
+        return path;
+    for (const auto& d : readAlso_)
+        if (const auto path = d + "/" + name; fs::exists(path, ec))
+            return path;
+    return {};
 }
 
 std::vector<std::string> StateStore::ids() const
@@ -86,9 +106,11 @@ base::Result<std::string> StateStore::put(std::span<const std::byte> state) cons
 base::Result<std::vector<std::byte>> StateStore::get(const std::string& id) const
 {
     using R = base::Result<std::vector<std::byte>>;
-    const std::string path = pathOf(id);
-    if (path.empty())
+    if (pathOf(id).empty())
         return R::failure("The plug-in state is missing", "malformed id " + id);
+    std::string path = locate(id);
+    if (path.empty())
+        path = pathOf(id); // for the message
     auto bytes = base::os::readFile(path, kMaxState);
     if (! bytes)
         return R::failure("The plug-in state is missing", path);

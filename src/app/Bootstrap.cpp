@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 
 namespace app
 {
@@ -450,6 +451,7 @@ int run(hal::PlatformSettings settings)
     {
         PluginHost::Options o;
         o.scan.probeExe = base::os::executablePath(); // Main.cpp answers the probe flag
+        o.scan.workDir = paths.temp;                  // the probes' result files: the platform's temp, not /tmp
         // <shared>/Plugins first (named after no app: on the unit the stick's root under the boot menu, else
         // /root/data; the desktop's data folder), then the CLAP paths. User presets: <shared>/Presets/Plugins (the
         // same standard, created when the first one is saved).
@@ -464,13 +466,13 @@ int run(hal::PlatformSettings settings)
         }
         if (! settingsFile.empty())
             o.scan.cacheFile = (settingsFile.parent_path() / "plugin-scan.cache").string();
+        if (document) // the states the session writes, beside the document's autosave and resume state
+            o.sessionFolder = (document->systemDir() / "plugin-session").string();
         plugins = std::make_unique<PluginHost>(
             clapLibraries, engine->bridge(), engine->engine().sampleRate(), bus,
             [&document] { return document ? document->bundle() : std::filesystem::path{}; }, std::move(o));
-        if (document) // a user SAVE writes the live plug-in states first (not up to the autosave interval later)
-            document->setBeforeSave(
-                [&plugins](const std::filesystem::path& bundle) // a state not written fails the SAVE, saying why
-                { return plugins ? plugins->saveFor(bundle) : base::Result<void>{}; });
+        if (document) // a user SAVE writes the live plug-in states first, then the bundle gets the ones it names
+            plugins->attach(*document);
     }
 
     // The GUI (gui=0: none, the loop's plain frame).
@@ -559,7 +561,10 @@ int run(hal::PlatformSettings settings)
                 if (next == hal::UsbDeviceMode::MassStorage)
                 {
                     if (document)
+                    {
+                        document->waitForSave();
                         (void) document->save();
+                    }
                     log.drainRealtime();
                     log.sync();
                     log.closeMirrorFile();
@@ -600,12 +605,14 @@ int run(hal::PlatformSettings settings)
     // a standby) asks for the standby, which the frame hook runs. Elsewhere Control::Power goes to the GUI like any key
     // (nothing binds it).
     const bool powerKey = platform.caps().standby;
+    bool standbyByKey = false; // the request came from the POWER key (not AUTO STANDBY)
     loop.setControlHook(
-        [&gui, &strip, &standby, powerKey](const hal::ControlEvent& e)
+        [&gui, &strip, &standby, &standbyByKey, powerKey](const hal::ControlEvent& e)
         {
             if (powerKey && e.control == hal::Control::Power && e.kind == hal::ControlEvent::Kind::Press)
             {
                 APP_LOG_INFO("app", "POWER key: saving, then standby");
+                standbyByKey = true;
                 standby.request();
                 return;
             }
@@ -733,6 +740,8 @@ int run(hal::PlatformSettings settings)
     // the resume state (Document::prepareStandby), the preferences.
     const auto saveForStandby = [&]() -> base::Result<void>
     {
+        if (document)
+            document->waitForSave(); // a SAVE in flight first (its result, then the standby's own writes)
         if (plugins)
             plugins->save(true);
         if (document)
@@ -742,6 +751,12 @@ int run(hal::PlatformSettings settings)
             return base::Result<void>::failure("Could not write the preferences", settingsFile.string());
         return {};
     };
+    // A standby the POWER key asked for, refused because a write failed (a stick the kernel made read-only after a
+    // FAT error, a full or failing stick): the screen asks whether to switch off anyway, without those writes. Nothing
+    // more could be written, and the boot menu still releases and unmounts the stick before the power goes; without
+    // it, pulling the plug was the only way out, which damages the stick further.
+    bool standbyWithoutWrites = false; // SWITCH OFF chosen: the next request skips the writes
+    bool skippedStandbyWrites = false; // set once SWITCH OFF succeeds so shutdown skips writing telemetry to the stick
     bool idleInhibited = false; // the screensaver is held off while the transport runs (plan §13.2 Power)
     std::uint64_t lastLimiterRev = utility.revision();
     loop.setFrameHook(
@@ -780,13 +795,40 @@ int run(hal::PlatformSettings settings)
             // A standby: saved and checked, then quit for the boot menu; refused, the unit stays on and says why.
             if (standby.takeRequest())
             {
-                if (const auto r = standby.prepare(saveForStandby); r)
+                const bool byKey = std::exchange(standbyByKey, false);
+                const bool force = std::exchange(standbyWithoutWrites, false);
+                if (const auto r = standby.prepare(force ? StandbyHandoff::Persist {} : saveForStandby); r)
+                {
+                    if (force)
+                    {
+                        skippedStandbyWrites = true;
+                        APP_LOG_WARN("app", "standby without saving: chosen after a failed write");
+                    }
                     loop.quit();
+                }
                 else
                 {
                     APP_LOG_WARN("app", "standby cancelled: %s (%s)", r.error().message.c_str(),
                                  r.error().detail.c_str());
-                    if (gui)
+                    if (gui && byKey && ! force && standby.offered())
+                    {
+                        gui::MessageRequest m;
+                        m.icon = gui::glyph::Kind::Caution;
+                        m.title = "POWER";
+                        m.lines = {"Could not save before switching off:", r.error().message,
+                                   "Switch off anyway? Unsaved changes will be lost."};
+                        m.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"SWITCH OFF", gui::ButtonStyle::Destructive}};
+                        m.defaultButton = 0; // the safe one
+                        m.onResult = [&standby, &standbyWithoutWrites](int button)
+                        {
+                            if (button != 1)
+                                return;
+                            standbyWithoutWrites = true;
+                            standby.request();
+                        };
+                        gui->shell().showMessage(std::move(m));
+                    }
+                    else if (gui)
                         gui->shell().showToast(r.error().message);
                     power.woke(nowMs); // AUTO STANDBY's four hours start again
                 }
@@ -953,12 +995,15 @@ int run(hal::PlatformSettings settings)
     }
     console.stop();
     crashContext = "shut-down";
+    if (document)
+        document->waitForSave(); // a SAVE in flight first (the GUI is still there for its completion)
     if (plugins)
         plugins->save(true); // the changed plug-in states (knob turns still queued too), recorded before the autosave
     if (document)
     {
         document->shutdown(); // unsaved changes are autosaved (after a standby's checked writes: nothing is left)
-        document->setBeforeSave({}); // the plug-in host goes before the document
+        if (plugins)
+            plugins->detach(*document); // the plug-in host goes before the document
     }
 
     if (auto* s = platform.strip())
@@ -993,7 +1038,8 @@ int run(hal::PlatformSettings settings)
                                             : "done";
     APP_LOG_INFO("app", "quit (%s) after %llu frames", why, static_cast<unsigned long long>(result.frames));
     platform.tuning().restore();
-    if (result.signal == 0 && platform.midi().usbDeviceMode() != hal::UsbDeviceMode::MassStorage)
+    if (! skippedStandbyWrites && result.signal == 0 &&
+        platform.midi().usbDeviceMode() != hal::UsbDeviceMode::MassStorage)
         if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
             (void) app::copyTelemetryToStick(app::kTelemetryTmpPath, *stick);
     log.drainRealtime();

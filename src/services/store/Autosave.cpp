@@ -240,7 +240,7 @@ void Autosave::finish()
         onWritten(job->result);
 }
 
-void Autosave::onSaved()
+void Autosave::onSaved(const edit::DirtyChunks& since)
 {
     if (job_)
     {
@@ -249,7 +249,7 @@ void Autosave::onSaved()
     }
     discardCopy();
     base_ = stampOf(bundle_);
-    pending_ = {};
+    pending_ = since;
     pendingSinceMs_.reset();
 }
 

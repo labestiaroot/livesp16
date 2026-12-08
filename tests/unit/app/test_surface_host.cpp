@@ -10,6 +10,7 @@
 #include "gui/core/Shell.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/sequence/SequenceView.h"
+#include "hal/Platform.h"
 #include "model/Project.h"
 #include "platform/shared/display/MemorySurface.h"
 
@@ -717,4 +718,128 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     CHECK(engine.feed().playing);
     CHECK(engine.feed().scene == 2);
     CHECK(gui.shell().state().scene == 3);
+}
+
+TEST_CASE("surface in the app: USB STOP safeEject skips system/boot-stick volumes and ejects only user media",
+          "[app][surface][usb][d1.5]")
+{
+    class FakeEjectPlatform final : public hal::Platform
+    {
+    public:
+        explicit FakeEjectPlatform(std::unique_ptr<hal::Platform> base)
+            : base_(std::move(base)), storage_(base_->storage())
+        {
+        }
+        std::string_view id() const noexcept override { return base_->id(); }
+        std::string describe() const override { return base_->describe(); }
+        hal::Capabilities caps() const noexcept override
+        {
+            auto c = base_->caps();
+            c.safeEject = true;
+            return c;
+        }
+        const hal::BoardProfile& board() const noexcept override { return base_->board(); }
+        hal::Clock& clock() noexcept override { return base_->clock(); }
+        hal::AudioSystem& audio() noexcept override { return base_->audio(); }
+        hal::MidiSystem& midi() noexcept override { return base_->midi(); }
+        hal::Storage& storage() noexcept override { return storage_; }
+        hal::Power& power() noexcept override { return base_->power(); }
+        hal::Sensors& sensors() noexcept override { return base_->sensors(); }
+        hal::SystemTuning& tuning() noexcept override { return base_->tuning(); }
+        base::threads::ThreadMap& threadMap() noexcept override { return base_->threadMap(); }
+
+        class Storage final : public hal::Storage
+        {
+        public:
+            explicit Storage(hal::Storage& base) : base_(base) {}
+            hal::StoragePaths paths() const override { return base_.paths(); }
+            std::vector<hal::Volume> volumes() override { return vols; }
+            void syncAll() noexcept override { ++syncs; }
+            base::Result<void> eject(const std::string& id) override
+            {
+                ejectedIds.push_back(id);
+                return {};
+            }
+            std::vector<hal::Volume> vols;
+            std::vector<std::string> ejectedIds;
+            int syncs = 0;
+
+        private:
+            hal::Storage& base_;
+        };
+
+        Storage& fakeStorage() noexcept { return storage_; }
+
+    private:
+        std::unique_ptr<hal::Platform> base_;
+        Storage storage_;
+    };
+
+    auto created = hal::createPlatform({});
+    REQUIRE(created.ok());
+    FakeEjectPlatform plat(std::move(created.value()));
+
+    edit::CommandBus bus;
+    app::AppContext ctx;
+    ctx.platform = &plat;
+    app::GuiHost gui(bus, nullptr, "", {}, ctx);
+    double now = 1000.0;
+
+    const auto holdUsbStop = [&]
+    {
+        hal::ControlEvent p;
+        p.kind = Kind::Press;
+        p.control = Control::UsbStop;
+        p.value = 100;
+        p.source = hal::kSourcePanel;
+        gui.control(p, now);
+        now += 2000.0; // >= kSafeEjectHoldMs
+        gui.surface().frame(now, nullptr);
+        p.kind = Kind::Release;
+        p.value = 0;
+        gui.control(p, now);
+        now += 40.0;
+    };
+    const auto hasRenderedText = [&](std::string_view needle)
+    {
+        gui::DrawList dl;
+        gui.shell().frame(dl, now += 16.0);
+        for (const auto& cmd : dl.commands())
+            if (cmd.op == gui::DrawCmd::Op::Text && dl.textOf(cmd).find(needle) != std::string_view::npos)
+                return true;
+        return false;
+    };
+    {
+        gui::DrawList warmup;
+        gui.shell().frame(warmup, now); // seed Shell clock before first toast
+    }
+
+    // Case 1: Only the boot stick (removable=true, system=true) is mounted -> never ejected, explicit toast.
+    hal::Volume bootStick;
+    bootStick.id = "media:/media/usb1";
+    bootStick.label = "BOOT";
+    bootStick.mountPoint = "/media/usb1";
+    bootStick.removable = true;
+    bootStick.system = true;
+    plat.fakeStorage().vols = {bootStick};
+
+    holdUsbStop();
+    CHECK(plat.fakeStorage().syncs == 1);
+    CHECK(plat.fakeStorage().ejectedIds.empty());
+    CHECK(hasRenderedText("the boot stick stays mounted"));
+
+    // Case 2: Boot stick + user USB stick -> user stick ejected, boot stick untouched, combined toast.
+    hal::Volume userStick;
+    userStick.id = "media:/media/usb2";
+    userStick.label = "SAMPLES";
+    userStick.mountPoint = "/media/usb2";
+    userStick.removable = true;
+    userStick.system = false;
+    plat.fakeStorage().vols = {bootStick, userStick};
+
+    holdUsbStop();
+    CHECK(plat.fakeStorage().syncs == 2);
+    REQUIRE(plat.fakeStorage().ejectedIds.size() == 1);
+    CHECK(plat.fakeStorage().ejectedIds[0] == "media:/media/usb2");
+    CHECK(hasRenderedText("the media can be removed, the boot stick stays"));
 }

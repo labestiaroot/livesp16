@@ -521,3 +521,113 @@ TEST_CASE("Memory: lockCurrentMemory returns cleanly on host without sanitizer e
     const bool locked = lockCurrentMemory();
     CHECK((locked || ! locked));
 }
+
+TEST_CASE("File: volumeId matches paths on the same file system and rejects nonexistent paths", "[base_os][file][d1.4]")
+{
+    const auto a = scratch("vol-a.bin");
+    const auto b = scratch("vol-b.bin");
+    REQUIRE(writeFileSynced(a.string(), bytesOf("alpha")).ok());
+    REQUIRE(writeFileSynced(b.string(), bytesOf("beta")).ok());
+
+    const auto idA = volumeId(a.string());
+    const auto idB = volumeId(b.string());
+    const auto idDir = volumeId(a.parent_path().string());
+    REQUIRE(idA.ok());
+    REQUIRE(idB.ok());
+    REQUIRE(idDir.ok());
+    CHECK(idA.value() == idB.value());
+    CHECK(idA.value() == idDir.value());
+
+    CHECK_FALSE(volumeId((a.parent_path() / "does-not-exist-vol.bin").string()).ok());
+}
+
+TEST_CASE("File: InputFile positional read, size, releaseCache, move semantics, and clean teardown",
+          "[base_os][file][d1.6]")
+{
+    const auto path = scratch("input-file.bin");
+    std::string payload;
+    payload.reserve(4096);
+    for (int i = 0; i < 4096; ++i)
+        payload.push_back(static_cast<char>('A' + (i % 26)));
+    REQUIRE(writeFileSynced(path.string(), bytesOf(payload)).ok());
+
+    CHECK_FALSE(InputFile::open((path.parent_path() / "missing-input.bin").string()).ok());
+
+    auto opened = InputFile::open(path.string(), true);
+    REQUIRE(opened.ok());
+    InputFile file = std::move(opened.value());
+    REQUIRE(file.valid());
+    CHECK(file.size() == 4096);
+
+    // Positional reads at arbitrary offsets do not disturb each other.
+    char buf[64] {};
+    CHECK(file.read(100, buf, 16) == 16);
+    CHECK(std::string_view(buf, 16) == std::string_view(payload.data() + 100, 16));
+    CHECK(file.read(0, buf, 10) == 10);
+    CHECK(std::string_view(buf, 10) == std::string_view(payload.data(), 10));
+    // Partial read at EOF.
+    CHECK(file.read(4090, buf, 32) == 6);
+    CHECK(std::string_view(buf, 6) == std::string_view(payload.data() + 4090, 6));
+    // Negative offset, at/past EOF, or zero length return 0 safely.
+    CHECK(file.read(-1, buf, 8) == 0);
+    CHECK(file.read(4096, buf, 8) == 0);
+    CHECK(file.read(5000, buf, 8) == 0);
+    CHECK(file.read(0, buf, 0) == 0);
+
+    // releaseCache() and move assignment stay safe and clean.
+    file.releaseCache();
+    InputFile moved = std::move(file);
+    CHECK_FALSE(file.valid());
+    CHECK(file.read(0, buf, 4) == 0);
+    REQUIRE(moved.valid());
+    CHECK(moved.size() == 4096);
+    CHECK(moved.read(2048, buf, 12) == 12);
+    CHECK(std::string_view(buf, 12) == std::string_view(payload.data() + 2048, 12));
+    moved.releaseCache();
+
+    // Non-sequential hint open works identically.
+    auto randFile = InputFile::open(path.string(), false);
+    REQUIRE(randFile.ok());
+    CHECK(randFile.value().size() == 4096);
+    CHECK(randFile.value().read(512, buf, 8) == 8);
+    CHECK(std::string_view(buf, 8) == std::string_view(payload.data() + 512, 8));
+}
+
+TEST_CASE("Fpu: KeepDenormalMode restores modified FTZ mode on scope exit and preserves unchanged mode",
+          "[base_os][fpu][d1.7]")
+{
+    const bool original = denormalsFlushToZero();
+
+    // 1. Entering with FTZ=true: callee clears it -> KeepDenormalMode restores true.
+    setDenormalsFlushToZero(true);
+    REQUIRE(denormalsFlushToZero());
+    {
+        KeepDenormalMode keep;
+        setDenormalsFlushToZero(false);
+        CHECK_FALSE(denormalsFlushToZero());
+    }
+    CHECK(denormalsFlushToZero());
+
+    // 2. Entering with FTZ=false: callee enables it -> KeepDenormalMode restores false.
+    setDenormalsFlushToZero(false);
+    REQUIRE_FALSE(denormalsFlushToZero());
+    {
+        KeepDenormalMode keep;
+        setDenormalsFlushToZero(true);
+        CHECK(denormalsFlushToZero());
+    }
+    CHECK_FALSE(denormalsFlushToZero());
+
+    // 3. Unchanged fast path leaves mode untouched for both states.
+    for (const bool state : {false, true})
+    {
+        setDenormalsFlushToZero(state);
+        {
+            KeepDenormalMode keep;
+            CHECK(denormalsFlushToZero() == state);
+        }
+        CHECK(denormalsFlushToZero() == state);
+    }
+
+    setDenormalsFlushToZero(original);
+}

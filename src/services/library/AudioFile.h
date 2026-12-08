@@ -10,11 +10,11 @@
 #pragma once
 
 #include "base/Result.h"
+#include "base/os/File.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -60,7 +60,7 @@ public:
     static base::Result<std::unique_ptr<FileSource>> open(const std::filesystem::path& file,
                                                           AccessHint hint = AccessHint::Default);
 
-    ~FileSource() override;
+    ~FileSource() override = default;
     FileSource(const FileSource&) = delete;
     FileSource& operator= (const FileSource&) = delete;
 
@@ -70,11 +70,7 @@ public:
 
 private:
     FileSource() = default;
-#if defined(__unix__) || defined(__linux__) // lint-ok: POSIX native fd for O_NOATIME and pread
-    int fd_ = -1;
-#else
-    std::ifstream in_;
-#endif
+    base::os::InputFile in_; // no access-time write to the stick, read sequentially, its pages dropped at the end
     std::int64_t size_ = 0;
     std::size_t headLen_ = 0;
     unsigned char head_[kHeadBytes] {};

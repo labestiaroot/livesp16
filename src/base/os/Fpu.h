@@ -21,4 +21,22 @@ public:
 private:
     bool previous_;
 };
+
+// Keeps the calling thread's denormal flush-to-zero / default-NaN mode across a third-party call (a CLAP plug-in):
+// reads the mode on entry and writes the register back only if the callee changed it (zero-write fast path).
+class KeepDenormalMode
+{
+public:
+    KeepDenormalMode() noexcept : previous_(denormalsFlushToZero()) {}
+    ~KeepDenormalMode() noexcept
+    {
+        if (denormalsFlushToZero() != previous_)
+            setDenormalsFlushToZero(previous_);
+    }
+    KeepDenormalMode(const KeepDenormalMode&) = delete;
+    KeepDenormalMode& operator= (const KeepDenormalMode&) = delete;
+
+private:
+    bool previous_;
+};
 } // namespace base::os
