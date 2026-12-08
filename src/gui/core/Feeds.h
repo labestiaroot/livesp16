@@ -36,6 +36,18 @@ class EngineFeeds
 {
 public:
     static constexpr double kClipLatchMs = 2000; // UI-216: the clip indicator latches 2 s (no token)
+    static constexpr float kPeakHoldFloorDb = -96.0f;
+    static constexpr float kPeakHoldCeilDb = 6.0f;
+    static constexpr float kPeakHoldSilenceDb = -120.0f;
+    static constexpr float kPeakHoldDecayDbPerSec = 18.0f; // smooth numeric Peak dB decay after hold window (D-07)
+
+    EngineFeeds() noexcept
+    {
+        rackPeakHold_.fill(kPeakHoldSilenceDb);
+        rackPeakHoldAtMs_.fill(-1e9);
+        trackPeakHold_.fill(kPeakHoldSilenceDb);
+        trackPeakHoldAtMs_.fill(-1e9);
+    }
 
     // The app (or a test): this frame's snapshots, read by the next poll.
     void supply(const MeterSnapshot& m, const PlayheadSnapshot& p) noexcept
@@ -67,6 +79,20 @@ public:
     {
         return rackGrDb_[static_cast<std::size_t>((rack1Based - 1) & (base::kRacks - 1))];
     }
+    // Smooth-decaying numeric Peak dB hold per Rack / Track / Bus (D-07, clamped to [-96.0, +6.0] dB or -120.0 = -INF).
+    float rackPeakHoldDb(int rack1Based) const noexcept
+    {
+        return rackPeakHold_[static_cast<std::size_t>((rack1Based - 1) & (base::kRacks - 1))];
+    }
+    const std::array<float, base::kRacks>& rackPeakHold() const noexcept { return rackPeakHold_; }
+    float trackPeakHoldDb(int track1Based) const noexcept
+    {
+        return trackPeakHold_[static_cast<std::size_t>((track1Based - 1) & (base::kTracks - 1))];
+    }
+    const std::array<float, base::kTracks>& trackPeakHold() const noexcept { return trackPeakHold_; }
+    float masterPeakHoldDb() const noexcept { return masterPeakHold_; }
+    float sendPeakHoldDb() const noexcept { return sendPeakHold_; }
+    float sendBPeakHoldDb() const noexcept { return sendBPeakHold_; }
     const Level& master() const noexcept { return master_; }
     const Level& send() const noexcept { return send_; }
     const Level& sendB() const noexcept { return sendB_; }
@@ -89,6 +115,16 @@ private:
     std::array<Level, base::kTracks> tracks_ {};
     std::array<Level, base::kRacks> racks_ {};
     std::array<float, base::kRacks> rackGrDb_ {};
+    std::array<float, base::kRacks> rackPeakHold_ {};
+    std::array<double, base::kRacks> rackPeakHoldAtMs_ {};
+    std::array<float, base::kTracks> trackPeakHold_ {};
+    std::array<double, base::kTracks> trackPeakHoldAtMs_ {};
+    float masterPeakHold_ = kPeakHoldSilenceDb;
+    double masterPeakHoldAtMs_ = -1e9;
+    float sendPeakHold_ = kPeakHoldSilenceDb;
+    double sendPeakHoldAtMs_ = -1e9;
+    float sendBPeakHold_ = kPeakHoldSilenceDb;
+    double sendBPeakHoldAtMs_ = -1e9;
     std::array<double, base::kTracks> hitMs_ {};
     Level master_ {}, send_ {}, sendB_ {};
 };

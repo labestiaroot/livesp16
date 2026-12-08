@@ -38,6 +38,38 @@ void decay(EngineFeeds::Level& l, const float in[2], double nowMs, double frameM
             l.clipAtMs[ch] = nowMs;
     }
 }
+
+void updatePeakHold(float& holdDb, double& holdAtMs, float inDb, double nowMs, double frameMs) noexcept
+{
+    constexpr float kFloor = EngineFeeds::kPeakHoldFloorDb;
+    constexpr float kCeil = EngineFeeds::kPeakHoldCeilDb;
+    constexpr float kSilence = EngineFeeds::kPeakHoldSilenceDb;
+    const float decayStep = EngineFeeds::kPeakHoldDecayDbPerSec * static_cast<float>(frameMs) / 1000.0f;
+
+    if (! std::isfinite(inDb) || inDb <= kFloor)
+    {
+        if (holdDb > kFloor && nowMs - holdAtMs > tk::motionPeakHoldMs)
+        {
+            holdDb -= decayStep;
+            if (holdDb <= kFloor)
+                holdDb = kSilence;
+        }
+        return;
+    }
+
+    const float clamped = std::clamp(inDb, kFloor, kCeil);
+    if (clamped >= holdDb)
+    {
+        holdDb = clamped;
+        holdAtMs = nowMs;
+    }
+    else if (nowMs - holdAtMs > tk::motionPeakHoldMs)
+    {
+        holdDb = std::max(clamped, holdDb - decayStep);
+        if (holdDb <= clamped)
+            holdAtMs = nowMs;
+    }
+}
 } // namespace
 
 float toDb(float linear) noexcept
@@ -64,6 +96,7 @@ void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
             if (now > kFlashFloorDb && now - before >= kFlashRiseDb)
                 hitMs_[t] = nowMs;
             decay(tracks_[t], in, nowMs, frameMs);
+            updatePeakHold(trackPeakHold_[t], trackPeakHoldAtMs_[t], now, nowMs, frameMs);
         }
         const float master[2] = {toDb(m.masterPeak[0]), toDb(m.masterPeak[1])};
         const float send[2] = {toDb(m.sendPeak[0]), toDb(m.sendPeak[1])};
@@ -71,10 +104,14 @@ void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
         decay(master_, master, nowMs, frameMs);
         decay(send_, send, nowMs, frameMs);
         decay(sendB_, sendB, nowMs, frameMs);
+        updatePeakHold(masterPeakHold_, masterPeakHoldAtMs_, std::max(master[0], master[1]), nowMs, frameMs);
+        updatePeakHold(sendPeakHold_, sendPeakHoldAtMs_, std::max(send[0], send[1]), nowMs, frameMs);
+        updatePeakHold(sendBPeakHold_, sendBPeakHoldAtMs_, std::max(sendB[0], sendB[1]), nowMs, frameMs);
         for (std::size_t r = 0; r < base::kRacks; ++r)
         {
             const float rackIn[2] = {toDb(m.rackPeak[r][0]), toDb(m.rackPeak[r][1])};
             decay(racks_[r], rackIn, nowMs, frameMs);
+            updatePeakHold(rackPeakHold_[r], rackPeakHoldAtMs_[r], std::max(rackIn[0], rackIn[1]), nowMs, frameMs);
             rackGrDb_[r] = std::isfinite(m.rackGrDb[r]) ? m.rackGrDb[r] : 0.0f;
         }
     }
@@ -85,10 +122,18 @@ void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
             master_.db[ch] = state->masterDb[ch];
             master_.peakDb[ch] = state->masterPeakDb[ch];
         }
+        const float mPeak = std::max(state->masterPeakDb[0], state->masterPeakDb[1]);
+        masterPeakHold_ =
+            (std::isfinite(mPeak) && mPeak > kPeakHoldFloorDb) ? std::clamp(mPeak, kPeakHoldFloorDb, kPeakHoldCeilDb)
+                                                               : kPeakHoldSilenceDb;
         for (std::size_t r = 0; r < base::kRacks; ++r)
         {
             racks_[r].db[0] = racks_[r].db[1] = state->racks[r].levelDb;
             racks_[r].peakDb[0] = racks_[r].peakDb[1] = state->racks[r].peakDb;
+            const float rPeak = state->racks[r].peakDb;
+            rackPeakHold_[r] = (std::isfinite(rPeak) && rPeak > kPeakHoldFloorDb)
+                                   ? std::clamp(rPeak, kPeakHoldFloorDb, kPeakHoldCeilDb)
+                                   : kPeakHoldSilenceDb;
             rackGrDb_[r] = state->racks[r].grDb;
         }
     }

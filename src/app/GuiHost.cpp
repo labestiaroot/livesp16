@@ -221,6 +221,12 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
         feed = engine_->feed();
         supplyFeeds(shell_->feeds(), feed);
     }
+    if (context_.settings != nullptr)
+    {
+        state.sequenceFollow = context_.settings->sequenceFollow();
+        state.developerMode = context_.settings->developerMode();
+        state.dark = true; // PR-D2 D-19: canonical TORAIZ PRO STUDIO dark palette
+    }
     fillUiState(state, bus_.project(), live ? &feed : nullptr,
                 static_cast<const gui::popups::InputSourcesView*>(router_.view(gui::popups::kInputSourcesView)),
                 &uiSyncCache_, bus_.revision());
@@ -257,7 +263,10 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     if (blank)
         dl_.fill({0, 0, 1280, 768}, 0xFF000000u); // lint-ok: the canvas
     else
+    {
         shell_->frame(dl_, nowMs);
+        state.rackPeakHold = shell_->feeds().rackPeakHold();
+    }
     if (unblank)
         renderer_->invalidate();
     blanked_ = blank;

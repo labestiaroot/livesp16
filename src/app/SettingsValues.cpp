@@ -61,7 +61,63 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
         }();
         return &kPdjlAllowAll;
     }
+    if (key == domain::system::kSequenceFollowKey)
+    {
+        static const utility::Setting kSeqFollow = []
+        {
+            utility::Setting s {};
+            s.key = domain::system::kSequenceFollowKey;
+            s.column.label = "SEQUENCE FOLLOW";
+            s.column.kind = gui::ColumnSpec::Kind::Bool;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn;
+            s.defaultValue = domain::system::kSequenceFollowDefault ? 1.0f : 0.0f;
+            return s;
+        }();
+        return &kSeqFollow;
+    }
+    if (key == domain::system::kDeveloperModeKey)
+    {
+        static const utility::Setting kDevMode = []
+        {
+            utility::Setting s {};
+            s.key = domain::system::kDeveloperModeKey;
+            s.column.label = "DEVELOPER MODE";
+            s.column.kind = gui::ColumnSpec::Kind::Bool;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn;
+            s.defaultValue = domain::system::kDeveloperModeDefault ? 1.0f : 0.0f;
+            return s;
+        }();
+        return &kDevMode;
+    }
     return nullptr;
+}
+
+bool equalsIgnoreCaseAscii(std::string_view a, std::string_view lowerB) noexcept
+{
+    if (a.size() != lowerB.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        char c = a[i];
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+        if (c != lowerB[i])
+            return false;
+    }
+    return true;
+}
+
+std::string_view trimAscii(std::string_view s) noexcept
+{
+    while (! s.empty() && (s.front() == ' ' || s.front() == '\t'))
+        s.remove_prefix(1);
+    while (! s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r'))
+        s.remove_suffix(1);
+    return s;
 }
 
 const utility::Setting* resolveSetting(std::string_view key) noexcept
@@ -85,6 +141,12 @@ const gui::ColumnSpec* SettingsValues::spec(std::string_view key) const
 
 float SettingsValues::get(std::string_view key, std::uint16_t scope) const
 {
+    // PR-D2 D-19: light theme removed; canonical dark TORAIZ PRO STUDIO always maps ui.theme to 0 (dark).
+    if (key == "ui.theme")
+        return 0.0f;
+    // PR-D2 D-16: fail-closed developer mode when locked off by hardware/env policy.
+    if (key == domain::system::kDeveloperModeKey && devModeLockedOff_)
+        return 0.0f;
     const auto* s = resolveSetting(key);
     if (s == nullptr)
         return 0;
@@ -101,6 +163,12 @@ void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
     const auto* s = resolveSetting(key);
     if (s == nullptr)
         return;
+    // PR-D2 D-19: silently normalize any legacy theme write to dark (0).
+    if (key == "ui.theme")
+        value = 0.0f;
+    // PR-D2 D-16: fail-closed when locked off by hardware/env policy.
+    if (key == domain::system::kDeveloperModeKey && devModeLockedOff_)
+        value = 0.0f;
     const float v = s->column.clamp(value);
     if (get(key, scope) == v)
         return;
@@ -110,6 +178,26 @@ void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
     unsaved_ = true;
     ++revision_;
     save();
+}
+
+bool SettingsValues::sequenceFollow() const noexcept
+{
+    return get(domain::system::kSequenceFollowKey, 0) >= 0.5f;
+}
+
+void SettingsValues::setSequenceFollow(bool on)
+{
+    set(domain::system::kSequenceFollowKey, 0, on ? 1.0f : 0.0f);
+}
+
+bool SettingsValues::developerMode() const noexcept
+{
+    return ! devModeLockedOff_ && get(domain::system::kDeveloperModeKey, 0) >= 0.5f;
+}
+
+void SettingsValues::setDeveloperMode(bool on)
+{
+    set(domain::system::kDeveloperModeKey, 0, (! devModeLockedOff_ && on) ? 1.0f : 0.0f);
 }
 
 std::string SettingsValues::text(std::string_view key) const
@@ -171,23 +259,62 @@ void SettingsValues::load()
     int skipped = 0;
     while (std::getline(in, line))
     {
-        if (line.size() > 1 && line[0] == '@')
+        const auto trimmed = trimAscii(line);
+        if (trimmed.empty())
+            continue;
+        if (trimmed.size() > 1 && trimmed[0] == '@')
         {
-            const auto space = line.find(' ');
-            if (space != std::string::npos && space > 1)
-                texts_[line.substr(1, space - 1)] = line.substr(space + 1);
+            const auto space = trimmed.find(' ');
+            if (space != std::string_view::npos && space > 1)
+            {
+                const auto tk = trimmed.substr(1, space - 1);
+                if (tk == "ui.theme" || tk == "theme")
+                    continue; // PR-D2 D-19: silently map legacy theme preferences to dark TORAIZ PRO STUDIO
+                texts_[std::string(tk)] = std::string(trimmed.substr(space + 1));
+            }
             continue;
         }
-        std::istringstream fields(line);
+        // Tolerant legacy key=value theme line (e.g. "theme = light"): silently map to dark without warning.
+        if (const auto eq = trimmed.find('='); eq != std::string_view::npos)
+        {
+            const auto k = trimAscii(trimmed.substr(0, eq));
+            if (k == "theme" || k == "ui.theme")
+            {
+                values_[{"ui.theme", 0}] = 0.0f;
+                continue;
+            }
+        }
+        std::istringstream fields {std::string(trimmed)};
         std::string key;
         unsigned scope = 0;
-        float value = 0;
-        const auto* s = resolveSetting(key);
-        if (! (fields >> key >> scope >> value) || ! std::isfinite(value) || (s = resolveSetting(key)) == nullptr ||
-            scope > 0xffffu)
-        {
-            skipped += line.empty() ? 0 : 1;
+        std::string rawValue;
+        if (! (fields >> key))
             continue;
+        // PR-D2 D-19: tolerate legacy "ui.theme 0 1" / "ui.theme 0 light" / "theme light" -> silently map to dark (0).
+        if (key == "ui.theme" || key == "theme")
+        {
+            values_[{"ui.theme", 0}] = 0.0f;
+            continue;
+        }
+        float value = 0.0f;
+        const auto* s = resolveSetting(key);
+        if (! (fields >> scope >> rawValue) || s == nullptr || scope > 0xffffu)
+        {
+            ++skipped;
+            continue;
+        }
+        if (equalsIgnoreCaseAscii(rawValue, "true") || equalsIgnoreCaseAscii(rawValue, "on"))
+            value = 1.0f;
+        else if (equalsIgnoreCaseAscii(rawValue, "false") || equalsIgnoreCaseAscii(rawValue, "off"))
+            value = 0.0f;
+        else
+        {
+            std::istringstream num(rawValue);
+            if (! (num >> value) || ! std::isfinite(value))
+            {
+                ++skipped;
+                continue;
+            }
         }
         values_[{key, static_cast<std::uint16_t>(scope)}] = s->column.clamp(value);
     }

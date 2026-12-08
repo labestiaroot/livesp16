@@ -185,6 +185,14 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         const float db = maxPeak > 1e-6f ? std::max(-120.0f, 20.0f * std::log10(maxPeak)) : -120.0f;
         rack.levelDb = db;
         rack.peakDb = db;
+        if (silenced)
+            st.rackPeakHold[ri] = -120.0f;
+        else if (db > -96.0f)
+        {
+            const float clamped = std::clamp(db, -96.0f, 6.0f);
+            if (clamped >= st.rackPeakHold[ri])
+                st.rackPeakHold[ri] = clamped;
+        }
         rack.grDb = (! silenced && std::isfinite(feed->rackGrDb[r])) ? feed->rackGrDb[r] : 0.0f;
     }
 
@@ -215,6 +223,22 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         const double ppq = feed->ppq > 0 ? feed->ppq : 0.0;
         const auto steps = static_cast<long long>(std::floor(ppq * 4.0));
         st.position.format("%03lld:%02lld:%02lld", steps / 16 + 1, steps / 4 % 4 + 1, steps % 4 + 1); // lint-ok: 4/4
+        // PR-D2 D-14: SEQUENCE FOLLOW — only auto-track the playhead bar when explicitly enabled (default OFF)
+        // and no step key is held for parameter locking.
+        if (st.sequenceFollow && feed->playing && viewScene == playingScene && st.effectiveStepHeldMask() == 0 &&
+            feed->ppq >= 0.0)
+        {
+            const int playingPat = feed->pattern & (base::kPatterns - 1);
+            const int patLen = std::clamp(scene.patterns[static_cast<std::size_t>(playingPat)].length,
+                                          base::kMinPatternSteps, base::kStepsPerPattern);
+            const int maxBars = std::clamp((patLen + 15) / 16, 1, 4);
+            const double stepPos = (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0)
+                                       ? (feed->heardPpq - feed->patternStartPpq) * 4.0
+                                       : feed->ppq * 4.0;
+            const long long whole = static_cast<long long>(std::floor(stepPos));
+            const int playStep0 = static_cast<int>(((whole % patLen) + patLen) % patLen);
+            st.shownBar = std::clamp(playStep0 / 16, 0, maxBars - 1);
+        }
     }
     st.masterGain = dsp::GainLaw::gain(p.settings.masterVolume);
 

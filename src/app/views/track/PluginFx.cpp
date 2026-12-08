@@ -165,7 +165,8 @@ PluginFx::Live PluginFx::liveForKey(int slotIndex) const
 {
     if (deviceContext_)
     {
-        const bool onDevice = sh_.ctx.host != nullptr && sh_.ctx.host->current().id == "device.fx";
+        const bool onDevice = sh_.ctx.host != nullptr &&
+                          (sh_.ctx.host->current().id == "device.fx" || sh_.ctx.host->current().id == "device.matrix");
         if (slotIndex >= 4 || onDevice)
         {
             const auto ctx = deviceContext_();

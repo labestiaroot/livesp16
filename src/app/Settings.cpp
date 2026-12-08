@@ -128,7 +128,11 @@ void mergeConfigText(std::string_view text, hal::PlatformSettings& out)
         // cannot re-enable dev_mode, devMode, settings.devMode, app_dev_mode, or console.
         if (isDevOrConsoleKey(key) && isDevModeDisabled(out))
             continue;
-        out.emplace(std::string(key), std::string(trim(line.substr(eq + 1))));
+        auto val = trim(line.substr(eq + 1));
+        // PR-D2 D-19: silently map legacy "theme=light" in config files to dark (TORAIZ PRO STUDIO).
+        if ((key == "theme" || key == "ui.theme") && equalsIgnoreCase(val, "light"))
+            val = "dark";
+        out.emplace(std::string(key), std::string(val));
     }
 }
 

@@ -40,6 +40,14 @@ public:
     // The project-stored keys go to `bus`'s project (null: kept here like the rest).
     void attachProject(edit::CommandBus* bus) noexcept { bus_ = bus; }
 
+    // Typed global preferences (PR-D2 D-14 / D-16): default OFF (fail-closed for developer mode).
+    bool sequenceFollow() const noexcept;
+    void setSequenceFollow(bool on);
+    bool developerMode() const noexcept;
+    void setDeveloperMode(bool on);
+    void setDevModeLockedOff(bool locked) noexcept { devModeLockedOff_ = locked; }
+    bool isDevModeLockedOff() const noexcept { return devModeLockedOff_; }
+
     // Text preferences ("" when not set).
     std::string text(std::string_view key) const;
     void setText(std::string_view key, std::string value);
@@ -61,5 +69,6 @@ private:
     edit::CommandBus* bus_ = nullptr;
     std::uint64_t revision_ = 0;
     bool unsaved_ = false;
+    bool devModeLockedOff_ = false;
 };
 } // namespace app

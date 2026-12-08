@@ -72,4 +72,10 @@ inline constexpr bool kHwLimiterDefault = true;
 // PRO DJ LINK flexible compatibility: accept any valid player (outside kCompatible[]) in AUTO master selection.
 inline constexpr std::string_view kPdjlAllowAllPlayersKey = "pdjl.allowAllPlayers";
 inline constexpr bool kPdjlAllowAllPlayersDefault = false;
+// PR-D2 (D-14): SEQUENCE FOLLOW — keep editing bar fixed while playing when OFF (default OFF).
+inline constexpr std::string_view kSequenceFollowKey = "playback.sequenceFollow";
+inline constexpr bool kSequenceFollowDefault = false;
+// PR-D2 (D-16): DEVELOPER MODE — fail-closed OFF by default; gates desktop/diagnostic UTILITY pages.
+inline constexpr std::string_view kDeveloperModeKey = "system.developerMode";
+inline constexpr bool kDeveloperModeDefault = false;
 } // namespace domain::system
