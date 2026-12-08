@@ -7,6 +7,13 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Persistent Dual-Sink Logging, Async-Signal-Safe Crash Reporting & Anomaly Monitoring (`feat/persistent-logger-crash-reporter`):**
+  - **Always-on dual-sink logging (`base::Log`):** Primary logging to `<paths.logs>/livesp16.log` (e.g. `livesp16-data/livesp16/logs/livesp16.log`) with automatic mirror to USB stick root `$BOOTMENU_STICK/livesp16.log`, configurable via CLI/environment flags `log_file=0|1|<path>` and `log_mirror=0|1`.
+  - **Session & runtime rotation:** Non-empty logs rotate to `.prev.log` on startup and at runtime upon reaching the `2 MiB` file limit (`kDefaultMaxFileBytes`), with periodic `2 s` dirty flushes (`syncIfDirty()`) and immediate debounced (`250 ms`) disk flushes on `WARN`/`ERROR`.
+  - **Async-signal-safe crash reporter:** Installs `base::os::CrashReporterConfig` on a dedicated `32 KiB` `sigaltstack` via `SA_SIGINFO | SA_ONSTACK | SA_RESETHAND` for `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, and `SIGABRT`. Emits ARMv7 silicon registers (`pc`, `lr`, `sp`, `fp`, `cpsr`, `r0..r3`) / x86_64 registers, application phase, double-buffered active screen ID, and a 64×256 B recent log ring buffer dump without dynamic allocations or `backtrace()`, writing concurrently to stderr, open log descriptors, and dedicated `livesp16-crash.log` files on primary storage and USB stick root.
+  - **C++ `std::set_terminate` handler:** Catches unhandled exceptions, logs the error reason, writes terminate reports, and closes file descriptors before `std::abort()`.
+  - **1 Hz playback anomaly alerts:** Main message loop tracks windowed ALSA XRUN bursts, audio stream loss (`audio->lost()`), `EngineBridge` sync drops, RT log queue overflow (`droppedRealtime()`), and ALSA recover/write failures via real-time driver error macros (`APP_RTLOG_WARN`/`APP_RTLOG_ERROR`).
+  - **Clean standby & USB gadget teardown:** All exit paths (`rc = 0`, `rc = 76` standby handoff, and CLI probe exits) cleanly flush and close file descriptors via `log.closeFiles()` and `log.closeMirrorFile()` before `bootmenu 1.3.0` standby or `USB MASS STORAGE MODE` gadget switches.
 - **SP16:LIVE 16×16 Concurrent Multi-Rack Engine (`PR #20`, `#22`, `#33`, `#34`, `#35`, `#38`):**
   - Unified **16 Racks × 16 Instruments (256 tracks)** architecture where every populated Rack (`R01..R16`) runs
     phase-locked to the master transport on `PLAY` and acts as its own stereo bus (`volume`, `pan`, `mute`, `solo`,

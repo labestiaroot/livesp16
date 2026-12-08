@@ -236,3 +236,81 @@ Implemented in `src/engine/midi_rt/` (`MidiStage.h/.cpp`, `MidiInApply.cpp`, `Mi
 - **Step 3 (`processIn`):** Drains `MidiHub`, schedules events at arrival + fixed latency via `InQueue`, dispatches notes `0..15` (any channel -> sample tracks `1..16`), notes `24..72` (mapped channel -> `note - 48`), fixed CCs (`params::forMidiCc`), `CC0 + CC32` remote scene/pattern select (`1 s` wait window), `CC120`/`CC123` All Notes Off, Pitch Bend (`Ribbon`), `0xF8` clock ticks (`ClockFollower`), `0xFA`/`0xFB`/`0xFC` Start/Stop/Continue, and `0xF2` Song Position Pointer.
 - **Step 4 (`correction`):** Steers transport tempo and phase onto `ClockFollower` (`DinMidi`/`UsbMidi`), `ProDjLinkListener` (`BeatGrid`), or `AudioBeatSync` (`AudioIn`, `kAudioJump = 1/16` quarter), honoring `ClockLoss` (`KeepTempo` / `Stop`) and persistent `nudgeOffset_`.
 - **Step 8 (`processOut`):** Generates `NOTE`/`NOTE2-4` (with `LENGTH` gate and `TxTrack` step locks), `PB`/`AT`/`CC` (`EveryTrigger` or `OnChange`), `BANK MSB/LSB/PROGRAM` (including AS-1 NRPN preamble), hanging-note guard on stop/type/port change, and sample-anchored clock/Start/Stop/SPP (`ClockOut` -> `OutScheduler`).
+
+---
+
+## 5. Persistent Dual-Sink Logging, Crash Reporter & Playback Anomaly Monitoring
+
+### 5.1 Dual-Sink Architecture & Rotation Lifecycle (`src/base/Log.h/.cpp`)
+
+`base::Log` provides an always-on, dual-sink diagnostic logger decoupled from blocking I/O:
+
+- **Primary & Mirror Log Sinks:**
+  - **Primary Sink:** Defaults to `<paths.logs>/livesp16.log` (e.g. `livesp16-data/livesp16/logs/livesp16.log` on eMMC or USB stick) when `document != 0`. Controlled via CLI flag `log_file=0|1|<path>`.
+  - **USB Mirror Sink:** Automatically mirrors log output to `$BOOTMENU_STICK/livesp16.log` whenever the unit runs under `bootmenu 1.3.0+` (`BOOTMENU_STICK` exported) and `log_mirror != 0` (default `1`).
+- **Session & Runtime Rotation:**
+  - **Session Rotation:** On startup (`openFile()` / `openMirrorFile()`), any existing non-empty `livesp16.log` is rotated to `livesp16.prev.log`, preserving the prior run's diagnostics across reboot/restart.
+  - **Runtime Rotation:** Sinks are capped at `kDefaultMaxFileBytes = 2 MiB` (`2,097,152` bytes). When written bytes exceed `maxBytes`, the current file is flushed, closed, rotated to `.prev.log` (removing stale copies), and re-opened with a `"--- log rotated ---\n"` demarcation banner.
+- **Durability & Flush Semantics:**
+  - Every log write sets an atomic `dirty_` flag and executes `std::fflush()`.
+  - Normal durability is maintained by periodic `syncIfDirty()` called every `2 s` from the UI message loop / watchdog timer (`Bootstrap.cpp`).
+  - High-severity durability: on `WARN` and `ERROR` events, `syncLocked()` (`os::syncStdioFile()`) executes an immediate disk flush (`fdatasync()`) with a `250 ms` debounce (`lastWarnErrSyncMs_`) to guarantee critical diagnostics persist to flash without causing I/O stalls during repeated error conditions.
+- **Real-Time Logging Pipeline:**
+  - RT audio and DSP threads cannot perform blocking I/O or mutex locks. They dispatch via `APP_RTLOG(tag, ...)`, `APP_RTLOG_WARN(tag, ...)`, and `APP_RTLOG_ERROR(tag, ...)`, which push trivially copyable `RtMessage` structs into a lock-free `base::rt::MpscQueue<RtMessage, 256>`.
+  - The UI message thread drains this queue via `log.drainRealtime()` on each loop iteration. Any dropped messages due to queue saturation increment atomic `dropped_` (`log.droppedRealtime()`).
+- **In-Memory Crash Ring Buffer:**
+  - Sits in `Log` as a static ring of `kRingCapacity = 64` entries × `kRingLineBytes = 256` bytes (`ring_[64][256]`), sequenced by atomic `ringSeq_`.
+  - `dumpRecentToFd(int fd)`: Pure async-signal-safe routine that dumps the most recent log lines directly to a raw file descriptor via POSIX `::write()`, without memory allocation, string formatting, or locks.
+
+### 5.2 Async-Signal-Safe Crash Reporter (`src/base/os/Signals.h`, `src/base/os/linux/Signals.cpp`)
+
+Fatal hardware faults and aborts are intercepted by an async-signal-safe crash reporter:
+
+```mermaid
+flowchart TD
+    FAULT["Signal Intercept\nSIGSEGV · SIGBUS · SIGILL · SIGFPE · SIGABRT"] --> ALT["sigaltstack\n32 KiB Static gAltStack"]
+    ALT --> DUP["onCrashInfo\nAtomic gCrashing Re-entrancy Guard"]
+    DUP --> REP["dispatchReport()"]
+    REP --> STDERR["stderr (fd 2)"]
+    REP --> PLOG["Primary Log (atomic fd)"]
+    REP --> MLOG["Mirror Log (atomic fd)"]
+    REP --> PCRASH["Primary Crash File\n<paths.logs>/livesp16-crash.log"]
+    REP --> MCRASH["USB Root Mirror Crash File\n$BOOTMENU_STICK/livesp16-crash.log"]
+    REP --> REG["Register Dump without backtrace()\nARMv7: pc, lr, sp, fp, cpsr, r0..r3\nx86_64: rip, rsp, rbp"]
+    REP --> RING["Log Ring Dump\nbase::Log::dumpRecentToFd() (64x256 B)"]
+    REP --> DFL["Restore SIG_DFL & Re-raise\nClean Core / OS Termination"]
+```
+
+- **Configuration Contract (`base::os::CrashReporterConfig`):**
+  - Declares `stderrFd` (default `2`), `version` string (`APP_VERSION`), `phase` pointer (`&crashContext`), `screen` atomic string pointer (`&activeScreenId`), atomic log FDs (`primaryLogFd`, `mirrorLogFd`), crash file paths (`primaryCrashPath`, `mirrorCrashPath`), and callback `dumpRecent`.
+- **Alternate Stack & Signal Registration:**
+  - Allocates a static `32 KiB` alternate signal stack (`gAltStack[32768]`) installed via `sigaltstack()`.
+  - Registers `onCrashInfo` using `SA_SIGINFO | SA_ONSTACK | SA_RESETHAND` for fatal signals: `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, and `SIGABRT`.
+- **Async-Signal Safety & Architecture-Specific Register Dumps:**
+  - Avoids `backtrace()` and `dladdr()` (which allocate dynamic memory or grab `ld.so` locks, risking deadlocks inside signal handlers).
+  - Inspects `ucontext_t` directly:
+    - **ARMv7:** Extracts silicon registers `pc`, `lr`, `sp`, `fp`, `cpsr`, `r0`, `r1`, `r2`, and `r3`.
+    - **x86_64:** Extracts `rip`, `rsp`, and `rbp`.
+  - Formats numbers, pointers, and timestamps via stack-only decimal/hex integer formatters (`writeHex`, `writeU64Dec`).
+- **Phase & Active Screen Tracking:**
+  - Global `crashContext` tracks application lifecycle phases (e.g. `"starting"`, `"running"`, `"shutting down"`).
+  - Screen tracking uses a double-buffered atomic string (`screenBuf[2][64]`, `activeScreenId`), updated on each screen transition in `Bootstrap.cpp` without dynamic memory allocation.
+- **Dedicated Crash Artifacts (`livesp16-crash.log`):**
+  - When invoked, opens `primaryCrashPath` and `mirrorCrashPath` with `O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC` (`0644`), emits headers, registers, context, and recent log ring lines, calls `::fsync()`, and closes FDs.
+- **Unhandled C++ Terminate Handler (`src/app/Main.cpp`):**
+  - Installed via `std::set_terminate()`.
+  - Inspects `std::current_exception()` to safely extract `e.what()` for standard exceptions or identifies unknown exception types.
+  - Logs `APP_LOG_ERROR("crash", "std::terminate: %s", reason)`, invokes `base::os::writeTerminateReport(reason)` to write termination records to all sinks, flushes logs, and calls `std::abort()`.
+
+### 5.3 Playback Anomaly Monitoring & Real-Time Driver Telemetry (`src/app/Bootstrap.cpp`)
+
+To catch audio glitches before they become audible freezes, `Bootstrap.cpp` runs a non-RT `1 Hz` anomaly watch in the main message loop:
+
+| Metric / Anomaly | Source Detection | Alert Condition | Action / Diagnostic Output |
+| :--- | :--- | :--- | :--- |
+| **XRUN Bursts** | `audio->xruns()` | Window delta `> 0` | Logs `APP_LOG_WARN("audio", "xrun detected: +%llu in window (total %llu)", delta, total)` with immediate debounced disk flush. |
+| **Audio Stream Lost** | `audio->lost()` | `lost == true` | Logs `APP_LOG_ERROR("audio", "audio stream lost; playback stalled")` once on stream drop. |
+| **Bridge Sync Drops** | `engine->syncFailed()` | Delta `> 0` | Logs `APP_LOG_WARN("engine", "bridge sync dropped: +%llu messages dropped (total %llu; scene=%d pattern=%d)", ...)` indicating parameter/command buffer saturation. |
+| **RT Log Queue Saturation** | `log.droppedRealtime()` | Delta `> 0` | Logs `APP_LOG_WARN("log", "rt log queue overflow: +%llu dropped (total %llu)", ...)` indicating bursts of RT log messages. |
+| **ALSA Driver Errors** | `CodecGroup::recoverMain()`, `CodecGroup::run()` | PCM recover/write fail | Dispatches `APP_RTLOG_ERROR("audio", "main PCM recover failed (err=%d)", err)` and `APP_RTLOG_ERROR("audio", "main PCM write failed; audio stream lost")` directly from Core 1 RT audio thread. |
+

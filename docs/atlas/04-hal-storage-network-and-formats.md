@@ -47,6 +47,27 @@ Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/en
 | **`.prj` + `.wav.dat`** (Official SP-16) | `services::interop::sp16` (`Importer.h`, `Exporter.h`, `ValueTreeCodec`, `StockIR`, `StepMatrix`, `StockDisk`, `MigrationReport`) | Read / Write (**`kImporterVersion = 3`**) | 3-pass lossless/audited importer (`vltrgzip` ValueTree -> `StockIR` -> `model::Project` + `MigrationReport`, never clamping or dropping unknown slots silently) and reverse exporter preserving unedited properties/steps from `source/original.prj`. |
 | **`.wav` / `.aif` / `.aiff` / `.aifc`** | `services::library` (`AudioFile.h/.cpp`, `Decoder.h/.cpp`, `Resampler.h/.cpp`) | Read-Only (Decode on `Role::Worker`; `WavWriter` for recording/render) | Bounds-checked RIFF WAVE (`U8`, `S8`, `S16`, `S24`, `S32`, `F32`, `F64`, `WAVE_FORMAT_EXTENSIBLE`) and AIFF/AIFC (`NONE`/`twos`/`sowt`/`fl32`/`fl64`/`in24`/`in32`/`raw`) decoder with chunk limits (`kMaxChunks`), `600 s` long-sample warning, `XXH64` content IDs, and fuzz coverage in `tests/unit/services/`. |
 
+### 2.1 Always-On Diagnostic Logging & Crash Artifact Layout
+
+LiveSP16 provides an always-on, dual-sink diagnostic logging and crash reporting subsystem designed to survive sudden power cuts and hard faults without risking FAT32/EROFS corruption:
+
+| File Path / Artifact | Sink Ownership | Lifecycle & Rotation Policy | Purpose & Diagnostic Content |
+| :--- | :--- | :--- | :--- |
+| **`<paths.logs>/livesp16.log`** (`livesp16-data/livesp16/logs/livesp16.log`) | Primary Sink (`base::Log::primary_`) | Capped at **`2 MiB`** (`kDefaultMaxFileBytes`). Rotates prior run to `.prev.log` on startup; rotates to `.prev.log` at runtime when full. | Primary operating log: boot banner, hardware detection, thread scheduling roles, audio engine state, CLAP plugin scans, and anomaly alerts. |
+| **`<paths.logs>/livesp16.prev.log`** | Primary Sink (prior rotation) | Overwritten atomically on each rotation. | Diagnostics from immediately preceding session or pre-rotation chunk. |
+| **`$BOOTMENU_STICK/livesp16.log`** | Mirror Sink (`base::Log::mirror_`) | Mirrored live from primary sink; rotated identically with `2 MiB` cap. | USB stick root mirror for rapid diagnostics retrieval on host PC without mounting internal storage. |
+| **`$BOOTMENU_STICK/livesp16.prev.log`** | Mirror Sink (prior rotation) | Overwritten atomically on each rotation. | USB root mirror of prior session log. |
+| **`<paths.logs>/livesp16-crash.log`** | Crash Reporter (`Signals.cpp`) | Written on `SIGSEGV`/`SIGBUS`/`SIGILL`/`SIGFPE`/`SIGABRT` or `std::terminate`. | Dedicated crash report: PID, uptime, fault signal/address, ARMv7 silicon registers (`pc`, `lr`, `sp`, `fp`, `cpsr`, `r0..r3`), lifecycle phase, active screen, and last 64 log lines. |
+| **`$BOOTMENU_STICK/livesp16-crash.log`** | Crash Reporter (`Signals.cpp`) | Written concurrently to USB root on crash. | Instant crash artifact available immediately upon plugging USB stick into host PC. |
+
+#### CLI & Environment Configuration Flags
+- **`log_file=0|1|<path>`**: Controls primary file logging. Defaults to `1` (resolves to `<paths.logs>/livesp16.log` when storage is mounted and `document != 0`). Setting `0` disables file logging (stderr only); passing an explicit path redirects the primary sink.
+- **`log_mirror=0|1`**: Controls USB stick root mirroring. Defaults to `1` (active whenever `$BOOTMENU_STICK` environment variable is defined). Setting `0` suppresses mirror file creation.
+
+#### Safe Teardown Before Standby & USB Gadget Modes
+- **Clean Standby Closure:** In `Bootstrap.cpp`, all exit paths—including normal exit to `bootmenu` (`rc = 0`), standby power-off (`rc = 76`), and CLI probes—call `log.drainRealtime()`, `log.sync()`, and **`log.closeFiles()`** (`closeSinkLocked` resetting atomic FDs to `-1` after `fsync()`).
+- **USB Gadget Mode Guard:** Before `UsbGadget` switches USB-B between `g_midi2` and `g_mass_storage2` (`USB MASS STORAGE MODE`), or before `StandbyHandoff` creates the `BOOTMENU_STANDBY_READY` receipt, all log descriptors on the stick are cleanly closed (`closeMirrorFile()` / `closeFiles()`), preventing dirty buffer loss and FAT32 cluster corruption.
+
 ---
 
 ## 3. Network Clock Sync (`src/sync/ProDjLink.h/.cpp`)
@@ -73,13 +94,13 @@ sequenceDiagram
     BM->>LIVE: Bind /root/data -> <USB>/livesp16-data/ + export BOOTMENU_* & LIVESP16_*
     LIVE->>LIVE: Run standalone (MCL_CURRENT, Vivante -fb, Triple-SSI ALSA)
     Note over LIVE: On EXIT TO BOOTMENU / SHIFT+USB STOP / POWER:
-    LIVE->>LIVE: CodecGroup::stop() (RED-09) -> Imx6Display::restore() (fb0 0,0 + VSYNC)
+    LIVE->>LIVE: CodecGroup::stop() (RED-09) -> Imx6Display::restore() -> log.closeFiles()
     LIVE-->>BM: Exit 0 (return to menu) or rc=76 + BOOTMENU_STANDBY_READY receipt (bootmenu --standby)
 ```
 
 - **Eligibility & `.note.appinfo`:** `armel softfp <= GLIBC_2.13` ELF at `<stick>/livesp16` or `<stick>/apps/livesp16/`, carrying embedded ELF note `"APPINFO"` / `"AINF"` generated by `tools/gen/gen_app_info.py` (`--check` verified in CI).
 - **Environment Exported by `launcher.sh`:** `BOOTMENU_STICK`, `BOOTMENU_APP_DIR`, `BOOTMENU_APP_ID`, `BOOTMENU_UNIT` (`"sp16"` / `"djs1000"`), `BOOTMENU_STANDBY_READY` (receipt path for `StandbyHandoff` `rc = 76` standby handoff in `bootmenu 1.3.0`), and `<stick>/livesp16.conf` keys as `LIVESP16_<KEY>`. `LIVESP16_DEV_MODE=0` strictly overrides stick JSON `devMode` flags (`H-3`).
-- **Return to Menu & `BOOTMENU_STICK` Protection:** `UTILITY > SYSTEM -> "EXIT TO BOOTMENU"` (`SettingsList.cpp`) or `SHIFT + USB STOP` (`1500 ms`, `InputRouter.cpp`) sets `powerOff = false` and exits cleanly back to `bootmenu`. `Imx6Storage::eject()` (`Imx6Storage.cpp:95-100`) refuses unmounting `BOOTMENU_STICK`.
+- **Return to Menu & `BOOTMENU_STICK` Protection:** `UTILITY > SYSTEM -> "EXIT TO BOOTMENU"` (`SettingsList.cpp`) or `SHIFT + USB STOP` (`1500 ms`, `InputRouter.cpp`) sets `powerOff = false`, executes clean log sink flush/closure via `log.closeFiles()`, and exits cleanly back to `bootmenu`. `Imx6Storage::eject()` (`Imx6Storage.cpp:95-100`) refuses unmounting `BOOTMENU_STICK`.
 
 ---
 

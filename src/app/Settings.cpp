@@ -228,6 +228,8 @@ const char* usage() noexcept
            "  realtime=off          no real-time scheduling\n"
            "  thread_map=<spec>     override thread placement (role:cores@prio,...)\n"
            "  log_level=debug|info|warn|error\n"
+           "  log_file=0|1|<path>   write log file (default: 1 -> <logs>/livesp16.log; 0 disables)\n"
+           "  log_mirror=0|1        mirror log & crash report to BOOTMENU_STICK root (default: 1)\n"
            "  resume=0              start with a new project instead of the last one\n"
            "  autosave=0            no autosave copies (System/autosave)\n"
            "  autosave_interval=<s> autosave after s seconds of unsaved changes (default 60)\n"

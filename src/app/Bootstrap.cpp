@@ -31,9 +31,11 @@
 #include "domain/SystemSettings.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -167,8 +169,59 @@ int run(hal::PlatformSettings settings)
     }
     auto& platform = *created.value();
     const auto paths = platform.storage().paths();
-    if (! paths.logs.empty() && settings.contains("log_file"))
-        log.openFile(get(settings, "log_file") == "1" ? paths.logs + "/livesp16.log" : get(settings, "log_file"));
+    const bool documentEnabled = get(settings, "document", "1") != "0";
+    const std::string logFileSetting = settings.contains("log_file")
+                                           ? get(settings, "log_file")
+                                           : ((! paths.logs.empty() && documentEnabled) ? std::string("1")
+                                                                                        : std::string("0"));
+    std::string primaryLogPath;
+    if (logFileSetting != "0" && ! logFileSetting.empty())
+    {
+        primaryLogPath = (logFileSetting == "1") ? (paths.logs + "/livesp16.log") : logFileSetting;
+        if (const auto parent = std::filesystem::path(primaryLogPath).parent_path(); ! parent.empty())
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(parent, ec);
+        }
+        if (! log.openFile(primaryLogPath))
+            APP_LOG_WARN("app", "could not open log file: %s", primaryLogPath.c_str());
+    }
+    const auto bootStick = base::os::environment("BOOTMENU_STICK");
+    const bool mirrorWanted = bootStick && ! bootStick->empty() && get(settings, "log_mirror", "1") != "0" &&
+                              logFileSetting != "0";
+    std::string mirrorLogPath;
+    if (mirrorWanted)
+    {
+        mirrorLogPath = *bootStick + "/livesp16.log";
+        if (! log.openMirrorFile(mirrorLogPath))
+            APP_LOG_WARN("app", "could not open mirror log: %s", mirrorLogPath.c_str());
+    }
+
+    static std::atomic<const char*> activeScreenId {"none"};
+    static char screenBuf[2][64] {};
+    static int screenSlot = 0;
+    static const char* prevScreenData = nullptr;
+    activeScreenId.store("none", std::memory_order_release);
+    prevScreenData = nullptr;
+
+    std::string primaryCrashPath = ! paths.logs.empty() ? (paths.logs + "/livesp16-crash.log") : std::string{};
+    std::string mirrorCrashPath =
+        (bootStick && ! bootStick->empty() && get(settings, "log_mirror", "1") != "0")
+            ? (*bootStick + "/livesp16-crash.log")
+            : std::string{};
+    base::os::CrashReporterConfig cfg;
+    cfg.stderrFd = 2;
+    cfg.version = APP_VERSION;
+    cfg.phase = &crashContext;
+    cfg.screen = &activeScreenId;
+    cfg.primaryLogFd = log.primaryFdAtomic();
+    cfg.mirrorLogFd = log.mirrorFdAtomic();
+    cfg.primaryCrashPath = primaryCrashPath.empty() ? nullptr : primaryCrashPath.c_str();
+    cfg.mirrorCrashPath = mirrorCrashPath.empty() ? nullptr : mirrorCrashPath.c_str();
+    cfg.dumpRecent = [](int fd) noexcept { base::Log::instance().dumpRecentToFd(fd); };
+    base::os::installCrashReporter(cfg);
+    APP_LOG_INFO("app", "log: %s%s", log.primaryFd() >= 0 ? primaryLogPath.c_str() : "stderr-only",
+                 log.mirrorFd() >= 0 ? (" (mirror: " + mirrorLogPath + ")").c_str() : "");
 
     APP_LOG_INFO("app", "livesp16 %s on %s: %s", APP_VERSION, base::os::osName(), platform.describe().c_str());
     APP_LOG_INFO("app", "cpu: %s, %d cores, simd %s", base::os::cpuModel().c_str(), base::os::coreCount(),
@@ -177,11 +230,13 @@ int run(hal::PlatformSettings settings)
     if (settings.contains("list_audio"))
     {
         listAudio(platform);
+        log.closeFiles();
         return 0;
     }
     if (settings.contains("list_midi"))
     {
         std::fputs(describeMidi(platform).c_str(), stdout);
+        log.closeFiles();
         return 0;
     }
 
@@ -444,10 +499,14 @@ int run(hal::PlatformSettings settings)
     bool hasPrevCpuStat = base::os::readProcStat(prevCpuStat);
     base::os::CoreLoads lastCpuLoads {};
     double lastTelemetryMs = -1e9;
+    double lastLogSyncMs = -1e9;
     int prevDspMode = -1;
     std::uint64_t prevWindowXruns = 0;
     float lastSampledLoad = -1.0f;
     std::uint64_t lastSampledXruns = 0;
+    bool audioLostLogged = false;
+    std::uint64_t prevSyncFailed = 0;
+    std::uint64_t prevRtDropped = 0;
     std::unique_ptr<GuiHost> gui;
     if (guiEnabled)
     {
@@ -477,7 +536,7 @@ int run(hal::PlatformSettings settings)
         gui = std::make_unique<GuiHost>(bus, engine.get(), atlasDirectory(settings), settingsFile, context);
         gui->router().addCommand(
             "system.massStorage",
-            [&platform, &utility, &document, &gui](const gui::UiCommand&)
+            [&platform, &utility, &document, &gui, &log](const gui::UiCommand&)
             {
                 if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
                 {
@@ -497,8 +556,14 @@ int run(hal::PlatformSettings settings)
                 const auto next = cur == hal::UsbDeviceMode::MassStorage ? hal::UsbDeviceMode::Midi
                                                                          : hal::UsbDeviceMode::MassStorage;
                 (void) utility.save();
-                if (next == hal::UsbDeviceMode::MassStorage && document)
-                    (void) document->save();
+                if (next == hal::UsbDeviceMode::MassStorage)
+                {
+                    if (document)
+                        (void) document->save();
+                    log.drainRealtime();
+                    log.sync();
+                    log.closeMirrorFile();
+                }
                 if (auto r = platform.midi().setUsbDeviceMode(next); ! r)
                 {
                     APP_LOG_WARN("app", "USB MASS STORAGE MODE failed: %s (%s)", r.error().message.c_str(),
@@ -682,6 +747,21 @@ int run(hal::PlatformSettings settings)
     loop.setFrameHook(
         [&]
         {
+            if (gui)
+            {
+                const auto curId = gui->shell().current().id;
+                if (curId.data() != prevScreenData)
+                {
+                    prevScreenData = curId.data();
+                    const int nextSlot = 1 - screenSlot;
+                    const std::size_t n = std::min<std::size_t>(curId.size(), sizeof(screenBuf[0]) - 1);
+                    if (n > 0)
+                        std::memcpy(screenBuf[nextSlot], curId.data(), n);
+                    screenBuf[nextSlot][n] = '\0';
+                    activeScreenId.store(screenBuf[nextSlot], std::memory_order_release);
+                    screenSlot = nextSlot;
+                }
+            }
             if (const bool playing = engine->feed().playing; playing != idleInhibited)
             {
                 idleInhibited = playing;
@@ -692,6 +772,11 @@ int run(hal::PlatformSettings settings)
             if (document)
                 document->frame(static_cast<double>(base::os::monotonicNs()) / 1e6, false);
             const double nowMs = static_cast<double>(base::os::monotonicNs()) / 1e6;
+            if (nowMs - lastLogSyncMs >= 2000.0)
+            {
+                lastLogSyncMs = nowMs;
+                log.syncIfDirty();
+            }
             // A standby: saved and checked, then quit for the boot menu; refused, the unit stays on and says why.
             if (standby.takeRequest())
             {
@@ -757,6 +842,7 @@ int run(hal::PlatformSettings settings)
                 power.pollSensors(nowMs);
                 lastSampledLoad = audio ? audio->takeLoad() : -1.0f;
                 const std::uint64_t curXruns = audio ? audio->stats().xruns : 0;
+                const std::uint64_t deltaXruns = curXruns > prevWindowXruns ? (curXruns - prevWindowXruns) : 0;
                 xrunInWindow = audio && (curXruns != prevWindowXruns);
                 prevWindowXruns = curXruns;
                 lastSampledXruns = curXruns;
@@ -786,6 +872,42 @@ int run(hal::PlatformSettings settings)
                 snap.scene = f.scene + 1;
                 snap.pattern = f.pattern + 1;
                 (void) app::writeTelemetryJson(app::kTelemetryTmpPath, snap);
+
+                const double dspPctLog = (lastSampledLoad >= 0.0f && std::isfinite(lastSampledLoad))
+                                             ? static_cast<double>(lastSampledLoad) * 100.0
+                                             : -1.0;
+                if (deltaXruns > 0)
+                    APP_LOG_WARN("audio",
+                                 "xrun burst: +%llu (total %llu, period %d, dsp %.1f%%, cpu %d%%, rss %llu KiB, temp "
+                                 "%.1f C, S%d P%d)",
+                                 static_cast<unsigned long long>(deltaXruns),
+                                 static_cast<unsigned long long>(curXruns), snap.periodFrames, dspPctLog,
+                                 snap.cpuOverall, static_cast<unsigned long long>(snap.rssKb), snap.tempC, snap.scene,
+                                 snap.pattern);
+                if (audio && audio->lost() && ! audioLostLogged)
+                {
+                    audioLostLogged = true;
+                    const auto st = audio->stats();
+                    APP_LOG_ERROR("audio", "audio device lost (periods=%llu, xruns=%llu)",
+                                  static_cast<unsigned long long>(st.periods),
+                                  static_cast<unsigned long long>(st.xruns));
+                }
+                const std::uint64_t syncFailed = engine->sync().stats().failed;
+                if (syncFailed > prevSyncFailed)
+                {
+                    APP_LOG_WARN("engine", "bridge sync drops: +%llu (total %llu, S%d P%d)",
+                                 static_cast<unsigned long long>(syncFailed - prevSyncFailed),
+                                 static_cast<unsigned long long>(syncFailed), snap.scene, snap.pattern);
+                    prevSyncFailed = syncFailed;
+                }
+                const std::uint64_t rtDropped = log.droppedRealtime();
+                if (rtDropped > prevRtDropped)
+                {
+                    APP_LOG_WARN("log", "rt log queue overflow: +%llu dropped (total %llu)",
+                                 static_cast<unsigned long long>(rtDropped - prevRtDropped),
+                                 static_cast<unsigned long long>(rtDropped));
+                    prevRtDropped = rtDropped;
+                }
             }
             if (gui && (modeChanged || due1Hz))
             {
@@ -876,6 +998,7 @@ int run(hal::PlatformSettings settings)
             (void) app::copyTelemetryToStick(app::kTelemetryTmpPath, *stick);
     log.drainRealtime();
     log.sync();
+    log.closeFiles();
     return powerOff ? StandbyHandoff::kExitCode : 0;
 }
 } // namespace app

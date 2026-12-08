@@ -101,7 +101,15 @@ void PluginHost::startScan()
 {
     if (scanner_ != nullptr || worker_.joinable())
         return;
-    APP_LOG_INFO("plugin", "scanning %zu CLAP folder(s)", opt_.searchPaths.size());
+    std::string joined;
+    for (std::size_t i = 0; i < opt_.searchPaths.size(); ++i)
+    {
+        if (i > 0)
+            joined += ", ";
+        joined += opt_.searchPaths[i];
+    }
+    APP_LOG_INFO("plugin", "scanning %zu CLAP folder(s): %s", opt_.searchPaths.size(),
+                 joined.empty() ? "(none)" : joined.c_str());
     if (! opt_.background)
     {
         scanner_ = runScan(opt_.scan, opt_.searchPaths);

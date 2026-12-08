@@ -16,26 +16,26 @@
     "baselineManifestCommit": "260519239d0c",
     "corpusRegenPending": false,
     "corpusStatus": "FRESH",
-    "corpusClosureNote": "Wave 6 ATLAS-SYNC synchronized on two-layer HEAD 260519239d0c (FRESH)",
+    "corpusClosureNote": "ATLAS-SYNC synchronized on branch feat/persistent-logger-crash-reporter (FRESH)",
     "sourceFiles": 1026,
     "cppFiles": 467,
     "headerFiles": 559,
-    "testFiles": 374,
-    "totalLoc": 278211,
-    "functionsCount": 10021,
-    "classesCount": 1740,
-    "callgraphEdges": 12690,
+    "testFiles": 376,
+    "totalLoc": 279530,
+    "functionsCount": 10052,
+    "classesCount": 1742,
+    "callgraphEdges": 12744,
     "dagIncludeEdgesChecked": 3045,
     "dagModuleEdges": 124,
     "dagViolations": 0,
     "realtimeFiles": 313,
     "realtimeLines": 60844,
     "rtLintFindings": 0,
-    "registeredScreens": 59,
+    "screensCount": 59,
     "uniqueScreenIds": 51,
     "registeredPopups": 42,
     "registeredParams": 94,
-    "hwXrefsCount": 373,
+    "hwXrefsCount": 377,
     "parseErrors": 0,
     "jucePercentage": 0,
     "bundleSchema": 1,
@@ -80,7 +80,13 @@
         "UiFeed",
         "MidiStage",
         "FPSCR",
-        "ProcStatSample"
+        "ProcStatSample",
+        "base::Log",
+        "CrashReporterConfig",
+        "sigaltstack",
+        "livesp16-crash.log",
+        "dumpRecentToFd",
+        "1Hz-playback-anomaly"
       ]
     },
     {
@@ -113,7 +119,18 @@
         "CLAP",
         "org.sixteen.screen/1",
         "DeviceManager",
-        "SecondaryBridge"
+        "SecondaryBridge",
+        "GlobalVoicePool",
+        "StretcherBank",
+        "DspBudgetGovernor",
+        "SidechainGraph",
+        "RackBus",
+        "SendB",
+        "processMultiRack",
+        "emitConcurrent",
+        "2D-Idle-Sleep",
+        "DiskStreamer",
+        "PR-D0"
       ]
     },
     {
@@ -172,7 +189,12 @@
         "bootmenu",
         "rc=76",
         "unit-armel",
-        "check-glibc.sh"
+        "check-glibc.sh",
+        "livesp16.log",
+        "livesp16-crash.log",
+        "log_file",
+        "log_mirror",
+        "closeFiles"
       ]
     }
   ],
@@ -642,25 +664,25 @@
       "id": "engine-14-step",
       "dir": "src/engine",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Fixed 64-frame Engine::processBlock() (14 steps: drain -> inputs -> MIDI in -> sync -> transport -> producers -> modulation -> MIDI out -> tracks -> send -> master -> outputs -> taps -> publish) fed by EngineBridge (SPSC 4096, MPSC 256, RetireQueue 1024, 12 InstallKinds incl. FxPlugin) and SeqLock UiFeed"
+      "summary": "Fixed 64-frame Engine::processBlock() (14 steps: drain -> inputs -> MIDI in -> sync -> transport -> producers -> modulation -> MIDI out -> tracks -> send -> master -> outputs -> taps -> publish) with zero-copy directOut_ period adapter, 1-block input delay, emitMask = mixer_.audibleRackMask() & switcher_.playingRacksMask(), 2D Idle-Sleep (sleepingRacks_ + sleepingTracks_[16] + canFastIdleMultiRack), DspBudgetGovernor (700k-cycle / 1.45 ms deadline, 80%/70% hysteresis, 16-block hold, softVoiceCap=32), EngineBridge (SPSC 4096, MPSC 256, RetireQueue 1024, postSeq_ kMaxPerBlock=512, 12 InstallKinds), and SeqLock UiFeed"
     },
     {
       "id": "fork-join-dsp",
       "dir": "src/engine/parallel",
       "doc": "01-module-dag-and-runtime.md",
-      "summary": "Dual-core ForkJoin DSP worker (EngineHost::startDspHelper, Role::Dsp Core 3 SCHED_FIFO 79, TrackSlots tracks 9..16 via WaitWord futex kSpinLoads=4096, H-7 idle-skip when maskB==0)"
+      "summary": "Dual-core ForkJoin DSP worker (EngineHost::startDspHelper, Role::Audio Core 1 SCHED_FIFO 80 + Role::Dsp Core 3 SCHED_FIFO 79 via WaitWord futex kSpinLoads=4096, idle-skip) driving dual-mode TrackSlots: processSingleRack() (track-level Greedy LPT) for 1 active rack and processMultiRack() (rack-level Greedy LPT with stack StageAScratch) for >=2 active racks"
     },
     {
       "id": "mixer-and-fx-bank",
       "dir": "src/engine/fx",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Mixer (SoA 4-lane GainRamp, SoftLimiter -3/-0.3 dBFS, StopSteps mute) + FxSlotBank (34 slots = 16x2 inserts + Send + Master, 14 built-in effects in src/fx/effects/, OnDemand/AllTypes)"
+      "summary": "Two-stage Mixer (NEON F32x4 StripKernels, Stage A stripTrackCell -> 16 RackBus buffers + Dual Send A/B Pre-Master taps; Stage B processRacks -> mainBus + Send A/B -> SoftLimiter -3/-0.3 dBFS -> OutputRouterStage) + Sparse FxSlotBank mapping 174 logical slots onto 462 physical sparse slots (64 pooled 6-unit track chains 0..383 + 16x4 Rack + Send A/B 2x4 + Master 6 = 384..461), sparseActiveSlotsMask_[8], 24 built-in effects, OnDemand/AllTypes"
     },
     {
       "id": "sequencer-and-live-sampler",
       "dir": "src/engine/seq",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Sequencer (1..64 steps, Retrigger, PerfStage, ScenePatternSwitcher, ChainPlayer, Arranger, Sequencer::onLiveHit -> EngineEvent::slice -> Recorder::onEvent), LiveSampler, SamplingStage, TransportStage two-stage StopAction::Loops vs StopAction::All (FX-036)"
+      "summary": "Concurrent 16-Rack Sequencer::emitConcurrent() with Muted-Rack Zero-Cost Gate (rackMutedAndSettled), 3-scope ScenePatternSwitcher (Global/Scene/Track, playingRacksMask_), O(n+64) NoteRouter::process() with rack-scoped choke groups and Ducker mask, Retrigger, PerfStage, ChainPlayer, Arranger, Sequencer::onLiveHit -> EngineEvent::slice -> Recorder::onEvent, LiveSampler, SamplingStage, TransportStage StopAction::Loops vs StopAction::All (FX-036)"
     },
     {
       "id": "ribbon-mod",
@@ -684,7 +706,25 @@
       "id": "dsp-stretch",
       "dir": "src/dsp",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "SampleBuffer, Asrc, Filters, DelayLine, GainLaw, and time-stretch engines (None, WSOLA, Grain, Pvoc + StretchGovernor)"
+      "summary": "SampleBuffer, Asrc, Filters, DelayLine, GainLaw, and StretcherBank (24 pooled TimeStretcher lanes: wsola default, pvoc, none; ObjectSwap backend swap; kMaxPrimesPerBlock=2; StretchGovernor)"
+    },
+    {
+      "id": "global-voice-pool",
+      "dir": "src/engine/voice",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "GlobalVoicePool: 48 pre-allocated stereo TrackVoices (main_/tail_/cut_ heads, ScratchScrubber) + integrated AmpEnvelopeLanes<48> shared across 16 Racks x 16 Tracks, 4-tier victim stealing, DspBudgetGovernor softVoiceCap (48 -> 32), and ForkJoin-safe deferredReap_ / reapFinished()"
+    },
+    {
+      "id": "sidechain-graph",
+      "dir": "src/engine/fx",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "SidechainGraph: 83 keyed bus sources (64 Track chains + 16 Racks + Send A + Send B + Master) x 3 taps (PreFader, PostInsert, PostFader) = 249 double-buffered stereo taps, POD topological wave sorting across Track/Rack/Bus tiers, deterministic N-1 cycle break, iterative DFS validation over 275 endpoints, and muted/ghost key support"
+    },
+    {
+      "id": "sample-streaming",
+      "dir": "src/services/library",
+      "doc": "02-audio-dsp-and-plugins.md",
+      "summary": "SampleHost, SamplePool (512 MiB 32-bit imx6 RAM cap, XXH64 content deduplication), and DiskStreamer (Role::Stream on Core 2 streaming native 8/16-bit mono/stereo PCM @ 44.1 kHz via hybrid pre-roll + SPSC StreamRing)"
     }
   ],
   "pluginEngines": [
@@ -1449,7 +1489,7 @@
     {
       "id": "POWER-RX5",
       "severity": "HIGH",
-      "rule": "Power switch is RX[5] bit 4 active-LOW (ignore RX[62]); StandbyHandoff verifies writes (H-1 atomic FAT32 + EROFS, H-9 eMMC < 256 MB RO guard), writes BOOTMENU_STANDBY_READY receipt, sets TX[102] HardMute, drains ALSA/fb0, and exits rc=76 for bootmenu 1.3.0 (or Trap C >= 12 ms TX[103] flush + FAT32 remount-ro standalone)."
+      "rule": "Power switch is RX[5] bit 4 active-LOW (ignore RX[62]); StandbyHandoff verifies writes (H-1 atomic FAT32 + EROFS, H-9 eMMC < 256 MB RO guard), writes BOOTMENU_STANDBY_READY receipt, sets TX[102] HardMute, drains ALSA/fb0, closes log files (log.closeFiles()), and exits rc=76 for bootmenu 1.3.0 (or Trap C >= 12 ms TX[103] flush + FAT32 remount-ro standalone)."
     },
     {
       "id": "USB-MASS-STORAGE",

@@ -6,7 +6,9 @@
 #include "base/Compiler.h"
 #include "base/rt/MpscQueue.h"
 
+#include <atomic>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
@@ -25,15 +27,32 @@ enum class LogLevel : std::uint8_t
 class Log
 {
 public:
+    static constexpr std::size_t kDefaultMaxFileBytes = 2u * 1024u * 1024u;
+    static constexpr std::size_t kRingCapacity = 64;
+    static constexpr std::size_t kRingLineBytes = 256;
+
     static Log& instance(); // the process log (the one global of base/: logging must work before composition)
 
     void setLevel(LogLevel l) noexcept { level_ = l; }
     LogLevel level() const noexcept { return level_; }
     void setStderr(bool on) noexcept { stderr_ = on; }
-    // Appends to `path` from now on (the previous file, if any, is closed). Each line is flushed; sync() makes the
-    // file durable (the watchdog calls it every 2 s, plan §7.4).
-    bool openFile(const std::string& path);
+
+    // Rotates any existing non-empty file at `path` to `.prev` and opens a fresh log sink capped at `maxBytes`.
+    bool openFile(const std::string& path, std::size_t maxBytes = kDefaultMaxFileBytes);
+    bool openMirrorFile(const std::string& path, std::size_t maxBytes = kDefaultMaxFileBytes);
+    void closeFiles() noexcept;
+    void closeMirrorFile() noexcept;
+
     void sync() noexcept;
+    void syncIfDirty() noexcept;
+
+    const std::atomic<int>* primaryFdAtomic() const noexcept { return &primary_.fd; }
+    const std::atomic<int>* mirrorFdAtomic() const noexcept { return &mirror_.fd; }
+    int primaryFd() const noexcept { return primary_.fd.load(std::memory_order_acquire); }
+    int mirrorFd() const noexcept { return mirror_.fd.load(std::memory_order_acquire); }
+
+    // Async-signal-safe: writes the recent ring-buffer lines directly to `fd` using raw ::write().
+    void dumpRecentToFd(int fd) const noexcept;
 
     void write(LogLevel level, const char* tag, const char* format, ...) noexcept APP_PRINTF_FORMAT(4, 5);
     void vwrite(LogLevel level, const char* tag, const char* format, va_list args) noexcept APP_PRINTF_FORMAT(4, 0);
@@ -49,6 +68,20 @@ private:
     Log() = default;
     void emit(LogLevel level, const char* tag, const char* text) noexcept;
 
+    struct Sink
+    {
+        std::FILE* file = nullptr;
+        std::string path;
+        std::size_t writtenBytes = 0;
+        std::size_t maxBytes = kDefaultMaxFileBytes;
+        std::atomic<int> fd {-1};
+    };
+
+    bool openSinkLocked(Sink& sink, const std::string& path, std::size_t maxBytes) noexcept;
+    void closeSinkLocked(Sink& sink, bool syncBeforeClose) noexcept;
+    bool writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen) noexcept;
+    void syncLocked() noexcept;
+
     struct RtMessage
     {
         LogLevel level;
@@ -58,7 +91,13 @@ private:
 
     LogLevel level_ = LogLevel::Info;
     bool stderr_ = true;
-    std::FILE* file_ = nullptr;
+    Sink primary_;
+    Sink mirror_;
+    std::atomic<bool> dirty_ {false};
+    std::int64_t lastWarnErrSyncMs_ {0};
+    bool hasWarnErrSync_ {false};
+    char ring_[kRingCapacity][kRingLineBytes] {};
+    std::atomic<std::uint64_t> ringSeq_ {0};
     std::mutex mutex_;
     rt::MpscQueue<RtMessage, 256> rtQueue_;
     std::atomic<std::uint64_t> dropped_ {0};
@@ -69,4 +108,6 @@ private:
 #define APP_LOG_ERROR(tag, ...) ::base::Log::instance().write(::base::LogLevel::Error, tag, __VA_ARGS__)
 #define APP_LOG_DEBUG(tag, ...) ::base::Log::instance().write(::base::LogLevel::Debug, tag, __VA_ARGS__)
 #define APP_RTLOG(tag, ...) ::base::Log::instance().realtime(::base::LogLevel::Info, tag, __VA_ARGS__)
+#define APP_RTLOG_WARN(tag, ...) ::base::Log::instance().realtime(::base::LogLevel::Warn, tag, __VA_ARGS__)
+#define APP_RTLOG_ERROR(tag, ...) ::base::Log::instance().realtime(::base::LogLevel::Error, tag, __VA_ARGS__)
 } // namespace base

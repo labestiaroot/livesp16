@@ -1,6 +1,7 @@
 // The unit's internal audio device (see CodecGroup.h).
 #include "platform/imx6/audio/CodecGroup.h"
 
+#include "base/Log.h"
 #include "base/os/Memory.h"
 #include "base/os/Time.h"
 #include "base/threads/Spawn.h"
@@ -479,7 +480,10 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
     auto recoverMain = [this](int err) noexcept -> bool {
         xruns_.fetch_add(1, std::memory_order_relaxed);
         if (snd_pcm_recover(main_->pcm, err, 1) < 0)
+        {
+            APP_RTLOG_ERROR("audio", "main PCM recover failed (err=%d)", err);
             return false;
+        }
         if (phones_)
             snd_pcm_prepare(phones_->pcm);
         if (send_)
@@ -810,6 +814,7 @@ void CodecGroup::run() noexcept
         {
             if (quit_.load(std::memory_order_acquire))
                 return;
+            APP_RTLOG_ERROR("audio", "main PCM write failed; audio stream lost");
             lost_.store(true, std::memory_order_release);
             callback_->stopped();
             return;
