@@ -143,7 +143,10 @@ void Autosave::tick(double nowMs, bool playing)
     const double interval = playing ? std::max(config_.playingIntervalMs, config_.idleIntervalMs)
                                     : config_.idleIntervalMs;
     if (nowMs - *pendingSinceMs_ >= interval)
-        writeNow();
+    {
+        if (! writeNow() && pendingSinceMs_)
+            pendingSinceMs_ = nowMs;
+    }
 }
 
 std::shared_ptr<Autosave::Job> Autosave::prepare()
@@ -174,6 +177,7 @@ bool Autosave::writeNow()
     fs::create_directories(config_.folder, ec);
     if (ec)
     {
+        pendingSinceMs_.reset();
         const auto err = Result<void>::failure("Could not create " + config_.folder.string(), ec.message());
         APP_LOG_WARN("autosave", "%s (%s)", err.error().message.c_str(), err.error().detail.c_str());
         if (onWritten)

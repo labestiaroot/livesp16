@@ -30,6 +30,7 @@ public:
     static constexpr std::size_t kDefaultMaxFileBytes = 2u * 1024u * 1024u;
     static constexpr std::size_t kRingCapacity = 64;
     static constexpr std::size_t kRingLineBytes = 256;
+    static constexpr const char* kDefaultFallbackPath = "/tmp/livesp16/livesp16.log";
 
     static Log& instance(); // the process log (the one global of base/: logging must work before composition)
 
@@ -40,6 +41,8 @@ public:
     // Rotates any existing non-empty file at `path` to `.prev` and opens a fresh log sink capped at `maxBytes`.
     bool openFile(const std::string& path, std::size_t maxBytes = kDefaultMaxFileBytes);
     bool openMirrorFile(const std::string& path, std::size_t maxBytes = kDefaultMaxFileBytes);
+    void setFallbackPath(const std::string& path);
+    bool fallbackActive() const noexcept { return fallbackActive_.load(std::memory_order_acquire); }
     void closeFiles() noexcept;
     void closeMirrorFile() noexcept;
 
@@ -79,7 +82,10 @@ private:
 
     bool openSinkLocked(Sink& sink, const std::string& path, std::size_t maxBytes) noexcept;
     void closeSinkLocked(Sink& sink, bool syncBeforeClose) noexcept;
-    bool writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen) noexcept;
+    bool writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen, bool& failed, int& failErrno) noexcept;
+    void emitRawLocked(LogLevel level, const char* tag, const char* text, std::int64_t ms, bool allowFallback) noexcept;
+    void flushPendingRepeatsLocked(std::int64_t ms) noexcept;
+    void resetDedupLocked() noexcept;
     void syncLocked() noexcept;
 
     struct RtMessage
@@ -93,9 +99,17 @@ private:
     bool stderr_ = true;
     Sink primary_;
     Sink mirror_;
+    std::string fallbackPath_ {kDefaultFallbackPath};
+    std::atomic<bool> fallbackActive_ {false};
     std::atomic<bool> dirty_ {false};
     std::int64_t lastWarnErrSyncMs_ {0};
     bool hasWarnErrSync_ {false};
+    bool hasLast_ {false};
+    LogLevel lastLevel_ {LogLevel::Info};
+    std::string lastTag_;
+    std::string lastText_;
+    std::uint64_t repeatCount_ {0};
+    std::int64_t lastRepeatFlushMs_ {0};
     char ring_[kRingCapacity][kRingLineBytes] {};
     std::atomic<std::uint64_t> ringSeq_ {0};
     std::mutex mutex_;

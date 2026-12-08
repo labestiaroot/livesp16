@@ -50,6 +50,7 @@ struct LogStateGuard
         auto& log = base::Log::instance();
         log.closeFiles();
         log.drainRealtime();
+        log.setFallbackPath(base::Log::kDefaultFallbackPath);
         log.setStderr(false);
         log.setLevel(base::LogLevel::Info);
     }
@@ -59,6 +60,7 @@ struct LogStateGuard
         auto& log = base::Log::instance();
         log.drainRealtime();
         log.closeFiles();
+        log.setFallbackPath(base::Log::kDefaultFallbackPath);
         log.setLevel(base::LogLevel::Info);
         log.setStderr(true);
     }
@@ -73,6 +75,20 @@ std::string readFileText(const fs::path& p)
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();
+}
+
+std::size_t countOccurrences(const std::string& text, const std::string& needle)
+{
+    if (needle.empty())
+        return 0;
+    std::size_t count = 0;
+    std::size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string::npos)
+    {
+        ++count;
+        pos += needle.size();
+    }
+    return count;
 }
 } // namespace
 
@@ -327,4 +343,58 @@ TEST_CASE("Log: 64-line ring buffer and dumpRecentToFd ordering")
             REQUIRE(pos > lastPos);
         lastPos = pos;
     }
+}
+
+TEST_CASE("Log: consecutive duplicate suppression collapses repeated warnings")
+{
+    TempDir dir;
+    LogStateGuard guard;
+    auto& log = base::Log::instance();
+
+    const fs::path logPath = dir.path / "dedup.log";
+    REQUIRE(log.openFile(logPath.string()));
+
+    for (int i = 0; i < 50; ++i)
+        APP_LOG_WARN("dedup", "disk read-only");
+
+    APP_LOG_INFO("dedup", "recovered");
+
+    for (int i = 0; i < 5; ++i)
+        APP_LOG_ERROR("dedup", "tail-err");
+
+    log.closeFiles();
+
+    const std::string content = readFileText(logPath);
+    REQUIRE(countOccurrences(content, "disk read-only") == 1);
+    REQUIRE(content.find("last message repeated 49 time(s)") != std::string::npos);
+    REQUIRE(countOccurrences(content, "recovered") == 1);
+    REQUIRE(countOccurrences(content, "tail-err") == 1);
+    REQUIRE(content.find("last message repeated 4 time(s)") != std::string::npos);
+}
+
+TEST_CASE("Log: write failure closes sink and switches to RAM fallback")
+{
+    TempDir dir;
+    LogStateGuard guard;
+    auto& log = base::Log::instance();
+
+    const fs::path fbPath = dir.path / "ram" / "fallback.log";
+    log.setFallbackPath(fbPath.string());
+    REQUIRE_FALSE(log.fallbackActive());
+
+    REQUIRE(log.openFile("/dev/full"));
+
+    APP_LOG_INFO("io", "trigger-write-fail");
+    REQUIRE(log.fallbackActive());
+
+    APP_LOG_INFO("io", "after-fallback-line");
+    REQUIRE(log.fallbackActive());
+
+    log.closeFiles();
+    REQUIRE_FALSE(log.fallbackActive());
+
+    REQUIRE(fs::exists(fbPath));
+    const std::string fbContent = readFileText(fbPath);
+    REQUIRE(fbContent.find("switched to RAM fallback") != std::string::npos);
+    REQUIRE(fbContent.find("after-fallback-line") != std::string::npos);
 }

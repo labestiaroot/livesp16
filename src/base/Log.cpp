@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <filesystem>
 #include <string_view>
+#include <system_error>
 #include <sys/stat.h> // lint-ok: POSIX stat for session log rotation
 #include <unistd.h> // lint-ok: raw ::write for async-signal-safe crash ring dump
 
@@ -103,8 +105,10 @@ bool Log::openSinkLocked(Sink& sink, const std::string& path, std::size_t maxByt
     return true;
 }
 
-bool Log::writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen) noexcept
+bool Log::writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen, bool& failed, int& failErrno) noexcept
 {
+    failed = false;
+    failErrno = 0;
     if (sink.file == nullptr)
         return false;
 
@@ -119,10 +123,16 @@ bool Log::writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen) noe
         std::remove(prev.c_str());
         std::rename(sink.path.c_str(), prev.c_str());
 
+        errno = 0;
         sink.file = std::fopen(sink.path.c_str(), "w");
         sink.writtenBytes = 0;
         if (sink.file == nullptr)
+        {
+            failErrno = errno != 0 ? errno : EIO;
+            failed = true;
+            closeSinkLocked(sink, /*syncBeforeClose=*/false);
             return false;
+        }
 
         sink.fd.store(::fileno(sink.file), std::memory_order_release);
         constexpr char kRotated[] = "--- log rotated ---\n";
@@ -131,10 +141,119 @@ bool Log::writeSinkLocked(Sink& sink, const char* line, std::size_t lineLen) noe
             sink.writtenBytes += kRotatedLen;
     }
 
-    if (std::fwrite(line, 1, lineLen, sink.file) == lineLen)
-        sink.writtenBytes += lineLen;
-    std::fflush(sink.file);
+    errno = 0;
+    const std::size_t wrote = std::fwrite(line, 1, lineLen, sink.file);
+    const int writeErrno = errno;
+    errno = 0;
+    const int flushRc = std::fflush(sink.file);
+    const int flushErrno = errno;
+    const int errFlag = std::ferror(sink.file);
+    if (wrote != lineLen || flushRc != 0 || errFlag != 0)
+    {
+        failErrno = flushRc != 0 && flushErrno != 0 ? flushErrno : (writeErrno != 0 ? writeErrno : EIO);
+        failed = true;
+        closeSinkLocked(sink, /*syncBeforeClose=*/false);
+        return false;
+    }
+    sink.writtenBytes += wrote;
     return true;
+}
+
+void Log::resetDedupLocked() noexcept
+{
+    hasLast_ = false;
+    lastLevel_ = LogLevel::Info;
+    lastTag_.clear();
+    lastText_.clear();
+    repeatCount_ = 0;
+    lastRepeatFlushMs_ = 0;
+}
+
+void Log::flushPendingRepeatsLocked(std::int64_t ms) noexcept
+{
+    if (repeatCount_ == 0)
+        return;
+    char summary[64];
+    std::snprintf(summary, sizeof summary, "last message repeated %llu time(s)",
+                  static_cast<unsigned long long>(repeatCount_));
+    repeatCount_ = 0;
+    lastRepeatFlushMs_ = ms;
+    emitRawLocked(lastLevel_, lastTag_.c_str(), summary, ms, /*allowFallback=*/true);
+}
+
+void Log::emitRawLocked(LogLevel level, const char* tag, const char* text, std::int64_t ms, bool allowFallback) noexcept
+{
+    const char* safeTag = tag != nullptr ? tag : "";
+    const char* safeText = text != nullptr ? text : "";
+
+    char line[1200];
+    const int formatted = std::snprintf(line, sizeof line, "%lld.%03lld %s %s: %s\n",
+                                        static_cast<long long>(ms / 1000), static_cast<long long>(ms % 1000),
+                                        levelName(level), safeTag, safeText);
+    if (formatted <= 0)
+        return;
+    std::size_t lineLen = static_cast<std::size_t>(formatted);
+    if (lineLen >= sizeof line)
+    {
+        lineLen = sizeof line - 1;
+        line[lineLen - 1] = '\n';
+        line[lineLen] = '\0';
+    }
+
+    if (stderr_)
+        std::fwrite(line, 1, lineLen, stderr);
+
+    const std::uint64_t seq = ringSeq_.load(std::memory_order_relaxed);
+    char* slot = ring_[seq % kRingCapacity];
+    if (lineLen < kRingLineBytes)
+    {
+        std::memcpy(slot, line, lineLen + 1);
+    }
+    else
+    {
+        std::memcpy(slot, line, kRingLineBytes - 2);
+        slot[kRingLineBytes - 2] = '\n';
+        slot[kRingLineBytes - 1] = '\0';
+    }
+    ringSeq_.store(seq + 1, std::memory_order_release);
+
+    bool primaryFailed = false;
+    int primaryErrno = 0;
+    bool mirrorFailed = false;
+    int mirrorErrno = 0;
+    const bool wrotePrimary = writeSinkLocked(primary_, line, lineLen, primaryFailed, primaryErrno);
+    const bool wroteMirror = writeSinkLocked(mirror_, line, lineLen, mirrorFailed, mirrorErrno);
+    if (wrotePrimary || wroteMirror)
+    {
+        dirty_.store(true, std::memory_order_release);
+        if (level >= LogLevel::Warn && (! hasWarnErrSync_ || (ms - lastWarnErrSyncMs_) >= 250))
+        {
+            syncLocked();
+            lastWarnErrSyncMs_ = ms;
+            hasWarnErrSync_ = true;
+        }
+    }
+
+    if (allowFallback && (primaryFailed || mirrorFailed) && primary_.file == nullptr && mirror_.file == nullptr
+        && ! fallbackActive_.load(std::memory_order_relaxed) && ! fallbackPath_.empty())
+    {
+        const int failErrno = primaryFailed ? primaryErrno : mirrorErrno;
+        const std::filesystem::path fbPath(fallbackPath_);
+        const std::filesystem::path parent = fbPath.parent_path();
+        if (! parent.empty())
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(parent, ec);
+        }
+        if (openSinkLocked(primary_, fallbackPath_, kDefaultMaxFileBytes))
+        {
+            fallbackActive_.store(true, std::memory_order_release);
+            char notice[512];
+            std::snprintf(notice, sizeof notice, "log sink write failed (%s); switched to RAM fallback %s",
+                          std::strerror(failErrno), fallbackPath_.c_str());
+            emitRawLocked(LogLevel::Warn, "log", notice, ms, /*allowFallback=*/false);
+        }
+    }
 }
 
 void Log::syncLocked() noexcept
@@ -149,6 +268,11 @@ void Log::syncLocked() noexcept
 bool Log::openFile(const std::string& path, std::size_t maxBytes)
 {
     std::lock_guard lock(mutex_);
+    if (repeatCount_ > 0)
+        flushPendingRepeatsLocked(os::monotonicNs() / 1'000'000);
+    resetDedupLocked();
+    if (path != fallbackPath_)
+        fallbackActive_.store(false, std::memory_order_release);
     return openSinkLocked(primary_, path, maxBytes);
 }
 
@@ -158,13 +282,23 @@ bool Log::openMirrorFile(const std::string& path, std::size_t maxBytes)
     return openSinkLocked(mirror_, path, maxBytes);
 }
 
+void Log::setFallbackPath(const std::string& path)
+{
+    std::lock_guard lock(mutex_);
+    fallbackPath_ = path;
+}
+
 void Log::closeFiles() noexcept
 {
     std::lock_guard lock(mutex_);
+    if (repeatCount_ > 0)
+        flushPendingRepeatsLocked(os::monotonicNs() / 1'000'000);
+    resetDedupLocked();
     const bool needSync = dirty_.load(std::memory_order_relaxed);
     closeSinkLocked(primary_, needSync);
     closeSinkLocked(mirror_, needSync);
     dirty_.store(false, std::memory_order_release);
+    fallbackActive_.store(false, std::memory_order_release);
 }
 
 void Log::closeMirrorFile() noexcept
@@ -179,6 +313,8 @@ void Log::closeMirrorFile() noexcept
 void Log::sync() noexcept
 {
     std::lock_guard lock(mutex_);
+    if (repeatCount_ > 0)
+        flushPendingRepeatsLocked(os::monotonicNs() / 1'000'000);
     syncLocked();
 }
 
@@ -232,50 +368,22 @@ void Log::emit(LogLevel level, const char* tag, const char* text) noexcept
     const char* safeTag = tag != nullptr ? tag : "";
     const char* safeText = text != nullptr ? text : "";
 
-    char line[1200];
-    const int formatted = std::snprintf(line, sizeof line, "%lld.%03lld %s %s: %s\n",
-                                        static_cast<long long>(ms / 1000), static_cast<long long>(ms % 1000),
-                                        levelName(level), safeTag, safeText);
-    if (formatted <= 0)
-        return;
-    std::size_t lineLen = static_cast<std::size_t>(formatted);
-    if (lineLen >= sizeof line)
-    {
-        lineLen = sizeof line - 1;
-        line[lineLen - 1] = '\n';
-        line[lineLen] = '\0';
-    }
-
     std::lock_guard lock(mutex_);
-    if (stderr_)
-        std::fwrite(line, 1, lineLen, stderr);
-
-    const std::uint64_t seq = ringSeq_.load(std::memory_order_relaxed);
-    char* slot = ring_[seq % kRingCapacity];
-    if (lineLen < kRingLineBytes)
+    if (hasLast_ && level == lastLevel_ && lastTag_ == safeTag && lastText_ == safeText)
     {
-        std::memcpy(slot, line, lineLen + 1);
+        ++repeatCount_;
+        if ((ms - lastRepeatFlushMs_) >= 10'000)
+            flushPendingRepeatsLocked(ms);
+        return;
     }
-    else
-    {
-        std::memcpy(slot, line, kRingLineBytes - 2);
-        slot[kRingLineBytes - 2] = '\n';
-        slot[kRingLineBytes - 1] = '\0';
-    }
-    ringSeq_.store(seq + 1, std::memory_order_release);
-
-    const bool wrotePrimary = writeSinkLocked(primary_, line, lineLen);
-    const bool wroteMirror = writeSinkLocked(mirror_, line, lineLen);
-    if (wrotePrimary || wroteMirror)
-    {
-        dirty_.store(true, std::memory_order_release);
-        if (level >= LogLevel::Warn && (! hasWarnErrSync_ || (ms - lastWarnErrSyncMs_) >= 250))
-        {
-            syncLocked();
-            lastWarnErrSyncMs_ = ms;
-            hasWarnErrSync_ = true;
-        }
-    }
+    if (repeatCount_ > 0)
+        flushPendingRepeatsLocked(ms);
+    hasLast_ = true;
+    lastLevel_ = level;
+    lastTag_ = safeTag;
+    lastText_ = safeText;
+    lastRepeatFlushMs_ = ms;
+    emitRawLocked(level, safeTag, safeText, ms, /*allowFallback=*/true);
 }
 
 void Log::realtime(LogLevel level, const char* tag, const char* format, ...) noexcept

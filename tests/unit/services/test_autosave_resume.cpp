@@ -8,6 +8,7 @@
 #include <catch_amalgamated.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <map>
 
 using namespace services::store;
@@ -220,4 +221,41 @@ TEST_CASE("resume: a newer autosave of the resumed project is offered", "[servic
     const auto d = resume.atStartup(true);
     REQUIRE(d.newerAutosave);
     CHECK(load(*d.newerAutosave)->scenes[1].tracks[1].volume == 11);
+}
+
+TEST_CASE("Autosave: failed create_directories backs off instead of spinning at 60 Hz", "[services][autosave]")
+{
+    const auto dir = scratch("backoff");
+    const auto blocker = dir / "blocker";
+    {
+        std::ofstream out(blocker, std::ios::binary);
+        out << "block";
+        REQUIRE(out.good());
+    }
+    REQUIRE(fs::is_regular_file(blocker));
+
+    edit::CommandBus bus;
+    Autosave autosave(bus, {.folder = blocker / "autosave", .idleIntervalMs = 1000.0, .playingIntervalMs = 5000.0});
+    int failCount = 0;
+    autosave.onWritten = [&failCount](const base::Result<void>& r)
+    {
+        if (! r)
+            ++failCount;
+    };
+
+    volume(bus, 0, 0, 5);
+    REQUIRE(bus.dirty());
+
+    autosave.tick(0.0, false);
+    REQUIRE(failCount == 0);
+
+    autosave.tick(1000.0, false);
+    REQUIRE(failCount == 1);
+
+    for (int f = 1; f <= 60; ++f)
+        autosave.tick(1000.0 + f * 15.0, false);
+    REQUIRE(failCount == 1);
+
+    autosave.tick(2050.0, false);
+    REQUIRE(failCount == 2);
 }
