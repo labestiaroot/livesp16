@@ -5,7 +5,7 @@
   "appId": "org.livesp16.app",
   "version": "0.0.1",
   "upstreamBase": "freesp16/freesp16@399e516 (selective sync, excl. ea2a485)",
-  "gitCommit": "0d32dc060634",
+  "gitCommit": "27a6f02e4894",
   "license": "AGPL-3.0-only",
   "cleanRoomPolicy": "INV-FW-03",
   "localOnly": true,
@@ -13,15 +13,15 @@
   "generatedAt": "2026-12-09",
   "metrics": {
     "dagModules": 19,
-    "baselineManifestCommit": "0d32dc060634",
+    "baselineManifestCommit": "27a6f02e4894",
     "corpusRegenPending": false,
     "corpusStatus": "FRESH",
-    "corpusClosureNote": "ATLAS-SYNC synchronized on PR #49 (0d32dc06) PR-D2 Pioneer Rigid UI Overhaul, Buses Matrix & Zero-Alloc Hardening (FRESH)",
+    "corpusClosureNote": "ATLAS-SYNC synchronized on PR #50 (27a6f02e) PR-E1A Hybrid CI/CD Infrastructure & Diagnostic Baseline (APP_TSAN, RelSan, 2-tier clang-tidy, scripts/ci-audit.sh ELF rt-audit, test_ci_audit.py) (FRESH)",
     "sourceFiles": 1030,
     "cppFiles": 469,
     "headerFiles": 561,
-    "testFiles": 387,
-    "totalLoc": 288960,
+    "testFiles": 388,
+    "totalLoc": 289600,
     "functionsCount": 10270,
     "classesCount": 1769,
     "callgraphEdges": 13209,
@@ -49,7 +49,7 @@
     {
       "id": "index",
       "path": "INDEX.md",
-      "title": "LiveSP16 (Live Sixteen) v0.0.1 \u2014 Master SSOT Architecture Atlas",
+      "title": "LiveSP16 (Live Sixteen) v0.0.1 — Master SSOT Architecture Atlas",
       "topics": [
         "overview",
         "identity",
@@ -217,7 +217,12 @@
         "livesp16-crash.log",
         "log_file",
         "log_mirror",
-        "closeFiles"
+        "closeFiles",
+        "PR-E1A",
+        "ci-audit.sh",
+        "APP_TSAN",
+        "clang-tidy",
+        "RelSan"
       ]
     }
   ],

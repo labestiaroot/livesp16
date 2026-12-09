@@ -7,6 +7,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **CI Diagnostics, Sanitizers, Clang-Tidy & RT Audit Suite (`PR #50` / PR-E1A, `27a6f02e`):**
+  - **`APP_TSAN` CMake Option & Isolation Guards:** Added `APP_TSAN` CMake option with `4` configure-time `FATAL_ERROR` guards enforcing isolation from `APP_SANITIZERS`, `APP_RT_CHECKS`, and `APP_PLATFORM=imx6`.
+  - **Sanitizer Presets, 2-Tier `.clang-tidy` & `scripts/ci-audit.sh`:** Added `headless-tsan` and `headless-relsan` presets (`CMakePresets.json`), 2-tier `.clang-tidy` (root bug-only + strict `src/{dsp,engine,fx,midi}/.clang-tidy`), and native `scripts/ci-audit.sh` (`--lint`, `--armel-opt`, Slim-LTO/ARM `--rt-audit`, `--clang-tidy --keep-going`, `--all`).
+  - **Diagnostic Baseline CI Jobs & Audit Unit Tests:** Added `4` diagnostic baseline jobs (`tsan`, `rt-audit`, `clang-tidy`, `relsan`) plus `armel --rt-audit`, and `tests/unit/tools/test_ci_audit.py` (`14/14` unit tests verifying `ci-audit.sh`, `APP_TSAN` guards, `.clang-tidy`, and CI/release YAML invariants).
 - **Pioneer Rigid UI Overhaul, Buses Matrix & Zero-Alloc Hardening (`PR #49` / PR-D2, `0d32dc06`):**
   - **`DeviceMatrixScreen` (`device.matrix`):** 4-tab `BUSES` matrix for **`RACK -> BUS`**, **`BUS -> OUT`**, **`SIDECHAIN`**, **`MONITOR`**, and **`O1` Outputs** routing.
   - **`FolderTabs` & Pioneer Rigid `ThemeStyle`:** Updated `tokens.json` v2 to the dark-only **`TORAIZ PRO STUDIO`** palette on a **`4 lpx`** logical grid with crisp `1.5–2 lpx` sharp outlines.
@@ -78,6 +82,8 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     audio profile.
 
 ### Changed
+- **Workflow Timeouts & Release Input Binding (`PR #50` / PR-E1A, `27a6f02e`):**
+  - **`.github/workflows/ci.yml` & `release.yml`:** Added explicit `timeout-minutes` across jobs and `release.yml` `env:` input binding while preserving all `7` blocking CI gates green.
 - **Pioneer Rigid UI Surface Streamlining & Lazy Screens (`PR #49` / PR-D2, `0d32dc06`):**
   - **`SceneView` Dual `4×4`:** Removed the blue `PAD FOCUS` bar and `"HOLD PAD"` prompt for an uncluttered live performance matrix.
   - **`MixerScreen`:** Adopted `FolderTabs` and `16+3` over-VU draggable faders with **`SND A`** / **`SND B`** / **`MST`** footer labels and outline-only selection.
