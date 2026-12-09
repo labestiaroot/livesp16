@@ -20,6 +20,8 @@
 #include "gui/screens/TrackInfo.h"
 #include "gui/widgets/Button.h"
 #include "gui/widgets/EnvelopeEditor.h"
+#include "gui/widgets/OptionSelector.h"
+#include "gui/widgets/Toggle.h"
 
 #include "params/Display.h"
 
@@ -39,11 +41,21 @@ constexpr double kRefitMs = 600; // amp-envelope-lfo.md: re-fit 600 ms after the
 constexpr int kRailSetting = 1;  // rail: hole (PRESET, P2) · SETTING · SYNC
 constexpr std::string_view kStageIds[] = {"env.attack", "env.hold", "env.release"};
 
+// PR-D2 D-12/D-13: Centered floating modal (activeModalRect {88,120,1104,544} above KnobStrip; inner {104,188,1072,464}).
+constexpr RectF kModalInner {104, 188, 1072, 464};
+constexpr RectF kModalGraph {280, 188, 896, 464};
+constexpr RectF modalRailItem(int index) noexcept
+{
+    return {104.0f, 188.0f + 120.0f * static_cast<float>(index), 160.0f, 104.0f};
+}
+static_assert(L::onGrid(kModalInner) && L::onGrid(kModalGraph) && L::onGrid(modalRailItem(0)) &&
+              L::onGrid(modalRailItem(2)));
+
 class AmpEnvelopeBody final : public Widget, public RailOwner
 {
 public:
     explicit AmpEnvelopeBody(const BodyArgs& a) noexcept : host_(a.host) {}
-    RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
+    RectF bounds() const noexcept override { return kModalInner; }
 
     EnvelopeModel model(double nowMs) const
     {
@@ -129,12 +141,27 @@ public:
         if (host_ == nullptr)
             return;
         const auto m = model(ctx.nowMs);
-        EnvelopeEditor::draw(dl, ctx, m);
+        EnvelopeEditor::draw(dl, ctx, m, kModalGraph);
     }
 
     // The rotary moves the active handle; SHIFT + push gives the rail (SETTING · SYNC) the focus and turning past SYNC
     // returns it here (Shell).
     bool railFocusEnter(int) override { return true; }
+    bool railRect(int index, const RailItemSpec&, RectF& rect) const override
+    {
+        rect = modalRailItem(index);
+        return true;
+    }
+    bool railDraw(int index, const RailItemSpec& item, const RailItemState& st, DrawList& dl,
+                  const UiContext& ctx) const override
+    {
+        const auto r = modalRailItem(index);
+        if (item.kind == RailItemSpec::Kind::Toggle)
+            Toggle::draw(dl, ctx, r, {item.label, st.on, st.disabled, st.pressed, st.focused, st.onColour});
+        else
+            Button::draw(dl, ctx, r, {item.label, ButtonStyle::Plain, st.disabled, st.pressed, st.focused});
+        return true;
+    }
     bool railActivate(int index, const RailItemSpec&, float, float) override
     {
         if (index != kRailSetting || host_ == nullptr)
@@ -182,7 +209,7 @@ public:
             return false;
         for (int h = 0; h < 3; ++h)
         {
-            const auto r = EnvelopeEditor::handleRect(m, h);
+            const auto r = EnvelopeEditor::handleRect(m, h, kModalGraph);
             if (contains({r.x - 12, r.y - 12, r.w + 24, r.h + 24}, x, y))
             {
                 active_ = drag_ = h;
@@ -190,7 +217,7 @@ public:
                 return true;
             }
         }
-        return contains(EnvelopeEditor::kPanel, x, y);
+        return contains(kModalGraph, x, y);
     }
 
 private:
@@ -238,7 +265,7 @@ private:
     {
         const int t = host_->state().selectedTrack;
         const double bpm = std::max(20.0, std::strtod(host_->state().bpm.text, nullptr));
-        const auto& plot = EnvelopeEditor::kPlot;
+        const auto plot = EnvelopeEditor::plotOf(kModalGraph);
         const float s = std::max(0.0f, (x - plot.x) / plot.w * m.windowS);
         const bool pastEnd = x > plot.right();
         if (h == 0)
@@ -291,6 +318,7 @@ void registerAmpEnvelope(ScreenRegistry& screens, BodyRegistry& bodies)
         .contextBar = ContextBarKind::TrackContext,
         .rail = kAmpRail,
         .bodyComponent = "EnvelopeEditor",
-        .strip = {"AMP ENVELOPE", {"env.velocity", "env.attack", "env.hold", "env.release", "track.triggerMode", ""}}});
+        .strip = {"AMP ENVELOPE", {"env.velocity", "env.attack", "env.hold", "env.release", "track.triggerMode", ""}},
+        .modal = true});
 }
 } // namespace gui::screens

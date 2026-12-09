@@ -44,12 +44,20 @@ namespace gui::screens
 namespace
 {
 namespace tk = ::gui::tokens;
+namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr RectF kTap {120, 164, 336, 160}, kBpm {472, 164, 336, 160}, kSwing {824, 164, 336, 160},
-    kAudio {120, 372, 336, 96}, kSet {328, 388, 112, 64}, kSlower {472, 372, 184, 96}, kReset {664, 372, 184, 96},
-    kFaster {856, 372, 184, 96}, kMetronome {1056, 372, 104, 96}, kQuantize {120, 516, 1040, 88},
-    kSceneLaunch {320, 616, 840, 44};
+// PR-D2 D-17/D-18: Strict 4 lpx modal layout inside L::modalPanel {88,64,1104,640} (y=64..704),
+// hero prominence for RECORD QUANTIZE (removed from ContextBar per D-03) and generous bottom margin (36 lpx).
+constexpr RectF kTap {120, 148, 336, 148}, kBpm {472, 148, 336, 148}, kSwing {824, 148, 336, 148},
+    kAudio {120, 328, 336, 88}, kSet {328, 344, 112, 56}, kSlower {472, 328, 184, 88}, kReset {664, 328, 184, 88},
+    kFaster {856, 328, 184, 88}, kMetronome {1056, 328, 104, 88}, kQuantizeBox {120, 432, 1040, 136},
+    kQuantize {136, 472, 1008, 80}, kSceneLaunch {320, 584, 840, 52};
+static_assert(L::onGrid(kTap) && L::onGrid(kBpm) && L::onGrid(kSwing) && L::onGrid(kAudio) && L::onGrid(kSet) &&
+              L::onGrid(kSlower) && L::onGrid(kReset) && L::onGrid(kFaster) && L::onGrid(kMetronome) &&
+              L::onGrid(kQuantizeBox) && L::onGrid(kQuantize) && L::onGrid(kSceneLaunch));
+static_assert(L::inside(L::modalPanel, kTap) && L::inside(L::modalPanel, kQuantizeBox) &&
+              L::inside(L::modalPanel, kSceneLaunch));
 constexpr std::string_view kQuantizeLabels[] = {"OFF", "1/32", "1/16T", "1/16", "1/8T", "1/8"};
 constexpr std::string_view kSceneLaunchLabels[] = {"OFF", "STEP", "BEAT", "BAR", "PAT"};
 constexpr int kQuantizeCount = 6; // lint-ok: record quantize option count
@@ -67,6 +75,7 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         const bool external = host_ != nullptr && ! host_->state().syncBadge.empty();
         publish();
         // Centred title (bpm-quantize.md "Title bar"): the Modal draws it at the left; repaint the band's text area.
@@ -74,15 +83,16 @@ public:
         dl.fill({panel.x + 12, panel.y + 8, 360, 40}, p.surface2);
         dl.text(panel.x + panel.w / 2, panel.y + 28, Align::Centre, TextStyleId::Title, p.text1, "BPM/QUANTIZE");
 
-        caption(dl, ctx, 120, 148, 688, "BPM");
-        caption(dl, ctx, 824, 148, 336, "SWING");
+        caption(dl, ctx, 120, 136, 688, "BPM");
+        caption(dl, ctx, 824, 136, 336, "SWING");
         const auto v = view();
         const bool flash = ctx.nowMs - tapAtMs_ < tk::motionFastMs;
         const std::string_view tapLabel = v.audioSync ? "BEAT 1" : "TAP";
         Button::draw(dl, ctx, kTap, {tapLabel, ButtonStyle::Plain, ! tapEnabled(v, external), flash});
         if (flash)
         {
-            dl.fill(kTap, p.accentWeak, tk::radiusS);
+            dl.fill(kTap, p.accentWeak, rad);
+            dl.stroke(kTap, p.accent, ctx.style.focusOutlineWidth, rad);
             dl.text(kTap.x + kTap.w / 2, kTap.y + kTap.h / 2 + 1, Align::Centre, TextStyleId::Label, p.text1, tapLabel);
         }
 
@@ -99,24 +109,26 @@ public:
         BigValueModel sw {swingText_.view(), "%", true, focus_ == 1, false, {}, 176, 8, 6};
         BigValueField::draw(dl, ctx, kSwing, sw);
 
-        caption(dl, ctx, 120, 356, kAudio.w, "AUDIO INPUT BPM");
-        caption(dl, ctx, 472, 356, 568, "NUDGE");
-        dl.fill(kAudio, p.surface2, tk::radiusM);
+        caption(dl, ctx, 120, 312, kAudio.w, "AUDIO INPUT BPM");
+        caption(dl, ctx, 472, 312, 568, "NUDGE");
+        dl.fill(kAudio, p.surface2, rad);
+        dl.stroke(kAudio, p.borderStrong, ctx.style.outlineWidth, rad);
         builtAt_ = ctx.nowMs;
         if (v.audioSync && v.syncState != 0) // AUDIO IN sync: the followed grid's tempo (warning colour: holding)
         {
             audioText_.format("%.1f", static_cast<double>(v.syncBpm));
-            dl.text(152, 420, Align::Left, TextStyleId::ValueL, v.syncState == 2 ? p.warn : p.text1, audioText_.view());
+            dl.text(148, kAudio.y + 42, Align::Left, TextStyleId::ValueL, v.syncState == 2 ? p.warn : p.text1,
+                    audioText_.view());
             if (v.barMarked)
-                dl.text(152, 452, Align::Left, TextStyleId::Caption, p.text2, "BAR");
+                dl.text(148, kAudio.y + 72, Align::Left, TextStyleId::Caption, p.text2, "BAR");
         }
         else if (v.audioValid && ! v.audioSync) // the monitored input's tempo (manual A p.16); SET takes it over
         {
             audioText_.format("%.1f", static_cast<double>(v.audioBpm));
-            dl.text(152, 420, Align::Left, TextStyleId::ValueL, p.text1, audioText_.view());
+            dl.text(148, kAudio.y + 44, Align::Left, TextStyleId::ValueL, p.text1, audioText_.view());
         }
         else
-            dl.text(152, 420, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
+            dl.text(148, kAudio.y + 44, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
         Button::draw(dl, ctx, kSet, {"SET", ButtonStyle::Plain, ! v.audioValid || external}); // UID-633
         const bool hasOffset = std::isfinite(v.nudgeOffsetMs) && std::fabs(v.nudgeOffsetMs) >= 0.05f;
         std::string_view nudgeLine2 {};
@@ -129,25 +141,40 @@ public:
         Button::draw(dl, ctx, kSlower, {"\xE2\x97\x80", ButtonStyle::Plain, false, held_ < 0});
         Button::draw(dl, ctx, kReset, {"RESET", ButtonStyle::Plain, ! external && ! hasOffset, false, false, nudgeLine2});
         Button::draw(dl, ctx, kFaster, {"\xE2\x96\xB6", ButtonStyle::Plain, false, held_ > 0});
-        // Metronome: LED toggle with the metronome icon (UID-634).
+        // Metronome: rigid LED toggle with metronome icon (UID-634, D-18).
         const bool on = view().metronome;
-        dl.fill(kMetronome, p.surface2, tk::radiusS);
-        dl.fill({kMetronome.x + 12, kMetronome.y + 8, kMetronome.w - 24, 4}, on ? p.accent : p.borderStrong, 2);
-        const float mx = kMetronome.x + 40, my = kMetronome.y + 76;
-        glyph::line(dl, mx, my, mx + 8, my - 40, 2, p.text1);
-        glyph::line(dl, mx + 8, my - 40, mx + 16, my - 40, 2, p.text1);
-        glyph::line(dl, mx + 16, my - 40, mx + 24, my, 2, p.text1);
+        dl.fill(kMetronome, p.surface2, rad);
+        dl.stroke(kMetronome, on ? p.accent : p.borderStrong, ctx.style.outlineWidth, rad);
+        dl.fill({kMetronome.x + 12, kMetronome.y + 8, kMetronome.w - 24, 4}, on ? p.accent : p.borderStrong, 1);
+        const float mx = kMetronome.x + 40, my = kMetronome.y + 70;
+        glyph::line(dl, mx, my, mx + 8, my - 36, 2, p.text1);
+        glyph::line(dl, mx + 8, my - 36, mx + 16, my - 36, 2, p.text1);
+        glyph::line(dl, mx + 16, my - 36, mx + 24, my, 2, p.text1);
         glyph::line(dl, mx + 24, my, mx, my, 2, p.text1);
-        glyph::line(dl, mx + 12, my - 12, mx + 26, my - 32, 2, p.text1);
+        glyph::line(dl, mx + 12, my - 10, mx + 26, my - 28, 2, p.text1);
 
-        caption(dl, ctx, 120, 500, 1040, "QUANTIZE");
-        SegmentedModel q {kQuantizeLabels, quantize(), 0, {}, p.surface1, focus_ == 2};
+        // Hero QUANTIZE block (PR-D2 D-17: primary control since QUANTIZE left ContextBar).
+        const int qIdx = quantize();
+        dl.fill(kQuantizeBox, p.surface2, rad);
+        dl.stroke(kQuantizeBox, focus_ == 2 ? p.accent : p.borderStrong,
+                  focus_ == 2 ? ctx.style.focusOutlineWidth : ctx.style.outlineWidth, rad);
+        dl.fill({kQuantizeBox.x, kQuantizeBox.y, 4.0f, kQuantizeBox.h}, p.accent, rad);
+        dl.text(kQuantizeBox.x + 16, kQuantizeBox.y + 22, Align::Left, TextStyleId::Label, p.accent, "QUANTIZE");
+        dl.text(kQuantizeBox.x + 124, kQuantizeBox.y + 22, Align::Left, TextStyleId::Caption, p.text2,
+                "RECORD STEP GRID");
+        const RectF activePill {kQuantizeBox.right() - 108, kQuantizeBox.y + 8, 92, 24};
+        dl.fill(activePill, p.accentWeak, rad);
+        dl.stroke(activePill, p.accent, 1.0f, rad);
+        dl.text(activePill.x + activePill.w * 0.5f, activePill.y + 12, Align::Centre, TextStyleId::Label, p.accent,
+                kQuantizeLabels[qIdx]);
+        SegmentedModel q {kQuantizeLabels, qIdx, 0, {}, p.surface2, focus_ == 2};
         Segmented::draw(dl, ctx, kQuantize, q);
-        dl.text(120, kSceneLaunch.y + kSceneLaunch.h / 2, Align::Left, TextStyleId::Caption, p.text2, "SCENE LAUNCH");
+
+        dl.text(120, kSceneLaunch.y + kSceneLaunch.h / 2, Align::Left, TextStyleId::Label, p.text2, "SCENE LAUNCH");
         SegmentedModel sl {kSceneLaunchLabels, sceneLaunch(), 0, {}, p.surface1, focus_ == 3};
         Segmented::draw(dl, ctx, kSceneLaunch, sl);
-        dl.text(640, 682, Align::Centre, TextStyleId::Body, p.text3,
-                "Turn the selector to change the focused value \xC2\xB7 SHIFT + turn for 0.1 BPM \xC2\xB7 BACK closes");
+        dl.text(640, 668, Align::Centre, TextStyleId::Caption, p.text3,
+                "Turn selector to edit \xC2\xB7 SHIFT + turn for 0.1 BPM \xC2\xB7 BACK closes");
     }
     // The AUDIO INPUT BPM reading refreshes four times per second (domain/InputBpm polls as the view is read).
     bool dirty(double nowMs) const override

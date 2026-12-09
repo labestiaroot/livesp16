@@ -49,9 +49,9 @@ public:
     static constexpr RectF kPanel{224, layout::contentTop, 304, layout::contentH};
     static constexpr float kX = 240, kY = 160, kCellW = 64, kCellH = 30, kGap = 4, kPitch = kCellH + 4;
     static constexpr int kColumns = 4;
-    static void draw(DrawList&, const UiContext&, const ScaleMapModel&);
-    static RectF cell(int degree) noexcept;          // degree kMinWindow…kMinWindow + kMapDegrees − 1
-    static int degreeAt(float x, float y) noexcept; // scales::kNoDegree outside
+    static void draw(DrawList&, const UiContext&, const ScaleMapModel&, RectF panel = kPanel);
+    static RectF cell(int degree, RectF panel = kPanel) noexcept;          // degree kMinWindow…kMinWindow + kMapDegrees − 1
+    static int degreeAt(float x, float y, RectF panel = kPanel) noexcept; // scales::kNoDegree outside
 };
 
 class PadMap
@@ -59,8 +59,8 @@ class PadMap
 public:
     static constexpr RectF kPanel{544, layout::contentTop, 720, layout::contentH};
     static constexpr float kCellW = 168, kGap = 16, kCellH = (kPanel.h - 3 * kGap) / 4; // 4 rows over the panel
-    static void draw(DrawList&, const UiContext&, const PadMapModel&);
-    static RectF cell(int pad) noexcept; // pad 0 bottom-left
-    static int padAt(float x, float y) noexcept; // −1 outside
+    static void draw(DrawList&, const UiContext&, const PadMapModel&, RectF panel = kPanel);
+    static RectF cell(int pad, RectF panel = kPanel) noexcept; // pad 0 bottom-left
+    static int padAt(float x, float y, RectF panel = kPanel) noexcept; // −1 outside
 };
 } // namespace gui

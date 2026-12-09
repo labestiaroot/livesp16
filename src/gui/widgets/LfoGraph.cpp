@@ -53,9 +53,9 @@ float LfoGraph::shapeValue(int shape, double phase, std::uint32_t seed) noexcept
     }
 }
 
-void LfoGraph::sample(const LfoView& v, std::array<float, kColumns + 1>& out) noexcept
+void LfoGraph::sample(const LfoView& v, RectF plot, std::array<float, kColumns + 1>& out) noexcept
 {
-    const float centre = kPlot.y + kPlot.h / 2, half = kPlot.h / 2 * std::clamp(v.depth01, 0.0f, 1.0f);
+    const float centre = plot.y + plot.h / 2, half = plot.h / 2 * std::clamp(v.depth01, 0.0f, 1.0f);
     const double cycles = static_cast<double>(std::max(0.0f, v.cycles));
     // Random: walk the sequence once instead of per column.
     std::uint32_t state = v.seed != 0 ? v.seed : 1u;
@@ -94,7 +94,7 @@ void LfoGraph::setShape(int shape, float depth01, float phase01, bool sync, doub
     if (fresh_ && v == view_)
         return;
     view_ = v;
-    sample(view_, y_);
+    sample(view_, plot_, y_);
     fresh_ = true;
     ++recomputes_;
 }
@@ -105,7 +105,7 @@ void LfoGraph::setLocked(const LfoView* locked) noexcept
     if (locked == nullptr || (freshLocked_ && *locked == locked_))
         return;
     locked_ = *locked;
-    sample(locked_, lockedY_);
+    sample(locked_, plot_, lockedY_);
     freshLocked_ = true;
     ++recomputes_;
 }
@@ -128,22 +128,25 @@ void LfoGraph::setStyle(std::uint32_t trackColour, int depthLabel, bool noDestin
 // One 2 lpx column per sample pair, spanning both ends (+ the stroke width): a 2 lpx polyline without diagonals.
 void LfoGraph::column(DrawList& dl, std::uint32_t colour, const std::array<float, kColumns + 1>& y, bool dashed) const
 {
-    constexpr float w = 2;
+    const float w = plot_.w / static_cast<float>(kColumns);
+    const float drawW = std::max(1.5f, w + 0.25f);
     for (int i = 0; i < kColumns; ++i)
     {
         if (dashed && (i % 6) >= 3) // 6 lpx on, 6 off
             continue;
         const float a = y[static_cast<std::size_t>(i)], b = y[static_cast<std::size_t>(i + 1)];
         const float top = std::min(a, b) - 1, bottom = std::max(a, b) + 1;
-        dl.fill({kPlot.x + w * static_cast<float>(i), top, w, bottom - top}, colour);
+        dl.fill({plot_.x + w * static_cast<float>(i), top, drawW, bottom - top}, colour);
     }
 }
 
 void LfoGraph::build(DrawList& dl, const UiContext& ctx) const
 {
     const auto& p = ctx.palette;
-    const auto plot = kPlot;
-    dl.fill(kPanel, p.surface1, tk::radiusM);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    const auto plot = plot_;
+    dl.fill(panel_, p.surface1, rad);
+    dl.stroke(panel_, p.borderStrong, ctx.style.outlineWidth, rad);
     const float centre = plot.y + plot.h / 2;
     // Window grid: 5 lines at the quarters of the window; SYNC labels the bars, free the seconds.
     for (int k = 0; k <= 4; ++k)
@@ -173,8 +176,9 @@ void LfoGraph::build(DrawList& dl, const UiContext& ctx) const
         dl.text(plot.x + plot.w / 2, centre - 28, Align::Centre, TextStyleId::Label, p.text3, "NO DESTINATION");
     if (bypassed_) // BYPASS badge top-right of the panel
     {
-        const RectF badge{kPanel.right() - 96, kPanel.y + 12, 80, 22};
-        dl.fill(badge, p.surface3, tk::radiusXs);
+        const RectF badge{panel_.right() - 96, panel_.y + 12, 80, 22};
+        dl.fill(badge, p.surface3, rad);
+        dl.stroke(badge, p.warn, ctx.style.outlineWidth, rad);
         dl.text(badge.x + badge.w / 2, badge.y + 11, Align::Centre, TextStyleId::Caption, p.warn, "BYPASS");
     }
     if (liveOn_)

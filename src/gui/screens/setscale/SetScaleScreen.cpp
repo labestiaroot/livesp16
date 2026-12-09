@@ -14,6 +14,7 @@
 #include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
+#include "gui/widgets/OptionSelector.h"
 #include "gui/widgets/ScaleMap.h"
 
 #include "params/Display.h"
@@ -28,11 +29,18 @@ namespace
 namespace L = layout;
 namespace sc = ::params::display::scales;
 
+// PR-D2 D-12/D-13: Centered floating modal over dimmed surface (inner {104,188,1072,464} above KnobStrip).
+constexpr RectF kModalInner {104, 188, 1072, 464};
+constexpr RectF kModalRail {104, 188, 160, 104};
+constexpr RectF kModalScaleMap {280, 188, 288, 464};
+constexpr RectF kModalPadMap {584, 188, 592, 464};
+static_assert(L::onGrid(kModalInner) && L::onGrid(kModalRail) && L::onGrid(kModalScaleMap) && L::onGrid(kModalPadMap));
+
 class SetScaleBody final : public Widget, public RailOwner
 {
 public:
     SetScaleBody(const BodyArgs& a, bool midi) noexcept : host_(a.host), midi_(midi) {}
-    RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
+    RectF bounds() const noexcept override { return kModalInner; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
@@ -74,8 +82,8 @@ public:
         sm.area = area;
         sm.colour = col;
         sm.selectedDegree = pm.selectedDegree;
-        ScaleMap::draw(dl, ctx, sm);
-        PadMap::draw(dl, ctx, pm);
+        ScaleMap::draw(dl, ctx, sm, kModalScaleMap);
+        PadMap::draw(dl, ctx, pm, kModalPadMap);
     }
     bool dirty(double) const override // a SCALE pad press selects another key (the pads bypass the shell)
     {
@@ -86,7 +94,7 @@ public:
     {
         if (host_ == nullptr || ! touch::isTouch(e) || e.value == touch::kUp)
             return false;
-        const int d = ScaleMap::degreeAt(touch::x(e), touch::y(e));
+        const int d = ScaleMap::degreeAt(touch::x(e), touch::y(e), kModalScaleMap);
         if (d == sc::kNoDegree)
             return false;
         setTrackParam(*host_, areaKey(), host_->state().selectedTrack,
@@ -94,6 +102,17 @@ public:
         return true;
     }
 
+    bool railRect(int, const RailItemSpec&, RectF& rect) const override
+    {
+        rect = kModalRail;
+        return true;
+    }
+    bool railDraw(int, const RailItemSpec& item, const RailItemState& st, DrawList& dl,
+                  const UiContext& ctx) const override
+    {
+        OptionSelector::draw(dl, ctx, kModalRail, {item.label, st.value, st.disabled, st.pressed, st.focused});
+        return true;
+    }
     bool railActivate(int index, const RailItemSpec&, float, float) override
     {
         if (index != 0 || host_ == nullptr)
@@ -131,7 +150,8 @@ void registerSetScale(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::TrackContext,
                             .rail = kScaleRail,
                             .bodyComponent = "ScaleMap",
-                            .strip = {"SET SCALE", {"scale.window", "playback.stretch", "scale.key", "", "", ""}}});
+                            .strip = {"SET SCALE", {"scale.window", "playback.stretch", "scale.key", "", "", ""}},
+                            .modal = true});
     screens.add(ScreenSpec {.id = "track.setScaleMidi",
                             .title = "SET SCALE",
                             .parent = "track.menu",
@@ -139,6 +159,7 @@ void registerSetScale(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::TrackContext,
                             .rail = kScaleMidiRail,
                             .bodyComponent = "ScaleMap",
-                            .strip = {"SET SCALE", {"midi.scale.area", "", "midi.scale.root", "", "", ""}}});
+                            .strip = {"SET SCALE", {"midi.scale.area", "", "midi.scale.root", "", "", ""}},
+                            .modal = true});
 }
 } // namespace gui::screens

@@ -92,7 +92,7 @@ constexpr std::string_view kBrightness[] = {"NORMAL", "DIMMED 1", "DIMMED 2", "D
 constexpr std::string_view kMutedBrightness[] = {"OFF", "FAINT", "LOW", "MEDIUM", "HIGH"};      // own: mutedPadLevel
 constexpr std::string_view kBpmPolicy[] = {"APPLY", "ASK", "IGNORE"};                           // SCN-005
 constexpr std::string_view kAutosave[] = {"OFF", "1 min", "5 min"};                             // PRJ-030
-constexpr std::string_view kTheme[] = {"DARK", "LIGHT"};                                        // UID-051
+constexpr std::string_view kTheme[] = {"TORAIZ PRO STUDIO"}; // PR-D2 D-19: canonical dark-only theme (light removed)
 constexpr std::string_view kShowDsp[] = {"OFF", "DSP", "CPU", "BOTH"};
 constexpr std::string_view kSwitchMode[] = {"RESTART", "CONTINUE"};                             // SCN-025
 constexpr std::string_view kSongEnd[] = {"STOP", "LOOP"};                                       // ARR-005
@@ -228,6 +228,8 @@ constexpr Setting kSettings[] = {
     integer("system.lcdBrightness", "LCD BRIGHTNESS", 1, 5, 3),
     choice("system.screenSaver", "SCREEN SAVER", lOffOn, 1, Kind::Bool),
     choice("system.autoStandby", "AUTO STANDBY", lOffOn, 1, Kind::Bool),
+    choice("playback.sequenceFollow", "SEQUENCE FOLLOW", lOffOn, 0, Kind::Bool),
+    choice("system.developerMode", "DEVELOPER MODE", lOffOn, 0, Kind::Bool),
     // ---- behaviour and display (v1 scene.cpp, project.cpp, settings.cpp, arrangement.cpp, ribbon.cpp, fx.cpp)
     choice("scene.bpmPolicy", "SCENE BPM", lBpmPolicy, 1),
     choice("project.resume", "RESUME", lOffOn, 1, Kind::Bool),

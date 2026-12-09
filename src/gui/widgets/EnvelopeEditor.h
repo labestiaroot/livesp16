@@ -39,13 +39,17 @@ class EnvelopeEditor
 public:
     static constexpr RectF kPanel{224, layout::contentTop, 1040, layout::contentH},
         kPlot{256, kPanel.y + 32, 976, kPanel.h - 80};
-    static void draw(DrawList&, const UiContext&, const EnvelopeModel&);
+    static constexpr RectF plotOf(RectF panel) noexcept
+    {
+        return {panel.x + 32.0f, panel.y + 32.0f, panel.w - 64.0f, panel.h - 80.0f};
+    }
+    static void draw(DrawList&, const UiContext&, const EnvelopeModel&, RectF panel = kPanel);
     // Handle top-left positions (A, H, R) for hit tests.
-    static RectF handleRect(const EnvelopeModel&, int handle) noexcept;
+    static RectF handleRect(const EnvelopeModel&, int handle, RectF panel = kPanel) noexcept;
     // The window that puts the release end at ≈ 85 % of the plot, rounded to 100 ms / 1 s / 5 s steps.
     static float fitWindow(const EnvelopeModel&) noexcept;
     // x of time s, y of level 0–1 in the plot.
-    static float xOf(const EnvelopeModel& m, float s) noexcept;
+    static float xOf(const EnvelopeModel& m, float s, RectF panel = kPanel) noexcept;
     // A small envelope thumbnail (TRACK MENU card): shape only, fitted to `r`.
     static void drawThumb(DrawList&, const UiContext&, RectF r, const EnvelopeModel&);
 };

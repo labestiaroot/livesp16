@@ -42,7 +42,15 @@ constexpr int kEditCount = 5;
 constexpr std::string_view kEditLabels[kEditCount] = {"TRIM", "NORM", "FADE IN", "FADE OUT", "REV"};
 constexpr std::string_view kEditCommands[kEditCount] = {"sample.trim", "sample.normalize", "sample.fadeIn",
                                                         "sample.fadeOut", "sample.reverse"};
-constexpr float kEditWidths[kEditCount] = {68, 72, 80, 88, 60};
+constexpr RectF editBarRect(int i) noexcept
+{
+    return {192.0f + 216.0f * static_cast<float>(i), L::contentTop, 208.0f, 40.0f};
+}
+static_assert(L::onGrid(editBarRect(0)));
+static_assert(L::onGrid(editBarRect(4)));
+static_assert(L::onGrid(WaveformEditor::kPlaybackEditor));
+static_assert(L::onGrid(WaveformEditor::kPlaybackZoomRail));
+static_assert(L::onGrid(WaveformEditor::kOverview));
 
 class PlaybackBody final : public Widget, public RailOwner, public StripOwner
 {
@@ -76,7 +84,7 @@ public:
     bool railFocusEnter(int) override { return true; }
 
     explicit PlaybackBody(const BodyArgs& a) noexcept : host_(a.host) {}
-    RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
+    RectF bounds() const noexcept override { return {192, L::contentTop, 1072, L::contentH}; }
 
     // The editor model of the selected track now (also used by the tests).
     WaveformModel model() const
@@ -148,11 +156,11 @@ public:
     {
         editRects_.fill({});
         const auto m = model();
-        WaveformEditor::drawEditor(dl, ctx, WaveformEditor::kEditor, m);
+        const bool hasSample = m.frames > 0 && ! view_.empty();
+        drawEditBar(dl, ctx, hasSample);
+        WaveformEditor::drawEditor(dl, ctx, WaveformEditor::kPlaybackEditor, m);
+        WaveformEditor::drawZoomRail(dl, ctx, WaveformEditor::kPlaybackZoomRail, zoomLevel(), zoomYLevel());
         WaveformEditor::drawOverview(dl, ctx, WaveformEditor::kOverview, m);
-        WaveformEditor::drawZoomGauge(dl, ctx, WaveformEditor::kGaugeX, WaveformEditor::kGaugeY, zoomLevel());
-        if (m.frames > 0 && ! view_.empty())
-            drawEditPills(dl, ctx);
     }
 
     bool railActivate(int index, const RailItemSpec&, float, float) override
@@ -209,8 +217,12 @@ private:
     }
     float zoomLevel() const noexcept
     {
-        const double maxZoom = std::max(2.0, static_cast<double>(view_.frames) / 944.0);
+        const double maxZoom = std::max(2.0, static_cast<double>(view_.frames) / 1004.0);
         return static_cast<float>(std::log2(zoomX_) / std::log2(maxZoom));
+    }
+    float zoomYLevel() const noexcept
+    {
+        return static_cast<float>(std::log2(std::clamp(zoomY_, 1.0, 8.0)) / 3.0);
     }
     void zoom(int detents, bool vertical)
     {
@@ -220,7 +232,7 @@ private:
             return;
         }
         const auto m = model();
-        const double maxZoom = std::max(1.0, static_cast<double>(m.frames) / 944.0);
+        const double maxZoom = std::max(1.0, static_cast<double>(m.frames) / 1004.0);
         zoomX_ = std::clamp(zoomX_ * std::pow(2.0, detents / 2.0), 1.0, maxZoom);
         if (m.frames > 0) // zoom about the active cursor (UI-237)
         {
@@ -232,7 +244,8 @@ private:
     {
         const float x = touch::x(e), y = touch::y(e);
         const auto m = model();
-        constexpr RectF plot {232, L::editorY, 944, L::editorH};
+        constexpr auto ed = WaveformEditor::kPlaybackEditor;
+        constexpr RectF plot {ed.x + 8.0f, ed.y, ed.w - 16.0f, ed.h};
         if (e.value == touch::kUp)
         {
             drag_ = -1;
@@ -245,31 +258,42 @@ private:
         }
         if (e.value != touch::kDown)
             return false;
-        if (m.frames > 0 && ! view_.empty())
+        const bool hasSample = m.frames > 0 && ! view_.empty();
+        for (int i = 0; i < kEditCount; ++i)
         {
-            const int t = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
-            const int sc = host_->state().activeScene();
-            for (int i = 0; i < kEditCount; ++i)
+            const auto r = editBarRect(i);
+            if (contains(r, x, y))
             {
-                const auto& r = editRects_[static_cast<std::size_t>(i)];
-                if (r.w > 0 && contains(hitArea(r), x, y))
+                if (hasSample)
                 {
+                    const int t = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
+                    const int sc = host_->state().activeScene();
                     host_->command({kEditCommands[i], t, sc, 0});
-                    return true;
                 }
+                return true;
             }
+        }
+        constexpr auto zr = WaveformEditor::kPlaybackZoomRail;
+        if (contains(zr, x, y))
+        {
+            const bool vertical = host_->state().shift;
+            if (y < zr.y + zr.h * 0.5f)
+                zoom(1, vertical);
+            else
+                zoom(-1, vertical);
+            return true;
         }
         const auto ov = WaveformEditor::kOverview;
         if (contains(ov, x, y) && m.frames > 0)
         {
-            centre_ = static_cast<double>(std::clamp((x - ov.x - 24) / (ov.w - 48), 0.0f, 1.0f)); // move the window
+            centre_ = static_cast<double>(std::clamp((x - ov.x - 24) / (ov.w - 48), 0.0f, 1.0f)); // 1-tap jump
             return true;
         }
-        if (! contains(WaveformEditor::kEditor, x, y) || m.frames <= 0)
-            return contains(WaveformEditor::kEditor, x, y);
+        if (! contains(ed, x, y) || m.frames <= 0)
+            return contains(ed, x, y);
         const float xs = WaveformEditor::xOf(m, plot, m.start), xl = WaveformEditor::xOf(m, plot, m.loopStart),
                     xe = WaveformEditor::xOf(m, plot, m.end);
-        const bool top = y < 152 + 180;
+        const bool top = y < ed.y + ed.h * 0.5f;
         int best = -1;
         float bestD = 28;
         const float cand[3] = {xs + 12, xl + 12, xe - 12};
@@ -299,20 +323,18 @@ private:
             setTrackParam(*host_, kCursorIds[k], t, static_cast<float>(frame));
     }
 
-    void drawEditPills(DrawList& dl, const UiContext& ctx) const
+    void drawEditBar(DrawList& dl, const UiContext& ctx, bool enabled) const
     {
         const auto& p = ctx.palette;
-        constexpr float kPillY = 164, kPillH = 24, kGap = 8;
-        float right = WaveformEditor::kEditor.right() - 16;
-        for (int i = kEditCount - 1; i >= 0; --i)
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        for (int i = 0; i < kEditCount; ++i)
         {
-            const float w = kEditWidths[i];
-            const RectF r {right - w, kPillY, w, kPillH};
-            dl.fill(r, p.surface2, tk::radiusXs);
-            dl.stroke(r, p.borderStrong, 1, tk::radiusXs);
-            dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, p.text1, kEditLabels[i]);
+            const RectF r = editBarRect(i);
+            dl.fill(r, enabled ? p.surface2 : p.surface1, rad);
+            dl.stroke(r, enabled ? p.borderStrong : p.border, 1.0f, rad);
+            dl.text(r.x + r.w * 0.5f, r.y + r.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Label,
+                    enabled ? p.text1 : p.text3, kEditLabels[i]);
             editRects_[static_cast<std::size_t>(i)] = r;
-            right = r.x - kGap;
         }
     }
 

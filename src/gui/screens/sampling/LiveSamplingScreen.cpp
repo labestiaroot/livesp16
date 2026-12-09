@@ -61,7 +61,7 @@ public:
         if (host_ != nullptr)
             host_->command({"live.screen", 0, 0, 0});
     }
-    RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
+    RectF bounds() const noexcept override { return {192, L::contentTop, 1072, L::contentH}; }
 
     int scene() const noexcept { return host_->state().activeScene(); }
     int track0() const noexcept { return (host_->state().selectedTrack - 1) & (base::kTracks - 1); }
@@ -132,22 +132,26 @@ public:
         ring_.setFeed(f);
         ring_.update();
         ring_.build(dl, ctx);
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         if (v != nullptr && v->liveUnsaved)
         {
-            constexpr RectF badge {1052, 164, 120, 24};
-            dl.fill(badge, theme::withOpacity(p.warn, 0.16f), tk::radiusXs);
+            constexpr RectF badge {RingView::kRect.x + RingView::kRect.w - 132.0f, RingView::kRect.y + 12.0f, 120.0f,
+                                   24.0f};
+            static_assert(L::onGrid(badge));
+            dl.fill(badge, theme::withOpacity(p.warn, 0.16f), rad);
+            dl.stroke(badge, p.warn, ctx.style.outlineWidth, rad);
             dl.text(badge.x + badge.w / 2, badge.y + 12, Align::Centre, TextStyleId::Caption, p.warn, "UNSAVED TAKE");
         }
         if (v != nullptr && (v->liveRetro || ls == LiveState::Overdub || v->liveOverdub || v->liveUndoCount > 0))
         {
-            constexpr float kPillY = 196, kPillH = 24, kGap = 8;
-            float right = 1172;
+            constexpr float kPillY = RingView::kRect.y + 44, kPillH = 24, kGap = 8;
+            float right = RingView::kRect.right() - 12;
             auto drawPill = [&](float w, std::uint32_t bg, std::uint32_t border, std::uint32_t ink,
                                 std::string_view label)
             {
                 const RectF r {right - w, kPillY, w, kPillH};
-                dl.fill(r, bg, tk::radiusXs);
-                dl.stroke(r, border, 1, tk::radiusXs);
+                dl.fill(r, bg, rad);
+                dl.stroke(r, border, ctx.style.outlineWidth, rad);
                 dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, ink, label);
                 right = r.x - kGap;
                 return r;

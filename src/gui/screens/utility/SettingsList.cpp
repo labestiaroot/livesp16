@@ -64,8 +64,13 @@ using Kind = hal::ControlEvent::Kind;
 
 constexpr int kSyncProDjLink = -1; // syncPorts_ of the PRO DJ LINK option (midi.syncSource 2)
 constexpr int kSyncAudioIn = -2;   // syncPorts_ of the AUDIO IN option (midi.syncSource 3, v2)
-constexpr float kX = 16, kW = 1240, kTitleW = 1248, kListY = 200, kListBottom = layout::contentBottom, kRowH = 44, kHeaderH = 36;
-constexpr float kValueX = 664, kDividerX = 640, kCellX = 648, kCellW = 600;
+// PR-D2 D-16: Right live-settings pane inside 2-Pane Modal (kPaneRect {360, 136, 816, 552}, strict 4 lpx grid).
+constexpr RectF kPaneHeader {kPaneRect.x, kPaneRect.y, kPaneRect.w, 44.0f};
+constexpr float kX = kPaneRect.x, kW = kPaneRect.w - 12.0f, kListY = kPaneRect.y + 48.0f,
+                kListBottom = kPaneRect.y + kPaneRect.h - 4.0f, kRowH = 44.0f, kHeaderH = 36.0f;
+constexpr float kDividerX = 768.0f, kCellX = 772.0f, kValueX = 784.0f, kCellW = 384.0f;
+constexpr RectF kScrollbarRect {kPaneRect.x + kPaneRect.w - 8.0f, kListY + 4.0f, 4.0f, kListBottom - kListY - 8.0f};
+static_assert(L::onGrid(kPaneHeader) && L::onGrid(kScrollbarRect));
 constexpr int kInlineMax = 8;  // UID-878: more values than this open a ListPopup
 constexpr int kMaxPorts = 8;   // MIDI ports (DIN + USB on the unit; 8 is v1's)
 constexpr int kUsbPort = 1;    // port 2 = USB (v1 core::midi::kUsbPort)
@@ -89,19 +94,21 @@ struct RowSpec
     std::string_view binds {}; // Value: the key ("id" or "id#scope", or a composite "settings.*")
     std::string_view opens {}; // Action: a screen id, or "action:<name>"
     std::string_view info {};  // Action / Info: the value source, or "needs:<condition>"
+    bool devOnly = false;      // PR-D2 D-16: hidden unless state.developerMode == true
 };
 struct SectionSpec
 {
     std::string_view title; // empty: no header
     std::span<const RowSpec> rows;
+    bool devOnly = false; // PR-D2 D-16: entire section hidden unless developerMode == true
 };
 constexpr auto kValue = RowSpec::Kind::Value;
 constexpr auto kAction = RowSpec::Kind::Action;
 constexpr auto kInfo = RowSpec::Kind::Info;
 
-// The category pages (Categories.h), regrouped from v1's PROJECT SETTING / MACHINE SETTING / SYSTEM / INFORMATION
-// sections. Every v1 row is on exactly one page; a row's label drops the words its section header already says.
+// The category pages (Categories.h), Plug-and-Play SP-16 defaults with Developer Mode gating (PR-D2 D-16, D-19).
 constexpr RowSpec kSequence[] = {
+    {kValue, "SEQUENCE FOLLOW", "playback.sequenceFollow"},
     {kValue, "PATTERN QUANTIZE", "settings.patternQuantize"},
     {kValue, "PAD STARTS SEQUENCE", "project.padStartsSequence"},
     {kValue, "PATTERN SWITCH", "scene.switchMode"},
@@ -180,10 +187,10 @@ constexpr RowSpec kDisplayRows[] = {
     {kValue, "LCD BRIGHTNESS", "system.lcdBrightness", {}, "needs:backlight"},
     {kValue, "SCREEN SAVER", "system.screenSaver", {}, "needs:screen"},
     {kValue, "THEME", "ui.theme"},
-    {kValue, "UI SCALE", "ui.scale"},
     {kValue, "AMP ENV AUTO ZOOM", "ui.envAutoZoom"},
     {kValue, "DSP / CPU USAGE", "ui.showDsp"},
     {kAction, "TOUCH PANEL CALIBRATION", {}, "utility.touchCalibration", "needs:touchCalibration"},
+    {kValue, "UI SCALE", "ui.scale", {}, {}, true},
 };
 constexpr SectionSpec kDisplay[] = {{{}, kDisplayRows}};
 
@@ -192,10 +199,11 @@ constexpr RowSpec kSystemRows[] = {
     {kValue, "RESUME", "project.resume"},
     {kValue, "AUTOSAVE", "settings.autosave"},
     {kAction, "LIBRARY LOCATIONS", {}, "utility.library", "library.count"},
-    {kAction, "KEYBOARD MAP", {}, "utility.keyboardMap", "needs:keyboard"},
-    {kValue, "SIXTEEN EXTENSIONS", "ext.enabled"}, // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
+    {kValue, "DEVELOPER MODE", "system.developerMode"},
     {kAction, "USB MASS STORAGE MODE", {}, "action:system.massStorage", "needs:massStorage"},
     {kAction, "EXIT TO BOOTMENU", {}, "action:system.exitBootmenu", "needs:bootmenu"},
+    {kAction, "KEYBOARD MAP", {}, "utility.keyboardMap", "needs:keyboard", true},
+    {kValue, "SIXTEEN EXTENSIONS", "ext.enabled", {}, {}, true}, // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
 };
 constexpr SectionSpec kSystem[] = {{{}, kSystemRows}};
 
@@ -213,36 +221,47 @@ constexpr RowSpec kAllPorts[] = {
 };
 constexpr SectionSpec kMidiPorts[] = {{"ALL PORTS", kAllPorts}};
 
-constexpr RowSpec kDevice[] = {
+// PR-D2 D-16: Plug-and-Play SP-16 audio controls shown by default; dev/desktop rows hidden until developerMode == true.
+constexpr RowSpec kAudioCore[] = {
+    {kValue, "BUFFER SIZE", "audio.bufferSize"},
     {kValue, "AUDIO INTERFACE", "settings.audioInterface"},
-    // The chosen interface (plan §8.5), listed while one is chosen.
+    // External USB interface telemetry (shown only while an external USB interface is active).
     {kInfo, "INTERFACE STATE", {}, {}, "audio.usb.state"},
     {kInfo, "LATENCY", {}, {}, "audio.usb.latency"},
     {kInfo, "DRIFT", {}, {}, "audio.usb.drift"},
     {kInfo, "DROPS", {}, {}, "audio.usb.drops"},
     {kInfo, "USB ROUTING", {}, {}, "audio.usb.routing"},
-    {kValue, "HYBRID", "audio.hybrid"},
-    {kInfo, "DEVICE", {}, {}, "audio.device"},
-    {kInfo, "SAMPLE RATE", {}, {}, "audio.format"},
-    {kValue, "BUFFER SIZE", "audio.bufferSize"},
-    {kInfo, "INPUT CHANNELS", {}, {}, "audio.inputs"},
-    {kInfo, "FILTER", {}, {}, "audio.filter"},
-    {kValue, "HW LIMITER (IC5202)", "audio.hwLimiter", {}, "needs:analogLoop"},
-    {kValue, "PARITY MODE", "audio.parityMode"},
-    {kValue, "INPUT LATENCY", "live.inputLatency"},
+    {kValue, "ANALOG LIMITER", "project.softLimiter"},
     {kValue, "STRETCH ENGINE", "audio.stretchBackend"},
 };
-constexpr SectionSpec kAudioDevice[] = {{{}, kDevice}};
+constexpr RowSpec kAudioDev[] = {
+    {kValue, "HYBRID", "audio.hybrid", {}, {}, true},
+    {kInfo, "DEVICE", {}, {}, "audio.device", true},
+    {kInfo, "SAMPLE RATE", {}, {}, "audio.format", true},
+    {kInfo, "INPUT CHANNELS", {}, {}, "audio.inputs", true},
+    {kInfo, "FILTER", {}, {}, "audio.filter", true},
+    {kValue, "HW LIMITER (IC5202)", "audio.hwLimiter", {}, "needs:analogLoop", true},
+    {kValue, "PARITY MODE", "audio.parityMode", {}, {}, true},
+    {kValue, "INPUT LATENCY", "live.inputLatency", {}, {}, true},
+};
+constexpr SectionSpec kAudioDevice[] = {{"AUDIO", kAudioCore}, {"DEVELOPER", kAudioDev, true}};
 
 constexpr RowSpec kPorts[] = {
-    {kValue, "MAIN", "audio.out.main"},           {kValue, "ASSIGN 3/4", "audio.out.assign34"},
-    {kValue, "ASSIGN 5/6", "audio.out.assign56"}, {kValue, "ASSIGN 7/8", "audio.out.assign78"},
-    {kValue, "HEADPHONES", "audio.out.phones"},   {kValue, "AFS SEND", "audio.out.afsSend"},
-    {kValue, "AFS RETURN", "audio.in.afsReturn"},
+    {kValue, "MAIN", "audio.out.main", {}, {}, true},
+    {kValue, "ASSIGN 3/4", "audio.out.assign34", {}, {}, true},
+    {kValue, "ASSIGN 5/6", "audio.out.assign56", {}, {}, true},
+    {kValue, "ASSIGN 7/8", "audio.out.assign78", {}, {}, true},
+    {kValue, "HEADPHONES", "audio.out.phones", {}, {}, true},
+    {kValue, "AFS SEND", "audio.out.afsSend", {}, {}, true},
+    {kValue, "AFS RETURN", "audio.in.afsReturn", {}, {}, true},
 };
-constexpr SectionSpec kOutputMap[] = {{{}, kPorts}};
-// AUDIO: the AUDIO DEVICE and OUTPUT CHANNEL MAP rows on one page (both pages stay for a direct open).
-constexpr SectionSpec kAudio[] = {{"DEVICE", kDevice}, {"OUTPUT CHANNEL MAP", kPorts}};
+constexpr SectionSpec kOutputMap[] = {{{}, kPorts, true}};
+// AUDIO: Plug-and-Play SP-16 controls; developer diagnostics & OUTPUT CHANNEL MAP revealed when developerMode == true.
+constexpr SectionSpec kAudio[] = {
+    {"AUDIO", kAudioCore},
+    {"DEVELOPER", kAudioDev, true},
+    {"OUTPUT CHANNEL MAP", kPorts, true},
+};
 
 std::span<const SectionSpec> categorySections(std::string_view page) noexcept
 {
@@ -422,13 +441,17 @@ int syncSourceValue(ParamSource& values)
 }
 
 void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>& out, ParamSource& values,
-                 const UtilityView* view)
+                 const UtilityView* view, bool devMode)
 {
     for (const auto& s : sections)
     {
+        if (s.devOnly && ! devMode)
+            continue;
         std::vector<SettingsRow> rows;
         for (const auto& spec : s.rows)
         {
+            if (spec.devOnly && ! devMode)
+                continue;
             if (spec.info == "needs:keyboard" && view != nullptr && ! view->keyboard)
                 continue; // KEYBOARD MAP on a platform without a keyboard (the hardware)
             if (spec.info == "needs:backlight" && (view == nullptr || ! view->backlight))
@@ -487,7 +510,7 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
 }
 
 // The rows of a page (a category or a sub-page), headers included.
-std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, const UtilityView* view)
+std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, const UtilityView* view, bool devMode)
 {
     std::vector<SettingsRow> out;
     if (page == "utility.channelMapIn" || page == "utility.channelMapOut")
@@ -504,7 +527,7 @@ std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, c
     }
     if (page == "utility.midiPorts")
     {
-        addSections(kMidiPorts, out, values, view);
+        addSections(kMidiPorts, out, values, view, devMode);
         const auto ports =
             view != nullptr ? std::span<const std::string>(view->midiPorts) : std::span<const std::string>();
         if (ports.empty())
@@ -580,11 +603,11 @@ std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, c
         return out;
     }
     if (page == "utility.audioDevice")
-        addSections(kAudioDevice, out, values, view);
+        addSections(kAudioDevice, out, values, view, devMode);
     else if (page == "utility.outputMap")
-        addSections(kOutputMap, out, values, view);
+        addSections(kOutputMap, out, values, view, devMode);
     else
-        addSections(categorySections(page), out, values, view);
+        addSections(categorySections(page), out, values, view, devMode);
     return out;
 }
 
@@ -609,16 +632,14 @@ std::map<std::pair<const void*, std::string>, int>& memory()
 class SettingsBody final : public Widget, public LeaveGuard
 {
 public:
-    SettingsBody(const ScreenSpec& screen, const BodyArgs& a) : host_(a.host), page_(screen.id), title_(screen.title)
+    SettingsBody(const ScreenSpec& screen, const BodyArgs& a, bool drawSidebar = true)
+        : host_(a.host), page_(screen.id), title_(screen.title), drawSidebar_(drawSidebar)
     {
         if (host_ == nullptr)
             return;
-        rows_ = buildRows(page_, host_->values(), view());
-        numberRows();
+        devMode_ = effectiveDevMode();
+        rebuildRows();
         makeSyncOptions();
-        if (isCategory(page_))
-            for (const auto& r : rows_)
-                settings_ += r.kind == SettingsRow::Kind::Header ? 0 : 1;
         focus_ = next(-1, 1);
         if (auto it = memory().find({host_, page_}); it != memory().end() && focusable(it->second))
             focus_ = it->second; // BACK from a sub-page lands on the row that opened it (UID-879)
@@ -632,10 +653,12 @@ public:
             memory()[{host_, page_}] = focus_;
     }
 
-    RectF bounds() const noexcept override { return {kX, L::contentTop, kTitleW, L::contentH}; }
+    RectF bounds() const noexcept override { return drawSidebar_ ? kModalInner : kPaneRect; }
     bool dirty(double) const override
     {
         const auto* v = view();
+        if (host_ != nullptr && effectiveDevMode() != devMode_)
+            return true;
         // DISK SPACE arrives from a worker; the interface's LATENCY / DRIFT / DROPS change while it runs.
         return v != nullptr && (v->diskBytes != drawnDisk_ || liveText(*v) != drawnLive_);
     }
@@ -647,21 +670,26 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        if (host_ != nullptr && effectiveDevMode() != devMode_)
+            const_cast<SettingsBody*>(this)->refreshForDevMode();
+        if (drawSidebar_)
+            drawCategorySidebar(dl, ctx, categoryIndexFor(page_));
         if (const auto* v = view())
         {
             drawnDisk_ = v->diskBytes;
             drawnLive_ = liveText(*v);
         }
-        // PanelTitle (project.md): the page name; right: "n settings" (a category) or the page's note.
-        dl.fill({kX, 152, kTitleW, 48}, p.surface2, tk::radiusM);
-        dl.fill({kX, 192, kTitleW, 8}, p.surface2);
-        draw::hline(dl, kX, kX + kTitleW, 200, p.border);
-        dl.text(kX + 24, 176, Align::Left, TextStyleId::Title, p.text1, title_);
+        // Right pane header inside 2-Pane Modal.
+        dl.fill(kPaneHeader, p.surface2, rad);
+        dl.stroke(kPaneHeader, p.borderStrong, ctx.style.outlineWidth, rad);
+        const float hdrCy = kPaneHeader.y + kPaneHeader.h * 0.5f;
+        dl.text(kPaneHeader.x + 20, hdrCy, Align::Left, TextStyleId::Title, p.text1, title_);
         if (isCategory(page_))
             note_.format("%d setting%s", settings_, settings_ == 1 ? "" : "s");
         else
             note_.set(pageNote(page_));
-        dl.text(kX + kTitleW - 24, 176, Align::Right, TextStyleId::Body, p.text2, note_.view());
+        dl.text(kPaneHeader.right() - 20, hdrCy, Align::Right, TextStyleId::Caption, p.text2, note_.view());
         float y = kListY;
         int shown = 0;
         for (int i = first_; i < static_cast<int>(rows_.size()); ++i)
@@ -679,8 +707,8 @@ public:
             m.focused = i == focus_;
             m.disabled = ! head && ! available(row);
             m.opens = row.kind == SettingsRow::Kind::Action && ! row.opens.empty();
-            m.labelX = 40;
-            m.valueX = kCellX + 8 - kX; // the editing cell starts 8 lpx before this (x 648)
+            m.labelX = 24;
+            m.valueX = kCellX + 8 - kX; // the editing cell starts 8 lpx before this
             const bool editingHere = editing_ && i == focus_;
             char* buf = text_[static_cast<std::size_t>(shown % kMaxShown)];
             int len = 0;
@@ -700,9 +728,9 @@ public:
                 dl.text(kValueX, y + h / 2, Align::Left, TextStyleId::Body,
                         m.disabled ? p.text3 : (m.focused ? p.text1 : p.text2), value);
             if (! head && experimental(row, editingHere ? editValue_ : currentValue(row)))
-                dl.text(kX + kW - 24, y + h / 2, Align::Right, TextStyleId::Caption, p.warn, "EXPERIMENTAL");
+                dl.text(kX + kW - 16, y + h / 2, Align::Right, TextStyleId::Caption, p.warn, "EXPERIMENTAL");
             if (row.track > 0)
-                dl.fill({kX + 24, y + 12, 4, 20}, theme::trackColour(row.track), 2);
+                dl.fill({kX + 12, y + 12, 4, 20}, theme::trackColour(row.track), 1);
             y += h;
             ++shown;
         }
@@ -710,7 +738,7 @@ public:
         sm.total = static_cast<float>(rows_.size());
         sm.visible = static_cast<float>(shown);
         sm.first = static_cast<float>(first_);
-        Scrollbar::draw(dl, ctx, {1256, 204, 4, kListBottom - 4 - 204}, sm);
+        Scrollbar::draw(dl, ctx, kScrollbarRect, sm);
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -738,12 +766,27 @@ public:
         }
         if (touch::isTouch(e) && e.value == touch::kDown)
         {
+            const float x = touch::x(e), y = touch::y(e);
+            if (drawSidebar_)
+            {
+                if (const int cat = hitCategorySidebar(x, y); cat >= 0)
+                {
+                    if (editing_)
+                        editCancel();
+                    const auto targetId = kCategories[static_cast<std::size_t>(cat)].id;
+                    if (targetId != page_)
+                        host_->open(targetId);
+                    return true;
+                }
+            }
             if (editing_)
             {
-                editTouch(touch::x(e), touch::y(e));
+                editTouch(x, y);
                 return true;
             }
-            const int i = rowAt(touch::y(e));
+            if (! contains(kPaneRect, x, y))
+                return false;
+            const int i = rowAt(y);
             if (i < 0 || ! focusable(i))
                 return false;
             if (i == focus_)
@@ -1111,8 +1154,7 @@ private:
         case Binding::Store::Interface: // the app switches the device (an option not connected falls back to INTERNAL)
             host_->command(
                 {"audio.selectInterface", std::clamp(static_cast<int>(std::lround(v)), 0, interfaceCount() - 1)});
-            rows_ = buildRows(page_, values(), view()); // the interface's rows follow the choice (after this row)
-            numberRows();
+            rebuildRows(); // the interface's rows follow the choice (after this row)
             return;
         case Binding::Store::Pitch:
         {
@@ -1126,7 +1168,15 @@ private:
         case Binding::Store::Param:
             values().set(b.key, b.scope, b.spec->clamp(v));
             if (b.key == "ui.theme")
-                host_->state().dark = v < 0.5f; // UID-051: the palette follows at once
+                host_->state().dark = true; // PR-D2 D-19: TORAIZ PRO STUDIO dark-only canonical theme
+            else if (b.key == "playback.sequenceFollow")
+                host_->state().sequenceFollow = v >= 0.5f;
+            else if (b.key == "system.developerMode")
+            {
+                host_->state().developerMode = v >= 0.5f;
+                devMode_ = host_->state().developerMode;
+                rebuildRows();
+            }
             return;
         case Binding::Store::Choice:
         {
@@ -1150,10 +1200,7 @@ private:
             if (port > 0)
                 values().set("midi.syncPort", 0, static_cast<float>(port));
             if ((was > 1.5f || source > 1.5f) && std::lround(was) != std::lround(source))
-            {
-                rows_ = buildRows(page_, values(), view()); // PRO DJ LINK's / AUDIO IN's rows follow (after this row)
-                numberRows();
-            }
+                rebuildRows(); // PRO DJ LINK's / AUDIO IN's rows follow (after this row)
             return;
         }
         }
@@ -1219,7 +1266,11 @@ private:
         }
         scroll();
     }
-    bool isHeader(int i) const { return rows_[static_cast<std::size_t>(i)].kind == SettingsRow::Kind::Header; }
+    bool isHeader(int i) const
+    {
+        return i >= 0 && i < static_cast<int>(rows_.size()) &&
+               rows_[static_cast<std::size_t>(i)].kind == SettingsRow::Kind::Header;
+    }
     void jumpSection(int detents)
     {
         // The first focusable row of the next (previous) section.
@@ -1268,7 +1319,13 @@ private:
     void scroll()
     {
         if (rows_.empty())
+        {
+            first_ = 0;
             return;
+        }
+        const int last = static_cast<int>(rows_.size()) - 1;
+        focus_ = std::clamp(focus_, 0, last);
+        first_ = std::clamp(first_, 0, last);
         if (focus_ < first_)
             first_ = focus_;
         if (first_ > 0 && first_ == focus_ && isHeader(first_ - 1))
@@ -1373,8 +1430,36 @@ private:
         }
     }
 
+    bool effectiveDevMode() const
+    {
+        if (host_ == nullptr)
+            return false;
+        if (host_->state().developerMode)
+            return true;
+        return values().spec("system.developerMode") != nullptr && values().get("system.developerMode", 0) >= 0.5f;
+    }
+    void rebuildRows()
+    {
+        rows_ = buildRows(page_, host_->values(), view(), devMode_);
+        numberRows();
+        settings_ = 0;
+        if (isCategory(page_))
+            for (const auto& r : rows_)
+                settings_ += r.kind == SettingsRow::Kind::Header ? 0 : 1;
+        if (focus_ < 0 || focus_ >= static_cast<int>(rows_.size()) || ! focusable(focus_))
+            focus_ = std::max(0, next(-1, 1));
+        scroll();
+    }
+    void refreshForDevMode()
+    {
+        devMode_ = effectiveDevMode();
+        rebuildRows();
+    }
+
     ScreenHost* host_;
     std::string page_, title_;
+    bool drawSidebar_ = true;
+    bool devMode_ = false;
     std::vector<SettingsRow> rows_;
     std::vector<int> zebra_; // the zebra index of each row within its section
     std::vector<std::string> syncOptions_; // SYNC SOURCE values, read on entry
@@ -1390,7 +1475,7 @@ private:
 
 std::unique_ptr<Widget> makeSettingsList(const ScreenSpec& s, const BodyArgs& a)
 {
-    return std::make_unique<SettingsBody>(s, a);
+    return std::make_unique<SettingsBody>(s, a, true);
 }
 
 constexpr ScreenSpec page(std::string_view id, std::string_view title, std::string_view tab,
@@ -1403,9 +1488,15 @@ constexpr ScreenSpec page(std::string_view id, std::string_view title, std::stri
                        .contextBar = ContextBarKind::Menu,
                        .rail = {},
                        .bodyComponent = "SettingsList",
-                       .strip = {tab, {}}};
+                       .strip = {tab, {}},
+                       .modal = true};
 }
 } // namespace
+
+std::unique_ptr<Widget> makeSettingsPane(const ScreenSpec& s, const BodyArgs& a, bool drawSidebar)
+{
+    return std::make_unique<SettingsBody>(s, a, drawSidebar);
+}
 
 void forgetUtilityFocus() noexcept
 {
@@ -1415,8 +1506,10 @@ void forgetUtilityFocus() noexcept
 
 std::vector<std::string> rowLabels(std::string_view page, ParamSource& values, const UtilityView* view)
 {
+    const bool devMode =
+        values.spec("system.developerMode") != nullptr && values.get("system.developerMode", 0) >= 0.5f;
     std::vector<std::string> out;
-    for (const auto& r : buildRows(page, values, view))
+    for (const auto& r : buildRows(page, values, view, devMode))
         if (r.kind != SettingsRow::Kind::Header)
             out.push_back(r.label);
     return out;
@@ -1434,7 +1527,8 @@ void registerUtility(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::Menu,
                             .rail = {},
                             .bodyComponent = "SettingsHub",
-                            .strip = {"UTILITY", {}}});
+                            .strip = {"UTILITY", {}},
+                            .modal = true});
     for (const auto& c : utility::kCategories)
         screens.add(utility::page(c.id, c.title, c.title));
     screens.add(utility::page("utility.channelMapIn", "CHANNEL MAPPING (MIDI IN)", "CHANNEL MAPPING", "utility.midi"));

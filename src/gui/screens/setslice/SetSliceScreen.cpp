@@ -37,7 +37,8 @@ namespace
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr RectF kPlot {232, L::editorY, 944, L::editorH};
+constexpr RectF kPlot {WaveformEditor::kEditor.x + 8.0f, WaveformEditor::kEditor.y,
+                       WaveformEditor::kEditor.w - 16.0f, WaveformEditor::kEditor.h};
 constexpr int kMaxSlices = base::kStepsPerPattern; // up to 64 slices (SLC-001)
 constexpr int kPadsPerArea = base::kPads;          // an AREA is the 16 slices the pads play
 constexpr std::int64_t kCoarseDetents = 128;       // PLY-002: a POSITION detent = frames / 128
@@ -75,7 +76,7 @@ class SetSliceBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
     explicit SetSliceBody(const BodyArgs& a) noexcept : host_(a.host) {}
-    RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
+    RectF bounds() const noexcept override { return {192, L::contentTop, 1072, L::contentH}; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
@@ -87,8 +88,9 @@ public:
         }
         const auto m = model();
         WaveformEditor::drawEditor(dl, ctx, WaveformEditor::kEditor, m);
+        WaveformEditor::drawZoomRail(dl, ctx, WaveformEditor::kZoomRail, zoomLevel(),
+                                     static_cast<float>(std::log2(std::clamp(zoomY_, 1.0, 8.0)) / 3.0));
         WaveformEditor::drawOverview(dl, ctx, WaveformEditor::kOverview, m);
-        WaveformEditor::drawZoomGauge(dl, ctx, WaveformEditor::kGaugeX, WaveformEditor::kGaugeY, zoomLevel());
     }
 
     bool dirty(double) const override

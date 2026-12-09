@@ -3,6 +3,7 @@
 #include "gui/theme/Draw.h"
 #include "gui/widgets/ModuleCard.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace gui
@@ -56,34 +57,50 @@ void CcCard::nameOf(int cc, std::string_view& line1, std::string_view& line2) no
     line1 = "Controller";
 }
 
-void CcCard::draw(DrawList& dl, const UiContext& ctx, const CcCardModel& m)
+namespace
+{
+void drawCardRects(DrawList& dl, const UiContext& ctx, const CcCardModel& m, RectF r, RectF t)
 {
     const auto& p = ctx.palette;
-    const auto r = card(m.index);
-    dl.fill(r, p.surface2, tk::radiusM);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    const float cx = r.x + r.w * 0.5f;
+    dl.fill(r, p.surface2, rad);
+    dl.stroke(r, m.locked ? p.mod : p.borderStrong, ctx.style.outlineWidth, rad);
     char text[24];
     std::snprintf(text, sizeof text, "PARAMETER%d", (m.index & 7) + 1);
-    dl.text(r.x + 100, r.y + 20, Align::Centre, TextStyleId::Caption, p.text2, text);
-    dl.fill({r.x + 12, r.y + 40, 176, r.h - 52}, p.surface1, tk::radiusS);
+    dl.text(cx, r.y + 20, Align::Centre, TextStyleId::Caption, p.text2, text);
+    const RectF inner {r.x + 10, r.y + 38, r.w - 20, r.h - 48};
+    dl.fill(inner, p.surface1, rad);
+    dl.stroke(inner, p.border, 1.0f, rad);
     if (m.cc >= 0)
     {
         std::snprintf(text, sizeof text, "CC #%d", m.cc & 127);
-        dl.text(r.x + 100, r.y + 96, Align::Centre, TextStyleId::ValueS, p.text1, text);
+        dl.text(cx, inner.y + 52, Align::Centre, TextStyleId::ValueS, p.text1, text);
     }
-    dl.text(r.x + 100, r.y + 164, Align::Centre, TextStyleId::Title, p.text1, m.name1);
+    const float nameY = inner.y + inner.h * 0.52f;
+    dl.text(cx, nameY, Align::Centre, TextStyleId::Title, p.text1, m.name1);
     if (! m.name2.empty())
-        dl.text(r.x + 100, r.y + 188, Align::Centre, TextStyleId::Title, p.text1, m.name2);
-    if (m.locked)
-        dl.stroke(r, p.mod, 1.5f, tk::radiusM);
+        dl.text(cx, nameY + 24, Align::Centre, TextStyleId::Title, p.text1, m.name2);
     if (m.focused)
     {
-        draw::focusRing(dl, p, r, tk::radiusM);
+        draw::focusRing(dl, p, r, rad);
         ModuleCard::cornerTriangle(dl, r, p.accent);
     }
-    // ACTIVE toggle (controls.md Toggle): surface-2, LED 168 × 4 at y + 8, label centred.
-    const auto t = toggle(m.index);
-    dl.fill(t, p.surface2, tk::radiusS);
-    dl.fill({t.x + 16, t.y + 8, t.w - 32, 4}, m.active ? p.accent : p.borderStrong, 2);
+    // ACTIVE toggle: rigid surface-2, LED bar, outline.
+    dl.fill(t, p.surface2, rad);
+    dl.stroke(t, m.active ? p.accent : p.borderStrong, ctx.style.outlineWidth, rad);
+    dl.fill({t.x + 12, t.y + 8, t.w - 24, 4}, m.active ? p.accent : p.borderStrong, 1);
     dl.text(t.x + t.w / 2, t.y + t.h / 2 + 4, Align::Centre, TextStyleId::Label, p.text1, "ACTIVE");
+}
+} // namespace
+
+void CcCard::draw(DrawList& dl, const UiContext& ctx, const CcCardModel& m)
+{
+    drawCardRects(dl, ctx, m, card(m.index), toggle(m.index));
+}
+
+void CcCard::drawIn(DrawList& dl, const UiContext& ctx, const CcCardModel& m, RectF area)
+{
+    drawCardRects(dl, ctx, m, cardIn(area, m.index), toggleIn(area, m.index));
 }
 } // namespace gui

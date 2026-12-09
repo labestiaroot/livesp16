@@ -31,7 +31,21 @@ public:
         return {20 + 208 * static_cast<float>(i), layout::contentTop, 200, kCardH};
     }
     static constexpr RectF toggle(int i) noexcept { return {20 + 208 * static_cast<float>(i), kToggleY, 200, 88}; }
+    static constexpr RectF cardIn(RectF area, int i) noexcept
+    {
+        constexpr float kGap = 8.0f, kToggleH = 80.0f;
+        const float w = layout::floor4((area.w - 5.0f * kGap) / 6.0f);
+        const float ch = area.h - kToggleH - 16.0f;
+        return {area.x + (w + kGap) * static_cast<float>(i), area.y, w, ch};
+    }
+    static constexpr RectF toggleIn(RectF area, int i) noexcept
+    {
+        constexpr float kGap = 8.0f, kToggleH = 80.0f;
+        const float w = layout::floor4((area.w - 5.0f * kGap) / 6.0f);
+        return {area.x + (w + kGap) * static_cast<float>(i), area.y + area.h - kToggleH, w, kToggleH};
+    }
     static void draw(DrawList&, const UiContext&, const CcCardModel&);
+    static void drawIn(DrawList&, const UiContext&, const CcCardModel&, RectF area);
     // The standard controller names (MIDI 1.0 control change list) split in two lines; empty for unnamed numbers.
     static void nameOf(int cc, std::string_view& line1, std::string_view& line2) noexcept;
 };

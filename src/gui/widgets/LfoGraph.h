@@ -44,7 +44,16 @@ public:
     // The engine's shape at `phase` (turns, any value) for cycle `cycle` of a Random sequence from `seed`.
     static float shapeValue(int shape, double phase, std::uint32_t seed) noexcept;
 
-    RectF bounds() const noexcept override { return kPanel; }
+    RectF bounds() const noexcept override { return panel_; }
+    void setBounds(RectF panel) noexcept
+    {
+        if (panel.x == panel_.x && panel.y == panel_.y && panel.w == panel_.w && panel.h == panel_.h)
+            return;
+        panel_ = panel;
+        plot_ = {panel.x + 24.0f, panel.y + 24.0f, panel.w - 48.0f, panel.h - 64.0f};
+        fresh_ = false;
+        freshLocked_ = false;
+    }
     void build(DrawList&, const UiContext&) const override;
 
     // The graph's API, with the window's cycles and the Random seed added.
@@ -62,8 +71,10 @@ public:
     float yAt(int column) const noexcept { return y_[static_cast<std::size_t>(column)]; }
 
 private:
-    static void sample(const LfoView&, std::array<float, kColumns + 1>& out) noexcept;
+    static void sample(const LfoView&, RectF plot, std::array<float, kColumns + 1>& out) noexcept;
     void column(DrawList&, std::uint32_t colour, const std::array<float, kColumns + 1>& y, bool dashed) const;
+
+    RectF panel_ = kPanel, plot_ = kPlot;
 
     LfoView view_{}, locked_{};
     bool hasLocked_ = false, sync_ = false, fresh_ = false, freshLocked_ = false;

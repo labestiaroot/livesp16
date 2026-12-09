@@ -12,12 +12,12 @@ namespace
 {
 namespace tk = ::gui::tokens;
 using base::capture::LiveState;
-// Vertical positions follow RingView::kRect (the editor's height follows the content box).
+// Vertical positions follow RingView::kRect (PR-D2 D-09/D-15: 296..1212, plot 304..1204 = 900 lpx, NOW at 75%).
 constexpr RectF kR = RingView::kRect;
-constexpr float kPlotX = 336, kPlotW = 840, kNowX = kPlotX + 630, kPitch = 3, kTop = kR.y + 8, kBottom = kR.y + kR.h - 8;
-constexpr float kWaveCy = kR.y + kR.h / 2, kWaveHalf = (kR.h - 80) / 2 * 0.92f; // the mockup's waveform(): h − 80, × 0.92
+constexpr float kPlotX = 304, kPlotW = 900, kNowX = kPlotX + 675, kPitch = 3, kTop = kR.y + 8, kBottom = kR.y + kR.h - 8;
+constexpr float kWaveCy = kR.y + kR.h / 2, kWaveHalf = (kR.h - 80) / 2 * 0.92f;
 constexpr float kRegionY = kR.y + 36, kRegionH = kR.h - 72;
-constexpr float kChipY = kR.y + kR.h - 72; // the countdown / state chip right of NOW
+constexpr float kChipY = kR.y + kR.h - 56; // the countdown / state chip right of NOW
 
 // A dashed rectangle outline (6 on, 4 off) of `w` lpx: DrawList has no dash, so short fills.
 void dashedRect(DrawList& dl, RectF r, float w, std::uint32_t c)
@@ -130,7 +130,9 @@ void RingView::update() noexcept
 void RingView::build(DrawList& dl, const UiContext& ctx) const
 {
     const auto& p = ctx.palette;
-    dl.fill(kRect, p.surface1, tk::radiusM);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(kRect, p.surface1, rad);
+    dl.stroke(kRect, p.borderStrong, ctx.style.outlineWidth, rad);
     if (feed_.ring == nullptr || fpc_ <= 0)
         return;
     const double bar = fpc_ * kColumns / 8.0;
@@ -151,9 +153,9 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
         if (atNow || x + 30 > kPlotX + kPlotW)
             continue;
         std::snprintf(label, sizeof label, "%+d", rel);
-        dl.text(x + 6, 172, Align::Left, TextStyleId::Caption, p.text3, label);
+        dl.text(x + 6, kR.y + 20, Align::Left, TextStyleId::Caption, p.text3, label);
     }
-    dl.text(kNowX + 6, 172, Align::Left, TextStyleId::Caption, p.text1, "NOW");
+    dl.text(kNowX + 6, kR.y + 20, Align::Left, TextStyleId::Caption, p.text1, "NOW");
     // The input up to NOW: text-2 columns, the take's own columns in the track colour while it records.
     draw::hline(dl, kPlotX, kNowX, kWaveCy, p.border);
     const auto nowIndex = static_cast<std::int64_t>(std::floor(static_cast<double>(now_) / fpc_));
@@ -223,7 +225,9 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
     }
     if (chip[0] != 0)
     {
-        dl.fill({kNowX + 12, kChipY, 184, 28}, p.surface3, tk::radiusS);
+        const RectF chipR {kNowX + 12, kChipY, 184, 28};
+        dl.fill(chipR, p.surface3, rad);
+        dl.stroke(chipR, p.rec, ctx.style.outlineWidth, rad);
         dl.text(kNowX + 24, kChipY + 14, Align::Left, TextStyleId::Label, p.rec, chip);
     }
 }
@@ -231,17 +235,20 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
 void TakeStrip::draw(DrawList& dl, const UiContext& ctx, const TakeStripModel& m)
 {
     const auto& p = ctx.palette;
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
     const auto r = kRect;
-    dl.fill(r, p.surface1, tk::radiusS);
-    dl.text(r.x + 16, r.y + 18, Align::Left, TextStyleId::Caption, p.text3, "LAST TAKE");
+    dl.fill(r, p.surface1, rad);
+    dl.stroke(r, p.borderStrong, ctx.style.outlineWidth, rad);
+    dl.text(r.x + 12, r.y + r.h * 0.5f, Align::Left, TextStyleId::Caption, p.text3, "LAST TAKE");
     if (! m.hasTake)
         return;
-    const float x0 = r.x + 24, w = r.w - 48;
+    const float x0 = r.x + 104, w = r.w - 120;
     const float tx = x0 + w * static_cast<float>(std::clamp(m.take0, 0.0, 1.0));
     const float tw = std::max(4.0f, w * static_cast<float>(std::clamp(m.take1, 0.0, 1.0) - std::clamp(m.take0, 0.0, 1.0)));
-    dl.fill({tx, r.y + 28, tw, 28}, theme::withOpacity(m.colour, 0.35f), tk::radiusXs);
+    const float barY = r.y + 8, barH = r.h - 16; // fits cleanly inside 44 lpx OverviewStrip (PR-D2 D-15)
+    dl.fill({tx, barY, tw, barH}, theme::withOpacity(m.colour, 0.35f), rad);
     const float nx = tx + w * static_cast<float>(m.nudge);
-    dl.stroke({nx, r.y + 28, tw, 28}, p.text1, 2, tk::radiusXs);
-    dl.text(tx + tw + 20, r.y + 42, Align::Left, TextStyleId::Caption, p.text2, m.caption);
+    dl.stroke({nx, barY, tw, barH}, p.text1, 2, rad);
+    dl.text(r.right() - 12, r.y + r.h * 0.5f, Align::Right, TextStyleId::Caption, p.text2, m.caption);
 }
 } // namespace gui

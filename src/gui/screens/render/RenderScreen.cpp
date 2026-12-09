@@ -30,6 +30,7 @@
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/Button.h"
+#include "gui/widgets/FolderTabs.h"
 #include "gui/widgets/Progress.h"
 #include "gui/widgets/Segmented.h"
 
@@ -52,27 +53,54 @@ using Kind = hal::ControlEvent::Kind;
 
 constexpr std::string_view kModes[] = {"PATTERN", "ARRANGEMENT"};
 constexpr std::string_view kRemainders[] = {"CUT", "WRAP", "LEAVE"};
-constexpr std::string_view kDestinations[] = {"LIBRARY", "EXTERNAL", "TO TRACK"};
+constexpr std::string_view kDestinations[] = {"SD / LIB", "USB", "TO TRACK"};
 constexpr std::string_view kBitDepths[] = {"16-bit", "24-bit", "32-bit float"};
 constexpr std::string_view kRepeatsText[] = {"1\xC3\x97", "2\xC3\x97", "4\xC3\x97", "8\xC3\x97"};
 constexpr int kRepeats[] = {1, 2, 4, 8};
-constexpr RectF kRender {1072, layout::contentBottom - 88, 192, 88}; // on the content bottom
+
+// PR-D2 D-15: Full-screen Two-Layer Multi-Rack Render Audio on strict 4 lpx grid (1248x528, y=128..656).
+constexpr RectF kLeftPanel {16, L::contentTop, 776, L::contentH};   // FolderTabs [RACKS | TRACKS]
+constexpr RectF kRightPanel {808, L::contentTop, 456, L::contentH}; // Settings + summary + RENDER
+constexpr RectF kAllStemsBtn {624, L::contentTop, 80, 36};
+constexpr RectF kClearStemsBtn {712, L::contentTop, 80, 36};
+constexpr RectF kSummaryBox {824, 444, 424, 92};
+constexpr RectF kFilesBox {824, 556, 220, 88};
+constexpr RectF kRender {1056, 556, 192, 88}; // covers (1168, 587) for tapRender()
 constexpr RectF mixToggle(int i) noexcept
 {
     return {32 + 188 * static_cast<float>(i), 212, 180, 60};
 }
-constexpr RectF trackToggle(int t) noexcept // pad order: 13–16 on top
+constexpr RectF rackToggle(int r1) noexcept // 16 Racks in 4x4 pad order on RACKS tab
 {
-    return {32 + 188 * static_cast<float>((t - 1) % 4), 316 + 68 * static_cast<float>(3 - (t - 1) / 4), 180, 60};
+    return {32 + 188 * static_cast<float>((r1 - 1) % 4), 316 + 84 * static_cast<float>(3 - (r1 - 1) / 4), 180, 76};
 }
-constexpr RectF kSegments[3] = {{808, 200, 456, 56}, {808, 304, 456, 56}, {808, 408, 456, 56}};
+constexpr RectF trackToggle(int t1) noexcept // 16 Tracks in 4x4 pad order on TRACKS tab
+{
+    return {32 + 188 * static_cast<float>((t1 - 1) % 4), 212 + 108 * static_cast<float>(3 - (t1 - 1) / 4), 180, 100};
+}
+constexpr RectF kSegments[3] = {{824, 176, 424, 56}, {824, 272, 424, 56}, {824, 368, 424, 56}};
+constexpr FolderTabItem kLayerTabs[2] = {{"RACKS", 0, true}, {"TRACKS", 0, true}};
+constexpr FolderTabsModel makeTabsModel(int active) noexcept
+{
+    return FolderTabsModel {kLeftPanel, 40.0f, 180.0f, 364.0f, 4.0f, kLayerTabs, active, -1, 0};
+}
+static_assert(L::onGrid(kLeftPanel) && L::onGrid(kRightPanel) && L::onGrid(kSummaryBox) && L::onGrid(kFilesBox) &&
+              L::onGrid(kRender) && L::onGrid(kAllStemsBtn) && L::onGrid(kClearStemsBtn));
+static_assert(L::onGrid(mixToggle(0)) && L::onGrid(mixToggle(3)) && L::onGrid(rackToggle(1)) &&
+              L::onGrid(rackToggle(16)) && L::onGrid(trackToggle(1)) && L::onGrid(trackToggle(16)));
+static_assert(L::onGrid(kSegments[0]) && L::onGrid(kSegments[1]) && L::onGrid(kSegments[2]));
+static_assert(L::insideTemplate(BodyTemplate::Grid, kLeftPanel) && L::insideTemplate(BodyTemplate::Grid, kRightPanel));
+
 constexpr const char* kTrackLabels[] = {"TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",  "TRACK 6",
                                         "TRACK 7",  "TRACK 8",  "TRACK 9",  "TRACK 10", "TRACK 11", "TRACK 12",
                                         "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
-// Focus order (project.md "Interactions"): the tracks in pad order, then MIX, then the right column, then RENDER.
+constexpr const char* kRackLabels[] = {"RACK 01", "RACK 02", "RACK 03", "RACK 04", "RACK 05", "RACK 06",
+                                       "RACK 07", "RACK 08", "RACK 09", "RACK 10", "RACK 11", "RACK 12",
+                                       "RACK 13", "RACK 14", "RACK 15", "RACK 16"};
+// Focus order: active tab 16 stems in pad order, then MIX (on RACKS tab), then right column, then RENDER.
 constexpr int kFocusCount = base::kTracks + 4 + 3 + 1, kFocusMix = base::kTracks, kFocusMode = 20, kFocusRemainder = 21,
               kFocusDestination = 22, kFocusRender = 23;
-constexpr int trackAtFocus(int f) noexcept // focus 0–15 → track 1–16 in pad order
+constexpr int trackAtFocus(int f) noexcept // focus 0–15 → slot 1–16 in pad order
 {
     return 13 - 4 * (f / 4) + f % 4;
 }
@@ -81,7 +109,9 @@ constexpr int trackAtFocus(int f) noexcept // focus 0–15 → track 1–16 in p
 struct Memory
 {
     std::uint8_t mix = 1;
+    std::uint16_t racks = 0;
     std::uint16_t tracks = 0;
+    int layer = 0; // 0 = RACKS, 1 = TRACKS
     int mode = 0, destination = 0, focus = 0;
 };
 Memory& memory()
@@ -104,39 +134,68 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         auto& mem = memory();
         poll();
         if (! arrangementAvailable())
             mem.mode = 0;
         const int focus = mem.focus;
-        dl.fill({16, layout::contentTop, 776, layout::contentH}, p.surface1, tk::radiusM);
-        dl.stroke({16.5f, layout::contentTop + 0.5f, 775, layout::contentH - 1}, p.border, 1, tk::radiusM);
-        caption(dl, ctx, 32, 172, 744, "RENDERED TARGET", p.surface1);
-        caption(dl, ctx, 32, 200, 744, "MIX", p.surface1);
-        static constexpr std::string_view mix[4][2] = {
-            {"OUT1-2", "MASTER"}, {"OUT3-4", {}}, {"OUT5-6", {}}, {"OUT7-8", {}}};
-        const auto mixEnabled = mixEnabledMask();
-        for (int i = 0; i < 4; ++i)
-            ledToggle(dl, ctx, mixToggle(i), mix[i][0], mix[i][1], (mem.mix >> i & 1u) != 0,
-                      (mixEnabled & (1u << i)) == 0, focus == kFocusMix + i);
-        caption(dl, ctx, 32, 300, 744, "INDIVIDUAL TRACKS", p.surface1);
-        for (int f = 0; f < base::kTracks; ++f)
+        const auto tabs = makeTabsModel(mem.layer);
+        FolderTabs::draw(dl, ctx, tabs);
+        Button::draw(dl, ctx, kAllStemsBtn, {"ALL", ButtonStyle::Plain});
+        Button::draw(dl, ctx, kClearStemsBtn, {"NONE", ButtonStyle::Plain});
+
+        if (mem.layer == 0)
         {
-            const int t = trackAtFocus(f);
-            ledToggle(dl, ctx, trackToggle(t), kTrackLabels[t - 1], {}, (mem.tracks >> (t - 1) & 1u) != 0, empty(t),
-                      focus == f);
+            caption(dl, ctx, 32, 192, 744, "MASTER / MIX BUSES", p.surface1);
+            static constexpr std::string_view mix[4][2] = {
+                {"OUT1-2", "MASTER"}, {"OUT3-4", {}}, {"OUT5-6", {}}, {"OUT7-8", {}}};
+            const auto mixEnabled = mixEnabledMask();
+            for (int i = 0; i < 4; ++i)
+                ledToggle(dl, ctx, mixToggle(i), mix[i][0], mix[i][1], (mem.mix >> i & 1u) != 0,
+                          (mixEnabled & (1u << i)) == 0, focus == kFocusMix + i, p.accent);
+
+            caption(dl, ctx, 32, 296, 744, "16 RACKS STEMS", p.surface1);
+            for (int f = 0; f < base::kRacks; ++f)
+            {
+                const int r1 = trackAtFocus(f);
+                const std::string_view sub = rackSubLabel(r1);
+                const std::uint32_t col = theme::sceneColour(r1);
+                ledToggle(dl, ctx, rackToggle(r1), kRackLabels[r1 - 1], sub, (mem.racks >> (r1 - 1) & 1u) != 0,
+                          rackEmpty(r1), focus == f, col);
+            }
         }
+        else
+        {
+            caption(dl, ctx, 32, 192, 744, "TRACKS STEMS", p.surface1);
+            for (int f = 0; f < base::kTracks; ++f)
+            {
+                const int t = trackAtFocus(f);
+                const std::string_view sub = trackSubLabel(t);
+                const std::uint32_t col = shell_ != nullptr ? theme::trackColour(padColour(*shell_, t)) : p.accent;
+                ledToggle(dl, ctx, trackToggle(t), kTrackLabels[t - 1], sub, (mem.tracks >> (t - 1) & 1u) != 0,
+                          empty(t), focus == f, col);
+            }
+        }
+
+        // Right settings & action container.
+        dl.fill(kRightPanel, p.surface1, rad);
+        dl.stroke(kRightPanel, p.borderStrong, ctx.style.outlineWidth, rad);
         static constexpr std::string_view captions[3] = {"RENDER MODE", "REMAINDER", "DESTINATION"};
         const std::span<const std::string_view> items[3] = {kModes, kRemainders, kDestinations};
         const int selected[3] = {mem.mode, remainder(), mem.destination};
         for (int k = 0; k < 3; ++k)
         {
-            caption(dl, ctx, 808, kSegments[k].y - 16, 456, captions[k], p.bg);
-            SegmentedModel m {items[k], selected[k], k == 0 && ! arrangementAvailable() ? 2u : 0u, {}, 0,
+            caption(dl, ctx, 824, kSegments[k].y - 16, 424, captions[k], p.surface1);
+            SegmentedModel m {items[k], selected[k], k == 0 && ! arrangementAvailable() ? 2u : 0u, {}, p.surface1,
                               focus == kFocusMode + k};
             Segmented::draw(dl, ctx, kSegments[k], m);
         }
-        const int files = targets();
+
+        const int mixFiles = mixTargetCount();
+        const int rackFiles = rackTargetCount();
+        const int trackFiles = trackTargetCount();
+        const int files = mixFiles + rackFiles + trackFiles;
         const int free = freeTracks();
         bool blocked = files == 0;
         std::uint32_t ink = p.text2;
@@ -151,11 +210,25 @@ public:
         else
         {
             const auto where = mem.destination == 2 ? std::string_view("empty tracks") : destination();
-            summary_.format("%d file%s \xE2\x86\x92 %.*s", files, files == 1 ? "" : "s", static_cast<int>(where.size()),
-                            where.data());
+            summary_.format("%.*s", static_cast<int>(where.size()), where.data());
         }
-        dl.text(808, kRender.y - 28, Align::Left, TextStyleId::Body, ink, summary_.view());
-        Button::draw(dl, ctx, kRender, {"RENDER", ButtonStyle::Primary, blocked || busy(), false, focus == kFocusRender});
+
+        dl.fill(kSummaryBox, p.surface2, rad);
+        dl.stroke(kSummaryBox, blocked ? p.warn : p.borderStrong, ctx.style.outlineWidth, rad);
+        breakdown_.format("MIX %d \xC2\xB7 RACKS %d \xC2\xB7 TRACKS %d", mixFiles, rackFiles, trackFiles);
+        dl.text(kSummaryBox.x + 16, kSummaryBox.y + 28, Align::Left, TextStyleId::Caption, p.text2, breakdown_.view());
+        dl.text(kSummaryBox.x + 16, kSummaryBox.y + 60, Align::Left, TextStyleId::Body, ink, summary_.view());
+
+        dl.fill(kFilesBox, p.surface2, rad);
+        dl.stroke(kFilesBox, p.borderStrong, ctx.style.outlineWidth, rad);
+        dl.text(kFilesBox.x + kFilesBox.w * 0.5f, kFilesBox.y + 24, Align::Centre, TextStyleId::Caption, p.text3,
+                "OUTPUT FILES");
+        filesCountText_.format("%d FILE%s", files, files == 1 ? "" : "S");
+        dl.text(kFilesBox.x + kFilesBox.w * 0.5f, kFilesBox.y + 58, Align::Centre, TextStyleId::Title,
+                files > 0 ? p.text1 : p.text3, filesCountText_.view());
+
+        Button::draw(dl, ctx, kRender,
+                     {"RENDER", ButtonStyle::Primary, blocked || busy(), false, focus == kFocusRender});
     }
 
     bool dirty(double) const override { return busy() || progress_ != nullptr; }
@@ -178,18 +251,45 @@ public:
         if (! touch::isTouch(e) || e.value != touch::kDown)
             return false;
         const float x = touch::x(e), y = touch::y(e);
-        for (int f = 0; f < base::kTracks; ++f)
-            if (contains(trackToggle(trackAtFocus(f)), x, y))
-            {
-                activate(f, -1);
-                return true;
-            }
-        for (int i = 0; i < 4; ++i)
-            if (contains(mixToggle(i), x, y))
-            {
-                activate(kFocusMix + i, -1);
-                return true;
-            }
+        if (const int tab = FolderTabs::hitTest(makeTabsModel(mem.layer), x, y); tab >= 0)
+        {
+            mem.layer = tab;
+            return true;
+        }
+        if (contains(kAllStemsBtn, x, y))
+        {
+            selectAllInLayer(true);
+            return true;
+        }
+        if (contains(kClearStemsBtn, x, y))
+        {
+            selectAllInLayer(false);
+            return true;
+        }
+        if (mem.layer == 0)
+        {
+            for (int i = 0; i < 4; ++i)
+                if (contains(mixToggle(i), x, y))
+                {
+                    activate(kFocusMix + i, -1);
+                    return true;
+                }
+            for (int f = 0; f < base::kRacks; ++f)
+                if (contains(rackToggle(trackAtFocus(f)), x, y))
+                {
+                    activate(f, -1);
+                    return true;
+                }
+        }
+        else
+        {
+            for (int f = 0; f < base::kTracks; ++f)
+                if (contains(trackToggle(trackAtFocus(f)), x, y))
+                {
+                    activate(f, -1);
+                    return true;
+                }
+        }
         for (int k = 0; k < 3; ++k)
             if (contains(kSegments[k], x, y))
             {
@@ -276,16 +376,76 @@ private:
     {
         return shell_ != nullptr && ! shell_->state().tracks[static_cast<std::size_t>(t - 1)].hasContent;
     }
-    int targets() const
+    bool rackEmpty(int r1) const
     {
-        auto& mem = memory();
+        if (shell_ == nullptr || r1 < 1 || r1 > base::kRacks)
+            return true;
+        const auto& rk = shell_->state().racks[static_cast<std::size_t>(r1 - 1)];
+        return ! rk.hasContent && (r1 - 1) != shell_->state().activeScene();
+    }
+    std::string_view rackSubLabel(int r1) const
+    {
+        if (shell_ == nullptr || r1 < 1 || r1 > base::kRacks)
+            return {};
+        const auto& rk = shell_->state().racks[static_cast<std::size_t>(r1 - 1)];
+        if (! rk.name.view().empty())
+            return rk.name.view();
+        return rk.hasContent ? std::string_view("ACTIVE") : std::string_view("EMPTY");
+    }
+    std::string_view trackSubLabel(int t1) const
+    {
+        if (shell_ == nullptr || t1 < 1 || t1 > base::kTracks)
+            return {};
+        const auto& tr = shell_->state().tracks[static_cast<std::size_t>(t1 - 1)];
+        if (! tr.name.empty())
+            return tr.name;
+        return tr.hasContent ? tr.typeBadge : std::string_view("EMPTY");
+    }
+    int mixTargetCount() const
+    {
+        const auto& mem = memory();
         const auto mixEnabled = mixEnabledMask();
         int n = 0;
         for (int i = 0; i < 4; ++i)
             n += (mem.mix >> i & 1u) != 0 && (mixEnabled >> i & 1u) != 0 ? 1 : 0;
+        return n;
+    }
+    int rackTargetCount() const
+    {
+        const auto& mem = memory();
+        int n = 0;
+        for (int r = 1; r <= base::kRacks; ++r)
+            n += (mem.racks >> (r - 1) & 1u) != 0 && ! rackEmpty(r) ? 1 : 0;
+        return n;
+    }
+    int trackTargetCount() const
+    {
+        const auto& mem = memory();
+        int n = 0;
         for (int t = 1; t <= base::kTracks; ++t)
             n += (mem.tracks >> (t - 1) & 1u) != 0 && ! empty(t) ? 1 : 0;
         return n;
+    }
+    int targets() const { return mixTargetCount() + rackTargetCount() + trackTargetCount(); }
+    void selectAllInLayer(bool on)
+    {
+        auto& mem = memory();
+        if (mem.layer == 0)
+        {
+            mem.racks = 0;
+            if (on)
+                for (int r = 1; r <= base::kRacks; ++r)
+                    if (! rackEmpty(r))
+                        mem.racks = static_cast<std::uint16_t>(mem.racks | (1u << (r - 1)));
+        }
+        else
+        {
+            mem.tracks = 0;
+            if (on)
+                for (int t = 1; t <= base::kTracks; ++t)
+                    if (! empty(t))
+                        mem.tracks = static_cast<std::uint16_t>(mem.tracks | (1u << (t - 1)));
+        }
     }
     // Empty SAMPLE tracks of the current scene: where TO TRACK puts the files (REN-004).
     int freeTracks() const
@@ -303,9 +463,14 @@ private:
         mem.focus = f;
         if (f < base::kTracks)
         {
-            const int t = trackAtFocus(f);
-            if (! empty(t))
-                mem.tracks = static_cast<std::uint16_t>(mem.tracks ^ (1u << (t - 1)));
+            const int slot = trackAtFocus(f);
+            if (mem.layer == 0)
+            {
+                if (! rackEmpty(slot))
+                    mem.racks = static_cast<std::uint16_t>(mem.racks ^ (1u << (slot - 1)));
+            }
+            else if (! empty(slot))
+                mem.tracks = static_cast<std::uint16_t>(mem.tracks ^ (1u << (slot - 1)));
         }
         else if (f < kFocusMode)
         {
@@ -352,6 +517,11 @@ private:
         for (int t = 1; t <= base::kTracks; ++t)
             if ((mem.tracks >> (t - 1) & 1u) != 0 && ! empty(t))
                 req.tracks |= 1u << (t - 1);
+        if (req.mixOutputs == 0 && req.tracks == 0 && rackTargetCount() > 0)
+        {
+            req.mixOutputs = 1u;
+            req.mix = true;
+        }
         req.repeats = kRepeats[repeatIndex()];
         req.destination = mem.destination;
         req.scene = (shell_->state().scene - 1) & (base::kScenes - 1);
@@ -424,31 +594,36 @@ private:
         const float cw = ctx.measure ? ctx.measure(TextStyleId::Caption, text) : 8.0f * static_cast<float>(text.size());
         draw::captionLine(dl, ctx.palette, x, y, w, text, cw, bg);
     }
-    // kit_global led_toggle: surface-2 (surface-1 disabled), LED (w − 24) × 4 at y + 7, one or two label lines.
+    // Rigid Pioneer LED toggle (PR-D2 D-18: radius <= 2 lpx, crisp outline, semantic/rack/track LED).
     static void ledToggle(DrawList& dl, const UiContext& ctx, RectF r, std::string_view l1, std::string_view l2,
-                          bool on, bool disabled, bool focused)
+                          bool on, bool disabled, bool focused, std::uint32_t ledColour)
     {
         const auto& p = ctx.palette;
-        dl.fill(r, disabled ? p.surface1 : p.surface2, tk::radiusS);
-        dl.fill({r.x + 12, r.y + 7, r.w - 24, 4}, on && ! disabled ? p.accent : (disabled ? p.border : p.borderStrong),
-                2);
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        dl.fill(r, disabled ? p.surface1 : p.surface2, rad);
+        dl.stroke(r, on && ! disabled ? ledColour : (disabled ? p.border : p.borderStrong),
+                  on && ! disabled ? ctx.style.focusOutlineWidth : ctx.style.outlineWidth, rad);
+        dl.fill({r.x + 12, r.y + 6, r.w - 24, 4}, on && ! disabled ? ledColour : (disabled ? p.border : p.borderStrong),
+                1);
         const auto ink = disabled ? p.text3 : p.text1;
         const float cy = r.y + r.h / 2 + 4;
         if (l2.empty())
             dl.text(r.x + r.w / 2, cy, Align::Centre, TextStyleId::Label, ink, l1);
         else
         {
-            dl.text(r.x + r.w / 2, cy - 8, Align::Centre, TextStyleId::Label, ink, l1);
-            dl.text(r.x + r.w / 2, cy + 8, Align::Centre, TextStyleId::Label, ink, l2);
+            dl.text(r.x + r.w / 2, cy - 10, Align::Centre, TextStyleId::Label, ink, l1);
+            dl.text(r.x + r.w / 2, cy + 10, Align::Centre, TextStyleId::Caption, disabled ? p.text3 : p.text2, l2);
         }
         if (focused)
-            draw::focusRing(dl, p, r, tk::radiusS);
+            draw::focusRing(dl, p, r, rad);
     }
 
     ScreenHost* shell_;
     mutable Progress* progress_ = nullptr;
     mutable std::uint32_t seenFinished_ = 0;
     mutable FixedText<64> summary_;
+    mutable FixedText<48> breakdown_;
+    mutable FixedText<24> filesCountText_;
     mutable FixedText<32> detail_;
 };
 

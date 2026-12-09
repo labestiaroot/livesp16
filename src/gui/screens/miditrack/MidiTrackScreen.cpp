@@ -144,12 +144,16 @@ private:
     mutable bool bound_ = false, as1Bound_ = false;
 };
 
-// ---- MIDI CC1 / CC2 -------------------------------------------------------------------------------------------------
+// ---- MIDI CC1 / CC2 (PR-D2 D-12/D-13: centered floating modal with 1:1 KnobStrip) ----------------------------------
+constexpr RectF kCcModalArea {104, 188, 1072, 464};
+static_assert(L::onGrid(kCcModalArea) && L::onGrid(CcCard::cardIn(kCcModalArea, 0)) &&
+              L::onGrid(CcCard::cardIn(kCcModalArea, 5)) && L::onGrid(CcCard::toggleIn(kCcModalArea, 0)));
+
 class MidiCcBody final : public Widget, public StripOwner
 {
 public:
     MidiCcBody(const BodyArgs& a, int page) : host_(a.host), page_(page) {}
-    RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
+    RectF bounds() const noexcept override { return kCcModalArea; }
 
     int ccOf(int i) const
     {
@@ -180,7 +184,7 @@ public:
                 m.cc = -1; // Pitch Bend / After Touch: no number
             m.active = activeOf(i);
             m.focused = i == focus_;
-            CcCard::draw(dl, ctx, m);
+            CcCard::drawIn(dl, ctx, m, kCcModalArea);
         }
     }
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -205,12 +209,12 @@ public:
         const float x = touch::x(e), y = touch::y(e);
         for (int i = 0; i < kCards; ++i)
         {
-            if (contains(CcCard::toggle(i), x, y))
+            if (contains(CcCard::toggleIn(kCcModalArea, i), x, y))
             {
                 toggleActive(i);
                 return true;
             }
-            if (contains(CcCard::card(i), x, y))
+            if (contains(CcCard::cardIn(kCcModalArea, i), x, y))
             {
                 if (focus_ == i)
                     ccList(i); // the second tap: CC NUMBER (UID-806)
@@ -289,7 +293,8 @@ void registerMidiTrack(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::TrackContext,
                             .rail = {},
                             .bodyComponent = "CcCards",
-                            .strip = {"CC1", {}}});
+                            .strip = kCc1Strip,
+                            .modal = true});
     screens.add(ScreenSpec {.id = "track.cc2",
                             .title = "MIDI CC2",
                             .parent = "track.menu",
@@ -297,6 +302,7 @@ void registerMidiTrack(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::TrackContext,
                             .rail = {},
                             .bodyComponent = "CcCards",
-                            .strip = {"CC2", {}}});
+                            .strip = kCc2Strip,
+                            .modal = true});
 }
 } // namespace gui::screens
