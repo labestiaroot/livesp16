@@ -4,6 +4,7 @@
 #include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/SurfaceHost.h"
+#include "app/UiSync.h"
 
 #include "edit/CommandBus.h"
 #include "gui/core/Layout.h"
@@ -853,4 +854,115 @@ TEST_CASE("surface in the app: USB STOP safeEject skips system/boot-stick volume
     REQUIRE(plat.fakeStorage().ejectedIds.size() == 1);
     CHECK(plat.fakeStorage().ejectedIds[0] == "media:/media/usb2");
     CHECK(hasRenderedText("the media can be removed, the boot stick stays"));
+}
+
+TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transport only when enabled and no step is held",
+          "[app][prd2][spec-d2-17][wf-d2-10]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&engine](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+    {
+        auto proj = model::newProject();
+        proj->settings.tempo = 240.0f;
+        proj->scenes[0].patterns[0].length = 32; // 2 bars (steps 1..32)
+        bus.replaceProject(std::move(proj));
+    }
+    engine.sync().installProject(bus.project());
+
+    app::GuiHost gui(bus, &engine, "");
+    platform::shared::MemorySurface surface({1280, 768});
+    double now = 1000.0;
+
+    const auto ev = [&](Kind k, Control c, int v = 100) {
+        hal::ControlEvent e;
+        e.kind = k;
+        e.control = c;
+        e.value = static_cast<std::int16_t>(v);
+        e.source = hal::kSourceKeyboard;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto tap = [&](Control c) {
+        ev(Kind::Press, c);
+        ev(Kind::Release, c, 0);
+    };
+    const auto drainAudio = [&](int blocks) {
+        std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        hal::AudioIO io;
+        io.outputs = ptrs;
+        io.frames = engine::kBlockFrames;
+        for (int i = 0; i < blocks; ++i)
+            engine.process(io);
+    };
+    const auto frame = [&] {
+        gui.frame(surface, now);
+        now += 20.0;
+    };
+
+    frame();
+    REQUIRE(gui.shell().state().shownBar == 0);
+    REQUIRE_FALSE(gui.shell().state().sequenceFollow);
+
+    // Start transport and advance into bar 2 (240 BPM = 4 beats/sec -> 900 blocks * 64 frames ~ 5.22 PPQ).
+    tap(Control::Play);
+    drainAudio(900);
+    frame();
+    REQUIRE(engine.feed().playing);
+    REQUIRE(engine.feed().ppq >= 4.0);
+    REQUIRE(engine.feed().ppq < 8.0);
+    REQUIRE_FALSE(gui.shell().state().sequenceFollow);
+    REQUIRE(gui.shell().state().shownBar == 0);
+
+    // Enable playback.sequenceFollow via settings -> shownBar immediately tracks bar 2 (index 1).
+    gui.shell().values().set("playback.sequenceFollow", 0, 1.0f);
+    frame();
+    REQUIRE(gui.shell().state().sequenceFollow);
+    REQUIRE(gui.shell().state().shownBar == 1);
+
+    // Guard: holding a STEP key suppresses auto-follow while P-locking.
+    gui.shell().state().shownBar = 0;
+    ev(Kind::Press, Control::Step1);
+    frame();
+    CHECK(gui.shell().state().shownBar == 0);
+    ev(Kind::Release, Control::Step1, 0);
+    frame();
+    CHECK(gui.shell().state().shownBar == 1);
+
+    // Direct UiSync boundary checks at exact ppq = 5.0 (bar 2) for all guard clauses in UiSync.cpp:228.
+    engine::UiFeed feed {};
+    feed.scene = 0;
+    feed.pattern = 0;
+    feed.playing = true;
+    feed.ppq = 5.0;
+
+    auto& st = gui.shell().state();
+    st.focusedScene = -1;
+    st.stepHeldMask = 0;
+    st.sequenceFollow = false;
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    REQUIRE(st.shownBar == 0);
+
+    st.sequenceFollow = true;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    REQUIRE(st.shownBar == 1);
+
+    feed.playing = false;
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    CHECK(st.shownBar == 0);
+
+    feed.playing = true;
+    feed.ppq = -0.1;
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    CHECK(st.shownBar == 0);
+
+    feed.ppq = 5.0;
+    st.focusedScene = 1; // viewScene != playingScene
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    CHECK(st.shownBar == 0);
 }

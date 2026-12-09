@@ -22,7 +22,13 @@ TEST_CASE("SPEC-D2-26: Steady-state Shell::frame() render loops incur 0 heap all
     {
         auto p = model::newProject();
         p->scenes[0].tracks[0].insertFx[0].type = model::EffectType::StudioEq;
+        p->scenes[0].tracks[0].insertFx[1].type = model::EffectType::Plugin;
+        p->scenes[0].tracks[0].insertFx[1].plugin.id = "org.test.fx";
+        p->scenes[0].tracks[0].insertFx[1].plugin.name = "TestPlug";
         p->scenes[0].bus.deviceChain[0].type = model::EffectType::Chorus;
+        p->scenes[0].bus.deviceChain[1].type = model::EffectType::Plugin;
+        p->scenes[0].bus.deviceChain[1].plugin.id = "org.test.rackfx";
+        p->scenes[0].bus.deviceChain[1].plugin.name = "RackPlug";
         p->sendFx.type = model::EffectType::MultiDelay;
         p->masterFx.type = model::EffectType::MasterLimiter;
         bus.replaceProject(std::move(p));

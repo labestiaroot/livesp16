@@ -185,13 +185,40 @@ TEST_CASE("SPEC-D2-14 & SPEC-D2-15: Modal owner bar shows modalTitle, tap-outsid
     ModalTestRig rig;
     // 1. Popup modal with bindings sets KnobStrip owner bar tab to modalTitle (fix Shell.cpp:275/338), never empty.
     rig.shell->showPopup(std::make_unique<BoundModalPopup>(
-        "AMP ENVELOPE", std::vector<gui::PopupBinding> {{0, "env.attack"}, {1, "env.release"}}));
+        "AMP ENVELOPE", std::vector<gui::PopupBinding> {{0, "playback.pitch"}, {1, "env.attack"}}));
     rig.frame();
     REQUIRE(rig.shell->popupDepth() == 1);
     CHECK_FALSE(rig.shell->stripCollapsed());
     CHECK(rig.shell->strip().model().tab == "AMP ENVELOPE");
     REQUIRE(rig.shell->strip().model().columns[0].spec != nullptr);
-    CHECK(rig.shell->strip().model().columns[0].spec->label == "ATTACK");
+    CHECK(rig.shell->strip().model().columns[0].spec->label == "PITCH");
+    REQUIRE(rig.shell->strip().model().columns[1].spec != nullptr);
+    CHECK(rig.shell->strip().model().columns[1].spec->label == "ATTACK");
+
+    // SHIFT + Knob in bound modal engages Fine Tune (smaller delta than coarse turn without SHIFT).
+    const auto scope = rig.shell->state().trackScope();
+    const float pitchStart = rig.values.get("playback.pitch", scope);
+    CHECK_FALSE(rig.shell->strip().model().columns[0].fine);
+    rig.shell->dispatch({Kind::Turn, hal::Control::Knob1, 1}, rig.now);
+    rig.frame();
+    const float pitchAfterCoarse = rig.values.get("playback.pitch", scope);
+    const float coarseDelta = pitchAfterCoarse - pitchStart;
+    CHECK(coarseDelta == Catch::Approx(1.0f));
+
+    rig.shell->dispatch({Kind::Press, hal::Control::Shift, 100}, rig.now);
+    rig.frame();
+    CHECK(rig.shell->state().shift);
+    CHECK(rig.shell->strip().model().columns[0].fine);
+    rig.shell->dispatch({Kind::Turn, hal::Control::Knob1, 1}, rig.now);
+    rig.frame();
+    const float pitchAfterFine = rig.values.get("playback.pitch", scope);
+    const float fineDelta = pitchAfterFine - pitchAfterCoarse;
+    CHECK(fineDelta == Catch::Approx(0.1f));
+    CHECK(fineDelta < coarseDelta);
+    rig.shell->dispatch({Kind::Release, hal::Control::Shift, 0}, rig.now);
+    rig.frame();
+    CHECK_FALSE(rig.shell->state().shift);
+    CHECK_FALSE(rig.shell->strip().model().columns[0].fine);
 
     // Closing bound popup restores underlying screen's strip cleanly.
     rig.shell->back();
