@@ -1,0 +1,640 @@
+#!/usr/bin/env python3
+"""Forensic unit tests for PR-E1A hybrid CI/CD infrastructure (SPEC-E1A-01..10).
+
+Covers:
+  - scripts/ci-audit.sh hygiene, syntax, CLI validation, --lint, --armel-opt, --rt-audit
+  - 2-tier .clang-tidy YAML configuration hierarchy
+  - CMakePresets.json (headless-tsan, headless-relsan)
+  - CMakeLists.txt APP_TSAN / APP_SANITIZERS FATAL_ERROR configure guards
+  - .github/workflows/ci.yml and release.yml structural, timeout, blocking/diagnostic & env-binding invariants
+  - Clean-room INV-FW-03 hygiene across PR-E1A tooling artifacts
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import platform
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover - fallback when pyyaml is absent
+    yaml = None  # type: ignore[assignment]
+
+
+REPO_ROOT = pathlib.Path(
+    os.environ.get("APP_SOURCE_DIR", pathlib.Path(__file__).resolve().parents[3])
+).resolve()
+CI_AUDIT = REPO_ROOT / "scripts" / "ci-audit.sh"
+CMAKE_PRESETS = REPO_ROOT / "CMakePresets.json"
+CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+RELEASE_YML = REPO_ROOT / ".github" / "workflows" / "release.yml"
+CLANG_TIDY_ROOT = REPO_ROOT / ".clang-tidy"
+CLANG_TIDY_RT_MODULES = ("dsp", "engine", "fx", "midi")
+
+
+def run_cmd(
+    cmd: list[str], cwd: pathlib.Path | None = None, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
+    return subprocess.run(
+        cmd,
+        cwd=str(cwd or REPO_ROOT),
+        env=merged_env,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+
+
+def find_host_cxx() -> str | None:
+    for candidate in ("g++", "clang++", "c++"):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    return None
+
+
+def parse_simple_clang_tidy_yaml(text: str) -> dict[str, object]:
+    """Minimal key parser used only if PyYAML is not installed."""
+    if yaml is not None:
+        loaded = yaml.safe_load(text)
+        assert isinstance(loaded, dict)
+        return loaded
+    result: dict[str, object] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped in ("---", "...") or stripped.startswith("#"):
+            continue
+        if ":" in stripped and not stripped.startswith("-"):
+            key, val = stripped.split(":", 1)
+            val = val.strip().strip("'\"")
+            if val.lower() == "true":
+                result[key.strip()] = True
+            elif val.lower() == "false":
+                result[key.strip()] = False
+            else:
+                result[key.strip()] = val
+    return result
+
+
+class CiAuditScriptTests(unittest.TestCase):
+    def test_script_hygiene_and_bash_syntax(self) -> None:
+        self.assertTrue(CI_AUDIT.is_file(), f"Missing {CI_AUDIT}")
+        raw = CI_AUDIT.read_bytes()
+        self.assertNotIn(b"\r", raw, "scripts/ci-audit.sh must use LF line endings")
+        self.assertTrue(os.access(CI_AUDIT, os.X_OK), "scripts/ci-audit.sh must be executable")
+        text = raw.decode("utf-8")
+        self.assertIn("set -euo pipefail", text)
+
+        # Verify no freesp16/deck:: path or project references in comments/headers.
+        # Note: lines checking compiled ELFs for legacy symbol leakage intentionally match those tokens.
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                self.assertNotIn("freesp16", stripped.lower(), f"Comment line {lineno} mentions freesp16")
+                self.assertNotIn("deck::", stripped, f"Comment line {lineno} mentions deck::")
+
+        if shutil.which("bash"):
+            res = run_cmd(["bash", "-n", str(CI_AUDIT)])
+            self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
+
+    def test_help_exits_zero(self) -> None:
+        res = run_cmd([str(CI_AUDIT), "--help"])
+        self.assertEqual(
+            res.returncode,
+            0,
+            f"ci-audit.sh --help must exit 0 (got {res.returncode}): {res.stdout}{res.stderr}",
+        )
+        self.assertIn("Usage:", res.stdout + res.stderr)
+
+    def test_cli_rejects_unknown_flags_and_bad_arity(self) -> None:
+        for argv in (
+            [],
+            ["--unknown-flag"],
+            ["--lint", "extra"],
+            ["--armel-opt"],
+            ["--armel-opt", "/nonexistent/build_dir"],
+            ["--rt-audit"],
+            ["--rt-audit", "/nonexistent/build_dir"],
+            ["--clang-tidy", "/nonexistent/build_dir", "--invalid-subflag"],
+            ["--all", "/nonexistent/build_dir", "--invalid-subflag"],
+        ):
+            res = run_cmd([str(CI_AUDIT), *argv])
+            self.assertNotEqual(res.returncode, 0, f"Expected failure for args {argv}")
+
+    def test_lint_passes_on_repo(self) -> None:
+        res = run_cmd([str(CI_AUDIT), "--lint"])
+        self.assertEqual(res.returncode, 0, f"--lint failed:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("ci-audit: --lint PASS", res.stdout)
+
+    def test_armel_opt_positive_and_negative_fixtures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = pathlib.Path(tmp)
+            db = bdir / "compile_commands.json"
+
+            # Missing compile_commands.json -> non-zero
+            missing = run_cmd([str(CI_AUDIT), "--armel-opt", str(bdir)])
+            self.assertNotEqual(missing.returncode, 0)
+
+            # Empty src/ entries (only tests/ and third_party/) -> non-zero
+            db.write_text(
+                json.dumps(
+                    [
+                        {
+                            "directory": str(bdir),
+                            "command": "g++ -O0 -c tests/foo.cpp -o foo.o",
+                            "file": str(REPO_ROOT / "tests" / "foo.cpp"),
+                        },
+                        {
+                            "directory": str(bdir),
+                            "command": "cc -O0 -c third_party/zlib/z.c -o z.o",
+                            "file": str(REPO_ROOT / "third_party" / "zlib" / "z.c"),
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            empty_src = run_cmd([str(CI_AUDIT), "--armel-opt", str(bdir)])
+            self.assertNotEqual(empty_src.returncode, 0, "Empty src/ entries must fail --armel-opt")
+
+            # Valid -O2 and -O3 on src/, even when tests/ has -O0 -> exit 0
+            db.write_text(
+                json.dumps(
+                    [
+                        {
+                            "directory": str(bdir),
+                            "command": "arm-linux-gnueabi-g++ -O2 -Wall -c src/dsp/Filters.cpp -o Filters.cpp.o",
+                            "file": str(REPO_ROOT / "src" / "dsp" / "Filters.cpp"),
+                        },
+                        {
+                            "directory": str(bdir),
+                            "arguments": [
+                                "arm-linux-gnueabi-g++",
+                                "-O2",
+                                "-O3",
+                                "-c",
+                                str(REPO_ROOT / "src" / "engine" / "Engine.cpp"),
+                            ],
+                            "file": str(REPO_ROOT / "src" / "engine" / "Engine.cpp"),
+                        },
+                        {
+                            "directory": str(bdir),
+                            "command": "arm-linux-gnueabi-g++ -O0 -c tests/unit/test_foo.cpp -o test_foo.o",
+                            "file": str(REPO_ROOT / "tests" / "unit" / "test_foo.cpp"),
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            ok = run_cmd([str(CI_AUDIT), "--armel-opt", str(bdir)])
+            self.assertEqual(ok.returncode, 0, f"Expected --armel-opt PASS:\n{ok.stdout}\n{ok.stderr}")
+            self.assertIn("H-4 PASS", ok.stdout)
+
+            # Negative cases: -O0, -O1, -Os, -O2 overridden by -O0, missing -O*
+            for bad_flags in ("-O0", "-O1", "-Os", "-O2 -O0", "-Wall"):
+                db.write_text(
+                    json.dumps(
+                        [
+                            {
+                                "directory": str(bdir),
+                                "command": f"arm-linux-gnueabi-g++ {bad_flags} -c src/dsp/Filters.cpp -o Filters.cpp.o",
+                                "file": str(REPO_ROOT / "src" / "dsp" / "Filters.cpp"),
+                            }
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                bad = run_cmd([str(CI_AUDIT), "--armel-opt", str(bdir)])
+                self.assertNotEqual(bad.returncode, 0, f"Expected --armel-opt FAIL for flags '{bad_flags}'")
+
+    def test_rt_audit_refuses_asan_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = pathlib.Path(tmp)
+            (bdir / "CMakeCache.txt").write_text("APP_SANITIZERS:BOOL=ON\n", encoding="utf-8")
+            (bdir / "src").mkdir()
+            res = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("ASan-instrumented", res.stderr)
+
+    def test_rt_audit_synthetic_elf_pass_and_leak_detection(self) -> None:
+        cxx = find_host_cxx()
+        ar = shutil.which("ar")
+        if not (cxx and ar and shutil.which("nm") and shutil.which("readelf") and shutil.which("objdump")):
+            self.skipTest("host C++ compiler / binutils not available in PATH")
+
+        def compile_obj(src_code: str, cpp_path: pathlib.Path, obj_path: pathlib.Path) -> None:
+            cpp_path.parent.mkdir(parents=True, exist_ok=True)
+            obj_path.parent.mkdir(parents=True, exist_ok=True)
+            cpp_path.write_text(src_code, encoding="utf-8")
+            res = run_cmd([cxx, "-O2", "-c", str(cpp_path), "-o", str(obj_path)])
+            self.assertEqual(res.returncode, 0, f"compile failed for {cpp_path}: {res.stderr}")
+
+        def make_archive(objs: list[pathlib.Path], archive: pathlib.Path) -> None:
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            if archive.exists():
+                archive.unlink()
+            res = run_cmd([ar, "rcs", str(archive), *[str(o) for o in objs]])
+            self.assertEqual(res.returncode, 0, f"ar failed for {archive}: {res.stderr}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            src_tmp = root / "inputs"
+            bdir = root / "build"
+            bdir.mkdir(parents=True, exist_ok=True)
+            src_build = bdir / "src"
+            (bdir / "CMakeCache.txt").write_text(
+                "APP_PLATFORM:STRING=linux\nCMAKE_BUILD_TYPE:STRING=Release\nAPP_SANITIZERS:BOOL=OFF\n",
+                encoding="utf-8",
+            )
+
+            # Build clean pure DSP kernels + 5 UI-isolated RT libs + plugin + base + main exe
+            dsp_objs = []
+            for name, fn_name in (
+                ("Filters.cpp", "process"),
+                ("Oscillator.cpp", "render"),
+                ("Ramps.cpp", "step"),
+                ("StretchKernels.cpp", "apply"),
+            ):
+                obj = src_build / "dsp" / (name + ".o")
+                compile_obj(
+                    f"namespace dsp {{ struct K_{fn_name} {{ __attribute__((noinline)) float {fn_name}(float x); }}; "
+                    f"float K_{fn_name}::{fn_name}(float x) {{ return x * 0.5f; }} }}\n"
+                    f"float call_{fn_name}(float x) {{ dsp::K_{fn_name} k; return k.{fn_name}(x); }}\n",
+                    src_tmp / name,
+                    obj,
+                )
+                dsp_objs.append(obj)
+            make_archive(dsp_objs, src_build / "dsp" / "libapp_dsp.a")
+
+            fx_obj = src_build / "fx" / "FxProcessor.cpp.o"
+            compile_obj(
+                "namespace fx { struct FxProcessor { __attribute__((noinline)) float process(float x); }; "
+                "float FxProcessor::process(float x) { return x + 1.0f; } }\n"
+                "float call_fx(float x) { fx::FxProcessor p; return p.process(x); }\n",
+                src_tmp / "FxProcessor.cpp",
+                fx_obj,
+            )
+            make_archive([fx_obj], src_build / "fx" / "libapp_fx.a")
+
+            eng_obj = src_build / "engine" / "Engine.cpp.o"
+            compile_obj(
+                "namespace engine { struct Engine { __attribute__((noinline)) float processBlock(float x); }; "
+                "float Engine::processBlock(float x) { return x * 2.0f; } }\n"
+                "float call_eng(float x) { engine::Engine e; return e.processBlock(x); }\n",
+                src_tmp / "Engine.cpp",
+                eng_obj,
+            )
+            make_archive([eng_obj], src_build / "engine" / "libapp_engine.a")
+
+            plug_obj = src_build / "plugin" / "PluginEffect.cpp.o"
+            compile_obj(
+                "namespace plugin { struct PluginEffect { __attribute__((noinline)) float process(float x); }; "
+                "float PluginEffect::process(float x) { return x; } }\n"
+                "float call_plug(float x) { plugin::PluginEffect p; return p.process(x); }\n",
+                src_tmp / "PluginEffect.cpp",
+                plug_obj,
+            )
+            make_archive([plug_obj], src_build / "plugin" / "libapp_plugin.a")
+
+            midi_obj = src_build / "midi" / "Midi.cpp.o"
+            compile_obj("namespace midi { int poll() { return 0; } }\n", src_tmp / "Midi.cpp", midi_obj)
+            make_archive([midi_obj], src_build / "midi" / "libapp_midi.a")
+
+            sync_obj = src_build / "sync" / "Sync.cpp.o"
+            compile_obj("namespace sync { int tick() { return 1; } }\n", src_tmp / "Sync.cpp", sync_obj)
+            make_archive([sync_obj], src_build / "sync" / "libapp_sync.a")
+
+            base_obj = src_build / "base" / "Base.cpp.o"
+            compile_obj("namespace base { int ok() { return 1; } }\n", src_tmp / "Base.cpp", base_obj)
+            make_archive([base_obj], src_build / "base" / "libapp_base.a")
+
+            app_cpp = src_tmp / "main.cpp"
+            app_cpp.write_text(
+                "float call_process(float); float call_render(float); float call_step(float); "
+                "float call_apply(float); float call_fx(float); float call_eng(float); float call_plug(float);\n"
+                "int main() { return (int)(call_process(1) + call_render(1) + call_step(1) + "
+                "call_apply(1) + call_fx(1) + call_eng(1) + call_plug(1)); }\n",
+                encoding="utf-8",
+            )
+            exe = src_build / "app" / "livesp16"
+            exe.parent.mkdir(parents=True, exist_ok=True)
+            link = run_cmd(
+                [
+                    cxx,
+                    "-O2",
+                    str(app_cpp),
+                    str(src_build / "dsp" / "libapp_dsp.a"),
+                    str(src_build / "fx" / "libapp_fx.a"),
+                    str(src_build / "engine" / "libapp_engine.a"),
+                    str(src_build / "plugin" / "libapp_plugin.a"),
+                    str(src_build / "midi" / "libapp_midi.a"),
+                    str(src_build / "sync" / "libapp_sync.a"),
+                    str(src_build / "base" / "libapp_base.a"),
+                    "-o",
+                    str(exe),
+                ]
+            )
+            self.assertEqual(link.returncode, 0, f"link failed: {link.stderr}")
+
+            # 1. Clean synthetic build must PASS --rt-audit
+            clean_res = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertEqual(clean_res.returncode, 0, f"Clean synthetic --rt-audit failed:\n{clean_res.stdout}\n{clean_res.stderr}")
+            self.assertIn("0 violations", clean_res.stdout)
+
+            # 2. Inject gui:: leak into libapp_midi.a -> must FAIL
+            bad_midi_obj = src_build / "midi" / "Midi.cpp.o"
+            compile_obj(
+                "namespace gui { void badDraw() {} }\nnamespace midi { void leak() { gui::badDraw(); } }\n",
+                src_tmp / "MidiBad.cpp",
+                bad_midi_obj,
+            )
+            make_archive([bad_midi_obj], src_build / "midi" / "libapp_midi.a")
+            leak_gui = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertNotEqual(leak_gui.returncode, 0, "gui:: symbol inside libapp_midi.a must fail --rt-audit")
+            self.assertIn("UI-ISOLATION", leak_gui.stderr)
+
+            # Restore clean midi archive
+            compile_obj("namespace midi { int poll() { return 0; } }\n", src_tmp / "Midi.cpp", bad_midi_obj)
+            make_archive([bad_midi_obj], src_build / "midi" / "libapp_midi.a")
+
+            # 3. Inject legacy freesp16 symbol into libapp_base.a -> must FAIL
+            compile_obj(
+                "namespace freesp16 { int oldFn() { return 42; } }\n",
+                src_tmp / "BaseBad.cpp",
+                base_obj,
+            )
+            make_archive([base_obj], src_build / "base" / "libapp_base.a")
+            leak_legacy = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertNotEqual(leak_legacy.returncode, 0, "freesp16 symbol in libapp_base.a must fail --rt-audit")
+            self.assertIn("LEGACY-SYMBOL", leak_legacy.stderr)
+
+            # Restore clean base archive
+            compile_obj("namespace base { int ok() { return 1; } }\n", src_tmp / "Base.cpp", base_obj)
+            make_archive([base_obj], src_build / "base" / "libapp_base.a")
+
+            # 4. Inject malloc() into RT hot path dsp::K_process::process -> must FAIL
+            compile_obj(
+                "#include <cstdlib>\n"
+                "extern void sink_ptr(void*);\n"
+                "namespace dsp { struct K_process { __attribute__((noinline)) float process(float x); }; "
+                "float K_process::process(float x) { void* p = std::malloc(16); sink_ptr(p); return x; } }\n"
+                "float call_process(float x) { dsp::K_process k; return k.process(x); }\n",
+                src_tmp / "FiltersBad.cpp",
+                src_build / "dsp" / "Filters.cpp.o",
+            )
+            leak_malloc = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertNotEqual(leak_malloc.returncode, 0, "malloc inside dsp::process must fail --rt-audit")
+
+
+class ClangTidyConfigTests(unittest.TestCase):
+    def test_root_and_rt_tier_clang_tidy_configs(self) -> None:
+        self.assertTrue(CLANG_TIDY_ROOT.is_file(), f"Missing {CLANG_TIDY_ROOT}")
+        root_text = CLANG_TIDY_ROOT.read_text(encoding="utf-8")
+        self.assertNotIn("freesp16", root_text.lower())
+        self.assertNotIn("deck::", root_text)
+
+        root_cfg = parse_simple_clang_tidy_yaml(root_text)
+        self.assertEqual(root_cfg.get("WarningsAsErrors"), "*")
+        self.assertEqual(root_cfg.get("FormatStyle"), "none")
+
+        header_regex = str(root_cfg.get("HeaderFilterRegex", ""))
+        self.assertTrue(header_regex, "HeaderFilterRegex must be set in root .clang-tidy")
+        compiled = re.compile(header_regex)
+        for mod in (
+            "base", "hal", "core", "dsp", "fx", "engine", "model", "params",
+            "edit", "presets", "midi", "sync", "audio", "plugin", "domain",
+            "services", "surface", "viewmodel", "gui", "platform", "app",
+        ):
+            self.assertRegex(f"src/{mod}/Foo.h", compiled, f"HeaderFilterRegex must match src/{mod}/")
+        self.assertIsNone(compiled.search("third_party/clap/include/clap/clap.h"))
+
+        for mod in CLANG_TIDY_RT_MODULES:
+            tier2 = REPO_ROOT / "src" / mod / ".clang-tidy"
+            self.assertTrue(tier2.is_file(), f"Missing {tier2}")
+            t_text = tier2.read_text(encoding="utf-8")
+            self.assertNotIn("freesp16", t_text.lower())
+            self.assertNotIn("deck::", t_text)
+            t_cfg = parse_simple_clang_tidy_yaml(t_text)
+            self.assertIs(t_cfg.get("InheritParentConfig"), True, f"{tier2} must set InheritParentConfig: true")
+            checks = str(t_cfg.get("Checks", ""))
+            self.assertIn("bugprone-narrowing-conversions", checks)
+            self.assertIn("clang-analyzer-security.FloatLoopCounter", checks)
+
+
+class CMakePresetsAndGuardsTests(unittest.TestCase):
+    def test_cmake_presets_tsan_and_relsan(self) -> None:
+        self.assertTrue(CMAKE_PRESETS.is_file(), f"Missing {CMAKE_PRESETS}")
+        data = json.loads(CMAKE_PRESETS.read_text(encoding="utf-8"))
+
+        cfg_map = {p["name"]: p for p in data.get("configurePresets", [])}
+        bld_map = {p["name"]: p for p in data.get("buildPresets", [])}
+        tst_map = {p["name"]: p for p in data.get("testPresets", [])}
+
+        for preset_name in ("headless-tsan", "headless-relsan"):
+            self.assertIn(preset_name, cfg_map, f"Missing configurePreset {preset_name}")
+            self.assertIn(preset_name, bld_map, f"Missing buildPreset {preset_name}")
+            self.assertIn(preset_name, tst_map, f"Missing testPreset {preset_name}")
+            self.assertEqual(bld_map[preset_name].get("configurePreset"), preset_name)
+            self.assertEqual(tst_map[preset_name].get("configurePreset"), preset_name)
+
+        tsan_vars = cfg_map["headless-tsan"].get("cacheVariables", {})
+        self.assertEqual(tsan_vars.get("APP_PLATFORM"), "headless")
+        self.assertEqual(tsan_vars.get("CMAKE_BUILD_TYPE"), "RelWithDebInfo")
+        self.assertEqual(tsan_vars.get("APP_TSAN"), "ON")
+        self.assertEqual(tsan_vars.get("APP_SANITIZERS"), "OFF")
+        self.assertEqual(tsan_vars.get("APP_RT_CHECKS"), "OFF")
+
+        relsan_vars = cfg_map["headless-relsan"].get("cacheVariables", {})
+        self.assertEqual(relsan_vars.get("APP_PLATFORM"), "headless")
+        self.assertEqual(relsan_vars.get("CMAKE_BUILD_TYPE"), "RelWithDebInfo")
+        self.assertEqual(relsan_vars.get("APP_TSAN"), "OFF")
+        self.assertEqual(relsan_vars.get("APP_SANITIZERS"), "ON")
+        self.assertEqual(relsan_vars.get("APP_RT_CHECKS"), "ON")
+
+    def test_cmake_tsan_and_sanitizer_fatal_error_guards(self) -> None:
+        if platform.system() != "Linux":
+            self.skipTest("CMake Linux host guards run on Linux/WSL2")
+        cmake_bin = shutil.which("cmake")
+        ninja_bin = shutil.which("ninja")
+        cxx_bin = find_host_cxx()
+        if not (cmake_bin and ninja_bin and cxx_bin):
+            self.skipTest("cmake / ninja / host C++ compiler required for configure guard test")
+
+        cases = [
+            (
+                "tsan_with_sanitizers",
+                ["-DAPP_PLATFORM=headless", "-DAPP_TSAN=ON", "-DAPP_SANITIZERS=ON"],
+                "mutually exclusive",
+            ),
+            (
+                "tsan_with_rt_checks",
+                ["-DAPP_PLATFORM=headless", "-DAPP_TSAN=ON", "-DAPP_RT_CHECKS=ON"],
+                "mutually exclusive",
+            ),
+            (
+                "tsan_on_imx6",
+                ["-DAPP_PLATFORM=imx6", "-DAPP_TSAN=ON"],
+                "imx6",
+            ),
+            (
+                "sanitizers_on_imx6",
+                ["-DAPP_PLATFORM=imx6", "-DAPP_SANITIZERS=ON"],
+                "imx6",
+            ),
+        ]
+
+        for label, flags, expected_substr in cases:
+            with self.subTest(guard=label), tempfile.TemporaryDirectory() as tmp:
+                res = run_cmd(
+                    [cmake_bin, "-S", str(REPO_ROOT), "-B", tmp, "-G", "Ninja", *flags]
+                )
+                self.assertNotEqual(
+                    res.returncode,
+                    0,
+                    f"Guard {label} unexpectedly configured successfully!",
+                )
+                combined = res.stdout + "\n" + res.stderr
+                self.assertIn(expected_substr, combined, f"Guard {label} missing '{expected_substr}'")
+
+
+class WorkflowInvariantsTests(unittest.TestCase):
+    def _load_yaml(self, path: pathlib.Path) -> dict:
+        self.assertTrue(path.is_file(), f"Missing workflow {path}")
+        if yaml is None:
+            self.skipTest("PyYAML (python3-yaml) required for workflow YAML AST parsing")
+        parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertIsInstance(parsed, dict)
+        return parsed
+
+    def test_all_jobs_have_bounded_timeout_minutes(self) -> None:
+        for wf_path in (CI_YML, RELEASE_YML):
+            wf = self._load_yaml(wf_path)
+            jobs = wf.get("jobs", {})
+            self.assertTrue(jobs, f"{wf_path.name} has no jobs")
+            for job_id, job in jobs.items():
+                timeout = job.get("timeout-minutes")
+                self.assertIsInstance(
+                    timeout,
+                    int,
+                    f"{wf_path.name} job '{job_id}' missing integer timeout-minutes",
+                )
+                self.assertFalse(isinstance(timeout, bool), f"{wf_path.name} job '{job_id}' bool timeout")
+                self.assertGreater(timeout, 0, f"{wf_path.name} job '{job_id}' timeout <= 0")
+                self.assertLessEqual(timeout, 120, f"{wf_path.name} job '{job_id}' timeout > 120")
+
+    def test_ci_blocking_gates_and_diagnostic_isolation(self) -> None:
+        ci = self._load_yaml(CI_YML)
+        jobs = ci["jobs"]
+
+        blocking_jobs = ("lint", "build", "bench", "sdk", "armel", "publish-nightly")
+        for job_id in blocking_jobs:
+            self.assertIn(job_id, jobs, f"Missing blocking job '{job_id}' in ci.yml")
+            self.assertIsNot(
+                jobs[job_id].get("continue-on-error", False),
+                True,
+                f"Blocking job '{job_id}' must not set continue-on-error: true",
+            )
+            for step in jobs[job_id].get("steps", []):
+                step_name = step.get("name", "")
+                if job_id == "armel" and "Diagnostic ELF RT audit" in step_name:
+                    self.assertIs(step.get("continue-on-error"), True)
+                else:
+                    self.assertIsNot(
+                        step.get("continue-on-error", False),
+                        True,
+                        f"Blocking job '{job_id}' step '{step_name}' must not set continue-on-error: true",
+                    )
+
+        build_presets = jobs["build"]["strategy"]["matrix"]["preset"]
+        self.assertEqual(build_presets, ["linux-gcc", "linux-clang", "headless"])
+        ubsan_steps = [
+            s for s in jobs["build"]["steps"]
+            if "halt_on_error=1" in str(s.get("env", {}).get("UBSAN_OPTIONS", ""))
+        ]
+        self.assertGreaterEqual(len(ubsan_steps), 2, "build job must set UBSAN_OPTIONS with halt_on_error=1")
+
+        self.assertEqual(
+            jobs["publish-nightly"].get("needs"),
+            ["lint", "build", "bench", "sdk", "armel"],
+        )
+
+        diag_jobs = {
+            "tsan": "diag-tsan",
+            "rt-audit": "diag-rt-audit",
+            "clang-tidy": "diag-clang-tidy",
+            "relsan": "diag-relsan",
+        }
+        for job_id, artifact_name in diag_jobs.items():
+            self.assertIn(job_id, jobs, f"Missing diagnostic job '{job_id}' in ci.yml")
+            self.assertNotIn(job_id, jobs["publish-nightly"]["needs"])
+            job = jobs[job_id]
+            self.assertIs(job.get("continue-on-error"), True, f"Diagnostic job '{job_id}' must set continue-on-error: true")
+            uploads = [
+                s for s in job.get("steps", [])
+                if s.get("with", {}).get("name") == artifact_name
+            ]
+            self.assertEqual(len(uploads), 1, f"Diagnostic job '{job_id}' must upload '{artifact_name}'")
+            self.assertEqual(uploads[0].get("if"), "always()")
+
+        # armel diagnostic step also uploads diag-rt-audit-armel
+        armel_uploads = [
+            s for s in jobs["armel"]["steps"]
+            if s.get("with", {}).get("name") == "diag-rt-audit-armel"
+        ]
+        self.assertEqual(len(armel_uploads), 1)
+        self.assertEqual(armel_uploads[0].get("if"), "always()")
+
+    def test_release_workflow_binds_version_via_env(self) -> None:
+        rel = self._load_yaml(RELEASE_YML)
+        jobs = rel["jobs"]
+        for expected_job in ("verify", "build-armel", "build-linux", "publish"):
+            self.assertIn(expected_job, jobs)
+
+        raw_expr_re = re.compile(r"\$\{\{\s*(?:steps\.meta\.outputs\.|needs\.verify\.outputs\.|inputs\.)")
+        for job_id, job in jobs.items():
+            for step in job.get("steps", []):
+                run_body = step.get("run", "")
+                if run_body:
+                    self.assertIsNone(
+                        raw_expr_re.search(run_body),
+                        f"release.yml {job_id}/{step.get('name', '')} must bind outputs/inputs via env:, not raw ${{ ... }} in run:",
+                    )
+
+        verify_steps = jobs["verify"]["steps"]
+        check_step = next(s for s in verify_steps if "check-release.py --verify" in s.get("run", ""))
+        self.assertEqual(
+            check_step.get("env", {}).get("VERSION"),
+            "${{ steps.meta.outputs.version }}",
+        )
+
+
+class CleanRoomHygieneTests(unittest.TestCase):
+    def test_inv_fw_03_no_private_ips_or_host_paths_in_e1a_files(self) -> None:
+        targets = [
+            CI_AUDIT,
+            CMAKE_PRESETS,
+            CLANG_TIDY_ROOT,
+            CI_YML,
+            RELEASE_YML,
+            *(REPO_ROOT / "src" / m / ".clang-tidy" for m in CLANG_TIDY_RT_MODULES),
+        ]
+        private_ip_re = re.compile(r"\b(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
+        host_path_re = re.compile(r"(?:(?:^|[\s\"'(=])[A-Za-z]:\\(?![sdwSW]\b)|/home/[A-Za-z0-9_.-]+/)")
+        for path in targets:
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(private_ip_re.search(text), f"INV-FW-03 private IP leak in {path}")
+            self.assertIsNone(host_path_re.search(text), f"INV-FW-03 host path leak in {path}")
+
+
+if __name__ == "__main__":
+    unittest.main()
