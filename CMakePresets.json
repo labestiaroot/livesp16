@@ -58,6 +58,30 @@
       }
     },
     {
+      "name": "headless-tsan",
+      "inherits": "base",
+      "displayName": "Headless (tests/CI), GCC, RelWithDebInfo + ThreadSanitizer",
+      "cacheVariables": {
+        "APP_PLATFORM": "headless",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "APP_TSAN": "ON",
+        "APP_SANITIZERS": "OFF",
+        "APP_RT_CHECKS": "OFF"
+      }
+    },
+    {
+      "name": "headless-relsan",
+      "inherits": "base",
+      "displayName": "Headless (tests/CI), GCC, RelWithDebInfo + ASan/UBSan + real-time allocation hook",
+      "cacheVariables": {
+        "APP_PLATFORM": "headless",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "APP_TSAN": "OFF",
+        "APP_SANITIZERS": "ON",
+        "APP_RT_CHECKS": "ON"
+      }
+    },
+    {
       "name": "unit-armel",
       "inherits": "base",
       "displayName": "The SP-16 (armel, glibc 2.13): run inside the toolchain container",
@@ -98,6 +122,14 @@
       "configurePreset": "headless"
     },
     {
+      "name": "headless-tsan",
+      "configurePreset": "headless-tsan"
+    },
+    {
+      "name": "headless-relsan",
+      "configurePreset": "headless-relsan"
+    },
+    {
       "name": "unit-armel",
       "configurePreset": "unit-armel"
     },
@@ -124,6 +156,20 @@
     {
       "name": "headless",
       "configurePreset": "headless",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "headless-tsan",
+      "configurePreset": "headless-tsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "headless-relsan",
+      "configurePreset": "headless-relsan",
       "output": {
         "outputOnFailure": true
       }

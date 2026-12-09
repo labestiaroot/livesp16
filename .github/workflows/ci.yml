@@ -34,20 +34,18 @@ concurrency:
 jobs:
   lint:
     name: layers and lint
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Layer rules (tools/lint/check-deps.py)
-        run: python3 tools/lint/check-deps.py
-      - name: OS headers, OS macros, literal counts (tools/lint/lint-specifics.py)
-        run: python3 tools/lint/lint-specifics.py
-      - name: Real-time lint (tools/lint/rt-lint.py)
-        run: python3 tools/lint/rt-lint.py
-      - name: Release helper self-tests (tools/release/test_release_tools.py)
-        run: python3 tools/release/test_release_tools.py
+      - name: Static lints and release tool self-tests (scripts/ci-audit.sh --lint)
+        run: |
+          ./scripts/ci-audit.sh --lint
+          python3 tools/release/test_release_tools.py
 
   build:
     name: ${{ matrix.preset }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -67,34 +65,39 @@ jobs:
       - name: Configure
         env:
           CCACHE_COMPILERCHECK: content
+          PRESET: ${{ matrix.preset }}
         run: |
           extra=""
-          if [ "${{ matrix.preset }}" = "linux-gcc" ] || [ "${{ matrix.preset }}" = "headless" ]; then
+          if [ "$PRESET" = "linux-gcc" ] || [ "$PRESET" = "headless" ]; then
             extra="-DAPP_SANITIZERS=ON"
           fi
-          cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $extra
-          if [ "${{ matrix.preset }}" = "linux-gcc" ] || [ "${{ matrix.preset }}" = "headless" ]; then
-            grep -q "^APP_SANITIZERS:BOOL=ON$" "build/${{ matrix.preset }}/CMakeCache.txt"
+          cmake --preset "$PRESET" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $extra
+          if [ "$PRESET" = "linux-gcc" ] || [ "$PRESET" = "headless" ]; then
+            grep -q "^APP_SANITIZERS:BOOL=ON$" "build/${PRESET}/CMakeCache.txt"
           fi
       - name: Build
         env:
           CCACHE_COMPILERCHECK: content
+          PRESET: ${{ matrix.preset }}
         run: |
-          cmake --build --preset ${{ matrix.preset }}
+          cmake --build --preset "$PRESET"
           ccache -s
       - name: Unit tests
         env:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          PRESET: ${{ matrix.preset }}
         run: |
-          ctest --preset ${{ matrix.preset }} -LE "^unit:(midi|sync)$" --parallel "$(nproc)"
-          ctest --preset ${{ matrix.preset }} -L "^unit:(midi|sync)$"
+          ctest --preset "$PRESET" -LE "^unit:(midi|sync)$" --parallel "$(nproc)"
+          ctest --preset "$PRESET" -L "^unit:(midi|sync)$"
       - name: Boot smoke (2 s, tone into a WAV file)
         env:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: scripts/smoke-boot.sh build/${{ matrix.preset }}/src/app/livesp16 --display=none
+          PRESET: ${{ matrix.preset }}
+        run: scripts/smoke-boot.sh "build/${PRESET}/src/app/livesp16" --display=none
 
   bench:
     name: benchmarks (linux-release, regression gate)
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -124,10 +127,11 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           CCACHE_COMPILERCHECK: content
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           trap 'git checkout -f - >/dev/null 2>&1 || true' EXIT
-          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-          git checkout --detach "${{ github.event.pull_request.base.sha }}"
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git checkout --detach "$BASE_SHA"
           cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset linux-release --target bench_fx bench_engine bench_decode bench_plugin -j"$(nproc)"
           mkdir -p build/bench-base-1 build/bench-base-2
@@ -205,6 +209,7 @@ jobs:
 
   sdk:
     name: CLAP SDK example
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -219,6 +224,7 @@ jobs:
 
   armel:
     name: armel (unit-armel + armel-headless NEON)
+    timeout-minutes: 90
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -237,48 +243,20 @@ jobs:
           key: unit-armel
           max-size: 1G
       - name: Cross-build unit-armel, inspect flags (H-4), and verify glibc / app-info
+        env:
+          HOST_WORKSPACE: ${{ github.workspace }}
         run: |
           CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
           mkdir -p "$CCACHE_HOST_DIR"
-          docker run --rm -v "${{ github.workspace }}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
+          docker run --rm -v "${HOST_WORKSPACE}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
             -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
             sp16-toolchain:v2-gcc13 sh -ec '
             trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
             cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            python3 - <<'\''PY'\''
-          import json
-          import pathlib
-          import re
-          import sys
-
-          cache = pathlib.Path("build/unit-armel/CMakeCache.txt").read_text()
-          for key in ("CMAKE_BUILD_TYPE", "CMAKE_C_FLAGS_RELEASE", "CMAKE_CXX_FLAGS_RELEASE"):
-              for line in cache.splitlines():
-                  if line.startswith(key + ":"):
-                      print(line)
-
-          db = json.loads(pathlib.Path("build/unit-armel/compile_commands.json").read_text())
-          src_entries = [e for e in db if "/src/" in e.get("file", "")]
-          if not src_entries:
-              sys.exit("H-4: no src/ compile_commands entries found in build/unit-armel")
-
-          bad = []
-          for entry in src_entries:
-              opts = re.findall(r"(?:^|\s)(-O\S*)", entry.get("command", ""))
-              last_opt = opts[-1] if opts else ""
-              if last_opt not in ("-O2", "-O3"):
-                  bad.append((entry["file"], last_opt))
-
-          sample_cmd = src_entries[0].get("command", "")
-          print(f"H-4 inspected {len(src_entries)} src/ translation units; sample flags: {sample_cmd}")
-          if bad:
-              for path, opt in bad[:10]:
-                  print(f"H-4 FAIL: {path} effective optimization={opt!r}", file=sys.stderr)
-              sys.exit(1)
-          print("H-4 PASS: all unit-armel src/ units compile with -O2 or -O3")
-          PY
+            grep -E "^(CMAKE_BUILD_TYPE|CMAKE_C_FLAGS_RELEASE|CMAKE_CXX_FLAGS_RELEASE):" build/unit-armel/CMakeCache.txt || true
+            ./scripts/ci-audit.sh --armel-opt build/unit-armel
             cmake --build --preset unit-armel -j"$(nproc)"
             ccache -s
             sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
@@ -293,6 +271,40 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Run armel-headless NEON parity and qemu-arm suite
         run: bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
+      - name: Diagnostic ELF RT audit (unit-armel + armel-headless)
+        # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
+        continue-on-error: true
+        env:
+          HOST_WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm -v "${HOST_WORKSPACE}":/w -w /w \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            sp16-toolchain:v2-gcc13 sh -ec '
+            trap "chown \$HOST_UID:\$HOST_GID /w/diag-rt-audit-armel.log 2>/dev/null || true" EXIT
+            rc=0
+            {
+              echo "=== rt-audit build/unit-armel ==="
+              ./scripts/ci-audit.sh --rt-audit build/unit-armel || rc=$?
+              echo ""
+              echo "=== rt-audit build/armel-headless ==="
+              ./scripts/ci-audit.sh --rt-audit build/armel-headless || rc=$?
+            } > /w/diag-rt-audit-armel.log 2>&1
+            exit "$rc"'
+      - name: Summarize armel RT audit diagnostics
+        if: always()
+        run: |
+          {
+            echo "### Diagnostic armel RT audit (non-blocking PR-E1A baseline)"
+            echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit-armel.log 2>/dev/null || echo 0)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload armel RT audit diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-rt-audit-armel
+          path: diag-rt-audit-armel.log
+          retention-days: 14
+          if-no-files-found: warn
       - name: Upload armel binary
         uses: actions/upload-artifact@v6
         with:
@@ -301,8 +313,10 @@ jobs:
           if-no-files-found: error
       - name: Pack /opt/sp16 toolchain tarball (on-demand)
         if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
+        env:
+          HOST_WORKSPACE: ${{ github.workspace }}
         run: |
-          docker run --rm -v "${{ github.workspace }}":/w -w /w \
+          docker run --rm -v "${HOST_WORKSPACE}":/w -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             sp16-toolchain:v2-gcc13 sh -ec '
             trap "chown \$HOST_UID:\$HOST_GID /w/sp16-toolchain-v2-gcc13.tar.zst 2>/dev/null || true" EXIT
@@ -317,8 +331,226 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
+  tsan:
+    name: tsan (diagnostic)
+    timeout-minutes: 35
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
+      - name: Restore ccache (headless-tsan)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: headless-tsan
+          max-size: 1G
+      - name: Configure and build headless-tsan
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
+          cmake --preset headless-tsan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          grep -q "^APP_TSAN:BOOL=ON$" build/headless-tsan/CMakeCache.txt
+          setarch "$(uname -m)" -R cmake --build --preset headless-tsan -j"$(nproc)"
+          ccache -s
+      - name: Run ThreadSanitizer unit tests
+        env:
+          TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+        run: |
+          set -o pipefail
+          ulimit -c 0
+          setarch "$(uname -m)" -R ctest --preset headless-tsan --output-on-failure --parallel "$(nproc)" 2>&1 | tee diag-tsan.log
+      - name: Summarize TSan diagnostics
+        if: always()
+        run: |
+          {
+            echo "### Diagnostic TSan baseline (non-blocking PR-E1A)"
+            echo "- TSan warnings: $(grep -c "WARNING: ThreadSanitizer" diag-tsan.log 2>/dev/null || echo 0)"
+            echo "- Failed tests line: $(grep -E "tests failed out of" diag-tsan.log 2>/dev/null | tail -n 1 || echo "n/a")"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload TSan diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-tsan
+          path: diag-tsan.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
+  rt-audit:
+    name: rt-audit (diagnostic)
+    timeout-minutes: 25
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache binutils
+      - name: Restore ccache (linux-clang)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-clang
+          max-size: 1G
+      - name: Restore ccache (linux-release)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-release
+          max-size: 1G
+      - name: Configure and build RT audit targets (linux-clang + linux-release)
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset linux-clang -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-clang --target livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
+          cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-release --target livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
+          ccache -s
+      - name: Run ELF RT audit (linux-clang + linux-release)
+        run: |
+          rc=0
+          {
+            echo "=== rt-audit build/linux-clang ==="
+            ./scripts/ci-audit.sh --rt-audit build/linux-clang || rc=$?
+            echo ""
+            echo "=== rt-audit build/linux-release ==="
+            ./scripts/ci-audit.sh --rt-audit build/linux-release || rc=$?
+          } > diag-rt-audit.log 2>&1
+          cat diag-rt-audit.log
+          exit "$rc"
+      - name: Summarize RT audit diagnostics
+        if: always()
+        run: |
+          {
+            echo "### Diagnostic ELF RT audit (non-blocking PR-E1A)"
+            echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit.log 2>/dev/null || echo 0)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload RT audit diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-rt-audit
+          path: diag-rt-audit.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
+  clang-tidy:
+    name: clang-tidy (diagnostic)
+    timeout-minutes: 35
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang clang-tidy ccache
+      - name: Restore ccache (clang-tidy-linux-clang)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: clang-tidy-linux-clang
+          max-size: 1G
+      - name: Restore ccache (clang-tidy-headless)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: clang-tidy-headless
+          max-size: 1G
+      - name: Configure and generate headers (linux-clang + headless)
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset linux-clang -DAPP_BUILD_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-clang --target livesp16 -j"$(nproc)"
+          cmake --preset headless -DAPP_BUILD_TESTS=OFF -DAPP_SANITIZERS=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset headless --target livesp16 -j"$(nproc)"
+          ccache -s
+      - name: Run 2-tier clang-tidy sweep (--keep-going)
+        run: |
+          rc=0
+          {
+            echo "=== clang-tidy build/linux-clang ==="
+            ./scripts/ci-audit.sh --clang-tidy build/linux-clang --keep-going || rc=$?
+            echo ""
+            echo "=== clang-tidy build/headless ==="
+            ./scripts/ci-audit.sh --clang-tidy build/headless --keep-going || rc=$?
+          } > diag-clang-tidy.log 2>&1
+          tail -n 80 diag-clang-tidy.log || true
+          exit "$rc"
+      - name: Summarize clang-tidy diagnostics
+        if: always()
+        run: |
+          {
+            echo "### Diagnostic 2-tier clang-tidy baseline (non-blocking PR-E1A)"
+            grep -E "clang-tidy summary:|ci-audit: --clang-tidy PASS" diag-clang-tidy.log 2>/dev/null || echo "- See diag-clang-tidy artifact"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload clang-tidy diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-clang-tidy
+          path: diag-clang-tidy.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
+  relsan:
+    name: relsan (diagnostic)
+    timeout-minutes: 35
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
+      - name: Restore ccache (headless-relsan)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: headless-relsan
+          max-size: 1G
+      - name: Configure and build headless-relsan
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset headless-relsan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          grep -q "^APP_SANITIZERS:BOOL=ON$" build/headless-relsan/CMakeCache.txt
+          grep -q "^APP_RT_CHECKS:BOOL=ON$" build/headless-relsan/CMakeCache.txt
+          cmake --build --preset headless-relsan -j"$(nproc)"
+          ccache -s
+      - name: Run RelWithDebInfo ASan+UBSan+RT unit tests
+        env:
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: |
+          set -o pipefail
+          ulimit -c 0
+          ctest --preset headless-relsan --output-on-failure --parallel "$(nproc)" 2>&1 | tee diag-relsan.log
+      - name: Summarize RelSan diagnostics
+        if: always()
+        run: |
+          {
+            echo "### Diagnostic RelSan baseline (non-blocking PR-E1A)"
+            echo "- Failed tests line: $(grep -E "tests failed out of" diag-relsan.log 2>/dev/null | tail -n 1 || echo "n/a")"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload RelSan diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-relsan
+          path: diag-relsan.log
+          retention-days: 14
+          if-no-files-found: warn
+
   publish-nightly:
     name: publish nightly pre-release
+    timeout-minutes: 15
     needs: [lint, build, bench, sdk, armel]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/two-layer')
     permissions:

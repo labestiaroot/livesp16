@@ -20,11 +20,26 @@ set_property(CACHE APP_PLATFORM PROPERTY STRINGS imx6 linux headless)
 option(APP_BUILD_TESTS "Build the tests" ON)
 option(APP_RT_CHECKS "Abort on allocation from a real-time thread (debug allocator hook)" OFF)
 option(APP_SANITIZERS "Build with ASan + UBSan (host only)" OFF)
+option(APP_TSAN "Build with ThreadSanitizer (host only)" OFF)
 option(APP_WERROR "Treat warnings as errors" ON)
 option(APP_LINUX_JACK "Linux desktop: JACK audio/MIDI backend (libjack is loaded at run time)" ON)
 option(APP_LTO "Enable Link-Time Optimization for imx6 Release builds" ON)
 
 include(cmake/Platform.cmake) # validates APP_PLATFORM, sets APP_OS
+
+if(APP_TSAN AND APP_SANITIZERS)
+    message(FATAL_ERROR "APP_TSAN=ON and APP_SANITIZERS=ON are mutually exclusive (libtsan vs libasan/libubsan shadow-memory conflict)")
+endif()
+if(APP_TSAN AND APP_RT_CHECKS)
+    message(FATAL_ERROR "APP_TSAN=ON and APP_RT_CHECKS=ON are mutually exclusive (RealtimeContract allocation hook conflicts with libtsan)")
+endif()
+if(APP_TSAN AND APP_PLATFORM STREQUAL "imx6")
+    message(FATAL_ERROR "APP_TSAN=ON is not supported for APP_PLATFORM=imx6 (armel softfp <= GLIBC_2.13 has no TSan runtime)")
+endif()
+if(APP_SANITIZERS AND APP_PLATFORM STREQUAL "imx6")
+    message(FATAL_ERROR "APP_SANITIZERS=ON is not supported for APP_PLATFORM=imx6 (armel softfp <= GLIBC_2.13 has no libasan/libubsan runtime)")
+endif()
+
 include(cmake/Flags.cmake)    # app_target_defaults(), app_module()
 include(cmake/Deliverables.cmake) # app_deliverable(): the programs copied to deliverables/<build>/
 

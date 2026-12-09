@@ -34,6 +34,7 @@ concurrency:
 jobs:
   verify:
     name: verify release metadata and lint
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
@@ -64,6 +65,10 @@ jobs:
               is_prerelease="false"
             fi
           else
+            if ! echo "$INPUT_VERSION" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              echo "::error::Invalid SemVer version input" >&2
+              exit 1
+            fi
             clean="${INPUT_VERSION#v}"
             tag="v$clean"
             version="$clean"
@@ -85,19 +90,19 @@ jobs:
           echo "Resolved release: tag=$tag version=$version prerelease=$is_prerelease draft=$is_draft from_tag=$from_tag"
 
       - name: Verify CMakeLists.txt and CHANGELOG.md match version
-        run: python3 tools/release/check-release.py --verify "${{ steps.meta.outputs.version }}"
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: python3 tools/release/check-release.py --verify "$VERSION"
 
       - name: Run release helper unit tests
         run: python3 tools/release/test_release_tools.py
 
       - name: Layer and real-time lint checks
-        run: |
-          python3 tools/lint/check-deps.py
-          python3 tools/lint/lint-specifics.py
-          python3 tools/lint/rt-lint.py
+        run: ./scripts/ci-audit.sh --lint
 
   build-armel:
     name: build SP-16 armel release
+    timeout-minutes: 60
     needs: verify
     runs-on: ubuntu-24.04
     steps:
@@ -119,38 +124,19 @@ jobs:
           max-size: 1G
 
       - name: Cross-build unit-armel, enforce H-4, and verify glibc / app-info
+        env:
+          HOST_WORKSPACE: ${{ github.workspace }}
         run: |
           CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
           mkdir -p "$CCACHE_HOST_DIR"
-          docker run --rm -v "${{ github.workspace }}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
+          docker run --rm -v "${HOST_WORKSPACE}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
             -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
             sp16-toolchain:v2-gcc13 sh -ec '
             trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
             cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            python3 - <<'\''PY'\''
-          import json
-          import pathlib
-          import re
-          import sys
-
-          db = json.loads(pathlib.Path("build/unit-armel/compile_commands.json").read_text())
-          src_entries = [e for e in db if "/src/" in e.get("file", "")]
-          if not src_entries:
-              sys.exit("H-4: no src/ compile_commands entries found in build/unit-armel")
-          bad = []
-          for entry in src_entries:
-              opts = re.findall(r"(?:^|\s)(-O\S*)", entry.get("command", ""))
-              last_opt = opts[-1] if opts else ""
-              if last_opt not in ("-O2", "-O3"):
-                  bad.append((entry["file"], last_opt))
-          if bad:
-              for path, opt in bad[:10]:
-                  print(f"H-4 FAIL: {path} effective optimization={opt!r}", file=sys.stderr)
-              sys.exit(1)
-          print(f"H-4 PASS: {len(src_entries)} src/ units compiled with -O2 or -O3")
-          PY
+            ./scripts/ci-audit.sh --armel-opt build/unit-armel
             cmake --build --preset unit-armel -j"$(nproc)"
             ccache -s
             sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
@@ -211,6 +197,7 @@ jobs:
 
   build-linux:
     name: build Linux desktop release
+    timeout-minutes: 35
     needs: verify
     runs-on: ubuntu-24.04
     steps:
@@ -249,6 +236,7 @@ jobs:
 
   publish:
     name: publish GitHub Release
+    timeout-minutes: 15
     needs: [verify, build-armel, build-linux]
     permissions:
       contents: write
@@ -268,7 +256,7 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          (cd release-assets && LC_ALL=C ls -1 | sort | xargs sha256sum > SHA256SUMS)
+          (cd release-assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
           {
             python3 tools/release/changelog.py "$VERSION" --allow-base-fallback
             echo ""
