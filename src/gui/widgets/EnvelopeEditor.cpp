@@ -132,18 +132,21 @@ float yAt(const Poly& poly, float x) noexcept
 void handle(DrawList& dl, const UiContext& ctx, RectF r, std::string_view letter, bool inf, bool focused)
 {
     const auto& p = ctx.palette;
-    dl.fill(r, p.surface3, tk::radiusXs);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(r, p.surface3, rad);
+    dl.stroke(r, p.borderStrong, ctx.style.outlineWidth, rad);
     dl.text(r.x + 14, r.y + (inf ? 11 : 15), Align::Centre, TextStyleId::Label, p.text1, letter);
     if (inf)
         dl.text(r.x + 14, r.y + 22, Align::Centre, TextStyleId::Caption, p.text2, "\xE2\x88\x9E");
     if (focused)
-        dl.stroke({r.x - 4, r.y - 4, 36, 36}, p.accent, tk::borderFocus, tk::radiusS);
+        dl.stroke({r.x - 4, r.y - 4, 36, 36}, p.accent, ctx.style.focusOutlineWidth, rad);
 }
 } // namespace
 
-float EnvelopeEditor::xOf(const EnvelopeModel& m, float s) noexcept
+float EnvelopeEditor::xOf(const EnvelopeModel& m, float s, RectF panel) noexcept
 {
-    return kPlot.x + kPlot.w * std::min(1.0f, s / std::max(1e-4f, m.windowS));
+    const auto plot = plotOf(panel);
+    return plot.x + plot.w * std::min(1.0f, s / std::max(1e-4f, m.windowS));
 }
 
 float EnvelopeEditor::fitWindow(const EnvelopeModel& m) noexcept
@@ -165,26 +168,29 @@ float EnvelopeEditor::fitWindow(const EnvelopeModel& m) noexcept
     return std::ceil(target / 5.0f - 1e-3f) * 5.0f;
 }
 
-RectF EnvelopeEditor::handleRect(const EnvelopeModel& m, int h) noexcept
+RectF EnvelopeEditor::handleRect(const EnvelopeModel& m, int h, RectF panel) noexcept
 {
-    const float right = kPlot.right() - 56; // INFINITY handles sit at x 1176
+    const auto plot = plotOf(panel);
+    const float right = plot.right() - 56;
     switch (h)
     {
     case 0:
-        return {xOf(m, m.attackS) + 2, kPlot.y + 4, 28, 28};
+        return {xOf(m, m.attackS, panel) + 2, plot.y + 4, 28, 28};
     case 1:
-        return {(m.holdInf ? right : xOf(m, holdEnd(m))) - 14, kPlot.y + 4, 28, 28};
+        return {(m.holdInf ? right : xOf(m, holdEnd(m), panel)) - 14, plot.y + 4, 28, 28};
     default:
-        return {(m.releaseInf || m.holdInf ? right : xOf(m, holdEnd(m) + m.releaseS)) - 14, kPlot.bottom() - 32, 28,
-                28};
+        return {(m.releaseInf || m.holdInf ? right : xOf(m, holdEnd(m) + m.releaseS, panel)) - 14, plot.bottom() - 32,
+                28, 28};
     }
 }
 
-void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeModel& m)
+void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeModel& m, RectF panel)
 {
     const auto& p = ctx.palette;
-    dl.fill(kPanel, p.surface1, tk::radiusM);
-    const auto plot = kPlot;
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(panel, p.surface1, rad);
+    dl.stroke(panel, p.borderStrong, ctx.style.outlineWidth, rad);
+    const auto plot = plotOf(panel);
     for (int k = 0; k < 6; ++k) // lint-ok: the six time ticks (five intervals)
     {
         const float xx = plot.x + plot.w * static_cast<float>(k) / 5;
@@ -233,7 +239,7 @@ void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeMode
     if (m.gate && ! m.holdInf) // GATE: dashed "pad release" marker at the end of hold
     {
         Poly marker;
-        const float xh = xOf(m, holdEnd(m));
+        const float xh = xOf(m, holdEnd(m), panel);
         marker.add(xh, plot.y);
         marker.add(xh, plot.bottom());
         dashed(dl, marker, 1, p.text3);
@@ -246,13 +252,13 @@ void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeMode
     }
     if (m.playheadS >= 0)
     {
-        const float x = xOf(m, m.playheadS);
+        const float x = xOf(m, m.playheadS, panel);
         const float y = yAt(poly, x);
         dl.fill({x - 7, y - 7, 14, 14}, p.playhead, 7);
     }
-    handle(dl, ctx, handleRect(m, 0), "A", false, m.activeHandle == 0);
-    handle(dl, ctx, handleRect(m, 1), "H", m.holdInf, m.activeHandle == 1);
-    handle(dl, ctx, handleRect(m, 2), "R", m.releaseInf, m.activeHandle == 2);
+    handle(dl, ctx, handleRect(m, 0, panel), "A", false, m.activeHandle == 0);
+    handle(dl, ctx, handleRect(m, 1, panel), "H", m.holdInf, m.activeHandle == 1);
+    handle(dl, ctx, handleRect(m, 2, panel), "R", m.releaseInf, m.activeHandle == 2);
 }
 
 void EnvelopeEditor::drawThumb(DrawList& dl, const UiContext&, RectF r, const EnvelopeModel& m)

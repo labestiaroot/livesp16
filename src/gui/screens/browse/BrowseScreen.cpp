@@ -20,8 +20,10 @@
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/widgets/Button.h"
+#include "gui/widgets/OptionSelector.h"
 #include "gui/widgets/ParamColumn.h"
 #include "gui/widgets/RailItem.h"
+#include "gui/widgets/Toggle.h"
 
 #include <algorithm>
 #include <array>
@@ -117,6 +119,16 @@ const std::array<ColumnSpec, kSettings> kColumns = {{
 
 constexpr int kRailFilter = 0, kRailPreview = 1, kRailSetting = 2, kRailAssigned = 3, kRailUnload = 4, kRailDelete = 5;
 
+// PR-D2 D-12/D-13: Centered floating modal over dimmed surface (inner {104,188,1072,464} above KnobStrip).
+constexpr RectF kModalInner {104, 188, 1072, 464};
+constexpr RectF kModalList {280, 188, 896, 464};
+constexpr RectF modalRailItem(int index) noexcept
+{
+    return {104.0f, 188.0f + 76.0f * static_cast<float>(index), 160.0f, 68.0f};
+}
+static_assert(L::onGrid(kModalInner) && L::onGrid(kModalList) && L::onGrid(modalRailItem(0)) &&
+              L::onGrid(modalRailItem(5)));
+
 class BrowseBody final : public Widget, public RailOwner, public StripOwner, public LeaveGuard
 {
 public:
@@ -131,7 +143,7 @@ public:
         if (host_ != nullptr && previewRow_ >= 0)
             host_->command({"browse.preview", -1, 0, 0}); // leaving stops the preview
     }
-    RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
+    RectF bounds() const noexcept override { return kModalInner; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
@@ -149,7 +161,7 @@ public:
         m.previewing = v != nullptr && v->previewing;
         m.loading = v != nullptr ? v->loading : -1.0f;
         m.loadingRow = v != nullptr ? v->loadingRow : -1;
-        ListTable::draw(dl, ctx, m);
+        ListTable::draw(dl, ctx, m, kModalList);
     }
 
     bool dirty(double) const override
@@ -191,11 +203,11 @@ public:
         if (! touch::isTouch(e) || e.value != touch::kDown)
             return false;
         const float x = touch::x(e), y = touch::y(e);
-        if (contains({ListTable::kPanel.x, ListTable::kRowY0, ListTable::kPanel.w,
-                      ListTable::kRowH * static_cast<float>(ListTable::kVisible)},
+        constexpr float kListRowY0 = kModalList.y + ListTable::kHeaderH;
+        if (contains({kModalList.x, kListRowY0, kModalList.w, ListTable::kRowH * static_cast<float>(ListTable::kVisible)},
                      x, y))
         {
-            const int row = first_ + static_cast<int>((y - ListTable::kRowY0) / ListTable::kRowH);
+            const int row = first_ + static_cast<int>((y - kListRowY0) / ListTable::kRowH);
             if (row >= rowCount())
                 return true;
             if (row == focus_)
@@ -207,7 +219,32 @@ public:
         return contains(bounds(), x, y);
     }
 
-    // --- RailOwner: every item is this screen's action ---
+    // --- RailOwner: every item is this screen's action inside the floating modal ---
+    bool railRect(int index, const RailItemSpec&, RectF& rect) const override
+    {
+        rect = modalRailItem(index);
+        return true;
+    }
+    bool railDraw(int index, const RailItemSpec& item, const RailItemState& st, DrawList& dl,
+                  const UiContext& ctx) const override
+    {
+        const auto r = modalRailItem(index);
+        switch (item.kind)
+        {
+        case RailItemSpec::Kind::Option:
+            OptionSelector::draw(dl, ctx, r, {item.label, st.value, st.disabled, st.pressed, st.focused});
+            break;
+        case RailItemSpec::Kind::Toggle:
+            Toggle::draw(dl, ctx, r, {item.label, st.on, st.disabled, st.pressed, st.focused, st.onColour});
+            break;
+        case RailItemSpec::Kind::Button:
+            Button::draw(dl, ctx, r,
+                         {item.label, st.destructive ? ButtonStyle::Destructive : ButtonStyle::Plain, st.disabled,
+                          st.pressed, st.focused});
+            break;
+        }
+        return true;
+    }
     bool railActivate(int index, const RailItemSpec&, float, float) override
     {
         if (host_ == nullptr)
@@ -471,6 +508,7 @@ void registerBrowse(ScreenRegistry& screens, BodyRegistry& bodies)
                             .bodyComponent = "ListTable",
                             .strip = {"BROWSE",
                                       {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume",
-                                       "browse.loadTo", "browse.info"}}});
+                                       "browse.loadTo", "browse.info"}},
+                            .modal = true});
 }
 } // namespace gui::screens

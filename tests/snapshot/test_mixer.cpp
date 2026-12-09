@@ -30,10 +30,12 @@ TEST_CASE("snapshot.mixer: MIXER v2 renders Layer 1 (Racks + GR) and Layer 2 (Tr
             textsL1.emplace_back(dlL1.textOf(c));
     const auto has1 = [&](std::string_view t) { return std::find(textsL1.begin(), textsL1.end(), t) != textsL1.end(); };
     CHECK(has1("RACKS"));
-    CHECK(has1("R01"));
-    CHECK(has1("SEND"));
-    CHECK(has1("MASTER"));
-    CHECK(has1("DEVICES (0)"));
+    CHECK(has1("TRACKS"));
+    CHECK(has1("SND A"));
+    CHECK(has1("SND B"));
+    CHECK(has1("MST"));
+    CHECK(has1("BUSES (0)"));
+    CHECK(has1("OUTPUTS"));
 
     const auto imgL1_1280 = snapshot::render(dlL1, 1280, 768);
     const auto imgL1_800 = snapshot::render(dlL1, 800, 480);
@@ -82,12 +84,14 @@ float dragVolume(snapshot::ShellFixture& fx, int t, float x, float y0, float y1)
 TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range", "[snapshot]")
 {
     snapshot::ShellFixture fx;
-    // Layer 1 (Racks): dragging fader 3 updates rack[2].volume to 127 and 0.
+    // Layer 1 (Racks): dragging directly over VU of strip 3 (PR-D2 d2Rect/d2MeterRect) updates rack[2].volume to 127 and 0.
     REQUIRE(fx.shell->open("mixer"));
     fx.settle();
     REQUIRE(fx.shell->state().mixerLayer == 0);
+    constexpr float kD2StripTop = 180.0f;
+    constexpr float kD2StripH = 468.0f;
     {
-        const auto r = gui::ChannelStrip::meterRect(3);
+        const auto r = gui::ChannelStrip::d2MeterRect(gui::ChannelStrip::d2Rect(3, kD2StripTop, kD2StripH));
         const float cx = r.x + r.w / 2;
         const float mid = r.y + r.h / 2;
         dragVolume(fx, 3, cx, mid, r.y - 20);
@@ -95,17 +99,25 @@ TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range",
         dragVolume(fx, 3, cx, mid, r.y + r.h + 20);
         CHECK(fx.shell->state().racks[2].volume == 0);
     }
-    // Layer 2 (Tracks) and mixer.output: dragging fader 3 updates track.volume to 127 and 0.
+    // Layer 2 (Tracks) on PR-D2 Mixer: dragging fader 3 updates track.volume to 127 and 0.
     fx.shell->state().mixerLayer = 1;
-    for (const char* screen : {"mixer", "mixer.output"})
     {
-        INFO(screen);
-        REQUIRE(fx.shell->open(screen));
+        REQUIRE(fx.shell->open("mixer"));
+        fx.settle();
+        const auto r = gui::ChannelStrip::d2MeterRect(gui::ChannelStrip::d2Rect(3, kD2StripTop, kD2StripH));
+        const float cx = r.x + r.w / 2;
+        const float mid = r.y + r.h / 2;
+        CHECK(dragVolume(fx, 3, cx, mid, r.y - 20) == 127);
+        CHECK(dragVolume(fx, 3, cx, mid, r.y + r.h + 20) == 0);
+    }
+    // Legacy mixer.output screen still supports dragging fader 3 across [0..127].
+    {
+        REQUIRE(fx.shell->open("mixer.output"));
         fx.settle();
         const auto r = gui::ChannelStrip::meterRect(3);
         const float cx = r.x + r.w / 2;
         const float mid = r.y + r.h / 2;
-        CHECK(dragVolume(fx, 3, cx, mid, r.y - 20) == 127); // the top was stuck at 113 (+3 dB, the bus meters' top)
+        CHECK(dragVolume(fx, 3, cx, mid, r.y - 20) == 127);
         CHECK(dragVolume(fx, 3, cx, mid, r.y + r.h + 20) == 0);
     }
     // Every step from 10 up has its own place on the strip: its marker's y reads back as itself.
@@ -118,27 +130,36 @@ TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range",
     }
 }
 
-TEST_CASE("snapshot.mixer: a tap on FX SETTING › TYPE opens the MASTER/SEND FX page", "[snapshot]")
+TEST_CASE("snapshot.mixer: a tap on BUS FX header opens device.matrix Global Buses tab and OUTPUTS opens mixer.output", "[snapshot]")
 {
-    const auto fxTypeRect = gui::layout::railItemOf(2, gui::layout::railCompactMax, gui::layout::railNarrowW);
-    for (const float y : {fxTypeRect.y + 38.0f, fxTypeRect.y + 64.0f}) // the SEND row, the MASTER row (FX MODE BOTH)
-    {
-        INFO(y);
-        snapshot::ShellFixture fx;
-        REQUIRE(fx.shell->open("mixer"));
-        fx.settle();
-        hal::ControlEvent e;
-        e.kind = hal::ControlEvent::Kind::Touch;
-        e.control = hal::Control::Screen;
-        e.x = static_cast<std::int16_t>(std::lround((fxTypeRect.x + fxTypeRect.w / 2) / gui::touch::kToCanvas));
-        e.y = static_cast<std::int16_t>(std::lround(y / gui::touch::kToCanvas));
-        e.value = gui::touch::kDown;
-        fx.shell->dispatch(e, fx.now);
-        e.value = gui::touch::kUp;
-        fx.shell->dispatch(e, fx.now);
-        fx.settle();
-        CHECK(fx.shell->current().id == "mixer.busFx");
-    }
+    snapshot::ShellFixture fx;
+    REQUIRE(fx.shell->open("mixer"));
+    fx.settle();
+    hal::ControlEvent e;
+    e.kind = hal::ControlEvent::Kind::Touch;
+    e.control = hal::Control::Screen;
+    // PR-D2 kBusFxBtn {1000, 128, 128, 40} -> center (1064, 148).
+    e.x = static_cast<std::int16_t>(std::lround(1064.0f / gui::touch::kToCanvas));
+    e.y = static_cast<std::int16_t>(std::lround(148.0f / gui::touch::kToCanvas));
+    e.value = gui::touch::kDown;
+    fx.shell->dispatch(e, fx.now);
+    e.value = gui::touch::kUp;
+    fx.shell->dispatch(e, fx.now);
+    fx.settle();
+    CHECK(fx.shell->current().id == "device.matrix");
+    CHECK(fx.shell->state().deviceMatrixTab == 2);
+
+    // Return to mixer and tap OUTPUTS ({1136, 128, 128, 40} -> center 1200, 148).
+    REQUIRE(fx.shell->open("mixer"));
+    fx.settle();
+    e.x = static_cast<std::int16_t>(std::lround(1200.0f / gui::touch::kToCanvas));
+    e.y = static_cast<std::int16_t>(std::lround(148.0f / gui::touch::kToCanvas));
+    e.value = gui::touch::kDown;
+    fx.shell->dispatch(e, fx.now);
+    e.value = gui::touch::kUp;
+    fx.shell->dispatch(e, fx.now);
+    fx.settle();
+    CHECK(fx.shell->current().id == "mixer.output");
 }
 
 TEST_CASE("snapshot.mixer.busFx: the MASTER/SEND FX page", "[snapshot]")
@@ -196,28 +217,19 @@ TEST_CASE("snapshot.mixer: Send B chips, SND B strip, SNB row & EffectScreens SE
     REQUIRE(fx.shell->open("mixer"));
     const auto& dlMixer = fx.settle();
     const auto mixerTexts = collectTexts(dlMixer);
-    CHECK(has(mixerTexts, "FX B"));
+    CHECK(has(mixerTexts, "SND A"));
     CHECK(has(mixerTexts, "SND B"));
-    CHECK(has(mixerTexts, "SNB"));
-    CHECK(has(mixerTexts, "CHORUS"));
+    CHECK(has(mixerTexts, "MST"));
+    CHECK(has(mixerTexts, "BUS FX (3)"));
+    CHECK_FALSE(has(mixerTexts, "FX B"));
     const auto imgMixer = snapshot::render(dlMixer, 1280, 768);
     CHECK(snapshot::compare(imgMixer, snapshot::render(dlMixer, 1280, 768), "mixer-sendb-l1").same());
 
-    // Tap kSendBChip (center 1242, 566) -> opens mixer.busFx with EffectScreens::busSendB() active.
-    hal::ControlEvent tap {};
-    tap.kind = hal::ControlEvent::Kind::Touch;
-    tap.control = hal::Control::Screen;
-    tap.x = static_cast<std::int16_t>(std::lround(1242.0f / gui::touch::kToCanvas));
-    tap.y = static_cast<std::int16_t>(std::lround(566.0f / gui::touch::kToCanvas));
-    tap.value = gui::touch::kDown;
-    fx.shell->dispatch(tap, fx.now);
-    tap.value = gui::touch::kUp;
-    fx.shell->dispatch(tap, fx.now);
-    REQUIRE(fx.shell->current().id == "mixer.busFx");
+    // Open legacy mixer.busFx with busPage == 2 (EffectScreens::busSendB() reads fv.busPage == 2).
+    REQUIRE(fx.shell->open("mixer.busFx"));
 
     const auto& dlSendBFx = fx.settle();
     const auto busTexts = collectTexts(dlSendBFx);
-    CHECK(has(busTexts, "SEND B FX"));
     CHECK(has(busTexts, "SEND B"));
     CHECK(has(busTexts, "MASTER"));
     CHECK(has(busTexts, "CHORUS"));

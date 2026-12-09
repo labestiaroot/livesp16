@@ -30,8 +30,8 @@ RectF Modal::content() const noexcept
 void Modal::build(DrawList& dl, const UiContext& ctx) const
 {
     const auto b = bounds();
-    draw::panel(dl, ctx.palette, b);
-    draw::titleBand(dl, ctx.palette, b, L::modalTitleH, title_, false, true, true);
+    draw::panel(dl, ctx.palette, ctx.style, b);
+    draw::titleBand(dl, ctx.palette, ctx.style, b, L::modalTitleH, title_, false, true, true);
     if (body_)
         body_->build(dl, ctx);
 }

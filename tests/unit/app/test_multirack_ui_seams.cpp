@@ -441,35 +441,45 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
         return drawTexts(dl);
     };
 
-    // 1. Open MIXER and verify Send B UI elements (FX B chip, SND B return meter, SNB row & CHORUS name).
+    // 1. Open MIXER and verify PR-D2 D-07 Send B UI elements (pure SND A / SND B / MST footers, zero FX B chip,
+    //    and BUS FX (4) header button).
     REQUIRE(shell->open("mixer"));
     const auto mixerTexts = renderFrames();
-    CHECK(hasText(mixerTexts, "FX B"));
+    CHECK(hasText(mixerTexts, "SND A"));
     CHECK(hasText(mixerTexts, "SND B"));
-    CHECK(hasText(mixerTexts, "SNB"));
-    CHECK(hasText(mixerTexts, "CHORUS"));
+    CHECK(hasText(mixerTexts, "MST"));
+    CHECK(hasText(mixerTexts, "BUS FX (4)"));
+    CHECK_FALSE(hasText(mixerTexts, "FX B"));
 
-    // 2. Tap kSendBChip (1220, 544, 44x44 -> center 1242, 566) -> dispatches mixer.busPage(2), opens mixer.busFx,
-    //    and EffectPanel::refresh() emits fx.meter for slot 164 (kSendBSlotBase).
+    // 2. Tap BUS FX header button ({1000, 128, 128, 40} -> center 1064, 148) -> opens device.matrix on Global Buses tab (2).
     emittedCmds.clear();
     hal::ControlEvent tap {};
     tap.kind = hal::ControlEvent::Kind::Touch;
     tap.control = hal::Control::Screen;
-    tap.x = static_cast<std::int16_t>(std::lround(1242.0f / gui::touch::kToCanvas));
-    tap.y = static_cast<std::int16_t>(std::lround(566.0f / gui::touch::kToCanvas));
+    tap.x = static_cast<std::int16_t>(std::lround(1064.0f / gui::touch::kToCanvas));
+    tap.y = static_cast<std::int16_t>(std::lround(148.0f / gui::touch::kToCanvas));
     tap.value = gui::touch::kDown;
     shell->dispatch(tap, nowMs);
     tap.value = gui::touch::kUp;
     shell->dispatch(tap, nowMs);
 
-    CHECK(shell->current().id == "mixer.busFx");
+    CHECK(shell->current().id == "device.matrix");
+    CHECK(shell->state().deviceMatrixTab == 2);
+    const auto matrixTexts = renderFrames();
+    CHECK(hasText(matrixTexts, "GLOBAL BUSES"));
+    CHECK(hasText(matrixTexts, "CHORUS"));
+
     const auto* mv = static_cast<const gui::screens::MixerView*>(router.view("mixer"));
     REQUIRE(mv != nullptr);
-    CHECK(mv->busPage == 2);
     CHECK(mv->sendBFx == "CHORUS");
     CHECK(mv->sendBDevices == 2);
 
-    // 3. Render mixer.busFx -> EffectScreens::busSendB() is active, draws SEND B FX & SEND B segment, meters slot 164.
+    // 3. Open legacy mixer.busFx on busPage=2 -> EffectScreens::busSendB() draws SEND B FX & SEND B segment, meters slot 164.
+    REQUIRE(router.command({"mixer.busPage", 2, 0, 0}));
+    REQUIRE(shell->open("mixer.busFx"));
+    const auto* mvAfter = static_cast<const gui::screens::MixerView*>(router.view("mixer"));
+    REQUIRE(mvAfter != nullptr);
+    CHECK(mvAfter->busPage == 2);
     const auto busFxTexts = renderFrames();
     CHECK(hasText(busFxTexts, "SEND B FX"));
     CHECK(hasText(busFxTexts, "SEND B"));

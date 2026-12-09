@@ -4,6 +4,7 @@
 #include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/SurfaceHost.h"
+#include "app/UiSync.h"
 
 #include "edit/CommandBus.h"
 #include "gui/core/Layout.h"
@@ -274,14 +275,22 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 1. ContextBar SCOPE pill cycles GLB (0) -> SCN (1) -> TRK (2) -> GLB (0); Hold PATTERN+STEP follows screen/scope.
-    touchRect(gui::layout::scopePill);
+    // 1. PR-D2 D-03: ContextBar [BUSES] opens device.matrix, [XY FX] reserved is a zero-ghost no-op, and
+    //    pattern.cycleScope cycles GLB (0) -> SCN (1) -> TRK (2) -> GLB (0).
+    touchRect(gui::layout::xyFxReserved);
+    CHECK(gui.shell().current().id == "home");
+    touchRect(gui::layout::busesBtn);
+    CHECK(gui.shell().current().id == "device.matrix");
+    tap(Control::Back);
+    REQUIRE(gui.shell().current().id == "home");
+
+    REQUIRE(gui.router().command({"pattern.cycleScope"}));
     CHECK(gui.shell().state().patternScope == 1);
     CHECK(bus.project().settings.patternScope == model::PatternScope::Scene);
-    touchRect(gui::layout::scopePill);
+    REQUIRE(gui.router().command({"pattern.cycleScope"}));
     CHECK(gui.shell().state().patternScope == 2);
     CHECK(bus.project().settings.patternScope == model::PatternScope::Track);
-    touchRect(gui::layout::scopePill);
+    REQUIRE(gui.router().command({"pattern.cycleScope"}));
     CHECK(gui.shell().state().patternScope == 0);
     CHECK(bus.project().settings.patternScope == model::PatternScope::Global);
 
@@ -579,19 +588,22 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 3. Tap on Scene 9 cell + tap on Track 2 tile (select) + second tap (open): updates focusedScene, st.scene, and TrackView Shared::scene().
-    touchRect(gui::layout::sceneV2SceneRect(9));
+    // 3. PR-D2 D-04 Dual 4x4: Tap Rack 9 tile (left 4x4) + tap Track 2 tile (right 4x4, select) + second tap (open):
+    //    updates focusedScene, st.scene, and TrackView Shared::scene().
+    const gui::RectF d2Rack9 {28.0f, 292.0f, 124.0f, 112.0f};
+    const gui::RectF d2Track2 {756.0f, 532.0f, 160.0f, 112.0f};
+    touchRect(d2Rack9);
     frame();
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == 8);
     CHECK(gui.shell().state().scene == 9);
 
-    touchRect(gui::layout::sceneV2TrackRect(2));
+    touchRect(d2Track2);
     frame();
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().selectedTrack == 2);
 
-    touchRect(gui::layout::sceneV2TrackRect(2));
+    touchRect(d2Track2);
     frame();
     CHECK(gui.shell().current().id == "track.menu");
     CHECK(gui.shell().state().focusedScene == 8);
@@ -842,4 +854,115 @@ TEST_CASE("surface in the app: USB STOP safeEject skips system/boot-stick volume
     REQUIRE(plat.fakeStorage().ejectedIds.size() == 1);
     CHECK(plat.fakeStorage().ejectedIds[0] == "media:/media/usb2");
     CHECK(hasRenderedText("the media can be removed, the boot stick stays"));
+}
+
+TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transport only when enabled and no step is held",
+          "[app][prd2][spec-d2-17][wf-d2-10]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&engine](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+    {
+        auto proj = model::newProject();
+        proj->settings.tempo = 240.0;
+        proj->scenes[0].patterns[0].length = 32; // 2 bars (steps 1..32)
+        bus.replaceProject(std::move(proj));
+    }
+    engine.sync().installProject(bus.project());
+
+    app::GuiHost gui(bus, &engine, "");
+    platform::shared::MemorySurface surface({1280, 768});
+    double now = 1000.0;
+
+    const auto ev = [&](Kind k, Control c, int v = 100) {
+        hal::ControlEvent e;
+        e.kind = k;
+        e.control = c;
+        e.value = static_cast<std::int16_t>(v);
+        e.source = hal::kSourceKeyboard;
+        gui.control(e, now);
+        now += 10.0;
+    };
+    const auto tap = [&](Control c) {
+        ev(Kind::Press, c);
+        ev(Kind::Release, c, 0);
+    };
+    const auto drainAudio = [&](int blocks) {
+        std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        hal::AudioIO io;
+        io.outputs = ptrs;
+        io.frames = engine::kBlockFrames;
+        for (int i = 0; i < blocks; ++i)
+            engine.process(io);
+    };
+    const auto frame = [&] {
+        gui.frame(surface, now);
+        now += 20.0;
+    };
+
+    frame();
+    REQUIRE(gui.shell().state().shownBar == 0);
+    REQUIRE_FALSE(gui.shell().state().sequenceFollow);
+
+    // Start transport and advance into bar 2 (240 BPM = 4 beats/sec -> 900 blocks * 64 frames ~ 5.22 PPQ).
+    tap(Control::Play);
+    drainAudio(900);
+    frame();
+    REQUIRE(engine.feed().playing);
+    REQUIRE(engine.feed().ppq >= 4.0);
+    REQUIRE(engine.feed().ppq < 8.0);
+    REQUIRE_FALSE(gui.shell().state().sequenceFollow);
+    REQUIRE(gui.shell().state().shownBar == 0);
+
+    // Enable playback.sequenceFollow via settings -> shownBar immediately tracks bar 2 (index 1).
+    gui.shell().values().set("playback.sequenceFollow", 0, 1.0f);
+    frame();
+    REQUIRE(gui.shell().state().sequenceFollow);
+    REQUIRE(gui.shell().state().shownBar == 1);
+
+    // Guard: holding a STEP key suppresses auto-follow while P-locking.
+    gui.shell().state().shownBar = 0;
+    ev(Kind::Press, Control::Step1);
+    frame();
+    CHECK(gui.shell().state().shownBar == 0);
+    ev(Kind::Release, Control::Step1, 0);
+    frame();
+    CHECK(gui.shell().state().shownBar == 1);
+
+    // Direct UiSync boundary checks at exact ppq = 5.0 (bar 2) for all guard clauses in UiSync.cpp:228.
+    engine::UiFeed feed {};
+    feed.scene = 0;
+    feed.pattern = 0;
+    feed.playing = true;
+    feed.ppq = 5.0;
+
+    auto& st = gui.shell().state();
+    st.focusedScene = -1;
+    st.stepHeldMask = 0;
+    st.sequenceFollow = false;
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    REQUIRE(st.shownBar == 0);
+
+    st.sequenceFollow = true;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    REQUIRE(st.shownBar == 1);
+
+    feed.playing = false;
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    CHECK(st.shownBar == 0);
+
+    feed.playing = true;
+    feed.ppq = -0.1;
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    CHECK(st.shownBar == 0);
+
+    feed.ppq = 5.0;
+    st.focusedScene = 1; // viewScene != playingScene
+    st.shownBar = 0;
+    app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
+    CHECK(st.shownBar == 0);
 }

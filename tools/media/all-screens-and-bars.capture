@@ -1,0 +1,346 @@
+# Full PR-D2 Compiled Visual Capture at 800x480
+# Covers ALL 53 registered ScreenSpec IDs (including device.matrix 4 tabs), multi-state variants, bar/chrome states, and popups.
+# Run via sp16live-media-capture --size 800x480 --resources resources --script tools/media/all-screens-and-bars.capture
+
+samples
+expect home
+press play
+wait 1800
+level
+
+# ---- 1. Core Performance & BUSES Matrix (14 shots) --------------------------------------------------------------------
+shot core-home-global
+
+# Focus rack 4 (ACID, bottom-up Dual 4x4 left grid col=3 visualRow=3 center 486,580) -> switches focus to right TRACKS grid.
+tap 486 580
+wait 400
+shot core-home-rack-focused
+
+# PR-D2 BUSES Matrix (device.matrix): all 4 FolderTabs (TRACKS, RACKS 1-16, GLOBAL BUSES, OUTPUTS O1)
+open device.matrix
+shot core-buses-tracks
+
+tap 284 150
+wait 200
+shot core-buses-racks
+
+tap 464 150
+wait 200
+shot core-buses-global
+
+tap 644 150
+wait 200
+shot core-buses-outputs
+
+open device.fx
+cmd device.setScope 2
+wait 200
+shot core-device-fx-trk
+
+cmd device.setScope 1
+wait 200
+shot core-device-fx-rck
+
+cmd device.setScope 3
+wait 200
+shot core-device-fx-senda
+
+cmd device.setScope 4
+wait 200
+shot core-device-fx-sendb
+
+cmd device.setScope 0
+wait 200
+shot core-device-fx-mst
+
+open arranger
+shot core-arranger
+
+open mixer
+shot core-mixer-racks
+cmd mixer.toggleLayer 1
+wait 200
+shot core-mixer-tracks
+cmd mixer.toggleLayer 0
+wait 120
+
+# ---- 2. Unused / Legacy & Mixer Sub-Screens (10 shots) --------------------------------------------------------------
+open trackSetting
+shot unused-track-setting
+
+open sceneManager
+tap 112 206
+wait 200
+shot unused-scene-manager-pattern
+tap 112 330
+wait 200
+shot unused-scene-manager-seq
+tap 112 454
+wait 200
+shot unused-scene-manager-track
+
+home
+tap 486 580
+wait 300
+open track.fx1
+shot unused-track-fx1
+open track.fx2
+shot unused-track-fx2
+
+cmd mixer.busPage 0
+open mixer.busFx
+shot unused-mixer-busfx-send
+tap 700 188
+wait 200
+shot unused-mixer-busfx-master
+
+open mixer.output
+shot mixer-output
+open mixer.afs
+shot mixer-afs
+
+# ---- 3. Track Menu (ALL 7 states) ------------------------------------------------------------------------------------
+home
+tap 90 580
+wait 300
+open track.menu
+shot track-menu-sample
+
+down shift
+wait 60
+shot track-menu-shift
+up shift
+wait 60
+
+tap 1064 72
+wait 80
+shot track-menu-bypass
+tap 1064 72
+wait 80
+
+# Temporarily cycle empty track 16 (Scene 1 scope = 15) across MIDI / THRU / AS-1 / PLUGIN
+track 16
+param track.type 15 2
+wait 120
+shot track-menu-midi
+
+param track.type 15 1
+wait 120
+shot track-menu-thru
+
+param track.type 15 3
+wait 120
+shot track-menu-as1
+
+param track.type 15 4
+wait 120
+shot track-menu-plugin
+
+# ---- 4. All 13 Track Module Screens & Sampling (15 shots) ------------------------------------------------------------
+# MIDI / Plugin module screens while track 16 is configured
+param track.type 15 2
+wait 80
+open track.note
+shot mod-midi-note
+open track.cc1
+shot mod-midi-cc1
+open track.cc2
+shot mod-midi-cc2
+open track.setScaleMidi
+shot mod-midi-set-scale
+
+param track.type 15 4
+wait 80
+open track.plugin
+shot mod-plugin
+
+# Restore track 16 and focus Rack 6 (FX VOX, col=1 visualRow=2 center 222,464) Track 2 ("Break 128", col=1 visualRow=3 center 836,580)
+param track.type 15 0
+home
+tap 222 464
+wait 300
+tap 836 580
+wait 300
+
+open track.playback
+shot mod-playback
+open track.playback.setScale
+shot mod-set-scale
+open track.playback.setSlice
+shot mod-set-slice
+open track.browse
+shot mod-browse
+open track.ampEnvelope
+shot mod-amp-envelope
+open track.lfo
+shot mod-lfo
+open track.sequence
+shot mod-sequence
+open track.motion
+shot mod-motion
+
+open sampling.edit
+shot sampling-edit
+open sampling.live
+shot sampling-live
+
+# ---- 5. Project & Render (5 shots) -----------------------------------------------------------------------------------
+open project
+shot proj-main
+open project.open
+shot proj-open
+open project.delete
+shot proj-delete
+open project.importScene
+shot proj-import-scene
+open project.renderAudio
+shot proj-render-audio
+
+# ---- 6. Utility Hub, 8 Categories & 11 Sub-Pages (ALL 20 Utility IDs) ------------------------------------------------
+open utility
+shot util-hub
+open utility.playback
+shot util-playback
+open utility.sync
+shot util-sync
+open utility.midi
+shot util-midi
+open utility.pads
+shot util-pads
+open utility.audio
+shot util-audio
+open utility.display
+shot util-display
+open utility.system
+shot util-system
+open utility.info
+shot util-info
+open utility.channelMapIn
+shot util-chmap-in
+open utility.channelMapOut
+shot util-chmap-out
+open utility.midiPorts
+shot util-midi-ports
+open utility.controllers
+shot util-controllers
+open utility.touchStrip.user1
+shot util-strip-user1
+open utility.touchStrip.user2
+shot util-strip-user2
+open utility.touchCalibration
+shot util-touch-cal
+open utility.library
+shot util-library
+open utility.audioDevice
+shot util-audio-device
+open utility.outputMap
+shot util-output-map
+open utility.keyboardMap
+shot util-keyboard-map
+
+# ---- 7. Bars & Chrome Specific State Shots (10 shots) ----------------------------------------------------------------
+home
+dspload 0.37 0
+toast Pattern 01 queued
+shot bar-status-dsp-norm-toast
+
+press rec
+wait 60
+dspload 0.92 1
+caution afs Overdrive input clipping
+shot bar-status-dsp-warn-caution
+press rec
+wait 60
+clearcaution afs
+param ui.showDsp 0 0
+wait 80
+
+padmute mute
+shot bar-status-mute-badge
+padmute solo
+shot bar-status-solo-badge
+padmute none
+
+open utility.channelMapIn
+shot bar-status-deep-ellipsis
+
+open project
+shot bar-context-back-menu
+
+open track.playback
+shot bar-context-track
+
+open track.menu
+tap 1064 72
+wait 80
+shot bar-context-type-bypass
+tap 1064 72
+wait 80
+
+home
+tap 90 580
+wait 300
+open track.fx1
+shot bar-context-preset-card
+
+home
+down step.1
+wait 80
+shot bar-strip-plock-step
+up step.1
+wait 60
+
+# ---- 8. Popups & Overlays (12 shots) ---------------------------------------------------------------------------------
+home
+popup bpmQuantize
+shot pop-bpm-quantize
+dismiss
+
+popup track.copyToTrack
+shot pop-copy-track-to-track
+dismiss
+
+popup track.copyToScene
+shot pop-copy-track-to-scene
+dismiss
+
+popup scene.copyToScene
+shot pop-copy-scene-to-scene
+dismiss
+
+popup confirm.deleteTrack
+shot pop-confirm-delete-track
+dismiss
+
+open track.fx1
+popup fx.select
+shot pop-fx-select
+dismiss
+
+open track.menu
+popup track.type
+shot pop-track-type
+dismiss
+
+open sampling.edit
+popup sampling.source
+shot pop-sampling-source
+dismiss
+
+open utility.system
+popup utility.confirm.massStorage
+shot pop-confirm-mass-storage
+dismiss
+
+home
+dialog RENAME TRACK
+shot pop-dialog-keyboard
+dismiss
+
+message STANDBY SAVE FAILED
+shot pop-message-standby
+dismiss
+
+progress "RENDERING AUDIO" 0.65
+shot pop-progress
+dismiss

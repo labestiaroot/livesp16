@@ -33,11 +33,19 @@ namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 using hal::Control;
 
-// Fixed-area targets (ADR-TWL-04, TWL-03.1): the screen ids the screens register.
-constexpr std::string_view kMenuTargets[] = {"device.fx", "arranger", "utility"};
+// Fixed-area targets (PR-D2 D-03): [MIXER], [BUSES], [SONG], [UTILITY].
+constexpr std::string_view kDeviceMatrix = "device.matrix", kDeviceFx = "device.fx";
 constexpr std::string_view kProject = "project", kArranger = "arranger", kBpmQuantize = "bpmQuantize",
                            kTrackType = "track.type", kUtility = "utility", kMixer = "mixer",
                            kTrackSetting = "trackSetting";
+
+bool stripHasColumns(const StripSpec& strip) noexcept
+{
+    for (const auto& col : strip.columns)
+        if (! col.empty())
+            return true;
+    return false;
+}
 constexpr int kMaxPopupDepth = 2; // UID-914 (a Message may stack above, errors only)
 constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
 constexpr float kDspHigh = 0.8f;        // the readout turns `warn` at or above 80 % (a lasting 100 % cracks)
@@ -117,7 +125,52 @@ void Shell::log(const char* fmt, ...) const
 
 UiContext Shell::context(const tokens::Palette& p, double nowMs)
 {
-    return UiContext{p, measure_, nowMs, focus_};
+    return UiContext{p, measure_, nowMs, focus_, themeStyle_};
+}
+
+bool Shell::hasBoundColumns() const noexcept
+{
+    for (const auto* spec : bound_)
+        if (spec != nullptr)
+            return true;
+    return false;
+}
+
+bool Shell::stripCollapsed() const noexcept
+{
+    // PR-D2 D-02: STEP 1..16 p-lock hold immediately restores KnobStrip to 96 lpx.
+    if (state_.effectiveStepHeldMask() != 0)
+        return false;
+    // Parameterless floating modal collapses KnobStrip (S4: MODAL_PASSTHROUGH, UID-913).
+    for (auto it = stack_.rbegin(); it != stack_.rend(); ++it)
+    {
+        if ((*it)->closed)
+            continue;
+        if (! (*it)->bindings().empty())
+            return false;
+        if ((*it)->kind() == PopupSpec::Kind::Modal)
+            return true;
+        break;
+    }
+    return ! hasBoundColumns();
+}
+
+float Shell::effectiveStripY() const noexcept
+{
+    return stripCollapsed() ? L::canvasH : L::stripY;
+}
+
+RectF Shell::bodyBounds() const noexcept
+{
+    return stripCollapsed() ? L::bodyCollapsed : L::body;
+}
+
+RectF Shell::activeModalRect() const noexcept
+{
+    if (stripCollapsed())
+        return L::modalPanel;
+    // Clear KnobStrip (y=672) when a floating modal screen owns bound encoders (PR-D2 D-12/D-13).
+    return {L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w, L::stripY - (L::bodyY + L::gap) - L::gap};
 }
 
 // --- navigation ------------------------------------------------------------------------------------------------------
@@ -134,7 +187,8 @@ void Shell::enterScreen(double nowMs)
     focus_.stripBound = false;
     const int remembered = nav_.focusOf(s.id);
     rail_.clear();
-    const auto rects = L::bodyRects(s.body);
+    const bool initialCollapsed = ! stripHasColumns(s.strip) && state_.effectiveStepHeldMask() == 0;
+    const auto rects = L::bodyRects(s.body, initialCollapsed);
     const float railWidth = rects.rail.w > 0 ? rects.rail.w : L::railW;
     const std::size_t items = std::min(s.rail.size(), L::railDenseMax);
     for (std::size_t i = 0; i < items; ++i)
@@ -144,9 +198,17 @@ void Shell::enterScreen(double nowMs)
     leaveGuard_ = nullptr;
     presetOwner_ = nullptr;
     selectionKeeper_ = nullptr;
-    body_.reset(); // the old body goes before the new one is made (it may unbind what the new one binds)
+    body_.reset(); // lazy destroy on exit: 0 bytes body RAM when closed (PR-D2 D-08)
     const auto make = s.bodyComponent.empty() ? nullptr : bodies_.find(s.bodyComponent);
-    body_ = make != nullptr ? make(s, BodyArgs{rects.content, {}, this}) : nullptr;
+    const RectF modalRect = initialCollapsed
+                                ? L::modalPanel
+                                : RectF{L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w,
+                                        L::stripY - (L::bodyY + L::gap) - L::gap};
+    const RectF bodyContentRect =
+        s.modal ? RectF{modalRect.x + L::pad, modalRect.y + L::modalTitleH + L::pad, modalRect.w - 2 * L::pad,
+                        modalRect.h - L::modalTitleH - 2 * L::pad}
+                : rects.content;
+    body_ = make != nullptr ? make(s, BodyArgs{bodyContentRect, {}, this}) : nullptr;
     railOwner_ = dynamic_cast<RailOwner*>(body_.get());
     stripOwner_ = dynamic_cast<StripOwner*>(body_.get());
     leaveGuard_ = dynamic_cast<LeaveGuard*>(body_.get());
@@ -190,6 +252,7 @@ bool Shell::open(std::string_view id)
         log("NAV %.*s not registered", static_cast<int>(id.size()), id.data());
         return false;
     }
+    changedSinceFrame_ = true;
     return true;
 }
 
@@ -263,7 +326,7 @@ void Shell::resolveStrip()
     bound_.fill(nullptr);
     boundKey_.fill({});
     touchedMs_.fill(-1e9);
-    if (top != nullptr) // the popup's own columns (UID-125); no tab
+    if (top != nullptr) // the popup's own columns (UID-125, PR-D2 D-13): show modal's real title in owner bar
     {
         for (const auto& b : top->bindings())
             if (b.column < base::kKnobs && values_ != nullptr)
@@ -272,7 +335,8 @@ void Shell::resolveStrip()
                 bound_[b.column] = values_->spec(b.key);
             }
         groupMask_ = 0;
-        tab_.set({});
+        const auto title = top->stripTitle();
+        tab_.set(title.empty() ? nav_.current().title : title);
         return;
     }
     const auto& strip = stripOverride_ != nullptr ? *stripOverride_ : nav_.current().strip;
@@ -286,7 +350,7 @@ void Shell::resolveStrip()
                                                                      : values_->spec(strip.columns[n]);
     }
     groupMask_ = strip.groupMask;
-    tab_.set(strip.tab);
+    tab_.set(strip.tab.empty() && nav_.current().modal ? nav_.current().title : strip.tab);
 }
 
 bool Shell::knobLockable(int n0) const
@@ -394,19 +458,24 @@ void Shell::updateStripModel(double nowMs)
             continue;
         const auto key = boundKey_[n];
         c.spec = spec;
-        c.value = values_->get(key, scope);
-        if (heldMask != 0)
+        if (values_ != nullptr)
         {
-            float lock = 0;
-            if (values_->lockOf(key, scope, state_.heldPatternStep(), lock))
+            c.value = values_->get(key, scope);
+            if (heldMask != 0)
             {
-                c.locked = true;
-                c.value = lock;
+                float lock = 0;
+                if (values_->lockOf(key, scope, state_.heldPatternStep(), lock))
+                {
+                    c.locked = true;
+                    c.value = lock;
+                }
+                c.disabled = ! spec->lockable;
             }
-            c.disabled = ! spec->lockable;
+            if (values_->columnDisabled(key, scope))
+                c.disabled = true;
         }
-        if (values_->columnDisabled(key, scope))
-            c.disabled = true;
+        else if (heldMask != 0)
+            c.disabled = ! spec->lockable;
         c.touched = nowMs - touchedMs_[n] < timing::recentlyTouchedMs;
         c.fine = state_.shift;
         if (stripOwner_ != nullptr && ! popupStrip_)
@@ -494,10 +563,17 @@ void Shell::updateFrameModels(double nowMs)
     cb.activeDevices = state_.activeDeviceCount;
     cb.menuSelected = -1;
     for (const auto id : nav_.path())
-        for (int i = 0; i < 3; ++i)
-            if (id == kMenuTargets[i] ||
-                (i == 0 && (id == "track.fx1" || id == "track.fx2" || id == "mixer.busFx")))
-                cb.menuSelected = i;
+    {
+        if (id == kMixer)
+            cb.menuSelected = 0;
+        else if (id == kDeviceMatrix || id == kDeviceFx || id == "track.fx1" || id == "track.fx2" ||
+                 id == "mixer.busFx" || id == "mixer.output")
+            cb.menuSelected = 1;
+        else if (id == kArranger)
+            cb.menuSelected = 2;
+        else if (id == kUtility)
+            cb.menuSelected = 3;
+    }
     const auto& tr = state_.selected();
     cb.track = state_.selectedTrack;
     cb.trackName = tr.name;
@@ -568,7 +644,7 @@ void Shell::frame(DrawList& dl, double nowMs)
     feeds_.poll(nowMs, &state_);
     updateFrameModels(nowMs);
 
-    const auto& base = theme::palette(state_.dark);
+    const auto& base = theme::palette();
     auto ctx = context(base, nowMs);
     dl.fill(L::canvas, base.bg);
 
@@ -576,7 +652,16 @@ void Shell::frame(DrawList& dl, double nowMs)
     const double slowMs = state_.reduceMotion ? 0 : tk::motionSlowMs;
     const float t = theme::ease(theme::progress(nowMs, screenSinceMs_, slowMs));
     const auto bodyPalette = t < 1 ? theme::faded(base, t) : base;
-    UiContext bodyCtx{bodyPalette, measure_, nowMs, focus_};
+    UiContext bodyCtx{bodyPalette, measure_, nowMs, focus_, themeStyle_};
+    const bool modalScreen = nav_.current().modal;
+    // For floating modal screens (PR-D2 D-12), draw static chrome behind the modal scrim/panel so L::modalPanel
+    // (y=64..704 when KnobStrip collapses) is never occluded by ContextBar (y=32..112), matching Modal popups.
+    if (modalScreen)
+    {
+        statusRow_.build(dl, ctx);
+        contextBar_.build(dl, ctx);
+        draw::scrim(dl, bodyPalette, L::canvas);
+    }
     // During the transition the body is built into a scratch list and re-appended shifted by the slide offset (the
     // DrawList has no transform); otherwise it is built in place.
     const float slide =
@@ -584,6 +669,12 @@ void Shell::frame(DrawList& dl, double nowMs)
     auto& target = slide != 0 ? slideList_ : dl;
     if (slide != 0)
         slideList_.clear();
+    if (modalScreen)
+    {
+        const RectF mr = activeModalRect();
+        draw::panel(target, bodyPalette, themeStyle_, mr);
+        draw::titleBand(target, bodyPalette, themeStyle_, mr, L::modalTitleH, nav_.current().title, false, true, true);
+    }
     for (std::size_t i = 0; i < rail_.size(); ++i)
     {
         const auto& item = rail_[i];
@@ -605,23 +696,29 @@ void Shell::frame(DrawList& dl, double nowMs)
                 dl.fill(r, c.argb, c.radius);
             else if (c.op == DrawCmd::Op::Stroke)
                 dl.stroke(r, c.argb, c.strokeWidth, c.radius);
-            else if (c.op == DrawCmd::Op::Image)
+            else if (c.op == DrawCmd::Op::Image && c.image != nullptr)
                 dl.image(r, *c.image, c.argb);
-            else
+            else if (c.op == DrawCmd::Op::Text)
                 dl.text(r.x, r.y, c.align, c.style, c.argb, slideList_.textOf(c));
         }
 
     // The frame regions never animate (UID-015: static chrome).
-    statusRow_.build(dl, ctx);
-    contextBar_.build(dl, ctx);
+    if (! modalScreen)
+    {
+        statusRow_.build(dl, ctx);
+        contextBar_.build(dl, ctx);
+    }
     const bool covered = std::any_of(stack_.begin(), stack_.end(), [](const auto& p) { return p->coversStrip(); });
-    // A screen that bound its strip while it was built (PluginPage: the encoders' page) is shown this frame: the model
-    // would name the old binding (and view the tab's text by its old length: "CHORUS" after "OSC A" read "CHORU").
+    // A screen that bound its strip while it was built (PluginPage: the encoders' page) is shown this frame.
     if (stripRebound_)
         updateStripModel(nowMs);
-    if (! covered)
+    const bool collapsed = stripCollapsed();
+    if (! covered && ! collapsed && ! popupStrip_)
         strip_.build(dl, ctx);
     buildPopups(dl, base, ctx, nowMs);
+    // When a Modal popup owns the KnobStrip (D-13 1:1 binding), draw the strip above the scrim so it stays crisp.
+    if (! covered && ! collapsed && popupStrip_)
+        strip_.build(dl, ctx);
     changedSinceFrame_ = false;
 }
 
@@ -639,7 +736,7 @@ void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ct
         p->dx = level > 0 && p->kind() == PopupSpec::Kind::List ? L::nestedOffset : 0;
         p->dy = L::popupRise * (1 - e) + p->dx;
         const auto pal = e < 1 ? theme::faded(base, e) : base;
-        UiContext pctx{pal, measure_, nowMs, focus_};
+        UiContext pctx{pal, measure_, nowMs, focus_, themeStyle_};
         p->build(dl, pctx);
         ++level;
     }
@@ -651,7 +748,7 @@ void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ct
             continue;
         draw::scrim(dl, theme::faded(base, e), L::canvas);
         p->dy = L::popupRise * (1 - e) + p->dx;
-        UiContext pctx{theme::faded(base, e), measure_, nowMs, focus_};
+        UiContext pctx{theme::faded(base, e), measure_, nowMs, focus_, themeStyle_};
         p->build(dl, pctx);
     }
     closing_.erase(
@@ -681,8 +778,8 @@ void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ct
 
 bool Shell::dirty(double nowMs) const
 {
-    if (changedSinceFrame_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 || strip_.dirty(nowMs) ||
-        statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
+    if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
+        strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
         state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_)
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
@@ -818,9 +915,18 @@ void Shell::contextAction(ContextBar::Item item)
             changedSinceFrame_ = true;
         }
         break;
-    case ContextBar::Devices:
-        if (! command({"devices.open", 0}))
-            open(kMenuTargets[0]);
+    case ContextBar::Mixer:
+        if (current != kMixer)
+            open(kMixer);
+        break;
+    case ContextBar::Buses:
+        if (screens_.find(kDeviceMatrix) != nullptr)
+        {
+            if (current != kDeviceMatrix)
+                open(kDeviceMatrix);
+        }
+        else if (! command({"devices.open", 0}))
+            open(kDeviceFx);
         break;
     case ContextBar::Song:
         if (current != kArranger)
@@ -899,14 +1005,29 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         showCautions();
         return;
     }
-    if (y >= L::stripY)
+    if (! stripCollapsed() && y >= L::stripY)
     {
         touchOwner_ = TouchOwner::Strip;
         dragColumn_ = strip_.columnAt(x, y);
         dragY_ = y;
         return;
     }
-    if (y >= L::contextY && y < L::bodyY)
+    if (nav_.current().modal)
+    {
+        const RectF mr = activeModalRect();
+        if (! contains(mr, x, y))
+        {
+            back();
+            return; // tap outside floating modal closes safely via back() (no click-through to dimmed chrome)
+        }
+        if (y < mr.y + L::modalTitleH)
+        {
+            if (x >= mr.x + mr.w - 28 - L::rowH / 2 && x < mr.x + mr.w)
+                back();
+            return; // absorb title-bar taps inside modal so ContextBar behind L::modalPanel is never hit
+        }
+    }
+    else if (y >= L::contextY && y < L::bodyY)
     {
         contextAction(contextBar_.hit(x, y));
         return;
@@ -917,7 +1038,7 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
             activateRail(i, x, y); // buttons, toggles and selectors act on the first tap (UID-155)
             return;
         }
-    if (body_ && y >= L::bodyY)
+    if (body_ && (y >= L::bodyY || nav_.current().modal))
     {
         if (focus_.focused >= 0 && ! rail_.empty())
             focus_.focused = -1;
@@ -981,7 +1102,7 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
     changedSinceFrame_ = true;
     interruptAnimations();
     eraseClosedPopups();
-    auto ctx = context(theme::palette(state_.dark), nowMs_);
+    auto ctx = context(theme::palette(), nowMs_);
 
     if (e.control == Control::Shift && (e.kind == Kind::Press || e.kind == Kind::Release))
     {
@@ -1115,12 +1236,33 @@ bool Shell::popupHandle(const hal::ControlEvent& e, UiContext& ctx)
             return true;
         resolveStrip();
         updateStripModel(nowMs_);
-        turnEncoder(hal::indexOf(e.control) - 1, e.value, nowMs_);
+        const int colIdx = hal::indexOf(e.control) - 1;
+        // PR-D2 D-13 & Threat Model §1.2: when a Modal owns KnobStrip, only bound columns respond; unbound encoders are
+        // swallowed rather than silently mutating hidden background screen parameters.
+        if (colIdx >= 0 && colIdx < base::kKnobs && bound_[static_cast<std::size_t>(colIdx)] != nullptr)
+            turnEncoder(colIdx, e.value, nowMs_);
         return true;
+    }
+    // Allow direct touch drag on the KnobStrip while a bound Modal owns it (without leaking touch to background body).
+    if (touch::isTouch(e) && popupStrip_ && ! top->coversStrip() && ! stripCollapsed())
+    {
+        if (e.value == touch::kDown && touch::y(e) >= L::stripY)
+        {
+            touchOwner_ = TouchOwner::Strip;
+            dragColumn_ = strip_.columnAt(touch::x(e), touch::y(e));
+            dragY_ = touch::y(e);
+            touchDrags_ = 0;
+            return true;
+        }
+        if (dragColumn_ >= 0 && (e.value == touch::kDrag || e.value == touch::kUp))
+        {
+            handleTouch(e, ctx);
+            return true;
+        }
     }
     if (encoder || hal::isPad(e.control) || e.control == Control::Play || e.control == Control::Stop ||
         e.control == Control::Rec)
-        return false; // performance controls and unbound encoders reach the screen behind
+        return false; // UID-913: performance controls and parameterless-modal encoders reach live performance engine
     if (e.control == Control::Back && e.kind == Kind::Press)
         log("INPUT back (popup)");
     else if (e.control == Control::SelectorPush && e.kind == Kind::Press)

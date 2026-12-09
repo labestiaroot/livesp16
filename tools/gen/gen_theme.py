@@ -21,7 +21,7 @@ MOTION = ["instant", "fast", "base", "slow", "meter-release", "peak-hold", "pad-
 SIZES = ["hit-min", "icon", "icon-s", "focus-ring-offset", "status-row", "context-bar", "knob-strip", "rail"]
 BORDERS = ["hairline", "focus", "track-frame"]
 GROUPS = ["meta", "color", "font", "space", "radius", "border", "elevation", "motion", "size"]
-COLOUR_GROUPS = ["dark", "light", "track", "scene"]
+COLOUR_GROUPS = ["dark", "track", "scene"]
 FONT_GROUPS = ["family", "feature", "style"]
 ELEVATIONS = ["0", "1", "2"]
 SHADOW = re.compile(r"(-?\d+)(?:px)?\s+(-?\d+)(?:px)?\s+(\d+)(?:px)?\s+(?:(\d+)(?:px)?\s+)?(#[0-9A-Fa-f]{6,8})")
@@ -81,12 +81,12 @@ def main() -> int:
              f"inline constexpr int canvasHeight = {canvas['height']};", "",
              "struct Palette", "{"]
     lines += [f"    std::uint32_t {ident(k)};" for k in COLOUR_KEYS + DARK_ONLY] + ["};", ""]
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         pal = need(colour, theme, "color")
         check_known(pal, COLOUR_KEYS + DARK_ONLY, f"color.{theme}")
         values = []
         for k in COLOUR_KEYS + DARK_ONLY:
-            entry = pal.get(k) or (colour["dark"].get(k) if k in DARK_ONLY else None)
+            entry = pal.get(k)
             if entry is None:
                 raise SystemExit(f"tokens: missing color.{theme}.{k}")
             values.append(f"    {argb(entry['$value'])}, // {k}")

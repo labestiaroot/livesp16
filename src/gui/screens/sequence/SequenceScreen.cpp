@@ -43,11 +43,13 @@ namespace
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr float kRowY = L::contentBottom - 96; // the button row: 88 tall, 8 above the content bottom (y 536)
-constexpr RectF kTriggerType {16, kRowY, 472, 88}, kBar {504, kRowY, 488, 88}, kClear {1008, kRowY, 120, 88},
-    kQuantize {1144, kRowY, 120, 88};
+// PR-D2 D-14: single compact 64 lpx bottom tool row (TRIGGER TYPE · passive BAR x/y · CLEAR · QUANTIZE), maximizing StepGrid.
+constexpr float kRowY = L::contentBottom - 64; // y = 592..656
+constexpr RectF kTriggerType {16, kRowY, 480, 64}, kBarReadout {512, kRowY, 224, 64}, kClear {752, kRowY, 248, 64},
+    kQuantize {1016, kRowY, 248, 64};
+static_assert(L::onGrid(kTriggerType) && L::onGrid(kBarReadout) && L::onGrid(kClear) && L::onGrid(kQuantize));
+static_assert(L::insideTemplate(BodyTemplate::Grid, kTriggerType) && L::insideTemplate(BodyTemplate::Grid, kQuantize));
 constexpr std::string_view kTypes[] = {"FULL", "HALF", "PARAM"};
-constexpr std::string_view kBars[] = {"BAR1", "BAR2", "BAR3", "BAR4"};
 constexpr std::string_view kColumnIds[3] = {"seq.offset", "seq.retriggerCount", "seq.retriggerSpeed"};
 constexpr int kTargetColumns = 3, kColShift = 3, kBarsMax = base::kStepsPerPattern / kStepsPerBar;
 constexpr double kLongPressMs = 500;
@@ -96,12 +98,24 @@ public:
 
         SegmentedModel type {kTypes, triggerType(), 0, "TRIGGER TYPE", 0, focus_ == 0};
         Segmented::draw(dl, ctx, kTriggerType, type);
+
+        // Passive BAR x/y indicator (PR-D2 D-14: bar switching uses physical Bar1..Bar4 keys; follows playhead when sequenceFollow ON).
+        const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        const int curBar = bar();
         const int bars = barCount();
-        SegmentedModel shown {kBars, bar() - 1, static_cast<std::uint32_t>(0xF & ~((1u << bars) - 1)), "BAR", 0,
-                              focus_ == 1};
-        Segmented::draw(dl, ctx, kBar, shown);
-        Button::draw(dl, ctx, kClear, {"CLEAR", ButtonStyle::Plain, false, pressed_ == 2, focus_ == 2, "TRIGGERS"});
-        Button::draw(dl, ctx, kQuantize, {"QUANTIZE", ButtonStyle::Plain, false, pressed_ == 3, focus_ == 3});
+        const bool follow = host_ != nullptr && host_->state().sequenceFollow;
+        dl.fill(kBarReadout, p.surface1, rad);
+        dl.stroke(kBarReadout, follow ? p.accent : p.borderStrong, ctx.style.outlineWidth, rad);
+        barText_.format("BAR %d/%d", curBar, bars);
+        dl.text(kBarReadout.x + kBarReadout.w * 0.5f, kBarReadout.y + (follow ? 24.0f : 32.0f), Align::Centre,
+                TextStyleId::Title, p.text1, barText_.view());
+        if (follow)
+            dl.text(kBarReadout.x + kBarReadout.w * 0.5f, kBarReadout.y + 48.0f, Align::Centre, TextStyleId::Caption,
+                    p.accent, "FOLLOW ON");
+
+        Button::draw(dl, ctx, kClear, {"CLEAR TRIGGERS", ButtonStyle::Plain, false, pressed_ == 1, focus_ == 1});
+        Button::draw(dl, ctx, kQuantize, {"QUANTIZE", ButtonStyle::Plain, false, pressed_ == 2, focus_ == 2});
     }
 
     bool dirty(double) const override { return targets_ != 0 || (host_ != nullptr && host_->state().playing); }
@@ -122,7 +136,7 @@ public:
         }
         if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
         {
-            focus_ = std::clamp(focus_ + e.value, 0, 3); // TRIGGER TYPE → BAR → CLEAR → QUANTIZE
+            focus_ = std::clamp(focus_ + e.value, 0, 2); // TRIGGER TYPE → CLEAR → QUANTIZE
             return true;
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
@@ -308,12 +322,9 @@ private:
             setTriggerType(segment >= 0 ? segment : (triggerType() + 1) % 3);
             break;
         case 1:
-            selectBar(segment >= 0 ? segment + 1 : bar() % barCount() + 1);
-            break;
-        case 2:
             askClear();
             break;
-        case 3:
+        case 2:
             quantize();
             break;
         default:
@@ -433,34 +444,42 @@ private:
         }
         if (const int seg = segmentAt(kTriggerType, 3, x, y); seg >= 0)
             activate(0, seg);
-        else if (const int b = segmentAt(kBar, kBarsMax, x, y); b >= 0)
-            activate(1, b);
         else if (contains(kClear, x, y))
         {
-            pressed_ = 2;
-            activate(2, -1);
+            pressed_ = 1;
+            activate(1, -1);
         }
         else if (contains(kQuantize, x, y))
         {
-            pressed_ = 3;
-            activate(3, -1);
+            pressed_ = 2;
+            activate(2, -1);
         }
         else
             return false;
         return true;
     }
 
-    // --- per frame: long-press hold ---
+    // --- per frame: sequenceFollow playhead sync + long-press hold ---
     void sync(double nowMs)
     {
         if (host_ == nullptr)
             return;
+        auto& st = host_->state();
+        if (st.playing && st.sequenceFollow)
+        {
+            const auto& v = view();
+            if (v.playStep > 0)
+            {
+                const int playBar0 = std::clamp((v.playStep - 1) / kStepsPerBar, 0, barCount() - 1);
+                st.shownBar = playBar0;
+            }
+        }
         if (touchStep_ > 0 && ! heldByTouch_ && ! touchSwiping_ && nowMs - touchAtMs_ >= kLongPressMs)
         {
             heldByTouch_ = true;
             const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (touchStep_ - 1));
-            host_->state().stepHeldMask = static_cast<std::uint16_t>(host_->state().stepHeldMask | bit);
-            host_->state().stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
+            st.stepHeldMask = static_cast<std::uint16_t>(st.stepHeldMask | bit);
+            st.stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
         }
     }
 
@@ -478,6 +497,7 @@ private:
     bool touchSwiping_ = false;
     std::uint16_t touchSwipedMask_ = 0;
     mutable std::array<std::array<char, 24>, kTargetColumns> columnText_ {};
+    mutable FixedText<24> barText_ {};
 };
 
 std::unique_ptr<Widget> makeSequenceBody(const ScreenSpec&, const BodyArgs& a)

@@ -109,46 +109,59 @@ void tap(snapshot::ShellFixture& fx, float canvasX, float canvasY)
     fx.settle();
 }
 
-TEST_CASE("snapshot.utility: UTILITY is a panel of categories; BACK returns to the category's tile", "[snapshot]")
+TEST_CASE("snapshot.utility: UTILITY is a 2-pane modal; SHIFT+turn switches categories live and remembers active category", "[snapshot]")
 {
     gui::screens::utility::forgetUtilityFocus();
     snapshot::ShellFixture fx;
+    const auto drew = [&](std::string_view text) {
+        for (const auto& c : fx.dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && fx.dl.textOf(c) == text)
+                return true;
+        return false;
+    };
     REQUIRE(fx.shell->open("utility"));
     fx.settle();
-    push(fx); // the first tile
-    CHECK(fx.shell->current().id == "utility.playback");
+    CHECK(fx.shell->current().modal);
+    CHECK(drew("SEQUENCE FOLLOW")); // Category 0 (PLAYBACK) live immediately on right pane
+    shiftTurn(fx, 1);               // SYNC
+    CHECK(drew("SYNC SOURCE SELECT"));
+    shiftTurn(fx, 1);               // MIDI
+    CHECK(drew("CHANNEL MAPPING"));
+    shiftTurn(fx, 1);               // PADS
+    CHECK(drew("VELOCITY"));
+    // Leaving and re-entering utility remembers category 3 (PADS).
     back(fx);
-    REQUIRE(fx.shell->current().id == "utility");
-    turn(fx, 3); // PLAYBACK → SYNC → MIDI → PADS & STRIP
-    push(fx);
-    CHECK(fx.shell->current().id == "utility.pads");
-    back(fx);
-    REQUIRE(fx.shell->current().id == "utility");
-    push(fx); // the remembered tile
-    CHECK(fx.shell->current().id == "utility.pads");
-    back(fx);
-    shiftTurn(fx, 1); // SHIFT + turn: the tile below (PADS & STRIP → INFORMATION)
-    push(fx);
-    CHECK(fx.shell->current().id == "utility.info");
-    back(fx);
-    turn(fx, 20); // clamps on the last tile
-    push(fx);
-    CHECK(fx.shell->current().id == "utility.info");
+    REQUIRE(fx.shell->current().id == "home");
+    REQUIRE(fx.shell->open("utility"));
+    fx.settle();
+    CHECK(drew("VELOCITY"));
+    for (int i = 0; i < 6; ++i)
+        shiftTurn(fx, 1); // steps through AUDIO -> DISPLAY -> SYSTEM -> INFO and clamps at category 7 (INFO)
+    CHECK(drew("Version No."));
 }
 
-TEST_CASE("snapshot.utility: a tap on a tile opens its category", "[snapshot]")
+TEST_CASE("snapshot.utility: a tap on a sidebar category switches the right pane live without leaving utility", "[snapshot]")
 {
     gui::screens::utility::forgetUtilityFocus();
     snapshot::ShellFixture fx;
+    const auto drew = [&](std::string_view text) {
+        for (const auto& c : fx.dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && fx.dl.textOf(c) == text)
+                return true;
+        return false;
+    };
     REQUIRE(fx.shell->open("utility"));
     fx.settle();
-    tap(fx, 16 + 1 * 316 + 150, 216 + 184 + 16 + 92); // second row, second column: DISPLAY
-    CHECK(fx.shell->current().id == "utility.display");
-    back(fx);
-    tap(fx, 16 + 2 * 316 + 150, 216 + 92); // MIDI
-    CHECK(fx.shell->current().id == "utility.midi");
-    back(fx);
-    tap(fx, 640, 170); // the title band: nothing
+    // Sidebar item 5 (DISPLAY): {104, 136 + 68*5 = 476, 240, 64} -> center (224, 508).
+    tap(fx, 224, 508);
+    CHECK(fx.shell->current().id == "utility");
+    CHECK(drew("THEME"));
+    // Sidebar item 2 (MIDI): {104, 136 + 68*2 = 272, 240, 64} -> center (224, 304).
+    tap(fx, 224, 304);
+    CHECK(fx.shell->current().id == "utility");
+    CHECK(drew("CHANNEL MAPPING"));
+    // Title band tap inside modal (y = 90, x = 640): absorbed, stays in utility.
+    tap(fx, 640, 90);
     CHECK(fx.shell->current().id == "utility");
 }
 
@@ -176,16 +189,17 @@ TEST_CASE("snapshot.utility: push on a › row opens its page, BACK returns thro
     CHECK(fx.shell->current().id == "utility.midi");
 }
 
-TEST_CASE("snapshot.utility: every setting is on one category page", "[snapshot]")
+TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Play default + Developer Mode gating)", "[snapshot]")
 {
     namespace u = gui::screens::utility;
     snapshot::TableSource values;
     u::UtilityView view; // a unit with a keyboard: every platform row offered
     view.backlight = view.standby = view.touchCalibration = true;
     using List = std::vector<std::string>;
+    // PR-D2 D-16 Plug-and-Play defaults (developerMode == false): dev/desktop rows hidden.
     const std::pair<std::string_view, List> pages[] = {
         {"utility.playback",
-         {"PATTERN QUANTIZE", "PAD STARTS SEQUENCE", "PATTERN SWITCH", "SCENE BPM", "SONG END",
+         {"SEQUENCE FOLLOW", "PATTERN QUANTIZE", "PAD STARTS SEQUENCE", "PATTERN SWITCH", "SCENE BPM", "SONG END",
           "RESTART FX LFOS ON PLAY", "MONITOR", "VOLUME", "COUNT IN"}},
         // PRO DJ LINK's and AUDIO IN OFFSET: only while it is the source; AUDIO IN SOURCE (AUDIO INPUT BPM too) always
         {"utility.sync", {"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "LINK SETTING"}},
@@ -198,14 +212,12 @@ TEST_CASE("snapshot.utility: every setting is on one category page", "[snapshot]
           "MUTE LED BRIGHTNESS", "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON", "REPEAT ZONES",
           "REPEAT PRIORITY"}},
         {"utility.audio",
-         {"AUDIO INTERFACE", "HYBRID", "DEVICE", "SAMPLE RATE", "BUFFER SIZE", "INPUT CHANNELS", "FILTER",
-          "PARITY MODE", "INPUT LATENCY", "STRETCH ENGINE", "MAIN", "ASSIGN 3/4", "ASSIGN 5/6", "ASSIGN 7/8",
-          "HEADPHONES", "AFS SEND", "AFS RETURN"}},
+         {"BUFFER SIZE", "AUDIO INTERFACE", "ANALOG LIMITER", "STRETCH ENGINE"}},
         {"utility.display",
-         {"LCD BRIGHTNESS", "SCREEN SAVER", "THEME", "UI SCALE", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE",
+         {"LCD BRIGHTNESS", "SCREEN SAVER", "THEME", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE",
           "TOUCH PANEL CALIBRATION"}},
         {"utility.system",
-         {"AUTO STANDBY", "RESUME", "AUTOSAVE", "LIBRARY LOCATIONS", "KEYBOARD MAP", "SIXTEEN EXTENSIONS"}},
+         {"AUTO STANDBY", "RESUME", "AUTOSAVE", "LIBRARY LOCATIONS", "DEVELOPER MODE"}},
         {"utility.info", {"Version No.", "DISK SPACE"}},
     };
     for (const auto& [page, labels] : pages)
@@ -221,9 +233,14 @@ TEST_CASE("snapshot.utility: every setting is on one category page", "[snapshot]
           List {"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "AUDIO IN OFFSET", "LINK SETTING"});
     const u::UtilityView desktop {}; // no backlight, standby or touch panel
     CHECK(u::rowLabels("utility.display", values, &desktop) ==
-          List {"THEME", "UI SCALE", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE"});
+          List {"THEME", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE"});
 
-    // C10: HW LIMITER (IC5202) appears on utility.audio / utility.audioDevice only when filter == "ANALOG (filter loop)".
+    // PR-D2 D-16: enabling system.developerMode reveals UI SCALE, KEYBOARD MAP, SIXTEEN EXTENSIONS, HW LIMITER & audio dev rows.
+    values.set("system.developerMode", 0, 1.0f);
+    CHECK(u::rowLabels("utility.display", values, &desktop) ==
+          List {"THEME", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "UI SCALE"});
+
+    // C10: HW LIMITER (IC5202) appears on utility.audio / utility.audioDevice only when filter == "ANALOG (filter loop)" and developerMode == ON.
     u::UtilityView unitAudio;
     unitAudio.filter = "ANALOG (filter loop)";
     const auto unitAudioRows = u::rowLabels("utility.audio", values, &unitAudio);
@@ -239,6 +256,8 @@ TEST_CASE("snapshot.utility: a preference edits live, BACK restores it and stays
 {
     gui::screens::utility::forgetUtilityFocus();
     snapshot::ShellFixture fx;
+    fx.shell->state().developerMode = true;
+    fx.values.set("system.developerMode", 0, 1.0f);
     REQUIRE(fx.shell->open("utility.outputMap"));
     fx.settle();
     CHECK(fx.values.get("audio.out.main", 0) == 1); // 1/2
@@ -299,6 +318,8 @@ TEST_CASE("snapshot.utility: EXPERIMENTAL tags AUDIO IN sync, an external AUDIO 
     };
     u::forgetUtilityFocus();
     snapshot::ShellFixture fx;
+    fx.shell->state().developerMode = true;
+    fx.values.set("system.developerMode", 0, 1.0f);
     u::UtilityView view;
     view.interfaces = {{"Scarlett 8i6 USB", "usb:Scarlett 8i6 USB|1235:8213", "", true}};
     fx.views[std::string(u::kUtilityView)] = &view;

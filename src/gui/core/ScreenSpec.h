@@ -59,6 +59,7 @@ struct ScreenSpec
     StripSpec strip;
     std::string_view meter {};
     std::string_view featureFlag {};
+    bool modal = false; // PR-D2 D-12/D-13: centered floating modal over dimmed live surface
 };
 
 class ScreenRegistry

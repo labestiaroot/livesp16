@@ -48,7 +48,10 @@ public:
     int selectedTrack() const override { return (shell_.state().selectedTrack - 1) & (base::kTracks - 1); }
     void selectTrack(int track0) override { shell_.selectTrack((track0 & (base::kTracks - 1)) + 1); }
     int shownBar() const override { return shell_.state().shownBar; }
-    void showBar(int bar0) override { shell_.state().shownBar = bar0; }
+    void showBar(int bar0) override
+    {
+        shell_.state().shownBar = std::clamp(bar0, 0, surface::StepKeys::kBars - 1);
+    }
     int stepEntry() const override { return shell_.state().stepEntry; }
     void trackHit(int track0, double nowMs) override
     {
@@ -303,6 +306,10 @@ void SurfaceHost::readSettings()
     o.brightness = static_cast<surface::LampBrightness>(std::clamp(get("lamps.brightness"), 0, 3));
     o.mutedPadLevel = surface::mutedPadLevel(get("lamps.mutedBrightness")); // MUTE LED BRIGHTNESS
     router_.setOptions(o);
+    auto& st = shell_.state();
+    st.sequenceFollow = settings_->sequenceFollow();
+    st.developerMode = settings_->developerMode();
+    st.dark = true;
     if (engine_ != nullptr)
         engine_->triggers().setFeel(o.feel); // the fast path's pad curve
     if (auto* panel = platform_ != nullptr ? platform_->panel() : nullptr)

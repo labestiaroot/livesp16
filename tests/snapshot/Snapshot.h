@@ -24,12 +24,10 @@ struct Diff
     long differing = 0;
     int x0 = 0, y0 = 0, x1 = -1, y1 = -1; // bounding box of the differing pixels
     bool same() const noexcept { return differing == 0; }
-    // Same below the status row (y ≥ 40): a UTILITY sub-page, whose breadcrumb now names its category
-    // (UTILITY › MIDI › CHANNEL MAPPING) where v1's frame has UTILITY › CHANNEL MAPPING.
-    bool sameBelowStatusRow() const noexcept { return differing == 0 || y1 < 40; }
-    // Same below the context bar (y ≥ 136): ContextBar v2 (ADR-TWL-04, TWL-03.1) changed y 40..136 while keeping the
-    // body and knob strip pixel-identical to v1.
-    bool sameBelowContextBar() const noexcept { return differing == 0 || y1 < 136; }
+    // Same below the status row (y >= 32): compact PR-D2 D-01 StatusRow height = 32 lpx.
+    bool sameBelowStatusRow() const noexcept { return differing == 0 || y1 < 32; }
+    // Same below the context bar (y >= 112): compact PR-D2 D-01 StatusRow (32) + ContextBar (80) = 112 lpx.
+    bool sameBelowContextBar() const noexcept { return differing == 0 || y1 < 112; }
 };
 
 // Reads tests/snapshot/v1/<name>.dl into `out` (cleared first). False (with a message) on a missing or bad file.

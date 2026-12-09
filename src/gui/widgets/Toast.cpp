@@ -56,33 +56,36 @@ bool Toast::handle(const hal::ControlEvent& e, UiContext&)
 void Toast::build(DrawList& dl, const UiContext& ctx) const
 {
     const auto p = theme::faded(ctx.palette, opacity(ctx.nowMs));
+    const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
     const auto& r = rect_;
-    dl.fill(r, p.surface3, r.h / 2);
+    dl.fill(r, p.surface3, rad);
+    dl.stroke(r, p.borderStrong, ctx.style.outlineWidth, rad);
     float tx = r.x + tk::space[4];
     if (req_.hasGlyph)
     {
         const auto ink =
             req_.glyph == glyph::Kind::Check ? p.play : (req_.glyph == glyph::Kind::Caution ? p.warn : p.text2);
-        glyph::draw(dl, req_.glyph, r.x + 12, r.y + 10, tk::sizeIconS, ink);
+        glyph::draw(dl, req_.glyph, r.x + 12, r.y + (r.h - tk::sizeIconS) / 2, tk::sizeIconS, ink);
         tx = r.x + 36;
     }
-    dl.text(tx, r.y + r.h / 2, Align::Left, TextStyleId::Body, p.text1, req_.text);
+    dl.text(tx, r.y + r.h / 2, Align::Left, TextStyleId::Label, p.text1, req_.text);
     if (req_.progress >= 0)
     {
-        dl.fill({r.x + 16, r.y + 31, r.w - 32, 2}, p.border, 1);
-        dl.fill({r.x + 16, r.y + 31, (r.w - 32) * std::clamp(req_.progress, 0.0f, 1.0f), 2}, p.accent, 1);
+        dl.fill({r.x + 16, r.y + r.h - 4, r.w - 32, 2}, p.border, 0);
+        dl.fill({r.x + 16, r.y + r.h - 4, (r.w - 32) * std::clamp(req_.progress, 0.0f, 1.0f), 2}, p.accent, 0);
     }
 }
 
 float Toast::drawCautionChip(DrawList& dl, const UiContext& ctx, float right, std::string_view text)
 {
     const auto& p = ctx.palette;
+    const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
     const float w =
         (ctx.measure ? ctx.measure(TextStyleId::Caption, text) : 7.5f * static_cast<float>(text.size())) + 48;
     const RectF r{right - w, L::chipY, w, L::chipH};
-    dl.fill(r, p.surface2, r.h / 2);
-    dl.stroke(r, p.warn, tk::borderHairline, r.h / 2);
-    glyph::draw(dl, glyph::Kind::Caution, r.x + 10, r.y + 6, tk::sizeIconS, p.warn);
+    dl.fill(r, p.surface2, rad);
+    dl.stroke(r, p.warn, ctx.style.outlineWidth, rad);
+    glyph::draw(dl, glyph::Kind::Caution, r.x + 10, r.y + (r.h - tk::sizeIconS) / 2, tk::sizeIconS, p.warn);
     dl.text(r.x + 32, r.y + r.h / 2, Align::Left, TextStyleId::Caption, p.text1, text);
     return r.x;
 }

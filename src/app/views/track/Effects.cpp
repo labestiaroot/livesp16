@@ -70,8 +70,17 @@ struct EffectsPart
     int busPageIdx = 0; // 0 = Send A, 1 = Master, 2 = Send B
     gui::screens::FxLiveView live;
     gui::screens::DeviceChainView deviceChain;
+    gui::screens::DeviceMatrixView deviceMatrix;
     gui::screens::DeviceSlotView deviceSlot;
-    std::array<std::array<std::string, base::kTrackChainMax>, 5> devicePluginNames;
+    std::array<std::array<gui::FixedText<64>, base::kTrackChainMax>, 5> devicePluginNames {};
+    struct DeviceSlotPageCache
+    {
+        domain::ChainTarget target = domain::ChainTarget::Track;
+        int busIndex = -1;
+        const fx::EffectDescriptor* desc = nullptr;
+        bool sync = false;
+    };
+    std::array<std::array<DeviceSlotPageCache, base::kTrackChainMax>, 5> deviceSlotPageCache {};
     // PRESETS of the four slots (FxPresetSource; a PLUGIN slot's through the plug-in's source).
     std::array<std::unique_ptr<FxPresetSource>, kSlots> presetSources;
     gui::screens::FxPresetsView presetsView;
@@ -81,16 +90,24 @@ struct EffectsPart
     int activeRack = -1; // -1 = follow sh.scene()
     int activeBus = -1;  // -1 = follow sh.track() (Track) / effectiveRack() (Scene)
     int activeUnit = 0;
+    int matrixRack = -1; // -1 = follow sh.scene(), 0..15 = explicit rack in device.matrix
+    std::string_view deviceCaller {}; // remembers "device.matrix" vs "device.fx" across fx.select
 
     int effectiveRack() const noexcept
     {
-        return (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : sh.scene();
+        return (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : std::clamp(sh.scene(), 0, base::kRacks - 1);
+    }
+    int effectiveMatrixRack() const noexcept
+    {
+        if (matrixRack >= 0 && matrixRack < base::kRacks)
+            return matrixRack;
+        return std::clamp(sh.scene(), 0, base::kRacks - 1);
     }
     int effectiveTrack() const noexcept
     {
         return (activeScope == gui::screens::DeviceScope::Track && activeBus >= 0 && activeBus < base::kTracks)
                    ? activeBus
-                   : sh.track();
+                   : std::clamp(sh.track(), 0, base::kTracks - 1);
     }
     int effectiveBus(gui::screens::DeviceScope scope) const noexcept
     {
@@ -111,7 +128,57 @@ struct EffectsPart
     bool useDeviceTarget() const noexcept
     {
         const auto curId = sh.ctx.host != nullptr ? sh.ctx.host->current().id : std::string_view{};
-        return curId.empty() || curId == "device.fx";
+        return curId.empty() || curId == "device.fx" || curId == "device.matrix";
+    }
+    bool useDeviceTarget(gui::screens::DeviceScope scope, int rack, int bus, int unit,
+                         std::string_view caller = {}) noexcept
+    {
+        if (rack < 0 || rack >= base::kRacks || unit < 0)
+            return false;
+        switch (scope)
+        {
+        case gui::screens::DeviceScope::Master:
+            if (unit >= base::kMasterChainMax)
+                return false;
+            bus = 0;
+            break;
+        case gui::screens::DeviceScope::Scene:
+            if (bus < 0 || bus >= base::kRacks || unit >= base::kRackChainMax)
+                return false;
+            rack = bus;
+            break;
+        case gui::screens::DeviceScope::Track:
+            if (bus < 0 || bus >= base::kTracks || unit >= base::kTrackChainMax)
+                return false;
+            break;
+        case gui::screens::DeviceScope::SendA:
+            if (unit >= base::kSendChainMax)
+                return false;
+            bus = 0;
+            break;
+        case gui::screens::DeviceScope::SendB:
+            if (unit >= base::kSendChainMax)
+                return false;
+            bus = 1;
+            break;
+        default: return false;
+        }
+        activeScope = scope;
+        activeRack = rack;
+        activeBus = (scope == gui::screens::DeviceScope::Track) ? bus : -1;
+        activeUnit = unit;
+        std::string_view resolvedCaller = caller;
+        if (resolvedCaller.empty() && sh.ctx.host != nullptr)
+        {
+            const auto cur = sh.ctx.host->current().id;
+            if (cur == "device.matrix" || cur == "device.fx")
+                resolvedCaller = cur;
+        }
+        if (! resolvedCaller.empty())
+            deviceCaller = resolvedCaller;
+        if (sh.ctx.host != nullptr && ! deviceCaller.empty())
+            sh.ctx.host->state().deviceReturnScreen = deviceCaller;
+        return true;
     }
 
     static constexpr std::size_t kSpectrumWindow = 256;
@@ -598,16 +665,18 @@ struct EffectsPart
     void fillDeviceScopeView(gui::screens::DeviceChainScopeView& scopeView, int pluginCacheIdx,
                              domain::ChainTarget target, int busIndex, int capacity, int scene, std::uint32_t& h)
     {
-        scopeView = {};
+        const auto cacheIdx = static_cast<std::size_t>(pluginCacheIdx);
         scopeView.capacity = capacity;
         for (int u = 0; u < base::kTrackChainMax; ++u)
         {
             const auto ui = static_cast<std::size_t>(u);
             auto& dst = scopeView.slots[ui];
+            auto& pageCache = deviceSlotPageCache[cacheIdx][ui];
             if (u >= capacity)
             {
                 dst = {};
                 dst.available = false;
+                pageCache = {};
                 continue;
             }
             dst.available = true;
@@ -619,23 +688,32 @@ struct EffectsPart
             const auto* d = descriptorOf(s);
             if (d == nullptr || s.type == model::EffectType::Off)
             {
-                dst.effect = {};
-                dst.name = {};
+                dst = {};
+                dst.available = true;
+                dst.bypass = s.bypass;
                 dst.pageCount = 1;
+                pageCache = {};
                 continue;
             }
             dst.effect = d->id;
             if (s.type == model::EffectType::Plugin && ! s.plugin.name.empty())
             {
-                devicePluginNames[static_cast<std::size_t>(pluginCacheIdx)][ui] = s.plugin.name;
-                dst.name = devicePluginNames[static_cast<std::size_t>(pluginCacheIdx)][ui];
+                auto& nameCache = devicePluginNames[cacheIdx][ui];
+                nameCache.set(s.plugin.name);
+                dst.name = nameCache.view();
             }
             else
             {
                 dst.name = d->name;
             }
-            keys.fillSlotPages(target, busIndex, u, *d, s.sync, dst.page1, dst.page2, dst.pageCount);
-            if (fx::isPluginEffect(*d))
+            const bool isPlugin = fx::isPluginEffect(*d);
+            if (isPlugin || pageCache.target != target || pageCache.busIndex != busIndex || pageCache.desc != d ||
+                pageCache.sync != s.sync)
+            {
+                keys.fillSlotPages(target, busIndex, u, *d, s.sync, dst.page1, dst.page2, dst.pageCount);
+                pageCache = {target, busIndex, d, s.sync};
+            }
+            if (isPlugin)
             {
                 plugins.chainColumns(addr, scene, dst.page1[base::kKnobs - 1], dst.page1);
                 h = (h ^ plugins.chainChanges(addr, scene)) * 16777619u;
@@ -657,6 +735,319 @@ struct EffectsPart
         fillDeviceScopeView(deviceChain.sendB, 4, domain::ChainTarget::Send, 1, base::kSendChainMax, scene, h);
         deviceChain.changes = h;
         return &deviceChain;
+    }
+
+    void fillMatrixSlot(gui::screens::DeviceMatrixSlot& dst, const model::EffectSlot& s, std::uint32_t& h) const noexcept
+    {
+        dst = {};
+        dst.available = true;
+        dst.bypass = s.bypass;
+        dst.isPlugin = (s.type == model::EffectType::Plugin);
+        h = (h ^ (static_cast<std::uint32_t>(s.type) << 2 | (s.bypass ? 2u : 0u) | (s.sync ? 1u : 0u))) * 16777619u;
+        const auto* d = descriptorOf(s);
+        if (d == nullptr || s.type == model::EffectType::Off)
+        {
+            dst.occupied = false;
+            return;
+        }
+        dst.occupied = true;
+        dst.effect.set(d->id);
+        if (s.type == model::EffectType::Plugin && ! s.plugin.name.empty())
+            dst.name.set(s.plugin.name);
+        else
+            dst.name.set(d->name);
+    }
+
+    const gui::screens::DeviceMatrixView* fillDeviceMatrix() noexcept
+    {
+        const auto& proj = sh.project();
+        const int selRack = effectiveMatrixRack();
+        std::uint32_t h = 2166136261u;
+        h = (h ^ static_cast<std::uint32_t>(selRack)) * 16777619u;
+
+        deviceMatrix = {};
+        deviceMatrix.selectedRack = selRack;
+        deviceMatrix.activeChains = domain::activeTrackFxChainCount(proj);
+        deviceMatrix.maxChains = base::kMaxActiveTrackChains;
+
+        const auto& selScene = proj.scenes[static_cast<std::size_t>(selRack)];
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            const auto& tr = selScene.tracks[ti];
+            for (int u = 0; u < base::kTrackChainMax; ++u)
+                fillMatrixSlot(deviceMatrix.tracks[ti][static_cast<std::size_t>(u)], tr.chainSlot(u), h);
+
+            auto& outRow = deviceMatrix.trackOutputs[ti];
+            outRow.output = static_cast<std::uint8_t>(std::clamp(
+                static_cast<int>(tr.output), 0, static_cast<int>(model::OutputAssign::Mono8)));
+            outRow.isThru = (tr.type == model::TrackType::Thru);
+            outRow.thruBypass = tr.thruBypass;
+            outRow.hasContent = ! tr.playback.sample.empty() || tr.type != model::TrackType::Sample;
+            if (! tr.name.empty())
+                outRow.name.set(tr.name);
+            else if (tr.type == model::TrackType::Sample && ! tr.playback.sample.empty())
+            {
+                if (const auto* ref = proj.sample(tr.playback.sample); ref != nullptr && ! ref->name.empty())
+                    outRow.name.set(ref->name);
+                else
+                    outRow.name.format("T%02d", t + 1);
+            }
+            else
+                outRow.name.format("T%02d", t + 1);
+            h = (h ^ (static_cast<std::uint32_t>(outRow.output) << 4 | (outRow.thruBypass ? 1u : 0u))) * 16777619u;
+        }
+
+        int totalDevs = 0;
+        for (int r = 0; r < base::kRacks; ++r)
+        {
+            const auto ri = static_cast<std::size_t>(r);
+            const auto& sc = proj.scenes[ri];
+            const auto& rb = sc.bus;
+            bool rackHasTrackContent = false;
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                const auto& tr = sc.tracks[static_cast<std::size_t>(t)];
+                if (! tr.playback.sample.empty() || tr.type != model::TrackType::Sample)
+                    rackHasTrackContent = true;
+                for (int u = 0; u < base::kTrackChainMax; ++u)
+                {
+                    const auto& fx = tr.chainSlot(u);
+                    if (fx.type != model::EffectType::Off && ! fx.bypass)
+                        ++totalDevs;
+                }
+            }
+            int rackBusDevs = 0;
+            for (int u = 0; u < base::kRackChainMax; ++u)
+            {
+                const auto& fx = rb.chainSlot(u);
+                fillMatrixSlot(deviceMatrix.racks[ri][static_cast<std::size_t>(u)], fx, h);
+                if (fx.type != model::EffectType::Off && ! fx.bypass)
+                {
+                    ++rackBusDevs;
+                    ++totalDevs;
+                }
+            }
+            auto& rackOut = deviceMatrix.rackOutputs[ri];
+            rackOut.output = static_cast<std::uint8_t>(std::clamp(
+                static_cast<int>(rb.output), 0, static_cast<int>(model::OutputAssign::Mono8)));
+            rackOut.hasContent = ! rb.name.empty() || ! sc.name.empty() || rackHasTrackContent || rackBusDevs > 0;
+            if (! rb.name.empty())
+                rackOut.name.set(rb.name);
+            else if (! sc.name.empty())
+                rackOut.name.set(sc.name);
+            else
+                rackOut.name.format("R%02d", r + 1);
+            h = (h ^ static_cast<std::uint32_t>(rackOut.output)) * 16777619u;
+        }
+
+        for (int u = 0; u < base::kSendChainMax; ++u)
+        {
+            const auto& sA = proj.sendChainSlot(u);
+            fillMatrixSlot(deviceMatrix.sendA[static_cast<std::size_t>(u)], sA, h);
+            if (sA.type != model::EffectType::Off && ! sA.bypass)
+                ++totalDevs;
+            const auto& sB = proj.sendBChainSlot(u);
+            fillMatrixSlot(deviceMatrix.sendB[static_cast<std::size_t>(u)], sB, h);
+            if (sB.type != model::EffectType::Off && ! sB.bypass)
+                ++totalDevs;
+        }
+        for (int u = 0; u < base::kMasterChainMax; ++u)
+        {
+            const auto& m = proj.masterChainSlot(u);
+            fillMatrixSlot(deviceMatrix.master[static_cast<std::size_t>(u)], m, h);
+            if (m.type != model::EffectType::Off && ! m.bypass)
+                ++totalDevs;
+        }
+        deviceMatrix.totalActiveDevices = totalDevs;
+
+        const auto& afs = proj.settings.afs;
+        deviceMatrix.afs.active = afs.enabled;
+        deviceMatrix.afs.targetKind = static_cast<std::uint8_t>(std::clamp(static_cast<int>(afs.targetKind), 0, 2));
+        deviceMatrix.afs.rack = std::clamp(afs.targetRack, 0, base::kRacks - 1);
+        deviceMatrix.afs.track =
+            (afs.targetKind == model::AfsTargetKind::Track && afs.sendTrack >= 0 && afs.sendTrack < base::kTracks)
+                ? afs.sendTrack
+                : -1;
+        deviceMatrix.afs.postFx = (afs.routeMode != model::AfsRouteMode::Pre);
+        h = (h ^ static_cast<std::uint32_t>((deviceMatrix.afs.active ? 1u : 0u) |
+                                           (static_cast<std::uint32_t>(deviceMatrix.afs.targetKind) << 1) |
+                                           (static_cast<std::uint32_t>(deviceMatrix.afs.rack) << 3) |
+                                           (static_cast<std::uint32_t>(deviceMatrix.afs.track + 1) << 8))) *
+            16777619u;
+
+        deviceMatrix.assignMode =
+            static_cast<std::uint8_t>(std::clamp(static_cast<int>(proj.routing.assignMode), 0, 1));
+        deviceMatrix.headphoneSource =
+            static_cast<std::uint8_t>(std::clamp(proj.routing.headphoneSource, 0, 12));
+        deviceMatrix.fxMode =
+            static_cast<std::uint8_t>(std::clamp(static_cast<int>(proj.routing.fxMode), 0, 2));
+        h = (h ^ static_cast<std::uint32_t>(deviceMatrix.assignMode | (deviceMatrix.headphoneSource << 2) |
+                                           (deviceMatrix.fxMode << 8))) *
+            16777619u;
+
+        deviceMatrix.targetScope = activeScope;
+        deviceMatrix.targetRack = effectiveRack();
+        deviceMatrix.targetBus = effectiveBus(activeScope);
+        deviceMatrix.targetUnit = activeUnit;
+        h = (h ^ static_cast<std::uint32_t>(static_cast<int>(activeScope) | (deviceMatrix.targetRack << 3) |
+                                           (deviceMatrix.targetBus << 8) | (activeUnit << 13))) *
+            16777619u;
+
+        deviceMatrix.changes = h;
+        return &deviceMatrix;
+    }
+
+    // Strict bounds validation for device.matrix.* commands (THREAT-MODEL-PR-D2):
+    // rejects out-of-range scope/rack/track/slot without bitmask wrapping or silent wrong-slot mutation.
+    bool resolveMatrixTarget(int scopeVal, int busOrRack, int unitIndex, int& outRack,
+                             domain::ChainAddress& outAddr) const noexcept
+    {
+        if (scopeVal < 0 || scopeVal > 4 || unitIndex < 0)
+            return false;
+        switch (static_cast<gui::screens::DeviceScope>(scopeVal))
+        {
+        case gui::screens::DeviceScope::Master:
+            if (unitIndex >= base::kMasterChainMax)
+                return false;
+            outRack = effectiveMatrixRack();
+            outAddr = {domain::ChainTarget::Master, 0, static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        case gui::screens::DeviceScope::Scene:
+            if (busOrRack < 0 || busOrRack >= base::kRacks || unitIndex >= base::kRackChainMax)
+                return false;
+            outRack = busOrRack;
+            outAddr = {domain::ChainTarget::Rack, static_cast<std::uint8_t>(busOrRack),
+                       static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        case gui::screens::DeviceScope::Track:
+            if (busOrRack < 0 || busOrRack >= base::kTracks || unitIndex >= base::kTrackChainMax)
+                return false;
+            outRack = effectiveMatrixRack();
+            outAddr = {domain::ChainTarget::Track, static_cast<std::uint8_t>(busOrRack),
+                       static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        case gui::screens::DeviceScope::SendA:
+            if (unitIndex >= base::kSendChainMax)
+                return false;
+            outRack = effectiveMatrixRack();
+            outAddr = {domain::ChainTarget::Send, 0, static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        case gui::screens::DeviceScope::SendB:
+            if (unitIndex >= base::kSendChainMax)
+                return false;
+            outRack = effectiveMatrixRack();
+            outAddr = {domain::ChainTarget::Send, 1, static_cast<std::uint8_t>(unitIndex)};
+            return true;
+        }
+        return false;
+    }
+
+    bool matrixSelect(const gui::UiCommand& c) noexcept
+    {
+        int rack = 0;
+        domain::ChainAddress addr {};
+        if (! resolveMatrixTarget(c.a, c.b, c.c, rack, addr))
+            return false;
+        return useDeviceTarget(static_cast<gui::screens::DeviceScope>(c.a), rack, static_cast<int>(addr.busIndex),
+                               static_cast<int>(addr.unitIndex), "device.matrix");
+    }
+
+    bool matrixOpen(const gui::UiCommand& c)
+    {
+        int rack = 0;
+        domain::ChainAddress addr {};
+        if (! resolveMatrixTarget(c.a, c.b, c.c, rack, addr))
+            return false;
+        if (! useDeviceTarget(static_cast<gui::screens::DeviceScope>(c.a), rack, static_cast<int>(addr.busIndex),
+                              static_cast<int>(addr.unitIndex), "device.matrix"))
+            return false;
+        if (sh.ctx.host == nullptr)
+            return false;
+        const auto& slot = domain::chainSlotOf(sh.project(), rack, addr);
+        if (slot.type == model::EffectType::Off)
+            return sh.ctx.host->open("fx.select");
+        return sh.ctx.host->open("device.fx");
+    }
+
+    bool matrixToggleBypass(const gui::UiCommand& c)
+    {
+        int rack = 0;
+        domain::ChainAddress addr {};
+        if (! resolveMatrixTarget(c.a, c.b, c.c, rack, addr))
+            return false;
+        const auto& cur = domain::chainSlotOf(sh.project(), rack, addr);
+        if (cur.type == model::EffectType::Off)
+            return false;
+        return domain::setChainFxBypass(sh.bus(), rack, addr, ! cur.bypass);
+    }
+
+    bool matrixMove(const gui::UiCommand& c)
+    {
+        int scopeVal = -1;
+        int busVal = 0;
+        if (c.a >= 0 && c.a <= 4)
+        {
+            scopeVal = c.a;
+            const auto sc = static_cast<gui::screens::DeviceScope>(scopeVal);
+            busVal = (sc == gui::screens::DeviceScope::Track)
+                         ? effectiveTrack()
+                         : (sc == gui::screens::DeviceScope::Scene ? effectiveRack() : 0);
+        }
+        else if (c.a >= base::kTracks)
+        {
+            scopeVal = c.a % base::kTracks;
+            busVal = (c.a / base::kTracks) - 1;
+            if (scopeVal > 4 || busVal < 0 || busVal >= base::kTracks)
+                return false;
+        }
+        else
+            return false;
+
+        int rackFrom = 0, rackTo = 0;
+        domain::ChainAddress fromAddr {}, toAddr {};
+        if (! resolveMatrixTarget(scopeVal, busVal, c.b, rackFrom, fromAddr) ||
+            ! resolveMatrixTarget(scopeVal, busVal, c.c, rackTo, toAddr))
+            return false;
+        if (c.b == c.c)
+            return false;
+        if (sh.ctx.plugins != nullptr)
+            sh.ctx.plugins->snapshotChainStates(rackFrom, fromAddr.target, static_cast<int>(fromAddr.busIndex));
+        if (! domain::moveDevice(sh.bus(), rackFrom, fromAddr.target, static_cast<int>(fromAddr.busIndex), c.b, c.c))
+            return false;
+        activeUnit = c.c;
+        return true;
+    }
+
+    bool matrixSetRack(const gui::UiCommand& c) noexcept
+    {
+        const int clamped = std::clamp(c.a, 0, base::kRacks - 1);
+        matrixRack = clamped;
+        activeRack = clamped;
+        if (sh.ctx.host != nullptr)
+            sh.ctx.host->state().deviceMatrixRack = clamped;
+        return true;
+    }
+
+    bool matrixSetOutput(const gui::UiCommand& c)
+    {
+        constexpr int kMaxOutput = static_cast<int>(model::OutputAssign::Mono8);
+        if ((c.a != 0 && c.a != 1) || c.c < 0 || c.c > kMaxOutput)
+            return false;
+        if (c.a == 0)
+        {
+            if (c.b < 0 || c.b >= base::kRacks)
+                return false;
+            model::RackBus next = sh.project().scenes[static_cast<std::size_t>(c.b)].bus;
+            next.output = static_cast<model::OutputAssign>(c.c);
+            return sh.bus().execute(std::make_unique<edit::SetRackBus>(c.b, std::move(next), edit::Coalesce::No));
+        }
+        if (c.b < 0 || c.b >= base::kTracks)
+            return false;
+        const int rack = effectiveMatrixRack();
+        const auto scope = base::Scope::ofTrack(base::SceneIndex {rack}, base::TrackIndex {c.b});
+        return sh.bus().execute(std::make_unique<edit::SetParam>(
+            params::ParamId::TrackOutput, scope, static_cast<double>(c.c), edit::Coalesce::No));
     }
 
     const gui::screens::DeviceSlotView* fillDeviceSlot()
@@ -904,7 +1295,14 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addView("fx.presets", [part] { return static_cast<const void*>(part->fillPresets()); });
     r.addView("fx.live", [part] { return static_cast<const void*>(part->fillLive()); });
     r.addView("device.chain", [part] { return static_cast<const void*>(part->fillDeviceChain()); });
+    r.addView("device.matrix", [part] { return static_cast<const void*>(part->fillDeviceMatrix()); });
     r.addView("fx.deviceSlot", [part] { return static_cast<const void*>(part->fillDeviceSlot()); });
+    r.addCommand("device.matrix.select", [part](const gui::UiCommand& c) { return part->matrixSelect(c); });
+    r.addCommand("device.matrix.open", [part](const gui::UiCommand& c) { return part->matrixOpen(c); });
+    r.addCommand("device.matrix.toggleBypass", [part](const gui::UiCommand& c) { return part->matrixToggleBypass(c); });
+    r.addCommand("device.matrix.move", [part](const gui::UiCommand& c) { return part->matrixMove(c); });
+    r.addCommand("device.matrix.setRack", [part](const gui::UiCommand& c) { return part->matrixSetRack(c); });
+    r.addCommand("device.matrix.setOutput", [part](const gui::UiCommand& c) { return part->matrixSetOutput(c); });
     r.addCommand("device.toggleBypass", [part](const gui::UiCommand& c) { return part->toggleDeviceBypass(c); });
     r.addCommand("device.select", [part](const gui::UiCommand& c) { return part->selectDeviceFx(c); });
     r.addCommand("device.pluginSelect",

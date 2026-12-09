@@ -39,8 +39,10 @@ struct LiveSamplingFeed
 class RingView
 {
 public:
-    static constexpr RectF kRect {328, layout::editorY, 856, layout::editorH};
-    static constexpr int kColumns = 280, kPast = 210; // 8 bars over 840 lpx at a 3 lpx pitch; NOW at 75 %
+    // PR-D2 D-09/D-15: aligned to Rail 160 + Meter 88 (x=296..1212, w=916, overviewH=44).
+    static constexpr RectF kRect {296, layout::editorY, 916, layout::editorH};
+    static constexpr int kColumns = 300, kPast = 225; // 8 bars over 900 lpx at a 3 lpx pitch; NOW at 75 %
+    static_assert(layout::onGrid(kRect));
     static constexpr int kChunk = 2048;
 
     void setFeed(const LiveSamplingFeed& f) noexcept { feed_ = f; }
@@ -91,7 +93,8 @@ struct TakeStripModel
 class TakeStrip
 {
 public:
-    static constexpr RectF kRect {328, layout::overviewY, 856, layout::overviewH};
+    static constexpr RectF kRect {296, layout::overviewY, 916, layout::overviewH};
+    static_assert(layout::onGrid(kRect));
     static void draw(DrawList&, const UiContext&, const TakeStripModel&);
 };
 } // namespace gui

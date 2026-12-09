@@ -15,6 +15,7 @@ void registerAll(ScreenRegistry& screens, BodyRegistry& bodies)
     registerMotion(screens, bodies);
     registerMidiTrack(screens, bodies);
     registerEffects(screens, bodies);
+    registerDeviceMatrix(screens, bodies);
     registerTrackSetting(screens, bodies);
     registerBrowse(screens, bodies);
     registerAmpEnvelope(screens, bodies);

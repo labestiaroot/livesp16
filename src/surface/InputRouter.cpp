@@ -356,7 +356,12 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         if ((cap & kCaptureBars) != 0 && ! keyMode)
             shell_.forward(e, nowMs);
         else if (press)
-            steps_.barKey(barOf(c));
+        {
+            const bool handled = steps_.barKey(barOf(c));
+            // PR-D2 D-11: notify contextual screens (SceneView, TrackMenu, Motion) after updating shownBar.
+            if (handled && ! keyMode && (shell_.inSceneView() || shell_.inTrackView()))
+                shell_.forward(e, nowMs);
+        }
         return;
     }
     switch (c)

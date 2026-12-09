@@ -66,13 +66,17 @@ struct WaveformModel
 class WaveformEditor
 {
 public:
-    static constexpr RectF kEditor{224, layout::editorY, 960, layout::editorH},
-        kOverview{224, layout::overviewY, 960, layout::overviewH};
-    static constexpr float kGaugeX = 1200, kGaugeY = kEditor.y + kEditor.h / 2 - 64; // the 128 lpx gauge centred on it
+    static constexpr RectF kEditor {192, layout::editorY, 1020, layout::editorH},
+        kPlaybackEditor {192, layout::editorY + 48, 1020, layout::editorH - 48},
+        kOverview {192, layout::overviewY, 1020, layout::overviewH},
+        kZoomRail {1220, layout::editorY, 44, layout::editorH},
+        kPlaybackZoomRail {1220, layout::editorY + 48, 44, layout::editorH - 48};
+    static constexpr float kGaugeX = 1220, kGaugeY = kEditor.y + kEditor.h / 2 - 64; // 44 lpx gauge rail
 
     static void drawEditor(DrawList&, const UiContext&, RectF r, const WaveformModel&);
     static void drawOverview(DrawList&, const UiContext&, RectF r, const WaveformModel&);
     static void drawZoomGauge(DrawList&, const UiContext&, float x, float y, float level01);
+    static void drawZoomRail(DrawList&, const UiContext&, RectF r, float zoomX01, float zoomY01);
     // Min/max columns of the frames [f0, f1) over `columns` columns of `pitch` lpx starting at x, centred on cy with
     // half-height h; columns whose frames lie outside [in0, in1) are drawn at 35 %.
     static void drawColumns(DrawList&, const WaveOverview&, double f0, double f1, int columns, float x, float pitch,

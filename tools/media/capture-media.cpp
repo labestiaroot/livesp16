@@ -20,12 +20,29 @@
 //   shot <name>                  write <out>/<name>.ppm
 //   burst <name> <count> <ms>    <count> frames <ms> apart: <out>/<name>-000.ppm …
 //   level                        print the master output peak since the last level (evidence: the set plays)
+//   open <id>                    open a screen id and wait for transition (300 ms)
+//   popup <id>                   open a registered popup id (260 ms)
+//   dismiss                      close all open popups via Back and finish fade
+//   back / home                  navigate back or home (300 ms)
+//   track <1..16>                select track 1..16
+//   cmd <name> [a] [b] [c]       run a shell UiCommand
+//   param <key> <scope> <value>  set a parameter value
+//   toast <text...>              show a toast notification
+//   caution <id> <text...>       set a status-row caution chip
+//   clearcaution <id>            clear a caution chip
+//   dspload <load01> <xruns>     install a deterministic DSP load source and sample it
+//   padmute <none|mute|solo>     drive pad MUTE/SOLO hardware state
+//   dialog <title...>            show a representative Dialog + SoftwareKeyboard
+//   message <title...>           show a representative Message caution alert
+//   progress <title> <fraction>  show a representative Progress popup
 #include "app/Document.h"
 #include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/SampleHost.h"
+#include "app/SurfaceHost.h"
 #include "base/threads/ThreadMap.h"
 #include "gui/core/Touch.h"
+#include "gui/widgets/Progress.h"
 #include "hal/Controls.h"
 #include "platform/shared/display/MemorySurface.h"
 
@@ -36,6 +53,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -233,6 +251,257 @@ private:
             peak_ = 0.0;
             return true;
         }
+        if (verb == "open")
+        {
+            std::string id;
+            if (! (words >> id))
+                return false;
+            if (! gui_->shell().open(id))
+                return false;
+            advance(300);
+            const auto current = gui_->shell().current().id;
+            if (current != id)
+            {
+                std::fprintf(stderr, "capture: screen is \"%.*s\", expected \"%s\"\n",
+                             static_cast<int>(current.size()), current.data(), id.c_str());
+                return false;
+            }
+            return true;
+        }
+        if (verb == "popup")
+        {
+            std::string id;
+            if (! (words >> id))
+                return false;
+            if (! gui_->shell().open(id))
+                return false;
+            advance(260);
+            return true;
+        }
+        if (verb == "dismiss")
+        {
+            for (int stepIdx = 0; stepIdx < 4 && gui_->shell().popupDepth() > 0; ++stepIdx)
+            {
+                control(hal::ControlEvent::Kind::Press, hal::Control::Back, 100);
+                advance(kFrameMs);
+                control(hal::ControlEvent::Kind::Release, hal::Control::Back, 0);
+                advance(260);
+            }
+            advance(260);
+            return gui_->shell().popupDepth() == 0;
+        }
+        if (verb == "back")
+        {
+            gui_->shell().back();
+            advance(300);
+            return true;
+        }
+        if (verb == "home")
+        {
+            gui_->shell().home();
+            advance(300);
+            return true;
+        }
+        if (verb == "track")
+        {
+            int n = 0;
+            if (! (words >> n) || n < 1 || n > base::kTracks)
+                return false;
+            gui_->shell().selectTrack(n);
+            advance(60);
+            return true;
+        }
+        if (verb == "cmd")
+        {
+            std::string name;
+            int a = 0, b = 0, c = 0;
+            if (! (words >> name))
+                return false;
+            words >> a >> b >> c;
+            if (! gui_->shell().command({name, a, b, c}))
+                return false;
+            advance(80);
+            return true;
+        }
+        if (verb == "param")
+        {
+            std::string key;
+            int scope = 0;
+            float value = 0.0f;
+            if (! (words >> key >> scope >> value))
+                return false;
+            if (gui_->shell().values().spec(key) == nullptr)
+            {
+                std::fprintf(stderr, "capture: unknown param \"%s\"\n", key.c_str());
+                return false;
+            }
+            gui_->shell().values().set(key, static_cast<std::uint16_t>(scope), value);
+            if (key == "ui.theme")
+                gui_->shell().state().dark = value < 0.5f;
+            advance(80);
+            return true;
+        }
+        if (verb == "toast")
+        {
+            std::string text;
+            std::getline(words >> std::ws, text);
+            if (text.empty())
+                return false;
+            gui_->shell().showToast(text);
+            advance(80);
+            return true;
+        }
+        if (verb == "caution")
+        {
+            std::string id, text;
+            if (! (words >> id))
+                return false;
+            std::getline(words >> std::ws, text);
+            if (text.empty())
+                return false;
+            gui_->shell().clearCaution(id);
+            cautions_.erase(id);
+            const auto [it, inserted] = cautions_.emplace(std::move(id), std::move(text));
+            (void) inserted;
+            gui_->shell().setCaution(it->first, it->second);
+            advance(60);
+            return true;
+        }
+        if (verb == "clearcaution")
+        {
+            std::string id;
+            if (! (words >> id))
+                return false;
+            gui_->shell().clearCaution(id);
+            cautions_.erase(id);
+            advance(60);
+            return true;
+        }
+        if (verb == "dspload")
+        {
+            float load01 = 0.0f;
+            std::uint64_t xruns = 0;
+            if (! (words >> load01 >> xruns))
+                return false;
+            gui_->shell().setDspLoadSource([load01, xruns] { return gui::Shell::DspLoad{load01, xruns}; });
+            if (gui_->shell().values().spec("ui.showDsp") != nullptr &&
+                gui_->shell().values().get("ui.showDsp", 0) < 0.5f)
+                gui_->shell().values().set("ui.showDsp", 0, 1.0f);
+            advance(1100);
+            return true;
+        }
+        if (verb == "padmute")
+        {
+            std::string mode;
+            if (! (words >> mode))
+                return false;
+            auto& pads = gui_->surface().router().pads();
+            if (mode == "none")
+            {
+                if (pads.muteHeld())
+                {
+                    control(hal::ControlEvent::Kind::Release, hal::Control::PadModeMute, 0);
+                    advance(kFrameMs);
+                }
+                if (pads.mode() == domain::PadMode::Mute)
+                {
+                    control(hal::ControlEvent::Kind::Press, hal::Control::PadModeMute, 100);
+                    advance(kFrameMs);
+                    control(hal::ControlEvent::Kind::Release, hal::Control::PadModeMute, 0);
+                    advance(kFrameMs);
+                }
+            }
+            else if (mode == "mute")
+            {
+                if (pads.muteHeld())
+                {
+                    control(hal::ControlEvent::Kind::Release, hal::Control::PadModeMute, 0);
+                    advance(kFrameMs);
+                }
+                if (pads.mode() != domain::PadMode::Mute)
+                {
+                    control(hal::ControlEvent::Kind::Press, hal::Control::PadModeMute, 100);
+                    advance(kFrameMs);
+                    control(hal::ControlEvent::Kind::Release, hal::Control::PadModeMute, 0);
+                    advance(kFrameMs);
+                }
+            }
+            else if (mode == "solo")
+            {
+                if (! pads.muteHeld())
+                {
+                    control(hal::ControlEvent::Kind::Press, hal::Control::PadModeMute, 100);
+                    advance(kFrameMs);
+                }
+            }
+            else
+                return false;
+            advance(40);
+            return true;
+        }
+        if (verb == "dialog")
+        {
+            std::string title;
+            std::getline(words >> std::ws, title);
+            if (title.empty())
+                title = "RENAME TRACK";
+            gui::DialogRequest r;
+            r.title = title;
+            r.prompt = "Enter track name";
+            r.text = "Acid Lead";
+            r.hint = "Max 24 chars";
+            r.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"OK", gui::ButtonStyle::Primary}};
+            gui_->shell().showDialog(std::move(r));
+            advance(260);
+            return true;
+        }
+        if (verb == "message")
+        {
+            std::string title;
+            std::getline(words >> std::ws, title);
+            if (title.empty())
+                title = "STANDBY SAVE FAILED";
+            gui::MessageRequest r;
+            r.icon = gui::glyph::Kind::Caution;
+            r.title = title;
+            r.lines = {"Autosave failed on SD card."};
+            r.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"SWITCH OFF", gui::ButtonStyle::Destructive}};
+            r.defaultButton = 0;
+            gui_->shell().showMessage(std::move(r));
+            advance(260);
+            return true;
+        }
+        if (verb == "progress")
+        {
+            std::string rest;
+            std::getline(words >> std::ws, rest);
+            const auto sp = rest.find_last_of(" \t");
+            if (sp == std::string::npos)
+                return false;
+            std::string title = rest.substr(0, sp);
+            while (! title.empty() && (title.back() == ' ' || title.back() == '\t'))
+                title.pop_back();
+            if (title.size() >= 2 && title.front() == '"' && title.back() == '"')
+                title = title.substr(1, title.size() - 2);
+            float fraction = 0.0f;
+            try
+            {
+                fraction = std::stof(rest.substr(sp + 1));
+            }
+            catch (...)
+            {
+                return false;
+            }
+            gui::ProgressRequest r;
+            r.title = title;
+            r.detail = "Exporting master mix...";
+            r.cancellable = true;
+            auto* p = gui_->shell().showProgress(std::move(r));
+            if (p != nullptr)
+                p->set(fraction, "Exporting master mix...");
+            advance(400);
+            return true;
+        }
         return false;
     }
 
@@ -336,6 +605,7 @@ private:
     app::EngineHost engine_;
     platform::shared::MemorySurface surface_;
     std::unique_ptr<app::GuiHost> gui_;
+    std::map<std::string, std::string> cautions_;
     double nowMs_ = 1000.0;
     double pending_ = 0.0;
     double peak_ = 0.0;

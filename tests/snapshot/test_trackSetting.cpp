@@ -46,21 +46,30 @@ TEST_CASE("snapshot.trackSetting: ContextBar v2 slots navigate cleanly and prese
     REQUIRE(fx.shell->current().id == "trackSetting");
     CHECK(fx.shell->state().selectedTrack == 5);
 
-    // ContextBar v2 buttons on Menu screens.
-    for (const auto* screen : {"trackSetting", "mixer", "arranger", "utility", "utility.pads", "project", "sceneManager"})
+    // PR-D2 ContextBar Menu navigation on non-modal Menu screens (modal screens absorb outside taps without click-through).
+    for (const auto* screen : {"trackSetting", "mixer", "arranger", "sceneManager"})
     {
         CAPTURE(screen);
         REQUIRE(fx.shell->open(screen));
         fx.settle();
         REQUIRE(fx.shell->current().contextBar == gui::ContextBarKind::Menu);
+        REQUIRE_FALSE(fx.shell->current().modal);
         tapRect(gui::layout::songBtn);
         CHECK(fx.shell->current().id == "arranger");
         CHECK(fx.shell->state().selectedTrack == 5);
+        tapRect(gui::layout::busesBtn);
+        CHECK(fx.shell->current().id == "device.matrix");
+        CHECK(fx.shell->state().selectedTrack == 5);
         tapRect(gui::layout::utilityBtn);
         CHECK(fx.shell->current().id == "utility");
+        CHECK(fx.shell->current().modal);
         CHECK(fx.shell->state().selectedTrack == 5);
-        tapRect(gui::layout::devicesBtn);
-        CHECK(fx.shell->current().id == "device.fx");
+        // Tap inside floating utility modal title bar (y=72, x=1024) is absorbed without click-through to SONG.
+        tapRect(gui::layout::songBtn);
+        CHECK(fx.shell->current().id == "utility");
+        // Tap strictly outside L::modalPanel ({88, 64, 1104, 640}) on L::slotA (x=56, y=72) closes utility back to parent "home" without clicking through to "project".
+        tapRect(gui::layout::slotA);
+        CHECK(fx.shell->current().id == "home");
         CHECK(fx.shell->state().selectedTrack == 5);
     }
 }

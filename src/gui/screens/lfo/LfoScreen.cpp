@@ -22,8 +22,10 @@
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/theme/Glyphs.h"
+#include "gui/widgets/Button.h"
 #include "gui/widgets/LfoGraph.h"
 #include "gui/widgets/OptionSelector.h"
+#include "gui/widgets/Toggle.h"
 
 #include "params/Display.h"
 
@@ -43,6 +45,16 @@ constexpr int kRailDestination = 0, kRailShape = 1, kRailSetting = 2;
 constexpr int kColSpeed = 0, kColDestination = 3;
 constexpr int kModeFree = 0, kModeOneShot = 2;
 constexpr auto kSyncTable = lfo::SyncTable::Steps;
+
+// PR-D2 D-12/D-13: Centered floating modal over dimmed surface (inner {104,188,1072,464} above KnobStrip).
+constexpr RectF kModalInner {104, 188, 1072, 464};
+constexpr RectF kModalGraph {280, 188, 896, 464};
+constexpr RectF modalRailItem(int index) noexcept
+{
+    return {104.0f, 188.0f + 120.0f * static_cast<float>(index), 160.0f, 104.0f};
+}
+static_assert(L::onGrid(kModalInner) && L::onGrid(kModalGraph) && L::onGrid(modalRailItem(0)) &&
+              L::onGrid(modalRailItem(3)));
 
 int formatDestination(const void*, float v, char* buf, int n) noexcept // the screen shows the target's name instead
 {
@@ -64,8 +76,8 @@ const ColumnSpec kDestinationColumn = [] {
 class LfoBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
-    explicit LfoBody(const BodyArgs& a) noexcept : host_(a.host) {}
-    RectF bounds() const noexcept override { return LfoGraph::kPanel; }
+    explicit LfoBody(const BodyArgs& a) noexcept : host_(a.host) { graph_.setBounds(kModalGraph); }
+    RectF bounds() const noexcept override { return kModalInner; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
@@ -89,16 +101,35 @@ public:
         if (host_ != nullptr && index == kRailDestination)
             st.value = destinationName();
     }
+    bool railRect(int index, const RailItemSpec&, RectF& rect) const override
+    {
+        rect = modalRailItem(index);
+        return true;
+    }
     bool railDraw(int index, const RailItemSpec& item, const RailItemState& st, DrawList& dl,
                   const UiContext& ctx) const override
     {
-        if (index != kRailDestination || ! stale())
-            return false;
-        const auto r = L::railItem(index);
-        OptionSelector::draw(dl, ctx, r, {item.label, {}, st.disabled, st.pressed, st.focused});
-        const auto& p = ctx.palette;
-        dl.text(r.x + tk::space[5], r.y + r.h - 30, Align::Left, TextStyleId::BodyStrong, p.text3, st.value);
-        glyph::draw(dl, glyph::Kind::Caution, r.x + r.w - 64, r.y + r.h - 40, 20, p.warn);
+        const auto r = modalRailItem(index);
+        if (index == kRailDestination && stale())
+        {
+            OptionSelector::draw(dl, ctx, r, {item.label, {}, st.disabled, st.pressed, st.focused});
+            const auto& p = ctx.palette;
+            dl.text(r.x + tk::space[4], r.y + r.h - 28, Align::Left, TextStyleId::BodyStrong, p.text3, st.value);
+            glyph::draw(dl, glyph::Kind::Caution, r.x + r.w - 40, r.y + r.h - 38, 20, p.warn);
+            return true;
+        }
+        switch (item.kind)
+        {
+        case RailItemSpec::Kind::Option:
+            OptionSelector::draw(dl, ctx, r, {item.label, st.value, st.disabled, st.pressed, st.focused});
+            break;
+        case RailItemSpec::Kind::Toggle:
+            Toggle::draw(dl, ctx, r, {item.label, st.on, st.disabled, st.pressed, st.focused, st.onColour});
+            break;
+        case RailItemSpec::Kind::Button:
+            Button::draw(dl, ctx, r, {item.label, ButtonStyle::Plain, st.disabled, st.pressed, st.focused});
+            break;
+        }
         return true;
     }
     bool railActivate(int index, const RailItemSpec&, float, float) override
@@ -295,6 +326,7 @@ void registerLfo(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::TrackContext,
                             .rail = kLfoRail,
                             .bodyComponent = "LfoGraph",
-                            .strip = {"LFO", {"lfo.speed", "lfo.depth", "lfo.phase", "lfo.destination", "lfo.shape", ""}}});
+                            .strip = {"LFO", {"lfo.speed", "lfo.depth", "lfo.phase", "lfo.destination", "lfo.shape", ""}},
+                            .modal = true});
 }
 } // namespace gui::screens

@@ -117,7 +117,9 @@ TEST_CASE("BROWSE: DELETE under UNLOAD is enabled on a deletable file only", "[s
     BrowseFixture b;
     REQUIRE(b.fx.shell->open("track.browse"));
     b.fx.settle();
-    const auto r = gui::layout::railItemOf(5, 6);
+    // PR-D2 D-12/D-13: track.browse is a floating modal with rail items at {104, 188 + 76*i, 160, 68}
+    // and ListTable at {280, 188, 896, 464}.
+    const gui::RectF r {104.0f, 188.0f + 76.0f * 5.0f, 160.0f, 68.0f};
     auto tapDelete = [&] {
         for (const auto phase : {gui::touch::kDown, gui::touch::kUp})
         {
@@ -135,7 +137,7 @@ TEST_CASE("BROWSE: DELETE under UNLOAD is enabled on a deletable file only", "[s
     tapDelete();
     CHECK(b.sentLast("browse.delete 3"));
     b.sent.clear();
-    const float rowX = gui::ListTable::kPanel.x + 40, rowY = gui::ListTable::kRowY0 + gui::ListTable::kRowH / 2;
+    const float rowX = 280.0f + 40.0f, rowY = 188.0f + gui::ListTable::kHeaderH + gui::ListTable::kRowH / 2;
     for (const auto phase : {gui::touch::kDown, gui::touch::kUp}) // the Samples folder: not deletable
     {
         hal::ControlEvent e;

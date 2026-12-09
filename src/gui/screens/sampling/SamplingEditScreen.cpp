@@ -47,11 +47,15 @@ namespace smp = sampling;
 using Kind = hal::ControlEvent::Kind;
 using smp::RecState;
 
-constexpr RectF kEditor {328, L::editorY, 856, L::editorH}, kOverview {328, L::overviewY, 856, L::overviewH};
+// PR-D2 D-09/D-15: Rail 160 (16..176), Meter 88 (192..280), Editor+Overview 916 (296..1212), ZoomGauge 44 (1220..1264).
+constexpr RectF kEditor {296, L::editorY, 916, L::editorH}, kOverview {296, L::overviewY, 916, L::overviewH};
 constexpr int kRailRec = 0, kRailEdit = 2, kRailSave = 3;
 constexpr int kColSource = 0, kColThreshold = 1, kColQuantize = 3, kColSelStart = 4, kColSelEnd = 5; // the strip
-constexpr int kColumns = 280; // 840 lpx at a 3 lpx pitch
-constexpr float kPlotX = 336, kPlotW = 840;
+constexpr int kColumns = 300; // 900 lpx at a 3 lpx pitch
+constexpr float kPlotX = 304, kPlotW = 900;
+static_assert(L::onGrid(kEditor) && L::onGrid(kOverview));
+static_assert(L::insideTemplate(BodyTemplate::RailMeterContent, kEditor) &&
+              L::insideTemplate(BodyTemplate::RailMeterContent, kOverview));
 
 int asInt(float v) noexcept
 {
@@ -74,7 +78,7 @@ public:
             host_->command({"sampling.stop", track(), scene(), 0});
         host_->command({"sampling.screen", 0, 0, 0});
     }
-    RectF bounds() const noexcept override { return {224, L::contentTop, 1040, L::contentH}; }
+    RectF bounds() const noexcept override { return {192, L::contentTop, 1072, L::contentH}; }
 
     // --- state ---------------------------------------------------------------------------------------------------------
     int scene() const noexcept { return host_->state().activeScene(); }
@@ -147,13 +151,14 @@ public:
         if (v == nullptr || (! v->canAutoProcess && v->takeCount <= 0))
             return;
         const auto& p = ctx.palette;
-        constexpr float kPillY = 212, kPillH = 24, kGap = 8;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        constexpr float kPillY = kEditor.y + 56.0f, kPillH = 24, kGap = 8;
         float right = kEditor.right() - 24;
         auto drawPill = [&](float w, std::uint32_t bg, std::uint32_t border, std::uint32_t ink, std::string_view label)
         {
             const RectF r {right - w, kPillY, w, kPillH};
-            dl.fill(r, bg, tk::radiusXs);
-            dl.stroke(r, border, 1, tk::radiusXs);
+            dl.fill(r, bg, rad);
+            dl.stroke(r, border, ctx.style.outlineWidth, rad);
             dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, ink, label);
             right = r.x - kGap;
             return r;
@@ -399,7 +404,7 @@ private:
     }
     float zoomLevel(const WaveformModel& m) const noexcept
     {
-        const double maxZoom = std::max(2.0, static_cast<double>(m.frames) / 840.0);
+        const double maxZoom = std::max(2.0, static_cast<double>(m.frames) / static_cast<double>(kPlotW));
         return static_cast<float>(std::log2(zoomX_) / std::log2(maxZoom));
     }
     void zoom(int detents)
@@ -407,7 +412,7 @@ private:
         const auto m = editorModel();
         if (m.frames <= 0)
             return;
-        const double maxZoom = std::max(1.0, static_cast<double>(m.frames) / 840.0);
+        const double maxZoom = std::max(1.0, static_cast<double>(m.frames) / static_cast<double>(kPlotW));
         zoomX_ = std::clamp(zoomX_ * std::pow(2.0, detents / 2.0), 1.0, maxZoom);
         centre_ = static_cast<double>(active_ == 2 ? m.end : m.start) / static_cast<double>(m.frames);
     }
@@ -527,8 +532,10 @@ private:
     void drawRecording(DrawList& dl, const UiContext& ctx, RecState rs) const
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         const auto x = kEditor.x, y = kEditor.y, w = kEditor.w, h = kEditor.h;
-        dl.fill(kEditor, p.surface1, tk::radiusM);
+        dl.fill(kEditor, p.surface1, rad);
+        dl.stroke(kEditor, p.borderStrong, ctx.style.outlineWidth, rad);
         constexpr int kBarLines = 8;
         for (int b = 1; b < kBarLines; ++b)
         {
@@ -582,7 +589,9 @@ private:
             std::snprintf(end_.data(), end_.size(), "END \xC2\xB7 REC LENGTH %d BAR%s", bars, bars == 1 ? "" : "S");
             dl.text(x + w - 16, y + h - 20, Align::Right, TextStyleId::Caption, p.text2, end_.data());
         }
-        dl.fill({x + 16, y + 16, 248, 32}, p.surface3, tk::radiusS);
+        const RectF recChip {x + 16, y + 16, 248, 32};
+        dl.fill(recChip, p.surface3, rad);
+        dl.stroke(recChip, p.rec, ctx.style.outlineWidth, rad);
         dl.text(x + 32, y + 32, Align::Left, TextStyleId::Label, p.rec, chip_.data());
     }
 

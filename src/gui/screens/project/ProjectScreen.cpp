@@ -45,10 +45,33 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr RectF kTitle{16, 152, 1248, 48};
-constexpr float kRowH = 44;
+// PR-D2 D-15: Project screens as centered floating modals (0 knobs -> KnobStrip collapses -> L::modalPanel {88,64,1104,640},
+// inner {104,136,1072,552}). Clean 2-column tactile grid for `project` + modal table for open/delete/importScene.
+constexpr RectF kModalInner {104, 136, 1072, 552};
+constexpr RectF kStatusBar {104, 136, 1072, 48};
+constexpr RectF kTableHeader {104, 188, 1072, 40};
+constexpr float kTableRowY0 = 228.0f, kRowH = 44.0f;
+constexpr RectF projectCardRect(int i) noexcept
+{
+    const int col = i < 5 ? 0 : 1;
+    const int row = i < 5 ? i : (i - 5);
+    return {104.0f + 544.0f * static_cast<float>(col), 200.0f + 96.0f * static_cast<float>(row), 528.0f, 84.0f};
+}
+static_assert(L::onGrid(kModalInner) && L::onGrid(kStatusBar) && L::onGrid(kTableHeader));
+static_assert(L::onGrid(projectCardRect(0)) && L::onGrid(projectCardRect(4)) && L::onGrid(projectCardRect(5)) &&
+              L::onGrid(projectCardRect(8)));
+
 constexpr std::string_view kRows[] = {"CREATE NEW",      "OPEN",         "SAVE",         "SAVE AS",     "DELETE",
                                       "SAVE AS PACKAGE", "RENDER AUDIO", "EXPORT SCENE", "IMPORT SCENE"};
+constexpr std::string_view kRowHints[] = {"Start an empty project",
+                                          "Load from internal or USB",
+                                          "Overwrite current project",
+                                          "Save a copy or to USB",
+                                          "Move a project to Trash",
+                                          "Bundle project + samples",
+                                          "Export racks & track stems",
+                                          "Save active scene (.scn)",
+                                          "Load scene file (.scn)"};
 constexpr int kRowCount = 9;
 constexpr std::size_t kMissingShown = 6; // MISSING SAMPLES lists six names, then "and N more" (≤ 6 body lines)
 constexpr const char* kHint = "1\xE2\x80\x93"
@@ -90,17 +113,17 @@ void error(ScreenHost& shell, std::string text)
     message(shell, glyph::Kind::Error, "ERROR", {std::move(text)}, {{"OK", ButtonStyle::Primary}}, -1, {});
 }
 
-// PanelTitle (project.md "PanelTitle"): 48 tall, surface-2 with radius 8 on the top corners, a border hairline under
-// it, the title in `title` at x + 24, an optional summary in body text-2 right-aligned at x + w − 24.
+// Modal status bar (PR-D2 D-15/D-18): rigid surface-2 container with strong border inside floating modal.
 void panelTitle(DrawList& dl, const UiContext& ctx, std::string_view title, std::string_view right)
 {
     const auto& p = ctx.palette;
-    dl.fill(kTitle, p.surface2, tk::radiusM);
-    dl.fill({kTitle.x, kTitle.y + kTitle.h - 8, kTitle.w, 8}, p.surface2);
-    draw::hline(dl, kTitle.x, kTitle.x + kTitle.w, kTitle.y + kTitle.h, p.border);
-    dl.text(kTitle.x + 24, kTitle.y + kTitle.h / 2, Align::Left, TextStyleId::Title, p.text1, title);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(kStatusBar, p.surface2, rad);
+    dl.stroke(kStatusBar, p.borderStrong, ctx.style.outlineWidth, rad);
+    dl.text(kStatusBar.x + 20, kStatusBar.y + kStatusBar.h / 2, Align::Left, TextStyleId::Label, p.text2, title);
     if (! right.empty())
-        dl.text(kTitle.x + kTitle.w - 24, kTitle.y + kTitle.h / 2, Align::Right, TextStyleId::Body, p.text2, right);
+        dl.text(kStatusBar.x + kStatusBar.w - 20, kStatusBar.y + kStatusBar.h / 2, Align::Right, TextStyleId::BodyStrong,
+                p.text1, right);
 }
 
 // The name dialog of project.md "SAVE AS and name dialogs".
@@ -269,33 +292,43 @@ void notYet(ScreenHost& shell, std::string_view what)
     toast(shell, std::string(what) + " is not available yet");
 }
 
-// --- PROJECT ------------------------------------------------------------------------------------------------------
+// --- PROJECT (2-column tactile grid inside centered floating modal) -------------------------------------------------
 class ProjectList final : public Widget
 {
 public:
     explicit ProjectList(const BodyArgs& a) noexcept : shell_(a.host) {}
-    RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
+    RectF bounds() const noexcept override { return kModalInner; }
     int focus() const noexcept { return memory().lastRow; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
+        const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         auto& src = projectSource(shell_);
         src.poll(); // a running save's progress → its Progress popup
         const bool dirty = src.dirty();
         if (shell_ != nullptr)
             shell_->state().dirty = dirty;
         const auto& name = src.currentName();
-        summary_.format("%.*s%s", static_cast<int>(name.size()), name.data(), dirty ? " \xC2\xB7  edited" : "");
-        panelTitle(dl, ctx, "PROJECT", summary_.view());
+        summary_.format("%.*s%s", static_cast<int>(name.size()), name.data(), dirty ? " \xC2\xB7 edited" : "");
+        panelTitle(dl, ctx, "CURRENT PROJECT", summary_.view());
         for (int i = 0; i < kRowCount; ++i)
         {
-            ListRowModel m;
-            m.label = kRows[i];
-            m.zebra = i;
-            m.focused = i == memory().lastRow;
-            m.opens = true;
-            m.labelX = 40;
-            ListRow::draw(dl, ctx, {16, 200 + kRowH * static_cast<float>(i), 1248, kRowH}, m);
+            const RectF r = projectCardRect(i);
+            const bool focused = i == memory().lastRow;
+            const bool destructive = i == 4; // DELETE
+            dl.fill(r, focused ? p.surface3 : p.surface2, rad);
+            if (focused)
+            {
+                dl.fill(r, p.accentWeak, rad);
+                dl.fill({r.x, r.y, 4.0f, r.h}, destructive ? p.rec : p.accent, rad);
+            }
+            dl.stroke(r, focused ? (destructive ? p.rec : p.accent) : p.borderStrong,
+                      focused ? ctx.style.focusOutlineWidth : ctx.style.outlineWidth, rad);
+            dl.text(r.x + 20, r.y + 30, Align::Left, TextStyleId::Title, destructive ? p.rec : p.text1, kRows[i]);
+            dl.text(r.x + 20, r.y + 58, Align::Left, TextStyleId::Caption, p.text2, kRowHints[i]);
+            dl.text(r.right() - 20, r.y + r.h * 0.5f, Align::Right, TextStyleId::Title,
+                    focused ? p.accent : p.text3, "\xE2\x80\xBA");
         }
     }
 
@@ -316,14 +349,15 @@ public:
         }
         if (touch::isTouch(e) && e.value == touch::kDown)
         {
-            const float y = touch::y(e);
-            const int i = static_cast<int>(std::floor((y - 200) / kRowH));
-            if (y < 200 || i < 0 || i >= kRowCount)
-                return false;
-            if (i == row)
-                run(i); // a tap on the focused row runs it
-            row = i;
-            return true;
+            const float x = touch::x(e), y = touch::y(e);
+            for (int i = 0; i < kRowCount; ++i)
+                if (contains(projectCardRect(i), x, y))
+                {
+                    row = i;
+                    run(i);
+                    return true;
+                }
+            return false;
         }
         return false;
     }
@@ -397,14 +431,14 @@ private:
 class ProjectTable final : public Widget
 {
 public:
-    static constexpr int kVisible = 8;
+    static constexpr int kVisible = 10;
     // `importing`: IMPORT SCENE's chooser of scene files (.scn) instead of the projects.
     ProjectTable(const BodyArgs& a, bool deleting, bool importing = false)
         : shell_(a.host), deleting_(deleting), importing_(importing)
     {
         refresh();
     }
-    RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
+    RectF bounds() const noexcept override { return kModalInner; }
 
     void refresh()
     {
@@ -424,22 +458,25 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         projectSource(shell_).poll(); // a running load's progress → its Progress popup
         const bool byName = memory().sort == ProjectSort::Name;
         summary_.format("%d %s%s \xC2\xB7 sorted by %s \xE2\x8C\x84", static_cast<int>(rows_.size()),
                         importing_ ? "scene file" : "project", rows_.size() == 1 ? "" : "s", byName ? "name" : "date");
         panelTitle(dl, ctx, importing_ ? "IMPORT SCENE" : (deleting_ ? "DELETE PROJECT" : "OPEN PROJECT"),
                    summary_.view());
-        dl.fill({16, 200, 1248, 48}, p.surface3);
-        dl.text(56, 224, Align::Left, TextStyleId::Caption, byName ? p.text1 : p.text2,
+        dl.fill(kTableHeader, p.surface3, rad);
+        dl.stroke(kTableHeader, p.borderStrong, 1.0f, rad);
+        const float hdrCy = kTableHeader.y + kTableHeader.h * 0.5f;
+        dl.text(132, hdrCy, Align::Left, TextStyleId::Caption, byName ? p.text1 : p.text2,
                 byName ? "NAME \xE2\x8C\x84" : "NAME");
-        dl.text(716, 224, Align::Left, TextStyleId::Caption, byName ? p.text2 : p.text1,
+        dl.text(684, hdrCy, Align::Left, TextStyleId::Caption, byName ? p.text2 : p.text1,
                 byName ? "MODIFIED" : "MODIFIED \xE2\x8C\x84");
-        dl.text(956, 224, Align::Left, TextStyleId::Caption, p.text2, "SCENES");
-        dl.text(1116, 224, Align::Left, TextStyleId::Caption, p.text2, "LOCATION");
+        dl.text(900, hdrCy, Align::Left, TextStyleId::Caption, p.text2, "SCENES");
+        dl.text(1024, hdrCy, Align::Left, TextStyleId::Caption, p.text2, "LOCATION");
         if (rows_.empty())
         {
-            dl.text(640, 400, Align::Centre, TextStyleId::Body, p.text3,
+            dl.text(kModalInner.x + kModalInner.w * 0.5f, 440, Align::Centre, TextStyleId::Body, p.text3,
                     importing_ ? "No scene files yet. EXPORT SCENE makes one."
                     : deleting_ ? "No projects yet. CREATE NEW makes one."
                                 : "No projects here, on the internal disk or a USB stick. CREATE NEW makes one.");
@@ -448,45 +485,47 @@ public:
         for (int i = first_; i < static_cast<int>(rows_.size()) && i < first_ + kVisible; ++i)
         {
             const auto& r = rows_[static_cast<std::size_t>(i)];
-            const float y = 248 + kRowH * static_cast<float>(i - first_);
+            const float y = kTableRowY0 + kRowH * static_cast<float>(i - first_);
             const bool focused = i == focus_;
             const bool open = r.name == current_ && ! r.foreign;
             const bool disabled = deleting_ && open;
-            dl.fill({16, y, 1248, kRowH}, (i - first_) % 2 == 0 ? p.surface2 : p.surface1);
+            dl.fill({kModalInner.x, y, kModalInner.w - 12, kRowH}, (i - first_) % 2 == 0 ? p.surface2 : p.surface1);
             if (focused)
             {
-                dl.fill({16, y, 1248, kRowH}, p.accentWeak);
-                dl.fill({16, y, 3, kRowH}, p.accent);
+                dl.fill({kModalInner.x, y, kModalInner.w - 12, kRowH}, p.accentWeak);
+                dl.fill({kModalInner.x, y, 3, kRowH}, p.accent);
             }
             const float cy = y + kRowH / 2;
             const auto style = focused ? TextStyleId::BodyStrong : TextStyleId::Body;
-            dl.text(56, cy, Align::Left, style, disabled ? p.text3 : (open ? p.accent : p.text1), r.name);
+            dl.text(132, cy, Align::Left, style, disabled ? p.text3 : (open ? p.accent : p.text1), r.name);
             if (open)
             {
                 const float w = ctx.measure ? ctx.measure(style, r.name) : 9.0f * static_cast<float>(r.name.size());
-                dl.text(56 + w + 16, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.accent,
+                dl.text(132 + w + 16, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.accent,
                         "\xE2\x9C\x93 open");
             }
-            dl.text(716, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.text2, r.modified);
+            dl.text(684, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.text2, r.modified);
             scenes_.format("%d", r.scenes);
-            dl.text(956, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.text2, scenes_.view());
+            dl.text(900, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.text2, scenes_.view());
             if (r.external || r.v1)
             {
                 const std::string_view badge =
                     r.location.empty() ? std::string_view("USB") : std::string_view(r.location);
                 const float w = std::max(48.0f, (ctx.measure ? ctx.measure(TextStyleId::Caption, badge) : 24.0f) + 16);
-                dl.fill({1116, y + 11, w, 22}, p.surface3, tk::radiusXs);
-                dl.text(1116 + w / 2, y + 23, Align::Centre, TextStyleId::Caption, p.text1, badge);
+                dl.fill({1024, y + 11, w, 22}, p.surface3, rad);
+                dl.text(1024 + w / 2, y + 23, Align::Centre, TextStyleId::Caption, p.text1, badge);
             }
             else
-                dl.text(1116, cy, Align::Left, TextStyleId::Body, p.text3, "Internal");
+                dl.text(1024, cy, Align::Left, TextStyleId::Body, p.text3, "Internal");
         }
-        // Scrollbar (UID-904): thumb over a 300 lpx track at x 1256.
+        // Scrollbar inside modal right edge.
+        const float trackH = kRowH * static_cast<float>(kVisible) - 8.0f;
         const float frac = std::min(1.0f, static_cast<float>(kVisible) / static_cast<float>(rows_.size()));
         const float start = rows_.size() > static_cast<std::size_t>(kVisible)
                                 ? static_cast<float>(first_) / static_cast<float>(rows_.size())
                                 : 0.0f;
-        dl.fill({1256, 252 + 300 * start, 4, std::max(16.0f, 300 * frac)}, p.borderStrong, 2);
+        dl.fill({kModalInner.right() - 8, kTableRowY0 + 4 + trackH * start, 4, std::max(16.0f, trackH * frac)},
+                p.borderStrong, 2);
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -511,17 +550,17 @@ public:
         if (touch::isTouch(e) && e.value == touch::kDown)
         {
             const float x = touch::x(e), y = touch::y(e);
-            if (y >= 200 && y < 248) // header: NAME / MODIFIED sort (PRJ-005)
+            if (contains(kTableHeader, x, y)) // header: NAME / MODIFIED sort (PRJ-005)
             {
-                if (x < 700)
+                if (x < 670)
                     memory().sort = ProjectSort::Name;
-                else if (x < 940)
+                else if (x < 890)
                     memory().sort = ProjectSort::Modified;
                 refresh();
                 return true;
             }
-            const int i = first_ + static_cast<int>(std::floor((y - 248) / kRowH));
-            if (y < 248 || i < first_ || i >= static_cast<int>(rows_.size()) || i >= first_ + kVisible)
+            const int i = first_ + static_cast<int>(std::floor((y - kTableRowY0) / kRowH));
+            if (y < kTableRowY0 || i < first_ || i >= static_cast<int>(rows_.size()) || i >= first_ + kVisible)
                 return false;
             if (i == focus_)
                 run(i);
@@ -748,7 +787,8 @@ void registerProject(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::Menu,
                             .rail = {},
                             .bodyComponent = "ProjectList",
-                            .strip = {"PROJECT", {}, 0}});
+                            .strip = {"PROJECT", {}, 0},
+                            .modal = true});
     screens.add(ScreenSpec {.id = "project.open",
                             .title = "OPEN PROJECT",
                             .parent = "project",
@@ -756,7 +796,8 @@ void registerProject(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::Menu,
                             .rail = {},
                             .bodyComponent = "ProjectTable",
-                            .strip = {"OPEN PROJECT", {}, 0}});
+                            .strip = {"OPEN PROJECT", {}, 0},
+                            .modal = true});
     screens.add(ScreenSpec {.id = "project.delete",
                             .title = "DELETE PROJECT",
                             .parent = "project",
@@ -764,7 +805,8 @@ void registerProject(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::Menu,
                             .rail = {},
                             .bodyComponent = "ProjectTable",
-                            .strip = {"DELETE PROJECT", {}, 0}});
+                            .strip = {"DELETE PROJECT", {}, 0},
+                            .modal = true});
     screens.add(ScreenSpec {.id = "project.importScene",
                             .title = "IMPORT SCENE",
                             .parent = "project",
@@ -772,7 +814,8 @@ void registerProject(ScreenRegistry& screens, BodyRegistry& bodies)
                             .contextBar = ContextBarKind::Menu,
                             .rail = {},
                             .bodyComponent = "ProjectTable",
-                            .strip = {"IMPORT SCENE", {}, 0}});
+                            .strip = {"IMPORT SCENE", {}, 0},
+                            .modal = true});
     // RENDER AUDIO (project.renderAudio): gui/screens/render/RenderScreen.cpp.
 }
 } // namespace gui::screens

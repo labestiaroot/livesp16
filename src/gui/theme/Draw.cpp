@@ -4,22 +4,33 @@
 
 namespace gui::draw
 {
-void panel(DrawList& dl, const tk::Palette& p, RectF r)
+void panel(DrawList& dl, const tk::Palette& p, const ThemeStyle& style, RectF r)
 {
-    // Elevation 2: the token's drop shadow (offset y, 40 % black) drawn as one rect 1 lpx larger (mock.py panel()).
+    const float rad = std::clamp(style.cornerRadius, 0.0f, static_cast<float>(tk::radiusL));
+    const float borderW = std::max(style.focusOutlineWidth, static_cast<float>(tk::elevation2Border));
+    // Elevation 2: crisp drop shadow + rigid surface-1 body + strong 2 lpx industrial border (PR-D2 D-18).
     dl.fill({r.x - 1, r.y + tk::elevation2OffsetY - 1, r.w + 2, r.h + 2},
-            theme::withOpacity(tk::elevation2Shadow, (p.bg >> 24) / 255.0f), tk::radiusL + 1);
-    dl.fill(r, p.surface1, tk::radiusL);
-    dl.stroke(r, p.border, tk::elevation2Border, tk::radiusL);
+            theme::withOpacity(tk::elevation2Shadow, (p.bg >> 24) / 255.0f), rad);
+    dl.fill(r, p.surface1, rad);
+    dl.stroke(r, p.borderStrong, borderW, rad);
 }
 
-void titleBand(DrawList& dl, const tk::Palette& p, RectF r, float bandH, std::string_view title, bool centred,
-               bool close, bool hairline)
+void panel(DrawList& dl, const tk::Palette& p, RectF r)
 {
-    dl.fill({r.x, r.y, r.w, bandH}, p.surface2, tk::radiusL);
-    dl.fill({r.x, r.y + bandH - tk::radiusL, r.w, static_cast<float>(tk::radiusL)}, p.surface2);
+    panel(dl, p, theme::defaultStyle(), r);
+}
+
+void titleBand(DrawList& dl, const tk::Palette& p, const ThemeStyle& style, RectF r, float bandH,
+               std::string_view title, bool centred, bool close, bool hairline)
+{
+    const float rad = std::clamp(style.cornerRadius, 0.0f, static_cast<float>(tk::radiusL));
+    dl.fill({r.x, r.y, r.w, bandH}, p.surface2, rad);
+    if (rad > 0.0f)
+        dl.fill({r.x, r.y + bandH - rad, r.w, rad}, p.surface2);
+    // Rigid 2 lpx top accent cap strip on modal/dialog title band for instant Pioneer hierarchy.
+    dl.fill({r.x, r.y, r.w, std::clamp(style.tabAccentHeight, 2.0f, 3.0f)}, p.accent);
     if (hairline)
-        hline(dl, r.x, r.x + r.w, r.y + bandH, p.border);
+        dl.fill({r.x, r.y + bandH - 1.0f, r.w, 1.5f}, p.borderStrong);
     const float cy = r.y + bandH / 2;
     if (centred)
         dl.text(r.x + r.w / 2, cy, Align::Centre, TextStyleId::Title, p.text1, title);
@@ -27,6 +38,12 @@ void titleBand(DrawList& dl, const tk::Palette& p, RectF r, float bandH, std::st
         dl.text(r.x + tk::space[5], cy, Align::Left, TextStyleId::Title, p.text1, title);
     if (close) // ✕ centred at x + w − 28 (a 44 × 44 hit area around it)
         glyph::draw(dl, glyph::Kind::Close, r.x + r.w - 28 - 12, cy - 12, tk::sizeIcon, p.text2);
+}
+
+void titleBand(DrawList& dl, const tk::Palette& p, RectF r, float bandH, std::string_view title, bool centred,
+               bool close, bool hairline)
+{
+    titleBand(dl, p, theme::defaultStyle(), r, bandH, title, centred, close, hairline);
 }
 
 void captionLine(DrawList& dl, const tk::Palette& p, float x, float y, float w, std::string_view caption,

@@ -111,18 +111,18 @@ TEST_CASE("sampling.live: RETRO, OVERDUB, and UNDO xN pills render and route liv
     CHECK(fx.drewText("OVERDUB"));
     CHECK(fx.drewText("UNDO x3"));
 
-    // Tap UNDO x3 pill (rightmost: [1076, 1172], y=208).
-    fx.tap(1124, 208);
+    // Tap UNDO x3 pill (PR-D2 RingView right=1212, right=1188, y=172..196 -> cy=184: [1092..1188]).
+    fx.tap(1140, 184);
     CHECK(fx.hasCmd("live.undoLayer 0 0 0"));
 
-    // Tap RETRO pill (leftmost: [892, 968], y=208) -> toggles retro off (0).
-    fx.tap(930, 208);
+    // Tap RETRO pill (leftmost: [908..984], cy=184) -> toggles retro off (0).
+    fx.tap(946, 184);
     CHECK(fx.hasCmd("live.retro 0 0 0"));
 
-    // Clear liveRetro so canOverdub() is true, then tap OVERDUB pill ([976, 1068], y=208) and press ExtUndo.
+    // Clear liveRetro so canOverdub() is true, then tap OVERDUB pill ([992..1084], cy=184) and press ExtUndo.
     fx.sampling.liveRetro = false;
     fx.settle();
-    fx.tap(1022, 208);
+    fx.tap(1038, 184);
     CHECK(fx.hasCmd("live.overdub -1 0 2"));
 
     fx.sent.clear();

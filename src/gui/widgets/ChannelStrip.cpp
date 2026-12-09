@@ -44,38 +44,75 @@ void ChannelStrip::miniRing(DrawList& dl, const UiContext& ctx, float cx, float 
 
 void ChannelStrip::draw(DrawList& dl, const UiContext& ctx, const ChannelStripModel& m)
 {
+    drawInRect(dl, ctx, rect(m.track), m);
+}
+
+void ChannelStrip::drawInRect(DrawList& dl, const UiContext& ctx, RectF r, const ChannelStripModel& m)
+{
     const auto& p = ctx.palette;
-    const auto r = rect(m.track);
-    const float x = r.x, cx = x + kW / 2;
+    const auto& style = ctx.style;
+    const float rad = std::clamp(style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+    const float x = r.x, w = r.w, cx = x + w / 2;
     const bool output = m.variant == ChannelStripModel::Variant::Output;
-    const bool assigned = m.outAssign != "--" && ! m.outAssign.empty();
+    const bool dim = m.mute;
+
+    // Neutral interior identical whether selected or unselected; selection is ONLY a rigid 2 lpx accent frame (D-07).
+    dl.fill(r, p.surface2, rad);
+
+    // Top row: Peak dB numeric readout (or outAssign badge in Output variant).
     if (output)
     {
-        dl.fill({x, 152, kW, 28}, p.surface2, tk::radiusXs);
-        dl.text(cx, 167, Align::Centre, TextStyleId::Caption, assigned ? p.text1 : p.text3, m.outAssign);
+        const bool assigned = m.outAssign != "--" && ! m.outAssign.empty();
+        dl.fill({x + 2, r.y + 4, w - 4, 22}, p.surface3, rad);
+        dl.text(cx, r.y + 15, Align::Centre, TextStyleId::Caption, assigned ? p.text1 : p.text3, m.outAssign);
     }
     else
-        dl.text(cx, 162, Align::Centre, TextStyleId::Caption, assigned ? p.text2 : p.text3, m.outAssign);
-    const bool dim = m.mute;
-    if (! output && ! m.midi)
-        miniRing(dl, ctx, cx, 192, m.send01, false, m.colour, "S", dim);
-    miniRing(dl, ctx, cx, 228, 0.5f + 0.5f * std::clamp(m.pan, -1.0f, 1.0f), true, m.colour, "P", dim);
+    {
+        const float peakVal = m.peakHoldDb > -119.0f ? m.peakHoldDb : std::max(m.peakDb[0], m.peakDb[1]);
+        char dbBuf[12];
+        formatPeakDb(m.mute ? -120.0f : peakVal, dbBuf, sizeof dbBuf);
+        const std::uint32_t dbInk =
+            m.mute ? p.text3 : (peakVal >= -0.05f ? p.meterHigh : (peakVal >= -6.0f ? p.warn : p.text2));
+        dl.text(cx, r.y + 12, Align::Centre, TextStyleId::Caption, dbInk, dbBuf);
+    }
+
+    // Compact S / P mini rings side by side when w >= 56 (reclaims vertical space for long direct-over-VU fader).
     if (! output)
     {
-        const struct
+        const float ringY = r.y + 38.0f;
+        if (! m.midi)
         {
-            std::string_view label;
-            bool on;
-            std::uint32_t c;
-            float y;
-        } toggles[] = {{"MUTE", m.mute, p.accent, 252}, {"SOLO", m.solo, p.warn, 300}};
-        for (const auto& t : toggles)
-        {
-            dl.fill({x, t.y, kW, 44}, p.surface2, tk::radiusS);
-            dl.fill({x + 8, t.y + 6, kW - 16, 3}, t.on ? t.c : p.borderStrong, 1.5f);
-            dl.text(cx, t.y + 26, Align::Centre, TextStyleId::Caption, t.on ? p.text1 : p.text2, t.label);
+            miniRing(dl, ctx, x + w * 0.28f, ringY, m.send01, false, m.colour, "S", dim);
+            miniRing(dl, ctx, x + w * 0.72f, ringY, 0.5f + 0.5f * std::clamp(m.pan, -1.0f, 1.0f), true, m.colour, "P",
+                     dim);
         }
+        else
+            miniRing(dl, ctx, cx, ringY, 0.5f + 0.5f * std::clamp(m.pan, -1.0f, 1.0f), true, m.colour, "P", dim);
+
+        // Passive micro-badges M / S (PR-D2 D-07: zero 32 touch MUTE/SOLO buttons; hardware MUTE + Pad toggles).
+        const float badgeW = (w - 10.0f) / 2.0f;
+        const float badgeY = r.y + 62.0f;
+        const RectF mBadge {x + 4.0f, badgeY, badgeW, 18.0f};
+        const RectF sBadge {x + 6.0f + badgeW, badgeY, badgeW, 18.0f};
+        dl.fill(mBadge, m.mute ? p.accent : p.surface3, rad);
+        dl.text(mBadge.x + mBadge.w / 2, mBadge.y + 10.0f, Align::Centre, TextStyleId::Caption,
+                m.mute ? p.onAccent : p.text3, "M");
+        dl.fill(sBadge, m.solo ? p.warn : p.surface3, rad);
+        dl.text(sBadge.x + sBadge.w / 2, sBadge.y + 10.0f, Align::Centre, TextStyleId::Caption,
+                m.solo ? p.onAccent : p.text3, "S");
     }
+
+    // Optional mini gain-reduction bar (above VU when active).
+    if (m.grDb < -0.1f)
+    {
+        const float grFrac = std::clamp(-m.grDb / 24.0f, 0.0f, 1.0f);
+        const float grW = (w - 12.0f) * grFrac;
+        dl.fill({x + 6.0f, r.y + 84.0f, w - 12.0f, 3.0f}, p.surface3);
+        dl.fill({x + w - 6.0f - grW, r.y + 84.0f, grW, 3.0f}, p.warn);
+    }
+
+    // Direct-over-VU stereo meter with draggable horizontal fader cap (markerOver = true, PR-D2 D-07).
+    const RectF mr = d2MeterRect(r);
     MeterModel mm;
     for (int ch = 0; ch < 2; ++ch)
     {
@@ -86,20 +123,34 @@ void ChannelStrip::draw(DrawList& dl, const UiContext& ctx, const ChannelStripMo
     mm.dim = dim || m.otherSolo;
     mm.markerOver = true;
     mm.topDb = kMeterTopDb;
-    Meter::drawBars(dl, ctx, x + (kW - kBarsW) / 2, kMeterTop, kMeterBottom, 10, mm);
+    Meter::drawBars(dl, ctx, x + (w - kBarsW) / 2, mr.y + 4.0f, mr.y + mr.h - 4.0f, 10.0f, mm);
 
+    // Pure square rigid footer at bottom (aligned with SND A / SND B / MST bus footers).
     const auto chip = m.hasContent ? m.colour : m.colourDim;
-    const float chipR = x + kW - 4;
-    dl.fill({x + 4, 572, kW - 8, 32}, m.mute ? theme::withOpacity(chip, 0.45f) : chip, tk::radiusXs);
-    char number[4];
-    std::snprintf(number, sizeof number, "%d", m.track);
-    dl.text(cx, 589, Align::Centre, TextStyleId::BodyStrong, m.hasContent ? p.onAccent : p.text1, number);
-    if (m.mute) // 10 lpx ✕ mute glyph on the chip
+    const RectF footer {x + 2.0f, r.y + r.h - 32.0f, w - 4.0f, 30.0f};
+    dl.fill(footer, m.mute ? theme::withOpacity(chip, 0.45f) : chip, rad);
+    char number[8];
+    std::string_view label = m.footerLabel;
+    if (label.empty())
     {
-        glyph::line(dl, chipR - 10, 576, chipR - 2, 584, 1.5f, p.text1);
-        glyph::line(dl, chipR - 2, 576, chipR - 10, 584, 1.5f, p.text1);
+        std::snprintf(number, sizeof number, "%d", m.track);
+        label = number;
     }
-    if (m.selected) // one thin outline inside the strip (1 device px at x0.625): no ring over the neighbours
-        dl.stroke({x + 0.8f, r.y + 0.8f, kW - 1.6f, r.h - 1.6f}, m.colour, 1.6f, tk::radiusS);
+    dl.text(cx, footer.y + footer.h / 2 + 1.0f, Align::Centre,
+            fitStyle(ctx.measure, {TextStyleId::BodyStrong, TextStyleId::Label, TextStyleId::Caption}, label,
+                     footer.w - 4.0f),
+            m.hasContent ? p.onAccent : p.text1, label);
+    if (m.mute)
+    {
+        const float chipR = footer.x + footer.w;
+        glyph::line(dl, chipR - 10, footer.y + 4, chipR - 2, footer.y + 12, 1.5f, p.text1);
+        glyph::line(dl, chipR - 2, footer.y + 4, chipR - 10, footer.y + 12, 1.5f, p.text1);
+    }
+
+    // Border: frame-only 2 lpx rigid accent border on selected strip, subtle 1 lpx border on unselected strips.
+    if (m.selected)
+        dl.stroke(r, p.accent, style.focusOutlineWidth, rad);
+    else
+        dl.stroke(r, p.border, 1.0f, rad);
 }
 } // namespace gui

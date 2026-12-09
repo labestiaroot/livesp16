@@ -44,10 +44,12 @@ class ListTable
 {
 public:
     static constexpr RectF kPanel{224, layout::contentTop, 1040, layout::contentH};
-    static constexpr float kRowY0 = 200, kRowH = 44;
+    static constexpr float kHeaderH = 48, kRowY0 = 200, kRowH = 44;
     static constexpr int kVisible = 9;
-    static void draw(DrawList&, const UiContext&, const ListTableModel&);
+    static void draw(DrawList&, const UiContext&, const ListTableModel&, RectF panel = kPanel);
     static void drawRow(DrawList&, const UiContext&, float y, int zebra, const TreeRowModel&, bool focused,
+                        bool previewing);
+    static void drawRow(DrawList&, const UiContext&, RectF panel, float y, int zebra, const TreeRowModel&, bool focused,
                         bool previewing);
     // The first visible row that keeps one row of context around `focused` (UID-170).
     static int scrollFor(int focused, int first, int count) noexcept;

@@ -43,6 +43,34 @@ bool overlaps(const gui::RectF& a, const gui::RectF& b) noexcept
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+constexpr gui::RectF kD2DevScopeTab(int i) noexcept
+{
+    return {16.0f + 112.0f * static_cast<float>(i), 128.0f, 108.0f, 40.0f};
+}
+constexpr gui::RectF kD2DevMoveLeft {688.0f, 128.0f, 48.0f, 36.0f};
+constexpr gui::RectF kD2DevMoveRight {740.0f, 128.0f, 48.0f, 36.0f};
+constexpr gui::RectF kD2DevAdd {796.0f, 128.0f, 100.0f, 36.0f};
+constexpr gui::RectF kD2DevDel {904.0f, 128.0f, 72.0f, 36.0f};
+constexpr gui::RectF kD2DevSc {984.0f, 128.0f, 164.0f, 36.0f};
+constexpr gui::RectF kD2DevAfs {1156.0f, 128.0f, 108.0f, 36.0f};
+constexpr gui::RectF kD2DevCard(int capacity, int slot) noexcept
+{
+    if (capacity <= 4)
+        return {24.0f + 312.0f * static_cast<float>(slot), 176.0f, 296.0f, 52.0f};
+    return {24.0f + 208.0f * static_cast<float>(slot), 176.0f, 192.0f, 52.0f};
+}
+constexpr gui::RectF kD2DevCardBypass(int capacity, int slot) noexcept
+{
+    const auto card = kD2DevCard(capacity, slot);
+    return {card.x + card.w - 48.0f, 180.0f, 44.0f, 44.0f};
+}
+constexpr gui::RectF kD2DevOption(int col) noexcept
+{
+    return {24.0f + 208.0f * static_cast<float>(col), 240.0f, 192.0f, 60.0f};
+}
+
+constexpr gui::RectF kD2MatrixTrack0Slot0 {208.0f, 208.0f, 168.0f, 44.0f};
+
 void tapRect(app::GuiHost& gui, const gui::RectF& r, double& nowMs)
 {
     const int ptX = static_cast<int>(std::lround((r.x + r.w * 0.5f) / gui::touch::kToCanvas));
@@ -221,9 +249,12 @@ TEST_CASE("deviceView: offscreen 800x480 rendering across all 5 scopes (populate
     settleIdle(gui, engine, surface, nowMs);
     REQUIRE(gui.idle());
 
-    // Open DeviceView via DEVICES (N) button in ContextBar v2.
-    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    // PR-D2 D-03/D-06: BUSES (N) button in ContextBar opens device.matrix; tapping Track 1 Slot 0 opens device.fx.
+    tapRect(gui, gui::layout::busesBtn, nowMs);
     REQUIRE(gui.frame(surface, nowMs));
+    REQUIRE(gui.shell().current().id == "device.matrix");
+    tapRect(gui, kD2MatrixTrack0Slot0, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
     REQUIRE(gui.shell().current().id == "device.fx");
     CHECK(pixelSum(surface) > 0u);
 
@@ -237,14 +268,14 @@ TEST_CASE("deviceView: offscreen 800x480 rendering across all 5 scopes (populate
     CHECK(gui.framesDrawn() == drawnPop);
 
     // Bypassed unit 1 (Track StudioEq bypassed) renders and settles to idle().
-    tapRect(gui, gui::layout::deviceCardRect(6, 1), nowMs);
+    tapRect(gui, kD2DevCard(6, 1), nowMs);
     REQUIRE(gui.frame(surface, nowMs));
     CHECK(pixelSum(surface) > 0u);
     settleIdle(gui, engine, surface, nowMs);
     CHECK(gui.idle());
 
     // Empty unit 2 (Track empty slot): tap opens SELECT FX grid, cancel back to device.fx on empty unit 2, idle().
-    tapRect(gui, gui::layout::deviceCardRect(6, 2), nowMs);
+    tapRect(gui, kD2DevCard(6, 2), nowMs);
     REQUIRE(gui.frame(surface, nowMs));
     CHECK(gui.shell().popupDepth() == 1);
     tapControl(gui, hal::Control::Back, nowMs);
@@ -257,7 +288,7 @@ TEST_CASE("deviceView: offscreen 800x480 rendering across all 5 scopes (populate
     for (int tabIdx : {1, 2, 3, 4})
     {
         CAPTURE(tabIdx);
-        tapRect(gui, gui::layout::deviceScopeBtnRect(tabIdx), nowMs);
+        tapRect(gui, kD2DevScopeTab(tabIdx), nowMs);
         REQUIRE(gui.frame(surface, nowMs));
         CHECK(gui.shell().current().id == "device.fx");
         CHECK(pixelSum(surface) > 0u);
@@ -299,16 +330,19 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     nowMs += 300.0;
     gui.frame(surface, nowMs);
 
-    // 1. Tap DEVICES (N) -> opens "device.fx".
-    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    // 1. Tap BUSES (N) -> opens "device.matrix"; tap Track 1 Slot 0 -> opens "device.fx".
+    tapRect(gui, gui::layout::busesBtn, nowMs);
     REQUIRE(gui.frame(surface, nowMs));
+    REQUIRE(gui.shell().current().id == "device.matrix");
+    tapRect(gui, kD2MatrixTrack0Slot0, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
     REQUIRE(gui.shell().current().id == "device.fx");
 
     const auto readDv = [&]() {
         return static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
     };
 
-    // 2. Tap all 5 scope pills: TRK(2), RCK(1), SND A(3), SND B(4), MST(0).
+    // 2. Tap all 5 FolderTabs scope tabs: TRK(2), RCK(1), SND A(3), SND B(4), MST(0).
     struct ScopeExpect
     {
         int btnIdx;
@@ -316,7 +350,7 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     };
     for (const auto& se : {ScopeExpect{0, 2}, ScopeExpect{1, 1}, ScopeExpect{2, 3}, ScopeExpect{3, 4}, ScopeExpect{4, 0}})
     {
-        tapRect(gui, gui::layout::deviceScopeBtnRect(se.btnIdx), nowMs);
+        tapRect(gui, kD2DevScopeTab(se.btnIdx), nowMs);
         gui.frame(surface, nowMs);
         nowMs += 20.0;
         const auto* dv = readDv();
@@ -326,7 +360,7 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     }
 
     // Return to Track scope (btn 0 -> scope 2) for chain interactions.
-    tapRect(gui, gui::layout::deviceScopeBtnRect(0), nowMs);
+    tapRect(gui, kD2DevScopeTab(0), nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     REQUIRE(readDv()->scope == 2);
@@ -334,7 +368,7 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     REQUIRE(readDv()->slot.effect == "studioEq");
 
     // 3. Tap populated card 1 (AutoFilter) -> device.selectUnit staying on device.fx.
-    tapRect(gui, gui::layout::deviceCardRect(6, 1), nowMs);
+    tapRect(gui, kD2DevCard(6, 1), nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     REQUIRE(gui.shell().current().id == "device.fx");
@@ -344,20 +378,20 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     CHECK_FALSE(readDv()->slot.bypass);
 
     // 4. Tap 1-tap bypass dot on card 1 -> toggles bypass without leaving device.fx.
-    tapRect(gui, gui::layout::deviceCardBypassRect(6, 1), nowMs);
+    tapRect(gui, kD2DevCardBypass(6, 1), nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK(gui.shell().current().id == "device.fx");
     CHECK(readDv()->slot.bypass);
     CHECK(bus.project().scenes[0].tracks[0].insertFx[1].bypass);
 
-    tapRect(gui, gui::layout::deviceCardBypassRect(6, 1), nowMs);
+    tapRect(gui, kD2DevCardBypass(6, 1), nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK_FALSE(readDv()->slot.bypass);
 
     // 5. Tap move-left (<) -> moves AutoFilter 1 -> 0 and dv->unit follows to 0; then move-right (>) -> 0 -> 1.
-    tapRect(gui, gui::layout::deviceMoveLeftRect, nowMs);
+    tapRect(gui, kD2DevMoveLeft, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK(readDv()->unit == 0);
@@ -365,7 +399,7 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     CHECK(bus.project().scenes[0].tracks[0].insertFx[0].type == model::EffectType::AutoFilter);
     CHECK(bus.project().scenes[0].tracks[0].insertFx[1].type == model::EffectType::StudioEq);
 
-    tapRect(gui, gui::layout::deviceMoveRightRect, nowMs);
+    tapRect(gui, kD2DevMoveRight, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK(readDv()->unit == 1);
@@ -375,7 +409,7 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
 
     // 6. Sidechain picker button -> opens SIDECHAIN SOURCE list popup; self-sidechain (TRACK 1) is cleanly refused,
     // then selecting TRACK 2 sets dv->sidechainKind == 1 && dv->sidechainIndex == 1.
-    tapRect(gui, gui::layout::deviceScRect, nowMs);
+    tapRect(gui, kD2DevSc, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     REQUIRE(gui.shell().popupDepth() == 1);
@@ -386,7 +420,7 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     CHECK(gui.shell().popupDepth() == 0);
     CHECK(readDv()->sidechainKind == 0); // self-sidechain refused without mutating model
 
-    tapRect(gui, gui::layout::deviceScRect, nowMs);
+    tapRect(gui, kD2DevSc, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     REQUIRE(gui.shell().popupDepth() == 1);
@@ -400,14 +434,14 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     CHECK(readDv()->sidechainIndex == 1);
 
     // 7. Tap DEL -> removes AutoFilter at unit 1.
-    tapRect(gui, gui::layout::deviceDelRect, nowMs);
+    tapRect(gui, kD2DevDel, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK(bus.project().scenes[0].tracks[0].insertFx[1].type == model::EffectType::Off);
     CHECK(gui::screens::fxIsNone(readDv()->slot.effect));
 
     // 8. Tap AFS -> opens "mixer.afs".
-    tapRect(gui, gui::layout::deviceAfsRect, nowMs);
+    tapRect(gui, kD2DevAfs, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK(gui.shell().current().id == "mixer.afs");
@@ -439,9 +473,12 @@ TEST_CASE("deviceView: live SpectrumTap feeds StudioEq spectrum bars on 1 kHz to
     nowMs += 300.0;
     gui.frame(surface, nowMs);
 
-    // Open DeviceView on Track 0 unit 0 (StudioEq) so EffectPanel issues fx.meter for globalSlot 0.
-    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    // Open DeviceView via BUSES -> device.matrix -> Track 1 Slot 0 (StudioEq) so EffectPanel issues fx.meter for globalSlot 0.
+    tapRect(gui, gui::layout::busesBtn, nowMs);
     REQUIRE(gui.frame(surface, nowMs));
+    REQUIRE(gui.shell().current().id == "device.matrix");
+    tapRect(gui, kD2MatrixTrack0Slot0, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
     REQUIRE(gui.shell().current().id == "device.fx");
     nowMs += 300.0;
     pumpEngine(engine, 4);
@@ -725,8 +762,11 @@ TEST_CASE("deviceView: BUG-06 rebind clears meter on non-visual slot & BUG-07 af
     double nowMs = 1000.0;
     REQUIRE(gui.frame(surface, nowMs));
 
-    // Open DeviceView via DEVICES button on visualized unit 0 -> engine meters globalSlot 0.
-    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    // Open DeviceView via BUSES -> device.matrix -> Track 1 Slot 0 -> engine meters globalSlot 0.
+    tapRect(gui, gui::layout::busesBtn, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    REQUIRE(gui.shell().current().id == "device.matrix");
+    tapRect(gui, kD2MatrixTrack0Slot0, nowMs);
     REQUIRE(gui.frame(surface, nowMs += 20.0));
     REQUIRE(gui.shell().current().id == "device.fx");
     pumpEngine(engine, 6);
@@ -838,65 +878,65 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     };
 
     // Verify exact focusCount() on Track (5 scope tabs + 6 actions + 6 cards + 2 StudioEq option cells = 19):
-    // Focus 0..4: Scope tabs TRK, RCK, SND A, SND B, MST.
+    // Focus 0..4: Scope FolderTabs TRK, RCK, SND A, SND B, MST.
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(0)));
+    CHECK(hasFocusRingOn(kD2DevScopeTab(0)));
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(1))); // RCK
+    CHECK(hasFocusRingOn(kD2DevScopeTab(1))); // RCK
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     REQUIRE(readDv()->scope == 1);
     // On RCK (cap = 4, Distortion has 0 option cells -> 5 + 6 + 4 = 15 focus stops): turning +30 clamps at card 3 (index 14).
     turnSelector(gui, 30, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceCardRect(4, 3)));
+    CHECK(hasFocusRingOn(kD2DevCard(4, 3)));
     turnSelector(gui, -30, nowMs); // clamps cleanly back to 0 (TRK tab)
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(0)));
+    CHECK(hasFocusRingOn(kD2DevScopeTab(0)));
     turnSelector(gui, 1, nowMs); // RCK tab again
 
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(2))); // SND A
+    CHECK(hasFocusRingOn(kD2DevScopeTab(2))); // SND A
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(3))); // SND B
+    CHECK(hasFocusRingOn(kD2DevScopeTab(3))); // SND B
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(4))); // MST
+    CHECK(hasFocusRingOn(kD2DevScopeTab(4))); // MST
 
     // Return to focus 0 (TRK) and activate.
     turnSelector(gui, -10, nowMs); // clamps cleanly to 0
-    CHECK(hasFocusRingOn(gui::layout::deviceScopeBtnRect(0)));
+    CHECK(hasFocusRingOn(kD2DevScopeTab(0)));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     REQUIRE(readDv()->scope == 2);
 
     // Focus 5..10: Action buttons (<, >, + FX, DEL, SC, AFS).
     turnSelector(gui, 5, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceMoveLeftRect));
+    CHECK(hasFocusRingOn(kD2DevMoveLeft));
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceMoveRightRect));
+    CHECK(hasFocusRingOn(kD2DevMoveRight));
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceAddRect));
+    CHECK(hasFocusRingOn(kD2DevAdd));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(gui.shell().popupDepth() == 1); // SELECT FX grid opened via rotary
     tapControl(gui, hal::Control::Back, nowMs);
     CHECK(gui.shell().popupDepth() == 0);
 
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceDelRect));
+    CHECK(hasFocusRingOn(kD2DevDel));
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceScRect));
+    CHECK(hasFocusRingOn(kD2DevSc));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(gui.shell().popupDepth() == 1); // SIDECHAIN SOURCE list opened via rotary
     tapControl(gui, hal::Control::Back, nowMs);
     CHECK(gui.shell().popupDepth() == 0);
 
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceAfsRect));
+    CHECK(hasFocusRingOn(kD2DevAfs));
 
     // Focus 11..16: Chain cards 0..5, then StudioEq option cells 17..18 (clamped at 18).
     for (int card = 0; card < 6; ++card)
     {
         turnSelector(gui, 1, nowMs);
-        CHECK(hasFocusRingOn(gui::layout::deviceCardRect(6, card)));
+        CHECK(hasFocusRingOn(kD2DevCard(6, card)));
     }
-    const auto opt0Rect = gui::layout::deviceOptionCellRect(0);
-    const auto opt1Rect = gui::layout::deviceOptionCellRect(1);
+    const auto opt0Rect = kD2DevOption(0);
+    const auto opt1Rect = kD2DevOption(1);
     turnSelector(gui, 1, nowMs);
     CHECK(hasFocusRingOn({opt0Rect.x, opt0Rect.y + 20.0f, opt0Rect.w, opt0Rect.h - 20.0f}));
     turnSelector(gui, 1, nowMs);
@@ -906,7 +946,7 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
 
     // Step back to card 1 (index 12 from index 18 -> -6), SelectorPush selects unit 1, second SelectorPush toggles bypass.
     turnSelector(gui, -6, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceCardRect(6, 1)));
+    CHECK(hasFocusRingOn(kD2DevCard(6, 1)));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(readDv()->unit == 1);
     CHECK_FALSE(readDv()->slot.bypass);
@@ -915,25 +955,25 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
 
     // Move unit 1 -> 0 via rotary on "<" (index 5), then back 0 -> 1 via ">" (index 6), then DEL (index 8).
     turnSelector(gui, -7, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceMoveLeftRect));
+    CHECK(hasFocusRingOn(kD2DevMoveLeft));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(readDv()->unit == 0);
     CHECK(bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::AutoFilter);
 
     turnSelector(gui, 1, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceMoveRightRect));
+    CHECK(hasFocusRingOn(kD2DevMoveRight));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(readDv()->unit == 1);
     CHECK(bus.project().scenes[0].tracks[0].chainSlot(1).type == model::EffectType::AutoFilter);
 
     turnSelector(gui, 2, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceDelRect));
+    CHECK(hasFocusRingOn(kD2DevDel));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(bus.project().scenes[0].tracks[0].chainSlot(1).type == model::EffectType::Off);
 
     // Activate AFS button (index 10) via rotary SelectorPush -> opens mixer.afs.
     turnSelector(gui, 2, nowMs);
-    CHECK(hasFocusRingOn(gui::layout::deviceAfsRect));
+    CHECK(hasFocusRingOn(kD2DevAfs));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(gui.shell().current().id == "mixer.afs");
 }
@@ -1034,13 +1074,16 @@ TEST_CASE("deviceView: BUG-17 tabBufs_ double-buffering, sidechain popup lifetim
         CHECK(sRack->tab == "RACK 01.1"); // prior frame's string_view NOT overwritten!
     }
 
-    // Open DeviceView via DEVICES button on GuiHost for sidechain popup lifetime & quantized mix tests.
-    tapRect(gui, gui::layout::devicesBtn, nowMs);
+    // Open DeviceView via BUSES -> device.matrix -> Track 1 Slot 0 on GuiHost for sidechain popup lifetime & quantized mix tests.
+    tapRect(gui, gui::layout::busesBtn, nowMs);
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    REQUIRE(gui.shell().current().id == "device.matrix");
+    tapRect(gui, kD2MatrixTrack0Slot0, nowMs);
     REQUIRE(gui.frame(surface, nowMs += 20.0));
     REQUIRE(gui.shell().current().id == "device.fx");
 
     // 2. Sidechain ListPopup labels remain valid across EffectsPart chain mutations under ASan.
-    tapRect(gui, gui::layout::deviceScRect, nowMs);
+    tapRect(gui, kD2DevSc, nowMs);
     REQUIRE(gui.frame(surface, nowMs += 20.0));
     REQUIRE(gui.shell().popupDepth() == 1);
 

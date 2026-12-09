@@ -14,9 +14,31 @@
 #include <cstdint>
 #include <cstdio>
 #include <string_view>
+#include <type_traits>
 
 namespace gui
 {
+namespace detail
+{
+template <std::size_t N>
+constexpr std::array<float, N> filledFloatArray(float value) noexcept
+{
+    std::array<float, N> a {};
+    for (std::size_t i = 0; i < N; ++i)
+        a[i] = value;
+    return a;
+}
+} // namespace detail
+
+// Decoupled visual geometry style contract (D-18 / D-19, ADR-TWL-06): zero dynamic allocations, ready for external theme injection.
+struct ThemeStyle
+{
+    float cornerRadius = 2.0f;      // rigid 0..2 lpx corners
+    float outlineWidth = 1.5f;      // tactile 1.5..2 lpx default outlines
+    float focusOutlineWidth = 2.0f; // active/selected rigid accent outline
+    float tabAccentHeight = 2.0f;   // FolderTabs top accent bar height (2..3 lpx)
+};
+static_assert(std::is_trivially_copyable_v<ThemeStyle>);
 // A short fixed text (BPM "120.0", position "001:01:01"): set with printf-style formatting, read as a view.
 template <std::size_t N> struct FixedText
 {
@@ -106,6 +128,7 @@ struct UiState
     float masterGain = 1.0f;
     std::array<TrackSummary, base::kTracks> tracks{};
     std::array<RackSummary, base::kRackBuses> racks{};
+    std::array<float, base::kRacks> rackPeakHold = detail::filledFloatArray<base::kRacks>(-120.0f);
     std::uint16_t sceneTriggeredMask = 0;
     std::uint16_t activeRacksMask = 0;
     std::uint16_t playingRacksMask = 0;
@@ -114,7 +137,13 @@ struct UiState
     int activeDeviceCount = 0;
     int mixerLayer = 0;          // 0 = Layer 1 Racks 1..16 + Send/Master, 1 = Layer 2 Tracks 1..16
     int sceneLaunchQuantize = 4; // 0..4: Off, Step, Beat, Bar, Pattern
-    bool dark = true;          // UID-051 (SET preference), default dark
+    int deviceMatrixTab = 0;     // 0 = Tracks, 1 = Racks 1-16, 2 = Global Buses, 3 = Outputs (O1)
+    int deviceMatrixRack = -1;   // -1 = follow activeScene(), 0..15 = pinned rack in device.matrix
+    int deviceMatrixScroll = 0;  // preserved vertical scroll offset across fx.select round-trip
+    std::string_view deviceReturnScreen {}; // "device.matrix" or "device.fx" when returning from fx.select
+    bool sequenceFollow = false; // PR-D2 D-14: OFF by default (shownBar stays fixed while editing)
+    bool developerMode = false;  // PR-D2 D-16: OFF by default (fail-closed on hardware)
+    bool dark = true;          // UID-051 / D-19: TORAIZ PRO STUDIO dark-only canonical theme
     bool reduceMotion = false; // UID-066
     // The SCENE | PATTERN context item is greyed (UI-206): set by the body each frame while switching is
     // blocked (SAMPLING/EDIT open, SMP-008; the song plays, ARR-007); the shell clears it on every screen entry.

@@ -266,6 +266,9 @@ int run(hal::PlatformSettings settings)
                                   ? std::filesystem::path {}
                                   : std::filesystem::path(paths.data) / "System" / "settings.txt"; // document=0: none
     SettingsValues utility(settingsFile);
+    // PR-D2 D-16 / H-3: enforce fail-closed developerMode lock-off whenever environment/CLI disables dev mode.
+    if (app::isDevModeDisabled(settings))
+        utility.setDevModeLockedOff(true);
     // H-2: on the unit (imx6), factory default BUFFER SIZE is index 1 (128 frames x 3) without altering host default.
     if (platform.caps().analogLoop && ! hasSavedSetting(settingsFile, "audio.bufferSize"))
         utility.set("audio.bufferSize", 0, 1.0f);

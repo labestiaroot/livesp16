@@ -427,7 +427,9 @@ void WaveformEditor::drawEditor(DrawList& dl, const UiContext& ctx, RectF r, con
 void WaveformEditor::drawOverview(DrawList& dl, const UiContext& ctx, RectF r, const WaveformModel& m)
 {
     const auto& p = ctx.palette;
-    dl.fill(r, p.surface1, tk::radiusS);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(r, p.surface1, rad);
+    dl.stroke(r, p.border, 1.0f, rad);
     dl.text(r.x + 12, r.y + r.h / 2, Align::Centre, TextStyleId::Title, p.text3, "\xE2\x80\xB9");
     dl.text(r.right() - 12, r.y + r.h / 2, Align::Centre, TextStyleId::Title, p.text3, "\xE2\x80\xBA");
     if (m.overview == nullptr || m.frames <= 0)
@@ -439,7 +441,7 @@ void WaveformEditor::drawOverview(DrawList& dl, const UiContext& ctx, RectF r, c
         const float a = ix + iw * static_cast<float>(static_cast<double>(m.loopStart) / frames);
         const float b = ix + iw * static_cast<float>(static_cast<double>(m.end) / frames);
         if (b > a)
-            dl.fill({a, r.y + 4, b - a, r.h - 8}, theme::withOpacity(m.colour, 0.12f));
+            dl.fill({a, r.y + 4, b - a, r.h - 8}, theme::withOpacity(m.colour, 0.14f));
     }
     const int columns = static_cast<int>(iw / 2);
     drawColumns(dl, *m.overview, 0, frames, columns, ix, 2, 1.2f, r.y + r.h / 2, (r.h - 12) / 2 * 0.85f, 0, m.frames,
@@ -454,9 +456,28 @@ void WaveformEditor::drawOverview(DrawList& dl, const UiContext& ctx, RectF r, c
         for (int k = 0; k < m.slices; ++k)
             dl.fill({ix + iw * static_cast<float>(k) / static_cast<float>(m.slices) - 1, r.bottom() - 8, 3, 6},
                     p.text1);
+    else
+    {
+        // Stock S / L / E overview markers inside the 44 lpx OverviewStrip.
+        const float sx = ix + iw * static_cast<float>(static_cast<double>(m.start) / frames);
+        const float ex = ix + iw * static_cast<float>(static_cast<double>(m.end) / frames);
+        dl.fill({sx - 1.0f, r.y + 2.0f, 2.0f, r.h - 4.0f}, p.text1);
+        dl.fill({sx, r.y + 2.0f, 12.0f, 12.0f}, p.surface3, tk::radiusXs);
+        dl.text(sx + 6.0f, r.y + 8.0f, Align::Centre, TextStyleId::Caption, p.text1, "S");
+        dl.fill({ex - 1.0f, r.y + 2.0f, 2.0f, r.h - 4.0f}, p.text1);
+        dl.fill({std::max(ix, ex - 12.0f), r.bottom() - 14.0f, 12.0f, 12.0f}, p.surface3, tk::radiusXs);
+        dl.text(std::max(ix, ex - 12.0f) + 6.0f, r.bottom() - 8.0f, Align::Centre, TextStyleId::Caption, p.text1, "E");
+        if (m.loop)
+        {
+            const float lx = ix + iw * static_cast<float>(static_cast<double>(m.loopStart) / frames);
+            dl.fill({lx - 1.0f, r.y + 2.0f, 2.0f, r.h - 4.0f}, p.accent);
+            dl.fill({lx, r.bottom() - 14.0f, 12.0f, 12.0f}, p.accent, tk::radiusXs);
+            dl.text(lx + 6.0f, r.bottom() - 8.0f, Align::Centre, TextStyleId::Caption, p.onAccent, "L");
+        }
+    }
     const double ws = windowStart(m) / frames, we = (windowStart(m) + windowLength(m)) / frames;
     const float a = ix + iw * static_cast<float>(ws), b = ix + iw * static_cast<float>(we);
-    dl.stroke({a, r.y + 2, b - a, r.h - 4}, p.text1, 2, tk::radiusXs);
+    dl.stroke({a, r.y + 2, std::max(4.0f, b - a), r.h - 4}, p.text1, 2, tk::radiusXs);
 }
 
 void WaveformEditor::drawZoomGauge(DrawList& dl, const UiContext& ctx, float x, float y, float level)
@@ -468,14 +489,57 @@ void WaveformEditor::drawZoomGauge(DrawList& dl, const UiContext& ctx, float x, 
         for (int i = 0; i <= n; ++i)
         {
             const float phi = phi0 + (phi1 - phi0) * static_cast<float>(i) / static_cast<float>(n);
-            dl.fill({x + 48 - 48 * std::sin(phi) - 2, y + 64 + 64 * std::cos(phi) - 2, 4, 4}, c, 2);
+            dl.fill({x + 42 - 40 * std::sin(phi) - 2, y + 64 + 64 * std::cos(phi) - 2, 4, 4}, c, tk::radiusS);
         }
     };
     arc(0, kPi, p.borderStrong);
     if (level > 0.005f)
         arc(0, kPi * std::min(1.0f, level), p.accent);
-    dl.text(x + 30, y + 26, Align::Centre, TextStyleId::Title, p.text2, "+");
-    dl.text(x + 26, y + 64, Align::Centre, TextStyleId::Body, p.text2, "\xE2\x86\x94");
-    dl.text(x + 30, y + 102, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x88\x92");
+    dl.text(x + 26, y + 26, Align::Centre, TextStyleId::Title, p.text2, "+");
+    dl.text(x + 24, y + 64, Align::Centre, TextStyleId::Body, p.text2, "\xE2\x86\x94");
+    dl.text(x + 26, y + 102, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x88\x92");
+}
+
+void WaveformEditor::drawZoomRail(DrawList& dl, const UiContext& ctx, RectF r, float zoomX01, float zoomY01)
+{
+    const auto& p = ctx.palette;
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(r, p.surface1, rad);
+    dl.stroke(r, p.border, 1.0f, rad);
+
+    const float cx = r.x + r.w * 0.5f;
+    // Top + button cell (h = 40) and bottom - button cell (h = 40).
+    const RectF plusR {r.x + 4.0f, r.y + 4.0f, r.w - 8.0f, 36.0f};
+    const RectF minusR {r.x + 4.0f, r.bottom() - 40.0f, r.w - 8.0f, 36.0f};
+    dl.fill(plusR, p.surface2, rad);
+    dl.stroke(plusR, p.borderStrong, 1.0f, rad);
+    dl.text(cx, plusR.y + plusR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Title, p.text1, "+");
+
+    dl.fill(minusR, p.surface2, rad);
+    dl.stroke(minusR, p.borderStrong, 1.0f, rad);
+    dl.text(cx, minusR.y + minusR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Title, p.text1, "\xE2\x88\x92");
+
+    // Dual vertical H / V zoom bars inside the 44 lpx rail.
+    const float barTop = plusR.bottom() + 24.0f;
+    const float barBot = minusR.y - 24.0f;
+    const float barH = std::max(24.0f, barBot - barTop);
+    const float hx = r.x + 10.0f;
+    const float vx = r.x + 26.0f;
+    constexpr float kBarW = 8.0f;
+
+    dl.text(hx + kBarW * 0.5f, barTop - 10.0f, Align::Centre, TextStyleId::Caption, p.text2, "H");
+    dl.text(vx + kBarW * 0.5f, barTop - 10.0f, Align::Centre, TextStyleId::Caption, p.text3, "V");
+
+    dl.fill({hx, barTop, kBarW, barH}, p.surface2, tk::radiusXs);
+    const float hFill = std::clamp(zoomX01, 0.0f, 1.0f) * barH;
+    if (hFill >= 2.0f)
+        dl.fill({hx, barBot - hFill, kBarW, hFill}, p.accent, tk::radiusXs);
+
+    dl.fill({vx, barTop, kBarW, barH}, p.surface2, tk::radiusXs);
+    const float vFill = std::clamp(zoomY01, 0.0f, 1.0f) * barH;
+    if (vFill >= 2.0f)
+        dl.fill({vx, barBot - vFill, kBarW, vFill}, p.text1, tk::radiusXs);
+
+    dl.text(cx, barBot + 12.0f, Align::Centre, TextStyleId::Caption, p.text3, "Z");
 }
 } // namespace gui

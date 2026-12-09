@@ -74,12 +74,11 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     CHECK(hasEmpty("TRACK TYPE"));
     CHECK(hasEmpty("BYPASS"));
     CHECK(hasEmpty("PLAYBACK"));
-    CHECK(hasEmpty("AMP ENVELOPE"));
+    CHECK(hasEmpty("AMP ENV"));
     CHECK(hasEmpty("LFO"));
-    CHECK(hasEmpty("DEVICE CHAIN"));
-    CHECK(hasEmpty("0 / 6"));
-    CHECK(hasEmpty("ADD"));
-    CHECK(hasEmpty("SEQUENCE"));
+    CHECK(hasEmpty("DEVICE CHAIN  (0/6)"));
+    CHECK(hasEmpty("+ ADD FX"));
+    CHECK(hasEmpty("SEQUENCE \xC2\xB7 P01"));
     CHECK(hasEmpty("MOTION"));
     const auto imgEmpty1280 = snapshot::render(dl, 1280, 768);
     const auto imgEmpty800 = snapshot::render(dl, 800, 480);
@@ -100,13 +99,14 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     const auto hasFull = [&](std::string_view t) {
         return std::find(textsFull.begin(), textsFull.end(), t) != textsFull.end();
     };
-    CHECK(hasFull("2 / 6"));
+    CHECK(hasFull("DEVICE CHAIN  (1/6)"));
     CHECK(hasFull("DELAY"));
     CHECK(hasFull("REVERB"));
     const auto imgPopulated1280 = snapshot::render(dl, 1280, 768);
     CHECK(snapshot::compare(imgEmpty1280, imgPopulated1280, "track-menu-diff").differing > 0);
 
-    // 1-tap on bypass dot of chip 0 (660 + 84 - 18 = 726, 324 + 20 = 344) toggles bypass without leaving track.menu.
+    // PR-D2 TrackMenu 2x3 Device Chain:
+    // fxSlotRect(0) = {652, 268, 192, 120}, fxBypassRect(0) = {796, 276, 40, 28} -> center (816, 290).
     const auto tap = [&](float cx, float cy) {
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Touch;
@@ -119,14 +119,15 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
         shell.dispatch(e, now);
         settle();
     };
-    tap(726.0f, 344.0f);
+    tap(816.0f, 290.0f);
     CHECK(shell.current().id == "track.menu");
     REQUIRE(sent.size() == 1);
-    CHECK(sent[0] == "fx.toggleBypass 0 0 0");
+    CHECK(sent[0] == "device.matrix.toggleBypass 2 0 0");
 
-    // Tap on chip 1 body (x = 752 + 42 = 794, y = 324 + 60 = 384) opens track.fx2.
-    tap(794.0f, 384.0f);
-    CHECK(shell.current().id == "track.fx2");
+    // Tap on slot 1 body (fxSlotRect(1) = {848, 268, 192, 120} -> center 910, 340) dispatches device.matrix.open for slot 1.
+    tap(910.0f, 340.0f);
+    REQUIRE(sent.size() == 2);
+    CHECK(sent[1] == "device.matrix.open 2 0 1");
 }
 
 TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO TRACK, COPY TO SCENE, DELETE TRACK",

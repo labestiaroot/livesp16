@@ -31,10 +31,11 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
         return; // empty: nothing drawn (UID-003 keeps the column's place, UID-311 keeps the strip)
     const auto& p = ctx.palette;
     const auto& s = *c.spec;
+    const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
     const float x = L::columnX(index0), cx = x + L::columnW / 2;
     const bool grey = c.disabled || c.inactive;
-    if (c.locked) // 1.5 lpx mod outline inset 4 lpx
-        dl.stroke({x + 4, L::columnLockY, L::columnW - 8, L::columnLockH}, p.mod, 1.5f, tk::radiusS);
+    if (c.locked) // rigid mod outline inset 4 lpx
+        dl.stroke({x + 4, L::columnLockY, L::columnW - 8, L::columnLockH}, p.mod, ctx.style.outlineWidth, rad);
 
     // Caption in Label, Caption when it would reach the mod dot / lock glyph room or the FINE flag.
     const float captionRoom = L::columnW - (c.fine && ! c.disabled ? 2 * 48.0f : 2 * 24.0f);

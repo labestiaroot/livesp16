@@ -37,23 +37,24 @@ enum class RecLed : std::uint8_t
     Recording
 };
 
-// The Rec Toggle at a rail slot (kit_track.py rec_toggle): surface-2, LED 160 × 4 at y + 8, ● r 6 left of the label,
-// label `REC` centred right of it. Standby blinks at 1 Hz (on: rec 50 %, off: border-strong).
+// The Rec Toggle at a rail slot (PR-D2 D-09/D-18): 160 lpx rail width, rigid corners <= 2 lpx, crisp outline.
 inline void drawRecItem(DrawList& dl, const UiContext& ctx, RectF r, RecLed led, bool focused, double nowMs)
 {
     namespace tk = ::gui::tokens;
     const auto& p = ctx.palette;
-    dl.fill(r, p.surface2, tk::radiusS);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(r, p.surface2, rad);
+    dl.stroke(r, led == RecLed::Recording ? p.rec : p.borderStrong, ctx.style.outlineWidth, rad);
     const bool blinkOn = std::fmod(nowMs, 1000.0) < 500.0;
     const auto ledInk = led == RecLed::Recording            ? p.rec
                         : led == RecLed::Standby && blinkOn ? theme::withOpacity(p.rec, 0.5f)
                                                             : p.borderStrong;
-    dl.fill({r.x + 16, r.y + 8, r.w - 32, 4}, ledInk, 2);
+    dl.fill({r.x + 12, r.y + 8, r.w - 24, 4}, ledInk, 2);
     const float cx = r.x + r.w / 2, cy = r.y + r.h / 2 + 4;
-    dl.fill({cx - 34, cy - 6, 12, 12}, led == RecLed::Off ? p.text3 : p.rec, 6);
-    dl.text(cx + 6, cy, Align::Centre, TextStyleId::Label, p.text1, "REC");
+    dl.fill({cx - 30, cy - 6, 12, 12}, led == RecLed::Off ? p.text3 : p.rec, 6);
+    dl.text(cx + 8, cy, Align::Centre, TextStyleId::Label, p.text1, "REC");
     if (focused)
-        draw::focusRing(dl, p, r, tk::radiusS);
+        draw::focusRing(dl, p, r, rad);
 }
 
 // The input level of the capture hub with a UI-side fall-off (20 dB/s) and a 2 s clip latch.
@@ -86,10 +87,10 @@ struct InputLevel
     bool clipped(double nowMs) const noexcept { return nowMs - clipAtMs < 2000.0; }
 };
 
-// The INPUT meter column at x 224 (bars centred at 252 over y 184–600; Meter::drawColumn), the REC THRESHOLD line
-// (warn, 1 lpx, when the threshold is a level: −60 … −20 dB) and the OVER caption (warn) while the clip latch holds.
+// The INPUT meter column at RailMeterContent::meter.x (192 lpx, PR-D2 D-09 railW=160), REC THRESHOLD line and OVER.
 inline void drawInputMeter(DrawList& dl, const UiContext& ctx, const InputLevel& in, float thresholdDb)
 {
+    constexpr float kMeterX = layout::bodyRects(BodyTemplate::RailMeterContent).meter.x; // 192 lpx
     MeterModel m;
     m.caption = "INPUT";
     m.db[0] = in.db[0];
@@ -98,14 +99,15 @@ inline void drawInputMeter(DrawList& dl, const UiContext& ctx, const InputLevel&
     const bool clip = in.clipped(ctx.nowMs);
     m.clip[0] = m.clip[1] = clip;
     m.faderDb = -120.0f;
-    Meter::drawColumn(dl, ctx, 224, m);
+    Meter::drawColumn(dl, ctx, kMeterX, m);
     if (thresholdDb > -120.0f)
     {
         const float y = meterY(std::max(thresholdDb, -50.0f), Meter::kBusTop, Meter::kBusBottom);
-        dl.fill({224 + Meter::kColCentre - 12, y - 0.5f, 24, 1}, ctx.palette.warn);
+        dl.fill({kMeterX + Meter::kColCentre - 12, y - 0.5f, 24, 1}, ctx.palette.warn);
     }
     if (clip)
-        dl.text(224 + Meter::kColCentre, 176, Align::Centre, TextStyleId::Caption, ctx.palette.warn, "OVER");
+        dl.text(kMeterX + Meter::kColCentre, layout::contentTop + 20.0f, Align::Centre, TextStyleId::Caption,
+                ctx.palette.warn, "OVER");
 }
 
 // REC THRESHOLD (0 OFF, 1…41 = −60…−20 dB, 42 PLAY) as a level, −120 = no line.
@@ -173,8 +175,9 @@ inline RectF drawSourceChip(DrawList& dl, const UiContext& ctx, const ScreenHost
     const float w = 12 + captionW + 10 + tagW + 10 + warnW + textW + 8 + 16 + 10;
     const RectF r {right - w, y, w, 32};
     const float cy = y + 16;
-    dl.fill(r, p.surface2, tk::radiusS);
-    dl.stroke(r, present ? p.borderStrong : p.warn, 1, tk::radiusS);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill(r, p.surface2, rad);
+    dl.stroke(r, present ? p.borderStrong : p.warn, ctx.style.outlineWidth, rad);
     const auto dim = [&](std::uint32_t c) { return enabled ? c : theme::withOpacity(c, 0.45f); };
     float x = r.x + 12;
     dl.text(x, cy, Align::Left, TextStyleId::Caption, dim(p.text3), "SOURCE");

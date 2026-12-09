@@ -17,9 +17,43 @@ constexpr double kClipLatchMs = EngineFeeds::kClipLatchMs;
 float meterY(float db, float top, float bottom, float topDb) noexcept
 {
     const float span = bottom - top - 12.0f;
+    if (span <= 0.0f)
+        return bottom;
     if (db <= -50.0f)
         return bottom - 12.0f + std::min(12.0f, (-50.0f - db) * 0.4f);
     return top + (topDb - std::min(db, topDb)) * span / (topDb + 50.0f);
+}
+
+float meterDbFromY(float y, float top, float bottom, float topDb) noexcept
+{
+    if (bottom <= top + 12.0f)
+        return -120.0f;
+    const float yc = std::clamp(y, top, bottom);
+    const float knee = bottom - 12.0f;
+    if (yc >= bottom - 0.5f)
+        return -120.0f;
+    if (yc >= knee)
+        return -50.0f - (yc - knee) / 0.4f;
+    const float span = knee - top;
+    return topDb - (yc - top) * (topDb + 50.0f) / span;
+}
+
+void formatPeakDb(float db, char* buf, std::size_t size) noexcept
+{
+    if (buf == nullptr || size == 0)
+        return;
+    if (! std::isfinite(db) || db <= -96.0f)
+    {
+        std::snprintf(buf, size, "-INF");
+        return;
+    }
+    const float clamped = std::clamp(db, -96.0f, 6.0f);
+    if (clamped >= 0.05f)
+        std::snprintf(buf, size, "+%.1f", static_cast<double>(clamped));
+    else if (clamped > -9.95f)
+        std::snprintf(buf, size, "%.1f", static_cast<double>(clamped));
+    else
+        std::snprintf(buf, size, "%.0f", static_cast<double>(clamped));
 }
 
 // --- drawing ---------------------------------------------------------------------------------------------------------
@@ -28,17 +62,18 @@ void Meter::drawBars(DrawList& dl, const UiContext& ctx, float x, float top, flo
 {
     const auto& p = ctx.palette;
     const float op = m.dim ? 0.4f : 1.0f;
+    const float barRad = std::clamp(ctx.style.cornerRadius, 0.0f, 1.0f);
     for (int ch = 0; ch < 2; ++ch)
     {
         const float bx = x + pitch * static_cast<float>(ch);
-        dl.fill({bx, top, 8, bottom - top}, p.surface3, 2);
+        dl.fill({bx, top, 8, bottom - top}, p.surface3, barRad);
         const float db = std::clamp(m.db[ch], -120.0f, m.topDb);
         if (db > -119.0f)
         {
             const float y = meterY(db, top, bottom, m.topDb), yMid = meterY(-6.0f, top, bottom, m.topDb),
                         yHigh = meterY(-1.0f, top, bottom, m.topDb);
             const float lowTop = std::max(y, yMid);
-            dl.fill({bx, lowTop, 8, bottom - lowTop}, theme::withOpacity(p.meterLow, op), 2);
+            dl.fill({bx, lowTop, 8, bottom - lowTop}, theme::withOpacity(p.meterLow, op), barRad);
             if (y < yMid)
                 dl.fill({bx, std::max(y, yHigh), 8, yMid - std::max(y, yHigh)}, theme::withOpacity(p.meterMid, op));
             if (y < yHigh)
@@ -47,13 +82,16 @@ void Meter::drawBars(DrawList& dl, const UiContext& ctx, float x, float top, flo
         if (m.peakDb[ch] > -50.0f)
             dl.fill({bx, meterY(m.peakDb[ch], top, bottom, m.topDb) - 1, 8, 2}, theme::withOpacity(p.text1, op));
         if (m.clip[ch])
-            dl.fill({bx, top, 8, 4}, p.meterHigh, 2);
+            dl.fill({bx, top, 8, 4}, p.meterHigh, barRad);
     }
-    if (m.faderDb > -119.0f && m.markerOver) // a 3 lpx cap 4 lpx wider than the bars each side, outlined in bg
+    if (m.faderDb > -119.0f && m.markerOver) // Pioneer rigid direct-over-VU fader cap (PR-D2 D-07)
     {
-        const float fy = meterY(m.faderDb, top, bottom, m.topDb), w = pitch + 8 + 8;
-        dl.fill({x - 4, fy - 2.5f, w + 2, 5}, p.bg, 1.5f);
-        dl.fill({x - 3, fy - 1.5f, w, 3}, theme::withOpacity(p.text1, m.dim ? 0.6f : 1.0f), 1.0f);
+        const float fy = std::clamp(meterY(m.faderDb, top, bottom, m.topDb), top + 2.0f, bottom - 2.0f);
+        const float capW = pitch + 8.0f + 12.0f;
+        const float capX = x - 6.0f;
+        dl.fill({capX - 1.0f, fy - 4.0f, capW + 2.0f, 8.0f}, p.bg, barRad);
+        dl.fill({capX, fy - 3.0f, capW, 6.0f}, theme::withOpacity(p.text1, m.dim ? 0.55f : 1.0f), barRad);
+        dl.fill({capX + 2.0f, fy - 0.5f, capW - 4.0f, 1.0f}, p.bg);
     }
     else if (m.faderDb > -119.0f) // left-pointing triangle 10 × 12 right of the bars
     {
@@ -85,7 +123,7 @@ void drawScale(DrawList& dl, const UiContext& ctx, float right, float top, float
 void Meter::drawColumn(DrawList& dl, const UiContext& ctx, float x, const MeterModel& m, float centre)
 {
     const float cx = x + centre;
-    dl.text(cx, 160, Align::Centre, TextStyleId::Caption, ctx.palette.text2, m.caption);
+    dl.text(cx, layout::contentTop + 10, Align::Centre, TextStyleId::Caption, ctx.palette.text2, m.caption);
     if (m.scale)
         drawScale(dl, ctx, x + kColScaleR, kBusTop, kBusBottom);
     auto mm = m;
@@ -101,19 +139,51 @@ void Meter::drawBusPair(DrawList& dl, const UiContext& ctx, std::string_view lef
         std::string_view caption;
         const MeterModel& m;
     } cols[] = {{leftCaption, left}, {rightCaption, right}};
-    // Captions centred over their bars at y 160; when the two would meet (MASTER is wider than its 48 lpx column), on
-    // two lines instead (y 156 and 174, above the bars' top at 184).
     const auto w = [&ctx](std::string_view s) { return ctx.measure ? ctx.measure(TextStyleId::Caption, s) : 0.0f; };
     const bool sideBySide = (w(leftCaption) + w(rightCaption)) / 2 + 6 <= kBusPitch;
     for (int i = 0; i < 2; ++i)
     {
         const float cx = kBusX + kBusPitch * static_cast<float>(i) + kBusW / 2;
-        const float y = sideBySide ? 160.0f : (i == 0 ? 156.0f : 174.0f);
+        const float y = sideBySide ? layout::contentTop + 8.0f : (i == 0 ? layout::contentTop + 4.0f : layout::contentTop + 20.0f);
         dl.text(cx, y, Align::Centre, TextStyleId::Caption, ctx.palette.text2, cols[i].caption);
         auto m = cols[i].m;
         m.markerOver = true;
         drawBars(dl, ctx, cx - 9, kBusTop, kBusBottom, 10, m);
     }
+}
+
+void Meter::drawBusStrip(DrawList& dl, const UiContext& ctx, RectF stripRect, std::string_view footerLabel,
+                         const MeterModel& m, bool selected)
+{
+    const auto& p = ctx.palette;
+    const auto& style = ctx.style;
+    const float rad = std::clamp(style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+    const float cx = stripRect.x + stripRect.w / 2;
+
+    // Neutral interior identical whether selected or not; frame-only 2 lpx accent border when selected (PR-D2 D-07).
+    dl.fill(stripRect, p.surface2, rad);
+    dl.stroke(stripRect, selected ? p.accent : p.border, selected ? style.focusOutlineWidth : 1.0f, rad);
+
+    // Numeric Peak dB hold readout at top.
+    const float peak = std::max(m.peakDb[0], m.peakDb[1]);
+    char dbBuf[12];
+    formatPeakDb(peak, dbBuf, sizeof dbBuf);
+    const std::uint32_t peakInk =
+        (m.clip[0] || m.clip[1] || peak >= -0.05f) ? p.meterHigh : (peak >= -6.0f ? p.warn : p.text2);
+    dl.text(cx, stripRect.y + 12.0f, Align::Centre, TextStyleId::Caption, peakInk, dbBuf);
+
+    // Direct-over-VU stereo meter bars with draggable horizontal fader cap (markerOver = true).
+    const RectF mr = busStripMeterRect(stripRect);
+    auto mm = m;
+    mm.markerOver = true;
+    drawBars(dl, ctx, cx - 9.0f, mr.y + 4.0f, mr.y + mr.h - 4.0f, 10.0f, mm);
+
+    // Pure square rigid footer label at bottom (SND A / SND B / MST) — zero FX shortcut chips (INV-D2-07).
+    const RectF footer {stripRect.x + 2.0f, stripRect.y + stripRect.h - 32.0f, stripRect.w - 4.0f, 30.0f};
+    dl.fill(footer, p.surface3, rad);
+    dl.stroke(footer, p.borderStrong, 1.0f, rad);
+    dl.text(cx, footer.y + footer.h / 2 + 1.0f, Align::Centre,
+            fitStyle(ctx.measure, {TextStyleId::Caption}, footerLabel, footer.w - 4.0f), p.text1, footerLabel);
 }
 
 MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const UiState* state, double nowMs) noexcept

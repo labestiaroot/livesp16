@@ -46,26 +46,41 @@ constexpr int kSlots = 64; // lint-ok: the lock slot bits of MotionView (std::ui
 constexpr int kSteps = base::kStepsPerPattern;
 constexpr int kVisibleLanes = 5;
 constexpr int kBeatSteps = 4, kBarSteps = base::kStepsPerPattern / 4;
-// The button row sits on the content bottom; the five lanes share the height above it (≥ 16 lpx clear of it).
-constexpr float kButtonY = L::contentBottom - 64;
-constexpr float kLaneY = 208, kLaneGap = 0,
-                kLaneH = L::floor4((kButtonY - 16 - kLaneY + 4) / static_cast<float>(kVisibleLanes)); // 68
-constexpr float kNameX = 32, kPlotX = 264, kPlotR = 1240, kPlotPad = 8;
-constexpr RectF kRecToggle {1056, 152, 208, 48};
+// PR-D2 D-11/D-14: compact 40 lpx top toolbar (y=128..168) with passive BAR x/y, lane selector, ADD PARAM, CLEAR, REC;
+// lanes fill y=176..656 (480 lpx) in rigid Pioneer aesthetic (radius <= 2 lpx, 2 lpx outlines).
+constexpr float kBarY = L::contentTop; // 128
+constexpr float kBarH = 40.0f;
+constexpr RectF kTrackBadge {16, kBarY, 96, kBarH};
+constexpr RectF kBarReadout {120, kBarY, 120, kBarH};
+constexpr RectF kLanePrev {248, kBarY, 44, kBarH};
+constexpr RectF kLaneInfo {296, kBarY, 160, kBarH};
+constexpr RectF kLaneNext {460, kBarY, 44, kBarH};
+constexpr RectF kRecToggle {1116, kBarY, 148, kBarH};
 constexpr int kButtons = 4;
-constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAMETER", "CLEAR STEP", "CLEAR PARAMETER", "CLEAR ALL"};
+constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAM", "CLR STEP", "CLEAR", "CLR ALL"};
+constexpr RectF kButtonRects[kButtons] = {
+    {512, kBarY, 160, kBarH},
+    {680, kBarY, 140, kBarH},
+    {828, kBarY, 140, kBarH},
+    {976, kBarY, 132, kBarH},
+};
 constexpr RectF buttonRect(int i) noexcept
 {
-    return {16 + 316 * static_cast<float>(i), kButtonY, 300, 64};
+    return kButtonRects[std::clamp(i, 0, kButtons - 1)];
 }
+constexpr float kLaneY = 176.0f, kLaneGap = 0.0f, kLaneH = 96.0f;
+constexpr float kNameX = 32, kPlotX = 264, kPlotR = 1248, kPlotPad = 8;
 constexpr RectF laneRect(int row) noexcept
 {
     return {16, kLaneY + (kLaneH + kLaneGap) * static_cast<float>(row), 1248, kLaneH - 4};
 }
-// The zoomed lane: under the header to the bottom of the body; its plot leaves a gutter for the value scale (left)
-// and a row for the step numbers (below).
 constexpr RectF kZoomRect {16, kLaneY, 1248, L::contentBottom - kLaneY};
 constexpr float kZoomScaleW = 120, kZoomStepsH = 32;
+static_assert(L::onGrid(kTrackBadge) && L::onGrid(kBarReadout) && L::onGrid(kLanePrev) && L::onGrid(kLaneInfo) &&
+              L::onGrid(kLaneNext) && L::onGrid(kRecToggle));
+static_assert(L::onGrid(buttonRect(0)) && L::onGrid(buttonRect(3)) && L::onGrid(laneRect(0)) &&
+              L::onGrid(laneRect(kVisibleLanes - 1)) && L::onGrid(kZoomRect));
+static_assert(L::insideTemplate(BodyTemplate::Full, kZoomRect) && L::insideTemplate(BodyTemplate::Full, kRecToggle));
 
 // The STEP column (v1's UI-only motion.step: never saved, never sent; the page handles its turns).
 const ColumnSpec kStepColumn = [] {
@@ -107,17 +122,53 @@ public:
         const int t = st.selectedTrack;
         const auto colour = theme::trackColour(padColour(h, t));
 
-        // Header.
-        header_.format("TRACK %d", t);
-        dl.fill({16, 152, 104, 48}, colour, tk::radiusS);
-        dl.text(68, 176, Align::Centre, TextStyleId::Label, p.onAccent, header_.view());
-        dl.text(136, 176, Align::Left, TextStyleId::Title, p.text1, "MOTION");
-        info_.format("SCENE %02d \xC2\xB7 PATTERN %02d \xC2\xB7 %d STEPS", st.scene, st.pattern, length_);
-        dl.text(296, 176, Align::Left, TextStyleId::Caption, p.text2, info_.view());
+        // Compact 40 lpx top toolbar (PR-D2 D-11/D-14): Track | passive BAR x/y | lane selector | actions | REC
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        const float barCy = kBarY + kBarH * 0.5f;
+        header_.format("T%02d MOT", t);
+        dl.fill(kTrackBadge, colour, rad);
+        dl.stroke(kTrackBadge, p.borderStrong, ctx.style.outlineWidth, rad);
+        dl.text(kTrackBadge.x + kTrackBadge.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, p.onAccent,
+                header_.view());
+
+        // Passive BAR x/y readout (responds to physical Bar1..Bar4 keys & state.sequenceFollow).
+        const int bars = std::clamp((length_ + kBarSteps - 1) / kBarSteps, 1, 4);
+        const int curBar = std::clamp(st.shownBar + 1, 1, bars);
+        dl.fill(kBarReadout, p.surface1, rad);
+        dl.stroke(kBarReadout, st.sequenceFollow ? p.accent : p.borderStrong, ctx.style.outlineWidth, rad);
+        info_.format("BAR %d/%d", curBar, bars);
+        dl.text(kBarReadout.x + kBarReadout.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, p.text1, info_.view());
+
+        // Compact lane selector (◀ | LANE x/y | ▶).
+        const bool canNavLanes = laneCount_ > 1;
+        Button::draw(dl, ctx, kLanePrev, {"\xE2\x97\x80", ButtonStyle::Plain, ! canNavLanes});
+        dl.fill(kLaneInfo, p.surface2, rad);
+        dl.stroke(kLaneInfo, p.borderStrong, ctx.style.outlineWidth, rad);
+        if (laneCount_ > 0)
+            scroll_.format("LANE %d/%d", std::max(0, selectedLane()) + 1, laneCount_);
+        else
+            scroll_.set("NO LANES");
+        dl.text(kLaneInfo.x + kLaneInfo.w * 0.5f, barCy, Align::Centre, TextStyleId::Caption,
+                laneCount_ > 0 ? p.text1 : p.text3, scroll_.view());
+        Button::draw(dl, ctx, kLaneNext, {"\xE2\x96\xB6", ButtonStyle::Plain, ! canNavLanes});
+
+        // Toolbar action buttons (ADD PARAM, CLR STEP, CLEAR, CLR ALL).
+        for (int i = 0; i < kButtons; ++i)
+        {
+            const bool disabled = i > 0 && laneCount_ == 0;
+            Button::draw(dl, ctx, buttonRect(i),
+                         {kButtonLabels[i], i == 3 ? ButtonStyle::Destructive : ButtonStyle::Plain, disabled, false,
+                          focus_ == buttonItem(i)});
+        }
+
+        // REC toggle on right end of top toolbar.
         const bool rec = trackFlag(h, "track.motionRec", t);
-        Toggle::draw(dl, ctx, kRecToggle, {{}, rec, false, false, focus_ == kRecItem, p.rec});
-        dl.text(kRecToggle.x + kRecToggle.w / 2, kRecToggle.y + 26, Align::Centre, TextStyleId::Label, p.text1,
-                rec ? "MOTION RECORD: ON" : "MOTION RECORD: OFF");
+        dl.fill(kRecToggle, rec ? theme::withOpacity(p.rec, 0.22f) : p.surface2, rad);
+        dl.stroke(kRecToggle, rec ? p.rec : p.borderStrong, ctx.style.focusOutlineWidth, rad);
+        if (focus_ == kRecItem)
+            draw::focusRing(dl, p, kRecToggle, rad);
+        dl.text(kRecToggle.x + kRecToggle.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, rec ? p.rec : p.text1,
+                rec ? "\xE2\x97\x8F REC ON" : "\xE2\x97\x8F REC");
 
         if (const int z = zoomLane(); z >= 0)
         {
@@ -126,14 +177,16 @@ public:
             return;
         }
 
-        // Lanes.
+        // Lanes (full height below top 40 lpx toolbar).
         if (laneCount_ == 0)
         {
-            const float cy = kLaneY + (kLaneH * kVisibleLanes - 4) / 2; // the empty panel's centre
-            dl.fill({16, kLaneY, 1248, kLaneH * kVisibleLanes - 4}, p.surface1, tk::radiusM);
-            dl.text(640, cy - 28, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
-            dl.text(640, cy + 4, Align::Centre, TextStyleId::Caption, p.text3,
-                    "Enable MOTION RECORD, arm REC and play, then turn a knob \xE2\x80\x94 or ADD PARAMETER and draw");
+            const RectF emptyBox {16, kLaneY, 1248, kLaneH * kVisibleLanes - 4};
+            const float cy = emptyBox.y + emptyBox.h * 0.5f;
+            dl.fill(emptyBox, p.surface1, rad);
+            dl.stroke(emptyBox, p.borderStrong, ctx.style.outlineWidth, rad);
+            dl.text(640, cy - 20, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
+            dl.text(640, cy + 12, Align::Centre, TextStyleId::Caption, p.text3,
+                    "Enable REC and turn a knob while playing, or tap ADD PARAM to draw");
         }
         for (int row = 0; row < kVisibleLanes; ++row)
         {
@@ -148,21 +201,6 @@ public:
             const int rows = std::min(kVisibleLanes, laneCount_ - top_);
             drawPlayhead(dl, ctx, listPlot(laneRect(0)), kLaneY, kLaneH * static_cast<float>(rows) - 4);
         }
-        // Scroll hint.
-        if (laneCount_ > kVisibleLanes)
-        {
-            scroll_.format("%d\xE2\x80\x93%d / %d", top_ + 1, std::min(laneCount_, top_ + kVisibleLanes), laneCount_);
-            dl.text(1040, 176, Align::Right, TextStyleId::Caption, p.text3, scroll_.view());
-        }
-
-        // Buttons.
-        for (int i = 0; i < kButtons; ++i)
-        {
-            const bool disabled = i > 0 && laneCount_ == 0;
-            Button::draw(dl, ctx, buttonRect(i),
-                         {kButtonLabels[i], i == 3 ? ButtonStyle::Destructive : ButtonStyle::Plain, disabled, false,
-                          focus_ == buttonItem(i)});
-        }
     }
 
     bool dirty(double) const override { return host_ != nullptr && host_->state().playing; }
@@ -173,6 +211,15 @@ public:
             return false;
         refresh();
         const int zoom = zoomLane();
+        if (e.kind == Kind::Press && e.control >= hal::Control::Bar1 && e.control <= hal::Control::Bar4)
+        {
+            const int bar0 = static_cast<int>(e.control) - static_cast<int>(hal::Control::Bar1);
+            const int bars = std::clamp((length_ + kBarSteps - 1) / kBarSteps, 1, 4);
+            const int clamped = std::clamp(bar0, 0, bars - 1);
+            host_->state().shownBar = clamped;
+            cursor_ = std::clamp(clamped * kBarSteps + (cursor_ % kBarSteps), 0, length_ - 1);
+            return true;
+        }
         if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
         {
             if (zoom >= 0)
@@ -212,6 +259,23 @@ public:
             activate(kRecItem);
             return true;
         }
+        if (laneCount_ > 1 && (contains(kLanePrev, x, y) || contains(kLaneNext, x, y)))
+        {
+            const int dir = contains(kLaneNext, x, y) ? 1 : -1;
+            const int sel = std::max(0, selectedLane());
+            const int next = (sel + dir + laneCount_) % laneCount_;
+            focus_ = next;
+            if (zoom >= 0)
+                zoomSlot_ = lane(next).slot;
+            refresh();
+            return true;
+        }
+        for (int i = 0; i < kButtons; ++i)
+            if (contains(buttonRect(i), x, y))
+            {
+                activate(buttonItem(i));
+                return true;
+            }
         if (zoom >= 0) // the zoomed lane: a touch on it draws
         {
             if (! contains(kZoomRect, x, y))
@@ -222,12 +286,6 @@ public:
             drawAt(zoom, x, y);
             return true;
         }
-        for (int i = 0; i < kButtons; ++i)
-            if (contains(buttonRect(i), x, y))
-            {
-                activate(buttonItem(i));
-                return true;
-            }
         for (int row = 0; row < kVisibleLanes && top_ + row < laneCount_; ++row)
         {
             const auto r = laneRect(row);
@@ -340,6 +398,11 @@ private:
         const auto* v = view();
         length_ = std::clamp(v != nullptr ? v->length : MotionView {}.length, 1, kSteps);
         cursor_ = std::clamp(cursor_, 0, length_ - 1);
+        if (h.state().playing && h.state().sequenceFollow && v != nullptr && v->playStep > 0)
+        {
+            const int bars = std::clamp((length_ + kBarSteps - 1) / kBarSteps, 1, 4);
+            h.state().shownBar = std::clamp((v->playStep - 1) / kBarSteps, 0, bars - 1);
+        }
         const std::uint64_t added = v != nullptr ? v->added : 0;
         const std::uint64_t mask = v != nullptr ? (v->lanes | added) : 0;
         const std::uint64_t fresh = added & ~added_; // just added (ADD PARAMETER): the selection moves to it
@@ -574,29 +637,34 @@ private:
     void drawLane(DrawList& dl, const UiContext& ctx, int row, int i, std::uint32_t colour) const
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         const auto r = laneRect(row);
         const auto& spec = *lane(i).spec;
         const bool selected = i == selectedLane();
-        dl.fill(r, selected ? p.surface2 : p.surface1, tk::radiusS);
+        dl.fill(r, selected ? p.surface2 : p.surface1, rad);
+        dl.stroke(r, selected ? p.borderStrong : p.border, selected ? ctx.style.focusOutlineWidth : ctx.style.outlineWidth,
+                  rad);
 
         // Name and the cursor step's value.
-        dl.text(kNameX, r.y + 20, Align::Left, TextStyleId::Label, p.text1, spec.label);
+        dl.text(kNameX, r.y + 28, Align::Left, TextStyleId::Label, p.text1, spec.label);
         const bool locked = cursorText(i, valueText_[static_cast<std::size_t>(row)], false);
-        dl.text(kNameX, r.y + 42, Align::Left, TextStyleId::Caption, locked ? colour : p.text3,
+        dl.text(kNameX, r.y + 56, Align::Left, TextStyleId::Caption, locked ? colour : p.text3,
                 valueText_[static_cast<std::size_t>(row)].view());
 
         drawPlot(dl, ctx, listPlot(r), i, colour, selected, false);
         if (i == focus_)
-            draw::focusRing(dl, p, r, tk::radiusS);
+            draw::focusRing(dl, p, r, rad);
     }
 
     // The zoomed lane: name and cursor value above, the value scale left, the step numbers below the plot.
     void drawZoom(DrawList& dl, const UiContext& ctx, int i, std::uint32_t colour) const
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         const auto r = kZoomRect;
         const auto& spec = *lane(i).spec;
-        dl.fill(r, p.surface2, tk::radiusS);
+        dl.fill(r, p.surface2, rad);
+        dl.stroke(r, p.borderStrong, ctx.style.focusOutlineWidth, rad);
         dl.text(kNameX, r.y + 24, Align::Left, TextStyleId::Title, p.text1, spec.label);
         const bool locked = cursorText(i, valueText_[0], true);
         dl.text(kNameX + 360, r.y + 24, Align::Left, TextStyleId::Label, locked ? colour : p.text2,
@@ -653,8 +721,10 @@ private:
                   bool zoom) const
     {
         const auto& p = ctx.palette;
+        const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         const auto& spec = *lane(i).spec;
-        dl.fill(plot, p.bg, tk::radiusXs);
+        dl.fill(plot, p.bg, rad);
+        dl.stroke(plot, p.border, 1.0f, rad);
         const float x0 = plot.x + kPlotPad, w = plot.w - 2 * kPlotPad;
         const float stepW = w / static_cast<float>(length_);
         if (zoom)

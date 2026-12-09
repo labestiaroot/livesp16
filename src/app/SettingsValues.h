@@ -40,6 +40,14 @@ public:
     // The project-stored keys go to `bus`'s project (null: kept here like the rest).
     void attachProject(edit::CommandBus* bus) noexcept { bus_ = bus; }
 
+    // Typed global preferences (PR-D2 D-14 / D-16): default OFF (fail-closed for developer mode).
+    bool sequenceFollow() const noexcept;
+    void setSequenceFollow(bool on);
+    bool developerMode() const noexcept;
+    void setDeveloperMode(bool on);
+    void setDevModeLockedOff(bool locked) noexcept { devModeLockedOff_ = locked; }
+    bool isDevModeLockedOff() const noexcept { return devModeLockedOff_; }
+
     // Text preferences ("" when not set).
     std::string text(std::string_view key) const;
     void setText(std::string_view key, std::string value);
@@ -54,12 +62,26 @@ public:
     std::uint64_t revision() const noexcept { return revision_; }
 
 private:
+    struct SettingKeyLess
+    {
+        using is_transparent = void;
+        static std::string_view keyOf(const std::pair<std::string, std::uint16_t>& p) noexcept { return p.first; }
+        static std::string_view keyOf(const std::pair<std::string_view, std::uint16_t>& p) noexcept { return p.first; }
+        template <typename A, typename B>
+        bool operator()(const A& a, const B& b) const noexcept
+        {
+            const auto ka = keyOf(a), kb = keyOf(b);
+            return ka != kb ? ka < kb : a.second < b.second;
+        }
+    };
+
     void load();
     std::filesystem::path file_;
-    std::map<std::pair<std::string, std::uint16_t>, float, std::less<>> values_;
+    std::map<std::pair<std::string, std::uint16_t>, float, SettingKeyLess> values_;
     std::map<std::string, std::string, std::less<>> texts_;
     edit::CommandBus* bus_ = nullptr;
     std::uint64_t revision_ = 0;
     bool unsaved_ = false;
+    bool devModeLockedOff_ = false;
 };
 } // namespace app

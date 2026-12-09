@@ -1,11 +1,11 @@
-// The active theme: generated token constants (tools/gen/gen_theme.py <- resources/design/tokens.json) plus the
-// dark/light choice and the motion helpers. Components reference token names only (UID-050, UID-230); no colour, size
-// or duration is written in a component. Dark is the default palette, light is generated from the same file (UID-051,
-// UID-017); the choice reaches every widget through UiContext::palette. Ported from v1 ui/theme/Theme.h.
+// The active theme: generated token constants (tools/gen/gen_theme.py <- resources/design/tokens.json), the canonical
+// TORAIZ PRO STUDIO dark palette (PR-D2 D-19: light theme removed), decoupled zero-allocation ThemeStyle contract, and
+// motion helpers. Components reference token names / UiContext only (UID-050, UID-230, D-18, D-19).
 #pragma once
 
 #include "base/Limits.h"
 #include "gui/ThemeTokens.h"
+#include "gui/core/UiState.h"
 #include "gui/render/DrawList.h"
 
 #include <algorithm>
@@ -15,9 +15,33 @@ namespace gui::theme
 {
 namespace tk = ::gui::tokens;
 
-inline const tk::Palette& palette(bool dark = true) noexcept
+// Canonical TORAIZ PRO STUDIO (Dark) palette (PR-D2 D-19: light theme removed; legacy bool parameter ignored).
+inline const tk::Palette& palette(bool /*dark*/ = true) noexcept
 {
-    return dark ? tk::dark : tk::light;
+    return tk::dark;
+}
+
+// Decoupled visual geometry style (PR-D2 D-18/D-19): rigid 0..2 lpx corners, tactile 1.5..2 lpx outlines, zero allocs.
+inline constexpr ThemeStyle kDefaultStyle {
+    static_cast<float>(tk::radiusM),     // cornerRadius: 2 lpx max
+    1.5f,                                // outlineWidth: tactile 1.5 lpx
+    static_cast<float>(tk::borderFocus), // focusOutlineWidth: 2 lpx rigid focus/selection
+    3.0f                                 // tabAccentHeight: 3 lpx FolderTabs top accent cap
+};
+
+inline const ThemeStyle& defaultStyle() noexcept
+{
+    return kDefaultStyle;
+}
+
+// Fail-closed sanitization for future external theme presets (PR-D2 D-19, Threat Model §1.4).
+inline constexpr ThemeStyle sanitizeStyle(ThemeStyle s) noexcept
+{
+    s.cornerRadius = std::clamp(s.cornerRadius, 0.0f, 2.0f);
+    s.outlineWidth = std::clamp(s.outlineWidth, 1.0f, 2.0f);
+    s.focusOutlineWidth = std::clamp(s.focusOutlineWidth, 1.5f, 2.5f);
+    s.tabAccentHeight = std::clamp(s.tabAccentHeight, 2.0f, 3.0f);
+    return s;
 }
 
 inline const tk::TextStyle& textStyle(TextStyleId id) noexcept

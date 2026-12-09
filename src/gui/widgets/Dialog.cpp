@@ -4,6 +4,9 @@
 #include "gui/core/UiState.h"
 #include "gui/theme/Draw.h"
 
+#include <algorithm>
+#include <cctype>
+
 namespace gui
 {
 namespace
@@ -11,7 +14,41 @@ namespace
 namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
+
+bool containsAsciiCI(std::string_view haystack, std::string_view needle) noexcept
+{
+    if (needle.empty() || haystack.size() < needle.size())
+        return false;
+    for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i)
+    {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j)
+            if (std::toupper(static_cast<unsigned char>(haystack[i + j])) !=
+                std::toupper(static_cast<unsigned char>(needle[j])))
+            {
+                match = false;
+                break;
+            }
+        if (match)
+            return true;
+    }
+    return false;
+}
 } // namespace
+
+bool Dialog::hasQuickNames() const noexcept
+{
+    return req_.showQuickNames || ! req_.quickNames.empty() || containsAsciiCI(req_.title, "RENAME");
+}
+
+std::span<const std::string_view> Dialog::quickNames() const noexcept
+{
+    if (! req_.quickNames.empty())
+        return req_.quickNames;
+    if (hasQuickNames())
+        return kDefaultQuickNames;
+    return {};
+}
 
 Dialog::Dialog(DialogRequest request)
     : PopupWidget(PopupSpec::Kind::Dialog), req_(std::move(request)), field_(L::textField)
@@ -156,6 +193,15 @@ bool Dialog::handle(const hal::ControlEvent& e, UiContext& ctx)
             revalidate();
             return true;
         }
+        const auto chips = quickNames();
+        for (int i = 0; i < static_cast<int>(chips.size()) && i < 8; ++i)
+            if (contains(L::dialogQuickChip(i), x, y))
+            {
+                field_.setText(chips[static_cast<std::size_t>(i)], false);
+                field_.moveCaret(1000);
+                revalidate();
+                return true;
+            }
         for (int i = 0; i < static_cast<int>(req_.buttons.size()) && i < 3; ++i)
             if (contains(L::dialogButton(i), x, y))
             {
@@ -175,10 +221,12 @@ bool Dialog::handle(const hal::ControlEvent& e, UiContext& ctx)
 void Dialog::build(DrawList& dl, const UiContext& ctx) const
 {
     const auto& p = ctx.palette;
+    const auto& style = ctx.style;
+    const float rad = std::clamp(style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
     const auto b = bounds();
-    draw::panel(dl, p, b);
-    draw::titleBand(dl, p, b, L::dialogTitleH, req_.title, true, true, true);
-    dl.text(b.x + b.w / 2, b.y + 84, Align::Centre, TextStyleId::Body, p.text2, req_.prompt);
+    draw::panel(dl, p, style, b);
+    draw::titleBand(dl, p, style, b, L::dialogTitleH, req_.title, true, true, true);
+    dl.text(b.x + b.w / 2, b.y + 72, Align::Centre, TextStyleId::Body, p.text2, req_.prompt);
     field_.build(dl, ctx);
     if (field_.invalid)
     {
@@ -189,6 +237,19 @@ void Dialog::build(DrawList& dl, const UiContext& ctx) const
     else
         dl.text(L::dialogHint.x, L::dialogHint.y + L::dialogHint.h / 2, Align::Left, TextStyleId::Body, p.text3,
                 req_.hint);
+    // PR-D2 D-17: 8 rigid square 1-tap quick-name chips (between text field and action buttons, clear of keyboard).
+    const auto chips = quickNames();
+    for (int i = 0; i < static_cast<int>(chips.size()) && i < 8; ++i)
+    {
+        const RectF cr = L::dialogQuickChip(i);
+        const auto chip = chips[static_cast<std::size_t>(i)];
+        const bool active = field_.text() == chip;
+        dl.fill(cr, active ? p.accentWeak : p.surface2, rad);
+        dl.stroke(cr, active ? p.accent : p.borderStrong, active ? style.focusOutlineWidth : style.outlineWidth, rad);
+        dl.text(cr.x + cr.w / 2, cr.y + cr.h / 2 + 1.0f, Align::Centre,
+                fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, chip, cr.w - 8.0f),
+                active ? p.accent : p.text1, chip);
+    }
     for (int i = 0; i < static_cast<int>(req_.buttons.size()) && i < 3; ++i)
     {
         const auto& btn = req_.buttons[static_cast<std::size_t>(i)];

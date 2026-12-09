@@ -214,10 +214,15 @@ bool StepKeys::barKey(int bar)
     {
         const int scene = editScene(shell_, perf_.currentScene());
         perf_.setPatternLength(scene, editPatternFor(scene, shell_.selectedTrack()), bar * kKeys);
+        return true;
     }
-    else if (mode_ == KeyMode::Off)
-        shell_.showBar(std::min(bar, bars()) - 1);
-    return true;
+    if (mode_ == KeyMode::Off && ! sceneDown_ && ! patternDown_)
+    {
+        const int clamped = std::clamp(bar, 1, bars());
+        shell_.showBar(clamped - 1);
+        return true;
+    }
+    return false;
 }
 
 void StepKeys::lamps(LampFrame& f, int playStep, double beatPhase, bool playing, bool sliceMode,

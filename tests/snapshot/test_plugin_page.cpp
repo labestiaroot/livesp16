@@ -332,19 +332,19 @@ TEST_CASE("plugin page: the plug-in's canvas fills the body; input goes to the p
     const auto* img = fx.image();
     REQUIRE(img != nullptr);
     CHECK(img->rect.x == 16);
-    CHECK(img->rect.y == 152);
+    CHECK(img->rect.y == 128);
     CHECK(img->rect.w == Catch::Approx(1248));
     CHECK(img->rect.h == Catch::Approx(456));
     CHECK_FALSE(fx.drew("SELECT PLUGIN"));
-    // On the unit's panel the canvas lands 1:1: its first pixel at {10, 95}.
+    // On the unit's panel the canvas lands 1:1: its first pixel at {10, 80} (128 / 1.6 = 80).
     const auto shot = snapshot::render(fx.dl, 800, 480);
-    CHECK(shot.px[95u * 800u + 10u] == 0x2040C0u);
-    CHECK(shot.px[95u * 800u + 789u] == 0x2040C0u);
+    CHECK(shot.px[80u * 800u + 10u] == 0x2040C0u);
+    CHECK(shot.px[80u * 800u + 789u] == 0x2040C0u);
 
     // A touch that starts on the canvas is the plug-in's, in canvas pixels, until it ends.
-    fx.touch(16 + 100 * 1.6f, 152 + 50 * 1.6f, gui::touch::kDown);
+    fx.touch(16 + 100 * 1.6f, 128 + 50 * 1.6f, gui::touch::kDown);
     CHECK(fx.sentLast("plugin.touch 0 100 50"));
-    fx.touch(16 + 120 * 1.6f, 152 + 60 * 1.6f, gui::touch::kDrag);
+    fx.touch(16 + 120 * 1.6f, 128 + 60 * 1.6f, gui::touch::kDrag);
     CHECK(fx.sentLast("plugin.touch 1 120 60"));
     fx.touch(16 + 120 * 1.6f, 700, gui::touch::kUp); // released over the strip: clamped to the canvas
     CHECK(fx.sentLast("plugin.touch 2 120 284"));
@@ -472,7 +472,8 @@ TEST_CASE("track menu: OPEN UI and the PLUGIN card open the plug-in page; the ca
     fx.settle();
     CHECK(fx.drew("OPEN UI"));
     CHECK(fx.drew("SELECT PLUGIN"));
-    CHECK(fx.drew("PLUGIN : Bass Station"));
+    CHECK(fx.drew("PLUGIN INSTRUMENT"));
+    CHECK(fx.drew("Bass Station"));
     CHECK(fx.drew("PRESETS"));
     // Still (the focus on SELECT PLUGIN, whose strip has no encoders): nothing to draw until the plug-in's values move.
     CHECK_FALSE(fx.shell->dirty(fx.now + 1));
@@ -481,8 +482,8 @@ TEST_CASE("track menu: OPEN UI and the PLUGIN card open the plug-in page; the ca
     fx.settle();
     CHECK_FALSE(fx.shell->dirty(fx.now + 1));
 
-    // PRESETS (the second header action) lists the plug-in's presets.
-    fx.tap(752 + 80, 168 + 36);
+    // PRESETS (Band 1 action3Rect(0) = {676, 148, 184, 44}) lists the plug-in's presets.
+    fx.tap(676 + 92, 148 + 22);
     REQUIRE(fx.browser() != nullptr);
     fx.settle();
     CHECK(fx.drew("SAVE AS\xE2\x80\xA6"));
@@ -491,8 +492,9 @@ TEST_CASE("track menu: OPEN UI and the PLUGIN card open the plug-in page; the ca
     REQUIRE(fx.shell->popupDepth() == 0);
     REQUIRE(fx.shell->current().id == "track.menu");
 
-    // The PLUGIN card: the first tap binds the plug-in's encoders, the second opens its page.
-    const auto card = gui::ModuleCard::rect(0);
+    // The PLUGIN INSTRUMENT card (PR-D2 kDualCards[0] = {32, 224, 360, 304}):
+    // first tap binds the plug-in's encoders, second opens its page.
+    constexpr gui::RectF card {32.0f, 224.0f, 360.0f, 304.0f};
     fx.tap(card.x + card.w / 2, card.y + card.h / 2);
     CHECK(fx.shell->current().id == "track.menu");
     REQUIRE(fx.column(0).spec != nullptr);
@@ -505,8 +507,8 @@ TEST_CASE("track menu: OPEN UI and the PLUGIN card open the plug-in page; the ca
     fx.send(hal::Control::Back, Kind::Press);
     REQUIRE(fx.shell->current().id == "track.menu");
 
-    // OPEN UI (the fourth header action).
-    fx.tap(1088 + 80, 168 + 36);
+    // OPEN UI (Band 1 action3Rect(2) = {1060, 148, 188, 44}).
+    fx.tap(1060 + 94, 148 + 22);
     CHECK(fx.shell->current().id == "track.plugin");
     fx.send(hal::Control::Back, Kind::Press);
     REQUIRE(fx.shell->current().id == "track.menu");
@@ -528,7 +530,7 @@ TEST_CASE("track menu: OPEN UI and the PLUGIN card open the plug-in page; the ca
     fx.select.current = -1;
     fx.select.currentName = {};
     fx.settle();
-    fx.tap(1088 + 80, 168 + 36);
+    fx.tap(1060 + 94, 148 + 22);
     CHECK(fx.shell->current().id == "track.menu");
     CHECK(fx.list() != nullptr);
 }

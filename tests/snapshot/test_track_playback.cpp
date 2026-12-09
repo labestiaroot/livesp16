@@ -101,9 +101,13 @@ TEST_CASE("track.playback: edit pills are conditional on loaded sample, route sa
     REQUIRE(fx.shell->open("track.playback"));
     fx.settle();
 
-    // Empty sample: edit pills are hidden.
+    // PR-D2 Lote 4+: restored stock top edit bar (TRIM / NORM / FADE IN / FADE OUT / REV) at editBarRect(i)
+    // = {192 + 216*i, 128, 208, 40} (cy=148) renders disabled when frames == 0 and ignores all taps.
     for (const std::string_view label : {"TRIM", "NORM", "FADE IN", "FADE OUT", "REV"})
-        CHECK_FALSE(fx.drewText(label));
+        CHECK(fx.drewText(label));
+    for (int i = 0; i < 5; ++i)
+        fx.tap(192.0f + 216.0f * static_cast<float>(i) + 104.0f, 148.0f);
+    CHECK(fx.sent.empty());
 
     // Attach a non-empty WaveOverview on track 1.
     std::array<float, 16> mins {}, maxs {};
@@ -120,16 +124,16 @@ TEST_CASE("track.playback: edit pills are conditional on loaded sample, route sa
     for (const std::string_view label : {"TRIM", "NORM", "FADE IN", "FADE OUT", "REV"})
         CHECK(fx.drewText(label));
 
-    // Pill centres at y=176: TRIM (802), NORM (880), FADE IN (964), FADE OUT (1056), REV (1138).
-    fx.tap(802, 176);
+    // Restored stock edit bar button centres (y = 148): TRIM (296), NORM (512), FADE IN (728), FADE OUT (944), REV (1160).
+    fx.tap(296, 148);
     CHECK(fx.hasCmd("sample.trim 0 0 0"));
-    fx.tap(880, 176);
+    fx.tap(512, 148);
     CHECK(fx.hasCmd("sample.normalize 0 0 0"));
-    fx.tap(964, 176);
+    fx.tap(728, 148);
     CHECK(fx.hasCmd("sample.fadeIn 0 0 0"));
-    fx.tap(1056, 176);
+    fx.tap(944, 148);
     CHECK(fx.hasCmd("sample.fadeOut 0 0 0"));
-    fx.tap(1138, 176);
+    fx.tap(1160, 148);
     CHECK(fx.hasCmd("sample.reverse 0 0 0"));
 
     // SHIFT + rail item 2 (REVERSE) opens playback.sampleEdit popup.

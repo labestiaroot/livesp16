@@ -11,6 +11,7 @@
 #include "gui/widgets/SoftwareKeyboard.h"
 #include "gui/widgets/TextField.h"
 
+#include <array>
 #include <string>
 
 namespace gui
@@ -18,12 +19,15 @@ namespace gui
 class Dialog final : public PopupWidget
 {
 public:
+    static constexpr std::array<std::string_view, 8> kDefaultQuickNames = {"KICK", "SNARE", "CLAP", "HAT",
+                                                                           "BASS", "LEAD",  "PAD",  "FX"};
     explicit Dialog(DialogRequest request);
     RectF bounds() const noexcept override;
     void build(DrawList&, const UiContext&) const override;
     bool handle(const hal::ControlEvent&, UiContext&) override;
     bool dirty(double) const override { return true; } // caret
     bool coversStrip() const override { return true; }
+    std::string_view stripTitle() const override { return req_.title; }
     bool text(std::string_view utf8) override;
     bool textKey(TextKey) override;
     void cancel() override { finish(req_.cancel); }
@@ -31,6 +35,8 @@ public:
     const TextField& field() const noexcept { return field_; }
     SoftwareKeyboard& keyboard() noexcept { return keyboard_; }
     bool valid() const noexcept { return error_.empty(); }
+    bool hasQuickNames() const noexcept;
+    std::span<const std::string_view> quickNames() const noexcept;
     void finish(int button);
 
 private:

@@ -11,7 +11,6 @@ namespace gui
 namespace
 {
 namespace tk = ::gui::tokens;
-constexpr float kX = 224, kW = 1040;
 
 float textW(const UiContext& ctx, TextStyleId s, std::string_view t)
 {
@@ -70,19 +69,27 @@ int ListTable::scrollFor(int focused, int first, int count) noexcept
 void ListTable::drawRow(DrawList& dl, const UiContext& ctx, float ry, int zebra, const TreeRowModel& r, bool focused,
                         bool previewing)
 {
+    drawRow(dl, ctx, kPanel, ry, zebra, r, focused, previewing);
+}
+
+void ListTable::drawRow(DrawList& dl, const UiContext& ctx, RectF panel, float ry, int zebra, const TreeRowModel& r,
+                        bool focused, bool previewing)
+{
     const auto& p = ctx.palette;
-    dl.fill({kX, ry, kW, kRowH}, zebra % 2 == 0 ? p.surface2 : p.surface1);
+    const float rx = panel.x, rw = panel.w;
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    dl.fill({rx, ry, rw, kRowH}, zebra % 2 == 0 ? p.surface2 : p.surface1);
     if (focused)
     {
-        dl.fill({kX, ry, kW, kRowH}, p.accentWeak);
-        dl.fill({kX, ry, 3, kRowH}, p.accent);
+        dl.fill({rx, ry, rw, kRowH}, p.accentWeak);
+        dl.fill({rx, ry, 3, kRowH}, p.accent);
     }
     if (r.kind == TreeRowModel::Kind::Message)
     {
-        dl.text(kX + kW / 2, ry + 22, Align::Centre, TextStyleId::Body, r.disabled ? p.text3 : p.text2, r.name);
+        dl.text(rx + rw / 2, ry + 22, Align::Centre, TextStyleId::Body, r.disabled ? p.text3 : p.text2, r.name);
         return;
     }
-    const float ix = kX + 24 + 24 * static_cast<float>(r.level);
+    const float ix = rx + 24 + 24 * static_cast<float>(r.level);
     if (r.level > 0)
     {
         draw::vline(dl, ix - 14, ry - (zebra == 0 ? 0 : 8), ry + 22, p.borderStrong);
@@ -94,14 +101,14 @@ void ListTable::drawRow(DrawList& dl, const UiContext& ctx, float ry, int zebra,
         fileIcon(dl, ix, ry + 12, r.assigned ? p.accent : p.text2);
         dl.text(ix + 28, ry + 22, Align::Left, style, r.assigned ? p.accent : (r.disabled ? p.text3 : p.text1), r.name);
         if (r.assigned)
-            glyph::draw(dl, glyph::Kind::Check, kX + kW - 80 - 8, ry + 14, tk::sizeIconS, p.accent);
+            glyph::draw(dl, glyph::Kind::Check, rx + rw - 80 - 8, ry + 14, tk::sizeIconS, p.accent);
         if (focused && previewing)
             dl.text(ix + 28 + textW(ctx, style, r.name) + 16, ry + 22, Align::Left, TextStyleId::Caption, p.play,
                     "\xE2\x96\xB6 PREVIEW");
         if (! r.value.empty())
-            dl.text(kX + 520, ry + 22, Align::Left, TextStyleId::Body, p.text2, r.value);
+            dl.text(rx + rw * 0.5f, ry + 22, Align::Left, TextStyleId::Body, p.text2, r.value);
         if (r.usb)
-            dl.text(kX + kW - 28, ry + 22, Align::Right, TextStyleId::Caption, p.text3, "USB");
+            dl.text(rx + rw - 28, ry + 22, Align::Right, TextStyleId::Caption, p.text3, "USB");
         return;
     }
     const bool open = r.kind == TreeRowModel::Kind::OpenFolder;
@@ -111,40 +118,46 @@ void ListTable::drawRow(DrawList& dl, const UiContext& ctx, float ry, int zebra,
     if (! r.badge.empty())
     {
         const float bx = ix + 32 + textW(ctx, style, r.name) + 12, bw = textW(ctx, TextStyleId::Caption, r.badge) + 16;
-        dl.fill({bx, ry + 11, bw, 22}, p.surface3, tk::radiusXs);
+        dl.fill({bx, ry + 11, bw, 22}, p.surface3, rad);
         dl.text(bx + bw / 2, ry + 23, Align::Centre, TextStyleId::Caption, p.text2, r.badge);
     }
 }
 
-void ListTable::draw(DrawList& dl, const UiContext& ctx, const ListTableModel& m)
+void ListTable::draw(DrawList& dl, const UiContext& ctx, const ListTableModel& m, RectF panel)
 {
     const auto& p = ctx.palette;
-    dl.fill(kPanel, p.surface1, tk::radiusM);
-    dl.fill({kX, 152, kW, 48}, p.surface2, tk::radiusM);
-    dl.fill({kX, 188, kW, 12}, p.surface2);
-    dl.text(kX + 24, 176, Align::Left, TextStyleId::Title, p.text1, m.title);
-    dl.text(kX + kW - 24, 176, Align::Right, TextStyleId::Caption, p.text2, m.sort);
-    dl.text(kX + kW - 80, 176, Align::Right, TextStyleId::Caption, p.text3, m.freeSpace);
+    const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+    const float rx = panel.x, rw = panel.w, hy = panel.y;
+    const float rowY0 = hy + kHeaderH;
+    const int vis = std::clamp(static_cast<int>((panel.h - kHeaderH) / kRowH), 1, kVisible);
+    dl.fill(panel, p.surface1, rad);
+    dl.fill({rx, hy, rw, kHeaderH}, p.surface2, rad);
+    draw::hline(dl, rx, rx + rw, rowY0, p.borderStrong);
+    dl.text(rx + 24, hy + kHeaderH * 0.5f, Align::Left, TextStyleId::Title, p.text1, m.title);
+    dl.text(rx + rw - 24, hy + kHeaderH * 0.5f, Align::Right, TextStyleId::Caption, p.text2, m.sort);
+    dl.text(rx + rw - 80, hy + kHeaderH * 0.5f, Align::Right, TextStyleId::Caption, p.text3, m.freeSpace);
     const int count = static_cast<int>(m.rows.size());
-    for (int i = 0; i < kVisible; ++i)
+    for (int i = 0; i < vis; ++i)
     {
-        const float ry = kRowY0 + kRowH * static_cast<float>(i);
+        const float ry = rowY0 + kRowH * static_cast<float>(i);
         const int k = m.first + i;
         if (k >= count)
         {
-            dl.fill({kX, ry, kW, kRowH}, i % 2 == 0 ? p.surface2 : p.surface1);
+            dl.fill({rx, ry, rw, kRowH}, i % 2 == 0 ? p.surface2 : p.surface1);
             continue;
         }
-        drawRow(dl, ctx, ry, i, m.rows[static_cast<std::size_t>(k)], k == m.focused, m.previewing);
+        drawRow(dl, ctx, panel, ry, i, m.rows[static_cast<std::size_t>(k)], k == m.focused, m.previewing);
         if (k == m.loadingRow && m.loading >= 0) // inline load progress, never blocking (UID-686)
         {
-            const float x0 = kX + 24 + 24 * static_cast<float>(m.rows[static_cast<std::size_t>(k)].level) + 28;
-            dl.fill({x0, ry + 36, 400, 4}, p.surface3, 2);
-            dl.fill({x0, ry + 36, std::max(4.0f, 400 * std::min(1.0f, m.loading)), 4}, p.accent, 2);
+            const float x0 = rx + 24 + 24 * static_cast<float>(m.rows[static_cast<std::size_t>(k)].level) + 28;
+            const float barW = std::min(400.0f, rw - (x0 - rx) - 24.0f);
+            dl.fill({x0, ry + 36, barW, 4}, p.surface3, 1);
+            dl.fill({x0, ry + 36, std::max(4.0f, barW * std::min(1.0f, m.loading)), 4}, p.accent, 1);
         }
     }
-    if (count > kVisible)
-        Scrollbar::draw(dl, ctx, {kX + kW - 8, 204, 4, 396},
-                        {static_cast<float>(count), static_cast<float>(kVisible), static_cast<float>(m.first)});
+    if (count > vis)
+        Scrollbar::draw(dl, ctx, {rx + rw - 8, rowY0 + 4, 4, kRowH * static_cast<float>(vis) - 8},
+                        {static_cast<float>(count), static_cast<float>(vis), static_cast<float>(m.first)});
+    dl.stroke(panel, p.borderStrong, ctx.style.outlineWidth, rad);
 }
 } // namespace gui

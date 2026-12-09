@@ -52,6 +52,8 @@ public:
     // The knob-strip bindings while this popup is open (UID-125); empty = the strip is dimmed under the scrim and the
     // encoders keep editing the screen behind.
     virtual std::span<const PopupBinding> bindings() const { return {}; }
+    // Title shown in the KnobStrip 20 lpx owner bar while this popup owns the strip (PR-D2 D-13).
+    virtual std::string_view stripTitle() const { return {}; }
     virtual bool swallowsEncoders() const { return false; } // a Modal binds the encoders itself
     virtual bool coversStrip() const { return false; }      // Dialog: the docked keyboard hides the strip
     virtual bool blocksHome() const { return false; }       // Progress: HOME ignored until done
@@ -146,6 +148,8 @@ struct DialogRequest
     int primary = 1, cancel = 0;
     std::function<std::string(std::string_view)> validate; // non-empty = error text (rec), primary disabled
     std::function<void(int button, std::string_view text)> onResult;
+    bool showQuickNames = false;                   // PR-D2 D-17: 8 1-tap quick-name chips (KICK..FX)
+    std::span<const std::string_view> quickNames{}; // optional custom quick-name chips override
 };
 
 struct ProgressRequest

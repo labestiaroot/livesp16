@@ -55,9 +55,10 @@ struct StepGridModel
 class StepGrid final : public Widget
 {
 public:
-    // From the content top to 120 above its bottom (the SEQUENCE button row below): 152–512.
-    static constexpr RectF kPanel{16, layout::contentTop, 1248, layout::contentH - 120};
-    static constexpr float kCellX0 = 72, kPitch = 72, kCellW = 56, kCellY = 200, kCellH = 88;
+    // PR-D2 D-14: compact 64 lpx bottom tool row (y=592..656) lets StepGrid + StepRuler expand to 452 lpx (y=128..580).
+    static constexpr RectF kPanel{16, layout::contentTop, 1248, layout::contentH - 76};
+    static constexpr float kCellX0 = 72, kPitch = 72, kCellW = 56, kCellY = 184, kCellH = 124;
+    static_assert(layout::onGrid(kPanel));
     static constexpr RectF cell(int n1) noexcept
     {
         return {kCellX0 + kPitch * static_cast<float>(n1 - 1), kCellY, kCellW, kCellH};

@@ -23,6 +23,10 @@ struct UiState;
 // at bottom.
 constexpr float kMeterTopDb = 3.0f;
 float meterY(float db, float top, float bottom, float topDb = kMeterTopDb) noexcept;
+// Inverse of meterY with strict [top, bottom] clamping for direct-over-VU touch drag (PR-D2 D-07, Threat Model §1.2).
+float meterDbFromY(float y, float top, float bottom, float topDb = kMeterTopDb) noexcept;
+// Format numeric Peak dB clamped to [-96.0, +6.0] dB or "-INF" (INV-D2-07; zero allocs).
+void formatPeakDb(float db, char* buf, std::size_t size) noexcept;
 
 struct MeterModel
 {
@@ -61,9 +65,18 @@ public:
     // for one line) and the bars centred under them over y 184–624 (8 above the content bottom) with the fader marker across the bars — bars only,
     // no dB scale (hardware feedback: the room goes to the strips).
     static constexpr float kBusX = 1168, kBusPitch = 48, kBusW = 48;
-    static constexpr float kBusTop = 184, kBusBottom = layout::contentBottom - 8;
+    static constexpr float kBusTop = layout::contentTop + 32, kBusBottom = layout::contentBottom - 8;
     static void drawBusPair(DrawList&, const UiContext&, std::string_view leftCaption, const MeterModel& left,
                             std::string_view rightCaption, const MeterModel& right);
+    // PR-D2 D-07 widened 48 lpx bus return strip (SND A, SND B, MST): numeric Peak dB, stereo VU with superimposed
+    // draggable fader cap (markerOver = true), pure square rigid footer label (zero FX chips), frame-only selection.
+    static constexpr RectF busStripMeterRect(RectF stripRect) noexcept
+    {
+        return {stripRect.x, stripRect.y + 24.0f, stripRect.w,
+                stripRect.h > 64.0f ? stripRect.h - 64.0f : 0.0f};
+    }
+    static void drawBusStrip(DrawList&, const UiContext&, RectF stripRect, std::string_view footerLabel,
+                             const MeterModel&, bool selected = false);
     // The model of the MASTER (binds "master") or SEND (binds "send") meter at nowMs (feeds null = silent).
     static MeterModel bus(std::string_view binds, const EngineFeeds* feeds, const UiState* state,
                           double nowMs) noexcept;

@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 namespace app::track
@@ -117,6 +118,26 @@ model::LockSlot lockSlotOf(int slot, int k) noexcept
     const int first = static_cast<int>(slot == 0 ? model::LockSlot::Fx1P1 : model::LockSlot::Fx2P1);
     return static_cast<model::LockSlot>(first + k);
 }
+
+struct StackKey
+{
+    char buf[128] {};
+    std::size_t len = 0;
+
+    bool append(std::string_view s) noexcept
+    {
+        if (s.size() > sizeof(buf) - len)
+            return false;
+        if (! s.empty())
+            std::memcpy(buf + len, s.data(), s.size());
+        len += s.size();
+        return true;
+    }
+
+    bool appendDot(std::string_view s) noexcept { return append(".") && append(s); }
+
+    std::string_view view() const noexcept { return {buf, len}; }
+};
 } // namespace
 
 FxKeys::FxKeys(Shared& shared) : shared_(shared)
@@ -302,14 +323,21 @@ void FxKeys::setLock(std::string_view key, std::uint16_t scope, int step, float 
 
 std::string_view FxKeys::knobKey(int slot, const fx::EffectDescriptor& d, std::string_view param, bool sync) const
 {
-    if (param.substr(0, 3) != "fx.")
-        return {};
-    std::string k = std::string(kPrefixes[slot & 3]) + "." + std::string(param.substr(3));
-    if (sync)
-        if (const auto it = entries_.find(k + ".div"); it != entries_.end())
-            return it->first;
     (void) d;
-    const auto it = entries_.find(k);
+    if (param.size() < 3 || param.substr(0, 3) != "fx.")
+        return {};
+    StackKey k;
+    if (! k.append(kPrefixes[slot & 3]) || ! k.appendDot(param.substr(3)))
+        return {};
+    if (sync)
+    {
+        const std::size_t baseLen = k.len;
+        if (k.append(".div"))
+            if (const auto it = entries_.find(k.view()); it != entries_.end())
+                return it->first;
+        k.len = baseLen;
+    }
+    const auto it = entries_.find(k.view());
     return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
 }
 
@@ -329,36 +357,49 @@ std::string_view FxKeys::keyOfKnob(int slot, std::string_view effect, int k, boo
 
 std::string_view FxKeys::optionKey(int slot, std::string_view option) const
 {
-    if (option.substr(0, 3) != "fx.")
+    if (option.size() < 3 || option.substr(0, 3) != "fx.")
         return {};
-    const auto it = entries_.find(std::string(kPrefixes[slot & 3]) + "." + std::string(option.substr(3)));
+    StackKey k;
+    if (! k.append(kPrefixes[slot & 3]) || ! k.appendDot(option.substr(3)))
+        return {};
+    const auto it = entries_.find(k.view());
     return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
 }
 
 std::string_view FxKeys::knobKey(const domain::ChainAddress& addr, const fx::EffectDescriptor&,
                                  std::string_view param, bool sync) const
 {
-    if (param.substr(0, 3) != "fx.")
+    if (param.size() < 3 || param.substr(0, 3) != "fx.")
         return {};
     const SlotDef* slotDef = findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
     if (slotDef == nullptr)
         return {};
-    std::string k = std::string(slotDef->prefix) + "." + std::string(param.substr(3));
+    StackKey k;
+    if (! k.append(slotDef->prefix) || ! k.appendDot(param.substr(3)))
+        return {};
     if (sync)
-        if (const auto it = entries_.find(k + ".div"); it != entries_.end())
-            return it->first;
-    const auto it = entries_.find(k);
+    {
+        const std::size_t baseLen = k.len;
+        if (k.append(".div"))
+            if (const auto it = entries_.find(k.view()); it != entries_.end())
+                return it->first;
+        k.len = baseLen;
+    }
+    const auto it = entries_.find(k.view());
     return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
 }
 
 std::string_view FxKeys::optionKey(const domain::ChainAddress& addr, std::string_view option) const
 {
-    if (option.substr(0, 3) != "fx.")
+    if (option.size() < 3 || option.substr(0, 3) != "fx.")
         return {};
     const SlotDef* slotDef = findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
     if (slotDef == nullptr)
         return {};
-    const auto it = entries_.find(std::string(slotDef->prefix) + "." + std::string(option.substr(3)));
+    StackKey k;
+    if (! k.append(slotDef->prefix) || ! k.appendDot(option.substr(3)))
+        return {};
+    const auto it = entries_.find(k.view());
     return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
 }
 
@@ -380,23 +421,38 @@ void FxKeys::fillSlotPages(domain::ChainTarget target, int busIndex, int unitInd
     if (slotDef == nullptr)
         return;
 
+    auto lookupWithSync = [&](StackKey& k) -> std::string_view
+    {
+        if (sync)
+        {
+            const std::size_t baseLen = k.len;
+            if (k.append(".div"))
+                if (const auto it = entries_.find(k.view()); it != entries_.end())
+                    return it->first;
+            k.len = baseLen;
+        }
+        const auto it = entries_.find(k.view());
+        return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    };
+
     auto lookupKnob = [&](std::string_view paramId) -> std::string_view
     {
-        if (paramId.substr(0, 3) != "fx.")
+        if (paramId.size() < 3 || paramId.substr(0, 3) != "fx.")
             return {};
-        const std::string baseKey = std::string(slotDef->prefix) + "." + std::string(paramId.substr(3));
-        if (sync)
-            if (const auto it = entries_.find(baseKey + ".div"); it != entries_.end())
-                return it->first;
-        const auto it = entries_.find(baseKey);
-        return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+        StackKey k;
+        if (! k.append(slotDef->prefix) || ! k.appendDot(paramId.substr(3)))
+            return {};
+        return lookupWithSync(k);
     };
 
     auto lookupOption = [&](std::string_view optId) -> std::string_view
     {
-        if (optId.substr(0, 3) != "fx.")
+        if (optId.size() < 3 || optId.substr(0, 3) != "fx.")
             return {};
-        const auto it = entries_.find(std::string(slotDef->prefix) + "." + std::string(optId.substr(3)));
+        StackKey k;
+        if (! k.append(slotDef->prefix) || ! k.appendDot(optId.substr(3)))
+            return {};
+        const auto it = entries_.find(k.view());
         return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
     };
 
@@ -409,15 +465,10 @@ void FxKeys::fillSlotPages(domain::ChainTarget target, int busIndex, int unitInd
     {
         for (std::size_t i = base::kKnobs; i < set->params.size() && p2Idx < base::kKnobs; ++i)
         {
-            const std::string baseKey =
-                std::string(slotDef->prefix) + "." + std::string(d.id) + "." + std::string(set->params[i].key);
-            std::string_view resolved;
-            if (sync)
-                if (const auto it = entries_.find(baseKey + ".div"); it != entries_.end())
-                    resolved = it->first;
-            if (resolved.empty())
-                if (const auto it = entries_.find(baseKey); it != entries_.end())
-                    resolved = it->first;
+            StackKey k;
+            if (! k.append(slotDef->prefix) || ! k.appendDot(d.id) || ! k.appendDot(set->params[i].key))
+                continue;
+            const std::string_view resolved = lookupWithSync(k);
             if (! resolved.empty())
                 p2[static_cast<std::size_t>(p2Idx++)] = resolved;
         }
@@ -440,8 +491,10 @@ void FxKeys::fillSlotPages(domain::ChainTarget target, int busIndex, int unitInd
         {
             if (p2Idx >= base::kKnobs)
                 break;
-            const auto it =
-                entries_.find(std::string(slotDef->prefix) + "." + std::string(d.id) + "." + std::string(opt.key));
+            StackKey k;
+            if (! k.append(slotDef->prefix) || ! k.appendDot(d.id) || ! k.appendDot(opt.key))
+                continue;
+            const auto it = entries_.find(k.view());
             if (it != entries_.end())
                 p2[static_cast<std::size_t>(p2Idx++)] = it->first;
         }
