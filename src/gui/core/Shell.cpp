@@ -200,12 +200,14 @@ void Shell::enterScreen(double nowMs)
     selectionKeeper_ = nullptr;
     body_.reset(); // lazy destroy on exit: 0 bytes body RAM when closed (PR-D2 D-08)
     const auto make = s.bodyComponent.empty() ? nullptr : bodies_.find(s.bodyComponent);
-    const RectF bodyContentRect = s.modal
-                                      ? RectF{L::modalPanel.x + L::pad, L::modalPanel.y + L::modalTitleH + L::pad,
-                                              L::modalPanel.w - 2 * L::pad,
-                                              (initialCollapsed ? L::modalPanel.h : (L::stripY - L::bodyY - 2 * L::gap)) -
-                                                  L::modalTitleH - 2 * L::pad}
-                                      : rects.content;
+    const RectF modalRect = initialCollapsed
+                                ? L::modalPanel
+                                : RectF{L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w,
+                                        L::stripY - (L::bodyY + L::gap) - L::gap};
+    const RectF bodyContentRect =
+        s.modal ? RectF{modalRect.x + L::pad, modalRect.y + L::modalTitleH + L::pad, modalRect.w - 2 * L::pad,
+                        modalRect.h - L::modalTitleH - 2 * L::pad}
+                : rects.content;
     body_ = make != nullptr ? make(s, BodyArgs{bodyContentRect, {}, this}) : nullptr;
     railOwner_ = dynamic_cast<RailOwner*>(body_.get());
     stripOwner_ = dynamic_cast<StripOwner*>(body_.get());
@@ -347,7 +349,7 @@ void Shell::resolveStrip()
                                                                      : values_->spec(strip.columns[n]);
     }
     groupMask_ = strip.groupMask;
-    tab_.set(strip.tab);
+    tab_.set(strip.tab.empty() && nav_.current().modal ? nav_.current().title : strip.tab);
 }
 
 bool Shell::knobLockable(int n0) const
@@ -455,19 +457,24 @@ void Shell::updateStripModel(double nowMs)
             continue;
         const auto key = boundKey_[n];
         c.spec = spec;
-        c.value = values_->get(key, scope);
-        if (heldMask != 0)
+        if (values_ != nullptr)
         {
-            float lock = 0;
-            if (values_->lockOf(key, scope, state_.heldPatternStep(), lock))
+            c.value = values_->get(key, scope);
+            if (heldMask != 0)
             {
-                c.locked = true;
-                c.value = lock;
+                float lock = 0;
+                if (values_->lockOf(key, scope, state_.heldPatternStep(), lock))
+                {
+                    c.locked = true;
+                    c.value = lock;
+                }
+                c.disabled = ! spec->lockable;
             }
-            c.disabled = ! spec->lockable;
+            if (values_->columnDisabled(key, scope))
+                c.disabled = true;
         }
-        if (values_->columnDisabled(key, scope))
-            c.disabled = true;
+        else if (heldMask != 0)
+            c.disabled = ! spec->lockable;
         c.touched = nowMs - touchedMs_[n] < timing::recentlyTouchedMs;
         c.fine = state_.shift;
         if (stripOwner_ != nullptr && ! popupStrip_)
@@ -645,6 +652,15 @@ void Shell::frame(DrawList& dl, double nowMs)
     const float t = theme::ease(theme::progress(nowMs, screenSinceMs_, slowMs));
     const auto bodyPalette = t < 1 ? theme::faded(base, t) : base;
     UiContext bodyCtx{bodyPalette, measure_, nowMs, focus_, themeStyle_};
+    const bool modalScreen = nav_.current().modal;
+    // For floating modal screens (PR-D2 D-12), draw static chrome behind the modal scrim/panel so L::modalPanel
+    // (y=64..704 when KnobStrip collapses) is never occluded by ContextBar (y=32..112), matching Modal popups.
+    if (modalScreen)
+    {
+        statusRow_.build(dl, ctx);
+        contextBar_.build(dl, ctx);
+        draw::scrim(dl, bodyPalette, L::canvas);
+    }
     // During the transition the body is built into a scratch list and re-appended shifted by the slide offset (the
     // DrawList has no transform); otherwise it is built in place.
     const float slide =
@@ -652,10 +668,9 @@ void Shell::frame(DrawList& dl, double nowMs)
     auto& target = slide != 0 ? slideList_ : dl;
     if (slide != 0)
         slideList_.clear();
-    if (nav_.current().modal)
+    if (modalScreen)
     {
         const RectF mr = activeModalRect();
-        draw::scrim(target, bodyPalette, L::canvas);
         draw::panel(target, bodyPalette, themeStyle_, mr);
         draw::titleBand(target, bodyPalette, themeStyle_, mr, L::modalTitleH, nav_.current().title, false, true, true);
     }
@@ -680,15 +695,18 @@ void Shell::frame(DrawList& dl, double nowMs)
                 dl.fill(r, c.argb, c.radius);
             else if (c.op == DrawCmd::Op::Stroke)
                 dl.stroke(r, c.argb, c.strokeWidth, c.radius);
-            else if (c.op == DrawCmd::Op::Image)
+            else if (c.op == DrawCmd::Op::Image && c.image != nullptr)
                 dl.image(r, *c.image, c.argb);
-            else
+            else if (c.op == DrawCmd::Op::Text)
                 dl.text(r.x, r.y, c.align, c.style, c.argb, slideList_.textOf(c));
         }
 
     // The frame regions never animate (UID-015: static chrome).
-    statusRow_.build(dl, ctx);
-    contextBar_.build(dl, ctx);
+    if (! modalScreen)
+    {
+        statusRow_.build(dl, ctx);
+        contextBar_.build(dl, ctx);
+    }
     const bool covered = std::any_of(stack_.begin(), stack_.end(), [](const auto& p) { return p->coversStrip(); });
     // A screen that bound its strip while it was built (PluginPage: the encoders' page) is shown this frame.
     if (stripRebound_)
@@ -903,7 +921,7 @@ void Shell::contextAction(ContextBar::Item item)
     case ContextBar::Buses:
         if (screens_.find(kDeviceMatrix) != nullptr)
         {
-            if (! command({"device.matrix.open", 0}))
+            if (current != kDeviceMatrix)
                 open(kDeviceMatrix);
         }
         else if (! command({"devices.open", 0}))
@@ -993,21 +1011,25 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         dragY_ = y;
         return;
     }
-    if (y >= L::contextY && y < L::bodyY)
-    {
-        contextAction(contextBar_.hit(x, y));
-        return;
-    }
     if (nav_.current().modal)
     {
         const RectF mr = activeModalRect();
-        if (y >= mr.y && y < mr.y + L::modalTitleH && x >= mr.x + mr.w - 28 - L::rowH / 2 && x < mr.x + mr.w)
+        if (! contains(mr, x, y))
         {
             back();
-            return;
+            return; // tap outside floating modal closes safely via back() (no click-through to dimmed chrome)
         }
-        if (! contains(mr, x, y))
-            return; // click outside floating modal: safely swallowed (Threat Model §1.2)
+        if (y < mr.y + L::modalTitleH)
+        {
+            if (x >= mr.x + mr.w - 28 - L::rowH / 2 && x < mr.x + mr.w)
+                back();
+            return; // absorb title-bar taps inside modal so ContextBar behind L::modalPanel is never hit
+        }
+    }
+    else if (y >= L::contextY && y < L::bodyY)
+    {
+        contextAction(contextBar_.hit(x, y));
+        return;
     }
     for (int i = 0; i < static_cast<int>(rail_.size()); ++i)
         if (railFocusable(i) && contains(railRect(i), x, y))
@@ -1015,7 +1037,7 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
             activateRail(i, x, y); // buttons, toggles and selectors act on the first tap (UID-155)
             return;
         }
-    if (body_ && y >= L::bodyY)
+    if (body_ && (y >= L::bodyY || nav_.current().modal))
     {
         if (focus_.focused >= 0 && ! rail_.empty())
             focus_.focused = -1;
