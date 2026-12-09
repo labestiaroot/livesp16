@@ -72,7 +72,15 @@ struct EffectsPart
     gui::screens::DeviceChainView deviceChain;
     gui::screens::DeviceMatrixView deviceMatrix;
     gui::screens::DeviceSlotView deviceSlot;
-    std::array<std::array<std::string, base::kTrackChainMax>, 5> devicePluginNames;
+    std::array<std::array<gui::FixedText<64>, base::kTrackChainMax>, 5> devicePluginNames {};
+    struct DeviceSlotPageCache
+    {
+        domain::ChainTarget target = domain::ChainTarget::Track;
+        int busIndex = -1;
+        const fx::EffectDescriptor* desc = nullptr;
+        bool sync = false;
+    };
+    std::array<std::array<DeviceSlotPageCache, base::kTrackChainMax>, 5> deviceSlotPageCache {};
     // PRESETS of the four slots (FxPresetSource; a PLUGIN slot's through the plug-in's source).
     std::array<std::unique_ptr<FxPresetSource>, kSlots> presetSources;
     gui::screens::FxPresetsView presetsView;
@@ -657,16 +665,18 @@ struct EffectsPart
     void fillDeviceScopeView(gui::screens::DeviceChainScopeView& scopeView, int pluginCacheIdx,
                              domain::ChainTarget target, int busIndex, int capacity, int scene, std::uint32_t& h)
     {
-        scopeView = {};
+        const auto cacheIdx = static_cast<std::size_t>(pluginCacheIdx);
         scopeView.capacity = capacity;
         for (int u = 0; u < base::kTrackChainMax; ++u)
         {
             const auto ui = static_cast<std::size_t>(u);
             auto& dst = scopeView.slots[ui];
+            auto& pageCache = deviceSlotPageCache[cacheIdx][ui];
             if (u >= capacity)
             {
                 dst = {};
                 dst.available = false;
+                pageCache = {};
                 continue;
             }
             dst.available = true;
@@ -678,23 +688,32 @@ struct EffectsPart
             const auto* d = descriptorOf(s);
             if (d == nullptr || s.type == model::EffectType::Off)
             {
-                dst.effect = {};
-                dst.name = {};
+                dst = {};
+                dst.available = true;
+                dst.bypass = s.bypass;
                 dst.pageCount = 1;
+                pageCache = {};
                 continue;
             }
             dst.effect = d->id;
             if (s.type == model::EffectType::Plugin && ! s.plugin.name.empty())
             {
-                devicePluginNames[static_cast<std::size_t>(pluginCacheIdx)][ui] = s.plugin.name;
-                dst.name = devicePluginNames[static_cast<std::size_t>(pluginCacheIdx)][ui];
+                auto& nameCache = devicePluginNames[cacheIdx][ui];
+                nameCache.set(s.plugin.name);
+                dst.name = nameCache.view();
             }
             else
             {
                 dst.name = d->name;
             }
-            keys.fillSlotPages(target, busIndex, u, *d, s.sync, dst.page1, dst.page2, dst.pageCount);
-            if (fx::isPluginEffect(*d))
+            const bool isPlugin = fx::isPluginEffect(*d);
+            if (isPlugin || pageCache.target != target || pageCache.busIndex != busIndex || pageCache.desc != d ||
+                pageCache.sync != s.sync)
+            {
+                keys.fillSlotPages(target, busIndex, u, *d, s.sync, dst.page1, dst.page2, dst.pageCount);
+                pageCache = {target, busIndex, d, s.sync};
+            }
+            if (isPlugin)
             {
                 plugins.chainColumns(addr, scene, dst.page1[base::kKnobs - 1], dst.page1);
                 h = (h ^ plugins.chainChanges(addr, scene)) * 16777619u;

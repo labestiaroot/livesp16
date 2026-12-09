@@ -92,6 +92,8 @@ constexpr StripSpec kTrackMixerStrip {"TRACK {track}",
 
 int volumeIndexAtYInRange(float y, float top, float bottom) noexcept
 {
+    if (! std::isfinite(y) || ! std::isfinite(top) || ! std::isfinite(bottom) || bottom <= top)
+        return 0;
     const float cy = std::clamp(y, top, bottom);
     int best = 0;
     float bestDist = 1e9f;
@@ -105,7 +107,7 @@ int volumeIndexAtYInRange(float y, float top, float bottom) noexcept
             best = i;
         }
     }
-    return best;
+    return std::clamp(best, 0, 127);
 }
 
 class MixerBody final : public Widget, public StripOwner
@@ -238,6 +240,7 @@ public:
 
     MeterModel busMeter(const UiContext& ctx, int bus0) const noexcept
     {
+        bus0 = std::clamp(bus0, 0, 2);
         MeterModel m;
         m.caption = kBusFooters[static_cast<std::size_t>(bus0)];
         m.markerOver = true;
@@ -598,6 +601,8 @@ private:
 
     void setFaderFromY(int ch1Based, float y)
     {
+        if (host_ == nullptr || ch1Based < 1 || ch1Based > kTracks || ! std::isfinite(y))
+            return;
         const RectF sr = ChannelStrip::d2Rect(ch1Based, kStripTop, kStripH);
         const RectF mr = ChannelStrip::d2MeterRect(sr);
         const int vol = volumeIndexAtYInRange(y, mr.y + 4.0f, mr.bottom() - 4.0f);
@@ -613,6 +618,8 @@ private:
 
     void setBusFaderFromY(int busId1Based, float y)
     {
+        if (host_ == nullptr || busId1Based < 1 || busId1Based > 3 || ! std::isfinite(y))
+            return;
         const RectF br = ChannelStrip::d2BusRect(busId1Based - 1, kStripTop, kStripH);
         const RectF mr = Meter::busStripMeterRect(br);
         const int vol = volumeIndexAtYInRange(y, mr.y + 4.0f, mr.bottom() - 4.0f);

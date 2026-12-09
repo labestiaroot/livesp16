@@ -252,6 +252,7 @@ bool Shell::open(std::string_view id)
         log("NAV %.*s not registered", static_cast<int>(id.size()), id.data());
         return false;
     }
+    changedSinceFrame_ = true;
     return true;
 }
 
@@ -777,8 +778,8 @@ void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ct
 
 bool Shell::dirty(double nowMs) const
 {
-    if (changedSinceFrame_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 || strip_.dirty(nowMs) ||
-        statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
+    if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
+        strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
         state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_)
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&

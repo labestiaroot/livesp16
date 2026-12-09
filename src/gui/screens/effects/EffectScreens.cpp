@@ -684,12 +684,16 @@ private:
         const auto* dv = deviceView();
         const auto* pv = pluginView();
         const auto* dc = deviceChainView();
+        const FxSlotView& activeSlot = dv != nullptr ? dv->slot
+                                                     : ((v != nullptr && sendB_ && slot_ == FxSlot::Send)
+                                                            ? v->sendB
+                                                            : fxSlotOf(v, slot_));
         return {slot_,
                 sendB_,
                 deviceMode_,
                 scene(),
                 track(),
-                slot().effect,
+                activeSlot.effect,
                 v != nullptr ? v->changes : 0,
                 dv != nullptr ? dv->changes : 0,
                 pv != nullptr ? pv->changes : 0,

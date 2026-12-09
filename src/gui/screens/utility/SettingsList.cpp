@@ -660,11 +660,17 @@ public:
         if (host_ != nullptr && effectiveDevMode() != devMode_)
             return true;
         // DISK SPACE arrives from a worker; the interface's LATENCY / DRIFT / DROPS change while it runs.
-        return v != nullptr && (v->diskBytes != drawnDisk_ || liveText(*v) != drawnLive_);
+        return v != nullptr && (v->diskBytes != drawnDisk_ || formatLiveText(*v).view() != drawnLive_.view());
     }
-    static std::string liveText(const UtilityView& v)
+    static FixedText<256> formatLiveText(const UtilityView& v) noexcept
     {
-        return v.interfaceState + v.interfaceLatency + v.interfaceDrift + v.interfaceDrops + v.interfaceRouting;
+        FixedText<256> out {};
+        out.format("%.*s|%.*s|%.*s|%.*s|%.*s", static_cast<int>(v.interfaceState.size()), v.interfaceState.data(),
+                   static_cast<int>(v.interfaceLatency.size()), v.interfaceLatency.data(),
+                   static_cast<int>(v.interfaceDrift.size()), v.interfaceDrift.data(),
+                   static_cast<int>(v.interfaceDrops.size()), v.interfaceDrops.data(),
+                   static_cast<int>(v.interfaceRouting.size()), v.interfaceRouting.data());
+        return out;
     }
 
     void build(DrawList& dl, const UiContext& ctx) const override
@@ -678,7 +684,7 @@ public:
         if (const auto* v = view())
         {
             drawnDisk_ = v->diskBytes;
-            drawnLive_ = liveText(*v);
+            drawnLive_ = formatLiveText(*v);
         }
         // Right pane header inside 2-Pane Modal.
         dl.fill(kPaneHeader, p.surface2, rad);
@@ -1468,7 +1474,7 @@ private:
     bool editing_ = false;
     float editValue_ = 0, savedValue_ = 0;
     mutable double drawnDisk_ = -1;
-    mutable std::string drawnLive_;
+    mutable FixedText<256> drawnLive_ {};
     mutable char text_[kMaxShown][kTextN] {};
     mutable FixedText<48> note_;
 };

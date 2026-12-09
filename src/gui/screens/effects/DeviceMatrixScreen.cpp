@@ -949,6 +949,8 @@ private:
     bool handleTouch(const hal::ControlEvent& e)
     {
         const float x = touch::x(e), y = touch::y(e);
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
         const RectF outer = activeContainer();
         const FolderTabsModel tabs = tabsModel(outer);
         const RectF body = FolderTabs::bodyRect(tabs);

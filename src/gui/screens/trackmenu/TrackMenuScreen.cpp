@@ -850,11 +850,12 @@ private:
         return v != nullptr && ! v->currentName.empty();
     }
 
-    SlotInfo readDeviceSlot(int u) const noexcept
+    SlotInfo readDeviceSlotFrom(int u, const DeviceChainView* dc, const DeviceMatrixView*& mv, bool& mvResolved,
+                                const FxSlotsView*& fxs, bool& fxsResolved) const noexcept
     {
         SlotInfo out;
         const int track0 = (state().selectedTrack - 1) & (base::kTracks - 1);
-        if (const auto* dc = host_->viewAs<DeviceChainView>("device.chain"))
+        if (dc != nullptr)
         {
             const auto& sc = dc->scopes[static_cast<std::size_t>(DeviceScope::Track)];
             if (u >= 0 && u < sc.capacity && u < kMaxSlots)
@@ -867,7 +868,12 @@ private:
                 return out;
             }
         }
-        if (const auto* mv = host_->viewAs<DeviceMatrixView>("device.matrix"))
+        if (! mvResolved)
+        {
+            mv = host_->viewAs<DeviceMatrixView>("device.matrix");
+            mvResolved = true;
+        }
+        if (mv != nullptr)
         {
             if (u >= 0 && u < kMaxSlots)
             {
@@ -881,12 +887,27 @@ private:
         }
         if (u == 0 || u == 1)
         {
-            const auto& fv = fxSlotOf(host_->viewAs<FxSlotsView>("fx.slots"), u == 0 ? FxSlot::Fx1 : FxSlot::Fx2);
+            if (! fxsResolved)
+            {
+                fxs = host_->viewAs<FxSlotsView>("fx.slots");
+                fxsResolved = true;
+            }
+            const auto& fv = fxSlotOf(fxs, u == 0 ? FxSlot::Fx1 : FxSlot::Fx2);
             out.occupied = ! fxIsNone(fv.effect);
             out.bypass = fv.bypass;
             out.name = fv.name.empty() ? fv.effect : fv.name;
         }
         return out;
+    }
+
+    SlotInfo readDeviceSlot(int u) const noexcept
+    {
+        const auto* dc = host_->viewAs<DeviceChainView>("device.chain");
+        const DeviceMatrixView* mv = nullptr;
+        const FxSlotsView* fxs = nullptr;
+        bool mvResolved = false;
+        bool fxsResolved = false;
+        return readDeviceSlotFrom(u, dc, mv, mvResolved, fxs, fxsResolved);
     }
 
     int sequenceBarCount() const noexcept
@@ -1240,11 +1261,18 @@ private:
         dl.fill({kDeviceChainBox.x, kDeviceChainBox.y, kDeviceChainBox.w, 40.0f}, p.surface3, rad);
         draw::hline(dl, kDeviceChainBox.x, kDeviceChainBox.right(), kDeviceChainBox.y + 40.0f, p.border);
 
+        // Resolve device.chain once per frame instead of 12 times across count + draw loops.
+        const auto* dc = host_->viewAs<DeviceChainView>("device.chain");
+        const DeviceMatrixView* mv = nullptr;
+        const FxSlotsView* fxs = nullptr;
+        bool mvResolved = false;
+        bool fxsResolved = false;
+        std::array<SlotInfo, kMaxSlots> slots {};
         int activeCount = 0;
         for (int u = 0; u < kMaxSlots; ++u)
         {
-            const auto sl = readDeviceSlot(u);
-            if (sl.occupied && ! sl.bypass)
+            slots[static_cast<std::size_t>(u)] = readDeviceSlotFrom(u, dc, mv, mvResolved, fxs, fxsResolved);
+            if (slots[static_cast<std::size_t>(u)].occupied && ! slots[static_cast<std::size_t>(u)].bypass)
                 ++activeCount;
         }
         chainHeader_.format("DEVICE CHAIN  (%d/6)", activeCount);
@@ -1259,7 +1287,7 @@ private:
         for (int u = 0; u < kMaxSlots; ++u)
         {
             const RectF sr = fxSlotRect(u);
-            const auto sl = readDeviceSlot(u);
+            const auto& sl = slots[static_cast<std::size_t>(u)];
             dl.fill(sr, sl.occupied ? p.surface1 : p.bg, rad);
             dl.stroke(sr, sl.occupied ? (sl.bypass ? p.warn : p.borderStrong) : p.border, 1.0f, rad);
 

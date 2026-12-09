@@ -153,7 +153,7 @@ float SettingsValues::get(std::string_view key, std::uint16_t scope) const
     if (bus_ != nullptr)
         if (const auto v = domain::system::projectSetting(bus_->project(), key, scope))
             return *v;
-    if (const auto it = values_.find(std::pair<std::string, std::uint16_t> {std::string(key), scope}); it != values_.end())
+    if (const auto it = values_.find(std::pair<std::string_view, std::uint16_t> {key, scope}); it != values_.end())
         return it->second;
     return s->defaultAt(scope);
 }
