@@ -6,19 +6,21 @@
 #   scripts/ci-audit.sh --rt-audit <build_dir>
 #   scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going]
 #   scripts/ci-audit.sh --all <build_dir> [--keep-going]
+#   scripts/ci-audit.sh -h|--help
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
 usage() {
-  cat >&2 <<'EOF'
+  cat <<'EOF'
 Usage:
   scripts/ci-audit.sh --lint
   scripts/ci-audit.sh --armel-opt <build_dir>
   scripts/ci-audit.sh --rt-audit <build_dir>
   scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going]
   scripts/ci-audit.sh --all <build_dir> [--keep-going]
+  scripts/ci-audit.sh -h|--help
 EOF
 }
 
@@ -506,7 +508,7 @@ PY
 }
 
 if [ "$#" -lt 1 ]; then
-  usage
+  usage >&2
   exit 2
 fi
 
@@ -514,30 +516,38 @@ mode="$1"
 shift
 
 case "$mode" in
+  -h|--help)
+    if [ "$#" -ne 0 ]; then
+      usage >&2
+      exit 2
+    fi
+    usage
+    exit 0
+    ;;
   --lint)
     if [ "$#" -ne 0 ]; then
-      usage
+      usage >&2
       exit 2
     fi
     run_lint
     ;;
   --armel-opt)
     if [ "$#" -ne 1 ]; then
-      usage
+      usage >&2
       exit 2
     fi
     run_armel_opt "$1"
     ;;
   --rt-audit)
     if [ "$#" -ne 1 ]; then
-      usage
+      usage >&2
       exit 2
     fi
     run_rt_audit "$1"
     ;;
   --clang-tidy)
     if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-      usage
+      usage >&2
       exit 2
     fi
     keep_going=0
@@ -545,7 +555,7 @@ case "$mode" in
       if [ "$2" = "--keep-going" ]; then
         keep_going=1
       else
-        usage
+        usage >&2
         exit 2
       fi
     fi
@@ -553,7 +563,7 @@ case "$mode" in
     ;;
   --all)
     if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-      usage
+      usage >&2
       exit 2
     fi
     keep_going=0
@@ -561,7 +571,7 @@ case "$mode" in
       if [ "$2" = "--keep-going" ]; then
         keep_going=1
       else
-        usage
+        usage >&2
         exit 2
       fi
     fi
@@ -577,7 +587,7 @@ case "$mode" in
     ;;
   *)
     echo "ci-audit: unknown option '$mode'" >&2
-    usage
+    usage >&2
     exit 2
     ;;
 esac
