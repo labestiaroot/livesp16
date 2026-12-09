@@ -1184,10 +1184,10 @@ private:
                 dl.fill(key, k == 0 ? ink : p.surface3, tk::radiusXs);
                 dl.stroke(key, p.border, 1.0f, tk::radiusXs);
             }
+            constexpr bool kHasBlackAfter[7] = {true, true, false, true, true, true, false};
             for (int k = 0; k < kKeys - 1; ++k)
             {
-                const int d = k % 7;
-                if (d == 2 || d == 6)
+                if (! kHasBlackAfter[k % 7])
                     continue;
                 dl.fill({kx0 + kw * (static_cast<float>(k) + 0.65f), ky, kw * 0.65f, kh * 0.58f}, p.bg, tk::radiusXs);
             }
@@ -1463,7 +1463,7 @@ private:
     mutable int fxStripIndex_ = 0;
 
     mutable FixedText<8> chipNum_;
-    mutable FixedText<16> rackPatText_;
+    mutable FixedText<24> rackPatText_;
     mutable FixedText<32> chainHeader_;
     mutable FixedText<24> seqHeader_;
     mutable FixedText<28> barReadout_;

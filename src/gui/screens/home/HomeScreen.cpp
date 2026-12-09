@@ -226,7 +226,7 @@ void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& s
     }
     else
     {
-        char tag[16];
+        char tag[24];
         std::snprintf(tag, sizeof tag, "RACK %02d", std::clamp(r1, 1, kScenes));
         dl.text(b.x + 8.0f, b.y + 46.0f, Align::Left, TextStyleId::Label, litChip ? p.text1 : p.text3, tag);
     }
@@ -331,8 +331,8 @@ void drawTrackTileD2(DrawList& dl, const UiContext& ctx, int t1, const TrackTile
 
     if (s.deviceCount > 0)
     {
-        char devBuf[12];
-        std::snprintf(devBuf, sizeof devBuf, "%dFX", s.deviceCount);
+        char devBuf[24];
+        std::snprintf(devBuf, sizeof devBuf, "%dFX", std::clamp(s.deviceCount, 0, 99));
         dl.fill({b.x + 48.0f, b.y + 82.0f, 40.0f, 22.0f}, p.surface3, chipRad);
         dl.text(b.x + 68.0f, b.y + 93.0f, Align::Centre, TextStyleId::Caption, p.accent, devBuf);
     }

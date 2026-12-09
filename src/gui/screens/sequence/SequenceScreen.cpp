@@ -497,7 +497,7 @@ private:
     bool touchSwiping_ = false;
     std::uint16_t touchSwipedMask_ = 0;
     mutable std::array<std::array<char, 24>, kTargetColumns> columnText_ {};
-    mutable FixedText<16> barText_ {};
+    mutable FixedText<24> barText_ {};
 };
 
 std::unique_ptr<Widget> makeSequenceBody(const ScreenSpec&, const BodyArgs& a)

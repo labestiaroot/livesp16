@@ -872,7 +872,7 @@ struct EffectsPart
         deviceMatrix.afs.postFx = (afs.routeMode != model::AfsRouteMode::Pre);
         h = (h ^ static_cast<std::uint32_t>((deviceMatrix.afs.active ? 1u : 0u) |
                                            (static_cast<std::uint32_t>(deviceMatrix.afs.targetKind) << 1) |
-                                           (static_cast<std::uint32_t>(deviceMatrix.afs.rack) << 4) |
+                                           (static_cast<std::uint32_t>(deviceMatrix.afs.rack) << 3) |
                                            (static_cast<std::uint32_t>(deviceMatrix.afs.track + 1) << 8))) *
             16777619u;
 
@@ -994,10 +994,10 @@ struct EffectsPart
                          ? effectiveTrack()
                          : (sc == gui::screens::DeviceScope::Scene ? effectiveRack() : 0);
         }
-        else if (c.a >= 16)
+        else if (c.a >= base::kTracks)
         {
-            scopeVal = c.a & 0xF;
-            busVal = (c.a >> 4) - 1;
+            scopeVal = c.a % base::kTracks;
+            busVal = (c.a / base::kTracks) - 1;
             if (scopeVal > 4 || busVal < 0 || busVal >= base::kTracks)
                 return false;
         }
