@@ -7,6 +7,12 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Pioneer Rigid UI Overhaul, Buses Matrix & Zero-Alloc Hardening (`PR #49` / PR-D2, `0d32dc06`):**
+  - **`DeviceMatrixScreen` (`device.matrix`):** 4-tab `BUSES` matrix for **`RACK -> BUS`**, **`BUS -> OUT`**, **`SIDECHAIN`**, **`MONITOR`**, and **`O1` Outputs** routing.
+  - **`FolderTabs` & Pioneer Rigid `ThemeStyle`:** Updated `tokens.json` v2 to the dark-only **`TORAIZ PRO STUDIO`** palette on a **`4 lpx`** logical grid with crisp `1.5–2 lpx` sharp outlines.
+  - **Physical Navigation & Fail-Closed Settings:** Contextual physical **`Bar1..4`** focus, **`playback.sequenceFollow`** (`OFF` default), and **`system.developerMode`** (`OFF` default, fail-closed).
+  - **Floating `1:1` Encoder Modal Engine:** Unified encoder overlays for **`AMP ENV`**, **`LFO`**, **`SET SCALE`**, **`BROWSE`**, **`MIDI CC1/2`**, and **`PROJECT`**, plus **`SHIFT + Encoder`** fine-tune precision.
+  - **Engine Peak Telemetry & Visual Capture Suite:** Added Engine UI **`rackPeakHold[16]`** numeric peak dB readouts and a **`53/53`** compiled UI capture suite under `tools/media/`.
 - **Persistent Dual-Sink Logging, Async-Signal-Safe Crash Reporting & Anomaly Monitoring (`feat/persistent-logger-crash-reporter`):**
   - **Always-on dual-sink logging (`base::Log`):** Primary logging to `<paths.logs>/livesp16.log` (e.g. `livesp16-data/livesp16/logs/livesp16.log`) with automatic mirror to USB stick root `$BOOTMENU_STICK/livesp16.log`, configurable via CLI/environment flags `log_file=0|1|<path>` and `log_mirror=0|1`.
   - **Session & runtime rotation:** Non-empty logs rotate to `.prev.log` on startup and at runtime upon reaching the `2 MiB` file limit (`kDefaultMaxFileBytes`), with periodic `2 s` dirty flushes (`syncIfDirty()`) and immediate debounced (`250 ms`) disk flushes on `WARN`/`ERROR`.
@@ -72,6 +78,12 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     audio profile.
 
 ### Changed
+- **Pioneer Rigid UI Surface Streamlining & Lazy Screens (`PR #49` / PR-D2, `0d32dc06`):**
+  - **`SceneView` Dual `4×4`:** Removed the blue `PAD FOCUS` bar and `"HOLD PAD"` prompt for an uncluttered live performance matrix.
+  - **`MixerScreen`:** Adopted `FolderTabs` and `16+3` over-VU draggable faders with **`SND A`** / **`SND B`** / **`MST`** footer labels and outline-only selection.
+  - **`DeviceView` & `TrackMenu`:** Stripped 6 redundant circular knobs from `DeviceView` and simplified `TrackMenu` into a calm 3-band layout.
+  - **Restored Stock `Playback` Tools & `RenderAudio`:** Restored offline `Playback` waveform tools (**`TRIM`** / **`NORM`** / **`FADE IN`** / **`FADE OUT`** / **`REV`** + `ZoomGauge` + `OverviewStrip`) and added Two-Layer `RenderAudio` `FolderTabs`.
+  - **`UTILITY` & Lazy Screen Allocation:** Rebuilt `UTILITY` as a 2-pane Plug-and-Play layout (with full-screen **`Touch Calibration`**) and converted **`5`** legacy screens to lazy instantiation (`0%` CPU / `0` RAM while inactive).
 - **Idle CPU, Thermal Scaling & Dual-Core DSP (`PR #22`, `#25`, `#35`):**
   - Added `UiSync` revision caching, idle redraw elimination on feeds/meters, `Engine`/`CodecGroup` S0 fast-paths, greedy
     `ForkJoin` Rack scheduling across CPU cores, and Linux `3.0.101` thermal scaling support so idle multi-rack sets
@@ -81,6 +93,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Zero-Alloc Frame Budget, Shell Routing & Toolchain Hardening (`PR #49` / PR-D2, `0d32dc06`):**
+  - **Zero-alloc UI frame budget (`8/8` screens):** Eliminated per-frame heap allocations across `FxKeys` (`StackKey`), `Effects` (`DeviceSlotPageCache`), `SettingsValues` (transparent lookup), `SettingsList` (`FixedText`), and `TrackMenu` (single pass).
+  - **`Shell` & `ContextBar` routing:** Fixed modal z-order and owner-bar rendering in `Shell` and wired `ContextBar::Buses -> kDeviceMatrix`.
+  - **Compiler & RT/QA Gates:** Resolved `-Werror=format-truncation=` (`HomeScreen`) and Clang `-Werror` warnings (`ListTable`, `test_surface_host`); verified **`0`** `rt-lint` findings across `313` RT files, **`15/15` (`100%`)** L4 Mutation Score, and **`7/7`** GitHub CI checks green.
 - **Multi-Rack Focus, Sync & Surface Stability (`PR #28`, `#30`, `#38`):**
   - Unified `focusedScene`/`currentScene` tracking across app and GUI, fixed per-scene mixer/bus routing sync and 1-frame
     strip release behavior, and hardened dual Send A/B pre-master routing and concurrent CLAP state isolation.

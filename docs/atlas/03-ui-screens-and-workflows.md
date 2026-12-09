@@ -4,7 +4,7 @@ title: "LiveSP16 Atlas 03 — UI Screens, Rendering Backends, Widgets & E2E Work
 version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-02"
+date: "2026-12-09"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -14,9 +14,15 @@ clean_room_policy: "INV-FW-03"
 
 ---
 
-## 1. Rendering Architecture (`800×480` Physical / `1280×768` Logical Canvas, `0% JUCE`)
+## 1. Rendering Architecture (`800×480` Physical / `1280×768` Logical Canvas, `0% JUCE`, `PR-D2` Rigid System)
 
-All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`) authored on a `1280×768` logical pixel (`lpx`) coordinate space and uniformly scaled (`gui::CanvasTransform::fit()`, `src/gui/render/Renderer.h`) onto the `800×480 RGB565` `CWX4352` LVDS0 LCD (`0.625` / `1.6×` ratio). `gui::Navigator` (`src/gui/core/Navigator.h`) enforces a cycle-free parent breadcrumb chain (`kMaxDepth = 8`, root = `"home"`, `64` remembered focus slots), while `gui::Shell` (`src/gui/core/Shell.h/.cpp`) owns `StatusRow`, `ContextBar`, `KnobStrip`, and the modal popup stack with zero per-frame allocations after warm-up.
+All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`) authored on a `1280×768` logical pixel (`lpx`) coordinate space under strict **`4 lpx` grid alignment** (`static_assert(layout::onGrid)` in `src/gui/core/Layout.h`) and uniformly scaled (`gui::CanvasTransform::fit()`, `src/gui/render/Renderer.h`) onto the `800×480 RGB565` `CWX4352` LVDS0 LCD (`0.625` / `1.6×` ratio).
+
+- **Pioneer Industrial Rigid Design System (`PR-D2` `D-18` / `D-19`, `#49` @ `0d32dc06`):**
+  - **Dark-Only `TORAIZ PRO STUDIO` Palette (`D-19`):** Light theme removed from `resources/design/tokens.json`, `tools/gen/gen_theme.py`, `src/gui/theme/Theme.h`, and `SettingsList.cpp`. Zero-allocation POD `ThemeStyle` (`cornerRadius <= 2 lpx`, `outlineWidth = 1.5 lpx`, `focusOutlineWidth = 2 lpx`, `tabAccentHeight = 3 lpx`) is passed via `UiContext` alongside `tk::Palette`.
+  - **Container `FolderTabs` (`D-18`, `src/gui/widgets/FolderTabs.h/.cpp`):** Active folder tab merges into the body panel below without a bottom divider and carries a `3 lpx` top accent cap; used across `Mixer`, `BUSES`, `DeviceView`, and `Render Audio`.
+  - **Compact `208 lpx` Chrome & Auto-Collapse `KnobStrip` (`D-01` / `D-02`):** `StatusRow` (`0..32`, `h=32`), `ContextBar` (`32..112`, `h=80`, unified `[PROJECT/↩] [BPM] [BAR:BEAT:STEP] | [MIXER] [BUSES (N)] <reserved XY FX> [SONG] [UTILITY]`), `Body` (`112..672`, `528 lpx` usable), and `KnobStrip` (`672..768`, `h=96` with `20 lpx` owner bar). When the active screen/modal has zero bound encoders and no `STEP` key is held, `Shell` collapses `KnobStrip` to `0 lpx`, expanding `Body` to `624 lpx` usable (`+144 lpx` vs legacy). Standard `Left Rail` width is **`160 lpx`** (`D-09`).
+- **Navigation & Shell (`src/gui/core/`):** `gui::Navigator` (`Navigator.h`) enforces a cycle-free parent breadcrumb chain (`kMaxDepth = 8`, root = `"home"`, `64` remembered focus slots), while `gui::Shell` (`Shell.h/.cpp`) owns `StatusRow`, `ContextBar`, `KnobStrip`, floating `ScreenSpec::modal` frames, and the modal popup stack with zero per-frame allocations after warm-up (`APP_RT_CHECKS`).
 
 | Renderer / Surface | Implementation (`src/gui/render/` + `src/platform/`) | Target & VRAM / CPU Profile |
 | :--- | :--- | :--- |
@@ -26,118 +32,140 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 
 ---
 
-## 2. Complete Screen Inventory (`58` Records / `50` Unique IDs)
+## 2. Complete Screen Inventory (`60` Records / `52` Unique IDs + `utility` Hub)
 
-> **Source Parity (`src/gui/screens/`):** `58` screen registrations across **`50` unique screen IDs** (the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside the `utility` root in `SettingsList.cpp:1418-1434`), **`35` registered popups**, and **`91` catalogued parameters** (`src/params/catalogue.def`). Mixer `ChannelStrip` preserves stock proportions (selective sync excludes upstream `ea2a485`).
+> **Source Parity (`src/gui/screens/`):** `60` screen records across **`52` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered at `SettingsList.cpp:1529`, giving `53` total navigable UI screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsList.cpp:1529-1545`), **`42` registered popups**, and **`94` catalogued parameters** (`src/params/catalogue.def`).
 
-### 2.1 Root, Performance & Mixer Screens (`11` Screens)
+### 2.1 Root, Performance, Buses & Mixer Screens (`13` Screens)
 
 | Screen ID | Title | Parent | Body Template | Body Component | Source File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `home` | `HOME` | *(root)* | `ContentMeter` | `TrackTile` | `src/gui/screens/home/HomeScreen.cpp:189` |
-| `track.menu` | `TRACK MENU` | `home` | `Full` | `ModuleCard` | `src/gui/screens/trackmenu/TrackMenuScreen.cpp:920` |
+| `home` | `HOME` | *(root)* | `Full` | `TrackTile` | `src/gui/screens/home/HomeScreen.cpp:808` |
+| `track.menu` | `TRACK MENU` | `home` | `Full` | `TrackPanel` | `src/gui/screens/trackmenu/TrackMenuScreen.cpp:1484` |
 | `trackSetting` | `TRACK SETTING` | `home` | `ContentMeter` | `TrackTile` | `src/gui/screens/tracksetting/TrackSettingScreen.cpp:20` |
-| `mixer` | `MIXER` | `home` | `RailContentMeters2` | `ChannelStrip` | `src/gui/screens/mixer/MixerScreen.cpp:476` |
-| `mixer.afs` | `ANALOG FILTER` | `mixer` | `Full` | `AfsProcessorPage` | `src/gui/screens/mixer/AfsProcessorScreen.cpp:118` |
-| `mixer.busFx` | `MASTER/SEND FX` | `mixer` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:876` |
+| `mixer` | `MIXER` | `home` | `Full` | `ChannelStrip` | `src/gui/screens/mixer/MixerScreen.cpp:664` |
+| `device.matrix` | `BUSES` | `home` | `Full` | `DeviceMatrix` | `src/gui/screens/effects/DeviceMatrixScreen.cpp:1274` |
+| `device.fx` | `DEVICE CHAIN FX` | `home` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:1823` |
+| `mixer.afs` | `ANALOG FILTER` | `mixer` | `Full` | `AfsProcessorPage` | `src/gui/screens/mixer/AfsProcessorScreen.cpp:152` |
+| `mixer.busFx` | `MASTER/SEND FX` | `mixer` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:1815` |
 | `mixer.output` | `OUTPUT SETTING` | `mixer` | `RailContentMeters2` | `OutputStrips` | `src/gui/screens/output/OutputScreen.cpp:352` |
-| `sceneManager` | `SCENE MANAGER` | `home` | `RailContent` | `SceneManager` | `src/gui/screens/scenemanager/SceneManagerScreen.cpp:1226` |
-| `arranger` | `ARRANGER` | `home` | `RailContentMeter` | `DataTable` | `src/gui/screens/arranger/ArrangerScreen.cpp:563` |
-| `project` | `PROJECT` | `home` | `Full` | `ProjectList` | `src/gui/screens/project/ProjectScreen.cpp:711` |
-| `project.renderAudio` | `RENDER AUDIO` | `project` | `Grid` | `RenderAudio` | `src/gui/screens/render/RenderScreen.cpp:455` |
+| `sceneManager` | `SCENE MANAGER` | `home` | `RailContent` | `SceneManager` | `src/gui/screens/scenemanager/SceneManagerScreen.cpp:1227` |
+| `arranger` | `ARRANGER` | `home` | `RailContentMeter` | `DataTable` | `src/gui/screens/arranger/ArrangerScreen.cpp:673` |
+| `project` | `PROJECT` | `home` | `Full` | `ProjectList` | `src/gui/screens/project/ProjectScreen.cpp:783` |
+| `project.renderAudio` | `RENDER AUDIO` | `project` | `Grid` | `RenderAudio` | `src/gui/screens/render/RenderScreen.cpp:639` |
 
 ### 2.2 Project Sub-Pages & Track Context Screens (`20` Screens)
 
 | Screen ID | Title | Parent | Body Template | Body Component | Source File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `project.open` | `OPEN PROJECT` | `project` | `Full` | `ProjectTable` | `src/gui/screens/project/ProjectScreen.cpp:719` |
-| `project.delete` | `DELETE PROJECT` | `project` | `Full` | `ProjectTable` | `src/gui/screens/project/ProjectScreen.cpp:727` |
-| `project.importScene` | `IMPORT SCENE` | `project` | `Full` | `ProjectTable` | `src/gui/screens/project/ProjectScreen.cpp:735` |
-| `track.playback` | `PLAYBACK` | `track.menu` | `RailContent` | `WaveformEditor` | `src/gui/screens/playback/PlaybackScreen.cpp:295` |
-| `track.playback.setSlice` | `SET SLICE` | `track.playback` | `RailContent` | `SliceEditor` | `src/gui/screens/setslice/SetSliceScreen.cpp:439` |
-| `track.playback.setScale` | `SET SCALE` | `track.playback` | `RailContent` | `ScaleMap` | `src/gui/screens/setscale/SetScaleScreen.cpp:127` |
-| `track.setScaleMidi` | `SET SCALE` | `track.menu` | `RailContent` | `ScaleMap` | `src/gui/screens/setscale/SetScaleScreen.cpp:135` |
-| `track.ampEnvelope` | `AMP ENVELOPE` | `track.menu` | `RailContent` | `EnvelopeEditor` | `src/gui/screens/ampenvelope/AmpEnvelopeScreen.cpp:286` |
-| `track.lfo` | `LFO` | `track.menu` | `RailContent` | `LfoGraph` | `src/gui/screens/lfo/LfoScreen.cpp:291` |
-| `track.fx1` | `FX1` | `track.menu` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:860` |
-| `track.fx2` | `FX2` | `track.menu` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:868` |
-| `track.plugin` | `PLUGIN` | `track.menu` | `Full` | `PluginPage` | `src/gui/screens/plugin/PluginPageScreen.cpp:370` |
-| `track.browse` | `BROWSE` | `track.menu` | `RailContent` | `ListTable` | `src/gui/screens/browse/BrowseScreen.cpp:418` |
-| `track.sequence` | `SEQUENCE` | `track.menu` | `Grid` | `StepGrid` | `src/gui/screens/sequence/SequenceScreen.cpp:458` |
-| `track.motion` | `MOTION` | `track.menu` | `Full` | `MotionEditor` | `src/gui/screens/motion/MotionScreen.cpp:764` |
-| `track.note` | `MIDI NOTE` | `track.menu` | `Full` | `PianoKeyboard` | `src/gui/screens/miditrack/MidiTrackScreen.cpp:277` |
-| `track.cc1` | `MIDI CC1` | `track.menu` | `Full` | `CcCards` | `src/gui/screens/miditrack/MidiTrackScreen.cpp:285` |
-| `track.cc2` | `MIDI CC2` | `track.menu` | `Full` | `CcCards` | `src/gui/screens/miditrack/MidiTrackScreen.cpp:293` |
-| `sampling.edit` | `SAMPLING/EDIT` | `track.menu` | `RailMeterContent` | `SamplingEditor` | `src/gui/screens/sampling/SamplingEditScreen.cpp:626` |
-| `sampling.live` | `LIVE SAMPLING` | `track.menu` | `RailMeterContent` | `RingView` | `src/gui/screens/sampling/LiveSamplingScreen.cpp:317` |
+| `project.open` | `OPEN PROJECT` | `project` | `Full` | `ProjectTable` | `src/gui/screens/project/ProjectScreen.cpp:792` |
+| `project.delete` | `DELETE PROJECT` | `project` | `Full` | `ProjectTable` | `src/gui/screens/project/ProjectScreen.cpp:801` |
+| `project.importScene` | `IMPORT SCENE` | `project` | `Full` | `ProjectTable` | `src/gui/screens/project/ProjectScreen.cpp:810` |
+| `track.playback` | `PLAYBACK` | `track.menu` | `RailContent` | `WaveformEditor` | `src/gui/screens/playback/PlaybackScreen.cpp:367` |
+| `track.playback.setSlice` | `SET SLICE` | `track.playback` | `RailContent` | `SliceEditor` | `src/gui/screens/setslice/SetSliceScreen.cpp:447` |
+| `track.playback.setScale` | `SET SCALE` | `track.playback` | `RailContent` | `ScaleMap` | `src/gui/screens/setscale/SetScaleScreen.cpp:146` |
+| `track.setScaleMidi` | `SET SCALE` | `track.menu` | `RailContent` | `ScaleMap` | `src/gui/screens/setscale/SetScaleScreen.cpp:155` |
+| `track.ampEnvelope` | `AMP ENVELOPE` | `track.menu` | `RailContent` | `EnvelopeEditor` | `src/gui/screens/ampenvelope/AmpEnvelopeScreen.cpp:313` |
+| `track.lfo` | `LFO` | `track.menu` | `RailContent` | `LfoGraph` | `src/gui/screens/lfo/LfoScreen.cpp:322` |
+| `track.fx1` | `FX1` | `track.menu` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:1799` |
+| `track.fx2` | `FX2` | `track.menu` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:1807` |
+| `track.plugin` | `PLUGIN` | `track.menu` | `Full` | `PluginPage` | `src/gui/screens/plugin/PluginPageScreen.cpp:379` |
+| `track.browse` | `BROWSE` | `track.menu` | `RailContent` | `ListTable` | `src/gui/screens/browse/BrowseScreen.cpp:502` |
+| `track.sequence` | `SEQUENCE` | `track.menu` | `Grid` | `StepGrid` | `src/gui/screens/sequence/SequenceScreen.cpp:512` |
+| `track.motion` | `MOTION` | `track.menu` | `Full` | `MotionEditor` | `src/gui/screens/motion/MotionScreen.cpp:834` |
+| `track.note` | `MIDI NOTE` | `track.menu` | `Full` | `PianoKeyboard` | `src/gui/screens/miditrack/MidiTrackScreen.cpp:281` |
+| `track.cc1` | `MIDI CC1` | `track.menu` | `Full` | `CcCards` | `src/gui/screens/miditrack/MidiTrackScreen.cpp:289` |
+| `track.cc2` | `MIDI CC2` | `track.menu` | `Full` | `CcCards` | `src/gui/screens/miditrack/MidiTrackScreen.cpp:298` |
+| `sampling.edit` | `SAMPLING/EDIT` | `track.menu` | `RailMeterContent` | `SamplingEditor` | `src/gui/screens/sampling/SamplingEditScreen.cpp:701` |
+| `sampling.live` | `LIVE SAMPLING` | `track.menu` | `RailMeterContent` | `RingView` | `src/gui/screens/sampling/LiveSamplingScreen.cpp:443` |
 
-### 2.3 `UTILITY` Categories & Sub-Pages (`19` Unique IDs / `27` Records)
+### 2.3 `UTILITY` Categories & Sub-Pages (`19` Unique IDs / `27` Corpus Records + `utility` Hub)
 
 | Screen ID | Title | Parent | Body Template | Body Component | Source File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `utility.playback` | `PLAYBACK` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.sync` | `SYNC` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.midi` | `MIDI` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.pads` | `PADS & STRIP` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.audio` | `AUDIO` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.display` | `DISPLAY` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.system` | `SYSTEM` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.info` | `INFORMATION` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1419,1428` |
-| `utility.channelMapIn` | `CHANNEL MAPPING (MIDI IN)` | `utility.midi` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1429` |
-| `utility.channelMapOut` | `CHANNEL MAPPING (MIDI OUT)` | `utility.midi` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1430` |
-| `utility.midiPorts` | `MIDI PORTS` | `utility.midi` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1431` |
-| `utility.controllers` | `CONTROLLERS` | `utility.midi` | `Full` | `ControllersPage` | `src/gui/screens/controllers/ControllerPages.cpp:476` |
-| `utility.audioDevice` | `AUDIO DEVICE` | `utility.audio` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1432` |
-| `utility.outputMap` | `OUTPUT CHANNEL MAP` | `utility.audio` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1433` |
-| `utility.library` | `LIBRARY LOCATIONS` | `utility.system` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1434` |
-| `utility.keyboardMap` | `KEYBOARD MAP` | `utility.system` | `Full` | `KeyboardMapPage` | `src/gui/screens/controllers/ControllerPages.cpp:484` |
+| `utility.playback` | `PLAYBACK` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.sync` | `SYNC` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.midi` | `MIDI` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.pads` | `PADS` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.audio` | `AUDIO` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.display` | `DISPLAY` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.system` | `SYSTEM` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.info` | `INFO` *(2 entries)* | `utility` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1529,1539` |
+| `utility.channelMapIn` | `CHANNEL MAPPING (MIDI IN)` | `utility.midi` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1540` |
+| `utility.channelMapOut` | `CHANNEL MAPPING (MIDI OUT)` | `utility.midi` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1541` |
+| `utility.midiPorts` | `MIDI PORTS` | `utility.midi` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1542` |
+| `utility.controllers` | `CONTROLLERS` | `utility.midi` | `Full` | `ControllersPage` | `src/gui/screens/controllers/ControllerPages.cpp:477` |
+| `utility.audioDevice` | `AUDIO DEVICE` | `utility.audio` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1543` |
+| `utility.outputMap` | `OUTPUT CHANNEL MAP` | `utility.audio` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1544` |
+| `utility.library` | `LIBRARY LOCATIONS` | `utility.system` | `Full` | `SettingsList` | `src/gui/screens/utility/SettingsList.cpp:1545` |
+| `utility.keyboardMap` | `KEYBOARD MAP` | `utility.system` | `Full` | `KeyboardMapPage` | `src/gui/screens/controllers/ControllerPages.cpp:485` |
 | `utility.touchCalibration` | `TOUCH PANEL CALIBRATION` | `utility.display` | `Full` | `TouchCalibration` | `src/gui/screens/touchcal/TouchCalibrationScreen.cpp:108` |
-| `utility.touchStrip.user1` | `TOUCH STRIP SETTING (USER1)` | `utility.pads` | `RailContent` | `TouchStripSetting` | `src/gui/screens/touchstrip/TouchStripScreen.cpp:296` |
-| `utility.touchStrip.user2` | `TOUCH STRIP SETTING (USER2)` | `utility.pads` | `RailContent` | `TouchStripSetting` | `src/gui/screens/touchstrip/TouchStripScreen.cpp:304` |
+| `utility.touchStrip.user1` | `TOUCH STRIP SETTING (USER1)` | `utility.pads` | `RailContent` | `TouchStripSetting` | `src/gui/screens/touchstrip/TouchStripScreen.cpp:307` |
+| `utility.touchStrip.user2` | `TOUCH STRIP SETTING (USER2)` | `utility.pads` | `RailContent` | `TouchStripSetting` | `src/gui/screens/touchstrip/TouchStripScreen.cpp:315` |
 
-*(Plus `utility` hub root `SettingsHub` registered at `SettingsList.cpp:1419`, `parent: "home"`.)*
+*(Plus `utility` hub root `SettingsHub` registered at `SettingsList.cpp:1529`, `parent: "home"`, `modal: true`.)*
+
+### 2.4 `PR-D2` (`#49`) Screen & Modal Architecture Overhaul
+
+- **`SceneView` (`home`, Asymmetric Dual `4×4`):** Splits body into `RACKS` (`~44%`) and `TRACKS` (`~56%`) with zero blue `PAD FOCUS` banner, zero `"HOLD PAD"` hint, zero central `EDIT` rail, and zero bottom `1×16` strip (edit tools `COPY/PASTE/DUP/DEL/UNDO/REDO` appear in the transient `SHIFT` overlay). Active matrix carries a `2 lpx` rigid accent frame; inactive matrix dims via `theme::faded()`.
+- **`MixerScreen` (`mixer`, `FolderTabs` + Over-VU Faders):** Container `FolderTabs` `[RACKS | TRACKS]` + `[FX MODE | AFS | BUS FX]`; zero `Left Rail` and zero touch `MUTE`/`SOLO` buttons (passive `M`/`S` badges). `16` channel strips (`68 lpx` pitch) + `12 lpx` divider + `3` widened (`48 lpx`) bus returns (`SND A`, `SND B`, `MST`) feature **`markerOver = true` direct-over-VU draggable faders**, `Peak dB` hold (`UiFeed::rackPeakHold`/`trackPeakHold`), frame-only `2 lpx` accent selection, and pure square bus footers (`SND A` / `SND B` / `MST`, zero FX chips).
+- **New `DeviceMatrixScreen` (`device.matrix` `BUSES`) & `DeviceView` (`device.fx`):**
+  - `BUSES` unifies project FX and outputs under `4` container `FolderTabs`: `[TRACKS]` (`16×6` vertical touch scroll, zero `T1-8`/`T9-16`), `[RACKS 1-16]` (`16×4` zero-scroll matrix), `[GLOBAL BUSES]` (`SEND A`, `SEND B`, `MASTER`, `Prophet-6 AFS` card), and `[OUTPUTS]` (`O1` 1-tap routing matrix `[MST][3-4]..[M8]` + `THRU BYP`), with zero dev/debug subtitles and deterministic `EffectsPart::useDeviceTarget()` round-trips with `fx.select` and `device.fx`.
+  - `DeviceView` (`device.fx`) removes the `6` redundant circular knobs above `KnobStrip`, adds `[TRK | RCK | SND A | SND B | MST]` `FolderTabs`, and expands `deviceVisualZone` (`296–320 lpx`).
+- **Calm 3-Band `TrackMenu` (`track.menu`):** Band 1 identity (`[01] Track Name`, pencil rename icon, `Rxx·Pyy`, source actions); Band 2 connected Pioneer Signal Flow (`PLAYBACK + AMP ENV + LFO -> DEVICE CHAIN 2×3` for Sample; `MIDI NOTE + CC1 + CC2 + LFO` for MIDI/AS-1; `PLUGIN INSTRUMENT` for CLAP); Band 3 balanced 2-block footer (`SEQUENCE · Pxx` `4+4+4+4` `16`-LED strip + passive `BAR x/y`, compact `MOTION` `REC`/`N PARAMS`/`[EDIT ›]`).
+- **Restored `Playback` (`track.playback`), Physical `Bar1..Bar4` & `SEQUENCE FOLLOW: OFF`:** `Playback` restores the inline `[TRIM | NORM | FADE IN | FADE OUT | REV]` stock edit bar (`playback.sampleEdit`) alongside `Left Rail 160`, right `ZoomGauge`, and compact `44 lpx` `OverviewStrip`. Physical `Bar1..Bar4` route contextually across `track.sequence`, `track.motion`, `track.menu`, and `home` (zero touch `BAR1..4` buttons); `playback.sequenceFollow` defaults to `OFF` in `UTILITY → PLAYBACK`.
+- **Two-Layer `RenderAudio` (`project.renderAudio`):** `MASTER MIX` + `4×4` `16`-stem grid under container `FolderTabs` `[RACKS | TRACKS]` (`R01..R16` vs `T01..T16` of focused Rack).
+- **`UTILITY` `2`-Pane Plug-and-Play Modal & `DEVELOPER MODE: OFF`:** Left category rail + right settings list (`UID-913` passthrough, collapsed `KnobStrip`). `AUDIO` exposes `4` Plug-and-Play hardware controls (`AUDIO INTERFACE`, `BUFFER SIZE`, `ANALOG LIMITER`, `STRETCH ENGINE`) while `system.developerMode` defaults to **`OFF`** (hiding desktop/dev sub-pages `audioDevice`, `outputMap`, `keyboardMap`). `utility.touchCalibration` remains Full Screen.
+- **Floating `1:1` Hardware-Encoder Modals & `5` Lazy Legacy Screens:** Parameter modals (`track.ampEnvelope`, `track.lfo`, `track.playback.setScale`, `track.setScaleMidi`, `track.browse`, `track.cc1`, `track.cc2`, `bpmQuantize`) bind `Knob 1..6` `1:1`, show their real title in the `20 lpx` owner bar (`Shell::resolveStrip()`, `Shell.cpp:329-353`), and honor `SHIFT = Fine Tune`; parameterless modals (`project*`, `utility*`) collapse `KnobStrip` with `UID-913` passthrough. `bpmQuantize` promotes `QUANTIZE`; Rename `Dialog` adds `8` quick-chips (`KICK`..`FX`). The `5` legacy screens (`trackSetting`, `sceneManager`, `track.fx1`, `track.fx2`, `mixer.busFx`) instantiate lazily in `Shell::enterScreen()` and destroy on exit (`body_.reset()` in `Shell.cpp:201`, `0%` CPU / `0` Bytes RAM while closed).
 
 ---
 
-## 3. Complete Registered Popup Inventory (`35` Popups in `src/gui/`)
+## 3. Complete Registered Popup Inventory (`42` Popups in `src/gui/`)
 
 | # | Popup ID | Title | Source File |
 | :---: | :--- | :--- | :--- |
-| 1 | `bpmQuantize` | `BPM/QUANTIZE` (`BpmQuantizePanel`) | `src/gui/screens/bpmquantize/BpmQuantizeScreen.cpp:351` |
-| 2 | `fx.select` | `SELECT FX` | `src/gui/popups/FxSelect.cpp:179` |
-| 3 | `fx.pluginSelect` | `SELECT EFFECT PLUGIN` | `src/gui/popups/FxSelect.cpp:181` |
-| 4 | `plugin.presets` | `PRESETS` (`PresetBrowser`) | `src/gui/screens/plugin/PluginPresets.cpp:19` |
-| 5 | `track.type` | `TRACK TYPE` | `src/gui/popups/TrackPopups.cpp:248` |
-| 6 | `track.midiChannel` | `SELECT CH` | `src/gui/popups/TrackPopups.cpp:249` |
-| 7 | `midi.bankSelect` | `BANK SELECT` | `src/gui/popups/TrackPopups.cpp:250` |
-| 8 | `midi.progChange` | `PROG CHANGE` | `src/gui/popups/TrackPopups.cpp:251` |
-| 9 | `as1.bankSelect` | `BANK SELECT` | `src/gui/popups/TrackPopups.cpp:252` |
-| 10 | `as1.progChange` | `PROG CHANGE` | `src/gui/popups/TrackPopups.cpp:253` |
-| 11 | `plugin.select` | `SELECT PLUGIN` | `src/gui/popups/TrackPopups.cpp:254` |
-| 12 | `track.source` | `THRU SOURCE` | `src/gui/popups/SourcePopup.cpp:507` |
-| 13 | `sampling.source` | `SAMPLING SOURCE` | `src/gui/popups/SourcePopup.cpp:508` |
-| 14 | `scale.type` | `SCALE` | `src/gui/popups/TrackScreenPopups.cpp:374` |
-| 15 | `midi.scale.type` | `SCALE` | `src/gui/popups/TrackScreenPopups.cpp:375` |
-| 16 | `lfo.shape` | `SHAPE` | `src/gui/popups/TrackScreenPopups.cpp:376` |
-| 17 | `env.setting` | `SETTING` | `src/gui/popups/TrackScreenPopups.cpp:377` |
-| 18 | `lfo.setting` | `SETTING` | `src/gui/popups/TrackScreenPopups.cpp:378` |
-| 19 | `slice.grid` | `GRID SLICE` | `src/gui/popups/TrackScreenPopups.cpp:379` |
-| 20 | `lfo.destination` | `DESTINATION` | `src/gui/popups/TrackScreenPopups.cpp:380` |
-| 21 | `motion.addParameter` | `ADD PARAMETER` | `src/gui/popups/TrackScreenPopups.cpp:381` |
-| 22 | `browse.filterType` | `FILTER TYPE` | `src/gui/popups/TrackScreenPopups.cpp:382` |
-| 23 | `browse.setting` | `SETTING` | `src/gui/popups/TrackScreenPopups.cpp:383` |
-| 24 | `sampling.discard` | `Unsaved recording` | `src/gui/popups/TrackScreenPopups.cpp:384` |
-| 25 | `sampling.editList` | `EDIT` | `src/gui/popups/TrackScreenPopups.cpp:385` |
-| 26 | `sampling.saveSelection` | `SAVE SELECTION` | `src/gui/popups/TrackScreenPopups.cpp:386` |
-| 27 | `utility.channelMapReset.in` | `CHANNEL MAPPING RESET` | `src/gui/popups/UtilityPopups.cpp:193` |
-| 28 | `utility.channelMapReset.out` | `CHANNEL MAPPING RESET` | `src/gui/popups/UtilityPopups.cpp:195` |
-| 29 | `utility.library.add` | `ADD LOCATION` | `src/gui/popups/UtilityPopups.cpp:197` |
-| 30 | `utility.library.remove` | `LIBRARY LOCATIONS` | `src/gui/popups/UtilityPopups.cpp:199` |
-| 31 | `utility.touchStrip.select` | `SELECT PARAMETER` | `src/gui/popups/UtilityPopups.cpp:201` |
-| 32 | `utility.touchStrip.delete` | `DELETE` | `src/gui/popups/UtilityPopups.cpp:203` |
-| 33 | `utility.controllers.profile` | `PROFILE` | `src/gui/popups/UtilityPopups.cpp:205` |
-| 34 | `utility.controllers.learnControl` | `LOGICAL CONTROL` | `src/gui/popups/UtilityPopups.cpp:207` |
-| 35 | `utility.touchStrip.pitchRange` | `TOUCH STRIP SETTING (PITCH RANGE)` | `src/gui/popups/PitchRange.cpp:80` |
+| 1 | `as1.bankSelect` | `BANK SELECT` | `src/gui/popups/TrackPopups.cpp:260` |
+| 2 | `as1.progChange` | `PROG CHANGE` | `src/gui/popups/TrackPopups.cpp:261` |
+| 3 | `bpmQuantize` | `BPM/QUANTIZE` (`BpmQuantizePanel`) | `src/gui/screens/bpmquantize/BpmQuantizeScreen.cpp:423` |
+| 4 | `browse.filterType` | `FILTER TYPE` | `src/gui/popups/TrackScreenPopups.cpp:433` |
+| 5 | `browse.setting` | `SETTING` | `src/gui/popups/TrackScreenPopups.cpp:434` |
+| 6 | `confirm.deleteScene` | `DELETE SCENE` | `src/gui/popups/CopyTargetPopup.cpp:696` |
+| 7 | `confirm.deleteTrack` | `DELETE TRACK` | `src/gui/popups/CopyTargetPopup.cpp:692` |
+| 8 | `env.setting` | `SETTING` | `src/gui/popups/TrackScreenPopups.cpp:428` |
+| 9 | `fx.pluginSelect` | `SELECT EFFECT PLUGIN` | `src/gui/popups/FxSelect.cpp:292` |
+| 10 | `fx.select` | `SELECT FX` | `src/gui/popups/FxSelect.cpp:291` |
+| 11 | `lfo.destination` | `DESTINATION` | `src/gui/popups/TrackScreenPopups.cpp:431` |
+| 12 | `lfo.setting` | `SETTING` | `src/gui/popups/TrackScreenPopups.cpp:429` |
+| 13 | `lfo.shape` | `SHAPE` | `src/gui/popups/TrackScreenPopups.cpp:427` |
+| 14 | `midi.bankSelect` | `BANK SELECT` | `src/gui/popups/TrackPopups.cpp:258` |
+| 15 | `midi.progChange` | `PROG CHANGE` | `src/gui/popups/TrackPopups.cpp:259` |
+| 16 | `midi.scale.type` | `SCALE` | `src/gui/popups/TrackScreenPopups.cpp:426` |
+| 17 | `motion.addParameter` | `ADD PARAMETER` | `src/gui/popups/TrackScreenPopups.cpp:432` |
+| 18 | `playback.sampleEdit` | `EDIT SAMPLE` | `src/gui/popups/TrackScreenPopups.cpp:438` |
+| 19 | `plugin.presets` | `PRESETS` (`PresetBrowser`) | `src/gui/screens/plugin/PluginPresets.cpp:19` |
+| 20 | `plugin.select` | `SELECT PLUGIN` | `src/gui/popups/TrackPopups.cpp:262` |
+| 21 | `sampling.discard` | `Unsaved recording` | `src/gui/popups/TrackScreenPopups.cpp:435` |
+| 22 | `sampling.editList` | `EDIT` | `src/gui/popups/TrackScreenPopups.cpp:436` |
+| 23 | `sampling.saveSelection` | `SAVE SELECTION` | `src/gui/popups/TrackScreenPopups.cpp:437` |
+| 24 | `sampling.source` | `SAMPLING SOURCE` | `src/gui/popups/SourcePopup.cpp:508` |
+| 25 | `scale.type` | `SCALE` | `src/gui/popups/TrackScreenPopups.cpp:425` |
+| 26 | `scene.copyToScene` | `COPY SCENE TO` | `src/gui/popups/CopyTargetPopup.cpp:688` |
+| 27 | `slice.grid` | `GRID SLICE` | `src/gui/popups/TrackScreenPopups.cpp:430` |
+| 28 | `track.copyToScene` | `COPY TRACK TO SCENES` | `src/gui/popups/CopyTargetPopup.cpp:684` |
+| 29 | `track.copyToTrack` | `COPY TRACK TO` | `src/gui/popups/CopyTargetPopup.cpp:680` |
+| 30 | `track.midiChannel` | `SELECT CH` | `src/gui/popups/TrackPopups.cpp:257` |
+| 31 | `track.source` | `THRU SOURCE` | `src/gui/popups/SourcePopup.cpp:507` |
+| 32 | `track.type` | `TRACK TYPE` | `src/gui/popups/TrackPopups.cpp:256` |
+| 33 | `utility.channelMapReset.in` | `CHANNEL MAPPING RESET` | `src/gui/popups/UtilityPopups.cpp:211` |
+| 34 | `utility.channelMapReset.out` | `CHANNEL MAPPING RESET` | `src/gui/popups/UtilityPopups.cpp:213` |
+| 35 | `utility.confirm.massStorage` | `USB MASS STORAGE MODE` | `src/gui/popups/UtilityPopups.cpp:215` |
+| 36 | `utility.controllers.learnControl` | `LOGICAL CONTROL` | `src/gui/popups/UtilityPopups.cpp:227` |
+| 37 | `utility.controllers.profile` | `PROFILE` | `src/gui/popups/UtilityPopups.cpp:225` |
+| 38 | `utility.library.add` | `ADD LOCATION` | `src/gui/popups/UtilityPopups.cpp:217` |
+| 39 | `utility.library.remove` | `LIBRARY LOCATIONS` | `src/gui/popups/UtilityPopups.cpp:219` |
+| 40 | `utility.touchStrip.delete` | `DELETE` | `src/gui/popups/UtilityPopups.cpp:223` |
+| 41 | `utility.touchStrip.pitchRange` | `TOUCH STRIP SETTING (PITCH RANGE)` | `src/gui/popups/PitchRange.cpp:80` |
+| 42 | `utility.touchStrip.select` | `SELECT PARAMETER` | `src/gui/popups/UtilityPopups.cpp:221` |
 
 ---
 
@@ -158,6 +186,8 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
   - `gui::Message` (`src/gui/widgets/Message.h/.cpp`) accepts an optional `TextMeasure` functor (`wrap()`), dynamically breaking message lines across word boundaries without exceeding popup width (`layout::popupW - kTextX - tokens::space[5]`) and eliminating text truncation across warnings and modal errors.
 - **`SAVE TO USB` Multi-USB Chooser & External Bundle Discovery (`D1.4`):**
   - `ProjectViews.cpp` and `ProjectScreen.cpp` integrate dynamic USB volume enumeration (`usbTargets()`, `chooseUsbTarget()`): discovers removable FAT32 drives, excludes system/boot stick (`BOOTMENU_STICK`) via `base::os::volumeId`, saves into `<stick>/livesp16-projects`, and indexes both active and legacy `freesp16-projects` bundles with external volume badges.
+- **`FolderTabs`, `Meter` (`markerOver = true`) & Rename Quick-Chips (`PR-D2` `D-17` / `D-18`):**
+  - `gui::FolderTabs` (`src/gui/widgets/FolderTabs.h/.cpp`) renders unified container tabs (`3 lpx` top accent cap, seamless active body join). `Meter` supports `markerOver = true` direct-over-VU vertical fader drag with `Peak dB` hold (`[-96.0, +6.0] dB` / `-INF`). Rename `Dialog` adds `8` 1-tap quick-name chips (`KICK`..`FX`) above `SoftwareKeyboard`.
 
 ---
 
@@ -180,3 +210,14 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 | **`WF-13`** | `sampling.live` & `sampling.edit` (`LiveSampler` + `StretcherBank`) | `QREC`, `LiveLength`, `LoopAfterRec`, `StretchMode` (`None`/`WSOLA`/`Grain`/`Pvoc` + `StretchGovernor`), `PFL` monitor isolation. |
 | **`WF-14`** | `track.plugin`, `fx.pluginSelect`, `plugin.presets` (`sp16plugins` SPEC 0.2) | Out-of-process `Scanner`/`ElfCheck`/`Probe`, `DsoRegistry` `.clap` load (`FPSCR.FZ \| DN`), `org.sixteen.screen/1` & `/2`, `PluginTracks` `2 s` ring-out, `PresetFiles` (`Presets/Plugins/` & `Presets/FX/`). |
 | **`WF-15`** | `POWER` (`RX[5] bit 4`) + `EXIT TO BOOTMENU` (`bootmenu 1.3.0`, `D1.6`, `D1.9`) | `RX[62]` ignored; checked save + `BOOTMENU_STANDBY_READY` receipt + `TX[102]` HardMute -> `CodecGroup::stop()` (`RED-09`) -> `Imx6Display::restore()` (zero virtual resize, `RED-02`) -> exit **`rc = 76`** (or `Trap C` `TX[103]` + `FAT32 remount-ro` standalone; failed save on RO stick triggers modal `[CANCEL] / [SWITCH OFF]`). |
+
+### 5.1 `PR-D2` (`#49`) UI Overhaul & `BUSES` Matrix E2E Workflows (`WF-D2-01` .. `WF-D2-18`)
+
+See [`USER-WORKFLOW-MATRIX-PR-D2.md`](../00-inception/USER-WORKFLOW-MATRIX-PR-D2.md) for the complete 5-phase Wire-to-Glass contracts:
+
+| Workflow Range | Surface / Feature Scope | Verified Contract Highlights |
+| :--- | :--- | :--- |
+| **`WF-D2-01` .. `WF-D2-04`** | `ContextBar`, `SceneView`, `Mixer` (`16` + `3` Buses) | `208 lpx` chrome (`4 lpx` grid), non-interactive `[XY FX]` reserved slot, `SceneView` Dual `4×4` (`theme::faded()`, no blue bar / no `"HOLD PAD"`), `Mixer` `FolderTabs` + `markerOver = true` over-VU faders + frame-only `2 lpx` selection + pure square `SND A`/`SND B`/`MST` footers. |
+| **`WF-D2-05` .. `WF-D2-08`** | `device.matrix` (`BUSES`) & `device.fx` (`DeviceView`) | `4`-Tab `FolderTabs` (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), zero dev/debug subtitles, `EffectsPart::useDeviceTarget()` round-trip with `fx.select`, `DeviceView` zero circular knobs (`296–320 lpx` visual zone). |
+| **`WF-D2-09` .. `WF-D2-13`** | `TrackMenu`, `Playback`, `Sequence`/`Motion`, `Render` | Calm 3-band `TrackMenu` (`4+4+4+4` `16`-LED footer), restored `Playback` stock edit bar + `ZoomGauge` + `OverviewStrip 44`, physical `Bar1..Bar4` contextual focus (`SEQUENCE FOLLOW: OFF`), Two-Layer `RenderAudio` `FolderTabs`, `Project` `2`-column floating modals. |
+| **`WF-D2-14` .. `WF-D2-18`** | `1:1` Modals, `UID-913`, `UTILITY`, `5` Lazy Legacy, `ThemeStyle` | `Shell::resolveStrip()` modal owner bar fix, `SHIFT = Fine Tune`, `UID-913` passthrough + `STEP` override, `UTILITY` `2`-Pane Plug-and-Play (`DEVELOPER MODE: OFF`) + Full-Screen `touchCalibration`, `5` lazy legacy screens (`0%` CPU / `0` RAM closed), `TORAIZ PRO STUDIO` dark-only `ThemeStyle` across `53/53` screens (`800×480`, `armel`). |

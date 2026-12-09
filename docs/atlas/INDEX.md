@@ -5,9 +5,9 @@ version: "0.0.1"
 app_id: "org.livesp16.app"
 upstream_base: "freesp16/freesp16 @ 399e516 (selective sync, excl. ea2a485)"
 license: "AGPL-3.0-only"
-git_commit: "706d0bef82f1"
+git_commit: "0d32dc060634"
 status: active
-date: "2026-12-08"
+date: "2026-12-09"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -15,7 +15,7 @@ clean_room_policy: "INV-FW-03"
 
 > **Identity ([`CMakeLists.txt`](../../CMakeLists.txt)):** `livesp16` · Display Name: `Live Sixteen` · App ID: `org.livesp16.app` · Version: **`0.0.1`** · License: **`AGPL-3.0-only`** ([`LICENSE`](../../LICENSE) · [`LICENSING.md`](../../LICENSING.md) · [`CHANGELOG.md`](../../CHANGELOG.md))  
 > **Architecture & Upstream Lineage:** Pure **C++20 (`0% JUCE`, `19` `src/` modules)** downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16) `v2`, selectively synced through `0.2.3 @ 399e516` (**excluding `ea2a485`** to retain stock `ChannelStrip` proportions), hardened with **Ola 1.5 (`H-1..H-10`)** and hardware fixes (`8d0d2ad7` + `bootmenu 1.3.0`); legacy JUCE `v1` archived on `archive/v1-juce` / `v1-legacy-8a437bf`, see [`FORK-STRATEGY.md`](../FORK-STRATEGY.md).  
-> **Unified Atlas v2 Alignment:** Target `B` (`livesp16`) of [`ADR-025`](../../../../docs/00-inception/ADR-025-unified-sp16-atlas-v2.md), backed by the AST/corpus index under `dist/livesp16-atlas/index/` (`livesp16-manifest.json`, synchronized `706d0bef82f1` via `build-livesp16-corpus.py`, status **`FRESH`**) and compatible with [`sp16-hal`](../../../sp16-hal/README.md) ([`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md)).  
+> **Unified Atlas v2 Alignment:** Target `B` (`livesp16`) of [`ADR-025`](../../../../docs/00-inception/ADR-025-unified-sp16-atlas-v2.md), backed by the AST/corpus index under `dist/livesp16-atlas/index/` (`livesp16-manifest.json`, synchronized `0d32dc060634` via `build-livesp16-corpus.py`, status **`FRESH`**) and compatible with [`sp16-hal`](../../../sp16-hal/README.md) ([`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md)).  
 > **Target Silicon:** Pioneer DJ TORAIZ SP-16 — NXP `i.MX6Quad` (`MCIMX6Q5EYM10AD`, `4× ARM Cortex-A9`, `VFPv3-D32 + NEON` with `FPSCR.FZ | DN`, `armel softfp <= GLIBC_2.13`, `Linux 3.0.101`, `1 GiB` DDR3, `0` swap), Vivante `GC2000` `-fb` (`800×480 RGB565`, `SZ_16M` VRAM, `/dev/backlight` `156:0`), Triple-SSI ALSA (`AK4458VN` + `AK4452` + `AK5386VT` + Prophet-6 DSF `returnGain = 2.1672f`, `DAC7811` LUT + `50 ms` slew).
 
 ---
@@ -27,7 +27,7 @@ clean_room_policy: "INV-FW-03"
 | **00** | **[Master Entrypoint](./INDEX.md)** | Identity (`0.0.1`), `0% JUCE` C++20 `19`-module topology (`+ src/presets/`), corpus baseline & Wave 1B status, and navigation. | [`livesp16-atlas-index.json`](./livesp16-atlas-index.json) |
 | **01** | **[Module DAG & RT Runtime](./01-module-dag-and-runtime.md)** | `19`-module DAG (`tools/lint/check-deps.py`), RT-lint rules (`tools/lint/rt-lint.py`), `18` `base::threads::Role` threads & SMP map, `ForkJoin` (`H-7` idle-skip), `EngineBridge` (`SPSC 4096` + `MPSC 256` + `RetireQueue 1024`, `12` `InstallKind`s), `FPSCR.FZ \| DN`, `MidiStage`. | `layers`, `threads` |
 | **02** | **[Audio, DSP & CLAP Hosting](./02-audio-dsp-and-plugins.md)** | `CodecGroup` Triple-SSI ALSA (`MMAP_INTERLEAVED` + `CODECMAP_NEON` + `RED-09`), `AnalogFilterSlot` (`0.5f`/`2.1672f` unity gain, `804`-frame crossfade, `DAC7811` LUT + `50 ms` slew, minimal-indispensable-delay), `Engine` 14-step block, `dsp/`, `fx/`, external **CLAP** (`sp16plugins` SPEC 0.2, `org.sixteen.screen/1` & `/2`) + `src/presets/`. | `audio`, `plugins`, `zyn_catalog` |
-| **03** | **[UI Screens, Rendering & Workflows](./03-ui-screens-and-workflows.md)** | **`59` screen records (`51` unique IDs)** including `track.plugin` & `device.fx`, **`42` registered popups**, **`94` params**, `GlesRenderer` (`3`-slot VBO ring `<= 768 KiB`) / `SoftRasterizer` / `OffscreenRenderer`, `SoftwareKeyboard`, `StatusRow` (`OFF / DSP / CPU / BOTH`), `PresetBrowser`, and `WF-01..WF-15`. | `screens`, `popups`, `workflows` |
+| **03** | **[UI Screens, Rendering & Workflows](./03-ui-screens-and-workflows.md)** | **`60` screen records (`52` unique IDs + `utility` hub = `53` UI screens)** including `device.matrix` (`BUSES`) & `device.fx`, **`42` registered popups**, **`94` params**, `PR-D2` Pioneer Rigid Design System (`TORAIZ PRO STUDIO`, `ThemeStyle`, `4 lpx` grid, `FolderTabs`), `GlesRenderer` (`3`-slot VBO ring `<= 768 KiB`), `StatusRow` (`OFF / DSP / CPU / BOTH`), and `WF-01..WF-15` + `WF-D2-01..WF-D2-18`. | `screens`, `popups`, `workflows` |
 | **04** | **[HAL, Storage, Network & Formats](./04-hal-storage-network-and-formats.md)** | Hardware survival invariants (`H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL` `/dev/backlight` `156:0`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-01/02/08/09`), `H-1..H-10` hardening, `.sixteen` CBOR (`AtomicWriter` `Mode::Fat` + `EROFS`), `PresetFiles`, `.prj`/`.wav.dat`, `USB MASS STORAGE MODE`, `ProDjLinkListener`, `bootmenu 1.3.0` (`rc=76`), CI `H-4`. | `invariants`, `formats`, `network` |
 
 ### Linked Governance & Hardware Documents
@@ -44,7 +44,7 @@ clean_room_policy: "INV-FW-03"
 flowchart TB
     BM["bootmenu 1.3.0 (autoexec.bin, FAT32 USB)\nRAM Copy + /root/data Redirect + rc=76 Standby"] -->|"exec armel softfp"| APP["app\nBootstrap · Loop · EngineHost · GuiHost · MidiHost · PluginHost · StandbyHandoff"]
 
-    APP --> GUI["gui (1280x768 -> 800x480)\n59 Screen Records (51 IDs) · 42 Popups · StatusRow (OFF/DSP/CPU/BOTH)\nGlesRenderer (VBO3) / SoftRasterizer / OffscreenRenderer"]
+    APP --> GUI["gui (1280x768 -> 800x480)\n60 Screen Records (52 IDs + utility) · 42 Popups · FolderTabs · TORAIZ PRO STUDIO\nGlesRenderer (VBO3) / SoftRasterizer / OffscreenRenderer"]
     APP --> SURF["surface\nInputRouter · PadModes · StepKeys · LampRules"]
     APP --> DOM["domain\nPerformer · EngineSync · PadTriggers · Recorder · FxPresets · PowerPolicy"]
     APP --> PLAT["platform/* (imx6 / linux / headless / shared)\nCodecGroup · Imx6Display (/dev/backlight 156:0) · PanelLink · CdcStrip · AnalogLoop · UsbGadget"]
@@ -71,15 +71,15 @@ flowchart TB
 
 ## 3. Verified Corpus & Quality Gate Snapshot (`livesp16-manifest.json` Baseline)
 
-Every AST metric below is synchronized with `dist/livesp16-atlas/index/livesp16-manifest.json` (`schemaVersion: "2.0.0"`, `two-layer` HEAD `gitCommit: "706d0bef82f1"` after PR #48, `ATLAS-SYNC` status **`FRESH`**):
+Every AST metric below is synchronized with `dist/livesp16-atlas/index/livesp16-manifest.json` (`schemaVersion: "2.0.0"`, `two-layer` HEAD `gitCommit: "0d32dc060634"` after PR #49 `PR-D2`, `ATLAS-SYNC` status **`FRESH`**):
 
 | Metric / Verification Gate | Authoritative Source | Status / Value |
 | :--- | :--- | :--- |
 | **Project Version & License** | [`CMakeLists.txt`](../../CMakeLists.txt) | `livesp16` **`0.0.1`**, `AGPL-3.0-only`, C++20, **`0% JUCE`** (`H-10`) |
 | **Module DAG Architecture** | [`tools/lint/check-deps.py`](../../tools/lint/check-deps.py) | **`19`** `src/` modules (`18` baseline + `src/presets/`), `0` violations |
-| **Indexed Source & Test Files** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`706d0bef82f1`) | **`1,027`** src (`467 .cpp` + `560 .h`) · **`377`** test files · **`282,976`** LOC |
-| **Indexed Symbols & Graph** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`706d0bef82f1`) | **`10,107`** functions · **`1,755`** classes/structs/enums · **`12,840`** callgraph edges · **`379`** hwXrefs |
-| **UI Screens, Popups & Params** | `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` | **`59`** screen records (**`51`** unique IDs) · **`42`** popups · **`94`** catalogued params |
+| **Indexed Source & Test Files** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`0d32dc060634`) | **`1,030`** src (`469 .cpp` + `561 .h`) · **`387`** test files · **`288,960`** LOC |
+| **Indexed Symbols & Graph** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`0d32dc060634`) | **`10,270`** functions · **`1,769`** classes/structs/enums · **`13,209`** callgraph edges · **`379`** hwXrefs |
+| **UI Screens, Popups & Params** | `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` | **`60`** screen records (**`52`** unique IDs + `utility` hub) · **`42`** popups · **`94`** catalogued params |
 | **Plugin Architecture** | `src/plugin/`, `src/presets/`, [`sp16plugins-compliance.md`](../sp16plugins-compliance.md) | External **CLAP** host (**`sp16plugins` SPEC 0.2**, `org.sixteen.screen/1` & `/2`, `PresetFiles`); `zynCatalog` = `0` |
 | **Network Sync Status** | [`ProDjLink.h`](../../src/sync/ProDjLink.h) & [`MidiHost.h`](../../src/app/MidiHost.h) | Passive **Pro DJ Link** (`UDP 50000-50002`); **Ableton Link = `future_roadmap`** |
 | **HAL Migration Path** | [`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md) | `src/platform/imx6/` currently implements direct syscalls; migration to [`sp16-hal`](../../../sp16-hal/README.md) (`libsp16_hal.a`) is a planned optional follow-up |
