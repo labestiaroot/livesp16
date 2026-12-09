@@ -11,7 +11,6 @@ namespace gui
 namespace
 {
 namespace tk = ::gui::tokens;
-constexpr float kX = 224, kW = 1040;
 
 float textW(const UiContext& ctx, TextStyleId s, std::string_view t)
 {
