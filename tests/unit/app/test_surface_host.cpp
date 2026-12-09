@@ -864,7 +864,7 @@ TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transp
     bus.setApplyHook([&engine](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
     {
         auto proj = model::newProject();
-        proj->settings.tempo = 240.0f;
+        proj->settings.tempo = 240.0;
         proj->scenes[0].patterns[0].length = 32; // 2 bars (steps 1..32)
         bus.replaceProject(std::move(proj));
     }
