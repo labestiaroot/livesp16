@@ -165,7 +165,7 @@ TEST_CASE("BPM/QUANTIZE external clock nudge: ◀ / ▶ / RESET unlocked under s
           "[gui][popup][sync]")
 {
     const auto& pal = gui::tokens::dark;
-    constexpr gui::RectF kNudgeRow {472, 372, 568, 96};
+    constexpr gui::RectF kNudgeRow {472, 328, 568, 88};
 
     // 1. Internal idle (syncBadge empty, nudgeOffsetMs == 0): RESET is disabled and ignores taps.
     {
@@ -175,7 +175,7 @@ TEST_CASE("BPM/QUANTIZE external clock nudge: ◀ / ▶ / RESET unlocked under s
         CHECK(fx.textColourIn("RESET", kNudgeRow) == pal.text3);
         CHECK(fx.textColourIn("\xE2\x97\x80", kNudgeRow) == pal.text1);
         CHECK(fx.textColourIn("\xE2\x96\xB6", kNudgeRow) == pal.text1);
-        fx.tap(756, 420); // kReset center
+        fx.tap(756, 372); // kReset center
         CHECK(fx.count("transport.nudgeReset") == 0);
     }
 
@@ -198,8 +198,8 @@ TEST_CASE("BPM/QUANTIZE external clock nudge: ◀ / ▶ / RESET unlocked under s
         fx.send({Kind::Release, Control::ExtNudgeUp, 0});
 
         // Touching kSlower (◀) and kFaster (▶) also dispatches transport.nudge.
-        fx.tap(564, 420);
-        fx.tap(948, 420);
+        fx.tap(564, 372);
+        fx.tap(948, 372);
 
         std::vector<int> nudgeDirs;
         for (const auto& cmd : fx.cmds)
@@ -208,7 +208,7 @@ TEST_CASE("BPM/QUANTIZE external clock nudge: ◀ / ▶ / RESET unlocked under s
         CHECK(nudgeDirs == std::vector<int> {-1, 0, 1, 0, -1, 0, 1, 0});
 
         // Tapping RESET dispatches transport.nudgeReset.
-        fx.tap(756, 420);
+        fx.tap(756, 372);
         CHECK(fx.count("transport.nudgeReset") == 1);
 
         // Non-zero nudgeOffsetMs renders signed millisecond line2 on RESET button.

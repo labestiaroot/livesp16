@@ -542,3 +542,37 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
                       model::EffectType::Off);
     }
 }
+
+TEST_CASE("SPEC-D2-16 & SPEC-D2-17: CBOR omitted/unknown tags decode safely without corrupting project settings or disk",
+          "[services][prd2][spec-d2-16][spec-d2-17]")
+{
+    ScopedScratch scratch("prd2-cbor-boundary");
+    const auto bundle = scratch.dir / "Boundary.sixteen";
+    auto proj = model::newProject();
+    proj->settings.patternScope = model::PatternScope::Scene;
+    proj->settings.patternQuantize = model::QuantizeUnit::Bar;
+    REQUIRE(saveBundle(*proj, bundle).ok());
+
+    const auto snapBefore = captureSnapshot(bundle);
+    const auto opened = openBundle(bundle);
+    REQUIRE(opened.ok());
+    CHECK(opened.value().project->settings.patternScope == model::PatternScope::Scene);
+    CHECK(opened.value().project->settings.patternQuantize == model::QuantizeUnit::Bar);
+    CHECK(countTempResiduals(scratch.dir) == 0);
+
+    // Unknown future CBOR tags inside project.cbor are ignored cleanly (forward compat, zero crash).
+    cbor::Value settings(cbor::Map {});
+    settings.set(9, 124.0);   // tempo
+    settings.set(999, true);  // unknown future field
+    cbor::Value root(cbor::Map {});
+    root.set(1, std::move(settings));
+    DecodeReport rep;
+    auto decoded = model::newProject();
+    services::store::fromCbor(root, *decoded, rep, "boundary");
+    CHECK(decoded->settings.tempo == Catch::Approx(124.0));
+    CHECK(rep.unknownFields >= 1);
+
+    // Verify original bundle on disk remains byte-for-byte & CRC-32C intact with 0 .tmp residuals.
+    CHECK(captureSnapshot(bundle) == snapBefore);
+    CHECK(countTempResiduals(scratch.dir) == 0);
+}

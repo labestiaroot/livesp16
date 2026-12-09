@@ -1450,3 +1450,44 @@ TEST_CASE("WF-MR-07: physical SP-16 panel combos (SHIFT+REC Undo, SHIFT+StripMod
     REQUIRE(! r.shell.opened.empty());
     CHECK(r.shell.opened.back() == Destination::LiveSampling);
 }
+
+TEST_CASE("SPEC-D2-13: Physical Bar1..Bar4 route contextually across SceneView/TrackView/Sequence and clamp to pattern bars",
+          "[surface][prd2][spec-d2-13]")
+{
+    Rig r;
+    // Set pattern length to 64 steps (4 bars).
+    REQUIRE(r.perf.setPatternLength(0, 0, 64));
+
+    // 1. In SceneView (inScene == true): Bar3 updates shownBar to 2 (0-based bar 3) AND forwards Bar3 to shell.
+    r.shell.inScene = true;
+    r.shell.forwarded.clear();
+    r.tap(Control::Bar3);
+    CHECK(r.shell.bar == 2);
+    CHECK(r.shell.forwardedControl(Control::Bar3));
+
+    // 2. In TrackView (inTrack == true): Bar2 updates shownBar to 1 AND forwards Bar2 to shell.
+    r.shell.inScene = false;
+    r.shell.inTrack = true;
+    r.shell.forwarded.clear();
+    r.tap(Control::Bar2);
+    CHECK(r.shell.bar == 1);
+    CHECK(r.shell.forwardedControl(Control::Bar2));
+
+    // 3. When kCaptureBars is set (e.g. Sequence screen captures bars directly): Bar4 forwards directly to shell.
+    r.shell.inTrack = false;
+    r.shell.capture = surface::kCaptureBars;
+    r.shell.forwarded.clear();
+    r.tap(Control::Bar4);
+    CHECK(r.shell.forwardedControl(Control::Bar4));
+
+    // 4. 2-bar pattern (32 steps): pressing Bar4 without kCaptureBars clamps shownBar to Bar2 (= 1) and does not advance past maxBars.
+    r.shell.capture = 0;
+    r.shell.inScene = true;
+    REQUIRE(r.perf.setPatternLength(0, 0, 32));
+    r.shell.forwarded.clear();
+    r.tap(Control::Bar4);
+    CHECK(r.shell.bar == 1);
+    r.tap(Control::Bar1);
+    CHECK(r.shell.bar == 0);
+    CHECK(r.shell.forwardedControl(Control::Bar1));
+}

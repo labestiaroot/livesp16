@@ -71,6 +71,8 @@ snapshot::Diff popupPanelDiff(std::string_view id, const Prepare& prepare = {})
                 d.y1 = std::max(d.y1, y);
             }
         }
+    if (! d.same())
+        snapshot::writeDl(mine, std::string(APP_ARTIFACT_DIR) + "/popup-" + std::string(id) + "-v2.dl");
     return d;
 }
 
@@ -211,11 +213,11 @@ TEST_CASE("snapshot.popup bpmQuantize: renders SCENE LAUNCH row on 4 lpx grid an
     REQUIRE(img800.px.size() == 800u * 480u);
     CHECK(snapshot::compare(img800, snapshot::render(dl, 800, 480), "bpmq-800").same());
 
-    // Tap each of the 5 SCENE LAUNCH segments (kSceneLaunch = {320, 616, 840, 44}).
+    // Tap each of the 5 SCENE LAUNCH segments (PR-D2 kSceneLaunch = {320, 584, 840, 52}).
     for (int seg = 0; seg < 5; ++seg)
     {
         const float cx = 320.0f + (840.0f / 5.0f) * (static_cast<float>(seg) + 0.5f);
-        const float cy = 616.0f + 22.0f;
+        const float cy = 584.0f + 26.0f;
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;

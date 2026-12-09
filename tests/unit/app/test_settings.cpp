@@ -130,3 +130,101 @@ TEST_CASE("H-3: LIVESP16_DEV_MODE=0 fail-closed overrides devMode, dev_mode, app
         CHECK(app::devModeEnabled(s));
     }
 }
+
+#include "app/EngineHost.h"
+#include "app/GuiHost.h"
+#include "app/SettingsValues.h"
+#include "edit/CommandBus.h"
+#include "gui/screens/utility/SettingsList.h"
+#include "gui/screens/utility/UtilityView.h"
+
+#include <algorithm>
+#include <filesystem>
+
+TEST_CASE("SPEC-D2-16, SPEC-D2-17 & SPEC-D2-25: SettingsValues persistence, fail-closed developerMode & Utility 2-pane UI",
+          "[app][prd2][spec-d2-16][spec-d2-17][spec-d2-25]")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "prd2-settings";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const auto file = dir / "settings.txt";
+
+    // 1. Fresh SettingsValues defaults both developerMode and sequenceFollow to false (fail-closed).
+    {
+        app::SettingsValues sv(file);
+        REQUIRE_FALSE(sv.developerMode());
+        REQUIRE_FALSE(sv.sequenceFollow());
+
+        sv.setSequenceFollow(true);
+        sv.setDeveloperMode(true);
+        REQUIRE(sv.sequenceFollow());
+        REQUIRE(sv.developerMode());
+        REQUIRE(sv.save());
+    }
+
+    // 2. Reload from disk confirms round-trip persistence for sequenceFollow & developerMode.
+    {
+        app::SettingsValues sv(file);
+        CHECK(sv.sequenceFollow());
+        CHECK(sv.developerMode());
+
+        // Fail-closed lock-off (LIVESP16_DEV_MODE=0) overrides persisted developerMode = true -> false.
+        sv.setDevModeLockedOff(true);
+        CHECK_FALSE(sv.developerMode());
+        sv.setDeveloperMode(true);
+        CHECK_FALSE(sv.developerMode());
+    }
+
+    // 3. Utility 2-pane modal UI checks: AUDIO Plug-and-Play (strictly 4 controls when developerMode == false),
+    //    DISPLAY zero Light option, DEVELOPER MODE: ON reveals dev controls, touchCalibration modal == false.
+    {
+        app::SettingsValues sv;
+        gui::screens::utility::UtilityView view;
+        view.backlight = view.standby = view.touchCalibration = true;
+        view.filter = "ANALOG (filter loop)";
+
+        const auto audioPlugAndPlay = gui::screens::utility::rowLabels("utility.audio", sv, &view);
+        REQUIRE(audioPlugAndPlay ==
+                std::vector<std::string> {"BUFFER SIZE", "AUDIO INTERFACE", "ANALOG LIMITER", "STRETCH ENGINE"});
+
+        const auto sysOff = gui::screens::utility::rowLabels("utility.system", sv, &view);
+        CHECK(std::find(sysOff.begin(), sysOff.end(), "DEVELOPER MODE") != sysOff.end());
+        CHECK(std::find(sysOff.begin(), sysOff.end(), "KEYBOARD MAP") == sysOff.end());
+
+        // Flip DEVELOPER MODE -> ON: reveals dev/desktop rows in AUDIO & SYSTEM.
+        sv.setDeveloperMode(true);
+        const auto audioDev = gui::screens::utility::rowLabels("utility.audio", sv, &view);
+        CHECK(audioDev.size() > 4u);
+        CHECK(std::find(audioDev.begin(), audioDev.end(), "PARITY MODE") != audioDev.end());
+        const auto sysOn = gui::screens::utility::rowLabels("utility.system", sv, &view);
+        CHECK(std::find(sysOn.begin(), sysOn.end(), "KEYBOARD MAP") != sysOn.end());
+
+        // ui.theme has zero "LIGHT" option (single TORAIZ PRO STUDIO dark theme).
+        const auto* themeSpec = sv.spec("ui.theme");
+        REQUIRE(themeSpec != nullptr);
+        CHECK(themeSpec->maxValue == themeSpec->minValue);
+        char themeBuf[32];
+        themeSpec->formatValue(0.0f, themeBuf, sizeof themeBuf);
+        CHECK(std::string_view(themeBuf).find("LIGHT") == std::string_view::npos);
+    }
+
+    // 4. Live Shell check: utility is modal == true, utility.touchCalibration is modal == false (full-screen).
+    {
+        app::EngineHost engine(2, 0, 44100.0);
+        edit::CommandBus bus;
+        app::GuiHost gui(bus, &engine, "");
+        gui::DrawList dl;
+        gui.shell().frame(dl, 1000.0);
+        REQUIRE(gui.shell().open("utility"));
+        gui.shell().frame(dl, 1500.0);
+        CHECK(gui.shell().current().modal);
+
+        REQUIRE(gui.shell().open("utility.touchCalibration"));
+        gui.shell().frame(dl, 2000.0);
+        CHECK_FALSE(gui.shell().current().modal);
+    }
+
+    fs::remove_all(dir, ec);
+}

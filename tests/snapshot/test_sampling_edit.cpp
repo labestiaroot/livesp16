@@ -109,16 +109,17 @@ TEST_CASE("sampling.edit: AUTO TRIM, NORMALIZE, Z-CROSS, and TAKE pills render a
     CHECK(fx.drewText("NORMALIZE"));
     CHECK(fx.drewText("AUTO TRIM"));
 
-    // Pill layout (right=1160, y=224): TAKE 1/2 [1072..1160], Z-CROSS [980..1064], NORMALIZE [876..972], AUTO TRIM [772..868].
-    fx.tap(1116, 224);
+    // Pill layout (PR-D2 kEditor right=1212, right=1188, y=184..208 -> cy=196):
+    // TAKE 1/2 [1100..1188], Z-CROSS [1008..1092], NORMALIZE [904..1000], AUTO TRIM [800..896].
+    fx.tap(1144, 196);
     CHECK(fx.hasCmd("sampling.selectTake 1 0 0"));
 
-    fx.tap(1022, 224);
+    fx.tap(1050, 196);
     CHECK(fx.hasCmd("sampling.zeroCross 0 0 0"));
 
-    fx.tap(924, 224);
+    fx.tap(952, 196);
     CHECK(fx.hasCmd("sampling.autoNormalize 0 0 0"));
 
-    fx.tap(820, 224);
+    fx.tap(848, 196);
     CHECK(fx.hasCmd("sampling.autoTrim 0 0 0"));
 }

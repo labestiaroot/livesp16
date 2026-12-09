@@ -1,0 +1,302 @@
+// PR-D2 SPEC-D2-08, SPEC-D2-09 & SPEC-D2-10:
+// MixerScreen exact 1244 lpx geometry (16*68 + 12 + 3*48), FolderTabs [RACKS | TRACKS],
+// direct-over-VU fader drag (markerOver == true) on all 16 channels AND all 3 widened bus strips
+// (SND A, SND B, MST) with [0..127] clamping, frame-only 2 lpx accent selection (identical neutral fill),
+// and numeric Peak dB formatting from rackPeakHold/trackPeakHold with adversarial boundary fuzzing.
+#include "gui/core/Columns.h"
+#include "gui/core/Feeds.h"
+#include "gui/core/Layout.h"
+#include "gui/core/Shell.h"
+#include "gui/core/Touch.h"
+#include "gui/screens/Screens.h"
+#include "gui/screens/utility/SettingsColumns.h"
+#include "gui/theme/Theme.h"
+#include "gui/widgets/ChannelStrip.h"
+#include "gui/widgets/Meter.h"
+#include "params/Params.h"
+
+#include <catch_amalgamated.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace
+{
+namespace L = gui::layout;
+using Kind = hal::ControlEvent::Kind;
+
+class MixerParamSource final : public gui::ParamSource
+{
+public:
+    const gui::ColumnSpec* spec(std::string_view key) const override
+    {
+        if (const auto* c = gui::columns::find(key))
+            return c;
+        if (const auto* s = gui::screens::utility::findSetting(key))
+            return &s->column;
+        return nullptr;
+    }
+    static std::uint16_t normalizeScope(std::string_view key, std::uint16_t scope) noexcept
+    {
+        if (const auto* p = params::find(key))
+            if (p->scope == params::ParamScope::Project)
+                return 0;
+        return scope;
+    }
+    float get(std::string_view key, std::uint16_t scope) const override
+    {
+        const auto sc = normalizeScope(key, scope);
+        if (const auto it = vals_.find({std::string(key), sc}); it != vals_.end())
+            return it->second;
+        if (const auto* p = params::find(key))
+            return static_cast<float>(p->defaultValue);
+        return 0.0f;
+    }
+    void set(std::string_view key, std::uint16_t scope, float v) override
+    {
+        const auto sc = normalizeScope(key, scope);
+        if (const auto* p = params::find(key))
+            vals_[{std::string(key), sc}] = static_cast<float>(p->clamp(static_cast<double>(v)));
+        else
+            vals_[{std::string(key), sc}] = v;
+    }
+
+private:
+    std::map<std::pair<std::string, std::uint16_t>, float> vals_;
+};
+
+struct MixerRig
+{
+    gui::ScreenRegistry screens;
+    gui::BodyRegistry bodies;
+    gui::PopupRegistry popups;
+    MixerParamSource values;
+    std::vector<gui::UiCommand> cmds;
+    std::unique_ptr<gui::Shell> shell;
+    gui::DrawList dl;
+    double now = 5000.0;
+
+    MixerRig()
+    {
+        gui::screens::registerAll(screens, bodies);
+        gui::screens::registerPopups(popups);
+        gui::ShellConfig cfg;
+        cfg.screens = &screens;
+        cfg.bodies = &bodies;
+        cfg.popups = &popups;
+        cfg.values = &values;
+        cfg.commands = [this](const gui::UiCommand& c) {
+            cmds.push_back(c);
+            return true;
+        };
+        shell = std::make_unique<gui::Shell>(std::move(cfg));
+        REQUIRE(shell->open("mixer"));
+        frame();
+    }
+
+    void frame()
+    {
+        now += 500.0;
+        dl.clear();
+        shell->frame(dl, now);
+    }
+
+    void drag(float x, float y0, float y1)
+    {
+        hal::ControlEvent e;
+        e.kind = Kind::Touch;
+        e.control = hal::Control::Screen;
+        auto setPt = [&](float cx, float cy) {
+            e.x = static_cast<std::int16_t>(std::lround(cx / gui::touch::kToCanvas));
+            e.y = static_cast<std::int16_t>(std::lround(cy / gui::touch::kToCanvas));
+        };
+        setPt(x, y0);
+        e.value = gui::touch::kDown;
+        shell->dispatch(e, now);
+        setPt(x, y1);
+        e.value = gui::touch::kDrag;
+        shell->dispatch(e, now);
+        e.value = gui::touch::kUp;
+        shell->dispatch(e, now);
+        frame();
+    }
+
+    void tap(float x, float y) { drag(x, y, y); }
+
+    bool hasText(std::string_view t) const
+    {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == t)
+                return true;
+        return false;
+    }
+};
+} // namespace
+
+TEST_CASE("SPEC-D2-08: MixerScreen exact 1244 lpx width (16*68 + 12 + 3*48) and 4 lpx grid",
+          "[gui][prd2][spec-d2-08]")
+{
+    constexpr float kStripTop = 180.0f;
+    constexpr float kStripH = 468.0f;
+    constexpr float kChannelsWidth = 16.0f * gui::ChannelStrip::kD2Pitch;   // 1088
+    constexpr float kDividerWidth = 12.0f;                                  // 1104..1116
+    constexpr float kBusesWidth = 3.0f * gui::ChannelStrip::kD2BusPitch;    // 144
+    REQUIRE(kChannelsWidth == 1088.0f);
+    REQUIRE(kBusesWidth == 144.0f);
+    REQUIRE(kChannelsWidth + kDividerWidth + kBusesWidth == 1244.0f);
+
+    for (int ch = 1; ch <= 16; ++ch)
+    {
+        const auto r = gui::ChannelStrip::d2Rect(ch, kStripTop, kStripH);
+        CHECK(L::onGrid(r));
+        CHECK(r.w == 64.0f);
+        CHECK(r.right() <= gui::ChannelStrip::kD2DividerX);
+    }
+    for (int b = 0; b < 3; ++b)
+    {
+        const auto br = gui::ChannelStrip::d2BusRect(b, kStripTop, kStripH);
+        CHECK(L::onGrid(br));
+        CHECK(br.w == 44.0f);
+        CHECK(br.x >= gui::ChannelStrip::kD2BusX0);
+        CHECK(br.right() <= 1264.0f);
+    }
+}
+
+TEST_CASE("SPEC-D2-09: Direct-over-VU drag (markerOver) works across all 16 channels and 3 buses with [0..127] clamping",
+          "[gui][prd2][spec-d2-09]")
+{
+    // 1. Meter inverse mapping & Peak dB formatting boundary fuzzing.
+    CHECK(gui::meterDbFromY(-500.0f, 100.0f, 500.0f) == Catch::Approx(gui::kMeterTopDb));
+    CHECK(gui::meterDbFromY(9999.0f, 100.0f, 500.0f) == Catch::Approx(-120.0f));
+    {
+        char buf[16];
+        gui::formatPeakDb(-120.0f, buf, sizeof buf);
+        CHECK(std::string_view(buf) == "-INF");
+        gui::formatPeakDb(std::numeric_limits<float>::quiet_NaN(), buf, sizeof buf);
+        CHECK(std::string_view(buf) == "-INF");
+        gui::formatPeakDb(-std::numeric_limits<float>::infinity(), buf, sizeof buf);
+        CHECK(std::string_view(buf) == "-INF");
+        gui::formatPeakDb(std::numeric_limits<float>::infinity(), buf, sizeof buf);
+        CHECK(std::string_view(buf) == "-INF");
+        gui::formatPeakDb(18.0f, buf, sizeof buf);
+        CHECK(std::string_view(buf) == "+6.0");
+        gui::formatPeakDb(-3.2f, buf, sizeof buf);
+        CHECK(std::string_view(buf) == "-3.2");
+    }
+
+    // 2. MeterModel::markerOver == true draws horizontal fader cap directly across VU bars.
+    {
+        gui::DrawList dl;
+        gui::FocusState focus;
+        gui::UiContext ctx {gui::theme::palette(), {}, 1000.0, focus};
+        gui::MeterModel m;
+        m.markerOver = true;
+        m.faderDb = 0.0f;
+        gui::Meter::drawBusStrip(dl, ctx, gui::ChannelStrip::d2BusRect(0, 180.0f, 468.0f), "SND A", m, false);
+        bool sawCap = false;
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Fill && c.argb == gui::theme::palette().text1 && c.rect.w >= 18.0f &&
+                c.rect.h == 6.0f)
+                sawCap = true;
+        CHECK(sawCap);
+    }
+
+    // 3. MixerScreen real touch drag over channels 1..16 (both RACKS and TRACKS FolderTabs) and 3 buses (SND A/B/MST).
+    MixerRig rig;
+    constexpr float kStripTop = 180.0f, kStripH = 468.0f;
+
+    // RACKS layer: drag Rack 1 & Rack 16 beyond top/bottom bounds -> strictly clamped [0..127].
+    for (int ch : {1, 8, 16})
+    {
+        const auto mr = gui::ChannelStrip::d2MeterRect(gui::ChannelStrip::d2Rect(ch, kStripTop, kStripH));
+        const float cx = mr.x + mr.w * 0.5f;
+        const float mid = mr.y + mr.h * 0.5f;
+        rig.drag(cx, mid, -40.0f);
+        CHECK(rig.shell->state().racks[static_cast<std::size_t>(ch - 1)].volume == 127);
+        rig.drag(cx, mid, 900.0f);
+        CHECK(rig.shell->state().racks[static_cast<std::size_t>(ch - 1)].volume == 0);
+    }
+
+    // Switch to TRACKS FolderTab (tab 1 at {180, 128, 160, 44} -> center 260, 150).
+    rig.tap(260.0f, 150.0f);
+    REQUIRE(rig.shell->state().mixerLayer == 1);
+    for (int ch : {1, 16})
+    {
+        const auto mr = gui::ChannelStrip::d2MeterRect(gui::ChannelStrip::d2Rect(ch, kStripTop, kStripH));
+        const float cx = mr.x + mr.w * 0.5f;
+        const float mid = mr.y + mr.h * 0.5f;
+        rig.drag(cx, mid, -40.0f);
+        CHECK(rig.values.get("track.volume", rig.shell->state().trackScope(ch)) == 127.0f);
+        rig.drag(cx, mid, 900.0f);
+        CHECK(rig.values.get("track.volume", rig.shell->state().trackScope(ch)) == 0.0f);
+    }
+
+    // Drag all 3 widened global bus strips (0=SND A, 1=SND B, 2=MST) directly over their VU bars.
+    const std::array<std::string_view, 3> busKeys = {"project.sendVolume", "project.sendBVolume",
+                                                     "project.masterVolume"};
+    for (int b = 0; b < 3; ++b)
+    {
+        const auto mr = gui::Meter::busStripMeterRect(gui::ChannelStrip::d2BusRect(b, kStripTop, kStripH));
+        const float cx = mr.x + mr.w * 0.5f;
+        const float mid = mr.y + mr.h * 0.5f;
+        rig.drag(cx, mid, -40.0f);
+        CHECK(rig.values.get(busKeys[static_cast<std::size_t>(b)], 0) == 127.0f);
+        rig.drag(cx, mid, 900.0f);
+        CHECK(rig.values.get(busKeys[static_cast<std::size_t>(b)], 0) == 0.0f);
+    }
+}
+
+TEST_CASE("SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identical neutral interior fill + rackPeakHold dB",
+          "[gui][prd2][spec-d2-10]")
+{
+    const auto& pal = gui::theme::palette();
+    gui::FocusState focus;
+    gui::UiContext ctx {pal, {}, 1000.0, focus, gui::theme::defaultStyle()};
+    const gui::RectF r = gui::ChannelStrip::d2Rect(2, 180.0f, 468.0f);
+
+    gui::ChannelStripModel unsel;
+    unsel.track = 2;
+    unsel.selected = false;
+    unsel.peakHoldDb = -4.5f;
+
+    gui::ChannelStripModel sel = unsel;
+    sel.selected = true;
+
+    gui::DrawList dlUnsel, dlSel;
+    gui::ChannelStrip::drawInRect(dlUnsel, ctx, r, unsel);
+    gui::ChannelStrip::drawInRect(dlSel, ctx, r, sel);
+
+    // First background Fill command of both strips MUST be identical neutral surface2 (zero accent background tint).
+    REQUIRE_FALSE(dlUnsel.commands().empty());
+    REQUIRE_FALSE(dlSel.commands().empty());
+    CHECK(dlUnsel.commands()[0].op == gui::DrawCmd::Op::Fill);
+    CHECK(dlSel.commands()[0].op == gui::DrawCmd::Op::Fill);
+    CHECK(dlUnsel.commands()[0].argb == pal.surface2);
+    CHECK(dlSel.commands()[0].argb == pal.surface2);
+
+    // Selected strip has a rigid 2 lpx accent outer Stroke on rect `r`; unselected strip does NOT.
+    auto has2pxAccentFrame = [&](const gui::DrawList& dl) {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Stroke && c.argb == pal.accent && c.strokeWidth == 2.0f &&
+                c.rect.x == r.x && c.rect.y == r.y && c.rect.w == r.w && c.rect.h == r.h)
+                return true;
+        return false;
+    };
+    CHECK(has2pxAccentFrame(dlSel));
+    CHECK_FALSE(has2pxAccentFrame(dlUnsel));
+
+    // Live rackPeak flows into EngineFeeds rackPeakHoldDb() and MixerScreen numeric Peak dB display.
+    MixerRig rig;
+    gui::MeterSnapshot snap {};
+    snap.rackPeak[0] = {0.5f, 0.5f}; // ~ -6.0 dB
+    rig.shell->feeds().supply(snap, {});
+    rig.shell->feeds().poll(rig.now + 20.0, &rig.shell->state());
+    CHECK(rig.shell->feeds().rackPeakHoldDb(1) == Catch::Approx(-6.0206f).margin(0.05f));
+    rig.frame();
+    CHECK(rig.hasText("-6.0"));
+}

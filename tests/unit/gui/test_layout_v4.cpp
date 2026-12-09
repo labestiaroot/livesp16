@@ -34,29 +34,34 @@ std::vector<std::string> textsOf(const gui::DrawList& dl)
 }
 } // namespace
 
-TEST_CASE("layout v4: ContextBar v2 slots are 4 lpx aligned, inside [0..1280, 40..136], and non-overlapping",
+TEST_CASE("layout v4: ContextBar PR-D2 slots are 4 lpx aligned, inside [0..1280, 32..112], and non-overlapping",
           "[gui][layout]")
 {
     namespace L = gui::layout;
-    const std::array<gui::RectF, 6> menuSlots = {L::slotA,      L::slotB,   L::slotD,
-                                                 L::devicesBtn, L::songBtn, L::utilityBtn};
-    // Verify top-level non-overlapping slots (slotA, slotB, slotD, devicesBtn, songBtn, utilityBtn).
-    for (std::size_t i = 0; i < 6; ++i)
+    const std::array<gui::RectF, 8> menuSlots = {L::slotA,    L::slotB,        L::slotD,   L::mixerBtn,
+                                                 L::busesBtn, L::xyFxReserved, L::songBtn, L::utilityBtn};
+    // Verify top-level non-overlapping slots (slotA, slotB, slotD, mixerBtn, busesBtn, xyFxReserved, songBtn, utilityBtn).
+    for (std::size_t i = 0; i < menuSlots.size(); ++i)
     {
         const auto& r = menuSlots[i];
         CHECK(L::onGrid(r));
         CHECK(L::inside(L::contextBar, r));
-        for (std::size_t j = i + 1; j < 6; ++j)
+        CHECK(r.h >= static_cast<float>(gui::tokens::sizeHitMin));
+        for (std::size_t j = i + 1; j < menuSlots.size(); ++j)
             CHECK_FALSE(overlaps(r, menuSlots[j]));
     }
-    // scopePill sits strictly inside slotD without overlapping BAR:BEAT:STEP or SCN · PAT columns.
-    CHECK(L::onGrid(L::scopePill));
-    CHECK(L::inside(L::slotD, L::scopePill));
-    CHECK(L::scopePill.x >= 688.0f);
+    // PR-D2 D-03: scopePill removed from ContextBar (deprecated zero rect alias).
+    CHECK(L::scopePill.w == 0.0f);
+    CHECK(L::scopePill.h == 0.0f);
 
-    // slotE covers devicesBtn + songBtn + utilityBtn cleanly and TrackTypeBypass boxes don't overlap.
+    // slotE covers mixerBtn..utilityBtn cleanly and TrackTypeBypass boxes don't overlap.
     CHECK(L::onGrid(L::slotE));
     CHECK(L::inside(L::contextBar, L::slotE));
+    CHECK(L::inside(L::slotE, L::mixerBtn));
+    CHECK(L::inside(L::slotE, L::busesBtn));
+    CHECK(L::inside(L::slotE, L::xyFxReserved));
+    CHECK(L::inside(L::slotE, L::songBtn));
+    CHECK(L::inside(L::slotE, L::utilityBtn));
     CHECK(L::onGrid(L::trackTypeBox));
     CHECK(L::onGrid(L::bypassBox));
     CHECK(L::inside(L::slotE, L::trackTypeBox));
@@ -155,7 +160,7 @@ TEST_CASE("layout v4: SceneView v2 geometry is 4 lpx aligned, inside BodyTemplat
             CHECK_FALSE(overlaps(disjoint[i], disjoint[j]));
 }
 
-TEST_CASE("ContextBar v2: renders TEMPO·Q, POS, DEVICES (N), SONG, UTILITY, SCOPE cycle and hits exact items",
+TEST_CASE("ContextBar PR-D2: renders BPM, POS, MIXER, BUSES (N), SONG, UTILITY (no QUANTIZE/SCOPE/SCN·PAT) and hits exact items",
           "[gui][contextbar]")
 {
     namespace L = gui::layout;
@@ -168,7 +173,7 @@ TEST_CASE("ContextBar v2: renders TEMPO·Q, POS, DEVICES (N), SONG, UTILITY, SCO
     m.scene = "02";
     m.pattern = "07";
     m.activeDevices = 4;
-    m.patternScope = 1; // SCN
+    m.patternScope = 1; // legacy field, not rendered per D-03
 
     bar.set(m);
     gui::DrawList dl;
@@ -180,29 +185,38 @@ TEST_CASE("ContextBar v2: renders TEMPO·Q, POS, DEVICES (N), SONG, UTILITY, SCO
     const auto has = [&](std::string_view s) { return std::find(texts.begin(), texts.end(), s) != texts.end(); };
     CHECK(has("BPM"));
     CHECK(has("128.5"));
-    CHECK(has("QUANTIZE"));
-    CHECK(has("1/8"));
+    CHECK(has("BAR:BEAT:STEP"));
     CHECK(has("003:02:04"));
-    CHECK(has("02 \xC2\xB7 07"));
-    CHECK(has("SCOPE"));
-    CHECK(has("SCN"));
-    CHECK(has("DEVICES (4)"));
+    CHECK(has("MIXER"));
+    CHECK(has("BUSES (4)"));
     CHECK(has("SONG"));
     CHECK(has("UTILITY"));
+    // PR-D2 D-03 removals: zero QUANTIZE, SCOPE, SCN·PAT, DEVICES (N), or TRACKS in ContextBar.
+    CHECK_FALSE(has("QUANTIZE"));
+    CHECK_FALSE(has("1/8"));
+    CHECK_FALSE(has("02 \xC2\xB7 07"));
+    CHECK_FALSE(has("SCOPE"));
+    CHECK_FALSE(has("SCN"));
+    CHECK_FALSE(has("DEVICES (4)"));
     CHECK_FALSE(has("TRACKS"));
 
     const auto mid = [](const gui::RectF& r) -> std::pair<float, float> { return {r.x + r.w / 2, r.y + r.h / 2}; };
     CHECK(bar.hit(L::slotA.x + 10, L::slotA.y + 10) == gui::ContextBar::SlotA);
     CHECK(bar.hit(L::slotB.x + 20, L::slotB.y + 20) == gui::ContextBar::Bpm);
-    CHECK(bar.hit(L::slotB.x + L::slotB.w - 20, L::slotB.y + 20) == gui::ContextBar::Quantize);
+    CHECK(bar.hit(L::slotB.x + L::slotB.w - 20, L::slotB.y + 20) == gui::ContextBar::Bpm);
     CHECK(bar.hit(L::slotD.x + 20, L::slotD.y + 20) == gui::ContextBar::Position);
     {
-        const auto [sx, sy] = mid(L::scopePill);
-        CHECK(bar.hit(sx, sy) == gui::ContextBar::PatternScope);
+        const auto [mx, my] = mid(L::mixerBtn);
+        CHECK(bar.hit(mx, my) == gui::ContextBar::Mixer);
     }
     {
-        const auto [dx, dy] = mid(L::devicesBtn);
-        CHECK(bar.hit(dx, dy) == gui::ContextBar::Devices);
+        const auto [bx, by] = mid(L::busesBtn);
+        CHECK(bar.hit(bx, by) == gui::ContextBar::Buses);
+    }
+    {
+        // Reserved [XY FX] slot must have zero ghost hit-testing (ADR-011 / D-03).
+        const auto [rx, ry] = mid(L::xyFxReserved);
+        CHECK(bar.hit(rx, ry) == gui::ContextBar::None);
     }
     {
         const auto [ax, ay] = mid(L::songBtn);

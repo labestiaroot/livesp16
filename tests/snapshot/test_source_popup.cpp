@@ -117,10 +117,9 @@ TEST_CASE("source popup: walk to the USB interface's pair and choose it", "[gui]
     fx.inputs.usbInputs = 6;
     REQUIRE(fx.shell->open("track.menu"));
     fx.settle();
-    CHECK(fx.drewText("SOURCE"));
-    CHECK(fx.drewText("INT"));
+    CHECK(fx.drewText("THRU SOURCE"));
     CHECK(fx.drewText("LINE IN"));
-    CHECK(fx.drewText("L/R STEREO"));
+    CHECK(fx.drewText("EXTERNAL INPUT MONITOR"));
 
     REQUIRE(fx.shell->open(pp::kSourcePopup));
     fx.settle();
@@ -139,9 +138,7 @@ TEST_CASE("source popup: walk to the USB interface's pair and choose it", "[gui]
     fx.push();
     CHECK(fx.shell->popupDepth() == 0);
     CHECK(fx.source() == pp::usbPairCode(3));
-    CHECK(fx.drewText("USB"));
-    CHECK(fx.drewText("Scarlett 8i6 USB"));
-    CHECK(fx.drewText("IN 3/4 STEREO"));
+    CHECK(fx.drewText("USB 3/4"));
     char b[32];
     CHECK(fx.values.label("track.input", fx.shell->state().trackScope(), b, sizeof b) == "USB 3/4");
 }
@@ -170,7 +167,7 @@ TEST_CASE("source popup: an unplugged interface keeps its channels and marks the
     fx.setSource(pp::usbMonoCode(10));
     REQUIRE(fx.shell->open("track.menu"));
     fx.settle();
-    CHECK(fx.drewText("IN 10 MONO"));
+    CHECK(fx.drewText("USB 10"));
     REQUIRE(fx.shell->open(pp::kSourcePopup));
     fx.settle();
     CHECK(fx.drewText("NOT CONNECTED"));
@@ -291,7 +288,7 @@ TEST_CASE("source popup: SAMPLING/EDIT's SOURCE chip opens SAMPLING SOURCE, RESA
     fx.settle();
     CHECK(fx.drewText("LINE IN \xC2\xB7 L/R STEREO"));
     CHECK(fx.drewText("INTERNAL")); // the strip's SOURCE: its device under the value
-    fx.tap(1120, 184);              // the chip (right-aligned at the editor's top right)
+    fx.tap(1140, 156);              // the chip (PR-D2 kEditor right=1212, right=1188, y=144..172)
     REQUIRE(fx.shell->popupDepth() == 1);
     CHECK(fx.drewText("SAMPLING SOURCE"));
     CHECK(fx.drewText("MASTER OUT"));

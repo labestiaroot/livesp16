@@ -240,11 +240,11 @@ TEST_CASE("track menu: a PLUGIN track shows its instrument and SELECT PLUGIN", "
         if (c.op == gui::DrawCmd::Op::Text)
             texts.emplace_back(fx.dl.textOf(c));
     const auto has = [&](std::string_view t) { return std::find(texts.begin(), texts.end(), t) != texts.end(); };
-    CHECK(has("PLUGIN : Pad"));
+    CHECK(has("PLUGIN INSTRUMENT"));
+    CHECK(has("Pad"));
     CHECK(has("SELECT PLUGIN"));
-    CHECK(has("DEVICE CHAIN"));
-    CHECK(has("0 / 6"));
-    CHECK(has("ADD"));
+    CHECK(has("DEVICE CHAIN  (0/6)"));
+    CHECK(has("+ ADD FX"));
     CHECK(has("PLUG"));
     // Opened with the focus on SELECT PLUGIN: a push opens the list.
     fx.selector(hal::ControlEvent::Kind::Press);

@@ -274,14 +274,22 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 1. ContextBar SCOPE pill cycles GLB (0) -> SCN (1) -> TRK (2) -> GLB (0); Hold PATTERN+STEP follows screen/scope.
-    touchRect(gui::layout::scopePill);
+    // 1. PR-D2 D-03: ContextBar [BUSES] opens device.matrix, [XY FX] reserved is a zero-ghost no-op, and
+    //    pattern.cycleScope cycles GLB (0) -> SCN (1) -> TRK (2) -> GLB (0).
+    touchRect(gui::layout::xyFxReserved);
+    CHECK(gui.shell().current().id == "home");
+    touchRect(gui::layout::busesBtn);
+    CHECK(gui.shell().current().id == "device.matrix");
+    tap(Control::Back);
+    REQUIRE(gui.shell().current().id == "home");
+
+    REQUIRE(gui.router().command({"pattern.cycleScope"}));
     CHECK(gui.shell().state().patternScope == 1);
     CHECK(bus.project().settings.patternScope == model::PatternScope::Scene);
-    touchRect(gui::layout::scopePill);
+    REQUIRE(gui.router().command({"pattern.cycleScope"}));
     CHECK(gui.shell().state().patternScope == 2);
     CHECK(bus.project().settings.patternScope == model::PatternScope::Track);
-    touchRect(gui::layout::scopePill);
+    REQUIRE(gui.router().command({"pattern.cycleScope"}));
     CHECK(gui.shell().state().patternScope == 0);
     CHECK(bus.project().settings.patternScope == model::PatternScope::Global);
 
@@ -579,19 +587,22 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 3. Tap on Scene 9 cell + tap on Track 2 tile (select) + second tap (open): updates focusedScene, st.scene, and TrackView Shared::scene().
-    touchRect(gui::layout::sceneV2SceneRect(9));
+    // 3. PR-D2 D-04 Dual 4x4: Tap Rack 9 tile (left 4x4) + tap Track 2 tile (right 4x4, select) + second tap (open):
+    //    updates focusedScene, st.scene, and TrackView Shared::scene().
+    const gui::RectF d2Rack9 {28.0f, 292.0f, 124.0f, 112.0f};
+    const gui::RectF d2Track2 {756.0f, 532.0f, 160.0f, 112.0f};
+    touchRect(d2Rack9);
     frame();
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().focusedScene == 8);
     CHECK(gui.shell().state().scene == 9);
 
-    touchRect(gui::layout::sceneV2TrackRect(2));
+    touchRect(d2Track2);
     frame();
     CHECK(gui.shell().current().id == "home");
     CHECK(gui.shell().state().selectedTrack == 2);
 
-    touchRect(gui::layout::sceneV2TrackRect(2));
+    touchRect(d2Track2);
     frame();
     CHECK(gui.shell().current().id == "track.menu");
     CHECK(gui.shell().state().focusedScene == 8);
