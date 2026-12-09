@@ -150,19 +150,30 @@ def find_tool(names: list[str]) -> str | None:
     return None
 
 livesp16_exe = build_dir / "src" / "app" / "livesp16"
+src_build = build_dir / "src"
+sample_objs = sorted(src_build.rglob("*.cpp.o")) if src_build.is_dir() else []
 
 is_arm = False
 platform_val = cache_vars.get("APP_PLATFORM", "").lower()
 proc_val = cache_vars.get("CMAKE_SYSTEM_PROCESSOR", "").lower()
 cc_val = cache_vars.get("CMAKE_C_COMPILER", "").lower()
-if platform_val == "imx6" or "arm" in proc_val or "arm-linux-gnueabi" in cc_val:
+tc_val = cache_vars.get("CMAKE_TOOLCHAIN_FILE", "").lower()
+if (
+    platform_val == "imx6"
+    or "arm" in proc_val
+    or "arm-linux-gnueabi" in cc_val
+    or "cross.cmake" in tc_val
+    or "armel" in str(build_dir).lower()
+):
     is_arm = True
-elif livesp16_exe.is_file():
-    host_readelf = find_tool(["readelf"])
-    if host_readelf:
-        hdr = subprocess.run([host_readelf, "-h", "--", str(livesp16_exe)], capture_output=True, text=True, check=False)
-        if re.search(r"Machine:\s+ARM\b", hdr.stdout):
-            is_arm = True
+else:
+    probe_target = livesp16_exe if livesp16_exe.is_file() else (sample_objs[0] if sample_objs else None)
+    if probe_target is not None:
+        probe_readelf = find_tool(["arm-linux-gnueabi-readelf", "readelf"])
+        if probe_readelf:
+            hdr = subprocess.run([probe_readelf, "-h", "--", str(probe_target)], capture_output=True, text=True, check=False)
+            if re.search(r"Machine:\s+ARM\b", hdr.stdout):
+                is_arm = True
 
 if is_arm:
     nm_bin = find_tool(["arm-linux-gnueabi-nm", "nm"])
@@ -184,12 +195,10 @@ def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
 
 # Detect ASan symbols even if CMakeCache.txt was absent or modified.
-src_build = build_dir / "src"
 if not src_build.is_dir():
     print(f"rt-audit ERROR: missing src build output directory: {rel_path(src_build)}", file=sys.stderr)
     sys.exit(1)
 
-sample_objs = sorted(src_build.rglob("*.cpp.o"))
 if livesp16_exe.is_file():
     nm_exe = run_cmd([nm_bin, "-u", "--", str(livesp16_exe)])
     if re.search(r"\b__asan_(?:init|report_)", nm_exe.stdout):
