@@ -7,6 +7,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Clang-Tidy Wave 1 Filtering, Audit Tests & C++ Regression Coverage (`PR #52` / PR-E1B-2, `7c0cd0b4`):**
+  - **`scripts/ci-audit.sh` & `.github/clang-tidy-wave2-excludes.txt`:** Added composable `clang-tidy` filtering via `--exclude-from` and `--exclude-db` along with the Wave 2 exclusion manifest (`.github/clang-tidy-wave2-excludes.txt`).
+  - **Audit & C++ Regression Tests:** Added Wave 1 CLI and PyYAML schema tests in `tests/unit/tools/test_ci_audit.py` plus `7` C++ regression tests across `model`, `engine`, `plugin`, and `platform_shared`.
 - **RT Lock-Free Specs & Regression Tests (`PR #51` / PR-E1B-1, `7bb8858d`):**
   - **`ADR-TWL-08` & `SPEC-TO-TEST-MATRIX-PR-E1B.md`:** Sealed formal RT lock-free, atomic seqlock, thread-publication, and 3-sub-PR blocking CI/release gate promotion specifications (`AC-E1B-01..15`) under `docs/00-inception/`.
   - **RT, Seqlock & MIDI Synchronization Regression Suites:** Added bit-exact `.rodata` parity and `APP_RT_CHECKS=ON` zero-alloc tests (`tests/unit/dsp/test_gain_law.cpp`, `tests/unit/engine/test_bridge.cpp`), concurrent `CaptureRing` seqlock TSan/RelSan stress tests (`tests/unit/base/test_capture_ring.cpp`), `PortManager` attach/detach/routing stress tests (`tests/unit/midi/test_ports.cpp`), and blocking-gate schema checks in `tests/unit/tools/test_ci_audit.py`.
@@ -85,6 +88,8 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     audio profile.
 
 ### Changed
+- **Blocking Clang-Tidy Wave 1 Gate & RelSan Timeout (`PR #52` / PR-E1B-2, `7c0cd0b4`):**
+  - **`.github/workflows/ci.yml`:** Promoted `clang-tidy (Wave 1 blocking)` across `14` Core/Platform/Plugin modules (`build/linux-clang` + deduplicated `build/headless --exclude-db`) and bumped `relsan.timeout-minutes` to `55`.
 - **Blocking CI & Release Gate Promotion (`PR #51` / PR-E1B-1, `7bb8858d`):**
   - **`.github/workflows/ci.yml`:** Promoted **`rt-audit`**, **`armel`** ELF RT audit (`unit-armel` + `armel-headless`), **`relsan`**, and **`tsan`** (split `-LE "^unit:(midi|sync)$"` and `-L "^unit:(midi|sync)$"`) from diagnostic baseline to strictly blocking, and expanded `publish-nightly.needs` to `[lint, build, bench, sdk, armel, rt-audit, relsan, tsan]`.
   - **`.github/workflows/release.yml`:** Promoted `./scripts/ci-audit.sh --rt-audit` to blocking in both `build-armel` (`build/unit-armel`) and `build-linux` (`build/linux-release`, adding `binutils` and RT library build targets).
@@ -105,6 +110,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Clang-Tidy Wave 1 Findings & `NullAudioDevice` Teardown (`PR #52` / PR-E1B-2, `7c0cd0b4`):**
+  - **Zero-`NOLINT` Wave 1 Remediation (`44` findings / `23` files):** Resolved `44` `clang-tidy` findings with zero `NOLINT` suppressions across `Result.h`, `catalogue.def`, `lofi_biquad.h`, `GrainStretcher.cpp`, `LfoLaw.h`, `Model.cpp`, `Scales.h`, `EngineBridge.cpp`, `ClockOut.cpp`, `NoteEvent.h`, `InterpKernels.cpp`, `VoiceStretch.cpp`, `Gles2.h`, `SensorParsers.h`, `JackAudioDevice.cpp`, `PacedAudioDevice.cpp`, `WavWriter.cpp`, `EglSurface.cpp`, `HostImpl.cpp`, `ParamsState.cpp`, `RemoteControls.cpp`, `PluginTracks.cpp`, and `Scanner.cpp`.
+  - **`NullAudioDevice` Thread Teardown (`NullAudioDevice.h`):** Added an explicit `NullAudioDevice` destructor to cleanly stop its period thread on teardown.
 - **RT Lock-Free Guarantees, TSan/RelSan/ELF Fixes & Sync Hardening (`PR #51` / PR-E1B-1, `7bb8858d`):**
   - **`.rodata` `GainLaw` & `Mixer::outputTrimGain` (`0` `__cxa_guard_acquire`):** Replaced function-local static initialization with compile-time `constexpr` `.rodata` bit-cast tables in `src/dsp/GainLaw.h` and `src/engine/mix/Mixer.cpp`, eliminating `__cxa_guard_acquire` / `__cxa_guard_release` relocations from RT audio and control paths.
   - **`-O2` Sanitizer Compile Blockers:** Resolved GCC `-O2` `-Werror=array-bounds` in `src/engine/Engine.cpp` (`uint16_t` + `std::countr_zero` bitmask loops), `-Werror=null-dereference` under TSan in `sdk/sp16-clap/example/SynthCore.h` (`&voices_[0]` stealing seed), and `-O2` vector-assign diagnostics in `src/gui/screens/utility/SettingsList.cpp`.
