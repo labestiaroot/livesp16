@@ -74,7 +74,7 @@ constexpr int degreeCount(std::uint16_t mask) noexcept
     mask = static_cast<std::uint16_t>((mask & 0xFFFu) | 1u);
     int n = 0;
     for (int i = 0; i < 12; ++i)
-        n += (mask >> i) & 1u;
+        n += static_cast<int>((mask >> i) & 1u);
     return n;
 }
 
@@ -123,7 +123,7 @@ constexpr int degreeOf(int semitones, std::uint16_t mask) noexcept
         return kNoDegree;
     int index = 0;
     for (int i = 0; i < within; ++i)
-        index += (mask >> i) & 1u;
+        index += static_cast<int>((mask >> i) & 1u);
     return octave * degreeCount(mask) + index;
 }
 

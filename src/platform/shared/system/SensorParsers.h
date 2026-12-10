@@ -126,7 +126,7 @@ inline std::optional<bool> findUsbOvercurrentDebugGpio(std::string_view debugGpi
         if (detail::isUsbOcDebugLine(line))
         {
             if (const auto fault = detail::parseDebugGpioLineLevel(line))
-                return *fault;
+                return fault;
         }
         if (nl == std::string_view::npos)
             break;

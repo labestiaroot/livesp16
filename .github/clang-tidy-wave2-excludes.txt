@@ -1,0 +1,6 @@
+# Wave 2 modules scheduled for PR-E1B-3 (removed once all 19/19 modules pass)
+src/services/
+src/domain/
+src/surface/
+src/gui/
+src/app/

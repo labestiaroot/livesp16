@@ -15,7 +15,15 @@ PacedAudioDevice::PacedAudioDevice(hal::AudioDeviceInfo info, hal::AudioFormat f
 {
 }
 
-PacedAudioDevice::~PacedAudioDevice() { stop(); }
+PacedAudioDevice::~PacedAudioDevice()
+{
+    if (! thread_.joinable())
+        return;
+    quit_.store(true, std::memory_order_relaxed);
+    thread_.join();
+    if (callback_ != nullptr)
+        callback_->stopped();
+}
 
 base::Result<void> PacedAudioDevice::start(hal::AudioCallback& callback)
 {

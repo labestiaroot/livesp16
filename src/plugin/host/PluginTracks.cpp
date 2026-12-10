@@ -426,7 +426,7 @@ void PluginTracks::idle(std::uint32_t nowMs)
                 s.node->instance().idle(nowMs);
             // A live slot's instrument the engine dropped from its fades (its scene left the engine but not the window,
             // as the queued one) let go of its audio side: attached again, it plays when its scene comes back.
-            if (s.phase == Phase::Live)
+            if (s.phase == Phase::Live && s.node != nullptr)
                 s.node->instance().attach(); // (a no-op while attached, inactive or restarting)
         }
     bridge_.collect();

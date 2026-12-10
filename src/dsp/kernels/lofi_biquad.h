@@ -36,7 +36,8 @@ public:
         APP_FX_NOFUSE
         kind_ = kind;
         fs_ = fs >= 10 ? fs : 10;
-        nyq_ = static_cast<float>(fs / 2);
+        const int halfFs = fs / 2;
+        nyq_ = static_cast<float>(halfFs);
         fc_ = (nyq_ + 5.0f) * 0.5f;
         q_ = 0.7071067811865476;
         b0_ = b1_ = b2_ = a1_ = a2_ = 0.0f;

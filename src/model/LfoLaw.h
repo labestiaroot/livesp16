@@ -67,6 +67,8 @@ constexpr int syncDivisionIndex(float knob, SyncTable t = SyncTable::Steps) noex
 constexpr float syncDivisionKnob(int index, SyncTable t = SyncTable::Steps) noexcept
 {
     const int n = static_cast<int>(divisions(t).size());
+    if (n <= 0)
+        return 0.0f;
     const int i = index < 0 ? 0 : (index >= n ? n - 1 : index);
     const int k = (i * 128 + n - 1) / n; // ceil(i · 128 / n)
     return static_cast<float>(k);

@@ -7,6 +7,8 @@
 #include "dsp/SampleBuffer.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
+#include "engine/midi_rt/ClockOut.h"
+#include "engine/midi_rt/OutScheduler.h"
 #include "engine/scene/SceneImage.h"
 #include "fx/EffectRegistry.h"
 #include "fx/EffectRegistryOrder.h"
@@ -1264,4 +1266,62 @@ TEST_CASE("engine.idle_sleep_2d_wakeup_and_denormals: 16-rack 2D idle sleep, <=1
 #endif
     fj.stop();
     helper.join();
+}
+
+TEST_CASE("engine.clockout: multi-tick playing and free-running integer loop precision", "[engine][midi_rt]")
+{
+    engine::midi_rt::OutScheduler sched;
+    engine::midi_rt::ClockOut clk;
+    clk.prepare(44100.0);
+
+    engine::midi_rt::ClockOutSettings s {};
+    s.clock = true;
+    engine::midi_rt::ClockOutEdges edges {};
+    engine::BlockContext ctx {};
+    ctx.sampleRate = 44100.0;
+    ctx.frames = engine::kBlockFrames;
+    ctx.playing = true;
+    constexpr double kPpqPerFrame = 0.01; // 0.64 PPQ per 64-frame block => 15.36 ticks/block
+    ctx.bpm = 44100.0 * 60.0 * kPpqPerFrame;
+
+    double prevAt = -1.0;
+    for (int b = 0; b < 10; ++b)
+    {
+        ctx.startedThisBlock = (b == 0);
+        ctx.ppqStart = static_cast<double>(b) * 0.64;
+        ctx.ppqEnd = static_cast<double>(b + 1) * 0.64;
+        sched.reset();
+        const auto blockStart = static_cast<std::int64_t>(b) * engine::kBlockFrames;
+        sched.beginBlock(blockStart);
+        clk.process(ctx, s, 1u, blockStart, kPpqPerFrame, edges, 0, sched);
+
+        REQUIRE(sched.pendingCount() >= 15);
+        for (int i = 0; i < sched.pendingCount(); ++i)
+        {
+            const auto& ev = sched.pendingBegin()[i];
+            const double exactAt = static_cast<double>(ev.frame) + static_cast<double>(ev.frac) / 65536.0;
+            CHECK(ev.bytes[0] == 0xF8);
+            CHECK(exactAt >= static_cast<double>(blockStart) - 0.5);
+            CHECK(exactAt < static_cast<double>(blockStart + engine::kBlockFrames));
+            CHECK(exactAt >= prevAt);
+            prevAt = exactAt;
+        }
+    }
+    CHECK(clk.ticksSent() == 154u); // ceil(6.4 * 24) = 154 exact ticks, zero doubled/lost
+
+    // Free-running whileStopped path with multiple ticks per block
+    clk.prepare(44100.0);
+    s.whileStopped = true;
+    ctx.playing = false;
+    ctx.startedThisBlock = false;
+    ctx.bpm = 10000.0; // ~5.805 ticks per 64-frame block
+    for (int b = 0; b < 5; ++b)
+    {
+        sched.reset();
+        const auto blockStart = static_cast<std::int64_t>(b) * engine::kBlockFrames;
+        sched.beginBlock(blockStart);
+        clk.process(ctx, s, 1u, blockStart, 0.0, edges, 0, sched);
+        CHECK(sched.pendingCount() == 6);
+    }
+    CHECK(clk.ticksSent() == 30u);
 }

@@ -31,7 +31,7 @@ struct LockSet
     const std::uint8_t* change = nullptr; // per slot: 0 Revert, 1 Hold, 2 Glide (SEQ-021); null = all Revert
     bool get(int slot, float& v) const noexcept
     {
-        if (((mask >> slot) & 1u) == 0)
+        if (values == nullptr || ((mask >> slot) & 1u) == 0)
             return false;
         v = values[slot];
         return true;

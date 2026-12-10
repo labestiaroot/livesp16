@@ -201,6 +201,7 @@ struct HostCallbacks
             }
             catch (...)
             {
+                APP_LOG_WARN(kTag, "%s preset_load.on_error failed to store message", i->info_.id.c_str());
             }
         }
     }

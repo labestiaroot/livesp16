@@ -2,6 +2,7 @@
 // boundaries. An error carries a user-facing message and a log-only detail. (Ported from v1 core/util/Result.h.)
 #pragma once
 
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,11 +28,36 @@ public:
 
     bool ok() const noexcept { return value_.has_value(); }
     explicit operator bool() const noexcept { return ok(); }
-    T& value() & { return *value_; }
-    const T& value() const& { return *value_; }
-    T&& value() && { return std::move(*value_); }
-    T* operator->() { return &*value_; }
-    const T* operator->() const { return &*value_; }
+    T& value() &
+    {
+        if (! value_.has_value())
+            std::abort();
+        return *value_;
+    }
+    const T& value() const&
+    {
+        if (! value_.has_value())
+            std::abort();
+        return *value_;
+    }
+    T&& value() &&
+    {
+        if (! value_.has_value())
+            std::abort();
+        return std::move(*value_);
+    }
+    T* operator->()
+    {
+        if (! value_.has_value())
+            std::abort();
+        return &*value_;
+    }
+    const T* operator->() const
+    {
+        if (! value_.has_value())
+            std::abort();
+        return &*value_;
+    }
     const Error& error() const noexcept { return error_; }
 
 private:

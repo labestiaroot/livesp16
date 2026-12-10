@@ -1,5 +1,6 @@
 #include "plugin/clap/ParamsState.h"
 
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -44,8 +45,11 @@ std::string reduceFloat(const std::string& s)
                     ++next;
                 expEnd = next;
             }
-            while (next != end && s[next++] == '0')
+            while (next != end && s[next] == '0')
+            {
+                ++next;
                 expEnd = next;
+            }
             if (expEnd == end)
                 expStart = c;
             trimStart = c;
@@ -106,8 +110,8 @@ std::string jsonNumber(double v)
     std::string s = juceNumber(v);
     double back = 0.0;
     const auto r = std::from_chars(s.data(), s.data() + s.size(), back);
-    if (r.ec == std::errc() && r.ptr == s.data() + s.size() && std::memcmp(&back, &v, sizeof v) == 0 &&
-        significantDigits(s) <= kDigits)
+    if (r.ec == std::errc() && r.ptr == s.data() + s.size() &&
+        std::bit_cast<std::uint64_t>(back) == std::bit_cast<std::uint64_t>(v) && significantDigits(s) <= kDigits)
         return s;
     char buf[64];
     const auto w = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::general, kDigits);

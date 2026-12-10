@@ -53,8 +53,11 @@ void ClockOut::process(const BlockContext& ctx, const ClockOutSettings& s, std::
             const double from = edge ? (startPpq < 0.0 ? 0.0 : startPpq) : p0;
             const double first = edge ? std::ceil(from * 24.0 - 1e-6) : std::ceil(from * 24.0); // start: PPQ noise
             const double end = std::ceil(p1 * 24.0);
-            for (double n = first < 0.0 ? 0.0 : first; n < end; n += 1.0)
+            const double startTick = first < 0.0 ? 0.0 : first;
+            const auto count = end > startTick ? static_cast<std::int64_t>(end - startTick) : 0;
+            for (std::int64_t i = 0; i < count; ++i)
             {
+                const double n = startTick + static_cast<double>(i);
                 double f = (n / 24.0 - p0) / ppqPerFrame;
                 if (edge && f < edges.startFrame)
                     f = edges.startFrame;
@@ -73,8 +76,12 @@ void ClockOut::process(const BlockContext& ctx, const ClockOutSettings& s, std::
         const double endPhase = freePhase_ + ticksPerFrame * kBlockFrames;
         // Ticks ⌈phase⌉ ≤ n < ⌈endPhase⌉ (each tick in exactly one block, as above); the phase then drops its whole
         // ticks — exactly (endPhase − ⌊endPhase⌋), so the next block's ⌈phase⌉ continues this block's count.
-        for (double n = std::ceil(freePhase_); n < std::ceil(endPhase); n += 1.0)
+        const double firstTick = std::ceil(freePhase_);
+        const double endTick = std::ceil(endPhase);
+        const auto count = endTick > firstTick ? static_cast<std::int64_t>(endTick - firstTick) : 0;
+        for (std::int64_t i = 0; i < count; ++i)
         {
+            const double n = firstTick + static_cast<double>(i);
             tick(ports, blockStart, (n - freePhase_) / ticksPerFrame, out);
         }
         freePhase_ = endPhase - std::floor(endPhase);

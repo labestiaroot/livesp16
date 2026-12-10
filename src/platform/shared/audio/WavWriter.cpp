@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstring>
 #include <random>
+#include <string_view>
 #include <system_error>
 
 namespace platform::shared
@@ -35,6 +36,11 @@ void put32(unsigned char* p, std::uint32_t v) noexcept
     for (int i = 0; i < 4; ++i)
         p[i] = static_cast<unsigned char>((v >> (8 * i)) & 0xFF);
 }
+void putTag(unsigned char* p, std::string_view tag) noexcept
+{
+    for (std::size_t i = 0; i < tag.size(); ++i)
+        p[i] = static_cast<unsigned char>(tag[i]);
+}
 
 std::string uniqueTmpSuffix()
 {
@@ -56,9 +62,9 @@ bool WavWriter::writeHeader(std::uint32_t dataBytes)
     const std::uint32_t bitsPerSample =
         format_ == WavSampleFormat::Pcm16 ? kBits16 : (format_ == WavSampleFormat::Pcm24 ? kBits24 : kBits32);
     unsigned char h[46] {};
-    std::memcpy(h, "RIFF", 4);
+    putTag(h, "RIFF");
     put32(h + 4, 4 + (8 + fmtSize) + 8 + dataBytes);
-    std::memcpy(h + 8, "WAVEfmt ", 8);
+    putTag(h + 8, "WAVEfmt ");
     put32(h + 16, fmtSize);
     put16(h + 20, isFloat ? 3 : 1);
     put16(h + 22, static_cast<std::uint32_t>(channels_));
@@ -69,7 +75,7 @@ bool WavWriter::writeHeader(std::uint32_t dataBytes)
     std::size_t n = 36;
     if (isFloat)
         n += 2; // cbSize = 0
-    std::memcpy(h + n, "data", 4);
+    putTag(h + n, "data");
     put32(h + n + 4, dataBytes);
     n += 8;
     return std::fwrite(h, 1, n, file_) == n;

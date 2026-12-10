@@ -119,8 +119,9 @@ bool VoiceStretch::render(Head& h, float* const out[2], int n, float* const scra
             else
             {
                 const Fixed left = h.stopD - h.d;
-                const double frames = left <= 0 ? 0.0 : static_cast<double>((left + h.step - 1) / h.step);
-                inValid_ += frames < k ? frames : static_cast<double>(k);
+                const std::int64_t frameCount = (left <= 0 || h.step <= 0) ? 0 : (left + h.step - 1) / h.step;
+                const double frames = static_cast<double>(frameCount < k ? frameCount : static_cast<std::int64_t>(k));
+                inValid_ += frames;
             }
             renderHead(h, dst, k, scratch);
             if (h.finished)

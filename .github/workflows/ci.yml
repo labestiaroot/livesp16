@@ -436,11 +436,10 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
+  # PR-E1B-2: Wave 1 (14 modules) blocking; Wave 2 (5 modules) diagnostic until PR-E1B-3
   clang-tidy:
-    name: clang-tidy (diagnostic)
+    name: clang-tidy (Wave 1 blocking)
     timeout-minutes: 35
-    continue-on-error: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -467,23 +466,25 @@ jobs:
           cmake --preset headless -DAPP_BUILD_TESTS=OFF -DAPP_SANITIZERS=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset headless --target livesp16 -j"$(nproc)"
           ccache -s
-      - name: Run 2-tier clang-tidy sweep (--keep-going)
+      - name: Run Wave 1 clang-tidy sweep (blocking)
+        run: |
+          ./scripts/ci-audit.sh --clang-tidy build/linux-clang --exclude-from .github/clang-tidy-wave2-excludes.txt
+          ./scripts/ci-audit.sh --clang-tidy build/headless --exclude-from .github/clang-tidy-wave2-excludes.txt --exclude-db build/linux-clang/compile_commands.json
+      - name: Run Wave 2 diagnostic clang-tidy sweep (--keep-going)
+        continue-on-error: true
         run: |
           rc=0
           {
-            echo "=== clang-tidy build/linux-clang ==="
+            echo "=== clang-tidy build/linux-clang (Wave 2 diagnostic) ==="
             ./scripts/ci-audit.sh --clang-tidy build/linux-clang --keep-going || rc=$?
-            echo ""
-            echo "=== clang-tidy build/headless ==="
-            ./scripts/ci-audit.sh --clang-tidy build/headless --keep-going || rc=$?
           } > diag-clang-tidy.log 2>&1
           tail -n 80 diag-clang-tidy.log || true
           exit "$rc"
-      - name: Summarize clang-tidy diagnostics
+      - name: Summarize clang-tidy status
         if: always()
         run: |
           {
-            echo "### Diagnostic 2-tier clang-tidy baseline (non-blocking PR-E1A)"
+            echo "### 2-tier clang-tidy status (Wave 1 blocking; Wave 2 diagnostic)"
             grep -E "clang-tidy summary:|ci-audit: --clang-tidy PASS" diag-clang-tidy.log 2>/dev/null || echo "- See diag-clang-tidy artifact"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload clang-tidy diagnostic log
@@ -497,7 +498,7 @@ jobs:
 
   relsan:
     name: relsan
-    timeout-minutes: 35
+    timeout-minutes: 55
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

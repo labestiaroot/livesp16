@@ -217,7 +217,7 @@ APP_PARAM(LfoBypass, APP_ON(Track, Lfo, bypass, lfo.bypass),
 // ---- INSERT FX parameters (step fractions 0–1; the effect gives them names and units, P5)
 #define APP_FX_PARAM(Name, keyText, fxUnit, knob)                                                                         \
     APP_PARAM(Name, APP_ON(Track, Track, insertFx, insertFx[fxUnit].params[knob]),                                       \
-        .key = keyText, .label = "FX PARAM", .shortLabel = "FXPARAM", .group = "FX",                   \
+        .key = (keyText), .label = "FX PARAM", .shortLabel = "FXPARAM", .group = "FX",                   \
         .type = ParamType::Continuous, .minValue = 0, .maxValue = 1, .coarseStep = 0.01, .fineStep = 0.001,       \
         .flags = kLockable | kLfoTarget | kStripTarget, .scope = ParamScope::Track, .lockSlot = model::LockSlot::Name)
 APP_FX_PARAM(Fx1P1, "fx1.p1", 0, 0) APP_FX_PARAM(Fx1P2, "fx1.p2", 0, 1) APP_FX_PARAM(Fx1P3, "fx1.p3", 0, 2)
@@ -276,7 +276,7 @@ APP_PARAM(MidiAftertouchActive, APP_ON(Track, MidiTrack, aftertouchActive, midi.
         .scope = ParamScope::Track, .lockSlot = model::LockSlot::Name)                                                \
     APP_PARAM(Name##Number, APP_ON(Track, MidiTrack, bank, midi.bank[index].cc),                                       \
         .key = "midi." #bank ".p" #number ".cc", .label = "CC NO", .shortLabel = "CC", .group = "MIDI",               \
-        .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = defaultCc,                     \
+        .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = (defaultCc),                     \
         .scope = ParamScope::Track)                                                                                   \
     APP_PARAM(Name##Active, APP_ON(Track, MidiTrack, bank, midi.bank[index].active),                                   \
         .key = "midi." #bank ".p" #number ".active", .label = "ACTIVE", .shortLabel = "ACTIVE", .group = "MIDI",      \

@@ -10,7 +10,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace platform::shared::linux_gl
 {
@@ -21,9 +20,9 @@ struct Driver
 {
     std::mutex lock;
     std::string flavour;
-    std::vector<base::os::DynLib> libraries;
-    void* egl = nullptr;
-    void* gles = nullptr;
+    base::os::DynLib gal;
+    base::os::DynLib egl;
+    base::os::DynLib gles;
 };
 Driver& driver()
 {
@@ -42,26 +41,31 @@ base::Result<void> loadDriver(const GlDriver& want)
         return base::Result<void>::failure("Another graphics driver is already loaded",
                                            d.flavour + " is loaded, " + want.flavour + " was asked for");
     }
-    for (const char* name : {want.gal, want.egl, want.gles})
+    if (want.egl == nullptr || want.gles == nullptr)
+        return base::Result<void>::failure("The graphics driver is missing", "missing EGL or GLES library name");
+    base::os::DynLib gal;
+    if (want.gal != nullptr)
     {
-        if (name == nullptr)
-            continue;
-        auto lib = base::os::DynLib::open(name);
+        auto lib = base::os::DynLib::open(want.gal);
         if (! lib)
-        {
-            d.libraries.clear();
             return base::Result<void>::failure("The graphics driver is missing", lib.error().detail);
-        }
-        d.libraries.push_back(std::move(lib.value()));
+        gal = std::move(lib.value());
     }
-    d.egl = &d.libraries[d.libraries.size() - 2];
-    d.gles = &d.libraries.back();
+    auto egl = base::os::DynLib::open(want.egl);
+    if (! egl)
+        return base::Result<void>::failure("The graphics driver is missing", egl.error().detail);
+    auto gles = base::os::DynLib::open(want.gles);
+    if (! gles)
+        return base::Result<void>::failure("The graphics driver is missing", gles.error().detail);
+    d.gal = std::move(gal);
+    d.egl = std::move(egl.value());
+    d.gles = std::move(gles.value());
     d.flavour = want.flavour;
     return {};
 }
 
-const base::os::DynLib& eglLib() { return *static_cast<base::os::DynLib*>(driver().egl); }
-const base::os::DynLib& glesLib() { return *static_cast<base::os::DynLib*>(driver().gles); }
+const base::os::DynLib& eglLib() { return driver().egl; }
+const base::os::DynLib& glesLib() { return driver().gles; }
 
 template <typename T, typename V>
 T nativeCast(V v) noexcept
@@ -75,32 +79,35 @@ T nativeCast(V v) noexcept
 struct Egl
 {
 #define APP_EGL(X)                                                                                                     \
-    X(getDisplay, eglGetDisplay, EGLDisplay, (EGLNativeDisplayType))                                                   \
-    X(initialize, eglInitialize, EGLBoolean, (EGLDisplay, EGLint*, EGLint*))                                           \
-    X(terminate, eglTerminate, EGLBoolean, (EGLDisplay))                                                               \
-    X(bindApi, eglBindAPI, EGLBoolean, (EGLenum))                                                                      \
-    X(chooseConfig, eglChooseConfig, EGLBoolean, (EGLDisplay, const EGLint*, EGLConfig*, EGLint, EGLint*))             \
-    X(createWindowSurface, eglCreateWindowSurface, EGLSurface, (EGLDisplay, EGLConfig, EGLNativeWindowType,            \
-                                                                const EGLint*))                                        \
-    X(createContext, eglCreateContext, EGLContext, (EGLDisplay, EGLConfig, EGLContext, const EGLint*))                 \
-    X(destroySurface, eglDestroySurface, EGLBoolean, (EGLDisplay, EGLSurface))                                         \
-    X(destroyContext, eglDestroyContext, EGLBoolean, (EGLDisplay, EGLContext))                                         \
-    X(makeCurrent, eglMakeCurrent, EGLBoolean, (EGLDisplay, EGLSurface, EGLSurface, EGLContext))                       \
-    X(swapBuffers, eglSwapBuffers, EGLBoolean, (EGLDisplay, EGLSurface))                                               \
-    X(swapInterval, eglSwapInterval, EGLBoolean, (EGLDisplay, EGLint))                                                 \
-    X(getError, eglGetError, EGLint, ())                                                                               \
-    X(queryString, eglQueryString, const char*, (EGLDisplay, EGLint))                                                  \
-    X(getProcAddress, eglGetProcAddress, void*, (const char*))
-#define APP_EGL_MEMBER(member, name, ret, params) ret(*member) params = nullptr;
+    X(getDisplay, eglGetDisplay, EGLDisplay(EGLNativeDisplayType))                                                     \
+    X(initialize, eglInitialize, EGLBoolean(EGLDisplay, EGLint*, EGLint*))                                             \
+    X(terminate, eglTerminate, EGLBoolean(EGLDisplay))                                                                 \
+    X(bindApi, eglBindAPI, EGLBoolean(EGLenum))                                                                        \
+    X(chooseConfig, eglChooseConfig, EGLBoolean(EGLDisplay, const EGLint*, EGLConfig*, EGLint, EGLint*))               \
+    X(createWindowSurface, eglCreateWindowSurface, EGLSurface(EGLDisplay, EGLConfig, EGLNativeWindowType,              \
+                                                              const EGLint*))                                          \
+    X(createContext, eglCreateContext, EGLContext(EGLDisplay, EGLConfig, EGLContext, const EGLint*))                   \
+    X(destroySurface, eglDestroySurface, EGLBoolean(EGLDisplay, EGLSurface))                                           \
+    X(destroyContext, eglDestroyContext, EGLBoolean(EGLDisplay, EGLContext))                                           \
+    X(makeCurrent, eglMakeCurrent, EGLBoolean(EGLDisplay, EGLSurface, EGLSurface, EGLContext))                         \
+    X(swapBuffers, eglSwapBuffers, EGLBoolean(EGLDisplay, EGLSurface))                                                 \
+    X(swapInterval, eglSwapInterval, EGLBoolean(EGLDisplay, EGLint))                                                   \
+    X(getError, eglGetError, EGLint())                                                                                 \
+    X(queryString, eglQueryString, const char*(EGLDisplay, EGLint))                                                    \
+    X(getProcAddress, eglGetProcAddress, void*(const char*))
+#define APP_EGL_MEMBER(member, name, sig) std::add_pointer_t<sig> member = nullptr;
     APP_EGL(APP_EGL_MEMBER)
 #undef APP_EGL_MEMBER
 
     bool load(const base::os::DynLib& lib)
     {
         bool ok = true;
-#define APP_EGL_LOAD(member, name, ret, params)                                                                        \
-    member = lib.function<ret(*) params>(#name);                                                                       \
-    ok = ok && member != nullptr;
+#define APP_EGL_LOAD(member, name, sig)                                                                                \
+    {                                                                                                                  \
+        using Fn = std::add_pointer_t<sig>;                                                                            \
+        (member) = lib.function<Fn>(#name);                                                                            \
+        ok = ok && ((member) != nullptr);                                                                              \
+    }
         APP_EGL(APP_EGL_LOAD)
 #undef APP_EGL_LOAD
         return ok;
@@ -170,10 +177,13 @@ public:
         egl_.swapInterval(display_, target_.wayland ? 0 : 1);
 
         const auto& gles = glesLib();
-#define APP_GLES_LOAD(member, name, ret, params)                                                                       \
-    api_.member = gles.function<ret(*) params>(name);                                                                  \
-    if (api_.member == nullptr)                                                                                        \
-        api_.member = reinterpret_cast<ret(*) params>(egl_.getProcAddress(name));
+#define APP_GLES_LOAD(member, name, sig)                                                                               \
+    {                                                                                                                  \
+        using Fn = std::add_pointer_t<sig>;                                                                            \
+        api_.member = gles.function<Fn>(name);                                                                         \
+        if (api_.member == nullptr)                                                                                    \
+            api_.member = reinterpret_cast<Fn>(egl_.getProcAddress(name));                                             \
+    }
         APP_HAL_GLES2(APP_GLES_LOAD)
 #undef APP_GLES_LOAD
         if (! api_.complete())

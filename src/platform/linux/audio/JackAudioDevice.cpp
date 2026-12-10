@@ -37,7 +37,7 @@ std::optional<hal::AudioDeviceInfo> probeJack(const jack::JackApi& api, const st
     {
         while (ports[captures] != nullptr)
             ++captures;
-        api.free(static_cast<void*>(ports));
+        api.free(reinterpret_cast<void*>(ports));
     }
     i.layouts.push_back({static_cast<double>(api.get_sample_rate(c)),
                          std::max(JackAudioDevice::kDefaultInputs, std::min(captures, JackAudioDevice::kMaxChannels)),
@@ -165,7 +165,7 @@ void JackAudioDevice::connectPhysical()
             else
                 api_.connect(client_, ports[k], mine);
         }
-        api_.free(static_cast<void*>(ports));
+        api_.free(reinterpret_cast<void*>(ports));
     };
     connect(jack::kPortIsInput, outPorts_, true);   // MAIN L/R → system playback 1/2
     connect(jack::kPortIsOutput, inPorts_, false);  // system capture 1/2 → in_1/in_2

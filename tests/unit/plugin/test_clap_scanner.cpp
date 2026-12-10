@@ -257,3 +257,35 @@ TEST_CASE("scanner: search order, byte order within a folder, the first file of 
     CHECK(c.files()[0].path == canon(a + "/C.clap"));
     CHECK(c.files()[3].path == canon(b + "/a.clap"));
 }
+
+TEST_CASE("scanner: scanAll preserves unreached cached paths without use-after-move", "[plugin][scan]")
+{
+    TempDir t;
+    const std::string dirA = t.path + "/dirA";
+    const std::string dirB = t.path + "/dirB";
+    fs::create_directories(dirA);
+    fs::create_directories(dirB);
+    fs::copy_file(plugintest::exampleSynth(), dirA + "/first.clap");
+    fs::copy_file(plugintest::effectFixture(), dirB + "/second.clap");
+
+    const auto canon = [](const std::string& p) { return fs::weakly_canonical(p).string(); };
+    const std::string pathA = canon(dirA + "/first.clap");
+    const std::string pathB = canon(dirB + "/second.clap");
+
+    Scanner initial(options(t));
+    initial.scanAll({dirA, dirB});
+    REQUIRE(initial.files().size() == 2);
+    REQUIRE(initial.saveCache());
+
+    // Re-scan only dirA: pathB is unreached on this pass and must remain intact after pathA is moved first.
+    Scanner reload(options(t));
+    REQUIRE(reload.loadCache());
+    reload.scanAll({dirA});
+    CHECK(reload.probesRun() == 0);
+    REQUIRE(reload.files().size() == 2);
+    CHECK(reload.files()[0].path == pathA);
+    CHECK(reload.files()[1].path == pathB);
+    REQUIRE(reload.find(pathA) != nullptr);
+    REQUIRE(reload.find(pathB) != nullptr);
+    CHECK(reload.plugin("test.instrument") != nullptr);
+}
