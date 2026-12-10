@@ -29,6 +29,8 @@ void hermite4Impl(const Sample* const* src, int channels, Fixed pos, Fixed step,
     {
         const Sample* s = src[c];
         float* d = dst[c];
+        if (s == nullptr || d == nullptr)
+            continue;
         Fixed p = pos;
         for (int k = 0; k < frames; ++k, p += step)
         {
@@ -47,6 +49,8 @@ void linearImpl(const Sample* const* src, int channels, Fixed pos, Fixed step, f
     {
         const Sample* s = src[c];
         float* d = dst[c];
+        if (s == nullptr || d == nullptr)
+            continue;
         Fixed p = pos;
         for (int k = 0; k < frames; ++k, p += step)
         {
@@ -132,6 +136,8 @@ template <typename Sample>
 void hermite4VecImpl(const Sample* const* src, int channels, Fixed pos, Fixed step, float* const* dst,
                      int frames) noexcept
 {
+    if (channels <= 0 || channels > 2)
+        return;
     const int groups = frames / 4;
     Fixed p = pos;
     if (channels == 2)
@@ -255,6 +261,8 @@ template <typename Sample>
 void hermite4CheckedImpl(const Sample* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
                          float* const* dst, int frames) noexcept
 {
+    if (channels <= 0 || channels > 2)
+        return;
     splitRuns(
         srcFrames, pad, -1, 2, pos, step, frames,
         [&](int k, Fixed p, int m) {
@@ -274,6 +282,8 @@ template <typename Sample>
 void linearCheckedImpl(const Sample* const* src, int channels, std::int64_t srcFrames, int pad, Fixed pos, Fixed step,
                        float* const* dst, int frames) noexcept
 {
+    if (channels <= 0 || channels > 2)
+        return;
     splitRuns(
         srcFrames, pad, 0, 1, pos, step, frames,
         [&](int k, Fixed p, int m) {
@@ -342,6 +352,7 @@ struct SincTables
     SincTables() noexcept
     {
         constexpr double beta = 7.0, half = kSincTaps / 2.0, pi = 3.14159265358979323846;
+        constexpr int kCenterTap = kSincTaps / 2 - 1;
         const double i0beta = besselI0(beta);
         for (int b = 0; b < kSincBands; ++b)
         {
@@ -352,7 +363,7 @@ struct SincTables
                 double h[kSincTaps], sum = 0.0;
                 for (int j = 0; j < kSincTaps; ++j)
                 {
-                    const double t = static_cast<double>(j - (kSincTaps / 2 - 1)) - x; // tap idx − 7 + j
+                    const double t = static_cast<double>(j - kCenterTap) - x; // tap idx − 7 + j
                     const double u = fc * t;
                     const double sinc = std::fabs(u) < 1e-12 ? 1.0 : std::sin(pi * u) / (pi * u);
                     const double r = t / half;

@@ -10,12 +10,6 @@ namespace engine::bridge
 {
 namespace
 {
-template <class... F> struct Overload : F...
-{
-    using F::operator()...;
-};
-template <class... F> Overload(F...) -> Overload<F...>;
-
 void drainThunk(void* user, Engine& e) noexcept { static_cast<EngineBridge*>(user)->drain(e); }
 
 bool validScene(int s) noexcept { return s >= 0 && s < kScenes; }
@@ -424,47 +418,53 @@ void EngineBridge::drain(Engine& e) noexcept
 bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
 {
     applied_.fetch_add(1, std::memory_order_relaxed);
-    return std::visit(
-        Overload {
-            [&](const ParamMsg& p) noexcept {
-                if (! applyParam(e, p.id, p.scope, p.value))
-                    ignored_.fetch_add(1, std::memory_order_relaxed);
-                return true;
-            },
-            [&](const LfoDestMsg& p) noexcept {
-                applyLfoDestination(e, p.scope, p.dest);
-                return true;
-            },
-            [&](const TransportCmd& c) noexcept {
-                // Following a MIDI clock with IN START/STOP: only the clock's Start / Continue start the transport (the
-                // domain shows PLAY armed, plan §9.3); STOP still stops it.
-                if (e.midi().clockStarts() && (c.kind == TransportCmd::Play || c.kind == TransportCmd::Continue))
-                {
-                    ignored_.fetch_add(1, std::memory_order_relaxed);
-                    return true;
-                }
-                e.transport().command(c);
-                return true;
-            },
-            [&](const SwitchMsg& s) noexcept {
-                applySwitch(e, s);
-                return true;
-            },
-            [&](const RackMsg& r) noexcept {
-                applyRack(e, r);
-                return true;
-            },
-            [&](const FxMsg& f) noexcept {
-                applyFx(e, f);
-                return true;
-            },
-            [&](const ControlMsg& c) noexcept {
-                applyControl(e, c);
-                return true;
-            },
-            [&](const InstallMsg& i) noexcept { return applyInstall(e, i); },
-        },
-        m);
+    static_assert(std::variant_size_v<EngineMsg> == 8);
+    if (const auto* p = std::get_if<ParamMsg>(&m))
+    {
+        if (! applyParam(e, p->id, p->scope, p->value))
+            ignored_.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+    if (const auto* p = std::get_if<LfoDestMsg>(&m))
+    {
+        applyLfoDestination(e, p->scope, p->dest);
+        return true;
+    }
+    if (const auto* c = std::get_if<TransportCmd>(&m))
+    {
+        // Following a MIDI clock with IN START/STOP: only the clock's Start / Continue start the transport (the
+        // domain shows PLAY armed, plan §9.3); STOP still stops it.
+        if (e.midi().clockStarts() && (c->kind == TransportCmd::Play || c->kind == TransportCmd::Continue))
+        {
+            ignored_.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+        e.transport().command(*c);
+        return true;
+    }
+    if (const auto* s = std::get_if<SwitchMsg>(&m))
+    {
+        applySwitch(e, *s);
+        return true;
+    }
+    if (const auto* r = std::get_if<RackMsg>(&m))
+    {
+        applyRack(e, *r);
+        return true;
+    }
+    if (const auto* f = std::get_if<FxMsg>(&m))
+    {
+        applyFx(e, *f);
+        return true;
+    }
+    if (const auto* c = std::get_if<ControlMsg>(&m))
+    {
+        applyControl(e, *c);
+        return true;
+    }
+    if (const auto* i = std::get_if<InstallMsg>(&m))
+        return applyInstall(e, *i);
+    return true;
 }
 
 bool EngineBridge::swapHeld(Held& slot, const InstallMsg& m) noexcept

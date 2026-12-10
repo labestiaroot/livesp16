@@ -63,7 +63,7 @@ int Project::effectivePattern(int scene, int track) const noexcept
     int p = settings.currentPattern;
     switch (settings.patternScope)
     {
-        case PatternScope::Global: p = settings.currentPattern; break;
+        case PatternScope::Global: break;
         case PatternScope::Scene: p = static_cast<int>(scenes[s].scenePattern); break;
         case PatternScope::Track: p = static_cast<int>(scenes[s].trackPatterns[t]); break;
     }

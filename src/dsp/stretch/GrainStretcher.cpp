@@ -42,11 +42,11 @@ void GrainStretcher::prepare(double sampleRate, int maxBlock, int channels)
     // Grains one call can compute, and the farthest core frame they read (Ha ≤ hop / (0.25 · 0.5)).
     const std::int64_t grainsPerCall = maxWarm + (maxBlock_ + minHop - 1) / minHop + 2; // + 1 for the compute-ahead
     const double maxHa = maxHop / (kMinTimeRatio * kMinPitch);
-    const auto coreSpan = static_cast<std::int64_t>(grainsPerCall * maxHa) + maxW + 2 * maxSearch + 64;
+    const auto coreSpan = static_cast<std::int64_t>(static_cast<double>(grainsPerCall) * maxHa) + maxW + 2 * maxSearch + 64;
     const std::int64_t coreSize = nextPow2(coreSpan);
     coreMask_ = coreSize - 1;
     // Input frames per call: Ha · pitch = hop / timeRatio ≤ 4 · hop per grain, plus one grain's span at pitch 2.
-    maxIn_ = static_cast<int>(grainsPerCall * maxHop / kMinTimeRatio + kMaxPitch * (maxW + maxSearch) + 8);
+    maxIn_ = static_cast<int>(static_cast<double>(grainsPerCall * maxHop) / kMinTimeRatio + kMaxPitch * (maxW + maxSearch) + 8);
     const std::int64_t fifoSize = nextPow2(maxBlock_ + 2 * maxHop + 1); // + the compute-ahead (< one hop)
     fifoMask_ = fifoSize - 1;
     for (int c = 0; c < 2; ++c)
