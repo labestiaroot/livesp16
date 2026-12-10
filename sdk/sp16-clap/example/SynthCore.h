@@ -64,12 +64,18 @@ public:
     {
         Voice* pick = nullptr;
         for (auto& v : voices_)
-            if (v.stage == Stage::Off && pick == nullptr)
+            if (v.stage == Stage::Off)
+            {
                 pick = &v;
+                break;
+            }
         if (pick == nullptr)
+        {
+            pick = &voices_[0];
             for (auto& v : voices_)
-                if (pick == nullptr || v.age < pick->age)
+                if (v.age < pick->age)
                     pick = &v;
+        }
         *pick = Voice {};
         pick->stage = Stage::Attack;
         pick->id = noteId;

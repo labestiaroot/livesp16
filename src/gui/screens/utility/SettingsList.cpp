@@ -853,8 +853,8 @@ private:
     // are offered where the setting has those values (LINK, SYN-014, is P2).
     void makeSyncOptions()
     {
-        syncOptions_ = {"INTERNAL"};
-        syncPorts_ = {0};
+        syncOptions_.assign(1, "INTERNAL");
+        syncPorts_.assign(1, 0);
         if (const auto* spec = values().spec("midi.syncSource"); spec != nullptr && spec->maxValue >= 2)
         {
             syncOptions_.push_back("PRO DJ LINK");
