@@ -16,6 +16,8 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <bit>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -321,4 +323,40 @@ TEST_CASE("StateStore: dual lookup (dir + readAlso) locates, verifies, and rejec
     const auto ids = layered.ids();
     REQUIRE(ids.size() == 1);
     CHECK(ids[0] == onlyPrimary);
+}
+
+TEST_CASE("params state: IEEE-754 -0.0 vs +0.0 bit-exact preservation and exponent zero reduction",
+          "[plugin][state][params-v1]")
+{
+    using plugin::clap::decodeParamsState;
+    using plugin::clap::encodeParamsState;
+
+    const std::vector<ParamValue> pos {{1, +0.0}};
+    const std::vector<ParamValue> neg {{1, -0.0}};
+    const std::string encPos = encodeParamsState(pos);
+    const std::string encNeg = encodeParamsState(neg);
+    CHECK(encPos == "params-v1:[[1, 0.0]]");
+    CHECK(encNeg == "params-v1:[[1, -0.0]]");
+    CHECK(encPos != encNeg);
+
+    const std::vector<ParamValue> edgeValues {
+        {1, +0.0},
+        {2, -0.0},
+        {3, 1.0e-5},
+        {4, 1.0e-10},
+        {5, 1.0e10},
+        {6, -1.0e-12},
+    };
+    const std::string encoded = encodeParamsState(edgeValues);
+    std::vector<ParamValue> decoded;
+    REQUIRE(decodeParamsState(encoded, decoded));
+    REQUIRE(decoded.size() == edgeValues.size());
+    for (std::size_t i = 0; i < edgeValues.size(); ++i)
+    {
+        CHECK(decoded[i].id == edgeValues[i].id);
+        CHECK(std::bit_cast<std::uint64_t>(decoded[i].value) == std::bit_cast<std::uint64_t>(edgeValues[i].value));
+    }
+    CHECK_FALSE(std::signbit(decoded[0].value));
+    CHECK(std::signbit(decoded[1].value));
+    CHECK(std::bit_cast<std::uint64_t>(decoded[0].value) != std::bit_cast<std::uint64_t>(decoded[1].value));
 }

@@ -4,7 +4,7 @@
 #   scripts/ci-audit.sh --lint
 #   scripts/ci-audit.sh --armel-opt <build_dir>
 #   scripts/ci-audit.sh --rt-audit <build_dir>
-#   scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going]
+#   scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going] [--exclude-from <file>] [--exclude-db <compile_commands.json>]
 #   scripts/ci-audit.sh --all <build_dir> [--keep-going]
 #   scripts/ci-audit.sh -h|--help
 set -euo pipefail
@@ -18,7 +18,7 @@ Usage:
   scripts/ci-audit.sh --lint
   scripts/ci-audit.sh --armel-opt <build_dir>
   scripts/ci-audit.sh --rt-audit <build_dir>
-  scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going]
+  scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going] [--exclude-from <file>] [--exclude-db <compile_commands.json>]
   scripts/ci-audit.sh --all <build_dir> [--keep-going]
   scripts/ci-audit.sh -h|--help
 EOF
@@ -425,7 +425,48 @@ PY
 run_clang_tidy() {
   local build_dir
   build_dir="$(resolve_build_dir "${1:-}")"
-  local keep_going="${2:-0}"
+  shift
+  local keep_going=0
+  local -a py_flags=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --keep-going)
+        keep_going=1
+        shift
+        ;;
+      --exclude-from)
+        if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+          echo "ci-audit: --exclude-from requires a file path" >&2
+          usage >&2
+          exit 2
+        fi
+        if [ ! -f "$2" ] || [ ! -r "$2" ]; then
+          echo "ci-audit: --exclude-from file missing or unreadable: $2" >&2
+          exit 2
+        fi
+        py_flags+=("--exclude-from" "$2")
+        shift 2
+        ;;
+      --exclude-db)
+        if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+          echo "ci-audit: --exclude-db requires a compile_commands.json path" >&2
+          usage >&2
+          exit 2
+        fi
+        if [ ! -f "$2" ] || [ ! -r "$2" ]; then
+          echo "ci-audit: --exclude-db file missing or unreadable: $2" >&2
+          exit 2
+        fi
+        py_flags+=("--exclude-db" "$2")
+        shift 2
+        ;;
+      *)
+        echo "ci-audit: unknown --clang-tidy option '$1'" >&2
+        usage >&2
+        exit 2
+        ;;
+    esac
+  done
   local db="$build_dir/compile_commands.json"
   if [ ! -f "$db" ]; then
     echo "ci-audit: --clang-tidy missing compile_commands.json in $build_dir" >&2
@@ -436,7 +477,7 @@ run_clang_tidy() {
     exit 1
   fi
   echo "== ci-audit: --clang-tidy (keep-going=$keep_going) =="
-  python3 - "$db" "$build_dir" "$REPO_ROOT" "$keep_going" <<'PY'
+  python3 - "$db" "$build_dir" "$REPO_ROOT" "$keep_going" ${py_flags[@]+"${py_flags[@]}"} <<'PY'
 import concurrent.futures
 import json
 import os
@@ -449,29 +490,115 @@ build_dir = sys.argv[2]
 repo_root = sys.argv[3].rstrip("/")
 keep_going = sys.argv[4] == "1"
 
-entries = json.loads(db_path.read_text(encoding="utf-8"))
-seen: set[str] = set()
-tus: list[str] = []
-for entry in entries:
-    raw = str(entry.get("file", "")).replace("\\", "/")
-    try:
-        resolved = str(pathlib.Path(raw).resolve()).replace("\\", "/")
-    except OSError:
-        resolved = raw
-    if not resolved.startswith(repo_root + "/src/"):
-        continue
-    if not resolved.endswith((".cpp", ".cc", ".cxx")):
-        continue
-    if resolved not in seen:
-        seen.add(resolved)
-        tus.append(resolved)
+exclude_files: list[str] = []
+exclude_dbs: list[str] = []
+idx = 5
+while idx < len(sys.argv):
+    flag = sys.argv[idx]
+    if flag == "--exclude-from" and idx + 1 < len(sys.argv):
+        exclude_files.append(sys.argv[idx + 1])
+        idx += 2
+    elif flag == "--exclude-db" and idx + 1 < len(sys.argv):
+        exclude_dbs.append(sys.argv[idx + 1])
+        idx += 2
+    else:
+        print(f"clang-tidy ERROR: unexpected option {flag!r}", file=sys.stderr)
+        sys.exit(2)
+
+def extract_src_tus(compile_db: pathlib.Path) -> list[str]:
+    entries = json.loads(compile_db.read_text(encoding="utf-8"))
+    seen: set[str] = set()
+    result: list[str] = []
+    repo_path = pathlib.Path(repo_root)
+    for entry in entries:
+        raw = str(entry.get("file", "")).replace("\\", "/")
+        if not raw:
+            continue
+        try:
+            candidate = pathlib.Path(raw)
+            if not candidate.is_absolute():
+                candidate = repo_path / raw
+            resolved = str(candidate.resolve()).replace("\\", "/")
+        except OSError:
+            resolved = raw
+        if not resolved.startswith(repo_root + "/src/"):
+            continue
+        if not resolved.endswith((".cpp", ".cc", ".cxx")):
+            continue
+        if resolved not in seen:
+            seen.add(resolved)
+            result.append(resolved)
+    return result
+
+tus = extract_src_tus(db_path)
 
 if not tus:
     print("clang-tidy ERROR: no src/ translation units found in compile_commands.json", file=sys.stderr)
     sys.exit(1)
 
+exclude_prefixes: list[str] = []
+for ef in exclude_files:
+    ef_path = pathlib.Path(ef)
+    try:
+        raw_text = ef_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"clang-tidy ERROR: unable to read --exclude-from {ef}: {exc}", file=sys.stderr)
+        sys.exit(2)
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip().replace("\\", "/")
+        if not line or line.startswith("#"):
+            continue
+        while line.startswith("./"):
+            line = line[2:]
+        line = line.lstrip("/")
+        if line:
+            exclude_prefixes.append(line)
+
+excluded_count = 0
+if exclude_prefixes:
+    prefix_tuple = tuple(exclude_prefixes)
+    filtered_tus: list[str] = []
+    repo_prefix_len = len(repo_root) + 1
+    for tu in tus:
+        rel_tu = tu[repo_prefix_len:]
+        if rel_tu.startswith(prefix_tuple):
+            excluded_count += 1
+        else:
+            filtered_tus.append(tu)
+    tus = filtered_tus
+    if not tus:
+        print("clang-tidy ERROR: no src/ translation units left after --exclude-from filtering", file=sys.stderr)
+        sys.exit(1)
+
+skipped_db = 0
+if exclude_dbs:
+    covered_tus: set[str] = set()
+    for edb in exclude_dbs:
+        edb_path = pathlib.Path(edb)
+        if not edb_path.is_file():
+            print(f"clang-tidy ERROR: --exclude-db file does not exist: {edb}", file=sys.stderr)
+            sys.exit(2)
+        covered_tus.update(extract_src_tus(edb_path))
+    remaining_tus: list[str] = []
+    for tu in tus:
+        if tu in covered_tus:
+            skipped_db += 1
+        else:
+            remaining_tus.append(tu)
+    tus = remaining_tus
+
 jobs = max(1, os.cpu_count() or 1)
-print(f"clang-tidy: auditing {len(tus)} src/ translation unit(s) with {jobs} worker(s)")
+notes: list[str] = []
+if exclude_files:
+    notes.append(f"excluded {excluded_count} via --exclude-from")
+if exclude_dbs:
+    notes.append(f"skipped {skipped_db} already in --exclude-db")
+suffix = f" ({', '.join(notes)})" if notes else ""
+print(f"clang-tidy: auditing {len(tus)} src/ translation unit(s) with {jobs} worker(s){suffix}")
+
+if not tus:
+    print(f"ci-audit: --clang-tidy PASS (0/0 clean{suffix})")
+    sys.exit(0)
 
 def normalize_output(text: str) -> str:
     return text.replace(repo_root + "/", "")
@@ -555,30 +682,21 @@ case "$mode" in
     run_rt_audit "$1"
     ;;
   --clang-tidy)
-    if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    if [ "$#" -lt 1 ]; then
       usage >&2
       exit 2
     fi
-    keep_going=0
-    if [ "$#" -eq 2 ]; then
-      if [ "$2" = "--keep-going" ]; then
-        keep_going=1
-      else
-        usage >&2
-        exit 2
-      fi
-    fi
-    run_clang_tidy "$1" "$keep_going"
+    run_clang_tidy "$@"
     ;;
   --all)
     if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
       usage >&2
       exit 2
     fi
-    keep_going=0
+    all_tidy_flag=()
     if [ "$#" -eq 2 ]; then
       if [ "$2" = "--keep-going" ]; then
-        keep_going=1
+        all_tidy_flag=("--keep-going")
       else
         usage >&2
         exit 2
@@ -592,7 +710,7 @@ case "$mode" in
       && grep -qi "^CMAKE_BUILD_TYPE:STRING=Release$" "$bdir/CMakeCache.txt"; then
       run_armel_opt "$bdir"
     fi
-    run_clang_tidy "$bdir" "$keep_going"
+    run_clang_tidy "$bdir" ${all_tidy_flag[@]+"${all_tidy_flag[@]}"}
     ;;
   *)
     echo "ci-audit: unknown option '$mode'" >&2

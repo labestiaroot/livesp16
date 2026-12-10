@@ -161,3 +161,24 @@ TEST_CASE("plugin screen: a plug-in without the extension", "[plugin][screen]")
     CHECK_FALSE(screen.open());
     CHECK(screen.frame(0).empty());
 }
+
+TEST_CASE("remote controls: null-page safety when plug-in exposes zero parameters", "[plugin][remote]")
+{
+    Hosted h(plugintest::fixture("clap_delay_fixture.clap"), "test.delay");
+    RemoteControls rc(*h.inst);
+    CHECK_FALSE(rc.usesPluginPages());
+    CHECK_FALSE(rc.usesScreenBank());
+    CHECK(rc.pageCount() == 0);
+    CHECK(rc.page() == nullptr);
+    CHECK(rc.paramFor(0, false) == nullptr);
+    CHECK(rc.paramFor(0, true) == nullptr);
+    CHECK_FALSE(rc.turn(0, false, 1, 100));
+    CHECK_FALSE(rc.selectPage(0));
+    CHECK_FALSE(rc.stepPage(1));
+
+    // Refresh & idle with current page() == nullptr must not dereference null.
+    rc.refresh();
+    rc.idle(200);
+    CHECK(rc.pageCount() == 0);
+    CHECK(rc.page() == nullptr);
+}

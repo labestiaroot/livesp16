@@ -681,3 +681,24 @@ TEST_CASE("notes.router.bug04d: non-focused rack parity for StepMuted, mute/solo
     CHECK(r->mixer.applied(5, 6) == r->mixer.applied(0, 6));
     CHECK((r->mixer.audibleMask(5) & (1u << 6)) != 0u);
 }
+
+TEST_CASE("notes.lockset: LockSet::get safely returns false when values pointer is null", "[notes]")
+{
+    LockSet locks {};
+    locks.mask = ~0ull;
+    locks.values = nullptr;
+
+    float v = 77.5f;
+    CHECK_FALSE(locks.get(0, v));
+    CHECK_FALSE(locks.get(3, v));
+    CHECK_FALSE(locks.get(15, v));
+    CHECK(v == 77.5f);
+
+    float vals[4] {1.0f, 2.0f, 3.0f, 42.5f};
+    locks.mask = std::uint64_t {1} << 3;
+    locks.values = vals;
+    CHECK_FALSE(locks.get(2, v));
+    CHECK(v == 77.5f);
+    CHECK(locks.get(3, v));
+    CHECK(v == 42.5f);
+}

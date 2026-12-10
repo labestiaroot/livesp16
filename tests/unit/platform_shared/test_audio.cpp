@@ -210,3 +210,29 @@ TEST_CASE("WAV writer supports Pcm24/Pcm32 and writeWavAtomic guarantees 0 .tmp 
 
     fs::remove_all(dir);
 }
+
+TEST_CASE("paced audio device: destructor stops, joins period thread, and notifies callback", "[platform][audio]")
+{
+    struct TrackingCallback final : hal::AudioCallback
+    {
+        std::atomic<int> prepared {0};
+        std::atomic<int> periods {0};
+        std::atomic<int> stoppedCount {0};
+        void prepare(const hal::AudioFormat&) override { prepared.fetch_add(1, std::memory_order_relaxed); }
+        void process(const hal::AudioIO&) noexcept override { periods.fetch_add(1, std::memory_order_relaxed); }
+        void stopped() noexcept override { stoppedCount.fetch_add(1, std::memory_order_relaxed); }
+    };
+
+    const auto map = normalMap();
+    TrackingCallback cb;
+    {
+        NullAudioDevice dev(NullAudioDevice::describe(), stereo(441), map); // 10 ms periods
+        REQUIRE(dev.start(cb).ok());
+        for (int i = 0; i < 100 && cb.periods.load(std::memory_order_relaxed) == 0; ++i)
+            base::os::sleepForNs(5'000'000);
+        REQUIRE(cb.periods.load(std::memory_order_relaxed) >= 1);
+        // Destroy dev without calling dev.stop() explicitly.
+    }
+    CHECK(cb.prepared.load(std::memory_order_relaxed) == 1);
+    CHECK(cb.stoppedCount.load(std::memory_order_relaxed) == 1);
+}

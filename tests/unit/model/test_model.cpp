@@ -1,4 +1,5 @@
 // The model and its reflection table.
+#include "model/LfoLaw.h"
 #include "model/Reflect.h"
 
 #include <catch_amalgamated.hpp>
@@ -106,4 +107,33 @@ TEST_CASE("model: step locks stay sorted and unique", "[model]")
     CHECK(p.clearLock(0, 5, model::LockSlot::MidiNote));
     CHECK_FALSE(p.clearLock(0, 5, model::LockSlot::MidiNote));
     CHECK(p.locks.size() == 2);
+}
+
+TEST_CASE("model.lfo: syncDivisionKnob clamps out-of-range indices and round-trips both tables", "[model][lfo]")
+{
+    using model::lfo::divisions;
+    using model::lfo::syncDivisionIndex;
+    using model::lfo::syncDivisionKnob;
+    using model::lfo::SyncTable;
+
+    static_assert(syncDivisionKnob(0, SyncTable::Steps) == 0.0f);
+    static_assert(syncDivisionKnob(-1, SyncTable::Steps) == 0.0f);
+    static_assert(syncDivisionKnob(999, SyncTable::Musical) <= model::lfo::kKnobMax);
+
+    for (const auto table : {SyncTable::Steps, SyncTable::Musical})
+    {
+        const int n = static_cast<int>(divisions(table).size());
+        REQUIRE(n > 0);
+        CHECK(syncDivisionKnob(-10, table) == 0.0f);
+        CHECK(syncDivisionKnob(0, table) == 0.0f);
+        CHECK(syncDivisionKnob(n, table) == syncDivisionKnob(n - 1, table));
+        CHECK(syncDivisionKnob(1000, table) == syncDivisionKnob(n - 1, table));
+        for (int i = 0; i < n; ++i)
+        {
+            const float knob = syncDivisionKnob(i, table);
+            CHECK(knob >= 0.0f);
+            CHECK(knob <= model::lfo::kKnobMax);
+            CHECK(syncDivisionIndex(knob, table) == i);
+        }
+    }
 }

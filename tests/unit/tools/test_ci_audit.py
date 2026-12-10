@@ -36,6 +36,7 @@ CMAKE_PRESETS = REPO_ROOT / "CMakePresets.json"
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE_YML = REPO_ROOT / ".github" / "workflows" / "release.yml"
 CLANG_TIDY_ROOT = REPO_ROOT / ".clang-tidy"
+CLANG_TIDY_WAVE2_EXCLUDES = REPO_ROOT / ".github" / "clang-tidy-wave2-excludes.txt"
 CLANG_TIDY_RT_MODULES = ("dsp", "engine", "fx", "midi")
 
 
@@ -424,6 +425,159 @@ class CiAuditScriptTests(unittest.TestCase):
             leak_malloc = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
             self.assertNotEqual(leak_malloc.returncode, 0, "malloc inside dsp::process must fail --rt-audit")
 
+    def test_clang_tidy_wave2_excludes_file(self) -> None:
+        self.assertTrue(CLANG_TIDY_WAVE2_EXCLUDES.is_file(), f"Missing {CLANG_TIDY_WAVE2_EXCLUDES}")
+        raw = CLANG_TIDY_WAVE2_EXCLUDES.read_bytes()
+        self.assertNotIn(b"\r", raw, "clang-tidy-wave2-excludes.txt must use LF line endings")
+        text = raw.decode("utf-8")
+        self.assertNotIn("freesp16", text.lower())
+        self.assertNotIn("deck::", text)
+
+        prefixes = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        expected = [
+            "src/services/",
+            "src/domain/",
+            "src/surface/",
+            "src/gui/",
+            "src/app/",
+        ]
+        self.assertEqual(prefixes, expected)
+        for prefix in prefixes:
+            self.assertTrue((REPO_ROOT / prefix).is_dir(), f"Excluded Wave 2 directory missing: {prefix}")
+
+    def test_clang_tidy_exclude_from_and_exclude_db_cli(self) -> None:
+        if platform.system() != "Linux":
+            self.skipTest("ci-audit.sh --clang-tidy CLI tests run on Linux/WSL2")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            log_file = root / "invoked.log"
+            fake_ct = fake_bin / "clang-tidy"
+            fake_ct.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os, pathlib, sys\n"
+                "log = pathlib.Path(os.environ['FAKE_CT_LOG'])\n"
+                "with log.open('a', encoding='utf-8') as fh:\n"
+                "    fh.write(sys.argv[-1] + '\\n')\n"
+                "sys.exit(int(os.environ.get('FAKE_CT_RC', '0')))\n",
+                encoding="utf-8",
+            )
+            fake_ct.chmod(0o755)
+
+            bdir = root / "build_a"
+            bdir.mkdir()
+            tu_engine = str(REPO_ROOT / "src" / "engine" / "Engine.cpp")
+            tu_dsp = str(REPO_ROOT / "src" / "dsp" / "Filters.cpp")
+            tu_services = str(REPO_ROOT / "src" / "services" / "ProjectStore.cpp")
+            tu_domain = str(REPO_ROOT / "src" / "domain" / "PatternOps.cpp")
+            tu_gui = str(REPO_ROOT / "src" / "gui" / "Window.cpp")
+            tu_test = str(REPO_ROOT / "tests" / "unit" / "model" / "test_model.cpp")
+
+            def write_db(path: pathlib.Path, files: list[str]) -> None:
+                path.write_text(
+                    json.dumps(
+                        [
+                            {
+                                "directory": str(path.parent),
+                                "command": f"clang++ -std=c++20 -c {f} -o obj.o",
+                                "file": f,
+                            }
+                            for f in files
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+
+            write_db(
+                bdir / "compile_commands.json",
+                [tu_engine, tu_dsp, tu_services, tu_domain, tu_gui, tu_test],
+            )
+
+            env = {
+                "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+                "FAKE_CT_LOG": str(log_file),
+            }
+
+            # 1. Missing --exclude-from / --exclude-db files or bad arity fail non-zero
+            for bad_args in (
+                ["--clang-tidy", str(bdir), "--exclude-from"],
+                ["--clang-tidy", str(bdir), "--exclude-from", str(root / "does-not-exist.txt")],
+                ["--clang-tidy", str(bdir), "--exclude-db"],
+                ["--clang-tidy", str(bdir), "--exclude-db", str(root / "does-not-exist.json")],
+            ):
+                bad = run_cmd([str(CI_AUDIT), *bad_args], env=env)
+                self.assertNotEqual(bad.returncode, 0, f"Expected non-zero for {bad_args}")
+
+            # 2. --exclude-from skips matching prefixes while ignoring comments and blank lines
+            exc_file = root / "excludes.txt"
+            exc_file.write_text(
+                "# Comment line\n\n  ./src/services/  \n/src/domain/\nsrc/gui/\n",
+                encoding="utf-8",
+            )
+            res = run_cmd([str(CI_AUDIT), "--clang-tidy", str(bdir), "--exclude-from", str(exc_file)], env=env)
+            self.assertEqual(res.returncode, 0, f"--exclude-from failed:\n{res.stdout}\n{res.stderr}")
+            self.assertIn("excluded 3 via --exclude-from", res.stdout)
+            self.assertIn("auditing 2 src/ translation unit(s)", res.stdout)
+            invoked = sorted(log_file.read_text(encoding="utf-8").splitlines())
+            self.assertEqual(invoked, sorted([tu_engine, tu_dsp]))
+
+            # 3. Filtering out all TUs via --exclude-from alone must fail non-zero
+            all_exc = root / "exclude-all.txt"
+            all_exc.write_text("src/\n", encoding="utf-8")
+            empty_res = run_cmd(
+                [str(CI_AUDIT), "--clang-tidy", str(bdir), "--exclude-from", str(all_exc)],
+                env=env,
+            )
+            self.assertNotEqual(empty_res.returncode, 0, "Filtering out all TUs must fail non-zero")
+            self.assertIn("no src/ translation units left", empty_res.stderr)
+
+            # 4. --exclude-db deduplicates TUs already present in another compile_commands.json
+            other_db = root / "other_compile_commands.json"
+            write_db(other_db, [tu_engine, str(REPO_ROOT / "src" / "base" / "Log.cpp")])
+            log_file.unlink()
+            dedup = run_cmd(
+                [
+                    str(CI_AUDIT),
+                    "--clang-tidy",
+                    str(bdir),
+                    "--exclude-from",
+                    str(exc_file),
+                    "--exclude-db",
+                    str(other_db),
+                ],
+                env=env,
+            )
+            self.assertEqual(dedup.returncode, 0, f"--exclude-db failed:\n{dedup.stdout}\n{dedup.stderr}")
+            self.assertIn("excluded 3 via --exclude-from, skipped 1 already in --exclude-db", dedup.stdout)
+            self.assertIn("auditing 1 src/ translation unit(s)", dedup.stdout)
+            self.assertEqual(log_file.read_text(encoding="utf-8").splitlines(), [tu_dsp])
+
+            # 5. --exclude-db covering all remaining TUs exits 0 cleanly (0/0 clean)
+            full_other_db = root / "full_other_compile_commands.json"
+            write_db(full_other_db, [tu_engine, tu_dsp])
+            log_file.unlink()
+            zero_left = run_cmd(
+                [
+                    str(CI_AUDIT),
+                    "--clang-tidy",
+                    str(bdir),
+                    "--exclude-from",
+                    str(exc_file),
+                    "--exclude-db",
+                    str(full_other_db),
+                ],
+                env=env,
+            )
+            self.assertEqual(zero_left.returncode, 0, f"Full --exclude-db dedup failed:\n{zero_left.stdout}\n{zero_left.stderr}")
+            self.assertIn("PASS (0/0 clean", zero_left.stdout)
+            self.assertFalse(log_file.exists())
+
 
 class ClangTidyConfigTests(unittest.TestCase):
     def test_root_and_rt_tier_clang_tidy_configs(self) -> None:
@@ -639,9 +793,43 @@ class WorkflowInvariantsTests(unittest.TestCase):
             self.assertEqual(len(uploads), 1, f"Job '{job_id}' must upload '{artifact_name}'")
             self.assertEqual(uploads[0].get("if"), "always()")
 
-        # clang-tidy remains isolated diagnostic pending PR-E1B-2..3
+        # PR-E1B-2: Wave 1 (14 modules) is blocking; Wave 2 diagnostic step remains continue-on-error until PR-E1B-3
         self.assertNotIn("clang-tidy", jobs["publish-nightly"]["needs"])
-        self.assertIs(jobs["clang-tidy"].get("continue-on-error"), True, "clang-tidy remains diagnostic in PR-E1B-1")
+        ct_job = jobs["clang-tidy"]
+        self.assertEqual(ct_job.get("name"), "clang-tidy (Wave 1 blocking)")
+        self.assertIsNot(
+            ct_job.get("continue-on-error", False),
+            True,
+            "clang-tidy job must not set continue-on-error: true in PR-E1B-2",
+        )
+        ct_steps = ct_job.get("steps", [])
+        wave1_step = next(
+            (s for s in ct_steps if "Wave 1" in s.get("name", "")),
+            None,
+        )
+        self.assertIsNotNone(wave1_step, "clang-tidy job missing Wave 1 blocking step")
+        self.assertIsNot(
+            wave1_step.get("continue-on-error", False),
+            True,
+            "Wave 1 clang-tidy step must not set continue-on-error: true",
+        )
+        wave1_run = str(wave1_step.get("run", ""))
+        self.assertIn("--exclude-from .github/clang-tidy-wave2-excludes.txt", wave1_run)
+        self.assertIn("--exclude-db build/linux-clang/compile_commands.json", wave1_run)
+
+        wave2_step = next(
+            (s for s in ct_steps if "Wave 2" in s.get("name", "")),
+            None,
+        )
+        self.assertIsNotNone(wave2_step, "clang-tidy job missing Wave 2 diagnostic step")
+        self.assertIs(
+            wave2_step.get("continue-on-error"),
+            True,
+            "Wave 2 diagnostic clang-tidy step must keep continue-on-error: true until PR-E1B-3",
+        )
+        self.assertIn("--keep-going", str(wave2_step.get("run", "")))
+
+        self.assertGreaterEqual(jobs["relsan"]["timeout-minutes"], 55)
 
         # armel step also uploads diag-rt-audit-armel
         armel_uploads = [
@@ -692,6 +880,7 @@ class CleanRoomHygieneTests(unittest.TestCase):
             CLANG_TIDY_ROOT,
             CI_YML,
             RELEASE_YML,
+            CLANG_TIDY_WAVE2_EXCLUDES,
             *(REPO_ROOT / "src" / m / ".clang-tidy" for m in CLANG_TIDY_RT_MODULES),
         ]
         private_ip_re = re.compile(r"\b(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
