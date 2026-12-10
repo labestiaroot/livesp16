@@ -181,17 +181,18 @@ void Scanner::scanAll(const std::vector<std::string>& dirs)
     // reach after them, so plugin() and the pickers take the first file that offers an id.
     std::vector<ScannedFile> ordered;
     ordered.reserve(files_.size());
+    std::vector<std::uint8_t> taken(files_.size(), 0);
     for (const auto& p : binaries)
-        for (auto& f : files_)
-            if (f.path == p)
+        for (std::size_t i = 0; i < files_.size(); ++i)
+            if (! taken[i] && files_[i].path == p)
             {
-                ordered.push_back(std::move(f));
-                f.path.clear();
+                ordered.push_back(std::move(files_[i]));
+                taken[i] = 1;
                 break;
             }
-    for (auto& f : files_)
-        if (! f.path.empty())
-            ordered.push_back(std::move(f));
+    for (std::size_t i = 0; i < files_.size(); ++i)
+        if (! taken[i] && ! files_[i].path.empty())
+            ordered.push_back(std::move(files_[i]));
     files_ = std::move(ordered);
     // The duplicates it ignores, named.
     for (std::size_t k = 0; k < files_.size(); ++k)

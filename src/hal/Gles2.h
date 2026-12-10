@@ -5,77 +5,78 @@
 // platform. Types are the GLES2 ABI's: GLenum/GLbitfield/GLuint = unsigned, GLint/GLsizei = int, GLfloat = float,
 // GLboolean = unsigned char, GLintptr/GLsizeiptr = std::ptrdiff_t.
 //
-// A row: X(member, "glName", return type, (parameter list)). Add a row to use a new GL function.
+// A row: X(member, "glName", function signature). Add a row to use a new GL function.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace hal
 {
 // clang-format off
 #define APP_HAL_GLES2(X) \
-    X(activeTexture, "glActiveTexture", void, (unsigned texture)) \
-    X(attachShader, "glAttachShader", void, (unsigned program, unsigned shader)) \
-    X(bindAttribLocation, "glBindAttribLocation", void, (unsigned program, unsigned index, const char* name)) \
-    X(bindBuffer, "glBindBuffer", void, (unsigned target, unsigned buffer)) \
-    X(bindFramebuffer, "glBindFramebuffer", void, (unsigned target, unsigned framebuffer)) \
-    X(bindTexture, "glBindTexture", void, (unsigned target, unsigned texture)) \
-    X(blendFunc, "glBlendFunc", void, (unsigned sfactor, unsigned dfactor)) \
-    X(bufferData, "glBufferData", void, (unsigned target, std::ptrdiff_t size, const void* data, unsigned usage)) \
-    X(bufferSubData, "glBufferSubData", void, (unsigned target, std::ptrdiff_t offset, std::ptrdiff_t size, const void* data)) \
-    X(clear, "glClear", void, (unsigned mask)) \
-    X(clearColor, "glClearColor", void, (float r, float g, float b, float a)) \
-    X(compileShader, "glCompileShader", void, (unsigned shader)) \
-    X(createProgram, "glCreateProgram", unsigned, ()) \
-    X(createShader, "glCreateShader", unsigned, (unsigned type)) \
-    X(deleteBuffers, "glDeleteBuffers", void, (int n, const unsigned* buffers)) \
-    X(deleteFramebuffers, "glDeleteFramebuffers", void, (int n, const unsigned* framebuffers)) \
-    X(deleteProgram, "glDeleteProgram", void, (unsigned program)) \
-    X(deleteShader, "glDeleteShader", void, (unsigned shader)) \
-    X(deleteTextures, "glDeleteTextures", void, (int n, const unsigned* textures)) \
-    X(disable, "glDisable", void, (unsigned cap)) \
-    X(disableVertexAttribArray, "glDisableVertexAttribArray", void, (unsigned index)) \
-    X(drawArrays, "glDrawArrays", void, (unsigned mode, int first, int count)) \
-    X(drawElements, "glDrawElements", void, (unsigned mode, int count, unsigned type, const void* indices)) \
-    X(enable, "glEnable", void, (unsigned cap)) \
-    X(enableVertexAttribArray, "glEnableVertexAttribArray", void, (unsigned index)) \
-    X(finish, "glFinish", void, ()) \
-    X(flush, "glFlush", void, ()) \
-    X(framebufferTexture2D, "glFramebufferTexture2D", void, (unsigned target, unsigned attachment, unsigned textarget, unsigned texture, int level)) \
-    X(genBuffers, "glGenBuffers", void, (int n, unsigned* buffers)) \
-    X(genFramebuffers, "glGenFramebuffers", void, (int n, unsigned* framebuffers)) \
-    X(genTextures, "glGenTextures", void, (int n, unsigned* textures)) \
-    X(getAttribLocation, "glGetAttribLocation", int, (unsigned program, const char* name)) \
-    X(getError, "glGetError", unsigned, ()) \
-    X(getIntegerv, "glGetIntegerv", void, (unsigned pname, int* data)) \
-    X(getProgramInfoLog, "glGetProgramInfoLog", void, (unsigned program, int bufSize, int* length, char* infoLog)) \
-    X(getProgramiv, "glGetProgramiv", void, (unsigned program, unsigned pname, int* params)) \
-    X(getShaderInfoLog, "glGetShaderInfoLog", void, (unsigned shader, int bufSize, int* length, char* infoLog)) \
-    X(getShaderiv, "glGetShaderiv", void, (unsigned shader, unsigned pname, int* params)) \
-    X(getString, "glGetString", const unsigned char*, (unsigned name)) \
-    X(getUniformLocation, "glGetUniformLocation", int, (unsigned program, const char* name)) \
-    X(linkProgram, "glLinkProgram", void, (unsigned program)) \
-    X(pixelStorei, "glPixelStorei", void, (unsigned pname, int param)) \
-    X(readPixels, "glReadPixels", void, (int x, int y, int width, int height, unsigned format, unsigned type, void* pixels)) \
-    X(scissor, "glScissor", void, (int x, int y, int width, int height)) \
-    X(shaderSource, "glShaderSource", void, (unsigned shader, int count, const char* const* string, const int* length)) \
-    X(texImage2D, "glTexImage2D", void, (unsigned target, int level, int internalformat, int width, int height, int border, unsigned format, unsigned type, const void* pixels)) \
-    X(texParameteri, "glTexParameteri", void, (unsigned target, unsigned pname, int param)) \
-    X(texSubImage2D, "glTexSubImage2D", void, (unsigned target, int level, int xoffset, int yoffset, int width, int height, unsigned format, unsigned type, const void* pixels)) \
-    X(uniform1f, "glUniform1f", void, (int location, float v0)) \
-    X(uniform1i, "glUniform1i", void, (int location, int v0)) \
-    X(uniform2f, "glUniform2f", void, (int location, float v0, float v1)) \
-    X(uniform4f, "glUniform4f", void, (int location, float v0, float v1, float v2, float v3)) \
-    X(uniformMatrix4fv, "glUniformMatrix4fv", void, (int location, int count, unsigned char transpose, const float* value)) \
-    X(useProgram, "glUseProgram", void, (unsigned program)) \
-    X(vertexAttribPointer, "glVertexAttribPointer", void, (unsigned index, int size, unsigned type, unsigned char normalized, int stride, const void* pointer)) \
-    X(viewport, "glViewport", void, (int x, int y, int width, int height))
+    X(activeTexture, "glActiveTexture", void(unsigned texture)) \
+    X(attachShader, "glAttachShader", void(unsigned program, unsigned shader)) \
+    X(bindAttribLocation, "glBindAttribLocation", void(unsigned program, unsigned index, const char* name)) \
+    X(bindBuffer, "glBindBuffer", void(unsigned target, unsigned buffer)) \
+    X(bindFramebuffer, "glBindFramebuffer", void(unsigned target, unsigned framebuffer)) \
+    X(bindTexture, "glBindTexture", void(unsigned target, unsigned texture)) \
+    X(blendFunc, "glBlendFunc", void(unsigned sfactor, unsigned dfactor)) \
+    X(bufferData, "glBufferData", void(unsigned target, std::ptrdiff_t size, const void* data, unsigned usage)) \
+    X(bufferSubData, "glBufferSubData", void(unsigned target, std::ptrdiff_t offset, std::ptrdiff_t size, const void* data)) \
+    X(clear, "glClear", void(unsigned mask)) \
+    X(clearColor, "glClearColor", void(float r, float g, float b, float a)) \
+    X(compileShader, "glCompileShader", void(unsigned shader)) \
+    X(createProgram, "glCreateProgram", unsigned()) \
+    X(createShader, "glCreateShader", unsigned(unsigned type)) \
+    X(deleteBuffers, "glDeleteBuffers", void(int n, const unsigned* buffers)) \
+    X(deleteFramebuffers, "glDeleteFramebuffers", void(int n, const unsigned* framebuffers)) \
+    X(deleteProgram, "glDeleteProgram", void(unsigned program)) \
+    X(deleteShader, "glDeleteShader", void(unsigned shader)) \
+    X(deleteTextures, "glDeleteTextures", void(int n, const unsigned* textures)) \
+    X(disable, "glDisable", void(unsigned cap)) \
+    X(disableVertexAttribArray, "glDisableVertexAttribArray", void(unsigned index)) \
+    X(drawArrays, "glDrawArrays", void(unsigned mode, int first, int count)) \
+    X(drawElements, "glDrawElements", void(unsigned mode, int count, unsigned type, const void* indices)) \
+    X(enable, "glEnable", void(unsigned cap)) \
+    X(enableVertexAttribArray, "glEnableVertexAttribArray", void(unsigned index)) \
+    X(finish, "glFinish", void()) \
+    X(flush, "glFlush", void()) \
+    X(framebufferTexture2D, "glFramebufferTexture2D", void(unsigned target, unsigned attachment, unsigned textarget, unsigned texture, int level)) \
+    X(genBuffers, "glGenBuffers", void(int n, unsigned* buffers)) \
+    X(genFramebuffers, "glGenFramebuffers", void(int n, unsigned* framebuffers)) \
+    X(genTextures, "glGenTextures", void(int n, unsigned* textures)) \
+    X(getAttribLocation, "glGetAttribLocation", int(unsigned program, const char* name)) \
+    X(getError, "glGetError", unsigned()) \
+    X(getIntegerv, "glGetIntegerv", void(unsigned pname, int* data)) \
+    X(getProgramInfoLog, "glGetProgramInfoLog", void(unsigned program, int bufSize, int* length, char* infoLog)) \
+    X(getProgramiv, "glGetProgramiv", void(unsigned program, unsigned pname, int* params)) \
+    X(getShaderInfoLog, "glGetShaderInfoLog", void(unsigned shader, int bufSize, int* length, char* infoLog)) \
+    X(getShaderiv, "glGetShaderiv", void(unsigned shader, unsigned pname, int* params)) \
+    X(getString, "glGetString", const unsigned char*(unsigned name)) \
+    X(getUniformLocation, "glGetUniformLocation", int(unsigned program, const char* name)) \
+    X(linkProgram, "glLinkProgram", void(unsigned program)) \
+    X(pixelStorei, "glPixelStorei", void(unsigned pname, int param)) \
+    X(readPixels, "glReadPixels", void(int x, int y, int width, int height, unsigned format, unsigned type, void* pixels)) \
+    X(scissor, "glScissor", void(int x, int y, int width, int height)) \
+    X(shaderSource, "glShaderSource", void(unsigned shader, int count, const char* const* string, const int* length)) \
+    X(texImage2D, "glTexImage2D", void(unsigned target, int level, int internalformat, int width, int height, int border, unsigned format, unsigned type, const void* pixels)) \
+    X(texParameteri, "glTexParameteri", void(unsigned target, unsigned pname, int param)) \
+    X(texSubImage2D, "glTexSubImage2D", void(unsigned target, int level, int xoffset, int yoffset, int width, int height, unsigned format, unsigned type, const void* pixels)) \
+    X(uniform1f, "glUniform1f", void(int location, float v0)) \
+    X(uniform1i, "glUniform1i", void(int location, int v0)) \
+    X(uniform2f, "glUniform2f", void(int location, float v0, float v1)) \
+    X(uniform4f, "glUniform4f", void(int location, float v0, float v1, float v2, float v3)) \
+    X(uniformMatrix4fv, "glUniformMatrix4fv", void(int location, int count, unsigned char transpose, const float* value)) \
+    X(useProgram, "glUseProgram", void(unsigned program)) \
+    X(vertexAttribPointer, "glVertexAttribPointer", void(unsigned index, int size, unsigned type, unsigned char normalized, int stride, const void* pointer)) \
+    X(viewport, "glViewport", void(int x, int y, int width, int height))
 // clang-format on
 
 struct Gles2Api
 {
-#define APP_HAL_GLES2_MEMBER(member, name, ret, params) ret(*member) params = nullptr;
+#define APP_HAL_GLES2_MEMBER(member, name, sig) std::add_pointer_t<sig> member = nullptr;
     APP_HAL_GLES2(APP_HAL_GLES2_MEMBER)
 #undef APP_HAL_GLES2_MEMBER
 
@@ -83,7 +84,7 @@ struct Gles2Api
     bool complete() const noexcept
     {
         bool ok = true;
-#define APP_HAL_GLES2_CHECK(member, name, ret, params) ok = ok && member != nullptr;
+#define APP_HAL_GLES2_CHECK(member, name, sig) ok = ok && ((member) != nullptr);
         APP_HAL_GLES2(APP_HAL_GLES2_CHECK)
 #undef APP_HAL_GLES2_CHECK
         return ok;
