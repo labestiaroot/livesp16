@@ -82,6 +82,7 @@ public:
     bool rackTracksIdle(int rack) const noexcept;
     void processTrackChain(int rack, int track, float* l, float* r) noexcept;
     void setParallelProcessing(bool on) noexcept { parallelProcessing_ = on; }
+    bool parallelProcessing() const noexcept { return parallelProcessing_; }
     void commitParallelSlotUpdates() noexcept;
     void silenceAndClearRack(int rack) noexcept;
     float rackGrDb(int rack) const noexcept;

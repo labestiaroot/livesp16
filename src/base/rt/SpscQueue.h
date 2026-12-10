@@ -70,12 +70,24 @@ public:
         return head_.load(std::memory_order_acquire) - tail_.load(std::memory_order_acquire);
     }
 
-    void releaseOwnership() noexcept
+    void releaseProducer() noexcept
     {
 #if APP_RT_CHECKS
-        producer_.store(nullptr);
-        consumer_.store(nullptr);
+        producer_.store(nullptr, std::memory_order_release);
 #endif
+    }
+
+    void releaseConsumer() noexcept
+    {
+#if APP_RT_CHECKS
+        consumer_.store(nullptr, std::memory_order_release);
+#endif
+    }
+
+    void releaseOwnership() noexcept
+    {
+        releaseProducer();
+        releaseConsumer();
     }
 
 private:
@@ -83,13 +95,16 @@ private:
     static void checkOwner(std::atomic<const void*>& owner, const char* what) noexcept
     {
         const void* me = threadToken();
+        const void* cur = owner.load(std::memory_order_acquire);
+        if (cur == me)
+            return;
         const void* expected = nullptr;
-        if (! owner.compare_exchange_strong(expected, me) && expected != me)
-        {
-            std::fprintf(stderr, // rt-ok: contract violation, aborts next
-                         "SpscQueue: %s from a second thread (single-producer/consumer contract)\n", what);
-            std::abort();
-        }
+        if (cur == nullptr &&
+            owner.compare_exchange_strong(expected, me, std::memory_order_acq_rel, std::memory_order_acquire))
+            return;
+        std::fprintf(stderr, // rt-ok: contract violation, aborts next
+                     "SpscQueue: %s from a second thread (single-producer/consumer contract)\n", what);
+        std::abort();
     }
     std::atomic<const void*> producer_ {nullptr};
     std::atomic<const void*> consumer_ {nullptr};

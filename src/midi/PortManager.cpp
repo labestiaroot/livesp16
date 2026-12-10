@@ -18,6 +18,8 @@ struct PortManager::Slot
     PortOptions options;
     bool hasIn = false, hasOut = false;
     base::os::Event stop;
+    base::os::Event startWriter;
+    base::os::Event startReader;
     std::atomic<bool> stopping {false};
     Parser parser;
     Writer writer;
@@ -78,19 +80,26 @@ base::Result<void> PortManager::attach(int slot, std::unique_ptr<hal::MidiPort> 
     c.realtimeQueue = info.realtimeQueue;
     s->writer.configure(c);
     s->port = std::move(port);
-    // A new producer / consumer on the slot's queues (the previous threads are gone).
+    // A new producer / consumer on the slot's queues (the previous threads are gone and outMask_ bit is cleared).
+    hub_.consumeOut(slot);
+    mergeReady_[static_cast<std::size_t>(slot)].consume();
+    hub_.releasePort(slot);
+    MidiOutEvent staleOut {};
+    while (hub_.popOut(slot, staleOut))
+    {
+    }
     hub_.releasePort(slot);
     MergeMsg stale {};
     for (auto& q : (*merge_)[static_cast<std::size_t>(slot)])
     {
-        q.releaseOwnership();
+        q.releaseConsumer();
         while (q.pop(stale))
         {
         }
-        q.releaseOwnership();
+        q.releaseConsumer();
     }
     for (auto& to : *merge_)
-        to[static_cast<std::size_t>(slot)].releaseOwnership();
+        to[static_cast<std::size_t>(slot)].releaseProducer();
     Slot& ref = *s;
     const std::string n = std::to_string(slot);
     if (s->hasOut)
@@ -105,8 +114,9 @@ base::Result<void> PortManager::attach(int slot, std::unique_ptr<hal::MidiPort> 
         auto t = base::threads::spawn(map_, base::threads::Role::MidiIn, [this, &ref] { readerLoop(ref); }, "midi_in" + n);
         if (! t.ok())
         {
-            s->stopping.store(true);
+            s->stopping.store(true, std::memory_order_release);
             s->stop.signal();
+            s->startWriter.signal();
             s->writerThread.join();
             return base::Result<void>::failure("Could not start the MIDI input thread", t.error().detail);
         }
@@ -115,6 +125,10 @@ base::Result<void> PortManager::attach(int slot, std::unique_ptr<hal::MidiPort> 
     slots_[static_cast<std::size_t>(slot)] = std::move(s);
     updateMask();
     hub_.bumpGeneration(slot); // the engine ends what it had sounding on the slot
+    if (ref.hasOut)
+        ref.startWriter.signal();
+    if (ref.hasIn)
+        ref.startReader.signal();
     return {};
 }
 
@@ -122,21 +136,22 @@ void PortManager::detach(int slot) noexcept
 {
     if (! attached(slot))
         return;
-    auto& s = slots_[static_cast<std::size_t>(slot)];
-    s->stopping.store(true, std::memory_order_release);
-    s->stop.signal();
-    s->reader.join();
-    s->writerThread.join();
-    s.reset();
+    auto s = std::move(slots_[static_cast<std::size_t>(slot)]);
     updateMask();
     hub_.bumpGeneration(slot);
+    s->stopping.store(true, std::memory_order_release);
+    s->stop.signal();
+    s->startWriter.signal();
+    s->startReader.signal();
+    s->reader.join();
+    s->writerThread.join();
 }
 
 void PortManager::setRouting(const Routing& r, const OwnOutput& own) noexcept
 {
     own_.store(static_cast<std::uint8_t>((own.clock ? 1 : 0) | (own.startStop ? 2 : 0) | (own.songPosition ? 4 : 0)),
-               std::memory_order_relaxed);
-    unitOut_.store(r.unitOut, std::memory_order_relaxed);
+               std::memory_order_release);
+    unitOut_.store(r.unitOut, std::memory_order_release);
     std::uint32_t hw = 0;
     for (int to = 0; to < kSlots; ++to)
     {
@@ -186,6 +201,41 @@ std::size_t PortManager::takeTapped(int slot, std::span<TapMessage> out) noexcep
 
 // ---------------------------------------------------------------------------------------------------- reader thread
 
+namespace
+{
+bool waitForStart(base::os::Event& start, base::os::Event& stop, const std::atomic<bool>& stopping) noexcept
+{
+    if (stopping.load(std::memory_order_acquire))
+        return false;
+    base::os::Poller gate;
+    if (! gate.valid() || ! gate.add(stop.nativeHandle(), base::os::kReadable, 0) ||
+        ! gate.add(start.nativeHandle(), base::os::kReadable, 1))
+        return false;
+    std::array<base::os::PollReady, 2> ready {};
+    while (! stopping.load(std::memory_order_acquire))
+    {
+        const int n = gate.wait(ready, -1);
+        if (n < 0)
+            return false;
+        bool started = false;
+        for (int i = 0; i < n; ++i)
+        {
+            const auto tag = ready[static_cast<std::size_t>(i)].tag;
+            if (tag == 0)
+                return false;
+            if (tag == 1)
+            {
+                start.consume();
+                started = true;
+            }
+        }
+        if (started)
+            return ! stopping.load(std::memory_order_acquire);
+    }
+    return false;
+}
+} // namespace
+
 bool PortManager::pushMerge(int to, int from, const MergeMsg& m) noexcept
 {
     return (*merge_)[static_cast<std::size_t>(to)][static_cast<std::size_t>(from)].push(m);
@@ -193,9 +243,9 @@ bool PortManager::pushMerge(int to, int from, const MergeMsg& m) noexcept
 
 void PortManager::forward(Slot& src, const Message& m) noexcept
 {
-    const std::uint8_t ownBits = own_.load(std::memory_order_relaxed);
+    const std::uint8_t ownBits = own_.load(std::memory_order_acquire);
     const OwnOutput own {(ownBits & 1) != 0, (ownBits & 2) != 0, (ownBits & 4) != 0};
-    const std::uint32_t unit = unitOut_.load(std::memory_order_relaxed);
+    const std::uint32_t unit = unitOut_.load(std::memory_order_acquire);
     const std::uint32_t writers = hub_.outputMask(); // outputs with a writer thread
     const int from = src.index;
     for (int to = 0; to < kSlots; ++to)
@@ -235,6 +285,8 @@ void PortManager::forward(Slot& src, const Message& m) noexcept
 
 void PortManager::readerLoop(Slot& s) noexcept
 {
+    if (! waitForStart(s.startReader, s.stop, s.stopping))
+        return;
     base::os::Poller poller;
     poller.add(s.stop.nativeHandle(), base::os::kReadable, 0);
     poller.add(s.port->inputHandle(), base::os::kReadable, 1);
@@ -297,6 +349,8 @@ void PortManager::readerLoop(Slot& s) noexcept
 
 void PortManager::writerLoop(Slot& s) noexcept
 {
+    if (! waitForStart(s.startWriter, s.stop, s.stopping))
+        return;
     const auto slot = static_cast<std::size_t>(s.index);
     base::os::Poller poller;
     poller.add(s.stop.nativeHandle(), base::os::kReadable, 0);

@@ -14,6 +14,7 @@
 #include "engine/sources/ThruSource.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace engine::voice
@@ -40,7 +41,7 @@ public:
     {
         voicePool_ = pool;
         if (pool != nullptr)
-            multiRack_ = true;
+            markMultiRack();
     }
     voice::GlobalVoicePool* voicePool() const noexcept { return voicePool_; }
 
@@ -56,7 +57,7 @@ public:
     void setNoteSink(int track, notes::NoteSink* sink) noexcept { setNoteSinkImpl(focusedRack_, track, sink); }
     void setNoteSink(int rack, int track, notes::NoteSink* sink) noexcept
     {
-        multiRack_ = true;
+        markMultiRack();
         setNoteSinkImpl(rack, track, sink);
     }
 
@@ -73,7 +74,7 @@ public:
     }
     void setInstrument(int rack, int track, InstrumentSource* inst, bool fade) noexcept
     {
-        multiRack_ = true;
+        markMultiRack();
         setInstrumentImpl(rack, track, inst, fade);
     }
     void forget(const InstrumentSource* inst) noexcept;
@@ -93,7 +94,7 @@ public:
     }
     bool render(int rack, int track, const float* const* in, int numIn, float* l, float* r) noexcept
     {
-        multiRack_ = true;
+        markMultiRack();
         return renderImpl(rack, track, in, numIn, l, r);
     }
 
@@ -154,6 +155,13 @@ private:
     static std::size_t rackIdx(int rack) noexcept { return static_cast<std::size_t>(rack & (base::kScenes - 1)); }
     static std::size_t idx(int track) noexcept { return static_cast<std::size_t>(track & (base::kTracks - 1)); }
 
+    void markMultiRack() noexcept
+    {
+        if (! multiRack_.load(std::memory_order_relaxed))
+            multiRack_.store(true, std::memory_order_relaxed);
+    }
+    bool isMultiRack() const noexcept { return multiRack_.load(std::memory_order_relaxed); }
+
     void updateTrackMasks(int rack, int track) noexcept;
     void rebuildMasks() noexcept;
     void pushToVoicePool(int rack, int track, const notes::NoteEvent& e) noexcept;
@@ -187,7 +195,8 @@ private:
     std::uint16_t thruRacksMask_ = 0;
     std::uint16_t pluginRacksMask_ = 0;
     int focusedRack_ {0};
-    bool multiRack_ {false};
+    std::atomic<bool> multiRack_ {false};
+    static_assert(std::atomic<bool>::is_always_lock_free);
     voice::GlobalVoicePool* voicePool_ {nullptr};
     const BlockContext* ctx_ = nullptr;
 };

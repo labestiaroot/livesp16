@@ -46,7 +46,7 @@ void SourceBank::setFocusedRack(int rack) noexcept
 {
     if (! validRack(rack))
         return;
-    multiRack_ = true;
+    markMultiRack();
     focusedRack_ = rack;
 }
 
@@ -54,7 +54,7 @@ void SourceBank::setSample(int rack, int track, const voice::SampleBuffer* buffe
 {
     if (! validRack(rack) || ! validTrack(track))
         return;
-    multiRack_ = true;
+    markMultiRack();
     samples_[rackIdx(rack)][idx(track)] = buffer;
     if (rack == focusedRack_)
         sample_[idx(track)].setSample(buffer);
@@ -66,7 +66,7 @@ void SourceBank::setPlayback(int rack, int track, const voice::PlaybackParams& p
 {
     if (! validRack(rack) || ! validTrack(track))
         return;
-    multiRack_ = true;
+    markMultiRack();
     const auto ri = rackIdx(rack);
     const auto ti = idx(track);
     playback_[ri][ti] = params;
@@ -93,7 +93,7 @@ void SourceBank::setSliceMap(int rack, int track, const voice::SliceMap* map) no
 {
     if (! validRack(rack) || ! validTrack(track))
         return;
-    multiRack_ = true;
+    markMultiRack();
     sliceMaps_[rackIdx(rack)][idx(track)] = map;
     if (rack == focusedRack_)
         sample_[idx(track)].setSliceMap(map);
@@ -103,7 +103,7 @@ void SourceBank::setChokeGroup(int rack, int track, int group) noexcept
 {
     if (! validRack(rack) || ! validTrack(track))
         return;
-    multiRack_ = true;
+    markMultiRack();
     const int clamped = group < 0 ? 0 : (group > 255 ? 255 : group);
     chokeGroups_[rackIdx(rack)][idx(track)] = static_cast<std::uint8_t>(clamped);
 }
@@ -248,7 +248,7 @@ void SourceBank::push(const notes::NoteEvent& e) noexcept
                 sink->push(e);
                 return;
             }
-            if (! multiRack_ && r != focusedRack_)
+            if (! isMultiRack() && r != focusedRack_)
             {
                 const auto fi = rackIdx(focusedRack_);
                 if (auto* inst = instruments_[fi][ti]; inst != nullptr)
@@ -298,7 +298,7 @@ void SourceBank::setRackType(int rack, int track, notes::TrackType type) noexcep
         thru_[ri][ti].setActive(type == notes::TrackType::Thru);
         updateTrackMasks(rack, track);
     }
-    if (! multiRack_ && rack != focusedRack_)
+    if (! isMultiRack() && rack != focusedRack_)
         setRackType(focusedRack_, track, type);
 }
 
@@ -307,7 +307,7 @@ void SourceBank::setRackInput(int rack, int track, int inputCode) noexcept
     if (! validRack(rack) || ! validTrack(track))
         return;
     thru_[rackIdx(rack)][idx(track)].setInput(inputCode);
-    if (! multiRack_ && rack != focusedRack_)
+    if (! isMultiRack() && rack != focusedRack_)
         thru_[rackIdx(focusedRack_)][idx(track)].setInput(inputCode);
 }
 

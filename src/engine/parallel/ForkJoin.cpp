@@ -59,15 +59,12 @@ void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB)
     job(ctx, maskA);
     for (int i = 0; i < kSpinLoads; ++i)
     {
-        if (reached(done_.load(std::memory_order_relaxed), ticket))
-        {
-            std::atomic_thread_fence(std::memory_order_acquire);
+        if (reached(done_.load(std::memory_order_acquire), ticket))
             return;
-        }
     }
     ++sleeps_;
-    for (std::uint32_t d = done_.load(std::memory_order_relaxed); ! reached(d, ticket);
-         d = done_.load(std::memory_order_relaxed))
+    for (std::uint32_t d = done_.load(std::memory_order_acquire); ! reached(d, ticket);
+         d = done_.load(std::memory_order_acquire))
     {
         if (! hasWorker()) // the helper stopped before taking the job: do it here
         {
@@ -76,6 +73,5 @@ void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB)
         }
         base::os::waitWhileEqual(done_, d, 1'000'000); // 1 ms re-check (a stop racing the hand-off)
     }
-    std::atomic_thread_fence(std::memory_order_acquire);
 }
 } // namespace engine::parallel

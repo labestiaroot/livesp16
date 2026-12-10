@@ -21,8 +21,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <new> // rt-ok: allocate() runs on the message thread (std::nothrow)
 
@@ -41,6 +41,8 @@ class CaptureRing
 {
 public:
     static constexpr int kMaxWrite = 4096; // the longest single write (frames): the validation guard of read()
+    static_assert(sizeof(float) == sizeof(std::uint32_t));
+    static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "CaptureRing samples must be lock-free");
 
     CaptureRing() = default;
     CaptureRing(const CaptureRing&) = delete;
@@ -51,8 +53,9 @@ public:
     {
         if (frames <= kMaxWrite)
             frames = 2 * kMaxWrite;
-        l_.reset(new (std::nothrow) float[static_cast<std::size_t>(frames)]); // rt-ok: message thread
-        r_.reset(new (std::nothrow) float[static_cast<std::size_t>(frames)]); // rt-ok: message thread
+        const auto count = static_cast<std::size_t>(frames);
+        l_.reset(new (std::nothrow) std::atomic<std::uint32_t>[static_cast<std::size_t>(frames)] {}); // rt-ok: message thread
+        r_.reset(new (std::nothrow) std::atomic<std::uint32_t>[static_cast<std::size_t>(frames)] {}); // rt-ok: message thread
         if (! l_ || ! r_)
         {
             l_.reset();
@@ -60,8 +63,11 @@ public:
             capacity_ = 0;
             return false;
         }
-        std::memset(l_.get(), 0, sizeof(float) * static_cast<std::size_t>(frames));
-        std::memset(r_.get(), 0, sizeof(float) * static_cast<std::size_t>(frames));
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            l_[i].store(0u, std::memory_order_relaxed);
+            r_[i].store(0u, std::memory_order_relaxed);
+        }
         capacity_ = frames;
         head_.store(0, std::memory_order_relaxed);
         return true;
@@ -80,7 +86,7 @@ public:
             r = l;
         copyIn(l_.get(), l, pos, first, n);
         copyIn(r_.get(), r, pos, first, n);
-        head_.store(h + frames, std::memory_order_release);
+        head_.store(h + frames, std::memory_order_seq_cst);
     }
 
     // Frames written since allocate() (the next write's absolute index).
@@ -100,8 +106,8 @@ public:
             return false;
         if (frames == 0)
             return true;
-        const std::int64_t h = head();
-        if (from + frames > h || from < h + kMaxWrite - capacity_)
+        const std::int64_t h1 = head_.load(std::memory_order_acquire);
+        if (from + frames > h1 || from < h1 + kMaxWrite - capacity_)
             return false;
         const auto pos = static_cast<std::size_t>(from % capacity_);
         const auto n = static_cast<std::size_t>(frames);
@@ -110,25 +116,30 @@ public:
             copyOut(l, l_.get(), pos, first, n);
         if (r != nullptr)
             copyOut(r, r_.get(), pos, first, n);
-        std::atomic_thread_fence(std::memory_order_acquire);
-        return from >= head() + kMaxWrite - capacity_; // still valid after the copy
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        const std::int64_t h2 = head_.load(std::memory_order_acquire);
+        return from >= h2 + kMaxWrite - capacity_; // still valid after the copy
     }
 
 private:
-    static void copyIn(float* dst, const float* src, std::size_t pos, std::size_t first, std::size_t n) noexcept
+    static void copyIn(std::atomic<std::uint32_t>* dst, const float* src, std::size_t pos, std::size_t first,
+                       std::size_t n) noexcept
     {
-        std::memcpy(dst + pos, src, sizeof(float) * first);
-        if (first < n)
-            std::memcpy(dst, src + first, sizeof(float) * (n - first));
+        for (std::size_t i = 0; i < first; ++i)
+            dst[pos + i].store(std::bit_cast<std::uint32_t>(src[i]), std::memory_order_relaxed);
+        for (std::size_t i = first; i < n; ++i)
+            dst[i - first].store(std::bit_cast<std::uint32_t>(src[i]), std::memory_order_relaxed);
     }
-    static void copyOut(float* dst, const float* src, std::size_t pos, std::size_t first, std::size_t n) noexcept
+    static void copyOut(float* dst, const std::atomic<std::uint32_t>* src, std::size_t pos, std::size_t first,
+                        std::size_t n) noexcept
     {
-        std::memcpy(dst, src + pos, sizeof(float) * first);
-        if (first < n)
-            std::memcpy(dst + first, src, sizeof(float) * (n - first));
+        for (std::size_t i = 0; i < first; ++i)
+            dst[i] = std::bit_cast<float>(src[pos + i].load(std::memory_order_relaxed));
+        for (std::size_t i = first; i < n; ++i)
+            dst[i] = std::bit_cast<float>(src[i - first].load(std::memory_order_relaxed));
     }
 
-    std::unique_ptr<float[]> l_, r_;
+    std::unique_ptr<std::atomic<std::uint32_t>[]> l_, r_;
     std::int64_t capacity_ = 0;
     alignas(64) std::atomic<std::int64_t> head_ {0};
 };
