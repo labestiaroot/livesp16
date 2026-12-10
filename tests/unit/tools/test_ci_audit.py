@@ -367,7 +367,36 @@ class CiAuditScriptTests(unittest.TestCase):
             compile_obj("namespace midi { int poll() { return 0; } }\n", src_tmp / "Midi.cpp", bad_midi_obj)
             make_archive([bad_midi_obj], src_build / "midi" / "libapp_midi.a")
 
-            # 3. Inject legacy freesp16 symbol into libapp_base.a -> must FAIL
+            # 3. EmbeddedAtlas symbol hygiene: livesp16_atlas_0625_* passes, freesp16_atlas_0625_* fails [LEGACY-SYMBOL]
+            compile_obj(
+                "extern \"C\" {\n"
+                "extern const unsigned char livesp16_atlas_0625_begin[4] = {1, 2, 3, 4};\n"
+                "extern const unsigned char livesp16_atlas_0625_end[4] = {0, 0, 0, 0};\n"
+                "}\n"
+                "namespace base { int ok() { return livesp16_atlas_0625_begin[0]; } }\n",
+                src_tmp / "BaseLivesp16Atlas.cpp",
+                base_obj,
+            )
+            make_archive([base_obj], src_build / "base" / "libapp_base.a")
+            clean_atlas = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertEqual(clean_atlas.returncode, 0, f"livesp16_atlas_0625_* must pass --rt-audit:\n{clean_atlas.stderr}")
+            self.assertIn("0 violations", clean_atlas.stdout)
+
+            compile_obj(
+                "extern \"C\" {\n"
+                "extern const unsigned char freesp16_atlas_0625_begin[4] = {1, 2, 3, 4};\n"
+                "}\n"
+                "namespace base { int ok() { return freesp16_atlas_0625_begin[0]; } }\n",
+                src_tmp / "BaseLegacyAtlas.cpp",
+                base_obj,
+            )
+            make_archive([base_obj], src_build / "base" / "libapp_base.a")
+            leak_atlas = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
+            self.assertNotEqual(leak_atlas.returncode, 0, "freesp16_atlas_0625_begin in libapp_base.a must fail --rt-audit")
+            self.assertIn("[LEGACY-SYMBOL]", leak_atlas.stderr)
+            self.assertIn("freesp16_atlas_0625_begin", leak_atlas.stderr)
+
+            # 4. Inject legacy freesp16 namespace symbol into libapp_base.a -> must FAIL
             compile_obj(
                 "namespace freesp16 { int oldFn() { return 42; } }\n",
                 src_tmp / "BaseBad.cpp",
@@ -382,7 +411,7 @@ class CiAuditScriptTests(unittest.TestCase):
             compile_obj("namespace base { int ok() { return 1; } }\n", src_tmp / "Base.cpp", base_obj)
             make_archive([base_obj], src_build / "base" / "libapp_base.a")
 
-            # 4. Inject malloc() into RT hot path dsp::K_process::process -> must FAIL
+            # 5. Inject malloc() into RT hot path dsp::K_process::process -> must FAIL
             compile_obj(
                 "#include <cstdlib>\n"
                 "extern void sink_ptr(void*);\n"
@@ -536,7 +565,17 @@ class WorkflowInvariantsTests(unittest.TestCase):
         ci = self._load_yaml(CI_YML)
         jobs = ci["jobs"]
 
-        blocking_jobs = ("lint", "build", "bench", "sdk", "armel", "publish-nightly")
+        blocking_jobs = (
+            "lint",
+            "build",
+            "bench",
+            "sdk",
+            "armel",
+            "rt-audit",
+            "relsan",
+            "tsan",
+            "publish-nightly",
+        )
         for job_id in blocking_jobs:
             self.assertIn(job_id, jobs, f"Missing blocking job '{job_id}' in ci.yml")
             self.assertIsNot(
@@ -546,14 +585,29 @@ class WorkflowInvariantsTests(unittest.TestCase):
             )
             for step in jobs[job_id].get("steps", []):
                 step_name = step.get("name", "")
-                if job_id == "armel" and "Diagnostic ELF RT audit" in step_name:
-                    self.assertIs(step.get("continue-on-error"), True)
-                else:
-                    self.assertIsNot(
-                        step.get("continue-on-error", False),
-                        True,
-                        f"Blocking job '{job_id}' step '{step_name}' must not set continue-on-error: true",
-                    )
+                self.assertIsNot(
+                    step.get("continue-on-error", False),
+                    True,
+                    f"Blocking job '{job_id}' step '{step_name}' must not set continue-on-error: true",
+                )
+
+        # armel RT-audit step must exist and remain strictly blocking
+        armel_rt_steps = [
+            s for s in jobs["armel"].get("steps", [])
+            if "ELF RT audit" in s.get("name", "")
+        ]
+        self.assertEqual(len(armel_rt_steps), 1, "armel job must have ELF RT audit step")
+        self.assertIsNot(armel_rt_steps[0].get("continue-on-error", False), True)
+
+        # tsan must split timing-sensitive midi/sync tests from parallel ctest sweep
+        tsan_run_step = next(
+            (s for s in jobs["tsan"].get("steps", []) if s.get("name") == "Run ThreadSanitizer unit tests"),
+            None,
+        )
+        self.assertIsNotNone(tsan_run_step, "tsan job missing 'Run ThreadSanitizer unit tests' step")
+        tsan_run_body = str(tsan_run_step.get("run", ""))
+        self.assertIn('-LE "^unit:(midi|sync)$"', tsan_run_body)
+        self.assertIn('-L "^unit:(midi|sync)$"', tsan_run_body)
 
         build_presets = jobs["build"]["strategy"]["matrix"]["preset"]
         self.assertEqual(build_presets, ["linux-gcc", "linux-clang", "headless"])
@@ -565,28 +619,31 @@ class WorkflowInvariantsTests(unittest.TestCase):
 
         self.assertEqual(
             jobs["publish-nightly"].get("needs"),
-            ["lint", "build", "bench", "sdk", "armel"],
+            ["lint", "build", "bench", "sdk", "armel", "rt-audit", "relsan", "tsan"],
         )
 
-        diag_jobs = {
+        # Artifact uploads remain active on always() for promoted + diagnostic jobs
+        artifact_jobs = {
             "tsan": "diag-tsan",
             "rt-audit": "diag-rt-audit",
             "clang-tidy": "diag-clang-tidy",
             "relsan": "diag-relsan",
         }
-        for job_id, artifact_name in diag_jobs.items():
-            self.assertIn(job_id, jobs, f"Missing diagnostic job '{job_id}' in ci.yml")
-            self.assertNotIn(job_id, jobs["publish-nightly"]["needs"])
+        for job_id, artifact_name in artifact_jobs.items():
+            self.assertIn(job_id, jobs, f"Missing job '{job_id}' in ci.yml")
             job = jobs[job_id]
-            self.assertIs(job.get("continue-on-error"), True, f"Diagnostic job '{job_id}' must set continue-on-error: true")
             uploads = [
                 s for s in job.get("steps", [])
                 if s.get("with", {}).get("name") == artifact_name
             ]
-            self.assertEqual(len(uploads), 1, f"Diagnostic job '{job_id}' must upload '{artifact_name}'")
+            self.assertEqual(len(uploads), 1, f"Job '{job_id}' must upload '{artifact_name}'")
             self.assertEqual(uploads[0].get("if"), "always()")
 
-        # armel diagnostic step also uploads diag-rt-audit-armel
+        # clang-tidy remains isolated diagnostic pending PR-E1B-2..3
+        self.assertNotIn("clang-tidy", jobs["publish-nightly"]["needs"])
+        self.assertIs(jobs["clang-tidy"].get("continue-on-error"), True, "clang-tidy remains diagnostic in PR-E1B-1")
+
+        # armel step also uploads diag-rt-audit-armel
         armel_uploads = [
             s for s in jobs["armel"]["steps"]
             if s.get("with", {}).get("name") == "diag-rt-audit-armel"
@@ -599,6 +656,15 @@ class WorkflowInvariantsTests(unittest.TestCase):
         jobs = rel["jobs"]
         for expected_job in ("verify", "build-armel", "build-linux", "publish"):
             self.assertIn(expected_job, jobs)
+            self.assertIsNot(jobs[expected_job].get("continue-on-error", False), True)
+            for step in jobs[expected_job].get("steps", []):
+                self.assertIsNot(step.get("continue-on-error", False), True)
+
+        armel_runs = "\n".join(str(s.get("run", "")) for s in jobs["build-armel"].get("steps", []))
+        self.assertIn("./scripts/ci-audit.sh --rt-audit build/unit-armel", armel_runs)
+
+        linux_runs = "\n".join(str(s.get("run", "")) for s in jobs["build-linux"].get("steps", []))
+        self.assertIn("./scripts/ci-audit.sh --rt-audit build/linux-release", linux_runs)
 
         raw_expr_re = re.compile(r"\$\{\{\s*(?:steps\.meta\.outputs\.|needs\.verify\.outputs\.|inputs\.)")
         for job_id, job in jobs.items():

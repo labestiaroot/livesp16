@@ -271,9 +271,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Run armel-headless NEON parity and qemu-arm suite
         run: bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
-      - name: Diagnostic ELF RT audit (unit-armel + armel-headless)
-        # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
-        continue-on-error: true
+      - name: ELF RT audit (unit-armel + armel-headless)
         env:
           HOST_WORKSPACE: ${{ github.workspace }}
         run: |
@@ -289,12 +287,13 @@ jobs:
               echo "=== rt-audit build/armel-headless ==="
               ./scripts/ci-audit.sh --rt-audit build/armel-headless || rc=$?
             } > /w/diag-rt-audit-armel.log 2>&1
+            cat /w/diag-rt-audit-armel.log
             exit "$rc"'
-      - name: Summarize armel RT audit diagnostics
+      - name: Summarize armel RT audit
         if: always()
         run: |
           {
-            echo "### Diagnostic armel RT audit (non-blocking PR-E1A baseline)"
+            echo "### armel RT audit"
             echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit-armel.log 2>/dev/null || echo 0)"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload armel RT audit diagnostics
@@ -331,11 +330,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
   tsan:
-    name: tsan (diagnostic)
-    timeout-minutes: 35
-    continue-on-error: true
+    name: tsan
+    timeout-minutes: 45
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -363,16 +360,17 @@ jobs:
         run: |
           set -o pipefail
           ulimit -c 0
-          setarch "$(uname -m)" -R ctest --preset headless-tsan --output-on-failure --parallel "$(nproc)" 2>&1 | tee diag-tsan.log
-      - name: Summarize TSan diagnostics
+          setarch "$(uname -m)" -R ctest --preset headless-tsan -LE "^unit:(midi|sync)$" --output-on-failure --parallel "$(nproc)" 2>&1 | tee diag-tsan.log
+          setarch "$(uname -m)" -R ctest --preset headless-tsan -L "^unit:(midi|sync)$" --output-on-failure 2>&1 | tee -a diag-tsan.log
+      - name: Summarize TSan
         if: always()
         run: |
           {
-            echo "### Diagnostic TSan baseline (non-blocking PR-E1A)"
+            echo "### TSan"
             echo "- TSan warnings: $(grep -c "WARNING: ThreadSanitizer" diag-tsan.log 2>/dev/null || echo 0)"
             echo "- Failed tests line: $(grep -E "tests failed out of" diag-tsan.log 2>/dev/null | tail -n 1 || echo "n/a")"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload TSan diagnostic log
+      - name: Upload TSan log
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -381,11 +379,9 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
   rt-audit:
-    name: rt-audit (diagnostic)
+    name: rt-audit
     timeout-minutes: 25
-    continue-on-error: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -424,14 +420,14 @@ jobs:
           } > diag-rt-audit.log 2>&1
           cat diag-rt-audit.log
           exit "$rc"
-      - name: Summarize RT audit diagnostics
+      - name: Summarize RT audit
         if: always()
         run: |
           {
-            echo "### Diagnostic ELF RT audit (non-blocking PR-E1A)"
+            echo "### ELF RT audit"
             echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit.log 2>/dev/null || echo 0)"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload RT audit diagnostic log
+      - name: Upload RT audit log
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -499,11 +495,9 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # PR-E1A DIAGNOSTIC BASELINE — promote to blocking in PR-E1B
   relsan:
-    name: relsan (diagnostic)
+    name: relsan
     timeout-minutes: 35
-    continue-on-error: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -532,14 +526,14 @@ jobs:
           set -o pipefail
           ulimit -c 0
           ctest --preset headless-relsan --output-on-failure --parallel "$(nproc)" 2>&1 | tee diag-relsan.log
-      - name: Summarize RelSan diagnostics
+      - name: Summarize RelSan
         if: always()
         run: |
           {
-            echo "### Diagnostic RelSan baseline (non-blocking PR-E1A)"
+            echo "### RelSan"
             echo "- Failed tests line: $(grep -E "tests failed out of" diag-relsan.log 2>/dev/null | tail -n 1 || echo "n/a")"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload RelSan diagnostic log
+      - name: Upload RelSan log
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -551,7 +545,7 @@ jobs:
   publish-nightly:
     name: publish nightly pre-release
     timeout-minutes: 15
-    needs: [lint, build, bench, sdk, armel]
+    needs: [lint, build, bench, sdk, armel, rt-audit, relsan, tsan]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/two-layer')
     permissions:
       contents: write

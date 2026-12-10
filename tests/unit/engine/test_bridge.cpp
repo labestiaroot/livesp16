@@ -271,3 +271,37 @@ TEST_CASE("bridge.scene_pacing: 6 Scene installs spread <= 2/block while playing
     for (int s = 6; s < 12; ++s)
         CHECK(e->mixer().strip(s, 0).volume == 20 + s);
 }
+
+TEST_CASE("bridge.rt_controls: MetronomeVolume and OutputTrim execute inside ScopedRealtimeThread with zero RT allocs",
+          "[engine][bridge][rt]")
+{
+    auto e = makeEngine();
+    EngineBridge b(*e);
+    const auto violationsBefore = base::rt::violationCount();
+
+    REQUIRE(b.control(engine::bridge::ControlId::MetronomeVolume, 50.0f));
+    REQUIRE(b.control(engine::bridge::ControlId::OutputTrim, 512.0f));
+    runBlocks(*e, 1);
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->mixer().setGlobal(engine::mix::GlobalParam::OutputTrim, 512.0f);
+    }
+
+    CHECK(base::rt::violationCount() == violationsBefore);
+    CHECK(e->transport().metronomeVolume() == 50);
+    CHECK(e->mixer().global(engine::mix::GlobalParam::OutputTrim) == 512);
+
+    REQUIRE(b.control(engine::bridge::ControlId::MetronomeVolume, 127.0f));
+    REQUIRE(b.control(engine::bridge::ControlId::OutputTrim, 0.0f));
+    runBlocks(*e, 1);
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->mixer().setGlobal(engine::mix::GlobalParam::OutputTrim, 0.0f);
+    }
+
+    CHECK(base::rt::violationCount() == violationsBefore);
+    CHECK(e->transport().metronomeVolume() == 127);
+    CHECK(e->mixer().global(engine::mix::GlobalParam::OutputTrim) == 0);
+}

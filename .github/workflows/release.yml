@@ -139,6 +139,7 @@ jobs:
             ./scripts/ci-audit.sh --armel-opt build/unit-armel
             cmake --build --preset unit-armel -j"$(nproc)"
             ccache -s
+            ./scripts/ci-audit.sh --rt-audit build/unit-armel
             sh toolchain/check-glibc.sh build/unit-armel/src/app/livesp16
             python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
 
@@ -205,7 +206,7 @@ jobs:
       - name: Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache binutils
       - name: Restore ccache (linux-release)
         uses: hendrikmuhs/ccache-action@v1
         with:
@@ -216,8 +217,10 @@ jobs:
           CCACHE_COMPILERCHECK: content
         run: |
           cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build --preset linux-release --target livesp16 -j"$(nproc)"
+          cmake --build --preset linux-release --target livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
           ccache -s
+      - name: Run ELF RT audit (linux-release)
+        run: ./scripts/ci-audit.sh --rt-audit build/linux-release
       - name: Boot smoke (2 s, tone into a WAV file)
         run: scripts/smoke-boot.sh build/linux-release/src/app/livesp16 --display=none
       - name: Package Linux AppDir tarball
