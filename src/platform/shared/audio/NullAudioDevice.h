@@ -10,6 +10,7 @@ class NullAudioDevice final : public PacedAudioDevice
 {
 public:
     using PacedAudioDevice::PacedAudioDevice;
+    ~NullAudioDevice() override { PacedAudioDevice::stop(); }
 
     static hal::AudioDeviceInfo describe();
 
