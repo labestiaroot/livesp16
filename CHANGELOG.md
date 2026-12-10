@@ -7,6 +7,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **RT Lock-Free Specs & Regression Tests (`PR #51` / PR-E1B-1, `7bb8858d`):**
+  - **`ADR-TWL-08` & `SPEC-TO-TEST-MATRIX-PR-E1B.md`:** Sealed formal RT lock-free, atomic seqlock, thread-publication, and 3-sub-PR blocking CI/release gate promotion specifications (`AC-E1B-01..15`) under `docs/00-inception/`.
+  - **RT, Seqlock & MIDI Synchronization Regression Suites:** Added bit-exact `.rodata` parity and `APP_RT_CHECKS=ON` zero-alloc tests (`tests/unit/dsp/test_gain_law.cpp`, `tests/unit/engine/test_bridge.cpp`), concurrent `CaptureRing` seqlock TSan/RelSan stress tests (`tests/unit/base/test_capture_ring.cpp`), `PortManager` attach/detach/routing stress tests (`tests/unit/midi/test_ports.cpp`), and blocking-gate schema checks in `tests/unit/tools/test_ci_audit.py`.
 - **CI Diagnostics, Sanitizers, Clang-Tidy & RT Audit Suite (`PR #50` / PR-E1A, `27a6f02e`):**
   - **`APP_TSAN` CMake Option & Isolation Guards:** Added `APP_TSAN` CMake option with `4` configure-time `FATAL_ERROR` guards enforcing isolation from `APP_SANITIZERS`, `APP_RT_CHECKS`, and `APP_PLATFORM=imx6`.
   - **Sanitizer Presets, 2-Tier `.clang-tidy` & `scripts/ci-audit.sh`:** Added `headless-tsan` and `headless-relsan` presets (`CMakePresets.json`), 2-tier `.clang-tidy` (root bug-only + strict `src/{dsp,engine,fx,midi}/.clang-tidy`), and native `scripts/ci-audit.sh` (`--lint`, `--armel-opt`, Slim-LTO/ARM `--rt-audit`, `--clang-tidy --keep-going`, `--all`).
@@ -82,6 +85,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     audio profile.
 
 ### Changed
+- **Blocking CI & Release Gate Promotion (`PR #51` / PR-E1B-1, `7bb8858d`):**
+  - **`.github/workflows/ci.yml`:** Promoted **`rt-audit`**, **`armel`** ELF RT audit (`unit-armel` + `armel-headless`), **`relsan`**, and **`tsan`** (split `-LE "^unit:(midi|sync)$"` and `-L "^unit:(midi|sync)$"`) from diagnostic baseline to strictly blocking, and expanded `publish-nightly.needs` to `[lint, build, bench, sdk, armel, rt-audit, relsan, tsan]`.
+  - **`.github/workflows/release.yml`:** Promoted `./scripts/ci-audit.sh --rt-audit` to blocking in both `build-armel` (`build/unit-armel`) and `build-linux` (`build/linux-release`, adding `binutils` and RT library build targets).
 - **Workflow Timeouts & Release Input Binding (`PR #50` / PR-E1A, `27a6f02e`):**
   - **`.github/workflows/ci.yml` & `release.yml`:** Added explicit `timeout-minutes` across jobs and `release.yml` `env:` input binding while preserving all `7` blocking CI gates green.
 - **Pioneer Rigid UI Surface Streamlining & Lazy Screens (`PR #49` / PR-D2, `0d32dc06`):**
@@ -99,6 +105,13 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **RT Lock-Free Guarantees, TSan/RelSan/ELF Fixes & Sync Hardening (`PR #51` / PR-E1B-1, `7bb8858d`):**
+  - **`.rodata` `GainLaw` & `Mixer::outputTrimGain` (`0` `__cxa_guard_acquire`):** Replaced function-local static initialization with compile-time `constexpr` `.rodata` bit-cast tables in `src/dsp/GainLaw.h` and `src/engine/mix/Mixer.cpp`, eliminating `__cxa_guard_acquire` / `__cxa_guard_release` relocations from RT audio and control paths.
+  - **`-O2` Sanitizer Compile Blockers:** Resolved GCC `-O2` `-Werror=array-bounds` in `src/engine/Engine.cpp` (`uint16_t` + `std::countr_zero` bitmask loops), `-Werror=null-dereference` under TSan in `sdk/sp16-clap/example/SynthCore.h` (`&voices_[0]` stealing seed), and `-O2` vector-assign diagnostics in `src/gui/screens/utility/SettingsList.cpp`.
+  - **Embedded Atlas Legacy Symbol Removal (`EmbeddedAtlas.cpp`):** Renamed `APP_EMBED_ATLAS_0625` assembly symbols in `src/gui/render/EmbeddedAtlas.cpp` from `freesp16_atlas_0625_{begin,end}` to `livesp16_atlas_0625_{begin,end}` (`.hidden`), clearing `[LEGACY-SYMBOL]` ELF audit findings on `imx6` (`unit-armel` / `armel-headless`).
+  - **`CaptureRing` C++20 Atomic Seqlock (`CaptureHub.h`):** Migrated `CaptureRing` backing buffers to `std::atomic<std::uint32_t>[]` with `std::bit_cast`, relaxed word stores, `seq_cst` head publication, and `acquire` + `std::atomic_thread_fence(std::memory_order_seq_cst)` reads (`is_always_lock_free`), eliminating C++20 data races during wraparound.
+  - **`PortManager`, `MidiWire` & `SpscQueue` Synchronization Hardening:** Added startup `base::os::Event` barriers and clean spawn-failure rollback in `src/midi/PortManager.cpp`, cleared slot/mask (`release` on `outMask_`) and bumped generation prior to thread teardown, added directional `releaseProducer()` / `releaseConsumer()` ownership resets in `src/base/rt/SpscQueue.h` so re-attaching a slot never disturbs peer or audio threads, and enforced `release`/`acquire` ordering on `own_` / `unitOut_` in `src/engine/midi_rt/MidiWire.h`.
+  - **`ForkJoin`, `TrackSlot`, `FxSlotBank` & `SourceBank` TSan Race Fixes:** Replaced relaxed loads + trailing fence with direct `memory_order_acquire` loads on `done_` in `src/engine/parallel/ForkJoin.cpp`, scoped `FxSlotBank::setParallelProcessing` / `commitParallelSlotUpdates` cleanly around worker dispatch in `src/engine/mix/TrackSlot.cpp` (`src/engine/fx/FxSlotBank.h`), and converted `SourceBank::multiRack_` to `std::atomic<bool>` (`is_always_lock_free`) in `src/engine/sources/SourceBank.h` and `src/engine/sources/SourceBank.cpp`.
 - **Zero-Alloc Frame Budget, Shell Routing & Toolchain Hardening (`PR #49` / PR-D2, `0d32dc06`):**
   - **Zero-alloc UI frame budget (`8/8` screens):** Eliminated per-frame heap allocations across `FxKeys` (`StackKey`), `Effects` (`DeviceSlotPageCache`), `SettingsValues` (transparent lookup), `SettingsList` (`FixedText`), and `TrackMenu` (single pass).
   - **`Shell` & `ContextBar` routing:** Fixed modal z-order and owner-bar rendering in `Shell` and wired `ContextBar::Buses -> kDeviceMatrix`.

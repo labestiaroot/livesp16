@@ -4,7 +4,7 @@ title: "LiveSP16 Atlas 01 — 19-Module Dependency DAG, Real-Time Threading & Lo
 version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-02"
+date: "2026-12-10"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -169,7 +169,7 @@ Every long-lived thread declares one of the **`18` `base::threads::Role` entries
 - **Lifecycle (`src/app/EngineHost.cpp:59-97`, `src/app/Bootstrap.cpp:295-324, 636-637`):**
   - `Bootstrap.cpp` reads `dsp_threads` (default `"1"` when `base::os::coreCount() >= 2`, `"0"` on 1-core hosts) and spawns `Role::Dsp` (`Core 3`, `SCHED_FIFO 79`) via `EngineHost::startDspHelper(map)` unless `test_tone > 0` or `dsp_threads == "0"`.
   - If `spawn()` or `audio->start()` fails, `stopDspHelper()` safely tears down `ForkJoin` and falls back to single-threaded `TrackSlots` on `Core 1`.
-  - **Lock-Free Futex Handoff (`src/engine/parallel/ForkJoin.h/.cpp`, `H-7`):** Partitions tracks `9..16` (`maskB`) to Core 3 while Core 1 renders tracks `1..8` (`maskA`), skipping the fork immediately when `maskB == 0` (`H-7`) and spinning up to `4096` atomic loads before sleeping on `base::os::waitWhileEqual()` (`WaitWord`, zero heap allocations).
+  - **Lock-Free Futex Handoff (`src/engine/parallel/ForkJoin.h/.cpp`, `H-7`):** Partitions tracks `9..16` (`maskB`) to Core 3 while Core 1 renders tracks `1..8` (`maskA`), skipping the fork immediately when `maskB == 0` (`H-7`) and spinning up to `4096` `done_.load(std::memory_order_acquire)` loads before sleeping on `base::os::waitWhileEqual()` (`WaitWord`, zero heap allocations).
   - **Shutdown Order:** `Bootstrap.cpp` resets `audio` first, then calls `engine->stopDspHelper()` before destroying `extAudio`, `plugins`, `gui`, `midi`, and `engine`.
 
 ### 2.2 Non-RT Telemetry (`H-6`) & OS/Numeric Hardening (`ERR-12`, `RED-08`)
@@ -179,6 +179,16 @@ Every long-lived thread declares one of the **`18` `base::threads::Role` entries
 - **IRQ Pinning (`IrqPlan.cpp`):** `Imx6Tuning::apply()` moves `sdma` IRQs to Core 1, `spi_imx`/`ehci`/`UART2` IRQs to Core 2, and leaves Core 3 (`Dsp`) at `0` IRQs.
 - **VFPv3 Denormal & NaN Hardening (`RED-08`):** `base::threads::runsDsp(Role)` covers `Role::Audio`, `Role::Dsp`, and `Role::UsbAudio`. Target RT/DSP threads and external CLAP plugin boundaries enforce **`FPSCR.FZ | FPSCR.DN`** (`(1u << 24) | (1u << 25)`, matching stock `0x63000010` and `sp16_fpu_enable_ftz_dn()`).
 - **Debug RT Allocator Trap (`APP_RT_CHECKS`):** `src/base/rt/RealtimeContract.h/.cpp` aborts on any heap allocation inside real-time callbacks during debug/sanitizer builds.
+
+### 2.3 `PR-E1B-1` (`ADR-TWL-08`) RT Lock-Free & Blocking CI Gate Hardening
+
+[`ADR-TWL-08`](../00-inception/ADR-TWL-08-rt-lockfree-seqlock-and-blocking-ci-gates.md) (`PR #51` / `PR-E1B-1`, `7bb8858d`) seals P0 real-time, TSan, RelSan, and ELF `--rt-audit` contracts and promotes those checks to blocking CI/release gates without altering `ThreadMap` SMP core partitioning:
+
+- **`dsp::GainLaw` & `Mixer::outputTrimGain` (`src/dsp/GainLaw.h`, `src/engine/mix/Mixer.cpp`):** Replaced function-local `static` lookup tables with `.rodata` `constexpr` `std::bit_cast<float>` tables, eliminating `__cxa_guard_acquire` relocations on RT audio paths.
+- **Atomic Seqlock `CaptureRing` (`src/base/rt/CaptureHub.h`):** Stores samples in lock-free `std::atomic<std::uint32_t>[]` via `std::bit_cast`, publishes `head_` with `memory_order_seq_cst`, and validates `read()` via trailing `std::atomic_thread_fence(memory_order_seq_cst)` + `acquire` load.
+- **Lock-Free `SourceBank` (`src/engine/sources/SourceBank.h/.cpp`):** Promoted `multiRack_` to `std::atomic<bool>` (`is_always_lock_free`).
+- **`PortManager` & Directional SPSC Ownership (`src/midi/PortManager.cpp`, `src/engine/midi_rt/MidiWire.h`, `src/base/rt/SpscQueue.h`):** Added `releaseProducer()`/`releaseConsumer()`, `acquire`/`release` on `MidiHub::outMask_` and `PortManager` `own_`/`unitOut_`, per-thread `startWriter`/`startReader` `base::os::Event` startup gates with rollback before publication in `attach()`, and mask-clear-before-join teardown in `detach()`.
+- **Blocking CI/Release Gates (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):** Promoted `rt-audit`, `armel` ELF RT audit, `relsan`, and `tsan` to strictly blocking (`publish-nightly.needs` requires all `8` upstream jobs), and added blocking `--rt-audit` steps to `release.yml` (`build-armel` and `build-linux`).
 
 ---
 
