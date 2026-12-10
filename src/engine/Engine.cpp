@@ -1042,9 +1042,12 @@ void Engine::stepTracks() noexcept
     }
     if (afs_.dipping())
     {
-        for (std::uint32_t rm = keepAliveRacks; rm != 0; rm &= rm - 1)
+        for (std::uint16_t rm = keepAliveRacks; rm != 0;
+             rm = static_cast<std::uint16_t>(rm & static_cast<std::uint16_t>(rm - 1u)))
         {
-            const int r = __builtin_ctz(rm);
+            const int r = std::countr_zero(rm);
+            if (r >= kRackBuses)
+                break;
             auto& ah = rackAfsHooks_[static_cast<std::size_t>(r)];
             if (hooks_.rackFx[static_cast<std::size_t>(r)] != &ah)
             {
@@ -1135,9 +1138,12 @@ void Engine::stepTracks() noexcept
     std::array<std::uint16_t, kRackBuses> rackCosts {};
     std::uint16_t workRacksMask = 0;
 
-    for (std::uint32_t rm = candidateRacks; rm != 0; rm &= rm - 1)
+    for (std::uint16_t rm = candidateRacks; rm != 0;
+         rm = static_cast<std::uint16_t>(rm & static_cast<std::uint16_t>(rm - 1u)))
     {
-        const int r = __builtin_ctz(rm);
+        const int r = std::countr_zero(rm);
+        if (r >= kScenes)
+            break;
         const auto ri = static_cast<std::size_t>(r);
         const std::uint16_t poolTrackMask = voicePool_.activeTracksMask(r);
         const std::uint16_t keepAlive = afs_.keepAliveMask(r);
@@ -1289,9 +1295,12 @@ void Engine::stepTracks() noexcept
     const std::uint16_t sleepUpdateMask =
         static_cast<std::uint16_t>(candidateRacks | workRacksMask | rackFxActiveMask | postPoolRacks);
 
-    for (std::uint32_t rm = sleepUpdateMask; rm != 0; rm &= rm - 1)
+    for (std::uint16_t rm = sleepUpdateMask; rm != 0;
+         rm = static_cast<std::uint16_t>(rm & static_cast<std::uint16_t>(rm - 1u)))
     {
-        const int r = __builtin_ctz(rm);
+        const int r = std::countr_zero(rm);
+        if (r >= kScenes)
+            break;
         const auto ri = static_cast<std::size_t>(r);
         const std::uint16_t awakeM = awakeMasks[ri];
         const std::uint16_t poolM = voicePool_.activeTracksMask(r);

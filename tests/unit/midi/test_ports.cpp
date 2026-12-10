@@ -11,6 +11,8 @@
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <vector>
 
 using engine::midi_rt::MidiHub;
@@ -258,4 +260,123 @@ TEST_CASE("ports: a tapped input (a controller port) goes to takeTapped, not to 
     MidiInEvent e;
     CHECK_FALSE(hub.popIn(0, e));
     CHECK(pm.takeTapped(3, buf) == 0); // nothing attached there
+}
+
+TEST_CASE("ports: concurrent attach/detach with live peer port and audio-thread MidiHub preserves SPSC ownership and mask order",
+          "[midi][ports]")
+{
+    MidiHub hub;
+    const auto map = base::threads::desktopThreadMap();
+    midi::PortManager pm(hub, map);
+    platform::shared::LoopbackMidiSystem sys(3);
+
+    // Slot 0 (input-only peer feeder) and slot 2 (live bidirectional peer) stay attached while slot 1 churns.
+    midi::PortOptions inputOnly;
+    inputOnly.output = false;
+    REQUIRE(pm.attach(0, loop(sys, 1), inputOnly).ok());
+    REQUIRE(pm.attach(2, loop(sys, 3)).ok());
+    hal::MidiPort* const peerInputPort = pm.port(0);
+    REQUIRE(peerInputPort != nullptr);
+
+    midi::Routing routing;
+    routing.unitOut = (1u << 1) | (1u << 2);
+    routing.from[1] = 1u << 0;
+    routing.from[2] = 1u << 0;
+    routing.thru = 1u << 1;
+    pm.setRouting(routing, midi::OwnOutput {true, true, false});
+
+    std::atomic<bool> stop {false};
+    std::atomic<bool> verifyPeer {false};
+    bool peerRoundtripOk = false;
+    std::thread audio([&] {
+        engine::midi_rt::TimeAnchor a;
+        a.valid = false;
+        hub.publishAnchor(a);
+        MidiOutEvent outEv;
+        outEv.size = 3;
+        outEv.bytes = {0x90, 60, 100};
+        MidiInEvent inEv;
+        while (! stop.load(std::memory_order_acquire))
+        {
+            outEv.port = 1;
+            (void) hub.pushOut(outEv);
+            hub.signalOut(1);
+            outEv.port = 2;
+            (void) hub.pushOut(outEv);
+            hub.signalOut(2);
+            for (int p = 0; p < 3; ++p)
+                while (hub.popIn(p, inEv))
+                {
+                }
+            base::os::sleepForNs(200'000);
+        }
+
+        if (verifyPeer.load(std::memory_order_acquire))
+        {
+            while (hub.popIn(2, inEv))
+            {
+            }
+            MidiOutEvent probe;
+            probe.port = 2;
+            probe.size = 3;
+            probe.bytes = {0xB0, 7, 99};
+            if (hub.pushOut(probe))
+            {
+                hub.signalOut(2);
+                const std::int64_t until = base::os::monotonicNs() + 2000 * kMs;
+                while (base::os::monotonicNs() < until)
+                {
+                    if (hub.popIn(2, inEv))
+                    {
+                        if (inEv.size == 3 && inEv.bytes[0] == 0xB0 && inEv.bytes[1] == 7 && inEv.bytes[2] == 99)
+                        {
+                            peerRoundtripOk = true;
+                            break;
+                        }
+                    }
+                    else
+                        base::os::sleepForNs(200'000);
+                }
+            }
+        }
+    });
+
+    std::thread peerFeeder([&] {
+        const std::array<std::uint8_t, 7> msg {0x90, 64, 90, 0xF8, 0x80, 64, 0};
+        while (! stop.load(std::memory_order_acquire))
+        {
+            (void) peerInputPort->write(msg);
+            base::os::sleepForNs(300'000);
+        }
+    });
+
+    for (int round = 0; round < 20; ++round)
+    {
+        REQUIRE(pm.attach(1, loop(sys, 2)).ok());
+        CHECK(pm.attached(1));
+        CHECK((hub.outputMask() & ((1u << 1) | (1u << 2))) == ((1u << 1) | (1u << 2)));
+
+        pm.setRouting(routing, midi::OwnOutput {(round & 1) == 0, (round & 2) == 0, false});
+        base::os::sleepForNs(500'000);
+
+        pm.detach(1);
+        CHECK_FALSE(pm.attached(1));
+        CHECK((hub.outputMask() & (1u << 1)) == 0u);
+        CHECK((hub.outputMask() & (1u << 2)) != 0u);
+    }
+
+    verifyPeer.store(true, std::memory_order_release);
+    stop.store(true, std::memory_order_release);
+    peerFeeder.join();
+    audio.join();
+
+    REQUIRE(pm.attached(0));
+    REQUIRE(pm.attached(2));
+    CHECK(peerRoundtripOk);
+    CHECK(pm.stats(2).written > 0);
+    CHECK(pm.stats(0).merged > 0);
+
+    pm.detach(2);
+    pm.detach(0);
+    CHECK(hub.outputMask() == 0u);
 }

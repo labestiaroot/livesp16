@@ -136,7 +136,7 @@ public:
     bool popIn(int port, MidiInEvent& e) noexcept { return in_[slot(port)].pop(e); }
     bool pushOut(const MidiOutEvent& e) noexcept
     {
-        if ((outMask_.load(std::memory_order_relaxed) >> slot(e.port) & 1u) == 0)
+        if ((outMask_.load(std::memory_order_acquire) >> slot(e.port) & 1u) == 0)
             return true; // nobody writes this port: nothing to queue (not a drop)
         if (out_[slot(e.port)].push(e))
             return true;
@@ -153,7 +153,7 @@ public:
     // Wakes the port's writer after a block queued messages for it (one eventfd write, real-time safe).
     void signalOut(int port) noexcept
     {
-        if ((outMask_.load(std::memory_order_relaxed) >> slot(port) & 1u) != 0)
+        if ((outMask_.load(std::memory_order_acquire) >> slot(port) & 1u) != 0)
             outReady_[slot(port)].signal();
     }
     // ---- writer threads ----
@@ -177,13 +177,14 @@ public:
 
     // ---- the port manager (message thread) ----
     // Output ports that have a writer (bit p): the engine only queues for those. Inputs need no mask (an empty queue).
-    void setOutputMask(std::uint32_t mask) noexcept { outMask_.store(mask, std::memory_order_relaxed); }
-    std::uint32_t outputMask() const noexcept { return outMask_.load(std::memory_order_relaxed); }
-    // New reader / writer threads take over the slot's queues (between two threads of a port, never during one).
+    void setOutputMask(std::uint32_t mask) noexcept { outMask_.store(mask, std::memory_order_release); }
+    std::uint32_t outputMask() const noexcept { return outMask_.load(std::memory_order_acquire); }
+    // New reader / writer threads take over the port-thread sides of the slot's queues (between two threads of a port,
+    // never during one); the audio thread keeps its consumer (in_) and producer (out_) sides.
     void releasePort(int port) noexcept
     {
-        in_[slot(port)].releaseOwnership();
-        out_[slot(port)].releaseOwnership();
+        in_[slot(port)].releaseProducer();
+        out_[slot(port)].releaseConsumer();
     }
     // A port was (re)connected or its role changed: the engine ends the port's sounding notes (hanging-note guard).
     void bumpGeneration(int port) noexcept { generation_[slot(port)].fetch_add(1, std::memory_order_release); }

@@ -3,6 +3,10 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <bit>
+#include <cstdint>
+#include <limits>
+
 using dsp::GainLaw;
 
 TEST_CASE("gain law anchors", "[gainlaw]")
@@ -24,4 +28,30 @@ TEST_CASE("gain law is monotonic and the table matches the formula", "[gainlaw]"
     }
     CHECK(GainLaw::gain(-5) == 0.0f);
     CHECK(GainLaw::gain(500) == GainLaw::gain(127));
+}
+
+TEST_CASE("gain law constexpr bit-table matches IEEE-754 anchors and exact float cast bit-for-bit", "[gainlaw]")
+{
+    static_assert(std::bit_cast<std::uint32_t>(GainLaw::kGainBits[0]) == 0x00000000u);
+    static_assert(GainLaw::kGainBits[50] == 0x3e800000u);
+    static_assert(GainLaw::kGainBits[100] == 0x3f800000u);
+    static_assert(GainLaw::kGainBits[127] == 0x40000000u);
+
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(0)) == 0x00000000u);
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(50)) == 0x3e800000u);
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(100)) == 0x3f800000u);
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(127)) == 0x40000000u);
+
+    for (int i = 0; i <= GainLaw::kMaxIndex; ++i)
+    {
+        const auto tableBits = std::bit_cast<std::uint32_t>(GainLaw::gain(i));
+        const auto exactBits = std::bit_cast<std::uint32_t>(static_cast<float>(GainLaw::gainExact(i)));
+        INFO("index " << i);
+        CHECK(tableBits == exactBits);
+    }
+
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(-1.0f)) == 0x00000000u);
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(200.0f)) == 0x40000000u);
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(std::numeric_limits<float>::quiet_NaN())) == 0x00000000u);
+    CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(std::numeric_limits<float>::infinity())) == 0x00000000u);
 }

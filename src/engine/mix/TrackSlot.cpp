@@ -63,6 +63,10 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
     hooks_ = &hooks;
     if (mixer_ != nullptr)
         mixer_->beginTracks(b);
+    const bool managedParallel =
+        fx_ != nullptr && forkJoin_ != nullptr && forkJoin_->hasWorker() && ! fx_->parallelProcessing();
+    if (managedParallel)
+        fx_->setParallelProcessing(true);
     if (sidechain_ != nullptr && sidechain_->trackWaveCount() > 1)
     {
         for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
@@ -93,6 +97,11 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
                 forkJoin_->recordSkippedWorker();
             job(this, kAllTracks);
         }
+    }
+    if (managedParallel)
+    {
+        fx_->commitParallelSlotUpdates();
+        fx_->setParallelProcessing(false);
     }
     std::uint32_t active = 0;
     for (int t = 0; t < kTracks; ++t)
@@ -160,6 +169,10 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
     helper_ = helperMask & kAllTracks;
     active_.fill(false);
 
+    const bool managedParallel =
+        fx_ != nullptr && forkJoin_ != nullptr && forkJoin_->hasWorker() && ! fx_->parallelProcessing();
+    if (managedParallel)
+        fx_->setParallelProcessing(true);
     if (sidechain_ != nullptr && sidechain_->trackWaveCount() > 1 && scene_ == focusedRack_)
     {
         for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
@@ -190,6 +203,11 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
                 forkJoin_->recordSkippedWorker();
             singleRackJob(this, kAllTracks);
         }
+    }
+    if (managedParallel)
+    {
+        fx_->commitParallelSlotUpdates();
+        fx_->setParallelProcessing(false);
     }
 
     std::uint32_t active = 0;
@@ -410,6 +428,10 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
     const std::uint32_t work = static_cast<std::uint32_t>(workRacksMask);
     const std::uint32_t helper = forkJoin_ != nullptr ? (rackHelperMask & work) : 0u;
     const std::uint32_t core = work & ~helper;
+    const bool managedParallel =
+        fx_ != nullptr && forkJoin_ != nullptr && forkJoin_->hasWorker() && ! fx_->parallelProcessing();
+    if (managedParallel)
+        fx_->setParallelProcessing(true);
     if (forkJoin_ != nullptr && helper != 0u && core != 0u)
         forkJoin_->run(&TrackSlots::multiRackJob, &ctx, core, helper);
     else
@@ -417,6 +439,11 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         if (forkJoin_ != nullptr)
             forkJoin_->recordSkippedWorker();
         multiRackJob(&ctx, work);
+    }
+    if (managedParallel)
+    {
+        fx_->commitParallelSlotUpdates();
+        fx_->setParallelProcessing(false);
     }
     if (mixer_ != nullptr)
         mixer_->endTracksMultiRack(b, workRacksMask);
