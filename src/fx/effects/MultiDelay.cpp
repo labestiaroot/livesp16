@@ -1,6 +1,7 @@
 #include "fx/effects/MultiDelay.h"
 
 #include "dsp/Numerics.h"
+#include "dsp/stretch/StretchKernels.h"
 #include "fx/EffectRegistryOrder.h"
 #include "fx/FxShell.h"
 #include "fx/Knobs.h"
@@ -63,7 +64,10 @@ void readHermiteClamped(const dsp::DelayLine& delay, float age, float maxReadAge
 
 float fastSine01(float phase01) noexcept
 {
-    return static_cast<float>(std::sin(kTwoPi * static_cast<double>(phase01)));
+    float sine = 0.0f;
+    float cosine = 0.0f;
+    dsp::stretch::kernels::sinCos(phase01 * 6.2831853071795864769f, sine, cosine);
+    return sine;
 }
 
 float tri01(float phase01) noexcept
@@ -600,8 +604,9 @@ void MultiDelay::process(float* left, float* right, const ProcessContext& ctx) n
             {
                 const float t = static_cast<float>(kCrossfadeFrames - fadeRemaining_) * kInvFade;
                 const float theta = t * kHalfPi;
-                const float gOut = std::cos(theta);
-                const float gIn = std::sin(theta);
+                float gIn = 0.0f;
+                float gOut = 0.0f;
+                dsp::stretch::kernels::sinCos(theta, gIn, gOut);
                 left[i] = left[i] * gOut + fadeBufL_[i] * gIn;
                 right[i] = right[i] * gOut + fadeBufR_[i] * gIn;
                 --fadeRemaining_;

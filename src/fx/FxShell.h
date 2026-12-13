@@ -119,11 +119,12 @@ public:
     void clearNow() noexcept; // kClearState + full parameter set + reset (FX-036)
 
     // Exactly 64 frames, in place. Returns false when it returned at once (not running, or a whole-block skip).
-    bool process(float* left, float* right, const ProcessContext& ctx) noexcept;
+    bool process(float* left, float* right, const ProcessContext& ctx, bool measurePeak = false) noexcept;
 
     float param(int k) const noexcept { return params_[k]; }
     float dry() const noexcept { return dry_; }
     float wet() const noexcept { return wet_; }
+    float inputPeak() const noexcept { return inputPeak_; }
     EffectBase* effect() const noexcept { return effect_; }
 
     static int shellFadeSamples(double fs) noexcept { return dsp::shellFadeSamples(fs); } // 147 / 160 / 320
@@ -175,6 +176,7 @@ private:
     bool clearPending_ = false, everActivated_ = false;
 
     float dry_ = 1.0f, wet_ = 0.0f;
+    float inputPeak_ = 0.0f;
     bool skipEn_ = false, clampEn_ = false;
     bool skipArmed_ = false, clampArmed_ = false;
     int skip_ = 0, clamp_ = 0;

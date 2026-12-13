@@ -98,7 +98,8 @@ APP_ALWAYS_INLINE base::simd::M32x4 nonFiniteMask(base::simd::F32x4 v, base::sim
 
 // Fused SIMD scan (and optional copy) for non-finite samples across stereo buffers; avoids scalar store-forwarding stalls.
 template <bool Copy>
-bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, int n) noexcept
+bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, int n, float* peakL = nullptr,
+                   float* peakR = nullptr) noexcept
 {
     using base::simd::F32x4;
     using base::simd::I32x4;
@@ -106,6 +107,13 @@ bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, 
     const auto maxFiniteBits = I32x4::splat(kMaxFiniteBits);
     M32x4 bad0{};
     M32x4 bad1{};
+    F32x4 peakL0 = F32x4::zero();
+    F32x4 peakL1 = F32x4::zero();
+    F32x4 peakR0 = F32x4::zero();
+    F32x4 peakR1 = F32x4::zero();
+    float tailPeakL = 0.0f;
+    float tailPeakR = 0.0f;
+    const bool measurePeak = peakL != nullptr && peakR != nullptr;
     int i = 0;
 #if defined(__GNUC__) && ! defined(__clang__)
  #pragma GCC unroll 2
@@ -116,6 +124,13 @@ bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, 
         const auto vl1 = F32x4::load(left + i + 4);
         const auto vr0 = F32x4::load(right + i);
         const auto vr1 = F32x4::load(right + i + 4);
+        if (measurePeak)
+        {
+            peakL0 = base::simd::max(peakL0, base::simd::abs(vl0));
+            peakL1 = base::simd::max(peakL1, base::simd::abs(vl1));
+            peakR0 = base::simd::max(peakR0, base::simd::abs(vr0));
+            peakR1 = base::simd::max(peakR1, base::simd::abs(vr1));
+        }
         if constexpr (Copy)
         {
             vl0.store(cl + i);
@@ -130,6 +145,11 @@ bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, 
     {
         const auto vl = F32x4::load(left + i);
         const auto vr = F32x4::load(right + i);
+        if (measurePeak)
+        {
+            peakL0 = base::simd::max(peakL0, base::simd::abs(vl));
+            peakR0 = base::simd::max(peakR0, base::simd::abs(vr));
+        }
         if constexpr (Copy)
         {
             vl.store(cl + i);
@@ -142,6 +162,13 @@ bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, 
     {
         const float fl = left[i];
         const float fr = right[i];
+        if (measurePeak)
+        {
+            const float al = fl < 0.0f ? -fl : fl;
+            const float ar = fr < 0.0f ? -fr : fr;
+            tailPeakL = al > tailPeakL ? al : tailPeakL;
+            tailPeakR = ar > tailPeakR ? ar : tailPeakR;
+        }
         if constexpr (Copy)
         {
             cl[i] = fl;
@@ -152,12 +179,20 @@ bool scanNonFinite(float* cl, const float* left, float* cr, const float* right, 
         std::memcpy(&br, &fr, sizeof(br));
         tailBad |= isNonFiniteBits(bl) || isNonFiniteBits(br);
     }
+    if (measurePeak)
+    {
+        const float bodyPeakL = base::simd::horizontalMax(base::simd::max(peakL0, peakL1));
+        const float bodyPeakR = base::simd::horizontalMax(base::simd::max(peakR0, peakR1));
+        *peakL = bodyPeakL > tailPeakL ? bodyPeakL : tailPeakL;
+        *peakR = bodyPeakR > tailPeakR ? bodyPeakR : tailPeakR;
+    }
     return tailBad || base::simd::any(bad0 | bad1);
 }
 
-bool copyAndCheckNonFinite(float* cl, const float* left, float* cr, const float* right, int n) noexcept
+bool copyAndCheckNonFinite(float* cl, const float* left, float* cr, const float* right, int n, float* peakL = nullptr,
+                           float* peakR = nullptr) noexcept
 {
-    return scanNonFinite<true>(cl, left, cr, right, n);
+    return scanNonFinite<true>(cl, left, cr, right, n, peakL, peakR);
 }
 
 bool hasNonFinite(const float* l, const float* r, int n) noexcept
@@ -555,8 +590,9 @@ void FxShell::post(float* cl, float* cr, int n) noexcept // 0x106c88
     gateB_.apply(cl, cr, n);
 }
 
-bool FxShell::process(float* left, float* right, const ProcessContext& ctx) noexcept // slot 18 (0x106de4)
+bool FxShell::process(float* left, float* right, const ProcessContext& ctx, bool measurePeak) noexcept
 {
+    inputPeak_ = 0.0f;
     gate_.applyPending();
     if (! gate_.running())
         return false;
@@ -586,8 +622,13 @@ bool FxShell::process(float* left, float* right, const ProcessContext& ctx) noex
             n = c;
         }
     }
-    if (copyAndCheckNonFinite(cl_, left, cr_, right, base::kBlockFrames)) [[unlikely]]
+    float peakL = 0.0f;
+    float peakR = 0.0f;
+    if (copyAndCheckNonFinite(cl_, left, cr_, right, base::kBlockFrames,
+                              measurePeak ? &peakL : nullptr, measurePeak ? &peakR : nullptr)) [[unlikely]]
         muteAndResetBlock(cl_, cr_, left, right, effect_, hpf_);
+    if (measurePeak)
+        inputPeak_ = peakL > peakR ? peakL : peakR;
     gate_.in.apply(cl_ + i0, cr_ + i0, n); // input fade 0x1074c4 (a no-op at gain 1 in mode 0)
     effect_->process(cl_, cr_, ctx);       // slot 25: 64 frames, wet only
     if (hasNonFinite(cl_, cr_, base::kBlockFrames)) [[unlikely]]

@@ -215,6 +215,22 @@ TEST_CASE("mixer.send: pre-fader, post-mute tap; Send FX Off returns silence; Pr
     CHECK(rig.b->master.l[7] == 0.0f);
 }
 
+TEST_CASE("mixer.sendReturnOrder: Send A return summed into mainBus BEFORE Master FX (PR-MR-05)", "[mixer]")
+{
+    mixertest::Rig rig;
+    Scale sendFx {1.0f};
+    Scale masterFx {2.0f};
+    rig.hooks.sendFx = &sendFx;
+    rig.hooks.masterFx = &masterFx;
+    rig.m().setStrip(0, 0, strip(0, 0, 127), 0);
+    rig.m().prepare(44100.0, kN);
+    rig.dc(1u);
+    const float ret = dsp::GainLaw::gain(127) * 0.5f;
+    CHECK(rig.m().sendReturnActive());
+    CHECK(rig.b->master.l[7] == Catch::Approx(ret * 2.0f).margin(1e-6f));
+    CHECK(rig.b->master.l[7] != Catch::Approx(ret).margin(1e-4f));
+}
+
 TEST_CASE("mixer.master: master fader, return level, aux after the master fader, output trim", "[mixer]")
 {
     mixertest::Rig rig;

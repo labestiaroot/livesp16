@@ -6,6 +6,7 @@
 #include "unit/fx/FxTestUtil.h"
 
 #include "base/rt/RealtimeContract.h"
+#include "fx/FxProcessor.h"
 #include "fx/FxShell.h"
 #include "fx/effects/GainTest.h"
 
@@ -379,4 +380,108 @@ TEST_CASE("fx.contract: FxShell EffectDefined sanitizes NaN/Inf dry and wet tele
     CHECK(std::isfinite(shell.dry()));
     CHECK(std::isfinite(shell.wet()));
     CHECK(audioFinite);
+}
+
+TEST_CASE("fx.contract: FxProcessor fused non-finite plus peak scan recovers with metered off and on",
+          "[fx][contract][peak]")
+{
+    const double fs = 48000.0;
+    const auto ctx = fxtest::context(fs, 120.0);
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    const float pinf = std::numeric_limits<float>::infinity();
+    const float ninf = -std::numeric_limits<float>::infinity();
+
+    for (bool metered : {false, true})
+    {
+        INFO("metered=" << metered);
+        const auto* desc = EffectRegistry::builtin().find("gainTest");
+        REQUIRE(desc != nullptr);
+        const EffectDescriptor* types[] = {desc};
+        FxProcessor proc;
+        proc.build(SlotKind::Insert, types, Instances::AllTypes);
+        REQUIRE(proc.prepare(fs, N));
+        proc.setMetered(metered);
+        proc.requestType(0);
+        // Unity gain (GainTest param 0 -> index 100) and full wet mix (param 5).
+        proc.setParam(0, 0, 100.0f / 127.0f);
+        proc.setParam(0, 5, 1.0f);
+
+        alignas(16) float l[N], r[N];
+        {
+            base::rt::ScopedRealtimeThread rt;
+            for (int b = 0; b < 8; ++b)
+            {
+                std::fill(std::begin(l), std::end(l), 0.10f);
+                std::fill(std::begin(r), std::end(r), 0.10f);
+                proc.process(l, r, ctx);
+            }
+        }
+        REQUIRE(proc.shell(0)->settledRunning());
+
+        bool poisonFinite = true;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            for (int i = 0; i < N; ++i)
+            {
+                const float bad = (i % 3 == 0) ? qnan : ((i % 3 == 1) ? pinf : ninf);
+                l[i] = bad;
+                r[i] = -bad;
+            }
+            proc.process(l, r, ctx);
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                    poisonFinite = false;
+            }
+        }
+        CHECK(poisonFinite);
+        if (metered)
+        {
+            CHECK(std::isfinite(proc.inPeak()));
+            CHECK(std::isfinite(proc.outPeak()));
+        }
+
+        bool recoveryFinite = true;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            for (int b = 0; b < 8; ++b)
+            {
+                std::fill(std::begin(l), std::end(l), 0.25f);
+                std::fill(std::begin(r), std::end(r), 0.25f);
+                proc.process(l, r, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                        recoveryFinite = false;
+                }
+            }
+        }
+        CHECK(recoveryFinite);
+
+        if (metered)
+        {
+            float gotInPeak = 0.0f;
+            float gotOutPeak = 0.0f;
+            float gotL0 = 0.0f;
+            {
+                base::rt::ScopedRealtimeThread rt;
+                for (int i = 0; i < N; ++i)
+                {
+                    const float smp = 0.40f * std::sin(6.2831853f * 1000.0f * static_cast<float>(i) / static_cast<float>(fs));
+                    l[i] = smp;
+                    r[i] = smp;
+                }
+                proc.process(l, r, ctx);
+                gotL0 = l[0];
+            }
+            gotInPeak = proc.inPeak();
+            gotOutPeak = proc.outPeak();
+            CHECK(gotInPeak == Catch::Approx(0.40f).margin(1e-5f));
+            CHECK(gotOutPeak == Catch::Approx(0.40f).margin(1e-5f));
+            CHECK(std::isfinite(gotL0));
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
 }

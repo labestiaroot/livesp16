@@ -30,5 +30,6 @@ struct EffectDescriptor {                              // engine half of the spe
     ShellPolicy shell {};                              // how FxShell wraps this effect (FX-027…031)
     std::unique_ptr<EffectBase> (*create)();
     std::string_view featureFlag {};
+    float tailSeconds = 2.5f;                          // silent-tail holdout window for tail-capable effects
 };
 } // namespace fx

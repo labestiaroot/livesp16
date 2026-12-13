@@ -21,6 +21,7 @@ constexpr float kKneeWidthDb = 6.0f;
 constexpr float kHalfKneeDb = 3.0f;
 constexpr float kInvBlock = 1.0f / static_cast<float>(base::kBlockFrames);
 constexpr double kButterworthQ = 0.7071067811865476;
+constexpr float kLog2_10 = 3.32192809488736234787f;
 
 float clamp01(float v) noexcept
 {
@@ -57,6 +58,41 @@ void scrubNonFinite(float* buf, int n) noexcept
         if ((((b & 0x7FFFFFFFu) + 0x00800000u) & 0x80000000u) != 0)
             buf[i] = 0.0f;
     }
+}
+
+float fastLog2(float x) noexcept
+{
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &x, sizeof(bits));
+    const int exponent = static_cast<int>((bits >> 23) & 0xFFu) - 127;
+    bits = (bits & 0x007FFFFFu) | 0x3F800000u;
+    float mantissa = 1.0f;
+    std::memcpy(&mantissa, &bits, sizeof(mantissa));
+    const float y = (mantissa - 1.0f) / (mantissa + 1.0f);
+    const float y2 = y * y;
+    const float logMantissa =
+        (2.0f * y) *
+        (1.0f + y2 * (1.0f / 3.0f + y2 * (1.0f / 5.0f +
+                                          y2 * (1.0f / 7.0f + y2 * (1.0f / 9.0f + y2 / 11.0f)))));
+    return static_cast<float>(exponent) + logMantissa * 1.44269504088896340736f;
+}
+
+float fastExp2(float x) noexcept
+{
+    if (x < -126.0f)
+        x = -126.0f;
+    const int exponent = static_cast<int>(x);
+    const int whole = x < static_cast<float>(exponent) ? exponent - 1 : exponent;
+    const float fraction = x - static_cast<float>(whole);
+    constexpr float kLn2 = 0.69314718055994530942f;
+    const float y = fraction * kLn2;
+    const float polynomial =
+        1.0f + y * (1.0f + y * (0.5f + y * (1.0f / 6.0f + y * (1.0f / 24.0f +
+                                                               y * (1.0f / 120.0f + y * (1.0f / 720.0f))))));
+    const std::uint32_t scaleBits = static_cast<std::uint32_t>(whole + 127) << 23;
+    float scale = 0.0f;
+    std::memcpy(&scale, &scaleBits, sizeof(scale));
+    return scale * polynomial;
 }
 } // namespace
 
@@ -302,7 +338,7 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
         if (! (level >= kLevelFloor))
             level = kLevelFloor;
 
-        const float inDb = static_cast<float>(20.0 * std::log10(static_cast<double>(level)));
+        const float inDb = 6.020599913279624f * fastLog2(level);
         float outDb = inDb;
         const float diff = inDb - thr;
         if (diff >= kHalfKneeDb)
@@ -326,7 +362,7 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
         if (! (gr >= 1e-6f))
             gr = 0.0f;
 
-        const float gain = gr == 0.0f ? 1.0f : static_cast<float>(std::pow(10.0, static_cast<double>(-gr * 0.05f)));
+        const float gain = gr == 0.0f ? 1.0f : fastExp2(-gr * 0.05f * kLog2_10);
         if (gain < blockMinGain)
             blockMinGain = gain;
 
