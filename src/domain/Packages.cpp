@@ -2,8 +2,10 @@
 
 #include "base/os/File.h"
 #include "base/Limits.h"
+#include "domain/FxEdits.h"
 #include "domain/ModelSlots.h"
 #include "domain/Projects.h"
+#include "domain/SceneOps.h"
 #include "edit/Commands.h"
 #include "edit/SetValue.h"
 #include "services/interop/sp16/Exporter.h"
@@ -132,10 +134,62 @@ bool importScene(edit::CommandBus& bus, int scene, const model::Project& importe
                 pool.push_back(*ref);
     if (pool.size() != p.samples.size())
         group->add(edit::makeSetValue("IMPORT SCENE", samplePoolValue(), std::move(pool), edit::Coalesce::No));
-    if (incoming == p.scenes[static_cast<std::size_t>(scene)] && group->empty())
+    model::Scene next = incoming;
+    next.bus.launchMode = p.scenes[static_cast<std::size_t>(scene)].bus.launchMode;
+    int budget = base::kMaxActiveTrackChains - domain::activeTrackFxChainCount(p);
+    for (const auto& track : p.scenes[static_cast<std::size_t>(scene)].tracks)
+    {
+        if (domain::trackHasActiveFxChain(track))
+        {
+            ++budget;
+        }
+    }
+    for (auto& track : next.tracks)
+    {
+        if (! domain::trackHasActiveFxChain(track))
+        {
+            continue;
+        }
+        if (budget > 0)
+        {
+            --budget;
+        }
+        else
+        {
+            track.insertFx = {};
+            track.extraInsertFx = {};
+        }
+    }
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        domain::scenes::sanitizeTrackSidechains(next, t);
+    }
+    model::Project tmp = p;
+    tmp.scenes[static_cast<std::size_t>(scene)] = next;
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        auto& track = next.tracks[static_cast<std::size_t>(t)];
+        auto& tmpTrack = tmp.scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(t)];
+        for (int u = 0; u < base::kTrackChainMax; ++u)
+        {
+            auto& sidechain = track.chainSlot(u).sidechain;
+            if (! sidechain.isActive())
+            {
+                continue;
+            }
+            const domain::ChainAddress address {domain::ChainTarget::Track, static_cast<std::uint8_t>(t),
+                                                static_cast<std::uint8_t>(u)};
+            if (domain::wouldCreateSidechainCycle(tmp, scene, address, sidechain))
+            {
+                sidechain = {};
+                tmpTrack.chainSlot(u).sidechain = {};
+            }
+        }
+    }
+    if (next == p.scenes[static_cast<std::size_t>(scene)] && group->empty())
         return false;
     group->add(edit::makeExchange("IMPORT SCENE", edit::sceneSlot(base::SceneIndex {scene}),
-                                  std::make_unique<model::Scene>(incoming)));
+                                  std::make_unique<model::Scene>(next)));
     bus.execute(std::move(group));
     return true;
 }

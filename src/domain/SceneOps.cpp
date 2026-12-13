@@ -81,7 +81,11 @@ public:
     {
         p.settings.currentScene = scene_;
         p.settings.currentPattern = pattern_;
-        p.settings.tempo = tempo_.value_or(p.settings.tempo);
+        if (tempo_.has_value() && scene_ >= 0 && scene_ < base::kScenes &&
+            p.scenes[at(scene_)].bus.launchMode == model::LaunchMode::Exclusive)
+        {
+            p.settings.tempo = *tempo_;
+        }
     }
     std::unique_ptr<edit::Command> inverse(const Project&) const override { return nullptr; }
     void collectChanges(edit::ChangeSet& c) const override
@@ -334,6 +338,69 @@ bool sanitizeTrackSidechainsAgainst(const Scene& scene, Track& track, int trackI
     return changed;
 }
 
+bool rackOwnsAfs(const Project& p, int scene) noexcept
+{
+    if (! sceneOk(scene))
+    {
+        return false;
+    }
+    const auto& afs = p.settings.afs;
+    if (! afs.enabled || afs.routeMode == model::AfsRouteMode::Off || afs.routeMode == model::AfsRouteMode::Master)
+    {
+        return false;
+    }
+    if (afs.targetKind == model::AfsTargetKind::Rack && afs.targetRack == scene)
+    {
+        return true;
+    }
+    if (afs.targetKind == model::AfsTargetKind::Track && afs.targetRack == scene && trackOk(afs.sendTrack))
+    {
+        return true;
+    }
+    return false;
+}
+
+void sanitizeSceneTrackSidechains(const Project& p, int scene, Scene& next)
+{
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        sanitizeTrackSidechainsAgainst(next, next.tracks[at(t)], t);
+    }
+    model::Project tmp = p;
+    tmp.scenes[at(scene)] = next;
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        auto& track = next.tracks[at(t)];
+        auto& tmpTrack = tmp.scenes[at(scene)].tracks[at(t)];
+        for (int u = 0; u < base::kTrackChainMax; ++u)
+        {
+            auto& sidechain = track.chainSlot(u).sidechain;
+            if (! sidechain.isActive())
+            {
+                continue;
+            }
+            const ChainAddress address {ChainTarget::Track, static_cast<std::uint8_t>(t),
+                                        static_cast<std::uint8_t>(u)};
+            if (wouldCreateSidechainCycle(tmp, scene, address, sidechain))
+            {
+                sidechain = {};
+                tmpTrack.chainSlot(u).sidechain = {};
+            }
+        }
+    }
+}
+
+model::AfsSettings clearedRackAfs(const Project& p)
+{
+    model::AfsSettings cleared = p.settings.afs;
+    cleared.enabled = false;
+    cleared.routeMode = model::AfsRouteMode::Off;
+    cleared.targetKind = model::AfsTargetKind::Master;
+    cleared.targetRack = 0;
+    cleared.sendTrack = -1;
+    return cleared;
+}
+
 void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Project& p, int /*srcScene*/,
                      const Track& srcTrack, bool srcOwnsAfs, std::uint8_t srcTrackPattern,
                      const std::vector<Column>* srcColumns, int dstScene, int dstTrack, bool withSequence,
@@ -577,8 +644,18 @@ std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene
                 *warningOut = "64-track FX chain limit reached: Track FX omitted";
         }
     }
+    sanitizeSceneTrackSidechains(p, scene, *next);
     if (*next == p.scenes[at(scene)])
+    {
         return nullptr;
+    }
+    if (rackOwnsAfs(p, scene))
+    {
+        auto group = std::make_unique<edit::CommandGroup>("PASTE SCENE");
+        group->add(edit::makeExchange("PASTE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(next)));
+        group->add(std::make_unique<edit::SetProjectAfs>(clearedRackAfs(p)));
+        return group;
+    }
     return edit::makeExchange("PASTE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(next));
 }
 
@@ -751,8 +828,18 @@ std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int d
                 *warningOut = "64-track FX chain limit reached: Track FX omitted";
         }
     }
+    sanitizeSceneTrackSidechains(p, dstScene, *next);
     if (*next == p.scenes[at(dstScene)])
+    {
         return nullptr;
+    }
+    if (rackOwnsAfs(p, dstScene))
+    {
+        auto group = std::make_unique<edit::CommandGroup>("COPY SCENE");
+        group->add(edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)), std::move(next)));
+        group->add(std::make_unique<edit::SetProjectAfs>(clearedRackAfs(p)));
+        return group;
+    }
     return edit::makeExchange("COPY SCENE", edit::sceneSlot(sceneIx(dstScene)), std::move(next));
 }
 
@@ -895,6 +982,11 @@ std::unique_ptr<edit::Command> setCurrent(const Project& p, int scene, int patte
     if (! sceneOk(scene) || ! patternOk(pattern) ||
         (p.settings.currentScene == scene && p.settings.currentPattern == pattern))
         return nullptr;
-    return std::make_unique<SetCurrent>(scene, pattern, p.scenes[at(scene)].bpm);
+    std::optional<double> tempo;
+    if (p.scenes[at(scene)].bus.launchMode == model::LaunchMode::Exclusive)
+    {
+        tempo = p.scenes[at(scene)].bpm;
+    }
+    return std::make_unique<SetCurrent>(scene, pattern, tempo);
 }
 } // namespace domain::scenes
