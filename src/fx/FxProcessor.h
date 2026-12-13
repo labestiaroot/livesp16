@@ -137,7 +137,7 @@ public:
 private:
     bool valid(int t) const noexcept { return t >= 0 && t < static_cast<int>(effects_.size()); }
     void swap() noexcept;
-    void run(float* l, float* r, const ProcessContext& ctx) noexcept;
+    bool run(float* l, float* r, const ProcessContext& ctx, bool measurePeak) noexcept;
     void updateIdle() noexcept;
     void killStep() noexcept;
     void trim() noexcept; // OnDemand: release what is neither current, pending nor prefetched; publish missing/present

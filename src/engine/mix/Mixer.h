@@ -4,7 +4,7 @@
 //   per track (step 9):   source → insert hook → pan (linear balance) → mute ramp (128) → send tap (pre-fader,
 //                         GainLaw × 0.5) → fader (GainLaw) → main bus / send bus; ramps 100 samples
 //   send (step 10):       send bus → Send FX hook (null = Send FX Off = the return is silence) → return fader
-//   master (step 11):     main bus → Master FX hook → + send return (after the master FX) → + input monitor →
+//   master (step 11):     main bus + Send A/B returns → Master FX → + input monitor →
 //                         master fader → + aux (preview, metronome) → master soft limiter (optional, default off) →
 //                         meter → output trim (MIX-060) → BlockBuffers::master
 //

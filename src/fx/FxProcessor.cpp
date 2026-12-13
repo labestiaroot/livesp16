@@ -277,11 +277,11 @@ void FxProcessor::swap() noexcept // _FxProcessor._swap
         trim();
 }
 
-void FxProcessor::run(float* l, float* r, const ProcessContext& ctx) noexcept // _FxProcessor._run
+bool FxProcessor::run(float* l, float* r, const ProcessContext& ctx, bool measurePeak) noexcept
 {
     if (cur_ < 0)
-        return;
-    shells_[static_cast<std::size_t>(cur_)].process(l, r, ctx);
+        return false;
+    return shells_[static_cast<std::size_t>(cur_)].process(l, r, ctx, measurePeak);
 }
 
 void FxProcessor::killStep() noexcept
@@ -338,8 +338,9 @@ int FxProcessor::tailHoldoutBlocks() const noexcept
         const auto* desc = types_[static_cast<std::size_t>(cur_)];
         if (desc != nullptr && desc->shell.gateMode == static_cast<std::uint8_t>(GateMode::InputFade))
         {
-            const double holdSeconds = (desc->id == "delayBus") ? 4.5 : 2.5;
-            return std::max(kOpenHoldoutBlocks, static_cast<int>(holdSeconds * fs_ / base::kBlockFrames + 0.5));
+            return std::max(kOpenHoldoutBlocks,
+                            static_cast<int>(static_cast<double>(desc->tailSeconds) * fs_ /
+                                             static_cast<double>(base::kBlockFrames) + 0.5));
         }
     }
     return kOpenHoldoutBlocks;
@@ -357,10 +358,19 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
 {
     if (idle_)
         return kind_ != SlotKind::Send;
-    const float inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
     const bool metered = metered_.load(std::memory_order_relaxed);
+    (void)metered;
+    const bool tailCandidate = canMonitorTail(ctx);
+    const bool needPeaks = metered || tailCandidate;
+    float inPk = 0.0f;
+    bool haveInputPeak = false;
     if (tailSleeping_)
     {
+        if (needPeaks)
+        {
+            inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+            haveInputPeak = true;
+        }
         if (canMonitorTail(ctx) && inPk < kSilentTailThreshold)
         {
             if (metered)
@@ -374,8 +384,17 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         }
         wakeTail();
     }
-    if (metered)
-        inPeak_.store(inPk, std::memory_order_relaxed);
+    if (kind_ == SlotKind::Send && needPeaks && ! haveInputPeak)
+    {
+        inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+        haveInputPeak = true;
+    }
+    if (kind_ != SlotKind::Send && needPeaks && ! haveInputPeak &&
+        (cur_ < 0 || ! shells_[static_cast<std::size_t>(cur_)].running()))
+    {
+        inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+        haveInputPeak = true;
+    }
     ProcessContext c = ctx;
     c.bpm = clampTempo(ctx.bpm);   // FX-049
     if (kind_ != SlotKind::Insert) // FX-050: no triggers on the bus slots
@@ -383,6 +402,8 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         c.triggerMask = 0;
         c.triggerOffset.fill(-1);
     }
+    bool shellProcessed = false;
+    const bool captureShellPeak = needPeaks && kind_ != SlotKind::Send && ! haveInputPeak;
     switch (kind_)
     {
     case SlotKind::Insert: // InsertProcessorFull.process_block
@@ -396,7 +417,7 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         }
         if (cur_ >= 0 && ! shells_[static_cast<std::size_t>(cur_)].running())
             swap();
-        run(l, r, c);
+        shellProcessed = run(l, r, c, captureShellPeak);
         if (crossfade)
             ms_.crossfade(l, r, dryL_, dryR_, base::kBlockFrames);
         break;
@@ -412,7 +433,7 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         }
         if (cur_ >= 0 && ! shells_[static_cast<std::size_t>(cur_)].running())
             swap();
-        run(l, r, c);
+        shellProcessed = run(l, r, c, captureShellPeak);
         if (crossfade)
             byp_.crossfade(l, r, dryL_, dryR_, base::kBlockFrames);
         break;
@@ -430,7 +451,7 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         }
         if (cur_ >= 0 && ! disabled_ && ! shells_[static_cast<std::size_t>(cur_)].running())
             swap();
-        run(l, r, c);
+        shellProcessed = run(l, r, c, captureShellPeak);
         if (crossfade)
             byp_.crossfade(l, r, dryL_, dryR_, base::kBlockFrames);
         break;
@@ -441,10 +462,28 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         kill_.process(l, r, base::kBlockFrames);
         killStep();
     }
-    const float outPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+    if (! haveInputPeak && needPeaks)
+    {
+        if (shellProcessed)
+            inPk = shells_[static_cast<std::size_t>(cur_)].inputPeak();
+        else
+            inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+        haveInputPeak = true;
+    }
+    if (! haveInputPeak && canMonitorTail(ctx))
+    {
+        inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+    }
+    if (metered)
+        inPeak_.store(inPk, std::memory_order_relaxed);
+    const bool monitorTail = canMonitorTail(ctx);
+    const float outPk = (metered || monitorTail)
+                            ? std::max(dsp::vec::peakAbs(l, base::kBlockFrames),
+                                       dsp::vec::peakAbs(r, base::kBlockFrames))
+                            : 0.0f;
     if (metered)
         outPeak_.store(outPk, std::memory_order_relaxed);
-    if (canMonitorTail(ctx) && inPk < kSilentTailThreshold && outPk < kSilentTailThreshold)
+    if (monitorTail && inPk < kSilentTailThreshold && outPk < kSilentTailThreshold)
     {
         if (silentBlocks_ < std::numeric_limits<int>::max())
             ++silentBlocks_;

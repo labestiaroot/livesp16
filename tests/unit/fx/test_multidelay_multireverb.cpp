@@ -954,11 +954,18 @@ TEST_CASE("fx.multi: -90 dBFS FxProcessor idle-sleep, internal sleep, wake-up, a
     const auto ctx = fxtest::context(fs, 120.0);
 
     // 1. FxProcessor -90 dBFS tail sleep & wakeup integration for both effects
+    // PR-E1C-2: tail holdout lives in EffectDescriptor::tailSeconds (4.5 s protects 2000 ms feedback tails).
+    CHECK(EffectRegistry::builtin().find("delayBus")->tailSeconds == 4.5f);
+    CHECK(EffectRegistry::builtin().find("multiDelay")->tailSeconds == 4.5f);
+    CHECK(EffectRegistry::builtin().find("reverb")->tailSeconds == 2.5f);
+    CHECK(EffectRegistry::builtin().find("multiReverb")->tailSeconds == 2.5f);
     for (std::string_view id : {"multiDelay", "multiReverb"})
     {
         INFO("FxProcessor id=" << id);
         const auto* desc = EffectRegistry::builtin().find(id);
         REQUIRE(desc != nullptr);
+        const float expectedTail = (id == "multiDelay") ? 4.5f : 2.5f;
+        CHECK(desc->tailSeconds == expectedTail);
         const EffectDescriptor* types[] = {desc};
 
         FxProcessor proc;
@@ -996,8 +1003,12 @@ TEST_CASE("fx.multi: -90 dBFS FxProcessor idle-sleep, internal sleep, wake-up, a
         {
             base::rt::ScopedRealtimeThread rt;
             proc.process(l, r, ctx);
-            // InputFade holdout at 48 kHz is ~1875 blocks (2.5 s)
-            for (int b = 0; b < 1800; ++b)
+            // InputFade holdout derives from desc->tailSeconds: 2.5 s is 1875 blocks, 4.5 s is 3375 blocks @ 48 kHz.
+            const int holdoutBlocks = std::max(16, static_cast<int>(std::ceil(static_cast<double>(desc->tailSeconds) *
+                                                                             fs /
+                                                                             static_cast<double>(N))));
+            const int preBlocks = std::max(0, holdoutBlocks - 75);
+            for (int b = 0; b < preBlocks; ++b)
             {
                 std::fill(std::begin(l), std::end(l), 0.0f);
                 std::fill(std::begin(r), std::end(r), 0.0f);
@@ -1499,4 +1510,42 @@ TEST_CASE("fx.multiReverb: low-rate ER tap latency (no 0-sample leak) and wake/c
         CHECK(holdoutOnWake == expectedLargeHoldout);
         CHECK(holdoutOnWake > smallHoldout);
     }
+}
+
+TEST_CASE("fx.multiDelay: Tape/Digital/Diffused/BBD modulation stays finite bounded and modulated",
+          "[fx][multiDelay][mod]")
+{
+    const double fs = 48000.0;
+    const int frames = blocksForSeconds(0.50, fs) * N;
+    const auto stim = makeSinePair(frames, 440.0, fs, 0.40f, 0.40f, 0.0);
+    const int algos[] = {MultiDelay::kDigitalStereo, MultiDelay::kTapeWarm, MultiDelay::kBbdAnalog,
+                         MultiDelay::kDiffused};
+    for (int algo : algos)
+    {
+        INFO("algo=" << algo);
+        MultiDelay dly;
+        dly.prepare(fs, N);
+        dly.setParam(0, 15.0f / 1990.0f);
+        dly.setParam(1, 0.40f);
+        dly.setParam(2, 0.50f);
+        dly.setParam(4, 0.50f);
+        dly.setParam(5, 1.0f);
+        dly.setOption(MultiDelay::kOptSync, 0);
+        dly.setOption(MultiDelay::kOptAlgo, algo);
+        dly.setParam(3, 0.0f);
+        dly.reset();
+        const auto outStill = runEffect(dly, stim, fs, 120.0);
+        dly.setParam(3, 0.80f);
+        dly.reset();
+        const auto outMod = runEffect(dly, stim, fs, 120.0);
+        CHECK(allFinite(outStill));
+        CHECK(allFinite(outMod));
+        CHECK(peakStereo(outStill) > 0.05f);
+        CHECK(peakStereo(outMod) > 0.05f);
+        CHECK(peakStereo(outMod) < 4.0f);
+        CHECK(rmsDiffStereo(outStill, outMod) > 1e-4);
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
 }

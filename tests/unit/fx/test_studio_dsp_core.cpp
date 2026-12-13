@@ -1210,3 +1210,115 @@ TEST_CASE("fx.studio.hardening: Saturator WAVEFOLD NaN/Inf recovery & edge sampl
         runEdgeGuard(lim, "MasterLimiter", badFs);
     }
 }
+
+TEST_CASE("fx.studio.pr-e1c-2: AutoFilter smooth LFO plus envelope normCutoff and StudioComp soft-knee monotonic GR",
+          "[fx][studio][autoFilter][studioComp]")
+{
+    const double fs = 48000.0;
+
+    // AutoFilter: smooth LFO + envelope keeps finite normCutoff in [0, 1] and moves it.
+    {
+        AutoFilter af;
+        af.prepare(fs, N);
+        af.setParam(0, 0.50f);
+        af.setParam(1, 0.25f);
+        af.setParam(2, 0.0f);
+        af.setParam(3, 0.50f);
+        af.setParam(4, 1.0f);
+        af.setOption(AutoFilter::kOptTopology, 0);
+        af.setOption(AutoFilter::kOptLfo, 2);
+        af.setOption(AutoFilter::kOptSync, 0);
+        af.reset();
+        const int lfoBlocks = static_cast<int>(std::ceil(0.30 * fs / static_cast<double>(N)));
+        const auto tone = makeSine(lfoBlocks * N, 500.0, fs, 0.30f);
+        const auto hotSc = makeSine(lfoBlocks * N, 100.0, fs, 0.90f);
+        float minTel = 1.0f;
+        float maxTel = 0.0f;
+        bool finiteTel = true;
+        bool inRange = true;
+        bool audioFinite = true;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            alignas(16) float bl[N], br[N], sl[N], sr[N];
+            auto ctx = fxtest::context(fs, 120.0);
+            ctx.transportRunning = true;
+            for (int b = 0; b < lfoBlocks; ++b)
+            {
+                const std::size_t off = static_cast<std::size_t>(b * N);
+                std::memcpy(bl, tone.data() + off, sizeof(bl));
+                std::memcpy(br, tone.data() + off, sizeof(br));
+                std::memcpy(sl, hotSc.data() + off, sizeof(sl));
+                std::memcpy(sr, hotSc.data() + off, sizeof(sr));
+                ctx.sidechainL = sl;
+                ctx.sidechainR = sr;
+                af.process(bl, br, ctx);
+                for (int i = 0; i < N; ++i)
+                {
+                    if (! std::isfinite(bl[i]) || ! std::isfinite(br[i]))
+                        audioFinite = false;
+                }
+                const float tel = af.telemetry(AutoFilter::kTelCutoffNorm);
+                if (! std::isfinite(tel))
+                    finiteTel = false;
+                if (tel < 0.0f || tel > 1.0f)
+                    inRange = false;
+                minTel = std::min(minTel, tel);
+                maxTel = std::max(maxTel, tel);
+            }
+        }
+#if APP_RT_CHECKS
+        CHECK(base::rt::violationCount() == 0);
+#endif
+        CHECK(audioFinite);
+        CHECK(finiteTel);
+        CHECK(inRange);
+        CHECK((maxTel - minTel) > 0.05f);
+    }
+
+    // StudioComp: soft-knee Peak/RMS/Opto gain reduction is monotonic in level and finite.
+    {
+        const int frames = static_cast<int>(std::ceil(0.20 * fs / N)) * N;
+        const int tail = frames - 6 * N;
+        const float levels[] = {0.20f, 0.50f, 0.80f};
+        for (int mode : {0, 1, 2})
+        {
+            INFO("mode=" << mode);
+            StudioComp c;
+            c.prepare(fs, N);
+            c.setParam(0, 0.50f);
+            c.setParam(1, 9.0f / 19.0f);
+            c.setParam(2, 0.0f);
+            c.setParam(3, 0.25f);
+            c.setParam(4, 0.0f);
+            c.setParam(5, 1.0f);
+            c.setOption(StudioComp::kOptMode, mode);
+            c.setOption(StudioComp::kOptScFilter, 0);
+            c.setOption(StudioComp::kOptLookAhead, 0);
+            float prevGr = -1.0f;
+            bool monotonic = true;
+            bool finiteAll = true;
+            for (float level : levels)
+            {
+                c.reset();
+                const auto sig = makeSine(frames, 1000.0, fs, level);
+                const auto out = runStereo(c, sig, sig, fs);
+                if (! allFinite(out))
+                    finiteAll = false;
+                const float gr = c.telemetry(StudioComp::kTelGainReduction);
+                const float minGain = c.telemetry(StudioComp::kTelMinGain);
+                if (! std::isfinite(gr) || ! std::isfinite(minGain))
+                    finiteAll = false;
+                if (gr + 1e-6f < prevGr)
+                    monotonic = false;
+                prevGr = gr;
+                CHECK(rms(out.l, tail) < rms(sig, tail));
+            }
+            CHECK(finiteAll);
+            CHECK(monotonic);
+            CHECK(prevGr > 0.10f);
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+}

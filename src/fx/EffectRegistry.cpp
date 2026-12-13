@@ -19,7 +19,9 @@ EffectRegistry& EffectRegistry::builtin()
         r.add(effects::kInsertDelayEffect);
         r.add(effects::kLoFiEffect);
         r.add(effects::kMasterLimiterEffect);
-        r.add(effects::kMultiDelayEffect);
+        auto multiDelay = effects::kMultiDelayEffect;
+        multiDelay.tailSeconds = 4.5f;
+        r.add(multiDelay);
         r.add(effects::kMultiModeFilterEffect);
         r.add(effects::kMultiReverbEffect);
         r.add(effects::kNoneEffect);
@@ -28,7 +30,9 @@ EffectRegistry& EffectRegistry::builtin()
         r.add(effects::kPluginEffect);
         r.add(effects::kReverbEffect);
         r.add(effects::kSaturatorEffect);
-        r.add(effects::kSendDelayEffect);
+        auto sendDelay = effects::kSendDelayEffect;
+        sendDelay.tailSeconds = 4.5f;
+        r.add(sendDelay);
         r.add(effects::kStudioCompEffect);
         r.add(effects::kStudioEqEffect);
         r.add(effects::kUtilityEffect);

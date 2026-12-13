@@ -2,20 +2,25 @@
 
 #include "dsp/Numerics.h"
 #include "dsp/kernels/afs_ladder.h"
+#include "dsp/stretch/StretchKernels.h"
 #include "fx/EffectRegistryOrder.h"
 #include "fx/FxShell.h"
 #include "fx/Knobs.h"
 #include "fx/effects/Effects.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string_view>
 
 namespace fx::effects
 {
 namespace
 {
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kTwoPi = 2.0 * kPi;
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kLog2_10 = 3.32192809488736234787f;
+constexpr float kLog2_1000 = 9.96578428466208704361f;
+constexpr float kLn2 = 0.69314718055994530942f;
 constexpr int kSubBlock = base::kBlockFrames / 8; // 8 sub-blocks of 8 frames
 constexpr std::uint32_t kShSeed = 0x5EED1600u;
 
@@ -35,6 +40,54 @@ float nextSh(std::uint32_t& state) noexcept
     state ^= state >> 17;
     state ^= state << 5;
     return static_cast<float>(state >> 8) * (1.0f / 8388608.0f) - 1.0f;
+}
+
+float fastExp2(float x) noexcept
+{
+    const int exponent = static_cast<int>(x);
+    const int whole = x < static_cast<float>(exponent) ? exponent - 1 : exponent;
+    const float fraction = x - static_cast<float>(whole);
+    const float y = fraction * kLn2;
+    const float polynomial =
+        1.0f + y * (1.0f + y * (0.5f + y * (1.0f / 6.0f + y * (1.0f / 24.0f +
+                                                               y * (1.0f / 120.0f + y * (1.0f / 720.0f))))));
+    const std::uint32_t scaleBits = static_cast<std::uint32_t>(whole + 127) << 23;
+    float scale = 0.0f;
+    std::memcpy(&scale, &scaleBits, sizeof(scale));
+    return scale * polynomial;
+}
+
+float fastLog2(float x) noexcept
+{
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &x, sizeof(bits));
+    const int exponent = static_cast<int>((bits >> 23) & 0xFFu) - 127;
+    bits = (bits & 0x007FFFFFu) | 0x3F800000u;
+    float mantissa = 1.0f;
+    std::memcpy(&mantissa, &bits, sizeof(mantissa));
+    const float y = (mantissa - 1.0f) / (mantissa + 1.0f);
+    const float y2 = y * y;
+    const float logMantissa =
+        (2.0f * y) *
+        (1.0f + y2 * (1.0f / 3.0f + y2 * (1.0f / 5.0f +
+                                          y2 * (1.0f / 7.0f + y2 * (1.0f / 9.0f + y2 / 11.0f)))));
+    return static_cast<float>(exponent) + logMantissa * 1.44269504088896340736f;
+}
+
+float sinePhase(float phase) noexcept
+{
+    float sine = 0.0f;
+    float cosine = 0.0f;
+    dsp::stretch::kernels::sinCos(phase * 6.2831853071795864769f, sine, cosine);
+    return sine;
+}
+
+float fastTan(float radians) noexcept
+{
+    float sine = 0.0f;
+    float cosine = 0.0f;
+    dsp::stretch::kernels::sinCos(radians, sine, cosine);
+    return sine / cosine;
 }
 } // namespace
 
@@ -157,7 +210,8 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
     for (int k = 0; k < base::kKnobs; ++k)
         step[k] = (p_[k] - cur_[k]) * 0.125f;
 
-    const float maxFc = static_cast<float>(0.45 * fs_);
+    const float fs = static_cast<float>(fs_);
+    const float maxFc = 0.45f * fs;
     const float att = envAtt_;
     const float rel = envRel_;
 
@@ -187,7 +241,7 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
                 lfoPhase_ = 0.0f;
             else if (lfoPhase_ >= 1.0f)
             {
-                lfoPhase_ = lfoPhase_ - std::floor(lfoPhase_);
+                lfoPhase_ -= 1.0f;
                 shVal_ = nextSh(shRng_);
             }
         }
@@ -195,10 +249,10 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
         switch (lfoMode_)
         {
         case 1:
-            lfoOut = 0.25f * static_cast<float>(std::sin(kTwoPi * static_cast<double>(lfoPhase_)));
+            lfoOut = 0.25f * sinePhase(lfoPhase_);
             break;
         case 2:
-            lfoOut = 0.60f * static_cast<float>(std::sin(kTwoPi * static_cast<double>(lfoPhase_)));
+            lfoOut = 0.60f * sinePhase(lfoPhase_);
             break;
         case 3:
         {
@@ -214,31 +268,30 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
             break;
         }
 
-        const double baseHz = 20.0 * std::pow(1000.0, static_cast<double>(cur_[0]));
-        const double envAmt = static_cast<double>(cur_[3]) * 2.0 - 1.0;
-        const double octMod = envAmt * static_cast<double>(env_) * 5.0 + static_cast<double>(lfoOut) * 3.0;
-        double modHz = baseHz * std::exp2(octMod);
-        if (! (modHz >= 20.0))
-            modHz = 20.0;
-        if (modHz > static_cast<double>(maxFc))
-            modHz = static_cast<double>(maxFc);
-        if (modHz > 20000.0)
-            modHz = 20000.0;
+        const float baseHz = 20.0f * fastExp2(kLog2_1000 * cur_[0]);
+        const float envAmt = cur_[3] * 2.0f - 1.0f;
+        const float octMod = envAmt * env_ * 5.0f + lfoOut * 3.0f;
+        const float safeOctMod = std::clamp(octMod, -32.0f, 16.0f);
+        float modHz = baseHz * fastExp2(safeOctMod);
+        if (! (modHz >= 20.0f))
+            modHz = 20.0f;
+        if (modHz > maxFc)
+            modHz = maxFc;
+        if (modHz > 20000.0f)
+            modHz = 20000.0f;
 
-        normCutoff_ = clamp01(static_cast<float>(std::log10(modHz / 20.0) / 3.0));
-        const float driveLin = static_cast<float>(std::pow(10.0, static_cast<double>(cur_[2] * 24.0f * 0.05f)));
+        normCutoff_ = clamp01(fastLog2(modHz / 20.0f) / kLog2_1000);
+        const float driveLin = fastExp2(cur_[2] * 1.2f * kLog2_10);
         const float res = cur_[1];
 
         if (topo_ < 4)
         {
-            const double g = std::tan(kPi * modHz / fs_);
-            const double q = 0.5 + 11.5 * static_cast<double>(res * res);
-            const double kD = 1.0 / q;
-            const double a1d = 1.0 / (1.0 + g * (g + kD));
-            const float a1 = static_cast<float>(a1d);
-            const float a2 = static_cast<float>(g * a1d);
-            const float a3 = static_cast<float>(g * g * a1d);
-            const float k = static_cast<float>(kD);
+            const float g = fastTan(kPi * modHz / fs);
+            const float q = 0.5f + 11.5f * res * res;
+            const float k = 1.0f / q;
+            const float a1 = 1.0f / (1.0f + g * (g + k));
+            const float a2 = g * a1;
+            const float a3 = g * g * a1;
 
             for (int c = 0; c < 2; ++c)
             {
@@ -267,19 +320,18 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
         }
         else
         {
-            const double gTan = std::tan(kPi * modHz / fs_);
-            const double gd = gTan / (1.0 + gTan);
-            const double g2 = gd * gd;
-            const double g3 = g2 * gd;
-            const double g4 = g2 * g2;
-            const double kFb = 3.9 * static_cast<double>(res);
-            const double invD = 1.0 / (1.0 + kFb * g4);
-            const float G = static_cast<float>(gd);
-            const float G2 = static_cast<float>(g2);
-            const float G3 = static_cast<float>(g3);
-            const float inv = static_cast<float>(invD);
-            const float kio = static_cast<float>(kFb * invD * (1.0 - gd));
-            const float comp = 1.0f + 0.35f * static_cast<float>(kFb);
+            const float gTan = fastTan(kPi * modHz / fs);
+            const float gd = gTan / (1.0f + gTan);
+            const float g2 = gd * gd;
+            const float g3 = g2 * gd;
+            const float g4 = g2 * g2;
+            const float kFb = 3.9f * res;
+            const float inv = 1.0f / (1.0f + kFb * g4);
+            const float G = gd;
+            const float G2 = g2;
+            const float G3 = g3;
+            const float kio = kFb * inv * (1.0f - gd);
+            const float comp = 1.0f + 0.35f * kFb;
 
             for (int c = 0; c < 2; ++c)
             {
