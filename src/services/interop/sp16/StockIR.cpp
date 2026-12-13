@@ -307,20 +307,19 @@ struct Placement
 std::string named(const std::string& where, std::string_view node) { return where + " › " + std::string(node); }
 
 template <typename T, std::size_t N>
-bool place(std::array<std::optional<T>, N>& slots, int k, const Node& n, Reader& r, const std::string& where)
+T* place(std::array<std::optional<T>, N>& slots, int k, const Node& n, Reader& r, const std::string& where)
 {
     if (k < 0 || k >= static_cast<int>(N))
     {
         r.misplaced(n, where, "index out of range");
-        return false;
+        return nullptr;
     }
     if (slots[static_cast<std::size_t>(k)].has_value())
     {
         r.misplaced(n, where, "duplicate node");
-        return false;
+        return nullptr;
     }
-    slots[static_cast<std::size_t>(k)].emplace();
-    return true;
+    return &slots[static_cast<std::size_t>(k)].emplace();
 }
 
 void readEffect(const Node& n, Effect& fx, Reader& r, const std::string& where)
@@ -393,8 +392,8 @@ void readTrack(const Node& n, Track& t, Reader& r, const std::string& where)
             r.props(c, t.midiScale.emplace(), kMidiScale, "ScaleSettingMidi", w);
         else if (auto k = fxPlace.index(c, "InsertFx", bySuffix))
         {
-            if (place(t.insertFx, *k, c, r, where))
-                readEffect(c, *t.insertFx[static_cast<std::size_t>(*k)], r, w);
+            if (auto* fx = place(t.insertFx, *k, c, r, where))
+                readEffect(c, *fx, r, w);
         }
         else if (c.type == "SendData" && ! t.send)
             r.props(c, t.send.emplace(), kSend, "SendData", w);
@@ -448,8 +447,8 @@ void readScene(const Node& n, int s, Scene& sc, Reader& r)
             if (! bySuffix)
                 r.report.add(Severity::Info, named(where, c.type), "", "track " + std::to_string(*k + 1),
                              "placed by position (no number)", Evidence::Assumed);
-            if (::services::interop::sp16::ir::place(sc.tracks, *k, c, r, where))
-                readTrack(c, *sc.tracks[static_cast<std::size_t>(*k)], r, trackPath(s, *k));
+            if (auto* tr = ::services::interop::sp16::ir::place(sc.tracks, *k, c, r, where))
+                readTrack(c, *tr, r, trackPath(s, *k));
         }
         else if (auto q = place.index(c, "PatternData", bySuffix))
         {
@@ -464,11 +463,10 @@ void readScene(const Node& n, int s, Scene& sc, Reader& r)
                 r.report.add(Severity::Info, named(where, c.type), "", "pattern " + std::to_string(pq + 1),
                              "numbered across the project", Evidence::Assumed);
             }
-            if (::services::interop::sp16::ir::place(sc.patterns, pq, c, r, where))
+            if (auto* pat = ::services::interop::sp16::ir::place(sc.patterns, pq, c, r, where))
             {
-                auto& p = *sc.patterns[static_cast<std::size_t>(pq)];
                 const auto w = where + " › Pattern " + std::to_string(pq + 1);
-                r.props(c, p, kPattern, "PatternData", w);
+                r.props(c, *pat, kPattern, "PatternData", w);
                 for (const auto& g : c.children)
                     r.unknownNode(g, w);
             }
@@ -494,12 +492,13 @@ void readRibbon(const Node& n, Ribbon& rb, Reader& r)
         bool bySuffix = false;
         if (auto u = sets.index(c, "UserSetting", bySuffix))
         {
-            if (*u < 0 || *u >= kRibbonSets)
+            const int userIdx = *u;
+            if (userIdx < 0 || userIdx >= kRibbonSets)
             {
                 r.misplaced(c, where, "index out of range");
                 continue;
             }
-            const auto w = where + " › User " + std::to_string(*u + 1);
+            const auto w = where + " › User " + std::to_string(userIdx + 1);
             r.noProps(c, w);
             Placement items;
             for (const auto& item : c.children)
@@ -511,10 +510,9 @@ void readRibbon(const Node& n, Ribbon& rb, Reader& r)
                     r.unknownNode(item, w);
                     continue;
                 }
-                auto& slots = rb.user[static_cast<std::size_t>(*u)];
-                if (::services::interop::sp16::ir::place(slots, *k, item, r, w))
-                    r.props(item, *slots[static_cast<std::size_t>(*k)], kRibbonItem, "RibbonItem",
-                            w + " › Item " + std::to_string(*k + 1));
+                auto& slots = rb.user[static_cast<std::size_t>(userIdx)];
+                if (auto* slot = ::services::interop::sp16::ir::place(slots, *k, item, r, w))
+                    r.props(item, *slot, kRibbonItem, "RibbonItem", w + " › Item " + std::to_string(*k + 1));
             }
         }
         else if (c.type == "PitchSetting")
@@ -543,8 +541,8 @@ Result<Project> read(const Node& root, MigrationReport& report, std::vector<Tabl
         bool bySuffix = false;
         if (auto s = place.index(c, "SceneData", bySuffix))
         {
-            if (::services::interop::sp16::ir::place(p.scenes, *s, c, r, "Project"))
-                readScene(c, *s, *p.scenes[static_cast<std::size_t>(*s)], r);
+            if (auto* sc = ::services::interop::sp16::ir::place(p.scenes, *s, c, r, "Project"))
+                readScene(c, *s, *sc, r);
         }
         else if (auto a = place.index(c, "ArrangementData", bySuffix))
         {
@@ -868,8 +866,8 @@ void writeTrack(Node& n, const Track& t)
     if (t.midiScale)
         writeProps(single(n, "ScaleSettingMidi"), *t.midiScale, kMidiScale);
     for (std::size_t k = 0; k < t.insertFx.size(); ++k)
-        if (t.insertFx[k])
-            writeProps(numbered(n, "InsertFx", static_cast<int>(k)), *t.insertFx[k], kEffect);
+        if (const auto& fx = t.insertFx[k])
+            writeProps(numbered(n, "InsertFx", static_cast<int>(k)), *fx, kEffect);
     if (t.send)
         writeProps(single(n, "SendData"), *t.send, kSend);
     if (t.lfo)
@@ -894,21 +892,20 @@ void writeScene(Node& n, int s, const Scene& sc)
 {
     writeProps(n, sc.props, kScene);
     for (std::size_t t = 0; t < sc.tracks.size(); ++t)
-        if (sc.tracks[t])
-            writeTrack(numbered(n, "TrackData", static_cast<int>(t)), *sc.tracks[t]);
+        if (const auto& tr = sc.tracks[t])
+            writeTrack(numbered(n, "TrackData", static_cast<int>(t)), *tr);
     // Patterns numbered across the project in this file (scene × 16 + k) are created that way too.
     bool global = false;
     for (const auto& c : n.children)
         if (const auto [b, suffix] = splitSuffix(c.type); b == "PatternData" && suffix && *suffix >= base::kPatterns)
             global = true;
     for (std::size_t q = 0; q < sc.patterns.size(); ++q)
-        if (sc.patterns[q])
+        if (const auto& pat = sc.patterns[q])
         {
             const int k = static_cast<int>(q);
             const int name = global ? s * base::kPatterns + k : k;
             const int at = global ? name : k;
-            writeProps(numbered(n, "PatternData", at, "PatternData" + std::to_string(name)), *sc.patterns[q],
-                       kPattern);
+            writeProps(numbered(n, "PatternData", at, "PatternData" + std::to_string(name)), *pat, kPattern);
         }
     if (sc.sendFx)
         writeProps(single(n, "SendFx"), *sc.sendFx, kEffect);
@@ -942,8 +939,8 @@ void write(const Project& ir, Node& root)
     root.type = "ProjectData";
     writeProps(root, ir.props, kProject);
     for (std::size_t s = 0; s < ir.scenes.size(); ++s)
-        if (ir.scenes[s])
-            writeScene(numbered(root, "SceneData", static_cast<int>(s)), static_cast<int>(s), *ir.scenes[s]);
+        if (const auto& sc = ir.scenes[s])
+            writeScene(numbered(root, "SceneData", static_cast<int>(s)), static_cast<int>(s), *sc);
     if (ir.arrangement)
         writeProps(numbered(root, "ArrangementData", 0), *ir.arrangement, kArrangement);
     if (ir.ribbon)
@@ -956,8 +953,8 @@ void write(const Project& ir, Node& root)
                 continue;
             auto& set = numbered(rb, "UserSetting", static_cast<int>(u));
             for (std::size_t k = 0; k < items.size(); ++k)
-                if (items[k])
-                    writeProps(numbered(set, "Item", static_cast<int>(k)), *items[k], kRibbonItem);
+                if (const auto& item = items[k])
+                    writeProps(numbered(set, "Item", static_cast<int>(k)), *item, kRibbonItem);
         }
         if (ir.ribbon->pitchTop || ir.ribbon->pitchBottom)
             writeProps(single(rb, "PitchSetting"), PitchSetting {ir.ribbon->pitchTop, ir.ribbon->pitchBottom},

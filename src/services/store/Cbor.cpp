@@ -280,16 +280,26 @@ bool operator== (const Value& a, const Value& b)
 {
     if (a.type() != b.type())
         return false;
-    if (! a.isMap())
+    const auto* ma = std::get_if<Map>(&a.v_);
+    const auto* mb = std::get_if<Map>(&b.v_);
+    if (ma == nullptr || mb == nullptr)
         return a.v_ == b.v_;
-    const auto& ma = a.asMap();
-    const auto& mb = b.asMap();
-    if (ma.size() != mb.size())
+    if (ma->size() != mb->size())
         return false;
-    for (const auto& [k, v] : ma)
+    for (const auto& entryA : *ma)
     {
-        const auto it = std::find_if(mb.begin(), mb.end(), [&](const auto& e) { return e.first == k; });
-        if (it == mb.end() || ! (it->second == v))
+        bool matched = false;
+        for (const auto& entryB : *mb)
+        {
+            if (entryB.first == entryA.first)
+            {
+                if (! (entryB.second == entryA.second))
+                    return false;
+                matched = true;
+                break;
+            }
+        }
+        if (! matched)
             return false;
     }
     return true;
@@ -297,24 +307,23 @@ bool operator== (const Value& a, const Value& b)
 
 std::int64_t Value::asInt() const noexcept
 {
-    if (isInt())
-        return std::get<std::int64_t>(v_);
-    if (isFloat())
+    if (const auto* i = std::get_if<std::int64_t>(&v_))
+        return *i;
+    if (const auto* d = std::get_if<double>(&v_))
     {
-        const double d = std::get<double>(v_);
-        if (! std::isfinite(d) || d < -0x1p63 || d >= 0x1p63)
+        if (! std::isfinite(*d) || *d < -0x1p63 || *d >= 0x1p63)
             return 0;
-        return static_cast<std::int64_t>(d);
+        return static_cast<std::int64_t>(*d);
     }
     return 0;
 }
 
 double Value::asDouble() const noexcept
 {
-    if (isFloat())
-        return std::get<double>(v_);
-    if (isInt())
-        return static_cast<double>(std::get<std::int64_t>(v_));
+    if (const auto* d = std::get_if<double>(&v_))
+        return *d;
+    if (const auto* i = std::get_if<std::int64_t>(&v_))
+        return static_cast<double>(*i);
     return 0.0;
 }
 
@@ -339,16 +348,22 @@ Map& Value::map()
 
 const Value* Value::find(std::int64_t key) const noexcept
 {
-    for (const auto& [k, v] : asMap())
-        if (k.isInt() && k.asInt() == key)
+    const auto* m = std::get_if<Map>(&v_);
+    if (m == nullptr)
+        return nullptr;
+    for (const auto& [k, v] : *m)
+        if (const auto* ki = std::get_if<std::int64_t>(&k.v_); ki != nullptr && *ki == key)
             return &v;
     return nullptr;
 }
 
 const Value* Value::find(std::string_view key) const noexcept
 {
-    for (const auto& [k, v] : asMap())
-        if (k.isText() && k.asText() == key)
+    const auto* m = std::get_if<Map>(&v_);
+    if (m == nullptr)
+        return nullptr;
+    for (const auto& [k, v] : *m)
+        if (const auto* ks = std::get_if<std::string>(&k.v_); ks != nullptr && std::string_view(*ks) == key)
             return &v;
     return nullptr;
 }

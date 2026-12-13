@@ -4,7 +4,7 @@
 #   scripts/ci-audit.sh --lint
 #   scripts/ci-audit.sh --armel-opt <build_dir>
 #   scripts/ci-audit.sh --rt-audit <build_dir>
-#   scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going] [--exclude-from <file>] [--exclude-db <compile_commands.json>]
+#   scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going] [--exclude-from <file>] [--exclude-db <compile_commands.json>] [--changed-only <base-ref>]
 #   scripts/ci-audit.sh --all <build_dir> [--keep-going]
 #   scripts/ci-audit.sh -h|--help
 set -euo pipefail
@@ -18,7 +18,7 @@ Usage:
   scripts/ci-audit.sh --lint
   scripts/ci-audit.sh --armel-opt <build_dir>
   scripts/ci-audit.sh --rt-audit <build_dir>
-  scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going] [--exclude-from <file>] [--exclude-db <compile_commands.json>]
+  scripts/ci-audit.sh --clang-tidy <build_dir> [--keep-going] [--exclude-from <file>] [--exclude-db <compile_commands.json>] [--changed-only <base-ref>]
   scripts/ci-audit.sh --all <build_dir> [--keep-going]
   scripts/ci-audit.sh -h|--help
 EOF
@@ -427,6 +427,7 @@ run_clang_tidy() {
   build_dir="$(resolve_build_dir "${1:-}")"
   shift
   local keep_going=0
+  local changed_only_ref=""
   local -a py_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -460,6 +461,16 @@ run_clang_tidy() {
         py_flags+=("--exclude-db" "$2")
         shift 2
         ;;
+      --changed-only)
+        if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+          echo "ci-audit: --changed-only requires a base git ref" >&2
+          usage >&2
+          exit 2
+        fi
+        changed_only_ref="$2"
+        py_flags+=("--changed-only" "$2")
+        shift 2
+        ;;
       *)
         echo "ci-audit: unknown --clang-tidy option '$1'" >&2
         usage >&2
@@ -476,7 +487,7 @@ run_clang_tidy() {
     echo "ci-audit: clang-tidy not found in PATH" >&2
     exit 1
   fi
-  echo "== ci-audit: --clang-tidy (keep-going=$keep_going) =="
+  echo "== ci-audit: --clang-tidy (keep-going=$keep_going, changed-only=${changed_only_ref:-none}) =="
   python3 - "$db" "$build_dir" "$REPO_ROOT" "$keep_going" ${py_flags[@]+"${py_flags[@]}"} <<'PY'
 import concurrent.futures
 import json
@@ -492,6 +503,7 @@ keep_going = sys.argv[4] == "1"
 
 exclude_files: list[str] = []
 exclude_dbs: list[str] = []
+changed_only_ref: str | None = None
 idx = 5
 while idx < len(sys.argv):
     flag = sys.argv[idx]
@@ -500,6 +512,9 @@ while idx < len(sys.argv):
         idx += 2
     elif flag == "--exclude-db" and idx + 1 < len(sys.argv):
         exclude_dbs.append(sys.argv[idx + 1])
+        idx += 2
+    elif flag == "--changed-only" and idx + 1 < len(sys.argv):
+        changed_only_ref = sys.argv[idx + 1]
         idx += 2
     else:
         print(f"clang-tidy ERROR: unexpected option {flag!r}", file=sys.stderr)
@@ -523,12 +538,73 @@ def extract_src_tus(compile_db: pathlib.Path) -> list[str]:
             resolved = raw
         if not resolved.startswith(repo_root + "/src/"):
             continue
-        if not resolved.endswith((".cpp", ".cc", ".cxx")):
+        if not resolved.endswith((".c", ".cpp", ".cc", ".cxx")):
             continue
         if resolved not in seen:
             seen.add(resolved)
             result.append(resolved)
     return result
+
+CONFIG_SENTINELS = (
+    ".clang-tidy",
+    "CMakeLists.txt",
+    ".github/workflows/ci.yml",
+    ".github/clang-tidy-wave2-excludes.txt",
+)
+SRC_TU_SUFFIXES = (".c", ".cc", ".cpp", ".cxx")
+SRC_HEADER_SUFFIXES = (".h", ".hpp", ".def", ".inl")
+
+def normalize_rel(raw: str) -> str:
+    rel = raw.replace("\\", "/").strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel.lstrip("/")
+
+def git_changed_files(base_ref: str) -> list[str] | None:
+    for diff_args in ([f"{base_ref}...HEAD"], [base_ref, "HEAD"]):
+        res = subprocess.run(
+            ["git", "diff", "--name-only", "--diff-filter=ACMR", *diff_args],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+        if res.returncode == 0:
+            return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    return None
+
+def filter_changed_tus(tus: list[str], changed_files: list[str]) -> tuple[list[str], str | None]:
+    changed = {normalize_rel(path) for path in changed_files}
+    if changed.intersection(CONFIG_SENTINELS):
+        return tus, "global config change"
+
+    direct_tus: set[str] = set()
+    modules: set[str] = set()
+    for rel in changed:
+        if not rel.startswith("src/"):
+            continue
+        if rel.endswith(SRC_TU_SUFFIXES):
+            direct_tus.add(rel)
+        elif rel.endswith(SRC_HEADER_SUFFIXES):
+            rest = rel[len("src/"):]
+            if "/" not in rest:
+                continue
+            module = rest.split("/", 1)[0]
+            if module == "base":
+                return tus, "src/base/ header change"
+            modules.add(module)
+
+    if not direct_tus and not modules:
+        return [], None
+
+    repo_prefix = repo_root + "/"
+    selected: list[str] = []
+    for tu in tus:
+        rel = tu[len(repo_prefix):] if tu.startswith(repo_prefix) else tu
+        if rel in direct_tus or any(rel.startswith(f"src/{module}/") for module in modules):
+            selected.append(tu)
+    return selected, None
 
 tus = extract_src_tus(db_path)
 
@@ -593,6 +669,19 @@ if exclude_files:
     notes.append(f"excluded {excluded_count} via --exclude-from")
 if exclude_dbs:
     notes.append(f"skipped {skipped_db} already in --exclude-db")
+if changed_only_ref is not None:
+    changed_files = git_changed_files(changed_only_ref)
+    if changed_files is None:
+        notes.append(f"{changed_only_ref}: unresolved base ref, full sweep")
+    else:
+        tus, full_reason = filter_changed_tus(tus, changed_files)
+        if full_reason is not None:
+            notes.append(f"{changed_only_ref}: full sweep ({full_reason})")
+        elif not tus:
+            print("ci-audit: --clang-tidy PASS (0 changed TUs)")
+            sys.exit(0)
+        else:
+            notes.append(f"{changed_only_ref}: {len(tus)} changed TU(s)")
 suffix = f" ({', '.join(notes)})" if notes else ""
 print(f"clang-tidy: auditing {len(tus)} src/ translation unit(s) with {jobs} worker(s){suffix}")
 

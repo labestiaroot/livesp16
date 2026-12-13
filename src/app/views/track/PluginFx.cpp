@@ -464,8 +464,12 @@ bool PluginFx::editorOpen() const
 
 void PluginFx::closeEditor()
 {
-    if (editorOpen())
-        liveEngineSlot(editor_.scene, editor_.engineSlot).screen->close();
+    if (editor_.scene >= 0 && editor_.engineSlot >= 0)
+    {
+        if (const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
+            l.screen != nullptr && l.generation == editor_.generation && l.screen->isOpen())
+            l.screen->close();
+    }
     editor_ = {};
 }
 
@@ -652,8 +656,11 @@ bool PluginFx::touch(const gui::UiCommand& c)
     if (! editorOpen())
         return false;
     const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
+    if (l.screen == nullptr)
+        return false;
     const bool used = l.screen->touch(c.a, c.b, c.c);
-    l.controls->syncScreenBank(); // a /1 plug-in may name other knobs after an input
+    if (l.controls != nullptr)
+        l.controls->syncScreenBank(); // a /1 plug-in may name other knobs after an input
     return used;
 }
 
@@ -662,8 +669,11 @@ bool PluginFx::selector(const gui::UiCommand& c)
     if (! editorOpen())
         return false;
     const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
+    if (l.screen == nullptr)
+        return false;
     const bool used = c.a == 0 ? l.screen->selectorTurn(c.b) : l.screen->selectorPush();
-    l.controls->syncScreenBank();
+    if (l.controls != nullptr)
+        l.controls->syncScreenBank();
     return used;
 }
 
@@ -715,7 +725,13 @@ void PluginFx::frame(double now)
     }
     if (sh_.screenBlank())
         return; // the screen saver: rendered when the screen wakes
-    const auto d = liveEngineSlot(editor_.scene, editor_.engineSlot).screen->frame(static_cast<std::uint32_t>(now));
+    const auto l = liveEngineSlot(editor_.scene, editor_.engineSlot);
+    if (l.screen == nullptr)
+    {
+        editor_ = {};
+        return;
+    }
+    const auto d = l.screen->frame(static_cast<std::uint32_t>(now));
     if (d.empty())
         return;
     imageDirty_.clear(); // what this render changed: the image's next serial uploads only these

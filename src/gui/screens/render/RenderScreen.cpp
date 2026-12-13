@@ -72,11 +72,15 @@ constexpr RectF mixToggle(int i) noexcept
 }
 constexpr RectF rackToggle(int r1) noexcept // 16 Racks in 4x4 pad order on RACKS tab
 {
-    return {32 + 188 * static_cast<float>((r1 - 1) % 4), 316 + 84 * static_cast<float>(3 - (r1 - 1) / 4), 180, 76};
+    const int col = (r1 - 1) % 4;
+    const int row = 3 - (r1 - 1) / 4;
+    return {32 + 188 * static_cast<float>(col), 316 + 84 * static_cast<float>(row), 180, 76};
 }
 constexpr RectF trackToggle(int t1) noexcept // 16 Tracks in 4x4 pad order on TRACKS tab
 {
-    return {32 + 188 * static_cast<float>((t1 - 1) % 4), 212 + 108 * static_cast<float>(3 - (t1 - 1) / 4), 180, 100};
+    const int col = (t1 - 1) % 4;
+    const int row = 3 - (t1 - 1) / 4;
+    return {32 + 188 * static_cast<float>(col), 212 + 108 * static_cast<float>(row), 180, 100};
 }
 constexpr RectF kSegments[3] = {{824, 176, 424, 56}, {824, 272, 424, 56}, {824, 368, 424, 56}};
 constexpr FolderTabItem kLayerTabs[2] = {{"RACKS", 0, true}, {"TRACKS", 0, true}};
