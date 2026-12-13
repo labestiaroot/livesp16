@@ -113,7 +113,7 @@ struct EngineConfig
 {
     static constexpr bool defaultMeasureBlockCycles() noexcept
     {
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#if ! defined(NDEBUG) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
         return false;
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
@@ -132,7 +132,8 @@ struct EngineConfig
     // the fading and one prefetched instance per slot (the unit) — the bridge then makes the instances (collect()).
     ::fx::Instances fxInstances = ::fx::Instances::AllTypes;
     // Measure real wall-clock duration of processBlock() via base::os::monotonicNs() for DspBudgetGovernor
-    // (1 ns ≈ 1 cycle at 996 MHz). Disabled by default under ASan/TSan to avoid instrumentation false-positives.
+    // (1 ns ≈ 1 cycle at 996 MHz). Enabled by default only in Release builds without ASan/TSan to avoid
+    // unoptimized Debug (-O0) or sanitizer overhead tripping false dspHigh in host tests.
     bool measureBlockCycles = defaultMeasureBlockCycles();
     double measuredCyclesScale = 1.0;
 };

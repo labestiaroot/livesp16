@@ -77,18 +77,22 @@ float GlobalVoicePool::sanitizePeak(float peak) noexcept
 
 void GlobalVoicePool::releaseStretchLane(int slot) noexcept
 {
+    if (! validSlot(slot))
+        return;
     const auto idx = static_cast<std::size_t>(slot);
     if (stretchLane_[idx] >= 0 && stretchBank_ != nullptr)
         stretchBank_->releaseLane(stretchLane_[idx]);
     stretchLane_[idx] = -1;
-    masterTempoSlotsMask_ &= ~(std::uint64_t {1} << slot);
+    masterTempoSlotsMask_ &= ~(std::uint64_t {1} << static_cast<unsigned>(slot));
     voices_[idx].attachStretch(nullptr, -1);
 }
 
 void GlobalVoicePool::ensureStretchLane(int slot, StretchMode mode) noexcept
 {
+    if (! validSlot(slot))
+        return;
     const auto idx = static_cast<std::size_t>(slot);
-    const std::uint64_t slotBit = std::uint64_t {1} << slot;
+    const std::uint64_t slotBit = std::uint64_t {1} << static_cast<unsigned>(slot);
     if (mode == StretchMode::MasterTempo)
     {
         masterTempoSlotsMask_ |= slotBit;
@@ -487,7 +491,7 @@ void GlobalVoicePool::clearStealTail(int tailIdx) noexcept
     st.len = 0;
     st.pos = 0;
     stealTailReap_[static_cast<std::size_t>(tailIdx)] = 0;
-    activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ & ~(1u << tailIdx));
+    activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ & ~(1u << static_cast<unsigned>(tailIdx)));
 }
 
 void GlobalVoicePool::clearStealTailsForRack(int rack) noexcept
@@ -629,7 +633,7 @@ void GlobalVoicePool::captureCrossTrackStealTail(int slot, int victimScene, int 
 
     st.len = std::max(st.len, rendered);
     if (st.len > 0)
-        activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ | (1u << tailIdx));
+        activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ | (1u << static_cast<unsigned>(tailIdx)));
     else
         clearStealTail(tailIdx);
 }
@@ -1316,8 +1320,9 @@ void GlobalVoicePool::rebuildActiveMasks() noexcept
         if (st.pos < st.len && validScene(st.scene) && validTrack(st.track))
         {
             const auto si = static_cast<std::size_t>(st.scene);
-            scenes = static_cast<std::uint16_t>(scenes | (1u << st.scene));
-            activeTracksMask_[si] = static_cast<std::uint16_t>(activeTracksMask_[si] | (1u << st.track));
+            scenes = static_cast<std::uint16_t>(scenes | (1u << static_cast<unsigned>(st.scene)));
+            activeTracksMask_[si] =
+                static_cast<std::uint16_t>(activeTracksMask_[si] | (1u << static_cast<unsigned>(st.track)));
         }
     }
     activeCount_ = count;
