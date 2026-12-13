@@ -11,6 +11,13 @@
 //   ProDjLinkListener   the pdjl thread (Role::Pdjl): UDP 50000–50002 through base::os::UdpSocket, a Poller, the
 //                       follower, MidiHub::publishGrid on every change. Passive: it sends nothing (the unit as a
 //                       PRO DJ LINK device — keep-alives, its own beat — is not implemented, §17).
+//
+// Thread safety:
+//   - ProDjLinkFollower: NOT thread-safe; mutated exclusively by the pdjl listener thread (or single-threaded tests).
+//   - ProDjLinkListener: start() and stop() are message-thread only; boundPorts() is immutable while running().
+//     Configuration setters (setMaster/setMode/setLatencyNs/setAllowAllPlayers) and telemetry getters
+//     (followedMaster/packets/allowAllPlayers) use relaxed atomics and are safe to call concurrently from the message
+//     thread while the pdjl thread runs.
 #pragma once
 
 #include "base/Result.h"

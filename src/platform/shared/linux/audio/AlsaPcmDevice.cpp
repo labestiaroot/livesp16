@@ -58,7 +58,7 @@ struct Params
 
 // Configures one direction. `channels` < 0: hw PCM = all, plugin = 2. `format` UNKNOWN = negotiate.
 base::Result<void> configure(snd_pcm_t* pcm, int channels, snd_pcm_format_t& format, unsigned& channelsOut,
-                             Params& p, bool exactPeriod)
+                             Params& p)
 {
     snd_pcm_hw_params_t* hw = nullptr;
     snd_pcm_hw_params_alloca(&hw);
@@ -97,12 +97,7 @@ base::Result<void> configure(snd_pcm_t* pcm, int channels, snd_pcm_format_t& for
     channelsOut = want;
     snd_pcm_uframes_t period = p.period;
     int dir = 0;
-    if (exactPeriod)
-    {
-        if (int e = snd_pcm_hw_params_set_period_size(pcm, hw, period, 0); e < 0)
-            return base::Result<void>::failure("The audio device refuses the period size", alsaError("set_period", e));
-    }
-    else if (int e = snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir); e < 0)
+    if (int e = snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir); e < 0)
         return base::Result<void>::failure("The audio device refuses the period size", alsaError("set_period", e));
     snd_pcm_uframes_t buffer = p.buffer > 0 ? p.buffer : period * 3;
     if (int e = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer); e < 0)
@@ -271,8 +266,7 @@ R AlsaPcmDevice::open(hal::AudioDeviceInfo info, const std::string& name, const 
     }
     Params p {static_cast<unsigned>(rq.rate + 0.5), static_cast<snd_pcm_uframes_t>(rq.periodFrames),
               static_cast<snd_pcm_uframes_t>(rq.periodFrames) * static_cast<snd_pcm_uframes_t>(rq.periods)};
-    if (auto r = configure(d->playback_->pcm, rq.outputChannels, d->playback_->format, d->playback_->channels, p,
-                           false);
+    if (auto r = configure(d->playback_->pcm, rq.outputChannels, d->playback_->format, d->playback_->channels, p);
         ! r)
         return r.error();
 
@@ -283,11 +277,8 @@ R AlsaPcmDevice::open(hal::AudioDeviceInfo info, const std::string& name, const 
         {
             Params cp = p;
             cap->format = SND_PCM_FORMAT_UNKNOWN;
-            if (configure(cap->pcm, rq.inputChannels, cap->format, cap->channels, cp, true))
-            {
-                snd_pcm_link(cap->pcm, d->playback_->pcm); // best effort: start together
+            if (configure(cap->pcm, rq.inputChannels, cap->format, cap->channels, cp))
                 d->capture_ = std::move(cap);
-            }
         }
         else
             cap->pcm = nullptr;
@@ -340,9 +331,11 @@ void AlsaPcmDevice::stop()
         return;
     quit_.store(true, std::memory_order_relaxed);
     thread_.join();
-    snd_pcm_drop(playback_->pcm);
+    // RED-09: slave-first teardown (capture before playback) to avoid i.MX6 SSI clock deadlock.
     if (capture_)
         snd_pcm_drop(capture_->pcm);
+    if (playback_)
+        snd_pcm_drop(playback_->pcm);
     if (callback_ != nullptr && ! lost()) // a lost device already told the callback
         callback_->stopped();
 }
@@ -364,7 +357,10 @@ void AlsaPcmDevice::prefill() noexcept
     for (int i = 0; i < format_.periods - 1; ++i)
         snd_pcm_writei(playback_->pcm, silence_.data(), static_cast<snd_pcm_uframes_t>(format_.periodFrames));
     if (capture_)
+    {
+        snd_pcm_prepare(capture_->pcm);
         snd_pcm_start(capture_->pcm);
+    }
 }
 
 // A running stream: waits up to kWaitMs for room / data; false = none came (a blocking read or write could hang the

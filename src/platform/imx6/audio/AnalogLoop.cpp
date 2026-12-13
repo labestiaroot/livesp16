@@ -32,27 +32,45 @@ Imx6AnalogLoop::~Imx6AnalogLoop()
 
 bool Imx6AnalogLoop::writeLine(int line, unsigned char level, const char* what) noexcept
 {
+    const std::int64_t nowNs = base::os::monotonicNs();
     if (gpioFailed_)
-        return false;
+    {
+        if (nowNs < gpioRetryAfterNs_)
+            return false;
+        gpioFailed_ = false;
+    }
     if (gpioFd_ < 0 && (gpioFd_ = ::open(gpioPath_.c_str(), O_WRONLY | O_CLOEXEC)) < 0)
     {
         gpioFailed_ = true;
-        APP_LOG_WARN("afs", "%s: cannot open %s: %s", what, gpioPath_.c_str(), std::strerror(errno));
+        gpioRetryAfterNs_ = nowNs + kRetryIntervalNs;
+        if (! gpioLogged_)
+        {
+            gpioLogged_ = true;
+            APP_LOG_WARN("afs", "%s: cannot open %s: %s", what, gpioPath_.c_str(), std::strerror(errno));
+        }
         return false;
     }
     if (::lseek(gpioFd_, line, SEEK_SET) != line || ::write(gpioFd_, &level, 1) != 1)
     {
+        ::close(gpioFd_);
+        gpioFd_ = -1;
         gpioFailed_ = true;
-        APP_LOG_WARN("afs", "%s: write to %s failed: %s", what, gpioPath_.c_str(), std::strerror(errno));
+        gpioRetryAfterNs_ = nowNs + kRetryIntervalNs;
+        if (! gpioLogged_)
+        {
+            gpioLogged_ = true;
+            APP_LOG_WARN("afs", "%s: write to %s failed: %s", what, gpioPath_.c_str(), std::strerror(errno));
+        }
         return false;
     }
+    gpioLogged_ = false;
     return true;
 }
 
 void Imx6AnalogLoop::selectLoop()
 {
     // ERR-11: keep GPIO 133 at 0 permanently in normal operation; ACTIVE ON/OFF routes purely via AnalogFilterSlot.
-    if (! loopSelected_ && writeLine(kSelectLine, io::filterSelectLevel(true), "filter select"))
+    if (! loopSelected_ && writeLine(kSelectLine, io::filterSelectLevel(), "filter select"))
         loopSelected_ = true;
 }
 
@@ -66,14 +84,19 @@ void Imx6AnalogLoop::setLimiter(bool on)
 
 void Imx6AnalogLoop::setHighpassCv(std::uint16_t value)
 {
+    const std::int64_t nowNs = base::os::monotonicNs();
     if (dacFailed_)
-        return;
+    {
+        if (nowNs < dacRetryAfterNs_)
+            return;
+        dacFailed_ = false;
+        dacErrors_ = 0;
+    }
     const unsigned target = value > 1023 ? static_cast<unsigned>(std::clamp<int>(value, io::kDacMin, io::kDacMax))
                                          : evalStockDac7811Lut(static_cast<int>(value));
     if (hasSmoothed_ && lastCode_ == static_cast<int>(target) &&
         smoothedCode_ == static_cast<float>(target))
         return;
-    const std::int64_t nowNs = base::os::monotonicNs();
     if (! hasSmoothed_)
     {
         smoothedCode_ = static_cast<float>(io::kDacMin);
@@ -101,7 +124,12 @@ void Imx6AnalogLoop::setHighpassCv(std::uint16_t value)
     if (dacFd_ < 0 && (dacFd_ = ::open(dacPath_.c_str(), O_WRONLY | O_CLOEXEC)) < 0)
     {
         dacFailed_ = true;
-        APP_LOG_WARN("afs", "hp cutoff: cannot open %s: %s", dacPath_.c_str(), std::strerror(errno));
+        dacRetryAfterNs_ = nowNs + kRetryIntervalNs;
+        if (! dacLogged_)
+        {
+            dacLogged_ = true;
+            APP_LOG_WARN("afs", "hp cutoff: cannot open %s: %s", dacPath_.c_str(), std::strerror(errno));
+        }
         return;
     }
     const unsigned char bytes[2] = {static_cast<unsigned char>(code & 0xFF),
@@ -110,12 +138,20 @@ void Imx6AnalogLoop::setHighpassCv(std::uint16_t value)
     {
         if (++dacErrors_ >= kDacRetries)
         {
+            ::close(dacFd_);
+            dacFd_ = -1;
             dacFailed_ = true;
-            APP_LOG_WARN("afs", "hp cutoff: %s keeps failing: %s", dacPath_.c_str(), std::strerror(errno));
+            dacRetryAfterNs_ = nowNs + kRetryIntervalNs;
+            if (! dacLogged_)
+            {
+                dacLogged_ = true;
+                APP_LOG_WARN("afs", "hp cutoff: %s keeps failing: %s", dacPath_.c_str(), std::strerror(errno));
+            }
         }
         return;
     }
     dacErrors_ = 0;
+    dacLogged_ = false;
     lastCode_ = static_cast<int>(code);
 }
 } // namespace platform::imx6

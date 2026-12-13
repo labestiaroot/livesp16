@@ -82,6 +82,8 @@ public:
     void hardMute(bool on) noexcept override;
     void setFixedVelocity(bool fixed) noexcept override;
 
+    static constexpr std::int64_t kTrapCHoldNs = 20'000'000LL; // >= 12 ms Trap C hold before SPI timer stop
+
     hal::TouchInput& touch() noexcept { return touch_; }
     // The standby flag (with HardMute, every lamp dark) on every frame from now on, as after the stock application's
     // standby. False when the link is not running (nothing would carry the flag). The app never sets it: the tests do.

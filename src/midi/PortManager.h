@@ -42,6 +42,7 @@ struct PortOptions
 {
     bool input = true, output = true; // use the port's input / output (if it has one)
     std::int64_t offsetNs = 0;        // UTILITY › MIDI PORTS offset (−50…+50 ms)
+    std::int64_t maxBacklogNs = 0;    // 0 = auto (Writer::defaultMaxBacklogNs: 20 ms DIN vs 5 ms USB)
     bool runningStatus = false;
     bool tap = false; // a controller port: its input goes to takeTapped() instead of the engine (merge / THRU stay)
 };

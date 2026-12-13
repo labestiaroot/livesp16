@@ -34,6 +34,13 @@ public:
     static constexpr int kCapacity = 4096;           // messages in the heap
     static constexpr std::size_t kSysexBytes = 8192; // merged SysEx bytes waiting
     static constexpr std::int64_t kNever = std::numeric_limits<std::int64_t>::max();
+    static constexpr std::int64_t kDinMaxBacklogNs = 20'000'000; // 20 ms (~62 bytes at 3,125 B/s DIN)
+    static constexpr std::int64_t kUsbMaxBacklogNs = 5'000'000;  // 5 ms for USB MIDI ports
+
+    static constexpr std::int64_t defaultMaxBacklogNs(int bytesPerSecond) noexcept
+    {
+        return bytesPerSecond > 0 ? kDinMaxBacklogNs : kUsbMaxBacklogNs;
+    }
 
     struct Config
     {
@@ -42,7 +49,7 @@ public:
         bool runningStatus = false;
         bool realtimeQueue = false;       // the port can send realtime bytes ahead of its queue
         std::int64_t staleClockNs = 50'000'000;
-        std::int64_t maxBacklogNs = 20'000'000;
+        std::int64_t maxBacklogNs = kDinMaxBacklogNs;
         std::int64_t lateNs = 1'000'000;  // later than this past the deadline counts as late()
     };
 

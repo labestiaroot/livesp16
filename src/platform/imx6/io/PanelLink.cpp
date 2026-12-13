@@ -56,10 +56,22 @@ base::Result<void> PanelLink::start(hal::TriggerSink* triggers)
 
 void PanelLink::stop()
 {
+    const bool inStandby = lamps_.standby();
     quit_.store(true, std::memory_order_release);
     wake();
     if (thread_.joinable())
         thread_.join();
+    if (inStandby && device_.fd() >= 0)
+    {
+        // Trap C: transmit a final standby frame (TX[102]=1, TX[103]=1, TX[119]=0xAA) and hold >= 12 ms
+        // before stopping the SPI timer in device_.close().
+        TxFrame standbyFrame;
+        standbyFrame.setHardMute(true);
+        standbyFrame.setStandby(true);
+        standbyFrame.finish();
+        (void) device_.transmit(standbyFrame.data(), kFrameBytes);
+        base::os::sleepForNs(kTrapCHoldNs);
+    }
     device_.close(); // timer off first (the EBUSY rule)
     for (int* fd : {&wakeRead_, &wakeWrite_})
         if (*fd >= 0)

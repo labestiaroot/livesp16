@@ -109,8 +109,8 @@ void DeviceManager::reconcile(std::int64_t now)
 
 void DeviceManager::tryOpen(Entry& e, std::int64_t now)
 {
-    if (e.attempted && now - e.lastAttemptNs < kHoldOffNs)
-        return; // one reconfiguration of a device per 4 s
+    if (e.attempted && now - e.lastAttemptNs < holdOffNsFor(e.restarts))
+        return; // exponential hold-off (4 s base, doubled per restart, capped at kMaxHoldOffNs)
     e.state = DeviceState::Opening;
     e.attempted = true;
     e.lastAttemptNs = now;
@@ -199,7 +199,8 @@ void DeviceManager::watch(Entry& e, std::int64_t now)
         e.periodsSeen = st.devicePeriods;
         e.progressNs = now;
     }
-    const bool capture = e.device->format().inputChannels > 0;
+    const auto& fmt = e.device->format();
+    const bool capture = fmt.inputChannels > 0;
     if (! e.worked && e.periodsSeen > 0 && (! capture || (st.heardSignal && st.state == bridge::BridgeState::Running)))
         e.worked = true;
     if (! e.startup)
@@ -209,8 +210,9 @@ void DeviceManager::watch(Entry& e, std::int64_t now)
         leaveStartup(e, e.info.id); // from now on an ordinary device
         return;
     }
+    const std::int64_t stallNs = stallTimeoutNs(fmt.rate, fmt.periodFrames);
     const char* why = nullptr;
-    if (now - e.progressNs > kStallNs)
+    if (now - e.progressNs > stallNs)
         why = "the device does not stream";
     else if (capture && ! st.heardSignal && now - e.openedNs > kSilentNs)
         why = "its inputs deliver nothing";

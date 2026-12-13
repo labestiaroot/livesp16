@@ -113,14 +113,36 @@ public:
     double storedPpm(const std::string& id) const;
 
     static constexpr std::int64_t kHoldOffNs = 4'000'000'000;
+    static constexpr std::int64_t kMaxHoldOffNs = 64'000'000'000;
     static constexpr std::int64_t kReconcileNs = 2'000'000'000;
     // Start-up only (see above).
     static constexpr std::int64_t kStartupNs = 3'000'000'000;        // settle: from the manager's start
     static constexpr std::int64_t kStartupWindowNs = 10'000'000'000; // a first open later than this is not start-up
-    static constexpr std::int64_t kStallNs = 5'000'000'000;          // watchdog: no device period
+    static constexpr std::int64_t kStallNs = 5'000'000'000;          // watchdog floor: max(5 s, 200 * periodNs)
+    static constexpr std::int64_t kMaxStallNs = 60'000'000'000;      // watchdog ceiling for very large periods
     static constexpr std::int64_t kSilentNs = 8'000'000'000;         // watchdog: capture still digital zero
     static constexpr std::int64_t kNoStartNs = 15'000'000'000;       // watchdog: the bridge never started
     static constexpr int kMaxRestarts = 2;
+
+    static constexpr std::int64_t stallTimeoutNs(double rate, int periodFrames) noexcept
+    {
+        if (rate <= 0.0 || periodFrames <= 0)
+            return kStallNs;
+        const auto periodNs = static_cast<std::int64_t>(static_cast<double>(periodFrames) * 1e9 / rate + 0.5);
+        if (periodNs <= 0)
+            return kStallNs;
+        if (periodNs >= kMaxStallNs / 200)
+            return kMaxStallNs;
+        const std::int64_t scaled = periodNs * 200;
+        return scaled > kStallNs ? scaled : kStallNs;
+    }
+
+    static constexpr std::int64_t holdOffNsFor(int restarts) noexcept
+    {
+        const int shift = restarts <= 1 ? 0 : (restarts - 1 > 4 ? 4 : restarts - 1);
+        const std::int64_t backoff = kHoldOffNs << shift;
+        return backoff > kMaxHoldOffNs ? kMaxHoldOffNs : backoff;
+    }
 
 private:
     struct Entry
