@@ -1,11 +1,14 @@
 #include "services/store/Resume.h"
 
 #include "base/os/File.h"
+#include "base/os/Process.h"
 #include "services/store/AtomicWriter.h"
 #include "services/store/Autosave.h"
 #include "services/store/Cbor.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <random>
 #include <system_error>
 
 namespace services::store
@@ -23,15 +26,73 @@ bool hasProject(const fs::path& bundle)
     return ! bundle.empty() && fs::is_regular_file(bundle / "manifest.cbor", ec);
 }
 
+std::string uniqueAsideSuffix()
+{
+    std::random_device random;
+    char hex[9];
+    std::snprintf(hex, sizeof hex, "%08x", static_cast<unsigned>(random()));
+    return std::string(".aside-") + std::to_string(base::os::processId()) + "-" + hex;
+}
+
+void syncParentBestEffort(const fs::path& p)
+{
+    const fs::path parent = p.parent_path();
+    if (parent.empty())
+        return;
+    std::error_code ec;
+    if (fs::exists(parent, ec))
+        static_cast<void>(base::os::syncDirectory(parent.string()));
+}
+
+// Atomic swap: never remove_all(destination) before rename succeeds. A conflicting destination is
+// moved aside first; on success the aside is removed and both parents are synced, on rename failure
+// the aside is restored when possible so no project is lost.
 void replaceMove(const fs::path& from, const fs::path& to)
 {
     std::error_code ec;
-    if (! fs::exists(from, ec))
+    if (! fs::exists(from, ec) || ec)
         return;
-    fs::remove_all(to, ec);
+    if (from == to)
+        return;
+    const bool hadDest = fs::exists(to, ec) && ! ec;
+    fs::path aside;
+    if (hadDest)
+    {
+        aside = to.parent_path() / (to.filename().string() + uniqueAsideSuffix());
+        fs::rename(to, aside, ec);
+        if (ec)
+            return; // destination kept: never delete it to make room
+    }
     fs::rename(from, to, ec);
     if (ec)
-        fs::remove_all(from, ec); // never leave it where the next start would find it again
+    {
+        if (hadDest && ! aside.empty())
+        {
+            std::error_code restoreEc;
+            fs::rename(aside, to, restoreEc); // best effort: put the destination back
+            if (restoreEc)
+            {
+                // Aside keeps the destination's bytes; drop the unmoved source so boot never sees both.
+                std::error_code dropEc;
+                fs::remove_all(from, dropEc);
+            }
+        }
+        else
+        {
+            std::error_code dropEc;
+            fs::remove_all(from, dropEc); // never leave it where the next start would find it again
+        }
+        syncParentBestEffort(to);
+        syncParentBestEffort(from);
+        return;
+    }
+    if (hadDest && ! aside.empty())
+    {
+        std::error_code dropEc;
+        fs::remove_all(aside, dropEc);
+    }
+    syncParentBestEffort(to);
+    syncParentBestEffort(from);
 }
 
 int bounded(const cbor::Value* v, int lo, int hi)
@@ -239,6 +300,7 @@ void Resume::setAside()
     quarantine();
     std::error_code ec;
     fs::remove(watchMarker(), ec);
+    syncParentBestEffort(watchMarker());
 }
 
 void Resume::forget()
@@ -246,7 +308,10 @@ void Resume::forget()
     std::lock_guard lock(mutex_);
     std::error_code ec;
     fs::remove(resumeFile(), ec);
+    syncParentBestEffort(resumeFile());
     fs::remove_all(copyBundle(), ec);
+    syncParentBestEffort(copyBundle());
     fs::remove(watchMarker(), ec);
+    syncParentBestEffort(watchMarker());
 }
 } // namespace services::store

@@ -385,6 +385,8 @@ std::vector<Entry> SampleLibrary::searchIn(const std::vector<Location>& location
 
 void SampleLibrary::list(std::string aliasPath, SortOrder sort, std::function<void(std::vector<Entry>)> done)
 {
+    if (! done)
+        return; // cancelled: no completion to deliver, skip the worker job entirely
     auto result = std::make_shared<std::vector<Entry>>();
     workers_.run([locations = locations_, aliasPath = std::move(aliasPath), sort,
                   result] { *result = listIn(locations, aliasPath, sort); },
@@ -396,6 +398,8 @@ void SampleLibrary::list(std::string aliasPath, SortOrder sort, std::function<vo
 
 void SampleLibrary::search(std::string text, std::function<void(std::vector<Entry>)> done)
 {
+    if (! done)
+        return; // cancelled: no completion to deliver, skip the worker job entirely
     auto result = std::make_shared<std::vector<Entry>>();
     workers_.run([locations = locations_, text = std::move(text),
                   result] { *result = searchIn(locations, text, kMaxSearchResults); },

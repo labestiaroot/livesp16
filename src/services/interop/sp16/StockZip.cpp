@@ -65,15 +65,61 @@ R<Bytes> rawDeflate(std::span<const std::byte> in, int level)
 
 R<Bytes> rawInflate(std::span<const std::byte> in, std::size_t expected)
 {
+    if (expected > kMaxEntryBytes)
+        return R<Bytes>::failure("A file in the package is too large", std::to_string(expected) + " bytes");
+    if (in.size() > static_cast<std::size_t>(std::numeric_limits<uInt>::max()))
+        return R<Bytes>::failure("The package is damaged", "an entry is too large");
     z_stream z {};
     if (inflateInit2(&z, -MAX_WBITS) != Z_OK)
         return R<Bytes>::failure("The package cannot be read (zlib)");
-    Bytes out(expected + 1); // one byte more: zlib refuses an empty output buffer, and a longer stream shows
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(in.data()));
+    // Streaming inflate in 64 KiB chunks: never pre-allocates expected + 1 up front (zip bomb guard).
+    Bytes out;
+    if (expected <= 1u << 20)
+        out.reserve(expected);
+    std::array<unsigned char, kInflateChunkBytes> chunk {};
+    z.next_in = in.empty() ? Z_NULL : reinterpret_cast<Bytef*>(const_cast<std::byte*>(in.data()));
     z.avail_in = static_cast<uInt>(in.size());
-    z.next_out = reinterpret_cast<Bytef*>(out.data());
-    z.avail_out = static_cast<uInt>(out.size());
-    const int rc = inflate(&z, Z_FINISH);
+    int rc = Z_OK;
+    std::size_t total = 0;
+    for (;;)
+    {
+        z.next_out = chunk.data();
+        z.avail_out = static_cast<uInt>(chunk.size());
+        // Z_NO_FLUSH (not Z_FINISH): with Z_FINISH zlib returns Z_BUF_ERROR when the 64 KiB chunk is too
+        // small to finish (e.g. the 70'000-byte noise entry fills the first chunk and needs a second call).
+        rc = inflate(&z, Z_NO_FLUSH);
+        if (rc != Z_OK && rc != Z_STREAM_END && rc != Z_BUF_ERROR)
+        {
+            inflateEnd(&z);
+            return R<Bytes>::failure("The package cannot be read (zlib)");
+        }
+        const std::size_t produced = chunk.size() - static_cast<std::size_t>(z.avail_out);
+        if (produced > 0)
+        {
+            if (total > kMaxEntryBytes || produced > kMaxEntryBytes - total)
+            {
+                inflateEnd(&z);
+                return R<Bytes>::failure("A file in the package is too large");
+            }
+            total += produced;
+            if (total > expected)
+            {
+                inflateEnd(&z);
+                return R<Bytes>::failure("The package is damaged", "an entry does not inflate to its size");
+            }
+            const std::size_t oldSize = out.size();
+            out.resize(oldSize + produced);
+            std::memcpy(out.data() + oldSize, chunk.data(), produced);
+        }
+        if (rc == Z_STREAM_END)
+            break;
+        // Z_BUF_ERROR with no progress (or truncated input with room left) cannot advance: leave the
+        // loop so the size check below reports it as damage rather than looping forever.
+        if (rc == Z_BUF_ERROR && produced == 0)
+            break;
+        if (z.avail_in == 0 && z.avail_out != 0)
+            break;
+    }
     const auto n = z.total_out;
     inflateEnd(&z);
     if (rc != Z_STREAM_END || n != expected)
@@ -110,6 +156,8 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
 {
     using Out = R<std::vector<ZipEntry>>;
     const auto damaged = [](std::string detail) { return Out::failure("The package is damaged", std::move(detail)); };
+    // Per-entry inflated cap never exceeds kMaxEntryBytes (zip bomb guard) even if the caller passes more.
+    const std::size_t cap = std::min(maxEntryBytes, kMaxEntryBytes);
     if (b.size() < kEndSize)
         return damaged("shorter than an end record");
     // The end of central directory record: the last one within the comment's reach.
@@ -159,7 +207,7 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
                 continue; // a folder entry (some zip tools add them): nothing to extract
             return Out::failure("The package holds a file in a folder or with an unsafe name", e.name);
         }
-        if (usize > maxEntryBytes || (method == kStored && csize != usize))
+        if (usize > cap || (method == kStored && csize != usize))
             return Out::failure("A file in the package is too large", e.name);
         if (static_cast<std::uint64_t>(local) + kLocalSize > end || get32(b, local) != kLocalSig)
             return damaged("local header of " + e.name);

@@ -3,10 +3,13 @@
 #include "base/Names.h"
 #include "base/Sha256.h"
 #include "base/os/File.h"
+#include "base/os/Process.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <random>
 #include <system_error>
 
 namespace presets
@@ -457,11 +460,27 @@ std::optional<std::vector<std::byte>> fromBase64(std::string_view s)
     return out;
 }
 
+namespace
+{
+std::string uniqueTmpSuffix()
+{
+    std::random_device random;
+    char hex[9];
+    std::snprintf(hex, sizeof hex, "%08x", static_cast<unsigned>(random()));
+    return std::string(".tmp-") + std::to_string(base::os::processId()) + "-" + hex;
+}
+} // namespace
+
 base::Result<void> writeAtomically(const std::string& path, std::span<const std::byte> bytes)
 {
-    const std::string tmp = path + ".tmp"; // never ends in .preset: a reader never lists it
+    // Unique tmp (never ends in .preset: a reader never lists it) + fsync + rename + dir sync.
+    const std::string tmp = path + uniqueTmpSuffix();
     if (auto r = base::os::writeFileSynced(tmp, bytes); ! r)
+    {
+        std::error_code ec;
+        fs::remove(tmp, ec);
         return r;
+    }
     if (auto r = base::os::replaceFile(tmp, path); ! r)
     {
         std::error_code ec;
@@ -617,6 +636,49 @@ base::Result<bool> PresetFiles::rename(const std::string& family, const std::str
     auto lock = base::os::FolderLock::acquire(dir);
     if (! lock)
         return R::failure("Cannot lock the preset folder", lock.error().detail);
+    const std::string wanted = fileOf(to);
+    // Recovery of stale "*.rename*" tmps from an interrupted rename: a tmp whose target name matches.
+    {
+        std::error_code scanEc;
+        std::vector<std::string> stale;
+        for (fs::directory_iterator it(dir, scanEc), end; ! scanEc && it != end; it.increment(scanEc))
+        {
+            const std::string leaf = it->path().filename().string();
+            if (leaf.size() > wanted.size() && leaf.compare(0, wanted.size(), wanted) == 0 &&
+                leaf.compare(wanted.size(), 7, ".rename") == 0)
+            {
+                std::error_code e2;
+                if (it->is_regular_file(e2))
+                    stale.push_back(it->path().string());
+            }
+        }
+        const std::string sourceNow = existingFile(dir, from);
+        if (! stale.empty())
+        {
+            if (sourceNow.empty())
+            {
+                // Source gone: the first rename step ran; complete the newest leftover, drop the rest.
+                std::error_code promoteEc;
+                fs::rename(stale.front(), dir + "/" + wanted, promoteEc);
+                for (std::size_t i = 1; i < stale.size(); ++i)
+                {
+                    std::error_code dropEc;
+                    fs::remove(stale[i], dropEc);
+                }
+                if (! promoteEc)
+                {
+                    static_cast<void>(base::os::syncDirectory(dir));
+                    return true;
+                }
+            }
+            for (const auto& s : stale)
+            {
+                std::error_code dropEc;
+                fs::remove(s, dropEc);
+            }
+            static_cast<void>(base::os::syncDirectory(dir));
+        }
+    }
     const std::string source = existingFile(dir, from);
     if (source.empty())
         return R::failure("The preset is missing", dir + "/" + fileOf(from));
@@ -625,14 +687,23 @@ base::Result<bool> PresetFiles::rename(const std::string& family, const std::str
         return false; // another preset has that name
     if (fs::path(source).filename() == fileOf(to))
         return true; // nothing to do
-    // Through a temporary name: FAT treats a change of case alone as the same file.
-    const std::string tmp = dir + "/" + fileOf(to) + ".rename";
+    // Through a unique temporary name: FAT treats a change of case alone as the same file.
+    const std::string tmp = dir + "/" + fileOf(to) + ".rename-" + std::to_string(base::os::processId()) + "-" +
+                            std::to_string(std::random_device {}());
     std::error_code ec;
     fs::rename(source, tmp, ec);
     if (! ec)
         fs::rename(tmp, dir + "/" + fileOf(to), ec);
     if (ec)
+    {
+        // Best effort: put the source back when the second rename failed after the first succeeded.
+        std::error_code restoreEc;
+        if (fs::exists(tmp, restoreEc) && ! fs::exists(source, restoreEc))
+            fs::rename(tmp, source, restoreEc);
+        else if (fs::exists(tmp, restoreEc))
+            fs::remove(tmp, restoreEc);
         return R::failure("The preset could not be renamed", source + ": " + ec.message());
+    }
     if (auto r = base::os::syncDirectory(dir); ! r)
         return r.error();
     return true;

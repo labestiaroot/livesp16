@@ -21,6 +21,10 @@
 namespace services::interop::sp16
 {
 inline constexpr std::size_t kMaxZipEntries = 4096;
+// Anti-OOM per-entry cap (P0-2E): 64 MiB inflated per entry, safe for 512 MB RAM and armel 32-bit.
+inline constexpr std::size_t kMaxEntryBytes = 64u * 1024u * 1024u;
+// Streaming inflate buffer: 64 KiB chunks, never a single up-front allocation of the inflated size.
+inline constexpr std::size_t kInflateChunkBytes = 64u * 1024u;
 
 struct ZipEntry
 {
