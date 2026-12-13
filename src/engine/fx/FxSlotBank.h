@@ -307,7 +307,7 @@ private:
     int meteredRack_ = -1;
     bool restartLfos_ = true;
     bool parallelProcessing_ = false;
-    std::atomic<bool> hasParallelUpdates_ {false};
+    alignas(64) std::atomic<bool> hasParallelUpdates_ {false};
     std::atomic<bool> hasParallelChainReleases_ {false};
     std::array<std::atomic<std::uint64_t>, kSparseMaskWords> parallelTouchedMask_ {};
     std::array<std::atomic<std::uint16_t>, base::kRacks> parallelChainReleaseMask_ {};

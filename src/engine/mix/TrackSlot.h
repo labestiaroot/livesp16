@@ -291,7 +291,8 @@ private:
     static void flatMultiRackJob(void* ctx, std::uint32_t workerMask) noexcept;
     void renderSingleRackTrack(int track) noexcept;
     void renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept;
-    void renderSplitTrack(int rack, int track, SplitTrackCell& cell, const MultiRackCtx& ctx) noexcept;
+    void renderSplitTrack(int rack, int track, SplitTrackCell& cell, float* gains, float* muteGain,
+                          const MultiRackCtx& ctx) noexcept;
 
     sources::SourceBank* sources_ = nullptr;
     fxbank::FxSlotBank* fx_ = nullptr;

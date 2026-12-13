@@ -37,7 +37,8 @@ float sanitizedPeak(const float* x, int n) noexcept
 Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
     : fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()), // rt-ok: constructor
       fxScenes_(*fxScenesStore_),
-      sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()) // rt-ok: constructor
+      sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()), // rt-ok: constructor
+      flightRecorder_(std::make_unique<RtFlightRecorder>())        // rt-ok: constructor
 {
     b_ = std::make_unique<BlockBuffers>();                    // rt-ok: constructor
     inputTap_ = std::make_unique<base::capture::CaptureRing>(); // rt-ok: constructor
@@ -102,7 +103,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     mixer_.setSidechainGraph(sidechainGraph_.get());
     slots_.setSidechainGraph(sidechainGraph_.get());
     governor_.reset();
-    flightRecorder_.reset();
+    flightRecorder_->reset();
     measureBlockCycles_ = config.measureBlockCycles;
     measuredCyclesScale_ =
         (std::isfinite(config.measuredCyclesScale) && config.measuredCyclesScale > 0.0) ? config.measuredCyclesScale : 1.0;
@@ -820,49 +821,52 @@ void Engine::updateDspGovernor(double measuredCycles) noexcept
     const bool wasHigh = governor_.dspHigh();
     const int prevCap = governor_.softVoiceCap();
     const double deadline = governor_.config().deadlineCycles > 0.0 ? governor_.config().deadlineCycles : 700000.0;
-    const auto voices = static_cast<std::uint16_t>(voicePool_.activeCount());
+    const int activeVoices = voicePool_.activeCount();
+    const auto voices = static_cast<std::uint16_t>(activeVoices);
 
     if (measuredCycles > deadline) [[unlikely]]
     {
-        flightRecorder_.record(RtFlightEventKind::Xrun, ctx_.blockIndex, toCyclesU32(measuredCycles), voices,
-                               static_cast<std::uint16_t>(prevCap));
+        flightRecorder_->record(RtFlightEventKind::Xrun, ctx_.blockIndex, toCyclesU32(measuredCycles), voices,
+                                static_cast<std::uint16_t>(prevCap));
     }
 
     if (blockFastIdle_)
     {
         const double pred = blockBusFxActive_ ? stretch_.decision().predictedCycles : 0.0;
         const double cycles = std::max(pred, measuredCycles);
-        if (blockBusFxActive_ || governor_.load() > 0.0f || governor_.dspHigh() || cycles > 0.0) [[unlikely]]
-        {
-            governor_.update({blockGovIn_, 0, 0, cycles});
-            voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
-            stretch_.setExternalHold(governor_.holdNewStretch());
-        }
+        if (! (blockBusFxActive_ || governor_.load() > 0.0f || wasHigh || cycles > 0.0)) [[likely]]
+            return;
+        governor_.update({blockGovIn_, 0, 0, cycles});
+        voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
+        stretch_.setExternalHold(governor_.holdNewStretch());
     }
     else
     {
-        governor_.update({blockGovIn_, voicePool_.activeCount(), std::popcount(b_->activeRacksMask), measuredCycles});
+        governor_.update({blockGovIn_, activeVoices, std::popcount(b_->activeRacksMask), measuredCycles});
         voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
         stretch_.setExternalHold(governor_.holdNewStretch());
     }
 
     const bool nowHigh = governor_.dspHigh();
     const int nowCap = governor_.softVoiceCap();
-    const std::uint32_t recCycles = toCyclesU32(std::max(measuredCycles, governor_.lastCycles()));
-    if (! wasHigh && nowHigh) [[unlikely]]
+    if (nowHigh != wasHigh || nowCap < prevCap) [[unlikely]]
     {
-        flightRecorder_.record(RtFlightEventKind::DspHighEnter, ctx_.blockIndex, recCycles, voices,
-                               static_cast<std::uint16_t>(nowCap));
-    }
-    else if (wasHigh && ! nowHigh) [[unlikely]]
-    {
-        flightRecorder_.record(RtFlightEventKind::DspHighExit, ctx_.blockIndex, recCycles, voices,
-                               static_cast<std::uint16_t>(nowCap));
-    }
-    if (nowCap < prevCap) [[unlikely]]
-    {
-        flightRecorder_.record(RtFlightEventKind::SoftVoiceCapDrop, ctx_.blockIndex, recCycles, voices,
-                               static_cast<std::uint16_t>(nowCap), -1, -1, static_cast<std::uint16_t>(prevCap));
+        const std::uint32_t recCycles = toCyclesU32(std::max(measuredCycles, governor_.lastCycles()));
+        if (! wasHigh && nowHigh)
+        {
+            flightRecorder_->record(RtFlightEventKind::DspHighEnter, ctx_.blockIndex, recCycles, voices,
+                                    static_cast<std::uint16_t>(nowCap));
+        }
+        else if (wasHigh && ! nowHigh)
+        {
+            flightRecorder_->record(RtFlightEventKind::DspHighExit, ctx_.blockIndex, recCycles, voices,
+                                    static_cast<std::uint16_t>(nowCap));
+        }
+        if (nowCap < prevCap)
+        {
+            flightRecorder_->record(RtFlightEventKind::SoftVoiceCapDrop, ctx_.blockIndex, recCycles, voices,
+                                    static_cast<std::uint16_t>(nowCap), -1, -1, static_cast<std::uint16_t>(prevCap));
+        }
     }
 }
 
@@ -988,55 +992,62 @@ void Engine::stepProducers() noexcept
     sequencer_.collect(ctx_, b.timing, router_);
     perf_.process(ctx_, b.timing, router_);
     ribbon_.collect(ctx_, router_);
-    const bool preStealTails = voicePool_.hasActiveStealTails();
-    const int preActiveVoices = voicePool_.activeCount();
-    std::array<std::uint16_t, kScenes> prePoolTracks {};
-    if (preActiveVoices > 0)
+    if (router_.pending() > 0) [[unlikely]]
     {
-        for (int r = 0; r < kScenes; ++r)
-            prePoolTracks[static_cast<std::size_t>(r)] = voicePool_.activeTracksMask(r);
-    }
-    router_.process();
-    std::array<std::uint16_t, kScenes> newlyStartedTracks {};
-    int newTrackStarts = 0;
-    std::int8_t stealRack = -1;
-    std::int8_t stealTrack = -1;
-    for (const auto& e : router_.blockEvents())
-    {
-        if (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half)
+        const bool preStealTails = voicePool_.hasActiveStealTails();
+        const int preActiveVoices = voicePool_.activeCount();
+        std::array<std::uint16_t, kScenes> prePoolTracks {};
+        if (preActiveVoices > 0)
         {
-            const int rackIndex = e.rack & (kScenes - 1);
-            feedAcc_.sceneTriggeredMask =
-                static_cast<std::uint16_t>(feedAcc_.sceneTriggeredMask | (1u << rackIndex));
-            if (e.kind == notes::NoteKind::On)
+            for (int r = 0; r < kScenes; ++r)
+                prePoolTracks[static_cast<std::size_t>(r)] = voicePool_.activeTracksMask(r);
+        }
+        router_.process();
+        std::array<std::uint16_t, kScenes> newlyStartedTracks {};
+        int newTrackStarts = 0;
+        std::int8_t stealRack = -1;
+        std::int8_t stealTrack = -1;
+        for (const auto& e : router_.blockEvents())
+        {
+            if (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half)
             {
-                const int trackIndex = e.track & (kTracks - 1);
-                const auto ri = static_cast<std::size_t>(rackIndex);
-                const auto bit = static_cast<std::uint16_t>(1u << trackIndex);
-                if ((prePoolTracks[ri] & bit) == 0u && (newlyStartedTracks[ri] & bit) == 0u &&
-                    (voicePool_.activeTracksMask(rackIndex) & bit) != 0u)
+                const int rackIndex = e.rack & (kScenes - 1);
+                feedAcc_.sceneTriggeredMask =
+                    static_cast<std::uint16_t>(feedAcc_.sceneTriggeredMask | (1u << rackIndex));
+                if (e.kind == notes::NoteKind::On)
                 {
-                    newlyStartedTracks[ri] = static_cast<std::uint16_t>(newlyStartedTracks[ri] | bit);
-                    ++newTrackStarts;
-                    stealRack = static_cast<std::int8_t>(rackIndex);
-                    stealTrack = static_cast<std::int8_t>(trackIndex);
+                    const int trackIndex = e.track & (kTracks - 1);
+                    const auto ri = static_cast<std::size_t>(rackIndex);
+                    const auto bit = static_cast<std::uint16_t>(1u << trackIndex);
+                    if ((prePoolTracks[ri] & bit) == 0u && (newlyStartedTracks[ri] & bit) == 0u &&
+                        (voicePool_.activeTracksMask(rackIndex) & bit) != 0u)
+                    {
+                        newlyStartedTracks[ri] = static_cast<std::uint16_t>(newlyStartedTracks[ri] | bit);
+                        ++newTrackStarts;
+                        stealRack = static_cast<std::int8_t>(rackIndex);
+                        stealTrack = static_cast<std::int8_t>(trackIndex);
+                    }
                 }
             }
         }
+        const int cap = voicePool_.softVoiceCap();
+        const bool newStealTail = ! preStealTails && voicePool_.hasActiveStealTails();
+        if (newStealTail || (newTrackStarts > 0 && preActiveVoices + newTrackStarts > cap)) [[unlikely]]
+        {
+            const int overflow = preActiveVoices + newTrackStarts - cap;
+            const std::uint16_t stealCount = static_cast<std::uint16_t>(overflow > 0 ? overflow : 1);
+            const std::uint32_t recCycles =
+                (std::isfinite(lastMeasuredBlockCycles_) && lastMeasuredBlockCycles_ > 0.0)
+                    ? static_cast<std::uint32_t>(std::min(lastMeasuredBlockCycles_, 4294967295.0))
+                    : 0u;
+            flightRecorder_->record(RtFlightEventKind::CrossTrackSteal, ctx_.blockIndex, recCycles,
+                                    static_cast<std::uint16_t>(voicePool_.activeCount()),
+                                    static_cast<std::uint16_t>(cap), stealRack, stealTrack, stealCount);
+        }
     }
-    const int cap = voicePool_.softVoiceCap();
-    const bool newStealTail = ! preStealTails && voicePool_.hasActiveStealTails();
-    if (newStealTail || (newTrackStarts > 0 && preActiveVoices + newTrackStarts > cap)) [[unlikely]]
+    else
     {
-        const int overflow = preActiveVoices + newTrackStarts - cap;
-        const std::uint16_t stealCount = static_cast<std::uint16_t>(overflow > 0 ? overflow : 1);
-        const std::uint32_t recCycles =
-            (std::isfinite(lastMeasuredBlockCycles_) && lastMeasuredBlockCycles_ > 0.0)
-                ? static_cast<std::uint32_t>(std::min(lastMeasuredBlockCycles_, 4294967295.0))
-                : 0u;
-        flightRecorder_.record(RtFlightEventKind::CrossTrackSteal, ctx_.blockIndex, recCycles,
-                               static_cast<std::uint16_t>(voicePool_.activeCount()), static_cast<std::uint16_t>(cap),
-                               stealRack, stealTrack, stealCount);
+        router_.process();
     }
     perf_.afterRouter(router_);
     ribbon_.observe(router_.blockEvents(), router_.padState());
@@ -1395,7 +1406,9 @@ void Engine::stepTracks() noexcept
     b.activeTracks = 0;
     voicePool_.setDeferredReap(hasFj);
     const int activeRackCount = std::popcount(workRacksMask);
-    fx_.setParallelProcessing(hasFj && activeRackCount > 0);
+    const bool parallelFx = hasFj && activeRackCount > 0;
+    if (parallelFx)
+        fx_.setParallelProcessing(true);
     if (activeRackCount == 0)
     {
         if (hasFj)
@@ -1420,8 +1433,11 @@ void Engine::stepTracks() noexcept
             slots_.processMultiRack(workRacksMask, b, awakeMasks, keepAliveMasks, ghostMasks, rackHelper);
         }
     }
-    fx_.commitParallelSlotUpdates();
-    fx_.setParallelProcessing(false);
+    if (parallelFx)
+    {
+        fx_.commitParallelSlotUpdates();
+        fx_.setParallelProcessing(false);
+    }
     if (hasFj)
     {
         voicePool_.reapFinished();

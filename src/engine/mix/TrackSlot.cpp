@@ -474,7 +474,8 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         mixer_->endTracksMultiRack(b, workRacksMask);
 }
 
-void TrackSlots::renderSplitTrack(int rack, int track, SplitTrackCell& cell, const MultiRackCtx& ctx) noexcept
+void TrackSlots::renderSplitTrack(int rack, int track, SplitTrackCell& cell, float* gains, float* muteGain,
+                                  const MultiRackCtx& ctx) noexcept
 {
     const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
     const std::uint16_t awakeMask = (*ctx.awakeMasks)[ri];
@@ -486,8 +487,6 @@ void TrackSlots::renderSplitTrack(int rack, int track, SplitTrackCell& cell, con
     const bool keep = ((keepAlive >> track) & 1u) != 0u;
     const bool ghost = ((ghostMask >> track) & 1u) != 0u;
 
-    alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
-    alignas(16) float muteGain[kBlockFrames] {};
     cell.tr = {};
     cell.on = false;
 
@@ -532,20 +531,32 @@ void TrackSlots::flatMultiRackJob(void* rawCtx, std::uint32_t workerMask) noexce
     {
         for (std::uint32_t rm = ctx->coreWholeRacks; rm != 0u; rm &= rm - 1u)
             ctx->self->renderRackAllTracks(std::countr_zero(rm), ctx->baseCtx);
-        for (std::uint16_t i = 0; i < ctx->coreSplitCount; ++i)
+        if (ctx->coreSplitCount != 0u)
         {
-            const auto& item = ctx->coreSplitTracks[i];
-            ctx->self->renderSplitTrack(item.rack, item.track, ctx->self->splitScratch_->cells[item.slot], ctx->baseCtx);
+            alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
+            alignas(16) float muteGain[kBlockFrames] {};
+            for (std::uint16_t i = 0; i < ctx->coreSplitCount; ++i)
+            {
+                const auto& item = ctx->coreSplitTracks[i];
+                ctx->self->renderSplitTrack(item.rack, item.track, ctx->self->splitScratch_->cells[item.slot], gains,
+                                            muteGain, ctx->baseCtx);
+            }
         }
     }
     if ((workerMask & 2u) != 0u)
     {
         for (std::uint32_t rm = ctx->helperWholeRacks; rm != 0u; rm &= rm - 1u)
             ctx->self->renderRackAllTracks(std::countr_zero(rm), ctx->baseCtx);
-        for (std::uint16_t i = 0; i < ctx->helperSplitCount; ++i)
+        if (ctx->helperSplitCount != 0u)
         {
-            const auto& item = ctx->helperSplitTracks[i];
-            ctx->self->renderSplitTrack(item.rack, item.track, ctx->self->splitScratch_->cells[item.slot], ctx->baseCtx);
+            alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
+            alignas(16) float muteGain[kBlockFrames] {};
+            for (std::uint16_t i = 0; i < ctx->helperSplitCount; ++i)
+            {
+                const auto& item = ctx->helperSplitTracks[i];
+                ctx->self->renderSplitTrack(item.rack, item.track, ctx->self->splitScratch_->cells[item.slot], gains,
+                                            muteGain, ctx->baseCtx);
+            }
         }
     }
 }
@@ -648,13 +659,12 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
     fctx.helperWholeRacks = helperWhole;
 
     std::array<std::array<std::int8_t, kTracks>, kScenes> slotMap {};
-    for (auto& row : slotMap)
-        row.fill(-1);
     std::uint8_t nextSlot = 0;
     for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
     {
         const int r = std::countr_zero(rm);
         const auto ri = static_cast<std::size_t>(r);
+        slotMap[ri].fill(-1);
         for (std::uint32_t tm = splitNeedMasks[ri]; tm != 0u; tm &= tm - 1u)
         {
             const int t = std::countr_zero(tm);

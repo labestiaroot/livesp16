@@ -259,10 +259,14 @@ void FxSlotBank::updateActiveBitPhysical(int p) noexcept
 
 void FxSlotBank::commitParallelSlotUpdates() noexcept
 {
-    const bool anySlots = hasParallelUpdates_.exchange(false, std::memory_order_acq_rel);
-    const bool anyReleases = hasParallelChainReleases_.exchange(false, std::memory_order_acq_rel);
+    const bool anySlots = hasParallelUpdates_.load(std::memory_order_acquire);
+    const bool anyReleases = hasParallelChainReleases_.load(std::memory_order_acquire);
     if (! anySlots && ! anyReleases)
         return;
+    if (anySlots)
+        hasParallelUpdates_.store(false, std::memory_order_relaxed);
+    if (anyReleases)
+        hasParallelChainReleases_.store(false, std::memory_order_relaxed);
     if (anySlots)
     {
         for (int w = 0; w < kSparseMaskWords; ++w)

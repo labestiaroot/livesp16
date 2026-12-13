@@ -234,14 +234,14 @@ public:
     const fxbank::SidechainGraph& sidechainGraph() const noexcept { return *sidechainGraph_; }
     DspBudgetGovernor& dspGovernor() noexcept { return governor_; }
     const DspBudgetGovernor& dspGovernor() const noexcept { return governor_; }
-    RtFlightRecorder& flightRecorder() noexcept { return flightRecorder_; }
-    const RtFlightRecorder& flightRecorder() const noexcept { return flightRecorder_; }
-    void recordFlightEvent(const RtFlightEvent& ev) noexcept { flightRecorder_.record(ev); }
+    RtFlightRecorder& flightRecorder() noexcept { return *flightRecorder_; }
+    const RtFlightRecorder& flightRecorder() const noexcept { return *flightRecorder_; }
+    void recordFlightEvent(const RtFlightEvent& ev) noexcept { flightRecorder_->record(ev); }
     std::size_t snapshotFlightRecorder(std::span<RtFlightEvent> out) const noexcept
     {
-        return flightRecorder_.snapshot(out);
+        return flightRecorder_->snapshot(out);
     }
-    std::size_t drainFlightRecorder(std::span<RtFlightEvent> out) noexcept { return flightRecorder_.drain(out); }
+    std::size_t drainFlightRecorder(std::span<RtFlightEvent> out) noexcept { return flightRecorder_->drain(out); }
     void setMeasureBlockCycles(bool on, double scale = 1.0) noexcept;
     bool measureBlockCycles() const noexcept { return measureBlockCycles_; }
     double lastMeasuredBlockCycles() const noexcept { return lastMeasuredBlockCycles_; }
@@ -450,7 +450,7 @@ private:
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;
     std::unique_ptr<fxbank::SidechainGraph> sidechainGraph_;
     DspBudgetGovernor governor_;
-    RtFlightRecorder flightRecorder_ {};
+    std::unique_ptr<RtFlightRecorder> flightRecorder_;
     bool measureBlockCycles_ = EngineConfig::defaultMeasureBlockCycles();
     double measuredCyclesScale_ = 1.0;
     double lastMeasuredBlockCycles_ = 0.0;
