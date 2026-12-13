@@ -48,8 +48,8 @@ public:
     static constexpr float kMinDecaySec = 0.05f;
     static constexpr float kMaxDecaySec = 30.0f;
     static constexpr float kMaxShimmerFeedback = 0.92f;
-    static constexpr float kSleepLevel = 1.0e-6f; // -120 dBFS internal tail floor
-    static constexpr float kWakeLevel = 1.0e-7f;  // -140 dBFS wake threshold
+    static constexpr float kSleepLevel = dsp::reverb::kSleepLevel; // -120 dBFS internal tail floor (canonical dsp::reverb)
+    static constexpr float kWakeLevel = dsp::reverb::kWakeLevel; // -140 dBFS wake threshold (canonical dsp::reverb)
 
     void prepare(double sampleRate, int maxBlock) override;
     void reset() noexcept override;

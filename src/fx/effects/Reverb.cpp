@@ -42,11 +42,6 @@ float oddRound(float x) noexcept // the nearest odd integer
 {
     return 2.0f * std::floor(x * 0.5f) + 1.0f;
 }
-float peak(const float* l, const float* r, int n) noexcept
-{
-    const float a = dsp::vec::peakAbs(l, n), b = dsp::vec::peakAbs(r, n);
-    return a > b ? a : b;
-}
 } // namespace
 
 // ---------------------------------------------------------------------------------------------------- laws
@@ -287,7 +282,7 @@ void Reverb::coefficients(bool snap) noexcept
 template <bool Vec> void Reverb::run(float* l, float* r) noexcept
 {
     APP_FX_NOFUSE
-    const bool silent = peak(l, r, kN) <= kWakeLevel;
+    const bool silent = dsp::reverb::stereoPeakAbs(l, r, kN) <= dsp::reverb::kWakeLevel;
     if (silent)
     {
         if (quiet_ < (1 << 30))
@@ -409,7 +404,7 @@ template <bool Vec> void Reverb::run(float* l, float* r) noexcept
     }
 
     // sleep once the tail is gone
-    if (silent && quiet_ >= quietNeeded_ && peak(l, r, kN) < kSleepLevel)
+    if (silent && quiet_ >= quietNeeded_ && dsp::reverb::stereoPeakAbs(l, r, kN) < dsp::reverb::kSleepLevel)
     {
         sleeping_ = true;
         clearState();

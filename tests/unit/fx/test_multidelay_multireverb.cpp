@@ -1655,3 +1655,203 @@ TEST_CASE("fx.multiDelay: all 6 algorithms finite and denormal-free after silenc
         }
     }
 }
+
+TEST_CASE("fx.multiReverb: PR-E1D-3 10000-block sleep/wake soak at 48 kHz (Hall/Room/Plate)",
+          "[fx][multiReverb][sleep]")
+{
+    constexpr double kFs = 48000.0;
+    constexpr int kSoakBlocks = 10000;
+    const auto ctx = fxtest::context(kFs, 120.0);
+    const int algos[] = {MultiReverb::kHall, MultiReverb::kRoom, MultiReverb::kPlate};
+
+    for (int algo : algos)
+    {
+        INFO("algo=" << algo);
+        MultiReverb rev;
+        rev.prepare(kFs, N);
+        rev.setParam(0, 0.0f); // 0.05 s decay: sleeps fast
+        rev.setParam(1, 0.0f); // 0 ms pre-delay
+        rev.setParam(2, 0.30f);
+        rev.setParam(3, 0.55f);
+        rev.setParam(4, 0.0f);
+        rev.setParam(5, 1.0f);
+        rev.setOption(MultiReverb::kOptAlgorithm, algo);
+        rev.reset();
+        CHECK_FALSE(rev.sleeping());
+
+        alignas(16) float l[N]{};
+        alignas(16) float r[N]{};
+        l[0] = 0.5f;
+        r[0] = 0.5f;
+        bool enteredSleep = false;
+        bool stayedAsleep = true;
+        bool soakExactZero = true;
+        bool soakNonFinite = false;
+        bool soakSubnormal = false;
+        float soakPeak = 0.0f;
+        bool woke = false;
+        float wakePeak = 0.0f;
+        bool wakeFinite = true;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            rev.process(l, r, ctx);
+            for (int b = 0; b < 600 && ! rev.sleeping(); ++b)
+            {
+                for (int i = 0; i < N; ++i)
+                {
+                    l[i] = 0.0f;
+                    r[i] = 0.0f;
+                }
+                rev.process(l, r, ctx);
+            }
+            enteredSleep = rev.sleeping();
+
+            for (int b = 0; b < kSoakBlocks; ++b)
+            {
+                for (int i = 0; i < N; ++i)
+                {
+                    l[i] = 0.0f;
+                    r[i] = 0.0f;
+                }
+                rev.process(l, r, ctx);
+                if (! rev.sleeping())
+                    stayedAsleep = false;
+                for (int i = 0; i < N; ++i)
+                {
+                    if (l[i] != 0.0f || r[i] != 0.0f)
+                        soakExactZero = false;
+                    if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                        soakNonFinite = true;
+                    if (std::fpclassify(l[i]) == FP_SUBNORMAL || std::fpclassify(r[i]) == FP_SUBNORMAL)
+                        soakSubnormal = true;
+                    const float a = l[i] < 0.0f ? -l[i] : l[i];
+                    const float absR = r[i] < 0.0f ? -r[i] : r[i];
+                    if (a > soakPeak)
+                        soakPeak = a;
+                    if (absR > soakPeak)
+                        soakPeak = absR;
+                }
+            }
+
+            for (int i = 0; i < N; ++i)
+            {
+                l[i] = 0.0f;
+                r[i] = 0.0f;
+            }
+            l[0] = 0.8f;
+            r[0] = 0.8f;
+            rev.process(l, r, ctx);
+            woke = ! rev.sleeping();
+            for (int i = 0; i < N; ++i)
+            {
+                if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                    wakeFinite = false;
+                const float a = l[i] < 0.0f ? -l[i] : l[i];
+                const float b = r[i] < 0.0f ? -r[i] : r[i];
+                if (a > wakePeak)
+                    wakePeak = a;
+                if (b > wakePeak)
+                    wakePeak = b;
+            }
+        }
+#if APP_RT_CHECKS
+        CHECK(base::rt::violationCount() == 0);
+#endif
+        REQUIRE(enteredSleep);
+        CHECK(stayedAsleep);
+        CHECK(soakExactZero);
+        CHECK_FALSE(soakNonFinite);
+        CHECK_FALSE(soakSubnormal);
+        CHECK(soakPeak == 0.0f);
+        CHECK(woke);
+        CHECK(wakeFinite);
+        CHECK(wakePeak > 1.0e-3f);
+    }
+}
+
+TEST_CASE("fx.multi: PR-E1D-3 48 kHz deterministic regression (6 delays + Hall/Room/Plate finite/distinct)",
+          "[fx][multiDelay][multiReverb][regression]")
+{
+    constexpr double kFs = 48000.0;
+    const int frames = blocksForSeconds(0.25, kFs) * N;
+    const auto stim = makeAsymImpulseBurst(frames, kFs);
+
+    std::array<StereoBuf, MultiDelay::kAlgoCount> dlyOut{};
+    for (int algo = 0; algo < MultiDelay::kAlgoCount; ++algo)
+    {
+        INFO("delay algo=" << algo);
+        MultiDelay dly;
+        dly.prepare(kFs, N);
+        dly.setParam(0, 15.0f / 1990.0f);
+        dly.setParam(1, 0.65f);
+        dly.setParam(2, 0.50f);
+        dly.setParam(3, 0.55f);
+        dly.setParam(4, 0.85f);
+        dly.setParam(5, 1.0f);
+        dly.setOption(MultiDelay::kOptSync, 0);
+        dly.setOption(MultiDelay::kOptAlgo, algo);
+        dly.reset();
+        dlyOut[static_cast<std::size_t>(algo)] = runEffect(dly, stim, kFs, 120.0);
+        CHECK(allFinite(dlyOut[static_cast<std::size_t>(algo)]));
+        CHECK(peakStereo(dlyOut[static_cast<std::size_t>(algo)]) > 0.05f);
+        // Deterministic rerun from reset is bit-exact.
+        dly.reset();
+        const auto again = runEffect(dly, stim, kFs, 120.0);
+        CHECK(std::memcmp(dlyOut[static_cast<std::size_t>(algo)].l.data(), again.l.data(),
+                          again.l.size() * sizeof(float)) == 0);
+        CHECK(std::memcmp(dlyOut[static_cast<std::size_t>(algo)].r.data(), again.r.data(),
+                          again.r.size() * sizeof(float)) == 0);
+    }
+    for (int a = 0; a < MultiDelay::kAlgoCount; ++a)
+        for (int b = a + 1; b < MultiDelay::kAlgoCount; ++b)
+        {
+            INFO("delay pair " << a << " vs " << b);
+            CHECK(rmsDiffStereo(dlyOut[static_cast<std::size_t>(a)], dlyOut[static_cast<std::size_t>(b)]) > 1e-3);
+        }
+
+    const int revAlgos[] = {MultiReverb::kHall, MultiReverb::kRoom, MultiReverb::kPlate};
+    std::array<StereoBuf, 3> revOut{};
+    for (int k = 0; k < 3; ++k)
+    {
+        INFO("reverb algo=" << revAlgos[k]);
+        MultiReverb rev;
+        rev.prepare(kFs, N);
+        rev.setParam(0, 0.55f);
+        rev.setParam(1, 0.02f);
+        rev.setParam(2, 0.30f);
+        rev.setParam(3, 0.55f);
+        rev.setParam(4, 0.75f);
+        rev.setParam(5, 1.0f);
+        rev.setOption(MultiReverb::kOptAlgorithm, revAlgos[k]);
+        rev.reset();
+        revOut[static_cast<std::size_t>(k)] = runEffect(rev, stim, kFs, 120.0);
+        CHECK(allFinite(revOut[static_cast<std::size_t>(k)]));
+        CHECK(peakStereo(revOut[static_cast<std::size_t>(k)]) > 0.02f);
+        // Bit-exact determinism vs a fresh instance with identical params/stimulus
+        // (reset-reuse leaves modulation/bank state divergent, so compare fresh-prepared).
+        MultiReverb fresh;
+        fresh.prepare(kFs, N);
+        fresh.setParam(0, 0.55f);
+        fresh.setParam(1, 0.02f);
+        fresh.setParam(2, 0.30f);
+        fresh.setParam(3, 0.55f);
+        fresh.setParam(4, 0.75f);
+        fresh.setParam(5, 1.0f);
+        fresh.setOption(MultiReverb::kOptAlgorithm, revAlgos[k]);
+        fresh.reset();
+        const auto again = runEffect(fresh, stim, kFs, 120.0);
+        CHECK(std::memcmp(revOut[static_cast<std::size_t>(k)].l.data(), again.l.data(),
+                          again.l.size() * sizeof(float)) == 0);
+        CHECK(std::memcmp(revOut[static_cast<std::size_t>(k)].r.data(), again.r.data(),
+                          again.r.size() * sizeof(float)) == 0);
+    }
+    for (int a = 0; a < 3; ++a)
+        for (int b = a + 1; b < 3; ++b)
+        {
+            INFO("reverb pair " << a << " vs " << b);
+            CHECK(rmsDiffStereo(revOut[static_cast<std::size_t>(a)], revOut[static_cast<std::size_t>(b)]) > 1e-3);
+        }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+}

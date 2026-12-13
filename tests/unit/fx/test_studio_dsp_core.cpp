@@ -813,6 +813,94 @@ TEST_CASE("fx.studio.saturator: 5 curves, harmonics, 1X/2X, vector/scalar bit-ex
     }
 }
 
+TEST_CASE("fx.studio.saturator: PR-E1D-3 48 kHz deterministic regression (1X vs 2X finite plus 7-sample delay)",
+          "[fx][studio][saturator][regression]")
+{
+    constexpr double kFs = 48000.0;
+    const int frames = static_cast<int>(std::ceil(0.25 * kFs / static_cast<double>(N))) * N;
+    const auto sig = makeSine(frames, 440.0, kFs, 0.5f);
+    const int tail = frames - 8 * N;
+
+    Saturator s1x, s2x;
+    s1x.prepare(kFs, N);
+    s2x.prepare(kFs, N);
+    for (Saturator* s : {&s1x, &s2x})
+    {
+        s->setOption(Saturator::kOptCurve, 2); // Tube: audible but well-behaved harmonics
+        s->setParam(0, 0.45f);
+        s->setParam(1, 0.70f);
+        s->setParam(2, 0.75f);
+        s->setParam(3, 0.50f);
+        s->setParam(4, 0.30f);
+    }
+    s1x.setOption(Saturator::kOptOversampling, 0);
+    s2x.setOption(Saturator::kOptOversampling, 1);
+    CHECK(s1x.latencySamples() == 0);
+    CHECK(s2x.latencySamples() == 7);
+    CHECK(Saturator::kLatency == 7);
+    s1x.reset();
+    s2x.reset();
+    const auto o1x = runStereo(s1x, sig, sig, kFs);
+    const auto o2x = runStereo(s2x, sig, sig, kFs);
+    CHECK(allFinite(o1x));
+    CHECK(allFinite(o2x));
+    CHECK(peakAbs(o1x.l, tail) > 0.1f);
+    CHECK(peakAbs(o2x.l, tail) > 0.1f);
+    CHECK(std::memcmp(o1x.l.data(), o2x.l.data(), o1x.l.size() * sizeof(float)) != 0);
+    // Deterministic reruns from reset are bit-exact.
+    s1x.reset();
+    s2x.reset();
+    const auto r1x = runStereo(s1x, sig, sig, kFs);
+    const auto r2x = runStereo(s2x, sig, sig, kFs);
+    CHECK(std::memcmp(o1x.l.data(), r1x.l.data(), o1x.l.size() * sizeof(float)) == 0);
+    CHECK(std::memcmp(o2x.l.data(), r2x.l.data(), o2x.l.size() * sizeof(float)) == 0);
+
+    // 7-sample group-delay alignment: compensating the 2X latency minimises the 1X/2X mismatch on a
+    // gentle low-frequency sine (oversampling artefacts are negligible there, delay dominates).
+    const auto gentle = makeSine(frames, 100.0, kFs, 0.4f);
+    Saturator g1x, g2x;
+    g1x.prepare(kFs, N);
+    g2x.prepare(kFs, N);
+    for (Saturator* s : {&g1x, &g2x})
+    {
+        s->setOption(Saturator::kOptCurve, 0); // Soft Clip, near-linear at low drive
+        s->setParam(0, 0.15f);
+        s->setParam(1, 0.5f);
+        s->setParam(2, 0.8f);
+        s->setParam(3, 0.5f);
+        s->setParam(4, 0.0f);
+    }
+    g1x.setOption(Saturator::kOptOversampling, 0);
+    g2x.setOption(Saturator::kOptOversampling, 1);
+    g1x.reset();
+    g2x.reset();
+    const auto go1x = runStereo(g1x, gentle, gentle, kFs);
+    const auto go2x = runStereo(g2x, gentle, gentle, kFs);
+    const int start = 4 * N;
+    auto rmsAtLag = [&](int lag) {
+        double sum = 0.0;
+        int n = 0;
+        for (int i = start; i + lag < static_cast<int>(go1x.l.size()) && i < static_cast<int>(go2x.l.size()); ++i)
+        {
+            if (lag < 0 && i + lag < start)
+                continue;
+            const double d =
+                static_cast<double>(go1x.l[static_cast<std::size_t>(i)]) -
+                static_cast<double>(go2x.l[static_cast<std::size_t>(i + lag)]);
+            sum += d * d;
+            ++n;
+        }
+        return n > 0 ? std::sqrt(sum / static_cast<double>(n)) : 1.0e30;
+    };
+    const double atZero = rmsAtLag(0);
+    const double atSeven = rmsAtLag(7);
+    const double atSix = rmsAtLag(6);
+    const double atEight = rmsAtLag(8);
+    CHECK(atSeven < atZero);
+    CHECK(atSeven <= atSix);
+    CHECK(atSeven <= atEight);
+}
+
 TEST_CASE("fx.studio.limiter: brickwall ceiling, exact 2 ms impulse delay, stereo link, modes/softClip, telemetry",
           "[fx][studio][masterLimiter]")
 {

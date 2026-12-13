@@ -7,6 +7,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **DSP Dedup Hardening (`PR #60` / PR-E1D-1 → PR-E1D-3):**
+  - **PR-E1D-1 (`#60`):** `SidechainGraph` double-buffer + dirty coalescing, 2-phase `ForkJoin` cost-floor fast-skip (Core 1+3, Core 2 untouched), and `AnalogFilterSlot` Minimal-Delay contract.
+  - **PR-E1D-2 (`#61`):** Shared `dsp::halfband` 2x oversampling kernel, `Distortion` optional 2x oversampling (`fx.distortion.type2`) + `F32x4` `autoGainStage` peak envelope, `MultiDelay` SIMD/denormal cleanup, and `StretchGovernor::postE1DCalibrated()`.
+  - **PR-E1D-3:** `reverb_kernels` shared sleep/peak SSOT, `dsp::peakAbs` SSOT delegation to `dsp::vec::peakAbs`, 48 kHz deterministic regressions, and 10,000-block sleep/wake soak coverage.
 - **Multi-Rack SMP Coupling, Soak & Cachegrind Hardening (`PR #56` / PR-E1C-1 → PR-E1C-4):**
   - **PR-E1C-1 (`#56`):** WSOLA `1.0x` fast-path, `DspBudgetGovernor` real `monotonicNs()` cycle measurement + `holdNewStretch()`, `vol==0` settled track culling with sidechain/AFS/send/FX exemptions, and `GlobalVoicePool` `2 ms` StealTail de-click with cross-rack bus isolation.
   - **PR-E1C-2 (`#57`):** `MultiDelay`/`AutoFilter`/`StudioComp` zero-double-`libm` hot-path optimization, `FxShell`/`FxProcessor` fused non-finite+peak scan & data-driven `EffectDescriptor::tailSeconds`, and `Mixer.h` PR-MR-05 Send-return pre-Master FX contract alignment.

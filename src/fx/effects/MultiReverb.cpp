@@ -212,13 +212,6 @@ float oddRound(float x) noexcept
     return 2.0f * std::floor(x * 0.5f) + 1.0f;
 }
 
-float peak(const float* l, const float* r, int n) noexcept
-{
-    const float a = dsp::vec::peakAbs(l, n);
-    const float b = dsp::vec::peakAbs(r, n);
-    return a > b ? a : b;
-}
-
 float softSat(float x, float drive) noexcept
 {
     return x / (1.0f + drive * dsp::absf(x));
@@ -1019,7 +1012,7 @@ void MultiReverb::process(float* left, float* right, const ProcessContext&) noex
         }
     }
 
-    const bool silent = peak(left, right, kN) <= kWakeLevel;
+    const bool silent = dsp::reverb::stereoPeakAbs(left, right, kN) <= dsp::reverb::kWakeLevel;
     if (silent)
     {
         if (quiet_ < (1 << 30))
@@ -1111,7 +1104,7 @@ void MultiReverb::process(float* left, float* right, const ProcessContext&) noex
     }
 
     // Internal tail-sleep once input has been silent for quietNeeded_ and tail < -120 dBFS
-    if (silent && quiet_ >= quietNeeded_ && xfadePos_ >= kCrossfadeFrames && peak(left, right, kN) < kSleepLevel)
+    if (silent && quiet_ >= quietNeeded_ && xfadePos_ >= kCrossfadeFrames && dsp::reverb::stereoPeakAbs(left, right, kN) < dsp::reverb::kSleepLevel)
     {
         sleeping_ = true;
         bank_[activeBank_].clear();
