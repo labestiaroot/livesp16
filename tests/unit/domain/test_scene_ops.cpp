@@ -240,6 +240,7 @@ TEST_CASE("scenes: name and selection")
     CHECK(bus.project().settings.tempo == tempo);
     auto withBpm = sample();
     withBpm->scenes[5].bpm = 93.5;
+    withBpm->scenes[5].bus.launchMode = model::LaunchMode::Exclusive;
     edit::CommandBus bpmBus(std::move(withBpm));
     REQUIRE(run(bpmBus, setCurrent(bpmBus.project(), 5, 1)));
     CHECK(bpmBus.project().settings.tempo == 93.5);
@@ -808,4 +809,141 @@ TEST_CASE("P1-1 (SceneOps): 64-track FX chain limit strips Track FX cleanly and 
     CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
+}
+
+TEST_CASE("scenes: Layered focus keeps tempo, Exclusive applies scene BPM", "[domain][scenes][bpm]")
+{
+    auto p = model::newProject();
+    p->settings.tempo = 120.0;
+    p->scenes[2].bpm = 140.0;
+    p->scenes[2].bus.launchMode = model::LaunchMode::Layered;
+    p->scenes[5].bpm = 93.5;
+    p->scenes[5].bus.launchMode = model::LaunchMode::Exclusive;
+    edit::CommandBus bus(std::move(p));
+    const auto original = std::make_unique<model::Project>(bus.project());
+    const double baseTempo = original->settings.tempo;
+    const auto depth = bus.history().undoDepth();
+
+    REQUIRE(run(bus, setCurrent(bus.project(), 2, 0)));
+    CHECK(bus.project().settings.currentScene == 2);
+    CHECK(bus.project().settings.tempo == baseTempo);
+    CHECK(bus.history().undoDepth() == depth);
+
+    REQUIRE(run(bus, setCurrent(bus.project(), 5, 1)));
+    CHECK(bus.project().settings.currentScene == 5);
+    CHECK(bus.project().settings.currentPattern == 1);
+    CHECK(bus.project().settings.tempo == 93.5);
+    CHECK(bus.history().undoDepth() == depth);
+}
+
+TEST_CASE("scenes: pasteScene and copySceneTo sanitize cyclic and dangling track sidechains",
+    "[domain][scenes][sidechain]")
+{
+    auto p = model::newProject();
+    auto& src = p->scenes[1];
+    src.tracks[0].chainSlot(0).sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
+    src.tracks[1].chainSlot(0).sidechain = {model::BusKind::Track, 0, model::SidechainTap::PostFader};
+    src.tracks[2].chainSlot(0).sidechain = {model::BusKind::Track, 2, model::SidechainTap::PostFader};
+    src.tracks[3].chainSlot(0).sidechain = {model::BusKind::Rack, 99, model::SidechainTap::PostFader};
+    src.tracks[4].chainSlot(0).sidechain = {model::BusKind::Track, 6, model::SidechainTap::PostFader};
+    src.tracks[4].volume = 77;
+    edit::CommandBus bus(std::move(p));
+    const auto original = std::make_unique<model::Project>(bus.project());
+
+    SECTION("Clipboard::pasteScene sanitizes cycle, self-ref and dangling keys")
+    {
+        Clipboard clip;
+        REQUIRE(clip.copyScene(bus.project(), 1));
+        REQUIRE(run(bus, clip.pasteScene(bus.project(), 5)));
+        const auto& dst = bus.project().scenes[5];
+        CHECK(dst.tracks[4].volume == 77);
+        CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[1].chainSlot(0).sidechain ==
+            model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader});
+        CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[4].chainSlot(0).sidechain ==
+            model::SidechainSource {model::BusKind::Track, 6, model::SidechainTap::PostFader});
+        REQUIRE(bus.undo());
+        CHECK(bus.project() == *original);
+        REQUIRE(bus.redo());
+        CHECK(bus.project().scenes[5].tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(bus.project().scenes[5].tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+    }
+
+    SECTION("copySceneTo sanitizes the same keys in one undo step")
+    {
+        REQUIRE(run(bus, copySceneTo(bus.project(), 1, 6)));
+        const auto& dst = bus.project().scenes[6];
+        CHECK(dst.tracks[4].volume == 77);
+        CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[1].chainSlot(0).sidechain ==
+            model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader});
+        CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[4].chainSlot(0).sidechain ==
+            model::SidechainSource {model::BusKind::Track, 6, model::SidechainTap::PostFader});
+        REQUIRE(bus.undo());
+        CHECK(bus.project() == *original);
+        REQUIRE(bus.redo());
+        CHECK(bus.project().scenes[6] == dst);
+    }
+}
+
+TEST_CASE("scenes: pasteScene and copySceneTo clear rack-owned AFS with clean undo",
+    "[domain][scenes][afs]")
+{
+    auto p = model::newProject();
+    p->scenes[0].tracks[0].volume = 61;
+    p->scenes[0].name = "SRC";
+    p->settings.afs =
+        model::AfsSettings {true, model::AfsRouteMode::Pre, 0, -1, model::AfsTargetKind::Rack, 5, {}};
+    edit::CommandBus bus(std::move(p));
+    const auto original = std::make_unique<model::Project>(bus.project());
+    {
+        const auto& afsPre = bus.project().settings.afs;
+        REQUIRE(afsPre.enabled);
+        REQUIRE(afsPre.targetKind == model::AfsTargetKind::Rack);
+        REQUIRE(afsPre.targetRack == 5);
+    }
+
+    SECTION("Clipboard::pasteScene over Rack-owned AFS clears ownership")
+    {
+        Clipboard clip;
+        REQUIRE(clip.copyScene(bus.project(), 0));
+        REQUIRE(run(bus, clip.pasteScene(bus.project(), 5)));
+        CHECK(bus.project().scenes[5].name == "SRC");
+        CHECK(bus.project().scenes[5].tracks[0].volume == 61);
+        CHECK_FALSE(bus.project().settings.afs.enabled);
+        CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Off);
+        CHECK(bus.project().settings.afs.sendTrack == -1);
+        REQUIRE(bus.undo());
+        CHECK(bus.project() == *original);
+        REQUIRE(bus.redo());
+        CHECK_FALSE(bus.project().settings.afs.enabled);
+    }
+
+    SECTION("copySceneTo over Track-owned AFS clears ownership")
+    {
+        auto withTrackAfs = std::make_unique<model::Project>(*original);
+        withTrackAfs->settings.afs =
+            model::AfsSettings {true, model::AfsRouteMode::Post, 1, 3, model::AfsTargetKind::Track, 5, {}};
+        bus.replaceProject(std::move(withTrackAfs));
+        const auto trackOwned = std::make_unique<model::Project>(bus.project());
+        {
+            const auto& afsPre = bus.project().settings.afs;
+            REQUIRE(afsPre.enabled);
+            REQUIRE(afsPre.targetKind == model::AfsTargetKind::Track);
+            REQUIRE(afsPre.targetRack == 5);
+        }
+        REQUIRE(run(bus, copySceneTo(bus.project(), 0, 5)));
+        CHECK(bus.project().scenes[5].name == "SRC");
+        CHECK_FALSE(bus.project().settings.afs.enabled);
+        CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Off);
+        CHECK(bus.project().settings.afs.sendTrack == -1);
+        REQUIRE(bus.undo());
+        CHECK(bus.project() == *trackOwned);
+        REQUIRE(bus.redo());
+        CHECK_FALSE(bus.project().settings.afs.enabled);
+    }
 }

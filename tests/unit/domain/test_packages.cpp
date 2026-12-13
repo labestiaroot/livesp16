@@ -3,6 +3,7 @@
 // Samples/[Imported]/<name>/.
 #include "base/os/File.h"
 #include "base/os/Process.h"
+#include "domain/FxEdits.h"
 #include "domain/Packages.h"
 #include "model/Project.h"
 #include "services/interop/sp16/StockPackage.h"
@@ -123,4 +124,117 @@ TEST_CASE("packages: EXPORT SCENE then IMPORT SCENE brings the scene and its sam
     bus.undo();
     CHECK(bus.project().scenes[7].name != "Groove A");
     CHECK(bus.project().samples.empty());
+}
+
+TEST_CASE("packages: importScene preserves destination launchMode", "[domain][packages][launch]")
+{
+    auto dest = model::newProject();
+    dest->scenes[3].bus.launchMode = model::LaunchMode::Layered;
+    dest->scenes[3].bus.name = "DST";
+    auto imported = model::newProject();
+    imported->scenes[0].bus.launchMode = model::LaunchMode::Exclusive;
+    imported->scenes[0].bus.name = "SRC";
+    imported->scenes[0].name = "INCOMING";
+    edit::CommandBus bus(std::move(dest));
+    const auto original = std::make_unique<model::Project>(bus.project());
+
+    REQUIRE(domain::packages::importScene(bus, 3, *imported));
+    CHECK(bus.project().scenes[3].name == "INCOMING");
+    CHECK(bus.project().scenes[3].bus.name == "SRC");
+    CHECK(bus.project().scenes[3].bus.launchMode == model::LaunchMode::Layered);
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *original);
+    REQUIRE(bus.redo());
+    CHECK(bus.project().scenes[3].bus.launchMode == model::LaunchMode::Layered);
+
+    auto destExclusive = model::newProject();
+    destExclusive->scenes[4].bus.launchMode = model::LaunchMode::Exclusive;
+    auto importedLayered = model::newProject();
+    importedLayered->scenes[0].bus.launchMode = model::LaunchMode::Layered;
+    importedLayered->scenes[0].name = "OTHER";
+    edit::CommandBus bus2(std::move(destExclusive));
+    REQUIRE(domain::packages::importScene(bus2, 4, *importedLayered));
+    CHECK(bus2.project().scenes[4].name == "OTHER");
+    CHECK(bus2.project().scenes[4].bus.launchMode == model::LaunchMode::Exclusive);
+}
+
+TEST_CASE("packages: importScene enforces 64-track FX chain budget deterministically",
+    "[domain][packages][fx-budget]")
+{
+    auto dest = model::newProject();
+    for (int r = 0; r < 3; ++r)
+    {
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            dest->scenes[static_cast<std::size_t>(r)].tracks[static_cast<std::size_t>(t)].insertFx[0].type =
+                model::EffectType::Chorus;
+        }
+    }
+    for (int t = 0; t < 12; ++t)
+    {
+        dest->scenes[3].tracks[static_cast<std::size_t>(t)].insertFx[0].type = model::EffectType::Chorus;
+    }
+    REQUIRE(domain::activeTrackFxChainCount(*dest) == 60);
+
+    auto imported = model::newProject();
+    for (int t = 0; t < 8; ++t)
+    {
+        imported->scenes[0].tracks[static_cast<std::size_t>(t)].insertFx[0].type = model::EffectType::Chorus;
+    }
+    imported->scenes[0].name = "FULL";
+    edit::CommandBus bus(std::move(dest));
+    const auto original = std::make_unique<model::Project>(bus.project());
+
+    REQUIRE(domain::packages::importScene(bus, 7, *imported));
+    CHECK(domain::activeTrackFxChainCount(bus.project()) <= base::kMaxActiveTrackChains);
+    for (int t = 0; t < 4; ++t)
+    {
+        CHECK(bus.project().scenes[7].tracks[static_cast<std::size_t>(t)].insertFx[0].type ==
+            model::EffectType::Chorus);
+    }
+    for (int t = 4; t < 8; ++t)
+    {
+        CHECK(bus.project().scenes[7].tracks[static_cast<std::size_t>(t)].insertFx[0].type ==
+            model::EffectType::Off);
+    }
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *original);
+    REQUIRE(bus.redo());
+    CHECK(domain::activeTrackFxChainCount(bus.project()) <= base::kMaxActiveTrackChains);
+}
+
+TEST_CASE("packages: importScene sanitizes cyclic and dangling track sidechains",
+    "[domain][packages][sidechain]")
+{
+    auto dest = model::newProject();
+    auto imported = model::newProject();
+    auto& incoming = imported->scenes[0];
+    incoming.name = "CYCLE";
+    incoming.tracks[0].chainSlot(0).sidechain =
+        {model::BusKind::Track, 1, model::SidechainTap::PostFader};
+    incoming.tracks[1].chainSlot(0).sidechain =
+        {model::BusKind::Track, 0, model::SidechainTap::PostFader};
+    incoming.tracks[2].chainSlot(0).sidechain =
+        {model::BusKind::Track, 2, model::SidechainTap::PostFader};
+    incoming.tracks[3].chainSlot(0).sidechain =
+        {model::BusKind::Rack, 99, model::SidechainTap::PostFader};
+    incoming.tracks[4].chainSlot(0).sidechain =
+        {model::BusKind::Track, 6, model::SidechainTap::PostFader};
+    edit::CommandBus bus(std::move(dest));
+    const auto original = std::make_unique<model::Project>(bus.project());
+
+    REQUIRE(domain::packages::importScene(bus, 4, *imported));
+    const auto& dst = bus.project().scenes[4];
+    CHECK(dst.name == "CYCLE");
+    CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+    CHECK(dst.tracks[1].chainSlot(0).sidechain ==
+        model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader});
+    CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
+    CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource {});
+    CHECK(dst.tracks[4].chainSlot(0).sidechain ==
+        model::SidechainSource {model::BusKind::Track, 6, model::SidechainTap::PostFader});
+    REQUIRE(bus.undo());
+    CHECK(bus.project() == *original);
+    REQUIRE(bus.redo());
+    CHECK(bus.project().scenes[4].tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
 }
