@@ -117,3 +117,57 @@ TEST_CASE("stretch bank: grain staggering moves the work, not the output", "[str
         CHECK(oa.consumedAt != ob.consumedAt); // lane 5 pulls its grains' input earlier
     }
 }
+
+TEST_CASE("stretch bank: setExternalHold blocks new MasterTempo lane leases while active lanes keep playing",
+          "[stretch][bank][governor]")
+{
+    StretcherBank bank;
+    bank.select("wsola");
+    bank.prepare(44100.0, 64);
+    bank.beginBlock({});
+
+    // Lease an active lane before engaging external hold.
+    const int activeLane = bank.acquireLane();
+    REQUIRE(activeLane >= 0);
+    auto* stretcher = bank.lane(activeLane);
+    REQUIRE(stretcher != nullptr);
+    stretcher->setRatios(1.25, 1.0);
+    stretcher->reset();
+
+    const auto in = stretchtest::sine(120000, 440.0);
+    const auto preHold = stretchtest::run(*stretcher, in, in, 8192);
+    CHECK_FALSE(preHold.allocated);
+    CHECK(stretchtest::finite(preHold.l));
+    CHECK(stretchtest::rms(preHold.l, 4096, 8192) > 0.2);
+
+    // Engaging external hold blocks any NEW lane admission, even across subsequent beginBlock() calls.
+    bank.setExternalHold(true);
+    CHECK(bank.holdNew());
+    CHECK(bank.holding());
+    CHECK(bank.acquireLane() == -1);
+
+    bank.beginBlock({});
+    CHECK(bank.holdNew());
+    CHECK(bank.holding());
+    CHECK(bank.acquireLane() == -1);
+
+    // Existing leased lane remains leased and continues rendering without dropouts or glitches.
+    CHECK((bank.leasedLanesMask() & (std::uint32_t {1} << activeLane)) != 0u);
+    const auto duringHold = stretchtest::run(*stretcher, in, in, 8192);
+    CHECK_FALSE(duringHold.allocated);
+    CHECK(stretchtest::finite(duringHold.l));
+    CHECK(stretchtest::finite(duringHold.r));
+    CHECK(stretchtest::rms(duringHold.l, 2048, 8192) > 0.2);
+
+    // Clearing external hold restores new lane admission.
+    bank.setExternalHold(false);
+    CHECK_FALSE(bank.holdNew());
+    CHECK_FALSE(bank.holding());
+    const int nextLane = bank.acquireLane();
+    CHECK(nextLane >= 0);
+    CHECK(nextLane != activeLane);
+
+    bank.releaseLane(activeLane);
+    bank.releaseLane(nextLane);
+    CHECK(bank.leasedLanesMask() == 0u);
+}

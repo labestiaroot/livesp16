@@ -1325,3 +1325,150 @@ TEST_CASE("engine.clockout: multi-tick playing and free-running integer loop pre
     }
     CHECK(clk.ticksSent() == 30u);
 }
+
+TEST_CASE("engine.vol_zero_culling: settled vol==0 culls track cleanly and respects sidechain, send, and insert FX",
+          "[engine][culling][mixer]")
+{
+    auto e = makeEngine();
+    voicetest::TestBuffer dcSample(std::vector<float>(8192, 0.5f));
+    const auto loopParams = voicetest::playback(0, engine::voice::kWholeSample, true);
+
+    const auto mainPeak = [&]()
+    {
+        float p = 0.0f;
+        for (float v : e->buffers().mainBus.l)
+            p = std::max(p, std::fabs(v));
+        return p;
+    };
+
+    const auto triggerTrack = [&](int track)
+    {
+        engine::notes::NoteEvent ev {};
+        ev.rack = 0;
+        ev.track = static_cast<std::uint8_t>(track);
+        ev.velocity = 127;
+        ev.kind = engine::notes::NoteKind::On;
+        ev.source = engine::notes::NoteSource::Pad;
+        ev.frame = 0;
+        REQUIRE(e->router().push(ev));
+    };
+
+    // 1. Track 0: vol == 0 settled (no sidechain/AFS/send/insert FX) is culled cleanly and recovers on vol > 0.
+    dsp::retain(dcSample.get());
+    e->setSample(0, 0, dcSample.get());
+    e->setPlayback(0, 0, loopParams);
+    triggerTrack(0);
+    e->processBlock();
+    e->processBlock();
+    REQUIRE(e->voicePool().activeCount() == 1);
+    CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+    CHECK(mainPeak() > 0.2f);
+
+    auto sp0 = e->mixer().strip(0, 0);
+    sp0.volume = 0;
+    sp0.send = 0;
+    sp0.sendB = 0;
+    e->mixer().setStrip(0, 0, sp0, 0);
+    for (int b = 0; b < 16; ++b)
+        e->processBlock();
+    REQUIRE(e->mixer().trackVolumeSettledZeroNoSend(0, 0));
+    CHECK(e->voicePool().activeCount() == 0);
+    CHECK((e->buffers().activeTracksMask[0] & 1u) == 0u);
+    CHECK(e->mixer().trackPeak(0, 0) == 0.0f);
+
+    // Triggering while settled at vol == 0 leaves zero hung voices.
+    triggerTrack(0);
+    e->processBlock();
+    e->processBlock();
+    CHECK(e->voicePool().activeCount() == 0);
+
+    // Raising volume back > 0 allows new notes to sound cleanly.
+    sp0.volume = 100;
+    e->mixer().setStrip(0, 0, sp0, 0);
+    triggerTrack(0);
+    e->processBlock();
+    e->processBlock();
+    CHECK(e->voicePool().activeCount() == 1);
+    CHECK((e->buffers().activeTracksMask[0] & 1u) != 0u);
+    CHECK(mainPeak() > 0.2f);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    e->processBlock();
+    e->setSample(0, 0, nullptr);
+    REQUIRE(e->voicePool().activeCount() == 0);
+
+    // 2. Exception A: Track 1 at vol == 0 WITH subscribed sidechain ghost tap is NOT culled.
+    dsp::retain(dcSample.get());
+    e->setSample(0, 1, dcSample.get());
+    e->setPlayback(0, 1, loopParams);
+    e->setFxSidechain(0, engine::fxbank::insertSlot(2, 0),
+                      model::SidechainSource {model::BusKind::Track, 1, model::SidechainTap::PreFader});
+    auto sp1 = e->mixer().strip(0, 1);
+    sp1.volume = 0;
+    sp1.send = 0;
+    sp1.sendB = 0;
+    e->mixer().setStrip(0, 1, sp1, 0);
+    for (int b = 0; b < 16; ++b)
+        e->processBlock();
+    REQUIRE(e->mixer().trackVolumeSettledZeroNoSend(0, 1));
+    REQUIRE(e->sidechainGraph().hasSubscribedTrackTap(0, 1));
+    triggerTrack(1);
+    for (int b = 0; b < 4; ++b)
+        e->processBlock();
+    CHECK(e->voicePool().activeCount() == 1);
+    CHECK((e->buffers().activeTracksMask[0] & (1u << 1)) != 0u);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    e->processBlock();
+    e->setFxSidechain(0, engine::fxbank::insertSlot(2, 0), model::SidechainSource {});
+    e->setSample(0, 1, nullptr);
+
+    // 3. Exception B: Track 3 at vol == 0 WITH active pre-fader send is NOT culled.
+    dsp::retain(dcSample.get());
+    e->setSample(0, 3, dcSample.get());
+    e->setPlayback(0, 3, loopParams);
+    auto sp3 = e->mixer().strip(0, 3);
+    sp3.volume = 0;
+    sp3.send = 100;
+    sp3.sendB = 0;
+    e->mixer().setStrip(0, 3, sp3, 0);
+    for (int b = 0; b < 16; ++b)
+        e->processBlock();
+    CHECK_FALSE(e->mixer().trackVolumeSettledZeroNoSend(0, 3));
+    triggerTrack(3);
+    for (int b = 0; b < 4; ++b)
+        e->processBlock();
+    CHECK(e->voicePool().activeCount() == 1);
+    CHECK((e->buffers().activeTracksMask[0] & (1u << 3)) != 0u);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    e->processBlock();
+    e->setSample(0, 3, nullptr);
+
+    // 4. Exception C: Track 4 at vol == 0 WITH active insert FX is NOT culled.
+    const int delayType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "delay");
+    REQUIRE(delayType >= 0);
+    dsp::retain(dcSample.get());
+    e->setSample(0, 4, dcSample.get());
+    e->setPlayback(0, 4, loopParams);
+    e->setFxType(0, engine::fxbank::insertSlot(4, 0), delayType);
+    auto sp4 = e->mixer().strip(0, 4);
+    sp4.volume = 0;
+    sp4.send = 0;
+    sp4.sendB = 0;
+    e->mixer().setStrip(0, 4, sp4, 0);
+    for (int b = 0; b < 16; ++b)
+        e->processBlock();
+    REQUIRE(e->mixer().trackVolumeSettledZeroNoSend(0, 4));
+    REQUIRE_FALSE(e->fx().insertIdle(0, 4));
+    triggerTrack(4);
+    for (int b = 0; b < 4; ++b)
+        e->processBlock();
+    CHECK(e->voicePool().activeCount() == 1);
+    CHECK((e->buffers().activeTracksMask[0] & (1u << 4)) != 0u);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    e->processBlock();
+    e->setFxType(0, engine::fxbank::insertSlot(4, 0), -1);
+    e->setSample(0, 4, nullptr);
+}

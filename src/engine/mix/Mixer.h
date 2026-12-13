@@ -318,6 +318,24 @@ public:
         return (((busyRamps_[ri] | busySendBRamps_[ri]) >> track) & 1u) != 0u ||
                ((hardCut_[ri] >> track) & 1u) != 0u || ! mute_[ri][ti].settled();
     }
+    bool trackVolumeSettledZeroNoSend(int rack, int track) const noexcept
+    {
+        if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
+            return false;
+        if (trackRampsBusy(rack, track))
+            return false;
+        const auto ri = static_cast<std::size_t>(rack);
+        const auto ti = static_cast<std::size_t>(track);
+        const auto& r = ramps_[ri][ti];
+        const auto& fader = r[kernels::Fader];
+        if (! fader.idle() || fader.current() != 0.0f || fader.target() != 0.0f)
+            return false;
+        const auto& sendA = r[kernels::Send];
+        const auto& sendB = sendBRamps_[ri][ti];
+        if (sendA.current() != 0.0f || sendA.target() != 0.0f || sendB.current() != 0.0f || sendB.target() != 0.0f)
+            return false;
+        return true;
+    }
     // bit t = track t's block in BlockBuffers::track holds its post-fader, post-pan signal this block
     // (the assign feed of the output router; a silent or fully muted track is not set). Valid after processTracks.
     std::uint16_t stripOutputMask() const noexcept { return stripOut_; }

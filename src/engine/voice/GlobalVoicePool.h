@@ -80,6 +80,7 @@ public:
     void hardStop() noexcept;
     void stopPlayback(bool loopsOnly) noexcept;
     void releaseTrack(int scene, int track, int frame) noexcept;
+    void cullTrack(int rack, int track) noexcept;
     void releaseRack(int rack, int frame) noexcept;
     void fadeOutRack(int rack, int frame) noexcept;
     void noteOff(int rack, int track, std::int32_t noteId, int frame) noexcept;
@@ -98,6 +99,7 @@ public:
     const mod::AmpEnvelopeLanes<base::kGlobalVoices>& envelopes() const noexcept { return envelopes_; }
 
     int activeCount() const noexcept { return activeCount_; }
+    bool hasActiveStealTails() const noexcept { return activeStealTailsMask_ != 0; }
     std::uint16_t activeScenesMask() const noexcept { return activeScenesMask_; }
     std::uint16_t activeTracksMask(int scene) const noexcept
     {
@@ -119,6 +121,17 @@ private:
     static constexpr double kDefaultBpm = 120.0;
     static constexpr int kModSources = static_cast<int>(ModSource::Count);
     static constexpr int kEnvModFields = 4; // Velocity, Attack, Hold, Release
+    static constexpr int kMaxStealTails = 16;
+    static constexpr int kMaxStealTailFrames = 5 * kBlockFrames; // 320 frames (>= 63 + 2 ms @ 96 kHz)
+
+    struct StealTail
+    {
+        std::int8_t scene = -1;
+        std::int8_t track = -1;
+        int len = 0;
+        int pos = 0;
+        alignas(16) float buf[2][kMaxStealTailFrames] {};
+    };
 
     static bool validScene(int scene) noexcept { return scene >= 0 && scene < base::kScenes; }
     static bool validTrack(int track) noexcept { return track >= 0 && track < base::kTracks; }
@@ -135,6 +148,12 @@ private:
     void releaseStretchLane(int slot) noexcept;
     void applyTrackModsToSlot(int slot, int rack, int track) noexcept;
     void applyTrackEnvModToSlot(int slot, int rack, int track) noexcept;
+    void captureCrossTrackStealTail(int slot, int victimScene, int victimTrack, int stealFrame) noexcept;
+    int findStealTail(int scene, int track) const noexcept;
+    void clearStealTail(int tailIdx) noexcept;
+    void clearStealTailsForRack(int rack) noexcept;
+    void clearStealTailForTrack(int rack, int track) noexcept;
+    void clearAllStealTails() noexcept;
     int acquireSlot(int scene, int track, std::uint8_t cg, int stealFrame) noexcept;
     int selectStealVictim(int scene, int track, std::uint8_t cg) const noexcept;
     void freeSlot(int slot) noexcept;
@@ -163,7 +182,10 @@ private:
 
     bool deferredReap_ = false;
     std::array<std::uint8_t, base::kGlobalVoices> slotReapAction_ {};
+    std::array<std::uint8_t, kMaxStealTails> stealTailReap_ {};
     std::atomic<bool> hasPendingReap_ {false};
+    std::uint16_t activeStealTailsMask_ = 0;
+    std::array<StealTail, kMaxStealTails> stealTails_ {};
 
     mod::AmpEnvelopeLanes<base::kGlobalVoices> envelopes_ {};
     std::array<std::array<mod::AmpEnvParams, base::kTracks>, base::kScenes> envParams_ {};

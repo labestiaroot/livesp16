@@ -55,7 +55,8 @@ void WsolaStretcher::synthesise(std::int64_t anaStart, int anaHop) noexcept
     const Geometry& g = geometry();
     const int w = g.window, hs = g.hop, overlap = w - hs, delta = g.search;
     std::int64_t actual = anaStart;
-    if (anaHop > 0 && delta > 0)
+    // Fast-path at nominal 1.0x speed when the natural continuation already matches anaStart: skip the k::dot() sweep.
+    if (anaHop > 0 && delta > 0 && anaStart != prevActual_ + hs)
     {
         // The template: the natural continuation of the previous grain over the overlap.
         float* t = tmpl_.data();

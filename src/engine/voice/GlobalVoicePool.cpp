@@ -168,7 +168,9 @@ void GlobalVoicePool::prepare(double sampleRate, int maxBlock) // rt-ok: message
     lastTempoVersion_ = 0;
     lastStretchGen_ = 0;
     slotReapAction_.fill(0);
+    stealTailReap_.fill(0);
     hasPendingReap_.store(false, std::memory_order_relaxed);
+    clearAllStealTails();
     envelopes_.prepare(voiceRate);
     envelopes_.setTempo(bpm_);
     for (auto& row : envParams_)
@@ -202,6 +204,7 @@ bool GlobalVoicePool::setSampleRate(double sampleRate) noexcept
     }
     sampleRate_ = sampleRate;
     prepareDirty_ = true;
+    clearAllStealTails();
     envelopes_.prepare(sampleRate_);
     envelopes_.setTempo(bpm_);
     for (int i = 0; i < base::kGlobalVoices; ++i)
@@ -276,6 +279,15 @@ void GlobalVoicePool::reapFinished() noexcept
         {
             releaseStretchLane(i);
         }
+    }
+    for (int k = 0; k < kMaxStealTails; ++k)
+    {
+        const auto ki = static_cast<std::size_t>(k);
+        if (stealTailReap_[ki] == 0)
+            continue;
+        stealTailReap_[ki] = 0;
+        clearStealTail(k);
+        freed = true;
     }
     if (freed)
         rebuildActiveMasks();
@@ -453,6 +465,175 @@ void GlobalVoicePool::freeSlot(int slot) noexcept
     meta_[idx] = {};
 }
 
+int GlobalVoicePool::findStealTail(int scene, int track) const noexcept
+{
+    for (std::uint32_t m = activeStealTailsMask_; m != 0u; m &= m - 1u)
+    {
+        const int k = __builtin_ctz(m);
+        const auto& st = stealTails_[static_cast<std::size_t>(k)];
+        if (st.scene == scene && st.track == track && st.pos < st.len)
+            return k;
+    }
+    return -1;
+}
+
+void GlobalVoicePool::clearStealTail(int tailIdx) noexcept
+{
+    if (tailIdx < 0 || tailIdx >= kMaxStealTails)
+        return;
+    auto& st = stealTails_[static_cast<std::size_t>(tailIdx)];
+    st.scene = -1;
+    st.track = -1;
+    st.len = 0;
+    st.pos = 0;
+    stealTailReap_[static_cast<std::size_t>(tailIdx)] = 0;
+    activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ & ~(1u << tailIdx));
+}
+
+void GlobalVoicePool::clearStealTailsForRack(int rack) noexcept
+{
+    for (std::uint32_t m = activeStealTailsMask_; m != 0u; m &= m - 1u)
+    {
+        const int k = __builtin_ctz(m);
+        if (stealTails_[static_cast<std::size_t>(k)].scene == rack)
+            clearStealTail(k);
+    }
+}
+
+void GlobalVoicePool::clearStealTailForTrack(int rack, int track) noexcept
+{
+    const int k = findStealTail(rack, track);
+    if (k >= 0)
+        clearStealTail(k);
+}
+
+void GlobalVoicePool::clearAllStealTails() noexcept
+{
+    for (int k = 0; k < kMaxStealTails; ++k)
+    {
+        auto& st = stealTails_[static_cast<std::size_t>(k)];
+        st.scene = -1;
+        st.track = -1;
+        st.len = 0;
+        st.pos = 0;
+    }
+    stealTailReap_.fill(0);
+    activeStealTailsMask_ = 0;
+}
+
+void GlobalVoicePool::captureCrossTrackStealTail(int slot, int victimScene, int victimTrack, int stealFrame) noexcept
+{
+    if (! validSlot(slot) || ! validScene(victimScene) || ! validTrack(victimTrack))
+        return;
+    const auto idx = static_cast<std::size_t>(slot);
+    auto& v = voices_[idx];
+    if (! v.active())
+        return;
+
+    const int f = clampFrame(stealFrame);
+    const int fade = std::max(1, v.fadeFrames());
+    const int totalFrames = std::min(kMaxStealTailFrames, f + fade);
+    if (totalFrames <= 0)
+        return;
+
+    // Locate an existing StealTail for (victimScene, victimTrack), a free entry, or the shortest remaining entry.
+    int tailIdx = findStealTail(victimScene, victimTrack);
+    bool reusingSame = (tailIdx >= 0);
+    if (! reusingSame)
+    {
+        const std::uint16_t allMask = static_cast<std::uint16_t>((1u << kMaxStealTails) - 1u);
+        const std::uint16_t freeMask = static_cast<std::uint16_t>((~activeStealTailsMask_) & allMask);
+        if (freeMask != 0u)
+        {
+            tailIdx = std::countr_zero(freeMask);
+        }
+        else
+        {
+            int bestIdx = 0;
+            int bestRem = kMaxStealTailFrames + 1;
+            for (int k = 0; k < kMaxStealTails; ++k)
+            {
+                const auto& cand = stealTails_[static_cast<std::size_t>(k)];
+                const int rem = cand.len - cand.pos;
+                if (rem < bestRem)
+                {
+                    bestRem = rem;
+                    bestIdx = k;
+                }
+            }
+            tailIdx = bestIdx;
+        }
+    }
+
+    auto& st = stealTails_[static_cast<std::size_t>(tailIdx)];
+    stealTailReap_[static_cast<std::size_t>(tailIdx)] = 0;
+    if (reusingSame)
+    {
+        const int rem = st.len - st.pos;
+        if (rem > 0 && st.pos > 0)
+        {
+            std::memmove(st.buf[0], st.buf[0] + st.pos, static_cast<std::size_t>(rem) * sizeof(float));
+            std::memmove(st.buf[1], st.buf[1] + st.pos, static_cast<std::size_t>(rem) * sizeof(float));
+        }
+        st.pos = 0;
+        st.len = rem > 0 ? rem : 0;
+        if (totalFrames > st.len)
+        {
+            std::memset(st.buf[0] + st.len, 0, static_cast<std::size_t>(totalFrames - st.len) * sizeof(float));
+            std::memset(st.buf[1] + st.len, 0, static_cast<std::size_t>(totalFrames - st.len) * sizeof(float));
+        }
+    }
+    else
+    {
+        st.scene = static_cast<std::int8_t>(victimScene);
+        st.track = static_cast<std::int8_t>(victimTrack);
+        st.pos = 0;
+        st.len = 0;
+        std::memset(st.buf[0], 0, static_cast<std::size_t>(totalFrames) * sizeof(float));
+        std::memset(st.buf[1], 0, static_cast<std::size_t>(totalFrames) * sizeof(float));
+    }
+
+    // Queue a 2 ms click-free linear fade-out on the victim and pre-render strictly into its own (scene, track) tail.
+    v.stop(f, TrackVoice::kFadeMs);
+    alignas(16) float tmpL[kBlockFrames];
+    alignas(16) float tmpR[kBlockFrames];
+    alignas(16) float tailL[kBlockFrames];
+    alignas(16) float tailR[kBlockFrames];
+    int rendered = 0;
+    while (rendered < totalFrames && v.active())
+    {
+        const bool hasTail = v.hasTailOrEvents();
+        if (hasTail)
+        {
+            std::memset(tailL, 0, sizeof(tailL));
+            std::memset(tailR, 0, sizeof(tailR));
+        }
+        v.render(tmpL, tmpR, tailL, tailR);
+        if (slotUsesEnv_[idx] && ! v.deferred())
+            envelopes_.process(slot, tmpL, tmpR);
+        if (hasTail)
+        {
+            dsp::add(tmpL, tailL, kBlockFrames);
+            dsp::add(tmpR, tailR, kBlockFrames);
+        }
+        sanitizeChannel(tmpL);
+        sanitizeChannel(tmpR);
+        const int n = std::min(kBlockFrames, totalFrames - rendered);
+        for (int j = 0; j < n; ++j)
+        {
+            st.buf[0][rendered + j] += tmpL[j];
+            st.buf[1][rendered + j] += tmpR[j];
+        }
+        rendered += n;
+    }
+
+    st.len = std::max(st.len, rendered);
+    if (st.len > 0)
+        activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ | (1u << tailIdx));
+    else
+        clearStealTail(tailIdx);
+}
+
 int GlobalVoicePool::allocateSlot(int scene, int track, int chokeGroup, float peakEnv, bool inReleaseTail) noexcept
 {
     if (! validScene(scene) || ! validTrack(track) || ! std::isfinite(sampleRate_) || sampleRate_ <= 0.0 ||
@@ -463,12 +644,17 @@ int GlobalVoicePool::allocateSlot(int scene, int track, int chokeGroup, float pe
     const auto idx = static_cast<std::size_t>(slot);
     const bool crossTrackSteal = meta_[idx].occupied && (meta_[idx].scene != scene || meta_[idx].track != track);
     slotReapAction_[idx] = 0;
-    releaseStretchLane(slot);
     if (crossTrackSteal)
     {
+        captureCrossTrackStealTail(slot, meta_[idx].scene, meta_[idx].track, 0);
         const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
+        releaseStretchLane(slot);
         voices_[idx].prepare(rate, maxBlock_);
         voices_[idx].setSample(nullptr);
+    }
+    else
+    {
+        releaseStretchLane(slot);
     }
     if (slotUsesEnv_[idx])
     {
@@ -503,17 +689,18 @@ int GlobalVoicePool::trigger(int scene, int track, int chokeGroup, const SampleB
     const auto idx = static_cast<std::size_t>(slot);
     const bool crossTrackSteal = meta_[idx].occupied && (meta_[idx].scene != scene || meta_[idx].track != track);
     slotReapAction_[idx] = 0;
-    if (slotUsesEnv_[idx])
-    {
-        envelopes_.reset(slot);
-        slotUsesEnv_[idx] = false;
-    }
     if (crossTrackSteal)
     {
+        captureCrossTrackStealTail(slot, meta_[idx].scene, meta_[idx].track, f);
         const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
         releaseStretchLane(slot);
         voices_[idx].prepare(rate, maxBlock_);
         voices_[idx].setSample(nullptr);
+    }
+    if (slotUsesEnv_[idx])
+    {
+        envelopes_.reset(slot);
+        slotUsesEnv_[idx] = false;
     }
     ensureStretchLane(slot, params.stretch);
     applyTrackModsToSlot(slot, scene, track);
@@ -620,15 +807,16 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
     }
     else
     {
+        if (crossTrackSteal)
+        {
+            captureCrossTrackStealTail(slot, meta_[idx].scene, meta_[idx].track, frame);
+            const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
+            releaseStretchLane(slot);
+            voices_[idx].prepare(rate, maxBlock_);
+            voices_[idx].setSample(nullptr);
+        }
         envelopes_.reset(slot);
         tailGain = 0.0f;
-    }
-    if (crossTrackSteal)
-    {
-        const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
-        releaseStretchLane(slot);
-        voices_[idx].prepare(rate, maxBlock_);
-        voices_[idx].setSample(nullptr);
     }
 
     envelopes_.setParams(slot, env, bpm_);
@@ -699,7 +887,9 @@ void GlobalVoicePool::hardStop() noexcept
 {
     const double rate = (std::isfinite(sampleRate_) && sampleRate_ > 0.0) ? sampleRate_ : base::kEngineRate;
     slotReapAction_.fill(0);
+    stealTailReap_.fill(0);
     hasPendingReap_.store(false, std::memory_order_relaxed);
+    clearAllStealTails();
     for (std::uint64_t om = occupiedMask_; om != 0; om &= om - 1)
     {
         const int i = __builtin_ctzll(om);
@@ -771,6 +961,27 @@ void GlobalVoicePool::releaseTrack(int scene, int track, int frame) noexcept
         rebuildActiveMasks();
 }
 
+void GlobalVoicePool::cullTrack(int rack, int track) noexcept
+{
+    if (! validScene(rack) || ! validTrack(track))
+        return;
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    bool changed = false;
+    for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
+    {
+        freeSlot(__builtin_ctzll(sm));
+        changed = true;
+    }
+    if (findStealTail(rack, track) >= 0)
+    {
+        clearStealTailForTrack(rack, track);
+        changed = true;
+    }
+    if (changed)
+        rebuildActiveMasks();
+}
+
 void GlobalVoicePool::releaseRack(int rack, int frame) noexcept
 {
     if (! validScene(rack))
@@ -789,6 +1000,10 @@ void GlobalVoicePool::releaseRack(int rack, int frame) noexcept
             changed = true;
         }
     }
+    const std::uint16_t prevTails = activeStealTailsMask_;
+    clearStealTailsForRack(rack);
+    if (activeStealTailsMask_ != prevTails)
+        changed = true;
     if (changed)
         rebuildActiveMasks();
 }
@@ -1094,6 +1309,17 @@ void GlobalVoicePool::rebuildActiveMasks() noexcept
             }
         }
     }
+    for (std::uint32_t m = activeStealTailsMask_; m != 0u; m &= m - 1u)
+    {
+        const int k = __builtin_ctz(m);
+        const auto& st = stealTails_[static_cast<std::size_t>(k)];
+        if (st.pos < st.len && validScene(st.scene) && validTrack(st.track))
+        {
+            const auto si = static_cast<std::size_t>(st.scene);
+            scenes = static_cast<std::uint16_t>(scenes | (1u << st.scene));
+            activeTracksMask_[si] = static_cast<std::uint16_t>(activeTracksMask_[si] | (1u << st.track));
+        }
+    }
     activeCount_ = count;
     activeScenesMask_ = scenes;
     occupiedMask_ = occ;
@@ -1106,10 +1332,64 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
         return false;
 
     std::uint64_t sm = trackSlotMask_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)];
-    if (sm == 0)
+    const int tailIdx = activeStealTailsMask_ != 0u ? findStealTail(scene, track) : -1;
+    if (sm == 0 && tailIdx < 0)
         return false;
 
     bool occupancyChanged = false;
+    auto mixStealTail = [&](bool overwrite) noexcept
+    {
+        if (tailIdx < 0)
+            return;
+        auto& st = stealTails_[static_cast<std::size_t>(tailIdx)];
+        const int rem = st.len - st.pos;
+        const int n = rem < kBlockFrames ? (rem > 0 ? rem : 0) : kBlockFrames;
+        if (overwrite)
+        {
+            if (n > 0)
+            {
+                std::memcpy(dstL, st.buf[0] + st.pos, static_cast<std::size_t>(n) * sizeof(float));
+                std::memcpy(dstR, st.buf[1] + st.pos, static_cast<std::size_t>(n) * sizeof(float));
+            }
+            if (n < kBlockFrames)
+            {
+                std::memset(dstL + n, 0, static_cast<std::size_t>(kBlockFrames - n) * sizeof(float));
+                std::memset(dstR + n, 0, static_cast<std::size_t>(kBlockFrames - n) * sizeof(float));
+            }
+        }
+        else if (n > 0)
+        {
+            for (int j = 0; j < n; ++j)
+            {
+                dstL[j] += st.buf[0][st.pos + j];
+                dstR[j] += st.buf[1][st.pos + j];
+            }
+        }
+        st.pos += n;
+        if (st.pos >= st.len)
+        {
+            if (deferredReap_)
+            {
+                stealTailReap_[static_cast<std::size_t>(tailIdx)] = 1;
+                hasPendingReap_.store(true, std::memory_order_release);
+            }
+            else
+            {
+                clearStealTail(tailIdx);
+                occupancyChanged = true;
+            }
+        }
+    };
+
+    if (sm == 0)
+    {
+        mixStealTail(true);
+        sanitizeChannel(dstL);
+        sanitizeChannel(dstR);
+        if (occupancyChanged)
+            rebuildActiveMasks();
+        return true;
+    }
     auto finalizeSlot = [&](int i, std::size_t idx, TrackVoice& v, VoiceSlotMeta& m, float* tailL, float* tailR,
                             bool hasTail) noexcept
     {
@@ -1198,6 +1478,8 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
         const float heldPeak = std::max(audioPeak, m.peakEnv * 0.992f);
         m.peakEnv = slotUsesEnv_[idx] ? std::max(heldPeak, envelopes_.currentGain(i) * 0.25f) : heldPeak;
         finalizeSlot(i, idx, v, m, tailL, tailR, hasTail);
+        if (tailIdx >= 0) [[unlikely]]
+            mixStealTail(false);
         if (occupancyChanged)
             rebuildActiveMasks();
         return true;
@@ -1244,6 +1526,8 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
         first = false;
         finalizeSlot(i, idx, v, m, tailL, tailR, hasTail);
     }
+    if (tailIdx >= 0) [[unlikely]]
+        mixStealTail(false);
     if (occupancyChanged)
         rebuildActiveMasks();
     return true;

@@ -181,3 +181,68 @@ TEST_CASE("test_stretcher_contract: ratio changes every block stay finite and in
         CHECK(std::fabs(static_cast<double>(o.consumed) - expected) <= 8192.0);
     });
 }
+
+TEST_CASE("test_stretcher_contract: wsola 1.0x fast-path is continuous and transitions cleanly",
+          "[contracts][stretch][wsola]")
+{
+    const auto factory = dsp::stretch::findBackend("wsola");
+    REQUIRE(factory != nullptr);
+    auto s = factory();
+    REQUIRE(s != nullptr);
+    s->prepare(kRate, 64, 2);
+
+    const auto maxStep = [](const std::vector<float>& x, std::size_t a, std::size_t b)
+    {
+        float m = 0.0f;
+        for (std::size_t i = a + 1; i < b; ++i)
+            m = std::max(m, std::fabs(x[i] - x[i - 1]));
+        return m;
+    };
+
+    const auto in = sine(300000, 440.0);
+    const double refRms = 0.5 / std::sqrt(2.0);
+
+    // 1. Steady 1.0x fast-path: finite, pitch-accurate, level-accurate, zero discontinuities.
+    s->setRatios(1.0, 1.0);
+    s->reset();
+    const auto steady = run(*s, in, in, 44100);
+    CHECK_FALSE(steady.allocated);
+    CHECK(finite(steady.l));
+    CHECK(finite(steady.r));
+    CHECK(std::fabs(frequency(steady.l, 11025, 44100) - 440.0) <= 1.0);
+    CHECK(std::fabs(frequency(steady.r, 11025, 44100) - 440.0) <= 1.0);
+    CHECK(std::fabs(20.0 * std::log10(rms(steady.l, 11025, 44100) / refRms)) <= 1.0);
+    // Max derivative of 0.5 * sin(2*pi*440*t) at 44.1 kHz is ~0.03134 per sample.
+    CHECK(maxStep(steady.l, 4096, steady.l.size()) <= 0.06f);
+    CHECK(maxStep(steady.r, 4096, steady.r.size()) <= 0.06f);
+
+    // 2. Dynamic transitions: 1.0x -> 1.35x -> 1.0x -> 0.75x -> 1.0x.
+    s->setRatios(1.0, 1.0);
+    s->reset();
+    constexpr int kBlocks = 1150;
+    const auto trans = run(*s, in, in, kBlocks * 64, 64, [](int b, dsp::stretch::TimeStretcher& st)
+    {
+        if (b < 200)
+            st.setRatios(1.0, 1.0);
+        else if (b < 450)
+            st.setRatios(1.35, 1.0);
+        else if (b < 700)
+            st.setRatios(1.0, 1.0);
+        else if (b < 900)
+            st.setRatios(0.75, 1.0);
+        else
+            st.setRatios(1.0, 1.0);
+    });
+    CHECK_FALSE(trans.allocated);
+    CHECK(finite(trans.l));
+    CHECK(finite(trans.r));
+    CHECK(maxStep(trans.l, 4096, trans.l.size()) <= 0.15f);
+    CHECK(maxStep(trans.r, 4096, trans.r.size()) <= 0.15f);
+    // Steady return to 1.0x after both transitions preserves pitch, level, and smoothness.
+    CHECK(std::fabs(frequency(trans.l, 550 * 64, 700 * 64) - 440.0) <= 1.5);
+    CHECK(std::fabs(20.0 * std::log10(rms(trans.l, 550 * 64, 700 * 64) / refRms)) <= 1.0);
+    CHECK(maxStep(trans.l, 550 * 64, 700 * 64) <= 0.06f);
+    CHECK(std::fabs(frequency(trans.l, 1000 * 64, 1150 * 64) - 440.0) <= 1.5);
+    CHECK(std::fabs(20.0 * std::log10(rms(trans.l, 1000 * 64, 1150 * 64) / refRms)) <= 1.0);
+    CHECK(maxStep(trans.l, 1000 * 64, 1150 * 64) <= 0.06f);
+}

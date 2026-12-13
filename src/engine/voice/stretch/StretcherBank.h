@@ -76,7 +76,12 @@ public:
     bool tryPrime() noexcept { return primes_ > 0 ? (--primes_, true) : false; }
     int grantPrimes(int wanted) noexcept; // ≤ wanted starts from this block's budget
     void countPlayer() noexcept { players_.fetch_add(1, std::memory_order_relaxed); } // any render thread
-    bool holdNew() const noexcept { return decision_.holdNew; }
+    bool holdNew() const noexcept { return decision_.holdNew || externalHold_; }
+    void setExternalHold(bool hold) noexcept
+    {
+        externalHold_ = hold;
+        holdFlag_.store(holdNew(), std::memory_order_relaxed);
+    }
     const GovernorDecision& decision() const noexcept { return decision_; }
     // Lane `lane`'s input scratch of channel c: scratchFrames() floats (one per lane, safe across render threads).
     float* scratch(int lane, int c) noexcept;
@@ -114,6 +119,7 @@ private:
     std::uint32_t generation_ = 0;
 
     GovernorDecision decision_ {};
+    bool externalHold_ = false;
     std::atomic<int> players_ {0};
     int primes_ = kMaxPrimesPerBlock;
     std::uint32_t laneLeaseMask_ = 0;
