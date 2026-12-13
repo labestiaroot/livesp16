@@ -266,9 +266,12 @@ void AnalogFilterSlot::setDrive(int index1023) noexcept
     driveLeft_ = 100;
 }
 
+static_assert(AnalogFilterSlot::primeBlocksForLatency(804) == base::kTracks,
+              "Minimal-Delay contract: 804-frame Prophet-6 lag primes for kTracks blocks");
+
 void AnalogFilterSlot::ping() noexcept
 {
-    if (looping() && phase_ == Dip::None && xf_ == Xfade::None)
+    if (looping() && phase_ == Dip::None && ! dipBlock_ && xf_ == Xfade::None && ! xfBlock_)
         loop_.startPing();
     else
         loop_.failPing();
@@ -394,7 +397,7 @@ void AnalogFilterSlot::steer(bool on) noexcept
             // the return is at full level when CrossfadeIn starts (804 → 16 blocks; the lag alone, 13 blocks, would
             // crossfade into a return still ramping in: a ~20 % dip).
             xf_ = Xfade::Prime;
-            primeLeft_ = (loopLatencyFrames_ + kBlockFrames + ExternalLoop::kSendFade + kBlockFrames - 1) / kBlockFrames;
+            primeLeft_ = primeBlocksForLatency(loopLatencyFrames_);
         }
     }
     else if (xf_ != Xfade::Out)

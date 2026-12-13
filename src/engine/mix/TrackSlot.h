@@ -48,9 +48,15 @@ class AnalogFilterSlot;
 
 namespace engine::mix
 {
+// Conservative cost floors for ForkJoin dispatch (ADR-TWL-03 / PR-E1D-1):
+// Skip worker wakeup when total or helper work is too small to amortize futex/barrier overhead.
+inline constexpr std::uint32_t kMinForkCost = 6u;
+inline constexpr std::uint32_t kMinHelperCost = 3u;
+
 // Greedy cost-based track partition for ForkJoin: assigns active tracks (cost > 0) in descending cost order
 // (ascending track index on ties) to whichever of the audio thread or helper has less accumulated load. Returns 0
-// when at most one track has cost > 0 so the helper stays asleep for idle or solo-track playback.
+// when at most one track has cost > 0 or when load falls below kMinHelperCost / kMinForkCost so the helper stays
+// asleep for idle, solo, or trivial workloads.
 [[nodiscard]] constexpr std::uint32_t computeHelperPartition(std::span<const std::uint16_t> trackCosts) noexcept
 {
     constexpr std::size_t kMaxMaskTracks = 32u;
@@ -99,6 +105,8 @@ namespace engine::mix
             coreLoad += cost;
         }
     }
+    if (helperLoad < kMinHelperCost || (coreLoad + helperLoad) < kMinForkCost)
+        return 0u;
     return helperMask;
 }
 
@@ -196,6 +204,19 @@ struct FlatTrackPartition
             out.coreLoad += item.cost;
             out.coreRacksMask = static_cast<std::uint16_t>(out.coreRacksMask | rackBit);
         }
+    }
+    if (out.helperLoad < kMinHelperCost || (out.coreLoad + out.helperLoad) < kMinForkCost)
+    {
+        FlatTrackPartition inlineOut {};
+        for (std::size_t i = 0; i < activeCount; ++i)
+        {
+            const FlatTrackWorkItem item = active[i];
+            inlineOut.coreItems[inlineOut.coreCount++] = item;
+            inlineOut.coreLoad += item.cost;
+            inlineOut.coreRacksMask =
+                static_cast<std::uint16_t>(inlineOut.coreRacksMask | static_cast<std::uint16_t>(1u << item.rack));
+        }
+        return inlineOut;
     }
     out.splitRacksMask = static_cast<std::uint16_t>(out.coreRacksMask & out.helperRacksMask);
     return out;

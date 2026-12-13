@@ -123,6 +123,8 @@ public:
         if (sidechainGraph_ != nullptr)
             sidechainGraph_->setFocusedRack(focusedRack_);
     }
+    void flushSidechainGraph() noexcept;
+    bool sidechainDirty() const noexcept { return sidechainDirty_; }
 
     // ---- D7 instances & DevicePool (OnDemand; fx/FxProcessor.h, fx/DevicePool.h) ----
     ::fx::Instances instances() const noexcept { return instances_; }
@@ -285,6 +287,7 @@ private:
     ::fx::Instances instances_ = ::fx::Instances::AllTypes;
     ::fx::DevicePool devicePool_;
     SidechainGraph* sidechainGraph_ = nullptr;
+    bool sidechainDirty_ = false;
 
     std::array<std::uint64_t, kSparseMaskWords> sparseActiveSlotsMask_{};
     std::array<std::uint64_t, kSparseMaskWords> sparseOccupiedMask_{};

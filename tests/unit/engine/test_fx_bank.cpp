@@ -709,6 +709,9 @@ TEST_CASE("fx.bank: end-to-end SidechainGraph routes Track A key to duck Track B
     bank.setKnob(dstSlot, scType, 4, 0.0f);  // 0 dB makeup
     bank.setKnob(dstSlot, scType, 5, 1.0f);  // 100% wet
     bank.setSidechain(dstSlot, {model::BusKind::Track, 0, model::SidechainTap::PostFader});
+    // PR-E1D-1 dirty coalescing: setSidechain() only marks sidechainDirty_;
+    // the graph compiles on flush/beginBlock, so flush before observing edges.
+    bank.flushSidechainGraph();
     REQUIRE(graph.hasActiveEdges());
     REQUIRE(graph.hasSubscribedTrackTap(0));
     REQUIRE_FALSE(graph.usesPrevBlock(dstSlot)); // Track 0 -> Track 1 is forward intra-tier (block N)

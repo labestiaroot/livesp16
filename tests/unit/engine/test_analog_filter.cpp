@@ -663,3 +663,330 @@ TEST_CASE("afs.multirack: Master/Rack/Track targets, keepAliveRacksMask, single-
     CHECK(e->analogFilter().keepAliveRacksMask() == 0u);
     CHECK(oL[kBlockFrames - 1] == Catch::Approx(0.125f).margin(1e-4f));
 }
+
+TEST_CASE("afs.minimal_delay.prime_blocks_and_wet_ramp: 804 frames prime for 16 blocks then 256-sample wet 0->1",
+          "[engine][afs][minimal-delay]")
+{
+    STATIC_REQUIRE(engine::afs::AnalogFilterSlot::primeBlocksForLatency(804) == 16);
+    CHECK(engine::afs::AnalogFilterSlot::primeBlocksForLatency(0) == 3);
+    CHECK(engine::afs::AnalogFilterSlot::primeBlocksForLatency(64) == 4);
+
+    engine::afs::AnalogFilterSlot slot;
+    slot.prepare(44100.0);
+    slot.setLoopLatencyFrames(804);
+    alignas(16) std::array<float, engine::kBlockFrames> ret {};
+    ret.fill(0.1f);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+    }
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.setConfig({.active = true, .track = -1});
+    }
+    CHECK(slot.priming());
+    CHECK(slot.crossfading());
+    CHECK_FALSE(slot.active());
+    CHECK(slot.wetGain() == 0.0f);
+
+    for (int b = 0; b < 16; ++b)
+    {
+        float wet = -1.0f;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            slot.beginBlock(true, ret.data(), ret.data());
+            wet = slot.wetGain();
+            slot.endBlock();
+        }
+        CHECK(wet == 0.0f);
+    }
+    const float expected[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    for (int b = 0; b < 4; ++b)
+    {
+        float wet = -1.0f;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            slot.beginBlock(true, ret.data(), ret.data());
+            wet = slot.wetGain();
+            slot.endBlock();
+        }
+        CHECK(wet == Catch::Approx(expected[static_cast<std::size_t>(b)]).margin(1e-6f));
+    }
+    // CrossfadeIn reaches full wet at the end of the 4th In block; completion is
+    // latched at the next block boundary (cur_ = target_, xf_ = None).
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+    }
+    CHECK_FALSE(slot.priming());
+    CHECK_FALSE(slot.crossfading());
+    CHECK(slot.active());
+    CHECK(slot.looping());
+}
+
+TEST_CASE("afs.minimal_delay.vol_zero_culled_keepalive: fader 0 with AFS track target still renders return",
+          "[engine][afs][minimal-delay]")
+{
+    // With an AFS track target, fader 0 must not cull the return tail.
+    auto e = makeEngine({.active = true, .track = 2, .postFx = true});
+    {
+        engine::mix::StripParams p {};
+        p.volume = 0;
+        p.pan = 0;
+        p.send = 0;
+        e->mixer().setStrip(0, 2, p, 0);
+    }
+    const auto r = run(*e, 20000, 256, true);
+    // Track fader 0 scales the track's post-AFS contribution to main to 0
+    // (Mixer::stripTrackCell applies the fader after runTrackFxAndAfs), but
+    // Engine::volZeroCulled must NOT cull the AFS track route: the slot still
+    // renders (keep-alive) instead of being skipped.
+    for (std::int64_t f = 8192; f < 20000; ++f)
+        REQUIRE(r.main[static_cast<std::size_t>(f)] == 0.0f);
+    CHECK((e->buffers().activeTracks & (1u << 2)) != 0u);
+    CHECK(e->analogFilter().keepAliveMask(0) == (1u << 2));
+    CHECK(e->analogFilter().keepAliveRacksMask() == (1u << 0));
+
+    // Without AFS, the same fader-0 silent track stays culled.
+    // Route LINE IN via track 0 so MAIN carries the bit-transparent master;
+    // track 2 itself stays silent (no sample) with fader 0 and must stay culled.
+    auto d = makeEngine({.active = false, .track = -1});
+    thru(*d, 0);
+    {
+        engine::mix::StripParams p {};
+        p.volume = 0;
+        p.pan = 0;
+        p.send = 0;
+        d->mixer().setStrip(0, 2, p, 0);
+    }
+    const auto rd = run(*d, 8192, 256, true);
+    for (std::int64_t f = 4096; f < 8192; ++f)
+        REQUIRE(rd.main[static_cast<std::size_t>(f)] == inputAt(f - kBlockFrames));
+    CHECK((d->buffers().activeTracks & (1u << 2)) == 0u);
+    CHECK(d->analogFilter().keepAliveMask(0) == 0u);
+}
+
+TEST_CASE("afs.minimal_delay.zero_forced_track_pdc: dry tracks stay sample-accurate relative to the AFS track",
+          "[engine][afs][minimal-delay]")
+{
+    engine::afs::AnalogFilterSlot slot;
+    slot.prepare(44100.0);
+    slot.setLoopLatencyFrames(804);
+    alignas(16) std::array<float, engine::kBlockFrames> ret {};
+    ret.fill(0.3f);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+        slot.setConfig({.active = true, .track = 2, .postFx = true});
+    }
+    // Settle Prime (16) + In (4) to steady ACTIVE looping.
+    for (int b = 0; b < 20; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+    }
+    REQUIRE(slot.active());
+    REQUIRE(slot.looping());
+    REQUIRE_FALSE(slot.crossfading());
+    REQUIRE_FALSE(slot.dipping());
+
+    // Dry non-target track passes through bit-identically: no PDC delay line inserted.
+    alignas(16) std::array<float, engine::kBlockFrames> dryL {}, dryR {};
+    for (int i = 0; i < engine::kBlockFrames; ++i)
+    {
+        dryL[static_cast<std::size_t>(i)] = 0.01f * static_cast<float>(i + 1);
+        dryR[static_cast<std::size_t>(i)] = -0.01f * static_cast<float>(i + 1);
+    }
+    alignas(16) std::array<float, engine::kBlockFrames> outL = dryL, outR = dryR;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.processAt(engine::afs::Route::TrackPostFx, 0, 5, outL.data(), outR.data());
+    }
+    for (int i = 0; i < engine::kBlockFrames; ++i)
+    {
+        CHECK(outL[static_cast<std::size_t>(i)] == dryL[static_cast<std::size_t>(i)]);
+        CHECK(outR[static_cast<std::size_t>(i)] == dryR[static_cast<std::size_t>(i)]);
+    }
+
+    // Target track return replaces the path in place with the current return block.
+    alignas(16) std::array<float, engine::kBlockFrames> tgtL {}, tgtR {};
+    tgtL.fill(0.0f);
+    tgtR.fill(0.0f);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.processAt(engine::afs::Route::TrackPostFx, 0, 2, tgtL.data(), tgtR.data());
+        slot.endBlock();
+    }
+    for (int i = 0; i < engine::kBlockFrames; ++i)
+    {
+        CHECK(tgtL[static_cast<std::size_t>(i)] == 0.3f);
+        CHECK(tgtR[static_cast<std::size_t>(i)] == 0.3f);
+    }
+}
+
+TEST_CASE("afs.minimal_delay.ping_fails_during_prime_in_out_dip", "[engine][afs][minimal-delay]")
+{
+    engine::afs::AnalogFilterSlot slot;
+    slot.prepare(44100.0);
+    slot.setLoopLatencyFrames(804);
+    alignas(16) std::array<float, engine::kBlockFrames> ret {};
+    ret.fill(0.1f);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+        slot.setConfig({.active = true, .track = -1});
+    }
+    REQUIRE(slot.priming());
+
+    // Prime: ping fails cleanly.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.ping();
+    }
+    CHECK(slot.measuredLatency() == -1);
+    CHECK(slot.loop().pingCount() == 1u);
+    CHECK_FALSE(slot.loop().pinging());
+
+    // In: step into CrossfadeIn, ping still fails.
+    for (int b = 0; b < 16; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+    }
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        CHECK_FALSE(slot.priming());
+        slot.ping();
+        CHECK(slot.measuredLatency() == -1);
+        CHECK(slot.loop().pingCount() == 2u);
+        CHECK_FALSE(slot.loop().pinging());
+        slot.endBlock();
+    }
+
+    // Out: toggle off, ping during CrossfadeOut fails.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.setConfig({.active = false, .track = -1});
+    }
+    REQUIRE(slot.crossfading());
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.ping();
+        CHECK(slot.measuredLatency() == -1);
+        CHECK(slot.loop().pingCount() == 3u);
+        CHECK_FALSE(slot.loop().pinging());
+        slot.endBlock();
+    }
+
+    // Dip: point change with the loop present dips; ping during Down/Up fails.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int b = 0; b < 8; ++b)
+        {
+            slot.beginBlock(true, ret.data(), ret.data());
+            slot.endBlock();
+        }
+        slot.setLoopLatencyFrames(804);
+        slot.setConfig({.active = true, .track = 2, .postFx = true});
+    }
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        CHECK(slot.dipActive());
+        slot.ping();
+        CHECK(slot.measuredLatency() == -1);
+        CHECK(slot.loop().pingCount() == 4u);
+        CHECK_FALSE(slot.loop().pinging());
+        slot.endBlock();
+    }
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        CHECK(slot.dipActive());
+        slot.ping();
+        CHECK(slot.measuredLatency() == -1);
+        CHECK(slot.loop().pingCount() == 5u);
+        CHECK_FALSE(slot.loop().pinging());
+        slot.endBlock();
+    }
+}
+
+TEST_CASE("afs.minimal_delay.keepalive_during_dip: keepAliveRacksMask stays active across Dip Down and Up",
+          "[engine][afs][minimal-delay]")
+{
+    engine::afs::AnalogFilterSlot slot;
+    slot.prepare(44100.0);
+    slot.setLoopLatencyFrames(804);
+    alignas(16) std::array<float, engine::kBlockFrames> ret {};
+    ret.fill(0.1f);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+        slot.setConfig({.active = true, .track = 2, .postFx = true});
+    }
+    for (int b = 0; b < 20; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(true, ret.data(), ret.data());
+        slot.endBlock();
+    }
+    REQUIRE(slot.active());
+    REQUIRE(slot.keepAliveRacksMask() == (1u << 0));
+
+    // Point change triggers the AFS-006 dip across old and new paths.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.setConfig({.active = true, .track = 3, .postFx = true});
+    }
+    bool sawDown = false;
+    bool sawUp = false;
+    for (int b = 0; b < 8; ++b)
+    {
+        // Capture RT state with plain bools inside the RT scope; all Catch2
+        // stringification (INFO/CHECK) stays outside to avoid operator new on
+        // the real-time thread.
+        bool dipActive = false;
+        bool dipping = false;
+        bool keepNonZero = false;
+        bool rackBit = false;
+        bool stillDip = false;
+        {
+            base::rt::ScopedRealtimeThread rt;
+            slot.beginBlock(true, ret.data(), ret.data());
+            dipActive = slot.dipActive();
+            dipping = slot.dipping();
+            keepNonZero = slot.keepAliveRacksMask() != 0u;
+            rackBit = (slot.keepAliveRacksMask() & (1u << 0)) != 0u;
+            if (dipping)
+                sawDown = true;
+            else
+                sawUp = true;
+            slot.endBlock();
+            stillDip = slot.dipActive();
+        }
+        INFO("dip block " << b);
+        // kDipSamples=128 Down (blocks 0,1) + 128 Up (blocks 2,3) completes at
+        // block 4: dipActive is false on the completion block, but keep-alive
+        // must persist across the dip and after it.
+        if (b < 4)
+            CHECK(dipActive);
+        else
+            CHECK_FALSE(dipActive);
+        CHECK(keepNonZero);
+        CHECK(rackBit);
+        if (! stillDip)
+            break;
+    }
+    CHECK(sawDown);
+    CHECK(sawUp);
+}

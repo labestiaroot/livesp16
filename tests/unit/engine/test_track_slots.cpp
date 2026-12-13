@@ -591,3 +591,88 @@ TEST_CASE("track_slots.awake_mask_and_sanitization: awakeMask skips sleeping tra
     CHECK(b->mainBus.l[4] == 0.0f);
     CHECK(b->mainBus.l[10] == Catch::Approx(0.25f).margin(1e-6f));
 }
+
+TEST_CASE("forkjoin.partition.trivial_cost_floors_below_kMinForkCost_kMinHelperCost_stay_inline",
+          "[engine][forkjoin][partition][fast-skip]")
+{
+    using engine::mix::computeFlatTrackPartition;
+    using engine::mix::computeHelperPartition;
+    using engine::mix::kMinForkCost;
+    using engine::mix::kMinHelperCost;
+
+    STATIC_REQUIRE(kMinForkCost == 6u);
+    STATIC_REQUIRE(kMinHelperCost == 3u);
+
+    // Total load below kMinForkCost never wakes the helper.
+    {
+        const std::array<std::uint16_t, 4> tiny {1u, 1u, 0u, 0u};
+        CHECK(computeHelperPartition(tiny) == 0u);
+        const std::array<std::uint16_t, 2> pair2 {2u, 2u};
+        CHECK(computeHelperPartition(pair2) == 0u);
+    }
+    // Helper load below kMinHelperCost stays inline even when the total reaches kMinForkCost.
+    {
+        const std::array<std::uint16_t, 2> unbalanced {10u, 1u};
+        CHECK(computeHelperPartition(unbalanced) == 0u);
+        const std::array<std::uint16_t, 3> helper2 {8u, 2u, 0u};
+        CHECK(computeHelperPartition(helper2) == 0u);
+    }
+    // Loads at or above both floors still partition across core and helper.
+    {
+        const std::array<std::uint16_t, 2> pair10 {10u, 10u};
+        CHECK(computeHelperPartition(pair10) == (1u << 1));
+        const std::array<std::uint16_t, 3> balanced {4u, 4u, 4u};
+        CHECK(computeHelperPartition(balanced) != 0u);
+    }
+    // Flattened (rack, track) partition floors trivial work to the core.
+    {
+        std::array<std::array<std::uint16_t, engine::kTracks>, engine::kScenes> trivial {};
+        trivial[0][0] = 2u;
+        trivial[1][0] = 2u;
+        const auto flatTiny = computeFlatTrackPartition(0x3u, trivial);
+        CHECK(flatTiny.helperCount == 0u);
+        CHECK(flatTiny.coreCount == 2u);
+        CHECK(flatTiny.helperLoad == 0u);
+
+        std::array<std::array<std::uint16_t, engine::kTracks>, engine::kScenes> heavy {};
+        heavy[0][0] = 10u;
+        heavy[1][0] = 10u;
+        const auto flatHeavy = computeFlatTrackPartition(0x3u, heavy);
+        CHECK(flatHeavy.helperCount == 1u);
+        CHECK(flatHeavy.coreCount == 1u);
+    }
+}
+
+TEST_CASE("forkjoin.fast_skip.trivial_loads_run_inline_with_skipped_and_bit_identical_output",
+          "[engine][forkjoin][fast-skip]")
+{
+    voicetest::TestBuffer buf(noise(20000, 0x13579BDFu), noise(20000, 0x2468ACE0u));
+    Side one(buf), two(buf);
+    ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+
+    // Trivial load: helper mask forced to zero stays below kMinForkCost/kMinHelperCost.
+    two.slots.setForkJoin(&fj);
+    two.slots.setHelperTracks(0u);
+    REQUIRE(two.slots.helperTracks() == 0u);
+
+    const std::uint64_t forksBefore = fj.forks();
+    const std::uint64_t skipsBefore = fj.skippedWorkers();
+
+    for (int block = 0; block < 24; ++block)
+    {
+        one.block(block);
+        two.block(block);
+        INFO("block " << block);
+        REQUIRE(one.b->activeTracks == two.b->activeTracks);
+        REQUIRE(same(&one.b->mainBus, &two.b->mainBus, sizeof one.b->mainBus));
+    }
+    CHECK(one.b->activeTracks != 0u);
+    CHECK(fj.forks() == forksBefore);
+    CHECK(fj.skippedWorkers() == skipsBefore + 24u);
+
+    fj.stop();
+    helper.join();
+}

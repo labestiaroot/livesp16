@@ -1485,6 +1485,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
     }
 
     RackJobCtx ctx {this, &b, &h, b.activeRacksMask};
+    const bool hasWorker = fj != nullptr && fj->hasWorker();
     if (sidechain_ != nullptr && sidechain_->rackWaveCount() > 1)
     {
         for (int w = 0; w < sidechain_->rackWaveCount(); ++w)
@@ -1494,7 +1495,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
                 continue;
             const int waveActiveRackFx = std::popcount(static_cast<unsigned>(fxHookMask & waveMask));
             std::uint32_t helper = 0u;
-            if (fj != nullptr && waveActiveRackFx >= 2)
+            if (hasWorker && waveActiveRackFx >= 2)
             {
                 std::array<std::uint16_t, kRackBuses> waveCosts {};
                 for (std::uint32_t wm = waveMask; wm != 0; wm &= wm - 1)
@@ -1504,20 +1505,30 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
                 }
                 helper = computeRackHelperPartition(waveCosts);
             }
-            if (fj != nullptr && helper != 0u)
-                fj->run(&Mixer::rackJob, &ctx, waveMask & ~helper, helper);
+            const std::uint32_t core = waveMask & ~helper;
+            if (hasWorker && helper != 0u && core != 0u)
+                fj->run(&Mixer::rackJob, &ctx, core, helper);
             else
+            {
+                if (fj != nullptr)
+                    fj->recordSkippedWorker();
                 rackJob(&ctx, waveMask);
+            }
         }
     }
     else
     {
         const int activeRackFx = std::popcount(static_cast<unsigned>(fxHookMask & workMask));
-        const std::uint32_t helper = (fj != nullptr && activeRackFx >= 2) ? computeRackHelperPartition(costs) : 0u;
-        if (fj != nullptr && helper != 0u)
-            fj->run(&Mixer::rackJob, &ctx, workMask & ~helper, helper);
+        const std::uint32_t helper = (hasWorker && activeRackFx >= 2) ? computeRackHelperPartition(costs) : 0u;
+        const std::uint32_t core = workMask & ~helper;
+        if (hasWorker && helper != 0u && core != 0u)
+            fj->run(&Mixer::rackJob, &ctx, core, helper);
         else
+        {
+            if (fj != nullptr)
+                fj->recordSkippedWorker();
             rackJob(&ctx, workMask);
+        }
     }
     endRacks(b, workMask);
 }

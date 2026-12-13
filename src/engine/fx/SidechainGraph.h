@@ -19,6 +19,7 @@
 #include "model/Track.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace engine::fxbank
@@ -89,12 +90,12 @@ public:
     // Audio thread block lifecycle.
     void beginBlock() noexcept
     {
-        if (hasActiveEdges_) [[unlikely]]
+        if (active().hasActiveEdges) [[unlikely]]
             curValid_.fill(false);
     }
     void endBlock() noexcept
     {
-        if (hasActiveEdges_) [[unlikely]]
+        if (active().hasActiveEdges) [[unlikely]]
         {
             prevValid_ = curValid_;
             curValid_.fill(false);
@@ -119,20 +120,23 @@ public:
     void resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept;
 
     // Topological waves for Tier A (Tracks) and Tier B (Racks).
-    int trackWaveCount() const noexcept { return trackWaveCount_; }
+    int trackWaveCount() const noexcept { return active().trackWaveCount; }
     std::uint16_t trackWave(int w) const noexcept
     {
-        return (w >= 0 && w < trackWaveCount_) ? trackWaves_[static_cast<std::size_t>(w)] : 0u;
+        const auto& c = active();
+        return (w >= 0 && w < c.trackWaveCount) ? c.trackWaves[static_cast<std::size_t>(w)] : 0u;
     }
-    int rackWaveCount() const noexcept { return rackWaveCount_; }
+    int rackWaveCount() const noexcept { return active().rackWaveCount; }
     std::uint16_t rackWave(int w) const noexcept
     {
-        return (w >= 0 && w < rackWaveCount_) ? rackWaves_[static_cast<std::size_t>(w)] : 0u;
+        const auto& c = active();
+        return (w >= 0 && w < c.rackWaveCount) ? c.rackWaves[static_cast<std::size_t>(w)] : 0u;
     }
 
     // Fast checks for Mixer/TrackSlot/Zero-Cost Gate.
-    bool hasActiveEdges() const noexcept { return hasActiveEdges_; }
-    bool isSparseCompiled() const noexcept { return sparseMode_; }
+    bool hasActiveEdges() const noexcept { return active().hasActiveEdges; }
+    bool isSparseCompiled() const noexcept { return active().sparseMode; }
+    std::uint64_t compileCount() const noexcept { return compileCount_.load(std::memory_order_acquire); }
     bool hasSubscribedTrackTap(int track) const noexcept
     {
         return hasSubscribedTrackTap(focusedRack_, track);
@@ -140,28 +144,28 @@ public:
     bool hasSubscribedTrackTap(int rack, int track) const noexcept
     {
         return rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks &&
-               ((subscribedTrackMask_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
+               ((active().subscribedTrackMask[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
     }
     bool hasSubscribedRackTap(int rack) const noexcept
     {
-        return rack >= 0 && rack < base::kRackBuses && ((subscribedRackMask_ >> rack) & 1u) != 0;
+        return rack >= 0 && rack < base::kRackBuses && ((active().subscribedRackMask >> rack) & 1u) != 0;
     }
     bool hasSubscribedSendTap(int bus = 0) const noexcept
     {
-        return bus >= 0 && bus < base::kSendBuses && subscribedSend_[static_cast<std::size_t>(bus)];
+        return bus >= 0 && bus < base::kSendBuses && active().subscribedSend[static_cast<std::size_t>(bus)];
     }
-    bool hasSubscribedMasterTap() const noexcept { return subscribedMaster_; }
+    bool hasSubscribedMasterTap() const noexcept { return active().subscribedMaster; }
 
     // Ghost-key masks (CTRL-MR-06 / ADR-TWL-05 §5.3): PreFader/PostInsert taps on muted sources stay valid/silent-safe.
     std::uint16_t ghostKeyMask(int rack) const noexcept
     {
-        return (rack >= 0 && rack < base::kRacks) ? ghostKeyMask_[static_cast<std::size_t>(rack)] : 0u;
+        return (rack >= 0 && rack < base::kRacks) ? active().ghostKeyMask[static_cast<std::size_t>(rack)] : 0u;
     }
-    std::uint16_t ghostKeyRacksMask() const noexcept { return ghostKeyRacksMask_; }
+    std::uint16_t ghostKeyRacksMask() const noexcept { return active().ghostKeyRacksMask; }
     bool hasGhostKey(int rack, int track) const noexcept
     {
         return rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks &&
-               ((ghostKeyMask_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
+               ((active().ghostKeyMask[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
     }
 
     // Inspection helpers (tests / verification).
@@ -169,24 +173,63 @@ public:
     {
         if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks)
             return -1;
-        return trackSourceKey_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
+        return active().trackSourceKey[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
     }
     bool usesPrevBlock(int fxSlot) const noexcept
     {
-        return fxSlot >= 0 && fxSlot < kFxSlots && usePrevBlock_[static_cast<std::size_t>(fxSlot)];
+        return fxSlot >= 0 && fxSlot < kFxSlots && active().usePrevBlock[static_cast<std::size_t>(fxSlot)];
     }
     bool usesPrevBlockSparse(int physicalSlot) const noexcept
     {
         return physicalSlot >= 0 && physicalSlot < kSparseFxSlots &&
-               sparseUsePrevBlock_[static_cast<std::size_t>(physicalSlot)];
+               active().sparseUsePrevBlock[static_cast<std::size_t>(physicalSlot)];
     }
     const model::SidechainSource& slotSource(int fxSlot) const noexcept
     {
         static const model::SidechainSource kNone {};
-        return (fxSlot >= 0 && fxSlot < kFxSlots) ? sources_[static_cast<std::size_t>(fxSlot)] : kNone;
+        return (fxSlot >= 0 && fxSlot < kFxSlots) ? active().sources[static_cast<std::size_t>(fxSlot)] : kNone;
     }
 
 private:
+    // Derived read-only routing tables double-buffered and atomically published via activeIdx_.
+    // Tap ring buffers (ring_, ~248.5 KiB) and mute masks stay outside so setMutedMask() never recompiles.
+    struct alignas(64) Compiled
+    {
+        std::array<model::SidechainSource, kFxSlots> sources {};
+        std::array<bool, kFxSlots> usePrevBlock {};
+
+        std::array<RouteEndpoint, kSparseFxSlots> sparseConsumers {};
+        std::array<RouteEndpoint, kSparseFxSlots> sparseSources {};
+        std::array<bool, kSparseFxSlots> sparseUsePrevBlock {};
+        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> trackSourceKey {};
+        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMapCopy {};
+
+        std::array<std::uint16_t, base::kTracks> trackWaves {0xFFFFu};
+        int trackWaveCount = 1;
+        std::array<std::uint16_t, base::kRackBuses> rackWaves {0xFFFFu};
+        int rackWaveCount = 1;
+
+        std::array<std::uint16_t, base::kRacks> subscribedTrackMask {};
+        std::uint16_t subscribedRackMask = 0;
+        std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> subscribedTrackTaps {};
+        std::array<std::uint8_t, base::kRackBuses> subscribedRackTaps {};
+        std::array<std::uint8_t, base::kSendBuses> subscribedSendTaps {};
+        std::uint8_t subscribedMasterTaps = 0;
+        std::array<bool, base::kSendBuses> subscribedSend {};
+        bool subscribedMaster = false;
+        bool hasActiveEdges = false;
+        bool sparseMode = false;
+
+        std::array<std::uint16_t, base::kRacks> ghostKeyMask {};
+        std::uint16_t ghostKeyRacksMask = 0;
+    };
+    static_assert(sizeof(Compiled) <= 16384, "SidechainGraph::Compiled must stay <= 16 KiB for double-buffering");
+
+    const Compiled& active() const noexcept
+    {
+        return compiled_[activeIdx_.load(std::memory_order_acquire) & 1u];
+    }
+
     static int busKeyTapIndex(int busKey, model::SidechainTap tap) noexcept
     {
         const int t = static_cast<int>(tap);
@@ -194,40 +237,18 @@ private:
             return -1;
         return busKey * kTapCount + t;
     }
-    int tapIndexForEndpoint(const RouteEndpoint& ep) const noexcept;
+    static int tapIndexForEndpoint(const Compiled& c, const RouteEndpoint& ep) noexcept;
     void publishTap(int idx, const float* l, const float* r) noexcept;
     bool isSourceMuted(const RouteEndpoint& ep) const noexcept;
-    void resolveEndpoint(const RouteEndpoint& ep, bool prevBlock, const float*& outL, const float*& outR) const noexcept;
-    void rebuildSparseDerived() noexcept;
+    void resolveEndpoint(const Compiled& c, const RouteEndpoint& ep, bool prevBlock, const float*& outL,
+                         const float*& outR) const noexcept;
+    void rebuildSparseDerived(Compiled& dst) const noexcept;
 
-    std::array<model::SidechainSource, kFxSlots> sources_ {};
-    std::array<bool, kFxSlots> usePrevBlock_ {};
-
-    std::array<RouteEndpoint, kSparseFxSlots> sparseConsumers_ {};
-    std::array<RouteEndpoint, kSparseFxSlots> sparseSources_ {};
-    std::array<bool, kSparseFxSlots> sparseUsePrevBlock_ {};
-    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> trackSourceKey_ {};
-    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMapCopy_ {};
-
-    std::array<std::uint16_t, base::kTracks> trackWaves_ {0xFFFFu};
-    int trackWaveCount_ = 1;
-    std::array<std::uint16_t, base::kRackBuses> rackWaves_ {0xFFFFu};
-    int rackWaveCount_ = 1;
-
-    std::array<std::uint16_t, base::kRacks> subscribedTrackMask_ {};
-    std::uint16_t subscribedRackMask_ = 0;
-    std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> subscribedTrackTaps_ {};
-    std::array<std::uint8_t, base::kRackBuses> subscribedRackTaps_ {};
-    std::array<std::uint8_t, base::kSendBuses> subscribedSendTaps_ {};
-    std::uint8_t subscribedMasterTaps_ = 0;
-    std::array<bool, base::kSendBuses> subscribedSend_ {};
-    bool subscribedMaster_ = false;
-    bool hasActiveEdges_ = false;
-    bool sparseMode_ = false;
+    std::array<Compiled, 2> compiled_ {};
+    std::atomic<std::uint8_t> activeIdx_ {0};
+    std::atomic<std::uint64_t> compileCount_ {0};
     int focusedRack_ = 0;
 
-    std::array<std::uint16_t, base::kRacks> ghostKeyMask_ {};
-    std::uint16_t ghostKeyRacksMask_ = 0;
     std::uint16_t mutedRacksMask_ = 0;
     std::array<std::uint16_t, base::kRacks> mutedTracksMask_ {};
 

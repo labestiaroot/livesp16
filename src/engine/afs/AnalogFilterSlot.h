@@ -38,6 +38,17 @@
 // end states match the steady ones exactly. Lag 0 (computers, tests), a point change or the loop coming / going keeps
 // the dip. The ramps are computed once per block in beginBlock (fixed buffers, no allocation, no locks).
 //
+// Minimal-Delay Contract (Decision D2 = Option A, PR-E1D-1):
+//   - Return-replaces-path: at the active point (Master / Rack / Track), the external loop return replaces the slot's
+//     signal in place; no forced Track-route Plugin Delay Compensation (PDC) delay lines are inserted on sibling tracks
+//     or buses, avoiding comb-filtering with Send A/B returns and deterministic N-1 sidechain keys.
+//   - Primed crossfade: Prime = ceil((lag + 64 + 128) / 64) blocks (16 blocks at 804-frame Prophet-6 board lag),
+//     followed by 256-sample linear CrossfadeIn/CrossfadeOut while FilterSend fades over 128 samples.
+//   - AFS-006 dip: route changes, loop attach/detach, or lag == 0 apply a 128-sample down / 128-sample up dip across
+//     every touched path (old and new), switching at the zero-gain block boundary.
+//   - Keep-alive & culling override: keepAliveMask() / keepAliveRacksMask() stay asserted while looping, crossfading
+//     (Prime/In/Out), or dipping, overriding Engine volZeroCulled so the analog return tail and ramps never stall.
+//
 // Latency (AFS-005): ping() mutes the send for 2176 frames (the loop empties of program), sends a −20 dBFS click (an
 // 8-sample Hann burst) and captures 4096 frames of the return; the lag of the cross-correlation maximum (computed in
 // 512-lag slices per block) is measuredLatency() in frames (the engine's 64-frame input block included; −1 = failed).
@@ -178,6 +189,11 @@ public:
     void routeOutputs(BlockBuffers& b) const noexcept; // the FilterSend port while the loop runs
     void endBlock() noexcept;
 
+    static constexpr int primeBlocksForLatency(int latencyFrames) noexcept
+    {
+        return (latencyFrames + kBlockFrames + ExternalLoop::kSendFade + kBlockFrames - 1) / kBlockFrames;
+    }
+
     // ---- inspection (tests) ----
     Route route() const noexcept { return cur_.route; }
     model::AfsTargetKind targetKind() const noexcept { return cur_.kind; }
@@ -187,9 +203,14 @@ public:
     bool active() const noexcept { return cur_.active; }
     bool looping() const noexcept { return cur_.active && cur_.loop; } // the loop is in use (else the signal passes)
     bool dipping() const noexcept { return phase_ != Dip::None; }
+    bool dipActive() const noexcept { return phase_ != Dip::None || dipBlock_; }
     float dipGain() const noexcept { return static_cast<float>(count_) * (1.0f / kDipSamples); }
     bool crossfading() const noexcept { return xf_ != Xfade::None; } // a primed ACTIVE crossfade is under way
     bool priming() const noexcept { return xf_ == Xfade::Prime; }
+    bool needsHook() const noexcept
+    {
+        return cur_.active || phase_ != Dip::None || dipBlock_ || xf_ != Xfade::None || xfBlock_;
+    }
     float wetGain() const noexcept { return static_cast<float>(mix_) * (1.0f / kCrossfadeSamples); }
     int loopLatencyFrames() const noexcept { return loopLatencyFrames_; }
     ExternalLoop& loop() noexcept { return loop_; }
