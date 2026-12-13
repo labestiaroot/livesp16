@@ -18,8 +18,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 namespace engine::sources
@@ -106,11 +108,110 @@ namespace engine::mix
     return computeHelperPartition(rackCosts);
 }
 
+struct FlatTrackWorkItem
+{
+    std::uint8_t rack = 0;
+    std::uint8_t track = 0;
+    std::uint16_t cost = 0;
+};
+
+struct FlatTrackPartition
+{
+    static constexpr std::size_t kMaxItems = static_cast<std::size_t>(kScenes) * kTracks;
+    std::array<FlatTrackWorkItem, kMaxItems> coreItems {};
+    std::array<FlatTrackWorkItem, kMaxItems> helperItems {};
+    std::uint16_t coreCount = 0;
+    std::uint16_t helperCount = 0;
+    std::uint32_t coreLoad = 0;
+    std::uint32_t helperLoad = 0;
+    std::uint16_t coreRacksMask = 0;
+    std::uint16_t helperRacksMask = 0;
+    std::uint16_t splitRacksMask = 0;
+};
+
+// Flattened (rack, track) LPT cost-balanced partition across Core 1 (audio) and Core 3 (DSP helper, ADR-TWL-03).
+// Eliminates asymmetric rack-level stalls (e.g. 1 heavy rack + 3 light racks) while keeping deterministic ordering.
+[[nodiscard]] constexpr FlatTrackPartition computeFlatTrackPartition(
+    std::uint16_t workRacksMask,
+    const std::array<std::array<std::uint16_t, kTracks>, kScenes>& trackCosts) noexcept
+{
+    FlatTrackPartition out {};
+    std::array<FlatTrackWorkItem, FlatTrackPartition::kMaxItems> active {};
+    std::size_t activeCount = 0;
+    for (int r = 0; r < kScenes; ++r)
+    {
+        if (((workRacksMask >> r) & 1u) == 0u)
+            continue;
+        const auto ri = static_cast<std::size_t>(r);
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const std::uint16_t cost = trackCosts[ri][static_cast<std::size_t>(t)];
+            if (cost > 0u)
+                active[activeCount++] = {static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t), cost};
+        }
+    }
+    if (activeCount <= 1u)
+    {
+        if (activeCount == 1u)
+        {
+            out.coreItems[0] = active[0];
+            out.coreCount = 1u;
+            out.coreLoad = active[0].cost;
+            out.coreRacksMask = static_cast<std::uint16_t>(1u << active[0].rack);
+        }
+        return out;
+    }
+
+    for (std::size_t i = 1; i < activeCount; ++i)
+    {
+        const FlatTrackWorkItem key = active[i];
+        std::size_t j = i;
+        while (j > 0u)
+        {
+            const FlatTrackWorkItem prev = active[j - 1u];
+            const bool prevFirst = prev.cost > key.cost ||
+                                   (prev.cost == key.cost &&
+                                    (prev.rack < key.rack || (prev.rack == key.rack && prev.track < key.track)));
+            if (prevFirst)
+                break;
+            active[j] = prev;
+            --j;
+        }
+        active[j] = key;
+    }
+
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        const FlatTrackWorkItem item = active[i];
+        const auto rackBit = static_cast<std::uint16_t>(1u << item.rack);
+        if (out.helperLoad < out.coreLoad)
+        {
+            out.helperItems[out.helperCount++] = item;
+            out.helperLoad += item.cost;
+            out.helperRacksMask = static_cast<std::uint16_t>(out.helperRacksMask | rackBit);
+        }
+        else
+        {
+            out.coreItems[out.coreCount++] = item;
+            out.coreLoad += item.cost;
+            out.coreRacksMask = static_cast<std::uint16_t>(out.coreRacksMask | rackBit);
+        }
+    }
+    out.splitRacksMask = static_cast<std::uint16_t>(out.coreRacksMask & out.helperRacksMask);
+    return out;
+}
+
 class TrackSlots
 {
 public:
     static constexpr std::uint32_t kAllTracks = (1u << kTracks) - 1u;
     static constexpr std::uint32_t kDefaultHelperTracks = kAllTracks & ~((1u << (kTracks / 2)) - 1u); // 9–16
+    static constexpr std::size_t kMaxSplitTracks = 64u;
+
+    TrackSlots();
+    ~TrackSlots();
+    TrackSlots(const TrackSlots&) = delete;
+    TrackSlots& operator= (const TrackSlots&) = delete;
 
     // ---- set-up (message thread) ----
     void attach(sources::SourceBank* sources, fxbank::FxSlotBank* fx, Mixer* mixer) noexcept
@@ -146,6 +247,11 @@ public:
                           const std::array<std::uint16_t, kScenes>& keepAliveMasks,
                           const std::array<std::uint16_t, kScenes>& ghostMasks,
                           std::uint32_t rackHelperMask) noexcept;
+    void processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
+                          const std::array<std::uint16_t, kScenes>& awakeMasks,
+                          const std::array<std::uint16_t, kScenes>& keepAliveMasks,
+                          const std::array<std::uint16_t, kScenes>& ghostMasks,
+                          const std::array<std::array<std::uint16_t, kTracks>, kScenes>& trackCosts) noexcept;
     // One track (process() calls it; public for the benches).
     void renderTrack(int track) noexcept;
 
@@ -159,11 +265,34 @@ private:
         const std::array<std::uint16_t, kScenes>* ghostMasks = nullptr;
     };
 
+    struct SplitTrackCell;
+    struct SplitScratch;
+    struct AssignedSplitTrack
+    {
+        std::uint8_t rack = 0;
+        std::uint8_t track = 0;
+        std::uint8_t slot = 0;
+    };
+    struct FlatMultiRackCtx
+    {
+        TrackSlots* self = nullptr;
+        MultiRackCtx baseCtx {};
+        std::uint16_t coreWholeRacks = 0;
+        std::uint16_t helperWholeRacks = 0;
+        std::array<AssignedSplitTrack, kMaxSplitTracks> coreSplitTracks {};
+        std::array<AssignedSplitTrack, kMaxSplitTracks> helperSplitTracks {};
+        std::uint16_t coreSplitCount = 0;
+        std::uint16_t helperSplitCount = 0;
+    };
+
     static void job(void* self, std::uint32_t mask) noexcept;
     static void singleRackJob(void* self, std::uint32_t mask) noexcept;
     static void multiRackJob(void* ctx, std::uint32_t mask) noexcept;
+    static void flatMultiRackJob(void* ctx, std::uint32_t workerMask) noexcept;
     void renderSingleRackTrack(int track) noexcept;
     void renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept;
+    void renderSplitTrack(int rack, int track, SplitTrackCell& cell, float* gains, float* muteGain,
+                          const MultiRackCtx& ctx) noexcept;
 
     sources::SourceBank* sources_ = nullptr;
     fxbank::FxSlotBank* fx_ = nullptr;
@@ -182,5 +311,6 @@ private:
     std::array<bool, kTracks> active_ {};
     std::uint32_t keepAlive_ = 0;
     std::uint32_t ghostMask_ = 0;
+    std::unique_ptr<SplitScratch> splitScratch_;
 };
 } // namespace engine::mix

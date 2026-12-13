@@ -1,8 +1,8 @@
-// Fork-join for the track render (plan §7.3): the audio thread hands one part of step 9 to the `dsp` helper thread,
-// renders the other part itself, then joins. The helper's loop runs on a thread the app spawns (base::threads, role
-// dsp: core 2, FIFO); the engine never creates threads. Without a helper (dsp_threads = 0, or before it started) run()
-// does both parts on the calling thread — the result is identical either way (the parts write disjoint state; the
-// caller sums after the join in a fixed order).
+// Fork-join for the track render (plan §7.3, ADR-TWL-03): the audio thread (core 1, FIFO 80) hands one part of step 9
+// to the `dsp` helper thread (base::threads, role Dsp: core 3, FIFO 79; core 2 is reserved for SP-16 RT I/O), renders
+// the other part itself, then joins. The engine never creates threads. Without a helper (dsp_threads = 0, or before it
+// started) run() does both parts on the calling thread — the result is identical either way (the parts write disjoint
+// state; the caller sums after the join in a fixed order).
 //
 //   hand-off   job, context and mask are written, then `go_` is incremented (release) and the helper woken (futex,
 //              base/os/WaitWord: one syscall, never blocks). The helper runs job(ctx, maskB), stores `done_ = go_`

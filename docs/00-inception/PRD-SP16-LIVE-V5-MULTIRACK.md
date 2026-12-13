@@ -24,7 +24,7 @@
 | **Arranger / Song Mode** | Single `{scene, pattern}` per row (`Section`) | **Multi-Rack Scene Rows:** `{rackMask (16-bit), patternPerRack[16], repeats, bpm}` (Ableton Session scene-row model) |
 | **Global `Selector` (`focusedScene < 0`)** | Emits `scene.selectGlobal` audio/state switch (chasing blue/orange borders) | **UI-Only `focusedRack` Cursor:** Zero audio-thread switches; single cursor border; `SelectorPush` focuses Rack (`focusedScene >= 0`) |
 | **Physical Surface & `Ext*` Keys** | Relied on unreachable `ExtCopy`/`ExtTap`/`ExtUndo` (`reference=false`) | **100% Real Panel + Touch Surface:** `SceneView v2` contextual rail (`COPY/PASTE/DUP/DEL/UNDO/REDO`) + real panel combos (`TEMPO·Q` / `SHIFT+STRIP MODE`, `SHIFT+REC`) |
-| **`.prj` vs `.sixteen` Mode** | Unconditional Two-Layer coercion | **`.sixteen` Native = `LaunchMode::Concurrent`**; **Pioneer `.prj` Import = `LaunchMode::Exclusive` flag preserved** |
+| **`.prj` vs `.sixteen` Mode** | Unconditional Two-Layer coercion | **`.sixteen` Native = `LaunchMode::Layered`**; **Pioneer `.prj` Import = `LaunchMode::Exclusive` flag preserved** |
 | **Memory & CPU SLAs** | `< 300 MB` RSS, `S0 C1 <= 2.0%` | **2-Plane `1,016,612 KiB` DDR3:** Plane A synthetic `S2` `< 120–150 MB` RSS (`~30–40 MB` empty base); Plane B operational `<= 700–720 MB` RSS (`SamplePool` `512 MB` + `64 MB` LRU + `DevicePool`/CLAP `64–128 MB`), **`S0`: `C1 <= 1.5%`, `C3 <= 0.2%`, `C0 <= 5.0%`**, **`S2`: `>= 4` active Racks + Studio DSP @ `0 XRUNs`** |
 | **Voice & FX Pools** | `48` shared voices, `170` static FX slots | **`48` shared voices (`GlobalVoicePool`)**, **`64` active Track FX chains (`DevicePool`)** + Rack/Dual Send A/B Pre-Master/Master chains (**`174` logical / `462` physical slots**, `PR #38`) |
 
@@ -65,13 +65,13 @@ Project (Layer 0 — Global Resources)
 
 ### 2.2 `.sixteen` Native vs Pioneer `.prj` Compatibility
 
-1. **`.sixteen` Native Multi-Rack Schema (`kProjectSchema = 3`, `kSceneSchema = 2`, `LaunchMode::Concurrent`):**
+1. **`.sixteen` Native Multi-Rack Schema (`kProjectSchema = 3`, `kSceneSchema = 2`, `LaunchMode::Layered`):**
    - Stores flat `Racks[16]` where each Rack owns one stereo `RackBusState` + `DeviceChain[4]` + `Tracks[16]`.
    - Stores `Arrangement::Section` with `rackMask` (`uint16_t`) and `patternPerRack[16]` (`uint8_t[16]`).
    - Legacy `.sixteen` (Draft 1 / Draft 4) bundles upgrade non-destructively: legacy `Scene::rackBuses` collapse onto `R01..R16` unity-or-active bus parameters, `FX1`/`FX2` map to `Track DeviceChain` slots `0`/`1`, `sendFx`/`masterFx` map to Project-Global `Send A`/`Master` slot `0`, and `activePattern[r][0..15]` initializes to `scenePattern`.
 2. **Pioneer Stock `.prj` / `.scn` / `.tpkg` Importer (`LaunchMode::Exclusive`):**
    - Imports the 16 stock Scenes into `R01..R16` and **preserves `LaunchMode::Exclusive`** on imported Racks/Project settings.
-   - When `LaunchMode::Exclusive` is active on a Rack or imported `.prj`, launching/unmuting Rack `r` via `SCENE + STEP r` or Arranger auto-mutes peer `Exclusive` Racks to preserve 1:1 stock Pioneer performance semantics, while allowing the performer to switch any Rack or Project to `LaunchMode::Concurrent` non-destructively at any time.
+   - When `LaunchMode::Exclusive` is active on a Rack or imported `.prj`, launching/unmuting Rack `r` via `SCENE + STEP r` or Arranger auto-mutes peer `Exclusive` Racks to preserve 1:1 stock Pioneer performance semantics, while allowing the performer to switch any Rack or Project to `LaunchMode::Layered` non-destructively at any time.
 3. **Atomic Storage & Fault Guards (`H-1` & `H-9`):**
    - All project writes use `AtomicWriter` (`Mode::Fat`: `.tmp -> fsync -> rename -> fsync(dir)` + `B.commit` journal).
    - Internal eMMC free space `< 256 MB` triggers read-only write protection (`H-9`) prior to opening `.tmp`.
@@ -96,7 +96,7 @@ Project (Layer 0 — Global Resources)
 | **`INV-MR-12`** | **`48` Shared Voices, `64` Active Track FX Chains & `DspBudgetGovernor`** | `GlobalVoicePool(48)` enforces `48` simultaneous voices across all 16 Racks with 4-tier priority stealing and `16`-sample fadeout. `DevicePool` caps **`64` active Track FX chains** project-wide (**`174` logical / `462` physical slots**: Track `<= 6`, Rack `<= 4`, Dual Global Send A/B Pre-Master `<= 4` each, Master `<= 6`) with `0` RT heap allocs and `RetireQueue(1024)`. `DspBudgetGovernor` warns at **`80%`** and blocks non-critical heavy DSP / `2×` OS at **`85%`** (`0 XRUNs`). |
 | **`INV-MR-13`** | **Acyclic Sidechain DAG & Clickless Hot-Swap (`~10 ms`)** | External sidechain routing (`StudioComp`, `AutoFilter`) across Tracks, Racks, Sends, and `LINE IN`/USB is validated by topological sort before commit; direct/transitive cycles are rejected deterministically. DSP algorithm switches (`MultiDelay`, `MultiReverb`, `Saturator`) execute `~10 ms` (`441`-frame) equal-power crossfades on pre-allocated workspaces. |
 | **`INV-MR-14`** | **CLAP Out-of-Process ABI Gate & Missing Binary Resilience** | External `.clap` plugins pass out-of-process `Scanner`/`ElfCheck`/`Probe` (`armel softfp <= GLIBC_2.13`) before `dlopen()`. Missing `.clap` files preserve saved `PluginFx` state/IDs as bypassed placeholders; crashing/incompatible `.clap` binaries are quarantined without affecting audio. `FPSCR = 0x63000010` (`FZ \| DN`) enforced on all RT/CLAP entries. |
-| **`INV-MR-15`** | **`.prj` `Exclusive` Preservation & Storage Fault Safety (`H-1` / `H-9`)** | Imported Pioneer `.prj` projects preserve `LaunchMode::Exclusive`; native `.sixteen` projects default to `LaunchMode::Concurrent`. Storage errors (`EROFS`, `EIO`, `ENOSPC`, eMMC `< 256 MB`) fail atomically in `AtomicWriter` (`Mode::Fat`) with non-blocking toast, leaving disk, RAM state, and RT audio untouched. |
+| **`INV-MR-15`** | **`.prj` `Exclusive` Preservation & Storage Fault Safety (`H-1` / `H-9`)** | Imported Pioneer `.prj` projects preserve `LaunchMode::Exclusive`; native `.sixteen` projects default to `LaunchMode::Layered`. Storage errors (`EROFS`, `EIO`, `ENOSPC`, eMMC `< 256 MB`) fail atomically in `AtomicWriter` (`Mode::Fat`) with non-blocking toast, leaving disk, RAM state, and RT audio untouched. |
 | **`INV-MR-16`** | **SP-16 Hardware Survival Gate (`sp16_safety_preflight`)** | All Layer 1 invariants (`H-05` never `read()` pins `{5,93,126,133,134,159}`, `ERR-11` pin 133=0, `ERR-12` `MCL_CURRENT` only, `INV-MS-BL` `/dev/backlight` `156:0` `0x40047000` & `fstat` vs `155:0`, `INV-MS-WDG` never open `/dev/watchdog`, `DSI-DEADLOCK` / `RED-09` slave-first ALSA close, `CDC-SPI-32` never `0x40017006`, `POWER-RX5` `RX[5] bit 4` + `Trap C` / `bootmenu rc=76`, `SPI-LED-CLAMP` `TX[1..96] <= 74`, `RED-02` `FBIOPAN_DISPLAY(0,0)`, `INV-FW-03`) are mandatory across all waves. |
 
 ---

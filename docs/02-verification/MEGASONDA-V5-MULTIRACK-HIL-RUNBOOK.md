@@ -187,7 +187,7 @@ Ejecuta todas las comprobaciones de host antes de conectar o arrancar el binario
 
 #### Procedimiento en Vivo (`30 s` Pasivo en `Core 0 SCHED_OTHER`)
 
-1. Abre un proyecto `.sixteen` (`kProjectSchema = 3`, `LaunchMode::Concurrent`) con los **16 Racks (`R01..R16`) cargados** (samples/patrones y cadenas `DeviceChain` listas).
+1. Abre un proyecto `.sixteen` (`kProjectSchema = 3`, `LaunchMode::Layered`) con los **16 Racks (`R01..R16`) cargados** (samples/patrones y cadenas `DeviceChain` listas).
 2. Deja el transporte en **`STOP`** (espera `>= 5 s` para que cualquier cola DSP decaiga por debajo de **`-90 dBFS`** y sin tocar pads ni pantalla).
 3. Desde el host (`${WORKSPACE_ROOT}`), ejecuta el perfilador pasivo **`D9`** Direct-to-RAM sobre `${SP16_IP}` y evalúa la compuerta Multi-Rack `S0`:
    ```sh
@@ -243,12 +243,12 @@ Ejecuta todas las comprobaciones de host antes de conectar o arrancar el binario
 
 ### 2.2 Escenario `S2` Carga Real Concurrente (`>= 4` Racks Activos + Studio DSP, `HIL-MR-03..05`)
 
-**Objetivo:** Certificar la ejecución simultánea Multi-Rack bajo estrés real de escenario (`>= 4` Racks activos en `LaunchMode::Concurrent` + Studio DSP completo) a **`128×3`** sobre Triple-SSI ALSA (`44.1 kHz`, `MMAP_INTERLEAVED`, `64`-frame engine block = `1.45 ms` / `700,000` ciclos Cortex-A9), validando saturación de voces, gate de Racks muteados, tope disperso `64` FX, `DspBudgetGovernor`, `0` XRUNs sostenidos y presupuesto RAM de **2 planos** sobre `1,016,612 KiB` DDR3 (`0` swap): **Plano A** (`S2` sintético `<= 60 MB` samples: `< 120–150 MB` RSS sin deriva en `30 min`) y **Plano B** (techo operativo en show con samples + Studio DSP + CLAP: `<= 700–720 MB` RSS según [`HARDWARE-BURNIN-CHECKLIST.md`](../HARDWARE-BURNIN-CHECKLIST.md)).
+**Objetivo:** Certificar la ejecución simultánea Multi-Rack bajo estrés real de escenario (`>= 4` Racks activos en `LaunchMode::Layered` + Studio DSP completo) a **`128×3`** sobre Triple-SSI ALSA (`44.1 kHz`, `MMAP_INTERLEAVED`, `64`-frame engine block = `1.45 ms` / `700,000` ciclos Cortex-A9), validando saturación de voces, gate de Racks muteados, tope disperso `64` FX, `DspBudgetGovernor`, `0` XRUNs sostenidos y presupuesto RAM de **2 planos** sobre `1,016,612 KiB` DDR3 (`0` swap): **Plano A** (`S2` sintético `<= 60 MB` samples: `< 120–150 MB` RSS sin deriva en `30 min`) y **Plano B** (techo operativo en show con samples + Studio DSP + CLAP: `<= 700–720 MB` RSS según [`HARDWARE-BURNIN-CHECKLIST.md`](../HARDWARE-BURNIN-CHECKLIST.md)).
 
 #### Preparación del Proyecto de Estrés `S2`
 
 1. En `UTILITY` -> `AUDIO`, confirma **`BUFFER SIZE = 128`** (`128×3` = `2.90 ms` período hardware; `period_frames: 128`).
-2. Carga un proyecto `.sixteen` (`kProjectSchema = 3`, `LaunchMode::Concurrent`) configurado con:
+2. Carga un proyecto `.sixteen` (`kProjectSchema = 3`, `LaunchMode::Layered`) configurado con:
    - **`>= 4` Racks activos simultáneos (`R01`, `R03`, `R05`, `R08`, más Racks de reserva `R02`, `R04` listos para desmuteo)**: pistas polifónicas `Sample`, `Thru`, `Midi`/`Plugin` (opcional `.clap` certificado).
    - **Studio DSP:** `ParametricEQ` (con FFT activo al inspeccionar), `StudioComp` (sidechain acíclico cross-rack `R01 -> R03`), `MultiDelay` en `Send A`, `MultiReverb` en `Send B`, `MasterLimiter` (`-0.3 dBFS`) en `Master`.
    - **Choke Groups:** Asigna `ChokeGroup 1` en `R01` (`T01`/`T02`) y `ChokeGroup 1` en `R03` (`T01`).

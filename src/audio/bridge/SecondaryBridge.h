@@ -39,7 +39,9 @@
 #include "hal/Audio.h"
 
 #include <atomic>
+#include <bit>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace audio::bridge
@@ -135,8 +137,79 @@ public:
     void collectInputs(const float** engineIn, int numIn) const noexcept;
     void endPeriod(const float* const* engineOut, int numOut, int frames) noexcept;
     double ratio() const noexcept { return ratio_; }
+    static constexpr bool isRatioLockFree() noexcept { return AtomicRatio::isLockFree(); }
 
 private:
+    // Lock-free double ratio transport: uses native 64-bit atomic when lock-free, and a 32-bit atomic seqlock
+    // fallback on 32-bit armel targets so libatomic mutex locks are never invoked on the audio/USB threads.
+    template <bool Direct64 = std::atomic<std::uint64_t>::is_always_lock_free>
+    struct AtomicRatioImpl
+    {
+        static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "32-bit atomics must be lock-free");
+
+        void store(double r) noexcept
+        {
+            const auto bits = std::bit_cast<std::uint64_t>(r);
+            if constexpr (Direct64)
+            {
+                storage_.store(bits, std::memory_order_release);
+            }
+            else
+            {
+                const std::uint32_t s = storage_.seq.load(std::memory_order_relaxed);
+                storage_.seq.store(s + 1u, std::memory_order_relaxed);
+                std::atomic_thread_fence(std::memory_order_release);
+                storage_.lo.store(static_cast<std::uint32_t>(bits & 0xFFFFFFFFu), std::memory_order_relaxed);
+                storage_.hi.store(static_cast<std::uint32_t>(bits >> 32), std::memory_order_relaxed);
+                storage_.seq.store(s + 2u, std::memory_order_release);
+            }
+        }
+
+        double load() const noexcept
+        {
+            if constexpr (Direct64)
+            {
+                return std::bit_cast<double>(storage_.load(std::memory_order_acquire));
+            }
+            else
+            {
+                for (;;)
+                {
+                    const std::uint32_t s1 = storage_.seq.load(std::memory_order_acquire);
+                    if ((s1 & 1u) != 0u)
+                        continue;
+                    const std::uint32_t lo = storage_.lo.load(std::memory_order_relaxed);
+                    const std::uint32_t hi = storage_.hi.load(std::memory_order_relaxed);
+                    std::atomic_thread_fence(std::memory_order_acquire);
+                    if (storage_.seq.load(std::memory_order_relaxed) == s1)
+                    {
+                        const std::uint64_t bits =
+                            (static_cast<std::uint64_t>(hi) << 32) | static_cast<std::uint64_t>(lo);
+                        return std::bit_cast<double>(bits);
+                    }
+                }
+            }
+        }
+
+        static constexpr bool isLockFree() noexcept
+        {
+            if constexpr (Direct64)
+                return std::atomic<std::uint64_t>::is_always_lock_free;
+            else
+                return std::atomic<std::uint32_t>::is_always_lock_free;
+        }
+
+    private:
+        struct Split32
+        {
+            std::atomic<std::uint32_t> seq {0};
+            std::atomic<std::uint32_t> lo {0};
+            std::atomic<std::uint32_t> hi {0};
+        };
+        std::conditional_t<Direct64, std::atomic<std::uint64_t>, Split32> storage_ {};
+    };
+    using AtomicRatio = AtomicRatioImpl<>;
+
     void startPriming() noexcept;
     void controlFromPlayback() noexcept;
     void finishRouteSwap(int frames) noexcept;
@@ -199,7 +272,7 @@ private:
     const BridgeRoute* next_ = nullptr;
 
     // shared state
-    std::atomic<std::uint64_t> ratioBits_ {0};
+    AtomicRatio ratioBits_ {};
     std::atomic<bool> lost_ {false}, stopRequested_ {false}, overflowed_ {false};
     std::atomic<BridgeState> state_ {BridgeState::Idle};
     std::atomic<std::uint64_t> playDrops_ {0}, overflows_ {0};

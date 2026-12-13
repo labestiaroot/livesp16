@@ -8,11 +8,31 @@
 #include "engine/sources/SourceBank.h"
 #include "engine/voice/GlobalVoicePool.h"
 
+#include <bit>
 #include <cmath>
 #include <cstring>
 
 namespace engine::mix
 {
+struct TrackSlots::SplitTrackCell
+{
+    StereoBlock trackBuf {};
+    StereoBlock sendBuf {};
+    StereoBlock sendBBuf {};
+    Mixer::TrackResult tr {};
+    bool on = false;
+};
+
+struct TrackSlots::SplitScratch
+{
+    std::array<SplitTrackCell, kMaxSplitTracks> cells {};
+};
+
+TrackSlots::TrackSlots() : splitScratch_(std::make_unique<SplitScratch>()) // rt-ok: message thread, construction
+{
+}
+
+TrackSlots::~TrackSlots() = default;
 void TrackSlots::renderTrack(int track) noexcept
 {
     const auto t = static_cast<std::size_t>(track & (kTracks - 1));
@@ -230,6 +250,11 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
     const bool isFocused = static_cast<int>(ri) == focusedRack_;
     const std::uint16_t poolTracks = voicePool_ != nullptr ? voicePool_->activeTracksMask(rack) : 0u;
 
+    // UBSan-safe zero-init audit (PR-E1C-4 T4.1):
+    // - scratch (StageAScratch, 1 KB) stays zero-initialized once per rack so stripTrackCell() never observes
+    //   uninitialized floats when on == false or a source partially writes trackBuf.
+    // - rackSendAccum / rackSendBAccum are only read after summary.sendUsed / summary.sendBUsed is latched via
+    //   memcpy(), and kept zero-initialized once per rack for deterministic MSan/UBSan cleanliness.
     StageAScratch scratch {};
     alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
     alignas(16) float muteGain[kBlockFrames] {};
@@ -445,6 +470,368 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         fx_->commitParallelSlotUpdates();
         fx_->setParallelProcessing(false);
     }
+    if (mixer_ != nullptr)
+        mixer_->endTracksMultiRack(b, workRacksMask);
+}
+
+void TrackSlots::renderSplitTrack(int rack, int track, SplitTrackCell& cell, float* gains, float* muteGain,
+                                  const MultiRackCtx& ctx) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
+    const std::uint16_t awakeMask = (*ctx.awakeMasks)[ri];
+    const std::uint16_t keepAlive = (*ctx.keepAliveMasks)[ri];
+    const std::uint16_t ghostMask = (*ctx.ghostMasks)[ri];
+    const std::uint16_t poolTracks = voicePool_ != nullptr ? voicePool_->activeTracksMask(rack) : 0u;
+
+    const bool awake = ((awakeMask >> track) & 1u) != 0u;
+    const bool keep = ((keepAlive >> track) & 1u) != 0u;
+    const bool ghost = ((ghostMask >> track) & 1u) != 0u;
+
+    cell.tr = {};
+    cell.on = false;
+
+    const bool trySources =
+        sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(rack, track));
+    bool on = awake && trySources &&
+              sources_->render(rack, track, ctx.b->inputs.data(), static_cast<int>(ctx.b->inputs.size()),
+                               cell.trackBuf.l, cell.trackBuf.r);
+    if (awake && voicePool_ != nullptr && ((poolTracks >> track) & 1u) != 0u)
+    {
+        if (! on)
+        {
+            if (voicePool_->renderTrack(rack, track, cell.trackBuf.l, cell.trackBuf.r))
+                on = true;
+        }
+        else
+        {
+            alignas(16) float poolL[kBlockFrames] {};
+            alignas(16) float poolR[kBlockFrames] {};
+            if (voicePool_->renderTrack(rack, track, poolL, poolR))
+            {
+                dsp::add(cell.trackBuf.l, poolL, kBlockFrames);
+                dsp::add(cell.trackBuf.r, poolR, kBlockFrames);
+            }
+        }
+    }
+    if (! on && awake && ((fx_ != nullptr && ! fx_->insertIdle(rack, track)) || keep))
+    {
+        cell.trackBuf.clear();
+        on = true;
+    }
+    cell.on = on;
+    if (mixer_ != nullptr)
+        mixer_->stripTrackCell(rack, track, cell.trackBuf, cell.sendBuf, &cell.sendBBuf, gains, muteGain, fx_, afs_,
+                               nullptr, on, ghost, cell.tr);
+}
+
+void TrackSlots::flatMultiRackJob(void* rawCtx, std::uint32_t workerMask) noexcept
+{
+    auto* ctx = static_cast<FlatMultiRackCtx*>(rawCtx);
+    if ((workerMask & 1u) != 0u)
+    {
+        for (std::uint32_t rm = ctx->coreWholeRacks; rm != 0u; rm &= rm - 1u)
+            ctx->self->renderRackAllTracks(std::countr_zero(rm), ctx->baseCtx);
+        if (ctx->coreSplitCount != 0u)
+        {
+            alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
+            alignas(16) float muteGain[kBlockFrames] {};
+            for (std::uint16_t i = 0; i < ctx->coreSplitCount; ++i)
+            {
+                const auto& item = ctx->coreSplitTracks[i];
+                ctx->self->renderSplitTrack(item.rack, item.track, ctx->self->splitScratch_->cells[item.slot], gains,
+                                            muteGain, ctx->baseCtx);
+            }
+        }
+    }
+    if ((workerMask & 2u) != 0u)
+    {
+        for (std::uint32_t rm = ctx->helperWholeRacks; rm != 0u; rm &= rm - 1u)
+            ctx->self->renderRackAllTracks(std::countr_zero(rm), ctx->baseCtx);
+        if (ctx->helperSplitCount != 0u)
+        {
+            alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
+            alignas(16) float muteGain[kBlockFrames] {};
+            for (std::uint16_t i = 0; i < ctx->helperSplitCount; ++i)
+            {
+                const auto& item = ctx->helperSplitTracks[i];
+                ctx->self->renderSplitTrack(item.rack, item.track, ctx->self->splitScratch_->cells[item.slot], gains,
+                                            muteGain, ctx->baseCtx);
+            }
+        }
+    }
+}
+
+void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
+                                  const std::array<std::uint16_t, kScenes>& awakeMasks,
+                                  const std::array<std::uint16_t, kScenes>& keepAliveMasks,
+                                  const std::array<std::uint16_t, kScenes>& ghostMasks,
+                                  const std::array<std::array<std::uint16_t, kTracks>, kScenes>& trackCosts) noexcept
+{
+    MultiRackCtx baseCtx {this, &b, &awakeMasks, &keepAliveMasks, &ghostMasks};
+    if (forkJoin_ == nullptr || ! forkJoin_->hasWorker() || splitScratch_ == nullptr)
+    {
+        if (forkJoin_ != nullptr)
+            forkJoin_->recordSkippedWorker();
+        multiRackJob(&baseCtx, static_cast<std::uint32_t>(workRacksMask));
+        if (mixer_ != nullptr)
+            mixer_->endTracksMultiRack(b, workRacksMask);
+        return;
+    }
+
+    const FlatTrackPartition part = computeFlatTrackPartition(workRacksMask, trackCosts);
+    if (part.helperCount == 0u)
+    {
+        forkJoin_->recordSkippedWorker();
+        multiRackJob(&baseCtx, static_cast<std::uint32_t>(workRacksMask));
+        if (mixer_ != nullptr)
+            mixer_->endTracksMultiRack(b, workRacksMask);
+        return;
+    }
+
+    std::array<std::uint16_t, kScenes> helperTrackMasks {};
+    std::array<std::uint32_t, kScenes> rackCoreLoad {};
+    std::array<std::uint32_t, kScenes> rackHelperLoad {};
+    for (std::uint16_t i = 0; i < part.coreCount; ++i)
+    {
+        const auto& it = part.coreItems[i];
+        rackCoreLoad[it.rack] += it.cost;
+    }
+    for (std::uint16_t i = 0; i < part.helperCount; ++i)
+    {
+        const auto& it = part.helperItems[i];
+        helperTrackMasks[it.rack] = static_cast<std::uint16_t>(helperTrackMasks[it.rack] | (1u << it.track));
+        rackHelperLoad[it.rack] += it.cost;
+    }
+
+    std::uint16_t splitRacks = part.splitRacksMask;
+    std::uint16_t helperWhole = static_cast<std::uint16_t>(part.helperRacksMask & ~splitRacks);
+    std::uint16_t coreWhole = static_cast<std::uint16_t>(workRacksMask & ~splitRacks & ~helperWhole);
+
+    // Ensure total tracks across split racks fit within pre-allocated kMaxSplitTracks (64) without RT allocation.
+    std::array<std::uint16_t, kScenes> splitNeedMasks {};
+    std::size_t totalSplitNeeded = 0;
+    for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
+    {
+        const int r = std::countr_zero(rm);
+        const auto ri = static_cast<std::size_t>(r);
+        std::uint16_t needMask = awakeMasks[ri];
+        if (mixer_ != nullptr)
+        {
+            for (int t = 0; t < kTracks; ++t)
+                if (((needMask >> t) & 1u) == 0u && mixer_->trackRampsBusy(r, t))
+                    needMask = static_cast<std::uint16_t>(needMask | (1u << t));
+        }
+        splitNeedMasks[ri] = needMask;
+        totalSplitNeeded += static_cast<std::size_t>(std::popcount(needMask));
+    }
+    while (totalSplitNeeded > kMaxSplitTracks && splitRacks != 0u)
+    {
+        // Un-split the lowest-cost split rack and assign it whole to whichever core has more of its load.
+        int bestRack = -1;
+        std::uint32_t bestLoad = ~std::uint32_t {0};
+        for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
+        {
+            const int r = std::countr_zero(rm);
+            const auto ri = static_cast<std::size_t>(r);
+            const std::uint32_t total = rackCoreLoad[ri] + rackHelperLoad[ri];
+            if (total < bestLoad)
+            {
+                bestLoad = total;
+                bestRack = r;
+            }
+        }
+        if (bestRack < 0)
+            break;
+        const auto bri = static_cast<std::size_t>(bestRack);
+        const auto bit = static_cast<std::uint16_t>(1u << bestRack);
+        splitRacks = static_cast<std::uint16_t>(splitRacks & ~bit);
+        totalSplitNeeded -= static_cast<std::size_t>(std::popcount(splitNeedMasks[bri]));
+        if (rackHelperLoad[bri] > rackCoreLoad[bri])
+            helperWhole = static_cast<std::uint16_t>(helperWhole | bit);
+        else
+            coreWhole = static_cast<std::uint16_t>(coreWhole | bit);
+    }
+
+    FlatMultiRackCtx fctx {};
+    fctx.self = this;
+    fctx.baseCtx = baseCtx;
+    fctx.coreWholeRacks = coreWhole;
+    fctx.helperWholeRacks = helperWhole;
+
+    std::array<std::array<std::int8_t, kTracks>, kScenes> slotMap {};
+    std::uint8_t nextSlot = 0;
+    for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
+    {
+        const int r = std::countr_zero(rm);
+        const auto ri = static_cast<std::size_t>(r);
+        slotMap[ri].fill(-1);
+        for (std::uint32_t tm = splitNeedMasks[ri]; tm != 0u; tm &= tm - 1u)
+        {
+            const int t = std::countr_zero(tm);
+            const std::uint8_t slot = nextSlot++;
+            slotMap[ri][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(slot);
+            const AssignedSplitTrack assigned {static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t), slot};
+            if (((helperTrackMasks[ri] >> t) & 1u) != 0u)
+                fctx.helperSplitTracks[fctx.helperSplitCount++] = assigned;
+            else
+                fctx.coreSplitTracks[fctx.coreSplitCount++] = assigned;
+        }
+    }
+
+    const bool hasCoreWork = fctx.coreWholeRacks != 0u || fctx.coreSplitCount != 0u;
+    const bool hasHelperWork = fctx.helperWholeRacks != 0u || fctx.helperSplitCount != 0u;
+    const bool managedParallel =
+        fx_ != nullptr && ! fx_->parallelProcessing() && hasCoreWork && hasHelperWork;
+    if (managedParallel)
+        fx_->setParallelProcessing(true);
+
+    if (hasCoreWork && hasHelperWork)
+        forkJoin_->run(&TrackSlots::flatMultiRackJob, &fctx, 1u, 2u);
+    else
+    {
+        forkJoin_->recordSkippedWorker();
+        flatMultiRackJob(&fctx, 3u);
+    }
+
+    if (managedParallel)
+    {
+        fx_->commitParallelSlotUpdates();
+        fx_->setParallelProcessing(false);
+    }
+
+    // Deterministic post-join reduction for split racks in strict ascending (rack, track) order for bit-exact parity.
+    for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
+    {
+        const int r = std::countr_zero(rm);
+        const auto ri = static_cast<std::size_t>(r);
+        const bool isFocused = r == focusedRack_;
+        StereoBlock rackSendAccum {};
+        StereoBlock rackSendBAccum {};
+        std::array<kernels::StereoMeter, kTracks> focusedMeters {};
+        Mixer::RackTrackSummary summary {};
+
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            const int slot = slotMap[ri][ti];
+            if (slot < 0)
+            {
+                if (mixer_ != nullptr)
+                    mixer_->setTrackPeak(r, t, 0.0f);
+                continue;
+            }
+            auto& cell = splitScratch_->cells[static_cast<std::size_t>(slot)];
+            if (isFocused && cell.on)
+                summary.focusedActiveTracks |= (1u << t);
+            if (mixer_ == nullptr)
+                continue;
+            const auto& tr = cell.tr;
+            if (tr.rampsIdle)
+                summary.rampsIdleMask = static_cast<std::uint16_t>(summary.rampsIdleMask | (1u << t));
+            if (tr.sendBRampIdle)
+                summary.sendBRampsIdleMask = static_cast<std::uint16_t>(summary.sendBRampsIdleMask | (1u << t));
+            if (! tr.muteSettled)
+                summary.settledMuteMask = static_cast<std::uint16_t>(summary.settledMuteMask & ~(1u << t));
+            if (! tr.out)
+            {
+                mixer_->setTrackPeak(r, t, 0.0f);
+                continue;
+            }
+
+            const bool needSanitize = ! std::isfinite(tr.meter.sumL + tr.meter.sumR) ||
+                                      (tr.meter.peakL > 0.0f && tr.meter.peakL < base::kDenormalThreshold) ||
+                                      (tr.meter.peakR > 0.0f && tr.meter.peakR < base::kDenormalThreshold);
+            if (needSanitize)
+            {
+                for (int i = 0; i < kBlockFrames; ++i)
+                {
+                    const float l = cell.trackBuf.l[i];
+                    const float rSample = cell.trackBuf.r[i];
+                    const float al = l < 0.0f ? -l : l;
+                    const float ar = rSample < 0.0f ? -rSample : rSample;
+                    cell.trackBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
+                    cell.trackBuf.r[i] = (std::isfinite(rSample) && ar >= base::kDenormalThreshold) ? rSample : 0.0f;
+                }
+            }
+
+            if (! summary.rackHasOut)
+            {
+                std::memcpy(&b.rackBus[ri], &cell.trackBuf, sizeof(StereoBlock));
+                summary.rackHasOut = true;
+            }
+            else
+            {
+                dsp::add(b.rackBus[ri].l, cell.trackBuf.l, kBlockFrames);
+                dsp::add(b.rackBus[ri].r, cell.trackBuf.r, kBlockFrames);
+            }
+            summary.renderedTracks = static_cast<std::uint16_t>(summary.renderedTracks | (1u << t));
+
+            if (tr.send)
+            {
+                if (needSanitize)
+                {
+                    for (int i = 0; i < kBlockFrames; ++i)
+                    {
+                        const float l = cell.sendBuf.l[i];
+                        const float rSample = cell.sendBuf.r[i];
+                        const float al = l < 0.0f ? -l : l;
+                        const float ar = rSample < 0.0f ? -rSample : rSample;
+                        cell.sendBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
+                        cell.sendBuf.r[i] = (std::isfinite(rSample) && ar >= base::kDenormalThreshold) ? rSample : 0.0f;
+                    }
+                }
+                if (! summary.sendUsed)
+                {
+                    std::memcpy(&rackSendAccum, &cell.sendBuf, sizeof(StereoBlock));
+                    summary.sendUsed = true;
+                }
+                else
+                {
+                    dsp::add(rackSendAccum.l, cell.sendBuf.l, kBlockFrames);
+                    dsp::add(rackSendAccum.r, cell.sendBuf.r, kBlockFrames);
+                }
+            }
+            if (tr.sendB)
+            {
+                if (needSanitize)
+                {
+                    for (int i = 0; i < kBlockFrames; ++i)
+                    {
+                        const float l = cell.sendBBuf.l[i];
+                        const float rSample = cell.sendBBuf.r[i];
+                        const float al = l < 0.0f ? -l : l;
+                        const float ar = rSample < 0.0f ? -rSample : rSample;
+                        cell.sendBBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
+                        cell.sendBBuf.r[i] = (std::isfinite(rSample) && ar >= base::kDenormalThreshold) ? rSample : 0.0f;
+                    }
+                }
+                if (! summary.sendBUsed)
+                {
+                    std::memcpy(&rackSendBAccum, &cell.sendBBuf, sizeof(StereoBlock));
+                    summary.sendBUsed = true;
+                }
+                else
+                {
+                    dsp::add(rackSendBAccum.l, cell.sendBBuf.l, kBlockFrames);
+                    dsp::add(rackSendBAccum.r, cell.sendBBuf.r, kBlockFrames);
+                }
+            }
+
+            mixer_->setTrackPeak(r, t, std::max(tr.meter.peakL, tr.meter.peakR));
+            if (isFocused)
+            {
+                std::memcpy(&b.track[ti], &cell.trackBuf, sizeof(StereoBlock));
+                focusedMeters[ti] = tr.meter;
+                summary.focusedStripOut = static_cast<std::uint16_t>(summary.focusedStripOut | (1u << t));
+            }
+        }
+
+        if (mixer_ != nullptr)
+            mixer_->recordRackTrackSummary(r, summary, summary.sendUsed ? &rackSendAccum : nullptr,
+                                           summary.sendBUsed ? &rackSendBAccum : nullptr,
+                                           isFocused ? &focusedMeters : nullptr);
+    }
+
     if (mixer_ != nullptr)
         mixer_->endTracksMultiRack(b, workRacksMask);
 }

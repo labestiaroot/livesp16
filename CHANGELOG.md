@@ -7,6 +7,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Multi-Rack SMP Coupling, Soak & Cachegrind Hardening (`PR #56` / PR-E1C-1 → PR-E1C-4):**
+  - **PR-E1C-1 (`#56`):** WSOLA `1.0x` fast-path, `DspBudgetGovernor` real `monotonicNs()` cycle measurement + `holdNewStretch()`, `vol==0` settled track culling with sidechain/AFS/send/FX exemptions, and `GlobalVoicePool` `2 ms` StealTail de-click with cross-rack bus isolation.
+  - **PR-E1C-2 (`#57`):** `MultiDelay`/`AutoFilter`/`StudioComp` zero-double-`libm` hot-path optimization, `FxShell`/`FxProcessor` fused non-finite+peak scan & data-driven `EffectDescriptor::tailSeconds`, and `Mixer.h` PR-MR-05 Send-return pre-Master FX contract alignment.
+  - **PR-E1C-3 (`#58`):** Layered rack BPM hijack guard in `SceneOps::SetCurrent`, `pasteScene`/`copySceneTo` sidechain cycle sanitization & AFS ownership cleanup, and `Packages::importScene` `launchMode` preservation + 64-track FX chain budget + sidechain sanitization.
+  - **PR-E1C-4:** Flattened (`rack`, `track`) LPT `ForkJoin` partitioning on Core 1 + Core 3 (`ADR-TWL-03`), lock-free 256-event `RtFlightRecorder`, `FxSlotBank::commitParallelSlotUpdates` `O(active)` bitmask, `SecondaryBridge::AtomicRatio` 32-bit `armel` lock-free seqlock, and `16x16` stress soak suite.
 - **Clang-Tidy Wave 2 Delta Filtering & Audit Regression Tests (`PR #55` / PR-E1B-3, `ca520d67`):**
   - **`scripts/ci-audit.sh` `--changed-only <base-ref>`:** Added delta PR filtering that restricts `clang-tidy` to files touched against a given base git ref, with automatic full-sweep fallback whenever `.clang-tidy` configuration, `src/` sources, or base headers change.
   - **`tests/unit/tools/test_ci_audit.py`:** Expanded the audit suite to `22` tests covering `--changed-only` delta selection, full-sweep fallback, and `9/9` blocking CI/release gate invariants.
