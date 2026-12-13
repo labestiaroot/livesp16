@@ -451,7 +451,7 @@ void CommandGroup::collectChanges(ChangeSet& changes) const
 
 std::size_t CommandGroup::sizeBytes() const
 {
-    std::size_t bytes = sizeof(*this) + heapBytes(label_) + children_.capacity() * sizeof(children_[0]);
+    std::size_t bytes = sizeof(*this) + heapBytes(label_) + children_.size() * sizeof(children_[0]);
     for (const auto& child : children_)
         bytes += child->sizeBytes();
     return bytes;

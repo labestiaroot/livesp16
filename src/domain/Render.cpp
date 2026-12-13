@@ -47,8 +47,23 @@ constexpr float kSilence = 3.1622776e-5f; // −90 dBFS
 constexpr double kNormalizeTarget = 0.8912509381337456; // −1 dBFS (REN-011)
 constexpr int kSettleBlocks = 16; // the project's messages (≤ 512 a block) and sample swaps are in before PLAY
 
-double tempoOf(const model::Project& p, int /*scene*/) noexcept
+bool validBitDepth(int bitDepth) noexcept // lint-ok: bit depths, not track counts
 {
+    return bitDepth == 16 || bitDepth == 24 || bitDepth == 32; // lint-ok: bit depths
+}
+
+double tempoOf(const model::Project& p, int scene) noexcept
+{
+    if (scene >= 0 && scene < base::kScenes)
+    {
+        const auto& sc = p.scenes[static_cast<std::size_t>(scene)];
+        if (sc.bus.launchMode == model::LaunchMode::Exclusive && sc.bpm.has_value())
+        {
+            const double b = *sc.bpm;
+            if (std::isfinite(b) && b > 0.0 && b < 1000.0)
+                return b;
+        }
+    }
     return p.settings.tempo;
 }
 
@@ -542,6 +557,11 @@ Rendered OfflineRender::take()
 
 std::vector<std::byte> encodeWav(const Rendered& r, int bitDepth, bool normalize, double& peakDb)
 {
+    if (! validBitDepth(bitDepth))
+    {
+        peakDb = -120.0;
+        return {};
+    }
     const std::size_t n = std::min(r.left.size(), r.right.size());
     float peak = 0;
     for (std::size_t i = 0; i < n; ++i)
@@ -597,6 +617,11 @@ std::vector<std::byte> encodeWav(const Rendered& r, int bitDepth, bool normalize
 
 base::Result<void> writeWav(const std::filesystem::path& file, const Rendered& r, int bitDepth, bool normalize, double& peakDb)
 {
+    if (! validBitDepth(bitDepth))
+    {
+        peakDb = -120.0;
+        return base::Result<void>::failure("Unsupported bit depth");
+    }
     std::error_code ec;
     std::filesystem::create_directories(file.parent_path(), ec);
     const auto bytes = encodeWav(r, bitDepth, normalize, peakDb);
@@ -625,12 +650,13 @@ std::filesystem::path fileFor(const std::filesystem::path& dir, std::string_view
         }
     }
     std::error_code ec;
-    for (int n = 1;; ++n)
+    for (int n = 1; n < 1000; ++n) // lint-ok: file index bound, not a track count
     {
         auto f = dir / (stem + "_" + std::to_string(n) + ".wav");
         if (! std::filesystem::exists(f, ec))
             return f;
     }
+    return dir / (stem + "_1000.wav");
 }
 
 namespace
@@ -654,7 +680,7 @@ public:
     {
         std::size_t n = sizeof(*this);
         for (const auto& r : pool_)
-            n += sizeof(r) + r.id.capacity() + r.path.capacity() + r.name.capacity();
+            n += sizeof(r) + r.id.size() + r.path.size() + r.name.size();
         return n;
     }
 

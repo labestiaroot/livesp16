@@ -27,11 +27,11 @@ static_assert(static_cast<int>(PadMode::Scale) == static_cast<int>(engine::notes
               static_cast<int>(PadMode::Mute) == static_cast<int>(engine::notes::PadMode::Mute) &&
               static_cast<int>(PadMode::Slice) == static_cast<int>(engine::notes::PadMode::Slice));
 static_assert(static_cast<int>(model::ribbon::Mode::Pitch) == 0);
+static_assert(base::kPads == base::kTracks);
 
 constexpr std::string_view kRecordLabel = "RECORD"; // edit::CommandGroup's recording-pass label
-// The panel's range: 4 steps to 4 bars (manual A p.83, the correction of p.10: "a minimum of 4 steps", not 8; SCN-011).
-// Files hold 1–64.
-constexpr int kMinLength = 4, kMaxLength = base::kStepsPerPattern;
+// Pattern lengths 1–64 (files hold 1–64; the panel enforces 4–64 per manual A p.83, SCN-011).
+constexpr int kMinLength = 1, kMaxLength = base::kStepsPerPattern;
 
 int wrap(int v, int n) noexcept { return ((v % n) + n) % n; }
 base::SceneIndex sceneOf(int s) noexcept { return base::SceneIndex {wrap(s, base::kScenes)}; }
@@ -86,7 +86,30 @@ public:
         }
     }
     std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
-    void collectChanges(edit::ChangeSet&) const override {}
+    void collectChanges(edit::ChangeSet& c) const override
+    {
+        const auto pat = base::PatternIndex {pattern_ & (base::kPatterns - 1)};
+        switch (scope_)
+        {
+        case model::PatternScope::Global:
+            for (int s = 0; s < base::kScenes; ++s)
+                c.add(edit::StructuralChange {edit::Structure::TrackPattern,
+                                              base::Scope::ofTrack(base::SceneIndex {s}, base::TrackIndex {0}), pat});
+            break;
+        case model::PatternScope::Scene:
+            c.add(edit::StructuralChange {
+                edit::Structure::TrackPattern,
+                base::Scope::ofTrack(base::SceneIndex {scene_ & (base::kScenes - 1)}, base::TrackIndex {0}), pat});
+            break;
+        case model::PatternScope::Track:
+            c.add(edit::StructuralChange {
+                edit::Structure::TrackPattern,
+                base::Scope::ofTrack(base::SceneIndex {scene_ & (base::kScenes - 1)},
+                                     base::TrackIndex {track_ & (base::kTracks - 1)}),
+                pat});
+            break;
+        }
+    }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
@@ -219,7 +242,9 @@ int Performer::stripPosition() const noexcept
 std::uint8_t Performer::stripLeds() const noexcept
 {
     const int p = stripPosition();
-    return model::ribbon::ledMask(static_cast<model::ribbon::Mode>(stripMode_), p < 0 ? 0 : p, p >= 0,
+    if (p < 0)
+        return 0;
+    return model::ribbon::ledMask(static_cast<model::ribbon::Mode>(stripMode_), p, true,
                                   static_cast<model::ribbon::RepeatZones>(stripRepeatZones_));
 }
 

@@ -61,7 +61,7 @@ public:
     {
         c.add(edit::StructuralChange {edit::Structure::Name, base::Scope::ofScene(sceneIx(scene_)), {}});
     }
-    std::size_t sizeBytes() const override { return sizeof(*this) + name_.capacity(); }
+    std::size_t sizeBytes() const override { return sizeof(*this) + name_.size(); }
 
 private:
     int scene_;
@@ -122,7 +122,7 @@ public:
     {
         std::size_t n = sizeof(*this);
         for (const auto& l : lanes_)
-            n += sizeof(l) + l.param.capacity() + l.points.capacity() * sizeof(model::MotionPoint);
+            n += sizeof(l) + l.param.size() + l.points.size() * sizeof(model::MotionPoint);
         return n;
     }
 
@@ -237,11 +237,14 @@ std::unique_ptr<edit::Command> finish(std::unique_ptr<edit::CommandGroup> g)
     return g;
 }
 
-// EDT-005 / EDT-006: where copied step i (of `count`) lands.
+// EDT-005 / EDT-006: where copied step i lands; wraps at the target length when the span fits so non-64 lengths
+// stay in range, else keeps its matrix position (mod 64).
 int place(int first, int i, int count, int length) noexcept
 {
     const int len = std::clamp(length, 1, base::kStepsPerPattern);
-    return count <= len ? (first + i) % len : (first + i) & (base::kStepsPerPattern - 1);
+    if (count <= len)
+        return (first + i) % len;
+    return (first + i) % base::kStepsPerPattern;
 }
 
 void clearLocksAt(Pattern& pat, int step, int track)
@@ -850,13 +853,60 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
         return nullptr;
     auto intoA = std::make_unique<Scene>(p.scenes[at(b)]);
     auto intoB = std::make_unique<Scene>(p.scenes[at(a)]);
-    if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)])
+    sanitizeSceneTrackSidechains(p, a, *intoA);
+    sanitizeSceneTrackSidechains(p, b, *intoB);
+    const std::pair<int, Scene*> targets[] {{a, intoA.get()}, {b, intoB.get()}};
+    for (const auto& entry : targets)
+    {
+        model::Project tmp = p;
+        tmp.scenes[at(entry.first)] = *entry.second;
+        for (int u = 0; u < base::kRackChainMax; ++u)
+        {
+            auto& sc = entry.second->bus.chainSlot(u).sidechain;
+            if (! sc.isActive())
+                continue;
+            const auto kindVal = static_cast<std::uint8_t>(sc.kind);
+            const auto tapVal = static_cast<std::uint8_t>(sc.tap);
+            if (kindVal > static_cast<std::uint8_t>(model::BusKind::Master) ||
+                tapVal > static_cast<std::uint8_t>(model::SidechainTap::PostInsert))
+            {
+                sc = {};
+                continue;
+            }
+            if ((sc.kind == model::BusKind::Track && (sc.index >= base::kTracks || sc.rack < -1 || sc.rack >= base::kRacks)) ||
+                (sc.kind == model::BusKind::Rack && sc.index >= base::kRackBuses) ||
+                (sc.kind == model::BusKind::Send && sc.index >= base::kSendBuses) ||
+                (sc.kind == model::BusKind::Master && sc.index != 0))
+            {
+                sc = {};
+                continue;
+            }
+            const ChainAddress addr {ChainTarget::Rack, static_cast<std::uint8_t>(entry.first),
+                                     static_cast<std::uint8_t>(u)};
+            if (wouldCreateSidechainCycle(tmp, entry.first, addr, sc))
+                sc = {};
+        }
+    }
+    if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)] &&
+        p.settings.afs.targetRack != a && p.settings.afs.targetRack != b)
         return nullptr;
     auto g = std::make_unique<edit::CommandGroup>("SWAP SCENE");
     if (*intoA != p.scenes[at(a)])
         g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(a)), std::move(intoA)));
     if (*intoB != p.scenes[at(b)])
         g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(b)), std::move(intoB)));
+    const auto& afs = p.settings.afs;
+    if (afs.enabled && afs.routeMode != model::AfsRouteMode::Off &&
+        afs.routeMode != model::AfsRouteMode::Master &&
+        (afs.targetKind == model::AfsTargetKind::Rack || afs.targetKind == model::AfsTargetKind::Track) &&
+        (afs.targetRack == a || afs.targetRack == b))
+    {
+        model::AfsSettings remapped = afs;
+        remapped.targetRack = afs.targetRack == a ? b : a;
+        g->add(std::make_unique<edit::SetProjectAfs>(remapped));
+    }
+    if (g->empty())
+        return nullptr;
     return g;
 }
 

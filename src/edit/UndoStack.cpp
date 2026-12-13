@@ -101,6 +101,7 @@ void UndoStack::setCapBytes(std::size_t cap)
 void UndoStack::pushEntry(std::deque<Entry>& stack, std::unique_ptr<Command> cmd, std::uint64_t restores,
                           double nowMs, bool sealed)
 {
+    // sizeBytes() already measures the command's actual size, never its capacity.
     const std::size_t bytes = cmd->sizeBytes();
     bytes_ += bytes;
     stack.push_back(Entry {std::move(cmd), bytes, restores, nowMs, sealed});
