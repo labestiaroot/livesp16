@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Forensic unit tests for PR-E1A hybrid CI/CD infrastructure (SPEC-E1A-01..10).
+"""Forensic unit tests for the hybrid CI/CD infrastructure (SPEC-E1A-01..10, SPEC-E1B-08..13).
 
 Covers:
   - scripts/ci-audit.sh hygiene, syntax, CLI validation, --lint, --armel-opt, --rt-audit
+  - scripts/ci-audit.sh --clang-tidy --exclude-from / --exclude-db / --keep-going / --changed-only
+  - --changed-only delta selection: single TU, module header fan-out, full-sweep fallbacks, docs-only
   - 2-tier .clang-tidy YAML configuration hierarchy
   - CMakePresets.json (headless-tsan, headless-relsan)
   - CMakeLists.txt APP_TSAN / APP_SANITIZERS FATAL_ERROR configure guards
-  - .github/workflows/ci.yml and release.yml structural, timeout, blocking/diagnostic & env-binding invariants
-  - Clean-room INV-FW-03 hygiene across PR-E1A tooling artifacts
+  - .github/workflows/ci.yml and release.yml structural, timeout, blocking & env-binding invariants
+  - Removal of .github/clang-tidy-wave2-excludes.txt and full clang-tidy blocking promotion (Wave 2B)
+  - Clean-room INV-FW-03 hygiene across the CI/CD tooling artifacts
 """
 
 from __future__ import annotations
@@ -425,29 +428,23 @@ class CiAuditScriptTests(unittest.TestCase):
             leak_malloc = run_cmd([str(CI_AUDIT), "--rt-audit", str(bdir)])
             self.assertNotEqual(leak_malloc.returncode, 0, "malloc inside dsp::process must fail --rt-audit")
 
-    def test_clang_tidy_wave2_excludes_file(self) -> None:
-        self.assertTrue(CLANG_TIDY_WAVE2_EXCLUDES.is_file(), f"Missing {CLANG_TIDY_WAVE2_EXCLUDES}")
-        raw = CLANG_TIDY_WAVE2_EXCLUDES.read_bytes()
-        self.assertNotIn(b"\r", raw, "clang-tidy-wave2-excludes.txt must use LF line endings")
-        text = raw.decode("utf-8")
-        self.assertNotIn("freesp16", text.lower())
-        self.assertNotIn("deck::", text)
-
-        prefixes = [
-            line.strip()
-            for line in text.splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        ]
-        expected = [
-            "src/services/",
-            "src/domain/",
-            "src/surface/",
-            "src/gui/",
-            "src/app/",
-        ]
-        self.assertEqual(prefixes, expected)
-        for prefix in prefixes:
-            self.assertTrue((REPO_ROOT / prefix).is_dir(), f"Excluded Wave 2 directory missing: {prefix}")
+    def test_wave2_excludes_manifest_is_removed(self) -> None:
+        """PR-E1B-3: the Wave 2 exclusion manifest is deleted and unreferenced by CI."""
+        self.assertFalse(
+            CLANG_TIDY_WAVE2_EXCLUDES.exists(),
+            f"{CLANG_TIDY_WAVE2_EXCLUDES} must be removed once all 19 modules are clang-tidy clean",
+        )
+        for wf_path in (CI_YML, RELEASE_YML):
+            text = wf_path.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "clang-tidy-wave2-excludes",
+                text,
+                f"{wf_path.name} still references the removed Wave 2 exclusion manifest",
+            )
+        self.assertFalse(
+            [p.name for p in CLANG_TIDY_WAVE2_EXCLUDES.parent.glob("*wave2*")],
+            "No stale Wave 2 exclusion artifacts may remain under .github/",
+        )
 
     def test_clang_tidy_exclude_from_and_exclude_db_cli(self) -> None:
         if platform.system() != "Linux":
@@ -577,6 +574,191 @@ class CiAuditScriptTests(unittest.TestCase):
             self.assertEqual(zero_left.returncode, 0, f"Full --exclude-db dedup failed:\n{zero_left.stdout}\n{zero_left.stderr}")
             self.assertIn("PASS (0/0 clean", zero_left.stdout)
             self.assertFalse(log_file.exists())
+
+
+class ClangTidyChangedOnlyTests(unittest.TestCase):
+    """PR-E1B-3 `--clang-tidy --changed-only <base_ref>` delta selection over ephemeral git repos.
+
+    Each test builds a throwaway repository that mirrors `REPO_ROOT` layout (the audit script is
+    copied to `<fixture>/scripts/ci-audit.sh`, so the script resolves the fixture as its repo root),
+    commits a base state, then commits exactly one delta and runs the real audit script against a
+    synthetic `compile_commands.json` with a logging `clang-tidy` stub on PATH.
+    """
+
+    TU_SOURCES = {
+        "src/dsp/Filters.cpp": "namespace dsp { int filters() { return 1; } }\n",
+        "src/dsp/Oscillator.cpp": "namespace dsp { int oscillator() { return 2; } }\n",
+        "src/engine/Engine.cpp": "namespace engine { int engine() { return 3; } }\n",
+    }
+    SUPPORT_FILES = {
+        "src/dsp/Filters.h": "#pragma once\nnamespace dsp { int filters(); }\n",
+        "src/base/Log.h": "#pragma once\nnamespace base { int log(); }\n",
+        "docs/GUIDE.md": "# Fixture guide\n",
+        ".clang-tidy": "---\nChecks: '-*'\nWarningsAsErrors: '*'\n",
+        "CMakeLists.txt": "# fixture root\n",
+    }
+
+    def setUp(self) -> None:
+        if platform.system() != "Linux":
+            self.skipTest("--changed-only git fixtures run on Linux/WSL2")
+        for tool in ("git", "bash", "python3"):
+            if not shutil.which(tool):
+                self.skipTest(f"{tool} is required for --changed-only fixtures")
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name).resolve()
+
+        self.repo = self.root / "repo"
+        (self.repo / "scripts").mkdir(parents=True)
+        self.script = self.repo / "scripts" / "ci-audit.sh"
+        shutil.copy2(CI_AUDIT, self.script)
+        self.script.chmod(0o755)
+
+        for rel, content in {**self.TU_SOURCES, **self.SUPPORT_FILES}.items():
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+
+        self._git("init", "-q")
+        self._git("config", "user.email", "qa@example.invalid")
+        self._git("config", "user.name", "QA Fixture")
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", "fixture base")
+        self.base_ref = self._git("rev-parse", "HEAD").stdout.strip()
+        self.assertRegex(self.base_ref, r"^[0-9a-f]{40}$", "git fixture base ref must be a full SHA")
+
+        self.build = self.root / "build"
+        self.build.mkdir()
+        self.db = self.build / "compile_commands.json"
+        self.db.write_text(
+            json.dumps(
+                [
+                    {
+                        "directory": str(self.build),
+                        "command": f"clang++ -std=c++20 -c {self.repo / rel} -o obj.o",
+                        "file": str(self.repo / rel),
+                    }
+                    for rel in self.TU_SOURCES
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+        fake_bin = self.root / "bin"
+        fake_bin.mkdir()
+        self.log = self.root / "clang-tidy.log"
+        fake_ct = fake_bin / "clang-tidy"
+        fake_ct.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, pathlib, sys\n"
+            "with pathlib.Path(os.environ['FAKE_CT_LOG']).open('a', encoding='utf-8') as fh:\n"
+            "    fh.write(sys.argv[-1] + '\\n')\n"
+            "sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        fake_ct.chmod(0o755)
+        self.env = {
+            "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+            "FAKE_CT_LOG": str(self.log),
+        }
+
+    def _git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        res = run_cmd(["git", *args], cwd=self.repo)
+        if res.returncode != 0:
+            self.fail(f"git {' '.join(args)} failed: {res.stdout}{res.stderr}")
+        return res
+
+    def _commit_change(self, rel: str, content: str) -> None:
+        """Reset to the base commit, then create exactly one delta commit for `rel`."""
+        self._git("reset", "-q", "--hard", self.base_ref)
+        target = self.repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", f"change {rel}")
+
+    def _invoked_tus(self) -> list[str]:
+        if not self.log.exists():
+            return []
+        return sorted(self.log.read_text(encoding="utf-8").splitlines())
+
+    def _run_changed_only(self) -> subprocess.CompletedProcess[str]:
+        if self.log.exists():
+            self.log.unlink()
+        return run_cmd(
+            ["bash", str(self.script), "--clang-tidy", str(self.build), "--changed-only", self.base_ref],
+            env=self.env,
+        )
+
+    def _tu(self, rel: str) -> str:
+        return str(self.repo / rel)
+
+    def test_single_changed_source_runs_only_that_tu(self) -> None:
+        self._commit_change("src/dsp/Filters.cpp", "namespace dsp { int filters() { return 42; } }\n")
+        res = self._run_changed_only()
+        self.assertEqual(res.returncode, 0, f"--changed-only single TU failed:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("auditing 1 src/ translation unit(s)", res.stdout)
+        self.assertIn("1 changed TU(s)", res.stdout)
+        self.assertIn("ci-audit: --clang-tidy PASS (1/1 clean)", res.stdout)
+        self.assertEqual(self._invoked_tus(), [self._tu("src/dsp/Filters.cpp")])
+
+    def test_changed_header_expands_to_full_module(self) -> None:
+        self._commit_change(
+            "src/dsp/Filters.h",
+            "#pragma once\nnamespace dsp { int filters(); int extra(); }\n",
+        )
+        res = self._run_changed_only()
+        self.assertEqual(res.returncode, 0, f"--changed-only header fan-out failed:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("auditing 2 src/ translation unit(s)", res.stdout)
+        self.assertIn("2 changed TU(s)", res.stdout)
+        self.assertEqual(
+            self._invoked_tus(),
+            sorted([self._tu("src/dsp/Filters.cpp"), self._tu("src/dsp/Oscillator.cpp")]),
+        )
+
+    def test_config_and_base_header_changes_trigger_full_sweep(self) -> None:
+        cases = (
+            (
+                ".clang-tidy",
+                "---\nChecks: '-*'\nWarningsAsErrors: '*'\nHeaderFilterRegex: 'src/.*'\n",
+                "global config change",
+            ),
+            (
+                "src/base/Log.h",
+                "#pragma once\nnamespace base { int log(); int extra(); }\n",
+                "src/base/ header change",
+            ),
+        )
+        for rel, content, reason in cases:
+            with self.subTest(changed=rel):
+                self._commit_change(rel, content)
+                res = self._run_changed_only()
+                self.assertEqual(
+                    res.returncode,
+                    0,
+                    f"--changed-only {rel} full sweep failed:\n{res.stdout}\n{res.stderr}",
+                )
+                self.assertIn("auditing 3 src/ translation unit(s)", res.stdout)
+                self.assertIn(f"full sweep ({reason})", res.stdout)
+                self.assertEqual(self._invoked_tus(), sorted(self._tu(r) for r in self.TU_SOURCES))
+
+    def test_docs_only_change_reports_zero_changed_tus(self) -> None:
+        self._commit_change("docs/GUIDE.md", "# Fixture guide\n\nDocumentation only.\n")
+        res = self._run_changed_only()
+        self.assertEqual(res.returncode, 0, f"docs-only --changed-only must exit 0:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("ci-audit: --clang-tidy PASS (0 changed TUs)", res.stdout)
+        self.assertEqual(self._invoked_tus(), [], "clang-tidy must not run for a docs-only change")
+
+    def test_changed_only_missing_base_ref_exits_2(self) -> None:
+        for argv in (
+            ["--clang-tidy", str(self.build), "--changed-only"],
+            ["--clang-tidy", str(self.build), "--changed-only", ""],
+        ):
+            with self.subTest(argv=argv):
+                res = run_cmd(["bash", str(self.script), *argv], env=self.env)
+                self.assertEqual(res.returncode, 2, f"Expected exit 2 for {argv}: {res.stdout}{res.stderr}")
+                self.assertIn("--changed-only requires a base git ref", res.stderr)
 
 
 class ClangTidyConfigTests(unittest.TestCase):
@@ -726,6 +908,7 @@ class WorkflowInvariantsTests(unittest.TestCase):
             "sdk",
             "armel",
             "rt-audit",
+            "clang-tidy",
             "relsan",
             "tsan",
             "publish-nightly",
@@ -772,9 +955,23 @@ class WorkflowInvariantsTests(unittest.TestCase):
         self.assertGreaterEqual(len(ubsan_steps), 2, "build job must set UBSAN_OPTIONS with halt_on_error=1")
 
         self.assertEqual(
-            jobs["publish-nightly"].get("needs"),
-            ["lint", "build", "bench", "sdk", "armel", "rt-audit", "relsan", "tsan"],
+            sorted(jobs["publish-nightly"].get("needs")),
+            sorted(
+                [
+                    "lint",
+                    "build",
+                    "bench",
+                    "sdk",
+                    "armel",
+                    "rt-audit",
+                    "clang-tidy",
+                    "relsan",
+                    "tsan",
+                ]
+            ),
+            "publish-nightly must gate on all 9 blocking jobs (clang-tidy included)",
         )
+        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 9)
 
         # Artifact uploads remain active on always() for promoted + diagnostic jobs
         artifact_jobs = {
@@ -793,41 +990,71 @@ class WorkflowInvariantsTests(unittest.TestCase):
             self.assertEqual(len(uploads), 1, f"Job '{job_id}' must upload '{artifact_name}'")
             self.assertEqual(uploads[0].get("if"), "always()")
 
-        # PR-E1B-2: Wave 1 (14 modules) is blocking; Wave 2 diagnostic step remains continue-on-error until PR-E1B-3
-        self.assertNotIn("clang-tidy", jobs["publish-nightly"]["needs"])
+        # PR-E1B-3 (Wave 2B): clang-tidy is one unified blocking sweep -- no exclusion manifest,
+        # no --keep-going, no Wave 2 diagnostic step.
         ct_job = jobs["clang-tidy"]
-        self.assertEqual(ct_job.get("name"), "clang-tidy (Wave 1 blocking)")
+        self.assertEqual(ct_job.get("name"), "clang-tidy")
         self.assertIsNot(
             ct_job.get("continue-on-error", False),
             True,
-            "clang-tidy job must not set continue-on-error: true in PR-E1B-2",
+            "clang-tidy job must be strictly blocking (no continue-on-error)",
         )
         ct_steps = ct_job.get("steps", [])
-        wave1_step = next(
-            (s for s in ct_steps if "Wave 1" in s.get("name", "")),
-            None,
-        )
-        self.assertIsNotNone(wave1_step, "clang-tidy job missing Wave 1 blocking step")
-        self.assertIsNot(
-            wave1_step.get("continue-on-error", False),
-            True,
-            "Wave 1 clang-tidy step must not set continue-on-error: true",
-        )
-        wave1_run = str(wave1_step.get("run", ""))
-        self.assertIn("--exclude-from .github/clang-tidy-wave2-excludes.txt", wave1_run)
-        self.assertIn("--exclude-db build/linux-clang/compile_commands.json", wave1_run)
+        for step in ct_steps:
+            step_label = str(step.get("name", ""))
+            self.assertIsNot(
+                step.get("continue-on-error", False),
+                True,
+                f"clang-tidy step '{step_label}' must not set continue-on-error: true",
+            )
+            run_body = str(step.get("run", ""))
+            self.assertNotIn("--keep-going", run_body, f"clang-tidy step '{step_label}' must not use --keep-going")
+            self.assertNotIn(
+                "clang-tidy-wave2-excludes",
+                run_body,
+                f"clang-tidy step '{step_label}' must not reference the removed Wave 2 manifest",
+            )
+            self.assertNotIn("--exclude-from", run_body, f"clang-tidy step '{step_label}' must not exclude modules")
 
-        wave2_step = next(
-            (s for s in ct_steps if "Wave 2" in s.get("name", "")),
-            None,
+        self.assertFalse(
+            [s for s in ct_steps if "Wave 2" in str(s.get("name", ""))],
+            "PR-E1B-3 deletes the Wave 2 diagnostic clang-tidy step",
         )
-        self.assertIsNotNone(wave2_step, "clang-tidy job missing Wave 2 diagnostic step")
-        self.assertIs(
-            wave2_step.get("continue-on-error"),
-            True,
-            "Wave 2 diagnostic clang-tidy step must keep continue-on-error: true until PR-E1B-3",
+
+        # --changed-only needs the full history to resolve origin/<base_ref>
+        self.assertEqual(
+            ct_steps[0].get("with", {}).get("fetch-depth"),
+            0,
+            "clang-tidy job must fetch full history for --changed-only base ref resolution",
         )
-        self.assertIn("--keep-going", str(wave2_step.get("run", "")))
+
+        sweep_steps = [s for s in ct_steps if "./scripts/ci-audit.sh --clang-tidy" in str(s.get("run", ""))]
+        self.assertEqual(
+            len(sweep_steps),
+            1,
+            "clang-tidy job must run exactly one unified blocking sweep step",
+        )
+        sweep_step = sweep_steps[0]
+        sweep_run = str(sweep_step.get("run", ""))
+        self.assertIn(
+            './scripts/ci-audit.sh --clang-tidy build/linux-clang --changed-only "origin/${BASE_REF}"',
+            sweep_run,
+            "PR clang-tidy must delta-audit linux-clang against origin/<base_ref>",
+        )
+        self.assertIn(
+            './scripts/ci-audit.sh --clang-tidy build/headless --changed-only "origin/${BASE_REF}"',
+            sweep_run,
+            "PR clang-tidy must delta-audit headless against origin/<base_ref>",
+        )
+        self.assertIn("./scripts/ci-audit.sh --clang-tidy build/linux-clang 2>&1", sweep_run)
+        self.assertIn("./scripts/ci-audit.sh --clang-tidy build/headless", sweep_run)
+        self.assertIn("--exclude-db build/linux-clang/compile_commands.json", sweep_run)
+        self.assertIn('if [ "$EVENT_NAME" = "pull_request" ]', sweep_run)
+        self.assertEqual(
+            sweep_step.get("env", {}).get("BASE_REF"),
+            "${{ github.base_ref }}",
+            "clang-tidy BASE_REF must be bound via env:, not raw expression interpolation",
+        )
 
         self.assertGreaterEqual(jobs["relsan"]["timeout-minutes"], 55)
 
@@ -839,10 +1066,28 @@ class WorkflowInvariantsTests(unittest.TestCase):
         self.assertEqual(len(armel_uploads), 1)
         self.assertEqual(armel_uploads[0].get("if"), "always()")
 
+    def test_no_continue_on_error_anywhere(self) -> None:
+        """AC-E1B-13: both blocking workflows are strictly fail-closed."""
+        for wf_path in (CI_YML, RELEASE_YML):
+            wf = self._load_yaml(wf_path)
+            for job_id, job in wf.get("jobs", {}).items():
+                self.assertIsNot(
+                    job.get("continue-on-error", False),
+                    True,
+                    f"{wf_path.name} job '{job_id}' must not set continue-on-error: true",
+                )
+                for step in job.get("steps", []):
+                    self.assertIsNot(
+                        step.get("continue-on-error", False),
+                        True,
+                        f"{wf_path.name} job '{job_id}' step '{step.get('name', '')}' "
+                        "must not set continue-on-error: true",
+                    )
+
     def test_release_workflow_binds_version_via_env(self) -> None:
         rel = self._load_yaml(RELEASE_YML)
         jobs = rel["jobs"]
-        for expected_job in ("verify", "build-armel", "build-linux", "publish"):
+        for expected_job in ("verify", "build-armel", "build-linux", "clang-tidy", "publish"):
             self.assertIn(expected_job, jobs)
             self.assertIsNot(jobs[expected_job].get("continue-on-error", False), True)
             for step in jobs[expected_job].get("steps", []):
@@ -853,6 +1098,22 @@ class WorkflowInvariantsTests(unittest.TestCase):
 
         linux_runs = "\n".join(str(s.get("run", "")) for s in jobs["build-linux"].get("steps", []))
         self.assertIn("./scripts/ci-audit.sh --rt-audit build/linux-release", linux_runs)
+
+        # PR-E1B-3: full blocking clang-tidy sweep gates publish.
+        self.assertIn(
+            "clang-tidy",
+            jobs["publish"].get("needs", []),
+            "release publish must require the blocking clang-tidy job",
+        )
+        ct_job = jobs["clang-tidy"]
+        self.assertIsNot(ct_job.get("continue-on-error", False), True)
+        self.assertIn("verify", ct_job.get("needs", []))
+        ct_runs = "\n".join(str(s.get("run", "")) for s in ct_job.get("steps", []))
+        self.assertIn("./scripts/ci-audit.sh --clang-tidy build/linux-clang", ct_runs)
+        self.assertIn("./scripts/ci-audit.sh --clang-tidy build/headless", ct_runs)
+        self.assertIn("--exclude-db build/linux-clang/compile_commands.json", ct_runs)
+        self.assertNotIn("--keep-going", ct_runs)
+        self.assertNotIn("--exclude-from", ct_runs)
 
         raw_expr_re = re.compile(r"\$\{\{\s*(?:steps\.meta\.outputs\.|needs\.verify\.outputs\.|inputs\.)")
         for job_id, job in jobs.items():
@@ -880,7 +1141,6 @@ class CleanRoomHygieneTests(unittest.TestCase):
             CLANG_TIDY_ROOT,
             CI_YML,
             RELEASE_YML,
-            CLANG_TIDY_WAVE2_EXCLUDES,
             *(REPO_ROOT / "src" / m / ".clang-tidy" for m in CLANG_TIDY_RT_MODULES),
         ]
         private_ip_re = re.compile(r"\b(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
