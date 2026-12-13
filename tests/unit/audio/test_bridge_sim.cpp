@@ -2,11 +2,16 @@
 //   ±300 ppm, USB bursts of 1 / 4 / 8 ms, jitter 0–2 ms, P ∈ {64, 128, 256}: 0 drops after lock, < 100 ppm rms rate
 //   error; THD+N < −84 dB up to 15 kHz through the converter (both directions); unplug fade ≤ 6 ms without a click.
 #include "BridgeSim.h"
+#include "audio/bridge/SecondaryBridge.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <cstdio>
+#include <span>
+#include <vector>
 
 using namespace bridgesim;
 
@@ -70,5 +75,65 @@ TEST_CASE("bridge: THD+N through the bridge stays below -84 dB up to 15 kHz", "[
         CHECK(cap < -84.0);
         CHECK(play < -84.0);
         std::printf("bridge THD+N %5.0f Hz: capture %.1f dB, playback %.1f dB\n", hz, cap, play);
+    }
+}
+
+TEST_CASE("bridge: SecondaryBridge AtomicRatio publish/load round-trips cleanly under drift", "[audio][bridge][ratio]")
+{
+    CHECK(audio::bridge::SecondaryBridge::isRatioLockFree());
+
+    audio::bridge::SecondaryBridge bridge;
+    audio::bridge::BridgeConfig cfg;
+    cfg.masterPeriod = 128;
+    cfg.devicePeriod = 128;
+    cfg.deviceInputs = 2;
+    cfg.deviceOutputs = 2;
+    bridge.prepare(cfg);
+    CHECK(std::isfinite(bridge.ratio()));
+    CHECK(bridge.ratio() > 0.9);
+    CHECK(bridge.ratio() < 1.1);
+
+    std::array<float, 128> zeros {};
+    std::array<const float*, 12> engineOut {};
+    for (auto& p : engineOut)
+        p = zeros.data();
+    std::array<const float*, 36> engineIn {};
+    std::vector<double> ratios(64, 0.0);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (int p = 0; p < 64; ++p)
+        {
+            const auto nowNs = static_cast<std::int64_t>(p * 128) * 1000000000LL / static_cast<std::int64_t>(kFs);
+            bridge.beginPeriod(128, static_cast<std::uint64_t>(p), nowNs);
+            bridge.collectInputs(engineIn.data(), 36);
+            bridge.endPeriod(engineOut.data(), 12, 128);
+            ratios[static_cast<std::size_t>(p)] = bridge.ratio();
+        }
+    }
+    for (double v : ratios)
+    {
+        CHECK(std::isfinite(v));
+        CHECK(v > 0.99);
+        CHECK(v < 1.01);
+    }
+    const double published = bridge.ratio();
+    const double correctionPpm = bridge.stats().correctionPpm;
+    CHECK(correctionPpm == Catch::Approx((published - 1.0) * 1.0e6).margin(1.0));
+
+    Scenario s;
+    s.ppm = 200.0;
+    s.period = 128;
+    s.burstMs = 4.0;
+    s.jitterMs = 1.0;
+    s.seconds = 20.0;
+    s.lockSeconds = 12.0;
+    const Run r = simulate(s);
+    CHECK(r.rtClean);
+    CHECK(r.end.locked);
+    for (double v : r.ratios)
+    {
+        CHECK(std::isfinite(v));
+        CHECK(v > 0.99);
+        CHECK(v < 1.01);
     }
 }

@@ -11,7 +11,11 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <span>
 #include <vector>
+
+#include "dsp/SampleBuffer.h"
+#include "unit/engine/VoiceHarness.h"
 
 TEST_CASE("engine.DspBudgetGovernor: engages at >= 80% load and releases only after 16 consecutive blocks <= 70%",
           "[engine][governor]")
@@ -199,4 +203,197 @@ TEST_CASE("engine.DspBudgetGovernor: Engine real block cycle measurement drives 
     CHECK_FALSE(e->dspGovernor().dspHigh());
     CHECK(e->voicePool().softVoiceCap() == base::kGlobalVoices);
     CHECK_FALSE(e->stretchBank().holdNew());
+}
+
+TEST_CASE("engine.RtFlightRecorder: wrap-around, snapshot/drain ordering and 0 RT allocations",
+          "[engine][flightrecorder]")
+{
+    engine::RtFlightRecorder rec;
+
+    std::array<engine::RtFlightEvent, 8> small {};
+    CHECK(rec.snapshot(std::span<engine::RtFlightEvent>(small)) == 0u);
+    CHECK(rec.drain(std::span<engine::RtFlightEvent>(small)) == 0u);
+    CHECK(rec.totalRecorded() == 0u);
+
+#if APP_RT_CHECKS
+    const std::size_t before = base::rt::violationCount();
+#endif
+    {
+        base::rt::ScopedRealtimeThread rt;
+        for (std::uint32_t i = 0; i < 300u; ++i)
+        {
+            engine::RtFlightEvent ev {};
+            ev.blockIndex = static_cast<std::uint64_t>(i);
+            ev.cycles = i * 10u;
+            ev.activeVoices = static_cast<std::uint16_t>(i % 48u);
+            ev.softCap = static_cast<std::uint16_t>(base::kGlobalVoices);
+            ev.detail = static_cast<std::uint16_t>(i);
+            ev.rack = static_cast<std::int8_t>(i % 16u);
+            ev.track = static_cast<std::int8_t>(i % 16u);
+            ev.kind = (i % 2u == 0u) ? engine::RtFlightEventKind::DspHighEnter
+                                     : engine::RtFlightEventKind::CrossTrackSteal;
+            rec.record(ev);
+        }
+    }
+    CHECK(rec.totalRecorded() == 300u);
+
+    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> full {};
+    const std::size_t n = rec.snapshot(std::span<engine::RtFlightEvent>(full));
+    CHECK(n == engine::RtFlightRecorder::kCapacity);
+    CHECK(full[0].blockIndex == 44u);
+    CHECK(full[255].blockIndex == 299u);
+    CHECK(full[0].kind == engine::RtFlightEventKind::DspHighEnter);
+    CHECK(full[255].kind == engine::RtFlightEventKind::CrossTrackSteal);
+    for (std::size_t i = 1; i < n; ++i)
+    {
+        CHECK(full[i].blockIndex == full[i - 1u].blockIndex + 1u);
+    }
+
+    std::array<engine::RtFlightEvent, 10> tail {};
+    const std::size_t tn = rec.snapshot(std::span<engine::RtFlightEvent>(tail));
+    CHECK(tn == 10u);
+    CHECK(tail[0].blockIndex == 290u);
+    CHECK(tail[9].blockIndex == 299u);
+
+    std::array<engine::RtFlightEvent, 300> drained {};
+    const std::size_t dn = rec.drain(std::span<engine::RtFlightEvent>(drained));
+    CHECK(dn == engine::RtFlightRecorder::kCapacity);
+    CHECK(drained[0].blockIndex == 44u);
+    CHECK(drained[255].blockIndex == 299u);
+    CHECK(rec.drain(std::span<engine::RtFlightEvent>(small)) == 0u);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == before);
+#endif
+}
+
+TEST_CASE("engine.RtFlightRecorder: Engine publishes DspHighEnter/Exit/SoftVoiceCapDrop/CrossTrackSteal",
+          "[engine][governor][flightrecorder]")
+{
+    auto e = std::make_unique<engine::Engine>();
+    engine::EngineConfig ecfg {};
+    ecfg.measureBlockCycles = false;
+    e->prepare(ecfg);
+
+    auto govCfg = e->dspGovernor().config();
+    govCfg.attackAlpha = 1.0f;
+    govCfg.releaseAlpha = 1.0f;
+    e->dspGovernor().setConfig(govCfg);
+
+    voicetest::TestBuffer dc(std::vector<float>(512, 0.5f));
+    for (int r = 0; r < 4; ++r)
+    {
+        for (int t = 0; t < 16; ++t)
+        {
+            dsp::retain(dc.get());
+            e->setSample(r, t, dc.get());
+            engine::mix::StripParams sp;
+            sp.volume = 90;
+            e->mixer().setStrip(r, t, sp, 0);
+            e->mixer().setTrackRackBus(r, t, r);
+        }
+        engine::mix::RackBusParams rp;
+        rp.volume = 95;
+        e->mixer().setRackBus(r, r, rp, 0);
+    }
+    e->mixer().prepare(voicetest::kRate, engine::kBlockFrames);
+
+    e->setMeasureBlockCycles(true, 1.0e9);
+    for (int b = 0; b < 4; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->processBlock();
+    }
+    CHECK(e->dspGovernor().dspHigh());
+    CHECK(e->voicePool().softVoiceCap() == base::kSoftVoiceCap);
+
+    // Phase 1: fill to soft cap (32 voices on racks 0-1) and render so victims are truly active
+    // (TrackVoice::active() only after render, so steal tails require prior blocks).
+    int pushed1 = 0;
+    for (int r = 0; r < 2; ++r)
+    {
+        for (int t = 0; t < 16; ++t)
+        {
+            engine::notes::NoteEvent ev {};
+            ev.rack = static_cast<std::uint8_t>(r);
+            ev.track = static_cast<std::uint8_t>(t);
+            ev.velocity = 100;
+            ev.kind = engine::notes::NoteKind::On;
+            ev.source = engine::notes::NoteSource::Sequencer;
+            ev.frame = static_cast<std::uint8_t>((r * 16 + t) % engine::kBlockFrames);
+            if (e->router().push(ev))
+                ++pushed1;
+        }
+    }
+    CHECK(pushed1 == 32);
+    for (int b = 0; b < 2; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->processBlock();
+    }
+    REQUIRE(e->voicePool().activeCount() == 32);
+
+    // Phase 2: cross-track steal storm on distinct racks/tracks (racks 2-3) over softVoiceCap=32.
+    // preActiveVoices(32) + newTrackStarts(32) > cap(32) and active victims -> CrossTrackSteal.
+    int pushed = 0;
+    for (int r = 2; r < 4; ++r)
+    {
+        for (int t = 0; t < 16; ++t)
+        {
+            engine::notes::NoteEvent ev {};
+            ev.rack = static_cast<std::uint8_t>(r);
+            ev.track = static_cast<std::uint8_t>(t);
+            ev.velocity = 100;
+            ev.kind = engine::notes::NoteKind::On;
+            ev.source = engine::notes::NoteSource::Sequencer;
+            ev.frame = static_cast<std::uint8_t>(((r - 2) * 16 + t) % engine::kBlockFrames);
+            if (e->router().push(ev))
+                ++pushed;
+        }
+    }
+    CHECK(pushed == 32);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->processBlock();
+    }
+
+    e->setMeasureBlockCycles(false);
+    for (int b = 0; b < 20; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->processBlock();
+    }
+
+    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> snap {};
+    const std::size_t count = e->snapshotFlightRecorder(std::span<engine::RtFlightEvent>(snap));
+    CHECK(count > 0u);
+    bool sawEnter = false;
+    bool sawExit = false;
+    bool sawCapDrop = false;
+    bool sawSteal = false;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        CHECK(std::isfinite(static_cast<double>(snap[i].cycles)));
+        if (snap[i].kind == engine::RtFlightEventKind::DspHighEnter)
+            sawEnter = true;
+        if (snap[i].kind == engine::RtFlightEventKind::DspHighExit)
+            sawExit = true;
+        if (snap[i].kind == engine::RtFlightEventKind::SoftVoiceCapDrop)
+        {
+            sawCapDrop = true;
+            CHECK(snap[i].detail == static_cast<std::uint16_t>(base::kGlobalVoices));
+            CHECK(snap[i].softCap == static_cast<std::uint16_t>(base::kSoftVoiceCap));
+        }
+        if (snap[i].kind == engine::RtFlightEventKind::CrossTrackSteal)
+            sawSteal = true;
+    }
+    CHECK(sawEnter);
+    CHECK(sawExit);
+    CHECK(sawCapDrop);
+    CHECK(sawSteal);
+
+    for (int r = 0; r < 4; ++r)
+    {
+        for (int t = 0; t < 16; ++t)
+            e->setSample(r, t, nullptr);
+    }
 }

@@ -14,15 +14,6 @@ constexpr double kJitterSeconds = 0.003;
 constexpr double kLateSeconds = 0.001;
 constexpr std::int64_t kBurstGapNs = 1000000; // periods handled closer together than this are one burst
 
-void storeRatio(std::atomic<std::uint64_t>& bits, double r) noexcept
-{
-    bits.store(std::bit_cast<std::uint64_t>(r), std::memory_order_release);
-}
-double loadRatio(const std::atomic<std::uint64_t>& bits) noexcept
-{
-    return std::bit_cast<double>(bits.load(std::memory_order_acquire));
-}
-
 // The largest m ≤ n whose conversion fits in `avail` frames.
 int fitting(const dsp::Asrc& a, int n, int avail, double step) noexcept
 {
@@ -106,7 +97,7 @@ void SecondaryBridge::prepare(const BridgeConfig& config)
     drift_ = seed * 1e-6;
     driftPrimed_ = false;
     ratio_ = nominal_ * (1.0 + seed * 1e-6);
-    storeRatio(ratioBits_, ratio_);
+    ratioBits_.store(ratio_);
     asrcIn_.prepare(tableIn_, ratio_);
     asrcOut_.prepare(tableOut_, 1.0 / ratio_);
 
@@ -253,7 +244,7 @@ void SecondaryBridge::devicePlayback(const hal::AudioIO& io) noexcept
             return;
         playBase_ = w - static_cast<std::uint64_t>(start);
         avail = start;
-        asrcOut_.reset(1.0 / loadRatio(ratioBits_));
+        asrcOut_.reset(1.0 / ratioBits_.load());
         trim_.reset(target, config_.masterPeriod);
         playEnv_.set(0.0f);
         playEnv_.rampTo(1.0f, kFadeIn);
@@ -261,7 +252,7 @@ void SecondaryBridge::devicePlayback(const hal::AudioIO& io) noexcept
     }
     const double trim =
         hasCapture_ ? trim_.update(avail - asrcOut_.frac() + estDev) : 0.0;
-    const double step = (1.0 + trim) / loadRatio(ratioBits_);
+    const double step = (1.0 + trim) / ratioBits_.load();
     const std::uint64_t mask = playMask_.load(std::memory_order_acquire);
     const float* in[kMaxDeviceChannels];
     float* out[kMaxDeviceChannels];
@@ -393,7 +384,7 @@ void SecondaryBridge::controlFromPlayback() noexcept
     const double u = control_.update(2.0 * control_.target() - fill);
     ratio_ = nominal_ * (1.0 + u);
     trackDrift(u);
-    storeRatio(ratioBits_, ratio_);
+    ratioBits_.store(ratio_);
 }
 
 void SecondaryBridge::pullCapture(int n) noexcept
@@ -480,7 +471,7 @@ void SecondaryBridge::pullCapture(int n) noexcept
         const double u = control_.update(avail - asrcIn_.frac() + estDev);
         ratio_ = nominal_ * (1.0 + u);
         trackDrift(u);
-        storeRatio(ratioBits_, ratio_);
+        ratioBits_.store(ratio_);
     }
     const float* in[kMaxDeviceChannels];
     float* out[kMaxDeviceChannels];

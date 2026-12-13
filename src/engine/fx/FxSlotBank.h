@@ -309,8 +309,8 @@ private:
     bool parallelProcessing_ = false;
     std::atomic<bool> hasParallelUpdates_ {false};
     std::atomic<bool> hasParallelChainReleases_ {false};
-    std::array<std::uint8_t, kSparseFxSlots> parallelTouched_ {};
-    std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> parallelChainRelease_ {};
+    std::array<std::atomic<std::uint64_t>, kSparseMaskWords> parallelTouchedMask_ {};
+    std::array<std::atomic<std::uint16_t>, base::kRacks> parallelChainReleaseMask_ {};
     SpectrumTap spectrumTap_ {};
 };
 } // namespace engine::fxbank

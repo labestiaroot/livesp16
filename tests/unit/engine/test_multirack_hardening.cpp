@@ -11,16 +11,24 @@
 #include "engine/bridge/EngineMsg.h"
 #include "engine/fx/FxModel.h"
 #include "engine/fx/FxSlotState.h"
+#include "engine/notes/NoteEvent.h"
+#include "engine/parallel/ForkJoin.h"
 #include "engine/scene/SceneImage.h"
+#include "fx/EffectRegistry.h"
 #include "fx/EffectRegistryOrder.h"
+#include "model/InputCodes.h"
 #include "model/Project.h"
 #include "params/Params.h"
+#include "unit/engine/VoiceHarness.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <memory>
+#include <span>
+#include <thread>
 #include <vector>
 
 namespace
@@ -328,4 +336,404 @@ TEST_CASE("P2: EngineBridge::drain applies Msg strictly before Note posted later
     for (float v : rig.outBufs[2])
         out34Peak = std::max(out34Peak, std::fabs(v));
     CHECK(out34Peak == 0.0f); // Msg applied strictly before Note: zero leakage to Out34!
+}
+
+TEST_CASE("E1C4.T4.1: asymmetric 1-heavy + 3-light flattened ForkJoin bit-exact over 64 blocks",
+          "[engine][forkjoin][e1c4][t4.1]")
+{
+    voicetest::TestBuffer sample(voicetest::sine(8192, 330.0, voicetest::kRate, 0.3f),
+                                 voicetest::sine(8192, 440.0, voicetest::kRate, 0.3f));
+
+    auto setupAsymmetric = [&](engine::parallel::ForkJoin* fj) {
+        auto e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        e->prepare(cfg);
+        if (fj != nullptr)
+            e->setForkJoin(fj);
+
+        const int delayType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "delay");
+        const int reverbType = fx::typeIndexOf(e->fx().types(fx::SlotKind::Insert), "reverb");
+        REQUIRE(delayType >= 0);
+        REQUIRE(reverbType >= 0);
+
+        for (int t = 0; t < 8; ++t)
+        {
+            dsp::retain(sample.get());
+            e->setSample(0, t, sample.get());
+            engine::mix::StripParams sp;
+            sp.volume = static_cast<std::uint8_t>(85 + (t * 3) % 30);
+            sp.pan = static_cast<std::int8_t>((t * 9) % 121 - 60);
+            e->mixer().setStrip(0, t, sp, 0);
+            e->mixer().setTrackRackBus(0, t, 0);
+        }
+        engine::mix::RackBusParams heavyRp;
+        heavyRp.volume = 100;
+        e->mixer().setRackBus(0, 0, heavyRp, 0);
+        e->setFxType(0, engine::fxbank::insertSlot(0, 0), delayType);
+        e->setFxType(0, engine::fxbank::insertSlot(3, 0), reverbType);
+        e->setFxType(0, engine::fxbank::insertSlot(5, 1), delayType);
+
+        for (int r = 1; r <= 3; ++r)
+        {
+            dsp::retain(sample.get());
+            e->setSample(r, 0, sample.get());
+            engine::mix::StripParams sp;
+            sp.volume = 90;
+            e->mixer().setStrip(r, 0, sp, 0);
+            e->mixer().setTrackRackBus(r, 0, r);
+            engine::mix::RackBusParams rp;
+            rp.volume = 95;
+            e->mixer().setRackBus(r, r, rp, 0);
+        }
+        e->mixer().prepare(voicetest::kRate, engine::kBlockFrames);
+        return e;
+    };
+
+    engine::parallel::ForkJoin fj;
+    std::thread helper([&] { fj.workerLoop(); });
+    while (! fj.hasWorker())
+        std::this_thread::yield();
+
+    auto single = setupAsymmetric(nullptr);
+    auto dual = setupAsymmetric(&fj);
+
+    std::array<float, engine::kBlockFrames> inL {}, inR {}, outAL {}, outAR {}, outBL {}, outBR {};
+    for (int blk = 0; blk < 64; ++blk)
+    {
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+        {
+            const float v = 0.1f * static_cast<float>(std::sin(0.01 * static_cast<double>(blk * engine::kBlockFrames + i)));
+            inL[static_cast<std::size_t>(i)] = v;
+            inR[static_cast<std::size_t>(i)] = v;
+        }
+        for (int t = 0; t < 8; ++t)
+        {
+            if ((blk + t) % 4 == 0)
+            {
+                for (Engine* e : {single.get(), dual.get()})
+                {
+                    engine::notes::NoteEvent ev {};
+                    ev.rack = 0;
+                    ev.track = static_cast<std::uint8_t>(t);
+                    ev.velocity = static_cast<std::uint8_t>(90 + (t % 30));
+                    ev.kind = engine::notes::NoteKind::On;
+                    ev.source = engine::notes::NoteSource::Sequencer;
+                    ev.frame = static_cast<std::uint8_t>((blk * 7 + t * 5) % engine::kBlockFrames);
+                    REQUIRE(e->router().push(ev));
+                }
+            }
+        }
+        for (int r = 1; r <= 3; ++r)
+        {
+            if ((blk + r) % 16 == 0)
+            {
+                for (Engine* e : {single.get(), dual.get()})
+                {
+                    engine::notes::NoteEvent ev {};
+                    ev.rack = static_cast<std::uint8_t>(r);
+                    ev.track = 0;
+                    ev.velocity = 100;
+                    ev.kind = engine::notes::NoteKind::On;
+                    ev.source = engine::notes::NoteSource::Sequencer;
+                    ev.frame = static_cast<std::uint8_t>((blk * 3 + r * 11) % engine::kBlockFrames);
+                    REQUIRE(e->router().push(ev));
+                }
+            }
+        }
+
+        auto runOne = [&](Engine& e, std::array<float, engine::kBlockFrames>& oL,
+                          std::array<float, engine::kBlockFrames>& oR) {
+            std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+            std::array<float*, Engine::kOutputs> outPtrs {};
+            outPtrs[0] = oL.data();
+            outPtrs[1] = oR.data();
+            AudioIO io;
+            io.in = inPtrs.data();
+            io.numIn = 2;
+            io.out = outPtrs.data();
+            io.numOut = Engine::kOutputs;
+            io.frames = engine::kBlockFrames;
+            base::rt::ScopedRealtimeThread rt;
+            e.process(io);
+        };
+        runOne(*single, outAL, outAR);
+        runOne(*dual, outBL, outBR);
+
+        INFO("block " << blk);
+        REQUIRE(std::memcmp(outAL.data(), outBL.data(), sizeof(float) * engine::kBlockFrames) == 0);
+        REQUIRE(std::memcmp(outAR.data(), outBR.data(), sizeof(float) * engine::kBlockFrames) == 0);
+        REQUIRE(single->buffers().activeTracks == dual->buffers().activeTracks);
+        REQUIRE(single->buffers().activeRacksMask == dual->buffers().activeRacksMask);
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+        {
+            REQUIRE(std::isfinite(outAL[static_cast<std::size_t>(i)]));
+            REQUIRE(std::isfinite(outAR[static_cast<std::size_t>(i)]));
+            REQUIRE(std::isfinite(outBL[static_cast<std::size_t>(i)]));
+            REQUIRE(std::isfinite(outBR[static_cast<std::size_t>(i)]));
+        }
+    }
+    CHECK(fj.forks() > 0u);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+
+    for (int t = 0; t < 8; ++t)
+    {
+        single->setSample(0, t, nullptr);
+        dual->setSample(0, t, nullptr);
+    }
+    for (int r = 1; r <= 3; ++r)
+    {
+        single->setSample(r, 0, nullptr);
+        dual->setSample(r, 0, nullptr);
+    }
+    fj.stop();
+    helper.join();
+}
+
+TEST_CASE("E1C4.T4.3A: 16 racks idle-sleep then double-unmute trigger burst on beat 1 stays finite",
+          "[engine][idle][multirack][e1c4][t4.3a]")
+{
+    auto e = std::make_unique<Engine>();
+    e->prepare(EngineConfig {});
+
+    voicetest::TestBuffer dc(std::vector<float>(512, 0.1f));
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        dsp::retain(dc.get());
+        e->setSample(r, 0, dc.get());
+        engine::mix::StripParams sp;
+        sp.volume = 100;
+        e->mixer().setStrip(r, 0, sp, 0);
+        e->mixer().setTrackRackBus(r, 0, r);
+    }
+    e->mixer().prepare(voicetest::kRate, engine::kBlockFrames);
+
+    std::array<float, engine::kBlockFrames> inL {}, inR {}, outL {}, outR {};
+    auto runOne = [&]() {
+        std::array<const float*, 2> inPtrs {inL.data(), inR.data()};
+        std::array<float*, Engine::kOutputs> outPtrs {};
+        outPtrs[0] = outL.data();
+        outPtrs[1] = outR.data();
+        AudioIO io;
+        io.in = inPtrs.data();
+        io.numIn = 2;
+        io.out = outPtrs.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = engine::kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+
+    for (int blk = 0; blk < base::kIdleSleepHoldBlocks + 8; ++blk)
+        runOne();
+    REQUIRE(e->sleepingRacksMask() == 0xFFFFu);
+    REQUIRE(e->buffers().activeScenesMask == 0u);
+
+#if APP_RT_CHECKS
+    const std::size_t violationsBefore = base::rt::violationCount();
+#endif
+
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        engine::mix::StripParams sp;
+        sp.volume = 100;
+        sp.mute = false;
+        e->mixer().setStrip(r, 0, sp, 0);
+        engine::mix::RackBusParams rp;
+        rp.volume = 100;
+        rp.mute = false;
+        e->mixer().setRackBus(r, r, rp, 0);
+    }
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        engine::notes::NoteEvent ev {};
+        ev.rack = static_cast<std::uint8_t>(r);
+        ev.track = 0;
+        ev.velocity = 127;
+        ev.kind = engine::notes::NoteKind::On;
+        ev.source = engine::notes::NoteSource::Pad;
+        ev.frame = static_cast<std::uint8_t>((r * 4) % engine::kBlockFrames);
+        REQUIRE(e->router().push(ev));
+    }
+
+    float peak = 0.0f;
+    for (int blk = 0; blk < 8; ++blk)
+    {
+        runOne();
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+        {
+            REQUIRE(std::isfinite(outL[static_cast<std::size_t>(i)]));
+            REQUIRE(std::isfinite(outR[static_cast<std::size_t>(i)]));
+            peak = std::max(peak, std::fabs(outL[static_cast<std::size_t>(i)]));
+            peak = std::max(peak, std::fabs(outR[static_cast<std::size_t>(i)]));
+        }
+    }
+    CHECK(e->sleepingRacksMask() != 0xFFFFu);
+    CHECK(e->buffers().activeScenesMask != 0u);
+    CHECK(peak > 0.01f);
+    CHECK(peak < 4.0f);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == violationsBefore);
+#endif
+
+    for (int r = 0; r < base::kScenes; ++r)
+        e->setSample(r, 0, nullptr);
+}
+
+TEST_CASE("E1C4.T4.3B: cross-rack steal storm under softVoiceCap=32 keeps bus isolation and logs flight events",
+          "[engine][multirack][steal][e1c4][t4.3b]")
+{
+    auto e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.measureBlockCycles = false;
+    e->prepare(cfg);
+
+    auto govCfg = e->dspGovernor().config();
+    govCfg.attackAlpha = 1.0f;
+    govCfg.releaseAlpha = 1.0f;
+    e->dspGovernor().setConfig(govCfg);
+
+    voicetest::TestBuffer dc(std::vector<float>(512, 0.1f));
+    for (int r = 0; r < 8; ++r)
+    {
+        for (int t = 0; t < 8; ++t)
+        {
+            dsp::retain(dc.get());
+            e->setSample(r, t, dc.get());
+            engine::mix::StripParams sp;
+            sp.volume = 90;
+            e->mixer().setStrip(r, t, sp, 0);
+            e->mixer().setTrackRackBus(r, t, r);
+        }
+        engine::mix::RackBusParams rp;
+        rp.volume = 95;
+        e->mixer().setRackBus(r, r, rp, 0);
+    }
+    e->mixer().prepare(voicetest::kRate, engine::kBlockFrames);
+
+    e->setMeasureBlockCycles(true, 1.0e9);
+    for (int b = 0; b < 2; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->processBlock();
+    }
+    REQUIRE(e->dspGovernor().dspHigh());
+    REQUIRE(e->voicePool().softVoiceCap() == base::kSoftVoiceCap);
+
+#if APP_RT_CHECKS
+    const std::size_t violationsBefore = base::rt::violationCount();
+#endif
+
+    // Phase 1: fill to soft cap (32 voices on racks 0-3) and render so victims are truly active
+    // (TrackVoice::active() only after render, so steal tails require prior blocks).
+    int pushed1 = 0;
+    for (int r = 0; r < 4; ++r)
+    {
+        for (int t = 0; t < 8; ++t)
+        {
+            engine::notes::NoteEvent ev {};
+            ev.rack = static_cast<std::uint8_t>(r);
+            ev.track = static_cast<std::uint8_t>(t);
+            ev.velocity = 110;
+            ev.kind = engine::notes::NoteKind::On;
+            ev.source = engine::notes::NoteSource::Sequencer;
+            ev.frame = static_cast<std::uint8_t>((r * 8 + t) % engine::kBlockFrames);
+            if (e->router().push(ev))
+                ++pushed1;
+        }
+    }
+    REQUIRE(pushed1 == 32);
+    for (int b = 0; b < 2; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->processBlock();
+    }
+    REQUIRE(e->voicePool().activeCount() == 32);
+
+    // Phase 2: cross-track steal storm on distinct racks/tracks (racks 4-7) over softVoiceCap=32.
+    // preActiveVoices(32) + newTrackStarts(32) > cap(32) and active victims -> CrossTrackSteal.
+    int pushed = 0;
+    for (int r = 4; r < 8; ++r)
+    {
+        for (int t = 0; t < 8; ++t)
+        {
+            engine::notes::NoteEvent ev {};
+            ev.rack = static_cast<std::uint8_t>(r);
+            ev.track = static_cast<std::uint8_t>(t);
+            ev.velocity = 110;
+            ev.kind = engine::notes::NoteKind::On;
+            ev.source = engine::notes::NoteSource::Sequencer;
+            ev.frame = static_cast<std::uint8_t>(((r - 4) * 8 + t) % engine::kBlockFrames);
+            if (e->router().push(ev))
+                ++pushed;
+        }
+    }
+    REQUIRE(pushed == 32);
+
+    float peak = 0.0f;
+    float maxStep = 0.0f;
+    float prevL = 0.0f;
+    for (int blk = 0; blk < 6; ++blk)
+    {
+        {
+            base::rt::ScopedRealtimeThread rt;
+            e->processBlock();
+        }
+        const auto& b = e->buffers();
+        float blockPeak = 0.0f;
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+        {
+            const float l = b.master.l[static_cast<std::size_t>(i)];
+            const float r = b.master.r[static_cast<std::size_t>(i)];
+            REQUIRE(std::isfinite(l));
+            REQUIRE(std::isfinite(r));
+            blockPeak = std::max(blockPeak, std::fabs(l));
+            blockPeak = std::max(blockPeak, std::fabs(r));
+            if (blk > 0 || i > 0)
+                maxStep = std::max(maxStep, std::fabs(l - prevL));
+            prevL = l;
+        }
+        peak = std::max(peak, blockPeak);
+    }
+    CHECK(peak > 0.01f);
+    CHECK(peak < 4.0f);
+    CHECK(maxStep < 0.6f);
+    CHECK(e->voicePool().softVoiceCap() == base::kSoftVoiceCap);
+    CHECK(e->voicePool().activeCount() <= base::kGlobalVoices);
+
+    for (int r = 8; r < base::kScenes; ++r)
+    {
+        CHECK(e->buffers().activeTracksMask[static_cast<std::size_t>(r)] == 0u);
+        float busPeak = 0.0f;
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+        {
+            busPeak = std::max(busPeak, std::fabs(e->buffers().rackBus[static_cast<std::size_t>(r)].l[i]));
+            busPeak = std::max(busPeak, std::fabs(e->buffers().rackBus[static_cast<std::size_t>(r)].r[i]));
+        }
+        CHECK(busPeak == 0.0f);
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == violationsBefore);
+#endif
+
+    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> snap {};
+    const std::size_t count = e->snapshotFlightRecorder(std::span<engine::RtFlightEvent>(snap));
+    bool sawSteal = false;
+    bool sawCapDrop = false;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (snap[i].kind == engine::RtFlightEventKind::CrossTrackSteal)
+            sawSteal = true;
+        if (snap[i].kind == engine::RtFlightEventKind::SoftVoiceCapDrop)
+            sawCapDrop = true;
+    }
+    CHECK(sawSteal);
+    CHECK(sawCapDrop);
+
+    for (int r = 0; r < 8; ++r)
+    {
+        for (int t = 0; t < 8; ++t)
+            e->setSample(r, t, nullptr);
+    }
 }

@@ -40,7 +40,7 @@
 ## 2. Detailed Wire-to-Glass E2E Workflows (`WF-MR-01` .. `WF-MR-22`)
 
 ### `WF-MR-01`: Concurrent Rack `M` + Rack `N` Playback (`Opción A: Always-Running`)
-- **Preconditions:** Native `.sixteen` project (`LaunchMode::Concurrent`) with populated patterns on `R01`, `R03`, `R05`, `R08` (`>= 4` active Racks + Studio DSP); `SceneView v2` open in Global (`focusedScene < 0`).
+- **Preconditions:** Native `.sixteen` project (`LaunchMode::Layered`) with populated patterns on `R01`, `R03`, `R05`, `R08` (`>= 4` active Racks + Studio DSP); `SceneView v2` open in Global (`focusedScene < 0`).
 - **Wire-to-Glass Trace:**
   1. **Gesto:** User presses `play` (`hal::Control::Play`).
   2. **Surface/Shell:** `InputRouter` forwards `Play` to `Performer`; `UiState::playing = true` without altering `focusedRack`.
@@ -51,7 +51,7 @@
 - **Bad Paths:**
   - *Empty Rack Idle Guard:* Unpopulated Racks (`hasContent == false`) remain at `activeRacksMask[r] == 0` (`0%` CPU, `S0 C1 <= 1.5%`, `C3 <= 0.2%`, `C0 <= 5.0%`).
   - *Cold-Boot Wall Clock Drift:* System wall clock before `2020-01-01` never corrupts `monotonicNs()` transport timing.
-  - *Imported `.prj` `Exclusive` Flag:* If loaded from stock `.prj` with `LaunchMode::Exclusive`, only the active Rack unmutes while peer Exclusive Racks remain muted until toggled to `Concurrent`.
+  - *Imported `.prj` `Exclusive` Flag:* If loaded from stock `.prj` with `LaunchMode::Exclusive`, only the active Rack unmutes while peer Exclusive Racks remain muted until toggled to `Layered`.
 
 ### `WF-MR-02`: Rack Mute/Solo & Muted-Rack Zero-Cost Gate with Phase-Locked Unmute
 - **Preconditions:** `R01`, `R02`, `R03` playing concurrently; `SceneView v2` in Global (`focusedScene < 0`).

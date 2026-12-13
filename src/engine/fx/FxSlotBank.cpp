@@ -265,13 +265,17 @@ void FxSlotBank::commitParallelSlotUpdates() noexcept
         return;
     if (anySlots)
     {
-        for (int p = 0; p < kSparseFxSlots; ++p)
+        for (int w = 0; w < kSparseMaskWords; ++w)
         {
-            auto& flag = parallelTouched_[static_cast<std::size_t>(p)];
-            if (flag != 0)
+            std::uint64_t m =
+                parallelTouchedMask_[static_cast<std::size_t>(w)].exchange(0u, std::memory_order_acq_rel);
+            while (m != 0u)
             {
-                flag = 0;
-                updateActiveBitPhysicalNoProject(p);
+                const int bit = std::countr_zero(m);
+                const int p = (w << 6) + bit;
+                m &= m - 1u;
+                if (p < kSparseFxSlots)
+                    updateActiveBitPhysicalNoProject(p);
             }
         }
         projectFocusedActiveMask();
@@ -279,16 +283,20 @@ void FxSlotBank::commitParallelSlotUpdates() noexcept
     if (anyReleases)
     {
         for (int r = 0; r < base::kRacks; ++r)
-            for (int t = 0; t < base::kTracks; ++t)
+        {
+            std::uint16_t rm =
+                parallelChainReleaseMask_[static_cast<std::size_t>(r)].exchange(0u, std::memory_order_acq_rel);
+            while (rm != 0u)
             {
-                auto& rel = parallelChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
-                if (rel == 0)
-                    continue;
-                rel = 0;
+                const int t = std::countr_zero(rm);
+                rm = static_cast<std::uint16_t>(rm & static_cast<std::uint16_t>(rm - 1u));
+                if (t >= base::kTracks)
+                    break;
                 const int chain = trackChainFor(r, t);
                 if (chain >= 0 && rangeIdlePhysical(sparseInsertSlot(chain, 0), kInsertUnits))
                     releaseTrackChain(r, t);
             }
+        }
     }
 }
 
@@ -1271,7 +1279,9 @@ void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcep
     (void) isSend;
     if (parallelProcessing_)
     {
-        parallelTouched_[static_cast<std::size_t>(p)] = 1;
+        const auto w = static_cast<std::size_t>(p >> 6);
+        const std::uint64_t bit = std::uint64_t {1} << (p & 63);
+        parallelTouchedMask_[w].fetch_or(bit, std::memory_order_release);
         hasParallelUpdates_.store(true, std::memory_order_release);
     }
     else
@@ -1295,7 +1305,8 @@ void FxSlotBank::processTrackChain(int rack, int track, float* l, float* r) noex
     {
         if (parallelProcessing_)
         {
-            parallelChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = 1;
+            const auto trackBit = static_cast<std::uint16_t>(1u << track);
+            parallelChainReleaseMask_[static_cast<std::size_t>(rack)].fetch_or(trackBit, std::memory_order_release);
             hasParallelChainReleases_.store(true, std::memory_order_release);
         }
         else if (rangeIdlePhysical(physBase, kInsertUnits))
