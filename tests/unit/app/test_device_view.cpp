@@ -885,8 +885,8 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     CHECK(hasFocusRingOn(kD2DevScopeTab(1))); // RCK
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     REQUIRE(readDv()->scope == 1);
-    // On RCK (cap = 4, Distortion has 0 option cells -> 5 + 6 + 4 = 15 focus stops): turning +30 clamps at card 3 (index 14).
-    turnSelector(gui, 30, nowMs);
+    // On RCK (cap = 4, Distortion has 1 option cell OVERSAMPLE 1X/2X -> 5 + 6 + 4 + 1 = 16 focus stops): card 3 is index 14, option chip is index 15; +13 from RCK tab (index 1) lands exactly on card 3.
+    turnSelector(gui, 13, nowMs);
     CHECK(hasFocusRingOn(kD2DevCard(4, 3)));
     turnSelector(gui, -30, nowMs); // clamps cleanly back to 0 (TRK tab)
     CHECK(hasFocusRingOn(kD2DevScopeTab(0)));
