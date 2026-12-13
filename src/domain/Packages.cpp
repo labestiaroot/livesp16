@@ -10,9 +10,11 @@
 #include "edit/SetValue.h"
 #include "services/interop/sp16/Exporter.h"
 #include "services/interop/sp16/StockPackage.h"
+#include "services/store/AtomicWriter.h"
 
 #include <algorithm>
 #include <map>
+#include <span>
 #include <system_error>
 
 namespace domain::packages
@@ -92,15 +94,11 @@ base::Result<Saved> pack(const model::Project& project, int scene, std::string_v
     std::error_code ec;
     fs::create_directories(folder, ec);
     out.file = folder / (std::string(name) + std::string(extension));
-    const fs::path staging = out.file.string() + ".new";
-    if (auto w = base::os::writeFileSynced(staging.string(), bytes.value()); ! w)
+    // Crash-safe (FAT32): unique tmp + fsync + rename + dir sync via AtomicWriter, never a fixed ".new".
+    if (auto w = services::store::AtomicWriter::writeFileAtomically(
+            out.file, std::span<const std::byte>(bytes.value().data(), bytes.value().size()));
+        ! w)
         return R::failure("Could not write the package", w.error().detail);
-    fs::rename(staging, out.file, ec);
-    if (ec)
-    {
-        fs::remove(staging, ec);
-        return R::failure("Could not write the package", ec.message());
-    }
     return out;
 }
 } // namespace

@@ -9,6 +9,9 @@
 #include <random>
 #include <set>
 #include <system_error>
+#ifdef __linux__ // lint-ok: statfs FAT magic needs the OS guard here (base/os holds the abstraction)
+#include <sys/statfs.h> // lint-ok: statfs() magic for FAT/VFAT/exFAT detect with mount-table fallback
+#endif
 
 namespace services::store
 {
@@ -579,6 +582,21 @@ Result<void> AtomicWriter::writeFileAtomically(const Path& target, std::string_v
 
 AtomicWriter::Mode AtomicWriter::detectMode(const Path& folder)
 {
+#ifdef __linux__ // lint-ok: statfs FAT magic needs the OS guard here (base/os holds the abstraction)
+    struct statfs st {}; // lint-ok: statfs for FAT/VFAT/exFAT magic with mount-table fallback
+    if (::statfs(str(folder).c_str(), &st) == 0) // lint-ok: statfs for FAT/VFAT/exFAT magic
+    {
+        // Filesystem magic numbers (linux/magic.h): MSDOS/FAT/VFAT 0x4D44, EXFAT 0x2011BAB0, FUSE 0x65735546.
+        constexpr auto kMsdosMagic = static_cast<decltype(st.f_type)>(0x4D44); // lint-ok: FAT magic
+        constexpr auto kExfatMagic = static_cast<decltype(st.f_type)>(0x2011BAB0L); // lint-ok: exFAT magic
+        constexpr auto kFuseMagic = static_cast<decltype(st.f_type)>(0x65735546L); // lint-ok: FUSE magic
+        if (st.f_type == kMsdosMagic || st.f_type == kExfatMagic || st.f_type == kFuseMagic)
+            return Mode::Fat;
+        // statfs succeeded for a non-FAT type: trust it over the mount table.
+        if (st.f_type != 0)
+            return Mode::Posix;
+    }
+#endif
     const auto type = base::os::fileSystemType(str(folder));
     return type == "vfat" || type == "msdos" || type == "exfat" || type == "fuseblk" ? Mode::Fat : Mode::Posix;
 }

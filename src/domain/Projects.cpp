@@ -270,9 +270,17 @@ base::Result<fs::path> rename(const fs::path& bundle, std::string_view newName)
         return target;
     if (fs::exists(target, ec))
         return base::Result<fs::path>::failure("A project named " + std::string(newName) + " already exists");
+    const fs::path fromParent = bundle.parent_path(), toParent = target.parent_path();
     fs::rename(bundle, target, ec);
     if (ec)
         return base::Result<fs::path>::failure("Could not rename the project", ec.message());
+    // FAT32 durability: both directory entries must reach the medium.
+    if (! fromParent.empty())
+        if (auto s = base::os::syncDirectory(fromParent.string()); ! s)
+            return base::Result<fs::path>::failure("Could not rename the project", s.error().detail);
+    if (! toParent.empty() && toParent != fromParent)
+        if (auto s = base::os::syncDirectory(toParent.string()); ! s)
+            return base::Result<fs::path>::failure("Could not rename the project", s.error().detail);
     return target;
 }
 
@@ -300,6 +308,13 @@ base::Result<fs::path> duplicate(const fs::path& bundle)
         fs::remove_all(staging, ignore);
         return base::Result<fs::path>::failure("Could not duplicate the project", ec.message());
     }
+    // FAT32 durability: source and destination parents reach the medium (same folder today, both synced).
+    if (auto s = base::os::syncDirectory(folder.string()); ! s)
+        return base::Result<fs::path>::failure("Could not duplicate the project", s.error().detail);
+    const auto bundleParent = bundle.parent_path();
+    if (! bundleParent.empty() && bundleParent != folder)
+        if (auto s = base::os::syncDirectory(bundleParent.string()); ! s)
+            return base::Result<fs::path>::failure("Could not duplicate the project", s.error().detail);
     return target;
 }
 

@@ -48,18 +48,60 @@ Autosave::Autosave(edit::CommandBus& bus, Config config) : bus_(bus), config_(st
 
 Autosave::~Autosave()
 {
-    if (job_)
+    if (job_ && job_->thread.joinable())
         job_->thread.join();
 }
 
-fs::path Autosave::fileFor(const fs::path& folder, const std::string& name)
+namespace
+{
+// FAT32-safe file stem: '/','\\',':' and controls become '_', trailing dots/spaces stripped (FAT drops
+// them), capped at 64 bytes without splitting UTF-8, never empty / "." / "..", never leading '.'.
+std::string safeFileName(std::string_view name)
 {
     std::string safe;
+    safe.reserve(name.size());
     for (const char c : name)
-        safe += c == '/' || c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20 ? '_' : c;
+        safe += (c == '/' || c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20) ? '_' : c;
+    while (! safe.empty() && (safe.back() == ' ' || safe.back() == '.'))
+        safe.pop_back();
+    if (safe.size() > std::size_t {64})
+    {
+        safe.resize(std::size_t {64});
+        // Do not split a UTF-8 sequence: trim trailing continuation bytes then a dangling lead byte.
+        while (! safe.empty() && (static_cast<unsigned char>(safe.back()) & 0xC0) == 0x80)
+            safe.pop_back();
+        if (! safe.empty())
+        {
+            const auto lead = static_cast<unsigned char>(safe.back());
+            const std::size_t want = lead < 0x80   ? std::size_t {1}
+                                      : lead < 0xE0 ? std::size_t {2}
+                                      : lead < 0xF0 ? std::size_t {3}
+                                                    : std::size_t {4};
+            // If the lead byte promises more bytes than remain in this truncated prefix, drop it.
+            std::size_t have = 1;
+            for (std::size_t i = safe.size() - 1; i > 0 && have < want; --i)
+            {
+                if ((static_cast<unsigned char>(safe[i - 1]) & 0xC0) != 0x80)
+                    break;
+                ++have;
+            }
+            if (have < want)
+                safe.pop_back();
+        }
+        while (! safe.empty() && (safe.back() == ' ' || safe.back() == '.'))
+            safe.pop_back();
+    }
     if (safe.empty() || safe == "." || safe == "..")
-        safe = "untitled";
-    return folder / (safe + ".sixteen");
+        return "untitled";
+    if (safe.front() == '.')
+        safe.front() = '_';
+    return safe;
+}
+} // namespace
+
+fs::path Autosave::fileFor(const fs::path& folder, const std::string& name)
+{
+    return folder / (safeFileName(name) + ".sixteen");
 }
 
 std::uint32_t Autosave::stampOf(const fs::path& bundle)
@@ -108,7 +150,7 @@ std::optional<fs::path> Autosave::newerThan(const fs::path& folder, const std::s
 void Autosave::setTarget(std::string name, fs::path bundle)
 {
     if (job_)
-        job_->thread.join(), finish();
+        finish();
     name_ = name.empty() ? std::string("untitled") : std::move(name);
     bundle_ = std::move(bundle);
     base_ = stampOf(bundle_);
@@ -152,6 +194,9 @@ void Autosave::tick(double nowMs, bool playing)
 std::shared_ptr<Autosave::Job> Autosave::prepare()
 {
     auto job = std::make_shared<Job>();
+    // One snapshot copy for the worker (bus_.project() must not be touched off the message thread).
+    // Incremental (!full_) saves reuse this same single snapshot; only options.dirty narrows to the
+    // changed chunks so no second full Project copy is ever made.
     job->snapshot = std::make_unique<model::Project>(bus_.project());
     job->file = file();
     job->full = full_;
@@ -204,10 +249,7 @@ bool Autosave::writeNow()
 Result<void> Autosave::writeBlocking()
 {
     if (job_)
-    {
-        job_->thread.join();
         finish();
-    }
     if (! unsaved())
         return {};
     std::error_code ec;
@@ -226,7 +268,8 @@ void Autosave::finish()
     auto job = std::move(job_);
     if (! job)
         return;
-    job->thread.join();
+    if (job->thread.joinable())
+        job->thread.join();
     if (! job->result)
     {
         // Nothing lost: those chunks are still to write, and the copy may be torn — write it whole next time.
@@ -243,10 +286,7 @@ void Autosave::finish()
 void Autosave::onSaved(const edit::DirtyChunks& since)
 {
     if (job_)
-    {
-        job_->thread.join();
         finish();
-    }
     discardCopy();
     base_ = stampOf(bundle_);
     pending_ = since;

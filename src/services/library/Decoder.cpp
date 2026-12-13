@@ -17,6 +17,12 @@ namespace
 {
 using base::Result;
 constexpr std::size_t kChunkBytes = 256 * 1024;
+// Anti-OOM hard caps (P0-2E): safe for 32-bit armel (size_t 32-bit) and 512 MB RAM. Stereo Float32 at
+// kMaxDecodeFrames is ~128 MiB plus matching scratch; the byte ceiling keeps limitBytes == 0 bounded.
+constexpr std::int64_t kMaxDecodeFrames = 16777216; // 2^24 frames
+constexpr std::int64_t kMaxDecodeBytes = (256ll << 20); // 256 MiB absolute ceiling
+
+bool sizesAddOverflow(std::size_t a, std::size_t b) noexcept { return a > SIZE_MAX - b; }
 
 struct HashSeed // the format the PCM bytes are read with, and the rate the buffer is made for
 {
@@ -109,25 +115,43 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
         const bool resample = ! sameRate(info.sampleRate, engineRate);
         const dsp::SampleStorage storage =
             useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
-        const std::int64_t maxLimitFrames =
-            options.maxSeconds > 0 ? static_cast<std::int64_t>(std::ceil(options.maxSeconds * info.sampleRate)) : 0;
+        // Bound the unbounded STREAMINFO totalSamples == 0 case: cap frames and enforce an effective byte
+        // limit even when options.limitBytes == 0 so decodeFlacDynamic cannot allocate unbounded memory.
+        const std::int64_t effLimitBytes = options.limitBytes > 0 ? options.limitBytes : kMaxDecodeBytes;
+        std::int64_t maxLimitFrames = 0;
+        if (options.maxSeconds > 0)
+            maxLimitFrames =
+                static_cast<std::int64_t>(std::ceil(options.maxSeconds * info.sampleRate));
+        if (maxLimitFrames <= 0 || maxLimitFrames > kMaxDecodeFrames)
+            maxLimitFrames = kMaxDecodeFrames;
 
         std::vector<std::int16_t> dyn16[2];
         std::vector<float> dynF[2];
-        auto flacRes = decodeFlacDynamic(stream, flacMetaRes.value(), maxLimitFrames, options.limitBytes, channels,
+        auto flacRes = decodeFlacDynamic(stream, flacMetaRes.value(), maxLimitFrames, effLimitBytes, channels,
                                          storage == dsp::SampleStorage::Int16, dyn16, dynF, 0, options.cancel,
                                          options.progress, resample ? 0.5 : 1.0);
         if (! flacRes)
             return flacRes.error();
 
         const std::int64_t frames = flacRes.value().decodedFrames;
+        if (frames < 0 || frames > kMaxDecodeFrames)
+            return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
         std::optional<Resampler> rs;
         if (resample && frames > 0)
             rs.emplace(info.sampleRate, engineRate);
         const std::int64_t outFrames = rs ? rs->outputFrames(frames) : frames;
+        if (outFrames < 0 || outFrames > kMaxDecodeFrames)
+            return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
         const std::size_t bytes = dsp::sampleBufferBytesFor(outFrames, channels, storage);
-        const std::size_t scratch = resample ? static_cast<std::size_t>(frames) * sizeof(float) * channels : 0;
-        if (bytes == 0 || (options.limitBytes > 0 && bytes + scratch > static_cast<std::size_t>(options.limitBytes)))
+        // Overflow-safe scratch: frames * sizeof(float) * channels as 64-bit before narrowing to size_t.
+        const std::uint64_t scratch64 =
+            resample ? static_cast<std::uint64_t>(frames) * sizeof(float) * static_cast<std::uint64_t>(channels)
+                     : 0u;
+        if (scratch64 > static_cast<std::uint64_t>(SIZE_MAX))
+            return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
+        const std::size_t scratch = static_cast<std::size_t>(scratch64);
+        if (bytes == 0 || sizesAddOverflow(bytes, scratch) ||
+            static_cast<std::uint64_t>(bytes + scratch) > static_cast<std::uint64_t>(effLimitBytes))
             return Result<DecodedAudio>::failure(kNoMemory, std::to_string(bytes + scratch) + " bytes needed");
 
         report.source.frames = frames;
@@ -192,24 +216,35 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
     }
 
     const std::int64_t frames = framesWanted(info, options.maxSeconds);
+    if (frames < 0 || frames > kMaxDecodeFrames)
+        return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
     const int srcChannels = info.channels;
     const int channels = std::min(srcChannels, 2);
     const bool resample = ! sameRate(info.sampleRate, engineRate) && frames > 0;
     const dsp::SampleStorage storage =
         useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
     // Bound before anything is built from the header's numbers (the resampler table is small; the buffers are not).
+    // An effective limit always applies so limitBytes == 0 cannot allocate unbounded memory.
+    const std::int64_t effLimitBytes = options.limitBytes > 0 ? options.limitBytes : kMaxDecodeBytes;
     const double estimate = static_cast<double>(decodedBytes(info, engineRate, options.maxSeconds)) +
                             (resample ? static_cast<double>(frames) * sizeof(float) * channels : 0.0);
-    if (options.limitBytes > 0 && estimate > static_cast<double>(options.limitBytes))
+    if (estimate > static_cast<double>(effLimitBytes))
         return Result<DecodedAudio>::failure(kNoMemory, std::to_string(static_cast<std::int64_t>(estimate)) +
                                                             " bytes needed");
     std::optional<Resampler> rs;
     if (resample)
         rs.emplace(info.sampleRate, engineRate);
     const std::int64_t outFrames = rs ? rs->outputFrames(frames) : frames;
+    if (outFrames < 0 || outFrames > kMaxDecodeFrames)
+        return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
     const std::size_t bytes = dsp::sampleBufferBytesFor(outFrames, channels, storage);
-    const std::size_t scratch = resample ? static_cast<std::size_t>(frames) * sizeof(float) * channels : 0;
-    if (bytes == 0 || (options.limitBytes > 0 && bytes + scratch > static_cast<std::size_t>(options.limitBytes)))
+    const std::uint64_t scratch64 =
+        resample ? static_cast<std::uint64_t>(frames) * sizeof(float) * static_cast<std::uint64_t>(channels) : 0u;
+    if (scratch64 > static_cast<std::uint64_t>(SIZE_MAX))
+        return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
+    const std::size_t scratch = static_cast<std::size_t>(scratch64);
+    if (bytes == 0 || sizesAddOverflow(bytes, scratch) ||
+        static_cast<std::uint64_t>(bytes + scratch) > static_cast<std::uint64_t>(effLimitBytes))
         return Result<DecodedAudio>::failure(kNoMemory, std::to_string(bytes + scratch) + " bytes needed");
 
     report.partial = frames < info.frames;
@@ -227,10 +262,30 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
     std::int16_t* dst16[2] = {nullptr, nullptr};
     std::vector<unsigned char> chunk;
     const int frameBytes = info.bytesPerFrame;
+    if (frameBytes <= 0)
+        return Result<DecodedAudio>::failure("Cannot load the sample", "frame size out of range");
     const std::int64_t chunkFrames =
         info.container == AudioContainer::Flac
             ? 0
             : std::max<std::int64_t>(1, static_cast<std::int64_t>(kChunkBytes) / std::max(1, frameBytes));
+    // Overflow-safe chunk allocation: chunkFrames * frameBytes as 64-bit before narrowing to size_t
+    // (armel 32-bit size_t). Also bound the planar scratch frames * channels * element size.
+    if (chunkFrames > 0)
+    {
+        const std::uint64_t chunkBytes =
+            static_cast<std::uint64_t>(chunkFrames) * static_cast<std::uint64_t>(frameBytes);
+        if (chunkBytes > static_cast<std::uint64_t>(SIZE_MAX))
+            return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
+    }
+    if (frames > 0)
+    {
+        const std::uint64_t elems =
+            static_cast<std::uint64_t>(frames) * static_cast<std::uint64_t>(channels);
+        const std::uint64_t elemSize =
+            storage == dsp::SampleStorage::Int16 ? sizeof(std::int16_t) : sizeof(float);
+        if (elems > static_cast<std::uint64_t>(SIZE_MAX) / elemSize)
+            return Result<DecodedAudio>::failure(kNoMemory, "sample too long");
+    }
     try
     {
         for (int c = 0; c < channels; ++c)
@@ -246,7 +301,8 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
                 dst[c] = dsp::writableChannel(buffer.get(), c);
         }
         if (chunkFrames > 0)
-            chunk.resize(static_cast<std::size_t>(chunkFrames * frameBytes));
+            chunk.resize(static_cast<std::size_t>(static_cast<std::uint64_t>(chunkFrames) *
+                                                  static_cast<std::uint64_t>(frameBytes)));
     }
     catch (const std::bad_alloc&)
     {
@@ -336,11 +392,26 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
 
     buffer->contentId = contentDigest;
     DecodedAudio result;
-    const double scale = engineRate / info.sampleRate;
-    if (info.loopStart && info.loopEnd && *info.loopEnd <= frames)
+    // Validate loop points: 0 <= loopStart < loopEnd <= frames (source frames); invalid metadata is cleared.
+    // Scaled loop points are clamped to [0, outFrames] and only kept when 0 <= start < end.
+    if (info.loopStart && info.loopEnd)
     {
-        result.loopStart = std::llround(static_cast<double>(*info.loopStart) * scale);
-        result.loopEnd = std::min<std::int64_t>(outFrames, std::llround(static_cast<double>(*info.loopEnd) * scale));
+        const std::int64_t srcStart = *info.loopStart, srcEnd = *info.loopEnd;
+        if (srcStart >= 0 && srcStart < srcEnd && srcEnd <= frames && frames > 0)
+        {
+            const double scale = engineRate / info.sampleRate;
+            std::int64_t scaledStart = std::llround(static_cast<double>(srcStart) * scale);
+            std::int64_t scaledEnd = std::llround(static_cast<double>(srcEnd) * scale);
+            if (scaledStart < 0)
+                scaledStart = 0;
+            if (scaledEnd > outFrames)
+                scaledEnd = outFrames;
+            if (scaledStart >= 0 && scaledStart < scaledEnd && scaledEnd <= outFrames)
+            {
+                result.loopStart = scaledStart;
+                result.loopEnd = scaledEnd;
+            }
+        }
     }
     result.buffer = std::move(buffer);
     return result;

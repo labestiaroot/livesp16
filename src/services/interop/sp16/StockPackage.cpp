@@ -2,6 +2,7 @@
 
 #include "base/Limits.h"
 #include "base/os/File.h"
+#include "services/store/AtomicWriter.h"
 
 #include <algorithm>
 #include <cctype>
@@ -147,7 +148,7 @@ std::string stemOf(const fs::path& file)
 
 Result<StockPackage> readPackage(std::span<const std::byte> bytes)
 {
-    auto zip = readZip(bytes, kMaxPackageBytes);
+    auto zip = readZip(bytes, kMaxEntryBytes);
     if (! zip)
         return zip.error();
     StockPackage out;
@@ -306,14 +307,24 @@ Result<Node> unpackSamples(const StockPackage& package, const fs::path& folder)
     fs::create_directories(folder, ec);
     if (ec)
         return Result<Node>::failure("Could not create the folder " + folder.filename().string(), ec.message());
+    // Crash-safe (FAT32): each sample via unique tmp + fsync + rename + dir sync, never in-place overwrite.
     for (const auto& f : package.files)
-        if (auto w = base::os::writeFileSynced((folder / f.name).string(), f.data); ! w)
+    {
+        const std::span<const std::byte> view =
+            f.data.empty() ? std::span<const std::byte>() : std::span<const std::byte>(f.data.data(), f.data.size());
+        auto w = store::AtomicWriter::writeFileAtomically(folder / f.name, view);
+        if (! w)
             return Result<Node>::failure("Could not write " + f.name, w.error().detail);
+    }
     if (package.scenePack)
-        if (auto w = base::os::writeFileSynced((folder / std::string(kScenePackIdEntry)).string(),
-                                               writeContainer(*package.scenePack));
-            ! w)
+    {
+        const auto packed = writeContainer(*package.scenePack);
+        const std::span<const std::byte> view =
+            packed.empty() ? std::span<const std::byte>() : std::span<const std::byte>(packed.data(), packed.size());
+        auto w = store::AtomicWriter::writeFileAtomically(folder / std::string(kScenePackIdEntry), view);
+        if (! w)
             return Result<Node>::failure("Could not write the scene package's id", w.error().detail);
+    }
     std::set<std::string> present;
     for (const auto& f : package.files)
         present.insert(f.name);
