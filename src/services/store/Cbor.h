@@ -62,7 +62,11 @@ public:
     bool isArray() const noexcept { return type() == Type::List; }
     bool isMap() const noexcept { return type() == Type::Dict; }
 
-    bool asBool() const noexcept { return isBool() && std::get<bool>(v_); }
+    bool asBool() const noexcept
+    {
+        const auto* b = std::get_if<bool>(&v_);
+        return b != nullptr && *b;
+    }
     std::int64_t asInt() const noexcept;    // a float is truncated; anything else 0
     double asDouble() const noexcept;       // an int is converted; anything else 0
     const std::string& asText() const;      // empty unless text

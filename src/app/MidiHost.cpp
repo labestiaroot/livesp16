@@ -161,12 +161,17 @@ void MidiHost::rescan()
 
 void MidiHost::attachSlot(int slot)
 {
-    auto& s = slots_[static_cast<std::size_t>(slot)];
-    s->attached = false;
-    auto opened = system_.open(s->id);
+    if (slot < 0 || slot >= kSlots)
+        return;
+    auto& slotOpt = slots_[static_cast<std::size_t>(slot)];
+    if (! slotOpt.has_value())
+        return;
+    auto& s = *slotOpt;
+    s.attached = false;
+    auto opened = system_.open(s.id);
     if (! opened)
     {
-        APP_LOG_WARN("midi", "%s: %s (%s)", s->name.c_str(), opened.error().message.c_str(),
+        APP_LOG_WARN("midi", "%s: %s (%s)", s.name.c_str(), opened.error().message.c_str(),
                      opened.error().detail.c_str());
         return;
     }
@@ -176,12 +181,12 @@ void MidiHost::attachSlot(int slot)
     o.tap = (tapped_ >> slot & 1u) != 0;
     if (auto r = ports_->attach(slot, std::move(opened.value()), o); ! r)
     {
-        APP_LOG_WARN("midi", "%s: %s (%s)", s->name.c_str(), r.error().message.c_str(), r.error().detail.c_str());
+        APP_LOG_WARN("midi", "%s: %s (%s)", s.name.c_str(), r.error().message.c_str(), r.error().detail.c_str());
         return;
     }
-    s->attached = true;
-    APP_LOG_INFO("midi", "port %d: %s%s%s%s", slot + 1, s->name.c_str(), s->input && o.input ? " in" : "",
-                 s->output ? " out" : "", o.tap ? " (controller)" : "");
+    s.attached = true;
+    APP_LOG_INFO("midi", "port %d: %s%s%s%s", slot + 1, s.name.c_str(), s.input && o.input ? " in" : "",
+                 s.output ? " out" : "", o.tap ? " (controller)" : "");
 }
 
 void MidiHost::remember()
@@ -246,7 +251,8 @@ MidiHost::Config MidiHost::wanted() const
             others |= bit(s);
     const auto din = static_cast<midi::DinOutMode>(std::clamp(intOf(settings_, "midi.portMode", 0), 0, 4));
     const auto usb = intOf(settings_, "midi.portMode", 1) == 1 ? midi::UsbOutMode::OutMidiIn : midi::UsbOutMode::Out;
-    const bool hwThru = slots_[0] && slots_[0]->hardwareThru;
+    const auto& dinSlot = slots_[0];
+    const bool hwThru = dinSlot.has_value() && dinSlot->hardwareThru;
     c.routing = midi::route(din, usb, has(0, true) ? 0 : -1, has(1, true) ? 1 : -1, hwThru, others);
     for (int s = 2; s < kSlots; ++s)
     {

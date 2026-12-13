@@ -85,8 +85,12 @@ public:
             return true;
         }
         if (c.id == "controllers.assignLearned")
-            return c.a >= 0 && c.a < static_cast<int>(logical_.size()) &&
-                   host->assignLearned(*hal::controlFromName(logical_[static_cast<std::size_t>(c.a)]));
+        {
+            if (c.a < 0 || c.a >= static_cast<int>(logical_.size()))
+                return false;
+            const auto control = hal::controlFromName(logical_[static_cast<std::size_t>(c.a)]);
+            return control.has_value() && host->assignLearned(*control);
+        }
         const auto ports = host->ports();
         if (c.a < 0 || c.a >= static_cast<int>(ports.size()))
             return false;

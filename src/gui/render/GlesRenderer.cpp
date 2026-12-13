@@ -199,7 +199,8 @@ public:
                 }
             }
         }
-        if (useVbo_ && g.drawElements != nullptr)
+        if (useVbo_ && g.genBuffers != nullptr && g.bindBuffer != nullptr && g.bufferData != nullptr &&
+            g.drawElements != nullptr)
         {
             g.genBuffers(1, &ibo_);
             if (ibo_ != 0)

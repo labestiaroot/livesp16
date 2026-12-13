@@ -37,7 +37,12 @@ public:
     // The MIDI note of a white or black key at canvas (x, y) in the two bands, −1 = none.
     static int noteAt(const PianoKeyboardModel&, float x, float y) noexcept;
     // The x of a white key's left edge (band key index 0–13), for tests.
-    static float whiteX(int index) noexcept { return 16.0f + 632.0f * static_cast<float>(index / 7) + 88.0f * static_cast<float>(index % 7) + 2.0f; }
+    static float whiteX(int index) noexcept
+    {
+        const int band = index / 7;
+        const int key = index % 7;
+        return 16.0f + 632.0f * static_cast<float>(band) + 88.0f * static_cast<float>(key) + 2.0f;
+    }
 };
 
 } // namespace gui

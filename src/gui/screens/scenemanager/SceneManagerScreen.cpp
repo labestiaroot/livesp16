@@ -96,11 +96,15 @@ constexpr RectF patternKey(int row, int n) noexcept // row 0 scenes, 1 patterns;
 }
 constexpr RectF trackTabScene(int n) noexcept
 {
-    return {224 + 64 * static_cast<float>((n - 1) % 8), 328 + 88 * static_cast<float>((n - 1) / 8), 56, 80};
+    const int col = (n - 1) % 8;
+    const int row = (n - 1) / 8;
+    return {224 + 64 * static_cast<float>(col), 328 + 88 * static_cast<float>(row), 56, 80};
 }
 constexpr RectF trackCell(int t) noexcept // pad order: 13–16 on top
 {
-    return {744 + 132 * static_cast<float>((t - 1) % 4), 184 + 80 * static_cast<float>(3 - (t - 1) / 4), 124, 72};
+    const int col = (t - 1) % 4;
+    const int row = 3 - (t - 1) / 4;
+    return {744 + 132 * static_cast<float>(col), 184 + 80 * static_cast<float>(row), 124, 72};
 }
 constexpr float kGx = 288, kStepW = 15, kRowY0 = 212, kRowH = 18;
 constexpr const char* kNumbers[] = {"1", "2",  "3",  "4",  "5",  "6",  "7",  "8",

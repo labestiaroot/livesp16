@@ -45,6 +45,14 @@ void put32(unsigned char* p, std::uint32_t v) noexcept
         p[i] = static_cast<unsigned char>((v >> (8 * i)) & 0xFFu);
 }
 
+void putFourCC(unsigned char* p, char a, char b, char c, char d) noexcept
+{
+    p[0] = static_cast<unsigned char>(a);
+    p[1] = static_cast<unsigned char>(b);
+    p[2] = static_cast<unsigned char>(c);
+    p[3] = static_cast<unsigned char>(d);
+}
+
 std::string uniqueTmpSuffix()
 {
     std::random_device rd;
@@ -122,9 +130,10 @@ base::Result<void> writeSampleBufferWavAtomic(const fs::path& target, const dsp:
     const auto dataBytes32 = static_cast<std::uint32_t>(totalDataBytes);
 
     unsigned char h[46] {};
-    std::memcpy(h, "RIFF", 4);
+    putFourCC(h, 'R', 'I', 'F', 'F');
     put32(h + 4, 4 + (8 + fmtSize) + 8 + dataBytes32);
-    std::memcpy(h + 8, "WAVEfmt ", 8);
+    putFourCC(h + 8, 'W', 'A', 'V', 'E');
+    putFourCC(h + 12, 'f', 'm', 't', ' ');
     put32(h + 16, fmtSize);
     put16(h + 20, isFloat ? 3 : 1);
     put16(h + 22, static_cast<std::uint32_t>(channels));
@@ -135,7 +144,7 @@ base::Result<void> writeSampleBufferWavAtomic(const fs::path& target, const dsp:
     std::size_t hdrLen = 36;
     if (isFloat)
         hdrLen += 2;
-    std::memcpy(h + hdrLen, "data", 4);
+    putFourCC(h + hdrLen, 'd', 'a', 't', 'a');
     put32(h + hdrLen + 4, dataBytes32);
     hdrLen += 8;
 

@@ -187,7 +187,8 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
             const bool sel = m.menuSelected == b.selectIdx;
             const bool pr = m.pressed == b.item;
             drawRigidBox(dl, p, style, r, itemFill(p, sel, pr), sel, pr);
-            glyph::draw(dl, b.icon, r.x + r.w / 2 - tk::sizeIcon / 2, r.y + 8, tk::sizeIcon, sel ? p.accent : p.text1);
+            glyph::draw(dl, b.icon, r.x + r.w / 2.0f - static_cast<float>(tk::sizeIcon) / 2.0f, r.y + 8, tk::sizeIcon,
+                        sel ? p.accent : p.text1);
             dl.text(r.x + r.w / 2, r.y + 48, Align::Centre,
                     fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, b.text, r.w - 12),
                     sel ? p.accent : p.text1, b.text);

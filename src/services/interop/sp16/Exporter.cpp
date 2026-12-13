@@ -30,6 +30,14 @@ std::string styled(std::string_view name, std::string_view prefix, const ir::S& 
     return pre ? std::string(prefix) + std::string(name) : std::string(name);
 }
 
+template <typename E, std::size_t N>
+std::string_view spellingOr(E v, const Name<E> (&table)[N], std::string_view fallback = {}) noexcept
+{
+    if (const auto s = spelling(v, table))
+        return *s;
+    return fallback.empty() ? table[0].text : fallback;
+}
+
 struct Ctx
 {
     MigrationReport& r;
@@ -228,9 +236,9 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     tp.trackMode = styled(mode, "TrackMode_", orig.props.trackMode, false);
     if (in.triggerMode == model::TriggerMode::Toggle)
         c.lost(path + ".triggerMode", "TOGGLE", "OneShot", "freesp16's own trigger mode", As);
-    tp.triggerMode = styled(*spelling(in.triggerMode == model::TriggerMode::Toggle ? model::TriggerMode::OneShot
-                                                                                   : in.triggerMode,
-                                      kTriggerModes),
+    tp.triggerMode = styled(spellingOr(in.triggerMode == model::TriggerMode::Toggle ? model::TriggerMode::OneShot
+                                                                                    : in.triggerMode,
+                                       kTriggerModes),
                             "TriggerMode_", orig.props.triggerMode, false);
     if (in.chokeGroup == 0)
         tp.chokeGroup = orig.props.chokeGroup && (*orig.props.chokeGroup == 0 || *orig.props.chokeGroup == -1)
@@ -245,7 +253,7 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     tp.colour = in.colour;
     tp.instrument = in.category.empty() ? std::string("Off") : in.category;
     if (orig.props.assignableOutCh) // the routing table holds the output; TrackData only where the original had it
-        tp.assignableOutCh = std::string(*spelling(in.output, kOutputs));
+        tp.assignableOutCh = std::string(spellingOr(in.output, kOutputs));
     if (in.muteMode != model::MuteMode::Sound)
         c.lost(path + ".muteMode", "STEPS", "", "freesp16's own mute mode", As);
     if (! in.name.empty())
@@ -293,8 +301,8 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     e.sync = in.ampEnv.sync;
     e.velocitySensitive = in.ampEnv.velocitySensitive;
     e.retrigger = in.ampEnv.retrigger;
-    e.attackCurve = std::string(*spelling(in.ampEnv.attackCurve, kCurves));
-    e.releaseCurve = std::string(*spelling(in.ampEnv.releaseCurve, kCurves));
+    e.attackCurve = std::string(spellingOr(in.ampEnv.attackCurve, kCurves));
+    e.releaseCurve = std::string(spellingOr(in.ampEnv.releaseCurve, kCurves));
     e.bypass = in.ampEnv.bypass;
 
     auto& sq = out.seq ? *out.seq : out.seq.emplace();
@@ -309,7 +317,7 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     sq.offset = in.seq.offset * 2; // the stock's 1/48 steps
     {
         const bool asString = orig.seq && orig.seq->stepShiftArea && orig.seq->stepShiftArea->t == Var::T::String;
-        sq.stepShiftArea = asString ? Var::ofString(std::string(*spelling(in.seq.stepShiftArea, kShiftAreas)))
+        sq.stepShiftArea = asString ? Var::ofString(std::string(spellingOr(in.seq.stepShiftArea, kShiftAreas)))
                                     : Var::ofInt(in.seq.stepShiftArea);
     }
     sq.transpose = in.seq.transpose;
@@ -381,7 +389,8 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
 
     for (std::size_t k = 0; k < in.insertFx.size(); ++k)
     {
-        auto& fx = out.insertFx[k] ? *out.insertFx[k] : out.insertFx[k].emplace();
+        auto& slot = out.insertFx[k];
+        auto& fx = slot ? *slot : slot.emplace();
         effectToIr(c, in.insertFx[k], fx, path + kArrow + "FX" + std::to_string(k + 1), true);
     }
     for (std::size_t k = 0; k < in.extraInsertFx.size(); ++k)
@@ -404,14 +413,14 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     if (in.lfo.destination.empty())
         l.destination = 0;
     else if (const auto id = lfoId(in.lfo.destination, in))
-        l.destination = *id;
+        l.destination = id;
     else
     {
         c.lost(lp + "destination", in.lfo.destination, "0", "no stock destination id known for it", Doc);
         l.destination = 0;
     }
-    l.shape = std::string(*spelling(in.lfo.shape, kShapes));
-    l.triggerMode = std::string(*spelling(in.lfo.triggerMode, kLfoTriggerModes));
+    l.shape = std::string(spellingOr(in.lfo.shape, kShapes));
+    l.triggerMode = std::string(spellingOr(in.lfo.triggerMode, kLfoTriggerModes));
     {
         // Observed: "Pad", "Full" (STEP); FULL & HALF assumed "FullAndHalf"; the spec's "Step"/"Both" when the
         // original used those.
@@ -666,8 +675,8 @@ void afsToIr(const model::AfsSettings& a, ir::B& enabled, ir::S& route, ir::S& s
 {
     const ir::S oRoute = route, oSend = send;
     enabled = a.enabled;
-    route = styled(*spelling(a.routeMode, kAfsRoutes), "DaveSmithRouteMode_", oRoute, true);
-    send = styled(*spelling(std::clamp(a.sendMode, 0, 1), kAfsSends), "DaveSmithSendMode_", oSend, true);
+    route = styled(spellingOr(a.routeMode, kAfsRoutes), "DaveSmithRouteMode_", oRoute, true);
+    send = styled(spellingOr(std::clamp(a.sendMode, 0, 1), kAfsSends), "DaveSmithSendMode_", oSend, true);
     track = a.sendTrack;
 }
 
@@ -978,14 +987,22 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
         {
             // Older StepData: every blob is written as version 3 (the layout the firmware writes).
             for (std::size_t s = 0; s < ir.scenes.size(); ++s)
-                for (std::size_t q = 0; ir.scenes[s] && q < ir.scenes[s]->patterns.size(); ++q)
+            {
+                auto& scene = ir.scenes[s];
+                if (! scene)
+                    continue;
+                const auto& origScene = orig.scenes[s];
+                if (! origScene)
+                    continue;
+                for (std::size_t q = 0; q < scene->patterns.size(); ++q)
                 {
-                    auto& pat = ir.scenes[s]->patterns[q];
-                    const auto& op = orig.scenes[s] ? orig.scenes[s]->patterns[q] : std::optional<ir::Pattern> {};
+                    auto& pat = scene->patterns[q];
+                    const auto& op = origScene->patterns[q];
                     if (pat && op && pat->steps && op->steps && *pat->steps == *op->steps)
                         if (auto r = readSteps(op->steps->bin, origVersion))
                             pat->steps = Var::ofBinary(encodeSteps(r.value()));
                 }
+            }
             c.approx("Project.versionNo", "version " + std::to_string(origVersion), "3",
                      "the step data is written in the current layout", Fw);
             ir.props.versionNo = 3;

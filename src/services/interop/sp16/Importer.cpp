@@ -295,9 +295,13 @@ void mapEffect(Ctx& c, const ir::Effect& in, model::EffectSlot& out, const std::
 model::TrackType trackType(Ctx& c, const ir::Track& t, const std::string& path)
 {
     // A plain value, not a copied optional: GCC 13 at -O3 (armel) reports a copied std::optional as maybe-uninitialized.
-    const bool hasMode = t.midiMode && t.midiMode->mode;
-    const std::int64_t modeValue = hasMode ? *t.midiMode->mode : -1;
-    const auto* mode = hasMode ? &modeValue : nullptr;
+    std::int64_t modeValue = -1;
+    const std::int64_t* mode = nullptr;
+    if (t.midiMode && t.midiMode->mode)
+    {
+        modeValue = *t.midiMode->mode;
+        mode = &modeValue;
+    }
     const std::string m = t.props.trackMode ? *t.props.trackMode : "Sample";
     const std::string_view name = std::string_view(m).starts_with("TrackMode_") ? std::string_view(m).substr(10) : m;
     if (name == "Sample" || name == "Thru")
@@ -452,9 +456,13 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
             auto it = sampleIds.find(*pb->url);
             if (it == sampleIds.end())
             {
-                std::optional<model::SampleRef> ref = options.samples ? options.samples(*pb->url, c.r) : std::nullopt;
+                std::optional<model::SampleRef> resolved =
+                    options.samples ? options.samples(*pb->url, c.r) : std::nullopt;
                 ++c.r.counts.samples;
-                if (! ref)
+                model::SampleRef ref;
+                if (resolved)
+                    ref = std::move(*resolved);
+                else
                 {
                     ++c.r.counts.samplesMissing;
                     const auto slash = pb->url->find_last_of('/');
@@ -463,9 +471,9 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
                     c.lost(p + "audioSourceUrl", "string \"" + *pb->url + "\"", "sample not found (kept as missing)",
                            Ob);
                 }
-                if (project.sample(ref->id) == nullptr)
-                    project.samples.push_back(*ref);
-                it = sampleIds.emplace(*pb->url, ref->id).first;
+                if (project.sample(ref.id) == nullptr)
+                    project.samples.push_back(ref);
+                it = sampleIds.emplace(*pb->url, ref.id).first;
             }
             out.playback.sample = it->second;
         }

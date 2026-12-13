@@ -142,15 +142,15 @@ void readProps(const Node& node, Ir& ir, std::span<const PropDesc<Ir>> table, Mi
         {
             case Kind::Int:
                 if (auto x = asInt(value); (ok = x.has_value()))
-                    ir.*(d->asInt) = *x;
+                    ir.*(d->asInt) = x;
                 break;
             case Kind::Bool:
                 if (auto x = asBool(value); (ok = x.has_value()))
-                    ir.*(d->asBool) = *x;
+                    ir.*(d->asBool) = x;
                 break;
             case Kind::Number:
                 if (auto x = asNumber(value); (ok = x.has_value()))
-                    ir.*(d->asNumber) = *x;
+                    ir.*(d->asNumber) = x;
                 break;
             case Kind::String:
                 if ((ok = value.t == Var::T::String))
