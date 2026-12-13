@@ -1,5 +1,6 @@
 #include "engine/Engine.h"
 
+#include "base/os/Time.h"
 #include "dsp/BlockOps.h"
 #include "dsp/SampleBuffer.h"
 #include "fx/FxMode.h"
@@ -101,6 +102,14 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     mixer_.setSidechainGraph(sidechainGraph_.get());
     slots_.setSidechainGraph(sidechainGraph_.get());
     governor_.reset();
+    measureBlockCycles_ = config.measureBlockCycles;
+    measuredCyclesScale_ =
+        (std::isfinite(config.measuredCyclesScale) && config.measuredCyclesScale > 0.0) ? config.measuredCyclesScale : 1.0;
+    lastMeasuredBlockCycles_ = 0.0;
+    blockGovIn_ = {};
+    blockFastIdle_ = false;
+    blockBusFxActive_ = false;
+    stretch_.setExternalHold(false);
     voicePool_.setSoftVoiceCap(base::kGlobalVoices);
     slots_.attach(&sources_, &fx_, &mixer_);
     slots_.setVoicePool(&voicePool_);
@@ -793,8 +802,35 @@ void Engine::publishFeed() noexcept
 
 // ---- one engine block ----
 
+void Engine::setMeasureBlockCycles(bool on, double scale) noexcept
+{
+    measureBlockCycles_ = on;
+    measuredCyclesScale_ = (std::isfinite(scale) && scale > 0.0) ? scale : 1.0;
+}
+
+void Engine::updateDspGovernor(double measuredCycles) noexcept
+{
+    if (blockFastIdle_)
+    {
+        const double pred = blockBusFxActive_ ? stretch_.decision().predictedCycles : 0.0;
+        const double cycles = std::max(pred, measuredCycles);
+        if (blockBusFxActive_ || governor_.load() > 0.0f || governor_.dspHigh() || cycles > 0.0) [[unlikely]]
+        {
+            governor_.update({blockGovIn_, 0, 0, cycles});
+            voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
+            stretch_.setExternalHold(governor_.holdNewStretch());
+        }
+        return;
+    }
+    governor_.update({blockGovIn_, voicePool_.activeCount(), std::popcount(b_->activeRacksMask), measuredCycles});
+    voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
+    stretch_.setExternalHold(governor_.holdNewStretch());
+}
+
 void Engine::processBlock() noexcept
 {
+    const bool measure = measureBlockCycles_;
+    const std::int64_t startNs = measure ? base::os::monotonicNs() : 0;
     stepDrain();      // 1
     stepInputs();     // 2
     stepMidiIn();     // 3
@@ -808,6 +844,15 @@ void Engine::processBlock() noexcept
     stepOutputs();    // 12
     stepTaps();       // 13 (14: the events are pushed by the stages as they happen)
     accumulateFeed();
+    double measuredCycles = 0.0;
+    if (measure)
+    {
+        const std::int64_t deltaNs = base::os::monotonicNs() - startNs;
+        if (deltaNs > 0)
+            measuredCycles = static_cast<double>(deltaNs) * measuredCyclesScale_;
+    }
+    lastMeasuredBlockCycles_ = measuredCycles;
+    updateDspGovernor(measuredCycles);
     ++ctx_.blockIndex;
 }
 
@@ -1068,11 +1113,9 @@ void Engine::stepTracks() noexcept
         b.activeRacksMask = 0;
         const bool busFxActive = ! fx_.sendIdle() || ! fx_.masterIdle();
         b.activeScenesMask = busFxActive ? static_cast<std::uint16_t>(1u << focused) : 0u;
-        if (busFxActive || governor_.load() > 0.0f || governor_.dspHigh()) [[unlikely]]
-        {
-            governor_.update({govIn, 0, 0, busFxActive ? stretch_.decision().predictedCycles : 0.0});
-            voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
-        }
+        blockGovIn_ = govIn;
+        blockFastIdle_ = true;
+        blockBusFxActive_ = busFxActive;
         return;
     }
 
@@ -1183,6 +1226,22 @@ void Engine::stepTracks() noexcept
             const bool ghostBit = ((ghostMask >> t) & 1u) != 0;
             if (fxActive)
                 fxMask = static_cast<std::uint16_t>(fxMask | (1u << t));
+
+            // Safe vol == 0 track culling (PR-E1C-1 T1.3): skip DSP when fader is settled at 0.0f with no active
+            // pre-fader send, sidechain tap/ghost key, AFS route/keep-alive, active insert FX, or fading plugin.
+            const bool scSub = sidechainGraph_->hasSubscribedTrackTap(r, t);
+            const bool afsTrackRoute =
+                afs_.dipping() || (afs_.active() && afs_.targetKind() == model::AfsTargetKind::Track &&
+                                   afs_.targetRack() == r && afs_.targetTrack() == t);
+            const bool volZeroCulled = ! ghostBit && ! scSub && ! keepAliveBit && ! afsTrackRoute && ! fxActive &&
+                                       ! fadingInst && mixer_.trackVolumeSettledZeroNoSend(r, t);
+            if (volZeroCulled)
+            {
+                if (poolSounding)
+                    voicePool_.cullTrack(r, t);
+                mixer_.setTrackPeak(r, t, 0.0f);
+                continue;
+            }
 
             if (thruActive)
             {
@@ -1360,8 +1419,9 @@ void Engine::stepTracks() noexcept
         scenesMask = static_cast<std::uint16_t>(scenesMask | (1u << focused));
     b.activeScenesMask = scenesMask;
 
-    governor_.update({govIn, voicePool_.activeCount(), std::popcount(b.activeRacksMask), 0.0});
-    voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
+    blockGovIn_ = govIn;
+    blockFastIdle_ = false;
+    blockBusFxActive_ = false;
 }
 
 void Engine::stepSend() noexcept { mixer_.processSend(*b_, hooks_); }

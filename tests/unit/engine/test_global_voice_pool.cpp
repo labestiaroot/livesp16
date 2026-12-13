@@ -980,3 +980,106 @@ TEST_CASE("global_voice_pool.bug04b: MasterTempo Start::Deferred preserves AmpEn
     CHECK(pool->activeCount() == 0);
     CHECK(stretch->leasedLanesMask() == 0u);
 }
+
+TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap drop fades victim over 2 ms with strict rack isolation",
+          "[engine][voice][pool][steal-tail]")
+{
+    TestBuffer fullDc(std::vector<float>(8192, 1.0f));
+    TestBuffer zeroBuf(std::vector<float>(8192, 0.0f));
+    auto pool = std::make_unique<GlobalVoicePool>();
+    pool->prepare(kRate, kBlockFrames);
+
+    // Populate 32 voices across Racks 0..1 (full-scale 1.0f DC), matching kSoftVoiceCap (32).
+    for (int i = 0; i < base::kSoftVoiceCap; ++i)
+    {
+        const int r = i / base::kTracks;
+        const int t = i % base::kTracks;
+        const float envPeak = (r == 0 && t == 0) ? 0.05f : 0.90f; // lowest peak on (0, 0) for deterministic Tier-4 victim
+        REQUIRE(pool->trigger(r, t, 0, fullDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f,
+                              envPeak) == i);
+    }
+
+    // Render steady state across all 32 voices; record Rack 0 Track 0 steady 1.0f block.
+    std::vector<float> victimL;
+    victimL.reserve(4 * kBlockFrames);
+    std::array<float, kBlockFrames> l {}, r {};
+    for (int rack = 0; rack < 2; ++rack)
+    {
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            l.fill(0.0f);
+            r.fill(0.0f);
+            REQUIRE(pool->renderTrack(rack, t, l.data(), r.data()));
+            if (rack == 0 && t == 0)
+                victimL.insert(victimL.end(), l.begin(), l.end());
+        }
+    }
+    REQUIRE(victimL.back() == 1.0f);
+
+    // Drop softVoiceCap 48 -> 32 (simulating DspBudgetGovernor dspHigh) and trigger a cross-rack steal on Rack 5 Track 7.
+    pool->setSoftVoiceCap(base::kSoftVoiceCap);
+    // Gate Rack 0 so (0, 0) (oldest in Rack 0) is deterministically stolen while still playing full-scale 1.0f DC.
+    pool->setGatedRacksMask(static_cast<std::uint16_t>(1u << 0));
+
+    int stolenSlot = -1;
+    std::array<bool, 3> victimRendered {};
+    std::array<bool, 3> thiefRendered {};
+    std::array<bool, 3> otherRendered {};
+    std::array<std::array<float, kBlockFrames>, 3> victimBlocksL {};
+    std::array<std::array<float, kBlockFrames>, 3> thiefBlocksL {};
+    std::array<std::array<float, kBlockFrames>, 3> thiefBlocksR {};
+    {
+        base::rt::ScopedRealtimeThread rt;
+        stolenSlot = pool->trigger(5, 7, 0, zeroBuf.get(), playback(0, engine::voice::kWholeSample, true), 0.0f,
+                                   /*frame=*/16, /*tailGain=*/1.0f, /*envPeak=*/0.9f);
+
+        // Victim (0, 0) receives a click-free 2 ms (88-frame) linear fade-out tail on its own (scene, track).
+        for (int b = 0; b < 3; ++b)
+        {
+            const auto bi = static_cast<std::size_t>(b);
+            l.fill(0.0f);
+            r.fill(0.0f);
+            victimRendered[bi] = pool->renderTrack(0, 0, l.data(), r.data());
+            victimBlocksL[bi] = l;
+
+            thiefBlocksL[bi].fill(0.0f);
+            thiefBlocksR[bi].fill(0.0f);
+            thiefRendered[bi] = pool->renderTrack(5, 7, thiefBlocksL[bi].data(), thiefBlocksR[bi].data());
+
+            std::array<float, kBlockFrames> otherL {}, otherR {};
+            otherRendered[bi] = pool->renderTrack(6, 0, otherL.data(), otherR.data());
+        }
+    }
+
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    REQUIRE(stolenSlot == 0);
+    for (int b = 0; b < 3; ++b)
+    {
+        const auto bi = static_cast<std::size_t>(b);
+        if (b < 2)
+            CHECK(victimRendered[bi]); // 16 + 88 = 104 frames spans 2 blocks
+        else
+            CHECK_FALSE(victimRendered[bi]); // cleanly reaped after 2 blocks
+        victimL.insert(victimL.end(), victimBlocksL[bi].begin(), victimBlocksL[bi].end());
+
+        // Strict rack isolation: thief Rack 5 Track 7 (zeroBuf) MUST NEVER receive victim StealTail audio.
+        REQUIRE(thiefRendered[bi]);
+        for (int f = 0; f < kBlockFrames; ++f)
+        {
+            INFO("block " << b << " frame " << f);
+            CHECK(thiefBlocksL[bi][static_cast<std::size_t>(f)] == 0.0f);
+            CHECK(thiefBlocksR[bi][static_cast<std::size_t>(f)] == 0.0f);
+        }
+
+        // Unrelated silent Rack 6 Track 0 stays silent.
+        CHECK_FALSE(otherRendered[bi]);
+    }
+
+    // Smooth 2 ms (88-frame) fade-out: no hard step-cut (max step <= 1/88) and reaches 0.0f after stealFrame + 88.
+    CHECK(maxStep(victimL, 0, victimL.size()) <= 1.0f / 88.0f + 1e-5f);
+    CHECK(victimL[kBlockFrames + 16] == Catch::Approx(1.0f).margin(0.02f));
+    CHECK(victimL[kBlockFrames + 16 + 44] == Catch::Approx(0.5f).margin(0.03f));
+    CHECK(victimL[kBlockFrames + 16 + 88] == 0.0f);
+}

@@ -56,12 +56,17 @@ void DspBudgetGovernor::observeCycles(double cycles) noexcept
 
 void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
 {
-    const bool completelyIdle = sample.stretch.reverb == 0 && sample.stretch.activeInserts == 0 &&
-                                sample.stretch.masterTempoVoices == 0 && sample.poolVoices <= 0 &&
-                                sample.activeRacks <= 0 && sample.measuredCycles <= 0.0;
-    if (completelyIdle)
+    const bool workloadsIdle = sample.stretch.reverb == 0 && sample.stretch.activeInserts == 0 &&
+                               sample.stretch.masterTempoVoices == 0 && sample.poolVoices <= 0 &&
+                               sample.activeRacks <= 0;
+    if (workloadsIdle)
     {
-        observeLoad(0.0f);
+        if (sample.measuredCycles <= 0.0)
+        {
+            observeLoad(0.0f);
+            return;
+        }
+        observeCycles(sample.measuredCycles);
         return;
     }
 

@@ -85,6 +85,7 @@ void StretcherBank::prepare(double sampleRate, int maxBlock)
     maxBlock_ = std::max(1, maxBlock);
     prepared_ = true;
     laneLeaseMask_ = 0;
+    externalHold_ = false;
     auto set = build(selected_);
     if (! set)
     {
@@ -145,7 +146,7 @@ void StretcherBank::beginBlock(const GovernorInput& fx) noexcept
     if (current_ != nullptr)
         for (const auto& s : current_->lanes)
             s->setQuality(decision_.tier); // grain backends: from each lane's next note
-    holdFlag_.store(decision_.holdNew, std::memory_order_relaxed);
+    holdFlag_.store(holdNew(), std::memory_order_relaxed);
     tierFlag_.store(decision_.tier, std::memory_order_relaxed);
 }
 
@@ -158,7 +159,7 @@ TimeStretcher* StretcherBank::lane(int track) noexcept
 
 int StretcherBank::acquireLane() noexcept
 {
-    if (current_ == nullptr || current_->none || decision_.holdNew)
+    if (current_ == nullptr || current_->none || holdNew())
         return -1;
     for (int i = 0; i < kLanes; ++i)
     {

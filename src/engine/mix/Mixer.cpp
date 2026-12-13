@@ -943,6 +943,19 @@ void Mixer::stripTrackCell(int rack, int track, StereoBlock& blk, StereoBlock& s
         return;
     }
 
+    if (! busy && ! busySB && ! scSub && ! ghostKey && legacyInsert == nullptr)
+    {
+        const bool needTrackFx = fx != nullptr && ! fx->insertIdle(static_cast<int>(ri), static_cast<int>(ti));
+        const bool needAfs =
+            afs != nullptr && ((afs->targetKind() == model::AfsTargetKind::Track &&
+                                afs->targetRack() == static_cast<int>(ri) &&
+                                afs->targetTrack() == static_cast<int>(ti)) ||
+                               afs->dipping());
+        if (! needTrackFx && ! needAfs &&
+            trackVolumeSettledZeroNoSend(static_cast<int>(ri), static_cast<int>(ti)))
+            return;
+    }
+
     if (scSub)
         sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader, blk.l,
                                     blk.r);

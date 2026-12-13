@@ -111,11 +111,31 @@ private:
 
 struct EngineConfig
 {
+    static constexpr bool defaultMeasureBlockCycles() noexcept
+    {
+#if defined(APP_PLATFORM_headless) || ! defined(NDEBUG) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+        return false;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+        return false;
+#else
+        return true;
+#endif
+#else
+        return true;
+#endif
+    }
+
     double sampleRate = base::kEngineRate;
     AudioTopology topology {};
     // D7: AllTypes pre-allocates every FX type in every slot (tests, goldens, the desktop); OnDemand holds the live,
     // the fading and one prefetched instance per slot (the unit) — the bridge then makes the instances (collect()).
     ::fx::Instances fxInstances = ::fx::Instances::AllTypes;
+    // Measure real wall-clock duration of processBlock() via base::os::monotonicNs() for DspBudgetGovernor
+    // (1 ns ≈ 1 cycle at 996 MHz). Enabled by default only on real-hardware Release builds without ASan/TSan;
+    // disabled by default on headless/QEMU/Debug/Sanitizer builds (tests opt in via setMeasureBlockCycles(true)).
+    bool measureBlockCycles = defaultMeasureBlockCycles();
+    double measuredCyclesScale = 1.0;
 };
 
 // What the UI shows of the engine (meters, play positions, transport), published once per device period through a
@@ -212,6 +232,9 @@ public:
     const fxbank::SidechainGraph& sidechainGraph() const noexcept { return *sidechainGraph_; }
     DspBudgetGovernor& dspGovernor() noexcept { return governor_; }
     const DspBudgetGovernor& dspGovernor() const noexcept { return governor_; }
+    void setMeasureBlockCycles(bool on, double scale = 1.0) noexcept;
+    bool measureBlockCycles() const noexcept { return measureBlockCycles_; }
+    double lastMeasuredBlockCycles() const noexcept { return lastMeasuredBlockCycles_; }
     voice::stretch::StretcherBank& stretchBank() noexcept { return stretch_; }
     mix::Mixer& mixer() noexcept { return mixer_; }
     mix::TrackSlots& tracks() noexcept { return slots_; }
@@ -342,6 +365,7 @@ private:
     void stepMaster() noexcept;
     void stepOutputs() noexcept;
     void stepTaps() noexcept;
+    void updateDspGovernor(double measuredCycles) noexcept;
     ::fx::ProcessContext fxContext() const noexcept;
 
     EngineConfig config_ {};
@@ -416,6 +440,12 @@ private:
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;
     std::unique_ptr<fxbank::SidechainGraph> sidechainGraph_;
     DspBudgetGovernor governor_;
+    bool measureBlockCycles_ = EngineConfig::defaultMeasureBlockCycles();
+    double measuredCyclesScale_ = 1.0;
+    double lastMeasuredBlockCycles_ = 0.0;
+    voice::stretch::GovernorInput blockGovIn_ {};
+    bool blockFastIdle_ = false;
+    bool blockBusFxActive_ = false;
     std::uint16_t installedScenes_ = 0;
     int ribbonBottom_ = -200, ribbonTop_ = 200; // model::RibbonSettings defaults
 
