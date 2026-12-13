@@ -7,6 +7,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Clang-Tidy Wave 2 Delta Filtering & Audit Regression Tests (`PR #55` / PR-E1B-3, `ca520d67`):**
+  - **`scripts/ci-audit.sh` `--changed-only <base-ref>`:** Added delta PR filtering that restricts `clang-tidy` to files touched against a given base git ref, with automatic full-sweep fallback whenever `.clang-tidy` configuration, `src/` sources, or base headers change.
+  - **`tests/unit/tools/test_ci_audit.py`:** Expanded the audit suite to `22` tests covering `--changed-only` delta selection, full-sweep fallback, and `9/9` blocking CI/release gate invariants.
 - **Clang-Tidy Wave 1 Filtering, Audit Tests & C++ Regression Coverage (`PR #52` / PR-E1B-2, `7c0cd0b4`):**
   - **`scripts/ci-audit.sh` & `.github/clang-tidy-wave2-excludes.txt`:** Added composable `clang-tidy` filtering via `--exclude-from` and `--exclude-db` along with the Wave 2 exclusion manifest (`.github/clang-tidy-wave2-excludes.txt`).
   - **Audit & C++ Regression Tests:** Added Wave 1 CLI and PyYAML schema tests in `tests/unit/tools/test_ci_audit.py` plus `7` C++ regression tests across `model`, `engine`, `plugin`, and `platform_shared`.
@@ -88,6 +91,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     audio profile.
 
 ### Changed
+- **Blocking Clang-Tidy Wave 2, Full-Tree Sweep & `9/9` Gate Promotion (`PR #55` / PR-E1B-3, `ca520d67`):**
+  - **`.github/clang-tidy-wave2-excludes.txt`:** Removed the Wave 2 exclusion manifest now that every finding is remediated, restoring unhidden full-tree analysis.
+  - **`.github/workflows/ci.yml`:** Promoted all `9/9` CI jobs (including full-tree `clang-tidy` across all `19` modules) from advisory to strictly blocking.
+  - **`.github/workflows/release.yml`:** Promoted the `clang-tidy` gate to blocking.
 - **Blocking Clang-Tidy Wave 1 Gate & RelSan Timeout (`PR #52` / PR-E1B-2, `7c0cd0b4`):**
   - **`.github/workflows/ci.yml`:** Promoted `clang-tidy (Wave 1 blocking)` across `14` Core/Platform/Plugin modules (`build/linux-clang` + deduplicated `build/headless --exclude-db`) and bumped `relsan.timeout-minutes` to `55`.
 - **Blocking CI & Release Gate Promotion (`PR #51` / PR-E1B-1, `7bb8858d`):**
@@ -110,6 +117,8 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Clang-Tidy Wave 2 Findings (`PR #55` / PR-E1B-3, `ca520d67`):**
+  - **Zero-`NOLINT` Wave 2 Remediation (`60` findings / `16` files):** Resolved all `60` `clang-tidy` findings with zero `NOLINT` suppressions across `16` files in `src/app/`, `src/gui/`, and `src/services/`.
 - **Clang-Tidy Wave 1 Findings & `NullAudioDevice` Teardown (`PR #52` / PR-E1B-2, `7c0cd0b4`):**
   - **Zero-`NOLINT` Wave 1 Remediation (`44` findings / `23` files):** Resolved `44` `clang-tidy` findings with zero `NOLINT` suppressions across `Result.h`, `catalogue.def`, `lofi_biquad.h`, `GrainStretcher.cpp`, `LfoLaw.h`, `Model.cpp`, `Scales.h`, `EngineBridge.cpp`, `ClockOut.cpp`, `NoteEvent.h`, `InterpKernels.cpp`, `VoiceStretch.cpp`, `Gles2.h`, `SensorParsers.h`, `JackAudioDevice.cpp`, `PacedAudioDevice.cpp`, `WavWriter.cpp`, `EglSurface.cpp`, `HostImpl.cpp`, `ParamsState.cpp`, `RemoteControls.cpp`, `PluginTracks.cpp`, and `Scanner.cpp`.
   - **`NullAudioDevice` Thread Teardown (`NullAudioDevice.h`):** Added an explicit `NullAudioDevice` destructor to cleanly stop its period thread on teardown.
