@@ -314,3 +314,40 @@ TEST_CASE("distortion: 2X clip measurably suppresses aliased harmonics of a high
     CHECK(alias2x < 0.5 * alias1x); // at least 6 dB of alias suppression from the shared half-band
     CHECK(alias2x / fund2x < alias1x / fund1x);
 }
+
+TEST_CASE("distortion: PR-E1D-3 48 kHz deterministic regression (1X and 2X finite, bit-exact rerun)",
+          "[fx_color][distortion][regression]")
+{
+    constexpr double kFs = 48000.0;
+    const int frames = 16 * N;
+    const auto stim = sine(frames, 1000.0, kFs, 0.5f);
+
+    for (int os : {0, 1})
+    {
+        INFO("os=" << os);
+        Distortion d;
+        d.prepare(kFs, N);
+        defaults(d);
+        d.setParam(0, 0.8f);
+        d.setOption(Distortion::kOptOversampling, os);
+        d.reset();
+        CHECK(d.latencySamples() == (os == 0 ? 0 : dsp::halfband::kLatency));
+        const auto out = runDirect(d, stim, stim, kFs);
+        for (float v : out)
+            CHECK(std::isfinite(v));
+        double peak = 0.0;
+        for (float v : out)
+        {
+            const double a = static_cast<double>(v < 0.0f ? -v : v);
+            if (a > peak)
+                peak = a;
+        }
+        CHECK(peak > 0.05);
+        CHECK(peak <= 2.0);
+        // Deterministic rerun from reset is bit-exact.
+        d.reset();
+        const auto again = runDirect(d, stim, stim, kFs);
+        CHECK(again.size() == out.size());
+        CHECK(std::memcmp(again.data(), out.data(), out.size() * sizeof(float)) == 0);
+    }
+}

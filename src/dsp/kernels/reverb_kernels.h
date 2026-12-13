@@ -30,6 +30,7 @@
 #pragma once
 
 #include "base/simd/F32x4.h"
+#include "dsp/Vec.h"
 #include "dsp/kernels/delay_kernels.h"
 
 #include <cmath>
@@ -410,6 +411,19 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------------ helpers
+
+// Shared sleep/stereo-peak helpers (single source of truth for Reverb and MultiReverb; their distinct T60/damping
+// curves and MultiReverb-only VarAllPass/ShortAllPass/ShimmerShifter stay in their own files).
+inline constexpr float kSleepLevel = 1.0e-6f; // -120 dBFS: the tail is gone
+inline constexpr float kWakeLevel = 1.0e-7f;  // -140 dBFS: the input is silent below this
+
+// max peak |x| across a stereo block (sleep/wake scans).
+inline float stereoPeakAbs(const float* l, const float* r, int n) noexcept
+{
+    const float a = ::dsp::vec::peakAbs(l, n);
+    const float b = ::dsp::vec::peakAbs(r, n);
+    return a > b ? a : b;
+}
 
 // The one-pole absorbent filter of a line (see the header): DC gain g, T60(fd) = T60 / ratio — but never darker per
 // pass than a plain one-pole low-pass at fd (−3 dB at fd): with a short T60 the ratio alone would put the pole

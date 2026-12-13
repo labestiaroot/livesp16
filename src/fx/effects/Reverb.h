@@ -48,8 +48,8 @@ public:
     static constexpr int kLines = dsp::reverb::Fdn8::kLines;
     static constexpr int kDiffusers = 4;
     static constexpr float kDampRatio = 3.0f;     // T60 at the damping frequency = T60 / 3
-    static constexpr float kSleepLevel = 1.0e-6f; // −120 dBFS: the tail is gone
-    static constexpr float kWakeLevel = 1.0e-7f;  // −140 dBFS: the input is silent below this
+    static constexpr float kSleepLevel = dsp::reverb::kSleepLevel; // -120 dBFS: the tail is gone (canonical dsp::reverb)
+    static constexpr float kWakeLevel = dsp::reverb::kWakeLevel; // -140 dBFS: silent below this (canonical dsp::reverb)
 
     void prepare(double sampleRate, int maxBlock) override;
     void reset() noexcept override;                            // FX-862: the stored values at once, rings cleared

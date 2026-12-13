@@ -1,5 +1,10 @@
 // Interpolation kernels of the effects DSP kit (fractional delay reads, table oscillators). Scalar, inline, non-fused
 // (Numerics.h). `f` is the fractional position in [0, 1) between x0 and x1.
+//
+// NOTE: dsp::interp::hermite is the fractional-delay FX-domain interpolator. It is intentionally separate from the
+// voice-resampling kernels in engine/voice/InterpKernels.h (Q32.32 sample-clocked hermite4/linear/sinc16) and the
+// Vintage Pitch kernels in dsp/kernels/vpitch_kernels.h (V2 lane-pair hermite): different domains, rates and
+// trade-offs — do not unify them.
 #pragma once
 
 #include "dsp/Numerics.h"

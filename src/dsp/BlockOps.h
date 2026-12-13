@@ -6,6 +6,7 @@
 #pragma once
 
 #include "base/simd/F32x4.h"
+#include "dsp/Vec.h"
 
 namespace dsp
 {
@@ -38,18 +39,10 @@ inline PeakSum peakSum(const float* x, int n) noexcept
 
 inline float peakAbs(const float* x, int n) noexcept
 {
-    using base::simd::F32x4;
-    F32x4 p = F32x4::zero();
-    const int body = n - n % 4;
-    for (int i = 0; i < body; i += 4)
-        p = max(p, abs(F32x4::load(x + i)));
-    float r = horizontalMax(p);
-    for (int i = body; i < n; ++i)
-    {
-        const float a = x[i] < 0.0f ? -x[i] : x[i];
-        r = a > r ? a : r;
-    }
-    return r;
+    // Single canonical peakAbs: dsp::vec::peakAbs is the SIMD+tail source of truth (F32x4 body, scalar tail;
+    // normal/subnormal/NaN handling identical by construction under FPSCR.FZ | FPSCR.DN). peakSum stays here: it
+    // accumulates the meter sum alongside the peak in one pass.
+    return vec::peakAbs(x, n);
 }
 
 // dst += src

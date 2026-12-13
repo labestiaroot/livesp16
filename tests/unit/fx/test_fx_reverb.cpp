@@ -537,3 +537,101 @@ TEST_CASE("fx.reverb: memory per instance", "[fx][reverb][memory]")
         CHECK(r.bytes() < (fs <= 48000.0 ? 140000u : 280000u));
     }
 }
+
+TEST_CASE("fx.reverb: PR-E1D-3 10000-block sleep/wake soak at 48 kHz stays bit-exact silent then wakes",
+          "[fx][reverb][sleep]")
+{
+    constexpr double kFs = 48000.0;
+    constexpr int kSoakBlocks = 10000;
+    const float knobs[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}; // shortest T60 0.10 s, room 1: sleeps fast
+    auto e = make(kFs, knobs);
+    CHECK_FALSE(e->sleeping());
+
+    const ProcessContext ctx = fxtest::context();
+    alignas(16) float l[N]{};
+    alignas(16) float r[N]{};
+    l[0] = 0.5f;
+    r[0] = 0.5f;
+    bool enteredSleep = false;
+    bool soakExactZero = true;
+    bool soakNonFinite = false;
+    bool soakSubnormal = false;
+    float soakPeak = 0.0f;
+    bool woke = false;
+    float wakePeak = 0.0f;
+    bool wakeFinite = true;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        e->process(l, r, ctx);
+        for (int b = 0; b < 2000 && ! e->sleeping(); ++b)
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                l[i] = 0.0f;
+                r[i] = 0.0f;
+            }
+            e->process(l, r, ctx);
+        }
+        enteredSleep = e->sleeping();
+
+        for (int b = 0; b < kSoakBlocks; ++b)
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                l[i] = 0.0f;
+                r[i] = 0.0f;
+            }
+            e->process(l, r, ctx);
+            for (int i = 0; i < N; ++i)
+            {
+                const float a = l[i] < 0.0f ? -l[i] : l[i];
+                const float absR = r[i] < 0.0f ? -r[i] : r[i];
+                if (l[i] != 0.0f || r[i] != 0.0f)
+                    soakExactZero = false;
+                if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                    soakNonFinite = true;
+                if (std::fpclassify(l[i]) == FP_SUBNORMAL || std::fpclassify(r[i]) == FP_SUBNORMAL)
+                    soakSubnormal = true;
+                if (a > soakPeak)
+                    soakPeak = a;
+                if (absR > soakPeak)
+                    soakPeak = absR;
+            }
+            if (! e->sleeping())
+                enteredSleep = false;
+        }
+
+        for (int i = 0; i < N; ++i)
+        {
+            l[i] = 0.0f;
+            r[i] = 0.0f;
+        }
+        l[0] = 0.8f;
+        r[0] = 0.8f;
+        e->process(l, r, ctx);
+        woke = ! e->sleeping();
+        for (int i = 0; i < N; ++i)
+        {
+            if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
+                wakeFinite = false;
+            const float a = l[i] < 0.0f ? -l[i] : l[i];
+            const float b = r[i] < 0.0f ? -r[i] : r[i];
+            if (a > wakePeak)
+                wakePeak = a;
+            if (b > wakePeak)
+                wakePeak = b;
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == 0);
+#endif
+    REQUIRE(enteredSleep);
+    CHECK(e->sleeping() == false); // woken by the final impulse above
+    CHECK(soakExactZero);
+    CHECK_FALSE(soakNonFinite);
+    CHECK_FALSE(soakSubnormal);
+    CHECK(soakPeak == 0.0f);
+    CHECK(woke);
+    CHECK(wakeFinite);
+    CHECK(wakePeak > 1.0e-3f);
+}
