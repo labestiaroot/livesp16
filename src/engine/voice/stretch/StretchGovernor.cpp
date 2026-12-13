@@ -6,6 +6,9 @@
 
 namespace engine::voice::stretch
 {
+// FX weights (insertCycles/reverbCycles) track the post-PR-E1C/E1D bench_fx budgets (Distortion 14k worst case,
+// reverb ~1.35x); the block deadline tracks bench_engine.cpp. See StretchGovernor.h (default ctor is the spec
+// reference; cortexA9Calibrated()/postE1DCalibrated() carry the calibrated pair).
 GovernorDecision govern(const GovernorInput& in, const GovernorConfig& cfg) noexcept
 {
     GovernorDecision d;

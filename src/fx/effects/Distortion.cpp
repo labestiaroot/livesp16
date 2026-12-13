@@ -7,6 +7,7 @@
 #include "base/simd/F32x2.h"
 #include "base/simd/F32x4.h"
 
+#include "dsp/kernels/halfband_2x.h"
 #include "fx/EffectRegistryOrder.h"
 #include "fx/effects/Effects.h"
 #include "fx/FxShell.h"
@@ -14,6 +15,8 @@
 
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <string_view>
 
 
 namespace fx
@@ -90,6 +93,8 @@ void Distortion::prepare(double sampleRate, int)
     for (float& s : stored_)
         s = 0.0f;
     initKernel((quirks_ & kDistQuirkFixed44k) != 0 ? 44100 : static_cast<int>(sampleRate));
+    prevOversample_ = oversample_;
+    zeroHistory();
 }
 
 void Distortion::setDriveDb(float p) noexcept // 0xfa614
@@ -188,6 +193,11 @@ void Distortion::setParam(int index, float value01) noexcept
 
 void Distortion::setOption(int which, int value) noexcept
 {
+    if (which == kOptOversampling)
+    {
+        oversample_ = value != 0 ? 1 : 0;
+        return;
+    }
     if (which == kClearState && value != 0)
         prepare(fs_, base::kBlockFrames);
 }
@@ -197,6 +207,18 @@ void Distortion::reset() noexcept // slot 27 0x115b0c: kernel slot 2 re-init, th
     initKernel((quirks_ & kDistQuirkFixed44k) != 0 ? 44100 : static_cast<int>(fs_));
     for (int k = 0; k < base::kKnobs; ++k)
         apply(k, stored_[k]);
+    prevOversample_ = oversample_;
+    zeroHistory();
+}
+
+void Distortion::zeroHistory() noexcept
+{
+    for (int c = 0; c < 2; ++c)
+    {
+        std::memset(upHist_[c], 0, sizeof(upHist_[c]));
+        std::memset(downEvenHist_[c], 0, sizeof(downEvenHist_[c]));
+        std::memset(downOddHist_[c], 0, sizeof(downOddHist_[c]));
+    }
 }
 
 float Distortion::shape(float y, float drive, float blend) noexcept
@@ -298,10 +320,11 @@ void Distortion::autoGainStage(float* l, float* r) noexcept // FX-1021, scalar a
         const float xl = l[i] * g, xr = r[i] * g;
         l[i] = xl;
         r[i] = xr;
-        float m = dsp::absf(xl);
-        const float mr = dsp::absf(xr);
-        if (m < mr)
-            m = mr;
+        // F32x4 peak envelope m = max(|xl|, |xr|): abs clears the sign bit and horizontalMax folds the
+        // lanes in fixed order, bit-equal to the scalar max on ordinary values; g/hold stay scalar since the
+        // gain update is loop-carried (sample i sets g for i + 1).
+        const base::simd::F32x4 pair = base::simd::F32x4::set(xl, xr, 0.0f, 0.0f);
+        const float m = base::simd::horizontalMax(base::simd::abs(pair));
         if (m >= hi)
         {
             g = g * dec;
@@ -351,14 +374,61 @@ void Distortion::clipStage(float* x) noexcept
 
 void Distortion::process(float* left, float* right, const ProcessContext&) noexcept // kernel process 0xfa78c
 {
+    APP_FX_NOFUSE
+    constexpr int n = base::kBlockFrames;
+    constexpr int kHist = dsp::halfband::kLatency;
+    if (oversample_ != prevOversample_)
+    {
+        prevOversample_ = oversample_;
+        zeroHistory();
+    }
     highPass(left, right);
     lowPass(pre_, left, right);
     autoGainStage(left, right);
-    clipStage(left);
-    clipStage(right);
+    if (oversample_ == 0)
+    {
+        clipStage(left);
+        clipStage(right);
+    }
+    else
+    {
+        // 2X clip only: upsample each channel into even/odd phases, shape both at 2x, downsample.
+        // Filters and auto-gain stay at 1X so default 1X goldens and the 14k budget are untouched.
+        float* chans[2] = {left, right};
+        for (int c = 0; c < 2; ++c)
+        {
+            float* ch = chans[c];
+            float* uh = upHist_[static_cast<std::size_t>(c)];
+            float* deh = downEvenHist_[static_cast<std::size_t>(c)];
+            float* doh = downOddHist_[static_cast<std::size_t>(c)];
+            std::memcpy(uh + kHist, ch, sizeof(float) * static_cast<std::size_t>(n));
+            alignas(16) float upEven[n];
+            alignas(16) float upOdd[n];
+            if (! scalar_)
+                dsp::halfband::upsample<true>(uh, upEven, upOdd, n);
+            else
+                dsp::halfband::upsample<false>(uh, upEven, upOdd, n);
+            std::memmove(uh, uh + n, sizeof(float) * static_cast<std::size_t>(kHist));
+            clipStage(upEven);
+            clipStage(upOdd);
+            std::memcpy(deh + kHist, upEven, sizeof(float) * static_cast<std::size_t>(n));
+            std::memcpy(doh + kHist, upOdd, sizeof(float) * static_cast<std::size_t>(n));
+            if (! scalar_)
+                dsp::halfband::downsample<true>(deh, doh, ch, n);
+            else
+                dsp::halfband::downsample<false>(deh, doh, ch, n);
+            std::memmove(deh, deh + n, sizeof(float) * static_cast<std::size_t>(kHist));
+            std::memmove(doh, doh + n, sizeof(float) * static_cast<std::size_t>(kHist));
+        }
+    }
     lowPass(out_, left, right);
 }
 } // namespace fx
+
+namespace
+{
+constexpr std::string_view kDistortionOptions[] = {"fx.distortion.type2"};
+}
 
 const fx::EffectDescriptor fx::effects::kDistortionEffect{
     .id = "distortion",
@@ -366,7 +436,7 @@ const fx::EffectDescriptor fx::effects::kDistortionEffect{
     .slots = fx::kAllSlotKinds,
     .params = {"fx.distortion.drive", "fx.distortion.loFreq", "fx.distortion.hiFreq", "fx.distortion.dynamics",
                "fx.distortion.tone", "fx.distortion.mix"},
-    .options = {},
+    .options = kDistortionOptions,
     .visual = "none",
     .shell = {.gateMode = static_cast<std::uint8_t>(fx::GateMode::Open),
               .mixLaw = static_cast<std::uint8_t>(fx::MixLaw::CrossfadeK5),
