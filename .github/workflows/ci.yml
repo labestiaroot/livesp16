@@ -436,13 +436,14 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # PR-E1B-2: Wave 1 (14 modules) blocking; Wave 2 (5 modules) diagnostic until PR-E1B-3
   clang-tidy:
-    name: clang-tidy (Wave 1 blocking)
+    name: clang-tidy
     timeout-minutes: 35
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Dependencies
         run: |
           sudo apt-get update
@@ -466,28 +467,27 @@ jobs:
           cmake --preset headless -DAPP_BUILD_TESTS=OFF -DAPP_SANITIZERS=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset headless --target livesp16 -j"$(nproc)"
           ccache -s
-      - name: Run Wave 1 clang-tidy sweep (blocking)
+      - name: Run clang-tidy sweep (blocking)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          ./scripts/ci-audit.sh --clang-tidy build/linux-clang --exclude-from .github/clang-tidy-wave2-excludes.txt
-          ./scripts/ci-audit.sh --clang-tidy build/headless --exclude-from .github/clang-tidy-wave2-excludes.txt --exclude-db build/linux-clang/compile_commands.json
-      - name: Run Wave 2 diagnostic clang-tidy sweep (--keep-going)
-        continue-on-error: true
-        run: |
-          rc=0
-          {
-            echo "=== clang-tidy build/linux-clang (Wave 2 diagnostic) ==="
-            ./scripts/ci-audit.sh --clang-tidy build/linux-clang --keep-going || rc=$?
-          } > diag-clang-tidy.log 2>&1
-          tail -n 80 diag-clang-tidy.log || true
-          exit "$rc"
+          set -o pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            ./scripts/ci-audit.sh --clang-tidy build/linux-clang --changed-only "origin/${BASE_REF}" 2>&1 | tee diag-clang-tidy.log
+            ./scripts/ci-audit.sh --clang-tidy build/headless --changed-only "origin/${BASE_REF}" --exclude-db build/linux-clang/compile_commands.json 2>&1 | tee -a diag-clang-tidy.log
+          else
+            ./scripts/ci-audit.sh --clang-tidy build/linux-clang 2>&1 | tee diag-clang-tidy.log
+            ./scripts/ci-audit.sh --clang-tidy build/headless --exclude-db build/linux-clang/compile_commands.json 2>&1 | tee -a diag-clang-tidy.log
+          fi
       - name: Summarize clang-tidy status
         if: always()
         run: |
           {
-            echo "### 2-tier clang-tidy status (Wave 1 blocking; Wave 2 diagnostic)"
+            echo "### clang-tidy status (blocking)"
             grep -E "clang-tidy summary:|ci-audit: --clang-tidy PASS" diag-clang-tidy.log 2>/dev/null || echo "- See diag-clang-tidy artifact"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload clang-tidy diagnostic log
+      - name: Upload clang-tidy log
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -546,7 +546,7 @@ jobs:
   publish-nightly:
     name: publish nightly pre-release
     timeout-minutes: 15
-    needs: [lint, build, bench, sdk, armel, rt-audit, relsan, tsan]
+    needs: [lint, build, bench, sdk, armel, rt-audit, clang-tidy, relsan, tsan]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/two-layer')
     permissions:
       contents: write

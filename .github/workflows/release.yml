@@ -237,10 +237,45 @@ jobs:
           path: dist-linux/*
           if-no-files-found: error
 
+  clang-tidy:
+    name: clang-tidy
+    timeout-minutes: 35
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang clang-tidy ccache
+      - name: Restore ccache (clang-tidy-linux-clang)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: clang-tidy-linux-clang
+          max-size: 1G
+      - name: Restore ccache (clang-tidy-headless)
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: clang-tidy-headless
+          max-size: 1G
+      - name: Configure and generate headers (linux-clang + headless)
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset linux-clang -DAPP_BUILD_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-clang --target livesp16 -j"$(nproc)"
+          cmake --preset headless -DAPP_BUILD_TESTS=OFF -DAPP_SANITIZERS=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset headless --target livesp16 -j"$(nproc)"
+          ccache -s
+      - name: Run clang-tidy sweep (blocking)
+        run: |
+          ./scripts/ci-audit.sh --clang-tidy build/linux-clang
+          ./scripts/ci-audit.sh --clang-tidy build/headless --exclude-db build/linux-clang/compile_commands.json
+
   publish:
     name: publish GitHub Release
     timeout-minutes: 15
-    needs: [verify, build-armel, build-linux]
+    needs: [verify, build-armel, build-linux, clang-tidy]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
