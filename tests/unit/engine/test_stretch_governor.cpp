@@ -90,3 +90,40 @@ TEST_CASE("stretch governor: cortexA9Calibrated profile invariants and tier/hold
     CHECK(atLimit.holdNew);
     CHECK(atLimit.predictedCycles <= cfg.deadlineCycles);
 }
+
+TEST_CASE("stretch governor: postE1DCalibrated() invariants, light fit and heavy hold", "[stretch][governor]")
+{
+    constexpr auto cfg = GovernorConfig::postE1DCalibrated();
+    CHECK(GovernorConfig::kPostE1DInsertCycles == 14000.0);
+    CHECK(GovernorConfig::kPostE1DReverbCycles == 19000.0);
+    CHECK(cfg.lowQualityScore == 33);
+    CHECK(cfg.deadlineCycles == 700000.0);
+    CHECK(cfg.baseCycles == 120000.0);
+    CHECK(cfg.insertCycles == 14000.0);
+    CHECK(cfg.reverbCycles == 19000.0);
+    CHECK(cfg.voiceCycles[0] == 15200.0);
+    CHECK(cfg.voiceCycles[1] == 11400.0);
+
+    const auto light = govern({0, 6, 8}, cfg);
+    CHECK(light.score == 22);
+    CHECK(light.tier == 0);
+    CHECK_FALSE(light.holdNew);
+    CHECK(light.predictedCycles < cfg.deadlineCycles);
+
+    GovernorInput heavy {1, 33, 0};
+    int admitted = 0;
+    for (int v = 0; v < 16; ++v)
+    {
+        heavy.masterTempoVoices = admitted;
+        const auto d = govern(heavy, cfg);
+        CHECK(d.tier == 1);
+        if (! d.holdNew)
+            ++admitted;
+    }
+    CHECK(admitted > 0);
+    CHECK(admitted < 16);
+    heavy.masterTempoVoices = admitted;
+    const auto atLimit = govern(heavy, cfg);
+    CHECK(atLimit.holdNew);
+    CHECK(atLimit.predictedCycles <= cfg.deadlineCycles);
+}

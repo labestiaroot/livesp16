@@ -30,6 +30,7 @@
 #pragma once
 
 #include "base/Limits.h"
+#include "dsp/kernels/halfband_2x.h"
 #include "fx/EffectBase.h"
 
 #include <cstdint>
@@ -42,12 +43,19 @@ constexpr std::uint32_t kDistQuirkCtorCoefs = 1u << 1; // FX-1082
 class Distortion final : public EffectBase
 {
 public:
+    enum Option : int
+    {
+        kOptOversampling = 0 // options[0] "fx.distortion.type2": 0 1X, 1 2X (mirrors Saturator type2; sole option so
+                             // existing indices stay intact — Distortion previously had no options)
+    };
+
     void prepare(double sampleRate, int maxBlock) override;
     void reset() noexcept override; // FX-1060: full kernel re-init, then the six stored values again
     void setParam(int index, float value01) noexcept override;
-    void setOption(int which, int value) noexcept override; // kClearState only
+    void setOption(int which, int value) noexcept override;
     void setQuirkProfile(std::uint32_t mask) noexcept override { quirks_ = mask; }
     void process(float* left, float* right, const ProcessContext&) noexcept override;
+    int latencySamples() const noexcept override { return oversample_ != 0 ? dsp::halfband::kLatency : 0; }
 
     void useScalarKernels(bool on) noexcept { scalar_ = on; } // test hook (simd_vs_scalar_distortion)
     float autoGain() const noexcept { return g_; }
@@ -73,11 +81,18 @@ private:
     void lowPass(OnePole& f, float* l, float* r) noexcept;
     void autoGainStage(float* l, float* r) noexcept;
     void clipStage(float* x) noexcept;
+    void zeroHistory() noexcept;
 
     double fs_ = 44100.0;
     int kfs_ = 44100;      // the kernel's rate (44,100 in the Reference profile)
     std::uint32_t quirks_ = 0;
     float stored_[base::kKnobs]{};    // the six stored slot-14 values (FX-1060)
+    int oversample_ = 0;              // 0 = 1X (default: existing 1X goldens + 14k budget untouched), 1 = 2X clip
+    int prevOversample_ = 0;
+    // Causal 2x polyphase half-band history per channel (see dsp::halfband), zeroed on toggle/reset.
+    alignas(16) float upHist_[2][dsp::halfband::kLatency + base::kBlockFrames]{};
+    alignas(16) float downEvenHist_[2][dsp::halfband::kLatency + base::kBlockFrames]{};
+    alignas(16) float downOddHist_[2][dsp::halfband::kLatency + base::kBlockFrames]{};
     float invFs_ = 0.0f;
     float pDrive_ = 0.0f, drive_ = 1.0f, blend_ = 0.0f;
     float pThr_ = 0.1f, hi_ = 0.1f, lo_ = 0.0f;

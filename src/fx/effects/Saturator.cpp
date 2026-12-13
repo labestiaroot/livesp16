@@ -2,11 +2,11 @@
 
 #include "base/simd/F32x4.h"
 #include "dsp/Numerics.h"
+#include "dsp/kernels/halfband_2x.h"
 #include "fx/EffectRegistryOrder.h"
 #include "fx/FxShell.h"
 #include "fx/effects/Effects.h"
 
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -19,20 +19,7 @@ namespace
 {
 constexpr double kButterworthQ = 0.7071067811865476;
 constexpr float kInvBlock = 1.0f / static_cast<float>(base::kBlockFrames);
-constexpr int kHist = Saturator::kEvenTaps - 1; // 7
-
-// Hamming-windowed 15-tap causal half-band FIR even-phase taps (K=4, h[0] != 0, sum = 0.5).
-constexpr float kHalfbandEven[Saturator::kEvenTaps] = {
-    -0.003665183f, 0.016240086f, -0.068669000f, 0.306094097f,
-    0.306094097f,  -0.068669000f, 0.016240086f, -0.003665183f};
-
-constexpr std::array<float, Saturator::kEvenTaps> kHalfbandUp = []() consteval
-{
-    std::array<float, Saturator::kEvenTaps> out{};
-    for (int i = 0; i < Saturator::kEvenTaps; ++i)
-        out[static_cast<std::size_t>(i)] = 2.0f * kHalfbandEven[i];
-    return out;
-}();
+constexpr int kHist = dsp::halfband::kLatency; // 7
 
 float clamp01(float v) noexcept
 {
@@ -344,30 +331,7 @@ template <bool Vec> void Saturator::run(float* left, float* right) noexcept
             alignas(16) float upEven[n];
             alignas(16) float upOdd[n];
 
-            if constexpr (Vec)
-            {
-                using base::simd::F32x4;
-                for (int i = 0; i < n; i += 4)
-                {
-                    F32x4 acc = F32x4::zero();
-                    for (int j = 0; j < kEvenTaps; ++j)
-                        acc = mulAdd(F32x4::load(uh + i + kHist - j),
-                                     F32x4::splat(kHalfbandUp[static_cast<std::size_t>(j)]), acc);
-                    acc.store(upEven + i);
-                    F32x4::load(uh + i + kHist - 3).store(upOdd + i);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < n; ++i)
-                {
-                    float acc = 0.0f;
-                    for (int j = 0; j < kEvenTaps; ++j)
-                        acc = acc + uh[i + kHist - j] * kHalfbandUp[static_cast<std::size_t>(j)];
-                    upEven[i] = acc;
-                    upOdd[i] = uh[i + kHist - 3];
-                }
-            }
+            dsp::halfband::upsample<Vec>(uh, upEven, upOdd, n);
             std::memmove(uh, uh + n, sizeof(float) * static_cast<std::size_t>(kHist));
 
             processShaperBlock(upEven, n, c);
@@ -376,29 +340,7 @@ template <bool Vec> void Saturator::run(float* left, float* right) noexcept
             std::memcpy(deh + kHist, upEven, sizeof(float) * static_cast<std::size_t>(n));
             std::memcpy(doh + kHist, upOdd, sizeof(float) * static_cast<std::size_t>(n));
 
-            if constexpr (Vec)
-            {
-                using base::simd::F32x4;
-                const F32x4 half = F32x4::splat(0.5f);
-                for (int i = 0; i < n; i += 4)
-                {
-                    F32x4 acc = F32x4::zero();
-                    for (int j = 0; j < kEvenTaps; ++j)
-                        acc = mulAdd(F32x4::load(deh + i + kHist - j), F32x4::splat(kHalfbandEven[j]), acc);
-                    const F32x4 oddTerm = F32x4::load(doh + i + kHist - 4) * half;
-                    (acc + oddTerm).store(ch + i);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < n; ++i)
-                {
-                    float acc = 0.0f;
-                    for (int j = 0; j < kEvenTaps; ++j)
-                        acc = acc + deh[i + kHist - j] * kHalfbandEven[j];
-                    ch[i] = acc + doh[i + kHist - 4] * 0.5f;
-                }
-            }
+            dsp::halfband::downsample<Vec>(deh, doh, ch, n);
             std::memmove(deh, deh + n, sizeof(float) * static_cast<std::size_t>(kHist));
             std::memmove(doh, doh + n, sizeof(float) * static_cast<std::size_t>(kHist));
         }

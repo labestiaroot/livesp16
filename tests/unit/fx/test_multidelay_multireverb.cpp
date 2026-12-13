@@ -1549,3 +1549,109 @@ TEST_CASE("fx.multiDelay: Tape/Digital/Diffused/BBD modulation stays finite boun
     CHECK(base::rt::violationCount() == 0);
 #endif
 }
+
+TEST_CASE("fx.multiDelay: all 6 algorithms finite and denormal-free after silence, click-free switch",
+          "[fx][multiDelay][rt]")
+{
+    for (double fs : kRates)
+    {
+        INFO("fs=" << fs);
+        // 1. Every algorithm: sine drive then silence stays finite, denormal-free in the tail, decaying.
+        for (int algo = 0; algo < MultiDelay::kAlgoCount; ++algo)
+        {
+            INFO("algo=" << algo);
+            MultiDelay dly;
+            dly.prepare(fs, N);
+            dly.setParam(0, 15.0f / 1990.0f); // 25 ms
+            dly.setParam(1, 0.40f);           // feedback
+            dly.setParam(2, 0.50f);           // neutral tone
+            dly.setParam(3, 0.55f);           // mod
+            dly.setParam(4, 0.50f);           // spread
+            dly.setParam(5, 1.0f);
+            dly.setOption(MultiDelay::kOptSync, 0);
+            dly.setOption(MultiDelay::kOptAlgo, algo);
+            dly.reset();
+
+            const int warmBlocks = 8;
+            const int silentBlocks = 24;
+            StereoBuf stim = makeSinePair((warmBlocks + silentBlocks) * N, 440.0, fs, 0.40f, 0.40f, 0.0);
+            // SPEC-CORRECT stimulus: smooth linear fade-out over the last N samples
+            // (block warmBlocks-1) so the input is physically continuous into silence.
+            for (int i = 0; i < N; ++i)
+            {
+                const float g = 1.0f - static_cast<float>(i + 1) / static_cast<float>(N);
+                stim.l[static_cast<std::size_t>((warmBlocks - 1) * N + i)] *= g;
+                stim.r[static_cast<std::size_t>((warmBlocks - 1) * N + i)] *= g;
+            }
+            for (int i = warmBlocks * N; i < (warmBlocks + silentBlocks) * N; ++i)
+            {
+                stim.l[static_cast<std::size_t>(i)] = 0.0f;
+                stim.r[static_cast<std::size_t>(i)] = 0.0f;
+            }
+            const auto out = runEffect(dly, stim, fs, 120.0);
+#if APP_RT_CHECKS
+            CHECK(base::rt::violationCount() == 0);
+#endif
+            REQUIRE(allFinite(out));
+            const int tailStart = (warmBlocks + silentBlocks - 8) * N;
+            for (int i = tailStart; i < (warmBlocks + silentBlocks) * N; ++i)
+            {
+                const float l = out.l[static_cast<std::size_t>(i)];
+                const float r = out.r[static_cast<std::size_t>(i)];
+                CHECK(std::fpclassify(l) != FP_SUBNORMAL);
+                CHECK(std::fpclassify(r) != FP_SUBNORMAL);
+            }
+            // Stimulus is click-free (linear fade to silence), so strict continuity
+            // applies from the first silence sample onward.
+            CHECK(maxSampleStep(out, warmBlocks * N) < 0.10);
+            CHECK(peakStereo(out, tailStart) <= peakStereo(out, warmBlocks * N));
+        }
+
+        // 2. Every consecutive switch: warm on A, crossfade to B settles cleanly without clicks.
+        for (int algo = 0; algo < MultiDelay::kAlgoCount; ++algo)
+        {
+            INFO("switch " << algo);
+            const int next = (algo + 1) % MultiDelay::kAlgoCount;
+            MultiDelay dly;
+            dly.prepare(fs, N);
+            dly.setParam(0, 40.0f / 1990.0f); // 50 ms (> 448-frame crossfade window at all rates)
+            dly.setParam(1, 0.55f);
+            dly.setParam(3, 0.25f);
+            dly.setParam(4, 0.60f);
+            dly.setParam(5, 1.0f);
+            dly.setOption(MultiDelay::kOptSync, 0);
+            dly.setOption(MultiDelay::kOptAlgo, algo);
+            dly.reset();
+
+            auto seq = makeSinePair(20 * N, 260.0, fs, 0.35f, 0.30f);
+            const ProcessContext ctx = fxtest::context(fs, 120.0);
+            {
+                base::rt::ScopedRealtimeThread rt;
+                alignas(16) float bl[N], br[N];
+                for (int b = 0; b < 20; ++b)
+                {
+                    if (b == 8)
+                        dly.setOption(MultiDelay::kOptAlgo, next);
+                    const std::size_t off = static_cast<std::size_t>(b * N);
+                    std::memcpy(bl, seq.l.data() + off, sizeof(bl));
+                    std::memcpy(br, seq.r.data() + off, sizeof(br));
+                    dly.process(bl, br, ctx);
+                    std::memcpy(seq.l.data() + off, bl, sizeof(bl));
+                    std::memcpy(seq.r.data() + off, br, sizeof(br));
+                }
+            }
+#if APP_RT_CHECKS
+            CHECK(base::rt::violationCount() == 0);
+#endif
+            CHECK_FALSE(dly.crossfading());
+            CHECK(dly.activeAlgorithm() == next);
+            CHECK(allFinite(seq));
+            CHECK(maxSampleStep(seq, 8 * N, 17 * N) < 0.10);
+            for (int i = 8 * N; i < 20 * N; ++i)
+            {
+                CHECK(std::fpclassify(seq.l[static_cast<std::size_t>(i)]) != FP_SUBNORMAL);
+                CHECK(std::fpclassify(seq.r[static_cast<std::size_t>(i)]) != FP_SUBNORMAL);
+            }
+        }
+    }
+}

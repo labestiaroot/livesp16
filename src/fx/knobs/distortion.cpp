@@ -77,8 +77,14 @@ constexpr EffectParamDef kDistortionParams[] = { // page order (FX-067)
      .format = &fmtPercent},
 };
 
+constexpr std::string_view kOsLabels[] = {"1X", "2X"};
+
+constexpr EffectOptionDef kDistortionOptions[] = {
+    {.key = "type2", .label = "OVERSAMPLE", .shortLabel = "OS", .enumLabels = kOsLabels},
+};
+
 } // namespace
 
-const EffectParamSet kDistortionParamSet {"distortion", kDistortionParams, {}, static_cast<std::uint8_t>(kSlotInsert | kSlotSend | kSlotMaster), {}};
+const EffectParamSet kDistortionParamSet {"distortion", kDistortionParams, kDistortionOptions, static_cast<std::uint8_t>(kSlotInsert | kSlotSend | kSlotMaster), {}};
 } // namespace fx
 

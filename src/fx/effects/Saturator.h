@@ -4,6 +4,7 @@
 
 #include "base/Limits.h"
 #include "dsp/Filters.h"
+#include "dsp/kernels/halfband_2x.h"
 #include "fx/EffectBase.h"
 
 namespace fx::effects
@@ -16,8 +17,8 @@ public:
         kOptCurve = 0,       // "fx.saturator.type1": 0 SOFT CLIP, 1 TAPE, 2 TUBE, 3 WAVEFOLD, 4 DIGITAL
         kOptOversampling = 1 // "fx.saturator.type2": 0 1X, 1 2X
     };
-    static constexpr int kHalfK = 4;
-    static constexpr int kEvenTaps = 2 * kHalfK; // 8
+    static constexpr int kEvenTaps = dsp::halfband::kEvenTaps; // 8
+    static constexpr int kLatency = dsp::halfband::kLatency;     // 7
 
     void prepare(double sampleRate, int maxBlock) override;
     void reset() noexcept override;
@@ -26,7 +27,7 @@ public:
     void process(float* left, float* right, const ProcessContext& ctx) noexcept override;
     void processScalar(float* left, float* right, const ProcessContext& ctx) noexcept;
     void processVector(float* left, float* right, const ProcessContext& ctx) noexcept;
-    int latencySamples() const noexcept override { return oversample_ != 0 ? kEvenTaps - 1 : 0; }
+    int latencySamples() const noexcept override { return oversample_ != 0 ? dsp::halfband::kLatency : 0; }
 
 private:
     template <bool Vec> void run(float* left, float* right) noexcept;
@@ -53,12 +54,12 @@ private:
     dsp::OnePole tiltSplit_{};
     dsp::Hpf1 dcHpf_{};
 
-    // Causal 2x polyphase half-band history (L/R):
-    // upHist: kEvenTaps - 1 (= 7) previous input samples
-    // downEvenHist: kEvenTaps - 1 (= 7) previous shaped even-branch samples
-    // downOddHist: kEvenTaps - 1 (= 7) previous shaped odd-branch samples
-    alignas(16) float upHist_[2][(kEvenTaps - 1) + base::kBlockFrames]{};
-    alignas(16) float downEvenHist_[2][(kEvenTaps - 1) + base::kBlockFrames]{};
-    alignas(16) float downOddHist_[2][(kEvenTaps - 1) + base::kBlockFrames]{};
+    // Causal 2x polyphase half-band history (L/R), see dsp::halfband:
+    // upHist: kLatency (= 7) previous input samples
+    // downEvenHist: kLatency (= 7) previous shaped even-branch samples
+    // downOddHist: kLatency (= 7) previous shaped odd-branch samples
+    alignas(16) float upHist_[2][dsp::halfband::kLatency + base::kBlockFrames]{};
+    alignas(16) float downEvenHist_[2][dsp::halfband::kLatency + base::kBlockFrames]{};
+    alignas(16) float downOddHist_[2][dsp::halfband::kLatency + base::kBlockFrames]{};
 };
 } // namespace fx::effects

@@ -1,5 +1,6 @@
 #include "fx/effects/MultiDelay.h"
 
+#include "base/simd/F32x4.h"
 #include "dsp/Numerics.h"
 #include "dsp/stretch/StretchKernels.h"
 #include "fx/EffectRegistryOrder.h"
@@ -98,16 +99,19 @@ void MultiDelay::AllPass::clear() noexcept
 
 void MultiDelay::AllPass::processSample(float& l, float& r, float g) noexcept
 {
+    // No per-sample denormal flush: the canonical FPSCR.FZ|DN policy flushes subnormals in hardware,
+    // and block-end flushes (processBank tail) clear any residual state. Keeps the Schroeder diffusion exact.
+    APP_FX_NOFUSE
     const int il = idxL;
     const float dl = bufL[static_cast<std::size_t>(il)];
-    const float vl = flushDenormal(l + g * dl);
+    const float vl = l + g * dl;
     bufL[static_cast<std::size_t>(il)] = vl;
     l = dl - g * vl;
     idxL = (il + 1 < lenL) ? (il + 1) : 0;
 
     const int ir = idxR;
     const float dr = bufR[static_cast<std::size_t>(ir)];
-    const float vr = flushDenormal(r + g * dr);
+    const float vr = r + g * dr;
     bufR[static_cast<std::size_t>(ir)] = vr;
     r = dr - g * vr;
     idxR = (ir + 1 < lenR) ? (ir + 1) : 0;
@@ -323,6 +327,27 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
     const float delaySlew = static_cast<float>(1.0 - std::exp(-1.0 / (0.025 * fs_)));
     const float msSamples = static_cast<float>(0.001 * fs_);
 
+    // Hoisted per-block invariants (spread/mod are block-constant; the feedback ring, Hermite reads and the
+    // Schroeder diffusion stay sample-exact below).
+    const float haas = 1.0f - 0.015f * spreadAmt;
+    const float digModSmp = modAmt * 0.5f * msSamples;
+    const float digCross = 0.12f * spreadAmt;
+    const float digCrossSelf = 1.0f - digCross;
+    const float ppModSmp = modAmt * 0.4f * msSamples;
+    const float ppDirect = 0.5f + 0.5f * spreadAmt;
+    const float ppCrossG = 0.5f - 0.5f * spreadAmt;
+    const float tapeDepth = (0.15f + 0.85f * modAmt) * 3.0f * msSamples;
+    const float tapeAz = 0.35f * spreadAmt;
+    const float tapeXtalk = 0.08f * spreadAmt;
+    const float tapeXtalkSelf = 1.0f - tapeXtalk;
+    const float bbdDepth = (0.15f + 0.85f * modAmt) * 2.0f * msSamples;
+    const float bbdHaas = 1.0f - 0.03f * spreadAmt;
+    const float dualRatio = 0.625f + 0.25f * spreadAmt;
+    const float dualModSmp = modAmt * 0.6f * msSamples;
+    const float diffModSmp = (0.15f + 0.85f * modAmt) * 1.2f * msSamples;
+    const float diffG = 0.45f + 0.22f * spreadAmt;
+    const float ppSpreadInv = (1.0f - spreadAmt) * 0.5f;
+
     float lp0 = bank.lpfState[0];
     float lp1 = bank.lpfState[1];
     float lp2_0 = bank.lpf2State[0];
@@ -363,10 +388,8 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
         {
         case kDigitalStereo:
         {
-            const float haas = 1.0f - 0.015f * spreadAmt;
-            const float modSmp = modAmt * 0.5f * msSamples;
-            const float ageL = dBase * haas + sinL * modSmp;
-            const float ageR = dBase + sinR * modSmp;
+            const float ageL = dBase * haas + sinL * digModSmp;
+            const float ageR = dBase + sinR * digModSmp;
             float tapL = 0.0f;
             float tapR = 0.0f;
             readHermiteClamped(bank.delay, ageL, maxReadAge, tapL, tapR);
@@ -376,23 +399,19 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
 
             wL = yL;
             wR = yR;
-            const float cross = 0.12f * spreadAmt;
-            fbL = (1.0f - cross) * yL + cross * yR;
-            fbR = (1.0f - cross) * yR + cross * yL;
+            fbL = digCrossSelf * yL + digCross * yR;
+            fbR = digCrossSelf * yR + digCross * yL;
             break;
         }
         case kPingPong:
         {
-            const float modSmp = modAmt * 0.4f * msSamples;
             float yL = 0.0f;
             float yR = 0.0f;
-            readHermiteClamped(bank.delay, dBase + sinL * modSmp, maxReadAge, yL, yR);
+            readHermiteClamped(bank.delay, dBase + sinL * ppModSmp, maxReadAge, yL, yR);
 
             // Width controls mono-to-hard-ping-pong stereo spread.
-            const float dGain = 0.5f + 0.5f * spreadAmt;
-            const float xGain = 0.5f - 0.5f * spreadAmt;
-            wL = dGain * yL + xGain * yR;
-            wR = dGain * yR + xGain * yL;
+            wL = ppDirect * yL + ppCrossG * yR;
+            wR = ppDirect * yR + ppCrossG * yL;
 
             // Classic Ping-Pong: input summed to L channel, cross-coupled L -> R -> L.
             fbL = yR;
@@ -404,10 +423,8 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
             const float wow = fastSine01(bank.lfoPhaseL);
             const float flutter = fastSine01(bank.lfo2Phase);
             const float wowR = fastSine01(bank.lfoPhaseR);
-            const float depth = (0.15f + 0.85f * modAmt) * 3.0f * msSamples;
-            const float azPhase = 0.35f * spreadAmt;
-            const float ageL = dBase + depth * (0.7f * wow + 0.3f * flutter);
-            const float ageR = dBase + depth * (0.7f * ((1.0f - azPhase) * wow + azPhase * wowR) - 0.3f * flutter);
+            const float ageL = dBase + tapeDepth * (0.7f * wow + 0.3f * flutter);
+            const float ageR = dBase + tapeDepth * (0.7f * ((1.0f - tapeAz) * wow + tapeAz * wowR) - 0.3f * flutter);
 
             float yL = 0.0f;
             float unusedR = 0.0f;
@@ -416,7 +433,8 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
             readHermiteClamped(bank.delay, ageL, maxReadAge, yL, unusedR);
             readHermiteClamped(bank.delay, ageR, maxReadAge, unusedL, yR);
 
-            // Tape saturation + 4.8 kHz head rolloff + DC blocker
+            // Tape saturation + 4.8 kHz head rolloff + DC blocker (no per-sample denormal flush;
+            // block-end state flush covers residuals under FPSCR.FZ|DN).
             const float sL = softSat(yL * 1.35f + 0.04f) - softSat(0.04f);
             const float sR = softSat(yR * 1.35f + 0.04f) - softSat(0.04f);
             lp2_0 += tapeLpCoeff_ * (sL - lp2_0);
@@ -424,25 +442,23 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
 
             const float dcL = lp2_0 - dcIn0 + dcCoeff_ * dcOut0;
             dcIn0 = lp2_0;
-            dcOut0 = flushDenormal(dcL);
+            dcOut0 = dcL;
             const float dcR = lp2_1 - dcIn1 + dcCoeff_ * dcOut1;
             dcIn1 = lp2_1;
-            dcOut1 = flushDenormal(dcR);
+            dcOut1 = dcR;
 
             wL = dcL;
             wR = dcR;
-            const float xTalk = 0.08f * spreadAmt;
-            fbL = (1.0f - xTalk) * dcL + xTalk * dcR;
-            fbR = (1.0f - xTalk) * dcR + xTalk * dcL;
+            fbL = tapeXtalkSelf * dcL + tapeXtalk * dcR;
+            fbR = tapeXtalkSelf * dcR + tapeXtalk * dcL;
             break;
         }
         case kBbdAnalog:
         {
             const float driftL = 0.6f * sinL + 0.4f * tri01(bank.lfo2Phase);
             const float driftR = 0.6f * sinR - 0.4f * tri01(bank.lfo2Phase);
-            const float depth = (0.15f + 0.85f * modAmt) * 2.0f * msSamples;
-            const float ageL = dBase * (1.0f - 0.03f * spreadAmt) + depth * driftL;
-            const float ageR = dBase + depth * driftR;
+            const float ageL = dBase * bbdHaas + bbdDepth * driftL;
+            const float ageR = dBase + bbdDepth * driftR;
 
             float yL = 0.0f;
             float unusedR = 0.0f;
@@ -467,10 +483,9 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
         }
         case kDualTap:
         {
-            const float ratio = 0.625f + 0.25f * spreadAmt; // 0.75 (dotted 8th) at 50%
-            const float modSmp = modAmt * 0.6f * msSamples;
-            const float ageMain = dBase + sinL * modSmp;
-            const float ageSub = std::max(minDelaySamples_, dBase * ratio + sinR * modSmp);
+            // 0.75 (dotted 8th) at 50%
+            const float ageMain = dBase + sinL * dualModSmp;
+            const float ageSub = std::max(minDelaySamples_, dBase * dualRatio + sinR * dualModSmp);
 
             float mainL = 0.0f;
             float mainR = 0.0f;
@@ -487,19 +502,17 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
         }
         case kDiffused:
         {
-            const float modSmp = (0.15f + 0.85f * modAmt) * 1.2f * msSamples;
             const float mod2 = fastSine01(bank.lfo2Phase);
             float yL = 0.0f;
             float unusedR = 0.0f;
             float unusedL = 0.0f;
             float yR = 0.0f;
-            readHermiteClamped(bank.delay, dBase + sinL * modSmp, maxReadAge, yL, unusedR);
-            readHermiteClamped(bank.delay, dBase + mod2 * modSmp, maxReadAge, unusedL, yR);
+            readHermiteClamped(bank.delay, dBase + sinL * diffModSmp, maxReadAge, yL, unusedR);
+            readHermiteClamped(bank.delay, dBase + mod2 * diffModSmp, maxReadAge, unusedL, yR);
 
-            // 4-stage series Schroeder allpass diffusion + gentle 7.5 kHz damping
-            const float g = 0.45f + 0.22f * spreadAmt;
+            // 4-stage series Schroeder allpass diffusion + gentle 7.5 kHz damping (exact, bit-safe)
             for (int s = 0; s < kNumDiffusers; ++s)
-                bank.ap[static_cast<std::size_t>(s)].processSample(yL, yR, g);
+                bank.ap[static_cast<std::size_t>(s)].processSample(yL, yR, diffG);
 
             lp2_0 += diffLpCoeff_ * (yL - lp2_0);
             lp2_1 += diffLpCoeff_ * (yR - lp2_1);
@@ -529,16 +542,24 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
             fbR -= hp1;
         }
 
-        // Write next sample to delay ring
-        if (safeAlgo == kPingPong)
+        // Write next sample to delay ring: F32x4-safe L/R feedback mix (same mul + add order per lane,
+        // never fused); the ring write stays scalar and serial, safetyLimit keeps its scalar clamp/finite behavior.
         {
-            const float monoIn = 0.5f * (xL + xR);
-            const float rDirect = (1.0f - spreadAmt) * 0.5f * xR;
-            bank.delay.write(safetyLimit(monoIn + fbTarget * fbL), safetyLimit(rDirect + fbTarget * fbR));
-        }
-        else
-        {
-            bank.delay.write(safetyLimit(xL + fbTarget * fbL), safetyLimit(xR + fbTarget * fbR));
+            using base::simd::F32x4;
+            if (safeAlgo == kPingPong)
+            {
+                const float monoIn = 0.5f * (xL + xR);
+                const float rDirect = ppSpreadInv * xR;
+                const F32x4 mixed =
+                    F32x4::set(monoIn, rDirect, 0.0f, 0.0f) + F32x4::set(fbL, fbR, 0.0f, 0.0f) * fbTarget;
+                bank.delay.write(safetyLimit(mixed.lane(0)), safetyLimit(mixed.lane(1)));
+            }
+            else
+            {
+                const F32x4 mixed =
+                    F32x4::set(xL, xR, 0.0f, 0.0f) + F32x4::set(fbL, fbR, 0.0f, 0.0f) * fbTarget;
+                bank.delay.write(safetyLimit(mixed.lane(0)), safetyLimit(mixed.lane(1)));
+            }
         }
 
         outL[i] = wL;
@@ -564,12 +585,19 @@ void MultiDelay::process(float* left, float* right, const ProcessContext& ctx) n
         return;
     constexpr int n = base::kBlockFrames;
 
-    for (int i = 0; i < n; ++i)
+    // F32x4 bulk copy (exact moves) with scalar finite scrub per lane, bit-equal to the scalar loop.
+    for (int i = 0; i < n; i += 4)
     {
-        const float l = left[i];
-        const float r = right[i];
-        cleanL_[i] = std::isfinite(l) ? l : 0.0f;
-        cleanR_[i] = std::isfinite(r) ? r : 0.0f;
+        base::simd::F32x4::load(left + i).store(cleanL_ + i);
+        base::simd::F32x4::load(right + i).store(cleanR_ + i);
+        for (int j = 0; j < 4; ++j)
+        {
+            const int k = i + j;
+            if (! std::isfinite(cleanL_[k]))
+                cleanL_[k] = 0.0f;
+            if (! std::isfinite(cleanR_[k]))
+                cleanR_[k] = 0.0f;
+        }
     }
 
     for (int k = 0; k < base::kKnobs; ++k)
@@ -598,25 +626,50 @@ void MultiDelay::process(float* left, float* right, const ProcessContext& ctx) n
 
         constexpr float kHalfPi = static_cast<float>(0.5 * kPi);
         constexpr float kInvFade = 1.0f / static_cast<float>(kCrossfadeFrames);
-        for (int i = 0; i < n; ++i)
+        // Hoisted equal-power gains (scalar sinCos per sample, exact curve), then F32x4 stereo mix with the
+        // same mul + add order per lane: (dry * gOut) + (wet * gIn), addition commuting exactly.
+        alignas(16) float gInBuf[n];
+        alignas(16) float gOutBuf[n];
+        const int fadeCount = fadeRemaining_ < n ? fadeRemaining_ : n;
+        const int fadeBase = kCrossfadeFrames - fadeRemaining_;
+        for (int i = 0; i < fadeCount; ++i)
         {
-            if (fadeRemaining_ > 0)
+            const float t = static_cast<float>(fadeBase + i) * kInvFade;
+            const float theta = t * kHalfPi;
+            dsp::stretch::kernels::sinCos(theta, gInBuf[i], gOutBuf[i]);
+        }
+        {
+            using base::simd::F32x4;
+            int i = 0;
+            for (; i + 4 <= fadeCount; i += 4)
             {
-                const float t = static_cast<float>(kCrossfadeFrames - fadeRemaining_) * kInvFade;
-                const float theta = t * kHalfPi;
-                float gIn = 0.0f;
-                float gOut = 0.0f;
-                dsp::stretch::kernels::sinCos(theta, gIn, gOut);
-                left[i] = left[i] * gOut + fadeBufL_[i] * gIn;
-                right[i] = right[i] * gOut + fadeBufR_[i] * gIn;
-                --fadeRemaining_;
+                const F32x4 gIn = F32x4::load(gInBuf + i);
+                const F32x4 gOut = F32x4::load(gOutBuf + i);
+                const F32x4 dryL = F32x4::load(left + i);
+                const F32x4 dryR = F32x4::load(right + i);
+                const F32x4 wetL = F32x4::load(fadeBufL_ + i);
+                const F32x4 wetR = F32x4::load(fadeBufR_ + i);
+                mulAdd(wetL, gIn, dryL * gOut).store(left + i);
+                mulAdd(wetR, gIn, dryR * gOut).store(right + i);
             }
-            else
+            for (; i < fadeCount; ++i)
             {
-                left[i] = fadeBufL_[i];
-                right[i] = fadeBufR_[i];
+                left[i] = left[i] * gOutBuf[i] + fadeBufL_[i] * gInBuf[i];
+                right[i] = right[i] * gOutBuf[i] + fadeBufR_[i] * gInBuf[i];
+            }
+            int j = fadeCount;
+            for (; j + 4 <= n; j += 4)
+            {
+                F32x4::load(fadeBufL_ + j).store(left + j);
+                F32x4::load(fadeBufR_ + j).store(right + j);
+            }
+            for (; j < n; ++j)
+            {
+                left[j] = fadeBufL_[j];
+                right[j] = fadeBufR_[j];
             }
         }
+        fadeRemaining_ -= fadeCount;
 
         if (fadeRemaining_ == 0)
         {

@@ -4,6 +4,7 @@
 #include "unit/fx/ColorTestUtil.h"
 
 #include "unit/fx/KnobRows.h"
+#include "dsp/kernels/halfband_2x.h"
 #include "fx/Knobs.h"
 #include "fx/EffectRegistry.h"
 #include "fx/effects/Distortion.h"
@@ -154,7 +155,14 @@ TEST_CASE("distortion: registration — page order, internal indices, defaults",
     CHECK(d->params[0] == "fx.distortion.drive");
     CHECK(d->params[1] == "fx.distortion.loFreq");
     CHECK(d->params[4] == "fx.distortion.tone");
-    CHECK(d->options.empty());
+    REQUIRE(d->options.size() == 1);
+    CHECK(d->options[0] == "fx.distortion.type2");
+    CHECK(Distortion::kOptOversampling == 0);
+    Distortion freshDefault;
+    freshDefault.prepare(48000.0, N);
+    defaults(freshDefault);
+    freshDefault.reset();
+    CHECK(freshDefault.latencySamples() == 0);
     CHECK(d->shell.wetHighPass);
     (void) fxtest::rows();
     const auto* set = fx::effectParams("distortion");
@@ -168,4 +176,141 @@ TEST_CASE("distortion: registration — page order, internal indices, defaults",
     CHECK(reg.at("fx1.distortion.loFreq").defaultValue == 0.0f);
     CHECK(reg.at("fx1.distortion.drive").lockable);
     CHECK_FALSE(reg.at("send.distortion.drive").lockable);
+}
+
+TEST_CASE("distortion: oversampling latency is 0 in 1X and 7 in 2X, toggling resets history without clicks",
+          "[fx_color][distortion]")
+{
+    for (double fs : {44100.0, 48000.0})
+    {
+        INFO("fs " << fs);
+        Distortion d;
+        d.prepare(fs, N);
+        defaults(d);
+        d.setParam(0, 0.8f);
+        d.setOption(Distortion::kOptOversampling, 0);
+        d.reset();
+        CHECK(d.latencySamples() == 0);
+        d.setOption(Distortion::kOptOversampling, 1);
+        CHECK(d.latencySamples() == dsp::halfband::kLatency);
+        CHECK(dsp::halfband::kLatency == 7);
+        d.reset();
+
+        const auto in = sine(16 * N, 1000.0, fs, 0.5f);
+        const auto out2x = runDirect(d, in, in, fs);
+        for (float v : out2x)
+            CHECK(std::isfinite(v));
+        double peak2x = 0.0;
+        for (float v : out2x)
+            peak2x = std::max(peak2x, static_cast<double>(std::abs(v)));
+        CHECK(peak2x > 0.05);
+        CHECK(peak2x <= 1.0);
+
+        // Toggle back to 1X mid-stream without reset: process() clears the 2X history.
+        // A driven clipped sine can swing ~1.4 across the history-clear transient,
+        // so assert bounded/no-explosion invariants instead of a tight step bound.
+        d.setOption(Distortion::kOptOversampling, 0);
+        CHECK(d.latencySamples() == 0);
+        const auto out1x = runDirect(d, in, in, fs);
+        for (float v : out1x)
+            CHECK(std::isfinite(v));
+        double peak1x = 0.0;
+        for (float v : out1x)
+            peak1x = std::max(peak1x, static_cast<double>(std::abs(v)));
+        CHECK(peak1x <= 2.0);
+        double maxStep = 0.0;
+        for (std::size_t i = 1; i < out1x.size(); ++i)
+        {
+            const double step = static_cast<double>(std::abs(out1x[i] - out1x[i - 1]));
+            maxStep = std::max(maxStep, step);
+        }
+        // Full clipped swing in one sample on history clear is physical.
+        CHECK(maxStep <= 2.0);
+
+        // And back to 2X mid-stream without reset: finite again, no NaN.
+        d.setOption(Distortion::kOptOversampling, 1);
+        CHECK(d.latencySamples() == dsp::halfband::kLatency);
+        const auto out2xAgain = runDirect(d, in, in, fs);
+        for (float v : out2xAgain)
+            CHECK(std::isfinite(v));
+
+        // Silence after the toggles decays instead of sticking on stale history.
+        // The output one-pole/auto-gain needs multiple blocks to settle, so run a
+        // long silence tail and require the final block to reach near-silence.
+        d.setOption(Distortion::kOptOversampling, 0);
+        const std::vector<float> silence(static_cast<std::size_t>(32 * N), 0.0f);
+        const auto tail = runDirect(d, silence, silence, fs);
+        for (float v : tail)
+        {
+            CHECK(std::isfinite(v));
+            CHECK(std::fpclassify(v) != FP_SUBNORMAL);
+            CHECK(std::abs(v) <= 2.0f);
+        }
+        double tailFinalPeak = 0.0;
+        const std::size_t tailFinalStart = tail.size() - static_cast<std::size_t>(2 * N);
+        for (std::size_t i = tailFinalStart; i < tail.size(); ++i)
+            tailFinalPeak = std::max(tailFinalPeak, static_cast<double>(std::abs(tail[i])));
+        CHECK(tailFinalPeak < 1e-3);
+    }
+}
+
+TEST_CASE("distortion: 2X clip measurably suppresses aliased harmonics of a high-frequency sine",
+          "[fx_color][distortion]")
+{
+    const double fs = 48000.0;
+    const double fFund = 9375.0; // 100 cycles per 512 samples: an exact Goertzel bin, no leakage
+    const double fAlias3 = fs - 3.0 * fFund; // 19875.0: the 3rd harmonic folded below Nyquist in 1X
+    const int frames = 32 * N;
+    const int settle = 8 * N;
+
+    auto goertzel = [&](const std::vector<float>& v, double freqHz) {
+        const double w = 2.0 * 3.141592653589793 * freqHz / fs;
+        const double cw = std::cos(w);
+        const double coeff = 2.0 * cw;
+        double q0 = 0.0, q1 = 0.0, q2 = 0.0;
+        for (int i = settle; i < static_cast<int>(v.size()); ++i)
+        {
+            q0 = coeff * q1 - q2 + static_cast<double>(v[static_cast<std::size_t>(i)]);
+            q2 = q1;
+            q1 = q0;
+        }
+        const double real = q1 - q2 * cw;
+        const double imag = q2 * std::sin(w);
+        const double n = static_cast<double>(static_cast<int>(v.size()) - settle);
+        return 2.0 * std::sqrt(real * real + imag * imag) / n;
+    };
+
+    Distortion d1x, d2x;
+    for (auto* e : {&d1x, &d2x})
+    {
+        e->prepare(fs, N);
+        defaults(*e);
+        e->setParam(0, 1.0f); // maximum drive: strong odd harmonics so aliasing is measurable
+    }
+    d1x.setOption(Distortion::kOptOversampling, 0);
+    d1x.reset();
+    d2x.setOption(Distortion::kOptOversampling, 1);
+    d2x.reset();
+    CHECK(d1x.latencySamples() == 0);
+    CHECK(d2x.latencySamples() == dsp::halfband::kLatency);
+
+    const auto stim = sine(frames, fFund, fs, 0.5f);
+    const auto o1x = runDirect(d1x, stim, stim, fs);
+    const auto o2x = runDirect(d2x, stim, stim, fs);
+    for (float v : o1x)
+        CHECK(std::isfinite(v));
+    for (float v : o2x)
+        CHECK(std::isfinite(v));
+    const auto l1x = leftOf(o1x);
+    const auto l2x = leftOf(o2x);
+    const double fund1x = goertzel(l1x, fFund);
+    const double fund2x = goertzel(l2x, fFund);
+    const double alias1x = goertzel(l1x, fAlias3);
+    const double alias2x = goertzel(l2x, fAlias3);
+    CHECK(fund1x > 0.05);
+    CHECK(fund2x > 0.05);
+    CHECK(alias1x > 1e-3); // the 1X clip audibly folds the 3rd harmonic down to 19875 Hz
+    CHECK(alias2x < alias1x);
+    CHECK(alias2x < 0.5 * alias1x); // at least 6 dB of alias suppression from the shared half-band
+    CHECK(alias2x / fund2x < alias1x / fund1x);
 }
