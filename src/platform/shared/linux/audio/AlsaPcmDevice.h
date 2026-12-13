@@ -3,7 +3,7 @@
 //
 //  - RW interleaved access (no mmap) so plugin PCMs work; formats tried FLOAT_LE, S32_LE, S24_LE, S16_LE, S24_3LE.
 //  - Channels: the request's, or for a hw PCM every channel it has at that rate, for a plugin PCM 2.
-//  - Duplex: with inputs, the capture PCM of the same name is opened with the same parameters and linked (best effort).
+//  - Duplex: with inputs, the capture PCM of the same name is opened unlinked (DSI-DEADLOCK safe, slave-first teardown).
 //  - The period thread (role from the request: Audio for the master, UsbAudio for a secondary) is paced by the
 //    blocking reads/writes. Xruns (-EPIPE, -ESTRPIPE) are recovered and counted; another error marks the device lost
 //    (unplugged) and ends the thread — the device manager reopens it.

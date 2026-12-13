@@ -78,6 +78,7 @@ base::Result<void> PortManager::attach(int slot, std::unique_ptr<hal::MidiPort> 
     c.bytesPerSecond = info.bytesPerSecond;
     c.runningStatus = options.runningStatus;
     c.realtimeQueue = info.realtimeQueue;
+    c.maxBacklogNs = options.maxBacklogNs > 0 ? options.maxBacklogNs : Writer::defaultMaxBacklogNs(info.bytesPerSecond);
     s->writer.configure(c);
     s->port = std::move(port);
     // A new producer / consumer on the slot's queues (the previous threads are gone and outMask_ bit is cleared).
@@ -140,11 +141,15 @@ void PortManager::detach(int slot) noexcept
     updateMask();
     hub_.bumpGeneration(slot);
     s->stopping.store(true, std::memory_order_release);
+    // Wake every pollable handle before joining so neither reader nor writer can stall in poller.wait().
     s->stop.signal();
     s->startWriter.signal();
     s->startReader.signal();
-    s->reader.join();
-    s->writerThread.join();
+    mergeReady_[static_cast<std::size_t>(slot)].signal();
+    if (s->reader.joinable())
+        s->reader.join();
+    if (s->writerThread.joinable())
+        s->writerThread.join();
 }
 
 void PortManager::setRouting(const Routing& r, const OwnOutput& own) noexcept

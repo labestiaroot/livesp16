@@ -162,7 +162,7 @@ constexpr unsigned stockDac7811Code(int pot0to1023) noexcept
 // ERR-11 (QRT1001 DWX3865 RY5400/RY6200; EP085_Main_R 0x0037db48 / 0x005361a4): GPIO5_IO05 (pin 133, SEL_xDSF/THRU)
 // = 0 keeps AK4458 DRY -> MAIN OUT and AK4452 Send -> Prophet-6 -> AK5386 Return active for normal send/return
 // operation; 1 is Factory Audio Test Mode hard-wiring AK4458 MAIN directly through the analog filter.
-constexpr unsigned char filterSelectLevel(bool /*filterIn*/) noexcept { return 0; }
+constexpr unsigned char filterSelectLevel(bool = false) noexcept { return 0; }
 // The vendor DAC driver's synchronous write returns 0 on success, a generic one 2: both are a sent word.
 constexpr bool dacWriteOk(long result) noexcept { return result == 0 || result == 2; }
 

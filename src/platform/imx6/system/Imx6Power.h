@@ -9,6 +9,7 @@
 #include "hal/System.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace platform::imx6
@@ -22,15 +23,23 @@ class Imx6Display;
 class Imx6Power final : public hal::Power
 {
 public:
-    static constexpr std::int64_t kTrapCHoldNs = 20'000'000LL; // >= 12 ms Trap C hold before SPI timer stop
+    static constexpr std::int64_t kTrapCHoldNs = 20'000'000LL;            // >= 12 ms Trap C hold before SPI timer stop
+    static constexpr std::int64_t kTrapCResendIntervalNs = 250'000'000LL; // 4 Hz resend cadence (Trap C)
+    static constexpr int kTrapCResendCycles = 4;                          // bounded 4 Hz resends before SPI close
 
-    Imx6Power(io::PanelLink* panel, Imx6Display* display) : panel_(panel), display_(display) {}
+    Imx6Power(io::PanelLink* panel, Imx6Display* display, std::function<void()> drainAudio = {})
+        : panel_(panel), display_(display), drainAudio_(std::move(drainAudio))
+    {
+    }
+    void setAudioDrain(std::function<void()> drainAudio) { drainAudio_ = std::move(drainAudio); }
     void muteOutputs(bool on) noexcept override;
     void setScreenDimmed(bool on) override;
-    base::Result<void> enterStandbyStandalone(const std::string& stickRoot = {}) noexcept;
+    base::Result<void> enterStandbyStandalone(const std::string& stickRoot = {},
+                                              int resendCycles = kTrapCResendCycles) noexcept;
 
 private:
     io::PanelLink* panel_; // null: no panel link (panel=0)
     Imx6Display* display_;
+    std::function<void()> drainAudio_;
 };
 } // namespace platform::imx6

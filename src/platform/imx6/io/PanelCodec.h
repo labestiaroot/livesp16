@@ -162,6 +162,13 @@ public:
 
     static constexpr std::uint8_t kMonoDimBelow = 160;
 
+    static_assert(kTxHardMuteOffset == 102, "TX[102] (0x66) must be HardMute");
+    static_assert(kTxStandbyOffset == 103, "TX[103] (0x67) must be Standby");
+    static_assert(kTxBrightnessOffset == 110, "TX[110] (0x6E) must be Brightness");
+    static_assert(kTxMarkerOffset == 119, "TX[119] (0x77) must be Marker 0xAA");
+    static_assert(kTxMarker == 0xAA, "TX[119] marker must be 0xAA");
+    static_assert(kRgbFullScale == 0x4A, "RGB LED clamp must be 0..74 (0x4A)");
+
 private:
     std::array<std::uint8_t, kFrameBytes> bytes_ {};
     std::uint8_t brightness_ = 4;

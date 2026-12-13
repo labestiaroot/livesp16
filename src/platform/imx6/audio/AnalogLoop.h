@@ -27,6 +27,7 @@ public:
     static constexpr int kSelectLine = 4 * 32 + 5;
     static constexpr int kLimitLine = 4 * 32 + 6;
     static constexpr int kDacRetries = 50;
+    static constexpr std::int64_t kRetryIntervalNs = 1'000'000'000LL; // retry cooldown after open/write failure
 
     explicit Imx6AnalogLoop(std::string gpio = "/dev/gpiodrv", std::string dac = "/dev/dac_spi4.0")
         : gpioPath_(std::move(gpio)), dacPath_(std::move(dac))
@@ -48,6 +49,8 @@ private:
     std::string gpioPath_, dacPath_;
     int gpioFd_ = -1, dacFd_ = -1;
     bool gpioFailed_ = false, dacFailed_ = false;
+    bool gpioLogged_ = false, dacLogged_ = false;
+    std::int64_t gpioRetryAfterNs_ = 0, dacRetryAfterNs_ = 0;
     bool loopSelected_ = false;
     int lastLimiter_ = -1, lastCode_ = -1, dacErrors_ = 0;
     float smoothedCode_ = 4.0f;

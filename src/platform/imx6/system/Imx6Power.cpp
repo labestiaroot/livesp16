@@ -58,6 +58,17 @@ void remountFatReadOnly(const std::string& stickRoot) noexcept
             APP_LOG_INFO("power", "standby remounted read-only: %s", m.mountPoint.c_str());
     }
 }
+void sleepNs(std::int64_t ns) noexcept
+{
+    if (ns <= 0)
+        return;
+    struct timespec req {};
+    req.tv_sec = static_cast<time_t>(ns / 1'000'000'000LL);
+    req.tv_nsec = static_cast<long>(ns % 1'000'000'000LL);
+    struct timespec rem {};
+    while (::nanosleep(&req, &rem) != 0 && errno == EINTR)
+        req = rem;
+}
 } // namespace
 
 void Imx6Power::muteOutputs(bool on) noexcept
@@ -72,22 +83,29 @@ void Imx6Power::setScreenDimmed(bool on)
         display_->setDimmed(on);
 }
 
-base::Result<void> Imx6Power::enterStandbyStandalone(const std::string& stickRoot) noexcept
+base::Result<void> Imx6Power::enterStandbyStandalone(const std::string& stickRoot, int resendCycles) noexcept
 {
     muteOutputs(true);
+    if (drainAudio_)
+        drainAudio_();
+    if (display_ != nullptr)
+        display_->restore(); // FBIOPAN_DISPLAY(0, 0) + VSYNC
     ::sync();
     remountFatReadOnly(stickRoot);
     ::sync();
     if (panel_ == nullptr || ! panel_->enterStandby())
         return base::Result<void>::failure("The panel is not running", "no frame carries the standby flag");
-    struct timespec req {};
-    req.tv_sec = 0;
-    req.tv_nsec = 20000000; // Trap C: >= 12 ms hold with TX[103]=1, TX[119]=0xAA
-    static_assert(kTrapCHoldNs == 20000000LL);
-    struct timespec rem {};
-    while (::nanosleep(&req, &rem) != 0 && errno == EINTR)
-        req = rem;
-    APP_LOG_INFO("power", "standby (standalone): outputs muted, FAT32 remounted ro, Trap C (>= 12 ms) sent");
+    // Trap C: >= 12 ms hold with TX[103]=1, TX[119]=0xAA before closing SPI, then 4 Hz resend.
+    static_assert(kTrapCHoldNs >= 12'000'000LL);
+    sleepNs(kTrapCHoldNs);
+    const int cycles = resendCycles < 0 ? 0 : resendCycles;
+    for (int i = 0; i < cycles; ++i)
+    {
+        sleepNs(kTrapCResendIntervalNs);
+        (void) panel_->enterStandby();
+    }
+    APP_LOG_INFO("power",
+                 "standby (standalone): outputs muted, ALSA drained, fb0 panned (0,0), FAT32 remounted ro, Trap C (>= 12 ms + 4 Hz resend) sent");
     return {};
 }
 } // namespace platform::imx6

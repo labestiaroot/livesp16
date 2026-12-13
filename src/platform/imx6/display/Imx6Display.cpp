@@ -42,15 +42,13 @@ int readInt(const std::string& path, int fallback)
     return fallback;
 }
 
-bool isUnsafeBacklightPath(std::string_view dir) noexcept
+bool isAllowedFallbackBacklightPath(std::string_view dir) noexcept
 {
     while (! dir.empty() && dir.back() == '/')
         dir.remove_suffix(1);
-    if (dir == "/dev/backlight")
-        return false;
-    const auto slash = dir.rfind('/');
-    const auto base = slash == std::string_view::npos ? dir : dir.substr(slash + 1);
-    return base.starts_with("backlight");
+    // INV-MS-BL: legacy sysfs backlight nodes cause a Kernel Oops (do_DataAbort).
+    // Strictly allowlist only pwm-backlight.1 as the guarded ENOENT fallback when /dev/backlight is absent.
+    return dir == "/sys/class/backlight/pwm-backlight.1";
 }
 
 void writeBacklightLevel(const std::string& backlightDir, int backlightMax, float effectiveLevel)
@@ -65,7 +63,7 @@ void writeBacklightLevel(const std::string& backlightDir, int backlightMax, floa
             const int idx = std::clamp(static_cast<int>(std::lround(clamped * 5.0f)) - 1, 0, 4);
             val = kSteps[idx];
         }
-        const int fd = ::open("/dev/backlight", O_RDWR | O_CLOEXEC);
+        const int fd = ::open("/dev/backlight", O_WRONLY | O_CLOEXEC);
         if (fd < 0)
         {
             APP_LOG_WARN("display", "backlight: cannot open /dev/backlight: %s", std::strerror(errno));
@@ -80,6 +78,11 @@ void writeBacklightLevel(const std::string& backlightDir, int backlightMax, floa
         else
             APP_LOG_WARN("display", "backlight: /dev/backlight major:minor mismatch, refusing ioctl");
         ::close(fd);
+        return;
+    }
+    if (! isAllowedFallbackBacklightPath(backlightDir))
+    {
+        APP_LOG_WARN("display", "backlight: refusing non-allowlisted sysfs node %s (INV-MS-BL)", backlightDir.c_str());
         return;
     }
     std::ofstream out(backlightDir + "/brightness");
@@ -231,7 +234,7 @@ private:
 Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
     : fbDevice_(shared::setting(settings, "fb_device", "/dev/fb0")),
       overlayDevice_(shared::setting(settings, "overlay_device", "/dev/fb1")),
-      backlightDir_(shared::setting(settings, "backlight", "/sys/class/backlight/pwm-backlight.1"))
+      backlightDir_(shared::setting(settings, "backlight", "/dev/backlight"))
 {
     fb_ = ::open(fbDevice_.c_str(), O_RDWR | O_CLOEXEC);
     const auto which = shared::setting(settings, "display");
@@ -254,7 +257,7 @@ Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
         size_ = {static_cast<int>(var.xres), static_cast<int>(var.yres)};
     if (backlightDir_ != "none")
     {
-        const int blFd = ::open("/dev/backlight", O_RDWR | O_CLOEXEC);
+        const int blFd = ::open("/dev/backlight", O_WRONLY | O_CLOEXEC);
         if (blFd >= 0)
         {
             struct stat st {};
@@ -269,10 +272,16 @@ Imx6Display::Imx6Display(const hal::PlatformSettings& settings)
         }
         else if (errno == ENOENT)
         {
-            if (isUnsafeBacklightPath(backlightDir_))
-                APP_LOG_WARN("display", "backlight: refusing unsafe sysfs node %s (INV-MS-BL)", backlightDir_.c_str());
-            else
+            const std::string fallback =
+                backlightDir_ == "/dev/backlight" ? std::string("/sys/class/backlight/pwm-backlight.1") : backlightDir_;
+            if (isAllowedFallbackBacklightPath(fallback))
+            {
+                backlightDir_ = fallback;
                 backlightMax_ = readInt(backlightDir_ + "/max_brightness", 0);
+            }
+            else
+                APP_LOG_WARN("display", "backlight: refusing non-allowlisted sysfs node %s (INV-MS-BL)",
+                             fallback.c_str());
         }
         else
             APP_LOG_WARN("display", "backlight: cannot open /dev/backlight: %s", std::strerror(errno));
