@@ -266,8 +266,8 @@ void AnalogFilterSlot::setDrive(int index1023) noexcept
     driveLeft_ = 100;
 }
 
-static_assert(AnalogFilterSlot::primeBlocksForLatency(804) == 16,
-              "Minimal-Delay contract: 804-frame Prophet-6 lag primes for 16 blocks");
+static_assert(AnalogFilterSlot::primeBlocksForLatency(804) == base::kTracks,
+              "Minimal-Delay contract: 804-frame Prophet-6 lag primes for kTracks blocks");
 
 void AnalogFilterSlot::ping() noexcept
 {
