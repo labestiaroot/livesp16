@@ -119,7 +119,7 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
         physicalSlot(metered_).setMetered(true);
     }
     if (sidechainGraph_ != nullptr && (sidechainGraph_->hasActiveEdges() || sidechainGraph_->isSparseCompiled()))
-        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
+        sidechainDirty_ = true;
     return chain;
 }
 
@@ -167,7 +167,7 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
     if (rack == focusedRack_)
         projectFocusedActiveMask();
     if (sidechainGraph_ != nullptr)
-        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
+        sidechainDirty_ = true;
     return true;
 }
 
@@ -194,7 +194,11 @@ void FxSlotBank::setFocusedRack(int rack) noexcept
     focusedRack_ = next;
     midiMask_ = midiMasks_[static_cast<std::size_t>(focusedRack_)];
     if (sidechainGraph_ != nullptr)
+    {
         sidechainGraph_->setFocusedRack(focusedRack_);
+        if (sidechainGraph_->hasActiveEdges() || sidechainGraph_->isSparseCompiled())
+            sidechainDirty_ = true;
+    }
     projectFocusedActiveMask();
 }
 
@@ -418,6 +422,7 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
         row.fill(false);
     allocatedChainsMask_ = 0;
     focusedRack_ = 0;
+    sidechainDirty_ = false;
     midiMask_ = 0;
     midiMasks_.fill(0);
     metered_ = -1;
@@ -627,6 +632,7 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
     for (auto& row : pendingChainRelease_)
         row.fill(false);
     allocatedChainsMask_ = 0;
+    sidechainDirty_ = false;
     midiMask_ = 0;
     midiMasks_.fill(0);
     if (metered_ >= 0)
@@ -759,7 +765,15 @@ void FxSlotBank::setSidechainPhysical(int p, model::SidechainSource src) noexcep
         return;
     sidechain_[static_cast<std::size_t>(p)] = src.clamped();
     if (sidechainGraph_ != nullptr)
-        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
+        sidechainDirty_ = true;
+}
+
+void FxSlotBank::flushSidechainGraph() noexcept
+{
+    if (! sidechainDirty_ || sidechainGraph_ == nullptr)
+        return;
+    sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
+    sidechainDirty_ = false;
 }
 
 void FxSlotBank::setSlotModulationPhysical(int p, int type, int k, float amount) noexcept
@@ -1046,7 +1060,7 @@ void FxSlotBank::applyScene(const FxSlotState& scene) noexcept
         applyOne(sparseMasterSlot(u), scene.slot[static_cast<std::size_t>(masterSlot(u))]);
 
     if (sidechainGraph_ != nullptr)
-        sidechainGraph_->compileSparse(sidechain_, fxMap_, focusedRack_);
+        sidechainDirty_ = true;
     setFxMode(::fx::fxModeFromValue(scene.fxMode));
     setQuirkProfile(scene.quirkMask);
     rebuildActiveMask();
@@ -1235,6 +1249,7 @@ const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& c
             }
         hasPendingChainRelease_ = anyRemaining;
     }
+    flushSidechainGraph();
     triggerFlash_ = ctx.triggerMask;
     if (startedThisBlock)
         onTransportStart();

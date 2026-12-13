@@ -83,20 +83,36 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
     hooks_ = &hooks;
     if (mixer_ != nullptr)
         mixer_->beginTracks(b);
-    const bool managedParallel =
-        fx_ != nullptr && forkJoin_ != nullptr && forkJoin_->hasWorker() && ! fx_->parallelProcessing();
-    if (managedParallel)
-        fx_->setParallelProcessing(true);
+    const bool hasWorker = forkJoin_ != nullptr && forkJoin_->hasWorker();
+    const bool multiAwake = std::popcount(static_cast<unsigned>(awakeMask_)) > 1;
     if (sidechain_ != nullptr && sidechain_->trackWaveCount() > 1)
     {
+        bool anyFork = false;
+        if (hasWorker && multiAwake && helper_ != 0u)
+        {
+            for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
+            {
+                const std::uint32_t wave = sidechain_->trackWave(w);
+                const std::uint32_t hMask = helper_ & wave;
+                const std::uint32_t aMask = wave & ~hMask;
+                if (hMask != 0u && aMask != 0u)
+                {
+                    anyFork = true;
+                    break;
+                }
+            }
+        }
+        const bool managedParallel = fx_ != nullptr && anyFork && ! fx_->parallelProcessing();
+        if (managedParallel)
+            fx_->setParallelProcessing(true);
         for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
         {
             const std::uint32_t wave = sidechain_->trackWave(w);
             if (wave == 0u)
                 continue;
-            const std::uint32_t hMask = forkJoin_ != nullptr ? (helper_ & wave) : 0u;
+            const std::uint32_t hMask = (hasWorker && multiAwake) ? (helper_ & wave) : 0u;
             const std::uint32_t aMask = wave & ~hMask;
-            if (forkJoin_ != nullptr && hMask != 0u && aMask != 0u)
+            if (hasWorker && hMask != 0u && aMask != 0u)
                 forkJoin_->run(&TrackSlots::job, this, aMask, hMask);
             else
             {
@@ -105,23 +121,33 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
                 job(this, wave);
             }
         }
+        if (managedParallel)
+        {
+            fx_->commitParallelSlotUpdates();
+            fx_->setParallelProcessing(false);
+        }
     }
     else
     {
-        const std::uint32_t helper = forkJoin_ != nullptr ? helper_ : 0u;
-        if (forkJoin_ != nullptr && helper != 0u)
-            forkJoin_->run(&TrackSlots::job, this, kAllTracks & ~helper, helper);
+        const std::uint32_t helper = (hasWorker && multiAwake) ? helper_ : 0u;
+        const std::uint32_t core = kAllTracks & ~helper;
+        const bool willFork = hasWorker && helper != 0u && core != 0u;
+        const bool managedParallel = fx_ != nullptr && willFork && ! fx_->parallelProcessing();
+        if (managedParallel)
+            fx_->setParallelProcessing(true);
+        if (willFork)
+            forkJoin_->run(&TrackSlots::job, this, core, helper);
         else
         {
             if (forkJoin_ != nullptr)
                 forkJoin_->recordSkippedWorker();
             job(this, kAllTracks);
         }
-    }
-    if (managedParallel)
-    {
-        fx_->commitParallelSlotUpdates();
-        fx_->setParallelProcessing(false);
+        if (managedParallel)
+        {
+            fx_->commitParallelSlotUpdates();
+            fx_->setParallelProcessing(false);
+        }
     }
     std::uint32_t active = 0;
     for (int t = 0; t < kTracks; ++t)
@@ -189,20 +215,36 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
     helper_ = helperMask & kAllTracks;
     active_.fill(false);
 
-    const bool managedParallel =
-        fx_ != nullptr && forkJoin_ != nullptr && forkJoin_->hasWorker() && ! fx_->parallelProcessing();
-    if (managedParallel)
-        fx_->setParallelProcessing(true);
+    const bool hasWorker = forkJoin_ != nullptr && forkJoin_->hasWorker();
+    const bool multiAwake = std::popcount(static_cast<unsigned>(awakeMask_)) > 1;
     if (sidechain_ != nullptr && sidechain_->trackWaveCount() > 1 && scene_ == focusedRack_)
     {
+        bool anyFork = false;
+        if (hasWorker && multiAwake && helper_ != 0u)
+        {
+            for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
+            {
+                const std::uint32_t wave = sidechain_->trackWave(w);
+                const std::uint32_t hMask = helper_ & wave;
+                const std::uint32_t aMask = wave & ~hMask;
+                if (hMask != 0u && aMask != 0u)
+                {
+                    anyFork = true;
+                    break;
+                }
+            }
+        }
+        const bool managedParallel = fx_ != nullptr && anyFork && ! fx_->parallelProcessing();
+        if (managedParallel)
+            fx_->setParallelProcessing(true);
         for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
         {
             const std::uint32_t wave = sidechain_->trackWave(w);
             if (wave == 0u)
                 continue;
-            const std::uint32_t hMask = forkJoin_ != nullptr ? (helper_ & wave) : 0u;
+            const std::uint32_t hMask = (hasWorker && multiAwake) ? (helper_ & wave) : 0u;
             const std::uint32_t aMask = wave & ~hMask;
-            if (forkJoin_ != nullptr && hMask != 0u && aMask != 0u)
+            if (hasWorker && hMask != 0u && aMask != 0u)
                 forkJoin_->run(&TrackSlots::singleRackJob, this, aMask, hMask);
             else
             {
@@ -211,23 +253,33 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
                 singleRackJob(this, wave);
             }
         }
+        if (managedParallel)
+        {
+            fx_->commitParallelSlotUpdates();
+            fx_->setParallelProcessing(false);
+        }
     }
     else
     {
-        const std::uint32_t helper = forkJoin_ != nullptr ? helper_ : 0u;
-        if (forkJoin_ != nullptr && helper != 0u)
-            forkJoin_->run(&TrackSlots::singleRackJob, this, kAllTracks & ~helper, helper);
+        const std::uint32_t helper = (hasWorker && multiAwake) ? helper_ : 0u;
+        const std::uint32_t core = kAllTracks & ~helper;
+        const bool willFork = hasWorker && helper != 0u && core != 0u;
+        const bool managedParallel = fx_ != nullptr && willFork && ! fx_->parallelProcessing();
+        if (managedParallel)
+            fx_->setParallelProcessing(true);
+        if (willFork)
+            forkJoin_->run(&TrackSlots::singleRackJob, this, core, helper);
         else
         {
             if (forkJoin_ != nullptr)
                 forkJoin_->recordSkippedWorker();
             singleRackJob(this, kAllTracks);
         }
-    }
-    if (managedParallel)
-    {
-        fx_->commitParallelSlotUpdates();
-        fx_->setParallelProcessing(false);
+        if (managedParallel)
+        {
+            fx_->commitParallelSlotUpdates();
+            fx_->setParallelProcessing(false);
+        }
     }
 
     std::uint32_t active = 0;
@@ -451,13 +503,14 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
 {
     MultiRackCtx ctx {this, &b, &awakeMasks, &keepAliveMasks, &ghostMasks};
     const std::uint32_t work = static_cast<std::uint32_t>(workRacksMask);
-    const std::uint32_t helper = forkJoin_ != nullptr ? (rackHelperMask & work) : 0u;
+    const bool hasWorker = forkJoin_ != nullptr && forkJoin_->hasWorker();
+    const std::uint32_t helper = hasWorker ? (rackHelperMask & work) : 0u;
     const std::uint32_t core = work & ~helper;
-    const bool managedParallel =
-        fx_ != nullptr && forkJoin_ != nullptr && forkJoin_->hasWorker() && ! fx_->parallelProcessing();
+    const bool willFork = hasWorker && helper != 0u && core != 0u;
+    const bool managedParallel = fx_ != nullptr && willFork && ! fx_->parallelProcessing();
     if (managedParallel)
         fx_->setParallelProcessing(true);
-    if (forkJoin_ != nullptr && helper != 0u && core != 0u)
+    if (willFork)
         forkJoin_->run(&TrackSlots::multiRackJob, &ctx, core, helper);
     else
     {

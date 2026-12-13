@@ -1115,14 +1115,11 @@ void Engine::stepTracks() noexcept
         if (audibilityChanged)
         {
             mixerSettleBlocks_ = 3;
-            if (sidechainGraph_->hasActiveEdges())
-            {
-                std::array<std::uint16_t, base::kRacks> mutedTracks {};
-                for (int r = 0; r < base::kRacks; ++r)
-                    mutedTracks[static_cast<std::size_t>(r)] =
-                        static_cast<std::uint16_t>(~lastAudibleTracksMask_[static_cast<std::size_t>(r)]);
-                sidechainGraph_->setMutedMask(static_cast<std::uint16_t>(~curAudibleRacks), mutedTracks);
-            }
+            std::array<std::uint16_t, base::kRacks> mutedTracks {};
+            for (int r = 0; r < base::kRacks; ++r)
+                mutedTracks[static_cast<std::size_t>(r)] =
+                    static_cast<std::uint16_t>(~lastAudibleTracksMask_[static_cast<std::size_t>(r)]);
+            sidechainGraph_->setMutedMask(static_cast<std::uint16_t>(~curAudibleRacks), mutedTracks);
         }
     }
     const bool mixerSettling = mixerSettleBlocks_ > 0;
@@ -1152,22 +1149,22 @@ void Engine::stepTracks() noexcept
     stretch_.beginBlock(govIn);
     const int focused = focusedRack();
     const bool fxActiveAny = fx_.anyActive();
-    const bool afsHookNeed = afs_.active() || afs_.dipping();
+    using model::input::kInReturnL, model::input::kInReturnR;
+    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
+    const bool afsHookNeed = afs_.needsHook();
     if (fxActiveAny || fxHooksDirty_)
     {
         fx_.fillHooks(hooks_);
         fxHooksDirty_ = fxActiveAny;
     }
-    using model::input::kInReturnL, model::input::kInReturnR;
-    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
     if (afsHookNeed)
     {
         afs_.wrapHooks(hooks_, focused);
         fxHooksDirty_ = true;
     }
     const std::uint16_t keepAliveRacks = afsHookNeed ? afs_.keepAliveRacksMask() : 0u;
-    if (afs_.targetKind() == model::AfsTargetKind::Rack && afs_.active() && afs_.targetRack() >= 0 &&
-        afs_.targetRack() < kRackBuses)
+    if (afs_.targetKind() == model::AfsTargetKind::Rack && (afs_.active() || afs_.crossfading()) &&
+        afs_.targetRack() >= 0 && afs_.targetRack() < kRackBuses)
     {
         const auto ri = static_cast<std::size_t>(afs_.targetRack());
         auto& ah = rackAfsHooks_[ri];
@@ -1175,7 +1172,7 @@ void Engine::stepTracks() noexcept
         hooks_.rackFx[ri] = &ah;
         fxHooksDirty_ = true;
     }
-    if (afs_.dipping())
+    if (afs_.dipActive())
     {
         for (std::uint16_t rm = keepAliveRacks; rm != 0;
              rm = static_cast<std::uint16_t>(rm & static_cast<std::uint16_t>(rm - 1u)))
@@ -1321,8 +1318,9 @@ void Engine::stepTracks() noexcept
             // pre-fader send, sidechain tap/ghost key, AFS route/keep-alive, active insert FX, or fading plugin.
             const bool scSub = sidechainGraph_->hasSubscribedTrackTap(r, t);
             const bool afsTrackRoute =
-                afs_.dipping() || (afs_.active() && afs_.targetKind() == model::AfsTargetKind::Track &&
-                                   afs_.targetRack() == r && afs_.targetTrack() == t);
+                afs_.dipActive() ||
+                ((afs_.active() || afs_.crossfading()) && afs_.targetKind() == model::AfsTargetKind::Track &&
+                 afs_.targetRack() == r && afs_.targetTrack() == t);
             const bool volZeroCulled = ! ghostBit && ! scSub && ! keepAliveBit && ! afsTrackRoute && ! fxActive &&
                                        ! fadingInst && mixer_.trackVolumeSettledZeroNoSend(r, t);
             if (volZeroCulled)
@@ -1406,9 +1404,6 @@ void Engine::stepTracks() noexcept
     b.activeTracks = 0;
     voicePool_.setDeferredReap(hasFj);
     const int activeRackCount = std::popcount(workRacksMask);
-    const bool parallelFx = hasFj && activeRackCount > 0;
-    if (parallelFx)
-        fx_.setParallelProcessing(true);
     if (activeRackCount == 0)
     {
         if (hasFj)
@@ -1433,11 +1428,6 @@ void Engine::stepTracks() noexcept
             slots_.processMultiRack(workRacksMask, b, awakeMasks, keepAliveMasks, ghostMasks, rackHelper);
         }
     }
-    if (parallelFx)
-    {
-        fx_.commitParallelSlotUpdates();
-        fx_.setParallelProcessing(false);
-    }
     if (hasFj)
     {
         voicePool_.reapFinished();
@@ -1445,10 +1435,16 @@ void Engine::stepTracks() noexcept
     }
 
     fx_.claimTailRacks(b);
-    fx_.setParallelProcessing(hasFj);
+    const bool parallelRackFx =
+        hasFj && slots_.forkJoin()->hasWorker() && std::popcount(static_cast<unsigned>(rackFxActiveMask)) >= 2;
+    if (parallelRackFx)
+        fx_.setParallelProcessing(true);
     mixer_.processRacks(b, hooks_, slots_.forkJoin());
-    fx_.commitParallelSlotUpdates();
-    fx_.setParallelProcessing(false);
+    if (parallelRackFx)
+    {
+        fx_.commitParallelSlotUpdates();
+        fx_.setParallelProcessing(false);
+    }
 
     const std::uint16_t postPoolRacks = voicePool_.activeScenesMask();
     b.activeTracksMask.fill(0);
@@ -1541,7 +1537,7 @@ void Engine::stepMaster() noexcept
     }
     transport_.renderClick(ctx_, b);
     mixer_.processMaster(b, hooks_);
-    const bool afsIdle = ! afs_.active() && ! afs_.dipping() && ! afs_.crossfading() && ! afs_.loop().pinging();
+    const bool afsIdle = ! afs_.needsHook() && ! afs_.loop().pinging();
     if (mixer_.hasActiveAudio() || ! afsIdle)
         afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
     sidechainGraph_->endBlock();

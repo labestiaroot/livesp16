@@ -411,25 +411,32 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 5, 1.0f));
         REQUIRE(bank.setTrackSidechain(0, 1, 0, srcTrackA));
     }
+    {
+        base::rt::ScopedRealtimeThread rt;
+        bank.flushSidechainGraph();
+    }
     const int physC = bank.insertSlotForRack(0, 1, 0);
     REQUIRE(physC >= 0);
     REQUIRE(graph.isSparseCompiled());
     REQUIRE(graph.hasActiveEdges());
     REQUIRE(graph.hasSubscribedTrackTap(0, 0));
 
-    // Track A is idle (never processed): setTrackType(..., -1) releases chain 0 immediately and recompiles SidechainGraph.
+    // Track A is idle (never processed): setTrackType(..., -1) releases chain 0 immediately; the dirty flag
+    // publishes at the next block boundary via flushSidechainGraph()/beginBlock().
     {
         base::rt::ScopedRealtimeThread rt;
         REQUIRE(bank.setTrackType(0, 0, 0, -1));
+        bank.flushSidechainGraph();
     }
     CHECK(bank.trackChainFor(0, 0) == -1);
     REQUIRE(graph.hasSubscribedTrackTap(0, 0));
 
-    // Reallocate freed physical chain 0 to unrelated Track B (rack 2, track 5).
+    // Reallocate freed physical chain 0 to unrelated Track B (rack 2, track 5); publish at the block boundary.
     {
         base::rt::ScopedRealtimeThread rt;
         REQUIRE(bank.setTrackType(2, 5, 0, gainIdx));
         CHECK(bank.trackChainFor(2, 5) == 0);
+        bank.flushSidechainGraph();
     }
 
     // Publish loud 0.9f on Track B (rack 2, track 5) and silence on Track A (0, 0): Track C must NOT hear Track B!
@@ -471,6 +478,7 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         REQUIRE(bank.setTrackSidechain(0, 3, 0, {model::BusKind::Track, 4, model::SidechainTap::PostFader, 0}));
         REQUIRE(bank.setTrackType(0, 2, 0, scIdx));
         REQUIRE(bank.setTrackSidechain(0, 2, 0, {model::BusKind::Track, 3, model::SidechainTap::PostFader, 0}));
+        bank.flushSidechainGraph();
     }
     const int chainA2 = bank.trackChainFor(0, 3);
     REQUIRE(chainA2 >= 0);
@@ -513,6 +521,7 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         base::rt::ScopedRealtimeThread rt;
         REQUIRE(bank.setTrackType(3, 6, 0, gainIdx));
         CHECK(bank.trackChainFor(3, 6) == chainA2);
+        bank.flushSidechainGraph();
 
         const int physB2 = bank.insertSlotForRack(3, 6, 0);
         const int physD = bank.insertSlotForRack(0, 2, 0);
@@ -541,7 +550,7 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
     }
 }
 
-TEST_CASE("fx.sidechain.bug08: releaseTrackChain recompiles SidechainGraph immediately with active outgoing sidechain",
+TEST_CASE("fx.sidechain.bug08: releaseTrackChain publishes SidechainGraph at the block boundary",
           "[engine][fx][sidechain][bug-08]")
 {
     FxSlotBank bank;
@@ -567,6 +576,7 @@ TEST_CASE("fx.sidechain.bug08: releaseTrackChain recompiles SidechainGraph immed
                   bank.setTrackKnob(rack, targetTrack, 0, scIdx, 2, 0.0f) &&
                   bank.setTrackKnob(rack, targetTrack, 0, scIdx, 5, 1.0f) &&
                   bank.setTrackSidechain(rack, targetTrack, 0, src);
+        bank.flushSidechainGraph();
     }
     REQUIRE(setupOk);
 
@@ -603,11 +613,12 @@ TEST_CASE("fx.sidechain.bug08: releaseTrackChain recompiles SidechainGraph immed
     REQUIRE(bank.physicalSlot(physConsumer).telemetry(0) > 0.2f);
 
     // Release the track chain directly WITHOUT calling setTrackSidechain(..., {}) first
-    // and WITHOUT calling allocateTrackChain() afterward: releaseTrackChain() must recompile SidechainGraph.
+    // and WITHOUT calling allocateTrackChain() afterward: the dirty flag publishes at the next block boundary.
     bool released = false;
     {
         base::rt::ScopedRealtimeThread rt;
         released = bank.releaseTrackChain(rack, targetTrack);
+        bank.flushSidechainGraph();
     }
     REQUIRE(released);
     CHECK(bank.trackChainFor(rack, targetTrack) == -1);
@@ -632,4 +643,184 @@ TEST_CASE("fx.sidechain.bug08: releaseTrackChain recompiles SidechainGraph immed
     CHECK(postKeyR == nullptr);
     CHECK_FALSE(bank.sidechains()[static_cast<std::size_t>(physConsumer)].isActive());
     CHECK(postTargetBuf[base::kBlockFrames - 1] == 0.01f);
+}
+
+TEST_CASE("fx.sidechain.dirty_coalescing: N mutations coalesce into exactly one compilation at beginBlock",
+          "[engine][fx][sidechain][coalescing]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
+    REQUIRE(scIdx >= 0);
+
+    const model::SidechainSource srcA {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcB {model::BusKind::Track, 2, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcC {model::BusKind::Track, 3, model::SidechainTap::PostFader, 0};
+
+    // Baseline: one edge, published once.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(0, 1, 0, scIdx));
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, srcA));
+        CHECK(bank.sidechainDirty());
+        CHECK(graph.compileCount() == 0u);
+        bank.flushSidechainGraph();
+    }
+    REQUIRE(graph.isSparseCompiled());
+    REQUIRE(graph.hasActiveEdges());
+    REQUIRE(graph.hasSubscribedTrackTap(0, 0));
+    const std::uint64_t baseCount = graph.compileCount();
+    CHECK(baseCount == 1u);
+    CHECK_FALSE(bank.sidechainDirty());
+
+    // N consecutive mutations without an intermediate publish must not recompile.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, srcB));
+        CHECK(bank.sidechainDirty());
+        CHECK(graph.compileCount() == baseCount);
+        const int chain = bank.allocateTrackChain(1, 2);
+        REQUIRE(chain >= 0);
+        CHECK(bank.sidechainDirty());
+        CHECK(graph.compileCount() == baseCount);
+        FxSlotState scene {};
+        scene.slot[static_cast<std::size_t>(insertSlot(1, 0))].sidechain = srcC;
+        bank.applyScene(scene);
+        CHECK(bank.sidechainDirty());
+        CHECK(graph.compileCount() == baseCount);
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, srcB));
+        CHECK(bank.sidechainDirty());
+        CHECK(graph.compileCount() == baseCount);
+        REQUIRE(bank.setTrackSidechain(0, 2, 0, srcA));
+        CHECK(bank.sidechainDirty());
+        CHECK(graph.compileCount() == baseCount);
+    }
+    // Readers still see the pre-mutation compilation.
+    CHECK(graph.hasSubscribedTrackTap(0, 0));
+    CHECK_FALSE(graph.hasSubscribedTrackTap(0, 2));
+    CHECK(graph.compileCount() == baseCount);
+    CHECK(bank.sidechainDirty());
+
+    // A single beginBlock() publishes all N mutations as exactly one compilation.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        bank.beginBlock(banktest::context(), false);
+    }
+    CHECK_FALSE(bank.sidechainDirty());
+    CHECK(graph.compileCount() == baseCount + 1u);
+    CHECK(graph.hasSubscribedTrackTap(0, 2));
+
+    // Redundant flush/beginBlock without mutations must not recompile.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        bank.flushSidechainGraph();
+        CHECK(graph.compileCount() == baseCount + 1u);
+        bank.beginBlock(banktest::context(), false);
+        CHECK(graph.compileCount() == baseCount + 1u);
+    }
+}
+
+TEST_CASE("fx.sidechain.double_buffer: readers stay consistent until beginBlock publishes the new compilation",
+          "[engine][fx][sidechain][double-buffer]")
+{
+    FxSlotBank bank;
+    banktest::build(bank);
+    SidechainGraph graph;
+    graph.clear();
+    bank.setSidechainGraph(&graph);
+
+    const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
+    REQUIRE(scIdx >= 0);
+
+    const model::SidechainSource srcOld {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcNew {model::BusKind::Track, 2, model::SidechainTap::PostFader, 0};
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackType(0, 1, 0, scIdx));
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, srcOld));
+        bank.flushSidechainGraph();
+    }
+    const int physC = bank.insertSlotForRack(0, 1, 0);
+    REQUIRE(physC >= 0);
+    REQUIRE(graph.isSparseCompiled());
+    const std::uint64_t baseCount = graph.compileCount();
+    const int wavesBefore = graph.trackWaveCount();
+    const std::uint16_t wave0Before = graph.trackWave(0);
+    REQUIRE(graph.hasSubscribedTrackTap(0, 0));
+    REQUIRE_FALSE(graph.hasSubscribedTrackTap(0, 2));
+    REQUIRE_FALSE(graph.usesPrevBlockSparse(physC));
+
+    // Old routing resolves the old key.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> tapOld {}, tapNew {};
+        tapOld.fill(0.5f);
+        tapNew.fill(0.9f);
+        graph.beginBlock();
+        graph.publishTrackTap(0, 0, model::SidechainTap::PostFader, tapOld.data(), tapOld.data());
+        graph.publishTrackTap(0, 2, model::SidechainTap::PostFader, tapNew.data(), tapNew.data());
+        const float* keyL = nullptr;
+        const float* keyR = nullptr;
+        graph.resolveKeySparse(physC, keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        CHECK(keyL[0] == 0.5f);
+        graph.endBlock();
+    }
+
+    // Mutate without publishing: readers must remain on the old compilation.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        REQUIRE(bank.setTrackSidechain(0, 1, 0, srcNew));
+        CHECK(bank.sidechainDirty());
+    }
+    CHECK(graph.compileCount() == baseCount);
+    CHECK(graph.hasSubscribedTrackTap(0, 0));
+    CHECK_FALSE(graph.hasSubscribedTrackTap(0, 2));
+    CHECK(graph.trackWaveCount() == wavesBefore);
+    CHECK(graph.trackWave(0) == wave0Before);
+    CHECK_FALSE(graph.usesPrevBlockSparse(physC));
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> tapOld {}, tapNew {};
+        tapOld.fill(0.5f);
+        tapNew.fill(0.9f);
+        graph.beginBlock();
+        graph.publishTrackTap(0, 0, model::SidechainTap::PostFader, tapOld.data(), tapOld.data());
+        graph.publishTrackTap(0, 2, model::SidechainTap::PostFader, tapNew.data(), tapNew.data());
+        const float* keyL = nullptr;
+        const float* keyR = nullptr;
+        graph.resolveKeySparse(physC, keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        CHECK(keyL[0] == 0.5f);
+        graph.endBlock();
+    }
+
+    // Publish at the block boundary: readers flip cleanly to the new compilation.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        bank.beginBlock(banktest::context(), false);
+    }
+    CHECK(graph.compileCount() == baseCount + 1u);
+    CHECK_FALSE(bank.sidechainDirty());
+    CHECK(graph.hasSubscribedTrackTap(0, 2));
+    {
+        base::rt::ScopedRealtimeThread rt;
+        alignas(16) std::array<float, base::kBlockFrames> tapOld {}, tapNew {};
+        tapOld.fill(0.5f);
+        tapNew.fill(0.9f);
+        graph.beginBlock();
+        graph.publishTrackTap(0, 0, model::SidechainTap::PostFader, tapOld.data(), tapOld.data());
+        graph.publishTrackTap(0, 2, model::SidechainTap::PostFader, tapNew.data(), tapNew.data());
+        const float* keyL = nullptr;
+        const float* keyR = nullptr;
+        graph.resolveKeySparse(physC, keyL, keyR);
+        REQUIRE(keyL != nullptr);
+        CHECK(keyL[0] == 0.9f);
+        graph.endBlock();
+    }
 }
