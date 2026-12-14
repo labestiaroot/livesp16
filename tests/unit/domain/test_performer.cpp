@@ -227,9 +227,13 @@ TEST_CASE("step entry sets and clears a trigger; PATTERN + pad clears a track's 
     CHECK(r.perf.setPatternLength(0, 0, 32));
     CHECK(r.perf.patternLength(0, 0) == 32);
     CHECK(r.perf.stepTrig(0, 0, 3, 16 + 5) == 2); // the new bar repeats the first
+    CHECK(r.perf.setPatternLength(0, 0, 0));
+    CHECK(r.perf.patternLength(0, 0) == 1); // P2-2: internal clamp is 1..64 (files hold 1-64)
+    CHECK_FALSE(r.perf.setPatternLength(0, 0, 1)); // already 1: no edit
     CHECK(r.perf.setPatternLength(0, 0, 2));
-    CHECK(r.perf.patternLength(0, 0) == 4); // the panel's minimum (manual A p.83: 4 steps)
-    CHECK_FALSE(r.perf.setPatternLength(0, 0, 4)); // already 4: no edit
+    CHECK(r.perf.patternLength(0, 0) == 2); // 2 accepted, no longer clamped to 4
+    CHECK(r.perf.setPatternLength(0, 0, 99));
+    CHECK(r.perf.patternLength(0, 0) == 64); // clamped to 64
     CHECK(r.perf.setPatternLength(0, 0, 6));
     CHECK(r.perf.patternLength(0, 0) == 6);
 }
