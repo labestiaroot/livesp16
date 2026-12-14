@@ -376,7 +376,9 @@ TEST_CASE("apply stages every lamp control on the panel and commits once")
     CHECK(panel.commits == 1);
     REQUIRE(panel.lamps.count(Control::Play) == 1);
     CHECK(panel.lamps[Control::Play].first == hal::Rgb {0x28, 0xF0, 0x3C});
-    CHECK(panel.lamps[Control::Play].second == 255);
+    // P1-3C (PR-E1E-5): LampRules::apply() defensively clamps RGB levels to kHardwareRgbMax (0x4A) for subucom TX[1..96].
+    CHECK(panel.lamps[Control::Play].second == kHardwareRgbMax);
+    CHECK(panel.lamps[Control::Play].second == 0x4A);
     CHECK(panel.lamps.count(Control::Knob1) == 0); // no lamp
     CHECK(panel.lamps.count(Control::BarPosition2) == 1);
 }
