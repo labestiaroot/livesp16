@@ -300,3 +300,57 @@ TEST_CASE("SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identic
     rig.frame();
     CHECK(rig.hasText("-6.0"));
 }
+
+TEST_CASE("PR-B: MixerScreen Selector turn focuses rack + dirty() with silent meters + SelectorPush drills to Track layer",
+          "[gui][pr-b][mixer-focused]")
+{
+    MixerRig rig;
+    REQUIRE(rig.shell->state().mixerLayer == 0);
+    REQUIRE(rig.shell->state().focusedScene == -1);
+    REQUIRE(rig.shell->state().activeScene() == 0);
+    rig.frame();
+    // Silent meters: no live feed supplied, so the body is clean after a settled frame.
+    CHECK_FALSE(rig.shell->body()->dirty(rig.now));
+
+    // Selector turn +1 in Racks layer focuses the next rack through the sole-owner command.
+    hal::ControlEvent turn;
+    turn.kind = Kind::Turn;
+    turn.control = hal::Control::Selector;
+    turn.value = 1;
+    rig.cmds.clear();
+    rig.shell->dispatch(turn, rig.now);
+    CHECK(rig.shell->state().focusedScene == 1);
+    CHECK(rig.shell->state().previewRack == -1);
+    CHECK(rig.shell->state().activeScene() == 1);
+    bool sawFocus1 = false;
+    for (const auto& c : rig.cmds)
+        if (c.id == "scene.focus" && c.a == 1)
+            sawFocus1 = true;
+    CHECK(sawFocus1);
+    // Focus change must redraw immediately even though all meters are silent (< -120 dB).
+    CHECK(rig.shell->body()->dirty(rig.now));
+
+    rig.frame();
+    CHECK_FALSE(rig.shell->body()->dirty(rig.now));
+    REQUIRE(rig.shell->state().mixerLayer == 0);
+
+    // SelectorPush in Racks layer drills down to Track Mixer layer 1 on the same rack.
+    hal::ControlEvent push;
+    push.kind = Kind::Press;
+    push.control = hal::Control::SelectorPush;
+    push.value = 1;
+    rig.cmds.clear();
+    rig.shell->dispatch(push, rig.now);
+    CHECK(rig.shell->state().mixerLayer == 1);
+    CHECK(rig.shell->state().focusedScene == 1);
+    CHECK(rig.shell->state().previewRack == -1);
+    bool sawFocusAgain = false;
+    for (const auto& c : rig.cmds)
+        if (c.id == "scene.focus" && c.a == 1)
+            sawFocusAgain = true;
+    CHECK(sawFocusAgain);
+    CHECK(rig.shell->body()->dirty(rig.now));
+    rig.frame();
+    CHECK(rig.shell->state().mixerLayer == 1);
+    CHECK_FALSE(rig.shell->body()->dirty(rig.now));
+}

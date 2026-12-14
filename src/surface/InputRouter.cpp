@@ -293,7 +293,13 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
                 const int pad = hal::indexOf(c) - 1;
                 pads_.silentSelect(pad);
                 if (shell_.inSceneView() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
-                    shell_.openTrackView(editScene(shell_, perf_.currentScene()), pad);
+                {
+                    // PR-B: Global View opens explicit Rack = pad; Focused keeps 1:1 on editScene tracks.
+                    if (shell_.focusedScene() < 0)
+                        shell_.openTrackView(pad, pad);
+                    else
+                        shell_.openTrackView(editScene(shell_, perf_.currentScene()), pad);
+                }
             }
             else if (release)
                 perf_.padRelease(hal::indexOf(c) - 1);
@@ -313,6 +319,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             return;
         }
         if (press || release)
+            // PR-B: PadModes::pad routes Global Play/Track + Slice/Scale to explicit Rack = pad via
+            // Performer::padPressForRack, Focused >= 0 stays 1:1 on editScene tracks.
             pads_.pad(hal::indexOf(c) - 1, e.value, press, nowMs);
         else if (e.kind == Kind::Pressure && ! steps_.patternHeld())
             perf_.padPressure(hal::indexOf(c) - 1, e.value);

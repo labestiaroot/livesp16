@@ -151,3 +151,87 @@ TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, 
     const auto idleTexts = texts();
     CHECK(std::find(idleTexts.begin(), idleTexts.end(), "COPY") == idleTexts.end());
 }
+
+TEST_CASE("PR-B: HomeScreen Global Selector previews rack without queue + RACKS header emits scene.focus -1",
+          "[gui][pr-b][home-preview]")
+{
+    gui::ScreenRegistry screens;
+    gui::BodyRegistry bodies;
+    gui::PopupRegistry popups;
+    HomeParamSource values;
+    gui::screens::registerAll(screens, bodies);
+    gui::screens::registerPopups(popups);
+
+    std::vector<gui::UiCommand> cmds;
+    gui::ShellConfig cfg;
+    cfg.screens = &screens;
+    cfg.bodies = &bodies;
+    cfg.popups = &popups;
+    cfg.values = &values;
+    cfg.commands = [&](const gui::UiCommand& c) {
+        cmds.push_back(c);
+        return true;
+    };
+    gui::Shell shell(std::move(cfg));
+
+    gui::DrawList dl;
+    double now = 5000.0;
+    auto frame = [&] {
+        now += 500.0;
+        dl.clear();
+        shell.frame(dl, now);
+    };
+
+    // Global View: playing scene 1, no focus, no preview.
+    shell.state().focusedScene = -1;
+    shell.state().previewRack = -1;
+    shell.state().scene = 1;
+    frame();
+    REQUIRE(shell.state().activeScene() == 0);
+
+    // Selector turn in Global is a UI-only preview: previewRack follows, focusedScene stays -1,
+    // playing scene is untouched, and zero scene commands are emitted so a queued launch is preserved.
+    cmds.clear();
+    hal::ControlEvent turn;
+    turn.kind = Kind::Turn;
+    turn.control = hal::Control::Selector;
+    turn.value = 2;
+    shell.dispatch(turn, now);
+    CHECK(shell.state().previewRack == 2);
+    CHECK(shell.state().focusedScene == -1);
+    CHECK(shell.state().scene == 1);
+    CHECK(shell.state().activeScene() == 0);
+    CHECK(cmds.empty());
+    frame();
+    CHECK(shell.state().previewRack == 2);
+
+    // Wraparound stays in 0..15 without touching focus.
+    turn.value = -3;
+    shell.dispatch(turn, now);
+    CHECK(shell.state().previewRack == 15);
+    CHECK(shell.state().focusedScene == -1);
+    CHECK(cmds.empty());
+
+    // RACKS header tap from a focused rack returns to Global through the sole-owner command.
+    shell.state().focusedScene = 5;
+    shell.state().previewRack = -1;
+    frame();
+    cmds.clear();
+    hal::ControlEvent touch;
+    touch.kind = Kind::Touch;
+    touch.control = hal::Control::Screen;
+    touch.x = static_cast<std::int16_t>(std::lround(288.0f / gui::touch::kToCanvas));
+    touch.y = static_cast<std::int16_t>(std::lround(146.0f / gui::touch::kToCanvas));
+    touch.value = gui::touch::kDown;
+    shell.dispatch(touch, now);
+    touch.value = gui::touch::kUp;
+    shell.dispatch(touch, now);
+    frame();
+    CHECK(shell.state().focusedScene == -1);
+    CHECK(shell.state().previewRack == 5);
+    bool sawFocusNeg1 = false;
+    for (const auto& c : cmds)
+        if (c.id == "scene.focus" && c.a == -1)
+            sawFocusNeg1 = true;
+    CHECK(sawFocusNeg1);
+}

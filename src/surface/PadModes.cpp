@@ -270,7 +270,13 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     case PadMode::Play:
     case PadMode::Track:
         select(pad); // pad n plays and selects track n
-        if (perf_.padPress(pad, velocity) > 0)
+        if (shell_.focusedScene() < 0)
+        {
+            // Global View (PR-B): explicit Rack = pad, never the focused rack.
+            if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
+                hit(pad, pad, nowMs);
+        }
+        else if (perf_.padPress(pad, velocity) > 0)
             hit(pad, pad, nowMs);
         break;
     case PadMode::Mute:
@@ -280,17 +286,40 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
             perf_.toggleMute(editScene(shell_, perf_.currentScene()), pad);
         break;
     case PadMode::Slice:
-        if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad); sl >= 0)
+        if (shell_.focusedScene() < 0)
         {
-            selectedSlice_ = sl;
-            heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
-            activeSlicePad_ = pad;
+            // Global View: slice index from the edit/current scene so AREA offsets match.
+            if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad);
+                sl >= 0)
+            {
+                selectedSlice_ = sl;
+                heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
+                activeSlicePad_ = pad;
+            }
+            if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
+                hit(shell_.selectedTrack(), pad, nowMs);
         }
-        if (perf_.padPress(pad, velocity) > 0)
-            hit(shell_.selectedTrack(), pad, nowMs);
+        else
+        {
+            if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad);
+                sl >= 0)
+            {
+                selectedSlice_ = sl;
+                heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
+                activeSlicePad_ = pad;
+            }
+            if (perf_.padPress(pad, velocity) > 0)
+                hit(shell_.selectedTrack(), pad, nowMs);
+        }
         break;
     case PadMode::Scale:
-        if (perf_.padPress(pad, velocity) > 0)
+        if (shell_.focusedScene() < 0)
+        {
+            // Global View (PR-B): explicit Rack = pad.
+            if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
+                hit(shell_.selectedTrack(), pad, nowMs);
+        }
+        else if (perf_.padPress(pad, velocity) > 0)
             hit(shell_.selectedTrack(), pad, nowMs);
         break;
     }
@@ -331,7 +360,10 @@ void PadModes::pause(int pad, int velocity, double nowMs)
 {
     (void) nowMs;
     sync();
-    perf_.padPress(pad, velocity); // with SHIFT held the engine pauses that track (A p.89); the release pairs it
+    if (shell_.focusedScene() < 0)
+        perf_.padPressForRack(pad, pad, static_cast<float>(velocity)); // Global: choke explicit Rack = pad
+    else
+        perf_.padPress(pad, velocity); // with SHIFT held the engine pauses that track (A p.89); the release pairs it
 }
 
 void PadModes::audition(int pad, int velocity, double nowMs)
@@ -339,7 +371,12 @@ void PadModes::audition(int pad, int velocity, double nowMs)
     if (pad < 0 || pad >= base::kPads)
         return;
     select(pad);
-    if (perf_.padPress(pad, velocity) > 0)
+    if (shell_.focusedScene() < 0)
+    {
+        if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
+            hit(pad, pad, nowMs);
+    }
+    else if (perf_.padPress(pad, velocity) > 0)
         hit(pad, pad, nowMs);
 }
 } // namespace surface

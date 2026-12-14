@@ -134,6 +134,8 @@ struct UiState
     std::uint16_t activeRacksMask = 0;
     std::uint16_t playingRacksMask = 0;
     int focusedScene = -1;       // -1 = State 0 Global in SceneView; 0..15 = State 1 focused Scene 1..16
+    int previewRack = -1;        // UI-only Global Selector cursor (0..15), zero audio commands; UiSync shows its
+                                 // tracks when focusedScene < 0 so turning the knob refreshes TRACKS immediately.
     int patternScope = 0;        // 0 = Global, 1 = Scene, 2 = Track
     int activeDeviceCount = 0;
     int mixerLayer = 0;          // 0 = Layer 1 Racks 1..16 + Send/Master, 1 = Layer 2 Tracks 1..16
@@ -175,6 +177,12 @@ struct UiState
     const TrackSummary& selected() const noexcept { return tracks[static_cast<std::size_t>((selectedTrack - 1) & (base::kTracks - 1))]; }
     // The 0-based scene index the UI is currently inspecting (focused SceneView slot, or the playing scene).
     // Aligned with UiSync's viewScene: an out-of-range focusedScene falls back to the playing scene.
+    // PR-B contract: FrameArea (scene.focus / scene.selectGlobal) is the sole owner of focusedScene.
+    // -1 = State 0 Global View (RACKS focus): pads address explicit Rack = pad, lamps paintScenePads(-1).
+    // >= 0 = State 1 focused Rack N: pads address editScene tracks 1:1, lamps paint focused tracks/slices.
+    // Screens and SurfaceHost must route through the scene.focus command so the engine's FocusedRack push
+    // and the queued-launch guard (only queue when stopped) stay in one place; screens may additionally
+    // mirror the same value optimistically for an immediate TRACKS refresh (idempotent with the owner).
     int activeScene() const noexcept
     {
         return (focusedScene >= 0 && focusedScene < base::kScenes ? focusedScene : (scene - 1)) &

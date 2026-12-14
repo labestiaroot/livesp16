@@ -48,6 +48,7 @@ void NoteRouter::prepare()
             updateTypeMasks(r, t, settings_[r][t].type);
     audibleRacks_ = 0xFFFFu;
     focusedRack_ = scene_;
+    focusedRackDiverged_ = false;
     numEvents_ = numApplied_ = 0;
 }
 
@@ -369,7 +370,9 @@ void NoteRouter::setScene(int scene) noexcept
     for (int t = 0; t < kTracks; ++t)
         releaseLatch(scene_, t, 0); // a latch belongs to the scene it was played in
     scene_ = scene & kRackMask;
-    focusedRack_ = scene_;
+    // Scene switch follows live-note routing unless focusedRack was explicitly diverged.
+    if (! focusedRackDiverged_)
+        focusedRack_ = scene_;
     if (sinks_ == nullptr)
         return;
     for (int t = 0; t < kTracks; ++t)
@@ -381,8 +384,9 @@ void NoteRouter::setScene(int scene) noexcept
 
 void NoteRouter::setFocusedRack(int rack) noexcept
 {
+    // Independent from scene_; marks explicit divergence so setScene preserves it.
     focusedRack_ = rack & kRackMask;
-    scene_ = focusedRack_;
+    focusedRackDiverged_ = (focusedRack_ != scene_);
 }
 
 void NoteRouter::trackSilent(int rack, int track) noexcept

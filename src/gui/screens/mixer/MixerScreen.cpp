@@ -301,6 +301,12 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         syncStripBinding();
+        if (host_ != nullptr)
+        {
+            drawnActiveRack_ = host_->state().activeScene();
+            drawnSelectedTrack_ = host_->state().selectedTrack;
+            drawnMixerLayer_ = host_->state().mixerLayer;
+        }
         FolderTabs::draw(dl, ctx, tabsModel());
         drawHeaderControls(dl, ctx);
 
@@ -344,6 +350,13 @@ public:
     {
         if (host_ == nullptr)
             return false;
+        // Selector-knob focus/selection must redraw immediately even when meters are silent,
+        // otherwise turning across racks/scenes leaves stale tracks on screen.
+        const int activeRack = host_->state().activeScene();
+        const int selTrack = host_->state().selectedTrack;
+        const int layer = host_->state().mixerLayer;
+        if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_)
+            return true;
         const auto& f = host_->feeds();
         if (f.master().db[0] > -120.0f || f.master().db[1] > -120.0f || f.send().db[0] > -120.0f ||
             f.send().db[1] > -120.0f || f.sendB().db[0] > -120.0f || f.sendB().db[1] > -120.0f)
@@ -391,6 +404,9 @@ public:
             {
                 const int cur = host_->state().activeScene();
                 const int next = std::clamp(cur + e.value, 0, base::kRackBuses - 1);
+                // Optimistic focus for immediate TRACKS refresh; FrameArea sets the same value
+                // idempotently and pushes FocusedRack, queuing only when stopped.
+                host_->state().previewRack = -1;
                 host_->state().focusedScene = next;
                 host_->command({"scene.focus", next});
                 syncStripBinding();
@@ -401,7 +417,17 @@ public:
             return true;
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
+        {
+            if (isRackLayer())
+            {
+                const int rack = host_->state().activeScene();
+                host_->state().previewRack = -1;
+                host_->state().focusedScene = rack;
+                host_->command({"scene.focus", rack});
+                setLayer(1);
+            }
             return true;
+        }
         if (touch::isTouch(e))
             return touchAt(e);
         return false;
@@ -580,6 +606,7 @@ private:
             if (isRackLayer())
             {
                 const int r0 = ch - 1;
+                host_->state().previewRack = -1;
                 host_->state().focusedScene = r0;
                 host_->command({"scene.focus", r0});
                 syncStripBinding();
@@ -638,6 +665,9 @@ private:
     mutable bool boundValid_ = false;
     mutable bool boundRackLayer_ = true;
     mutable int boundRack_ = -1;
+    mutable int drawnActiveRack_ = -999;
+    mutable int drawnSelectedTrack_ = -1;
+    mutable int drawnMixerLayer_ = -1;
     mutable int stripFlip_ = 0;
     mutable std::array<FixedText<24>, 2> rackTab_ {};
     mutable std::array<StripSpec, 2> rackStripSpecs_ {};

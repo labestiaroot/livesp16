@@ -34,6 +34,7 @@ private:
     int sourceTrack_ = 0;
     mutable int globalSceneCursor_ = -1;
     mutable int drawnGlobalSceneCursor_ = -1;
+    mutable int drawnPreviewRack_ = -1;
     mutable int drawnFocusedScene_ = -2;
     mutable int drawnShownBar_ = -1;
     mutable bool drawnShift_ = false;

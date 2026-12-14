@@ -229,6 +229,7 @@ private:
     voice::SlicePadLocks* slicePads_ = nullptr;
     int scene_ = 0;
     int focusedRack_ = 0;
+    bool focusedRackDiverged_ = false;
     std::int32_t nextId_ = 0;
     TrackSettings settings_[kRacks][kTracks];
     std::array<std::array<std::uint16_t, kChokeGroups>, kRacks> groups_ {}; // bit t = track t is in group g+1

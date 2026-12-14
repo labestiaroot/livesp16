@@ -86,6 +86,9 @@ public:
     // The velocity posted (0 = nothing: no hit, or the queue was full). With direct pads the velocity the fast path
     // posted, nothing is posted here.
     int padPress(int pad, int rawVelocity) noexcept;
+    // Global View (focusedScene < 0): play pad `pad` on explicit Rack `rack` (rack = pad) without touching
+    // focusedRack_. Focused View (focused >= 0) keeps 1:1 on editScene tracks via padPress(). RT-safe, no alloc.
+    int padPressForRack(int rack, int pad, float velocity) noexcept;
     void padRelease(int pad) noexcept;
     void padPressure(int pad, int pressure) noexcept;
     void setPadMode(PadMode m) noexcept;
