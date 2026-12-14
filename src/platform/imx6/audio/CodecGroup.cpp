@@ -198,20 +198,30 @@ base::Result<std::unique_ptr<CodecGroup::Pcm>> openPcm(const std::string& name, 
         return R::failure("The internal audio device refuses the format", alsaError(name, "hw_params", e));
     snd_pcm_sw_params_t* sw = nullptr;
     snd_pcm_sw_params_alloca(&sw);
-    snd_pcm_sw_params_current(p->pcm, sw);
-    const unsigned prefillPeriods = stream == SND_PCM_STREAM_PLAYBACK ? std::max(1u, periods - 1u) : 1u;
-    snd_pcm_sw_params_set_start_threshold(p->pcm, sw,
-                                          stream == SND_PCM_STREAM_PLAYBACK ? period * prefillPeriods : 1);
-    snd_pcm_sw_params_set_avail_min(p->pcm, sw, period);
-    if (stream == SND_PCM_STREAM_PLAYBACK)
+    int s = snd_pcm_sw_params_current(p->pcm, sw);
+    if (s >= 0 && stream == SND_PCM_STREAM_PLAYBACK)
     {
-        // Match stock EP085_Main_R (0x0058eea0) silence handling on playback streams.
+        // Explicit start_threshold = boundary (matching DriftOS): streams stay PREPARED during prefill
+        // and are started deterministically via snd_pcm_start() from the RT audio thread.
+        // Do NOT set silence_threshold=0 / silence_size=boundary (destructive on Linux 3.0.101 ALSA).
+        snd_pcm_uframes_t actualBuffer = buffer;
+        (void) snd_pcm_hw_params_get_buffer_size(hw, &actualBuffer);
         snd_pcm_uframes_t boundary = 0;
-        snd_pcm_sw_params_get_boundary(sw, &boundary);
-        snd_pcm_sw_params_set_silence_threshold(p->pcm, sw, 0);
-        snd_pcm_sw_params_set_silence_size(p->pcm, sw, boundary);
+        s = snd_pcm_sw_params_get_boundary(sw, &boundary);
+        if (s >= 0)
+            s = snd_pcm_sw_params_set_start_threshold(p->pcm, sw, boundary);
+        if (s >= 0)
+            s = snd_pcm_sw_params_set_stop_threshold(p->pcm, sw, actualBuffer);
     }
-    if (int s = snd_pcm_sw_params(p->pcm, sw); s < 0)
+    else if (s >= 0)
+    {
+        s = snd_pcm_sw_params_set_start_threshold(p->pcm, sw, 1);
+    }
+    if (s >= 0)
+        s = snd_pcm_sw_params_set_avail_min(p->pcm, sw, period);
+    if (s >= 0)
+        s = snd_pcm_sw_params(p->pcm, sw);
+    if (s < 0)
         return R::failure("The internal audio device refuses the start settings", alsaError(name, "sw_params", s));
     return p;
 }
@@ -247,8 +257,11 @@ base::Result<std::unique_ptr<CodecGroup>> CodecGroup::open(hal::AudioDeviceInfo 
     std::unique_ptr<CodecGroup> d(new CodecGroup(std::move(info), options, map));
     const auto period = static_cast<snd_pcm_uframes_t>(std::clamp(request.periodFrames, 32, 2048));
     const auto periods = static_cast<unsigned>(std::clamp(request.periods, 2, 8));
+    // MAIN (16ch S16_LE TDM on imx-ssi.0 / Linux 3.0.101) always opens with RW_INTERLEAVED (matching DriftOS
+    // and sp16-app): MMAP_INTERLEAVED on hw:ak4458audio,0 goes silent on physical SP-16 hardware, whereas RW
+    // transfers 4 KiB/period (<0.07% CPU) with zero silence risk. PHONES/SEND/CAPTURE on ak4452 keep options.mmap.
     auto main = openPcm(options.mainPcm, SND_PCM_STREAM_PLAYBACK, SND_PCM_FORMAT_S16_LE, boards::kMainPcmChannels,
-                        44100, period, periods, true, options.mmap);
+                        44100, period, periods, true, false);
     if (! main)
         return main.error();
     d->main_ = std::move(main.value());
@@ -350,18 +363,6 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     allOutputsSilent_ = false;
     mainDither_ = {};
     lastCap_.fill(0.0f);
-    snd_pcm_prepare(main_->pcm);
-    if (phones_)
-        snd_pcm_prepare(phones_->pcm);
-    if (send_)
-        snd_pcm_prepare(send_->pcm);
-    prefill();
-    for (auto* c : {lineIn_.get(), return_.get()})
-        if (c != nullptr)
-        {
-            snd_pcm_prepare(c->pcm);
-            snd_pcm_start(c->pcm);
-        }
     auto pinArena = [](void* ptr, std::size_t bytes) noexcept {
         if (ptr == nullptr || bytes == 0)
             return;
@@ -414,12 +415,28 @@ void CodecGroup::stop()
 void CodecGroup::prefillStream(Pcm& p, const void* rwSilence) noexcept
 {
     const auto period = static_cast<std::size_t>(format_.periodFrames);
+    const std::size_t frameBytes = static_cast<std::size_t>(p.channels) * (p.sampleBits / 8u);
     if (! p.mmap)
     {
-        (void) snd_pcm_writei(p.pcm, rwSilence, static_cast<snd_pcm_uframes_t>(period));
+        if (rwSilence == nullptr || frameBytes == 0u)
+            return;
+        const auto* base = static_cast<const std::uint8_t*>(rwSilence);
+        std::size_t done = 0;
+        while (done < period)
+        {
+            const auto n = snd_pcm_writei(p.pcm, base + done * frameBytes,
+                                          static_cast<snd_pcm_uframes_t>(period - done));
+            if (n > 0)
+            {
+                done += static_cast<std::size_t>(n);
+                continue;
+            }
+            if (n == -EINTR)
+                continue;
+            break;
+        }
         return;
     }
-    const std::size_t frameBytes = static_cast<std::size_t>(p.channels) * (p.sampleBits / 8u);
     bool nonContiguous = false;
     const auto res = io::runDirectDmaChunks(
         period,
@@ -453,7 +470,7 @@ void CodecGroup::prefillStream(Pcm& p, const void* rwSilence) noexcept
 void CodecGroup::prefill() noexcept
 {
     // Prefill periods - 1 silence periods (2 periods = 11.6 ms at periods == 3) ahead of the first computed one,
-    // matching start_threshold both at initial start and after -EPIPE recovery.
+    // then explicitly start all playback streams (start_threshold = boundary prevents auto-start during prefill).
     std::fill(tdm_.begin(), tdm_.end(), std::int16_t {0});
     std::fill(phonesBytes_.begin(), phonesBytes_.end(), 0);
     std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
@@ -466,11 +483,11 @@ void CodecGroup::prefill() noexcept
         if (send_)
             prefillStream(*send_, sendBytes_.data());
     }
-    if (main_ && main_->mmap)
+    if (main_)
         ensurePlaybackStarted(main_->pcm);
-    if (phones_ && phones_->mmap)
+    if (phones_)
         ensurePlaybackStarted(phones_->pcm);
-    if (send_ && send_->mmap)
+    if (send_)
         ensurePlaybackStarted(send_->pcm);
 }
 
@@ -484,10 +501,15 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
             APP_RTLOG_ERROR("audio", "main PCM recover failed (err=%d)", err);
             return false;
         }
+        if (snd_pcm_state(main_->pcm) != SND_PCM_STATE_PREPARED && snd_pcm_prepare(main_->pcm) < 0)
+        {
+            APP_RTLOG_ERROR("audio", "main PCM prepare failed after recover (err=%d)", err);
+            return false;
+        }
         if (phones_)
-            snd_pcm_prepare(phones_->pcm);
+            (void) snd_pcm_prepare(phones_->pcm);
         if (send_)
-            snd_pcm_prepare(send_->pcm);
+            (void) snd_pcm_prepare(send_->pcm);
         prefill();
         return true;
     };
@@ -580,6 +602,7 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
             continue;
         return false; // the codec is gone (driver error)
     }
+    ensurePlaybackStarted(main_->pcm);
     return true;
 }
 
@@ -646,6 +669,7 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                         const int count = std::max(1, format_.periods - 2);
                         for (int i = 0; i < count; ++i)
                             prefillStream(p, nullptr);
+                        ensurePlaybackStarted(p.pcm);
                     }
                     return;
                 }
@@ -663,7 +687,10 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
         io::packS24(left, right, static_cast<int>(period), gain, fallbackBytes.data());
     const auto n = snd_pcm_writei(p.pcm, fallbackBytes.data(), static_cast<snd_pcm_uframes_t>(period));
     if (n == static_cast<snd_pcm_sframes_t>(period))
+    {
+        ensurePlaybackStarted(p.pcm);
         return;
+    }
     auxDrops_.fetch_add(1, std::memory_order_relaxed); // full, short or an xrun: never wait for it
     if (n == -EPIPE && snd_pcm_prepare(p.pcm) >= 0)
     {
@@ -671,6 +698,7 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
         const int count = std::max(1, format_.periods - 2);
         for (int i = 0; i < count; ++i)
             prefillStream(p, fallbackBytes.data());
+        ensurePlaybackStarted(p.pcm);
     }
 }
 
@@ -767,6 +795,22 @@ void CodecGroup::readCapture(Pcm& p, std::vector<std::int32_t>& fallbackBytes, i
 
 void CodecGroup::run() noexcept
 {
+    if (quit_.load(std::memory_order_acquire))
+        return;
+    // Prepare, prefill, and start DMA on the RT audio thread right before the period loop
+    // so playback does not underrun while the RT thread is still spawning on the main thread.
+    (void) snd_pcm_prepare(main_->pcm);
+    if (phones_)
+        (void) snd_pcm_prepare(phones_->pcm);
+    if (send_)
+        (void) snd_pcm_prepare(send_->pcm);
+    prefill();
+    for (auto* c : {lineIn_.get(), return_.get()})
+        if (c != nullptr)
+        {
+            (void) snd_pcm_prepare(c->pcm);
+            (void) snd_pcm_start(c->pcm);
+        }
     const int frames = format_.periodFrames;
     const std::int64_t periodNs = static_cast<std::int64_t>(frames) * 1'000'000'000 / 44100;
     std::array<const float*, 2 * io::kTdmPairs> logical {};
