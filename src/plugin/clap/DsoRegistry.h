@@ -35,6 +35,10 @@ std::string clapInitPath(const std::string& binary);
 class Dso
 {
 public:
+    ~Dso();
+    Dso(const Dso&) = delete;
+    Dso& operator= (const Dso&) = delete;
+
     const std::string& path() const noexcept { return path_; }
     const clap_plugin_entry_t& entry() const noexcept { return *entry_; }
     const clap_plugin_factory_t* pluginFactory() const noexcept { return factory_; }
@@ -42,38 +46,46 @@ public:
 
 private:
     friend class DsoRegistry;
+    Dso() = default;
     std::string path_;
     base::os::DynLib lib_;
     const clap_plugin_entry_t* entry_ = nullptr;
     const clap_plugin_factory_t* factory_ = nullptr;
+    bool entryHeld_ = false;
 };
 
 class DsoRegistry
 {
 public:
     DsoRegistry();
-    ~DsoRegistry(); // deinit + unload every binary (no instance may outlive the registry)
+    ~DsoRegistry(); // drops registry's references; each Dso deinits + unloads when its last shared_ptr dies
     DsoRegistry(const DsoRegistry&) = delete;
     DsoRegistry& operator= (const DsoRegistry&) = delete;
 
     // The loaded, initialised binary at `path` (loaded on first use). Fails when it does not load, exports no
     // compatible clap_entry, its init fails or it has no plug-in factory. A failure is remembered (not retried until
-    // forget(path)).
-    base::Result<Dso*> acquire(const std::string& path);
+    // forget(path)). Callers hold the returned shared_ptr so dlclose cannot run while any Instance is alive.
+    base::Result<std::shared_ptr<Dso>> acquire(const std::string& path);
     void forget(const std::string& path); // drops a remembered failure (a new file at the same path)
     std::size_t loaded() const;
 
-    // Runs fn() with the factory lock held (create_plugin, preset discovery).
+    // Runs fn() with the process-wide factory lock held (descriptor scan, preset discovery, plugin destroy).
     template <typename Fn>
-    auto withFactoryLock(Fn&& fn) -> decltype(fn())
+    static auto withGlobalFactoryLock(Fn&& fn) -> decltype(fn())
     {
         std::lock_guard lock(libraryMutex());
         return fn();
     }
+    template <typename Fn>
+    auto withFactoryLock(Fn&& fn) -> decltype(fn())
+    {
+        return withGlobalFactoryLock(std::forward<Fn>(fn));
+    }
 
 private:
+    friend class Dso;
     static std::mutex& libraryMutex() noexcept; // every registry's
-    std::map<std::string, std::unique_ptr<Dso>> dsos_;
+    std::map<std::string, std::shared_ptr<Dso>> dsos_;
     std::map<std::string, base::Error> failed_;
 };
 } // namespace plugin::clap

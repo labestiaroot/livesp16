@@ -64,6 +64,19 @@ DsoRegistry::DsoRegistry()
     static_cast<void>(entryUsers());
 }
 
+Dso::~Dso()
+{
+    if (entryHeld_ && entry_ != nullptr)
+    {
+        std::lock_guard lock(DsoRegistry::libraryMutex());
+        releaseEntry(*entry_);
+        entryHeld_ = false;
+        entry_ = nullptr;
+        factory_ = nullptr;
+    }
+    // lib_ (~DynLib -> dlclose) runs after entry_->deinit() finishes.
+}
+
 const void* Dso::factory(const char* id) const noexcept
 {
     return entry_ != nullptr && entry_->get_factory != nullptr ? entry_->get_factory(id) : nullptr;
@@ -71,22 +84,24 @@ const void* Dso::factory(const char* id) const noexcept
 
 DsoRegistry::~DsoRegistry()
 {
-    std::lock_guard lock(libraryMutex());
-    for (auto& [path, dso] : dsos_)
-        if (dso->entry_ != nullptr)
-            releaseEntry(*dso->entry_);
-    dsos_.clear(); // DynLib closes (the library stays mapped while another registry holds it)
+    // Swap out under libraryMutex(), then drop references outside the lock so ~Dso() can acquire libraryMutex()
+    // without deadlocking. Any Dso still held by a live Instance stays mapped until that Instance is destroyed.
+    std::map<std::string, std::shared_ptr<Dso>> doomed;
+    {
+        std::lock_guard lock(libraryMutex());
+        doomed.swap(dsos_);
+    }
 }
 
-base::Result<Dso*> DsoRegistry::acquire(const std::string& path)
+base::Result<std::shared_ptr<Dso>> DsoRegistry::acquire(const std::string& path)
 {
     std::lock_guard lock(libraryMutex());
     if (auto it = dsos_.find(path); it != dsos_.end())
-        return it->second.get();
+        return it->second;
     if (auto it = failed_.find(path); it != failed_.end())
         return it->second;
 
-    auto fail = [&](std::string message, std::string detail) -> base::Result<Dso*> {
+    auto fail = [&](std::string message, std::string detail) -> base::Result<std::shared_ptr<Dso>> {
         base::Error e {std::move(message), std::move(detail)};
         failed_[path] = e;
         return e;
@@ -94,7 +109,7 @@ base::Result<Dso*> DsoRegistry::acquire(const std::string& path)
     auto lib = base::os::DynLib::open(path);
     if (! lib)
         return fail("The plug-in file does not load", lib.error().detail);
-    auto dso = std::make_unique<Dso>();
+    std::shared_ptr<Dso> dso(new Dso());
     dso->path_ = path;
     dso->lib_ = std::move(lib.value());
     dso->entry_ = static_cast<const clap_plugin_entry_t*>(dso->lib_.symbol("clap_entry"));
@@ -106,16 +121,17 @@ base::Result<Dso*> DsoRegistry::acquire(const std::string& path)
         return fail("The plug-in's clap_entry is incomplete", path);
     if (! holdEntry(*dso->entry_, clapInitPath(path)))
         return fail("The plug-in failed to initialise", path);
+    dso->entryHeld_ = true;
     dso->factory_ = static_cast<const clap_plugin_factory_t*>(dso->entry_->get_factory(CLAP_PLUGIN_FACTORY_ID));
     if (dso->factory_ == nullptr || dso->factory_->get_plugin_count == nullptr ||
         dso->factory_->get_plugin_descriptor == nullptr || dso->factory_->create_plugin == nullptr)
     {
         releaseEntry(*dso->entry_);
+        dso->entryHeld_ = false; // already released under libraryMutex() so ~Dso() will not re-lock
         return fail("The plug-in has no plug-in factory", path);
     }
-    Dso* out = dso.get();
-    dsos_.emplace(path, std::move(dso));
-    return out;
+    dsos_.emplace(path, dso);
+    return dso;
 }
 
 void DsoRegistry::forget(const std::string& path)

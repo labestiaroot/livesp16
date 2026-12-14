@@ -22,6 +22,7 @@
 #include <clap/plugin-features.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -32,6 +33,9 @@ namespace
 {
 constexpr const char* kTag = "clap";
 constexpr std::uint32_t kMaxPortChannels = 32;
+constexpr std::uint32_t kMaxAudioPorts = 64;
+constexpr std::uint32_t kMaxNotePorts = 64;
+constexpr std::uint32_t kMaxParams = 4096;
 
 bool hasFeature(const clap_plugin_descriptor_t& d, const char* f) noexcept
 {
@@ -43,6 +47,55 @@ bool hasFeature(const clap_plugin_descriptor_t& d, const char* f) noexcept
 
 std::string str(const char* s) { return s != nullptr ? s : ""; }
 } // namespace
+
+// Guards main-thread-only plugin calls (state.load, preset_load.from_location) against concurrent audio processing.
+class Instance::MainThreadAudioGuard
+{
+public:
+    explicit MainThreadAudioGuard(Instance& inst) noexcept : inst_(inst)
+    {
+        if (! inst_.activated_)
+        {
+            ok_ = true;
+            return;
+        }
+        std::uint8_t s = inst_.audio_.load(std::memory_order_seq_cst);
+        if (s == Detached && ! inst_.processing_.load(std::memory_order_acquire) &&
+            inst_.inAudioCall_.load(std::memory_order_seq_cst) == 0)
+        {
+            ok_ = true;
+            return;
+        }
+        if (s == Idle && inst_.audio_.compare_exchange_strong(s, Detached, std::memory_order_seq_cst))
+        {
+            if (! inst_.processing_.load(std::memory_order_acquire) &&
+                inst_.inAudioCall_.load(std::memory_order_seq_cst) == 0)
+            {
+                ok_ = true;
+                restoreIdle_ = true;
+                return;
+            }
+            inst_.audio_.store(Idle, std::memory_order_release);
+        }
+    }
+    ~MainThreadAudioGuard() noexcept
+    {
+        if (restoreIdle_)
+        {
+            std::uint8_t s = Detached;
+            inst_.audio_.compare_exchange_strong(s, Idle, std::memory_order_release);
+        }
+    }
+    MainThreadAudioGuard(const MainThreadAudioGuard&) = delete;
+    MainThreadAudioGuard& operator= (const MainThreadAudioGuard&) = delete;
+
+    bool locked() const noexcept { return ok_; }
+
+private:
+    Instance& inst_;
+    bool ok_ = false;
+    bool restoreIdle_ = false;
+};
 
 bool ParamInfo::stepped() const noexcept { return (flags & CLAP_PARAM_IS_STEPPED) != 0; }
 bool ParamInfo::readOnly() const noexcept { return (flags & CLAP_PARAM_IS_READONLY) != 0; }
@@ -56,7 +109,7 @@ base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, 
         return dso.error();
     std::unique_ptr<Instance> inst(new Instance());
     inst->registry_ = &registry;
-    inst->dso_ = dso.value();
+    inst->dso_ = std::move(dso.value());
     inst->role_ = role;
     inst->hostInfo_ = host;
     inst->mainToken_ = base::rt::threadToken();
@@ -74,11 +127,11 @@ base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, 
             if (d != nullptr && d->id != nullptr && (pluginId.empty() || pluginId == d->id))
                 desc = d;
         }
-        if (desc != nullptr && clap_version_is_compatible(desc->clap_version))
-            inst->plugin_ = factory->create_plugin(factory, &inst->host_, desc->id);
     });
     if (desc == nullptr)
         return base::Result<std::unique_ptr<Instance>>::failure("The plug-in is not in this file", pluginId + " in " + path);
+    if (clap_version_is_compatible(desc->clap_version))
+        inst->plugin_ = factory->create_plugin(factory, &inst->host_, desc->id);
     auto& info = inst->info_;
     info.id = str(desc->id);
     info.name = desc->name != nullptr && desc->name[0] != '\0' ? desc->name : info.id;
@@ -112,19 +165,27 @@ Instance::~Instance()
     if (plugin_ == nullptr)
         return;
     checkMain("destroy");
-    // The engine retired this instance: the audio thread is done with it. A plug-in still processing (installed in an
-    // engine that was torn down) is stopped here, the only place left to do it: this thread is its audio thread for
-    // that last call, so the plug-in's thread-check agrees.
-    if (processing_.load(std::memory_order_acquire) && plugin_->stop_processing != nullptr)
+    // Atomic Detached handshake: prevent any new audio call from entering process() and wait for any in-flight
+    // audio-thread call (process / stopNow / resetNow) to exit completely before plugin teardown.
+    audio_.store(Detached, std::memory_order_seq_cst);
+    while (inAudioCall_.load(std::memory_order_seq_cst) != 0)
+        base::os::sleepForNs(100000);
+    if (processing_.load(std::memory_order_acquire))
     {
-        audioToken_.store(base::rt::threadToken(), std::memory_order_release);
-        plugin_->stop_processing(plugin_);
+        if (plugin_->stop_processing != nullptr)
+        {
+            audioToken_.store(base::rt::threadToken(), std::memory_order_release);
+            plugin_->stop_processing(plugin_);
+        }
+        processing_.store(false, std::memory_order_release);
     }
-    processing_.store(false, std::memory_order_release);
+    assert(audio_.load(std::memory_order_acquire) == Detached);
+    assert(! processing_.load(std::memory_order_acquire));
+    assert(inAudioCall_.load(std::memory_order_acquire) == 0);
     if (activated_ && plugin_->deactivate != nullptr)
         plugin_->deactivate(plugin_);
     if (plugin_->destroy != nullptr)
-        registry_->withFactoryLock([&] { plugin_->destroy(plugin_); });
+        DsoRegistry::withGlobalFactoryLock([&] { plugin_->destroy(plugin_); });
     plugin_ = nullptr;
 }
 
@@ -206,7 +267,10 @@ base::Result<void> Instance::queryPorts()
     for (int dir = 0; dir < 2; ++dir)
     {
         const bool input = dir == 0;
-        const std::uint32_t n = portsExt_->count(plugin_, input);
+        const std::uint32_t rawCount = portsExt_->count(plugin_, input);
+        if (rawCount > kMaxAudioPorts)
+            APP_LOG_WARN(kTag, "%s declared %u audio ports; clamping to %u", info_.id.c_str(), rawCount, kMaxAudioPorts);
+        const std::uint32_t n = std::min(rawCount, kMaxAudioPorts);
         auto& list = input ? p.inputs : p.outputs;
         int& main = input ? p.mainIn : p.mainOut;
         main = -1;
@@ -252,7 +316,10 @@ void Instance::queryNotePorts()
     }
     // sp16plugins 4.1: the first input port that supports the CLAP dialect gets CLAP events, whatever it prefers;
     // failing that, the first that supports MIDI gets MIDI 1.0.
-    const std::uint32_t n = std::min<std::uint32_t>(notePortsExt_->count(plugin_, true), INT16_MAX);
+    const std::uint32_t rawCount = notePortsExt_->count(plugin_, true);
+    if (rawCount > kMaxNotePorts)
+        APP_LOG_WARN(kTag, "%s declared %u note ports; clamping to %u", info_.id.c_str(), rawCount, kMaxNotePorts);
+    const std::uint32_t n = std::min(rawCount, kMaxNotePorts);
     for (const std::uint32_t dialect : {CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI})
         for (std::uint32_t k = 0; k < n; ++k)
         {
@@ -280,7 +347,10 @@ void Instance::refreshParams()
     ++paramsSerial_;
     if (paramsExt_ == nullptr)
         return;
-    const std::uint32_t n = paramsExt_->count(plugin_);
+    const std::uint32_t rawCount = paramsExt_->count(plugin_);
+    if (rawCount > kMaxParams)
+        APP_LOG_WARN(kTag, "%s declared %u parameters; clamping to %u", info_.id.c_str(), rawCount, kMaxParams);
+    const std::uint32_t n = std::min(rawCount, kMaxParams);
     for (std::uint32_t k = 0; k < n; ++k)
     {
         clap_param_info_t in {};
@@ -349,7 +419,10 @@ void Instance::deactivate()
     checkMain("deactivate");
     if (! activated_)
         return;
-    // The audio side must have let go (detach) or never run; if not, this thread takes its last audio call.
+    // Ensure no audio-thread call is in flight before stop_processing / deactivate.
+    audio_.store(Detached, std::memory_order_seq_cst);
+    while (inAudioCall_.load(std::memory_order_seq_cst) != 0)
+        base::os::sleepForNs(100000);
     if (processing_.load(std::memory_order_acquire) && plugin_->stop_processing != nullptr)
     {
         audioToken_.store(base::rt::threadToken(), std::memory_order_release);
@@ -359,7 +432,6 @@ void Instance::deactivate()
     if (plugin_->deactivate != nullptr)
         plugin_->deactivate(plugin_);
     activated_ = false;
-    audio_.store(Detached, std::memory_order_release);
 }
 
 void Instance::attach() noexcept
@@ -425,6 +497,7 @@ void Instance::idle(std::uint32_t nowMs)
     if (callbackRequested_.exchange(false, std::memory_order_acq_rel) && plugin_->on_main_thread != nullptr)
         plugin_->on_main_thread(plugin_);
     drainFromAudio();
+    drainPresetError();
     if (rescanParams_.exchange(false, std::memory_order_acq_rel))
     {
         refreshParams();
@@ -462,15 +535,34 @@ void Instance::idle(std::uint32_t nowMs)
 
 void Instance::pumpTimers(std::uint32_t nowMs)
 {
-    if (timerExt_ == nullptr || timerExt_->on_timer == nullptr)
+    if (timerExt_ == nullptr || timerExt_->on_timer == nullptr || timers_.empty())
         return;
-    for (std::size_t k = 0; k < timers_.size(); ++k) // on_timer may unregister timers
+    // Snapshot due timer IDs before invoking callbacks so on_timer() mutating timers_ never invalidates iterators
+    // or causes skipped/stale callbacks.
+    std::vector<clap_id> due;
+    due.reserve(timers_.size());
+    for (auto& t : timers_)
     {
-        Timer t = timers_[k];
         if (static_cast<std::int32_t>(nowMs - t.next) < 0)
             continue;
-        timers_[k].next = nowMs + t.period;
-        timerExt_->on_timer(plugin_, t.id);
+        t.next = nowMs + t.period;
+        due.push_back(t.id);
+    }
+    for (const clap_id id : due)
+    {
+        const bool stillRegistered =
+            std::any_of(timers_.begin(), timers_.end(), [id](const Timer& t) { return t.id == id; });
+        if (stillRegistered)
+            timerExt_->on_timer(plugin_, id);
+    }
+}
+
+void Instance::drainPresetError()
+{
+    if (presetErrorState_.load(std::memory_order_acquire) == 2)
+    {
+        presetError_ = presetErrorBuf_.data();
+        presetErrorState_.store(0, std::memory_order_release);
     }
 }
 
@@ -613,6 +705,11 @@ bool Instance::queueParam(OutputEvents::Param::Kind kind, clap_id id, double v) 
         undelivered_.erase(undelivered_.begin(), keep);
         if (undelivered_.size() < undelivered_.capacity())
             undelivered_.push_back({queued_, id, v});
+        else
+        {
+            undeliveredOverflow_ = true;
+            rescanParams_.store(true, std::memory_order_release);
+        }
     }
     processRequested_.store(true, std::memory_order_release);
     return true;
@@ -659,11 +756,19 @@ base::Result<void> Instance::loadPreset(std::uint32_t kind, const std::string& l
         ext = static_cast<const clap_plugin_preset_load_t*>(extension(CLAP_EXT_PRESET_LOAD_COMPAT));
     if (ext == nullptr || ext->from_location == nullptr)
         return base::Result<void>::failure("The plug-in cannot load presets", info_.id);
+    MainThreadAudioGuard guard(*this);
+    if (! guard.locked())
+        return base::Result<void>::failure("The plug-in is busy processing audio", info_.id);
+    presetError_.clear();
+    drainPresetError();
     presetError_.clear();
     const char* loc = kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE ? location.c_str() : nullptr;
     if (! ext->from_location(plugin_, kind, loc, loadKey.empty() ? nullptr : loadKey.c_str()))
+    {
+        drainPresetError();
         return base::Result<void>::failure(presetError_.empty() ? "The plug-in could not load the preset" : presetError_,
                                            location + " " + loadKey);
+    }
     refreshParams();
     dirty_.store(true, std::memory_order_release);
     processRequested_.store(true, std::memory_order_release); // sp16plugins 11.5: a preset load wakes it
@@ -684,19 +789,24 @@ base::Result<std::vector<std::byte>> Instance::saveSettledState(std::uint32_t wa
     checkMain("state.save");
     if (stateExt_ == nullptr)
         return saveParamsState();
-    // The audio thread takes queued edits at its next block: wait for it while it can (active and attached).
+    // The audio thread takes queued edits at its next block: wait a bounded time while it can (active and attached).
+    const std::uint32_t boundedWaitMs = std::min(waitMs, kMaxSettleWaitMs);
     const std::uint64_t target = queued_;
     if (activated_ && delivered_.load(std::memory_order_acquire) != target &&
         audio_.load(std::memory_order_acquire) != Detached)
     {
-        const std::int64_t until = base::os::monotonicNs() + static_cast<std::int64_t>(waitMs) * 1000000;
+        const std::int64_t until = base::os::monotonicNs() + static_cast<std::int64_t>(boundedWaitMs) * 1000000;
         while (delivered_.load(std::memory_order_acquire) != target && base::os::monotonicNs() < until)
             base::os::sleepForNs(250000);
     }
     std::uint64_t delivered = 0;
     auto live = saveClapState(delivered);
     if (! live || delivered == target)
+    {
+        if (delivered == target)
+            undeliveredOverflow_ = false;
         return live;
+    }
     return saveThroughCopy(live.value(), delivered);
 }
 
@@ -705,6 +815,10 @@ base::Result<std::vector<std::byte>> Instance::saveThroughCopy(std::span<const s
     // A temporary inactive instance: the live state, then every value queued after the first `delivered` events (an
     // edit delivered while the live state was saved is applied again: the same absolute value), then its state. The
     // live instance keeps its dirty flag (saveClapState saw edits undelivered).
+    if (registry_ == nullptr)
+        return std::vector<std::byte>(live.begin(), live.end());
+    if (undeliveredOverflow_)
+        APP_LOG_WARN(kTag, "%s: undelivered edit buffer overflowed before saveThroughCopy", info_.id.c_str());
     auto copy = Instance::create(*registry_, info_.path, info_.id, role_, hostInfo_);
     if (! copy)
     {
@@ -719,9 +833,36 @@ base::Result<std::vector<std::byte>> Instance::saveThroughCopy(std::span<const s
                      r.error().message.c_str());
         return std::vector<std::byte>(live.begin(), live.end());
     }
-    for (const auto& q : undelivered_)
-        if (q.seq > delivered)
-            c.queueParam(OutputEvents::Param::Value, q.id, q.value); // inactive: a main-thread flush
+    if (c.paramsExt_ != nullptr && c.paramsExt_->flush != nullptr)
+    {
+        // Apply undelivered edits in bounded batches (at most 2 * toAudio_.capacity()) to avoid O(N) individual
+        // flush() calls stalling the main thread.
+        const std::size_t maxApply = 2 * toAudio_.capacity();
+        std::size_t applied = 0;
+        InputEvents batch;
+        for (const auto& q : undelivered_)
+        {
+            if (q.seq <= delivered)
+                continue;
+            if (applied >= maxApply)
+                break;
+            const ParamInfo* p = c.param(q.id);
+            if (p == nullptr || p->readOnly())
+                continue;
+            double v = std::clamp(q.value, p->minValue, p->maxValue);
+            if (p->stepped())
+                v = std::round(v);
+            if (! batch.paramValue(0, q.id, v, p->cookie))
+            {
+                c.flushInactive(batch);
+                batch.clear();
+                (void) batch.paramValue(0, q.id, v, p->cookie);
+            }
+            ++applied;
+        }
+        if (batch.size() > 0)
+            c.flushInactive(batch);
+    }
     std::uint64_t ignored = 0;
     return c.saveClapState(ignored);
 }
@@ -759,6 +900,9 @@ base::Result<void> Instance::loadState(std::span<const std::byte> bytes)
         return loadParamsState(bytes);
     if (stateExt_ == nullptr)
         return base::Result<void>::failure("The plug-in cannot load a state", info_.id);
+    MainThreadAudioGuard guard(*this);
+    if (! guard.locked())
+        return base::Result<void>::failure("The plug-in is busy processing audio", info_.id);
     struct Reader
     {
         std::span<const std::byte> data;
@@ -788,7 +932,8 @@ base::Result<std::vector<std::byte>> Instance::saveParamsState()
     // sp16plugins 7.2: a plug-in with clap.params but not clap.state (PR #16 asked for flush too, which CLAP requires).
     if (paramsExt_ == nullptr)
         return R::failure("The plug-in cannot save its state", info_.id);
-    drainFromAudio(); // the values it reported since the last UI frame
+    drainFromAudio();
+    drainPresetError(); // the values it reported since the last UI frame
     std::vector<ParamValue> values;
     for (std::size_t k = 0; k < params_.size(); ++k)
         if (! params_[k].readOnly())
@@ -856,7 +1001,7 @@ bool Instance::setOfflineRender(bool offline)
         return false;
     const bool set = renderExt_->set(plugin_, offline ? CLAP_RENDER_OFFLINE : CLAP_RENDER_REALTIME);
     if (set && ! activated_) // read by the audio side, which runs it only once it is active
-        offline_ = offline;
+        offline_.store(offline, std::memory_order_release);
     return set;
 }
 } // namespace plugin::clap

@@ -30,7 +30,11 @@ struct ElfInfo
 
 struct AbiPolicy
 {
+#if defined(APP_PLATFORM_imx6)
+    bool unit = true; // the SP-16's rules on top of the architecture match
+#else
     bool unit = false; // the SP-16's rules on top of the architecture match
+#endif
     int maxGlibcMajor = 2, maxGlibcMinor = 13;
 };
 

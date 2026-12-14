@@ -154,10 +154,17 @@ OutputEvents::OutputEvents() noexcept
 
 bool OutputEvents::tryPush(const clap_output_events_t* list, const clap_event_header_t* e) noexcept
 {
+    if (list == nullptr || list->ctx == nullptr || e == nullptr)
+        return false;
     auto& self = *static_cast<OutputEvents*>(list->ctx);
-    if (e == nullptr || e->space_id != CLAP_CORE_EVENT_SPACE_ID)
+    // Copy header safely (plug-in events need not be naturally aligned on ARMv7).
+    clap_event_header_t hdr {};
+    std::memcpy(&hdr, e, sizeof hdr);
+    if (hdr.size < sizeof hdr)
+        return false;
+    if (hdr.space_id != CLAP_CORE_EVENT_SPACE_ID)
         return true; // accepted, not ours
-    switch (e->type)
+    switch (hdr.type)
     {
         case CLAP_EVENT_PARAM_VALUE:
         case CLAP_EVENT_PARAM_GESTURE_BEGIN:
@@ -166,29 +173,36 @@ bool OutputEvents::tryPush(const clap_output_events_t* list, const clap_event_he
             if (self.params_ >= kCapacity)
                 return false;
             Param p {};
-            if (e->type == CLAP_EVENT_PARAM_VALUE)
+            if (hdr.type == CLAP_EVENT_PARAM_VALUE)
             {
-                // Copied out: the plug-in's event need not be 8-byte aligned for the double (ARMv7 traps), and a
-                // short event is refused.
                 clap_event_param_value_t v {};
-                if (e->size < sizeof v)
+                if (hdr.size < sizeof v)
                     return false;
                 std::memcpy(&v, e, sizeof v);
                 p = {Param::Value, v.param_id, v.value};
             }
             else
             {
-                const auto* g = reinterpret_cast<const clap_event_param_gesture_t*>(e);
-                p = {e->type == CLAP_EVENT_PARAM_GESTURE_BEGIN ? Param::Begin : Param::End, g->param_id, 0.0};
+                clap_event_param_gesture_t g {};
+                if (hdr.size < sizeof g)
+                    return false;
+                std::memcpy(&g, e, sizeof g);
+                p = {hdr.type == CLAP_EVENT_PARAM_GESTURE_BEGIN ? Param::Begin : Param::End, g.param_id, 0.0};
             }
             self.param_[self.params_++] = p;
             return true;
         }
         case CLAP_EVENT_NOTE_END:
+        {
             if (self.noteEnds_ >= kCapacity)
                 return false;
-            std::memcpy(&self.noteEnd_[self.noteEnds_++], e, sizeof(clap_event_note_t));
+            clap_event_note_t n {};
+            if (hdr.size < sizeof n)
+                return false;
+            std::memcpy(&n, e, sizeof n);
+            self.noteEnd_[self.noteEnds_++] = n;
             return true;
+        }
         default: return true;
     }
 }
