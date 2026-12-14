@@ -1,6 +1,7 @@
 // The undo history (v1 core/commands/UndoStack, ported; plan §4.3): two stacks of small inverse commands — never model
-// snapshots — with a memory cap (256 MB), coalescing (the same target within 1 s) and a save checkpoint for the dirty
-// state. Message thread only; the CommandBus is its only writer.
+// snapshots — with a memory cap (256 MB, accounted from each command's actual sizeBytes, never capacity),
+// coalescing (the same target within 1 s) and a save checkpoint for the dirty state. Message thread only; the
+// CommandBus is its only writer.
 //
 // Undo is "execute the inverse": undo()/redo() hand the entry to a runner (the bus applies it, publishes the changes
 // and returns the inverse of what it just did), and the runner's result becomes the opposite stack's entry.
@@ -70,7 +71,7 @@ public:
     std::size_t bytes() const noexcept { return bytes_; }
     std::size_t capBytes() const noexcept { return cap_; }
     void setCapBytes(std::size_t cap); // evicts at once when lowered
-    std::uint64_t evicted() const noexcept { return evicted_; }
+    std::uint64_t evicted() const noexcept { return evicted_; } // entries dropped by enforceCap, never reset by clear
 
 private:
     struct Entry

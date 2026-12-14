@@ -146,9 +146,10 @@ private:
 };
 
 // Encodes the render as RIFF WAVE (16 / 24-bit PCM or 32-bit float; stereo) after normalising it when asked; `peakDb`
-// is the written file's peak. Pure.
+// is the written file's peak. Pure. Only 16 / 24 / 32 are accepted; any other bitDepth returns an empty vector.
 std::vector<std::byte> encodeWav(const Rendered&, int bitDepth, bool normalize, double& peakDb);
-// Writes the file through the store's atomic single-file writer.
+// Writes the file through the store's atomic single-file writer. Only 16 / 24 / 32 are accepted; any other bitDepth
+// fails without touching the disk.
 base::Result<void> writeWav(const std::filesystem::path& file, const Rendered&, int bitDepth, bool normalize, double& peakDb);
 // REN-003 names in `dir`: "<project>_<scene>_<pattern>[_OUT34|_OUT56|_OUT78]_<n>.wav" (1-based, stems add
 // "_T<track>"), the song "<project>_ARR[_OUT34|_OUT56|_OUT78]_<n>.wav"; n = the first free number from 1.

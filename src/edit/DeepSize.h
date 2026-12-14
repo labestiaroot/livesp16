@@ -71,11 +71,11 @@ std::size_t heapBytes(const T& v) noexcept
         // Past the small-string buffer, the characters live outside the object.
         const auto* p = reinterpret_cast<const unsigned char*>(v.data());
         const auto* self = reinterpret_cast<const unsigned char*>(&v);
-        return p >= self && p < self + sizeof v ? 0 : v.capacity() + 1;
+        return p >= self && p < self + sizeof v ? 0 : v.size() + 1;
     }
     else if constexpr (detail::IsVector<T>::value)
     {
-        std::size_t n = v.capacity() * sizeof(typename T::value_type);
+        std::size_t n = v.size() * sizeof(typename T::value_type);
         if constexpr (! detail::flat<typename T::value_type>())
             for (const auto& e : v)
                 n += heapBytes(e);
