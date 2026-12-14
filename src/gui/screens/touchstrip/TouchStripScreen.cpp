@@ -20,6 +20,7 @@
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
+#include "gui/widgets/ListPopup.h"
 #include "gui/widgets/StripPreview.h"
 #include "params/Params.h"
 
@@ -59,7 +60,7 @@ public:
         const auto& p = ctx.palette;
         int count = 0;
         for (int i = 0; i < kPlaces; ++i)
-            count += targetOf(i) != nullptr ? 1 : 0;
+            count += hasTarget(i) ? 1 : 0;
         // PanelTitle (project.md): USER1, right "n of 8 assigned".
         dl.fill({kListX, 152, kListW, 48}, p.surface1, tk::radiusM);
         dl.fill({kListX, 192, kListW, 8}, p.surface1);
@@ -99,13 +100,15 @@ public:
             char n[4];
             std::snprintf(n, sizeof n, "%d", i + 1);
             dl.text(row.x + 28, cy, Align::Centre, TextStyleId::Body, p.text2, n);
-            if (const auto* spec = targetOf(i))
+            if (hasTarget(i))
             {
+                const auto& pl = place(i);
+                const std::string_view label = pl.path.empty() ? std::string_view(pl.target) : std::string_view(pl.path);
                 dl.text(row.x + 72, cy, Align::Left, focused ? TextStyleId::BodyStrong : TextStyleId::Body, p.text1,
-                        place(i).path);
-                format(*spec, place(i).target, bottomOf(i), buf, sizeof buf);
+                        label);
+                formatPlaceValue(i, bottomOf(i), buf, sizeof buf);
                 dl.text(row.x + 520, cy, Align::Left, TextStyleId::Body, focused ? p.text1 : p.text2, buf);
-                format(*spec, place(i).target, topOf(i), buf, sizeof buf);
+                formatPlaceValue(i, topOf(i), buf, sizeof buf);
                 dl.text(row.x + 672, cy, Align::Left, TextStyleId::Body, focused ? p.text1 : p.text2, buf);
             }
             else
@@ -116,10 +119,10 @@ public:
         // StripPreview of the focused place.
         StripPreviewModel pm;
         char top[24] = "\xE2\x80\x94", bottom[24] = "\xE2\x80\x94";
-        if (const auto* spec = targetOf(place_))
+        if (hasTarget(place_))
         {
-            format(*spec, place(place_).target, topOf(place_), top, sizeof top);
-            format(*spec, place(place_).target, bottomOf(place_), bottom, sizeof bottom);
+            formatPlaceValue(place_, topOf(place_), top, sizeof top);
+            formatPlaceValue(place_, bottomOf(place_), bottom, sizeof bottom);
             pm.top01 = topOf(place_);
             pm.bottom01 = bottomOf(place_);
             pm.empty = false;
@@ -182,11 +185,11 @@ public:
     }
     void railState(int, const RailItemSpec&, RailItemState& st) const override
     {
-        st.disabled = targetOf(place_) == nullptr;
+        st.disabled = ! hasTarget(place_);
     }
     bool railActivate(int, const RailItemSpec&, float, float) override
     {
-        if (targetOf(place_) == nullptr || host_ == nullptr)
+        if (! hasTarget(place_) || host_ == nullptr)
             return true; // disabled on an empty place
         host_->command({"ribbon.selectPlace", set_, place_});
         host_->open("utility.touchStrip.delete"); // "Remove FX1 › CUT OFF from USER1?" → ribbon.deleteItem
@@ -198,8 +201,7 @@ public:
     {
         if (column > 1)
             return;
-        const auto* spec = targetOf(place_);
-        if (spec == nullptr)
+        if (! hasTarget(place_))
         {
             c.disabled = true;
             c.valueText = "\xE2\x80\x94";
@@ -207,7 +209,7 @@ public:
         }
         const float v = column == 0 ? bottomOf(place_) : topOf(place_);
         c.value = v;
-        format(*spec, place(place_).target, v, colText_[column], sizeof colText_[column]);
+        formatPlaceValue(place_, v, colText_[column], sizeof colText_[column]);
         c.valueText = colText_[column];
         c.locked = false;
         c.disabled = false;
@@ -216,21 +218,54 @@ public:
     {
         if (column > 1)
             return -1;
-        const auto* spec = targetOf(place_);
-        if (spec == nullptr)
+        if (! hasTarget(place_))
             return 0;
-        const float step = fine ? spec->fineStep : spec->coarseStep; // BOTTOM / TOP step in the target's steps
-        return step > 0 ? std::llround((spec->maxValue - spec->minValue) / step) : 0;
+        const auto& p = place(place_);
+        if (p.kind == 0)
+        {
+            const auto* spec = targetOf(place_);
+            if (spec == nullptr)
+                return 0;
+            const float step = fine ? spec->fineStep : spec->coarseStep; // BOTTOM / TOP step in the target's steps
+            return step > 0 ? std::llround((spec->maxValue - spec->minValue) / step) : 0;
+        }
+        if (p.kind == 3)
+            return 127;
+        if (std::isfinite(p.minValue) && std::isfinite(p.maxValue) && p.maxValue > p.minValue &&
+            (p.stepped || (p.flags & 2u) != 0))
+            return std::llround(std::max(1.0, p.maxValue - p.minValue));
+        return fine ? 1000 : 100;
     }
     bool stripTurn(int column, const ColumnSpec&, int detents, bool fine) override
     {
         if (column > 1)
             return false;
-        const auto* spec = targetOf(place_);
-        if (spec == nullptr)
+        if (! hasTarget(place_))
             return true; // disabled
-        const double span = std::max(1e-6, static_cast<double>(spec->maxValue - spec->minValue));
-        const double step = static_cast<double>(fine ? spec->fineStep : spec->coarseStep) / span * detents;
+        const auto& p = place(place_);
+        double step = 0.0;
+        if (p.kind == 0)
+        {
+            const auto* spec = targetOf(place_);
+            if (spec == nullptr)
+                return true;
+            const double span = std::max(1e-6, static_cast<double>(spec->maxValue - spec->minValue));
+            step = static_cast<double>(fine ? spec->fineStep : spec->coarseStep) / span * detents;
+        }
+        else if (p.kind == 3)
+        {
+            step = (1.0 / 127.0) * detents;
+        }
+        else if (std::isfinite(p.minValue) && std::isfinite(p.maxValue) && p.maxValue > p.minValue &&
+                 (p.stepped || (p.flags & 2u) != 0))
+        {
+            const double span = std::max(1.0, p.maxValue - p.minValue);
+            step = (1.0 / span) * detents;
+        }
+        else
+        {
+            step = (fine ? 0.001 : 0.01) * detents;
+        }
         const auto key = column == 0 ? std::string_view("ribbon.userBottom") : std::string_view("ribbon.userTop");
         const double now = static_cast<double>(column == 0 ? bottomOf(place_) : topOf(place_));
         host_->values().set(key, scope(place_), static_cast<float>(std::clamp(now + step, 0.0, 1.0)));
@@ -253,12 +288,58 @@ private:
     std::uint16_t scope(int i) const noexcept { return static_cast<std::uint16_t>(set_ * kPlaces + i); }
     float bottomOf(int i) const { return host_->values().get("ribbon.userBottom", scope(i)); }
     float topOf(int i) const { return host_->values().get("ribbon.userTop", scope(i)); }
+    bool hasTarget(int i) const
+    {
+        if (host_ == nullptr || i < 0 || i >= kPlaces)
+            return false;
+        const auto& p = place(i);
+        if (p.target.empty())
+            return false;
+        if (p.kind == 0)
+            return host_->values().spec(p.target) != nullptr;
+        return p.kind <= 3;
+    }
     const ColumnSpec* targetOf(int i) const
     {
         if (host_ == nullptr || i < 0 || i >= kPlaces)
             return nullptr;
         const auto& p = place(i);
-        return p.target.empty() ? nullptr : host_->values().spec(p.target);
+        return p.kind == 0 && ! p.target.empty() ? host_->values().spec(p.target) : nullptr;
+    }
+    void formatPlaceValue(int i, float v01, char* buf, int n) const
+    {
+        if (n <= 0)
+            return;
+        buf[0] = 0;
+        const auto& p = place(i);
+        if (p.kind == 0)
+        {
+            if (const auto* spec = targetOf(i))
+                format(*spec, p.target, v01, buf, n);
+            return;
+        }
+        const double clamped = std::clamp(static_cast<double>(v01), 0.0, 1.0);
+        if (p.kind == 3)
+        {
+            std::snprintf(buf, static_cast<std::size_t>(n), "%d", static_cast<int>(std::lround(clamped * 127.0)));
+            return;
+        }
+        if (std::isfinite(p.minValue) && std::isfinite(p.maxValue) && p.maxValue > p.minValue)
+        {
+            const double span = p.maxValue - p.minValue;
+            const double val = p.minValue + clamped * span;
+            const bool isStepped = p.stepped || (p.flags & 2u) != 0;
+            int len = isStepped
+                          ? std::snprintf(buf, static_cast<std::size_t>(n), "%lld", static_cast<long long>(std::llround(val)))
+                          : std::snprintf(buf, static_cast<std::size_t>(n), span >= 100.0 ? "%.1f" : "%.2f", val);
+            if (len < 0)
+                buf[0] = 0, len = 0;
+            if (! p.unit.empty() && len > 0 && len + 1 + static_cast<int>(p.unit.size()) < n)
+                std::snprintf(buf + len, static_cast<std::size_t>(n - len), " %.*s", static_cast<int>(p.unit.size()),
+                              p.unit.data());
+            return;
+        }
+        std::snprintf(buf, static_cast<std::size_t>(n), "%.0f %%", clamped * 100.0);
     }
     // A normalised item value in the target's units and format ("0.0 st": the catalogue's unit after the value).
     static void format(const ColumnSpec& spec, std::string_view key, float v01, char* buf, int n)
@@ -283,6 +364,48 @@ private:
         if (host_ == nullptr)
             return;
         host_->command({"ribbon.selectPlace", set_, place_});
+        const auto* v = view();
+        if (v != nullptr && ! v->extraTargets.empty())
+        {
+            const int set = set_ & 1, place = place_ & (kPlaces - 1);
+            const auto& current = v->user[static_cast<std::size_t>(set)][static_cast<std::size_t>(place)].target;
+            ListRequest r;
+            r.title = "SELECT PARAMETER";
+            r.grouped = true;
+            r.items.push_back({"NONE", {}, {}, -1});
+            r.current = -1;
+            int playback = -1;
+            for (std::size_t i = 0; i < v->targets.size(); ++i)
+            {
+                const auto& t = v->targets[i];
+                r.items.push_back({t.label, t.group, {}, static_cast<int>(i)});
+                if (! current.empty() && t.key == current)
+                    r.current = static_cast<int>(r.items.size()) - 1;
+                if (playback < 0 && t.group == "PLAYBACK")
+                    playback = static_cast<int>(r.items.size()) - 1;
+            }
+            const int base = static_cast<int>(v->targets.size());
+            for (std::size_t i = 0; i < v->extraTargets.size(); ++i)
+            {
+                const auto& t = v->extraTargets[i];
+                r.items.push_back({t.label, t.group, {}, base + static_cast<int>(i)});
+                if (! current.empty() && t.key == current)
+                    r.current = static_cast<int>(r.items.size()) - 1;
+            }
+            if (r.current < 0)
+                r.current = current.empty() && playback >= 0 ? playback : 0;
+            ScreenHost* host = host_;
+            r.onChoose = [host, set, place, base](int, const ListItem& it) {
+                if (it.value < 0)
+                    host->command({"ribbon.deleteItem", set, place});
+                else if (it.value < base)
+                    host->command({"ribbon.assignItem", set, place, it.value});
+                else
+                    host->command({"ribbon.assignExtra", set, place, it.value - base});
+            };
+            if (host_->showPopup(std::make_unique<ListPopup>(std::move(r))) != nullptr)
+                return;
+        }
         host_->open("utility.touchStrip.select"); // SELECT PARAMETER → ribbon.assignItem / ribbon.deleteItem
     }
 

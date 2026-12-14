@@ -7,6 +7,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Touch Strip → CLAP & MIDI CC modulation (`fix/plugins-touchstrip-and-pitch-lock`):**
+  - **`Mode::Pitch` `NoteKind::Bend`:** ±2.0 st clamped (`0 -> -2.0 st`, `64 -> 0.0 st`, `127 -> +2.0 st`) with spring-back to `0.0` across `HeldPads`/`SelectedTrack`/`AllTracks` on `focusedRack_` (`Ribbon::collectExpression` in `stepProducers`).
+  - **`Mode::User1`/`User2` `ClapTrack`, `ClapFx`, `MidiCc`:** `ClapTrack`/`ClapFx` Track/Rack/Send/Master via `StripPlugModSpsc`/`StripPlugModBus` (`Ribbon::collectStripMods` in `stepModulation`) and `MidiCc` `0..119`; `CLAP_EVENT_PARAM_MOD` with automatic `CLAP_EVENT_PARAM_VALUE` fallback and `baseVal` spring-back.
+  - **Persistence, bridge & UI:** CBOR tags `4..9` in `RibbonItem`, `RibbonTargetMsg` sync via `UtilitySync` -> `EngineBridge`, `TouchStripView::extraTargets` and live value formatting, with `engine/test_ribbon_bend.cpp` / `engine/test_strip_mods.cpp` / `plugin/test_strip_mods.cpp` coverage.
 - **DSP Dedup Hardening (`PR #60` / PR-E1D-1 → PR-E1D-3):**
   - **PR-E1D-1 (`#60`):** `SidechainGraph` double-buffer + dirty coalescing, 2-phase `ForkJoin` cost-floor fast-skip (Core 1+3, Core 2 untouched), and `AnalogFilterSlot` Minimal-Delay contract.
   - **PR-E1D-2 (`#61`):** Shared `dsp::halfband` 2x oversampling kernel, `Distortion` optional 2x oversampling (`fx.distortion.type2`) + `F32x4` `autoGainStage` peak envelope, `MultiDelay` SIMD/denormal cleanup, and `StretchGovernor::postE1DCalibrated()`.
@@ -126,6 +130,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Touch Strip `Repeat` ordering, `STOP` handling & CLAP parameter guards (`fix/plugins-touchstrip-and-pitch-lock`):**
+  - **`Mode::Repeat`:** `Off -> On` stable ordering within a frame/block across `Ribbon::quantizePadHits()`, `Ribbon::collectHits()`, and `NoteRouter::process()`; `STOP` calls `Ribbon::stopRepeats()` (`stoppedRepeats_`) until a fresh pad or strip press.
+  - **`InstanceProcess.cpp`:** `Instance::automate`, `modulate`, and `flushInstead` guard `!std::isfinite(...)` and pass `ParamInfo::cookie` for Touch Strip `StripPlugMod` fallback paths.
 - **Pre-PR-D2 Codebase Remediation Series (`PR #63`–`#67` / PR-E1E-1 → PR-E1E-5):**
   - **PR-E1E-1 (`#63`):** Hardware, platform, audio & MIDI guardrails — `Imx6Display` strict allowlist, `AlsaPcmDevice` removed `snd_pcm_link` + slave-first teardown + symmetric `period_size_near`, `Imx6Power`/`PanelLink` Trap C `20 ms` hold + `4 Hz` resend + display restore + audio drain preserving standby handoff (`rc = 76`), dynamic `stallTimeoutNs` with exponential backoff, analog-loop retry cooldown, and MIDI per-port `maxBacklogNs` + detach guards.
   - **PR-E1E-2 (`#64`):** FAT32 atomicity, anti-OOM & crash safety — decoder `kMaxDecodeFrames`/overflow/loop validation, capped streaming inflate (`64 MiB` cap + `64 KiB` chunks), `Packages`/`StockPackage` atomic-writer routing, single-join autosave + `64`-char safe filename, directory `fsync` + atomic swap recovery, and `statfs` magic detection.

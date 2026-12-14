@@ -1,6 +1,10 @@
 #include "plugin/adapters/PluginEffect.h"
 
+#include "base/Limits.h"
 #include "engine/bridge/EngineBridge.h"
+#include "engine/fx/FxSlotState.h"
+
+#include <clap/ext/params.h>
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +42,15 @@ void PluginEffect::releaseFn(const void* p) noexcept
 
 bool PluginEffect::installInto(engine::bridge::EngineBridge& bridge, int scene, int slot)
 {
+    if (slot >= 0 && slot < engine::fxbank::kFxSlots && scene >= 0 && scene < base::kScenes)
+    {
+        if (busSlot_ < 0)
+        {
+            bus_ = engine::mod::StripPlugModRegistry::findBus(&bridge);
+            busSlot_ = slot;
+        }
+        busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
+    }
     retain();
     // installRaw frees the message's object (our new reference) when the queue is full.
     return bridge.installRaw(engine::bridge::InstallKind::FxPlugin, scene, slot,
@@ -89,6 +102,107 @@ void PluginEffect::Delay::clear(std::uint32_t delay) noexcept
     }
 }
 
+void PluginEffect::drainStripMods() noexcept
+{
+    if (bus_ == nullptr || busSlot_ < 0)
+        return;
+    const std::uint8_t targetScene = bus_->targetSceneFx(busSlot_);
+    const std::uint16_t mask = busSceneMask_.load(std::memory_order_acquire);
+    if (targetScene >= base::kScenes || ((mask >> targetScene) & 1u) == 0)
+        return;
+    engine::mod::StripPlugMod ev {};
+    while (bus_->popFx(busSlot_, ev))
+    {
+        if (ev.scene < base::kScenes && ((mask >> ev.scene) & 1u) != 0)
+            applyStripMod(ev);
+    }
+}
+
+void PluginEffect::applyStripMod(const engine::mod::StripPlugMod& ev) noexcept
+{
+    const auto* p = instance_->param(ev.clapId);
+    if (p == nullptr || p->readOnly())
+        return;
+    if (! std::isfinite(p->minValue) || ! std::isfinite(p->maxValue) || p->maxValue < p->minValue)
+        return;
+    const bool modulatable = (p->flags & CLAP_PARAM_IS_MODULATABLE) != 0;
+    StripModEntry* entry = nullptr;
+    for (auto& e : stripModState_)
+    {
+        if (e.active && e.id == ev.clapId)
+        {
+            entry = &e;
+            break;
+        }
+    }
+    if ((ev.flags & engine::mod::kStripModRelease) != 0)
+    {
+        if (modulatable)
+        {
+            instance_->modulate(ev.clapId, 0.0, 0);
+            if (entry != nullptr)
+                entry->active = false;
+        }
+        else if (entry != nullptr)
+        {
+            instance_->automate(ev.clapId, entry->baseVal, 0);
+            entry->active = false;
+        }
+        return;
+    }
+    if ((ev.flags & engine::mod::kStripModActive) == 0)
+        return;
+    if (entry == nullptr)
+    {
+        for (auto& e : stripModState_)
+        {
+            if (! e.active)
+            {
+                entry = &e;
+                break;
+            }
+        }
+        if (entry == nullptr)
+            return;
+        double baseVal = instance_->value(ev.clapId);
+        if (! std::isfinite(baseVal))
+            baseVal = std::isfinite(p->defaultValue) ? p->defaultValue : p->minValue;
+        baseVal = std::clamp(baseVal, p->minValue, p->maxValue);
+        if (p->stepped())
+            baseVal = std::round(baseVal);
+        entry->id = ev.clapId;
+        entry->baseVal = baseVal;
+        entry->active = true;
+    }
+    const double v01 = std::isfinite(ev.value01) ? std::clamp(static_cast<double>(ev.value01), 0.0, 1.0) : 0.0;
+    double targetVal = p->minValue + (p->maxValue - p->minValue) * v01;
+    if (p->stepped() || (ev.flags & engine::mod::kStripModStepped) != 0)
+        targetVal = std::round(targetVal);
+    targetVal = std::clamp(targetVal, p->minValue, p->maxValue);
+    if (modulatable)
+        instance_->modulate(ev.clapId, targetVal - entry->baseVal, 0);
+    else
+        instance_->automate(ev.clapId, targetVal, 0);
+}
+
+void PluginEffect::releaseActiveStripMods() noexcept
+{
+    for (auto& e : stripModState_)
+    {
+        if (! e.active)
+            continue;
+        const auto* p = instance_->param(e.id);
+        if (p != nullptr && ! p->readOnly())
+        {
+            if ((p->flags & CLAP_PARAM_IS_MODULATABLE) != 0)
+                instance_->modulate(e.id, 0.0, 0);
+            else
+                instance_->automate(e.id, e.baseVal, 0);
+        }
+        e.active = false;
+    }
+}
+
 void PluginEffect::process(const engine::BlockContext& ctx, float* l, float* r) noexcept
 {
     const auto frames = static_cast<std::uint32_t>(std::min(ctx.frames, engine::kBlockFrames));
@@ -98,6 +212,8 @@ void PluginEffect::process(const engine::BlockContext& ctx, float* l, float* r) 
     float* outR = outL + engine::kBlockFrames;
     std::memcpy(inL, l, frames * sizeof(float));
     std::memcpy(inR, r, frames * sizeof(float));
+
+    drainStripMods();
 
     // A block the plug-in did not run (asleep on silence, detached for a restart) is a bypassed one: silence into
     // the wet line, the dry path faded in.
@@ -153,6 +269,7 @@ void PluginEffect::drop(const ::fx::ProcessContext&) noexcept
     // reset and stop_processing now, on this thread (no notes to end: an effect), so its own buffers start empty. A
     // slot that runs it again wakes it, from the dry path back into the wet one, both delay lines emptied first:
     // nothing from before plays. The host detaches an instance that was stopped at once.
+    releaseActiveStripMods();
     instance_->resetNow();
     instance_->stopNow();
     wetGain_ = 0.0f;

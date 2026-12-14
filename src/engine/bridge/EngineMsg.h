@@ -190,7 +190,23 @@ struct InstallMsg
     void (*destroy)(const void*) noexcept = nullptr; // frees `object` off the audio thread (null for samples)
 };
 
-using EngineMsg = std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg>;
+struct RibbonTargetMsg
+{
+    std::uint32_t clapId = 0;
+    std::uint16_t scope = 0;   // FX logical slot 0..173
+    std::uint8_t set = 0;      // 0..1
+    std::uint8_t place = 0;    // 0..7
+    std::uint8_t kind = 0;     // 0=Catalogue, 1=ClapTrack, 2=ClapFx, 3=MidiCc
+    std::uint8_t ccNo = 0;     // 0..119
+    std::uint8_t channel = 0;  // 0=track default, 1..16
+    std::uint8_t flags = 0;    // bit 0: modulatable, bit 1: stepped
+    std::int32_t paramId = -1; // params::ParamId when kind==0 (-1 = none)
+};
+static_assert(sizeof(RibbonTargetMsg) == 16); // lint-ok: struct ABI size (16 bytes)
+static_assert(std::is_trivially_copyable_v<RibbonTargetMsg>);
+
+using EngineMsg =
+    std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg, RibbonTargetMsg>;
 static_assert(std::is_trivially_copyable_v<EngineMsg>);
 static_assert(sizeof(EngineMsg) <= 32);
 } // namespace engine::bridge

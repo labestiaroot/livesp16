@@ -14,16 +14,20 @@
 // The values of the pages are the settings layer's (app/SettingsValues, domain/SystemSettings), not served here.
 #include "app/ExtAudioHost.h"
 #include "app/MidiHost.h"
+#include "app/PluginHost.h"
 #include "app/SettingsValues.h"
 #include "app/StripLive.h"
 #include "app/TouchCalibrate.h"
 #include "app/UiRouter.h"
 #include "app/views/Areas.h"
 #include "app/views/system/SystemViews.h"
+#include "base/Limits.h"
 #include "base/Log.h"
 #include "base/os/Time.h"
 #include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
+#include "engine/fx/FxSlotState.h"
+#include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "gui/screens/touchcal/TouchCalibrationView.h"
 #include "gui/screens/touchstrip/TouchStripView.h"
@@ -31,6 +35,7 @@
 #include "hal/Platform.h"
 #include "model/Project.h"
 #include "params/Params.h"
+#include "plugin/clap/RemoteControls.h"
 
 #include <algorithm>
 #include <array>
@@ -39,6 +44,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #ifndef APP_VERSION
 #define APP_VERSION "?" // set by src/app/CMakeLists.txt from the project's version
@@ -54,6 +60,49 @@ namespace calibration = gui::screens::touchcal;
 
 constexpr std::string_view kLocationsPref = "library.locations";
 constexpr std::int64_t kRefreshNs = 250'000'000, kDiskNs = 5'000'000'000, kVolumesNs = 2'000'000'000;
+constexpr int kMaxRibbonMidiCc = 119;
+constexpr int kRelevantFxSlots = engine::fxbank::kInsertUnits + engine::fxbank::kRackUnits +
+                                 engine::fxbank::kSendBuses * engine::fxbank::kSendUnits +
+                                 engine::fxbank::kMasterUnits;
+
+std::uint8_t clapFlags(const plugin::clap::ParamInfo& p) noexcept
+{
+    std::uint8_t f = 0;
+    if ((p.flags & CLAP_PARAM_IS_MODULATABLE) != 0)
+        f |= 1u;
+    if (p.stepped())
+        f |= 2u;
+    return f;
+}
+
+std::array<int, kRelevantFxSlots> relevantFxSlots(int scene, int track) noexcept
+{
+    std::array<int, kRelevantFxSlots> slots {};
+    std::size_t idx = 0;
+    for (int u = 0; u < engine::fxbank::kInsertUnits; ++u)
+        slots[idx++] = engine::fxbank::insertSlot(track, u);
+    for (int u = 0; u < engine::fxbank::kRackUnits; ++u)
+        slots[idx++] = engine::fxbank::rackSlot(scene, u);
+    for (int b = 0; b < engine::fxbank::kSendBuses; ++b)
+        for (int u = 0; u < engine::fxbank::kSendUnits; ++u)
+            slots[idx++] = engine::fxbank::sendBusSlot(b, u);
+    for (int u = 0; u < engine::fxbank::kMasterUnits; ++u)
+        slots[idx++] = engine::fxbank::masterSlot(u);
+    return slots;
+}
+
+std::string fxSlotTag(int slot)
+{
+    if (slot < engine::fxbank::kRackSlotBase)
+        return "FX" + std::to_string((slot % engine::fxbank::kInsertUnits) + 1);
+    if (slot < engine::fxbank::kSendASlotBase)
+        return "RACK " + std::to_string(((slot - engine::fxbank::kRackSlotBase) % engine::fxbank::kRackUnits) + 1);
+    if (slot < engine::fxbank::kSendBSlotBase)
+        return "SEND A " + std::to_string((slot - engine::fxbank::kSendASlotBase) + 1);
+    if (slot < engine::fxbank::kMasterSlotBase)
+        return "SEND B " + std::to_string((slot - engine::fxbank::kSendBSlotBase) + 1);
+    return "MASTER " + std::to_string((slot - engine::fxbank::kMasterSlotBase) + 1);
+}
 
 std::string rateText(double rate)
 {
@@ -97,6 +146,7 @@ public:
         std::stable_sort(targets_.begin(), targets_.end(), [&](const auto& a, const auto& b) {
             return std::find(order.begin(), order.end(), a.group) < std::find(order.begin(), order.end(), b.group);
         });
+        rebuildExtraTargetsIfNeeded(currentScene(), currentTrack());
     }
 
     const utility::UtilityView* utilityView()
@@ -162,19 +212,87 @@ public:
 
     const touchstrip::TouchStripView* stripView()
     {
+        const int scene = currentScene();
+        const int track = currentTrack();
+        rebuildExtraTargetsIfNeeded(scene, track);
+
         auto& v = strip_;
         for (int s = 0; s < model::kRibbonUserSets; ++s)
             for (int k = 0; k < model::kRibbonItems; ++k)
             {
                 auto& place = v.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(k)];
+                place = {};
+                if (ctx_.bus == nullptr)
+                    continue;
                 const auto& item =
                     ctx_.bus->project().ribbon.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(k)];
                 place.target = item.target;
-                place.path.clear();
-                if (const auto* p = item.target.empty() ? nullptr : params::find(item.target))
-                    place.path = std::string(p->group) + " \xE2\x80\xBA " + std::string(p->label);
+                place.kind = item.kind;
+                place.ccNo = item.ccNo;
+                place.channel = item.channel;
+                place.flags = item.flags;
+                place.scope = item.scope;
+                place.clapId = item.clapId;
+                place.stepped = (item.flags & 2u) != 0;
+
+                if (item.target.empty())
+                    continue;
+                if (item.kind == 0)
+                {
+                    if (const auto* p = params::find(item.target))
+                        place.path = std::string(p->group) + " \xE2\x80\xBA " + std::string(p->label);
+                }
+                else if (item.kind == 1)
+                {
+                    std::string paramName;
+                    if (ctx_.plugins != nullptr && ctx_.plugins->tracks().live(scene, track))
+                    {
+                        if (const auto* node = ctx_.plugins->tracks().node(scene, track))
+                        {
+                            if (const auto* p = node->instance().param(item.clapId))
+                            {
+                                paramName = p->name;
+                                place.minValue = p->minValue;
+                                place.maxValue = p->maxValue;
+                                place.stepped = p->stepped();
+                            }
+                        }
+                    }
+                    if (paramName.empty())
+                        paramName = "#" + std::to_string(item.clapId);
+                    place.path = "PLUGIN \xE2\x80\xBA " + paramName;
+                }
+                else if (item.kind == 2)
+                {
+                    std::string paramName;
+                    if (ctx_.plugins != nullptr && item.scope < engine::fxbank::kFxSlots &&
+                        ctx_.plugins->fx().live(scene, item.scope))
+                    {
+                        if (const auto* node = ctx_.plugins->fx().node(scene, item.scope))
+                        {
+                            if (const auto* p = node->instance().param(item.clapId))
+                            {
+                                paramName = p->name;
+                                place.minValue = p->minValue;
+                                place.maxValue = p->maxValue;
+                                place.stepped = p->stepped();
+                            }
+                        }
+                    }
+                    if (paramName.empty())
+                        paramName = "#" + std::to_string(item.clapId);
+                    place.path = "FX \xE2\x80\xBA " + paramName;
+                }
+                else if (item.kind == 3)
+                {
+                    place.path = "MIDI \xE2\x80\xBA CC " + std::to_string(item.ccNo);
+                    place.minValue = 0.0;
+                    place.maxValue = 127.0;
+                    place.stepped = true;
+                }
             }
         v.targets = targets_;
+        v.extraTargets = extraTargets_;
         v.selectedSet = set_;
         v.selectedPlace = place_;
         v.contact = ctx_.strip != nullptr && ctx_.strip->contact;
@@ -203,8 +321,33 @@ public:
             return true;
         }
         if (c.id == "ribbon.assignItem")
-            return c.c >= 0 && c.c < static_cast<int>(targets_.size()) &&
+            return ctx_.bus != nullptr && c.c >= 0 && c.c < static_cast<int>(targets_.size()) &&
                    sys::assignRibbonItem(*ctx_.bus, c.a, c.b, std::string(targets_[static_cast<std::size_t>(c.c)].key));
+        if (c.id == "ribbon.assignExtra")
+        {
+            if (ctx_.bus == nullptr || c.c < 0 || c.c >= static_cast<int>(extraTargetMeta_.size()))
+                return false;
+            const auto& meta = extraTargetMeta_[static_cast<std::size_t>(c.c)];
+            if (c.a >= 0 && c.a < model::kRibbonUserSets && c.b >= 0 &&
+                c.b < sys::ribbonItems(ctx_.bus->project(), c.a))
+            {
+                const auto& cur =
+                    ctx_.bus->project().ribbon.user[static_cast<std::size_t>(c.a)][static_cast<std::size_t>(c.b)];
+                if (cur.kind == meta.kind && cur.target == meta.key && cur.clapId == meta.clapId &&
+                    cur.scope == meta.scope && cur.ccNo == meta.ccNo && cur.channel == meta.channel &&
+                    cur.flags == meta.flags)
+                    return false;
+            }
+            model::RibbonItem spec;
+            spec.target = meta.key;
+            spec.kind = meta.kind;
+            spec.clapId = meta.clapId;
+            spec.scope = meta.scope;
+            spec.ccNo = meta.ccNo;
+            spec.channel = meta.channel;
+            spec.flags = meta.flags;
+            return sys::assignRibbonItem(*ctx_.bus, c.a, c.b, spec);
+        }
         if (c.id == "ribbon.deleteItem")
             return sys::deleteRibbonItem(*ctx_.bus, c.a, c.b);
         if (c.id == "ribbon.pitchRange")
@@ -382,6 +525,149 @@ private:
         return true;
     }
 
+    struct TargetMeta
+    {
+        std::string key;
+        std::string label;
+        std::string group;
+        std::uint8_t kind = 0; // 0 = Catalogue, 1 = ClapTrack, 2 = ClapFx, 3 = MidiCc
+        std::uint32_t clapId = 0;
+        std::uint16_t scope = 0;
+        std::uint8_t ccNo = 0;
+        std::uint8_t channel = 0;
+        std::uint8_t flags = 0;
+    };
+
+    struct TargetFingerprint
+    {
+        int scene = -1;
+        int track = -1;
+        const void* trackNode = nullptr;
+        std::uint32_t trackRestarts = 0;
+        std::size_t trackParamCount = 0;
+        std::array<const void*, kRelevantFxSlots> fxNodes {};
+        std::array<std::uint32_t, kRelevantFxSlots> fxRestarts {};
+        std::array<std::size_t, kRelevantFxSlots> fxParamCounts {};
+        friend bool operator== (const TargetFingerprint&, const TargetFingerprint&) = default;
+    };
+
+    int currentScene() const noexcept
+    {
+        if (const auto* st = ctx_.state())
+            return st->activeScene();
+        return ctx_.bus != nullptr ? (ctx_.bus->project().settings.currentScene & (base::kScenes - 1)) : 0;
+    }
+
+    int currentTrack() const noexcept
+    {
+        if (const auto* st = ctx_.state())
+            return (st->selectedTrack - 1) & (base::kTracks - 1);
+        return 0;
+    }
+
+    void rebuildExtraTargetsIfNeeded(int scene, int track)
+    {
+        const auto slots = relevantFxSlots(scene, track);
+        TargetFingerprint fp;
+        fp.scene = scene;
+        fp.track = track;
+        if (ctx_.plugins != nullptr)
+        {
+            if (ctx_.plugins->tracks().live(scene, track))
+            {
+                if (const auto* node = ctx_.plugins->tracks().node(scene, track))
+                {
+                    fp.trackNode = node;
+                    fp.trackRestarts = node->instance().restarts();
+                    fp.trackParamCount = node->instance().params().size();
+                }
+            }
+            for (std::size_t i = 0; i < slots.size(); ++i)
+            {
+                const int slot = slots[i];
+                if (ctx_.plugins->fx().live(scene, slot))
+                {
+                    if (const auto* node = ctx_.plugins->fx().node(scene, slot))
+                    {
+                        fp.fxNodes[i] = node;
+                        fp.fxRestarts[i] = node->instance().restarts();
+                        fp.fxParamCounts[i] = node->instance().params().size();
+                    }
+                }
+            }
+        }
+        if (hasExtraTargets_ && fp == extraTargetsFp_)
+            return;
+        extraTargetsFp_ = fp;
+        hasExtraTargets_ = true;
+
+        extraTargetMeta_.clear();
+
+        if (ctx_.plugins != nullptr)
+        {
+            if (ctx_.plugins->tracks().live(scene, track))
+            {
+                if (const auto* node = ctx_.plugins->tracks().node(scene, track))
+                {
+                    for (const auto& p : node->instance().params())
+                    {
+                        if (p.readOnly() || p.hidden())
+                            continue;
+                        TargetMeta m;
+                        m.key = "clap.track." + std::to_string(p.id);
+                        m.label = p.name.empty() ? ("#" + std::to_string(p.id)) : p.name;
+                        m.group = "PLUGIN";
+                        m.kind = 1;
+                        m.clapId = p.id;
+                        m.flags = clapFlags(p);
+                        extraTargetMeta_.push_back(std::move(m));
+                    }
+                }
+            }
+            for (const int slot : slots)
+            {
+                if (! ctx_.plugins->fx().live(scene, slot))
+                    continue;
+                const auto* node = ctx_.plugins->fx().node(scene, slot);
+                if (node == nullptr)
+                    continue;
+                const std::string tag = fxSlotTag(slot);
+                for (const auto& p : node->instance().params())
+                {
+                    if (p.readOnly() || p.hidden())
+                        continue;
+                    TargetMeta m;
+                    m.key = "clap.fx." + std::to_string(slot) + "." + std::to_string(p.id);
+                    m.label = tag + ": " + (p.name.empty() ? ("#" + std::to_string(p.id)) : p.name);
+                    m.group = "FX";
+                    m.kind = 2;
+                    m.clapId = p.id;
+                    m.scope = static_cast<std::uint16_t>(slot);
+                    m.flags = clapFlags(p);
+                    extraTargetMeta_.push_back(std::move(m));
+                }
+            }
+        }
+
+        for (int cc = 0; cc <= kMaxRibbonMidiCc; ++cc)
+        {
+            TargetMeta m;
+            m.key = "midi.cc." + std::to_string(cc);
+            m.label = "CC " + std::to_string(cc);
+            m.group = "MIDI";
+            m.kind = 3;
+            m.ccNo = static_cast<std::uint8_t>(cc);
+            m.channel = 0;
+            m.flags = 2u;
+            extraTargetMeta_.push_back(std::move(m));
+        }
+
+        extraTargets_.clear();
+        extraTargets_.reserve(extraTargetMeta_.size());
+        for (const auto& m : extraTargetMeta_)
+            extraTargets_.push_back({m.key, m.label, m.group});
+    }
+
     AppContext& ctx_;
     utility::UtilityView utility_;
     gui::popups::InputSourcesView inputs_;
@@ -391,6 +677,10 @@ private:
     int selectedLocation_ = -1;
     touchstrip::TouchStripView strip_;
     std::vector<touchstrip::TouchStripView::Target> targets_;
+    std::vector<TargetMeta> extraTargetMeta_;
+    std::vector<touchstrip::TouchStripView::Target> extraTargets_;
+    TargetFingerprint extraTargetsFp_;
+    bool hasExtraTargets_ = false;
     int set_ = 0, place_ = 0;
     std::array<touchcal::Point, 3> touched_ {}; // TOUCH PANEL CALIBRATION's touch.calibrationPoint
 };

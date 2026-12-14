@@ -443,3 +443,111 @@ TEST_CASE("notes.params: the router's catalogue rows map to their fields", "[not
     CHECK(params::spec(ParamId::TrackInput).maxValue == static_cast<double>(model::input::kCodeMax));
     CHECK(static_cast<int>(*params::spec(ParamId::TrackTriggerMode).lockSlot) == kLockSlotTriggerMode);
 }
+
+TEST_CASE("notes.issue54: multi-rack PLUGIN pitch lock on rack!=0 with transpose and Bend interleaving",
+          "[notes][plugin][multirack][issue54]")
+{
+    // Rack 3, Plugin track, SCALE pad mode: a sequencer step's PITCH lock plays as semitones
+    // plus SeqTranspose; the matching NoteOff inherits the exact semitones even with a
+    // NoteKind::Bend interleaved; Sample tracks ignore the PITCH lock.
+    auto r = makeRig();
+    const int kRack = 3;
+    const int kPlugTrack = 5;
+    const int kSampleTrack = 6;
+
+    r->router.setPadMode(PadMode::Scale);
+    r->router.setSelected(kPlugTrack);
+    r->router.setFocusedRack(kRack);
+    r->router.setScene(kRack);
+    // Plugin track at rack 3 with transpose +3.
+    r->param(kPlugTrack, TrackField::Type, static_cast<float>(TrackType::Plugin), kRack);
+    r->param(kPlugTrack, TrackField::Transpose, 3.0f, kRack);
+    // Sample track at same rack (default Sample) with same transpose for contrast.
+    r->param(kSampleTrack, TrackField::Type, static_cast<float>(TrackType::Sample), kRack);
+    r->param(kSampleTrack, TrackField::Transpose, 3.0f, kRack);
+
+    std::array<float, model::kLockSlotCount> plugValues {};
+    plugValues[static_cast<std::size_t>(model::LockSlot::Pitch)] = 4.0f;
+    const LockSet plugLocks {1ULL << static_cast<int>(model::LockSlot::Pitch), plugValues.data(), nullptr};
+
+    const std::int32_t onId = r->router.newNoteId();
+    auto on = Rig::event(kPlugTrack, NoteKind::On, 0, NoteSource::Sequencer, 100);
+    on.rack = static_cast<std::uint8_t>(kRack);
+    on.semitones = 2;
+    on.noteId = onId;
+    on.locks = &plugLocks;
+    r->router.push(on);
+
+    // Interleaved Bend on the same track/rack must not disturb the Off pairing.
+    auto bend = Rig::event(kPlugTrack, NoteKind::Bend, 1, NoteSource::Sequencer, 0);
+    bend.rack = static_cast<std::uint8_t>(kRack);
+    bend.noteId = kNoNote;
+    bend.value = 1.0f;
+    r->router.push(bend);
+
+    auto off = Rig::event(kPlugTrack, NoteKind::Off, 2, NoteSource::Sequencer, 0);
+    off.rack = static_cast<std::uint8_t>(kRack);
+    off.noteId = onId;
+    off.semitones = 0; // producer sends 0; router restores the On semitones
+    r->router.push(off);
+    r->block();
+
+    const auto evs = r->router.blockEvents();
+    const NoteEvent* gotOn = nullptr;
+    const NoteEvent* gotBend = nullptr;
+    const NoteEvent* gotOff = nullptr;
+    for (const auto& e : evs)
+    {
+        if (e.rack != kRack || e.track != kPlugTrack)
+            continue;
+        if (e.kind == NoteKind::On)
+            gotOn = &e;
+        else if (e.kind == NoteKind::Bend)
+            gotBend = &e;
+        else if (e.kind == NoteKind::Off)
+            gotOff = &e;
+    }
+    REQUIRE(gotOn != nullptr);
+    REQUIRE(gotBend != nullptr);
+    REQUIRE(gotOff != nullptr);
+    // 2 (step base) + 4 (PITCH lock rounded) + 3 (transpose) = 9.
+    CHECK(gotOn->semitones == 9);
+    CHECK(gotBend->value == Catch::Approx(1.0f));
+    CHECK(gotOff->semitones == 9);
+    CHECK(gotOff->noteId == onId);
+
+    // Sample track: PITCH lock ignored, only transpose applies.
+    std::array<float, model::kLockSlotCount> sampleValues {};
+    sampleValues[static_cast<std::size_t>(model::LockSlot::Pitch)] = 4.0f;
+    const LockSet sampleLocks {1ULL << static_cast<int>(model::LockSlot::Pitch), sampleValues.data(),
+                                      nullptr};
+    const std::int32_t sId = r->router.newNoteId();
+    auto sOn = Rig::event(kSampleTrack, NoteKind::On, 4, NoteSource::Sequencer, 100);
+    sOn.rack = static_cast<std::uint8_t>(kRack);
+    sOn.semitones = 2;
+    sOn.noteId = sId;
+    sOn.locks = &sampleLocks;
+    r->router.push(sOn);
+    auto sOff = Rig::event(kSampleTrack, NoteKind::Off, 5, NoteSource::Sequencer, 0);
+    sOff.rack = static_cast<std::uint8_t>(kRack);
+    sOff.noteId = sId;
+    sOff.semitones = 0;
+    r->router.push(sOff);
+    r->block();
+    const NoteEvent* sGotOn = nullptr;
+    const NoteEvent* sGotOff = nullptr;
+    for (const auto& e : r->router.blockEvents())
+    {
+        if (e.rack != kRack || e.track != kSampleTrack)
+            continue;
+        if (e.kind == NoteKind::On)
+            sGotOn = &e;
+        else if (e.kind == NoteKind::Off)
+            sGotOff = &e;
+    }
+    REQUIRE(sGotOn != nullptr);
+    REQUIRE(sGotOff != nullptr);
+    // Sample: 2 + 0 (lock ignored) + 3 (transpose) = 5.
+    CHECK(sGotOn->semitones == 5);
+    CHECK(sGotOff->semitones == 5);
+}

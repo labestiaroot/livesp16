@@ -13,8 +13,10 @@
 
 #include "engine/BlockContext.h"
 #include "engine/fx/FxPlugin.h"
+#include "engine/mod/StripPluginMod.h"
 #include "plugin/clap/Instance.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -79,14 +81,28 @@ private:
         void clear(std::uint32_t delay) noexcept; // silence for the next `delay` frames read
     };
     void apply() noexcept;
+    void drainStripMods() noexcept;
+    void applyStripMod(const engine::mod::StripPlugMod& ev) noexcept;
+    void releaseActiveStripMods() noexcept;
     static engine::BlockContext blockOf(const ::fx::ProcessContext& ctx) noexcept;
+
+    struct StripModEntry
+    {
+        clap_id id = 0;
+        double baseVal = 0.0;
+        bool active = false;
+    };
 
     std::unique_ptr<clap::Instance> instance_;
     mutable std::atomic<int> refs_ {1};
     std::atomic<std::uint32_t> target_ {0}, total_ {0}, wetDelay_ {0};
     std::atomic<bool> bypass_ {false};
     std::atomic<float> mix_{1.0f};
+    engine::mod::StripPlugModBus* bus_ = nullptr;
+    int busSlot_ = -1;
+    std::atomic<std::uint16_t> busSceneMask_ {0};
     // audio thread
+    std::array<StripModEntry, 32> stripModState_ {};
     Delay wet_, dry_;
     std::vector<float> scratch_;
     float wetGain_ = 1.0f; // the wet share heard: MIX while the plug-in runs, 0 bypassed (ramps over a block)

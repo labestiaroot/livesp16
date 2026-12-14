@@ -37,6 +37,12 @@ public:
     {
         int target = -1; // ParamId, −1 = empty
         float bottom = 0.0f, top = 1.0f;
+        std::uint8_t kind = 0;
+        std::uint8_t ccNo = 0;
+        std::uint8_t channel = 0;
+        std::uint8_t flags = 0;
+        std::uint16_t scope = 0;
+        std::uint32_t clapId = 0;
         friend bool operator== (const Place&, const Place&) = default;
     };
     struct Config
