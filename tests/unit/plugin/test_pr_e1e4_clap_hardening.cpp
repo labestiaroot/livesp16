@@ -37,19 +37,12 @@ clap_event_header_t makeHeader(std::uint32_t size, std::uint16_t type, std::uint
     return hdr;
 }
 
-// A header-only event buffer: a size-checked push must refuse it from the size field alone, without
-// reading past the header (ASan/UBSan fail a build that does).
-std::array<std::byte, sizeof(clap_event_header_t)> headerOnly(std::uint32_t size, std::uint16_t type)
+// A header-only event: a size-checked push must refuse it from the size field alone, without
+// reading past the header (ASan/UBSan fail a build that does). Returned by value so the object
+// itself carries clap_event_header_t alignment -- no byte-buffer cast (ARM -Wcast-align).
+clap_event_header_t headerOnly(std::uint32_t size, std::uint16_t type) noexcept
 {
-    std::array<std::byte, sizeof(clap_event_header_t)> buf {};
-    const clap_event_header_t hdr = makeHeader(size, type, CLAP_CORE_EVENT_SPACE_ID);
-    std::memcpy(buf.data(), &hdr, sizeof hdr);
-    return buf;
-}
-
-const clap_event_header_t* asHeader(const std::array<std::byte, sizeof(clap_event_header_t)>& buf) noexcept
-{
-    return reinterpret_cast<const clap_event_header_t*>(buf.data());
+    return makeHeader(size, type, CLAP_CORE_EVENT_SPACE_ID);
 }
 } // namespace
 
@@ -78,18 +71,18 @@ TEST_CASE("pr-e1e4: output events reject undersized plugin events without readin
         const auto tinyEnd = headerOnly(sizeof(clap_event_header_t), CLAP_EVENT_PARAM_GESTURE_END);
         const auto tinyNoteEnd = headerOnly(sizeof(clap_event_header_t), CLAP_EVENT_NOTE_END);
         const auto tinyValue = headerOnly(sizeof(clap_event_header_t), CLAP_EVENT_PARAM_VALUE);
-        CHECK_FALSE(list->try_push(list, asHeader(tinyBegin)));
-        CHECK_FALSE(list->try_push(list, asHeader(tinyEnd)));
-        CHECK_FALSE(list->try_push(list, asHeader(tinyNoteEnd)));
-        CHECK_FALSE(list->try_push(list, asHeader(tinyValue)));
+        CHECK_FALSE(list->try_push(list, &tinyBegin));
+        CHECK_FALSE(list->try_push(list, &tinyEnd));
+        CHECK_FALSE(list->try_push(list, &tinyNoteEnd));
+        CHECK_FALSE(list->try_push(list, &tinyValue));
         // Smaller than a header, and one byte short of a gesture: still refused.
         const auto smaller = headerOnly(sizeof(clap_event_header_t) - 1, CLAP_EVENT_PARAM_GESTURE_BEGIN);
-        CHECK_FALSE(list->try_push(list, asHeader(smaller)));
+        CHECK_FALSE(list->try_push(list, &smaller));
         const auto shortGesture =
             headerOnly(sizeof(clap_event_param_gesture_t) - 1, CLAP_EVENT_PARAM_GESTURE_BEGIN);
-        CHECK_FALSE(list->try_push(list, asHeader(shortGesture)));
+        CHECK_FALSE(list->try_push(list, &shortGesture));
         const auto shortNote = headerOnly(sizeof(clap_event_note_t) - 1, CLAP_EVENT_NOTE_END);
-        CHECK_FALSE(list->try_push(list, asHeader(shortNote)));
+        CHECK_FALSE(list->try_push(list, &shortNote));
         CHECK(out.paramCount() == 0u);
         CHECK(out.noteEnds() == 0u);
     }
