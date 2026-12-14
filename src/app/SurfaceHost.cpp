@@ -279,13 +279,16 @@ SurfaceHost::~SurfaceHost() = default;
 
 void SurfaceHost::control(const hal::ControlEvent& e, double nowMs)
 {
-    router_.handle(e, nowMs);
-    if ((port_->captures() & surface::kCaptureSteps) == 0)
+    // Control::Power never reaches the shell's body: with standby capability the app owns it (Bootstrap requests
+    // the standby on Press; the Release must not leak to a body either). Without standby it is still consumed
+    // here so bodies never see a key nothing binds.
+    if (e.control == hal::Control::Power &&
+        (e.kind == hal::ControlEvent::Kind::Press || e.kind == hal::ControlEvent::Kind::Release))
     {
-        auto& st = shell_.state();
-        st.stepHeld = router_.steps().heldStep();
-        st.stepHeldMask = router_.steps().heldMask();
+        changed_ = true;
+        return;
     }
+    router_.handle(e, nowMs);
     changed_ = true;
 }
 
@@ -345,6 +348,8 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
     st.padMuteView = router_.pads().muteHeld()                     ? gui::UiState::PadMuteView::Solo
                      : router_.pads().mode() == domain::PadMode::Mute ? gui::UiState::PadMuteView::Mute
                                                                       : gui::UiState::PadMuteView::None;
+    // Single writer for step-hold state: StepKeys owns it, mirrored here once per frame (Shell::dispatch also
+    // mirrors keys it receives directly, e.g. in tests without a SurfaceHost; control() does not duplicate it).
     if ((port_->captures() & surface::kCaptureSteps) == 0 || router_.steps().heldMask() != 0)
     {
         st.stepHeld = router_.steps().heldStep();

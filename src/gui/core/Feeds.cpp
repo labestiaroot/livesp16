@@ -77,13 +77,20 @@ float toDb(float linear) noexcept
     return linear > 1e-6f ? 20.0f * std::log10(linear) : -120.0f;
 }
 
-void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
+void EngineFeeds::poll(double nowMs, const UiState* state, std::uint16_t silencedMask) noexcept
 {
     if (nowMs == lastPollMs_)
         return;
     const double frameMs = lastPollMs_ < -1e17 ? 1000.0 / 60.0 : std::clamp(nowMs - lastPollMs_, 0.0, 100.0);
     lastPollMs_ = nowMs;
     ++polls_;
+    // UiSync's mute/volume truth also silences racks whose state says muted (single rack-meter truth: Feeds owns
+    // the decaying holds, UiSync owns the mute/volume gating).
+    std::uint16_t silenced = silencedMask;
+    if (state != nullptr)
+        for (std::size_t r = 0; r < base::kRacks; ++r)
+            if (state->racks[r].mute)
+                silenced = static_cast<std::uint16_t>(silenced | (std::uint16_t {1} << r));
     if (live_)
     {
         playhead_ = suppliedPlayhead_;
@@ -109,10 +116,12 @@ void EngineFeeds::poll(double nowMs, const UiState* state) noexcept
         updatePeakHold(sendBPeakHold_, sendBPeakHoldAtMs_, std::max(sendB[0], sendB[1]), nowMs, frameMs);
         for (std::size_t r = 0; r < base::kRacks; ++r)
         {
-            const float rackIn[2] = {toDb(m.rackPeak[r][0]), toDb(m.rackPeak[r][1])};
+            const bool quiet = (silenced & (std::uint16_t {1} << r)) != 0;
+            const float rackIn[2] = {quiet ? kPeakHoldSilenceDb : toDb(m.rackPeak[r][0]),
+                                     quiet ? kPeakHoldSilenceDb : toDb(m.rackPeak[r][1])};
             decay(racks_[r], rackIn, nowMs, frameMs);
             updatePeakHold(rackPeakHold_[r], rackPeakHoldAtMs_[r], std::max(rackIn[0], rackIn[1]), nowMs, frameMs);
-            rackGrDb_[r] = std::isfinite(m.rackGrDb[r]) ? m.rackGrDb[r] : 0.0f;
+            rackGrDb_[r] = (! quiet && std::isfinite(m.rackGrDb[r])) ? m.rackGrDb[r] : 0.0f;
         }
     }
     else if (state != nullptr) // no feed: the shell's master meter and rack fallback

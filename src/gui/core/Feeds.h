@@ -59,7 +59,8 @@ public:
     void reset() noexcept { *this = EngineFeeds {}; }
 
     // Once per frame (a second call with the same nowMs does nothing). `state` may be null.
-    void poll(double nowMs, const UiState* state) noexcept;
+    // `silencedMask`: bit r = rack r is muted/silent (UiSync's mute/volume truth); its levels decay to silence.
+    void poll(double nowMs, const UiState* state, std::uint16_t silencedMask = 0) noexcept;
     bool live() const noexcept { return live_; }
 
     struct Level

@@ -35,6 +35,11 @@ const gui::ColumnSpec* ModelParamSource::spec(std::string_view key) const
     return fallback_ != nullptr ? fallback_->spec(key) : nullptr;
 }
 
+std::uint64_t ModelParamSource::revision() const noexcept
+{
+    return bus_.revision();
+}
+
 float ModelParamSource::get(std::string_view key, std::uint16_t scope) const
 {
     const auto* p = params::find(key);

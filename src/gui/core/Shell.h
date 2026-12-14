@@ -194,6 +194,11 @@ private:
     FixedText<48> tab_{}, tabShown_{};
     FixedText<8> sceneText_{}, patternText_{};
     FixedText<40> muteModeText_{};
+    std::uint64_t muteModeRev_ = 0; // values()->revision() of the cached MUTE MODE summary (0 = untracked)
+    std::uint16_t muteModeScope_ = 0;
+    UiState::PadMuteView muteModeView_ = UiState::PadMuteView::None;
+    int muteModeSteps_ = -1;
+    bool muteModeValid_ = false;
     std::function<DspLoad()> dspLoad_;
     bool dspShown_ = false; // the readout was on at the last frame (a new window starts when it turns on)
     double dspSampledMs_ = -1e18;

@@ -53,14 +53,15 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     const int viewScene = (st.focusedScene >= 0 && st.focusedScene < base::kScenes) ? st.focusedScene : playingScene;
     const auto& scene = p.scenes[static_cast<std::size_t>(viewScene)];
 
+    const std::uint64_t inputsRevision = inputs != nullptr ? inputs->revision : 0;
     const bool revChanged = cache != nullptr && (! cache->valid || cache->projectRevision != projectRevision);
     if (revChanged)
     {
         for (int r = 0; r < base::kScenes; ++r)
             cache->sceneHasContent[static_cast<std::size_t>(r)] = domain::scenes::hasContent(p, r);
     }
-    const bool staticChanged =
-        cache == nullptr || revChanged || cache->scene != viewScene || cache->inputs != inputs;
+    const bool staticChanged = cache == nullptr || revChanged || cache->scene != viewScene ||
+                               cache->inputs != inputs || cache->inputsRevision != inputsRevision;
 
     if (staticChanged)
     {
@@ -180,20 +181,15 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         const auto ri = static_cast<std::size_t>(r);
         const auto& rb = p.scenes[ri].bus;
         auto& rack = st.racks[ri];
+        // Single rack-meter truth: UiSync owns the instantaneous levels and mute/volume gating; the decaying
+        // numeric holds live in EngineFeeds (GuiHost no longer overwrites state.rackPeakHold from the feeds).
         const bool silenced = feed == nullptr || rb.mute || rb.volume <= 0;
-        const float maxPeak = silenced ? 0.0f : std::max(feed->rackPeak[r][0], feed->rackPeak[r][1]);
+        const float maxPeak = (feed != nullptr && ! silenced) ? std::max(feed->rackPeak[r][0], feed->rackPeak[r][1])
+                                                              : 0.0f;
         const float db = maxPeak > 1e-6f ? std::max(-120.0f, 20.0f * std::log10(maxPeak)) : -120.0f;
         rack.levelDb = db;
         rack.peakDb = db;
-        if (silenced)
-            st.rackPeakHold[ri] = -120.0f;
-        else if (db > -96.0f)
-        {
-            const float clamped = std::clamp(db, -96.0f, 6.0f);
-            if (clamped >= st.rackPeakHold[ri])
-                st.rackPeakHold[ri] = clamped;
-        }
-        rack.grDb = (! silenced && std::isfinite(feed->rackGrDb[r])) ? feed->rackGrDb[r] : 0.0f;
+        rack.grDb = (feed != nullptr && ! silenced && std::isfinite(feed->rackGrDb[r])) ? feed->rackGrDb[r] : 0.0f;
     }
 
     if (cache != nullptr)
@@ -201,6 +197,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         cache->projectRevision = projectRevision;
         cache->scene = viewScene;
         cache->inputs = inputs;
+        cache->inputsRevision = inputsRevision;
         cache->valid = true;
     }
 
@@ -209,8 +206,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     static constexpr std::string_view kSyncBadges[] = {{}, "LINK", "MIDI", "MIDI", "AUDIO"};
     const auto source = feed != nullptr ? static_cast<std::size_t>(feed->syncSource) : 0;
     st.syncBadge = source < std::size(kSyncBadges) ? kSyncBadges[source] : std::string_view {};
-    st.syncLost = ! st.syncBadge.empty() && feed->syncLost;
-    if (! st.syncBadge.empty() && feed->syncBpm > 0)
+    st.syncLost = feed != nullptr && ! st.syncBadge.empty() && feed->syncLost;
+    if (feed != nullptr && ! st.syncBadge.empty() && feed->syncBpm > 0)
         bpm = static_cast<double>(feed->syncBpm);
     st.bpm.format("%.1f", bpm);
     st.playing = feed != nullptr && feed->playing;

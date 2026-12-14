@@ -59,7 +59,7 @@ public:
     bool save();
     std::size_t size() const noexcept { return values_.size(); }
     // Bumped by every change of a preference (not of the project-stored keys: the project has its own changes).
-    std::uint64_t revision() const noexcept { return revision_; }
+    std::uint64_t revision() const noexcept override { return revision_; }
 
 private:
     struct SettingKeyLess

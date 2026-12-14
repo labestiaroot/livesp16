@@ -183,6 +183,7 @@ void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& s
 
     // Top row: R01..R16 colour chip + M/S/PLAY micro-badges
     char numBuf[8];
+    static_assert(kScenes <= 99, "scene labels use %02d");
     std::snprintf(numBuf, sizeof numBuf, "R%02d", std::clamp(r1, 1, kScenes));
     const bool litChip = rack.hasContent || rack.assignedTrackCount > 0 || activeScene || isPlaying;
     dl.fill({b.x + 6.0f, b.y + 6.0f, 34.0f, 20.0f}, litChip ? colour : colourDim, chipRad);

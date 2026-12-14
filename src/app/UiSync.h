@@ -35,6 +35,7 @@ struct UiSyncCache
     std::uint64_t projectRevision = 0;
     int scene = -1;
     const gui::popups::InputSourcesView* inputs = nullptr;
+    std::uint64_t inputsRevision = 0; // InputSourcesView::revision: content key, not the pointer
     std::array<bool, base::kScenes> sceneHasContent {};
     bool valid = false;
 };

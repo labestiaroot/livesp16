@@ -265,7 +265,6 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     else
     {
         shell_->frame(dl_, nowMs);
-        state.rackPeakHold = shell_->feeds().rackPeakHold();
     }
     if (unblank)
         renderer_->invalidate();
