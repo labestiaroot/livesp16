@@ -14,6 +14,7 @@
 // NOTE_OFF, or CC 123 in MIDI: tails ring); the second STOP chokes them (NOTE_CHOKE, or CC 120).
 #pragma once
 
+#include "engine/mod/StripPluginMod.h"
 #include "engine/sources/InstrumentSource.h"
 #include "plugin/clap/Instance.h"
 
@@ -65,6 +66,7 @@ public:
 
     // ---- audio thread ----
     void push(const engine::notes::NoteEvent& e) noexcept override;
+    void pushStripMod(const engine::mod::StripPlugMod& ev) noexcept override;
     void allNotesOff(int frame) noexcept override;
     bool render(const engine::BlockContext& ctx, float* l, float* r) noexcept override;
     bool sounding() const noexcept override
@@ -78,12 +80,24 @@ public:
 
 private:
     ~PluginInstrument() override = default;
+    struct StripModEntry
+    {
+        clap_id id = 0;
+        double baseVal = 0.0;
+        bool active = false;
+    };
+    void drainStripMods() noexcept;
+    void applyStripMod(const engine::mod::StripPlugMod& ev) noexcept;
+    void releaseActiveStripMods() noexcept;
+
     std::unique_ptr<clap::Instance> instance_;
     mutable std::atomic<int> refs_ {1};
     std::atomic<bool> bypass_ = false;
     std::atomic<bool> pendingAllOff_ {false};
     std::atomic<bool> detaching_ {false};
     // audio thread
+    engine::mod::StripPlugModSpsc<32> stripMods_ {};
+    std::array<StripModEntry, 32> stripModState_ {};
     bool choked_ = false; // this BYPASS's choke was sent
     alignas(16) std::array<float, engine::kBlockFrames> unheardL_ = {}, unheardR_ = {};
 };

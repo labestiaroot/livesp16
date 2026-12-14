@@ -18,6 +18,7 @@ class CommandBus;
 namespace model
 {
 struct Project;
+struct RibbonItem;
 }
 
 namespace domain::system
@@ -54,6 +55,8 @@ bool setRibbonRange(edit::CommandBus& bus, int set, int place, bool top, double 
 // Puts `target` (a catalogue key) on `place`; a place past the list's end appends; a new target starts at the full
 // range. An empty target deletes. True when changed.
 bool assignRibbonItem(edit::CommandBus& bus, int set, int place, const std::string& target);
+// Overload for typed RibbonItem targets (Catalogue, ClapTrack, ClapFx, MidiCc) with strict field validation.
+bool assignRibbonItem(edit::CommandBus& bus, int set, int place, const model::RibbonItem& spec);
 // Removes the item; the later ones move up. True when there was one.
 bool deleteRibbonItem(edit::CommandBus& bus, int set, int place);
 // TOUCH STRIP SETTING (PITCH RANGE): ±cents as one undo step.

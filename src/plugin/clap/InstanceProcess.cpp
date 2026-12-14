@@ -127,10 +127,11 @@ void Instance::pushNote(const engine::notes::NoteEvent& e) noexcept
 
 bool Instance::automate(clap_id id, double value, int frame) noexcept
 {
-    if (audio_.load(std::memory_order_acquire) == Detached)
+    if (audio_.load(std::memory_order_acquire) == Detached || ! std::isfinite(value))
         return false;
     const auto t = static_cast<std::uint32_t>(std::clamp(frame, 0, static_cast<int>(maxFrames_) - 1));
-    if (! events_.paramValue(t, id, value, nullptr))
+    const ParamInfo* info = param(id);
+    if (! events_.paramValue(t, id, value, info != nullptr ? info->cookie : nullptr))
         return false;
     if (! fromAudio_.push({OutputEvents::Param::Value, id, value}))
         rescanParams_.store(true, std::memory_order_release);
@@ -139,10 +140,11 @@ bool Instance::automate(clap_id id, double value, int frame) noexcept
 
 bool Instance::modulate(clap_id id, double amount, int frame) noexcept
 {
-    if (audio_.load(std::memory_order_acquire) == Detached)
+    if (audio_.load(std::memory_order_acquire) == Detached || ! std::isfinite(amount))
         return false;
     const auto t = static_cast<std::uint32_t>(std::clamp(frame, 0, static_cast<int>(maxFrames_) - 1));
-    return events_.paramMod(t, id, amount, nullptr);
+    const ParamInfo* info = param(id);
+    return events_.paramMod(t, id, amount, info != nullptr ? info->cookie : nullptr);
 }
 
 bool Instance::pushNote_(const engine::notes::NoteEvent& e, NoteDialect d) noexcept
@@ -176,7 +178,10 @@ void Instance::flushInstead() noexcept
         {
             ++n;
             if (p.kind == OutputEvents::Param::Value)
-                events_.paramValue(0, p.id, p.value, nullptr);
+            {
+                const ParamInfo* info = param(p.id);
+                events_.paramValue(0, p.id, p.value, info != nullptr ? info->cookie : nullptr);
+            }
             else
                 events_.paramGesture(p.kind == OutputEvents::Param::Begin ? CLAP_EVENT_PARAM_GESTURE_BEGIN
                                                                           : CLAP_EVENT_PARAM_GESTURE_END,

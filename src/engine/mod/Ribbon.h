@@ -43,12 +43,15 @@
 
 #include "engine/BlockContext.h"
 #include "engine/mod/ModMatrix.h"
+#include "engine/mod/StripPluginMod.h"
 #include "engine/notes/NoteEvent.h"
 #include "engine/notes/TrackSettings.h"
 #include "model/Enums.h"
 #include "model/RibbonLaw.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <span>
 
@@ -59,10 +62,24 @@ using RibbonApplyTo = model::ribbon::ApplyTo;
 using RibbonRepeatZones = model::ribbon::RepeatZones;
 using RibbonRepeatPriority = model::ribbon::RepeatPriority;
 
+enum class RibbonPlugKind : std::uint8_t
+{
+    Catalogue = 0,
+    ClapTrack = 1,
+    ClapFx    = 2,
+    MidiCc    = 3
+};
+
 struct RibbonItem
 {
     params::ParamId target = kNoDest; // kNoDest = empty slot
     float bottom01 = 0.0f, top01 = 1.0f;
+    RibbonPlugKind plugKind = RibbonPlugKind::Catalogue;
+    std::uint8_t ccNo = 0;
+    std::uint8_t channel = 0; // 0 = track default, 1..16 explicit
+    std::uint8_t flags = 0;   // bit 0: modulatable hint, bit 1: stepped
+    std::uint16_t scope = 0;  // FX slot 0..173
+    std::uint32_t clapId = 0; // CLAP param_id
 };
 
 class Ribbon
@@ -126,6 +143,12 @@ public:
             if (! sink.push(hits[static_cast<std::size_t>(i)]))
                 ++dropped_;
     }
+    // Step 6, before router_.process(): PITCH NoteKind::Bend (±2.0 st) and USER MidiCc NoteKind::Cc for Plugin tracks.
+    template <class Sink>
+    void collectExpression(const BlockContext& ctx, Sink& sink, std::uint16_t pluginTracksMask = 0xFFFFu) noexcept;
+    // Step 7, in Engine::stepModulation(): USER1/USER2 ClapTrack and ClapFx StripPlugMod events with spring-back release.
+    template <class TrackPush, class FxPush>
+    void collectStripMods(TrackPush&& pushTrack, FxPush&& pushFx, std::uint16_t pluginTracksMask = 0xFFFFu) noexcept;
     // Step 6, after the router: the block's applied events (held pads) and the pad state (selected track).
     void observe(std::span<const notes::NoteEvent> events, const notes::PadState& pads) noexcept;
     // Before ModMatrix::applyBlock: the changes of the strip's contributions (set / clear of the Ribbon and PitchBend
@@ -177,6 +200,7 @@ private:
     // The wanted contributions of every target track (≤ kMaxOut), from mode / position / items.
     int wanted(std::array<Out, kMaxOut>& out) const noexcept;
     std::uint16_t repeatTargets() const noexcept;
+    std::uint16_t computeTargets() const noexcept;
     void changed() noexcept { dirty_ = true; }
     bool quantizing(const BlockContext&) const noexcept;
     void deferPress(const notes::NoteEvent&) noexcept;
@@ -230,6 +254,23 @@ private:
     std::uint16_t pubMask_ = 0, retry_ = 0;
     std::array<float, kTracks> bend_ {}, bendPub_ {}; // pitch bend offsets (normalised) wanted / published
     std::uint16_t bendMask_ = 0, bendPubMask_ = 0;
+    std::array<float, kTracks> lastBend_ {}; // Plugin Bend hysteresis (semitones)
+    std::uint16_t lastBendMask_ = 0;
+    std::uint8_t lastBendRack_ = 0;
+    std::array<std::array<std::int16_t, kTracks>, model::ribbon::kUserItems> lastCc_ {}; // 0 = unset, ccVal + 1
+    struct ActiveStripPlug
+    {
+        RibbonPlugKind kind = RibbonPlugKind::Catalogue;
+        std::uint32_t clapId = 0;
+        std::uint16_t fxSlot = 0;
+        std::uint16_t trackMask = 0;
+        std::uint8_t rack = 0;
+        std::uint8_t flags = 0;
+        bool fxActive = false;
+        std::array<float, kTracks> trackLastVal {};
+        float fxLastVal = -1.0f;
+    };
+    std::array<ActiveStripPlug, model::ribbon::kUserItems> activePlugMod_ {};
     bool dirty_ = true, bendDirty_ = false;
     int focusedRack_ = 0;
     std::uint64_t refused_ = 0;
@@ -313,6 +354,282 @@ void Ribbon::publish(Matrix& matrix) noexcept
                 matrix.clear(t, pitchId_, ModSource::PitchBend);
                 bendPubMask_ = static_cast<std::uint16_t>(bendPubMask_ & ~bit);
             }
+        }
+    }
+}
+
+template <class Sink>
+void Ribbon::collectExpression(const BlockContext& ctx, Sink& sink, std::uint16_t pluginTracksMask) noexcept
+{
+    (void) ctx;
+    const int p = effectivePosition();
+    const bool pitchEngaged = (mode_ == Mode::Pitch && p >= 0);
+    const std::uint16_t activeTargets = (p >= 0 && mode_ != Mode::Repeat) ? computeTargets() : 0;
+    const std::uint16_t wantPitchTargets = pitchEngaged ? static_cast<std::uint16_t>(activeTargets & pluginTracksMask) : 0;
+
+    float bendSemis = 0.0f;
+    if (pitchEngaged)
+    {
+        bendSemis = pitchCents() / 100.0f;
+        if (! std::isfinite(bendSemis))
+            bendSemis = 0.0f;
+        bendSemis = std::clamp(bendSemis, -2.0f, 2.0f);
+    }
+
+    for (int t = 0; t < kTracks; ++t)
+    {
+        const auto bit = static_cast<std::uint16_t>(1u << t);
+        const bool had = (lastBendMask_ & bit) != 0;
+        const bool keepSameRack = pitchEngaged && (lastBendRack_ == focusedRack_) && ((wantPitchTargets & bit) != 0);
+        if (had && ! keepSameRack)
+        {
+            notes::NoteEvent rel {};
+            rel.rack = lastBendRack_;
+            rel.track = static_cast<std::uint8_t>(t);
+            rel.kind = notes::NoteKind::Bend;
+            rel.source = notes::NoteSource::Pad;
+            rel.frame = 0;
+            rel.value = 0.0f;
+            if (sink.push(rel))
+            {
+                lastBend_[static_cast<std::size_t>(t)] = 0.0f;
+                lastBendMask_ = static_cast<std::uint16_t>(lastBendMask_ & ~bit);
+            }
+            else
+            {
+                ++dropped_;
+            }
+        }
+    }
+
+    if (pitchEngaged)
+    {
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto bit = static_cast<std::uint16_t>(1u << t);
+            if ((wantPitchTargets & bit) == 0)
+                continue;
+            if ((lastBendMask_ & bit) != 0 && lastBendRack_ != focusedRack_)
+                continue;
+            const auto ti = static_cast<std::size_t>(t);
+            if (bendSemis != lastBend_[ti])
+            {
+                notes::NoteEvent ev {};
+                ev.rack = static_cast<std::uint8_t>(focusedRack_);
+                ev.track = static_cast<std::uint8_t>(t);
+                ev.kind = notes::NoteKind::Bend;
+                ev.source = notes::NoteSource::Pad;
+                ev.frame = 0;
+                ev.value = bendSemis;
+                if (sink.push(ev))
+                {
+                    lastBend_[ti] = bendSemis;
+                    lastBendRack_ = static_cast<std::uint8_t>(focusedRack_);
+                    lastBendMask_ = static_cast<std::uint16_t>(
+                        bendSemis != 0.0f ? (lastBendMask_ | bit) : (lastBendMask_ & ~bit));
+                }
+                else
+                {
+                    ++dropped_;
+                }
+            }
+        }
+    }
+
+    const bool userEngaged = (p >= 0) && (mode_ == Mode::User1 || mode_ == Mode::User2);
+    if (! userEngaged)
+    {
+        for (auto& row : lastCc_)
+            row.fill(0);
+        return;
+    }
+    const int setIdx = mode_ == Mode::User1 ? 0 : 1;
+    const std::uint16_t ccTargets = static_cast<std::uint16_t>(activeTargets & pluginTracksMask);
+    for (int s = 0; s < model::ribbon::kUserItems; ++s)
+    {
+        const auto si = static_cast<std::size_t>(s);
+        const UserItem& it = items_[static_cast<std::size_t>(setIdx)][si];
+        if (it.plugKind != RibbonPlugKind::MidiCc || it.ccNo > 119)
+        {
+            lastCc_[si].fill(0);
+            continue;
+        }
+        float norm = model::ribbon::userValue(p, it.bottom01, it.top01);
+        if (! std::isfinite(norm))
+            norm = 0.0f;
+        norm = std::clamp(norm, 0.0f, 1.0f);
+        const int ccVal = std::clamp(static_cast<int>(std::lround(norm * 127.0f)), 0, 127);
+        const std::int16_t ccToken = static_cast<std::int16_t>(ccVal + 1);
+        const std::uint8_t ch =
+            (it.channel >= 1 && it.channel <= base::kMidiChannels) ? static_cast<std::uint8_t>(it.channel - 1) : 0;
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            if ((ccTargets & (1u << t)) == 0)
+            {
+                lastCc_[si][ti] = 0;
+                continue;
+            }
+            if (lastCc_[si][ti] != ccToken)
+            {
+                notes::NoteEvent ev {};
+                ev.rack = static_cast<std::uint8_t>(focusedRack_);
+                ev.track = static_cast<std::uint8_t>(t);
+                ev.kind = notes::NoteKind::Cc;
+                ev.source = notes::NoteSource::Pad;
+                ev.frame = 0;
+                ev.key = it.ccNo;
+                ev.channel = ch;
+                ev.value = static_cast<float>(ccVal);
+                if (sink.push(ev))
+                    lastCc_[si][ti] = ccToken;
+                else
+                    ++dropped_;
+            }
+        }
+    }
+}
+
+template <class TrackPush, class FxPush>
+void Ribbon::collectStripMods(TrackPush&& pushTrack, FxPush&& pushFx, std::uint16_t pluginTracksMask) noexcept
+{
+    const int p = effectivePosition();
+    const bool userEngaged = (p >= 0) && (mode_ == Mode::User1 || mode_ == Mode::User2);
+    const int setIdx = mode_ == Mode::User1 ? 0 : 1;
+    const std::uint16_t activeTargets = userEngaged ? computeTargets() : 0;
+    const std::uint16_t wantTracks = static_cast<std::uint16_t>(activeTargets & pluginTracksMask);
+
+    for (int s = 0; s < model::ribbon::kUserItems; ++s)
+    {
+        const auto si = static_cast<std::size_t>(s);
+        auto& prev = activePlugMod_[si];
+        const UserItem& it = items_[static_cast<std::size_t>(setIdx)][si];
+        const bool isClapTrack = userEngaged && it.plugKind == RibbonPlugKind::ClapTrack;
+        const bool isClapFx =
+            userEngaged && it.plugKind == RibbonPlugKind::ClapFx && it.scope < base::kTotalFxChainSlots;
+
+        if (prev.kind == RibbonPlugKind::ClapTrack && prev.trackMask != 0)
+        {
+            for (int t = 0; t < kTracks; ++t)
+            {
+                const auto bit = static_cast<std::uint16_t>(1u << t);
+                if ((prev.trackMask & bit) == 0)
+                    continue;
+                const bool stillSame = isClapTrack && (prev.rack == focusedRack_) && (prev.clapId == it.clapId)
+                                       && ((wantTracks & bit) != 0);
+                if (! stillSame)
+                {
+                    StripPlugMod rel {};
+                    rel.clapId = prev.clapId;
+                    rel.value01 = 0.0f;
+                    rel.base01 = 0.0f;
+                    rel.kind = (prev.flags & 1u) != 0 ? StripPlugKind::Mod : StripPlugKind::Value;
+                    rel.scope = StripPlugScope::TrackInstrument;
+                    rel.scene = prev.rack;
+                    rel.track = static_cast<std::uint8_t>(t);
+                    rel.fxSlot = 0;
+                    rel.channel = 0;
+                    rel.flags = static_cast<std::uint8_t>(kStripModRelease
+                                                          | ((prev.flags & 2u) != 0 ? kStripModStepped : 0u));
+                    pushTrack(static_cast<int>(prev.rack), t, rel);
+                    prev.trackMask = static_cast<std::uint16_t>(prev.trackMask & ~bit);
+                    prev.trackLastVal[static_cast<std::size_t>(t)] = -1.0f;
+                }
+            }
+        }
+
+        bool deferCrossRackFx = false;
+        if (prev.kind == RibbonPlugKind::ClapFx && prev.fxActive)
+        {
+            const bool stillSameFx =
+                isClapFx && (prev.rack == focusedRack_) && (prev.clapId == it.clapId) && (prev.fxSlot == it.scope);
+            if (! stillSameFx)
+            {
+                if (isClapFx && prev.fxSlot == it.scope && prev.rack != focusedRack_)
+                    deferCrossRackFx = true; // let prev.rack drain release before new rack writes targetSceneFx
+                StripPlugMod rel {};
+                rel.clapId = prev.clapId;
+                rel.value01 = 0.0f;
+                rel.base01 = 0.0f;
+                rel.kind = (prev.flags & 1u) != 0 ? StripPlugKind::Mod : StripPlugKind::Value;
+                rel.scope = StripPlugScope::FxSlot;
+                rel.scene = prev.rack;
+                rel.track = 0;
+                rel.fxSlot = prev.fxSlot;
+                rel.channel = 0;
+                rel.flags = static_cast<std::uint8_t>(kStripModRelease
+                                                      | ((prev.flags & 2u) != 0 ? kStripModStepped : 0u));
+                pushFx(static_cast<int>(prev.fxSlot), rel);
+                prev.fxActive = false;
+                prev.fxLastVal = -1.0f;
+            }
+        }
+
+        if (isClapTrack && wantTracks != 0)
+        {
+            float val01 = model::ribbon::userValue(p, it.bottom01, it.top01);
+            if (! std::isfinite(val01))
+                val01 = 0.0f;
+            val01 = std::clamp(val01, 0.0f, 1.0f);
+            for (int t = 0; t < kTracks; ++t)
+            {
+                const auto bit = static_cast<std::uint16_t>(1u << t);
+                if ((wantTracks & bit) == 0)
+                    continue;
+                const auto ti = static_cast<std::size_t>(t);
+                if ((prev.trackMask & bit) == 0 || prev.trackLastVal[ti] != val01)
+                {
+                    StripPlugMod ev {};
+                    ev.clapId = it.clapId;
+                    ev.value01 = val01;
+                    ev.base01 = 0.0f;
+                    ev.kind = (it.flags & 1u) != 0 ? StripPlugKind::Mod : StripPlugKind::Value;
+                    ev.scope = StripPlugScope::TrackInstrument;
+                    ev.scene = static_cast<std::uint8_t>(focusedRack_);
+                    ev.track = static_cast<std::uint8_t>(t);
+                    ev.fxSlot = 0;
+                    ev.channel = it.channel;
+                    ev.flags = static_cast<std::uint8_t>(kStripModActive
+                                                         | ((it.flags & 2u) != 0 ? kStripModStepped : 0u));
+                    pushTrack(focusedRack_, t, ev);
+                    prev.trackLastVal[ti] = val01;
+                    prev.trackMask = static_cast<std::uint16_t>(prev.trackMask | bit);
+                }
+            }
+            prev.kind = RibbonPlugKind::ClapTrack;
+            prev.clapId = it.clapId;
+            prev.rack = static_cast<std::uint8_t>(focusedRack_);
+            prev.flags = it.flags;
+        }
+        else if (isClapFx && ! deferCrossRackFx)
+        {
+            float val01 = model::ribbon::userValue(p, it.bottom01, it.top01);
+            if (! std::isfinite(val01))
+                val01 = 0.0f;
+            val01 = std::clamp(val01, 0.0f, 1.0f);
+            if (! prev.fxActive || prev.fxLastVal != val01)
+            {
+                StripPlugMod ev {};
+                ev.clapId = it.clapId;
+                ev.value01 = val01;
+                ev.base01 = 0.0f;
+                ev.kind = (it.flags & 1u) != 0 ? StripPlugKind::Mod : StripPlugKind::Value;
+                ev.scope = StripPlugScope::FxSlot;
+                ev.scene = static_cast<std::uint8_t>(focusedRack_);
+                ev.track = 0;
+                ev.fxSlot = it.scope;
+                ev.channel = it.channel;
+                ev.flags = static_cast<std::uint8_t>(kStripModActive
+                                                     | ((it.flags & 2u) != 0 ? kStripModStepped : 0u));
+                pushFx(static_cast<int>(it.scope), ev);
+                prev.fxLastVal = val01;
+                prev.fxActive = true;
+            }
+            prev.kind = RibbonPlugKind::ClapFx;
+            prev.clapId = it.clapId;
+            prev.fxSlot = it.scope;
+            prev.rack = static_cast<std::uint8_t>(focusedRack_);
+            prev.flags = it.flags;
         }
     }
 }

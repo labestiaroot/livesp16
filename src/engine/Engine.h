@@ -49,6 +49,7 @@
 #include "engine/mod/ModMatrix.h"
 #include "engine/mod/MotionPlayer.h"
 #include "engine/mod/Ribbon.h"
+#include "engine/mod/StripPluginMod.h"
 #include "engine/notes/NoteRouter.h"
 #include "engine/parallel/ForkJoin.h"
 #include "engine/scene/SceneImage.h"
@@ -225,6 +226,8 @@ public:
     mod::LfoStage& lfos() noexcept { return lfos_; }
     mod::MotionPlayer& motion() noexcept { return motion_; }
     mod::Ribbon& ribbon() noexcept { return ribbon_; }
+    mod::StripPlugModBus& stripModBus() noexcept { return stripModBus_; }
+    const mod::StripPlugModBus& stripModBus() const noexcept { return stripModBus_; }
     afs::AnalogFilterSlot& analogFilter() noexcept { return afs_; }
     fxbank::FxSlotBank& fx() noexcept { return fx_; }
     const fxbank::FxSlotBank& fx() const noexcept { return fx_; }
@@ -397,6 +400,7 @@ private:
     mod::TrackModSink modSink_;
     mod::MotionPlayer motion_;
     mod::Ribbon ribbon_;
+    mod::StripPlugModBus stripModBus_ {};
     fxbank::FxSlotBank fx_;
     mix::Hooks hooks_ {};
     afs::AnalogFilterSlot afs_;

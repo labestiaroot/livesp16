@@ -992,6 +992,7 @@ void Engine::stepProducers() noexcept
     sequencer_.collect(ctx_, b.timing, router_);
     perf_.process(ctx_, b.timing, router_);
     ribbon_.collect(ctx_, router_);
+    ribbon_.collectExpression(ctx_, router_, sources_.pluginTracksMask(ribbon_.focusedRack()));
     if (router_.pending() > 0) [[unlikely]]
     {
         const bool preStealTails = voicePool_.hasActiveStealTails();
@@ -1059,6 +1060,16 @@ void Engine::stepModulation() noexcept
     lfos_.process(ctx_, b.timing.scene, router_.blockEvents(), matrix_);
     motion_.process(ctx_, b.timing, matrix_);
     ribbon_.publish(matrix_);
+    const int focused = ribbon_.focusedRack();
+    ribbon_.collectStripMods(
+        [this](int rack, int track, const mod::StripPlugMod& ev) noexcept {
+            if (auto* inst = sources_.instrument(rack, track); inst != nullptr)
+                inst->pushStripMod(ev);
+        },
+        [this](int fxSlot, const mod::StripPlugMod& ev) noexcept {
+            stripModBus_.pushFx(fxSlot, ev);
+        },
+        sources_.pluginTracksMask(focused));
     seq::applyFxLocks(router_, fx_);
     matrix_.applyBlock(fx_, modSink_);
 }

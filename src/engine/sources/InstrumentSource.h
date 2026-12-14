@@ -12,6 +12,7 @@
 #pragma once
 
 #include "engine/BlockContext.h"
+#include "engine/mod/StripPluginMod.h"
 #include "engine/notes/NoteEvent.h"
 
 namespace engine::sources
@@ -27,5 +28,7 @@ public:
     // The engine renders this instrument no more although it may still sound (a fade-out pushed out by newer ones):
     // it lets go now, as in a last block (ctx: this block's context), ending what it holds. Default: nothing to end.
     virtual void drop(const BlockContext& ctx) noexcept { (void)ctx; }
+    // Touch-strip USER1/USER2 modulation event for a CLAP instrument parameter (audio thread, RT-safe).
+    virtual void pushStripMod(const mod::StripPlugMod&) noexcept {}
 };
 } // namespace engine::sources

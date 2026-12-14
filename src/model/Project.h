@@ -8,6 +8,7 @@
 #include "model/Scene.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,8 +54,14 @@ struct Arrangement
 
 struct RibbonItem
 {
-    std::string target {}; // parameter key ("" = none)
+    std::string target {}; // parameter key ("" = none, or canonical CLAP/CC key)
     double top = 1.0, bottom = 0.0;
+    std::uint8_t kind = 0;    // 0 = Catalogue, 1 = ClapTrack, 2 = ClapFx, 3 = MidiCc
+    std::uint32_t clapId = 0; // CLAP parameter id
+    std::uint16_t scope = 0;  // FX logical slot 0..173 (kind == 2)
+    std::uint8_t ccNo = 0;    // MIDI CC 0..119 (kind == 3)
+    std::uint8_t channel = 0; // 0 = track default, 1..16 explicit (kind == 3)
+    std::uint8_t flags = 0;   // bit 0: modulatable, bit 1: stepped
     Unknown unknown {};
     friend bool operator== (const RibbonItem&, const RibbonItem&) = default;
 };

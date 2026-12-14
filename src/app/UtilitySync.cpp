@@ -22,10 +22,29 @@ UtilitySync::Config UtilitySync::wanted() const
             {
                 const auto& item = r.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(k)];
                 auto& p = c.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(k)];
-                const auto* spec = item.target.empty() ? nullptr : params::find(item.target);
-                p.target = spec != nullptr && spec->has(params::kStripTarget) ? static_cast<int>(spec->id) : -1;
                 p.bottom = static_cast<float>(item.bottom);
                 p.top = static_cast<float>(item.top);
+                if (item.target.empty())
+                {
+                    p.target = -1;
+                    p.kind = 0;
+                }
+                else if (item.kind == 0)
+                {
+                    const auto* spec = params::find(item.target);
+                    p.target = spec != nullptr && spec->has(params::kStripTarget) ? static_cast<int>(spec->id) : -1;
+                    p.kind = 0;
+                }
+                else if (item.kind <= 3)
+                {
+                    p.target = -1;
+                    p.kind = item.kind;
+                    p.clapId = item.clapId;
+                    p.scope = item.scope;
+                    p.ccNo = item.ccNo;
+                    p.channel = item.channel;
+                    p.flags = item.flags;
+                }
             }
     }
     c.applyTo = static_cast<int>(std::lround(settings_.get("ribbon.applyTo", 0)));
@@ -53,8 +72,29 @@ void UtilitySync::frame()
         {
             const auto& p = c.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(k)];
             const auto& o = old.user[static_cast<std::size_t>(s)][static_cast<std::size_t>(k)];
-            if (all || p.target != o.target)
-                post(ControlId::RibbonItemTarget, static_cast<float>(p.target), false, s, k);
+            const bool targetDiff = all || p.kind != o.kind || p.target != o.target || p.clapId != o.clapId ||
+                                    p.scope != o.scope || p.ccNo != o.ccNo || p.channel != o.channel ||
+                                    p.flags != o.flags;
+            if (targetDiff)
+            {
+                if (p.kind == 0)
+                    post(ControlId::RibbonItemTarget, static_cast<float>(p.target), false, s, k);
+                else
+                {
+                    engine::bridge::RibbonTargetMsg msg;
+                    msg.clapId = p.clapId;
+                    msg.scope = p.scope;
+                    msg.set = static_cast<std::uint8_t>(s);
+                    msg.place = static_cast<std::uint8_t>(k);
+                    msg.kind = p.kind;
+                    msg.ccNo = p.ccNo;
+                    msg.channel = p.channel;
+                    msg.flags = p.flags;
+                    msg.paramId = -1;
+                    ok = bridge_.post(msg) && ok;
+                    ++posts_;
+                }
+            }
             if (all || p.bottom != o.bottom)
                 post(ControlId::RibbonItemRange, p.bottom, false, s, k);
             if (all || p.top != o.top)

@@ -248,10 +248,43 @@ bool assignRibbonItem(edit::CommandBus& bus, int set, int place, const std::stri
         return false;
     auto next = std::make_unique<model::RibbonSettings>(bus.project().ribbon);
     auto& item = next->user[static_cast<std::size_t>(set)][static_cast<std::size_t>(at)];
-    if (item.target == target)
+    if (item.kind == 0 && item.target == target)
         return false;
     item = model::RibbonItem {};
     item.target = target;
+    bus.execute(edit::makeExchange("ASSIGN", ribbonSlot(), std::move(next)));
+    return true;
+}
+
+bool assignRibbonItem(edit::CommandBus& bus, int set, int place, const model::RibbonItem& spec)
+{
+    if (spec.target.empty())
+        return deleteRibbonItem(bus, set, place);
+    if (! validPlace(set, place))
+        return false;
+    if (spec.kind > 3 || spec.ccNo > 119 || spec.channel > base::kMidiChannels ||
+        spec.scope >= base::kTotalFxChainSlots || ! std::isfinite(spec.top) || ! std::isfinite(spec.bottom))
+        return false;
+    const int at = std::min(place, ribbonItems(bus.project(), set));
+    if (at >= model::kRibbonItems)
+        return false;
+    model::RibbonItem clean;
+    clean.target = spec.target;
+    clean.top = std::clamp(spec.top, 0.0, 1.0);
+    clean.bottom = std::clamp(spec.bottom, 0.0, 1.0);
+    clean.kind = spec.kind;
+    clean.clapId = spec.clapId;
+    clean.scope = spec.scope;
+    clean.ccNo = spec.ccNo;
+    clean.channel = spec.channel;
+    clean.flags = spec.flags;
+    auto next = std::make_unique<model::RibbonSettings>(bus.project().ribbon);
+    auto& item = next->user[static_cast<std::size_t>(set)][static_cast<std::size_t>(at)];
+    if (item.target == clean.target && item.top == clean.top && item.bottom == clean.bottom &&
+        item.kind == clean.kind && item.clapId == clean.clapId && item.scope == clean.scope &&
+        item.ccNo == clean.ccNo && item.channel == clean.channel && item.flags == clean.flags)
+        return false;
+    item = std::move(clean);
     bus.execute(edit::makeExchange("ASSIGN", ribbonSlot(), std::move(next)));
     return true;
 }

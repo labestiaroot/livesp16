@@ -12,9 +12,11 @@ constexpr int kMaxLevel = 127;   // lint-ok: pressure / velocity 0–127
 // The sequencer's / scene switcher's frame of a PPQ t in the block (engine/seq/ScenePatternSwitcher.h frameAt).
 int frameAt(double t, double p0, double ppqPerFrame) noexcept
 {
-    if (! (ppqPerFrame > 0.0))
+    if (! std::isfinite(t) || ! std::isfinite(p0) || ! std::isfinite(ppqPerFrame) || ! (ppqPerFrame > 0.0))
         return 0;
     const double f = (t - p0) / ppqPerFrame + 1e-6;
+    if (! std::isfinite(f))
+        return 0;
     const int i = f < 0.0 ? 0 : static_cast<int>(f);
     return i > kBlockFrames - 1 ? kBlockFrames - 1 : i;
 }
@@ -57,8 +59,8 @@ double Ribbon::gridAfter(double t, double q) const noexcept
 
 bool Ribbon::quantizing(const BlockContext& ctx) const noexcept
 {
-    return mode_ == Mode::Repeat && effectivePosition() >= 0 && ctx.playing && ctx.ppqEnd > ctx.ppqStart
-           && ! gridPreCount_;
+    return mode_ == Mode::Repeat && effectivePosition() >= 0 && ctx.playing && std::isfinite(ctx.ppqStart)
+           && std::isfinite(ctx.ppqEnd) && ctx.ppqEnd > ctx.ppqStart && ! gridPreCount_;
 }
 
 // A pad press taken out of the router: held like observe() counts it. It never sounds itself: its first note is the
@@ -88,7 +90,7 @@ void Ribbon::deferPress(const notes::NoteEvent& e) noexcept
 
 void Ribbon::prepare(double sampleRate) noexcept
 {
-    sampleRate_ = sampleRate > 0.0 ? sampleRate : base::kEngineRate;
+    sampleRate_ = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : base::kEngineRate;
     repeatActive_ = false;
     phase_ = 0.0;
     focusedRack_ = 0;
@@ -96,6 +98,16 @@ void Ribbon::prepare(double sampleRate) noexcept
     heldCount_.fill(0);
     sincePress_.fill(1e9);
     held_ = sticky_ = targets_ = stoppedRepeats_ = deferred_ = sliceMask_ = 0;
+    lastBend_.fill(0.0f);
+    lastBendMask_ = 0;
+    lastBendRack_ = 0;
+    for (auto& row : lastCc_)
+        row.fill(0);
+    for (auto& slot : activePlugMod_)
+    {
+        slot = {};
+        slot.trackLastVal.fill(-1.0f);
+    }
     changed();
 }
 
@@ -161,6 +173,8 @@ void Ribbon::releaseAll() noexcept
 
 void Ribbon::setMode(Mode m) noexcept
 {
+    if (static_cast<std::uint8_t>(m) > static_cast<std::uint8_t>(Mode::Scratch))
+        return;
     if (m == mode_)
         return;
     mode_ = m;
@@ -168,6 +182,8 @@ void Ribbon::setMode(Mode m) noexcept
     releaseAll();
     repeatActive_ = false;
     deferred_ = 0;
+    for (auto& row : lastCc_)
+        row.fill(0);
     if (m != Mode::Pitch && bendMask_ != 0) // incoming pitch bend acts in PITCH mode only
     {
         bendMask_ = 0;
@@ -186,6 +202,8 @@ void Ribbon::setHold(bool on) noexcept
 
 void Ribbon::setApplyTo(ApplyTo a) noexcept
 {
+    if (a != ApplyTo::HeldPads && a != ApplyTo::SelectedTrack && a != ApplyTo::AllTracks)
+        return;
     if (a == applyTo_)
         return;
     applyTo_ = a;
@@ -194,6 +212,8 @@ void Ribbon::setApplyTo(ApplyTo a) noexcept
 
 void Ribbon::setRepeatZones(RepeatZones z) noexcept
 {
+    if (z != RepeatZones::Four && z != RepeatZones::Six && z != RepeatZones::Eight)
+        return;
     if (z == repeatZones_)
         return;
     repeatZones_ = z;
@@ -202,6 +222,8 @@ void Ribbon::setRepeatZones(RepeatZones z) noexcept
 
 void Ribbon::setRepeatPriority(RepeatPriority p) noexcept
 {
+    if (p != RepeatPriority::HeldFirst && p != RepeatPriority::ModeOnly)
+        return;
     if (p == repeatPriority_)
         return;
     repeatPriority_ = p;
@@ -217,11 +239,21 @@ void Ribbon::setPitchRange(int bottomCents, int topCents) noexcept
 
 void Ribbon::setItem(int set, int item, const UserItem& it) noexcept
 {
-    auto clamp01 = [](float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };
-    UserItem& dst = items_[static_cast<std::size_t>(set & 1)][static_cast<std::size_t>(item & (model::ribbon::kUserItems - 1))];
+    auto clamp01 = [](float v) noexcept { return std::isfinite(v) ? (v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)) : 0.0f; };
+    const auto itemIdx = static_cast<std::size_t>(item & (model::ribbon::kUserItems - 1));
+    UserItem& dst = items_[static_cast<std::size_t>(set & 1)][itemIdx];
     dst.target = it.target;
     dst.bottom01 = clamp01(it.bottom01);
     dst.top01 = clamp01(it.top01);
+    dst.plugKind = static_cast<std::uint8_t>(it.plugKind) <= static_cast<std::uint8_t>(RibbonPlugKind::MidiCc)
+                       ? it.plugKind
+                       : RibbonPlugKind::Catalogue;
+    dst.ccNo = it.ccNo;
+    dst.channel = it.channel <= base::kMidiChannels ? it.channel : 0;
+    dst.flags = it.flags;
+    dst.scope = it.scope;
+    dst.clapId = it.clapId;
+    lastCc_[itemIdx].fill(0);
     changed();
 }
 
@@ -241,7 +273,7 @@ double Ribbon::repeatIntervalFrames(double bpm) const noexcept
     const int p = effectivePosition();
     if (mode_ != Mode::Repeat || p < 0)
         return 0.0;
-    const double b = bpm > 0.0 ? bpm : 120.0;
+    const double b = (std::isfinite(bpm) && bpm > 0.0) ? bpm : 120.0;
     return model::ribbon::repeatQuarters(model::ribbon::repeatZone(p, repeatZones_), repeatZones_) * 60.0 / b * sampleRate_;
 }
 
@@ -296,29 +328,32 @@ int Ribbon::collectHits(const BlockContext& ctx, std::span<notes::NoteEvent, kMa
     }
     if (engaged)
         lastQuarters_ = model::ribbon::repeatQuarters(model::ribbon::repeatZone(p, repeatZones_), repeatZones_);
-    const double bpm = ctx.bpm > 0.0 ? ctx.bpm : 120.0;
+    const double bpm = (std::isfinite(ctx.bpm) && ctx.bpm > 0.0) ? ctx.bpm : 120.0;
     const double quarters = lastQuarters_;
     const double interval = quarters * 60.0 / bpm * sampleRate_;
 
     int hitFrame = -1;
     double hitAt = 0.0; // the exact hit time in frames from the block start (the phase keeps the fraction)
-    if (ctx.playing && ctx.ppqEnd > ctx.ppqStart) // on the pattern's grid, like the sequencer's steps
+    const int blockFrames = (ctx.frames > 0 && ctx.frames <= kBlockFrames) ? ctx.frames : kBlockFrames;
+    if (ctx.playing && std::isfinite(ctx.ppqStart) && std::isfinite(ctx.ppqEnd) && ctx.ppqEnd > ctx.ppqStart) // on the pattern's grid, like the sequencer's steps
     {
         const double p0 = ctx.ppqStart, p1 = ctx.ppqEnd;
-        const double ppf = (p1 - p0) / (ctx.frames > 0 ? ctx.frames : kBlockFrames);
+        const double ppf = (p1 - p0) / blockFrames;
         const double at = gridAfter(p0, quarters);
-        if (at < p1 - kEpsPpq)
+        if (std::isfinite(at) && at < p1 - kEpsPpq)
         {
             hitFrame = frameAt(at, p0, ppf);
             hitAt = (at - p0) / ppf;
+            if (! std::isfinite(hitAt) || hitAt < 0.0)
+                hitAt = 0.0;
         }
     }
     else // stopped: free-running from the activation, rate changes from the last hit
     {
         const double t = interval - phase_;
-        hitAt = t < 0.0 ? 0.0 : t;
-        if (hitAt < static_cast<double>(kBlockFrames))
-            hitFrame = static_cast<int>(hitAt);
+        hitAt = (std::isfinite(t) && t > 0.0) ? t : 0.0;
+        if (hitAt < static_cast<double>(blockFrames))
+            hitFrame = std::clamp(static_cast<int>(hitAt), 0, kBlockFrames - 1);
     }
     phase_ = hitFrame >= 0 ? static_cast<double>(kBlockFrames) - hitAt : phase_ + kBlockFrames;
     if (hitFrame < 0)
@@ -389,8 +424,9 @@ void Ribbon::observe(std::span<const notes::NoteEvent> events, const notes::PadS
             --heldCount_[t];
         else if (e.kind == notes::NoteKind::Pressure)
         {
-            const int p = e.velocity > 0 ? static_cast<int>(e.velocity)
-                                         : static_cast<int>(std::lround(e.value * kMaxLevel));
+            const int p = e.velocity > 0
+                              ? static_cast<int>(e.velocity)
+                              : (std::isfinite(e.value) ? static_cast<int>(std::lround(e.value * kMaxLevel)) : 0);
             onPressure(e.track, p);
         }
     }
@@ -401,23 +437,25 @@ void Ribbon::observe(std::span<const notes::NoteEvent> events, const notes::PadS
     held_ = held;
     selected_ = static_cast<std::uint8_t>(pads.selected & (kTracks - 1));
 
-    std::uint16_t targets = 0;
-    if (effectivePosition() >= 0 && mode_ != Mode::Repeat)
-    {
-        switch (applyTo_)
-        {
-            case ApplyTo::HeldPads:
-                if (hold_)
-                    sticky_ = static_cast<std::uint16_t>(sticky_ | held_); // they keep the value under HOLD
-                targets = static_cast<std::uint16_t>(held_ | (hold_ ? sticky_ : 0));
-                break;
-            case ApplyTo::SelectedTrack: targets = static_cast<std::uint16_t>(1u << selected_); break;
-            case ApplyTo::AllTracks: targets = 0xFFFF; break;
-        }
-    }
+    if (effectivePosition() >= 0 && mode_ != Mode::Repeat && applyTo_ == ApplyTo::HeldPads && hold_)
+        sticky_ = static_cast<std::uint16_t>(sticky_ | held_); // they keep the value under HOLD
+    const std::uint16_t targets = computeTargets();
     if (targets != targets_)
         changed();
     targets_ = targets;
+}
+
+std::uint16_t Ribbon::computeTargets() const noexcept
+{
+    if (effectivePosition() < 0 || mode_ == Mode::Repeat)
+        return 0;
+    switch (applyTo_)
+    {
+        case ApplyTo::HeldPads: return static_cast<std::uint16_t>(held_ | (hold_ ? sticky_ : 0));
+        case ApplyTo::SelectedTrack: return static_cast<std::uint16_t>(1u << selected_);
+        case ApplyTo::AllTracks: return 0xFFFFu;
+    }
+    return 0;
 }
 
 int Ribbon::wanted(std::array<Out, kMaxOut>& out) const noexcept
@@ -436,7 +474,7 @@ int Ribbon::wanted(std::array<Out, kMaxOut>& out) const noexcept
     int n = 0;
     for (const auto& it : set)
     {
-        if (it.target >= kNoDest)
+        if (it.plugKind != RibbonPlugKind::Catalogue || it.target >= kNoDest)
             continue;
         bool dup = false; // two items on one target: the first wins
         for (int j = 0; j < n && ! dup; ++j)

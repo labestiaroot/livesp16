@@ -2,6 +2,7 @@
 // undo step labelled RECORD (EDT-U3), closed by STOP or REC off; end to end through a real engine (SEQ-013/041/046).
 #include "domain/Recorder.h"
 
+#include "../engine/NoteRig.h"
 #include "base/rt/RealtimeContract.h"
 #include "domain/Performer.h"
 #include "edit/CommandBus.h"
@@ -312,4 +313,91 @@ TEST_CASE("a pitched hit on a PLUGIN track records its semitones into LockSlot::
     const auto* lockNeg = bus.project().scenes[0].patterns[0].lock(7, 4, model::LockSlot::Pitch);
     REQUIRE(lockNeg != nullptr);
     CHECK(lockNeg->value == Catch::Approx(-4.0));
+}
+
+TEST_CASE("issue54: multi-rack PLUGIN pitch lock on rack 3 in SCALE mode with base 0.0", "[domain][recorder][plugin][multirack][issue54]")
+{
+    // Recorder + NoteRouter view of issue #54: on a Plugin track at rack!=0 (rack 3) a pitched
+    // hit (SCALE pad) saves LockSlot::Pitch with base 0.0 (PlaybackPitch ignored), while a
+    // Sample track in the same rack keeps base = PlaybackPitch. The saved lock then replays
+    // through NoteRouter with SeqTranspose, and the Off inherits the exact semitones.
+    edit::CommandBus bus;
+    domain::Recorder rec(bus);
+    const int kRack = 3;
+    const int kPlugTrack = 5;
+    const int kSampleTrack = 6;
+    const auto plugScope = base::Scope::ofTrack(base::SceneIndex {kRack}, base::TrackIndex {kPlugTrack});
+    const auto sampleScope = base::Scope::ofTrack(base::SceneIndex {kRack}, base::TrackIndex {kSampleTrack});
+
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType, plugScope,
+                                                 static_cast<double>(model::TrackType::Plugin)));
+    // Non-zero PlaybackPitch must be ignored for PLUGIN (base 0.0).
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackPitch, plugScope, 5.0));
+    bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackPitch, sampleScope, 2.0));
+
+    auto ePlug = hit(kPlugTrack, 10, 110);
+    ePlug.pitched = true;
+    ePlug.semitones = 7;
+    REQUIRE(rec.onEvent(ePlug, kRack, 1));
+    const auto* plugLock = bus.project().scenes[kRack].patterns[1].lock(10, kPlugTrack, model::LockSlot::Pitch);
+    REQUIRE(plugLock != nullptr);
+    const double savedPlugPitch = plugLock->value;
+    CHECK(savedPlugPitch == Catch::Approx(7.0));
+    CHECK(bus.project().scenes[kRack].patterns[1].lock(10, kPlugTrack, model::LockSlot::MidiNote) == nullptr);
+
+    auto eSample = hit(kSampleTrack, 11, 100);
+    eSample.pitched = true;
+    eSample.semitones = 5;
+    REQUIRE(rec.onEvent(eSample, kRack, 1));
+    const auto* sampleLock = bus.project().scenes[kRack].patterns[1].lock(11, kSampleTrack, model::LockSlot::Pitch);
+    REQUIRE(sampleLock != nullptr);
+    // Sample base = PlaybackPitch 2.0 + 5 semitones = 7.0.
+    CHECK(sampleLock->value == Catch::Approx(7.0));
+
+    // The saved PLUGIN lock replays with transpose through a NoteRouter on the same rack.
+    notetest::Rig rig;
+    rig.router.setPadMode(engine::notes::PadMode::Scale);
+    rig.router.setFocusedRack(kRack);
+    rig.router.setScene(kRack);
+    rig.param(kPlugTrack, engine::notes::TrackField::Type, static_cast<float>(model::TrackType::Plugin), kRack);
+    rig.param(kPlugTrack, engine::notes::TrackField::Transpose, 2.0f, kRack);
+    std::array<float, model::kLockSlotCount> vals {};
+    vals[static_cast<std::size_t>(model::LockSlot::Pitch)] = static_cast<float>(savedPlugPitch);
+    const engine::notes::LockSet locks {1ULL << static_cast<int>(model::LockSlot::Pitch), vals.data(), nullptr};
+    const std::int32_t onId = rig.router.newNoteId();
+    auto on = notetest::Rig::event(kPlugTrack, engine::notes::NoteKind::On, 0,
+                                   engine::notes::NoteSource::Sequencer, 100);
+    on.rack = static_cast<std::uint8_t>(kRack);
+    on.semitones = 0;
+    on.noteId = onId;
+    on.locks = &locks;
+    rig.router.push(on);
+    auto bend = notetest::Rig::event(kPlugTrack, engine::notes::NoteKind::Bend, 1,
+                                     engine::notes::NoteSource::Sequencer, 0);
+    bend.rack = static_cast<std::uint8_t>(kRack);
+    bend.value = -0.5f;
+    rig.router.push(bend);
+    auto off = notetest::Rig::event(kPlugTrack, engine::notes::NoteKind::Off, 2,
+                                    engine::notes::NoteSource::Sequencer, 0);
+    off.rack = static_cast<std::uint8_t>(kRack);
+    off.noteId = onId;
+    rig.router.push(off);
+    rig.block();
+    const engine::notes::NoteEvent* gotOn = nullptr;
+    const engine::notes::NoteEvent* gotOff = nullptr;
+    for (const auto& ev : rig.router.blockEvents())
+    {
+        if (ev.rack == kRack && ev.track == kPlugTrack)
+        {
+            if (ev.kind == engine::notes::NoteKind::On)
+                gotOn = &ev;
+            if (ev.kind == engine::notes::NoteKind::Off)
+                gotOff = &ev;
+        }
+    }
+    REQUIRE(gotOn != nullptr);
+    REQUIRE(gotOff != nullptr);
+    // 7 (saved lock) + 2 (transpose) = 9; Off inherits exactly, Bend interleaved.
+    CHECK(gotOn->semitones == 9);
+    CHECK(gotOff->semitones == 9);
 }

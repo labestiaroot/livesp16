@@ -4,6 +4,7 @@
 #include "dsp/SampleBuffer.h"
 #include "engine/Engine.h"
 #include "engine/bridge/ParamApply.h"
+#include "engine/mod/StripPluginMod.h"
 #include "engine/scene/SceneImage.h"
 
 namespace engine::bridge
@@ -29,10 +30,12 @@ EngineBridge::EngineBridge(Engine& engine) noexcept : engine_(engine)
 {
     unallocTrackSent_.fill(-1);
     engine_.setDrainHook(&drainThunk, this);
+    mod::StripPlugModRegistry::registerBus(this, &engine_.stripModBus());
 }
 
 EngineBridge::~EngineBridge() // rt-ok: message thread (the engine is stopped)
 {
+    mod::StripPlugModRegistry::unregisterBus(this);
     engine_.setDrainHook(nullptr, nullptr);
     if (hasPending_)
         freeMsg(pending_.msg);
@@ -418,7 +421,7 @@ void EngineBridge::drain(Engine& e) noexcept
 bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
 {
     applied_.fetch_add(1, std::memory_order_relaxed);
-    static_assert(std::variant_size_v<EngineMsg> == 8);
+    static_assert(std::variant_size_v<EngineMsg> == 9);
     if (const auto* p = std::get_if<ParamMsg>(&m))
     {
         if (! applyParam(e, p->id, p->scope, p->value))
@@ -464,6 +467,22 @@ bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
     }
     if (const auto* i = std::get_if<InstallMsg>(&m))
         return applyInstall(e, *i);
+    if (const auto* rt = std::get_if<RibbonTargetMsg>(&m))
+    {
+        auto item = e.ribbon().item(rt->set, rt->place);
+        item.plugKind = static_cast<mod::RibbonPlugKind>(rt->kind <= 3 ? rt->kind : 0);
+        item.target = (item.plugKind == mod::RibbonPlugKind::Catalogue && rt->paramId >= 0 &&
+                       rt->paramId < static_cast<int>(params::ParamId::Count_))
+                          ? static_cast<params::ParamId>(rt->paramId)
+                          : mod::kNoDest;
+        item.clapId = rt->clapId;
+        item.scope = rt->scope;
+        item.ccNo = rt->ccNo;
+        item.channel = rt->channel;
+        item.flags = rt->flags;
+        e.ribbon().setItem(rt->set, rt->place, item);
+        return true;
+    }
     return true;
 }
 
@@ -721,8 +740,16 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
             if (m.id == ControlId::RibbonItemRange)
                 (m.flag ? item.top01 : item.bottom01) = m.value;
             else
+            {
                 item.target = v >= 0 && v < static_cast<int>(params::ParamId::Count_) ? static_cast<params::ParamId>(v)
                                                                                       : mod::kNoDest;
+                item.plugKind = mod::RibbonPlugKind::Catalogue;
+                item.clapId = 0;
+                item.scope = 0;
+                item.ccNo = 0;
+                item.channel = 0;
+                item.flags = 0;
+            }
             e.ribbon().setItem(m.a, m.b, item);
             break;
         }
