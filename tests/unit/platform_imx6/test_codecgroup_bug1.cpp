@@ -132,9 +132,10 @@ TEST_CASE("imx6 codec Bug#1: RW frame stride matches packed layout for partial-w
 
     for (const std::size_t done : {0u, 1u, 64u, 127u})
     {
-        const auto* base = reinterpret_cast<const std::uint8_t*>(full.data());
-        const auto* resume = reinterpret_cast<const std::int16_t*>(base + done * kMainFrameBytes);
-        const auto* expectFrame = full.data() + done * static_cast<std::size_t>(boards::kMainPcmChannels);
+        const auto* base = reinterpret_cast<const unsigned char*>(full.data());
+        const auto* resume = base + done * kMainFrameBytes;
+        const auto* expectFrame = reinterpret_cast<const unsigned char*>(
+            full.data() + done * static_cast<std::size_t>(boards::kMainPcmChannels));
         REQUIRE(std::memcmp(resume, expectFrame, kMainFrameBytes) == 0);
         // Remaining byte count matches the loop's `period - done` frame count.
         CHECK((n - done) * kMainFrameBytes == static_cast<std::size_t>(kPeriod - static_cast<int>(done)) * 32u);
@@ -151,10 +152,11 @@ TEST_CASE("imx6 codec Bug#1: RW frame stride matches packed layout for partial-w
     packS24(left.data(), right.data(), kPeriod, 1.0f, aux.data());
     for (const std::size_t done : {0u, 63u, 127u})
     {
-        const auto* base = reinterpret_cast<const std::uint8_t*>(aux.data());
-        const auto* resume = reinterpret_cast<const std::int32_t*>(base + done * kAuxFrameBytes);
-        REQUIRE(resume[0] == aux[done * 2u]);
-        REQUIRE(resume[1] == aux[done * 2u + 1u]);
+        const auto* base = reinterpret_cast<const unsigned char*>(aux.data());
+        const auto* resume = base + done * kAuxFrameBytes;
+        const auto* expectFrame =
+            reinterpret_cast<const unsigned char*>(aux.data() + done * 2u);
+        REQUIRE(std::memcmp(resume, expectFrame, kAuxFrameBytes) == 0);
     }
 }
 
