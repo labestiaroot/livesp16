@@ -109,9 +109,11 @@ void apply(const LampFrame& frame, double nowMs, LampBrightness b, hal::Panel& p
         if (hal::info(c).lamp == hal::LampKind::None)
             continue;
         const auto out = resolve(frame.lamps[i], nowMs, b);
+        // Defensive hardware clamp: subucom_spi0.1 TX[1..96] takes 0..74 (0x4A); never stage more.
+        const std::uint8_t level = out.level > kHardwareRgbMax ? kHardwareRgbMax : out.level;
         panel.setLamp(c, hal::Rgb {static_cast<std::uint8_t>(out.rgb >> 16), static_cast<std::uint8_t>(out.rgb >> 8),
                                    static_cast<std::uint8_t>(out.rgb)},
-                      out.level);
+                      level);
     }
     panel.commitLamps();
 }

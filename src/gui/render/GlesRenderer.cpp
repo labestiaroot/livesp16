@@ -169,6 +169,7 @@ public:
         g.blendFunc(gl::kSrcAlpha, gl::kOneMinusSrcAlpha);
         blendEnabled_ = true;
         verts_.reserve(16384);
+        fallbackVerts_.reserve(16384); // zero per-frame allocation: never reserve inside draw()
         batches_.reserve(16);
         presentRects_.reserve(DamageTracker::kMaxRects);
         if (g.genBuffers && g.deleteBuffers && g.bindBuffer && g.bufferData && g.bufferSubData)
@@ -414,7 +415,6 @@ private:
             if (useIbo_)
             {
                 fallbackVerts_.clear();
-                fallbackVerts_.reserve(totalQuads * kIndicesPerQuad);
                 for (std::size_t q = 0; q < totalQuads; ++q)
                 {
                     const Vertex* v = &verts_[q * kVertsPerQuad];

@@ -32,6 +32,8 @@ public:
     virtual const ColumnSpec* spec(std::string_view key) const = 0; // null: unknown here
     virtual float get(std::string_view key, std::uint16_t scope) const = 0;
     virtual void set(std::string_view key, std::uint16_t scope, float value) = 0;
+    // Model revision for per-frame caches (Core 0): 0 = no revision tracking (always recompute).
+    virtual std::uint64_t revision() const noexcept { return 0; }
     // The step lock of `step` (1–16) on the scope's track: false = not locked.
     virtual bool lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const
     {

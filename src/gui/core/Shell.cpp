@@ -262,7 +262,9 @@ void Shell::back()
         return;
     if (! popupOpen() && nav_.hasCurrent() && nav_.current().id == Navigator::kRoot && state_.focusedScene >= 0)
     {
-        state_.focusedScene = -1;
+        // BACK at root leaves the focused scene through the domain command (single focus path), not a direct mutation.
+        if (! command({"scene.focus", -1}))
+            state_.focusedScene = -1;
         changedSinceFrame_ = true;
         return;
     }
@@ -384,6 +386,8 @@ void Shell::turnEncoder(int n0, int detents, double nowMs)
 {
     if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
         return;
+    if (nav_.changes() != seenChanges_) // the screen changed since the strip was bound: rebind first
+        resolveStrip();
     const auto n = static_cast<std::size_t>(n0);
     const auto* spec = bound_[n];
     const auto key = boundKey_[n];
@@ -484,14 +488,37 @@ void Shell::updateStripModel(double nowMs)
 }
 
 // The status row's MUTE badge detail: the current scene's tracks' MUTE MODE — one name when they agree, else the split.
+// Cached by the values' revision (Core 0: no 16-get param storm every frame); revision 0 = no tracking, recompute.
 std::string_view Shell::muteModeSummary()
 {
     if (state_.padMuteView != UiState::PadMuteView::Mute || values_ == nullptr ||
         values_->spec("track.muteMode") == nullptr)
+    {
+        muteModeValid_ = false;
         return {};
+    }
+    const std::uint64_t rev = values_->revision();
+    const std::uint16_t scope = state_.trackScope();
+    if (rev != 0 && muteModeValid_ && rev == muteModeRev_ && scope == muteModeScope_ &&
+        state_.padMuteView == muteModeView_)
+    {
+        if (muteModeSteps_ == 0)
+            return "STOP SOUND";
+        if (muteModeSteps_ == base::kTracks)
+            return "STOP STEPS";
+        return muteModeText_.view();
+    }
     int steps = 0;
     for (int t = 1; t <= base::kTracks; ++t)
         steps += values_->get("track.muteMode", state_.trackScope(t)) >= 0.5f ? 1 : 0;
+    if (rev != 0)
+    {
+        muteModeRev_ = rev;
+        muteModeScope_ = scope;
+        muteModeView_ = state_.padMuteView;
+        muteModeSteps_ = steps;
+        muteModeValid_ = true;
+    }
     if (steps == 0)
         return "STOP SOUND";
     if (steps == base::kTracks)
@@ -553,6 +580,7 @@ void Shell::updateFrameModels(double nowMs)
         s.contextBar == ContextBarKind::TrackContext || s.contextBar == ContextBarKind::TrackTypeBypass || projectPage;
     cb.bpm = state_.bpm.view();
     cb.quantize = state_.quantize.view();
+    static_assert(base::kScenes <= 99, "scene labels use %02d");
     sceneText_.format("%02d", state_.scene);
     patternText_.format("%02d", state_.pattern);
     cb.scene = sceneText_.view();
@@ -641,7 +669,11 @@ void Shell::frame(DrawList& dl, double nowMs)
         enterScreen(nowMs);
     if (! nav_.hasCurrent())
         return;
-    feeds_.poll(nowMs, &state_);
+    std::uint16_t silencedMask = 0;
+    for (std::size_t r = 0; r < base::kRacks; ++r)
+        if (state_.racks[r].mute)
+            silencedMask = static_cast<std::uint16_t>(silencedMask | (std::uint16_t {1} << r));
+    feeds_.poll(nowMs, &state_, silencedMask);
     updateFrameModels(nowMs);
 
     const auto& base = theme::palette();
@@ -961,7 +993,11 @@ void Shell::contextAction(ContextBar::Item item)
 
 void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
 {
-    const float x = touch::x(e), y = touch::y(e);
+    float x = touch::x(e), y = touch::y(e);
+    if (! std::isfinite(x) || ! std::isfinite(y))
+        return; // NaN/Inf touch coordinates are rejected (no layout or strip arithmetic on them)
+    x = std::clamp(x, 0.0f, 1280.0f); // lint-ok: the canvas size
+    y = std::clamp(y, 0.0f, 768.0f);  // lint-ok: the canvas size
     if (e.value == touch::kDrag)
     {
         ++touchDrags_;
@@ -1109,6 +1145,10 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
         state_.shift = e.kind == Kind::Press;
         return;
     }
+    // Control::Power never reaches a body: the app owns the standby (Bootstrap) when the platform offers it;
+    // elsewhere nothing binds the key, so Press and Release are consumed here in all cases.
+    if (e.control == Control::Power && (e.kind == Kind::Press || e.kind == Kind::Release))
+        return;
     if (hal::isStep(e.control) && (e.kind == Kind::Press || e.kind == Kind::Release))
     {
         const int n = hal::indexOf(e.control);

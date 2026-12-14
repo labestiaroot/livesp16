@@ -200,7 +200,7 @@ MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const Ui
         m.peakDb[ch] = l.peakDb[ch];
         m.clip[ch] = nowMs - l.clipAtMs[ch] < kClipLatchMs;
     }
-    m.faderDb = 0;
+    m.faderDb = -120.0f; // no marker unless the state gives a real fader below (SEND has none: no fake 0 dB cap)
     if (! send && state != nullptr)
         m.faderDb = state->masterGain > 0 ? 20.0f * std::log10(state->masterGain) : -120.0f;
     return m;

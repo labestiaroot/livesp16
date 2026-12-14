@@ -21,6 +21,7 @@
 #include "base/Limits.h"
 #include "domain/Performer.h"
 
+#include <array>
 #include <cstdint>
 
 namespace surface
@@ -48,7 +49,8 @@ public:
     void clearHeld() noexcept;
     void sync() noexcept;
     // A step key (1–16) press / release; true = the surface took it (a mode is on: nothing else may act on it).
-    bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1);
+    // `nowMs` < 0 (tests, synthetic clicks): no debounce; otherwise 10 ms switch debounce.
+    bool stepKey(int key, bool pressed, bool sliceMode = false, int activeSlice = -1, double nowMs = -1e18);
     // A BAR key (1–4) press; true = taken.
     bool barKey(int bar);
     void knobTurned() noexcept
@@ -88,5 +90,7 @@ private:
     std::uint16_t heldMask_ = 0;   // bit (key - 1): step keys currently held
     std::uint16_t addedMask_ = 0;  // bit (key - 1): press set/updated the trigger (do not clear on release)
     std::uint16_t lockedMask_ = 0; // bit (key - 1): lockable knob turned while held (do not clear on release)
+    static constexpr double kDebounceMs = 10.0; // 8–12 ms switch debounce on real clocks; < 0 = test clock
+    std::array<double, kKeys> lastChangeMs_ {}; // last accepted press/release per step key
 };
 } // namespace surface

@@ -18,6 +18,7 @@
 
 namespace gui
 {
+static_assert(base::kScenes <= 99, "scene labels use %02d");
 namespace detail
 {
 template <std::size_t N>
@@ -173,9 +174,11 @@ struct UiState
     }
     const TrackSummary& selected() const noexcept { return tracks[static_cast<std::size_t>((selectedTrack - 1) & (base::kTracks - 1))]; }
     // The 0-based scene index the UI is currently inspecting (focused SceneView slot, or the playing scene).
+    // Aligned with UiSync's viewScene: an out-of-range focusedScene falls back to the playing scene.
     int activeScene() const noexcept
     {
-        return (focusedScene >= 0 ? focusedScene : (scene - 1)) & (base::kScenes - 1);
+        return (focusedScene >= 0 && focusedScene < base::kScenes ? focusedScene : (scene - 1)) &
+               (base::kScenes - 1);
     }
     // engine::ParamChange scope of a track parameter of the selected track in the active scene.
     static constexpr std::uint16_t packTrackScope(int scene0, int track0) noexcept

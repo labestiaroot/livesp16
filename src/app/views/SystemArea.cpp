@@ -134,21 +134,29 @@ public:
         inputsAt_ = now;
         using State = gui::popups::InputSourcesView::State;
         auto& v = inputs_;
-        v.lineInputs = std::clamp(ext->master().format.inputChannels, 0, 2);
-        v.interfaceName = ext->chosenName();
-        v.state = v.interfaceName.empty() ? State::None : State::NotConnected;
-        v.usbInputs = 0;
-        if (const auto st = v.interfaceName.empty() ? std::nullopt : ext->status())
+        const int lineInputs = std::clamp(ext->master().format.inputChannels, 0, 2);
+        const std::string chosen = ext->chosenName();
+        State state = chosen.empty() ? State::None : State::NotConnected;
+        int usbInputs = 0;
+        if (const auto st = chosen.empty() ? std::nullopt : ext->status())
             switch (st->state)
             {
             case audio::DeviceState::Running:
-                v.state = State::Running;
-                v.usbInputs = st->inputs;
+                state = State::Running;
+                usbInputs = st->inputs;
                 break;
             case audio::DeviceState::Present:
-            case audio::DeviceState::Opening: v.state = State::Connecting; break;
+            case audio::DeviceState::Opening: state = State::Connecting; break;
             default: break;
             }
+        if (v.lineInputs != lineInputs || v.interfaceName != chosen || v.state != state || v.usbInputs != usbInputs)
+        {
+            v.lineInputs = lineInputs;
+            v.interfaceName = chosen;
+            v.state = state;
+            v.usbInputs = usbInputs;
+            ++v.revision;
+        }
         return &v;
     }
 

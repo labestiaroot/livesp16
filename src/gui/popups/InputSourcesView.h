@@ -80,6 +80,7 @@ struct InputSourcesView
     std::string interfaceName; // the chosen interface ("" with State::None)
     State state = State::None;
     int usbInputs = 0; // the running interface's capture channels (0 unless Running)
+    std::uint64_t revision = 0; // bumped on every content change (UiSyncCache keys by this, not the pointer)
 };
 
 enum class SourceDevice : std::uint8_t

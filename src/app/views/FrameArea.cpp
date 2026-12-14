@@ -761,7 +761,11 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
     });
     r.addCommand("scene.paste", [s](const UiCommand& c) { return s->run(s->clip.pasteScene(s->project(), c.a)); });
     r.addCommand("scene.swap", [s](const UiCommand& c) { return s->run(sc::swapScenes(s->project(), c.a, c.b)); });
-    r.addCommand("scene.delete", [s](const UiCommand& c) { return s->run(sc::resetScene(s->project(), c.a)); });
+    r.addCommand("scene.delete", [s](const UiCommand& c) {
+        if (s->ctx.host != nullptr && s->ctx.host->state().deviceMatrixRack == c.a)
+            s->ctx.host->state().deviceMatrixRack = -1; // the pinned rack is gone: follow the active scene again
+        return s->run(sc::resetScene(s->project(), c.a));
+    });
     r.addCommand("pattern.copy", [s](const UiCommand& c) { return s->clip.copyPattern(s->project(), c.a, c.b); });
     r.addCommand("pattern.paste", [s](const UiCommand& c) { return s->run(s->clip.pastePattern(s->project(), c.a, c.b)); });
     r.addCommand("pattern.swap", [=](const UiCommand& c) {

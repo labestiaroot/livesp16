@@ -29,7 +29,10 @@ void resolvePatternFocus(const ShellPort& shell, const domain::Performer& perf, 
 }
 } // namespace
 
-StepKeys::StepKeys(domain::Performer& perf, ShellPort& shell) noexcept : perf_(perf), shell_(shell) {}
+StepKeys::StepKeys(domain::Performer& perf, ShellPort& shell) noexcept : perf_(perf), shell_(shell)
+{
+    lastChangeMs_.fill(-1e18);
+}
 
 int StepKeys::editPatternFor(int scene, int track) const noexcept
 {
@@ -130,10 +133,18 @@ void StepKeys::patternKey(bool pressed, bool shift)
         clearHeld();
 }
 
-bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice)
+bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice, double nowMs)
 {
     if (key < 1 || key > kKeys)
         return false;
+    // 10 ms switch debounce on real clocks (PanelLink frames every 3 ms); frozen synthetic test clocks
+    // (nowMs <= 0.0 or dt == 0.0) bypass it so zero-delay press/release pairs in unit tests still toggle.
+    const auto idx = static_cast<std::size_t>(key - 1);
+    const double dtMs = nowMs - lastChangeMs_[idx];
+    if (nowMs > 0.0 && dtMs > 0.0 && dtMs < kDebounceMs)
+        return mode_ != KeyMode::Off;
+    if (nowMs >= 0.0)
+        lastChangeMs_[idx] = nowMs;
     sync();
     const int scene = editScene(shell_, perf_.currentScene());
     const int track = shell_.selectedTrack();

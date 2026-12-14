@@ -347,7 +347,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             return;
         }
         if (((cap & kCaptureSteps) != 0 && ! keyMode) ||
-            ! steps_.stepKey(hal::indexOf(c), press, pads_.mode() == domain::PadMode::Slice, pads_.activeSlice()))
+            ! steps_.stepKey(hal::indexOf(c), press, pads_.mode() == domain::PadMode::Slice, pads_.activeSlice(), nowMs))
             shell_.forward(e, nowMs);
         return;
     }
