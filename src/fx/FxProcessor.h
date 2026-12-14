@@ -89,6 +89,7 @@ public:
     void setQuirkProfile(std::uint32_t mask) noexcept; // every instance, at its next activation (FX-053)
     void retrigger() noexcept;                         // FX-089: current and pending instance
     void silenceAndClear() noexcept;                   // FX-036
+    void clearBehindMute() noexcept;                   // ADR-TWL-05: immediate clear behind settled closed rack mute
 
     // Exactly 64 frames, in place. Returns false when the output is silence the caller may skip (Send only: Off or
     // disabled and settled; the buffer is then left as it was); true otherwise.

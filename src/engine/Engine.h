@@ -449,6 +449,7 @@ private:
     std::uint16_t lastAudibleRackMask_ = 0xFFFFu;
     std::uint16_t emitRacksMask_ = 0xFFFFu;
     std::uint16_t prevEmitRacksMask_ = 0xFFFFu;
+    std::uint16_t mutedClearedRacks_ = 0;
     std::uint8_t mixerSettleBlocks_ = 0;
     std::unique_ptr<std::array<fxbank::FxSlotState, kScenes>> fxScenesStore_;
     std::array<fxbank::FxSlotState, kScenes>& fxScenes_;

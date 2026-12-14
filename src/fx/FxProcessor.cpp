@@ -266,6 +266,25 @@ void FxProcessor::silenceAndClear() noexcept
     idle_ = false;
 }
 
+void FxProcessor::clearBehindMute() noexcept
+{
+    for (std::size_t t = 0; t < shells_.size(); ++t)
+    {
+        auto& s = shells_[t];
+        if (static_cast<int>(t) == cur_ && s.running())
+            s.clearNow();
+        else
+            s.clearOnNextActivation();
+    }
+    kill_.prepare(dsp::muteFadeSamples(fs_), false);
+    killPhase_ = 0;
+    silentBlocks_ = 0;
+    tailSleeping_ = valid(cur_) && cur_ == pend_ && hasInstance(cur_) && ! bypass_ && ! disabled_ &&
+                    ms_.state() == dsp::MuteSmoother::Open && byp_.state() == dsp::MuteSmoother::Open &&
+                    shells_[static_cast<std::size_t>(cur_)].settledRunning();
+    updateIdle();
+}
+
 void FxProcessor::swap() noexcept // _FxProcessor._swap
 {
     const int p = pend_;

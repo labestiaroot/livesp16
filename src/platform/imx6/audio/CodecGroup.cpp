@@ -494,16 +494,37 @@ void CodecGroup::prefill() noexcept
 bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) noexcept
 {
     const auto period = static_cast<std::size_t>(format_.periodFrames);
-    auto recoverMain = [this](int err) noexcept -> bool {
+    bool recovered = false;
+    bool recoverFailed = false;
+    auto recoverMain = [this, &recovered, &recoverFailed](int err) noexcept -> bool {
+        // Bound recovery to at most 1 attempt per writeMain() call to prevent tight xrun spin-loops
+        // pinning Core 1 when consecutive -EPIPE / -ESTRPIPE errors happen within a single period.
+        if (recovered)
+            return false;
+        recovered = true;
         xruns_.fetch_add(1, std::memory_order_relaxed);
-        if (snd_pcm_recover(main_->pcm, err, 1) < 0)
+        if (err == -io::kDmaErrStrpipe)
+        {
+            const int resumeErr = snd_pcm_resume(main_->pcm);
+            if (resumeErr == 0)
+                return true;
+            if (snd_pcm_recover(main_->pcm, err, 1) < 0)
+            {
+                APP_RTLOG_ERROR("audio", "main PCM resume/recover failed (err=%d, resume=%d)", err, resumeErr);
+                recoverFailed = true;
+                return false;
+            }
+        }
+        else if (snd_pcm_recover(main_->pcm, err, 1) < 0)
         {
             APP_RTLOG_ERROR("audio", "main PCM recover failed (err=%d)", err);
+            recoverFailed = true;
             return false;
         }
         if (snd_pcm_state(main_->pcm) != SND_PCM_STATE_PREPARED && snd_pcm_prepare(main_->pcm) < 0)
         {
             APP_RTLOG_ERROR("audio", "main PCM prepare failed after recover (err=%d)", err);
+            recoverFailed = true;
             return false;
         }
         if (phones_)
@@ -547,6 +568,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
             ensurePlaybackStarted(main_->pcm);
             return true;
         }
+        if (recovered && ! recoverFailed && io::isRecoverableDmaError(res.error))
+            return true; // already recovered once this period; let next period pace cleanly
         if (! nonContiguous)
             return false;
         std::array<std::int16_t, kFallbackChunkFrames * boards::kMainPcmChannels> stackTdm {};
@@ -567,15 +590,23 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
             {
                 const auto n = snd_pcm_mmap_writei(main_->pcm, stackTdm.data() + written * boards::kMainPcmChannels,
                                                    static_cast<snd_pcm_uframes_t>(chunk - written));
-                if (n >= 0)
+                if (n > 0)
                 {
                     written += static_cast<std::size_t>(n);
                     continue;
                 }
+                if (n == 0)
+                    return true;
                 if (n == -EINTR)
                     continue;
-                if ((n == -EPIPE || n == -io::kDmaErrStrpipe) && recoverMain(static_cast<int>(n)))
-                    continue;
+                if (io::isRecoverableDmaError(static_cast<int>(n)))
+                {
+                    if (recovered)
+                        return true; // bounded to 1 recovery/period; let next period pace cleanly
+                    if (recoverMain(static_cast<int>(n)))
+                        continue;
+                    return false;
+                }
                 return false;
             }
             done += chunk;
@@ -591,15 +622,23 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
     {
         const auto n = snd_pcm_writei(main_->pcm, tdm_.data() + done * boards::kMainPcmChannels,
                                       static_cast<snd_pcm_uframes_t>(period - done));
-        if (n >= 0)
+        if (n > 0)
         {
             done += static_cast<std::size_t>(n);
             continue;
         }
+        if (n == 0)
+            return true;
         if (n == -EINTR)
             continue;
-        if ((n == -EPIPE || n == -io::kDmaErrStrpipe) && recoverMain(static_cast<int>(n)))
-            continue;
+        if (io::isRecoverableDmaError(static_cast<int>(n)))
+        {
+            if (recovered)
+                return true; // bounded to 1 recovery/period; let next period pace cleanly
+            if (recoverMain(static_cast<int>(n)))
+                continue;
+            return false;
+        }
         return false; // the codec is gone (driver error)
     }
     ensurePlaybackStarted(main_->pcm);

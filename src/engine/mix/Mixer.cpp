@@ -432,9 +432,15 @@ void Mixer::prepare(double, int)
     returnBActive_ = false;
     sendUsed_ = false;
     sendBUsed_ = false;
+    sendAIdleBlocks_ = 0;
+    sendASleeping_ = false;
+    lastSendAFx_ = nullptr;
     sendBIdleBlocks_ = 0;
     sendBSleeping_ = false;
     lastSendBFx_ = nullptr;
+    masterFxIdleBlocks_ = 0;
+    masterFxSleeping_ = false;
+    lastMasterFx_ = nullptr;
     meters_ = {};
     metersDirty_ = false;
     rackMetersDirty_ = false;
@@ -1458,8 +1464,21 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
     clearRackMeters();
     std::uint16_t fxHookMask = 0;
     for (int r = 0; r < kRackBuses; ++r)
-        if (h.rackFx[static_cast<std::size_t>(r)] != nullptr)
-            fxHookMask = static_cast<std::uint16_t>(fxHookMask | (1u << r));
+    {
+        if (h.rackFx[static_cast<std::size_t>(r)] == nullptr)
+            continue;
+        if (rackMuteSettledClosed(r) && ! rackRampsBusy(r))
+        {
+            if (sidechain_ != nullptr && sidechain_->hasSubscribedRackTap(r))
+            {
+                sidechain_->publishRackTap(r, model::SidechainTap::PreFader, nullptr, nullptr);
+                sidechain_->publishRackTap(r, model::SidechainTap::PostInsert, nullptr, nullptr);
+                sidechain_->publishRackTap(r, model::SidechainTap::PostFader, nullptr, nullptr);
+            }
+            continue;
+        }
+        fxHookMask = static_cast<std::uint16_t>(fxHookMask | (1u << r));
+    }
     for (std::uint32_t m = fxHookMask & ~b.activeRacksMask; m != 0; m &= m - 1)
         b.rackBus[static_cast<std::size_t>(__builtin_ctz(m))].clear();
     b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | fxHookMask);
@@ -1535,11 +1554,17 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
 
 void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
 {
-    // Send A
+    // Send A (with -90 dBFS idle-sleep / silent skip, symmetric with Send B)
     const bool scSubA = sidechain_ != nullptr && sidechain_->hasSubscribedSendTap(0);
-    if (h.sendFx == nullptr)
+    if (h.sendFx != lastSendAFx_)
     {
-        // Send FX Off: the return is silence (audio-engine.md "Buses"; there is no dry path around the send FX).
+        lastSendAFx_ = h.sendFx;
+        sendAIdleBlocks_ = 0;
+        sendASleeping_ = false;
+    }
+    if (h.sendFx == nullptr || (! sendUsed_ && sendASleeping_))
+    {
+        // Send FX Off or idle-sleeping: the return is silence (audio-engine.md "Buses").
         returnRamp_.fill(nullptr, kN);
         returnActive_ = false;
         b.sendActive = false;
@@ -1552,21 +1577,53 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     }
     else
     {
-        if (! sendUsed_)
+        if (sendUsed_)
+        {
+            sendAIdleBlocks_ = 0;
+            sendASleeping_ = false;
+        }
+        else
+        {
             b.sendBus.clear();
+        }
         sendUsed_ = true;
         if (scSubA)
             sidechain_->publishSendTap(0, model::SidechainTap::PreFader, b.sendBus.l, b.sendBus.r);
         h.sendFx->process(b.sendBus.l, b.sendBus.r);
         if (scSubA)
             sidechain_->publishSendTap(0, model::SidechainTap::PostInsert, b.sendBus.l, b.sendBus.r);
-        applyGain(returnRamp_, busGain_, return_.l, return_.r, b.sendBus.l, b.sendBus.r);
-        if (scSubA)
-            sidechain_->publishSendTap(0, model::SidechainTap::PostFader, return_.l, return_.r);
-        returnActive_ = true;
-        b.sendActive = true;
-        storeMeter(meters_, kMeterSend, kernels::meter(return_.l, return_.r, kN));
-        metersDirty_ = true;
+        const float peakA = std::max(dsp::peakAbs(b.sendBus.l, kN), dsp::peakAbs(b.sendBus.r, kN));
+        bool sendASleptNow = false;
+        if (peakA <= base::kIdleSleepThreshold)
+        {
+            if (sendAIdleBlocks_ < base::kIdleSleepHoldBlocks)
+                ++sendAIdleBlocks_;
+            if (sendAIdleBlocks_ >= base::kIdleSleepHoldBlocks)
+            {
+                sendASleeping_ = true;
+                sendASleptNow = true;
+                returnRamp_.fill(nullptr, kN);
+                returnActive_ = false;
+                b.sendActive = false;
+                if (scSubA)
+                    sidechain_->publishSendTap(0, model::SidechainTap::PostFader, nullptr, nullptr);
+            }
+        }
+        else
+        {
+            sendAIdleBlocks_ = 0;
+            sendASleeping_ = false;
+        }
+        if (! sendASleptNow)
+        {
+            applyGain(returnRamp_, busGain_, return_.l, return_.r, b.sendBus.l, b.sendBus.r);
+            if (scSubA)
+                sidechain_->publishSendTap(0, model::SidechainTap::PostFader, return_.l, return_.r);
+            returnActive_ = true;
+            b.sendActive = true;
+            storeMeter(meters_, kMeterSend, kernels::meter(return_.l, return_.r, kN));
+            metersDirty_ = true;
+        }
     }
 
     // Send B (with -90 dBFS idle-sleep / silent skip)
@@ -1636,9 +1693,16 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
 void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
 {
     const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedMasterTap();
-    if (stripOut_ == 0 && rackOut_ == 0 && b.activeScenesMask == 0 && ! returnActive_ && ! returnBActive_ &&
-        (monitorL_ == nullptr || monitorR_ == nullptr) && ! b.auxActive && h.masterFx == nullptr &&
-        masterRamp_.idle() && trimRamp_.idle())
+    if (h.masterFx != lastMasterFx_)
+    {
+        lastMasterFx_ = h.masterFx;
+        masterFxIdleBlocks_ = 0;
+        masterFxSleeping_ = false;
+    }
+    const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || returnActive_ || returnBActive_;
+    const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive;
+    const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
+    if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && masterRamp_.idle() && trimRamp_.idle())
     {
         b.master.clear();
         masterActive_ = false;
@@ -1666,10 +1730,28 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     }
     if (scSub)
         sidechain_->publishMasterTap(model::SidechainTap::PreFader, b.mainBus.l, b.mainBus.r);
-    if (h.masterFx != nullptr)
+    if (masterFxAwake)
     {
+        if (hasMasterInput)
+        {
+            masterFxIdleBlocks_ = 0;
+            masterFxSleeping_ = false;
+        }
         h.masterFx->process(b.mainBus.l, b.mainBus.r);
         mainBusDirty_ = true;
+        const float peakM = std::max(dsp::peakAbs(b.mainBus.l, kN), dsp::peakAbs(b.mainBus.r, kN));
+        if (! hasMasterInput && peakM <= base::kIdleSleepThreshold)
+        {
+            if (masterFxIdleBlocks_ < base::kIdleSleepHoldBlocks)
+                ++masterFxIdleBlocks_;
+            if (masterFxIdleBlocks_ >= base::kIdleSleepHoldBlocks)
+                masterFxSleeping_ = true;
+        }
+        else if (peakM > base::kIdleSleepThreshold)
+        {
+            masterFxIdleBlocks_ = 0;
+            masterFxSleeping_ = false;
+        }
     }
     if (scSub)
         sidechain_->publishMasterTap(model::SidechainTap::PostInsert, b.mainBus.l, b.mainBus.r);
