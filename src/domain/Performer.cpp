@@ -264,6 +264,22 @@ int Performer::padPress(int pad, int rawVelocity) noexcept
     return bridge_->postNote(n) ? v : 0;
 }
 
+int Performer::padPressForRack(int rack, int pad, float velocity) noexcept
+{
+    if (rack < 0 || rack >= base::kRacks || pad < 0 || pad >= base::kPads || bridge_ == nullptr)
+        return 0;
+    const int raw = static_cast<int>(std::lround(velocity));
+    const int v = padVelocity(raw, feel_);
+    if (v <= 0 || direct_)
+        return v;
+    engine::notes::LiveNote n;
+    n.pad = static_cast<std::int8_t>(pad);
+    n.rack = static_cast<std::int8_t>(rack & (base::kRacks - 1));
+    n.track = static_cast<std::uint8_t>(pad);
+    n.velocity = static_cast<std::uint8_t>(v);
+    return bridge_->postNote(n) ? v : 0;
+}
+
 void Performer::padRelease(int pad) noexcept
 {
     if (pad < 0 || pad >= base::kPads || bridge_ == nullptr || direct_)

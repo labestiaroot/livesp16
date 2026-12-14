@@ -156,47 +156,65 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     }
     else if (shell_.inSceneView() && shell_.focusedScene() < 0 && ! pads_.trackHeld())
         paintScenePads(-1);
-    else if (shell_.focusedScene() < 0 && (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute))
+    // PR-B: rack/scene pads only in actual Global View (Home/Mixer Global layer). A bare focusedScene < 0 on a
+    // non-Global screen (e.g. default shell without Global View) must keep painting track/slice pads below.
+    else if ((shell_.inSceneView() || shell_.inMixer()) && shell_.focusedScene() < 0 &&
+             (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute))
         paintScenePads(-1);
     else if (shell_.inSceneView() && ! pads_.trackHeld() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
         paintTrackPads(editScene(shell_, scene));
     else
     {
-        const bool anySolo = perf_.anySolo(scene);
-        const bool onSelected = pads_.padsShowSelected();
-        const auto mode = lampMode(pads_.mode(), pads_.muteHeld());
-        const auto padMode = onSelected ? pads_.mode() : domain::PadMode::Play;
-        const int pattern = perf_.currentPattern();
-        const auto stepPad = [&](int track) {
-            return feed.playing && feed.playStep >= 0 ? perf_.stepPad(scene, pattern, track, feed.playStep, padMode)
-                                                     : -1;
-        };
-        const int selectedStepPad = onSelected ? stepPad(selected) : -1;
-        for (int pad = 0; pad < base::kPads; ++pad)
+        // PR-B parity: lamps inspect the edit scene (focused rack when >= 0) so they match pad actions while
+        // playing P != F; only actual Global View (Home/Mixer Global layer, focused < 0) paints rack/scene pads,
+        // never editScene tracks. Non-Global screens and the default shell (no Global View active) fall through to
+        // track/slice pads on editScene(shell_, scene) below.
+        const int edit = editScene(shell_, scene);
+        if (shell_.focusedScene() < 0 && (shell_.inSceneView() || shell_.inMixer()))
         {
-            const int track = onSelected ? selected : pad;
-            const auto look = perf_.track(scene, track);
-            PadLamp p;
-            p.hasContent = look.hasContent;
-            p.rgb = ledColour(look.colour);
-            p.lastHitMs = onSelected ? pads_.lastPadHitMs(pad) : pads_.lastTrackHitMs(track);
-            if ((onSelected ? selectedStepPad : stepPad(track)) == pad)
-                p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
-            p.selected = track == selected;
-            p.muted = look.muted;
-            p.mutedLevel = options_.mutedPadLevel;
-            p.soloed = look.soloed;
-            p.anySolo = anySolo;
-            if (mode == LampPadMode::Scale)
-                p.root = perf_.scaleRoot(scene, selected, pad);
-            else if (mode == LampPadMode::Slice)
+            paintScenePads(-1);
+        }
+        else
+        {
+            // Mute override wins over SceneView State 1: show the playing scene's mutes.
+            const bool muteView = (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute);
+            const int lampScene = muteView ? scene : edit;
+            const bool anySolo = perf_.anySolo(lampScene);
+            const bool onSelected = pads_.padsShowSelected();
+            const auto lampModeVal = lampMode(pads_.mode(), pads_.muteHeld());
+            const auto padMode = onSelected ? pads_.mode() : domain::PadMode::Play;
+            const int pattern = perf_.currentPattern();
+            const auto stepPad = [&](int track) {
+                return feed.playing && feed.playStep >= 0 ? perf_.stepPad(lampScene, pattern, track, feed.playStep, padMode)
+                                                          : -1;
+            };
+            const int selectedStepPad = onSelected ? stepPad(selected) : -1;
+            for (int pad = 0; pad < base::kPads; ++pad)
             {
-                const int sl = perf_.sliceForPad(scene, selected, pad);
-                p.inSlices = sl >= 0;
-                p.rgb = sl >= 0 ? ledColour(perf_.sliceColour(scene, selected, sl)) : 0;
-                p.selected = sl >= 0 && sl == pads_.selectedSlice();
+                const int track = onSelected ? selected : pad;
+                const auto look = perf_.track(lampScene, track);
+                PadLamp p;
+                p.hasContent = look.hasContent;
+                p.rgb = ledColour(look.colour);
+                p.lastHitMs = onSelected ? pads_.lastPadHitMs(pad) : pads_.lastTrackHitMs(track);
+                if ((onSelected ? selectedStepPad : stepPad(track)) == pad)
+                    p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
+                p.selected = track == selected;
+                p.muted = look.muted;
+                p.mutedLevel = options_.mutedPadLevel;
+                p.soloed = look.soloed;
+                p.anySolo = anySolo;
+                if (lampModeVal == LampPadMode::Scale)
+                    p.root = perf_.scaleRoot(lampScene, selected, pad);
+                else if (lampModeVal == LampPadMode::Slice)
+                {
+                    const int sl = perf_.sliceForPad(lampScene, selected, pad);
+                    p.inSlices = sl >= 0;
+                    p.rgb = sl >= 0 ? ledColour(perf_.sliceColour(lampScene, selected, sl)) : 0;
+                    p.selected = sl >= 0 && sl == pads_.selectedSlice();
+                }
+                f[hal::pad(pad + 1)] = padLamp(lampModeVal, p);
             }
-            f[hal::pad(pad + 1)] = padLamp(mode, p);
         }
     }
     steps_.lamps(f, feed.playStep, feed.beatPhase, feed.playing, pads_.mode() == domain::PadMode::Slice,

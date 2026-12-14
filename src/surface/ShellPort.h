@@ -86,6 +86,10 @@ public:
 
 inline int editScene(const ShellPort& shell, int fallbackScene) noexcept
 {
+    // PR-B editScene contract: the 0-based scene that track edits, pad queries, step keys and lamps inspect.
+    // Returns focusedScene when >= 0 (State 1: 1:1 on the focused Rack's tracks), else fallbackScene (usually the
+    // playing/current scene). Global View (focused < 0) must NOT use editScene for sounding pads; pads address
+    // explicit Rack = pad via Performer::padPressForRack, and lamps paintScenePads(-1). Never mutates state.
     const int f = shell.focusedScene();
     return f >= 0 ? f : fallbackScene;
 }

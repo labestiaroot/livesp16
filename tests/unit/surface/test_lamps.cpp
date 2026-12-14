@@ -505,3 +505,37 @@ TEST_CASE("lamp frame BUG1+A1: StepKeys::lamps reflects focused Scene N triggers
     CHECK(f[Control::Step5].mode == LampMode::On);  // Scene 3 Step5 shows
     CHECK(f[Control::Bar2].mode == LampMode::Dim);  // Scene 3's 2-bar length shows
 }
+
+TEST_CASE("PR-B: lamps match pad routing, Global rack pads vs Focused editScene tracks while P != F",
+          "[surface][lamps][pr-b]")
+{
+    Rig r;
+    REQUIRE(r.perf.currentScene() == 0); // playing scene 0
+    r.perf.setStepTrigger(2, 0, 0, 0, true); // Scene 2 owns content so its Global rack pad lights Dim
+    r.perf.toggleMute(3, 1); // mute Track 2 in editScene 3 only; Scene 0 Track 2 stays audible
+    REQUIRE(r.perf.track(3, 1).muted);
+    REQUIRE_FALSE(r.perf.track(0, 1).muted);
+    r.shell.inScene = true;
+
+    // Focused View (F = 3) while playing P = 0: track pads inspect the editScene.
+    r.shell.focusSceneIdx = 3;
+    auto focused = r.frame();
+    CHECK(focused[Control::Pad1].mode == LampMode::On); // selected Track 1 in Scene 3, audible
+    CHECK(focused[Control::Pad2].mode == LampMode::Off); // muted Track 2 in Scene 3, never Scene 0
+    // Same result while the transport reports playing: editScene still wins over the playing scene.
+    LampFeed playing {};
+    playing.playing = true;
+    playing.playStep = -1;
+    LampFrame playingFrame;
+    r.router.lamps(playingFrame, playing, 0.0);
+    CHECK(playingFrame[Control::Pad2].mode == LampMode::Off);
+    CHECK(playingFrame[Control::Pad1].mode == LampMode::On);
+
+    // Global View (F = -1): rack/scene pads, never the editScene track mutes.
+    r.shell.focusSceneIdx = -1;
+    auto global = r.frame();
+    CHECK(global[Control::Scene].mode == LampMode::On);
+    CHECK(global[Control::Pad1].mode == LampMode::On); // current Scene 0
+    CHECK(global[Control::Pad3].mode == LampMode::Dim); // populated Scene 2
+    CHECK(global[Control::Pad2].mode != LampMode::Off); // empty Scene 1 (Faint), not the Track 2 mute
+}

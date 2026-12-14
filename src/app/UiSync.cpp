@@ -50,7 +50,12 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     st.pattern = (feed != nullptr ? feed->pattern : (p.settings.currentPattern & (base::kPatterns - 1))) + 1;
     st.patternScope = std::clamp(static_cast<int>(p.settings.patternScope), 0, 2);
     st.sceneLaunchQuantize = std::clamp(static_cast<int>(p.settings.patternQuantize), 0, 4);
-    const int viewScene = (st.focusedScene >= 0 && st.focusedScene < base::kScenes) ? st.focusedScene : playingScene;
+    // Focused rack owns the TRACKS view; in Global the UI-only preview cursor (Selector turn, zero audio
+    // commands) owns it so the displayed tracks refresh immediately while queued launch is preserved.
+    const int preview =
+        (st.previewRack >= 0 && st.previewRack < base::kScenes) ? st.previewRack : -1;
+    const int viewScene = (st.focusedScene >= 0 && st.focusedScene < base::kScenes) ? st.focusedScene
+                        : (preview >= 0 ? preview : playingScene);
     const auto& scene = p.scenes[static_cast<std::size_t>(viewScene)];
 
     const std::uint64_t inputsRevision = inputs != nullptr ? inputs->revision : 0;

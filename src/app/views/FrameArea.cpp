@@ -865,6 +865,10 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
                                                        edit::Coalesce::No));
     });
     r.addCommand("scene.focus", [s](const UiCommand& c) {
+        // Sole owner of focusedScene (PR-B): always updates focusedScene and pushes FocusedRack even while playing;
+        // only queue() + state.scene update when stopped so pendingScene queued launch is never clobbered.
+        // Entering a focused rack clears the Global UI-only preview; returning to Global keeps the preview
+        // set by the caller (e.g. RACKS header / BACK) so TRACKS keeps showing that rack immediately.
         if (c.a < 0)
         {
             if (s->ctx.host != nullptr)
@@ -878,7 +882,10 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         }
         const int target = c.a & (base::kScenes - 1);
         if (s->ctx.host != nullptr)
+        {
             s->ctx.host->state().focusedScene = target;
+            s->ctx.host->state().previewRack = -1;
+        }
         if (s->ctx.engine != nullptr)
             s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, target);
         if (! s->playing())
@@ -890,10 +897,16 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         return true;
     });
     r.addCommand("scene.selectGlobal", [s](const UiCommand& c) {
+        // Sole owner of focusedScene (PR-B): Global View keeps focusedScene = -1, pushes FocusedRack even while
+        // playing, and only queues / updates state.scene when stopped so a pending queued launch is never clobbered.
+        // The UI-only preview follows the target so TRACKS refreshes immediately with zero focus change.
         const int target = c.a & (base::kScenes - 1);
         if (s->ctx.host != nullptr)
+        {
             s->ctx.host->state().focusedScene = -1;
-        if (s->ctx.engine != nullptr && ! s->playing())
+            s->ctx.host->state().previewRack = target;
+        }
+        if (s->ctx.engine != nullptr)
             s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, target);
         if (! s->playing())
         {

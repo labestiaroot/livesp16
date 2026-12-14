@@ -262,7 +262,11 @@ void Shell::back()
         return;
     if (! popupOpen() && nav_.hasCurrent() && nav_.current().id == Navigator::kRoot && state_.focusedScene >= 0)
     {
-        // BACK at root leaves the focused scene through the domain command (single focus path), not a direct mutation.
+        // BACK at root leaves the focused scene through the sole-owner domain command (PR-B single focus path).
+        // Optimistic preview keeps TRACKS on the last rack for an immediate refresh; if no domain handles
+        // the command (tests / no engine), fall back to clearing focus directly.
+        const int last = std::clamp(state_.focusedScene, 0, base::kScenes - 1);
+        state_.previewRack = last;
         if (! command({"scene.focus", -1}))
             state_.focusedScene = -1;
         changedSinceFrame_ = true;

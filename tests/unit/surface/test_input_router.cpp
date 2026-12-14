@@ -1491,3 +1491,85 @@ TEST_CASE("SPEC-D2-13: Physical Bar1..Bar4 route contextually across SceneView/T
     CHECK(r.shell.bar == 0);
     CHECK(r.shell.forwardedControl(Control::Bar1));
 }
+
+TEST_CASE("PR-B: Global Play pad routes to rack=pad, Focused Play pad routes to editScene while P != F",
+          "[surface][pr-b][pad-routing]")
+{
+    // Global View (focusedScene < 0): explicit Rack = pad, independent of a diverged focusedRack.
+    {
+        Rig g;
+        REQUIRE(g.shell.focusSceneIdx == -1);
+        g.shell.inScene = false;
+        g.shell.inTrack = false;
+        g.shell.inMix = false;
+        g.engine->router().setScene(0);
+        g.engine->router().setFocusedRack(7); // diverged focus must not steer Global pads
+        REQUIRE(g.engine->router().focusedRack() == 7);
+        g.press(Control::Pad5);
+        runBlocks(*g.engine, 1);
+        bool sawGlobal = false;
+        for (const auto& n : g.engine->router().blockEvents())
+            if (n.kind == engine::notes::NoteKind::On && n.source == engine::notes::NoteSource::Pad)
+            {
+                CHECK(n.track == 4);
+                CHECK(n.rack == 4); // rack = pad, not focusedRack 7 nor playing scene 0
+                sawGlobal = true;
+            }
+        CHECK(sawGlobal);
+        g.release(Control::Pad5);
+        runBlocks(*g.engine, 1);
+    }
+
+    // Focused View (focusedScene >= 0) while playing P != F: 1:1 on the editScene tracks.
+    {
+        Rig r;
+        r.shell.focusSceneIdx = 3;
+        r.shell.inScene = false;
+        r.shell.inTrack = false;
+        r.shell.inMix = false;
+        r.engine->router().setScene(0); // playing scene 0
+        r.engine->router().setFocusedRack(3); // focused rack 3, diverged so setScene preserves it
+        REQUIRE(r.engine->router().focusedRack() == 3);
+        r.tap(Control::Play);
+        REQUIRE(r.perf.transport() == domain::TransportState::Playing);
+        runBlocks(*r.engine, 2);
+        REQUIRE(r.engine->uiFeed().playing);
+        r.press(Control::Pad5);
+        runBlocks(*r.engine, 1);
+        bool sawFocused = false;
+        for (const auto& n : r.engine->router().blockEvents())
+            if (n.kind == engine::notes::NoteKind::On && n.source == engine::notes::NoteSource::Pad)
+            {
+                CHECK(n.track == 4);
+                CHECK(n.rack == 3); // editScene rack, not playing scene 0 nor pad rack 4
+                sawFocused = true;
+            }
+        CHECK(sawFocused);
+        r.release(Control::Pad5);
+    }
+
+    // TRACK-held silent select in SceneView: Global opens (pad, pad), Focused opens (editScene, pad).
+    {
+        Rig g;
+        g.shell.inScene = true;
+        g.shell.focusSceneIdx = -1;
+        g.press(Control::PadModeTrack);
+        REQUIRE(g.router.pads().trackHeld());
+        g.tap(Control::Pad8);
+        g.release(Control::PadModeTrack);
+        REQUIRE(g.shell.openedTrackViews.size() == 1);
+        CHECK(g.shell.openedTrackViews[0] == std::pair<int, int> {7, 7});
+        CHECK(g.playedTracks().empty());
+    }
+    {
+        Rig r;
+        r.shell.inScene = true;
+        r.shell.focusSceneIdx = 1;
+        r.press(Control::PadModeTrack);
+        r.tap(Control::Pad8);
+        r.release(Control::PadModeTrack);
+        REQUIRE(r.shell.openedTrackViews.size() == 1);
+        CHECK(r.shell.openedTrackViews[0] == std::pair<int, int> {1, 7});
+        CHECK(r.playedTracks().empty());
+    }
+}

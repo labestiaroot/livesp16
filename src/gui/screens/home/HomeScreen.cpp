@@ -453,17 +453,28 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         const auto* feeds = host_ != nullptr ? &host_->feeds() : nullptr;
         bindStripForMode();
         if (state.focusedScene >= 0)
+        {
             globalSceneCursor_ = -1;
+            if (host_ != nullptr)
+                host_->state().previewRack = -1;
+        }
         for (int s = 0; s < kScenes; ++s)
             if (((state.sceneTriggeredMask >> s) & 1u) != 0)
                 sceneBreathMs_[static_cast<std::size_t>(s)] = ctx.nowMs;
 
         drawnGlobalSceneCursor_ = globalSceneCursor_;
+        drawnPreviewRack_ = state.previewRack;
         drawnFocusedScene_ = state.focusedScene;
         drawnShownBar_ = state.shownBar;
         drawnShift_ = state.shift;
 
         const bool focusTracks = state.focusedScene >= 0;
+        // Effective Global cursor: local preview (Selector turn, zero commands) else shared previewRack
+        // (e.g. BACK returning to Global), so header + rack highlight + TRACKS (via UiSync) stay consistent.
+        const int effectiveCursor =
+            globalSceneCursor_ >= 0 ? globalSceneCursor_
+                                    : ((state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1);
+
         const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
         const float racksOp = focusTracks ? 0.60f : 1.0f;
         const float tracksOp = focusTracks ? 1.0f : 0.35f;
@@ -482,7 +493,7 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
                 focusTracks ? racksPal.text2 : racksPal.text1, racksHdr);
 
         for (int r = 1; r <= kScenes; ++r)
-            drawRackTileD2(dl, racksCtx, r, state, feeds, globalSceneCursor_,
+            drawRackTileD2(dl, racksCtx, r, state, feeds, effectiveCursor,
                            sceneBreathMs_[static_cast<std::size_t>(r - 1)], racksOp, ! focusTracks);
 
         if (! focusTracks)
@@ -497,8 +508,8 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
 
         const int viewedRack0 =
             focusTracks ? std::clamp(state.focusedScene, 0, kScenes - 1)
-                        : (globalSceneCursor_ >= 0 ? std::clamp(globalSceneCursor_, 0, kScenes - 1)
-                                                   : std::clamp(state.scene - 1, 0, kScenes - 1));
+                        : (effectiveCursor >= 0 ? std::clamp(effectiveCursor, 0, kScenes - 1)
+                                               : std::clamp(state.scene - 1, 0, kScenes - 1));
         const auto rackName = state.racks[static_cast<std::size_t>(viewedRack0)].name.view();
         char tracksHdr[64];
         if (! rackName.empty())
@@ -527,7 +538,7 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
 
         // --- Transient SHIFT Edit Overlay (COPY / PASTE / DUP / DEL / UNDO / REDO) ----------------------------------
         if (state.shift)
-            drawShiftEditOverlay(dl, ctx, state, globalSceneCursor_);
+            drawShiftEditOverlay(dl, ctx, state, effectiveCursor);
         return;
     }
 
@@ -552,8 +563,9 @@ bool TrackGrid::dirty(double nowMs) const
     }
     if (variant_ == TrackTileModel::Variant::Home)
     {
-        if (globalSceneCursor_ != drawnGlobalSceneCursor_ || state.focusedScene != drawnFocusedScene_ ||
-            state.shownBar != drawnShownBar_ || state.shift != drawnShift_ || state.sceneTriggeredMask != 0)
+        if (globalSceneCursor_ != drawnGlobalSceneCursor_ || state.previewRack != drawnPreviewRack_ ||
+            state.focusedScene != drawnFocusedScene_ || state.shownBar != drawnShownBar_ ||
+            state.shift != drawnShift_ || state.sceneTriggeredMask != 0)
             return true;
         for (int s = 0; s < kScenes; ++s)
         {
@@ -604,7 +616,10 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
     auto& state = host_->state();
     const bool home = variant_ == TrackTileModel::Variant::Home;
     if (home && state.focusedScene >= 0)
+    {
         globalSceneCursor_ = -1;
+        state.previewRack = -1;
+    }
 
     // PR-D2 D-11: physical Bar1..Bar4 contextual bar selection (clamped to active pattern bars).
     if (home && e.kind == Kind::Press && e.control >= hal::Control::Bar1 && e.control <= hal::Control::Bar4)
@@ -620,15 +635,24 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
     {
         if (home && state.focusedScene < 0)
         {
-            const int cur =
-                globalSceneCursor_ >= 0 ? globalSceneCursor_ : std::clamp(state.scene - 1, 0, kScenes - 1);
-            globalSceneCursor_ = ((cur + e.value) % kScenes + kScenes) % kScenes;
+            // Global preview: UI-only cursor, zero audio commands; UiSync shows its tracks immediately
+            // while queued launch is preserved (no queue while playing).
+            const int eff =
+                globalSceneCursor_ >= 0 ? globalSceneCursor_
+                                        : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
+            const int next = ((eff + e.value) % kScenes + kScenes) % kScenes;
+            globalSceneCursor_ = next;
+            state.previewRack = next;
             return true;
         }
         if (home && state.shift)
         {
             const int cur = std::clamp(state.focusedScene, 0, kScenes - 1);
             const int next = ((cur + e.value) % kScenes + kScenes) % kScenes;
+            globalSceneCursor_ = -1;
+            state.previewRack = -1;
+            // Optimistic focus for immediate TRACKS refresh; FrameArea sets the same value idempotently
+            // and pushes FocusedRack, queuing only when stopped so a pending launch is never clobbered.
             state.focusedScene = next;
             host_->command({"scene.focus", next});
             return true;
@@ -646,9 +670,11 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             if (state.focusedScene < 0)
             {
                 const int target =
-                    globalSceneCursor_ >= 0 ? globalSceneCursor_ : std::clamp(state.scene - 1, 0, kScenes - 1);
+                    globalSceneCursor_ >= 0 ? globalSceneCursor_
+                                            : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
-                state.focusedScene = target;
+                state.previewRack = -1;
+                state.focusedScene = std::clamp(target, 0, kScenes - 1);
                 host_->command({"scene.focus", target});
                 bindStripForMode();
             }
@@ -687,8 +713,10 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                     continue;
                 const bool isTrackCtx = state.focusedScene >= 0;
                 const int activeScene = std::clamp(state.scene - 1, 0, kScenes - 1);
+                const int effCursor = globalSceneCursor_ >= 0 ? globalSceneCursor_
+                                                              : ((state.previewRack >= 0) ? state.previewRack : -1);
                 const int globalTarget =
-                    globalSceneCursor_ >= 0 ? std::clamp(globalSceneCursor_, 0, kScenes - 1) : activeScene;
+                    effCursor >= 0 ? std::clamp(effCursor, 0, kScenes - 1) : activeScene;
                 const int targetScene =
                     isTrackCtx ? std::clamp(state.focusedScene, 0, kScenes - 1) : globalTarget;
                 const int targetTrack = std::clamp(state.selectedTrack - 1, 0, kTracks - 1);
@@ -731,13 +759,16 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             return true;
         }
 
-        // Tapping RACKS header returns focus to F0: FOCUS_RACKS (PRD §4.2).
+        // Tapping RACKS header returns focus to F0: FOCUS_RACKS (PRD §4.2) via the sole-owner command.
         if (contains(kRacksHeader, tx, ty))
         {
             if (state.focusedScene >= 0)
             {
-                globalSceneCursor_ = std::clamp(state.focusedScene, 0, kScenes - 1);
+                const int last = std::clamp(state.focusedScene, 0, kScenes - 1);
+                globalSceneCursor_ = last;
+                state.previewRack = last;
                 state.focusedScene = -1;
+                host_->command({"scene.focus", -1});
             }
             return true;
         }
@@ -754,6 +785,7 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 return true;
             }
             globalSceneCursor_ = -1;
+            state.previewRack = -1;
             state.focusedScene = r - 1;
             host_->command({"scene.focus", r - 1});
             bindStripForMode();
@@ -776,9 +808,11 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             {
                 const int targetRack =
                     globalSceneCursor_ >= 0 ? std::clamp(globalSceneCursor_, 0, kScenes - 1)
-                                            : std::clamp(state.scene - 1, 0, kScenes - 1);
+                                            : ((state.previewRack >= 0) ? std::clamp(state.previewRack, 0, kScenes - 1)
+                                                                        : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
-                state.focusedScene = targetRack;
+                state.previewRack = -1;
+                state.focusedScene = std::clamp(targetRack, 0, kScenes - 1);
                 host_->command({"scene.focus", targetRack});
                 host_->selectTrack(t);
                 bindStripForMode();

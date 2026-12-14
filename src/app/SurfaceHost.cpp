@@ -141,15 +141,12 @@ public:
     int focusedScene() const override { return shell_.state().focusedScene; }
     void focusScene(int scene0) override
     {
+        // PR-B single focus path: FrameArea owns focusedScene; route through scene.focus, never assign directly.
         if (scene0 < 0)
-        {
-            shell_.state().focusedScene = -1;
             shell_.command({"scene.focus", -1});
-        }
         else
         {
             const int s = scene0 & (base::kScenes - 1);
-            shell_.state().focusedScene = s;
             shell_.command({"scene.focus", s});
         }
     }
@@ -226,7 +223,12 @@ public:
     }
 
 private:
-    bool noteTrack() const noexcept { return perf_.track(perf_.currentScene(), selectedTrack()).noteTrack; }
+    // PR-B: inspect the edit scene (focused rack when >= 0, else the playing scene), not just the playing scene,
+    // so SET SCALE picks the track's SCALE vs SET SCALE (MIDI) for what the UI shows while P != F.
+    bool noteTrack() const noexcept
+    {
+        return perf_.track(surface::editScene(*this, perf_.currentScene()), selectedTrack()).noteTrack;
+    }
     std::string_view target(Destination d) const noexcept
     {
         switch (d)
