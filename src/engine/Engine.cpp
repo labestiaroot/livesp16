@@ -138,6 +138,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     fxHooksDirty_ = true;
     emitRacksMask_ = 0xFFFFu;
     prevEmitRacksMask_ = 0xFFFFu;
+    mutedClearedRacks_ = 0;
     mixerSettleBlocks_ = 0;
     b_->activeScenesMask = 0;
     b_->activeTracksMask.fill(0);
@@ -1140,20 +1141,28 @@ void Engine::stepTracks() noexcept
     fx_.beginBlock(fxContext(), ctx_.startedThisBlock);
     sidechainGraph_->beginBlock();
 
-    // Muted-Rack FX tail cleanup (ADR-TWL-05 §5.3): silence FX tails behind settled Closed Rack mutes.
-    if (fx_.anyActive() && emitRacksMask_ != 0xFFFFu)
+    // Muted-Rack FX tail cleanup (ADR-TWL-05 §5.3): clear FX tails ONCE when a rack mute settles Closed
+    // (never re-arming killPhase_ on every block, which would pin muted racks awake at 100% FX CPU).
     {
         const std::uint16_t keepRacks = afs_.keepAliveRacksMask();
         const std::uint16_t ghostRacks = sidechainGraph_->ghostKeyRacksMask();
         const std::uint16_t gatedRacks = static_cast<std::uint16_t>(~emitRacksMask_);
+        std::uint16_t settledMutedNow = 0;
         for (std::uint32_t gm = gatedRacks; gm != 0; gm &= gm - 1)
         {
             const int r = __builtin_ctz(gm);
             if (((keepRacks >> r) & 1u) != 0 || ((ghostRacks >> r) & 1u) != 0)
                 continue;
-            if (mixer_.rackMuteSettledClosed(r) && (! fx_.rackIdle(r) || ! fx_.rackTracksIdle(r)))
-                fx_.silenceAndClearRack(r);
+            if (mixer_.rackMuteSettledClosed(r))
+            {
+                const auto bit = static_cast<std::uint16_t>(1u << r);
+                settledMutedNow = static_cast<std::uint16_t>(settledMutedNow | bit);
+                if ((mutedClearedRacks_ & bit) == 0u && fx_.anyActive() &&
+                    (! fx_.rackIdle(r) || ! fx_.rackTracksIdle(r)))
+                    fx_.clearMutedRack(r);
+            }
         }
+        mutedClearedRacks_ = settledMutedNow;
     }
 
     const auto govIn = voice::stretch::governorInput(fx_);
@@ -1209,7 +1218,9 @@ void Engine::stepTracks() noexcept
         b.activeTracks = 0;
         b.activeTracksMask.fill(0);
         b.activeRacksMask = 0;
-        const bool busFxActive = ! fx_.sendIdle() || ! fx_.masterIdle();
+        const bool busFxActive = (! fx_.sendAIdle() && ! mixer_.sendASleeping()) ||
+                                 (! fx_.sendBIdle() && ! mixer_.sendBSleeping()) ||
+                                 (! fx_.masterIdle() && ! mixer_.masterFxSleeping());
         b.activeScenesMask = busFxActive ? static_cast<std::uint16_t>(1u << focused) : 0u;
         blockGovIn_ = govIn;
         blockFastIdle_ = true;
@@ -1251,7 +1262,7 @@ void Engine::stepTracks() noexcept
         if (trackWords != 0)
         {
             for (int r = 0; r < kScenes; ++r)
-                if (! fx_.rackTracksIdle(r))
+                if (! fx_.rackTracksSleeping(r))
                     fxTrackRacks = static_cast<std::uint16_t>(fxTrackRacks | (1u << r));
         }
     }
@@ -1300,6 +1311,9 @@ void Engine::stepTracks() noexcept
         const bool hasKeep = ((keepAliveRacks >> r) & 1u) != 0;
         const bool hasGhost = ((ghostRacks >> r) & 1u) != 0;
         const bool hasRamps = ((mixer_.unsettledRacksMask() >> r) & 1u) != 0;
+        const bool rackMutedSettled =
+            mixer_.rackMuteSettledClosed(r) && ! hasKeep && ! hasGhost && ! hasRamps && ! mixer_.rackRampsBusy(r) &&
+            ! sidechainGraph_->hasSubscribedRackTap(r);
 
         if (! hasTrig && ! hasPool && ! checkThru && ! checkPlugin && ! checkFx && ! hasKeep && ! hasGhost &&
             ! hasRamps && sleepingTracks_[ri] == 0xFFFFu)
@@ -1319,7 +1333,7 @@ void Engine::stepTracks() noexcept
                 inst != nullptr && (type == notes::TrackType::Plugin || inst->sounding());
             const bool fadingInst = checkPlugin && sources_.fadingInstruments(r, t) > 0;
             const bool thruActive = checkThru && type == notes::TrackType::Thru && sources_.thru(r, t).active();
-            const bool fxActive = checkFx && ! fx_.insertIdle(r, t);
+            const bool fxActive = checkFx && ! rackMutedSettled && ! fx_.insertSleeping(r, t);
             const bool keepAliveBit = ((keepAlive >> t) & 1u) != 0;
             const bool ghostBit = ((ghostMask >> t) & 1u) != 0;
             if (fxActive)
@@ -1446,6 +1460,25 @@ void Engine::stepTracks() noexcept
     }
 
     fx_.claimTailRacks(b);
+    rackFxActiveMask = 0;
+    for (int r = 0; r < kRackBuses; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        if (hooks_.rackFx[ri] == nullptr)
+            continue;
+        const bool rackAfsRoute =
+            ((keepAliveRacks >> r) & 1u) != 0 ||
+            (afs_.targetKind() == model::AfsTargetKind::Rack && (afs_.active() || afs_.crossfading()) &&
+             afs_.targetRack() == r);
+        const bool hasRackAudio = ((b.activeRacksMask >> r) & 1u) != 0;
+        if (! hasRackAudio && ! rackAfsRoute && (mixer_.rackMuteSettledClosed(r) || fx_.rackSleeping(r)))
+        {
+            hooks_.rackFx[ri] = nullptr;
+            fxHooksDirty_ = true;
+            continue;
+        }
+        rackFxActiveMask = static_cast<std::uint16_t>(rackFxActiveMask | (1u << r));
+    }
     const bool parallelRackFx =
         hasFj && slots_.forkJoin()->hasWorker() && std::popcount(static_cast<unsigned>(rackFxActiveMask)) >= 2;
     if (parallelRackFx)
@@ -1472,12 +1505,16 @@ void Engine::stepTracks() noexcept
         const auto ri = static_cast<std::size_t>(r);
         const std::uint16_t awakeM = awakeMasks[ri];
         const std::uint16_t poolM = voicePool_.activeTracksMask(r);
+        const bool rackMutedSettled =
+            mixer_.rackMuteSettledClosed(r) && ((keepAliveRacks >> r) & 1u) == 0 &&
+            ((ghostRacks >> r) & 1u) == 0 && ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
+            ! mixer_.rackRampsBusy(r) && ! sidechainGraph_->hasSubscribedRackTap(r);
         for (int t = 0; t < kTracks; ++t)
         {
             const auto ti = static_cast<std::size_t>(t);
             const bool rendered = ((awakeM >> t) & 1u) != 0;
-            const bool fxActive =
-                (((preFxTrackMasks[ri] | keepAliveMasks[ri]) >> t) & 1u) != 0 || ! fx_.insertIdle(r, t);
+            const bool fxActive = ! rackMutedSettled &&
+                ((((preFxTrackMasks[ri] | keepAliveMasks[ri]) >> t) & 1u) != 0 || ! fx_.insertSleeping(r, t));
             const bool triggered = ((triggeredMasks[ri] >> t) & 1u) != 0;
             const bool poolOn = ((poolM >> t) & 1u) != 0;
             if (triggered || fxActive || poolOn)
@@ -1510,8 +1547,9 @@ void Engine::stepTracks() noexcept
         const std::uint16_t awakeRendered = static_cast<std::uint16_t>(awakeM & ~sleepingTracks_[ri]);
         b.activeTracksMask[ri] = static_cast<std::uint16_t>(awakeRendered | poolM);
 
+        const bool rackFxAsleep = rackMutedSettled || (fx_.rackSleeping(r) && fx_.rackTracksSleeping(r));
         const bool rackReadySleep =
-            sleepingTracks_[ri] == 0xFFFFu && fx_.rackIdle(r) && fx_.rackTracksIdle(r) &&
+            sleepingTracks_[ri] == 0xFFFFu && rackFxAsleep &&
             ! mixer_.rackRampsBusy(r) && ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
             ((keepAliveRacks >> r) & 1u) == 0 && ((postPoolRacks >> r) & 1u) == 0 &&
             ((pluginRacks >> r) & 1u) == 0;
@@ -1524,7 +1562,10 @@ void Engine::stepTracks() noexcept
             scenesMask = static_cast<std::uint16_t>(scenesMask | (1u << r));
     }
 
-    if (! fx_.sendIdle() || ! fx_.masterIdle())
+    const bool busFxActive = (! fx_.sendAIdle() && ! mixer_.sendASleeping()) ||
+                             (! fx_.sendBIdle() && ! mixer_.sendBSleeping()) ||
+                             (! fx_.masterIdle() && ! mixer_.masterFxSleeping());
+    if (busFxActive)
         scenesMask = static_cast<std::uint16_t>(scenesMask | (1u << focused));
     b.activeScenesMask = scenesMask;
 

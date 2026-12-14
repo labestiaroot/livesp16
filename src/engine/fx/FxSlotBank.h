@@ -79,12 +79,15 @@ public:
     void applyTrackStepLocks(int rack, int track, const FxStepLocks& locks) noexcept;
     void setTrackModulation(int rack, int track, int unit, int type, int k, float amount) noexcept;
     bool insertIdle(int rack, int track) const noexcept;
+    bool insertSleeping(int rack, int track) const noexcept;
     bool rackTracksIdle(int rack) const noexcept;
+    bool rackTracksSleeping(int rack) const noexcept;
     void processTrackChain(int rack, int track, float* l, float* r) noexcept;
     void setParallelProcessing(bool on) noexcept { parallelProcessing_ = on; }
     bool parallelProcessing() const noexcept { return parallelProcessing_; }
     void commitParallelSlotUpdates() noexcept;
     void silenceAndClearRack(int rack) noexcept;
+    void clearMutedRack(int rack) noexcept;
     float rackGrDb(int rack) const noexcept;
     const std::array<std::uint64_t, kSparseMaskWords>& sparseActiveSlotsMask() const noexcept
     {
@@ -153,6 +156,7 @@ public:
                    ? rangeIdlePhysical(sparseRackSlot(rack, 0), kRackUnits)
                    : true;
     }
+    bool rackSleeping(int rack) const noexcept;
     bool sendIdle(int bus) const noexcept
     {
         return (bus >= 0 && bus < kSendBuses) ? rangeIdlePhysical(sparseSendBusSlot(bus, 0), kSendUnits) : true;

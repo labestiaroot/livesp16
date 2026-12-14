@@ -403,7 +403,7 @@ std::uint16_t FxSlotBank::claimTailRacks(BlockBuffers& b) noexcept
     if (! anyActive())
         return 0;
     for (int r = 0; r < base::kRackBuses; ++r)
-        if (((b.activeRacksMask >> r) & 1u) == 0 && ! rackIdle(r))
+        if (((b.activeRacksMask >> r) & 1u) == 0 && ! rackSleeping(r))
         {
             b.rackBus[static_cast<std::size_t>(r)].clear();
             b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | (1u << r));
@@ -1202,6 +1202,73 @@ void FxSlotBank::silenceAndClearRack(int rack) noexcept
             updateActiveBitPhysical(p);
         }
     }
+}
+
+void FxSlotBank::clearMutedRack(int rack) noexcept
+{
+    if (rack < 0 || rack >= base::kRacks)
+        return;
+    for (int u = 0; u < kRackUnits; ++u)
+    {
+        const int p = sparseRackSlot(rack, u);
+        physicalSlot(p).clearBehindMute();
+        updateActiveBitPhysical(p);
+    }
+    const auto& row = fxMap_[static_cast<std::size_t>(rack)];
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        const int chain = row[static_cast<std::size_t>(t)];
+        if (chain < 0)
+            continue;
+        for (int u = 0; u < kInsertUnits; ++u)
+        {
+            const int p = sparseInsertSlot(chain, u);
+            physicalSlot(p).clearBehindMute();
+            updateActiveBitPhysical(p);
+        }
+    }
+}
+
+bool FxSlotBank::insertSleeping(int rack, int track) const noexcept
+{
+    if (insertIdle(rack, track))
+        return true;
+    const int chain = trackChainFor(rack, track);
+    if (chain < 0)
+        return true;
+    for (int u = 0; u < kInsertUnits; ++u)
+    {
+        const auto& proc = physicalSlot(sparseInsertSlot(chain, u));
+        if (! proc.idle() && ! proc.tailSleeping())
+            return false;
+    }
+    return true;
+}
+
+bool FxSlotBank::rackSleeping(int rack) const noexcept
+{
+    if (rackIdle(rack))
+        return true;
+    for (int u = 0; u < kRackUnits; ++u)
+    {
+        const auto& proc = physicalSlot(sparseRackSlot(rack, u));
+        if (! proc.idle() && ! proc.tailSleeping())
+            return false;
+    }
+    return true;
+}
+
+bool FxSlotBank::rackTracksSleeping(int rack) const noexcept
+{
+    if (rackTracksIdle(rack))
+        return true;
+    if (rack < 0 || rack >= base::kRacks)
+        return true;
+    const auto& row = fxMap_[static_cast<std::size_t>(rack)];
+    for (int t = 0; t < base::kTracks; ++t)
+        if (row[static_cast<std::size_t>(t)] >= 0 && ! insertSleeping(rack, t))
+            return false;
+    return true;
 }
 
 float FxSlotBank::rackGrDb(int rack) const noexcept

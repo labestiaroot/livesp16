@@ -359,6 +359,9 @@ public:
     bool sendBReturnActive() const noexcept { return returnBActive_; }
     bool sendBusUsed() const noexcept { return sendUsed_; }
     bool sendBusBUsed() const noexcept { return sendBUsed_; }
+    bool sendASleeping() const noexcept { return sendASleeping_; }
+    bool sendBSleeping() const noexcept { return sendBSleeping_; }
+    bool masterFxSleeping() const noexcept { return masterFxSleeping_; }
 
 private:
     struct LockState
@@ -434,9 +437,15 @@ private:
     bool masterActive_ = true;
     bool sendUsed_ = false;                  // the Send A bus holds this block's taps (else its content is stale)
     bool sendBUsed_ = false;                 // the Send B bus holds this block's taps
+    int sendAIdleBlocks_ = 0;
+    bool sendASleeping_ = false;
+    const BusInsert* lastSendAFx_ = nullptr;
     int sendBIdleBlocks_ = 0;
     bool sendBSleeping_ = false;
     const BusInsert* lastSendBFx_ = nullptr;
+    int masterFxIdleBlocks_ = 0;
+    bool masterFxSleeping_ = false;
+    const BusInsert* lastMasterFx_ = nullptr;
     std::uint16_t stripOut_ = 0;             // tracks whose post-fader block is valid (focused rack)
     const float* monitorL_ = nullptr;        // input monitor (step 11)
     const float* monitorR_ = nullptr;
