@@ -180,13 +180,16 @@ public:
     // a main-thread flush, while active as edits to the audio thread (one with no parameter it still has changes
     // nothing). Clears the dirty flag unless host edits were still undelivered (State).
     base::Result<std::vector<std::byte>> saveState();
-    // The state with every host edit queued so far in it (State): waits up to `waitMs` for the audio thread to
-    // deliver the undelivered ones, else saves through a temporary inactive instance. Blocks the calling (main)
-    // thread for at most `waitMs` plus that instance's creation; returns at once when nothing is undelivered.
+    // The state with every host edit queued so far in it (State): waits up to `waitMs` (clamped to kMaxSettleWaitMs)
+    // for the audio thread to deliver the undelivered ones, else saves through a temporary inactive instance. Blocks
+    // the calling (main) thread for at most `waitMs` plus that instance's creation; returns at once when nothing is
+    // undelivered.
     static constexpr std::uint32_t kSettleWaitMs = 50; // ≈ 34 blocks of 64 frames at 44.1 kHz
+    static constexpr std::uint32_t kMaxSettleWaitMs = 500;
     base::Result<std::vector<std::byte>> saveSettledState(std::uint32_t waitMs = kSettleWaitMs);
     // Host edits queued and not yet delivered by a process() or flush() that returned (State).
     bool editsUndelivered() const noexcept { return delivered_.load(std::memory_order_acquire) != queued_; }
+    bool undeliveredOverflow() const noexcept { return undeliveredOverflow_; }
     base::Result<void> loadState(std::span<const std::byte> bytes);
     // preset-load: a preset the plug-in's preset-discovery declared (kind FILE: `location` is the file; PLUGIN: the
     // plug-in's own, location unused). Re-reads the parameters afterwards; marks the state dirty.
@@ -250,6 +253,7 @@ public:
 
 private:
     friend struct HostCallbacks;
+    class MainThreadAudioGuard;
     enum AudioState : std::uint8_t { Idle, Running, DetachRequested, Detached };
 
     Instance() = default;
@@ -269,6 +273,7 @@ private:
     bool detachForMainThread() noexcept; // true when the audio side is detached (may need further idle() calls)
     void advanceRestart();
     void drainFromAudio();
+    void drainPresetError();
     void pumpTimers(std::uint32_t nowMs);
     bool queueParam(OutputEvents::Param::Kind kind, clap_id id, double value) noexcept;
     void flushInactive(const InputEvents& in); // params.flush on the main thread (not active); its values cached
@@ -286,7 +291,7 @@ private:
     void heldOff(std::int32_t noteId) noexcept;
 
     DsoRegistry* registry_ = nullptr;
-    Dso* dso_ = nullptr;
+    std::shared_ptr<Dso> dso_;
     Role role_ = Role::Instrument;
     PluginInfo info_;
     HostInfo hostInfo_;
@@ -304,7 +309,7 @@ private:
     std::atomic<const void*> audioToken_ {nullptr};
 
     bool inited_ = false, activated_ = false;
-    bool offline_ = false; // clap.render set to offline before activation
+    std::atomic<bool> offline_ {false}; // clap.render set to offline before activation
     double sampleRate_ = 0.0;
     std::uint32_t maxFrames_ = engine::kBlockFrames;
     PortLayout ports_;
@@ -336,6 +341,8 @@ private:
     bool startFailLogged_ = false;
     std::atomic<clap_id> suggestedPage_ {CLAP_INVALID_ID};
     std::string presetError_;
+    std::array<char, 256> presetErrorBuf_ {};
+    std::atomic<std::uint8_t> presetErrorState_ {0}; // 0=empty, 1=writing, 2=ready (lock-free off-main-thread slot)
     mutable std::atomic<std::uint64_t> hostViolations_ {0}, pluginViolations_ {0};
     std::atomic<std::uint64_t> processErrors_ {0};
     bool restarting_ = false;
@@ -344,6 +351,7 @@ private:
     // Main ↔ audio.
     std::atomic<std::uint8_t> audio_ {Detached}; // Idle once active
     std::atomic<bool> processing_ {false};
+    std::atomic<std::uint32_t> inAudioCall_ {0}; // active process()/stopNow()/resetNow() calls on audio thread
     base::rt::SpscQueue<OutputEvents::Param, 512> toAudio_;
     base::rt::SpscQueue<OutputEvents::Param, 512> fromAudio_;
     // Delivery of host edits (State): events pushed to toAudio_ (main) / taken by a process() or flush() that has
@@ -358,6 +366,7 @@ private:
     std::uint64_t queued_ = 0;
     std::atomic<std::uint64_t> delivered_ {0};
     std::vector<Queued> undelivered_;
+    bool undeliveredOverflow_ = false;
     // Host gestures begun and not ended yet (main): the parameter and the queued_ of its GESTURE_BEGIN. A restart
     // deactivates the plug-in, which forgets them (CLAP pairs gestures within an activation): one whose begin it had
     // taken is begun again once it is active again, so its end is not unmatched.

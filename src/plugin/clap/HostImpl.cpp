@@ -47,8 +47,13 @@ struct HostCallbacks
     static Instance* main(const clap_host_t* h, const char* what) noexcept
     {
         Instance* i = self(h);
-        if (i != nullptr && ! i->onMainThread())
+        if (i == nullptr)
+            return nullptr;
+        if (! i->onMainThread())
+        {
             wrongThread(*i, what);
+            return nullptr;
+        }
         return i;
     }
 
@@ -137,7 +142,7 @@ struct HostCallbacks
     }
 
     // ---- audio-ports ----
-    static bool portsFlagSupported(const clap_host_t*, std::uint32_t) noexcept { return true; }
+    static bool portsFlagSupported(const clap_host_t*, std::uint32_t) noexcept { return false; }
     static void portsRescan(const clap_host_t* h, std::uint32_t) noexcept
     {
         if (auto* i = main(h, "audio_ports.rescan"))
@@ -193,16 +198,35 @@ struct HostCallbacks
     static void presetError(const clap_host_t* h, std::uint32_t, const char*, const char*, std::int32_t,
                             const char* msg) noexcept
     {
-        if (auto* i = main(h, "preset_load.on_error"))
+        Instance* i = self(h);
+        if (i == nullptr)
+            return;
+        const char* text = msg != nullptr ? msg : "the plug-in could not load the preset";
+        if (i->onMainThread())
         {
             try
             {
-                i->presetError_ = msg != nullptr ? msg : "the plug-in could not load the preset";
+                i->presetError_ = text;
             }
             catch (...)
             {
                 APP_LOG_WARN(kTag, "%s preset_load.on_error failed to store message", i->info_.id.c_str());
             }
+            return;
+        }
+        wrongThread(*i, "preset_load.on_error");
+        // Lock-free cross-thread error handoff (zero heap allocation; never mutates std::string off-main-thread).
+        std::uint8_t expected = 0;
+        if (i->presetErrorState_.compare_exchange_strong(expected, 1, std::memory_order_acq_rel))
+        {
+            std::size_t len = 0;
+            while (len + 1 < i->presetErrorBuf_.size() && text[len] != '\0')
+            {
+                i->presetErrorBuf_[len] = text[len];
+                ++len;
+            }
+            i->presetErrorBuf_[len] = '\0';
+            i->presetErrorState_.store(2, std::memory_order_release);
         }
     }
     static void presetLoaded(const clap_host_t* h, std::uint32_t, const char*, const char*) noexcept
