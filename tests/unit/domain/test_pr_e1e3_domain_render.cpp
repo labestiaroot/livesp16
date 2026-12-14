@@ -59,8 +59,7 @@ bool runSwap(edit::CommandBus& bus, std::unique_ptr<edit::Command> c)
 {
     if (!c)
         return false;
-    bus.execute(std::move(c));
-    return true;
+    return bus.execute(std::move(c)); // false when the guard refused: the test must hear it
 }
 } // namespace
 
@@ -183,11 +182,20 @@ TEST_CASE("pr-e1e3 performer: stripLeds returns 0 when p < 0", "[pr-e1e3][perfor
     edit::CommandBus bus;
     domain::Performer perf{bus, nullptr};
     CHECK(perf.stripPosition() == -1);
-    CHECK(perf.stripLeds() == 0);
+    CHECK(perf.stripLeds() == 0); // dark while nothing is shown, whatever the mode
     perf.nextStripMode();
     CHECK(perf.stripPosition() == -1);
     CHECK(perf.stripLeds() == 0);
     perf.nextStripMode();
+    CHECK(perf.stripLeds() == 0);
+
+    // Contrast: touched at the centre the ladder lights (segment 4: LEDs 0..4, (2 << 4) - 1), so the 0s
+    // above are the p < 0 guard, not an always-dark strip.
+    perf.strip(64, true);
+    CHECK(perf.stripPosition() == 64);
+    CHECK(perf.stripLeds() == 31);
+    perf.strip(0, false);
+    CHECK(perf.stripPosition() == -1);
     CHECK(perf.stripLeds() == 0);
 }
 
@@ -220,6 +228,22 @@ TEST_CASE("pr-e1e3 sceneops: swapScenes sanitizes sidechains and remaps AFS with
     invalidSend.rack = -1;
     p->scenes[2].bus.chainSlot(0).sidechain = invalidSend;
 
+    // Keys rack 5 — the swap lands this scene ON rack 5, so the key becomes a self-cycle and must be dropped.
+    model::SidechainSource selfCycle;
+    selfCycle.kind = model::BusKind::Rack;
+    selfCycle.index = 5;
+    selfCycle.tap = model::SidechainTap::PostFader;
+    selfCycle.rack = -1;
+    p->scenes[2].bus.chainSlot(1).sidechain = selfCycle;
+
+    // Keys rack 7 from the scene that lands on rack 2 — a real cross-rack key that must survive the swap.
+    model::SidechainSource validKey;
+    validKey.kind = model::BusKind::Rack;
+    validKey.index = 7;
+    validKey.tap = model::SidechainTap::PostFader;
+    validKey.rack = -1;
+    p->scenes[5].bus.chainSlot(1).sidechain = validKey;
+
     p->settings.afs.enabled = true;
     p->settings.afs.routeMode = model::AfsRouteMode::Pre;
     p->settings.afs.sendMode = 0;
@@ -238,7 +262,11 @@ TEST_CASE("pr-e1e3 sceneops: swapScenes sanitizes sidechains and remaps AFS with
     CHECK(bus.project().scenes[5].name == "AAA");
     CHECK(bus.project().scenes[5].tracks[0].chainSlot(0).sidechain == model::SidechainSource{});
     CHECK(bus.project().scenes[2].tracks[3].chainSlot(0).sidechain == model::SidechainSource{});
-    CHECK(bus.project().scenes[2].bus.chainSlot(0).sidechain == model::SidechainSource{});
+    // The old rack 2 landed on rack 5: its invalid send index and its self-cycle key are cleared there,
+    // and the valid cross-rack key that travelled with the old rack 5 survives on rack 2.
+    CHECK(bus.project().scenes[5].bus.chainSlot(0).sidechain == model::SidechainSource{});
+    CHECK(bus.project().scenes[5].bus.chainSlot(1).sidechain == model::SidechainSource{});
+    CHECK(bus.project().scenes[2].bus.chainSlot(1).sidechain == validKey);
     CHECK(bus.project().settings.afs.targetRack == 5);
 
     REQUIRE(bus.undo());
@@ -247,6 +275,8 @@ TEST_CASE("pr-e1e3 sceneops: swapScenes sanitizes sidechains and remaps AFS with
     CHECK(bus.project().scenes[2].name == "BBB");
     CHECK(bus.project().settings.afs.targetRack == 5);
     CHECK(bus.project().scenes[5].tracks[0].chainSlot(0).sidechain == model::SidechainSource{});
+    CHECK(bus.project().scenes[5].bus.chainSlot(1).sidechain == model::SidechainSource{});
+    CHECK(bus.project().scenes[2].bus.chainSlot(1).sidechain == validKey);
 }
 
 TEST_CASE("pr-e1e3 sceneops: pasteSteps wraps for non-power-of-two length 12", "[pr-e1e3][sceneops]")
