@@ -147,7 +147,8 @@ public:
     std::uint16_t thruRacksMask() const noexcept { return thruRacksMask_; }
     std::uint16_t pluginRacksMask() const noexcept { return pluginRacksMask_; }
 
-    static constexpr int kFading = 2; // instruments fading out per (rack, track)
+    static constexpr int kFading = 4; // instruments fading out per (rack, track) (matches PreviewVoice kMaxFadingHeads)
+    std::uint64_t fadeForcedDrops() const noexcept { return fadeForcedDrops_; }
 
 private:
     static bool validRack(int rack) noexcept { return rack >= 0 && rack < base::kScenes; }
@@ -180,6 +181,8 @@ private:
     std::array<std::array<notes::NoteSink*, base::kTracks>, base::kScenes> noteSinks_ {};
     std::array<std::array<InstrumentSource*, base::kTracks>, base::kScenes> instruments_ {};
     std::array<std::array<std::array<InstrumentSource*, kFading>, base::kTracks>, base::kScenes> fading_ {};
+    std::array<std::array<std::array<float, kFading>, base::kTracks>, base::kScenes> fadingPeak_ {};
+    std::uint64_t fadeForcedDrops_ = 0;
 
     std::array<std::array<const voice::SampleBuffer*, base::kTracks>, base::kScenes> samples_ {};
     std::array<std::array<const voice::SliceMap*, base::kTracks>, base::kScenes> sliceMaps_ {};

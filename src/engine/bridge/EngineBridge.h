@@ -105,7 +105,10 @@ public:
     void drain(Engine& engine) noexcept;
 
     // ---- stats (any thread, relaxed) ----
-    std::uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }    // post() full
+    std::uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }          // total full drops
+    std::uint64_t cmdDropped() const noexcept { return cmdDropped_.load(std::memory_order_relaxed); }    // post() full
+    std::uint64_t installDropped() const noexcept { return installDropped_.load(std::memory_order_relaxed); } // install full
+    std::uint64_t noteDropped() const noexcept { return noteDropped_.load(std::memory_order_relaxed); }  // postNote() full
     std::uint64_t applied() const noexcept { return applied_.load(std::memory_order_relaxed); }    // messages
     std::uint64_t deferred() const noexcept { return deferred_.load(std::memory_order_relaxed); }  // kept for later
     std::uint64_t ignored() const noexcept { return ignored_.load(std::memory_order_relaxed); }    // no engine effect
@@ -179,6 +182,7 @@ private:
     void refreshFxSent(int physSlot, std::uint64_t presentMask, int missing) noexcept;
 
     std::atomic<std::uint64_t> block_ {0}, switchSeq_ {0};
-    std::atomic<std::uint64_t> dropped_ {0}, applied_ {0}, deferred_ {0}, ignored_ {0};
+    std::atomic<std::uint64_t> dropped_ {0}, cmdDropped_ {0}, installDropped_ {0}, noteDropped_ {0};
+    std::atomic<std::uint64_t> applied_ {0}, deferred_ {0}, ignored_ {0};
 };
 } // namespace engine::bridge

@@ -85,6 +85,7 @@ bool EngineBridge::post(const EngineMsg& m) noexcept
     const std::uint64_t seq = postSeq_.fetch_add(1, std::memory_order_relaxed);
     if (msgs_.push(SeqMsg {m, seq}))
         return true;
+    cmdDropped_.fetch_add(1, std::memory_order_relaxed);
     dropped_.fetch_add(1, std::memory_order_relaxed);
     return false;
 }
@@ -170,6 +171,7 @@ bool EngineBridge::installRaw(InstallKind kind, int scene, int index, const void
                         0xFFFFu, object, destroy};
     if (msgs_.push(SeqMsg {m, seq}))
         return true;
+    installDropped_.fetch_add(1, std::memory_order_relaxed);
     dropped_.fetch_add(1, std::memory_order_relaxed);
     freeMsg(m);
     return false;
@@ -224,6 +226,7 @@ bool EngineBridge::sendFxPhysical(int physSlot, int type) // rt-ok: message thre
     const std::uint64_t postSeq = postSeq_.fetch_add(1, std::memory_order_relaxed);
     if (! msgs_.push(SeqMsg {m, postSeq}))
     {
+        installDropped_.fetch_add(1, std::memory_order_relaxed);
         dropped_.fetch_add(1, std::memory_order_relaxed);
         freeMsg(m);
         return false;
@@ -278,6 +281,7 @@ bool EngineBridge::prefetchFxForRack(int rack, int slot, int type) // rt-ok: mes
     const std::uint64_t postSeq = postSeq_.fetch_add(1, std::memory_order_relaxed);
     if (! msgs_.push(SeqMsg {m, postSeq}))
     {
+        installDropped_.fetch_add(1, std::memory_order_relaxed);
         dropped_.fetch_add(1, std::memory_order_relaxed);
         freeMsg(m);
         return false;
@@ -326,6 +330,7 @@ bool EngineBridge::postNote(const notes::LiveNote& n) noexcept
     const std::uint64_t seq = postSeq_.fetch_add(1, std::memory_order_relaxed);
     if (notes_.push(SeqNote {n, seq}))
         return true;
+    noteDropped_.fetch_add(1, std::memory_order_relaxed);
     dropped_.fetch_add(1, std::memory_order_relaxed);
     return false;
 }

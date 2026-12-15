@@ -15,6 +15,10 @@ constexpr std::uint64_t kMixerLockSlots = 1u << mix::kLockVolume | 1u << mix::kL
                                           | 1u << mix::kLockMute;
 
 bool isHit(NoteKind k) noexcept { return k == NoteKind::On || k == NoteKind::Half; }
+bool isReleaseKind(NoteKind k) noexcept
+{
+    return k == NoteKind::Off || k == NoteKind::Choke || k == NoteKind::AllOff;
+}
 bool isLive(NoteSource s) noexcept { return s == NoteSource::Pad || s == NoteSource::Midi; }
 } // namespace
 
@@ -72,6 +76,30 @@ bool NoteRouter::push(const NoteEvent& e) noexcept
         return true; // nothing to route: consumed
     if (numEvents_ == kMaxEvents)
     {
+        if (isReleaseKind(e.kind))
+        {
+            // Anti-stuck-note priority: evict the newest non-release event so Off/Choke/AllOff is never lost
+            // unless the entire queue is already 100% release events.
+            int victim = -1;
+            for (int i = numEvents_ - 1; i >= 0; --i)
+                if (! isReleaseKind(events_[static_cast<std::size_t>(i)].kind))
+                {
+                    victim = i;
+                    break;
+                }
+            if (victim >= 0)
+            {
+                for (int i = victim; i + 1 < numEvents_; ++i)
+                    events_[static_cast<std::size_t>(i)] = events_[static_cast<std::size_t>(i + 1)];
+                NoteEvent& slot = events_[static_cast<std::size_t>(numEvents_ - 1)];
+                slot = e;
+                if (slot.frame >= kBlockFrames)
+                    slot.frame = kBlockFrames - 1;
+                ++dropped_;
+                ++evictedOnForOff_;
+                return true;
+            }
+        }
         ++dropped_;
         return false;
     }
