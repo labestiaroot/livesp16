@@ -117,6 +117,17 @@ public:
     // Safe across ForkJoin workers on disjoint (scene, track) pairs. Returns true if at least one slot rendered.
     bool renderTrack(int scene, int track, float* dstL, float* dstR) noexcept;
 
+    // Telemetry (RT-readable).
+    std::uint64_t masterTempoSlotsMask() const noexcept { return masterTempoSlotsMask_; }
+    std::uint64_t stretchLaneFallbacks() const noexcept { return stretchLaneFallbacks_; }
+    std::uint64_t droppedVoiceEvents() const noexcept
+    {
+        std::uint64_t total = 0;
+        for (const auto& v : voices_)
+            total += v.droppedEvents();
+        return total;
+    }
+
 private:
     static constexpr double kDefaultBpm = 120.0;
     static constexpr int kModSources = static_cast<int>(ModSource::Count);
@@ -170,6 +181,7 @@ private:
     std::array<std::uint16_t, base::kScenes> activeTracksMask_ {};
     std::uint64_t occupiedMask_ = 0;
     std::uint64_t masterTempoSlotsMask_ = 0;
+    std::uint64_t stretchLaneFallbacks_ = 0;
     std::array<std::array<std::uint64_t, base::kTracks>, base::kScenes> trackSlotMask_ {};
     stretch::StretcherBank* stretchBank_ = nullptr;
     std::array<std::int8_t, base::kGlobalVoices> stretchLane_ {};

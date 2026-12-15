@@ -110,6 +110,7 @@ public:
     float playPosition() const noexcept;           // position / sample frames (0–1), −1 when idle (PlayheadFeed)
     const SampleBuffer* sample() const noexcept { return sample_; }
     int fadeFrames() const noexcept { return fadeFrames_; } // 2 ms at the engine rate
+    std::uint64_t droppedEvents() const noexcept { return droppedEvents_; }
 
 private:
     struct Event
@@ -143,6 +144,7 @@ private:
 
     std::array<Event, kMaxEventsPerBlock> events_ {};
     int numEvents_ = 0;
+    std::uint64_t droppedEvents_ = 0;
 
     stretch::VoiceStretch stretch_;
     dsp::stretch::ScratchScrubber scrubber_;

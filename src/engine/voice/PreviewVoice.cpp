@@ -78,6 +78,7 @@ void PreviewVoice::install(const SampleBuffer* buffer) noexcept
                 if (fading_[static_cast<std::size_t>(i)].fadeLeft < fading_[static_cast<std::size_t>(slot)].fadeLeft)
                     slot = i;
             endHead(fading_[static_cast<std::size_t>(slot)]);
+            ++forcedSteals_;
         }
         auto& dst = fading_[static_cast<std::size_t>(slot)];
         dst = head_;

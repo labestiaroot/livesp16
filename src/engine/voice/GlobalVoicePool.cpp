@@ -95,7 +95,6 @@ void GlobalVoicePool::ensureStretchLane(int slot, StretchMode mode) noexcept
     const std::uint64_t slotBit = std::uint64_t {1} << static_cast<unsigned>(slot);
     if (mode == StretchMode::MasterTempo)
     {
-        masterTempoSlotsMask_ |= slotBit;
         if (stretchBank_ != nullptr)
         {
             if (stretchLane_[idx] < 0)
@@ -105,19 +104,24 @@ void GlobalVoicePool::ensureStretchLane(int slot, StretchMode mode) noexcept
                 {
                     voices_[idx].attachStretch(stretchBank_, lane);
                     stretchLane_[idx] = static_cast<std::int8_t>(lane);
+                    masterTempoSlotsMask_ |= slotBit;
                 }
                 else
                 {
+                    masterTempoSlotsMask_ &= ~slotBit;
                     voices_[idx].attachStretch(nullptr, -1);
+                    ++stretchLaneFallbacks_;
                 }
             }
             else
             {
+                masterTempoSlotsMask_ |= slotBit;
                 voices_[idx].attachStretch(stretchBank_, stretchLane_[idx]);
             }
         }
         else
         {
+            masterTempoSlotsMask_ &= ~slotBit;
             voices_[idx].attachStretch(nullptr, -1);
         }
         return;
@@ -988,28 +992,8 @@ void GlobalVoicePool::cullTrack(int rack, int track) noexcept
 
 void GlobalVoicePool::releaseRack(int rack, int frame) noexcept
 {
-    if (! validScene(rack))
-        return;
-    const int f = clampFrame(frame);
-    const auto ri = static_cast<std::size_t>(rack);
-    bool changed = false;
-    for (std::uint32_t tm = activeTracksMask_[ri]; tm != 0; tm &= tm - 1)
-    {
-        const int t = __builtin_ctz(tm);
-        for (std::uint64_t sm = trackSlotMask_[ri][static_cast<std::size_t>(t)]; sm != 0; sm &= sm - 1)
-        {
-            const int i = __builtin_ctzll(sm);
-            voices_[static_cast<std::size_t>(i)].stop(f, TrackVoice::kFadeMs);
-            freeSlot(i);
-            changed = true;
-        }
-    }
-    const std::uint16_t prevTails = activeStealTailsMask_;
-    clearStealTailsForRack(rack);
-    if (activeStealTailsMask_ != prevTails)
-        changed = true;
-    if (changed)
-        rebuildActiveMasks();
+    // Click-free 2 ms fade-out (aligned with fadeOutRack / releaseTrack / noteOff): never hard-cut active voices.
+    fadeOutRack(rack, frame);
 }
 
 void GlobalVoicePool::fadeOutRack(int rack, int frame) noexcept
@@ -1153,8 +1137,7 @@ void GlobalVoicePool::updateTrackPlayback(int rack, int track, const PlaybackPar
     {
         const int i = __builtin_ctzll(sm);
         voices_[static_cast<std::size_t>(i)].update(params);
-        if (params.stretch == StretchMode::MasterTempo)
-            masterTempoSlotsMask_ |= (std::uint64_t {1} << i);
+        ensureStretchLane(i, params.stretch);
         prepareDirty_ = true;
     }
 }
