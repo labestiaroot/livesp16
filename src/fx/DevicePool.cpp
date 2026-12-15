@@ -19,6 +19,17 @@ void DevicePool::prepare(double sampleRate, int maxBlock, AllocationMode mode, i
     created_ = 0;
     recycled_ = 0;
     destroyed_ = 0;
+    retireFull_.store(0, std::memory_order_relaxed);
+    poolFullDrops_ = 0;
+    rePrepared_ = 0;
+    acquireHits_ = 0;
+    acquireMisses_ = 0;
+}
+
+void DevicePool::setFormat(double sampleRate, int maxBlock) noexcept
+{
+    sampleRate_ = sampleRate > 0.0 ? sampleRate : base::kEngineRate;
+    maxBlock_ = maxBlock >= base::kBlockFrames ? maxBlock : base::kBlockFrames;
 }
 
 void DevicePool::clear()
@@ -56,18 +67,26 @@ std::unique_ptr<EffectBase> DevicePool::acquire(const EffectDescriptor* desc)
     {
         if (pooled_[i].desc == desc && pooled_[i].instance)
         {
-            auto inst = std::move(pooled_[i].instance);
+            auto entry = std::move(pooled_[i]);
             pooled_[i] = std::move(pooled_.back());
             pooled_.pop_back();
-            inst->reset();
-            return inst;
+            if (entry.sampleRate != sampleRate_ || entry.maxBlock != maxBlock_)
+            {
+                entry.instance->prepare(sampleRate_, maxBlock_);
+                ++rePrepared_;
+            }
+            entry.instance->reset();
+            ++acquireHits_;
+            return std::move(entry.instance);
         }
     }
     auto inst = desc->create(); // rt-ok: message thread pool acquire
     if (! inst)
         return nullptr;
     inst->prepare(sampleRate_, maxBlock_);
+    inst->reset();
     ++created_;
+    ++acquireMisses_;
     return inst;
 }
 
@@ -85,18 +104,22 @@ int DevicePool::prewarm(const EffectDescriptor* desc, int count)
         if (! inst)
             break;
         inst->prepare(sampleRate_, maxBlock_);
-        pooled_.push_back({desc, std::move(inst)}); // rt-ok: message thread pool prewarm
+        pooled_.push_back({desc, std::move(inst), sampleRate_, maxBlock_}); // rt-ok: message thread pool prewarm
         ++created_;
         ++added;
     }
     return added;
 }
 
-bool DevicePool::retire(EffectBase* instance, const EffectDescriptor* desc, std::uint64_t blockIndex) noexcept
+bool DevicePool::retire(EffectBase* instance, const EffectDescriptor* desc, std::uint64_t blockIndex,
+                        double preparedRate, int preparedMaxBlock) noexcept
 {
     if (instance == nullptr)
         return true;
-    return retireQueue_.push(RetiredEntry {instance, desc, blockIndex});
+    const bool pushed = retireQueue_.push(RetiredEntry {instance, desc, blockIndex, preparedRate, preparedMaxBlock});
+    if (! pushed)
+        retireFull_.fetch_add(1, std::memory_order_relaxed);
+    return pushed;
 }
 
 std::size_t DevicePool::collect(std::uint64_t currentBlock, std::uint64_t graceBlocks)
@@ -114,12 +137,21 @@ std::size_t DevicePool::collect(std::uint64_t currentBlock, std::uint64_t graceB
         {
             if (p.instance != nullptr)
             {
-                if (mode_ == AllocationMode::OnDemand && p.desc != nullptr &&
-                    countPooled(p.desc) < maxPooledPerType_)
+                if (mode_ == AllocationMode::OnDemand && p.desc != nullptr)
                 {
-                    p.instance->reset();
-                    pooled_.push_back({p.desc, std::unique_ptr<EffectBase>(p.instance)}); // rt-ok: message thread collect
-                    ++recycled_;
+                    if (countPooled(p.desc) < maxPooledPerType_)
+                    {
+                        const double rate = p.preparedRate > 0.0 ? p.preparedRate : sampleRate_;
+                        const int blk = p.preparedMaxBlock >= base::kBlockFrames ? p.preparedMaxBlock : maxBlock_;
+                        pooled_.push_back({p.desc, std::unique_ptr<EffectBase>(p.instance), rate, blk}); // rt-ok: message thread collect
+                        ++recycled_;
+                    }
+                    else
+                    {
+                        delete p.instance; // rt-ok: message thread collect
+                        ++destroyed_;
+                        ++poolFullDrops_;
+                    }
                 }
                 else
                 {

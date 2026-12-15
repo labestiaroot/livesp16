@@ -566,6 +566,11 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
 
 ::fx::EffectBase* FxSlotBank::takeReleased() noexcept
 {
+    return takeReleasedWithDescriptor().instance;
+}
+
+::fx::FxProcessor::ReleasedInstance FxSlotBank::takeReleasedWithDescriptor() noexcept
+{
     for (int w = 0; w < kSparseMaskWords; ++w)
     {
         std::uint64_t m = releaseCandidateMask_[static_cast<std::size_t>(w)];
@@ -580,7 +585,7 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
             auto& proc = physicalSlot(p);
             if (proc.hasReleased())
             {
-                auto* out = proc.takeReleased();
+                const auto out = proc.takeReleasedWithDescriptor();
                 if (! proc.hasReleased())
                     releaseCandidateMask_[static_cast<std::size_t>(w)] &= ~bitMask;
                 return out;
@@ -588,7 +593,7 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
             releaseCandidateMask_[static_cast<std::size_t>(w)] &= ~bitMask;
         }
     }
-    return nullptr;
+    return {};
 }
 
 void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
@@ -598,13 +603,36 @@ void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
         pending |= w;
     if (pending == 0)
         return;
-    while (devicePool_.canRetire())
+    for (int w = 0; w < kSparseMaskWords; ++w)
     {
-        auto* e = takeReleased();
-        if (e == nullptr)
-            break;
-        if (! devicePool_.retire(e, nullptr, blockIndex))
-            break;
+        std::uint64_t m = releaseCandidateMask_[static_cast<std::size_t>(w)];
+        while (m != 0)
+        {
+            const int bit = std::countr_zero(m);
+            const int p = (w << 6) + bit;
+            const std::uint64_t bitMask = std::uint64_t {1} << bit;
+            m &= m - 1;
+            if (p >= kSparseFxSlots)
+                continue;
+            auto& proc = physicalSlot(p);
+            while (proc.hasReleased())
+            {
+                if (! devicePool_.canRetire())
+                    return; // leave remaining entries safely in proc outbox for next block
+                const auto rel = proc.peekReleased();
+                if (rel.instance == nullptr)
+                {
+                    (void) proc.takeReleasedWithDescriptor();
+                    continue;
+                }
+                if (! devicePool_.retire(rel.instance, rel.descriptor, blockIndex, proc.sampleRate(),
+                                         base::kBlockFrames))
+                    return; // ring full: never pop or drop the pointer
+                (void) proc.takeReleasedWithDescriptor();
+            }
+            if (! proc.hasReleased())
+                releaseCandidateMask_[static_cast<std::size_t>(w)] &= ~bitMask;
+        }
     }
 }
 
