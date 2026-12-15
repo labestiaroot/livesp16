@@ -432,13 +432,12 @@ std::size_t MemorySource::read(std::int64_t offset, void* dst, std::size_t n) no
 
 base::Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem::path& file, AccessHint hint)
 {
-    (void) hint;
     std::error_code ec;
     if (! std::filesystem::is_regular_file(file, ec))
         return base::Error {"File not found", file.string()};
-    auto in = base::os::InputFile::open(file.string());
+    auto in = base::os::InputFile::open(file.string(), hint == AccessHint::Sequential);
     if (! in)
-        return base::Error {"Cannot read the file", file.string()};
+        return in.error();
     std::unique_ptr<FileSource> f(new FileSource());
     f->in_ = std::move(in.value());
     f->size_ = f->in_.size();

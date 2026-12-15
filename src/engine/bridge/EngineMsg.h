@@ -142,6 +142,7 @@ enum class ControlId : std::uint8_t
     MidiNudgeReset,       // RESET of the sync nudge offset (A p.72)
     MidiBankProgram,      // send BANK / PROGRAM of the current scene's MIDI tracks now (popup confirm, type change)
     PreviewGain,          // value = the BROWSE preview's linear gain (PREVIEW VOLUME)
+    PreviewPhonesOnly,    // flag = isolate BROWSE preview to BlockBuffers::phonesAux (ADR-DSP-LIFECYCLE §5.1)
     // Live sampling (engine/taps/LiveSampler, SMP-020…027)
     LiveMode,             // flag = LIVE SAMPLING open (off disarms an armed track)
     LiveArm,              // a = scene, b = track

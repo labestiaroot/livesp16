@@ -256,6 +256,8 @@ public:
     voice::GlobalVoicePool& voicePool() noexcept { return voicePool_; }
     const voice::GlobalVoicePool& voicePool() const noexcept { return voicePool_; }
     voice::PreviewVoice& preview() noexcept { return preview_; }
+    void setPreviewPhonesOnly(bool on) noexcept { previewPhonesOnly_ = on; }
+    bool previewPhonesOnly() const noexcept { return previewPhonesOnly_; }
     midi_rt::MidiStage& midi() noexcept { return midi_; }
     const midi_rt::MidiStage& midi() const noexcept { return midi_; }
     EventQueue& events() noexcept { return events_; }
@@ -485,6 +487,7 @@ private:
     voice::stretch::GovernorInput blockGovIn_ {};
     bool blockFastIdle_ = false;
     bool blockBusFxActive_ = false;
+    bool previewPhonesOnly_ = false;
     std::uint16_t installedScenes_ = 0;
     int ribbonBottom_ = -200, ribbonTop_ = 200; // model::RibbonSettings defaults
 

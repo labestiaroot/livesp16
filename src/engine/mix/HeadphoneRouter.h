@@ -27,6 +27,7 @@
 // work in OutputRouterKernels.h. Budget ≤ 400 A9 cycles per block, nothing while the Phones port is absent.
 #pragma once
 
+#include "dsp/BlockOps.h"
 #include "engine/Topology.h"
 #include "engine/mix/OutputRouter.h"
 #include "engine/mix/RouterKernels.h"
@@ -43,10 +44,12 @@ constexpr int kCues = 13;
 // What the headphones add on top of the cue (null = silent this block).
 struct MonitorBuses
 {
-    const float* auxL = nullptr; // preview + metronome (BlockBuffers::aux, MIX-041)
+    const float* auxL = nullptr; // metronome / non-isolated preview (BlockBuffers::aux, MIX-041)
     const float* auxR = nullptr;
     const float* inputL = nullptr; // the input monitor (InputMonitor)
     const float* inputR = nullptr;
+    const float* phonesL = nullptr; // isolated pre-listening (BlockBuffers::phonesAux, ADR-DSP-LIFECYCLE §5.2)
+    const float* phonesR = nullptr;
 };
 
 // The cue the headphones play for `requested` in `mode` (MIX-040 lists; our correction of an invalid cue).
@@ -86,6 +89,16 @@ public:
         return curSrc_ == tgtSrc_ && sel_.idle() && sel_.current() == 0.0f;
     }
     float level() const noexcept { return level_.current(); }
+    bool sleeping() const noexcept { return sleeping_; }
+    int idleBlocks() const noexcept { return idleBlocks_; }
+    dsp::DspLifecycleState dspLifecycleState() const noexcept
+    {
+        if (sleeping_)
+            return dsp::DspLifecycleState::Sleeping;
+        if (idleBlocks_ > 0)
+            return dsp::DspLifecycleState::Draining;
+        return dsp::DspLifecycleState::Active;
+    }
 
     // The research MuteSmoother (fx_processors.py, 0xe7fd8 / 0xe808c) as a gain source: N-sample linear fade, step
     // ±F(1/N) accumulated in float; a change mid-fade turns round from the gain reached (remaining = N − remaining).
@@ -96,6 +109,8 @@ public:
         void reset(bool muted) noexcept;
         void set(bool muted) noexcept;
         Kind fill(float* out, int n) noexcept; // Buffer: out[0, n) written
+        bool idle() const noexcept { return state_ != 1; }
+        bool closed() const noexcept { return state_ == 2; }
 
     private:
         static inline const float kInv = static_cast<float>(1.0 / static_cast<double>(kGateFrames));
@@ -112,6 +127,8 @@ private:
     AssignMode mode_ = AssignMode::MasterPlus6;
     int curSrc_ = 0, tgtSrc_ = 0; // selector inputs: 0…3 = OUT 1-2 (= MASTER) … 7-8, 4…11 = mono channel 1…8
     bool quirk_ = false;
+    int idleBlocks_ = 0;
+    bool sleeping_ = false;
     routing::SelectorFade sel_;
     Gate gate_;
     GainRamp level_;

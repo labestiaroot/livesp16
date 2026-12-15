@@ -1129,6 +1129,7 @@ void Engine::stepTracks() noexcept
 {
     auto& b = *b_;
     b.auxActive = false; // the aux writers of this block (preview, metronome) start from nothing
+    b.phonesAuxActive = false;
     const std::uint32_t mixRev = mixer_.gatesRevision();
     if (mixRev != lastMixerGatesRev_) [[unlikely]]
     {
@@ -1609,12 +1610,22 @@ void Engine::stepMaster() noexcept
 {
     auto& b = *b_;
     outputs_.monitor(b, mixer_);
-    if (preview_.active()) // the preview clears aux: before the click, which adds to it
+    b.phonesAuxActive = false;
+    if (preview_.active())
     {
-        if (! b.auxActive)
-            b.aux.clear();
-        preview_.render(b.aux.l, b.aux.r);
-        b.auxActive = true;
+        if (previewPhonesOnly_ && outputs_.hasPhones())
+        {
+            b.phonesAux.clear();
+            preview_.render(b.phonesAux.l, b.phonesAux.r);
+            b.phonesAuxActive = true;
+        }
+        else
+        {
+            if (! b.auxActive)
+                b.aux.clear();
+            preview_.render(b.aux.l, b.aux.r);
+            b.auxActive = true;
+        }
     }
     transport_.renderClick(ctx_, b);
     mixer_.processMaster(b, hooks_);

@@ -164,6 +164,8 @@ void OutputRouterStage::process(BlockBuffers& b, const Mixer& m) noexcept
         return; // no headphone port: nothing to compute
     buses_.auxL = b.auxActive ? b.aux.l : nullptr;
     buses_.auxR = b.auxActive ? b.aux.r : nullptr;
+    buses_.phonesL = b.phonesAuxActive ? b.phonesAux.l : nullptr;
+    buses_.phonesR = b.phonesAuxActive ? b.phonesAux.r : nullptr;
     phones_.process(outputs_, master, buses_, phones_l_, phones_r_);
 }
 
@@ -249,6 +251,7 @@ void OutputRouterStage::output(BlockBuffers& b) noexcept
     for (int p = 0; p < kRouterPairs; ++p)
         emit(p, outputs_.ch[static_cast<std::size_t>(2 * p)], outputs_.ch[static_cast<std::size_t>(2 * p + 1)],
              port_[p][0], port_[p][1]);
-    emit(kPhonesBit, phones_l_, phones_r_, port_[kRouterPairs][0], port_[kRouterPairs][1]);
+    if (! (phones_.sleeping() && trimIdle && mute == nullptr && knobIdle))
+        emit(kPhonesBit, phones_l_, phones_r_, port_[kRouterPairs][0], port_[kRouterPairs][1]);
 }
 } // namespace engine::mix

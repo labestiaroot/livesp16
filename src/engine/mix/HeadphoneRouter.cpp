@@ -1,5 +1,7 @@
 #include "engine/mix/HeadphoneRouter.h"
 
+#include "base/Limits.h"
+#include "dsp/BlockOps.h"
 #include "dsp/GainLaw.h"
 #include "engine/mix/RouterKernels.h"
 
@@ -114,6 +116,8 @@ void HeadphoneRouter::prepare(double) noexcept
     sel_.reset(1.0f);
     gate_.reset(active_ == Cue::Master);
     level_.reset(level_.target());
+    idleBlocks_ = 0;
+    sleeping_ = false;
 }
 
 void HeadphoneRouter::setCue(int cueIndex) noexcept
@@ -172,6 +176,39 @@ void HeadphoneRouter::process(const OutputBuffers& out, const float* const*, con
     }
     else
         sl = sr = out.channel(curSrc_ - kRouterPairs);
+
+    // Update monitor gate target before sleep check so cue switches wake immediately.
+    gate_.set((quirk_ ? pending_ : active_) == Cue::Master);
+
+    // S24_LE -120 dBFS idle-sleep (ADR-DSP-LIFECYCLE §5.3.2):
+    // Sleep only when selector, gate, and level ramps are all idle AND all active sources < -120 dBFS for 4 blocks.
+    const bool selIdle = (curSrc_ == tgtSrc_) && sel_.idle();
+    const bool allRampsIdle = selIdle && gate_.idle() && level_.idle();
+    const bool levelMuted = level_.idle() && level_.current() == 0.0f;
+    const bool cueSilent =
+        (selIdle && sel_.current() == 0.0f) || dsp::isPairSilentBelow(sl, sr, kN, base::kPhonesSleepThreshold);
+    const bool monSilent =
+        gate_.closed() || (dsp::isPairSilentBelow(mon.auxL, mon.auxR, kN, base::kPhonesSleepThreshold) &&
+                           dsp::isPairSilentBelow(mon.inputL, mon.inputR, kN, base::kPhonesSleepThreshold));
+    const bool phonesAuxSilent = dsp::isPairSilentBelow(mon.phonesL, mon.phonesR, kN, base::kPhonesSleepThreshold);
+    if (allRampsIdle && (levelMuted || (cueSilent && monSilent && phonesAuxSilent)))
+    {
+        if (idleBlocks_ < base::kIdleSleepHoldBlocks)
+            ++idleBlocks_;
+        if (idleBlocks_ >= base::kIdleSleepHoldBlocks)
+        {
+            sleeping_ = true;
+            std::memset(l, 0, sizeof(float) * kN);
+            std::memset(r, 0, sizeof(float) * kN);
+            return;
+        }
+    }
+    else
+    {
+        idleBlocks_ = 0;
+        sleeping_ = false;
+    }
+
     const bool ramp = ! sel_.idle();
     if (ramp)
         sel_.fill(sl != nullptr && sr != nullptr ? selGain_ : nullptr, kN);
@@ -191,8 +228,8 @@ void HeadphoneRouter::process(const OutputBuffers& out, const float* const*, con
         routing::copyGain(r, sr, selGain_, kN);
     }
 
-    // 2. the monitor buses at unity, behind the 44-sample gates (closed while the cue is MASTER).
-    gate_.set((quirk_ ? pending_ : active_) == Cue::Master);
+    // 2a. the monitor buses (Metronome / non-isolated Preview + InputMonitor) behind the 44-sample gate
+    //     (closed while the cue is MASTER to prevent +6 dB double summing).
     const auto kind = gate_.fill(gateGain_, kN);
     if (kind != Gate::Kind::Closed)
     {
@@ -212,6 +249,13 @@ void HeadphoneRouter::process(const OutputBuffers& out, const float* const*, con
                 routing::add(r, p[1], kN);
             }
         }
+    }
+
+    // 2b. isolated pre-listening (BlockBuffers::phonesAux): unity sum across ALL cues incl. MASTER (NO gate).
+    if (mon.phonesL != nullptr && mon.phonesR != nullptr)
+    {
+        routing::add(l, mon.phonesL, kN);
+        routing::add(r, mon.phonesR, kN);
     }
 
     // 3. the HEADPHONES level (100-sample ramp).
