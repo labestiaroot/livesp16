@@ -174,7 +174,14 @@ const ScannedFile& Scanner::scan(const std::string& path)
 
 void Scanner::scanAll(const std::vector<std::string>& dirs)
 {
-    const auto binaries = findBinaries(dirs);
+    auto binaries = findBinaries(dirs);
+    scanTruncated_ = false;
+    if (opt_.maxScannedBinaries > 0 && binaries.size() > opt_.maxScannedBinaries)
+    {
+        APP_LOG_WARN(kTag, "scan truncated: %zu binaries found, cap is %zu", binaries.size(), opt_.maxScannedBinaries);
+        binaries.resize(opt_.maxScannedBinaries);
+        scanTruncated_ = true;
+    }
     for (const auto& p : binaries)
         scan(p);
     // sp16plugins 2.3: files_ in search order (the cache keeps the order of an earlier scan), files the search did not
@@ -214,6 +221,22 @@ void Scanner::unblock(const std::string& path)
                  files_.end());
 }
 
+void Scanner::retainFailureLog(const std::string& logPath)
+{
+    std::error_code ec;
+    if (opt_.maxFailureLogs == 0)
+    {
+        fs::remove(logPath, ec);
+        return;
+    }
+    failureLogs_.push_back(logPath);
+    while (failureLogs_.size() > opt_.maxFailureLogs)
+    {
+        fs::remove(failureLogs_.front(), ec);
+        failureLogs_.pop_front();
+    }
+}
+
 ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int64_t mtime)
 {
     ScannedFile out;
@@ -227,6 +250,11 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
         APP_LOG_WARN(kTag, "%s: %s (%s)", path.c_str(), out.blocked.c_str(), out.detail.c_str());
         return out;
     };
+
+    if (opt_.maxBinaryBytes > 0 && size > opt_.maxBinaryBytes)
+        return block("The plug-in file is too large",
+                     std::to_string(size) + " bytes exceeds " + std::to_string(opt_.maxBinaryBytes) + " byte cap",
+                     false);
 
     auto elf = readElf(path);
     if (! elf)
@@ -243,14 +271,19 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
     args.push_back(result);
     ++probes_;
     auto child = base::os::Child::spawn(opt_.probeExe, args, log);
-    if (! child)
-        return block("The plug-in could not be checked", child.error().message + " " + child.error().detail, false);
-    const auto status = child.value().wait(opt_.timeoutNs);
     std::error_code ec;
+    if (! child)
+    {
+        fs::remove(result, ec);
+        fs::remove(log, ec);
+        return block("The plug-in could not be checked", child.error().message + " " + child.error().detail, false);
+    }
+    const auto status = child.value().wait(opt_.timeoutNs);
     if (! status)
     {
         child.value().kill();
         fs::remove(result, ec);
+        retainFailureLog(log);
         return block("The plug-in hangs while loading",
                      "no answer in " + std::to_string(opt_.timeoutNs / 1'000'000) + " ms (log: " + log + ")", true);
     }
@@ -258,13 +291,17 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
     if (*status > kSignalBase)
     {
         fs::remove(result, ec);
+        retainFailureLog(log);
         return block("The plug-in crashes while loading",
                      "probe killed by signal " + std::to_string(*status - kSignalBase) + " (log: " + log + ")", true);
     }
     auto bytes = base::os::readFile(result);
     fs::remove(result, ec);
     if (*status != 0 || ! bytes)
+    {
+        retainFailureLog(log);
         return block("The plug-in could not be checked", "probe exit status " + std::to_string(*status), true);
+    }
     fs::remove(log, ec);
     const auto ls = lines(bytes.value());
     if (ls.empty() || splitFields(ls.front()).front() != kProbeMagic || ls.back() != "end")
@@ -308,6 +345,12 @@ base::Result<void> Scanner::loadCache()
 {
     if (opt_.cacheFile.empty())
         return {};
+    std::error_code ec;
+    const auto cacheSize = fs::file_size(opt_.cacheFile, ec);
+    if (! ec && opt_.maxCacheBytes > 0 && cacheSize > opt_.maxCacheBytes)
+        return base::Result<void>::failure("The plug-in cache is too large",
+                                           std::to_string(cacheSize) + " bytes exceeds " +
+                                               std::to_string(opt_.maxCacheBytes) + " byte cap");
     auto bytes = base::os::readFile(opt_.cacheFile);
     if (! bytes)
         return base::Result<void>::failure("No plug-in cache", bytes.error().detail);

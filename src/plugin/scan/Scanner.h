@@ -8,6 +8,7 @@
 #include "plugin/scan/Probe.h"
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -27,12 +28,21 @@ struct ScannedFile
 
 struct ScanOptions
 {
+    static constexpr std::uint64_t kDefaultMaxBinaryBytes = 64ull * 1024ull * 1024ull; // 64 MiB (1 GiB / 0-swap i.MX6)
+    static constexpr std::size_t kDefaultMaxScannedBinaries = 256u;
+    static constexpr std::size_t kDefaultMaxFailureLogs = 16u;
+    static constexpr std::uint64_t kDefaultMaxCacheBytes = 4ull * 1024ull * 1024ull; // 4 MiB
+
     std::string probeExe;                                  // the executable that understands kProbeFlag
     std::vector<std::string> probeArgs {kProbeFlag};       // before <binary> <result file>
     std::int64_t timeoutNs = 30'000'000'000;               // per binary
     std::string cacheFile;                                 // empty = no cache
     std::string workDir;                                   // probe result / log files (default: the temp dir)
     AbiPolicy abi {};
+    std::uint64_t maxBinaryBytes = kDefaultMaxBinaryBytes;
+    std::size_t maxScannedBinaries = kDefaultMaxScannedBinaries;
+    std::size_t maxFailureLogs = kDefaultMaxFailureLogs;
+    std::uint64_t maxCacheBytes = kDefaultMaxCacheBytes;
 };
 
 class Scanner
@@ -56,6 +66,8 @@ public:
     // The usable plug-in `pluginId` of the first file (in files() order) that offers it, or null.
     const ScannedPlugin* plugin(const std::string& pluginId, std::string* binary = nullptr) const;
     std::size_t probesRun() const noexcept { return probes_; }
+    std::size_t retainedFailureLogCount() const noexcept { return failureLogs_.size(); }
+    bool scanTruncated() const noexcept { return scanTruncated_; }
 
     base::Result<void> loadCache();
     base::Result<void> saveCache() const;
@@ -63,10 +75,13 @@ public:
 private:
     ScannedFile probe(const std::string& path, std::uint64_t size, std::int64_t mtime);
     ScannedFile& slot(const std::string& path);
+    void retainFailureLog(const std::string& logPath);
 
     ScanOptions opt_;
     std::vector<ScannedFile> files_;
+    std::deque<std::string> failureLogs_;
     std::size_t probes_ = 0;
     std::uint64_t serial_ = 0;
+    bool scanTruncated_ = false;
 };
 } // namespace plugin::scan

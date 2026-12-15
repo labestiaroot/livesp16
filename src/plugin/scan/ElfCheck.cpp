@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 
 namespace plugin::scan
 {
@@ -182,6 +183,22 @@ const char* machineName(std::uint16_t m)
         default: return "unknown machine";
     }
 }
+bool isForbiddenHostExport(std::string_view sym) noexcept
+{
+    // Reject allocator, loader, and process-entry interposition symbols while permitting benign toolchain/ABI exports.
+    constexpr std::string_view kExact[] = {
+        "malloc", "free", "calloc", "realloc", "aligned_alloc", "posix_memalign", "memalign", "valloc", "pvalloc",
+        "dlopen", "dlclose", "dlsym", "main", "exit", "_exit", "abort",
+    };
+    for (const auto f : kExact)
+        if (sym == f)
+            return true;
+    constexpr std::string_view kPrefixes[] = {"_Znw", "_Zna", "_Zdl", "_Zda"}; // global operator new/delete
+    for (const auto p : kPrefixes)
+        if (sym.size() >= p.size() && sym.substr(0, p.size()) == p)
+            return true;
+    return false;
+}
 } // namespace
 
 bool ElfInfo::exportsSymbol(const std::string& name) const
@@ -246,8 +263,25 @@ base::Result<void> checkCompatible(const ElfInfo& p, const ElfInfo& host, const 
     for (const auto& n : p.needed)
         if (n.rfind("libstdc++", 0) == 0 || n.rfind("libgcc_s", 0) == 0)
             return R::failure("Links the C++ runtime dynamically", n + " (link it statically)");
-    if (p.exports.size() != 1)
-        return R::failure("Exports more than clap_entry", std::to_string(p.exports.size()) + " symbols");
+    for (const auto& sym : p.exports)
+        if (isForbiddenHostExport(sym))
+            return R::failure("Exports forbidden host symbol", sym);
     return {};
+}
+bool isForbiddenHostExport(std::string_view sym) noexcept
+{
+    // Reject allocator, loader, and process-entry interposition symbols while permitting benign toolchain/ABI exports.
+    constexpr std::string_view kExact[] = {
+        "malloc", "free", "calloc", "realloc", "aligned_alloc", "posix_memalign", "memalign", "valloc", "pvalloc",
+        "dlopen", "dlclose", "dlsym", "main", "exit", "_exit", "abort",
+    };
+    for (const auto f : kExact)
+        if (sym == f)
+            return true;
+    constexpr std::string_view kPrefixes[] = {"_Znw", "_Zna", "_Zdl", "_Zda"}; // global operator new/delete
+    for (const auto p : kPrefixes)
+        if (sym.size() >= p.size() && sym.substr(0, p.size()) == p)
+            return true;
+    return false;
 }
 } // namespace plugin::scan
