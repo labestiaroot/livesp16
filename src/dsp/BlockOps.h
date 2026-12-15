@@ -8,8 +8,42 @@
 #include "base/simd/F32x4.h"
 #include "dsp/Vec.h"
 
+#include <cmath>
+#include <cstdint>
+
 namespace dsp
 {
+// Canonical 5-state DSP lifecycle (ADR-DSP-LIFECYCLE §2).
+enum class DspLifecycleState : std::uint8_t
+{
+    Off = 0,
+    Sleeping,
+    Active,
+    Draining,
+    MutedBypassed
+};
+
+// Domain-calibrated, NaN/Inf-safe silence predicates (ADR-DSP-LIFECYCLE §3.2):
+// NaN / +Inf / -Inf are NEVER silent (delegates to branchless SIMD per-lane check in base::simd).
+[[nodiscard]] inline bool isSilentBelow(float peakAbs, float threshold) noexcept
+{
+    return base::simd::isSilentBelow(peakAbs, threshold);
+}
+
+[[nodiscard]] inline bool isBlockSilentBelow(const float* samples, int n, float threshold) noexcept
+{
+    return base::simd::isBlockSilentBelow(samples, n, threshold);
+}
+
+[[nodiscard]] inline bool isPairSilentBelow(const float* l, const float* r, int n, float threshold) noexcept
+{
+    return base::simd::isPairSilentBelow(l, r, n, threshold);
+}
+
+[[nodiscard]] inline bool isSilentBelow(const float* l, const float* r, int n, float threshold) noexcept
+{
+    return base::simd::isPairSilentBelow(l, r, n, threshold);
+}
 struct PeakSum
 {
     float peak = 0.0f;       // max |x|

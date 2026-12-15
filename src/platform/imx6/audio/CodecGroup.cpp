@@ -1,9 +1,12 @@
 // The unit's internal audio device (see CodecGroup.h).
 #include "platform/imx6/audio/CodecGroup.h"
 
+#include "base/Limits.h"
 #include "base/Log.h"
+#include "base/os/Fpu.h"
 #include "base/os/Memory.h"
 #include "base/os/Time.h"
+#include "base/simd/F32x4.h"
 #include "base/threads/Spawn.h"
 #include "platform/imx6/audio/AnalogLoop.h"
 #include "platform/imx6/io/CodecMap.h"
@@ -13,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <cerrno>
 #include <cmath>
 #include <cstdint>
@@ -122,30 +126,16 @@ snd_pcm_sframes_t commitMmapChunk(snd_pcm_t* pcm, std::size_t offset, std::size_
     return snd_pcm_mmap_commit(pcm, static_cast<snd_pcm_uframes_t>(offset), static_cast<snd_pcm_uframes_t>(frames));
 }
 
-bool isPairSilent(const float* l, const float* r, int frames) noexcept
+bool isPairSilent(const float* l, const float* r, int frames, float threshold) noexcept
 {
-    if (l == nullptr && r == nullptr)
-        return true;
-    if (l == nullptr)
-        l = r;
-    if (r == nullptr)
-        r = l;
-    for (int i = 0; i < frames; ++i)
-        if (l[i] != 0.0f || r[i] != 0.0f)
-            return false;
-    return true;
+    return base::simd::isPairSilentBelow(l, r, frames, threshold);
 }
 
 bool isLogicalSilent(std::span<const float* const> logical, int frames) noexcept
 {
     for (const float* ch : logical)
-    {
-        if (ch == nullptr)
-            continue;
-        for (int i = 0; i < frames; ++i)
-            if (ch[i] != 0.0f)
-                return false;
-    }
+        if (! base::simd::isBlockSilentBelow(ch, frames, base::kIdleSleepThreshold))
+            return false;
     return true;
 }
 
@@ -834,6 +824,11 @@ void CodecGroup::readCapture(Pcm& p, std::vector<std::int32_t>& fallbackBytes, i
 
 void CodecGroup::run() noexcept
 {
+    base::os::enableFlushToZero();
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+    assert((! base::os::kHasHardwareFlushToZero || base::os::isFlushToZeroEnabled()) &&
+           "CodecGroup audio thread missing FPSCR.FZ|DN / MXCSR.FTZ|DAZ");
+#endif
     if (quit_.load(std::memory_order_acquire))
         return;
     // Prepare, prefill, and start DMA on the RT audio thread right before the period loop
@@ -875,10 +870,10 @@ void CodecGroup::run() noexcept
         for (int c = 0; c < 2 * io::kTdmPairs; ++c)
             logical[static_cast<std::size_t>(c)] = buffers_.output(c);
         auto writeGatedAux = [&](Pcm& pcm, int firstOut, float gain, std::vector<std::int32_t>& bytes,
-                                 bool& wasSilent) noexcept {
+                                 bool& wasSilent, float threshold) noexcept {
             const float* l = buffers_.output(firstOut);
             const float* r = buffers_.output(firstOut + 1);
-            if (isPairSilent(l, r, frames))
+            if (isPairSilent(l, r, frames, threshold))
             {
                 if (! pcm.mmap && ! wasSilent)
                     std::fill(bytes.begin(), bytes.end(), 0);
@@ -892,9 +887,11 @@ void CodecGroup::run() noexcept
             }
         };
         if (phones_)
-            writeGatedAux(*phones_, io::kPhonesFirst, options_.phonesGain, phonesBytes_, phonesWasSilent_);
+            writeGatedAux(*phones_, io::kPhonesFirst, options_.phonesGain, phonesBytes_, phonesWasSilent_,
+                          base::kPhonesSleepThreshold);
         if (send_)
-            writeGatedAux(*send_, sendOutIdx_, options_.sendGain, sendBytes_, sendWasSilent_);
+            writeGatedAux(*send_, sendOutIdx_, options_.sendGain, sendBytes_, sendWasSilent_,
+                          base::kPhonesSleepThreshold);
         const bool mainSilent = isLogicalSilent(logical, frames);
         if (mainSilent)
         {

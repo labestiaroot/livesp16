@@ -7,7 +7,9 @@
 #include "base/simd/F32x4.h"
 #include "dsp/Numerics.h"
 
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace dsp::vec
 {
@@ -76,16 +78,6 @@ inline void mixv(float* x, const float* c, const float* d, const float* w, int n
 
 inline float peakAbs(const float* x, int n) noexcept
 {
-    auto p4 = F32x4::zero();
-    const int body = n - n % 4;
-    for (int i = 0; i < body; i += 4)
-        p4 = max(p4, abs(F32x4::load(x + i)));
-    float p = horizontalMax(p4);
-    for (int i = body; i < n; ++i)
-    {
-        const float a = absf(x[i]);
-        p = a > p ? a : p;
-    }
-    return p;
+    return base::simd::peakAbs(x, n);
 }
 } // namespace dsp::vec

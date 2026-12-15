@@ -42,7 +42,8 @@ inline constexpr int kBlockFrames = 64;        // the engine's fixed block (the 
 inline constexpr int kMaxDevicePeriod = 2048;  // frames
 inline constexpr int kPpqn = 24;               // MIDI clock ticks per quarter note
 
-inline constexpr float kIdleSleepThreshold = 3.16227766e-5f; // 10^(-90/20) = -90.0 dBFS
+inline constexpr float kIdleSleepThreshold = 3.16227766e-5f; // 10^(-90/20) = -90.0 dBFS (S16_LE Main / buses)
+inline constexpr float kPhonesSleepThreshold = 1.0e-6f;      // 10^(-120/20) = -120.0 dBFS (S24_LE Phones / Cue)
 inline constexpr int kIdleSleepHoldBlocks = 4;               // holdout blocks before idle-sleep
 inline constexpr float kDenormalThreshold = 1e-30f;          // flush denormals to 0.0f at strip boundaries
 } // namespace base

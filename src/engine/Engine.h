@@ -277,6 +277,29 @@ public:
     {
         return (rack >= 0 && rack < kScenes) ? sleepingTracks_[static_cast<std::size_t>(rack)] : 0xFFFFu;
     }
+    dsp::DspLifecycleState trackLifecycleState(int rack, int track) const noexcept
+    {
+        if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
+            return dsp::DspLifecycleState::Off;
+        const auto ri = static_cast<std::size_t>(rack);
+        const auto ti = static_cast<std::size_t>(track);
+        if (((sleepingTracks_[ri] >> track) & 1u) != 0)
+            return dsp::DspLifecycleState::Sleeping;
+        if (idleBlocks_[ri][ti] > 0)
+            return dsp::DspLifecycleState::Draining;
+        return dsp::DspLifecycleState::Active;
+    }
+    dsp::DspLifecycleState rackLifecycleState(int rack) const noexcept
+    {
+        if (rack < 0 || rack >= kScenes)
+            return dsp::DspLifecycleState::Off;
+        const auto bit = static_cast<std::uint16_t>(1u << rack);
+        if ((mutedClearedRacks_ & bit) != 0)
+            return dsp::DspLifecycleState::MutedBypassed;
+        if ((sleepingRacks_ & bit) != 0)
+            return dsp::DspLifecycleState::Sleeping;
+        return dsp::DspLifecycleState::Active;
+    }
     int currentScene() const noexcept { return b_->timing.scene; }
     // Live edits of the mirror (scene s, track t): applied to the stage when s is current.
     // setSample adopts one reference of `buffer` (the poster retained it) and releases the one it held (RT-safe: the

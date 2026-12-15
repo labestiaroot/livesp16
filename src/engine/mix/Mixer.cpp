@@ -12,6 +12,7 @@
 #include "engine/mix/TrackSlot.h"
 #include "engine/parallel/ForkJoin.h"
 
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -1566,6 +1567,11 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     {
         // Send FX Off or idle-sleeping: the return is silence (audio-engine.md "Buses").
         returnRamp_.fill(nullptr, kN);
+        if (returnActive_ || h.sendFx == nullptr)
+        {
+            storeMeter(meters_, kMeterSend, {});
+            metersDirty_ = true;
+        }
         returnActive_ = false;
         b.sendActive = false;
         if (scSubA)
@@ -1592,21 +1598,30 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
         h.sendFx->process(b.sendBus.l, b.sendBus.r);
         if (scSubA)
             sidechain_->publishSendTap(0, model::SidechainTap::PostInsert, b.sendBus.l, b.sendBus.r);
-        const float peakA = std::max(dsp::peakAbs(b.sendBus.l, kN), dsp::peakAbs(b.sendBus.r, kN));
+        const bool silentA = dsp::isPairSilentBelow(b.sendBus.l, b.sendBus.r, kN, base::kIdleSleepThreshold);
         bool sendASleptNow = false;
-        if (peakA <= base::kIdleSleepThreshold)
+        if (silentA)
         {
             if (sendAIdleBlocks_ < base::kIdleSleepHoldBlocks)
                 ++sendAIdleBlocks_;
-            if (sendAIdleBlocks_ >= base::kIdleSleepHoldBlocks)
+            if (sendAIdleBlocks_ >= base::kIdleSleepHoldBlocks && returnRamp_.idle())
             {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+                assert(! sendASleeping_ && "Send A sleep-edge cleanup invoked twice without wake");
+#endif
                 sendASleeping_ = true;
                 sendASleptNow = true;
                 returnRamp_.fill(nullptr, kN);
                 returnActive_ = false;
                 b.sendActive = false;
+                storeMeter(meters_, kMeterSend, {});
+                metersDirty_ = true;
                 if (scSubA)
+                {
+                    sidechain_->publishSendTap(0, model::SidechainTap::PreFader, nullptr, nullptr);
+                    sidechain_->publishSendTap(0, model::SidechainTap::PostInsert, nullptr, nullptr);
                     sidechain_->publishSendTap(0, model::SidechainTap::PostFader, nullptr, nullptr);
+                }
             }
         }
         else
@@ -1662,19 +1677,26 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     h.sendBFx->process(b.sendBusB.l, b.sendBusB.r);
     if (scSubB)
         sidechain_->publishSendTap(1, model::SidechainTap::PostInsert, b.sendBusB.l, b.sendBusB.r);
-    const float peakB = std::max(dsp::peakAbs(b.sendBusB.l, kN), dsp::peakAbs(b.sendBusB.r, kN));
-    if (peakB <= base::kIdleSleepThreshold)
+    const bool silentB = dsp::isPairSilentBelow(b.sendBusB.l, b.sendBusB.r, kN, base::kIdleSleepThreshold);
+    if (silentB)
     {
         if (sendBIdleBlocks_ < base::kIdleSleepHoldBlocks)
             ++sendBIdleBlocks_;
-        if (sendBIdleBlocks_ >= base::kIdleSleepHoldBlocks)
+        if (sendBIdleBlocks_ >= base::kIdleSleepHoldBlocks && returnBRamp_.idle())
         {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+            assert(! sendBSleeping_ && "Send B sleep-edge cleanup invoked twice without wake");
+#endif
             sendBSleeping_ = true;
             returnBRamp_.fill(nullptr, kN);
             returnBActive_ = false;
             b.sendBActive = false;
             if (scSubB)
+            {
+                sidechain_->publishSendTap(1, model::SidechainTap::PreFader, nullptr, nullptr);
+                sidechain_->publishSendTap(1, model::SidechainTap::PostInsert, nullptr, nullptr);
                 sidechain_->publishSendTap(1, model::SidechainTap::PostFader, nullptr, nullptr);
+            }
             return;
         }
     }
@@ -1702,9 +1724,15 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || returnActive_ || returnBActive_;
     const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive;
     const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
-    if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && masterRamp_.idle() && trimRamp_.idle())
+    const bool masterRampsIdle = masterRamp_.idle() && trimRamp_.idle();
+    if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && masterRampsIdle)
     {
         b.master.clear();
+        if (masterActive_)
+        {
+            storeMeter(meters_, kMeterMaster, {});
+            metersDirty_ = true;
+        }
         masterActive_ = false;
         if (scSub)
         {
@@ -1739,18 +1767,37 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
         }
         h.masterFx->process(b.mainBus.l, b.mainBus.r);
         mainBusDirty_ = true;
-        const float peakM = std::max(dsp::peakAbs(b.mainBus.l, kN), dsp::peakAbs(b.mainBus.r, kN));
-        if (! hasMasterInput && peakM <= base::kIdleSleepThreshold)
+        const bool silentM = dsp::isPairSilentBelow(b.mainBus.l, b.mainBus.r, kN, base::kIdleSleepThreshold);
+        if (! hasMasterInput && silentM)
         {
             if (masterFxIdleBlocks_ < base::kIdleSleepHoldBlocks)
                 ++masterFxIdleBlocks_;
-            if (masterFxIdleBlocks_ >= base::kIdleSleepHoldBlocks)
+            if (masterFxIdleBlocks_ >= base::kIdleSleepHoldBlocks && masterRampsIdle)
+            {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+                assert(! masterFxSleeping_ && "Master sleep-edge cleanup invoked twice without wake");
+#endif
                 masterFxSleeping_ = true;
+            }
         }
-        else if (peakM > base::kIdleSleepThreshold)
+        else if (! silentM)
         {
             masterFxIdleBlocks_ = 0;
             masterFxSleeping_ = false;
+        }
+        if (! hasMasterInput && ! hasPostMasterAudio && masterFxSleeping_ && masterRampsIdle)
+        {
+            b.master.clear();
+            storeMeter(meters_, kMeterMaster, {});
+            metersDirty_ = true;
+            masterActive_ = false;
+            if (scSub)
+            {
+                sidechain_->publishMasterTap(model::SidechainTap::PreFader, nullptr, nullptr);
+                sidechain_->publishMasterTap(model::SidechainTap::PostInsert, nullptr, nullptr);
+                sidechain_->publishMasterTap(model::SidechainTap::PostFader, nullptr, nullptr);
+            }
+            return;
         }
     }
     if (scSub)

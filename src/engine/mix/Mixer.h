@@ -14,6 +14,7 @@
 // idle unity strips bit-transparent, no virtual call per sample (the hooks are called once per block).
 #pragma once
 
+#include "dsp/BlockOps.h"
 #include "engine/BlockBuffers.h"
 #include "engine/mix/Ramps.h"
 #include "engine/mix/StripKernels.h"
@@ -297,7 +298,9 @@ public:
     std::uint16_t unsettledRacksMask() const noexcept { return busyRackTrackMask_; }
     bool hasAnyBusyRampsOrMutes() const noexcept
     {
-        return busyRackTrackMask_ != 0u || busyRackRamps_ != 0u || busyRackSendBRamps_ != 0u || unsettledRackMutes_ != 0u;
+        return busyRackTrackMask_ != 0u || busyRackRamps_ != 0u || busyRackSendBRamps_ != 0u ||
+               unsettledRackMutes_ != 0u || ! returnRamp_.idle() || ! returnBRamp_.idle() || ! masterRamp_.idle() ||
+               ! trimRamp_.idle();
     }
     bool rackMuteSettledClosed(int rack) const noexcept
     {
@@ -362,6 +365,34 @@ public:
     bool sendASleeping() const noexcept { return sendASleeping_; }
     bool sendBSleeping() const noexcept { return sendBSleeping_; }
     bool masterFxSleeping() const noexcept { return masterFxSleeping_; }
+    dsp::DspLifecycleState sendALifecycleState(bool hasFx) const noexcept
+    {
+        if (! hasFx)
+            return dsp::DspLifecycleState::Off;
+        if (sendASleeping_)
+            return dsp::DspLifecycleState::Sleeping;
+        if (sendAIdleBlocks_ > 0)
+            return dsp::DspLifecycleState::Draining;
+        return dsp::DspLifecycleState::Active;
+    }
+    dsp::DspLifecycleState sendBLifecycleState(bool hasFx) const noexcept
+    {
+        if (! hasFx)
+            return dsp::DspLifecycleState::Off;
+        if (sendBSleeping_)
+            return dsp::DspLifecycleState::Sleeping;
+        if (sendBIdleBlocks_ > 0)
+            return dsp::DspLifecycleState::Draining;
+        return dsp::DspLifecycleState::Active;
+    }
+    dsp::DspLifecycleState masterLifecycleState() const noexcept
+    {
+        if (! masterActive_ || masterFxSleeping_)
+            return dsp::DspLifecycleState::Sleeping;
+        if (masterFxIdleBlocks_ > 0)
+            return dsp::DspLifecycleState::Draining;
+        return dsp::DspLifecycleState::Active;
+    }
 
 private:
     struct LockState

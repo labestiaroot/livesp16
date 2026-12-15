@@ -40,9 +40,10 @@
 // everything else on the audio thread (noexcept).
 #pragma once
 
+#include "dsp/BlockOps.h"
+#include "dsp/Ramps.h"
 #include "fx/EffectBase.h"
 #include "fx/FxShell.h"
-#include "dsp/Ramps.h"
 
 #include <array>
 #include <atomic>
@@ -64,7 +65,7 @@ class FxProcessor
 {
 public:
     static constexpr int kOutbox = 8;
-    static constexpr float kSilentTailThreshold = 3.1622777e-5f; // 10^(-90/20), -90 dBFS
+    static constexpr float kSilentTailThreshold = base::kIdleSleepThreshold; // -90 dBFS SSOT
 
     FxProcessor() = default;
     ~FxProcessor(); // message thread: frees the instances still waiting in the outbox
@@ -97,6 +98,18 @@ public:
     bool idle() const noexcept { return idle_; }
     bool tailSleeping() const noexcept { return tailSleeping_; }
     int silentBlocks() const noexcept { return silentBlocks_; }
+    dsp::DspLifecycleState dspLifecycleState() const noexcept
+    {
+        if (disabled_ || cur_ < 0 || ! hasInstance(cur_))
+            return dsp::DspLifecycleState::Off;
+        if (bypass_ || killPhase_ != 0)
+            return dsp::DspLifecycleState::MutedBypassed;
+        if (tailSleeping_ || idle_)
+            return dsp::DspLifecycleState::Sleeping;
+        if (silentBlocks_ > 0)
+            return dsp::DspLifecycleState::Draining;
+        return dsp::DspLifecycleState::Active;
+    }
 
     SlotKind kind() const noexcept { return kind_; }
     int typeCount() const noexcept { return static_cast<int>(effects_.size()); }
@@ -137,6 +150,7 @@ public:
 
 private:
     bool valid(int t) const noexcept { return t >= 0 && t < static_cast<int>(effects_.size()); }
+    bool isClapSlot(int t) const noexcept;
     void swap() noexcept;
     bool run(float* l, float* r, const ProcessContext& ctx, bool measurePeak) noexcept;
     void updateIdle() noexcept;

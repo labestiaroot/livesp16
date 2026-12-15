@@ -1,6 +1,8 @@
 #include "engine/Engine.h"
 
+#include "base/os/Fpu.h"
 #include "base/os/Time.h"
+#include "base/simd/F32x4.h"
 #include "dsp/BlockOps.h"
 #include "dsp/SampleBuffer.h"
 #include "fx/FxMode.h"
@@ -10,26 +12,40 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace engine
 {
 namespace
 {
+// Branchless SIMD peak ignoring denormals (< kDenormalThreshold) and non-finite ADC garbage (NaN/Inf).
 float sanitizedPeak(const float* x, int n) noexcept
 {
     if (x == nullptr)
         return 0.0f;
-    float peak = 0.0f;
-    for (int i = 0; i < n; ++i)
+    using base::simd::F32x4;
+    using base::simd::M32x4;
+    const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
+    const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
+    const F32x4 zero = F32x4::zero();
+    F32x4 p4 = zero;
+    const int body = n - n % 4;
+    for (int i = 0; i < body; i += 4)
+    {
+        const F32x4 a = base::simd::abs(F32x4::load(x + i));
+        const M32x4 ok = base::simd::greaterEqual(a, lo) & base::simd::lessEqual(a, hi);
+        p4 = base::simd::max(p4, base::simd::select(ok, a, zero));
+    }
+    float peak = base::simd::horizontalMax(p4);
+    for (int i = body; i < n; ++i)
     {
         const float v = x[i];
-        if (! std::isfinite(v))
-            continue;
         const float a = v < 0.0f ? -v : v;
-        if (a >= base::kDenormalThreshold && a > peak)
-            peak = a;
+        const float clean = (a >= base::kDenormalThreshold && a <= std::numeric_limits<float>::max()) ? a : 0.0f;
+        peak = clean > peak ? clean : peak;
     }
     return peak;
 }
@@ -654,6 +670,12 @@ int Engine::heardOffset(std::int64_t timeNs) const noexcept
 
 void Engine::process(const AudioIO& io) noexcept
 {
+    if (! base::os::isFlushToZeroEnabled()) [[unlikely]]
+        base::os::enableFlushToZero();
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+    assert((! base::os::kHasHardwareFlushToZero || base::os::isFlushToZeroEnabled()) &&
+           "Engine audio entry missing FPSCR.FZ|DN / MXCSR.FTZ|DAZ");
+#endif
     midi_.beginPeriod(framesOut_, io.timeNs, io.frames, io.outputLatencyFrames);
     framesOut_ += io.frames > 0 ? io.frames : 0;
     const int numIn = std::min(io.numIn, kInputs);
@@ -1099,8 +1121,8 @@ bool Engine::canFastIdleMultiRack(std::uint16_t keepAliveRacks, bool mixerSettli
 {
     return ! mixerSettling && sleepingRacks_ == 0xFFFFu && voicePool_.activeScenesMask() == 0 &&
            sources_.voicePool() != nullptr && sources_.pluginRacksMask() == 0 && sources_.thruRacksMask() == 0 &&
-           ! mixer_.hasAnyBusyRampsOrMutes() && ! fx_.anyActive() && keepAliveRacks == 0 &&
-           router_.blockEvents().empty() && ! ribbon_.scratchActive();
+           ! mixer_.hasAnyBusyRampsOrMutes() && ! fx_.anyAwake() && keepAliveRacks == 0 &&
+           sidechainGraph_->ghostKeyRacksMask() == 0 && router_.blockEvents().empty() && ! ribbon_.scratchActive();
 }
 
 void Engine::stepTracks() noexcept
@@ -1141,6 +1163,10 @@ void Engine::stepTracks() noexcept
     fx_.beginBlock(fxContext(), ctx_.startedThisBlock);
     sidechainGraph_->beginBlock();
 
+    // Advance AFS BEFORE reading keepAliveRacksMask() (ADR-DSP-LIFECYCLE §4.4.3: eliminates 1-block lag).
+    using model::input::kInReturnL, model::input::kInReturnR;
+    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
+
     // Muted-Rack FX tail cleanup (ADR-TWL-05 §5.3): clear FX tails ONCE when a rack mute settles Closed
     // (never re-arming killPhase_ on every block, which would pin muted racks awake at 100% FX CPU).
     {
@@ -1159,7 +1185,12 @@ void Engine::stepTracks() noexcept
                 settledMutedNow = static_cast<std::uint16_t>(settledMutedNow | bit);
                 if ((mutedClearedRacks_ & bit) == 0u && fx_.anyActive() &&
                     (! fx_.rackIdle(r) || ! fx_.rackTracksIdle(r)))
+                {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+                    assert(mixer_.rackMuteSettledClosed(r) && "clearMutedRack invoked before mute ramp settled");
+#endif
                     fx_.clearMutedRack(r);
+                }
             }
         }
         mutedClearedRacks_ = settledMutedNow;
@@ -1169,8 +1200,6 @@ void Engine::stepTracks() noexcept
     stretch_.beginBlock(govIn);
     const int focused = focusedRack();
     const bool fxActiveAny = fx_.anyActive();
-    using model::input::kInReturnL, model::input::kInReturnR;
-    afs_.beginBlock(filterSendPort_, b.inputs[kInReturnL], b.inputs[kInReturnR]);
     const bool afsHookNeed = afs_.needsHook();
     if (fxActiveAny || fxHooksDirty_)
     {
@@ -1530,7 +1559,7 @@ void Engine::stepTracks() noexcept
                 continue;
             }
             const float peak = mixer_.trackPeak(r, t);
-            if (peak > base::kIdleSleepThreshold)
+            if (! dsp::isSilentBelow(peak, base::kIdleSleepThreshold))
             {
                 idleBlocks_[ri][ti] = 0;
                 sleepingTracks_[ri] = static_cast<std::uint16_t>(sleepingTracks_[ri] & ~(1u << t));
@@ -1551,8 +1580,8 @@ void Engine::stepTracks() noexcept
         const bool rackReadySleep =
             sleepingTracks_[ri] == 0xFFFFu && rackFxAsleep &&
             ! mixer_.rackRampsBusy(r) && ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
-            ((keepAliveRacks >> r) & 1u) == 0 && ((postPoolRacks >> r) & 1u) == 0 &&
-            ((pluginRacks >> r) & 1u) == 0;
+            ((keepAliveRacks >> r) & 1u) == 0 && ((ghostRacks >> r) & 1u) == 0 &&
+            ((postPoolRacks >> r) & 1u) == 0 && ((pluginRacks >> r) & 1u) == 0;
         if (rackReadySleep)
             sleepingRacks_ = static_cast<std::uint16_t>(sleepingRacks_ | (1u << r));
         else

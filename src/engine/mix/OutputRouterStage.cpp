@@ -1,5 +1,7 @@
 #include "engine/mix/OutputRouterStage.h"
 
+#include "base/Limits.h"
+#include "dsp/BlockOps.h"
 #include "engine/mix/RouterKernels.h"
 
 #include <cstring>
@@ -18,16 +20,6 @@ int toIndex(float v, int lo, int hi) noexcept
         return lo;
     const int i = static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
     return i < lo ? lo : (i > hi ? hi : i);
-}
-
-bool isPairSilent(const float* l, const float* r) noexcept
-{
-    if (l == nullptr || r == nullptr)
-        return true;
-    for (int i = 0; i < kN; ++i)
-        if (l[i] != 0.0f || r[i] != 0.0f)
-            return false;
-    return true;
 }
 } // namespace
 
@@ -50,6 +42,7 @@ void OutputRouterStage::prepare(double sampleRate) noexcept
     gate_.reset(gate_.target());
     buses_ = {};
     outputs_ = {};
+    phonesIdleBlocks_ = 0;
 }
 
 bool OutputRouterStage::set(RoutingParam p, base::Scope scope, float value) noexcept
@@ -198,46 +191,60 @@ void OutputRouterStage::output(BlockBuffers& b) noexcept
     if (! trimIdle)
         trim_.fill(gain_, kN);
     const auto emit = [&](int port, const float* l, const float* r, float* dl, float* dr) noexcept {
-        if (l == nullptr || r == nullptr || ((present_ >> port) & 1u) == 0)
+        if ((l == nullptr && r == nullptr) || ((present_ >> port) & 1u) == 0)
             return;
         // The MAIN OUT pot's factor of this port (1 = none): a constant, or a ramp (knobGain_ / gateGain_).
         const bool main = port == 0;
         const float k = main ? gate_.current() : knob_.current();
         const float* ramp = main ? (gateIdle ? nullptr : gateGain_) : (knobIdle ? nullptr : knobGain_);
         const bool knobUnity = ramp == nullptr && k == 1.0f;
-        if ((unity && knobUnity) || isPairSilent(l, r))
+        const bool rampsIdle = trimIdle && mute == nullptr && ramp == nullptr;
+        const bool isPhones = port == kPhonesBit;
+        const float thresh = isPhones ? base::kPhonesSleepThreshold : base::kIdleSleepThreshold;
+        const bool lSilent = dsp::isBlockSilentBelow(l, kN, thresh);
+        const bool rSilent = dsp::isBlockSilentBelow(r, kN, thresh);
+        const bool pairSilent = rampsIdle && ((lSilent && rSilent) || tv == 0.0f || k == 0.0f);
+        if (isPhones)
         {
-            b.port[static_cast<std::size_t>(2 * port)] = l;
-            b.port[static_cast<std::size_t>(2 * port + 1)] = r;
+            if (pairSilent)
+            {
+                if (phonesIdleBlocks_ < base::kIdleSleepHoldBlocks)
+                    ++phonesIdleBlocks_;
+                if (phonesIdleBlocks_ >= base::kIdleSleepHoldBlocks)
+                    return; // SLEEPING: b.port already initialized to nullptr
+            }
+            else
+            {
+                phonesIdleBlocks_ = 0;
+            }
+        }
+        else if (pairSilent)
+        {
+            return; // b.port already initialized to nullptr
+        }
+        if (unity && knobUnity)
+        {
+            b.port[static_cast<std::size_t>(2 * port)] = (! isPhones && lSilent) ? nullptr : l;
+            b.port[static_cast<std::size_t>(2 * port + 1)] = (! isPhones && rSilent) ? nullptr : r;
             return;
         }
-        if (trimIdle)
-        {
-            routing::copyScale(dl, l, tv, kN);
-            routing::copyScale(dr, r, tv, kN);
-        }
-        else
-        {
-            routing::copyGain(dl, l, gain_, kN);
-            routing::copyGain(dr, r, gain_, kN);
-        }
-        if (mute != nullptr)
-        {
-            routing::multiply(dl, mute, kN);
-            routing::multiply(dr, mute, kN);
-        }
-        if (ramp != nullptr)
-        {
-            routing::multiply(dl, ramp, kN);
-            routing::multiply(dr, ramp, kN);
-        }
-        else if (! knobUnity)
-        {
-            routing::copyScale(dl, dl, k, kN);
-            routing::copyScale(dr, dr, k, kN);
-        }
-        b.port[static_cast<std::size_t>(2 * port)] = dl;
-        b.port[static_cast<std::size_t>(2 * port + 1)] = dr;
+        auto scaleChannel = [&](const float* src, float* dst, bool chSilent) noexcept -> const float* {
+            if (src == nullptr || (! isPhones && rampsIdle && chSilent))
+                return nullptr;
+            if (trimIdle)
+                routing::copyScale(dst, src, tv, kN);
+            else
+                routing::copyGain(dst, src, gain_, kN);
+            if (mute != nullptr)
+                routing::multiply(dst, mute, kN);
+            if (ramp != nullptr)
+                routing::multiply(dst, ramp, kN);
+            else if (! knobUnity)
+                routing::copyScale(dst, dst, k, kN);
+            return dst;
+        };
+        b.port[static_cast<std::size_t>(2 * port)] = scaleChannel(l, dl, lSilent);
+        b.port[static_cast<std::size_t>(2 * port + 1)] = scaleChannel(r, dr, rSilent);
     };
     for (int p = 0; p < kRouterPairs; ++p)
         emit(p, outputs_.ch[static_cast<std::size_t>(2 * p)], outputs_.ch[static_cast<std::size_t>(2 * p + 1)],
