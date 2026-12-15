@@ -87,7 +87,32 @@ void TrackVoice::stopPlayback(bool loopsOnly) noexcept
 void TrackVoice::queue(const Event& e) noexcept
 {
     if (numEvents_ == kMaxEventsPerBlock)
-        --numEvents_; // the last one is replaced
+    {
+        ++droppedEvents_;
+        // Anti-stuck-note priority: protect Event::Stop from being overwritten by redundant Event::Start.
+        int victim = numEvents_ - 1;
+        if (e.kind == Event::Stop)
+        {
+            for (int k = numEvents_ - 1; k >= 0; --k)
+                if (events_[static_cast<std::size_t>(k)].kind == Event::Start)
+                {
+                    victim = k;
+                    break;
+                }
+        }
+        else if (events_[static_cast<std::size_t>(victim)].kind == Event::Stop)
+        {
+            for (int k = numEvents_ - 2; k >= 0; --k)
+                if (events_[static_cast<std::size_t>(k)].kind == Event::Start)
+                {
+                    victim = k;
+                    break;
+                }
+        }
+        for (int k = victim; k + 1 < numEvents_; ++k)
+            events_[static_cast<std::size_t>(k)] = events_[static_cast<std::size_t>(k + 1)];
+        --numEvents_;
+    }
     int i = numEvents_++;
     while (i > 0 && events_[static_cast<std::size_t>(i - 1)].frame > e.frame)
     {

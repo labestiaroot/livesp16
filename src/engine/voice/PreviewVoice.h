@@ -34,6 +34,7 @@ public:
     bool active() const noexcept;
     const SampleBuffer* installed() const noexcept { return installed_; }
     int activeFadingCount() const noexcept;
+    std::uint64_t forcedSteals() const noexcept { return forcedSteals_; }
 
 private:
     double engineRate_ = 44100.0;
@@ -41,6 +42,7 @@ private:
     const SampleBuffer* installed_ = nullptr; // identity only (the heads hold the references)
     Head head_ {};
     std::array<Head, kMaxFadingHeads> fading_ {};
+    std::uint64_t forcedSteals_ = 0;
     const void* ownerThread_ = nullptr; // SPSC / single-audio-thread ownership check (APP_RT_CHECKS / Debug)
     float gain_ = 1.0f, target_ = 1.0f;
     alignas(16) float scratch_[2][kBlockFrames] {};
