@@ -65,6 +65,20 @@ if(TARGET app_platform_imx6_io)
     endif()
 endif()
 
+# PR-D2 cross-cutting safety net (RED-09 standby order, SPI idle/torn, 155:0 MIDI, refused IRQs): GLOB picks up
+# tests/unit/platform/*.cpp; the imx6 power/tuning and handoff sources are compiled in directly (host-safe: the
+# tests only touch their own temp roots, never /dev, /sys or /proc).
+if(TARGET app_platform_imx6_io)
+    app_unit_tests(platform DEPS app::platform_imx6_io)
+    if(TARGET tests_platform)
+        target_sources(tests_platform PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/app/StandbyHandoff.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/imx6/system/Imx6Power.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/imx6/system/Imx6Tuning.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/shared/linux/system/LinuxStorage.cpp)
+    endif()
+endif()
+
 # The boot menu's app-info note in the program (tools/gen/gen_app_info.py): read back as the menu reads it. A file check, so
 # cross builds run it on the host too.
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
