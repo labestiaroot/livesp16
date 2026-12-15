@@ -85,7 +85,7 @@ std::size_t Decoder::decodedBytes(const AudioFileInfo& info, double engineRate, 
     const double out = ! resample
                            ? static_cast<double>(frames)
                            : std::ceil(static_cast<double>(frames) * engineRate / info.sampleRate);
-    if (! std::isfinite(out) || out < 0.0 || out > static_cast<double>(std::numeric_limits<std::int64_t>::max() / 2))
+    if (! std::isfinite(out) || out < 0.0 || out > static_cast<double>(std::numeric_limits<std::int64_t>::max()) * 0.5)
         return 0;
     const dsp::SampleStorage storage =
         useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
