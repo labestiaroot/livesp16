@@ -178,7 +178,7 @@ void HeadphoneRouter::process(const OutputBuffers& out, const float* const*, con
         sl = sr = out.channel(curSrc_ - kRouterPairs);
 
     // Update monitor gate target before sleep check so cue switches wake immediately.
-    gate_.set((quirk_ ? pending_ : active_) == Cue::Master);
+    gate_.set((gatePendingQuirk_ ? pending_ : active_) == Cue::Master);
 
     // S24_LE -120 dBFS idle-sleep (ADR-DSP-LIFECYCLE §5.3.2):
     // Sleep only when selector, gate, and level ramps are all idle AND all active sources < -120 dBFS for 4 blocks.
