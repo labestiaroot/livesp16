@@ -157,6 +157,15 @@ base::Result<std::shared_ptr<StreamHandle>> DiskStreamer::openStream(const std::
     }
     session->nextFileFrame = pos;
 
+    // Pre-touch all pre-roll and ring pages on this non-RT thread before publishing to RT audio (ERR-12 safe).
+    std::size_t touchedBytes = 0;
+    const std::size_t touchedPages = session->ring.pretouch(&touchedBytes);
+    if (touchedPages > 0)
+    {
+        pretouchedPages_.fetch_add(touchedPages, std::memory_order_relaxed);
+        pretouchedBytes_.fetch_add(touchedBytes, std::memory_order_relaxed);
+    }
+
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (! stopping_)

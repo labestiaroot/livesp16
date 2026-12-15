@@ -60,6 +60,9 @@ public:
     void closeStream(const std::shared_ptr<StreamHandle>& session);
     void notify() noexcept;
 
+    std::uint64_t pretouchedPages() const noexcept { return pretouchedPages_.load(std::memory_order_relaxed); }
+    std::uint64_t pretouchedBytes() const noexcept { return pretouchedBytes_.load(std::memory_order_relaxed); }
+
 private:
     void loop();
     bool feedSession(StreamSession& session, std::vector<unsigned char>& rawBuf,
@@ -69,6 +72,8 @@ private:
     std::condition_variable wake_;
     std::vector<std::shared_ptr<StreamHandle>> streams_;
     std::atomic<bool> notified_ {false};
+    std::atomic<std::uint64_t> pretouchedPages_ {0};
+    std::atomic<std::uint64_t> pretouchedBytes_ {0};
     bool stopping_ = false;
     base::os::Thread thread_;
 };

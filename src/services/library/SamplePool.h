@@ -150,6 +150,14 @@ public:
     std::size_t bufferCount() const noexcept { return buffers_.size(); }
     std::size_t pendingCount() const noexcept { return inFlight_.size(); }
 
+    // Worker-thread page pre-touch (ERR-12 compliant: faults 4 KiB pages on worker threads before RT publication
+    // without future page-locking).
+    static constexpr std::size_t kPageSize = 4096;
+    static std::size_t pretouchPages(const void* data, std::size_t bytes) noexcept;
+    static std::size_t pretouchSampleBuffer(const dsp::SampleBuffer& buffer, std::size_t* outBytes = nullptr) noexcept;
+    std::uint64_t pretouchedPages() const noexcept { return pretouchedPages_.load(std::memory_order_relaxed); }
+    std::uint64_t pretouchedBytes() const noexcept { return pretouchedBytes_.load(std::memory_order_relaxed); }
+
 private:
     struct Job;
     using Key = std::pair<std::string, std::int64_t>; // normalised path, engine rate in mHz
@@ -197,6 +205,8 @@ private:
     std::map<Key, Flight> inFlight_;
     std::map<RequestId, Key> requests_; // waiting requests → their flight
     std::atomic<std::int64_t> resident_ {0};
+    std::atomic<std::uint64_t> pretouchedPages_ {0};
+    std::atomic<std::uint64_t> pretouchedBytes_ {0};
     std::uint64_t useClock_ = 0, lastZeroCount_ = ~std::uint64_t {0};
     RequestId nextId_ = 1;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
