@@ -168,6 +168,8 @@ bool Instance::startProcessing() noexcept
 
 void Instance::flushInstead() noexcept
 {
+    if (plugin_ == nullptr || ! activated_ || audio_.load(std::memory_order_acquire) == Detached)
+        return;
     checkAudio("params.flush");
     OutputEvents::Param p = {};
     for (bool more = true; more;)
@@ -255,6 +257,7 @@ void Instance::sleepCheck(clap_process_status st, float peak, bool inputActive, 
     if (st == CLAP_PROCESS_ERROR)
     {
         processErrors_.fetch_add(1, std::memory_order_relaxed);
+        restartRequested_.store(true, std::memory_order_release);
         stopProcessing();
         return;
     }
@@ -299,7 +302,8 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
         return false;
     }
     const bool detach = state == DetachRequested;
-    const bool inputActive = ports_.inChannels > 0 && (! silent(inL, ctx.frames) || ! silent(inR, ctx.frames));
+    const bool inputActive = ports_.inChannels > 0 &&
+                             (! silent(inL, static_cast<int>(frames)) || ! silent(inR, static_cast<int>(frames)));
     if (! processing_.load(std::memory_order_relaxed))
     {
         const bool edits = toAudio_.sizeApprox() != 0;

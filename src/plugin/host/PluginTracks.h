@@ -98,6 +98,11 @@ public:
     // state it holds (empty = its defaults).
     base::Result<std::vector<std::byte>> stateNow(int scene, int track);
     const std::string& lastError() const noexcept { return lastError_; }
+    std::uint64_t busyRetries() const noexcept { return busyRetries_; }
+    bool transientBusy(int scene, int track) const noexcept
+    {
+        return valid(scene, track) && at(scene, track).busyTries > 0 && ! at(scene, track).failed;
+    }
 
 private:
     enum class Phase : std::uint8_t { Empty, Stored, Live, Detaching };
@@ -112,8 +117,9 @@ private:
         adapters::PluginInstrument* node = nullptr;
         std::unique_ptr<clap::Instance> waiting; // replace(): the instance bringUp() takes instead of creating one
         bool unmountWhenDown = false;
-        bool failed = false;     // bringUp() gave up (logged): not retried until the slot is mounted again
+        bool failed = false;         // bringUp() gave up (logged): not retried until the slot is mounted again
         std::uint16_t busyTries = 0; // bringUp()s the engine's install queue refused in a row
+        std::uint16_t busyBackoff = 0; // frames to wait before retrying transient bridge backpressure
         bool ringOut = true;          // a scene leaving the window: wait for its voices; an unmount: not
         bool downTimed = false;       // downSinceMs is set
         bool detachAsked = false;     // past the ring-out: the audio side was asked to let go
@@ -136,5 +142,6 @@ private:
     int current_ = 0, queued_ = -1;
     std::array<std::array<Slot, base::kTracks>, base::kScenes> slots_ {};
     std::string lastError_;
+    std::uint64_t busyRetries_ = 0;
 };
 } // namespace plugin::host

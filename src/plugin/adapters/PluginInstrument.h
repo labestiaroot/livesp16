@@ -98,7 +98,8 @@ private:
     // audio thread
     engine::mod::StripPlugModSpsc<32> stripMods_ {};
     std::array<StripModEntry, 32> stripModState_ {};
-    bool choked_ = false; // this BYPASS's choke was sent
+    bool choked_ = false; // this BYPASS's release was sent
+    float bypassGain_ = 1.0f; // smooth 1-block gain ramp across bypass transitions (matches PluginEffect)
     alignas(16) std::array<float, engine::kBlockFrames> unheardL_ = {}, unheardR_ = {};
 };
 } // namespace plugin::adapters

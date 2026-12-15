@@ -312,7 +312,12 @@ void PluginFxSlots::setScenes(int current, int queued)
         {
             Slot& s = at(sc, sl);
             if (wanted(sc) && s.phase == Phase::Stored && ! s.failed)
-                bringUp(sc, sl);
+            {
+                if (s.busyBackoff > 0)
+                    --s.busyBackoff;
+                else
+                    bringUp(sc, sl);
+            }
         }
 }
 
@@ -358,18 +363,23 @@ void PluginFxSlots::bringUp(int scene, int slot)
     auto* node = new adapters::PluginEffect(std::move(made.value()));
     if (! node->installInto(bridge_, scene, slot))
     {
-        // The engine takes it on a later frame; one that never does (its queue stays full) gives up after a while.
+        // Transient bridge backpressure: never permanently brick the slot; apply bounded exponential backoff.
         lastError_ = "The engine is busy";
         node->release();
-        if (++s.busyTries >= kBusyTries)
+        ++s.busyTries;
+        ++busyRetries_;
+        constexpr std::uint16_t kMaxBusyBackoff = 60; // <= 1 s at 60 fps
+        const unsigned shift = std::min<unsigned>(s.busyTries > 0 ? s.busyTries - 1u : 0u, 6u);
+        s.busyBackoff = static_cast<std::uint16_t>(std::min<unsigned>(kMaxBusyBackoff, 1u << shift));
+        if (s.busyTries % kBusyTries == 0)
         {
-            s.failed = true;
-            APP_LOG_WARN(kTag, "%d/%d %s: not started: the engine took no new plug-in for %d frames", scene, slot,
-                         s.pluginId.c_str(), static_cast<int>(kBusyTries));
+            APP_LOG_WARN(kTag, "%d/%d %s: bridge busy after %u retries (backing off, slot kept recoverable)", scene,
+                         slot, s.pluginId.c_str(), static_cast<unsigned>(s.busyTries));
         }
         return;
     }
     s.busyTries = 0;
+    s.busyBackoff = 0;
     s.node = node;
     s.installedMask = static_cast<std::uint16_t>(1u << scene);
     if (isSharedGlobalSlot(scene, slot))
@@ -441,6 +451,13 @@ void PluginFxSlots::idle(std::uint32_t nowMs)
         for (int sl = 0; sl < kSlots; ++sl)
         {
             Slot& s = at(sc, sl);
+            if (s.phase == Phase::Stored && ! s.failed && s.busyTries > 0 && wanted(sc))
+            {
+                if (s.busyBackoff > 0)
+                    --s.busyBackoff;
+                else
+                    bringUp(sc, sl);
+            }
             if (s.phase == Phase::Down)
                 stepDown(sc, sl);
             if (s.node == nullptr)

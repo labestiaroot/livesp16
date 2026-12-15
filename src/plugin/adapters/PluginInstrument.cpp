@@ -141,6 +141,7 @@ void PluginInstrument::releaseActiveStripMods() noexcept
 bool PluginInstrument::render(const engine::BlockContext& ctx, float* l, float* r) noexcept
 {
     drainStripMods();
+    const int frames = std::clamp(ctx.frames, 0, engine::kBlockFrames);
     if (! bypass_.load(std::memory_order_acquire))
     {
         choked_ = false;
@@ -157,6 +158,18 @@ bool PluginInstrument::render(const engine::BlockContext& ctx, float* l, float* 
             instance_->pushNote(choke);
         }
         const bool wrote = instance_->process(ctx, nullptr, nullptr, l, r);
+        if (wrote && bypassGain_ < 1.0f && frames > 0 && l != nullptr && r != nullptr)
+        {
+            const float from = bypassGain_;
+            const float n = static_cast<float>(frames);
+            for (int i = 0; i < frames; ++i)
+            {
+                const float g = from + (1.0f - from) * static_cast<float>(i + 1) / n;
+                l[i] *= g;
+                r[i] *= g;
+            }
+        }
+        bypassGain_ = 1.0f;
         if (detaching_.load(std::memory_order_acquire) && ! instance_->processingNow())
             detaching_.store(false, std::memory_order_release);
         return wrote;
@@ -164,12 +177,33 @@ bool PluginInstrument::render(const engine::BlockContext& ctx, float* l, float* 
     pendingAllOff_.store(false, std::memory_order_release);
     if (! choked_)
     {
-        engine::notes::NoteEvent choke; // every note, after this block's own (a note struck in it included)
-        choke.kind = engine::notes::NoteKind::Choke;
-        choke.frame = static_cast<std::uint8_t>(std::clamp(ctx.frames - 1, 0, engine::kBlockFrames - 1));
-        instance_->pushNote(choke);
+        // Smooth transition into bypass: send AllOff (allowing natural release) and ramp audio 1->0 over 1 block.
+        engine::notes::NoteEvent off;
+        off.kind = engine::notes::NoteKind::AllOff;
+        off.frame = static_cast<std::uint8_t>(std::clamp(frames - 1, 0, engine::kBlockFrames - 1));
+        instance_->pushNote(off);
         choked_ = true;
     }
+    if (bypassGain_ > 0.0f && frames > 0 && l != nullptr && r != nullptr)
+    {
+        const bool wrote = instance_->process(ctx, nullptr, nullptr, l, r);
+        if (wrote)
+        {
+            const float from = bypassGain_;
+            const float n = static_cast<float>(frames);
+            for (int i = 0; i < frames; ++i)
+            {
+                const float g = from * (1.0f - static_cast<float>(i + 1) / n);
+                l[i] *= g;
+                r[i] *= g;
+            }
+        }
+        bypassGain_ = 0.0f;
+        if (detaching_.load(std::memory_order_acquire) && ! instance_->processingNow())
+            detaching_.store(false, std::memory_order_release);
+        return wrote;
+    }
+    bypassGain_ = 0.0f;
     instance_->process(ctx, nullptr, nullptr, unheardL_.data(), unheardR_.data()); // its edits, flushes: not heard
     if (detaching_.load(std::memory_order_acquire) && ! instance_->processingNow())
         detaching_.store(false, std::memory_order_release);
