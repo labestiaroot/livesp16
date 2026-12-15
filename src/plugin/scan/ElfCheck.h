@@ -1,7 +1,7 @@
 // The scanner's first look at a plug-in binary (plan §10.2), before any probe loads it: an ELF shared object for
 // the host's architecture and float ABI that exports clap_entry; on the unit also the SP-16's ABI rules (no glibc
-// symbol version newer than 2.13, no dynamic libstdc++ / libgcc_s, clap_entry the only export). Reads the file
-// only; nothing is loaded or run.
+// symbol version newer than 2.13, no dynamic libstdc++ / libgcc_s, clap_entry exported and no forbidden host
+// interposition symbols). Reads the file only; nothing is loaded or run.
 #pragma once
 
 #include "base/Result.h"
