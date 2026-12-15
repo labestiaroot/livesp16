@@ -128,6 +128,15 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **DriftOS XY FX (`src/engine/fx/XyFx.h:48-72, 103`, `src/engine/fx/XyOwn.h`, `src/dsp/kernels/xy_limiter_kernels.h:13-14`):** `22`-effect `XyFx` + `XyOwnFx` with `-0.3 dBFS` (`0.96605086f`) NEON safety limiter; hybrid on-demand ring allocates `0 B` for stateless modes and `705,600 B` (`2.0 s` stereo at `44.1 kHz`, `XyFx.h:103, 162, 188-190`) for `LOOPER`/`BEAT REPEAT`/`TAPE STOP`/`SPIRAL` via off-RT install and `RetireQueue` reclaim (paused while the target bus sleeps). `XyFx::process` runs inside `Mixer::processMaster` before `masterRamp_` and upstream of `afs_.processMaster(b)` (`Mixer.cpp:1813-1815`), with CPU/byte cost shared into `DspBudgetGovernor` (`DspBudgetGovernor.h:23-35`).
 - **Platform hardening (`src/base/os/linux/File.cpp:323-325`):** file opens use `O_NOATIME` with immediate `EPERM` fallback (FAT32 media), so streaming preview/library opens never fail on root-owned USB sticks and never block the RT thread.
 
+### 3.6 Wave B1/B2 Stability & Lifecycle Hardening (`PR #79`–`#85`, QA `12/12` L4)
+
+- **`DevicePool` recycling (`PR #79`, `src/fx/DevicePool.cpp`, `src/engine/fx/FxSlotBank.cpp`):** Restored real descriptor plumbing with peek-before-pop retire, rate/block-aware `prepare`/`reset`, and pressure telemetry so hot-swapped devices reclaim without leaks or RT allocation.
+- **Sparse `64`-chain guard (`PR #82`, `src/engine/fx/FxSlotBank.cpp`, `src/engine/Engine.cpp`):** `Engine::setFxPlugin` validates the physical slot before mirroring `fxPlugins`; sparse track-chain allocation is capped at `64` pooled chains with `chainAllocFailed` telemetry, and the `RetireQueue` grace check is wrap-safe against retire overflow.
+- **AFS deferred ping & `keepAliveMaster` (`PR #83`, `src/engine/afs/AnalogFilterSlot.cpp`):** Ping is deferred during dip/xfade transitions, `keepAliveMaster` keeps AFS sleep-culling coherent with `Mixer`/`Engine` idle gates, and `RED-01` return correlation uses signed (non-`fabs`) ping matching.
+- **`NoteRouter` Off priority, `AmpEnvelopeLanes` drops, `SourceBank` `kFading=4` (`PR #84`):** `NoteRouter::process` orders `NoteKind::Off` first to prevent stuck notes, `AmpEnvelopeBank` counts drops, `SourceBank` evicts the quietest of `kFading=4` fading heads, and `EngineBridge` reports per-queue drop stats.
+- **`SecondaryBridge` fresh publish & drift bounds (`PR #85`, `src/audio/bridge/`):** `beginPeriod` publishes fresh stats each period; `DriftController`/`MasterRateConverter` add NaN guards and overrun bounds for async USB/desktop clock drift.
+- **Stock FX + DSP kernels (`PR #80`–`#81`):** RT `float32` `libm` hygiene, NaN-safe `Knobs::clamp01`/`convertSync`, `44.1/48k` `tailHoldoutBlocks` parity, and NaN/bounds/`44.1–48k` hardening across `DelayLine`, filters, ramps, `Asrc`, oscillator, and stretchers.
+
 ---
 
 ## 4. External CLAP Plugin Host (`src/plugin/`, `sp16plugins` SPEC 0.2), Presets (`src/presets/`) & Secondary Audio (`src/audio/`)

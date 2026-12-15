@@ -136,6 +136,16 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Wave B1 FX/DSP lifecycle & parity hardening (`PR #79`–`#81`):**
+  - **PR-B1-1 (`#79`):** Restored `DevicePool` recycling with real descriptor plumbing, peek-before-pop retire, rate/block-aware `prepare`/`reset`, and pressure telemetry.
+  - **PR-B1-2 (`#80`):** Stock FX RT `float32` `libm` hygiene, NaN-safe `Knobs::clamp01`/`convertSync`, and `44.1/48k` `tailHoldoutBlocks` parity.
+  - **PR-B1-3 (`#81`):** DSP kernel hardening across `DelayLine`, filters, ramps, `Asrc`, oscillator, and stretchers (NaN/bounds/`44.1–48k` guards).
+- **Wave B2 engine/AFS/bridge lifecycle hardening (`PR #82`–`#85`):**
+  - **PR-B2-1 (`#82`):** `Engine::setFxPlugin` physical-slot-first validation, sparse `64`-chain guard with `chainAllocFailed` telemetry, and wrap-safe `RetireQueue` grace check.
+  - **PR-B2-2 (`#83`):** `AnalogFilterSlot` deferred ping during dip/xfade, `keepAliveMaster` sleep-culling coherence, and `RED-01` signed correlation hardening.
+  - **PR-B2-3 (`#84`):** `NoteRouter` Off-priority anti-stuck-note ordering, `AmpEnvelopeLanes` drop telemetry, `SourceBank` `kFading=4` quietest eviction, and `EngineBridge` per-queue drop stats.
+  - **PR-B2-4 (`#85`):** `SecondaryBridge` fresh per-period publish plus `DriftController`/`MasterRateConverter` NaN and overrun bounds hardening.
+- **Wave B QA certification (forensic L4 + chaos):** `12/12` (`100%`) L4 mutation score (`M-B-01..12` killed) plus Wave B chaos storms (`test_b_wave_chaos.cpp`).
 - **Touch Strip `Repeat` ordering, `STOP` handling & CLAP parameter guards (`fix/plugins-touchstrip-and-pitch-lock`):**
   - **`Mode::Repeat`:** `Off -> On` stable ordering within a frame/block across `Ribbon::quantizePadHits()`, `Ribbon::collectHits()`, and `NoteRouter::process()`; `STOP` calls `Ribbon::stopRepeats()` (`stoppedRepeats_`) until a fresh pad or strip press.
   - **`InstanceProcess.cpp`:** `Instance::automate`, `modulate`, and `flushInstead` guard `!std::isfinite(...)` and pass `ParamInfo::cookie` for Touch Strip `StripPlugMod` fallback paths.
