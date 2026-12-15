@@ -256,7 +256,7 @@ TEST_CASE("pr3.xy.hybrid.stateless.zero.ring.zero.writes.master.sleeps", "[pr3][
     const std::uint64_t writesBefore = rig.xy->historyWritesTotal();
     {
         base::rt::ScopedRealtimeThread rt;
-        const std::size_t before = base::rt::violationCount();
+        [[maybe_unused]] const std::size_t before = base::rt::violationCount();
         for (int blk = 0; blk < 8; ++blk)
         {
             alignas(16) float l[kN] {};
@@ -329,7 +329,7 @@ TEST_CASE("pr3.xy.hybrid.history.on.demand.install.retire.pause.on.sleep", "[pr3
     engine::fxbank::XyHistoryRing* rawRing = ring.release();
     {
         base::rt::ScopedRealtimeThread rt;
-        const std::size_t before = base::rt::violationCount();
+        [[maybe_unused]] const std::size_t before = base::rt::violationCount();
         rig.xy->installHistoryRing(rawRing, rig.blk.blockIndex);
 #if APP_RT_CHECKS
         CHECK(base::rt::violationCount() == before);
@@ -395,7 +395,7 @@ TEST_CASE("pr3.xy.echo.tank.on.demand.only.for.echo.modes", "[pr3][xy][hybrid]")
     engine::fxbank::XyEchoTank* rawTank = tank.release();
     {
         base::rt::ScopedRealtimeThread rt;
-        const std::size_t before = base::rt::violationCount();
+        [[maybe_unused]] const std::size_t before = base::rt::violationCount();
         rig.xy->installEchoTank(rawTank, rig.blk.blockIndex);
 #if APP_RT_CHECKS
         CHECK(base::rt::violationCount() == before);
