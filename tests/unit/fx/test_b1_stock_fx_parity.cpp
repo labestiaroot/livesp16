@@ -73,8 +73,20 @@ TEST_CASE("b1.knobs: convertSync and shell clamp sanitize NaN Inf and out-of-ran
     [[maybe_unused]] const std::size_t violationsBefore = base::rt::violationCount();
     const float qnan = std::numeric_limits<float>::quiet_NaN();
     const float pinf = std::numeric_limits<float>::infinity();
+    const float ninf = -std::numeric_limits<float>::infinity();
     (void) qnan;
     (void) pinf;
+    (void) ninf;
+
+    // M-B-03 kill: clamp01 NaN guard at the low-BPM clamp (FxProcessorBase 0x112a48: max(f32(tempo), 0.5)).
+    // Without the guard NaN propagates through the SYNC grid and diverges from 0.0f; with it NaN -> 0,
+    // +Inf -> 1, -Inf -> 0 bit-exactly. Exact equality (no tolerance) at BPM 0.5 for Chorus/Phaser.
+    CHECK(fx::convertSync(qnan, fx::Family::Chorus, true, 0.5) == fx::convertSync(0.0f, fx::Family::Chorus, true, 0.5));
+    CHECK(fx::convertSync(qnan, fx::Family::Phaser, true, 0.5) == fx::convertSync(0.0f, fx::Family::Phaser, true, 0.5));
+    CHECK(fx::convertSync(pinf, fx::Family::Chorus, true, 0.5) == fx::convertSync(1.0f, fx::Family::Chorus, true, 0.5));
+    CHECK(fx::convertSync(ninf, fx::Family::Chorus, true, 0.5) == fx::convertSync(0.0f, fx::Family::Chorus, true, 0.5));
+    CHECK(fx::convertSync(pinf, fx::Family::Phaser, true, 0.5) == fx::convertSync(1.0f, fx::Family::Phaser, true, 0.5));
+    CHECK(fx::convertSync(ninf, fx::Family::Phaser, true, 0.5) == fx::convertSync(0.0f, fx::Family::Phaser, true, 0.5));
 
     for (fx::Family f : kFamilies)
     {
