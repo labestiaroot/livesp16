@@ -78,6 +78,7 @@ void drainProcOutbox(fx::FxProcessor& proc)
 
 TEST_CASE("b1.devicePool: recycled instance re-prepares on rate change with a single reset", "[b1][pool]")
 {
+    [[maybe_unused]] const std::size_t violationsBefore = base::rt::violationCount();
     CountingEffect::resetStats();
     const fx::EffectDescriptor desc = countingDesc("b1Counting");
 
@@ -98,10 +99,12 @@ TEST_CASE("b1.devicePool: recycled instance re-prepares on rate change with a si
     const int resetsAfterAcquire = CountingEffect::s_resetCalls;
 
     fx::EffectBase* raw = inst.release();
+    bool retired = false;
     {
         base::rt::ScopedRealtimeThread rt;
-        CHECK(pool.retire(raw, &desc, 10, 44100.0, kN));
+        retired = pool.retire(raw, &desc, 10, 44100.0, kN);
     }
+    CHECK(retired);
 
     CHECK(pool.collect(10) == 0);
     CHECK(pool.pendingCount() == 1);
@@ -135,12 +138,13 @@ TEST_CASE("b1.devicePool: recycled instance re-prepares on rate change with a si
     reacquired.reset();
     CHECK(CountingEffect::s_live == 0);
 #if APP_RT_CHECKS
-    CHECK(base::rt::violationCount() == 0);
+    CHECK(base::rt::violationCount() == violationsBefore);
 #endif
 }
 
 TEST_CASE("b1.devicePool: pool-full drops beyond cap with hits versus misses", "[b1][pool]")
 {
+    [[maybe_unused]] const std::size_t violationsBefore = base::rt::violationCount();
     CountingEffect::resetStats();
     const fx::EffectDescriptor desc = countingDesc("b1CountingCap");
 
@@ -163,13 +167,21 @@ TEST_CASE("b1.devicePool: pool-full drops beyond cap with hits versus misses", "
     fx::EffectBase* rb = b.release();
     fx::EffectBase* rc = c.release();
     fx::EffectBase* rd = d.release();
+    bool r1 = false;
+    bool r2 = false;
+    bool r3 = false;
+    bool r4 = false;
     {
         base::rt::ScopedRealtimeThread rt;
-        CHECK(pool.retire(ra, &desc, 20, 44100.0, kN));
-        CHECK(pool.retire(rb, &desc, 20, 44100.0, kN));
-        CHECK(pool.retire(rc, &desc, 20, 44100.0, kN));
-        CHECK(pool.retire(rd, &desc, 20, 44100.0, kN));
+        r1 = pool.retire(ra, &desc, 20, 44100.0, kN);
+        r2 = pool.retire(rb, &desc, 20, 44100.0, kN);
+        r3 = pool.retire(rc, &desc, 20, 44100.0, kN);
+        r4 = pool.retire(rd, &desc, 20, 44100.0, kN);
     }
+    CHECK(r1);
+    CHECK(r2);
+    CHECK(r3);
+    CHECK(r4);
 
     CHECK(pool.collect(22) == 4);
     CHECK(pool.pendingCount() == 0);
@@ -192,7 +204,7 @@ TEST_CASE("b1.devicePool: pool-full drops beyond cap with hits versus misses", "
     h2.reset();
     CHECK(CountingEffect::s_live == 0);
 #if APP_RT_CHECKS
-    CHECK(base::rt::violationCount() == 0);
+    CHECK(base::rt::violationCount() == violationsBefore);
 #endif
 }
 
@@ -217,9 +229,7 @@ TEST_CASE("b1.trim: outbox-full pressure reports deferred and drops without leak
     for (std::size_t i = 0; i < ptrs.size(); ++i)
         ptrs[i] = &descs[i];
 
-#if APP_RT_CHECKS
     [[maybe_unused]] const std::size_t violationsBefore = base::rt::violationCount();
-#endif
     {
         fx::FxProcessor proc;
         proc.build(fx::SlotKind::Insert, ptrs, fx::Instances::OnDemand);
@@ -229,8 +239,12 @@ TEST_CASE("b1.trim: outbox-full pressure reports deferred and drops without leak
         {
             auto e = proc.makeInstance(t);
             REQUIRE(e != nullptr);
-            base::rt::ScopedRealtimeThread rt;
-            auto* rejected = proc.adopt(t, e.release());
+            fx::EffectBase* raw = e.release();
+            fx::EffectBase* rejected = nullptr;
+            {
+                base::rt::ScopedRealtimeThread rt;
+                rejected = proc.adopt(t, raw);
+            }
             CHECK(rejected == nullptr);
         }
 
@@ -250,20 +264,27 @@ TEST_CASE("b1.trim: outbox-full pressure reports deferred and drops without leak
         CHECK(proc.outboxFullDrops() > 0);
         CHECK(proc.outboxCount() == fx::FxProcessor::kOutbox);
         delete rawOverflow;
+
+        fx::FxProcessor::ReleasedInstance got{};
         {
             base::rt::ScopedRealtimeThread rt;
-            auto got = proc.takeReleasedWithDescriptor();
-            REQUIRE(got.instance != nullptr);
-            CHECK(got.descriptor != nullptr);
-            delete got.instance;
+            got = proc.takeReleasedWithDescriptor();
         }
+        REQUIRE(got.instance != nullptr);
+        CHECK(got.descriptor != nullptr);
+        delete got.instance;
+        got.instance = nullptr;
+
+        fx::EffectBase* tail = nullptr;
+        bool emptyPush = false;
         {
             base::rt::ScopedRealtimeThread rt;
-            auto* tail = proc.takeReleased();
-            REQUIRE(tail != nullptr);
-            delete tail;
-            CHECK(proc.pushReleased({nullptr, nullptr}));
+            tail = proc.takeReleased();
+            emptyPush = proc.pushReleased({nullptr, nullptr});
         }
+        REQUIRE(tail != nullptr);
+        CHECK(emptyPush);
+        delete tail;
         drainProcOutbox(proc);
         CHECK(proc.outboxCount() == 0);
     }
