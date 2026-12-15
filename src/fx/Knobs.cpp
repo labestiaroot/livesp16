@@ -135,8 +135,10 @@ int truncS32(float x) noexcept // vcvt.s32.f32
     return static_cast<int>(x);
 }
 
-float clamp01(float v) noexcept // bmi → 0, vmovgt → 1 (NaN passes)
+float clamp01(float v) noexcept // NaN / -Inf → 0, +Inf → 1
 {
+    if (! std::isfinite(v))
+        return v > 0.0f ? 1.0f : 0.0f;
     if (v < 0.0f)
         return 0.0f;
     if (v > 1.0f)
@@ -345,12 +347,14 @@ float convertSync(float v, Family f, bool toSync, double bpm) noexcept
 {
     const auto& s = spec(f);
     if (s.kind == Kind::None)
-        return v;
+        return std::isfinite(v) ? v : 0.0f;
     float T = static_cast<float>(bpm); // FxProcessorBase 0x112a48: max(f32(tempo), 0.5)
     if (! (T >= 0.5f))
         T = 0.5f;
     if (s.kind != Kind::Ducker)
         v = clamp01(v);
+    else if (! std::isfinite(v))
+        v = 0.0f;
     float y = 0.0f;
     if (toSync)
     {

@@ -203,7 +203,7 @@ float StudioComp::telemetry(int which) const noexcept
     case kTelGainReduction:
     {
         const float g = minGain_ > kLevelFloor ? minGain_ : kLevelFloor;
-        const float db = static_cast<float>(-20.0 * std::log10(static_cast<double>(g)));
+        const float db = -20.0f * std::log10(g);
         const float v = db / kGrFullScaleDb;
         return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
     }

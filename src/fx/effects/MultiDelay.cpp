@@ -324,7 +324,7 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
     }
     const float lfo1Inc = static_cast<float>(lfo1Hz / fs_);
     const float lfo2Inc = static_cast<float>(lfo2Hz / fs_);
-    const float delaySlew = static_cast<float>(1.0 - std::exp(-1.0 / (0.025 * fs_)));
+    const float delaySlew = 1.0f - std::exp(-1.0f / (0.025f * static_cast<float>(fs_)));
     const float msSamples = static_cast<float>(0.001 * fs_);
 
     // Hoisted per-block invariants (spread/mod are block-constant; the feedback ring, Hermite reads and the

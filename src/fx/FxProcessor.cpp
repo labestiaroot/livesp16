@@ -403,18 +403,21 @@ void FxProcessor::updateIdle() noexcept
 
 int FxProcessor::tailHoldoutBlocks() const noexcept
 {
-    constexpr int kOpenHoldoutBlocks = 16; // lint-ok: holdout blocks
+    constexpr int kOpenHoldoutBlocks = 16; // lint-ok: holdout blocks at 44.1 kHz (~23.2 ms)
+    const double fs = fs_ > 0.0 ? fs_ : base::kEngineRate;
     if (valid(cur_))
     {
         const auto* desc = types_[static_cast<std::size_t>(cur_)];
         if (desc != nullptr && desc->shell.gateMode == static_cast<std::uint8_t>(GateMode::InputFade))
         {
-            return std::max(kOpenHoldoutBlocks,
-                            static_cast<int>(static_cast<double>(desc->tailSeconds) * fs_ /
-                                             static_cast<double>(base::kBlockFrames) + 0.5));
+            const int tailBlocks = static_cast<int>(
+                std::ceil(static_cast<double>(desc->tailSeconds) * fs / static_cast<double>(base::kBlockFrames)));
+            return std::max(kOpenHoldoutBlocks, tailBlocks);
         }
     }
-    return kOpenHoldoutBlocks;
+    const int openBlocks = static_cast<int>(
+        std::ceil(static_cast<double>(kOpenHoldoutBlocks) * fs / base::kEngineRate));
+    return std::max(kOpenHoldoutBlocks, openBlocks);
 }
 
 bool FxProcessor::canMonitorTail(const ProcessContext& ctx) const noexcept

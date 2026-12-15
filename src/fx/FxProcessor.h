@@ -98,6 +98,7 @@ public:
     bool idle() const noexcept { return idle_; }
     bool tailSleeping() const noexcept { return tailSleeping_; }
     int silentBlocks() const noexcept { return silentBlocks_; }
+    int tailHoldoutBlocks() const noexcept;
     dsp::DspLifecycleState dspLifecycleState() const noexcept
     {
         if (disabled_ || cur_ < 0 || ! hasInstance(cur_))
@@ -167,7 +168,6 @@ private:
     void updateIdle() noexcept;
     void killStep() noexcept;
     void trim() noexcept; // OnDemand: release what is neither current, pending nor prefetched; publish missing/present
-    int tailHoldoutBlocks() const noexcept;
     bool canMonitorTail(const ProcessContext& ctx) const noexcept;
     void wakeTail() noexcept
     {

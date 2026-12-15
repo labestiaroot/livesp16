@@ -28,9 +28,9 @@ constexpr float kHyst = 1.4125376f; // 0x3fb4ce08, +3 dB
 constexpr float kMeterDecay = 0.89125091f; // 0x3f642905, −1 dB per block
 constexpr double kSqrt2 = static_cast<double>(1.4142135f); // the double of the float literal (0x3ff6a09e60000000)
 
-int rintEven(float x) noexcept // (double)x + 1.5·2^52: round half to even
+int rintEven(float x) noexcept
 {
-    return static_cast<int>(std::nearbyint(static_cast<double>(x)));
+    return static_cast<int>(std::nearbyintf(x));
 }
 int truncS32(float x) noexcept // vcvt.s32.f32
 {
@@ -69,14 +69,14 @@ float releaseMs(float v) noexcept
 {
     return static_cast<float>(qmap(v, 10, 4001));
 }
-// Default maths: std:: in double, rounded to float.
+// Float32 maths (avoids double libm promotion on ARMv7 softfp while maintaining golden parity).
 float expF(float x) noexcept
 {
-    return static_cast<float>(std::exp(static_cast<double>(x)));
+    return std::exp(x);
 }
 float powF(float x, float y) noexcept
 {
-    return static_cast<float>(std::pow(static_cast<double>(x), static_cast<double>(y)));
+    return std::pow(x, y);
 }
 } // namespace
 
