@@ -136,6 +136,12 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Wave C voice-pool, CLAP runtime/host & scanner hardening (`PR #87`–`#90` + QA):**
+  - **PR-C1 (`#87`):** Tri-state `domain::plugins::PresetResult` (`Applied`, `NoChange`, `EmptyPlugin`) for `setTrackPreset`/`Mark` and explicit `EmptyPlugin` guard in `PluginHost`.
+  - **PR-C2 (`#88`):** Click-free `2 ms` `releaseRack` fade-out (hard-cut BLOCKER fix), stretch-lane mask-after-acquire and `MASTER_TEMPO -> OFF` lane release plus `stretchLaneFallbacks()`, `TrackVoice` `Event::Stop` overwrite protection with `droppedEvents()`, and `PreviewVoice` `forcedSteals()`.
+  - **PR-C3 (`#89`):** `InstanceProcess` clamped frames in `silent()` (OOB-read fix), `CLAP_PROCESS_ERROR` `restartRequested_` plus `flushInstead()` activation/detach guards, bounded exponential busy-backoff in `PluginTracks`/`PluginFxSlots` (removes permanent `busyTries >= 300` bricked latch), and smooth 1-block `AllOff` bypass fade in `PluginInstrument`.
+  - **PR-C4 (`#90`):** `ElfCheck` must-export `clap_entry` plus forbidden-host-interposition policy (replaces brittle `exports.size() != 1`), and i.MX6 `1 GiB` / `0`-swap `Scanner` caps (`maxBinaryBytes=64 MiB`, `maxScannedBinaries=256`, `maxFailureLogs=16` FIFO pruning, `maxCacheBytes=4 MiB`).
+  - **Wave C QA certification (forensic L4 + chaos):** `10/10` (`100%`) L4 mutation score (`M-C-01..10` killed) plus Wave C chaos storms (`test_c_wave_chaos.cpp`).
 - **Wave B1 FX/DSP lifecycle & parity hardening (`PR #79`–`#81`):**
   - **PR-B1-1 (`#79`):** Restored `DevicePool` recycling with real descriptor plumbing, peek-before-pop retire, rate/block-aware `prepare`/`reset`, and pressure telemetry.
   - **PR-B1-2 (`#80`):** Stock FX RT `float32` `libm` hygiene, NaN-safe `Knobs::clamp01`/`convertSync`, and `44.1/48k` `tailHoldoutBlocks` parity.

@@ -137,6 +137,14 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **`SecondaryBridge` fresh publish & drift bounds (`PR #85`, `src/audio/bridge/`):** `beginPeriod` publishes fresh stats each period; `DriftController`/`MasterRateConverter` add NaN guards and overrun bounds for async USB/desktop clock drift.
 - **Stock FX + DSP kernels (`PR #80`–`#81`):** RT `float32` `libm` hygiene, NaN-safe `Knobs::clamp01`/`convertSync`, `44.1/48k` `tailHoldoutBlocks` parity, and NaN/bounds/`44.1–48k` hardening across `DelayLine`, filters, ramps, `Asrc`, oscillator, and stretchers.
 
+### 3.7 Wave C Voice-Pool, CLAP Runtime/Host & Scanner Hardening (`PR #87`–`#90`, QA `10/10` L4)
+
+- **Preset tri-state (`PR #87`, `src/domain/plugins/` + `src/app/PluginHost.cpp`):** `setTrackPreset`/`Mark` return `PresetResult::{Applied, NoChange, EmptyPlugin}` instead of `bool`, so no-op and empty-plugin selections are explicit; `PluginHost` guards `EmptyPlugin` before touching CLAP state.
+- **Voice-pool (`PR #88`, `src/engine/voice/`):** `GlobalVoicePool::releaseRack()` uses a click-free `2 ms` fade-out (hard-cut BLOCKER fix) instead of `stop()` + immediate `freeSlot()`; stretch lanes are masked only after acquire with `MASTER_TEMPO -> OFF` lane release plus `stretchLaneFallbacks()` telemetry (no lane leak); `TrackVoice` protects `Event::Stop` against overwrite with `droppedEvents()` accounting; `PreviewVoice` counts pre-empted tails via `forcedSteals()`.
+- **CLAP runtime/host (`PR #89`, `src/plugin/`):** `InstanceProcess::silent()` clamps frames (OOB-read fix); `CLAP_PROCESS_ERROR` sets `restartRequested_` and `flushInstead()` adds activation/detach guards; `PluginTracks`/`PluginFxSlots` replace the permanent `busyTries >= 300` bricked latch with bounded exponential busy-backoff; `PluginInstrument` applies a smooth 1-block bypass fade on `AllOff`.
+- **Scanner/`ElfCheck` (`PR #90`, `src/plugin/scan/`):** `ElfCheck` requires a must-export `clap_entry` plus a forbidden-host-interposition policy (replaces brittle `exports.size() != 1`); `Scanner` enforces i.MX6 `1 GiB` / `0`-swap caps (`maxBinaryBytes=64 MiB`, `maxScannedBinaries=256`, `maxFailureLogs=16` FIFO pruning, `maxCacheBytes=4 MiB`).
+- **Wave C QA:** `10/10` (`100%`) L4 mutation score (`M-C-01..10` killed) plus Wave C chaos storms (`test_c_wave_chaos.cpp`).
+
 ---
 
 ## 4. External CLAP Plugin Host (`src/plugin/`, `sp16plugins` SPEC 0.2), Presets (`src/presets/`) & Secondary Audio (`src/audio/`)

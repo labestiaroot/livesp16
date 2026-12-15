@@ -112,6 +112,38 @@ TEST_CASE("c3: InstanceProcess clamps OOB frames without reading past the buffer
         CHECK(std::isfinite(outR[static_cast<std::size_t>(i)]));
     }
 
+    // M-C-05: silent() must clamp before reading — zero prefix + non-zero tail past maxFrames_.
+    // A correct clamp sees only silence (sleeps); an unclamped read would see the 0.5f tail and wake.
+    {
+        constexpr std::size_t kTail = 32u;
+        constexpr std::size_t kPadded = static_cast<std::size_t>(engine::kBlockFrames) + kTail;
+        std::array<float, kPadded> paddedL {};
+        std::array<float, kPadded> paddedR {};
+        paddedL.fill(0.0f);
+        paddedR.fill(0.0f);
+        for (std::size_t i = static_cast<std::size_t>(engine::kBlockFrames); i < kPadded; ++i)
+        {
+            paddedL[i] = 0.5f;
+            paddedR[i] = 0.5f;
+        }
+        std::array<float, engine::kBlockFrames> idleOutL {};
+        std::array<float, engine::kBlockFrames> idleOutR {};
+        idleOutL.fill(0.0f);
+        idleOutR.fill(0.0f);
+        auto idleInst = makeInst(reg, plugintest::effectFixture(), "test.stereo", Role::Effect);
+        REQUIRE(idleInst->activate(44100.0));
+        engine::BlockContext wakeCtx {};
+        wakeCtx.frames = engine::kBlockFrames + 32;
+        bool woken = true;
+        audio.run([&] {
+            woken = idleInst->process(wakeCtx, paddedL.data(), paddedR.data(), idleOutL.data(),
+                                      idleOutR.data());
+        });
+        CHECK_FALSE(woken);
+        CHECK_FALSE(idleInst->processingNow());
+        CHECK(idleInst->hostThreadViolations() == 0u);
+    }
+
     // Non-positive frames: silent no-op, buffers untouched.
     outL.fill(0.0f);
     outR.fill(0.0f);
