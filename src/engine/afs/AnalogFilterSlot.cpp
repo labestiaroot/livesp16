@@ -166,6 +166,9 @@ void ExternalLoop::advance() noexcept
 void ExternalLoop::correlate(const float* captured, int n, const float* clk, int clickLen, int fromLag, int toLag,
                              float& bestValue, int& bestLag) noexcept
 {
+    if (captured == nullptr || clk == nullptr || clickLen <= 0 || fromLag < 0 || n <= 0)
+        return;
+    // RED-01: strictly signed correlation (no fabs()) so 180-deg phase inversion is detected unambiguously.
     for (int lag = fromLag; lag < toLag && lag + clickLen <= n; ++lag)
     {
         float acc = 0.0f;
@@ -209,7 +212,7 @@ AnalogFilterSlot::AnalogFilterSlot() noexcept
 
 void AnalogFilterSlot::prepare(double sampleRate, bool invertReturn) noexcept
 {
-    const double fs = sampleRate > 0.0 ? sampleRate : 44100.0;
+    const double fs = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 44100.0;
     loop_.setInvertReturn(invertReturn);
     loop_.prepare();
     overHoldSamples_ = static_cast<int>(0.5 * fs + 0.5);
@@ -224,6 +227,8 @@ void AnalogFilterSlot::prepare(double sampleRate, bool invertReturn) noexcept
     overPeak_ = 0.0f;
     overHold_ = 0;
     overLevel_.store(0.0f, std::memory_order_relaxed);
+    pingPending_ = false;
+    pingPendingBlocks_ = 0;
     sent_ = visited_ = driveRan_ = overRan_ = false;
     cancelCrossfade();
     xfBlock_ = false;
@@ -271,10 +276,23 @@ static_assert(AnalogFilterSlot::primeBlocksForLatency(804) == base::kTracks,
 
 void AnalogFilterSlot::ping() noexcept
 {
-    if (looping() && phase_ == Dip::None && ! dipBlock_ && xf_ == Xfade::None && ! xfBlock_)
-        loop_.startPing();
-    else
+    if (! looping())
+    {
+        pingPending_ = false;
+        pingPendingBlocks_ = 0;
         loop_.failPing();
+        return;
+    }
+    if (phase_ == Dip::None && ! dipBlock_ && xf_ == Xfade::None && ! xfBlock_)
+    {
+        pingPending_ = false;
+        pingPendingBlocks_ = 0;
+        loop_.startPing();
+        return;
+    }
+    // Actively looping while a dip or crossfade transition is in flight: defer ping until settled.
+    pingPending_ = true;
+    pingPendingBlocks_ = 0;
 }
 
 void AnalogFilterSlot::addDipPath(const Point& p) noexcept
@@ -490,6 +508,28 @@ void AnalogFilterSlot::beginBlock(bool sendPort, const float* returnL, const flo
     else
         clearDipPaths();
     crossfadeCurves(); // the primed crossfade's ramps of this block (or its end)
+    if (pingPending_)
+    {
+        const bool settled = phase_ == Dip::None && ! dipBlock_ && xf_ == Xfade::None && ! xfBlock_;
+        if (! looping() && ! (target_.active && target_.loop))
+        {
+            pingPending_ = false;
+            pingPendingBlocks_ = 0;
+            loop_.failPing();
+        }
+        else if (settled && looping())
+        {
+            pingPending_ = false;
+            pingPendingBlocks_ = 0;
+            loop_.startPing();
+        }
+        else if (++pingPendingBlocks_ >= kMaxPingPendingBlocks)
+        {
+            pingPending_ = false;
+            pingPendingBlocks_ = 0;
+            loop_.failPing();
+        }
+    }
 }
 
 std::uint32_t AnalogFilterSlot::keepAliveMask() const noexcept
@@ -499,11 +539,17 @@ std::uint32_t AnalogFilterSlot::keepAliveMask() const noexcept
 
 std::uint16_t AnalogFilterSlot::keepAliveMask(int rack) const noexcept
 {
-    if (rack < 0 || rack >= base::kRacks || cur_.kind != model::AfsTargetKind::Track || cur_.rack != rack || cur_.track < 0)
+    if (rack < 0 || rack >= base::kRacks)
         return 0;
-    if (! looping() && ! xfBlock_ && xf_ == Xfade::None)
-        return 0;
-    return static_cast<std::uint16_t>(1u << cur_.track); // a silent source: the return still sounds
+    std::uint16_t mask = 0;
+    if ((looping() || xfBlock_ || xf_ != Xfade::None) &&
+        cur_.kind == model::AfsTargetKind::Track && cur_.rack == rack && cur_.track >= 0)
+    {
+        mask = static_cast<std::uint16_t>(mask | (1u << cur_.track)); // a silent source: the return still sounds
+    }
+    if (dipActive())
+        mask = static_cast<std::uint16_t>(mask | dipTrackPaths_[static_cast<std::size_t>(rack)]);
+    return mask;
 }
 
 std::uint16_t AnalogFilterSlot::keepAliveRacksMask() const noexcept
@@ -515,7 +561,7 @@ std::uint16_t AnalogFilterSlot::keepAliveRacksMask() const noexcept
     {
         mask = static_cast<std::uint16_t>(mask | (1u << cur_.rack));
     }
-    if (dipBlock_)
+    if (dipActive())
     {
         mask = static_cast<std::uint16_t>(mask | dipRackPaths_);
         for (int r = 0; r < base::kRacks; ++r)
@@ -523,6 +569,17 @@ std::uint16_t AnalogFilterSlot::keepAliveRacksMask() const noexcept
                 mask = static_cast<std::uint16_t>(mask | (1u << r));
     }
     return mask;
+}
+
+bool AnalogFilterSlot::keepAliveMaster() const noexcept
+{
+    if (loop_.pinging() || pingPending_)
+        return true;
+    if ((looping() || xfBlock_ || xf_ != Xfade::None) && cur_.kind == model::AfsTargetKind::Master)
+        return true;
+    if (dipActive() && (dipMasterPath_ || target_.kind == model::AfsTargetKind::Master))
+        return true;
+    return false;
 }
 
 void AnalogFilterSlot::wrapHooks(mix::Hooks& h, int rack) noexcept

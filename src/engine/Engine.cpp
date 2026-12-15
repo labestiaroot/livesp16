@@ -1655,8 +1655,9 @@ void Engine::stepMaster() noexcept
     }
     transport_.renderClick(ctx_, b);
     mixer_.processMaster(b, hooks_);
-    xyFx_.setBusSleeping(! mixer_.hasActiveAudio() && ! xyFx_.running() && ! xyFx_.engaged());
-    const bool afsIdle = ! afs_.needsHook() && ! afs_.loop().pinging();
+    const bool afsMasterKeepAlive = afs_.keepAliveMaster();
+    xyFx_.setBusSleeping(! mixer_.hasActiveAudio() && ! xyFx_.running() && ! xyFx_.engaged() && ! afsMasterKeepAlive);
+    const bool afsIdle = ! afs_.needsHook() && ! afsMasterKeepAlive;
     if (mixer_.hasActiveAudio() || ! afsIdle)
         afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
     sidechainGraph_->endBlock();
