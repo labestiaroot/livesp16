@@ -60,6 +60,7 @@ struct Hooks // null = no FX; the FX slot bank installs them (virtual per block 
     BusInsert* sendFx = nullptr;                      // Send A: null = Off = return is silence (audio-engine.md)
     BusInsert* sendBFx = nullptr;                     // Send B: null = Off = return is silence
     BusInsert* masterFx = nullptr;                    // null = pass-through
+    BusInsert* xyFx = nullptr;                        // Master XY FX: pre-masterRamp_ & pre-AFS (ADR-DSP-LIFECYCLE §6.1)
 };
 
 struct StripParams // per [scene][track]

@@ -114,6 +114,8 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     ribbon_.setFocusedRack(0);
     fx_.build(::fx::EffectRegistry::builtin(), {}, config.fxInstances);
     fx_.prepare(fs, kBlockFrames);
+    xyFx_.build(::fx::EffectRegistry::builtin(), config.fxInstances);
+    xyFx_.prepare(fs, kBlockFrames);
     sidechainGraph_->clear();
     fx_.setSidechainGraph(sidechainGraph_.get());
     mixer_.setSidechainGraph(sidechainGraph_.get());
@@ -814,6 +816,7 @@ void Engine::publishFeed() noexcept
     feedAcc_.focusedRack = static_cast<std::uint8_t>(focusedRack());
     feedAcc_.dspHigh = governor_.dspHigh();
     feedAcc_.dspLoad = governor_.load();
+    feedAcc_.onDemandBytes = static_cast<std::uint32_t>(governor_.onDemandBytes());
     feed_.store(feedAcc_);
     feedAcc_.sceneTriggeredMask = 0;
     feedAcc_.clip = 0;
@@ -853,19 +856,24 @@ void Engine::updateDspGovernor(double measuredCycles) noexcept
                                 static_cast<std::uint16_t>(prevCap));
     }
 
+    const bool xyActive = xyFx_.running() || xyFx_.engaged();
+    const bool xyPair = xyFx_.pairActive();
+    const std::size_t onDemandBytes = xyFx_.onDemandBytes();
     if (blockFastIdle_)
     {
         const double pred = blockBusFxActive_ ? stretch_.decision().predictedCycles : 0.0;
         const double cycles = std::max(pred, measuredCycles);
-        if (! (blockBusFxActive_ || governor_.load() > 0.0f || wasHigh || cycles > 0.0)) [[likely]]
+        governor_.setOnDemandBytes(onDemandBytes);
+        if (! (blockBusFxActive_ || xyActive || governor_.load() > 0.0f || wasHigh || cycles > 0.0)) [[likely]]
             return;
-        governor_.update({blockGovIn_, 0, 0, cycles});
+        governor_.update({blockGovIn_, 0, 0, cycles, xyActive, xyPair, onDemandBytes});
         voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
         stretch_.setExternalHold(governor_.holdNewStretch());
     }
     else
     {
-        governor_.update({blockGovIn_, activeVoices, std::popcount(b_->activeRacksMask), measuredCycles});
+        governor_.update(
+            {blockGovIn_, activeVoices, std::popcount(b_->activeRacksMask), measuredCycles, xyActive, xyPair, onDemandBytes});
         voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
         stretch_.setExternalHold(governor_.holdNewStretch());
     }
@@ -981,6 +989,7 @@ void Engine::stepTransport() noexcept
             sampling_.live().stopPlayback();
             ribbon_.stopRepeats();
             fx_.silenceAndClear();
+            xyFx_.stop();
             sidechainGraph_->clear();
             preview_.stop();
             break;
@@ -1121,8 +1130,9 @@ bool Engine::canFastIdleMultiRack(std::uint16_t keepAliveRacks, bool mixerSettli
 {
     return ! mixerSettling && sleepingRacks_ == 0xFFFFu && voicePool_.activeScenesMask() == 0 &&
            sources_.voicePool() != nullptr && sources_.pluginRacksMask() == 0 && sources_.thruRacksMask() == 0 &&
-           ! mixer_.hasAnyBusyRampsOrMutes() && ! fx_.anyAwake() && keepAliveRacks == 0 &&
-           sidechainGraph_->ghostKeyRacksMask() == 0 && router_.blockEvents().empty() && ! ribbon_.scratchActive();
+           ! mixer_.hasAnyBusyRampsOrMutes() && ! fx_.anyAwake() && ! xyFx_.running() && ! xyFx_.engaged() &&
+           keepAliveRacks == 0 && sidechainGraph_->ghostKeyRacksMask() == 0 && router_.blockEvents().empty() &&
+           ! ribbon_.scratchActive();
 }
 
 void Engine::stepTracks() noexcept
@@ -1207,6 +1217,9 @@ void Engine::stepTracks() noexcept
         fx_.fillHooks(hooks_);
         fxHooksDirty_ = fxActiveAny;
     }
+    xyFx_.setContext(&fx_.context());
+    xyFx_.setBlock(&ctx_);
+    hooks_.xyFx = (xyFx_.running() || xyFx_.engaged() || xyFx_.needsHistoryWrite()) ? &xyFx_ : nullptr;
     if (afsHookNeed)
     {
         afs_.wrapHooks(hooks_, focused);
@@ -1629,6 +1642,7 @@ void Engine::stepMaster() noexcept
     }
     transport_.renderClick(ctx_, b);
     mixer_.processMaster(b, hooks_);
+    xyFx_.setBusSleeping(! mixer_.hasActiveAudio() && ! xyFx_.running() && ! xyFx_.engaged());
     const bool afsIdle = ! afs_.needsHook() && ! afs_.loop().pinging();
     if (mixer_.hasActiveAudio() || ! afsIdle)
         afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
