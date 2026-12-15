@@ -10,7 +10,12 @@ std::int64_t periodsIn(double seconds, int period, double rate) noexcept
 {
     return static_cast<std::int64_t>(seconds * rate / (period > 0 ? period : 1) + 0.5);
 }
-double clampTo(double x, double limit) noexcept { return x > limit ? limit : (x < -limit ? -limit : x); }
+double clampTo(double x, double limit) noexcept
+{
+    if (std::isnan(x))
+        return 0.0;
+    return x > limit ? limit : (x < -limit ? -limit : x);
+}
 } // namespace
 
 void DriftController::reset(int masterPeriod, double masterRate, bool seeded, double seedPpm,
@@ -19,11 +24,11 @@ void DriftController::reset(int masterPeriod, double masterRate, bool seeded, do
     t_ = tuning;
     seeded_ = seeded;
     period_ = masterPeriod > 0 ? masterPeriod : 1;
-    rate_ = masterRate > 0.0 ? masterRate : 44100.0;
+    rate_ = (std::isfinite(masterRate) && masterRate > 0.0) ? masterRate : 44100.0;
     burst_ = t_.minBurst;
     target_ = period_ + burst_ + t_.jitterSeconds * rate_;
     m_ = 0.0;
-    integral_ = clampTo(seedPpm * 1e-6, t_.clamp);
+    integral_ = std::isfinite(seedPpm) ? clampTo(seedPpm * 1e-6, t_.clamp) : 0.0;
     u_ = integral_;
     primed_ = false;
     stage_ = Stage::Acquire;
@@ -40,7 +45,7 @@ void DriftController::observeBurst(double frames) noexcept
     if (observed_ >= learnPeriods_)
         return;
     ++observed_;
-    if (frames <= burst_)
+    if (! std::isfinite(frames) || frames <= burst_)
         return;
     burst_ = frames;
     target_ = period_ + burst_ + t_.jitterSeconds * rate_;
@@ -55,6 +60,8 @@ void DriftController::relearn() noexcept
 
 double DriftController::update(double fill) noexcept
 {
+    if (! std::isfinite(fill))
+        return u_;
     const double e = fill - target_;
     m_ = primed_ ? m_ + t_.alpha * (e - m_) : e;
     primed_ = true;

@@ -44,6 +44,10 @@ SecondaryBridge::~SecondaryBridge() = default;
 void SecondaryBridge::prepare(const BridgeConfig& config)
 {
     config_ = config;
+    if (! std::isfinite(config_.masterRate) || config_.masterRate <= 0.0)
+        config_.masterRate = 44100.0;
+    if (! std::isfinite(config_.deviceRate) || config_.deviceRate <= 0.0)
+        config_.deviceRate = 44100.0;
     config_.masterPeriod = std::clamp(config_.masterPeriod, 1, kMaxPeriod);
     config_.devicePeriod = std::clamp(config_.devicePeriod, 1, kMaxPeriod);
     config_.deviceInputs = std::clamp(config_.deviceInputs, 0, kMaxDeviceChannels);
@@ -176,7 +180,13 @@ void SecondaryBridge::deviceCapture(const hal::AudioIO& io) noexcept
         return;
     }
     for (int c = 0; c < channels; ++c)
-        capRing_.write(c, io.inputs[static_cast<std::size_t>(c)], io.frames);
+    {
+        const float* src = io.inputs[static_cast<std::size_t>(c)];
+        if (src != nullptr)
+            capRing_.write(c, src, io.frames);
+        else
+            capRing_.writeRamp(c, nullptr, io.frames, 0.0f, 0.0f);
+    }
     capRing_.commit(io.frames, io.wakeNs);
 }
 
@@ -185,7 +195,8 @@ void SecondaryBridge::devicePlayback(const hal::AudioIO& io) noexcept
     const int n = std::min(io.frames, kMaxPeriod);
     const int outs = static_cast<int>(io.outputs.size());
     for (int c = 0; c < outs; ++c)
-        std::fill_n(io.outputs[static_cast<std::size_t>(c)], io.frames, 0.0f);
+        if (io.outputs[static_cast<std::size_t>(c)] != nullptr)
+            std::fill_n(io.outputs[static_cast<std::size_t>(c)], io.frames, 0.0f);
     const int channels = std::min(outs, playRing_.channels());
     if (channels <= 0 || n <= 0)
         return;
@@ -341,6 +352,7 @@ void SecondaryBridge::beginPeriod(int frames, std::uint64_t periodIndex, std::in
         controlFromPlayback();
     if (st == BridgeState::Stopping && ! capEnv_.ramping() && ! stopEnv_.ramping())
         state_.store(BridgeState::Quiet, std::memory_order_release);
+    publish();
 }
 
 void SecondaryBridge::trackDrift(double u) noexcept

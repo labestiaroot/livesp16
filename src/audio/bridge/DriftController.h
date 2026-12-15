@@ -29,6 +29,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace audio::bridge
@@ -122,6 +123,8 @@ public:
     double update(double rawFill, std::uint64_t written, std::int64_t stampNs, std::int64_t nowNs,
                   double framesPerSecond, std::uint64_t skipped = 0) noexcept
     {
+        if (! std::isfinite(rawFill) || ! std::isfinite(framesPerSecond) || framesPerSecond <= 0.0)
+            return std::isfinite(rawFill) ? rawFill : 0.0;
         if (! primed_)
         {
             originNs_ = stampNs;
@@ -160,6 +163,8 @@ public:
     void reset() noexcept { primed_ = false; }
     std::int64_t update(std::uint64_t position, std::int64_t wakeNs, double framesPerSecond) noexcept
     {
+        if (! std::isfinite(framesPerSecond) || framesPerSecond <= 0.0)
+            return wakeNs;
         const double p = static_cast<double>(position) * 1e9 / framesPerSecond;
         const double off = static_cast<double>(wakeNs) - p;
         if (! primed_)
@@ -191,22 +196,30 @@ class PlaybackTrim
 public:
     void reset(double target, double scale, double kp = 2e-4, double clamp = 50e-6) noexcept
     {
-        target_ = target;
-        scale_ = scale > 1.0 ? scale : 1.0;
-        kp_ = kp;
-        clamp_ = clamp;
+        target_ = std::isfinite(target) ? target : 0.0;
+        scale_ = (std::isfinite(scale) && scale > 1.0) ? scale : 1.0;
+        kp_ = std::isfinite(kp) ? kp : 2e-4;
+        clamp_ = (std::isfinite(clamp) && clamp >= 0.0) ? clamp : 50e-6;
         m_ = 0.0;
         primed_ = false;
     }
-    void setTarget(double target) noexcept { target_ = target; }
+    void setTarget(double target) noexcept
+    {
+        if (std::isfinite(target))
+            target_ = target;
+    }
     double target() const noexcept { return target_; }
     // More fill than target = the device should consume faster: positive trim.
     double update(double fill) noexcept
     {
+        if (! std::isfinite(fill))
+            return 0.0;
         const double e = fill - target_;
         m_ = primed_ ? m_ + (e - m_) * (1.0 / 32.0) : e;
         primed_ = true;
         const double u = kp_ * m_ / scale_;
+        if (! std::isfinite(u))
+            return 0.0;
         return u > clamp_ ? clamp_ : (u < -clamp_ ? -clamp_ : u);
     }
 
