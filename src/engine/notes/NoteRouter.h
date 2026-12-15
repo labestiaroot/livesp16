@@ -200,6 +200,7 @@ public:
         return {events_.data(), static_cast<std::size_t>(numEvents_)};
     }
     std::uint64_t dropped() const noexcept { return dropped_; }
+    std::uint64_t evictedOnForOff() const noexcept { return evictedOnForOff_; }
     std::uint16_t hits(int track) const noexcept { return hits(scene_, track); }
     std::uint16_t hits(int rack, int track) const noexcept
     {
@@ -260,6 +261,7 @@ private:
     std::array<NoteEvent, kMaxEvents> events_, applied_;
     int numEvents_ = 0, numApplied_ = 0;
     std::uint64_t dropped_ = 0;
+    std::uint64_t evictedOnForOff_ = 0;
     std::array<std::array<std::uint16_t, kTracks>, kRacks> hits_ {};
     std::array<std::array<std::int8_t, kTracks>, kRacks> chokedAt_ {}, startedAt_ {}; // this block's choke / On frame per (rack, track) (−1 none)
     std::array<std::array<std::int8_t, kTracks>, kRacks> duckFrame_ {};

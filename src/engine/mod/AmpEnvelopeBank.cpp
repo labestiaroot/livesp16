@@ -134,8 +134,32 @@ template <int N> void AmpEnvelopeLanes<N>::enqueue(int lane, const Event& e) noe
         return;
     auto& q = queue_[i];
     int n = events_[i];
-    if (n == kMaxEvents) // full: the newest event replaces the latest queued one
+    if (n == kMaxEvents) // full: prefer evicting a trigger so release/kill events are not lost
+    {
+        ++overwrittenEvents_;
+        int victim = n - 1;
+        if (e.type != EvTrigger)
+        {
+            for (int k = n - 1; k >= 0; --k)
+                if (q[static_cast<std::size_t>(k)].type == EvTrigger)
+                {
+                    victim = k;
+                    break;
+                }
+        }
+        else if (q[static_cast<std::size_t>(victim)].type != EvTrigger)
+        {
+            for (int k = n - 2; k >= 0; --k)
+                if (q[static_cast<std::size_t>(k)].type == EvTrigger)
+                {
+                    victim = k;
+                    break;
+                }
+        }
+        for (int k = victim; k + 1 < n; ++k)
+            q[static_cast<std::size_t>(k)] = q[static_cast<std::size_t>(k + 1)];
         --n;
+    }
     // Keep frame order (the router sends in order; a stable insertion makes out-of-order calls safe too).
     int at = n;
     while (at > 0 && q[static_cast<std::size_t>(at - 1)].frame > e.frame)

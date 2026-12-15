@@ -295,9 +295,12 @@ TEST_CASE("instrument: a fade pushed out by newer ones is told it is dropped", "
         CHECK(inst[static_cast<std::size_t>(s)]->drops == 0);
     }
 
-    // Replacing the same (rack=0, track=0) cell with fade=true > kFading (2) pushes out and drops the oldest fade.
-    std::array<std::unique_ptr<MockInstrument>, 4> cellChain;
-    for (std::size_t k = 0; k < 4; ++k)
+    // Replacing the same (rack=0, track=0) cell with fade=true > kFading (4) pushes out and drops the oldest fade.
+    // kFading == 4: the 3rd and 4th rapid swaps still fit (no forced drops); the 5th evicts the oldest (inst[0]),
+    // the 6th evicts cellChain[0].
+    static_assert(engine::sources::SourceBank::kFading == 4, "PR-B2-3: rapid fade pool is 4");
+    std::array<std::unique_ptr<MockInstrument>, 6> cellChain;
+    for (std::size_t k = 0; k < 6; ++k)
     {
         cellChain[k] = std::make_unique<MockInstrument>(0.25f);
         cellChain[k]->tailBlocks = 1000;
@@ -309,12 +312,26 @@ TEST_CASE("instrument: a fade pushed out by newer ones is told it is dropped", "
         REQUIRE(rig.bridge->postNote(ln));
         rig.block();
         REQUIRE(cellChain[k]->held);
+        if (k == 2)
+        {
+            CHECK(rig.e->sources().fadingInstruments(0, 0) == 3);
+            CHECK(rig.e->sources().fadeForcedDrops() == 0u);
+        }
+        if (k == 3)
+        {
+            CHECK(rig.e->sources().fadingInstruments(0, 0) == 4);
+            CHECK(rig.e->sources().fadeForcedDrops() == 0u);
+        }
     }
-    CHECK(rig.e->sources().fadingInstruments(0, 0) == 2);
+    CHECK(rig.e->sources().fadingInstruments(0, 0) == 4);
+    CHECK(rig.e->sources().fadeForcedDrops() == 2u);
+    CHECK(inst[0]->drops == 1);
     CHECK(cellChain[0]->drops == 1);
     CHECK(cellChain[1]->drops == 0);
     CHECK(cellChain[2]->drops == 0);
     CHECK(cellChain[3]->drops == 0);
+    CHECK(cellChain[4]->drops == 0);
+    CHECK(cellChain[5]->drops == 0);
     const int frozenRenders = cellChain[0]->renders;
     for (int k = 0; k < 4; ++k)
         rig.block();

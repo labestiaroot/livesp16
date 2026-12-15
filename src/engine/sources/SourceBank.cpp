@@ -1,5 +1,6 @@
 #include "engine/sources/SourceBank.h"
 
+#include "dsp/BlockOps.h"
 #include "engine/voice/GlobalVoicePool.h"
 
 #include <algorithm>
@@ -325,11 +326,41 @@ void SourceBank::setInstrumentImpl(int rack, int track, InstrumentSource* inst, 
     {
         cur->allNotesOff(0);
         auto& f = fading_[ri][ti];
-        if (auto* oldest = f[kFading - 1]; oldest != nullptr && ctx_ != nullptr)
-            oldest->drop(*ctx_);              // it is never rendered again: it lets go now, not when it is torn down
-        for (int i = kFading - 1; i > 0; --i) // the oldest fade is dropped
+        auto& pk = fadingPeak_[ri][ti];
+        int victim = -1;
+        for (int i = kFading - 1; i >= 0; --i)
+        {
+            if (f[static_cast<std::size_t>(i)] == nullptr || ! f[static_cast<std::size_t>(i)]->sounding())
+            {
+                victim = i;
+                break;
+            }
+        }
+        if (victim < 0)
+        {
+            // All kFading slots occupied and sounding: evict the quietest fading tail (tie-break oldest).
+            victim = kFading - 1;
+            float lowest = pk[static_cast<std::size_t>(victim)];
+            for (int i = kFading - 2; i >= 0; --i)
+            {
+                const float p = pk[static_cast<std::size_t>(i)];
+                if (p < lowest)
+                {
+                    lowest = p;
+                    victim = i;
+                }
+            }
+            if (auto* dropped = f[static_cast<std::size_t>(victim)]; dropped != nullptr && ctx_ != nullptr)
+                dropped->drop(*ctx_); // it is never rendered again: let go now, not at teardown
+            ++fadeForcedDrops_;
+        }
+        for (int i = victim; i > 0; --i)
+        {
             f[static_cast<std::size_t>(i)] = f[static_cast<std::size_t>(i - 1)];
+            pk[static_cast<std::size_t>(i)] = pk[static_cast<std::size_t>(i - 1)];
+        }
         f[0] = cur;
+        pk[0] = 1.0f;
     }
     cur = inst;
     updateTrackMasks(rack, track);
@@ -346,11 +377,13 @@ void SourceBank::forget(const InstrumentSource* inst) noexcept
         {
             const auto ti = idx(t);
             bool cleared = false;
-            for (auto& p : fading_[ri][ti])
+            for (int i = 0; i < kFading; ++i)
             {
+                auto& p = fading_[ri][ti][static_cast<std::size_t>(i)];
                 if (p == inst)
                 {
                     p = nullptr;
+                    fadingPeak_[ri][ti][static_cast<std::size_t>(i)] = 0.0f;
                     cleared = true;
                 }
             }
@@ -480,14 +513,31 @@ bool SourceBank::sounding(int rack, int track) const noexcept
 namespace
 {
 // Renders `inst` and writes (wrote = false) or adds its block into l/r. True = something was written.
-bool renderInstrument(InstrumentSource& inst, const BlockContext& ctx, float* l, float* r, bool wrote) noexcept
+bool renderInstrument(InstrumentSource& inst, const BlockContext& ctx, float* l, float* r, bool wrote,
+                      float* outPeak = nullptr) noexcept
 {
     if (! wrote)
-        return inst.render(ctx, l, r);
+    {
+        if (! inst.render(ctx, l, r))
+        {
+            if (outPeak != nullptr)
+                *outPeak = 0.0f;
+            return false;
+        }
+        if (outPeak != nullptr)
+            *outPeak = std::max(dsp::peakAbs(l, kBlockFrames), dsp::peakAbs(r, kBlockFrames));
+        return true;
+    }
     alignas(16) float il[kBlockFrames];
     alignas(16) float ir[kBlockFrames];
     if (! inst.render(ctx, il, ir))
+    {
+        if (outPeak != nullptr)
+            *outPeak = 0.0f;
         return false;
+    }
+    if (outPeak != nullptr)
+        *outPeak = std::max(dsp::peakAbs(il, kBlockFrames), dsp::peakAbs(ir, kBlockFrames));
     for (int i = 0; i < kBlockFrames; ++i)
     {
         l[i] += il[i];
@@ -512,14 +562,18 @@ bool SourceBank::renderImpl(int rack, int track, const float* const* in, int num
         inst != nullptr && (types_[ri][ti] == notes::TrackType::Plugin || inst->sounding()))
         wrote = renderInstrument(*inst, ctx, l, r, wrote) || wrote;
     bool fadeCleared = false;
-    for (auto& f : fading_[ri][ti])
+    for (int i = 0; i < kFading; ++i)
     {
+        auto& f = fading_[ri][ti][static_cast<std::size_t>(i)];
         if (f == nullptr)
             continue;
-        wrote = renderInstrument(*f, ctx, l, r, wrote) || wrote;
+        float peak = 0.0f;
+        wrote = renderInstrument(*f, ctx, l, r, wrote, &peak) || wrote;
+        fadingPeak_[ri][ti][static_cast<std::size_t>(i)] = peak;
         if (! f->sounding())
         {
             f = nullptr;
+            fadingPeak_[ri][ti][static_cast<std::size_t>(i)] = 0.0f;
             fadeCleared = true;
         }
     }
