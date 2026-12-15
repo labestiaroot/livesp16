@@ -229,7 +229,7 @@ TEST_CASE("b1.filters: invalid rates and hostile params stay finite at 44.1k and
             {
                 for (float badQ : kBadVals)
                 {
-                    const auto c = dsp::BiquadCoefs::design(t, badFs, 1000.0, badQ, 6.0);
+                    const auto c = dsp::BiquadCoefs::design(t, badFs, 1000.0, static_cast<double>(badQ), 6.0);
                     CHECK(std::isfinite(c.b0));
                     CHECK(std::isfinite(c.b1));
                     CHECK(std::isfinite(c.b2));
@@ -238,13 +238,13 @@ TEST_CASE("b1.filters: invalid rates and hostile params stay finite at 44.1k and
                 }
                 for (float badFc : kBadVals)
                 {
-                    const auto c = dsp::BiquadCoefs::design(t, fs, badFc, 0.7, 6.0);
+                    const auto c = dsp::BiquadCoefs::design(t, fs, static_cast<double>(badFc), 0.7, 6.0);
                     CHECK(std::isfinite(c.b0));
                     CHECK(std::isfinite(c.a2));
                 }
                 for (float badG : kBadVals)
                 {
-                    const auto c = dsp::BiquadCoefs::design(t, fs, 1000.0, 0.7, badG);
+                    const auto c = dsp::BiquadCoefs::design(t, fs, 1000.0, 0.7, static_cast<double>(badG));
                     CHECK(std::isfinite(c.b0));
                     CHECK(std::isfinite(c.a2));
                 }
