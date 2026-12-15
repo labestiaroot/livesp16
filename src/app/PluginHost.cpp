@@ -595,12 +595,16 @@ public:
             auto& m = host_.mounted_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(track_)];
             m.state = mark.snapshot; // the slot holds it: the record does not mount it again
         }
-        domain::plugins::setTrackPresetMark(host_.bus_, scene_, track_, mark, label);
+        if (domain::plugins::setTrackPresetMarkResult(host_.bus_, scene_, track_, mark, label) ==
+            domain::plugins::PresetResult::EmptyPlugin)
+            return base::Result<void>::failure("No plug-in on track");
         return {};
     }
     void rename(model::PresetMark mark, std::string_view label) override
     {
-        domain::plugins::setTrackPresetMark(host_.bus_, scene_, track_, mark, label);
+        if (domain::plugins::setTrackPresetMarkResult(host_.bus_, scene_, track_, mark, label) ==
+            domain::plugins::PresetResult::EmptyPlugin)
+            APP_LOG_WARN("plugin", "preset mark rename skipped: no plug-in on scene %d track %d", scene_, track_);
     }
 
 private:
@@ -758,7 +762,9 @@ base::Result<void> PluginHost::commitPreset(int scene, int track, std::vector<st
     m.state = afterId; // the slot holds it now: the change below does not mount it again
     m.preset = ref;
     mark.snapshot = afterId;
-    domain::plugins::setTrackPreset(bus_, scene, track, afterId, ref, label, &mark);
+    if (domain::plugins::setTrackPresetResult(bus_, scene, track, afterId, ref, label, &mark) ==
+        domain::plugins::PresetResult::EmptyPlugin)
+        return R::failure("No plug-in on track");
     return {};
 }
 

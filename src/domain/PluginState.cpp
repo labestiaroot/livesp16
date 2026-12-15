@@ -69,15 +69,17 @@ bool setTrackPlugin(edit::CommandBus& bus, int scene, int track, const std::stri
     return true;
 }
 
-bool setTrackPreset(edit::CommandBus& bus, int scene, int track, const std::string& stateId,
-                    const std::string& presetRef, std::string_view label, const model::PresetMark* mark)
+PresetResult setTrackPresetResult(edit::CommandBus& bus, int scene, int track, const std::string& stateId,
+                                  const std::string& presetRef, std::string_view label, const model::PresetMark* mark)
 {
     if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
-        return false;
+        return PresetResult::EmptyPlugin;
     const auto& now =
         bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
-    if (now.id.empty() || (now.state == stateId && now.preset == presetRef && (mark == nullptr || now.mark == *mark)))
-        return false;
+    if (now.id.empty())
+        return PresetResult::EmptyPlugin;
+    if (now.state == stateId && now.preset == presetRef && (mark == nullptr || now.mark == *mark))
+        return PresetResult::NoChange;
     model::PluginInstrument next = now;
     next.state = stateId;
     next.preset = presetRef;
@@ -87,16 +89,28 @@ bool setTrackPreset(edit::CommandBus& bus, int scene, int track, const std::stri
         [](model::Project& p, const edit::StructuralChange& w) noexcept -> model::PluginInstrument&
         { return slots::trackOf(p, w).plugin; }, slots::trackChange(edit::Structure::Track, scene, track)};
     bus.execute(edit::makeSetValue(label, slot, std::move(next), edit::Coalesce::No));
-    return true;
+    return PresetResult::Applied;
+}
+
+bool setTrackPreset(edit::CommandBus& bus, int scene, int track, const std::string& stateId,
+                    const std::string& presetRef, std::string_view label, const model::PresetMark* mark)
+{
+    return setTrackPresetResult(bus, scene, track, stateId, presetRef, label, mark) == PresetResult::Applied;
+}
+
+PresetResult setTrackPresetMarkResult(edit::CommandBus& bus, int scene, int track, const model::PresetMark& mark,
+                                      std::string_view label)
+{
+    if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
+        return PresetResult::EmptyPlugin;
+    const auto& now =
+        bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
+    return setTrackPresetResult(bus, scene, track, now.state, now.preset, label, &mark);
 }
 
 bool setTrackPresetMark(edit::CommandBus& bus, int scene, int track, const model::PresetMark& mark,
                         std::string_view label)
 {
-    if (scene < 0 || scene >= base::kScenes || track < 0 || track >= base::kTracks)
-        return false;
-    const auto& now =
-        bus.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].plugin;
-    return setTrackPreset(bus, scene, track, now.state, now.preset, label, &mark);
+    return setTrackPresetMarkResult(bus, scene, track, mark, label) == PresetResult::Applied;
 }
 } // namespace domain::plugins
