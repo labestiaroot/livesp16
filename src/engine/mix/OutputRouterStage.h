@@ -70,6 +70,7 @@ public:
     void setReferenceQuirk(bool on) noexcept // FX-052 reference profile: F209 retired on headphones (ADR-DSP-LIFECYCLE §5.3.2)
     {
         phones_.setReferenceQuirk(false);
+        phones_.setReferenceGateQuirk(on);
         router_.setReferenceQuirk(on);
     }
 

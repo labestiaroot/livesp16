@@ -73,7 +73,12 @@ public:
     void setCue(int cueIndex) noexcept;     // core::model::HeadphoneCue index 0–12
     void setMode(AssignMode) noexcept;      // corrects an invalid cue (and restores it)
     void setLevel(float index0to127) noexcept;
-    void setReferenceQuirk(bool on) noexcept { quirk_ = on; }
+    void setReferenceQuirk(bool on) noexcept
+    {
+        quirk_ = on;
+        gatePendingQuirk_ = on;
+    }
+    void setReferenceGateQuirk(bool on) noexcept { gatePendingQuirk_ = on; }
 
     // One block into l / r (64 frames, overwritten). out = the router's pairs (pre-trim; MASTER plays its OUT 1-2, the
     // master in M + 6CH); `master` is not read (kept for the stage's call).
@@ -127,6 +132,7 @@ private:
     AssignMode mode_ = AssignMode::MasterPlus6;
     int curSrc_ = 0, tgtSrc_ = 0; // selector inputs: 0…3 = OUT 1-2 (= MASTER) … 7-8, 4…11 = mono channel 1…8
     bool quirk_ = false;
+    bool gatePendingQuirk_ = false;
     int idleBlocks_ = 0;
     bool sleeping_ = false;
     routing::SelectorFade sel_;
