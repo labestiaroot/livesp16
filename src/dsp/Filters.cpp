@@ -16,7 +16,9 @@ constexpr double k2Pi = 2.0 * kPi;
 double clampFc(double fc, double fs) noexcept
 {
     const double hi = 0.49 * fs;
-    return fc < 5.0 ? 5.0 : (fc > hi ? hi : fc);
+    if (! std::isfinite(fc) || fc < 5.0)
+        return 5.0;
+    return fc > hi ? hi : fc;
 }
 } // namespace
 
@@ -24,8 +26,8 @@ double clampFc(double fc, double fs) noexcept
 
 void Hpf1::prepare(double fs) noexcept
 {
-    fs_ = fs;
-    fmax_ = static_cast<float>(static_cast<int>(fs) >> 1);
+    fs_ = (std::isfinite(fs) && fs >= 10.0) ? fs : 44100.0;
+    fmax_ = static_cast<float>(static_cast<int>(fs_) >> 1);
     zero();
     setCutoff(fc_);
 }
@@ -33,7 +35,8 @@ void Hpf1::prepare(double fs) noexcept
 void Hpf1::setCutoff(float fc) noexcept
 {
     APP_FX_NOFUSE
-    const float s = fc <= fmax_ ? fc : fmax_;
+    const float safeFc = std::isfinite(fc) ? fc : 5.0f;
+    const float s = safeFc <= fmax_ ? safeFc : fmax_;
     fc_ = 5.0f <= s ? s : 5.0f;
     double w = std::tan(static_cast<double>(fc_) * (kPi / fs_));
     w = (w * kInv2Pi) * k2Pi;
@@ -96,8 +99,10 @@ void Hpf1::process(float* l, float* r, int n) noexcept
 BiquadCoefs BiquadCoefs::design(Type t, double fs, double fc, double q, double gainDb) noexcept
 {
     APP_FX_NOFUSE
+    fs = (std::isfinite(fs) && fs >= 10.0) ? fs : 44100.0;
     fc = clampFc(fc, fs);
-    q = q < 0.01 ? 0.01 : q;
+    q = (! std::isfinite(q) || q < 0.01) ? 0.01 : q;
+    gainDb = std::isfinite(gainDb) ? (gainDb < -96.0 ? -96.0 : (gainDb > 96.0 ? 96.0 : gainDb)) : 0.0;
     const double w0 = k2Pi * fc / fs;
     const double cw = std::cos(w0), sw = std::sin(w0);
     const double alpha = sw / (2.0 * q);
@@ -239,8 +244,9 @@ void Biquad2::process(float* l, float* r, int n) noexcept
 
 void OnePole::setCutoff(double fs, double fc) noexcept
 {
+    fs = (std::isfinite(fs) && fs >= 2.0) ? fs : 44100.0;
     const double hi = 0.49 * fs;
-    fc = fc < 1.0 ? 1.0 : (fc > hi ? hi : fc);
+    fc = (! std::isfinite(fc) || fc < 1.0) ? 1.0 : (fc > hi ? hi : fc);
     const double g = std::tan(kPi * fc / fs);
     g_ = static_cast<float>(g / (1.0 + g));
 }
@@ -287,8 +293,9 @@ void OnePole::highPass(float* l, float* r, int n) noexcept
 
 void Svf::setParams(double fs, double fc, double q) noexcept
 {
+    fs = (std::isfinite(fs) && fs >= 10.0) ? fs : 44100.0;
     fc = clampFc(fc, fs);
-    q = q < 0.01 ? 0.01 : q;
+    q = (! std::isfinite(q) || q < 0.01) ? 0.01 : q;
     const double g = std::tan(kPi * fc / fs);
     const double k = 1.0 / q;
     const double a1 = 1.0 / (1.0 + g * (g + k));

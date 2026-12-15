@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -34,7 +35,7 @@ public:
     {
         totalFrames_ = std::max<std::int64_t>(0, totalFrames);
         channels_ = channels == 2 ? 2 : 1;
-        sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
+        sampleRate_ = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 44100.0;
         const std::int64_t clampedPre = std::clamp<std::int64_t>(preRollFrames, 0, totalFrames_);
         preRollFrames_ = static_cast<int>(clampedPre);
         preRollFilled_ = 0;

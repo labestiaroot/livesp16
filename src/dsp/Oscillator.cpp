@@ -48,7 +48,19 @@ float toUnit(std::uint32_t phase) noexcept
 
 void Oscillator::setFrequency(double fs, double hz) noexcept
 {
+    if (! std::isfinite(fs) || fs <= 0.0 || ! std::isfinite(hz))
+    {
+        inc_ = 0;
+        dt_ = 0.0f;
+        return;
+    }
     const double cycles = hz / fs; // per sample
+    if (! std::isfinite(cycles) || std::fabs(cycles) > 1.0e6)
+    {
+        inc_ = 0;
+        dt_ = 0.0f;
+        return;
+    }
     const double inc = cycles * 4294967296.0;
     const auto s = static_cast<std::int64_t>(std::llround(inc));
     inc_ = static_cast<std::uint32_t>(s); // two's complement: negative frequencies run backwards
@@ -57,6 +69,11 @@ void Oscillator::setFrequency(double fs, double hz) noexcept
 
 void Oscillator::setPhase(double phase01) noexcept
 {
+    if (! std::isfinite(phase01))
+    {
+        phase_ = 0;
+        return;
+    }
     double p = phase01 - std::floor(phase01);
     phase_ = static_cast<std::uint32_t>(static_cast<std::uint64_t>(p * 4294967296.0) & 0xffffffffu);
 }
@@ -119,6 +136,8 @@ float Oscillator::value() const noexcept
 
 void Oscillator::render(float* out, int n) noexcept
 {
+    if (out == nullptr || n <= 0)
+        return;
     for (int i = 0; i < n; ++i)
     {
         out[i] = shapeAt(phase_);
