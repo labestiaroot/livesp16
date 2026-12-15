@@ -105,7 +105,8 @@ public:
 
     void prepare() noexcept; // settled: no fade-in
     void reset() noexcept;   // the send fades in from silence; a running measurement fails
-    void setInvertReturn(bool invert) noexcept { invertReturn_ = invert; } // the return arrives phase-inverted
+    void setInvertReturn(bool invert) noexcept { invertReturn_ = invert; } // RED-01: Prophet-6 return arrives inverted 180 deg
+    bool invertReturn() const noexcept { return invertReturn_; }
     // l / r: the driven signal in, the return out (silence when there is no return this block).
     void process(float* l, float* r) noexcept;
     void setReturn(const float* l, const float* r) noexcept // this block's return (null = none); re-arms the tick
@@ -154,6 +155,7 @@ public:
     // phase-inverted (the unit's board).
     void prepare(double sampleRate, bool invertReturn = false) noexcept;
     void setInvertReturn(bool invert) noexcept { loop_.setInvertReturn(invert); }
+    bool invertReturn() const noexcept { return loop_.invertReturn(); }
     // The loop's round-trip lag in frames (AudioTopology::analogLoopLatencyFrames): > 0 enables the primed crossfade.
     void setLoopLatencyFrames(int frames) noexcept;
     // Lock-free reads (any thread).
@@ -177,6 +179,7 @@ public:
     std::uint32_t keepAliveMask() const noexcept;
     std::uint16_t keepAliveMask(int rack) const noexcept;
     std::uint16_t keepAliveRacksMask() const noexcept;
+    bool keepAliveMaster() const noexcept;
     void wrapHooks(mix::Hooks& h) noexcept { wrapHooks(h, 0); }
     void wrapHooks(mix::Hooks& h, int rack) noexcept;
     void processAt(Route route, int track, float* l, float* r) noexcept { processAt(route, 0, track, l, r); }
@@ -209,8 +212,9 @@ public:
     bool priming() const noexcept { return xf_ == Xfade::Prime; }
     bool needsHook() const noexcept
     {
-        return cur_.active || phase_ != Dip::None || dipBlock_ || xf_ != Xfade::None || xfBlock_;
+        return cur_.active || phase_ != Dip::None || dipBlock_ || xf_ != Xfade::None || xfBlock_ || pingPending_;
     }
+    bool pingPending() const noexcept { return pingPending_; }
     float wetGain() const noexcept { return static_cast<float>(mix_) * (1.0f / kCrossfadeSamples); }
     int loopLatencyFrames() const noexcept { return loopLatencyFrames_; }
     ExternalLoop& loop() noexcept { return loop_; }
@@ -295,6 +299,9 @@ private:
     float overPeak_ = 0.0f;
     int overHold_ = 0, overHoldSamples_ = 22050;
     std::atomic<float> overLevel_ {0.0f};
+    static constexpr int kMaxPingPendingBlocks = 64; // ~93 ms bounded wait for dip/xfade settle
+    bool pingPending_ = false;
+    int pingPendingBlocks_ = 0;
     bool sent_ = false, visited_ = false, driveRan_ = false, overRan_ = false;
 };
 } // namespace engine::afs
