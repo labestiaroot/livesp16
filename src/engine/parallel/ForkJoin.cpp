@@ -1,6 +1,9 @@
 #include "engine/parallel/ForkJoin.h"
 
+#include "base/os/Fpu.h"
 #include "base/os/WaitWord.h"
+
+#include <cassert>
 
 namespace engine::parallel
 {
@@ -15,6 +18,11 @@ bool reached(std::uint32_t done, std::uint32_t ticket) noexcept
 
 void ForkJoin::workerLoop() noexcept
 {
+    base::os::enableFlushToZero();
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+    assert((! base::os::kHasHardwareFlushToZero || base::os::isFlushToZeroEnabled()) &&
+           "ForkJoin worker missing FPSCR.FZ|DN / MXCSR.FTZ|DAZ");
+#endif
     std::uint32_t seen = go_.load(std::memory_order_acquire);
     done_.store(seen, std::memory_order_release);
     worker_.store(true, std::memory_order_release);

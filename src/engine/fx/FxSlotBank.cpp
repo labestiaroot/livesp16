@@ -1271,6 +1271,27 @@ bool FxSlotBank::rackTracksSleeping(int rack) const noexcept
     return true;
 }
 
+bool FxSlotBank::anyAwake() const noexcept
+{
+    for (int w = 0; w < kSparseMaskWords; ++w)
+    {
+        std::uint64_t m = sparseActiveSlotsMask_[static_cast<std::size_t>(w)];
+        while (m != 0u)
+        {
+            const int bit = std::countr_zero(m);
+            m &= m - 1u;
+            const int p = (w << 6) + bit;
+            if (p < kSparseFxSlots)
+            {
+                const auto& proc = physicalSlot(p);
+                if (! proc.idle() && ! proc.tailSleeping())
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
 float FxSlotBank::rackGrDb(int rack) const noexcept
 {
     if (rack < 0 || rack >= base::kRacks || rackIdle(rack))

@@ -172,6 +172,7 @@ public:
             any |= w;
         return any != 0;
     }
+    bool anyAwake() const noexcept;
     const std::array<std::uint64_t, 3>& activeSlotsMask() const noexcept { return activeSlotsMask_; }
 
     void processTrackChain(int track, float* l, float* r) noexcept { processTrackChain(focusedRack_, track, l, r); }

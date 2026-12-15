@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 #if ! defined(APP_SIMD_SCALAR) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
  #include <arm_neon.h>
@@ -544,5 +545,54 @@ constexpr const char* backendName() noexcept
 #else
     return "scalar";
 #endif
+}
+
+// Vectorized peakAbs (4-wide body + scalar tail; exact finite semantics).
+inline float peakAbs(const float* x, int n) noexcept
+{
+    auto p4 = F32x4::zero();
+    const int body = n - n % 4;
+    for (int i = 0; i < body; i += 4)
+        p4 = max(p4, abs(F32x4::load(x + i)));
+    float p = horizontalMax(p4);
+    for (int i = body; i < n; ++i)
+    {
+        const float a = x[i] < 0.0f ? -x[i] : x[i];
+        p = a > p ? a : p;
+    }
+    return p;
+}
+
+[[nodiscard]] inline bool isSilentBelow(float peak, float threshold) noexcept
+{
+    return std::isfinite(peak) && peak < threshold;
+}
+
+// Branchless SIMD silence check: NaN / +Inf / -Inf fail `abs(v) < threshold` in IEEE-754 (ADR-DSP-LIFECYCLE §3.2).
+[[nodiscard]] inline bool isBlockSilentBelow(const float* samples, int n, float threshold) noexcept
+{
+    if (samples == nullptr || n <= 0)
+        return true;
+    if (! std::isfinite(threshold) || threshold <= 0.0f) [[unlikely]]
+        return false;
+    const auto tv = F32x4::splat(threshold);
+    auto ok = lessThan(F32x4::zero(), tv); // all-ones since threshold > 0
+    const int body = n - n % 4;
+    for (int i = 0; i < body; i += 4)
+        ok = ok & lessThan(abs(F32x4::load(samples + i)), tv);
+    if (! all(ok))
+        return false;
+    for (int i = body; i < n; ++i)
+    {
+        const float v = samples[i];
+        if (! std::isfinite(v) || (v < 0.0f ? -v : v) >= threshold)
+            return false;
+    }
+    return true;
+}
+
+[[nodiscard]] inline bool isPairSilentBelow(const float* l, const float* r, int n, float threshold) noexcept
+{
+    return isBlockSilentBelow(l, n, threshold) && isBlockSilentBelow(r, n, threshold);
 }
 } // namespace base::simd

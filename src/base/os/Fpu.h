@@ -9,6 +9,14 @@ namespace base::os
 {
 void setDenormalsFlushToZero(bool on) noexcept;
 bool denormalsFlushToZero() noexcept;
+inline void enableFlushToZero() noexcept { setDenormalsFlushToZero(true); }
+inline bool isFlushToZeroEnabled() noexcept { return denormalsFlushToZero(); }
+inline constexpr bool kHasHardwareFlushToZero =
+#if defined(__arm__) || defined(__aarch64__) || defined(__x86_64__)
+    true;
+#else
+    false;
+#endif
 
 class ScopedDenormalsOff
 {

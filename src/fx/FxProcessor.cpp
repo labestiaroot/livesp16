@@ -1,9 +1,13 @@
 // FxProcessor — see FxProcessor.h. Comments name the functions of the MIT model tools/fx/fx_processors.py mirrored.
 #include "fx/FxProcessor.h"
 
+#include "dsp/BlockOps.h"
 #include "dsp/Vec.h"
+#include "fx/effects/Plugin.h"
 
 #include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <limits>
 
 namespace fx
@@ -266,12 +270,19 @@ void FxProcessor::silenceAndClear() noexcept
     idle_ = false;
 }
 
+bool FxProcessor::isClapSlot(int t) const noexcept
+{
+    return valid(t) && types_[static_cast<std::size_t>(t)] != nullptr &&
+           isPluginEffect(*types_[static_cast<std::size_t>(t)]);
+}
+
 void FxProcessor::clearBehindMute() noexcept
 {
     for (std::size_t t = 0; t < shells_.size(); ++t)
     {
         auto& s = shells_[t];
-        if (static_cast<int>(t) == cur_ && s.running())
+        const int ti = static_cast<int>(t);
+        if (ti == cur_ && s.running() && hasInstance(ti) && ! isClapSlot(ti))
             s.clearNow();
         else
             s.clearOnNextActivation();
@@ -307,10 +318,14 @@ void FxProcessor::killStep() noexcept
 {
     if (killPhase_ == 1 && kill_.state() == dsp::MuteSmoother::Closed)
     {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+        assert(kill_.state() == dsp::MuteSmoother::Closed && "clear behind mute before ramp settled");
+#endif
         for (std::size_t t = 0; t < shells_.size(); ++t)
         {
             auto& s = shells_[t];
-            if (static_cast<int>(t) == cur_ && s.running())
+            const int ti = static_cast<int>(t);
+            if (ti == cur_ && s.running() && hasInstance(ti) && ! isClapSlot(ti))
                 s.clearNow();
             else
                 s.clearOnNextActivation();
@@ -385,16 +400,15 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
     bool haveInputPeak = false;
     if (tailSleeping_)
     {
-        if (needPeaks)
-        {
-            inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
-            haveInputPeak = true;
-        }
-        if (canMonitorTail(ctx) && inPk < kSilentTailThreshold)
+        // Always scan L/R via finite-safe SIMD silence check while tailSleeping_ (ADR-DSP-LIFECYCLE §4.3):
+        // fixes blind spot when !metered && !tailCandidate and prevents std::max(0, NaN) masking.
+        const bool inputSilent = dsp::isPairSilentBelow(l, r, base::kBlockFrames, kSilentTailThreshold);
+        if (tailCandidate && inputSilent)
         {
             if (metered)
             {
-                inPeak_.store(inPk, std::memory_order_relaxed);
+                inPk = std::max(dsp::vec::peakAbs(l, base::kBlockFrames), dsp::vec::peakAbs(r, base::kBlockFrames));
+                inPeak_.store(std::isfinite(inPk) ? inPk : 0.0f, std::memory_order_relaxed);
                 outPeak_.store(0.0f, std::memory_order_relaxed);
             }
             if (silentBlocks_ < std::numeric_limits<int>::max())
@@ -502,12 +516,28 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
                             : 0.0f;
     if (metered)
         outPeak_.store(outPk, std::memory_order_relaxed);
-    if (monitorTail && inPk < kSilentTailThreshold && outPk < kSilentTailThreshold)
+    if (monitorTail && dsp::isPairSilentBelow(l, r, base::kBlockFrames, kSilentTailThreshold) &&
+        dsp::isSilentBelow(inPk, kSilentTailThreshold) && dsp::isSilentBelow(outPk, kSilentTailThreshold))
     {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+        assert(! tailSleeping_ && "prohibited SLEEPING -> DRAINING edge without wake");
+#endif
         if (silentBlocks_ < std::numeric_limits<int>::max())
             ++silentBlocks_;
         if (silentBlocks_ >= tailHoldoutBlocks())
+        {
             tailSleeping_ = true;
+            if (metered)
+                outPeak_.store(0.0f, std::memory_order_relaxed);
+            if (valid(cur_))
+            {
+                auto& s = shells_[static_cast<std::size_t>(cur_)];
+                if (hasInstance(cur_) && ! isClapSlot(cur_))
+                    s.clearNow();
+                else
+                    s.clearOnNextActivation();
+            }
+        }
     }
     else
         wakeTail();
