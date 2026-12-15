@@ -1,0 +1,403 @@
+// PR-C3 runtime, adapter and host-lifecycle hardening: executable behavioural checks for
+// InstanceProcess OOB clamp, CLAP_PROCESS_ERROR + flushInstead guards, the transient busyTries
+// backoff of PluginTracks / PluginFxSlots (unbricked slot), and PluginInstrument bypass fade parity.
+// Runtime behaviour only: no source-text inspection, no static-string checks.
+#include "PluginTestUtil.h"
+#include "engine/Engine.h"
+#include "engine/bridge/EngineBridge.h"
+#include "plugin/adapters/PluginInstrument.h"
+#include "plugin/host/PluginFxSlots.h"
+#include "plugin/host/PluginTracks.h"
+
+#include "base/rt/RealtimeContract.h"
+
+#include <catch_amalgamated.hpp>
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+using plugin::adapters::PluginInstrument;
+using plugin::clap::DsoRegistry;
+using plugin::clap::Instance;
+using plugin::clap::Role;
+using NK = engine::notes::NoteKind;
+
+namespace
+{
+constexpr int kTrack = 5;
+
+std::unique_ptr<Instance> makeInst(DsoRegistry& reg, const std::string& path, const char* id, Role role)
+{
+    auto r = Instance::create(reg, path, id, role);
+    REQUIRE(r);
+    return std::move(r.value());
+}
+
+struct TrackRig
+{
+    plugintest::AudioThread audio;
+    std::unique_ptr<engine::Engine> e = std::make_unique<engine::Engine>();
+    std::unique_ptr<engine::bridge::EngineBridge> bridge;
+
+    TrackRig()
+    {
+        e->prepare(engine::EngineConfig {});
+        bridge = std::make_unique<engine::bridge::EngineBridge>(*e);
+        for (int s = 0; s < base::kScenes; ++s)
+            e->router().setTrackParam(s, kTrack, engine::notes::TrackField::Type,
+                                      static_cast<float>(model::TrackType::Plugin));
+    }
+    void block()
+    {
+        std::array<float*, engine::Engine::kOutputs> outs {};
+        std::vector<float> l(static_cast<std::size_t>(engine::kBlockFrames));
+        std::vector<float> r(static_cast<std::size_t>(engine::kBlockFrames));
+        outs[0] = l.data();
+        outs[1] = r.data();
+        engine::AudioIO io;
+        io.out = outs.data();
+        io.numOut = engine::Engine::kOutputs;
+        io.frames = engine::kBlockFrames;
+        audio.run([&] { e->process(io); });
+    }
+};
+} // namespace
+
+TEST_CASE("c3: InstanceProcess clamps OOB frames without reading past the buffer", "[plugin][c3]")
+{
+    [[maybe_unused]] const std::size_t rtBefore = base::rt::violationCount();
+    DsoRegistry reg;
+    plugintest::AudioThread audio;
+    auto inst = makeInst(reg, plugintest::effectFixture(), "test.stereo", Role::Effect);
+    REQUIRE(inst->activate(44100.0));
+
+    // Buffers strictly sized to maxFrames_ (64): a larger ctx.frames must clamp, never overrun (ASan-clean).
+    std::array<float, engine::kBlockFrames> inL {}, inR {}, outL {}, outR {};
+    inL.fill(0.5f);
+    inR.fill(0.5f);
+    engine::BlockContext ctx {};
+    ctx.frames = engine::kBlockFrames + 32;
+
+    bool wrote = false;
+    audio.run([&] { wrote = inst->process(ctx, inL.data(), inR.data(), outL.data(), outR.data()); });
+    CHECK(wrote); // clamped to 64 frames, effect ran
+    {
+        float peak = 0.0f;
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+        {
+            const float l = outL[static_cast<std::size_t>(i)];
+            const float rr = outR[static_cast<std::size_t>(i)];
+            CHECK(std::isfinite(l));
+            CHECK(std::isfinite(rr));
+            peak = std::max(peak, std::max(std::fabs(l), std::fabs(rr)));
+        }
+        // Stereo gain 25/100 on 0.5 input -> 0.125 output.
+        CHECK(peak > 0.05f);
+        CHECK(peak < 0.25f);
+    }
+
+    // Huge frame count clamps the same way (no UB, finite output).
+    outL.fill(0.0f);
+    outR.fill(0.0f);
+    ctx.frames = 1000000;
+    audio.run([&] { wrote = inst->process(ctx, inL.data(), inR.data(), outL.data(), outR.data()); });
+    CHECK(wrote);
+    for (int i = 0; i < engine::kBlockFrames; ++i)
+    {
+        CHECK(std::isfinite(outL[static_cast<std::size_t>(i)]));
+        CHECK(std::isfinite(outR[static_cast<std::size_t>(i)]));
+    }
+
+    // Non-positive frames: silent no-op, buffers untouched.
+    outL.fill(0.0f);
+    outR.fill(0.0f);
+    ctx.frames = 0;
+    audio.run([&] { wrote = inst->process(ctx, inL.data(), inR.data(), outL.data(), outR.data()); });
+    CHECK_FALSE(wrote);
+    ctx.frames = -8;
+    audio.run([&] { wrote = inst->process(ctx, inL.data(), inR.data(), outL.data(), outR.data()); });
+    CHECK_FALSE(wrote);
+    CHECK(inst->hostThreadViolations() == 0u);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == rtBefore);
+#endif
+}
+
+TEST_CASE("c3: CLAP_PROCESS_ERROR requests restart and stops cleanly; flushInstead is a safe no-op",
+          "[plugin][c3]")
+{
+    [[maybe_unused]] const std::size_t rtBefore = base::rt::violationCount();
+    SECTION("error: silent input with queued edits returns ERROR -> restart + stop")
+    {
+        DsoRegistry reg;
+        plugintest::AudioThread audio;
+        auto inst = makeInst(reg, plugintest::effectFixture(), "test.stereo", Role::Effect);
+        REQUIRE(inst->activate(44100.0));
+        CHECK(inst->processErrors() == 0u);
+        CHECK_FALSE(inst->restartPending());
+
+        // Silent input alone sleeps (no plugin call). Queued edits wake it with a constant (silent)
+        // input, which the stereo fixture reports as CLAP_PROCESS_ERROR.
+        REQUIRE(inst->setValue(42, 50.0));
+        std::array<float, engine::kBlockFrames> inL {}, inR {}, outL {}, outR {};
+        engine::BlockContext ctx {};
+        bool wrote = true;
+        audio.run([&] { wrote = inst->process(ctx, inL.data(), inR.data(), outL.data(), outR.data()); });
+        CHECK_FALSE(wrote); // ERROR skips the copy
+        CHECK(inst->processErrors() == 1u);
+        CHECK(inst->restartPending());
+        CHECK_FALSE(inst->processingNow());
+
+        // The restart is honoured by idle(): deactivate / re-activate, still usable afterwards.
+        inst->idle(0);
+        CHECK_FALSE(inst->restartPending());
+        CHECK(inst->restarts() == 1u);
+        CHECK(inst->active());
+        CHECK(inst->hostThreadViolations() == 0u);
+
+        // Audible again after the restart.
+        inL.fill(0.5f);
+        inR.fill(0.5f);
+        audio.run([&] { wrote = inst->process(ctx, inL.data(), inR.data(), outL.data(), outR.data()); });
+        CHECK(wrote);
+        CHECK(inst->processErrors() == 1u); // no new error
+    }
+    SECTION("flushInstead guard: inactive and detached instances are safe no-ops")
+    {
+        DsoRegistry reg;
+        plugintest::AudioThread audio;
+        engine::BlockContext ctx {};
+        std::array<float, engine::kBlockFrames> outL {}, outR {};
+
+        // Never activated: process is a silent no-op (no plugin call, no violations).
+        {
+            auto inst = makeInst(reg, plugintest::behaviourFixture(), "test.synth.clap", Role::Instrument);
+            CHECK_FALSE(inst->active());
+            auto& fx = plugintest::introspect(*inst);
+            const int processesBefore = fx.processes.load();
+            bool wrote = true;
+            audio.run([&] { wrote = inst->process(ctx, nullptr, nullptr, outL.data(), outR.data()); });
+            CHECK_FALSE(wrote);
+            CHECK(fx.processes.load() == processesBefore);
+            CHECK(inst->hostThreadViolations() == 0u);
+            CHECK(inst->processErrors() == 0u);
+            CHECK_FALSE(inst->restartPending());
+        }
+        // Activated then detached: process drops events safely, takes no edits path that could touch audio.
+        {
+            auto inst = makeInst(reg, plugintest::behaviourFixture(), "test.synth.clap", Role::Instrument);
+            REQUIRE(inst->activate(44100.0));
+            REQUIRE(inst->detach()); // Idle -> Detached at once
+            auto& fx = plugintest::introspect(*inst);
+            const int processesBefore = fx.processes.load();
+            REQUIRE(inst->setValue(1, 1.5)); // queued while detached
+            bool wrote = true;
+            audio.run([&] { wrote = inst->process(ctx, nullptr, nullptr, outL.data(), outR.data()); });
+            CHECK_FALSE(wrote);
+            CHECK(fx.processes.load() == processesBefore);
+            CHECK(inst->hostThreadViolations() == 0u);
+            inst->attach();
+        }
+    }
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == rtBefore);
+#endif
+}
+
+TEST_CASE("c3: PluginTracks transient busy backoff never bricks and recovers to live", "[plugin][c3]")
+{
+    DsoRegistry reg;
+    TrackRig rig;
+    plugin::host::PluginTracks tracks(reg, *rig.bridge, 44100.0);
+    const std::string synth = plugintest::behaviourFixture();
+
+    // Fill the bridge install queue so bringUp() sees transient backpressure.
+    int filled = 0;
+    for (int i = 0; i < 6000; ++i)
+    {
+        if (! rig.bridge->installRaw(engine::bridge::InstallKind::Instrument, 15, 15, nullptr, nullptr))
+            break;
+        ++filled;
+    }
+    CHECK(filled > 3000);
+
+    REQUIRE(tracks.mount(0, kTrack, synth, "test.synth.clap"));
+    CHECK_FALSE(tracks.live(0, kTrack));
+    CHECK_FALSE(tracks.failed(0, kTrack));
+    CHECK(tracks.transientBusy(0, kTrack));
+    CHECK(tracks.busyRetries() >= 1u);
+    CHECK(tracks.lastError() == "The engine is busy");
+
+    // More than 300 consecutive engine-busy ticks: never permanently latched as failed.
+    std::uint32_t now = 0;
+    for (int k = 0; k < 350; ++k)
+    {
+        tracks.setScenes(0, -1);
+        tracks.idle(now += 16u);
+    }
+    CHECK_FALSE(tracks.failed(0, kTrack));
+    CHECK(tracks.transientBusy(0, kTrack));
+    CHECK(tracks.busyRetries() > 1u);
+    CHECK_FALSE(tracks.live(0, kTrack));
+
+    // Drain the queue (engine takes at most 512 messages per block), then allow the
+    // bounded backoff (at most 60 frames) to expire: the slot comes up live.
+    for (int k = 0; k < 12; ++k)
+        rig.block();
+    for (int k = 0; k < 150 && ! tracks.live(0, kTrack); ++k)
+    {
+        tracks.idle(now += 16u);
+        tracks.setScenes(0, -1);
+        if ((k % 8) == 0)
+            rig.block();
+    }
+    CHECK(tracks.live(0, kTrack));
+    CHECK_FALSE(tracks.failed(0, kTrack));
+    CHECK_FALSE(tracks.transientBusy(0, kTrack));
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    rig.bridge->collect();
+}
+
+TEST_CASE("c3: PluginFxSlots transient busy backoff never bricks and recovers to live", "[plugin][c3]")
+{
+    DsoRegistry reg;
+    TrackRig rig;
+    plugin::host::PluginFxSlots slots(reg, *rig.bridge, 44100.0);
+
+    int filled = 0;
+    for (int i = 0; i < 6000; ++i)
+    {
+        if (! rig.bridge->installRaw(engine::bridge::InstallKind::FxPlugin, 15, 0, nullptr, nullptr))
+            break;
+        ++filled;
+    }
+    CHECK(filled > 3000);
+
+    REQUIRE(slots.mount(0, 0, plugintest::effectFixture(), "test.stereo"));
+    CHECK_FALSE(slots.live(0, 0));
+    CHECK_FALSE(slots.failed(0, 0));
+    CHECK(slots.transientBusy(0, 0));
+    CHECK(slots.busyRetries() >= 1u);
+
+    std::uint32_t now = 0;
+    for (int k = 0; k < 350; ++k)
+    {
+        slots.setScenes(0, -1);
+        slots.idle(now += 16u);
+    }
+    CHECK_FALSE(slots.failed(0, 0));
+    CHECK(slots.transientBusy(0, 0));
+    CHECK(slots.busyRetries() > 1u);
+    CHECK_FALSE(slots.live(0, 0));
+
+    for (int k = 0; k < 12; ++k)
+        rig.block();
+    for (int k = 0; k < 150 && ! slots.live(0, 0); ++k)
+    {
+        slots.idle(now += 16u);
+        slots.setScenes(0, -1);
+        if ((k % 8) == 0)
+            rig.block();
+    }
+    CHECK(slots.live(0, 0));
+    CHECK_FALSE(slots.failed(0, 0));
+    CHECK_FALSE(slots.transientBusy(0, 0));
+    for (int k = 0; k < 4; ++k)
+        rig.block();
+    rig.bridge->collect();
+}
+
+TEST_CASE("c3: PluginInstrument bypass AllOff fade-out and fade-in parity", "[plugin][c3]")
+{
+    [[maybe_unused]] const std::size_t rtBefore = base::rt::violationCount();
+    DsoRegistry reg;
+    plugintest::AudioThread audio;
+    auto made = Instance::create(reg, plugintest::behaviourFixture(), "test.synth.clap", Role::Instrument);
+    REQUIRE(made);
+    REQUIRE(made.value()->activate(44100.0));
+    auto* node = new PluginInstrument(std::move(made.value()));
+    auto& fx = plugintest::introspect(node->instance());
+    fx.reset();
+    fx.releaseFrames = 128;
+
+    engine::BlockContext ctx {};
+    ctx.sampleRate = 44100.0;
+    ctx.frames = engine::kBlockFrames;
+    plugintest::Block onOut;
+    const auto on = plugintest::note(NK::On, 0, 60, 127, 1);
+    bool wrote = false;
+
+    // Sounding first: full-scale note.
+    audio.run([&] {
+        node->push(on);
+        wrote = node->render(ctx, onOut.l.data(), onOut.r.data());
+    });
+    REQUIRE(wrote);
+    CHECK(onOut.peak() > 0.1f);
+    CHECK(fx.noteOns.load() == 1);
+    fx.reset();
+    fx.releaseFrames = 128;
+
+    // Block 1 under bypass: AllOff (not Choke) plus 1-block 1 -> 0 fade, still runs the fade block.
+    node->setBypass(true);
+    plugintest::Block fade;
+    audio.run([&] { fade.wrote = node->render(ctx, fade.l.data(), fade.r.data()); });
+    CHECK(fade.wrote);
+    CHECK(fx.chokes.load() == 0); // AllOff, never a hard Choke
+    CHECK(fx.noteOffs.load() == 1); // the wildcard release
+    CHECK(fx.noteOns.load() == 0); // no new note-ons in the fade block
+    {
+        const float first = fade.l[0];
+        const float mid = fade.l[32];
+        const float last = fade.l[63];
+        CHECK(std::isfinite(first));
+        CHECK(std::isfinite(last));
+        CHECK(first > mid);
+        CHECK(mid > last);
+        CHECK(last < 0.05f); // ramped to (near) silence
+        CHECK(fade.peak() > 0.1f); // the tail was audible through the fade
+        CHECK(fade.peak() < 0.6f);
+    }
+
+    // Block 2 under bypass: fully silent (bypassGain 0, unheard flush only).
+    plugintest::Block silent;
+    audio.run([&] { silent.wrote = node->render(ctx, silent.l.data(), silent.r.data()); });
+    CHECK_FALSE(silent.wrote);
+    CHECK(silent.peak() == 0.0f);
+    CHECK(fx.chokes.load() == 0);
+
+    // Un-bypass: the next sounding block fades 0 -> 1 cleanly back in.
+    node->setBypass(false);
+    plugintest::Block back;
+    const auto on2 = plugintest::note(NK::On, 0, 62, 127, 2);
+    audio.run([&] {
+        node->push(on2);
+        back.wrote = node->render(ctx, back.l.data(), back.r.data());
+    });
+    CHECK(back.wrote);
+    {
+        const float first = back.l[0];
+        const float mid = back.l[32];
+        const float last = back.l[63];
+        CHECK(first < mid);
+        CHECK(mid < last);
+        CHECK(first < 0.1f); // faded in from silence
+        CHECK(last > 0.3f);
+    }
+    // Steady afterwards: full level, no ramp.
+    plugintest::Block steady;
+    audio.run([&] { steady.wrote = node->render(ctx, steady.l.data(), steady.r.data()); });
+    CHECK(steady.wrote);
+    CHECK(steady.l[0] > 0.4f);
+    CHECK(steady.peak() > 0.4f);
+    CHECK(node->instance().hostThreadViolations() == 0u);
+    node->release();
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == rtBefore);
+#endif
+}
