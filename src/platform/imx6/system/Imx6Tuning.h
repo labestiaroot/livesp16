@@ -38,6 +38,7 @@ public:
     int pinInputDriverThreads(std::uint64_t cores) noexcept;
     // 1 Hz RT anti-spin watchdog pass: demotes FIFO/RR threads >= 80% CPU with 0 voluntary switches to SCHED_OTHER.
     void checkRtWatchdog() noexcept;
+    const std::vector<int>& refusedIrqs() const noexcept { return refusedIrqs_; }
 
 private:
     struct SavedIrq
@@ -61,6 +62,7 @@ private:
     std::string proc_;
     std::string sys_;
     std::vector<SavedIrq> movedIrqs_;
+    std::vector<int> refusedIrqs_;
     std::string savedGovernor_;
     std::vector<std::string> savedGovernorPaths_;
     std::string savedRtRuntimeUs_;

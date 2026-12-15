@@ -31,10 +31,14 @@ public:
         : panel_(panel), display_(display), drainAudio_(std::move(drainAudio))
     {
     }
-    void setAudioDrain(std::function<void()> drainAudio) { drainAudio_ = std::move(drainAudio); }
+    void setAudioDrain(std::function<void()> drainAudio) override { drainAudio_ = std::move(drainAudio); }
     void muteOutputs(bool on) noexcept override;
     void setScreenDimmed(bool on) override;
-    base::Result<void> enterStandbyStandalone(const std::string& stickRoot = {},
+    base::Result<void> enterStandbyStandalone() override
+    {
+        return enterStandbyStandalone(std::string {}, kTrapCResendCycles);
+    }
+    base::Result<void> enterStandbyStandalone(const std::string& stickRoot,
                                               int resendCycles = kTrapCResendCycles) noexcept;
 
 private:

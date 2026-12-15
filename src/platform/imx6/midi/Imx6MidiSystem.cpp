@@ -92,7 +92,7 @@ public:
     {
         const int code = io::dinRealtimeCode(byte);
         if (code >= 0 && queue_ >= 0 && queueOn_.load(std::memory_order_relaxed))
-            switch (io::queueDinRealtime(queue_, code))
+            switch (io::queueDinRealtimeVerified(queue_, code))
             {
             case io::QueueResult::Queued: return true;
             case io::QueueResult::RawThisTime: break;

@@ -152,6 +152,7 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
 
     if (shared::settingBool(settings_, "irq_pinning", true))
     {
+        refusedIrqs_.clear();
         int moved = 0, pinnedCore0 = 0, refused = 0;
         for (const auto& line : io::parseInterrupts(readText(proc_ + "/interrupts")))
         {
@@ -173,11 +174,26 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
                     ++moved;
             }
             else if (core > 0)
+            {
+                refusedIrqs_.push_back(line.irq);
                 ++refused;
+            }
+        }
+        std::string refusedList;
+        if (! refusedIrqs_.empty())
+        {
+            refusedList = " (irqs: ";
+            for (std::size_t i = 0; i < refusedIrqs_.size(); ++i)
+            {
+                if (i > 0)
+                    refusedList += ',';
+                refusedList += std::to_string(refusedIrqs_[i]);
+            }
+            refusedList += ')';
         }
         r.text += "interrupts: " + std::to_string(moved) + " placed beside their threads" +
                   (pinnedCore0 > 0 ? ", " + std::to_string(pinnedCore0) + " pinned to core 0" : "") +
-                  (refused > 0 ? ", " + std::to_string(refused) + " refused" : "") + "\n";
+                  (refused > 0 ? ", " + std::to_string(refused) + " refused" + refusedList : "") + "\n";
     }
     if (shared::settingBool(settings_, "lock_memory", true))
     {
