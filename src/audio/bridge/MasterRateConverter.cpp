@@ -15,10 +15,14 @@ MasterRateConverter::MasterRateConverter(hal::AudioCallback& inner, Options opti
 void MasterRateConverter::prepare(const hal::AudioFormat& device)
 {
     device_ = device;
-    outCh_ = std::clamp(device.outputChannels, 0, kMaxChannels);
-    inCh_ = std::clamp(device.inputChannels, 0, kMaxChannels);
-    stepOut_ = options_.engineRate / device.rate;
-    stepIn_ = device.rate / options_.engineRate;
+    if (! std::isfinite(device_.rate) || device_.rate <= 0.0)
+        device_.rate = base::kEngineRate;
+    if (! std::isfinite(options_.engineRate) || options_.engineRate <= 0.0)
+        options_.engineRate = base::kEngineRate;
+    outCh_ = std::clamp(device_.outputChannels, 0, kMaxChannels);
+    inCh_ = std::clamp(device_.inputChannels, 0, kMaxChannels);
+    stepOut_ = options_.engineRate / device_.rate;
+    stepIn_ = device_.rate / options_.engineRate;
     tableOut_.build(options_.quality, dsp::AsrcTable::cutoffFor(stepOut_));
     tableIn_.build(options_.quality, dsp::AsrcTable::cutoffFor(stepIn_));
     asrcOut_.prepare(tableOut_, stepOut_);
@@ -63,6 +67,8 @@ void MasterRateConverter::prepare(const hal::AudioFormat& device)
 
 void MasterRateConverter::process(const hal::AudioIO& io) noexcept
 {
+    if (io.frames <= 0)
+        return;
     for (int offset = 0; offset < io.frames;)
     {
         const int n = std::min(io.frames - offset, options_.maxChunkFrames);
@@ -79,28 +85,34 @@ void MasterRateConverter::chunk(const hal::AudioIO& io, int offset, int n) noexc
     const int devOut = std::min(outCh_, static_cast<int>(io.outputs.size()));
 
     // 1. The device's inputs join the input FIFO (a full FIFO drops its oldest frames: only on a broken stream).
-    if (inCh_ > 0)
+    if (inCh_ > 0 && n > 0 && capIn_ > 0)
     {
         if (fillIn_ + n > capIn_)
         {
-            const int drop = fillIn_ + n - capIn_;
-            for (int c = 0; c < inCh_; ++c)
+            const int drop = std::min(fillIn_ + n - capIn_, fillIn_);
+            const int keep = fillIn_ - drop;
+            if (keep > 0)
             {
-                float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn;
-                std::memmove(f, f + drop, static_cast<std::size_t>(fillIn_ - drop) * sizeof(float));
+                for (int c = 0; c < inCh_; ++c)
+                {
+                    float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn;
+                    std::memmove(f, f + drop, static_cast<std::size_t>(keep) * sizeof(float));
+                }
             }
-            fillIn_ -= drop;
+            fillIn_ = keep;
             overruns_.fetch_add(1, std::memory_order_relaxed);
         }
+        const int copyN = std::min(n, capIn_ - fillIn_);
+        const int srcOff = offset + (n - copyN);
         for (int c = 0; c < inCh_; ++c)
         {
             float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn + fillIn_;
             if (c < devIn && io.inputs[static_cast<std::size_t>(c)] != nullptr)
-                std::memcpy(f, io.inputs[static_cast<std::size_t>(c)] + offset, static_cast<std::size_t>(n) * sizeof(float));
+                std::memcpy(f, io.inputs[static_cast<std::size_t>(c)] + srcOff, static_cast<std::size_t>(copyN) * sizeof(float));
             else
-                std::fill(f, f + n, 0.0f);
+                std::fill(f, f + copyN, 0.0f);
         }
-        fillIn_ += n;
+        fillIn_ += copyN;
     }
 
     // 2. How many engine frames the outputs need for these n device frames.
@@ -117,22 +129,28 @@ void MasterRateConverter::chunk(const hal::AudioIO& io, int offset, int n) noexc
             if (haveIn < needIn)
             {
                 const int pad = std::min(needIn - haveIn, capIn_ - fillIn_);
-                for (int c = 0; c < inCh_; ++c)
+                if (pad > 0)
                 {
-                    float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn + fillIn_;
-                    std::fill(f, f + pad, 0.0f);
+                    for (int c = 0; c < inCh_; ++c)
+                    {
+                        float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn + fillIn_;
+                        std::fill(f, f + pad, 0.0f);
+                    }
+                    fillIn_ += pad;
                 }
-                fillIn_ += pad;
                 underruns_.fetch_add(1, std::memory_order_relaxed);
             }
             for (int c = 0; c < inCh_; ++c)
                 inReadPtr_[static_cast<std::size_t>(c)] = fifoIn_.data() + static_cast<std::size_t>(c) * capIn + histIn_;
-            const int adv = std::min(asrcIn_.process(inReadPtr_.data(), inEnginePtr_.data(), inCh_, k, stepIn_),
-                                     fillIn_ - histIn_);
-            for (int c = 0; c < inCh_; ++c)
+            const int adv = std::clamp(asrcIn_.process(inReadPtr_.data(), inEnginePtr_.data(), inCh_, k, stepIn_), 0,
+                                       std::max(0, fillIn_ - histIn_));
+            if (adv > 0 && fillIn_ > adv)
             {
-                float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn;
-                std::memmove(f, f + adv, static_cast<std::size_t>(fillIn_ - adv) * sizeof(float));
+                for (int c = 0; c < inCh_; ++c)
+                {
+                    float* f = fifoIn_.data() + static_cast<std::size_t>(c) * capIn;
+                    std::memmove(f, f + adv, static_cast<std::size_t>(fillIn_ - adv) * sizeof(float));
+                }
             }
             fillIn_ -= adv;
         }
@@ -167,7 +185,8 @@ void MasterRateConverter::chunk(const hal::AudioIO& io, int offset, int n) noexc
     }
     fillOut_ -= adv;
     for (int c = outCh_; c < static_cast<int>(io.outputs.size()); ++c)
-        std::fill(io.outputs[static_cast<std::size_t>(c)] + offset, io.outputs[static_cast<std::size_t>(c)] + offset + n,
-                  0.0f);
+        if (io.outputs[static_cast<std::size_t>(c)] != nullptr)
+            std::fill(io.outputs[static_cast<std::size_t>(c)] + offset,
+                      io.outputs[static_cast<std::size_t>(c)] + offset + n, 0.0f);
 }
 } // namespace audio
