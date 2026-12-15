@@ -68,6 +68,8 @@ public:
     int insertSlotForRack(int rack, int track, int unit) const noexcept;
     std::uint64_t allocatedChainsMask() const noexcept { return allocatedChainsMask_; }
     int allocatedChainCount() const noexcept { return std::popcount(allocatedChainsMask_); }
+    bool chainPoolExhausted() const noexcept { return allocatedChainsMask_ == ~std::uint64_t {0}; }
+    std::uint64_t chainAllocFailed() const noexcept { return chainAllocFailed_.load(std::memory_order_relaxed); }
     void setFocusedRack(int rack) noexcept;
     int focusedRack() const noexcept { return focusedRack_; }
 
@@ -304,6 +306,7 @@ private:
     std::array<std::array<bool, base::kTracks>, base::kRacks> pendingChainRelease_{};
     bool hasPendingChainRelease_ = false;
     std::uint64_t allocatedChainsMask_ = 0;
+    std::atomic<std::uint64_t> chainAllocFailed_ {0};
     int focusedRack_ = 0;
 
     ::fx::FxMode mode_ = ::fx::FxMode::Both;

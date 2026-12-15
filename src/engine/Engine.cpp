@@ -417,8 +417,15 @@ void Engine::setFxType(int s, int slot, int type) noexcept
     };
     if (slot < fxbank::kRackSlotBase)
     {
+        const int track = slot / fxbank::kInsertUnits;
+        const int unit = slot % fxbank::kInsertUnits;
         updateMirror(s);
-        fx_.setTrackType(s, slot / fxbank::kInsertUnits, slot % fxbank::kInsertUnits, type);
+        if (fx_.setTrackType(s, track, unit, type) && type >= 0)
+        {
+            const auto& st = fxScenes_[static_cast<std::size_t>(s)].slot[static_cast<std::size_t>(slot)];
+            if (st.bypass != 0)
+                fx_.setTrackBypass(s, track, unit, true);
+        }
     }
     else if (slot < fxbank::kSendASlotBase)
     {
@@ -577,28 +584,34 @@ void Engine::setInstrument(int s, int t, sources::InstrumentSource* inst) noexce
         sources_.forget(old);
 }
 
-void Engine::setFxPlugin(int s, int slot, fxbank::FxPlugin* node) noexcept
+bool Engine::setFxPlugin(int s, int slot, fxbank::FxPlugin* node) noexcept
 {
     if (! validFxSlot(slot))
-        return;
+        return false;
     s &= kScenes - 1;
-    auto* prev = fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(slot)];
-    fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(slot)] = node;
+    auto& mirror = fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(slot)];
+    auto* prev = mirror;
     if (slot < fxbank::kRackSlotBase)
     {
         const int track = slot / fxbank::kInsertUnits;
         const int unit = slot % fxbank::kInsertUnits;
         if (node != nullptr)
-            fx_.allocateTrackChain(s, track);
+        {
+            if (fx_.allocateTrackChain(s, track) < 0)
+                return false;
+        }
         const int phys = fx_.insertSlotForRack(s, track, unit);
+        if (node != nullptr && phys < 0)
+            return false;
         if (phys >= 0)
             fx_.setPluginPhysical(phys, node);
+        mirror = node;
+        return true;
     }
-    else
-    {
-        if (node != nullptr || fx_.plugin(slot) == prev)
-            fx_.setPlugin(slot, node);
-    }
+    mirror = node;
+    if (node != nullptr || fx_.plugin(slot) == prev)
+        fx_.setPlugin(slot, node);
+    return true;
 }
 
 fxbank::FxPlugin* Engine::fxPlugin(int s, int slot) const noexcept

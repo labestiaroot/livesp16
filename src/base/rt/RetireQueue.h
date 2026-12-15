@@ -58,7 +58,7 @@ public:
         std::size_t freed = 0, kept = 0;
         for (auto& p : pending_)
         {
-            if (currentBlock >= p.retiredAtBlock + graceBlocks)
+            if (currentBlock >= p.retiredAtBlock && (currentBlock - p.retiredAtBlock) >= graceBlocks)
             {
                 if (p.destroy != nullptr)
                     p.destroy(p.object);
