@@ -592,10 +592,22 @@ TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, tr
     CHECK_FALSE(pool->slotMeta(slotFast).occupied);
     CHECK(pool->slotMeta(slotSlow).occupied);
 
-    // NoteOff matching noteId=202 releases slow gated slot into tail, and releaseRack / hardStop returns all stretch lanes.
+    // NoteOff matching noteId=202 releases slow gated slot into tail; releaseRack now performs a click-free
+    // 2 ms fade-out (like fadeOutRack): the slot stays in release tail for the first block (no hard cut),
+    // then is reclaimed cleanly once the fade completes.
     pool->noteOff(2, 3, 202, 0);
     CHECK(pool->slotMeta(slotSlow).occupied);
     pool->releaseRack(2, 0);
+    CHECK(pool->slotMeta(slotSlow).occupied);
+    CHECK(pool->slotMeta(slotSlow).inReleaseTail);
+    CHECK(pool->activeCount() == 1);
+    CHECK(stretch->leasedLanesMask() != 0u);
+    for (int b = 0; b < 4; ++b)
+    {
+        l.fill(0.0f);
+        r.fill(0.0f);
+        static_cast<void>(pool->renderTrack(2, 3, l.data(), r.data()));
+    }
     CHECK(pool->activeCount() == 0);
     CHECK(pool->activeScenesMask() == 0);
     CHECK(stretch->leasedLanesMask() == 0u);
@@ -640,16 +652,40 @@ TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks
 #endif
     CHECK(pool->activeCount() == base::kGlobalVoices);
 
-    // Explicitly release Racks 0..3 via releaseRack -> must clear those Racks and their stretch leases immediately.
-    for (int r = 0; r < 4; ++r)
+    // Explicitly release Racks 0..3 via releaseRack -> click-free 2 ms fade-out (like fadeOutRack):
+    // slots stay in release tail for the first block (no hard cut), then are reclaimed after 2..4 blocks.
+    for (int rackRel = 0; rackRel < 4; ++rackRel)
+        pool->releaseRack(rackRel, 0);
+    CHECK(pool->activeCount() == base::kGlobalVoices);
+    for (int rackRel = 0; rackRel < 4; ++rackRel)
     {
-        pool->releaseRack(r, 0);
-        CHECK(pool->voicesForRack(r) == 0);
-        CHECK(pool->activeTracksMask(r) == 0);
+        CHECK(pool->voicesForRack(rackRel) != 0);
+        CHECK(pool->activeTracksMask(rackRel) != 0);
+    }
+
+    // Drain the 2 ms (88-frame) release fade on Racks 0..3 across 4 blocks, then they must be clean.
+    std::array<float, kBlockFrames> l {}, r {};
+    for (int b = 0; b < 4; ++b)
+    {
+        stretch->beginBlock({});
+        pool->prepareBlock(120.0, *stretch, 0, false, 0.0f, false, false, false, 0);
+        for (int rack = 0; rack < 4; ++rack)
+        {
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                l.fill(0.0f);
+                r.fill(0.0f);
+                static_cast<void>(pool->renderTrack(rack, t, l.data(), r.data()));
+            }
+        }
+    }
+    for (int rackRel = 0; rackRel < 4; ++rackRel)
+    {
+        CHECK(pool->voicesForRack(rackRel) == 0);
+        CHECK(pool->activeTracksMask(rackRel) == 0);
     }
 
     // Let remaining short voices prime and finish naturally across Racks 4..7.
-    std::array<float, kBlockFrames> l {}, r {};
     for (int b = 0; b < 32; ++b)
     {
         stretch->beginBlock({});
