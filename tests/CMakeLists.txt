@@ -65,6 +65,32 @@ if(TARGET app_platform_imx6_io)
     endif()
 endif()
 
+# PR-D2 cross-cutting safety net (RED-09 standby order, SPI idle/torn, 155:0 MIDI, refused IRQs): GLOB picks up
+# tests/unit/platform/*.cpp; the imx6 power/tuning and handoff sources are compiled in directly (host-safe: the
+# tests only touch their own temp roots, never /dev, /sys or /proc).
+if(TARGET app_platform_imx6_io)
+    app_unit_tests(platform DEPS app::platform_imx6_io)
+    if(TARGET tests_platform)
+        target_sources(tests_platform PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/app/StandbyHandoff.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/imx6/system/Imx6Power.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/imx6/system/Imx6Tuning.cpp
+            ${PROJECT_SOURCE_DIR}/src/platform/shared/linux/system/LinuxStorage.cpp)
+        # PR-92: GCC UBSan -fsanitize=vptr emits a typeinfo reference for
+        # platform::imx6::Imx6Display when instrumenting display_->restore() in
+        # Imx6Power.cpp.o. Imx6Display.cpp itself cannot be linked into this
+        # host binary (it needs platform_shared_linux EglSurface/X11Window,
+        # which headless excludes), and the test TU only stubs setDimmed +
+        # restore, so no vtable/typeinfo is emitted there. Disable just vptr
+        # for this TU; ASan + the rest of UBSan stay on.
+        if(APP_SANITIZERS)
+            set_source_files_properties(${PROJECT_SOURCE_DIR}/src/platform/imx6/system/Imx6Power.cpp
+                TARGET_DIRECTORY tests_platform
+                PROPERTIES COMPILE_OPTIONS -fno-sanitize=vptr)
+        endif()
+    endif()
+endif()
+
 # The boot menu's app-info note in the program (tools/gen/gen_app_info.py): read back as the menu reads it. A file check, so
 # cross builds run it on the host too.
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

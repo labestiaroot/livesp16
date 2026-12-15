@@ -156,11 +156,14 @@ void PanelLink::run() noexcept
         if (r > 0 && (p[0].revents & (POLLIN | POLLHUP | POLLERR)))
         {
             const int n = device_.read(frame, kFrameBytes);
-            if (n != kFrameBytes)
+            if (n == 0 && (p[0].revents & (POLLHUP | POLLERR)) == 0)
+            {
+                // Clean EAGAIN/EINTR idle read: do not misclassify as a torn frame or spin.
+            }
+            else if (n != kFrameBytes)
             {
                 shortReads_.fetch_add(1, std::memory_order_relaxed);
-                if (n < 0 || (p[0].revents & POLLHUP))
-                    base::os::sleepForNs(10'000'000); // a broken link: do not spin
+                base::os::sleepForNs(10'000'000); // torn frame or broken link: bounded backoff, do not spin
             }
             else if (! rxFrameOk(frame))
                 badCrc_.fetch_add(1, std::memory_order_relaxed);

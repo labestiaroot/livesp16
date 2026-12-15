@@ -482,6 +482,12 @@ int run(hal::PlatformSettings settings)
     StripLive strip; // the strip's live contact, for TOUCH STRIP SETTING
     // The standby (the POWER key, AUTO STANDBY): saved and checked, then the boot menu switches the unit off.
     StandbyHandoff standby(base::os::environment(StandbyHandoff::kVariable).value_or(""));
+    // RED-09: wire slave-first ALSA teardown into platform power so standalone standby never cuts DMA mid-period.
+    platform.power().setAudioDrain([&audio]
+                                   {
+                                       if (audio)
+                                           audio->stop();
+                                   });
     // SCREEN SAVER / AUTO STANDBY / LCD BRIGHTNESS (declared before the GUI, which calls it).
     PowerHost power(&platform, &utility, static_cast<double>(base::os::monotonicNs()) / 1e6);
     power.setStandbyHook([&standby] { standby.request(); });
@@ -800,7 +806,12 @@ int run(hal::PlatformSettings settings)
             {
                 const bool byKey = std::exchange(standbyByKey, false);
                 const bool force = std::exchange(standbyWithoutWrites, false);
-                if (const auto r = standby.prepare(force ? StandbyHandoff::Persist {} : saveForStandby); r)
+                const auto persist = force ? StandbyHandoff::Persist {} : saveForStandby;
+                const auto r = standby.offered()
+                                   ? standby.prepare(persist)
+                                   : standby.prepareStandalone(persist, [&platform]
+                                                               { return platform.power().enterStandbyStandalone(); });
+                if (r)
                 {
                     if (force)
                     {
@@ -1015,6 +1026,7 @@ int run(hal::PlatformSettings settings)
         platform.power().inhibitIdle(false);
     if (auto* panel = platform.panel())
         panel->stop();
+    platform.power().setAudioDrain({}); // detach audio drain hook before destroying audio
     if (audio)
     {
         const auto s = audio->stats();

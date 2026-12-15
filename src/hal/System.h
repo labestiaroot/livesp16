@@ -6,6 +6,7 @@
 #include "base/threads/ThreadMap.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -61,6 +62,14 @@ public:
     virtual void setScreenDimmed(bool /*on*/) {}
     // Keeps the desktop's screensaver / idle suspend away while playing.
     virtual void inhibitIdle(bool /*on*/) {}
+    // Registers the audio-drain callback invoked before standby (RED-09 slave-first ALSA teardown on SP-16).
+    virtual void setAudioDrain(std::function<void()> /*drainAudio*/) {}
+    // Standalone Trap C shutdown when BOOTMENU_STANDBY_READY is absent (SP-16 only; refused elsewhere).
+    virtual base::Result<void> enterStandbyStandalone()
+    {
+        return base::Result<void>::failure("Update Boot menu to enable safe power-off",
+                                           "standalone standby is not available on this platform");
+    }
 };
 
 class Sensors
