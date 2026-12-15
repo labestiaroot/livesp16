@@ -1,5 +1,8 @@
 #include "engine/voice/PreviewVoice.h"
 
+#include "base/rt/RealtimeContract.h"
+
+#include <cassert>
 #include <cmath>
 
 namespace engine::voice
@@ -7,7 +10,8 @@ namespace engine::voice
 PreviewVoice::~PreviewVoice()
 {
     endHead(head_);
-    endHead(fading_);
+    for (auto& f : fading_)
+        endHead(f);
 }
 
 void PreviewVoice::prepare(double sampleRate)
@@ -16,22 +20,69 @@ void PreviewVoice::prepare(double sampleRate)
     const long n = std::lround(0.002 * engineRate_);
     fadeFrames_ = n < 1 ? 1 : static_cast<int>(n);
     endHead(head_);
-    endHead(fading_);
+    for (auto& f : fading_)
+        endHead(f);
     installed_ = nullptr;
+    ownerThread_ = nullptr;
     gain_ = target_;
+}
+
+bool PreviewVoice::active() const noexcept
+{
+    if (head_.active)
+        return true;
+    for (const auto& f : fading_)
+        if (f.active)
+            return true;
+    return false;
+}
+
+int PreviewVoice::activeFadingCount() const noexcept
+{
+    int count = 0;
+    for (const auto& f : fading_)
+        if (f.active)
+            ++count;
+    return count;
 }
 
 void PreviewVoice::install(const SampleBuffer* buffer) noexcept
 {
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+    const void* const curThread = base::rt::threadToken();
+    if (ownerThread_ == nullptr)
+        ownerThread_ = curThread;
+    else
+        assert(ownerThread_ == curThread && "PreviewVoice::install() must execute on the single RT/audio thread");
+#endif
     if (buffer == installed_)
         return;
     installed_ = buffer;
     if (head_.active)
     {
-        endHead(fading_);
-        fading_ = head_;
+        // Preserve active fade-out tails across rapid switches (ADR-DSP-LIFECYCLE §5.3.1).
+        int slot = -1;
+        for (int i = 0; i < kMaxFadingHeads; ++i)
+        {
+            if (! fading_[static_cast<std::size_t>(i)].active)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0)
+        {
+            // Pool full (>4 switches within 2 ms): steal the quietest / closest-to-finished head.
+            slot = 0;
+            for (int i = 1; i < kMaxFadingHeads; ++i)
+                if (fading_[static_cast<std::size_t>(i)].fadeLeft < fading_[static_cast<std::size_t>(slot)].fadeLeft)
+                    slot = i;
+            endHead(fading_[static_cast<std::size_t>(slot)]);
+        }
+        auto& dst = fading_[static_cast<std::size_t>(slot)];
+        dst = head_;
         head_ = Head {};
-        fadeHead(fading_, fadeFrames_);
+        fadeHead(dst, fadeFrames_);
     }
     if (buffer == nullptr || buffer->frames <= 0)
         return;
@@ -45,25 +96,37 @@ void PreviewVoice::setGain(float g) noexcept { target_ = g < 0.0f ? 0.0f : g; }
 
 void PreviewVoice::render(float* auxL, float* auxR) noexcept
 {
+    assert(auxL != nullptr && auxR != nullptr);
+    static_assert(kBlockFrames <= 64, "PreviewVoice::render scratch requires kBlockFrames <= 64");
+#if ! defined(NDEBUG) || defined(APP_RT_CHECKS)
+    const void* const curThread = base::rt::threadToken();
+    if (ownerThread_ == nullptr)
+        ownerThread_ = curThread;
+    else
+        assert(ownerThread_ == curThread && "PreviewVoice::render() must execute on the single RT/audio thread");
+#endif
     float* aux[2] = {auxL, auxR};
     float* s[2] = {scratch_[0], scratch_[1]};
     float* seam[2] = {seam_[0], seam_[1]};
     const float g0 = gain_, dg = (target_ - gain_) / static_cast<float>(kBlockFrames);
     gain_ = target_;
-    for (Head* h : {&head_, &fading_})
-    {
-        if (! h->active)
-            continue;
-        const int m = h->fadeLeft > 0 && h->fadeLeft < kBlockFrames ? h->fadeLeft : kBlockFrames;
-        renderHead(*h, s, m, seam);
+    auto renderOne = [&](Head& h) noexcept {
+        if (! h.active)
+            return;
+        const int m = h.fadeLeft > 0 && h.fadeLeft < kBlockFrames ? h.fadeLeft : kBlockFrames;
+        assert(m <= kBlockFrames);
+        renderHead(h, s, m, seam);
         if (dg != 0.0f || g0 != 1.0f) // the preview volume (block ramp) on top of the head's own fade
             for (int c = 0; c < 2; ++c)
                 for (int j = 0; j < m; ++j)
                     s[c][j] *= g0 + static_cast<float>(j + 1) * dg;
-        const bool finished = h->finished;
-        addWithGain(*h, aux, s, m);
-        if (h->active && finished)
-            endHead(*h);
-    }
+        const bool finished = h.finished;
+        addWithGain(h, aux, s, m);
+        if (h.active && finished)
+            endHead(h);
+    };
+    renderOne(head_);
+    for (auto& f : fading_)
+        renderOne(f);
 }
 } // namespace engine::voice
