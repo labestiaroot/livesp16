@@ -359,13 +359,19 @@ TEST_CASE("clap rules: BYPASS ends the notes an instrument holds; nothing reache
     CHECK(fx.delta(&P::heldKeys) == 1);
 
     n.node->setBypass(true);
-    CHECK(n.heard() == 0.0f); // the block that chokes is not heard
-    CHECK(fx.delta(&P::chokes) == 1);
+    // PR-C3: click-free 1-block AllOff fade-out (not a hard Choke). Block 1 runs the fade 1 -> 0
+    // (immediate-release fixture: silent but still runs the fade block); block 2 is fully silent.
+    const bool fadeWrote = n.block();
+    CHECK(fadeWrote); // fade block ran (its output ramped to silence)
+    CHECK(n.out.peak() == 0.0f);
+    CHECK(fx.delta(&P::chokes) == 0); // AllOff, not a hard Choke
     CHECK(fx.delta(&P::heldKeys) == 0);
+    CHECK_FALSE(n.block()); // block 2: bypassGain 0, unheard flush only
+    CHECK(n.heard() == 0.0f);
     // Released under BYPASS: the note-off does not reach the plug-in; nor does a note struck under BYPASS.
     CHECK(n.heard({plugintest::note(NK::Off, 0, 60, 0, 1), plugintest::note(NK::On, 3, 64, 127, 2)}) == 0.0f);
     CHECK(n.heard({plugintest::note(NK::Off, 0, 64, 0, 2)}) == 0.0f);
-    CHECK(fx.delta(&P::chokes) == 1); // one choke per BYPASS
+    CHECK(fx.delta(&P::chokes) == 0); // one AllOff per BYPASS, never a Choke
     CHECK(fx.delta(&P::noteOns) == 1);
     CHECK(fx.delta(&P::heldKeys) == 0);
     CHECK(n.node->bypassed());
@@ -374,9 +380,9 @@ TEST_CASE("clap rules: BYPASS ends the notes an instrument holds; nothing reache
     CHECK(n.heard() == 0.0f); // nothing is left sounding
     CHECK(n.heard({plugintest::note(NK::On, 0, 62, 127, 3)}) > 0.1f);
     CHECK(fx.delta(&P::heldKeys) == 1);
-    n.node->setBypass(true); // a note struck in this very block is choked after it
+    n.node->setBypass(true); // a note struck in this very block is released after it (dropped push + AllOff)
     CHECK(n.heard({plugintest::note(NK::On, 10, 65, 127, 4)}) == 0.0f);
-    CHECK(fx.delta(&P::chokes) == 2);
+    CHECK(fx.delta(&P::chokes) == 0);
     CHECK(fx.delta(&P::heldKeys) == 0);
     fx.checkInTurn();
 }

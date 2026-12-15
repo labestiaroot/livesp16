@@ -184,11 +184,21 @@ TEST_CASE("plugin.strip: BYPASS safety silences notes and keeps strip drain safe
     ctx.frames = engine::kBlockFrames;
     std::array<float, engine::kBlockFrames> l {}, r {};
     bool wrote = false;
+    // PR-C3: block 1 is the 1-block AllOff fade (1 -> 0, silent here but still runs the fade block).
     audio.run([&] { wrote = node->render(ctx, l.data(), r.data()); });
-    CHECK_FALSE(wrote);
+    CHECK(wrote); // fade block ran (its output ramped to silence)
+    {
+        float peak = 0.0f;
+        for (int i = 0; i < engine::kBlockFrames; ++i)
+            peak = std::max(peak, std::max(std::fabs(l[static_cast<std::size_t>(i)]),
+                                           std::fabs(r[static_cast<std::size_t>(i)])));
+        CHECK(peak == 0.0f);
+    }
     CHECK(fx.noteOns.load() == 0);
+    CHECK(fx.noteOffs.load() == 1); // AllOff, not a hard Choke
+    CHECK(fx.chokes.load() == 0);
 
-    // Strip mod while bypassed drains without crash.
+    // Strip mod while bypassed drains without crash (block 2: fully silent, bypassGain 0).
     engine::mod::StripPlugMod ev {};
     ev.clapId = kGain;
     ev.value01 = 0.5f;
@@ -197,7 +207,7 @@ TEST_CASE("plugin.strip: BYPASS safety silences notes and keeps strip drain safe
     ev.flags = engine::mod::kStripModActive;
     node->pushStripMod(ev);
     audio.run([&] { wrote = node->render(ctx, l.data(), r.data()); });
-    CHECK_FALSE(wrote);
+    CHECK_FALSE(wrote); // block 2: silent (unheard flush only)
     node->release();
 }
 

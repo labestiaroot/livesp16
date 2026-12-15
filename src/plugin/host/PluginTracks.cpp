@@ -282,7 +282,12 @@ void PluginTracks::setScenes(int current, int queued)
         {
             Slot& s = at(sc, t);
             if (wanted(sc) && s.phase == Phase::Stored && ! s.failed)
-                bringUp(sc, t);
+            {
+                if (s.busyBackoff > 0)
+                    --s.busyBackoff;
+                else
+                    bringUp(sc, t);
+            }
             else if (wanted(sc) && s.phase == Phase::Detaching && ! s.unmountWhenDown && ! s.detachAsked)
             {
                 // Still whole and installed (attached again if the engine dropped it from its fades meanwhile).
@@ -336,18 +341,23 @@ void PluginTracks::bringUp(int scene, int track)
     node->setBypass(s.bypass);
     if (! node->installInto(bridge_, scene, track))
     {
-        // The engine takes it on a later frame; one that never does (its queue stays full) gives up after a while.
+        // Transient bridge backpressure: never permanently brick the slot; apply bounded exponential backoff.
         lastError_ = "The engine is busy";
         node->release();
-        if (++s.busyTries >= kBusyTries)
+        ++s.busyTries;
+        ++busyRetries_;
+        constexpr std::uint16_t kMaxBusyBackoff = 60; // <= 1 s at 60 fps
+        const unsigned shift = std::min<unsigned>(s.busyTries > 0 ? s.busyTries - 1u : 0u, 6u);
+        s.busyBackoff = static_cast<std::uint16_t>(std::min<unsigned>(kMaxBusyBackoff, 1u << shift));
+        if (s.busyTries % kBusyTries == 0)
         {
-            s.failed = true;
-            APP_LOG_WARN(kTag, "%d/%d %s: not started: the engine took no new plug-in for %d frames", scene, track,
-                         s.pluginId.c_str(), static_cast<int>(kBusyTries));
+            APP_LOG_WARN(kTag, "%d/%d %s: bridge busy after %u retries (backing off, slot kept recoverable)", scene,
+                         track, s.pluginId.c_str(), static_cast<unsigned>(s.busyTries));
         }
         return;
     }
     s.busyTries = 0;
+    s.busyBackoff = 0;
     s.node = node;
     s.phase = Phase::Live;
 }
@@ -420,6 +430,13 @@ void PluginTracks::idle(std::uint32_t nowMs)
         for (int t = 0; t < base::kTracks; ++t)
         {
             Slot& s = at(sc, t);
+            if (s.phase == Phase::Stored && ! s.failed && s.busyTries > 0 && wanted(sc))
+            {
+                if (s.busyBackoff > 0)
+                    --s.busyBackoff;
+                else
+                    bringUp(sc, t);
+            }
             if (s.phase == Phase::Detaching)
                 stepDown(sc, t, nowMs);
             if (s.node != nullptr)

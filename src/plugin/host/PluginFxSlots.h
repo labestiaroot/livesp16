@@ -113,6 +113,14 @@ public:
     // What a save would record for the slot now, without writing it: PluginTracks::stateNow.
     base::Result<std::vector<std::byte>> stateNow(int scene, int slot);
     const std::string& lastError() const noexcept { return lastError_; }
+    std::uint64_t busyRetries() const noexcept { return busyRetries_; }
+    bool transientBusy(int scene, int slot) const noexcept
+    {
+        if (! valid(scene, slot))
+            return false;
+        const Slot& s = at(resolveScene(scene, slot), slot);
+        return s.busyTries > 0 && ! s.failed;
+    }
 
 private:
     enum class Phase : std::uint8_t
@@ -130,8 +138,9 @@ private:
         std::string stateFile, presetRef; // the project's reference (PluginRef)
         bool stateUnsaved = false;        // `state` is newer than stateFile
         bool unmountWhenDown = false;
-        bool failed = false;     // bringUp() gave up (logged): not retried until the slot is mounted again
+        bool failed = false;         // bringUp() gave up (logged): not retried until the slot is mounted again
         std::uint16_t busyTries = 0; // bringUp()s the engine's install queue refused in a row
+        std::uint16_t busyBackoff = 0; // frames to wait before retrying transient bridge backpressure
         adapters::PluginEffect* node = nullptr;
         std::unique_ptr<clap::Instance> waiting; // replace(): the instance bringUp() takes instead of creating one
         std::unique_ptr<clap::RemoteControls> controls;
@@ -160,5 +169,6 @@ private:
     bool globalSlotsShared_ = false;
     std::vector<Slot> slots_; // kScenes × kSlots
     std::string lastError_;
+    std::uint64_t busyRetries_ = 0;
 };
 } // namespace plugin::host
