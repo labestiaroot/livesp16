@@ -41,6 +41,7 @@
 #include "engine/fx/FxPlugin.h"
 #include "engine/fx/FxSlotBank.h"
 #include "engine/fx/SidechainGraph.h"
+#include "engine/fx/XyFx.h"
 #include "engine/midi_rt/MidiStage.h"
 #include "engine/mix/Mixer.h"
 #include "engine/mix/OutputRouterStage.h"
@@ -183,6 +184,7 @@ struct UiFeed
     std::uint8_t focusedRack = 0;
     bool dspHigh = false;
     float dspLoad = 0.0f;
+    std::uint32_t onDemandBytes = 0; // shared FxSlotBank OnDemand + XyFx hybrid bytes (ADR-DSP-LIFECYCLE §6.3)
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 
@@ -231,6 +233,8 @@ public:
     afs::AnalogFilterSlot& analogFilter() noexcept { return afs_; }
     fxbank::FxSlotBank& fx() noexcept { return fx_; }
     const fxbank::FxSlotBank& fx() const noexcept { return fx_; }
+    fxbank::XyFx& xyFx() noexcept { return xyFx_; }
+    const fxbank::XyFx& xyFx() const noexcept { return xyFx_; }
     fxbank::SpectrumTap& spectrumTap() noexcept { return fx_.spectrumTap(); }
     const fxbank::SpectrumTap& spectrumTap() const noexcept { return fx_.spectrumTap(); }
     fxbank::SidechainGraph& sidechainGraph() noexcept { return *sidechainGraph_; }
@@ -427,6 +431,7 @@ private:
     mod::Ribbon ribbon_;
     mod::StripPlugModBus stripModBus_ {};
     fxbank::FxSlotBank fx_;
+    fxbank::XyFx xyFx_;
     mix::Hooks hooks_ {};
     afs::AnalogFilterSlot afs_;
     std::array<afs::AfsConfig, kScenes> afsScenes_ {};

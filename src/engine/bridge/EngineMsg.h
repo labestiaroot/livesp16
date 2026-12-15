@@ -143,6 +143,7 @@ enum class ControlId : std::uint8_t
     MidiBankProgram,      // send BANK / PROGRAM of the current scene's MIDI tracks now (popup confirm, type change)
     PreviewGain,          // value = the BROWSE preview's linear gain (PREVIEW VOLUME)
     PreviewPhonesOnly,    // flag = isolate BROWSE preview to BlockBuffers::phonesAux (ADR-DSP-LIFECYCLE §5.1)
+    Xy,                   // a = fxbank::XyField, b = option index, value = field value (ADR-DSP-LIFECYCLE §6)
     // Live sampling (engine/taps/LiveSampler, SMP-020…027)
     LiveMode,             // flag = LIVE SAMPLING open (off disarms an armed track)
     LiveArm,              // a = scene, b = track

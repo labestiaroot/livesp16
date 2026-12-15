@@ -1724,8 +1724,9 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || returnActive_ || returnBActive_;
     const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive;
     const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
+    const bool xyFxAwake = h.xyFx != nullptr;
     const bool masterRampsIdle = masterRamp_.idle() && trimRamp_.idle();
-    if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && masterRampsIdle)
+    if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && ! xyFxAwake && masterRampsIdle)
     {
         b.master.clear();
         if (masterActive_)
@@ -1785,7 +1786,7 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
             masterFxIdleBlocks_ = 0;
             masterFxSleeping_ = false;
         }
-        if (! hasMasterInput && ! hasPostMasterAudio && masterFxSleeping_ && masterRampsIdle)
+        if (! hasMasterInput && ! hasPostMasterAudio && ! xyFxAwake && masterFxSleeping_ && masterRampsIdle)
         {
             b.master.clear();
             storeMeter(meters_, kMeterMaster, {});
@@ -1809,6 +1810,8 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
         dsp::add(m.l, monitorL_, kN);
         dsp::add(m.r, monitorR_, kN);
     }
+    if (h.xyFx != nullptr) // XY FX strictly BEFORE masterRamp_ & AFS (ADR-DSP-LIFECYCLE §6.1)
+        h.xyFx->process(m.l, m.r);
     applyGain(masterRamp_, busGain_, m.l, m.r, m.l, m.r);
     if (b.auxActive) // post-master additions (preview, metronome)
     {

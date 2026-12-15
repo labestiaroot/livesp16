@@ -7,6 +7,8 @@ app_module(engine
         afs/AnalogFilterSlot.cpp
         fx/FxModel.cpp
         fx/SidechainGraph.cpp
+        fx/XyFx.cpp
+        fx/XyOwn.cpp
         scene/SceneImage.cpp
         bridge/EngineBridge.cpp
         bridge/ParamApply.cpp

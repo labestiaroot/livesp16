@@ -20,6 +20,9 @@ struct BudgetGovernorConfig
     float releaseAlpha = 0.20f;            // EMA smoothing when load falls
     double extraPoolVoiceCycles = 4500.0;  // per active pool voice beyond base
     double rackBusCycles = 2500.0;         // per active RackBus
+    double xyFxCycles = 18000.0;           // active XY FX processing estimate
+    double xyFxPairExtraCycles = 14000.0;  // second FX in XY pair (FILTER/REVERB, FILTER/DELAY)
+    std::size_t onDemandByteCap = 4u * 1024u * 1024u; // 4 MiB shared OnDemand heap cap (ADR-DSP-LIFECYCLE §6.3)
 };
 
 struct BudgetSample
@@ -28,6 +31,9 @@ struct BudgetSample
     int poolVoices = 0;
     int activeRacks = 0;
     double measuredCycles = 0.0; // optional direct measurement (0 = use model estimate only)
+    bool xyFxActive = false;
+    bool xyFxPair = false;
+    std::size_t onDemandBytes = 0; // shared FxSlotBank OnDemand + XyFx hybrid ring/tank bytes
 };
 
 class DspBudgetGovernor
@@ -50,11 +56,16 @@ public:
     double lastCycles() const noexcept { return lastCycles_; }
     int softVoiceCap() const noexcept { return dspHigh_ ? base::kSoftVoiceCap : base::kGlobalVoices; }
     bool holdNewStretch() const noexcept { return dspHigh_; }
+    void setOnDemandBytes(std::size_t bytes) noexcept { onDemandBytes_ = bytes; }
+    std::size_t onDemandBytes() const noexcept { return onDemandBytes_; }
+    std::size_t onDemandByteCap() const noexcept { return cfg_.onDemandByteCap; }
+    bool onDemandOverBudget() const noexcept { return onDemandBytes_ > cfg_.onDemandByteCap; }
 
 private:
     BudgetGovernorConfig cfg_ {};
     float smoothedLoad_ = 0.0f;
     double lastCycles_ = 0.0;
+    std::size_t onDemandBytes_ = 0;
     int releaseCounter_ = 0;
     bool dspHigh_ = false;
 };

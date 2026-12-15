@@ -9,6 +9,7 @@ void DspBudgetGovernor::reset() noexcept
 {
     smoothedLoad_ = 0.0f;
     lastCycles_ = 0.0;
+    onDemandBytes_ = 0;
     releaseCounter_ = 0;
     dspHigh_ = false;
 }
@@ -56,9 +57,10 @@ void DspBudgetGovernor::observeCycles(double cycles) noexcept
 
 void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
 {
+    onDemandBytes_ = sample.onDemandBytes;
     const bool workloadsIdle = sample.stretch.reverb == 0 && sample.stretch.activeInserts == 0 &&
                                sample.stretch.masterTempoVoices == 0 && sample.poolVoices <= 0 &&
-                               sample.activeRacks <= 0;
+                               sample.activeRacks <= 0 && ! sample.xyFxActive;
     if (workloadsIdle)
     {
         if (sample.measuredCycles <= 0.0)
@@ -76,6 +78,8 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
         estimated += static_cast<double>(sample.poolVoices) * cfg_.extraPoolVoiceCycles;
     if (sample.activeRacks > 0)
         estimated += static_cast<double>(sample.activeRacks) * cfg_.rackBusCycles;
+    if (sample.xyFxActive)
+        estimated += cfg_.xyFxCycles + (sample.xyFxPair ? cfg_.xyFxPairExtraCycles : 0.0);
 
     const double effectiveCycles = std::max(estimated, sample.measuredCycles);
     observeCycles(effectiveCycles);
