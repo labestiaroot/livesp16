@@ -8,6 +8,7 @@
 // Real-time safe: no allocation, no libm, n >= 0 (a 4-wide body plus a scalar tail), any alignment.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -20,6 +21,8 @@ constexpr float kTwoPi = 6.28318530717959f;
 // Wraps a phase into [−π, π] (any finite input; two multiplies, no libm).
 inline float princarg(float p) noexcept
 {
+    if (! std::isfinite(p))
+        return 0.0f;
     const float k = p * (1.0f / kTwoPi);
     const float r = static_cast<float>(static_cast<int>(k + (k >= 0.0f ? 0.5f : -0.5f)));
     return p - r * kTwoPi;
@@ -28,6 +31,12 @@ inline float princarg(float p) noexcept
 // sin and cos of θ in [−π, π] (|error| < 4e-7): quadrant reduction + Taylor polynomials on [−π/4, π/4].
 inline void sinCos(float theta, float& s, float& c) noexcept
 {
+    if (! std::isfinite(theta))
+    {
+        s = 0.0f;
+        c = 1.0f;
+        return;
+    }
     const float qf = theta * (2.0f / kPi);
     const int q = static_cast<int>(qf + (qf >= 0.0f ? 0.5f : -0.5f));
     const float r = theta - static_cast<float>(q) * (kPi * 0.5f);

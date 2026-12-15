@@ -51,6 +51,7 @@ void AsrcTable::build(AsrcQuality quality, double cutoff)
         coeffs_.clear();
         return;
     }
+    cutoff = (! std::isfinite(cutoff) || cutoff < 0.01) ? 0.01 : (cutoff > 0.49 ? 0.49 : cutoff);
     const int phases = 1 << phaseBits_;
     coeffs_.assign(static_cast<std::size_t>((phases + 1) * taps_), 0.0f); // rt-ok: message thread (table build)
     const double i0Beta = besselI0(d.beta);
@@ -77,6 +78,8 @@ void AsrcTable::build(AsrcQuality quality, double cutoff)
 
 std::uint64_t Asrc::toFixed(double step) noexcept
 {
+    if (! std::isfinite(step))
+        step = 1.0;
     step = step < 0.0625 ? 0.0625 : (step > 16.0 ? 16.0 : step);
     return static_cast<std::uint64_t>(step * 4294967296.0 + 0.5);
 }
@@ -90,7 +93,7 @@ void Asrc::prepare(const AsrcTable& table, double step) noexcept
 void Asrc::reset(double step, double frac) noexcept
 {
     step_ = toFixed(step);
-    frac = frac < 0.0 ? 0.0 : (frac >= 1.0 ? 0.0 : frac);
+    frac = (! std::isfinite(frac) || frac < 0.0 || frac >= 1.0) ? 0.0 : frac;
     pos_ = static_cast<std::uint64_t>(frac * 4294967296.0);
 }
 
@@ -108,14 +111,14 @@ Asrc::Walk Asrc::walk(int n, std::uint64_t s1) const noexcept
 
 int Asrc::framesNeeded(int n, double stepEnd) const noexcept
 {
-    if (n <= 0)
+    if (n <= 0 || table_ == nullptr)
         return 0;
     return static_cast<int>(walk(n, toFixed(stepEnd)).last >> 32) + table_->lookahead();
 }
 
 int Asrc::advance(int n, double stepEnd) const noexcept
 {
-    if (n <= 0)
+    if (n <= 0 || table_ == nullptr)
         return 0;
     return static_cast<int>(walk(n, toFixed(stepEnd)).next >> 32);
 }
@@ -123,7 +126,7 @@ int Asrc::advance(int n, double stepEnd) const noexcept
 int Asrc::process(const float* const* in, float* const* out, int channels, int n, double stepEnd) noexcept
 {
     using base::simd::F32x4;
-    if (n <= 0)
+    if (n <= 0 || channels <= 0 || table_ == nullptr || in == nullptr || out == nullptr)
         return 0;
     channels = channels > kMaxChannels ? kMaxChannels : channels;
     const std::uint64_t s1 = toFixed(stepEnd);

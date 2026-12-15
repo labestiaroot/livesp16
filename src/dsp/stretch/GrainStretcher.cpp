@@ -25,7 +25,7 @@ void copyFloats(float* dst, const float* src, std::int64_t n) noexcept
 
 void GrainStretcher::prepare(double sampleRate, int maxBlock, int channels)
 {
-    sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
+    sampleRate_ = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 44100.0;
     maxBlock_ = std::max(1, maxBlock);
     channels_ = std::clamp(channels, 1, 2);
 
@@ -101,7 +101,9 @@ void GrainStretcher::setRatios(double timeRatio, double pitchScale) noexcept
 
 int GrainStretcher::framesNeeded(int outFrames) const noexcept
 {
-    const int need = (outFrames > 0 ? outFrames + ahead() : 0) - fifoLevel();
+    if (outFrames <= 0 || geo_.hop <= 0)
+        return 0;
+    const int need = (outFrames + ahead()) - fifoLevel();
     if (need <= 0)
         return 0;
     const std::int64_t grains = warm_ + (need + geo_.hop - 1) / geo_.hop;
@@ -116,6 +118,8 @@ int GrainStretcher::framesNeeded(int outFrames) const noexcept
 
 int GrainStretcher::process(const float* const* in, int inFrames, float* const* out, int outFrames) noexcept
 {
+    if (stage_[0].empty() || outFrames < 0)
+        return 0;
     // 1  append the input to the staging buffer
     const std::int64_t room = static_cast<std::int64_t>(stage_[0].size()) - (inWritten_ - stageBase_);
     const std::int64_t n = std::clamp<std::int64_t>(inFrames, 0, room);
@@ -138,14 +142,21 @@ int GrainStretcher::process(const float* const* in, int inFrames, float* const* 
         emitGrain();
     }
     // 4  pop (an underrun — the caller fed less than framesNeeded — plays zeros)
+    if (outFrames == 0)
+        return 0;
     const int m = std::min(outFrames, fifoLevel());
-    for (int c = 0; c < channels_; ++c)
+    if (out != nullptr)
     {
-        const std::int64_t r = fifoRead_ & fifoMask_;
-        const std::int64_t first = std::min<std::int64_t>(m, fifoMask_ + 1 - r);
-        copyFloats(out[c], fifo_[c].data() + r, first);
-        copyFloats(out[c] + first, fifo_[c].data(), m - first);
-        std::fill(out[c] + m, out[c] + outFrames, 0.0f);
+        for (int c = 0; c < channels_; ++c)
+        {
+            if (out[c] == nullptr)
+                continue;
+            const std::int64_t r = fifoRead_ & fifoMask_;
+            const std::int64_t first = std::min<std::int64_t>(m, fifoMask_ + 1 - r);
+            copyFloats(out[c], fifo_[c].data() + r, first);
+            copyFloats(out[c] + first, fifo_[c].data(), m - first);
+            std::fill(out[c] + m, out[c] + outFrames, 0.0f);
+        }
     }
     fifoRead_ += m;
     return outFrames;

@@ -2,6 +2,8 @@
 
 #include "dsp/Vec.h"
 
+#include <cmath>
+
 namespace dsp
 {
 namespace
@@ -21,18 +23,18 @@ void zero(float* l, float* r, int n) noexcept
 
 void SmoothFloat::prepare(double fs) noexcept
 {
-    fs_ = fs;
+    fs_ = (std::isfinite(fs) && fs > 0.0) ? fs : 44100.0;
     state_ = 0;
     cur_ = target_ = step_ = 0.0f;
     rem_ = 0;
-    const int n = static_cast<int>(static_cast<float>(fs) * 0.0033333332f);
+    const int n = static_cast<int>(static_cast<float>(fs_) * 0.0033333332f);
     n_ = n > 1 ? n : 1;
     inv_ = inverseOf(n_);
 }
 
 void SmoothFloat::prepareSamples(double fs, int n) noexcept
 {
-    fs_ = fs;
+    fs_ = (std::isfinite(fs) && fs > 0.0) ? fs : 44100.0;
     state_ = 0;
     cur_ = target_ = step_ = 0.0f;
     rem_ = 0;
@@ -42,7 +44,7 @@ void SmoothFloat::prepareSamples(double fs, int n) noexcept
 
 void SmoothFloat::setTime(float ms) noexcept
 {
-    if (! (ms > 0.0f))
+    if (! std::isfinite(ms) || ! (ms > 0.0f))
         return;
     const int n = static_cast<int>((ms * 0.001f) * static_cast<float>(fs_));
     if (n < 1)
@@ -70,6 +72,8 @@ void SmoothFloat::setTime(float ms) noexcept
 
 void SmoothFloat::snap(float v) noexcept
 {
+    if (! std::isfinite(v))
+        v = 0.0f;
     state_ = 0;
     cur_ = target_ = v;
     step_ = 0.0f;
@@ -78,7 +82,7 @@ void SmoothFloat::snap(float v) noexcept
 
 void SmoothFloat::setTarget(float v) noexcept
 {
-    if (nearlyEqual(v, target_))
+    if (! std::isfinite(v) || nearlyEqual(v, target_))
         return;
     target_ = v;
     state_ = 1;
@@ -132,6 +136,8 @@ float SmoothFloat::steady() const noexcept
 
 void SmoothFloat::apply(float* l, float* r, int n) noexcept
 {
+    if (n <= 0)
+        return;
     if (state_ == 0)
     {
         const float v = cur_;
@@ -147,9 +153,13 @@ void SmoothFloat::apply(float* l, float* r, int n) noexcept
         return;
     }
     alignas(16) float g[kMaxBlock];
-    block(g, n);
-    vec::mulv(l, g, n);
-    vec::mulv(r, g, n);
+    for (int off = 0; off < n; off += kMaxBlock)
+    {
+        const int chunk = n - off < kMaxBlock ? n - off : kMaxBlock;
+        block(g, chunk);
+        vec::mulv(l + off, g, chunk);
+        vec::mulv(r + off, g, chunk);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------- SignalGate
@@ -162,6 +172,8 @@ void SignalGate::prepare(double fs, int n) noexcept
 
 void SignalGate::apply(float* l, float* r, int n) noexcept
 {
+    if (n <= 0)
+        return;
     const float v = ramp_.ramping() ? ramp_.target() : ramp_.current();
     if (! nearlyEqual(v, 0.0f) && ! nearlyEqual(v, 1.0f))
     {
@@ -171,9 +183,13 @@ void SignalGate::apply(float* l, float* r, int n) noexcept
     if (ramp_.ramping())
     {
         alignas(16) float g[kMaxBlock];
-        ramp_.block(g, n);
-        vec::mulv(l, g, n);
-        vec::mulv(r, g, n);
+        for (int off = 0; off < n; off += kMaxBlock)
+        {
+            const int chunk = n - off < kMaxBlock ? n - off : kMaxBlock;
+            ramp_.block(g, chunk);
+            vec::mulv(l + off, g, chunk);
+            vec::mulv(r + off, g, chunk);
+        }
         return;
     }
     const float c = ramp_.current();

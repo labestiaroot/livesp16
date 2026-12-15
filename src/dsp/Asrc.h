@@ -18,6 +18,7 @@
 // give contiguous windows). No allocation, no division, no double in the per-sample loop.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -37,7 +38,10 @@ public:
     // `cutoff`: passband edge as a fraction of the INPUT rate (0.45 × min(1, fsOut / fsIn) for a 0.45 · fs_out design).
     void build(AsrcQuality quality, double cutoff = 0.45);
     // The usual cutoff for a nominal step (input frames per output frame).
-    static double cutoffFor(double nominalStep) noexcept { return nominalStep > 1.0 ? 0.45 / nominalStep : 0.45; }
+    static double cutoffFor(double nominalStep) noexcept
+    {
+        return (std::isfinite(nominalStep) && nominalStep > 1.0) ? 0.45 / nominalStep : 0.45;
+    }
 
     AsrcQuality quality() const noexcept { return quality_; }
     int taps() const noexcept { return taps_; }

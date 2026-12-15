@@ -49,11 +49,19 @@ public:
     }
     int process(const float* const* in, int inFrames, float* const* out, int outFrames) noexcept override
     {
+        if (stage_[0].empty() || outFrames < 0)
+            return 0;
         const std::int64_t room = static_cast<std::int64_t>(stage_[0].size()) - (written_ - base_);
         const std::int64_t n = std::clamp<std::int64_t>(inFrames, 0, room);
         for (int c = 0; c < channels_; ++c)
             if (n > 0)
-                std::memcpy(stage_[c].data() + (written_ - base_), in[c], static_cast<std::size_t>(n) * sizeof(float));
+            {
+                float* dst = stage_[c].data() + (written_ - base_);
+                if (in != nullptr && in[c] != nullptr)
+                    std::memcpy(dst, in[c], static_cast<std::size_t>(n) * sizeof(float));
+                else
+                    std::fill(dst, dst + n, 0.0f);
+            }
         written_ += n;
         int j = 0;
         for (; j < outFrames; ++j)
@@ -62,19 +70,28 @@ public:
             if (i + 2 >= written_)
                 break;
             const float f = static_cast<float>(static_cast<double>(pos_ & 0xffffffffll) * (1.0 / 4294967296.0));
-            for (int c = 0; c < channels_; ++c)
+            if (out != nullptr)
             {
-                const float* x = stage_[c].data() + (i - base_);
-                const float xm1 = x[-1], x0 = x[0], x1 = x[1], x2 = x[2];
-                const float c1 = 0.5f * (x1 - xm1);
-                const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-                const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-                out[c][j] = ((c3 * f + c2) * f + c1) * f + x0;
+                for (int c = 0; c < channels_; ++c)
+                {
+                    if (out[c] == nullptr)
+                        continue;
+                    const float* x = stage_[c].data() + (i - base_);
+                    const float xm1 = x[-1], x0 = x[0], x1 = x[1], x2 = x[2];
+                    const float c1 = 0.5f * (x1 - xm1);
+                    const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+                    const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+                    out[c][j] = ((c3 * f + c2) * f + c1) * f + x0;
+                }
             }
             pos_ += step_;
         }
-        for (int c = 0; c < channels_; ++c)
-            std::fill(out[c] + j, out[c] + outFrames, 0.0f);
+        if (out != nullptr)
+        {
+            for (int c = 0; c < channels_; ++c)
+                if (out[c] != nullptr)
+                    std::fill(out[c] + j, out[c] + outFrames, 0.0f);
+        }
         const std::int64_t keep = std::min((pos_ >> 32) - 1, written_);
         if (keep > base_)
         {
