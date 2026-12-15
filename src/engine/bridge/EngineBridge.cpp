@@ -578,11 +578,16 @@ bool EngineBridge::applyInstall(Engine& e, const InstallMsg& m) noexcept
                 retired_.retire(m.object, m.destroy, block_.load(std::memory_order_relaxed));
                 return true;
             }
-            if (! swapHeld(fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(i)], m))
+            if (! retired_.canRetire())
                 return false;
-            e.setFxPlugin(s, i,
-                          const_cast<fxbank::FxPlugin*>( // lint-ok: the slot runs it
-                              static_cast<const fxbank::FxPlugin*>(m.object)));
+            auto* plugin = const_cast<fxbank::FxPlugin*>( // lint-ok: the slot runs it
+                static_cast<const fxbank::FxPlugin*>(m.object));
+            if (! e.setFxPlugin(s, i, plugin))
+            {
+                retired_.retire(m.object, m.destroy, block_.load(std::memory_order_relaxed));
+                return true;
+            }
+            swapHeld(fxPlugins_[static_cast<std::size_t>(s)][static_cast<std::size_t>(i)], m);
             return true;
         }
         case InstallKind::CaptureHub:

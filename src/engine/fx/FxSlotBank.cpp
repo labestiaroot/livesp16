@@ -102,7 +102,10 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
     if (cell >= 0)
         return cell;
     if (allocatedChainsMask_ == ~std::uint64_t {0})
+    {
+        chainAllocFailed_.fetch_add(1u, std::memory_order_relaxed);
         return -1; // M-MR-05: hard cap 64 chains, clean rejection without RT alloc or UB
+    }
     const int chain = std::countr_one(allocatedChainsMask_);
     if (chain < 0 || chain >= kMaxTrackChains)
         return -1;
@@ -919,7 +922,7 @@ bool FxSlotBank::setTrackBypass(int rack, int track, int unit, bool on) noexcept
 {
     if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks || unit < 0 || unit >= kInsertUnits)
         return false;
-    const int chain = allocateTrackChain(rack, track);
+    const int chain = trackChainFor(rack, track);
     if (chain < 0)
         return false;
     setBypassPhysical(sparseInsertSlot(chain, unit), on);
@@ -930,7 +933,7 @@ bool FxSlotBank::setTrackKnob(int rack, int track, int unit, int type, int k, fl
 {
     if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks || unit < 0 || unit >= kInsertUnits)
         return false;
-    const int chain = allocateTrackChain(rack, track);
+    const int chain = trackChainFor(rack, track);
     if (chain < 0)
         return false;
     setKnobPhysical(sparseInsertSlot(chain, unit), type, k, v01);
@@ -941,7 +944,7 @@ bool FxSlotBank::setTrackOption(int rack, int track, int unit, int type, int whi
 {
     if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks || unit < 0 || unit >= kInsertUnits)
         return false;
-    const int chain = allocateTrackChain(rack, track);
+    const int chain = trackChainFor(rack, track);
     if (chain < 0)
         return false;
     setOptionPhysical(sparseInsertSlot(chain, unit), type, which, v);
