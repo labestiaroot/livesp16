@@ -35,6 +35,8 @@ void FxProcessor::build(SlotKind kind, std::span<const EffectDescriptor* const> 
     wakeTail();
     while (auto* e = takeReleased())
         delete e; // rt-ok: message thread, build()
+    outboxFullDrops_.store(0, std::memory_order_relaxed);
+    trimDeferred_.store(0, std::memory_order_relaxed);
     trim();
 }
 
@@ -60,15 +62,44 @@ EffectBase* FxProcessor::adopt(int type, EffectBase* e) noexcept
     keep_ = type;
     idle_ = false; // a waiting type activates at the next block
     wakeTail();
+    outboxFullDrops_.store(0, std::memory_order_relaxed);
+    trimDeferred_.store(0, std::memory_order_relaxed);
     trim();
     return nullptr;
 }
 
 EffectBase* FxProcessor::takeReleased() noexcept
 {
+    return takeReleasedWithDescriptor().instance;
+}
+
+FxProcessor::ReleasedInstance FxProcessor::takeReleasedWithDescriptor() noexcept
+{
     if (outCount_ == 0)
-        return nullptr;
-    return out_[static_cast<std::size_t>(--outCount_)];
+        return {};
+    auto entry = out_[static_cast<std::size_t>(--outCount_)];
+    out_[static_cast<std::size_t>(outCount_)] = {};
+    return entry;
+}
+
+FxProcessor::ReleasedInstance FxProcessor::peekReleased() const noexcept
+{
+    if (outCount_ == 0)
+        return {};
+    return out_[static_cast<std::size_t>(outCount_ - 1)];
+}
+
+bool FxProcessor::pushReleased(ReleasedInstance entry) noexcept
+{
+    if (entry.instance == nullptr)
+        return true;
+    if (outCount_ >= kOutbox)
+    {
+        outboxFullDrops_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    out_[static_cast<std::size_t>(outCount_++)] = entry;
+    return true;
 }
 
 void FxProcessor::trim() noexcept
@@ -82,11 +113,15 @@ void FxProcessor::trim() noexcept
         if (! e)
             continue;
         const int i = static_cast<int>(t);
-        if (mode_ == Instances::OnDemand && i != cur_ && i != pend_ && i != keep_ && outCount_ < kOutbox)
+        if (mode_ == Instances::OnDemand && i != cur_ && i != pend_ && i != keep_)
         {
-            shells_[t].attach(nullptr); // not running: a non-current shell has finished its stop fade
-            out_[static_cast<std::size_t>(outCount_++)] = e.release();
-            continue;
+            if (outCount_ < kOutbox)
+            {
+                shells_[t].attach(nullptr); // not running: a non-current shell has finished its stop fade
+                out_[static_cast<std::size_t>(outCount_++)] = {e.release(), types_[t]};
+                continue;
+            }
+            trimDeferred_.fetch_add(1, std::memory_order_relaxed);
         }
         if (t < 64)
             present |= std::uint64_t {1} << t;
@@ -127,6 +162,8 @@ bool FxProcessor::prepare(double sampleRate, int maxBlock)
     inPeak_.store(0.0f, std::memory_order_relaxed);
     outPeak_.store(0.0f, std::memory_order_relaxed);
     wakeTail();
+    outboxFullDrops_.store(0, std::memory_order_relaxed);
+    trimDeferred_.store(0, std::memory_order_relaxed);
     trim();
     updateIdle();
     return true;

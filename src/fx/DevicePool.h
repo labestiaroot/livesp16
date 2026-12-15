@@ -11,6 +11,7 @@
 #include "fx/EffectBase.h"
 #include "fx/FxProcessor.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -49,6 +50,8 @@ public:
     // Message thread: configures rate, block size, and allocation policy; releases any prior pooled/pending instances.
     void prepare(double sampleRate, int maxBlock, AllocationMode mode = AllocationMode::OnDemand,
                  int maxPooledPerType = kDefaultMaxPooledPerType);
+    // Message thread: updates target format without clearing pooled entries (lazy re-prepare on acquire()).
+    void setFormat(double sampleRate, int maxBlock) noexcept;
     void clear();
 
     // Message/worker thread: returns a prepared, reset instance for `desc` (reusing a recycled slab entry if any).
@@ -57,8 +60,9 @@ public:
     int prewarm(const EffectDescriptor* desc, int count = 1);
 
     // Audio thread: pushes a retired instance into the lock-free retire ring (zero allocations, wait-free).
-    // Returns false if the retire ring is full.
-    bool retire(EffectBase* instance, const EffectDescriptor* desc, std::uint64_t blockIndex) noexcept;
+    // Returns false if the retire ring is full (increments retireFullCount()).
+    bool retire(EffectBase* instance, const EffectDescriptor* desc, std::uint64_t blockIndex,
+                double preparedRate = 0.0, int preparedMaxBlock = 0) noexcept;
     bool canRetire() const noexcept { return retireQueue_.sizeApprox() < kRetireCapacity; }
 
     // Message/worker thread: drains retired instances and recycles/destroys those at least `graceBlocks` (>= 2) old.
@@ -72,12 +76,19 @@ public:
     std::uint64_t createdCount() const noexcept { return created_; }
     std::uint64_t recycledCount() const noexcept { return recycled_; }
     std::uint64_t destroyedCount() const noexcept { return destroyed_; }
+    std::uint64_t retireFullCount() const noexcept { return retireFull_.load(std::memory_order_relaxed); }
+    std::uint64_t poolFullDrops() const noexcept { return poolFullDrops_; }
+    std::uint64_t rePreparedCount() const noexcept { return rePrepared_; }
+    std::uint64_t acquireHits() const noexcept { return acquireHits_; }
+    std::uint64_t acquireMisses() const noexcept { return acquireMisses_; }
 
 private:
     struct PooledEntry
     {
         const EffectDescriptor* desc = nullptr;
         std::unique_ptr<EffectBase> instance;
+        double sampleRate = 0.0;
+        int maxBlock = 0;
     };
 
     struct RetiredEntry
@@ -85,6 +96,8 @@ private:
         EffectBase* instance = nullptr;
         const EffectDescriptor* desc = nullptr;
         std::uint64_t retiredAtBlock = 0;
+        double preparedRate = 0.0;
+        int preparedMaxBlock = 0;
     };
 
     int countPooled(const EffectDescriptor* desc) const noexcept;
@@ -100,5 +113,10 @@ private:
     std::uint64_t created_ = 0;
     std::uint64_t recycled_ = 0;
     std::uint64_t destroyed_ = 0;
+    std::atomic<std::uint64_t> retireFull_ {0};
+    std::uint64_t poolFullDrops_ = 0;
+    std::uint64_t rePrepared_ = 0;
+    std::uint64_t acquireHits_ = 0;
+    std::uint64_t acquireMisses_ = 0;
 };
 } // namespace fx

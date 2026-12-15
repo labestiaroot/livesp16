@@ -140,8 +140,19 @@ public:
     // instance already held, or the outbox full) for the caller to free off the audio thread.
     EffectBase* adopt(int type, EffectBase* e) noexcept;
     // Audio thread: one released instance (null when none), to be freed off the audio thread.
+    struct ReleasedInstance
+    {
+        EffectBase* instance = nullptr;
+        const EffectDescriptor* descriptor = nullptr;
+    };
     EffectBase* takeReleased() noexcept;
+    ReleasedInstance takeReleasedWithDescriptor() noexcept;
+    ReleasedInstance peekReleased() const noexcept;
+    bool pushReleased(ReleasedInstance entry) noexcept;
     bool hasReleased() const noexcept { return outCount_ != 0; }
+    int outboxCount() const noexcept { return outCount_; }
+    std::uint64_t outboxFullDrops() const noexcept { return outboxFullDrops_.load(std::memory_order_relaxed); }
+    std::uint64_t trimDeferredCount() const noexcept { return trimDeferred_.load(std::memory_order_relaxed); }
     // Any thread: the type the slot waits for an instance of (−1 = none); the types it holds (bit = type, < 64).
     int missing() const noexcept { return missing_.load(std::memory_order_relaxed); }
     std::uint64_t presentMask() const noexcept { return present_.load(std::memory_order_relaxed); }
@@ -182,8 +193,10 @@ private:
     Instances mode_ = Instances::AllTypes;
     int maxBlock_ = base::kBlockFrames;
     int keep_ = -1; // OnDemand: the last adopted type (a prefetch), kept while neither current nor pending
-    std::array<EffectBase*, kOutbox> out_{};
+    std::array<ReleasedInstance, kOutbox> out_{};
     int outCount_ = 0;
+    std::atomic<std::uint64_t> outboxFullDrops_{0};
+    std::atomic<std::uint64_t> trimDeferred_{0};
     std::atomic<int> missing_{-1};
     std::atomic<std::uint64_t> present_{0};
     std::atomic<float> inPeak_{0.0f}, outPeak_{0.0f};

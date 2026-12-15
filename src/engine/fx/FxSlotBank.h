@@ -137,6 +137,7 @@ public:
     ::fx::EffectBase* adoptForRack(int rack, int logicalSlot, int type, ::fx::EffectBase* e) noexcept;
     ::fx::EffectBase* adoptPhysical(int physicalSlot, int type, ::fx::EffectBase* e) noexcept;
     ::fx::EffectBase* takeReleased() noexcept;
+    ::fx::FxProcessor::ReleasedInstance takeReleasedWithDescriptor() noexcept;
     void retireReleased(std::uint64_t blockIndex) noexcept;
     ::fx::DevicePool& devicePool() noexcept { return devicePool_; }
     const ::fx::DevicePool& devicePool() const noexcept { return devicePool_; }
