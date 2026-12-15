@@ -17,8 +17,7 @@ namespace
 {
 const dsp::ducker::SyncTables kTables{}; // FX-1210, built before main()
 
-constexpr double kEpsD = 1.1920928955078125e-07; // 2^-23 (double literal: the curve |c − 1| test)
-constexpr float kEpsF = 1.1920929e-07f;          // 2^-23 (float literal: the retrigger DEPTH test)
+constexpr float kEpsF = 1.1920929e-07f;          // 2^-23 (float literal: curve |c - 1| & retrigger DEPTH test)
 constexpr float kQuarter = 0.25f, k60 = 60.0f, k127 = 127.0f, kMilli = 0.001f, k8 = 8.0f;
 constexpr float kStepF = static_cast<float>(Ducker::kStep);
 
@@ -34,23 +33,22 @@ int truncS32(float x) noexcept // vcvt.s32.f32 (saturating, NaN → 0)
 }
 int rintEven(float x) noexcept
 {
-    return static_cast<int>(std::nearbyint(static_cast<double>(x)));
+    return static_cast<int>(std::nearbyint(x));
 }
-// The curve base c = F(pow(100, F(F(2v) − 1))) (the model: correctly rounded double pow, rounded to float).
+// The curve base c = F(pow(100, F(F(2v) − 1))) in float32 (avoids double libm promotion on ARMv7 softfp).
 float curveOf(float v) noexcept
 {
     const float e = (v + v) - 1.0f;
-    return static_cast<float>(std::pow(100.0, static_cast<double>(e)));
+    return std::pow(100.0f, e);
 }
 bool curved(float c) noexcept
 {
-    const double dc = static_cast<double>(c);
-    return (dc - 1.0 > kEpsD) || (1.0 - dc > kEpsD);
+    return (c - 1.0f > kEpsF) || (1.0f - c > kEpsF);
 }
-// Default maths for the model's fdlibm log10f port (retrigger only).
+// Float32 log10 (retrigger only).
 float log10F(float x) noexcept
 {
-    return static_cast<float>(std::log10(static_cast<double>(x)));
+    return std::log10(x);
 }
 } // namespace
 
@@ -237,7 +235,6 @@ int Ducker::attackSeg(int pos, int n) noexcept // 0xf69e4
     const int Na = na_;
     float g = g_, x = x_, inc = incA_;
     int cnt = cnt_, i = i_;
-    const double dc = static_cast<double>(c);
     if (n <= 0)
     {
     }
@@ -250,8 +247,8 @@ int Ducker::attackSeg(int pos, int n) noexcept // 0xf69e4
     else if (curved(c))
     {
         int r5 = Na - i;
-        const double cm1 = static_cast<double>(c - 1.0f);
-        const double oneMinusD = static_cast<double>(1.0f - D), dd = static_cast<double>(D);
+        const float cm1 = c - 1.0f;
+        const float oneMinusD = 1.0f - D;
         for (;;)
         {
             if (--cnt <= 0)
@@ -260,9 +257,9 @@ int Ducker::attackSeg(int pos, int n) noexcept // 0xf69e4
                 cnt = r5 < kStep ? r5 : kStep;
                 if (x > 1.0f)
                     x = 1.0f;
-                const double pw = std::pow(dc, static_cast<double>(x));
-                const double d18 = 1.0 - (pw - 1.0) / cm1;
-                const float tgt = static_cast<float>(oneMinusD + d18 * dd);
+                const float pw = std::pow(c, x);
+                const float d18 = 1.0f - (pw - 1.0f) / cm1;
+                const float tgt = oneMinusD + d18 * D;
                 inc = (tgt - g) / static_cast<float>(cnt);
             }
             g = g + inc;
@@ -333,7 +330,8 @@ int Ducker::releaseSeg(int pos, int n) noexcept // 0xf6c6c
     float g = g_, x = x_, inc = incR_;
     int cnt = cnt_;
     const bool curve = curved(c);
-    const double dc = static_cast<double>(c);
+    const float cm1 = c - 1.0f;
+    const float oneMinusD = 1.0f - D;
     bool done = false;
     if (n > 0)
     {
@@ -355,10 +353,9 @@ int Ducker::releaseSeg(int pos, int n) noexcept // 0xf6c6c
                     y = 1.0f;
                 if (curve)
                 {
-                    const double pw = std::pow(dc, static_cast<double>(y));
-                    const double d18 = (pw - 1.0) / static_cast<double>(c - 1.0f);
-                    const float tgt =
-                        static_cast<float>(static_cast<double>(1.0f - D) + d18 * static_cast<double>(D));
+                    const float pw = std::pow(c, y);
+                    const float d18 = (pw - 1.0f) / cm1;
+                    const float tgt = oneMinusD + d18 * D;
                     inc = (tgt - g) / static_cast<float>(cnt);
                 }
                 else
