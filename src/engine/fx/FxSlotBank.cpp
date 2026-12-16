@@ -246,7 +246,7 @@ void FxSlotBank::updateActiveBitPhysicalNoProject(int p) noexcept
     const std::uint64_t bit = std::uint64_t {1} << (p & 63);
     const auto& proc = physicalSlot(p);
     const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
-    const bool dispatchable = (! proc.idle() || hasPlugin || proc.pending() >= 0);
+    const bool dispatchable = ! proc.idle();
     if (dispatchable)
         sparseActiveSlotsMask_[w] |= bit;
     else
@@ -358,7 +358,7 @@ void FxSlotBank::rebuildActiveMask() noexcept
         const std::uint64_t bit = std::uint64_t {1} << (p & 63);
         const auto& proc = physicalSlot(p);
         const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
-        const bool dispatchable = (! proc.idle() || hasPlugin || proc.pending() >= 0);
+        const bool dispatchable = ! proc.idle();
         if (dispatchable)
             sparseActiveSlotsMask_[w] |= bit;
         if (! proc.idle() || proc.current() >= 0 || proc.pending() >= 0 || hasPlugin)
@@ -1424,8 +1424,7 @@ const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& c
 void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcept
 {
     auto& proc = physicalSlot(p);
-    const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
-    if (proc.idle() && ! hasPlugin)
+    if (proc.idle())
         return;
     const auto& sc = sidechain_[static_cast<std::size_t>(p)];
     bool ran = false;
