@@ -1653,7 +1653,7 @@ void Engine::stepMaster() noexcept
             b.auxActive = true;
         }
     }
-    transport_.renderClick(ctx_, b);
+    transport_.renderClick(ctx_, b, metronomePhonesOnly_, outputs_.hasPhones());
     mixer_.processMaster(b, hooks_);
     const bool afsMasterKeepAlive = afs_.keepAliveMaster();
     xyFx_.setBusSleeping(! mixer_.hasActiveAudio() && ! xyFx_.running() && ! xyFx_.engaged() && ! afsMasterKeepAlive);

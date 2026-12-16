@@ -714,6 +714,7 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::RecordArm: e.sequencer().setRecordArmed(m.flag); break;
         case ControlId::Metronome: e.transport().setMetronome(m.flag); break;
         case ControlId::MetronomeVolume: e.transport().setMetronomeVolume(v); break;
+        case ControlId::MetronomeMonitor: e.setMetronomeMonitor(v); break;
         case ControlId::Nudge: e.transport().setNudge(v); break;
         case ControlId::NudgeAmount: e.transport().setNudgeAmount(m.value); break;
         case ControlId::LfoSyncTable: e.lfos().setSyncTable(static_cast<model::lfo::SyncTable>(v)); break;
@@ -795,6 +796,7 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         case ControlId::MidiBankProgram: e.midi().requestBankProgram(); break;
         case ControlId::PreviewGain: e.preview().setGain(m.value); break;
         case ControlId::PreviewPhonesOnly: e.setPreviewPhonesOnly(m.flag); break;
+        case ControlId::MetronomePhonesOnly: e.setMetronomePhonesOnly(m.flag); break;
         case ControlId::Xy: e.xyFx().onField(static_cast<fxbank::XyField>(m.a), m.value, m.b); break;
         case ControlId::LiveMode: smp.live().setMode(m.flag); break;
         case ControlId::LiveArm: smp.live().arm(m.a, m.b); break;

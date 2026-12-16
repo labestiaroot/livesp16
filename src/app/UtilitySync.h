@@ -48,7 +48,7 @@ public:
     struct Config
     {
         std::array<std::array<Place, model::kRibbonItems>, model::kRibbonUserSets> user {};
-        int applyTo = 1, repeatZones = 0, repeatPriority = 0, metronomeVolume = 100;
+        int applyTo = 1, repeatZones = 0, repeatPriority = 0, metronomeVolume = 100, metronomeMonitor = 0;
         bool restartLfos = true;
         friend bool operator== (const Config&, const Config&) = default;
     };

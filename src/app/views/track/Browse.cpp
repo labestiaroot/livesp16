@@ -42,17 +42,20 @@ enum Setting : int
     kSort,
     kPreview,
     kPreviewVolume,
+    kPreviewMonitor,
     kLoadTo
 };
-constexpr int kSettings = 6; // … LOAD TO, INFO (read-only)
+constexpr int kSettings = 7; // … LOAD TO, INFO (read-only)
 constexpr std::array<std::string_view, kSettings> kKeys = {
-    {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume", "browse.loadTo", "browse.info"}};
-constexpr std::array<float, kSettings> kDefaults = {{0, 0, 1, 50, 0, 0}};
+    {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume", "browse.previewMonitor", "browse.loadTo",
+     "browse.info"}};
+constexpr std::array<float, kSettings> kDefaults = {{0, 0, 1, 50, 0, 0, 0}};
 constexpr std::string_view kFilterLabels[] = {"FOLDER", "TEXT"};
 constexpr std::string_view kSortLabels[] = {"A\xE2\x86\x92Z", "Z\xE2\x86\x92"
                                                               "A"};
 constexpr std::string_view kOffOnLabels[] = {"OFF", "ON"};
 constexpr std::string_view kLoadToLabels[] = {"TRACK", "SLICES", "FOLDER \xE2\x86\x92 TRACKS"};
+constexpr std::string_view kPreviewMonitorLabels[] = {"Master + Headphones", "Headphones"};
 
 template <std::size_t N> int formatLabel(const std::string_view (&labels)[N], float v, char* buf, int n) noexcept
 {
@@ -64,6 +67,10 @@ int formatFilter(const void*, float v, char* buf, int n) noexcept { return forma
 int formatSort(const void*, float v, char* buf, int n) noexcept { return formatLabel(kSortLabels, v, buf, n); }
 int formatOffOn(const void*, float v, char* buf, int n) noexcept { return formatLabel(kOffOnLabels, v, buf, n); }
 int formatLoadTo(const void*, float v, char* buf, int n) noexcept { return formatLabel(kLoadToLabels, v, buf, n); }
+int formatPreviewMonitor(const void*, float v, char* buf, int n) noexcept
+{
+    return formatLabel(kPreviewMonitorLabels, v, buf, n);
+}
 int formatInt(const void*, float v, char* buf, int n) noexcept
 {
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%d", static_cast<int>(std::lround(v)));
@@ -84,6 +91,7 @@ const std::array<gui::ColumnSpec, kSettings> kColumns = {
      column("SORT", gui::ColumnSpec::Kind::Enum, 1, &formatSort),
      column("PREVIEW", gui::ColumnSpec::Kind::Bool, 1, &formatOffOn),
      column("PREVIEW VOLUME", gui::ColumnSpec::Kind::Integer, 127, &formatInt),
+     column("PREVIEW MONITOR", gui::ColumnSpec::Kind::Enum, 1, &formatPreviewMonitor),
      column("LOAD TO", gui::ColumnSpec::Kind::Enum, 2, &formatLoadTo),
      column("INFO", gui::ColumnSpec::Kind::Integer, 0, &formatInt)}};
 
@@ -244,6 +252,9 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     // browse.resume: the tree as it was left (the first entry opens down to the track's file, as browse.open).
     void resume(int track)
     {
+        if (sh.ctx.engine != nullptr)
+            sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f,
+                                            values[kPreviewMonitor] != 0.0f);
         if (! visited)
         {
             open(track);
@@ -362,6 +373,10 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
             if (sh.ctx.engine != nullptr)
                 sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewGain,
                                                 static_cast<float>(std::clamp(v, 0, 127)) / 127.0f);
+            break;
+        case kPreviewMonitor:
+            if (sh.ctx.engine != nullptr)
+                sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f, v != 0);
             break;
         case kLoadTo:
             loadTo = std::clamp(v, 0, 2);

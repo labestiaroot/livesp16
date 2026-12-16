@@ -66,11 +66,25 @@ public:
 
     void renderClick(const BlockContext& ctx, BlockBuffers& b) noexcept
     {
+        renderClick(ctx, b, false, false);
+    }
+    void renderClick(const BlockContext& ctx, BlockBuffers& b, bool phonesOnly, bool hasPhones) noexcept
+    {
         metronome_.set(true, clickGain_, ! metronomeOn_);
         metronome_.setBarOrigin(b.timing.patternStartPpq);
         if (! metronome_.renderMono(ctx))
             return;
-        if (b.auxActive)
+        if (phonesOnly && hasPhones)
+        {
+            if (b.phonesAuxActive)
+                metronome_.addTo(b.phonesAux.l, b.phonesAux.r);
+            else
+            {
+                metronome_.copyTo(b.phonesAux.l, b.phonesAux.r);
+                b.phonesAuxActive = true;
+            }
+        }
+        else if (b.auxActive)
             metronome_.addTo(b.aux.l, b.aux.r);
         else
         {
