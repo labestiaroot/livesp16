@@ -38,10 +38,15 @@ GovernorInput governorInput(const fxbank::FxSlotBank& bank) noexcept
             const int s = (w << 6) + bit;
             if (s < fxbank::kSparseFxSlots)
             {
+                const auto& slot = bank.physicalSlot(s);
+                if (slot.idle() || slot.tailSleeping() || (slot.current() < 0 && slot.pending() < 0))
+                {
+                    m &= m - 1;
+                    continue;
+                }
                 if (s >= fxbank::kSparseSendSlotBase && s < fxbank::kSparseMasterSlotBase)
                 {
-                    const auto& send = bank.physicalSlot(s);
-                    const auto* d = send.descriptor(send.current());
+                    const auto* d = slot.descriptor(slot.current());
                     if (d != nullptr && d->id == "reverb")
                         in.reverb = 1;
                     else

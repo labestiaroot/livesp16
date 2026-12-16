@@ -664,29 +664,6 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         if (s->ctx.host != nullptr)
         {
             auto& st = s->ctx.host->state();
-            constexpr std::string_view kDspBudgetNotice = "DSP budget >= 85% \xE2\x80\x94 voice/FX governor active";
-            if (! st.pendingNoticeToast && s->ctx.engine != nullptr)
-            {
-                const auto feed = s->ctx.engine->feed();
-                if (std::isfinite(feed.dspLoad) && feed.dspLoad >= 0.85f)
-                {
-                    if (! st.dspBudgetWarned)
-                    {
-                        st.dspBudgetWarned = true;
-                        st.notice.set(kDspBudgetNotice);
-                        st.pendingNoticeToast = true;
-                    }
-                }
-                else if (! feed.dspHigh && (! std::isfinite(feed.dspLoad) || feed.dspLoad < 0.70f))
-                {
-                    if (st.dspBudgetWarned)
-                    {
-                        st.dspBudgetWarned = false;
-                        if (st.notice.view() == kDspBudgetNotice)
-                            st.notice.set({});
-                    }
-                }
-            }
             if (st.pendingNoticeToast)
             {
                 st.pendingNoticeToast = false;

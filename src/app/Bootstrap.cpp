@@ -929,6 +929,10 @@ int run(hal::PlatformSettings settings)
                 snap.tempC = app::readSocTempC();
                 snap.scene = f.scene + 1;
                 snap.pattern = f.pattern + 1;
+                snap.ampEnvelopeDropped = engine->engine().sources().envelopes().droppedEvents();
+                snap.cmdDropped = engine->bridge().cmdDropped();
+                snap.installDropped = engine->bridge().installDropped();
+                snap.noteDropped = engine->bridge().noteDropped();
                 (void) app::writeTelemetryJson(app::kTelemetryTmpPath, snap);
 
                 const double dspPctLog = (lastSampledLoad >= 0.0f && std::isfinite(lastSampledLoad))
@@ -1049,6 +1053,11 @@ int run(hal::PlatformSettings settings)
         document->bus().setApplyHook({});
     else
         scratchBus->setApplyHook({});
+    APP_LOG_INFO("engine", "drop counters: amp_envelope=%llu cmd=%llu install=%llu note=%llu",
+                 static_cast<unsigned long long>(engine->engine().sources().envelopes().droppedEvents()),
+                 static_cast<unsigned long long>(engine->bridge().cmdDropped()),
+                 static_cast<unsigned long long>(engine->bridge().installDropped()),
+                 static_cast<unsigned long long>(engine->bridge().noteDropped()));
     engine.reset();
     const char* why = result.signal != 0    ? "signal"
                       : result.windowClosed ? "window closed"

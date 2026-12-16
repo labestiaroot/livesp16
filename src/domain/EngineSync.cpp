@@ -2,6 +2,7 @@
 
 #include "domain/FxEdits.h"
 #include "engine/bridge/EngineBridge.h"
+#include "engine/bridge/EngineMsg.h"
 #include "engine/fx/FxModel.h"
 #include "engine/fx/FxSlotBank.h"
 #include "engine/mod/MotionPlayer.h"
@@ -237,6 +238,7 @@ void EngineSync::installProject(const model::Project& project, const std::functi
         }
     if (onBatch)
         onBatch();
+    bridge_.control(engine::bridge::ControlId::ResetDspGovernor, 0.0f);
 }
 
 void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& project)

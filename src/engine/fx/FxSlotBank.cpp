@@ -241,10 +241,11 @@ void FxSlotBank::updateActiveBitPhysicalNoProject(int p) noexcept
 {
     if (! validSparseSlot(p))
         return;
+    physicalSlot(p).refreshIdle();
     const auto w = static_cast<std::size_t>(p >> 6);
     const std::uint64_t bit = std::uint64_t {1} << (p & 63);
     const auto& proc = physicalSlot(p);
-    if (! proc.idle())
+    if (! proc.idle() && ! proc.tailSleeping() && (proc.current() >= 0 || proc.pending() >= 0))
         sparseActiveSlotsMask_[w] |= bit;
     else
         sparseActiveSlotsMask_[w] &= ~bit;
@@ -350,10 +351,11 @@ void FxSlotBank::rebuildActiveMask() noexcept
     releaseCandidateMask_.fill(0);
     for (int p = 0; p < kSparseFxSlots; ++p)
     {
+        physicalSlot(p).refreshIdle();
         const auto w = static_cast<std::size_t>(p >> 6);
         const std::uint64_t bit = std::uint64_t {1} << (p & 63);
         const auto& proc = physicalSlot(p);
-        if (! proc.idle())
+        if (! proc.idle() && ! proc.tailSleeping() && (proc.current() >= 0 || proc.pending() >= 0))
             sparseActiveSlotsMask_[w] |= bit;
         if (! proc.idle() || proc.current() >= 0 || proc.pending() >= 0)
             sparseOccupiedMask_[w] |= bit;

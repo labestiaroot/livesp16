@@ -244,9 +244,9 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     }
     st.masterGain = dsp::GainLaw::gain(p.settings.masterVolume);
 
-    constexpr float kDspBudgetWarnThreshold = 0.85f;
+    constexpr float kDspBudgetWarnThreshold = 0.80f;
     constexpr float kDspBudgetClearThreshold = 0.70f;
-    constexpr std::string_view kDspBudgetNotice = "DSP budget >= 85% \xE2\x80\x94 voice/FX governor active";
+    constexpr std::string_view kDspBudgetNotice = "DSP budget >= 80% \xE2\x80\x94 voice/FX governor active";
     if (feed != nullptr && std::isfinite(feed->dspLoad) && feed->dspLoad >= kDspBudgetWarnThreshold)
     {
         if (! st.dspBudgetWarned)

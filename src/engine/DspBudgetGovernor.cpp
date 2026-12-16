@@ -63,12 +63,7 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
                                sample.activeRacks <= 0 && ! sample.xyFxActive;
     if (workloadsIdle)
     {
-        if (sample.measuredCycles <= 0.0)
-        {
-            observeLoad(0.0f);
-            return;
-        }
-        observeCycles(sample.measuredCycles);
+        observeLoad(0.0f);
         return;
     }
 
@@ -81,7 +76,7 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
     if (sample.xyFxActive)
         estimated += cfg_.xyFxCycles + (sample.xyFxPair ? cfg_.xyFxPairExtraCycles : 0.0);
 
-    const double effectiveCycles = std::max(estimated, sample.measuredCycles);
+    const double effectiveCycles = (sample.measuredCycles > 0.0 ? sample.measuredCycles : estimated);
     observeCycles(effectiveCycles);
 }
 } // namespace engine

@@ -31,6 +31,10 @@ struct TelemetrySnapshot
     double tempC = -1.0;
     int scene = 1;
     int pattern = 1;
+    std::uint64_t ampEnvelopeDropped = 0;
+    std::uint64_t cmdDropped = 0;
+    std::uint64_t installDropped = 0;
+    std::uint64_t noteDropped = 0;
 };
 
 inline std::uint64_t readRssKb() noexcept
@@ -88,11 +92,17 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         "  \"rss_kb\": %llu,\n"
         "  \"temp_c\": %s,\n"
         "  \"scene\": %d,\n"
-        "  \"pattern\": %d\n"
+        "  \"pattern\": %d,\n"
+        "  \"amp_envelope_dropped\": %llu,\n"
+        "  \"cmd_dropped\": %llu,\n"
+        "  \"install_dropped\": %llu,\n"
+        "  \"note_dropped\": %llu\n"
         "}\n",
         s.cores[0], s.cores[1], s.cores[2], s.cores[3], s.cpuOverall, dspPct,
         static_cast<unsigned long long>(s.xruns), static_cast<unsigned long long>(s.periods), s.periodFrames,
-        static_cast<unsigned long long>(s.rssKb), tempBuf, s.scene, s.pattern);
+        static_cast<unsigned long long>(s.rssKb), tempBuf, s.scene, s.pattern,
+        static_cast<unsigned long long>(s.ampEnvelopeDropped), static_cast<unsigned long long>(s.cmdDropped),
+        static_cast<unsigned long long>(s.installDropped), static_cast<unsigned long long>(s.noteDropped));
     const bool ok = n > 0 && base::os::syncStdioFile(f);
     if (std::fclose(f) != 0 || ! ok)
     {
