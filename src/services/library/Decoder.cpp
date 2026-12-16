@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <new>
 
 namespace services::library
@@ -32,9 +33,12 @@ struct HashSeed // the format the PCM bytes are read with, and the rate the buff
 
 std::int64_t framesWanted(const AudioFileInfo& info, double maxSeconds) noexcept
 {
-    if (maxSeconds <= 0)
+    if (maxSeconds <= 0 || ! std::isfinite(maxSeconds) || ! std::isfinite(info.sampleRate) || info.sampleRate <= 0.0)
         return info.frames;
-    return std::min(info.frames, static_cast<std::int64_t>(std::ceil(maxSeconds * info.sampleRate)));
+    const double wanted = std::ceil(maxSeconds * info.sampleRate);
+    if (! std::isfinite(wanted) || wanted >= static_cast<double>(info.frames))
+        return info.frames;
+    return std::min(info.frames, static_cast<std::int64_t>(wanted));
 }
 
 bool sameRate(double a, double b) noexcept { return std::fabs(a - b) < 1e-6; }
@@ -74,10 +78,15 @@ void notesFor(DecodeReport& report, const AudioFileInfo& info, std::int64_t fram
 std::size_t Decoder::decodedBytes(const AudioFileInfo& info, double engineRate, double maxSeconds) noexcept
 {
     const std::int64_t frames = framesWanted(info, maxSeconds);
+    if (frames < 0 || info.channels < 1 || ! std::isfinite(info.sampleRate) || info.sampleRate <= 0.0 ||
+        ! std::isfinite(engineRate) || engineRate <= 0.0)
+        return 0;
     const bool resample = ! sameRate(info.sampleRate, engineRate) && frames > 0;
     const double out = ! resample
                            ? static_cast<double>(frames)
                            : std::ceil(static_cast<double>(frames) * engineRate / info.sampleRate);
+    if (! std::isfinite(out) || out < 0.0 || out > static_cast<double>(std::numeric_limits<std::int64_t>::max()) * 0.5)
+        return 0;
     const dsp::SampleStorage storage =
         useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
     return dsp::sampleBufferBytesFor(static_cast<std::int64_t>(out), std::min(info.channels, 2), storage);

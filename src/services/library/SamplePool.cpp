@@ -34,6 +34,8 @@ struct SamplePool::Job
     LoadInfo info;
     fs::file_time_type modified {};
     std::int64_t size = 0;
+    std::size_t pretouchedPages = 0;
+    std::size_t pretouchedBytes = 0;
 
     void run()
     {
@@ -84,6 +86,8 @@ struct SamplePool::Job
         info.loopStart = decoded.value().loopStart;
         info.loopEnd = decoded.value().loopEnd;
         buffer = std::move(decoded.value().buffer);
+        if (buffer != nullptr)
+            pretouchedPages = SamplePool::pretouchSampleBuffer(*buffer, &pretouchedBytes);
         overview = std::make_shared<const Overview>(Overview::build(*buffer));
     }
 
@@ -169,6 +173,52 @@ Overview Overview::build(const dsp::SampleBuffer& b)
 std::int64_t SamplePool::defaultLimitBytes() noexcept
 {
     return sizeof(void*) < 8 ? (512ll << 20) : (4ll << 30); // the unit (32-bit, RAM shared with everything else)
+}
+
+std::size_t SamplePool::pretouchPages(const void* data, std::size_t bytes) noexcept
+{
+    if (data == nullptr || bytes == 0)
+        return 0;
+    const auto* p = static_cast<const volatile std::uint8_t*>(data);
+    const std::uintptr_t startAddr = reinterpret_cast<std::uintptr_t>(data);
+    std::uint8_t sink = p[0];
+    std::size_t pages = 1;
+    const std::size_t firstStep = kPageSize - static_cast<std::size_t>(startAddr & (kPageSize - 1));
+    for (std::size_t off = firstStep; off < bytes; off += kPageSize)
+    {
+        sink ^= p[off];
+        ++pages;
+    }
+    (void) sink;
+    return pages;
+}
+
+std::size_t SamplePool::pretouchSampleBuffer(const dsp::SampleBuffer& buffer, std::size_t* outBytes) noexcept
+{
+    if (outBytes != nullptr)
+        *outBytes = 0;
+    if (buffer.frames <= 0 || buffer.channels == 0)
+        return 0;
+    const int channels = std::min<int>(buffer.channels, 2);
+    const std::size_t elemSize = buffer.isInt16() ? sizeof(std::int16_t) : sizeof(float);
+    const std::uint64_t channelBytes64 = static_cast<std::uint64_t>(buffer.frames) * elemSize;
+    if (channelBytes64 > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        return 0;
+    const std::size_t channelBytes = static_cast<std::size_t>(channelBytes64);
+    std::size_t totalPages = 0;
+    std::size_t totalBytes = 0;
+    for (int c = 0; c < channels; ++c)
+    {
+        const void* ptr = buffer.isInt16() ? static_cast<const void*>(buffer.ch16[c])
+                                           : static_cast<const void*>(buffer.ch[c]);
+        if (ptr == nullptr)
+            continue;
+        totalPages += pretouchPages(ptr, channelBytes);
+        totalBytes += channelBytes;
+    }
+    if (outBytes != nullptr)
+        *outBytes = totalBytes;
+    return totalPages;
 }
 
 SamplePool::SamplePool(Workers& workers, Config config) : workers_(workers), config_(config) {}
@@ -344,6 +394,12 @@ void SamplePool::finish(const Key& key, Job& job)
         return;
     }
 
+    if (job.pretouchedPages > 0)
+    {
+        pretouchedPages_.fetch_add(job.pretouchedPages, std::memory_order_relaxed);
+        pretouchedBytes_.fetch_add(job.pretouchedBytes, std::memory_order_relaxed);
+    }
+
     const dsp::SampleBuffer* buffer = nullptr;
     const std::uint64_t content = job.buffer->contentId;
     if (auto same = byContent_.find(content); same != byContent_.end())
@@ -494,7 +550,11 @@ const dsp::SampleBuffer* SamplePool::oldestUnreferenced() const
 
 bool SamplePool::makeRoom(std::size_t bytes)
 {
-    while (residentBytes() + static_cast<std::int64_t>(bytes) > config_.limitBytes)
+    if (config_.limitBytes <= 0 ||
+        static_cast<std::uint64_t>(bytes) > static_cast<std::uint64_t>(config_.limitBytes))
+        return false;
+    const std::int64_t headroom = config_.limitBytes - static_cast<std::int64_t>(bytes);
+    while (residentBytes() > headroom)
     {
         const dsp::SampleBuffer* oldest = oldestUnreferenced();
         if (oldest == nullptr)

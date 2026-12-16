@@ -262,6 +262,40 @@ public:
 
     // ---- Accessors ----
 
+    // Worker/load-thread page pre-touch (ERR-12 compliant: faults every 4 KiB page of pre-roll and ring buffers
+    // without future page-locking). Returns total pages touched.
+    std::size_t pretouch(std::size_t* outBytes = nullptr) const noexcept
+    {
+        constexpr std::size_t kPageSize = 4096;
+        auto touchVec = [](const std::vector<std::int16_t>& v, std::size_t& bytesAcc) noexcept -> std::size_t {
+            if (v.empty())
+                return 0;
+            const std::size_t bytes = v.size() * sizeof(std::int16_t);
+            bytesAcc += bytes;
+            const auto* p = reinterpret_cast<const volatile std::uint8_t*>(v.data());
+            const std::uintptr_t startAddr = reinterpret_cast<std::uintptr_t>(v.data());
+            std::uint8_t sink = p[0];
+            std::size_t pages = 1;
+            const std::size_t firstStep = kPageSize - static_cast<std::size_t>(startAddr & (kPageSize - 1));
+            for (std::size_t off = firstStep; off < bytes; off += kPageSize)
+            {
+                sink ^= p[off];
+                ++pages;
+            }
+            (void) sink;
+            return pages;
+        };
+        std::size_t bytes = 0;
+        std::size_t pages = 0;
+        pages += touchVec(preRollL_, bytes);
+        pages += touchVec(preRollR_, bytes);
+        pages += touchVec(ringL_, bytes);
+        pages += touchVec(ringR_, bytes);
+        if (outBytes != nullptr)
+            *outBytes = bytes;
+        return pages;
+    }
+
     std::int64_t totalFrames() const noexcept { return totalFrames_; }
     int preRollFrames() const noexcept { return preRollFrames_; }
     std::size_t ringCapacity() const noexcept { return ringCapacity_; }
