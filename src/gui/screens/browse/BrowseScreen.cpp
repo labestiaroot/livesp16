@@ -516,7 +516,7 @@ void registerBrowse(ScreenRegistry& screens, BodyRegistry& bodies)
                             .bodyComponent = "ListTable",
                             .strip = {"BROWSE",
                                       {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume",
-                                       "browse.previewMonitor", "browse.loadTo", "browse.info"}},
+                                       "browse.loadTo", "browse.info"}},
                             .modal = true});
 }
 } // namespace gui::screens
