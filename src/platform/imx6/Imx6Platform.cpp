@@ -12,8 +12,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <span>
@@ -190,16 +192,28 @@ void UnitTouch::setCalibration(const hal::TouchCalibration& c)
         return;
     panel_->touch().setCalibration(c);
     current_ = c;
-    // Written aside, synced, then renamed over the old file: a power cut leaves the old calibration or the new one.
+    // Written aside with a unique pid-hex temp suffix, synced, then renamed over the old file: a power cut leaves the
+    // old calibration or the new one.
+    static std::atomic<std::uint32_t> tempSeq {0};
+    char suffix[48];
+    std::snprintf(suffix, sizeof suffix, ".tmp-%lld-%08x", static_cast<long long>(base::os::processId()),
+                  static_cast<unsigned>(tempSeq.fetch_add(1, std::memory_order_relaxed)));
     const auto text = io::formatTouchCalibration(c);
-    const std::string temp = file_ + ".new";
+    const std::string temp = file_ + suffix;
     auto r = base::os::writeFileSynced(temp, std::as_bytes(std::span(text.data(), text.size())));
     if (r)
         r = base::os::replaceFile(temp, file_);
     if (r)
-        r = base::os::syncDirectory(file_.substr(0, file_.rfind('/')));
+    {
+        const auto slash = file_.rfind('/');
+        if (slash != std::string::npos)
+            r = base::os::syncDirectory(slash == 0 ? std::string("/") : file_.substr(0, slash));
+    }
     if (! r)
+    {
+        (void) ::unlink(temp.c_str());
         APP_LOG_WARN("touch", "calibration not saved: %s (%s)", r.error().message.c_str(), r.error().detail.c_str());
+    }
 }
 
 Imx6Platform::Imx6Platform(const hal::PlatformSettings& settings)

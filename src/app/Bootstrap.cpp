@@ -512,9 +512,9 @@ int run(hal::PlatformSettings settings)
     double lastTelemetryMs = -1e9;
     double lastLogSyncMs = -1e9;
     int prevDspMode = -1;
-    std::uint64_t prevWindowXruns = 0;
+    std::uint64_t prevWindowXruns = audio ? audio->stats().xruns : 0;
     float lastSampledLoad = -1.0f;
-    std::uint64_t lastSampledXruns = 0;
+    std::uint64_t lastSampledXruns = prevWindowXruns;
     bool audioLostLogged = false;
     std::uint64_t prevSyncFailed = 0;
     std::uint64_t prevRtDropped = 0;
@@ -897,7 +897,8 @@ int run(hal::PlatformSettings settings)
                 lastTelemetryMs = nowMs;
                 power.pollSensors(nowMs);
                 lastSampledLoad = audio ? audio->takeLoad() : -1.0f;
-                const std::uint64_t curXruns = audio ? audio->stats().xruns : 0;
+                const hal::AudioStats audioStats = audio ? audio->stats() : hal::AudioStats {};
+                const std::uint64_t curXruns = audioStats.xruns;
                 const std::uint64_t deltaXruns = curXruns > prevWindowXruns ? (curXruns - prevWindowXruns) : 0;
                 xrunInWindow = audio && (curXruns != prevWindowXruns);
                 prevWindowXruns = curXruns;
@@ -922,6 +923,7 @@ int run(hal::PlatformSettings settings)
                 snap.cpuOverall = lastCpuLoads.overall;
                 snap.dspLoad = lastSampledLoad;
                 snap.xruns = lastSampledXruns;
+                snap.periods = audioStats.periods;
                 snap.periodFrames = audio ? audio->format().periodFrames : request.periodFrames;
                 snap.rssKb = app::readRssKb();
                 snap.tempC = app::readSocTempC();
@@ -934,10 +936,11 @@ int run(hal::PlatformSettings settings)
                                              : -1.0;
                 if (deltaXruns > 0)
                     APP_LOG_WARN("audio",
-                                 "xrun burst: +%llu (total %llu, period %d, dsp %.1f%%, cpu %d%%, rss %llu KiB, temp "
-                                 "%.1f C, S%d P%d)",
+                                 "xrun burst: +%llu (total %llu, periods=%llu, period %d, dsp %.1f%%, cpu %d%%, rss "
+                                 "%llu KiB, temp %.1f C, S%d P%d)",
                                  static_cast<unsigned long long>(deltaXruns),
-                                 static_cast<unsigned long long>(curXruns), snap.periodFrames, dspPctLog,
+                                 static_cast<unsigned long long>(curXruns),
+                                 static_cast<unsigned long long>(snap.periods), snap.periodFrames, dspPctLog,
                                  snap.cpuOverall, static_cast<unsigned long long>(snap.rssKb), snap.tempC, snap.scene,
                                  snap.pattern);
                 if (audio && audio->lost() && ! audioLostLogged)

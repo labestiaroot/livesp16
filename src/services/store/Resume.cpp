@@ -170,7 +170,9 @@ StartupDecision Resume::atStartup(bool resumeEnabled)
     {
         quarantine();
         fs::remove_all(guardDir(), ec);
+        syncParentBestEffort(guardDir());
         fs::remove(watchMarker(), ec);
+        syncParentBestEffort(watchMarker());
         d.crashed = true;
         d.message = "The last project was not reopened: the program stopped while loading it. Its resume copy was "
                     "moved to System/crashed. A new project was started.";
@@ -179,6 +181,7 @@ StartupDecision Resume::atStartup(bool resumeEnabled)
     if (fs::exists(watchMarker(), ec))
     {
         fs::remove(watchMarker(), ec);
+        syncParentBestEffort(watchMarker());
         if (rec)
         {
             ++rec->earlyExits;
@@ -233,6 +236,7 @@ void Resume::endLoad(bool ok)
         (void) AtomicWriter::writeFileAtomically(watchMarker(), std::string_view("resumed\n"));
     std::error_code ec;
     fs::remove_all(guardDir(), ec);
+    syncParentBestEffort(guardDir());
 }
 
 void Resume::settle()
@@ -242,6 +246,7 @@ void Resume::settle()
     if (! fs::exists(watchMarker(), ec))
         return;
     fs::remove(watchMarker(), ec);
+    syncParentBestEffort(watchMarker());
     if (auto rec = read(); rec && rec->earlyExits != 0)
     {
         rec->earlyExits = 0;

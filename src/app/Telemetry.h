@@ -3,6 +3,7 @@
 #pragma once
 
 #include "base/os/Cpu.h"
+#include "base/os/File.h"
 #include "base/os/Memory.h"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ struct TelemetrySnapshot
     int cpuOverall = 0;
     float dspLoad = -1.0f;
     std::uint64_t xruns = 0;
+    std::uint64_t periods = 0;
     int periodFrames = 0;
     std::uint64_t rssKb = 0;
     double tempC = -1.0;
@@ -81,6 +83,7 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         "  \"cpu_pct\": %d,\n"
         "  \"dsp_load_pct\": %.1f,\n"
         "  \"xruns\": %llu,\n"
+        "  \"periods\": %llu,\n"
         "  \"period_frames\": %d,\n"
         "  \"rss_kb\": %llu,\n"
         "  \"temp_c\": %s,\n"
@@ -88,9 +91,9 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         "  \"pattern\": %d\n"
         "}\n",
         s.cores[0], s.cores[1], s.cores[2], s.cores[3], s.cpuOverall, dspPct,
-        static_cast<unsigned long long>(s.xruns), s.periodFrames, static_cast<unsigned long long>(s.rssKb), tempBuf,
-        s.scene, s.pattern);
-    const bool ok = n > 0 && std::fflush(f) == 0;
+        static_cast<unsigned long long>(s.xruns), static_cast<unsigned long long>(s.periods), s.periodFrames,
+        static_cast<unsigned long long>(s.rssKb), tempBuf, s.scene, s.pattern);
+    const bool ok = n > 0 && base::os::syncStdioFile(f);
     if (std::fclose(f) != 0 || ! ok)
     {
         std::filesystem::remove(tmp, ec);
@@ -102,6 +105,8 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         std::filesystem::remove(tmp, ec);
         return false;
     }
+    if (path.has_parent_path())
+        (void) base::os::syncDirectory(path.parent_path().string());
     return true;
 }
 
@@ -116,12 +121,19 @@ inline bool copyTelemetryToStick(const std::filesystem::path& src, const std::st
     const std::filesystem::path tmp = dst.string() + ".tmp";
     if (! std::filesystem::copy_file(src, tmp, std::filesystem::copy_options::overwrite_existing, ec))
         return false;
+    if (! base::os::syncFile(tmp.string()))
+    {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
     std::filesystem::rename(tmp, dst, ec);
     if (ec)
     {
         std::filesystem::remove(tmp, ec);
         return false;
     }
+    if (dst.has_parent_path())
+        (void) base::os::syncDirectory(dst.parent_path().string());
     return true;
 }
 } // namespace app
