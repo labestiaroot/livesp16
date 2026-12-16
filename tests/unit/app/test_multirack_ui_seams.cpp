@@ -115,25 +115,25 @@ TEST_CASE("P1-1 (WF-MR-11): 64-chain cap triggers toast + UiState::notice in Eff
     CHECK_FALSE(host.lastToast.empty());
     CHECK(host.ui.notice.view() == host.lastToast);
 
-    // 3. DspBudgetGovernor >= 85% notice trigger & hysteresis clear in UiSync::fillUiState().
+    // 3. DspBudgetGovernor >= 80% notice trigger & hysteresis clear in UiSync::fillUiState().
     gui::UiState ui {};
     engine::UiFeed feed {};
     app::UiSyncCache cache {};
-    feed.dspLoad = 0.86f;
+    feed.dspLoad = 0.80f;
     feed.dspHigh = true;
     app::fillUiState(ui, bus.project(), &feed, nullptr, &cache, 1);
     CHECK(ui.dspBudgetWarned);
     CHECK(ui.pendingNoticeToast);
     CHECK_FALSE(ui.notice.view().empty());
 
-    // Hysteresis: still warned at 0.78 while dspHigh is false.
-    feed.dspLoad = 0.78f;
+    // Hysteresis: still warned at 0.75 while dspHigh is false (between 0.70 and 0.80).
+    feed.dspLoad = 0.75f;
     feed.dspHigh = false;
     app::fillUiState(ui, bus.project(), &feed, nullptr, &cache, 1);
     CHECK(ui.dspBudgetWarned);
 
     // Clears cleanly below 70%.
-    feed.dspLoad = 0.65f;
+    feed.dspLoad = 0.69f;
     app::fillUiState(ui, bus.project(), &feed, nullptr, &cache, 1);
     CHECK_FALSE(ui.dspBudgetWarned);
     CHECK(ui.notice.view().empty());

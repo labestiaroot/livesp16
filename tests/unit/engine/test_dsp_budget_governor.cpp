@@ -4,7 +4,8 @@
 #include "base/Limits.h"
 #include "base/rt/RealtimeContract.h"
 #include "engine/Engine.h"
-
+#include "engine/bridge/EngineBridge.h"
+#include "engine/bridge/EngineMsg.h"
 #include <catch_amalgamated.hpp>
 
 #include <array>
@@ -144,12 +145,24 @@ TEST_CASE("engine.DspBudgetGovernor: idle update guards negative/NaN measuredCyc
     CHECK(gov.load() == 0.0f);
     CHECK_FALSE(gov.dspHigh());
 
+    gov.update({{}, 0, 0, 0.0});
+    CHECK(gov.load() == 0.0f);
+    CHECK_FALSE(gov.dspHigh());
+
     gov.update({{}, 0, 0, std::numeric_limits<double>::quiet_NaN()});
     CHECK(gov.load() == 0.0f);
     CHECK_FALSE(gov.dspHigh());
 
-    // Idle workloads with high real measuredCycles (>= 80% of 700,000 deadline) engage dspHigh & holdNewStretch.
+    // Real measured cycles always drive load, even when workloads are idle.
     gov.update({{}, 0, 0, 600000.0});
+    CHECK(gov.load() == Catch::Approx(600000.0 / 700000.0).margin(1e-4));
+    CHECK(gov.dspHigh());
+
+    // Active workloads with high real measuredCycles (>= 80% of 700,000 deadline) engage dspHigh & holdNewStretch.
+    engine::BudgetSample activeSample {};
+    activeSample.stretch.activeInserts = 1;
+    activeSample.measuredCycles = 600000.0;
+    gov.update(activeSample);
     CHECK(gov.dspHigh());
     CHECK(gov.holdNewStretch());
     CHECK(gov.softVoiceCap() == base::kSoftVoiceCap);
@@ -396,4 +409,94 @@ TEST_CASE("engine.RtFlightRecorder: Engine publishes DspHighEnter/Exit/SoftVoice
         for (int t = 0; t < 16; ++t)
             e->setSample(r, t, nullptr);
     }
+}
+TEST_CASE("engine.DspBudgetGovernor: prefers real measuredCycles over pessimistic estimate (HF1)",
+          "[engine][governor][hf1]")
+{
+    engine::BudgetGovernorConfig cfg;
+    cfg.attackAlpha = 1.0f;
+    cfg.releaseAlpha = 1.0f;
+    engine::DspBudgetGovernor gov(cfg);
+
+    // Pessimistic estimate (100 pool voices) would exceed 80%, but real measured load is 40%.
+    engine::BudgetSample sample {};
+    sample.stretch.activeInserts = 1;
+    sample.poolVoices = 100;
+    sample.measuredCycles = 0.4 * 700000.0; // 280000 cycles = 40%
+    gov.update(sample);
+
+    CHECK_FALSE(gov.dspHigh());
+    CHECK(gov.load() == Catch::Approx(0.4).margin(1e-4));
+    CHECK(gov.softVoiceCap() == base::kGlobalVoices);
+}
+
+TEST_CASE("engine.DspBudgetGovernor: workloadsIdle takes observeLoad(0.0f) when activeInserts == 0 (HF1)",
+          "[engine][governor][hf1]")
+{
+    engine::BudgetGovernorConfig cfg;
+    cfg.attackAlpha = 1.0f;
+    cfg.releaseAlpha = 1.0f;
+    engine::DspBudgetGovernor gov(cfg);
+
+    // Engage first so we can observe a clean reset to 0 load.
+    gov.observeLoad(0.90f);
+    REQUIRE(gov.dspHigh());
+
+    engine::BudgetSample idleSample {};
+    idleSample.stretch.activeInserts = 0;
+    idleSample.stretch.reverb = 0;
+    idleSample.stretch.masterTempoVoices = 0;
+    idleSample.poolVoices = 0;
+    idleSample.activeRacks = 0;
+    idleSample.xyFxActive = false;
+    idleSample.measuredCycles = 0.0;
+    gov.update(idleSample);
+
+    CHECK(gov.load() == 0.0f);
+
+    // When measuredCycles > 0.0 it drives load even on the idle path.
+    idleSample.measuredCycles = 600000.0;
+    gov.update(idleSample);
+
+    CHECK(gov.load() == Catch::Approx(600000.0 / 700000.0).margin(1e-4));
+}
+
+TEST_CASE("engine.DspBudgetGovernor: ControlId::ResetDspGovernor resets state via EngineBridge (HF1)",
+          "[engine][governor][hf1]")
+{
+    auto e = std::make_unique<engine::Engine>();
+    e->prepare(engine::EngineConfig {});
+    auto cfg = e->dspGovernor().config();
+    cfg.attackAlpha = 1.0f;
+    cfg.releaseAlpha = 1.0f;
+    e->dspGovernor().setConfig(cfg);
+
+    e->dspGovernor().observeLoad(0.90f);
+    REQUIRE(e->dspGovernor().dspHigh());
+
+    engine::bridge::EngineBridge bridge(*e);
+    REQUIRE(bridge.control(engine::bridge::ControlId::ResetDspGovernor, 0.0f));
+    // Drain the posted control message.
+    std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+    std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+    std::array<float*, engine::Engine::kOutputs> out {};
+    for (int c = 0; c < engine::Engine::kOutputs; ++c)
+        out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+    std::array<const float*, 2> in {l.data(), r.data()};
+    for (int k = 0; k < 4; ++k)
+    {
+        engine::AudioIO io;
+        io.in = in.data();
+        io.numIn = 2;
+        io.out = out.data();
+        io.numOut = engine::Engine::kOutputs;
+        io.frames = engine::kBlockFrames;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    }
+    bridge.collect();
+
+    CHECK_FALSE(e->dspGovernor().dspHigh());
+    CHECK(e->dspGovernor().load() == 0.0f);
+    CHECK(e->dspGovernor().softVoiceCap() == base::kGlobalVoices);
 }

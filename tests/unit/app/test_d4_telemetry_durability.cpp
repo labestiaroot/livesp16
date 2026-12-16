@@ -151,3 +151,22 @@ TEST_CASE("d4 telemetry copyTelemetryToStick atomically replaces with valid JSON
     CHECK(tmpResiduals(stick) == 0);
     CHECK(tmpResiduals(tmp.path) == 0);
 }
+TEST_CASE("d4 telemetry drop counters serialize accurately", "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-drops");
+    const fs::path out = tmp.path / "telemetry.json";
+
+    app::TelemetrySnapshot s = makeSnap(1234ULL, 5678ULL);
+    s.ampEnvelopeDropped = 9876543210ULL;
+    s.cmdDropped = 1ULL;
+    s.installDropped = 4294967301ULL;
+    s.noteDropped = 0ULL;
+
+    REQUIRE(app::writeTelemetryJson(out, s));
+    const std::string text = readText(out);
+    CHECK(text.find("\"amp_envelope_dropped\": 9876543210") != std::string::npos);
+    CHECK(text.find("\"cmd_dropped\": 1") != std::string::npos);
+    CHECK(text.find("\"install_dropped\": 4294967301") != std::string::npos);
+    CHECK(text.find("\"note_dropped\": 0") != std::string::npos);
+    CHECK(tmpResiduals(tmp.path) == 0);
+}

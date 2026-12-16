@@ -61,7 +61,8 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
     const bool workloadsIdle = sample.stretch.reverb == 0 && sample.stretch.activeInserts == 0 &&
                                sample.stretch.masterTempoVoices == 0 && sample.poolVoices <= 0 &&
                                sample.activeRacks <= 0 && ! sample.xyFxActive;
-    if (workloadsIdle && sample.measuredCycles <= 0.0)
+    const bool hasMeasured = std::isfinite(sample.measuredCycles) && sample.measuredCycles > 0.0;
+    if (workloadsIdle && ! hasMeasured)
     {
         observeLoad(0.0f);
         return;
@@ -76,7 +77,7 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
     if (sample.xyFxActive)
         estimated += cfg_.xyFxCycles + (sample.xyFxPair ? cfg_.xyFxPairExtraCycles : 0.0);
 
-    const double effectiveCycles = (sample.measuredCycles > 0.0 ? sample.measuredCycles : estimated);
+    const double effectiveCycles = hasMeasured ? sample.measuredCycles : estimated;
     observeCycles(effectiveCycles);
 }
 } // namespace engine
