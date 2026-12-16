@@ -318,6 +318,14 @@ TEST_CASE("d2 imx6 spi: idle reads stay silent, torn frames and errors raise sho
     REQUIRE(waitFor([&] { return link.stats().frames >= 1; }));
     CHECK(link.stats().shortReads == 1); // the torn frame counted once, the good one not at all
     CHECK(link.stats().badCrc == 0);
+    // M-D-02 killer: a 0-byte SOCK_SEQPACKET datagram raises POLLIN without
+    // POLLHUP/POLLERR and read() == 0. Correct code treats it as idle (no
+    // shortReads); the mutant (idle n==0 counted as torn) would raise shortReads to 2.
+    REQUIRE(::send(pair.test, "", 0, 0) == 0);
+    paneltest::RxFrame afterIdle;
+    REQUIRE(::write(pair.test, afterIdle.finish(), kFrameBytes) == kFrameBytes);
+    REQUIRE(waitFor([&] { return link.stats().frames >= 2; }));
+    CHECK(link.stats().shortReads == 1); // idle n==0 is silent, only the torn frame counted
     ::close(pair.test);
     pair.test = -1;
     REQUIRE(waitFor([&] { return link.stats().shortReads >= 2; }));

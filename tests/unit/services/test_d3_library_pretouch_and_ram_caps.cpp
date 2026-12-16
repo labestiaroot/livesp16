@@ -286,6 +286,26 @@ TEST_CASE("d3.pool.ramcap: oversized request does not evict cached entries", "[d
     CHECK(pool.bufferCount() == 1);
     CHECK(pool.residentBytes() == residentBefore);
     CHECK(pool.residentBytes() <= pool.limitBytes());
+
+    // M-D-06 killer: med.wav (12000 frames) passes the 64 KiB job decode budget
+    // but must fail the shrunk 16 KiB makeRoom limit. The mutant (bytes >
+    // limitBytes weakened) would admit it and evict/overgrow the pool.
+    const fs::path medFile = tmp.dir() / "med.wav";
+    writeSineWav(medFile, 12000, 330.0, 1, 44100.0);
+    bool medOk = true;
+    std::string medError;
+    pool.request({medFile, 44100.0}, [&](base::Result<SampleHandle> r, const LoadInfo&) {
+        medOk = r.ok();
+        if (! r)
+            medError = r.error().message;
+    });
+    pool.setConfig({16 * 1024, 16 * 1024});
+    workers.drain();
+    CHECK_FALSE(medOk);
+    CHECK(medError == Decoder::kNoMemory);
+    CHECK(pool.find(smallFile, 44100.0) != nullptr);
+    CHECK(pool.bufferCount() == 1);
+    CHECK(pool.residentBytes() == residentBefore);
 }
 
 TEST_CASE("d3.decoder.bounds: decodedBytes bounds non-finite rates and huge frames", "[d3][library][decoder]")

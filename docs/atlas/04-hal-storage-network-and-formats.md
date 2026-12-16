@@ -68,6 +68,13 @@ LiveSP16 provides an always-on, dual-sink diagnostic logging and crash reporting
 - **Clean Standby Closure:** In `Bootstrap.cpp`, all exit paths—including normal exit to `bootmenu` (`rc = 0`), standby power-off (`rc = 76`), and CLI probes—call `log.drainRealtime()`, `log.sync()`, and **`log.closeFiles()`** (`closeSinkLocked` resetting atomic FDs to `-1` after `fsync()`).
 - **USB Gadget Mode Guard:** Before `UsbGadget` switches USB-B between `g_midi2` and `g_mass_storage2` (`USB MASS STORAGE MODE`), or before `StandbyHandoff` creates the `BOOTMENU_STANDBY_READY` receipt, all log descriptors on the stick are cleanly closed (`closeMirrorFile()` / `closeFiles()`), preventing dirty buffer loss and FAT32 cluster corruption.
 
+### 2.2 Wave D hardware/storage/telemetry stability (`PR #92`–`#94` + QA, `8/8` L4)
+
+- **Power / ALSA / MIDI (D1/D2 `#92`):** `hal::Power::setAudioDrain` / `enterStandbyStandalone` into `Imx6Power` slave-first ALSA teardown (`RED-09`) and standalone Trap C shutdown in `Bootstrap` (`rc=76` receipt preserved); `PanelLink` `n==0` `EAGAIN` idle separated from torn-frame `shortReads` with `10 ms` backoff; DIN realtime ioctl routed explicitly through `queueDinRealtimeVerified` (`155:0` `fstat` guard vs `156:0` backlight); exact refused IRQ IDs logged in `Imx6Tuning`.
+- **RAM / streaming (D3 `#93`, `ERR-12`):** Worker-thread `4 KiB` page pre-touch (`SamplePool::pretouchPages` / `pretouchSampleBuffer`, `StreamRing::pretouch` in `DiskStreamer::openStream`), strictly `MCL_CURRENT`-only with atomic `pretouchedPages` / `pretouchedBytes` telemetry; `SamplePool::makeRoom` and `Decoder::decodedBytes` / `framesWanted` hardened against signed overflow and non-finite rates under `1 GiB` / `0`-swap caps.
+- **Persistence / telemetry (D4 `#94`):** Parent dir-sync after `Resume` guard removal; `UnitTouch::setCalibration` unique `.tmp-<pid>-<hexSeq>` with synced replace; `writeTelemetryJson` / `copyTelemetryToStick` hardened with `fdatasync` + `syncDirectory`; `TelemetrySnapshot::periods` plus `prevWindowXruns` seeded at `audio->start` (`periods=<N>` logged in `Bootstrap`).
+- **Certification:** `8/8` (`100%`) L4 mutants `M-D-01..08` killed; QEMU ARMv7 / TSan persistence timing-flake stabilized in `test_multirack_persistence.cpp`.
+
 ---
 
 ## 3. Network Clock Sync (`src/sync/ProDjLink.h/.cpp`)
