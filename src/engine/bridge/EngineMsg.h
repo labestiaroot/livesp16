@@ -98,6 +98,7 @@ enum class ControlId : std::uint8_t
     RecordArm,        // flag
     Metronome,        // flag
     MetronomeVolume,  // value
+    MetronomeMonitor, // value = transport.metronomeMonitor (0 Master+Headphones, 1 Master, 2 Headphones)
     Nudge,            // value = −1 / 0 / +1
     NudgeAmount,      // value = percent
     LfoSyncTable,     // value = model::lfo::SyncTable
@@ -143,6 +144,7 @@ enum class ControlId : std::uint8_t
     MidiBankProgram,      // send BANK / PROGRAM of the current scene's MIDI tracks now (popup confirm, type change)
     PreviewGain,          // value = the BROWSE preview's linear gain (PREVIEW VOLUME)
     PreviewPhonesOnly,    // flag = isolate BROWSE preview to BlockBuffers::phonesAux (ADR-DSP-LIFECYCLE §5.1)
+    MetronomePhonesOnly,  // flag = isolate metronome click to BlockBuffers::phonesAux (HF2)
     Xy,                   // a = fxbank::XyField, b = option index, value = field value (ADR-DSP-LIFECYCLE §6)
     // Live sampling (engine/taps/LiveSampler, SMP-020…027)
     LiveMode,             // flag = LIVE SAMPLING open (off disarms an armed track)

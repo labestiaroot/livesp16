@@ -51,6 +51,7 @@ UtilitySync::Config UtilitySync::wanted() const
     c.repeatZones = static_cast<int>(std::lround(settings_.get("ribbon.repeatZones", 0)));
     c.repeatPriority = static_cast<int>(std::lround(settings_.get("ribbon.repeatPriority", 0)));
     c.metronomeVolume = static_cast<int>(std::lround(settings_.get("transport.metronomeVolume", 0)));
+    c.metronomeMonitor = static_cast<int>(std::lround(settings_.get("transport.metronomeMonitor", 0)));
     c.restartLfos = settings_.get("fx.restartLfoOnPlay", 0) >= 0.5f;
     return c;
 }
@@ -108,6 +109,8 @@ void UtilitySync::frame()
         post(ControlId::RibbonRepeatPriority, static_cast<float>(c.repeatPriority));
     if (all || c.metronomeVolume != old.metronomeVolume)
         post(ControlId::MetronomeVolume, static_cast<float>(c.metronomeVolume));
+    if (all || c.metronomeMonitor != old.metronomeMonitor)
+        post(ControlId::MetronomePhonesOnly, 0.0f, c.metronomeMonitor == 2);
     if (all || c.restartLfos != old.restartLfos)
         post(ControlId::FxRestartLfos, 0, c.restartLfos);
     if (ok)

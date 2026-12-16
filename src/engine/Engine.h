@@ -262,6 +262,14 @@ public:
     voice::PreviewVoice& preview() noexcept { return preview_; }
     void setPreviewPhonesOnly(bool on) noexcept { previewPhonesOnly_ = on; }
     bool previewPhonesOnly() const noexcept { return previewPhonesOnly_; }
+    void setMetronomePhonesOnly(bool on) noexcept { metronomePhonesOnly_ = on; }
+    bool metronomePhonesOnly() const noexcept { return metronomePhonesOnly_; }
+    void setMetronomeMonitor(int mode) noexcept
+    {
+        metronomeMonitor_ = mode < 0 ? 0 : mode;
+        metronomePhonesOnly_ = (metronomeMonitor_ == 2);
+    }
+    int metronomeMonitor() const noexcept { return metronomeMonitor_; }
     midi_rt::MidiStage& midi() noexcept { return midi_; }
     const midi_rt::MidiStage& midi() const noexcept { return midi_; }
     EventQueue& events() noexcept { return events_; }
@@ -493,6 +501,8 @@ private:
     bool blockFastIdle_ = false;
     bool blockBusFxActive_ = false;
     bool previewPhonesOnly_ = false;
+    bool metronomePhonesOnly_ = false;
+    int metronomeMonitor_ = 0;
     std::uint16_t installedScenes_ = 0;
     int ribbonBottom_ = -200, ribbonTop_ = 200; // model::RibbonSettings defaults
 

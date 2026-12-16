@@ -45,19 +45,22 @@ enum Setting : int
     kSort,
     kPreview,
     kPreviewVolume,
+    kPreviewMonitor,
     kLoadTo,
     kInfo,
     kSettings
 };
 constexpr std::array<std::string_view, kSettings> kSettingKeys = {
-    {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume", "browse.loadTo", "browse.info"}};
-constexpr std::array<float, kSettings> kSettingDefaults = {{0, 0, 1, 50, 0, 0}};
+    {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume", "browse.previewMonitor", "browse.loadTo",
+     "browse.info"}};
+constexpr std::array<float, kSettings> kSettingDefaults = {{0, 0, 1, 50, 0, 0, 0}};
 
 constexpr std::string_view kFilterLabels[] = {"FOLDER", "TEXT"};
 constexpr std::string_view kSortLabels[] = {"A\xE2\x86\x92Z", "Z\xE2\x86\x92"
                                                               "A"};
 constexpr std::string_view kOffOnLabels[] = {"OFF", "ON"};
 constexpr std::string_view kLoadToLabels[] = {"TRACK", "SLICES", "FOLDER \xE2\x86\x92 TRACKS"};
+constexpr std::string_view kPreviewMonitorLabels[] = {"Master + Headphones", "Headphones"};
 
 template <std::size_t N> int formatLabel(const std::string_view (&labels)[N], float v, char* buf, int n) noexcept
 {
@@ -80,6 +83,10 @@ int formatOffOn(const void*, float v, char* buf, int n) noexcept
 int formatLoadTo(const void*, float v, char* buf, int n) noexcept
 {
     return formatLabel(kLoadToLabels, v, buf, n);
+}
+int formatPreviewMonitor(const void*, float v, char* buf, int n) noexcept
+{
+    return formatLabel(kPreviewMonitorLabels, v, buf, n);
 }
 int formatInteger(const void*, float v, char* buf, int n) noexcept
 {
@@ -113,6 +120,7 @@ const std::array<ColumnSpec, kSettings> kColumns = {{
     column("SORT", ColumnSpec::Kind::Enum, 1, &formatSort),
     column("PREVIEW", ColumnSpec::Kind::Enum, 1, &formatOffOn),
     column("PREVIEW VOLUME", ColumnSpec::Kind::Integer, 127, &formatInteger),
+    column("PREVIEW MONITOR", ColumnSpec::Kind::Enum, 1, &formatPreviewMonitor),
     column("LOAD TO", ColumnSpec::Kind::Enum, 2, &formatLoadTo),
     column("INFO", ColumnSpec::Kind::Continuous, 86400, &formatLength),
 }};
@@ -508,7 +516,7 @@ void registerBrowse(ScreenRegistry& screens, BodyRegistry& bodies)
                             .bodyComponent = "ListTable",
                             .strip = {"BROWSE",
                                       {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume",
-                                       "browse.loadTo", "browse.info"}},
+                                       "browse.previewMonitor", "browse.loadTo", "browse.info"}},
                             .modal = true});
 }
 } // namespace gui::screens
