@@ -1,0 +1,153 @@
+// PR-D4 Pass 1 QA: Telemetry JSON durability (periods + atomic replace).
+// Drives compiled production header app/Telemetry.h; asserts on-disk effects only.
+#include "app/Telemetry.h"
+#include "base/os/File.h"
+
+#include <catch_amalgamated.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace
+{
+struct TempDir
+{
+    fs::path path;
+    explicit TempDir(const char* tag)
+    {
+        const auto ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = fs::path(APP_ARTIFACT_DIR) / "app" / (std::string("d4-") + tag + "-" + std::to_string(ns));
+        std::error_code ec;
+        fs::remove_all(path, ec);
+        fs::create_directories(path, ec);
+    }
+    ~TempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+};
+
+int tmpResiduals(const fs::path& dir)
+{
+    int n = 0;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+    {
+        if (it->path().filename().string().find(".tmp") != std::string::npos)
+            ++n;
+    }
+    return n;
+}
+
+std::string readText(const fs::path& p)
+{
+    auto r = base::os::readFile(p.string(), 64u << 20);
+    REQUIRE(r.ok());
+    const auto& bytes = r.value();
+    return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+}
+
+app::TelemetrySnapshot makeSnap(std::uint64_t periods, std::uint64_t xruns)
+{
+    app::TelemetrySnapshot s;
+    s.cores = {11, 22, 33, 44};
+    s.cpuOverall = 17;
+    s.dspLoad = 12.5f;
+    s.xruns = xruns;
+    s.periods = periods;
+    s.periodFrames = 128;
+    s.rssKb = 123456u;
+    s.tempC = 42.5;
+    s.scene = 2;
+    s.pattern = 3;
+    return s;
+}
+} // namespace
+
+TEST_CASE("d4 telemetry periods serialized exactly including large >32-bit values", "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-periods");
+    const fs::path out = tmp.path / "telemetry.json";
+
+    constexpr std::uint64_t kLargeA = 4294967301ULL;   // 0x1_0000_0005 (> 32 bits)
+    constexpr std::uint64_t kLargeB = 1099511627775ULL; // 0xFF_FFFF_FFFF (> 32 bits)
+    constexpr std::uint64_t kXruns = 8589934593ULL;     // 0x2_0000_0001 (> 32 bits)
+
+    REQUIRE(app::writeTelemetryJson(out, makeSnap(kLargeA, kXruns)));
+    std::string text = readText(out);
+    CHECK_FALSE(text.empty());
+    CHECK(text.front() == '{');
+    CHECK(text.find(std::string("\"periods\": ") + std::to_string(kLargeA)) != std::string::npos);
+    CHECK(text.find(std::string("\"xruns\": ") + std::to_string(kXruns)) != std::string::npos);
+    CHECK(text.find("\"temp_c\": 42.5") != std::string::npos);
+    CHECK(tmpResiduals(tmp.path) == 0);
+
+    REQUIRE(app::writeTelemetryJson(out, makeSnap(kLargeB, kXruns)));
+    text = readText(out);
+    CHECK(text.find(std::string("\"periods\": ") + std::to_string(kLargeB)) != std::string::npos);
+    CHECK(text.find("4294967301") == std::string::npos); // old value fully replaced
+    CHECK(tmpResiduals(tmp.path) == 0);
+}
+
+TEST_CASE("d4 telemetry writeTelemetryJson atomically replaces target with valid JSON, zero .tmp",
+          "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-atomic");
+    const fs::path out = tmp.path / "sub" / "telemetry.json";
+
+    REQUIRE(app::writeTelemetryJson(out, makeSnap(7ULL, 9ULL)));
+    const std::string before = readText(out);
+    REQUIRE_FALSE(before.empty());
+
+    REQUIRE(app::writeTelemetryJson(out, makeSnap(424242ULL, 777ULL)));
+    const std::string after = readText(out);
+    CHECK_FALSE(after.empty());
+    CHECK(after.front() == '{');
+    CHECK(after.back() == '\n');
+    CHECK(after.find("\"periods\": 424242") != std::string::npos);
+    CHECK(after.find("\"periods\": 7\n") == std::string::npos);
+    CHECK(after != before);
+    CHECK(tmpResiduals(tmp.path) == 0);
+    // No stray tmp next to the target even after two overwrites.
+    CHECK_FALSE(fs::exists(fs::path(out.string() + ".tmp")));
+}
+
+TEST_CASE("d4 telemetry copyTelemetryToStick atomically replaces with valid JSON, zero .tmp",
+          "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-stick");
+    const fs::path src = tmp.path / "telemetry.json";
+    const fs::path stick = tmp.path / "stick";
+
+    REQUIRE(app::writeTelemetryJson(src, makeSnap(1234567890123ULL, 5ULL)));
+    const std::string srcText = readText(src);
+    REQUIRE_FALSE(srcText.empty());
+
+    std::error_code mkEc;
+    fs::create_directories(stick, mkEc);
+    REQUIRE(!mkEc);
+    REQUIRE(app::copyTelemetryToStick(src, stick.string()));
+    const fs::path dst = stick / "livesp16-telemetry.json";
+    CHECK(readText(dst) == srcText);
+    CHECK_FALSE(readText(dst).empty());
+    CHECK(tmpResiduals(stick) == 0);
+    CHECK_FALSE(fs::exists(fs::path(dst.string() + ".tmp")));
+
+    // Second copy with new periods atomically replaces the stick copy.
+    REQUIRE(app::writeTelemetryJson(src, makeSnap(9876543210987ULL, 6ULL)));
+    const std::string srcText2 = readText(src);
+    REQUIRE(app::copyTelemetryToStick(src, stick.string()));
+    CHECK(readText(dst) == srcText2);
+    CHECK(readText(dst).find("\"periods\": 9876543210987") != std::string::npos);
+    CHECK(tmpResiduals(stick) == 0);
+    CHECK(tmpResiduals(tmp.path) == 0);
+}
