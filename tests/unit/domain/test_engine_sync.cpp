@@ -203,3 +203,20 @@ TEST_CASE("domain.sync: SetTrackPattern emits Structure::TrackPattern and instal
     CHECK(r.sync.stats().samples == before.samples);
     CHECK(r.sampleCalls.size() == beforeSamples);
 }
+TEST_CASE("domain.sync: installProject resets DspBudgetGovernor state (HF1)", "[domain][governor][hf1]")
+{
+    Rig r;
+    r.bus.replaceProject(model::newProject());
+    r.settle(4);
+
+    for (int i = 0; i < 16; ++i)
+        r.engine->dspGovernor().observeLoad(0.95f);
+    REQUIRE(r.engine->dspGovernor().dspHigh());
+
+    r.sync.installProject(r.bus.project());
+    r.settle(8);
+
+    CHECK_FALSE(r.engine->dspGovernor().dspHigh());
+    CHECK(r.engine->dspGovernor().load() == 0.0f);
+    CHECK(r.engine->dspGovernor().softVoiceCap() == base::kGlobalVoices);
+}

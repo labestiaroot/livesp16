@@ -96,6 +96,7 @@ public:
     // disabled and settled; the buffer is then left as it was); true otherwise.
     bool process(float* left, float* right, const ProcessContext& ctx) noexcept;
     bool idle() const noexcept { return idle_; }
+    void refreshIdle() noexcept { updateIdle(); }
     bool tailSleeping() const noexcept { return tailSleeping_; }
     int silentBlocks() const noexcept { return silentBlocks_; }
     int tailHoldoutBlocks() const noexcept;

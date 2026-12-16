@@ -241,14 +241,17 @@ void FxSlotBank::updateActiveBitPhysicalNoProject(int p) noexcept
 {
     if (! validSparseSlot(p))
         return;
+    physicalSlot(p).refreshIdle();
     const auto w = static_cast<std::size_t>(p >> 6);
     const std::uint64_t bit = std::uint64_t {1} << (p & 63);
     const auto& proc = physicalSlot(p);
-    if (! proc.idle())
+    const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
+    const bool dispatchable = ! proc.idle();
+    if (dispatchable)
         sparseActiveSlotsMask_[w] |= bit;
     else
         sparseActiveSlotsMask_[w] &= ~bit;
-    if (! proc.idle() || proc.current() >= 0 || proc.pending() >= 0)
+    if (! proc.idle() || proc.current() >= 0 || proc.pending() >= 0 || hasPlugin)
         sparseOccupiedMask_[w] |= bit;
     else
         sparseOccupiedMask_[w] &= ~bit;
@@ -350,12 +353,15 @@ void FxSlotBank::rebuildActiveMask() noexcept
     releaseCandidateMask_.fill(0);
     for (int p = 0; p < kSparseFxSlots; ++p)
     {
+        physicalSlot(p).refreshIdle();
         const auto w = static_cast<std::size_t>(p >> 6);
         const std::uint64_t bit = std::uint64_t {1} << (p & 63);
         const auto& proc = physicalSlot(p);
-        if (! proc.idle())
+        const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
+        const bool dispatchable = ! proc.idle();
+        if (dispatchable)
             sparseActiveSlotsMask_[w] |= bit;
-        if (! proc.idle() || proc.current() >= 0 || proc.pending() >= 0)
+        if (! proc.idle() || proc.current() >= 0 || proc.pending() >= 0 || hasPlugin)
             sparseOccupiedMask_[w] |= bit;
         if (proc.hasReleased())
             releaseCandidateMask_[w] |= bit;
@@ -491,6 +497,7 @@ void FxSlotBank::setPluginPhysical(int p, ::fx::HostedEffect* node) noexcept
         return;
     cell = node;
     attachPluginPhysical(p);
+    updateActiveBitPhysical(p);
     if (old != nullptr)
         old->drop(ctx_); // never run again here
 }
@@ -509,14 +516,33 @@ void FxSlotBank::setPlugin(int s, ::fx::HostedEffect* node) noexcept
     return p >= 0 ? plugins_[static_cast<std::size_t>(p)] : nullptr;
 }
 
+bool FxSlotBank::hasPluginPhysical(int p) const noexcept
+{
+    if (! validSparseSlot(p))
+        return false;
+    return plugins_[static_cast<std::size_t>(p)] != nullptr;
+}
+
 void FxSlotBank::clearPlugins() noexcept
 {
+    bool changed = false;
     for (int p = 0; p < kSparseFxSlots; ++p)
     {
-        plugins_[static_cast<std::size_t>(p)] = nullptr;
-        if (auto* pl = pluginEffectPhysical(p))
+        if (plugins_[static_cast<std::size_t>(p)] != nullptr)
+        {
+            plugins_[static_cast<std::size_t>(p)] = nullptr;
+            if (auto* pl = pluginEffectPhysical(p))
+                pl->setNode(nullptr);
+            updateActiveBitPhysicalNoProject(p);
+            changed = true;
+        }
+        else if (auto* pl = pluginEffectPhysical(p))
+        {
             pl->setNode(nullptr);
+        }
     }
+    if (changed)
+        projectFocusedActiveMask();
 }
 
 std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstance(int s, int type)

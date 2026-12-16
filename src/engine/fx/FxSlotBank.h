@@ -148,6 +148,7 @@ public:
     void setPlugin(int s, ::fx::HostedEffect* node) noexcept;
     void setPluginPhysical(int physicalSlot, ::fx::HostedEffect* node) noexcept;
     ::fx::HostedEffect* plugin(int s) const noexcept;
+    bool hasPluginPhysical(int p) const noexcept;
     void clearPlugins() noexcept;
 
     // ---- the stage API (audio thread) ----

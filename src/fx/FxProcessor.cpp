@@ -222,7 +222,10 @@ void FxProcessor::requestType(int n) noexcept // set_fx_type (Master 0x1132e4 = 
     if (! valid(n))
         n = -1;
     if (pend_ == n)
+    {
+        refreshIdle();
         return;
+    }
     idle_ = false;
     wakeTail();
     if (cur_ == -1)
@@ -230,32 +233,42 @@ void FxProcessor::requestType(int n) noexcept // set_fx_type (Master 0x1132e4 = 
         cur_ = pend_ = n;
         if (mode_ == Instances::OnDemand)
             trim();
+        refreshIdle();
         return;
     }
     shells_[static_cast<std::size_t>(cur_)].stop();
     pend_ = n;
     if (mode_ == Instances::OnDemand)
         trim();
+    refreshIdle();
 }
 
 void FxProcessor::setBypass(bool on) noexcept
 {
     if (bypass_ == on)
+    {
+        refreshIdle();
         return;
+    }
     bypass_ = on;
     idle_ = false;
     wakeTail();
+    refreshIdle();
 }
 
 void FxProcessor::setDisabled(bool on) noexcept // FxProcessorBase 0x112a08
 {
     if (disabled_ == on)
+    {
+        refreshIdle();
         return;
+    }
     disabled_ = on;
     idle_ = false;
     wakeTail();
     if (on && valid(cur_))
         shells_[static_cast<std::size_t>(cur_)].stop();
+    refreshIdle();
 }
 
 void FxProcessor::setParam(int type, int k, float v01) noexcept
@@ -265,6 +278,7 @@ void FxProcessor::setParam(int type, int k, float v01) noexcept
         shells_[static_cast<std::size_t>(type)].setParam(k, v01);
         wakeTail();
     }
+    refreshIdle();
 }
 
 void FxProcessor::setOption(int type, int which, int value) noexcept
@@ -274,6 +288,7 @@ void FxProcessor::setOption(int type, int which, int value) noexcept
         shells_[static_cast<std::size_t>(type)].setOption(which, value);
         wakeTail();
     }
+    refreshIdle();
 }
 
 void FxProcessor::setQuirkProfile(std::uint32_t mask) noexcept
@@ -282,6 +297,7 @@ void FxProcessor::setQuirkProfile(std::uint32_t mask) noexcept
     wakeTail();
     for (auto& s : shells_)
         s.setQuirkProfile(mask);
+    refreshIdle();
 }
 
 void FxProcessor::retrigger() noexcept
@@ -300,11 +316,13 @@ void FxProcessor::silenceAndClear() noexcept
     {
         for (auto& s : shells_)
             s.clearOnNextActivation();
+        refreshIdle();
         return;
     }
     kill_.setMuted(true);
     killPhase_ = 1;
     idle_ = false;
+    refreshIdle();
 }
 
 bool FxProcessor::isClapSlot(int t) const noexcept
