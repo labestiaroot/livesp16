@@ -2,6 +2,7 @@
 // CommandBus (undoable) and the views follow the model — SEQUENCE, the FX slots / SELECT FX / effect knob keys,
 // BROWSE (library tree, load to track, unload), MOTION, SET SLICE, LFO destinations, SELECT CH and the samples view.
 // No shell (AppContext::host null): questions are answered with their affirmative button.
+#include "app/EngineHost.h"
 #include "app/SampleHost.h"
 #include "app/UiRouter.h"
 #include "app/views/Areas.h"
@@ -1083,4 +1084,36 @@ TEST_CASE("track area: offline sample.* edits and slice.auto are undoable and le
     CHECK(tmpCount == 0);
     CHECK_FALSE(a.cmd("sample.trim", 5, 0, 0));   // empty track
     CHECK_FALSE(a.cmd("sample.edit", 0, 0, 99));  // invalid op
+}
+
+
+TEST_CASE("track area: BROWSE preview monitor dispatches PreviewPhonesOnly", "[app][track][hf2]")
+{
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-browse-preview-monitor";
+    fs::remove_all(lib);
+    fs::create_directories(lib / "Samples");
+    // No sample files needed: we only toggle the setting.
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    app::EngineHost engine(2, 0, 44100.0);
+    Area a(&samples);
+    a.ctx.engine = &engine;
+    MessageHost host;
+    host.source = &a.router.values();
+    a.ctx.host = &host;
+
+    REQUIRE(a.cmd("browse.open", 0));
+
+    // Headphones (1) -> PreviewPhonesOnly true, zero ghost state.
+    a.router.values().set("browse.previewMonitor", 0, 1.0f);
+    engine.engine().processBlock();
+    CHECK(engine.engine().previewPhonesOnly());
+    CHECK_FALSE(engine.engine().preview().active());
+    CHECK_FALSE(engine.engine().buffers().phonesAuxActive);
+    CHECK_FALSE(engine.engine().buffers().auxActive);
+
+    // Master + Headphones (0) -> false.
+    a.router.values().set("browse.previewMonitor", 0, 0.0f);
+    engine.engine().processBlock();
+    CHECK_FALSE(engine.engine().previewPhonesOnly());
+    CHECK_FALSE(engine.engine().preview().active());
 }

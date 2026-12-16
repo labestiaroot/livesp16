@@ -687,3 +687,82 @@ TEST_CASE("pr2.disk.inputfile.noatime.eperm.fallback.read.parity", "[pr2][os][li
         CHECK(dsp::isBlockSilentBelow(nullptr, kN, kPhones));
     }
 }
+
+
+TEST_CASE("pr2.metronome.phones.only.isolates.click.into.phonesAux", "[pr2][metronome][hf2]")
+{
+    auto runUntil = [&](EngineRig& rig, bool wantPhones) {
+        for (int b = 0; b < 32; ++b)
+        {
+            rig.block();
+            const auto& bb = rig.e->buffers();
+            if (wantPhones && bb.phonesAuxActive && peakOfBlock(bb.phonesAux) > 0.05f)
+                return true;
+            if (! wantPhones && bb.auxActive && peakOfBlock(bb.aux) > 0.05f)
+                return true;
+        }
+        return false;
+    };
+
+    // Phones-only enabled: click lands in phonesAux, master bus stays silent.
+    {
+        EngineRig rig(true);
+        REQUIRE(rig.e->outputs().hasPhones());
+        rig.e->transport().setMetronome(true);
+        rig.e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomePhonesOnly, 0.0f, true));
+
+        REQUIRE(runUntil(rig, true));
+        const auto& bb = rig.e->buffers();
+        CHECK(bb.phonesAuxActive);
+        CHECK_FALSE(bb.auxActive);
+        CHECK(peakOfBlock(bb.phonesAux) > 0.1f);
+        CHECK(peakOfBlock(bb.master) < kIdle);
+        CHECK(peakOfBlock(bb.aux) < kIdle);
+        CHECK(rig.e->mixer().meters().peak[engine::mix::kMeterMaster][0] == 0.0f);
+        CHECK(rig.e->mixer().meters().peak[engine::mix::kMeterMaster][1] == 0.0f);
+        CHECK(rig.e->mixer().masterLifecycleState() == dsp::DspLifecycleState::Sleeping);
+        CHECK_FALSE(rig.e->mixer().hasActiveAudio());
+    }
+
+    // Disabled: click routes to Master + Headphones (b.aux).
+    {
+        EngineRig rig(true);
+        rig.e->transport().setMetronome(true);
+        rig.e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomePhonesOnly, 0.0f, false));
+
+        REQUIRE(runUntil(rig, false));
+        const auto& bb = rig.e->buffers();
+        CHECK(bb.auxActive);
+        CHECK_FALSE(bb.phonesAuxActive);
+        CHECK(peakOfBlock(bb.aux) > 0.1f);
+        CHECK(peakOfBlock(bb.master) > 0.05f);
+    }
+
+    // ControlId::MetronomeMonitor value 2 -> phones only; value 0 -> Master + Headphones.
+    {
+        EngineRig rig(true);
+        rig.e->transport().setMetronome(true);
+        rig.e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomeMonitor, 2.0f));
+
+        REQUIRE(runUntil(rig, true));
+        CHECK(rig.e->metronomePhonesOnly());
+        CHECK(rig.e->metronomeMonitor() == 2);
+        const auto& bb2 = rig.e->buffers();
+        CHECK(bb2.phonesAuxActive);
+        CHECK_FALSE(bb2.auxActive);
+        CHECK(peakOfBlock(bb2.master) < kIdle);
+
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomeMonitor, 0.0f));
+
+        REQUIRE(runUntil(rig, false));
+        CHECK_FALSE(rig.e->metronomePhonesOnly());
+        CHECK(rig.e->metronomeMonitor() == 0);
+        const auto& bb0 = rig.e->buffers();
+        CHECK(bb0.auxActive);
+        CHECK_FALSE(bb0.phonesAuxActive);
+    }
+}

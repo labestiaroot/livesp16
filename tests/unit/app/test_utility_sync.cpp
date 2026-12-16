@@ -66,3 +66,61 @@ TEST_CASE("UtilitySync: ribbon user sets and the engine-side preferences")
     step();
     CHECK(sync.posts() == afterRepeat);
 }
+
+
+TEST_CASE("UtilitySync: transport.metronomeMonitor reaches MetronomePhonesOnly", "[app][utility][hf2]")
+{
+    // Initial sync with value 2 -> MetronomePhonesOnly true.
+    {
+        app::EngineHost engine(2, 0, 44100.0);
+        app::SettingsValues settings;
+        edit::CommandBus bus;
+        settings.attachProject(&bus);
+        settings.set("transport.metronomeMonitor", 0, 2);
+        app::UtilitySync sync(engine.bridge(), settings, &bus);
+        sync.frame();
+        engine.engine().processBlock();
+        CHECK(sync.wanted().metronomeMonitor == 2);
+        CHECK(engine.engine().metronomePhonesOnly());
+    }
+    // Initial sync with default 0 -> false.
+    {
+        app::EngineHost engine(2, 0, 44100.0);
+        app::SettingsValues settings;
+        edit::CommandBus bus;
+        settings.attachProject(&bus);
+        app::UtilitySync sync(engine.bridge(), settings, &bus);
+        sync.frame();
+        engine.engine().processBlock();
+        CHECK(sync.wanted().metronomeMonitor == 0);
+        CHECK_FALSE(engine.engine().metronomePhonesOnly());
+    }
+    // Live change 0 -> 2 -> 0.
+    {
+        app::EngineHost engine(2, 0, 44100.0);
+        app::SettingsValues settings;
+        edit::CommandBus bus;
+        settings.attachProject(&bus);
+        app::UtilitySync sync(engine.bridge(), settings, &bus);
+        const auto step = [&] {
+            sync.frame();
+            engine.engine().processBlock();
+        };
+        step();
+        CHECK_FALSE(engine.engine().metronomePhonesOnly());
+
+        settings.set("transport.metronomeMonitor", 0, 2);
+        const auto before = sync.posts();
+        step();
+        CHECK(sync.posts() - before == 1);
+        CHECK(sync.wanted().metronomeMonitor == 2);
+        CHECK(engine.engine().metronomePhonesOnly());
+
+        settings.set("transport.metronomeMonitor", 0, 0);
+        const auto before2 = sync.posts();
+        step();
+        CHECK(sync.posts() - before2 == 1);
+        CHECK(sync.wanted().metronomeMonitor == 0);
+        CHECK_FALSE(engine.engine().metronomePhonesOnly());
+    }
+}
