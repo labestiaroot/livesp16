@@ -12,6 +12,7 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -93,24 +94,25 @@ TEST_CASE("d3.pool.pretouch: null and empty inputs touch zero pages safely", "[d
 TEST_CASE("d3.pool.pretouch: exact 4 KiB page counts including final byte", "[d3][library][pool]")
 {
     // Page-aligned backing so the span [base, base+bytes) covers an exact page count.
-    void* mem1 = ::aligned_alloc(4096, 4096);
+    // NOTE: ::aligned_alloc needs GLIBC >= 2.16; alignas storage keeps this GLIBC 2.13 clean.
+    alignas(4096) std::array<std::uint8_t, 4096> buf1 {};
+    alignas(4096) std::array<std::uint8_t, 8192> buf2 {};
+    alignas(4096) std::array<std::uint8_t, 16384> buf4 {};
+    void* mem1 = static_cast<void*>(buf1.data());
     REQUIRE(mem1 != nullptr);
     CHECK(SamplePool::pretouchPages(mem1, 1) == 1);
     CHECK(SamplePool::pretouchPages(mem1, 4096) == 1);
-    ::free(mem1);
 
-    void* mem2 = ::aligned_alloc(4096, 8192);
+    void* mem2 = static_cast<void*>(buf2.data());
     REQUIRE(mem2 != nullptr);
     CHECK(SamplePool::pretouchPages(mem2, 4097) == 2);
-    ::free(mem2);
 
-    void* mem4 = ::aligned_alloc(4096, 16384);
+    void* mem4 = static_cast<void*>(buf4.data());
     REQUIRE(mem4 != nullptr);
     CHECK(SamplePool::pretouchPages(mem4, 16384) == 4);
     // The final byte is touched: one byte less spans one page fewer only when it crosses back.
     CHECK(SamplePool::pretouchPages(mem4, 8192) == 2);
     CHECK(SamplePool::pretouchPages(mem4, 8193) == 3);
-    ::free(mem4);
 }
 
 TEST_CASE("d3.pool.pretouch: worker decode pre-touches before delivery to caller", "[d3][library][pool]")
