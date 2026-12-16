@@ -1,4 +1,4 @@
-#include "app/Bootstrap.h"
+﻿#include "app/Bootstrap.h"
 
 #include "app/ControllerHost.h"
 #include "app/DevConsole.h"
@@ -11,6 +11,7 @@
 #include "app/PluginHost.h"
 #include "app/PowerHost.h"
 #include "app/SampleHost.h"
+#include "app/SystemMonitor.h"
 #include "app/SampleVolumes.h"
 #include "app/Settings.h"
 #include "app/StandbyHandoff.h"
@@ -489,7 +490,9 @@ int run(hal::PlatformSettings settings)
                                            audio->stop();
                                    });
     // SCREEN SAVER / AUTO STANDBY / LCD BRIGHTNESS (declared before the GUI, which calls it).
+    app::SystemMonitor systemMonitor(&platform);
     PowerHost power(&platform, &utility, static_cast<double>(base::os::monotonicNs()) / 1e6);
+    power.setSystemMonitor(&systemMonitor);
     power.setStandbyHook([&standby] { standby.request(); });
     power.setSources({
         [&midi] { return midi && midi->wanted().pdjl; },
@@ -506,9 +509,6 @@ int run(hal::PlatformSettings settings)
         },
         [&platform] { return platform.midi().usbDeviceMode() == hal::UsbDeviceMode::MassStorage; },
     });
-    base::os::ProcStatSample prevCpuStat {};
-    bool hasPrevCpuStat = base::os::readProcStat(prevCpuStat);
-    base::os::CoreLoads lastCpuLoads {};
     double lastTelemetryMs = -1e9;
     double lastLogSyncMs = -1e9;
     int prevDspMode = -1;
@@ -669,24 +669,13 @@ int run(hal::PlatformSettings settings)
                     else
                         std::snprintf(buf, sizeof buf, "audio none, dsp=%d", engine->dspHelperActive() ? 1 : 0);
                     out = buf;
-                    base::os::ProcStatSample cur {};
-                    if (base::os::readProcStat(cur))
+                    const auto loads = systemMonitor.snapshot();
+                    std::snprintf(buf, sizeof buf, ", total %d%%", loads.cpuPct);
+                    out += buf;
+                    for (int i = 0; i < loads.coreCount; ++i)
                     {
-                        if (! hasPrevCpuStat)
-                        {
-                            prevCpuStat = cur;
-                            hasPrevCpuStat = true;
-                        }
-                        const auto loads = base::os::computeCoreLoads(prevCpuStat, cur);
-                        prevCpuStat = cur;
-                        lastCpuLoads = loads;
-                        std::snprintf(buf, sizeof buf, ", total %d%%", loads.overall);
+                        std::snprintf(buf, sizeof buf, " C%d:%d%%", i, loads.corePct[static_cast<std::size_t>(i)]);
                         out += buf;
-                        for (int i = 0; i < loads.count; ++i)
-                        {
-                            std::snprintf(buf, sizeof buf, " C%d:%d%%", i, loads.percent[static_cast<std::size_t>(i)]);
-                            out += buf;
-                        }
                     }
                     out += '\n';
                     return out;
@@ -895,7 +884,6 @@ int run(hal::PlatformSettings settings)
             if (due1Hz)
             {
                 lastTelemetryMs = nowMs;
-                power.pollSensors(nowMs);
                 lastSampledLoad = audio ? audio->takeLoad() : -1.0f;
                 const hal::AudioStats audioStats = audio ? audio->stats() : hal::AudioStats {};
                 const std::uint64_t curXruns = audioStats.xruns;
@@ -904,35 +892,32 @@ int run(hal::PlatformSettings settings)
                 prevWindowXruns = curXruns;
                 lastSampledXruns = curXruns;
 
-                base::os::ProcStatSample curStat {};
-                if (base::os::readProcStat(curStat))
-                {
-                    if (! hasPrevCpuStat)
-                    {
-                        prevCpuStat = curStat;
-                        hasPrevCpuStat = true;
-                    }
-                    lastCpuLoads = base::os::computeCoreLoads(prevCpuStat, curStat);
-                    prevCpuStat = curStat;
-                }
+                const std::uint64_t poolBytes = samples.pool().residentBytes() > 0
+                                                  ? static_cast<std::uint64_t>(samples.pool().residentBytes())
+                                                  : 0u;
+                systemMonitor.sample(poolBytes, static_cast<std::uint64_t>(engine->uiFeed().onDemandBytes));
+                power.pollSensors(nowMs);
 
                 const auto f = engine->feed();
+                const auto sysSnap = systemMonitor.snapshot();
                 app::TelemetrySnapshot snap;
                 for (int c = 0; c < 4; ++c)
-                    snap.cores[static_cast<std::size_t>(c)] = lastCpuLoads.percent[static_cast<std::size_t>(c)];
-                snap.cpuOverall = lastCpuLoads.overall;
+                    snap.cores[static_cast<std::size_t>(c)] = sysSnap.corePct[static_cast<std::size_t>(c)];
+                snap.cpuOverall = sysSnap.cpuPct;
                 snap.dspLoad = lastSampledLoad;
                 snap.xruns = lastSampledXruns;
                 snap.periods = audioStats.periods;
                 snap.periodFrames = audio ? audio->format().periodFrames : request.periodFrames;
-                snap.rssKb = app::readRssKb();
-                snap.tempC = app::readSocTempC();
+                snap.rssKb = sysSnap.rssKb;
+                snap.tempC = sysSnap.tempC;
                 snap.scene = f.scene + 1;
                 snap.pattern = f.pattern + 1;
                 snap.ampEnvelopeDropped = engine->engine().sources().envelopes().droppedEvents();
                 snap.cmdDropped = engine->bridge().cmdDropped();
                 snap.installDropped = engine->bridge().installDropped();
                 snap.noteDropped = engine->bridge().noteDropped();
+                snap.samplePoolBytes = sysSnap.samplePoolBytes;
+                snap.onDemandFxBytes = sysSnap.onDemandFxBytes;
                 (void) app::writeTelemetryJson(app::kTelemetryTmpPath, snap);
 
                 const double dspPctLog = (lastSampledLoad >= 0.0f && std::isfinite(lastSampledLoad))
@@ -979,7 +964,7 @@ int run(hal::PlatformSettings settings)
                 const int dspPct = (lastSampledLoad >= 0.0f && std::isfinite(lastSampledLoad))
                                        ? std::clamp(static_cast<int>(std::lround(lastSampledLoad * 100.0f)), 0, 999)
                                        : 0;
-                const int cpuPct = std::clamp(lastCpuLoads.overall, 0, 100);
+                const int cpuPct = std::clamp(systemMonitor.snapshot().cpuPct, 0, 100);
                 switch (dspMode)
                 {
                     case 1:

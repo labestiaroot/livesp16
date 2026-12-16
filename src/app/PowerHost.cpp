@@ -1,6 +1,7 @@
 #include "app/PowerHost.h"
 
 #include "app/SettingsValues.h"
+#include "app/SystemMonitor.h"
 #include "base/Log.h"
 #include "engine/Engine.h"
 #include "hal/Display.h"
@@ -72,12 +73,24 @@ void PowerHost::woke(double nowMs)
 
 void PowerHost::pollSensors(double nowMs)
 {
-    if (platform_ == nullptr || nowMs - lastSensorRead_ < kSensorEveryMs)
+    if (platform_ == nullptr && systemMonitor_ == nullptr)
+        return;
+    if (nowMs - lastSensorRead_ < kSensorEveryMs)
         return;
     lastSensorRead_ = nowMs;
 
-    auto& sensors = platform_->sensors();
-    if (const auto tempC = sensors.socTemperatureC(); tempC && std::isfinite(*tempC))
+    std::optional<float> tempOpt;
+    if (systemMonitor_ != nullptr)
+    {
+        const auto snap = systemMonitor_->snapshot();
+        if (std::isfinite(snap.tempC))
+            tempOpt = snap.tempC;
+    }
+    else if (platform_ != nullptr)
+    {
+        tempOpt = platform_->sensors().socTemperatureC();
+    }
+    if (const auto tempC = tempOpt; tempC && std::isfinite(*tempC))
     {
         if (! thermalCaution_ && *tempC >= kThermalCautionC)
         {
@@ -93,7 +106,9 @@ void PowerHost::pollSensors(double nowMs)
         }
     }
 
-    const bool oc = sensors.usbOvercurrent();
+    bool oc = false;
+    if (platform_ != nullptr)
+        oc = platform_->sensors().usbOvercurrent();
     if (oc && ! usbOvercurrent_)
     {
         usbOvercurrent_ = true;
