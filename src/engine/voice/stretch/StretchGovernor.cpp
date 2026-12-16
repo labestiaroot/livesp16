@@ -39,7 +39,9 @@ GovernorInput governorInput(const fxbank::FxSlotBank& bank) noexcept
             if (s < fxbank::kSparseFxSlots)
             {
                 const auto& slot = bank.physicalSlot(s);
-                if (slot.idle() || slot.tailSleeping() || (slot.current() < 0 && slot.pending() < 0))
+                const bool hasPlugin = bank.hasPluginPhysical(s);
+                if (slot.tailSleeping() || (slot.idle() && ! hasPlugin) ||
+                    (slot.current() < 0 && slot.pending() < 0 && ! hasPlugin))
                 {
                     m &= m - 1;
                     continue;

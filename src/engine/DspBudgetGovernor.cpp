@@ -61,7 +61,7 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
     const bool workloadsIdle = sample.stretch.reverb == 0 && sample.stretch.activeInserts == 0 &&
                                sample.stretch.masterTempoVoices == 0 && sample.poolVoices <= 0 &&
                                sample.activeRacks <= 0 && ! sample.xyFxActive;
-    if (workloadsIdle)
+    if (workloadsIdle && sample.measuredCycles <= 0.0)
     {
         observeLoad(0.0f);
         return;
