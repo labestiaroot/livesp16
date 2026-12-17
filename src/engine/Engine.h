@@ -264,7 +264,11 @@ public:
     voice::PreviewVoice& preview() noexcept { return preview_; }
     void setPreviewPhonesOnly(bool on) noexcept { previewPhonesOnly_ = on; }
     bool previewPhonesOnly() const noexcept { return previewPhonesOnly_; }
-    void setMetronomePhonesOnly(bool on) noexcept { metronomePhonesOnly_ = on; }
+    void setMetronomePhonesOnly(bool on) noexcept
+    {
+        metronomePhonesOnly_ = on;
+        metronomeMonitor_ = on ? 2 : 0;
+    }
     bool metronomePhonesOnly() const noexcept { return metronomePhonesOnly_; }
     void setMetronomeMonitor(int mode) noexcept
     {

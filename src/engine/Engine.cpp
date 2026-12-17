@@ -1155,6 +1155,7 @@ void Engine::stepTracks() noexcept
     auto& b = *b_;
     b.auxActive = false; // the aux writers of this block (preview, metronome) start from nothing
     b.phonesAuxActive = false;
+    b.masterAuxActive = false;
     const std::uint32_t mixRev = mixer_.gatesRevision();
     if (mixRev != lastMixerGatesRev_) [[unlikely]]
     {
@@ -1655,7 +1656,7 @@ void Engine::stepMaster() noexcept
             b.auxActive = true;
         }
     }
-    transport_.renderClick(ctx_, b, metronomePhonesOnly_, outputs_.hasPhones());
+    transport_.renderClick(ctx_, b, metronomeMonitor_, outputs_.hasPhones());
     mixer_.processMaster(b, hooks_);
     const bool afsMasterKeepAlive = afs_.keepAliveMaster();
     xyFx_.setBusSleeping(! mixer_.hasActiveAudio() && ! xyFx_.running() && ! xyFx_.engaged() && ! afsMasterKeepAlive);

@@ -66,15 +66,16 @@ public:
 
     void renderClick(const BlockContext& ctx, BlockBuffers& b) noexcept
     {
-        renderClick(ctx, b, false, false);
+        renderClick(ctx, b, 0, false);
     }
-    void renderClick(const BlockContext& ctx, BlockBuffers& b, bool phonesOnly, bool hasPhones) noexcept
+    // monitorMode: 0=Master+Headphones (aux), 1=Master only (masterAux), 2=Headphones only (phonesAux when available).
+    void renderClick(const BlockContext& ctx, BlockBuffers& b, int monitorMode, bool hasPhones) noexcept
     {
         metronome_.set(true, clickGain_, ! metronomeOn_);
         metronome_.setBarOrigin(b.timing.patternStartPpq);
         if (! metronome_.renderMono(ctx))
             return;
-        if (phonesOnly && hasPhones)
+        if (monitorMode == 2 && hasPhones)
         {
             if (b.phonesAuxActive)
                 metronome_.addTo(b.phonesAux.l, b.phonesAux.r);
@@ -83,8 +84,20 @@ public:
                 metronome_.copyTo(b.phonesAux.l, b.phonesAux.r);
                 b.phonesAuxActive = true;
             }
+            return;
         }
-        else if (b.auxActive)
+        if (monitorMode == 1)
+        {
+            if (b.masterAuxActive)
+                metronome_.addTo(b.masterAux.l, b.masterAux.r);
+            else
+            {
+                metronome_.copyTo(b.masterAux.l, b.masterAux.r);
+                b.masterAuxActive = true;
+            }
+            return;
+        }
+        if (b.auxActive)
             metronome_.addTo(b.aux.l, b.aux.r);
         else
         {

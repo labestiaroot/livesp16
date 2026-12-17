@@ -139,6 +139,7 @@ struct PadLamp
     double lastHitMs = -1e12; // ≤ −1e11 = never
     bool selected = false;
     bool muted = false;
+    bool effectiveMuted = false;
     bool inSlices = true; // SLICE: the pad holds a slice of the selected track
     bool root = true;     // SCALE: a root note
     bool soloed = false;

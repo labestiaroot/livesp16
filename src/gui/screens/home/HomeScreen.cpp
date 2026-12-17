@@ -651,9 +651,7 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             const int next = ((cur + e.value) % kScenes + kScenes) % kScenes;
             globalSceneCursor_ = -1;
             state.previewRack = -1;
-            // Optimistic focus for immediate TRACKS refresh; FrameArea sets the same value idempotently
-            // and pushes FocusedRack, queuing only when stopped so a pending launch is never clobbered.
-            state.focusedScene = next;
+            // FrameArea applies scene.focus as the sole focusedScene writer.
             host_->command({"scene.focus", next});
             return true;
         }
@@ -674,7 +672,6 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                                             : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
                 state.previewRack = -1;
-                state.focusedScene = std::clamp(target, 0, kScenes - 1);
                 host_->command({"scene.focus", target});
                 bindStripForMode();
             }
@@ -767,7 +764,6 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 const int last = std::clamp(state.focusedScene, 0, kScenes - 1);
                 globalSceneCursor_ = last;
                 state.previewRack = last;
-                state.focusedScene = -1;
                 host_->command({"scene.focus", -1});
             }
             return true;
@@ -786,7 +782,6 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             }
             globalSceneCursor_ = -1;
             state.previewRack = -1;
-            state.focusedScene = r - 1;
             host_->command({"scene.focus", r - 1});
             bindStripForMode();
             return true;
@@ -812,7 +807,6 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                                                                         : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
                 state.previewRack = -1;
-                state.focusedScene = std::clamp(targetRack, 0, kScenes - 1);
                 host_->command({"scene.focus", targetRack});
                 host_->selectTrack(t);
                 bindStripForMode();

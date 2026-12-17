@@ -162,7 +162,7 @@ LampState padLamp(LampPadMode mode, const PadLamp& p) noexcept
         return faint(p.rgb);
     if (p.muted)
         return {LampMode::Level, p.rgb, 0, p.mutedLevel};
-    if (p.anySolo && ! p.soloed)
+    if (p.effectiveMuted)
         return faint(p.rgb);
     LampState base;
     switch (mode)

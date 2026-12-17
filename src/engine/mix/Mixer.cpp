@@ -1722,7 +1722,7 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
         masterFxSleeping_ = false;
     }
     const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || returnActive_ || returnBActive_;
-    const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive;
+    const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive || b.masterAuxActive;
     const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
     const bool xyFxAwake = h.xyFx != nullptr;
     const bool masterRampsIdle = masterRamp_.idle() && trimRamp_.idle();
@@ -1817,6 +1817,11 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     {
         dsp::add(m.l, b.aux.l, kN);
         dsp::add(m.r, b.aux.r, kN);
+    }
+    if (b.masterAuxActive) // master-only post-master additions (metronome monitor=Master only)
+    {
+        dsp::add(m.l, b.masterAux.l, kN);
+        dsp::add(m.r, b.masterAux.r, kN);
     }
     if (globals_[static_cast<std::size_t>(GlobalParam::MasterLimiter)] != 0)
         limiter_.process(m.l, m.r, kN);

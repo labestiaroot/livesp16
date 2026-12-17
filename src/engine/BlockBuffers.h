@@ -29,8 +29,8 @@ struct BlockBuffers
     std::array<std::uint16_t, base::kScenes> activeTracksMask {};
     std::uint16_t activeRacksMask = 0;
     std::array<std::uint8_t, base::kTracks> activeTrackPattern {};
-    StereoBlock mainBus {}, sendBus {}, sendBusB {}, aux {}, phonesAux {}, master {};
-    bool sendActive = false, sendBActive = false, auxActive = false, phonesAuxActive = false;
+    StereoBlock mainBus {}, sendBus {}, sendBusB {}, aux {}, phonesAux {}, masterAux {}, master {};
+    bool sendActive = false, sendBActive = false, auxActive = false, phonesAuxActive = false, masterAuxActive = false;
     // Step 1: this block's engine input channels (model/InputCodes.h order, one block late; null = absent). The input
     // stage (engine/taps/InputStage) replaces a channel the soft limiter shapes with its post-limiter copy.
     std::array<const float*, model::input::kMaxInputs> inputs {};

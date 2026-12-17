@@ -12,6 +12,7 @@
 
 #include "app/EngineHost.h"
 #include "app/SampleHost.h"
+#include "app/SettingsValues.h"
 #include "domain/SampleEdits.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
@@ -252,6 +253,8 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     // browse.resume: the tree as it was left (the first entry opens down to the track's file, as browse.open).
     void resume(int track)
     {
+        if (sh.ctx.settings != nullptr)
+            values[kPreviewMonitor] = sh.ctx.settings->get("browse.previewMonitor", 0) >= 0.5f ? 1.0f : 0.0f;
         if (sh.ctx.engine != nullptr)
             sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f,
                                             values[kPreviewMonitor] != 0.0f);
@@ -292,6 +295,8 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     void open(int track)
     {
         visited = true;
+        if (sh.ctx.settings != nullptr)
+            values[kPreviewMonitor] = sh.ctx.settings->get("browse.previewMonitor", 0) >= 0.5f ? 1.0f : 0.0f;
         roots();
         const std::string path = assignedPath(sh.scene(), track & (base::kTracks - 1));
         int target = -1;
@@ -375,8 +380,10 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
                                                 static_cast<float>(std::clamp(v, 0, 127)) / 127.0f);
             break;
         case kPreviewMonitor:
+            if (sh.ctx.settings != nullptr)
+                sh.ctx.settings->set("browse.previewMonitor", 0, v != 0.0f ? 1.0f : 0.0f);
             if (sh.ctx.engine != nullptr)
-                sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f, v != 0);
+                sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f, v != 0.0f);
             break;
         case kLoadTo:
             loadTo = std::clamp(v, 0, 2);
