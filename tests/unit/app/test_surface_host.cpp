@@ -1153,7 +1153,11 @@ TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation c
 
     surf.performer().toggleStripHold();
     surf.performer().setXyFxStripActive(true);
-    surf.performer().strip(90, true); // contact true
+    surf.performer().strip(90, true);  // contact true
+    surf.performer().strip(90, false); // release while HOLD active -> latch 90
+
+    CHECK_FALSE(surf.performer().stripTouched());
+    CHECK(surf.performer().stripPosition() == 90);
 
     bus.replaceProject(std::make_unique<model::Project>());
 

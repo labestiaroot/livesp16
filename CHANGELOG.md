@@ -7,6 +7,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Block 2 (`Ola SSOT-Deep P1`, `PR-SSOT-1`–`PR-SSOT-QA`):**
+  - **`PR-SSOT-1` (`#105`):** Monotonic `UiFeed::transportSeq`, effective-BPM `heardPpq` (`ppqPerFrame()`), shared `UiSync::heardPatternStep()` helper, and ARMv7 `FPSCR.FZ | FPSCR.DN` regression guard.
+  - **`PR-SSOT-2` (`#106`):** Unified `dsp::GainLaw` semantic helpers (`masterGain`, `headphoneGain`, `sendGain`) and RED-01 signed ping correlation guard.
+  - **`PR-SSOT-3` (`#107`):** Unified `domain::effectiveTrackMuted()` and `Performer::resetStripState()` on project load (preserving PR `#99` `xyFxStripActive_` routing).
+  - **`PR-SSOT-QA`:** `10/10` (`100%`) L4 Mutation Testing certification across Block 2 (`M-S1-01`..`M-S3-02`) with forensic killer tests in `test_engine.cpp`, `test_gui_glue.cpp`, and `test_surface_host.cpp`.
 - **CI Upgrade (`PR-CI-1`–`PR-CI-3`):**
   - **Stage 1 Clang Fast-Fail Gate (`PR-CI-1`):** Added `clang-compile-gate` (`linux-clang`, `APP_BUILD_TESTS=OFF`) blocking heavy downstream CI jobs on Clang/Werror regressions.
   - **GHCR CI Containers (`PR-CI-2a` / `PR-CI-2b`):** Added `toolchain/ci-host.Dockerfile` (`ubuntu:24.04` + LLVM/Clang/GCC/dev deps) and `.github/workflows/ci-images.yml` publishing `livesp16-toolchain:v2-gcc13` and `livesp16-ci-host:ubuntu-24.04` to GHCR.
@@ -201,9 +206,17 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     strictly isolated DIN MIDI and display backlight controls.
 
 ### Changed
+- **Block 2 SSOT Projection & Hardware Feedback (`PR-SSOT-2`–`PR-SSOT-3`):**
+  - **`PR-SSOT-2` (`#106`):** Drove the Prophet-6 AFS `ACTIVE` hardware LED exclusively from `feed->afsLooping` and aligned `Feeds::poll`/`UiSync` rack peak and gain-reduction silencing.
+  - **`PR-SSOT-3` (`#107`):** Enforced strict `CommandBus::dirty()` projection in `UiSync`.
 - **CI Containerization, Sharding & ARMv7 Parallelism (`PR-CI-1`–`PR-CI-2b`):**
   - Migrated host CI jobs (`clang-compile-gate`, `build`, `bench`, `sdk`, `rt-audit`, `clang-tidy`, `relsan`, `diff-coverage`) to pre-baked `ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04` with `defaults.run.shell: bash` while keeping `tsan` on bare `ubuntu-24.04` for `sysctl vm.mmap_rnd_bits=28`.
   - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
+
+### Fixed
+- **Block 2 Transport Adoption & Strip Lifecycle (`PR-SSOT-1`, `PR-SSOT-3`):**
+  - **`PR-SSOT-1` (`#105`):** Eliminated the `kSettleBlocks` blind window via immediate seq-aware `Performer::observe()`/`observeQueued()` adoption.
+  - **`PR-SSOT-3` (`#107`):** Reset stale performer strip state on project load via `Performer::resetStripState()` without clobbering PR `#99` `xyFxStripActive_` routing.
 
 ## [0.0.1] - 2026-12-02
 

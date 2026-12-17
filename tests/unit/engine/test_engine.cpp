@@ -1645,4 +1645,33 @@ TEST_CASE("SSOT: publishFeed heardPpq follows effective ppqPerFrame (nudge) not 
     CHECK(heardDelta == Catch::Approx(effectivePpf * engine::kBlockFrames).margin(1e-9));
     // And it must NOT match the stored-bpm rate.
     CHECK(std::fabs(heardDelta - storedPpf * engine::kBlockFrames) > 1e-9);
+
+    // M-S1-02: heardPpq lead must follow effective ppqPerFrame with explicit output latency.
+    const double stepNs = static_cast<double>(engine::kBlockFrames) * 1e9 / sr;
+    auto processLatencyBlock = [&](double timeNs) {
+        std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+        std::array<const float*, 2> in {l.data(), r.data()};
+        engine::AudioIO io;
+        io.in = in.data();
+        io.numIn = 2;
+        io.out = out.data();
+        io.numOut = Engine::kOutputs;
+        io.frames = engine::kBlockFrames;
+        io.timeNs = static_cast<uint64_t>(timeNs);
+        io.outputLatencyFrames = 128;
+        base::rt::ScopedRealtimeThread rt;
+        e->process(io);
+    };
+    processLatencyBlock(stepNs);
+    const auto leadA = e->uiFeed();
+    processLatencyBlock(stepNs * 2.0);
+    const auto leadB = e->uiFeed();
+
+    CHECK((leadA.ppq - leadA.heardPpq) == Catch::Approx(128.0 * effectivePpf).margin(1e-6));
+    CHECK(std::fabs((leadA.ppq - leadA.heardPpq) - 128.0 * storedPpf) > 1e-4);
+    CHECK((leadB.heardPpq - leadA.heardPpq) == Catch::Approx(effectivePpf * engine::kBlockFrames).margin(1e-9));
 }

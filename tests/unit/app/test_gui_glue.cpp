@@ -842,24 +842,41 @@ TEST_CASE("fillUiState: tracks[i].muted matches domain::effectiveTrackMuted duri
 
     gui::UiState st;
     app::fillUiState(st, p, nullptr);
-    const bool anySolo = true;
-    for (int t = 0; t < base::kTracks; ++t)
-    {
-        CHECK(st.tracks[static_cast<std::size_t>(t)].muted ==
-              domain::effectiveTrackMuted(p.scenes[0].tracks[static_cast<std::size_t>(t)].mute,
-                                         p.scenes[0].tracks[static_cast<std::size_t>(t)].solo,
-                                         anySolo));
-    }
+    // anySolo true: muted track stays muted, soloed track audible, all others muted by solo.
+    CHECK(st.tracks[0].muted);
+    CHECK_FALSE(st.tracks[1].muted);
+    CHECK(st.tracks[2].muted);
+    CHECK(st.tracks[3].muted);
+    CHECK(st.tracks[4].muted);
+    CHECK(st.tracks[5].muted);
+    CHECK(st.tracks[6].muted);
+    CHECK(st.tracks[7].muted);
+    CHECK(st.tracks[8].muted);
+    CHECK(st.tracks[9].muted);
+    CHECK(st.tracks[10].muted);
+    CHECK(st.tracks[11].muted);
+    CHECK(st.tracks[12].muted);
+    CHECK(st.tracks[13].muted);
+    CHECK(st.tracks[14].muted);
+    CHECK(st.tracks[15].muted);
 
     // Solo transition: clear the solo -> anySolo false.
     p.scenes[0].tracks[1].solo = false;
     app::fillUiState(st, p, nullptr);
-    const bool anySolo2 = false;
-    for (int t = 0; t < base::kTracks; ++t)
-    {
-        CHECK(st.tracks[static_cast<std::size_t>(t)].muted ==
-              domain::effectiveTrackMuted(p.scenes[0].tracks[static_cast<std::size_t>(t)].mute,
-                                         p.scenes[0].tracks[static_cast<std::size_t>(t)].solo,
-                                         anySolo2));
-    }
+    CHECK(st.tracks[0].muted);
+    CHECK_FALSE(st.tracks[1].muted);
+    CHECK_FALSE(st.tracks[2].muted);
+    CHECK_FALSE(st.tracks[3].muted);
+    CHECK_FALSE(st.tracks[4].muted);
+    CHECK_FALSE(st.tracks[5].muted);
+    CHECK_FALSE(st.tracks[6].muted);
+    CHECK_FALSE(st.tracks[7].muted);
+    CHECK_FALSE(st.tracks[8].muted);
+    CHECK_FALSE(st.tracks[9].muted);
+    CHECK_FALSE(st.tracks[10].muted);
+    CHECK_FALSE(st.tracks[11].muted);
+    CHECK_FALSE(st.tracks[12].muted);
+    CHECK_FALSE(st.tracks[13].muted);
+    CHECK_FALSE(st.tracks[14].muted);
+    CHECK_FALSE(st.tracks[15].muted);
 }
