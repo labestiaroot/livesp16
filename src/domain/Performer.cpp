@@ -179,7 +179,8 @@ void Performer::strip(int position, bool contact) noexcept
     if (bridge_ != nullptr)
         bridge_->control(ControlId::RibbonStrip, static_cast<float>(stripPos_), contact);
     if (xyFxStripActive_ && bridge_ != nullptr)
-        bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), contact, static_cast<int>(engine::fxbank::XyField::Strip));
+        bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), contact,
+                         static_cast<int>(engine::fxbank::XyField::StripTouch));
 }
 
 void Performer::resetStripState() noexcept
@@ -192,7 +193,8 @@ void Performer::resetStripState() noexcept
     {
         bridge_->control(ControlId::RibbonStrip, static_cast<float>(stripPos_), false);
         if (xyFxStripActive_ && bridge_ != nullptr)
-            bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), false, static_cast<int>(engine::fxbank::XyField::Strip));
+            bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), false,
+                             static_cast<int>(engine::fxbank::XyField::StripTouch));
     }
 }
 

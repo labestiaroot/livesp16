@@ -136,7 +136,7 @@ struct XyFxState
     int output = 0;
     bool stripEnabled = false;
     bool active = false;
-    bool bypassed = true;
+    bool bypassed = false;
     Unknown unknown {};
     friend bool operator== (const XyFxState&, const XyFxState&) = default;
 };
