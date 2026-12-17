@@ -95,14 +95,17 @@ inline int Parser::dataBytes(std::uint8_t s) noexcept
 
 template <class Sink> void Parser::flushSysex(std::int64_t t, bool last, bool aborted, Sink& sink) noexcept
 {
-    Message m;
-    m.kind = Message::Kind::Sysex;
-    m.bytes = {sysex_.data(), sysexLen_};
-    m.timeNs = sysexFirst_ ? sysexTime_ : t;
-    m.first = sysexFirst_;
-    m.last = last;
-    m.aborted = aborted;
-    sink(static_cast<const Message&>(m));
+    if (sysexLen_ > 0)
+    {
+        Message m;
+        m.kind = Message::Kind::Sysex;
+        m.bytes = {sysex_.data(), sysexLen_};
+        m.timeNs = sysexFirst_ ? sysexTime_ : t;
+        m.first = sysexFirst_;
+        m.last = last;
+        m.aborted = aborted;
+        sink(static_cast<const Message&>(m));
+    }
     sysexFirst_ = false;
     sysexLen_ = 0;
 }

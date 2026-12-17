@@ -82,6 +82,8 @@ base::Result<void> PortManager::attach(int slot, std::unique_ptr<hal::MidiPort> 
     s->writer.configure(c);
     s->port = std::move(port);
     // A new producer / consumer on the slot's queues (the previous threads are gone and outMask_ bit is cleared).
+    // Release dead threads' ownership so this (message) thread can drain, then release the drain claim so the new
+    // writer/reader threads can claim their SPSC sides.
     hub_.consumeOut(slot);
     mergeReady_[static_cast<std::size_t>(slot)].consume();
     hub_.releasePort(slot);
