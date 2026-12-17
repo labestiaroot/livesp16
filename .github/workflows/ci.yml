@@ -26,6 +26,11 @@ on:
 
 permissions:
   contents: read
+  packages: read
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -48,12 +53,13 @@ jobs:
     needs: [lint]
     timeout-minutes: 10
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache
       - name: Restore ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
@@ -81,14 +87,15 @@ jobs:
       matrix:
         preset: [linux-gcc, linux-clang, headless]
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache
       - name: Restore ccache
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.preset }}
           max-size: 1G
@@ -130,14 +137,15 @@ jobs:
     needs: [lint, clang-compile-gate]
     timeout-minutes: 20
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
       - name: Restore ccache (linux-release)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: linux-release
           max-size: 1G
@@ -243,10 +251,13 @@ jobs:
     needs: [lint]
     timeout-minutes: 10
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build the example synth on its own (sdk/sp16-clap)
         run: |
           cmake -S sdk/sp16-clap -B build/sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror
@@ -254,24 +265,22 @@ jobs:
       - name: Scanner checks (exports, ELF)
         run: sdk/sp16-clap/check-plugin.sh build/sdk/sp16_example_synth.clap
 
-  armel:
-    name: armel (unit-armel + armel-headless NEON)
+  armel-build:
+    name: armel-build (unit-armel + armel-headless)
     needs: [lint, clang-compile-gate]
-    timeout-minutes: 90
+    timeout-minutes: 45
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v4
-      - name: Build SP-16 armel toolchain image
-        uses: docker/build-push-action@v7
+      - uses: docker/login-action@v3
         with:
-          context: toolchain
-          load: true
-          tags: sp16-toolchain:v2-gcc13
-          cache-from: type=gha,scope=toolchain-v2
-          cache-to: type=gha,mode=max,scope=toolchain-v2
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull SP-16 armel toolchain image
+        run: docker pull ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13
       - name: Restore ccache (unit-armel)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: unit-armel
           max-size: 1G
@@ -285,7 +294,7 @@ jobs:
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
             -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
-            sp16-toolchain:v2-gcc13 sh -ec '
+            ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13 sh -ec '
             trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
             cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             grep -E "^(CMAKE_BUILD_TYPE|CMAKE_C_FLAGS_RELEASE|CMAKE_CXX_FLAGS_RELEASE):" build/unit-armel/CMakeCache.txt || true
@@ -302,18 +311,18 @@ jobs:
             md5sum deliverables/unit-armel/livesp16 build/unit-armel/src/app/livesp16
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Run armel-headless NEON parity and qemu-arm suite
+      - name: Cross-build armel-headless and verify glibc
         run: |
           CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
           mkdir -p "$CCACHE_HOST_DIR"
-          CCACHE_HOST_DIR="$CCACHE_HOST_DIR" bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
+          CCACHE_HOST_DIR="$CCACHE_HOST_DIR" bash scripts/armel-check.sh --build-only --image ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13
       - name: ELF RT audit (unit-armel + armel-headless)
         env:
           HOST_WORKSPACE: ${{ github.workspace }}
         run: |
           docker run --rm -v "${HOST_WORKSPACE}":/w -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-            sp16-toolchain:v2-gcc13 sh -ec '
+            ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13 sh -ec '
             trap "chown \$HOST_UID:\$HOST_GID /w/diag-rt-audit-armel.log 2>/dev/null || true" EXIT
             rc=0
             {
@@ -346,6 +355,17 @@ jobs:
           name: armel-binary
           path: deliverables/unit-armel/livesp16
           if-no-files-found: error
+      - name: Pack armel-headless tests for QEMU shards
+        run: |
+          tar --exclude='CMakeFiles' --exclude='*.o' --exclude='*.a' -czf armel-headless-tests.tar.gz build/armel-headless
+          ls -lh armel-headless-tests.tar.gz
+      - name: Upload armel-headless tests
+        uses: actions/upload-artifact@v6
+        with:
+          name: armel-headless-tests
+          path: armel-headless-tests.tar.gz
+          retention-days: 1
+          if-no-files-found: error
       - name: Pack /opt/sp16 toolchain tarball (on-demand)
         if: github.event_name == 'workflow_dispatch' && inputs.export_toolchain == true
         env:
@@ -353,7 +373,7 @@ jobs:
         run: |
           docker run --rm -v "${HOST_WORKSPACE}":/w -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-            sp16-toolchain:v2-gcc13 sh -ec '
+            ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13 sh -ec '
             trap "chown \$HOST_UID:\$HOST_GID /w/sp16-toolchain-v2-gcc13.tar.zst 2>/dev/null || true" EXIT
             tar -I "zstd -T0 -6" -cf /w/sp16-toolchain-v2-gcc13.tar.zst -C /opt sp16
             ls -lh /w/sp16-toolchain-v2-gcc13.tar.zst'
@@ -365,6 +385,37 @@ jobs:
           path: sp16-toolchain-v2-gcc13.tar.zst
           retention-days: 7
           if-no-files-found: error
+
+  armel-qemu:
+    name: armel-qemu (NEON parity shard ${{ matrix.shard }}/2)
+    needs: [armel-build]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull SP-16 armel toolchain image
+        run: docker pull ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13
+      - name: Download armel-headless tests
+        uses: actions/download-artifact@v6
+        with:
+          name: armel-headless-tests
+          path: .
+      - name: Extract armel-headless tests
+        run: tar -xzf armel-headless-tests.tar.gz
+      - name: Run armel-headless NEON parity and qemu-arm suite (shard ${{ matrix.shard }}/2)
+        env:
+          ARMEL_SHARD_INDEX: ${{ matrix.shard }}
+          ARMEL_SHARD_TOTAL: 2
+        run: bash scripts/armel-check.sh --test-only --image ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13
 
   tsan:
     name: tsan
@@ -421,19 +472,20 @@ jobs:
     needs: [lint, clang-compile-gate]
     timeout-minutes: 25
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache binutils
       - name: Restore ccache (linux-clang)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: linux-clang
           max-size: 1G
       - name: Restore ccache (linux-release)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: linux-release
           max-size: 1G
@@ -479,21 +531,22 @@ jobs:
     needs: [lint, clang-compile-gate]
     timeout-minutes: 35
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang clang-tidy ccache
       - name: Restore ccache (clang-tidy-linux-clang)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: clang-tidy-linux-clang
           max-size: 1G
       - name: Restore ccache (clang-tidy-headless)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: clang-tidy-headless
           max-size: 1G
@@ -536,20 +589,28 @@ jobs:
           if-no-files-found: warn
 
   relsan:
-    name: relsan
+    name: relsan (shard ${{ matrix.shard }}/2)
     needs: [lint, clang-compile-gate]
     timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
       - name: Restore ccache (headless-relsan)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: headless-relsan
+          restore-keys: |
+            headless-relsan-
+            headless-relsan
           max-size: 1G
       - name: Configure and build headless-relsan
         env:
@@ -560,33 +621,33 @@ jobs:
           grep -q "^APP_RT_CHECKS:BOOL=ON$" build/headless-relsan/CMakeCache.txt
           cmake --build --preset headless-relsan -j"$(nproc)"
           ccache -s
-      - name: Run RelWithDebInfo ASan+UBSan+RT unit tests
+      - name: Run RelWithDebInfo ASan+UBSan+RT unit tests (shard ${{ matrix.shard }}/2)
         env:
           UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
         run: |
           set -o pipefail
           ulimit -c 0
-          ctest --preset headless-relsan --output-on-failure --parallel "$(nproc)" 2>&1 | tee diag-relsan.log
+          ctest --preset headless-relsan --output-on-failure -j "$(nproc)" -I "${{ matrix.shard }},,2" 2>&1 | tee "diag-relsan-shard-${{ matrix.shard }}.log"
       - name: Summarize RelSan
         if: always()
         run: |
           {
-            echo "### RelSan"
-            echo "- Failed tests line: $(grep -E "tests failed out of" diag-relsan.log 2>/dev/null | tail -n 1 || echo "n/a")"
+            echo "### RelSan (shard ${{ matrix.shard }}/2)"
+            echo "- Failed tests line: $(grep -E "tests failed out of" "diag-relsan-shard-${{ matrix.shard }}.log" 2>/dev/null | tail -n 1 || echo "n/a")"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload RelSan log
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: diag-relsan
-          path: diag-relsan.log
+          name: relsan-log-shard-${{ matrix.shard }}
+          path: diag-relsan-shard-${{ matrix.shard }}.log
           retention-days: 14
           if-no-files-found: warn
 
   publish-nightly:
     name: publish nightly pre-release
     timeout-minutes: 15
-    needs: [lint, build, bench, sdk, armel, rt-audit, clang-tidy, relsan, tsan]
+    needs: [lint, build, bench, sdk, armel-build, armel-qemu, rt-audit, clang-tidy, relsan, tsan]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/two-layer')
     permissions:
       contents: write

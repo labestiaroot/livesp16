@@ -901,17 +901,24 @@ class WorkflowInvariantsTests(unittest.TestCase):
         ci = self._load_yaml(CI_YML)
         jobs = ci["jobs"]
 
+        self.assertEqual(
+            ci.get("defaults", {}).get("run", {}).get("shell"),
+            "bash",
+            "ci.yml must set defaults.run.shell to bash",
+        )
+
         blocking_jobs = (
-            "lint",
-            "build",
-            "bench",
-            "sdk",
-            "armel",
-            "rt-audit",
-            "clang-tidy",
+            "clang-compile-gate",
+            "armel-build",
+            "armel-qemu",
             "relsan",
             "tsan",
-            "publish-nightly",
+            "clang-tidy",
+            "rt-audit",
+            "build",
+            "lint",
+            "bench",
+            "sdk",
         )
         for job_id in blocking_jobs:
             self.assertIn(job_id, jobs, f"Missing blocking job '{job_id}' in ci.yml")
@@ -928,12 +935,12 @@ class WorkflowInvariantsTests(unittest.TestCase):
                     f"Blocking job '{job_id}' step '{step_name}' must not set continue-on-error: true",
                 )
 
-        # armel RT-audit step must exist and remain strictly blocking
+        # armel-build RT-audit step must exist and remain strictly blocking
         armel_rt_steps = [
-            s for s in jobs["armel"].get("steps", [])
+            s for s in jobs["armel-build"].get("steps", [])
             if "ELF RT audit" in s.get("name", "")
         ]
-        self.assertEqual(len(armel_rt_steps), 1, "armel job must have ELF RT audit step")
+        self.assertEqual(len(armel_rt_steps), 1, "armel-build job must have ELF RT audit step")
         self.assertIsNot(armel_rt_steps[0].get("continue-on-error", False), True)
 
         # tsan must split timing-sensitive midi/sync tests from parallel ctest sweep
@@ -962,23 +969,24 @@ class WorkflowInvariantsTests(unittest.TestCase):
                     "build",
                     "bench",
                     "sdk",
-                    "armel",
+                    "armel-build",
+                    "armel-qemu",
                     "rt-audit",
                     "clang-tidy",
                     "relsan",
                     "tsan",
                 ]
             ),
-            "publish-nightly must gate on all 9 blocking jobs (clang-tidy included)",
+            "publish-nightly must gate on all blocking jobs (clang-tidy included)",
         )
-        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 9)
+        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 10)
 
         # Artifact uploads remain active on always() for promoted + diagnostic jobs
         artifact_jobs = {
             "tsan": "diag-tsan",
             "rt-audit": "diag-rt-audit",
             "clang-tidy": "diag-clang-tidy",
-            "relsan": "diag-relsan",
+            "relsan": "relsan-log-shard-${{ matrix.shard }}",
         }
         for job_id, artifact_name in artifact_jobs.items():
             self.assertIn(job_id, jobs, f"Missing job '{job_id}' in ci.yml")
@@ -1058,9 +1066,9 @@ class WorkflowInvariantsTests(unittest.TestCase):
 
         self.assertGreaterEqual(jobs["relsan"]["timeout-minutes"], 55)
 
-        # armel step also uploads diag-rt-audit-armel
+        # armel-build step also uploads diag-rt-audit-armel
         armel_uploads = [
-            s for s in jobs["armel"]["steps"]
+            s for s in jobs["armel-build"]["steps"]
             if s.get("with", {}).get("name") == "diag-rt-audit-armel"
         ]
         self.assertEqual(len(armel_uploads), 1)
