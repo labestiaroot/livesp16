@@ -28,6 +28,10 @@ permissions:
   contents: read
   packages: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -604,6 +608,9 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: headless-relsan
+          restore-keys: |
+            headless-relsan-
+            headless-relsan
           max-size: 1G
       - name: Configure and build headless-relsan
         env:
