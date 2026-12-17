@@ -92,6 +92,8 @@ struct MixerRig
         cfg.values = &values;
         cfg.commands = [this](const gui::UiCommand& c) {
             cmds.push_back(c);
+            if (c.id == "scene.focus" && shell)
+                shell->state().focusedScene = c.a;
             return true;
         };
         shell = std::make_unique<gui::Shell>(std::move(cfg));

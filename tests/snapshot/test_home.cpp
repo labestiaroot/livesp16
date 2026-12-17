@@ -177,19 +177,23 @@ TEST_CASE("snapshot.home: SceneView PR-D2 SHIFT overlay context-awareness (RACKS
     gui::screens::registerAll(screens, bodies);
     gui::screens::registerPopups(popups);
 
+    gui::Shell* shellPtr = nullptr;
     gui::ShellConfig cfg;
     cfg.screens = &screens;
     cfg.bodies = &bodies;
     cfg.popups = &popups;
     cfg.values = &values;
     cfg.measure = &snapshot::measure;
-    cfg.commands = [&sent](const gui::UiCommand& c) {
+    cfg.commands = [&sent, &shellPtr](const gui::UiCommand& c) {
         sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                        std::to_string(c.c));
+        if (c.id == "scene.focus" && shellPtr != nullptr)
+            shellPtr->state().focusedScene = c.a;
         return true;
     };
 
     gui::Shell shell(std::move(cfg));
+    shellPtr = &shell;
     snapshot::homeTracks(shell.state());
     shell.state().scene = 3;
     shell.state().focusedScene = -1;
@@ -370,19 +374,23 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
     gui::screens::registerAll(screens, bodies);
     gui::screens::registerPopups(popups);
 
+    gui::Shell* shellPtr = nullptr;
     gui::ShellConfig cfg;
     cfg.screens = &screens;
     cfg.bodies = &bodies;
     cfg.popups = &popups;
     cfg.values = &values;
     cfg.measure = &snapshot::measure;
-    cfg.commands = [&sent](const gui::UiCommand& c) {
+    cfg.commands = [&sent, &shellPtr](const gui::UiCommand& c) {
         sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                        std::to_string(c.c));
+        if (c.id == "scene.focus" && shellPtr != nullptr)
+            shellPtr->state().focusedScene = c.a;
         return true;
     };
 
     gui::Shell shell(std::move(cfg));
+    shellPtr = &shell;
     snapshot::homeTracks(shell.state());
     shell.state().scene = 1;
     shell.state().selectedTrack = 1;

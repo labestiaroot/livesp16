@@ -124,3 +124,46 @@ TEST_CASE("UtilitySync: transport.metronomeMonitor reaches MetronomePhonesOnly",
         CHECK_FALSE(engine.engine().metronomePhonesOnly());
     }
 }
+
+TEST_CASE("UtilitySync: transport.metronomeMonitor posts MetronomeMonitor for modes 0/1/2 and browse.previewMonitor persists",
+          "[app][utility][pr2][monitor]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    app::SettingsValues settings;
+    edit::CommandBus bus;
+    settings.attachProject(&bus);
+    app::UtilitySync sync(engine.bridge(), settings, &bus);
+    const auto step = [&] {
+        sync.frame();
+        engine.engine().processBlock();
+    };
+
+    // Browse persists/restores browse.previewMonitor via SettingsValues backend key.
+    CHECK(settings.get("browse.previewMonitor", 0) == 0.0f);
+    settings.set("browse.previewMonitor", 0, 1.0f);
+    CHECK(settings.get("browse.previewMonitor", 0) == 1.0f);
+
+    step();
+    CHECK(engine.engine().metronomeMonitor() == 0);
+
+    settings.set("transport.metronomeMonitor", 0, 1);
+    const auto before1 = sync.posts();
+    step();
+    CHECK(sync.posts() - before1 == 1);
+    CHECK(sync.wanted().metronomeMonitor == 1);
+    CHECK(engine.engine().metronomeMonitor() == 1);
+
+    settings.set("transport.metronomeMonitor", 0, 2);
+    const auto before2 = sync.posts();
+    step();
+    CHECK(sync.posts() - before2 == 1);
+    CHECK(sync.wanted().metronomeMonitor == 2);
+    CHECK(engine.engine().metronomeMonitor() == 2);
+
+    settings.set("transport.metronomeMonitor", 0, 0);
+    const auto before0 = sync.posts();
+    step();
+    CHECK(sync.posts() - before0 == 1);
+    CHECK(sync.wanted().metronomeMonitor == 0);
+    CHECK(engine.engine().metronomeMonitor() == 0);
+}

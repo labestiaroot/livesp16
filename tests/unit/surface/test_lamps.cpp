@@ -122,8 +122,10 @@ TEST_CASE("the pad ladder: muted off, solo-silenced faint, selected on, others d
     CHECK(resolve(padLamp(LampPadMode::Mute, p), 0).level == 0);
     p.muted = false;
     p.anySolo = true;
+    p.effectiveMuted = true; // silenced by another track's solo
     CHECK(padLamp(LampPadMode::Play, p).mode == LampMode::Faint);
     p.soloed = true;
+    p.effectiveMuted = false; // this pad is the soloed one
     CHECK(padLamp(LampPadMode::Play, p).mode == LampMode::Pulse);
     p.lastHitMs = 5;
     CHECK(padLamp(LampPadMode::Play, p).mode == LampMode::Flash);
@@ -162,6 +164,7 @@ TEST_CASE("the pad ladder: an empty track lights without flashing; a muted pad i
         p.soloed = p.anySolo = true; // muted wins over soloed: off, no breath
         CHECK(padLamp(mode, p).mode == LampMode::Off);
         p.muted = p.soloed = false; // silenced by a solo elsewhere: the smallest light, at every brightness
+        p.effectiveMuted = true;
         CHECK(padLamp(mode, p).mode == LampMode::Faint);
         CHECK(resolve(padLamp(mode, p), 1000).level == kFaintLevel);
         CHECK(resolve(padLamp(mode, p), 1000, LampBrightness::Dimmed3).level >= 1);
@@ -228,6 +231,7 @@ TEST_CASE("the pad ladder: MUTE LED BRIGHTNESS lights a muted pad at its own lev
     u.mutedLevel = mutedPadLevel(4);
     CHECK(padLamp(LampPadMode::Track, u).mode == LampMode::Dim);
     u.anySolo = true; // silenced by a solo elsewhere: still faint, not the mute level
+    u.effectiveMuted = true;
     CHECK(padLamp(LampPadMode::Track, u).mode == LampMode::Faint);
 }
 

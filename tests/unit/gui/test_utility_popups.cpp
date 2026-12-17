@@ -10,6 +10,7 @@
 #include "gui/screens/utility/UtilityView.h"
 #include "gui/widgets/Dialog.h"
 #include "gui/widgets/Message.h"
+#include "gui/widgets/SettingPopup.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -355,4 +356,77 @@ TEST_CASE("ProjectScreen: SAVE TO USB opens SAVE TO chooser for multiple sticks 
     CHECK(src.saveCount == 1);
     CHECK(src.savedTarget == gui::screens::SaveTarget::SaveTo);
     CHECK(src.savedName == "LiveSet_2");
+}
+
+TEST_CASE("utility popups: BROWSE SETTING row 0 Preview Monitor is enabled, reads browse.previewMonitor, and commits browse.setting(4,1)",
+          "[gui][popup][browse][pr2]")
+{
+    class BrowseValues final : public gui::ParamSource
+    {
+    public:
+        const gui::ColumnSpec* spec(std::string_view key) const override
+        {
+            if (key == "browse.previewVolume")
+            {
+                static constexpr gui::ColumnSpec kVol {"PREVIEW VOLUME", gui::ColumnSpec::Kind::Integer, 0.0f, 127.0f};
+                return &kVol;
+            }
+            return nullptr;
+        }
+        float get(std::string_view key, std::uint16_t) const override
+        {
+            const auto it = vals.find(std::string(key));
+            return it == vals.end() ? 0.0f : it->second;
+        }
+        void set(std::string_view key, std::uint16_t, float v) override { vals[std::string(key)] = v; }
+        std::map<std::string, float> vals;
+    };
+
+    gui::ScreenRegistry screens;
+    gui::BodyRegistry bodies;
+    gui::PopupRegistry popups;
+    BrowseValues values;
+    values.set("browse.previewMonitor", 0, 0.0f);
+    gui::screens::registerAll(screens, bodies);
+    gui::screens::registerPopups(popups);
+
+    std::vector<gui::UiCommand> commands;
+    gui::Shell* shellPtr = nullptr;
+    gui::ShellConfig cfg;
+    cfg.screens = &screens;
+    cfg.bodies = &bodies;
+    cfg.popups = &popups;
+    cfg.values = &values;
+    cfg.commands = [&](const gui::UiCommand& c) {
+        commands.push_back(c);
+        if (c.id == "scene.focus" && shellPtr != nullptr)
+            shellPtr->state().focusedScene = c.a;
+        return true;
+    };
+    gui::Shell shell(std::move(cfg));
+    shellPtr = &shell;
+
+    REQUIRE(shell.open("browse.setting"));
+    REQUIRE(shell.topPopup() != nullptr);
+    auto* sp = dynamic_cast<gui::SettingPopup*>(shell.topPopup());
+    REQUIRE(sp != nullptr);
+
+    REQUIRE(sp->focusedRow() == 0);
+    CHECK_FALSE(sp->row(0).disabled);
+    CHECK(sp->row(0).label == "PREVIEW MONITOR");
+    CHECK(sp->row(0).current == 0);
+
+    double now = 1000.0;
+    shell.dispatch({hal::ControlEvent::Kind::Press, hal::Control::SelectorPush}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Release, hal::Control::SelectorPush}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 1}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Press, hal::Control::SelectorPush}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Release, hal::Control::SelectorPush}, now += 50);
+
+    CHECK(values.get("browse.previewMonitor", 0) == 1.0f);
+    REQUIRE_FALSE(commands.empty());
+    const auto& last = commands.back();
+    CHECK(last.id == "browse.setting");
+    CHECK(last.a == 4);
+    CHECK(last.b == 1);
 }
