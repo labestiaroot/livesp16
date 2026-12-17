@@ -1114,3 +1114,58 @@ TEST_CASE("SSOT: SurfaceHost AFS ACTIVE lamp follows feed->afsLooping, not afs.a
     gui.surface().frame(now, &f2);
     CHECK(plat.fakePanel().level_ == 0);
 }
+TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation change and preserves XY routing", "[app][surface][ssot]")
+{
+    app::EngineHost host {2, 0, 44100.0};
+    edit::CommandBus bus;
+    bus.setApplyHook([&host](const edit::ChangeSet& c, const model::Project& pr) { host.sync().apply(c, pr); });
+    host.sync().installProject(bus.project());
+
+    app::GuiHost gui(bus, &host, "");
+    double now = 1000.0;
+    auto& surf = gui.surface();
+
+    auto runBlocksHost = [&](int blocks) {
+        std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, engine::Engine::kOutputs> out {};
+        std::vector<float> silence(engine::kBlockFrames);
+        std::array<const float*, engine::Engine::kInputs> in {};
+        for (int c = 0; c < engine::Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        for (auto& i : in)
+            i = silence.data();
+        for (int k = 0; k < blocks; ++k)
+        {
+            engine::AudioIO io;
+            io.in = in.data();
+            io.numIn = engine::Engine::kInputs;
+            io.out = out.data();
+            io.numOut = engine::Engine::kOutputs;
+            io.frames = engine::kBlockFrames;
+            {
+                base::rt::ScopedRealtimeThread rt;
+                host.engine().process(io);
+            }
+        }
+        host.collect();
+        bus.flush();
+    };
+
+    surf.performer().toggleStripHold();
+    surf.performer().setXyFxStripActive(true);
+    surf.performer().strip(90, true); // contact true
+
+    bus.replaceProject(std::make_unique<model::Project>());
+
+    gui.shell().open("xyfx");
+    surf.frame(now, nullptr);
+    CHECK_FALSE(surf.performer().stripTouched());
+    CHECK(surf.performer().stripPosition() == -1);
+
+    // Subsequent touch still routes to Xy (wiring preserved).
+    surf.performer().strip(40, true);
+    runBlocksHost(4);
+    CHECK(host.engine().xyFx().x() == Catch::Approx(40.0f / 127.0f));
+    surf.performer().strip(40, false);
+    runBlocksHost(2);
+}

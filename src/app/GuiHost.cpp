@@ -229,7 +229,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     }
     fillUiState(state, bus_.project(), live ? &feed : nullptr,
                 static_cast<const gui::popups::InputSourcesView*>(router_.view(gui::popups::kInputSourcesView)),
-                &uiSyncCache_, bus_.revision());
+                &uiSyncCache_, bus_.revision(), &bus_);
     pattern_ = state.pattern - 1;
     const bool cpuChanged = state.cpu.view() != lastCpu_.view() || state.cpuHigh != lastCpuHigh_;
     const bool input = surface_->frame(nowMs, live ? &feed : nullptr);

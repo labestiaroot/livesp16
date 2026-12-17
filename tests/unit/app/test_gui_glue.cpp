@@ -6,6 +6,7 @@
 #include "app/SettingsValues.h"
 #include "app/UiSync.h"
 
+#include "domain/Performer.h"
 #include "domain/SceneOps.h"
 #include "dsp/GainLaw.h"
 #include "edit/CommandBus.h"
@@ -803,4 +804,62 @@ TEST_CASE("SSOT: Feeds::poll + UiSync silence muted/zero-volume racks despite re
     CHECK(feeds.rackGrDb(2) == Catch::Approx(0.0f).margin(0.01f));
     CHECK(feeds.rackPeakHoldDb(1) == Catch::Approx(-120.0f).margin(0.01f));
     CHECK(feeds.rackPeakHoldDb(2) == Catch::Approx(-120.0f).margin(0.01f));
+}
+TEST_CASE("fillUiState: dirty projects strictly from CommandBus across edit -> checkpoint -> undo", "[app][uisync][dirty]")
+{
+    edit::CommandBus bus;
+    gui::UiState st;
+
+    app::fillUiState(st, bus.project(), nullptr, nullptr, nullptr, bus.revision(), &bus);
+    CHECK_FALSE(st.dirty);
+    CHECK_FALSE(bus.dirty());
+
+    const edit::StepAt at {base::SceneIndex {0}, base::PatternIndex {0}, base::TrackIndex {0}, 0};
+    model::StepCell cell;
+    cell.trig = model::Trig::Full;
+    cell.velocity = 100;
+    REQUIRE(bus.execute(std::make_unique<edit::SetStepCell>(at, cell, edit::Coalesce::No)));
+    app::fillUiState(st, bus.project(), nullptr, nullptr, nullptr, bus.revision(), &bus);
+    CHECK(st.dirty);
+    CHECK(bus.dirty());
+
+    bus.checkpoint();
+    app::fillUiState(st, bus.project(), nullptr, nullptr, nullptr, bus.revision(), &bus);
+    CHECK_FALSE(st.dirty);
+    CHECK_FALSE(bus.dirty());
+
+    REQUIRE(bus.undo());
+    app::fillUiState(st, bus.project(), nullptr, nullptr, nullptr, bus.revision(), &bus);
+    CHECK(st.dirty);
+    CHECK(bus.dirty());
+}
+
+TEST_CASE("fillUiState: tracks[i].muted matches domain::effectiveTrackMuted during Solo transitions", "[app][uisync][solo]")
+{
+    model::Project p;
+    p.scenes[0].tracks[0].mute = true;
+    p.scenes[0].tracks[1].solo = true; // anySolo true
+
+    gui::UiState st;
+    app::fillUiState(st, p, nullptr);
+    const bool anySolo = true;
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        CHECK(st.tracks[static_cast<std::size_t>(t)].muted ==
+              domain::effectiveTrackMuted(p.scenes[0].tracks[static_cast<std::size_t>(t)].mute,
+                                         p.scenes[0].tracks[static_cast<std::size_t>(t)].solo,
+                                         anySolo));
+    }
+
+    // Solo transition: clear the solo -> anySolo false.
+    p.scenes[0].tracks[1].solo = false;
+    app::fillUiState(st, p, nullptr);
+    const bool anySolo2 = false;
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        CHECK(st.tracks[static_cast<std::size_t>(t)].muted ==
+              domain::effectiveTrackMuted(p.scenes[0].tracks[static_cast<std::size_t>(t)].mute,
+                                         p.scenes[0].tracks[static_cast<std::size_t>(t)].solo,
+                                         anySolo2));
+    }
 }

@@ -59,10 +59,16 @@ enum class PadMode : std::uint8_t { Play, Track, Mute, Slice, Scale };
 enum class TransportState : std::uint8_t { Stopped, Playing, Paused, PreCount };
 
 // What a pad lamp shows of a track (the lamp ladder, surface/LampRules).
+inline bool effectiveTrackMuted(bool mute, bool solo, bool anySolo) noexcept
+{
+    return mute || (anySolo && !solo);
+}
+
 struct TrackLook
 {
-    int colour = 0;            // the track colour 0–15
+    int colour = 0;            // the track colour 0-15
     bool muted = false, soloed = false;
+    bool effectiveMuted = false; // effective visibility (mute || (anySolo && !solo))
     bool hasContent = false;   // a sample, or a track type that needs none (THRU, MIDI, AS-1, PLUGIN)
     bool noteTrack = false;    // MIDI / AS-1 / PLUGIN: no SLICE mode (manual p.49)
 };
@@ -130,6 +136,7 @@ public:
     void toggleScratchMode() noexcept;
     void toggleStripHold() noexcept;
     void strip(int position, bool contact) noexcept; // position 0…127 (bottom → top)
+    void resetStripState() noexcept;
     void setXyFxStripActive(bool on) noexcept { xyFxStripActive_ = on; }
     void setStripApplyTo(int applyTo) noexcept;      // model::ribbon::ApplyTo; posted when it changes
     void setStripRepeatZones(int zones) noexcept;    // model::ribbon::RepeatZones; posted when it changes
