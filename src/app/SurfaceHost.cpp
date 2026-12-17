@@ -325,6 +325,12 @@ void SurfaceHost::readSettings()
 
 bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
 {
+    const std::uint64_t gen = perf_.bus().generation();
+    if (gen != projectGeneration_)
+    {
+        projectGeneration_ = gen;
+        perf_.resetStripState();
+    }
     if (nowMs - settingsReadMs_ >= kSettingsEveryMs)
     {
         settingsReadMs_ = nowMs;

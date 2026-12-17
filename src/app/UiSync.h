@@ -8,6 +8,7 @@
 #pragma once
 
 #include "base/Limits.h"
+#include "edit/CommandBus.h"
 #include "engine/Engine.h"
 
 #include <array>
@@ -45,7 +46,14 @@ struct UiSyncCache
 // missing (the HOME tile's ⚠, UID-504). Null: unknown, nothing is marked.
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs = nullptr,
-                 UiSyncCache* cache = nullptr, std::uint64_t projectRevision = 0) noexcept;
+                 UiSyncCache* cache = nullptr, std::uint64_t projectRevision = 0,
+                 bool dirty = false) noexcept;
+void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
+                 std::uint64_t projectRevision, const edit::CommandBus& bus) noexcept;
+void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
+                 std::uint64_t projectRevision, const edit::CommandBus* bus) noexcept;
 // The engine's feed into the shell's EngineFeeds (meters, play positions).
 void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept;
 

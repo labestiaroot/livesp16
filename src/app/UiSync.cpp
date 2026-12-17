@@ -1,5 +1,6 @@
 #include "app/UiSync.h"
 
+#include "domain/Performer.h"
 #include "domain/SceneOps.h"
 #include "dsp/GainLaw.h"
 #include "gui/core/Feeds.h"
@@ -42,8 +43,9 @@ int trackDeviceCount(const model::Track& tr) noexcept
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
-                 std::uint64_t projectRevision) noexcept
+                 std::uint64_t projectRevision, bool dirty) noexcept
 {
+    st.dirty = dirty;
     const int playingScene =
         feed != nullptr ? (feed->scene & (base::kScenes - 1)) : (p.settings.currentScene & (base::kScenes - 1));
     st.scene = playingScene + 1;
@@ -79,7 +81,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             const auto& x = scene.tracks[static_cast<std::size_t>(t)];
             auto& s = st.tracks[static_cast<std::size_t>(t)];
             s.typeBadge = kTypes[static_cast<std::size_t>(x.type) % std::size(kTypes)];
-            s.muted = x.mute || (anySolo && ! x.solo);
+            s.muted = domain::effectiveTrackMuted(x.mute, x.solo, anySolo);
             s.soloed = x.solo;
             s.missing = false;
             s.activePattern = p.effectivePattern(viewScene, t) + 1;
@@ -265,6 +267,20 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
                 st.notice.set({});
         }
     }
+}
+
+void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
+                 std::uint64_t projectRevision, const edit::CommandBus& bus) noexcept
+{
+    fillUiState(st, p, feed, inputs, cache, projectRevision, bus.dirty());
+}
+
+void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
+                 std::uint64_t projectRevision, const edit::CommandBus* bus) noexcept
+{
+    fillUiState(st, p, feed, inputs, cache, projectRevision, bus != nullptr ? bus->dirty() : false);
 }
 
 void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept

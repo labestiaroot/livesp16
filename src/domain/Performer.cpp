@@ -182,6 +182,20 @@ void Performer::strip(int position, bool contact) noexcept
         bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), contact, static_cast<int>(engine::fxbank::XyField::Strip));
 }
 
+void Performer::resetStripState() noexcept
+{
+    stripPos_ = 0;
+    stripLatched_ = -1;
+    const bool wasContact = stripContact_;
+    stripContact_ = false;
+    if (wasContact && bridge_ != nullptr)
+    {
+        bridge_->control(ControlId::RibbonStrip, static_cast<float>(stripPos_), false);
+        if (xyFxStripActive_ && bridge_ != nullptr)
+            bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), false, static_cast<int>(engine::fxbank::XyField::Strip));
+    }
+}
+
 void Performer::setStripApplyTo(int applyTo) noexcept
 {
     const int v = std::clamp(applyTo, 0, static_cast<int>(model::ribbon::ApplyTo::AllTracks));
@@ -824,10 +838,13 @@ bool Performer::undoRecordingPass()
 TrackLook Performer::track(int scene, int track) const noexcept
 {
     const auto& t = trackAt(bus_.project(), scene, track);
+    const auto& tracks = bus_.project().scenes[static_cast<std::size_t>(wrap(scene, base::kScenes))].tracks;
+    const bool anySolo = std::any_of(tracks.begin(), tracks.end(), [](const model::Track& x) { return x.solo; });
     TrackLook l;
     l.colour = wrap(t.colour, base::kTracks);
     l.muted = t.mute;
     l.soloed = t.solo;
+    l.effectiveMuted = effectiveTrackMuted(t.mute, t.solo, anySolo);
     l.hasContent = t.type != model::TrackType::Sample || ! t.playback.sample.empty();
     l.noteTrack = t.type == model::TrackType::Midi || t.type == model::TrackType::As1 || t.type == model::TrackType::Plugin;
     return l;
