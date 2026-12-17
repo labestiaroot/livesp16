@@ -909,7 +909,7 @@ int run(hal::PlatformSettings settings)
                 snap.periods = audioStats.periods;
                 snap.periodFrames = audio ? audio->format().periodFrames : request.periodFrames;
                 snap.rssKb = sysSnap.rssKb;
-                snap.tempC = sysSnap.tempC;
+                snap.tempC = static_cast<double>(sysSnap.tempC);
                 snap.scene = f.scene + 1;
                 snap.pattern = f.pattern + 1;
                 snap.ampEnvelopeDropped = engine->engine().sources().envelopes().droppedEvents();
