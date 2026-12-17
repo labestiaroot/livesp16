@@ -11,13 +11,12 @@ namespace gui::screens::xyfx
 class XyFxBody final : public Widget
 {
 public:
-    explicit XyFxBody(const BodyArgs& a) noexcept : host_(a.host) {}
+    explicit XyFxBody(const BodyArgs&) noexcept {}
     RectF bounds() const noexcept override { return {0.0f, 0.0f, 1280.0f, 768.0f}; }
     void build(DrawList&, const UiContext&) const override {}
     bool handle(const hal::ControlEvent&, UiContext&) override { return false; }
 
 private:
-    ScreenHost* host_ = nullptr;
 };
 
 std::unique_ptr<Widget> makeXyFx(const ScreenSpec&, const BodyArgs&);
