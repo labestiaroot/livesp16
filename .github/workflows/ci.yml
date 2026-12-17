@@ -43,8 +43,38 @@ jobs:
           ./scripts/ci-audit.sh --lint
           python3 tools/release/test_release_tools.py
 
+  clang-compile-gate:
+    name: clang-compile-gate (fast-fail)
+    needs: [lint]
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang ccache
+      - name: Restore ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: linux-clang-gate
+          restore-keys: |
+            linux-clang-
+          max-size: 1G
+      - name: Configure
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: cmake --preset linux-clang -DAPP_BUILD_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --build --preset linux-clang --target livesp16 --parallel
+          ccache -s
+
   build:
     name: ${{ matrix.preset }}
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -97,6 +127,7 @@ jobs:
 
   bench:
     name: benchmarks (linux-release, regression gate)
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
@@ -209,6 +240,7 @@ jobs:
 
   sdk:
     name: CLAP SDK example
+    needs: [lint]
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
@@ -224,6 +256,7 @@ jobs:
 
   armel:
     name: armel (unit-armel + armel-headless NEON)
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 90
     runs-on: ubuntu-24.04
     steps:
@@ -270,7 +303,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Run armel-headless NEON parity and qemu-arm suite
-        run: bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
+        run: |
+          CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
+          mkdir -p "$CCACHE_HOST_DIR"
+          CCACHE_HOST_DIR="$CCACHE_HOST_DIR" bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
       - name: ELF RT audit (unit-armel + armel-headless)
         env:
           HOST_WORKSPACE: ${{ github.workspace }}
@@ -332,6 +368,7 @@ jobs:
 
   tsan:
     name: tsan
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 45
     runs-on: ubuntu-24.04
     steps:
@@ -381,6 +418,7 @@ jobs:
 
   rt-audit:
     name: rt-audit
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 25
     runs-on: ubuntu-24.04
     steps:
@@ -438,6 +476,7 @@ jobs:
 
   clang-tidy:
     name: clang-tidy
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 35
     runs-on: ubuntu-24.04
     steps:
@@ -498,6 +537,7 @@ jobs:
 
   relsan:
     name: relsan
+    needs: [lint, clang-compile-gate]
     timeout-minutes: 55
     runs-on: ubuntu-24.04
     steps:
