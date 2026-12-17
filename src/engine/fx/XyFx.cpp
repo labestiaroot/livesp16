@@ -306,7 +306,8 @@ void XyFx::setDisabled(bool off) noexcept
 
 bool XyFx::engaged() const noexcept
 {
-    return routedTracks_ != 0 && ! hardStopping_ && (touch_ || stripTouch_ || nudgeFrames_ > 0 || (hold_ && latched_));
+    return ! bypassed_ && routedTracks_ != 0 && ! hardStopping_ &&
+           (touch_ || stripTouch_ || nudgeFrames_ > 0 || ((hold_ || latch_) && latched_));
 }
 
 void XyFx::stop() noexcept
@@ -353,7 +354,7 @@ void XyFx::setContact(bool& contact, bool on) noexcept
         sleeping_ = false;
         idleBlocks_ = 0;
     }
-    else if (contact && hold_ && ! hardStopping_)
+    else if (contact && (hold_ || latch_) && ! hardStopping_)
         latched_ = true;
     contact = on;
     if (! running_ && ! touch_ && ! stripTouch_)
@@ -469,6 +470,9 @@ void XyFx::onField(XyField field, float value, int b) noexcept
             onStrip(0, false);
         strip_ = on;
         break;
+    case XyField::StripTouch:
+        onStrip(static_cast<int>(value), on);
+        break;
     case XyField::Release:
         releaseMs_ = std::clamp(std::isfinite(value) ? value : 0.0f, 0.0f, kXyReleaseMaxMs);
         releaseStep_ = std::min(
@@ -495,6 +499,20 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         limiter_ = on;
         if (! on)
             limGain_ = 1.0f;
+        break;
+    case XyField::Latch:
+        latch_ = on;
+        if (! latch_ && ! hold_ && ! touch_ && ! stripTouch_)
+            latched_ = false;
+        break;
+    case XyField::Bypass:
+        bypassed_ = on;
+        if (bypassed_)
+        {
+            nudgeFrames_ = 0;
+            if (! touch_ && ! stripTouch_)
+                latched_ = false;
+        }
         break;
     case XyField::Count: break;
     }

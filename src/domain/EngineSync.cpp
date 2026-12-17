@@ -151,11 +151,17 @@ bool EngineSync::syncGlobalFx(const model::Project& project)
     ok = bridge_.control(engine::bridge::ControlId::Xy, s.hold ? 1.0f : 0.0f, false,
                          static_cast<int>(engine::fxbank::XyField::Hold)) &&
          ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.latch ? 1.0f : 0.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Latch)) &&
+         ok;
     ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.output), false,
                          static_cast<int>(engine::fxbank::XyField::Output)) &&
          ok;
     ok = bridge_.control(engine::bridge::ControlId::Xy, s.stripEnabled ? 1.0f : 0.0f, false,
                          static_cast<int>(engine::fxbank::XyField::Strip)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.bypassed ? 1.0f : 0.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Bypass)) &&
          ok;
     return ok;
 }
@@ -267,10 +273,13 @@ void EngineSync::installProject(const model::Project& project, const std::functi
     bridge_.control(engine::bridge::ControlId::Xy, xs.y, false, static_cast<int>(engine::fxbank::XyField::Y), 1);
     bridge_.control(engine::bridge::ControlId::Xy, xs.mix * 100.0f, false, static_cast<int>(engine::fxbank::XyField::Mix));
     bridge_.control(engine::bridge::ControlId::Xy, xs.hold ? 1.0f : 0.0f, false, static_cast<int>(engine::fxbank::XyField::Hold));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.latch ? 1.0f : 0.0f, false, static_cast<int>(engine::fxbank::XyField::Latch));
     bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.output), false,
                     static_cast<int>(engine::fxbank::XyField::Output));
     bridge_.control(engine::bridge::ControlId::Xy, xs.stripEnabled ? 1.0f : 0.0f, false,
                     static_cast<int>(engine::fxbank::XyField::Strip));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.bypassed ? 1.0f : 0.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Bypass));
     bridge_.control(engine::bridge::ControlId::ResetDspGovernor, 0.0f);
 }
 

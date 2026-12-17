@@ -127,12 +127,15 @@ enum class XyField : std::uint8_t
     XParam,
     YParam,
     Strip,
+    StripTouch,
     Release,
     Option,
     Reverse,
     Output,
     Limiter,
     Tracks,
+    Latch,
+    Bypass,
     Count
 };
 
@@ -207,6 +210,8 @@ public:
     float wetGain() const noexcept { return gain_; }
     bool running() const noexcept { return running_; }
     bool hold() const noexcept { return hold_; }
+    bool latch() const noexcept { return latch_; }
+    bool bypassed() const noexcept { return bypassed_; }
     bool latched() const noexcept { return latched_; }
     float mix() const noexcept { return mix_; }
     int effect() const noexcept { return effect_; }
@@ -268,7 +273,8 @@ private:
     bool changingTracks_ = false;
     int appliedKx_ = -1, appliedKy_ = -1;
     float x_ = 0.5f, y_ = 0.5f, mix_ = 1.0f;
-    bool touch_ = false, stripTouch_ = false, hold_ = false, latched_ = false, strip_ = false;
+    bool touch_ = false, stripTouch_ = false, hold_ = false, latch_ = false, latched_ = false, strip_ = false;
+    bool bypassed_ = false;
     int nudgeFrames_ = 0, nudgeLength_ = 26460;
     float gain_ = 0.0f, gainStep_ = 1.0f / 441.0f;
     float releaseMs_ = 0.0f, releaseStep_ = 1.0f / 441.0f;

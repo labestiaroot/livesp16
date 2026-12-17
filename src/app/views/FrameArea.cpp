@@ -18,15 +18,16 @@
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/Engine.h"
+#include "engine/fx/XyFx.h"
 #include "engine/scene/SceneImage.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/bpmquantize/BpmQuantizeView.h"
-#include "viewmodel/XyFxView.h"
 #include "gui/screens/mixer/Afs.h"
 #include "gui/screens/mixer/MixerView.h"
 #include "gui/screens/scenemanager/SceneManagerView.h"
 #include "model/Project.h"
+#include "viewmodel/XyFxView.h"
 
 #include <algorithm>
 #include <array>
@@ -653,12 +654,15 @@ struct FrameState
             const int eff = std::clamp(x.effect(), 0, engine::fxbank::kXyFxCount - 1);
             xyFx.effectName = engine::fxbank::kXyFxEffects[eff].label;
             xyFx.effectCount = engine::fxbank::kXyFxCount;
+            for (int i = 0; i < engine::fxbank::kXyFxCount && i < static_cast<int>(xyFx.effectNames.size()); ++i)
+                xyFx.effectNames[static_cast<std::size_t>(i)] = engine::fxbank::kXyFxEffects[i].label;
             xyFx.x = x.x();
             xyFx.y = x.y();
             xyFx.mix = x.mix();
             xyFx.hold = x.hold();
-            xyFx.latch = x.latched();
+            xyFx.latch = x.latch();
             xyFx.strip = x.stripEnabled();
+            xyFx.bypass = x.bypassed();
             xyFx.output = x.output();
             xyFx.active = x.running() || x.engaged();
             xyFx.running = x.running();
@@ -1145,6 +1149,9 @@ void registerXyFx(UiRouter& r, const std::shared_ptr<FrameState>& s)
     r.addCommand("xyfx.latch", [s](const UiCommand& c) {
         const float v = c.a != 0 ? 1.0f : 0.0f;
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Latch, v));
+        if (s->ctx.engine != nullptr)
+            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
+                                            static_cast<int>(engine::fxbank::XyField::Latch));
         return true;
     });
     r.addCommand("xyfx.mix", [s](const UiCommand& c) {
@@ -1171,6 +1178,9 @@ void registerXyFx(UiRouter& r, const std::shared_ptr<FrameState>& s)
     r.addCommand("xyfx.bypass", [s](const UiCommand& c) {
         const float v = c.a != 0 ? 1.0f : 0.0f;
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Bypass, v));
+        if (s->ctx.engine != nullptr)
+            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
+                                            static_cast<int>(engine::fxbank::XyField::Bypass));
         return true;
     });
 }
