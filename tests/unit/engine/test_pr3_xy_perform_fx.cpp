@@ -694,3 +694,36 @@ TEST_CASE("pr3.xy.budget.governor.xy.cycles.and.on.demand.bytes", "[pr3][xy][gov
     CHECK(gov.onDemandBytes() == static_cast<std::size_t>(705600));
     CHECK(gov.lastCycles() >= 120000.0 + 18000.0 - 2.0);
 }
+
+TEST_CASE("pr3.xy.endtoend.onField.updates.state", "[pr3][xy][endtoend]")
+{
+    XyRig rig;
+    rig.buildPrepare();
+    const int idx = engine::fxbank::xyIndexOf("FILTER");
+    REQUIRE(idx >= 0);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onField(engine::fxbank::XyField::Effect, static_cast<float>(idx), 0);
+        rig.xy->onField(engine::fxbank::XyField::X, 0.25f, 0);
+        rig.xy->onField(engine::fxbank::XyField::Y, 0.75f, 0);
+        rig.xy->onField(engine::fxbank::XyField::Hold, 1.0f, 0);
+        rig.xy->onField(engine::fxbank::XyField::Mix, 40.0f, 0);
+        rig.xy->onField(engine::fxbank::XyField::Output, 3.0f, 0);
+        rig.xy->onField(engine::fxbank::XyField::Strip, 1.0f, 0);
+        rig.xy->onField(engine::fxbank::XyField::Touch, 1.0f, 0);
+    }
+    CHECK(rig.xy->effect() == idx);
+    CHECK(rig.xy->x() == Catch::Approx(0.25f));
+    CHECK(rig.xy->y() == Catch::Approx(0.75f));
+    CHECK(rig.xy->hold());
+    CHECK(rig.xy->mix() == Catch::Approx(0.40f));
+    CHECK(rig.xy->output() == 3);
+    CHECK(rig.xy->stripEnabled());
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onStrip(100, true);
+    }
+    CHECK(rig.xy->x() == Catch::Approx(100.0f / 127.0f));
+    CHECK(rig.xy->y() == Catch::Approx(100.0f / 127.0f));
+}

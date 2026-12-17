@@ -10,7 +10,7 @@
 TEST_CASE("model: the reflection table covers every struct with unique, stable tags", "[model]")
 {
     STATIC_REQUIRE(model::reflectionComplete<model::Project>());
-    STATIC_REQUIRE(model::fieldCount<model::Project>() == 15);
+    STATIC_REQUIRE(model::fieldCount<model::Project>() == 16);
     STATIC_REQUIRE(model::reflectionComplete<model::ProjectSettings>());
     STATIC_REQUIRE(model::fieldCount<model::ProjectSettings>() == 17);
     STATIC_REQUIRE(model::reflectionComplete<model::AfsSettings>());
@@ -44,7 +44,7 @@ TEST_CASE("model: the reflection table covers every struct with unique, stable t
     CHECK_FALSE(sceneNames.contains("rackBuses"));
     std::set<std::string_view> projectNames;
     model::forEachField<model::Project>([&](const auto& f) { projectNames.insert(f.name); });
-    CHECK(projectNames.size() == 15);
+    CHECK(projectNames.size() == 16);
     CHECK(projectNames.contains("sendFx"));
     CHECK(projectNames.contains("sendBFx"));
     CHECK(projectNames.contains("masterFx"));
