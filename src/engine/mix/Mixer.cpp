@@ -43,8 +43,8 @@ void panGains(int p, float& l, float& r) noexcept
         l = static_cast<float>(64 - p) * 0.015625f;
 }
 
-float faderGain(int index) noexcept { return dsp::GainLaw::gain(index); }
-float sendGain(int index) noexcept { return dsp::GainLaw::gain(index) * 0.5f; } // 127 → 1.0, 100 → 0.5
+float faderGain(int index) noexcept { return dsp::GainLaw::masterGain(index); }
+float sendGain(int index) noexcept { return dsp::GainLaw::sendGain(index); } // 127 → 1.0, 100 → 0.5
 
 StripParams sanitise(StripParams p) noexcept
 {

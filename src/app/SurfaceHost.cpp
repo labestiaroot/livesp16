@@ -393,7 +393,7 @@ void SurfaceHost::paintLamps(double nowMs, const engine::UiFeed* feed)
         lf.playingRacksMask = feed->playingRacksMask;
         lf.sceneTriggeredMask = feed->sceneTriggeredMask;
     }
-    lf.afsActive = shell_.values().spec("afs.active") != nullptr && shell_.values().get("afs.active", 0) >= 0.5f;
+    lf.afsActive = feed != nullptr && feed->afsLooping;
     surface::LampFrame f;
     router_.lamps(f, lf, nowMs);
     surface::apply(f, nowMs, router_.options().brightness, *panel);
