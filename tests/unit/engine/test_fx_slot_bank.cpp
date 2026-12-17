@@ -3,6 +3,8 @@
 #include "engine/voice/stretch/StretchGovernor.h"
 #include "unit/engine/FxBankTestUtil.h"
 
+#include "fx/EffectRegistry.h"
+
 #include "base/rt/RealtimeContract.h"
 
 #include <catch_amalgamated.hpp>
@@ -101,4 +103,23 @@ TEST_CASE("fx.slotbank: a tail-sleeping slot stays dispatchable on wake and is s
 
     const auto gi = engine::voice::stretch::governorInput(bank);
     CHECK(gi.activeInserts == 0);
+}
+
+TEST_CASE("fx.slotbank: OnDemand adopt on an Off slot refreshes idle and keeps active mask cleared",
+          "[engine][fx][slotbank][hf1]")
+{
+    FxSlotBank bank;
+    bank.build(fx::EffectRegistry::builtin(), banktest::kTestFlags, fx::Instances::OnDemand);
+    REQUIRE(bank.prepare(44100.0, base::kBlockFrames));
+    auto& proc = bank.physicalSlot(0);
+    int dist = -1;
+    for (int t = 0; t < proc.typeCount(); ++t)
+        if (proc.descriptor(t) != nullptr && proc.descriptor(t)->id == "distortion")
+            dist = t;
+    REQUIRE(dist >= 0);
+    auto inst = bank.acquireInstance(0, dist);
+    REQUIRE(inst != nullptr);
+    CHECK(bank.adopt(0, dist, inst.release()) == nullptr);
+    CHECK_FALSE(bank.anyActive());
+    CHECK(allMaskZero(bank));
 }

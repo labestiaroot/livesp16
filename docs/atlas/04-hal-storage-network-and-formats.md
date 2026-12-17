@@ -77,6 +77,11 @@ LiveSP16 provides an always-on, dual-sink diagnostic logging and crash reporting
 
 ---
 
+### 2.3 Block 1 Hotfix Monitor & SystemMonitor SSOT (`PR #97`–`#98`)
+
+- **Preview/Metronome Monitor (`PR #97`):** Stock SP-16 parity (Master + Headphones vs Headphones) via `transport.metronomeMonitor` (`UtilitySync`) and `browse.previewMonitor` (`Browse`).
+- **SystemMonitor (`PR #98`):** Unified `app::SystemMonitor -> SystemSnapshot` consolidating `/proc/stat` CPU, `SysfsSensors` thermal, RSS, `sample_pool_bytes`, and `on_demand_fx_bytes` for `Bootstrap`, `PowerHost`, and `Telemetry`.
+
 ## 3. Network Clock Sync (`src/sync/ProDjLink.h/.cpp`)
 
 `pdjl::ProDjLinkListener` runs on a non-RT `SCHED_OTHER` thread (`Role::Pdjl`, **Core 2**) targeting `eth0` (`IC2602 LAN8720A-CP`, **`100Base-TX` RMII only**, `IPv4`-only `AF_INET`):

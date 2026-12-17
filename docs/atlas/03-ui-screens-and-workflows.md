@@ -21,7 +21,7 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 - **Pioneer Industrial Rigid Design System (`PR-D2` `D-18` / `D-19`, `#49` @ `0d32dc06`):**
   - **Dark-Only `TORAIZ PRO STUDIO` Palette (`D-19`):** Light theme removed from `resources/design/tokens.json`, `tools/gen/gen_theme.py`, `src/gui/theme/Theme.h`, and `SettingsList.cpp`. Zero-allocation POD `ThemeStyle` (`cornerRadius <= 2 lpx`, `outlineWidth = 1.5 lpx`, `focusOutlineWidth = 2 lpx`, `tabAccentHeight = 3 lpx`) is passed via `UiContext` alongside `tk::Palette`.
   - **Container `FolderTabs` (`D-18`, `src/gui/widgets/FolderTabs.h/.cpp`):** Active folder tab merges into the body panel below without a bottom divider and carries a `3 lpx` top accent cap; used across `Mixer`, `BUSES`, `DeviceView`, and `Render Audio`.
-  - **Compact `208 lpx` Chrome & Auto-Collapse `KnobStrip` (`D-01` / `D-02`):** `StatusRow` (`0..32`, `h=32`), `ContextBar` (`32..112`, `h=80`, unified `[PROJECT/↩] [BPM] [BAR:BEAT:STEP] | [MIXER] [BUSES (N)] <reserved XY FX> [SONG] [UTILITY]`), `Body` (`112..672`, `528 lpx` usable), and `KnobStrip` (`672..768`, `h=96` with `20 lpx` owner bar). When the active screen/modal has zero bound encoders and no `STEP` key is held, `Shell` collapses `KnobStrip` to `0 lpx`, expanding `Body` to `624 lpx` usable (`+144 lpx` vs legacy). Standard `Left Rail` width is **`160 lpx`** (`D-09`).
+  - **Compact `208 lpx` Chrome & Auto-Collapse `KnobStrip` (`D-01` / `D-02`):** `StatusRow` (`0..32`, `h=32`), `ContextBar` (`32..112`, `h=80`, unified `[PROJECT/↩] [BPM] [BAR:BEAT:STEP] | [MIXER] [BUSES (N)] [XY FX] (interactive, PR-HF4) [SONG] [UTILITY]`), `Body` (`112..672`, `528 lpx` usable), and `KnobStrip` (`672..768`, `h=96` with `20 lpx` owner bar). When the active screen/modal has zero bound encoders and no `STEP` key is held, `Shell` collapses `KnobStrip` to `0 lpx`, expanding `Body` to `624 lpx` usable (`+144 lpx` vs legacy). Standard `Left Rail` width is **`160 lpx`** (`D-09`).
 - **Navigation & Shell (`src/gui/core/`):** `gui::Navigator` (`Navigator.h`) enforces a cycle-free parent breadcrumb chain (`kMaxDepth = 8`, root = `"home"`, `64` remembered focus slots), while `gui::Shell` (`Shell.h/.cpp`) owns `StatusRow`, `ContextBar`, `KnobStrip`, floating `ScreenSpec::modal` frames, and the modal popup stack with zero per-frame allocations after warm-up (`APP_RT_CHECKS`).
 
 | Renderer / Surface | Implementation (`src/gui/render/` + `src/platform/`) | Target & VRAM / CPU Profile |
@@ -32,9 +32,9 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 
 ---
 
-## 2. Complete Screen Inventory (`60` Records / `52` Unique IDs + `utility` Hub)
+## 2. Complete Screen Inventory (`61` Records / `53` Unique IDs + `utility` Hub)
 
-> **Source Parity (`src/gui/screens/`):** `60` screen records across **`52` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered at `SettingsList.cpp:1529`, giving `53` total navigable UI screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsList.cpp:1529-1545`), **`42` registered popups**, and **`94` catalogued parameters** (`src/params/catalogue.def`).
+> **Source Parity (`src/gui/screens/`):** `61` screen records across **`53` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered at `SettingsList.cpp:1529`, giving `54` total navigable UI screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsList.cpp:1529-1545`), **`42` registered popups**, and **`94` catalogued parameters** (`src/params/catalogue.def`).
 
 ### 2.1 Root, Performance, Buses & Mixer Screens (`13` Screens)
 
@@ -46,6 +46,7 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 | `mixer` | `MIXER` | `home` | `Full` | `ChannelStrip` | `src/gui/screens/mixer/MixerScreen.cpp:664` |
 | `device.matrix` | `BUSES` | `home` | `Full` | `DeviceMatrix` | `src/gui/screens/effects/DeviceMatrixScreen.cpp:1274` |
 | `device.fx` | `DEVICE CHAIN FX` | `home` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:1823` |
+| `xyfx` | `XY FX` | `home` | `Full` | `XyFx` | `src/gui/screens/xyfx/XyFxScreen.cpp:21` |
 | `mixer.afs` | `ANALOG FILTER` | `mixer` | `Full` | `AfsProcessorPage` | `src/gui/screens/mixer/AfsProcessorScreen.cpp:152` |
 | `mixer.busFx` | `MASTER/SEND FX` | `mixer` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreens.cpp:1815` |
 | `mixer.output` | `OUTPUT SETTING` | `mixer` | `RailContentMeters2` | `OutputStrips` | `src/gui/screens/output/OutputScreen.cpp:352` |

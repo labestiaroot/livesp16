@@ -145,6 +145,13 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **Scanner/`ElfCheck` (`PR #90`, `src/plugin/scan/`):** `ElfCheck` requires a must-export `clap_entry` plus a forbidden-host-interposition policy (replaces brittle `exports.size() != 1`); `Scanner` enforces i.MX6 `1 GiB` / `0`-swap caps (`maxBinaryBytes=64 MiB`, `maxScannedBinaries=256`, `maxFailureLogs=16` FIFO pruning, `maxCacheBytes=4 MiB`).
 - **Wave C QA:** `10/10` (`100%`) L4 mutation score (`M-C-01..10` killed) plus Wave C chaos storms (`test_c_wave_chaos.cpp`).
 
+### 3.8 Block 1 Hotfix SSOT & XY FX End-to-End (`PR #96`–`#99`)
+
+- **3-Owner SSOT (`PR #96`, `src/engine/fx/FxProcessor.cpp`, `src/engine/fx/FxSlotBank.cpp`, `src/engine/voice/stretch/StretchGovernor.cpp`, `src/engine/DspBudgetGovernor.cpp`, `src/app/UiSync.cpp`):** `FxProcessor::refreshIdle()` unifies idle-sleep ownership across `FxSlotBank` and `StretchGovernor`; `DspBudgetGovernor` reports finite measured cycles only; a single `UiSync` 80% badge owner publishes DSP load; `ControlId::ResetDspGovernor` fires on `installProject()`; Wave B2 drop counters (`amp_envelope_dropped`, `cmd_dropped`, `install_dropped`, `note_dropped`) are exported in Telemetry JSON and the shutdown log.
+- **Preview/Metronome Monitor SSOT (`PR #97`, `src/app/UtilitySync.cpp`, `src/gui/screens/browse/BrowseScreen.cpp`):** Stock SP-16 parity routing (Master + Headphones vs Headphones only) via `transport.metronomeMonitor` and `browse.previewMonitor`.
+- **SystemMonitor SSOT (`PR #98`, `src/app/SystemMonitor.cpp`):** Unified `app::SystemMonitor -> SystemSnapshot` consolidating `/proc/stat` CPU, `SysfsSensors` thermal, RSS, `sample_pool_bytes`, and `on_demand_fx_bytes` for `Bootstrap`, `PowerHost`, and `Telemetry`.
+- **XY FX end-to-end (`PR #99`, `src/gui/widgets/ContextBar.cpp`, `src/gui/screens/xyfx/XyFxScreen.cpp`, `src/model/Project.h`):** Interactive `ContextBar::Item::XyFx`, pure GUI 2D `XyFxScreen` with 22 effects (Hold/Latch/Mix/Output/Strip/Bypass), Touch Strip binding, and `model::Project` tag 16 persistence with silent-restore.
+
 ---
 
 ## 4. External CLAP Plugin Host (`src/plugin/`, `sp16plugins` SPEC 0.2), Presets (`src/presets/`) & Secondary Audio (`src/audio/`)

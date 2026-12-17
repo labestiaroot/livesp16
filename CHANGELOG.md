@@ -7,6 +7,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Block 1 Hotfix (`PR #96`–`#99`, HEAD `37e704b5`):**
+  - **PR #96 (`PR-HF1`):** `FxProcessor::refreshIdle()` + `FxSlotBank`/`StretchGovernor` idle-sleep SSOT, `DspBudgetGovernor` finite measured-cycles SSOT, single `UiSync` 80% badge owner, `ControlId::ResetDspGovernor` on `installProject()`, and Wave B2 drop counters (`amp_envelope_dropped`, `cmd_dropped`, `install_dropped`, `note_dropped`) in Telemetry JSON and shutdown log.
+  - **PR #97 (`PR-HF2`):** Preview Monitor & Metronome Monitor SSOT (stock SP-16 parity: Master + Headphones vs Headphones) wiring `transport.metronomeMonitor` in `UtilitySync` and `browse.previewMonitor` in `Browse`.
+  - **PR #98 (`PR-HF3`):** Unified `app::SystemMonitor` -> `SystemSnapshot` SSOT consolidating `/proc/stat` CPU, `SysfsSensors` thermal, RSS, `sample_pool_bytes`, and `on_demand_fx_bytes` for `Bootstrap`, `PowerHost`, and `Telemetry`.
+  - **PR #99 (`PR-HF4`):** XY FX end-to-end wiring (interactive `ContextBar::Item::XyFx`, pure GUI 2D `XyFxScreen` with 22 effects, Hold/Latch/Mix/Output/Strip/Bypass, Touch Strip binding, and `model::Project` tag 16 persistence with silent-restore).
 - **Wave A DSP Stability, Pre-Listening Isolation & DriftOS XY FX (`PR #73`–`#77`, PR-4):**
   - **PR-0 (#73):** `ADR-DSP-LIFECYCLE.md` & `SPEC-TO-TEST-MATRIX-DSP-STABILITY.md` — 5-state DSP lifecycle (`OFF`/`SLEEPING`/`ACTIVE`/`DRAINING`/`MUTED-BYPASSED`), `S16 -90 dBFS` / `S24 -120 dBFS` silence SSOT, isolated `phonesAux` pre-listening, and hybrid XY FX contract (`0 B` stateless / `705,600 B` 2 s stereo history).
   - **PR-1 (#74):** Unified NaN-safe SIMD silence SSOT (`dsp::isSilentBelow`/`isBlockSilentBelow`/`isPairSilentBelow` in `src/dsp/BlockOps.h` over `src/base/simd/F32x4.h`, thresholds in `src/base/Limits.h`), `FxProcessor` unified onto `kIdleSleepThreshold`, `OutputRouterStage`/`CodecGroup` `nullptr` channel contract (`-90 dBFS` S16 Main/Send/Master vs `-120 dBFS` S24 Phones), atomic sleep-edge meter/tap/ramp coherence (`Engine`/`Mixer`/`FxSlotBank`/`AFS` ordering), stock `clearNow()` vs CLAP `clearOnNextActivation()`, branchless sanitize + `FPSCR.FZ|DN` / `MXCSR` entry asserts.
