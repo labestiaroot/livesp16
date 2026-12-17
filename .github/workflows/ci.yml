@@ -644,6 +644,81 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  diff-coverage:
+    name: diff-coverage (llvm-cov)
+    if: github.event_name == 'pull_request'
+    needs: [lint, clang-compile-gate]
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check changed src/ files
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD" -- 'src/')"
+          if [ -z "$changed" ]; then
+            echo "has_src=false" >> "$GITHUB_OUTPUT"
+            python3 scripts/ci-diff-coverage.py --base "origin/${BASE_REF}" --summary "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_src=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore ccache (linux-clang-cov)
+        if: steps.changes.outputs.has_src == 'true'
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: linux-clang-cov
+          restore-keys: |
+            linux-clang-cov-
+            linux-clang-
+          max-size: 1G
+      - name: Configure, build, and test linux-clang (llvm-cov)
+        if: steps.changes.outputs.has_src == 'true'
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: |
+          cmake --preset linux-clang \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS="-fprofile-instr-generate -fcoverage-mapping" \
+            -DCMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fprofile-instr-generate -fcoverage-mapping" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fprofile-instr-generate -fcoverage-mapping"
+          cmake --build --preset linux-clang -j"$(nproc)"
+          ccache -s
+          mkdir -p build/cov
+          ulimit -c 0
+          LLVM_PROFILE_FILE="${PWD}/build/cov/default-%p.profraw" \
+            ctest --preset linux-clang -LE "^unit:(midi|sync)$" --output-on-failure -j "$(nproc)"
+      - name: Merge llvm-cov profiles and report diff coverage
+        if: steps.changes.outputs.has_src == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          llvm-profdata merge -sparse build/cov/*.profraw -o build/cov/merged.profdata
+          bins=()
+          for b in build/linux-clang/tests/tests_* build/linux-clang/tests/golden/tests_golden; do
+            [ -f "$b" ] && [ -x "$b" ] || continue
+            case "$b" in *.cmake) continue ;; esac
+            bins+=("$b")
+          done
+          obj_args=("${bins[0]}")
+          for b in "${bins[@]:1}"; do
+            obj_args+=(-object "$b")
+          done
+          llvm-cov export --format=text --ignore-filename-regex='(third_party|tests)/' \
+            --instr-profile=build/cov/merged.profdata "${obj_args[@]}" > build/cov/cov.json
+          python3 scripts/ci-diff-coverage.py --base "origin/${BASE_REF}" \
+            --cov-json build/cov/cov.json --summary "$GITHUB_STEP_SUMMARY"
+
   publish-nightly:
     name: publish nightly pre-release
     timeout-minutes: 15
