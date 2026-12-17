@@ -26,6 +26,7 @@ struct UiFeed;
 namespace app
 {
 class SettingsValues;
+class SystemMonitor;
 
 class PowerHost
 {
@@ -51,6 +52,7 @@ public:
     void setStandbyHook(Standby s) { standby_ = std::move(s); }
     // Called on rising edges of thermal caution (>= 80 C) or USB-A overcurrent (GPIO 110).
     void setCautionHook(Caution c) { caution_ = std::move(c); }
+    void setSystemMonitor(SystemMonitor* m) { systemMonitor_ = m; }
 
     // A button, control, pad or touch: false when it only woke the screen (the event is dropped).
     bool operation(double nowMs);
@@ -77,6 +79,7 @@ private:
 
     hal::Platform* platform_;
     SettingsValues* settings_;
+    SystemMonitor* systemMonitor_ = nullptr;
     bool screenSaverHere_ = true; // the platform has the unit's screen (null platform: tests)
     bool standbyHere_ = true;     // the platform has a standby (null platform: tests)
     domain::PowerPolicy policy_;
