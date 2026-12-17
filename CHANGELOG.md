@@ -7,6 +7,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **CI Upgrade (`PR-CI-1`–`PR-CI-3`):**
+  - **Stage 1 Clang Fast-Fail Gate (`PR-CI-1`):** Added `clang-compile-gate` (`linux-clang`, `APP_BUILD_TESTS=OFF`) blocking heavy downstream CI jobs on Clang/Werror regressions.
+  - **GHCR CI Containers (`PR-CI-2a` / `PR-CI-2b`):** Added `toolchain/ci-host.Dockerfile` (`ubuntu:24.04` + LLVM/Clang/GCC/dev deps) and `.github/workflows/ci-images.yml` publishing `livesp16-toolchain:v2-gcc13` and `livesp16-ci-host:ubuntu-24.04` to GHCR.
+  - **PR Diff Coverage (`PR-CI-3`):** Added `scripts/ci-diff-coverage.py` and the informative `diff-coverage` (`llvm-cov` + `llvm-profdata`) job in `.github/workflows/ci.yml` posting per-file changed-line coverage tables to `$GITHUB_STEP_SUMMARY` with zero-build fast-skip when `src/` is untouched.
+  - **Nightly Hardening (`PR-CI-3`):** Added `.github/workflows/nightly-hardening.yml` (`0 5 * * *` + `workflow_dispatch`) executing `fuzz-sweep` (`-R fuzz`) and `hardening-and-chaos` (`-R '(hardening|chaos|mutation|governor|xy_perform)'`) on `headless` with `ulimit -c 0`.
 - **Block 1 Hotfix (`PR #96`–`#99`, HEAD `37e704b5`):**
   - **PR #96 (`PR-HF1`):** `FxProcessor::refreshIdle()` + `FxSlotBank`/`StretchGovernor` idle-sleep SSOT, `DspBudgetGovernor` finite measured-cycles SSOT, single `UiSync` 80% badge owner, `ControlId::ResetDspGovernor` on `installProject()`, and Wave B2 drop counters (`amp_envelope_dropped`, `cmd_dropped`, `install_dropped`, `note_dropped`) in Telemetry JSON and shutdown log.
   - **PR #97 (`PR-HF2`):** Preview Monitor & Metronome Monitor SSOT (stock SP-16 parity: Master + Headphones vs Headphones) wiring `transport.metronomeMonitor` in `UtilitySync` and `browse.previewMonitor` in `Browse`.
@@ -194,6 +199,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
   - Fixed memory-mapped ALSA playback stream startup after prefill, replaced unbounded teardown waits with bounded checks
     to prevent standby/bootmenu exit hangs, fixed pending MIDI SPP handling, hardened `PRO DJ LINK` sync detection, and
     strictly isolated DIN MIDI and display backlight controls.
+
+### Changed
+- **CI Containerization, Sharding & ARMv7 Parallelism (`PR-CI-1`–`PR-CI-2b`):**
+  - Migrated host CI jobs (`clang-compile-gate`, `build`, `bench`, `sdk`, `rt-audit`, `clang-tidy`, `relsan`, `diff-coverage`) to pre-baked `ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04` with `defaults.run.shell: bash` while keeping `tsan` on bare `ubuntu-24.04` for `sysctl vm.mmap_rnd_bits=28`.
+  - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
 
 ## [0.0.1] - 2026-12-02
 
