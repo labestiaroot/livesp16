@@ -67,6 +67,8 @@ app::TelemetrySnapshot makeSnap(std::uint64_t periods, std::uint64_t xruns)
     s.periodFrames = 128;
     s.rssKb = 123456u;
     s.tempC = 42.5;
+    s.samplePoolBytes = 111111u;
+    s.onDemandFxBytes = 222222u;
     s.scene = 2;
     s.pattern = 3;
     return s;
@@ -168,5 +170,47 @@ TEST_CASE("d4 telemetry drop counters serialize accurately", "[d4][app][telemetr
     CHECK(text.find("\"cmd_dropped\": 1") != std::string::npos);
     CHECK(text.find("\"install_dropped\": 4294967301") != std::string::npos);
     CHECK(text.find("\"note_dropped\": 0") != std::string::npos);
+    CHECK(tmpResiduals(tmp.path) == 0);
+}
+
+TEST_CASE("d4 telemetry sample pool and on-demand fx bytes serialize accurately", "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-pools");
+    const fs::path out = tmp.path / "telemetry.json";
+
+    app::TelemetrySnapshot s = makeSnap(1234ULL, 5678ULL);
+    s.cores = {1, 2, 3, 4};
+    s.cpuOverall = 5;
+    s.dspLoad = 6.25f;
+    s.periodFrames = 7;
+    s.rssKb = 8;
+    s.tempC = 9.5;
+    s.scene = 10;
+    s.pattern = 11;
+    s.ampEnvelopeDropped = 12;
+    s.cmdDropped = 13;
+    s.installDropped = 14;
+    s.noteDropped = 15;
+    s.samplePoolBytes = 4294967301ULL;
+    s.onDemandFxBytes = 1099511627775ULL;
+
+    REQUIRE(app::writeTelemetryJson(out, s));
+    const std::string text = readText(out);
+    CHECK(text.find("\"c0\": 1") != std::string::npos);
+    CHECK(text.find("\"c1\": 2") != std::string::npos);
+    CHECK(text.find("\"c2\": 3") != std::string::npos);
+    CHECK(text.find("\"c3\": 4") != std::string::npos);
+    CHECK(text.find("\"cpu_pct\": 5") != std::string::npos);
+    CHECK(text.find("\"period_frames\": 7") != std::string::npos);
+    CHECK(text.find("\"rss_kb\": 8") != std::string::npos);
+    CHECK(text.find("\"temp_c\": 9.5") != std::string::npos);
+    CHECK(text.find("\"scene\": 10") != std::string::npos);
+    CHECK(text.find("\"pattern\": 11") != std::string::npos);
+    CHECK(text.find("\"amp_envelope_dropped\": 12") != std::string::npos);
+    CHECK(text.find("\"cmd_dropped\": 13") != std::string::npos);
+    CHECK(text.find("\"install_dropped\": 14") != std::string::npos);
+    CHECK(text.find("\"note_dropped\": 15") != std::string::npos);
+    CHECK(text.find("\"sample_pool_bytes\": 4294967301") != std::string::npos);
+    CHECK(text.find("\"on_demand_fx_bytes\": 1099511627775") != std::string::npos);
     CHECK(tmpResiduals(tmp.path) == 0);
 }
