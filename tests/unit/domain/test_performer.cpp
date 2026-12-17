@@ -4,6 +4,7 @@
 // Covers PAD-001/002, SEQ-006/040/044, SCN-011/020/021, A p.23 / p.89.
 #include "domain/Performer.h"
 
+#include "app/EngineHost.h"
 #include "base/rt/RealtimeContract.h"
 #include "dsp/SampleBuffer.h"
 #include "edit/CommandBus.h"
@@ -706,4 +707,107 @@ TEST_CASE("SSOT: stop() double-tap guard with transportSeq tracking (real engine
     }
     CHECK(buf->refs.load() == 0);
     dsp::freeSampleBuffer(buf);
+}
+TEST_CASE("domain::effectiveTrackMuted: truth table across all 8 boolean combinations")
+{
+    for (int mi = 0; mi < 2; ++mi)
+    for (int si = 0; si < 2; ++si)
+    for (int ai = 0; ai < 2; ++ai)
+    {
+        const bool mute = (mi == 1);
+        const bool solo = (si == 1);
+        const bool anySolo = (ai == 1);
+        const bool expected = mute || (anySolo && !solo);
+        CHECK(domain::effectiveTrackMuted(mute, solo, anySolo) == expected);
+    }
+}
+
+TEST_CASE("Performer::track(): effectiveMuted matches effectiveTrackMuted, raw muted keeps model::Track.mute")
+{
+    // anySolo == false
+    {
+        model::Project p;
+        p.scenes[0].tracks[0].mute = true;
+        p.scenes[0].tracks[0].solo = false;
+        edit::CommandBus bus(std::make_unique<model::Project>(p));
+        domain::Performer perf(bus, nullptr);
+        const auto tl = perf.track(0, 0);
+        CHECK(tl.muted == bus.project().scenes[0].tracks[0].mute);
+        CHECK(tl.effectiveMuted == domain::effectiveTrackMuted(bus.project().scenes[0].tracks[0].mute, bus.project().scenes[0].tracks[0].solo, false));
+    }
+    // anySolo == true: track 1 soloed
+    for (int m = 0; m < 2; ++m)
+    for (int s = 0; s < 2; ++s)
+    {
+        model::Project p;
+        p.scenes[0].tracks[1].solo = true;
+        p.scenes[0].tracks[0].mute = (m == 1);
+        p.scenes[0].tracks[0].solo = (s == 1);
+        edit::CommandBus bus(std::make_unique<model::Project>(p));
+        domain::Performer perf(bus, nullptr);
+        const auto tl = perf.track(0, 0);
+        CHECK(tl.muted == bus.project().scenes[0].tracks[0].mute);
+        CHECK(tl.effectiveMuted == domain::effectiveTrackMuted(bus.project().scenes[0].tracks[0].mute, bus.project().scenes[0].tracks[0].solo, true));
+    }
+    // anySolo == false, no mute/solo
+    {
+        model::Project p;
+        edit::CommandBus bus(std::make_unique<model::Project>(p));
+        domain::Performer perf(bus, nullptr);
+        const auto tl = perf.track(0, 0);
+        CHECK(tl.muted == bus.project().scenes[0].tracks[0].mute);
+        CHECK(tl.effectiveMuted == domain::effectiveTrackMuted(false, false, false));
+    }
+}
+
+TEST_CASE("Performer::resetStripState clears strip state and keeps XY routing on subsequent touch")
+{
+    auto engine = std::make_unique<engine::Engine>();
+    engine->prepare(engine::EngineConfig {});
+    engine::bridge::EngineBridge bridge {*engine};
+    edit::CommandBus bus;
+    domain::Performer perf(bus, &bridge);
+
+    auto runBlocksEngine = [&](int blocks) {
+        std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, engine::Engine::kOutputs> out {};
+        std::vector<float> silence(engine::kBlockFrames);
+        std::array<const float*, engine::Engine::kInputs> in {};
+        for (int c = 0; c < engine::Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        for (auto& i : in)
+            i = silence.data();
+        for (int k = 0; k < blocks; ++k)
+        {
+            engine::AudioIO io;
+            io.in = in.data();
+            io.numIn = engine::Engine::kInputs;
+            io.out = out.data();
+            io.numOut = engine::Engine::kOutputs;
+            io.frames = engine::kBlockFrames;
+            {
+                base::rt::ScopedRealtimeThread rt;
+                engine->process(io);
+            }
+        }
+        bridge.collect();
+    };
+
+    perf.toggleStripHold();
+    perf.setXyFxStripActive(true);
+
+    perf.strip(100, true);
+    perf.strip(100, false);
+    CHECK_FALSE(perf.stripTouched());
+    CHECK(perf.stripPosition() == 100);
+
+    perf.resetStripState();
+    CHECK_FALSE(perf.stripTouched());
+    CHECK(perf.stripPosition() == -1);
+
+    perf.strip(50, true);
+    runBlocksEngine(4);
+    CHECK(engine->xyFx().x() == Catch::Approx(50.0f / 127.0f));
+    perf.strip(50, false);
+    runBlocksEngine(2);
 }
